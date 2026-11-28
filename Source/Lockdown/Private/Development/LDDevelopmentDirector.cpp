@@ -74,7 +74,17 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
             && Command.PointCounts.IsEmpty() && bNoCard && Command.Branch != ELDSkillBranch::None
             && uint8(Command.Branch) <= uint8(ELDSkillBranch::B2);
     case ELDBuildCommandKind::Respec:
-        return bNoOffer && bNoActive && bNoCard;
+    {
+        // Everything back without counts; otherwise single points back, one count per stat (ApplyRespec checks them).
+        int32 Total = 0;
+        for (const uint8 Count : Command.PointCounts)
+        {
+            Total += Count;
+        }
+        return bNoOffer && Command.Blueprint == FLDDefinitionWire() && !Command.bLearnIfPossible && bNoCard
+            && Command.Slot == FLDBuildCommand::AnySlot && Command.Branch == ELDSkillBranch::None
+            && (Command.PointCounts.IsEmpty() || (Command.PointCounts.Num() == StatCount && Total >= 1));
+    }
     // Spec §3.13: a shelf slot (or the skill point) of the stock revision OfferRevision; a refresh of that stock.
     case ELDBuildCommandKind::ShopBuy:
         return !Command.OfferId.IsValid() && Command.OfferRevision != 0 && Command.Option == FLDDefinitionWire()
