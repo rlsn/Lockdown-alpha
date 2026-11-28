@@ -93,7 +93,7 @@ def fight(content, build, arch, seconds, rng, tau=4.0, smart=False, haste=None, 
     itv = 1 / (0.85 * (1 + 0.02 * (LEVEL - 1)) * asm)
     T = P.get("T", 999)
     m, t, nb, dash_ready, dash_opp, thick, n_basic = start, 0.0, 0.0, 0.0, None, 0.0, 0
-    st = dict(out=0.0, casts=0, emp=0, starve=0.0, dry=0.0, full=0.0, armed=0.0, wasted=0.0, held=0.0, burnout=0.0, out5=0.0,
+    st = dict(out=0.0, casts=0, emp=0, starve=0.0, dry=0.0, full=0.0, armed=0.0, wasted=0.0, held=0.0, burnout=0.0, out5=0.0, low25=0.0,
               dry_runs=[])
     mx = P.get("max", 100.0)
     bank = 0.0
@@ -227,6 +227,8 @@ def fight(content, build, arch, seconds, rng, tau=4.0, smart=False, haste=None, 
                 gain(10 * itv / 1.334, emp)
                 if ex.get("third_breath") and n_basic % 3 == 0:
                     gain(ex["third_breath"], emp)
+        if m < 25:
+            st["low25"] += DT
         if m >= mx:
             st["full"] += DT
         if P["emp"] and m >= T:
@@ -254,6 +256,7 @@ def run(content, build, arch, tau, smart, n=40, secs=30.0, **kw):
         "armed_pct": round(100 * sum(r["armed"] for r in rows) / n / secs, 1),
         "wasted_ps": round(sum(r["wasted"] for r in rows) / n / secs, 2),
         "burnout_pct": round(100 * sum(r["burnout"] for r in rows) / n / secs, 1),
+        "low25_pct": round(100 * sum(r["low25"] for r in rows) / n / secs, 1),
     }
 
 
