@@ -5,7 +5,7 @@
 - 复现：
   - 原生统计：`python -B native_momentum.py`，输出 `native_momentum.json`。
   - 离线模拟：`python -B momentum_sim.py`，输出 `momentum_sim.json`。
-  - S5 的独立基线：[`../critique/NATIVE_MOMENTUM_BASELINE.md`](../critique/NATIVE_MOMENTUM_BASELINE.md)。
+  - S5 的独立基线：`../critique/NATIVE_MOMENTUM_BASELINE.md`（已归档）。
 - 架构比较与结论见 [`MOMENTUM_RESEARCH.md`](MOMENTUM_RESEARCH.md)。
 
 ## 1. 规则账本（L1）

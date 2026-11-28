@@ -4,67 +4,28 @@
 
 ---
 
-## P0：阻断性运行态缺陷与生态失真修复（立即可执行 · 零设计争议）
+## 状态与后续批次待办
 
-> **目标**：在不改变产品核心方向的前提下，消灭会导致 **服务器挂死、核心事件 100% 损坏、出生点死锁、卡牌正负号写反、关卡数据脑裂与 AI 瘫痪** 的实锤缺陷。如果不先修完 P0，任何后续平衡调参与真人试玩数据都会被严重污染。
+决定以 [DECISION_REGISTER](reconstruction/DECISION_REGISTER.md) 为准；本清单只保留未完成项。
+原 P0-1、P0-2、P0-4、P0-5 已在 Batch 01 修复（PR #376）；P0-3 已修 `c001` 寻路与部分 `#353` 点位，余项见下表。P1-1 的商店津贴部分已否决（X-01）；原 P1-3 已被 M-01、M-07、M-12 取代并删除。
 
-### P0-1：修复 `A12 越打越上头 × A09 手快有手慢无` 休息室假人同帧指数爆炸死机
-- **问题**：`A12` 在每次 `A09` 额外追击上重复叠层并调用全属性重投影，而 `A09` 读取未封顶攻速生成额外追击，打不死假人 30 秒内单拳命中飙至 `111,846+` 次挂死服务器。
-- **证据**：`LDCombatCards.cpp:695-720, 1460-1469`；实机遥测 `Artifacts\GameplayResearch\telemetry_7ai_excerpt.log`（`t=739650` 单击 `111,846` 次命中，写爆 1.2GB 日志）。
-- **设计假设**：`A12` 只应随真实的每一次“出拳动作”线性升温，不应被单拳分裂出的残影自我指数放大。
-- **修改范围**：`Source\Lockdown\Private\Combat\LDCombatCards.cpp`、`SourceData\Demo\content.json`（可选层数上限说明）。
-- **预期影响**：彻底根除服务器卡死，保留高攻速追击流正常强度（每秒最多叠 5 层，单拳最多追加 4 段残影、溢出转追击增伤）。
-- **成本 / 依赖 / 风险**：**极低（0.5 天）**；无前置依赖；风险极低。
-- **验收标准**：新增规则测试 `Lockdown.Rules.Combat.OvercapFocusDummyBounded`（装 `2×A12 + 2×A09` 连续攻击训练假人 65 秒，单步命中 `<= 6`、帧耗时无增长）；重跑 `RunDemoOpponentCheck.ps1 -BotMatch` 全程 0 超时通关。
-- **回滚条件**：若规则测试破坏既有合法连击计数回执，回退该提交重新核对 `bExtraStrike` 标记位。
-
-### P0-2：修复 F2 中心擂台与 F3 小迷你旗每帧重置清零 Bug
-- **问题**：`FLDObjectiveState::Advance` 每帧从 `Segment = 0` 循环判断 `View.Serial != Segment + 1`，在 `T >= 250s` 后每帧清空擂台伤害与迷你旗读条，导致两大中期核心争夺目标 100% 无法获胜并每局刷屏 2.2 万行日志。
-- **证据**：`Source\Lockdown\Private\World\LDFieldPacing.cpp:88-100`、`LDGameModePacing.cpp:150-176`；Match 1 `Game.log`（`22,335` 行重复日志，`winner=-`）。
-- **设计假设**：恢复分段中心事件后，中期玩家将自然向中心汇集交战，显著提升 F2/F3 PvP 冲突密度与逆风拿五选一翻盘机会。
-- **修改范围**：`Source\Lockdown\Private\World\LDFieldPacing.cpp`、`Source\LockdownTests\Private\*`。
-- **预期影响**：F2 擂台与 F3 迷你旗恢复正常结算，日志体积缩减 `~55%`，每帧无谓网络脏复制归零。
-- **成本 / 依赖 / 风险**：**极低（2 小时）**；无依赖；零回归风险。
-- **验收标准**：新增 `Lockdown.Rules.FieldEcology.ObjectiveAdvanceMonotonic` 覆盖 `T = 0..480s` 逐帧推进，断言 `View.Serial` 单调递增且擂台伤害跨帧累计正确。
-- **回滚条件**：无（纯缺陷修复）。
-
-### P0-3：对齐 `L_Demo.umap` 世界快照、修复 `#353` 11 处不可达营地与 `c001` 出生点寻路死锁
-- **问题**：`L_Demo.umap` 实刷 64 营地/8 躺平角（与规格 34 营地/2 躺平角分裂），`#353` 11 个野怪落点在悬崖/地下不可达，且 `BuildEvaluation` Seed `c001` 实测捕获 `(-4772,-3546,502)` 分散出生点寻路死锁 90 秒。
-- **证据**：`LDCampLifecycle.cpp:41-60`、`LDMapRegistry.cpp:419-515`、`LDMapTraversalAuditTests.cpp:52-60`、Issue `#353`、`20261128-131440-p3-breakout-samples` `c001a-bare.log`。
-- **设计假设**：任何生成的野怪与玩家入场点都必须与中心旗杆双向连通可达，地图不应存在单向白嫖盲区或开局罚站陷阱。
-- **修改范围**：`L_Demo.umap`（需协调关卡负责人）、`LDMapRegistry.cpp`（移除孤立面准入漏洞，强化分散入场点双向导航实测）、`LDMapTraversalAuditTests.cpp`（`!field_path || !centre_path` 升级为 `AddError`）、运行 `SyncDemoMap.ps1`。
-- **预期影响**：消除 50% 构筑评估种子超时污染与野怪卡死挫败，统一文档、数据与运行关卡真相。
-- **成本 / 依赖 / 风险**：**中（1–1.5 天）**；涉及 `.umap` LFS 二进制资产，需单人独占编辑并跑 `BootstrapAssets.ps1 -Mode Validate`。
-- **验收标准**：`Lockdown.Rules.StaticScene.MapTraversal` 全绿且 `Placements.json` 100% `field_path == true`；重跑 `p3-breakout-samples.json` `c001` 种子 `0` 寻路超时。
-- **回滚条件**：`BootstrapAssets -Mode Validate` 失败时用 Git LFS 还原 `.umap` 重新调整点位。
-
-### P0-4：修复已核实的卡牌、元素、终局结算与 UI 换招 9 项核心逻辑 Bug
-- **问题与证据汇总**：
-  1. `Y11 气短` 爆劲倍率写反为 `×0.875` 削弱（`LDCombatCards.cpp:2084`）；
-  2. `S09.3A2 / S10.3A1` 双元素分支被提前 `return` 吞没（`LDCombatElementsDirector.cpp:173`）；
-  3. Ⅲ阶勋章副元素用 `HitId.A % 4u` 随机而非确定性表（`LDCombatElementsDirector.cpp:113`）；
-  4. `N6 警戒封条` 宽度漏乘 `0.5` 放大 `3.14×`（`LDCombatSkillDirector.cpp:259`）；
-  5. `U05 鹰眼架枪` 释放射程未走 `CastRangeCm` 导致空放（`LDCombatActions.cpp:1595, 2376`）；
-  6. `D10 一路结冰` 先于 `D11 挪地盘` 执行导致永远自挪冰面（`LDCombatCards.cpp:904-922`）；
-  7. `Y29 烧着扛揍` 缺失 `30% MaxHP` 护盾上限（`LDCombatCards.cpp:2002`）；
-  8. 终局 `GuardRatchetSec` 无效及 `150s` 超时漏算 `BankedGuard / CompletedSprays`（`LDCaptureReducer.cpp:583`、`LDGameModeShowdown.cpp:181`）；
-  9. 野外换招客户端 `LDChoicesPanel.cpp:121` 误清确认框、弹道闪避按飞行终点而非擦身点判 `300ms`（`LDCombatBranchDirector.cpp:708`）、技能点超 `6` 点死锁（`LDProgressionRules.cpp:1049`）及 `SummarizePlaytestLog.py:457` 裸基准虚高 `2.29×`。
-- **成本 / 依赖 / 风险**：**中（1.5 天）**；纯 C++ 与脚本局部修正，攒成一批统一编译与 `Verify.ps1` 验证。
-- **验收标准**：逐项补充最小 `Lockdown.Rules` 单元测试；重跑 `TestSummarizePlaytestLog.py`。
-- **回滚条件**：单项独立函数提交，任一回归独立回退。
-
-### P0-5：修复对手 AI 七大策略失明（让 AI 成为合格的构筑陪练与压测基线）
-- **问题**：AI 只按平 A 估算打野战损拒打大野/远古、不捡恢复球、野外秒光点数导致 0 点逛商店、不会放 `电风扇/警戒封条/嘲讽/刺猬/冲刺鬼影`、满格永不换废牌、无脑报 PK 送头名 `+14` 点、终局无视缩圈烧死。
-- **证据**：`Source\Lockdown\Private\AI\LDOpponentPolicy.cpp`；Match 1 `Game.log`（AI L7–L10 vs 真人 L16）；`EXP-02`（`hedgehog` & `dash_ghost` `0.0` 次施法）。
-- **修改范围**：`LDOpponentPolicy.cpp`、`LDOpponentFrame.cpp`、`LDCombatObservation.cpp`（补齐技能 `WarningRemainingMs`）、`LDBreakoutPresets.cpp`（补齐 8 个零属性预设的 48 点分配并修正 `attack_speed` 误配的 `K01`）。
-- **预期影响**：AI 终局等级从 L7–L10 升至 L12–L14，商店使用率 >70%，全部 24 主动与 10 大样板真实施法生效。
-- **成本 / 验收**：**中（1.5 天）**；重跑 `p3-breakout-samples.json` 确认 `hedgehog` 与 `dash_ghost` `subject_casts > 3` 且 `RunDemoOpponentCheck.ps1 -BotMatch` 全绿。
+| 目标 | 问题 | 证据 / 依赖 |
+| --- | --- | --- |
+| Batch 02 | A12 叠层 / A09 追击是否需要正式玩法上限（研究建议“每秒 5 层、单拳 4 段”，未批准）；训练假人致死回满时不清 A12 层 | Batch 01 只修了事件因果与技术帧预算 |
+| Batch 02 | A02-R 的 R11：A01 第三拳回口气、A02 边打边想是否也排除 A09 追加打击（规格未说明），与劲方案一起定 | 决定 A02-R |
+| Batch 02 | Ⅲ阶勋章自触发反应的玩法重做（元素共鸣）；反应公式缺少额外 AD 加成 | `COMBAT_AND_OBJECTIVE_REPORT.md` §3；P2-3 |
+| Batch 03 | `L_Demo` 64 营地与规格 34 营地不一致 | `ECONOMY_AND_PROGRESSION_REPORT.md` |
+| Batch 03 | 休息窗、PK 与押注时长 | `COMBAT_AND_OBJECTIVE_REPORT.md` §4.1；P2-2 |
+| Batch 04 | 终局单旗几何死锁、私人旗杆 / 篡位 | `COMBAT_AND_OBJECTIVE_REPORT.md` §4.2；P1-2 |
+| 关卡负责人 | 营地 h10 横在西南入场区通往旗杆的通道上（`c001`）；`#353` 剩 h08_0 高台、h09_0 孤立导航岛、h09 锚点 Z=867 与成员 Z=500 不同层；是否允许怪放在高台上 | 归档 `research/S2/A03_MAP_NAV_REPORT.md`；只报告，不改地图 |
+| 关卡负责人 | (682, 2020–2040) 地面上方 54–71 cm 有一层台面，导航分层很紧；capture 西南侧 `StaticMeshActor_80`（约 −1427, 482, 502）附近需复核碰撞 | Boss 卡住与击退入墙已在代码侧修复，仅知会 |
 
 ---
 
 ## P1：最高杠杆核心游戏性重构实验（需用户确认方案倾向后实施）
 
 ### P1-1：解开“商店 vs 关键石”死结 + 选牌词汇与宿主卫生改造（对应议题二 方案 B + D）
+- **状态**：津贴 / `RestShopCredit` 部分已否决（X-01）；阶段稀有度、词汇与宿主卫生仍为 Batch 02 研究输入，未批准。
 - **问题与证据**：Match 1 全场主窗口 `0` 购物；蒙特卡洛证实当前质变率仅 `24.1%`（仅比纯随机高 `4.8%`）。
 - **设计假设**：每轮休息发放 `2` 点当轮专属 `RestShopCredit` + 温和阶段稀有度（`F1 100/30/8 → F3 100/50/18`）+ 属性点亮词汇 + 满格一键换牌，可在不引入复杂双货币 HUD 的前提下将流派质变率翻倍至 `~50%`，同时用 `2.4×` 封顶防止同质化锁死。
 - **修改范围**：`SourceData\Demo\content.json`、`DemoContent.py`、`LDProgressionRules.cpp`、`LDWorkshop.cpp`。
@@ -77,13 +38,6 @@
 - **修改范围**：`LDGameModeShowdown.cpp`、`LDCaptureReducer.cpp`、`content.json`。
 - **成本 / 验收**：**中（2 天）**；8p 模拟与加速遥测超时率 `< 10%`，`Turtle` 胜率 `<= 16%`，真人盲测终局满意度 `>= 4.0/5`。
 - **回滚条件**：通过 `-LDShowdownRules=Classic` 参数保留一键回退单中心旗杆能力。
-
-### P1-3：机动、冲刺停步与“零蓄力预警爆劲”手感升级（对应议题四 方案 B）
-- **问题与证据**：`240 cm/s` 走不出 `0.8s` 预警圈；`0.35s` 按住爆劲吞走位、劣化瞬发防反且在高频技能流倒扣 `31.7%` DPS；完美闪避场均仅 `6–8` 次。
-- **设计假设**：移速温和提至 `270 cm/s`、`D` 冷却 `7.5s`（`0.18s` 全程闪避窗 + `585cm→135cm` 贴脸停步修复），并将爆劲改为 **`Alt + Q/W/E` 零蓄力瞬发（带 `>=0.18s` 金白爆气前摇保对手反制）**，将全面盘活走位、闪避与连招流畅度。
-- **修改范围**：`LDPlayerOrders.cpp`、`LDPlayerInput.cpp`、`LDCombatPreInput.cpp`、`LDCombatMomentumDirector.cpp`、`content.json`。
-- **成本 / 验收**：**中（1.5–2 天）**；需配合 **1 次渲染实机试玩 + 8 人真人盲测** 检验技能命中率与近战追击手感。
-- **回滚条件**：若远程 `A05` 风筝胜率超标（`> 60%`），通过热重载回调移速或下调 `A05` 额外射程（`330 → 240 cm`）。
 
 ---
 
