@@ -1,0 +1,1187 @@
+{
+ "R0_v1_model(3拳,进场50,uptime0.6)": {
+  "params": {
+   "T": 60,
+   "C": 50,
+   "passive": 2.5,
+   "fist_n": 3,
+   "uptime": 0.6
+  },
+  "start": 50,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 1.11,
+    "pct_fights_with_emp": 93.5,
+    "first_median": 1.68,
+    "interval_s": 6.34,
+    "mean_m": 37.2,
+    "wasted_per_s": 0.0,
+    "armed_pct": 13.7
+   },
+   "heavy_basic": {
+    "emp_per_fight": 0.94,
+    "pct_fights_with_emp": 89.0,
+    "first_median": 2.36,
+    "interval_s": 8.82,
+    "mean_m": 40.2,
+    "wasted_per_s": 0.0,
+    "armed_pct": 17.2
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.65,
+    "pct_fights_with_emp": 58.5,
+    "first_median": 2.78,
+    "interval_s": 8.18,
+    "mean_m": 70.8,
+    "wasted_per_s": 1.33,
+    "armed_pct": 67.3
+   },
+   "element_atk": {
+    "emp_per_fight": 0.58,
+    "pct_fights_with_emp": 51.0,
+    "first_median": 3.18,
+    "interval_s": 8.82,
+    "mean_m": 75.6,
+    "wasted_per_s": 3.82,
+    "armed_pct": 71.4
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 11.69,
+    "mean_m": 80.4,
+    "wasted_per_s": 3.44,
+    "armed_pct": 82.2
+   },
+   "dash_d": {
+    "emp_per_fight": 0.54,
+    "pct_fights_with_emp": 52.5,
+    "first_median": 2.02,
+    "interval_s": 11.54,
+    "mean_m": 77.6,
+    "wasted_per_s": 2.44,
+    "armed_pct": 76.5
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.55,
+    "pct_fights_with_emp": 53.5,
+    "first_median": 2.68,
+    "interval_s": 11.25,
+    "mean_m": 78.4,
+    "wasted_per_s": 2.28,
+    "armed_pct": 78.8
+   },
+   "bare_q": {
+    "emp_per_fight": 0.63,
+    "pct_fights_with_emp": 56.0,
+    "first_median": 2.78,
+    "interval_s": 9.78,
+    "mean_m": 71.4,
+    "wasted_per_s": 1.46,
+    "armed_pct": 67.5
+   }
+  }
+ },
+ "R1_单拳": {
+  "params": {
+   "T": 60,
+   "C": 50,
+   "passive": 2.5,
+   "fist_n": 1,
+   "uptime": 0.6
+  },
+  "start": 50,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 1.26,
+    "pct_fights_with_emp": 93.5,
+    "first_median": 1.68,
+    "interval_s": 5.08,
+    "mean_m": 42.2,
+    "wasted_per_s": 0.0,
+    "armed_pct": 17.4
+   },
+   "heavy_basic": {
+    "emp_per_fight": 1.0,
+    "pct_fights_with_emp": 89.0,
+    "first_median": 2.36,
+    "interval_s": 7.2,
+    "mean_m": 45.0,
+    "wasted_per_s": 0.0,
+    "armed_pct": 26.1
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.65,
+    "pct_fights_with_emp": 58.5,
+    "first_median": 2.78,
+    "interval_s": 8.18,
+    "mean_m": 70.8,
+    "wasted_per_s": 1.33,
+    "armed_pct": 67.3
+   },
+   "element_atk": {
+    "emp_per_fight": 0.58,
+    "pct_fights_with_emp": 51.0,
+    "first_median": 3.18,
+    "interval_s": 8.82,
+    "mean_m": 75.6,
+    "wasted_per_s": 3.82,
+    "armed_pct": 71.4
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 11.69,
+    "mean_m": 80.4,
+    "wasted_per_s": 3.44,
+    "armed_pct": 82.2
+   },
+   "dash_d": {
+    "emp_per_fight": 0.54,
+    "pct_fights_with_emp": 52.5,
+    "first_median": 2.02,
+    "interval_s": 11.54,
+    "mean_m": 77.6,
+    "wasted_per_s": 2.44,
+    "armed_pct": 76.5
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.55,
+    "pct_fights_with_emp": 53.5,
+    "first_median": 2.68,
+    "interval_s": 11.25,
+    "mean_m": 78.4,
+    "wasted_per_s": 2.28,
+    "armed_pct": 78.8
+   },
+   "bare_q": {
+    "emp_per_fight": 0.63,
+    "pct_fights_with_emp": 56.0,
+    "first_median": 2.78,
+    "interval_s": 9.78,
+    "mean_m": 71.4,
+    "wasted_per_s": 1.46,
+    "armed_pct": 67.5
+   }
+  }
+ },
+ "R2_单拳+uptime0.9": {
+  "params": {
+   "T": 60,
+   "C": 50,
+   "passive": 2.5,
+   "fist_n": 1,
+   "uptime": 0.9
+  },
+  "start": 50,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 1.67,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 1.12,
+    "interval_s": 3.8,
+    "mean_m": 39.9,
+    "wasted_per_s": 0.0,
+    "armed_pct": 14.5
+   },
+   "heavy_basic": {
+    "emp_per_fight": 1.23,
+    "pct_fights_with_emp": 99.5,
+    "first_median": 1.18,
+    "interval_s": 5.39,
+    "mean_m": 42.1,
+    "wasted_per_s": 0.0,
+    "armed_pct": 20.1
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.66,
+    "pct_fights_with_emp": 59.5,
+    "first_median": 2.68,
+    "interval_s": 7.83,
+    "mean_m": 78.7,
+    "wasted_per_s": 3.0,
+    "armed_pct": 77.7
+   },
+   "element_atk": {
+    "emp_per_fight": 0.62,
+    "pct_fights_with_emp": 53.5,
+    "first_median": 2.68,
+    "interval_s": 8.33,
+    "mean_m": 81.2,
+    "wasted_per_s": 5.69,
+    "armed_pct": 78.5
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 11.69,
+    "mean_m": 85.9,
+    "wasted_per_s": 5.76,
+    "armed_pct": 87.3
+   },
+   "dash_d": {
+    "emp_per_fight": 0.6,
+    "pct_fights_with_emp": 59.0,
+    "first_median": 1.88,
+    "interval_s": 11.11,
+    "mean_m": 83.3,
+    "wasted_per_s": 4.47,
+    "armed_pct": 82.3
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.59,
+    "pct_fights_with_emp": 57.5,
+    "first_median": 2.64,
+    "interval_s": 11.11,
+    "mean_m": 85.0,
+    "wasted_per_s": 4.47,
+    "armed_pct": 86.7
+   },
+   "bare_q": {
+    "emp_per_fight": 0.65,
+    "pct_fights_with_emp": 57.5,
+    "first_median": 2.7,
+    "interval_s": 9.0,
+    "mean_m": 79.4,
+    "wasted_per_s": 3.07,
+    "armed_pct": 79.5
+   }
+  }
+ },
+ "R3_单拳+uptime0.9+进场75": {
+  "params": {
+   "T": 60,
+   "C": 50,
+   "passive": 2.5,
+   "fist_n": 1,
+   "uptime": 0.9
+  },
+  "start": 75,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 2.1,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.0,
+    "interval_s": 3.47,
+    "mean_m": 40.5,
+    "wasted_per_s": 0.0,
+    "armed_pct": 15.0
+   },
+   "heavy_basic": {
+    "emp_per_fight": 1.6,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.0,
+    "interval_s": 5.0,
+    "mean_m": 42.8,
+    "wasted_per_s": 0.0,
+    "armed_pct": 20.3
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.86,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 7.32,
+    "mean_m": 80.3,
+    "wasted_per_s": 3.35,
+    "armed_pct": 80.4
+   },
+   "element_atk": {
+    "emp_per_fight": 0.78,
+    "pct_fights_with_emp": 65.5,
+    "first_median": 1.32,
+    "interval_s": 7.83,
+    "mean_m": 83.8,
+    "wasted_per_s": 6.15,
+    "armed_pct": 83.1
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 11.69,
+    "mean_m": 89.5,
+    "wasted_per_s": 6.6,
+    "armed_pct": 90.6
+   },
+   "dash_d": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 77.0,
+    "first_median": 1.3,
+    "interval_s": 10.34,
+    "mean_m": 86.9,
+    "wasted_per_s": 4.97,
+    "armed_pct": 87.6
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 10.11,
+    "mean_m": 86.7,
+    "wasted_per_s": 4.83,
+    "armed_pct": 88.9
+   },
+   "bare_q": {
+    "emp_per_fight": 0.86,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 8.49,
+    "mean_m": 82.4,
+    "wasted_per_s": 3.54,
+    "armed_pct": 83.1
+   }
+  }
+ },
+ "R4_R3+AI饱和施法": {
+  "params": {
+   "T": 60,
+   "C": 50,
+   "passive": 2.5,
+   "fist_n": 1,
+   "uptime": 0.9,
+   "tau": 0.0
+  },
+  "start": 75,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 2.11,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.0,
+    "interval_s": 3.49,
+    "mean_m": 40.0,
+    "wasted_per_s": 0.0,
+    "armed_pct": 14.3
+   },
+   "heavy_basic": {
+    "emp_per_fight": 1.74,
+    "pct_fights_with_emp": 99.5,
+    "first_median": 0.0,
+    "interval_s": 4.66,
+    "mean_m": 42.4,
+    "wasted_per_s": 0.0,
+    "armed_pct": 19.6
+   },
+   "skill_atk": {
+    "emp_per_fight": 1.98,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.02,
+    "interval_s": 3.93,
+    "mean_m": 53.4,
+    "wasted_per_s": 0.11,
+    "armed_pct": 36.3
+   },
+   "element_atk": {
+    "emp_per_fight": 2.04,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.04,
+    "interval_s": 3.37,
+    "mean_m": 58.2,
+    "wasted_per_s": 3.32,
+    "armed_pct": 48.5
+   },
+   "shield_guard": {
+    "emp_per_fight": 1.24,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.0,
+    "interval_s": 6.0,
+    "mean_m": 78.0,
+    "wasted_per_s": 3.39,
+    "armed_pct": 78.3
+   },
+   "dash_d": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 79.0,
+    "first_median": 1.58,
+    "interval_s": 10.59,
+    "mean_m": 89.0,
+    "wasted_per_s": 6.15,
+    "armed_pct": 88.7
+   },
+   "zone_ward": {
+    "emp_per_fight": 1.3,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.0,
+    "interval_s": 6.0,
+    "mean_m": 76.0,
+    "wasted_per_s": 1.92,
+    "armed_pct": 76.0
+   },
+   "bare_q": {
+    "emp_per_fight": 1.74,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.02,
+    "interval_s": 4.29,
+    "mean_m": 54.4,
+    "wasted_per_s": 0.13,
+    "armed_pct": 37.7
+   }
+  }
+ },
+ "M1_统一提价_T80C70": {
+  "params": {
+   "T": 80,
+   "C": 70,
+   "passive": 2.5,
+   "fist_n": 1,
+   "uptime": 0.9
+  },
+  "start": 75,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 1.42,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.56,
+    "interval_s": 4.95,
+    "mean_m": 48.8,
+    "wasted_per_s": 0.0,
+    "armed_pct": 11.6
+   },
+   "heavy_basic": {
+    "emp_per_fight": 1.13,
+    "pct_fights_with_emp": 99.5,
+    "first_median": 1.18,
+    "interval_s": 7.26,
+    "mean_m": 52.7,
+    "wasted_per_s": 0.0,
+    "armed_pct": 16.2
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.77,
+    "pct_fights_with_emp": 69.5,
+    "first_median": 1.98,
+    "interval_s": 9.47,
+    "mean_m": 75.3,
+    "wasted_per_s": 3.37,
+    "armed_pct": 52.7
+   },
+   "element_atk": {
+    "emp_per_fight": 0.72,
+    "pct_fights_with_emp": 64.0,
+    "first_median": 1.48,
+    "interval_s": 9.09,
+    "mean_m": 75.8,
+    "wasted_per_s": 5.18,
+    "armed_pct": 54.7
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 11.69,
+    "mean_m": 80.5,
+    "wasted_per_s": 5.14,
+    "armed_pct": 62.6
+   },
+   "dash_d": {
+    "emp_per_fight": 0.79,
+    "pct_fights_with_emp": 76.0,
+    "first_median": 1.32,
+    "interval_s": 10.47,
+    "mean_m": 76.4,
+    "wasted_per_s": 3.48,
+    "armed_pct": 54.1
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.77,
+    "pct_fights_with_emp": 73.5,
+    "first_median": 1.92,
+    "interval_s": 10.47,
+    "mean_m": 75.9,
+    "wasted_per_s": 3.46,
+    "armed_pct": 52.7
+   },
+   "bare_q": {
+    "emp_per_fight": 0.76,
+    "pct_fights_with_emp": 69.5,
+    "first_median": 1.98,
+    "interval_s": 10.59,
+    "mean_m": 75.2,
+    "wasted_per_s": 3.33,
+    "armed_pct": 52.8
+   }
+  }
+ },
+ "M2_按宿主定价_拳T90C90": {
+  "params": {
+   "T": 60,
+   "C": 50,
+   "C_basic": 90,
+   "T_basic": 90,
+   "passive": 2.5,
+   "fist_n": 1,
+   "uptime": 0.9
+  },
+  "start": 75,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 1.21,
+    "pct_fights_with_emp": 99.5,
+    "first_median": 1.12,
+    "interval_s": 6.21,
+    "mean_m": 49.1,
+    "wasted_per_s": 0.07,
+    "armed_pct": 9.2
+   },
+   "heavy_basic": {
+    "emp_per_fight": 0.99,
+    "pct_fights_with_emp": 96.0,
+    "first_median": 2.36,
+    "interval_s": 9.28,
+    "mean_m": 53.6,
+    "wasted_per_s": 0.12,
+    "armed_pct": 12.7
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.86,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 7.32,
+    "mean_m": 80.3,
+    "wasted_per_s": 3.35,
+    "armed_pct": 80.4
+   },
+   "element_atk": {
+    "emp_per_fight": 0.78,
+    "pct_fights_with_emp": 65.5,
+    "first_median": 1.32,
+    "interval_s": 7.83,
+    "mean_m": 83.8,
+    "wasted_per_s": 6.15,
+    "armed_pct": 83.1
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 11.69,
+    "mean_m": 89.5,
+    "wasted_per_s": 6.6,
+    "armed_pct": 90.6
+   },
+   "dash_d": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 77.0,
+    "first_median": 1.3,
+    "interval_s": 10.34,
+    "mean_m": 86.9,
+    "wasted_per_s": 4.97,
+    "armed_pct": 87.6
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 10.11,
+    "mean_m": 86.7,
+    "wasted_per_s": 4.83,
+    "armed_pct": 88.9
+   },
+   "bare_q": {
+    "emp_per_fight": 0.86,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 8.49,
+    "mean_m": 82.4,
+    "wasted_per_s": 3.54,
+    "armed_pct": 83.1
+   }
+  }
+ },
+ "M3_强化拳=3拳连段_C50": {
+  "params": {
+   "T": 60,
+   "C": 50,
+   "passive": 2.5,
+   "fist_n": 3,
+   "uptime": 0.9
+  },
+  "start": 75,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 1.79,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.0,
+    "interval_s": 4.41,
+    "mean_m": 35.3,
+    "wasted_per_s": 0.0,
+    "armed_pct": 10.9
+   },
+   "heavy_basic": {
+    "emp_per_fight": 1.3,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.0,
+    "interval_s": 6.16,
+    "mean_m": 38.8,
+    "wasted_per_s": 0.0,
+    "armed_pct": 15.3
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.86,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 7.32,
+    "mean_m": 80.3,
+    "wasted_per_s": 3.35,
+    "armed_pct": 80.4
+   },
+   "element_atk": {
+    "emp_per_fight": 0.78,
+    "pct_fights_with_emp": 65.5,
+    "first_median": 1.32,
+    "interval_s": 7.83,
+    "mean_m": 83.8,
+    "wasted_per_s": 6.15,
+    "armed_pct": 83.1
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 11.69,
+    "mean_m": 89.5,
+    "wasted_per_s": 6.6,
+    "armed_pct": 90.6
+   },
+   "dash_d": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 77.0,
+    "first_median": 1.3,
+    "interval_s": 10.34,
+    "mean_m": 86.9,
+    "wasted_per_s": 4.97,
+    "armed_pct": 87.6
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 10.11,
+    "mean_m": 86.7,
+    "wasted_per_s": 4.83,
+    "armed_pct": 88.9
+   },
+   "bare_q": {
+    "emp_per_fight": 0.86,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 8.49,
+    "mean_m": 82.4,
+    "wasted_per_s": 3.54,
+    "armed_pct": 83.1
+   }
+  }
+ },
+ "M4_普攻回劲减半": {
+  "params": {
+   "T": 60,
+   "C": 50,
+   "passive": 2.5,
+   "fist_n": 1,
+   "uptime": 0.9,
+   "basic_scale": 0.5
+  },
+  "start": 75,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 1.88,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.0,
+    "interval_s": 4.33,
+    "mean_m": 38.6,
+    "wasted_per_s": 0.0,
+    "armed_pct": 10.3
+   },
+   "heavy_basic": {
+    "emp_per_fight": 1.4,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.0,
+    "interval_s": 6.34,
+    "mean_m": 40.2,
+    "wasted_per_s": 0.0,
+    "armed_pct": 13.4
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.84,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 8.04,
+    "mean_m": 69.1,
+    "wasted_per_s": 1.14,
+    "armed_pct": 62.9
+   },
+   "element_atk": {
+    "emp_per_fight": 0.77,
+    "pct_fights_with_emp": 65.5,
+    "first_median": 1.32,
+    "interval_s": 8.11,
+    "mean_m": 76.7,
+    "wasted_per_s": 3.24,
+    "armed_pct": 72.5
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 11.69,
+    "mean_m": 84.9,
+    "wasted_per_s": 3.25,
+    "armed_pct": 85.5
+   },
+   "dash_d": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 77.0,
+    "first_median": 1.3,
+    "interval_s": 10.34,
+    "mean_m": 79.7,
+    "wasted_per_s": 1.82,
+    "armed_pct": 82.1
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 10.11,
+    "mean_m": 77.9,
+    "wasted_per_s": 1.59,
+    "armed_pct": 78.5
+   },
+   "bare_q": {
+    "emp_per_fight": 0.83,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 9.28,
+    "mean_m": 70.3,
+    "wasted_per_s": 1.09,
+    "armed_pct": 65.2
+   }
+  }
+ },
+ "M5_被动0+普攻减半": {
+  "params": {
+   "T": 60,
+   "C": 50,
+   "passive": 0.0,
+   "fist_n": 1,
+   "uptime": 0.9,
+   "basic_scale": 0.5
+  },
+  "start": 75,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 1.62,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.0,
+    "interval_s": 5.29,
+    "mean_m": 37.9,
+    "wasted_per_s": 0.0,
+    "armed_pct": 9.2
+   },
+   "heavy_basic": {
+    "emp_per_fight": 1.12,
+    "pct_fights_with_emp": 100.0,
+    "first_median": 0.0,
+    "interval_s": 9.78,
+    "mean_m": 38.1,
+    "wasted_per_s": 0.0,
+    "armed_pct": 8.9
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.78,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 10.47,
+    "mean_m": 60.8,
+    "wasted_per_s": 0.32,
+    "armed_pct": 48.8
+   },
+   "element_atk": {
+    "emp_per_fight": 0.75,
+    "pct_fights_with_emp": 65.5,
+    "first_median": 1.32,
+    "interval_s": 8.74,
+    "mean_m": 68.6,
+    "wasted_per_s": 1.58,
+    "armed_pct": 58.7
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 11.69,
+    "mean_m": 75.7,
+    "wasted_per_s": 1.15,
+    "armed_pct": 72.8
+   },
+   "dash_d": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 77.0,
+    "first_median": 1.3,
+    "interval_s": 10.59,
+    "mean_m": 63.5,
+    "wasted_per_s": 0.14,
+    "armed_pct": 53.6
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.79,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 11.84,
+    "mean_m": 64.5,
+    "wasted_per_s": 0.39,
+    "armed_pct": 53.6
+   },
+   "bare_q": {
+    "emp_per_fight": 0.74,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 11.69,
+    "mean_m": 61.0,
+    "wasted_per_s": 0.26,
+    "armed_pct": 49.0
+   }
+  }
+ },
+ "M6_进场回落到30(其余v1)": {
+  "params": {
+   "T": 60,
+   "C": 50,
+   "passive": 2.5,
+   "fist_n": 1,
+   "uptime": 0.9
+  },
+  "start": 30,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 1.33,
+    "pct_fights_with_emp": 92.0,
+    "first_median": 2.24,
+    "interval_s": 3.88,
+    "mean_m": 40.4,
+    "wasted_per_s": 0.0,
+    "armed_pct": 14.5
+   },
+   "heavy_basic": {
+    "emp_per_fight": 0.91,
+    "pct_fights_with_emp": 78.5,
+    "first_median": 3.54,
+    "interval_s": 5.96,
+    "mean_m": 43.1,
+    "wasted_per_s": 0.0,
+    "armed_pct": 20.2
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.39,
+    "pct_fights_with_emp": 36.5,
+    "first_median": 4.42,
+    "interval_s": 8.04,
+    "mean_m": 75.3,
+    "wasted_per_s": 2.5,
+    "armed_pct": 72.2
+   },
+   "element_atk": {
+    "emp_per_fight": 0.42,
+    "pct_fights_with_emp": 38.5,
+    "first_median": 4.12,
+    "interval_s": 8.65,
+    "mean_m": 80.6,
+    "wasted_per_s": 5.48,
+    "armed_pct": 76.9
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.41,
+    "pct_fights_with_emp": 40.0,
+    "first_median": 3.18,
+    "interval_s": 13.43,
+    "mean_m": 84.9,
+    "wasted_per_s": 5.65,
+    "armed_pct": 84.6
+   },
+   "dash_d": {
+    "emp_per_fight": 0.21,
+    "pct_fights_with_emp": 20.5,
+    "first_median": 4.0,
+    "interval_s": 13.24,
+    "mean_m": 82.7,
+    "wasted_per_s": 4.53,
+    "armed_pct": 80.6
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.29,
+    "pct_fights_with_emp": 29.0,
+    "first_median": 3.72,
+    "interval_s": 11.69,
+    "mean_m": 81.8,
+    "wasted_per_s": 4.05,
+    "armed_pct": 81.4
+   },
+   "bare_q": {
+    "emp_per_fight": 0.36,
+    "pct_fights_with_emp": 33.5,
+    "first_median": 4.5,
+    "interval_s": 9.68,
+    "mean_m": 77.3,
+    "wasted_per_s": 2.81,
+    "armed_pct": 74.9
+   }
+  }
+ },
+ "M7_清空式_T100C100": {
+  "params": {
+   "T": 100,
+   "C": 100,
+   "passive": 2.5,
+   "fist_n": 1,
+   "uptime": 0.9
+  },
+  "start": 75,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 1.04,
+    "pct_fights_with_emp": 94.5,
+    "first_median": 2.24,
+    "interval_s": 7.14,
+    "mean_m": 51.5,
+    "wasted_per_s": 0.86,
+    "armed_pct": 8.2
+   },
+   "heavy_basic": {
+    "emp_per_fight": 0.85,
+    "pct_fights_with_emp": 84.0,
+    "first_median": 2.36,
+    "interval_s": 10.0,
+    "mean_m": 52.3,
+    "wasted_per_s": 0.72,
+    "armed_pct": 10.5
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.45,
+    "pct_fights_with_emp": 44.0,
+    "first_median": 3.68,
+    "interval_s": 14.52,
+    "mean_m": 69.6,
+    "wasted_per_s": 3.78,
+    "armed_pct": 36.5
+   },
+   "element_atk": {
+    "emp_per_fight": 0.41,
+    "pct_fights_with_emp": 41.0,
+    "first_median": 4.04,
+    "interval_s": 12.33,
+    "mean_m": 69.5,
+    "wasted_per_s": 5.4,
+    "armed_pct": 40.5
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.55,
+    "pct_fights_with_emp": 53.5,
+    "first_median": 2.74,
+    "interval_s": 15.25,
+    "mean_m": 71.7,
+    "wasted_per_s": 4.9,
+    "armed_pct": 44.2
+   },
+   "dash_d": {
+    "emp_per_fight": 0.28,
+    "pct_fights_with_emp": 27.5,
+    "first_median": 3.38,
+    "interval_s": 15.0,
+    "mean_m": 69.3,
+    "wasted_per_s": 3.84,
+    "armed_pct": 37.5
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.37,
+    "pct_fights_with_emp": 37.0,
+    "first_median": 3.34,
+    "interval_s": 17.65,
+    "mean_m": 74.0,
+    "wasted_per_s": 4.72,
+    "armed_pct": 46.0
+   },
+   "bare_q": {
+    "emp_per_fight": 0.41,
+    "pct_fights_with_emp": 41.5,
+    "first_median": 3.74,
+    "interval_s": 15.0,
+    "mean_m": 68.0,
+    "wasted_per_s": 3.46,
+    "armed_pct": 35.1
+   }
+  }
+ },
+ "M8_按宿主定价_拳T90C90_其余T70C70": {
+  "params": {
+   "T": 70,
+   "C": 70,
+   "C_basic": 90,
+   "T_basic": 90,
+   "passive": 2.5,
+   "fist_n": 1,
+   "uptime": 0.9
+  },
+  "start": 75,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 1.21,
+    "pct_fights_with_emp": 99.5,
+    "first_median": 1.12,
+    "interval_s": 6.21,
+    "mean_m": 49.1,
+    "wasted_per_s": 0.07,
+    "armed_pct": 9.2
+   },
+   "heavy_basic": {
+    "emp_per_fight": 0.99,
+    "pct_fights_with_emp": 96.0,
+    "first_median": 2.36,
+    "interval_s": 9.28,
+    "mean_m": 53.6,
+    "wasted_per_s": 0.12,
+    "armed_pct": 12.7
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 8.65,
+    "mean_m": 69.7,
+    "wasted_per_s": 2.76,
+    "armed_pct": 52.3
+   },
+   "element_atk": {
+    "emp_per_fight": 0.76,
+    "pct_fights_with_emp": 65.5,
+    "first_median": 1.32,
+    "interval_s": 8.41,
+    "mean_m": 73.5,
+    "wasted_per_s": 4.82,
+    "armed_pct": 58.5
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.81,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 11.69,
+    "mean_m": 80.5,
+    "wasted_per_s": 5.14,
+    "armed_pct": 69.2
+   },
+   "dash_d": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 77.0,
+    "first_median": 1.3,
+    "interval_s": 10.34,
+    "mean_m": 75.9,
+    "wasted_per_s": 3.4,
+    "armed_pct": 62.1
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 75.5,
+    "first_median": 1.86,
+    "interval_s": 10.11,
+    "mean_m": 74.4,
+    "wasted_per_s": 3.21,
+    "armed_pct": 59.1
+   },
+   "bare_q": {
+    "emp_per_fight": 0.8,
+    "pct_fights_with_emp": 70.5,
+    "first_median": 1.7,
+    "interval_s": 9.47,
+    "mean_m": 69.3,
+    "wasted_per_s": 2.54,
+    "armed_pct": 51.8
+   }
+  }
+ },
+ "M9_M8+进场30": {
+  "params": {
+   "T": 70,
+   "C": 70,
+   "C_basic": 90,
+   "T_basic": 90,
+   "passive": 2.5,
+   "fist_n": 1,
+   "uptime": 0.9
+  },
+  "start": 30,
+  "builds": {
+   "fist_as": {
+    "emp_per_fight": 0.64,
+    "pct_fights_with_emp": 58.0,
+    "first_median": 3.92,
+    "interval_s": 7.09,
+    "mean_m": 50.5,
+    "wasted_per_s": 0.1,
+    "armed_pct": 7.7
+   },
+   "heavy_basic": {
+    "emp_per_fight": 0.3,
+    "pct_fights_with_emp": 29.0,
+    "first_median": 5.9,
+    "interval_s": 10.0,
+    "mean_m": 51.6,
+    "wasted_per_s": 0.1,
+    "armed_pct": 11.2
+   },
+   "skill_atk": {
+    "emp_per_fight": 0.27,
+    "pct_fights_with_emp": 25.0,
+    "first_median": 5.58,
+    "interval_s": 9.57,
+    "mean_m": 66.7,
+    "wasted_per_s": 2.07,
+    "armed_pct": 46.3
+   },
+   "element_atk": {
+    "emp_per_fight": 0.34,
+    "pct_fights_with_emp": 32.0,
+    "first_median": 4.98,
+    "interval_s": 10.0,
+    "mean_m": 73.2,
+    "wasted_per_s": 4.53,
+    "armed_pct": 56.6
+   },
+   "shield_guard": {
+    "emp_per_fight": 0.23,
+    "pct_fights_with_emp": 23.0,
+    "first_median": 4.62,
+    "interval_s": 14.06,
+    "mean_m": 78.4,
+    "wasted_per_s": 4.65,
+    "armed_pct": 64.1
+   },
+   "dash_d": {
+    "emp_per_fight": 0.14,
+    "pct_fights_with_emp": 14.5,
+    "first_median": 5.18,
+    "interval_s": 14.06,
+    "mean_m": 76.3,
+    "wasted_per_s": 3.69,
+    "armed_pct": 61.2
+   },
+   "zone_ward": {
+    "emp_per_fight": 0.17,
+    "pct_fights_with_emp": 17.5,
+    "first_median": 4.98,
+    "interval_s": 12.16,
+    "mean_m": 73.1,
+    "wasted_per_s": 2.95,
+    "armed_pct": 55.6
+   },
+   "bare_q": {
+    "emp_per_fight": 0.26,
+    "pct_fights_with_emp": 24.5,
+    "first_median": 5.62,
+    "interval_s": 11.11,
+    "mean_m": 68.0,
+    "wasted_per_s": 2.19,
+    "armed_pct": 47.9
+   }
+  }
+ }
+}

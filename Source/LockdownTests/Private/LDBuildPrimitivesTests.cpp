@@ -83,6 +83,7 @@ struct FLDBuildPrimitivesAccess
     static void MarkBuildUnsafe(ALDCombatDirector& Driver, const FGuid& Entity, int64 NowMs) { Driver.MarkBuildUnsafe(Entity, NowMs); }
     static void AbandonAction(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ELDCombatReject Reason) { Driver.AbandonAction(Body, Reason); }
     static FLDProtoSettings& Proto(ALDCombatDirector& Driver) { return Driver.Proto; }
+    static FLDEmpowerProtoSettings& EmpowerProto(ALDCombatDirector& Driver) { return Driver.EmpowerProto; }
     static void AdvanceAgency(ALDCombatDirector& Driver, int64 NowMs) { Driver.AdvanceAgency(NowMs); }
     static bool ActiveOf(const ALDCombatDirector& Driver, const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
         const FLDDemoAbilityDefinition* Ability, FLDCombatActiveTerms& Out) { return Driver.ActiveOf(Record, Source, Ability, Out); }
@@ -6142,6 +6143,61 @@ bool FLDEmpowerThresholdAndCostTest::RunTest(const FString& Parameters)
     // A free repeat is derived: never empowered, never paying.
     if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::Strike, 10000, -1, true)) { return false; }
     TestTrue(TEXT("A repeat neither empowers nor pays"), F.Body(Holder).Resources.MomentumP2 == 10000 && F.Body(Holder).Empowerments == 1);
+    return true;
+}
+
+// M-13 prototype (-LDEmpowerSkillsPay, -LDEmpowerThreshold/Cost, -LDEmpowerSkillHostCost): skills keep their cost and an
+// empowered host pays its price on top (E: 0 for a skill host; D: a surcharge, short when the bar cannot hold both).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerSkillsPayTest, "Lockdown.Rules.Combat.Empower.SkillsPay",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDEmpowerSkillsPayTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FLDEmpowerProtoSettings Parsed;
+    FString Error;
+    TestTrue(TEXT("The switches parse"), LDAutoEmpower::ParseProto(
+        TEXT("-LDEmpower -LDEmpowerSkillsPay -LDEmpowerThreshold=70 -LDEmpowerCost=15 -LDEmpowerSkillHostCost=0"), Parsed, Error)
+        && Parsed.bSkillsPay && Parsed.ThresholdP2 == 7000 && Parsed.CostP2 == 1500 && Parsed.SkillHostCostP2 == 0);
+    TestFalse(TEXT("A threshold without a cost is refused"), LDAutoEmpower::ParseProto(TEXT("-LDEmpowerThreshold=70"), Parsed, Error));
+    TestFalse(TEXT("A cost above the threshold is refused"),
+        LDAutoEmpower::ParseProto(TEXT("-LDEmpowerThreshold=40 -LDEmpowerCost=50"), Parsed, Error));
+    TestFalse(TEXT("An amount out of range is refused"), LDAutoEmpower::ParseProto(TEXT("-LDEmpowerSkillHostCost=150"), Parsed, Error));
+    TestFalse(TEXT("A malformed amount is refused"), LDAutoEmpower::ParseProto(TEXT("-LDEmpowerSkillHostCost=abc"), Parsed, Error));
+
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody();
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    F.Driver->bEmpowerTestOverride = true;
+    FLDEmpowerProtoSettings& Proto = FAccess::EmpowerProto(*F.Driver);
+    Proto.bSkillsPay = true;
+    Proto.ThresholdP2 = 7000;
+    Proto.CostP2 = 1500;
+    Proto.SkillHostCostP2 = 0;
+    Record.EmpowerHost = ELDCombatEntry::Q;
+    const FLDDemoEmpowerParameters* Terms = F.Driver->EmpowerTerms();
+    TestTrue(TEXT("The switches replace the threshold and cost"), Terms && Terms->ThresholdP2 == 7000 && Terms->CostP2 == 1500);
+    TestTrue(TEXT("Under SkillsPay the experiment's own economy is off"), F.Driver->EmpowerEconomy() == nullptr);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    Body.Resources.MomentumP2 = 6999;
+    TestEqual(TEXT("Below the switched threshold the host's action is ordinary"),
+        int32(FAccess::AdmitEmpower(*F.Driver, Body, ELDCombatEntry::Q, nullptr, 1000)), int32(ELDEmpowerProcessor::None));
+    // An ordinary Q pays its own cost again.
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::None, 3000)) { return false; }
+    TestEqual(TEXT("A Q release pays its momentum cost"), F.Body(Holder).Resources.MomentumP2, int64(500));
+    // E: the empowered skill host pays only its own cost.
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::Strike, 7000)) { return false; }
+    TestTrue(TEXT("E: an empowered skill host pays its own cost and no price"),
+        F.Body(Holder).Resources.MomentumP2 == 4500 && F.Body(Holder).Empowerments == 1 && F.Body(Holder).EmpowerSpentP2 == 0);
+    // D: a surcharge on top; a bar holding the cost but not both releases normally.
+    Proto.SkillHostCostP2 = 2000;
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::Strike, 7000, 4499)) { return false; }
+    TestTrue(TEXT("D: short of cost plus surcharge, an ordinary release paying its cost"),
+        F.Body(Holder).Resources.MomentumP2 == 1999 && F.Body(Holder).Empowerments == 1);
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::Strike, 8000)) { return false; }
+    TestTrue(TEXT("D: an empowered skill host pays its cost and the surcharge"),
+        F.Body(Holder).Resources.MomentumP2 == 3500 && F.Body(Holder).Empowerments == 2 && F.Body(Holder).EmpowerSpentP2 == 2000);
     return true;
 }
 

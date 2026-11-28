@@ -1,6 +1,7 @@
 #include "Combat/LDAutoEmpower.h"
 
 #include "Combat/LDCombatElements.h"
+#include "Core/LDLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
@@ -31,6 +32,76 @@ bool LDAutoEmpower::Enabled(const FLDDemoEmpowerParameters& P)
     return (P.bEnabled || bSwitch) && P.ThresholdP2>0 && P.CostP2>0 && P.CostP2<=P.ThresholdP2;
 }
 
+bool LDAutoEmpower::ParseProto(const TCHAR* CommandLine, FLDEmpowerProtoSettings& Out, FString& Error)
+{
+    Out=FLDEmpowerProtoSettings();
+    Out.bSkillsPay=FParse::Param(CommandLine,TEXT("LDEmpowerSkillsPay"));
+    // A momentum amount in [Min, 100] as P2; untouched when absent.
+    const auto Amount=[CommandLine,&Error](const TCHAR* Key, double Min, int64& OutP2)
+    {
+        FString Text;
+        if (!FParse::Value(CommandLine,Key,Text)) { return true; }
+        const double Value=FCString::Atod(*Text);
+        if (!Text.IsNumeric() || !FMath::IsFinite(Value) || Value<Min || Value>100.)
+        {
+            Error=FString::Printf(TEXT("-%s%s is not a momentum amount in [%g, 100]."),Key,*Text,Min);
+            return false;
+        }
+        OutP2=FMath::RoundToInt64(Value*100.);
+        return true;
+    };
+    if (!Amount(TEXT("LDEmpowerThreshold="),0.01,Out.ThresholdP2) || !Amount(TEXT("LDEmpowerCost="),0.01,Out.CostP2)
+        || !Amount(TEXT("LDEmpowerSkillHostCost="),0.,Out.SkillHostCostP2))
+    { return false; }
+    if ((Out.ThresholdP2>=0)!=(Out.CostP2>=0))
+    { Error=TEXT("-LDEmpowerThreshold= and -LDEmpowerCost= go together."); return false; }
+    if (Out.CostP2>Out.ThresholdP2) { Error=TEXT("-LDEmpowerCost= cannot exceed -LDEmpowerThreshold=."); return false; }
+    if (Out.SkillHostCostP2>=0 && Out.ThresholdP2>=0 && Out.SkillHostCostP2>Out.ThresholdP2)
+    { Error=TEXT("-LDEmpowerSkillHostCost= cannot exceed -LDEmpowerThreshold=."); return false; }
+    return true;
+}
+
+const FLDEmpowerProtoSettings& LDAutoEmpower::ProtoSettings()
+{
+    static const FLDEmpowerProtoSettings Read=[]
+    {
+        FLDEmpowerProtoSettings Out;
+        FString Error;
+        if (!ParseProto(FCommandLine::Get(),Out,Error))
+        {
+            UE_LOG(LogLDCombat,Error,TEXT("LD_EMPOWER_PROTO_INVALID %s No empower prototype is enabled."),*Error);
+            return FLDEmpowerProtoSettings();
+        }
+        if (Out.Any()) { UE_LOG(LogLDCombat,Display,TEXT("LD_EMPOWER_PROTO %s"),*DescribeProto(Out)); }
+        return Out;
+    }();
+    return Read;
+}
+
+FString LDAutoEmpower::DescribeProto(const FLDEmpowerProtoSettings& Proto)
+{
+    return FString::Printf(TEXT("skills_pay=%d threshold=%lld cost=%lld skill_host_cost=%lld"),Proto.bSkillsPay ? 1 : 0,
+        Proto.ThresholdP2,Proto.CostP2,Proto.SkillHostCostP2);
+}
+
+void LDAutoEmpower::ApplyProto(const FLDEmpowerProtoSettings& Proto, FLDDemoEmpowerParameters& P)
+{
+    if (Proto.ThresholdP2>=0) { P.ThresholdP2=Proto.ThresholdP2; }
+    if (Proto.CostP2>=0) { P.CostP2=Proto.CostP2; }
+}
+
+int64 LDAutoEmpower::PriceP2(const FLDDemoEmpowerParameters& P, const FLDEmpowerProtoSettings& Proto, ELDCombatEntry Entry)
+{
+    const bool bSkill=Entry==ELDCombatEntry::Q || Entry==ELDCombatEntry::W || Entry==ELDCombatEntry::E;
+    return bSkill && Proto.SkillHostCostP2>=0 ? Proto.SkillHostCostP2 : P.CostP2;
+}
+
+bool LDAutoEmpower::CanPayRelease(const FLDDemoEmpowerParameters& P, const FLDEmpowerProtoSettings& Proto, ELDCombatEntry Entry,
+    int64 OwnCostP2, int64 MomentumP2)
+{
+    return MomentumP2>=FMath::Max<int64>(OwnCostP2,0)+PriceP2(P,Proto,Entry);
+}
+
 ELDCombatEntry LDAutoEmpower::ParseHost(const FString& Name)
 {
     for (const ELDCombatEntry Entry : {ELDCombatEntry::Basic,ELDCombatEntry::Q,ELDCombatEntry::W,ELDCombatEntry::E,ELDCombatEntry::Dash})
@@ -49,11 +120,6 @@ ELDCombatEntry LDAutoEmpower::SwitchHost()
 bool LDAutoEmpower::Ready(const FLDDemoEmpowerParameters& P, int64 MomentumP2)
 {
     return P.ThresholdP2>0 && MomentumP2>=P.ThresholdP2;
-}
-
-bool LDAutoEmpower::CanPay(const FLDDemoEmpowerParameters& P, int64 MomentumP2)
-{
-    return P.CostP2>0 && MomentumP2>=P.CostP2;
 }
 
 bool LDAutoEmpower::IsHostEntry(ELDCombatEntry Entry)
