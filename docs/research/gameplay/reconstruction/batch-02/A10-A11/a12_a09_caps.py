@@ -26,6 +26,8 @@ VARIANTS = {
     "a09_max1": {"a09_max": 1.0},
     "a12_cap10+a09_max1": {"a12_cap": 10, "a09_max": 1.0},
     "a09_capped_as": {"a09_reads_capped": True},
+    # S6 review: at most one A12 stack per swing (A06 copies on the focus no longer add a stack).
+    "a12_cap10_per_swing": {"a12_cap": 10, "per_swing": True},
 }
 
 
@@ -45,8 +47,10 @@ def run(v: dict, a06: bool, build: tuple, horizon: float = 20.0) -> dict:
         copies = 1 if (a06 and third) else 0
         hits += 1 + copies + extra * (1 + copies)  # A09 copies the primary only; A06 copy approximated alike
         primaries += 1
-        stacks = min(stacks + 1 + copies, v.get("a12_cap", 10**9))
+        stacks = min(stacks + 1 + (0 if v.get("per_swing") else copies), v.get("a12_cap", 10**9))
         t += 1 / as_eff
+        if "full_at" not in marks and stacks >= v.get("a12_cap", 10**9):
+            marks["full_at"] = round(t, 2)
         for mark in (3, 6, 10, 20):
             if t >= mark and mark not in marks:
                 marks[mark] = {"stacks": stacks, "as_uncapped": round(as_u, 2), "swing_rate": round(as_eff, 2),
@@ -63,6 +67,8 @@ def main() -> int:
             for a06 in (False, True):
                 res = run(v, a06, build)
                 for mark, row in res.items():
+                    if not isinstance(row, dict):
+                        continue
                     row["vs_no_cards"] = round(row["cum_hits"] / (base_rate * mark), 2)
                     # A02 (R11): seconds of cooldown cut per second if copies count (0.5 s each)
                     row["a02_cut_per_s_if_copies_count"] = round(row["cum_hits"] / mark * 0.5, 1)
@@ -71,7 +77,8 @@ def main() -> int:
     for bname, block in out.items():
         for name, res in block["variants"].items():
             print(bname, name, {m: (r["stacks"], r["swing_rate"], r["hits_per_swing"], r["vs_no_cards"],
-                                    r["a02_cut_per_s_if_copies_count"]) for m, r in res.items()})
+                                    r["a02_cut_per_s_if_copies_count"]) if isinstance(r, dict) else r
+                                for m, r in res.items()})
     return 0
 
 

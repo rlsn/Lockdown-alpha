@@ -97,6 +97,7 @@
      "vs_no_cards": 1.26,
      "a02_cut_per_s_if_copies_count": 0.8
     },
+    "full_at": 6.87,
     "10": {
      "stacks": 10,
      "as_uncapped": 1.65,
@@ -126,6 +127,7 @@
      "vs_no_cards": 1.58,
      "a02_cut_per_s_if_copies_count": 1.0
     },
+    "full_at": 5.52,
     "6": {
      "stacks": 10,
      "as_uncapped": 1.65,
@@ -173,6 +175,7 @@
      "vs_no_cards": 1.26,
      "a02_cut_per_s_if_copies_count": 0.8
     },
+    "full_at": 6.87,
     "10": {
      "stacks": 10,
      "as_uncapped": 1.65,
@@ -202,6 +205,7 @@
      "vs_no_cards": 1.58,
      "a02_cut_per_s_if_copies_count": 1.0
     },
+    "full_at": 5.52,
     "6": {
      "stacks": 10,
      "as_uncapped": 1.65,
@@ -325,6 +329,7 @@
      "vs_no_cards": 1.26,
      "a02_cut_per_s_if_copies_count": 0.8
     },
+    "full_at": 6.87,
     "10": {
      "stacks": 10,
      "as_uncapped": 1.65,
@@ -354,6 +359,7 @@
      "vs_no_cards": 1.58,
      "a02_cut_per_s_if_copies_count": 1.0
     },
+    "full_at": 5.52,
     "6": {
      "stacks": 10,
      "as_uncapped": 1.65,
@@ -457,6 +463,84 @@
      "vs_no_cards": 5.36,
      "a02_cut_per_s_if_copies_count": 3.5
     }
+   },
+   "a12_cap10_per_swing": {
+    "3": {
+     "stacks": 5,
+     "as_uncapped": 1.44,
+     "swing_rate": 1.44,
+     "hits_per_swing": 1.0,
+     "cum_hits": 5.0,
+     "vs_no_cards": 1.27,
+     "a02_cut_per_s_if_copies_count": 0.8
+    },
+    "6": {
+     "stacks": 9,
+     "as_uncapped": 1.58,
+     "swing_rate": 1.58,
+     "hits_per_swing": 1.36,
+     "cum_hits": 9.9,
+     "vs_no_cards": 1.26,
+     "a02_cut_per_s_if_copies_count": 0.8
+    },
+    "full_at": 6.87,
+    "10": {
+     "stacks": 10,
+     "as_uncapped": 1.65,
+     "swing_rate": 1.65,
+     "hits_per_swing": 1.36,
+     "cum_hits": 19.4,
+     "vs_no_cards": 1.48,
+     "a02_cut_per_s_if_copies_count": 1.0
+    },
+    "20": {
+     "stacks": 10,
+     "as_uncapped": 1.65,
+     "swing_rate": 1.65,
+     "hits_per_swing": 1.36,
+     "cum_hits": 41.2,
+     "vs_no_cards": 1.57,
+     "a02_cut_per_s_if_copies_count": 1.0
+    }
+   },
+   "a12_cap10_per_swing+A06": {
+    "3": {
+     "stacks": 5,
+     "as_uncapped": 1.44,
+     "swing_rate": 1.44,
+     "hits_per_swing": 1.0,
+     "cum_hits": 6.0,
+     "vs_no_cards": 1.53,
+     "a02_cut_per_s_if_copies_count": 1.0
+    },
+    "6": {
+     "stacks": 9,
+     "as_uncapped": 1.58,
+     "swing_rate": 1.58,
+     "hits_per_swing": 1.36,
+     "cum_hits": 13.4,
+     "vs_no_cards": 1.71,
+     "a02_cut_per_s_if_copies_count": 1.1
+    },
+    "full_at": 6.87,
+    "10": {
+     "stacks": 10,
+     "as_uncapped": 1.65,
+     "swing_rate": 1.65,
+     "hits_per_swing": 1.36,
+     "cum_hits": 25.7,
+     "vs_no_cards": 1.96,
+     "a02_cut_per_s_if_copies_count": 1.3
+    },
+    "20": {
+     "stacks": 10,
+     "as_uncapped": 1.65,
+     "swing_rate": 1.65,
+     "hits_per_swing": 1.36,
+     "cum_hits": 54.2,
+     "vs_no_cards": 2.07,
+     "a02_cut_per_s_if_copies_count": 1.4
+    }
    }
   }
  },
@@ -549,6 +633,7 @@
      "vs_no_cards": 4.02,
      "a02_cut_per_s_if_copies_count": 5.6
     },
+    "full_at": 3.38,
     "6": {
      "stacks": 10,
      "as_uncapped": 3.14,
@@ -578,6 +663,7 @@
     }
    },
    "a12_cap10+A06": {
+    "full_at": 2.71,
     "3": {
      "stacks": 10,
      "as_uncapped": 3.14,
@@ -625,6 +711,7 @@
      "vs_no_cards": 4.02,
      "a02_cut_per_s_if_copies_count": 5.6
     },
+    "full_at": 3.38,
     "6": {
      "stacks": 10,
      "as_uncapped": 3.14,
@@ -654,6 +741,7 @@
     }
    },
    "a12_cap10+a09_capped_as+A06": {
+    "full_at": 2.71,
     "3": {
      "stacks": 10,
      "as_uncapped": 3.14,
@@ -777,6 +865,7 @@
      "vs_no_cards": 2.14,
      "a02_cut_per_s_if_copies_count": 3.0
     },
+    "full_at": 3.38,
     "6": {
      "stacks": 10,
      "as_uncapped": 3.14,
@@ -806,6 +895,7 @@
     }
    },
    "a12_cap10+a09_max1+A06": {
+    "full_at": 2.71,
     "3": {
      "stacks": 10,
      "as_uncapped": 3.14,
@@ -917,6 +1007,84 @@
      "cum_hits": 714.6,
      "vs_no_cards": 12.74,
      "a02_cut_per_s_if_copies_count": 17.9
+    }
+   },
+   "a12_cap10_per_swing": {
+    "3": {
+     "stacks": 9,
+     "as_uncapped": 3.08,
+     "swing_rate": 3.08,
+     "hits_per_swing": 4.06,
+     "cum_hits": 33.8,
+     "vs_no_cards": 4.02,
+     "a02_cut_per_s_if_copies_count": 5.6
+    },
+    "full_at": 3.38,
+    "6": {
+     "stacks": 10,
+     "as_uncapped": 3.14,
+     "swing_rate": 3.14,
+     "hits_per_swing": 4.06,
+     "cum_hits": 74.4,
+     "vs_no_cards": 4.42,
+     "a02_cut_per_s_if_copies_count": 6.2
+    },
+    "10": {
+     "stacks": 10,
+     "as_uncapped": 3.14,
+     "swing_rate": 3.14,
+     "hits_per_swing": 4.06,
+     "cum_hits": 123.2,
+     "vs_no_cards": 4.39,
+     "a02_cut_per_s_if_copies_count": 6.2
+    },
+    "20": {
+     "stacks": 10,
+     "as_uncapped": 3.14,
+     "swing_rate": 3.14,
+     "hits_per_swing": 4.06,
+     "cum_hits": 253.1,
+     "vs_no_cards": 4.51,
+     "a02_cut_per_s_if_copies_count": 6.3
+    }
+   },
+   "a12_cap10_per_swing+A06": {
+    "3": {
+     "stacks": 9,
+     "as_uncapped": 3.08,
+     "swing_rate": 3.08,
+     "hits_per_swing": 4.06,
+     "cum_hits": 45.5,
+     "vs_no_cards": 5.41,
+     "a02_cut_per_s_if_copies_count": 7.6
+    },
+    "full_at": 3.38,
+    "6": {
+     "stacks": 10,
+     "as_uncapped": 3.14,
+     "swing_rate": 3.14,
+     "hits_per_swing": 4.06,
+     "cum_hits": 98.3,
+     "vs_no_cards": 5.84,
+     "a02_cut_per_s_if_copies_count": 8.2
+    },
+    "10": {
+     "stacks": 10,
+     "as_uncapped": 3.14,
+     "swing_rate": 3.14,
+     "hits_per_swing": 4.06,
+     "cum_hits": 163.2,
+     "vs_no_cards": 5.82,
+     "a02_cut_per_s_if_copies_count": 8.2
+    },
+    "20": {
+     "stacks": 10,
+     "as_uncapped": 3.14,
+     "swing_rate": 3.14,
+     "hits_per_swing": 4.06,
+     "cum_hits": 337.8,
+     "vs_no_cards": 6.02,
+     "a02_cut_per_s_if_copies_count": 8.4
     }
    }
   }
