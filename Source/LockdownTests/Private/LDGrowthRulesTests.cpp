@@ -3059,6 +3059,15 @@ bool FLDDemoGrowthBuildCommandsTest::RunTest(const FString& Parameters)
     Bad = Good;
     Bad.RequestId = 2;
     Refused(TEXT("A first request that skips id 1"), Bad, ELDGrowthReason::OutOfOrder);
+    // A respec takes everything back without counts or single points back with one count per stat (the stat bar's refund).
+    FLDBuildCommand Refund = Base(Tester, ELDBuildCommandKind::Respec);
+    Refund.PointCounts = {0, 0, 1, 0, 0};
+    Refund.RequestId = 2;
+    Refused(TEXT("A single-point respec passes the shape (then skips id 1)"), Refund, ELDGrowthReason::OutOfOrder);
+    Refund.PointCounts = {0, 0, 1, 0};
+    Refused(TEXT("A respec without a count per stat"), Refund, ELDGrowthReason::InvalidRequest);
+    Refund.PointCounts = {0, 0, 0, 0, 0};
+    Refused(TEXT("A respec of no point"), Refund, ELDGrowthReason::InvalidRequest);
 
     // ---- Countdown: the opening choice is learned at once, points are allocated whatever the window ----
     FightOf(Tester).LastBuildUnsafeAtMs = 1;
