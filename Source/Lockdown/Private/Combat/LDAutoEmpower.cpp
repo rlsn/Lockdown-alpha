@@ -359,10 +359,14 @@ void LDAutoEmpower::ApplyWard(const FLDDemoEmpowerParameters& P, FLDDemoAbilityV
         switch (Effect.GetOp())
         {
         case EOp::Zone:
-            Effect.DurationMs=Share(Effect.DurationMs,Bp);
+        {
+            // A zone whose pulses span its life keeps doing so (its burn beats with them): the life follows the pulses.
+            const bool bPulsesSpanLife=Effect.IntervalMs>0 && int64(Effect.Count)*Effect.IntervalMs==Effect.DurationMs;
             Effect.Count=int32(Ceil(Effect.Count,Bp));
+            Effect.DurationMs=bPulsesSpanLife ? int64(Effect.Count)*Effect.IntervalMs : Share(Effect.DurationMs,Bp);
             Effect.RadiusCm=ScaleCm(Effect.RadiusCm,Bp);
             break;
+        }
         case EOp::ContactTrap:
             Effect.RadiusCm=ScaleCm(Effect.RadiusCm,Bp);
             if (P.WardFuseMs>0) { Effect.DelayMs=FMath::Min(Effect.DelayMs,P.WardFuseMs); }

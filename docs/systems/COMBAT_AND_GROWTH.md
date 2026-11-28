@@ -72,7 +72,7 @@
   - 守：招架窗口、顶住的记录上限与反击半径、嘲讽半径乘 `EMPOWER.ShapeScale`（控制时长不变）；本次给的护盾被打破或到期时，向 `EMPOWER.GuardBurstRadiusCm` 内爆开本次护盾量的 `EMPOWER.GuardBurstRatio`。这层护盾的所有爆炸（自身、S13 A1 式、Y06 每层一次）都带本次强化序号。
   - 形态变化（每条对应规格 §2.3 一行所复用的机制，`LDAutoEmpower::ApplyForms`）：攻的单体击退撞墙眩晕至少 `EMPOWER.WallStunSec`（S01）；抓扯拉住直线上所有身体（S02）；弹道穿过路上所有身体、每人吃全额（S06、N3）；技能自身元素留地面——火在脚下留火场（范围同本次区域，S07），水在直线终点留水洼（S09），冰在扇形上留冰面（复用 N1 2A，S 已有时取较长时长），各持续 `EMPOWER.GroundSec`；守的招架反震眩晕至少 `EMPOWER.CounterStunSec`（S05）；阵的封条首次触碰即眩晕 `EMPOWER.TouchStunSec`（N6）。拳宿主带 A05 飞行普攻时不打扇形，改为弹体穿透到射程尽头，后续每人吃 `EMPOWER.FistConeRatio` 的追加伤害。
   - 动：穿过身体不被拦停，一次最多结算 `EMPOWER.DashContactCap` 个接触（多出的不算接触），冲刺技能每个接触都吃原生命中；不刷新、不改冲刺距离与冷却；落地在 `EMPOWER.QuakeRadiusCm` 内减速。
-  - 阵：区域（含跳数）、陷阱、风扇、书包（含生命）、封条持续与范围乘 `EMPOWER.ShapeScale`，陷阱引信最多 `EMPOWER.WardFuseSec`；叠加元素层。
+  - 阵：区域（含跳数；跳伤铺满整个持续的区域，持续改为新跳数 × 间隔）、陷阱、风扇、书包（含生命）、封条持续与范围乘 `EMPOWER.ShapeScale`，陷阱引信最多 `EMPOWER.WardFuseSec`；叠加元素层。
   - 元素层：技能元素，否则分支元素，否则该槽勋章元素——烫加层、湿减速、麻追加 R 的份额、馊延长、冻定身（计硬控递减）。
     烫加的层数在命中上单独记账：火勋章替换命中自带的灼烧层时，这几层与勋章的火一起施加，不随原生层一起被替换。
 - **防递归**：强化动作打开的连锁（`FChainTrack::bEmpowered`）与带强化序号的命中（`EmpowerSerial`）在结算中不给施法者任何劲（记 `blocked`），受害者的劲变化照常；重放与派生施放不判定、不继承载荷。
@@ -90,6 +90,7 @@
   - 日志：`LD_PROTO_AGENCY trigger|guarded|roll`。守护期内所有看得见该选手的人（包括本人）在其头顶看到开发用文字“急眼了”（[视野与 UI](VISION_AND_UI.md)）。翻滚击退推开期间，位移仍由根运动接管。
   - 判据探针：见下文“检查入口”。
 - **一锅端落地延迟（C-14，`-LDProtoPotDelay=<秒>`）**：只把 S08（`active_quick_meeting`）2B、3B1、3B2 的 `ground_impact` 延迟改为该值（0–5 s），落点预警也随之延长；3B1 的二次爆炸仍在首砸后按内容延迟发生。
+- **越打越上头上限（B02 F1，`-LDProtoFocusCap=<层数>`、`-LDProtoFocusOncePerSwing`）**：前者把 A12 的层数封顶在 1–1000 层；后者让每次挥击最多叠一层，A06 等额外打击打在焦点上只刷新持续时间、不叠层。两者可单独开启。
 
 ## 检查入口
 

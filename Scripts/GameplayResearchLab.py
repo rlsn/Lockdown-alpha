@@ -90,6 +90,8 @@ class CatalogModel:
     stats_by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
     monsters_by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
     anchors_by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
+    runtime_abilities: dict[str, dict[str, Any]] = field(default_factory=dict)
+    runtime_cards: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, root: Path = ROOT) -> "CatalogModel":
@@ -98,6 +100,9 @@ class CatalogModel:
         manifest_path = root / "Content" / "Lockdown" / "Data" / "Demo" / "manifest.json"
         content = json.loads(content_path.read_text(encoding="utf-8"))
         world = json.loads(world_path.read_text(encoding="utf-8"))
+        # The generated runtime payload carries what the draft reads and SourceData leaves to the generator: skill and
+        # branch vocabulary, skill-card host constraints.
+        runtime = json.loads((root / "Content" / "Lockdown" / "Data" / "Demo" / "demo_content.json").read_text(encoding="utf-8"))
         manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest() if manifest_path.is_file() else "missing"
         model = cls(
             root=root,
@@ -106,6 +111,8 @@ class CatalogModel:
             manifest_sha256=manifest_sha,
             commit_sha=git_head(root),
         )
+        model.runtime_abilities = {ab["id"]: ab for ab in runtime["abilities"]}
+        model.runtime_cards = {card["id"]: card for card in runtime["cards"]}
         for row in content.get("display", []):
             model.display_map[row["id"]] = {
                 "name": row.get("name_text", row["id"]),
@@ -706,25 +713,131 @@ def _draw_weighted_without_replacement(
     return chosen
 
 
+# Draft timelines of B02-S2 A12 (a12_draft_sim.py SCHEDULES), calibrated on native AI matches (REVIEW/draft_stats.json: a
+# typical contender ends at L8 with about 7 card offers): ("L", level) a level reached, ("A", ordinal) an active offer,
+# ("C", kind) a card offer (base: CARDS.OfferSize; x5: an arena-size offer; rare / legend: the bounty / Boss rarity floor),
+# ("R", index) a rest (its rerolls).
+OFFER_SCHEDULES = {
+    "low_L6": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("C", "base"), ("R", 1),
+               ("L", 5), ("A", 3), ("L", 6), ("C", "base"), ("R", 2), ("C", "base"), ("R", 3)],
+    "native_L8": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("C", "base"), ("R", 1),
+                  ("L", 5), ("A", 3), ("L", 6), ("C", "base"), ("C", "base"), ("C", "base"), ("R", 2), ("L", 8),
+                  ("C", "base"), ("R", 3)],
+    "leader_L15": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("C", "base"), ("C", "base"),
+                   ("L", 5), ("A", 3), ("R", 1), ("L", 6), ("C", "base"), ("C", "base"), ("C", "x5"), ("L", 9), ("A", 4),
+                   ("C", "base"), ("C", "base"), ("R", 2), ("L", 12), ("C", "base"), ("C", "rare"), ("C", "legend"), ("L", 15),
+                   ("C", "base"), ("C", "base"), ("R", 3)],
+}
+CONTROL_OPS = frozenset({"root", "stun", "silence", "disarm", "taunt"})
+RARE_MAX_WEIGHT, LEGENDARY_MAX_WEIGHT = 35, 12  # LDProgression::CardRarityOf
+
+
+def _scales_ad(ability: dict[str, Any]) -> bool:
+    return any(num_val(e.get("ad_ratio")) > 0 for e in ability.get("effects", []))
+
+
+def _scales_ap(ability: dict[str, Any]) -> bool:
+    return any(num_val(e.get("ap_ratio")) > 0 for e in ability.get("effects", []))
+
+
+def _controls(ability: dict[str, Any]) -> bool:
+    # SIM BOUNDARY: base form only; composed controls (wall stuns, final-wave roots) and branches are not read.
+    return any(e.get("op") in CONTROL_OPS for e in ability.get("effects", []))
+
+
+def draw_active_offer(catalog: CatalogModel, rng: random.Random, held: list[str], ordinal: int, lean: str | None) -> list[str]:
+    """LDProgression::DrawActiveOffer: the opening offer draws one melee brawl (targeted or self, scales with attack damage),
+    one ranged, area or spell skill and one dash or control skill from the opening pool, a bucket with nothing left filled
+    from the rest; a later offer draws 3 unheld skills, twice as likely on the side (ad/ap) the build invests in."""
+    pool = [a["id"] for a in catalog.content["abilities"] if a["id"] not in held and (ordinal > 1 or a.get("opening"))]
+    ability = catalog.abilities_by_id
+    out: list[str] = []
+
+    def weight(aid: str) -> int:
+        if ordinal == 1 or lean is None:
+            return 1
+        return 2 if (_scales_ad(ability[aid]) if lean == "ad" else _scales_ap(ability[aid])) else 1
+
+    def pick(fits) -> None:
+        options = [(aid, weight(aid)) for aid in pool if fits(ability[aid])]
+        total = sum(w for _, w in options)
+        if total <= 0:
+            return
+        roll = rng.random() * total
+        for aid, w in options:
+            roll -= w
+            if roll < 0:
+                out.append(aid)
+                pool.remove(aid)
+                return
+        out.append(options[-1][0])
+        pool.remove(options[-1][0])
+
+    if ordinal == 1:
+        pick(lambda a: a["hit_type"] in ("targeted", "self") and _scales_ad(a))
+        pick(lambda a: a["hit_type"] in ("projectile", "area") or (a["hit_type"] == "targeted" and not _scales_ad(a)))
+        pick(lambda a: a["hit_type"] == "dash" or _controls(a))
+    while len(out) < 3 and pool:
+        pick(lambda a: True)
+    return out
+
+
+def card_has_host(catalog: CatalogModel, card_id: str, held: list[str]) -> bool:
+    """LDProgression::HasValidSkillHost on base forms: a skill card needs a learned skill whose delivery it takes
+    (host_hit_types) and, when it asks for one, a control (host_control)."""
+    card = catalog.runtime_cards[card_id]
+    if card["form"] != "skill":
+        return True
+    for aid in held:
+        host = catalog.runtime_abilities[aid]
+        if card.get("host_hit_types") and host["hit_type"] not in card["host_hit_types"]:
+            continue
+        if card.get("host_control") and not _controls(catalog.abilities_by_id[aid]):
+            continue
+        return True
+    return False
+
+
 def simulate_draft_and_formation(
     catalog: CatalogModel,
     seed: int = 20261128,
     trials_per_regime: int = 3000,
+    schedule: str = "native_L8",
 ) -> dict[str, Any]:
+    """Card and active drafts of one player chasing a lab archetype, under the native draft (S0) and two counterfactuals:
+    S1 without vocabulary weighting, S2 with phased rarity, stronger vocabulary weighting and an offer every two levels.
+    The native rules modelled: opening active buckets and the later attack/ability lean (DrawActiveOffer); card weight =
+    drop_weight x vocabulary factor (CARDS.VocabWeight for one shared key, x1.5 more for two) over the vocabulary of installed
+    cards and learned skills (BuildVocab); skill cards without a legal learned host weigh 0 (HasValidSkillHost); source
+    sizes and rarity floors (bounty rare, Boss legendary, arena 5); rerolls CARDS.FreeRerolls, + CARDS.RerollsPerRest at
+    each rest. SIM BOUNDARY: no branches (their vocabulary and delivery changes are not read); the timeline is one of
+    OFFER_SCHEDULES; the shop buys at most one catalyst (points are priced against stats); formation uses the lab's own
+    ARCHETYPE_DEFS, not the native breakout presets."""
     cards_pool = catalog.build_cards_pool()
-    opening_actives = [a["id"] for a in catalog.content["abilities"] if a.get("opening")]
-    all_actives = [a["id"] for a in catalog.content["abilities"]]
-    regimes = [
-        "S0_CurrentBaseline",
-        "S1_PureUniformNoVocab",
-        "S2_PhasedRarityAndTagFocus",
-        "S3_DecoupledShopCurrency",
-        "S4_HybridGuidedWithPivot",
-    ]
+    steps = OFFER_SCHEDULES[schedule]
+    final_level = max(arg for kind, arg in steps if kind == "L")
+    vocab_weight = catalog.param("CARDS.VocabWeight")
+    free_rerolls = int(catalog.param("CARDS.FreeRerolls"))
+    rest_rerolls = int(catalog.param("CARDS.RerollsPerRest"))
+    card_source = {"base": "Event", "x5": "Arena", "rare": "Bounty", "legend": "BossLegendary"}
+    offer_size = int(catalog.param("CARDS.OfferSize"))
+    source_size = {"Arena": int(catalog.param("OBJECTIVE.ArenaCardOffer")), "Bounty": int(catalog.param("REWARD.BountyCardOffer"))}
+    source_floor = {"Bounty": RARE_MAX_WEIGHT, "BossLegendary": LEGENDARY_MAX_WEIGHT}
+    regimes = ["S0_CurrentBaseline", "S1_PureUniformNoVocab", "S2_PhasedRarityAndTagFocus"]
+
+    def timeline(regime: str) -> list[tuple[str, Any]]:
+        """The schedule's steps; S2 adds a base card offer at every even level."""
+        out: list[tuple[str, Any]] = []
+        for kind, arg in steps:
+            out.append((kind, arg))
+            if regime == "S2_PhasedRarityAndTagFocus" and kind == "L" and arg % 2 == 0:
+                out.append(("C", "base"))
+        return out
 
     results: dict[str, Any] = {}
     for r_idx, regime in enumerate(regimes):
         rng = random.Random(seed + r_idx * 10007)
+        events = timeline(regime)
         arch_stats = {a["id"]: {"attempts": 0, "viable": 0, "transformative": 0, "breakout": 0} for a in ARCHETYPE_DEFS}
         legendaries_seen_total = 0
         offers_total = 0
@@ -736,67 +849,42 @@ def simulate_draft_and_formation(
         for t in range(trials_per_regime):
             target = ARCHETYPE_DEFS[t % len(ARCHETYPE_DEFS)]
             arch_stats[target["id"]]["attempts"] += 1
-
-            # Active drafts: R0 (15->3), L2, L5, L9 (24->3)
-            r0_opts = rng.sample(opening_actives, 3)
-            held_actives = [next((x for x in r0_opts if x in target["preferred_actives"]), r0_opts[0])]
-            for _ in range(3):
-                rem = [a for a in all_actives if a not in held_actives]
-                opts = rng.sample(rem, 3)
-                pick = next((x for x in opts if x in target["preferred_actives"]), opts[0])
-                if len(held_actives) < 3:
-                    held_actives.append(pick)
-                elif pick in target["preferred_actives"] and held_actives[-1] not in target["preferred_actives"]:
-                    held_actives[-1] = pick
-
-            active_hits = sum(1 for a in held_actives if a in target["preferred_actives"])
-            forced_pivot = active_hits == 0
-            if forced_pivot:
-                pivots_needed += 1
-                # Pick best alternative archetype matching held_actives
-                alt = max(ARCHETYPE_DEFS, key=lambda ar: sum(1 for a in held_actives if a in ar["preferred_actives"]))
-                if regime == "S4_HybridGuidedWithPivot":
-                    target_eval = alt
-                else:
-                    target_eval = alt
-            else:
-                target_eval = target
-
-            # SIM BOUNDARY: offer count is assumed (~L10-11 reached). Code: one opening offer (LDDevelopmentDirector.cpp:363) plus
-            # one per crossed multiple of CARDS.OfferEveryLevels (L3/6/9/12/15, LDProgressionRules.cpp:1331-1334) plus event
-            # offers (flags, arena, lockers, peddler, bounty). Viability/formation thresholds come from the lab's own
-            # ARCHETYPE_DEFS, not from any native definition, so formation rates are model-defined.
-            # Typical 8-player match reaches ~L10-L11: natural card offers at R0, L3, L6, L9 (4) + ~1.5 map events = 5-6 offers
-            # Under S2/S4, offers occur every 2 levels (R0, L2, L4, L6, L8, L10 = 6 natural + 1.5 event = 7-8 offers)
-            if regime in ("S2_PhasedRarityAndTagFocus", "S4_HybridGuidedWithPivot"):
-                natural_offers = 7 + (1 if rng.random() < 0.5 else 0)
-            else:
-                natural_offers = 5 + (1 if rng.random() < 0.5 else 0)
-
-            rerolls_left = 3 + 3  # 3 opening + 1 per rest x3
+            stats = (target["primary_stat"], target["secondary_stat"])
+            lean = ("ad" if "stat_strength" in stats and stats[0] != "stat_brains" else
+                    "ap" if "stat_brains" in stats else None)
+            held_actives: list[str] = []
             acquired_cards: list[str] = []
-            current_vocab: Counter[str] = Counter()
+            rerolls_left = free_rerolls
+            target_eval = target
 
-            def card_weights_for_phase(progress_ratio: float, shop_mode: bool = False) -> list[float]:
+            def vocab_now(level: int) -> set[str]:
+                installed = sorted(acquired_cards, key=lambda cid: score_card(cid, target_eval), reverse=True)
+                installed = installed[:catalog.card_capacity_at_level(level)]
+                vocab = {v for cid in installed for v in catalog.cards_by_id[cid].get("vocab", [])}
+                for aid in held_actives:
+                    vocab.update(catalog.runtime_abilities[aid].get("vocab", []))
+                return vocab
+
+            def card_weights(level: int, progress: float, floor: int | None = None, host: bool = True) -> list[float]:
+                vocab = vocab_now(level)
                 out_w = []
                 for c in cards_pool:
                     base_w = float(catalog.card_weight(c))
-                    if regime in ("S2_PhasedRarityAndTagFocus", "S4_HybridGuidedWithPivot"):
+                    if (floor is not None and base_w > floor) or (host and not card_has_host(catalog, c["id"], held_actives)):
+                        out_w.append(0.0)
+                        continue
+                    if regime == "S2_PhasedRarityAndTagFocus":
                         if base_w == 22:
-                            base_w = 22.0 + 26.0 * progress_ratio
+                            base_w = 22.0 + 26.0 * progress
                         elif base_w == 6:
-                            base_w = 6.0 + 16.0 * progress_ratio
-                    if regime == "S1_PureUniformNoVocab":
+                            base_w = 6.0 + 16.0 * progress
+                    shared = len(set(c.get("vocab", [])) & vocab)
+                    if regime == "S1_PureUniformNoVocab" or shared == 0:
                         mult = 1.0
+                    elif regime == "S2_PhasedRarityAndTagFocus":
+                        mult = 2.6 if shared >= 2 else 1.7
                     else:
-                        shared = sum(1 for v in c.get("vocab", []) if current_vocab[v] > 0)
-                        if regime in ("S2_PhasedRarityAndTagFocus", "S4_HybridGuidedWithPivot"):
-                            mult = 2.6 if shared >= 2 else (1.7 if shared == 1 else 1.0)
-                        else:
-                            if shop_mode:
-                                mult = 1.8 if shared >= 1 else 1.0
-                            else:
-                                mult = 1.8 if shared >= 2 else (1.2 if shared == 1 else 1.0)
+                        mult = vocab_weight * 1.5 if shared >= 2 else vocab_weight
                     out_w.append(base_w * mult)
                 return out_w
 
@@ -805,96 +893,110 @@ def simulate_draft_and_formation(
                     return 4.5
                 if cid in arch["core_cards"]:
                     return 2.5
-                c_obj = catalog.cards_by_id[cid]
                 arch_vocab = set()
                 for ref_id in arch["core_cards"] | arch["catalyst_cards"]:
                     if ref_id in catalog.cards_by_id:
                         arch_vocab.update(catalog.cards_by_id[ref_id].get("vocab", []))
-                overlap = len(set(c_obj.get("vocab", [])) & arch_vocab)
-                return 0.6 + 0.35 * overlap
+                return 0.6 + 0.35 * len(set(catalog.cards_by_id[cid].get("vocab", [])) & arch_vocab)
 
-            # Simulate offers for Optimizer
-            for off_i in range(natural_offers):
-                prog = off_i / max(1, natural_offers - 1)
-                offer = _draw_weighted_without_replacement(rng, cards_pool, card_weights_for_phase(prog), 3)
+            def draw_offer(level: int, progress: float, source: str) -> list[dict[str, Any]]:
+                size = source_size.get(source, offer_size)
+                floor = source_floor.get(source)
+                weights = card_weights(level, progress, floor)
+                if floor is not None and sum(1 for w in weights if w > 0) < size:
+                    weights = card_weights(level, progress, floor, host=False)
+                return _draw_weighted_without_replacement(rng, cards_pool, weights, size)
+
+            n_offers = sum(1 for kind, _ in events if kind == "C")
+            off_i = 0
+            level = 1
+            for kind, arg in events:
+                if kind == "L":
+                    level = arg
+                    continue
+                if kind == "R":
+                    rerolls_left += rest_rerolls
+                    continue
+                if kind == "A":
+                    opts = draw_active_offer(catalog, rng, held_actives, arg, lean)
+                    if not opts:
+                        continue
+                    pick = next((x for x in opts if x in target["preferred_actives"]), opts[0])
+                    if len(held_actives) < 3:
+                        held_actives.append(pick)
+                    elif pick in target["preferred_actives"] and held_actives[-1] not in target["preferred_actives"]:
+                        held_actives[-1] = pick
+                    if not any(a in target["preferred_actives"] for a in held_actives) and len(held_actives) == 3:
+                        target_eval = max(ARCHETYPE_DEFS, key=lambda ar: sum(1 for a in held_actives if a in ar["preferred_actives"]))
+                    continue
+                kind = card_source[arg]
+                progress = off_i / max(1, n_offers - 1)
+                off_i += 1
+                offer = draw_offer(level, progress, kind)
                 offers_total += 1
-                if any(catalog.card_weight(c) == 6 for c in offer):
+                if any(catalog.card_weight(c) <= LEGENDARY_MAX_WEIGHT for c in offer):
                     legendaries_seen_total += 1
                 best_c = max(offer, key=lambda c: score_card(c["id"], target_eval))
                 if score_card(best_c["id"], target_eval) < 2.0 and rerolls_left > 0:
                     rerolls_left -= 1
-                    offer = _draw_weighted_without_replacement(rng, cards_pool, card_weights_for_phase(prog), 3)
+                    offer = draw_offer(level, progress, kind)
                     offers_total += 1
-                    if any(catalog.card_weight(c) == 6 for c in offer):
+                    if any(catalog.card_weight(c) <= LEGENDARY_MAX_WEIGHT for c in offer):
                         legendaries_seen_total += 1
                     best_c = max(offer, key=lambda c: score_card(c["id"], target_eval))
                 acquired_cards.append(best_c["id"])
-                for v in best_c.get("vocab", []):
-                    current_vocab[v] += 1
 
-            # Shop simulation across R1, R2, R3
-            # Under S0/S1/S2, spending Stat Points delays 18-pt Keystone, so optimal players buy at most 0-1 high-synergy card before L11!
-            # Under S3/S4 (decoupled shop currency), players earn ~9-12 shop cred across 3 segments -> can buy 3-4 cards + free refreshes!
-            # SIM BOUNDARY: shop purchase budget/threshold are behavioural assumptions (shop spends unspent stat points:
-            # card 2/3/4 by rarity, LDProgressionRules.cpp:1906-1912; skill 2, skill point 3, medal 4).
-            shop_buys_budget = 4 if regime in ("S3_DecoupledShopCurrency", "S4_HybridGuidedWithPivot") else 1
+            active_hits = sum(1 for a in held_actives if a in target["preferred_actives"])
+            forced_pivot = active_hits == 0
+            if forced_pivot:
+                pivots_needed += 1
+
+            # Rest shop R1-R3 (LDProgression::DrawShop): SHOP.VocabCardSlots vocabulary-weighted (x1.8 on any shared key)
+            # and the rest by rarity only, no host filter; one shelf and one free refresh per rest. Points buy against stats,
+            # so the optimizer buys at most one catalyst.
+            vocab_slots = int(catalog.param("SHOP.VocabCardSlots"))
             buys_done = 0
             for rest_idx in range(3):
-                prog = (rest_idx + 1) / 3.0
-                for _refresh in range(2):  # 1 initial shelf + 1 free refresh
-                    if buys_done >= shop_buys_budget:
+                for _refresh in range(2):
+                    if buys_done >= 1:
                         break
-                    if regime in ("S2_PhasedRarityAndTagFocus", "S4_HybridGuidedWithPivot", "S1_PureUniformNoVocab"):
-                        shelf = _draw_weighted_without_replacement(rng, cards_pool, card_weights_for_phase(prog, shop_mode=True), 4)
-                    else:
-                        # Current rule: only the first SHOP.VocabCardSlots (2) of SHOP.CardSlots (4) are vocab-weighted (x1.8 if
-                        # any tag is shared); the rest use drop_weight only, all distinct (LDProgressionRules.cpp:1844-1866).
-                        vocab_slots = int(catalog.param("SHOP.VocabCardSlots"))
-                        shelf = _draw_weighted_without_replacement(rng, cards_pool, card_weights_for_phase(prog, shop_mode=True), vocab_slots)
-                        rest_pool = [c for c in cards_pool if c not in shelf]
-                        shelf += _draw_weighted_without_replacement(rng, rest_pool, [float(catalog.card_weight(c)) for c in rest_pool], int(catalog.param("SHOP.CardSlots")) - vocab_slots)
+                    vocab = vocab_now(final_level)
+                    weighted = [float(catalog.card_weight(c)) * (1.8 if set(c.get("vocab", [])) & vocab and regime != "S1_PureUniformNoVocab" else 1.0)
+                                for c in cards_pool]
+                    shelf = _draw_weighted_without_replacement(rng, cards_pool, weighted, vocab_slots)
+                    rest_pool = [c for c in cards_pool if c not in shelf]
+                    shelf += _draw_weighted_without_replacement(rng, rest_pool, [float(catalog.card_weight(c)) for c in rest_pool],
+                                                                int(catalog.param("SHOP.CardSlots")) - vocab_slots)
                     best_s = max(shelf, key=lambda c: score_card(c["id"], target_eval))
-                    threshold = 2.4 if shop_buys_budget > 1 else 4.0  # with stat-point cost, only catalysts beat raw stats!
-                    if score_card(best_s["id"], target_eval) >= threshold:
+                    if score_card(best_s["id"], target_eval) >= 4.0:
                         acquired_cards.append(best_s["id"])
-                        for v in best_s.get("vocab", []):
-                            current_vocab[v] += 1
                         buys_done += 1
 
-            opt_ranked = sorted(acquired_cards, key=lambda cid: score_card(cid, target_eval), reverse=True)[:9]
+            capacity = catalog.card_capacity_at_level(final_level)
+            opt_ranked = sorted(acquired_cards, key=lambda cid: score_card(cid, target_eval), reverse=True)[:capacity]
             beg_cards = [rng.choice(_draw_weighted_without_replacement(rng, cards_pool, [catalog.card_weight(c) for c in cards_pool], 3))["id"]
-                         for _ in range(natural_offers)]
-            opt_val = sum(score_card(cid, target_eval) for cid in opt_ranked)
-            beg_val = sum(score_card(cid, target_eval) for cid in beg_cards[:9])
-            optimizer_scores.append(opt_val)
-            beginner_scores.append(beg_val)
+                         for _ in range(n_offers)]
+            optimizer_scores.append(sum(score_card(cid, target_eval) for cid in opt_ranked))
+            beginner_scores.append(sum(score_card(cid, target_eval) for cid in beg_cards[:capacity]))
 
-            held_set = set(opt_ranked)  # L10-12 capacity ~9 slots with intelligent weak-card replacement
+            held_set = set(opt_ranked)
             core_hits = len(held_set & target_eval["core_cards"])
             cat_hits = len(held_set & target_eval["catalyst_cards"])
             a_hit = sum(1 for a in held_actives if a in target_eval["preferred_actives"])
-
             is_viable = (a_hit >= 1) and (core_hits + cat_hits >= target_eval["viable_min_core"])
-            is_trans = (a_hit >= 1) and (core_hits + cat_hits >= target_eval["transformative_min_core"]) and (cat_hits >= 1 or core_hits >= 3)
+            is_trans = is_viable and (core_hits + cat_hits >= target_eval["transformative_min_core"]) and (cat_hits >= 1 or core_hits >= 3)
             is_breakout = (a_hit >= 2) and (cat_hits >= 1) and (core_hits + cat_hits >= target_eval["transformative_min_core"] + 1)
-
-            if forced_pivot and is_viable:
-                pivots_succeeded += 1
-            if not forced_pivot:
-                if is_viable:
-                    arch_stats[target["id"]]["viable"] += 1
-                if is_trans:
-                    arch_stats[target["id"]]["transformative"] += 1
-                if is_breakout:
-                    arch_stats[target["id"]]["breakout"] += 1
+            if forced_pivot:
+                pivots_succeeded += is_viable
             else:
-                # Record against original intent AND pivot recovery separately
-                if is_viable and regime == "S4_HybridGuidedWithPivot":
-                    arch_stats[target["id"]]["viable"] += 1
+                arch_stats[target["id"]]["viable"] += is_viable
+                arch_stats[target["id"]]["transformative"] += is_trans
+                arch_stats[target["id"]]["breakout"] += is_breakout
 
         total_att = sum(v["attempts"] for v in arch_stats.values())
         results[regime] = {
             "trials": trials_per_regime,
+            "card_offers_per_trial": round(offers_total / trials_per_regime, 2),
             "viable_formation_rate": round(sum(v["viable"] for v in arch_stats.values()) / total_att, 4),
             "transformative_formation_rate": round(sum(v["transformative"] for v in arch_stats.values()) / total_att, 4),
             "breakout_formation_rate": round(sum(v["breakout"] for v in arch_stats.values()) / total_att, 4),
@@ -915,7 +1017,8 @@ def simulate_draft_and_formation(
         }
 
     return {
-        "metadata": {"seed": seed, "trials_per_regime": trials_per_regime, "commit": catalog.commit_sha},
+        "metadata": {"seed": seed, "trials_per_regime": trials_per_regime, "schedule": schedule,
+                     "final_level": final_level, "commit": catalog.commit_sha},
         "regimes": results,
     }
 

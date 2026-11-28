@@ -879,6 +879,22 @@ class EvidenceTest(AdapterCase):
         bad["scenario"]["parameters"]["empower_host"] = "Q"
         self.assertTrue(any("empower_host" in problem for problem in lockdown.scenario_problems(bad["scenario"], self.caps)))
 
+    def test_host_experiment_switches_follow_the_empower_switches(self):
+        proto = manifest()
+        proto["scenario"]["parameters"]["host_switches"] = ["-LDProtoFocusCap=10", "-LDProtoFocusOncePerSwing"]
+        self.assertEqual(lockdown.scenario_problems(proto["scenario"], self.caps), [])
+        self.assertEqual(lockdown.engine_switches(proto), ["-LDProtoFocusCap=10", "-LDProtoFocusOncePerSwing"])
+        self.assertTrue(lockdown.runner_problems(proto, {"engine_switches": ["-LDProtoFocusCap=10"]}))
+        empowered = manifest()
+        empowered["scenario"]["parameters"].update(empower=True, host_switches=["-LDEmpowerSkillsPay", "-LDEmpowerCost=15"])
+        self.assertEqual(lockdown.engine_switches(empowered), ["-LDEmpower", "-LDEmpowerSkillsPay", "-LDEmpowerCost=15"])
+        self.assertEqual(lockdown.scenario_problems(empowered["scenario"], self.caps), [])
+        for switches in (["-LDEmpowerSkillsPay"], ["-LDEmpower"], ["-ExecCmds=quit"], ["-LDProtoX=1 -LDEmpower"], "-LDProtoX",
+                         ["-LDProtoX", "-LDProtoX"]):
+            bad = manifest()
+            bad["scenario"]["parameters"]["host_switches"] = switches
+            self.assertTrue(lockdown.scenario_problems(bad["scenario"], self.caps), switches)
+
     def test_a_planned_empower_host_is_the_sides_accepted_host_command(self):
         on = manifest()
         on["scenario"]["parameters"]["empower"] = True
