@@ -1816,6 +1816,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const int64 PaidP2=Gate.MomentumCostP2;
     GrantMomentum(Body,-PaidP2,ELDMomentumBook::Spent);
     const int32 EmpowerSerial=bEmpowerAsked ? PayEmpower(Body,Action,bEmpowered,Now) : 0;
+    // One line per release for the pacing statistics: what kind of release it was and what it paid.
+    UE_LOG(LogLDCombat,Log,TEXT("LD_RELEASE t=%lld src=%s life=%u source=%s kind=%s paid=%s empower=%d"),Now,
+        *LDLog::Id(Body.Victim.EntityId),Body.Victim.Life,*LDLog::Source(Source),
+        bInnate ? (bSplitSegment ? TEXT("dash_segment") : TEXT("dash")) : Action.bAutoRecast ? TEXT("auto_recast")
+        : bBranchRecast ? TEXT("branch_recast") : bFreeCast ? TEXT("free") : bHealthCost ? TEXT("health") : TEXT("cast"),
+        *LDLog::P2(PaidP2),EmpowerSerial);
     if (bHealthCost)
     {
         Body.Resources.HpP2-=HealthCostP2;

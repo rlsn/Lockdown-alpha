@@ -34,10 +34,11 @@ GAP_MS = 5000
 THRESHOLD = 60.0
 REACTION = 10.0
 REFUND = 15.0
+RELEASE_HIT_MS = 1500
 MEDAL_ELEMENT = {"medal_fire": "fire", "medal_water": "water", "medal_electric": "shock", "medal_chill": "chill",
                  "medal_rot": "rot"}
 BOOKS = ["basic", "combat", "skill", "reaction", "other", "idle", "spent", "blocked", "empower_spent"]
-TAGS = ("LD_HEARTBEAT ", "LD_HIT ", "LD_EMPOWER ", "LD_MOMENTUM ", "LD_REACTION ", "LD_CARD ", "LD_CAST ", "LD_EVAL_CASE_BEGIN ",
+TAGS = ("LD_HEARTBEAT ", "LD_HIT ", "LD_EMPOWER ", "LD_MOMENTUM ", "LD_REACTION ", "LD_CARD ", "LD_CAST ", "LD_EVAL_CASE_BEGIN ", "LD_RELEASE ", "LD_BUILD ",
         "LD_MATCH_SUMMARY_ROW ")
 
 
@@ -187,6 +188,61 @@ def analyse(rows) -> dict:
     for c in rows["LD_CAST"]:
         casts_of[key(c, "contender")] += [int(c["t"])] * int(c.get("added", 1))
     builds = defaultdict(lambda: defaultdict(list))
+    # Releases (LD_RELEASE, one per release with its kind and payment): per build, the kinds inside PvP engagements, the
+    # interval between two paid releases of the same body inside one engagement, and the distinct bodies a skill release hit
+    # (its LD_HIT lines of the same source within RELEASE_HIT_MS: each first native hit gives MOMENTUM.SkillHit).
+    releases_of = defaultdict(list)
+    for r in rows["LD_RELEASE"]:
+        releases_of[key(r, "src")].append((int(r["t"]), r.get("kind", "-"), float(r.get("paid", 0)), r.get("source", "-")))
+    skill_hits = defaultdict(list)
+    for h in rows["LD_HIT"]:
+        if h.get("src_kind") == "contender" and h.get("via", "").startswith("learned:"):
+            skill_hits[(key(h, "src"), h["via"])].append((int(h["t"]), h.get("victim")))
+    for v in list(releases_of.values()) + list(skill_hits.values()):
+        v.sort()
+    for who, runs in engagements.items():
+        b = builds[label.get(who, "unlabelled")]
+        rel = releases_of.get(who, [])
+        for run in runs:
+            if not run["pvp"]:
+                continue
+            inside = [r for r in rel if run["start"] - 1500 <= r[0] <= run["end"]]
+            b["releases_per_pvp_engagement"].append(len(inside))
+            b["paid_per_pvp_engagement"].append(sum(1 for r in inside if r[2] > 0))
+            for r in inside:
+                b["kind:" + r[1]].append(1)
+            paid = [r[0] for r in inside if r[2] > 0]
+            b["paid_interval_s"] += [(y - x) / 1000 for x, y in zip(paid, paid[1:])]
+        for t, kind, paid, source in rel:
+            if kind in ("cast", "health", "free") and source.startswith("learned:"):
+                hits = skill_hits.get((who, source), [])
+                lo = bisect.bisect_left(hits, (t,))
+                victims = {v for at, v in hits[lo:] if at <= t + RELEASE_HIT_MS}
+                b["skill_release_targets"].append(len(victims))
+    # Shop purchases and keystones (LD_BUILD): purchases per contender, and when each body first holds 18 points in one stat.
+    shop = Counter()
+    keystone = defaultdict(list)
+    points = defaultdict(lambda: [0] * 5)
+    for r in sorted(rows["LD_BUILD"], key=lambda r: (r["_file"], int(r.get("t", 0)))):
+        who = key(r, "contender")
+        counts = [int(x) for x in r.get("points", "-").split(",")] if r.get("points", "-") not in ("-", "") else None
+        if r.get("kind") == "ShopBuy":
+            shop[who] += 1
+        elif r.get("kind") == "AllocatePoints" and counts and len(counts) == 5:
+            points[who] = [a + b for a, b in zip(points[who], counts)]
+        elif r.get("kind") == "Respec":
+            points[who] = [a - b for a, b in zip(points[who], counts)] if counts and len(counts) == 5 else [0] * 5
+        reached = sum(1 for p in points[who] if p >= 18)
+        while len(keystone[who]) < reached:
+            keystone[who].append((int(r.get("t", 0)) / 1000, int(r.get("level", 0))))
+    for who in set(shop) | set(keystone) | {k for k in label}:
+        if label.get(who, "").startswith("ai:"):
+            b = builds["all_ai"]
+            b["shop_buys"].append(shop.get(who, 0))
+            for i, (t, level) in enumerate(keystone.get(who, [])[:2]):
+                b[f"keystone{i + 1}_s"].append(t)
+                b[f"keystone{i + 1}_level"].append(level)
+            b["keystones"].append(len(keystone.get(who, [])))
     for who, runs in engagements.items():
         b = builds[label.get(who, "unlabelled")]
         ts = sorted(casts_of.get(who, []))
@@ -247,7 +303,17 @@ def analyse(rows) -> dict:
                           "starved_run_s": dist(b["starved_run_s"]), "full_pct": pct(sum(b["full_seconds"]), pvp_s),
                           "full_run_s": dist(b["full_run_s"]), "entry_momentum": dist(b["entry"]),
                           "income_share_pct": {k: pct(sum(b["book_" + k]), income) for k in ("basic", "combat", "skill", "reaction", "other")},
-                          "blocked": round(sum(b["book_blocked"]), 1)}
+                          "blocked": round(sum(b["book_blocked"]), 1),
+                          "releases_per_pvp_engagement": dist(b["releases_per_pvp_engagement"], 2),
+                          "paid_releases_per_pvp_engagement": dist(b["paid_per_pvp_engagement"], 2),
+                          "release_kinds_in_pvp": {k[5:]: len(v) for k, v in b.items() if k.startswith("kind:")},
+                          "paid_release_interval_s": dist(b["paid_interval_s"]),
+                          "skill_release_targets": dist(b["skill_release_targets"], 2),
+                          "skill_release_target_counts": dict(Counter(b["skill_release_targets"])),
+                          "shop_buys_per_ai_match": dist(b["shop_buys"], 2),
+                          "keystones_per_ai_match": dist(b["keystones"], 2),
+                          "keystone1_s": dist(b["keystone1_s"]), "keystone1_level": dist(b["keystone1_level"]),
+                          "keystone2_s": dist(b["keystone2_s"]), "keystone2_level": dist(b["keystone2_level"])}
 
     # 4. Income books and reaction income by source.
     tot = {b: round(sum(float(r.get(b, 0)) for r in rows["LD_MOMENTUM"]), 1) for b in BOOKS}
