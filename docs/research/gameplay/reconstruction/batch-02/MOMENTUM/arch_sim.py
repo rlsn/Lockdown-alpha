@@ -101,6 +101,7 @@ def fight(content, build, arch, seconds, rng, tau=4.0, smart=False, haste=None, 
 
     def gain(x, empowered=False):
         nonlocal m, bank
+        x *= P.get("k", 1.0)
         if x <= 0 or empowered:
             return
         if m + x > mx:
@@ -187,9 +188,9 @@ def fight(content, build, arch, seconds, rng, tau=4.0, smart=False, haste=None, 
                 st["emp"] += 1
                 bank = 0.0
             if s["hostile"] and rng.random() < HIT_P:
-                gain(5.0 + ex.get("pay_back", {}).get(s["id"], 0.0) + (H / 10 if ex.get("quick_brain") else 0.0), emp)
+                gain(P.get("k_cast", 1.0) * (5.0 + ex.get("pay_back", {}).get(s["id"], 0.0) + (H / 10 if ex.get("quick_brain") else 0.0)), emp)
                 if ex.get("reaction") and rng.random() < ex["reaction"]:
-                    gain(min(10.0 + ex.get("reaction_card", 0.0), max(s["cost"], 10.0)) if P["cost"] else 10.0 + ex.get("reaction_card", 0.0), emp)
+                    gain(P.get("k_cast", 1.0) * (min(10.0 + ex.get("reaction_card", 0.0), max(s["cost"], 10.0)) if P["cost"] else 10.0 + ex.get("reaction_card", 0.0)), emp)
             cast_done = True
         if wanted and blocked:
             st["starve"] += DT
