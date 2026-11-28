@@ -1,0 +1,23 @@
+{
+ "lab_S0_mid": {
+  "viable_formation_rate": 0.7154,
+  "transformative_formation_rate": 0.4017,
+  "forced_pivot_rate": 0.0658,
+  "card_offers_per_trial": 13.58
+ },
+ "a12_lab_mid_all_rerolls": {
+  "viable": 0.692,
+  "transformative": 0.351,
+  "has_preferred_active": 0.937
+ },
+ "a12_lab_mid_one_reroll": {
+  "viable": 0.682,
+  "transformative": 0.348,
+  "has_preferred_active": 0.917
+ },
+ "a12_native_L8_all_rerolls": {
+  "viable": 0.607,
+  "transformative": 0.291,
+  "has_preferred_active": 0.863
+ }
+}
