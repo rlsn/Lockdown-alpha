@@ -2794,6 +2794,52 @@ bool FLDCardA12SweepKeepsFocusTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A12 stacks every attack on it, the sweeps neither moving nor restarting it"), Body.FocusHits, Attacks);
     return true;
 }
+// B02 F1 experiment (EXPERIMENT, off by default): -LDProtoFocusCap holds A12's stacks, -LDProtoFocusOncePerSwing lets only the
+// swing stack (A06's second strike of a third step does not). Without the switches every strike on the focus stacks.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardA12FocusCapExperimentTest, "Lockdown.Rules.Combat.Cards.A12FocusCapExperiment",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardA12FocusCapExperimentTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FLDProtoSettings Switched;
+    FString SwitchError;
+    TestTrue(TEXT("Both switches parse and describe themselves"),
+        LDProto::Parse(TEXT("-LDProtoFocusCap=10 -LDProtoFocusOncePerSwing"), Switched, SwitchError) && Switched.FocusCap == 10
+        && Switched.bFocusOncePerSwing && Switched.Any() && LDProto::Describe(Switched).Contains(TEXT("focus_cap=10")));
+    TestFalse(TEXT("A cap outside 1..1000 is refused"), LDProto::Parse(TEXT("-LDProtoFocusCap=0"), Switched, SwitchError));
+    TestFalse(TEXT("A fractional cap is refused"), LDProto::Parse(TEXT("-LDProtoFocusCap=2.5"), Switched, SwitchError));
+    TestTrue(TEXT("No switch, no experiment"), LDProto::Parse(TEXT(""), Switched, SwitchError) && !Switched.Any());
+    struct FCase { int32 Cap; bool bOnce; int32 Expected; const TCHAR* What; };
+    // Nine attacks on one body with A06: three third steps add a second strike each.
+    const FCase Cases[] = {{0, false, 12, TEXT("Today every strike on the focus stacks (9 swings + 3 doubles)")},
+        {0, true, 9, TEXT("Once per swing: the doubles refresh but do not stack")},
+        {5, false, 5, TEXT("The cap holds the stacks")}, {5, true, 5, TEXT("Both switches")}};
+    for (const FCase& Case : Cases)
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        FAccess::Proto(*F.Driver) = FLDProtoSettings();
+        FAccess::Proto(*F.Driver).FocusCap = Case.Cap;
+        FAccess::Proto(*F.Driver).bFocusOncePerSwing = Case.bOnce;
+        const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, int64(1) << 50);
+        F.Place(Holder, 0, 0);
+        F.Place(Target, 150, 0);
+        if (!InstallCards(*this, F, Holder, 16, {{TEXT("card_heated_up"), ELDCardTargetKind::Body},
+            {TEXT("card_both_hands"), ELDCardTargetKind::Body}})) { return false; }
+        for (int32 Attack = 1; Attack <= 9; ++Attack)
+        {
+            F.Now(1000 + Attack * 200);
+            FAccess::PendingHits(*F.Driver).Reset();
+            FLDCombatAction Swing = BasicAt(Target, uint64(Attack));
+            Swing.ComboStep = uint8((Attack - 1) % 3 + 1);
+            FString Error;
+            if (!TestTrue(TEXT("The basic lands: ") + Error, FAccess::LandBasic(*F.Driver, F.Actor(Holder), F.Body(Holder), Swing, Error))
+                || !Drain(*this, F)) { return false; }
+        }
+        TestEqual(Case.What, F.Body(Holder).FocusHits, Case.Expected);
+    }
+    return true;
+}
 // The server's hit budget (not a game rule): an ordinary step resolves every queued hit; a flood resolves TechHitsPerStep
 // per step, the rest waiting, and never keeps more than TechPendingHitsCap queued.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatHitBudgetTest, "Lockdown.Rules.Combat.Events.HitBudget",

@@ -54,6 +54,15 @@ bool LDProto::Parse(const TCHAR* CommandLine, FLDProtoSettings& Out, FString& Er
         if (RollFrom < 1 || RollFrom > 16) { Error = TEXT("-LDProtoAgencyRollFrom= takes 1..16."); return false; }
         Agency.RollFrom = RollFrom;
     }
+    FString FocusCap;
+    if (FParse::Value(CommandLine, TEXT("LDProtoFocusCap="), FocusCap))
+    {
+        const int32 Cap = FCString::Atoi(*FocusCap);
+        if (!FocusCap.IsNumeric() || FocusCap.Contains(TEXT(".")) || Cap < 1 || Cap > 1000)
+        { Error = TEXT("-LDProtoFocusCap= takes a whole number of stacks in 1..1000."); return false; }
+        Out.FocusCap = Cap;
+    }
+    Out.bFocusOncePerSwing = FParse::Param(CommandLine, TEXT("LDProtoFocusOncePerSwing"));
     return LDProtoDetail::Seconds(CommandLine, TEXT("LDProtoPotDelay="), 0., 5., Out.PotDelayMs, Error);
 }
 
@@ -90,6 +99,12 @@ FString LDProto::Describe(const FLDProtoSettings& Settings)
         Flags.Add(TEXT("PotDelay"));
         Params.Add(FString::Printf(TEXT("pot_delay_ms=%lld"), Settings.PotDelayMs));
     }
+    if (Settings.FocusCap > 0)
+    {
+        Flags.Add(TEXT("FocusCap"));
+        Params.Add(FString::Printf(TEXT("focus_cap=%d"), Settings.FocusCap));
+    }
+    if (Settings.bFocusOncePerSwing) { Flags.Add(TEXT("FocusOncePerSwing")); }
     return FString::Printf(TEXT("flags=%s params=%s"), *FString::Join(Flags, TEXT(",")), *FString::Join(Params, TEXT(" ")));
 }
 

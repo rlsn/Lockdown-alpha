@@ -90,6 +90,7 @@
   - 日志：`LD_PROTO_AGENCY trigger|guarded|roll`。守护期内所有看得见该选手的人（包括本人）在其头顶看到开发用文字“急眼了”（[视野与 UI](VISION_AND_UI.md)）。翻滚击退推开期间，位移仍由根运动接管。
   - 判据探针：见下文“检查入口”。
 - **一锅端落地延迟（C-14，`-LDProtoPotDelay=<秒>`）**：只把 S08（`active_quick_meeting`）2B、3B1、3B2 的 `ground_impact` 延迟改为该值（0–5 s），落点预警也随之延长；3B1 的二次爆炸仍在首砸后按内容延迟发生。
+- **越打越上头上限（B02 F1，`-LDProtoFocusCap=<层数>`、`-LDProtoFocusOncePerSwing`）**：前者把 A12 的层数封顶在 1–1000 层；后者让每次挥击最多叠一层，A06 等额外打击打在焦点上只刷新持续时间、不叠层。两者可单独开启。
 
 ## 检查入口
 

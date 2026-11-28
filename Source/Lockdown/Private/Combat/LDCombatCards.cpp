@@ -1469,14 +1469,17 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         }
         // A12: consecutive hits on the same life stack attack speed; another target or a pause restarts it. An A09 strike
         // neither stacks nor keeps it: it is converted from that attack speed. An extra strike on another body (A07's sweep,
-        // D06's contact) is no change of target: it neither moves the focus nor restarts it.
+        // D06's contact) is no change of target: it neither moves the focus nor restarts it. The B02 F1 experiment caps the
+        // stacks (-LDProtoFocusCap) and lets only the swing itself stack (-LDProtoFocusOncePerSwing).
         TArray<FLDPassiveEffectRef> Focus;
         if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::FocusAttackSpeed,Basic,Focus,Error)) { return false; }
         const bool bSameFocus=Source->FocusTarget==Hit.Target && NowMs<=Source->FocusUntilMs;
         if (!Focus.IsEmpty() && !Hit.bAttackSpeedStrike && (bSameFocus || !Hit.bExtraStrike))
         {
+            const bool bStacks=!(Proto.bFocusOncePerSwing && Hit.bExtraStrike);
             Source->FocusTarget=Hit.Target;
-            Source->FocusHits=bSameFocus ? Source->FocusHits+1 : 1;
+            Source->FocusHits=bSameFocus ? Source->FocusHits+(bStacks ? 1 : 0) : 1;
+            if (Proto.FocusCap>0) { Source->FocusHits=FMath::Min(Source->FocusHits,Proto.FocusCap); }
             if (!LDMatchLifecycle::AddDurationMs(NowMs,Focus[0].Effect.DurationMs,Source->FocusUntilMs,Error)) { return false; }
             if (!RefreshTemporary(*Source,ActorOf(*Source),NowMs,Error)) { return false; }
         }
