@@ -127,8 +127,11 @@ class CatalogModel:
     def name_of(self, item_id: str) -> str:
         return self.display_map.get(item_id, {}).get("name", item_id)
 
-    def param(self, key: str, default: float = 0.0) -> float:
-        return num_val(self.content["parameters"].get(key), default)
+    def param(self, key: str) -> float:
+        # A parameter the content no longer defines is model drift, not a reason to simulate a default.
+        if key not in self.content["parameters"]:
+            raise KeyError(f"content.json defines no parameter {key}")
+        return num_val(self.content["parameters"][key])
 
     def anchor_xy(self, anchor_id: str) -> tuple[float, float, float]:
         anc = self.anchors_by_id.get(anchor_id)
@@ -163,16 +166,16 @@ class CatalogModel:
 
     def total_stat_points_from_xp(self, xp: float) -> int:
         lvl = self.level_for_xp(xp)
-        pts = int(self.param("GROWTH.OpeningPoints", 3)) + (lvl - 1) * int(self.param("GROWTH.PointsPerLevel", 3))
+        pts = int(self.param("GROWTH.OpeningPoints")) + (lvl - 1) * int(self.param("GROWTH.PointsPerLevel"))
         max_xp = self.xp_for_level(16)
         if xp > max_xp:
-            overflow_step = int(self.param("GROWTH.MaxLevelPointsXP", 400))
-            pts += int((xp - max_xp) // overflow_step) * int(self.param("GROWTH.MaxLevelPoints", 2))
+            overflow_step = int(self.param("GROWTH.MaxLevelPointsXP"))
+            pts += int((xp - max_xp) // overflow_step) * int(self.param("GROWTH.MaxLevelPoints"))
         return pts
 
     def card_capacity_at_level(self, level: int) -> int:
-        base = int(self.param("CARDS.CapacityBase", 6))
-        per = int(self.param("CARDS.LevelsPerSlot", 3))
+        base = int(self.param("CARDS.CapacityBase"))
+        per = int(self.param("CARDS.LevelsPerSlot"))
         return base + max(0, (level - 1) // per)
 
 
@@ -230,7 +233,7 @@ CARD_OP_EDGES: dict[str, tuple[list[str], list[str], str]] = {
     "speed_factor": (["attack_speed", "move_speed"], ["damage_amp"], "stat_conversion"),
     "basic_ap_rider": (["basic_hit", "ap_stat"], ["damage_instance"], "hybrid_scaling"),
     "focus_attack_speed": (["basic_hit"], ["attack_speed"], "ramp_loop"),
-    "hit_growth": (["basic_hit", "perfect_dodge"], ["permanent_stats", "attack_speed", "move_speed"], "permanent_growth"),
+    "hit_growth": (["basic_hit"], ["permanent_stats", "attack_speed", "move_speed"], "permanent_growth"),
     "breach": (["basic_hit"], ["armor_shred", "damage_amp"], "mitigation_shred"),
     "hit_haste_other": (["skill_hit", "dash_contact"], ["cooldown_refund"], "cooldown_loop"),
     "skill_hit_momentum": (["skill_hit"], ["momentum"], "resource_gain"),
@@ -251,7 +254,6 @@ CARD_OP_EDGES: dict[str, tuple[list[str], list[str], str]] = {
     "reaction_haste": (["reaction"], ["cooldown_refund"], "reaction_cd_loop"),
     "dash_contact_reset": (["dash_contact"], ["cooldown_refund", "momentum"], "dash_reset_loop"),
     "empower_basic": (["dash"], ["basic_hit", "damage_instance"], "dash_weave"),
-    "dodge_free_cast": (["perfect_dodge"], ["momentum_bypass"], "dodge_payoff"),
     "dash_split": (["dash"], ["dash", "dash_contact"], "mobility_multiplication"),
     "dash_phase": (["dash"], ["dash_contact", "basic_hit"], "bridge_trigger"),
     "dash_ram": (["dash"], ["dash_contact", "knockback", "wall_impact"], "displacement"),
@@ -266,7 +268,6 @@ CARD_OP_EDGES: dict[str, tuple[list[str], list[str], str]] = {
     "knockback_impact": (["knockback", "wall_impact"], ["control", "damage_instance"], "terrain_payoff"),
     "skill_crit": (["skill_hit", "crit_stat"], ["damage_amp"], "crit_unlock"),
     "lifesteal_skills": (["skill_hit", "heal"], ["heal"], "sustain_bridge"),
-    "overdrive_short": (["momentum"], ["overdrive", "damage_amp"], "overdrive_enabler"),
     "double_stall": (["ground_state", "construct"], ["ground_state", "construct"], "zone_multiplication"),
     "armor_to_hp": (["armor_stat"], ["max_hp"], "stat_conversion"),
     "overheal_shield": (["heal", "dot_burn"], ["shield", "shield_break"], "heal_to_shield_bridge"),
@@ -289,7 +290,6 @@ CARD_OP_EDGES: dict[str, tuple[list[str], list[str], str]] = {
     "projectile_flight_amp": (["range_projectile", "skill_hit"], ["damage_amp"], "distance_payoff"),
     "eagle_stance": (["idle"], ["range_projectile"], "stance_range"),
     "runaway_train": (["dash_contact", "move_speed", "wall_impact"], ["damage_instance", "cooldown_refund"], "dash_wall_loop"),
-    "phantom_molt": (["perfect_dodge"], ["area", "damage_instance", "slow"], "dodge_payoff"),
     "skate_blade": (["ice_surface", "knockback"], ["damage_instance", "attack_speed", "move_speed"], "narrow_surface_payoff"),
     "tonnage_crush": (["max_hp", "combo3", "area"], ["damage_instance"], "tank_to_damage"),
     "hulking_presence": (["max_hp"], ["area"], "tank_geometry"),
@@ -843,10 +843,10 @@ def simulate_draft_and_formation(
                     else:
                         # Current rule: only the first SHOP.VocabCardSlots (2) of SHOP.CardSlots (4) are vocab-weighted (x1.8 if
                         # any tag is shared); the rest use drop_weight only, all distinct (LDProgressionRules.cpp:1844-1866).
-                        vocab_slots = int(catalog.param("SHOP.VocabCardSlots", 2))
+                        vocab_slots = int(catalog.param("SHOP.VocabCardSlots"))
                         shelf = _draw_weighted_without_replacement(rng, cards_pool, card_weights_for_phase(prog, shop_mode=True), vocab_slots)
                         rest_pool = [c for c in cards_pool if c not in shelf]
-                        shelf += _draw_weighted_without_replacement(rng, rest_pool, [float(catalog.card_weight(c)) for c in rest_pool], int(catalog.param("SHOP.CardSlots", 4)) - vocab_slots)
+                        shelf += _draw_weighted_without_replacement(rng, rest_pool, [float(catalog.card_weight(c)) for c in rest_pool], int(catalog.param("SHOP.CardSlots")) - vocab_slots)
                     best_s = max(shelf, key=lambda c: score_card(c["id"], target_eval))
                     threshold = 2.4 if shop_buys_budget > 1 else 4.0  # with stat-point cost, only catalysts beat raw stats!
                     if score_card(best_s["id"], target_eval) >= threshold:
@@ -915,7 +915,7 @@ def simulate_draft_and_formation(
 
 
 # ---------------------------------------------------------------------------
-# 3. Deterministic Combat, TTK, Overdrive/Dodge & Matchup Matrix Simulator
+# 3. Deterministic Combat, TTK & Matchup Matrix Simulator
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -929,8 +929,6 @@ class CombatantSpec:
     cards: list[str]
     medal_tier: int = 0
     medal_element: str = "none"
-    use_overdrive: bool = True
-    dodge_skill: float = 0.25  # probability of landing perfect dodge on eligible telegraph
 
 
 def project_stats(catalog: CatalogModel, spec: CombatantSpec) -> dict[str, float]:
@@ -991,7 +989,7 @@ def project_stats(catalog: CatalogModel, spec: CombatantSpec) -> dict[str, float
 def make_archetype_combatant(catalog: CatalogModel, arch_id: str, level: int, spent_fraction: float = 1.0) -> CombatantSpec:
     total_pts = int(round((3 + (level - 1) * 3) * spent_fraction))
     if arch_id == "bare":
-        return CombatantSpec("bare", f"L{level} 裸构筑", level, {}, ["active_elbow", "active_snark_bolt", "active_not_mad"][:max(1, min(3, 1 + (level >= 2) + (level >= 5)))], [1, 1, 1], [], use_overdrive=True, dodge_skill=0.15)
+        return CombatantSpec("bare", f"L{level} 裸构筑", level, {}, ["active_elbow", "active_snark_bolt", "active_not_mad"][:max(1, min(3, 1 + (level >= 2) + (level >= 5)))], [1, 1, 1], [])
     arch = next(a for a in ARCHETYPE_DEFS if a["id"] == arch_id)
     p1 = min(24, max(0, int(total_pts * 0.62)))
     if total_pts >= 18 and p1 < 18:
@@ -1023,9 +1021,10 @@ def run_single_duel(
 ) -> dict[str, Any]:
     rng = random.Random(seed)
     # SIM BOUNDARY (whole duel): no positions/movement — both fighters are always in range, so range, kiting, skill
-    # geometry/hit chance, knockback distance and dash spacing are absent. Skill rank branches (2A/2B patches) are
-    # replaced by flat rank scales; per-element overdrive extras (burn/slow/root/shock/rot) are not modelled; card
-    # effects keep the lab's own approximations (not audited in T05-03). Native measurement: L16 bare-vs-bare TTK 21.38s.
+    # geometry/hit chance, knockback distance and dash spacing (including dodging) are absent. Skill rank branches (2A/2B
+    # patches) are replaced by flat rank scales; card effects keep the lab's own approximations (not audited in T05-03).
+    # Default rules only: the auto-empower switch (-LDEmpower, M-12) is not modelled; "armed" time is reported against
+    # EMPOWER.Threshold as a resource reading. Native measurement: L16 bare-vs-bare TTK 21.38s.
     dt = 0.05  # 50ms discrete step (20 Hz combat integration)
     steps = int(timeout_s / dt)
 
@@ -1038,9 +1037,9 @@ def run_single_duel(
             # T05-03: shields are StackToLatestExpiry layers [(amount, expires_at)]; the physique keystone no longer grants
             # a free opening/periodic 12% shield (LDCombatMechanicsDirector.cpp:119-140 converts 50% of healing instead).
             "shield_layers": [],
-            "momentum": float(catalog.param("MOMENTUM.Start", 50.0)),
+            "momentum": float(catalog.param("MOMENTUM.Start")),
             "mom_time_sum": 0.0,
-            "mom_ge_od_s": 0.0,
+            "mom_armed_s": 0.0,
             "last_paid": 0.0,
             "ks_phy_ready": 0.0,
             "ks_skin_ready": 0.0,
@@ -1057,8 +1056,6 @@ def run_single_duel(
             "cc_dr_stage": 0,
             "cc_dr_until": -10.0,
             "cc_lockout_total": 0.0,
-            "hold_until": 0.0,
-            "pending_overdrive_slot": -1,
             "elements_on_self": [],
             "reaction_lock_until": -10.0,
             "breach_stacks": 0,
@@ -1068,7 +1065,6 @@ def run_single_duel(
             "dmg_2s": 0.0,
             "heal_done": 0.0,
             "casts": 0,
-            "overdrives": 0,
             "reactions": 0,
             "last_stand_used": False,
             "last_stand_until": -1.0,
@@ -1108,7 +1104,7 @@ def run_single_duel(
             return 0.0
         amp = 1.0
         if att["st"]["ks_strength"] and is_impaired(dfn, t):
-            amp += catalog.param("COMBAT.KeystoneStrengthDamageRatio", 0.14)
+            amp += catalog.param("COMBAT.KeystoneStrengthDamageRatio")
         if "card_desperado" in att["spec"].cards and (att["hp"] / att["st"]["max_hp"]) < 0.45:
             missing_pct = 1.0 - (att["hp"] / att["st"]["max_hp"])
             amp += (missing_pct / 0.02) * 0.015
@@ -1127,9 +1123,9 @@ def run_single_duel(
         # grants 10 momentum (CONTENT_AND_BALANCE.md:285). Replaces the former invented flat 8% skill reduction.
         # SIM BOUNDARY: the 35%-max-HP delayed bleed and the 1.5s steady (slow/knockback) part are not modelled.
         if dfn["st"]["ks_thick_skin"] and (is_basic or is_skill) and mitigated >= 30.0 and t >= dfn["ks_skin_ready"]:
-            mitigated -= min(mitigated, max(catalog.param("COMBAT.KeystoneThickSkinGuardPoints", 45.0),
-                                            mitigated * catalog.param("COMBAT.KeystoneThickSkinGuardCapRatio", 0.22)))
-            dfn["ks_skin_ready"] = t + catalog.param("COMBAT.KeystoneThickSkinIntervalSec", 5.0)
+            mitigated -= min(mitigated, max(catalog.param("COMBAT.KeystoneThickSkinGuardPoints"),
+                                            mitigated * catalog.param("COMBAT.KeystoneThickSkinGuardCapRatio")))
+            dfn["ks_skin_ready"] = t + catalog.param("COMBAT.KeystoneThickSkinIntervalSec")
             dfn["momentum"] = min(100.0, dfn["momentum"] + 10.0)
         if t < dfn["last_stand_until"]:
             mitigated = min(mitigated, 1.0)
@@ -1164,10 +1160,10 @@ def run_single_duel(
             # Physique keystone: 50% of effective healing -> shield, capped at 12% max HP, 4s duration, 4s internal
             # cooldown (LDCombatMechanicsDirector.cpp:119-140).
             if att["st"]["ks_physique"] and healed > 0 and t >= att["ks_phy_ready"]:
-                add_shield(att, min(healed * catalog.param("COMBAT.KeystonePhysiqueHealToShieldRatio", 0.5),
-                                    att["st"]["max_hp"] * catalog.param("COMBAT.KeystonePhysiqueShieldMaxHPRatio", 0.12)),
-                           catalog.param("COMBAT.KeystonePhysiqueShieldDurationSec", 4.0), t)
-                att["ks_phy_ready"] = t + catalog.param("COMBAT.KeystonePhysiqueIntervalSec", 4.0)
+                add_shield(att, min(healed * catalog.param("COMBAT.KeystonePhysiqueHealToShieldRatio"),
+                                    att["st"]["max_hp"] * catalog.param("COMBAT.KeystonePhysiqueShieldMaxHPRatio")),
+                           catalog.param("COMBAT.KeystonePhysiqueShieldDurationSec"), t)
+                att["ks_phy_ready"] = t + catalog.param("COMBAT.KeystonePhysiqueIntervalSec")
             if over > 0 and "card_overfed" in att["spec"].cards:
                 # SIM BOUNDARY: card_overfed shield duration/cap are lab approximations (card mechanics not audited in T05-03).
                 gain_sh = min(over * 0.5, max(0.0, att["st"]["max_hp"] * 0.35 - shield_total(att, t)))
@@ -1200,9 +1196,6 @@ def run_single_duel(
         dfn["cc_lockout_total"] += added
         dfn["cc_until"] = max(dfn["cc_until"], t + eff)
         dfn["cc_dr_until"] = dfn["cc_until"] + 2.0
-        if dfn["hold_until"] > t:
-            dfn["hold_until"] = 0.0
-            dfn["pending_overdrive_slot"] = -1
 
     def apply_knockback(dfn: dict[str, Any], dur: float, t: float) -> None:
         # Knockback blocks move/basic/cast for its duration and does not advance hard-control DR (CONTENT_AND_BALANCE.md:700-702).
@@ -1211,9 +1204,6 @@ def run_single_duel(
             return
         dfn["cc_lockout_total"] += max(0.0, (t + dur) - max(t, dfn["cc_until"]))
         dfn["cc_until"] = max(dfn["cc_until"], t + dur)
-        if dfn["hold_until"] > t:
-            dfn["hold_until"] = 0.0
-            dfn["pending_overdrive_slot"] = -1
 
     def apply_element(att: dict[str, Any], dfn: dict[str, Any], elem: str, t: float, bypass_lock: bool = False) -> None:
         if not elem or elem == "none":
@@ -1228,15 +1218,15 @@ def run_single_duel(
             # Reaction +10 momentum; brains keystone refunds 30% of this release's paid momentum (15 if it paid nothing)
             # and cuts every cooling learned skill by 1s (CONTENT_AND_BALANCE.md:287). SIM BOUNDARY: "once per release" is
             # approximated by the reaction lock; refund uses the attacker's last paid cost.
-            mom_gain = catalog.param("MOMENTUM.Reaction", 10.0) + (15.0 if "card_reaction_refund" in att["spec"].cards else 0.0)
+            mom_gain = catalog.param("MOMENTUM.Reaction") + (15.0 if "card_reaction_refund" in att["spec"].cards else 0.0)
             if att["st"]["ks_brains"]:
-                mom_gain += (catalog.param("COMBAT.KeystoneBrainsMomentumRefundRatio", 0.3) * att["last_paid"]) if att["last_paid"] > 0 else catalog.param("COMBAT.KeystoneBrainsReactionMomentum", 15.0)
-                cut = catalog.param("COMBAT.KeystoneBrainsCooldownCutSec", 1.0)
+                mom_gain += (catalog.param("COMBAT.KeystoneBrainsMomentumRefundRatio") * att["last_paid"]) if att["last_paid"] > 0 else catalog.param("COMBAT.KeystoneBrainsReactionMomentum")
+                cut = catalog.param("COMBAT.KeystoneBrainsCooldownCutSec")
                 for s_idx in range(3):
                     att["skill_ready"][s_idx] = max(t, att["skill_ready"][s_idx] - cut)
             att["momentum"] = min(100.0, att["momentum"] + mom_gain)
             # Reaction damage = 30 + 4*(level-1) + 0.25*AP (CONTENT_AND_BALANCE.md:563).
-            base_rx = catalog.param("COMBAT.ReactionBase", 30.0) + catalog.param("COMBAT.ReactionPerLevel", 4.0) * (att["spec"].level - 1) + catalog.param("COMBAT.ReactionAPRatio", 0.25) * att["st"]["ap"]
+            base_rx = catalog.param("COMBAT.ReactionBase") + catalog.param("COMBAT.ReactionPerLevel") * (att["spec"].level - 1) + catalog.param("COMBAT.ReactionAPRatio") * att["st"]["ap"]
             pair = frozenset({elem, other})
             rx = next((r for r in REACTIONS_SPEC if frozenset(r["pair"]) == pair), REACTIONS_SPEC[0])
             rx_mult = rx["ratio"] * (1.35 if att["spec"].medal_tier >= 2 else 1.0) * (1.45 if "card_louder_blast" in att["spec"].cards else 1.0)
@@ -1254,7 +1244,7 @@ def run_single_duel(
             dur = 8.0 if "card_long_soak" in att["spec"].cards else 4.0
             dfn["elements_on_self"].append((elem, t + dur))
 
-    def cast_skill(att: dict[str, Any], dfn: dict[str, Any], slot: int, overdrive: bool, t: float) -> None:
+    def cast_skill(att: dict[str, Any], dfn: dict[str, Any], slot: int, t: float) -> None:
         if slot >= len(att["spec"].actives):
             return
         aid = att["spec"].actives[slot]
@@ -1262,7 +1252,7 @@ def run_single_duel(
         rank = att["spec"].skill_ranks[slot] if slot < len(att["spec"].skill_ranks) else 1
         # Skill growth: grown base = base * (1 + 0.04*(level-1)) * RankBaseScale; ratios * RankRatioScale
         # (LDSkillGrowth.cpp:27-34, 47-98).
-        growth = 1.0 + catalog.param("SKILL.GrowthPerLevel", 0.04) * (att["spec"].level - 1)
+        growth = 1.0 + catalog.param("SKILL.GrowthPerLevel") * (att["spec"].level - 1)
         base_scale = [1.0, 1.35, 1.70][min(2, rank - 1)] * growth
         ratio_scale = [1.0, 1.25, 1.50][min(2, rank - 1)]
 
@@ -1272,7 +1262,7 @@ def run_single_duel(
         if slot == 0 and "card_big_one" in att["spec"].cards:
             cd_base *= 1.50
         # Brains keystone cuts cooldowns on the user's reactions only (apply_element), not on every cast.
-        cd_eff = max(catalog.param("SKILL.CooldownFloorSec", 0.30), cd_base * 100.0 / (100.0 + att["st"]["haste"]))
+        cd_eff = max(catalog.param("SKILL.CooldownFloorSec"), cd_base * 100.0 / (100.0 + att["st"]["haste"]))
         att["skill_ready"][slot] = t + cd_eff
         att["casts"] += 1
         att["recent_casts"].append(t)
@@ -1281,14 +1271,8 @@ def run_single_duel(
         att["next_basic_t"] = max(att["next_basic_t"], t + num_val(ab.get("windup"), 0.0))
         att["skill_lock_until"] = t + num_val(ab.get("windup"), 0.0)
 
-        # Every release pays its momentum_cost; an overdrive pays max(threshold, cost) in total
-        # (LDCombatActions.cpp:1593-1594, 1714-1717). Brains keystone does not refund overdrive spend.
+        # Every release pays its momentum_cost (LDCombatActions.cpp:1593-1594); below it the release is refused.
         paid = skill_cost(att, slot)
-        od_mult = 1.0
-        if overdrive:
-            paid = max(od_threshold(att), paid)
-            od_mult = 1.40 if "card_short_breath" in att["spec"].cards else catalog.param("OVERDRIVE.Scale", 1.35)
-            att["overdrives"] += 1
         att["momentum"] = max(0.0, att["momentum"] - paid)
         att["last_paid"] = paid
 
@@ -1296,18 +1280,6 @@ def run_single_duel(
             hp_cost = att["st"]["max_hp"] * 0.06
             if att["hp"] > hp_cost + 20.0:
                 att["hp"] -= hp_cost
-
-        # SIM BOUNDARY: perfect dodge is a per-cast probability (dodge_skill) on telegraphed skills with windup >= 0.15s.
-        # Native rules also allow a graze dodge of any direct hit/projectile in the dash's first 0.12s
-        # (CONTENT_AND_BALANCE.md:63-65; LDCombatEffects.cpp:296-341); reaction time and geometry are not modelled.
-        wind = num_val(ab.get("windup"), 0.15)
-        dodged_mult = 1.0
-        if wind >= 0.15 and t >= dfn["dash_ready"] and t >= dfn["cc_until"] and rng.random() < dfn["spec"].dodge_skill:
-            dfn["dash_ready"] = t + 9.0 * (0.6 if dfn["st"]["ks_agility"] else 1.0) * 0.7
-            dfn["momentum"] = min(100.0, dfn["momentum"] + catalog.param("MOMENTUM.PerfectDodge", 20.0))
-            if dfn["st"]["ks_agility"]:
-                dfn["agi_empower_until"] = t + catalog.param("COMBAT.KeystoneAgilityEmpowerDurationSec", 3.0)
-            dodged_mult = 0.5
 
         # Resolve ability effects
         raw_dmg = 0.0
@@ -1337,7 +1309,7 @@ def run_single_duel(
                 sh = (num_val(eff.get("base"), 110.0) * base_scale
                       + ratio_scale * (num_val(eff.get("max_hp_ratio"), 0.08) * att["st"]["max_hp"]
                                        + num_val(eff.get("ad_ratio"), 0.0) * att["st"]["ad"]
-                                       + num_val(eff.get("ap_ratio"), 0.0) * ap)) * od_mult
+                                       + num_val(eff.get("ap_ratio"), 0.0) * ap))
                 add_shield(att, sh, num_val(eff.get("duration"), 3.0), t)
             elif op in ("root", "stun", "taunt"):
                 cc_dur = max(cc_dur, num_val(eff.get("duration"), 0.9))
@@ -1359,7 +1331,7 @@ def run_single_duel(
             raw_dmg *= 2.0
 
         if raw_dmg > 0:
-            apply_damage(att, dfn, raw_dmg * od_mult * dodged_mult, magical, t, is_skill=True)
+            apply_damage(att, dfn, raw_dmg, magical, t, is_skill=True)
             att["momentum"] = min(100.0, att["momentum"] + 5.0 + (6.0 if "card_pay_back" in att["spec"].cards else 0.0))
             if "card_next_up" in att["spec"].cards:
                 for s_other in range(3):
@@ -1374,13 +1346,13 @@ def run_single_duel(
                     apply_element(att, dfn, TIER3_SECONDARY_ELEMENT.get(elem, "fire"), t)
 
             if slot == 2 and "card_encore" in att["spec"].cards and dfn["hp"] > 0:
-                apply_damage(att, dfn, raw_dmg * 0.60 * dodged_mult, magical, t, is_skill=True)
+                apply_damage(att, dfn, raw_dmg * 0.60, magical, t, is_skill=True)
 
-        if cc_dur > 0 and dodged_mult > 0.5:
+        if cc_dur > 0:
             apply_cc(dfn, cc_dur, t)
-        if knock_dur > 0 and dodged_mult > 0.5:
+        if knock_dur > 0:
             apply_knockback(dfn, knock_dur, t)
-        if slow_dur > 0 and dodged_mult > 0.5:
+        if slow_dur > 0:
             dfn["slowed_until"] = max(dfn["slowed_until"], t + slow_dur)
 
     def skill_cost(att: dict[str, Any], slot: int) -> float:
@@ -1390,8 +1362,7 @@ def run_single_duel(
             cost *= 1.5  # K08: cooldown -35%, momentum cost +50% (CONTENT_AND_BALANCE.md:492)
         return cost
 
-    def od_threshold(att: dict[str, Any]) -> float:
-        return 35.0 if "card_short_breath" in att["spec"].cards else catalog.param("OVERDRIVE.Threshold", 60.0)
+    armed_threshold = catalog.param("EMPOWER.Threshold")
 
     t_end = timeout_s
     for step_i in range(steps):
@@ -1407,20 +1378,11 @@ def run_single_duel(
             me["hp"] = min(me["st"]["max_hp"], me["hp"] + me["st"]["hp_regen"] * dt)
             me["momentum"] = min(100.0, me["momentum"] + me["st"]["mom_regen"] * dt)
             me["mom_time_sum"] += me["momentum"] * dt
-            if me["momentum"] >= od_threshold(me):
-                me["mom_ge_od_s"] += dt
+            if me["momentum"] >= armed_threshold:
+                me["mom_armed_s"] += dt
 
             if t < me["cc_until"]:
                 continue
-
-            # Finish pending overdrive hold. The charge does not stop basic attacks (the server's basic gating never reads
-            # OverdriveCharge: LDCombatMomentumDirector.cpp:136-167); a bar that fell below the threshold releases normally
-            # (LDCombatActions.cpp:1513-1524).
-            if me["pending_overdrive_slot"] >= 0 and t >= me["hold_until"]:
-                slot = me["pending_overdrive_slot"]
-                me["pending_overdrive_slot"] = -1
-                if me["momentum"] >= skill_cost(me, slot):
-                    cast_skill(me, opp, slot, me["momentum"] >= od_threshold(me), t)
 
             # Dash offensive usage for dash builds
             if t >= me["dash_ready"] and ("card_dash_punch" in me["spec"].cards or "card_pass_through" in me["spec"].cards):
@@ -1429,7 +1391,7 @@ def run_single_duel(
                     cd_d = max(1.8, cd_d * 0.25)  # bounded contact reset cadence with turn/re-engage
                 me["dash_ready"] = t + cd_d
                 if me["st"]["ks_agility"]:
-                    me["agi_empower_until"] = t + catalog.param("COMBAT.KeystoneAgilityEmpowerDurationSec", 3.0)
+                    me["agi_empower_until"] = t + catalog.param("COMBAT.KeystoneAgilityEmpowerDurationSec")
                 dash_dmg = me["st"]["ad"] * (1.0 if "card_dash_punch" in me["spec"].cards else 0.7) + (60.0 if "card_head_down" in me["spec"].cards else 0.0)
                 apply_damage(me, opp, dash_dmg, False, t, is_basic=True)
                 if "card_bump_again" in me["spec"].cards:
@@ -1437,16 +1399,11 @@ def run_single_duel(
                         me["skill_ready"][s_idx] = max(t, me["skill_ready"][s_idx] - 1.5)
 
             # Cast ready skill: a release needs momentum >= its cost (LDCombatSources.cpp:280 MomentumShort) and no other
-            # action in progress. Overdrive policy mirrors the native AI: bar >= threshold and target HP > 40%
-            # (LDOpponentPolicy.cpp:696-702). SIM BOUNDARY: human charge timing/choice is not modelled.
-            if me["pending_overdrive_slot"] < 0 and t >= me["skill_lock_until"]:
+            # action in progress.
+            if t >= me["skill_lock_until"]:
                 for slot in range(len(me["spec"].actives)):
                     if t >= me["skill_ready"][slot] and me["momentum"] >= skill_cost(me, slot):
-                        if me["spec"].use_overdrive and me["momentum"] >= od_threshold(me) and opp["hp"] > 0.4 * opp["st"]["max_hp"]:
-                            me["pending_overdrive_slot"] = slot
-                            me["hold_until"] = t + catalog.param("OVERDRIVE.HoldSec", 0.35)
-                        else:
-                            cast_skill(me, opp, slot, False, t)
+                        cast_skill(me, opp, slot, t)
                         break
 
             # Basic attack
@@ -1459,7 +1416,7 @@ def run_single_duel(
                 interval = max(0.20, 1.0 / eff_as)
                 me["next_basic_t"] = t + interval
                 me["focus_stacks"] += 1
-                if t - me["last_basic_t"] > catalog.param("COMBO.ResetSec", 2.5):
+                if t - me["last_basic_t"] > catalog.param("COMBO.ResetSec"):
                     me["combo_step"] = 0
                 me["last_basic_t"] = t
                 step_ratio = [0.9, 0.9, 1.3][me["combo_step"]]
@@ -1470,7 +1427,7 @@ def run_single_duel(
                 raw_b = me["st"]["ad"] * step_ratio * (2.0 if is_crit else 1.0)
                 if t < me["agi_empower_until"]:
                     # Agility keystone empowered basic: +35 + 0.45 AD (CONTENT_AND_BALANCE.md:288).
-                    raw_b += catalog.param("COMBAT.KeystoneAgilityDamageBase", 35.0) + catalog.param("COMBAT.KeystoneAgilityADRatio", 0.45) * me["st"]["ad"]
+                    raw_b += catalog.param("COMBAT.KeystoneAgilityDamageBase") + catalog.param("COMBAT.KeystoneAgilityADRatio") * me["st"]["ad"]
                     me["agi_empower_until"] = -1.0
                 if me["st"]["ks_strength"] and (is_crit or is_combo3) and t >= me["str_hp_ready"]:
                     # Strength keystone: crit or 3rd hit on a contender adds 4% current HP physical damage, 1.5s per target.
@@ -1517,11 +1474,10 @@ def run_single_duel(
         "a_burst_2s_ratio": round(fa["dmg_2s"] / fb["st"]["max_hp"], 3),
         "a_cc_lockout_s": round(fb["cc_lockout_total"], 2),
         "a_heal_ratio": round(fa["heal_done"] / fa["st"]["max_hp"], 3),
-        "a_overdrives": fa["overdrives"],
         "a_reactions": fa["reactions"],
         "a_casts": fa["casts"],
         "a_mean_momentum": round(fa["mom_time_sum"] / max(dt, t_end), 1),
-        "a_momentum_ge_overdrive_share": round(fa["mom_ge_od_s"] / max(dt, t_end), 3),
+        "a_momentum_armed_share": round(fa["mom_armed_s"] / max(dt, t_end), 3),
     }
 
 
@@ -1540,8 +1496,7 @@ def simulate_combat_matrix(catalog: CatalogModel, seed: int = 20261128, duels_pe
             "max_ttk_s": round(max(ttks), 2),
             "mean_dps_a": round(statistics.fmean(r["a_dmg"] / max(0.5, r["ttk_s"]) for r in runs), 1),
             "mean_momentum_a": round(statistics.fmean(r["a_mean_momentum"] for r in runs), 1),
-            "momentum_at_or_above_threshold_share_a": round(statistics.fmean(r["a_momentum_ge_overdrive_share"] for r in runs), 3),
-            "mean_overdrives_a": round(statistics.fmean(r["a_overdrives"] for r in runs), 2),
+            "momentum_armed_share_a": round(statistics.fmean(r["a_momentum_armed_share"] for r in runs), 3),
         }
 
     # 2. Archetype vs L16 Bare (mirroring p3-breakout-samples.json!) AND realistic L12 full-stat matchups
@@ -1613,26 +1568,7 @@ def simulate_combat_matrix(catalog: CatalogModel, seed: int = 20261128, duels_pe
             "favored_against_count": len(favored),
         }
 
-    # 4. Overdrive 0.35s hold DPS trade-off micro-experiment
-    overdrive_ab = {}
-    for aid in ("skill_engine", "attack_speed_onhit", "one_shot_artillery"):
-        s_on = make_archetype_combatant(catalog, aid, 12, 1.0)
-        s_off = make_archetype_combatant(catalog, aid, 12, 1.0)
-        s_off.use_overdrive = False
-        opp = make_archetype_combatant(catalog, "lifesteal_bruiser", 12, 1.0)
-        r_on = [run_single_duel(catalog, s_on, opp, seed + 9000 + k) for k in range(20)]
-        r_off = [run_single_duel(catalog, s_off, opp, seed + 9000 + k) for k in range(20)]
-        overdrive_ab[aid] = {
-            "with_overdrive_hold_dps": round(statistics.fmean(r["a_dmg"] / max(0.5, r["ttk_s"]) for r in r_on), 1),
-            "without_overdrive_hold_dps": round(statistics.fmean(r["a_dmg"] / max(0.5, r["ttk_s"]) for r in r_off), 1),
-            "with_overdrive_win_rate": round(sum(1 for r in r_on if r["winner"] == 1) / 20.0, 2),
-            "without_overdrive_win_rate": round(sum(1 for r in r_off if r["winner"] == 1) / 20.0, 2),
-            "with_overdrive_mean_overdrives": round(statistics.fmean(r["a_overdrives"] for r in r_on), 2),
-            "without_overdrive_mean_momentum": round(statistics.fmean(r["a_mean_momentum"] for r in r_off), 1),
-            "without_overdrive_time_share_at_or_above_threshold": round(statistics.fmean(r["a_momentum_ge_overdrive_share"] for r in r_off), 3),
-        }
-
-    # 5. Level-lead snowball combat power table (how much stronger is +1, +2, +4, +6 levels?)
+    # 4. Level-lead snowball combat power table (how much stronger is +1, +2, +4, +6 levels?)
     level_gap_table = []
     for l_hi, l_lo in ((6, 5), (8, 6), (10, 7), (12, 8), (16, 10)):
         hi = make_archetype_combatant(catalog, "attack_speed_onhit", l_hi, 1.0)
@@ -1650,7 +1586,6 @@ def simulate_combat_matrix(catalog: CatalogModel, seed: int = 20261128, duels_pe
         "breakout_vs_bare_l16": vs_bare_l16,
         "l12_archetype_summary": summary_by_arch,
         "l12_matchup_matrix": matrix,
-        "overdrive_hold_tradeoff": overdrive_ab,
         "level_gap_snowball": level_gap_table,
         "global_combat_distributions": {
             "ttk_p10_s": round( sorted(all_ttks)[int(0.10 * len(all_ttks))], 2),
@@ -1714,8 +1649,8 @@ def compute_static_pve_economy(catalog: CatalogModel) -> dict[str, Any]:
     # SIM BOUNDARY: unreachable camps are a snapshot of issue #353, not read from navigation data.
     unreachable_by_tier = {"Low": 3, "High": 4, "Elite": 1, "Ancient": 0}  # from #353 (plus h09 nav mismatch)
     seg_stages = [0, 3, 6]
-    xp_growth = catalog.param("CAMP.GrowthRewardXPRatioPerStage", 0.06)
-    hp_growth = catalog.param("CAMP.GrowthHPRatioPerStage", 0.12)
+    xp_growth = catalog.param("CAMP.GrowthRewardXPRatioPerStage")
+    hp_growth = catalog.param("CAMP.GrowthHPRatioPerStage")
 
     segment_xp_ideal = []
     segment_xp_live_bug353 = []
@@ -1899,7 +1834,7 @@ def simulate_ffa_tournament(
                             p["travel_s"] += 6.0
                             p["combat_s"] += 4.0
                             if rng.random() < 0.45 * prof["event_w"]:
-                                p["xp"] += catalog.param("AIRDROP.RewardXP", 200.0)
+                                p["xp"] += catalog.param("AIRDROP.RewardXP")
                                 # SIM BOUNDARY: the airdrop's build draw (50% active blueprint / 50% scarce component,
                                 # LDGameModeAirdrop.cpp:71-73) is abstracted as +0.35 card quality.
                                 p["cards_quality"] += 0.35
@@ -1946,7 +1881,7 @@ def simulate_ffa_tournament(
                                 camp = min(near_camps, key=lambda c: math.hypot(c["x"] - p["x"], c["y"] - p["y"]))
                             dist = math.hypot(camp["x"] - p["x"], camp["y"] - p["y"])
                             # Move speed does not grow with level (UNIT.MoveSpeedCmPerSec 240; only agility adds 0.5%/pt).
-                            walk_s = min(6.5, dist / catalog.param("UNIT.MoveSpeedCmPerSec", 240.0))
+                            walk_s = min(6.5, dist / catalog.param("UNIT.MoveSpeedCmPerSec"))
                             # SIM BOUNDARY: camp clear DPS is a level-linear estimate, not the native combat model.
                             dps_est = (75.0 + 18.0 * p["level"]) * (0.8 + 0.25 * p["cards_quality"])
                             clear_s = min(9.0, (camp["ehp"] * hp_mult) / max(40.0, dps_est))
@@ -1983,7 +1918,7 @@ def simulate_ffa_tournament(
                                 # Kill XP = 70 + 20*(victimLevel-1), scaled by 1 - 0.12*(killer-victim) in [0.4, 1.6]
                                 # (LDProgressionRules.cpp:206-234). SIM BOUNDARY: assist XP, bounty and kill-medal chance not modelled;
                                 # the per-kill card-quality/bonus-point rewards below are lab abstractions with no native counterpart.
-                                base_kxp = catalog.param("REWARD.PlayerXP.Base", 70.0) + catalog.param("REWARD.PlayerXP.PerLevel", 20.0) * (dfn["level"] - 1)
+                                base_kxp = catalog.param("REWARD.PlayerXP.Base") + catalog.param("REWARD.PlayerXP.PerLevel") * (dfn["level"] - 1)
                                 gap = dfn["level"] - att["level"]
                                 scale = max(0.40, min(1.60, 1.0 + 0.12 * gap))
                                 att["xp"] += base_kxp * scale
@@ -2136,7 +2071,7 @@ def simulate_ffa_tournament(
                             sole["guard_s"] = guard_ratchet_floor(sole["guard_s"])
                         else:
                             sole["guard_s"] += 5.0
-                            if sole["guard_s"] >= catalog.param("CAPTURE.GuardSec", 20.0):
+                            if sole["guard_s"] >= catalog.param("CAPTURE.GuardSec"):
                                 winner_id = sole["id"]
                                 win_reason = "GuardSucceeded"
                                 break
@@ -2248,12 +2183,12 @@ def simulate_ffa_tournament(
             pvp_per_match.append(sum(p["kills_total"] for p in players))
             # Rest timeline from REST.* (LDMatchTimeline.cpp:119-135, 220-240): R0 build+return, R1/R2 build + betting +
             # PK ready + PK (assumed 22s, max REST.PKMaxSec) + settlement + payout + return, R3 final build + return.
-            p_ret = catalog.param("REST.ReturnSec", 3.0)
-            pk_block = catalog.param("REST.BettingSec", 10.0) + catalog.param("REST.PKReadySec", 3.0) + 22.0 + catalog.param("REST.SettlementSec", 3.0) + catalog.param("REST.PayoutSec", 0.0)
-            rest_s = (catalog.param("REST.OpeningBuildSec", 35.0) + p_ret
-                      + 2.0 * (catalog.param("REST.BuildSec", 65.0) + pk_block + p_ret)
-                      + catalog.param("REST.FinalBuildSec", 65.0) + p_ret)
-            tot_s = 3.0 * catalog.param("MATCH.FieldSegmentSec", 160.0) + rest_s + catalog.param("SHOWDOWN.DurationSec", 150.0)
+            p_ret = catalog.param("REST.ReturnSec")
+            pk_block = catalog.param("REST.BettingSec") + catalog.param("REST.PKReadySec") + 22.0 + catalog.param("REST.SettlementSec") + catalog.param("REST.PayoutSec")
+            rest_s = (catalog.param("REST.OpeningBuildSec") + p_ret
+                      + 2.0 * (catalog.param("REST.BuildSec") + pk_block + p_ret)
+                      + catalog.param("REST.FinalBuildSec") + p_ret)
+            tot_s = 3.0 * catalog.param("MATCH.FieldSegmentSec") + rest_s + catalog.param("SHOWDOWN.DurationSec")
             for p in players:
                 if p["spike_t"] is not None:
                     spike_times_s.append(p["spike_t"])
