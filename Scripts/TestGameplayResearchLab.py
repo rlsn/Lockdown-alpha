@@ -63,14 +63,29 @@ class TestGameplayResearchLab(unittest.TestCase):
         d1 = lab.simulate_draft_and_formation(self.catalog, seed=101, trials_per_regime=120)
         d2 = lab.simulate_draft_and_formation(self.catalog, seed=101, trials_per_regime=120)
         self.assertEqual(d1["regimes"]["S0_CurrentBaseline"], d2["regimes"]["S0_CurrentBaseline"])
-        self.assertGreater(
-            d1["regimes"]["S4_HybridGuidedWithPivot"]["transformative_formation_rate"],
-            d1["regimes"]["S0_CurrentBaseline"]["transformative_formation_rate"],
-        )
+        # The shop-currency regimes depended on the rejected separate currency (X-01) and are gone.
+        self.assertEqual(list(d1["regimes"]), ["S0_CurrentBaseline", "S1_PureUniformNoVocab", "S2_PhasedRarityAndTagFocus"])
 
         f1 = lab.simulate_ffa_tournament(self.catalog, seed=202, matches_per_setting=24)
         f2 = lab.simulate_ffa_tournament(self.catalog, seed=202, matches_per_setting=24)
         self.assertEqual(f1["player_count_sensitivity"]["P8"], f2["player_count_sensitivity"]["P8"])
+
+    def test_draft_follows_native_offer_rules(self):
+        import random
+        rng = random.Random(5)
+        abilities = self.catalog.abilities_by_id
+        for _ in range(50):
+            opening = lab.draw_active_offer(self.catalog, rng, [], 1, None)
+            self.assertEqual(len(opening), 3)
+            self.assertTrue(all(abilities[a].get("opening") for a in opening))
+            first = abilities[opening[0]]
+            self.assertTrue(first["hit_type"] in ("targeted", "self") and lab._scales_ad(first))
+            third = abilities[opening[2]]
+            self.assertTrue(third["hit_type"] == "dash" or lab._controls(third))
+        # K10 takes a targeted or projectile host: not on a held dash alone, yes once a projectile skill is learned.
+        self.assertFalse(lab.card_has_host(self.catalog, "card_long_reach", ["active_bail_out"]))
+        self.assertTrue(lab.card_has_host(self.catalog, "card_long_reach", ["active_bail_out", "active_snark_bolt"]))
+        self.assertTrue(lab.card_has_host(self.catalog, "card_third_breath", []))
 
 
 if __name__ == "__main__":

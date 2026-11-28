@@ -600,6 +600,14 @@ namespace LDOpponentPolicy
     // affordable, unsold shelf card scoring highest like a card
     // pick (SelectCard's score). The AI never buys skills and never sells. False when nothing qualifies.
     LOCKDOWN_API bool SelectShopBuy(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, uint8& OutSlot);
+    // Rest shop funded by a respec (B02 A13): when the shop holds the skill point, the random medal or a shelf card sharing
+    // a vocabulary key with the build (or in the breakout goal), in SelectShopBuy's order, that the unspent points miss but
+    // the spare allocated points cover, the single points back that close the gap (Out: one count per stat in design
+    // order). Spare points never break a keystone: a stat keeps its threshold once it reaches it and the primary and
+    // secondary keystone stats keep every point toward it; the other stats give first, the largest first. False when
+    // something is affordable already (SelectShopBuy buys it) or nothing qualifies.
+    LOCKDOWN_API bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal,
+        TArray<uint8>& Out, FString& Error);
     // Spec §13: an offer none of whose cards shares a vocabulary key with the build is skipped for vouchers with
     // AI.CardSkipChance (a deterministic draw of the offer).
     LOCKDOWN_API bool WantsCardSkip(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog);
@@ -672,7 +680,8 @@ namespace LDOpponentPolicy
         const FLDOpponentSelf& Self, int64 NowMs, const FLDDemoAIParameters& AI);
     // The build step after any offer choice, exactly as Decide makes it (OPPONENT_AI.md §6.4): the card offer's pick
     // (SelectCard), the preferred blueprint into the lowest empty slot when learning is allowed; in a rest build window then
-    // the replacement (SelectReplacement); a stored card into a free slot (SelectCardInstall); a respec (WantsRespec); then
+    // the replacement (SelectReplacement); a stored card into a free slot (SelectCardInstall); a respec (WantsRespec, then
+    // ShopRespecPoints' single points back for a purchase); then
     // every unspent point when allocating is allowed (a rest build window, dead, or alive inside the window). It leaves offers to its caller: it never chooses one and never buys the
     // NPC's (Decide does, before the points). False when nothing applies, a build request is in flight or failure memory
     // holds the step back.
