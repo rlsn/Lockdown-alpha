@@ -75,7 +75,7 @@ bool ALDCombatDirector::SettleMomentum(FLDBodyCombatState& Body, const FLDDemoMo
     int64 CombatP2=0, IdleP2=0;
     // Auto-empower: the combat gain is EMPOWER.CombatPerSec in place of MOMENTUM.CombatPerSec (the brains bonus stays).
     FLDDemoRational Rate=Body.AttributeProjection.Final.MomentumRegenPerSec;
-    if (const FLDDemoEmpowerParameters* EmpowerP=EmpowerTerms())
+    if (const FLDDemoEmpowerParameters* EmpowerP=EmpowerEconomy())
     {
         Rate=LDCombatMomentumDetail::AddRational(LDCombatMomentumDetail::AddRational(Rate,Momentum.CombatPerSec,-1),EmpowerP->CombatPerSec,1);
     }
@@ -104,7 +104,7 @@ bool ALDCombatDirector::OnMomentumHit(FLDBodyCombatState& Source, const FLDComba
     if (bNativeDirect && Hit.CastLedger && !Hit.CastLedger->bAutoRecast && Hit.Source.Kind==ELDCombatSourceKind::Learned)
     {
         const FLDCombatBodyRef Struck{Victim.Victim,Victim.Identity};
-        const FLDDemoEmpowerParameters* EmpowerP=EmpowerTerms();
+        const FLDDemoEmpowerParameters* EmpowerP=EmpowerEconomy();
         if (!Hit.CastLedger->MomentumStruck.Contains(Struck)
             && (!EmpowerP || Hit.CastLedger->MomentumStruck.Num()<EmpowerP->SkillHitTargets))
         {

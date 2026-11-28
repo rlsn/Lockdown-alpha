@@ -296,7 +296,7 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     // only a player's own hit does; a tick, pulse, ground or settle gains EMPOWER.DerivedReaction).
     if (Reaction!=ELDCombatReaction::None)
     {
-        const FLDDemoEmpowerParameters* EmpowerP=EmpowerTerms();
+        const FLDDemoEmpowerParameters* EmpowerP=EmpowerEconomy();
         const int64 ReactionP2=EmpowerP && !bOwnHitScope ? EmpowerP->DerivedReactionP2 : Catalog()->Get().Parameters.Momentum.ReactionP2;
         if (FLDBodyCombatState* Trigger=FindBody(Applier.SourceBody); Trigger && !Trigger->bPendingDeath && ReactionP2>0)
         { GrantMomentum(*Trigger,ReactionP2,ELDMomentumBook::Reaction); }
@@ -315,7 +315,7 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
             if (Applier.CastLedger) { Applier.CastLedger->bBrainsKeystoneRefunded=true; }
             const int64 PaidP2=Applier.CastLedger ? Applier.CastLedger->PaidMomentumP2 : 0;
             // Under the auto-empower experiment no cast pays momentum, so the refund (and its zero-cost grant) is off.
-            const int64 RefundP2=EmpowerTerms() ? 0 : PaidP2>0
+            const int64 RefundP2=EmpowerEconomy() ? 0 : PaidP2>0
                 ? PaidP2/10000*Parameters.KeystoneBrainsMomentumRefundBp+PaidP2%10000*Parameters.KeystoneBrainsMomentumRefundBp/10000
                 : Parameters.KeystoneBrainsReactionMomentumP2;
             if (RefundP2>0) { GrantMomentum(*SourceBody,RefundP2,ELDMomentumBook::Reaction); }

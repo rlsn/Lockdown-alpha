@@ -470,8 +470,8 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
             *LDLog::Source(Source),*Error);
         return false;
     }
-    // Auto-empower: while the experiment runs a learned Q/W/E costs no momentum (only its cooldown limits it).
-    if (Source.Kind==ELDCombatSourceKind::Learned && EmpowerTerms()) { Out.Values.MomentumCostP2=0; }
+    // Auto-empower: while the experiment's economy runs a learned Q/W/E costs no momentum (only its cooldown limits it).
+    if (Source.Kind==ELDCombatSourceKind::Learned && EmpowerEconomy()) { Out.Values.MomentumCostP2=0; }
     // C-14 prototype (-LDProtoPotDelay): S08's 2B forms (2B, 3B1, 3B2) land after the switch's delay; 3B1's second blast
     // still follows the first by its own content delay.
     if (Proto.PotDelayMs>=0 && Source.Kind==ELDCombatSourceKind::Learned && Source.DefinitionId==LDProto::PotSkillId()

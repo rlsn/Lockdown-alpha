@@ -34,11 +34,24 @@ const FLDDemoEmpowerParameters* ALDCombatDirector::EmpowerTerms() const
 {
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Content) { return nullptr; }
-    const FLDDemoEmpowerParameters& P=Content->Get().Parameters.Empower;
+    const FLDDemoEmpowerParameters* Terms=&Content->Get().Parameters.Empower;
+    // M-13 prototype: the switches' threshold and cost replace the content's (only while given; the content stays untouched).
+    if (EmpowerProto.ThresholdP2>=0)
+    {
+        EmpowerProtoTerms=*Terms;
+        LDAutoEmpower::ApplyProto(EmpowerProto,EmpowerProtoTerms);
+        Terms=&EmpowerProtoTerms;
+    }
+    const FLDDemoEmpowerParameters& P=*Terms;
 #if WITH_DEV_AUTOMATION_TESTS
     if (bEmpowerTestOverride && P.ThresholdP2>0 && P.CostP2>0 && P.CostP2<=P.ThresholdP2) { return &P; }
 #endif
     return LDAutoEmpower::Enabled(P) ? &P : nullptr;
+}
+
+const FLDDemoEmpowerParameters* ALDCombatDirector::EmpowerEconomy() const
+{
+    return EmpowerProto.bSkillsPay ? nullptr : EmpowerTerms();
 }
 
 bool ALDCombatDirector::IsEmpoweredHit(const FLDCombatHit& Hit)
@@ -242,7 +255,7 @@ int32 ALDCombatDirector::PayEmpower(FLDBodyCombatState& Body, const FLDCombatAct
     {
         if (!Action.bEmpowerPrepaid)
         {
-            const int64 Paid=-GrantMomentum(Body,-P->CostP2,ELDMomentumBook::Spent);
+            const int64 Paid=-GrantMomentum(Body,-LDAutoEmpower::PriceP2(*P,EmpowerProto,Action.Entry),ELDMomentumBook::Spent);
             Body.EmpowerSpentP2+=Paid;
         }
         Serial=++Body.Empowerments;
