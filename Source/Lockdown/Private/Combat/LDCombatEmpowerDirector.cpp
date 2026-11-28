@@ -220,7 +220,15 @@ bool ALDCombatDirector::ApplyEmpowerTerms(const FLDBodyCombatState& Body, const 
         if (!ElementTerms(Reaction,Error)) { return false; }
         ReactionP2=LDCombatElements::ReactionDamageP2(Record.Build.Level,Body.AttributeProjection.Final.APP2,Reaction);
     }
+    const auto BurnCount=[&Terms]()
+    {
+        const FLDDemoEffectDefinition* Burn=Terms.Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+            { return Effect.GetOp()==ELDDemoEffectOp::Burn; });
+        return Burn ? Burn->Count : 0;
+    };
+    const int32 BurnBefore=BurnCount();
     LDAutoEmpower::ApplyElement(*P,Element,bCanDeliverHostile,ReactionP2,Content->Get().Parameters.Elements.RotMs,Terms.Values);
+    Terms.EmpowerShape.BurnStacks=BurnCount()-BurnBefore;
     Error.Reset();
     return true;
 }
