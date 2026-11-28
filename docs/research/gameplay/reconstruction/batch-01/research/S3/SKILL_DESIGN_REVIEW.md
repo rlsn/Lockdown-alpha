@@ -1,6 +1,6 @@
 # 24 个主动技能的设计审查（S3b 任务一）
 
-> 研究建议，**不是实施授权**。所有几何、时间、分支改动都属 REVIEW。基线 `e62ff304`；数值来自 `data_abilities.json`（`content.json` 抽取）与 [几何矩阵](COMBAT_GEOMETRY_MATRIX.md)。类型定义见 [THREAT_GRAMMAR.md](THREAT_GRAMMAR.md)。
+> 研究建议，**不是实施授权**。所有几何、时间、分支改动都属 REVIEW。基线 `e62ff304`；数值来自 `data_abilities.json`（`content.json` 抽取）与 `几何矩阵`（已归档）。类型定义见 [THREAT_GRAMMAR.md](THREAT_GRAMMAR.md)。
 > 证据：L1（源码/数学）为主；L2 新跑 `combat_model.py --s3b`（`data_s3b_skill_variants.json`，n=40，95% 区间约 ±15%，只取方向）。没有 L5。
 > 原则：**允许“当前设计合理，不需要修改”**。结果：基础版玩法需要改的只有 **S18**（落点预警时机）；**5 个分支**（S08 2B、S02 2B、S03 2A、S13 2B、S17 2B）有结构问题；其余技能不改，或只改表现层 / 留作 Batch 02 数值观察。
 
