@@ -1051,8 +1051,11 @@ public:
     // older sequence changes nothing (true, already judged). Refused (false with Reason) while the experiment is off, for a
     // stale caller or for an entry that cannot host. The choice holds for the rest of the match.
     bool SubmitEmpowerHost(const FLDCombatCaller& Caller, uint64 Sequence, ELDCombatEntry Host, FString& Reason);
-    // The match's EMPOWER terms while the experiment runs, else null.
+    // The match's EMPOWER terms while the experiment runs, else null (with the M-13 prototype's threshold and cost).
     const FLDDemoEmpowerParameters* EmpowerTerms() const;
+    // The terms while the experiment's own momentum economy runs (skills free, its income rules); null while it is off or
+    // under -LDEmpowerSkillsPay, where the default economy runs and only the empowered actions are added.
+    const FLDDemoEmpowerParameters* EmpowerEconomy() const;
 #if WITH_DEV_AUTOMATION_TESTS
     // Rule tests run the experiment over the approved (switched-off) terms.
     bool bEmpowerTestOverride=false;
@@ -2000,6 +2003,9 @@ private:
     FRandomStream CritRandom;
     // Batch 01 prototype switches of this process (LDProto::Settings); all off by default.
     FLDProtoSettings Proto;
+    // Batch 02 M-13 empower prototype switches (LDAutoEmpower::ProtoSettings) and the terms they make (EmpowerTerms).
+    FLDEmpowerProtoSettings EmpowerProto;
+    mutable FLDDemoEmpowerParameters EmpowerProtoTerms;
     bool bAdvancing=false;
     FLDBuildLedger BuildLedger;
     // Per contender: the match total of committed damage credited to it, one row per source.

@@ -1338,7 +1338,8 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
     if (Action.bEmpowered && Body.Victim.Kind==ELDVictimKind::Contender)
     {
         const FLDDemoEmpowerParameters* EmpowerP=EmpowerTerms();
-        const bool bApplied=EmpowerP && (Action.bEmpowerPrepaid || LDAutoEmpower::CanPay(*EmpowerP,Body.Resources.MomentumP2));
+        const bool bApplied=EmpowerP && (Action.bEmpowerPrepaid
+            || LDAutoEmpower::CanPayRelease(*EmpowerP,EmpowerProto,ELDCombatEntry::Basic,0,Body.Resources.MomentumP2));
         EmpowerSerial=PayEmpower(Body,Action,bApplied,Now);
         if (!EmpowerSerial)
         { ComboStep=LDMomentum::NextComboStep(Body.ComboStep,Body.ComboStartMs,Action.StartedAtMs,Content->Get().Parameters.Combo.ResetMs); }
@@ -1611,10 +1612,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     auto* Track=TrackFor(*Record,Action.Entry);
     if (!ActiveOf(*Record,Source,Ability,Terms) || !Track)
     { Reject=ELDCombatReject::SourceUnavailable; return true; }
-    // Auto-empower: an action admitted as empowered releases empowered while the bar still holds the cost (else normally).
+    // Auto-empower: an action admitted as empowered releases empowered while the bar still holds its own cost and then its
+    // price (else normally). Its own cost is the momentum the release itself pays (0 unless -LDEmpowerSkillsPay).
     const FLDDemoEmpowerParameters* EmpowerP=EmpowerTerms();
     const bool bEmpowerAsked=Action.bEmpowered && !Action.bAutoRecast;
-    const bool bEmpowered=bEmpowerAsked && EmpowerP && LDAutoEmpower::CanPay(*EmpowerP,Body.Resources.MomentumP2);
+    const bool bEmpowered=bEmpowerAsked && EmpowerP && LDAutoEmpower::CanPayRelease(*EmpowerP,EmpowerProto,Action.Entry,
+        Source.Kind==ELDCombatSourceKind::Innate ? Terms.DashMomentumCostP2 : Terms.Values.MomentumCostP2,Body.Resources.MomentumP2);
     if (bEmpowered && !ApplyEmpowerTerms(Body,*Record,Ability,Action.EmpowerProcessor,Terms,Error)) { return false; }
     // A08: a combo cast releases its whole effect at its share (damage and shields by ShareBp = 0.45, hard-control durations
     // by 0.50 per #330 §5.2.6); K06: a repeat releases at its share of the damage.

@@ -27,19 +27,47 @@ struct FLDEmpowerShape
     int64 TouchStunMs=0;
 };
 
+// Batch 02 M-13 resource-architecture prototypes on top of the experiment: authority command-line switches read once, never
+// SourceData or the content hash. Without them the experiment runs as above (architecture B).
+struct FLDEmpowerProtoSettings
+{
+    // -LDEmpowerSkillsPay: Q/W/E keep their momentum cost and the default momentum economy (MOMENTUM.CombatPerSec, every
+    // skill-hit target, derived reactions, the brains refund); an empowered host pays its price on top (architectures D, E).
+    bool bSkillsPay=false;
+    // -LDEmpowerThreshold=<momentum> -LDEmpowerCost=<momentum> (given together): EMPOWER.Threshold and EMPOWER.Cost.
+    int64 ThresholdP2=-1;
+    int64 CostP2=-1;
+    // -LDEmpowerSkillHostCost=<momentum>: a Q/W/E host's price instead of the cost (0: the skill's own cost is all it pays).
+    int64 SkillHostCostP2=-1;
+
+    bool Any() const { return bSkillsPay || ThresholdP2>=0 || SkillHostCostP2>=0; }
+};
+
 namespace LDAutoEmpower
 {
     // Whether the experiment runs: EMPOWER.Enabled, or the authority's -LDEmpower switch.
     LOCKDOWN_API bool Enabled(const FLDDemoEmpowerParameters& P);
+    // The prototype switches of CommandLine; false with Error on a malformed, out-of-range or unpaired value.
+    LOCKDOWN_API bool ParseProto(const TCHAR* CommandLine, FLDEmpowerProtoSettings& Out, FString& Error);
+    // The process's prototype switches, read once: a bad value logs LD_EMPOWER_PROTO_INVALID and enables none; enabled ones
+    // log one LD_EMPOWER_PROTO line for sample grouping.
+    LOCKDOWN_API const FLDEmpowerProtoSettings& ProtoSettings();
+    LOCKDOWN_API FString DescribeProto(const FLDEmpowerProtoSettings& Proto);
+    // P with the prototype's threshold and cost.
+    LOCKDOWN_API void ApplyProto(const FLDEmpowerProtoSettings& Proto, FLDDemoEmpowerParameters& P);
+    // What an empowered action of Entry pays on top of its own cost: a Q/W/E host its skill-host price when set, else the cost.
+    LOCKDOWN_API int64 PriceP2(const FLDDemoEmpowerParameters& P, const FLDEmpowerProtoSettings& Proto, ELDCombatEntry Entry);
+    // Whether a bar pays an empowered release of Entry: its own cost OwnCostP2 first, then its price.
+    LOCKDOWN_API bool CanPayRelease(const FLDDemoEmpowerParameters& P, const FLDEmpowerProtoSettings& Proto, ELDCombatEntry Entry,
+        int64 OwnCostP2, int64 MomentumP2);
     // The host -LDEmpowerHost=Basic|Q|W|E|D gives every contender that has not chosen one (None without the switch).
     LOCKDOWN_API ELDCombatEntry SwitchHost();
     // A host by its name (Basic, Q, W, E or D, any case); None for anything else.
     LOCKDOWN_API ELDCombatEntry ParseHost(const FString& Name);
 
-    // An action started on a bar holding the threshold is empowered; it pays the cost when it releases on a bar holding it
-    // (the caller has the running terms: ALDCombatDirector::EmpowerTerms).
+    // An action started on a bar holding the threshold is empowered; it pays its price when it releases on a bar holding its
+    // own cost and the price (CanPayRelease; the caller has the running terms: ALDCombatDirector::EmpowerTerms).
     LOCKDOWN_API bool Ready(const FLDDemoEmpowerParameters& P, int64 MomentumP2);
-    LOCKDOWN_API bool CanPay(const FLDDemoEmpowerParameters& P, int64 MomentumP2);
 
     // The entries a host may be: the basic (the body), Q, W, E and D.
     LOCKDOWN_API bool IsHostEntry(ELDCombatEntry Entry);
