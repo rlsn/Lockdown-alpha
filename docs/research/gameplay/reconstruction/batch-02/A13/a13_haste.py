@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[6]
 CONTENT = json.loads((ROOT / "SourceData" / "Demo" / "content.json").read_text(encoding="utf-8"))
 AB = {a["id"]: a for a in CONTENT["abilities"]}
 DT, LEVEL, SECS, RUNS = 0.02, 10, 60.0, 20
+KB5B_SEC_PER_MOMENTUM = 0.08
+KB5B_MODE = "ratio"  # "ratio"（推荐口径）或 "flat"（0.08 s/劲，第一版）
 UPTIME, HIT_P, TARGETS = 0.6, 0.75, 1.3  # 普攻在射程比例；技能命中率；平均命中目标数（上限 3）
 
 BUILDS = {
@@ -57,11 +59,13 @@ def v(x, d=0.0):
     return float(x.get("value", d)) if isinstance(x, dict) else (float(x) if x is not None else d)
 
 
-def run(build, regime, H, tau, seed, cards=True):
+def run(build, regime, H, tau, seed, cards=True, secs=SECS, stats_out=None):
     name, ids, host, opt = BUILDS[build]
     opt = dict(opt) if cards else {k: v for k, v in opt.items() if k in ("react", "brains_ks", "as_mult")}
     rng = random.Random(seed)
-    old = regime in ("old", "C_y16", "C_A50", "D_shared")
+    old = regime in ("old", "C_y16", "C_A50", "D_shared", "C_kb5", "C_kb5b")
+    ks5 = regime in ("C_kb5", "C_kb5b") and H >= 18  # 脑力关键石 KB-5 / KB-5b（模型中急速 = 脑力点）
+    low = 0.0
     Heff = 100 * H / (100 + H) if regime == "B_soft" else H
     sk = []
     for i in ids:
@@ -113,9 +117,11 @@ def run(build, regime, H, tau, seed, cards=True):
             return True
         return False
 
-    while t < SECS:
-        # 脑力属性交战回劲 0.06/点（模型中急速全部来自脑力点）
-        gain(((5.0 if old else 0.0 if regime == "LB" else 2.5) + 0.06 * H) * DT)
+    while t < secs:
+        low += DT if m < 25 else 0.0
+        # 脑力属性交战回劲 0.06/点（模型中急速全部来自脑力点）；KB-5 负劲时没有交战被动回劲
+        if not (regime == "C_kb5" and m < 0):
+            gain(((5.0 if old else 0.0 if regime == "LB" else 2.5) + 0.06 * H) * DT)
         for s in sk:
             if t < s["ready"]:
                 continue
@@ -123,14 +129,25 @@ def run(build, regime, H, tau, seed, cards=True):
                 s["opp"] = t + rng.expovariate(1 / tau)
             if t < s["opp"]:
                 continue
-            if old and m < s["cost"]:
+            extra_cd = 0.0
+            if old and m < s["cost"] and not ks5:
                 continue  # 等劲
+            if old and ks5 and regime == "C_kb5" and m - s["cost"] < -30:
+                continue
             if old:
-                m -= s["cost"]
+                if regime == "C_kb5b" and ks5 and m < s["cost"]:
+                    miss = s["cost"] - max(m, 0.0)
+                    if KB5B_MODE == "ratio":  # 缺几成劲，就多等几成未加速的定义冷却（不吃 K08 与急速）
+                        extra_cd = miss / s["cost"] * s["orig"]
+                    else:
+                        extra_cd = KB5B_SEC_PER_MOMENTUM * miss
+                    m = 0.0
+                else:
+                    m -= s["cost"]
             e = host is not None and s["id"] == host and try_emp()
             casts += 1
             s["cast_at"], s["refunded"], s["emp_cycle"] = t, 0.0, e
-            s["ready"], s["opp"] = t + cd_of(s, e), None
+            s["ready"], s["opp"] = t + cd_of(s, e) + extra_cd, None
             hit = rng.random() < HIT_P
             if hit and not e:
                 inc = 5.0 * min(3.0, TARGETS)
@@ -191,6 +208,8 @@ def run(build, regime, H, tau, seed, cards=True):
                     if pend:
                         refund(rng.choice(pend), 0.5)
         t += DT
+    if stats_out is not None:
+        stats_out["low_frac"] = low / secs
     return casts, emp
 
 

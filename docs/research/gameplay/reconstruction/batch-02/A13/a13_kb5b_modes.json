@@ -1,0 +1,242 @@
+{
+ "flat|skill|tau0.3|4s": {
+  "casts_h0": 2.9,
+  "casts_h81": 5.1,
+  "card_gain_pct": 10.3,
+  "low_frac_h18": 0.6
+ },
+ "flat|skill|tau0.3|60s": {
+  "casts_h0": 24.8,
+  "casts_h81": 53.8,
+  "card_gain_pct": 6.4,
+  "low_frac_h18": 0.76
+ },
+ "flat|skill|tau1.0|4s": {
+  "casts_h0": 2.9,
+  "casts_h81": 4.1,
+  "card_gain_pct": 4.0,
+  "low_frac_h18": 0.59
+ },
+ "flat|skill|tau1.0|60s": {
+  "casts_h0": 24.0,
+  "casts_h81": 45.8,
+  "card_gain_pct": 7.8,
+  "low_frac_h18": 0.65
+ },
+ "flat|element|tau0.3|4s": {
+  "casts_h0": 3.7,
+  "casts_h81": 7.2,
+  "card_gain_pct": 8.1,
+  "low_frac_h18": 0.42
+ },
+ "flat|element|tau0.3|60s": {
+  "casts_h0": 35.4,
+  "casts_h81": 83.7,
+  "card_gain_pct": 5.1,
+  "low_frac_h18": 0.63
+ },
+ "flat|element|tau1.0|4s": {
+  "casts_h0": 3.4,
+  "casts_h81": 5.1,
+  "card_gain_pct": 10.6,
+  "low_frac_h18": 0.29
+ },
+ "flat|element|tau1.0|60s": {
+  "casts_h0": 35.9,
+  "casts_h81": 63.0,
+  "card_gain_pct": 8.2,
+  "low_frac_h18": 0.42
+ },
+ "flat|fist|tau0.3|4s": {
+  "casts_h0": 3.3,
+  "casts_h81": 5.7,
+  "card_gain_pct": 18.5,
+  "low_frac_h18": 0.58
+ },
+ "flat|fist|tau0.3|60s": {
+  "casts_h0": 32.9,
+  "casts_h81": 61.7,
+  "card_gain_pct": 10.1,
+  "low_frac_h18": 0.74
+ },
+ "flat|fist|tau1.0|4s": {
+  "casts_h0": 3.0,
+  "casts_h81": 4.3,
+  "card_gain_pct": 7.2,
+  "low_frac_h18": 0.33
+ },
+ "flat|fist|tau1.0|60s": {
+  "casts_h0": 31.9,
+  "casts_h81": 52.4,
+  "card_gain_pct": 11.1,
+  "low_frac_h18": 0.59
+ },
+ "flat|extreme|tau0.3|4s": {
+  "casts_h0": 2.7,
+  "casts_h81": 7.6,
+  "card_gain_pct": 31.1,
+  "low_frac_h18": 0.62
+ },
+ "flat|extreme|tau0.3|60s": {
+  "casts_h0": 30.7,
+  "casts_h81": 85.5,
+  "card_gain_pct": 29.7,
+  "low_frac_h18": 0.64
+ },
+ "flat|extreme|tau1.0|4s": {
+  "casts_h0": 2.6,
+  "casts_h81": 5.2,
+  "card_gain_pct": 24.0,
+  "low_frac_h18": 0.5
+ },
+ "flat|extreme|tau1.0|60s": {
+  "casts_h0": 27.9,
+  "casts_h81": 66.8,
+  "card_gain_pct": 18.2,
+  "low_frac_h18": 0.54
+ },
+ "flat|a03k01|tau0.3|4s": {
+  "casts_h0": 4.4,
+  "casts_h81": 8.0,
+  "card_gain_pct": 89.0,
+  "low_frac_h18": 0.87
+ },
+ "flat|a03k01|tau0.3|60s": {
+  "casts_h0": 38.5,
+  "casts_h81": 97.7,
+  "card_gain_pct": 89.5,
+  "low_frac_h18": 0.9
+ },
+ "flat|a03k01|tau1.0|4s": {
+  "casts_h0": 4.0,
+  "casts_h81": 5.6,
+  "card_gain_pct": 56.4,
+  "low_frac_h18": 0.5
+ },
+ "flat|a03k01|tau1.0|60s": {
+  "casts_h0": 39.0,
+  "casts_h81": 72.0,
+  "card_gain_pct": 76.6,
+  "low_frac_h18": 0.79
+ },
+ "ratio|skill|tau0.3|4s": {
+  "casts_h0": 2.9,
+  "casts_h81": 4.9,
+  "card_gain_pct": 11.0,
+  "low_frac_h18": 0.6
+ },
+ "ratio|skill|tau0.3|60s": {
+  "casts_h0": 24.8,
+  "casts_h81": 48.9,
+  "card_gain_pct": 6.2,
+  "low_frac_h18": 0.69
+ },
+ "ratio|skill|tau1.0|4s": {
+  "casts_h0": 2.9,
+  "casts_h81": 4.0,
+  "card_gain_pct": 4.0,
+  "low_frac_h18": 0.59
+ },
+ "ratio|skill|tau1.0|60s": {
+  "casts_h0": 24.0,
+  "casts_h81": 43.0,
+  "card_gain_pct": 5.5,
+  "low_frac_h18": 0.58
+ },
+ "ratio|element|tau0.3|4s": {
+  "casts_h0": 3.7,
+  "casts_h81": 6.8,
+  "card_gain_pct": 6.1,
+  "low_frac_h18": 0.41
+ },
+ "ratio|element|tau0.3|60s": {
+  "casts_h0": 35.4,
+  "casts_h81": 72.8,
+  "card_gain_pct": 3.3,
+  "low_frac_h18": 0.54
+ },
+ "ratio|element|tau1.0|4s": {
+  "casts_h0": 3.4,
+  "casts_h81": 5.0,
+  "card_gain_pct": 10.9,
+  "low_frac_h18": 0.29
+ },
+ "ratio|element|tau1.0|60s": {
+  "casts_h0": 35.9,
+  "casts_h81": 60.4,
+  "card_gain_pct": 11.4,
+  "low_frac_h18": 0.33
+ },
+ "ratio|fist|tau0.3|4s": {
+  "casts_h0": 3.3,
+  "casts_h81": 5.5,
+  "card_gain_pct": 17.3,
+  "low_frac_h18": 0.58
+ },
+ "ratio|fist|tau0.3|60s": {
+  "casts_h0": 32.9,
+  "casts_h81": 57.1,
+  "card_gain_pct": 7.2,
+  "low_frac_h18": 0.68
+ },
+ "ratio|fist|tau1.0|4s": {
+  "casts_h0": 3.0,
+  "casts_h81": 4.3,
+  "card_gain_pct": 7.2,
+  "low_frac_h18": 0.33
+ },
+ "ratio|fist|tau1.0|60s": {
+  "casts_h0": 31.9,
+  "casts_h81": 51.3,
+  "card_gain_pct": 6.8,
+  "low_frac_h18": 0.55
+ },
+ "ratio|extreme|tau0.3|4s": {
+  "casts_h0": 2.7,
+  "casts_h81": 7.0,
+  "card_gain_pct": 28.6,
+  "low_frac_h18": 0.62
+ },
+ "ratio|extreme|tau0.3|60s": {
+  "casts_h0": 30.7,
+  "casts_h81": 77.4,
+  "card_gain_pct": 18.1,
+  "low_frac_h18": 0.61
+ },
+ "ratio|extreme|tau1.0|4s": {
+  "casts_h0": 2.6,
+  "casts_h81": 5.1,
+  "card_gain_pct": 24.9,
+  "low_frac_h18": 0.5
+ },
+ "ratio|extreme|tau1.0|60s": {
+  "casts_h0": 27.9,
+  "casts_h81": 58.6,
+  "card_gain_pct": 14.9,
+  "low_frac_h18": 0.52
+ },
+ "ratio|a03k01|tau0.3|4s": {
+  "casts_h0": 4.4,
+  "casts_h81": 7.3,
+  "card_gain_pct": 82.7,
+  "low_frac_h18": 0.86
+ },
+ "ratio|a03k01|tau0.3|60s": {
+  "casts_h0": 38.5,
+  "casts_h81": 84.2,
+  "card_gain_pct": 66.8,
+  "low_frac_h18": 0.88
+ },
+ "ratio|a03k01|tau1.0|4s": {
+  "casts_h0": 4.0,
+  "casts_h81": 5.5,
+  "card_gain_pct": 54.4,
+  "low_frac_h18": 0.49
+ },
+ "ratio|a03k01|tau1.0|60s": {
+  "casts_h0": 39.0,
+  "casts_h81": 67.5,
+  "card_gain_pct": 63.2,
+  "low_frac_h18": 0.72
+ }
+}
