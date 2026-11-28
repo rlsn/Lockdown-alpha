@@ -322,7 +322,7 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
             break;
         case ELDDemoEffectOp::MomentumGain:
             // A center-only grant reads the impact's inner ring (a full-share hit).
-            if (!Effect.bCenterOnly || Hit.DeliveryScaleBp>=10000) { GrantMomentum(Source,Effect.BaseP2,ELDMomentumBook::Skill); }
+            if (!Effect.bCenterOnly || Hit.DeliveryScaleBp>=10000) { GrantMomentum(Source,Effect.BaseP2,ELDMomentumBook::Skill,MomentumTag(TEXT("branch_gain"),Hit.Source.DefinitionId)); }
             break;
         case ELDDemoEffectOp::MomentumSteal:
         {
@@ -340,7 +340,7 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
             const int64 Taken=FMath::Min(FMath::Max<int64>(Target.Resources.MomentumP2,0),Effect.BaseP2);
             if (Taken<=0 || Target.Victim.Kind!=ELDVictimKind::Contender) { break; }
             GrantMomentum(Target,-Taken,ELDMomentumBook::Spent);
-            GrantMomentum(Source,Share(Taken,Effect.MultiplierBp),ELDMomentumBook::Skill);
+            GrantMomentum(Source,Share(Taken,Effect.MultiplierBp),ELDMomentumBook::Skill,MomentumTag(TEXT("branch_steal"),Hit.Source.DefinitionId));
             if (Effect.ExtraDurationMs>0 && !LDMatchLifecycle::AddDurationMs(NowMs,Effect.ExtraDurationMs,Source.Branch.FreeCastUntilMs,Error))
             { return false; }
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_MOMENTUM_STEAL t=%lld src=%s target=%s taken=%s"),NowMs,
@@ -466,7 +466,7 @@ bool ALDCombatDirector::AdvanceBranches(int64 NowMs, FString& Error)
                 if (Source && !Source->bPendingDeath && Taken>0 && Target->Victim.Kind==ELDVictimKind::Contender)
                 {
                     GrantMomentum(*Target,-Taken,ELDMomentumBook::Spent);
-                    GrantMomentum(*Source,Share(Taken,Row.StealMultiplierBp),ELDMomentumBook::Skill);
+                    GrantMomentum(*Source,Share(Taken,Row.StealMultiplierBp),ELDMomentumBook::Skill,MomentumTag(TEXT("branch_steal"),Row.Payload.Source.DefinitionId));
                 }
             }
             else
@@ -474,7 +474,7 @@ bool ALDCombatDirector::AdvanceBranches(int64 NowMs, FString& Error)
                 FLDCombatHit Hit=Row.Payload;
                 Hit.HitId=FGuid::NewGuid();
                 PendingHits.Add(MoveTemp(Hit));
-                if (Row.MomentumP2>0 && Source && !Source->bPendingDeath) { GrantMomentum(*Source,Row.MomentumP2,ELDMomentumBook::Skill); }
+                if (Row.MomentumP2>0 && Source && !Source->bPendingDeath) { GrantMomentum(*Source,Row.MomentumP2,ELDMomentumBook::Skill,MomentumTag(TEXT("branch_followup"),Row.Payload.Source.DefinitionId)); }
             }
             if (Row.Remaining>0 && !LDMatchLifecycle::AddDurationMs(Row.DueMs,Row.IntervalMs,Row.DueMs,Error)) { return false; }
         }
@@ -498,7 +498,7 @@ bool ALDCombatDirector::AdvanceBranches(int64 NowMs, FString& Error)
                 Hit.HitId=FGuid::NewGuid();
                 Hit.Target=Target;
                 PendingHits.Add(MoveTemp(Hit));
-                if (Row.MomentumP2>0) { GrantMomentum(*Holder,Row.MomentumP2,ELDMomentumBook::Skill); }
+                if (Row.MomentumP2>0) { GrantMomentum(*Holder,Row.MomentumP2,ELDMomentumBook::Skill,MomentumTag(TEXT("branch_pulse"),Row.Template.Source.DefinitionId)); }
                 if (Row.ShieldBaseP2>0 || Row.ShieldMaxHPBp>0)
                 {
                     const int64 Amount=Row.ShieldBaseP2+Share(Holder->Resources.MaxHpP2,Row.ShieldMaxHPBp);

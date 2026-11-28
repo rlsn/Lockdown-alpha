@@ -132,7 +132,7 @@ bool ALDCombatDirector::RecoverContender(const FLDCombatBodyRef& Ref,int64 Missi
     int64 AppliedP2=0;
     if(EffectiveHeal>0){HealBody(*Body,EffectiveHeal,FLDCombatSourceRef(),&AppliedP2,FGuid(),&HealError);}
     if(!HealError.IsEmpty()){Error=MoveTemp(HealError);return false;}
-    if(MomentumP2>0){GrantMomentum(*Body,MomentumP2,ELDMomentumBook::Other);}
+    if(MomentumP2>0){GrantMomentum(*Body,MomentumP2,ELDMomentumBook::Other,TEXT("camp_reward"));}
     if(Authority()->ValidateWritePermit(Permit,ELDCommitPhase::Transactions)==ELDCommitReject::None)
     {
         Body->Cues.LastPickupAtMs=Authority()->GetAuthorityNowMs();

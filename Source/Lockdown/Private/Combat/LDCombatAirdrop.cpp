@@ -47,7 +47,7 @@ bool ALDCombatDirector::ApplyAirdropReward(const FGuid& Contender, const FLDGame
     Out.HpBeforeP2 = Body->Resources.HpP2;
     Out.MomentumBeforeP2 = Body->Resources.MomentumP2;
     HealBody(*Body, LDAirdrop::ShareP2(Body->Resources.MaxHpP2, P.AirdropHealMaxHPBp));
-    GrantMomentum(*Body, P.AirdropMomentumP2, ELDMomentumBook::Other);
+    GrantMomentum(*Body, P.AirdropMomentumP2, ELDMomentumBook::Other, TEXT("airdrop"));
     LDTactical::ApplyTimedBonus(Body->TimedBonuses, Bonus);
     if (!RefreshTemporary(*Body, Actor, NowMs, Error)) { return false; }
     ++Body->StateRevision;
