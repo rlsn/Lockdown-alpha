@@ -1722,6 +1722,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     View.WorldLayoutRevision = Sight.Revision().LayoutRevision;
     View.WorldGeometryRevision = Sight.Revision().GeometryRevision;
     View.SampledAtServerSec = AuthorityMode()->GetAuthorityNowSeconds();
+    View.SampledAtAuthorityMs = AuthorityMode()->GetAuthorityNowMs();
     if (bAlive)
     {
         View.Footprint.SourceStatus = ELDObservationSource::ActiveBody;

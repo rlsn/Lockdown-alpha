@@ -298,6 +298,8 @@ struct LOCKDOWN_API FLDWorldView
     UPROPERTY() uint8 OwnProtoFlags = 0;
     // Not on the wire: the bytes this view took when a connection delivered it; 0 for a view built or delivered locally.
     int32 ReceivedWireBytes = 0;
+    // Not on the wire: the server authority clock (the one ActionCueAgeMs is aged on) when this view was sampled.
+    int64 SampledAtAuthorityMs = 0;
     bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bSuccess);
 };
 template<> struct TStructOpsTypeTraits<FLDWorldView> : TStructOpsTypeTraitsBase2<FLDWorldView>

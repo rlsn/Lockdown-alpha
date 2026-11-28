@@ -3382,7 +3382,8 @@ bool FLDDemoOpponentCastWarningsTest::RunTest(const FString& Parameters)
     View.Units = {Casting(1, *Line, 100, 0, 100, 400), Casting(2, *Cone, 500, 16384, 50, 300),
         Casting(3, *Line, 900, 0, 400, 400), Casting(4, *Targeted, 1200, 0, 0, 300), Casting(5, *Line, 1500, 0, 0, 300)};
     TArray<FLDOpponentWarning> Warnings;
-    LDOpponentFrame::ReadCastWarnings(View, FGuid(0xF3, 0, 0, 5), C, 10000, Warnings);
+    View.SampledAtAuthorityMs = 10000;
+    LDOpponentFrame::ReadCastWarnings(View, FGuid(0xF3, 0, 0, 5), C, Warnings);
     if (!TestEqual(TEXT("Only the rivals' pending line and cone windups warn"), Warnings.Num(), 2)) { return false; }
     TestTrue(TEXT("The line runs from the caster's foot along its facing for its reach and half width, until release"),
         Warnings[0].CentreCm.Equals(FVector(100, 0, 0), 1.e-3)
@@ -3393,13 +3394,19 @@ bool FLDDemoOpponentCastWarningsTest::RunTest(const FString& Parameters)
         && FMath::IsNearlyEqual(Warnings[1].LengthCm, Cm(Cone->Target.RangeCm), 1.e-3) && Warnings[1].RemainingMs == 250);
     // A rival in sight keeps one unit handle across casts; each cast is its own warning, stable while it winds up.
     const FGuid FirstCast = Warnings[0].Handle;
-    View.Units = {Casting(1, *Line, 100, 0, 250, 400)};
     TArray<FLDOpponentWarning> Later;
-    LDOpponentFrame::ReadCastWarnings(View, FGuid(0xF3, 0, 0, 5), C, 10150, Later);
-    TestTrue(TEXT("The same windup read later keeps its warning identity"), Later.Num() == 1 && Later[0].Handle == FirstCast);
-    View.Units = {Casting(1, *Line, 100, 0, 100, 400)};
+    LDOpponentFrame::ReadCastWarnings(View, FGuid(0xF3, 0, 0, 5), C, Later);
+    TestTrue(TEXT("Rereading the same snapshot keeps every warning identity"), Later.Num() == 2
+        && Later[0].Handle == FirstCast && Later[1].Handle == Warnings[1].Handle);
+    View.Units = {Casting(1, *Line, 100, 0, 250, 400)};
+    View.SampledAtAuthorityMs = 10150;
     Later.Reset();
-    LDOpponentFrame::ReadCastWarnings(View, FGuid(0xF3, 0, 0, 5), C, 12000, Later);
+    LDOpponentFrame::ReadCastWarnings(View, FGuid(0xF3, 0, 0, 5), C, Later);
+    TestTrue(TEXT("A later sample of the same windup keeps its warning identity"), Later.Num() == 1 && Later[0].Handle == FirstCast);
+    View.Units = {Casting(1, *Line, 100, 0, 100, 400)};
+    View.SampledAtAuthorityMs = 12000;
+    Later.Reset();
+    LDOpponentFrame::ReadCastWarnings(View, FGuid(0xF3, 0, 0, 5), C, Later);
     TestTrue(TEXT("The caster's next cast is a new warning"), Later.Num() == 1 && Later[0].Handle != FirstCast
         && Later[0].Handle != View.Units[0].Handle);
     return true;

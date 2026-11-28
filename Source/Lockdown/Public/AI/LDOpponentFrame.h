@@ -25,10 +25,11 @@ namespace LDOpponentFrame
     // B01 T04-02: a visible rival contender winding up a line or cone active (its public Cast cue, ability and facing, as
     // a human sees the cast) adds a warning of that active's level-1 outline from the caster's foot along its facing,
     // until the cue's release. Appends to Out; the own body (OwnContender) is skipped. Each cast's warning carries its own
-    // identity (the unit handle, the ability and the cue's start at NowMs, the authority time the frame was read at), so a
-    // rival in sight for several casts gets a separate dodge decision for each.
+    // identity (the unit handle, the ability and the cue's start, View.SampledAtAuthorityMs less the cue's age), so rereading
+    // one snapshot or a later sample of the same windup keeps it, and a rival in sight for several casts gets a separate
+    // dodge decision for each.
     LOCKDOWN_API void ReadCastWarnings(const FLDWorldView& View, const FGuid& OwnContender, const FLDDemoContentSnapshot& Catalog,
-        int64 NowMs, TArray<FLDOpponentWarning>& Out);
+        TArray<FLDOpponentWarning>& Out);
     // B01 T04-03: every camp-clear recovery orb in sight becomes a RecoveryOrb place on Surface, so the policy can walk
     // onto it like any public place. Appends to InOut.
     LOCKDOWN_API void ReadRecoveryOrbs(const FLDWorldView& View, FName Surface, TArray<FLDOpponentPOI>& InOut);

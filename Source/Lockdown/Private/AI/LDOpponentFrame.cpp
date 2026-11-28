@@ -166,7 +166,7 @@ void ReadWarnings(const FLDWorldView& View, TArray<FLDOpponentWarning>& Out)
 }
 
 void ReadCastWarnings(const FLDWorldView& View, const FGuid& OwnContender, const FLDDemoContentSnapshot& Catalog,
-    int64 NowMs, TArray<FLDOpponentWarning>& Out)
+    TArray<FLDOpponentWarning>& Out)
 {
     for (const FLDObservedUnitView& Unit : View.Units)
     {
@@ -194,7 +194,7 @@ void ReadCastWarnings(const FLDWorldView& View, const FGuid& OwnContender, const
             continue;
         }
         if (!(Warning.RadiusCm > 0) && !(Warning.AngleDegrees > 0)) { continue; }
-        const uint64 StartMs = uint64(NowMs - int64(Unit.ActionCueAgeMs));
+        const uint64 StartMs = uint64(View.SampledAtAuthorityMs - int64(Unit.ActionCueAgeMs));
         Warning.Handle = FGuid(Unit.Handle.A ^ uint32(StartMs), Unit.Handle.B ^ uint32(StartMs >> 32),
             Unit.Handle.C ^ uint32(Unit.ActionAbility), Unit.Handle.D);
         Warning.CentreCm = Unit.FeetCm;

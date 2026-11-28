@@ -296,7 +296,7 @@ bool ALDOpponentController::EvaluationWarningDue(ALDGameMode& Mode, int64 NowMs)
     }
     TArray<FLDOpponentWarning> Warnings;
     LDOpponentFrame::ReadWarnings(View, Warnings);
-    LDOpponentFrame::ReadCastWarnings(View, Binding.GetContender(), *Content, NowMs, Warnings);
+    LDOpponentFrame::ReadCastWarnings(View, Binding.GetContender(), *Content, Warnings);
     // Sightings between decisions count from their own tick; the policy keeps an earlier sighting of a handle.
     TMap<FGuid, int64>& Seen = Evaluation->State.WarningSeenAtMs;
     bool bDue = false;
@@ -662,7 +662,7 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         }
     }
     LDOpponentFrame::ReadWarnings(View, Frame.Warnings);
-    LDOpponentFrame::ReadCastWarnings(View, Own.ContenderId, *Content, NowMs, Frame.Warnings);
+    LDOpponentFrame::ReadCastWarnings(View, Own.ContenderId, *Content, Frame.Warnings);
     // A camp this seat saw empty stays empty for the segment; the view forgets it when the next one begins.
     Frame.POIs.RemoveAll([&View](const FLDOpponentPOI& Place)
         { return Place.Kind == ELDOpponentPOIKind::Camp && View.WitnessedEmptyCamps.Contains(Place.Id); });
