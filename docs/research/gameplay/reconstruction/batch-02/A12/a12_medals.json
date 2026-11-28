@@ -1,0 +1,102 @@
+{
+ "lobby_expected_per_match": {
+  "camp": 3.36,
+  "events": 3.5,
+  "boss_pick": 1
+ },
+ "low_L9": {
+  "no_shop": {
+   "expected_medals": 1.08,
+   "count_dist": {
+    "0": 0.308,
+    "1": 0.399,
+    "2": 0.215,
+    "3": 0.065,
+    "4": 0.012,
+    "5": 0.002,
+    "6": 0.0
+   },
+   "p_tier2_any_colour": 0.088,
+   "p_tier3_any_colour": 0.005
+  },
+  "shop_buy": {
+   "expected_medals": 2.08,
+   "count_dist": {
+    "1": 0.307,
+    "2": 0.397,
+    "3": 0.216,
+    "4": 0.066,
+    "5": 0.013,
+    "6": 0.002,
+    "7": 0.0,
+    "8": 0.0
+   },
+   "p_tier2_any_colour": 0.259,
+   "p_tier3_any_colour": 0.022
+  }
+ },
+ "mid_L12": {
+  "no_shop": {
+   "expected_medals": 2.08,
+   "count_dist": {
+    "0": 0.1,
+    "1": 0.257,
+    "2": 0.296,
+    "3": 0.205,
+    "4": 0.097,
+    "5": 0.033,
+    "6": 0.008,
+    "7": 0.002,
+    "8": 0.0
+   },
+   "p_tier2_any_colour": 0.286,
+   "p_tier3_any_colour": 0.036
+  },
+  "shop_buy": {
+   "expected_medals": 3.08,
+   "count_dist": {
+    "1": 0.1,
+    "2": 0.257,
+    "3": 0.296,
+    "4": 0.207,
+    "5": 0.097,
+    "6": 0.033,
+    "7": 0.008,
+    "8": 0.002
+   },
+   "p_tier2_any_colour": 0.509,
+   "p_tier3_any_colour": 0.091
+  }
+ },
+ "high_L15": {
+  "no_shop": {
+   "expected_medals": 5.16,
+   "count_dist": {
+    "1": 0.01,
+    "2": 0.051,
+    "3": 0.125,
+    "4": 0.195,
+    "5": 0.215,
+    "6": 0.18,
+    "7": 0.118,
+    "8": 0.105
+   },
+   "p_tier2_any_colour": 0.99,
+   "p_tier3_any_colour": 0.696
+  },
+  "shop_buy": {
+   "expected_medals": 6.16,
+   "count_dist": {
+    "2": 0.009,
+    "3": 0.05,
+    "4": 0.124,
+    "5": 0.196,
+    "6": 0.215,
+    "7": 0.181,
+    "8": 0.224
+   },
+   "p_tier2_any_colour": 1.0,
+   "p_tier3_any_colour": 0.843
+  }
+ }
+}
