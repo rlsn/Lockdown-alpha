@@ -1,0 +1,2563 @@
+{
+ "summary": {
+  "cards": 85,
+  "medals": 5,
+  "by_form": {
+   "body": 55,
+   "dash": 10,
+   "skill": 20
+  },
+  "by_type": {
+   "trigger": 25,
+   "modify": 20,
+   "convert": 20,
+   "grow": 12,
+   "element": 8
+  },
+  "by_rarity": {
+   "普通": 63,
+   "传说": 7,
+   "稀有": 15
+  },
+  "axis_count": {
+   "N": 35,
+   "C": 22,
+   "Q": 28
+  },
+  "axis_weight_share": {
+   "N": 0.44,
+   "C": 0.229,
+   "Q": 0.331
+  },
+  "rarity_axis": {
+   "普通": {
+    "N": 28,
+    "C": 14,
+    "Q": 21
+   },
+   "传说": {
+    "Q": 3,
+    "C": 3,
+    "N": 1
+   },
+   "稀有": {
+    "Q": 4,
+    "C": 5,
+    "N": 6
+   }
+  },
+  "q_dims": {
+   "pos": 15,
+   "form": 9,
+   "op": 5,
+   "combo": 9
+  },
+  "flags": {
+   "AUTO": [
+    "A13",
+    "A14",
+    "Y01",
+    "Y03",
+    "Y06",
+    "Y07",
+    "Y13",
+    "Y14",
+    "Y17",
+    "Y18",
+    "Y19",
+    "Y21",
+    "Y24"
+   ],
+   "NARROW": [
+    "U04",
+    "U08",
+    "U15",
+    "Y23"
+   ],
+   "OUTLIER": [
+    "A09",
+    "K16",
+    "K17",
+    "Y22"
+   ],
+   "R11": [
+    "A01",
+    "A02"
+   ],
+   "TRAP": [
+    "K01",
+    "K02",
+    "K03",
+    "K04",
+    "K09",
+    "K13",
+    "K14",
+    "K15",
+    "K16",
+    "K17",
+    "K18",
+    "U08"
+   ],
+   "UNB": [
+    "A09",
+    "A12",
+    "A13",
+    "K16",
+    "K17",
+    "Y19",
+    "Y20",
+    "Y21",
+    "Y22"
+   ]
+  },
+  "owners_primary": {
+   "S5": 7,
+   "S1": 66,
+   "S3": 4,
+   "S4": 8
+  },
+  "orphan_vocab_no_skill_producer": {
+   "momentum": 8,
+   "skill_cast": 9,
+   "skill_hit": 15,
+   "kill": 3,
+   "low_hp": 4,
+   "heal": 7,
+   "idle": 3,
+   "reaction": 4,
+   "move_speed": 3,
+   "wall_impact": 2,
+   "shield_break": 2,
+   "controlled": 1
+  },
+  "hosts_without_native_hit": {
+   "active_bail_out": {
+    "name": "贴脸补一拳",
+    "opening": true,
+    "paths_without_native_hit": [
+     "1",
+     "2A",
+     "3A1",
+     "3A2",
+     "2B",
+     "3B2"
+    ]
+   },
+   "active_not_mad": {
+    "name": "锅盖挡脸",
+    "opening": true,
+    "paths_without_native_hit": [
+     "1",
+     "2A",
+     "3A1",
+     "3A2"
+    ]
+   },
+   "active_stare_down": {
+    "name": "来打老子啊",
+    "opening": false,
+    "paths_without_native_hit": [
+     "1",
+     "2A",
+     "3A1",
+     "3A2",
+     "2B",
+     "3B1",
+     "3B2"
+    ]
+   },
+   "active_triple_combo": {
+    "name": "左右开抽",
+    "opening": true,
+    "paths_without_native_hit": [
+     "1",
+     "2A",
+     "3A1",
+     "3A2",
+     "2B",
+     "3B1",
+     "3B2"
+    ]
+   },
+   "active_desk_fan": {
+    "name": "电风扇",
+    "opening": false,
+    "paths_without_native_hit": [
+     "1",
+     "2A",
+     "3A1",
+     "3A2",
+     "2B",
+     "3B1",
+     "3B2"
+    ]
+   }
+  },
+  "skill_cards_needing_host_hit": [
+   "K01",
+   "K02",
+   "K03",
+   "K04",
+   "K09",
+   "K13",
+   "K14",
+   "K15",
+   "K16",
+   "K17",
+   "K18",
+   "K25"
+  ],
+  "removed": {
+   "Y11": "气短",
+   "D04": "闪完就打",
+   "D09": "越躲越快",
+   "U07": "幻影脱壳"
+  }
+ },
+ "cards": [
+  {
+   "code": "A01",
+   "id": "card_third_breath",
+   "name": "第三拳回口气",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "combo3",
+    "momentum"
+   ],
+   "ops": [
+    "combo_momentum"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "R11"
+   ],
+   "owner": "S5",
+   "note": "第 3 段回劲；A06/A07/A09 复制品各回一次",
+   "supply": ""
+  },
+  {
+   "code": "A02",
+   "id": "card_punch_think",
+   "name": "边打边想",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "basic_hit",
+    "skill_cast"
+   ],
+   "ops": [
+    "basic_cooldown_cut"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [
+    "R11"
+   ],
+   "owner": "S1",
+   "note": "普攻穿插技能的节奏件；每个复制品各减一次",
+   "supply": ""
+  },
+  {
+   "code": "A03",
+   "id": "card_solid_punch",
+   "name": "拳拳到肉",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "combo3",
+    "skill_hit"
+   ],
+   "ops": [
+    "combo_skill_hit"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "桥：第 3 段=每个已学技能各一次技能命中；配 K01×N 成为普攻驱动的冷却引擎",
+   "supply": ""
+  },
+  {
+   "code": "A04",
+   "id": "card_third_shove",
+   "name": "第三拳滚蛋",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "combo3",
+    "knockback"
+   ],
+   "ops": [
+    "combo_knockback"
+   ],
+   "axis": "Q",
+   "dims": [
+    "pos"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "第 3 段推人，配 Y08 撞墙/撞人",
+   "supply": ""
+  },
+  {
+   "code": "A05",
+   "id": "card_long_arm",
+   "name": "隔空抽你",
+   "form": "body",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "basic_hit"
+   ],
+   "ops": [
+    "basic_projectile"
+   ],
+   "axis": "Q",
+   "dims": [
+    "form",
+    "op",
+    "pos"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "普攻 T1 锁定 → 可躲飞行物（T3）：风筝",
+   "supply": ""
+  },
+  {
+   "code": "A06",
+   "id": "card_both_hands",
+   "name": "左右开弓",
+   "form": "body",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "combo3",
+    "basic_hit"
+   ],
+   "ops": [
+    "combo_double"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "第 3 段多一次命中，放大命中触发",
+   "supply": ""
+  },
+  {
+   "code": "A07",
+   "id": "card_wide_swing",
+   "name": "抡圆了打",
+   "form": "body",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "combo3"
+   ],
+   "ops": [
+    "combo_sweep"
+   ],
+   "axis": "Q",
+   "dims": [
+    "form",
+    "pos"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "第 3 段单体 → 160° 横扫，混战站位",
+   "supply": ""
+  },
+  {
+   "code": "A08",
+   "id": "card_fist_skill",
+   "name": "拳里带招",
+   "form": "body",
+   "type": "modify",
+   "rarity": "传说",
+   "weight": 6,
+   "vocab": [
+    "combo3",
+    "skill_cast"
+   ],
+   "ops": [
+    "combo_cast"
+   ],
+   "axis": "Q",
+   "dims": [
+    "combo"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "第 3 段自动放 Q（45%）：Q 的选择决定普攻形态",
+   "supply": ""
+  },
+  {
+   "code": "A09",
+   "id": "card_quick_hands",
+   "name": "手快有手慢无",
+   "form": "body",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "attack_speed",
+    "basic_hit"
+   ],
+   "ops": [
+    "overcap_extra_hit"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "UNB",
+    "OUTLIER"
+   ],
+   "owner": "S1",
+   "note": "攻速转多打一下，可超过 100%（T01-05）",
+   "supply": ""
+  },
+  {
+   "code": "A10",
+   "id": "card_slow_craft",
+   "name": "慢工出细活",
+   "form": "body",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "attack_speed"
+   ],
+   "ops": [
+    "speed_factor"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "低攻速加伤；与 U03 构成慢重拳身份",
+   "supply": ""
+  },
+  {
+   "code": "A11",
+   "id": "card_scholar_punch",
+   "name": "读书人打架",
+   "form": "body",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "basic_hit"
+   ],
+   "ops": [
+    "basic_ap_rider"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S3",
+   "note": "法强进普攻（混合底盘）",
+   "supply": ""
+  },
+  {
+   "code": "A12",
+   "id": "card_heated_up",
+   "name": "越打越上头",
+   "form": "body",
+   "type": "grow",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "attack_speed",
+    "basic_hit"
+   ],
+   "ops": [
+    "focus_attack_speed"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [
+    "UNB"
+   ],
+   "owner": "S1",
+   "note": "盯一个人打；攻速无上限（T01-05）",
+   "supply": ""
+  },
+  {
+   "code": "A13",
+   "id": "card_muscle_memory",
+   "name": "熟能生巧",
+   "form": "body",
+   "type": "grow",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "basic_hit"
+   ],
+   "ops": [
+    "hit_growth"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "AUTO",
+    "UNB"
+   ],
+   "owner": "S1",
+   "note": "整局成长",
+   "supply": ""
+  },
+  {
+   "code": "A14",
+   "id": "card_breach_fist",
+   "name": "越揍越不经打",
+   "form": "body",
+   "type": "grow",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "basic_hit",
+    "armor"
+   ],
+   "ops": [
+    "breach"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "AUTO"
+   ],
+   "owner": "S1",
+   "note": "普攻破防",
+   "supply": ""
+  },
+  {
+   "code": "D01",
+   "id": "card_bump_reset",
+   "name": "撞着就刷新",
+   "form": "dash",
+   "type": "trigger",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "dash_contact"
+   ],
+   "ops": [
+    "dash_contact_reset"
+   ],
+   "axis": "Q",
+   "dims": [
+    "op",
+    "pos"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "撞参赛者刷新冲刺：冲刺成为进攻键（构筑层，M-07 允许）",
+   "supply": ""
+  },
+  {
+   "code": "D02",
+   "id": "card_bump_again",
+   "name": "撞着了再撞",
+   "form": "dash",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "dash_contact",
+    "skill_cast"
+   ],
+   "ops": [
+    "hit_haste_other"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "冲刺开团减全技能冷却",
+   "supply": ""
+  },
+  {
+   "code": "D03",
+   "id": "card_dash_punch",
+   "name": "蹿过去抡一拳",
+   "form": "dash",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "dash",
+    "basic_hit"
+   ],
+   "ops": [
+    "empower_basic"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "冲刺 → 下一拳；D04 删除后唯一的冲刺后奖励",
+   "supply": ""
+  },
+  {
+   "code": "D05",
+   "id": "card_double_dash",
+   "name": "两段冲刺",
+   "form": "dash",
+   "type": "modify",
+   "rarity": "传说",
+   "weight": 6,
+   "vocab": [
+    "dash"
+   ],
+   "ops": [
+    "dash_split"
+   ],
+   "axis": "Q",
+   "dims": [
+    "op"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "两段冲刺，可中途改向",
+   "supply": ""
+  },
+  {
+   "code": "D06",
+   "id": "card_pass_through",
+   "name": "穿人而过",
+   "form": "dash",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "dash_contact",
+    "basic_hit"
+   ],
+   "ops": [
+    "dash_phase"
+   ],
+   "axis": "Q",
+   "dims": [
+    "pos",
+    "form"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "穿人：冲刺从逃生变为穿阵",
+   "supply": ""
+  },
+  {
+   "code": "D07",
+   "id": "card_head_down",
+   "name": "闷头撞到底",
+   "form": "dash",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "dash_contact",
+    "knockback"
+   ],
+   "ops": [
+    "dash_ram"
+   ],
+   "axis": "Q",
+   "dims": [
+    "form"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "冲刺变武器（撞开）",
+   "supply": ""
+  },
+  {
+   "code": "D08",
+   "id": "card_paid_dash",
+   "name": "冲刺耗劲",
+   "form": "dash",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "momentum",
+    "dash"
+   ],
+   "ops": [
+    "cooldown_cost"
+   ],
+   "axis": "Q",
+   "dims": [
+    "op"
+   ],
+   "flags": [],
+   "owner": "S5",
+   "note": "冲刺耗劲换 ×0.4 冷却",
+   "supply": ""
+  },
+  {
+   "code": "D10",
+   "id": "card_ice_trail",
+   "name": "一路结冰",
+   "form": "dash",
+   "type": "element",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "ground"
+   ],
+   "ops": [
+    "dash_ice"
+   ],
+   "axis": "Q",
+   "dims": [
+    "pos"
+   ],
+   "flags": [],
+   "owner": "S1/S4",
+   "note": "冲刺画冰带（地形绘制）",
+   "supply": ""
+  },
+  {
+   "code": "D11",
+   "id": "card_move_turf",
+   "name": "挪地盘",
+   "form": "dash",
+   "type": "element",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "ground"
+   ],
+   "ops": [
+    "ground_relocate"
+   ],
+   "axis": "Q",
+   "dims": [
+    "pos",
+    "combo"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "把自己的地面/区域/陷阱拖到脚下",
+   "supply": ""
+  },
+  {
+   "code": "K01",
+   "id": "card_next_up",
+   "name": "打完换下一招",
+   "form": "skill",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "skill_hit",
+    "skill_cast"
+   ],
+   "ops": [
+    "hit_haste_other"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [
+    "TRAP"
+   ],
+   "owner": "S1",
+   "note": "技能循环引擎（冷却缩减，不是急速属性）",
+   "supply": ""
+  },
+  {
+   "code": "K02",
+   "id": "card_pay_back",
+   "name": "一招回本",
+   "form": "skill",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "skill_hit",
+    "momentum"
+   ],
+   "ops": [
+    "skill_hit_momentum"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "TRAP"
+   ],
+   "owner": "S5",
+   "note": "宿主命中回劲",
+   "supply": ""
+  },
+  {
+   "code": "K03",
+   "id": "card_quick_takedown",
+   "name": "收人头不用等",
+   "form": "skill",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "kill"
+   ],
+   "ops": [
+    "takedown_reset"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [
+    "TRAP"
+   ],
+   "owner": "S1",
+   "note": "收割时机；FFA 第三方",
+   "supply": ""
+  },
+  {
+   "code": "K04",
+   "id": "card_setup_line",
+   "name": "先垫一句",
+   "form": "skill",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "skill_hit"
+   ],
+   "ops": [
+    "setup_mark"
+   ],
+   "axis": "Q",
+   "dims": [
+    "combo"
+   ],
+   "flags": [
+    "TRAP"
+   ],
+   "owner": "S1",
+   "note": "强制 A→B 出招顺序",
+   "supply": ""
+  },
+  {
+   "code": "K05",
+   "id": "card_pin_amp",
+   "name": "按住了就放大",
+   "form": "skill",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "control"
+   ],
+   "ops": [
+    "control_amp"
+   ],
+   "axis": "Q",
+   "dims": [
+    "combo"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "控制 → 爆发；限控制宿主",
+   "supply": ""
+  },
+  {
+   "code": "K06",
+   "id": "card_encore",
+   "name": "再来一遍",
+   "form": "skill",
+   "type": "modify",
+   "rarity": "传说",
+   "weight": 6,
+   "vocab": [
+    "skill_cast"
+   ],
+   "ops": [
+    "auto_recast"
+   ],
+   "axis": "Q",
+   "dims": [
+    "form"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "技能变两拍（0.6 s 后自动重放 60%）",
+   "supply": ""
+  },
+  {
+   "code": "K07",
+   "id": "card_crowd_hit",
+   "name": "一群人一起挨",
+   "form": "skill",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "area"
+   ],
+   "ops": [
+    "reshape"
+   ],
+   "axis": "Q",
+   "dims": [
+    "form"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "判定 ×1.6：T2/T3 被压回 T1（威胁合同警报）",
+   "supply": ""
+  },
+  {
+   "code": "K08",
+   "id": "card_again_now",
+   "name": "再来一下别喘",
+   "form": "skill",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "skill_cast",
+    "momentum"
+   ],
+   "ops": [
+    "cooldown_cost"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S5",
+   "note": "冷却换劲耗；强化开关下技能不耗劲 → 代价消失",
+   "supply": ""
+  },
+  {
+   "code": "K09",
+   "id": "card_big_one",
+   "name": "攒够一顿狠的",
+   "form": "skill",
+   "type": "modify",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "skill_hit"
+   ],
+   "ops": [
+    "cooldown_cost",
+    "skill_damage_factor"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [
+    "TRAP"
+   ],
+   "owner": "S1",
+   "note": "少放、放重",
+   "supply": ""
+  },
+  {
+   "code": "K10",
+   "id": "card_long_reach",
+   "name": "站远点照样抽你",
+   "form": "skill",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "range"
+   ],
+   "ops": [
+    "reshape"
+   ],
+   "axis": "Q",
+   "dims": [
+    "pos"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "站远打；限指向/飞行物宿主",
+   "supply": ""
+  },
+  {
+   "code": "K11",
+   "id": "card_hold_longer",
+   "name": "按住多揍一会",
+   "form": "skill",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "control"
+   ],
+   "ops": [
+    "reshape",
+    "cooldown_cost"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "控制时长 +40%（控制链 C-10）；限控制宿主",
+   "supply": ""
+  },
+  {
+   "code": "K12",
+   "id": "card_blood_price",
+   "name": "拿命换",
+   "form": "skill",
+   "type": "convert",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "low_hp",
+    "heal"
+   ],
+   "ops": [
+    "hp_cost",
+    "skill_damage_factor"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S5",
+   "note": "生命付劲；强化开关下技能不耗劲 → 失去意义",
+   "supply": ""
+  },
+  {
+   "code": "K13",
+   "id": "card_lend_fist",
+   "name": "拳头借给技能",
+   "form": "skill",
+   "type": "convert",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "skill_hit"
+   ],
+   "ops": [
+    "skill_ad_rider"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "TRAP"
+   ],
+   "owner": "S1",
+   "note": "技能吃攻击力",
+   "supply": ""
+  },
+  {
+   "code": "K14",
+   "id": "card_held_breath",
+   "name": "憋着的气",
+   "form": "skill",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "shield"
+   ],
+   "ops": [
+    "shield_spend"
+   ],
+   "axis": "Q",
+   "dims": [
+    "combo"
+   ],
+   "flags": [
+    "TRAP"
+   ],
+   "owner": "S1",
+   "note": "先起盾再打：护盾 → 伤害",
+   "supply": ""
+  },
+  {
+   "code": "K15",
+   "id": "card_hurt_heal",
+   "name": "打疼了我回血",
+   "form": "skill",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "heal",
+    "skill_hit"
+   ],
+   "ops": [
+    "skill_lifesteal"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "TRAP"
+   ],
+   "owner": "S1",
+   "note": "宿主吸血",
+   "supply": ""
+  },
+  {
+   "code": "K16",
+   "id": "card_held_shot",
+   "name": "憋着一发狠的",
+   "form": "skill",
+   "type": "grow",
+   "rarity": "传说",
+   "weight": 6,
+   "vocab": [
+    "idle"
+   ],
+   "ops": [
+    "idle_ready_amp"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [
+    "UNB",
+    "OUTLIER",
+    "TRAP"
+   ],
+   "owner": "S1",
+   "note": "就绪后憋着不放；无上限乘区",
+   "supply": ""
+  },
+  {
+   "code": "K17",
+   "id": "card_practice",
+   "name": "越用越顺手",
+   "form": "skill",
+   "type": "grow",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "skill_hit"
+   ],
+   "ops": [
+    "skill_growth"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "UNB",
+    "OUTLIER",
+    "TRAP"
+   ],
+   "owner": "S1",
+   "note": "按命中次数成长：多段宿主成长倍速",
+   "supply": ""
+  },
+  {
+   "code": "K18",
+   "id": "card_combo_chain",
+   "name": "一招接一招",
+   "form": "skill",
+   "type": "grow",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "skill_cast"
+   ],
+   "ops": [
+    "recent_cast_amp"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [
+    "TRAP"
+   ],
+   "owner": "S1",
+   "note": "把宿主放在循环最后",
+   "supply": ""
+  },
+  {
+   "code": "K25",
+   "id": "card_blast_reload",
+   "name": "炸了接着放",
+   "form": "skill",
+   "type": "element",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "reaction"
+   ],
+   "ops": [
+    "reaction_haste"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S4",
+   "note": "反应 → 宿主冷却",
+   "supply": ""
+  },
+  {
+   "code": "U01",
+   "id": "card_brain_speed",
+   "name": "脑转手快",
+   "form": "body",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "attack_speed",
+    "basic_hit",
+    "skill_cast"
+   ],
+   "ops": [
+    "brain_speed"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S3",
+   "note": "法强 → 攻速、急速 → 普攻伤害",
+   "supply": ""
+  },
+  {
+   "code": "U02",
+   "id": "card_spellblade_echo",
+   "name": "咒刃回响",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "skill_cast",
+    "basic_hit",
+    "element",
+    "area"
+   ],
+   "ops": [
+    "spellblade_echo"
+   ],
+   "axis": "Q",
+   "dims": [
+    "form",
+    "combo"
+   ],
+   "flags": [],
+   "owner": "S1/S4",
+   "note": "技能后两拳变 280 cm 剑气（带宿主元素）",
+   "supply": ""
+  },
+  {
+   "code": "U03",
+   "id": "card_heavy_mallet",
+   "name": "千斤重锤",
+   "form": "body",
+   "type": "convert",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "combo3",
+    "crit",
+    "knockback",
+    "basic_hit"
+   ],
+   "ops": [
+    "heavy_mallet"
+   ],
+   "axis": "Q",
+   "dims": [
+    "form"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "锁 0.75 攻速，溢出转伤害与击退：慢重拳",
+   "supply": ""
+  },
+  {
+   "code": "U04",
+   "id": "card_let_bullets_fly",
+   "name": "让子弹飞",
+   "form": "body",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "range",
+    "skill_hit",
+    "basic_hit"
+   ],
+   "ops": [
+    "projectile_flight_amp"
+   ],
+   "axis": "Q",
+   "dims": [
+    "pos"
+   ],
+   "flags": [
+    "NARROW"
+   ],
+   "owner": "S1",
+   "note": "弹道越远越痛",
+   "supply": "飞行物：S06、N3 弹道，A05 飞行普攻"
+  },
+  {
+   "code": "U05",
+   "id": "card_eagle_stance",
+   "name": "鹰眼架枪",
+   "form": "body",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "range",
+    "idle",
+    "basic_hit"
+   ],
+   "ops": [
+    "eagle_stance"
+   ],
+   "axis": "Q",
+   "dims": [
+    "op",
+    "pos"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "站定架枪 +160 cm 射程",
+   "supply": ""
+  },
+  {
+   "code": "U06",
+   "id": "card_runaway_train",
+   "name": "失控列车",
+   "form": "dash",
+   "type": "convert",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "dash_contact",
+    "move_speed",
+    "wall_impact"
+   ],
+   "ops": [
+    "runaway_train"
+   ],
+   "axis": "Q",
+   "dims": [
+    "form"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "冲刺碰撞按速度/距离伤害，撞墙返冷却",
+   "supply": ""
+  },
+  {
+   "code": "U08",
+   "id": "card_skate_blade",
+   "name": "冰刀割裂",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "ground",
+    "knockback",
+    "move_speed",
+    "attack_speed"
+   ],
+   "ops": [
+    "skate_blade"
+   ],
+   "axis": "Q",
+   "dims": [
+    "pos"
+   ],
+   "flags": [
+    "NARROW",
+    "TRAP"
+   ],
+   "owner": "S1/S4",
+   "note": "冰面滑行割裂",
+   "supply": "冰面：N1 2A 路径（2A/3A1/3A2）、D10、水洼+冻转换（水洼来自融化反应）"
+  },
+  {
+   "code": "U09",
+   "id": "card_tonnage_crush",
+   "name": "吨位碾压",
+   "form": "body",
+   "type": "convert",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "max_hp",
+    "combo3",
+    "area"
+   ],
+   "ops": [
+    "tonnage_crush"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "额外生命 → 第 3 段/自身圈伤害",
+   "supply": ""
+  },
+  {
+   "code": "U10",
+   "id": "card_hulking_presence",
+   "name": "大块头有威慑",
+   "form": "body",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "max_hp",
+    "area",
+    "knockback"
+   ],
+   "ops": [
+    "hulking_presence"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "额外生命 → 范围；抗击退",
+   "supply": ""
+  },
+  {
+   "code": "U11",
+   "id": "card_iron_hedgehog",
+   "name": "铁刺猬",
+   "form": "body",
+   "type": "convert",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "armor",
+    "damaged",
+    "control"
+   ],
+   "ops": [
+    "iron_hedgehog"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "姿态期反伤加成：站着逼打",
+   "supply": ""
+  },
+  {
+   "code": "U12",
+   "id": "card_reactive_plating",
+   "name": "反应装甲",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "shield",
+    "shield_break",
+    "area",
+    "crit"
+   ],
+   "ops": [
+    "reactive_plating"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "叠盾迸射破片",
+   "supply": ""
+  },
+  {
+   "code": "U13",
+   "id": "card_desperado",
+   "name": "亡命之徒",
+   "form": "body",
+   "type": "modify",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "low_hp",
+    "heal",
+    "damaged"
+   ],
+   "ops": [
+    "desperado"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "残血增伤增疗",
+   "supply": ""
+  },
+  {
+   "code": "U14",
+   "id": "card_fuel_the_fire",
+   "name": "火上浇油",
+   "form": "skill",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "element",
+    "skill_hit"
+   ],
+   "ops": [
+    "fuel_the_fire"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S4",
+   "note": "满层灼烧/馊结算",
+   "supply": ""
+  },
+  {
+   "code": "U15",
+   "id": "card_rogue_works",
+   "name": "违章工事",
+   "form": "body",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "ground",
+    "max_hp",
+    "element"
+   ],
+   "ops": [
+    "rogue_works"
+   ],
+   "axis": "Q",
+   "dims": [
+    "combo",
+    "pos"
+   ],
+   "flags": [
+    "NARROW"
+   ],
+   "owner": "S1",
+   "note": "风扇吹过自己的火场/毒雾/水洼 → 风暴；书包吃生命",
+   "supply": "风暴：N2 风扇 + 自己的火场/毒雾/水洼；书包部分：N4"
+  },
+  {
+   "code": "U16",
+   "id": "card_martial_scholar",
+   "name": "文武双全",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "basic_hit",
+    "skill_hit",
+    "momentum"
+   ],
+   "ops": [
+    "martial_scholar"
+   ],
+   "axis": "Q",
+   "dims": [
+    "combo"
+   ],
+   "flags": [],
+   "owner": "S1/S5",
+   "note": "技能 ↔ 普攻交替（双阈值）",
+   "supply": ""
+  },
+  {
+   "code": "Y01",
+   "id": "card_spiky_hide",
+   "name": "打我也硌手",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "damaged"
+   ],
+   "ops": [
+    "thorns"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "AUTO"
+   ],
+   "owner": "S1",
+   "note": "反伤；多段攻击的硬反制",
+   "supply": ""
+  },
+  {
+   "code": "Y02",
+   "id": "card_takedown",
+   "name": "人头刷新",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "kill",
+    "momentum"
+   ],
+   "ops": [
+    "takedown_reset"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S1/S5",
+   "note": "击杀/助攻 → 全技能刷新（+劲回满）",
+   "supply": ""
+  },
+  {
+   "code": "Y03",
+   "id": "card_hang_on",
+   "name": "死扛",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "low_hp"
+   ],
+   "ops": [
+    "last_stand"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [
+    "AUTO"
+   ],
+   "owner": "S1",
+   "note": "斩杀线 2 s 锁 1 点伤害",
+   "supply": ""
+  },
+  {
+   "code": "Y04",
+   "id": "card_reaction_refund",
+   "name": "反应回本",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "reaction",
+    "momentum"
+   ],
+   "ops": [
+    "reaction_momentum"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S5/S4",
+   "note": "反应回劲",
+   "supply": ""
+  },
+  {
+   "code": "Y05",
+   "id": "card_wave_after",
+   "name": "一波接一波",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "传说",
+   "weight": 6,
+   "vocab": [
+    "reaction",
+    "element"
+   ],
+   "ops": [
+    "reaction_element"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S4",
+   "note": "反应后挂新元素",
+   "supply": ""
+  },
+  {
+   "code": "Y06",
+   "id": "card_shell_burst",
+   "name": "壳碎了也崩你",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "shield_break"
+   ],
+   "ops": [
+    "shield_burst_break"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [
+    "AUTO"
+   ],
+   "owner": "S1",
+   "note": "护盾被打破 → 爆炸",
+   "supply": ""
+  },
+  {
+   "code": "Y07",
+   "id": "card_hard_skin",
+   "name": "挨揍起硬皮",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "damaged",
+    "shield"
+   ],
+   "ops": [
+    "triggered_shield"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "AUTO"
+   ],
+   "owner": "S1",
+   "note": "受击护盾",
+   "supply": ""
+  },
+  {
+   "code": "Y08",
+   "id": "card_ball_kick",
+   "name": "拿你当球踢",
+   "form": "body",
+   "type": "trigger",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "knockback",
+    "wall_impact"
+   ],
+   "ops": [
+    "knockback_impact"
+   ],
+   "axis": "Q",
+   "dims": [
+    "pos",
+    "combo"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "击退撞墙眩晕/撞人互伤：台球",
+   "supply": ""
+  },
+  {
+   "code": "Y09",
+   "id": "card_skill_crit",
+   "name": "技能也能暴击",
+   "form": "body",
+   "type": "modify",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "crit",
+    "skill_hit"
+   ],
+   "ops": [
+    "skill_crit"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "技能暴击",
+   "supply": ""
+  },
+  {
+   "code": "Y10",
+   "id": "card_skill_drain",
+   "name": "吸血对技能生效",
+   "form": "body",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "heal",
+    "skill_hit"
+   ],
+   "ops": [
+    "lifesteal_skills"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "技能吸血",
+   "supply": ""
+  },
+  {
+   "code": "Y12",
+   "id": "card_double_stall",
+   "name": "双摊位",
+   "form": "body",
+   "type": "modify",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "ground"
+   ],
+   "ops": [
+    "double_stall"
+   ],
+   "axis": "Q",
+   "dims": [
+    "pos"
+   ],
+   "flags": [],
+   "owner": "S1",
+   "note": "每种放置物多一份：交叉火力/砌墙",
+   "supply": ""
+  },
+  {
+   "code": "Y13",
+   "id": "card_thick_hide",
+   "name": "皮糙肉厚",
+   "form": "body",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "armor",
+    "max_hp"
+   ],
+   "ops": [
+    "armor_to_hp"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "AUTO"
+   ],
+   "owner": "S3",
+   "note": "护甲 → 生命",
+   "supply": ""
+  },
+  {
+   "code": "Y14",
+   "id": "card_overfed",
+   "name": "吃撑了",
+   "form": "body",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "heal",
+    "shield"
+   ],
+   "ops": [
+    "overheal_shield"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "AUTO"
+   ],
+   "owner": "S1",
+   "note": "溢出治疗 → 护盾",
+   "supply": ""
+  },
+  {
+   "code": "Y15",
+   "id": "card_berserk",
+   "name": "残血狂暴",
+   "form": "body",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "low_hp",
+    "attack_speed"
+   ],
+   "ops": [
+    "missing_hp_attack_speed"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S1",
+   "note": "残血攻速",
+   "supply": ""
+  },
+  {
+   "code": "Y16",
+   "id": "card_quick_brain",
+   "name": "脑子转得快",
+   "form": "body",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "momentum",
+    "skill_hit"
+   ],
+   "ops": [
+    "haste_momentum"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S5/S3",
+   "note": "急速 → 技能回劲",
+   "supply": ""
+  },
+  {
+   "code": "Y17",
+   "id": "card_punch_heal",
+   "name": "揍人续命",
+   "form": "body",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "heal",
+    "basic_hit"
+   ],
+   "ops": [
+    "lifesteal"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "AUTO"
+   ],
+   "owner": "S1",
+   "note": "普攻吸血",
+   "supply": ""
+  },
+  {
+   "code": "Y18",
+   "id": "card_run_hit",
+   "name": "跑起来打",
+   "form": "body",
+   "type": "convert",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "move_speed"
+   ],
+   "ops": [
+    "speed_factor"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "AUTO"
+   ],
+   "owner": "S3",
+   "note": "移速 → 伤害，无维持要求（伪移动流）",
+   "supply": ""
+  },
+  {
+   "code": "Y19",
+   "id": "card_grow_fat",
+   "name": "越吃越壮",
+   "form": "body",
+   "type": "grow",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "heal",
+    "max_hp"
+   ],
+   "ops": [
+    "heal_growth"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "AUTO",
+    "UNB"
+   ],
+   "owner": "S1",
+   "note": "治疗 → 永久生命",
+   "supply": ""
+  },
+  {
+   "code": "Y20",
+   "id": "card_kill_streak",
+   "name": "越杀越猛",
+   "form": "body",
+   "type": "grow",
+   "rarity": "传说",
+   "weight": 6,
+   "vocab": [
+    "kill"
+   ],
+   "ops": [
+    "kill_growth"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "UNB"
+   ],
+   "owner": "S1",
+   "note": "击杀永久双攻",
+   "supply": ""
+  },
+  {
+   "code": "Y21",
+   "id": "card_tough_skin",
+   "name": "越挨越硬",
+   "form": "body",
+   "type": "grow",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "controlled",
+    "armor"
+   ],
+   "ops": [
+    "control_growth"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "AUTO",
+    "UNB"
+   ],
+   "owner": "S1",
+   "note": "被控永久双抗（唯一 controlled 消费者）",
+   "supply": ""
+  },
+  {
+   "code": "Y22",
+   "id": "card_charge_up",
+   "name": "攒个大的",
+   "form": "body",
+   "type": "grow",
+   "rarity": "传说",
+   "weight": 6,
+   "vocab": [
+    "idle"
+   ],
+   "ops": [
+    "idle_charge"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [
+    "UNB",
+    "OUTLIER"
+   ],
+   "owner": "S1",
+   "note": "不出伤害蓄力，首击放大",
+   "supply": ""
+  },
+  {
+   "code": "Y23",
+   "id": "card_turf_growth",
+   "name": "地头蛇",
+   "form": "body",
+   "type": "grow",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "ground"
+   ],
+   "ops": [
+    "ground_growth"
+   ],
+   "axis": "Q",
+   "dims": [
+    "pos"
+   ],
+   "flags": [
+    "NARROW"
+   ],
+   "owner": "S1",
+   "note": "站在自己的地面状态上成长",
+   "supply": "自己的地面状态：N1 2A 冰、N3 毒雾、N4 3B2 火场、D10 冰带、反应生成的水洼（S08 区域不是地面状态）"
+  },
+  {
+   "code": "Y24",
+   "id": "card_tally",
+   "name": "揍一下记一笔",
+   "form": "body",
+   "type": "grow",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "skill_hit",
+    "basic_hit"
+   ],
+   "ops": [
+    "tally"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [
+    "AUTO"
+   ],
+   "owner": "S1",
+   "note": "记账",
+   "supply": ""
+  },
+  {
+   "code": "Y25",
+   "id": "card_live_wire",
+   "name": "浑身带电",
+   "form": "body",
+   "type": "element",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "element",
+    "damaged"
+   ],
+   "ops": [
+    "element_aura"
+   ],
+   "axis": "C",
+   "dims": [],
+   "flags": [],
+   "owner": "S4",
+   "note": "元素光环",
+   "supply": ""
+  },
+  {
+   "code": "Y26",
+   "id": "card_long_soak",
+   "name": "久泡",
+   "form": "body",
+   "type": "element",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "element"
+   ],
+   "ops": [
+    "element_duration"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S4",
+   "note": "元素时长",
+   "supply": ""
+  },
+  {
+   "code": "Y27",
+   "id": "card_louder_blast",
+   "name": "炸得更响",
+   "form": "body",
+   "type": "element",
+   "rarity": "稀有",
+   "weight": 22,
+   "vocab": [
+    "reaction"
+   ],
+   "ops": [
+    "reaction_factor"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S4",
+   "note": "反应伤害",
+   "supply": ""
+  },
+  {
+   "code": "Y28",
+   "id": "card_endless_burn",
+   "name": "烧不完",
+   "form": "body",
+   "type": "element",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "element"
+   ],
+   "ops": [
+    "burn_cap"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S4",
+   "note": "灼烧上限",
+   "supply": ""
+  },
+  {
+   "code": "Y29",
+   "id": "card_burn_guard",
+   "name": "烧着还挺扛揍",
+   "form": "body",
+   "type": "element",
+   "rarity": "普通",
+   "weight": 100,
+   "vocab": [
+    "element",
+    "shield"
+   ],
+   "ops": [
+    "overheal_shield"
+   ],
+   "axis": "N",
+   "dims": [],
+   "flags": [],
+   "owner": "S4",
+   "note": "灼烧 → 护盾",
+   "supply": ""
+  }
+ ],
+ "archetypes": [
+  {
+   "id": "gatling",
+   "name": "千厘加特林",
+   "play": "普攻变远程多段（A05/N5/U02）",
+   "core": [
+    "A05",
+    "A09",
+    "A12",
+    "U04"
+   ],
+   "gate_skills": [
+    "S17",
+    "N5"
+   ],
+   "status": "成型",
+   "party": "低",
+   "threat": "T1→T3 普攻",
+   "gate_non_opening": [
+    "N5"
+   ],
+   "core_rarity": {
+    "A05": "普通",
+    "A09": "普通",
+    "A12": "普通",
+    "U04": "普通"
+   }
+  },
+  {
+   "id": "mallet",
+   "name": "千斤重锤",
+   "play": "慢重拳 + 击退，抓招架窗口",
+   "core": [
+    "U03",
+    "A10",
+    "A04",
+    "Y08"
+   ],
+   "gate_skills": [
+    "S05",
+    "S17"
+   ],
+   "status": "成型（U03 稀有）",
+   "party": "高",
+   "threat": "T1 重击",
+   "gate_non_opening": [
+    "S05"
+   ],
+   "core_rarity": {
+    "U03": "稀有",
+    "A10": "普通",
+    "A04": "普通",
+    "Y08": "普通"
+   }
+  },
+  {
+   "id": "spell_engine",
+   "name": "技能永动机",
+   "play": "QWE 互减冷却轮转",
+   "core": [
+    "K01",
+    "A03",
+    "K18",
+    "K06"
+   ],
+   "gate_skills": [],
+   "status": "成型",
+   "party": "中",
+   "threat": "随技能",
+   "gate_non_opening": [],
+   "core_rarity": {
+    "K01": "普通",
+    "A03": "普通",
+    "K18": "普通",
+    "K06": "传说"
+   }
+  },
+  {
+   "id": "spellblade",
+   "name": "文武魔剑",
+   "play": "技能 ↔ 普攻交替（剑气）",
+   "core": [
+    "U02",
+    "U16",
+    "A11",
+    "U01"
+   ],
+   "gate_skills": [],
+   "status": "成型",
+   "party": "中",
+   "threat": "T1 + 剑气",
+   "gate_non_opening": [],
+   "core_rarity": {
+    "U02": "普通",
+    "U16": "稀有",
+    "A11": "普通",
+    "U01": "普通"
+   }
+  },
+  {
+   "id": "control_chain",
+   "name": "控制连锁",
+   "play": "控制 → 爆发/延长控制",
+   "core": [
+    "K05",
+    "K11",
+    "K04",
+    "Y08"
+   ],
+   "gate_skills": [
+    "S02",
+    "N1",
+    "S01",
+    "S09"
+   ],
+   "status": "成型（旧矩阵未列）",
+   "party": "高",
+   "threat": "T1 硬控",
+   "gate_non_opening": [],
+   "core_rarity": {
+    "K05": "普通",
+    "K11": "普通",
+    "K04": "普通",
+    "Y08": "普通"
+   }
+  },
+  {
+   "id": "artillery",
+   "name": "憋大招一击",
+   "play": "脱战蓄力，一发首击",
+   "core": [
+    "Y22",
+    "K16",
+    "K09",
+    "Y09"
+   ],
+   "gate_skills": [
+    "S18",
+    "S08"
+   ],
+   "status": "成型；破格靠 3 张传说/稀有",
+   "party": "中",
+   "threat": "T3/T4",
+   "gate_non_opening": [],
+   "core_rarity": {
+    "Y22": "传说",
+    "K16": "传说",
+    "K09": "稀有",
+    "Y09": "稀有"
+   }
+  },
+  {
+   "id": "billiards",
+   "name": "台球击退",
+   "play": "推人撞墙/撞人",
+   "core": [
+    "Y08",
+    "A04",
+    "D07"
+   ],
+   "gate_skills": [
+    "S01",
+    "S09",
+    "S13",
+    "N2"
+   ],
+   "status": "成型",
+   "party": "最高",
+   "threat": "T1 + 墙",
+   "gate_non_opening": [
+    "N2"
+   ],
+   "core_rarity": {
+    "Y08": "普通",
+    "A04": "普通",
+    "D07": "普通"
+   }
+  },
+  {
+   "id": "dash",
+   "name": "冲刺列车",
+   "play": "冲刺当进攻键，穿阵",
+   "core": [
+    "D01",
+    "D06",
+    "D07",
+    "U06"
+   ],
+   "gate_skills": [
+    "S13",
+    "S03",
+    "S11"
+   ],
+   "status": "成型（D01 稀有）",
+   "party": "高",
+   "threat": "T1 接触",
+   "gate_non_opening": [
+    "S03"
+   ],
+   "core_rarity": {
+    "D01": "稀有",
+    "D06": "普通",
+    "D07": "普通",
+    "U06": "稀有"
+   }
+  },
+  {
+   "id": "shield",
+   "name": "反应装甲肉山",
+   "play": "叠盾 → 破片/碎盾/耗盾打人",
+   "core": [
+    "U12",
+    "Y06",
+    "K14",
+    "Y07"
+   ],
+   "gate_skills": [
+    "S22",
+    "S14",
+    "S13"
+   ],
+   "status": "成型",
+   "party": "中",
+   "threat": "D → T1",
+   "gate_non_opening": [],
+   "core_rarity": {
+    "U12": "普通",
+    "Y06": "稀有",
+    "K14": "普通",
+    "Y07": "普通"
+   }
+  },
+  {
+   "id": "hedgehog",
+   "name": "铁刺猬",
+   "play": "嘲讽/架盾逼打反伤",
+   "core": [
+    "Y01",
+    "U11"
+   ],
+   "gate_skills": [
+    "S15",
+    "S16",
+    "S05"
+   ],
+   "status": "成型；门技能全不在开局池",
+   "party": "中",
+   "threat": "D → T5",
+   "gate_non_opening": [
+    "S15",
+    "S16",
+    "S05"
+   ],
+   "core_rarity": {
+    "Y01": "普通",
+    "U11": "稀有"
+   }
+  },
+  {
+   "id": "blood",
+   "name": "血魔残血",
+   "play": "控血线、吸血、死扛",
+   "core": [
+    "Y17",
+    "Y15",
+    "U13",
+    "Y03"
+   ],
+   "gate_skills": [],
+   "status": "成型",
+   "party": "中",
+   "threat": "—",
+   "gate_non_opening": [],
+   "core_rarity": {
+    "Y17": "普通",
+    "Y15": "普通",
+    "U13": "稀有",
+    "Y03": "普通"
+   }
+  },
+  {
+   "id": "turf",
+   "name": "违章阵地",
+   "play": "放置物封路、改地形",
+   "core": [
+    "Y12",
+    "D11",
+    "Y23",
+    "U15",
+    "U08",
+    "D10"
+   ],
+   "gate_skills": [
+    "N4",
+    "N2",
+    "S19",
+    "N6",
+    "S08",
+    "N1"
+   ],
+   "status": "半截：触发源窄、0 稀有",
+   "party": "最高",
+   "threat": "T5",
+   "gate_non_opening": [
+    "N2",
+    "S19",
+    "N6"
+   ],
+   "core_rarity": {
+    "Y12": "普通",
+    "D11": "普通",
+    "Y23": "普通",
+    "U15": "普通",
+    "U08": "普通",
+    "D10": "普通"
+   }
+  },
+  {
+   "id": "reaper",
+   "name": "收割滚雪球",
+   "play": "抓残血刷新",
+   "core": [
+    "Y02",
+    "K03",
+    "Y20"
+   ],
+   "gate_skills": [
+    "S03",
+    "S02"
+   ],
+   "status": "伪：单挑死前零收益",
+   "party": "高（FFA 第三方）",
+   "threat": "—",
+   "gate_non_opening": [
+    "S03"
+   ],
+   "core_rarity": {
+    "Y02": "稀有",
+    "K03": "普通",
+    "Y20": "传说"
+   }
+  }
+ ]
+}
