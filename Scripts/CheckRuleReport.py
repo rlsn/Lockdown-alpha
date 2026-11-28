@@ -492,6 +492,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Combat.Empower.Pierce",
         "Lockdown.Rules.Combat.Empower.Ground",
         "Lockdown.Rules.Combat.Empower.CardFireKeepsEmpowerBurn",
+        "Lockdown.Rules.Combat.Empower.WardZoneRelease",
         "Lockdown.Rules.Combat.Empower.CordonTouch",
         "Lockdown.Rules.Combat.Empower.ShieldBurstSerial",
         "Lockdown.Rules.Combat.Cards.A01",
