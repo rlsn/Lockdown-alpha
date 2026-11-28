@@ -133,6 +133,12 @@ class CatalogModel:
             raise KeyError(f"content.json defines no parameter {key}")
         return num_val(self.content["parameters"][key])
 
+    def card_effect(self, card_id: str, op: str) -> dict[str, Any]:
+        effects = [e for e in self.cards_by_id[card_id].get("effects", []) if e.get("op") == op]
+        if len(effects) != 1:
+            raise KeyError(f"{card_id} has {len(effects)} {op} effects")
+        return effects[0]
+
     def anchor_xy(self, anchor_id: str) -> tuple[float, float, float]:
         anc = self.anchors_by_id.get(anchor_id)
         if not anc:
@@ -950,8 +956,15 @@ def project_stats(catalog: CatalogModel, spec: CombatantSpec) -> dict[str, float
     crit = min(1.0, 0.006 * p_str + (0.15 if "card_skill_crit" in spec.cards else 0.0))
 
     as_bonus = 0.02 * k + 0.02 * p_agi
-    if "card_brain_speed" in spec.cards:
-        as_bonus += (ap // 25.0) * 0.04
+    # U01 card_brain_speed per copy, from its content terms (LDAttributeProjection.cpp BrainSpeed; LDCombatCards.cpp rider):
+    # every full ap_step of AP adds attack_speed_ratio attack speed; every full haste_step of haste adds base magic damage
+    # to each primary basic.
+    brain_rider = 0.0
+    brain_copies = spec.cards.count("card_brain_speed")
+    if brain_copies:
+        brain = catalog.card_effect("card_brain_speed", "brain_speed")
+        as_bonus += brain_copies * (ap // num_val(brain["ap_step"])) * num_val(brain["attack_speed_ratio"])
+        brain_rider = brain_copies * (haste // brain["haste_step"]) * num_val(brain["base"])
     raw_as = 0.85 * (1.0 + as_bonus)
     attack_speed = max(0.30, min(5.00, raw_as))
     heavy_mallet_bonus = 0.0
@@ -975,6 +988,7 @@ def project_stats(catalog: CatalogModel, spec: CombatantSpec) -> dict[str, float
         "crit": crit,
         "attack_speed": attack_speed,
         "heavy_mallet_bonus": heavy_mallet_bonus,
+        "brain_rider": brain_rider,
         "move_speed": move_speed,
         "hp_regen": hp_regen,
         "mom_regen": mom_regen,
@@ -1446,6 +1460,9 @@ def run_single_duel(
                         opp["breach_stacks"] = min(5, opp["breach_stacks"] + 1)
                     if "card_punch_think" in me["spec"].cards:
                         me["skill_ready"][0] = max(t, me["skill_ready"][0] - 0.5)
+                if me["st"]["brain_rider"] > 0:
+                    # U01's rider rides the primary basic once (crit copies the primary's crit).
+                    apply_damage(me, opp, me["st"]["brain_rider"] * (2.0 if is_crit else 1.0), True, t, is_basic=True)
                 me["momentum"] = min(100.0, me["momentum"] + 10.0 * (interval / 1.334))
                 if is_combo3:
                     if "card_third_breath" in me["spec"].cards:
