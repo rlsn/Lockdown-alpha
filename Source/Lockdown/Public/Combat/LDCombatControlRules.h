@@ -55,9 +55,10 @@ struct FLDAgencyLoss
 
 struct FLDAgencyParams
 {
-    int64 WindowMs = 4000;
+    // Defaults are the PO-selected C-16 variant: V-Cut, 2.5 s window, 1.4 s threshold, taunt 1.0.
+    int64 WindowMs = 2500;
     // Weighted milliseconds of lost agency inside the window that trigger it.
-    int64 ThresholdMs = 2000;
+    int64 ThresholdMs = 1400;
     // After a trigger no new hard control lands, and a knockback moves the body without locking its input.
     int64 GuardMs = 1000;
     // The shortest time between two triggers.
@@ -67,8 +68,8 @@ struct FLDAgencyParams
     int32 RollFrom = 3;
     // V-Cut ends the controls holding the body at the trigger; V-Next only guards against the next ones.
     bool bCut = true;
-    // The share of agency a taunt takes (spec §6: 0.8).
-    int64 TauntWeightBp = 8000;
+    // The share of agency a taunt takes (spec §6 weighs it 0.8; C-16 counts it as a full loss).
+    int64 TauntWeightBp = 10000;
 };
 
 // One contender life's meter.

@@ -54,36 +54,37 @@ bool FLDCombatAgencyMeterTest::RunTest(const FString& Parameters)
 {
     using namespace LDCombatControl;
     const FLDAgencyParams Params;
-    TestTrue(TEXT("Stun and knockback 1.0, taunt 0.8, root 0.5, silence and disarm 0.2, slow 0"),
+    TestTrue(TEXT("Stun, knockback and taunt 1.0, root 0.5, silence and disarm 0.2, slow 0"),
         AgencyWeightBp(ELDControlKind::Stun, Params) == 10000 && AgencyWeightBp(ELDControlKind::Knockback, Params) == 10000
-        && AgencyWeightBp(ELDControlKind::Taunt, Params) == 8000 && AgencyWeightBp(ELDControlKind::Root, Params) == 5000
+        && AgencyWeightBp(ELDControlKind::Taunt, Params) == 10000 && AgencyWeightBp(ELDControlKind::Root, Params) == 5000
         && AgencyWeightBp(ELDControlKind::Silence, Params) == 2000 && AgencyWeightBp(ELDControlKind::Disarm, Params) == 2000
         && AgencyWeightBp(ELDControlKind::Slow, Params) == 0);
     FLDProtoSettings Switched;
     FString SwitchError;
-    TestTrue(TEXT("Without the switch the taunt weighs 0.8"), LDProto::Parse(TEXT("-LDProtoAgency"), Switched, SwitchError)
-        && Switched.Agency.TauntWeightBp == 8000);
+    TestTrue(TEXT("The bare switch runs C-16: V-Cut, 2.5 s window, 1.4 s threshold, taunt 1.0"),
+        LDProto::Parse(TEXT("-LDProtoAgency"), Switched, SwitchError) && Switched.Agency.bCut && Switched.Agency.WindowMs == 2500
+        && Switched.Agency.ThresholdMs == 1400 && Switched.Agency.TauntWeightBp == 10000);
     TestTrue(TEXT("-LDProtoAgencyTauntWeight sets the taunt's weight only"),
         LDProto::Parse(TEXT("-LDProtoAgency -LDProtoAgencyTauntWeight=0.5"), Switched, SwitchError)
         && AgencyWeightBp(ELDControlKind::Taunt, Switched.Agency) == 5000 && AgencyWeightBp(ELDControlKind::Root, Switched.Agency) == 5000
         && LDProto::Describe(Switched).Contains(TEXT("agency_taunt_weight_bp=5000")));
     TestFalse(TEXT("A weight outside [0, 1] is refused"), LDProto::Parse(TEXT("-LDProtoAgency -LDProtoAgencyTauntWeight=1.5"), Switched, SwitchError));
     FLDAgencyMeter Meter;
-    Meter.Losses = {{0, 1500, 10000}, {1000, 3000, 5000}};
-    TestEqual(TEXT("Overlapping controls count their largest share once"), AgencyLossBpMs(Meter.Losses, 3000, 4000), int64(22500000));
-    TestEqual(TEXT("Only the window counts"), AgencyLossBpMs(Meter.Losses, 5000, 4000), int64(12500000));
-    TestEqual(TEXT("A stun then a root reach 2 s of lost agency at 2.5 s"), AgencyDueMs(Meter, 0, Params), int64(2500));
-    TestFalse(TEXT("Not before"), AgencyTriggers(Meter, 2499, Params));
-    TestTrue(TEXT("At it"), AgencyTriggers(Meter, 2500, Params));
+    Meter.Losses = {{0, 1000, 10000}, {500, 3000, 5000}};
+    TestEqual(TEXT("Overlapping controls count their largest share once"), AgencyLossBpMs(Meter.Losses, 3000, 4000), int64(20000000));
+    TestEqual(TEXT("Only the window counts"), AgencyLossBpMs(Meter.Losses, 5000, 4000), int64(10000000));
+    TestEqual(TEXT("A stun then a root reach 1.4 s of lost agency at 1.8 s"), AgencyDueMs(Meter, 0, Params), int64(1800));
+    TestFalse(TEXT("Not before"), AgencyTriggers(Meter, 1799, Params));
+    TestTrue(TEXT("At it"), AgencyTriggers(Meter, 1800, Params));
     FLDAgencyMeter Short;
-    Short.Losses = {{0, 1000, 10000}, {1200, 1800, 10000}};
+    Short.Losses = {{0, 800, 10000}, {1000, 1500, 10000}};
     TestEqual(TEXT("A normal two-control combo never triggers"), AgencyDueMs(Short, 0, Params), MAX_int64);
-    Meter.LastTriggerMs = 2500;
-    Meter.GuardUntilMs = 3500;
-    Meter.Losses.Add({7000, 9500, 10000});
-    TestFalse(TEXT("Not again inside the cooldown"), AgencyTriggers(Meter, 8400, Params));
-    TestEqual(TEXT("After the cooldown it triggers once the window holds 2 s again"), AgencyDueMs(Meter, 7000, Params), int64(9000));
-    PruneAgency(Meter, 9000, Params.WindowMs);
+    Meter.LastTriggerMs = 1800;
+    Meter.GuardUntilMs = 2800;
+    Meter.Losses.Add({5000, 9500, 10000});
+    TestFalse(TEXT("Not again inside the cooldown"), AgencyTriggers(Meter, 7000, Params));
+    TestEqual(TEXT("After the cooldown it triggers once the window holds 1.4 s again"), AgencyDueMs(Meter, 5000, Params), int64(7800));
+    PruneAgency(Meter, 7800, Params.WindowMs);
     TestEqual(TEXT("Losses that left the window are dropped"), Meter.Losses.Num(), 1);
     FLDAgencyMeter Knock;
     TestFalse(TEXT("A first knockback pushes as usual"), AgencyKnockbackRolls(Knock, 0, 300, Params));

@@ -1597,7 +1597,7 @@ bool FLDLocalSettingsQuickCastTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A current-schema round trip restores quick cast on"),
         Loaded.Status == ELDLocalSettingsLoadStatus::Loaded && Loaded.Settings && Loaded.Settings->GetQuickCast());
 
-    // Schema 24 -> 25 preserves both saved bQuickCast values (false and true) and any saved Follow binding (such as Home).
+    // Schema 24 -> current preserves both saved bQuickCast values (false and true) and any saved Follow binding (such as Home).
     for (const bool bSavedQuick : {false, true})
     {
         auto* Schema24 = NewObject<ULDControlSettings>();
@@ -1608,14 +1608,15 @@ bool FLDLocalSettingsQuickCastTest::RunTest(const FString& Parameters)
         const TArray<uint8> Schema24Bytes = FixtureBytes(*Schema24, 24, 0);
         Write(Schema24Bytes);
         const auto Migrated24 = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
-        TestTrue(TEXT("Schema 24 migrates to 25 while preserving saved bQuickCast and saved Follow binding"),
+        TestTrue(TEXT("Schema 24 migrates to the current schema while preserving saved bQuickCast and saved Follow binding"),
             Migrated24.Status == ELDLocalSettingsLoadStatus::Migrated && Migrated24.Settings
             && Migrated24.Settings->GetQuickCast() == bSavedQuick
             && Migrated24.Settings->Key(TEXT("Follow")) == EKeys::Home
             && Migrated24.Settings->IsDirty());
-        TestTrue(TEXT("Saving migrated schema 24 writes schema 25 cleanly"), Migrated24.Settings && Migrated24.Settings->SaveLocalSettings().IsSaved());
+        TestTrue(TEXT("Saving migrated schema 24 writes the current schema cleanly"), Migrated24.Settings && Migrated24.Settings->SaveLocalSettings().IsSaved());
         uint32 DiskSchema = 0;
-        TestTrue(TEXT("Rewritten file carries schema 25"), FixtureFileSchema(Fixture.Storage.Filename(), DiskSchema) && DiskSchema == 25);
+        TestTrue(TEXT("Rewritten file carries the current schema"), FixtureFileSchema(Fixture.Storage.Filename(), DiskSchema)
+            && DiskSchema == uint32(ULDControlSettings::CurrentSchema));
     }
 
     // A schema 9 file has no quick cast field: it migrates deterministically with quick cast off, whatever the writer held.
@@ -2044,19 +2045,19 @@ bool FLDLocalSettingsCameraZoomTest::RunTest(const FString& Parameters)
     FLocalSettingsFixture Fixture(*this);
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     const auto* Character = GetDefault<ALDCharacter>();
-    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 25);
+    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 26);
     TestEqual(TEXT("A new player starts at the approved 2250 cm"), Applied->Zoom, 2250.f);
     TestEqual(TEXT("The native body uses the same default arm"), Character->CameraArm->TargetArmLength, Applied->Zoom);
     TestEqual(TEXT("The FOV remains 55 degrees"), Character->Camera->FieldOfView, 55.f);
     TestTrue(TEXT("The fixed camera direction is unchanged"),
-        Character->CameraArm->GetRelativeRotation().Equals(FRotator(-60.f, -90.f, 0.f)));
+        Character->CameraArm->GetRelativeRotation().Equals(FRotator(-62.f, -90.f, 0.f)));
     TestEqual(TEXT("One zoom step remains 80 cm"), ALDCharacter::ZoomedArmLength(2250.f, 1.f), 2170.f);
     TestEqual(TEXT("Zoom out clamps at 2400 cm"), ALDCharacter::ZoomedArmLength(2350.f, -1.f), 2400.f);
     TestEqual(TEXT("Zoom in clamps at 1300 cm"), ALDCharacter::ZoomedArmLength(1340.f, 1.f), 1300.f);
     const FVector Centre(200.f, -300.f, 0.f);
     TestTrue(TEXT("The waiting camera pose uses the same arm geometry"),
         ALDCharacter::DefaultArmCameraPose(Centre, 2250.f).GetLocation().Equals(
-            Centre + Character->CameraArm->TargetOffset - Character->CameraArm->GetRelativeRotation().Vector() * 2250.f));
+            Centre + Character->CameraArm->TargetOffset - Character->CameraArm->GetRelativeRotation().Vector() * (2250.f * LDCamera::ArmScale)));
 
     FString Error;
     for (const float Zoom : { 1300.f, 2250.f, 2400.f })

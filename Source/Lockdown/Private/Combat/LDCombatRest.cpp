@@ -228,6 +228,7 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
     Body.Burn={};
     // A new phase is a new fight: the hard-control diminishing returns start over (approved §9).
     Body.HardControl={};
+    Body.Agency={};
     Body.DashContact.Reset();
     Body.DashUntilMs=0;
     // A new phase starts a new combo; a dodge window ends with the old one.

@@ -346,8 +346,14 @@ bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, doub
         ClampedBlock->Blocker=Wall;
         ClampedBlock->Direction=FVector(Direction.X,Direction.Y,0).GetSafeNormal();
     }
-    // No legal ground along the way: the body stays where it is (a dash or push into ground it could never walk from).
-    if (LandedCm<1.) { Error.Reset(); return true; }
+    // No legal ground along the way: the body stays where it is (a dash or push into ground it could never walk from). A push
+    // still replaces a dash in progress; ClampedBlock settles once it has stopped.
+    if (LandedCm<1.)
+    {
+        if (bKnockback) { StopDemoDash(); }
+        Error.Reset();
+        return true;
+    }
     return ApplyDashRootMotion(Direction,LandedCm,DurationSeconds*LandedCm/DistanceCm,Error);
 }
 

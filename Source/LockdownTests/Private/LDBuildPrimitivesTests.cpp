@@ -5355,25 +5355,25 @@ bool FLDCombatAgencyPrototypeTest::RunTest(const FString& Parameters)
 
     Proto.bAgency=true;
     TestTrue(TEXT("On: a 2.5 s stun lands"),Commit(Victim,ELDControlKind::Stun,10000,2500));
-    TestEqual(TEXT("its 2 s of lost agency are due at 12 s"),
-        LDCombatControl::AgencyDueMs(F.Body(Victim).Agency,10000,Proto.Agency),int64(12000));
-    F.Now(12000);
-    FAccess::AdvanceAgency(*F.Driver,12000);
+    TestEqual(TEXT("its 1.4 s of lost agency are due at 11.4 s"),
+        LDCombatControl::AgencyDueMs(F.Body(Victim).Agency,10000,Proto.Agency),int64(11400));
+    F.Now(11400);
+    FAccess::AdvanceAgency(*F.Driver,11400);
     FLDBodyCombatState& Body=F.Body(Victim);
-    TestTrue(TEXT("V-Cut ends the stun at the trigger"),Body.Stuns.IsEmpty() && Body.Agency.GuardUntilMs==13000);
-    TestFalse(TEXT("The guard refuses a new hard control"),Commit(Victim,ELDControlKind::Stun,12500,1000));
-    TestTrue(TEXT("A knockback in the guard still lands"),Commit(Victim,ELDControlKind::Knockback,12600,300));
+    TestTrue(TEXT("V-Cut ends the stun at the trigger"),Body.Stuns.IsEmpty() && Body.Agency.GuardUntilMs==12400);
+    TestFalse(TEXT("The guard refuses a new hard control"),Commit(Victim,ELDControlKind::Stun,12000,1000));
+    TestTrue(TEXT("A knockback in the guard still lands"),Commit(Victim,ELDControlKind::Knockback,12100,300));
     TestTrue(TEXT("as a roll that blocks nothing"),Body.Knockbacks.IsEmpty()
         && !F.Driver->IsActionBlocked(Body,ELDCombatControlAction::Basic));
-    TestTrue(TEXT("After the guard a stun lands again"),Commit(Victim,ELDControlKind::Stun,13000,500));
-    FAccess::AdvanceAgency(*F.Driver,13400);
-    TestEqual(TEXT("No second trigger inside the cooldown"),Body.Agency.LastTriggerMs,int64(12000));
+    TestTrue(TEXT("After the guard a stun lands again"),Commit(Victim,ELDControlKind::Stun,12400,500));
+    FAccess::AdvanceAgency(*F.Driver,12800);
+    TestEqual(TEXT("No second trigger inside the cooldown"),Body.Agency.LastTriggerMs,int64(11400));
 
     Proto.Agency.bCut=false;
     TestTrue(TEXT("V-Next: a 2.5 s stun lands"),Commit(Other,ELDControlKind::Stun,20000,2500));
-    FAccess::AdvanceAgency(*F.Driver,22000);
-    TestTrue(TEXT("it triggers but keeps the stun"),F.Body(Other).Agency.LastTriggerMs==22000 && F.Body(Other).Stuns.Num()==1);
-    TestFalse(TEXT("while the next hard control is refused"),Commit(Other,ELDControlKind::Root,22100,1000));
+    FAccess::AdvanceAgency(*F.Driver,21400);
+    TestTrue(TEXT("it triggers but keeps the stun"),F.Body(Other).Agency.LastTriggerMs==21400 && F.Body(Other).Stuns.Num()==1);
+    TestFalse(TEXT("while the next hard control is refused"),Commit(Other,ELDControlKind::Root,21500,1000));
     return true;
 }
 

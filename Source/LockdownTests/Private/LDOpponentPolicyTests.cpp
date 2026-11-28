@@ -3382,15 +3382,26 @@ bool FLDDemoOpponentCastWarningsTest::RunTest(const FString& Parameters)
     View.Units = {Casting(1, *Line, 100, 0, 100, 400), Casting(2, *Cone, 500, 16384, 50, 300),
         Casting(3, *Line, 900, 0, 400, 400), Casting(4, *Targeted, 1200, 0, 0, 300), Casting(5, *Line, 1500, 0, 0, 300)};
     TArray<FLDOpponentWarning> Warnings;
-    LDOpponentFrame::ReadCastWarnings(View, FGuid(0xF3, 0, 0, 5), C, Warnings);
+    LDOpponentFrame::ReadCastWarnings(View, FGuid(0xF3, 0, 0, 5), C, 10000, Warnings);
     if (!TestEqual(TEXT("Only the rivals' pending line and cone windups warn"), Warnings.Num(), 2)) { return false; }
     TestTrue(TEXT("The line runs from the caster's foot along its facing for its reach and half width, until release"),
-        Warnings[0].Handle == View.Units[0].Handle && Warnings[0].CentreCm.Equals(FVector(100, 0, 0), 1.e-3)
+        Warnings[0].CentreCm.Equals(FVector(100, 0, 0), 1.e-3)
         && Warnings[0].Heading.Equals(FVector(1, 0, 0), 1.e-3) && FMath::IsNearlyEqual(Warnings[0].LengthCm, Cm(Line->Target.RangeCm), 1.e-3)
         && FMath::IsNearlyEqual(Warnings[0].RadiusCm, Cm(Line->Target.LineHalfWidthCm), 1.e-3) && Warnings[0].RemainingMs == 300);
     TestTrue(TEXT("The cone carries its angle and reach along the caster's facing"),
         Warnings[1].Heading.Equals(FVector(0, 1, 0), 1.e-3) && FMath::IsNearlyEqual(Warnings[1].AngleDegrees, Cm(Cone->Target.AngleDegrees), 1.e-3)
         && FMath::IsNearlyEqual(Warnings[1].LengthCm, Cm(Cone->Target.RangeCm), 1.e-3) && Warnings[1].RemainingMs == 250);
+    // A rival in sight keeps one unit handle across casts; each cast is its own warning, stable while it winds up.
+    const FGuid FirstCast = Warnings[0].Handle;
+    View.Units = {Casting(1, *Line, 100, 0, 250, 400)};
+    TArray<FLDOpponentWarning> Later;
+    LDOpponentFrame::ReadCastWarnings(View, FGuid(0xF3, 0, 0, 5), C, 10150, Later);
+    TestTrue(TEXT("The same windup read later keeps its warning identity"), Later.Num() == 1 && Later[0].Handle == FirstCast);
+    View.Units = {Casting(1, *Line, 100, 0, 100, 400)};
+    Later.Reset();
+    LDOpponentFrame::ReadCastWarnings(View, FGuid(0xF3, 0, 0, 5), C, 12000, Later);
+    TestTrue(TEXT("The caster's next cast is a new warning"), Later.Num() == 1 && Later[0].Handle != FirstCast
+        && Later[0].Handle != View.Units[0].Handle);
     return true;
 }
 
