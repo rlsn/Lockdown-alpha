@@ -37,17 +37,19 @@ BUILDS = {
 }
 
 REGIMES = {
-    "old": "现行：技能耗劲，被动 5/s",
-    "m12": "M-12 v1：不耗劲，无急速约束",
-    "A_floor50": "A 冷却下限：每次释放实际冷却 ≥ 基础 50%（急速+返还合计）",
-    "A_floor65": "A' 冷却下限 65%",
-    "B_soft": "B 急速收益递减：有效急速 = 100H/(100+H)（只作用于急速属性）",
-    "C_emp_base": "C 强化不吃急速：宿主被强化的那次按基础冷却、不吃返还",
-    "D_income": "D（S5 侧）技能命中回劲按实际/基础冷却折算",
-    "E_refund40": "E 返还预算：每次释放被返还类效果缩短 ≤ 基础 40%",
-    "LB": "S5 L-B 劲循环（被动 0、普攻回劲减半，T60/C50），无急速约束",
-    "LC": "S5 L-C 劲循环（拳 T90/C90，技能与 D T70/C70），无急速约束",
-    "LC_A50": "S5 L-C + A 冷却下限 50%",
+    # 劲架构（M-13，S5 的 A–E 命名）下的基线
+    "old": "架构 C 能量（现行）：技能耗劲，无强化，被动 5/s",
+    "C_y16": "架构 C + 回劲牌 Y16（每 10 急速每次技能命中 +1 劲）",
+    "C_A50": "架构 C + H1 冷却下限 50%",
+    "D_shared": "架构 D 共享：技能耗劲 + 强化 T60/C50，被动 5/s",
+    "m12": "架构 B 怒气（-LDEmpower v1）：不耗劲，无急速约束",
+    # 架构 B 下的急速约束候选
+    "A_floor50": "B + H1 冷却下限 50%（急速+返还合计）",
+    "A_floor65": "B + H1' 冷却下限 65%",
+    "B_soft": "B + H2 急速收益递减：有效急速 = 100H/(100+H)",
+    "C_emp_base": "B + H3 强化不吃急速",
+    "D_income": "B + H4 技能命中回劲按实际/基础冷却折算",
+    "LB": "B + S5 L-B（被动 0），无急速约束",
 }
 
 
@@ -59,7 +61,7 @@ def run(build, regime, H, tau, seed, cards=True):
     name, ids, host, opt = BUILDS[build]
     opt = dict(opt) if cards else {k: v for k, v in opt.items() if k in ("react", "brains_ks", "as_mult")}
     rng = random.Random(seed)
-    old = regime == "old"
+    old = regime in ("old", "C_y16", "C_A50", "D_shared")
     Heff = 100 * H / (100 + H) if regime == "B_soft" else H
     sk = []
     for i in ids:
@@ -80,7 +82,7 @@ def run(build, regime, H, tau, seed, cards=True):
         if regime == "C_emp_base" and empowered:
             return s["base"]
         cd = max(0.3, s["base"] * 100 / (100 + Heff))
-        if regime in ("A_floor50", "A_floor65", "LC_A50"):
+        if regime in ("A_floor50", "A_floor65", "C_A50"):
             cd = max(cd, (0.65 if regime == "A_floor65" else 0.5) * s["orig"])
         return cd
 
@@ -93,26 +95,27 @@ def run(build, regime, H, tau, seed, cards=True):
         if regime == "E_refund40":
             sec = min(sec, max(0.0, 0.4 * s["base"] - s["refunded"]))
         new = max(t, s["ready"] - sec)
-        if regime in ("A_floor50", "LC_A50"):
+        if regime in ("A_floor50", "C_A50"):
             new = max(new, s["cast_at"] + 0.5 * s["orig"])
         if regime == "A_floor65":
             new = max(new, s["cast_at"] + 0.65 * s["orig"])
         s["refunded"] += s["ready"] - new
         s["ready"] = min(s["ready"], new)
 
-    lc = regime in ("LC", "LC_A50")
+    lc = False
 
     def try_emp(fist=False):
         nonlocal m, emp
         T, C = ((90, 90) if fist else (70, 70)) if lc else (60, 50)
-        if not old and m >= T:
+        if (not old or regime == "D_shared") and m >= T:
             m -= C
             emp += 1
             return True
         return False
 
     while t < SECS:
-        gain((5.0 if old else 0.0 if regime == "LB" else 2.5) * DT)
+        # 脑力属性交战回劲 0.06/点（模型中急速全部来自脑力点）
+        gain(((5.0 if old else 0.0 if regime == "LB" else 2.5) + 0.06 * H) * DT)
         for s in sk:
             if t < s["ready"]:
                 continue
@@ -133,6 +136,8 @@ def run(build, regime, H, tau, seed, cards=True):
                 inc = 5.0 * min(3.0, TARGETS)
                 if regime == "D_income":
                     inc *= cd_of(s, False) / s["base"]
+                if regime == "C_y16":
+                    inc += int(H // 10) * min(3.0, TARGETS)
                 gain(inc)
             if hit and opt.get("k01") == s["id"]:
                 for o in sk:
