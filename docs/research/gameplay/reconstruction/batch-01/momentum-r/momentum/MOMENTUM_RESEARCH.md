@@ -4,10 +4,10 @@
 - 前提：PO 已批准删除通用长按爆劲（M-01）和通用精准闪避（M-02）。本文所有架构都是**研究候选，不是实施授权**；数值都是为比较机制而取的示意值。
 - 证据：
   - 规则与原生数据见 [`MOMENTUM_LEDGER.md`](MOMENTUM_LEDGER.md)。
-  - 离线模拟：[`momentum_sim.py`](momentum_sim.py)，输出 [`momentum_sim.json`](momentum_sim.json)、[`sim_out.txt`](sim_out.txt)。
-  - 原生统计：[`native_momentum.py`](native_momentum.py)，输出 [`native_momentum.json`](native_momentum.json)。
-  - S5 原生基线：[`../critique/NATIVE_MOMENTUM_BASELINE.md`](../critique/NATIVE_MOMENTUM_BASELINE.md)。
-  - R 侧接口：[`../r-architecture/R_ARCHITECTURE.md`](../r-architecture/R_ARCHITECTURE.md)。
+  - 离线模拟：[`momentum_sim.py`](momentum_sim.py)，输出 `momentum_sim.json`（已归档）、`sim_out.txt`（已归档）。
+  - 原生统计：[`native_momentum.py`](native_momentum.py)，输出 `native_momentum.json`（已归档）。
+  - S5 原生基线：`../critique/NATIVE_MOMENTUM_BASELINE.md`（已归档）。
+  - R 侧接口：`../r-architecture/R_ARCHITECTURE.md`（已归档）。
   - 删除清单：[`../removal/MIGRATION_INVENTORY.md`](../removal/MIGRATION_INVENTORY.md)。
 - 证据分级：L1 源码/配置/数学；L2 离线模拟；L4 原生整局（AI）；L5 真人（单局单人）。L2 只用来排除不合理的架构、比较量级，不证明好玩。
 

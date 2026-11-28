@@ -1,6 +1,6 @@
 # Decision Register
 
-只记录 Product Owner（PO）的决定与待决事项。原文见 [batch-01/CHARTER.md](batch-01/CHARTER.md)。
+只记录 Product Owner（PO）的决定与待决事项。原文 `batch-01/CHARTER.md` 与其余 Batch 01 工作材料在标签 `archive/gameplay-research-b01`。
 
 ## 已确认原则（不再讨论）
 
@@ -43,7 +43,7 @@
 | C-12 | 预警：前摇开始即下发落点预警（影响 S18、S08 2B）；向被锁定者本人显示“你被锁定” | 批准为规则；五级预警 + 相关性三档为规范 |
 | C-13 | 判定口径维持脚点，只改表现（确认 C-08） | — |
 | C-14 | 批次：S18、S08 2B 进 B01 隔离原型；S02 2B、S03 2A、S13 2B、S17 2B 进 Batch 02 | — |
-| C-15 | C-09 数值批准并在 **Batch 01 实施**（覆盖 C-14 中这 4 个分支的起手部分）：S03 2A 可读起手 0.30 s、S13 2B 0.30 s、S02 2B 0.28 s、S17 2B 强化普攻前摇 ×1.6；C-11 部分冷却 **50%**（仅控制打断、释放前；主动取消免费，不涉及劲） | 规格 `batch-01/research/S3/B01_COMBAT_IMPLEMENTATION_SPEC.md` |
+| C-15 | C-09 数值批准并在 **Batch 01 实施**（覆盖 C-14 中这 4 个分支的起手部分）：S03 2A 可读起手 0.30 s、S13 2B 0.30 s、S02 2B 0.28 s、S17 2B 强化普攻前摇 ×1.6；C-11 部分冷却 **50%**（仅控制打断、释放前；主动取消免费，不涉及劲） | 已实施，见 [战斗与成长](../../../systems/COMBAT_AND_GROWTH.md)；原规格已归档 |
 | C-16 | 「急眼了」原型判据放宽为墙边 + 3 人 + 满急速 **首次可逃 ≤1.6 s**；原型参数取 V-Cut、阈值 1.4、窗口 2.5 s、嘲讽权重 1.0（L3 探针 1.55 s，普通围攻首轮不触发） | 仍为隔离原型，进入默认规则前需真人试玩 |
 
 ## 已否决 / 搁置
@@ -66,6 +66,6 @@
 | D02 | 冲刺、机动与精准闪避 | 已决定：M-02、M-03、M-07、C-03 | 同上 |
 | D03 | 爆劲机制与输入方式 | 已决定删除通用长按（M-01）；替代机制并入 MR 研究 | 同上 |
 | D04 | 基础战斗反制与平衡原则 | 已决定原则 C-06、C-07；攻击承诺 2–3 套、控制链与操作权 2–3 套候选待 S3b 提交 | 同上 |
-| MR | 劲重设计：自动强化 + 宿主印记 | **已批准实施（M-12）**，Feature Flag 隔离；默认规则暂维持现行（技能耗劲） | [batch-01/momentum-r/README.md](batch-01/momentum-r/README.md) |
-| A02-R | A02 遗留规格问题 R1–R11 | AI 默认已随 MR 报告附录提交；PO 未提出反对 → 按默认执行（R11 留 B02） | 同上 附录 |
-| R-xx | A02 中需要选择新规则的争议 Bug 拆分项 | 随发现追加 | [batch-01/TASKS.md](batch-01/TASKS.md) |
+| MR | 劲重设计：自动强化 + 宿主印记 | **已批准实施（M-12）**，Feature Flag 隔离；默认规则暂维持现行（技能耗劲） | [batch-01/momentum-r/build-integration/AUTO_EMPOWER_SPEC.md](batch-01/momentum-r/build-integration/AUTO_EMPOWER_SPEC.md) |
+| A02-R | A02 遗留规格问题 R1–R11 | AI 默认已随 MR 报告附录提交；PO 未提出反对 → 按默认执行（R11 留 B02） | 已归档 `batch-01/momentum-r/MOMENTUM_R_DESIGN_DECISION.md` 附录；R11 见 [IMPLEMENTATION_BACKLOG](../IMPLEMENTATION_BACKLOG.md) |
+| R-xx | A02 中需要选择新规则的争议 Bug 拆分项 | 随发现追加 | 已归档 `batch-01/TASKS.md` |

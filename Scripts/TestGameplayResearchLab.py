@@ -38,6 +38,27 @@ class TestGameplayResearchLab(unittest.TestCase):
         self.assertEqual(r1, r2)
         self.assertEqual(r1["winner"], 1)
 
+    def test_deleted_mechanics_are_not_modelled(self):
+        # Batch 01 deleted the generic overdrive and perfect dodge: their parameters are gone and the duel no longer
+        # reports them; a parameter the content lacks fails instead of falling back to a default.
+        with self.assertRaises(KeyError):
+            self.catalog.param("OVERDRIVE.Threshold")
+        bare = lab.make_archetype_combatant(self.catalog, "bare", 16, 1.0)
+        result = lab.run_single_duel(self.catalog, bare, bare, seed=7)
+        self.assertNotIn("a_overdrives", result)
+        self.assertIn("a_momentum_armed_share", result)
+
+    def test_brain_speed_uses_content_terms(self):
+        brain = self.catalog.card_effect("card_brain_speed", "brain_speed")
+        spec = lab.CombatantSpec("u01", "U01", 12, {"stat_brains": 30}, ["active_elbow"], [1], ["card_brain_speed"])
+        plain = lab.CombatantSpec("u01", "U01", 12, {"stat_brains": 30}, ["active_elbow"], [1], [])
+        with_card, without = lab.project_stats(self.catalog, spec), lab.project_stats(self.catalog, plain)
+        ap, haste = with_card["ap"], with_card["haste"]
+        steps = ap // lab.num_val(brain["ap_step"])
+        self.assertAlmostEqual(with_card["attack_speed"] / without["attack_speed"],
+                               (1 + 0.02 * 11 + steps * lab.num_val(brain["attack_speed_ratio"])) / (1 + 0.02 * 11))
+        self.assertEqual(with_card["brain_rider"], (haste // brain["haste_step"]) * lab.num_val(brain["base"]))
+
     def test_draft_and_ffa_reproducibility(self):
         d1 = lab.simulate_draft_and_formation(self.catalog, seed=101, trials_per_regime=120)
         d2 = lab.simulate_draft_and_formation(self.catalog, seed=101, trials_per_regime=120)

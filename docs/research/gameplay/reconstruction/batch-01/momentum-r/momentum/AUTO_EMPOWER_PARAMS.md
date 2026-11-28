@@ -6,7 +6,7 @@
   - 劲 ≥ 门槛 T 时，宿主的下一次合法动作自动强化并扣 C；成功释放即扣，打空也扣。
   - 没有额外强化冷却，没有泄劲。
 - 证据：L2 离线模拟。
-  - 脚本：[`auto_empower_sim.py`](auto_empower_sim.py)、[`ae_passive.py`](ae_passive.py)、[`ae_rec.py`](ae_rec.py)。
+  - 脚本：[`auto_empower_sim.py`](auto_empower_sim.py)、`ae_passive.py`（已归档）、`ae_rec.py`（已归档）。
   - 数据：`auto_empower_sim.json`、`auto_empower_passive.json`、`auto_empower_rec.json`。
   - 施法节奏按原生 AI 校准，校准的适用范围见 [`MOMENTUM_RESEARCH.md` §2](MOMENTUM_RESEARCH.md)。
   - 交战时长按原生 TTK 分布（中位 4.8 s）。

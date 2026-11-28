@@ -1,6 +1,6 @@
 # 自动强化实现规格（Auto-Empower · MR-Impl 编码用）
 
-> 依据：PO 第四道指令（批准实施）；研究来源 [`BUILD_INTEGRATION.md`](BUILD_INTEGRATION.md)（宿主印记、五类处理器）、S3 [`R_ARCHITECTURE.md`](../r-architecture/R_ARCHITECTURE.md) §13、S1 [`MIGRATION_INVENTORY.md`](../removal/MIGRATION_INVENTORY.md)。
+> 依据：PO 第四道指令（批准实施）；研究来源 [`BUILD_INTEGRATION.md`](BUILD_INTEGRATION.md)（宿主印记、五类处理器）、S3 `R_ARCHITECTURE.md`（已归档） §13、S1 [`MIGRATION_INVENTORY.md`](../removal/MIGRATION_INVENTORY.md)。
 > 基线：在 `sinmentis/b01-mr-removal`（已删通用长按爆劲与精准闪避）之上实现，全部行为挂在一个隔离开关后（§8）。行号以主干 `e62ff304` 为准，以符号名为准。
 > 数值都是**实验值**（PO 授权 AI 自定），集中在 §2.1 参数表；由 S2 的模拟与原生实验校准。
 
