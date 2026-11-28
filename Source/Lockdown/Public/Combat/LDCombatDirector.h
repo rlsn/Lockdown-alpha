@@ -723,6 +723,8 @@ struct FLDCombatHit
     FLDCombatSourceRef CardBurnSource;
     uint8 CardBurnTier=1;
     TArray<FCardElementEntry> CardElements;
+    // Auto-empower: of BurnStacks, the layers the release's empowered element added; they join a card's fire on this hit.
+    int32 EmpowerBurnStacks=0;
     // #345: monster damage scale, projectile flight distance, basic+skill dual trigger, stagger bleed, and backstab lunge terms.
     int64 MonsterMultiplierBp=0;
     double FlightDistanceCm=0;

@@ -1,0 +1,878 @@
+{
+ "pooled": {
+  "contender_matches": 63,
+  "offers": {
+   "Arena": {
+    "mean": 0.05,
+    "total": 3
+   },
+   "BossLegendary": {
+    "mean": 0.13,
+    "total": 8
+   },
+   "BossMedal": {
+    "mean": 0.13,
+    "total": 8
+   },
+   "Bounty": {
+    "mean": 0.27,
+    "total": 17
+   },
+   "CampBonus": {
+    "mean": 0.06,
+    "total": 4
+   },
+   "FieldReward": {
+    "mean": 0.63,
+    "total": 40
+   },
+   "LevelUp": {
+    "mean": 2.48,
+    "total": 156
+   },
+   "Locker": {
+    "mean": 0.11,
+    "total": 7
+   },
+   "MiniFlag": {
+    "mean": 0.1,
+    "total": 6
+   },
+   "Opening": {
+    "mean": 1,
+    "total": 63
+   },
+   "Peddler": {
+    "mean": 0.03,
+    "total": 2
+   },
+   "PvPKill": {
+    "mean": 2.49,
+    "total": 157
+   }
+  },
+  "offers_total_mean": 7.48,
+  "draft": {
+   "SkipCards": {
+    "mean": 0.3,
+    "total": 19
+   }
+  },
+  "draft_total_mean": 0.3,
+  "medal": {
+   "airdrop": {
+    "mean": 0.25,
+    "total": 16
+   },
+   "camp_kill": {
+    "mean": 0.06,
+    "total": 4
+   },
+   "contender_kill": {
+    "mean": 0.87,
+    "total": 55
+   },
+   "mini_flag": {
+    "mean": 0.03,
+    "total": 2
+   },
+   "peddler": {
+    "mean": 0.02,
+    "total": 1
+   }
+  },
+  "medal_total_mean": 1.24,
+  "medal_prepare": {
+   "level_10": {
+    "mean": 0.02,
+    "total": 1
+   },
+   "level_2": {
+    "mean": 0.11,
+    "total": 7
+   },
+   "level_4": {
+    "mean": 0.1,
+    "total": 6
+   },
+   "level_5": {
+    "mean": 0.06,
+    "total": 4
+   },
+   "level_7": {
+    "mean": 0.02,
+    "total": 1
+   },
+   "level_8": {
+    "mean": 0.05,
+    "total": 3
+   }
+  },
+  "medal_prepare_total_mean": 0.35,
+  "camp_last_hits": {
+   "Boss": {
+    "mean": 0.13,
+    "total": 8
+   },
+   "Elite": {
+    "mean": 0.11,
+    "total": 7
+   },
+   "High": {
+    "mean": 3.57,
+    "total": 225
+   },
+   "Low": {
+    "mean": 27.81,
+    "total": 1752
+   }
+  },
+  "camp_last_hits_total_mean": 31.62,
+  "final_level": {
+   "mean": 8.43,
+   "median": 8,
+   "min": 5,
+   "max": 15
+  },
+  "boss_medal_choices": {
+   "medal_electric": 2,
+   "medal_water": 2,
+   "medal_rot": 2,
+   "medal_fire": 2
+  }
+ },
+ "per_log": {
+  "20261128-183436-084-DemoOpponent-BotMatch": {
+   "matches": 2,
+   "contender_matches": 14,
+   "offers": {
+    "Arena": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "BossLegendary": {
+     "mean": 0.14,
+     "total": 2
+    },
+    "BossMedal": {
+     "mean": 0.14,
+     "total": 2
+    },
+    "Bounty": {
+     "mean": 0.14,
+     "total": 2
+    },
+    "CampBonus": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "FieldReward": {
+     "mean": 0.71,
+     "total": 10
+    },
+    "LevelUp": {
+     "mean": 2.43,
+     "total": 34
+    },
+    "Locker": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "MiniFlag": {
+     "mean": 0.14,
+     "total": 2
+    },
+    "Opening": {
+     "mean": 1,
+     "total": 14
+    },
+    "PvPKill": {
+     "mean": 2.36,
+     "total": 33
+    }
+   },
+   "offers_total_mean": 7.29,
+   "draft": {
+    "SkipCards": {
+     "mean": 0.14,
+     "total": 2
+    }
+   },
+   "draft_total_mean": 0.14,
+   "medal": {
+    "airdrop": {
+     "mean": 0.29,
+     "total": 4
+    },
+    "contender_kill": {
+     "mean": 0.43,
+     "total": 6
+    }
+   },
+   "medal_total_mean": 0.71,
+   "medal_prepare": {
+    "level_2": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "level_4": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "level_5": {
+     "mean": 0.07,
+     "total": 1
+    }
+   },
+   "medal_prepare_total_mean": 0.21,
+   "camp_last_hits": {
+    "Boss": {
+     "mean": 0.14,
+     "total": 2
+    },
+    "Elite": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "High": {
+     "mean": 3.07,
+     "total": 43
+    },
+    "Low": {
+     "mean": 25.29,
+     "total": 354
+    }
+   },
+   "camp_last_hits_total_mean": 28.57,
+   "final_level": {
+    "mean": 8.14,
+    "median": 7.5,
+    "min": 5,
+    "max": 12
+   },
+   "boss_medal_choices": {
+    "medal_electric": 1,
+    "medal_water": 1
+   }
+  },
+  "20261128-192202-616-DemoOpponent-BotMatch": {
+   "matches": 2,
+   "contender_matches": 14,
+   "offers": {
+    "Arena": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "BossLegendary": {
+     "mean": 0.14,
+     "total": 2
+    },
+    "BossMedal": {
+     "mean": 0.14,
+     "total": 2
+    },
+    "Bounty": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "CampBonus": {
+     "mean": 0.14,
+     "total": 2
+    },
+    "FieldReward": {
+     "mean": 0.64,
+     "total": 9
+    },
+    "LevelUp": {
+     "mean": 2.29,
+     "total": 32
+    },
+    "Locker": {
+     "mean": 0.21,
+     "total": 3
+    },
+    "MiniFlag": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "Opening": {
+     "mean": 1,
+     "total": 14
+    },
+    "Peddler": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "PvPKill": {
+     "mean": 2,
+     "total": 28
+    }
+   },
+   "offers_total_mean": 6.86,
+   "draft": {
+    "SkipCards": {
+     "mean": 0.07,
+     "total": 1
+    }
+   },
+   "draft_total_mean": 0.07,
+   "medal": {
+    "airdrop": {
+     "mean": 0.43,
+     "total": 6
+    },
+    "camp_kill": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "contender_kill": {
+     "mean": 1.07,
+     "total": 15
+    },
+    "peddler": {
+     "mean": 0.07,
+     "total": 1
+    }
+   },
+   "medal_total_mean": 1.64,
+   "medal_prepare": {
+    "level_2": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "level_4": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "level_5": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "level_7": {
+     "mean": 0.07,
+     "total": 1
+    },
+    "level_8": {
+     "mean": 0.07,
+     "total": 1
+    }
+   },
+   "medal_prepare_total_mean": 0.36,
+   "camp_last_hits": {
+    "Boss": {
+     "mean": 0.14,
+     "total": 2
+    },
+    "High": {
+     "mean": 2.79,
+     "total": 39
+    },
+    "Low": {
+     "mean": 26.21,
+     "total": 367
+    }
+   },
+   "camp_last_hits_total_mean": 29.14,
+   "final_level": {
+    "mean": 7.79,
+    "median": 7.5,
+    "min": 5,
+    "max": 12
+   },
+   "boss_medal_choices": {
+    "medal_rot": 1,
+    "medal_water": 1
+   }
+  },
+  "20261128-204020-767-DemoOpponent-BotMatch": {
+   "matches": 1,
+   "contender_matches": 7,
+   "offers": {
+    "BossLegendary": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "BossMedal": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "Bounty": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "CampBonus": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "FieldReward": {
+     "mean": 0.86,
+     "total": 6
+    },
+    "LevelUp": {
+     "mean": 2.71,
+     "total": 19
+    },
+    "Locker": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "MiniFlag": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "Opening": {
+     "mean": 1,
+     "total": 7
+    },
+    "Peddler": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "PvPKill": {
+     "mean": 1.86,
+     "total": 13
+    }
+   },
+   "offers_total_mean": 7.43,
+   "draft": {
+    "SkipCards": {
+     "mean": 0.14,
+     "total": 1
+    }
+   },
+   "draft_total_mean": 0.14,
+   "medal": {
+    "camp_kill": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "contender_kill": {
+     "mean": 0.71,
+     "total": 5
+    },
+    "mini_flag": {
+     "mean": 0.14,
+     "total": 1
+    }
+   },
+   "medal_total_mean": 1,
+   "medal_prepare": {
+    "level_2": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "level_4": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "level_5": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "level_8": {
+     "mean": 0.14,
+     "total": 1
+    }
+   },
+   "medal_prepare_total_mean": 0.57,
+   "camp_last_hits": {
+    "Boss": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "Elite": {
+     "mean": 0.71,
+     "total": 5
+    },
+    "High": {
+     "mean": 6,
+     "total": 42
+    },
+    "Low": {
+     "mean": 34,
+     "total": 238
+    }
+   },
+   "camp_last_hits_total_mean": 40.86,
+   "final_level": {
+    "mean": 8.86,
+    "median": 8,
+    "min": 6,
+    "max": 15
+   },
+   "boss_medal_choices": {
+    "medal_fire": 1
+   }
+  },
+  "20261128-213909-606-DemoOpponent-BotMatch": {
+   "matches": 1,
+   "contender_matches": 7,
+   "offers": {
+    "BossLegendary": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "BossMedal": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "Bounty": {
+     "mean": 0.86,
+     "total": 6
+    },
+    "FieldReward": {
+     "mean": 0.71,
+     "total": 5
+    },
+    "LevelUp": {
+     "mean": 2.71,
+     "total": 19
+    },
+    "Locker": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "Opening": {
+     "mean": 1,
+     "total": 7
+    },
+    "PvPKill": {
+     "mean": 3.86,
+     "total": 27
+    }
+   },
+   "offers_total_mean": 9.57,
+   "draft": {
+    "SkipCards": {
+     "mean": 0.57,
+     "total": 4
+    }
+   },
+   "draft_total_mean": 0.57,
+   "medal": {
+    "airdrop": {
+     "mean": 0.43,
+     "total": 3
+    },
+    "contender_kill": {
+     "mean": 1.29,
+     "total": 9
+    }
+   },
+   "medal_total_mean": 1.71,
+   "medal_prepare": {
+    "level_2": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "level_8": {
+     "mean": 0.14,
+     "total": 1
+    }
+   },
+   "medal_prepare_total_mean": 0.29,
+   "camp_last_hits": {
+    "Boss": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "High": {
+     "mean": 2.29,
+     "total": 16
+    },
+    "Low": {
+     "mean": 23.86,
+     "total": 167
+    }
+   },
+   "camp_last_hits_total_mean": 26.29,
+   "final_level": {
+    "mean": 9.43,
+    "median": 10,
+    "min": 7,
+    "max": 11
+   },
+   "boss_medal_choices": {
+    "medal_electric": 1
+   }
+  },
+  "20261128-231618-132-DemoOpponent-BotMatch": {
+   "matches": 1,
+   "contender_matches": 7,
+   "offers": {
+    "Bounty": {
+     "mean": 0.29,
+     "total": 2
+    },
+    "FieldReward": {
+     "mean": 0.43,
+     "total": 3
+    },
+    "LevelUp": {
+     "mean": 2.43,
+     "total": 17
+    },
+    "Opening": {
+     "mean": 1,
+     "total": 7
+    },
+    "PvPKill": {
+     "mean": 2.43,
+     "total": 17
+    }
+   },
+   "offers_total_mean": 6.57,
+   "draft": {
+    "SkipCards": {
+     "mean": 0.43,
+     "total": 3
+    }
+   },
+   "draft_total_mean": 0.43,
+   "medal": {
+    "airdrop": {
+     "mean": 0.29,
+     "total": 2
+    },
+    "contender_kill": {
+     "mean": 1,
+     "total": 7
+    }
+   },
+   "medal_total_mean": 1.29,
+   "medal_prepare": {
+    "level_10": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "level_5": {
+     "mean": 0.14,
+     "total": 1
+    }
+   },
+   "medal_prepare_total_mean": 0.29,
+   "camp_last_hits": {
+    "High": {
+     "mean": 6.43,
+     "total": 45
+    },
+    "Low": {
+     "mean": 36.57,
+     "total": 256
+    }
+   },
+   "camp_last_hits_total_mean": 43,
+   "final_level": {
+    "mean": 8.71,
+    "median": 8,
+    "min": 8,
+    "max": 12
+   },
+   "boss_medal_choices": {}
+  },
+  "20261128-232136-560-DemoOpponent-BotMatch": {
+   "matches": 1,
+   "contender_matches": 7,
+   "offers": {
+    "BossLegendary": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "BossMedal": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "Bounty": {
+     "mean": 0.43,
+     "total": 3
+    },
+    "FieldReward": {
+     "mean": 0.43,
+     "total": 3
+    },
+    "LevelUp": {
+     "mean": 2.43,
+     "total": 17
+    },
+    "MiniFlag": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "Opening": {
+     "mean": 1,
+     "total": 7
+    },
+    "PvPKill": {
+     "mean": 2.43,
+     "total": 17
+    }
+   },
+   "offers_total_mean": 7.14,
+   "draft": {
+    "SkipCards": {
+     "mean": 0.29,
+     "total": 2
+    }
+   },
+   "draft_total_mean": 0.29,
+   "medal": {
+    "camp_kill": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "contender_kill": {
+     "mean": 1.14,
+     "total": 8
+    }
+   },
+   "medal_total_mean": 1.29,
+   "medal_prepare": {
+    "level_2": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "level_4": {
+     "mean": 0.29,
+     "total": 2
+    }
+   },
+   "medal_prepare_total_mean": 0.43,
+   "camp_last_hits": {
+    "Boss": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "High": {
+     "mean": 2.14,
+     "total": 15
+    },
+    "Low": {
+     "mean": 24.29,
+     "total": 170
+    }
+   },
+   "camp_last_hits_total_mean": 26.57,
+   "final_level": {
+    "mean": 8.71,
+    "median": 8,
+    "min": 7,
+    "max": 11
+   },
+   "boss_medal_choices": {
+    "medal_fire": 1
+   }
+  },
+  "20261129-110520-199-DemoOpponent-BotMatch": {
+   "matches": 1,
+   "contender_matches": 7,
+   "offers": {
+    "Arena": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "BossLegendary": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "BossMedal": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "Bounty": {
+     "mean": 0.29,
+     "total": 2
+    },
+    "FieldReward": {
+     "mean": 0.57,
+     "total": 4
+    },
+    "LevelUp": {
+     "mean": 2.57,
+     "total": 18
+    },
+    "Locker": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "MiniFlag": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "Opening": {
+     "mean": 1,
+     "total": 7
+    },
+    "PvPKill": {
+     "mean": 3.14,
+     "total": 22
+    }
+   },
+   "offers_total_mean": 8.29,
+   "draft": {
+    "SkipCards": {
+     "mean": 0.86,
+     "total": 6
+    }
+   },
+   "draft_total_mean": 0.86,
+   "medal": {
+    "airdrop": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "camp_kill": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "contender_kill": {
+     "mean": 0.71,
+     "total": 5
+    },
+    "mini_flag": {
+     "mean": 0.14,
+     "total": 1
+    }
+   },
+   "medal_total_mean": 1.14,
+   "medal_prepare": {
+    "level_2": {
+     "mean": 0.29,
+     "total": 2
+    },
+    "level_4": {
+     "mean": 0.14,
+     "total": 1
+    }
+   },
+   "medal_prepare_total_mean": 0.43,
+   "camp_last_hits": {
+    "Boss": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "Elite": {
+     "mean": 0.14,
+     "total": 1
+    },
+    "High": {
+     "mean": 3.57,
+     "total": 25
+    },
+    "Low": {
+     "mean": 28.57,
+     "total": 200
+    }
+   },
+   "camp_last_hits_total_mean": 32.43,
+   "final_level": {
+    "mean": 8.29,
+    "median": 9,
+    "min": 5,
+    "max": 10
+   },
+   "boss_medal_choices": {
+    "medal_rot": 1
+   }
+  }
+ }
+}

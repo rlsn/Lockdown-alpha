@@ -328,6 +328,7 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
         break;
     case ELDOpponentBuildKind::Respec:
         Out.Kind = ELDBuildCommandKind::Respec;
+        Out.PointCounts = Intent.PointCounts;
         break;
     case ELDOpponentBuildKind::ReplaceActive:
     {

@@ -25,6 +25,9 @@ struct FLDEmpowerShape
     FLDDemoRational GroundRadiusCm;
     // N6: the cordon stuns every enemy at its first touch for TouchStunMs.
     int64 TouchStunMs=0;
+    // The element layer's fire: of the release's burn count, the layers the empower added (a card's fire on a hit replaces the
+    // hit's own layers but keeps these).
+    int32 BurnStacks=0;
 };
 
 // Batch 02 M-13 resource-architecture prototypes on top of the experiment: authority command-line switches read once, never
