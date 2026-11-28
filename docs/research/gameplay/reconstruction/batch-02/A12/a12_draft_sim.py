@@ -94,18 +94,22 @@ PRESETS = {
                   {"card_double_stall": 1, "card_turf_growth": 1, "card_move_turf": 1, "card_ice_trail": 1}),
 }
 
-# Offer schedules (assumed; see A12.md). Events: ("A", n) active offer n; ("C", source) card offer; ("R", k) rest k with shop;
-# ("L", level) level reached (capacity). Sources: base 3 cards; "x5" five cards; "rare" bounty (rare floor); "legend" boss.
+# Offer schedules. Calibrated on B02-S6 native logs (8 BotMatch, 63 AI x match; REVIEW/draft_stats.json): per contender
+# 7.48 card offers (level 2.48, contender kills 2.49, opening 1, field 0.63, bounty 0.27, Boss 0.13+0.13, events 0.29),
+# final level mean 8.4, median 8, range 5-15. "native_L8" is the median contender; "low_L6" and "leader_L15" bracket the range
+# (their event shares are assumptions). AI never rerolls; the players here do (human-like).
+# Events: ("A", n) active offer n; ("C", source) card offer; ("R", k) rest k with shop; ("L", level) level reached.
+# Sources: base 3 cards; "x5" five cards; "rare" bounty (rare floor); "legend" Boss (legendary floor).
 SCHEDULES = {
-    "low_L9": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("L", 5), ("A", 3),
-               ("R", 1), ("L", 6), ("C", "base"), ("C", "base"), ("R", 2), ("L", 9), ("A", 4), ("C", "base"), ("R", 3)],
-    "mid_L12": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("C", "base"), ("L", 5), ("A", 3),
-                ("R", 1), ("L", 6), ("C", "base"), ("C", "base"), ("L", 9), ("A", 4), ("C", "base"), ("R", 2), ("C", "base"),
-                ("L", 12), ("C", "base"), ("R", 3)],
-    "high_L15": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("C", "base"), ("C", "base"),
-                 ("L", 5), ("A", 3), ("R", 1), ("L", 6), ("C", "base"), ("C", "base"), ("C", "x5"), ("L", 9), ("A", 4),
-                 ("C", "base"), ("C", "base"), ("R", 2), ("L", 12), ("C", "base"), ("C", "rare"), ("C", "legend"), ("L", 15),
-                 ("C", "base"), ("C", "base"), ("R", 3)],
+    "low_L6": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("C", "base"), ("R", 1),
+               ("L", 5), ("A", 3), ("L", 6), ("C", "base"), ("R", 2), ("C", "base"), ("R", 3)],
+    "native_L8": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("C", "base"), ("R", 1),
+                  ("L", 5), ("A", 3), ("L", 6), ("C", "base"), ("C", "base"), ("C", "base"), ("R", 2), ("L", 8),
+                  ("C", "base"), ("R", 3)],
+    "leader_L15": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("C", "base"), ("C", "base"),
+                   ("L", 5), ("A", 3), ("R", 1), ("L", 6), ("C", "base"), ("C", "base"), ("C", "x5"), ("L", 9), ("A", 4),
+                   ("C", "base"), ("C", "base"), ("R", 2), ("L", 12), ("C", "base"), ("C", "rare"), ("C", "legend"), ("L", 15),
+                   ("C", "base"), ("C", "base"), ("R", 3)],
 }
 
 
@@ -488,7 +492,7 @@ def run(trials):
     # mixed 8-player lobby: 3 low, 4 mid, 1 high (the only one taking bounty + boss)
     lob_stats = Counter()
     for _ in range(2000):
-        lob = rng.sample(DRIFT["low_L9"], 3) + rng.sample(DRIFT["mid_L12"], 4) + rng.sample(DRIFT["high_L15"], 1)
+        lob = rng.sample(DRIFT["low_L6"], 3) + rng.sample(DRIFT["native_L8"], 4) + rng.sample(DRIFT["leader_L15"], 1)
         seen = Counter()
         for p in lob:
             seen.update(set(p.owned))

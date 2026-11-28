@@ -1,0 +1,273 @@
+{
+ "axis": {
+  "card_third_breath": "N",
+  "card_punch_think": "C",
+  "card_solid_punch": "C",
+  "card_third_shove": "Q",
+  "card_long_arm": "Q",
+  "card_both_hands": "N",
+  "card_wide_swing": "Q",
+  "card_fist_skill": "Q",
+  "card_quick_hands": "N",
+  "card_slow_craft": "N",
+  "card_scholar_punch": "N",
+  "card_heated_up": "C",
+  "card_muscle_memory": "N",
+  "card_breach_fist": "N",
+  "card_bump_reset": "Q",
+  "card_bump_again": "C",
+  "card_dash_punch": "C",
+  "card_double_dash": "Q",
+  "card_pass_through": "Q",
+  "card_head_down": "Q",
+  "card_paid_dash": "Q",
+  "card_ice_trail": "Q",
+  "card_move_turf": "Q",
+  "card_next_up": "C",
+  "card_pay_back": "N",
+  "card_quick_takedown": "C",
+  "card_setup_line": "Q",
+  "card_pin_amp": "Q",
+  "card_encore": "Q",
+  "card_crowd_hit": "Q",
+  "card_again_now": "N",
+  "card_big_one": "C",
+  "card_long_reach": "Q",
+  "card_hold_longer": "N",
+  "card_blood_price": "N",
+  "card_lend_fist": "N",
+  "card_held_breath": "Q",
+  "card_hurt_heal": "N",
+  "card_held_shot": "C",
+  "card_practice": "N",
+  "card_combo_chain": "C",
+  "card_blast_reload": "C",
+  "card_brain_speed": "N",
+  "card_spellblade_echo": "Q",
+  "card_heavy_mallet": "Q",
+  "card_let_bullets_fly": "Q",
+  "card_eagle_stance": "Q",
+  "card_runaway_train": "Q",
+  "card_skate_blade": "Q",
+  "card_tonnage_crush": "N",
+  "card_hulking_presence": "N",
+  "card_iron_hedgehog": "C",
+  "card_reactive_plating": "C",
+  "card_desperado": "C",
+  "card_fuel_the_fire": "C",
+  "card_rogue_works": "Q",
+  "card_martial_scholar": "Q",
+  "card_spiky_hide": "N",
+  "card_takedown": "C",
+  "card_hang_on": "C",
+  "card_reaction_refund": "N",
+  "card_wave_after": "C",
+  "card_shell_burst": "C",
+  "card_hard_skin": "N",
+  "card_ball_kick": "Q",
+  "card_skill_crit": "N",
+  "card_skill_drain": "N",
+  "card_double_stall": "Q",
+  "card_thick_hide": "N",
+  "card_overfed": "N",
+  "card_berserk": "C",
+  "card_quick_brain": "N",
+  "card_punch_heal": "N",
+  "card_run_hit": "N",
+  "card_grow_fat": "N",
+  "card_kill_streak": "N",
+  "card_tough_skin": "N",
+  "card_charge_up": "C",
+  "card_turf_growth": "Q",
+  "card_tally": "N",
+  "card_live_wire": "C",
+  "card_long_soak": "N",
+  "card_louder_blast": "N",
+  "card_endless_burn": "N",
+  "card_burn_guard": "N"
+ },
+ "archetypes": [
+  {
+   "id": "gatling",
+   "status": "成型",
+   "core": [
+    "card_long_arm",
+    "card_quick_hands",
+    "card_heated_up",
+    "card_let_bullets_fly"
+   ],
+   "gate": [
+    "active_triple_combo",
+    "active_flurry_rush"
+   ]
+  },
+  {
+   "id": "mallet",
+   "status": "成型（U03 稀有）",
+   "core": [
+    "card_heavy_mallet",
+    "card_slow_craft",
+    "card_third_shove",
+    "card_ball_kick"
+   ],
+   "gate": [
+    "active_unplug",
+    "active_triple_combo"
+   ]
+  },
+  {
+   "id": "spell_engine",
+   "status": "成型",
+   "core": [
+    "card_next_up",
+    "card_solid_punch",
+    "card_combo_chain",
+    "card_encore"
+   ],
+   "gate": []
+  },
+  {
+   "id": "spellblade",
+   "status": "成型",
+   "core": [
+    "card_spellblade_echo",
+    "card_martial_scholar",
+    "card_scholar_punch",
+    "card_brain_speed"
+   ],
+   "gate": []
+  },
+  {
+   "id": "control_chain",
+   "status": "成型（旧矩阵未列）",
+   "core": [
+    "card_pin_amp",
+    "card_hold_longer",
+    "card_setup_line",
+    "card_ball_kick"
+   ],
+   "gate": [
+    "active_pants_down",
+    "active_cola_shake",
+    "active_elbow",
+    "active_hose_down"
+   ]
+  },
+  {
+   "id": "artillery",
+   "status": "成型；破格靠 3 张传说/稀有",
+   "core": [
+    "card_charge_up",
+    "card_held_shot",
+    "card_big_one",
+    "card_skill_crit"
+   ],
+   "gate": [
+    "active_calculus_drop",
+    "active_quick_meeting"
+   ]
+  },
+  {
+   "id": "billiards",
+   "status": "成型",
+   "core": [
+    "card_ball_kick",
+    "card_third_shove",
+    "card_head_down"
+   ],
+   "gate": [
+    "active_elbow",
+    "active_hose_down",
+    "active_charged_ram",
+    "active_desk_fan"
+   ]
+  },
+  {
+   "id": "dash",
+   "status": "成型（D01 稀有）",
+   "core": [
+    "card_bump_reset",
+    "card_pass_through",
+    "card_head_down",
+    "card_runaway_train"
+   ],
+   "gate": [
+    "active_charged_ram",
+    "active_crotch_grab",
+    "active_bail_out"
+   ]
+  },
+  {
+   "id": "shield",
+   "status": "成型",
+   "core": [
+    "card_reactive_plating",
+    "card_shell_burst",
+    "card_held_breath",
+    "card_hard_skin"
+   ],
+   "gate": [
+    "active_open_mic",
+    "active_not_mad",
+    "active_charged_ram"
+   ]
+  },
+  {
+   "id": "hedgehog",
+   "status": "成型；门技能全不在开局池",
+   "core": [
+    "card_spiky_hide",
+    "card_iron_hedgehog"
+   ],
+   "gate": [
+    "active_stare_down",
+    "active_brace",
+    "active_unplug"
+   ]
+  },
+  {
+   "id": "blood",
+   "status": "成型",
+   "core": [
+    "card_punch_heal",
+    "card_berserk",
+    "card_desperado",
+    "card_hang_on"
+   ],
+   "gate": []
+  },
+  {
+   "id": "turf",
+   "status": "半截：触发源窄、0 稀有",
+   "core": [
+    "card_double_stall",
+    "card_move_turf",
+    "card_turf_growth",
+    "card_rogue_works",
+    "card_skate_blade",
+    "card_ice_trail"
+   ],
+   "gate": [
+    "active_school_bag",
+    "active_desk_fan",
+    "active_flyer_trap",
+    "active_cordon_tape",
+    "active_quick_meeting",
+    "active_cola_shake"
+   ]
+  },
+  {
+   "id": "reaper",
+   "status": "伪：单挑死前零收益",
+   "core": [
+    "card_takedown",
+    "card_quick_takedown",
+    "card_kill_streak"
+   ],
+   "gate": [
+    "active_crotch_grab",
+    "active_pants_down"
+   ]
+  }
+ ]
+}

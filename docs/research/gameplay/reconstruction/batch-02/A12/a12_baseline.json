@@ -1,5 +1,5 @@
 {
- "commit": "b92f4b6c",
+ "commit": "e3f1bc0a",
  "trials": 1500,
  "pool": {
   "cards": 85,
@@ -335,101 +335,101 @@
   }
  },
  "schedules": {
-  "low_L9": {
+  "low_L6": {
    "card_offers": 5,
    "target_shop0": {
     "skill_engine": {
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
-     "formed_final": 0.001,
-     "half_by_F1": 0.019,
-     "half_by_F2": 0.059,
-     "half_final": 0.097,
-     "has_preset_active": 0.793,
-     "mean_distinct": 0.74,
-     "rerolls_used": 4.92,
+     "formed_final": 0.0,
+     "half_by_F1": 0.024,
+     "half_by_F2": 0.057,
+     "half_final": 0.09,
+     "has_preset_active": 0.672,
+     "mean_distinct": 0.76,
+     "rerolls_used": 4.9,
      "points_spent": 0.0
     },
     "attack_speed": {
      "formed_by_F1": 0.0,
-     "formed_by_F2": 0.003,
+     "formed_by_F2": 0.005,
      "formed_final": 0.011,
-     "half_by_F1": 0.105,
-     "half_by_F2": 0.223,
-     "half_final": 0.321,
-     "has_preset_active": 0.619,
+     "half_by_F1": 0.12,
+     "half_by_F2": 0.215,
+     "half_final": 0.284,
+     "has_preset_active": 0.542,
      "mean_distinct": 1.56,
-     "rerolls_used": 4.84,
+     "rerolls_used": 4.8,
      "points_spent": 0.0
     },
     "lifesteal": {
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
-     "half_by_F1": 0.0,
-     "half_by_F2": 0.088,
-     "half_final": 0.157,
-     "has_preset_active": 0.92,
-     "mean_distinct": 1.6,
-     "rerolls_used": 4.87,
+     "half_by_F1": 0.034,
+     "half_by_F2": 0.09,
+     "half_final": 0.159,
+     "has_preset_active": 0.846,
+     "mean_distinct": 1.63,
+     "rerolls_used": 4.78,
      "points_spent": 0.0
     },
     "big_one": {
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
-     "half_by_F1": 0.001,
-     "half_by_F2": 0.004,
-     "half_final": 0.007,
-     "has_preset_active": 0.322,
+     "half_by_F1": 0.002,
+     "half_by_F2": 0.003,
+     "half_final": 0.005,
+     "has_preset_active": 0.25,
      "mean_distinct": 0.25,
      "rerolls_used": 4.98,
      "points_spent": 0.0
     },
     "hedgehog": {
-     "formed_by_F1": 0.0,
-     "formed_by_F2": 0.02,
-     "formed_final": 0.039,
-     "half_by_F1": 0.073,
-     "half_by_F2": 0.155,
-     "half_final": 0.227,
-     "has_preset_active": 0.819,
-     "mean_distinct": 1.07,
-     "rerolls_used": 4.9,
+     "formed_by_F1": 0.007,
+     "formed_by_F2": 0.023,
+     "formed_final": 0.037,
+     "half_by_F1": 0.093,
+     "half_by_F2": 0.169,
+     "half_final": 0.225,
+     "has_preset_active": 0.736,
+     "mean_distinct": 1.1,
+     "rerolls_used": 4.88,
      "points_spent": 0.0
     },
     "element_loop": {
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
-     "half_by_F1": 0.043,
-     "half_by_F2": 0.107,
-     "half_final": 0.17,
-     "has_preset_active": 0.895,
-     "mean_distinct": 0.8,
-     "rerolls_used": 4.94,
+     "half_by_F1": 0.047,
+     "half_by_F2": 0.101,
+     "half_final": 0.151,
+     "has_preset_active": 0.801,
+     "mean_distinct": 0.82,
+     "rerolls_used": 4.91,
      "points_spent": 0.0
     },
     "dash_ghost": {
-     "formed_by_F1": 0.0,
-     "formed_by_F2": 0.008,
-     "formed_final": 0.012,
-     "half_by_F1": 0.045,
+     "formed_by_F1": 0.002,
+     "formed_by_F2": 0.007,
+     "formed_final": 0.013,
+     "half_by_F1": 0.059,
      "half_by_F2": 0.108,
-     "half_final": 0.171,
-     "has_preset_active": 0.669,
-     "mean_distinct": 0.98,
-     "rerolls_used": 4.9,
+     "half_final": 0.147,
+     "has_preset_active": 0.572,
+     "mean_distinct": 0.99,
+     "rerolls_used": 4.89,
      "points_spent": 0.0
     },
     "snowball": {
      "formed_by_F1": 0.0,
-     "formed_by_F2": 0.001,
+     "formed_by_F2": 0.0,
      "formed_final": 0.001,
-     "half_by_F1": 0.041,
-     "half_by_F2": 0.061,
-     "half_final": 0.08,
-     "has_preset_active": 0.748,
+     "half_by_F1": 0.035,
+     "half_by_F2": 0.055,
+     "half_final": 0.066,
+     "has_preset_active": 0.651,
      "mean_distinct": 0.11,
      "rerolls_used": 4.99,
      "points_spent": 0.0
@@ -437,148 +437,148 @@
     "berserk": {
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
-     "formed_final": 0.002,
-     "half_by_F1": 0.0,
-     "half_by_F2": 0.047,
-     "half_final": 0.082,
-     "has_preset_active": 0.825,
-     "mean_distinct": 1.27,
-     "rerolls_used": 4.89,
+     "formed_final": 0.0,
+     "half_by_F1": 0.015,
+     "half_by_F2": 0.04,
+     "half_final": 0.07,
+     "has_preset_active": 0.712,
+     "mean_distinct": 1.28,
+     "rerolls_used": 4.87,
      "points_spent": 0.0
     },
     "minefield": {
      "formed_by_F1": 0.0,
-     "formed_by_F2": 0.005,
-     "formed_final": 0.011,
-     "half_by_F1": 0.116,
-     "half_by_F2": 0.237,
-     "half_final": 0.387,
-     "has_preset_active": 0.808,
+     "formed_by_F2": 0.003,
+     "formed_final": 0.007,
+     "half_by_F1": 0.105,
+     "half_by_F2": 0.24,
+     "half_final": 0.311,
+     "has_preset_active": 0.653,
      "mean_distinct": 1.48,
-     "rerolls_used": 4.86,
+     "rerolls_used": 4.84,
      "points_spent": 0.0
     }
    },
    "target_shop6": {
     "skill_engine": {
-     "formed_by_F1": 0.001,
-     "formed_by_F2": 0.004,
-     "formed_final": 0.011,
-     "half_by_F1": 0.065,
-     "half_by_F2": 0.152,
-     "half_final": 0.283,
-     "has_preset_active": 0.799,
+     "formed_by_F1": 0.0,
+     "formed_by_F2": 0.003,
+     "formed_final": 0.005,
+     "half_by_F1": 0.051,
+     "half_by_F2": 0.137,
+     "half_final": 0.227,
+     "has_preset_active": 0.656,
      "mean_distinct": 1.18,
      "rerolls_used": 4.91,
-     "points_spent": 1.27
+     "points_spent": 1.21
     },
     "attack_speed": {
-     "formed_by_F1": 0.0,
-     "formed_by_F2": 0.014,
-     "formed_final": 0.063,
-     "half_by_F1": 0.185,
-     "half_by_F2": 0.366,
-     "half_final": 0.53,
-     "has_preset_active": 0.639,
-     "mean_distinct": 2.38,
-     "rerolls_used": 4.83,
-     "points_spent": 1.83
+     "formed_by_F1": 0.001,
+     "formed_by_F2": 0.027,
+     "formed_final": 0.065,
+     "half_by_F1": 0.183,
+     "half_by_F2": 0.363,
+     "half_final": 0.434,
+     "has_preset_active": 0.541,
+     "mean_distinct": 2.37,
+     "rerolls_used": 4.78,
+     "points_spent": 1.81
     },
     "lifesteal": {
      "formed_by_F1": 0.0,
-     "formed_by_F2": 0.005,
-     "formed_final": 0.017,
-     "half_by_F1": 0.066,
-     "half_by_F2": 0.263,
-     "half_final": 0.457,
-     "has_preset_active": 0.933,
-     "mean_distinct": 2.46,
-     "rerolls_used": 4.89,
-     "points_spent": 2.1
+     "formed_by_F2": 0.001,
+     "formed_final": 0.011,
+     "half_by_F1": 0.091,
+     "half_by_F2": 0.27,
+     "half_final": 0.417,
+     "has_preset_active": 0.841,
+     "mean_distinct": 2.48,
+     "rerolls_used": 4.86,
+     "points_spent": 2.15
     },
     "big_one": {
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
      "half_by_F1": 0.001,
-     "half_by_F2": 0.006,
-     "half_final": 0.021,
-     "has_preset_active": 0.336,
+     "half_by_F2": 0.005,
+     "half_final": 0.011,
+     "has_preset_active": 0.261,
      "mean_distinct": 0.43,
-     "rerolls_used": 4.98,
-     "points_spent": 0.58
+     "rerolls_used": 4.97,
+     "points_spent": 0.57
     },
     "hedgehog": {
-     "formed_by_F1": 0.012,
-     "formed_by_F2": 0.068,
-     "formed_final": 0.138,
-     "half_by_F1": 0.157,
-     "half_by_F2": 0.315,
-     "half_final": 0.489,
-     "has_preset_active": 0.812,
-     "mean_distinct": 1.69,
-     "rerolls_used": 4.87,
-     "points_spent": 1.58
+     "formed_by_F1": 0.023,
+     "formed_by_F2": 0.072,
+     "formed_final": 0.126,
+     "half_by_F1": 0.143,
+     "half_by_F2": 0.32,
+     "half_final": 0.443,
+     "has_preset_active": 0.72,
+     "mean_distinct": 1.7,
+     "rerolls_used": 4.88,
+     "points_spent": 1.6
     },
     "element_loop": {
      "formed_by_F1": 0.0,
-     "formed_by_F2": 0.001,
+     "formed_by_F2": 0.0,
      "formed_final": 0.001,
-     "half_by_F1": 0.104,
-     "half_by_F2": 0.227,
-     "half_final": 0.389,
-     "has_preset_active": 0.887,
-     "mean_distinct": 1.33,
+     "half_by_F1": 0.086,
+     "half_by_F2": 0.217,
+     "half_final": 0.324,
+     "has_preset_active": 0.771,
+     "mean_distinct": 1.32,
      "rerolls_used": 4.93,
-     "points_spent": 1.19
+     "points_spent": 1.14
     },
     "dash_ghost": {
-     "formed_by_F1": 0.006,
-     "formed_by_F2": 0.016,
-     "formed_final": 0.039,
-     "half_by_F1": 0.091,
-     "half_by_F2": 0.205,
-     "half_final": 0.321,
-     "has_preset_active": 0.646,
-     "mean_distinct": 1.41,
-     "rerolls_used": 4.87,
-     "points_spent": 1.11
+     "formed_by_F1": 0.008,
+     "formed_by_F2": 0.022,
+     "formed_final": 0.04,
+     "half_by_F1": 0.085,
+     "half_by_F2": 0.186,
+     "half_final": 0.281,
+     "has_preset_active": 0.562,
+     "mean_distinct": 1.46,
+     "rerolls_used": 4.85,
+     "points_spent": 1.14
     },
     "snowball": {
-     "formed_by_F1": 0.001,
+     "formed_by_F1": 0.0,
      "formed_by_F2": 0.002,
-     "formed_final": 0.005,
-     "half_by_F1": 0.062,
-     "half_by_F2": 0.103,
-     "half_final": 0.153,
-     "has_preset_active": 0.729,
+     "formed_final": 0.004,
+     "half_by_F1": 0.059,
+     "half_by_F2": 0.11,
+     "half_final": 0.139,
+     "has_preset_active": 0.664,
      "mean_distinct": 0.21,
-     "rerolls_used": 4.98,
-     "points_spent": 0.3
+     "rerolls_used": 4.99,
+     "points_spent": 0.28
     },
     "berserk": {
      "formed_by_F1": 0.0,
-     "formed_by_F2": 0.001,
-     "formed_final": 0.005,
-     "half_by_F1": 0.03,
-     "half_by_F2": 0.147,
-     "half_final": 0.291,
-     "has_preset_active": 0.817,
-     "mean_distinct": 2.07,
+     "formed_by_F2": 0.0,
+     "formed_final": 0.004,
+     "half_by_F1": 0.043,
+     "half_by_F2": 0.143,
+     "half_final": 0.245,
+     "has_preset_active": 0.728,
+     "mean_distinct": 2.05,
      "rerolls_used": 4.9,
-     "points_spent": 1.72
+     "points_spent": 1.79
     },
     "minefield": {
-     "formed_by_F1": 0.001,
+     "formed_by_F1": 0.005,
      "formed_by_F2": 0.029,
      "formed_final": 0.078,
-     "half_by_F1": 0.244,
-     "half_by_F2": 0.427,
-     "half_final": 0.649,
-     "has_preset_active": 0.797,
-     "mean_distinct": 2.32,
-     "rerolls_used": 4.84,
-     "points_spent": 1.92
+     "half_by_F1": 0.192,
+     "half_by_F2": 0.424,
+     "half_final": 0.528,
+     "has_preset_active": 0.665,
+     "mean_distinct": 2.33,
+     "rerolls_used": 4.81,
+     "points_spent": 1.82
     }
    },
    "random": {
@@ -587,10 +587,10 @@
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
      "half_by_F1": 0.0,
-     "half_by_F2": 0.001,
-     "half_final": 0.001,
-     "has_preset_active": 0.303,
-     "mean_distinct": 0.15,
+     "half_by_F2": 0.002,
+     "half_final": 0.002,
+     "has_preset_active": 0.315,
+     "mean_distinct": 0.16,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -600,8 +600,8 @@
      "formed_final": 0.0,
      "half_by_F1": 0.001,
      "half_by_F2": 0.001,
-     "half_final": 0.005,
-     "has_preset_active": 0.193,
+     "half_final": 0.004,
+     "has_preset_active": 0.201,
      "mean_distinct": 0.31,
      "rerolls_used": 0.0,
      "points_spent": 0.0
@@ -613,7 +613,7 @@
      "half_by_F1": 0.0,
      "half_by_F2": 0.0,
      "half_final": 0.002,
-     "has_preset_active": 0.439,
+     "has_preset_active": 0.42,
      "mean_distinct": 0.3,
      "rerolls_used": 0.0,
      "points_spent": 0.0
@@ -625,7 +625,7 @@
      "half_by_F1": 0.0,
      "half_by_F2": 0.0,
      "half_final": 0.0,
-     "has_preset_active": 0.093,
+     "has_preset_active": 0.101,
      "mean_distinct": 0.04,
      "rerolls_used": 0.0,
      "points_spent": 0.0
@@ -634,11 +634,11 @@
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
-     "half_by_F1": 0.0,
+     "half_by_F1": 0.001,
      "half_by_F2": 0.003,
-     "half_final": 0.003,
-     "has_preset_active": 0.333,
-     "mean_distinct": 0.21,
+     "half_final": 0.004,
+     "has_preset_active": 0.336,
+     "mean_distinct": 0.2,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -647,9 +647,9 @@
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
      "half_by_F1": 0.001,
-     "half_by_F2": 0.001,
-     "half_final": 0.002,
-     "has_preset_active": 0.378,
+     "half_by_F2": 0.003,
+     "half_final": 0.003,
+     "has_preset_active": 0.379,
      "mean_distinct": 0.15,
      "rerolls_used": 0.0,
      "points_spent": 0.0
@@ -661,7 +661,7 @@
      "half_by_F1": 0.0,
      "half_by_F2": 0.001,
      "half_final": 0.002,
-     "has_preset_active": 0.24,
+     "has_preset_active": 0.243,
      "mean_distinct": 0.19,
      "rerolls_used": 0.0,
      "points_spent": 0.0
@@ -671,9 +671,9 @@
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
      "half_by_F1": 0.003,
-     "half_by_F2": 0.005,
-     "half_final": 0.007,
-     "has_preset_active": 0.274,
+     "half_by_F2": 0.007,
+     "half_final": 0.008,
+     "has_preset_active": 0.29,
      "mean_distinct": 0.02,
      "rerolls_used": 0.0,
      "points_spent": 0.0
@@ -685,8 +685,8 @@
      "half_by_F1": 0.0,
      "half_by_F2": 0.0,
      "half_final": 0.0,
-     "has_preset_active": 0.305,
-     "mean_distinct": 0.24,
+     "has_preset_active": 0.311,
+     "mean_distinct": 0.25,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -694,372 +694,372 @@
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
-     "half_by_F1": 0.0,
-     "half_by_F2": 0.002,
-     "half_final": 0.005,
-     "has_preset_active": 0.284,
-     "mean_distinct": 0.28,
+     "half_by_F1": 0.001,
+     "half_by_F2": 0.003,
+     "half_final": 0.006,
+     "has_preset_active": 0.283,
+     "mean_distinct": 0.31,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     }
    },
    "pivot": {
-    "pivot_at_R1_half_final": 0.03,
-    "pivot_at_R2_half_final": 0.008,
-    "committed_half_final_mean": 0.17,
+    "pivot_at_R1_half_final": 0.022,
+    "pivot_at_R2_half_final": 0.004,
+    "committed_half_final_mean": 0.151,
     "random_half_final_mean": 0.003
    },
    "hunt": {
     "card_quick_hands|shop0": {
-     "by_F1": 0.253,
-     "by_F2": 0.371,
-     "final": 0.446
+     "by_F1": 0.292,
+     "by_F2": 0.378,
+     "final": 0.451
     },
     "card_quick_hands|shop6": {
-     "by_F1": 0.357,
-     "by_F2": 0.538,
-     "final": 0.651
+     "by_F1": 0.389,
+     "by_F2": 0.521,
+     "final": 0.635
     },
     "card_spiky_hide|shop0": {
-     "by_F1": 0.215,
-     "by_F2": 0.295,
-     "final": 0.359
+     "by_F1": 0.247,
+     "by_F2": 0.305,
+     "final": 0.365
     },
     "card_spiky_hide|shop6": {
-     "by_F1": 0.291,
-     "by_F2": 0.439,
-     "final": 0.531
+     "by_F1": 0.329,
+     "by_F2": 0.459,
+     "final": 0.564
     },
     "card_blood_price|shop0": {
-     "by_F1": 0.047,
-     "by_F2": 0.077,
-     "final": 0.099
+     "by_F1": 0.058,
+     "by_F2": 0.075,
+     "final": 0.095
     },
     "card_blood_price|shop6": {
-     "by_F1": 0.077,
-     "by_F2": 0.133,
+     "by_F1": 0.083,
+     "by_F2": 0.123,
      "final": 0.173
     },
     "card_skill_crit|shop0": {
-     "by_F1": 0.054,
-     "by_F2": 0.084,
-     "final": 0.105
+     "by_F1": 0.065,
+     "by_F2": 0.085,
+     "final": 0.107
     },
     "card_skill_crit|shop6": {
-     "by_F1": 0.078,
-     "by_F2": 0.133,
-     "final": 0.171
+     "by_F1": 0.085,
+     "by_F2": 0.137,
+     "final": 0.187
     },
     "card_held_shot|shop0": {
-     "by_F1": 0.019,
+     "by_F1": 0.02,
      "by_F2": 0.023,
-     "final": 0.029
+     "final": 0.028
     },
     "card_held_shot|shop6": {
-     "by_F1": 0.019,
-     "by_F2": 0.036,
-     "final": 0.05
+     "by_F1": 0.023,
+     "by_F2": 0.038,
+     "final": 0.045
     },
     "card_wave_after|shop0": {
-     "by_F1": 0.014,
-     "by_F2": 0.027,
-     "final": 0.031
+     "by_F1": 0.017,
+     "by_F2": 0.022,
+     "final": 0.029
     },
     "card_wave_after|shop6": {
-     "by_F1": 0.023,
-     "by_F2": 0.041,
-     "final": 0.058
+     "by_F1": 0.021,
+     "by_F2": 0.034,
+     "final": 0.053
     }
    },
    "drift": {
-    "p_hold_any_legendary": 0.037,
+    "p_hold_any_legendary": 0.04,
     "p_hold_2plus_legendary": 0.001,
-    "p_offer_shows_legendary": 0.0187,
-    "pick_entropy_bits": 5.97,
+    "p_offer_shows_legendary": 0.0175,
+    "pick_entropy_bits": 5.99,
     "pick_entropy_max_bits": 6.41,
     "cards_never_or_rarely_held_lt1pct": 7,
-    "mean_pairwise_jaccard": 0.053,
-    "vocab_boosted_share_of_pool_end": 0.618,
+    "mean_pairwise_jaccard": 0.054,
+    "vocab_boosted_share_of_pool_end": 0.619,
     "most_held": [
      [
       "card_spellblade_echo",
-      0.238
+      0.235
      ],
      [
       "card_hulking_presence",
-      0.19
+      0.185
      ],
      [
       "card_reactive_plating",
-      0.158
+      0.156
      ],
      [
       "card_skate_blade",
-      0.157
-     ],
-     [
-      "card_rogue_works",
-      0.14
+      0.148
      ],
      [
       "card_let_bullets_fly",
-      0.138
+      0.133
+     ],
+     [
+      "card_rogue_works",
+      0.131
+     ],
+     [
+      "card_brain_speed",
+      0.116
      ],
      [
       "card_dash_punch",
-      0.122
-     ],
-     [
-      "card_head_down",
-      0.113
+      0.114
      ]
     ]
    }
   },
-  "mid_L12": {
-   "card_offers": 8,
+  "native_L8": {
+   "card_offers": 7,
    "target_shop0": {
     "skill_engine": {
      "formed_by_F1": 0.001,
-     "formed_by_F2": 0.003,
+     "formed_by_F2": 0.005,
      "formed_final": 0.005,
-     "half_by_F1": 0.033,
-     "half_by_F2": 0.109,
-     "half_final": 0.167,
-     "has_preset_active": 0.789,
-     "mean_distinct": 0.93,
-     "rerolls_used": 4.99,
+     "half_by_F1": 0.029,
+     "half_by_F2": 0.093,
+     "half_final": 0.13,
+     "has_preset_active": 0.68,
+     "mean_distinct": 0.88,
+     "rerolls_used": 4.9,
      "points_spent": 0.0
     },
     "attack_speed": {
      "formed_by_F1": 0.0,
-     "formed_by_F2": 0.018,
-     "formed_final": 0.043,
-     "half_by_F1": 0.164,
-     "half_by_F2": 0.355,
-     "half_final": 0.443,
-     "has_preset_active": 0.64,
-     "mean_distinct": 1.99,
-     "rerolls_used": 4.95,
+     "formed_by_F2": 0.013,
+     "formed_final": 0.027,
+     "half_by_F1": 0.139,
+     "half_by_F2": 0.307,
+     "half_final": 0.365,
+     "has_preset_active": 0.559,
+     "mean_distinct": 1.89,
+     "rerolls_used": 4.83,
      "points_spent": 0.0
     },
     "lifesteal": {
      "formed_by_F1": 0.0,
-     "formed_by_F2": 0.002,
-     "formed_final": 0.005,
-     "half_by_F1": 0.044,
-     "half_by_F2": 0.183,
-     "half_final": 0.305,
-     "has_preset_active": 0.92,
-     "mean_distinct": 2.02,
-     "rerolls_used": 4.99,
+     "formed_by_F2": 0.001,
+     "formed_final": 0.001,
+     "half_by_F1": 0.033,
+     "half_by_F2": 0.174,
+     "half_final": 0.248,
+     "has_preset_active": 0.846,
+     "mean_distinct": 1.9,
+     "rerolls_used": 4.86,
      "points_spent": 0.0
     },
     "big_one": {
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
-     "half_by_F1": 0.002,
-     "half_by_F2": 0.007,
-     "half_final": 0.01,
-     "has_preset_active": 0.321,
-     "mean_distinct": 0.32,
-     "rerolls_used": 5.0,
+     "half_by_F1": 0.001,
+     "half_by_F2": 0.005,
+     "half_final": 0.005,
+     "has_preset_active": 0.245,
+     "mean_distinct": 0.29,
+     "rerolls_used": 4.98,
      "points_spent": 0.0
     },
     "hedgehog": {
-     "formed_by_F1": 0.007,
-     "formed_by_F2": 0.037,
-     "formed_final": 0.071,
-     "half_by_F1": 0.108,
-     "half_by_F2": 0.256,
-     "half_final": 0.347,
-     "has_preset_active": 0.819,
-     "mean_distinct": 1.36,
-     "rerolls_used": 4.97,
+     "formed_by_F1": 0.004,
+     "formed_by_F2": 0.027,
+     "formed_final": 0.051,
+     "half_by_F1": 0.083,
+     "half_by_F2": 0.233,
+     "half_final": 0.287,
+     "has_preset_active": 0.724,
+     "mean_distinct": 1.29,
+     "rerolls_used": 4.89,
      "points_spent": 0.0
     },
     "element_loop": {
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
-     "half_by_F1": 0.067,
-     "half_by_F2": 0.175,
-     "half_final": 0.25,
-     "has_preset_active": 0.885,
-     "mean_distinct": 1.01,
-     "rerolls_used": 5.0,
+     "half_by_F1": 0.053,
+     "half_by_F2": 0.163,
+     "half_final": 0.204,
+     "has_preset_active": 0.785,
+     "mean_distinct": 0.96,
+     "rerolls_used": 4.94,
      "points_spent": 0.0
     },
     "dash_ghost": {
-     "formed_by_F1": 0.005,
-     "formed_by_F2": 0.02,
-     "formed_final": 0.035,
-     "half_by_F1": 0.075,
-     "half_by_F2": 0.183,
-     "half_final": 0.247,
-     "has_preset_active": 0.671,
-     "mean_distinct": 1.25,
-     "rerolls_used": 4.95,
+     "formed_by_F1": 0.004,
+     "formed_by_F2": 0.013,
+     "formed_final": 0.019,
+     "half_by_F1": 0.061,
+     "half_by_F2": 0.172,
+     "half_final": 0.213,
+     "has_preset_active": 0.591,
+     "mean_distinct": 1.19,
+     "rerolls_used": 4.9,
      "points_spent": 0.0
     },
     "snowball": {
      "formed_by_F1": 0.001,
-     "formed_by_F2": 0.002,
-     "formed_final": 0.004,
-     "half_by_F1": 0.045,
-     "half_by_F2": 0.08,
-     "half_final": 0.103,
-     "has_preset_active": 0.737,
-     "mean_distinct": 0.15,
-     "rerolls_used": 5.0,
+     "formed_by_F2": 0.001,
+     "formed_final": 0.001,
+     "half_by_F1": 0.037,
+     "half_by_F2": 0.068,
+     "half_final": 0.083,
+     "has_preset_active": 0.641,
+     "mean_distinct": 0.13,
+     "rerolls_used": 4.98,
      "points_spent": 0.0
     },
     "berserk": {
      "formed_by_F1": 0.0,
-     "formed_by_F2": 0.001,
-     "formed_final": 0.002,
-     "half_by_F1": 0.019,
-     "half_by_F2": 0.085,
-     "half_final": 0.145,
-     "has_preset_active": 0.803,
-     "mean_distinct": 1.6,
-     "rerolls_used": 4.99,
+     "formed_by_F2": 0.0,
+     "formed_final": 0.001,
+     "half_by_F1": 0.014,
+     "half_by_F2": 0.074,
+     "half_final": 0.109,
+     "has_preset_active": 0.701,
+     "mean_distinct": 1.52,
+     "rerolls_used": 4.9,
      "points_spent": 0.0
     },
     "minefield": {
      "formed_by_F1": 0.0,
-     "formed_by_F2": 0.016,
-     "formed_final": 0.031,
-     "half_by_F1": 0.167,
-     "half_by_F2": 0.389,
-     "half_final": 0.491,
-     "has_preset_active": 0.803,
-     "mean_distinct": 1.8,
-     "rerolls_used": 4.96,
+     "formed_by_F2": 0.017,
+     "formed_final": 0.025,
+     "half_by_F1": 0.116,
+     "half_by_F2": 0.317,
+     "half_final": 0.377,
+     "has_preset_active": 0.655,
+     "mean_distinct": 1.69,
+     "rerolls_used": 4.86,
      "points_spent": 0.0
     }
    },
    "target_shop6": {
     "skill_engine": {
-     "formed_by_F1": 0.002,
+     "formed_by_F1": 0.001,
      "formed_by_F2": 0.007,
-     "formed_final": 0.017,
-     "half_by_F1": 0.075,
-     "half_by_F2": 0.213,
-     "half_final": 0.319,
-     "has_preset_active": 0.78,
-     "mean_distinct": 1.31,
-     "rerolls_used": 4.99,
-     "points_spent": 1.21
+     "formed_final": 0.014,
+     "half_by_F1": 0.052,
+     "half_by_F2": 0.192,
+     "half_final": 0.275,
+     "has_preset_active": 0.67,
+     "mean_distinct": 1.27,
+     "rerolls_used": 4.91,
+     "points_spent": 1.22
     },
     "attack_speed": {
-     "formed_by_F1": 0.007,
-     "formed_by_F2": 0.043,
-     "formed_final": 0.105,
-     "half_by_F1": 0.237,
-     "half_by_F2": 0.487,
-     "half_final": 0.568,
-     "has_preset_active": 0.662,
-     "mean_distinct": 2.59,
-     "rerolls_used": 4.9,
+     "formed_by_F1": 0.003,
+     "formed_by_F2": 0.035,
+     "formed_final": 0.073,
+     "half_by_F1": 0.199,
+     "half_by_F2": 0.414,
+     "half_final": 0.483,
+     "has_preset_active": 0.552,
+     "mean_distinct": 2.52,
+     "rerolls_used": 4.82,
      "points_spent": 1.61
     },
     "lifesteal": {
      "formed_by_F1": 0.0,
-     "formed_by_F2": 0.007,
-     "formed_final": 0.025,
-     "half_by_F1": 0.106,
-     "half_by_F2": 0.353,
-     "half_final": 0.533,
-     "has_preset_active": 0.91,
-     "mean_distinct": 2.73,
-     "rerolls_used": 4.99,
-     "points_spent": 1.87
+     "formed_by_F2": 0.003,
+     "formed_final": 0.015,
+     "half_by_F1": 0.092,
+     "half_by_F2": 0.341,
+     "half_final": 0.493,
+     "has_preset_active": 0.841,
+     "mean_distinct": 2.67,
+     "rerolls_used": 4.88,
+     "points_spent": 1.91
     },
     "big_one": {
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
-     "half_by_F1": 0.003,
-     "half_by_F2": 0.011,
-     "half_final": 0.019,
-     "has_preset_active": 0.329,
-     "mean_distinct": 0.48,
-     "rerolls_used": 5.0,
-     "points_spent": 0.63
+     "half_by_F1": 0.004,
+     "half_by_F2": 0.013,
+     "half_final": 0.017,
+     "has_preset_active": 0.246,
+     "mean_distinct": 0.46,
+     "rerolls_used": 4.98,
+     "points_spent": 0.61
     },
     "hedgehog": {
-     "formed_by_F1": 0.022,
-     "formed_by_F2": 0.102,
-     "formed_final": 0.184,
-     "half_by_F1": 0.178,
-     "half_by_F2": 0.389,
-     "half_final": 0.515,
-     "has_preset_active": 0.804,
-     "mean_distinct": 1.8,
-     "rerolls_used": 4.94,
-     "points_spent": 1.46
+     "formed_by_F1": 0.02,
+     "formed_by_F2": 0.095,
+     "formed_final": 0.149,
+     "half_by_F1": 0.133,
+     "half_by_F2": 0.349,
+     "half_final": 0.444,
+     "has_preset_active": 0.707,
+     "mean_distinct": 1.78,
+     "rerolls_used": 4.84,
+     "points_spent": 1.54
     },
     "element_loop": {
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.001,
-     "formed_final": 0.003,
-     "half_by_F1": 0.124,
-     "half_by_F2": 0.315,
-     "half_final": 0.428,
-     "has_preset_active": 0.89,
-     "mean_distinct": 1.43,
-     "rerolls_used": 5.0,
-     "points_spent": 1.06
+     "formed_final": 0.004,
+     "half_by_F1": 0.1,
+     "half_by_F2": 0.274,
+     "half_final": 0.369,
+     "has_preset_active": 0.788,
+     "mean_distinct": 1.41,
+     "rerolls_used": 4.94,
+     "points_spent": 1.11
     },
     "dash_ghost": {
      "formed_by_F1": 0.009,
-     "formed_by_F2": 0.049,
-     "formed_final": 0.075,
-     "half_by_F1": 0.121,
-     "half_by_F2": 0.269,
-     "half_final": 0.376,
-     "has_preset_active": 0.666,
-     "mean_distinct": 1.59,
-     "rerolls_used": 4.91,
-     "points_spent": 1.02
+     "formed_by_F2": 0.029,
+     "formed_final": 0.055,
+     "half_by_F1": 0.091,
+     "half_by_F2": 0.221,
+     "half_final": 0.304,
+     "has_preset_active": 0.583,
+     "mean_distinct": 1.52,
+     "rerolls_used": 4.86,
+     "points_spent": 0.99
     },
     "snowball": {
-     "formed_by_F1": 0.001,
-     "formed_by_F2": 0.006,
-     "formed_final": 0.01,
-     "half_by_F1": 0.066,
-     "half_by_F2": 0.131,
-     "half_final": 0.173,
-     "has_preset_active": 0.764,
-     "mean_distinct": 0.24,
+     "formed_by_F1": 0.0,
+     "formed_by_F2": 0.003,
+     "formed_final": 0.005,
+     "half_by_F1": 0.047,
+     "half_by_F2": 0.101,
+     "half_final": 0.131,
+     "has_preset_active": 0.645,
+     "mean_distinct": 0.21,
      "rerolls_used": 4.99,
-     "points_spent": 0.3
+     "points_spent": 0.25
     },
     "berserk": {
-     "formed_by_F1": 0.001,
-     "formed_by_F2": 0.005,
-     "formed_final": 0.009,
-     "half_by_F1": 0.048,
-     "half_by_F2": 0.199,
-     "half_final": 0.343,
-     "has_preset_active": 0.809,
-     "mean_distinct": 2.28,
-     "rerolls_used": 4.98,
-     "points_spent": 1.67
+     "formed_by_F1": 0.0,
+     "formed_by_F2": 0.001,
+     "formed_final": 0.005,
+     "half_by_F1": 0.039,
+     "half_by_F2": 0.165,
+     "half_final": 0.281,
+     "has_preset_active": 0.711,
+     "mean_distinct": 2.21,
+     "rerolls_used": 4.9,
+     "points_spent": 1.7
     },
     "minefield": {
-     "formed_by_F1": 0.007,
-     "formed_by_F2": 0.055,
-     "formed_final": 0.145,
-     "half_by_F1": 0.292,
-     "half_by_F2": 0.592,
-     "half_final": 0.698,
-     "has_preset_active": 0.802,
-     "mean_distinct": 2.56,
-     "rerolls_used": 4.89,
-     "points_spent": 1.74
+     "formed_by_F1": 0.006,
+     "formed_by_F2": 0.049,
+     "formed_final": 0.091,
+     "half_by_F1": 0.197,
+     "half_by_F2": 0.484,
+     "half_final": 0.571,
+     "has_preset_active": 0.675,
+     "mean_distinct": 2.45,
+     "rerolls_used": 4.81,
+     "points_spent": 1.75
     }
    },
    "random": {
@@ -1069,9 +1069,9 @@
      "formed_final": 0.0,
      "half_by_F1": 0.0,
      "half_by_F2": 0.003,
-     "half_final": 0.003,
+     "half_final": 0.004,
      "has_preset_active": 0.297,
-     "mean_distinct": 0.26,
+     "mean_distinct": 0.22,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -1079,11 +1079,11 @@
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
-     "half_by_F1": 0.002,
-     "half_by_F2": 0.004,
-     "half_final": 0.013,
+     "half_by_F1": 0.001,
+     "half_by_F2": 0.007,
+     "half_final": 0.009,
      "has_preset_active": 0.221,
-     "mean_distinct": 0.5,
+     "mean_distinct": 0.43,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -1092,10 +1092,10 @@
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
      "half_by_F1": 0.001,
-     "half_by_F2": 0.002,
-     "half_final": 0.002,
+     "half_by_F2": 0.001,
+     "half_final": 0.003,
      "has_preset_active": 0.432,
-     "mean_distinct": 0.45,
+     "mean_distinct": 0.4,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -1107,7 +1107,7 @@
      "half_by_F2": 0.0,
      "half_final": 0.0,
      "has_preset_active": 0.073,
-     "mean_distinct": 0.07,
+     "mean_distinct": 0.06,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -1116,10 +1116,10 @@
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
      "half_by_F1": 0.001,
-     "half_by_F2": 0.007,
-     "half_final": 0.009,
+     "half_by_F2": 0.006,
+     "half_final": 0.008,
      "has_preset_active": 0.325,
-     "mean_distinct": 0.31,
+     "mean_distinct": 0.28,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -1129,9 +1129,9 @@
      "formed_final": 0.0,
      "half_by_F1": 0.001,
      "half_by_F2": 0.007,
-     "half_final": 0.01,
+     "half_final": 0.008,
      "has_preset_active": 0.366,
-     "mean_distinct": 0.25,
+     "mean_distinct": 0.23,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -1140,10 +1140,10 @@
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
      "half_by_F1": 0.0,
-     "half_by_F2": 0.003,
-     "half_final": 0.006,
+     "half_by_F2": 0.004,
+     "half_final": 0.005,
      "has_preset_active": 0.226,
-     "mean_distinct": 0.29,
+     "mean_distinct": 0.26,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -1151,11 +1151,11 @@
      "formed_by_F1": 0.0,
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
-     "half_by_F1": 0.005,
-     "half_by_F2": 0.009,
-     "half_final": 0.011,
+     "half_by_F1": 0.004,
+     "half_by_F2": 0.008,
+     "half_final": 0.009,
      "has_preset_active": 0.269,
-     "mean_distinct": 0.04,
+     "mean_distinct": 0.03,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -1164,10 +1164,10 @@
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
      "half_by_F1": 0.0,
-     "half_by_F2": 0.0,
+     "half_by_F2": 0.001,
      "half_final": 0.001,
      "has_preset_active": 0.331,
-     "mean_distinct": 0.4,
+     "mean_distinct": 0.34,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     },
@@ -1176,128 +1176,128 @@
      "formed_by_F2": 0.0,
      "formed_final": 0.0,
      "half_by_F1": 0.001,
-     "half_by_F2": 0.007,
-     "half_final": 0.017,
+     "half_by_F2": 0.011,
+     "half_final": 0.014,
      "has_preset_active": 0.286,
-     "mean_distinct": 0.42,
+     "mean_distinct": 0.37,
      "rerolls_used": 0.0,
      "points_spent": 0.0
     }
    },
    "pivot": {
-    "pivot_at_R1_half_final": 0.062,
-    "pivot_at_R2_half_final": 0.013,
-    "committed_half_final_mean": 0.251,
-    "random_half_final_mean": 0.007
+    "pivot_at_R1_half_final": 0.05,
+    "pivot_at_R2_half_final": 0.008,
+    "committed_half_final_mean": 0.202,
+    "random_half_final_mean": 0.006
    },
    "hunt": {
     "card_quick_hands|shop0": {
      "by_F1": 0.279,
-     "by_F2": 0.439,
-     "final": 0.534
+     "by_F2": 0.444,
+     "final": 0.508
     },
     "card_quick_hands|shop6": {
-     "by_F1": 0.377,
-     "by_F2": 0.583,
-     "final": 0.701
+     "by_F1": 0.373,
+     "by_F2": 0.572,
+     "final": 0.663
     },
     "card_spiky_hide|shop0": {
      "by_F1": 0.238,
-     "by_F2": 0.356,
-     "final": 0.43
+     "by_F2": 0.351,
+     "final": 0.404
     },
     "card_spiky_hide|shop6": {
-     "by_F1": 0.317,
-     "by_F2": 0.483,
-     "final": 0.597
+     "by_F1": 0.307,
+     "by_F2": 0.479,
+     "final": 0.577
     },
     "card_blood_price|shop0": {
      "by_F1": 0.071,
-     "by_F2": 0.11,
-     "final": 0.141
+     "by_F2": 0.104,
+     "final": 0.121
     },
     "card_blood_price|shop6": {
-     "by_F1": 0.093,
-     "by_F2": 0.159,
-     "final": 0.218
+     "by_F1": 0.087,
+     "by_F2": 0.152,
+     "final": 0.201
     },
     "card_skill_crit|shop0": {
      "by_F1": 0.058,
      "by_F2": 0.095,
-     "final": 0.117
+     "final": 0.113
     },
     "card_skill_crit|shop6": {
-     "by_F1": 0.097,
-     "by_F2": 0.164,
-     "final": 0.216
+     "by_F1": 0.084,
+     "by_F2": 0.145,
+     "final": 0.193
     },
     "card_held_shot|shop0": {
      "by_F1": 0.009,
-     "by_F2": 0.018,
-     "final": 0.031
+     "by_F2": 0.015,
+     "final": 0.02
     },
     "card_held_shot|shop6": {
-     "by_F1": 0.019,
-     "by_F2": 0.032,
-     "final": 0.047
+     "by_F1": 0.021,
+     "by_F2": 0.03,
+     "final": 0.041
     },
     "card_wave_after|shop0": {
      "by_F1": 0.012,
      "by_F2": 0.023,
-     "final": 0.033
+     "final": 0.029
     },
     "card_wave_after|shop6": {
-     "by_F1": 0.023,
-     "by_F2": 0.04,
-     "final": 0.057
+     "by_F1": 0.028,
+     "by_F2": 0.043,
+     "final": 0.061
     }
    },
    "drift": {
-    "p_hold_any_legendary": 0.053,
-    "p_hold_2plus_legendary": 0.002,
-    "p_offer_shows_legendary": 0.0193,
-    "pick_entropy_bits": 5.96,
+    "p_hold_any_legendary": 0.047,
+    "p_hold_2plus_legendary": 0.001,
+    "p_offer_shows_legendary": 0.018,
+    "pick_entropy_bits": 5.95,
     "pick_entropy_max_bits": 6.41,
-    "cards_never_or_rarely_held_lt1pct": 5,
-    "mean_pairwise_jaccard": 0.078,
-    "vocab_boosted_share_of_pool_end": 0.682,
+    "cards_never_or_rarely_held_lt1pct": 7,
+    "mean_pairwise_jaccard": 0.067,
+    "vocab_boosted_share_of_pool_end": 0.662,
     "most_held": [
      [
       "card_spellblade_echo",
-      0.347
+      0.325
      ],
      [
       "card_hulking_presence",
-      0.276
-     ],
-     [
-      "card_reactive_plating",
-      0.24
+      0.248
      ],
      [
       "card_skate_blade",
-      0.239
+      0.22
+     ],
+     [
+      "card_reactive_plating",
+      0.212
      ],
      [
       "card_let_bullets_fly",
-      0.219
+      0.193
      ],
      [
       "card_rogue_works",
-      0.204
+      0.191
      ],
      [
       "card_brain_speed",
-      0.199
+      0.178
      ],
      [
-      "card_burn_guard",
-      0.175
+      "card_eagle_stance",
+      0.153
      ]
     ]
    }
   },
-  "high_L15": {
+  "leader_L15": {
    "card_offers": 14,
    "target_shop0": {
     "skill_engine": {
@@ -1780,9 +1780,9 @@
   }
  },
  "lobby8_mixed": {
-  "p_two_players_share_a_legendary": 0.052,
-  "mean_cards_held_by_2plus_players": 11.9,
-  "mean_distinct_cards_in_lobby": 36.1,
-  "mean_players_with_a_legendary": 1.32
+  "p_two_players_share_a_legendary": 0.056,
+  "mean_cards_held_by_2plus_players": 11.0,
+  "mean_distinct_cards_in_lobby": 34.8,
+  "mean_players_with_a_legendary": 1.3
  }
 }

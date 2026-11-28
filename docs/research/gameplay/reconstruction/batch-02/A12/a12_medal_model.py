@@ -10,6 +10,7 @@ Per-profile exposure counts (camp last hits, events, kills) are ASSUMPTIONS unti
 from __future__ import annotations
 
 import json
+import math
 import random
 from collections import Counter
 from pathlib import Path
@@ -30,53 +31,77 @@ EVERY = P["CARDS.OfferEveryLevels"]
 LOBBY_CAMP = {"Low": 162, "High": 60, "Elite": 12, "Ancient": 6}
 LOBBY_EVENTS = 6 + 4 + 2 + 1 + 1  # airdrops, lockers, flags, arena, peddler
 
-PROFILES = {  # final level, share of camp last hits in an 8-player lobby, events won, contender kills, boss
-    "low_L9": dict(level=9, camp_share=1 / 12, events=1, kills=1, boss=False),
-    "mid_L12": dict(level=12, camp_share=1 / 8, events=2, kills=2, boss=False),
-    "high_L15": dict(level=15, camp_share=1 / 4, events=5, kills=5, boss=True),
+# Calibrated on B02-S6 native logs (63 AI x match, REVIEW/draft_stats.json): medals 1.24 committed (contender kill 0.87,
+# airdrop 0.25, camp 0.06, flag 0.03, peddler 0.02) + 0.35 level-up (LD_MEDAL_PREPARE); camp last hits per contender
+# Low 27.8, High 3.6, Elite 0.11; Boss kill 0.13; final level median 8. "native" reproduces that mean; "leader" (L15, the
+# contender who also takes the Boss) is an assumption.
+PROFILES = {
+    "native_L8": dict(level=8, kills=3.5, events=1.3, camp={"High": 3.6, "Elite": 0.11, "Ancient": 0.0}),
+    "leader_L15": dict(level=15, kills=8.0, events=4.0, camp={"High": 10.0, "Elite": 1.0, "Ancient": 0.5}),
 }
 
 
-def trials_of(profile):
-    lv = [l for l in range(2, profile["level"] + 1) if l % EVERY]
-    rolls = [LEVEL] * len(lv) + [EVENT] * profile["events"] + [KILL] * profile["kills"]
-    for tier, n in LOBBY_CAMP.items():
-        rolls += [CAMP[tier]] * round(n * profile["camp_share"])
-    return rolls
+def poisson(rng, lam):
+    k, p, l = 0, rng.random(), math.exp(-lam)
+    while p > l:
+        k += 1
+        p *= rng.random()
+    return k
 
 
-def simulate(profile, shop, n=200000, seed=7):
-    rng = random.Random(seed)
-    rolls = trials_of(profile)
-    count, t2, t3 = Counter(), 0, 0
-    for _ in range(n):
-        colours = Counter()
-        for p in rolls:
-            if rng.random() < p:
-                colours[rng.randrange(5)] += 1
-        if shop:
+def one_match(rng, prof, shop, boss, planned):
+    colours = Counter()
+    rolls = [LEVEL] * len([l for l in range(2, prof["level"] + 1) if l % EVERY])
+    rolls += [KILL] * poisson(rng, prof["kills"]) + [EVENT] * poisson(rng, prof["events"])
+    for tier, n in prof["camp"].items():
+        rolls += [CAMP[tier]] * poisson(rng, n)
+    for p in rolls:
+        if rng.random() < p:
             colours[rng.randrange(5)] += 1
-        if profile["boss"]:  # the Boss pick completes the leading colour
-            lead = max(range(5), key=lambda c: colours[c])
-            colours[lead] += 1
-        total = sum(colours.values())
-        count[min(total, 8)] += 1
-        best = max(colours.values(), default=0)
+    if shop == "random":
+        colours[rng.randrange(5)] += 1
+    def lead(options=range(5)):
+        if planned and 0 in options:
+            return 0
+        return max(options, key=lambda c: (colours[c], -c))
+    if boss == "directed":
+        colours[lead()] += 1
+    elif boss == "pick3":
+        colours[lead(rng.sample(range(5), 3))] += 1
+    elif boss == "random":
+        colours[rng.randrange(5)] += 1
+    if shop == "directed":
+        colours[lead()] += 1
+    return colours
+
+
+def simulate(prof, shop, boss, n=200000, seed=7):
+    rng = random.Random(seed)
+    count, t2, t3, want3 = Counter(), 0, 0, 0
+    for _ in range(n):
+        c = one_match(rng, prof, shop, boss, False)
+        count[min(sum(c.values()), 12)] += 1
+        best = max(c.values(), default=0)
         t2 += best >= 2
         t3 += best >= 3
-    return {"expected_medals": round(sum(rolls) + shop + profile["boss"], 2),
+        want3 += one_match(rng, prof, shop, boss, True)[0] >= 3  # a colour fixed before the match (the build's element)
+    return {"mean": round(sum(k * v for k, v in count.items()) / n, 2),
             "count_dist": {k: round(v / n, 3) for k, v in sorted(count.items())},
-            "p_tier2_any_colour": round(t2 / n, 3), "p_tier3_any_colour": round(t3 / n, 3)}
+            "p_tier2_any": round(t2 / n, 3), "p_tier3_any": round(t3 / n, 3), "p_tier3_planned_colour": round(want3 / n, 3)}
 
 
 def main():
     out = {"lobby_expected_per_match": {
-        "camp": round(sum(LOBBY_CAMP[t] * CAMP[t] for t in CAMP), 2),
-        "events": round(LOBBY_EVENTS * EVENT, 2), "boss_pick": 1}}
+        "camp": round(sum(LOBBY_CAMP[t] * CAMP[t] for t in CAMP), 2), "events": round(LOBBY_EVENTS * EVENT, 2)}}
     for name, prof in PROFILES.items():
-        out[name] = {"no_shop": simulate(prof, 0), "shop_buy": simulate(prof, 1)}
+        out[name] = {}
+        for shop in ("none", "random", "directed"):
+            for boss in ("none", "directed", "pick3", "random"):
+                out[name][f"shop_{shop}|boss_{boss}"] = simulate(prof, shop, boss)
     (HERE / "a12_medals.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
-    print(json.dumps(out, indent=1))
+    for name in PROFILES:
+        for k, v in out[name].items():
+            print(name, k, v["mean"], v["p_tier2_any"], v["p_tier3_any"], v["p_tier3_planned_colour"])
 
 
 if __name__ == "__main__":
