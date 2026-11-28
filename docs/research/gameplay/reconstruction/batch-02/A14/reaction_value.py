@@ -54,6 +54,9 @@ def main():
             ad = ad_base + ad_lvl * (level - 1) + ad_pts * ad_per
             ap = ap_pts * ap_per
             r = r_base + r_lvl * (level - 1) + r_ap * ap
+            # Candidate: adaptive R (like adaptive skills): 0.25 x max(AP, 1.4 x bonus AD).
+            bonus_ad = ad_pts * ad_per
+            r_adaptive = r_base + r_lvl * (level - 1) + r_ap * max(ap, 1.4 * bonus_ad)
             basic = ad * sum(combo) / len(combo) * mitig
             skill = (hose_base * g * rank_base + hose_ap * rank_ratio * ap) * mitig
             r_hit = r * mitig
@@ -67,6 +70,7 @@ def main():
                 "basic_hit_after_armor": round(basic, 1), "S09_hit_after_MR": round(skill, 1),
                 "R_over_basic": round(r_hit / basic, 2), "R_over_S09": round(r_hit / skill, 2),
                 "body_medal3_extra_vs_basic_pct": round(100 * medal3_per_hit / basic, 0),
+                "R_adaptive_over_basic": round(r_adaptive * mitig / basic, 2),
             })
     OUT.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     header = list(rows[0].keys())

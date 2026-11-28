@@ -11,7 +11,8 @@
   "S09_hit_after_MR": 46.6,
   "R_over_basic": 0.39,
   "R_over_S09": 0.55,
-  "body_medal3_extra_vs_basic_pct": 44.0
+  "body_medal3_extra_vs_basic_pct": 44.0,
+  "R_adaptive_over_basic": 0.41
  },
  {
   "level": 1,
@@ -25,7 +26,8 @@
   "S09_hit_after_MR": 49.4,
   "R_over_basic": 0.44,
   "R_over_S09": 0.54,
-  "body_medal3_extra_vs_basic_pct": 49.0
+  "body_medal3_extra_vs_basic_pct": 49.0,
+  "R_adaptive_over_basic": 0.44
  },
  {
   "level": 8,
@@ -39,7 +41,8 @@
   "S09_hit_after_MR": 72.0,
   "R_over_basic": 0.42,
   "R_over_S09": 0.61,
-  "body_medal3_extra_vs_basic_pct": 47.0
+  "body_medal3_extra_vs_basic_pct": 47.0,
+  "R_adaptive_over_basic": 0.52
  },
  {
   "level": 8,
@@ -53,7 +56,8 @@
   "S09_hit_after_MR": 109.5,
   "R_over_basic": 0.8,
   "R_over_S09": 0.53,
-  "body_medal3_extra_vs_basic_pct": 90.0
+  "body_medal3_extra_vs_basic_pct": 90.0,
+  "R_adaptive_over_basic": 0.8
  },
  {
   "level": 16,
@@ -67,7 +71,8 @@
   "S09_hit_after_MR": 101.1,
   "R_over_basic": 0.43,
   "R_over_S09": 0.6,
-  "body_medal3_extra_vs_basic_pct": 49.0
+  "body_medal3_extra_vs_basic_pct": 49.0,
+  "R_adaptive_over_basic": 0.57
  },
  {
   "level": 16,
@@ -81,6 +86,7 @@
   "S09_hit_after_MR": 181.4,
   "R_over_basic": 1.03,
   "R_over_S09": 0.47,
-  "body_medal3_extra_vs_basic_pct": 116.0
+  "body_medal3_extra_vs_basic_pct": 116.0,
+  "R_adaptive_over_basic": 1.03
  }
 ]
