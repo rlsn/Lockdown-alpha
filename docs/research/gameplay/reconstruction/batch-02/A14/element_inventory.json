@@ -1,0 +1,799 @@
+{
+ "summary": {
+  "abilities": 24,
+  "native_element_abilities": [
+   "active_seethe",
+   "active_quick_meeting",
+   "active_hose_down",
+   "active_zap",
+   "active_cola_shake",
+   "active_stale_takeout"
+  ],
+  "opening_native_element_abilities": [
+   "active_seethe",
+   "active_quick_meeting",
+   "active_hose_down",
+   "active_zap",
+   "active_cola_shake"
+  ],
+  "element_free_abilities_with_element_branch": {
+   "active_elbow": {
+    "3A2": {
+     "elements": [
+      "water"
+     ],
+     "grounds": []
+    }
+   },
+   "active_pants_down": {
+    "3A2": {
+     "elements": [
+      "shock"
+     ],
+     "grounds": []
+    }
+   },
+   "active_crotch_grab": {
+    "3A2": {
+     "elements": [
+      "shock"
+     ],
+     "grounds": []
+    }
+   },
+   "active_snark_bolt": {
+    "3A2": {
+     "elements": [
+      "water"
+     ],
+     "grounds": []
+    },
+    "3B1": {
+     "elements": [
+      "shock"
+     ],
+     "grounds": []
+    }
+   },
+   "active_calculus_drop": {
+    "3A2": {
+     "elements": [
+      "shock"
+     ],
+     "grounds": []
+    }
+   },
+   "active_flyer_trap": {
+    "3A2": {
+     "elements": [
+      "water"
+     ],
+     "grounds": []
+    }
+   },
+   "active_desk_fan": {
+    "3A2": {
+     "elements": [
+      "last_applied"
+     ],
+     "grounds": []
+    }
+   },
+   "active_school_bag": {
+    "3A2": {
+     "elements": [
+      "chill"
+     ],
+     "grounds": []
+    },
+    "3B2": {
+     "elements": [],
+     "grounds": [
+      "fire"
+     ]
+    }
+   },
+   "active_cordon_tape": {
+    "3A2": {
+     "elements": [
+      "shock"
+     ],
+     "grounds": []
+    }
+   }
+  },
+  "abilities_without_any_element_path": [
+   "active_unplug",
+   "active_bail_out",
+   "active_not_mad",
+   "active_stare_down",
+   "active_triple_combo",
+   "active_open_mic",
+   "active_charged_ram",
+   "active_brace",
+   "active_flurry_rush"
+  ],
+  "ground_sources": {
+   "active_quick_meeting": {
+    "base": [
+     "zone",
+     "zone_burn"
+    ]
+   },
+   "active_cola_shake": {
+    "base": [
+     "channel_cone"
+    ],
+    "2A": [
+     "ice"
+    ]
+   },
+   "active_stale_takeout": {
+    "base": [
+     "miasma"
+    ]
+   },
+   "active_school_bag": {
+    "base": [],
+    "3B2": [
+     "fire"
+    ]
+   }
+  },
+  "element_related_cards": 21,
+  "medals": [
+   "medal_fire",
+   "medal_water",
+   "medal_electric",
+   "medal_chill",
+   "medal_rot"
+  ]
+ },
+ "abilities": [
+  {
+   "id": "active_elbow",
+   "native_element": "none",
+   "hit_type": "targeted",
+   "opening": true,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {
+    "3A2": {
+     "elements": [
+      "water"
+     ],
+     "grounds": []
+    }
+   }
+  },
+  {
+   "id": "active_pants_down",
+   "native_element": "none",
+   "hit_type": "area",
+   "opening": true,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {
+    "3A2": {
+     "elements": [
+      "shock"
+     ],
+     "grounds": []
+    }
+   }
+  },
+  {
+   "id": "active_crotch_grab",
+   "native_element": "none",
+   "hit_type": "dash",
+   "opening": false,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {
+    "3A2": {
+     "elements": [
+      "shock"
+     ],
+     "grounds": []
+    }
+   }
+  },
+  {
+   "id": "active_unplug",
+   "native_element": "none",
+   "hit_type": "area",
+   "opening": false,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {}
+  },
+  {
+   "id": "active_snark_bolt",
+   "native_element": "none",
+   "hit_type": "projectile",
+   "opening": true,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {
+    "3A2": {
+     "elements": [
+      "water"
+     ],
+     "grounds": []
+    },
+    "3B1": {
+     "elements": [
+      "shock"
+     ],
+     "grounds": []
+    }
+   }
+  },
+  {
+   "id": "active_seethe",
+   "native_element": "fire",
+   "hit_type": "area",
+   "opening": true,
+   "base_elements": [
+    "fire"
+   ],
+   "base_grounds": [],
+   "branches": {}
+  },
+  {
+   "id": "active_quick_meeting",
+   "native_element": "fire",
+   "hit_type": "area",
+   "opening": true,
+   "base_elements": [],
+   "base_grounds": [
+    "zone",
+    "zone_burn"
+   ],
+   "branches": {
+    "2B": {
+     "elements": [
+      "fire"
+     ],
+     "grounds": []
+    }
+   }
+  },
+  {
+   "id": "active_bail_out",
+   "native_element": "none",
+   "hit_type": "dash",
+   "opening": true,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {}
+  },
+  {
+   "id": "active_not_mad",
+   "native_element": "none",
+   "hit_type": "self",
+   "opening": true,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {}
+  },
+  {
+   "id": "active_stare_down",
+   "native_element": "none",
+   "hit_type": "area",
+   "opening": false,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {}
+  },
+  {
+   "id": "active_triple_combo",
+   "native_element": "none",
+   "hit_type": "self",
+   "opening": true,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {}
+  },
+  {
+   "id": "active_calculus_drop",
+   "native_element": "none",
+   "hit_type": "area",
+   "opening": true,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {
+    "3A2": {
+     "elements": [
+      "shock"
+     ],
+     "grounds": []
+    }
+   }
+  },
+  {
+   "id": "active_flyer_trap",
+   "native_element": "none",
+   "hit_type": "area",
+   "opening": false,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {
+    "3A2": {
+     "elements": [
+      "water"
+     ],
+     "grounds": []
+    }
+   }
+  },
+  {
+   "id": "active_open_mic",
+   "native_element": "none",
+   "hit_type": "area",
+   "opening": true,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {}
+  },
+  {
+   "id": "active_hose_down",
+   "native_element": "water",
+   "hit_type": "area",
+   "opening": true,
+   "base_elements": [
+    "water"
+   ],
+   "base_grounds": [],
+   "branches": {
+    "3A2": {
+     "elements": [
+      "shock"
+     ],
+     "grounds": []
+    }
+   }
+  },
+  {
+   "id": "active_zap",
+   "native_element": "shock",
+   "hit_type": "targeted",
+   "opening": true,
+   "base_elements": [
+    "shock"
+   ],
+   "base_grounds": [],
+   "branches": {
+    "3A1": {
+     "elements": [
+      "fire"
+     ],
+     "grounds": []
+    }
+   }
+  },
+  {
+   "id": "active_charged_ram",
+   "native_element": "none",
+   "hit_type": "dash",
+   "opening": true,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {}
+  },
+  {
+   "id": "active_brace",
+   "native_element": "none",
+   "hit_type": "self",
+   "opening": false,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {}
+  },
+  {
+   "id": "active_cola_shake",
+   "native_element": "chill",
+   "hit_type": "area",
+   "opening": true,
+   "base_elements": [
+    "chill"
+   ],
+   "base_grounds": [
+    "channel_cone"
+   ],
+   "branches": {
+    "2A": {
+     "elements": [],
+     "grounds": [
+      "ice"
+     ]
+    }
+   }
+  },
+  {
+   "id": "active_desk_fan",
+   "native_element": "none",
+   "hit_type": "area",
+   "opening": false,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {
+    "3A2": {
+     "elements": [
+      "last_applied"
+     ],
+     "grounds": []
+    }
+   }
+  },
+  {
+   "id": "active_stale_takeout",
+   "native_element": "rot",
+   "hit_type": "projectile",
+   "opening": false,
+   "base_elements": [
+    "rot"
+   ],
+   "base_grounds": [
+    "miasma"
+   ],
+   "branches": {}
+  },
+  {
+   "id": "active_school_bag",
+   "native_element": "none",
+   "hit_type": "area",
+   "opening": true,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {
+    "3A2": {
+     "elements": [
+      "chill"
+     ],
+     "grounds": []
+    },
+    "3B2": {
+     "elements": [],
+     "grounds": [
+      "fire"
+     ]
+    }
+   }
+  },
+  {
+   "id": "active_flurry_rush",
+   "native_element": "none",
+   "hit_type": "area",
+   "opening": false,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {}
+  },
+  {
+   "id": "active_cordon_tape",
+   "native_element": "none",
+   "hit_type": "area",
+   "opening": false,
+   "base_elements": [],
+   "base_grounds": [],
+   "branches": {
+    "3A2": {
+     "elements": [
+      "shock"
+     ],
+     "grounds": []
+    }
+   }
+  }
+ ],
+ "cards": [
+  {
+   "id": "card_blast_reload",
+   "form": "skill",
+   "type": "element",
+   "vocab": [
+    "reaction"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "reaction_haste"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_ice_trail",
+   "form": "dash",
+   "type": "element",
+   "vocab": [
+    "ground"
+   ],
+   "elements": [],
+   "grounds": [
+    "dash_ice"
+   ],
+   "ops": [
+    "dash_ice"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_move_turf",
+   "form": "dash",
+   "type": "element",
+   "vocab": [
+    "ground"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "ground_relocate"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_reaction_refund",
+   "form": "body",
+   "type": "trigger",
+   "vocab": [
+    "reaction",
+    "momentum"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "reaction_momentum"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_wave_after",
+   "form": "body",
+   "type": "trigger",
+   "vocab": [
+    "reaction",
+    "element"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "reaction_element"
+   ],
+   "drop_weight": 6
+  },
+  {
+   "id": "card_double_stall",
+   "form": "body",
+   "type": "modify",
+   "vocab": [
+    "ground"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "double_stall"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_turf_growth",
+   "form": "body",
+   "type": "grow",
+   "vocab": [
+    "ground"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "ground_growth"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_live_wire",
+   "form": "body",
+   "type": "element",
+   "vocab": [
+    "element",
+    "damaged"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "element_aura"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_long_soak",
+   "form": "body",
+   "type": "element",
+   "vocab": [
+    "element"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "element_duration"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_louder_blast",
+   "form": "body",
+   "type": "element",
+   "vocab": [
+    "reaction"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "reaction_factor"
+   ],
+   "drop_weight": 22
+  },
+  {
+   "id": "card_endless_burn",
+   "form": "body",
+   "type": "element",
+   "vocab": [
+    "element"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "burn_cap"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_burn_guard",
+   "form": "body",
+   "type": "element",
+   "vocab": [
+    "element",
+    "shield"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [],
+   "drop_weight": null
+  },
+  {
+   "id": "medal_fire",
+   "form": "medal",
+   "type": "element",
+   "vocab": [
+    "element"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "skill_element"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "medal_water",
+   "form": "medal",
+   "type": "element",
+   "vocab": [
+    "element"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "skill_element"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "medal_electric",
+   "form": "medal",
+   "type": "element",
+   "vocab": [
+    "element"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "skill_element"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "medal_chill",
+   "form": "medal",
+   "type": "element",
+   "vocab": [
+    "element"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "skill_element"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "medal_rot",
+   "form": "medal",
+   "type": "element",
+   "vocab": [
+    "element"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "skill_element"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_spellblade_echo",
+   "form": "body",
+   "type": "trigger",
+   "vocab": [
+    "skill_cast",
+    "basic_hit",
+    "element",
+    "area"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "spellblade_echo"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_skate_blade",
+   "form": "body",
+   "type": "trigger",
+   "vocab": [
+    "ground",
+    "knockback",
+    "move_speed",
+    "attack_speed"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "skate_blade"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_fuel_the_fire",
+   "form": "skill",
+   "type": "trigger",
+   "vocab": [
+    "element",
+    "skill_hit"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "fuel_the_fire"
+   ],
+   "drop_weight": null
+  },
+  {
+   "id": "card_rogue_works",
+   "form": "body",
+   "type": "modify",
+   "vocab": [
+    "ground",
+    "max_hp",
+    "element"
+   ],
+   "elements": [],
+   "grounds": [],
+   "ops": [
+    "rogue_works"
+   ],
+   "drop_weight": null
+  }
+ ]
+}
