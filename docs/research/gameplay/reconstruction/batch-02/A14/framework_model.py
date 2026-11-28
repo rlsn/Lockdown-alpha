@@ -6,6 +6,8 @@ CONTENT_AND_BALANCE §4.4 (one held element per target, 0.5 s reaction lock, bur
 
 Rule variants:
   CUR  current rules: a tier-III medal adds its fixed secondary; dual-element hits react on themselves.
+  NSDh the same keyed on one hit (a bounce back to the same target is a new hit and may detonate).
+  NSDh the same keyed on one hit (a bounce back to the same target is a new hit and may detonate).
   NSD  "one release never detonates itself": elements one release (or swing) brought do not react with each other on a
        target (the later one is dropped);
        the tier-III secondary is removed.
@@ -50,17 +52,19 @@ BUILDS = {
     "B1' 本体麻Ⅲ + 攻速1.5 + Y04": {"attack_speed": 1.5, "body": ("shock", 3), "skills": [], "y04": True},
     "B2 反应师 S09/S10/N1": {"attack_speed": 0.75, "body": None, "skills": [
         {"name": "S09", "cd": 4.9, "elements": ["water"], "all": True},
-        {"name": "S10", "cd": 4.9, "elements": ["shock"], "all": False},
+        {"name": "S10", "cd": 4.9, "elements": ["shock"], "all": False, "bounces": 2},
         {"name": "N1", "cd": 4.2, "elements": ["chill"], "all": True}]},
+    "B6 S10 3A1 单独（弹射）": {"attack_speed": 0.75, "body": None, "skills": [
+        {"name": "S10-3A1", "cd": 4.9, "elements": ["fire", "shock"], "all": False, "bounces": 2}]},
     "B3 S09 3A2 + S10 3A1": {"attack_speed": 0.75, "body": None, "skills": [
         {"name": "S09-3A2", "cd": 4.9, "elements": ["water", "shock"], "all": True},
-        {"name": "S10-3A1", "cd": 4.9, "elements": ["fire", "shock"], "all": False}]},
+        {"name": "S10-3A1", "cd": 4.9, "elements": ["fire", "shock"], "all": False, "bounces": 2}]},
     "B4 S22 湿Ⅲ（范围）+ S10": {"attack_speed": 0.75, "body": None, "skills": [
         {"name": "S22", "cd": 5.6, "elements": ["water"], "all": True, "tier": 3},
         {"name": "S10", "cd": 4.9, "elements": ["shock"], "all": False}]},
     "B5 S22 冻（勋章）+ S10 麻Ⅲ（引爆手）": {"attack_speed": 0.75, "body": None, "skills": [
         {"name": "S22", "cd": 5.6, "elements": ["chill"], "all": True},
-        {"name": "S10", "cd": 4.9, "elements": ["shock"], "all": False, "tier": 3}]},
+        {"name": "S10", "cd": 4.9, "elements": ["shock"], "all": False, "tier": 3, "bounces": 2}]},
 }
 # Reactions whose splash also strikes the other targets of the cluster (multiple of R); conduct strikes only wet ones and
 # consumes their wet (CONTENT_AND_BALANCE §4.4).
@@ -127,12 +131,17 @@ def run(build, rule, momentum, targets):
         held = body.element if body.until > now else None
         if held is None or held == element:
             body.element, body.until = element, now + (BURN if element == "fire" else MARK)
-            body.action, body.hit = action, hit
+            if held is None:
+                body.action, body.hit = action, hit  # a refresh keeps who brought it first
             return True
         if now < body.lock:
             return False
-        if rule != "CUR" and body.hit == hit:
-            return False  # one hit never detonates what it brought itself
+        # NSDh keys on the hit (the weaker reading); every other rule keys on the release. Elements a reaction chain writes
+        # (Y05, methane fire, ferment rot, R3 detonations) go through react() directly and are exempt.
+        if rule == "NSDh" and body.hit == hit:
+            return False
+        if rule not in ("CUR", "NSDh") and body.action == action:
+            return False  # one release never detonates what it brought itself
         react(index, held, element, action, body.action, now, derived, detonator)
         return True
 
@@ -157,7 +166,11 @@ def run(build, rule, momentum, targets):
     next_basic, step, now = 0.0, 0, 0.0
     action_host = [None]
     base_income = 0.0
+    pending = []
     while now < DURATION:
+        for due in [p for p in pending if p[0] <= now]:
+            pending.remove(due)
+            hit_with(due[1], due[2], due[3], due[4], now)
         for skill in skills:
             if skill["ready"] <= now:
                 skill["ready"] = now + skill["cd"]
@@ -166,6 +179,10 @@ def run(build, rule, momentum, targets):
                 hit_targets = range(targets) if skill["all"] else range(1)
                 for index in hit_targets:
                     hit_with(index, skill["elements"], skill.get("tier", 1), action, now)
+                # S10 chain: every 0.15 s a bounce to the next unbounced target, else back to the first (same release).
+                for bounce in range(skill.get("bounces", 0)):
+                    index = bounce + 1 if bounce + 1 < targets else 0
+                    pending.append((now + 0.15 * (bounce + 1), index, skill["elements"], skill.get("tier", 1), action))
                 base_income += SKILL_HIT * min(len(hit_targets), SKILL_HIT_TARGETS)
         if next_basic <= now:
             next_basic = now + 1.0 / build["attack_speed"]
@@ -197,7 +214,7 @@ def main():
     rows = []
     for build_name, build in BUILDS.items():
         for targets in (1, 3):
-            for rule in ("CUR", "NSD", "R1", "R2", "R3"):
+            for rule in ("CUR", "NSDh", "NSD", "R1", "R2", "R3"):
                 for momentum in ("M0", "M1", "M2", "M12"):
                     rows.append({"build": build_name, "targets": targets, "rule": rule, "momentum": momentum,
                                  **run(build, rule, momentum, targets)})
@@ -205,7 +222,7 @@ def main():
     print("build | n | rule | M0 react/s (primary) | R/s | grounds live s/s | react momentum/s M0 M1 M2 M12 | s/empower M0 M12")
     for build_name in BUILDS:
         for targets in (1, 3):
-            for rule in ("CUR", "NSD", "R1", "R2", "R3"):
+            for rule in ("CUR", "NSDh", "NSD", "R1", "R2", "R3"):
                 by = {r["momentum"]: r for r in rows if r["build"] == build_name and r["targets"] == targets and r["rule"] == rule}
                 m0 = by["M0"]
                 print(f"{build_name} | {targets} | {rule} | {m0['reactions']} ({m0['reactions_primary']}) | {m0['r_units']} | "
