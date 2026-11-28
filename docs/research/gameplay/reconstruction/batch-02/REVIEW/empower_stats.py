@@ -185,7 +185,7 @@ def analyse(rows) -> dict:
                                                            for s in r.get("skills", "-").split(",") if s != "-")
     casts_of = defaultdict(list)
     for c in rows["LD_CAST"]:
-        casts_of[key(c, "contender")].append(int(c["t"]))
+        casts_of[key(c, "contender")] += [int(c["t"])] * int(c.get("added", 1))
     builds = defaultdict(lambda: defaultdict(list))
     for who, runs in engagements.items():
         b = builds[label.get(who, "unlabelled")]
