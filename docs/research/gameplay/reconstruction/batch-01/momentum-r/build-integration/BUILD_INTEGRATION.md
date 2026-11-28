@@ -1,7 +1,7 @@
 # R 与构筑融合研究（S4 · Build Integration & Emergent Design）
 
 > 研究候选，**不是实施授权**。前提：M-01…M-08（删除通用长按爆劲与精准闪避、冲刺多用途、移速 240、Simple Controls / Complex Builds / Deep Decisions）；P-3.2 属性点是唯一货币。
-> 本文只回答“R 的构筑权从哪里来、现有牌/技能/关键石怎样驱动 R”。R 的按键规则以 S3 [`R_ARCHITECTURE.md`](../r-architecture/R_ARCHITECTURE.md) §7 与 §13（§13 优先）为准；劲的来源与价格以 S2 [`MOMENTUM_LEDGER.md`](../momentum/MOMENTUM_LEDGER.md) 及其研究为准。
+> 本文只回答“R 的构筑权从哪里来、现有牌/技能/关键石怎样驱动 R”。R 的按键规则以 S3 `R_ARCHITECTURE.md`（已归档） §7 与 §13（§13 优先）为准；劲的来源与价格以 S2 [`MOMENTUM_LEDGER.md`](../momentum/MOMENTUM_LEDGER.md) 及其研究为准。
 > 证据分级：L1 源码/配置/数学；L2 离线模拟；L4 原生整局；L5 真人单局。本文主体为 L1 + 设计推断，**没有 L2 以上的新证据**。
 > 复现：`python -B r_build_integration.py`（只读 `SourceData\Demo\content.json`，输出 `r_build_integration.json`；分类表为人工设计判断，已在脚本中标注 `DESIGN`）。
 > 勘误（L1）：旧图谱 `data/interaction_graph.json` 的 `loop_cd_engine` 注释称“技能基础不耗劲”，与源码不符——劲不足时施放被拒（`LDCombatSources.cpp:280` `MomentumShort`），技能耗 20–35 劲。
@@ -412,7 +412,7 @@ L1 已核对的派生命中现状（`LDCombatCards.cpp`，基线 `e62ff304`）�
 
 ## 10. 反证后修订
 
-输入：S5 [`../critique/MR-08_BUILD_CRITIQUE.md`](../critique/MR-08_BUILD_CRITIQUE.md)；S3 [`R_ARCHITECTURE.md`](../r-architecture/R_ARCHITECTURE.md) §13。
+输入：S5 `../critique/MR-08_BUILD_CRITIQUE.md`（已归档）；S3 `R_ARCHITECTURE.md`（已归档） §13。
 
 | # | 反证 | 处理 | 位置 |
 | --- | --- | --- | --- |
