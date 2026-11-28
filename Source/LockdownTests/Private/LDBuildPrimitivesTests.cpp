@@ -6355,8 +6355,9 @@ bool FLDEmpowerShapesTest::RunTest(const FString& Parameters)
         && FindEffect(Empowered.Values, ELDDemoEffectOp::Damage)->BaseP2 == FindEffect(Plain.Values, ELDDemoEffectOp::Damage)->BaseP2);
     if (!EmpoweredTerms(*this, F, TEXT("active_quick_meeting"), Plain, Empowered, Ward)) { return false; }
     const FLDDemoEffectDefinition* Zone = FindEffect(Empowered.Values, ELDDemoEffectOp::Zone);
-    TestTrue(TEXT("S08's zone lasts longer with more pulses and a wider radius"), Zone
-        && Zone->DurationMs == LDAutoEmpower::Share(FindEffect(Plain.Values, ELDDemoEffectOp::Zone)->DurationMs, P.ShapeScaleBp)
+    TestTrue(TEXT("S08's zone lasts longer with more pulses, still spanning its life, and a wider radius"), Zone
+        && Zone->DurationMs >= LDAutoEmpower::Share(FindEffect(Plain.Values, ELDDemoEffectOp::Zone)->DurationMs, P.ShapeScaleBp)
+        && Zone->DurationMs == int64(Zone->Count) * Zone->IntervalMs
         && Zone->Count > FindEffect(Plain.Values, ELDDemoEffectOp::Zone)->Count
         && Grown(FindEffect(Plain.Values, ELDDemoEffectOp::Zone)->RadiusCm, Zone->RadiusCm));
     if (!EmpoweredTerms(*this, F, TEXT("active_flyer_trap"), Plain, Empowered, Ward)) { return false; }
@@ -6672,6 +6673,21 @@ bool FLDEmpowerCardFireKeepsEmpowerBurnTest::RunTest(const FString& Parameters)
     if (!Drain(*this, F)) { return false; }
     TestEqual(TEXT("Medal fire (2) plus the empowered layers (3) reach the burn cap"), F.Body(Target).Burn.Layers.Num(), 5);
     return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerWardZoneReleaseTest, "Lockdown.Rules.Combat.Empower.WardZoneRelease",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDEmpowerWardZoneReleaseTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    F.Driver->bEmpowerTestOverride = true;
+    const FLDCombatBodyRef Warden = F.AddBody();
+    F.Place(Warden, 0, 0);
+    // S08's damaging zone burns with its pulses; an empowered ward release keeps that rhythm instead of faulting the authority.
+    return ReleaseEmpoweredHost(*this, F, Warden, TEXT("active_quick_meeting"), ELDEmpowerProcessor::Ward);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerCordonTouchTest, "Lockdown.Rules.Combat.Empower.CordonTouch",
