@@ -22,6 +22,17 @@ namespace LDOpponentFrame
         const FLDDemoContentSnapshot& Catalog, TArray<FLDOpponentUnit>& Out, FString& Error);
     // The enemy warnings of one observation frame that are still pending (their public outline only).
     LOCKDOWN_API void ReadWarnings(const FLDWorldView& View, TArray<FLDOpponentWarning>& Out);
+    // B01 T04-02: a visible rival contender winding up a line or cone active (its public Cast cue, ability and facing, as
+    // a human sees the cast) adds a warning of that active's level-1 outline from the caster's foot along its facing,
+    // until the cue's release. Appends to Out; the own body (OwnContender) is skipped. Each cast's warning carries its own
+    // identity (the unit handle, the ability and the cue's start, View.SampledAtAuthorityMs less the cue's age), so rereading
+    // one snapshot or a later sample of the same windup keeps it, and a rival in sight for several casts gets a separate
+    // dodge decision for each.
+    LOCKDOWN_API void ReadCastWarnings(const FLDWorldView& View, const FGuid& OwnContender, const FLDDemoContentSnapshot& Catalog,
+        TArray<FLDOpponentWarning>& Out);
+    // B01 T04-03: every camp-clear recovery orb in sight becomes a RecoveryOrb place on Surface, so the policy can walk
+    // onto it like any public place. Appends to InOut.
+    LOCKDOWN_API void ReadRecoveryOrbs(const FLDWorldView& View, FName Surface, TArray<FLDOpponentPOI>& InOut);
     // Spec §13: the public ground states in sight; those whose owner seat is not OwnSeat are an enemy's.
     LOCKDOWN_API void ReadGrounds(const FLDWorldView& View, uint8 OwnSeat, TArray<FLDOpponentGround>& Out);
     // Own actives, blueprints, stat points, the current active offer and queued opportunities, and (#198 B) the owned
