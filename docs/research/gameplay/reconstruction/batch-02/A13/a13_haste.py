@@ -19,6 +19,7 @@ CONTENT = json.loads((ROOT / "SourceData" / "Demo" / "content.json").read_text(e
 AB = {a["id"]: a for a in CONTENT["abilities"]}
 DT, LEVEL, SECS, RUNS = 0.02, 10, 60.0, 20
 KB5B_SEC_PER_MOMENTUM = 0.08
+INCOME_MULT = 1.0  # 全部劲收入的倍率（敏感度：S6 L3 原生交战毛收入约为模型的 3–4 倍）
 KB5B_MODE = "ratio"  # "ratio"（推荐口径）或 "flat"（0.08 s/劲，第一版）
 UPTIME, HIT_P, TARGETS = 0.6, 0.75, 1.3  # 普攻在射程比例；技能命中率；平均命中目标数（上限 3）
 
@@ -80,7 +81,7 @@ def run(build, regime, H, tau, seed, cards=True, secs=SECS, stats_out=None):
 
     def gain(x):
         nonlocal m
-        m = min(100.0, m + x)
+        m = min(100.0, m + x * INCOME_MULT)
 
     def cd_of(s, empowered):
         if regime == "C_emp_base" and empowered:
