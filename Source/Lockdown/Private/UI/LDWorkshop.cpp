@@ -1091,7 +1091,7 @@ ELDCardForm ULDWorkshop::HeldHostForm(uint8& OutSlots) const
             FitMemoCard=Definition;FitMemoModel=ModelSerial;FitMemoSlots=0;
             const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Definition,View0,Latest.Content,Latest.Stats,Latest.Keys);
             if(!Preview.bBuild){FitMemoSlots=0x7;}
-            for(const LDHUD::FCraftSlotPreview& Slot:Preview.Slots){if(Slot.Fit==LDHUD::ECraftFit::Fits){FitMemoSlots|=uint8(1u<<Slot.Slot);}}
+            for(const LDHUD::FCraftSlotPreview& Row:Preview.Slots){if(Row.Fit==LDHUD::ECraftFit::Fits){FitMemoSlots|=uint8(1u<<Row.Slot);}}
         }
         OutSlots=FitMemoSlots;
     }
