@@ -59,9 +59,6 @@ struct FLDBuildPrimitivesAccess
     static TMap<TWeakObjectPtr<ALDCharacter>, FLDBodyCombatState>& Bodies(ALDCombatDirector& Driver) { return Driver.Bodies; }
     static TMap<FGuid, FLDCombatEntityRecord>& Records(ALDCombatDirector& Driver) { return Driver.Records; }
     static TArray<FLDCombatHit>& PendingHits(ALDCombatDirector& Driver) { return Driver.PendingHits; }
-    // Issue #287 P1: perfect dodges and branch riders.
-    static int64 Vulnerable(const ALDCombatDirector& Driver, const FLDBodyCombatState& Target, const FLDCombatHit& Hit, int64 NowMs)
-    { return Driver.BranchVulnerableBp(Target, Hit, NowMs); }
     static bool AdvanceBranches(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBranches(NowMs, Error); }
     static auto& MonsterStrikes(ALDCombatDirector& Driver){return Driver.MonsterStrikes;}
     static bool MonsterRelease(ALDCombatDirector& D,ALDCharacter& A,FLDBodyCombatState& B,const FLDCombatAction& Action,ELDCombatReject& Reject,FString& Error)
@@ -77,7 +74,6 @@ struct FLDBuildPrimitivesAccess
     { return Driver.ApplyCleanses(Body, Values, NowMs); }
     static void ExpireStatuses(ALDCombatDirector& Driver, int64 NowMs) { Driver.ExpireStatuses(NowMs); }
     static void CancelEntityEffects(ALDCombatDirector& Driver, const FGuid& Entity) { Driver.CancelEntityEffects(Entity); }
-    static void CancelChannel(ALDCombatDirector& Driver, FLDBodyCombatState& Body) { Driver.CancelChannel(Body); }
     static void KeywordStatuses(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64 NowMs, TArray<FLDObservedStatus>& Out)
     { Driver.AppendKeywordStatuses(Body, NowMs, Out); }
     static void MarkBuildUnsafe(ALDCombatDirector& Driver, const FGuid& Entity, int64 NowMs) { Driver.MarkBuildUnsafe(Entity, NowMs); }
@@ -112,7 +108,7 @@ struct FLDBuildPrimitivesAccess
     static TArray<FLDCombatGroundEffect>& Ground(ALDCombatDirector& Driver) { return Driver.GroundEffects; }
     // #198 elements.
     static TArray<FLDCombatFog>& Fogs(ALDCombatDirector& Driver) { return Driver.Fogs; }
-    // Issue #287 P4 ground states and the S10 chain.
+    // Issue #287 P4 ground states.
     static TArray<FLDGroundState>& GroundStates(ALDCombatDirector& Driver) { return Driver.GroundStates; }
     static bool SpawnGround(ALDCombatDirector& Driver, ELDGroundStateKind Kind, const FLDElementApplier& Owner, const FVector& Centre,
         int64 NowMs, FString& Error) { return Driver.SpawnGround(Kind, Owner, Centre, NowMs, Error); }
@@ -123,18 +119,13 @@ struct FLDBuildPrimitivesAccess
     static int64 NextGroundDueMs(const ALDCombatDirector& Driver, int64 NowMs) { return Driver.NextGroundDueMs(NowMs); }
     // Spec §5 N4 bags.
     static TArray<FLDCombatBag>& Bags(ALDCombatDirector& Driver) { return Driver.Bags; }
-    static TArray<ALDCombatDirector::FLDCombatSlipperDrop>& SlipperDrops(ALDCombatDirector& Driver) { return Driver.SlipperDrops; }
-    static TArray<ALDCombatDirector::FLDCombatCordon>& Cordons(ALDCombatDirector& Driver) { return Driver.Cordons; }
-    static TArray<FLDCombatFan>& Fans(ALDCombatDirector& Driver) { return Driver.Fans; }
     static bool OwnerCardStacks(ALDCombatDirector& Driver, const FLDCombatEntityRecord& Record, const FLDBodyCombatState* Body,
         const FLDAttributeProjection& Projection, int64 NowMs, TArray<FLDCombatCardStackView>& Out)
     { return Driver.OwnerCardStacks(Record, Body, Projection, NowMs, Out); }
     static bool AdvanceStaggerBleeds(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceStaggerBleeds(NowMs, Error); }
-    static bool AdvanceSlipperDrops(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceSlipperDrops(NowMs, Error); }
-    static bool AdvanceCordons(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceCordons(NowMs, Error); }
     static bool AdvanceSynergyStates(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceSynergyStates(NowMs, Error); }
     static bool PlaceBag(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
-        const FVector& Centre, int64 NowMs, FString& Error) { return Driver.PlaceBag(Body, Payload, Effect, nullptr, Centre, NowMs, Error); }
+        const FVector& Centre, int64 NowMs, FString& Error) { return Driver.PlaceBag(Body, Payload, Effect, Centre, NowMs, Error); }
     static bool AdvanceBags(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBags(NowMs, Error); }
     static void HitBags(ALDCombatDirector& Driver, const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs)
     { FString Error; Driver.HitBagsInCircle(Centre, RadiusCm, Payload, NowMs, Error); }
@@ -142,16 +133,10 @@ struct FLDBuildPrimitivesAccess
     { return Driver.FirstBagOnSegment(Source, From, To, 10., At); }
     static void GroundFactors(const ALDCombatDirector& Driver, const FLDBodyCombatState& Source, const FLDBodyCombatState& Target,
         TArray<FLDDamageFactor>& Out) { Driver.GroundFactors(Source, Target, Out); }
-    static TArray<FLDCombatChain>& Chains(ALDCombatDirector& Driver) { return Driver.Chains; }
-    static bool StartChain(ALDCombatDirector& Driver, const FLDCombatHit& Payload, const FLDCombatBodyRef& First, const FVector& Foot,
-        const FLDDemoEffectDefinition& Bounce, int64 NowMs, FString& Error) { return Driver.StartChain(Payload, First, Foot, Bounce, NowMs, Error); }
     static TArray<FLDCombatReactionFact>& Reactions(ALDCombatDirector& Driver) { return Driver.ReactionFacts; }
     static bool RunAutoRecasts(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.RunAutoRecasts(NowMs, Error); }
     static void SeedCritRandom(ALDCombatDirector& Driver, int32 Seed) { Driver.CritRandom.Initialize(Seed); }
     static bool AdvanceElements(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceElements(NowMs, Error); }
-    static bool ReleaseBrace(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDDemoEffectDefinition& Effect, int64 NowMs,
-        FString& Error)
-    { return Driver.ReleaseBrace(Body, Effect, FLDCombatSourceRef(), FGuid::NewGuid(), 1, NowMs, Error); }
     static bool GrantShield(ALDCombatDirector& Driver, FLDBodyCombatState& Body, int64 AmountP2, int64 NowMs, FString& Error)
     { return Driver.GrantShieldTo(Body, AmountP2, 3000, FGuid::NewGuid(), Body.Victim.EntityId, NowMs, Error); }
     static bool Heal(ALDCombatDirector& Driver, FLDBodyCombatState& Body, int64 AmountP2) { return Driver.HealBody(Body, AmountP2); }
@@ -191,7 +176,6 @@ struct FLDBuildPrimitivesAccess
     static bool DeliverTerms(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms,
         const FLDCombatAction& Action, FLDCombatHit& Hit, int64 Now, bool& Handled, FString& Error)
     { return Driver.StartSkillDelivery(Body, Terms, Action, Hit, Now, Handled, Error); }
-    static TArray<FLDCombatChannel>& Channels(ALDCombatDirector& Driver) { return Driver.Channels; }
     static bool Watch(ALDCombatDirector& Driver, ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs,
         FString& Error)
     { return Driver.WatchKnockbackImpact(Target, Body, Hit, FVector::ForwardVector, NowMs, Error); }
@@ -209,8 +193,6 @@ struct FLDBuildPrimitivesAccess
     static bool ApplyPendingHits(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.ApplyPendingHits(NowMs, Error); }
     static bool BurnDealt(ALDCombatDirector& Driver, FLDBodyCombatState& Source, int64 BurnP2, int64 NowMs, FString& Error)
     { return Driver.OnBurnDealtCards(Source, BurnP2, NowMs, Error); }
-    static bool EndBranchProjectile(ALDCombatDirector& Driver, const FLDCombatProjectile& Projectile, const FVector& EndCm, FString& Error)
-    { return Driver.EndBranchProjectile(Projectile, EndCm, true, Error); }
     static bool AdvanceMechanics(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceMechanics(NowMs, Error); }
     static bool MakeEmpower(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDDemoEffectDefinition& Effect, int64 NowMs, FLDCombatEmpower& Out, FString& Error)
@@ -668,7 +650,7 @@ bool FLDBuildKeywordRulesTest::RunTest(const FString& Parameters)
     TArray<FLDCombatEmpower> Armed;
     FLDCombatEmpower Charged;
     Charged.Source.Kind = ELDCombatSourceKind::Learned;
-    Charged.Source.DefinitionId = TEXT("active_triple_combo");
+    Charged.Source.DefinitionId = TEXT("craft_q_self");
     Charged.Charges = 3;
     Charged.AmountP2 = 2000;
     Charged.ExpiresAtMs = 5000;
@@ -686,85 +668,6 @@ bool FLDBuildKeywordRulesTest::RunTest(const FString& Parameters)
     LDCombatControl::ArmEmpower(Armed, Charged);
     TestTrue(TEXT("An expired empowerment is dropped untaken"), LDCombatControl::ConsumeEmpowers(Armed, 1000, Taken, SumP2)
         && Taken.IsEmpty() && Armed.IsEmpty());
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildSilenceTest, "Lockdown.Rules.DemoBuildPrimitives.Silence",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDBuildSilenceTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this)) { return false; }
-    const FLDCombatBodyRef Caster = F.AddBody(), Victim = F.AddBody();
-    FLDBodyCombatState& Body = F.Body(Victim);
-    const auto Commit = [&](ELDControlKind Kind, int64 DurationMs, bool& bApplied)
-    {
-        FLDControlApplication App;
-        App.Kind = Kind;
-        App.EffectId = FGuid::NewGuid();
-        App.SourceEntity = App.CreditOwner = Caster.Victim.EntityId;
-        App.SourceBody = Caster;
-        App.DurationMs = DurationMs;
-        FString Error;
-        const bool bOk = F.Driver->CommitControl(Body, App, F.Mode->GetAuthorityNowMs(), bApplied, Error);
-        if (!bOk) { AddError(Error); }
-        return bOk;
-    };
-    // A learned skill winding up ends unpaid; a basic or the innate dash winding up goes on.
-    FLDCombatAction Windup;
-    Windup.Kind = ELDCombatActionKind::Ability;
-    Windup.Key.Origin = ELDCombatRequestOrigin::Nav;
-    Windup.Source.Kind = ELDCombatSourceKind::Learned;
-    Windup.Source.DefinitionId = TEXT("active_snark_bolt");
-    Windup.ReleaseAtMs = 2000;
-    Body.Action = Windup;
-    bool bApplied = false;
-    TestTrue(TEXT("A silence commits through the single control path"), Commit(ELDControlKind::Silence, 1000, bApplied) && bApplied);
-    TestTrue(TEXT("It lasts its full time and is a hard control"),
-        Body.Silences.Num() == 1 && Body.Silences[0].ExpiresAtMs == 2000 && Body.HardControl.Count == 0 && Body.HardControl.WindowEndMs > 0);
-    TestFalse(TEXT("The silenced skill windup ended unpaid"), Body.Action.IsSet());
-    TestTrue(TEXT("It forbids Q/W only"), F.Driver->IsActionBlocked(Body, ELDCombatControlAction::Skill)
-        && !F.Driver->IsActionBlocked(Body, ELDCombatControlAction::Cast) && !F.Driver->IsActionBlocked(Body, ELDCombatControlAction::Move)
-        && !F.Driver->IsActionBlocked(Body, ELDCombatControlAction::Basic)
-        && !F.Driver->IsActionBlocked(Body, ELDCombatControlAction::Displacement));
-    TestTrue(TEXT("A learned active is blocked, the innate dash is not"),
-        F.Driver->IsCastBlocked(Body, ELDCombatSourceKind::Learned) && !F.Driver->IsCastBlocked(Body, ELDCombatSourceKind::Innate));
-    TestTrue(TEXT("A silenced body counts as controlled (\"被减速或被控制\")"), F.Driver->IsImpaired(Body, 1500));
-    TestTrue(TEXT("The silence locks the cast bar in the display"), LDCombatControl::SilenceBlockBits() == uint8(ELDCombatControlBlock::Cast));
-    FLDCombatAction Basic = Windup;
-    Basic.Kind = ELDCombatActionKind::Basic;
-    Basic.Source.Kind = ELDCombatSourceKind::Basic;
-    Body.Action = Basic;
-    TestTrue(TEXT("A second silence diminishes with the shared chain"), Commit(ELDControlKind::Silence, 1000, bApplied) && bApplied
-        && Body.Silences.Last().ExpiresAtMs == 1600);
-    TestTrue(TEXT("and leaves a basic windup alone"), Body.Action.IsSet());
-    FLDCombatAction Dash = Windup;
-    Dash.Source.Kind = ELDCombatSourceKind::Innate;
-    Body.Action = Dash;
-    TestTrue(TEXT("A third silence"), Commit(ELDControlKind::Silence, 1000, bApplied) && bApplied);
-    TestTrue(TEXT("leaves a dash windup alone"), Body.Action.IsSet());
-    Body.Action.Reset();
-    TArray<FLDObservedStatus> Statuses;
-    FAccess::KeywordStatuses(*F.Driver, Body, 1500, Statuses);
-    const FLDObservedStatus* Shown = FFixture::FindStatus(Statuses, ELDDemoStatusId::Silence);
-    TestTrue(TEXT("Every observer sees the silence with its latest deadline"), Shown && Shown->ExpiresAtServerMs == 2000);
-    FAccess::ExpireStatuses(*F.Driver, 2000);
-    TestTrue(TEXT("It ends at its deadline"), Body.Silences.IsEmpty() && !F.Driver->IsActionBlocked(Body, ELDCombatControlAction::Skill));
-    TestTrue(TEXT("A new one"), Commit(ELDControlKind::Silence, 1000, bApplied) && bApplied);
-    FAccess::CancelEntityEffects(*F.Driver, Caster.Victim.EntityId);
-    TestTrue(TEXT("ends with its leaving source"), Body.Silences.IsEmpty());
-    // S14's cleanse ends roots and slows, never a disarm.
-    Body.Disarms.Add({FGuid::NewGuid(), Caster.Victim.EntityId, 5000});
-    Body.Roots.Add({FGuid::NewGuid(), Caster.Victim.EntityId, 5000});
-    Body.Slows.Add({FGuid::NewGuid(), Caster.Victim.EntityId, 3000, 5000});
-    FLDDemoAbilityValues Cleanse;
-    Cleanse.Effects.AddDefaulted_GetRef().Opcode = uint8(ELDDemoEffectOp::DispelSlow);
-    Cleanse.Effects.AddDefaulted_GetRef().Opcode = uint8(ELDDemoEffectOp::DispelRoot);
-    TestTrue(TEXT("A slow and root cleanse changes the move-speed term"), FAccess::ApplyCleanses(*F.Driver, Body, Cleanse, 1500));
-    TestTrue(TEXT("and removes every root and slow, keeping the disarm"), Body.Roots.IsEmpty() && Body.Slows.IsEmpty()
-        && Body.Disarms.Num() == 1);
     return true;
 }
 
@@ -874,15 +777,14 @@ bool FLDBuildSafeWindowTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A window past the clock saturates instead of wrapping"), LDCombatSourceRules::BuildSafeAtMs(MAX_int64 - 10, WindowMs),
         MAX_int64);
 
-    // Offensive releases: every approved active with a hostile effect; a self buff, a shield, a plain dash or a defensive
-    // parry/brace stance (its counter-answer is hostile damage, marked when it lands) is not one.
-    const TSet<FString> Peaceful = {TEXT("active_bail_out"), TEXT("active_not_mad"), TEXT("active_triple_combo"), TEXT("active_brace"),
-        TEXT("active_unplug")};
+    // Offensive releases: every bare delivery carries its own damage; a self buff, a shield or a plain dash is not one.
     for (const FLDDemoAbilityDefinition& Ability : F.Catalog->Get().Abilities)
     {
-        TestEqual(FString::Printf(TEXT("%s is %s"), *Ability.Id, Peaceful.Contains(Ability.Id) ? TEXT("not offensive") : TEXT("offensive")),
-            LDCombatSourceRules::IsOffensive(Ability.Values), !Peaceful.Contains(Ability.Id));
+        TestTrue(FString::Printf(TEXT("%s is offensive"), *Ability.Id), LDCombatSourceRules::IsOffensive(Ability.Values));
     }
+    FLDDemoAbilityValues Shield;
+    Shield.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::Shield);
+    TestFalse(TEXT("A shield alone is not offensive"), LDCombatSourceRules::IsOffensive(Shield));
     TestFalse(TEXT("The innate dash is not offensive"), LDCombatSourceRules::IsOffensive(F.Catalog->Get().Character.Dash.Values));
 
     const FLDCombatBodyRef Attacker = F.AddBody(), Victim = F.AddBody(), Bystander = F.AddBody(), Camp = F.AddBody(ELDVictimKind::CampMember);
@@ -1047,64 +949,6 @@ bool FLDBasicWindupCancelRefundTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// #198 S08 脚底开锅: a fixed zone with three pulses at +0/+1/+2 s; each pulse deals its damage, adds one burn layer and slows
-// 20% for 0.5 s (zone_slow DurationMs, no linger, no root).
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildZonePulsesTest, "Lockdown.Rules.DemoBuildPrimitives.ZonePulses",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDBuildZonePulsesTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this)) { return false; }
-    const FLDDemoAbilityDefinition* Ability = nullptr;
-    FString Error;
-    if (!TestTrue(TEXT("S08 is approved"), F.Catalog->FindAbility(TEXT("active_quick_meeting"), Ability, Error) && Ability)) { return false; }
-    const FLDDemoAbilityValues* Values = F.Catalog->FindValues(*Ability, 1, ELDSkillBranch::None);
-    if (!TestNotNull(TEXT("S08 has its level-1 values"), Values)) { return false; }
-    const auto Op = [Values](ELDDemoEffectOp Wanted) { return Values->Effects.FindByPredicate(
-        [Wanted](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Wanted; }); };
-    const FLDDemoEffectDefinition* Zone = Op(ELDDemoEffectOp::Zone);
-    const FLDDemoEffectDefinition* Slow = Op(ELDDemoEffectOp::ZoneSlow);
-    const FLDDemoEffectDefinition* Burn = Op(ELDDemoEffectOp::ZoneBurn);
-    if (!TestTrue(TEXT("S08 carries a zone, its slow and its burn"), Zone && Slow && Burn && Op(ELDDemoEffectOp::ZoneDamage)
-        && !Op(ELDDemoEffectOp::Root)))
-    { return false; }
-    TestTrue(TEXT("Three pulses one second apart from the release, inside three seconds"), Zone->Count == 3 && Zone->IntervalMs == 1000
-        && Zone->DelayMs == 0 && Zone->DurationMs == 3000);
-    TestTrue(TEXT("Each check slows 20% for 0.5 s and burns one layer every second"), Slow->RatioBp == 2000 && Slow->IntervalMs == 1000
-        && Slow->DurationMs == 500 && Burn->Count == 1 && Burn->IntervalMs == 1000);
-
-    const FLDCombatBodyRef Caster = F.AddBody();
-    FLDCombatSourceRef Source;
-    Source.Kind = ELDCombatSourceKind::Learned;
-    Source.DefinitionId = TEXT("active_quick_meeting");
-    F.Now(5000);
-    if (!TestTrue(FString::Printf(TEXT("The zone is released: %s"), *Error), FAccess::ReleaseMechanics(*F.Driver, F.Body(Caster), Source,
-        *Values, FVector(0, 0, 0), FVector(300, 0, 0), Error) && FAccess::Zones(*F.Driver).Num() == 1))
-    { return false; }
-    const FLDCombatZone& Placed = FAccess::Zones(*F.Driver)[0];
-    TestTrue(TEXT("The zone keeps the approved schedule from its release"), Placed.StartMs == 5000 && Placed.EndMs == 8000
-        && Placed.Count == 3 && Placed.IntervalMs == 1000 && Placed.DelayMs == 0 && Placed.bDamage && Placed.CentreCm.X == 300);
-    TestTrue(TEXT("Each slow check slows for the check's own duration, starting at the release"), Placed.bSlow && Placed.SlowBp == 2000
-        && Placed.SlowIntervalMs == 1000 && Placed.SlowDurationMs == 500 && Placed.NextSlowAtMs == 5000);
-    TestTrue(TEXT("The burn rides on every damage pulse (one element batch), with no separate burn checks"),
-        Placed.PulseBurnStacks == 1 && Placed.BurnStacks == 0);
-    TArray<int64> Pulses;
-    for (int64 At = Placed.StartMs; At <= Placed.EndMs; ++At)
-    {
-        const int64 Next = LDCombatMechanics::NextPulseAtMs(Placed.StartMs, Placed.DelayMs, Placed.IntervalMs, Placed.Count, At);
-        if (Next == At) { Pulses.Add(At); }
-    }
-    TestTrue(TEXT("Exactly three damage pulses: +0, +1 and +2 s, none at the end"),
-        Pulses == TArray<int64>({5000, 6000, 7000}));
-    TArray<int64> Checks;
-    for (int64 At = Placed.NextSlowAtMs; At < Placed.EndMs; At += Placed.SlowIntervalMs) { Checks.Add(At); }
-    TestTrue(TEXT("Exactly three slow checks on the pulse beats (the end is no check)"),
-        Checks == TArray<int64>({5000, 6000, 7000}));
-    return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildEmpowerChargesTest, "Lockdown.Rules.DemoBuildPrimitives.EmpowerCharges",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1119,9 +963,9 @@ bool FLDBuildEmpowerChargesTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A level-1 projection"), Base.IsSuccess())) { return false; }
     Body.BuildProjection = Body.AttributeProjection = Base.Value.GetValue();
     FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Attacker.Victim.EntityId);
-    Record.Build.Actives = {{TEXT("active_snark_bolt"), ELDCombatEntry::Q}, {TEXT("active_pants_down"), ELDCombatEntry::W},
-        {TEXT("active_elbow"), ELDCombatEntry::E}};
-    for (const TCHAR* Id : {TEXT("active_snark_bolt"), TEXT("active_pants_down"), TEXT("active_elbow")})
+    Record.Build.Actives = {{TEXT("craft_q_directional"), ELDCombatEntry::Q}, {TEXT("craft_w_ground"), ELDCombatEntry::W},
+        {TEXT("craft_q_targeted"), ELDCombatEntry::E}};
+    for (const TCHAR* Id : {TEXT("craft_q_directional"), TEXT("craft_w_ground"), TEXT("craft_q_targeted")})
     {
         FLDCombatTrack& Track = Record.Tracks.AddDefaulted_GetRef();
         Track.IssuedCooldownId = FGuid::NewGuid();
@@ -1134,7 +978,7 @@ bool FLDBuildEmpowerChargesTest::RunTest(const FString& Parameters)
     FLDCombatEmpower Armed;
     Armed.EffectId = Release;
     Armed.Source.Kind = ELDCombatSourceKind::Learned;
-    Armed.Source.DefinitionId = TEXT("active_triple_combo");
+    Armed.Source.DefinitionId = TEXT("craft_q_self");
     Armed.AmountP2 = 1600;
     Armed.ExpiresAtMs = 6000;
     Armed.Charges = 3;
@@ -1301,58 +1145,6 @@ bool FLDExpandedMitigationTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDExpandedDeliveryTest, "Lockdown.Rules.DemoSkillExpansion.PublicEffects",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDExpandedDeliveryTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this)) { return false; }
-    const auto Source=F.AddBody();
-    auto& Body=F.Body(Source);
-    FString Error;
-    for (const TCHAR* Id : {TEXT("active_cola_shake"),TEXT("active_calculus_drop"),TEXT("active_flyer_trap")})
-    {
-        const FLDDemoAbilityDefinition* Ability=nullptr;
-        if (!TestTrue(TEXT("Approved delivery exists"),F.Catalog->FindAbility(Id,Ability,Error))) { return false; }
-        auto Hit=FFixture::Hit(Source,Source,10000);
-        Hit.Source.Kind=ELDCombatSourceKind::Learned; Hit.Source.DefinitionId=Id;
-        Hit.CastLedger=MakeShared<FLDCombatCastLedger>();
-        Hit.bDirectAbilityDamage=true;
-        FLDCombatAction Action;
-        Action.Direction=FVector(1,0,0); Action.TargetPoint=FVector(2000,0,0); Action.Key.DirectSequence=1;
-        bool Handled=false;
-        TestTrue(TEXT("Delivery is registered instead of immediate area damage"),
-            FAccess::Delivery(*F.Driver,Body,Ability->Values,Ability->Target,Action,Hit,1000,Handled,Error) && Handled);
-    }
-    TestTrue(TEXT("Channel is an ongoing action cue"),ALDCombatDirector::CueFactsOf(Body).bActing);
-    TArray<FLDObservedProjectileFact> Facts;
-    TestTrue(TEXT("Telegraphs and channel export public geometry"),F.Driver->ReadObservedProjectiles(Facts,Error));
-    TestEqual(TEXT("Three distinct visible effects"),Facts.Num(),3);
-    TestTrue(TEXT("The brick telegraph exposes its outer and full-damage radii"),
-        Facts.ContainsByPredicate([](const auto& Fact) { return Fact.Look==ELDObservedProjectileLook::BookShadow
-            && Fact.RadiusCm==200 && Fact.InnerRadiusCm==80 && Fact.PositionCm.X==650; }));
-    auto* Brick=FAccess::Ground(*F.Driver).FindByPredicate([](const auto& Ground)
-        { return Ground.Origin==ELDCombatGroundOrigin::Impact; });
-    if (!TestNotNull(TEXT("The brick ground effect exists"),Brick)) { return false; }
-    Brick->Origin=ELDCombatGroundOrigin::Echo;
-    Facts.Reset();
-    TestTrue(TEXT("The brick echo retains its own recognizable outline"),
-        F.Driver->ReadObservedProjectiles(Facts,Error)
-        && Facts.ContainsByPredicate([](const auto& Fact) { return Fact.Look==ELDObservedProjectileLook::BookShadow
-            && Fact.RadiusCm==200 && Fact.InnerRadiusCm==80 && Fact.PositionCm.X==650; }));
-    Brick->Origin=ELDCombatGroundOrigin::Impact;
-    FAccess::CancelChannel(*F.Driver,Body);
-    TestFalse(TEXT("Cancelling the channel ends it"),Body.ChannelEffectId.IsValid());
-    Body.bPendingDeath=true;
-    Facts.Reset();
-    TestTrue(TEXT("Released ground effects survive normal source death"),F.Driver->ReadObservedProjectiles(Facts,Error));
-    TestEqual(TEXT("Only the two independent ground effects remain visible"),Facts.Num(),2);
-    FAccess::CancelEntityEffects(*F.Driver,Source.Victim.EntityId);
-    TestTrue(TEXT("Departure cancels those independent effects"),FAccess::Ground(*F.Driver).IsEmpty());
-    return true;
-}
-
 // C-12: a ground impact in its windup shows the landing it will strike, from the first frame, under the key its ground
 // effect keeps; the release lands there whatever point it is handed; an interrupted windup shows nothing.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGroundWarningFromWindupTest, "Lockdown.Rules.DemoSkillExpansion.GroundWarningFromWindup",
@@ -1366,11 +1158,11 @@ bool FLDGroundWarningFromWindupTest::RunTest(const FString& Parameters)
     auto& Body=F.Body(Source);
     FString Error;
     const FLDDemoAbilityDefinition* Ability=nullptr;
-    if (!TestTrue(TEXT("The brick exists"),F.Catalog->FindAbility(TEXT("active_calculus_drop"),Ability,Error))) { return false; }
+    if (!TestTrue(TEXT("The brick exists"),F.Catalog->FindAbility(TEXT("craft_q_ground"),Ability,Error))) { return false; }
     F.Now(1000);
     FLDCombatAction Action;
     Action.Kind=ELDCombatActionKind::Ability;
-    Action.Source.Kind=ELDCombatSourceKind::Learned; Action.Source.DefinitionId=TEXT("active_calculus_drop");
+    Action.Source.Kind=ELDCombatSourceKind::Learned; Action.Source.DefinitionId=TEXT("craft_q_ground");
     Action.Direction=FVector(1,0,0); Action.TargetPoint=FVector(2000,0,0); Action.Key.DirectSequence=1;
     Action.StartedAtMs=1000; Action.ReleaseAtMs=1250;
     FLDCombatLandingPreview& Landing=Action.Landing.Emplace();
@@ -1414,11 +1206,11 @@ bool FLDIncomingLockTest::RunTest(const FString& Parameters)
     const auto Caster=F.AddBody(), Target=F.AddBody(), Bystander=F.AddBody();
     FString Error;
     const FLDDemoAbilityDefinition* Zap=nullptr;
-    if (!TestTrue(TEXT("The zap exists"),F.Catalog->FindAbility(TEXT("active_zap"),Zap,Error))) { return false; }
+    if (!TestTrue(TEXT("The zap exists"),F.Catalog->FindAbility(TEXT("craft_q_targeted"),Zap,Error))) { return false; }
     F.Now(1000);
     FLDCombatAction Action;
     Action.Kind=ELDCombatActionKind::Ability;
-    Action.Source.Kind=ELDCombatSourceKind::Learned; Action.Source.DefinitionId=TEXT("active_zap");
+    Action.Source.Kind=ELDCombatSourceKind::Learned; Action.Source.DefinitionId=TEXT("craft_q_targeted");
     Action.Target.Kind=ELDCombatTargetKind::Unit;
     Action.TargetBody=Target;
     Action.StartedAtMs=1000; Action.ReleaseAtMs=1250;
@@ -1464,8 +1256,7 @@ bool FLDFlightLookTest::RunTest(const FString& Parameters)
         return Flight.FlightId;
     };
     const FGuid Basic=Fly(ELDCombatSourceKind::Basic,nullptr);
-    const FGuid Takeout=Fly(ELDCombatSourceKind::Learned,TEXT("active_stale_takeout"));
-    const FGuid Shoe=Fly(ELDCombatSourceKind::Learned,TEXT("active_snark_bolt"));
+    const FGuid Shoe=Fly(ELDCombatSourceKind::Learned,TEXT("craft_q_directional"));
     TArray<FLDObservedProjectileFact> Facts;
     FString Error;
     if (!TestTrue(TEXT("Every contender flight is observable: ")+Error,F.Driver->ReadObservedProjectiles(Facts,Error))) { return false; }
@@ -1475,9 +1266,8 @@ bool FLDFlightLookTest::RunTest(const FString& Parameters)
         return Fact ? Fact->Look : ELDObservedProjectileLook(0);
     };
     TestEqual(TEXT("A05's flying basic is drawn as a chalk throw"),LookOf(Basic),ELDObservedProjectileLook::Chalk);
-    TestEqual(TEXT("N3 shares the rot sock look with S21"),LookOf(Takeout),ELDObservedProjectileLook::Sock);
-    TestEqual(TEXT("S06 keeps its chalk look"),LookOf(Shoe),ELDObservedProjectileLook::Chalk);
-    Fly(ELDCombatSourceKind::Learned,TEXT("active_elbow"));
+    TestEqual(TEXT("A directional delivery flies with the chalk look"),LookOf(Shoe),ELDObservedProjectileLook::Chalk);
+    Fly(ELDCombatSourceKind::Learned,TEXT("craft_q_targeted"));
     TestFalse(TEXT("A skill that never flies still has no projectile look"),F.Driver->ReadObservedProjectiles(Facts,Error));
     return true;
 }
@@ -1490,11 +1280,11 @@ bool FLDExpandedCatalogTest::RunTest(const FString& Parameters)
     if (!LDTestApprovedFixture::Read(*this,Catalog)) { return false; }
     for (const auto& Ability : Catalog->Get().Abilities)
     {
-        const FLDDemoAbilityValues* First=Catalog->FindValues(Ability,1, ELDSkillBranch::None);
+        const FLDDemoAbilityValues* First=Catalog->FindValues(Ability,1);
         if (!TestNotNull(*FString::Printf(TEXT("%s has its level-1 values"),*Ability.Id),First)) { continue; }
         for (const uint8 Level : {uint8(5),uint8(10),uint8(13),uint8(16)})
         {
-            const FLDDemoAbilityValues* Grown=Catalog->FindValues(Ability,Level, ELDSkillBranch::None);
+            const FLDDemoAbilityValues* Grown=Catalog->FindValues(Ability,Level);
             bool bBounded=Grown && Grown->MomentumCostP2==First->MomentumCostP2 && Grown->CooldownMs==First->CooldownMs
                 && Grown->Effects.Num()==First->Effects.Num();
             for (int32 Index=0; bBounded && Index<First->Effects.Num(); ++Index)
@@ -1529,13 +1319,6 @@ bool FLDDemoElementRulesTest::RunTest(const FString& Parameters)
     Terms.ReactionAPRatioBp = 2000;
     TestEqual(TEXT("R at level 1 without AP is 20"), ReactionDamageP2(1, 0, Terms), int64(2000));
     TestEqual(TEXT("R = 20 + (L-1) + 0.2 AP, never scaled by G"), ReactionDamageP2(6, 5000, Terms), int64(2000 + 500 + 1000));
-    TestEqual(TEXT("The S16 record grows by the cut"), BraceRecordP2(2000, 1500, 10000), int64(3500));
-    TestEqual(TEXT("and stops at its cap"), BraceRecordP2(9000, 5000, 10000), int64(10000));
-    FLDCombatBrace Brace;
-    Brace.BaseP2 = 5000;
-    Brace.RecordRatioBp = 6000;
-    Brace.RecordedP2 = 10000;
-    TestEqual(TEXT("The answer is 50 + 60% of the record"), BraceAnswerP2(Brace), int64(11000));
     FLDCombatElementMark Rot;
     Rot.Kind = E::Rot;
     Rot.HealCutBp = 2500;
@@ -1654,47 +1437,6 @@ bool FLDDemoElementDualNativeTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// #198 S16 顶着揍 (AI spec §9.1): 20% of hostile damage after resistance is cut and recorded up to the cap; its own damage is
-// not; a dying stance ends without its answer.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoElementBraceTest, "Lockdown.Rules.DemoElements.Brace",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDDemoElementBraceTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this)) { return false; }
-    const FLDCombatBodyRef A = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, 10000000);
-    FLDBodyCombatState& Body = F.Body(Target);
-    FString Error;
-    FLDDemoEffectDefinition Brace;
-    Brace.Opcode = uint8(ELDDemoEffectOp::Brace);
-    Brace.DurationMs = 3000;
-    Brace.RatioBp = 2000;
-    Brace.LimitP2 = 10000;
-    Brace.RadiusCm.Numerator = 300;
-    Brace.BaseP2 = 5000;
-    Brace.SecondaryRatioBp = 6000;
-    if (!TestTrue(FString::Printf(TEXT("The stance starts: %s"), *Error), FAccess::ReleaseBrace(*F.Driver, Body, Brace, 1000, Error)))
-    { return false; }
-    TArray<FLDObservedStatus> Statuses;
-    FAccess::KeywordStatuses(*F.Driver, Body, 1000, Statuses);
-    const FLDObservedStatus* Shown = FFixture::FindStatus(Statuses, ELDDemoStatusId::Braced);
-    TestTrue(TEXT("Observers see the stance and its end"), Shown && Shown->ExpiresAtServerMs == 4000);
-    TestTrue(TEXT("A hostile 100 lands as 80 and records the 20 cut"), F.Apply(FFixture::Hit(A, Target, 10000), Error)
-        && Body.Resources.HpP2 == 10000000 - 8000 && Body.Brace.RecordedP2 == 2000);
-    TestTrue(TEXT("Its own damage is neither cut nor recorded"), F.Apply(FFixture::Hit(Target, Target, 10000), Error)
-        && Body.Resources.HpP2 == 10000000 - 18000 && Body.Brace.RecordedP2 == 2000);
-    TestTrue(TEXT("The record stops at its cap"), F.Apply(FFixture::Hit(A, Target, 500000), Error) && Body.Brace.RecordedP2 == 10000);
-    TestEqual(TEXT("Its answer would be 50 + 60% of the record"), LDCombatElements::BraceAnswerP2(Body.Brace), int64(11000));
-    F.Now(4500);
-    Body.bPendingDeath = true;
-    TestTrue(TEXT("A dying stance ends without its answer"), FAccess::AdvanceElements(*F.Driver, 4500, Error)
-        && !Body.Brace.EffectId.IsValid() && FAccess::PendingHits(*F.Driver).IsEmpty());
-    Body.bPendingDeath = false;
-    return true;
-}
-
 // #198 B base components (docs/systems/COMBAT_AND_GROWTH.md, "基础构件"): the projection terms, the merged empowered basic,
 // B12's dash completion, the B02 ledger and the component element gate, over the approved component catalog.
 namespace LDBuildPrimitivesTests
@@ -1782,7 +1524,7 @@ bool ActiveTerms(FAutomationTestBase& Test, FFixture& F, const TCHAR* Active, FL
     const FLDDemoAbilityDefinition* Ability = nullptr;
     FString Error;
     if (!F.Catalog->FindAbility(Active, Ability, Error) || !Ability) { Test.AddError(FString(TEXT("Missing active ")) + Active); return false; }
-    const FLDDemoAbilityValues* Values = F.Catalog->FindValues(*Ability, 1, ELDSkillBranch::None);
+    const FLDDemoAbilityValues* Values = F.Catalog->FindValues(*Ability, 1);
     if (!Values) { Test.AddError(TEXT("Missing level-1 values")); return false; }
     Out = FLDCombatActiveTerms();
     Out.Target = Ability->Target;
@@ -1884,9 +1626,9 @@ bool FLDCombatEventAttributeMarginalTest::RunTest(const FString& Parameters)
         F.Body(Target).BuildProjection = F.Body(Target).AttributeProjection = TargetStats.Value.GetValue();
         const FLDDemoAbilityDefinition* Ability = nullptr;
         FString Error;
-        if (!F.Catalog->FindAbility(TEXT("active_snark_bolt"), Ability, Error) || !Ability)
+        if (!F.Catalog->FindAbility(TEXT("craft_q_directional"), Ability, Error) || !Ability)
         { AddError(TEXT("S06 lookup: ") + Error); return false; }
-        const FLDDemoAbilityValues* Values = F.Catalog->FindValues(*Ability, Level, ELDSkillBranch::None);
+        const FLDDemoAbilityValues* Values = F.Catalog->FindValues(*Ability, Level);
         if (!TestNotNull(TEXT("S06 has level-grown values"), Values)) { return false; }
         int64 SkillLoss[2] = {}, BasicLoss[2] = {};
         for (int32 Variant = 0; Variant < 2; ++Variant)
@@ -1905,7 +1647,7 @@ bool FLDCombatEventAttributeMarginalTest::RunTest(const FString& Parameters)
             Terms.Target = Ability->Target;
             Terms.Values = *Values;
             Terms.WindupMs = Ability->WindupMs;
-            const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("active_snark_bolt"));
+            const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
             FLDCombatHit Payload;
             if (!FAccess::Compile(*F.Driver, Body.AttributeProjection, Source, Terms, Error)
                 || !FAccess::BuildPayload(*F.Driver, Body, Source, Terms, F.Foot(Caster), Payload, Error))
@@ -1994,7 +1736,7 @@ bool FLDCombatEventProjectileCounterplayTest::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     TArray<TStrongObjectPtr<UPackage>> RetainedPackages;
-    for (const TCHAR* Active : {TEXT("active_snark_bolt"), TEXT("active_stale_takeout")})
+    for (const TCHAR* Active : {TEXT("craft_q_directional")})
     {
         for (int32 Case = 0; Case < 3; ++Case)
         {
@@ -2035,201 +1777,13 @@ bool FLDCombatEventProjectileCounterplayTest::RunTest(const FString& Parameters)
                 if (!TestTrue(TEXT("The first body on the line receives the only projectile hit"),
                     Pending.Num() == 1 && Pending[0].Target == Expected)) { return false; }
                 if (!Drain(*this, F)) { return false; }
-                if (Case == 0 && FString(Active) == TEXT("active_snark_bolt"))
+                if (Case == 0 && FString(Active) == TEXT("craft_q_directional"))
                 { TestTrue(TEXT("S06 applies its movement slow"), !F.Body(Target).Slows.IsEmpty()); }
                 if (Case == 0 && FString(Active) == TEXT("active_stale_takeout"))
                 { TestTrue(TEXT("N3 applies rot"), F.Body(Target).ElementMark.Kind == ELDCombatElement::Rot); }
             }
         }
     }
-    return true;
-}
-
-// R03: a real S02 root and S03 stun carry their active as the control's exit, so C05 marks and consumes and C07 grants.
-// R04: B10/B11 water and electric are their component's own applications: C09 on B11 arms on its conduct and M11 on B11 picks
-// its discharge target.
-// R05 (spec §11.1/§18.1): an S08 pulse carries its native fire and B18's electric in one batch: fire fogs the wet target, the
-// fog's 0 s wet lands at once, then the electric conducts. Fire before electric, never the other way round.
-// R07: B02 counts the basic, not the reaction or fire settle the same basic set off.
-// R08 (spec §9 S19): armed for 6 s from placement; a trigger starts a 0.45 s fuse at the trap's point; untriggered it ends
-// without a blast; a trigger just before the end still blows.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatEventTrapFuseTest, "Lockdown.Rules.Combat.Events.TrapFuse",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDCombatEventTrapFuseTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    const FLDCombatBodyRef Caster = F.AddBody(), Enemy = F.AddBody(ELDVictimKind::Contender, 10000000);
-    F.Place(Caster, 0, 0);
-    F.Place(Enemy, 500, 0);
-    TArray<FLDCombatGroundEffect>& Ground = FAccess::Ground(*F.Driver);
-    const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
-    FString Error;
-    const auto Place = [&](int64 AtMs)
-    {
-        F.Now(AtMs);
-        FLDCombatActiveTerms Trap;
-        FLDCombatHit Payload;
-        if (!Released(*this, F, Caster, TEXT("active_flyer_trap"), Trap, Payload)) { return false; }
-        FLDCombatAction Action;
-        Action.TargetPoint = F.Origin + FVector(300, 0, 0);
-        bool bHandled = false;
-        return TestTrue(FString::Printf(TEXT("The trap is placed: %s"), *Error), FAccess::DeliverTerms(*F.Driver, F.Body(Caster), Trap,
-            Action, Payload, AtMs, bHandled, Error) && bHandled && Ground.Num() == 1);
-    };
-    const auto Advance = [&](int64 AtMs)
-    {
-        F.Now(AtMs);
-        return TestTrue(FString::Printf(TEXT("Skill content at %lld: %s"), AtMs, *Error), FAccess::AdvanceSkillContent(*F.Driver, AtMs, Error));
-    };
-    if (!Place(1000)) { return false; }
-    TestTrue(TEXT("Armed from placement for 6 s with a 0.45 s fuse"), Ground[0].ReadyAtMs == 1000 && Ground[0].ExpiresAtMs == 7000
-        && Ground[0].FuseMs == 450 && !Ground[0].bTriggered);
-    if (!Advance(3000)) { return false; }
-    TestTrue(TEXT("Nobody within 1 m: it waits"), Ground.Num() == 1 && !Ground[0].bTriggered && Pending.IsEmpty());
-    F.Place(Enemy, 350, 0);
-    if (!Advance(3000)) { return false; }
-    TestTrue(TEXT("A step inside triggers the fuse; nothing blows yet"), Ground.Num() == 1 && Ground[0].bTriggered
-        && Ground[0].ReadyAtMs == 3450 && Pending.IsEmpty());
-    if (!Advance(3449)) { return false; }
-    TestTrue(TEXT("Still fusing"), Ground.Num() == 1 && Pending.IsEmpty());
-    if (!Advance(3450)) { return false; }
-    TestTrue(TEXT("It blows at its own point 0.45 s after the trigger"), Ground.IsEmpty() && Pending.Num() == 1 && Pending[0].Target == Enemy);
-    FAccess::PendingHits(*F.Driver).Reset();
-    F.Place(Enemy, 650, 0);
-    if (!Place(4000) || !Advance(9999)) { return false; }
-    TestTrue(TEXT("An untriggered trap lasts until its 6 s end"), Ground.Num() == 1 && Pending.IsEmpty());
-    if (!Advance(10000)) { return false; }
-    TestTrue(TEXT("and ends without a blast"), Ground.IsEmpty() && Pending.IsEmpty());
-    if (!Place(10000) || !Advance(15900)) { return false; }
-    F.Place(Enemy, 330, 0);
-    if (!Advance(15900) || !Advance(16000)) { return false; }
-    TestTrue(TEXT("A trigger before its end keeps fusing past the end"), Ground.Num() == 1 && Ground[0].bTriggered && Pending.IsEmpty());
-    if (!Advance(16350)) { return false; }
-    TestTrue(TEXT("and blows"), Ground.IsEmpty() && Pending.Num() == 1);
-    return true;
-}
-
-// S19 A1 (issue #287 spec §5.1): two armed traps of one owner within the wire distance strike each enemy body on the segment
-// between them once with the wire package; a body off the segment, or a pair farther apart than the wire, is not struck.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatSkillRankTrapWireTest, "Lockdown.Rules.Combat.SkillRank.TrapWire",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDCombatSkillRankTrapWireTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    const FLDCombatBodyRef Caster = F.AddBody(), Enemy = F.AddBody(ELDVictimKind::Contender, 10000000);
-    F.Place(Caster, 0, -1000);
-    F.Place(Enemy, 200, 600);
-    TArray<FLDCombatGroundEffect>& Ground = FAccess::Ground(*F.Driver);
-    TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
-    FLDCombatActiveTerms Trap;
-    FLDCombatHit Payload;
-    F.Now(1000);
-    if (!Released(*this, F, Caster, TEXT("active_flyer_trap"), Trap, Payload)) { return false; }
-    // Two armed traps 400 cm apart on the X axis, wired at the S19 A1 values (400 cm, 30 + 0.3 AP).
-    const auto Armed = [&](double X, uint64 Serial)
-    {
-        FLDCombatGroundEffect Row;
-        Row.Payload = Payload;
-        Row.CentreCm = F.Origin + FVector(X, 0, 0);
-        Row.RadiusCm = 180;
-        Row.InnerRadiusCm = 100;
-        Row.bTrap = true;
-        Row.Origin = ELDCombatGroundOrigin::Trap;
-        Row.ReadyAtMs = 1000;
-        Row.ExpiresAtMs = 7000;
-        Row.FuseMs = 450;
-        Row.WireCm = 400;
-        Row.WireBaseP2 = 3000;
-        Row.WireAPRatioBp = 3000;
-        Row.CreatedSerial = Serial;
-        return Row;
-    };
-    Ground.Add(Armed(0, 1));
-    Ground.Add(Armed(400, 2));
-    FString Error;
-    const auto Advance = [&](int64 AtMs)
-    {
-        F.Now(AtMs);
-        return TestTrue(FString::Printf(TEXT("Skill content at %lld: %s"), AtMs, *Error), FAccess::AdvanceSkillContent(*F.Driver, AtMs, Error));
-    };
-    if (!Advance(1100)) { return false; }
-    TestTrue(TEXT("A body off the wire is not struck"), Pending.IsEmpty() && Ground.Num() == 2);
-    // On the segment's middle, outside both trigger radii.
-    F.Place(Enemy, 200, 0);
-    if (!Advance(1200)) { return false; }
-    TestTrue(TEXT("Crossing the wire strikes once with the wire package, magic, without triggering a trap"),
-        Pending.Num() == 1 && Pending[0].Target == Enemy && Pending[0].BaseP2 == 3000 && Pending[0].APRatioBp == 3000
-        && Pending[0].DamageType == ELDDemoDamageType::Magical && !Ground[0].bTriggered && !Ground[1].bTriggered);
-    if (!Advance(1300)) { return false; }
-    TestTrue(TEXT("Staying on the wire does not strike again"), Pending.Num() == 1);
-    // A pair farther apart than the wire distance has no wire.
-    Pending.Reset();
-    Ground.Reset();
-    Ground.Add(Armed(0, 3));
-    Ground.Add(Armed(500, 4));
-    F.Place(Enemy, 250, 0);
-    if (!Advance(1400)) { return false; }
-    TestTrue(TEXT("Traps 500 cm apart are not wired"), Pending.IsEmpty());
-    return true;
-}
-
-// R09 (spec §9.1/§12.1): a due M12 debt is paid at its original amount through a live S16 stance and feeds no record.
-// R10: C10's one answer to a broken shield shares one effect identity over every body it reaches, so C11's 30G on it is one
-// budget.
-// Spec §13.3: a C08 counter fed by a C11 heal continues that root action, so C11 cannot reopen a new 30G budget for it.
-namespace LDBuildPrimitivesTests
-{
-}
-
-// Two C11 roots that feed one C08 store before it fires merge into one counter, spent once under the latest root;
-// no second counter and no fresh root identity appear.
-// C11's 30G per root is consumed by the root and its derived same-effect hits; the C08 counter it feeds spends no
-// C11 budget and refills nothing, so the loop cannot reopen healing.
-// R11 (spec §12.1): M01 spreads S21's damage around the struck body; the cut of heals and shields and the attack slow stay on it.
-// S20 (spec §9): its owner and the owner's current-match teammates run faster inside the puddle; enemies and teammates outside do
-// not; leaving drops it.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatEventZoneHasteTest, "Lockdown.Rules.Combat.Events.ZoneHaste",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDCombatEventZoneHasteTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    constexpr int64 Big = 10000000;
-    const FLDCombatBodyRef Owner = F.AddBody(), Other = F.AddBody(ELDVictimKind::Contender, Big);
-    F.Place(Owner, 250, 0);
-    F.Place(Other, 300, -80);
-    FLDCombatActiveTerms ZoneTerms;
-    if (!ActiveTerms(*this, F, TEXT("active_quick_meeting"), ZoneTerms)) { return false; }
-    {
-        FLDDemoEffectDefinition Haste;
-        Haste.Opcode = uint8(ELDDemoEffectOp::ZoneHaste);
-        Haste.RatioBp = 2500;
-        ZoneTerms.Values.Effects.Add(Haste);
-    }
-    FString Error;
-    const FLDCombatSourceRef S08 = SourceOf(ELDCombatSourceKind::Learned, TEXT("active_quick_meeting"));
-    if (!TestTrue(FString::Printf(TEXT("Zone with ally haste is released: %s"), *Error), FAccess::ReleaseTerms(*F.Driver, F.Body(Owner), S08, ZoneTerms,
-        F.Foot(Owner), F.Origin + FVector(300, 0, 0), Error) && FAccess::Zones(*F.Driver).Num() == 1)) { return false; }
-    const FGuid ZoneId = FAccess::Zones(*F.Driver)[0].EffectId;
-    const auto Hasted = [&](const FLDCombatBodyRef& Ref)
-    { return F.Body(Ref).TimedBonuses.ContainsByPredicate([&ZoneId](const FLDCombatTimedBonus& Row) { return Row.EffectId == ZoneId; }); };
-    if (!TestTrue(FString::Printf(TEXT("The zone runs: %s"), *Error), FAccess::AdvanceMechanics(*F.Driver, 1000, Error))) { return false; }
-    TestTrue(TEXT("The owner inside is hasted; another contender inside is not"), Hasted(Owner) && !Hasted(Other));
-    TestTrue(TEXT("Its pulse still reaches the other contender"), FAccess::PendingHits(*F.Driver).ContainsByPredicate(
-        [&Other](const FLDCombatHit& Row) { return Row.Target == Other; }));
-    FAccess::PendingHits(*F.Driver).Reset();
-    F.Place(Owner, -600, 0);
-    F.Now(1100);
-    if (!TestTrue(FString::Printf(TEXT("The zone runs on: %s"), *Error), FAccess::AdvanceMechanics(*F.Driver, 1100, Error))) { return false; }
-    TestFalse(TEXT("Leaving drops it"), Hasted(Owner));
     return true;
 }
 
@@ -2244,7 +1798,7 @@ bool SnarkBolt(FAutomationTestBase& Test, FFixture& F, const FLDCombatBodyRef& C
     FLDCombatHit& Payload)
 {
     FLDCombatActiveTerms Terms;
-    if (!Released(Test, F, Caster, TEXT("active_snark_bolt"), Terms, Payload)) { return false; }
+    if (!Released(Test, F, Caster, TEXT("craft_q_directional"), Terms, Payload)) { return false; }
     Payload.Target = Target;
     return Test.TestTrue(TEXT("S06's payload is a native direct hit with its release ledger"),
         IsNativeDirectHit(Payload) && Payload.CastLedger.IsValid());
@@ -2556,32 +2110,20 @@ bool FLDSkillRankRidersTest::RunTest(const FString& Parameters)
     const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, 10000000);
     FLDCombatHit Payload;
     if (!SnarkBolt(*this, F, Holder, Target, Payload)) { return false; }
-    // S01 B2's rider on this release: the struck body takes 20% more for 3 s; S04 B2's: 10 momentum per body.
-    FLDDemoEffectDefinition Vulnerable;
-    Vulnerable.Opcode = uint8(ELDDemoEffectOp::Vulnerable);
-    Vulnerable.RatioBp = 2000;
-    Vulnerable.DurationMs = 3000;
+    // A build card's rider on this release: 10 momentum per body.
     FLDDemoEffectDefinition Gain;
     Gain.Opcode = uint8(ELDDemoEffectOp::MomentumGain);
     Gain.BaseP2 = 1000;
-    Payload.CastLedger->Riders = {Vulnerable, Gain};
+    Payload.CastLedger->Riders = {Gain};
     FLDBodyCombatState& Body = F.Body(Holder);
     Body.Resources.MomentumP2 = 0;
     if (!Land(*this, F, Payload)) { return false; }
     const int64 Hit = F.Catalog->Get().Parameters.Momentum.SkillHitP2;
     TestEqual(TEXT("The rider grants its momentum beside the skill hit"), Body.Resources.MomentumP2, 1000 + Hit);
-    FLDCombatHit Probe;
-    Probe.SourceEntity = FGuid::NewGuid();
-    Probe.HitClass = ELDCombatHitClass::BasicPrimary;
-    TestEqual(TEXT("The struck body is vulnerable to everyone for 3 s"), FAccess::Vulnerable(*F.Driver, F.Body(Target), Probe,
-        F.Mode->GetAuthorityNowMs()), int64(2000));
-    TestEqual(TEXT("and no longer once it ran out"), FAccess::Vulnerable(*F.Driver, F.Body(Target), Probe,
-        F.Mode->GetAuthorityNowMs() + 3000), int64(0));
     FLDCombatHit Again = Payload;
     Again.HitId = FGuid::NewGuid();
     if (!Land(*this, F, Again)) { return false; }
     TestEqual(TEXT("Another hit of the release grants the per-hit rider again, never the skill hit"), Body.Resources.MomentumP2, 2000 + Hit);
-    TestEqual(TEXT("A once-per-body rider does not stack its vulnerability"), F.Body(Target).Branch.Vulnerabilities.Num(), 1);
     return true;
 }
 
@@ -2592,7 +2134,7 @@ bool FLDSkillRankRidersTest::RunTest(const FString& Parameters)
 // exposes it without a match (terms, projection, a committed hit).
 namespace LDBuildPrimitivesTests
 {
-const TCHAR* const CardHost = TEXT("active_elbow");
+const TCHAR* const CardHost = TEXT("craft_q_targeted");
 
 struct FCardRule
 {
@@ -2876,9 +2418,9 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
     const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 5000000);
     F.Place(Holder, 0., 0.);
     F.Place(Target, 260., 0.);
-    // Install active_hose_down (DirectionLine 600cm, applies Wet) on Q + active_elbow on W, with K06/K08/K02/K01 on Q + Y05 on Body + 18 Brains.
+    // Install the directional delivery on Q + the targeted one on W, with K06/K08/K02/K01 on Q + Y05 on Body + 18 Brains.
     FAccess::SeedCritRandom(*F.Driver, 1337);
-    const FName HoseId(TEXT("active_hose_down")), ElbowId(TEXT("active_elbow"));
+    const FName HoseId(TEXT("craft_q_directional")), ElbowId(TEXT("craft_q_targeted"));
     FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindOrAdd(Holder.Victim.EntityId);
     Record.Kind = ELDVictimKind::Contender;
     Record.Entity = Holder.Victim.EntityId;
@@ -2906,14 +2448,14 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
     HolderBody.BuildProjection = HolderBody.AttributeProjection = Proj;
     HolderBody.Resources.MomentumP2 = 10000;
     Record.Tracks.Reset();
-    TrackOf(F, Holder, TEXT("active_hose_down"), 0);
-    TrackOf(F, Holder, TEXT("active_elbow"), 9000);
+    TrackOf(F, Holder, TEXT("craft_q_directional"), 0);
+    TrackOf(F, Holder, TEXT("craft_q_targeted"), 9000);
 
     // Prime Target with Rot at t=1000 so paid Hose (Wet) triggers Ferment, then re-prime Rot at t=1600 before K06 repeat!
     F.Now(1000);
     if (!TestTrue(TEXT("Prime Rot before paid cast"),
         FAccess::ApplyReactionElement(*F.Driver, F.Body(Target), ELDCombatElement::Rot, Holder,
-            SourceOf(ELDCombatSourceKind::Learned, TEXT("active_elbow")), 1000, Error)))
+            SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_targeted")), 1000, Error)))
     {
         AddError(Error);
         return false;
@@ -2922,7 +2464,7 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
     CastAction.Kind = ELDCombatActionKind::Ability;
     CastAction.Token = 1;
     CastAction.Entry = ELDCombatEntry::Q;
-    CastAction.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("active_hose_down"));
+    CastAction.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
     CastAction.Direction = FVector(1., 0., 0.);
     CastAction.StartedAtMs = CastAction.ReleaseAtMs = 1000;
     ELDCombatReject Reject = ELDCombatReject::None;
@@ -2932,7 +2474,7 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
     {
         return false;
     }
-    const int64 PaidHoseReadyAt = TrackOf(F, Holder, TEXT("active_hose_down"), Record.Tracks[0].ReadyAtMs).ReadyAtMs;
+    const int64 PaidHoseReadyAt = TrackOf(F, Holder, TEXT("craft_q_directional"), Record.Tracks[0].ReadyAtMs).ReadyAtMs;
     const int64 ElbowReadyAfterPaid = Record.Tracks[1].ReadyAtMs;
     const int64 TargetHpAfterPaid = F.Body(Target).Resources.HpP2;
     TestTrue(TEXT("Paid cast reduced cooling Elbow via K01 + Brains"), ElbowReadyAfterPaid < 9000);
@@ -2947,8 +2489,8 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
         FAccess::SeedCritRandom(*F.Driver, Seed);
         F.Place(Target, 300., 0.); // Out of +Y line during paid cast so paid cast does not consume chain Y05 exemption!
         F.Now(CastAtMs);
-        TrackOf(F, Holder, TEXT("active_hose_down"), 0);
-        TrackOf(F, Holder, TEXT("active_elbow"), CastAtMs + 8000);
+        TrackOf(F, Holder, TEXT("craft_q_directional"), 0);
+        TrackOf(F, Holder, TEXT("craft_q_targeted"), CastAtMs + 8000);
         HolderBody.Resources.MomentumP2 = 10000;
         FLDCombatAction AimY = CastAction;
         AimY.Token = uint64(10 + Seed);
@@ -2973,7 +2515,7 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
         FAccess::Fogs(*F.Driver).Reset();
         if (!TestTrue(TEXT("Prime Rot before free K06 repeat"),
             FAccess::ApplyReactionElement(*F.Driver, F.Body(Target), ELDCombatElement::Rot, Holder,
-                SourceOf(ELDCombatSourceKind::Learned, TEXT("active_elbow")), RepeatAtMs, Error)))
+                SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_targeted")), RepeatAtMs, Error)))
         {
             AddError(Error);
             return false;
@@ -3210,7 +2752,7 @@ bool FLDCardRuleY05Test::RunTest(const FString& Parameters)
         const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 5000000);
         F.Place(Target, 600., 0.);
         if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_wave_after"), ELDCardTargetKind::Body}})) { return false; }
-        const FLDCombatSourceRef Src = SourceOf(ELDCombatSourceKind::Learned, TEXT("active_snark_bolt"));
+        const FLDCombatSourceRef Src = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
         for (int32 Trial = 0; Trial < 32 && (!bSawSecondaryReaction || !bSawMethane); ++Trial)
         {
             const int64 AtMs = 2000 + Trial * 1000;
@@ -3648,7 +3190,7 @@ bool FLDElementsShockTest::RunTest(const FString& Parameters)
         && Body.ElementMark.Kind == ELDCombatElement::Shock && Body.ElementMark.ExpiresAtMs == 5000 && Body.ElementMark.ShockHits == 0);
     TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
     Pending.Reset();
-    const auto Strikes = [&Pending]() { return Pending.FilterByPredicate([](const FLDCombatHit& Hit) { return Hit.bOverchargeDischarge; }); };
+    const auto Strikes = [&Pending]() { return Pending.FilterByPredicate([](const FLDCombatHit& Hit) { return Hit.bStatusSettle; }); };
     TestTrue(TEXT("Two direct hits only count"), F.Apply(FFixture::Hit(B, T, 1000), Error) && F.Apply(FFixture::Hit(B, T, 1000), Error)
         && Strikes().IsEmpty() && Body.ElementMark.ShockHits == 2);
     FLDCombatHit Settle = FFixture::Hit(B, T, 1000);
@@ -3663,8 +3205,6 @@ bool FLDElementsShockTest::RunTest(const FString& Parameters)
         && Struck.ContainsByPredicate([&O](const FLDCombatHit& Hit) { return Hit.Target == O; }));
     TestEqual(TEXT("The count starts again"), Body.ElementMark.ShockHits, 0);
     TestTrue(TEXT("The strikes land without counting"), F.Flush(Error) && Body.ElementMark.ShockHits == 0);
-    Body.Branch.OverchargeUntilMs = 3000;
-    TestTrue(TEXT("While overcharged (S10 B1) the count stands still"), F.Apply(FFixture::Hit(A, T, 0), Error) && Body.ElementMark.ShockHits == 0);
     return true;
 }
 
@@ -3703,14 +3243,6 @@ bool FLDElementsRotTest::RunTest(const FString& Parameters)
     F.Now(5500);
     TestTrue(TEXT("Eight more ticks through its end, then it lapses"), FAccess::AdvanceElements(*F.Driver, 5500, Error)
         && Pending.Num() == 1 + 8 && Body.ElementMark.Kind == ELDCombatElement::None);
-    const FLDDemoAbilityDefinition* Takeout = nullptr;
-    TestTrue(TEXT("N3 carries rot, and its A2 branch leaves miasma"), F.Catalog->FindAbility(TEXT("active_stale_takeout"), Takeout, Error)
-        && Takeout->Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Rot; })
-        && Takeout->Branches.ContainsByPredicate([](const FLDDemoAbilityBranch& Branch)
-        {
-            return Branch.Path == ELDSkillBranch::A2 && Branch.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
-            { return Effect.GetOp() == ELDDemoEffectOp::GroundState && Effect.GroundKind == uint8(ELDGroundStateKind::Miasma); });
-        }));
     return true;
 }
 
@@ -3853,7 +3385,7 @@ bool FLDGroundStateCapsTest::RunTest(const FString& Parameters)
     Live.Reset();
     FLDElementApplier Skill = ApplierOf(F, Owners[0]);
     Skill.Source.Kind = ELDCombatSourceKind::Learned;
-    Skill.Source.DefinitionId = FName(TEXT("active_stale_takeout"));
+    Skill.Source.DefinitionId = FName(TEXT("craft_q_directional"));
     Skill.EffectId = FGuid::NewGuid();
     FAccess::SpawnGround(*F.Driver, ELDGroundStateKind::Miasma, Skill, FVector::ZeroVector, 1000, Error);
     Skill.EffectId = FGuid::NewGuid();
@@ -3865,140 +3397,6 @@ bool FLDGroundStateCapsTest::RunTest(const FString& Parameters)
     const FLDObservedGroundState View = LDObservation::GroundView(Facts[0]);
     TestTrue(TEXT("Its wire view is valid"), LDObservation::ValidateGround(View, Error));
     TestEqual(TEXT("Each ground state is sixteen bytes on the wire"), LDObservation::GroundStateWireBytes, 16);
-    return true;
-}
-
-// Spec §5 N4 占座书包: a bag of 150 + 20 x (L - 1) life stands at its point; it stops enemy flights (not the owner's),
-// takes their raw amount, and blows over its radius when it runs out or is knocked out; one skill keeps one live bag (two
-// with A), and A1 joins two bags with a wall; bags and the wall are public obstacles.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillN4BagTest, "Lockdown.Rules.Combat.Skills.N4Bag",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDSkillN4BagTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    const FLDDemoAbilityDefinition* Ability = nullptr;
-    FString Error;
-    if (!TestTrue(TEXT("N4 is approved"), F.Catalog->FindAbility(TEXT("active_school_bag"), Ability, Error) && Ability)) { return false; }
-    const FLDDemoAbilityValues* Values = F.Catalog->FindValues(*Ability, 1, ELDSkillBranch::None);
-    const FLDDemoEffectDefinition* BagDef = Values ? Values->Effects.FindByPredicate(
-        [](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Bag; }) : nullptr;
-    if (!TestNotNull(TEXT("N4 carries its bag"), BagDef)) { return false; }
-    const FLDCombatBodyRef Owner = F.AddBody(), Enemy = F.AddBody(), Far = F.AddBody();
-    F.Place(Owner, 0, 0);
-    F.Place(Enemy, 150, 0);
-    F.Place(Far, 2000, 0);
-    FLDCombatHit Payload = FFixture::Hit(Owner, Owner, 8000);
-    Payload.Source.Kind = ELDCombatSourceKind::Learned;
-    Payload.Source.DefinitionId = FName(TEXT("active_school_bag"));
-    TArray<FLDCombatBag>& Bags = FAccess::Bags(*F.Driver);
-    const FVector Point = F.Foot(Owner) + FVector(100, 0, 0);
-    TestTrue(TEXT("A bag is placed: ") + Error, FAccess::PlaceBag(*F.Driver, F.Body(Owner), Payload, *BagDef, Point, 1000, Error));
-    TestTrue(TEXT("It has 150 life at level 1 and lasts four seconds"), Bags.Num() == 1 && Bags[0].HpP2 == 15000
-        && Bags[0].ExpiresAtMs == 5000 && Bags[0].BlastRadiusCm == 200 && Bags[0].Blocker.IsValid());
-    double At = 0;
-    TestTrue(TEXT("It stops an enemy's flight through it"),
-        FAccess::BagOnSegment(*F.Driver, Enemy.Victim.EntityId, Point - FVector(500, 0, 0), Point + FVector(500, 0, 0), At) == 0 && At > 0 && At < .5);
-    TestTrue(TEXT("The owner's own flight passes it"),
-        FAccess::BagOnSegment(*F.Driver, Owner.Victim.EntityId, Point - FVector(500, 0, 0), Point + FVector(500, 0, 0), At) == INDEX_NONE);
-    TArray<FLDObservedProjectileFact> Facts;
-    TestTrue(TEXT("The bag is a public obstacle"), F.Driver->ReadObservedProjectiles(Facts, Error)
-        && Facts.ContainsByPredicate([](const FLDObservedProjectileFact& Fact) { return Fact.Look == ELDObservedProjectileLook::Bag && Fact.RadiusCm == 40; }));
-    // An enemy blast of raw 100 takes 100 of its life; the owner's own does nothing.
-    const FLDCombatHit EnemyBlast = FFixture::Hit(Enemy, Owner, 10000);
-    FAccess::HitBags(*F.Driver, Point, 50, EnemyBlast, 1500);
-    FAccess::HitBags(*F.Driver, Point, 50, Payload, 1500);
-    TestEqual(TEXT("Only enemies damage it, by their raw amount"), Bags[0].HpP2, int64(5000));
-    // The package multiplier scales the raw amount too: a boost (a cordon, a third wave) and a reduced recast share, the
-    // latter on top of a delivery share.
-    FLDCombatHit Boosted = FFixture::Hit(Enemy, Owner, 2000);
-    Boosted.PackageScaleBp = 12500;
-    FAccess::HitBags(*F.Driver, Point, 50, Boosted, 1600);
-    TestEqual(TEXT("A boosted package takes its boosted amount off the bag"), Bags.IsEmpty() ? int64(-1) : Bags[0].HpP2, int64(2500));
-    FLDCombatHit Recast = FFixture::Hit(Enemy, Owner, 2000);
-    Recast.PackageScaleBp = 5000;
-    Recast.DeliveryScaleBp = 8000;
-    FAccess::HitBags(*F.Driver, Point, 50, Recast, 1700);
-    TestEqual(TEXT("A reduced recast share over a delivery share takes both off its amount"), Bags.IsEmpty() ? int64(-1) : Bags[0].HpP2, int64(1700));
-    // It runs out: the blast hits the enemy within 200 cm and not the far body or the owner.
-    const int64 EnemyBefore = F.Body(Enemy).Resources.HpP2, FarBefore = F.Body(Far).Resources.HpP2, OwnerBefore = F.Body(Owner).Resources.HpP2;
-    F.Now(5000);
-    TestTrue(TEXT("It blows when it runs out: ") + Error, FAccess::AdvanceBags(*F.Driver, 5000, Error) && Bags.IsEmpty() && F.Flush(Error));
-    TestTrue(TEXT("The blast hurts the enemy in reach only"), F.Body(Enemy).Resources.HpP2 < EnemyBefore
-        && F.Body(Far).Resources.HpP2 == FarBefore && F.Body(Owner).Resources.HpP2 == OwnerBefore);
-    // Knocked out: it blows at once.
-    F.Now(6000);
-    TestTrue(TEXT("A second bag"), FAccess::PlaceBag(*F.Driver, F.Body(Owner), Payload, *BagDef, Point, 6000, Error));
-    const FLDCombatHit Big = FFixture::Hit(Enemy, Owner, 100000);
-    FAccess::HitBags(*F.Driver, Point, 50, Big, 6100);
-    TestTrue(TEXT("Knocked out, it blows before its time"), FAccess::AdvanceBags(*F.Driver, 6100, Error) && Bags.IsEmpty());
-    F.Flush(Error);
-    // One live bag per skill; with A two, and A1 joins them with a wall.
-    FAccess::PlaceBag(*F.Driver, F.Body(Owner), Payload, *BagDef, Point, 7000, Error);
-    FAccess::PlaceBag(*F.Driver, F.Body(Owner), Payload, *BagDef, Point + FVector(0, 300, 0), 7000, Error);
-    TestTrue(TEXT("A skill keeps one live bag (the newer)"), Bags.Num() == 1 && Bags[0].CentreCm.Y > Point.Y + 200);
-    FLDDemoEffectDefinition Two = *BagDef;
-    Two.Count = 2;
-    Two.ExtraDistanceCm.Numerator = 60;
-    Two.ExtraDistanceCm.Denominator = 1;
-    FAccess::PlaceBag(*F.Driver, F.Body(Owner), Payload, Two, Point - FVector(0, 300, 0), 7000, Error);
-    TestTrue(TEXT("With A two bags stand, and A1 walls them together"), Bags.Num() == 2 && Bags[1].WallKey.IsValid()
-        && Bags[1].WallBlocker.IsValid() && Bags[1].WallHalfWidthCm == 30);
-    Facts.Reset();
-    TestTrue(TEXT("The wall is a public obstacle too"), F.Driver->ReadObservedProjectiles(Facts, Error)
-        && Facts.ContainsByPredicate([](const FLDObservedProjectileFact& Fact) { return Fact.Look == ELDObservedProjectileLook::BagWall && Fact.LengthCm > 500; }));
-    for (const FLDObservedProjectileFact& Fact : Facts)
-    {
-        if (Fact.Look != ELDObservedProjectileLook::Bag && Fact.Look != ELDObservedProjectileLook::BagWall) { continue; }
-        FLDObservedProjectileView View;
-        View.Handle = FGuid::NewGuid();
-        View.PositionCm = Fact.PositionCm;
-        View.Look = Fact.Look;
-        View.RadiusCm = Fact.RadiusCm;
-        View.LengthCm = Fact.LengthCm;
-        TestTrue(TEXT("A bag record validates: ") + Error, LDObservation::ValidateProjectile(View, Error));
-    }
-    FAccess::HitBags(*F.Driver, Bags[0].CentreCm, 10, Big, 7100);
-    TestTrue(TEXT("A wall goes with either of its bags"), FAccess::AdvanceBags(*F.Driver, 7100, Error) && Bags.Num() == 1
-        && !Bags[0].WallKey.IsValid() && !Bags[0].WallBlocker.IsValid());
-    return true;
-}
-
-// Spec §9 1v1: with nobody else near, the S10 bolt bounces back to its first target (70%, then 49%); with another enemy near
-// it bounces there first and then back.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDOneVsOneBounceTest, "Lockdown.Rules.Combat.OneVsOne.Bounce",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDOneVsOneBounceTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FString Error;
-    for (const bool bCrowd : {false, true})
-    {
-        FFixture F;
-        if (!F.Init(*this, true)) { return false; }
-        const FLDCombatBodyRef A = F.AddBody(), T = F.AddBody(), O = F.AddBody();
-        F.Place(A, -400, 0);
-        F.Place(T, 0, 0);
-        F.Place(O, bCrowd ? 150 : 2000, 0);
-        const FLDDemoAbilityDefinition* Zap = nullptr;
-        if (!TestTrue(TEXT("S10 exists"), F.Catalog->FindAbility(TEXT("active_zap"), Zap, Error))) { return false; }
-        const FLDDemoEffectDefinition* Bounce = Zap->Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
-        { return Effect.GetOp() == ELDDemoEffectOp::ChainBounce; });
-        if (!TestTrue(TEXT("S10 bounces twice at 70% every 0.15 s"), Bounce && Bounce->Count == 2 && Bounce->RatioBp == 7000
-            && Bounce->IntervalMs == 150)) { return false; }
-        FLDCombatHit Payload = FFixture::Hit(A, T, 10000);
-        if (!TestTrue(TEXT("The chain starts: ") + Error, FAccess::StartChain(*F.Driver, Payload, T, F.Foot(T), *Bounce, 1000, Error))) { return false; }
-        TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
-        F.Now(1150);
-        TestTrue(TEXT("The first bounce"), FAccess::AdvanceElements(*F.Driver, 1150, Error) && Pending.Num() == 1
-            && Pending[0].Target == (bCrowd ? O : T) && Pending[0].DeliveryScaleBp == 7000);
-        F.Now(1300);
-        TestTrue(TEXT("The second bounce returns to the first target"), FAccess::AdvanceElements(*F.Driver, 1300, Error) && Pending.Num() == 2
-            && Pending[1].Target == T && Pending[1].DeliveryScaleBp == 4900 && FAccess::Chains(*F.Driver).IsEmpty());
-    }
     return true;
 }
 
@@ -4152,7 +3550,7 @@ bool FLDCardRuleY12Test::RunTest(const FString& Parameters)
             FString Error;
             FLDElementApplier Skill = ApplierOf(F, Holder);
             Skill.Source.Kind = ELDCombatSourceKind::Learned;
-            Skill.Source.DefinitionId = FName(TEXT("active_stale_takeout"));
+            Skill.Source.DefinitionId = FName(TEXT("craft_q_directional"));
             for (int32 Index = 0; Index < 4; ++Index)
             {
                 Skill.EffectId = FGuid::NewGuid();
@@ -4451,7 +3849,7 @@ bool FLDAdaptiveAndKeystonesTest::RunTest(const FString& Parameters)
         && PhysiqueBody.KeystonePhysiqueReadyAtMs == 0);
     FString HealError;
     TestTrue(TEXT("Effective healing exclusively triggers Physique 50% heal-to-shield and advances its cooldown"),
-        FAccess::HealSourced(*F.Driver, PhysiqueBody, 20000, SourceOf(ELDCombatSourceKind::Learned, TEXT("active_not_mad")), HealError)
+        FAccess::HealSourced(*F.Driver, PhysiqueBody, 20000, SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_self")), HealError)
         && PhysiqueBody.Resources.ShieldP2 == 10000 && PhysiqueBody.KeystonePhysiqueReadyAtMs == 6000);
     return true;
 }
@@ -4757,7 +4155,7 @@ bool FLDCardRuleU05Test::RunTest(const FString& Parameters)
         {
             FString Error;
             FLDCombatActiveTerms BoltTerms;
-            if (!ActiveTerms(*this, F, TEXT("active_snark_bolt"), BoltTerms)) { return false; }
+            if (!ActiveTerms(*this, F, TEXT("craft_q_directional"), BoltTerms)) { return false; }
             const auto Cm = [](const FLDDemoRational& V) { return V.Denominator > 0 ? double(V.Numerator) / double(V.Denominator) : 0.; };
             const double BaseBasicRangeCm = Cm(F.Body(Holder).AttributeProjection.Final.AttackRangeCm);
             double BaseSkillRangeCm = 0., BoostedSkillRangeCm = 0.;
@@ -4774,56 +4172,6 @@ bool FLDCardRuleU05Test::RunTest(const FString& Parameters)
                 FMath::IsNearlyEqual(BoostedBasicRangeCm, BaseBasicRangeCm + 160. * Copies, 0.5)
                 && FMath::IsNearlyEqual(BoostedSkillRangeCm, BaseSkillRangeCm + 160. * Copies, 0.5));
         });
-}
-
-// U05's extra reach is the release's own: a line skill strikes and a ground skill lands as far as the range the order
-// approached with, not the authored reach.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardU05ReleaseRangeTest, "Lockdown.Rules.Combat.Cards.U05ReleaseRange",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardU05ReleaseRangeTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    FString Error;
-    const FLDCombatBodyRef Holder = F.AddBody(), Far = F.AddBody(ELDVictimKind::Contender, 10000000);
-    F.Place(Holder, -400, 0);
-    F.Place(Far, 290, 0);
-    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_eagle_stance"), ELDCardTargetKind::Body}})) { return false; }
-    F.Body(Holder).StillSinceMs = 100;
-    F.Body(Holder).LastStillFootCm = F.Foot(Holder);
-    F.Body(Holder).bHasLastStillFoot = true;
-    F.Now(1000);
-    if (!TestTrue(TEXT("Standing still takes the stance: ") + Error, FAccess::AdvanceSynergyStates(*F.Driver, 1000, Error))) { return false; }
-    // S09's 600 cm line: the body 690 cm ahead is inside 600 + 160.
-    FLDCombatActiveTerms LineTerms;
-    FLDCombatHit LinePayload;
-    if (!Released(*this, F, Holder, TEXT("active_hose_down"), LineTerms, LinePayload)) { return false; }
-    double LineRange = 0;
-    if (!TestTrue(TEXT("The line's release range: ") + Error, FAccess::CastRange(*F.Driver, F.Body(Holder), LineTerms.Target, LineRange, Error))
-        || !TestTrue(FString::Printf(TEXT("The stance reaches the body (%.0f cm)"), LineRange), LineRange >= 690.))
-    { return false; }
-    FLDCombatAction LineAction;
-    LineAction.Kind = ELDCombatActionKind::Ability;
-    LineAction.Direction = FVector(1, 0, 0);
-    FAccess::PendingHits(*F.Driver).Reset();
-    if (!TestTrue(TEXT("The line releases: ") + Error, FAccess::DeliverPayload(*F.Driver, F.Actor(Holder), F.Body(Holder), LineTerms,
-        LineAction, LinePayload, FLDCombatBodyRef(), FVector::ZeroVector, F.Foot(Holder), 1000, Error))) { return false; }
-    TestTrue(TEXT("The line strikes the body within its release range"),
-        FAccess::PendingHits(*F.Driver).ContainsByPredicate([&Far](const FLDCombatHit& Hit) { return Hit.Target == Far; }));
-    // N6's 560 cm ground point: a point 680 cm away is inside 560 + 160.
-    FLDCombatActiveTerms TapeTerms;
-    FLDCombatHit TapePayload;
-    if (!Released(*this, F, Holder, TEXT("active_cordon_tape"), TapeTerms, TapePayload)) { return false; }
-    FLDCombatAction TapeAction;
-    TapeAction.TargetPoint = F.Foot(Holder) + FVector(680, 0, 0);
-    bool bHandled = false;
-    if (!TestTrue(TEXT("The cordon places: ") + Error,
-        FAccess::DeliverTerms(*F.Driver, F.Body(Holder), TapeTerms, TapeAction, TapePayload, 1000, bHandled, Error) && bHandled
-            && FAccess::Cordons(*F.Driver).Num() == 1)) { return false; }
-    TestTrue(TEXT("The cordon stands at the point within its release range"),
-        FVector::Dist2D(FAccess::Cordons(*F.Driver)[0].CentreCm, TapeAction.TargetPoint) < 1.);
-    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU06Test, "Lockdown.Rules.Combat.Cards.U06",
@@ -4927,185 +4275,6 @@ bool FLDCardRuleU16Test::RunTest(const FString& Parameters)
     return RunCardRule(*this, {TEXT("card_martial_scholar"), ELDDemoEffectOp::MartialScholar, ELDCardTargetKind::Body});
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDIssue345SkillsAndFrameworksTest, "Lockdown.Rules.Combat.Skills.Issue345",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDIssue345SkillsAndFrameworksTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    FString Error;
-
-    // An attacker's ability hit, the template of the hits below.
-    const FLDCombatBodyRef Attacker = F.AddBody();
-    F.Place(Attacker, 180, 0);
-    F.Now(1080);
-    FLDCombatHit AbilityHit;
-    AbilityHit.SourceBody = Attacker;
-    AbilityHit.SourceEntity = Attacker.Victim.EntityId;
-    AbilityHit.CreditOwner = Attacker.Victim.EntityId;
-    AbilityHit.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("active_elbow"));
-    AbilityHit.HitClass = ELDCombatHitClass::Ability;
-    AbilityHit.BaseP2 = 20000;
-    AbilityHit.DamageType = ELDDemoDamageType::Physical;
-
-    // 2. Thick Skin 18-point keystone 35% MaxHP stagger bleed gate.
-    const FLDCombatBodyRef Tank = F.AddBody();
-    const auto TankProj = LDAttributeProjection::Project(FLDAttributeBuildValues(10, {FLDStatPointsValue(TEXT("stat_thick_skin"), 18)}), *F.Catalog);
-    if (!TestTrue(TEXT("Tank 18-pt Thick Skin projection succeeds"), TankProj.IsSuccess())) { return false; }
-    F.Body(Tank).BuildProjection = F.Body(Tank).AttributeProjection = TankProj.Value.GetValue();
-    F.Body(Tank).Resources.HpP2 = F.Body(Tank).Resources.MaxHpP2 = 100000; // 1000 HP -> 35% cap = 350 HP (35000 P2)
-    F.Body(Tank).KeystoneThickSkinReadyAtMs = 99999; // isolate bleed gate from flat guard
-    FLDCombatHit NukingHit = AbilityHit;
-    NukingHit.HitId = FGuid::NewGuid();
-    NukingHit.EffectId = FGuid::NewGuid();
-    NukingHit.Target = Tank;
-    NukingHit.BaseP2 = 80000;
-    if (!TestTrue(TEXT("Heavy hit on 18-pt Thick Skin resolves: ") + Error, F.Apply(NukingHit, Error))) { return false; }
-    TestTrue(TEXT("Immediate HP loss is capped at 35% MaxHP (650 HP left) with excess queued in StaggerBleeds"),
-        F.Body(Tank).Resources.HpP2 == 65000 && F.Body(Tank).StaggerBleeds.Num() == 1 && F.Body(Tank).StaggerBleeds[0].TicksLeft == 4);
-    F.Now(2600);
-    if (!TestTrue(TEXT("First stagger bleed tick settles after 0.5s: ") + Error, FAccess::AdvanceStaggerBleeds(*F.Driver, 2600, Error) && Drain(*this, F)))
-    { return false; }
-    TestTrue(TEXT("Stagger bleed drains deferred damage tick by tick"), F.Body(Tank).Resources.HpP2 < 65000);
-
-    // 3. active_unplug ParryStance: 65% cut, disarm counter-shock, and Combo 3 arm.
-    const FLDCombatBodyRef Parrier = F.AddBody(), Striker = F.AddBody();
-    F.Place(Parrier, 1000, 0);
-    F.Place(Striker, 1180, 0);
-    if (!InstallCards(*this, F, Parrier, 6, {})) { return false; }
-    F.Now(3000);
-    if (!ReleaseOnQ(*this, F, Parrier, TEXT("active_unplug"), 10000)) { return false; }
-    FLDCombatHit Strike = AbilityHit;
-    Strike.HitId = FGuid::NewGuid();
-    Strike.EffectId = FGuid::NewGuid();
-    Strike.Target = Parrier;
-    Strike.SourceBody = Striker;
-    Strike.SourceEntity = Striker.Victim.EntityId;
-    Strike.CreditOwner = Striker.Victim.EntityId;
-    Strike.HitClass = ELDCombatHitClass::BasicPrimary;
-    Strike.BaseP2 = 10000;
-    F.Now(3100);
-    if (!TestTrue(TEXT("Melee hit into active_unplug parry resolves: ") + Error, F.Apply(Strike, Error) && Drain(*this, F)))
-    { return false; }
-    TestTrue(TEXT("Parry arms ForcedCombo3Charges, sets Parried cue flag, and disarms nearby striker"),
-        F.Body(Parrier).ForcedCombo3Charges >= 1
-        && (F.Body(Parrier).Cues.LastHitFlags & LDObservation::Parried) != 0
-        && !F.Body(Striker).Disarms.IsEmpty());
-
-    // 4. active_snark_bolt drops collectible slipper on hit; walking over it refunds cooldown.
-    const FLDCombatBodyRef Thrower = F.AddBody(), ShoeVictim = F.AddBody();
-    F.Place(Thrower, -1000, 0);
-    F.Place(ShoeVictim, -700, 0);
-    if (!InstallCards(*this, F, Thrower, 6, {})) { return false; }
-    FLDCombatActiveTerms ShoeTerms;
-    FLDCombatHit ShoePayload;
-    if (!Released(*this, F, Thrower, TEXT("active_snark_bolt"), ShoeTerms, ShoePayload)) { return false; }
-    FLDCombatAction ShoeAction;
-    ShoeAction.Direction = FVector(1, 0, 0);
-    F.Now(4000);
-    if (!TestTrue(TEXT("active_snark_bolt launches: ") + Error,
-        FAccess::DeliverPayload(*F.Driver, F.Actor(Thrower), F.Body(Thrower), ShoeTerms, ShoeAction, ShoePayload,
-            FLDCombatBodyRef(), FVector::ZeroVector, F.Foot(Thrower), 4000, Error)))
-    { return false; }
-    F.Now(4300);
-    if (!TestTrue(TEXT("active_snark_bolt hits and spawns slipper drop: ") + Error,
-        FAccess::AdvanceProjectiles(*F.Driver, Error) && Drain(*this, F)))
-    { return false; }
-    TestEqual(TEXT("Slipper drop spawned at impact"), FAccess::SlipperDrops(*F.Driver).Num(), 1);
-    if (!FAccess::SlipperDrops(*F.Driver).IsEmpty())
-    {
-        const FVector DropFoot = FAccess::SlipperDrops(*F.Driver)[0].FootCm - F.Origin;
-        F.Place(Thrower, DropFoot.X, DropFoot.Y);
-    }
-    if (!TestTrue(TEXT("Thrower walks over slipper drop: ") + Error, FAccess::AdvanceSlipperDrops(*F.Driver, 4350, Error)))
-    { return false; }
-    TestTrue(TEXT("Slipper drop consumed and LastPickupAtMs recorded"),
-        FAccess::SlipperDrops(*F.Driver).IsEmpty() && F.Body(Thrower).Cues.LastPickupAtMs == 4350);
-
-    // 5. active_cordon_tape places elastic cordon that bounces & slows crossing enemy.
-    const FLDCombatBodyRef Warden = F.AddBody(), Trespasser = F.AddBody();
-    F.Place(Warden, 0, 1000);
-    F.Place(Trespasser, 200, 1000);
-    if (!InstallCards(*this, F, Warden, 6, {})) { return false; }
-    FLDCombatActiveTerms CordonTerms;
-    FLDCombatHit CordonPayload;
-    if (!Released(*this, F, Warden, TEXT("active_cordon_tape"), CordonTerms, CordonPayload)) { return false; }
-    FLDCombatAction CordonAction;
-    CordonAction.TargetPoint = F.Origin + FVector(200, 1000, 0);
-    F.Now(5000);
-    bool bCordonHandled = false;
-    if (!TestTrue(TEXT("active_cordon_tape places cordon: ") + Error,
-        FAccess::DeliverTerms(*F.Driver, F.Body(Warden), CordonTerms, CordonAction, CordonPayload, 5000, bCordonHandled, Error)
-            && bCordonHandled))
-    { return false; }
-    TestEqual(TEXT("One cordon line active"), FAccess::Cordons(*F.Driver).Num(), 1);
-    if (!TestTrue(TEXT("Enemy touching cordon bounces and slows: ") + Error,
-        FAccess::AdvanceCordons(*F.Driver, 5050, Error) && Drain(*this, F)))
-    { return false; }
-    TestTrue(TEXT("Trespasser slowed and marked vulnerable by cordon"), !F.Body(Trespasser).Slows.IsEmpty()
-        && !F.Body(Trespasser).Branch.Vulnerabilities.IsEmpty());
-
-    // 5b. Released cordon stays active across normal caster death/respawn and is cleared only on departure/phase close.
-    const FLDCombatBodyRef SecondTrespasser = F.AddBody();
-    F.Place(SecondTrespasser, 200, 1000);
-    F.Body(Warden).bPendingDeath = true;
-    if (!TestTrue(TEXT("Cordon persists after caster pending death: ") + Error,
-        FAccess::AdvanceCordons(*F.Driver, 5200, Error) && Drain(*this, F)))
-    { return false; }
-    TestEqual(TEXT("Cordon remains active after caster death"), FAccess::Cordons(*F.Driver).Num(), 1);
-    TestTrue(TEXT("Persisting cordon still slows a crossing enemy after caster death"), !F.Body(SecondTrespasser).Slows.IsEmpty());
-
-    // 6. Dual-host hit (active_crotch_grab triggers both Body and Skill medals): winning Tier-I Fire medal does not inherit
-    // Tier-III secondary element or reaction bonus from an unselected Tier-III Water medal on the other host.
-    const FLDCombatBodyRef DualHolder = F.AddBody(), DualTarget = F.AddBody();
-    F.Place(DualHolder, -2000, 1000);
-    F.Place(DualTarget, -1850, 1000);
-    if (!InstallCards(*this, F, DualHolder, 6, {
-        {TEXT("medal_fire"), ELDCardTargetKind::Body, NAME_None, ELDDemoElement::None, 1},
-        {TEXT("medal_water"), ELDCardTargetKind::Skill, FName(TEXT("active_crotch_grab")), ELDDemoElement::None, 3}}))
-    { return false; }
-    FLDCombatHit DualHit = AbilityHit;
-    DualHit.HitId = FGuid::NewGuid();
-    DualHit.EffectId = FGuid::NewGuid();
-    DualHit.Target = DualTarget;
-    DualHit.SourceBody = DualHolder;
-    DualHit.SourceEntity = DualHolder.Victim.EntityId;
-    DualHit.CreditOwner = DualHolder.Victim.EntityId;
-    DualHit.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("active_crotch_grab"));
-    DualHit.HitClass = ELDCombatHitClass::Ability;
-    DualHit.bDirectAbilityDamage = true;
-    DualHit.bTriggersBasicOnHit = true;
-    DualHit.BaseP2 = 5000;
-    F.Now(6000);
-    if (!TestTrue(TEXT("Dual-medal hit resolves: ") + Error, F.Apply(DualHit, Error) && Drain(*this, F)))
-    { return false; }
-    TestTrue(TEXT("Winning Tier-I Fire medal applies burn without triggering unselected Tier-III Water secondary reaction"),
-        LDCombatKeywords::BurnActive(F.Body(DualTarget).Burn, 6000)
-        && F.Body(DualTarget).ElementMark.Kind == ELDCombatElement::None
-        && F.Body(DualTarget).ReactionLockedUntilMs <= 6000);
-
-    // 7. Ordinary fire-skill hit with medal_fire overrides native burn stacks instead of summing them.
-    const FLDCombatBodyRef SeetheCaster = F.AddBody(), SeetheTarget = F.AddBody();
-    F.Place(SeetheCaster, -2000, -1000);
-    F.Place(SeetheTarget, -1880, -1000);
-    if (!InstallCards(*this, F, SeetheCaster, 6, {
-        {TEXT("medal_fire"), ELDCardTargetKind::Skill, FName(TEXT("active_seethe")), ELDDemoElement::None, 1}}))
-    { return false; }
-    FLDCombatActiveTerms SeetheTerms;
-    FLDCombatHit SeetheHit;
-    if (!Released(*this, F, SeetheCaster, TEXT("active_seethe"), SeetheTerms, SeetheHit)) { return false; }
-    SeetheHit.HitId = FGuid::NewGuid();
-    SeetheHit.Target = SeetheTarget;
-    F.Now(7000);
-    if (!TestTrue(TEXT("Ordinary active_seethe hit with medal_fire resolves: ") + Error, F.Apply(SeetheHit, Error) && Drain(*this, F)))
-    { return false; }
-    TestTrue(TEXT("active_seethe carries native burn stacks"), SeetheHit.BurnStacks > 0);
-    TestEqual(TEXT("Ordinary fire-medal hit applies only the medal's 2 burn layers rather than summing native stacks"),
-        F.Body(SeetheTarget).Burn.Layers.Num(), 2);
-    return true;
-}
-
 // A Ⅲ medal's hit attaches its primary element and then the fixed secondary of that primary (CONTENT_AND_BALANCE: fire,
 // water -> shock; shock, chill -> water; rot -> fire), so every hit of one medal triggers the same reaction.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatMedalTier3SecondaryTest, "Lockdown.Rules.Combat.Elements.MedalTier3Secondary",
@@ -5127,7 +4296,7 @@ bool FLDCombatMedalTier3SecondaryTest::RunTest(const FString& Parameters)
     {
         const FLDCombatBodyRef Holder = F.AddBody();
         F.Place(Holder, -300, 0);
-        if (!InstallCards(*this, F, Holder, 6, {{Case.Medal, ELDCardTargetKind::Skill, FName(TEXT("active_elbow")), ELDDemoElement::None, 3}}))
+        if (!InstallCards(*this, F, Holder, 6, {{Case.Medal, ELDCardTargetKind::Skill, FName(TEXT("craft_q_targeted")), ELDDemoElement::None, 3}}))
         { return false; }
         const ELDCombatReaction Expected = LDCombatElements::ReactionOf(Case.Primary, Case.Secondary);
         for (int32 Trial = 0; Trial < 6; ++Trial)
@@ -5140,7 +4309,7 @@ bool FLDCombatMedalTier3SecondaryTest::RunTest(const FString& Parameters)
             const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 10000000);
             F.Place(Target, 0, 0);
             FLDCombatHit Hit = FFixture::Hit(Holder, Target, 2000);
-            Hit.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("active_elbow"));
+            Hit.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_targeted"));
             Hit.DamageType = ELDDemoDamageType::Physical;
             Hit.bDirectAbilityDamage = true;
             FAccess::Reactions(*F.Driver).Reset();
@@ -5155,207 +4324,6 @@ bool FLDCombatMedalTier3SecondaryTest::RunTest(const FString& Parameters)
         F.Body(Holder).bPendingDeath = true;
     }
     return bGood;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatCordonBoostTest, "Lockdown.Rules.Combat.Skills.CordonBoost",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDCombatCordonBoostTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    const FLDCombatBodyRef Warden = F.AddBody(), Target = F.AddBody();
-    F.Place(Warden, 0, 0);
-    F.Place(Target, 2000, 2000);
-    if (!InstallCards(*this, F, Warden, 6, {})) { return false; }
-    FString Error;
-    FLDCombatActiveTerms CordonTerms;
-    FLDCombatHit CordonPayload;
-    if (!Released(*this, F, Warden, TEXT("active_cordon_tape"), CordonTerms, CordonPayload)) { return false; }
-    FLDCombatAction CordonAction;
-    CordonAction.TargetPoint = F.Origin + FVector(300, 0, 0);
-    F.Now(1000);
-    bool bHandled = false;
-    if (!TestTrue(TEXT("active_cordon_tape places its cordon: ") + Error,
-        FAccess::DeliverTerms(*F.Driver, F.Body(Warden), CordonTerms, CordonAction, CordonPayload, 1000, bHandled, Error) && bHandled)
-        || !TestEqual(TEXT("One cordon"), FAccess::Cordons(*F.Driver).Num(), 1))
-    { return false; }
-    const auto& Cordon = FAccess::Cordons(*F.Driver)[0];
-    const int64 RatioBp = Cordon.Terms.RatioBp;
-    if (!TestTrue(TEXT("The approved cordon boosts its owner's flights"), RatioBp > 0)) { return false; }
-    // Shoot straight across the cordon line, from one side of it to a target on the other.
-    const FVector Normal(-Cordon.Tangent.Y, Cordon.Tangent.X, 0);
-    const FVector Centre = Cordon.CentreCm - F.Origin;
-    F.Place(Warden, Centre.X - Normal.X * 250, Centre.Y - Normal.Y * 250);
-    F.Place(Target, Centre.X + Normal.X * 350, Centre.Y + Normal.Y * 350);
-    FLDCombatActiveTerms BoltTerms;
-    FLDCombatHit BoltPayload;
-    if (!Released(*this, F, Warden, TEXT("active_snark_bolt"), BoltTerms, BoltPayload)) { return false; }
-    FLDCombatAction BoltAction;
-    BoltAction.Direction = Normal;
-    if (!TestTrue(TEXT("The owner's bolt is released toward the cordon: ") + Error,
-        FAccess::DeliverPayload(*F.Driver, F.Actor(Warden), F.Body(Warden), BoltTerms, BoltAction, BoltPayload,
-            FLDCombatBodyRef(), FVector::ZeroVector, F.Foot(Warden), 1100, Error))) { return false; }
-    TArray<FLDCombatHit> Contacts;
-    for (int64 At = 1150; At <= 2600 && Contacts.IsEmpty(); At += 50)
-    {
-        F.Now(At);
-        if (!TestTrue(TEXT("The bolt advances through the cordon: ") + Error, FAccess::AdvanceProjectiles(*F.Driver, Error))) { return false; }
-        for (const FLDCombatHit& Hit : FAccess::PendingHits(*F.Driver)) { if (Hit.Target == Target) { Contacts.Add(Hit); } }
-    }
-    if (!TestEqual(TEXT("The boosted bolt reaches the target beyond the cordon"), Contacts.Num(), 1)) { return false; }
-    const int64 Base = BoltPayload.PackageScaleBp;
-    TestEqual(TEXT("The cordon's damage boost rides the package multiplier"), Contacts[0].PackageScaleBp,
-        Base / 10000 * (10000 + RatioBp) + Base % 10000 * (10000 + RatioBp) / 10000);
-    TestTrue(TEXT("The delivery share stays within its domain"), Contacts[0].DeliveryScaleBp >= 0 && Contacts[0].DeliveryScaleBp <= 10000);
-    TestTrue(TEXT("The boosted hit evaluates without an authority fault"), Drain(*this, F));
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatFrenzyThirdWaveTest, "Lockdown.Rules.Combat.Skills.FrenzyThirdWave",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDCombatFrenzyThirdWaveTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    const FLDCombatBodyRef Brawler = F.AddBody(), Target = F.AddBody();
-    F.Place(Brawler, 0, 0);
-    F.Place(Target, 150, 0);
-    if (!InstallCards(*this, F, Brawler, 6, {})) { return false; }
-    FString Error;
-    FLDCombatActiveTerms Terms;
-    if (!ActiveTerms(*this, F, TEXT("active_flurry_rush"), Terms)) { return false; }
-    const FLDDemoEffectDefinition* Frenzy = FindEffect(Terms.Values, ELDDemoEffectOp::FrenzyWaves);
-    if (!TestNotNull(TEXT("active_flurry_rush has its frenzy waves"), Frenzy)) { return false; }
-    // The frenzy as its release leaves it, with branch 3B1 (content: frenzy_waves.third_multiplier 1.8) on the third wave.
-    constexpr int64 ThirdBp = 18000;
-    F.Body(Brawler).ActiveFrenzy = *Frenzy;
-    F.Body(Brawler).ActiveFrenzy->MultiplierBp = ThirdBp;
-    F.Body(Brawler).FrenzySource = SourceOf(ELDCombatSourceKind::Learned, TEXT("active_flurry_rush"));
-    F.Body(Brawler).FrenzyUntilMs = 5000;
-    // T02-14: the waves of one activation are its one cast.
-    F.Body(Brawler).FrenzyEffectId = FGuid::NewGuid();
-    F.Body(Brawler).FrenzyLedger = MakeShared<FLDCombatCastLedger>();
-    FLDCombatAction Third = BasicAt(Target, 7);
-    Third.ComboStep = 3;
-    F.Now(1100);
-    if (!TestTrue(TEXT("The third basic lands and throws its wave: ") + Error,
-        FAccess::LandBasic(*F.Driver, F.Actor(Brawler), F.Body(Brawler), Third, Error))) { return false; }
-    const FLDCombatProjectile* Wave = FAccess::Projectiles(*F.Driver).FindByPredicate([](const FLDCombatProjectile& P)
-        { return P.Payload.Source.Kind == ELDCombatSourceKind::Learned; });
-    if (!TestNotNull(TEXT("The frenzy wave flies"), Wave)) { return false; }
-    TestTrue(TEXT("The wave carries its activation's effect and cast ledger"), Wave->EffectId == F.Body(Brawler).FrenzyEffectId
-        && Wave->Payload.EffectId == F.Body(Brawler).FrenzyEffectId && Wave->Payload.CastLedger == F.Body(Brawler).FrenzyLedger);
-    TestEqual(TEXT("The third wave's boost rides the package multiplier"), Wave->Payload.PackageScaleBp,
-        int64(10000) / 10000 * ThirdBp + int64(10000) % 10000 * ThirdBp / 10000);
-    TestTrue(TEXT("The wave's delivery share stays within its domain"), Wave->Payload.DeliveryScaleBp >= 0 && Wave->Payload.DeliveryScaleBp <= 10000);
-    for (int64 At = 1150; At <= 1600; At += 50)
-    {
-        F.Now(At);
-        if (!TestTrue(TEXT("The wave advances: ") + Error, FAccess::AdvanceProjectiles(*F.Driver, Error))) { return false; }
-    }
-    TestTrue(TEXT("The boosted wave's hits evaluate without an authority fault"), Drain(*this, F));
-    return true;
-}
-
-// C-09: the committing branches wind up longer than their base forms (S03 2A, S13 2B 0.30 s, S02 2B 0.28 s, their rank 3
-// forms too), and S17 2B's armed empowered basic winds up 1.6 times as long while it is live.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatCommitWindupsTest, "Lockdown.Rules.Combat.Skills.CommitWindups",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCombatCommitWindupsTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this)) { return false; }
-    FString Error;
-    struct FExpect { const TCHAR* Id; ELDSkillBranch Rank2; ELDSkillBranch Rank3; int64 Ms; };
-    for (const FExpect& Row : {FExpect{TEXT("active_crotch_grab"), ELDSkillBranch::A, ELDSkillBranch::A1, 300},
-        FExpect{TEXT("active_charged_ram"), ELDSkillBranch::B, ELDSkillBranch::B2, 300},
-        FExpect{TEXT("active_pants_down"), ELDSkillBranch::B, ELDSkillBranch::B1, 280}})
-    {
-        const FLDDemoAbilityDefinition* Ability=nullptr;
-        if (!TestTrue(Row.Id,F.Catalog->FindAbility(Row.Id,Ability,Error))) { return false; }
-        const FLDDemoAbilityBranch* Two=Ability->FindBranch(Row.Rank2);
-        const FLDDemoAbilityBranch* Three=Ability->FindBranch(Row.Rank3);
-        TestTrue(FString::Printf(TEXT("%s's committing branch and its rank 3 wind up %lld ms, longer than the base"),Row.Id,Row.Ms),
-            Two && Three && Two->WindupMs==Row.Ms && Three->WindupMs==Row.Ms && Ability->WindupMs<Row.Ms);
-    }
-    const FLDDemoAbilityDefinition* Triple=nullptr;
-    if (!TestTrue(TEXT("S17"),F.Catalog->FindAbility(TEXT("active_triple_combo"),Triple,Error))) { return false; }
-    const FLDDemoAbilityValues* Heavy=F.Catalog->FindValues(*Triple,1,ELDSkillBranch::B);
-    const FLDDemoEffectDefinition* Empower=Heavy ? FindEffect(*Heavy,ELDDemoEffectOp::EmpowerBasic) : nullptr;
-    TestTrue(TEXT("S17 2B's empowered basic winds up 1.6 times as long"),Empower && Empower->MultiplierBp==16000);
-    FLDCombatEmpower Armed;
-    Armed.WindupScaleBp=16000;
-    Armed.ExpiresAtMs=5000;
-    FLDCombatEmpower Plain;
-    Plain.ExpiresAtMs=9000;
-    TestEqual(TEXT("A live heavy package scales the next basic's windup"),LDCombatControl::EmpoweredWindupScaleBp({Plain,Armed},4999),int64(16000));
-    TestEqual(TEXT("A lapsed one does not"),LDCombatControl::EmpoweredWindupScaleBp({Plain,Armed},5000),int64(10000));
-    return true;
-}
-// C-11: control that stops a committing branch (S13 2B here) before its release puts half its hasted cooldown on the skill;
-// cancelling it, a base form and a control after the release moment cost nothing.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatInterruptedCommitCooldownTest, "Lockdown.Rules.Combat.Skills.InterruptedCommitCooldown",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCombatInterruptedCommitCooldownTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this)) { return false; }
-    FString Error;
-    const TCHAR* Ram=TEXT("active_charged_ram");
-    const FLDCombatBodyRef Caster=F.AddBody();
-    if (!InstallCards(*this,F,Caster,6,{})) { return false; }
-    FLDBodyCombatState& Body=F.Body(Caster);
-    FLDCombatEntityRecord& Record=FAccess::Records(*F.Driver).FindChecked(Caster.Victim.EntityId);
-    Record.Projection=Body.AttributeProjection;
-    const FLDDemoAbilityDefinition* Ability=nullptr;
-    if (!TestTrue(TEXT("S13"),F.Catalog->FindAbility(Ram,Ability,Error) && Ability)) { return false; }
-    for (const FLDDemoAbilityBranch& Branch : Ability->Branches)
-    {
-        TestEqual(TEXT("Only S13's committing B forms carry the interrupt cooldown"),Branch.InterruptCooldownBp,
-            Branch.Path==ELDSkillBranch::B || Branch.Path==ELDSkillBranch::B1 || Branch.Path==ELDSkillBranch::B2 ? int64(5000) : int64(0));
-    }
-    const FLDDemoAbilityValues* Values=F.Catalog->FindValues(*Ability,6,ELDSkillBranch::B);
-    int64 FullMs=0;
-    if (!TestTrue(TEXT("S13 2B's hasted cooldown"),Values && LDTactical::CooldownDurationMs(Values->CooldownMs,
-        Body.AttributeProjection.Final.CooldownHasteP2,F.Catalog->Get().Formulas.HasteScaleP2,FullMs,Error)))
-    { return false; }
-    FullMs=FMath::Max(FullMs,F.Catalog->Get().Parameters.SkillRanks.CooldownFloorMs);
-    const auto Windup=[&](ELDSkillBranch Branch, int64 StartMs, int64 StopMs, ELDCombatReject Reason)
-    {
-        Record.Build.Actives={{FName(Ram),ELDCombatEntry::Q,Branch}};
-        FLDCombatTrack& Track=TrackOf(F,Caster,Ram,0);
-        Track.LastDurationMs=0;
-        Body.Resources.MomentumP2=5000;
-        F.Now(StartMs);
-        FLDCombatAction Action;
-        Action.Kind=ELDCombatActionKind::Ability;
-        Action.Key.Origin=ELDCombatRequestOrigin::Nav;
-        Action.Key.Entity=Caster.Victim.EntityId;
-        Action.Entry=ELDCombatEntry::Q;
-        Action.Source=SourceOf(ELDCombatSourceKind::Learned,Ram);
-        Action.StartedAtMs=StartMs;
-        Action.ReleaseAtMs=StartMs+300;
-        Body.Action=Action;
-        F.Now(StopMs);
-        FAccess::AbandonAction(*F.Driver,Body,Reason);
-        return Track.ReadyAtMs;
-    };
-    TestEqual(TEXT("A stun in the windup costs half the cooldown"),Windup(ELDSkillBranch::B,1000,1100,ELDCombatReject::ControlBlocked),
-        1100+FullMs/2);
-    TestEqual(TEXT("The skill shows that part as its cooldown"),TrackOf(F,Caster,Ram,1100+FullMs/2).LastDurationMs,FullMs/2);
-    TestFalse(TEXT("The interrupted action ends"),Body.Action.IsSet());
-    TestEqual(TEXT("Nothing is paid or refunded"),Body.Resources.MomentumP2,int64(5000));
-    TestEqual(TEXT("Cancelling the committing windup is free"),Windup(ELDSkillBranch::B,5000,5100,ELDCombatReject::Cancelled),int64(0));
-    TestEqual(TEXT("The base form's interrupt is free"),Windup(ELDSkillBranch::None,9000,9100,ELDCombatReject::ControlBlocked),int64(0));
-    TestEqual(TEXT("Control at the release moment costs nothing extra"),
-        Windup(ELDSkillBranch::B,13000,13300,ELDCombatReject::ControlBlocked),int64(0));
-    return true;
 }
 
 // C-10 prototype on the single control path: off, nothing is recorded; on, a stun-locked contender triggers at 2 s of lost
@@ -5410,109 +4378,6 @@ bool FLDCombatAgencyPrototypeTest::RunTest(const FString& Parameters)
     FAccess::AdvanceAgency(*F.Driver,21400);
     TestTrue(TEXT("it triggers but keeps the stun"),F.Body(Other).Agency.LastTriggerMs==21400 && F.Body(Other).Stuns.Num()==1);
     TestFalse(TEXT("while the next hard control is refused"),Commit(Other,ELDControlKind::Root,21500,1000));
-    return true;
-}
-
-// C-14 prototype: -LDProtoPotDelay retimes only S08's 2B ground impacts (2B, 3B1, 3B2); its 2A zone, its base form and
-// every other skill keep their content, and without the switch 2B lands at once as authored.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatPotDelayPrototypeTest, "Lockdown.Rules.DemoBuildPrimitives.PotDelayPrototype",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCombatPotDelayPrototypeTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this)) { return false; }
-    const FLDCombatBodyRef Caster=F.AddBody();
-    if (!InstallCards(*this,F,Caster,6,{})) { return false; }
-    FLDCombatEntityRecord& Record=FAccess::Records(*F.Driver).FindChecked(Caster.Victim.EntityId);
-    Record.Projection=F.Body(Caster).AttributeProjection;
-    const auto ImpactDelay=[&](const TCHAR* Id, ELDSkillBranch Branch)
-    {
-        Record.Build.Actives={{FName(Id),ELDCombatEntry::Q,Branch}};
-        const FLDDemoAbilityDefinition* Ability=nullptr;
-        FString Error;
-        FLDCombatActiveTerms Terms;
-        if (!F.Catalog->FindAbility(Id,Ability,Error)
-            || !FAccess::ActiveOf(*F.Driver,Record,SourceOf(ELDCombatSourceKind::Learned,Id),Ability,Terms))
-        { AddError(FString::Printf(TEXT("No terms for %s"),Id)); return int64(-2); }
-        const FLDDemoEffectDefinition* Impact=FindEffect(Terms.Values,ELDDemoEffectOp::GroundImpact);
-        return Impact ? Impact->DelayMs : int64(-1);
-    };
-    const TCHAR* Pot=TEXT("active_quick_meeting");
-    FAccess::Proto(*F.Driver)=FLDProtoSettings();
-    TestEqual(TEXT("Off: 2B lands at once as authored"),ImpactDelay(Pot,ELDSkillBranch::B),int64(0));
-    FAccess::Proto(*F.Driver).PotDelayMs=450;
-    for (const ELDSkillBranch Branch : {ELDSkillBranch::B,ELDSkillBranch::B1,ELDSkillBranch::B2})
-    { TestEqual(TEXT("On: every 2B form lands after the switch's delay"),ImpactDelay(Pot,Branch),int64(450)); }
-    TestEqual(TEXT("2A keeps its zone and no impact"),ImpactDelay(Pot,ELDSkillBranch::A),int64(-1));
-    TestEqual(TEXT("The base form has no impact"),ImpactDelay(Pot,ELDSkillBranch::None),int64(-1));
-    const FLDDemoAbilityDefinition* Brick=nullptr;
-    FString Error;
-    const FLDDemoAbilityValues* BrickValues=F.Catalog->FindAbility(TEXT("active_calculus_drop"),Brick,Error) && Brick
-        ? F.Catalog->FindValues(*Brick,6,ELDSkillBranch::None) : nullptr;
-    const FLDDemoEffectDefinition* BrickImpact=BrickValues ? FindEffect(*BrickValues,ELDDemoEffectOp::GroundImpact) : nullptr;
-    TestTrue(TEXT("Another impact skill keeps its content delay"),BrickImpact
-        && ImpactDelay(TEXT("active_calculus_drop"),ELDSkillBranch::None)==BrickImpact->DelayMs);
-    return true;
-}
-
-// C-09 commit tell: a committing branch (S13 2B) winding up is public until its release, a plain one never; the C-10
-// prototype guard is public only while -LDProtoAgency is on.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatCommitTellTest, "Lockdown.Rules.DemoSkillExpansion.CommitTell",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCombatCommitTellTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this)) { return false; }
-    const TCHAR* Ram=TEXT("active_charged_ram");
-    const FLDCombatBodyRef Caster=F.AddBody();
-    if (!InstallCards(*this,F,Caster,6,{})) { return false; }
-    FLDCombatEntityRecord& Record=FAccess::Records(*F.Driver).FindChecked(Caster.Victim.EntityId);
-    Record.Projection=F.Body(Caster).AttributeProjection;
-    const FLDDemoAbilityDefinition* Ability=nullptr;
-    FString Error;
-    if (!TestTrue(TEXT("S13"),F.Catalog->FindAbility(Ram,Ability,Error) && Ability)) { return false; }
-    const auto Committing=[&](ELDSkillBranch Branch)
-    {
-        Record.Build.Actives={{FName(Ram),ELDCombatEntry::Q,Branch}};
-        FLDCombatActiveTerms Terms;
-        return FAccess::ActiveOf(*F.Driver,Record,SourceOf(ELDCombatSourceKind::Learned,Ram),Ability,Terms) && Terms.bCommitWindup;
-    };
-    TestTrue(TEXT("S13 2B starts committing"),Committing(ELDSkillBranch::B));
-    TestTrue(TEXT("and so does its rank 3"),Committing(ELDSkillBranch::B2));
-    TestFalse(TEXT("the base form does not"),Committing(ELDSkillBranch::None));
-    TestFalse(TEXT("nor 2A"),Committing(ELDSkillBranch::A));
-    FLDBodyCombatState& Body=F.Body(Caster);
-    const auto Flags=[&](bool bCommit, int64 NowMs)
-    {
-        FLDCombatAction Action;
-        Action.Kind=ELDCombatActionKind::Ability;
-        Action.Entry=ELDCombatEntry::Q;
-        Action.Source=SourceOf(ELDCombatSourceKind::Learned,Ram);
-        Action.StartedAtMs=1000;
-        Action.ReleaseAtMs=1300;
-        Action.bCommitWindup=bCommit;
-        Body.Action=Action;
-        F.Now(NowMs);
-        FLDObservedPublicFacts Facts;
-        FString ReadError;
-        if (!F.Driver->AppendObservedAction(F.Actor(Caster),NowMs,Facts,ReadError)) { AddError(ReadError); }
-        return Facts.CueFlags;
-    };
-    TestEqual(TEXT("A committing windup shows its tell"),Flags(true,1100),uint8(LDObservation::CommitWindup));
-    TestEqual(TEXT("A plain windup shows none"),Flags(false,1100),uint8(0));
-    TestEqual(TEXT("The tell ends at the release moment"),Flags(true,1300),uint8(0));
-    Body.Action.Reset();
-    Body.Agency.GuardUntilMs=3000;
-    FAccess::Proto(*F.Driver)=FLDProtoSettings();
-    F.Now(2000);
-    FLDObservedPublicFacts Facts;
-    TestTrue(TEXT("Without the switch no guard is public"),F.Driver->AppendObservedAction(F.Actor(Caster),2000,Facts,Error)
-        && Facts.CueFlags==0 && !F.Driver->IsProtoAgencyGuarded(Caster.Victim.EntityId));
-    FAccess::Proto(*F.Driver).bAgency=true;
-    TestTrue(TEXT("With it the guard is public and the owner's own"),F.Driver->AppendObservedAction(F.Actor(Caster),2000,Facts,Error)
-        && Facts.CueFlags==LDObservation::ProtoAgencyGuard && F.Driver->IsProtoAgencyGuarded(Caster.Victim.EntityId));
     return true;
 }
 
@@ -5790,109 +4655,6 @@ bool FLDAgencyCriteriaProbe::RunTest(const FString& Parameters)
     return true;
 }
 
-// N6's tape is 70 cm across (spec 500 x 70 cm): a body touches it when the band reaches its collision, never 70 cm to each side.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatCordonWidthTest, "Lockdown.Rules.Combat.Skills.CordonWidth",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCombatCordonWidthTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    FString Error;
-    const FLDCombatBodyRef Warden = F.AddBody(), Near = F.AddBody(), Far = F.AddBody();
-    F.Place(Warden, 0, 0);
-    F.Place(Near, 360, 200);
-    F.Place(Far, 400, -200);
-    if (!InstallCards(*this, F, Warden, 6, {})) { return false; }
-    FLDCombatActiveTerms Terms;
-    FLDCombatHit Payload;
-    if (!Released(*this, F, Warden, TEXT("active_cordon_tape"), Terms, Payload)) { return false; }
-    FLDCombatAction Action;
-    Action.TargetPoint = F.Origin + FVector(300, 0, 0);
-    F.Now(1000);
-    bool bHandled = false;
-    if (!TestTrue(TEXT("The tapped cordon places across the cast: ") + Error,
-        FAccess::DeliverTerms(*F.Driver, F.Body(Warden), Terms, Action, Payload, 1000, bHandled, Error) && bHandled
-            && FAccess::Cordons(*F.Driver).Num() == 1))
-    { return false; }
-    TestEqual(TEXT("Half the authored 70 cm on each side of the tape"), FAccess::Cordons(*F.Driver)[0].HalfWidthCm, 35.);
-    if (!TestTrue(TEXT("The cordon steps: ") + Error, FAccess::AdvanceCordons(*F.Driver, 1050, Error) && Drain(*this, F))) { return false; }
-    TestTrue(TEXT("A body 60 cm from the tape touches it"), !F.Body(Near).Slows.IsEmpty());
-    TestTrue(TEXT("A body 100 cm from the tape does not"), F.Body(Far).Slows.IsEmpty() && F.Body(Far).Branch.Vulnerabilities.IsEmpty());
-    return true;
-}
-
-// Vector cast (LoL-style press, drag, release): the cordon tape and the desk fan take a dragged facing with their ground
-// point; every other ground-point skill keeps a plain point. A tap (no facing) keeps the default: the cordon centred on the
-// point across the cast, the fan blowing away from the caster.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDVectorCastTest, "Lockdown.Rules.Combat.Skills.VectorCast",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDVectorCastTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    const FLDDemoContentDefinitions& Content = F.Catalog->Get();
-    for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
-    {
-        if (Ability.Target.Mode != ELDDemoTargetMode::GroundPoint) { continue; }
-        const bool bExpected = Ability.Id == TEXT("active_cordon_tape") || Ability.Id == TEXT("active_desk_fan");
-        TestEqual(FString::Printf(TEXT("%s is vector-aimed"), *Ability.Id), LDCombatSourceRules::VectorAimed(Ability.Values), bExpected);
-        for (const FLDDemoAbilityBranch& Branch : Ability.Branches)
-        {
-            TestEqual(FString::Printf(TEXT("%s branch keeps its vector aim"), *Ability.Id), LDCombatSourceRules::VectorAimed(Branch.Values), bExpected);
-        }
-    }
-    FString Error;
-    const FLDCombatBodyRef Warden = F.AddBody();
-    F.Place(Warden, 0, 0);
-    if (!InstallCards(*this, F, Warden, 6, {})) { return false; }
-    FLDCombatActiveTerms CordonTerms;
-    FLDCombatHit CordonPayload;
-    if (!Released(*this, F, Warden, TEXT("active_cordon_tape"), CordonTerms, CordonPayload)) { return false; }
-    const auto Place = [&](const FVector& Facing, int64 NowMs)
-    {
-        FLDCombatAction Action;
-        Action.TargetPoint = F.Origin + FVector(300, 0, 0);
-        Action.Direction = Facing;
-        bool bHandled = false;
-        F.Now(NowMs);
-        return FAccess::DeliverTerms(*F.Driver, F.Body(Warden), CordonTerms, Action, CordonPayload, NowMs, bHandled, Error) && bHandled
-            && !FAccess::Cordons(*F.Driver).IsEmpty();
-    };
-    if (!TestTrue(TEXT("A tapped cordon places: ") + Error, Place(FVector::ZeroVector, 1000))) { return false; }
-    {
-        const auto& Line = FAccess::Cordons(*F.Driver).Last();
-        TestTrue(TEXT("A tapped cordon is centred on its point, across the cast"),
-            FVector::Dist2D(Line.CentreCm, F.Origin + FVector(300, 0, 0)) < 1. && FMath::Abs(Line.Tangent.X) < .001 && FMath::Abs(Line.Tangent.Y) > .999);
-    }
-    if (!TestTrue(TEXT("A dragged cordon places: ") + Error, Place(FVector(0, 1, 0), 2000))) { return false; }
-    {
-        const auto& Line = FAccess::Cordons(*F.Driver).Last();
-        TestTrue(TEXT("A dragged cordon starts at its point and runs along the drag"),
-            Line.Tangent.Equals(FVector(0, 1, 0), .001) && FVector::Dist2D(Line.CentreCm - Line.Tangent * Line.HalfLengthCm, F.Origin + FVector(300, 0, 0)) < 1.);
-    }
-    FLDCombatActiveTerms FanTerms;
-    FLDCombatHit FanPayload;
-    if (!Released(*this, F, Warden, TEXT("active_desk_fan"), FanTerms, FanPayload)) { return false; }
-    for (const FVector& Facing : {FVector::ZeroVector, FVector(0, -1, 0)})
-    {
-        FLDCombatAction Action;
-        Action.TargetPoint = F.Origin + FVector(300, 0, 0);
-        Action.Direction = Facing;
-        bool bHandled = false;
-        F.Now(3000);
-        if (!TestTrue(TEXT("The fan places: ") + Error,
-            FAccess::DeliverTerms(*F.Driver, F.Body(Warden), FanTerms, Action, FanPayload, 3000, bHandled, Error) && bHandled
-                && !FAccess::Fans(*F.Driver).IsEmpty())) { return false; }
-        const auto& Fan = FAccess::Fans(*F.Driver).Last();
-        TestTrue(Facing.IsZero() ? TEXT("A tapped fan blows away from its caster") : TEXT("A dragged fan blows along the drag"),
-            Fan.Direction.Equals(Facing.IsZero() ? FVector(1, 0, 0) : Facing, .001)
-            && FVector::Dist2D(Fan.OriginCm, F.Origin + FVector(300, 0, 0)) < 1.);
-    }
-    return true;
-}
-
 // The owner view's growth card counts (FLDCombatCardStackView): K16 and Y22 count whole idle seconds of the fight, K17 the
 // match's contender hits, K18 other skills inside its window, Y23 whole seconds on the own ground, Y24 the open marks; a
 // count of 0 has no row, a dead contender keeps only K17's match hits.
@@ -5905,7 +4667,7 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     if (!F.Init(*this, true)) { return false; }
     const FLDCombatBodyRef Holder = F.AddBody();
     F.Place(Holder, 0, 0);
-    const FName Skill(TEXT("active_elbow"));
+    const FName Skill(TEXT("craft_q_targeted"));
     if (!InstallCards(*this, F, Holder, 9, {
         {TEXT("card_held_shot"), ELDCardTargetKind::Skill, Skill}, {TEXT("card_practice"), ELDCardTargetKind::Skill, Skill},
         {TEXT("card_combo_chain"), ELDCardTargetKind::Skill, Skill}, {TEXT("card_charge_up"), ELDCardTargetKind::Body},
@@ -5925,7 +4687,7 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     Body.TurfSinceMs = 7000;
     Body.TallyMarks = 3;
     Body.TallyAtMs = 9000;
-    Body.RecentCasts = {{FName(TEXT("active_seethe")), 8000}, {FName(TEXT("active_not_mad")), 5000}, {Skill, 9000}};
+    Body.RecentCasts = {{FName(TEXT("craft_w_self")), 8000}, {FName(TEXT("craft_q_self")), 5000}, {Skill, 9000}};
     TArray<FLDCombatCardStackView> Stacks;
     if (!TestTrue(TEXT("The owner card stacks build"),
         FAccess::OwnerCardStacks(*F.Driver, Record, &Body, Body.AttributeProjection, 10000, Stacks))) { return false; }
@@ -6005,27 +4767,29 @@ bool FLDEmpowerProcessorsTest::RunTest(const FString& Parameters)
     using namespace LDBuildPrimitivesTests;
     FFixture F;
     if (!F.Init(*this)) { return false; }
-    // The five processors follow what each active does (the build-integration study's table).
-    const TPair<const TCHAR*, ELDEmpowerProcessor> Expected[] = {
-        {TEXT("active_elbow"), ELDEmpowerProcessor::Strike}, {TEXT("active_pants_down"), ELDEmpowerProcessor::Strike},
-        {TEXT("active_crotch_grab"), ELDEmpowerProcessor::Move}, {TEXT("active_unplug"), ELDEmpowerProcessor::Guard},
-        {TEXT("active_snark_bolt"), ELDEmpowerProcessor::Strike}, {TEXT("active_seethe"), ELDEmpowerProcessor::Strike},
-        {TEXT("active_quick_meeting"), ELDEmpowerProcessor::Ward}, {TEXT("active_bail_out"), ELDEmpowerProcessor::Fist},
-        {TEXT("active_not_mad"), ELDEmpowerProcessor::Guard}, {TEXT("active_stare_down"), ELDEmpowerProcessor::Guard},
-        {TEXT("active_triple_combo"), ELDEmpowerProcessor::Fist}, {TEXT("active_calculus_drop"), ELDEmpowerProcessor::Strike},
-        {TEXT("active_flyer_trap"), ELDEmpowerProcessor::Ward}, {TEXT("active_open_mic"), ELDEmpowerProcessor::Guard},
-        {TEXT("active_hose_down"), ELDEmpowerProcessor::Strike}, {TEXT("active_zap"), ELDEmpowerProcessor::Strike},
-        {TEXT("active_charged_ram"), ELDEmpowerProcessor::Move}, {TEXT("active_brace"), ELDEmpowerProcessor::Guard},
-        {TEXT("active_cola_shake"), ELDEmpowerProcessor::Strike}, {TEXT("active_desk_fan"), ELDEmpowerProcessor::Ward},
-        {TEXT("active_stale_takeout"), ELDEmpowerProcessor::Strike}, {TEXT("active_school_bag"), ELDEmpowerProcessor::Ward},
-        {TEXT("active_flurry_rush"), ELDEmpowerProcessor::Fist}, {TEXT("active_cordon_tape"), ELDEmpowerProcessor::Ward}};
-    for (const auto& Row : Expected)
+    // The bare deliveries strike; the processor follows what a composed skill does.
+    for (const TCHAR* Delivery : {TEXT("craft_q_targeted"), TEXT("craft_q_directional"), TEXT("craft_q_self"), TEXT("craft_q_ground")})
     {
         FLDCombatActiveTerms Terms;
-        if (!ActiveTerms(*this, F, Row.Key, Terms)) { return false; }
-        TestEqual(FString::Printf(TEXT("%s's processor"), Row.Key),
-            int32(LDAutoEmpower::ProcessorOf(ELDCombatEntry::Q, &Terms.Target, &Terms.Values)), int32(Row.Value));
+        if (!ActiveTerms(*this, F, Delivery, Terms)) { return false; }
+        TestEqual(FString::Printf(TEXT("%s's processor"), Delivery),
+            int32(LDAutoEmpower::ProcessorOf(ELDCombatEntry::Q, &Terms.Target, &Terms.Values)), int32(ELDEmpowerProcessor::Strike));
     }
+    const auto Composed = [](ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
+    {
+        FLDDemoTargetDefinition Target;
+        Target.Mode = Mode;
+        FLDDemoAbilityValues Values;
+        Values.Effects.AddDefaulted_GetRef().Opcode = uint16(Op);
+        return LDAutoEmpower::ProcessorOf(ELDCombatEntry::Q, &Target, &Values);
+    };
+    TestTrue(TEXT("An empowered-basic package is a fist, a dash a move, a self shield a guard, a zone, trap or bag a ward"),
+        Composed(ELDDemoTargetMode::Self, ELDDemoEffectOp::EmpowerBasic) == ELDEmpowerProcessor::Fist
+        && Composed(ELDDemoTargetMode::DirectionDash, ELDDemoEffectOp::Dash) == ELDEmpowerProcessor::Move
+        && Composed(ELDDemoTargetMode::Self, ELDDemoEffectOp::Shield) == ELDEmpowerProcessor::Guard
+        && Composed(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::Zone) == ELDEmpowerProcessor::Ward
+        && Composed(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::ContactTrap) == ELDEmpowerProcessor::Ward
+        && Composed(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::Bag) == ELDEmpowerProcessor::Ward);
     TestTrue(TEXT("The basic is a fist and D a move"),
         LDAutoEmpower::ProcessorOf(ELDCombatEntry::Basic, nullptr, nullptr) == ELDEmpowerProcessor::Fist
         && LDAutoEmpower::ProcessorOf(ELDCombatEntry::Dash, nullptr, nullptr) == ELDEmpowerProcessor::Move);
@@ -6067,12 +4831,12 @@ bool FLDEmpowerThresholdAndCostTest::RunTest(const FString& Parameters)
     FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
     const FLDDemoEmpowerParameters& P = F.Catalog->Get().Parameters.Empower;
     // Off: S06 costs its momentum as before.
-    if (!ReleaseOnQ(*this, F, Holder, TEXT("active_snark_bolt"), 10000)) { return false; }
+    if (!ReleaseOnQ(*this, F, Holder, TEXT("craft_q_directional"), 10000)) { return false; }
     TestEqual(TEXT("Off, a Q release pays its momentum cost"), F.Body(Holder).Resources.MomentumP2, int64(7500));
     F.Driver->bEmpowerTestOverride = true;
     Record.EmpowerHost = ELDCombatEntry::Q;
     Record.Build.Actives.Reset();
-    Record.Build.Actives.Add({FName(TEXT("active_snark_bolt")), ELDCombatEntry::Q});
+    Record.Build.Actives.Add({FName(TEXT("craft_q_directional")), ELDCombatEntry::Q});
     FLDBodyCombatState& Body = F.Body(Holder);
     Body.Resources.MomentumP2 = P.ThresholdP2 - 1;
     TestEqual(TEXT("Below the threshold the host's action is ordinary"),
@@ -6083,18 +4847,18 @@ bool FLDEmpowerThresholdAndCostTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A non-host action is never empowered"),
         int32(FAccess::AdmitEmpower(*F.Driver, Body, ELDCombatEntry::W, nullptr, 1000)), int32(ELDEmpowerProcessor::None));
     // On: an ordinary Q costs nothing; an empowered one pays the cost once and keeps the rest of the bar.
-    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::None, 3000)) { return false; }
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("craft_q_directional"), ELDEmpowerProcessor::None, 3000)) { return false; }
     TestEqual(TEXT("On, a Q release costs no momentum"), F.Body(Holder).Resources.MomentumP2, int64(3000));
-    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::Strike, P.ThresholdP2)) { return false; }
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("craft_q_directional"), ELDEmpowerProcessor::Strike, P.ThresholdP2)) { return false; }
     TestTrue(TEXT("The empowered release pays EMPOWER.Cost and is counted"),
         F.Body(Holder).Resources.MomentumP2 == P.ThresholdP2 - P.CostP2 && F.Body(Holder).Empowerments == 1
         && F.Body(Holder).EmpowerSpentP2 == P.CostP2);
     // A bar that fell below the cost during the windup releases normally and pays nothing.
-    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::Strike, P.ThresholdP2, P.CostP2 - 1)) { return false; }
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("craft_q_directional"), ELDEmpowerProcessor::Strike, P.ThresholdP2, P.CostP2 - 1)) { return false; }
     TestTrue(TEXT("Short at the release: an ordinary release, nothing paid"),
         F.Body(Holder).Resources.MomentumP2 == P.CostP2 - 1 && F.Body(Holder).Empowerments == 1);
     // A free repeat is derived: never empowered, never paying.
-    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::Strike, 10000, -1, true)) { return false; }
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("craft_q_directional"), ELDEmpowerProcessor::Strike, 10000, -1, true)) { return false; }
     TestTrue(TEXT("A repeat neither empowers nor pays"), F.Body(Holder).Resources.MomentumP2 == 10000 && F.Body(Holder).Empowerments == 1);
     return true;
 }
@@ -6121,7 +4885,7 @@ bool FLDEmpowerAutoHostTest::RunTest(const FString& Parameters)
         Record.Build.Cards.Reset();
         for (int32 Index = 0; Index < Preset.Skills.Num() && Index < 3; ++Index)
         {
-            Record.Build.Actives.Add({FName(Preset.Skills[Index].Ability), Slots[Index], Preset.Skills[Index].Branch});
+            Record.Build.Actives.Add({FName(Preset.Skills[Index].Ability), Slots[Index]});
         }
         uint16 Serial = 0;
         for (const FLDBreakoutCard& Card : Preset.Cards)
@@ -6138,14 +4902,11 @@ bool FLDEmpowerAutoHostTest::RunTest(const FString& Parameters)
         AddInfo(FString::Printf(TEXT("%s hosts on %s (%s)"), Preset.Id, LDAutoEmpower::EntryName(Host), LDAutoEmpower::ProcessorName(Processor)));
     }
     const auto* Dash = Picks.Find(TEXT("breakout_dash_ghost"));
-    const auto* Hedgehog = Picks.Find(TEXT("breakout_hedgehog"));
     TestTrue(TEXT("The dash ghost hosts on D"), Dash && Dash->Key == ELDCombatEntry::Dash);
-    TestTrue(TEXT("The hedgehog hosts on a guard skill"), Hedgehog && Hedgehog->Value == ELDEmpowerProcessor::Guard
-        && Hedgehog->Key != ELDCombatEntry::Basic);
     // A level-1 elbow with a fire medal on the body: the learned Q, not the medal, decides.
     Record.Build.Actives.Reset();
     Record.Build.Cards.Reset();
-    Record.Build.Actives.Add({FName(TEXT("active_elbow")), ELDCombatEntry::Q});
+    Record.Build.Actives.Add({FName(TEXT("craft_q_targeted")), ELDCombatEntry::Q});
     FLDInstalledCardValue& Medal = Record.Build.Cards.AddDefaulted_GetRef();
     Medal.CardId = FName(TEXT("medal_fire"));
     Medal.Serial = 1;
@@ -6235,60 +4996,60 @@ bool FLDEmpowerShapesTest::RunTest(const FString& Parameters)
     { return FMath::IsNearlyEqual(CmOf(Empowered), CmOf(Plain) * double(P.ShapeScaleBp) / 10000., 0.01); };
     FLDCombatActiveTerms Plain, Empowered;
     const auto Strike = [](const FLDDemoEmpowerParameters& E, FLDCombatActiveTerms& T) { LDAutoEmpower::ApplyStrike(E, T.Target, T.Values); };
-    const auto Ward = [](const FLDDemoEmpowerParameters& E, FLDCombatActiveTerms& T) { LDAutoEmpower::ApplyWard(E, T.Values); };
-    const auto Guard = [](const FLDDemoEmpowerParameters& E, FLDCombatActiveTerms& T) { LDAutoEmpower::ApplyGuard(E, T.Values); };
-    const auto Fist = [](const FLDDemoEmpowerParameters& E, FLDCombatActiveTerms& T) { LDAutoEmpower::ApplyFistSkill(E, T.Values); };
-    if (!EmpoweredTerms(*this, F, TEXT("active_seethe"), Plain, Empowered, Strike)) { return false; }
-    TestTrue(TEXT("S07's area reaches further"), Grown(FindEffect(Plain.Values, ELDDemoEffectOp::SelfArea)->RadiusCm,
-        FindEffect(Empowered.Values, ELDDemoEffectOp::SelfArea)->RadiusCm));
-    if (!EmpoweredTerms(*this, F, TEXT("active_hose_down"), Plain, Empowered, Strike)) { return false; }
-    TestTrue(TEXT("S09's line is longer and wider"), Grown(Plain.Target.RangeCm, Empowered.Target.RangeCm)
-        && Grown(Plain.Target.LineHalfWidthCm, Empowered.Target.LineHalfWidthCm));
-    if (!EmpoweredTerms(*this, F, TEXT("active_zap"), Plain, Empowered, Strike)) { return false; }
-    TestEqual(TEXT("S10 bounces more"), FindEffect(Empowered.Values, ELDDemoEffectOp::ChainBounce)->Count,
-        FindEffect(Plain.Values, ELDDemoEffectOp::ChainBounce)->Count + P.ExtraCount);
-    if (!EmpoweredTerms(*this, F, TEXT("active_elbow"), Plain, Empowered, Strike)) { return false; }
-    TestTrue(TEXT("S01 pushes further; its damage is not multiplied"), Grown(FindEffect(Plain.Values, ELDDemoEffectOp::Knockback)->DistanceCm,
-        FindEffect(Empowered.Values, ELDDemoEffectOp::Knockback)->DistanceCm)
+    if (!EmpoweredTerms(*this, F, TEXT("craft_q_self"), Plain, Empowered, Strike)) { return false; }
+    TestTrue(TEXT("The self delivery's area reaches further; its damage is not multiplied"),
+        Grown(FindEffect(Plain.Values, ELDDemoEffectOp::SelfArea)->RadiusCm, FindEffect(Empowered.Values, ELDDemoEffectOp::SelfArea)->RadiusCm)
         && FindEffect(Empowered.Values, ELDDemoEffectOp::Damage)->BaseP2 == FindEffect(Plain.Values, ELDDemoEffectOp::Damage)->BaseP2);
-    if (!EmpoweredTerms(*this, F, TEXT("active_quick_meeting"), Plain, Empowered, Ward)) { return false; }
-    const FLDDemoEffectDefinition* Zone = FindEffect(Empowered.Values, ELDDemoEffectOp::Zone);
-    TestTrue(TEXT("S08's zone lasts longer with more pulses and a wider radius"), Zone
-        && Zone->DurationMs == LDAutoEmpower::Share(FindEffect(Plain.Values, ELDDemoEffectOp::Zone)->DurationMs, P.ShapeScaleBp)
-        && Zone->Count > FindEffect(Plain.Values, ELDDemoEffectOp::Zone)->Count
-        && Grown(FindEffect(Plain.Values, ELDDemoEffectOp::Zone)->RadiusCm, Zone->RadiusCm));
-    if (!EmpoweredTerms(*this, F, TEXT("active_flyer_trap"), Plain, Empowered, Ward)) { return false; }
-    TestEqual(TEXT("S19's fuse is short"), FindEffect(Empowered.Values, ELDDemoEffectOp::ContactTrap)->DelayMs,
-        FMath::Min(FindEffect(Plain.Values, ELDDemoEffectOp::ContactTrap)->DelayMs, P.WardFuseMs));
-    if (!EmpoweredTerms(*this, F, TEXT("active_school_bag"), Plain, Empowered, Ward)) { return false; }
-    TestTrue(TEXT("N4's bag lives longer and blows wider"), FindEffect(Empowered.Values, ELDDemoEffectOp::Bag)->BaseP2
-        == LDAutoEmpower::Share(FindEffect(Plain.Values, ELDDemoEffectOp::Bag)->BaseP2, P.ShapeScaleBp)
-        && Grown(FindEffect(Plain.Values, ELDDemoEffectOp::Bag)->RadiusCm, FindEffect(Empowered.Values, ELDDemoEffectOp::Bag)->RadiusCm));
-    if (!EmpoweredTerms(*this, F, TEXT("active_unplug"), Plain, Empowered, Guard)) { return false; }
-    TestEqual(TEXT("S05's parry window is longer"), FindEffect(Empowered.Values, ELDDemoEffectOp::ParryStance)->DurationMs,
-        LDAutoEmpower::Share(FindEffect(Plain.Values, ELDDemoEffectOp::ParryStance)->DurationMs, P.ShapeScaleBp));
-    if (!EmpoweredTerms(*this, F, TEXT("active_stare_down"), Plain, Empowered, Guard)) { return false; }
-    TestTrue(TEXT("S15's taunt reaches further but holds no longer"), Grown(FindEffect(Plain.Values, ELDDemoEffectOp::Taunt)->RadiusCm,
-        FindEffect(Empowered.Values, ELDDemoEffectOp::Taunt)->RadiusCm)
-        && FindEffect(Empowered.Values, ELDDemoEffectOp::Taunt)->DurationMs == FindEffect(Plain.Values, ELDDemoEffectOp::Taunt)->DurationMs);
-    if (!EmpoweredTerms(*this, F, TEXT("active_triple_combo"), Plain, Empowered, Fist)) { return false; }
-    TestEqual(TEXT("S17 gains charges"), FindEffect(Empowered.Values, ELDDemoEffectOp::EmpowerBasic)->Count,
-        FindEffect(Plain.Values, ELDDemoEffectOp::EmpowerBasic)->Count + P.ExtraCount);
-    // The element layer: water slows, chill roots, rot lasts longer, fire adds layers to a zone's pulses.
+    if (!EmpoweredTerms(*this, F, TEXT("craft_q_ground"), Plain, Empowered, Strike)) { return false; }
+    TestTrue(TEXT("The ground delivery's impact reaches further"), Grown(FindEffect(Plain.Values, ELDDemoEffectOp::GroundImpact)->RadiusCm,
+        FindEffect(Empowered.Values, ELDDemoEffectOp::GroundImpact)->RadiusCm));
+    // Ward on composed values: a zone lasts longer with more pulses and reaches further; a trap's fuse is short; a bag lives longer.
+    FLDDemoAbilityValues Ward;
+    FLDDemoEffectDefinition& Zone = Ward.Effects.AddDefaulted_GetRef();
+    Zone.Opcode = uint16(ELDDemoEffectOp::Zone);
+    Zone.DurationMs = 3000;
+    Zone.Count = 3;
+    Zone.RadiusCm.Numerator = 200;
+    Zone.RadiusCm.Denominator = 1;
+    FLDDemoEffectDefinition& Trap = Ward.Effects.AddDefaulted_GetRef();
+    Trap.Opcode = uint16(ELDDemoEffectOp::ContactTrap);
+    Trap.DelayMs = 2000;
+    Trap.RadiusCm = Zone.RadiusCm;
+    FLDDemoEffectDefinition& Bag = Ward.Effects.AddDefaulted_GetRef();
+    Bag.Opcode = uint16(ELDDemoEffectOp::Bag);
+    Bag.BaseP2 = 15000;
+    Bag.RadiusCm = Zone.RadiusCm;
+    const FLDDemoAbilityValues Before = Ward;
+    LDAutoEmpower::ApplyWard(P, Ward);
+    TestTrue(TEXT("A warded zone lasts longer with more pulses and a wider radius"),
+        Ward.Effects[0].DurationMs == LDAutoEmpower::Share(Before.Effects[0].DurationMs, P.ShapeScaleBp)
+        && Ward.Effects[0].Count > Before.Effects[0].Count && Grown(Before.Effects[0].RadiusCm, Ward.Effects[0].RadiusCm));
+    TestEqual(TEXT("A warded trap's fuse is short"), Ward.Effects[1].DelayMs, FMath::Min(Before.Effects[1].DelayMs, P.WardFuseMs));
+    TestTrue(TEXT("A warded bag lives longer and blows wider"), Ward.Effects[2].BaseP2 == LDAutoEmpower::Share(Before.Effects[2].BaseP2, P.ShapeScaleBp)
+        && Grown(Before.Effects[2].RadiusCm, Ward.Effects[2].RadiusCm));
+    // The element layer: water slows, chill roots through the shape, fire adds layers to a zone's pulses.
     FLDCombatActiveTerms Water;
-    if (!ActiveTerms(*this, F, TEXT("active_hose_down"), Water)) { return false; }
-    LDAutoEmpower::ApplyElement(P, ELDDemoSkillElement::Water, true, 0, F.Catalog->Get().Parameters.Elements.RotMs, Water.Values);
+    if (!ActiveTerms(*this, F, TEXT("craft_q_targeted"), Water)) { return false; }
+    LDAutoEmpower::ApplyElement(P, ELDDemoSkillElement::Water, true, 0, F.Catalog->Get().Parameters.Elements.RotMs, Water.Values,
+        Water.EmpowerShape);
     const FLDDemoEffectDefinition* Slow = FindEffect(Water.Values, ELDDemoEffectOp::Slow);
     TestTrue(TEXT("Water slows by EMPOWER.ElementWaterSlow"), Slow && Slow->RatioBp == P.WaterSlowBp && Slow->DurationMs == P.WaterSlowMs);
     FLDCombatActiveTerms Chill;
-    if (!ActiveTerms(*this, F, TEXT("active_cola_shake"), Chill)) { return false; }
-    LDAutoEmpower::ApplyElement(P, ELDDemoSkillElement::Chill, true, 0, F.Catalog->Get().Parameters.Elements.RotMs, Chill.Values);
-    TestTrue(TEXT("Chill roots"), FindEffect(Chill.Values, ELDDemoEffectOp::Root) && FindEffect(Chill.Values, ELDDemoEffectOp::Root)->DurationMs == P.ChillRootMs);
-    FLDCombatActiveTerms Fire;
-    if (!ActiveTerms(*this, F, TEXT("active_quick_meeting"), Fire)) { return false; }
-    const int32 BurnBefore = FindEffect(Fire.Values, ELDDemoEffectOp::ZoneBurn)->Count;
-    LDAutoEmpower::ApplyElement(P, ELDDemoSkillElement::Fire, true, 0, F.Catalog->Get().Parameters.Elements.RotMs, Fire.Values);
-    TestTrue(TEXT("Fire spreads more layers over the zone's pulses"), FindEffect(Fire.Values, ELDDemoEffectOp::ZoneBurn)->Count > BurnBefore);
+    if (!ActiveTerms(*this, F, TEXT("craft_q_targeted"), Chill)) { return false; }
+    LDAutoEmpower::ApplyElement(P, ELDDemoSkillElement::Chill, true, 0, F.Catalog->Get().Parameters.Elements.RotMs, Chill.Values,
+        Chill.EmpowerShape);
+    TestEqual(TEXT("Chill roots every body the payload hits"), Chill.EmpowerShape.RootMs, P.ChillRootMs);
+    FLDDemoAbilityValues Fire;
+    FLDDemoEffectDefinition& FireZone = Fire.Effects.AddDefaulted_GetRef();
+    FireZone.Opcode = uint16(ELDDemoEffectOp::Zone);
+    FireZone.Count = 3;
+    FireZone.IntervalMs = 1000;
+    FLDDemoEffectDefinition& Burn = Fire.Effects.AddDefaulted_GetRef();
+    Burn.Opcode = uint16(ELDDemoEffectOp::ZoneBurn);
+    Burn.Count = 1;
+    FLDEmpowerShape FireShape;
+    LDAutoEmpower::ApplyElement(P, ELDDemoSkillElement::Fire, true, 0, F.Catalog->Get().Parameters.Elements.RotMs, Fire, FireShape);
+    TestTrue(TEXT("Fire spreads more layers over the zone's pulses"), FindEffect(Fire, ELDDemoEffectOp::ZoneBurn)->Count > 1);
     return true;
 }
 
@@ -6346,7 +5107,6 @@ bool FormTerms(FAutomationTestBase& Test, FFixture& F, const TCHAR* Active, ELDE
     return EmpoweredTerms(Test, F, Active, Plain, Empowered, [Processor, Element](const FLDDemoEmpowerParameters& E, FLDCombatActiveTerms& T)
     {
         if (Processor == ELDEmpowerProcessor::Strike) { LDAutoEmpower::ApplyStrike(E, T.Target, T.Values); }
-        if (Processor == ELDEmpowerProcessor::Guard) { LDAutoEmpower::ApplyGuard(E, T.Values); }
         if (Processor == ELDEmpowerProcessor::Ward) { LDAutoEmpower::ApplyWard(E, T.Values); }
         LDAutoEmpower::ApplyForms(E, Processor, Element, T.Target, T.Values, T.EmpowerShape);
     });
@@ -6371,74 +5131,33 @@ bool FLDEmpowerFormsTest::RunTest(const FString& Parameters)
     if (!F.Init(*this)) { return false; }
     const FLDDemoEmpowerParameters& P = F.Catalog->Get().Parameters.Empower;
     FLDCombatActiveTerms Plain, Empowered;
-    // S01: the push onto its one target stuns on a wall; its damage is not multiplied.
-    if (!FormTerms(*this, F, TEXT("active_elbow"), ELDEmpowerProcessor::Strike, Plain, Empowered)) { return false; }
-    TestTrue(TEXT("S01's push stuns on a wall"), FindEffect(Empowered.Values, ELDDemoEffectOp::Knockback)->ExtraDurationMs >= P.WallStunMs
-        && FindEffect(Plain.Values, ELDDemoEffectOp::Knockback)->ExtraDurationMs < P.WallStunMs
-        && FindEffect(Empowered.Values, ELDDemoEffectOp::Damage)->BaseP2 == FindEffect(Plain.Values, ELDDemoEffectOp::Damage)->BaseP2);
-    // S05: the parry stuns its attacker.
-    if (!FormTerms(*this, F, TEXT("active_unplug"), ELDEmpowerProcessor::Guard, Plain, Empowered)) { return false; }
-    TestTrue(TEXT("S05's parry stuns its attacker"), FindEffect(Empowered.Values, ELDDemoEffectOp::ParryStance)->ExtraDurationMs >= P.CounterStunMs);
-    // N1: the cone opens ConeAngleScale wider (no longer) and leaves ice over itself.
-    if (!FormTerms(*this, F, TEXT("active_cola_shake"), ELDEmpowerProcessor::Strike, Plain, Empowered)) { return false; }
-    const FLDDemoEffectDefinition* Ice = FindEffect(Empowered.Values, ELDDemoEffectOp::GroundState);
-    TestTrue(TEXT("N1's cone is twice as wide, as long as before"),
-        FMath::IsNearlyEqual(CmOf(Empowered.Target.AngleDegrees), CmOf(Plain.Target.AngleDegrees) * double(P.ConeAngleScaleBp) / 10000., 0.01)
-        && FMath::IsNearlyEqual(CmOf(Empowered.Target.RangeCm), CmOf(Plain.Target.RangeCm), 0.01));
-    TestTrue(TEXT("N1 leaves its ice over the cone"), !FindEffect(Plain.Values, ELDDemoEffectOp::GroundState) && Ice
-        && Ice->GroundKind == uint8(ELDGroundStateKind::Ice) && Ice->DurationMs >= P.GroundLifeMs);
-    // S02 grabs the whole line; S06 and N3 fly through every body.
-    if (!FormTerms(*this, F, TEXT("active_pants_down"), ELDEmpowerProcessor::Strike, Plain, Empowered)) { return false; }
-    TestTrue(TEXT("S02 grabs every body on its line"), Empowered.EmpowerShape.bGrabAll && !Plain.EmpowerShape.bGrabAll);
-    for (const TCHAR* Flight : {TEXT("active_snark_bolt"), TEXT("active_stale_takeout")})
-    {
-        if (!FormTerms(*this, F, Flight, ELDEmpowerProcessor::Strike, Plain, Empowered)) { return false; }
-        TestTrue(FString::Printf(TEXT("%s pierces every body at its full package"), Flight),
-            Empowered.EmpowerShape.PierceCount > 0 && Empowered.EmpowerShape.PierceScaleBp == 10000);
-    }
-    // S07 leaves fire under the caster as wide as its area; S09 a puddle where its line ends; S10 (shock) leaves nothing.
-    if (!FormTerms(*this, F, TEXT("active_seethe"), ELDEmpowerProcessor::Strike, Plain, Empowered)) { return false; }
-    TestTrue(TEXT("S07 leaves a fire field as wide as its area"), Empowered.EmpowerShape.GroundKind == uint8(ELDGroundStateKind::Fire)
-        && Empowered.EmpowerShape.GroundLifeMs == P.GroundLifeMs
-        && FMath::IsNearlyEqual(CmOf(Empowered.EmpowerShape.GroundRadiusCm), CmOf(FindEffect(Empowered.Values, ELDDemoEffectOp::SelfArea)->RadiusCm), 0.01));
-    if (!FormTerms(*this, F, TEXT("active_hose_down"), ELDEmpowerProcessor::Strike, Plain, Empowered)) { return false; }
-    TestEqual(TEXT("S09 leaves a puddle"), Empowered.EmpowerShape.GroundKind, uint8(ELDGroundStateKind::Puddle));
-    if (!FormTerms(*this, F, TEXT("active_zap"), ELDEmpowerProcessor::Strike, Plain, Empowered)) { return false; }
-    TestTrue(TEXT("S10 leaves no ground and pierces nothing"), Empowered.EmpowerShape.GroundKind == 0 && Empowered.EmpowerShape.PierceCount == 0);
-    // N6 stuns at the first touch.
-    if (!FormTerms(*this, F, TEXT("active_cordon_tape"), ELDEmpowerProcessor::Ward, Plain, Empowered)) { return false; }
-    TestEqual(TEXT("N6 stuns at the first touch"), Empowered.EmpowerShape.TouchStunMs, P.TouchStunMs);
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerGrabAllTest, "Lockdown.Rules.Combat.Empower.GrabAll",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDEmpowerGrabAllTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    const FLDCombatBodyRef Grabber = F.AddBody(), Near = F.AddBody(), Far = F.AddBody();
-    F.Place(Grabber, 0, 0);
-    F.Place(Near, 150, 0);
-    F.Place(Far, 300, 0);
-    FLDCombatActiveTerms Terms;
-    FLDCombatHit Payload;
-    FLDCombatAction Action;
-    Action.Kind = ELDCombatActionKind::Ability;
-    Action.Direction = FVector(1, 0, 0);
-    FString Error;
-    for (const bool bEmpowered : {false, true})
-    {
-        FAccess::PendingHits(*F.Driver).Reset();
-        if (!Released(*this, F, Grabber, TEXT("active_pants_down"), Terms, Payload)) { return false; }
-        Terms.EmpowerShape.bGrabAll = bEmpowered;
-        if (!TestTrue(TEXT("The grab delivers: ") + Error, FAccess::DeliverPayload(*F.Driver, F.Actor(Grabber), F.Body(Grabber), Terms,
-            Action, Payload, FLDCombatBodyRef(), FVector::ZeroVector, F.Foot(Grabber), 1000, Error))) { return false; }
-        TestTrue(bEmpowered ? TEXT("An empowered grab takes both bodies on its line") : TEXT("An ordinary grab takes only the first"),
-            PendingOn(F, Near) && (PendingOn(F, Far) != nullptr) == bEmpowered);
-    }
+    // A directional flight goes through every body at its full package.
+    if (!FormTerms(*this, F, TEXT("craft_q_directional"), ELDEmpowerProcessor::Strike, Plain, Empowered)) { return false; }
+    TestTrue(TEXT("The directional delivery pierces every body at its full package"),
+        Empowered.EmpowerShape.PierceCount > 0 && Empowered.EmpowerShape.PierceScaleBp == 10000 && Plain.EmpowerShape.PierceCount == 0);
+    // A unit push onto its one target stuns on a wall.
+    FLDDemoTargetDefinition Unit;
+    Unit.Mode = ELDDemoTargetMode::Unit;
+    FLDDemoAbilityValues Push;
+    Push.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::Knockback);
+    FLDEmpowerShape PushShape;
+    LDAutoEmpower::ApplyForms(P, ELDEmpowerProcessor::Strike, ELDDemoSkillElement::None, Unit, Push, PushShape);
+    TestTrue(TEXT("A unit push stuns on a wall"), FindEffect(Push, ELDDemoEffectOp::Knockback)->ExtraDurationMs >= P.WallStunMs);
+    // The native element leaves its ground: fire under a self area as wide as the area; shock leaves nothing.
+    FLDDemoTargetDefinition Self;
+    Self.Mode = ELDDemoTargetMode::Self;
+    FLDDemoAbilityValues Area;
+    FLDDemoEffectDefinition& Around = Area.Effects.AddDefaulted_GetRef();
+    Around.Opcode = uint16(ELDDemoEffectOp::SelfArea);
+    Around.RadiusCm.Numerator = 300;
+    Around.RadiusCm.Denominator = 1;
+    FLDEmpowerShape FireShape, ShockShape;
+    FLDDemoAbilityValues ShockArea = Area;
+    LDAutoEmpower::ApplyForms(P, ELDEmpowerProcessor::Strike, ELDDemoSkillElement::Fire, Self, Area, FireShape);
+    TestTrue(TEXT("A fire self area leaves a fire field as wide as its area"), FireShape.GroundKind == uint8(ELDGroundStateKind::Fire)
+        && FireShape.GroundLifeMs == P.GroundLifeMs && FMath::IsNearlyEqual(CmOf(FireShape.GroundRadiusCm), 300., 0.01));
+    LDAutoEmpower::ApplyForms(P, ELDEmpowerProcessor::Strike, ELDDemoSkillElement::Shock, Self, ShockArea, ShockShape);
+    TestTrue(TEXT("Shock leaves no ground and pierces nothing"), ShockShape.GroundKind == 0 && ShockShape.PierceCount == 0);
     return true;
 }
 
@@ -6469,7 +5188,7 @@ bool FLDEmpowerPierceTest::RunTest(const FString& Parameters)
     // S06: an empowered shoe flies through both bodies at its full package.
     FLDCombatActiveTerms Terms;
     FLDCombatHit Payload;
-    if (!Released(*this, F, Thrower, TEXT("active_snark_bolt"), Terms, Payload)) { return false; }
+    if (!Released(*this, F, Thrower, TEXT("craft_q_directional"), Terms, Payload)) { return false; }
     LDAutoEmpower::ApplyForms(P, ELDEmpowerProcessor::Strike, ELDDemoSkillElement::None, Terms.Target, Terms.Values, Terms.EmpowerShape);
     FLDCombatAction Action;
     Action.Kind = ELDCombatActionKind::Ability;
@@ -6505,111 +5224,6 @@ bool FLDEmpowerPierceTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The first body takes the punch; the one behind takes the cone share as added damage"), Struck && Pierced
         && Struck->EmpowerSerial > 0 && Pierced->bAddedDamage && Pierced->OnHitScaleBp == 0 && Pierced->ComboStep == 0
         && Pierced->DeliveryScaleBp == LDAutoEmpower::Share(Struck->DeliveryScaleBp, P.FistConeRatioBp));
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerGroundTest, "Lockdown.Rules.Combat.Empower.Ground",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDEmpowerGroundTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    F.Driver->bEmpowerTestOverride = true;
-    const FLDDemoEmpowerParameters& P = F.Catalog->Get().Parameters.Empower;
-    const FLDCombatBodyRef Burner = F.AddBody(), Hoser = F.AddBody();
-    F.Place(Burner, 0, 0);
-    F.Place(Hoser, 0, 2000);
-    const auto GroundOf = [&F](const FLDCombatBodyRef& Owner) -> const FLDGroundState*
-    {
-        return FAccess::GroundStates(*F.Driver).FindByPredicate([&Owner](const FLDGroundState& State)
-            { return State.Owner.SourceEntity == Owner.Victim.EntityId; });
-    };
-    // An ordinary S07 leaves nothing; an empowered one leaves fire under its caster for EMPOWER.GroundSec.
-    if (!ReleaseEmpoweredOnQ(*this, F, Burner, TEXT("active_seethe"), ELDEmpowerProcessor::None, 1000)) { return false; }
-    TestNull(TEXT("An ordinary S07 leaves no ground"), GroundOf(Burner));
-    if (!ReleaseEmpoweredHost(*this, F, Burner, TEXT("active_seethe"), ELDEmpowerProcessor::Strike)) { return false; }
-    const FLDGroundState* Fire = GroundOf(Burner);
-    TestTrue(TEXT("An empowered S07 leaves fire under its caster"), Fire && Fire->Kind == ELDGroundStateKind::Fire
-        && FVector::Dist2D(Fire->CentreCm, F.Foot(Burner)) < 1. && Fire->ExpiresAtMs - Fire->StartMs == P.GroundLifeMs);
-    // An empowered S09 leaves a puddle where its (longer) line ends.
-    FLDCombatActiveTerms Plain;
-    if (!ActiveTerms(*this, F, TEXT("active_hose_down"), Plain)) { return false; }
-    if (!ReleaseEmpoweredHost(*this, F, Hoser, TEXT("active_hose_down"), ELDEmpowerProcessor::Strike)) { return false; }
-    const FLDGroundState* Puddle = GroundOf(Hoser);
-    const double Reach = CmOf(Plain.Target.RangeCm) * double(P.ShapeScaleBp) / 10000.;
-    TestTrue(TEXT("An empowered S09 leaves a puddle where its line ends"), Puddle && Puddle->Kind == ELDGroundStateKind::Puddle
-        && FMath::IsNearlyEqual(FVector::Dist2D(Puddle->CentreCm, F.Foot(Hoser)), Reach, 1.));
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerCordonTouchTest, "Lockdown.Rules.Combat.Empower.CordonTouch",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDEmpowerCordonTouchTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    const FLDDemoEmpowerParameters& P = F.Catalog->Get().Parameters.Empower;
-    const FLDCombatBodyRef Warden = F.AddBody(), Walker = F.AddBody();
-    F.Place(Warden, 0, 0);
-    F.Place(Walker, 300, 100);
-    FString Error;
-    for (const bool bEmpowered : {false, true})
-    {
-        FAccess::Cordons(*F.Driver).Reset();
-        FAccess::PendingHits(*F.Driver).Reset();
-        FLDCombatActiveTerms Terms;
-        FLDCombatHit Payload;
-        if (!Released(*this, F, Warden, TEXT("active_cordon_tape"), Terms, Payload)) { return false; }
-        if (bEmpowered) { LDAutoEmpower::ApplyForms(P, ELDEmpowerProcessor::Ward, ELDDemoSkillElement::None, Terms.Target, Terms.Values, Terms.EmpowerShape); }
-        FLDCombatAction Action;
-        Action.TargetPoint = F.Origin + FVector(300, 0, 0);
-        F.Now(1000);
-        bool bHandled = false;
-        if (!TestTrue(TEXT("The cordon is placed: ") + Error, FAccess::DeliverTerms(*F.Driver, F.Body(Warden), Terms, Action, Payload, 1000,
-            bHandled, Error) && bHandled && FAccess::AdvanceCordons(*F.Driver, 1050, Error))) { return false; }
-        const FLDCombatHit* Touch = PendingOn(F, Walker);
-        TestTrue(bEmpowered ? TEXT("An empowered cordon stuns at the first touch") : TEXT("An ordinary cordon's first touch only pushes"),
-            Touch && Touch->StunDurationMs == (bEmpowered ? P.TouchStunMs : 0));
-    }
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerShieldBurstSerialTest, "Lockdown.Rules.Combat.Empower.ShieldBurstSerial",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDEmpowerShieldBurstSerialTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    F.Driver->bEmpowerTestOverride = true;
-    const FLDCombatBodyRef Holder = F.AddBody(), Enemy = F.AddBody();
-    F.Place(Holder, 0, 0);
-    F.Place(Enemy, 120, 0);
-    // Y06 bursts again on every broken layer; with an empowered S14 shield both bursts are part of that empowered action.
-    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_shell_burst")}})) { return false; }
-    if (!ReleaseEmpoweredHost(*this, F, Holder, TEXT("active_not_mad"), ELDEmpowerProcessor::Guard)) { return false; }
-    if (!TestTrue(TEXT("The empowered guard holds a shield"), !F.Body(Holder).ShieldLayers.IsEmpty())) { return false; }
-    FAccess::PendingHits(*F.Driver).Reset();
-    // Enough to empty the shield through the holder's resistance, far short of its health.
-    int64 ShieldP2 = 0;
-    for (const FLDBodyCombatState::FShieldLayer& Layer : F.Body(Holder).ShieldLayers) { ShieldP2 += Layer.AmountP2; }
-    FLDCombatHit Break = FFixture::Hit(Enemy, Holder, 3 * ShieldP2);
-    FString Error;
-    if (!F.Apply(Break, Error)) { AddError(Error); return false; }
-    int32 Bursts = 0, Marked = 0;
-    for (const FLDCombatHit& Hit : FAccess::PendingHits(*F.Driver))
-    {
-        if (!Hit.bFromShieldTrigger || Hit.Target.Victim.EntityId != Enemy.Victim.EntityId) { continue; }
-        ++Bursts;
-        Marked += Hit.EmpowerSerial == F.Body(Holder).Empowerments ? 1 : 0;
-    }
-    TestTrue(FString::Printf(TEXT("The guard's burst and Y06's both carry the empowered serial (%d of %d)"), Marked, Bursts),
-        Bursts == 2 && Marked == 2 && F.Body(Holder).Empowerments == 1);
     return true;
 }
 

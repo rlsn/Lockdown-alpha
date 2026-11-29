@@ -162,11 +162,10 @@ bool FLDSkillCraftMergeTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Every delivery carries a stun card"), LDSkillCraft::Fits(Delivery, StunCard));
     }
     TestFalse(TEXT("A cone is no delivery of a crafted skill"), LDSkillCraft::Fits(ELDDemoTargetMode::DirectionCone, StunCard));
-    FLDDemoEffectDefinition Root = Row(ELDDemoEffectOp::Root);
-    Root.DurationMs = 500;
-    FLDDemoAbilityValues Rooted = Blank();
+    FLDDemoEffectDefinition Reshape = Row(ELDDemoEffectOp::Reshape);
+    FLDDemoAbilityValues Reshaped = Blank();
     TestTrue(TEXT("An operation outside the payload set is not composed"),
-        LDSkillCraft::AddCopy(Ground, {Root}, Rooted, RefusedWindup, Error) && !Find(Rooted, ELDDemoEffectOp::Root));
+        LDSkillCraft::AddCopy(Ground, {Reshape}, Reshaped, RefusedWindup, Error) && !Find(Reshaped, ELDDemoEffectOp::Reshape));
     StunCard.Form = ELDCardForm::Skill;
     TestFalse(TEXT("Only a build card composes"), LDSkillCraft::Fits(Ground, StunCard));
     return true;
@@ -182,17 +181,17 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
     const FName Ground(TEXT("craft_q_ground")), Bolt(TEXT("craft_w_directional")), Blaze(TEXT("build_blaze")), Frost(TEXT("build_frost")),
-        Snare(TEXT("build_snare")), Elbow(TEXT("active_elbow"));
+        Snare(TEXT("build_snare"));
     const FLDDemoAbilityDefinition* Host = nullptr;
     const FLDDemoCardDefinition* BlazeCard = nullptr;
     const FLDDemoCardDefinition* FrostCard = nullptr;
     FString Error;
     if (!TestTrue(TEXT("The catalog holds the ground blank and its cards"), Content->FindAbilityByName(Ground, Host, Error) && Host
-        && Host->bCrafted && Host->Branches.IsEmpty() && Content->FindCardByName(Blaze, BlazeCard, Error) && BlazeCard
+        && Content->FindCardByName(Blaze, BlazeCard, Error) && BlazeCard
         && BlazeCard->Form == ELDCardForm::Build && Content->FindCardByName(Frost, FrostCard, Error) && FrostCard))
     { return false; }
     const uint8 Level = 1;
-    const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level, ELDSkillBranch::None);
+    const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
     if (!TestNotNull(TEXT("The blank has level-1 values"), Base)) { return false; }
 
     const auto Compile = [&](std::initializer_list<FName> Cards, FLDCombatActiveTerms& Terms)
@@ -253,7 +252,7 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     // Install rules: a build card needs a crafted host whose delivery carries it.
     const FLDDemoContentDefinitions& Definitions = Content->Get();
     FLDGrowthBuild Build = LDProgression::StartBuild(Definitions);
-    Build.Actives = {{Ground, 0}, {Bolt, 1}, {Elbow, 2}};
+    Build.Actives = {{Ground, 0}, {Bolt, 1}};
     const auto Reason = [&](FName Card, FName Active)
     {
         FLDCardTarget Target;
@@ -264,10 +263,9 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A blaze installs on the ground blank"), Reason(Blaze, Ground), int32(ELDGrowthReason::None));
     TestEqual(TEXT("A snare installs on the ground blank"), Reason(Snare, Ground), int32(ELDGrowthReason::None));
     TestEqual(TEXT("A snare installs on the projectile blank"), Reason(Snare, Bolt), int32(ELDGrowthReason::None));
-    TestEqual(TEXT("A build card is refused by a fixed skill"), Reason(Blaze, Elbow), int32(ELDGrowthReason::InvalidTarget));
     FLDCardTarget Default;
-    TestTrue(TEXT("A build card's default host is a crafted skill, never a fixed one"),
-        LDProgression::DefaultCardTarget(Definitions, Build, Snare, Default) && Default.Active != Elbow);
+    TestTrue(TEXT("A build card's default host is a learned crafted skill"),
+        LDProgression::DefaultCardTarget(Definitions, Build, Snare, Default) && (Default.Active == Ground || Default.Active == Bolt));
     return true;
 }
 
@@ -548,9 +546,7 @@ bool FLDSkillCraftLibraryFitsTest::RunTest(const FString& Parameters)
         {EOp::DispelSlow, true, true, true, true},
         {EOp::Zone, true, false, false, true}, {EOp::ZoneDamage, true, false, false, true}, {EOp::ZoneSlow, true, false, false, true},
         {EOp::ZoneBurn, true, false, false, true}, {EOp::ZoneWet, true, false, false, true},
-        {EOp::Bag, true, false, false, false}, {EOp::ContactTrap, true, false, false, false},
-        {EOp::DispelRoot, false, false, false, false}, {EOp::GroundState, false, false, false, false}, {EOp::Root, false, false, false, false},
-        {EOp::Silence, false, false, false, false}, {EOp::Disarm, false, false, false, false}, {EOp::Taunt, false, false, false, false}};
+        {EOp::Bag, true, false, false, false}, {EOp::ContactTrap, true, false, false, false}};
     for (const FRow& Row : Rows)
     {
         const FString Name = FString::Printf(TEXT("op %d"), int32(Row.Op));

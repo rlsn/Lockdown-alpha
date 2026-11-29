@@ -544,7 +544,7 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         FLDCombatEntryView& EntryQ = PC->CombatView.Entries.AddDefaulted_GetRef();
         EntryQ.Entry = ELDCombatEntry::Q;
         EntryQ.SourceKind = ELDCombatSourceKind::Learned;
-        EntryQ.DefinitionId = TEXT("active_charged_ram");
+        EntryQ.DefinitionId = TEXT("craft_q_targeted");
         EntryQ.TargetMode = uint8(ELDDemoTargetMode::DirectionDash);
         EntryQ.RangeCm = 600;
         PC->Navigation->DevSetAimRay(TPair<FVector, FVector>(FVector(0., -800., 1200.), FVector(0.3, 0.8, -0.5).GetSafeNormal()));
@@ -590,13 +590,13 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         FLDCombatEntryView& EntryW = PC->CombatView.Entries.AddDefaulted_GetRef();
         EntryW.Entry = ELDCombatEntry::W;
         EntryW.SourceKind = ELDCombatSourceKind::Learned;
-        EntryW.DefinitionId = TEXT("active_snark_bolt");
+        EntryW.DefinitionId = TEXT("craft_w_directional");
         EntryW.TargetMode = uint8(ELDDemoTargetMode::DirectionProjectile);
         EntryW.RangeCm = 700;
         FLDCombatEntryView& EntryE = PC->CombatView.Entries.AddDefaulted_GetRef();
         EntryE.Entry = ELDCombatEntry::E;
         EntryE.SourceKind = ELDCombatSourceKind::Learned;
-        EntryE.DefinitionId = TEXT("active_not_mad");
+        EntryE.DefinitionId = TEXT("craft_e_self");
         EntryE.TargetMode = uint8(ELDDemoTargetMode::Self);
         FLDCombatEntryView& EntryDash = PC->CombatView.Entries.AddDefaulted_GetRef();
         EntryDash.Entry = ELDCombatEntry::Dash;

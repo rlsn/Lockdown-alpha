@@ -32,13 +32,11 @@ bool Reason(FAutomationTestBase& Test, const FString& What, ELDGrowthReason Actu
 const FGuid Secret(0x292, 1, 2, 3);
 const FGuid Contender(0x292, 4, 5, 6);
 
-// A level-6 build with the elbow on Q (the shop's skill slots draw other actives) and Unspent of its earned stat points left
-// (the rest allocated to the first stat).
+// A level-6 build with Q's default delivery and Unspent of its earned stat points left (the rest allocated to the first stat).
 FLDGrowthBuild Build(const FLDDemoContentDefinitions& Content, int64 Unspent = 18)
 {
     FLDGrowthBuild Out = LDProgression::StartBuild(Content);
     Out.Level = 6;
-    Out.Actives.Add({FName(TEXT("active_elbow")), 0});
     int64 Earned = 0;
     LDProgression::EarnedPoints(Content, 6, Content.Progression.XPThresholds[5], Earned);
     Out.StatPoints[0] = int32(Earned - Unspent);
@@ -75,35 +73,31 @@ bool FLDGrowthShopStockTest::RunTest(const FString& Parameters)
     FLDProgressionState Progression;
     if (!Stocked(*this, Content, Of, Progression)) { return false; }
     const TArray<FLDShopSlot>& Slots = Progression.Shop.Slots;
-    TSet<FName> Skills, Cards;
+    TSet<FName> Cards;
     for (const FLDShopSlot& Slot : Slots)
     {
-        (Slot.Kind == ELDShopItemKind::Skill ? Skills : Cards).Add(Slot.Definition);
+        Cards.Add(Slot.Definition);
     }
-    bool bGood = TestTrue(TEXT("Spec §3.13: two skill slots then four card slots, all distinct and unsold"),
-        Slots.Num() == Shop.SkillSlots + Shop.CardSlots && Skills.Num() == Shop.SkillSlots && Cards.Num() == Shop.CardSlots
-        && Slots[0].Kind == ELDShopItemKind::Skill && Slots.Last().Kind == ELDShopItemKind::Card
-        && !Slots.ContainsByPredicate([](const FLDShopSlot& Slot) { return Slot.bSold; }));
-    bGood &= TestFalse(TEXT("A skill slot never holds a learned skill"), Skills.Contains(FName(TEXT("active_elbow"))));
+    bool bGood = TestTrue(TEXT("Spec §3.13: card slots only, all distinct and unsold"),
+        Slots.Num() == Shop.CardSlots && Cards.Num() == Shop.CardSlots
+        && !Slots.ContainsByPredicate([](const FLDShopSlot& Slot) { return Slot.bSold || Slot.Kind != ELDShopItemKind::Card; }));
     bGood &= TestTrue(TEXT("The stock is a stocked revision with no refresh yet"),
         Progression.Shop.bStocked && Progression.Shop.Revision == 1 && Progression.Shop.Refreshes == 0 && Progression.Shop.Stocks == 1);
     FLDProgressionState Again;
     Stocked(*this, Content, Of, Again);
     bGood &= TestTrue(TEXT("The same seed draws the same shelf"), Algo::Compare(Again.Shop.Slots, Slots,
         [](const FLDShopSlot& A, const FLDShopSlot& B) { return A.Kind == B.Kind && A.Definition == B.Definition; }));
-    bGood &= TestEqual(TEXT("Prices: card, skill, build-card offer"), FString::Printf(TEXT("%d/%d/%d"),
+    bGood &= TestEqual(TEXT("Prices: card, build-card offer"), FString::Printf(TEXT("%d/%d"),
         LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Card, Progression.Shop),
-        LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Skill, Progression.Shop),
-        LDProgression::ShopBuildCardPrice(Content.Parameters, Progression.Shop)), FString::Printf(TEXT("%d/%d/%d"), 2, 2, 3));
+        LDProgression::ShopBuildCardPrice(Content.Parameters, Progression.Shop)), FString::Printf(TEXT("%d/%d"), 2, 3));
     {
         // Spec §11.1 sale day: every price halves, rounded up; the free first refresh stays free.
         FLDShopState Sale = Progression.Shop;
         Sale.bSale = true;
-        bGood &= TestEqual(TEXT("Sale-day prices: card, skill, build-card offer, first refresh"), FString::Printf(TEXT("%d/%d/%d/%d"),
+        bGood &= TestEqual(TEXT("Sale-day prices: card, build-card offer, first refresh"), FString::Printf(TEXT("%d/%d/%d"),
             LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Card, Sale),
-            LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Skill, Sale),
             LDProgression::ShopBuildCardPrice(Content.Parameters, Sale), LDProgression::ShopRefreshPrice(Content.Parameters, Sale)),
-            FString::Printf(TEXT("%d/%d/%d/%d"), 1, 1, 2, 0));
+            FString::Printf(TEXT("%d/%d/%d"), 1, 2, 0));
     }
     // The vocabulary weighting favours cards sharing the build's keys in the weighted slots (statistically over many seeds).
     int32 Weighted = 0, Plain = 0;
@@ -112,12 +106,12 @@ bool FLDGrowthShopStockTest::RunTest(const FString& Parameters)
     {
         TArray<FLDShopSlot> Draw;
         LDProgression::DrawShop(Content, Of, LDProgression::ShopSeed(Secret, Contender, Seed), Draw);
-        for (int32 Index = Shop.SkillSlots; Index < Draw.Num(); ++Index)
+        for (int32 Index = 0; Index < Draw.Num(); ++Index)
         {
             const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row)
             { return FName(*Row.Id) == Draw[Index].Definition; });
             const bool bShares = Card && (Card->VocabMask & Vocab) != 0;
-            (Index - Shop.SkillSlots < Shop.VocabCardSlots ? Weighted : Plain) += bShares ? 1 : 0;
+            (Index < Shop.VocabCardSlots ? Weighted : Plain) += bShares ? 1 : 0;
         }
     }
     bGood &= TestTrue(TEXT("The weighted slots show more vocabulary cards than the uniform ones"), Weighted > Plain);
@@ -141,7 +135,7 @@ bool FLDGrowthShopBuyTest::RunTest(const FString& Parameters)
     FLDGrowthBuild Out;
     FLDProgressionState OutProgression;
     LDProgression::FShopOutcome Outcome;
-    const uint8 CardSlot = uint8(Terms.SkillSlots);
+    const uint8 CardSlot = 0;
     const int64 ExpectedCardPrice = LDProgression::ShopSlotPrice(Content, Rich.Shop.Slots[CardSlot], Rich.Shop);
     bool bGood = Reason(*this, TEXT("Buying a card"), LDProgression::ApplyShopBuy(Content, Of, Rich, CardSlot, Rich.Shop.Revision, Rest, Out,
         OutProgression, Outcome), ELDGrowthReason::None);
@@ -166,30 +160,13 @@ bool FLDGrowthShopBuyTest::RunTest(const FString& Parameters)
         OutProgression, Outcome), ELDGrowthReason::ShopSoldOut);
     bGood &= Reason(*this, TEXT("An older shelf revision"), LDProgression::ApplyShopBuy(Content, BoughtBuild, Bought, CardSlot + 1, Rich.Shop.Revision,
         Rest, Out, OutProgression, Outcome), ELDGrowthReason::ShopStale);
-    // A skill learns into the lowest empty slot (W here).
-    bGood &= Reason(*this, TEXT("Buying a skill"), LDProgression::ApplyShopBuy(Content, Of, Rich, 0, Rich.Shop.Revision, Rest, Out, OutProgression,
-        Outcome), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("The skill is learned into the lowest empty slot for its price"), Outcome.Kind == ELDShopItemKind::Skill
-        && Outcome.Choice.Result == ELDBuildChoiceResult::Learned && Outcome.Choice.Slot == 1 && Out.FindActive(Rich.Shop.Slots[0].Definition)
-        && Unspent(Content, Out, OutProgression) == Points - Terms.SkillPrice);
-    // Full Q/W/E: it waits as a pending blueprint.
-    FLDGrowthBuild Full = Of;
-    Full.Actives.Add({FName(TEXT("active_pants_down")), 1});
-    Full.Actives.Add({FName(TEXT("active_crotch_grab")), 2});
-    LDProgression::NormalizeBuild(Full);
-    FLDProgressionState FullShop;
-    Stocked(*this, Content, Full, FullShop);
-    bGood &= Reason(*this, TEXT("Buying a skill with full slots"), LDProgression::ApplyShopBuy(Content, Full, FullShop, 0, FullShop.Shop.Revision, Rest,
-        Out, OutProgression, Outcome), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("It is kept as a blueprint"), Outcome.Choice.Result == ELDBuildChoiceResult::StoredAsBlueprint
-        && Out.HasBlueprint(FullShop.Shop.Slots[0].Definition));
-    // The build-card item: one BuildCard offer queued, at most SHOP.SkillPointMaxPerMatch per match; no skill point.
+    // The build-card item: one BuildCard offer queued, at most SHOP.SkillPointMaxPerMatch per match.
     const uint8 Point = FLDBuildCommand::ShopSkillPointSlot;
     bGood &= Reason(*this, TEXT("Buying a build-card offer"), LDProgression::ApplyShopBuy(Content, Of, Rich, Point, Rich.Shop.Revision, Rest, Out,
         OutProgression, Outcome), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("It queues one build-card offer for its price and grants no skill point"), Out.BoughtBuildCards == 1
+    bGood &= TestTrue(TEXT("It queues one build-card offer for its price"), Out.BoughtBuildCards == 1
         && OutProgression.CardQueue.Num() == Rich.CardQueue.Num() + 1 && OutProgression.CardQueue.Last() == ELDCardOfferSource::BuildCard
-        && OutProgression.CardOffersEarned == Rich.CardOffersEarned + 1 && LDProgression::SkillPoints(Content, Out) == 0
+        && OutProgression.CardOffersEarned == Rich.CardOffersEarned + 1
         && Out.Cards.Num() == Of.Cards.Num() && Outcome.Definition.IsNone() && Outcome.PointsPaid == Terms.SkillPointPrice
         && Unspent(Content, Out, OutProgression) == Points - Terms.SkillPointPrice && OutProgression.Shop.Revision == Rich.Shop.Revision + 1);
     FLDGrowthBuild Maxed = Of;
@@ -262,45 +239,6 @@ bool FLDGrowthShopMedalTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// A pending blueprint sells for GROWTH.BlueprintSellPoints unspent stat points whenever it could be learned: on the field, in
-// combat, dead, in the locked return step and in the rest window; never one that is not pending, never after the match.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthBlueprintSellTest, "Lockdown.Rules.Growth.Blueprint.Sell",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDGrowthBlueprintSellTest::RunTest(const FString& Parameters)
-{
-    using namespace LDShopRulesTests;
-    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
-    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
-    const FLDDemoContentDefinitions& Content = Catalog->Get();
-    const FName Pending(TEXT("active_pants_down"));
-    FLDGrowthBuild Of = Build(Content);
-    Of.PendingBlueprints.Add(Pending);
-    LDProgression::NormalizeBuild(Of);
-    FLDProgressionState State;
-    State.CumulativeXP = Content.Progression.XPThresholds[5];
-    const int64 Before = Unspent(Content, Of, State);
-    bool bGood = TestEqual(TEXT("A blueprint sells for 1 stat point"), Content.Parameters.BlueprintSellPoints, int64(1));
-    for (const LDProgression::FBuildContext& Open : {Context(EStage::Live), Context(EStage::Live, ELDLifePhase::Dead),
-        Context(EStage::Rest), Context(EStage::RestLocked), Context(EStage::Rest, ELDLifePhase::Dead)})
-    {
-        FLDGrowthBuild Out;
-        int64 Paid = 0;
-        bGood &= Reason(*this, TEXT("Selling a pending blueprint"), LDProgression::ApplySellBlueprint(Content, Of, Pending, Open, Out, Paid),
-            ELDGrowthReason::None);
-        bGood &= TestTrue(TEXT("The blueprint is gone and its point unspent"), !Out.HasBlueprint(Pending) && Paid == 1
-            && Out.AwardedPoints == Of.AwardedPoints + 1 && Unspent(Content, Out, State) == Before + 1
-            && LDProgression::ValidateBuild(Content, Out) == ELDGrowthReason::None);
-    }
-    FLDGrowthBuild Out;
-    int64 Paid = 0;
-    bGood &= Reason(*this, TEXT("Selling an active that is no pending blueprint"),
-        LDProgression::ApplySellBlueprint(Content, Of, FName(TEXT("active_elbow")), Context(EStage::Live), Out, Paid), ELDGrowthReason::NoBlueprint);
-    bGood &= TestTrue(TEXT("A refused sale pays nothing"), Paid == 0 && Out.AwardedPoints == Of.AwardedPoints && Out.HasBlueprint(Pending));
-    bGood &= Reason(*this, TEXT("Selling after the match"),
-        LDProgression::ApplySellBlueprint(Content, Of, Pending, Context(EStage::Closed), Out, Paid), ELDGrowthReason::PhaseClosed);
-    return bGood;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthShopRefreshTest, "Lockdown.Rules.Growth.Shop.Refresh",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDGrowthShopRefreshTest::RunTest(const FString& Parameters)
@@ -358,14 +296,11 @@ bool FLDGrowthShopSkipPointsTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
-    // Spec §6.4: skipping a card offer pays CARDS.SkipPoints, skipping a skill offer GROWTH.ActiveSkipPoints, as awarded points.
+    // Spec §6.4: skipping a card offer pays CARDS.SkipPoints as awarded points.
     const FLDGrowthBuild Of = Build(Content, 0);
     const LDProgression::FBuildContext Rest = Context(EStage::Rest);
     FLDProgressionState Cards;
     Cards.CumulativeXP = Content.Progression.XPThresholds[5];
-    Cards.ActiveEarned = 1;
-    Cards.ActiveConsumed = 1;
-    Cards.Records.Add({1, FGuid(1, 1, 1, 1), NAME_None, 1});
     uint16 First = 0, Last = 0;
     LDProgression::QueueCardOffers(Cards, ELDCardOfferSource::LevelUp, 1, First, Last);
     bool bDrawn = false;
@@ -376,11 +311,6 @@ bool FLDGrowthShopSkipPointsTest::RunTest(const FString& Parameters)
         SkippedBuild, Skipped), ELDGrowthReason::None);
     bGood &= TestTrue(TEXT("It pays CARDS.SkipPoints (1) and resolves the offer"), SkippedBuild.AwardedPoints == 1
         && Unspent(Content, SkippedBuild, Skipped) == 1 && !Skipped.CardOffer.IsSet());
-    FLDGrowthBuild Active;
-    int64 Paid = 0;
-    bGood &= Reason(*this, TEXT("Skipping a skill offer"), LDProgression::ApplySkipActiveOffer(Content, Of, Rest, Active, Paid),
-        ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("It pays GROWTH.ActiveSkipPoints (1)"), Paid == 1 && Active.AwardedPoints == 1 && Unspent(Content, Active, Cards) == 1);
     return bGood;
 }
 

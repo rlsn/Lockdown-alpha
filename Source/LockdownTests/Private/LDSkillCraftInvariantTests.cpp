@@ -20,7 +20,7 @@ namespace LDSkillCraftInvariantDetail
     bool ReadSet(FAutomationTestBase& Test, TSharedPtr<const FLDDemoContentSnapshot>& Content, FCatalogSet& Out)
     {
         if (!LDTestApprovedFixture::Read(Test, Content)) { return false; }
-        for (const FLDDemoAbilityDefinition& Ability : Content->Get().Abilities) { if (Ability.bCrafted) { Out.Blanks.Add(&Ability); } }
+        for (const FLDDemoAbilityDefinition& Ability : Content->Get().Abilities) { Out.Blanks.Add(&Ability); }
         for (const FLDDemoCardDefinition& Card : Content->Get().Cards) { if (Card.Form == ELDCardForm::Build) { Out.Cards.Add(&Card); } }
         return Test.TestTrue(TEXT("The approved catalog has crafted blanks and build cards"), !Out.Blanks.IsEmpty() && !Out.Cards.IsEmpty());
     }
@@ -35,7 +35,7 @@ namespace LDSkillCraftInvariantDetail
     bool Compose(const FLDDemoContentSnapshot& Content, const FLDDemoAbilityDefinition& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
         uint8 Level, FComposed& Out, FString& Error)
     {
-        const FLDDemoAbilityValues* Base = Content.FindValues(Blank, Level, ELDSkillBranch::None);
+        const FLDDemoAbilityValues* Base = Content.FindValues(Blank, Level);
         if (!Base)
         {
             Error = FString::Printf(TEXT("%s has no values for level %u"), *Blank.Id, uint32(Level));
@@ -231,7 +231,7 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
     bool bGood = true;
     for (const FLDDemoAbilityDefinition* Blank : Set.Blanks)
     {
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Blank, Level, ELDSkillBranch::None);
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Blank, Level);
         if (!TestNotNull(Blank->Id + TEXT(" has level-1 values"), Base)) { bGood = false; continue; }
         for (const FLDDemoCardDefinition* Card : Fitting(Set, *Blank))
         {
@@ -363,7 +363,7 @@ bool FLDSkillCraftInvariantCostFloorTest::RunTest(const FString& Parameters)
     const uint8 Level = uint8(FMath::Clamp(Content->Get().Progression.MaxLevel, 1, int32(MAX_uint8)));
     for (const FLDDemoAbilityDefinition* Blank : Set.Blanks)
     {
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Blank, Level, ELDSkillBranch::None);
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Blank, Level);
         if (!TestNotNull(Blank->Id + TEXT(" has top-level values"), Base)) { bGood = false; continue; }
         const TArray<const FLDDemoCardDefinition*> Cards = Fitting(Set, *Blank);
         for (int32 I = 0; I < Cards.Num(); ++I)
@@ -396,7 +396,7 @@ bool FLDSkillCraftInvariantDomainsTest::RunTest(const FString& Parameters)
     bool bGood = true;
     for (const FLDDemoAbilityDefinition* Blank : Set.Blanks)
     {
-        const FLDDemoAbilityValues* Base = Content->FindValues(*Blank, Level, ELDSkillBranch::None);
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Blank, Level);
         if (!TestNotNull(Blank->Id + TEXT(" has top-level values"), Base)) { bGood = false; continue; }
         for (const FLDDemoCardDefinition* Card : Fitting(Set, *Blank))
         {

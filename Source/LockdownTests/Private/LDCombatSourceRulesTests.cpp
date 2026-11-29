@@ -12,7 +12,7 @@
 
 namespace LDCombatSourceRulesTestDetail
 {
-    const FName Bolt(TEXT("active_snark_bolt"));
+    const FName Bolt(TEXT("craft_q_directional"));
     constexpr int64 NowMs = 60000;
 
     bool Plan(const FLDCombatEntityRecord& Record, const FLDBuildProjectionInput& Input, const FLDDemoContentSnapshot& Content,
@@ -200,13 +200,13 @@ bool FLDCombatInnateDashTest::RunTest(const FString& Parameters)
         && Base.CooldownMs == Dash.Values.CooldownMs && Base.DurationMs == Move.DurationMs && Dash.Values.MomentumCostP2 == 0
         && Base.DistanceCm.Numerator * Move.DistanceCm.Denominator == Move.DistanceCm.Numerator * Base.DistanceCm.Denominator);
     AddInfo(Error);
-    const FLDDemoAbilityDefinition* LungeSkill = nullptr;
     const FLDDemoAbilityDefinition* BoltSkill = nullptr;
-    if (TestTrue(TEXT("Bail out and the bolt are approved"), Content->FindAbility(TEXT("active_bail_out"), LungeSkill, Error) && LungeSkill
-        && Content->FindAbility(Bolt.ToString(), BoltSkill, Error) && BoltSkill))
+    FLDDemoAbilityValues Lunge;
+    Lunge.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::Dash);
+    if (TestTrue(TEXT("The directional delivery is approved"), Content->FindAbility(Bolt.ToString(), BoltSkill, Error) && BoltSkill))
     {
-        TestTrue(TEXT("Bail out displaces its caster; a bolt does not"),
-            LDCombatSourceRules::DisplacesCaster(LungeSkill->Values) && !LDCombatSourceRules::DisplacesCaster(BoltSkill->Values));
+        TestTrue(TEXT("A dash displaces its caster; a bolt does not"),
+            LDCombatSourceRules::DisplacesCaster(Lunge) && !LDCombatSourceRules::DisplacesCaster(BoltSkill->Values));
     }
 
     const FLDDemoPolicies& Policies = Content->Get().Policies;
@@ -521,24 +521,22 @@ bool FLDCombatSkillChargesTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
     FString Error;
-    const FLDDemoAbilityDefinition* BagSkill = nullptr;
-    const FLDDemoAbilityDefinition* FanSkill = nullptr;
     const FLDDemoAbilityDefinition* BoltSkill = nullptr;
-    if (!TestTrue(TEXT("The bag, the fan and the bolt are approved"), Content->FindAbility(TEXT("active_school_bag"), BagSkill, Error)
-        && BagSkill && Content->FindAbility(TEXT("active_desk_fan"), FanSkill, Error) && FanSkill
-        && Content->FindAbility(Bolt.ToString(), BoltSkill, Error) && BoltSkill))
-    { return false; }
-    TestEqual(TEXT("A rank-1 bag keeps one bag: one charge"), SkillCharges(BagSkill->Values, 0), 1);
-    TestEqual(TEXT("Y12 adds a charge to the bag"), SkillCharges(BagSkill->Values, 1), 2);
-    FLDDemoAbilityValues TwoBags = BagSkill->Values;
+    if (!TestTrue(TEXT("The bolt is approved"), Content->FindAbility(Bolt.ToString(), BoltSkill, Error) && BoltSkill)) { return false; }
+    // A skill carrying one bag (a build card's bag on a ground delivery).
+    FLDDemoAbilityValues OneBag;
+    FLDDemoEffectDefinition& Placed = OneBag.Effects.AddDefaulted_GetRef();
+    Placed.Opcode = uint16(ELDDemoEffectOp::Bag);
+    Placed.Count = 1;
+    TestEqual(TEXT("One bag: one charge"), SkillCharges(OneBag, 0), 1);
+    TestEqual(TEXT("Y12 adds a charge to the bag"), SkillCharges(OneBag, 1), 2);
+    FLDDemoAbilityValues TwoBags = OneBag;
     FLDDemoEffectDefinition* Bag = TwoBags.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
         { return Effect.GetOp() == ELDDemoEffectOp::Bag; });
     if (!TestNotNull(TEXT("The bag skill places a bag"), Bag)) { return false; }
     Bag->Count = 2;
-    TestEqual(TEXT("2A two bags: two charges"), SkillCharges(TwoBags, 0), 2);
-    TestEqual(TEXT("2A with a Y12 copy: three charges"), SkillCharges(TwoBags, 1), 3);
-    TestEqual(TEXT("A fan holds one charge"), SkillCharges(FanSkill->Values, 0), 1);
-    TestEqual(TEXT("Y12 adds a charge to the fan"), SkillCharges(FanSkill->Values, 2), 3);
+    TestEqual(TEXT("Two bags: two charges"), SkillCharges(TwoBags, 0), 2);
+    TestEqual(TEXT("Two bags with a Y12 copy: three charges"), SkillCharges(TwoBags, 1), 3);
     TestEqual(TEXT("A bolt holds one charge whatever Y12 says"), SkillCharges(BoltSkill->Values, 3), 1);
 
     // The timeline: full at ReadyAt, one charge recovering per ChargeMs.

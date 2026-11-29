@@ -62,9 +62,9 @@ FLDObservedUnitView ContenderUnit(uint32 Epoch = 1)
     Root.StatusId = uint8(ELDDemoStatusId::Root);
     Root.ExpiresAtServerMs = 12345;
     Unit.Statuses.Add(Root);
-    Unit.Actives.Abilities[0] = uint8(ELDDemoAbilityId::ActivePantsDown);
-    Unit.Actives.Abilities[1] = uint8(ELDDemoAbilityId::ActiveSnarkBolt);
-    Unit.Actives.Abilities[2] = uint8(ELDDemoAbilityId::ActiveNotMad);
+    Unit.Actives.Abilities[0] = uint8(ELDDemoAbilityId::CraftQTargeted);
+    Unit.Actives.Abilities[1] = uint8(ELDDemoAbilityId::CraftWGround);
+    Unit.Actives.Abilities[2] = uint8(ELDDemoAbilityId::CraftEDirectional);
     return Unit;
 }
 
@@ -124,7 +124,7 @@ FLDObservedCatalog TestCatalog()
     Catalog.Creatures.Add(uint8(ELDDemoMonsterId::MonsterScavenger));
     Catalog.Creatures.Add(uint8(ELDDemoMonsterId::MonsterGuardian));
     for (const ELDDemoAbilityId Id : {
-        ELDDemoAbilityId::ActivePantsDown, ELDDemoAbilityId::ActiveSnarkBolt, ELDDemoAbilityId::ActiveNotMad})
+        ELDDemoAbilityId::CraftQTargeted, ELDDemoAbilityId::CraftWGround, ELDDemoAbilityId::CraftEDirectional})
     {
         Catalog.Abilities.Add(uint8(Id));
     }
@@ -1884,8 +1884,8 @@ bool FLDDemoVisionOpponentActivesTest::RunTest(const FString& Parameters)
     FLDWorldView Read;
     if (!TestTrue(TEXT("A frame with Q/W/E actives round-trips"), Wire(Frame, Read) && Read.Units.Num() == 2)) { return false; }
     const FLDObservedActivesView& Got = Read.Units[0].Actives;
-    TestTrue(TEXT("All three slots keep their ability"), Got.Abilities[0] == uint8(ELDDemoAbilityId::ActivePantsDown)
-        && Got.Abilities[1] == uint8(ELDDemoAbilityId::ActiveSnarkBolt) && Got.Abilities[2] == uint8(ELDDemoAbilityId::ActiveNotMad));
+    TestTrue(TEXT("All three slots keep their ability"), Got.Abilities[0] == uint8(ELDDemoAbilityId::CraftQTargeted)
+        && Got.Abilities[1] == uint8(ELDDemoAbilityId::CraftWGround) && Got.Abilities[2] == uint8(ELDDemoAbilityId::CraftEDirectional));
     TestTrue(TEXT("The camp member carries no actives"), Read.Units[1].Actives.Abilities[0] == 0 && Read.Units[1].Actives.Abilities[1] == 0
         && Read.Units[1].Actives.Abilities[2] == 0);
     auto Refused = [&](const TCHAR* What, TFunctionRef<void(FLDObservedUnitView&, FLDObservedUnitView&)> Change)
@@ -1898,7 +1898,7 @@ bool FLDDemoVisionOpponentActivesTest::RunTest(const FString& Parameters)
     };
     Refused(TEXT("The same ability in two slots is refused"), [](FLDObservedUnitView& C, FLDObservedUnitView&) { C.Actives.Abilities[1] = C.Actives.Abilities[0]; });
     Refused(TEXT("A camp member with actives is refused"), [](FLDObservedUnitView&, FLDObservedUnitView& M)
-    { M.Actives.Abilities[0] = uint8(ELDDemoAbilityId::ActiveSnarkBolt); });
+    { M.Actives.Abilities[0] = uint8(ELDDemoAbilityId::CraftWGround); });
     Refused(TEXT("A contender without the actives field is not complete"), [](FLDObservedUnitView& C, FLDObservedUnitView&)
     { C.AuthorizedFieldMask &= ~uint32(LDObservation::Actives); });
     FLDObservedUnitView Empty = ContenderUnit();
@@ -1909,7 +1909,7 @@ bool FLDDemoVisionOpponentActivesTest::RunTest(const FString& Parameters)
     const FLDObservedCatalog Catalog = TestCatalog();
     TestTrue(TEXT("Approved actives are accepted"), Catalog.Accepts(ContenderUnit(), Error));
     FLDObservedUnitView Unapproved = ContenderUnit();
-    Unapproved.Actives.Abilities[1] = uint8(ELDDemoAbilityId::ActiveStareDown);
+    Unapproved.Actives.Abilities[1] = uint8(ELDDemoAbilityId::CraftESelf);
     TestFalse(TEXT("An active outside the approved catalog is refused"), Catalog.Accepts(Unapproved, Error));
 
     const LDHUD::FObservedCard Card = LDHUD::ObservedCard(ContenderUnit(), TEXT("对手"), nullptr, 0.);

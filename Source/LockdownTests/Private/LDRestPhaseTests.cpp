@@ -338,11 +338,11 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
     Record.Entity = A;
     FLDCombatTrack& Bound = Record.Tracks.AddDefaulted_GetRef();
     Bound.IssuedCooldownId = FGuid::NewGuid();
-    Bound.DefinitionId = TEXT("active_elbow");
+    Bound.DefinitionId = TEXT("craft_q_targeted");
     Bound.ReadyAtMs = 90000;
     FLDCombatTrack& Forgotten = Record.Tracks.AddDefaulted_GetRef();
     Forgotten.IssuedCooldownId = FGuid::NewGuid();
-    Forgotten.DefinitionId = TEXT("active_seethe");
+    Forgotten.DefinitionId = TEXT("craft_w_self");
     Forgotten.ReadyAtMs = 120000;
     Record.NextAttackAtMs = 70000;
     SA.Roots.AddDefaulted();

@@ -141,15 +141,15 @@ bool FLDDemoDamageEvaluationTest::RunTest(const FString& Parameters)
 
     FString Error;
     const FLDDemoAbilityDefinition* Snark = nullptr;
-    if (!Catalog->FindAbility(TEXT("active_snark_bolt"), Snark, Error))
+    if (!Catalog->FindAbility(TEXT("craft_q_directional"), Snark, Error))
     {
         AddError(Error);
         return false;
     }
-    // #345 S06: level-1 authored value set: 85 + 0.90 adaptive_ratio; with 0 BonusAD and 20 AP -> (85 + 18) / 1.18 = 87.28 P2.
+    // The directional delivery's level-1 authored value set: 50 + 0.50 adaptive_ratio; with 0 BonusAD and 20 AP -> (50 + 10) / 1.18 = 50.84.
     const auto* Effect = Snark->Values.Effects.FindByPredicate(
         [](const auto& Value) { return Value.GetOp() == ELDDemoEffectOp::Damage; });
-    if (!TestNotNull(TEXT("The snark bolt has an actual compiled damage effect"), Effect)) { return false; }
+    if (!TestNotNull(TEXT("The directional delivery has an actual compiled damage effect"), Effect)) { return false; }
     Input = PrimaryInput(*Catalog);
     Input.Definition.Emplace(Effect->BaseP2, Effect->ADRatioBp, Effect->APRatioBp, Effect->DamageType,
         Effect->MaxHPRatioBp, Effect->AdaptiveRatioBp);
@@ -158,15 +158,15 @@ bool FLDDemoDamageEvaluationTest::RunTest(const FString& Parameters)
     Input.SourceAPP2 = int64(2000);
     Input.TargetResistanceP2 = LDTactical::EffectiveDamageType(Effect->DamageType, Effect->AdaptiveRatioBp, 0, 2000) == ELDDemoDamageType::Physical
         ? Catalog->Get().Parameters.Armor.BaseP2 : Catalog->Get().Parameters.MagicResist.BaseP2;
-    if (!CheckDamage(*this, TEXT("Compiled snark bolt with 70 AD (0 bonus AD) and 20 AP"), Input, *Catalog,
-        {8728, 0, 8728, 0, 77272, 0})) { return false; }
+    if (!CheckDamage(*this, TEXT("Compiled directional delivery with 70 AD (0 bonus AD) and 20 AP"), Input, *Catalog,
+        {5084, 0, 5084, 0, 80916, 0})) { return false; }
     Input.SourceAPP2 = Catalog->Get().Parameters.AP.BaseP2;
     Input.SourceADP2 = int64(0);
-    if (!CheckDamage(*this, TEXT("85 damage against 18 resistance points, not a ratio"), Input, *Catalog,
-        {7203, 0, 7203, 0, 78797, 0})) { return false; }
+    if (!CheckDamage(*this, TEXT("50 damage against 18 resistance points, not a ratio"), Input, *Catalog,
+        {4237, 0, 4237, 0, 81763, 0})) { return false; }
     Input.TargetResistanceP2 = int64(20000);
     if (!CheckDamage(*this, TEXT("Resistance uses the same points formula"), Input, *Catalog,
-        {2833, 0, 2833, 0, 83167, 0})) { return false; }
+        {1666, 0, 1666, 0, 84334, 0})) { return false; }
     return true;
 }
 
@@ -488,17 +488,17 @@ bool FLDDemoDamageControlAmplifyTest::RunTest(const FString& Parameters)
     Input.DamageFactorBp = 0;
     CheckFailure(*this, TEXT("A zero or negative damage factor is refused"), LDTactical::EvaluateDamage(Input, *Catalog), ELDCombatEvaluationError::Domain);
 
-    // active_seethe (#198 S07): base + 0.55 AP + 2% of the caster's max HP, the max-HP term beside AD/AP before one floor.
-    FString Error;
-    const FLDDemoAbilityDefinition* Seethe = nullptr;
-    if (!Catalog->FindAbility(TEXT("active_seethe"), Seethe, Error)) { AddError(Error); return false; }
+    // A damage effect of base + 0.55 AP + 2% of the caster's max HP: the max-HP term beside AD/AP before one floor.
+    FLDDemoEffectDefinition SeetheDamage;
+    SeetheDamage.Opcode = uint16(ELDDemoEffectOp::Damage);
+    SeetheDamage.BaseP2 = 6000;
+    SeetheDamage.APRatioBp = 5500;
+    SeetheDamage.MaxHPRatioBp = 200;
+    SeetheDamage.DamageType = ELDDemoDamageType::Magical;
     const int64 MaxHP = Content.Parameters.MaxHP.BaseP2;
     const int64 AP = 2000;
     {
-        const auto* Effect = Seethe->Values.Effects.FindByPredicate(
-            [](const auto& Value) { return Value.GetOp() == ELDDemoEffectOp::Damage; });
-        if (!TestNotNull(TEXT("The seethe has a damage effect"), Effect)) { return false; }
-        TestEqual(TEXT("The seethe scales with 2% of the caster's max HP"), Effect->MaxHPRatioBp, int64(200));
+        const FLDDemoEffectDefinition* Effect = &SeetheDamage;
         Input = PrimaryInput(*Catalog);
         Input.HitClass = ELDCombatHitClass::Ability;
         Input.SourceAPP2 = AP;

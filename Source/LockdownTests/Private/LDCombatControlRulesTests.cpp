@@ -35,9 +35,6 @@ namespace LDCombatControlTestDetail
         Policies.RootBlocks = {ELDDemoRootBlock::Move, ELDDemoRootBlock::Dash};
         return Policies;
     }
-
-    const FLDDemoEffectDefinition* FindOp(const TArray<FLDDemoEffectDefinition>& Effects, ELDDemoEffectOp Op)
-    { return Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op; }); }
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatControlMatrixTest, "Lockdown.Rules.DemoControl.ActionMatrix",
@@ -92,7 +89,7 @@ bool FLDCombatEmpowerTest::RunTest(const FString& Parameters)
     FLDCombatEmpower Value;
     Value.EffectId = FGuid::NewGuid();
     Value.Source.Kind = ELDCombatSourceKind::Learned;
-    Value.Source.DefinitionId = TEXT("active_bail_out");
+    Value.Source.DefinitionId = TEXT("craft_q_self");
     Value.AmountP2 = 5000;
     Value.ExpiresAtMs = 3100;
     LDCombatControl::ArmEmpower(Armed, Value);
@@ -104,51 +101,6 @@ bool FLDCombatEmpowerTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("At its deadline it has expired and gives nothing"), LDCombatControl::ConsumeEmpowers(Armed, 3100, Taken, SumP2)
         && Taken.IsEmpty() && SumP2 == 0);
     TestTrue(TEXT("An expired bonus is dropped, not kept for later"), Armed.IsEmpty());
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatExpansionContentTest, "Lockdown.Rules.DemoControl.ExpansionContent",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDCombatExpansionContentTest::RunTest(const FString& Parameters)
-{
-    using namespace LDCombatControlTestDetail;
-    TSharedPtr<const FLDDemoContentSnapshot> Content;
-    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
-    FString Error;
-    const FLDDemoAbilityDefinition* Unplug = nullptr;
-    const FLDDemoAbilityDefinition* BailOut = nullptr;
-    if (!Content->FindAbility(TEXT("active_unplug"), Unplug, Error) || !Content->FindAbility(TEXT("active_bail_out"), BailOut, Error))
-    {
-        AddError(Error);
-        return false;
-    }
-    const FLDDemoEffectDefinition* Parry = FindOp(Unplug->Values.Effects, ELDDemoEffectOp::ParryStance);
-    TestTrue(TEXT("The unplug opens a self parry stance whose counter disarms"), Unplug->Target.Mode == ELDDemoTargetMode::Self
-        && Parry && Parry->DurationMs > 0 && Parry->SecondaryDurationMs > 0 && Parry->BaseP2 > 0);
-    const FLDDemoEffectDefinition* Empower = FindOp(BailOut->Values.Effects, ELDDemoEffectOp::EmpowerBasic);
-    TestTrue(TEXT("The bail-out dashes and arms one empowered basic"), BailOut->Target.Mode == ELDDemoTargetMode::DirectionDash
-        && FindOp(BailOut->Values.Effects, ELDDemoEffectOp::Dash) && Empower && Empower->DurationMs > 0
-        && (Empower->BaseP2 > 0 || Empower->ADRatioBp > 0));
-
-    // Functional display: every new effect, target and status has explicit player text.
-    for (const FLDDemoAbilityDefinition* Ability : {Unplug, BailOut})
-    {
-        for (const FLDDemoEffectDefinition& Effect : Ability->Values.Effects)
-        {
-            TestFalse(FString::Printf(TEXT("%s effect %u has a display line"), *Ability->Id, Effect.Opcode),
-                LDHUD::EffectLine(Effect).StartsWith(TEXT("未知")));
-        }
-    }
-    FLDDemoTargetDefinition Point;
-    Point.Mode = ELDDemoTargetMode::GroundPoint;
-    Point.RangeCm = Rational(400);
-    TestFalse(TEXT("A ground point target has a display line"), LDHUD::TargetLine(Point).StartsWith(TEXT("未知")));
-    for (const ELDDemoStatusId Status : {ELDDemoStatusId::Disarm, ELDDemoStatusId::Stun, ELDDemoStatusId::Empowered})
-    {
-        TestFalse(FString::Printf(TEXT("Status %u has a catalog name"), uint32(Status)),
-            LDHUD::StatusName(&Content->Get(), uint8(Status)).StartsWith(TEXT("未知")));
-    }
     return true;
 }
 

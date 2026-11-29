@@ -505,17 +505,17 @@ bool FLDDemoContentProjectionTest::RunTest(const FString& Parameters)
         const FLDDemoMonsterDefinition* Monster = nullptr;
         const FLDDemoDisplayDefinition* Display = nullptr;
         TestTrue(TEXT("Typed lookups consume enabled definitions"),
-            Snapshot->FindAbility(TEXT("active_snark_bolt"), Ability, Error)
+            Snapshot->FindAbility(TEXT("craft_q_directional"), Ability, Error)
             && Snapshot->FindStat(TEXT("stat_brains"), Stat, Error)
             && Snapshot->FindMonster(TEXT("monster_guardian"), Monster, Error)
             && Snapshot->FindDisplay(TEXT("camp_returning"), Display, Error));
         const auto* OldAbility = Ability;
-        TestFalse(TEXT("Unknown definition is explicit failure"), Snapshot->FindAbility(TEXT("active_unknown"), Ability, Error));
+        TestFalse(TEXT("Unknown definition is explicit failure"), Snapshot->FindAbility(TEXT("craft_unknown"), Ability, Error));
         TestTrue(TEXT("Lookup failure is not a default definition"), !Error.IsEmpty() && Ability == OldAbility);
         // Without case-preserving names a packaged build returns the first registered spelling; lookups fold to the
         // canonical identity instead of refusing it. Author input stays strictly lowercase at import.
         TestTrue(TEXT("A case alias resolves to the canonical definition"),
-            Snapshot->FindAbility(TEXT("Active_snark_bolt"), Ability, Error) && Ability == OldAbility);
+            Snapshot->FindAbility(TEXT("Craft_q_directional"), Ability, Error) && Ability == OldAbility);
     }
     TestEqual(TEXT("Every active value quantity kind has a compiler-backed native change case"), UnchangedValueQuantities.Num(), 0);
 
@@ -1006,13 +1006,10 @@ bool FLDDemoContentDisplayStringTableTest::RunTest(const FString& Parameters)
     // One row per definition (character, actives, stats, components, final mods, monsters) and per native status: statuses 1..6, 9, 10
     // and 12..14 (7, 8 and 11 are retired), the #112 C2 knockback (a breach shows as exposed), the two #147 statuses
     // (silence, burn), attack_slowed (#198 retires cowering and contact_guard), the wet, electrified (shock) and braced states,
-    // the P4 chilled and rotten, plus the two camp-only enrage and guarding states. Every active also has one row per rank step
-    // (2A..3B2); a crafted delivery has none.
+    // the P4 chilled and rotten, plus the two camp-only enrage and guarding states.
     const int32 Statuses = 6 + 5 + 1 + 2 + 1 + 3 + 2 + 2;
-    int32 BranchRows = 0;
-    for (const FLDDemoAbilityDefinition& Ability : Definitions.Abilities) { BranchRows += Ability.Branches.Num(); }
     TestEqual(TEXT("Every approved content and status identity is displayed"), Definitions.Display.Num(),
-        1 + Definitions.Abilities.Num() + BranchRows + Definitions.Stats.Num() + Definitions.Cards.Num() + Definitions.FinalMods.Num() + Definitions.Monsters.Num()
+        1 + Definitions.Abilities.Num() + Definitions.Stats.Num() + Definitions.Cards.Num() + Definitions.FinalMods.Num() + Definitions.Monsters.Num()
         + Statuses);
     for (const FLDDemoDisplayDefinition& Row : Definitions.Display)
     {
@@ -1231,7 +1228,7 @@ bool FLDDemoContentCaseFoldedLookupTest::RunTest(const FString& Parameters)
     }
     const FLDDemoAbilityDefinition* NoAbility = nullptr;
     const FLDDemoCardDefinition* NoCard = nullptr;
-    TestFalse(TEXT("An absent ability name stays absent"), Snapshot->FindAbilityByName(TEXT("active_absent"), NoAbility, Error));
+    TestFalse(TEXT("An absent ability name stays absent"), Snapshot->FindAbilityByName(TEXT("craft_absent"), NoAbility, Error));
     TestFalse(TEXT("A card name is no ability"), Snapshot->FindAbilityByName(FName(*Definitions.Cards[0].Id), NoAbility, Error));
     TestFalse(TEXT("An absent card name stays absent"), Snapshot->FindCardByName(TEXT("card_absent"), NoCard, Error));
     TestTrue(TEXT("The absent names resolve nothing"), NoAbility == nullptr && NoCard == nullptr && Error.Contains(TEXT("not present")));
@@ -1323,44 +1320,28 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("%s adds exactly its per-point bonuses"), Expected.Id),
             Actual.Num() == Expected.PerPoint.Num() && Algo::AllOf(Expected.PerPoint, [&Actual](S Bonus) { return Actual.Contains(Bonus); }));
     }
-    int32 OpeningPool = 0;
-    for (const FLDDemoAbilityDefinition& Ability : Definitions.Abilities)
-    {
-        OpeningPool += Ability.Opening ? 1 : 0;
-    }
-    int32 Crafted = 0;
-    for (const FLDDemoAbilityDefinition& Ability : Definitions.Abilities)
-    {
-        Crafted += Ability.bCrafted ? 1 : 0;
-        TestFalse(FString::Printf(TEXT("%s: a crafted delivery is never in the opening pool"), *Ability.Id), Ability.bCrafted && Ability.Opening);
-    }
-    TestEqual(TEXT("Twenty-four single-level actives and twelve crafted delivery rows (Q/W/E x four deliveries)"),
-        Definitions.Abilities.Num(), 36);
-    TestEqual(TEXT("Twelve crafted delivery rows"), Crafted, 12);
-    TestEqual(TEXT("Fifteen actives form the opening pool"), OpeningPool, 15);
-    TestTrue(TEXT("Levels 2, 5 and 9 each enqueue one active opportunity"), Definitions.Progression.ActiveOfferLevels == TArray<int32>{2, 5, 9});
+    TestEqual(TEXT("Twelve crafted delivery rows (Q/W/E x four deliveries) are the only actives"), Definitions.Abilities.Num(), 12);
+    TestTrue(TEXT("W and E open at levels 2 and 5"), Definitions.Progression.SlotLevels == TArray<int32>{2, 5});
     const FLDDemoContentParameters& P = Definitions.Parameters;
     TestTrue(TEXT("Growth points and the build safe window are the approved values"),
         P.OpeningPoints == 3 && P.PointsPerLevel == 3 && P.MaxLevelPointsXP == 400 && P.MaxLevelPoints == 2 && P.BuildSafeWindowMs == 4000);
-    TestTrue(TEXT("Skill growth is G(L) = 1 + 0.04 (L - 1) and the ranks scale 1/1.5/2 and 1/1.25/1.5"),
-        P.SkillGrowthPerLevelBp == 400 && P.SkillRanks.RankBaseScaleBp == TArray<int64>({10000, 13500, 17000})
-        && P.SkillRanks.RankRatioScaleBp == TArray<int64>({10000, 12500, 15000})
-        && P.SkillRanks.PointLevels == TArray<int64>({3, 6, 9, 12, 15}) && P.SkillRanks.CooldownFloorMs == 300);
+    TestTrue(TEXT("Skill growth is G(L) = 1 + 0.04 (L - 1)"),
+        P.SkillGrowthPerLevelBp == 400 && P.SkillRanks.PointLevels == TArray<int64>({3, 6, 9, 12, 15}) && P.SkillRanks.CooldownFloorMs == 300);
 
-    const FLDDemoAbilityDefinition* Elbow = nullptr;
-    if (!TestTrue(TEXT("active_elbow resolves: ") + Error, Snapshot->FindAbility(TEXT("active_elbow"), Elbow, Error))) { return false; }
-    const FLDDemoAbilityValues* First = Snapshot->FindValues(*Elbow, 1, ELDSkillBranch::None);
-    const FLDDemoAbilityValues* Top = Snapshot->FindValues(*Elbow, 16, ELDSkillBranch::None);
+    const FLDDemoAbilityDefinition* Targeted = nullptr;
+    if (!TestTrue(TEXT("craft_q_targeted resolves: ") + Error, Snapshot->FindAbility(TEXT("craft_q_targeted"), Targeted, Error))) { return false; }
+    const FLDDemoAbilityValues* First = Snapshot->FindValues(*Targeted, 1);
+    const FLDDemoAbilityValues* Top = Snapshot->FindValues(*Targeted, 16);
     if (!TestTrue(TEXT("The value set resolves for levels 1 and 16"), First && Top)) { return false; }
     TestTrue(TEXT("Level 1 uses the authored G=1 values"),
-        First->Effects[0].BaseP2 == 6500 && First->Effects[0].ADRatioBp == 8500 && First->Effects[0].APRatioBp == 0
-        && First->MomentumCostP2 == 2500 && First->CooldownMs == 4200);
+        First->Effects[0].BaseP2 == 5500 && First->Effects[0].AdaptiveRatioBp == 5500 && First->Effects[0].ADRatioBp == 0
+        && First->MomentumCostP2 == 2500 && First->CooldownMs == 5000);
     TestTrue(TEXT("Level 16 grows the base by G(16)=1.6 and keeps ratios, cost and cooldown"),
-        Top->Effects[0].BaseP2 == 10400 && Top->Effects[0].ADRatioBp == 8500 && Top->Effects[0].APRatioBp == 0
-        && Top->MomentumCostP2 == 2500 && Top->CooldownMs == 4200);
-    const FLDDemoAbilityDefinition Detached = *Elbow;
+        Top->Effects[0].BaseP2 == 8800 && Top->Effects[0].AdaptiveRatioBp == 5500 && Top->Effects[0].ADRatioBp == 0
+        && Top->MomentumCostP2 == 2500 && Top->CooldownMs == 5000);
+    const FLDDemoAbilityDefinition Detached = *Targeted;
     TestTrue(TEXT("Levels outside 1..16 and abilities outside the snapshot have no value set"),
-        !Snapshot->FindValues(*Elbow, 0, ELDSkillBranch::None) && !Snapshot->FindValues(*Elbow, 17, ELDSkillBranch::None) && !Snapshot->FindValues(Detached, 1, ELDSkillBranch::None));
+        !Snapshot->FindValues(*Targeted, 0) && !Snapshot->FindValues(*Targeted, 17) && !Snapshot->FindValues(Detached, 1));
 
     TArray<LDDemoCardText::FToken> Tokens;
     const FLDDemoStatDefinition* Brains = nullptr;
@@ -1384,7 +1365,7 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     }
     const FLDDemoAbilityDefinition* Retired = nullptr;
     const FLDDemoStatDefinition* Card = nullptr;
-    TestFalse(TEXT("The retired cower is absent"), Snapshot->FindAbility(TEXT("active_cower"), Retired, Error));
+    TestFalse(TEXT("The retired fixed actives are absent"), Snapshot->FindAbility(TEXT("active_elbow"), Retired, Error));
     TestFalse(TEXT("Retired passives are absent"), Snapshot->FindAbility(TEXT("passive_lucky_star"), Retired, Error));
     TestFalse(TEXT("Retired attribute cards are absent"), Snapshot->FindStat(TEXT("attr_protein"), Card, Error));
     return true;
@@ -1448,7 +1429,7 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
     const FLDDemoCardDefinition* Missing = nullptr;
     TestFalse(TEXT("An absent card stays absent"), Snapshot->FindCard(TEXT("card_missing"), Missing, Error));
     TestTrue(TEXT("The absent card reports the not-present reason"), Missing == nullptr && Error.Contains(TEXT("not present")));
-    TestFalse(TEXT("An active is not a card"), Snapshot->FindCard(TEXT("active_elbow"), Missing, Error));
+    TestFalse(TEXT("An active is not a card"), Snapshot->FindCard(TEXT("craft_q_ground"), Missing, Error));
     return true;
 }
 
