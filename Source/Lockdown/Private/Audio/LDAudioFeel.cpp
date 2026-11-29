@@ -52,30 +52,30 @@ void LDAudioFeel::CutCharge(UAudioComponent* Charge)
 
 LDAudioFeel::FCastVoice LDAudioFeel::VoiceOf(const FLDObservedCastView& Cast)
 {
-    // The keyed takes of audio_cues.json (skills, skill_hits) by their recorded number: a self cast the brace (129), a
-    // targeted strike the elbow (97), a flight the snark bolt (94), a landing the calculus drop (115); fire the seethe (95),
-    // water the hose (126), electric the zap (127), chill the cola (131), rot the takeout (133); the heavy hit the ram's (128).
+    // The skill voices of audio_cues.json (skills, skill_hits): the delivery's release and hit (a self cast has no hit of
+    // its own), the main element's release, and the heavy hit for a heavy cast.
+    using EVoice = ELDSkillVoice;
     FCastVoice Out;
     if (!LDCastLook::IsCast(Cast)) { return Out; }
     switch (LDCastLook::Delivery(Cast))
     {
-    case ELDDemoTargetMode::Self: Out.Delivery = 129; break;
-    case ELDDemoTargetMode::Unit: Out.Delivery = 97; Out.Hit = 97; break;
-    case ELDDemoTargetMode::DirectionProjectile: Out.Delivery = 94; Out.Hit = 94; break;
-    case ELDDemoTargetMode::GroundPoint: Out.Delivery = 115; Out.Hit = 115; break;
+    case ELDDemoTargetMode::Self: Out.Delivery = EVoice::Self; break;
+    case ELDDemoTargetMode::Unit: Out.Delivery = EVoice::Unit; Out.Hit = EVoice::Unit; break;
+    case ELDDemoTargetMode::DirectionProjectile: Out.Delivery = EVoice::Flight; Out.Hit = EVoice::Flight; break;
+    case ELDDemoTargetMode::GroundPoint: Out.Delivery = EVoice::Landing; Out.Hit = EVoice::Landing; break;
     default: break;
     }
     switch (LDCastLook::MainElement(Cast.Elements))
     {
-    case ELDDemoElement::Fire: Out.Element = 95; break;
-    case ELDDemoElement::Water: Out.Element = 126; break;
-    case ELDDemoElement::Electric: Out.Element = 127; break;
-    case ELDDemoElement::Chill: Out.Element = 131; break;
-    case ELDDemoElement::Rot: Out.Element = 133; break;
+    case ELDDemoElement::Fire: Out.Element = EVoice::Fire; break;
+    case ELDDemoElement::Water: Out.Element = EVoice::Water; break;
+    case ELDDemoElement::Electric: Out.Element = EVoice::Electric; break;
+    case ELDDemoElement::Chill: Out.Element = EVoice::Chill; break;
+    case ELDDemoElement::Rot: Out.Element = EVoice::Rot; break;
     default: break;
     }
-    if (LDCastLook::TierOf(Cast) == LDCastLook::ETier::Heavy) { Out.Hit = 128; }
-    if (LDCastLook::TierOf(Cast) == LDCastLook::ETier::None) { Out.Hit = 0; }
+    if (LDCastLook::TierOf(Cast) == LDCastLook::ETier::Heavy) { Out.Hit = EVoice::Heavy; }
+    if (LDCastLook::TierOf(Cast) == LDCastLook::ETier::None) { Out.Hit = EVoice::None; }
     return Out;
 }
 
@@ -86,7 +86,7 @@ void LDAudioFeel::Release(const UObject& BodyContext, bool bOwnBody, const FLDOb
     const FCastVoice Voice = VoiceOf(Cast);
     const float Gain = bOwnBody ? 1.f : OtherDangerGain;
     Audio->PlaySkillRelease(Voice.Delivery, !bOwnBody, At, Gain);
-    if (Voice.Element != 0 && Audio->HasOwnSkillRelease(Voice.Element)) { Audio->PlaySkillRelease(Voice.Element, !bOwnBody, At, .6f * Gain); }
+    if (Voice.Element != ELDSkillVoice::None && Audio->HasOwnSkillRelease(Voice.Element)) { Audio->PlaySkillRelease(Voice.Element, !bOwnBody, At, .6f * Gain); }
 }
 
 void LDAudioFeel::Impact(const UObject& BodyContext, ELDObservedHitLook Look, uint8 HitFlags, bool bFinisher, const FLDObservedCastView& Cast,
@@ -97,8 +97,8 @@ void LDAudioFeel::Impact(const UObject& BodyContext, ELDObservedHitLook Look, ui
     // A plain hit of a cast plays the hit of its weight; outcome hits (parried, shield) keep their outcome sound, and an
     // element's hit keeps its family cue.
     const bool bOutcome = (HitFlags & (LDObservation::Parried | LDObservation::ShieldBroken | LDObservation::ShieldAbsorbed)) != 0;
-    const uint8 Hit = Look == ELDObservedHitLook::None || Look == ELDObservedHitLook::Magic ? VoiceOf(Cast).Hit : 0;
-    if (Hit != 0 && !bOutcome && Audio->PlaySkillHit(Hit, At, OtherGain * ((HitFlags & LDObservation::Critical) ? 1.25f : 1.f))) { return; }
+    const ELDSkillVoice Hit = Look == ELDObservedHitLook::None || Look == ELDObservedHitLook::Magic ? VoiceOf(Cast).Hit : ELDSkillVoice::None;
+    if (Hit != ELDSkillVoice::None && !bOutcome && Audio->PlaySkillHit(Hit, At, OtherGain * ((HitFlags & LDObservation::Critical) ? 1.25f : 1.f))) { return; }
     const ELDAudioCue Cue = (HitFlags & LDObservation::Parried) ? ELDAudioCue::SelfParry
         : (HitFlags & LDObservation::ShieldBroken) ? ELDAudioCue::SelfShieldBreak
         : (HitFlags & LDObservation::ShieldAbsorbed) ? ELDAudioCue::SelfShieldHit

@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Audio/LDAudioTypes.h"
 #include "Vision/LDViewTypes.h"
 
 class UAudioComponent;
@@ -32,7 +33,7 @@ namespace LDAudioFeel
     // The recorded skill takes a cast's layers play (the audio catalog's keyed takes, by the number they were recorded under):
     // its delivery's release, its main element's release over it, and the hit of its weight (a heavy cast lands the heavy
     // hit; a strike its delivery's; 0 = none, the look's family cue plays).
-    struct FCastVoice { uint8 Delivery = 0; uint8 Element = 0; uint8 Hit = 0; };
+    struct FCastVoice { ELDSkillVoice Delivery = ELDSkillVoice::None; ELDSkillVoice Element = ELDSkillVoice::None; ELDSkillVoice Hit = ELDSkillVoice::None; };
     LOCKDOWN_API FCastVoice VoiceOf(const FLDObservedCastView& Cast);
     // A cast released, in layers (VoiceOf): the delivery's release and, quieter over it, its main element's.
     LOCKDOWN_API void Release(const UObject& Body, bool bOwnBody, const FLDObservedCastView& Cast, const FVector& At);

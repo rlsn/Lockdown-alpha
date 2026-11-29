@@ -2382,9 +2382,9 @@ bool FLDHUDCastLookTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Motion follows the delivery"),LDActionMotion::FamilyOf(false,0,Bolt.Delivery)==LDActionMotion::EFamily::OneHandThrow
         &&LDActionMotion::FamilyOf(false,0,Drop.Delivery)==LDActionMotion::EFamily::HeavySlam&&LDActionMotion::FamilyOf(false,0,Burst.Delivery)==LDActionMotion::EFamily::Ready);
     const LDAudioFeel::FCastVoice BoltVoice=LDAudioFeel::VoiceOf(Bolt),BurstVoice=LDAudioFeel::VoiceOf(Burst),DropVoice=LDAudioFeel::VoiceOf(Drop);
-    TestTrue(TEXT("Audio layers delivery, element and weight"),BoltVoice.Delivery!=0&&BoltVoice.Element!=0&&BoltVoice.Hit==BoltVoice.Delivery
-        &&BurstVoice.Hit!=0&&BurstVoice.Hit!=BoltVoice.Hit&&DropVoice.Hit==0&&DropVoice.Element==0
-        &&LDAudioFeel::VoiceOf(FLDObservedCastView()).Delivery==0);
+    TestTrue(TEXT("Audio layers delivery, element and weight"),BoltVoice.Delivery==ELDSkillVoice::Flight&&BoltVoice.Element!=ELDSkillVoice::None
+        &&BoltVoice.Hit==BoltVoice.Delivery&&BurstVoice.Hit==ELDSkillVoice::Heavy&&DropVoice.Hit==ELDSkillVoice::None&&DropVoice.Element==ELDSkillVoice::None
+        &&LDAudioFeel::VoiceOf(FLDObservedCastView()).Delivery==ELDSkillVoice::None);
     // The observed elements byte refuses a main element that is also an accent and an accent without a main.
     TestFalse(TEXT("A main element is never its own accent"),LDObservation::IsElementsByte(uint8(1|(1<<3))));
     TestFalse(TEXT("No accent without a main element"),LDObservation::IsElementsByte(uint8(1<<4)));
