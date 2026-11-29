@@ -134,8 +134,22 @@ bool LDSkillCraft::Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Car
     for (const FLDDemoEffectDefinition& Effect : Card.Effects)
     {
         if (IsPayloadOp(Effect.GetOp()) && !DeliversEffect(Mode,Effect)) { return false; }
+        if (Effect.GetOp()==ELDDemoEffectOp::Reshape && !ReshapeActs(Mode,Effect)) { return false; }
     }
     return true;
+}
+
+// What CompileCardActive and the far bonus (AppendDamageFactors) do with a reshape on each delivery: the area grows a
+// flight's radius, a ground impact or a self area, never a unit hit; the cast range grows a unit's or a flight's reach; the
+// far bonus needs a direct hit away from the caster, which a self area centred on the caster is not; the control time grows
+// any control the host's cards give it.
+bool LDSkillCraft::ReshapeActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect)
+{
+    if (Effect.GetOp()!=ELDDemoEffectOp::Reshape || !LDSkillCraftDetail::IsCasterDelivery(Mode)) { return false; }
+    const bool bArea=Effect.MultiplierBp>10000 && Mode!=ELDDemoTargetMode::Unit;
+    const bool bRange=Effect.RatioBp>0 && (Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile);
+    const bool bFar=Effect.SecondaryRatioBp>0 && Mode!=ELDDemoTargetMode::Self;
+    return bArea || bRange || bFar || Effect.CostRatioBp>0;
 }
 
 int64 LDSkillCraft::MomentumCostP2(const FLDDemoCardDefinition& Card)
