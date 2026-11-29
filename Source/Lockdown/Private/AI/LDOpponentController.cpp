@@ -182,9 +182,9 @@ bool ALDOpponentController::BindRegisteredSelf(const FLDAIContenderBinding& InBi
             ? Evaluation->Profile.EmpowerHost : LDAutoEmpower::SwitchHost();
         const TCHAR* Empower = !(Mode->Combat && Mode->Combat->EmpowerTerms()) ? TEXT("off")
             : EmpowerHost == ELDCombatEntry::None ? TEXT("auto") : LDAutoEmpower::EntryName(EmpowerHost);
-        UE_LOG(LogLDAI, Display, TEXT("LD_EVAL_PROFILE contender=%s rival=%s site=%s choices=%d reaction_ms=%d aim_error_cm=%d skip_bp=%d warning_react_ms=%d lead_aim=%d reserve_dash=%d empower=%s"),
+        UE_LOG(LogLDAI, Display, TEXT("LD_EVAL_PROFILE contender=%s rival=%s site=%s reaction_ms=%d aim_error_cm=%d skip_bp=%d warning_react_ms=%d lead_aim=%d reserve_dash=%d empower=%s"),
             *Binding.GetContender().ToString(), *Evaluation->Profile.Opponent.ToString(), *Evaluation->Profile.Site.ToString(),
-            Evaluation->Profile.Choices.Num(), Evaluation->Profile.ReactionMs, Evaluation->Profile.AimErrorCm, Evaluation->Profile.SkipBp,
+            Evaluation->Profile.ReactionMs, Evaluation->Profile.AimErrorCm, Evaluation->Profile.SkipBp,
             Evaluation->Profile.WarningReactMs, Evaluation->Profile.bLeadAim ? 1 : 0, Evaluation->Profile.bReserveDash ? 1 : 0, Empower);
     }
 #endif
@@ -243,12 +243,12 @@ void ALDOpponentController::ReportTally()
     UE_LOG(LogLDAI, Display, TEXT("LD_AI_SUMMARY contender=%s gen=%u orders=%u orders_refused=%u stops=%u actions=%u ")
         TEXT("actions_refused=%u dashes=%u/%u dorm_entries=%u airdrops=%u leader_hunts=%u boss_avoids=%u builds=%u builds_refused=%u paused_holds=%u/%u/%u ")
         TEXT("challenges=%u/%u/%u holder_attacks=%u owner_attacks=%u orders_rejected=%u objectives=%u pk=%u/%u/%u/%u ")
-        TEXT("goal=%s goal_skills=%d/%d goal_cards=%d/%d"), *Binding.GetContender().ToString(),
+        TEXT("goal=%s goal_cards=%d/%d"), *Binding.GetContender().ToString(),
         Binding.GetMatch().Generation, Tally.Orders, Tally.OrdersRefused, Tally.Stops, Tally.Actions, Tally.ActionsRefused,
         Tally.Dashes, Tally.DashesLanded, Tally.DormEntries, Tally.AirdropClaims, Tally.LeaderHunts, Tally.BossAvoids, Tally.Builds, Tally.BuildsRefused, Tally.PausedHolds,
         Tally.PausedHoldsKept, Tally.PausedHoldsReleased, Tally.Challenges, Tally.ChallengesKept, Tally.ChallengesReleased, Tally.HolderAttacks, Tally.OwnerAttacks,
         Tally.OrdersRejected, Tally.Objectives, Tally.PKSignUps, Tally.PKBets, Tally.PKThrows, Tally.PKRefused,
-        *Policy.BreakoutGoal.ToString(), GoalSkills, GoalSkillsTotal, GoalCards, GoalCardsTotal);
+        *Policy.BreakoutGoal.ToString(), GoalCards, GoalCardsTotal);
 }
 
 void ALDOpponentController::NoteContest(const FLDOpponentDecisionFrame& Frame, const FLDOpponentDecision& Decision)
