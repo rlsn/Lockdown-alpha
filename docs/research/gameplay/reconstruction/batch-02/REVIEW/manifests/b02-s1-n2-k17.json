@@ -13,7 +13,7 @@
   "kind": "duel_site",
   "parameters": {
    "site": "capture",
-   "duel_timeout_ms": 64000,
+   "duel_timeout_ms": 120000,
    "supply_xp": {
     "subject": 5340,
     "opponent": 5340
@@ -24,7 +24,7 @@
  "sample_class": "diagnostic",
  "assumptions": [
   "S1 N2（A10-A11 §15、§11.3）：三套构筑都学 S10 电你个哆嗦、N5 疯狗乱拳、S18 板砖糊脸，只把 K17 装在其中一个上；脑力 18、身手 18、其余各 4。",
-  "对手刺猬肉山样板（坦克），交战约 60 s；成长层数取 LD_CARD 触发行（card_practice）的计数。",
+  "对手刺猬肉山样板（坦克），交战中取前 60 s（时限 120 s 含走近）；成长层数取 LD_CARD 触发行（card_practice）的计数。",
   "双方 L16（5340 XP），clear_camps。",
   "L16 有 5 次等级牌；用不上的等级牌补 card_thick_hide，只进牌库、不安装。"
  ],
