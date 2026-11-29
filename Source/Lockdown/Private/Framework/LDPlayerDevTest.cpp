@@ -12,6 +12,8 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Navigation/LDNavigationComponent.h"
+#include "Character/LDCameraSettings.h"
+#include "Region/LDMapRegistry.h"
 #include "UI/LDUIRoot.h"
 
 uint64 ALDPlayerController::SubmitDevTest(ELDDevTestOp Op, int64 Amount, ELDGrowthReason& OutLocalReason, FName Definition,
@@ -149,6 +151,7 @@ void ALDPlayerController::ToggleDevFreeCamera()
     if (!DevFreeCamera) { PostIntentNotice(TEXT("无法创建自由镜头")); return; }
     DevFreeCamera->SetActorLocationAndRotation(PlayerCameraManager->GetCameraLocation(), PlayerCameraManager->GetCameraRotation());
     DevFreeCamera->GetCameraComponent()->FieldOfView = PlayerCameraManager->GetFOVAngle();
+    DevCameraGroundZ.Reset();
     DevCameraMatch = OwnerState.Match;
     DevCameraLife = OwnerState.Life;
     CancelArmedCombat();
@@ -187,11 +190,27 @@ void ALDPlayerController::TickDevTestInput(float Delta)
         Rotation.Pitch = FMath::Clamp(Rotation.Pitch + Y, -89.f, 89.f);
         DevFreeCamera->SetActorRotation(Rotation);
     }
-    const FVector Move = Rotation.Vector() * Axis(EKeys::W, EKeys::S)
-        + FRotationMatrix(Rotation).GetUnitAxis(EAxis::Y) * Axis(EKeys::D, EKeys::A)
+    const FRotationMatrix PanAxes(FRotator(0., Rotation.Yaw, 0.));
+    const FVector Move = PanAxes.GetUnitAxis(EAxis::X) * Axis(EKeys::W, EKeys::S)
+        + PanAxes.GetUnitAxis(EAxis::Y) * Axis(EKeys::D, EKeys::A)
         + FVector::UpVector * Axis(EKeys::E, EKeys::Q);
-    DevFreeCamera->AddActorWorldOffset(Move.GetClampedToMaxSize(1) * Delta
-        * (IsInputKeyDown(EKeys::LeftShift) ? 6000.f : 1500.f));
+    const FVector Previous = DevFreeCamera->GetActorLocation();
+    FVector Next = Previous + Move.GetClampedToMaxSize(1) * LDCamera::PanDelta(Delta)
+        * (IsInputKeyDown(EKeys::LeftShift) ? 6000.f : 1500.f);
+    const auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
+    FVector Ground;
+    if (!DevCameraGroundZ && Registry && Registry->ResolveWalkableGround(FVector2D(Previous), Ground, nullptr, false))
+    {
+        DevCameraGroundZ = Ground.Z;
+    }
+    if (Registry && Registry->ResolveWalkableGround(FVector2D(Next), Ground, nullptr, false))
+    {
+        const double LastGround = DevCameraGroundZ.Get(Ground.Z);
+        const double SmoothedGround = LDCamera::TrackGroundHeight(LastGround, Ground.Z, Delta);
+        Next.Z += SmoothedGround - LastGround;
+        DevCameraGroundZ = SmoothedGround;
+    }
+    DevFreeCamera->SetActorLocation(Next);
 #endif
 }
 

@@ -22,6 +22,13 @@ namespace LDCamera
         return FMath::IsFinite(Delta) ? FMath::Clamp(Delta,0.f,.05f) : 0.f;
     }
 
+    inline double TrackGroundHeight(double CurrentZ, double TargetZ, float Delta)
+    {
+        if (!FMath::IsFinite(Delta) || Delta <= 0.f) { return CurrentZ; }
+        // Height settles with elapsed time even when a slow frame caps horizontal pan input.
+        return FMath::Lerp(CurrentZ, TargetZ, 1. - FMath::Exp(-10. * double(Delta)));
+    }
+
     inline bool IsValidArmLength(float Value)
     { return FMath::IsFinite(Value) && Value >= MinArmLength && Value <= MaxArmLength; }
 }

@@ -132,6 +132,9 @@ public:
     void SampleReadModel();
     // Always rebuilds (probes that change what the HUD shows and read it back at once).
     void RefreshReadModel();
+#if WITH_DEV_AUTOMATION_TESTS
+    TConstArrayView<LDHUD::FEventLine> VisibleEventFeed() const;
+#endif
     // #337 §1.2: immediately suspends HUD, Minimap and world-preview sampling/painting when the world begins leaving/teardown.
     void FreezeForWorldTeardown();
     bool IsFrozenForTeardown() const { return bFrozenForTeardown; }

@@ -255,6 +255,15 @@ struct FLDLobbyView
 enum class ELDSessionWindowResult : uint8 { NewRequest, ExistingResult };
 enum class ELDLobbyProjectionResult : uint8 { Accepted, Stale, Malformed };
 
+struct FLDSeatDepartureNotice
+{
+    uint32 Generation = 0;
+    uint8 Seat = 0;
+    FString Name;
+    bool bDisconnected = false;
+    double ReceivedAt = 0.;
+};
+
 class LOCKDOWN_API FLDSessionRequestWindow
 {
 public:

@@ -767,6 +767,7 @@ private:
     bool IsCloseAwaitingSettlement() const { return (PendingCapture.IsSet() || bShowdownClosePending) && !bAuthorityStepOpen; }
     bool TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, int64 EndedAtMs, FString& Error);
     void PublishMatchOutcome();
+    void NotifySeatDeparture(ALDPlayerController& Departing, bool bDisconnected);
     // #198 §10 (Framework/LDGameModeBlueprint.cpp): once the result is published, each present human contender's own
     // build blueprint (or the explicit reason it has none) goes to that contender's owning connection only.
     void PublishBuildBlueprints();

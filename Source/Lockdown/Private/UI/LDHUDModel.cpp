@@ -877,6 +877,16 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                 }
             }
         }
+        if(In.SeatDepartures)
+        {
+            for(const FLDSeatDepartureNotice& Notice : *In.SeatDepartures)
+            {
+                if(Notice.Generation!=Match||Now-Notice.ReceivedAt>=LineSeconds){continue;}
+                Add(Notice.Name+(Notice.bDisconnected?TEXT(" · 连接中断，可重连"):TEXT(" · 已退出对局")),false);
+                Shown.Last().DepartureSeat=Notice.Seat;
+                Shown.Last().At=Notice.ReceivedAt;
+            }
+        }
         if(In.OwnReactionAssists)
         {
             for(const FLDReactionAssistView& Assist:*In.OwnReactionAssists)
