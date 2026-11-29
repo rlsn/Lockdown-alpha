@@ -690,7 +690,7 @@ bool FLDHUDCardTextTest::RunTest(const FString& Parameters)
     const LDHUD::FCardText Both=LDHUD::CardText(TEXT("被减速或被控制的敌人。"),Values,L1,1000);
     TestTrue(TEXT("Slow and control are separate keywords"),Both.Keywords==TArray<FString>({TEXT("减速"),TEXT("控制")})
         &&Both.Rich==TEXT("被<b>减速</>或被<b>控制</>的敌人。"));
-    const LDHUD::FCardText Absent=LDHUD::CardText(TEXT("造成 [stun.duration] 秒。"),Values,L1,1000);
+    const LDHUD::FCardText Absent=LDHUD::CardText(TEXT("获得 [shield.amount] 护盾。"),Values,L1,1000);
     TestTrue(TEXT("A placeholder of an absent effect is never shown as a number"),!Absent.bComplete&&Absent.Plain.Contains(TEXT("?")));
     TestFalse(TEXT("A broken template is refused"),LDHUD::CardText(TEXT("造成 [damage] 伤害。"),Values,L1,1000).bComplete);
     TArray<LDDemoCardText::FToken> Tokens;FString Error;
@@ -2233,8 +2233,9 @@ FLDDemoContentDefinitions HudCraftContent()
     Blank.Values.CooldownMs=6000;Blank.Values.MomentumCostP2=1500;
     FLDDemoEffectDefinition Impact=HudCraftEffect(ELDDemoEffectOp::GroundImpact);Impact.RadiusCm.Numerator=200;Impact.DelayMs=500;
     FLDDemoEffectDefinition Hit=HudCraftEffect(ELDDemoEffectOp::Damage);Hit.BaseP2=4500;
-    FLDDemoEffectDefinition Dispel=HudCraftEffect(ELDDemoEffectOp::DispelSlow);
-    Blank.Values.Effects={Impact,Hit,Dispel};
+    // An op without a craft number of its own (its generic effect line stands in).
+    FLDDemoEffectDefinition Generic=HudCraftEffect(ELDDemoEffectOp::Lifesteal);Generic.RatioBp=1000;
+    Blank.Values.Effects={Impact,Hit,Generic};
     Content.Abilities.Add(Blank);
     FLDDemoCardDefinition Fire;Fire.Id=TEXT("test_build_fire");Fire.Form=ELDCardForm::Build;
     FLDDemoEffectDefinition Extra=HudCraftEffect(ELDDemoEffectOp::Damage);Extra.BaseP2=3000;Extra.DamageType=ELDDemoDamageType::Magical;
@@ -2284,8 +2285,8 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     TestEqual(TEXT("Its momentum cost"),Bare.Numbers.MomentumCostP2,int64(1500));
     TestEqual(TEXT("Its windup"),Bare.Numbers.WindupMs,int64(300));
     // An op without a craft number keeps its generic effect line.
-    const FString RootLine=LDHUD::EffectLine(Blank.Values.Effects[2]);
-    TestTrue(TEXT("An unknown op degrades to its generic line"),Bare.Numbers.Other.Contains(RootLine)&&Bare.Body().Contains(RootLine));
+    const FString PlainLine=LDHUD::EffectLine(Blank.Values.Effects[2]);
+    TestTrue(TEXT("An unknown op degrades to its generic line"),Bare.Numbers.Other.Contains(PlainLine)&&Bare.Body().Contains(PlainLine));
     TestTrue(TEXT("No card installed is said"),Bare.Body().Contains(TEXT("未装牌")));
     TestTrue(TEXT("The cost line ends the lines"),!Bare.Lines.IsEmpty()&&Bare.Lines.Last().Contains(TEXT("冷却 6s"))&&Bare.Lines.Last().Contains(TEXT("前摇 0.3s")));
     const FName Fire(TEXT("test_build_fire"));
@@ -2475,7 +2476,7 @@ bool FLDHUDCraftPayloadLinesTest::RunTest(const FString&)
     TestTrue(TEXT("The shield and its time"),N.ShieldP2==7000&&N.ShieldMs==3000);
     TestTrue(TEXT("The pull toward the centre"),N.PullCm==180.&&N.bPullCenter);
     TestEqual(TEXT("The momentum gain"),N.MomentumGainP2,int64(600));
-    // Only the blank's root has no number of its own.
+    // Only the blank's plain op has no number of its own.
     TestTrue(TEXT("New payloads get their own lines"),N.Other.Num()==1&&N.Other[0]==LDHUD::EffectLine(Content.Abilities[0].Values.Effects[2]));
     const FString Body=Craft.Body();
     TestTrue(TEXT("The pull replaces the knockback"),Body.Contains(TEXT("拉向中心 180 厘米"))&&!Body.Contains(LDTerms::WorkshopKnockback));

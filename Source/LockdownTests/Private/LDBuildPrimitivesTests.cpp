@@ -1159,6 +1159,12 @@ bool FLDGroundWarningFromWindupTest::RunTest(const FString& Parameters)
     FString Error;
     const FLDDemoAbilityDefinition* Ability=nullptr;
     if (!TestTrue(TEXT("The brick exists"),F.Catalog->FindAbility(TEXT("craft_q_ground"),Ability,Error))) { return false; }
+    // It lands its own ground impact delay after its release, as the windup's preview locks it.
+    const FLDDemoAbilityValues* BrickValues=F.Catalog->FindValues(*Ability,1);
+    const FLDDemoEffectDefinition* BrickImpact=BrickValues ? BrickValues->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.Opcode==uint16(ELDDemoEffectOp::GroundImpact); }) : nullptr;
+    if (!TestNotNull(TEXT("The brick lands a ground impact"),BrickImpact)) { return false; }
+    const int64 ImpactAtMs=1250+BrickImpact->DelayMs;
     F.Now(1000);
     FLDCombatAction Action;
     Action.Kind=ELDCombatActionKind::Ability;
@@ -1166,14 +1172,14 @@ bool FLDGroundWarningFromWindupTest::RunTest(const FString& Parameters)
     Action.Direction=FVector(1,0,0); Action.TargetPoint=FVector(2000,0,0); Action.Key.DirectSequence=1;
     Action.StartedAtMs=1000; Action.ReleaseAtMs=1250;
     FLDCombatLandingPreview& Landing=Action.Landing.Emplace();
-    Landing.CentreCm=FVector(500,100,0); Landing.RadiusCm=200; Landing.InnerRadiusCm=80; Landing.ImpactAtMs=1800;
+    Landing.CentreCm=FVector(500,100,0); Landing.RadiusCm=200; Landing.InnerRadiusCm=80; Landing.ImpactAtMs=ImpactAtMs;
     Landing.ObservedKey=FGuid::NewGuid();
     Body.Action=Action;
     TArray<FLDObservedProjectileFact> Facts;
     TestTrue(TEXT("The windup is observable"),F.Driver->ReadObservedProjectiles(Facts,Error));
     TestTrue(TEXT("Its landing shows from the first frame with the full warning and the release's radii"),Facts.Num()==1
         && Facts[0].Key==Landing.ObservedKey && Facts[0].Look==ELDObservedProjectileLook::BookShadow && Facts[0].PositionCm.X==500
-        && Facts[0].PositionCm.Y==100 && Facts[0].RadiusCm==200 && Facts[0].InnerRadiusCm==80 && Facts[0].WarningRemainingMs==800);
+        && Facts[0].PositionCm.Y==100 && Facts[0].RadiusCm==200 && Facts[0].InnerRadiusCm==80 && Facts[0].WarningRemainingMs==uint32(ImpactAtMs-1000));
     Body.Action.Reset();
     Facts.Reset();
     TestTrue(TEXT("An interrupted windup shows nothing"),F.Driver->ReadObservedProjectiles(Facts,Error) && Facts.IsEmpty());
@@ -1191,7 +1197,7 @@ bool FLDGroundWarningFromWindupTest::RunTest(const FString& Parameters)
         && Brick->ObservedKey==Landing.ObservedKey);
     Facts.Reset();
     TestTrue(TEXT("The observer keeps one handle across the release"),F.Driver->ReadObservedProjectiles(Facts,Error)
-        && Facts.Num()==1 && Facts[0].Key==Landing.ObservedKey && Facts[0].WarningRemainingMs==550);
+        && Facts.Num()==1 && Facts[0].Key==Landing.ObservedKey && Facts[0].WarningRemainingMs==uint32(ImpactAtMs-1250));
     return true;
 }
 
@@ -1267,8 +1273,13 @@ bool FLDFlightLookTest::RunTest(const FString& Parameters)
     };
     TestEqual(TEXT("A05's flying basic is drawn as a chalk throw"),LookOf(Basic),ELDObservedProjectileLook::Chalk);
     TestEqual(TEXT("A directional delivery flies with the chalk look"),LookOf(Shoe),ELDObservedProjectileLook::Chalk);
-    Fly(ELDCombatSourceKind::Learned,TEXT("craft_q_targeted"));
-    TestFalse(TEXT("A skill that never flies still has no projectile look"),F.Driver->ReadObservedProjectiles(Facts,Error));
+    // Any learned skill's flight is the plain carrier (a build card may make a non-directional delivery fly); a flight
+    // whose source the catalog does not know still stops the observation.
+    const FGuid Strike=Fly(ELDCombatSourceKind::Learned,TEXT("craft_q_targeted"));
+    TestTrue(TEXT("A learned flight of another delivery is observable"),F.Driver->ReadObservedProjectiles(Facts,Error));
+    TestEqual(TEXT("It flies with the chalk look"),LookOf(Strike),ELDObservedProjectileLook::Chalk);
+    Fly(ELDCombatSourceKind::Learned,TEXT("craft_unknown_delivery"));
+    TestFalse(TEXT("A flight of an unknown skill has no projectile look"),F.Driver->ReadObservedProjectiles(Facts,Error));
     return true;
 }
 
