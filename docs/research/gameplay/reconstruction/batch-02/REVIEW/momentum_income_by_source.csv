@@ -1,0 +1,61 @@
+level,group,build,combat_s,gross_per_s,spent_per_s,entry_per_s,普攻,交战,脑力回劲,技能命中首体,技能命中多体,反应(自己命中),派生反应,Y04,脑力返还,Y16,K02,A01/A03,other,other_detail,cooldown_cut_s_per_s
+L3,C,subject:attack_speed,31,12.01,5.16,6.45,5.15,2.46,0,0,0,0,0,0,0,0,0,0.97,3.43,"{""empower_package"": 2.62, ""recovery"": 0.81}",{}
+L3,C,subject:dash_ghost,59,7.88,4.07,3.39,2.92,2.27,0,0.68,0,0,0,0,0,0,0,0,2.01,"{""keystone_thick_skin"": 1.59, ""recovery"": 0.42}",{}
+L3,C,subject:element_loop,25,43.37,35.6,8.0,4.77,3.88,0.42,5.56,0,8.85,0,12.23,6.66,0,0,0,1.0,"{""recovery"": 1.0}","{""brains"": 1.81, ""card_blast_reload (K25)"": 1.08}"
+L3,C,subject:hedgehog,101,10.71,8.42,1.98,4.43,3.31,0.36,0.35,0,0,0,0,0,0,0,0,2.26,"{""keystone_thick_skin"": 2.01, ""recovery"": 0.25}",{}
+L3,C,subject:minefield,56,18.96,18.66,3.57,6.76,5.57,0.6,2.5,0,0,2.14,0,0.94,0,0,0,0.45,"{""recovery"": 0.45}","{""brains"": 0.205}"
+L3,C,subject:skill_engine,16,56.57,53.44,12.5,6.4,5.57,0.6,8.75,0,0,0,0,0,33.69,0,0,1.56,"{""recovery"": 1.56}","{""card_next_up (K01)"": 1.236, ""slipper_pickup"": 0.673}"
+L3,C,ALL,288,17.26,14.03,4.17,4.79,3.62,0.31,1.71,0,0.77,0.42,1.06,0.76,1.87,0,0.1,1.83,"{""keystone_thick_skin"": 1.03, ""recovery"": 0.52, ""empower_package"": 0.28}","{""brains"": 0.197, ""card_blast_reload (K25)"": 0.094, ""card_next_up (K01)"": 0.069, ""slipper_pickup"": 0.037}"
+L3,B,subject:attack_speed,28,16.5,12.5,7.14,7.9,1.95,0,0,0,0,0,0,0,0,0,1.61,5.03,"{""empower_package"": 4.14, ""recovery"": 0.89}",{}
+L3,B,subject:dash_ghost,54,13.82,14.81,3.7,7.47,2.83,0,0.83,0,0,0,0,0,0,0,0,2.68,"{""keystone_thick_skin"": 2.22, ""recovery"": 0.46}",{}
+L3,B,subject:element_loop,24,27.68,22.92,8.33,3.1,2.29,0.47,3.33,0,4.68,0,12.77,0,0,0,0,1.04,"{""recovery"": 1.04}","{""brains"": 2.115, ""card_blast_reload (K25)"": 0.721}"
+L3,B,subject:hedgehog,76,9.96,5.92,2.63,4.3,2.33,0.5,0.26,0,0,0,0,0,0,0,0,2.57,"{""keystone_thick_skin"": 2.24, ""recovery"": 0.33}",{}
+L3,B,subject:minefield,55,10.51,8.18,3.64,5.37,2.53,0.52,1.64,0,0,0,0,0,0,0,0,0.45,"{""recovery"": 0.45}","{""brains"": 0.173}"
+L3,B,subject:skill_engine,15,38.36,26.67,13.33,4.93,2.56,0.52,6.33,0,0,0,0,0,22.34,0,0,1.67,"{""recovery"": 1.67}","{""card_next_up (K01)"": 1.472, ""slipper_pickup"": 0.822}"
+L3,B,ALL,252,15.01,11.9,4.76,5.54,2.45,0.34,1.31,0,0.45,0,1.22,0,1.33,0,0.18,2.21,"{""keystone_thick_skin"": 1.15, ""recovery"": 0.6, ""empower_package"": 0.46}","{""brains"": 0.239, ""card_next_up (K01)"": 0.088, ""card_blast_reload (K25)"": 0.069, ""slipper_pickup"": 0.049}"
+L3,D,subject:attack_speed,27,14.26,5.93,7.41,6.37,3.3,0,0,0,0,0,0,0,0,0,1.48,3.1,"{""empower_package"": 2.17, ""recovery"": 0.93}",{}
+L3,D,subject:dash_ghost,51,16.15,14.12,3.92,7.08,5.34,0,0.88,0,0,0,0,0,0,0,0,2.84,"{""keystone_thick_skin"": 2.35, ""recovery"": 0.49}",{}
+L3,D,subject:element_loop,29,36.28,35.52,6.9,5.14,4.8,0.52,3.97,0,6.41,0.69,9.91,3.98,0,0,0,0.86,"{""recovery"": 0.86}","{""brains"": 1.422, ""card_blast_reload (K25)"": 0.517}"
+L3,D,subject:hedgehog,95,12.21,11.74,2.11,3.77,4.94,0.55,0.68,0,0,0,0,0,0,0,0,2.26,"{""keystone_thick_skin"": 2.0, ""recovery"": 0.26}",{}
+L3,D,subject:minefield,58,17.51,17.24,3.45,6.85,5.56,0.59,2.16,0,0,1.38,0,0.54,0,0,0,0.43,"{""recovery"": 0.43}","{""brains"": 0.119}"
+L3,D,subject:skill_engine,21,43.91,42.14,9.52,5.78,5.36,0.58,6.9,0,0,0,0,0,24.1,0,0,1.19,"{""recovery"": 1.19}","{""slipper_pickup"": 0.753, ""card_next_up (K01)"": 0.698}"
+L3,D,ALL,281,19.07,17.47,4.27,5.55,5.0,0.41,1.76,0,0.66,0.36,1.02,0.52,1.8,0,0.14,1.84,"{""keystone_thick_skin"": 1.1, ""recovery"": 0.53, ""empower_package"": 0.21}","{""brains"": 0.171, ""slipper_pickup"": 0.056, ""card_blast_reload (K25)"": 0.053, ""card_next_up (K01)"": 0.052}"
+L3,E,subject:attack_speed,27,11.3,2.96,7.41,5.01,2.7,0,0,0,0,0,0,0,0,0,1.01,2.58,"{""empower_package"": 1.65, ""recovery"": 0.93}",{}
+L3,E,subject:dash_ghost,48,15.02,12.6,4.17,6.52,4.86,0,0.83,0,0,0,0,0,0,0,0,2.81,"{""keystone_thick_skin"": 2.29, ""recovery"": 0.52}",{}
+L3,E,subject:element_loop,27,36.3,30.19,7.41,5.06,4.42,0.48,3.28,0,7.41,0.74,10.0,3.98,0,0,0,0.93,"{""recovery"": 0.93}","{""brains"": 1.625, ""card_blast_reload (K25)"": 0.561}"
+L3,E,subject:hedgehog,95,11.64,10.16,2.11,3.55,4.71,0.53,0.68,0,0,0,0,0,0,0,0,2.15,"{""keystone_thick_skin"": 1.89, ""recovery"": 0.26}",{}
+L3,E,subject:minefield,61,16.61,15.41,3.28,6.31,5.43,0.58,2.05,0,0,1.31,0,0.52,0,0,0,0.41,"{""recovery"": 0.41}","{""brains"": 0.114}"
+L3,E,subject:skill_engine,19,44.41,43.68,10.53,5.89,5.45,0.59,6.84,0,0,0,0,0,24.32,0,0,1.32,"{""recovery"": 1.32}","{""card_next_up (K01)"": 0.971, ""slipper_pickup"": 0.778}"
+L3,E,ALL,277,17.94,15.29,4.33,5.12,4.72,0.4,1.62,0,0.72,0.36,0.98,0.5,1.67,0,0.1,1.75,"{""keystone_thick_skin"": 1.05, ""recovery"": 0.54, ""empower_package"": 0.16}","{""brains"": 0.183, ""card_next_up (K01)"": 0.067, ""card_blast_reload (K25)"": 0.055, ""slipper_pickup"": 0.053}"
+L4,C,ai:hedgehog,357,11.0,8.88,2.94,2.68,4.08,0,1.46,0.39,0.11,0.03,0,0,0,0,0,2.26,"{""recovery"": 1.57, ""keystone_thick_skin"": 0.59, ""airdrop"": 0.1}","{""slipper_pickup"": 0.179}"
+L4,C,ai:skill_engine,424,10.57,9.22,2.24,2.28,4.36,0.06,1.16,0.32,0.5,0,0,0,0,0.2,0,1.7,"{""recovery"": 1.42, ""airdrop"": 0.28}","{""parry_unused"": 0.066, ""card_punch_think (A02)"": 0.057, ""card_next_up (K01)"": 0.005}"
+L4,C,ai:attack_speed,429,10.29,8.76,2.56,2.73,3.83,0,0.88,0.61,0.12,0,0,0,0,0,0.37,1.75,"{""recovery"": 1.39, ""empower_package"": 0.28, ""airdrop"": 0.08}","{""parry_unused"": 0.004}"
+L4,C,ai:lifesteal,636,11.43,10.62,1.57,3.48,4.24,0.15,1.53,0.56,0.19,0.09,0,0.05,0,0,0,1.13,"{""recovery"": 1.07, ""airdrop"": 0.06}","{""card_next_up (K01)"": 0.026, ""brains"": 0.011}"
+L4,C,ai:element_loop,440,11.48,8.74,2.16,1.95,3.25,0.22,1.35,1.05,1.46,0.18,0,0.67,0,0,0,1.34,"{""recovery"": 1.16, ""airdrop"": 0.18}","{""brains"": 0.191, ""parry_unused"": 0.016}"
+L4,C,ai:big_one,488,11.28,9.18,1.54,3.04,4.24,0,1.27,0.12,0.56,0.1,0,0,0,0,0,1.93,"{""recovery"": 1.44, ""airdrop"": 0.34, ""parry_counter"": 0.15}","{""parry_unused"": 0.047, ""slipper_pickup"": 0.032}"
+L4,C,ai:berserk,581,10.03,8.2,1.72,2.67,3.61,0,0.92,0.22,0.95,0,0,0,0,0.23,0,1.43,"{""recovery"": 0.86, ""empower_package"": 0.41, ""parry_counter"": 0.09, ""airdrop"": 0.07}","{""parry_unused"": 0.045}"
+L4,C,ALL,3355,10.87,9.15,2.03,2.74,3.95,0.06,1.22,0.46,0.56,0.06,0,0.1,0,0.06,0.05,1.6,"{""recovery"": 1.24, ""airdrop"": 0.15, ""empower_package"": 0.11, ""keystone_thick_skin"": 0.06, ""parry_counter"": 0.04}","{""brains"": 0.027, ""parry_unused"": 0.026, ""slipper_pickup"": 0.024, ""card_punch_think (A02)"": 0.007, ""card_next_up (K01)"": 0.006}"
+L4,B,ai:hedgehog,524,7.93,5.92,2.48,3.61,2.22,0,0.67,0.12,0.19,0,0,0,0,0,0.19,0.93,"{""recovery"": 0.78, ""keystone_thick_skin"": 0.15}",{}
+L4,B,ai:lifesteal,667,7.44,5.49,1.5,2.34,2.02,0.17,0.9,0.15,0.45,0,0,0,0,0,0,1.4,"{""recovery"": 1.26, ""airdrop"": 0.14}","{""brains"": 0.162}"
+L4,B,ai:big_one,376,6.82,4.12,2.13,1.7,1.88,0.06,1.0,0.24,0.32,0,0,0,0,0,0,1.63,"{""recovery"": 1.52, ""airdrop"": 0.11}",{}
+L4,B,ai:berserk,461,9.16,6.18,2.06,3.17,1.95,0.19,1.02,0.33,0.43,0,0,0,0,0,0.23,1.85,"{""recovery"": 1.7, ""airdrop"": 0.15}","{""brains"": 0.334, ""slipper_pickup"": 0.015}"
+L4,B,ai:skill_engine,575,9.52,8.09,1.48,3.87,2.36,0,1.01,0.27,1.08,0,0,0,0,0,0,0.91,"{""recovery"": 0.84, ""airdrop"": 0.07}","{""slipper_pickup"": 0.347, ""parry_unused"": 0.089}"
+L4,B,ai:attack_speed,462,8.12,4.98,1.73,2.48,2.18,0.02,0.63,0.12,0.47,0,0,0,0,0,0.15,2.04,"{""recovery"": 1.14, ""empower_package"": 0.66, ""airdrop"": 0.17, ""card_takedown_reset"": 0.07}","{""card_next_up (K01)"": 0.031, ""card_takedown_reset"": 0.025}"
+L4,B,ai:element_loop,435,7.82,5.75,2.07,3.28,2.2,0,0.86,0.23,0,0,0,0,0,0,0,1.27,"{""recovery"": 1.02, ""airdrop"": 0.25}",{}
+L4,B,ALL,3500,8.15,5.89,1.89,2.96,2.13,0.07,0.86,0.21,0.44,0,0,0,0,0,0.08,1.4,"{""recovery"": 1.16, ""airdrop"": 0.12, ""empower_package"": 0.09, ""keystone_thick_skin"": 0.02, ""card_takedown_reset"": 0.01}","{""brains"": 0.075, ""slipper_pickup"": 0.059, ""parry_unused"": 0.015, ""card_next_up (K01)"": 0.004, ""card_takedown_reset"": 0.003}"
+L4,D,ai:big_one,456,11.47,9.78,2.19,4.56,4.57,0,0.62,0.12,0.04,0.07,0,0,0,0,0,1.49,"{""recovery"": 1.14, ""airdrop"": 0.35}","{""parry_unused"": 0.073}"
+L4,D,ai:lifesteal,749,11.21,9.85,1.67,3.91,4.33,0,0.9,0.42,0.43,0.01,0,0,0,0,0,1.18,"{""recovery"": 1.11, ""card_takedown_reset"": 0.07}","{""card_takedown_reset"": 0.008}"
+L4,D,ai:skill_engine,537,11.14,9.11,1.96,3.8,4.38,0.05,0.89,0.12,0.52,0.02,0,0,0,0.18,0,1.18,"{""recovery"": 1.03, ""airdrop"": 0.15}","{""slipper_pickup"": 0.095}"
+L4,D,ai:berserk,417,9.24,7.42,2.16,2.78,3.89,0,0.59,0.16,0,0,0,0,0,0,0.11,1.7,"{""recovery"": 0.97, ""airdrop"": 0.38, ""card_takedown_reset"": 0.35}","{""card_takedown_reset"": 0.043, ""parry_unused"": 0.042, ""slipper_pickup"": 0.023, ""card_punch_think (A02)"": 0.013}"
+L4,D,ai:element_loop,322,11.36,9.05,2.33,3.33,4.53,0.14,0.97,0.47,0.28,0.03,0,0.13,0,0,0,1.49,"{""recovery"": 0.72, ""card_takedown_reset"": 0.4, ""airdrop"": 0.37}","{""card_takedown_reset"": 0.048, ""card_punch_think (A02)"": 0.048, ""brains"": 0.031}"
+L4,D,ai:hedgehog,535,9.69,8.31,1.59,3.03,3.97,0,0.97,0.27,0.06,0,0,0,0,0,0,1.38,"{""recovery"": 1.1, ""keystone_thick_skin"": 0.28}","{""slipper_pickup"": 0.161}"
+L4,D,ai:attack_speed,619,11.54,9.4,1.7,3.86,3.6,0,1.03,0.3,0.92,0.06,0,0,0,0,0.12,1.66,"{""recovery"": 0.93, ""empower_package"": 0.56, ""airdrop"": 0.17}",{}
+L4,D,ALL,3635,10.85,9.08,1.88,3.65,4.16,0.02,0.87,0.27,0.36,0.03,0,0.01,0,0.03,0.03,1.42,"{""recovery"": 1.02, ""airdrop"": 0.17, ""empower_package"": 0.1, ""card_takedown_reset"": 0.09, ""keystone_thick_skin"": 0.04}","{""slipper_pickup"": 0.04, ""parry_unused"": 0.014, ""card_takedown_reset"": 0.011, ""card_punch_think (A02)"": 0.006, ""brains"": 0.003}"
+L4,E,ai:big_one,492,9.53,6.85,2.13,3.51,4.19,0,0.59,0.15,0,0,0,0,0,0,0,1.09,"{""recovery"": 1.01, ""airdrop"": 0.08}","{""card_punch_think (A02)"": 0.029}"
+L4,E,ai:lifesteal,525,10.02,7.92,1.81,3.27,4.05,0,0.58,0.15,0.21,0.04,0,0,0,0,0,1.73,"{""recovery"": 1.73}",{}
+L4,E,ai:berserk,424,9.83,6.56,2.59,2.72,3.87,0,0.69,0.36,0.34,0,0,0,0,0,0,1.86,"{""recovery"": 1.58, ""airdrop"": 0.28}","{""card_punch_think (A02)"": 0.038}"
+L4,E,ai:skill_engine,524,10.85,9.24,1.91,3.38,4.01,0,1.15,0.2,0.63,0,0,0,0,0,0,1.48,"{""recovery"": 1.33, ""airdrop"": 0.15}",{}
+L4,E,ai:element_loop,570,13.87,11.68,1.32,2.75,3.36,0.27,1.06,0.57,1.63,0.09,1.73,1.05,0.28,0,0.22,0.85,"{""recovery"": 0.78, ""airdrop"": 0.07}","{""brains"": 0.364, ""card_next_up (K01)"": 0.09}"
+L4,E,ai:hedgehog,680,9.94,8.38,1.03,3.21,3.88,0.02,0.94,0.33,0.09,0,0,0,0,0,0,1.48,"{""recovery"": 0.69, ""keystone_thick_skin"": 0.55, ""airdrop"": 0.24}",{}
+L4,E,ai:attack_speed,539,10.56,8.62,1.86,3.14,3.81,0,0.95,0.58,0.47,0.2,0,0,0,0,0,1.43,"{""recovery"": 1.16, ""empower_package"": 0.27}","{""card_punch_think (A02)"": 0.007}"
+L4,E,ALL,3754,10.7,8.57,1.74,3.15,3.87,0.04,0.87,0.34,0.49,0.05,0.26,0.16,0.04,0,0.03,1.41,"{""recovery"": 1.15, ""airdrop"": 0.12, ""keystone_thick_skin"": 0.1, ""empower_package"": 0.04}","{""brains"": 0.055, ""card_next_up (K01)"": 0.014, ""card_punch_think (A02)"": 0.009}"
