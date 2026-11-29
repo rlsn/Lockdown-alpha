@@ -158,6 +158,32 @@ bool ALDGameMode::CanParkDisconnectedMember(ALDPlayerController& Controller) con
         &&(IsGameplayWriteOpen(MatchContext)||MatchPhase==ELDMatchPhase::Results);
 }
 
+void ALDGameMode::NotifySeatDeparture(ALDPlayerController& Departing, bool bDisconnected)
+{
+    const ALDGameState* Public = GetGameState<ALDGameState>();
+    const FLDContenderRecord* Record = Contenders.Find(&Departing);
+    if (!IsGameplayWriteOpen(MatchContext) || GetWorld()->bIsTearingDown || !Public || !Record
+        || Record->Kind != ELDContenderKind::Human || LobbyHost == &Departing) { return; }
+
+    // Use the last published seat plate, before an explicit leave removes its roster row.
+    const auto& Roster = Public->DemoLobby.Members;
+    const int32 Seat = Roster.IndexOfByPredicate([Record](const FLDLobbyMember& Member)
+    { return Member.ContenderId == Record->Session; });
+    if (Public->DemoLobby.Generation != MatchContext.Generation || Seat == INDEX_NONE) { return; }
+
+    for (const auto& Pair : Contenders)
+    {
+        ALDPlayerController* Recipient = Pair.Key.Get();
+        const FLDContenderRecord& Member = Pair.Value;
+        if (Recipient && Member.Session != Record->Session && Member.Kind == ELDContenderKind::Human
+            && !Member.bDisconnected && !Member.bLeft && !Recipient->bExplicitRoomLeave
+            && (Recipient->IsLocalController() || Recipient->GetNetConnection()))
+        {
+            Recipient->ClientSeatDeparture(MatchContext.Generation, uint8(Seat), Roster[Seat].Name, bDisconnected);
+        }
+    }
+}
+
 bool ALDGameMode::ParkDisconnectedMember(ALDPlayerController& Controller,FString& Error)
 {
     if(!CanParkDisconnectedMember(Controller))
@@ -196,6 +222,7 @@ bool ALDGameMode::ParkDisconnectedMember(ALDPlayerController& Controller,FString
     if(Pawn){Parked->Possess(Pawn);}
     if(Vision){Vision->UnregisterObserver(Id);}
     SyncOwner(Parked);
+    NotifySeatDeparture(*Parked, true);
     PublishLobby();
     UE_LOG(LogLDMatch,Display,TEXT("LD_MEMBER_DISCONNECTED contender=%s generation=%u life=%u"),*LDLog::Id(Id),MatchContext.Generation,Life?Life->Life:0);
     Error.Reset();return true;

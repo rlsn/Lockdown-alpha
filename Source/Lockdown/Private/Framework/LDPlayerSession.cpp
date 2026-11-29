@@ -52,6 +52,15 @@ void ALDPlayerController::ServerLeaveDemoRoom_Implementation()
     if(auto* Mode=GetWorld()->GetAuthGameMode<ALDGameMode>()){Mode->LeaveRoomMember(*this);}
 }
 
+void ALDPlayerController::ClientSeatDeparture_Implementation(uint32 Generation,uint8 Seat,const FString& Name,bool bDisconnected)
+{
+    if (!IsLocalController() || !Generation || Generation < OwnerState.Match || Seat >= LDMatchLifecycle::MaxContenders
+        || !GetWorld() || GetWorld()->bIsTearingDown) { return; }
+    // The reliable RPC may arrive before the public phase or owner state. Keep it until the HUD sees its match.
+    if (PendingSeatDepartures.Num() >= LDMatchLifecycle::MaxContenders) { PendingSeatDepartures.RemoveAt(0); }
+    PendingSeatDepartures.Add({Generation, Seat, Name, bDisconnected, GetWorld()->GetRealTimeSeconds()});
+}
+
 void ALDPlayerController::ClientReconnectTicket_Implementation(const FGuid& Ticket)
 {
     if(auto* Instance=GetGameInstance<ULDGameInstance>())

@@ -236,6 +236,7 @@ void ALDGameMode::Logout(AController* Exiting)
             QueueLeaveFact(Session);
             if (const auto* RetiredLife=Lives.Find(Session)) { Left.LifeRevision=RetiredLife->Revision; }
             NotifyLifeCommitted(Left);
+            if (Controller->bExplicitRoomLeave) { NotifySeatDeparture(*Controller, false); }
         }
         if (Vision) { Vision->UnregisterObserver(Session); }
         if (MatchPhase==ELDMatchPhase::Lobby)

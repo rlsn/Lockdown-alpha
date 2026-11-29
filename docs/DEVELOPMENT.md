@@ -22,7 +22,7 @@
 | 战斗与界面声音、音量分轨与设置 API、事件同步表、动作与打击感 | [音频、动画与打击感手册](systems/AUDIO_AND_FEEL.md) |
 | 地形、碰撞、世界查询、营地、SourceData、资产 | [世界与数据管线](systems/WORLD_AND_DATA_PIPELINE.md) |
 | 每个检查与场景覆盖什么、规则测试集合、里程碑清单、共用机器 | [验证手册](systems/VERIFICATION.md) |
-| 打包、产品版本、PR 检查、每日试玩包、自托管 runner | [CI 与发布](systems/CI_AND_RELEASE.md) |
+| 打包、产品版本、PR 检查、试玩打包、自托管 runner | [CI 与发布](systems/CI_AND_RELEASE.md) |
 | 构筑评估（DEV 实验编排、原生重放、合法成长与反事实报告） | [构筑评估 Harness](systems/BUILD_EVALUATION.md) |
 
 每个玩法域只有这里的一份手册，开头的表给出文件、入口函数、不变量与检查入口；跨域语义在[共享契约](demo/SHARED_CONTRACTS.md)，数值在[内容与数值](demo/CONTENT_AND_BALANCE.md)。
@@ -109,7 +109,7 @@ Python/工具环境、构建输出（如适用）及日志摘要一致；计划�
 改资产不使它失效；规则测试记录仍覆盖整个 `SourceData` 与 `Content`。
 本地静态输入指纹不证明外部引擎/SDK 安装未被修改，切换或维护外部工具后用 `-Force`，不能把本机缓存当作 CI 门禁。
 
-- 规则测试的门禁是 PR 的 CI（[CI 与发布](systems/CI_AND_RELEASE.md#pr-检查与每日试玩包)），本地不重复跑整套。
+- 规则测试的门禁是 PR 的 CI（[CI 与发布](systems/CI_AND_RELEASE.md#pr-检查与试玩打包)），本地不重复跑整套。
   只有新增或改了规则测试、或在排查失败用例时，才加 `-Filter`，且只写这些测试的全名（可给多个），
   不按 `Lockdown.Rules.Combat` 这类领域前缀成组跑；它是部分运行，不算门禁。只改产品代码、没改测试时不跑规则测试，交 CI。
   新增的原生测试同步登记到 `CheckRuleReport.py`，并在 PR 里写明测试名。
@@ -293,7 +293,7 @@ AI 满员场景实测：对局中房主日志约 150 KiB/分钟（每秒心跳�
 
 | 运行方式 | 日志 |
 | --- | --- |
-| 每日试玩包 / `OpenPackaged.ps1` | `<解压目录>\Archive\Windows\Lockdown\Saved\Logs\Lockdown.log` 是本次运行，更早的运行改名为 `Lockdown-backup-<时间>.log` |
+| 试玩打包 / `OpenPackaged.ps1` | `<解压目录>\Archive\Windows\Lockdown\Saved\Logs\Lockdown.log` 是本次运行，更早的运行改名为 `Lockdown-backup-<时间>.log` |
 | `OpenStandalone.ps1` / 编辑器 | 工作区 `Saved\Logs\Lockdown.log` |
 | `RunDemo*Check.ps1` | 输出目录里的 `Host.log`、`Client1.log`… |
 
@@ -357,6 +357,22 @@ AI 整局遥测的房主日志也可以直接汇总：`python -B .\Scripts\Summa
   无界面导出计时表：`Start-Process -Wait UnrealInsights.exe -ArgumentList '-OpenTraceFile="<utrace>" -ExecOnAnalysisCompleteCmd="TimingInsights.ExportTimerStatistics <csv> -threads=GameThread" -AutoQuit -NoUI'`。
   游戏线程上权威阶段（`LDPhase_*`）、视野发布、HUD 读模型等已有 `LD*` 命名的追踪区段。
 
+## 多会话协作
+
+仅在协调多个会话、派生会话或后台代理时读取本节；每个会话都要遵守的协作约束见 [AGENTS：协作](../AGENTS.md#协作)。
+会话的主要成本是每次调用重读整段上下文，所以协调者的上下文要小，派出的工作要一次做对。
+
+- **协调者只拆分、派发、集成**：不读实现代码，不跑非集成构建，不替派生会话修编译或测试。
+  一个里程碑或一批集成结束后压缩上下文或换新会话，靠 Issue 与交接摘要衔接，不让一个会话贯穿整个项目。
+- **先定设计再派实现**：设计与内容草稿由一个设计会话完成，经用户批准后定稿记入 Issue，
+  数值按[内容与数值](demo/CONTENT_AND_BALANCE.md)单点维护；定稿前不启动依赖它的实现会话。
+- **派发**：同时运行的代码会话不超过[共用机器](systems/VERIFICATION.md#多人共用一台机器)的可编译名额，多出的任务排队或改派不占引擎的工作。
+  启动提示链接 Issue 与规格章节，只补独立执行需要的上下文，并写明本会话的验证终点（构建、哪些测试全名、是否需要场景）。
+- **可恢复**：长任务用独立会话和独立分支，定期提交，进程中断后从分支继续；
+  随父进程结束而中断的后台子代理只做短的只读检索或单条命令。
+- **按任务选模型与推理强度**：架构设计、跨模块集成和疑难排查用高配；文档整理、机械改动、按明确失败信息修测试用中低配。
+- **交回**：一条消息写明分支、提交、验证结果（通过、失败、未运行分开写）与阻塞项；验证未通过就继续修或报告阻塞，不以“未编译”交回。
+
 ## 任务管理：Issue、Milestone、Project
 
 仅在建票、改期、提交 PR 或合并时读取本节；开发中的常驻约束见 [AGENTS](../AGENTS.md)。
@@ -385,7 +401,7 @@ AI 整局遥测的房主日志也可以直接汇总：`python -B .\Scripts\Summa
 1. 把票指派给自己。
 2. 在干净且无人使用的现有工作区，从最新 `main` 切独立分支；同一任务跟进复用原会话与工作区。
    仅确需并行时建新 worktree，协调者派生会话也须说明 LFS 和首次构建的冷启动成本；
-   同机并行的上限见[验证手册](systems/VERIFICATION.md#多人共用一台机器)。
+   派发规则见[多会话协作](#多会话协作)。
 3. 提 PR，描述里写 `Fixes #N`（有票时）、改动内容和验证结果，通过、失败、未运行要分开写，并写明新增的测试名。
 4. 验证通过后以 merge commit 合并，并删除分支；禁止 force push，不改写共享提交。
 5. 确认票已经关闭。

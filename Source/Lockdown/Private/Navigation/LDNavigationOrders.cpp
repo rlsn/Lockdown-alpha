@@ -1804,6 +1804,11 @@ void ULDNavigationComponent::TrackProgress(const ALDCharacter& Body, double Now,
     Order.bReplanned=true;
     Order.LastProgress=Now;
     ++Replans;
+    if (LDPathSteering::TryStaticDetour(Order.Points, Order.PointIndex, Body))
+    {
+        Order.BestProgress=LDPathSteering::AlongPath(Order.Points, Foot);
+        return;
+    }
     if (bChase)
     {
         // Pursuit replans toward the target's current authorized position in the next Actions phase.

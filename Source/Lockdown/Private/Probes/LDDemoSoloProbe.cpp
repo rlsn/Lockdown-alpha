@@ -8,6 +8,7 @@
 #include "Containers/Ticker.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputKeyEventArgs.h"
 #include "Navigation/LDNavigationComponent.h"
@@ -35,7 +36,10 @@ public:
     uint32 Generation=0;
     FVector CameraBefore,BodyBefore;
     FKey PanKey;
-    bool bReturned=false;
+    bool bReturned=false,bFieldPanVerified=false;
+    int32 TerrainPanStep=0;
+    FVector TerrainLow, TerrainHigh, TerrainBody, TerrainLowArm, TerrainHighArm;
+    double TerrainPanAt=0;
     bool Check(bool b,const TCHAR* Name)
     {
         auto R=MakeShared<FJsonObject>();R->SetStringField(TEXT("name"),Name);R->SetBoolField(TEXT("passed"),b);
@@ -71,6 +75,64 @@ public:
         if(!Check(Body->CameraArm->GetComponentLocation().Equals(Body->PresentedLocation(),.01),TEXT("Recenter returns the camera arm to the owned body"))){return false;}
         PanStage=0;return true;
     }
+    bool TerrainCamera(ALDPlayerController& PC)
+    {
+        const auto* Body = Cast<ALDCharacter>(PC.GetPawn());
+        const double Now = FPlatformTime::Seconds();
+        const auto Pan = [&](const FVector& Ground)
+        {
+            PC.Navigation->PanTo(Ground);
+            TerrainPanAt = Now;
+            ++TerrainPanStep;
+        };
+        if (TerrainPanStep == 0)
+        {
+            const auto* Registry = PC.GetWorld()->GetSubsystem<ULDMapRegistry>();
+            TerrainLow.Z = DBL_MAX;
+            TerrainHigh.Z = -DBL_MAX;
+            for (const auto& Site : Registry->Sites())
+            {
+                FVector Ground;
+                if (Registry->ResolveWalkableGround(FVector2D(Site.Position), Ground, nullptr, false))
+                {
+                    if (Ground.Z < TerrainLow.Z) { TerrainLow = Ground; }
+                    if (Ground.Z > TerrainHigh.Z) { TerrainHigh = Ground; }
+                }
+            }
+            if (!Check(TerrainHigh.Z > TerrainLow.Z + 100., TEXT("The field has low and raised walkable camera samples"))) { return false; }
+            TerrainBody = Body->GetActorLocation();
+            Pan(TerrainLow);
+            return true;
+        }
+        const FVector Arm = Body->CameraArm->GetComponentLocation();
+        const FVector Ground = TerrainPanStep == 2 ? TerrainHigh : TerrainLow;
+        const double TargetZ = Ground.Z + Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()
+            + (UCharacterMovementComponent::MIN_FLOOR_DIST + UCharacterMovementComponent::MAX_FLOOR_DIST) * .5;
+        if (Now - TerrainPanAt < 8. && !FMath::IsNearlyEqual(Arm.Z, TargetZ, 1.)) { return true; }
+        if (TerrainPanStep == 1)
+        {
+            TerrainLowArm = Arm;
+            Pan(TerrainHigh);
+            return true;
+        }
+        if (TerrainPanStep == 2)
+        {
+            TerrainHighArm = Arm;
+            Pan(TerrainLow);
+            return true;
+        }
+
+        PC.Navigation->Recenter(true);
+        PC.Navigation->UpdateLocalCamera(.016f);
+        PC.Navigation->Recenter(false);
+        ++TerrainPanStep;
+        const FString Measurement = FString::Printf(TEXT("Unlocked camera follows native ground from %.0f to %.0f cm: arm %.0f to %.0f and back to %.0f cm"),
+            TerrainLow.Z, TerrainHigh.Z, TerrainLowArm.Z, TerrainHighArm.Z, Arm.Z);
+        return Check(FVector::Dist2D(TerrainLowArm, TerrainLow) < 1. && FVector::Dist2D(TerrainHighArm, TerrainHigh) < 1.
+            && FMath::IsNearlyEqual(TerrainHighArm.Z - TerrainLowArm.Z, TerrainHigh.Z - TerrainLow.Z, 3.)
+            && Arm.Equals(TerrainLowArm, 3.) && Body->GetActorLocation().Equals(TerrainBody, 1.), *Measurement);
+    }
+
     bool Tick(float Delta)
     {
         if(FPlatformTime::Seconds()-Began>100){Error=TEXT("Solo flow timed out");return Finish();}
@@ -100,8 +162,14 @@ public:
         if(Stage==3)
         {
             if(GS->PublicMatch.Phase!=ELDMatchPhase::Development||FPlatformTime::Seconds()-At<1){return true;}
-            if(!Camera(*PC,TEXT("Solo first field owns an interactive body camera"))){return Finish();}
-            if(PanStage!=0){return true;}
+            if(!bFieldPanVerified)
+            {
+                if(!Camera(*PC,TEXT("Solo first field owns an interactive body camera"))){return Finish();}
+                bFieldPanVerified=PanStage==0;
+                return true;
+            }
+            if(!TerrainCamera(*PC)){return Finish();}
+            if(TerrainPanStep<4){return true;}
             auto* Relay=PC->LocalView();const auto Frame=Relay?Relay->ReadObservedFrame():FLDObservedFrameRead();
             if(!Check(Frame.Frame&&Frame.Status==ELDObservedViewStatus::Current
                 &&Frame.Frame->Footprint.CurrentBits.ContainsByPredicate([](uint8 B){return B!=0;}),TEXT("Solo field publishes a current nonempty visibility footprint"))){return Finish();}

@@ -18,6 +18,7 @@
 #include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
+#include "UnrealClient.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
@@ -30,7 +31,7 @@
 // Unity builds merge anonymous namespaces across files, so every internal name stays in this namespace.
 namespace LDSessionFaultProbeInternal
 {
-// Leave: three humans start normally; Client2 checks and cancels the Lobby leave prompt, then leaves through the in-match menu.
+// Leave: Client2 cancels a Lobby leave, loses its connection, reconnects and then leaves through the in-match menu.
 // HostLoss: two humans start normally; the runner kills the Host and Client1 must land on an interrupted menu.
 // Join: a frontend client presses Join for a closed port and for an unresolvable host.
 // Refuse: a live Host refuses real Join presses for another product version, a full room and a started match.
@@ -44,6 +45,9 @@ enum class ELDSessionFaultMode : uint8 { Leave, HostLoss, Join, Refuse, Race, Ho
 enum class ELDSessionFaultStage : uint8 { Join, Lobby, Starting, Match, Ending, Frontend, Done };
 
 const TCHAR* const LeaveRequested = TEXT("Client2LeaveRequested.json");
+const TCHAR* const DisconnectRequested = TEXT("Client2DisconnectRequested.json");
+const TCHAR* const ReconnectRequested = TEXT("Client2ReconnectRequested.json");
+const TCHAR* const Reconnected = TEXT("Client2Reconnected.json");
 const TCHAR* const HostLeaveRequested = TEXT("HostLeaveRequested.json");
 const TCHAR* const HostQuitRequested = TEXT("HostQuitRequested.json");
 const TCHAR* const HostLeftText = TEXT("房主已离开");
@@ -129,6 +133,8 @@ public:
     bool LeaveSent = false, HandedOff = false, MarkedResults = false, SawConnecting = false, Announced = false;
     bool LobbyLeaveChecked = false;
     FGuid LeaverId;
+    int32 LeaverSeat = INDEX_NONE;
+    FString LeaverName;
     FString PreviousNotice;
     TArray<TSharedPtr<FJsonValue>> Checks;
     TSharedPtr<FJsonObject> Summary = MakeShared<FJsonObject>();
@@ -222,14 +228,14 @@ public:
     }
 
     // A role that continues on the frontend keeps its in-match checks in a separate partial report.
-    bool SaveMatchPart()
+    bool SaveMatchPart(const TCHAR* Suffix = TEXT("Match.json"))
     {
         auto Report = MakeShared<FJsonObject>();
         Report->SetBoolField(TEXT("passed"), Passed);
         Report->SetStringField(TEXT("role"), Role);
         Report->SetStringField(TEXT("detail"), Error);
         Report->SetArrayField(TEXT("checks"), Checks);
-        return Check(Save(Report, Role + TEXT("Match.json")), TEXT("The in-match part of the role is persisted"));
+        return Check(Save(Report, Role + Suffix), TEXT("The in-match part of the role is persisted"));
     }
 
     bool CheckLobbyLeaveConfirmation(ALDPlayerController& PC, const FLDLobbyView& Lobby)
@@ -278,7 +284,31 @@ public:
     bool TickFrontend(ALDPlayerController& PC, UWorld& World);
     bool TickRefused(ALDPlayerController& PC, UWorld& World);
     bool CheckLeaveResult(ALDPlayerController& PC, const ALDGameState& Public);
+    bool ObserveDeparture(ALDPlayerController& PC, bool bDisconnected);
 };
+
+bool FLDDemoSessionFaultProbe::ObserveDeparture(ALDPlayerController& PC, bool bDisconnected)
+{
+    const FString Suffix = bDisconnected ? TEXT("DisconnectNotice") : TEXT("LeaveNotice");
+    const FString Marker = Role + Suffix + TEXT(".json");
+    if (Exists(Marker)) { return true; }
+    if (!PC.HUDUI) { return false; }
+
+    const FString Expected = LeaverName + (bDisconnected ? TEXT(" · 连接中断，可重连") : TEXT(" · 已退出对局"));
+    int32 Count = 0;
+    const LDHUD::FEventLine* Notice = nullptr;
+    for (const LDHUD::FEventLine& Line : PC.HUDUI->VisibleEventFeed())
+    {
+        if (Line.DepartureSeat != LeaverSeat || Line.Text != Expected) { continue; }
+        ++Count;
+        Notice = &Line;
+    }
+    if (!Notice || PC.GetWorld()->GetRealTimeSeconds() - Notice->At < .5) { return false; }
+    if (!Check(Count == 1, bDisconnected ? TEXT("The HUD shows one reconnectable interruption for the departing seat")
+        : TEXT("The HUD shows one confirmed exit for the departing seat"))) { return false; }
+    if (Role == TEXT("Client1")) { FScreenshotRequest::RequestScreenshot(Path(Role + Suffix + TEXT(".png")), true, false); }
+    return Mark(Marker);
+}
 
 bool FLDDemoSessionFaultProbe::CheckLeaveResult(ALDPlayerController& PC, const ALDGameState& Public)
 {
@@ -417,6 +447,12 @@ bool FLDDemoSessionFaultProbe::TickMatch(ALDPlayerController& PC, UWorld& World,
             Check(false, TEXT("The leaving contender identity is known"));
             return Finish();
         }
+        if (Mode == ELDSessionFaultMode::Leave)
+        {
+            LeaverSeat = LDHUD::SeatOf(Lobby, LeaverId);
+            if (LeaverSeat == INDEX_NONE) { return true; }
+            LeaverName = Lobby.Members[LeaverSeat].Name;
+        }
         if (!Mark(Role + TEXT("InMatch.json"))) { return Finish(); }
         // The departing or disconnected roles continue on the frontend in a new probe instance.
         HandedOff = (Mode == ELDSessionFaultMode::Leave && Role == TEXT("Client2"))
@@ -479,10 +515,29 @@ bool FLDDemoSessionFaultProbe::TickMatch(ALDPlayerController& PC, UWorld& World,
         if (Role == TEXT("Client2"))
         {
             if (LeaveSent || !AllMarkers(TEXT("InMatch.json"))) { return true; }
+            if (!Exists(DisconnectRequested))
+            {
+                if (!Check(PC.GetNetConnection() != nullptr, TEXT("The leaver interrupts its owning connection"))
+                    || !SaveMatchPart(TEXT("Lobby.json")) || !Mark(DisconnectRequested)) { return Finish(); }
+                PC.GetNetConnection()->Close();
+                return true;
+            }
+            if (!Exists(ReconnectRequested) || !PC.HUDUI || !PC.CanWorldCommand()) { return true; }
+            if (!Exists(Reconnected))
+            {
+                if (!Check(LoadIdentity(TEXT("Client2"), LeaverId) && PC.OwnerState.ContenderId == LeaverId,
+                        TEXT("Reconnection restores the same contender on its owning connection"))
+                    || !Check(PC.PendingSeatDepartures.IsEmpty() && !PC.HUDUI->VisibleEventFeed().ContainsByPredicate(
+                        [](const LDHUD::FEventLine& Line) { return Line.DepartureSeat != INDEX_NONE; }),
+                        TEXT("The reconnecting client receives no replay of its own departure"))
+                    || !Mark(Reconnected)) { return Finish(); }
+            }
             if (!PressLeave(PC) || !SaveMatchPart() || !Mark(LeaveRequested)) { return Finish(); }
             LeaveSent = true;
             return true;
         }
+        if (!ObserveDeparture(PC, true)) { return Passed ? true : Finish(); }
+        if (!Exists(Reconnected) || !ObserveDeparture(PC, false)) { return Passed ? true : Finish(); }
         if (Role == TEXT("Client1"))
         {
             if (View.Phase != ELDMatchPhase::Results) { return true; }
@@ -525,6 +580,17 @@ bool FLDDemoSessionFaultProbe::TickFrontend(ALDPlayerController& PC, UWorld& Wor
     auto* Instance = Cast<ULDGameInstance>(PC.GetGameInstance());
     UUserWidget* Root = PC.RootUI;
     if (!Instance || !Root) { return true; }
+    if (Mode == ELDSessionFaultMode::Leave && !Exists(LeaveRequested))
+    {
+        if (Exists(ReconnectRequested) || !Exists(TEXT("HostDisconnectNotice.json"))
+            || !Exists(TEXT("Client1DisconnectNotice.json"))) { return true; }
+        UButton* Reconnect = FindIn<UButton>(Root, TEXT("Reconnect"));
+        if (!Instance->CanReconnect() || !Reconnect || !Reconnect->GetIsEnabled()) { return true; }
+        if (!Mark(ReconnectRequested)) { return Finish(); }
+        HandedOff = true;
+        Reconnect->OnClicked.Broadcast();
+        return true;
+    }
     if (Mode == ELDSessionFaultMode::Leave || (Mode == ELDSessionFaultMode::HostLeave && Role == TEXT("Host")))
     {
         if (FPlatformTime::Seconds() - StageAt < 2.) { return true; }
@@ -722,7 +788,7 @@ void Start(ALDPlayerController& Controller)
     {
         // The frontend instance owns a joiner role, or continues a role that left, lost or saw the Host close or quit its match.
         const bool bContinue = bFrontendJoiner
-            || (Probe->Mode == ELDSessionFaultMode::Leave && Probe->Role == TEXT("Client2") && Probe->Exists(LeaveRequested))
+            || (Probe->Mode == ELDSessionFaultMode::Leave && Probe->Role == TEXT("Client2") && Probe->Exists(DisconnectRequested))
             || ((Probe->Mode == ELDSessionFaultMode::HostLoss || Probe->Mode == ELDSessionFaultMode::HostQuit)
                 && Probe->Role == TEXT("Client1") && Probe->Exists(TEXT("Client1InMatch.json")))
             || (Probe->Mode == ELDSessionFaultMode::HostLeave
@@ -753,6 +819,11 @@ void Start(ALDPlayerController& Controller)
         return;
     }
     else if (Map != LDDemoEntry::WorldMap) { return; }
+    else if (Probe->Mode == ELDSessionFaultMode::Leave && Probe->Role == TEXT("Client2") && Probe->Exists(ReconnectRequested))
+    {
+        Probe->Stage = ELDSessionFaultStage::Match;
+        Probe->HandedOff = true;
+    }
     Probe->Controller = &Controller;
     Probe->Deadline = FPlatformTime::Seconds() + Timeout;
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }), .1f);

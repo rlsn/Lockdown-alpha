@@ -29,6 +29,11 @@ namespace LDPathSteering
     // Unit-bounded planar steering towards Path[Index]; advances Index past reached or passed corners. Only the final
     // point eases in, so hugging an obstacle never slows the body at intermediate corners.
     LOCKDOWN_API FVector Steering(const TArray<FVector>& Path, int32& Index, const ACharacter& Body);
+    // Insert a short physically clear detour around a static prop detected on the current route.
+    LOCKDOWN_API bool TryStaticDetour(TArray<FVector>& Path, int32& Index, const ACharacter& Body);
+    // Find a short collision-checked walk from a physically grounded body back onto registered terrain.
+    LOCKDOWN_API bool FindTerrainExit(const ULDMapRegistry& Registry, const ACharacter& Body, const FVector& Goal,
+        FName Surface, FLDLegalGround& Exit);
     // Grounded, no root motion and within Acceptance of Goal (planar footpoint distance).
     LOCKDOWN_API bool AtGoal(const ACharacter& Body, const FVector& Goal, double AcceptanceCm);
     // A blocking body's planar footprint.

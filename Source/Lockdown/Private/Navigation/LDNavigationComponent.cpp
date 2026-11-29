@@ -231,6 +231,37 @@ bool ULDNavigationComponent::QueryPlanStart(FLDLegalGround& Out, FCollisionShape
         && LDPathSteering::PlanStart(*GetWorld()->GetSubsystem<ULDMapRegistry>(),Body,Capsule,Out,Failure,Error);
 }
 
+bool ULDNavigationComponent::PlanFromBody(const FVector& Goal, FName Surface, LDPathSteering::EGoal GoalKind,
+    FLDCompletePath& Path, FLDLegalGround& To, bool& bStartKnown, ELDWorldQueryFailure& Failure, FString& Error) const
+{
+    const auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
+    FLDLegalGround Start;
+    FCollisionShape Capsule;
+    bStartKnown = QueryBodyGround(Start, Capsule, Failure, Error);
+    if (bStartKnown && LDPathSteering::PlanRoute(*Registry, Start, Goal, Surface, GoalKind, Capsule, Path, To, Failure, Error))
+    { return true; }
+    // A real standing pose can still be outside Recast's usable margin. The nearest projection may
+    // point into the obstruction, so try a swept walk from the body to a genuinely usable start.
+    if (Failure != ELDWorldQueryFailure::WrongSurface && Failure != ELDWorldQueryFailure::Blocked
+        && Failure != ELDWorldQueryFailure::NotGrounded && Failure != ELDWorldQueryFailure::Unreachable
+        && Failure != ELDWorldQueryFailure::IncompletePath) { return false; }
+
+    const auto* PC = Controller();
+    const auto* Body = PC ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
+    if (!Body || !LDPathSteering::FindTerrainExit(*Registry, *Body, Goal, GroundSurfaceHint(), Start)) { return false; }
+    bStartKnown = true;
+    if (!LDPathSteering::PlanRoute(*Registry, Start, Goal, Surface, GoalKind, Capsule, Path, To, Failure, Error)) { return false; }
+    if (!Path.Points[0].Equals(Start.SurfaceCm, .01))
+    {
+        Path.LengthCm += FVector::Dist(Start.SurfaceCm, Path.Points[0]);
+        Path.Points.Insert(Start.SurfaceCm, 0);
+    }
+    const FVector Foot = Body->GetNavAgentLocation();
+    Path.LengthCm += FVector::Dist(Foot, Path.Points[0]);
+    Path.Points.Insert(Foot, 0);
+    return true;
+}
+
 bool ULDNavigationComponent::Plan(const FVector& Goal, FName SurfaceHint, LDPathSteering::EGoal GoalKind, TArray<FVector>& Out,
     FVector& Projected, ELDWorldQueryFailure& Failure, FString& Error)
 {
@@ -244,12 +275,10 @@ bool ULDNavigationComponent::Plan(const FVector& Goal, FName SurfaceHint, LDPath
         Error=TEXT("InvalidPosition: nonfinite destination.");
         return false;
     }
-    FLDLegalGround Body, To;
-    FCollisionShape Capsule;
-    if (!QueryBodyGround(Body,Capsule,Failure,Error)) { return false; }
+    FLDLegalGround To;
     FLDCompletePath Path;
-    if (!LDPathSteering::PlanRoute(*GetWorld()->GetSubsystem<ULDMapRegistry>(),Body,Goal,SurfaceHint,GoalKind,Capsule,Path,To,
-        Failure,Error)) { return false; }
+    bool bStartKnown = false;
+    if (!PlanFromBody(Goal, SurfaceHint, GoalKind, Path, To, bStartKnown, Failure, Error)) { return false; }
     Out=MoveTemp(Path.Points);
     Projected=To.SurfaceCm;
     Failure=ELDWorldQueryFailure::None;
@@ -841,6 +870,11 @@ void ULDNavigationComponent::TickComponent(float Delta, ELevelTick TickType, FAc
             bReplanned=true;
             ++Replans;
             LastProgress=Now;
+            if (LDPathSteering::TryStaticDetour(Points, PointIndex, *Body))
+            {
+                BestProgress=LDPathSteering::AlongPath(Points, Body->GetNavAgentLocation());
+                return;
+            }
             BestProgress=0;
             FVector Projected;
             ELDWorldQueryFailure Failure=ELDWorldQueryFailure::None;
@@ -1038,17 +1072,15 @@ bool ULDNavigationComponent::ProbeGround(const FVector& GroundCm, bool& bKnown, 
 {
     bKnown=false;
     if (OutProjected) { *OutProjected=GroundCm; }
-    FLDLegalGround Body, To;
-    FCollisionShape Capsule;
+    if (GroundCm.ContainsNaN()) { return true; }
+    FLDLegalGround To;
     ELDWorldQueryFailure Failure=ELDWorldQueryFailure::None;
     FString Error;
-    if (GroundCm.ContainsNaN() || !QueryBodyGround(Body,Capsule,Failure,Error)) { return true; }
-    bKnown=true;
     FLDCompletePath Path;
-    const bool bPlanned=LDPathSteering::PlanRoute(*GetWorld()->GetSubsystem<ULDMapRegistry>(),Body,GroundCm,GroundSurfaceHint(),
-        LDPathSteering::EGoal::Ground,Capsule,Path,To,Failure,Error);
-    if (bPlanned && OutProjected) { *OutProjected=To.SurfaceCm; }
-    return bPlanned;
+    const bool bPlanned = PlanFromBody(GroundCm, GroundSurfaceHint(), LDPathSteering::EGoal::Ground,
+        Path, To, bKnown, Failure, Error);
+    if (bPlanned && OutProjected) { *OutProjected = To.SurfaceCm; }
+    return !bKnown || bPlanned;
 }
 
 // Hover: the visible unit a right click would attack gets the ring, read from the authorized frame only. The pointer is
@@ -1213,7 +1245,11 @@ void ULDNavigationComponent::TickHeldMove()
 }
 
 void ULDNavigationComponent::PanTo(const FVector& Point)
-{ CameraCentre=Point; bFollowCamera=false; bCameraInitialized=bCameraCentreKnown=true; }
+{
+    CameraCentre = FVector(Point.X, Point.Y, bCameraCentreKnown ? CameraCentre.Z : Point.Z);
+    bFollowCamera = false;
+    bCameraInitialized = bCameraCentreKnown = true;
+}
 void ULDNavigationComponent::PanCamera(const FVector2D& Axis, float Delta)
 {
     if (!Axis.IsNearlyZero())
@@ -1254,7 +1290,8 @@ void ULDNavigationComponent::UpdateLocalCamera(float Delta)
         }
         PanCamera(Axis.GetClampedToMaxSize(1),Delta);
     }
-    if (Body && (bFollowCamera || bRecenterHeld)) { CameraCentre=Body->PresentedLocation(); }
+    const bool bFollowingBody = Body && (bFollowCamera || bRecenterHeld);
+    if (bFollowingBody) { CameraCentre=Body->PresentedLocation(); }
     const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
     const auto* Geometry=Registry?Registry->GetGeometry():nullptr;
     FVector Min,Max;
@@ -1267,6 +1304,14 @@ void ULDNavigationComponent::UpdateLocalCamera(float Delta)
     }
     CameraCentre.X=FMath::Clamp(CameraCentre.X,Min.X,Max.X);
     CameraCentre.Y=FMath::Clamp(CameraCentre.Y,Min.Y,Max.Y);
+    FVector Ground;
+    if (!bFollowingBody && Registry->ResolveWalkableGround(FVector2D(CameraCentre), Ground, nullptr, false))
+    {
+        const auto* Capsule = (Body ? Body : GetDefault<ALDCharacter>())->GetCapsuleComponent();
+        const double TargetZ = Ground.Z + Capsule->GetScaledCapsuleHalfHeight()
+            + (UCharacterMovementComponent::MIN_FLOOR_DIST + UCharacterMovementComponent::MAX_FLOOR_DIST) * .5;
+        CameraCentre.Z = LDCamera::TrackGroundHeight(CameraCentre.Z, TargetZ, Delta);
+    }
     if (Body)
     {
         Body->CameraArm->SetWorldLocation(CameraCentre);
