@@ -417,8 +417,8 @@ bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
     {
         auto* Take=NewObject<USoundWave>();Take->SoundClassObject=SfxClass;Take->Duration=.3f;
         Catalog->Cues[0].Variants.Add(Take);
-        // Two keyed takes by their recorded number (LDAudioFeel::VoiceOf): the electric release and the targeted strike's hit.
-        constexpr uint8 ZapTake=127,ElbowTake=97;
+        // Two keyed takes by skill voice (LDAudioFeel::VoiceOf): the electric release and the targeted strike's hit.
+        constexpr uint8 ZapTake=uint8(ELDSkillVoice::Electric),ElbowTake=uint8(ELDSkillVoice::Unit);
         FLDAudioKeyedEntry& Skill=Catalog->SkillReleases.AddDefaulted_GetRef();Skill.Key=ZapTake;Skill.Sounds.Add(Take);
         TestTrue(TEXT("Takes and skill releases resolve"),Catalog->Resolve(Out,Error)&&Out.Cues[int32(Catalog->Cues[0].Cue)].Num()==2
             &&Out.Skills[ZapTake].Num()==1&&Out.Skills[ElbowTake].IsEmpty());

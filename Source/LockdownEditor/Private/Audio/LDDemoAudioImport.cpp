@@ -40,7 +40,7 @@ namespace
         float Volume = 1.f;
     };
     struct FAudioManifestCue : FAudioManifestSound { ELDAudioCue Cue = ELDAudioCue::None; };
-    struct FAudioManifestSkill : FAudioManifestSound { uint8 Ability = 0; };
+    struct FAudioManifestSkill : FAudioManifestSound { ELDSkillVoice Voice = ELDSkillVoice::None; };
 
     // An owner-supplied original music track (#94): no third-party pack, so no CC0 license file; its provenance is recorded.
     struct FAudioManifestTrack
@@ -72,24 +72,6 @@ namespace
         FString HashError;
         return LDDemoEntry::VerifyFileHash(FPaths::Combine(AudioSourceRoot(), Relative), Sha256, HashError)
             || AudioFail(Error, FString::Printf(TEXT("%s is missing or differs from its manifest SHA-256."), *Relative));
-    }
-
-    // The ability numbers of SourceData/Demo/native_ids.json by content id.
-    bool AudioAbilityNumbers(TMap<FString, int32>& Out, FString& Error)
-    {
-        FString Text;
-        TSharedPtr<FJsonObject> Json;
-        const TSharedPtr<FJsonObject>* Abilities = nullptr;
-        if (!FFileHelper::LoadFileToString(Text, *FPaths::Combine(FPaths::ProjectDir(), TEXT("SourceData"), TEXT("Demo"), TEXT("native_ids.json")))
-            || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Json) || !Json.IsValid()
-            || !Json->TryGetObjectField(TEXT("abilities"), Abilities))
-        { return AudioFail(Error, TEXT("SourceData/Demo/native_ids.json with its abilities is required for the skill sounds.")); }
-        for (const auto& Pair : (*Abilities)->Values)
-        {
-            double Number = 0;
-            if (Pair.Value->TryGetNumber(Number)) { Out.Add(FString(Pair.Key), int32(Number)); }
-        }
-        return true;
     }
 
     // The manifest is the only audio source list: CC0 packs proven by their own license text, original generated sounds
@@ -224,24 +206,20 @@ namespace
             if (!ReadSound(*Entry, Cue, TEXT("Cue ") + Cue.Name)) { return false; }
             Out.Cues.Add(MoveTemp(Cue));
         }
-        TMap<FString, int32> Abilities;
-        if ((!Skills->IsEmpty() || !SkillHits->IsEmpty()) && !AudioAbilityNumbers(Abilities, Error)) { return false; }
-        // A table of skill sounds by ability: releases are SW_<ability>[_n], hits SW_<ability>_hit[_n].
+        // A table of skill sounds by voice (ELDSkillVoice, the layers LDAudioFeel::VoiceOf composes): releases are
+        // SW_<voice>[_n], hits SW_<voice>_hit[_n].
         const auto ReadSkills = [&](const TArray<TSharedPtr<FJsonValue>>& Table, const TCHAR* Suffix, TArray<FAudioManifestSkill>& Into) -> bool
         {
-            int32 PreviousAbility = -1;
+            int32 PreviousVoice = 0;
             for (const TSharedPtr<FJsonValue>& Value : Table)
             {
                 const TSharedPtr<FJsonObject>* Entry = nullptr;
                 FAudioManifestSkill Skill;
                 FString Id;
-                double Number = -1;
-                const int32* Known = nullptr;
-                if (!Value->TryGetObject(Entry) || !(*Entry)->TryGetStringField(TEXT("ability"), Id) || !(*Entry)->TryGetNumberField(TEXT("native_id"), Number)
-                    || !(Known = Abilities.Find(Id)) || *Known != int32(Number) || *Known <= PreviousAbility || *Known > 255)
-                { return AudioFail(Error, TEXT("Every skill sound needs an ability id with its native_id from native_ids.json, in ascending native_id order without repeats.")); }
-                PreviousAbility = *Known;
-                Skill.Ability = uint8(*Known);
+                if (!Value->TryGetObject(Entry) || !(*Entry)->TryGetStringField(TEXT("voice"), Id) || !LDAudio::ParseSkillVoiceId(Id, Skill.Voice)
+                    || int32(Skill.Voice) <= PreviousVoice)
+                { return AudioFail(Error, TEXT("Every skill sound needs a skill voice (ELDSkillVoice id), in voice order without repeats.")); }
+                PreviousVoice = int32(Skill.Voice);
                 Skill.Name = Id + Suffix;
                 if (!ReadSound(*Entry, Skill, TEXT("Skill ") + Skill.Name)) { return false; }
                 Into.Add(MoveTemp(Skill));
@@ -453,7 +431,7 @@ bool LDDemoAudioImport::Import(FString& Error)
             TArray<USoundWave*> Takes;
             if (!(bImported = AudioImportTakes(*Factory, AudioSkillPackageRoot, Skill, SfxClass, Takes, Assets, Error))) { return; }
             FLDAudioKeyedEntry& Entry = Into.AddDefaulted_GetRef();
-            Entry.Key = Skill.Ability;
+            Entry.Key = uint8(Skill.Voice);
             for (USoundWave* Take : Takes) { Entry.Sounds.Add(Take); }
         }
     };
@@ -519,11 +497,11 @@ bool LDDemoAudioImport::Validate(FString& Error)
     { return AudioFail(Error, TEXT("The catalog's skill releases or hits differ from the manifest; run ImportDemoAudio.ps1 -Mode Import.")); }
     for (const FAudioManifestSkill& Skill : Loaded.Skills)
     {
-        if (!AudioValidateTakes(AudioSkillPackageRoot, Skill, Resolved.Skills[Skill.Ability], Error)) { return false; }
+        if (!AudioValidateTakes(AudioSkillPackageRoot, Skill, Resolved.Skills[int32(Skill.Voice)], Error)) { return false; }
     }
     for (const FAudioManifestSkill& Skill : Loaded.SkillHits)
     {
-        if (!AudioValidateTakes(AudioSkillPackageRoot, Skill, Resolved.SkillHits[Skill.Ability], Error)) { return false; }
+        if (!AudioValidateTakes(AudioSkillPackageRoot, Skill, Resolved.SkillHits[int32(Skill.Voice)], Error)) { return false; }
     }
     Error.Reset();
     return true;

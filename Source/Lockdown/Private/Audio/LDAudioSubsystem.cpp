@@ -281,26 +281,29 @@ bool ULDAudioSubsystem::PlayAt(ELDAudioCue Cue, const FVector& Location, float V
     return Emit(LDAudio::CueId(Cue), Take, true, Location, VolumeMultiplier, Pitch, false);
 }
 
-bool ULDAudioSubsystem::HasOwnSkillRelease(uint8 Ability) const
+bool ULDAudioSubsystem::HasOwnSkillRelease(ELDSkillVoice Voice) const
 {
-    return SkillTakes.IsValidIndex(Ability) && !SkillTakes[Ability].IsEmpty();
+    const int32 Key = int32(Voice);
+    return Voice != ELDSkillVoice::None && SkillTakes.IsValidIndex(Key) && !SkillTakes[Key].IsEmpty();
 }
 
-bool ULDAudioSubsystem::PlaySkillRelease(uint8 Ability, bool bSpatial, const FVector& Location, float VolumeMultiplier)
+bool ULDAudioSubsystem::PlaySkillRelease(ELDSkillVoice Voice, bool bSpatial, const FVector& Location, float VolumeMultiplier)
 {
-    if (!HasOwnSkillRelease(Ability))
+    if (!HasOwnSkillRelease(Voice))
     {
         return bSpatial ? PlayAt(ELDAudioCue::CastRelease, Location, VolumeMultiplier) : Play(ELDAudioCue::CastRelease, VolumeMultiplier);
     }
-    const int32 Take = PickTake(SkillTakes[Ability], LastSkillTake[Ability]);
-    return Emit(FString::Printf(TEXT("Skill%d"), Ability), Take, bSpatial, Location, VolumeMultiplier, 1.f, false);
+    const int32 Key = int32(Voice);
+    const int32 Take = PickTake(SkillTakes[Key], LastSkillTake[Key]);
+    return Emit(TEXT("Skill") + LDAudio::SkillVoiceId(Voice), Take, bSpatial, Location, VolumeMultiplier, 1.f, false);
 }
 
-bool ULDAudioSubsystem::PlaySkillHit(uint8 Ability, const FVector& Location, float VolumeMultiplier)
+bool ULDAudioSubsystem::PlaySkillHit(ELDSkillVoice Voice, const FVector& Location, float VolumeMultiplier)
 {
-    if (!SkillHitTakes.IsValidIndex(Ability) || SkillHitTakes[Ability].IsEmpty()) { return false; }
-    const int32 Take = PickTake(SkillHitTakes[Ability], LastSkillHitTake[Ability]);
-    Emit(FString::Printf(TEXT("SkillHit%d"), Ability), Take, true, Location, VolumeMultiplier, 1.f, false);
+    const int32 Key = int32(Voice);
+    if (Voice == ELDSkillVoice::None || !SkillHitTakes.IsValidIndex(Key) || SkillHitTakes[Key].IsEmpty()) { return false; }
+    const int32 Take = PickTake(SkillHitTakes[Key], LastSkillHitTake[Key]);
+    Emit(TEXT("SkillHit") + LDAudio::SkillVoiceId(Voice), Take, true, Location, VolumeMultiplier, 1.f, false);
     return true;
 }
 

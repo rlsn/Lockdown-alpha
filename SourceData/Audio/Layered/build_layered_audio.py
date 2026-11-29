@@ -268,43 +268,15 @@ def punch(n, weight="medium", length=0.12):
     return kenney(IMPACT, f"impactPunch_{weight}_", n, 5, length)
 
 
-def rapid(n, count, gap, weight="medium", gain_step=-1.5):
-    """count quick punches gap seconds apart, alternating takes."""
-    return mix(*[(i * gap, punch(n + i, weight), i * gain_step) for i in range(count)])
-
-
 CLOTH = ["cloth1", "cloth2", "cloth3", "cloth4"]
 BELT = ["clothBelt", "clothBelt2"]
 STEP = ["footstep00", "footstep02", "footstep04", "footstep06"]
-POT = ["metalPot1", "metalPot2", "metalPot3"]
 LEATHER = ["handleSmallLeather", "handleSmallLeather2"]
 CREAK = ["creak1", "creak2", "creak3"]
 PAPER = ["bookFlip1", "bookFlip2", "bookFlip3"]
-BOOK = ["bookPlace1", "bookPlace2", "bookPlace3"]
-COINS = ["handleCoins", "handleCoins2"]
-SLICE = ["knifeSlice", "knifeSlice2"]
 
 
-# Skill releases (the caster's motion) and skill hits (on the target): each told by the object or body part of its name.
-def skill_pants_down(n):  # cloth yanked twice and an elastic snap
-    return finish(mix((0, rpg(BELT, n, 0.18), 0), (0, band(rpg(CLOTH, n, 0.18), lo=600), -3),
-                      (0.06, band(rpg(CLOTH, n + 1, 0.18), lo=600), -6)), -17)
-
-
-def skill_pants_down_hit(n):  # a slap and cloth
-    return finish(mix((0, punch(n, "medium", 0.14), 0), (0.01, band(rpg(CLOTH, n + 2, 0.16), lo=1500), -8)), -15)
-
-
-def skill_crotch_grab(n):  # a tight leather grab on a low dash
-    return finish(mix((0, rpg(LEATHER, n, 0.2), 0), (0, band(fab("MagicWeapon_Thrust", n, 4, 0.25, 0.1), hi=2500), -4),
-                      (0, band(rpg(STEP, n, 0.15), lo=300), -6)), -17)
-
-
-def skill_crotch_grab_hit(n):  # a squeezed thud and a squeak
-    return finish(mix((0, band(kenney(IMPACT, "impactSoft_medium_", n, 5, 0.18), hi=2200), 0),
-                      (0.02, pitch(band(rpg(CREAK, n, 0.2), lo=1200), 0.7), -6)), -15)
-
-
+# Skill voices (audio_cues.json skills and skill_hits by ELDSkillVoice): each recipe keeps the name of the sound it tells.
 def skill_snark_bolt(n):  # a shoe flung: a swing whoosh and a flapping sole
     return finish(mix((0, band(fab("MagicWeapon_Swing", n, 4, 0.25, 0.1), lo=500), 0),
                       (0.03, band(rpg(CLOTH, n + 1, 0.15), lo=900), -6)), -17)
@@ -319,15 +291,6 @@ def skill_seethe(n):  # flaring up in flames
                       (0.1, fab("MagicSpell_FireTrail", n + 2, 5, 0.4, 0.25), -8)), -16)
 
 
-def skill_seethe_hit(n):  # a burn hiss
-    return finish(mix((0, fab("MagicImpact_Fire", n + 3, 5, 0.3, 0.15), 0), (0.02, band(scifi("thrusterFire", n, 5, 0.3, 0.2), lo=2000), -6)), -16)
-
-
-def skill_bail_out(n):  # a dash and a knuckle crack
-    return finish(mix((0, band(fab("MagicWeapon_Thrust", n + 1, 4, 0.25, 0.1), lo=300), 0), (0, band(rpg(STEP, n + 1, 0.12), lo=300), -6),
-                      (0, band(punch(n + 2, "medium", 0.08), lo=1500), -4)), -17)
-
-
 def skill_elbow(n):  # a short swing into a chest thud
     return finish(mix((0, band(kenney(IMPACT, "impactSoft_heavy_", n, 5, 0.2), hi=2500), 0),
                       (0, band(fab("MagicWeapon_Swing", n + 1, 4, 0.15, 0.06), lo=700), -6)), -16)
@@ -336,48 +299,6 @@ def skill_elbow(n):  # a short swing into a chest thud
 def skill_elbow_hit(n):  # bone on bone
     return finish(mix((0, punch(n, "heavy", 0.18), 0), (0, band(kenney(IMPACT, "impactWood_heavy_", n + 2, 5, 0.15), lo=700), -5),
                       (0, sub(70, 0.08), -10)), -14)
-
-
-def skill_not_mad(n):  # a pot lid raised: a metal ring under a barrier swell
-    return finish(mix((0, rpg(POT, n, 0.6, 0.3), 0), (0, band(fab("MagicCast_CreatingBarrier1", n, 3, 0.6, 0.3), hi=3000), -8)), -16)
-
-
-def skill_stare_down(n):  # two chest slaps and a low taunting shout
-    return finish(mix((0, band(kenney(IMPACT, "impactSoft_heavy_", n, 5, 0.16), hi=2500), 0),
-                      (0.22, band(kenney(IMPACT, "impactSoft_heavy_", n + 1, 5, 0.16), hi=2500), -1),
-                      (0.05, band(pitch(fab("MagicSpell_Shout", n, 5, 0.6, 0.3), 1.15), hi=1200), -8)), -16)
-
-
-def skill_quick_meeting(n):  # a pot lid clank and boiling bubbles
-    return finish(mix((0, rpg(POT, n + 1, 0.3), 0), (0.05, scifi("slime", n, 2, 0.5, 0.3), -5),
-                      (0.1, band(fab("MagicCast_Liquid_Water", n + 2, 5, 0.4, 0.3), hi=2500), -9)), -16)
-
-
-def skill_quick_meeting_hit(n):  # a scald hiss
-    return finish(mix((0, band(scifi("thrusterFire", n + 1, 5, 0.35, 0.2), lo=1800), 0), (0, band(fab("MagicImpact_Fire", n, 5, 0.25, 0.15), hi=2500), -5)), -16)
-
-
-def skill_unplug(n):  # a parry stance: leather tightening and a click into place
-    return finish(mix((0, rpg(["metalClick"], n, 0.12), 0), (0, rpg(LEATHER, n + 1, 0.2), -3),
-                      (0.05, rpg(["beltHandle1", "beltHandle2"], n, 0.15), -6)), -17)
-
-
-def skill_unplug_hit(n):  # the counter: a knuckle crack and a tight twist
-    return finish(mix((0, band(punch(n + 3, "medium", 0.1), lo=1200), 0), (0.03, rpg(LEATHER, n, 0.18), -4),
-                      (0.05, band(pitch(rpg(CREAK, n + 1, 0.15), 0.8), lo=900), -9)), -15)
-
-
-def skill_triple_combo(n):  # left, right, left: three quick slaps
-    return finish(mix((0, rapid(n, 3, 0.11), 0), (0, band(rpg(CLOTH, n, 0.35), lo=1200), -10)), -15)
-
-
-def skill_open_mic(n):  # a shout resonance and the air it pushes
-    return finish(mix((0, fab("MagicSpell_Shout", n + 1, 5, 0.7, 0.35), 0), (0.05, band(scifi("lowFrequency_explosion", n, 2, 0.5, 0.3), hi=500), -6)), -15)
-
-
-def skill_open_mic_hit(n):  # a dull blast of air
-    return finish(mix((0, band(fab("MagicBeam_HoldStrongBlast", n, 4, 0.3, 0.2), hi=2500), 0),
-                      (0, band(kenney(IMPACT, "impactSoft_heavy_", n + 2, 5, 0.15), hi=1500), -4)), -15)
 
 
 def skill_calculus_drop(n):  # a brick smashed down: a crack, a heavy thud, crunching debris
@@ -390,27 +311,9 @@ def skill_calculus_drop_hit(n):  # brick cracking on a head and grit falling
                       (0.03, band(kenney(IMPACT, "impactGlass_light_", n, 5, 0.25), lo=2500), -12)), -14)
 
 
-def skill_flyer_trap(n):  # a spring trap set and a rustle of paper
-    return finish(mix((0, rpg(["metalLatch"], n, 0.2), 0), (0.06, band(rpg(PAPER, n, 0.25), lo=800), -5)), -17)
-
-
-def skill_flyer_trap_hit(n):  # the trap snapping: two clicks
-    return finish(mix((0, rpg(["metalClick"], n, 0.1), 0), (0.07, rpg(["metalLatch"], n, 0.15), -2),
-                      (0, band(punch(n + 4, "medium", 0.1), hi=2500), -8)), -15)
-
-
 def skill_hose_down(n):  # a nozzle opened into high-pressure spray
     return finish(mix((0, rpg(["metalClick"], n, 0.08), -3), (0.03, fab("MagicBeam_Water1", n, 4, 0.6, 0.3), 0),
                       (0.05, band(fab("MagicCast_Liquid_Water", n, 5, 0.5, 0.3), lo=2000), -8)), -16)
-
-
-def skill_hose_down_hit(n):  # a water jet slapping and splashing
-    return finish(mix((0, fab("MagicImpact_Water", n + 2, 5, 0.35, 0.2), 0), (0.02, band(fab("MagicBeam_Water2", n, 4, 0.35, 0.25), lo=1500), -6)), -15)
-
-
-def skill_charged_ram(n):  # two heavy stamps and a low charge
-    return finish(mix((0, band(rpg(STEP, n + 2, 0.15), hi=2000), 0), (0.18, band(rpg(STEP, n + 3, 0.15), hi=2000), 0),
-                      (0.1, band(fab("MagicSpell_EarthQuake", n + 1, 6, 0.5, 0.3), hi=600), -5), (0.18, sub(45, 0.2), -6)), -15)
 
 
 def skill_charged_ram_hit(n):  # the heaviest body blow in the game
@@ -429,56 +332,9 @@ def skill_cola_shake(n):  # the tab cracked and an icy hiss
                       (0.05, band(fab("MagicCast_IceCrystal1", n, 3, 0.35, 0.25), lo=2000), -10)), -16)
 
 
-def skill_cola_shake_hit(n):  # ice cracking, frost crackle and fizz
-    return finish(mix((0, fab("MagicImpact_Crystal", n + 3, 4, 0.35, 0.2), 0), (0.01, kenney(IMPACT, "impactGlass_light_", n + 1, 5, 0.2), -6),
-                      (0.04, band(scifi("slime", n + 1, 2, 0.3, 0.2), lo=2000), -10)), -15)
-
-
-def skill_desk_fan(n):  # a switch and a motor spinning up with wind
-    return finish(mix((0, rpg(["metalClick"], n, 0.08), 0), (0.05, band(scifi("engineCircular", n, 5, 0.6, 0.3), hi=3000), -4),
-                      (0.1, fab("MagicChant_WindCharge", n, 3, 0.55, 0.3), -6)), -17)
-
-
-def skill_desk_fan_hit(n):  # a gust slamming into a body
-    return finish(mix((0, fab("MagicSpell_FreezingWind", n + 1, 4, 0.35, 0.25), 0), (0, band(kenney(IMPACT, "impactSoft_medium_", n + 4, 5, 0.12), hi=2000), -6)), -16)
-
-
 def skill_stale_takeout(n):  # a soggy box thrown down
     return finish(mix((0, band(kenney(IMPACT, "impactSoft_medium_", n + 1, 5, 0.2), hi=2500), 0), (0.02, scifi("slime", n, 2, 0.45, 0.3), -3),
                       (0.1, band(fab("MagicCast_ThrowToxin", n + 3, 4, 0.4, 0.3), hi=3000), -9)), -16)
-
-
-def skill_stale_takeout_hit(n):  # a wet slap, a squish and drips
-    return finish(mix((0, band(kenney(IMPACT, "impactSoft_heavy_", n + 3, 5, 0.15), hi=2500), 0), (0, fab("MagicCast_Liquid_Gore", n + 1, 6, 0.35, 0.25), -3),
-                      (0.12, band(fab("MagicImpact_Water", n + 4, 5, 0.25, 0.2), lo=1500), -10)), -15)
-
-
-def skill_school_bag(n):  # a heavy bag dropped down and a zip
-    return finish(mix((0, cut(load(f"{RPG}/dropLeather.ogg"), 0.3), 0), (0.02, rpg(BOOK, n, 0.25), -4),
-                      (0.2, band(rpg(["drawKnife1", "drawKnife2", "drawKnife3"], n, 0.25), lo=1500), -9)), -16)
-
-
-def skill_school_bag_hit(n):  # a soft heavy whack and a pencil case rattle
-    return finish(mix((0, band(kenney(IMPACT, "impactSoft_heavy_", n + 4, 5, 0.18), hi=2200), 0), (0.01, rpg(BOOK, n + 1, 0.2), -4),
-                      (0.05, rpg(COINS, n + 1, 0.3), -9)), -15)
-
-
-def skill_flurry_rush(n):  # a string of quick punches with swings
-    return finish(mix((0, rapid(n, 5, 0.085, "medium", -1.0), 0), (0, band(fab("MagicWeapon_Swing", n + 3, 4, 0.4, 0.15), lo=700), -10)), -14)
-
-
-def skill_flurry_rush_hit(n):  # four quick hits landing
-    return finish(mix((0, rapid(n + 1, 4, 0.09, "medium", -1.0), 0), (0, band(kenney(IMPACT, "impactSoft_medium_", n, 5, 0.4), hi=2000), -8)), -14)
-
-
-def skill_cordon_tape(n):  # tape snapped taut, its stretch ringing on
-    return finish(mix((0, rpg(BELT, n, 0.15), 0), (0.01, rpg(["metalLatch"], n, 0.1), -8),
-                      (0.02, band(pitch(rpg(CREAK, n + 2, 0.3), 1.4), lo=800), -8)), -17)
-
-
-def skill_cordon_tape_hit(n):  # a whip crack and a recoil
-    return finish(mix((0, band(rpg(SLICE, n, 0.12), lo=1500), 0), (0, band(punch(n + 1, "medium", 0.08), lo=1500), -3),
-                      (0.05, rpg(BELT, n + 1, 0.15), -6)), -15)
 
 
 # Build UI (the workshop and its offers): short, dry, readable over combat; each told by the object the panel shows.
@@ -599,12 +455,8 @@ def on_frame(make):
     return framed
 
 
-SKILLS = ["pants_down", "crotch_grab", "snark_bolt", "seethe", "bail_out", "elbow", "not_mad", "stare_down",
-          "quick_meeting", "unplug", "triple_combo", "open_mic", "calculus_drop", "flyer_trap", "hose_down",
-          "charged_ram", "brace", "cola_shake", "desk_fan", "stale_takeout", "school_bag", "flurry_rush", "cordon_tape"]
-SKILL_HITS = ["pants_down", "crotch_grab", "snark_bolt", "seethe", "elbow", "quick_meeting", "unplug", "open_mic",
-              "calculus_drop", "flyer_trap", "hose_down", "charged_ram", "cola_shake", "desk_fan", "stale_takeout",
-              "school_bag", "flurry_rush", "cordon_tape"]
+SKILLS = ["brace", "elbow", "snark_bolt", "calculus_drop", "seethe", "hose_down", "cola_shake", "stale_takeout"]
+SKILL_HITS = ["elbow", "snark_bolt", "calculus_drop", "charged_ram"]
 
 
 SOUNDS = {"hit_basic": hit_basic, "hit_finisher": hit_finisher, "hit_electric": hit_electric, "hit_fire": hit_fire,
@@ -624,8 +476,7 @@ SOUNDS = {"hit_basic": hit_basic, "hit_finisher": hit_finisher, "hit_electric": 
 TAKES = 3
 # Peaky sounds the loudness pass could not raise to their mix level without clipping (a click or snap far above the
 # body): a gentle soft limiter lowers the peaks so the playback volume can reach the level (about 4-6 dB).
-DENSE = {"ui_install", "ui_offer_deal", "ui_gain", "ui_final_lock", "skill_crotch_grab", "skill_crotch_grab_hit", "skill_unplug",
-         "skill_flyer_trap", "skill_flyer_trap_hit", "skill_brace", "skill_cola_shake", "skill_desk_fan", "skill_desk_fan_hit", "skill_stale_takeout"}
+DENSE = {"ui_install", "ui_offer_deal", "ui_gain", "ui_final_lock", "skill_brace", "skill_cola_shake", "skill_stale_takeout"}
 
 
 def soft_limit(y, drive=2.5, peak_db=-1.0):

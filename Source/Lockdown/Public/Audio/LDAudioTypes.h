@@ -127,8 +127,30 @@ enum class ELDAudioBus : uint8
     Count UMETA(Hidden)
 };
 
+// The layers a crafted skill's sound is composed of (LDAudioFeel::VoiceOf): its delivery's release and hit, its main
+// element's release over it, and the heavy hit. Keys of the catalog's skill releases and hits; the manifest "voice" key.
+UENUM()
+enum class ELDSkillVoice : uint8
+{
+    None,
+    Self,
+    Unit,
+    Flight,
+    Landing,
+    Fire,
+    Water,
+    Electric,
+    Chill,
+    Rot,
+    Heavy,
+    Count UMETA(Hidden)
+};
+
 namespace LDAudio
 {
+    // Stable technical id (the enum name), e.g. "Flight"; also the manifest and asset-name key. "None" for None.
+    LOCKDOWN_API FString SkillVoiceId(ELDSkillVoice Voice);
+    LOCKDOWN_API bool ParseSkillVoiceId(const FString& Id, ELDSkillVoice& Out);
     inline constexpr int32 BusCount = int32(ELDAudioBus::Count);
     // Stable technical id ("Master", "Music", "Sfx", "UI"); also the manifest "bus" key.
     LOCKDOWN_API FString BusId(ELDAudioBus Bus);

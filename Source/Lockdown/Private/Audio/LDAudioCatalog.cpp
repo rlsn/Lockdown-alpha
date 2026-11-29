@@ -39,6 +39,10 @@ namespace
     constexpr const TCHAR* MusicTrackIds[] = { TEXT("None"), TEXT("Menu"), TEXT("Farm"), TEXT("Escalation") };
     static_assert(UE_ARRAY_COUNT(MusicTrackIds) == int32(ELDMusicTrack::Count), "Every music track needs exactly one stable id.");
 
+    constexpr const TCHAR* SkillVoiceIds[] = { TEXT("None"), TEXT("Self"), TEXT("Unit"), TEXT("Flight"), TEXT("Landing"), TEXT("Fire"),
+        TEXT("Water"), TEXT("Electric"), TEXT("Chill"), TEXT("Rot"), TEXT("Heavy") };
+    static_assert(UE_ARRAY_COUNT(SkillVoiceIds) == int32(ELDSkillVoice::Count), "Every skill voice needs exactly one stable id.");
+
     constexpr const TCHAR* BusIds[] = { TEXT("Master"), TEXT("Music"), TEXT("Sfx"), TEXT("UI") };
     static_assert(UE_ARRAY_COUNT(BusIds) == LDAudio::BusCount, "Every bus needs exactly one stable id.");
 
@@ -90,6 +94,22 @@ bool LDAudio::ParseMusicTrackId(const FString& Id, ELDMusicTrack& Out)
         if (Id.Equals(MusicTrackIds[Index], ESearchCase::CaseSensitive)) { Out = ELDMusicTrack(Index); return true; }
     }
     Out = ELDMusicTrack::None;
+    return false;
+}
+
+FString LDAudio::SkillVoiceId(ELDSkillVoice Voice)
+{
+    const int32 Index = int32(Voice);
+    return Index >= 0 && Index < int32(ELDSkillVoice::Count) ? FString(SkillVoiceIds[Index]) : FString::Printf(TEXT("Voice%d"), Index);
+}
+
+bool LDAudio::ParseSkillVoiceId(const FString& Id, ELDSkillVoice& Out)
+{
+    for (int32 Index = 1; Index < int32(ELDSkillVoice::Count); ++Index)
+    {
+        if (Id.Equals(SkillVoiceIds[Index], ESearchCase::CaseSensitive)) { Out = ELDSkillVoice(Index); return true; }
+    }
+    Out = ELDSkillVoice::None;
     return false;
 }
 
