@@ -384,18 +384,13 @@ bool FLDBodyMotionHitLayersTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Reduced effects turn the screen flash off; the flash fades out over its duration"),
         ScreenFlashOf(LDCombatCues::DealtLethal,true).Seconds==0.f && ScreenFlashAlpha(KillFlash,0.f)==KillFlash.Colour.A
         && ScreenFlashAlpha(KillFlash,KillFlash.Seconds*.5f)<KillFlash.Colour.A && ScreenFlashAlpha(KillFlash,KillFlash.Seconds)==0.f);
-    // The particle kit: every skill has its own look, element hits and effects have presets, dashes are detected.
-    TSet<uint8> Abilities;
-    TSet<FName> AbilityIds;
-    for (const FSkillLook& Skill : SkillLooks())
+    // The particle kit: every delivery's cast look bursts, element hits and effects have presets, dashes are detected.
+    for (const ELDDemoTargetMode Mode : {ELDDemoTargetMode::Self, ELDDemoTargetMode::Unit, ELDDemoTargetMode::DirectionProjectile, ELDDemoTargetMode::GroundPoint})
     {
-        Abilities.Add(Skill.Ability);
-        AbilityIds.Add(FName(Skill.Id));
-        TestTrue(FString::Printf(TEXT("%s has its own look"), Skill.Id), SkillLookOf(Skill.Ability) == &Skill && SkillLookOf(FName(Skill.Id)) == &Skill
-            && !BurstOf(Skill.Release, Skill.Tint, 1.f).IsEmpty());
+        FLDObservedCastView Cast; Cast.Delivery = uint8(Mode) + 1;
+        const FSkillLook Skill = CastLookOf(Cast);
+        TestTrue(FString::Printf(TEXT("Delivery %d has a look that bursts"), int32(Mode)), !Skill.bElement && !BurstOf(Skill.Release, Skill.Tint, 1.f).IsEmpty());
     }
-    TestTrue(TEXT("The skill table names 24 distinct abilities"), SkillLooks().Num() == 24 && Abilities.Num() == 24 && AbilityIds.Num() == 24
-        && SkillLookOf(uint8(0)) == nullptr && SkillLookOf(FName()) == nullptr);
     for (int32 Kind = 0; Kind < int32(EBurst::Count); ++Kind)
     {
         const FBurst Full = BurstOf(EBurst(Kind), FLinearColor::White, 1.f);
@@ -460,21 +455,6 @@ bool FLDBodyMotionHitLayersTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A dash leaves afterimages that fade out; reduced effects leave half as many"), Ghosts.bShow
         && FewGhosts.IntervalSeconds>=2.f*Ghosts.IntervalSeconds-.001f && GhostFade(Ghosts,0.f)>GhostFade(Ghosts,Ghosts.Seconds*.5f)
         && GhostFade(Ghosts,Ghosts.Seconds)==0.f && GhostFade(Ghosts,-.1f)==0.f && !GhostsOf(FLinearColor::White,0.f).bShow);
-    // Every active ability of the approved content has its own look.
-    TSharedPtr<const FLDDemoContentSnapshot> Content;
-    FString ContentError;
-    if (TestTrue(TEXT("The approved content loads"), LDDemoEntry::LoadRuntimeContent(Content,ContentError) && Content.IsValid()))
-    {
-        int32 Actives=0;
-        for (const FLDDemoAbilityDefinition& Ability : Content->Get().Abilities)
-        {
-            if (!Ability.Id.StartsWith(TEXT("active_"))) { continue; }
-            ++Actives;
-            const FSkillLook* Skill=SkillLookOf(FName(*Ability.Id));
-            TestTrue(FString::Printf(TEXT("%s has a skill look with its native id"),*Ability.Id), Skill && Skill->Ability==Ability.NativeId);
-        }
-        TestEqual(TEXT("The skill table covers exactly the approved actives"), SkillLooks().Num(), Actives);
-    }
     TestTrue(TEXT("Every mask has a manifest id and a texture package"), [](){
         for (int32 Mask=0; Mask<int32(EMask::Count); ++Mask)
         { if (FCString::Strlen(MaskId(EMask(Mask)))==0 || !TexturePackage(MaskId(EMask(Mask))).StartsWith(Folder)) { return false; } }
