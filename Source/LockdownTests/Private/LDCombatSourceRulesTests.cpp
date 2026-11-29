@@ -73,6 +73,56 @@ bool FLDCombatSourceTracksTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Skill crafting: the crafted rows of one slot share their cooldown family's track, so changing the slot's delivery keeps
+// the track and its ReadyAtMs; another slot holding the same delivery has a track of its own.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatSourceCraftedTracksTest, "Lockdown.Rules.DemoCombatSources.CraftedSlotTracks",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDCombatSourceCraftedTracksTest::RunTest(const FString& Parameters)
+{
+    using namespace LDCombatSourceRulesTestDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FName QTargeted(TEXT("craft_q_targeted")), QGround(TEXT("craft_q_ground")), WGround(TEXT("craft_w_ground"));
+    TArray<FLDCombatBindingPlan> Out;
+    ELDCombatPrepareError Code = ELDCombatPrepareError::None;
+
+    FLDCombatTrack Q;
+    Q.IssuedCooldownId = FGuid::NewGuid();
+    Q.Kind = ELDCombatSourceKind::Learned;
+    Q.DefinitionId = QTargeted;
+    Q.ReadyAtMs = NowMs + 5000;
+    FLDCombatEntityRecord Record;
+    Record.Tracks.Add(Q);
+    const auto Input = [](std::initializer_list<TPair<FName, ELDCombatEntry>> Rows)
+    {
+        FLDBuildProjectionInput Value;
+        for (const TPair<FName, ELDCombatEntry>& Row : Rows)
+        {
+            FLDLearnedActiveValue Skill;
+            Skill.AbilityId = Row.Key;
+            Skill.Entry = Row.Value;
+            Value.Actives.Add(Skill);
+        }
+        return Value;
+    };
+    TestTrue(TEXT("Q changing its delivery rebinds Q's track and keeps its ReadyAtMs"),
+        Plan(Record, Input({{QGround, ELDCombatEntry::Q}}), *Content, Out, Code) && Out.Num() == 1 && Out[0].bRebind
+        && !Out[0].bNewTrack && Out[0].IssuedCooldownId == Q.IssuedCooldownId && Out[0].ReadyAtMs == NowMs + 5000
+        && Out[0].Source.DefinitionId == QGround);
+    TestTrue(TEXT("The row already on its track binds it without a rebind"),
+        Plan(Record, Input({{QTargeted, ELDCombatEntry::Q}}), *Content, Out, Code) && Out.Num() == 1 && !Out[0].bRebind
+        && Out[0].IssuedCooldownId == Q.IssuedCooldownId);
+    TestTrue(TEXT("The same delivery in W is another slot's skill with a ready track of its own"),
+        Plan(Record, Input({{QGround, ELDCombatEntry::Q}, {WGround, ELDCombatEntry::W}}), *Content, Out, Code) && Out.Num() == 2
+        && Out[0].IssuedCooldownId == Q.IssuedCooldownId && Out[0].bRebind
+        && Out[1].bNewTrack && !Out[1].bRebind && Out[1].ReadyAtMs == 0 && Out[1].IssuedCooldownId != Q.IssuedCooldownId);
+    TestTrue(TEXT("A fixed active never takes a crafted slot's track"),
+        Plan(Record, Input({{Bolt, ELDCombatEntry::Q}}), *Content, Out, Code) && Out.Num() == 1 && Out[0].bNewTrack
+        && !Out[0].bRebind && Out[0].IssuedCooldownId != Q.IssuedCooldownId);
+    return true;
+}
+
 // D19: the innate dash terms come from the approved character; the shared gate refuses a cooling, unaffordable or rooted
 // dash; build changes never plan or rebind the innate track.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatInnateDashTest, "Lockdown.Rules.DemoCombatSources.InnateDash",

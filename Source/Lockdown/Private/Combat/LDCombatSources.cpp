@@ -180,13 +180,20 @@ namespace LDCombatSourcesDetail
     }
 }
 
-// COMBAT_AND_GROWTH sources and cooldowns: each learned definition keeps one track and its end time.
+// COMBAT_AND_GROWTH sources and cooldowns: each learned fixed definition keeps one track and its end time; the crafted rows of
+// one slot share their cooldown family's single track, so changing the slot's delivery keeps its ReadyAtMs.
 bool LDCombatSourceRules::PlanTrackBindings(const FLDCombatEntityRecord& Record, const FLDBuildProjectionInput& Input, int64 NowMs,
     const FLDDemoContentSnapshot& Content, TArray<FLDCombatBindingPlan>& Out, ELDCombatPrepareError& Code, FString& Error)
 {
     Out.Reset();
     Code=ELDCombatPrepareError::None;
     TArray<FGuid> Claimed;
+    const auto CraftedFamily=[&Content](FName Id) -> const FString*
+    {
+        const FLDDemoAbilityDefinition* Ability=nullptr;
+        FString LookupError;
+        return Content.FindAbilityByName(Id,Ability,LookupError) && Ability && Ability->bCrafted ? &Ability->CooldownFamily : nullptr;
+    };
     for (const ELDCombatEntry Slot : LDCombatSourcesDetail::LearnedEntries)
     {
         const FLDLearnedActiveValue* Learned=LDCombatSourcesDetail::FindLearned(Input,Slot);
@@ -195,9 +202,19 @@ bool LDCombatSourceRules::PlanTrackBindings(const FLDCombatEntityRecord& Record,
         Row.Entry=Slot;
         Row.Source.Kind=ELDCombatSourceKind::Learned;
         Row.Source.DefinitionId=Learned->AbilityId;
-        // A relearned definition returns to its original track and end time.
-        if (const FLDCombatTrack* Existing=Record.Tracks.FindByPredicate([Learned](const FLDCombatTrack& Candidate)
-            { return Candidate.Kind==ELDCombatSourceKind::Learned && Candidate.DefinitionId==Learned->AbilityId; }))
+        // A relearned definition returns to its original track and end time; a crafted row takes its family's track.
+        const FLDCombatTrack* Existing=Record.Tracks.FindByPredicate([Learned](const FLDCombatTrack& Candidate)
+            { return Candidate.Kind==ELDCombatSourceKind::Learned && Candidate.DefinitionId==Learned->AbilityId; });
+        if (const FString* Family=Existing ? nullptr : CraftedFamily(Learned->AbilityId))
+        {
+            Existing=Record.Tracks.FindByPredicate([&CraftedFamily,Family](const FLDCombatTrack& Candidate)
+            {
+                const FString* Held=Candidate.Kind==ELDCombatSourceKind::Learned ? CraftedFamily(Candidate.DefinitionId) : nullptr;
+                return Held && *Held==*Family;
+            });
+            Row.bRebind=Existing!=nullptr;
+        }
+        if (Existing)
         {
             Row.IssuedCooldownId=Existing->IssuedCooldownId;
             Row.ReadyAtMs=Existing->ReadyAtMs;
@@ -815,7 +832,7 @@ void ALDCombatDirector::ApplyBuildChange(FLDPreparedCombatProjection&& Prepared,
         bValid=Row.Source.Kind==ELDCombatSourceKind::Learned && Row.IssuedCooldownId.IsValid()
             && !PlannedIds.Contains(Row.IssuedCooldownId)
             && (Row.bNewTrack ? Existing==nullptr
-                : Existing && Existing->Kind==Row.Source.Kind && Existing->DefinitionId==Row.Source.DefinitionId);
+                : Existing && Existing->Kind==Row.Source.Kind && (Row.bRebind || Existing->DefinitionId==Row.Source.DefinitionId));
         PlannedIds.Add(Row.IssuedCooldownId);
     }
     FLDBasicTiming Timing;
@@ -865,6 +882,8 @@ void ALDCombatDirector::ApplyBuildChange(FLDPreparedCombatProjection&& Prepared,
             Track->Kind=Row.Source.Kind;
             Track->DefinitionId=Row.Source.DefinitionId;
         }
+        // A crafted slot's new delivery takes over its family's track, ReadyAtMs and all.
+        if (Row.bRebind) { Track->DefinitionId=Row.Source.DefinitionId; }
         // A relearned definition keeps the absolute ReadyAt: a source change never washes or extends cooldown debt.
     }
     ++Record->SourceRevision;
