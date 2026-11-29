@@ -57,6 +57,9 @@ BROAD_MASK = B.mask(BROAD)
 # ---- candidate opening pools ----
 WORKS_GATES = ["active_desk_fan", "active_flyer_trap", "active_cordon_tape"]
 OPEN18 = B.OPENING + WORKS_GATES
+HEDGEHOG_GATES = ["active_stare_down", "active_brace", "active_unplug"]  # S15 S16 S05 (A10-A11 §11.9)
+OPEN21 = OPEN18 + HEDGEHOG_GATES
+OPEN24 = list(B.ABIL)
 FAMILY = {  # BUILD_INTEGRATION SKILL_CLASS (handler families)
     "fist": ["active_bail_out", "active_triple_combo"],
     "strike": ["active_elbow", "active_pants_down", "active_snark_bolt", "active_seethe", "active_calculus_drop",
@@ -179,6 +182,10 @@ class Player(B.Player):
             return list(self.rng.choices(sets, probs)[0])
         if o == "uniform18":
             return self.rng.sample(OPEN18, 3)
+        if o == "uniform21":
+            return self.rng.sample(OPEN21, 3)
+        if o == "uniform24":
+            return self.rng.sample(OPEN24, 3)
         if o == "family":
             fams = self.rng.sample(list(FAMILY), 3)
             return [self.rng.choice(FAMILY[f]) for f in fams]
@@ -219,7 +226,11 @@ class Player(B.Player):
         if key is not None:
             p = pool(r, v, acts, floor, self.rests, key=key)
             if len(p) >= size:
-                return B.draw(self.rng, p, size)
+                keyed = size - 1 if "steer2" in r.agency else size
+                head = B.draw(self.rng, p, keyed)
+                if keyed < size:
+                    head += draw_from(self.rng, pool(r, v, acts, floor, self.rests), size - keyed, head)
+                return head
         subset = None
         if r.track == "split":
             subset = QC_SET
@@ -271,7 +282,7 @@ class Player(B.Player):
                 self.points_spent += 1
             else:
                 break
-            opts = self.draw_offer(source, self.steer_key() if "steer" in self.r.agency else None)
+            opts = self.draw_offer(source, self.steer_key() if any(a.startswith("steer") for a in self.r.agency) else None)
             self.see(opts)
             hits = [i for i in opts if need[i]]
         if hits:
@@ -313,9 +324,9 @@ class Player(B.Player):
             key = self.steer_key()
             if key is not None:
                 self._take(self.draw_offer("x5", key))
-        if self.r.pivot == "tradein":
+        if self.r.pivot in ("tradein", "tradein1"):
             spare = [i for i in list(self.owned.elements()) if i not in set(self.core())]
-            for _ in range(min(2, len(spare) // 2)):
+            for _ in range(min(1 if self.r.pivot == "tradein1" else 2, len(spare) // 2)):
                 key = self.steer_key()
                 if key is None:
                     break
@@ -456,6 +467,10 @@ PACKAGES = {
     "K1 minimal": dict(opening="uniform18", vocab="skill_stat", rarity="pity", agency=("pin",)),
     "K2 guided": dict(opening="family", vocab="focus", track="q_slot", rarity="pity", pivot="rest_offer"),
     "K3 agency": dict(opening="uniform18", vocab="skill", rarity="showcase", agency=("steer", "paid"), pivot="tradein"),
+    "K4' no trade-in": dict(opening="uniform18", vocab="focus", track="q_slot", rarity="pity", agency=("steer",)),
+    "K4'' steer2 + trade-in x1": dict(opening="uniform18", vocab="focus", track="q_slot", rarity="pity", agency=("steer2",),
+                                       pivot="tradein1"),
+    "K5 recommended": dict(opening="uniform24", vocab="focus", track="q_slot", rarity="pity", agency=("steer",)),
     "K4 recommended": dict(opening="uniform18", vocab="focus", track="q_slot", rarity="pity", agency=("steer",), pivot="tradein"),
 }
 

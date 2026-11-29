@@ -1,0 +1,167 @@
+{
+ "baseline": {
+  "half_F1": 0.211,
+  "half": 0.537,
+  "full": 0.057,
+  "pivot": 0.284,
+  "jac": 0.151,
+  "noncore_overlap": 0.073,
+  "noncore_held": 5.5,
+  "spell_engine": 0.627,
+  "median_arch": 0.627,
+  "max_over_median": 1.28,
+  "drift_entropy": 5.95,
+  "low_leader": [
+   0.501,
+   0.722
+  ]
+ },
+ "K4' no trade-in": {
+  "half_F1": 0.556,
+  "half": 0.752,
+  "full": 0.442,
+  "pivot": 0.552,
+  "jac": 0.356,
+  "noncore_overlap": 0.063,
+  "noncore_held": 3.37,
+  "spell_engine": 0.963,
+  "median_arch": 0.81,
+  "max_over_median": 1.23,
+  "drift_entropy": 5.95,
+  "low_leader": [
+   0.737,
+   0.845
+  ]
+ },
+ "K4'' steer2 + trade-in x1": {
+  "half_F1": 0.551,
+  "half": 0.757,
+  "full": 0.407,
+  "pivot": 0.573,
+  "jac": 0.442,
+  "noncore_overlap": 0.041,
+  "noncore_held": 1.81,
+  "spell_engine": 0.96,
+  "median_arch": 0.83,
+  "max_over_median": 1.19,
+  "drift_entropy": 5.95,
+  "low_leader": [
+   0.741,
+   0.851
+  ]
+ },
+ "K4 recommended": {
+  "half_F1": 0.584,
+  "half": 0.764,
+  "full": 0.505,
+  "pivot": 0.608,
+  "jac": 0.47,
+  "noncore_overlap": 0.038,
+  "noncore_held": 1.94,
+  "spell_engine": 0.993,
+  "median_arch": 0.823,
+  "max_over_median": 1.21,
+  "drift_entropy": 5.95,
+  "low_leader": [
+   0.751,
+   0.851
+  ]
+ },
+ "K5 recommended": {
+  "low_L6": {
+   "half_by_F1": 0.566,
+   "half_by_F2": 0.723,
+   "half_final": 0.751,
+   "full_final": 0.411,
+   "points": 0.611,
+   "p_opening_shows_works": 0.535,
+   "same_archetype_jaccard": 0.454,
+   "by_archetype_half_final": {
+    "gatling": 0.54,
+    "mallet": 0.647,
+    "spell_engine": 0.967,
+    "spellblade": 0.937,
+    "control_chain": 0.767,
+    "artillery": 0.337,
+    "billiards": 0.843,
+    "dash": 0.777,
+    "shield": 0.813,
+    "hedgehog": 0.627,
+    "blood": 1.0,
+    "turf": 0.953,
+    "reaper": 0.553
+   },
+   "pivot_R1_half_final": 0.533,
+   "drift_jaccard": 0.055,
+   "drift_entropy_bits": 5.93,
+   "drift_hold_rare_plus": 0.695,
+   "drift_hold_legend": 0.098,
+   "drift_q_cards_held": 2.7,
+   "vocab_boosted_share_end": 0.788
+  },
+  "native_L8": {
+   "half_by_F1": 0.566,
+   "half_by_F2": 0.736,
+   "half_final": 0.752,
+   "full_final": 0.449,
+   "points": 0.567,
+   "p_opening_shows_works": 0.535,
+   "same_archetype_jaccard": 0.356,
+   "by_archetype_half_final": {
+    "gatling": 0.553,
+    "mallet": 0.647,
+    "spell_engine": 0.933,
+    "spellblade": 0.967,
+    "control_chain": 0.78,
+    "artillery": 0.327,
+    "billiards": 0.843,
+    "dash": 0.777,
+    "shield": 0.813,
+    "hedgehog": 0.627,
+    "blood": 1.0,
+    "turf": 0.953,
+    "reaper": 0.553
+   },
+   "pivot_R1_half_final": 0.562,
+   "drift_jaccard": 0.072,
+   "drift_entropy_bits": 5.94,
+   "drift_hold_rare_plus": 0.847,
+   "drift_hold_legend": 0.139,
+   "drift_q_cards_held": 3.79,
+   "vocab_boosted_share_end": 0.808,
+   "noncore_overlap": 0.055,
+   "noncore_held": 3.36
+  },
+  "leader_L15": {
+   "half_by_F1": 0.677,
+   "half_by_F2": 0.814,
+   "half_final": 0.843,
+   "full_final": 0.577,
+   "points": 0.458,
+   "p_opening_shows_works": 0.535,
+   "same_archetype_jaccard": 0.263,
+   "by_archetype_half_final": {
+    "gatling": 0.717,
+    "mallet": 0.757,
+    "spell_engine": 0.983,
+    "spellblade": 0.983,
+    "control_chain": 0.887,
+    "artillery": 0.61,
+    "billiards": 0.903,
+    "dash": 0.877,
+    "shield": 0.903,
+    "hedgehog": 0.693,
+    "blood": 1.0,
+    "turf": 0.973,
+    "reaper": 0.673
+   },
+   "pivot_R1_half_final": 0.631,
+   "drift_jaccard": 0.132,
+   "drift_entropy_bits": 5.99,
+   "drift_hold_rare_plus": 1.0,
+   "drift_hold_legend": 1.0,
+   "drift_q_cards_held": 7.54,
+   "vocab_boosted_share_end": 0.82
+  }
+ }
+}
