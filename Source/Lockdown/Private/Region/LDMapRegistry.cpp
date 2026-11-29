@@ -195,17 +195,30 @@ bool Ground(UWorld& World, const FLDDemoWorldGeometry& Geometry, const LDDemoWor
     const double Lift = Radius * (1.0 / MinSupportNormalZ - 1.0);
     const double Gap = UCharacterMovementComponent::MAX_FLOOR_DIST + UE_KINDA_SMALL_NUMBER;
     FHitResult Hit;
-    const FVector SweepTop = Foot + FVector(0, 0, Height + Lift + Gap);
-    const FVector SweepBottom = Foot + FVector(0, 0, Height - Gap);
-    const bool HitFloor = Terrain.SweepScene(SweepTop, SweepBottom, Capsule, Hit);
-    if (HitFloor && (Hit.bStartPenetrating || Hit.ImpactNormal.Z < MinSupportNormalZ - 1e-4))
+    const FVector Centre = Foot + FVector(0, 0, Height);
+    const FVector SweepTop = Centre + FVector(0, 0, Lift + Gap);
+    const FVector SweepBottom = Centre - FVector(0, 0, Gap);
+    const auto IsWalkable = [MinSupportNormalZ](const FHitResult& Contact)
     {
-        // The search starts above the standing capsule. A lamp arm or a branch in that extra headroom must not
-        // hide the pavement below it. The exact standing pose is still checked against all solid props.
+        return !Contact.bStartPenetrating && Contact.ImpactNormal.Z >= MinSupportNormalZ - 1e-4;
+    };
+    const auto IsRegistered = [&Floors](const FHitResult& Contact)
+    {
+        return Floors.ContainsByPredicate([&Contact](const FGroundFloor& Floor) { return Floor.Component.Get() == Contact.GetComponent(); });
+    };
+    const auto FindExactSupport = [&](FHitResult& Contact)
+    {
+        // At the real pose, keep every solid in the query, including meshes inferred as terrain.
+        return Terrain.SweepScene(Centre, SweepBottom, Capsule, Contact) && IsWalkable(Contact) && IsRegistered(Contact);
+    };
+    const bool HitFloor = Terrain.SweepScene(SweepTop, SweepBottom, Capsule, Hit);
+    bool bExactSupport = false;
+    if (HitFloor && !IsWalkable(Hit))
+    {
         FHitResult FloorHit;
-        if (LDNativeGround::Sweep(World, FloorHit, SweepTop, SweepBottom, Capsule, FloorQuery)
-            && !FloorHit.bStartPenetrating && FloorHit.ImpactNormal.Z >= MinSupportNormalZ - 1e-4
-            && Floors.ContainsByPredicate([&FloorHit](const FGroundFloor& Floor) { return Floor.Component.Get() == FloorHit.GetComponent(); }))
+        bExactSupport = FindExactSupport(FloorHit);
+        if (bExactSupport || (LDNativeGround::Sweep(World, FloorHit, SweepTop, SweepBottom, Capsule, FloorQuery)
+            && IsWalkable(FloorHit) && IsRegistered(FloorHit)))
         {
             Hit = FloorHit;
         }
@@ -216,32 +229,37 @@ bool Ground(UWorld& World, const FLDDemoWorldGeometry& Geometry, const LDDemoWor
             *Foot.ToString(), *GetNameSafe(Hit.GetActor()));
         return Reject(ELDWorldQueryFailure::Blocked, *Detail, Failure, Error);
     }
-    if (!HitFloor || Hit.bStartPenetrating || Hit.ImpactNormal.Z < MinSupportNormalZ - 1e-4)
+    if (!HitFloor || !IsWalkable(Hit))
     {
         const FString Detail = FString::Printf(TEXT("NotGrounded: no walkable local native support; foot=%s hit=%d penetrating=%d normalZ=%.6f hitActor=%s. No downward fallback."),
             *Foot.ToString(), HitFloor, Hit.bStartPenetrating, Hit.ImpactNormal.Z, *GetNameSafe(Hit.GetActor()));
         return Reject(ELDWorldQueryFailure::NotGrounded, *Detail, Failure, Error);
     }
     UPrimitiveComponent* Support = Hit.GetComponent();
-    if (!Floors.ContainsByPredicate([Support](const FGroundFloor& Floor) { return Floor.Component.Get() == Support; }))
+    if (!IsRegistered(Hit))
     {
         return Reject(ELDWorldQueryFailure::WrongSurface, TEXT("WrongSurface: the physical support differs from the supplied surface."), Failure, Error);
     }
-    if (LDNativeGround::Overlaps(World, Foot + FVector(0, 0, Height), Capsule, Query))
+    if (LDNativeGround::Overlaps(World, Centre, Capsule, Query))
     {
         return Reject(ELDWorldQueryFailure::Blocked, TEXT("Blocked: native capsule intersects static geometry."), Failure, Error);
     }
-    const FVector Center = Foot + FVector(0, 0, Height + Step);
+    const FVector RaisedCentre = Centre + FVector(0, 0, Step);
     const FVector Extent(Radius, Radius, Height);
-    const FBox CapsuleBounds(Center - Extent, Center + Extent);
+    const FBox CapsuleBounds(Centre - Extent, RaisedCentre + Extent);
     for (const FGroundFloor& Piece : Floors)
     {
-        UPrimitiveComponent* Floor = Piece.Component.Get();
-        if (Floor && Floor != Support && (!bPrefilter || Piece.Bounds.Intersect(CapsuleBounds))
-            && Floor->OverlapComponent(Center, FQuat::Identity, Capsule))
+        const auto* Floor = Piece.Component.Get();
+        if (!Floor || Floor == Support || (bPrefilter && !Piece.Bounds.Intersect(CapsuleBounds))) { continue; }
+        if (!bExactSupport)
         {
-            return Reject(ELDWorldQueryFailure::Blocked, TEXT("Blocked: native capsule meets a cliff or higher terrain."), Failure, Error);
+            if (!Floor->OverlapComponent(RaisedCentre, FQuat::Identity, Capsule)) { continue; }
+            FHitResult FloorHit;
+            bExactSupport = FindExactSupport(FloorHit) && FloorHit.GetComponent() == Support;
         }
+        // The extra space used to find a ramp is not required when the whole capsule can already stand here.
+        if (bExactSupport && !Floor->OverlapComponent(Centre, FQuat::Identity, Capsule)) { continue; }
+        return Reject(ELDWorldQueryFailure::Blocked, TEXT("Blocked: native capsule meets a cliff or higher terrain."), Failure, Error);
     }
     FLDLegalGround Candidate;
     Candidate.World = Revision;
@@ -249,10 +267,10 @@ bool Ground(UWorld& World, const FLDDemoWorldGeometry& Geometry, const LDDemoWor
     // The sweep proved support at this foot. A world-height ray would instead select an overhead mesh
     // (for example the flag at capture), giving navigation an endpoint on its roof rather than this floor.
     FHitResult CentreHit;
-    const FVector Top = Foot + FVector(0, 0, Lift + Gap);
+    const FVector Top = Foot + FVector(0, 0, bExactSupport ? 0. : Lift + Gap);
     const FVector Bottom = Foot - FVector(0, 0, Gap);
     const double SurfaceZ = Terrain.TraceScene(Top, Bottom, CentreHit)
-        && CentreHit.ImpactNormal.Z >= MinSupportNormalZ - 1e-4
+        && IsWalkable(CentreHit) && IsRegistered(CentreHit)
         ? CentreHit.ImpactPoint.Z
         : Hit.ImpactPoint.Z - (Hit.ImpactNormal.X * (Foot.X - Hit.ImpactPoint.X)
             + Hit.ImpactNormal.Y * (Foot.Y - Hit.ImpactPoint.Y)) / Hit.ImpactNormal.Z;
@@ -1054,7 +1072,8 @@ bool ULDMapRegistry::QueryCompletePath(const FLDWorldRevision& Expected, const F
             *GetNameSafe(Hit.GetActor()),*Hit.ImpactNormal.ToString(),Hit.bStartPenetrating); }
         return bClear;
     };
-    if (Candidate.StartProjectionCm.SizeSquared2D() > UE_KINDA_SMALL_NUMBER)
+    if (Candidate.StartProjectionCm.SizeSquared2D() > UE_KINDA_SMALL_NUMBER
+        || FMath::Abs(Candidate.StartProjectionCm.Z) > StepHeight)
     {
         if (ConnectEndpoint(CurrentFrom,Candidate.Points[0]))
         { Candidate.Points.Insert(CurrentFrom.SurfaceCm,0); }
@@ -1065,7 +1084,8 @@ bool ULDMapRegistry::QueryCompletePath(const FLDWorldRevision& Expected, const F
         return Reject(ELDWorldQueryFailure::Unreachable, *Detail, Failure, Error);
         }
     }
-    if (Candidate.EndProjectionCm.SizeSquared2D() > UE_KINDA_SMALL_NUMBER)
+    if (Candidate.EndProjectionCm.SizeSquared2D() > UE_KINDA_SMALL_NUMBER
+        || FMath::Abs(Candidate.EndProjectionCm.Z) > StepHeight)
     {
         if (ConnectEndpoint(CurrentTo,Candidate.Points.Last()))
         { Candidate.Points.Add(CurrentTo.SurfaceCm); }

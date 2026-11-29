@@ -17,6 +17,13 @@
 
 namespace LDPathSteering
 {
+    static bool TraceLocalFloor(const ULDMapRegistry& Registry, const FVector& Foot, double Step, FHitResult& Hit)
+    {
+        // A bypass follows the character's current layer, even under a bridge, canopy, or roof.
+        const FVector Rise(0., 0., Step);
+        return Registry.TraceGround(Foot + Rise, Foot - Rise, Hit);
+    }
+
     void HaltLocomotion(ACharacter* Body)
     {
         if (!Body) { return; }
@@ -136,9 +143,8 @@ namespace LDPathSteering
             for (int32 Step = 1; Step <= Steps; ++Step)
             {
                 const FVector Location = FMath::Lerp(Start, End, double(Step) / Steps);
-                FVector Ground;
-                if (!Registry->ResolveWalkableGround(FVector2D(Location), Ground, nullptr, false)
-                    || FMath::Abs(Ground.Z - Foot.Z) > Move->MaxStepHeight) { return false; }
+                FHitResult Support;
+                if (!TraceLocalFloor(*Registry, Location, Move->MaxStepHeight, Support)) { return false; }
             }
             return true;
         };
@@ -173,7 +179,10 @@ namespace LDPathSteering
         const auto* Support = Floor.GetComponent();
         if (!Support || !LDNativeGround::IsSupport(*Support)) { return false; }
 
-        const UWorld& World = *Body.GetWorld();
+        UWorld& World = *Body.GetWorld();
+        auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(&World);
+        const auto* Data = Nav ? Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+        if (!Data) { return false; }
         const FVector Foot = Body.GetNavAgentLocation();
         const FVector Centre = Body.GetActorLocation();
         const FCollisionShape Shape = Capsule->GetCollisionShape();
@@ -205,13 +214,14 @@ namespace LDPathSteering
                 FHitResult Hit;
                 if (LDNativeGround::Sweep(World, Hit, SweepStart, Across, Shape, Query)) { continue; }
 
-                FVector Ground;
+                FHitResult Ground;
                 FLDLegalGround Landing;
                 ELDWorldQueryFailure Failure;
                 FString Error;
-                if (!Registry.ResolveWalkableGround(FVector2D(Across), Ground, nullptr, false)
-                    || FMath::Abs(Ground.Z - Foot.Z) > Move->MaxStepHeight
-                    || !Registry.QueryGround(Registry.Revision(), Ground, Shape, Surface, Landing, Failure, Error)) { continue; }
+                FVector OnMesh;
+                if (!TraceLocalFloor(Registry, Foot + Offset, Move->MaxStepHeight, Ground)
+                    || !VerticalNavPoint(*Data, Ground.ImpactPoint, Move->MaxStepHeight, OnMesh)
+                    || !Registry.QueryGround(Registry.Revision(), Ground.ImpactPoint, Shape, Surface, Landing, Failure, Error)) { continue; }
                 const FVector Standing = LDSpawnPlacement::StandingOrigin(Landing);
                 if (Standing.Z > Across.Z + UCharacterMovementComponent::MAX_FLOOR_DIST
                     || LDNativeGround::Sweep(World, Hit, Across, Standing, Shape, Query)) { continue; }
@@ -222,8 +232,7 @@ namespace LDPathSteering
                 for (int32 Sample = 0; Sample < Samples; ++Sample)
                 {
                     const FVector XY = Foot + Offset * (double(Sample) / Samples);
-                    if (!Registry.ResolveWalkableGround(FVector2D(XY), Ground, nullptr, false)
-                        || FMath::Abs(Ground.Z - Foot.Z) > Move->MaxStepHeight)
+                    if (!TraceLocalFloor(Registry, XY, Move->MaxStepHeight, Ground))
                     { bContinuousGround = false; break; }
                 }
                 if (!bContinuousGround) { continue; }
@@ -365,39 +374,23 @@ namespace LDPathSteering
         auto* Nav=World?FNavigationSystem::GetCurrent<UNavigationSystemV1>(World):nullptr;
         const ANavigationData* Data=Nav?Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate):nullptr;
         const double Reach=Capsule.GetCapsuleRadius()*2.;
-        const double VerticalExtent=FMath::Max<double>(Capsule.GetCapsuleHalfHeight(),
-            Registry.WalkableVerticalSpanCm()+Capsule.GetCapsuleHalfHeight());
         const double StepHeight=GetDefault<ALDCharacter>()->GetCharacterMovement()->MaxStepHeight;
-        FVector Vertical;
-        if (Data && VerticalNavPoint(*Data,BodyGround.SurfaceCm,StepHeight,Vertical))
-        {
-            Out=BodyGround;Failure=ELDWorldQueryFailure::None;Error.Reset();return true;
-        }
-        // B01: the body's own layer first; the tall box finds a mesh only when this layer has none within reach.
-        FNavLocation OnMesh;
-        FVector Layer;
-        if (Data && SameLayerNavPoint(*Data,BodyGround.SurfaceCm,Reach,StepHeight,Layer)) { OnMesh.Location=Layer; }
-        else if (!Data || !Nav->ProjectPointToNavigation(BodyGround.SurfaceCm,OnMesh,FVector(Reach,Reach,VerticalExtent),Data))
+        FVector NavPoint;
+        FHitResult Support;
+        if (!Data || VerticalNavPoint(*Data,BodyGround.SurfaceCm,StepHeight,NavPoint)
+            || !SameLayerNavPoint(*Data,BodyGround.SurfaceCm,Reach,StepHeight,NavPoint)
+            || !TraceLocalFloor(Registry,NavPoint,StepHeight,Support))
         {
             Out=BodyGround;
             Failure=ELDWorldQueryFailure::None;
             Error.Reset();
             return true;
         }
-        if (FVector::DistSquared2D(OnMesh.Location,BodyGround.SurfaceCm)<=UE_KINDA_SMALL_NUMBER
-            || FVector::DistSquared2D(OnMesh.Location,BodyGround.SurfaceCm)>FMath::Square(Reach))
-        {
-            Out=BodyGround;
-            Failure=ELDWorldQueryFailure::None;
-            Error.Reset();
-            return true;
-        }
-        // Only the planar start moves: same support id, the terrain's height there, and it must itself be legal ground.
+        // Use the support next to this body on the selected navigation layer.
         FLDLegalGround Snapped;
         ELDWorldQueryFailure SnapFailure=ELDWorldQueryFailure::None;
         FString SnapError;
-        if (Registry.QueryGround(Registry.Revision(),TerrainFoot(Registry,OnMesh.Location.X,OnMesh.Location.Y),
-            Capsule,BodyGround.SurfaceId,Snapped,SnapFailure,SnapError))
+        if (Registry.QueryGround(Registry.Revision(),Support.ImpactPoint,Capsule,BodyGround.SurfaceId,Snapped,SnapFailure,SnapError))
         {
             Out=Snapped;
             Failure=ELDWorldQueryFailure::None;
@@ -457,21 +450,24 @@ namespace LDPathSteering
             Error=TEXT("MissingNavigation: no navigation data to project the destination onto.");
             return false;
         }
-        // Search at the walkable floor height under the click, across the whole surface, for the nearest navmesh point to
-        // the clicked XY (a wall, a building, a tree or a spot too close to an obstacle or border).
-        const FVector Flat=TerrainFoot(Registry,Clicked.X,Clicked.Y);
+        // A blocked ground click stays on that walkable layer. The world-high trace only resolves requests
+        // that contain no nearby floor, such as a click on the face of a building.
+        const double StepHeight=GetDefault<ALDCharacter>()->GetCharacterMovement()->MaxStepHeight;
+        FHitResult ClickFloor;
+        const bool bClickedFloor = TraceLocalFloor(Registry,Clicked,StepHeight,ClickFloor);
+        const FVector Flat = bClickedFloor ? ClickFloor.ImpactPoint : TerrainFoot(Registry,Clicked.X,Clicked.Y);
         const double Reach=FMath::Max(Max.X-Min.X,Max.Y-Min.Y);
-        const double VerticalExtent=FMath::Max<double>(Capsule.GetCapsuleHalfHeight(),
-            Registry.WalkableVerticalSpanCm()+Capsule.GetCapsuleHalfHeight());
         FNavLocation OnMesh;
-        if (!NearestNavPoint(*Nav,*Data,Flat,Reach,VerticalExtent,OnMesh))
+        if (!NearestNavPoint(*Nav,*Data,Flat,Reach,StepHeight,OnMesh))
         {
             Failure=ELDWorldQueryFailure::Unreachable;
             Error=TEXT("Unreachable: no navmesh point near the clicked destination.");
             return false;
         }
 
-        FPathFindingQuery ReachableQuery(&Registry,*Data,From.SurfaceCm,OnMesh.Location);
+        FVector NavFrom = From.SurfaceCm;
+        VerticalNavPoint(*Data,From.SurfaceCm,StepHeight,NavFrom);
+        FPathFindingQuery ReachableQuery(&Registry,*Data,NavFrom,OnMesh.Location);
         ReachableQuery.SetAllowPartialPaths(true);
         const FPathFindingResult Reachable=Nav->FindPathSync(Data->GetConfig(),ReachableQuery);
         if ((!Reachable.IsSuccessful() && !Reachable.IsPartial()) || !Reachable.Path.IsValid()
@@ -493,46 +489,25 @@ namespace LDPathSteering
         }
         else { Candidates.Add(OnMesh.Location); }
 
-        const auto TryCandidate=[&](const FVector& TargetXY)->bool
+        const auto TryCandidate = [&](const FVector& Target) -> bool
         {
             TRACE_CPUPROFILER_EVENT_SCOPE(LDProjectGoalCandidate);
-            FNavLocation Candidate;
-            if (!Nav->ProjectPointToNavigation(TerrainFoot(Registry,TargetXY.X,TargetXY.Y),Candidate,
-                FVector(4.,4.,VerticalExtent),Data))
+            FVector NavPoint;
+            FHitResult Ground;
+            if (!SameLayerNavPoint(*Data,Target,4.,StepHeight,NavPoint)
+                || !TraceLocalFloor(Registry,NavPoint,StepHeight,Ground)
+                || !Registry.QueryGround(Registry.Revision(),Ground.ImpactPoint,Capsule,SurfaceId,Out,Failure,Error))
             {
                 return false;
             }
-            if (!Registry.QueryGround(Registry.Revision(),TerrainFoot(Registry,Candidate.Location.X,Candidate.Location.Y),
-                Capsule,SurfaceId,Out,Failure,Error))
-            {
-                return false;
-            }
-            FLDCompletePath CandidatePath;
-            if (!Registry.QueryCompletePath(Registry.Revision(),From,Out,Capsule,CandidatePath,Failure,Error))
-            {
-                return false;
-            }
-            OutPath=MoveTemp(CandidatePath);
-            Failure=ELDWorldQueryFailure::None;
-            Error.Reset();
-            return true;
+            return Registry.QueryCompletePath(Registry.Revision(),From,Out,Capsule,OutPath,Failure,Error);
         };
 
         // A partial path is confined to the start's connected navmesh. Try its closest points to the click first;
         // each candidate must still pass the same legal-ground and complete-route checks as an ordinary destination.
         for (const FVector& Base : Candidates)
         {
-            if (Registry.QueryGround(Registry.Revision(),TerrainFoot(Registry,Base.X,Base.Y),Capsule,SurfaceId,Out,Failure,Error))
-            {
-                FLDCompletePath DirectPath;
-                if (Registry.QueryCompletePath(Registry.Revision(),From,Out,Capsule,DirectPath,Failure,Error))
-                {
-                    OutPath=MoveTemp(DirectPath);
-                    Failure=ELDWorldQueryFailure::None;
-                    Error.Reset();
-                    return true;
-                }
-            }
+            if (TryCandidate(Base)) { return true; }
             const FVector Inward=(Base-Flat).GetSafeNormal2D();
             if (!Inward.IsNearlyZero())
             {

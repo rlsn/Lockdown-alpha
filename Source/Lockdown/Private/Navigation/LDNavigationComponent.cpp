@@ -238,10 +238,13 @@ bool ULDNavigationComponent::PlanFromBody(const FVector& Goal, FName Surface, LD
     FLDLegalGround Start;
     FCollisionShape Capsule;
     bStartKnown = QueryBodyGround(Start, Capsule, Failure, Error);
-    if (bStartKnown)
-    { return LDPathSteering::PlanRoute(*Registry, Start, Goal, Surface, GoalKind, Capsule, Path, To, Failure, Error); }
+    if (bStartKnown && LDPathSteering::PlanRoute(*Registry, Start, Goal, Surface, GoalKind, Capsule, Path, To, Failure, Error))
+    { return true; }
+    // A real standing pose can still be outside Recast's usable margin. The nearest projection may
+    // point into the obstruction, so try a swept walk from the body to a genuinely usable start.
     if (Failure != ELDWorldQueryFailure::WrongSurface && Failure != ELDWorldQueryFailure::Blocked
-        && Failure != ELDWorldQueryFailure::NotGrounded) { return false; }
+        && Failure != ELDWorldQueryFailure::NotGrounded && Failure != ELDWorldQueryFailure::Unreachable
+        && Failure != ELDWorldQueryFailure::IncompletePath) { return false; }
 
     const auto* PC = Controller();
     const auto* Body = PC ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;

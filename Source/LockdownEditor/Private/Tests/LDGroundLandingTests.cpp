@@ -80,16 +80,21 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
         ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
         if (!TestTrue(TEXT("The canopy fixture starts on legal ground"),
             Registry->QueryGround(Registry->Revision(), Requested, Capsule, Surface, Standing, Failure, Error))) { return false; }
-        const FVector Roof = Standing.FootCm + FVector(0, 0, Capsule.GetCapsuleHalfHeight() * 2. + 10.);
-        auto* Canopy = SpawnBlock(Roof, FVector(55, 55, 4))->GetOwner();
+        const FVector StandingFoot = LDSpawnPlacement::StandingOrigin(Standing) - FVector(0, 0, Capsule.GetCapsuleHalfHeight());
+        const FVector Roof = StandingFoot + FVector(0, 0, Capsule.GetCapsuleHalfHeight() * 2. + 10.);
+        auto* CanopyPart = SpawnBlock(Roof, FVector(55, 55, 4));
+        auto* Canopy = CanopyPart->GetOwner();
+        // A slope or another face of one component can qualify the whole component as terrain.
+        Canopy->Tags.Add(TEXT("LDDemoTerrain"));
         ON_SCOPE_EXIT { Canopy->Destroy(); };
         if (!TestTrue(TEXT("The canopy fixture binds"), Registry->Rebuild(Error))) { return false; }
+        TestTrue(TEXT("The overhead fixture belongs to the admitted terrain set"), Registry->IsTerrainFloor(CanopyPart));
         FLDLegalGround UnderCanopy;
-        TestTrue(TEXT("A lamp arm in the raised support sweep does not prevent a legal standing capsule from moving"),
-            Registry->QueryGround(Registry->Revision(), Standing.FootCm, Capsule, Surface, UnderCanopy, Failure, Error));
+        TestTrue(TEXT("An admitted overhead component cannot block a clear standing pose"),
+            Registry->QueryGround(Registry->Revision(), StandingFoot, Capsule, Surface, UnderCanopy, Failure, Error));
         Canopy->SetActorLocation(Roof - FVector(0, 0, 18));
         TestFalse(TEXT("A lamp arm in the actual standing capsule still blocks that destination"),
-            Registry->QueryGround(Registry->Revision(), Standing.FootCm, Capsule, Surface, UnderCanopy, Failure, Error));
+            Registry->QueryGround(Registry->Revision(), StandingFoot, Capsule, Surface, UnderCanopy, Failure, Error));
     }
     {
         FLDLegalGround Start;
