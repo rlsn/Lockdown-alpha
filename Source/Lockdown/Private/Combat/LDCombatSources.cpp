@@ -284,8 +284,9 @@ bool LDCombatSourceRules::InnateDashTerms(const FLDDemoContentSnapshot& Content,
     Error.Reset();
     return true;
 }
-int32 LDCombatSourceRules::SkillCharges(const FLDDemoAbilityValues& Values, int32 DoubleStallCopies)
+int32 LDCombatSourceRules::SkillCharges(const FLDDemoAbilityValues& Values, int32 DoubleStallCopies, bool bCrafted)
 {
+    if (bCrafted) { return 1; }
     for (const FLDDemoEffectDefinition& Effect : Values.Effects)
     {
         if (Effect.GetOp()==ELDDemoEffectOp::Bag) { return FMath::Max(Effect.Count,1)+FMath::Max(DoubleStallCopies,0); }
@@ -651,7 +652,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     {
         FString ChargeError;
         int32 Charges=1;
-        if (!SkillChargesOf(*Body,*Values,Charges,ChargeError))
+        if (!SkillChargesOf(*Body,Source,*Values,Charges,ChargeError))
         {
             View.Unavailable=ELDCombatReject::AuthorityDataUnavailable;
             return View;
@@ -673,11 +674,16 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     return View;
 }
 
-bool ALDCombatDirector::SkillChargesOf(const FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values, int32& Out, FString& Error) const
+bool ALDCombatDirector::SkillChargesOf(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoAbilityValues& Values,
+    int32& Out, FString& Error) const
 {
+    const FLDDemoAbilityDefinition* Ability=nullptr;
+    FString LookupError;
+    const bool bCrafted=Source.Kind==ELDCombatSourceKind::Learned && Catalog()
+        && Catalog()->FindAbilityByName(Source.DefinitionId,Ability,LookupError) && Ability && Ability->bCrafted;
     TArray<FLDPassiveEffectRef> Stalls;
     if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Stalls, Error)) { return false; }
-    Out=LDCombatSourceRules::SkillCharges(Values, Stalls.Num());
+    Out=LDCombatSourceRules::SkillCharges(Values, Stalls.Num(), bCrafted);
     return true;
 }
 

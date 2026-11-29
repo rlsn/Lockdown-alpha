@@ -1447,7 +1447,10 @@ private:
     // (FLDAttributeProjection::InstalledCards by serial, catalog order of each card's effects), fixed amounts grown for the
     // holder's level (LDSkillGrowth::GrowEffect). False with Error when a listed card or its growth is missing.
     // The charges a learned skill of this body holds (LDCombatSourceRules::SkillCharges with its Y12 copies).
-    bool SkillChargesOf(const FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values, int32& Out, FString& Error) const;
+    // A crafted skill always holds one charge: its build cards (a bag's count) and passives never add charges, so an install
+    // during the cooldown cannot open an extra release.
+    bool SkillChargesOf(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoAbilityValues& Values, int32& Out,
+        FString& Error) const;
     bool CollectPassiveEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, TArray<FLDPassiveEffectRef>& Out,
         FString& Error) const;
     // Momentum change of a contender body (a gain, a spend or a steal), clamped to the bar and booked under Kind; marks

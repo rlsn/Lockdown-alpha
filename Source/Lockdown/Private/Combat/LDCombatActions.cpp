@@ -219,7 +219,7 @@ void ALDCombatDirector::ChargeInterruptedCommit(const FLDBodyCombatState& Body, 
     const int64 PartMs=DurationMs/10000*Terms.InterruptCooldownBp+DurationMs%10000*Terms.InterruptCooldownBp/10000;
     int32 Charges=1;
     int64 ReadyAt=0;
-    if (!SkillChargesOf(Body,Terms.Values,Charges,Error) || !LDCombatSourceRules::SpendCharge(Track->ReadyAtMs,Now,PartMs,ReadyAt))
+    if (!SkillChargesOf(Body,Action.Source,Terms.Values,Charges,Error) || !LDCombatSourceRules::SpendCharge(Track->ReadyAtMs,Now,PartMs,ReadyAt))
     {
         UE_LOG(LogLDCombat,Error,TEXT("LD_COMBAT_INTERRUPT_COOLDOWN_UNAVAILABLE entity=%s source=%s %s"),*LDLog::Id(Body.Victim.EntityId),
             *LDLog::Source(Action.Source),*Error);
@@ -1053,7 +1053,7 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     Gate.ReadyAtMs=bRecastOpen ? Now : Track->ReadyAtMs;
     if (Source.Kind!=ELDCombatSourceKind::Innate)
     {
-        if (!SkillChargesOf(*Body,*ValuesDef,Gate.Charges,Error)) { return false; }
+        if (!SkillChargesOf(*Body,Source,*ValuesDef,Gate.Charges,Error)) { return false; }
         Gate.ChargeMs=Track->LastDurationMs;
     }
     Gate.MomentumP2=Body->Resources.MomentumP2;
@@ -1679,7 +1679,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     Gate.ReadyAtMs=bRecast ? Now : Track->ReadyAtMs;
     if (!bInnate)
     {
-        if (!SkillChargesOf(Body,*ValuesDef,Gate.Charges,Error)) { return false; }
+        if (!SkillChargesOf(Body,Source,*ValuesDef,Gate.Charges,Error)) { return false; }
         Gate.ChargeMs=Track->LastDurationMs;
     }
     Gate.MomentumP2=Body.Resources.MomentumP2;
