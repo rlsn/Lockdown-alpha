@@ -2970,7 +2970,8 @@ LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Conten
     Out.Element=uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Definitions)));
     return Out;
 }
-FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId)
+FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId,
+    const FCardStats& Stats)
 {
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(&Content,DefinitionId);
     if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
@@ -2979,7 +2980,9 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     if(!Terms.bValid){return FLDObservedCastView();}
     TArray<const FLDDemoCardDefinition*> Definitions;
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
-    return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions);
+    const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(Content.Parameters,Progression.Level,Stats.ADP2,Stats.APP2,
+        Stats.ArmorP2,Stats.MagicResistP2);
+    return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions,Threat);
 }
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards)

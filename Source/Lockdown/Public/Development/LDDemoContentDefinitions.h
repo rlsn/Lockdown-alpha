@@ -541,6 +541,13 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 ShowdownKillHealMaxHPBp = 0;
     // SHOWDOWN.KillMomentum: and gives this much momentum.
     UPROPERTY() int64 ShowdownKillMomentumP2 = 0;
+    // PRESENTATION.Threat*: a cast's threat tier (LDCastLook::Compose) is heavy at a damage share of the caster level's base
+    // max HP of ThreatHeavyDamageBp, or ThreatAreaDamageBp over ground covering a circle of ThreatWideAreaRadiusCm, and when it
+    // pushes or pulls at least ThreatDisplaceCm.
+    UPROPERTY() int64 ThreatHeavyDamageBp = 0;
+    UPROPERTY() int64 ThreatAreaDamageBp = 0;
+    UPROPERTY() FLDDemoRational ThreatWideAreaRadiusCm;
+    UPROPERTY() FLDDemoRational ThreatDisplaceCm;
     // Spec §10.4 (P6): a field respawn waits RespawnBaseMs + RespawnPerLevelMs x level; the dead contender chooses among
     // SpawnChoiceCount distinct spawn anchors within SpawnChoiceMs (else the first).
     UPROPERTY() int64 RespawnBaseMs = 0;

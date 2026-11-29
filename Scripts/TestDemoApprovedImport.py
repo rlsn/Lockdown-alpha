@@ -344,7 +344,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("THROW.ExposeSec", "ms", "2"),
             # Issue #287 spec §10-§11 (P6): the showdown ring, respawn, objectives, hotspots, affixes and hidden things.
             ("SHOWDOWN.RingRadiusCm", "cm", "1800"), ("SHOWDOWN.RingFinalRadiusCm", "cm", "600"), ("SHOWDOWN.RingPreviewSec", "ms", "10"),
-            ("SHOWDOWN.RingDamageTickSec", "ms", "0.25"), ("SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec", "ratio", "0.05"), ("SHOWDOWN.RingDamageLateMaxHPRatioPerSec", "ratio", "0.12"), ("SHOWDOWN.KillHealMaxHPRatio", "ratio", ".35"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
+            ("SHOWDOWN.RingDamageTickSec", "ms", "0.25"), ("SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec", "ratio", "0.05"), ("SHOWDOWN.RingDamageLateMaxHPRatioPerSec", "ratio", "0.12"), ("SHOWDOWN.KillHealMaxHPRatio", "ratio", ".35"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
             ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.5"), ("LIFE.SpawnChoiceSec", "ms", "6"),
             ("OBJECTIVE.StartSec", "ms", "100"), ("OBJECTIVE.AnnounceLeadSec", "ms", "10"), ("OBJECTIVE.FlagWindowSec", "ms", "30"),
             ("OBJECTIVE.FlagRadiusCm", "cm", "200"), ("OBJECTIVE.FlagSpraySec", "ms", "3"), ("OBJECTIVE.ArenaSec", "ms", "40"),

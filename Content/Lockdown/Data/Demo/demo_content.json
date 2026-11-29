@@ -9154,6 +9154,24 @@
       "unit": "ratio"
     },
     "PK.WinnerPointsMax": 3,
+    "PRESENTATION.ThreatAreaDamageRatio": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
+    "PRESENTATION.ThreatDisplaceCm": {
+      "denominator": 1,
+      "numerator": 150,
+      "unit": "cm"
+    },
+    "PRESENTATION.ThreatHeavyDamageRatio": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
+    "PRESENTATION.ThreatWideAreaRadiusCm": {
+      "denominator": 1,
+      "numerator": 357,
+      "unit": "cm"
+    },
     "REGEN.OutOfCombatDelaySec": {
       "ms": 5000,
       "unit": "ms"

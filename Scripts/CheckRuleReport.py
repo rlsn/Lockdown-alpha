@@ -387,6 +387,8 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.HUDDeliveryPicker",
         "Lockdown.Rules.HUDCraftPayloadLines",
         "Lockdown.Rules.HUDCastLook",
+        "Lockdown.Rules.CastThreatTier",
+        "Lockdown.Rules.CastLookPreRelease",
         "Lockdown.Rules.HUDReadModelGate",
         "Lockdown.Rules.HUDActionView",
         "Lockdown.Rules.HUDCombatOwnerView",

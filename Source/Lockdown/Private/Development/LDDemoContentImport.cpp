@@ -865,6 +865,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("SHOWDOWN.RingDamageLateMaxHPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &P.ShowdownRingLateDamageBp, 1, 10000},
         {TEXT("SHOWDOWN.KillHealMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.ShowdownKillHealMaxHPBp, 1, 10000},
         {TEXT("SHOWDOWN.KillMomentum"), TEXT("momentum"), TEXT("p2"), &P.ShowdownKillMomentumP2, 1, MAX_int64},
+        {TEXT("PRESENTATION.ThreatHeavyDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.ThreatHeavyDamageBp, 1, 10000},
+        {TEXT("PRESENTATION.ThreatAreaDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.ThreatAreaDamageBp, 1, 10000},
         {TEXT("REGEN.OutOfCombatDelaySec"), TEXT("ms"), TEXT("ms"), &P.OutOfCombatRegenDelayMs, 1, MAX_int64},
         {TEXT("REGEN.OutOfCombatMaxHPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &P.OutOfCombatMaxHPRegenBp, 0, 10000},
         {TEXT("DORM.OutOfCombatDelaySec"), TEXT("ms"), TEXT("ms"), &P.DormRegenDelayMs, 1, MAX_int64},
@@ -990,7 +992,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("PK.ArenaRadiusCm"), &P.PKArenaRadiusCm}, {TEXT("PK.RingMidRadiusCm"), &P.PKRingMidRadiusCm},
         {TEXT("PK.RingFinalRadiusCm"), &P.PKRingFinalRadiusCm},
         {TEXT("THROW.RadiusCm"), &P.ThrowRadiusCm}, {TEXT("THROW.RangeCm"), &P.ThrowRangeCm},
-        {TEXT("SHOWDOWN.RingRadiusCm"), &P.ShowdownRingRadiusCm}, {TEXT("SHOWDOWN.RingFinalRadiusCm"), &P.ShowdownRingFinalRadiusCm}})
+        {TEXT("SHOWDOWN.RingRadiusCm"), &P.ShowdownRingRadiusCm}, {TEXT("SHOWDOWN.RingFinalRadiusCm"), &P.ShowdownRingFinalRadiusCm},
+        {TEXT("PRESENTATION.ThreatWideAreaRadiusCm"), &P.ThreatWideAreaRadiusCm}, {TEXT("PRESENTATION.ThreatDisplaceCm"), &P.ThreatDisplaceCm}})
     {
         if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Out, true))
         {

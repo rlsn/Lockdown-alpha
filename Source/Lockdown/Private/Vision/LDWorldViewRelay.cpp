@@ -82,7 +82,8 @@ bool IsObservedArea(ELDObservedProjectileLook Look)
 {
     return Look==ELDObservedProjectileLook::AreaPlain || Look==ELDObservedProjectileLook::AreaMagic
         || Look==ELDObservedProjectileLook::AreaFire || Look==ELDObservedProjectileLook::AreaWater
-        || Look==ELDObservedProjectileLook::AreaElectric || Look==ELDObservedProjectileLook::SlipperDrop
+        || Look==ELDObservedProjectileLook::AreaElectric || Look==ELDObservedProjectileLook::AreaChill
+        || Look==ELDObservedProjectileLook::AreaRot || Look==ELDObservedProjectileLook::SlipperDrop
         || Look==ELDObservedProjectileLook::ShardBurst;
 }
 
@@ -102,6 +103,8 @@ FLinearColor ObservedEffectColor(ELDObservedProjectileLook Look)
     case ELDObservedProjectileLook::AreaFire: return FLinearColor(1.f,.18f,.015f);
     case ELDObservedProjectileLook::AreaWater: return FLinearColor(.02f,.62f,1.f);
     case ELDObservedProjectileLook::AreaElectric: return FLinearColor(1.f,.78f,.02f);
+    case ELDObservedProjectileLook::AreaChill: return FLinearColor(.55f,.85f,1.f);
+    case ELDObservedProjectileLook::AreaRot: return FLinearColor(.55f,.75f,.2f);
     case ELDObservedProjectileLook::AreaPlain: return FLinearColor(.95f,.48f,.12f);
     case ELDObservedProjectileLook::Road: return FLinearColor(1.f,.68f,.08f);
     case ELDObservedProjectileLook::Wind: return FLinearColor(.72f,.78f,.82f);

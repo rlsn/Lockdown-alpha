@@ -78,7 +78,7 @@ def content_fixture():
         ("THROW.ExposeSec", "s", 3),
         ("SHOWDOWN.RingRadiusCm", "cm", 1500), ("SHOWDOWN.RingFinalRadiusCm", "cm", 500),
         ("SHOWDOWN.RingPreviewSec", "s", 8), ("SHOWDOWN.RingDamageTickSec", "s", 0.5),
-        ("SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec", "ratio", 0.04), ("SHOWDOWN.RingDamageLateMaxHPRatioPerSec", "ratio", 0.1), ("SHOWDOWN.KillHealMaxHPRatio", "ratio", 0.3), ("SHOWDOWN.KillMomentum", "momentum", 40),
+        ("SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec", "ratio", 0.04), ("SHOWDOWN.RingDamageLateMaxHPRatioPerSec", "ratio", 0.1), ("SHOWDOWN.KillHealMaxHPRatio", "ratio", 0.3), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", 0.25), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", 0.15), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", 357), ("PRESENTATION.ThreatDisplaceCm", "cm", 150), ("SHOWDOWN.KillMomentum", "momentum", 40),
         ("LIFE.RespawnBaseSec", "s", 5), ("LIFE.RespawnPerLevelSec", "s", 0.75), ("LIFE.SpawnChoiceSec", "s", 5),
         ("OBJECTIVE.StartSec", "s", 50), ("OBJECTIVE.AnnounceLeadSec", "s", 8), ("OBJECTIVE.FlagWindowSec", "s", 25),
         ("OBJECTIVE.FlagRadiusCm", "cm", 180), ("OBJECTIVE.FlagSpraySec", "s", 4), ("OBJECTIVE.ArenaSec", "s", 35),

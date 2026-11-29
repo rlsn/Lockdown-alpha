@@ -1163,8 +1163,11 @@ def validate_numbers(data):
                 "OBJECTIVE.FlagRadiusCm", "OBJECTIVE.ArenaRadiusCm", "EXPLORE.LockerRadiusCm", "EXPLORE.PeddlerOffsetCm",
                 "DAILY.TyphoonPushCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
                 "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm",
-                "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm"):
+                "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm",
+                "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm"):
         require(p(key) > 0, "InvalidGeometry", key, "distance must be positive")
+    require(0 < params["PRESENTATION.ThreatAreaDamageRatio"]["bp"] <= params["PRESENTATION.ThreatHeavyDamageRatio"]["bp"],
+            "NumericDomain", "PRESENTATION.ThreatAreaDamageRatio", "the wide-area damage bar must be positive and not above the heavy one")
     for key in ("FIELD.SpawnPoolMin", "FIELD.MapRecoveryCount"):
         require(1 <= params[key] <= 48, "NumericDomain", key, "count must fit the 48 sampled candidates and view orbs")
     for name in ("ResistanceScale", "HasteScale"):

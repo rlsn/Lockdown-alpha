@@ -304,6 +304,8 @@ LDSliceVfx::ESystem LDSliceVfx::EffectSystemOf(uint8 ProjectileLook, FLinearColo
     case ELDObservedProjectileLook::AreaFire: OutTint = ElementInk(uint8(ELDCombatElement::Fire)); return ESystem::FireGround;
     case ELDObservedProjectileLook::AreaWater: OutTint = ElementInk(uint8(ELDCombatElement::Water)); return ESystem::PuddleGround;
     case ELDObservedProjectileLook::AreaElectric: OutTint = ElementInk(uint8(ELDCombatElement::Shock)); return ESystem::Field;
+    case ELDObservedProjectileLook::AreaChill: OutTint = ElementInk(uint8(ELDCombatElement::Chill)); return ESystem::IceGround;
+    case ELDObservedProjectileLook::AreaRot: OutTint = ElementInk(uint8(ELDCombatElement::Rot)); return ESystem::MiasmaGround;
     default: return ESystem::Count;
     }
 }
@@ -828,6 +830,8 @@ bool LDHitVfx::AppearBurstOf(ELDObservedProjectileLook Look, EBurst& Out, FLinea
     case ELDObservedProjectileLook::AreaFire: Out = EBurst::Flame; Tint = FLinearColor(1.f, .3f, .05f); return true;
     case ELDObservedProjectileLook::AreaWater: Out = EBurst::Splash; Tint = FLinearColor(.25f, .7f, 1.f); return true;
     case ELDObservedProjectileLook::AreaElectric: Out = EBurst::Zap; Tint = FLinearColor(1.f, .9f, .3f); return true;
+    case ELDObservedProjectileLook::AreaChill: Out = EBurst::Slam; Tint = FLinearColor(.6f, .88f, 1.f); return true;
+    case ELDObservedProjectileLook::AreaRot: Out = EBurst::Rot; Tint = FLinearColor(.55f, .8f, .25f); return true;
     case ELDObservedProjectileLook::AreaMagic: Out = EBurst::Arcane; Tint = FLinearColor(.7f, .3f, 1.f); return true;
     case ELDObservedProjectileLook::AreaPlain: Out = EBurst::Slam; Tint = FLinearColor(1.f, .6f, .25f); return true;
     case ELDObservedProjectileLook::Bag:

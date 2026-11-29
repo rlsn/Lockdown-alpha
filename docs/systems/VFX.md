@@ -310,9 +310,18 @@
 
 ### 7.2 技能（白板技能的分层表现）
 
-技能没有按组合单独做的资产：表现像技能本身一样分层组合（`LDCastLook`），服务器按合成后的释放参数把投送方式、元素、
-效果模块、分量与范围随施法提示公开（`FLDObservedCastView`），本人按自己的构筑合成同一份；表现只按它取，不按技能 id。
+技能没有按组合、单张牌或配方单独做的资产：表现像技能本身一样分层组合（`LDCastLook`），服务器按合成后的释放参数把投送方式、
+元素、威胁标记、威胁档与范围随施法提示公开（`FLDObservedCastView`），效果模块（`Ops`）到权威释放时刻才对其他观察者公开
+（`LDCastLook::PublicAt`）；本人按自己的构筑合成同一份。表现只按它取，不按牌、配方或技能 id。
 只用已有的动作、特效与声音资产；大小取合成后的几何，不靠放大取胜。
+
+**威胁标记与威胁档**（`LDCastLook::Compose`，阈值是[内容参数](../demo/CONTENT_AND_BALANCE.md) `PRESENTATION.Threat*`）：
+
+- 位移标记：推开或拉近至少 `ThreatDisplaceCm`，或交换；控制标记：眩晕。冲撞只移动施法者，不算位移。
+- 伤害占比：一次释放对单个目标的合成伤害（伤害包、区域每跳 × 跳数、按生命比例的伤害到其上限、流血），除以施法者当前等级的基础生命，
+  未计抗性、暴击与倍率。覆盖范围按等面积圆的半径计（自身范围、落点、飞行带、留下的区域）。
+- 重 `Heavy`：有控制或位移标记，或伤害占比 ≥ `ThreatHeavyDamageRatio`，或覆盖半径 ≥ `ThreatWideAreaRadiusCm` 且伤害占比 ≥ `ThreatAreaDamageRatio`。
+- 打击 `Strike`：其余有伤害、减速、区域、书包、陷阱、未达阈值的推拉；无害 `None`：不伤害、不控制、不移动他人。
 
 | 层 | 取值 | 表现 · 资产 | 状态 |
 | --- | --- | --- | --- |
@@ -322,11 +331,12 @@
 | 投送 · 自身 | `Self` | 动作 `QN_Sword_Block`（架势族）；有自身范围时前摇 `NS_LDSeetheTell`、释放 `NS_LDSeetheBurst`，半径取合成范围；没有范围时前摇 `NS_LDCastBrace`、释放 `NS_LDBraceRelease` | IMPLEMENTED |
 | 元素 | 主元素 + 其余点缀 | 主元素给前摇、释放与冲刺拖尾上色（`LDHitVfx::CastLookOf`、`ElementInk`），瞄准类释放的爆发换成该元素的预设；第一个点缀元素在脚下加一圈 `NS_LDCastBrace` | IMPLEMENTED |
 | 元素命中附着 | 主元素 | 水：命中归到 `Hose` 击打，`NS_LDWaterHit`；电：归到 `Zap` 击打，`NS_LDChain` 从手或上一个被击者连过来；冰：`NS_LDChillHit`；火：`NS_LDFireHit`（按命中外观） | IMPLEMENTED |
-| 效果模块 | 区域、书包、陷阱、击退/拉近、眩晕/减速 | 区域、书包墙与陷阱是服务器公开的地面效果（§7.5、§7.8）；控制与位移状态见 §7.6 | IMPLEMENTED |
-| 分量 | `None` / `Strike` / `Heavy` | 重（眩晕、击退或拉近）：前摇加上提交前摇用的宽热圈（`NS_LDCastBrace` 150 cm），命中换成 `NS_LDRamHit` + 尘环 0.5 | IMPLEMENTED |
+| 效果模块 | 击退、拉近、眩晕、减速、区域、书包、陷阱、护盾、治疗、交换、反射、弹跳、回旋、穿透、冲撞、增益（`LDCastLook::EOp`） | 区域、书包墙与陷阱是服务器公开的地面效果（§7.5、§7.8）；控制与位移状态见 §7.6；交换的受击带命中标志 `Swapped` | IMPLEMENTED |
+| 威胁档 | `None` / `Strike` / `Heavy` | 重：前摇加上提交前摇用的宽热圈（`NS_LDCastBrace` 150 cm），命中换成 `NS_LDRamHit` + 尘环 0.5 | IMPLEMENTED |
 
 - 多元素的配色、点缀圈和重击前摇是否够清楚，需要实机画面检查。
-- 飞行物本体不带元素色（观察协议的飞行物只有外观，没有元素）。
+- 白板飞行物随观察协议带上命中的元素（`FLDObservedProjectileView::Elements`）；冰、腐的释放区域是 `AreaChill`、`AreaRot`，
+  与同元素地面状态同一套表现（`NS_LDIceGround`、`NS_LDMiasmaGround`）。
 
 ### 7.3 元素状态（附着在身上）
 
