@@ -59,14 +59,16 @@
 
 白板技能 = 一张卡面（`abilities` 里 `crafted: true` 的行，`FLDDemoAbilityDefinition::bCrafted`，没有分支）+ 装在它上面的构筑牌（`ELDCardForm::Build`）。规则在 `LDSkillCraft`，入口是 `LDCombatSourceRules::CompileCardActive`：每次读取技能条款（准入、释放、本人视图）都从已装牌重新合成，不为任何组合保存独立技能。卡面与构筑牌的内容和数值见[内容与数值](../demo/CONTENT_AND_BALANCE.md)。
 
-- **卡面**：投掷 `craft_ground`（`GroundPoint` + `ground_impact`）、方向 `craft_directional`（`DirectionProjectile`，有飞行时间）、锁定 `craft_targeted`（`Unit`）、自身 `craft_self`（`Self` + `self_area`）。卡面自带一份自适应伤害，不装牌也能放。
+- **卡面**：投掷 `ground`（`GroundPoint` + `ground_impact`）、方向 `directional`（`DirectionProjectile`，有飞行时间）、锁定 `targeted`（`Unit`）、自身 `self`（`Self` + `self_area`）。卡面自带一份自适应伤害，不装牌也能放。
+- **槽位即技能**：每个 Q/W/E 槽对每种卡面各有一行 `craft_<q|w|e>_<卡面>`（原生编号 137–148），只能放进自己的槽（`LDProgression::CraftedSlot`），所以同一卡面可同时在几个槽里，各是独立技能，已学技能 id 在构筑内仍唯一。卡面行 `opening: false`，不进任何主动候选、待学图纸或商店技能货架（`EligibleActives`、`EligibleBlueprints`）。读某槽的卡面：`Build.ActiveInSlot(Slot)` 的行 `bCrafted` 时，其 `Target.Mode` 就是卡面。
+- **放置与更换**（`SetDelivery`，`LDProgression::ApplySetDelivery`）：可用槽数 = 当前等级已获得的主动机会数（`UnlockedSlots`：Q 起手，W 在 2 级，E 在 5 级）。空的可用槽直接放入；已有卡面的槽换卡面时，能装在新卡面上的牌跟过去，其余退回牌库（劲耗超过 `MOMENTUM.Max` 时从最后跟过去的构筑牌退起）；放着固定技能的槽回 `SlotOccupied`。跳过主动候选时，最低的空可用槽放入默认卡面（Q 锁定、W 投掷、E 方向，`DefaultDelivery`），所以跳过开局候选也有可放的技能。
 - **构筑牌的三部分**：载荷操作（`damage`、`burn`、`breach`、`wet`、`electrify`、`chill`、`rot`、`slow`、`stun`、`knockback`，按主动技能的字段形状书写）并入宿主每次命中的同一份载荷；工坊修饰（`reshape`、`cooldown_cost`）走原有技能牌处理器；`craft_cost` 是这张牌绑定的代价（劲、冷却、前摇的固定增量），不随等级成长。
 - **合并规则**（同一操作只保留一份，结果与获得、安装顺序无关；同名牌多份各算一次，收益和代价都叠）：伤害的基础值与各系数相加；灼烧、破防层数相加；减速取最大比例、时长相加；眩晕时长相加（落到目标时仍受硬控递减）；击退距离相加、位移时长取最长；湿、麻、冻、馊各只挂一次（馊取最长时长与最大削减）；劲耗、冷却、前摇的 `craft_cost` 相加。
 - **结算顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` 加算 → `cooldown_cost`、`reshape` 等乘算修饰 → 释放时再算冷却急速与技术下限。
 - **伤害类型**：一次命中只有一份伤害包。卡面带自适应系数时，类型始终按施法者的额外攻击与法强判定；构筑牌的物理/魔法只决定它加的是攻击系数还是法强系数。
 - **投送能力**（`LDSkillCraft::Delivers`）：四种卡面都把释放的同一份命中载荷交给它打到的身体（单位、弹道接触、落点、自身范围），所以都投送全部载荷操作；其余目标形式不是白板卡面。
 - **安装**（`LDProgression::CardTargetReason`、`ApplyInstallCard`）：构筑牌只能装在白板技能上，且该卡面必须能投送它的全部载荷（`LDSkillCraft::Fits`）；装上后技能劲耗超过 `MOMENTUM.Max` 的拒绝。两种情况都回 `InvalidTarget`，不会出现装上却不生效的牌。没有可装宿主的构筑牌不进牌候选（`HasValidSkillHost`）。构筑牌与其他已装牌共用同一份工坊容量。
-- **换装与冷却**：冷却轨道跟技能定义走，装、卸构筑牌不改 `ReadyAtMs`；已释放的弹道、落点和命中使用释放时的条款快照。
+- **换装与冷却**：一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，Combat 按冷却族找回该槽的轨道并改绑到新行（`PlanTrackBindings` 的 `bRebind`），所以换卡面、装卸构筑牌都不改 `ReadyAtMs`；固定技能仍是一个定义一条轨道。前摇中换卡面时，释放时 `ResolveEntry` 得到的来源已不同，这次动作按来源失效处理被拒；已释放的弹道、落点和命中使用释放时的条款快照。
 
 ## 自动强化实验
 

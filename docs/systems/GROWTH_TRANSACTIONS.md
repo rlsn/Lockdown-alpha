@@ -34,6 +34,7 @@
 | `SwapSlots` | 对局进行中随时 | 互换两个 Q/W/E 槽位上的技能及其附着技能牌/元素勋章，不重置或串槽冷却轨道 |
 | `SellBlueprint`（29） | 对局进行中随时（同 `LearnBlueprint`） | 移除一份待学图纸，`AwardedPoints` 加 `GROWTH.BlueprintSellPoints`（回执 `PointsDelta`） |
 | `ReplaceActive` | 对局进行中随时（同 `LearnBlueprint`），无未决主动候选 | 用待学图纸替换指定已学槽位：旧技能被遗忘并**全额退还其已投技能点**；原槽附着的技能牌/勋章经 `ProgressionTransferOrReclaimAttachments` 检查——与新技能兼容的留在原槽，不兼容的退回牌库 |
+| `SetDelivery`（40） | 对局进行中随时（同 `LearnBlueprint`） | 把本槽的白板卡面行（`Option`，`craft_<槽>_<卡面>`）放进 `Slot`：空槽须已解锁（否则 `SlotLocked`），已有卡面则换掉（回执 `ForgottenId`），能装在新卡面上的牌留在原槽，其余退回牌库（`UninstalledCards`）；固定技能槽回 `SlotOccupied`，其他槽的行、固定技能或同一行回 `InvalidOption`。规则见 [白板技能合成](COMBAT_AND_GROWTH.md#白板技能合成) |
 | `ForgetActive` | **仅休息室规划窗**，且无未决主动候选 | 遗忘指定槽位技能，全额退还其已投技能点，槽上全部技能牌与元素勋章退回牌库 |
 | `Respec` | **仅休息室规划窗** | 支持全退或按五维单退指定点数（客户端 `ULDStatBar` 支持混合退点+加点批处理，并对 >255 点拆批发送）；跌破 18 点即失去对应关键石 |
 | `ShopBuyCard` / `ShopBuySkill` / `ShopBuySkillPoint` / `ShopBuyMedal` / `ShopRefresh` | **仅休息室规划窗**（R0 不开商店；R1–R3 开放） | 消耗未分配属性点（打折日 `ceil(price * 0.5)` 且 ≥1；首刷 0 点免费，同次休息每刷 +1 点）；购买的技能为无可用宿主牌也会入库并在 UI 提示宿主缺失；`ShopBuyMedal`（`ShopMedalSlot`）按 `MedalSeed` 确定性抽一枚勋章进牌库，整局 `SHOP.MedalMaxPerMatch` 次后拒绝为 `MedalLimit` |
