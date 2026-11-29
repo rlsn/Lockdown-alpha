@@ -4203,7 +4203,9 @@ bool FLDDemoOpponentCraftedCastsTest::RunTest(const FString& Parameters)
     else { AddWarning(TEXT("No shield build card fits a self delivery.")); }
 
     const FLDDemoCardDefinition* Pull = FindCard(*GroundW, ELDDemoEffectOp::Pull, true);
-    const FLDDemoCardDefinition* Area = FindCard(*GroundQ, ELDDemoEffectOp::Zone, false);
+    // The area card must not pull itself (a zone card may also carry a centre pull, which would make Q the puller).
+    const FLDDemoCardDefinition* Area = FittingBuildCard(C, *GroundQ, [](const FLDDemoCardDefinition& Row)
+        { return HasOp(Row, ELDDemoEffectOp::Zone) && !HasOp(Row, ELDDemoEffectOp::Pull); });
     if (Pull && Area)
     {
         // The area on Q (first in the fixed order), the centre pull on W: the pull goes first.

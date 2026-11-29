@@ -158,7 +158,8 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
             Out.bZone = true;
             Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm));
             break;
-        case ELDDemoEffectOp::ZoneSlow: Out.bSlow = true; break;
+        // A crafted area's slow keeps a rival in reach like a hit's slow (fixed skills keep their approved use).
+        case ELDDemoEffectOp::ZoneSlow: Out.bSlow |= Out.bCrafted; break;
         case ELDDemoEffectOp::GroundImpact: Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm)); break;
         case ELDDemoEffectOp::ContactTrap:
             Out.bTrap = true;
@@ -668,6 +669,8 @@ TOptional<ELDOpponentSourceSlot> EmpowerHostSlot(const FLDOpponentSelf& Self)
 //   an area or impact lands on the mean foot of the target and the bodies of its kind within the area around it.
 FVector GroundAim(const FContext& C, const FSourceShape& Shape, const FLDOpponentUnit& Target, bool bProtect)
 {
+    // A fixed skill keeps its approved aim: centred on the target's public foot.
+    if (!Shape.bCrafted) { return Target.FootCm; }
     const FVector From = C.Self.FootCm;
     const FVector Toward = (Target.FootCm - From).GetSafeNormal2D();
     const double Gap = C.Distance(Target.FootCm);
@@ -756,7 +759,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             FLDOpponentRetryKey PullKey;
             PullKey.Category = ELDOpponentFailure::Activation;
             PullKey.Slot = uint8(Puller);
-            if (!Usable(Puller, Pull) || !Pull.bPullCentre || !Pull.bDamage || C.Distance(Need.Target->FootCm) > Pull.RangeCm
+            if (!Usable(Puller, Pull) || !Pull.bCrafted || !Pull.bPullCentre || !Pull.bDamage || C.Distance(Need.Target->FootCm) > Pull.RangeCm
                 || !C.CanAttempt(PullKey)) { continue; }
             for (const ELDOpponentSourceSlot Other : Fixed)
             {
@@ -829,7 +832,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                     }
                 }
                 // A crafted bag blocks the way between the own body and a chaser while the AI protects itself.
-                if (!bUse && Shape.bObstacle && Need.bProtect && bTargetInRange && Shape.Mode == ELDDemoTargetMode::GroundPoint)
+                if (!bUse && Shape.bCrafted && Shape.bObstacle && Need.bProtect && bTargetInRange && Shape.Mode == ELDDemoTargetMode::GroundPoint)
                 {
                     bUse = true;
                     Body.Point = GroundAim(C, Shape, *Need.Target, true);
@@ -876,7 +879,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             {
                 // Control goes first: a root; a stun or knockback on a sole sprayer (both reset his progress); a stun or slow
                 // on a rival contender that stands beyond basic-attack reach (it keeps a fleeing body in the fight).
-                const bool bControl = Shape.bRoot || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback || Shape.bPull))
+                const bool bControl = Shape.bRoot || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback || (Shape.bPull && Shape.bCrafted)))
                     || (Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
                         && (Shape.bStun || Shape.bSlow) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm);
                 if ((Tier == 2 ? bControl : Shape.bDamage && Need.bAllowDamage) && bTargetInRange)
