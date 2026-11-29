@@ -324,7 +324,6 @@ int64 ALDCombatDirector::NextMechanicsDueMs(int64 NowMs) const
         if (Zone.BurnStacks>0 && Zone.NextBurnAtMs<Zone.EndMs) { Consider(Zone.NextBurnAtMs); }
         Consider(Zone.EndMs);
     }
-    for (const auto& Channel : Channels) { Consider(Channel.NextPulseMs); }
     for (const auto& Ground : GroundEffects) { Consider(Ground.ReadyAtMs); if (Ground.bTrap) { Consider(Ground.ExpiresAtMs); } }
     Consider(NextElementsDueMs(NowMs));
     return Due;
@@ -338,8 +337,6 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
         FLDCombatZone& Zone=Zones[Index];
         ALDCharacter* HolderActor=nullptr;
         FLDBodyCombatState* Holder=FindBody(Zone.SourceBody,&HolderActor);
-        // M16: a tethered zone follows its living caster before any check; a dead one leaves it where it was.
-        if (Zone.bTether && Holder && HolderActor && !Holder->bPendingDeath) { Zone.CentreCm=FootOf(*HolderActor); }
         const auto Inside=[this,&Zone,Holder](TArray<FLDCombatBodyRef>& Out, FString& InError)
         { return CollectAreaTargets(Zone.CentreCm,Zone.RadiusCm,Holder,Zone.SourceEntity,Out,InError); };
         const auto Emit=[this,&Zone](const FLDCombatBodyRef& Target)->FLDCombatHit&
@@ -365,10 +362,6 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
             {
                 if (!EmitZonePulse(Zone,Error)) { Error=TEXT("Zone pulse: ")+Error; return false; }
             }
-            // S20 A2: the owner standing inside gains momentum every pulse.
-            if (Zone.MomentumP2>0 && Holder && HolderActor && !Holder->bPendingDeath
-                && FVector::Dist2D(Zone.CentreCm,FootOf(*HolderActor))<=Zone.RadiusCm)
-            { GrantMomentum(*Holder,Zone.MomentumP2,ELDMomentumBook::Skill); }
         }
         while (Zone.bSlow && Zone.NextSlowAtMs>0 && Zone.NextSlowAtMs<=NowMs && Zone.NextSlowAtMs<Zone.EndMs)
         {
@@ -403,51 +396,12 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
             }
             Zone.NextBurnAtMs+=Zone.BurnIntervalMs;
         }
-        // #198 zone_haste: the owner's move speed while its foot stands inside.
-        if (Zone.HasteBp>0) { UpdateZoneHaste(Zone,NowMs); }
         if (Zone.EndMs<=NowMs)
         {
             Zones.RemoveAt(Index);
         }
     }
     return true;
-}
-
-void ALDCombatDirector::UpdateZoneHaste(const FLDCombatZone& Zone, int64 NowMs)
-{
-    for (auto& Pair : Bodies)
-    {
-        FLDBodyCombatState& Body=Pair.Value;
-        const ALDCharacter* Actor=Pair.Key.Get();
-        // Spec §9 S20: its owner and the owner's current-match teammates (the PK group and side it was released in); never
-        // an enemy.
-        const bool bOwner=Body.Victim.EntityId==Zone.SourceEntity;
-        const bool bMate=!bOwner && Zone.OwnerPKSide!=0 && Body.PKSide==Zone.OwnerPKSide
-            && Body.IsolationGroup==Zone.OwnerGroup && Body.Victim.Kind==ELDVictimKind::Contender;
-        const bool bHeld=Body.TimedBonuses.ContainsByPredicate([&Zone](const FLDCombatTimedBonus& Row)
-        { return Row.EffectId==Zone.EffectId; });
-        if (!bOwner && !bMate && !bHeld) { continue; }
-        const bool bInside=(bOwner || bMate) && Actor && !Body.bPendingDeath && !Body.bSuspended && NowMs<Zone.EndMs
-            && FVector::DistSquared2D(Zone.CentreCm,FootOf(*Actor))<=Zone.RadiusCm*Zone.RadiusCm;
-        if (bInside && !bHeld)
-        {
-            FLDCombatTimedBonus Bonus;
-            Bonus.EffectId=Zone.EffectId;
-            Bonus.SourceDefinition=Zone.Source.DefinitionId;
-            FLDDemoStatBonus& Speed=Bonus.Stats.AddDefaulted_GetRef();
-            Speed.Stat=ELDDemoBonusStat::MoveSpeedBonusRatio;
-            Speed.Amount=Zone.HasteBp;
-            Bonus.ExpiresAtMs=Zone.EndMs;
-            LDTactical::ApplyTimedBonus(Body.TimedBonuses,Bonus);
-        }
-        else if (!bInside && bHeld)
-        {
-            Body.TimedBonuses.RemoveAll([&Zone](const FLDCombatTimedBonus& Row) { return Row.EffectId==Zone.EffectId; });
-        }
-        else { continue; }
-        ++Body.StateRevision;
-        MarkViewChanged(Body.Victim.EntityId);
-    }
 }
 
 void ALDCombatDirector::FillMechanicsTemplate(const FLDDemoAbilityValues& Values, const FVector& OriginFoot, FLDCombatHit& Template) const
@@ -461,8 +415,6 @@ void ALDCombatDirector::FillMechanicsTemplate(const FLDDemoAbilityValues& Values
         Template.bKnockbackFromAnchor=true;
         Template.KnockbackAnchorCm=OriginFoot;
     }
-    if (const auto* Slow=FindOp(Values,ELDDemoEffectOp::AttackSlow))
-    { Template.AttackSlowBp=Slow->RatioBp; Template.AttackSlowMs=Slow->DurationMs; }
 }
 
 bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
@@ -494,12 +446,6 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.CentreCm=FindOp(Values,ELDDemoEffectOp::Dash) || bSelfAreaZone
             ? OriginFoot : FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
         Zone.RadiusCm=Cm(ZoneDef->RadiusCm);
-        // A branch tether: the zone rides on the caster's foot (its radius already scaled by CompileActive).
-        if (Terms.ZoneTether.IsSet())
-        {
-            Zone.bTether=true;
-            Zone.CentreCm=OriginFoot;
-        }
         Zone.StartMs=Now;
         Zone.DelayMs=ZoneDef->DelayMs;
         Zone.IntervalMs=ZoneDef->IntervalMs;
@@ -547,15 +493,6 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         }
         // #198: wet on every pulse, and the owner's (and its current-match teammates') move speed inside.
         Zone.bWet=FindOp(Values,ELDDemoEffectOp::ZoneWet)!=nullptr;
-        // Skill branches: the owner's cut and momentum inside (S08 A2, S20 A2).
-        if (const FLDDemoEffectDefinition* Guard=FindOp(Values,ELDDemoEffectOp::ZoneGuard)) { Zone.GuardBp=Guard->RatioBp; }
-        if (const FLDDemoEffectDefinition* Gain=FindOp(Values,ELDDemoEffectOp::ZoneMomentum)) { Zone.MomentumP2=Gain->BaseP2; }
-        if (const FLDDemoEffectDefinition* Haste=FindOp(Values,ELDDemoEffectOp::ZoneHaste))
-        {
-            Zone.HasteBp=Haste->RatioBp;
-            Zone.OwnerGroup=Body.IsolationGroup;
-            Zone.OwnerPKSide=Body.PKSide;
-        }
         if (const FLDDemoEffectDefinition* Damage=FindOp(Values,ELDDemoEffectOp::ZoneDamage))
         {
             Zone.bDamage=true;

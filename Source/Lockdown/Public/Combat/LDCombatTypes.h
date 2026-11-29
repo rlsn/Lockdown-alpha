@@ -255,13 +255,11 @@ struct FLDCombatHostileContact
 
 // ---------------------------------------------------------------- build change (Growth compound commits -> Combat)
 
-// #198: a learned active has one level; its values grow with the owner's level (LDSkillGrowth).
+// A slot's crafted delivery; its values grow with the owner's level (LDSkillGrowth).
 struct FLDLearnedActiveValue
 {
     FName AbilityId;
     ELDCombatEntry Entry=ELDCombatEntry::None;   // Q, W or E
-    // The skill's branch path; its rank follows from it (None = rank 1).
-    ELDSkillBranch Branch=ELDSkillBranch::None;
 };
 
 // Complete post-change build. Empty arrays mean "none held"; nothing is merged with the previous build.
@@ -410,9 +408,6 @@ struct FLDCombatEntryView
     UPROPERTY() uint8 TargetMode=0;                  // ELDDemoTargetMode
     UPROPERTY() int32 RangeCm=0;
     UPROPERTY() int64 MomentumCostP2=0;
-    // Skill rank 1..3 and branch path of a learned Q/W/E (ELDSkillBranch); 0/None for the innate dash or an empty slot.
-    UPROPERTY() uint8 Rank=0;
-    UPROPERTY() uint8 Branch=0;
     // A learned Q/W/E as it would release now: the product of its card damage factors (K09/K12/K16/K17/K18 and an armed
     // K05; 10000 = none) and the cooldown its next release would issue after haste and cards (0 when unknown).
     UPROPERTY() int64 DamageFactorBp=10000;

@@ -66,15 +66,14 @@ ELDCombatEntry ALDCombatDirector::EmpowerHostOf(const FLDCombatEntityRecord& Rec
 
 ELDCombatEntry ALDCombatDirector::AutoHostOf(const FLDCombatEntityRecord& Record) const
 {
-    // B01 M-12: the build's identity decides (LDAutoEmpower::HostScore). A learned active scores its ranks past the first and
-    // the cards on it, D the cards on it; every host also scores the body cards sharing its family vocabulary (its processor's,
+    // B01 M-12: the build's identity decides (LDAutoEmpower::HostScore). A slot's skill scores the cards on it, D the cards on it; every host also scores the body cards sharing its family vocabulary (its processor's,
     // a learned active's own too), so a body card counts where it belongs, not always for the basic. Medals break ties.
     const FLDDemoContentSnapshot* Content=Catalog();
     TArray<LDAutoEmpower::FHostCandidate> Candidates;
-    const auto Score=[this,&Record,Content](ELDCombatEntry Entry, ELDCardTargetKind OnKind, FName Active, int32 Base, uint32 OwnVocab)
+    const auto Score=[this,&Record,Content](ELDCombatEntry Entry, ELDCardTargetKind OnKind, FName Active, uint32 OwnVocab)
     {
         const uint32 Family=LDAutoEmpower::ProcessorVocab(EmpowerProcessorOf(Record,Entry))|OwnVocab;
-        int32 Invested=Base, Medals=0;
+        int32 Invested=0, Medals=0;
         for (const FLDInstalledCardValue& Card : Record.Build.Cards)
         {
             const FLDDemoCardDefinition* Definition=nullptr;
@@ -98,17 +97,13 @@ ELDCombatEntry ALDCombatDirector::AutoHostOf(const FLDCombatEntityRecord& Record
             uint32 OwnVocab=0;
             const FLDDemoAbilityDefinition* Ability=nullptr;
             FString Error;
-            if (Content && Content->FindAbilityByName(Learned->AbilityId,Ability,Error) && Ability)
-            {
-                const FLDDemoAbilityBranch* Branch=Ability->FindBranch(Learned->Branch);
-                OwnVocab=Ability->VocabMask|(Branch ? Branch->VocabMask : 0u);
-            }
+            if (Content && Content->FindAbilityByName(Learned->AbilityId,Ability,Error) && Ability) { OwnVocab=Ability->VocabMask; }
             Row.bHeld=true;
-            Row.Score=Score(Entry,ELDCardTargetKind::Skill,Learned->AbilityId,LDSkillBranch::RankOf(Learned->Branch)-1,OwnVocab);
+            Row.Score=Score(Entry,ELDCardTargetKind::Skill,Learned->AbilityId,OwnVocab);
         }
     }
-    Candidates.Add({ELDCombatEntry::Basic,true,Score(ELDCombatEntry::Basic,ELDCardTargetKind::Body,NAME_None,0,0)});
-    Candidates.Add({ELDCombatEntry::Dash,true,Score(ELDCombatEntry::Dash,ELDCardTargetKind::Dash,NAME_None,0,0)});
+    Candidates.Add({ELDCombatEntry::Basic,true,Score(ELDCombatEntry::Basic,ELDCardTargetKind::Body,NAME_None,0)});
+    Candidates.Add({ELDCombatEntry::Dash,true,Score(ELDCombatEntry::Dash,ELDCardTargetKind::Dash,NAME_None,0)});
     return LDAutoEmpower::AutoHost(Candidates);
 }
 
@@ -165,10 +160,9 @@ ELDEmpowerProcessor ALDCombatDirector::AdmitEmpower(const FLDBodyCombatState& Bo
     }
     else
     {
-        // A branch's free second release is part of the first one.
         FLDCombatSourceRef Source;
         const FLDDemoAbilityDefinition* Ability=nullptr;
-        if (!ResolveEntry(Record,Entry,Source,Ability) || BranchRecastOpen(Body,Source,NowMs)) { return ELDEmpowerProcessor::None; }
+        if (!ResolveEntry(Record,Entry,Source,Ability)) { return ELDEmpowerProcessor::None; }
     }
     return EmpowerProcessorOf(Record,Entry);
 }
@@ -183,7 +177,6 @@ bool ALDCombatDirector::ApplyEmpowerTerms(const FLDBodyCombatState& Body, const 
     switch (Processor)
     {
     case ELDEmpowerProcessor::Strike: LDAutoEmpower::ApplyStrike(*P,Terms.Target,Terms.Values); break;
-    case ELDEmpowerProcessor::Guard: LDAutoEmpower::ApplyGuard(*P,Terms.Values); break;
     case ELDEmpowerProcessor::Ward: LDAutoEmpower::ApplyWard(*P,Terms.Values); break;
     case ELDEmpowerProcessor::Fist: LDAutoEmpower::ApplyFistSkill(*P,Terms.Values); break;
     default: break;
@@ -191,13 +184,8 @@ bool ALDCombatDirector::ApplyEmpowerTerms(const FLDBodyCombatState& Body, const 
     LDAutoEmpower::ApplyForms(*P,Processor,Ability ? Ability->Element : ELDDemoSkillElement::None,Terms.Target,Terms.Values,
         Terms.EmpowerShape);
     if (Processor!=ELDEmpowerProcessor::Strike && Processor!=ELDEmpowerProcessor::Ward) { return true; }
-    // The element layer: the active's element, else its learned branch's, else its slot medal's.
+    // The element layer: the active's element, else its slot medal's.
     ELDDemoSkillElement Element=Ability ? Ability->Element : ELDDemoSkillElement::None;
-    if (Element==ELDDemoSkillElement::None && Ability)
-    {
-        if (const FLDDemoAbilityBranch* Branch=Ability->FindBranch(Terms.Branch); Branch && Branch->Element!=ELDDemoSkillElement::None)
-        { Element=Branch->Element; }
-    }
     if (Element==ELDDemoSkillElement::None && Ability)
     {
         TArray<FLDPassiveEffectRef> Medals;
@@ -212,7 +200,7 @@ bool ALDCombatDirector::ApplyEmpowerTerms(const FLDBodyCombatState& Body, const 
     const auto Has=[&Terms](ELDDemoEffectOp Op)
     { return Terms.Values.Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==Op; }); };
     const bool bAreaMode=Terms.Target.Mode==ELDDemoTargetMode::Self || Terms.Target.Mode==ELDDemoTargetMode::DirectionDash;
-    const bool bCanDeliverHostile=!bAreaMode || Has(ELDDemoEffectOp::SelfArea) || Has(ELDDemoEffectOp::DashContact);
+    const bool bCanDeliverHostile=!bAreaMode || Has(ELDDemoEffectOp::SelfArea);
     int64 ReactionP2=0;
     if (Element==ELDDemoSkillElement::Shock)
     {
@@ -220,7 +208,8 @@ bool ALDCombatDirector::ApplyEmpowerTerms(const FLDBodyCombatState& Body, const 
         if (!ElementTerms(Reaction,Error)) { return false; }
         ReactionP2=LDCombatElements::ReactionDamageP2(Record.Build.Level,Body.AttributeProjection.Final.APP2,Reaction);
     }
-    LDAutoEmpower::ApplyElement(*P,Element,bCanDeliverHostile,ReactionP2,Content->Get().Parameters.Elements.RotMs,Terms.Values);
+    LDAutoEmpower::ApplyElement(*P,Element,bCanDeliverHostile,ReactionP2,Content->Get().Parameters.Elements.RotMs,Terms.Values,
+        Terms.EmpowerShape);
     Error.Reset();
     return true;
 }
@@ -279,11 +268,10 @@ bool ALDCombatDirector::EmpowerAfterRelease(FLDBodyCombatState& Body, ELDEmpower
         }
         break;
     case ELDEmpowerProcessor::Move:
-        // The quake where the dash ends (a branch's own end burst keeps its place).
+        // The quake where the dash ends.
         if (!Body.Branch.DashEndBurst.IsSet())
         {
             FLDDemoEffectDefinition Quake;
-            Quake.Opcode=uint16(ELDDemoEffectOp::DelayedBurst);
             Quake.RadiusCm=P->QuakeRadiusCm;
             Quake.SecondaryRatioBp=P->QuakeSlowBp;
             Quake.SecondaryDurationMs=P->QuakeSlowMs;

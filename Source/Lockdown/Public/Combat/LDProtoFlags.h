@@ -11,10 +11,8 @@ struct FLDProtoSettings
     // [-LDProtoAgencyTauntWeight=<0..1>].
     bool bAgency = false;
     FLDAgencyParams Agency;
-    // C-14 -LDProtoPotDelay=<s>: the ground-impact delay of S08's 2B forms (2B, 3B1, 3B2); negative keeps the content value.
-    int64 PotDelayMs = -1;
 
-    bool Any() const { return bAgency || PotDelayMs >= 0; }
+    bool Any() const { return bAgency; }
 };
 
 namespace LDProto
@@ -26,6 +24,4 @@ namespace LDProto
     LOCKDOWN_API const FLDProtoSettings& Settings();
     // "flags=... params=..." of the LD_PROTO line.
     LOCKDOWN_API FString Describe(const FLDProtoSettings& Settings);
-    // S08 (active_quick_meeting), whose 2B forms the pot-delay prototype retimes.
-    LOCKDOWN_API FName PotSkillId();
 }

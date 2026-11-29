@@ -67,8 +67,6 @@ struct FLDDamageEvaluationInput
     // The activated thick-skin keystone cuts Max(KeystoneGuardP2, Damage * KeystoneGuardCapBp) on hits >= 30 (or pure ratio when KeystoneGuardP2 == 0).
     int64 KeystoneGuardP2 = 0;
     int64 KeystoneGuardCapBp = 0;
-    // #198 S16: the target's stance cuts this share of the hit after resistance and delivery scaling, before the guard.
-    int64 BraceCutBp = 0;
 };
 
 struct FLDDamageEvaluation
@@ -80,8 +78,6 @@ struct FLDDamageEvaluation
     int64 OverkillP2 = 0;
     int64 RemainingHPP2 = 0;
     int64 RemainingShieldP2 = 0;
-    // The amount BraceCutBp actually took off (floored P2; zero for a protected target).
-    int64 BraceCutP2 = 0;
     int64 KeystoneGuardCutP2 = 0;
 };
 

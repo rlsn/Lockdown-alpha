@@ -358,7 +358,7 @@ bool ALDCombatDirector::RelocateNewestGround(const FLDBodyCombatState& GroundOwn
     }
     for (FLDCombatZone& Row : Zones)
     {
-        if (Row.SourceEntity==GroundOwner.Victim.EntityId && !Row.bRelocated && !Row.bTether && Row.EndMs>NowMs && Row.CreatedSerial>Newest)
+        if (Row.SourceEntity==GroundOwner.Victim.EntityId && !Row.bRelocated && Row.EndMs>NowMs && Row.CreatedSerial>Newest)
         { Newest=Row.CreatedSerial; Zone=&Row; Ground=nullptr; Trap=nullptr; }
     }
     for (FLDCombatGroundEffect& Row : GroundEffects)

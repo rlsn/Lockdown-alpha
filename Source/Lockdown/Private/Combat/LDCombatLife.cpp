@@ -298,19 +298,14 @@ void ALDCombatDirector::CancelEntityEffects(const FGuid& Entity)
     Projectiles.RemoveAll([&Entity](const FLDCombatProjectile& Projectile) { return Projectile.SourceEntity==Entity; });
     PendingHits.RemoveAll([&Entity](const FLDCombatHit& Hit) { return Hit.SourceEntity==Entity; });
     Zones.RemoveAll([&Entity](const FLDCombatZone& Zone) { return Zone.SourceEntity==Entity; });
-    Channels.RemoveAll([&Entity](const auto& Channel) { return Channel.Payload.SourceEntity==Entity; });
     GroundEffects.RemoveAll([&Entity](const auto& Ground) { return Ground.Payload.SourceEntity==Entity; });
     // #198 F M02: a leaving owner's locked batches never settle.
     // #198: its fogs and chains end; marks it applied end below.
     Fogs.RemoveAll([&Entity](const FLDCombatFog& Fog) { return Fog.Owner.SourceEntity==Entity; });
-    // Its fans and ground states end with it.
-    Fans.RemoveAll([&Entity](const FLDCombatFan& Fan) { return Fan.Payload.SourceEntity==Entity; });
+    // Its bags and ground states end with it.
     RemoveBags([&Entity](const FLDCombatBag& Bag) { return Bag.Payload.SourceEntity==Entity; });
-    Cordons.RemoveAll([&Entity](const FLDCombatCordon& Cordon) { return Cordon.Payload.SourceEntity==Entity; });
-    SlipperDrops.RemoveAll([&Entity](const FLDCombatSlipperDrop& Drop) { return Drop.OwnerEntity==Entity; });
     ShardBursts.RemoveAll([&Entity](const FLDCombatShardBurst& Burst) { return Burst.OwnerEntity==Entity; });
     GroundStates.RemoveAll([&Entity](const FLDGroundState& Ground) { return Ground.Owner.SourceEntity==Entity; });
-    Chains.RemoveAll([&Entity](const FLDCombatChain& Chain) { return Chain.Payload.SourceEntity==Entity; });
     ContactMotion.RemoveAll([&Entity](const auto& Frame) { return Frame.Batch->Body.Victim.EntityId==Entity; });
     for (auto& Pair : Bodies)
     {

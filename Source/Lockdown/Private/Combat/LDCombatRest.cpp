@@ -119,17 +119,14 @@ int32 ALDCombatDirector::CancelAllForPhase(const FLDGameplayWritePermit& Permit)
     if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None) { return INDEX_NONE; }
     const int64 NowMs=Mode->GetAuthorityNowMs();
     // Future effects end as CancelledByPhase: no hit, break, heal, repayment or death is produced for them.
-    const int32 Cancelled=Projectiles.Num()+PendingHits.Num()+Zones.Num()+Channels.Num()+GroundEffects.Num();
+    const int32 Cancelled=Projectiles.Num()+PendingHits.Num()+Zones.Num()+GroundEffects.Num();
     Projectiles.Reset();
     PendingHits.Reset();
     Zones.Reset();
-    Channels.Reset();
     GroundEffects.Reset();
     MonsterStrikes.Reset();
     ContactMotion.Reset();
     PendingContacts.Reset();
-    SlipperDrops.Reset();
-    Cordons.Reset();
     ShardBursts.Reset();
     RemoveBags([](const FLDCombatBag&) { return true; });
     for (auto& Pair : Bodies)
@@ -202,13 +199,7 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
     Body.FocusUntilMs=0;
     Body.LastStandUntilMs=0;
     Body.StaggerBleeds.Reset();
-    Body.ActiveParry.Reset();
-    Body.ParryUntilMs=0;
-    Body.ForcedCombo3Charges=0;
     Body.bEmpowerPunchPending=false;
-    Body.ActiveFrenzy.Reset();
-    Body.FrenzyLedger.Reset();
-    Body.FrenzyUntilMs=0;
     Body.SpellbladeCharges=0;
     Body.SpellbladeUntilMs=0;
     Body.bEagleStanceActive=false;
@@ -236,9 +227,6 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
     ClearBranchState(Body);
     // Card rests are cooldowns too: every one is ready in the new phase.
     Body.DamagedShieldReadyAtMs=0;
-    Body.ChannelEffectId={};
-    Body.ChannelDirectSequence=0;
-    Body.ChannelStartedAtMs=0;
     if (Body.Shield.IsSet() || Body.Resources.ShieldP2!=0)
     {
         Body.Shield.Reset();

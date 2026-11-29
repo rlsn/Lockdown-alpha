@@ -101,7 +101,7 @@ bool ALDCombatDirector::BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Sourc
 }
 
 bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
-    const FLDDemoEffectDefinition* Fire, const FVector& Centre, int64 NowMs, FString& Error)
+    const FVector& Centre, int64 NowMs, FString& Error)
 {
     UWorld* World = GetWorld();
     if (!World) { Error = TEXT("A bag needs the authority world."); return false; }
@@ -113,7 +113,6 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     Bag.BodyRadiusCm = Cm(Effect.DistanceCm);
     Bag.BlastRadiusCm = Cm(Effect.RadiusCm);
     Bag.WallHalfWidthCm = Cm(Effect.ExtraDistanceCm) * .5;
-    Bag.FireFieldMs = Fire && Fire->GroundKind == uint8(ELDGroundStateKind::Fire) ? Fire->DurationMs : 0;
     Bag.CreatedSerial = ++NextAreaSerial;
     // Life: base + per level above the first, at the caster's level now; a dynamite bag (B) keeps RatioBp of it.
     const int64 Level = FMath::Max(GrowthLevelOf(Body), 1);
@@ -333,21 +332,8 @@ bool ALDCombatDirector::ExplodeBag(const FLDCombatBag& Bag, int64 NowMs, FString
     }
     if (!HitBagsInCircle(Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload, NowMs, Error)) { return false; }
     HitFenceInCircle(Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload);
-    UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_BLAST t=%lld owner=%s via=%s centre=%s knocked_out=%d targets=%d fire_ms=%lld"), NowMs,
+    UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_BLAST t=%lld owner=%s via=%s centre=%s knocked_out=%d targets=%d"), NowMs,
         *LDLog::Id(Bag.Payload.SourceEntity), *LDLog::Source(Bag.Payload.Source), *Bag.CentreCm.ToCompactString(), Bag.HpP2 <= 0 ? 1 : 0,
-        Targets.Num(), Bag.FireFieldMs);
-    // B2: a fire field where it blew, owned by the bag's owner.
-    if (Bag.FireFieldMs > 0)
-    {
-        FLDElementApplier FieldOwner;
-        FieldOwner.SourceEntity = Bag.Payload.SourceEntity;
-        FieldOwner.SourceBody = Bag.Payload.SourceBody;
-        FieldOwner.CreditOwner = Bag.Payload.CreditOwner;
-        FieldOwner.Source = Bag.Payload.Source;
-        FieldOwner.Level = FMath::Max(Bag.Payload.ElementLevel, 1);
-        FieldOwner.SourceAPP2 = Bag.Payload.ElementAPP2;
-        FieldOwner.EffectId = Bag.Payload.EffectId;
-        if (!SpawnGround(ELDGroundStateKind::Fire, FieldOwner, Bag.CentreCm, NowMs, Error, 0, Bag.FireFieldMs)) { return false; }
-    }
+        Targets.Num());
     return true;
 }

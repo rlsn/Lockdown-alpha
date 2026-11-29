@@ -163,7 +163,7 @@ namespace LDCombatSourcesDetail
             const int32 Slot=LearnedSlot(Learned.Entry);
             const FLDDemoAbilityDefinition* Ability=nullptr;
             const bool bKnown=!Learned.AbilityId.IsNone() && Content.FindAbilityByName(Learned.AbilityId,Ability,LookupError)
-                && Ability && Content.FindValues(*Ability,Input.Level,Learned.Branch);
+                && Ability && Content.FindValues(*Ability,Input.Level);
             bool bDuplicate=false;
             for (int32 Earlier=0; Earlier<Index; ++Earlier)
             {
@@ -192,7 +192,7 @@ bool LDCombatSourceRules::PlanTrackBindings(const FLDCombatEntityRecord& Record,
     {
         const FLDDemoAbilityDefinition* Ability=nullptr;
         FString LookupError;
-        return Content.FindAbilityByName(Id,Ability,LookupError) && Ability && Ability->bCrafted ? &Ability->CooldownFamily : nullptr;
+        return Content.FindAbilityByName(Id,Ability,LookupError) && Ability ? &Ability->CooldownFamily : nullptr;
     };
     for (const ELDCombatEntry Slot : LDCombatSourcesDetail::LearnedEntries)
     {
@@ -289,7 +289,6 @@ int32 LDCombatSourceRules::SkillCharges(const FLDDemoAbilityValues& Values, int3
     for (const FLDDemoEffectDefinition& Effect : Values.Effects)
     {
         if (Effect.GetOp()==ELDDemoEffectOp::Bag) { return FMath::Max(Effect.Count,1)+FMath::Max(DoubleStallCopies,0); }
-        if (Effect.GetOp()==ELDDemoEffectOp::Fan) { return 1+FMath::Max(DoubleStallCopies,0); }
     }
     return 1;
 }
@@ -357,31 +356,17 @@ bool LDCombatSourceRules::DisplacesCaster(const FLDDemoAbilityValues& Values)
     });
 }
 
-bool LDCombatSourceRules::VectorAimed(const FLDDemoAbilityValues& Values)
-{
-    return Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
-    {
-        return Effect.GetOp()==ELDDemoEffectOp::CordonLine || Effect.GetOp()==ELDDemoEffectOp::Fan;
-    });
-}
-
 bool LDCombatSourceRules::IsOffensive(const FLDDemoAbilityValues& Values)
 {
     return Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
     {
         switch (Effect.GetOp())
         {
-        case ELDDemoEffectOp::Damage: case ELDDemoEffectOp::Root: case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::Disarm:
-        case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Silence: case ELDDemoEffectOp::Breach: case ELDDemoEffectOp::Burn:
-        case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Taunt: case ELDDemoEffectOp::AttackSlow:
+        case ELDDemoEffectOp::Damage: case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Breach:
+        case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Knockback:
         case ELDDemoEffectOp::Zone: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::ZoneSlow: case ELDDemoEffectOp::ZoneBurn:
-        case ELDDemoEffectOp::ChannelCone: case ELDDemoEffectOp::GroundImpact: case ELDDemoEffectOp::ContactTrap:
-        case ELDDemoEffectOp::DashContact:
-        case ELDDemoEffectOp::Wet: case ELDDemoEffectOp::Electrify: case ELDDemoEffectOp::ChainBounce:
+        case ELDDemoEffectOp::Wet: case ELDDemoEffectOp::Electrify:
         case ELDDemoEffectOp::ZoneWet: case ELDDemoEffectOp::Rot: case ELDDemoEffectOp::Chill:
-        case ELDDemoEffectOp::GroundState: case ELDDemoEffectOp::Fan: case ELDDemoEffectOp::Bag:
-        case ELDDemoEffectOp::GrabLine: case ELDDemoEffectOp::BackstabLunge:
-        case ELDDemoEffectOp::FrenzyWaves: case ELDDemoEffectOp::CordonLine:
             return true;
         default:
             return false;
@@ -481,18 +466,11 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
     const FLDDemoAbilityValues* Values=nullptr;
     if (Ability && Content)
     {
-        // The release snapshot (issue #287 spec §5.2): the learned branch's variant, grown for the level and its rank.
-        const FLDLearnedActiveValue* Learned=Record.Build.Actives.FindByPredicate([&Source](const FLDLearnedActiveValue& Row)
-            { return Row.AbilityId==Source.DefinitionId; });
-        const ELDSkillBranch Branch=Learned ? Learned->Branch : ELDSkillBranch::None;
-        const FLDDemoAbilityBranch* Variant=Ability->FindBranch(Branch);
-        Values=Content->FindValues(*Ability,Record.Build.Level,Branch);
-        if (!Values || (Branch!=ELDSkillBranch::None && !Variant)) { return false; }
-        Out.Target=Variant ? Variant->Target : Ability->Target;
-        Out.WindupMs=Variant ? Variant->WindupMs : Ability->WindupMs;
-        Out.InterruptCooldownBp=Variant ? Variant->InterruptCooldownBp : 0;
-        Out.bCommitWindup=Variant && Variant->WindupMs>Ability->WindupMs;
-        Out.Branch=Branch;
+        // The release snapshot: the delivery's value set grown for the owner's level.
+        Values=Content->FindValues(*Ability,Record.Build.Level);
+        if (!Values) { return false; }
+        Out.Target=Ability->Target;
+        Out.WindupMs=Ability->WindupMs;
     }
     else if (Source.Kind==ELDCombatSourceKind::Innate && Content)
     {
@@ -513,16 +491,6 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
     }
     // Auto-empower: while the experiment runs a learned Q/W/E costs no momentum (only its cooldown limits it).
     if (Source.Kind==ELDCombatSourceKind::Learned && EmpowerTerms()) { Out.Values.MomentumCostP2=0; }
-    // C-14 prototype (-LDProtoPotDelay): S08's 2B forms (2B, 3B1, 3B2) land after the switch's delay; 3B1's second blast
-    // still follows the first by its own content delay.
-    if (Proto.PotDelayMs>=0 && Source.Kind==ELDCombatSourceKind::Learned && Source.DefinitionId==LDProto::PotSkillId()
-        && (Out.Branch==ELDSkillBranch::B || Out.Branch==ELDSkillBranch::B1 || Out.Branch==ELDSkillBranch::B2))
-    {
-        for (FLDDemoEffectDefinition& Effect : Out.Values.Effects)
-        {
-            if (Effect.GetOp()==ELDDemoEffectOp::GroundImpact) { Effect.DelayMs=Proto.PotDelayMs; }
-        }
-    }
     return true;
 }
 
@@ -578,11 +546,6 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     }
     const FLDDemoTargetDefinition* Target=&Terms.Target;
     const FLDDemoAbilityValues* Values=&Terms.Values;
-    if (Source.Kind==ELDCombatSourceKind::Learned)
-    {
-        View.Branch=static_cast<uint8>(Terms.Branch);
-        View.Rank=LDSkillBranch::RankOf(Terms.Branch);
-    }
     View.TargetMode=static_cast<uint8>(Target->Mode);
     View.MomentumCostP2=Values->MomentumCostP2;
     // The owner's card text reads what this release would do now: its damage factors and its hasted cooldown.
@@ -635,12 +598,12 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Body || Body->bPendingDeath || !Content) { View.Unavailable=ELDCombatReject::Dead; return View; }
     // The cost the release would take now (ReleaseAbility): D08 on the innate dash unless a D05 segment is open; nothing for
-    // a recast or free cast (S05, K06, D04) or a K12 health payment.
+    // a K12 health payment.
     if (Source.Kind==ELDCombatSourceKind::Innate)
     {
         View.MomentumCostP2=Body->SplitDashLeft>0 && NowMs<=Body->SplitDashUntilMs ? 0 : Terms.DashMomentumCostP2;
     }
-    else if (BranchRecastOpen(*Body,Source,NowMs) || BranchFreeCast(*Body,Source,NowMs) || Terms.HPCostBpPerMomentum>0)
+    else if (Terms.HPCostBpPerMomentum>0)
     {
         View.MomentumCostP2=0;
     }
@@ -881,19 +844,6 @@ void ALDCombatDirector::ApplyBuildChange(FLDPreparedCombatProjection&& Prepared,
     const FLDBuildProjectionInput Previous=Record->Build;
     Record->Build=Prepared.Input;
     LedgerBuildInstalled(Prepared.Contender,Previous);
-    if (Body && Body->ChannelEffectId.IsValid())
-    {
-        const auto* Channel=Channels.FindByPredicate([Body](const auto& Row) { return Row.Payload.EffectId==Body->ChannelEffectId; });
-        if (Channel && !Record->Build.Actives.ContainsByPredicate([Channel](const auto& Active)
-            { return Active.AbilityId==Channel->Payload.Source.DefinitionId; }))
-        {
-            const FGuid Cancelled=Body->ChannelEffectId;
-            Body->ChannelEffectId.Invalidate();
-            Body->ChannelDirectSequence=0;
-            Channels.RemoveAll([&Cancelled](const auto& Row) { return Row.Payload.EffectId==Cancelled; });
-            ++Body->StateRevision;
-        }
-    }
     Record->Installed.BuildRevision=Prepared.Input.ResultBuildRevision;
     Record->Projection=Prepared.Projection;
     for (const FLDCombatBindingPlan& Row : Prepared.BindingPlan)

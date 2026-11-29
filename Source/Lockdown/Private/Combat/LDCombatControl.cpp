@@ -72,53 +72,6 @@ bool ALDCombatDirector::RefreshTaunts(FString& Error)
     return true;
 }
 
-bool ALDCombatDirector::ApplyTauntEffect(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDDemoEffectDefinition& Effect,
-    const FGuid& EffectId, const FLDCombatSourceRef& Source, FString& Error, TArray<FLDCombatBodyRef>* Landed)
-{
-    auto* Mode=Core();
-    if (!Mode) { Error=TEXT("A taunt requires the current core."); return false; }
-    const int64 Now=Mode->GetAuthorityNowMs();
-    const FVector CasterFoot=FootOf(Actor);
-    TArray<FLDTauntCandidate> Candidates;
-    TArray<FLDBodyCombatState*> States;
-    for (auto& Pair : Bodies)
-    {
-        ALDCharacter* Other=Pair.Key.Get();
-        FLDBodyCombatState& State=Pair.Value;
-        if (!Other || &State==&Body || State.Victim.Kind!=ELDVictimKind::Contender
-            || IsIsolated(Body.Victim.EntityId,State)) { continue; }
-        FLDTauntCandidate& Candidate=Candidates.AddDefaulted_GetRef();
-        Candidate.Body={State.Victim,State.Identity};
-        Candidate.FootCm=FootOf(*Other);
-        Candidate.bPendingDeath=State.bPendingDeath;
-        Candidate.bProtected=Mode->IsContenderProtected(State.Victim.EntityId);
-        bool bFault=false;
-        Candidate.bSeesCaster=LDCombatControlDetail::Observes(*Mode,*GetWorld(),Candidate.FootCm,Actor,bFault);
-        if (bFault) { Error=TEXT("Taunt observation failed on a registered body."); return false; }
-        States.Add(&State);
-    }
-    for (const int32 Index : LDControl::SelectTauntTargets(Body.Victim.EntityId,CasterFoot,LDCombatControlDetail::Cm(Effect.RadiusCm),Candidates))
-    {
-        FLDBodyCombatState& Victim=*States[Index];
-        // The taunt is a hard control: the single control path diminishes it and records its consequences.
-        FLDControlApplication App;
-        App.Kind=ELDControlKind::Taunt;
-        App.EffectId=EffectId;
-        App.SourceEntity=Body.Victim.EntityId;
-        App.SourceBody={Body.Victim,Body.Identity};
-        App.CreditOwner=Body.Victim.EntityId;
-        App.DurationMs=Effect.DurationMs;
-        App.Source=Source;
-        bool bApplied=false;
-        if (!CommitControl(Victim,App,Now,bApplied,Error)) { return false; }
-        if (!bApplied) { continue; }
-        if (Landed) { Landed->Add({Victim.Victim,Victim.Identity}); }
-        UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_TAUNT victim=%s source=%s until=%lld"),
-            *Victim.Victim.EntityId.ToString(),*Body.Victim.EntityId.ToString(),Victim.Taunt.IsSet() ? Victim.Taunt->ExpiresAtMs : 0);
-    }
-    return true;
-}
-
 bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDControlApplication& App, int64 NowMs, bool& bApplied,
     FString& Error)
 {
@@ -233,9 +186,6 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
     if (!bApplied) { return true; }
     if (const int64 WeightBp=bAgency && !bRoll ? LDCombatControl::AgencyWeightBp(App.Kind,Proto.Agency) : 0; WeightBp>0)
     { Victim.Agency.Losses.Add({NowMs,ExpiresAtMs,WeightBp}); }
-    if (App.Kind==ELDControlKind::Stun || App.Kind==ELDControlKind::Silence
-        || App.Kind==ELDControlKind::Taunt || (App.Kind==ELDControlKind::Knockback && !bRoll))
-    { CancelChannel(Victim); }
     if (bHard) { Victim.HardControl=Chain; }
     // #198 build safe window: a hard control or a knockback received is a combat action of its victim; a slow is not.
     if (bHard || App.Kind==ELDControlKind::Knockback) { MarkBuildUnsafe(Victim.Victim.EntityId,NowMs); }

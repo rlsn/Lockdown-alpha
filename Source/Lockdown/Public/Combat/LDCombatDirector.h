@@ -63,63 +63,22 @@ struct FLDCombatCastLedger
     int64 PaidMomentumP2=0;
     TArray<FLDDamageFactor> Factors;
     bool bAutoRecast=false;
-    // Skill branch riders of this release (issue #287 spec §5.1, LDCombatBranchDirector.cpp): applied by every native
-    // direct hit it lands. RiderStruck: the bodies a once-per-target rider already reached; RecastFirst: a recast window's
-    // first-release targets (S12 B1 stuns a body both releases hit).
+    // Hit riders of this release (a build card's momentum gain, momentum steal and dash back, LDCombatBranchDirector.cpp):
+    // applied by every native direct hit it lands. RiderStruck: the bodies a once-per-target rider already reached.
     TArray<FLDDemoEffectDefinition> Riders;
     TArray<FLDCombatBodyRef> RiderStruck;
-    TArray<FLDCombatBodyRef> RecastFirst;
-    bool bNextBasicGranted=false;
-    bool bRecast=false;
     // Auto-empower: the caster's serial of an empowered release (0 = none); its hits never give their caster momentum.
     int32 EmpowerSerial=0;
 };
 
-// A vulnerability a skill branch left on a life: hits of Scope (from OwnerEntity only when it is set) take RatioBp more.
-struct FLDCombatVulnerability
-{
-    FGuid OwnerEntity;
-    ELDDemoDamageScope Scope=ELDDemoDamageScope::All;
-    int64 RatioBp=0;
-    int64 ExpiresAtMs=0;
-};
-
-// An open recast window (S02 B, S12 B): the same entry releases once more before UntilMs without cooldown or momentum.
-struct FLDCombatRecastWindow
-{
-    FName Definition;
-    int64 UntilMs=0;
-    FVector Direction=FVector::ZeroVector;
-    FLDDemoEffectDefinition Terms;
-    TSharedPtr<FLDCombatCastLedger> FirstLedger;
-};
-
-// The skill branch state of one life (LDCombatBranchDirector.cpp).
+// The empowered shield-layer and dash-end terms of one life (LDCombatBranchDirector.cpp, LDCombatEmpowerDirector.cpp).
 struct FLDCombatBranchState
 {
-    TArray<FLDCombatVulnerability> Vulnerabilities;
-    // The next primary basic's damage bonus (S01 A1, S06 B2, S16 B) and its window.
-    int64 NextBasicAmpBp=0, NextBasicAmpUntilMs=0;
-    // A self damage cut (S15 A1) and its window.
-    int64 GuardBp=0, GuardUntilMs=0;
-    // The next Q/W/E release costs no momentum until then (S05 B2).
-    int64 FreeCastUntilMs=0;
-    // Primary basics shock or breach until then (S13 A2, S15 A2).
-    int64 RiderUntilMs=0;
-    bool bRiderElectric=false;
-    int32 RiderBreach=0;
-    // Every hit on this life discharges until then (S10 B1); the discharge credits OverchargeSource at its snapshot.
-    int64 OverchargeUntilMs=0;
-    FLDCombatBodyRef OverchargeSource;
-    FLDCombatSourceRef OverchargeExit;
-    int32 OverchargeLevel=1;
-    int64 OverchargeAPP2=0;
-    // The shield branch terms (S13 A1, S14 A1/A2) of every standing shield layer, keyed by the layer's effect: each layer
-    // reflects, heals when it lapses and bursts when it breaks by its own terms; an entry ends with its layer.
+    // The burst terms of every standing empowered shield layer, keyed by the layer's effect: it bursts when it breaks (or
+    // runs out) by its own terms; an entry ends with its layer.
     struct FShieldBranch
     {
         FGuid EffectId;
-        int64 ReflectBp=0, EndHealBp=0;
         TOptional<FLDDemoEffectDefinition> BreakBurst;
         FLDCombatSourceRef Exit;
         // Auto-empower: an empowered guard's burst also goes off when the layer runs out (EmpowerShieldBurst).
@@ -137,18 +96,12 @@ struct FLDCombatBranchState
         Added.EffectId=EffectId;
         return Added;
     }
-    // The current brace's branch terms (S16), keyed by the brace's effect.
-    FGuid BraceEffectId;
-    int64 BraceStunMs=0, BraceHealBp=0, BraceStackBp=0, BraceShieldMs=0, BraceShoveMs=0;
-    double BraceShoveCm=0;
-    // A dash's end burst (S13 B2): placed at the foot where the dash ends, Delay after it.
+    // Auto-empower: an empowered dash's quake, placed at the foot where the dash ends, Delay after it.
     TOptional<FLDDemoEffectDefinition> DashEndBurst;
     FLDCombatSourceRef DashEndExit;
     FGuid DashEndEffectId;
     int64 DashEndAtMs=0;
     TSharedPtr<FLDCombatCastLedger> DashEndLedger;
-    // The open recast window of this life.
-    TOptional<FLDCombatRecastWindow> Recast;
 };
 
 
@@ -183,29 +136,21 @@ struct FLDPassiveEffectRef
     }
 };
 
-// One learned active (or the innate D) as its release compiles it: the authored target and value set with its branch mod terms
-// and the skill cards on it (K08/K09 cooldown and cost, K12 health cost, K06 repeats, D05 split dash) applied.
+// One learned active (or the innate D) as its release compiles it: the authored target and value set with the build and skill
+// cards on it (K08/K09 cooldown and cost, K12 health cost, K06 repeats, D05 split dash) applied.
 struct FLDCombatActiveTerms
 {
     FLDDemoTargetDefinition Target;
     FLDDemoAbilityValues Values;
     int64 WindupMs=0;
-    // C-11: the share of the cooldown a control interrupt before the release costs (the branch's; 0 = free).
-    int64 InterruptCooldownBp=0;
-    // C-09: the learned branch lengthens its windup (an approved committing start), shown publicly while it winds up.
-    bool bCommitWindup=false;
-    // The learned branch the release snapshot came from (None = rank 1).
-    ELDSkillBranch Branch=ELDSkillBranch::None;
     // Native direct damage package multiplier, applied as the hits' PackageScaleBp.
     int64 PackageScaleBp=10000;
     // The innate D's distance and cooldown multipliers; a learned active's are already in Values.
     int64 DashScaleBp=10000;
     int64 CooldownScaleBp=10000;
-    // Branch mod terms of this release (pull, return, pierce, echo, tether, finisher, reach) as the shared handlers read them.
-    TOptional<FLDPassiveEffectRef> ProjectileReturn, ProjectilePierce, EchoImpact;
-    // M16-M20 on this active (their effects already scaled by M03 where they move a body).
-    TOptional<FLDPassiveEffectRef> ZoneTether, FinalKnockback, EmpowerReach, Pull;
-    TOptional<FLDDemoEffectDefinition> FinalKnockbackTerms, PullTerms;
+    // A build card's pull on this release (its knockback turned toward the caster) as the shared handlers read it.
+    TOptional<FLDPassiveEffectRef> Pull;
+    TOptional<FLDDemoEffectDefinition> PullTerms;
     // K12: the release pays HPCostBpPerMomentum of max HP per momentum of its cost instead of momentum (copies add).
     int64 HPCostBpPerMomentum=0;
     // K06: AutoRecasts repeats of this release, each AutoRecastDelayMs after the previous, at AutoRecastScaleBp.
@@ -440,23 +385,17 @@ struct FLDBodyCombatState
     FLDCombatBurn Burn;
     int64 DamagedShieldReadyAtMs=0;
     TArray<FLDCombatSlow> AttackSlows;
-    FGuid ChannelEffectId;
-    uint64 ChannelDirectSequence=0;
-    int64 ChannelStartedAtMs=0;
     TSharedPtr<FLDCombatDashContact> DashContact;
-    // Elements (LDCombatElements): the water, shock, chill or rot mark (fire is Burn), the S16 stance and a shatter (shock +
-    // chill): the next skill hit on this life within ShatterUntilMs takes ShatterBp more (its own factor), then it ends.
+    // Elements (LDCombatElements): the water, shock, chill or rot mark (fire is Burn) and a shatter (shock + chill): the next
+    // skill hit on this life within ShatterUntilMs takes ShatterBp more (its own factor), then it ends.
     FLDCombatElementMark ElementMark;
     // COMBAT.ReactionLockSec: until this authority ms an element that would react with the held one is not applied.
     int64 ReactionLockedUntilMs=0;
-    FLDCombatBrace Brace;
     int64 ShatterBp=0, ShatterUntilMs=0;
     // Spec §8.3: the enemy ice ground state this body's foot stood on at the last ground advance (movement inertia and the
     // knockback and dash scale read it); Y23's standing start on its own ground state (0 = not standing on one).
     bool bOnEnemyIce=false;
     int64 TurfSinceMs=0;
-    // N2 A2: the last element this life applied to another body; its fans carry it.
-    ELDCombatElement LastAppliedElement=ELDCombatElement::None;
     // #198 B12: the voluntary dash in flight (ResolveDashCompletions arms DashComplete empowers when it completes).
     TOptional<FLDCombatVoluntaryDash> VoluntaryDash;
     // Card state of this life (LDCombatCards.cpp): Y08's watched knockback, per-release budgets, K04's marks, A12's focus
@@ -480,7 +419,7 @@ struct FLDBodyCombatState
     int32 TallyMarks=0;
     int64 TallyAtMs=0;
     TArray<FLDSkillContribution> SkillContributions;
-    // Skill branch state (LDCombatBranchDirector.cpp).
+    // Shield-layer burst terms (LDCombatBranchDirector.cpp).
     FLDCombatBranchState Branch;
     // #345 keystone_thick_skin stagger bleed: single-hit HP loss past 35% MaxHP settles over 2.0s at 0.5s intervals.
     struct FStaggerBleed
@@ -494,19 +433,6 @@ struct FLDBodyCombatState
         FLDCombatSourceRef Source;
     };
     TArray<FStaggerBleed> StaggerBleeds;
-    // #345 active_unplug parry stance, forced Combo 3 charges, and active_flurry_rush frenzy waves.
-    TOptional<FLDDemoEffectDefinition> ActiveParry;
-    int64 ParryUntilMs=0;
-    FGuid ParryEffectId;
-    FLDCombatSourceRef ParrySource;
-    bool bParryTriggered=false;
-    int32 ForcedCombo3Charges=0;
-    TOptional<FLDDemoEffectDefinition> ActiveFrenzy;
-    int64 FrenzyUntilMs=0;
-    FGuid FrenzyEffectId;
-    FLDCombatSourceRef FrenzySource;
-    // N5's release ledger: every wave of one activation belongs to that one cast (its factors, once-per-cast cards).
-    TSharedPtr<FLDCombatCastLedger> FrenzyLedger;
     // #345 cross-axis synergy card states.
     int32 SpellbladeCharges=0;
     int64 SpellbladeUntilMs=0;
@@ -629,12 +555,8 @@ struct FLDCombatHit
     // A contender's primary basic: its combo step (1..3) and committed attack interval (momentum income per hit).
     uint8 ComboStep=0;
     int64 BasicIntervalMs=0;
-    // A skill branch's next-basic bonus this primary basic took (joins the damage bonus pool).
-    int64 BranchAmpBp=0;
-    // A knockback that stuns when a wall stops it (S01 B1, S09 B1, S20 B1).
+    // A knockback that stuns when a wall stops it.
     int64 KnockbackWallStunMs=0;
-    // An S10 B1 discharge: never discharges again.
-    bool bOverchargeDischarge=false;
     // Spec §3.7: the damage factors this hit carries from its source (a release's locked factors, a basic's taken ones); the
     // target-side and card factors join them in ApplyHit (LDTactical::DamageFactorProduct).
     TArray<FLDDamageFactor> Factors;
@@ -709,7 +631,6 @@ struct FLDCombatHit
     // A derived host hit (a later return, pierce or echo of the same release EffectId) sets it and counts as native.
     bool bDirectAbilityDamage=false;
     bool bDashContactHit=false;
-    bool bChannelHit=false;
     // Cards: burn layers a card's fire adds to this hit (ApplyCardElement), credited to CardBurnSource; a card's other element
     // on this hit (one per element, the first card naming it), applied as that card's own application after the hit's native
     // element of the same kind.
@@ -723,13 +644,11 @@ struct FLDCombatHit
     FLDCombatSourceRef CardBurnSource;
     uint8 CardBurnTier=1;
     TArray<FCardElementEntry> CardElements;
-    // #345: monster damage scale, projectile flight distance, basic+skill dual trigger, stagger bleed, and backstab lunge terms.
+    // #345: monster damage scale, projectile flight distance and stagger bleed terms.
     int64 MonsterMultiplierBp=0;
     double FlightDistanceCm=0;
     double SourceDashDistanceCm=0;
-    bool bTriggersBasicOnHit=false;
     bool bStaggerBleed=false;
-    TOptional<FLDDemoEffectDefinition> BackstabTerms;
     // Auto-empower: the caster's serial of the empowered basic this hit belongs to (its cone hits too; 0 = none); a release's
     // hits read their cast ledger instead.
     int32 EmpowerSerial=0;
@@ -750,27 +669,6 @@ inline bool IsNativeDirectHit(const FLDCombatHit& Hit)
         && !Hit.bReflect && !Hit.bAddedDamage && !Hit.bBurnTick && !Hit.bStatusSettle && !Hit.bRider
         && !Hit.bFromShieldTrigger;
 }
-
-// A delayed or repeated package a branch scheduled on one struck body (follow_up, delayed momentum_steal).
-struct FLDCombatFollowUp
-{
-    FLDCombatHit Payload;
-    int64 DueMs=0, IntervalMs=0;
-    int32 Remaining=1;
-    int64 StealP2=0, StealMultiplierBp=0, FreeCastMs=0;
-    // N3 B2: momentum its caster gains when it lands.
-    int64 MomentumP2=0;
-};
-
-// S07 B: the self area repeats around its living owner's foot.
-struct FLDCombatPulse
-{
-    FLDCombatHit Template;
-    double RadiusCm=0;
-    int64 NextMs=0, IntervalMs=0;
-    int32 Remaining=0;
-    int64 MomentumP2=0, ShieldBaseP2=0, ShieldMaxHPBp=0;
-};
 
 struct FLDCombatDashContact
 {
@@ -796,44 +694,6 @@ struct FLDCombatContactMotion
     TSharedPtr<FLDCombatDashContact> Dash;
 };
 
-struct FLDCombatChannel
-{
-    FLDCombatHit Payload;
-    FVector Direction=FVector::ZeroVector;
-    double RangeCm=0, AngleDegrees=0;
-    int64 NextPulseMs=0, IntervalMs=0;
-    int32 Remaining=0;
-    int64 FinalSlowBp=0, FinalSlowMs=0;
-    // The final wave knocks every struck enemy: the skill's own knockback (S22, N1) along the cast direction
-    // (bFinalKnockbackAlongCast), M18's away from the channel origin.
-    double FinalKnockbackCm=0;
-    int64 FinalKnockbackMs=0;
-    bool bFinalKnockbackAlongCast=false;
-    // S22 A2: how many of the last waves carry the slow (1 = the final wave only).
-    int32 SlowWaves=1;
-    // Spec §5: N1 B1 roots on the last wave.
-    int64 FinalRootMs=0;
-};
-
-// N2 电风扇 (spec §5): a placed fan that blows every IntervalMs until EndMs over a rectangle LengthCm long and 2 HalfWidthCm
-// wide in front of it: every enemy inside is pushed along the blow (its wall stun, the owner's last element when it carries
-// one). Its heading swings
-// SweepDegrees either way at SweepDegrees per second (B). It ends with its owner's life.
-struct FLDCombatFan
-{
-    FLDCombatHit Payload;
-    FGuid ObservedKey;
-    FVector OriginCm=FVector::ZeroVector;
-    FVector Direction=FVector::ZeroVector;
-    double LengthCm=0, HalfWidthCm=0, SweepDegrees=0;
-    int64 StartMs=0, EndMs=0, NextBlowMs=0, IntervalMs=0;
-    bool bCarryElement=false;
-    int64 MomentumP2=0;
-    uint64 CreatedSerial=0;
-    // The heading of a blow at AtMs (the sweep's triangle wave).
-    FVector HeadingAt(int64 AtMs) const;
-};
-
 // Spec §5 N4: a placed school bag (LDCombatBagDirector.cpp). It is no body: it blocks bodies through its blocker, stops
 // the enemy flights that reach it and takes the raw amount of enemy flights, ground blasts, cones and release areas
 // (RawBagDamageP2). At ExpiresAtMs or HpP2 0 it blows Payload over BlastRadiusCm.
@@ -843,21 +703,18 @@ struct FLDCombatBag
     FGuid ObservedKey;
     FVector CentreCm=FVector::ZeroVector;
     double BodyRadiusCm=0, BlastRadiusCm=0;
-    // A1: half the width of the wall to the partner bag of the same skill (WallTo); zero without the branch.
+    // Half the width of the wall to the partner bag of the same skill (WallTo); zero without a wall.
     double WallHalfWidthCm=0;
     int64 HpP2=0;
     int64 ExpiresAtMs=0;
-    // B2: the fire field it leaves where it blows.
-    int64 FireFieldMs=0;
     uint64 CreatedSerial=0;
     TWeakObjectPtr<AActor> Blocker;
     FGuid WallTo, WallKey;
     TWeakObjectPtr<AActor> WallBlocker;
 };
 
-// #198 F: what a delayed ground blast is. An S18 landing, an S19 detonation and an M07 compressed zone are natural
-// A branch echo is a derived host hit: it never echoes again.
-enum class ELDCombatGroundOrigin : uint8 { Impact, Trap, Echo };
+// #198 F: what a delayed ground blast is: a ground impact's landing or a trap's detonation.
+enum class ELDCombatGroundOrigin : uint8 { Impact, Trap };
 
 // An S19 trap is armed from its placement until ExpiresAtMs (placement + its life); a legal enemy inside InnerRadiusCm
 // triggers it (bTriggered) and it blows over RadiusCm at its own point FuseMs later (ReadyAtMs then); an untriggered trap
@@ -872,15 +729,7 @@ struct FLDCombatGroundEffect
     bool bTriggered=false;
     int64 FuseMs=0;
     ELDCombatGroundOrigin Origin=ELDCombatGroundOrigin::Impact;
-    // M15 on the host release (S18 impact, S19 trap): its echo follows this blast.
-    TOptional<FLDPassiveEffectRef> Echo;
-    // Skill branches: an impact's center stun (S18 B1) and the wet area it leaves (S20 B2); a trap's wire to its owner's
-    // next armed trap (S19 A1) and the enemies that wire already struck (each once).
-    int64 CenterStunMs=0, LingerMs=0;
-    double WireCm=0;
-    int64 WireBaseP2=0, WireAPRatioBp=0;
-    TArray<FGuid> WireStruck;
-    // Observers key a blast on its release EffectId; an echo, which shares it, carries its own key.
+    // Observers key a blast on this key.
     FGuid ObservedKey;
     // C17 (traps only): moved once already; CreatedSerial orders the owner's zones and traps by creation.
     bool bRelocated=false;
@@ -919,19 +768,11 @@ struct FLDCombatProjectile
     double TravelledCm=0;
     int64 AdvancedThroughMs=0;
     int64 SlowBp=0, SlowDurationMs=0;
-    // A pierce: after a body the flight goes on for PierceRemaining more distinct bodies, each at PierceScaleBp of the
-    // package with the same slow and controls. M13: where it ends, a return flight starts toward the thrower at
-    // ReturnScaleBp; a return (bReturn) never pierces or returns. Struck holds the bodies this flight already hit.
+    // A pierce (an empowered punch): after a body the flight goes on for PierceRemaining more distinct bodies, each at
+    // PierceScaleBp of the package with the same slow and controls. Struck holds the bodies this flight already hit.
     int32 PierceRemaining=0;
-    int64 PierceScaleBp=0, ReturnScaleBp=0;
-    // Skill branches: the return's element (S06 B1, S21 B2); the ground state the outbound flight leaves where it ends (N3,
-    // S21 A2).
-    ELDDemoElement ReturnElement=ELDDemoElement::None;
-    TOptional<FLDDemoEffectDefinition> LandingGround;
-    bool bReturn=false;
+    int64 PierceScaleBp=0;
     TArray<FGuid> Struck;
-    // A return that starts on the body its outbound flight ended on touches that body at its start (it may strike it again).
-    FGuid StartContact;
     // The complete hit payload snapshotted at release; the contact copies it and names the struck body.
     FLDCombatHit Payload;
     // final_cage: this flight already crossed the standing fence (it wears the fence once).
@@ -977,38 +818,14 @@ struct FLDCombatZone
     int32 BurnStacks=0;
     int64 BurnIntervalMs=0, NextBurnAtMs=0;
     int32 PulseBurnStacks=0;
-    // #198: the owner's element snapshot (level, AP) at release; zone_wet makes every pulse apply wet; zone_haste gives
-    // the owner and its current-match teammates (OwnerGroup/OwnerPKSide at release, PK side 0: none) HasteBp move speed
-    // while their foot stands inside.
+    // #198: the owner's element snapshot (level, AP) at release; zone_wet makes every pulse apply wet.
     int32 ElementLevel=1;
     int64 ElementAPP2=0;
     bool bWet=false;
-    int64 HasteBp=0;
-    FGuid OwnerGroup;
-    uint8 OwnerPKSide=0;
-    // Skill branches: the owner's damage cut and momentum per pulse while its foot stands inside (S08 A2, S20 A2).
-    int64 GuardBp=0, MomentumP2=0;
     TSharedPtr<FLDCombatCastLedger> CastLedger;
-    // M16: the centre follows the living source body's foot at every mechanics advance.
-    bool bTether=false;
     // C17: moved once already (never again); CreatedSerial orders the owner's zones and traps by creation.
     bool bRelocated=false;
     uint64 CreatedSerial=0;
-};
-
-// #198 S10: after the first hit, every IntervalMs the nearest not yet struck legal enemy within RadiusCm of the last
-// struck body takes the payload at RatioBp of the previous bounce's share, until Remaining runs out; with nobody else near
-// (spec §9) the bolt bounces back to its living first target.
-struct FLDCombatChain
-{
-    FLDCombatHit Payload;
-    TArray<FGuid> Struck;
-    FLDCombatBodyRef First;
-    FLDCombatBodyRef Last;
-    FVector LastFootCm=FVector::ZeroVector;
-    int32 Remaining=0;
-    int64 NextAtMs=0, IntervalMs=0, RatioBp=0, ScaleBp=10000;
-    double RadiusCm=0;
 };
 
 UCLASS()
@@ -1415,10 +1232,6 @@ private:
     void ExpireStatuses(int64 NowMs);
     // Ends taunts whose taunter died, left or is no longer observed by the victim (Actions, before any intent).
     bool RefreshTaunts(FString& Error);
-    // Taunt release (LDCombatControl.cpp): every eligible contender in the radius is taunted by this body.
-    // Landed (optional) receives every body the taunt actually landed on (M20 pulls them).
-    bool ApplyTauntEffect(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDDemoEffectDefinition& Effect,
-        const FGuid& EffectId, const FLDCombatSourceRef& Source, FString& Error, TArray<FLDCombatBodyRef>* Landed=nullptr);
     // Spray interruption (APP_SPEC 2.2): called once for every root, stun, taunt or knockback committed on a body,
     // inside the current Actions/Effects permit. A contender body's spray progress clears through the capture domain;
     // camp bodies and a world without an active spray reducer are untouched. Disarm, slow and damage never call it.
@@ -1559,7 +1372,6 @@ private:
     bool AdvanceMechanics(int64 NowMs, FString& Error);
     // S20 zone_haste: the zone owner and its current-match teammates (same isolation group and PK side) hold the zone's
     // move speed while their foot stands inside it; leaving, dying or the zone ending drops it.
-    void UpdateZoneHaste(const FLDCombatZone& Zone, int64 NowMs);
     bool ExpireMechanics(FLDBodyCombatState& Body, int64 NowMs);
     int64 NextMechanicsDueMs(int64 NowMs) const;
     // Status cue of the #112 records: knockback, for every observer.
@@ -1639,19 +1451,7 @@ private:
     // prompt once per reaction (ALDGameMode::SendReactionAssist gates it by the setter's sight), and ReactionAssists records
     // what was sent.
     bool NotifyReactionAssists(const FLDCombatHit& Hit, FString& Error);
-    // S16: Body's new stance (a newer one replaces the old record without its answer). ShareBp: an A08 combo cast's share
-    // of what the record turns into (the answer's record part, the heal and the shield).
-    bool ReleaseBrace(FLDBodyCombatState& Body, const FLDDemoEffectDefinition& Effect, const FLDCombatSourceRef& Source,
-        const FGuid& EffectId, uint64 Token, int64 NowMs, FString& Error, TSharedPtr<FLDCombatCastLedger> CastLedger=nullptr,
-        int64 ShareBp=10000);
-    // S10: the bounces after the first struck body.
-    bool StartChain(const FLDCombatHit& Payload, const FLDCombatBodyRef& First, const FVector& FirstFoot,
-        const FLDDemoEffectDefinition& Bounce, int64 NowMs, FString& Error);
-    // S09: every legal body whose foot lies in the band LengthCm x 2 HalfWidthCm from Origin along Direction with clear
-    // sight from Origin, with its foot.
-    bool CollectLineTargets(const FVector& Origin, const FVector& Direction, double LengthCm, double HalfWidthCm,
-        const FLDBodyCombatState& Caster, TArray<TPair<FLDCombatBodyRef,FVector>>& Out, FString& Error) const;
-    // Wet, shocked, chilled, rotten and braced cues for every observer.
+    // Wet, shocked, chilled and rotten cues for every observer.
     void AppendElementStatuses(const FLDBodyCombatState& Body, int64 NowMs, TArray<FLDObservedStatus>& Out) const;
     // The release-time zone of a #112 active (EFFECT zone).
     bool ReleaseMechanics(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
@@ -1660,30 +1460,24 @@ private:
     // Hit extras of a #112 value set (knockback, attack slow).
     void FillMechanicsTemplate(const FLDDemoAbilityValues& Values, const FVector& OriginFoot, FLDCombatHit& Template) const;
     bool AdvanceSkillContent(int64 NowMs, FString& Error);
-    // N2 fans: their blows due by now.
-    bool AdvanceFans(int64 NowMs, FString& Error);
     // N4 bags (LDCombatBagDirector.cpp).
     bool PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
-        const FLDDemoEffectDefinition* Fire, const FVector& Centre, int64 NowMs, FString& Error);
+        const FVector& Centre, int64 NowMs, FString& Error);
     bool AdvanceBags(int64 NowMs, FString& Error);
     bool ExplodeBag(const FLDCombatBag& Bag, int64 NowMs, FString& Error);
     void RemoveBag(int32 Index);
     void RemoveBags(TFunctionRef<bool(const FLDCombatBag&)> Which);
     void DamageBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs);
-    // #345 world combat entities (slipper pickups, cordon lines, phantom decoys) and stagger bleeds.
+    // #345 stagger bleeds.
     bool AdvanceStaggerBleeds(int64 NowMs, FString& Error);
-    bool AdvanceSlipperDrops(int64 NowMs, FString& Error);
-    bool AdvanceCordons(int64 NowMs, FString& Error);
     bool AdvanceSynergyStates(int64 NowMs, FString& Error);
     bool IsEagleStanceActive(const FLDBodyCombatState& Body, int64 NowMs) const;
     // Max HP above the character's own base and level growth. Damage that scales with max HP reads this, shields read
     // the whole maximum.
     int64 BonusMaxHpP2Of(const FLDBodyCombatState& Body) const;
     // The hulking presence growth of an area. AppliedAreaBp is the multiplier the release's own reshapes already put
-    // into the radius and ExtraAreaBp another growth of the same area: all add into one multiplier, none compounds.
-    double HulkingAreaScaleOf(const FLDBodyCombatState& Body, int64 AppliedAreaBp = 10000, int64 ExtraAreaBp = 0) const;
-    // The warcry ring's growth of its own area: 10% per LimitP2 of the caster's max HP.
-    static int64 WarcryAreaBpOf(const FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values);
+    // into the radius: both add into one multiplier, neither compounds.
+    double HulkingAreaScaleOf(const FLDBodyCombatState& Body, int64 AppliedAreaBp = 10000) const;
     int64 HulkingKnockbackKeepBp(const FLDBodyCombatState& Body) const;
     // Enemy bags an area reaches and sees from its anchor (the world sight bodies need, CollectAreaTargets) take its raw amount.
     // final_cage: a hostile hit that crosses the standing fence wears it by its raw amount (RawBagDamageP2); it still
@@ -1704,8 +1498,6 @@ private:
     bool ResolveDashContacts(int64 NowMs, FString& Error);
     bool OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error);
     TSet<FGuid> WaveAfterExemptedChains;
-    // Ends the body's channelled cone (a new action, a death or a source change interrupts it).
-    void CancelChannel(FLDBodyCombatState& Body);
     bool StartSkillDelivery(FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action,
         FLDCombatHit& Payload, int64 NowMs, bool& bHandled, FString& Error);
 
@@ -1716,7 +1508,7 @@ private:
     // The summed numbers of the copies of Op the body holds (every copy, any target); 0 without one.
     bool SumCards(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, int64 FLDDemoEffectDefinition::* Field, int64& Out,
         FString& Error) const;
-    // Compiles one learned active's (or the innate D's) terms with its branch mod terms and the cards installed on it.
+    // Compiles one learned active's (or the innate D's) terms with the cards installed on it.
     bool CompileActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source, FLDCombatActiveTerms& InOut,
         FString& Error) const;
     // The damage factors a release of Source locks now (K09/K12 skill_damage_factor, K16 idle on Track, K17 growth).
@@ -1766,40 +1558,19 @@ private:
     bool MakeBasicStrike(const FLDBodyCombatState& Body, const FLDCombatBodyRef& Target, FLDCombatHit& Out, FString& Error);
     // Chain guard (spec §3.8): whether Hit may derive another effect (its depth below CHAIN.MaxDepth); logs LD_CHAIN_GUARD.
     bool ChainAllows(const FLDCombatHit& Hit, const TCHAR* What) const;
-    // Skill branches (issue #287 spec §5.1; LDCombatBranchDirector.cpp). The release copies its hit riders onto the cast ledger
-    // and arms its self terms; every native direct hit applies the riders; AdvanceBranches runs follow-ups, pulses, dash-end
-    // bursts and window expiries.
-    bool ArmBranchRelease(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
-        const FLDCombatActiveTerms& Terms, const FGuid& EffectId, const TSharedPtr<FLDCombatCastLedger>& CastLedger,
-        const FLDCombatAction& Action, int64 NowMs, FString& Error);
-    bool ArmBranchHostile(FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatHit& Template,
-        const TArray<FLDCombatBodyRef>& AreaTargets, int64 NowMs, FString& Error);
+    // Hit riders (LDCombatBranchDirector.cpp): the release copies its build cards' riders onto the cast ledger, every native
+    // direct hit applies them.
+    bool ArmBranchRelease(const FLDCombatActiveTerms& Terms, const TSharedPtr<FLDCombatCastLedger>& CastLedger, FString& Error);
     bool ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombatState& Source, FLDBodyCombatState& Target, int64 NowMs,
         FString& Error);
-    int64 BranchVulnerableBp(const FLDBodyCombatState& Target, const FLDCombatHit& Hit, int64 NowMs) const;
-    int64 BranchGuardBp(const FLDBodyCombatState& Target, int64 NowMs) const;
-    // S02 B / S12 B: Source's recast window is open (no cooldown, no momentum); S05 B2: a free next cast.
-    bool BranchRecastOpen(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
-    bool BranchFreeCast(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
-    // The recast's own terms over the release snapshot (damage share, control, extra damage, direction).
-    void ApplyRecastTerms(const FLDCombatRecastWindow& Window, FLDCombatActiveTerms& Terms, FLDCombatAction& Delivery) const;
+    // Shield-layer bursts of a committed hit on Target: every empowered layer this hit emptied (BrokenLayers, their EffectIds)
+    // bursts once, by its own terms.
+    bool OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 DamageP2, const TArray<FGuid>& BrokenLayers,
+        int64 NowMs, FString& Error);
+    // Due empowered dash-end quakes land; lapsed empowered shield layers burst (bBurstOnLapse) and leave the life's terms.
     bool AdvanceBranches(int64 NowMs, FString& Error);
     int64 NextBranchDueMs(int64 NowMs) const;
     void ClearBranchState(FLDBodyCombatState& Body);
-    // Branch reactions of a committed hit on Target: S10 B1 discharges, S14 A1 reflections, S16 B stacks, S13 A1 bursts.
-    // BrokenLayers: the shield layers (their EffectIds) this hit emptied; a branch shield settles by its own layer.
-    bool OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 DamageP2, const TArray<FGuid>& BrokenLayers,
-        int64 NowMs, FString& Error);
-    // A flight ended at EndCm: a return that reached its thrower was caught (S06 B2); an outbound flight leaves its landing area.
-    bool EndBranchProjectile(const FLDCombatProjectile& Projectile, const FVector& EndCm, bool bReachedRange, FString& Error);
-    // S19 A1: Ground's wire to its owner's next newer armed trap within WireCm strikes every enemy body on the segment once.
-    bool StrikeTrapWire(FLDCombatGroundEffect& Ground, const FLDBodyCombatState& Holder, FString& Error);
-    // S20 B2: a wet area for LingerMs at Centre, owned like the impact's payload.
-    bool SpawnLingerZone(const FLDCombatHit& Payload, const FVector& Centre, double RadiusCm, int64 LingerMs, int64 NowMs, FString& Error);
-    bool ScheduleEcho(const FLDCombatBodyRef& Owner, const FLDPassiveEffectRef& Echo, const FLDCombatGroundEffect& Blast,
-        int64 NowMs, FString& Error);
-    // M13: a return flight from where Outbound ended toward its living thrower's foot now.
-    bool LaunchReturn(const FLDCombatProjectile& Outbound, const FVector& EndCm, const FGuid& EndBody, FString& Error);
     // K01/D02: a hit of the host skill (or the hosted dash's contact) cuts the other learned skills' remaining cooldowns, once
     // per release EffectId and copy.
     bool HasteOtherActives(FLDBodyCombatState& Holder, const FLDCombatSourceRef& Host, const FGuid& EffectId, int64 NowMs,
@@ -1807,7 +1578,7 @@ private:
     // K02/K04/K17 and K01 on one hit of a host skill (A03 counts a third basic step as one hit of every skill).
     bool OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCombatHit& Hit, const FLDCombatSourceRef& Host, int64 NowMs,
         FString& Error);
-    // Y08 (any knockback of its holder), or a branch wall stun: arms the knockback watch of a push.
+    // Y08 (any knockback of its holder), or a knockback's wall stun: arms the knockback watch of a push.
     bool WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Hit,
         const FVector& Direction, int64 NowMs, FString& Error);
     // Y08: one watched push's first block: a static blocker stuns and hurts the pushed body; another legal enemy body takes the
@@ -1828,7 +1599,6 @@ private:
         const FLDExpectedBuildVersions& Expected) const;
     const FLDCombatTrack* TrackFor(const FLDCombatEntityRecord& Record, ELDCombatEntry Entry) const;
     FLDCombatTrack* TrackFor(FLDCombatEntityRecord& Record, ELDCombatEntry Entry);
-    void ChargeInterruptedCommit(const FLDBodyCombatState& Body, const FLDCombatAction& Action);
     // C-10 prototype: triggers the agency meters due at NowMs (V-Cut ends the controls holding the body).
     void AdvanceAgency(int64 NowMs);
 public:
@@ -1891,39 +1661,8 @@ private:
     TArray<FLDCombatProjectile> Projectiles;
     TArray<FLDCombatZone> Zones;
     TArray<FLDCombatContactMotion> ContactMotion;
-    TArray<FLDCombatChannel> Channels;
-    TArray<FLDCombatFan> Fans;
     TArray<FLDCombatBag> Bags;
     TArray<FLDCombatGroundEffect> GroundEffects;
-    struct FLDCombatSlipperDrop
-    {
-        FGuid Id;
-        FGuid OwnerEntity;
-        FLDCombatBodyRef OwnerBody;
-        FName SkillId;
-        FVector FootCm=FVector::ZeroVector;
-        double RadiusCm=110;
-        int64 ExpiresAtMs=0;
-        FLDDemoEffectDefinition Terms;
-    };
-    struct FLDCombatCordon
-    {
-        FGuid Id;
-        FLDCombatHit Payload;
-        FLDDemoEffectDefinition Terms;
-        FVector CentreCm=FVector::ZeroVector;
-        FVector Tangent=FVector(0,1,0);
-        double HalfLengthCm=250, HalfWidthCm=70;
-        int64 ExpiresAtMs=0;
-        FGuid OwnerGroup;
-        uint8 OwnerPKSide=0;
-        TMap<FGuid,int32> EnemyTouches;
-        TMap<FGuid,int64> EnemyCooldownUntilMs;
-        TSet<FGuid> BoostedFlights;
-        uint64 CreatedSerial=0;
-        // Auto-empower (N6): every enemy's first touch stuns this long (0 = only the branch's second-touch stun).
-        int64 TouchStunMs=0;
-    };
     struct FLDCombatShardBurst
     {
         FGuid Id;
@@ -1932,12 +1671,7 @@ private:
         double RadiusCm=260;
         int64 ExpiresAtMs=0;
     };
-    TArray<FLDCombatSlipperDrop> SlipperDrops;
-    TArray<FLDCombatCordon> Cordons;
     TArray<FLDCombatShardBurst> ShardBursts;
-    // Skill branch schedules (LDCombatBranchDirector.cpp).
-    TArray<FLDCombatFollowUp> FollowUps;
-    TArray<FLDCombatPulse> Pulses;
     TArray<FLDMonsterStrike> MonsterStrikes;
     // Creation order of zones and traps.
     uint64 NextAreaSerial=0;
@@ -1980,9 +1714,8 @@ private:
     bool AdvanceChains(int64 NowMs, FString& Error, bool bAll=false);
     // Spec §3.8: effects derived in the current authority step (LD_CHAIN_GUARD reason=Step past CHAIN.MaxEffectsPerStep).
     int32 StepDerivedEffects=0;
-    // #198 elements: fogs (one per owner), S10 chains and the reactions completed in the current Effects step.
+    // #198 elements: fogs (one per owner) and the reactions completed in the current Effects step.
     TArray<FLDCombatFog> Fogs;
-    TArray<FLDCombatChain> Chains;
     // Spec §8.3 live ground states (at most GROUND.MaxTotal) and the next public identity.
     TArray<FLDGroundState> GroundStates;
     uint32 NextGroundId=0;

@@ -183,7 +183,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     ALDCharacter* SourceActor=nullptr;
     FLDBodyCombatState* Source=FindBody(Hit.SourceBody,&SourceActor);
     if (Source && (Source==Body || Source->bPendingDeath)) { Source=nullptr; SourceActor=nullptr; }
-    if ((Hit.bDashContactHit || Hit.bChannelHit) && !Source) { return true; }
+    if (Hit.bDashContactHit && !Source) { return true; }
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
@@ -203,53 +203,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             for (const FLDPassiveEffectRef& Ref : Platings) { ChanceBp+=Ref.Effect.SecondaryRatioBp; }
         }
         Hit.bCritical=(!Crits.IsEmpty() || (!Spends.IsEmpty() && !Platings.IsEmpty())) && ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
-    }
-    // active_crotch_grab backstab lunge: rear arc (150 deg) or hitting a rooted/stunned/knockbacked target triggers guaranteed crit + stun.
-    bool bBackstabTriggered=false;
-    if (Hit.BackstabTerms.IsSet() && Hit.SourceEntity!=Body->Victim.EntityId)
-    {
-        const FLDDemoEffectDefinition& Backstab=Hit.BackstabTerms.GetValue();
-        bool bRearHit=false;
-        if (SourceActor && Actor)
-        {
-            const FVector ToAttacker=(FootOf(*SourceActor)-FootOf(*Actor)).GetSafeNormal2D();
-            const FVector TargetForward=Actor->GetActorForwardVector().GetSafeNormal2D();
-            const double RearHalfAngleRad=FMath::DegreesToRadians(
-                Backstab.AngleDegrees.Denominator>0 ? double(Backstab.AngleDegrees.Numerator)/double(Backstab.AngleDegrees.Denominator)*.5 : 75.);
-            bRearHit=!ToAttacker.IsNearlyZero() && !TargetForward.IsNearlyZero()
-                && FVector::DotProduct(-TargetForward,ToAttacker)>=FMath::Cos(RearHalfAngleRad);
-        }
-        const bool bPinned=LDTactical::HasActiveRoot(Body->Roots,NowMs) || LDTactical::HasActiveRoot(Body->Stuns,NowMs)
-            || LDTactical::HasActiveRoot(Body->Knockbacks,NowMs);
-        if (bRearHit || bPinned)
-        {
-            bBackstabTriggered=true;
-            Hit.bCritical=true;
-            Hit.StunDurationMs=FMath::Max(Hit.StunDurationMs,Backstab.DurationMs);
-            if (Source && Backstab.CostRatioBp>0 && Hit.Source.Kind==ELDCombatSourceKind::Learned)
-            {
-                if (FLDCombatEntityRecord* SourceRecord=FindRecord(Source->Victim.EntityId))
-                {
-                    for (FLDCombatTrack& Track : SourceRecord->Tracks)
-                    {
-                        if (Track.Kind==ELDCombatSourceKind::Learned && Track.DefinitionId==Hit.Source.DefinitionId && Track.ReadyAtMs>NowMs)
-                        {
-                            const int64 Rem=Track.ReadyAtMs-NowMs;
-                            Track.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs,NowMs,
-                                Rem/10000*Backstab.CostRatioBp+Rem%10000*Backstab.CostRatioBp/10000);
-                        }
-                    }
-                    MarkViewChanged(Source->Victim.EntityId);
-                }
-            }
-        }
-        if (Backstab.ExtraDurationMs>0) { Hit.DisarmDurationMs=FMath::Max(Hit.DisarmDurationMs,Backstab.ExtraDurationMs); }
-        if (Backstab.SecondaryRatioBp>0 && Backstab.RatioBp>0 && Body->Resources.MaxHpP2>0
-            && Body->Resources.HpP2*10000<Body->Resources.MaxHpP2*Backstab.SecondaryRatioBp)
-        {
-            const int64 MissingP2=FMath::Max<int64>(0,Body->Resources.MaxHpP2-Body->Resources.HpP2);
-            Hit.BaseP2+=MissingP2/10000*Backstab.RatioBp+MissingP2%10000*Backstab.RatioBp/10000;
-        }
     }
     const bool bCritical=Hit.bCritical;
     // Adaptive damage: a hit with no explicit adaptive_ratio that scales with both attack damage and ability power deals the type of its larger share.
@@ -295,27 +248,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             Content->Get().Parameters.DamageFactorTechCapBp,*LDCombatEffectsDetail::FactorNames(Factors));
     }
     Evaluation.DeliveryScaleBp=Hit.DeliveryScaleBp;
-    Evaluation.DeliveryScaleBp=Hit.DeliveryScaleBp;
-    // A branch's self damage cut (S15 A1, S08 A2) on hits from other bodies.
-    if (Hit.SourceEntity!=Body->Victim.EntityId && !Hit.bStaggerBleed)
-    {
-        if (const int64 Guard=BranchGuardBp(*Body,NowMs); Guard>0)
-        { Evaluation.DeliveryScaleBp=Evaluation.DeliveryScaleBp/10000*(10000-Guard)+Evaluation.DeliveryScaleBp%10000*(10000-Guard)/10000; }
-    }
-    // #345 active_unplug ParryStance: 65% damage cut while active; first direct/projectile/dash hit triggers counter-shock & Combo 3.
-    bool bParryCounterNow=false;
-    if (Body->ActiveParry.IsSet() && NowMs<Body->ParryUntilMs && Hit.SourceEntity!=Body->Victim.EntityId
-        && !Hit.bReflect && !Hit.bBurnTick && !Hit.bPeriodic && !Hit.bStatusSettle && !Hit.bStaggerBleed && !Hit.bRider)
-    {
-        const FLDDemoEffectDefinition& Parry=Body->ActiveParry.GetValue();
-        const int64 KeepBp=FMath::Clamp<int64>(10000-Parry.RatioBp,0,10000);
-        Evaluation.DeliveryScaleBp=Evaluation.DeliveryScaleBp/10000*KeepBp+Evaluation.DeliveryScaleBp%10000*KeepBp/10000;
-        if (!Body->bParryTriggered)
-        {
-            Body->bParryTriggered=true;
-            bParryCounterNow=true;
-        }
-    }
     if(Body->MonsterGuardUntilMs>NowMs && SourceActor
         && FVector::DotProduct(Actor->GetActorForwardVector(),(FootOf(*SourceActor)-FootOf(*Actor)).GetSafeNormal2D())>0)
     {
@@ -338,10 +270,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Evaluation.KeystoneGuardP2=Content->Get().Parameters.KeystoneThickSkinGuardP2;
         Evaluation.KeystoneGuardCapBp=Content->Get().Parameters.KeystoneThickSkinGuardCapBp;
     }
-    // #198 S16: the target's live stance cuts hostile damage (never its own); a due M12 debt is paid at its original amount
-    // and neither takes the cut nor feeds the record (spec §9.1/§12.1).
-    const bool bBraced=LDCombatElements::BraceActive(Body->Brace,NowMs) && Hit.SourceEntity!=Body->Victim.EntityId;
-    if (bBraced) { Evaluation.BraceCutBp=Body->Brace.RatioBp; }
     const FLDDamageEvaluationResult Evaluated=LDTactical::EvaluateDamage(Evaluation,*Content);
     if (!Evaluated.IsSuccess())
     {
@@ -402,11 +330,11 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     TArray<FElementTrigger> ElementTriggers;
     if (Source && !Hit.bReflect && !Hit.bAddedDamage && !Hit.bBurnTick && !Hit.bFromShieldTrigger && !Hit.bRider)
     {
-        if (Hit.HitClass==ELDCombatHitClass::BasicPrimary || Hit.bTriggersBasicOnHit)
+        if (Hit.HitClass==ELDCombatHitClass::BasicPrimary)
         {
-            // A body medal rides every basic from the second combo step on (and basic-triggering skill hits).
+            // A body medal rides every basic from the second combo step on.
             TArray<FLDPassiveEffectRef> Elements;
-            if ((int32(Hit.ComboStep)>=2 || Hit.bTriggersBasicOnHit)
+            if (int32(Hit.ComboStep)>=2
                 && !CardsOn(Source->AttributeProjection,ELDDemoEffectOp::SkillElement,{ELDCombatSourceKind::Basic,NAME_None},Elements,Error))
             { return false; }
             for (const FLDPassiveEffectRef& Ref : Elements)
@@ -464,115 +392,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         GrantMomentum(*Body,1000,ELDMomentumBook::Reaction);
         if (!LDMatchLifecycle::AddDurationMs(NowMs,Content->Get().Parameters.KeystoneThickSkinSteadyMs,Body->KeystoneSteadyUntilMs,Error))
         { return false; }
-    }
-    if (bBraced && Damage.BraceCutP2>0)
-    {
-        Body->Brace.RecordedP2=LDCombatElements::BraceRecordP2(Body->Brace.RecordedP2,Damage.BraceCutP2,Body->Brace.CapP2);
-        MarkViewChanged(Body->Victim.EntityId);
-    }
-    // #345 active_unplug ParryStance counter-shock, Combo 3 arm, and branch rewards.
-    if (bParryCounterNow && Body->ActiveParry.IsSet() && Body->Resources.HpP2>0)
-    {
-        const FLDDemoEffectDefinition Parry=Body->ActiveParry.GetValue();
-        Body->ForcedCombo3Charges=FMath::Max(Body->ForcedCombo3Charges,FMath::Max(Parry.Count,1));
-        if (!Parry.Stats.IsEmpty() && Parry.IntervalMs>0)
-        {
-            FLDCombatTimedBonus ASBuff;
-            ASBuff.EffectId=FGuid::NewGuid();
-            ASBuff.SourceDefinition=Body->ParrySource.DefinitionId;
-            ASBuff.Stats=Parry.Stats;
-            if (!LDMatchLifecycle::AddDurationMs(NowMs,Parry.IntervalMs,ASBuff.ExpiresAtMs,Error)) { return false; }
-            LDTactical::ApplyTimedBonus(Body->TimedBonuses,ASBuff);
-            if (!RefreshTemporary(*Body,Actor,NowMs,Error)) { return false; }
-        }
-        if (Parry.LimitP2>0)
-        {
-            GrantMomentum(*Body,Parry.LimitP2,ELDMomentumBook::Skill);
-            if (SourceActor && Actor)
-            {
-                if (auto* Mov=Cast<ULDCharacterMovementComponent>(Actor->GetCharacterMovement()))
-                {
-                    const FVector Gap=FootOf(*SourceActor)-FootOf(*Actor);
-                    const double Dist=FMath::Clamp(Gap.Size2D()-110.,0.,360.);
-                    if (Dist>20.) { FString Ignored; Mov->StartDemoDash(Gap.GetSafeNormal2D(),Dist,0.12,Ignored); }
-                }
-            }
-        }
-        if (Parry.MaxHPRatioBp>0)
-        {
-            const int64 ResistSum=Body->AttributeProjection.Final.ArmorP2+Body->AttributeProjection.Final.MagicResistP2;
-            const int64 ShieldAmt=Body->Resources.MaxHpP2/10000*Parry.MaxHPRatioBp+ResistSum/10000*Parry.ResistRatioBp;
-            if (ShieldAmt>0 && !GrantShieldTo(*Body,ShieldAmt,2500,FGuid::NewGuid(),Body->Victim.EntityId,NowMs,Error,Body->ParrySource))
-            { return false; }
-        }
-        if (Parry.HealMissingBp>0 && Body->Resources.MaxHpP2>Body->Resources.HpP2)
-        {
-            const int64 Missing=Body->Resources.MaxHpP2-Body->Resources.HpP2;
-            FString HealErr;
-            HealBody(*Body,Missing/10000*Parry.HealMissingBp,Body->ParrySource,nullptr,FGuid(),&HealErr);
-            if (!HealErr.IsEmpty()) { Error=MoveTemp(HealErr); return false; }
-        }
-        const double CounterRadius=(Parry.RadiusCm.Denominator>0 ? double(Parry.RadiusCm.Numerator)/double(Parry.RadiusCm.Denominator) : 280.)
-            *HulkingAreaScaleOf(*Body);
-        TArray<FLDCombatBodyRef> Around;
-        if (!CollectAreaTargets(FootOf(*Actor),CounterRadius,Body,Body->Victim.EntityId,Around,Error)) { return false; }
-        {
-            const int64 BonusADP2=LDTactical::BonusADOf(Content->Get().Parameters,GrowthLevelOf(*Body),Body->AttributeProjection.Final.ADP2);
-            const int64 ResistSum=Body->AttributeProjection.Final.ArmorP2+Body->AttributeProjection.Final.MagicResistP2;
-            int64 CounterBaseP2=Parry.BaseP2+BonusADP2/10000*Parry.ADRatioBp+ResistSum/10000*Parry.ResistRatioBp;
-            if (Parry.MultiplierBp>0)
-            {
-                const int64 BlockedP2=FMath::Max<int64>(0,Hit.BaseP2+Hit.SourceADP2/10000*Hit.ADRatioBp+Hit.SourceAPP2/10000*Hit.APRatioBp);
-                CounterBaseP2+=BlockedP2/10000*Parry.MultiplierBp;
-            }
-            const bool bMeleeOrDash=Hit.HitClass==ELDCombatHitClass::BasicPrimary || Hit.bDashContactHit;
-            const FGuid CounterEffectId=FGuid::NewGuid();
-            for (const FLDCombatBodyRef& Enemy : Around)
-            {
-                FLDCombatHit Counter;
-                Counter.HitId=FGuid::NewGuid();
-                Counter.EffectId=CounterEffectId;
-                Counter.Target=Enemy;
-                Counter.SourceBody={Body->Victim,Body->Identity};
-                Counter.SourceEntity=Body->Victim.EntityId;
-                Counter.CreditOwner=Body->Victim.Kind==ELDVictimKind::Contender ? Body->Victim.EntityId : FGuid();
-                Counter.Source=Body->ParrySource;
-                Counter.HitClass=ELDCombatHitClass::Ability;
-                Counter.bDirectAbilityDamage=true;
-                Counter.BaseP2=CounterBaseP2;
-                Counter.DamageType=ELDDemoDamageType::Physical;
-                Counter.SourceADP2=Body->AttributeProjection.Final.ADP2;
-                Counter.SourceAPP2=Body->AttributeProjection.Final.APP2;
-                Counter.SourceBonusADP2=BonusADP2;
-                Counter.DisarmDurationMs=Parry.SecondaryDurationMs;
-                if (bMeleeOrDash && Parry.ExtraDurationMs>0) { Counter.StunDurationMs=Parry.ExtraDurationMs; }
-                PendingHits.Add(MoveTemp(Counter));
-            }
-        }
-    }
-    // #345 active_crotch_grab 3A2: critical strike unleashes a shockwave around the target.
-    if (bCritical && Source && Actor && Hit.BackstabTerms.IsSet() && Hit.BackstabTerms->RadiusCm.Numerator>0 && Hit.BackstabTerms->RadiusCm.Denominator>0)
-    {
-        const double ShockRadius=double(Hit.BackstabTerms->RadiusCm.Numerator)/double(Hit.BackstabTerms->RadiusCm.Denominator);
-        TArray<FLDCombatBodyRef> Around;
-        if (!CollectAreaTargets(FootOf(*Actor),ShockRadius,Source,Source->Victim.EntityId,Around,Error)) { return false; }
-        {
-            const FGuid ShockId=FGuid::NewGuid();
-            for (const FLDCombatBodyRef& Other : Around)
-            {
-                if (Other==Hit.Target) { continue; }
-                FLDCombatHit Wave=Hit;
-                Wave.HitId=FGuid::NewGuid();
-                Wave.EffectId=ShockId;
-                Wave.Target=Other;
-                Wave.BackstabTerms.Reset();
-                Wave.bTriggersBasicOnHit=false;
-                Wave.StunDurationMs=0;
-                Wave.DeliveryScaleBp=5500;
-                Wave.NativeElements|=LDCombatElements::Bit(ELDCombatElement::Shock);
-                PendingHits.Add(MoveTemp(Wave));
-            }
-        }
     }
     const bool bShieldBroken=BrokenLayers>0
         || LDCombatMechanics::ShieldBroken(ShieldBeforeP2,Damage.RemainingShieldP2,Damage.ShieldAbsorbedP2);
@@ -655,7 +474,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     if (bControllable && !ApplyKeywordStacks(*Body,Hit,Source,NowMs,Error)) { return false; }
     // Spec §8.1: a shocked target counts the direct damage it takes (before this hit's own elements); status damage, ticks
     // and shock strikes never count. Then the hit's element batch applies.
-    if (bControllable && Damage.DamageP2>0 && !Hit.bStatusSettle && !Hit.bBurnTick && !Hit.bPeriodic && !Hit.bOverchargeDischarge
+    if (bControllable && Damage.DamageP2>0 && !Hit.bStatusSettle && !Hit.bBurnTick && !Hit.bPeriodic
         && !Hit.bRider && !CountShock(*Body,FootOf(*Actor),NowMs,Error)) { return false; }
     FLDAppliedCardElement AppliedCard;
     if (bControllable && !ApplyElements(*Body,Hit,Source,NowMs,Error,&AppliedCard)) { return false; }
@@ -671,17 +490,16 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     bool bSendOwnHit=false;
     ELDObservedHitLook OwnHitLook=ELDObservedHitLook::None;
     uint8 OwnHitFlags=0;
-    // A hit that harmed, controlled, slowed or was parried shows its cue on the struck body.
-    if (Damage.DamageP2>0 || bControlled || bParryCounterNow)
+    // A hit that harmed, controlled or slowed shows its cue on the struck body.
+    if (Damage.DamageP2>0 || bControlled)
     {
         // A zone's periodic slow refresh is not a visible hit.
-        if (!Hit.bSilent || Damage.DamageP2>0 || bParryCounterNow)
+        if (!Hit.bSilent || Damage.DamageP2>0)
         {
             Body->Cues.LastHitAtMs=NowMs;
             Body->Cues.LastHitId=Hit.HitId;
             Body->Cues.LastHitLook=uint8(LDCombatCues::ClassifyHit(Hit));
-            Body->Cues.LastHitFlags=LDCombatCues::ClassifyImpact(bCritical,ShieldBeforeP2,Damage)
-                | (bParryCounterNow ? LDObservation::Parried : 0);
+            Body->Cues.LastHitFlags=LDCombatCues::ClassifyImpact(bCritical,ShieldBeforeP2,Damage);
         }
         MarkViewChanged(Body->Victim.EntityId);
         if (Source && LDCombatCues::ConfirmsDealt(Hit,Damage.DamageP2))
@@ -997,49 +815,6 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             Projectile.bCrossedFence=true;
             HitFence(Projectile.Payload);
         }
-        // active_cordon_tape: own projectile crossing an elastic cordon boosts remaining range & damage (and optional 3B1/3B2).
-        for (FLDCombatCordon& Cordon : Cordons)
-        {
-            if (Cordon.ExpiresAtMs<=NowMs || Cordon.Payload.SourceEntity!=Projectile.SourceEntity
-                || Cordon.BoostedFlights.Contains(Projectile.FlightId))
-            { continue; }
-            const FVector2D SegA(From.X,From.Y), SegB(Stop.X,Stop.Y);
-            const FVector2D LineC(Cordon.CentreCm.X,Cordon.CentreCm.Y), LineT(Cordon.Tangent.X,Cordon.Tangent.Y);
-            const FVector2D LineA=LineC-LineT*Cordon.HalfLengthCm, LineB=LineC+LineT*Cordon.HalfLengthCm;
-            const auto Cross2D=[](const FVector2D& U, const FVector2D& V) { return U.X*V.Y-U.Y*V.X; };
-            const FVector2D R=SegB-SegA, S=LineB-LineA, QP=LineA-SegA;
-            const double Denom=Cross2D(R,S);
-            bool bCrossed=false;
-            if (FMath::Abs(Denom)>1e-4)
-            {
-                const double T=Cross2D(QP,S)/Denom, U=Cross2D(QP,R)/Denom;
-                bCrossed=(T>=0. && T<=1. && U>=0. && U<=1.);
-            }
-            if (!bCrossed) { continue; }
-            Cordon.BoostedFlights.Add(Projectile.FlightId);
-            const int64 AmpBp=Cordon.Terms.RatioBp;
-            if (AmpBp>0)
-            {
-                const double RemRange=FMath::Max(0.,Projectile.RangeCm-Projectile.TravelledCm);
-                Projectile.RangeCm+=RemRange*double(AmpBp)/10000.;
-                // A damage boost above the full share rides the package multiplier; the delivery share never exceeds 1.
-                const int64 Scale=Projectile.Payload.PackageScaleBp;
-                Projectile.Payload.PackageScaleBp=FMath::Min<int64>(100000,Scale/10000*(10000+AmpBp)+Scale%10000*(10000+AmpBp)/10000);
-            }
-            if (Cordon.Terms.MultiplierBp>10000)
-            {
-                Projectile.SpeedCmPerSec*=double(Cordon.Terms.MultiplierBp)/10000.;
-            }
-            if (Cordon.Terms.Count>0)
-            {
-                Projectile.PierceRemaining+=Cordon.Terms.Count;
-                if (Projectile.PierceScaleBp<=0) { Projectile.PierceScaleBp=8500; }
-            }
-            if (Cordon.Terms.AmountMs>0)
-            {
-                ReduceLearnedCooldown(Projectile.SourceEntity,Cordon.Payload.Source.DefinitionId,Cordon.Terms.AmountMs);
-            }
-        }
         // M14: a pierced body does not end the flight; the search goes on past it in the same step.
         FVector SegmentFrom=From;
         bool bEnded=false;
@@ -1056,10 +831,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 if (CandidateId==Projectile.SourceEntity || Projectile.Struck.Contains(CandidateId)
                     || (Projectile.SourceBody.Victim.Kind==ELDVictimKind::CampMember && Candidate.Body.Victim.Kind!=ELDVictimKind::Contender)
                     || !CandidateState || IsIsolated(Projectile.SourceEntity,*CandidateState)) { continue; }
-                // M13: a return starting on the body its outbound flight ended on touches it at once.
-                if (Projectile.bReturn && Projectile.TravelledCm<=0 && SegmentFrom==From && CandidateId==Projectile.StartContact)
-                { Entry=0; }
-                else if (!LDCombatEffectsDetail::PlanarEntry(SegmentFrom,Stop,Candidate.FootCm,Projectile.RadiusCm+Candidate.RadiusCm,Entry))
+                if (!LDCombatEffectsDetail::PlanarEntry(SegmentFrom,Stop,Candidate.FootCm,Projectile.RadiusCm+Candidate.RadiusCm,Entry))
                 { continue; }
                 if (Struck==INDEX_NONE || Entry<StruckAt)
                 {
@@ -1092,45 +864,6 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 }
             }
             PendingHits.Add(Contact);
-            // active_snark_bolt: first enemy hit drops a collectible slipper for DurationMs slightly toward the caster.
-            if (bFirstContact && !Projectile.bReturn && Projectile.Source.Kind==ELDCombatSourceKind::Learned && Catalog())
-            {
-                const FLDDemoAbilityDefinition* AbilDef=nullptr;
-                FString LookupErr;
-                if (Catalog()->FindAbilityByName(Projectile.Source.DefinitionId,AbilDef,LookupErr) && AbilDef)
-                {
-                    FLDBodyCombatState* Thrower=FindBody(Projectile.SourceBody);
-                    const FLDDemoAbilityValues* ValSet=&AbilDef->Values;
-                    if (Thrower)
-                    {
-                        if (const FLDCombatEntityRecord* Rec=FindRecord(Thrower->Victim.EntityId))
-                        {
-                            for (const FLDLearnedActiveValue& L : Rec->Build.Actives)
-                            {
-                                if (L.AbilityId==Projectile.Source.DefinitionId)
-                                {
-                                    if (const FLDDemoAbilityBranch* Br=AbilDef->FindBranch(L.Branch)) { ValSet=&Br->Values; }
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    if (const FLDDemoEffectDefinition* Slipper=ValSet->Effects.FindByPredicate(
-                        [](const FLDDemoEffectDefinition& E) { return E.GetOp()==ELDDemoEffectOp::SlipperPickup; }))
-                    {
-                        FLDCombatSlipperDrop& Drop=SlipperDrops.AddDefaulted_GetRef();
-                        Drop.Id=FGuid::NewGuid();
-                        Drop.OwnerEntity=Projectile.SourceEntity;
-                        Drop.OwnerBody=Projectile.SourceBody;
-                        Drop.SkillId=Projectile.Source.DefinitionId;
-                        Drop.FootCm=HitAt-FVector(Heading.X,Heading.Y,0)*85.;
-                        Drop.RadiusCm=Slipper->RadiusCm.Denominator>0
-                            ? double(Slipper->RadiusCm.Numerator)/double(Slipper->RadiusCm.Denominator) : 110.;
-                        Drop.Terms=*Slipper;
-                        if (!LDMatchLifecycle::AddDurationMs(NowMs,Slipper->DurationMs,Drop.ExpiresAtMs,Error)) { return false; }
-                    }
-                }
-            }
             // A05: the flying basic's strikes and riders on its aimed target land on the body it struck; hits aimed at other
             // bodies (an A07 sweep and its riders) keep their own targets and land once, with the first contact.
             for (const FLDCombatHit& Rider : Projectile.Riders)
@@ -1153,7 +886,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             }
             Projectile.Struck.Add(Targets[Struck].Body.Victim.EntityId);
             const FVector At=FMath::Lerp(SegmentFrom,Stop,StruckAt);
-            if (Projectile.PierceRemaining>0 && !Projectile.bReturn)
+            if (Projectile.PierceRemaining>0)
             {
                 --Projectile.PierceRemaining;
                 UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PROJECTILE_PIERCE t=%lld owner=%s exit=%s left=%d"),NowMs,
@@ -1161,10 +894,6 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 SegmentFrom=At;
                 continue;
             }
-            const FLDCombatProjectile FinishedCopy=Projectile;
-            if (FinishedCopy.ReturnScaleBp>0 && !FinishedCopy.bReturn
-                && !LaunchReturn(FinishedCopy,At,Targets[Struck].Body.Victim.EntityId,Error)) { return false; }
-            if (!EndBranchProjectile(FinishedCopy,At,false,Error)) { return false; }
             bEnded=true;
             break;
         }
@@ -1177,17 +906,11 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         {
             const FLDCombatProjectile FinishedCopy=Projectiles[Index];
             if (Bags.IsValidIndex(BagStruck)) { DamageBag(Bags[BagStruck],FinishedCopy.Payload,NowMs); }
-            if (FinishedCopy.ReturnScaleBp>0 && !FinishedCopy.bReturn && !LaunchReturn(FinishedCopy,Stop,FGuid(),Error)) { return false; }
-            if (!EndBranchProjectile(FinishedCopy,Stop,false,Error)) { return false; }
             Finished.Add(Index);
             continue;
         }
         if (ClearFraction<1 || bReachesRange)
         {
-            // M13: terrain or the end of the reach still sends the return home.
-            const FLDCombatProjectile FinishedCopy=Projectiles[Index];
-            if (FinishedCopy.ReturnScaleBp>0 && !FinishedCopy.bReturn && !LaunchReturn(FinishedCopy,Stop,FGuid(),Error)) { return false; }
-            if (!EndBranchProjectile(FinishedCopy,Stop,bReachesRange,Error)) { return false; }
             Finished.Add(Index);
             continue;
         }

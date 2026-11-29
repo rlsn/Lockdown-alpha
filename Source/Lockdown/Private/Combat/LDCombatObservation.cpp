@@ -31,13 +31,6 @@ FLDCombatCueFacts ALDCombatDirector::CueFactsOf(const FLDBodyCombatState& Body)
         Facts.ActingStartedAtMs=Body.Action->StartedAtMs;
         Facts.ActingReleaseAtMs=Body.Action->ReleaseAtMs;
     }
-    else if (Body.ChannelEffectId.IsValid())
-    {
-        Facts.bActing=true;
-        Facts.bActingBasic=false;
-        Facts.ActingStartedAtMs=Body.ChannelStartedAtMs;
-        Facts.ActingReleaseAtMs=Body.ChannelStartedAtMs;
-    }
     Facts.DashUntilMs=Body.DashUntilMs;
     // The cast these describe: the acting Q/W/E, else the last released one (a basic that started inside the released
     // cast's cue window leaves that cast's facts in place).
@@ -218,11 +211,8 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         const bool bMonster=!bFlyingBasic && Projectile.Source.Kind==ELDCombatSourceKind::Basic
             && Content->FindMonsterByName(Projectile.Source.DefinitionId,Monster,LookupError)
             && Monster->Skill.Pattern==ELDMonsterPattern::Projectile;
-        if ((!bFlyingBasic && !bSpellWave && !bMonster && (!Content->FindAbilityByName(Projectile.Source.DefinitionId,Ability,LookupError)
-            // A crafted directional skill flies with the plain projectile look (its element shows on the hit).
-            || (!Ability->bCrafted && Ability->NativeId!=uint8(ELDDemoAbilityId::ActiveSnarkBolt)
-                && Ability->NativeId!=uint8(ELDDemoAbilityId::ActiveStaleTakeout)
-                && Ability->NativeId!=uint8(ELDDemoAbilityId::ActiveFlurryRush))))
+        // A crafted directional skill flies with the plain projectile look (its element shows on the hit).
+        if ((!bFlyingBasic && !bSpellWave && !bMonster && !Content->FindAbilityByName(Projectile.Source.DefinitionId,Ability,LookupError))
             || Heading.IsNearlyZero())
         {
             Out.Reset();
@@ -236,12 +226,7 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.SourceEntity=Projectile.SourceEntity;
         Fact.PositionCm=Projectile.OriginCm+FVector(Heading.X,Heading.Y,0)*Projectile.TravelledCm;
         Fact.Heading=Heading;
-        const bool bSock=Ability && Ability->NativeId==uint8(ELDDemoAbilityId::ActiveStaleTakeout);
-        const bool bFistWind=bSpellWave || (Ability && Ability->NativeId==uint8(ELDDemoAbilityId::ActiveFlurryRush));
-        Fact.Look=bFistWind ? ELDObservedProjectileLook::FistWind
-            : Projectile.bReturn
-                ? (bSock ? ELDObservedProjectileLook::SockReturn : ELDObservedProjectileLook::ChalkReturn)
-                : (bSock ? ELDObservedProjectileLook::Sock : ELDObservedProjectileLook::Chalk);
+        Fact.Look=bSpellWave ? ELDObservedProjectileLook::FistWind : ELDObservedProjectileLook::Chalk;
     }
     const auto* Mode=Authority();
     if (!Mode) { Error=TEXT("Observed skill effects require the current match."); return false; }
@@ -255,9 +240,7 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.Heading=FVector2D(1,0);
         Fact.Look=Ground.bTrap
             ? (Ground.bTriggered && NowMs<Ground.ReadyAtMs ? ELDObservedProjectileLook::FlyerArming : ELDObservedProjectileLook::FlyerArmed)
-            : (Ground.Origin==ELDCombatGroundOrigin::Impact
-                || (Ground.Origin==ELDCombatGroundOrigin::Echo
-                    && Ground.Payload.Source.DefinitionId==FName(TEXT("active_calculus_drop"))))
+            : Ground.Origin==ELDCombatGroundOrigin::Impact
                 ? ELDObservedProjectileLook::BookShadow : AreaLookOf(Ground.Payload);
         Fact.RadiusCm=float(Ground.RadiusCm);
         Fact.InnerRadiusCm=float(Ground.InnerRadiusCm);
@@ -303,20 +286,6 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.WarningRemainingMs=FirstPulseAtMs>NowMs
             ? uint32(FMath::Min<int64>(FirstPulseAtMs-NowMs,MAX_uint32)) : 0;
     }
-    // N2: a fan shows the rectangle of its next blow.
-    for (const FLDCombatFan& Fan : Fans)
-    {
-        if (Fan.EndMs<=NowMs) { continue; }
-        const FVector Heading=Fan.HeadingAt(NowMs).GetSafeNormal2D();
-        FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=Fan.ObservedKey;
-        Fact.SourceEntity=Fan.Payload.SourceEntity;
-        Fact.PositionCm=Fan.OriginCm+Heading*(Fan.LengthCm*.5);
-        Fact.Heading=FVector2D(Heading.X,Heading.Y);
-        Fact.Look=ELDObservedProjectileLook::Wind;
-        Fact.LengthCm=float(Fan.LengthCm);
-        Fact.RadiusCm=float(Fan.HalfWidthCm);
-    }
     // N4: a bag and the wall to its partner are public obstacles.
     for (const FLDCombatBag& Bag : Bags)
     {
@@ -340,45 +309,7 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Wall.LengthCm=float(Span.Size2D());
         Wall.RadiusCm=float(Bag.WallHalfWidthCm);
     }
-    for (const auto& Channel : Channels)
-    {
-        ALDCharacter* Actor=nullptr;
-        const auto* Body=FindBody(Channel.Payload.SourceBody,&Actor);
-        if (!Body || !Actor || Body->bPendingDeath || Body->ChannelEffectId!=Channel.Payload.EffectId) { continue; }
-        FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=Channel.Payload.EffectId;
-        Fact.SourceEntity=Channel.Payload.SourceEntity;
-        Fact.PositionCm=FootOf(*Actor);
-        Fact.Heading=FVector2D(Channel.Direction.X,Channel.Direction.Y);
-        Fact.Look=ELDObservedProjectileLook::SpeechCone;
-        Fact.RadiusCm=float(Channel.RangeCm);
-        Fact.AngleDegrees=float(Channel.AngleDegrees);
-    }
-    // #345 tactical world entities: slipper pickups, cordon tapes, phantom decoys, and shield shard bursts.
-    for (const FLDCombatSlipperDrop& Drop : SlipperDrops)
-    {
-        if (Drop.ExpiresAtMs<=NowMs) { continue; }
-        FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=Drop.Id;
-        Fact.SourceEntity=Drop.OwnerEntity;
-        Fact.PositionCm=Drop.FootCm;
-        Fact.Heading=FVector2D(1,0);
-        Fact.Look=ELDObservedProjectileLook::SlipperDrop;
-        Fact.RadiusCm=float(FMath::Max(Drop.RadiusCm,45.));
-    }
-    for (const FLDCombatCordon& Cordon : Cordons)
-    {
-        if (Cordon.ExpiresAtMs<=NowMs) { continue; }
-        FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=Cordon.Id;
-        Fact.SourceEntity=Cordon.Payload.SourceEntity;
-        Fact.PositionCm=Cordon.CentreCm;
-        Fact.Heading=FVector2D(Cordon.Tangent.X,Cordon.Tangent.Y).GetSafeNormal();
-        if (Fact.Heading.IsNearlyZero()) { Fact.Heading=FVector2D(0,1); }
-        Fact.Look=ELDObservedProjectileLook::CordonTape;
-        Fact.LengthCm=float(FMath::Max(Cordon.HalfLengthCm*2.,60.));
-        Fact.RadiusCm=float(FMath::Max(Cordon.HalfWidthCm,30.));
-    }
+    // Shield shard bursts.
     for (const FLDCombatShardBurst& Burst : ShardBursts)
     {
         if (Burst.ExpiresAtMs<=NowMs) { continue; }

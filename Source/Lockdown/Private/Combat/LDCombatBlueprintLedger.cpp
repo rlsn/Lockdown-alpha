@@ -72,13 +72,6 @@ void ALDCombatDirector::LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBod
 {
     // Training never meets the field: isolation keeps both sides of a training hit inside the owner's group.
     if (LDCombatBlueprintLedgerDetail::IsTraining(Victim)) { return; }
-    // The victim's own cuts count even when they leave nothing to apply.
-    const int64 CutP2=Damage.BraceCutP2;
-    if (Victim.Victim.Kind==ELDVictimKind::Contender && CutP2>0 && Hit.SourceEntity!=Victim.Victim.EntityId)
-    {
-        const int32 Version=LedgerVersion(Victim.Victim.EntityId);
-        if (Version!=INDEX_NONE) { BuildLedger.Add(Victim.Victim.EntityId,Version,ELDBlueprintFact::DamageReduced,CutP2); }
-    }
     // Protection, a miss and a zero result commit no damage; a self-inflicted hit is neither dealt nor taken.
     if (Damage.DamageP2<=0 || Hit.SourceEntity==Victim.Victim.EntityId) { return; }
     if (Hit.CreditOwner.IsValid() && Hit.CreditOwner!=Victim.Victim.EntityId)
