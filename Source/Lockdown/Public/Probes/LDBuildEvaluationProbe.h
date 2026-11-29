@@ -23,17 +23,11 @@ struct FLDEvalContenderPlan
     int64 SupplyXP = 0;
     // Diagnostic-only: exactly one common component for each level crossed by the XP supply.
     TArray<FName> LevelCards;
-    // One rule per active opportunity ordinal from 1 (the opening offer).
-    TArray<FLDEvaluationChoice> Choices;
-    // Diagnostic-only opening offer, staged for the armed AI slot before match start; empty means ordinary draw.
-    TArray<FName> OpeningPreset;
-    // Conditional preparation: one-to-three-active offers queued (DevQueueOffer) for the next opportunities from ordinal 2,
-    // oldest first.
-    TArray<TArray<FName>> Presets;
-    // #198 workshop plan (empty: the production follow-up rule builds), in order.
+    // #198 workshop plan (empty: the production follow-up rule builds), in order; deliver steps place or change a
+    // Q/W/E delivery.
     TArray<FLDEvaluationBuildStep> Build;
     // #305 diagnostic: a DEV breakout sample (LDBreakoutPresets) applied at the field entry instead of the XP supply; None
-    // for none. The sample brings its own level, skills, branches, cards and points.
+    // for none. The sample brings its own level, cards and points.
     FName BreakoutPreset;
     // Optional "stance" object (absent: pursue): {"kind": "kite"|"burst"|"hold"|"guard", "standoff_cm": N,
     // "threshold_bp": N (guard only, required), "leash_cm": N (optional)}, with the optional operation knobs "reaction_ms",
@@ -88,12 +82,11 @@ struct FLDEvalOutcome
 namespace LDBuildEvaluation
 {
     inline constexpr TCHAR InputSchema[] = TEXT("lockdown.build_evaluation.native_input");
-    inline constexpr int32 InputSchemaVersion = 6;
+    inline constexpr int32 InputSchemaVersion = 7;
     inline constexpr TCHAR ResultSchema[] = TEXT("lockdown.build_evaluation.native_result");
     inline constexpr TCHAR RunSchema[] = TEXT("lockdown.build_evaluation.native_run");
-    inline constexpr int32 ResultSchemaVersion = 7;
+    inline constexpr int32 ResultSchemaVersion = 8;
     inline constexpr int32 MaxCases = 500;
-    inline constexpr int32 MaxChoices = 16;
     inline constexpr int32 MaxBuildSteps = 32;
     // The duel needs exactly two AI slots; the evaluation Host is the only human and never fights.
     inline constexpr int32 DuelAISlots = 2;

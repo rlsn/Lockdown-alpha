@@ -35,12 +35,6 @@
         "id": "bare",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -57,12 +51,6 @@
             ]
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -84,12 +72,6 @@
         "id": "bare_spent",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "build": [
               {
                 "step": "allocate_points",
@@ -112,12 +94,6 @@
             ]
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -139,21 +115,9 @@
         "id": "skill_engine",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "breakout_preset": "breakout_skill_engine"
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -175,21 +139,9 @@
         "id": "attack_speed",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "breakout_preset": "breakout_attack_speed"
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -211,21 +163,9 @@
         "id": "lifesteal",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "breakout_preset": "breakout_lifesteal"
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -247,21 +187,9 @@
         "id": "big_one",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "breakout_preset": "breakout_big_one"
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -283,21 +211,9 @@
         "id": "hedgehog",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "breakout_preset": "breakout_hedgehog"
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -319,21 +235,9 @@
         "id": "element_loop",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "breakout_preset": "breakout_element_loop"
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -355,21 +259,9 @@
         "id": "dash_ghost",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "breakout_preset": "breakout_dash_ghost"
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -391,21 +283,9 @@
         "id": "snowball",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "breakout_preset": "breakout_snowball"
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -427,21 +307,9 @@
         "id": "berserk",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "breakout_preset": "breakout_berserk"
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -463,21 +331,9 @@
         "id": "minefield",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "breakout_preset": "breakout_minefield"
           },
           "opponent": {
-            "choices": [
-              "ai_select",
-              "ai_select",
-              "ai_select",
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
