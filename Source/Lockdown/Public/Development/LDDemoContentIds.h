@@ -64,7 +64,7 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
     Wet=30, Electrified=31, Braced=32, CampEnraged=34, CampGuarding=35, Chilled=36, Rotten=37 };
 // Effect operations of the actives, their skill branches (170..195), the build cards (196..232; issue #287 spec §7),
 // the P4 element/ground-state/N1-N3 operations (233..242), the #292 P5 card operations (243..255) and the #345 skill/card
-// operations (256..278), the build card cost (279) and the build card heal (280).
+// operations (256..278), the build card cost (279), the build card heal (280) and the generic passives (281..286).
 // Retired operation identities must never be reused (native_ids.json retired_ranges): 5..6, 9..11, 15..17, 19, 23,
 // 25..30, 32..36, 38..39, 41..49, 51, 53, 55..68, 72..76, 83..89, 96, 100, 102, 104, 120..129, 131..137, 139..145, 147..151,
 // 154, 159, 161, 165..169, 195, 235, 252, 254, 269.
@@ -95,5 +95,6 @@ enum class ELDDemoEffectOp : uint16
     BrainSpeed=263, SpellbladeEcho=264, HeavyMallet=265, ProjectileFlightAmp=266, EagleStance=267,
     RunawayTrain=268, SkateBlade=270, TonnageCrush=271, HulkingPresence=272,
     IronHedgehog=273, ReactivePlating=274, Desperado=275, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
-    CraftCost=279, Heal=280
+    CraftCost=279, Heal=280,
+    DeliveryAmp=281, EffectAmp=282, BagBurst=283, CritHeal=284, ShortHpCost=285, ArmorToAd=286
 };

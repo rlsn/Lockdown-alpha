@@ -1023,6 +1023,8 @@ struct FLDDemoEffectDefinition
     // its owner's last applied element (3A2).
     UPROPERTY() uint8 GroundKind = 0;
     UPROPERTY() bool bCarryElement = false;
+    // delivery_amp: one bit per ELDDemoTargetMode its learned skills use (all bits = any delivery).
+    UPROPERTY() uint8 DeliveryMask = 0;
     // #198 F workshop field use (content.json key -> field): damage_ratio MultiplierBp (a damage multiplier of the target's
     // package), ratio RatioBp (a geometry/time multiplier or a share), cooldown_ratio SecondaryRatioBp, cost_ratio CostRatioBp,
     // angle AngleDegrees, range_cap and radius RadiusCm, distance DistanceCm, stun_duration/root_duration SecondaryDurationMs,
@@ -1252,6 +1254,33 @@ struct FLDDemoCardDefinition
     ELDDemoCardId GetNativeId() const { return static_cast<ELDDemoCardId>(NativeId); }
 };
 
+// One build card a recipe asks for, at least Copies times.
+USTRUCT()
+struct FLDDemoRecipeCard
+{
+    GENERATED_BODY()
+
+    FLDDemoRecipeCard() = default;
+    FLDDemoRecipeCard(FName InCard, int32 InCopies) : Card(InCard), Copies(InCopies) {}
+
+    UPROPERTY() FName Card;
+    UPROPERTY() int32 Copies = 1;
+};
+
+// A recipe names a crafted skill that holds a signature combination of build cards (LDSkillCraft::MatchRecipe); its name
+// and icon are the display row of its id.
+USTRUCT()
+struct FLDDemoRecipeDefinition
+{
+    GENERATED_BODY()
+
+    UPROPERTY() FString Id;
+    // Any crafted delivery, or only Delivery.
+    UPROPERTY() bool bAnyDelivery = true;
+    UPROPERTY() ELDDemoTargetMode Delivery = ELDDemoTargetMode::Self;
+    UPROPERTY() TArray<FLDDemoRecipeCard> Cards;
+};
+
 // One universal final mod: a public rule rewrite of the showdown win or its flagpole (content §4.7). Each card reads only
 // its own terms; the others stay zero.
 USTRUCT()
@@ -1446,6 +1475,8 @@ struct LOCKDOWN_API FLDDemoContentDefinitions
     UPROPERTY() TArray<FLDDemoStatDefinition> Stats;
     // Spec §7: the build cards, in native id order.
     UPROPERTY() TArray<FLDDemoCardDefinition> Cards;
+    // The crafted skill names, in author order (an earlier row wins a specificity tie).
+    UPROPERTY() TArray<FLDDemoRecipeDefinition> Recipes;
     UPROPERTY() TArray<FLDDemoFinalModDefinition> FinalMods;
     UPROPERTY() TArray<FLDDemoMonsterDefinition> Monsters;
     UPROPERTY() TArray<FLDDemoCampPlacement> Camps;

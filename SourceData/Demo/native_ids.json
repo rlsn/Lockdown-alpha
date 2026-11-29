@@ -327,6 +327,12 @@
     "rogue_works": 277,
     "martial_scholar": 278,
     "craft_cost": 279,
-    "heal": 280
+    "heal": 280,
+    "delivery_amp": 281,
+    "effect_amp": 282,
+    "bag_burst": 283,
+    "crit_heal": 284,
+    "short_hp_cost": 285,
+    "armor_to_ad": 286
   }
 }

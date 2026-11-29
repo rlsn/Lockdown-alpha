@@ -105,7 +105,9 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "runaway_train", "skate_blade", "tonnage_crush", "hulking_presence",
                            "iron_hedgehog", "reactive_plating", "desperado", "fuel_the_fire", "rogue_works", "martial_scholar",
                            # Modular skill crafting: a build card's flat release costs.
-                           "craft_cost"))
+                           "craft_cost",
+                           # Modular skill crafting: the generic passives that read the composed skill terms.
+                           "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad"))
 # burn, breach and empower_basic also have an active form; shield_burst_break is S13 A1's branch and Y06's card.
 CARD_OPS = CARD_ONLY_OPS | {"burn", "breach", "empower_basic", "shield_burst_break"}
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
@@ -128,7 +130,8 @@ FORM_OPS = {
                        "overcap_extra_hit", "basic_ap_rider", "focus_attack_speed", "basic_projectile", "combo_sweep",
                        "combo_cast", "hit_growth", "brain_speed", "spellblade_echo", "heavy_mallet",
                        "projectile_flight_amp", "eagle_stance", "skate_blade", "tonnage_crush", "hulking_presence",
-                       "iron_hedgehog", "reactive_plating", "desperado", "rogue_works", "martial_scholar")),
+                       "iron_hedgehog", "reactive_plating", "desperado", "rogue_works", "martial_scholar",
+                       "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad")),
     "medal": frozenset(("skill_element",)),
 }
 # A build card installs on a crafted delivery: its payload operations are authored in their active form (LDSkillCraft folds
@@ -852,6 +855,7 @@ _CARD_MAGNITUDES = {
     "fuel_the_fire": ("settle_duration",),
     "rogue_works": ("hp_share",),
     "martial_scholar": ("ad_threshold", "momentum_steal", "skill_bonus"),
+    "bag_burst": ("ratio",), "crit_heal": ("ratio",), "short_hp_cost": ("ratio",), "armor_to_ad": ("ratio",),
 }
 def _validate_build_card(row, ops, zone_interval):
     """Modular skill crafting: a build card is a self-contained bundle in the plain forms LDSkillCraft merges (the native
@@ -885,6 +889,11 @@ def _validate_build_card(row, ops, zone_interval):
             plain = "wire_distance" not in effect and "wire_base" not in effect and "wire_ap_ratio" not in effect
         require(plain, "ObjectShape", identity, "a build card's effect takes the plain form the composer merges")
     return zone_interval
+
+
+# The generic passives' optional terms (one at least).
+AMP_TERMS = {"delivery_amp": ("area_ratio", "range_ratio", "speed_ratio", "duration_ratio"),
+             "effect_amp": ("knockback_ratio", "control_ratio", "restore_ratio", "zone_ratio")}
 
 
 # Spec §7 P5: skill cards that only fit some hosts name them (K07, K10 by delivery; K05, K11 a host that controls).
@@ -990,6 +999,58 @@ def _validate_cards(data):
                         "only the D dash takes a flat momentum cost")
             if effect["op"] == "element_duration":
                 require(quantity(effect["multiplier"]) > 1, "NumericDomain", identity, "an element duration only grows")
+            if effect["op"] in AMP_TERMS:
+                terms = [key for key in AMP_TERMS[effect["op"]] if key in effect]
+                require(terms and all(quantity(effect[key]) > 0 for key in terms), "IneffectiveEffect", identity,
+                        f"{effect['op']} changes at least one term")
+            if effect["op"] == "delivery_amp":
+                reaches = set(CRAFT_MODES) if effect["delivery"] == "any" else {effect["delivery"]}
+                require("range_ratio" not in effect or reaches - {"Self"}, "IneffectiveEffect", identity,
+                        "a self delivery has no cast range")
+                require("speed_ratio" not in effect or "DirectionProjectile" in reaches, "IneffectiveEffect", identity,
+                        "only a directional delivery flies")
+
+
+# The crafted deliveries a build card fits (LDSkillCraft::Fits): an area or a centre pull needs a ground point or a self
+# area, a bag or a trap a ground point; every other payload rides any delivery.
+CRAFT_MODES = ("GroundPoint", "DirectionProjectile", "Unit", "Self")
+
+
+def build_card_deliveries(card):
+    modes = set(CRAFT_MODES)
+    for effect in card["effects"]:
+        op = effect["op"]
+        if op == "zone" or op in ZONE_PAYLOAD_OPS or (op == "pull" and effect.get("center", False)):
+            modes &= {"GroundPoint", "Self"}
+        elif op in ("bag", "contact_trap"):
+            modes &= {"GroundPoint"}
+    return modes
+
+
+def _validate_recipes(data):
+    """Recipes name signature build-card combinations (LDSkillCraft::MatchRecipe): each row names its delivery (or any)
+    and the build cards a skill must hold, each at least its copies. Row order breaks specificity ties."""
+    cards = {row["id"]: row for row in data["cards"]}
+    seen = set()
+    signatures = set()
+    for row in data["recipes"]:
+        identity = row["id"]
+        require(identity.startswith("recipe_") and identity not in seen, "DuplicateId", identity,
+                "a recipe id starts with recipe_ and appears once")
+        seen.add(identity)
+        names = [entry["card"] for entry in row["cards"]]
+        require(len(set(names)) == len(names), "InvalidReference", identity, "a recipe names each card once")
+        require(sum(entry["copies"] for entry in row["cards"]) >= 2, "NumericDomain", identity,
+                "a recipe names a combination of at least two copies")
+        modes = set(CRAFT_MODES) if row["delivery"] == "any" else {row["delivery"]}
+        for name in names:
+            require(name in cards and cards[name]["form"] == "build", "InvalidReference", identity,
+                    f"{name} is not a build card")
+            modes &= build_card_deliveries(cards[name])
+        require(bool(modes), "InvalidReference", identity, "no delivery fits every card of the recipe")
+        signature = (row["delivery"], frozenset((entry["card"], entry["copies"]) for entry in row["cards"]))
+        require(signature not in signatures, "DuplicateId", identity, "an earlier recipe has the same delivery and cards")
+        signatures.add(signature)
 
 
 def ability_vocab(ability):
@@ -1140,6 +1201,7 @@ def validate_definitions(data, ids):
             "ActiveOfferLevels", "progression.active_offer_levels",
             "active offer levels must be distinct, ascending and reachable by levelling up")
     _validate_cards(data)
+    _validate_recipes(data)
     for ability in data["abilities"]:
         ability["vocab"] = ability_vocab(ability)
         for branch in ability["branches"]:
@@ -1165,7 +1227,9 @@ def validate_definitions(data, ids):
     display = rows_by_id(data["display"], "display")
     branch_display = {f"{row['id']}_{step.lower()}": (row, step) for row in data["abilities"] if row["branches"]
                       for step in RANK_STEPS}
-    expected_display = all_ids | set(ids["statuses"]) | set(branch_display)
+    recipe_ids = {row["id"] for row in data["recipes"]}
+    require(not recipe_ids & all_ids, "DuplicateId", "recipes", "a recipe id appears in another category")
+    expected_display = all_ids | recipe_ids | set(ids["statuses"]) | set(branch_display)
     require(set(display) == expected_display, "DisplayReference", "display", "missing or extra display definition")
     abilities = rows_by_id(data["abilities"], "abilities")
     cards = rows_by_id(data["cards"], "cards")

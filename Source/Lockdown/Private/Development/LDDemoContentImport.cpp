@@ -1,6 +1,7 @@
 #include "Development/LDDemoContentJson.h"
 #include "Development/LDDemoContentMath.h"
 #include "Development/LDDemoCardText.h"
+#include "Combat/LDSkillCraft.h"
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDViewTypes.h"
 #include "Framework/LDShowdownSettings.h"
@@ -372,6 +373,12 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "martial_scholar", ELDDemoEffectOp, MartialScholar),
     DEMO_ID("effect_ops", "craft_cost", ELDDemoEffectOp, CraftCost),
     DEMO_ID("effect_ops", "heal", ELDDemoEffectOp, Heal),
+    DEMO_ID("effect_ops", "delivery_amp", ELDDemoEffectOp, DeliveryAmp),
+    DEMO_ID("effect_ops", "effect_amp", ELDDemoEffectOp, EffectAmp),
+    DEMO_ID("effect_ops", "bag_burst", ELDDemoEffectOp, BagBurst),
+    DEMO_ID("effect_ops", "crit_heal", ELDDemoEffectOp, CritHeal),
+    DEMO_ID("effect_ops", "short_hp_cost", ELDDemoEffectOp, ShortHpCost),
+    DEMO_ID("effect_ops", "armor_to_ad", ELDDemoEffectOp, ArmorToAd),
 };
 #undef DEMO_ID
 
@@ -1525,7 +1532,13 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::RunawayTrain) | OpBit(ELDDemoEffectOp::SkateBlade) |
     OpBit(ELDDemoEffectOp::TonnageCrush) | OpBit(ELDDemoEffectOp::HulkingPresence) | OpBit(ELDDemoEffectOp::IronHedgehog) |
     OpBit(ELDDemoEffectOp::ReactivePlating) | OpBit(ELDDemoEffectOp::Desperado) | OpBit(ELDDemoEffectOp::FuelTheFire) |
-    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) | OpBit(ELDDemoEffectOp::CraftCost);
+    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) | OpBit(ELDDemoEffectOp::CraftCost) |
+    OpBit(ELDDemoEffectOp::DeliveryAmp) |
+    OpBit(ELDDemoEffectOp::EffectAmp) |
+    OpBit(ELDDemoEffectOp::BagBurst) |
+    OpBit(ELDDemoEffectOp::CritHeal) |
+    OpBit(ELDDemoEffectOp::ShortHpCost) |
+    OpBit(ELDDemoEffectOp::ArmorToAd);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1566,7 +1579,14 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::HeavyMallet) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::EagleStance) |
     OpBit(ELDDemoEffectOp::SkateBlade) | OpBit(ELDDemoEffectOp::TonnageCrush) | OpBit(ELDDemoEffectOp::HulkingPresence) |
     OpBit(ELDDemoEffectOp::IronHedgehog) | OpBit(ELDDemoEffectOp::ReactivePlating) | OpBit(ELDDemoEffectOp::Desperado) |
-    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar),
+    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) |
+    // The generic passives that read the composed skill terms.
+    OpBit(ELDDemoEffectOp::DeliveryAmp) |
+    OpBit(ELDDemoEffectOp::EffectAmp) |
+    OpBit(ELDDemoEffectOp::BagBurst) |
+    OpBit(ELDDemoEffectOp::CritHeal) |
+    OpBit(ELDDemoEffectOp::ShortHpCost) |
+    OpBit(ELDDemoEffectOp::ArmorToAd),
     // A medal names one element.
     OpBit(ELDDemoEffectOp::SkillElement),
     // A build card (DemoContent.FORM_OPS["build"]): active-form payloads, then its modifiers and flat costs.
@@ -2257,7 +2277,50 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)) { return false; }
         break;
     case ELDDemoEffectOp::HpCost:
+    case ELDDemoEffectOp::ShortHpCost:
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::BagBurst:
+    case ELDDemoEffectOp::CritHeal:
+    case ELDDemoEffectOp::ArmorToAd:
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::DeliveryAmp:
+    {
+        // One bit per ELDDemoTargetMode the passive reaches; any reaches every learned delivery.
+        FString Delivery;
+        if (!F.Text(TEXT("delivery"), Delivery)) { return false; }
+        static const TPair<const TCHAR*, ELDDemoTargetMode> Modes[] = {{TEXT("GroundPoint"), ELDDemoTargetMode::GroundPoint},
+            {TEXT("DirectionProjectile"), ELDDemoTargetMode::DirectionProjectile}, {TEXT("Unit"), ELDDemoTargetMode::Unit},
+            {TEXT("Self"), ELDDemoTargetMode::Self}};
+        Out.DeliveryMask = Delivery.Equals(TEXT("any"), ESearchCase::CaseSensitive) ? MAX_uint8 : 0;
+        for (const auto& Mode : Modes)
+        {
+            if (Delivery.Equals(Mode.Key, ESearchCase::CaseSensitive)) { Out.DeliveryMask = uint8(1u << uint8(Mode.Value)); }
+        }
+        const auto Reaches = [&Out](ELDDemoTargetMode Mode) { return (Out.DeliveryMask & (1u << uint8(Mode))) != 0; };
+        if (!Check.Require(Out.DeliveryMask != 0, Path + TEXT(".delivery"), TEXT("unknown crafted delivery"))
+            || !OptionalFixed(F, TEXT("area_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("range_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("speed_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("duration_ratio"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1, 10000)
+            || !Check.Require(Out.RatioBp > 0 || Out.SecondaryRatioBp > 0 || Out.MultiplierBp > 0 || Out.CostRatioBp > 0, Path,
+                TEXT("a delivery passive changes at least one term"))
+            || !Check.Require(Out.SecondaryRatioBp == 0 || Reaches(ELDDemoTargetMode::GroundPoint) || Reaches(ELDDemoTargetMode::Unit)
+                || Reaches(ELDDemoTargetMode::DirectionProjectile), Path, TEXT("a self delivery has no cast range"))
+            || !Check.Require(Out.MultiplierBp == 0 || Reaches(ELDDemoTargetMode::DirectionProjectile), Path,
+                TEXT("only a directional delivery flies")))
+        { return false; }
+        break;
+    }
+    case ELDDemoEffectOp::EffectAmp:
+        if (!OptionalFixed(F, TEXT("knockback_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("control_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("restore_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("zone_ratio"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1, 10000)
+            || !Check.Require(Out.RatioBp > 0 || Out.SecondaryRatioBp > 0 || Out.MultiplierBp > 0 || Out.CostRatioBp > 0, Path,
+                TEXT("an effect passive changes at least one term")))
+        { return false; }
         break;
     case ELDDemoEffectOp::ComboMomentum:
     case ELDDemoEffectOp::SkillHitMomentum:
@@ -3107,6 +3170,95 @@ bool Cards(const FValue& Value, TArray<FLDDemoCardDefinition>& Out, FCheck& Chec
     return true;
 }
 
+// Recipes (LDSkillCraft::MatchRecipe), in author order: each names its delivery (or any) and the build cards a skill must
+// hold, each at least its copies; DemoContent._validate_recipes refuses the same rows.
+bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TArray<FLDDemoRecipeDefinition>& Out, FCheck& Check)
+{
+    const TArray<FValue>* Rows;
+    if (!Array(Value, Rows, Check, TEXT("content.recipes"), 0, 64))
+    {
+        return false;
+    }
+    static const ELDDemoTargetMode Modes[] = {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile,
+        ELDDemoTargetMode::Unit, ELDDemoTargetMode::Self};
+    static const TCHAR* ModeNames[] = {TEXT("GroundPoint"), TEXT("DirectionProjectile"), TEXT("Unit"), TEXT("Self")};
+    for (int32 I = 0; I < Rows->Num(); ++I)
+    {
+        const FString Path = FString::Printf(TEXT("content.recipes[%d]"), I);
+        FFields F(Check, (*Rows)[I], Path);
+        FLDDemoRecipeDefinition Row;
+        FString Delivery;
+        const TArray<FValue>* Entries;
+        if (!F.Identifier(TEXT("id"), Row.Id) || !F.Text(TEXT("delivery"), Delivery)
+            || !Array(F.Take(TEXT("cards")), Entries, Check, Path + TEXT(".cards"), 1, 6)
+            || !Check.Require(Row.Id.StartsWith(TEXT("recipe_"), ESearchCase::CaseSensitive)
+                && !Out.ContainsByPredicate([&Row](const FLDDemoRecipeDefinition& Other) { return Other.Id == Row.Id; }),
+                Path, TEXT("a recipe id starts with recipe_ and appears once")))
+        {
+            return false;
+        }
+        Row.bAnyDelivery = Delivery.Equals(TEXT("any"), ESearchCase::CaseSensitive);
+        int32 Named = INDEX_NONE;
+        for (int32 M = 0; M < UE_ARRAY_COUNT(ModeNames); ++M)
+        {
+            if (Delivery.Equals(ModeNames[M], ESearchCase::CaseSensitive)) { Named = M; }
+        }
+        if (!Check.Require(Row.bAnyDelivery || Named != INDEX_NONE, Path + TEXT(".delivery"), TEXT("unknown crafted delivery")))
+        {
+            return false;
+        }
+        if (!Row.bAnyDelivery) { Row.Delivery = Modes[Named]; }
+        // The deliveries that fit every card of the row.
+        TArray<ELDDemoTargetMode> Fitting;
+        for (const ELDDemoTargetMode Mode : Modes)
+        {
+            if (Row.bAnyDelivery || Mode == Row.Delivery) { Fitting.Add(Mode); }
+        }
+        int32 Copies = 0;
+        for (int32 E = 0; E < Entries->Num(); ++E)
+        {
+            FFields Entry(Check, (*Entries)[E], FString::Printf(TEXT("%s.cards[%d]"), *Path, E));
+            FString Card;
+            int32 Count = 0;
+            if (!Entry.Identifier(TEXT("card"), Card) || !Entry.SmallInt(TEXT("copies"), Count, 1, 6) || !Entry.Done())
+            {
+                return false;
+            }
+            const FLDDemoCardDefinition* Definition = Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Item) { return Item.Id == Card; });
+            const FName Name(*Card);
+            if (!Check.Require(Definition && Definition->Form == ELDCardForm::Build, Entry.Path, TEXT("a recipe names build cards"))
+                || !Check.Require(!Row.Cards.ContainsByPredicate([&Name](const FLDDemoRecipeCard& Other) { return Other.Card == Name; }),
+                    Entry.Path, TEXT("a recipe names each card once")))
+            {
+                return false;
+            }
+            Fitting.RemoveAll([Definition](ELDDemoTargetMode Mode) { return !LDSkillCraft::Fits(Mode, *Definition); });
+            Row.Cards.Add({Name, Count});
+            Copies += Count;
+        }
+        const bool bSame = Out.ContainsByPredicate([&Row](const FLDDemoRecipeDefinition& Other)
+        {
+            if (Other.bAnyDelivery != Row.bAnyDelivery || (!Row.bAnyDelivery && Other.Delivery != Row.Delivery)
+                || Other.Cards.Num() != Row.Cards.Num()) { return false; }
+            for (const FLDDemoRecipeCard& Card : Row.Cards)
+            {
+                if (!Other.Cards.ContainsByPredicate([&Card](const FLDDemoRecipeCard& Item)
+                    { return Item.Card == Card.Card && Item.Copies == Card.Copies; })) { return false; }
+            }
+            return true;
+        });
+        if (!Check.Require(Copies >= 2, Path, TEXT("a recipe names a combination of at least two copies"))
+            || !Check.Require(!Fitting.IsEmpty(), Path, TEXT("no delivery fits every card of the recipe"))
+            || !Check.Require(!bSame, Path, TEXT("an earlier recipe has the same delivery and cards"))
+            || !F.Done())
+        {
+            return false;
+        }
+        Out.Add(MoveTemp(Row));
+    }
+    return true;
+}
+
 bool ValidateDisplayText(const FString& Text,bool bAllowDigits,FCheck& Check,const FString& Path);
 
 bool MonsterSkill(const FValue& Value, FLDDemoMonsterSkill& Out, FCheck& Check, const FString& Path)
@@ -3401,6 +3553,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
         || !Definitions(F.Take(TEXT("abilities")), Out.Abilities, Check, TEXT("content.abilities"), 1, 36, Ability)
         || !Definitions(F.Take(TEXT("stats")), Out.Stats, Check, TEXT("content.stats"), 5, 5, StatDefinition)
         || !Cards(F.Take(TEXT("cards")), Out.Cards, Check)
+        || !Recipes(F.Take(TEXT("recipes")), Out.Cards, Out.Recipes, Check)
         || !Definitions(F.Take(TEXT("final_mods")), Out.FinalMods, Check, TEXT("content.final_mods"), 8, 8, FinalMod)
         || !Progression(F.Take(TEXT("progression")), Out.Progression, Check))
     {
@@ -3511,6 +3664,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
     }
     for (const auto& Row : Out.Stats) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Cards) { DisplayIds.Add(Row.Id); }
+    for (const auto& Row : Out.Recipes) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.FinalMods) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Monsters) { DisplayIds.Add(Row.Id); }
     for (const auto& Entry : NativeIds)

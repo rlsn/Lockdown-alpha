@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDSkillCraft.h"
 #include "Combat/LDCombatCues.h"
 #include "Combat/LDGroundLanding.h"
 #include "Core/LDLog.h"
@@ -1063,6 +1064,13 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     const bool bSplitOpen=bInnateEntry && Body->SplitDashLeft>0 && Now<=Body->SplitDashUntilMs;
     Gate.MomentumCostP2=bInnateEntry ? (bSplitOpen ? 0 : Terms.DashMomentumCostP2)
         : bRecastOpen || BranchFreeCast(*Body,Source,Now) || Terms.HPCostBpPerMomentum>0 ? 0 : ValuesDef->MomentumCostP2;
+    // short_hp_cost: a bar short of the cost starts the release; ReleaseAbility takes the shortfall in health.
+    if (!bInnateEntry && Terms.ShortHPCostBpPerMomentum>0 && Gate.MomentumCostP2>0)
+    {
+        int64 ShortHealthP2=0;
+        LDSkillCraft::SplitShortfall(Gate.MomentumCostP2,Gate.MomentumP2,Terms.ShortHPCostBpPerMomentum,Body->Resources.MaxHpP2,
+            Gate.MomentumCostP2,ShortHealthP2);
+    }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*ValuesDef);
     Gate.Roots=&Body->Roots;
@@ -1676,6 +1684,17 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const int64 HealthCostP2=bHealthCost ? Body.Resources.MaxHpP2/10000*Terms.HPCostBpPerMomentum*ValuesDef->MomentumCostP2/100
         +Body.Resources.MaxHpP2%10000*Terms.HPCostBpPerMomentum/10000*ValuesDef->MomentumCostP2/100 : 0;
     if (bHealthCost && Body.Resources.HpP2<=HealthCostP2) { Reject=ELDCombatReject::HealthShort; return true; }
+    // short_hp_cost: a bar short of the cost pays all it holds and the shortfall in health (refused while the body cannot
+    // pay it and live).
+    int64 ShortMomentumP2=ValuesDef->MomentumCostP2, ShortHealthP2=0;
+    const bool bShortfall=!bInnate && !bRecast && !bFreeCast && !bHealthCost && Terms.ShortHPCostBpPerMomentum>0
+        && Body.Resources.MomentumP2<ValuesDef->MomentumCostP2;
+    if (bShortfall)
+    {
+        LDSkillCraft::SplitShortfall(ValuesDef->MomentumCostP2,Body.Resources.MomentumP2,Terms.ShortHPCostBpPerMomentum,
+            Body.Resources.MaxHpP2,ShortMomentumP2,ShortHealthP2);
+        if (Body.Resources.HpP2<=ShortHealthP2) { Reject=ELDCombatReject::HealthShort; return true; }
+    }
     Gate.ReadyAtMs=bRecast ? Now : Track->ReadyAtMs;
     if (!bInnate)
     {
@@ -1685,7 +1704,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     Gate.MomentumP2=Body.Resources.MomentumP2;
     // D08: the innate dash pays its card's momentum (an open D05 segment costs nothing).
     Gate.MomentumCostP2=bInnate ? (bSplitSegment ? 0 : Terms.DashMomentumCostP2)
-        : bRecast || bFreeCast || bHealthCost ? 0 : ValuesDef->MomentumCostP2;
+        : bRecast || bFreeCast || bHealthCost ? 0 : bShortfall ? ShortMomentumP2 : ValuesDef->MomentumCostP2;
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*ValuesDef);
     Gate.Roots=&Body.Roots;
@@ -1822,6 +1841,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_HEALTH_COST t=%lld src=%s active=%s paid=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(HealthCostP2));
     }
+    if (bShortfall && ShortHealthP2>0)
+    {
+        Body.Resources.HpP2-=ShortHealthP2;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SHORTFALL_COST t=%lld src=%s active=%s momentum=%s health=%s"),Now,
+            *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),*LDLog::P2(ShortHealthP2));
+    }
     // D05: the first segment opens the next ones; each later segment uses one.
     if (bInnate && Terms.SplitSegments>1)
     {
@@ -1891,6 +1916,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     LedgerEffectReleased(Body,EffectId,bInnate ? ELDBlueprintFact::Count : ELDBlueprintFact::AbilityCasts);
     auto CastLedger=MakeShared<FLDCombatCastLedger>();
     CastLedger->PaidMomentumP2=PaidP2;
+    CastLedger->RefundCapP2=bInnate ? Terms.DashMomentumCostP2 : ValuesDef->MomentumCostP2;
     CastLedger->Factors=MoveTemp(ReleaseFactorsNow);
     CastLedger->bAutoRecast=Action.bAutoRecast;
     CastLedger->EmpowerSerial=EmpowerSerial;

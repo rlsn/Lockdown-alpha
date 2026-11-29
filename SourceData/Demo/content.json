@@ -9921,6 +9921,33 @@
       ]
     }
   ],
+  "recipes": [
+    {"id": "recipe_event_horizon", "delivery": "any", "cards": [{"card": "build_gravity", "copies": 2}, {"card": "build_ground_fire", "copies": 1}]},
+    {"id": "recipe_inferno", "delivery": "any", "cards": [{"card": "build_blaze", "copies": 2}, {"card": "build_ground_fire", "copies": 1}]},
+    {"id": "recipe_black_hole", "delivery": "any", "cards": [{"card": "build_gravity", "copies": 1}, {"card": "build_ground_fire", "copies": 1}]},
+    {"id": "recipe_whirlpool", "delivery": "any", "cards": [{"card": "build_gravity", "copies": 1}, {"card": "build_puddle", "copies": 1}]},
+    {"id": "recipe_firewall", "delivery": "GroundPoint", "cards": [{"card": "build_wall", "copies": 1}, {"card": "build_ground_fire", "copies": 1}]},
+    {"id": "recipe_moat", "delivery": "GroundPoint", "cards": [{"card": "build_wall", "copies": 1}, {"card": "build_puddle", "copies": 1}]},
+    {"id": "recipe_minefield", "delivery": "GroundPoint", "cards": [{"card": "build_mine", "copies": 2}]},
+    {"id": "recipe_pitfall", "delivery": "GroundPoint", "cards": [{"card": "build_mine", "copies": 1}, {"card": "build_gravity", "copies": 1}]},
+    {"id": "recipe_meteor", "delivery": "GroundPoint", "cards": [{"card": "build_blaze", "copies": 1}, {"card": "build_heavy", "copies": 1}]},
+    {"id": "recipe_harpoon", "delivery": "DirectionProjectile", "cards": [{"card": "build_hook", "copies": 1}, {"card": "build_heavy", "copies": 1}]},
+    {"id": "recipe_cannonball", "delivery": "DirectionProjectile", "cards": [{"card": "build_heavy", "copies": 2}]},
+    {"id": "recipe_grapple", "delivery": "Unit", "cards": [{"card": "build_hook", "copies": 1}, {"card": "build_snare", "copies": 1}]},
+    {"id": "recipe_iron_wall", "delivery": "Self", "cards": [{"card": "build_guard", "copies": 2}]},
+    {"id": "recipe_spring", "delivery": "Self", "cards": [{"card": "build_mend", "copies": 1}, {"card": "build_puddle", "copies": 1}]},
+    {"id": "recipe_frost_ring", "delivery": "Self", "cards": [{"card": "build_frost", "copies": 1}, {"card": "build_snare", "copies": 1}]},
+    {"id": "recipe_steam", "delivery": "any", "cards": [{"card": "build_blaze", "copies": 1}, {"card": "build_soak", "copies": 1}]},
+    {"id": "recipe_thunderstorm", "delivery": "any", "cards": [{"card": "build_soak", "copies": 1}, {"card": "build_spark", "copies": 1}]},
+    {"id": "recipe_shatter", "delivery": "any", "cards": [{"card": "build_spark", "copies": 1}, {"card": "build_frost", "copies": 1}]},
+    {"id": "recipe_vampire", "delivery": "any", "cards": [{"card": "build_leech", "copies": 2}]},
+    {"id": "recipe_bloodletting", "delivery": "any", "cards": [{"card": "build_blood_pact", "copies": 1}, {"card": "build_leech", "copies": 1}]},
+    {"id": "recipe_guerrilla", "delivery": "any", "cards": [{"card": "build_recoil", "copies": 1}, {"card": "build_snare", "copies": 1}]},
+    {"id": "recipe_pickpocket", "delivery": "any", "cards": [{"card": "build_drain", "copies": 1}, {"card": "build_hook", "copies": 1}]},
+    {"id": "recipe_charger", "delivery": "any", "cards": [{"card": "build_surge", "copies": 1}, {"card": "build_spark", "copies": 1}]},
+    {"id": "recipe_second_wind", "delivery": "any", "cards": [{"card": "build_surge", "copies": 1}, {"card": "build_mend", "copies": 1}]},
+    {"id": "recipe_heavy_armor", "delivery": "any", "cards": [{"card": "build_guard", "copies": 1}, {"card": "build_heavy", "copies": 1}]}
+  ],
   "camps": {
     "monsters": [
       {
@@ -13639,6 +13666,31 @@
       "description_key": "build_recoil.description",
       "description_text": "命中附加 [damage.amount] 物理伤害，随后向远离目标的方向后撤 [dash_back.distance] 厘米；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_recoil"
-    }
+    },
+    {"id": "recipe_event_horizon", "namespace": "DemoContent", "name_key": "recipe_event_horizon.name", "name_text": "奇点", "description_key": "recipe_event_horizon.description", "description_text": "两份引力加地火合成的技能。", "icon_id": "icon_recipe_event_horizon"},
+    {"id": "recipe_inferno", "namespace": "DemoContent", "name_key": "recipe_inferno.name", "name_text": "炼狱", "description_key": "recipe_inferno.description", "description_text": "两份烈焰加地火合成的技能。", "icon_id": "icon_recipe_inferno"},
+    {"id": "recipe_black_hole", "namespace": "DemoContent", "name_key": "recipe_black_hole.name", "name_text": "黑洞", "description_key": "recipe_black_hole.description", "description_text": "引力与地火合成的技能。", "icon_id": "icon_recipe_black_hole"},
+    {"id": "recipe_whirlpool", "namespace": "DemoContent", "name_key": "recipe_whirlpool.name", "name_text": "漩涡", "description_key": "recipe_whirlpool.description", "description_text": "引力与水洼合成的技能。", "icon_id": "icon_recipe_whirlpool"},
+    {"id": "recipe_firewall", "namespace": "DemoContent", "name_key": "recipe_firewall.name", "name_text": "火墙", "description_key": "recipe_firewall.description", "description_text": "筑墙与地火合成的投掷技能。", "icon_id": "icon_recipe_firewall"},
+    {"id": "recipe_moat", "namespace": "DemoContent", "name_key": "recipe_moat.name", "name_text": "护城河", "description_key": "recipe_moat.description", "description_text": "筑墙与水洼合成的投掷技能。", "icon_id": "icon_recipe_moat"},
+    {"id": "recipe_minefield", "namespace": "DemoContent", "name_key": "recipe_minefield.name", "name_text": "地雷阵", "description_key": "recipe_minefield.description", "description_text": "两份地雷合成的投掷技能。", "icon_id": "icon_recipe_minefield"},
+    {"id": "recipe_pitfall", "namespace": "DemoContent", "name_key": "recipe_pitfall.name", "name_text": "陷坑", "description_key": "recipe_pitfall.description", "description_text": "地雷与引力合成的投掷技能。", "icon_id": "icon_recipe_pitfall"},
+    {"id": "recipe_meteor", "namespace": "DemoContent", "name_key": "recipe_meteor.name", "name_text": "陨石", "description_key": "recipe_meteor.description", "description_text": "烈焰与重击合成的投掷技能。", "icon_id": "icon_recipe_meteor"},
+    {"id": "recipe_harpoon", "namespace": "DemoContent", "name_key": "recipe_harpoon.name", "name_text": "鱼叉", "description_key": "recipe_harpoon.description", "description_text": "钩索与重击合成的方向技能。", "icon_id": "icon_recipe_harpoon"},
+    {"id": "recipe_cannonball", "namespace": "DemoContent", "name_key": "recipe_cannonball.name", "name_text": "炮弹", "description_key": "recipe_cannonball.description", "description_text": "两份重击合成的方向技能。", "icon_id": "icon_recipe_cannonball"},
+    {"id": "recipe_grapple", "namespace": "DemoContent", "name_key": "recipe_grapple.name", "name_text": "擒拿", "description_key": "recipe_grapple.description", "description_text": "钩索与绊索合成的锁定技能。", "icon_id": "icon_recipe_grapple"},
+    {"id": "recipe_iron_wall", "namespace": "DemoContent", "name_key": "recipe_iron_wall.name", "name_text": "铁壁", "description_key": "recipe_iron_wall.description", "description_text": "两份护身合成的自身技能。", "icon_id": "icon_recipe_iron_wall"},
+    {"id": "recipe_spring", "namespace": "DemoContent", "name_key": "recipe_spring.name", "name_text": "清泉", "description_key": "recipe_spring.description", "description_text": "回春与水洼合成的自身技能。", "icon_id": "icon_recipe_spring"},
+    {"id": "recipe_frost_ring", "namespace": "DemoContent", "name_key": "recipe_frost_ring.name", "name_text": "冰环", "description_key": "recipe_frost_ring.description", "description_text": "寒霜与绊索合成的自身技能。", "icon_id": "icon_recipe_frost_ring"},
+    {"id": "recipe_steam", "namespace": "DemoContent", "name_key": "recipe_steam.name", "name_text": "蒸汽", "description_key": "recipe_steam.description", "description_text": "烈焰与泼水合成的技能。", "icon_id": "icon_recipe_steam"},
+    {"id": "recipe_thunderstorm", "namespace": "DemoContent", "name_key": "recipe_thunderstorm.name", "name_text": "雷暴", "description_key": "recipe_thunderstorm.description", "description_text": "泼水与电弧合成的技能。", "icon_id": "icon_recipe_thunderstorm"},
+    {"id": "recipe_shatter", "namespace": "DemoContent", "name_key": "recipe_shatter.name", "name_text": "碎冰", "description_key": "recipe_shatter.description", "description_text": "电弧与寒霜合成的技能。", "icon_id": "icon_recipe_shatter"},
+    {"id": "recipe_vampire", "namespace": "DemoContent", "name_key": "recipe_vampire.name", "name_text": "吸血鬼", "description_key": "recipe_vampire.description", "description_text": "两份吸血合成的技能。", "icon_id": "icon_recipe_vampire"},
+    {"id": "recipe_bloodletting", "namespace": "DemoContent", "name_key": "recipe_bloodletting.name", "name_text": "放血", "description_key": "recipe_bloodletting.description", "description_text": "血契与吸血合成的技能。", "icon_id": "icon_recipe_bloodletting"},
+    {"id": "recipe_guerrilla", "namespace": "DemoContent", "name_key": "recipe_guerrilla.name", "name_text": "游击", "description_key": "recipe_guerrilla.description", "description_text": "后撤与绊索合成的技能。", "icon_id": "icon_recipe_guerrilla"},
+    {"id": "recipe_pickpocket", "namespace": "DemoContent", "name_key": "recipe_pickpocket.name", "name_text": "扒手", "description_key": "recipe_pickpocket.description", "description_text": "夺劲与钩索合成的技能。", "icon_id": "icon_recipe_pickpocket"},
+    {"id": "recipe_charger", "namespace": "DemoContent", "name_key": "recipe_charger.name", "name_text": "充能", "description_key": "recipe_charger.description", "description_text": "蓄劲与电弧合成的技能。", "icon_id": "icon_recipe_charger"},
+    {"id": "recipe_second_wind", "namespace": "DemoContent", "name_key": "recipe_second_wind.name", "name_text": "续航", "description_key": "recipe_second_wind.description", "description_text": "蓄劲与回春合成的技能。", "icon_id": "icon_recipe_second_wind"},
+    {"id": "recipe_heavy_armor", "namespace": "DemoContent", "name_key": "recipe_heavy_armor.name", "name_text": "重甲", "description_key": "recipe_heavy_armor.description", "description_text": "护身与重击合成的技能。", "icon_id": "icon_recipe_heavy_armor"}
   ]
 }
