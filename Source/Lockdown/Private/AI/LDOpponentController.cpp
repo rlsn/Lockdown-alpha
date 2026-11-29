@@ -468,7 +468,7 @@ void ALDOpponentController::Tick(float DeltaSeconds)
         UE_LOG(LogLDAI, Display, TEXT("LD_AI_BREAKOUT_GOAL contender=%s gen=%u goal=%s"), *Binding.GetContender().ToString(),
             Binding.GetMatch().Generation, *Policy.BreakoutGoal.ToString());
     }
-    LDOpponentPolicy::BreakoutProgress(Frame.Self, Policy.BreakoutGoal, GoalSkills, GoalSkillsTotal, GoalCards, GoalCardsTotal);
+    LDOpponentPolicy::BreakoutProgress(Frame.Self, Policy.BreakoutGoal, GoalCards, GoalCardsTotal);
     DispatchBody(*Mode, Reads, Frame, Decision.Body, NowMs, Problem);
     DispatchBuild(*Mode, Reads, Frame, Decision.Build, NowMs, Problem);
     DispatchPK(*Mode, Frame, Decision.PK, NowMs, Problem);
