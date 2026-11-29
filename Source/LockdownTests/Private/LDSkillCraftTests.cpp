@@ -659,4 +659,41 @@ bool FLDSkillCraftCastableTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// A build card offer only draws cards that some crafted slot can still pay for once the card is added.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftOfferCastableTest, "Lockdown.Rules.SkillCraft.OfferCastable",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftOfferCastableTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Snapshot;
+    if (!LDTestApprovedFixture::Read(*this, Snapshot)) { return false; }
+    const FLDDemoContentDefinitions& Content = Snapshot->Get();
+    const FName Ground = LDProgression::CraftedRow(Content, 0, ELDDemoTargetMode::GroundPoint);
+    // The ground-fitting build card with the largest bound momentum cost.
+    const FLDDemoCardDefinition* Costly = nullptr;
+    for (const FLDDemoCardDefinition& Card : Content.Cards)
+    {
+        if (Card.Form == ELDCardForm::Build && LDSkillCraft::Fits(ELDDemoTargetMode::GroundPoint, Card)
+            && LDSkillCraft::MomentumCostP2(Card) > (Costly ? LDSkillCraft::MomentumCostP2(*Costly) : 0))
+        { Costly = &Card; }
+    }
+    if (!TestTrue(TEXT("The catalog has a ground row and a costed ground build card"), !Ground.IsNone() && Costly != nullptr)) { return false; }
+    const FName Id(*Costly->Id);
+    FLDGrowthBuild Build = LDProgression::StartBuild(Content);
+    Build.Actives = {{Ground, 0}};
+    TestTrue(TEXT("With room on the bar the card can be offered"), LDProgression::HasValidSkillHost(Content, Build, Id));
+    // Install copies until one more would leave the skill unable to be released from a full bar.
+    for (int32 Copies = 0; Copies < 64 && LDProgression::HasValidSkillHost(Content, Build, Id); ++Copies)
+    {
+        FLDCardInstance& Copy = Build.Cards.AddDefaulted_GetRef();
+        Copy.Serial = uint16(Copies + 1);
+        Copy.Id = Id;
+        Copy.Target.Kind = ELDCardTargetKind::Skill;
+        Copy.Target.Active = Ground;
+    }
+    TestFalse(TEXT("When every fitting slot is too expensive for one more copy the card is not offered"),
+        LDProgression::HasValidSkillHost(Content, Build, Id));
+    return true;
+}
+
 #endif
