@@ -561,7 +561,6 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
         Body->SetCue(ALDCharacter::PresentationCue(Reached.Cue, Reached.Statuses), Age,
             float(Reached.CueImpactDelayMs) / 1000.f, ALDCharacter::PresentationKnockback(Reached.Statuses));
         Body->SetElementStates(Reached.Statuses);
-        Body->SetCastAbility(Reached.Cue == ELDObservedActionCue::Cast ? Reached.ActionAbility : 0);
         Body->SetCast(Reached.Cue == ELDObservedActionCue::Cast ? Reached.ActionCast : FLDObservedCastView());
         Body->SetComboStep(Reached.Cue == ELDObservedActionCue::Attack ? Reached.ActionComboStep : 0);
         Body->SetCommitTell((Reached.CueFlags & LDObservation::CommitWindup) != 0);

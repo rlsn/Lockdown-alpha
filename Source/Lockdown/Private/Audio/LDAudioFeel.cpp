@@ -1,6 +1,7 @@
 #include "Audio/LDAudioFeel.h"
 #include "Audio/LDAudioSubsystem.h"
 #include "Character/LDHitFeel.h"
+#include "Character/LDCastLook.h"
 #include "Combat/LDCombatElements.h"
 #include "Components/AudioComponent.h"
 #include "Engine/GameInstance.h"
@@ -49,21 +50,55 @@ void LDAudioFeel::CutCharge(UAudioComponent* Charge)
     if (IsValid(Charge) && Charge->IsPlaying()) { Charge->FadeOut(ChargeCutSeconds, 0.f); }
 }
 
-void LDAudioFeel::Release(const UObject& BodyContext, bool bOwnBody, uint8 Ability, const FVector& At)
+LDAudioFeel::FCastVoice LDAudioFeel::VoiceOf(const FLDObservedCastView& Cast)
 {
-    if (ULDAudioSubsystem* Audio = AudioOf(BodyContext))
+    // The keyed takes of audio_cues.json (skills, skill_hits) by their recorded number: a self cast the brace (129), a
+    // targeted strike the elbow (97), a flight the snark bolt (94), a landing the calculus drop (115); fire the seethe (95),
+    // water the hose (126), electric the zap (127), chill the cola (131), rot the takeout (133); the heavy hit the ram's (128).
+    FCastVoice Out;
+    if (!LDCastLook::IsCast(Cast)) { return Out; }
+    switch (LDCastLook::Delivery(Cast))
     {
-        Audio->PlaySkillRelease(Ability, !bOwnBody, At, bOwnBody ? 1.f : OtherDangerGain);
+    case ELDDemoTargetMode::Self: Out.Delivery = 129; break;
+    case ELDDemoTargetMode::Unit: Out.Delivery = 97; Out.Hit = 97; break;
+    case ELDDemoTargetMode::DirectionProjectile: Out.Delivery = 94; Out.Hit = 94; break;
+    case ELDDemoTargetMode::GroundPoint: Out.Delivery = 115; Out.Hit = 115; break;
+    default: break;
     }
+    switch (LDCastLook::MainElement(Cast.Elements))
+    {
+    case ELDDemoElement::Fire: Out.Element = 95; break;
+    case ELDDemoElement::Water: Out.Element = 126; break;
+    case ELDDemoElement::Electric: Out.Element = 127; break;
+    case ELDDemoElement::Chill: Out.Element = 131; break;
+    case ELDDemoElement::Rot: Out.Element = 133; break;
+    default: break;
+    }
+    if (LDCastLook::TierOf(Cast) == LDCastLook::ETier::Heavy) { Out.Hit = 128; }
+    if (LDCastLook::TierOf(Cast) == LDCastLook::ETier::None) { Out.Hit = 0; }
+    return Out;
 }
 
-void LDAudioFeel::Impact(const UObject& BodyContext, ELDObservedHitLook Look, uint8 HitFlags, bool bFinisher, uint8 Ability, const FVector& At)
+void LDAudioFeel::Release(const UObject& BodyContext, bool bOwnBody, const FLDObservedCastView& Cast, const FVector& At)
 {
     ULDAudioSubsystem* Audio = AudioOf(BodyContext);
     if (!Audio) { return; }
-    // A plain hit of a skill with its own hit sound; outcome hits (parried, shield) keep their outcome sound.
+    const FCastVoice Voice = VoiceOf(Cast);
+    const float Gain = bOwnBody ? 1.f : OtherDangerGain;
+    Audio->PlaySkillRelease(Voice.Delivery, !bOwnBody, At, Gain);
+    if (Voice.Element != 0 && Audio->HasOwnSkillRelease(Voice.Element)) { Audio->PlaySkillRelease(Voice.Element, !bOwnBody, At, .6f * Gain); }
+}
+
+void LDAudioFeel::Impact(const UObject& BodyContext, ELDObservedHitLook Look, uint8 HitFlags, bool bFinisher, const FLDObservedCastView& Cast,
+    const FVector& At)
+{
+    ULDAudioSubsystem* Audio = AudioOf(BodyContext);
+    if (!Audio) { return; }
+    // A plain hit of a cast plays the hit of its weight; outcome hits (parried, shield) keep their outcome sound, and an
+    // element's hit keeps its family cue.
     const bool bOutcome = (HitFlags & (LDObservation::Parried | LDObservation::ShieldBroken | LDObservation::ShieldAbsorbed)) != 0;
-    if (Ability != 0 && !bOutcome && Audio->PlaySkillHit(Ability, At, OtherGain * ((HitFlags & LDObservation::Critical) ? 1.25f : 1.f))) { return; }
+    const uint8 Hit = Look == ELDObservedHitLook::None || Look == ELDObservedHitLook::Magic ? VoiceOf(Cast).Hit : 0;
+    if (Hit != 0 && !bOutcome && Audio->PlaySkillHit(Hit, At, OtherGain * ((HitFlags & LDObservation::Critical) ? 1.25f : 1.f))) { return; }
     const ELDAudioCue Cue = (HitFlags & LDObservation::Parried) ? ELDAudioCue::SelfParry
         : (HitFlags & LDObservation::ShieldBroken) ? ELDAudioCue::SelfShieldBreak
         : (HitFlags & LDObservation::ShieldAbsorbed) ? ELDAudioCue::SelfShieldHit

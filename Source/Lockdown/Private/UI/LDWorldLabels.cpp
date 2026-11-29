@@ -535,29 +535,16 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     {
         for (const auto& Effect : Frame->Projectiles)
         {
-            const TCHAR* Id=Effect.Look==ELDObservedProjectileLook::SpeechCone ? TEXT("active_open_mic")
-                : Effect.Look==ELDObservedProjectileLook::BookShadow ? TEXT("active_calculus_drop")
-                : Effect.Look==ELDObservedProjectileLook::FlyerArmed || Effect.Look==ELDObservedProjectileLook::FlyerArming
-                    ? TEXT("active_flyer_trap") : nullptr;
-            if (!Id) { continue; }
-            const auto* Display=Content->FindDisplay(Id);
-            if (!Display) { continue; }
-            FVector Point=FVector(Effect.PositionCm)+FVector(0,0,35);
-            const bool Speech=Effect.Look==ELDObservedProjectileLook::SpeechCone;
-            if (Speech)
-            {
-                const double Angle=double(Effect.Heading)/65536.*2.*PI;
-                Point+=FVector(FMath::Cos(Angle),FMath::Sin(Angle),0)*Effect.RadiusCm*.5;
-                Point.Z+=70;
-            }
+            // A laid trap is named over its plate (its look alone reads as floor decoration); a landing's ring and a zone
+            // are their own warning.
+            if (Effect.Look!=ELDObservedProjectileLook::FlyerArmed && Effect.Look!=ELDObservedProjectileLook::FlyerArming) { continue; }
+            const FVector Point=FVector(Effect.PositionCm)+FVector(0,0,35);
             FVector2D Screen;
             if (!Projector.Project(Point,Screen)) { continue; }
             const float X=float(Screen.X)*ToLocalX;
             float Bottom=float(Screen.Y)*ToLocalY;
             if (Culled(X,Bottom)) { continue; }
-            Line(Speech ? Display->NameText.Right(2)+TEXT("！") : Display->NameText,
-                WorldLabelFont(TEXT("Bold"),Speech ? 20 : LDHUDStyle::TypeText,TextScale),
-                FLinearColor(1.f,.72f,.28f),X,Bottom);
+            Line(TEXT("陷阱"),WorldLabelFont(TEXT("Bold"),LDHUDStyle::TypeText,TextScale),FLinearColor(1.f,.72f,.28f),X,Bottom);
         }
     }
     TArray<FSlateRect> Placed;

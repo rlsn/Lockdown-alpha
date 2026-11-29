@@ -218,27 +218,19 @@ void ALDCharacter::Tick(float Delta)
     bShownPredicted=bPredicted;
     Body->SetElementStates(Statuses);
     if (const FLDProgressionView* Progression=PC->ReadOwnProgression(); Progression && Progression->bValid) { Body->SetLevel(Progression->Level); }
-    // The shown cast's own skill look (LDHitVfx::SkillLookOf): the authority's cue facts name the acting or released
-    // learned ability, so a release snapshot that already cleared the action slot keeps it.
-    uint8 CastAbility=0;
-    if (bCue && Selected.Cue==ELDObservedActionCue::Cast)
+    // The shown cast's public look, composed from the own build the way Combat publishes it to observers (LDCastLook): the
+    // authority's cue facts name the acting or released learned ability, so a release snapshot that already cleared the
+    // action slot keeps it.
+    FLDObservedCastView Cast;
+    if (bCue && Selected.Cue==ELDObservedActionCue::Cast && !Facts.CastDefinitionId.IsNone())
     {
-        const LDHitVfx::FSkillLook* Skill=LDHitVfx::SkillLookOf(Facts.CastDefinitionId);
-        // A crafted skill has no look of its own: it borrows one from its delivery and, aimed, its first installed element.
         TSharedPtr<const FLDDemoContentSnapshot> Content;
         FString ContentError;
-        if (!Skill && !Facts.CastDefinitionId.IsNone() && LDDemoEntry::LoadRuntimeContent(Content,ContentError) && Content.IsValid())
-        {
-            if (const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(&Content->Get(),Facts.CastDefinitionId))
-            {
-                const FLDProgressionView* Own=PC->ReadOwnProgression();
-                const uint8 Element=Own&&Own->bValid?LDHUD::SlotElement(&Content->Get(),Own,Facts.CastDefinitionId,ELDSkillBranch::None):0;
-                Skill=LDHitVfx::CraftedLookOf(Crafted->Target.Mode,static_cast<ELDDemoElement>(Element));
-            }
-        }
-        if (Skill) { CastAbility=Skill->Ability; }
+        const FLDProgressionView* Own=PC->ReadOwnProgression();
+        if (Own && Own->bValid && LDDemoEntry::LoadRuntimeContent(Content,ContentError) && Content.IsValid())
+        { Cast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId); }
     }
-    Body->SetCastAbility(CastAbility);
+    Body->SetCast(Cast);
     // The shown swing's combo step: the released basic's own, else the step the acting (or predicted) swing advances to
     // from the last released one (LDMomentum::NextComboStep, as the authority admits it).
     uint8 ComboStep=0;

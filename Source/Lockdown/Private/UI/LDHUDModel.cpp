@@ -3,6 +3,7 @@
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
 #include "Character/LDHumanoidVisualComponent.h"
+#include "Character/LDCastLook.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
 #include "Development/LDDemoCardText.h"
@@ -3022,18 +3023,29 @@ FString LDHUD::FCraftDescription::Body() const
 }
 FString LDHUD::CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,TConstArrayView<FName> Cards)
 {
+    // A named recipe (LDSkillCraft::MatchRecipe) names the whole combination.
+    if(!Cards.IsEmpty())
+    {
+        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content.Recipes,Delivery.Target.Mode,Cards))
+        {return ContentName(&Content,Recipe->Id);}
+    }
     const FString Base=DeliveryName(Delivery.Target.Mode);
     const FString Head=Base.IsEmpty()?ContentName(&Content,Delivery.Id):Base;
-    const FLDDemoCardDefinition* Main=nullptr;
-    int32 MainCopies=0;
-    for(const FName Card:Cards)
-    {
-        const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Card);
-        if(!Definition||Definition->Form!=ELDCardForm::Build||Definition==Main){continue;}
-        int32 Copies=0;for(const FName Each:Cards){Copies+=Each==Card?1:0;}
-        if(Copies>MainCopies||(Copies==MainCopies&&Main&&Definition->NativeId<Main->NativeId)){Main=Definition;MainCopies=Copies;}
-    }
+    TArray<const FLDDemoCardDefinition*> Definitions;
+    for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
+    const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Definitions);
     return Main?Head+TEXT("·")+ContentName(&Content,Main->Id):Head;
+}
+FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId)
+{
+    const FLDDemoAbilityDefinition* Crafted=CraftedAbility(&Content,DefinitionId);
+    if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
+    const TArray<FName> Cards=InstalledBuildCards(Progression,DefinitionId,&Content);
+    const FCraftTerms Terms=CraftTerms(Content,*Crafted,Progression.Level,Cards);
+    if(!Terms.bValid){return FLDObservedCastView();}
+    TArray<const FLDDemoCardDefinition*> Definitions;
+    for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
+    return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions);
 }
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards)

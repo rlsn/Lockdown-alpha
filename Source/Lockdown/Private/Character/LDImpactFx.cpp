@@ -1042,7 +1042,7 @@ LDSliceVfx::FLook ULDImpactFxSubsystem::SliceLook(ESliceTuning Kind, bool bOwn, 
 }
 
 void ULDImpactFxSubsystem::NoteStrike(const ULDHumanoidVisualComponent& Source, LDSliceVfx::EStrike Strike, const FVector& From, const FVector& Dir, bool bOwn,
-    uint8 Ability)
+    const FLDObservedCastView& Cast)
 {
     if (!GetWorld() || Strike == LDSliceVfx::EStrike::None || From.ContainsNaN() || Dir.ContainsNaN()) { return; }
     const double Now = GetWorld()->GetTimeSeconds();
@@ -1055,7 +1055,7 @@ void ULDImpactFxSubsystem::NoteStrike(const ULDHumanoidVisualComponent& Source, 
     Added.Dir = FVector(Dir.X, Dir.Y, 0.).GetSafeNormal();
     Added.At = Now;
     Added.bOwn = bOwn;
-    Added.Ability = Ability;
+    Added.Cast = Cast;
 }
 
 ULDImpactFxSubsystem::FStrikeMatch ULDImpactFxSubsystem::MatchHit(const ULDHumanoidVisualComponent& Victim, const FVector& Chest,
@@ -1075,7 +1075,7 @@ ULDImpactFxSubsystem::FStrikeMatch ULDImpactFxSubsystem::MatchHit(const ULDHuman
             : Look == ELDObservedHitLook::Electric ? Strike.Strike == EStrike::Zap
             : Look == ELDObservedHitLook::Magic || Look == ELDObservedHitLook::Fire ? Strike.Strike == EStrike::Skill
             : Look == ELDObservedHitLook::None && (Strike.Strike == EStrike::Basic || Strike.Strike == EStrike::Finisher
-                || (Strike.Strike == EStrike::Skill && IsPhysicalSkill(Strike.Ability)));
+                || (Strike.Strike == EStrike::Skill && Strike.Cast.Tier != 0));
         if (!bFits) { continue; }
         const double Gap = HitAt - Strike.At;
         // A chain's later links land one interval after another (chain_bounce.interval) from the last body struck.
@@ -1096,7 +1096,7 @@ ULDImpactFxSubsystem::FStrikeMatch ULDImpactFxSubsystem::MatchHit(const ULDHuman
     Out.Strike = Strike.Strike;
     Out.bOwn = Strike.bOwn;
     Out.bChained = Strike.Strike == EStrike::Zap && Strike.Hits > 0;
-    Out.Ability = Strike.Ability;
+    Out.Cast = Strike.Cast;
     Out.From = Strike.Strike == EStrike::Zap ? Strike.Last : Strike.From;
     const FVector Toward = FVector(Chest.X - Out.From.X, Chest.Y - Out.From.Y, 0.);
     Out.Dir = Toward.SizeSquared() > 1.f ? Toward.GetSafeNormal() : Strike.Dir;
@@ -1396,130 +1396,6 @@ UNiagaraComponent* ULDImpactFxSubsystem::PlayPack(LDSliceVfx::EPack Pack, const 
     Effect->Activate(true);
     for (const TCHAR* Muted : LDSliceVfx::PackMutedEmitters(Pack)) { Effect->SetEmitterEnable(Muted, false); }
     return Effect;
-}
-
-bool ULDImpactFxSubsystem::SkillReach(uint8 Ability, float& OutRangeCm, float& OutHalfWidthCm)
-{
-    OutRangeCm = OutHalfWidthCm = 0.f;
-    LoadContent();
-    if (!Content) { return false; }
-    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? float(double(Value.Numerator) / double(Value.Denominator)) : 0.f; };
-    for (const FLDDemoAbilityDefinition& Definition : Content->Get().Abilities)
-    {
-        if (Definition.NativeId != Ability) { continue; }
-        // The level-1 target: a viewer never knows another contender's rank, so every body shows the approved base reach.
-        OutRangeCm = Cm(Definition.Target.RangeCm);
-        OutHalfWidthCm = Cm(Definition.Target.LineHalfWidthCm);
-        return OutRangeCm > 0.f;
-    }
-    return false;
-}
-
-float ULDImpactFxSubsystem::SkillDashCm(uint8 Ability)
-{
-    LoadContent();
-    if (!Content || Ability == 0) { return 0.f; }
-    for (const FLDDemoAbilityDefinition& Definition : Content->Get().Abilities)
-    {
-        if (Definition.NativeId != Ability) { continue; }
-        for (const FLDDemoEffectDefinition& Effect : Definition.Values.Effects)
-        {
-            if (Effect.Opcode == uint16(ELDDemoEffectOp::Dash) && Effect.DistanceCm.Denominator > 0) { return float(double(Effect.DistanceCm.Numerator) / double(Effect.DistanceCm.Denominator)); }
-        }
-    }
-    return 0.f;
-}
-
-bool ULDImpactFxSubsystem::IsElementalSkill(uint8 Ability)
-{
-    LoadContent();
-    if (!Content || Ability == 0) { return false; }
-    const FLDDemoAbilityDefinition* Definition = Content->Get().Abilities.FindByPredicate([Ability](const FLDDemoAbilityDefinition& Row) { return Row.NativeId == Ability; });
-    return Definition && Definition->Element != ELDDemoSkillElement::None;
-}
-
-bool ULDImpactFxSubsystem::IsSelfSkill(uint8 Ability)
-{
-    LoadContent();
-    if (!Content || Ability == 0) { return false; }
-    const FLDDemoAbilityDefinition* Definition = Content->Get().Abilities.FindByPredicate([Ability](const FLDDemoAbilityDefinition& Row) { return Row.NativeId == Ability; });
-    return Definition && Definition->Target.Mode == ELDDemoTargetMode::Self;
-}
-
-bool ULDImpactFxSubsystem::IsPhysicalSkill(uint8 Ability)
-{
-    LoadContent();
-    if (!Content || Ability == 0) { return false; }
-    for (const FLDDemoAbilityDefinition& Definition : Content->Get().Abilities)
-    {
-        if (Definition.NativeId != Ability) { continue; }
-        // Its own damage is physical (a physical hit is observed with no look).
-        return Definition.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
-            { return Effect.Opcode == uint16(ELDDemoEffectOp::Damage) && Effect.DamageType == ELDDemoDamageType::Physical; });
-    }
-    return false;
-}
-
-float ULDImpactFxSubsystem::SkillConeDegrees(uint8 Ability)
-{
-    LoadContent();
-    if (!Content) { return 0.f; }
-    for (const FLDDemoAbilityDefinition& Definition : Content->Get().Abilities)
-    {
-        const FLDDemoRational& Angle = Definition.Target.AngleDegrees;
-        if (Definition.NativeId == Ability && Angle.Denominator > 0) { return float(double(Angle.Numerator) / double(Angle.Denominator)); }
-    }
-    return 0.f;
-}
-
-float ULDImpactFxSubsystem::SkillEffectRadius(uint8 Ability, uint16 Opcode)
-{
-    LoadContent();
-    if (!Content) { return 0.f; }
-    for (const FLDDemoAbilityDefinition& Definition : Content->Get().Abilities)
-    {
-        if (Definition.NativeId != Ability) { continue; }
-        for (const FLDDemoEffectDefinition& Effect : Definition.Values.Effects)
-        {
-            if (Effect.Opcode == Opcode && Effect.RadiusCm.Denominator > 0) { return float(double(Effect.RadiusCm.Numerator) / double(Effect.RadiusCm.Denominator)); }
-        }
-    }
-    return 0.f;
-}
-
-float ULDImpactFxSubsystem::SkillSelfRadius(uint8 Ability)
-{
-    LoadContent();
-    if (!Content) { return 0.f; }
-    for (const FLDDemoAbilityDefinition& Definition : Content->Get().Abilities)
-    {
-        if (Definition.NativeId != Ability) { continue; }
-        for (const FLDDemoEffectDefinition& Effect : Definition.Values.Effects)
-        {
-            const ELDDemoEffectOp Op = static_cast<ELDDemoEffectOp>(Effect.Opcode);
-            if ((Op == ELDDemoEffectOp::ParryStance || Op == ELDDemoEffectOp::Taunt || Op == ELDDemoEffectOp::SelfArea || Op == ELDDemoEffectOp::Brace)
-                && Effect.RadiusCm.Denominator > 0) { return float(double(Effect.RadiusCm.Numerator) / double(Effect.RadiusCm.Denominator)); }
-        }
-    }
-    return 0.f;
-}
-
-float ULDImpactFxSubsystem::SkillHoldSeconds(uint8 Ability)
-{
-    LoadContent();
-    if (!Content) { return 0.f; }
-    int64 Longest = 0;
-    for (const FLDDemoAbilityDefinition& Definition : Content->Get().Abilities)
-    {
-        if (Definition.NativeId != Ability) { continue; }
-        for (const FLDDemoEffectDefinition& Effect : Definition.Values.Effects)
-        {
-            const ELDDemoEffectOp Op = static_cast<ELDDemoEffectOp>(Effect.Opcode);
-            if (Op == ELDDemoEffectOp::ParryStance || Op == ELDDemoEffectOp::TimedStatBonus || Op == ELDDemoEffectOp::FrenzyWaves || Op == ELDDemoEffectOp::Brace)
-            { Longest = FMath::Max(Longest, Effect.DurationMs); }
-        }
-    }
-    return float(double(Longest) / 1000.);
 }
 
 float ULDImpactFxSubsystem::ReactionRadiusCm(uint8 Reaction)

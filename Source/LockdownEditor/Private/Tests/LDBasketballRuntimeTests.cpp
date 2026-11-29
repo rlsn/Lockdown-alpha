@@ -1,3 +1,4 @@
+#include "Development/LDDemoContentDefinitions.h"
 #include "Character/LDBasketballAnimInstance.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Art/LDArtCatalog.h"
@@ -113,7 +114,7 @@ bool FLDBasketballRuntimeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The production cue/Animate bridge preserves the runtime graph and activates the one-hand attack"),
         Mesh->GetAnimInstance()==Animation&&Animation->UsesUpperBody()&&Animation->CurrentAction()
         &&(Animation->CurrentAction()->GetName()==TEXT("Hooper_Attack")||Animation->CurrentAction()->GetName().Contains(TEXT("Wraparound_Pass"))));
-    Visual->SetCue(2,.2f,.3f,false,true);Visual->SetCastAbility(1);Visual->Animate(FVector(500,0,0),.016f);Evaluate();
+    Visual->SetCue(2,.2f,.3f,false,true);{FLDObservedCastView Line;Line.Delivery=uint8(ELDDemoTargetMode::DirectionLine)+1;Visual->SetCast(Line);}Visual->Animate(FVector(500,0,0),.016f);Evaluate();
     TestTrue(TEXT("The production skill cue reaches the moving basketball shot"),Animation->CurrentAction()
         &&Animation->CurrentAction()->GetName().Contains(TEXT("Pull_Up_Jump_Shot")));
     Visual->PlayFall();Visual->Animate(FVector::ZeroVector,.016f);Evaluate();

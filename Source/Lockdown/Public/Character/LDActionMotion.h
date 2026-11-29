@@ -12,15 +12,15 @@ namespace LDActionMotion
         Jab,
         Cross,
         Finisher,
-        // Skills by what they do: a one-hand throw (projectiles, targeted strikes), a two-hand set shot (areas, voice,
-        // fields), a full-body heavy slam (impacts and charges), a guarded ready stance (self buffs and stances).
+        // Skills by their delivery: a one-hand throw (a flight, a targeted strike), a two-hand set shot (a cone or a line),
+        // a full-body heavy slam (a ground landing), a guarded ready stance (a self cast).
         OneHandThrow,
         TwoHandShot,
         HeavySlam,
         Ready,
     };
-    // ComboStep 1..3 for a basic attack (0 = not a basic); Ability is the cast's ELDDemoAbilityId (0 = none).
-    LOCKDOWN_API EFamily FamilyOf(bool bAttack, uint8 ComboStep, uint8 Ability);
+    // ComboStep 1..3 for a basic attack (0 = not a basic); Delivery is the cast's FLDObservedCastView::Delivery (0 = none).
+    LOCKDOWN_API EFamily FamilyOf(bool bAttack, uint8 ComboStep, uint8 Delivery);
     LOCKDOWN_API const TCHAR* FamilyName(EFamily Family);
 
     // How much of the body a family drives over the locomotion: 0..1 for the full body, the upper body and the arms.
@@ -45,10 +45,11 @@ namespace LDActionMotion
     };
     constexpr float SettleSeconds = .25f;
     LOCKDOWN_API FShape ShapeOf(EFamily Family, float AgeSeconds, float ImpactSeconds);
-    // A skill with a motion of its own (clips retargeted onto the hooper by Scripts/ImportSkillAnimations.py): a QN_ clip
+    // A delivery with a motion of its own (clips retargeted onto the hooper by Scripts/ImportSkillAnimations.py): a QN_ clip
     // (Quaternius CC0, tracked) or an MX_ clip (Mixamo, local-only: a build without it keeps the family motion), its start, the strike frame the release is
     // warped onto (as for the family clips) and its end in seconds, and the striking hand. It plays on the whole body and
-    // the ball is hidden while it plays (the clip carries no ball). Null for a skill that keeps its family motion.
-    struct FOwnMotion { uint8 Ability; const TCHAR* Clip; float Start, Release, End; bool bLeftHand; };
-    LOCKDOWN_API const FOwnMotion* OwnMotionOf(uint8 Ability);
+    // the ball is hidden while it plays (the clip carries no ball). Null for a delivery that keeps its family motion (a
+    // ground landing). Delivery as in FamilyOf.
+    struct FOwnMotion { uint8 Delivery; const TCHAR* Clip; float Start, Release, End; bool bLeftHand; };
+    LOCKDOWN_API const FOwnMotion* OwnMotionOf(uint8 Delivery);
 }

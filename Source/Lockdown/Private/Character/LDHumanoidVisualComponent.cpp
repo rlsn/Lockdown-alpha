@@ -1,6 +1,7 @@
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Audio/LDAudioFeel.h"
 #include "Character/LDActionMotion.h"
+#include "Character/LDCastLook.h"
 #include "Components/AudioComponent.h"
 #include "Core/LDLog.h"
 #include "Animation/AnimSequence.h"
@@ -17,7 +18,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Development/LDDemoContentIds.h"
+#include "Development/LDDemoContentDefinitions.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -206,22 +207,12 @@ bool ULDHumanoidVisualComponent::CanShowImpact() const
         && Mesh && Mesh->IsVisible() && !Mesh->bHiddenInGame;
 }
 
-namespace LDHumanoidVisualSlice
-{
-    // The skills with a designed presentation (LDSliceVfx); every other cast keeps its charge and release burst.
-    bool IsSliceCast(uint8 Ability)
-    {
-        // Every skill's windup and release now go through the designed slice path (its own effect or a family windup).
-        return Ability != 0;
-    }
-}
-
 void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
 {
     UWorld* World = GetWorld();
     ULDImpactFxSubsystem* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
     const bool bAttack = Action == LDBodyMotion::EAction::Attack;
-    const bool bSkill = Action == LDBodyMotion::EAction::Cast && LDHumanoidVisualSlice::IsSliceCast(CastAbility);
+    const bool bSkill = Action == LDBodyMotion::EAction::Cast && LDCastLook::IsCast(Cast);
     if (!Impacts || !Art || !FApp::CanEverRender() || !CanShowImpact() || EffectScale <= 0.f || (!bAttack && !bSkill))
     {
         // A withdrawn, cancelled or ended windup takes its telegraph with it.
@@ -247,63 +238,44 @@ void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
                 Impacts->SwingTell(*this, Step, Feet, Facing, ActionImpactSeconds, Look, Age);
                 bTelegraphShown = true;
             }
-            else if (CastAbility == uint8(ELDDemoAbilityId::ActiveHoseDown))
-            {
-                // The band it will soak, at the approved reach and width (danger information: never scaled by tuning).
-                float Range = 0.f, HalfWidth = 0.f;
-                const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
-                if (Impacts->SkillReach(CastAbility, Range, HalfWidth) && !Ahead.IsNearlyZero())
-                {
-                    const FVector Floor = Impacts->FloorUnder(Feet);
-                    bTelegraphShown |= Impacts->Play(LDSliceVfx::ESystem::HoseTell, *this, Floor, Floor + Ahead * Range,
-                        LDSliceVfx::ElementInk(uint8(ELDCombatElement::Water)), HalfWidth, ActionImpactSeconds, Look, Age, true) != nullptr;
-                }
-            }
-            else if (CastAbility == uint8(ELDDemoAbilityId::ActiveColaShake))
-            {
-                // The cone it will blast, at the approved reach and angle.
-                float Range = 0.f, HalfWidth = 0.f;
-                const float Degrees = Impacts->SkillConeDegrees(CastAbility);
-                const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
-                if (Impacts->SkillReach(CastAbility, Range, HalfWidth) && Degrees > 0.f && !Ahead.IsNearlyZero())
-                {
-                    const FVector Floor = Impacts->FloorUnder(Feet);
-                    bTelegraphShown |= Impacts->Play(LDSliceVfx::ESystem::ColaTell, *this, Floor, Floor + Ahead * Range,
-                        LDSliceVfx::ElementInk(uint8(ELDCombatElement::Chill)), .5f * Degrees, ActionImpactSeconds, Look, Age, true) != nullptr;
-                }
-            }
-            else if (CastAbility == uint8(ELDDemoAbilityId::ActiveSeethe))
-            {
-                // Its self area at the approved radius, heat gathering at the feet.
-                const float Radius = Impacts->SkillEffectRadius(CastAbility, uint16(ELDDemoEffectOp::SelfArea));
-                const FVector Floor = Impacts->FloorUnder(Feet);
-                bTelegraphShown |= Radius > 0.f && Impacts->Play(LDSliceVfx::ESystem::SeetheTell, *this, Floor, Floor,
-                    LDSliceVfx::ElementInk(uint8(ELDCombatElement::Fire)), Radius, ActionImpactSeconds, Look, Age, true) != nullptr;
-            }
-            else if (Mesh && CastAbility != uint8(ELDDemoAbilityId::ActiveZap))
-            {
-                // A skill without a windup of its own: its family's (a self-centred one at the feet, a directed one at the hand
-                // pointing along the facing), in the element's ink or, for a skill without an element, the strike's.
-                const LDHitVfx::FSkillLook* Skill = LDHitVfx::SkillLookOf(CastAbility);
-                const FLinearColor Tint = Skill && Impacts->IsElementalSkill(CastAbility) ? Skill->Tint : LDSliceVfx::StrikeTint(Look);
-                const FVector Floor = Impacts->FloorUnder(Feet);
-                const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
-                bTelegraphShown |= (Impacts->IsSelfSkill(CastAbility)
-                    ? Impacts->Play(LDSliceVfx::ESystem::CastBrace, *this, Floor, Floor, Tint, 95.f, ActionImpactSeconds, Look, Age, true)
-                    : Impacts->Play(LDSliceVfx::ESystem::CastAim, *this, Mesh->GetSocketLocation(Art->HandBone), Floor + Ahead * 40.f, Tint, 40.f,
-                        ActionImpactSeconds, Look, Age, true)) != nullptr;
-            }
             else if (Mesh)
             {
-                // A unit-targeted chain: its target is never public, so only the casting hand charges.
-                bTelegraphShown |= Impacts->Play(LDSliceVfx::ESystem::ZapCharge, *this, Mesh->GetSocketLocation(Art->HandBone), Mesh->GetSocketLocation(Art->HandBone),
-                    LDSliceVfx::ElementInk(uint8(ELDCombatElement::Shock)), 40.f * Look.Size, ActionImpactSeconds, Look, Age, true) != nullptr;
+                // A cast's windup by its delivery, at its composed reach (danger information: never scaled by tuning), in its
+                // main element's ink or, without one, the strike's: a flight's band to its range (a thin flight still shows
+                // a band), a self area's ring at its radius (a brace at the feet without one), an electric strike's charge at
+                // the hand, any other aimed cast's aim along the facing (a targeted cast's target is never public; Combat
+                // shows a landing itself). An accent element rings the feet in its own ink.
+                const LDHitVfx::FSkillLook Skill = LDHitVfx::CastLookOf(Cast);
+                const FLinearColor Tint = Skill.bElement ? Skill.Tint : LDSliceVfx::StrikeTint(Look);
+                const FVector Floor = Impacts->FloorUnder(Feet);
+                const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
+                const FVector Hand = Mesh->GetSocketLocation(Art->HandBone);
+                const ELDDemoTargetMode Mode = LDCastLook::Delivery(Cast);
+                const float Reach = float(Cast.ReachCm);
+                const bool bLine = Mode == ELDDemoTargetMode::DirectionProjectile || Mode == ELDDemoTargetMode::DirectionLine;
+                const UNiagaraComponent* Tell = bLine && Reach > 0.f && !Ahead.IsNearlyZero()
+                    ? Impacts->Play(LDSliceVfx::ESystem::HoseTell, *this, Floor, Floor + Ahead * Reach, Tint, FMath::Max(float(Cast.WidthCm), 30.f),
+                        ActionImpactSeconds, Look, Age, true)
+                    : Mode == ELDDemoTargetMode::Self
+                        ? Impacts->Play(Reach > 0.f ? LDSliceVfx::ESystem::SeetheTell : LDSliceVfx::ESystem::CastBrace, *this, Floor, Floor, Tint,
+                            Reach > 0.f ? Reach : 95.f, ActionImpactSeconds, Look, Age, true)
+                    : Mode == ELDDemoTargetMode::Unit && LDCastLook::MainElement(Cast.Elements) == ELDDemoElement::Electric
+                        ? Impacts->Play(LDSliceVfx::ESystem::ZapCharge, *this, Hand, Hand, Tint, 40.f * Look.Size, ActionImpactSeconds, Look, Age, true)
+                    : Impacts->Play(LDSliceVfx::ESystem::CastAim, *this, Hand, Floor + Ahead * 40.f, Tint, 40.f, ActionImpactSeconds, Look, Age, true);
+                bTelegraphShown |= Tell != nullptr;
+                if (Skill.Accent.A > 0.f)
+                {
+                    bTelegraphShown |= Impacts->Play(LDSliceVfx::ESystem::CastBrace, *this, Floor, Floor, Skill.Accent, 70.f, ActionImpactSeconds,
+                        Look, Age, true) != nullptr;
+                }
             }
         }
     }
-    // C-09 commit tell (minimal, until the visual team's own): a committing windup adds a wide hot ring at the feet over
-    // its usual telegraph, from when the tell is first seen to its release.
-    if (bCommitTell && CommitTellOnset != ActionOnset && Age < ActionImpactSeconds)
+    // C-09 commit tell (minimal, until the visual team's own): a committing windup, and the windup of a heavy cast (it stuns,
+    // knocks back or pulls), adds a wide hot ring at the feet over its usual telegraph, from when the tell is first seen to
+    // its release.
+    const bool bHeavyCast = bSkill && LDCastLook::TierOf(Cast) == LDCastLook::ETier::Heavy;
+    if ((bCommitTell || bHeavyCast) && CommitTellOnset != ActionOnset && Age < ActionImpactSeconds)
     {
         CommitTellOnset = ActionOnset;
         const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Telegraph, bOwnBody, bOwnBody);
@@ -429,7 +401,6 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         GuardEffects[Index] = Impacts->ShowLoop(*Pivot, GuardEffects[Index], Guards[Index], Feet, Head, FLinearColor::White, .17f * HeightCm,
             Guard, 1.e4f, bOwnBody);
     }
-    if (bFalling) { AuraUntil = BraceEndsAt = -1; }
     // A level gained: one second of the level-up on the body, following it.
     if (bLevelUp) { bLevelUp = false; LevelUntil = bShow ? Clock + 1. : -1.; }
     if (bShow && Clock < LevelUntil)
@@ -442,35 +413,6 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         if (IsValid(LevelEffect)) { LevelEffect->DestroyComponent(); }
         LevelEffect = nullptr;
     }
-    if (bShow && AuraSystem != 0 && Clock < AuraUntil)
-    {
-        const float Ease = float(FMath::Clamp((AuraUntil - Clock) / .3, 0., 1.) * FMath::Clamp((Clock - AuraFrom) / .15, 0., 1.));
-        AuraEffect = Impacts->ShowLoop(*Pivot, AuraEffect, LDSliceVfx::ESystem(AuraSystem), Feet, Head, FLinearColor::White, .17f * HeightCm,
-            Guard * Ease, 1.e4f, bOwnBody);
-    }
-    else
-    {
-        if (IsValid(AuraEffect)) { AuraEffect->DestroyComponent(); }
-        AuraEffect = nullptr;
-        if (Clock >= AuraUntil) { AuraSystem = 0; }
-    }
-    // The brace ending at its expected time (not a death, which falls) shoves back over its radius.
-    if (bBracedShown && !GuardOn[1] && BraceEndsAt > 0. && FMath::Abs(Clock - BraceEndsAt) < .4 && bShow)
-    {
-        const float Radius = Impacts->SkillSelfRadius(uint8(ELDDemoAbilityId::ActiveBrace));
-        const FVector Forward = GetOwner() ? GetOwner()->GetActorForwardVector() : FVector::ForwardVector;
-        const FVector Ahead = FVector(Forward.X, Forward.Y, 0.).GetSafeNormal();
-        const FVector Chest = Space.TransformPosition(FVector(0, 0, .55f * HeightCm - HalfHeight));
-        if (Radius > 0.f && !Ahead.IsNearlyZero())
-        {
-            const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, bOwnBody, bOwnBody);
-            Impacts->Play(LDSliceVfx::ESystem::BraceBurst, *this, Chest, Chest + Ahead * Radius, FLinearColor::White, 70.f * Look.Size,
-                1.1f * Look.Seconds, Look, 0.f);
-            Impacts->PlayPack(LDSliceVfx::EPack::DustRing, Impacts->FloorUnder(Feet) + FVector(0, 0, 4.f), .6f * Look.Size);
-        }
-        BraceEndsAt = -1;
-    }
-    bBracedShown = GuardOn[1];
 }
 
 void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
@@ -479,90 +421,43 @@ void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
     // dash at the chest).
     if (Action != LDBodyMotion::EAction::Cast || !Art || ReleasedOnset == ActionOnset || ShownAge() < ActionImpactSeconds) { return; }
     ReleasedOnset = ActionOnset;
-    const LDHitVfx::FSkillLook* Skill = LDHitVfx::SkillLookOf(CastAbility);
     UWorld* World = GetWorld();
     ULDImpactFxSubsystem* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
-    if (!Impacts || !CanShowImpact() || !Skill) { return; }
-    const bool bBody = Skill->Release == LDHitVfx::EBurst::Aura || Skill->Release == LDHitVfx::EBurst::Dash;
+    if (!Impacts || !CanShowImpact() || !LDCastLook::IsCast(Cast)) { return; }
+    const LDHitVfx::FSkillLook Skill = LDHitVfx::CastLookOf(Cast);
+    const bool bBody = Skill.Release == LDHitVfx::EBurst::Aura || Skill.Release == LDHitVfx::EBurst::Dash;
     const FVector At = bBody ? Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, .45f * HeightCm - HalfHeight))
         : Mesh->GetSocketLocation(Art->HandBone);
     const FVector Facing = GetOwner() ? GetOwner()->GetActorForwardVector() : FVector::ForwardVector;
+    const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
     const float Late = FMath::Max(ShownAge() - ActionImpactSeconds, 0.f);
     const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, bOwnBody, bOwnBody);
-    if (CastAbility == uint8(ELDDemoAbilityId::ActiveHoseDown))
+    const FLinearColor Tint = Skill.bElement ? Skill.Tint : LDSliceVfx::StrikeTint(Look);
+    const ELDDemoTargetMode Mode = LDCastLook::Delivery(Cast);
+    const ELDDemoElement Main = LDCastLook::MainElement(Cast.Elements);
+    const float Reach = float(Cast.ReachCm);
+    // Its hits take the main element's attachment: a water cast's splash, an electric cast's arc, any other a skill hit.
+    const LDSliceVfx::EStrike Strike = Main == ELDDemoElement::Water ? LDSliceVfx::EStrike::Hose
+        : Main == ELDDemoElement::Electric ? LDSliceVfx::EStrike::Zap : LDSliceVfx::EStrike::Skill;
+    if (Mode == ELDDemoTargetMode::Self && Reach > 0.f)
     {
-        // Release: the stream over the approved band from the hand along the cast direction; its hits splash.
-        float Range = 0.f, HalfWidth = 0.f;
-        const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
-        if (Impacts->SkillReach(CastAbility, Range, HalfWidth) && !Ahead.IsNearlyZero())
-        {
-            const FVector Floor = Impacts->FloorUnder(Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, -HalfHeight)));
-            Impacts->Play(LDSliceVfx::ESystem::HoseJet, *this, Floor, Floor + Ahead * Range, LDSliceVfx::ElementInk(uint8(ELDCombatElement::Water)),
-                HalfWidth, 1.4f * Look.Seconds, Look, Late);
-        }
-        Impacts->NoteStrike(*this, LDSliceVfx::EStrike::Hose, At, Facing, bOwnBody, CastAbility);
-    }
-    else if (CastAbility == uint8(ELDDemoAbilityId::ActiveColaShake))
-    {
-        // Release: the icy fizz blast over the approved cone and its frosted floor.
-        float Range = 0.f, HalfWidth = 0.f;
-        const float Degrees = Impacts->SkillConeDegrees(CastAbility);
-        const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
-        if (Impacts->SkillReach(CastAbility, Range, HalfWidth) && Degrees > 0.f && !Ahead.IsNearlyZero())
-        {
-            const FVector Floor = Impacts->FloorUnder(Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, -HalfHeight)));
-            Impacts->Play(LDSliceVfx::ESystem::ColaBlast, *this, Floor, Floor + Ahead * Range, LDSliceVfx::ElementInk(uint8(ELDCombatElement::Chill)),
-                .5f * Degrees, 1.5f * Look.Seconds, Look, Late);
-        }
-        Impacts->NoteStrike(*this, LDSliceVfx::EStrike::Skill, At, Facing, bOwnBody, CastAbility);
-    }
-    else if (CastAbility == uint8(ELDDemoAbilityId::ActiveSeethe))
-    {
-        // Release: the flame wall out to the approved radius and the scorched floor; its hits burn.
-        const float Radius = Impacts->SkillEffectRadius(CastAbility, uint16(ELDDemoEffectOp::SelfArea));
+        // A self area: the burst out to its radius and its marked floor, in its ink.
         const FVector Floor = Impacts->FloorUnder(Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, -HalfHeight)));
-        if (Radius > 0.f)
-        {
-            Impacts->Play(LDSliceVfx::ESystem::SeetheBurst, *this, Floor, Floor, LDSliceVfx::ElementInk(uint8(ELDCombatElement::Fire)), Radius,
-                1.8f * Look.Seconds, Look, Late);
-        }
-        Impacts->NoteStrike(*this, LDSliceVfx::EStrike::Skill, At, Facing, bOwnBody, CastAbility);
+        Impacts->Play(LDSliceVfx::ESystem::SeetheBurst, *this, Floor, Floor, Tint, Reach, 1.8f * Look.Seconds, Look, Late);
     }
-    else if (CastAbility == uint8(ELDDemoAbilityId::ActiveZap))
+    else if (Mode == ELDDemoTargetMode::Unit && Main == ELDDemoElement::Electric)
     {
-        // Release: the spark at the hand; each hit of the chain draws its arc from here or the previous body struck.
+        // An electric strike: the spark at the hand; each hit it lands draws its arc from here or the previous body struck.
         Impacts->Slice(this, LDSliceVfx::ZapRelease(At, Look), Late);
-        Impacts->NoteStrike(*this, LDSliceVfx::EStrike::Zap, At, Facing, bOwnBody, CastAbility);
     }
-    else
+    else if (const LDSliceVfx::FSkillSystems Systems = LDSliceVfx::SkillSystemsOf(Cast); Systems.Release != LDSliceVfx::ESystem::Count && !Ahead.IsNearlyZero())
     {
-        // The skill's own release where it has one (reaching out along the facing to its approved range); the old
-        // particle-kit burst over the caster is retired.
-        const LDSliceVfx::FSkillSystems Systems = LDSliceVfx::SkillSystemsOf(CastAbility);
-        const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
-        if (Systems.Release != LDSliceVfx::ESystem::Count && !Ahead.IsNearlyZero())
-        {
-            float Range = 0.f, HalfWidth = 0.f;
-            if (!Impacts->SkillReach(CastAbility, Range, HalfWidth)) { Range = Impacts->SkillDashCm(CastAbility); }
-            if (Range <= 0.f) { Range = Impacts->SkillSelfRadius(CastAbility); }
-            if (Range <= 0.f) { Range = 200.f; }
-            // A self skill's hold: active_unplug's release is its parry stance for that long; an aura is worn that long;
-            // active_brace's shove is due when it runs out.
-            const float Hold = Impacts->SkillHoldSeconds(CastAbility);
-            const bool bStance = CastAbility == uint8(ELDDemoAbilityId::ActiveUnplug) && Hold > 0.f;
-            const FVector Chest = Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, .55f * HeightCm - HalfHeight));
-            Impacts->Play(Systems.Release, *this, Chest, Chest + Ahead * Range, LDSliceVfx::StrikeTint(Look), 70.f * Look.Size,
-                bStance ? Hold : .9f * Look.Seconds, Look, Late);
-            if (Systems.Aura != LDSliceVfx::ESystem::Count && Hold > 0.f)
-            {
-                AuraSystem = uint8(Systems.Aura);
-                AuraFrom = Clock - Late;
-                AuraUntil = AuraFrom + Hold;
-            }
-            if (CastAbility == uint8(ELDDemoAbilityId::ActiveBrace) && Hold > 0.f) { BraceEndsAt = Clock - Late + Hold; }
-        }
-        Impacts->NoteStrike(*this, LDSliceVfx::EStrike::Skill, At, Facing, bOwnBody, CastAbility);
+        // The delivery's own release reaching out along the facing to its composed reach (a flight and a landing are their
+        // carriers, drawn from Combat's observed effects).
+        const FVector Chest = Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, .55f * HeightCm - HalfHeight));
+        Impacts->Play(Systems.Release, *this, Chest, Chest + Ahead * (Reach > 0.f ? Reach : 200.f), Tint, 70.f * Look.Size, .9f * Look.Seconds, Look, Late);
     }
+    Impacts->NoteStrike(*this, Strike, At, Facing, bOwnBody, Cast);
 }
 
 void ULDHumanoidVisualComponent::UpdateSound()
@@ -598,7 +493,7 @@ void ULDHumanoidVisualComponent::UpdateSound()
         ReleaseSoundOnset = ActionOnset;
         if (ChargeSound.IsValid()) { LDAudioFeel::CutCharge(ChargeSound.Get()); }
         ChargeSound = nullptr;
-        if (bAudible && Age - ActionImpactSeconds < .2f) { LDAudioFeel::Release(*this, bOwnBody, CastAbility, At); }
+        if (bAudible && Age - ActionImpactSeconds < .2f) { LDAudioFeel::Release(*this, bOwnBody, Cast, At); }
     }
 }
 
@@ -616,8 +511,7 @@ void ULDHumanoidVisualComponent::UpdateDash(const FVector& Velocity, bool bFalli
     UWorld* World = GetWorld();
     ULDImpactFxSubsystem* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
     if (!Impacts) { return; }
-    const LDHitVfx::FSkillLook* Skill = LDHitVfx::SkillLookOf(CastAbility);
-    const FLinearColor Tint = Skill ? Skill->Tint : FLinearColor(.48f, .90f, 1.f);
+    const FLinearColor Tint = LDHitVfx::CastLookOf(Cast).Tint;
     // The wake: dust off the floor and air streaks behind the body, along the way it runs.
     const FVector Floor = Impacts->FloorUnder(Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, -HalfHeight))) + FVector(0, 0, 10.f);
     DashTrail = Impacts->ShowLoop(*Pivot, DashTrail, LDSliceVfx::ESystem::DashWake, Floor, Floor + Velocity.GetSafeNormal2D() * 100., FLinearColor::White, 30.f,
@@ -1035,12 +929,12 @@ bool ULDHumanoidVisualComponent::ShowSkillHit(const FPendingImpact& Impact, cons
     if (!Impacts || EffectScale <= 0.f) { return false; }
     const float Age = float(Clock - Impact.Onset);
     const ULDImpactFxSubsystem::FStrikeMatch Match = Impacts->MatchHit(*this, Chest, Impact.Look, Age);
-    HitAbility = Match.Ability;
+    HitCast = Match.Cast;
     if (Match.bOwn) { OwnStrikeAt = Clock; }
     const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, Match.bOwn, bOwnBody || Match.bOwn);
     const FVector Dir = !Match.Dir.IsNearlyZero() ? Match.Dir : (GetOwner() ? -GetOwner()->GetActorForwardVector() : FVector::ForwardVector);
     const FVector From = Match.From.ContainsNaN() ? Chest - Dir * 100.f : Match.From;
-    if (Match.Ability == uint8(ELDDemoAbilityId::ActiveColaShake))
+    if (LDCastLook::MainElement(Match.Cast.Elements) == ELDDemoElement::Chill)
     {
         Impacts->Play(LDSliceVfx::ESystem::ChillHit, *this, From, Chest, LDSliceVfx::ElementInk(uint8(ELDCombatElement::Chill)), 70.f * Look.Size,
             1.2f * Look.Seconds, Look, Age);
@@ -1060,7 +954,7 @@ bool ULDHumanoidVisualComponent::ShowSliceImpact(const FPendingImpact& Impact, c
     // The visible strike this hit belongs to gives its tier, direction and owner; with none in sight the hit shows the
     // tier its look implies, struck from the front.
     const ULDImpactFxSubsystem::FStrikeMatch Match = Impacts->MatchHit(*this, Chest, Impact.Look, Age);
-    HitAbility = Match.Ability;
+    HitCast = Match.Cast;
     const LDSliceVfx::EStrike Strike = Match.Strike != LDSliceVfx::EStrike::None ? Match.Strike
         : Impact.Look == ELDObservedHitLook::Water ? LDSliceVfx::EStrike::Hose
         : Impact.Look == ELDObservedHitLook::Electric ? LDSliceVfx::EStrike::Zap : LDSliceVfx::EStrike::Basic;
@@ -1076,7 +970,7 @@ bool ULDHumanoidVisualComponent::ShowSliceImpact(const FPendingImpact& Impact, c
     }
     // A skill with its own hit shows it; another plain physical skill hit (its look is None) shows the heavier Niagara hit,
     // not the old skill burst. The return value still names only a combo finisher.
-    if (const LDSliceVfx::FSkillSystems Systems = LDSliceVfx::SkillSystemsOf(Match.Ability); Match.Strike == LDSliceVfx::EStrike::Skill
+    if (const LDSliceVfx::FSkillSystems Systems = LDSliceVfx::SkillSystemsOf(Match.Cast); Match.Strike == LDSliceVfx::EStrike::Skill
         && Systems.Hit != LDSliceVfx::ESystem::Count)
     {
         Impacts->Play(Systems.Hit, *this, Chest - Dir * 100.f, Chest, LDSliceVfx::StrikeTint(Look), 70.f * Look.Size, 1.2f * Look.Seconds, Look, Age);
@@ -1203,10 +1097,10 @@ void ULDHumanoidVisualComponent::PlayClip(bool bFalling, float Speed)
         if (auto* Animation=Cast<ULDBasketballAnimInstance>(Mesh->GetAnimInstance()))
         {
             const bool bOverride=bPosed&&State!=ELDArtAnim::Attack&&State!=ELDArtAnim::Cast;
-            Animation->SetActionStyle(ComboStep,CastAbility);
+            Animation->SetActionStyle(ComboStep,Cast.Delivery);
             Animation->Prepare(Clock,Speed,GetOwner()?GetOwner()->GetActorRotation().Yaw:0.f,Showing,ActionAge,
                 ImpactSeconds,ActionOnset,bOverride?Entry->Sequence.Get():nullptr,Time,
-                Showing==EAction::Cast&&CastAbility==0&&LDHitVfx::IsDashing(Speed,bKnockback,bFalling),CanShowImpact());
+                Showing==EAction::Cast&&!LDCastLook::IsCast(Cast)&&LDHitVfx::IsDashing(Speed,bKnockback,bFalling),CanShowImpact());
         }
         return;
     }
@@ -1279,7 +1173,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     // timing are untouched and it is at rest outside the action.
     const LDBodyMotion::EAction ShapeAction = ShownAction();
     const LDActionMotion::FShape Shape = bFalling || ShapeAction == LDBodyMotion::EAction::None ? LDActionMotion::FShape()
-        : LDActionMotion::ShapeOf(LDActionMotion::FamilyOf(ShapeAction == LDBodyMotion::EAction::Attack, ComboStep, CastAbility), ShownAge(),
+        : LDActionMotion::ShapeOf(LDActionMotion::FamilyOf(ShapeAction == LDBodyMotion::EAction::Attack, ComboStep, Cast.Delivery), ShownAge(),
             Action == LDBodyMotion::EAction::None ? RetractImpact : ActionImpactSeconds);
     const FRotator VisualLean(LeanPitch, FRotator::NormalizeAxis(VisualYaw - TargetYaw) + Shape.YawDeg, LeanRoll);
     Mesh->SetRelativeRotation(Art->MeshTransform.GetRotation() * FQuat(VisualLean));
@@ -1322,7 +1216,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 // hit itself is drawn as the plain hit of its look.
                 bool bSlice = LDSliceVfx::ShowsHit(Impact.Look, 0);
                 bool bFinisherHit = false;
-                HitAbility = 0;
+                HitCast = FLDObservedCastView();
                 // A plain magic hit of a skill with its own designed hit (a chill cone's icy hit) shows that instead of the
                 // old magic layers; other magic hits keep them until their skills are designed.
                 if (!bSlice && Impact.Look == ELDObservedHitLook::Magic && ShowSkillHit(Impact, At, EffectScale)) { bSlice = true; }
@@ -1352,7 +1246,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 }
                 // The struck body's impact sound at the hit's own time; the own body's hurt sounds from the owner tracker.
                 if (Age < .25f && !bOwnBody)
-                { LDAudioFeel::Impact(*this, Impact.Look, Impact.Flags, bFinisherHit, HitAbility, At); }
+                { LDAudioFeel::Impact(*this, Impact.Look, Impact.Flags, bFinisherHit, HitCast, At); }
             }
         }
         PendingImpacts.Reset();
