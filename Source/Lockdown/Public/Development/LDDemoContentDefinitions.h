@@ -1023,6 +1023,8 @@ struct FLDDemoEffectDefinition
     // its owner's last applied element (3A2).
     UPROPERTY() uint8 GroundKind = 0;
     UPROPERTY() bool bCarryElement = false;
+    // delivery_amp: one bit per ELDDemoTargetMode its learned skills use (all bits = any delivery).
+    UPROPERTY() uint8 DeliveryMask = 0;
     // #198 F workshop field use (content.json key -> field): damage_ratio MultiplierBp (a damage multiplier of the target's
     // package), ratio RatioBp (a geometry/time multiplier or a share), cooldown_ratio SecondaryRatioBp, cost_ratio CostRatioBp,
     // angle AngleDegrees, range_cap and radius RadiusCm, distance DistanceCm, stun_duration/root_duration SecondaryDurationMs,

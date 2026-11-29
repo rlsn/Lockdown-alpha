@@ -373,6 +373,12 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "martial_scholar", ELDDemoEffectOp, MartialScholar),
     DEMO_ID("effect_ops", "craft_cost", ELDDemoEffectOp, CraftCost),
     DEMO_ID("effect_ops", "heal", ELDDemoEffectOp, Heal),
+    DEMO_ID("effect_ops", "delivery_amp", ELDDemoEffectOp, DeliveryAmp),
+    DEMO_ID("effect_ops", "effect_amp", ELDDemoEffectOp, EffectAmp),
+    DEMO_ID("effect_ops", "bag_burst", ELDDemoEffectOp, BagBurst),
+    DEMO_ID("effect_ops", "crit_heal", ELDDemoEffectOp, CritHeal),
+    DEMO_ID("effect_ops", "short_hp_cost", ELDDemoEffectOp, ShortHpCost),
+    DEMO_ID("effect_ops", "armor_to_ad", ELDDemoEffectOp, ArmorToAd),
 };
 #undef DEMO_ID
 
@@ -1526,7 +1532,13 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::RunawayTrain) | OpBit(ELDDemoEffectOp::SkateBlade) |
     OpBit(ELDDemoEffectOp::TonnageCrush) | OpBit(ELDDemoEffectOp::HulkingPresence) | OpBit(ELDDemoEffectOp::IronHedgehog) |
     OpBit(ELDDemoEffectOp::ReactivePlating) | OpBit(ELDDemoEffectOp::Desperado) | OpBit(ELDDemoEffectOp::FuelTheFire) |
-    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) | OpBit(ELDDemoEffectOp::CraftCost);
+    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) | OpBit(ELDDemoEffectOp::CraftCost) |
+    OpBit(ELDDemoEffectOp::DeliveryAmp) |
+    OpBit(ELDDemoEffectOp::EffectAmp) |
+    OpBit(ELDDemoEffectOp::BagBurst) |
+    OpBit(ELDDemoEffectOp::CritHeal) |
+    OpBit(ELDDemoEffectOp::ShortHpCost) |
+    OpBit(ELDDemoEffectOp::ArmorToAd);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1567,7 +1579,14 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::HeavyMallet) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::EagleStance) |
     OpBit(ELDDemoEffectOp::SkateBlade) | OpBit(ELDDemoEffectOp::TonnageCrush) | OpBit(ELDDemoEffectOp::HulkingPresence) |
     OpBit(ELDDemoEffectOp::IronHedgehog) | OpBit(ELDDemoEffectOp::ReactivePlating) | OpBit(ELDDemoEffectOp::Desperado) |
-    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar),
+    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) |
+    // The generic passives that read the composed skill terms.
+    OpBit(ELDDemoEffectOp::DeliveryAmp) |
+    OpBit(ELDDemoEffectOp::EffectAmp) |
+    OpBit(ELDDemoEffectOp::BagBurst) |
+    OpBit(ELDDemoEffectOp::CritHeal) |
+    OpBit(ELDDemoEffectOp::ShortHpCost) |
+    OpBit(ELDDemoEffectOp::ArmorToAd),
     // A medal names one element.
     OpBit(ELDDemoEffectOp::SkillElement),
     // A build card (DemoContent.FORM_OPS["build"]): active-form payloads, then its modifiers and flat costs.
@@ -2258,7 +2277,50 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)) { return false; }
         break;
     case ELDDemoEffectOp::HpCost:
+    case ELDDemoEffectOp::ShortHpCost:
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::BagBurst:
+    case ELDDemoEffectOp::CritHeal:
+    case ELDDemoEffectOp::ArmorToAd:
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::DeliveryAmp:
+    {
+        // One bit per ELDDemoTargetMode the passive reaches; any reaches every learned delivery.
+        FString Delivery;
+        if (!F.Text(TEXT("delivery"), Delivery)) { return false; }
+        static const TPair<const TCHAR*, ELDDemoTargetMode> Modes[] = {{TEXT("GroundPoint"), ELDDemoTargetMode::GroundPoint},
+            {TEXT("DirectionProjectile"), ELDDemoTargetMode::DirectionProjectile}, {TEXT("Unit"), ELDDemoTargetMode::Unit},
+            {TEXT("Self"), ELDDemoTargetMode::Self}};
+        Out.DeliveryMask = Delivery.Equals(TEXT("any"), ESearchCase::CaseSensitive) ? MAX_uint8 : 0;
+        for (const auto& Mode : Modes)
+        {
+            if (Delivery.Equals(Mode.Key, ESearchCase::CaseSensitive)) { Out.DeliveryMask = uint8(1u << uint8(Mode.Value)); }
+        }
+        const auto Reaches = [&Out](ELDDemoTargetMode Mode) { return (Out.DeliveryMask & (1u << uint8(Mode))) != 0; };
+        if (!Check.Require(Out.DeliveryMask != 0, Path + TEXT(".delivery"), TEXT("unknown crafted delivery"))
+            || !OptionalFixed(F, TEXT("area_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("range_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("speed_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("duration_ratio"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1, 10000)
+            || !Check.Require(Out.RatioBp > 0 || Out.SecondaryRatioBp > 0 || Out.MultiplierBp > 0 || Out.CostRatioBp > 0, Path,
+                TEXT("a delivery passive changes at least one term"))
+            || !Check.Require(Out.SecondaryRatioBp == 0 || Reaches(ELDDemoTargetMode::GroundPoint) || Reaches(ELDDemoTargetMode::Unit)
+                || Reaches(ELDDemoTargetMode::DirectionProjectile), Path, TEXT("a self delivery has no cast range"))
+            || !Check.Require(Out.MultiplierBp == 0 || Reaches(ELDDemoTargetMode::DirectionProjectile), Path,
+                TEXT("only a directional delivery flies")))
+        { return false; }
+        break;
+    }
+    case ELDDemoEffectOp::EffectAmp:
+        if (!OptionalFixed(F, TEXT("knockback_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("control_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("restore_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("zone_ratio"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1, 10000)
+            || !Check.Require(Out.RatioBp > 0 || Out.SecondaryRatioBp > 0 || Out.MultiplierBp > 0 || Out.CostRatioBp > 0, Path,
+                TEXT("an effect passive changes at least one term")))
+        { return false; }
         break;
     case ELDDemoEffectOp::ComboMomentum:
     case ELDDemoEffectOp::SkillHitMomentum:
