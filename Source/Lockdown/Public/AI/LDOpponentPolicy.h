@@ -158,8 +158,6 @@ struct FLDOpponentSelf
     uint64 BuildRevision = 0;
     uint8 Level = 1;
     TArray<FLDOpponentActive> Actives;
-    // Unspent skill points (issue #287 spec §4.5).
-    int32 SkillPoints = 0;
     // Chosen actives waiting for an empty slot (待学图纸), sorted by id.
     TArray<FString> Blueprints;
     // One row per stat, in the stats' design order (FLDDemoContentDefinitions::StatsInDesignOrder).
@@ -394,15 +392,16 @@ struct FLDOpponentBodyIntent
 // attachments of the old one return to the inventory in the same commit).
 enum class ELDOpponentBuildKind : uint8
 {
-    // ShopBuy: spec §13 rest shop purchase of shelf slot Slot (or the skill point) of stock OfferRevision.
+    // ShopBuy: spec §13 rest shop purchase of shelf slot Slot (or the build-card offer) of stock OfferRevision.
     None, ChooseActive, LearnBlueprint, AllocatePoints, ShopBuy, Respec, ReplaceActive, FinalMod,
-    // Issue #287 spec §13: a skill point raises a learned skill (Slot) to its next branch (Branch).
-    RankUpSkill,
     // Spec §13: a card of the current card offer (installed on its default place when one is free), and an owned card into a
     // free slot. DEV build evaluation also skips offers and takes cards off.
     PickCard, InstallCard, SkipCards, UninstallCard,
     // A pending blueprint sold (Blueprint) when every slot is learned and no learned active ranks below it.
-    SellBlueprint
+    SellBlueprint,
+    // Modular skill crafting: the current active offer skipped (OfferId/OfferRevision; the server places the default
+    // delivery in the lowest empty unlocked slot), and the crafted delivery row Option put into Slot (SetDelivery).
+    SkipActive, SetDelivery
 };
 
 struct FLDOpponentBuildIntent
@@ -412,8 +411,6 @@ struct FLDOpponentBuildIntent
     FGuid OfferId;
     uint64 OfferRevision = 0;
     FString Option;
-    // RankUpSkill: the next branch path of the skill in Slot.
-    ELDSkillBranch Branch = ELDSkillBranch::None;
     // FinalMod uses OfferId/Option and TargetKind/TargetId, independently of active slots.
     // LearnBlueprint: the blueprint and the empty slot 0..2; ReplaceActive: the blueprint and the learned slot 0..2.
     FString Blueprint;
@@ -525,6 +522,9 @@ struct FLDOpponentPolicyState
     // Spec §13 breakout goal: the breakout preset (LDBreakoutPresets) this AI chases this match, None for none; drawn once.
     FName BreakoutGoal;
     bool bBreakoutDrawn = false;
+    // Modular skill crafting: the rest window (Timeline.RestIndex + 1) in which a held delivery was last changed; one change
+    // per rest window.
+    uint8 DeliverySwapRest = 0;
 };
 
 enum class ELDCampCostStatus : uint8 { Ok, NotFeasible, EstimateUnavailable };
@@ -578,12 +578,13 @@ namespace LDOpponentPolicy
     LOCKDOWN_API FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input,
         const FLDDemoMonsterDefinition& Monster, const FLDDemoContentSnapshot& Catalog);
     LOCKDOWN_API FLDOpponentUsage AbilityUsage(const FLDDemoAbilityDefinition& Ability);
-    // The terms Active releases with as the own build makes them. A fixed skill: its learned branch's authored target, windup,
-    // element and values. A crafted skill (FLDDemoAbilityDefinition::bCrafted): the blank's values at Self.Level with every
-    // build card Self.Cards installs on it composed in (LDSkillCraft::Compose, the same fold Combat compiles), and the element
-    // of its first composed element payload (fire, water, shock, chill, rot) when the blank has none. Workshop modifiers
-    // (reshape, cooldown_cost) are not applied; the authority's momentum cost is FLDOpponentSource::MomentumCostP2.
-    // False with Error when the active, its branch or a card is not in the catalog or the composition is refused.
+    // The terms Active releases with as the own build makes them, compiled like Combat's ActiveOf: the learned branch's target
+    // and windup with the values grown for Self.Level, then LDCombatSourceRules::CompileCardActive over every installed card of
+    // Self.Cards (a crafted host's build cards through LDSkillCraft::Compose, then the workshop modifiers such as reshape and
+    // cooldown_cost). A pull the compiler keeps outside the value set is appended to Values. A crafted skill without an element
+    // of its own takes its first composed element payload (fire, water, shock, chill, rot). The authority's momentum cost now
+    // is FLDOpponentSource::MomentumCostP2. False with Error when the active, its branch, its values or a card is not in the
+    // catalog or the compiler refuses.
     LOCKDOWN_API bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active,
         const FLDDemoContentSnapshot& Catalog, FLDOpponentActiveTerms& Out, FString& Error);
     // What one more copy of build card Card adds to the best learned crafted skill it may go on: the hosts are those
@@ -595,13 +596,22 @@ namespace LDOpponentPolicy
     // installed build card scores like a stored one. False for a card that is no build card or has no such host.
     LOCKDOWN_API bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
         FLDCardTarget& OutHost, double& OutScore, uint16 IgnoreSerial = 0);
+    // Whether the catalog has a crafted delivery row for every Q/W/E slot (LDProgression::DefaultDelivery). Then the production
+    // AI skips active offers, sells blueprints and builds its skills from deliveries and build cards.
+    LOCKDOWN_API bool HasCraftedDeliveries(const FLDDemoContentSnapshot& Catalog);
+    // How well delivery Mode suits Slot for the own build cards: +2 per build card on the slot's skill that Mode carries, -2
+    // per one it would send back to the library, +1 per stored build card it carries, +0.5 for the slot's default delivery and
+    // -0.75 per other slot already holding a crafted skill of Mode.
+    LOCKDOWN_API double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, uint8 Slot,
+        ELDDemoTargetMode Mode);
+    // The SetDelivery to send: with bAllowFill the lowest empty unlocked slot (LDProgression::UnlockedSlots) and its best
+    // delivery; otherwise, with bAllowSwap, the first slot holding a crafted skill whose best other delivery scores at least
+    // 1 above its own. Ties go Unit, GroundPoint, DirectionProjectile, Self. OutRow is the crafted row of that slot. False
+    // when nothing is to change or the catalog has no crafted deliveries.
+    LOCKDOWN_API bool SelectDelivery(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, bool bAllowFill,
+        bool bAllowSwap, uint8& OutSlot, FString& OutRow);
     // #198 active preference (OPPONENT_AI.md §6.4): an active that brings a role (engagement or self-protection) the learned
     // actives and blueprints lack comes first; then the fixed target-mode order Unit > GroundPoint > DirectionCone =
-    // Issue #287 spec §13: the learned skill below rank 3 that deals the most damage now (lower slot on ties) and its next
-    // branch (A, then A1 or B1). False without such a skill.
-    // With a breakout Goal, a learned goal skill below its goal branch comes first and takes the next branch toward it.
-    LOCKDOWN_API bool PickRankUp(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, uint8& OutSlot,
-        ELDSkillBranch& OutBranch, FName Goal = NAME_None);
     // DirectionLine > DirectionProjectile > Self > DirectionDash; then catalog order. Picks among the current offer's options.
     // With a breakout Goal, a goal skill comes before every other preference (here, for blueprints and for replacements).
     LOCKDOWN_API bool SelectActive(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FString& Out, FString& Error,

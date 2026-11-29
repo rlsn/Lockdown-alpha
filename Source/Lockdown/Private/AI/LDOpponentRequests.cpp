@@ -217,6 +217,30 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
         Out.Slot = FLDBuildCommand::AnySlot;
         break;
     }
+    case ELDOpponentBuildKind::SkipActive:
+    {
+        const FLDActiveOfferView& Offer = Progression.ActiveOffer;
+        if (!Progression.bHasActiveOffer || Offer.OfferId != Intent.OfferId || Offer.OfferRevision != Intent.OfferRevision)
+        {
+            return Fail(Error, TEXT("The skipped offer is no longer the current active offer."));
+        }
+        Out.Kind = ELDBuildCommandKind::SkipActiveOffer;
+        Out.OfferId = Intent.OfferId;
+        Out.OfferRevision = Intent.OfferRevision;
+        break;
+    }
+    case ELDOpponentBuildKind::SetDelivery:
+    {
+        const FName Row(*Intent.Option);
+        if (Intent.Slot > 2 || Row.IsNone() || !FLDDefinitionWire::Encode(Row, Out.Option))
+        {
+            Out = FLDBuildCommand();
+            return Fail(Error, TEXT("The delivery names no slot or crafted row."));
+        }
+        Out.Kind = ELDBuildCommandKind::SetDelivery;
+        Out.Slot = Intent.Slot;
+        break;
+    }
     case ELDOpponentBuildKind::LearnBlueprint:
     {
         const FName Blueprint(*Intent.Blueprint);
@@ -229,20 +253,6 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
         }
         Out.Kind = ELDBuildCommandKind::LearnBlueprint;
         Out.Slot = Intent.Slot;
-        break;
-    }
-    case ELDOpponentBuildKind::RankUpSkill:
-    {
-        const FLDActiveSlotView* Learned = Progression.Actives.FindByPredicate([&Intent](const FLDActiveSlotView& Row)
-        { return Row.Slot == Intent.Slot; });
-        if (!Learned || Progression.SkillPoints <= 0 || Intent.Branch == ELDSkillBranch::None
-            || !LDSkillBranch::IsNext(Learned->Branch, Intent.Branch))
-        {
-            return Fail(Error, TEXT("The rank-up names no learned skill, point or next branch."));
-        }
-        Out.Kind = ELDBuildCommandKind::RankUpSkill;
-        Out.Slot = Intent.Slot;
-        Out.Branch = Intent.Branch;
         break;
     }
     case ELDOpponentBuildKind::AllocatePoints:

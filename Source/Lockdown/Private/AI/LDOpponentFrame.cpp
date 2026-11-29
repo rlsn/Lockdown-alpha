@@ -291,7 +291,6 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
         return Fail(Error, TEXT("The own progression view must be a valid publication of this match."));
     }
     Out.Actives.Reset();
-    Out.SkillPoints = Progression.SkillPoints;
     Out.Blueprints.Reset();
     Out.StatPoints.Reset();
     Out.Offer.Reset();

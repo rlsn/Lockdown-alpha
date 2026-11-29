@@ -14,8 +14,8 @@
 
 | 阶段 / 情境 | 优先级与行动选择 |
 | --- | --- |
-| **死亡等待** | 立即处理未决主动/构筑牌/技能升级与加点；在复活候选窗内从 `3` 个候选出生点中选择落点 |
-| **休息室（R0–R3）** | 先清空待选主动、构筑牌与 R3 终局改装，执行技能分支升级、图纸替换/学习、休息商店采购（技能点/契合词汇牌/缺槽技能）与属性加点；若当前已分配了被判定为非契合的五维点则先 `Respec` 重配；R1/R2 报名窗按血量与构筑完整度参与 PK 报名、押注与观众投掷 |
+| **死亡等待** | 立即处理未决主动/构筑牌/卡面与加点；在复活候选窗内从 `3` 个候选出生点中选择落点 |
+| **休息室（R0–R3）** | 先清空待选主动、构筑牌与 R3 终局改装，更换卡面（每个休息窗至多一次）、图纸替换/学习/出售、休息商店采购（构筑牌三选一/契合词汇牌）与属性加点；若当前已分配了被判定为非契合的五维点则先 `Respec` 重配；R1/R2 报名窗按血量与构筑完整度参与 PK 报名、押注与观众投掷 |
 | **终局决战（FinalField）** | 街道缩圈开始后，身处当前圈外（或距圈边 `StreetRingMarginCm` 以内）时先走回圈内；其余围绕解锁后的主旗杆（或自身 `final_private_pole`）、安全圈收缩边界、阻断敌方喷漆/守点及收割残血目标决策；低血时优先寻找圈内掩体拉扯而非跑野外躺平角 |
 | **定时野外（F1–F3）** | 1. **保命撤退**：`HP < AI.RetreatHPRatio`（25%）时脱离交战，视野内有清营回复球先去拾取，否则前往空投或最近躺平角，回至 `45%` 以上再返场。<br>2. **主旗杆/野外目标拦截**：根据公开喷漆/守护进度与路程预算（含 `AI.CaptureReactionBudgetSec = 2 s`）赶往打断；缺血或缺劲且未在打营时先拾取视野内 `ObjectiveReach` 以内的回复球；`HP >= 60%` 且距离 `<= 2500 cm` 时争夺开放或预告中的空投、小迷你旗、中心擂台、外卖柜与标记营地。<br>3. **遭遇战与热搜狩猎**：视野内出现可战胜敌方参赛者或等级差 `<= 2` 的热搜目标时发起连招追击。<br>4. **打野发育**：按自身当前属性与保守站桩模型评估小野（余血 `>= 15%`）与中野/大野/远古（入场 `>= 80%`、预计余血 `>= 35%`）路线清营。 |
 
@@ -34,16 +34,20 @@
 ## 构筑、分支与施法覆盖
 
 - **26 主动与 7 种目标模式全覆盖**：`LDOpponentPolicy` 按 `ELDDemoTargetMode`（`Self`、`Unit`、`Direction`、`GroundPoint`、`Cone`、`Line` 及通用 `Dash`）与技能角色（控制、护盾/解控、突进、爆发、持续区、召唤/墙体）生成瞄准点与施法时机。技能形状按已学分支的变体读取（分支可改目标、元素与效果）；自身嘲讽在半径内对敌方参赛者作为控制施放（不只用于打断喷漆）；自身护盾/格挡在低血保命之外，也在敌方参赛者进入普攻射程且无更优技能时施放。
-- **质变目标（`DrawBreakoutGoal` / `BreakoutProgress`）**：每个 AI 在第一个构筑步前按 `AI.BreakoutChance` 抽一套 AI 可用的质变样板（`LDBreakoutPresets`，不含 DEV 与评估专用的地雷阵和抽裤腰带）作为本局目标；对局代数轮换样板顺序，房间名单里的每个座位取下一套，所以同房 AI 目标互不重复。目标技能在主动三选一、图纸学习与休息室替换中优先于其他偏好；技能点先给未到目标分支的目标技能并沿目标分支走；样板指定的属性（攒个大的：力道，刺猬肉山：脸皮）成为第一关键石且不会被洗点；目标里的牌按 `AI.BreakoutCardScore` 加分。`LD_AI_BREAKOUT_GOAL` 记录抽到的目标，`LD_AI_SUMMARY` 的 `goal_skills`、`goal_cards` 记录局末达成的目标技能（到目标分支）与已装目标牌数。
+- **质变目标（`DrawBreakoutGoal` / `BreakoutProgress`）**：每个 AI 在第一个构筑步前按 `AI.BreakoutChance` 抽一套 AI 可用的质变样板（`LDBreakoutPresets`，不含 DEV 与评估专用的地雷阵和抽裤腰带）作为本局目标；对局代数轮换样板顺序，房间名单里的每个座位取下一套，所以同房 AI 目标互不重复。目标技能在主动三选一、图纸学习与休息室替换中优先于其他偏好（目录有白板卡面时生产 AI 不学固定技能，见下条）；样板指定的属性（攒个大的：力道，刺猬肉山：脸皮）成为第一关键石且不会被洗点；目标里的牌按 `AI.BreakoutCardScore` 加分。`LD_AI_BREAKOUT_GOAL` 记录抽到的目标，`LD_AI_SUMMARY` 的 `goal_skills`、`goal_cards` 记录局末达成的目标技能（到目标分支）与已装目标牌数。
 - **构筑牌、元素勋章与终局改装**：优先选择与已学技能宿主形态/词汇匹配的构筑牌并装入容量格（库存中最契合的先装，勋章优先且不占容量）；容量满时若库存牌比已装最不契合的牌更契合（与已学技能共享词汇、目标样板牌加分），先卸下后者再装入；拾得元素勋章后装入空元素槽；R3 从候选终局改装中选定一项。质变样板（`LDBreakoutPresets`）自带满级全部合法属性点分配，DEV 与构筑评估不再依赖之后由谁加点。
-- **合成技能（`EffectiveActive` / `BuildCardGain`）**：AI 从不按具体技能 id 判断合成技能。已学槽位的有效条款由 `EffectiveActive` 给出：固定技能读已学分支的目标、前摇、元素与效果；合成白板（`bCrafted`）取本人等级的白板值，再用 `LDSkillCraft::Compose` 叠上本人装在它上面的构筑牌（与战斗编译同一折叠；工坊改装牌不在内），白板无元素时取第一个元素载荷。施法形状、控制/击退/减速的使用时机、五维权重与评估提前量都读这份条款；劲的代价读本人战斗视图（`FLDOpponentSource::MomentumCostP2`），付不起的释放不发出。构筑牌（`ELDCardForm::Build`）的选牌、装牌与换牌按 `BuildCardGain` 打分：在 `CardTargetReason` 接受的合成槽中，按它带来的新载荷种类（已有载荷被加强再计一）减去绑定代价占比（劲占满条、冷却与前摇占冷却）乘 `AI.CardVocabScore`，取最高的槽（同分按 Q/W/E），装后劲代价超过满条的槽不考虑；没有合成槽时构筑牌不装，也不会放到固定技能上。
+- **合成技能（`EffectiveActive` / `BuildCardGain` / `SelectDelivery`）**：AI 从不按具体技能 id 判断合成技能。
+  - **条款**：已学槽位的有效条款由 `EffectiveActive` 给出，与战斗 `ActiveOf` 同一起点：已学分支的目标与前摇、本人等级成长后的数值，再经 `LDCombatSourceRules::CompileCardActive` 叠上本人全部已装牌（白板的构筑牌经 `LDSkillCraft::Compose`，随后是 `reshape`、`cooldown_cost` 等工坊修饰；编译器移出数值集的拉近重新并入）。白板无元素时取第一个元素载荷。施法形状、控制/击退/拉近/减速的使用时机、五维权重与评估提前量都读这份条款；劲的代价读本人战斗视图（`FLDOpponentSource::MomentumCostP2`），付不起的释放不发出。
+  - **卡面**（`HasCraftedDeliveries` 为真时的生产 AI；DEV 构筑评估仍按计划学固定技能）：主动三选一一律跳过（拿属性点，服务器把默认卡面放进最低的空可用槽），待学图纸直接出售；已消耗过机会且无未决候选时，空的可用槽（`UnlockedSlots`）放入 `DeliveryScore` 最高的卡面。`DeliveryScore` 只看本人构筑牌：本槽已装牌能跟过去 +2、会被退回 −2，库存构筑牌能装 +1，本槽默认卡面 +0.5，别的槽已有同卡面 −0.75；同分按锁定、投掷、方向、自身。已放卡面只在休息窗里更换，且至少高出 1 分，每个休息窗至多一次（`DeliverySwapRest`），不会来回切换。
+  - **构筑牌**：选牌、装牌、换牌与商店货架按 `BuildCardGain` 打分：在 `CardTargetReason` 接受的合成槽中，按它带来的新载荷种类（已有载荷被加强再计一）减去绑定代价占比（劲占满条、冷却与前摇占冷却）乘 `AI.CardVocabScore`，取最高的槽（同分按 Q/W/E），装后劲代价超过满条的槽不考虑；没有合成槽时构筑牌不装、不买，也不会放到固定技能上。商店的构筑牌三选一项（`ShopSkillPointSlot`）照旧优先购买。
+  - **施法**（`GroundAim`）：投掷的区域与落点冲击落在目标及其半径内同类身体的平均脚点；书包不砸在身上，平时放在目标远离 AI 的逃跑线上（目标身后一个书包半径），自保时放在 AI 与追击者之间；陷阱放在接近路线的中点。白板的护盾与治疗只在防守时放：低血且有威胁（护盾另含 1 s 内落到脚下的可见预警），需要目标的卡面朝威胁释放；不会因为就绪就放，交易中的护盾规则只留给固定技能。朝中心的拉近（`pull.center`）与 AI 自己的范围伤害技能同时可用时先放拉近，范围技能本次决策等待。
 - **五维加点与双关键石聚焦（`RelevantStats` / `AllocatePoints` / `WantsRespec`）**：
   - 综合已学主动的当前 1–3 级分支效果（`ADRatioBp`、`APRatioBp`、`AdaptiveRatioBp`、`MaxHPRatioBp`、`ArmorRatioBp` 及强化普攻效果）与已装构筑牌词汇（普攻/三段/攻速/暴击、冲刺机动、施法元素、生命/护甲）评估体格、脸皮、力道、脑力、身手五维权重。
   - `stat_agility`（身手）全程开放且不会被 `WantsRespec` 误洗点；普攻/攻速/暴击向构筑优先聚焦身手与力道，先点满第 1 个 18 点关键石后立即聚焦第 2 核心属性冲第 2 个 18 点关键石，双关键石成型后再均衡剩余相关属性。
-- **休息商店（`SelectShopBuy` / `ShopRespecPoints`）**：未分配点数够买时按技能点、随机勋章、最契合的货架牌顺序购买；都买不起时，若技能点、勋章或与构筑共享词汇（或属于目标样板）的货架牌只差几点，就按单点退回补足差额再买。可退的点只来自“备用点”：已达 18 点的属性超出关键石的部分，以及既不是第 1 也不是第 2 关键石目标的属性；先退后者，同组先退最多的，不会拆掉已成型或正在冲的关键石。
+- **休息商店（`SelectShopBuy` / `ShopRespecPoints`）**：未分配点数够买时按构筑牌三选一、随机勋章、最契合的货架牌顺序购买；都买不起时，若构筑牌三选一、勋章或与构筑共享词汇（或属于目标样板）的货架牌只差几点，就按单点退回补足差额再买。可退的点只来自“备用点”：已达 18 点的属性超出关键石的部分，以及既不是第 1 也不是第 2 关键石目标的属性；先退后者，同组先退最多的，不会拆掉已成型或正在冲的关键石。
 
 ## 检查入口
 
-- 纯规则：`Lockdown.Rules.OpponentPolicy*`、`Lockdown.Rules.DemoOpponentPolicy.*`（含 `BodyDetours`、`CastWarnings`、`StreetRing`、`RecoveryOrb`、`CraftedTerms`、`CraftedCards`、`CraftedAfford`）、`Lockdown.Rules.SkillCraft.Invariant*`（合成器不变量）、`Lockdown.Rules.CampDecision*`。
+- 纯规则：`Lockdown.Rules.OpponentPolicy*`、`Lockdown.Rules.DemoOpponentPolicy.*`（含 `BodyDetours`、`CastWarnings`、`StreetRing`、`RecoveryOrb`、`CraftedTerms`、`CraftedCards`、`CraftedAfford`、`CraftedDeliveries`、`CraftedCasts`）、`Lockdown.Rules.SkillCraft.Invariant*`（合成器不变量）、`Lockdown.Rules.CampDecision*`。
 - 拥有连接场景：`Scripts/RunDemoOpponentCheck.ps1`（含满房 AI 自主任命、成长、清营、战斗与喷漆守护）。
 - 机器人对局：`Scripts/RunDemoOpponentCheck.ps1 -BotMatch`（满房 AI 整局跑完、无报错、每个 AI 都在成长，只判不变量；见[验证手册](VERIFICATION.md#机器人对局)）。
