@@ -881,9 +881,9 @@ class EvidenceTest(AdapterCase):
 
     def test_host_experiment_switches_follow_the_empower_switches(self):
         proto = manifest()
-        proto["scenario"]["parameters"]["host_switches"] = ["-LDProtoFocusCap=10", "-LDProtoFocusOncePerSwing"]
-        self.assertEqual(lockdown.scenario_problems(proto["scenario"], self.caps), [])
-        self.assertEqual(lockdown.engine_switches(proto), ["-LDProtoFocusCap=10", "-LDProtoFocusOncePerSwing"])
+        proto["scenario"]["parameters"]["host_switches"] = ["-LDProtoFocusCap=10", "-LDProtoFocusOncePerSwing", "-LDProtoY16PerRelease"]
+        self.assertEqual(lockdown.scenario_problems(proto["scenario"], self.caps), [], "a switch name may carry digits")
+        self.assertEqual(lockdown.engine_switches(proto), ["-LDProtoFocusCap=10", "-LDProtoFocusOncePerSwing", "-LDProtoY16PerRelease"])
         self.assertTrue(lockdown.runner_problems(proto, {"engine_switches": ["-LDProtoFocusCap=10"]}))
         empowered = manifest()
         empowered["scenario"]["parameters"].update(empower=True, host_switches=["-LDEmpowerSkillsPay", "-LDEmpowerCost=15"])
@@ -1373,6 +1373,11 @@ class WorkshopEvidenceTest(AdapterCase):
                       "a planned build sends nothing else")
 
     def test_terminal_cards_must_be_where_the_plan_put_them(self):
+        held_medal = workshop_cards() + [card("medal_fire", 3)]
+        self.assertEqual(self.workshop(workshop_result(cards=held_medal))["status"], "Completed",
+                         "a level-up medal held in the library is a production reward, not a level card")
+        extra_card = workshop_cards() + [card("card_third_breath", 3)]
+        self.assertIn("PresetNotApplied: the subject ends with cards", self.workshop(workshop_result(cards=extra_card))["reason"])
         moved = workshop_cards()
         moved[0] = card("card_encore", 1, True, "Skill", "active_hose_down")
         self.assertIn("PlanNotReached: the subject ends with installed cards", self.workshop(workshop_result(cards=moved))["reason"])

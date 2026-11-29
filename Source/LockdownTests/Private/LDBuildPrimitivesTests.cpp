@@ -2840,6 +2840,48 @@ bool FLDCardA12FocusCapExperimentTest::RunTest(const FString& Parameters)
     }
     return true;
 }
+// B02 Y16 count experiment (EXPERIMENT, off by default): -LDProtoY16PerRelease pays card_quick_brain once per release (its
+// first native skill hit); without it every native skill hit pays.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardY16PerReleaseExperimentTest, "Lockdown.Rules.Combat.Cards.Y16PerReleaseExperiment",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardY16PerReleaseExperimentTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FLDProtoSettings Switched;
+    FString SwitchError;
+    TestTrue(TEXT("The switch parses and describes itself"), LDProto::Parse(TEXT("-LDProtoY16PerRelease"), Switched, SwitchError)
+        && Switched.bY16PerRelease && Switched.Any() && LDProto::Describe(Switched).Contains(TEXT("Y16PerRelease")));
+    const FName Y16Source(TEXT("card_card_quick_brain"));
+    int64 Paid[2] = {0, 0};
+    for (const bool bPerRelease : {false, true})
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        FAccess::Proto(*F.Driver) = FLDProtoSettings();
+        FAccess::Proto(*F.Driver).bY16PerRelease = bPerRelease;
+        const FLDCombatBodyRef Caster = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, int64(1) << 50);
+        if (!InstallCards(*this, F, Caster, 6, {{TEXT("card_quick_brain"), ELDCardTargetKind::Body}})) { return false; }
+        F.Body(Caster).AttributeProjection.Final.CooldownHasteP2 = 2000;
+        F.Body(Caster).Resources.MomentumP2 = 0;
+        FLDCombatHit Payload;
+        if (!SnarkBolt(*this, F, Caster, Target, Payload)) { return false; }
+        // Three native hits of one release (a multi-hit skill's ticks), then the first hit of a second release.
+        for (int32 Tick = 0; Tick < 3; ++Tick)
+        {
+            FLDCombatHit Hit = Payload;
+            Hit.HitId = FGuid::NewGuid();
+            if (!Land(*this, F, Hit)) { return false; }
+        }
+        const int64 FirstRelease = F.Body(Caster).MomentumSources.FindRef(Y16Source);
+        FLDCombatHit Again;
+        if (!SnarkBolt(*this, F, Caster, Target, Again) || !Land(*this, F, Again)) { return false; }
+        Paid[bPerRelease ? 1 : 0] = FirstRelease;
+        TestTrue(TEXT("Every release pays at least once"), F.Body(Caster).MomentumSources.FindRef(Y16Source) > FirstRelease);
+    }
+    TestTrue(TEXT("Today each of the three hits pays; per release only the first does"),
+        Paid[1] > 0 && Paid[0] == 3 * Paid[1]);
+    return true;
+}
 // The server's hit budget (not a game rule): an ordinary step resolves every queued hit; a flood resolves TechHitsPerStep
 // per step, the rest waiting, and never keeps more than TechPendingHitsCap queued.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatHitBudgetTest, "Lockdown.Rules.Combat.Events.HitBudget",
