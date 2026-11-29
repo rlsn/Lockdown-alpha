@@ -846,12 +846,12 @@ class DemoContentImport(unittest.TestCase):
         # element choices.
         data = self.baseline.catalog.data
         self.assertEqual([row["id"] for row in data["cards"]],
-                         ["card_breach_fist", "card_encore", "card_live_wire", "medal_electric"])
+                         ["card_breach_fist", "card_encore", "card_ice_trail", "card_live_wire"])
         breach = self.baseline.catalog.definition("card_breach_fist")
         self.assertEqual((breach["form"], breach["type"], breach["vocab"]), ("body", "grow", ("basic_hit", "armor")))
         self.assertEqual(breach["effects"], ({"op": "breach", "opcode": 70, "basic_stacks": 2},))
-        medal = self.baseline.catalog.definition("medal_electric")
-        self.assertEqual((medal["form"], medal["type"]), ("medal", "element"))
+        encore = self.baseline.catalog.definition("card_encore")
+        self.assertEqual((encore["form"], encore["type"]), ("build", "modify"))
         wire = self.baseline.catalog.definition("card_live_wire")
         self.assertEqual(wire["choose_element"], ("fire", "water"))
         self.assertNotIn("choose_element", self.baseline.catalog.definition("card_encore"))
@@ -874,8 +874,9 @@ class DemoContentImport(unittest.TestCase):
             (lambda data: piece(data, "card_breach_fist")["vocab"].append("armor"), "InvalidReference"),
             (lambda data: piece(data, "card_breach_fist").update(vocab=["armor", "basic_hit", "combo3", "dash", "kill"]),
              "ArrayLength"),
-            # A card's operations belong to its form; a medal carries only its element.
-            (lambda data: piece(data, "medal_electric").update(form="skill"), "CardForm"),
+            # A card's operations belong to its form; the retired skill, dash and medal forms carry nothing.
+            (lambda data: piece(data, "card_encore").update(form="skill"), "CardForm"),
+            (lambda data: piece(data, "card_breach_fist").update(form="medal"), "CardForm"),
             (lambda data: piece(data, "card_breach_fist")["effects"].append(
                 {"op": "auto_recast", "delay": {"unit": "s", "value": 0.5}, "damage_ratio": {"unit": "ratio", "value": 0.5}}),
              "CardForm"),
@@ -934,12 +935,12 @@ class DemoContentImport(unittest.TestCase):
         def row(section, identity):
             return lambda data: next(item for item in data[section] if item["id"] == identity)
 
-        blaze, craft, encore, bolt = (row("cards", "build_blaze"), row("abilities", "craft_q_self"), row("cards", "card_encore"),
+        blaze, craft, breach, bolt = (row("cards", "build_blaze"), row("abilities", "craft_q_self"), row("cards", "card_breach_fist"),
                                       row("abilities", "active_snark_bolt"))
         for mutation, code in (
             # craft_cost alone does nothing; it belongs only on a build card and never on an active.
             (lambda data: blaze(data).update(effects=[deepcopy(cost)]), "IneffectiveEffect"),
-            (lambda data: encore(data)["effects"].append(deepcopy(cost)), "CardForm"),
+            (lambda data: breach(data)["effects"].append(deepcopy(cost)), "CardForm"),
             (lambda data: bolt(data)["effects"].append(deepcopy(cost)), "CardOnlyEffect"),
             # A build payload takes its active form, and only the approved payloads.
             (lambda data: blaze(data)["effects"].__setitem__(0, {"op": "burn", "basic_stacks": 2}), "ObjectShape"),

@@ -299,16 +299,17 @@ def content_fixture():
         {"id": "stat_brains", "per_point": {"APFlat": q("points", 4), "CooldownHasteFlat": q("points", 2), "MomentumRegenFlat": q("momentum/s", 0.25)}},
         {"id": "stat_agility", "per_point": {"AttackSpeedBonusRatio": q("ratio", 0.02), "MoveSpeedBonusRatio": q("ratio", 0.01)}},
     ]
-    # Synthetic cards in native ID order: a basic-hit breach on the body, a skill repeat, Y25's element choice and a medal.
+    # Synthetic cards in native ID order: a basic-hit breach on the body, a build-card repeat, a dash passive and Y25's
+    # element choice.
     cards = [
         {"id": "card_breach_fist", "form": "body", "type": "grow", "vocab": ["basic_hit", "armor"],
          "effects": [{"op": "breach", "basic_stacks": 2}]},
-        {"id": "card_encore", "form": "skill", "type": "modify", "vocab": ["skill_cast"],
+        {"id": "card_encore", "form": "build", "type": "modify", "vocab": ["skill_cast"],
          "effects": [{"op": "auto_recast", "delay": q("s", 0.5), "damage_ratio": q("ratio", 0.5)}]},
+        {"id": "card_ice_trail", "form": "body", "type": "element", "vocab": ["ground"],
+         "effects": [{"op": "dash_ice", "width": q("cm", 160), "duration": q("s", 5)}]},
         {"id": "card_live_wire", "form": "body", "type": "element", "vocab": ["element", "damaged"],
          "choose_element": ["fire", "water"], "effects": [{"op": "element_aura", "radius": q("cm", 150)}]},
-        {"id": "medal_electric", "form": "medal", "type": "element", "vocab": ["element"],
-         "effects": [{"op": "skill_element", "element": "electric", "stacks": 1}]},
     ]
     monsters = []
     for identity, tier, count, hp, attack, armor, speed in (
