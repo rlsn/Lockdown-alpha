@@ -18424,48 +18424,13 @@
           "opcode": 156
         }
       ],
-      "form": "skill",
+      "form": "build",
       "id": "card_next_up",
       "native_id": 219,
       "type": "trigger",
       "vocab": [
         "skill_hit",
         "skill_cast"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "momentum": {
-            "p2": 600,
-            "unit": "momentum"
-          },
-          "op": "skill_hit_momentum",
-          "opcode": 204
-        }
-      ],
-      "form": "skill",
-      "id": "card_pay_back",
-      "native_id": 220,
-      "type": "trigger",
-      "vocab": [
-        "skill_hit",
-        "momentum"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "op": "takedown_reset",
-          "opcode": 215
-        }
-      ],
-      "form": "skill",
-      "id": "card_quick_takedown",
-      "native_id": 221,
-      "type": "trigger",
-      "vocab": [
-        "kill"
       ]
     },
     {
@@ -18483,7 +18448,7 @@
           }
         }
       ],
-      "form": "skill",
+      "form": "build",
       "id": "card_setup_line",
       "native_id": 222,
       "type": "trigger",
@@ -18506,8 +18471,7 @@
           }
         }
       ],
-      "form": "skill",
-      "host_control": true,
+      "form": "build",
       "id": "card_pin_amp",
       "native_id": 223,
       "type": "trigger",
@@ -18531,7 +18495,7 @@
           "opcode": 205
         }
       ],
-      "form": "skill",
+      "form": "build",
       "id": "card_encore",
       "native_id": 224,
       "type": "modify",
@@ -18550,11 +18514,7 @@
           "opcode": 249
         }
       ],
-      "form": "skill",
-      "host_hit_types": [
-        "projectile",
-        "area"
-      ],
+      "form": "build",
       "id": "card_crowd_hit",
       "native_id": 225,
       "type": "modify",
@@ -18577,7 +18537,7 @@
           "opcode": 130
         }
       ],
-      "form": "skill",
+      "form": "build",
       "id": "card_again_now",
       "native_id": 226,
       "type": "modify",
@@ -18610,7 +18570,7 @@
           }
         }
       ],
-      "form": "skill",
+      "form": "build",
       "id": "card_big_one",
       "native_id": 227,
       "type": "modify",
@@ -18638,98 +18598,12 @@
           }
         }
       ],
-      "form": "skill",
-      "host_hit_types": [
-        "targeted",
-        "projectile"
-      ],
+      "form": "build",
       "id": "card_long_reach",
       "native_id": 228,
       "type": "modify",
       "vocab": [
         "range"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "control": {
-            "bp": 4000,
-            "unit": "ratio"
-          },
-          "op": "reshape",
-          "opcode": 249
-        },
-        {
-          "cooldown_ratio": {
-            "bp": 12000,
-            "unit": "ratio"
-          },
-          "cost_ratio": {
-            "bp": 10000,
-            "unit": "ratio"
-          },
-          "op": "cooldown_cost",
-          "opcode": 130
-        }
-      ],
-      "form": "skill",
-      "host_control": true,
-      "id": "card_hold_longer",
-      "native_id": 229,
-      "type": "modify",
-      "vocab": [
-        "control"
-      ]
-    },
-    {
-      "drop_weight": 22,
-      "effects": [
-        {
-          "op": "hp_cost",
-          "opcode": 207,
-          "ratio": {
-            "bp": 25,
-            "unit": "ratio"
-          }
-        },
-        {
-          "op": "skill_damage_factor",
-          "opcode": 206,
-          "ratio": {
-            "bp": 2000,
-            "unit": "ratio"
-          }
-        }
-      ],
-      "form": "skill",
-      "id": "card_blood_price",
-      "native_id": 230,
-      "type": "convert",
-      "vocab": [
-        "low_hp",
-        "heal"
-      ]
-    },
-    {
-      "drop_weight": 22,
-      "effects": [
-        {
-          "ad_ratio": {
-            "bp": 6000,
-            "unit": "ratio"
-          },
-          "damage_type": "Physical",
-          "op": "skill_ad_rider",
-          "opcode": 208
-        }
-      ],
-      "form": "skill",
-      "id": "card_lend_fist",
-      "native_id": 231,
-      "type": "convert",
-      "vocab": [
-        "skill_hit"
       ]
     },
     {
@@ -18743,56 +18617,12 @@
           }
         }
       ],
-      "form": "skill",
+      "form": "build",
       "id": "card_held_breath",
       "native_id": 232,
       "type": "convert",
       "vocab": [
         "shield"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "op": "skill_lifesteal",
-          "opcode": 146,
-          "ratio": {
-            "bp": 2500,
-            "unit": "ratio"
-          }
-        }
-      ],
-      "form": "skill",
-      "id": "card_hurt_heal",
-      "native_id": 233,
-      "type": "convert",
-      "vocab": [
-        "heal",
-        "skill_hit"
-      ]
-    },
-    {
-      "drop_weight": 6,
-      "effects": [
-        {
-          "interval": {
-            "ms": 1000,
-            "unit": "ms"
-          },
-          "op": "idle_ready_amp",
-          "opcode": 103,
-          "ratio": {
-            "bp": 1500,
-            "unit": "ratio"
-          }
-        }
-      ],
-      "form": "skill",
-      "id": "card_held_shot",
-      "native_id": 234,
-      "type": "grow",
-      "vocab": [
-        "idle"
       ]
     },
     {
@@ -18807,7 +18637,7 @@
           }
         }
       ],
-      "form": "skill",
+      "form": "build",
       "id": "card_practice",
       "native_id": 235,
       "type": "grow",
@@ -18830,7 +18660,7 @@
           }
         }
       ],
-      "form": "skill",
+      "form": "build",
       "id": "card_combo_chain",
       "native_id": 236,
       "type": "grow",
@@ -18849,7 +18679,7 @@
           "opcode": 158
         }
       ],
-      "form": "skill",
+      "form": "build",
       "id": "card_blast_reload",
       "native_id": 243,
       "type": "element",
@@ -18865,32 +18695,12 @@
           "opcode": 211
         }
       ],
-      "form": "dash",
+      "form": "body",
       "id": "card_bump_reset",
       "native_id": 244,
       "type": "trigger",
       "vocab": [
         "dash_contact"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "cooldown": {
-            "ms": 1500,
-            "unit": "ms"
-          },
-          "op": "hit_haste_other",
-          "opcode": 156
-        }
-      ],
-      "form": "dash",
-      "id": "card_bump_again",
-      "native_id": 245,
-      "type": "trigger",
-      "vocab": [
-        "dash_contact",
-        "skill_cast"
       ]
     },
     {
@@ -18919,7 +18729,7 @@
           "trigger": "DashComplete"
         }
       ],
-      "form": "dash",
+      "form": "body",
       "id": "card_dash_punch",
       "native_id": 246,
       "type": "trigger",
@@ -18945,7 +18755,7 @@
           "opcode": 212
         }
       ],
-      "form": "dash",
+      "form": "body",
       "id": "card_double_dash",
       "native_id": 248,
       "type": "modify",
@@ -18960,7 +18770,7 @@
           "opcode": 213
         }
       ],
-      "form": "dash",
+      "form": "body",
       "id": "card_pass_through",
       "native_id": 249,
       "type": "modify",
@@ -18997,41 +18807,13 @@
           }
         }
       ],
-      "form": "dash",
+      "form": "body",
       "id": "card_head_down",
       "native_id": 250,
       "type": "modify",
       "vocab": [
         "dash_contact",
         "knockback"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "cooldown_ratio": {
-            "bp": 4000,
-            "unit": "ratio"
-          },
-          "cost_ratio": {
-            "bp": 10000,
-            "unit": "ratio"
-          },
-          "momentum": {
-            "p2": 1500,
-            "unit": "momentum"
-          },
-          "op": "cooldown_cost",
-          "opcode": 130
-        }
-      ],
-      "form": "dash",
-      "id": "card_paid_dash",
-      "native_id": 251,
-      "type": "convert",
-      "vocab": [
-        "momentum",
-        "dash"
       ]
     },
     {
@@ -19050,7 +18832,7 @@
           }
         }
       ],
-      "form": "dash",
+      "form": "body",
       "id": "card_ice_trail",
       "native_id": 253,
       "type": "element",
@@ -19065,7 +18847,7 @@
           "opcode": 239
         }
       ],
-      "form": "dash",
+      "form": "body",
       "id": "card_move_turf",
       "native_id": 254,
       "type": "element",
@@ -19725,91 +19507,6 @@
     {
       "effects": [
         {
-          "element": "fire",
-          "op": "skill_element",
-          "opcode": 210,
-          "stacks": 2
-        }
-      ],
-      "form": "medal",
-      "id": "medal_fire",
-      "native_id": 285,
-      "type": "element",
-      "vocab": [
-        "element"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "element": "water",
-          "op": "skill_element",
-          "opcode": 210,
-          "stacks": 1
-        }
-      ],
-      "form": "medal",
-      "id": "medal_water",
-      "native_id": 286,
-      "type": "element",
-      "vocab": [
-        "element"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "element": "electric",
-          "op": "skill_element",
-          "opcode": 210,
-          "stacks": 1
-        }
-      ],
-      "form": "medal",
-      "id": "medal_electric",
-      "native_id": 287,
-      "type": "element",
-      "vocab": [
-        "element"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "element": "chill",
-          "op": "skill_element",
-          "opcode": 210,
-          "stacks": 1
-        }
-      ],
-      "form": "medal",
-      "id": "medal_chill",
-      "native_id": 288,
-      "type": "element",
-      "vocab": [
-        "element"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "element": "rot",
-          "op": "skill_element",
-          "opcode": 210,
-          "stacks": 1
-        }
-      ],
-      "form": "medal",
-      "id": "medal_rot",
-      "native_id": 289,
-      "type": "element",
-      "vocab": [
-        "element"
-      ]
-    },
-    {
-      "effects": [
-        {
           "ap_step": {
             "p2": 2500,
             "unit": "points"
@@ -19977,7 +19674,7 @@
           }
         }
       ],
-      "form": "dash",
+      "form": "body",
       "id": "card_runaway_train",
       "native_id": 295,
       "type": "convert",
@@ -20181,7 +19878,7 @@
           }
         }
       ],
-      "form": "skill",
+      "form": "build",
       "id": "card_fuel_the_fire",
       "native_id": 303,
       "type": "trigger",
@@ -23005,15 +22702,6 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "card_blood_price.description",
-      "description_text": "这个技能改用生命支付，每点劲换成 [hp_cost.ratio]% 生命上限，不再耗劲；伤害 +[skill_damage_factor.ratio]%；生命不够时放不出。",
-      "icon_id": "icon_card_blood_price",
-      "id": "card_blood_price",
-      "name_key": "card_blood_price.name",
-      "name_text": "拿命换",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "card_both_hands.description",
       "description_text": "第三拳变成两下，每下 [combo_double.multiplier]% 伤害，两下都算普攻命中；每多一张多打一下。",
       "icon_id": "icon_card_both_hands",
@@ -23038,15 +22726,6 @@
       "id": "card_breach_fist",
       "name_key": "card_breach_fist.name",
       "name_text": "越揍越不经打",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "card_bump_again.description",
-      "description_text": "冲刺撞到敌人时，所有技能冷却减少 [hit_haste_other.refund] 秒。",
-      "icon_id": "icon_card_bump_again",
-      "id": "card_bump_again",
-      "name_key": "card_bump_again.name",
-      "name_text": "撞着了再撞",
       "namespace": "DemoContent"
     },
     {
@@ -23123,7 +22802,7 @@
     },
     {
       "description_key": "card_double_stall.description",
-      "description_text": "你的区域、陷阱和地面状态技能可以多留一份；风扇和书包可以多连放一个。",
+      "description_text": "你的区域、陷阱和障碍可以多留一份。",
       "icon_id": "icon_card_double_stall",
       "id": "card_double_stall",
       "name_key": "card_double_stall.name",
@@ -23239,39 +22918,12 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "card_held_shot.description",
-      "description_text": "这个技能就绪后每闲置 [idle_ready_amp.interval] 秒，下一次伤害 +[idle_ready_amp.ratio]%，没有上限，放出后清零。",
-      "icon_id": "icon_card_held_shot",
-      "id": "card_held_shot",
-      "name_key": "card_held_shot.name",
-      "name_text": "憋着一发狠的",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "card_hold_longer.description",
-      "description_text": "这个技能的控制时长 +[reshape.cost_ratio]%（仍计递减），冷却变为 [cooldown_cost.secondary_ratio]%。",
-      "icon_id": "icon_card_hold_longer",
-      "id": "card_hold_longer",
-      "name_key": "card_hold_longer.name",
-      "name_text": "按住多揍一会",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "card_hulking_presence.description",
       "description_text": "每有 [hulking_presence.limit] 额外生命上限，近身范围与碰撞判定半径扩大 [hulking_presence.ratio]%，被击退距离缩短 [hulking_presence.secondary_ratio]%。",
       "icon_id": "icon_card_hulking_presence",
       "id": "card_hulking_presence",
       "name_key": "card_hulking_presence.name",
       "name_text": "大块头有威慑",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "card_hurt_heal.description",
-      "description_text": "这个技能实际造成的生命伤害的 [skill_lifesteal.ratio]% 治疗自己。",
-      "icon_id": "icon_card_hurt_heal",
-      "id": "card_hurt_heal",
-      "name_key": "card_hurt_heal.name",
-      "name_text": "打疼了我回血",
       "namespace": "DemoContent"
     },
     {
@@ -23299,15 +22951,6 @@
       "id": "card_kill_streak",
       "name_key": "card_kill_streak.name",
       "name_text": "越杀越猛",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "card_lend_fist.description",
-      "description_text": "这个技能每次直接命中额外造成 [skill_ad_rider.amount] 物理伤害。",
-      "icon_id": "icon_card_lend_fist",
-      "id": "card_lend_fist",
-      "name_key": "card_lend_fist.name",
-      "name_text": "拳头借给技能",
       "namespace": "DemoContent"
     },
     {
@@ -23410,30 +23053,12 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "card_paid_dash.description",
-      "description_text": "冲刺消耗 [cooldown_cost.limit] 劲，冷却变为 [cooldown_cost.secondary_ratio]%。",
-      "icon_id": "icon_card_paid_dash",
-      "id": "card_paid_dash",
-      "name_key": "card_paid_dash.name",
-      "name_text": "冲刺耗劲",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "card_pass_through.description",
       "description_text": "冲刺穿过敌人身体，对每个穿过的人打一次普攻（不推进连击）。",
       "icon_id": "icon_card_pass_through",
       "id": "card_pass_through",
       "name_key": "card_pass_through.name",
       "name_text": "穿人而过",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "card_pay_back.description",
-      "description_text": "这个技能每次命中回 [skill_hit_momentum.limit] 劲。",
-      "icon_id": "icon_card_pay_back",
-      "id": "card_pay_back",
-      "name_key": "card_pay_back.name",
-      "name_text": "一招回本",
       "namespace": "DemoContent"
     },
     {
@@ -23488,15 +23113,6 @@
       "id": "card_quick_hands",
       "name_key": "card_quick_hands.name",
       "name_text": "手快有手慢无",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "card_quick_takedown.description",
-      "description_text": "这个技能造成击杀或助攻时，它的冷却刷新。",
-      "icon_id": "icon_card_quick_takedown",
-      "id": "card_quick_takedown",
-      "name_key": "card_quick_takedown.name",
-      "name_text": "收人头不用等",
       "namespace": "DemoContent"
     },
     {
@@ -23969,51 +23585,6 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "medal_chill.description",
-      "description_text": "装进技能或本体的元素槽，不占工坊格子：技能命中或本体第三段普攻命中时让目标冻。",
-      "icon_id": "icon_medal_chill",
-      "id": "medal_chill",
-      "name_key": "medal_chill.name",
-      "name_text": "冻勋章",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "medal_electric.description",
-      "description_text": "装进技能或本体的元素槽，不占工坊格子：技能命中或本体第三段普攻命中时让目标麻。",
-      "icon_id": "icon_medal_electric",
-      "id": "medal_electric",
-      "name_key": "medal_electric.name",
-      "name_text": "麻勋章",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "medal_fire.description",
-      "description_text": "装进技能或本体的元素槽，不占工坊格子：技能命中或本体第三段普攻命中时施加 [skill_element.count] 层灼烧。",
-      "icon_id": "icon_medal_fire",
-      "id": "medal_fire",
-      "name_key": "medal_fire.name",
-      "name_text": "烫勋章",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "medal_rot.description",
-      "description_text": "装进技能或本体的元素槽，不占工坊格子：技能命中或本体第三段普攻命中时让目标馊。",
-      "icon_id": "icon_medal_rot",
-      "id": "medal_rot",
-      "name_key": "medal_rot.name",
-      "name_text": "馊勋章",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "medal_water.description",
-      "description_text": "装进技能或本体的元素槽，不占工坊格子：技能命中或本体第三段普攻命中时让目标湿。",
-      "icon_id": "icon_medal_water",
-      "id": "medal_water",
-      "name_key": "medal_water.name",
-      "name_text": "湿勋章",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "monster_advisor.description",
       "description_text": "守在外圈高台的最强野怪，血厚手重：不会主动出手，被打后反击；追得太远就回位。",
       "icon_id": "icon_monster_advisor",
@@ -24128,6 +23699,231 @@
       "id": "monster_scavenger",
       "name_key": "monster_scavenger.name",
       "name_text": "已读不回的 HR",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_black_hole.description",
+      "description_text": "引力与地火合成的技能。",
+      "icon_id": "icon_recipe_black_hole",
+      "id": "recipe_black_hole",
+      "name_key": "recipe_black_hole.name",
+      "name_text": "黑洞",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_bloodletting.description",
+      "description_text": "血契与吸血合成的技能。",
+      "icon_id": "icon_recipe_bloodletting",
+      "id": "recipe_bloodletting",
+      "name_key": "recipe_bloodletting.name",
+      "name_text": "放血",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_cannonball.description",
+      "description_text": "两份重击合成的方向技能。",
+      "icon_id": "icon_recipe_cannonball",
+      "id": "recipe_cannonball",
+      "name_key": "recipe_cannonball.name",
+      "name_text": "炮弹",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_charger.description",
+      "description_text": "蓄劲与电弧合成的技能。",
+      "icon_id": "icon_recipe_charger",
+      "id": "recipe_charger",
+      "name_key": "recipe_charger.name",
+      "name_text": "充能",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_event_horizon.description",
+      "description_text": "两份引力加地火合成的技能。",
+      "icon_id": "icon_recipe_event_horizon",
+      "id": "recipe_event_horizon",
+      "name_key": "recipe_event_horizon.name",
+      "name_text": "奇点",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_firewall.description",
+      "description_text": "筑墙与地火合成的投掷技能。",
+      "icon_id": "icon_recipe_firewall",
+      "id": "recipe_firewall",
+      "name_key": "recipe_firewall.name",
+      "name_text": "火墙",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_frost_ring.description",
+      "description_text": "寒霜与绊索合成的自身技能。",
+      "icon_id": "icon_recipe_frost_ring",
+      "id": "recipe_frost_ring",
+      "name_key": "recipe_frost_ring.name",
+      "name_text": "冰环",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_grapple.description",
+      "description_text": "钩索与绊索合成的锁定技能。",
+      "icon_id": "icon_recipe_grapple",
+      "id": "recipe_grapple",
+      "name_key": "recipe_grapple.name",
+      "name_text": "擒拿",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_guerrilla.description",
+      "description_text": "后撤与绊索合成的技能。",
+      "icon_id": "icon_recipe_guerrilla",
+      "id": "recipe_guerrilla",
+      "name_key": "recipe_guerrilla.name",
+      "name_text": "游击",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_harpoon.description",
+      "description_text": "钩索与重击合成的方向技能。",
+      "icon_id": "icon_recipe_harpoon",
+      "id": "recipe_harpoon",
+      "name_key": "recipe_harpoon.name",
+      "name_text": "鱼叉",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_heavy_armor.description",
+      "description_text": "护身与重击合成的技能。",
+      "icon_id": "icon_recipe_heavy_armor",
+      "id": "recipe_heavy_armor",
+      "name_key": "recipe_heavy_armor.name",
+      "name_text": "重甲",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_inferno.description",
+      "description_text": "两份烈焰加地火合成的技能。",
+      "icon_id": "icon_recipe_inferno",
+      "id": "recipe_inferno",
+      "name_key": "recipe_inferno.name",
+      "name_text": "炼狱",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_iron_wall.description",
+      "description_text": "两份护身合成的自身技能。",
+      "icon_id": "icon_recipe_iron_wall",
+      "id": "recipe_iron_wall",
+      "name_key": "recipe_iron_wall.name",
+      "name_text": "铁壁",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_meteor.description",
+      "description_text": "烈焰与重击合成的投掷技能。",
+      "icon_id": "icon_recipe_meteor",
+      "id": "recipe_meteor",
+      "name_key": "recipe_meteor.name",
+      "name_text": "陨石",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_minefield.description",
+      "description_text": "两份地雷合成的投掷技能。",
+      "icon_id": "icon_recipe_minefield",
+      "id": "recipe_minefield",
+      "name_key": "recipe_minefield.name",
+      "name_text": "地雷阵",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_moat.description",
+      "description_text": "筑墙与水洼合成的投掷技能。",
+      "icon_id": "icon_recipe_moat",
+      "id": "recipe_moat",
+      "name_key": "recipe_moat.name",
+      "name_text": "护城河",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_pickpocket.description",
+      "description_text": "夺劲与钩索合成的技能。",
+      "icon_id": "icon_recipe_pickpocket",
+      "id": "recipe_pickpocket",
+      "name_key": "recipe_pickpocket.name",
+      "name_text": "扒手",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_pitfall.description",
+      "description_text": "地雷与引力合成的投掷技能。",
+      "icon_id": "icon_recipe_pitfall",
+      "id": "recipe_pitfall",
+      "name_key": "recipe_pitfall.name",
+      "name_text": "陷坑",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_second_wind.description",
+      "description_text": "蓄劲与回春合成的技能。",
+      "icon_id": "icon_recipe_second_wind",
+      "id": "recipe_second_wind",
+      "name_key": "recipe_second_wind.name",
+      "name_text": "续航",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_shatter.description",
+      "description_text": "电弧与寒霜合成的技能。",
+      "icon_id": "icon_recipe_shatter",
+      "id": "recipe_shatter",
+      "name_key": "recipe_shatter.name",
+      "name_text": "碎冰",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_spring.description",
+      "description_text": "回春与水洼合成的自身技能。",
+      "icon_id": "icon_recipe_spring",
+      "id": "recipe_spring",
+      "name_key": "recipe_spring.name",
+      "name_text": "清泉",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_steam.description",
+      "description_text": "烈焰与泼水合成的技能。",
+      "icon_id": "icon_recipe_steam",
+      "id": "recipe_steam",
+      "name_key": "recipe_steam.name",
+      "name_text": "蒸汽",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_thunderstorm.description",
+      "description_text": "泼水与电弧合成的技能。",
+      "icon_id": "icon_recipe_thunderstorm",
+      "id": "recipe_thunderstorm",
+      "name_key": "recipe_thunderstorm.name",
+      "name_text": "雷暴",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_vampire.description",
+      "description_text": "两份吸血合成的技能。",
+      "icon_id": "icon_recipe_vampire",
+      "id": "recipe_vampire",
+      "name_key": "recipe_vampire.name",
+      "name_text": "吸血鬼",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "recipe_whirlpool.description",
+      "description_text": "引力与水洼合成的技能。",
+      "icon_id": "icon_recipe_whirlpool",
+      "id": "recipe_whirlpool",
+      "name_key": "recipe_whirlpool.name",
+      "name_text": "漩涡",
       "namespace": "DemoContent"
     },
     {
@@ -25629,8 +25425,6 @@
     "REWARD.PlayerXP.PerLevel": 20,
     "SHOP.CardPrice": 2,
     "SHOP.CardSlots": 4,
-    "SHOP.MedalMaxPerMatch": 1,
-    "SHOP.MedalPrice": 4,
     "SHOP.RefreshPrice": 0,
     "SHOP.RefreshStep": 1,
     "SHOP.SkillPointMaxPerMatch": 2,
@@ -26070,6 +25864,342 @@
       700
     ]
   },
+  "recipes": [
+    {
+      "cards": [
+        {
+          "card": "build_gravity",
+          "copies": 2
+        },
+        {
+          "card": "build_ground_fire",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_event_horizon"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_blaze",
+          "copies": 2
+        },
+        {
+          "card": "build_ground_fire",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_inferno"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_gravity",
+          "copies": 1
+        },
+        {
+          "card": "build_ground_fire",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_black_hole"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_gravity",
+          "copies": 1
+        },
+        {
+          "card": "build_puddle",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_whirlpool"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_wall",
+          "copies": 1
+        },
+        {
+          "card": "build_ground_fire",
+          "copies": 1
+        }
+      ],
+      "delivery": "GroundPoint",
+      "id": "recipe_firewall"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_wall",
+          "copies": 1
+        },
+        {
+          "card": "build_puddle",
+          "copies": 1
+        }
+      ],
+      "delivery": "GroundPoint",
+      "id": "recipe_moat"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_mine",
+          "copies": 2
+        }
+      ],
+      "delivery": "GroundPoint",
+      "id": "recipe_minefield"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_mine",
+          "copies": 1
+        },
+        {
+          "card": "build_gravity",
+          "copies": 1
+        }
+      ],
+      "delivery": "GroundPoint",
+      "id": "recipe_pitfall"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_blaze",
+          "copies": 1
+        },
+        {
+          "card": "build_heavy",
+          "copies": 1
+        }
+      ],
+      "delivery": "GroundPoint",
+      "id": "recipe_meteor"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_hook",
+          "copies": 1
+        },
+        {
+          "card": "build_heavy",
+          "copies": 1
+        }
+      ],
+      "delivery": "DirectionProjectile",
+      "id": "recipe_harpoon"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_heavy",
+          "copies": 2
+        }
+      ],
+      "delivery": "DirectionProjectile",
+      "id": "recipe_cannonball"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_hook",
+          "copies": 1
+        },
+        {
+          "card": "build_snare",
+          "copies": 1
+        }
+      ],
+      "delivery": "Unit",
+      "id": "recipe_grapple"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_guard",
+          "copies": 2
+        }
+      ],
+      "delivery": "Self",
+      "id": "recipe_iron_wall"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_mend",
+          "copies": 1
+        },
+        {
+          "card": "build_puddle",
+          "copies": 1
+        }
+      ],
+      "delivery": "Self",
+      "id": "recipe_spring"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_frost",
+          "copies": 1
+        },
+        {
+          "card": "build_snare",
+          "copies": 1
+        }
+      ],
+      "delivery": "Self",
+      "id": "recipe_frost_ring"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_blaze",
+          "copies": 1
+        },
+        {
+          "card": "build_soak",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_steam"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_soak",
+          "copies": 1
+        },
+        {
+          "card": "build_spark",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_thunderstorm"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_spark",
+          "copies": 1
+        },
+        {
+          "card": "build_frost",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_shatter"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_leech",
+          "copies": 2
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_vampire"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_blood_pact",
+          "copies": 1
+        },
+        {
+          "card": "build_leech",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_bloodletting"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_recoil",
+          "copies": 1
+        },
+        {
+          "card": "build_snare",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_guerrilla"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_drain",
+          "copies": 1
+        },
+        {
+          "card": "build_hook",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_pickpocket"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_surge",
+          "copies": 1
+        },
+        {
+          "card": "build_spark",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_charger"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_surge",
+          "copies": 1
+        },
+        {
+          "card": "build_mend",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_second_wind"
+    },
+    {
+      "cards": [
+        {
+          "card": "build_guard",
+          "copies": 1
+        },
+        {
+          "card": "build_heavy",
+          "copies": 1
+        }
+      ],
+      "delivery": "any",
+      "id": "recipe_heavy_armor"
+    }
+  ],
   "stats": [
     {
       "id": "stat_agility",

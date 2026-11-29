@@ -13,9 +13,9 @@ class TestGameplayResearchLab(unittest.TestCase):
     def test_catalog_alignment(self):
         # 24 fixed actives plus the 12 crafted slot x delivery rows.
         self.assertEqual(len(self.catalog.content["abilities"]), 36)
-        # 85 workshop cards plus the 19 build cards (medals are their own pool).
-        self.assertEqual(len(self.catalog.build_cards_pool()), 104)
-        self.assertEqual(len(self.catalog.medals_pool()), 5)
+        # Build and passive cards after the M3 migration; element medals are retired.
+        self.assertEqual(len(self.catalog.build_cards_pool()), 95)
+        self.assertEqual(len(self.catalog.medals_pool()), 0)
         self.assertEqual(len(self.catalog.content["camps"]["placements"]), 34)
         self.assertEqual(self.catalog.xp_for_level(16), 5340)
         self.assertEqual(self.catalog.card_capacity_at_level(1), 6)

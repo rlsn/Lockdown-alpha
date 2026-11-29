@@ -1373,9 +1373,6 @@ class WorkshopEvidenceTest(AdapterCase):
                       "a planned build sends nothing else")
 
     def test_terminal_cards_must_be_where_the_plan_put_them(self):
-        held_medal = workshop_cards() + [card("medal_fire", 3)]
-        self.assertEqual(self.workshop(workshop_result(cards=held_medal))["status"], "Completed",
-                         "a level-up medal held in the library is a production reward, not a level card")
         extra_card = workshop_cards() + [card("card_third_breath", 3)]
         self.assertIn("PresetNotApplied: the subject ends with cards", self.workshop(workshop_result(cards=extra_card))["reason"])
         moved = workshop_cards()
