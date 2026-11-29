@@ -23,6 +23,11 @@ FString LDUIIcons::PackageFor(const FString& IconId)
     return IconIdIsWellFormed(IconId) ? FString(Folder) / (TEXT("T_") + IconId) : FString();
 }
 
+bool LDUIIcons::IsPendingArt(const FString& IconId)
+{
+    return IconId.StartsWith(TEXT("icon_craft_")) || IconId.StartsWith(TEXT("icon_build_"));
+}
+
 UTexture2D* LDUIIcons::Find(const FString& IconId)
 {
     // Painted faces ask every frame: a found texture is remembered by id and kept loaded. A painted face holds no reference,
@@ -46,7 +51,7 @@ UTexture2D* LDUIIcons::Find(const FString& IconId)
         bool bReported = false;
         Reported.Add(IconId, &bReported);
         // The crafted skills' delivery and build card icons have no art yet: they show the name's first character, warned once.
-        const bool bPending = IconId.StartsWith(TEXT("icon_craft_")) || IconId.StartsWith(TEXT("icon_build_"));
+        const bool bPending = IsPendingArt(IconId);
         if (!bReported && bPending)
         {
             UE_LOG(LogLDUI, Warning, TEXT("LD_UI_ICON_PENDING '%s' has no art yet; the name's first character stands in."), *IconId);

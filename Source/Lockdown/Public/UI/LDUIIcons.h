@@ -22,6 +22,9 @@ namespace LDUIIcons
     LOCKDOWN_API FString PackageFor(const FString& IconId);
     // The imported texture of IconId; null (logged once per id) when the id is malformed or the texture is not imported.
     LOCKDOWN_API UTexture2D* Find(const FString& IconId);
+    // The crafted deliveries' and build cards' icons (icon_craft_*, icon_build_*), which have no art yet: a missing one is
+    // warned as LD_UI_ICON_PENDING instead of logged as an error.
+    LOCKDOWN_API bool IsPendingArt(const FString& IconId);
     // Shows IconId's texture on Image with rounded corners and returns true; collapses Image and returns false for an
     // empty id or a missing texture. Tint multiplies the picture (greys a blocked slot).
     LOCKDOWN_API bool Apply(UImage* Image, const FString& IconId, float CornerRadius, const FLinearColor& Tint = FLinearColor::White);
