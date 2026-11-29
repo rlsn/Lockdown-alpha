@@ -22,7 +22,6 @@
 #include "Vision/LDViewTypes.h"
 #include "LDCombatDirector.generated.h"
 
-struct FLDDormZones;
 namespace LDAirdrop { struct FCandidate; }
 
 struct FLDAirdropRewardFact
@@ -61,6 +60,9 @@ struct FLDCombatCastLedger
     TArray<FLDCombatBodyRef> MomentumStruck;
     bool bBrainsKeystoneRefunded=false;
     int64 PaidMomentumP2=0;
+    // The momentum the release's card and payload grants may still return (LDSkillCraft::RefundRoom): at most its compiled
+    // cost in all (GrantCastRefund), so no skill and passive set gains net momentum from its own release.
+    int64 RefundCapP2=0, RefundedP2=0;
     TArray<FLDDamageFactor> Factors;
     bool bAutoRecast=false;
     // Hit riders of this release (a build card's momentum gain, momentum steal and dash back, LDCombatBranchDirector.cpp):
@@ -123,12 +125,28 @@ struct FLDPassiveEffectRef
     ELDDemoElement Element=ELDDemoElement::None;
     uint8 Tier=1;
 
-    // Whether this card sits on Exit: a learned skill, the innate D, or the body, which carries the primary basic.
+    // A passive (body) card's operations that act on the innate D dash (DemoContent.DASH_CARD_OPS).
+    static bool IsDashCardOp(ELDDemoEffectOp Op)
+    {
+        switch (Op)
+        {
+        case ELDDemoEffectOp::DashContactReset: case ELDDemoEffectOp::EmpowerBasic: case ELDDemoEffectOp::DashSplit:
+        case ELDDemoEffectOp::DashPhase: case ELDDemoEffectOp::DashIce: case ELDDemoEffectOp::GroundRelocate:
+        case ELDDemoEffectOp::DashRam: case ELDDemoEffectOp::RunawayTrain:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    // Whether this card sits on Exit: a learned skill, the innate D, or the body, which carries the primary basic and, for its
+    // dash operations, the innate D.
     bool Targets(const FLDCombatSourceRef& Exit) const
     {
         switch (TargetKind)
         {
-        case ELDCardTargetKind::Body: return Exit.Kind==ELDCombatSourceKind::Basic;
+        case ELDCardTargetKind::Body:
+            return Exit.Kind==ELDCombatSourceKind::Basic || (Exit.Kind==ELDCombatSourceKind::Innate && IsDashCardOp(Effect.GetOp()));
         case ELDCardTargetKind::Skill: return Exit.Kind==ELDCombatSourceKind::Learned && Exit.DefinitionId==Active;
         case ELDCardTargetKind::Dash: return Exit.Kind==ELDCombatSourceKind::Innate;
         default: return false;
@@ -153,6 +171,9 @@ struct FLDCombatActiveTerms
     TOptional<FLDDemoEffectDefinition> PullTerms;
     // K12: the release pays HPCostBpPerMomentum of max HP per momentum of its cost instead of momentum (copies add).
     int64 HPCostBpPerMomentum=0;
+    // short_hp_cost (body cards): a learned release the bar cannot pay pays the bar and the shortfall in health at this
+    // share of max HP per momentum (copies add; LDSkillCraft::SplitShortfall).
+    int64 ShortHPCostBpPerMomentum=0;
     // K06: AutoRecasts repeats of this release, each AutoRecastDelayMs after the previous, at AutoRecastScaleBp.
     int32 AutoRecasts=0;
     int64 AutoRecastDelayMs=0, AutoRecastScaleBp=0;
@@ -234,6 +255,8 @@ struct FLDCombatAction
     FLDCombatSourceRef Source;
     FLDCombatTarget Target;
     FLDCombatBodyRef TargetBody;
+    TWeakObjectPtr<class ALDBreakableProp> Breakable;
+    uint32 BreakableSerial = 0;
     FVector Direction=FVector::ZeroVector;
     FVector TargetPoint=FVector::ZeroVector;  // GroundPoint: the requested point (planar use only)
     int64 StartedAtMs=0;
@@ -340,7 +363,6 @@ struct FLDBodyCombatState
     int64 LastCombatAtMs=0;
     int64 RegenThroughMs=0;
     // D21 (#79): this contender's foot stood inside a dorm at the last regeneration settle.
-    bool bInDorm=false;
     // Sub-P2 remainders in 1e-6 P2; momentum's is signed (positive rising, negative falling, LDMomentum::Settle).
     int64 HpRegenMicroP2=0, MomentumMicroP2=0;
     // The last real combat event of this life for momentum (LastCombatAt without the spawn and rest starts); unset = idle.
@@ -749,6 +771,7 @@ struct FLDMonsterStrike
 
 struct FLDCombatProjectile
 {
+    TSet<TWeakObjectPtr<class ALDBreakableProp>> PropsStruck;
     // The combat effect this flight delivers.
     FGuid EffectId;
     // This flight's own identity, fixed when it is scheduled and distinct from every other flight; observers key on it.
@@ -877,7 +900,6 @@ public:
     FLDCombatActionReceipt QueryActionReceipt(const FLDCombatCaller& Caller, uint64 DirectSequence) const;
     FLDCombatEntryView QueryAvailability(const FLDCombatCaller& Caller, ELDCombatEntry Entry) const;
     // The body stands in a dorm and has been out of combat for DORM.RegenDelaySec (the dorm rest that allows a swap).
-    bool IsDormRested(const FLDCombatBodyRef& Body) const;
     bool BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatOwnerView& Out) const;
     // Spec §6.5: the chain ends Entity's owner receives (its recent ones) and every contender's 本局最离谱 row.
     void ReadOwnerChains(const FGuid& Entity, TArray<FLDChainEndView>& Out) const;
@@ -889,7 +911,7 @@ public:
     bool ReadCombatBody(const FLDCombatBodyRef& Body, FLDCombatBodyRead& Out) const;
     FLDCombatActionReceipt StartNavAttack(const FLDCombatCaller& Caller, const FLDCombatRequestKey& Key,
         const FLDCombatBodyRef& Target, const FGuid& Observed, uint32 ObservationEpoch,
-        const FLDGameplayWritePermit& Permit);
+        const FLDGameplayWritePermit& Permit, class ALDBreakableProp* Breakable = nullptr);
     // Navigation's approach-and-cast orders (unit, ground-point and projectile Q/W, 2026-11-06 decisions): judges the
     // owner's Direct request now, inside the Actions permit, exactly as a queued Direct request would be judged.
     // OutOfRange and Busy (and Blocked sight to a unit) leave the request unrecorded (bFinal false) so the order keeps
@@ -1131,7 +1153,6 @@ private:
     friend class FLDRewardSettlementTest;
     friend class FLDCombatOrderRulesTest;
     friend class FLDCombatRecoveryTest;
-    friend class FLDCombatDormRecoveryTest;
     friend class FLDDemoDevTestCommandsTest;
     friend class FLDDemoAssistSettlementTest;
     friend class FLDDemoGrowthBuildCommandsTest;
@@ -1239,11 +1260,9 @@ private:
     // Effective speed of one body: its projection with the current temporary terms.
     bool EffectiveMoveSpeed(const FLDBodyCombatState& Body, double& OutCmPerSec) const;
     bool Regenerate(int64 NowMs, FString& Error);
-    // Settles every living body through NowMs; only contender bodies receive the D21 Recovery, and a contender whose
-    // foot stands inside one of Dorms at this settle also receives DormRecovery for the interval (#79).
+    // Settles every living body through NowMs; out-of-combat recovery applies only to contenders.
     // Momentum (contenders) settles with the same interval when Momentum is given (the match's MOMENTUM.* terms).
     bool RegenerateBodies(const LDTactical::FOutOfCombatRecovery& Recovery, int64 NowMs, FString& Error,
-        const LDTactical::FOutOfCombatRecovery* DormRecovery = nullptr, const FLDDormZones* Dorms = nullptr,
         const FLDDemoMomentumParameters* Momentum = nullptr);
 
     bool LockDeath(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatHit& Hit, FString& Error);
@@ -1260,12 +1279,18 @@ private:
     // (FLDAttributeProjection::InstalledCards by serial, catalog order of each card's effects), fixed amounts grown for the
     // holder's level (LDSkillGrowth::GrowEffect). False with Error when a listed card or its growth is missing.
     // The charges a learned skill of this body holds (LDCombatSourceRules::SkillCharges with its Y12 copies).
-    bool SkillChargesOf(const FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values, int32& Out, FString& Error) const;
+    // A crafted skill always holds one charge: its build cards (a bag's count) and passives never add charges, so an install
+    // during the cooldown cannot open an extra release.
+    bool SkillChargesOf(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoAbilityValues& Values, int32& Out,
+        FString& Error) const;
     bool CollectPassiveEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, TArray<FLDPassiveEffectRef>& Out,
         FString& Error) const;
     // Momentum change of a contender body (a gain, a spend or a steal), clamped to the bar and booked under Kind; marks
     // the owner view. Camp members hold no momentum (CampMomentumPolicy) and ignore it. Returns the applied change.
     int64 GrantMomentum(FLDBodyCombatState& Body, int64 AmountP2, ELDMomentumBook Kind=ELDMomentumBook::Other);
+    // A card's or a payload's momentum grant caused by one release (Ledger; null outside a release grants in full): it
+    // takes only what is left of the release's refund cap and books what the bar took against it.
+    int64 GrantCastRefund(FLDBodyCombatState& Body, FLDCombatCastLedger* Ledger, int64 AmountP2, ELDMomentumBook Kind);
     // The bar over [FromMs, NowMs) of a contender body (LDMomentum::Settle with its brains rate), booked as combat/idle.
     bool SettleMomentum(FLDBodyCombatState& Body, const FLDDemoMomentumParameters& Momentum, int64 FromMs, int64 NowMs,
         int64& InOutP2, FString& Error);

@@ -54,10 +54,8 @@ def idle_ais(match):
         if row["kind"] != "OpponentAI":
             continue
         missing = []
-        if row["choices"] < 1:
-            missing.append("no active choice")
         if not row["learns"]:
-            missing.append("no active learned")
+            missing.append("no skill placed")
         if max(row["curve"]["xp"]) <= 0:
             missing.append("no XP gained")
         if missing:

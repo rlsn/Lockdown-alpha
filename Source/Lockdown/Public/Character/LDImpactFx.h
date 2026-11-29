@@ -81,9 +81,9 @@ public:
     LDSliceVfx::FLook SliceLook(ESliceTuning Kind, bool bOwn, bool bFocus) const;
     // A visible body's strike reached its release: hits that follow on visible bodies take its tier, direction and
     // owner (MatchHit). Only visible bodies note strikes, so a hit never reveals a hidden source.
-    // Ability: the visible cast's ELDDemoAbilityId for a skill strike (its hits then show that skill's hit), 0 otherwise.
+    // Cast: the visible cast's public composition for a skill strike (its hits then show that cast's hit), empty otherwise.
     void NoteStrike(const ULDHumanoidVisualComponent& Source, LDSliceVfx::EStrike Strike, const FVector& From, const FVector& Dir, bool bOwn,
-        uint8 Ability = 0);
+        const FLDObservedCastView& Cast = FLDObservedCastView());
     struct FStrikeMatch
     {
         LDSliceVfx::EStrike Strike = LDSliceVfx::EStrike::None;
@@ -91,7 +91,7 @@ public:
         FVector Dir = FVector::ZeroVector;
         bool bOwn = false;
         bool bChained = false;   // a later link of a chain: its arc starts at the previous body struck
-        uint8 Ability = 0;       // the matched skill strike's ability (ELDDemoAbilityId), 0 for others
+        FLDObservedCastView Cast;  // the matched skill strike's cast, empty for others
     };
     // The strike a hit HitAgeSeconds old on Victim's Chest belongs to: the nearest in time of the strikes whose kind
     // fits the hit's look, timing and reach; None when no visible strike fits.
@@ -126,6 +126,8 @@ public:
     // A third-party pack system at At, scaled; it plays out and frees itself. Loaded on first use: a missing pack is logged
     // once and the layer is skipped (the game runs without it). Scale follows the local effect strength.
     UNiagaraComponent* PlayPack(LDSliceVfx::EPack Pack, const FVector& At, float Scale, const FRotator& Rotation = FRotator::ZeroRotator);
+    void PlayPickup(const FVector& Foot, const FVector& Chest, bool bReduced);
+    void PlayZapRelease(const FVector& Hand, const LDSliceVfx::FLook& Look, float AgeSeconds);
     // A prop mesh a skill's observed proxy is drawn with (LDSliceVfx::EMesh past the slashes); null while it is missing.
     UStaticMesh* PropMesh(LDSliceVfx::EMesh Mesh);
     // The supporting floor under At (the point itself when nothing is below it within reach).
@@ -143,31 +145,12 @@ public:
     bool IsGround(const UNiagaraComponent* Effect) const;
     // The conduct reaction's splash field round Source's feet at the authoritative radius, for 0.8 s.
     void FieldPulse(const ULDHumanoidVisualComponent& Source, const FVector& Feet, float RadiusCm, const LDSliceVfx::FLook& Look, float AgeSeconds);
-    // The approved reach of a skill's level-1 target (its range and, for a direction line, the band's half width) and
-    // the conduct reaction's splash radius; 0 when the content is unavailable.
-    bool SkillReach(uint8 Ability, float& OutRangeCm, float& OutHalfWidthCm);
-    // Whether a skill's level-1 target is itself (a self-centred skill), from the approved content.
-    bool IsSelfSkill(uint8 Ability);
-    // The approved level-1 distance of a skill's own dash (cm); 0 when it has none.
-    float SkillDashCm(uint8 Ability);
-    // Whether a skill carries an element (its windup and hits then take the element's ink).
-    bool IsElementalSkill(uint8 Ability);
-    // Whether a skill's own damage is physical (its hits are observed with no look, like a basic hit's).
-    bool IsPhysicalSkill(uint8 Ability);
-    // The approved full angle of a skill's level-1 cone target (degrees); 0 when it has none.
-    float SkillConeDegrees(uint8 Ability);
+    // The conduct reaction's splash radius; 0 when the content is unavailable.
     float ConductRadiusCm();
     // The approved radius of a reaction's splash or zone (fog, overload, methane; cm) and the freeze's root time (s); 0 when the
     // reaction has none or the content is unavailable.
     float ReactionRadiusCm(uint8 Reaction);
     float FreezeRootSeconds();
-    // The approved level-1 radius of one of a skill's effects (its self area, zone, ground impact...); 0 when it has none
-    // or the content is unavailable.
-    float SkillEffectRadius(uint8 Ability, uint16 Opcode);
-    // A self skill's own radius (its first effect with one: a parry's counter, a taunt, a self area, a brace's shove); 0
-    // when it has none. Its hold: the longest stance, buff or frenzy it starts on the caster (s); 0 when it has none.
-    float SkillSelfRadius(uint8 Ability);
-    float SkillHoldSeconds(uint8 Ability);
     int32 LiveSliceCount() const { return LiveSlices.Num(); }
     // A visible skill effect's own particles: its flight trail or ground zone on Owner, and its appear burst.
     // (A look with its own designed system, LDSliceVfx::EffectSystemOf, shows that; MoveEffect then keeps it on the proxy.)
@@ -239,7 +222,7 @@ private:
         double At = 0;
         bool bOwn = false;
         int32 Hits = 0;
-        uint8 Ability = 0;
+        FLDObservedCastView Cast;
     };
     TArray<FStrike> Strikes;
     void Release(int32 Index);
@@ -252,6 +235,10 @@ private:
     // A pooled generated system with the common user parameters set and activated; null when it cannot show.
     UNiagaraComponent* SpawnGenerated(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width,
         float Intensity, float Seconds, bool bFocus);
+    UNiagaraComponent* SpawnConfigured(UNiagaraSystem* Asset, const FVector& Start, const FVector& End, const FLinearColor& Tint,
+        float Width, float Intensity, float Seconds, bool bFocus);
+    UPROPERTY() TObjectPtr<UNiagaraSystem> RecoveryPickupSystem;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> ZapReleaseSystem;
     bool LoadSliceAssets();
     bool bSliceAssetsTried = false, bSliceAssetsReady = false;
     UPROPERTY() TObjectPtr<UMaterialInterface> SliceMaterial;

@@ -776,12 +776,12 @@ class DemoContentImport(unittest.TestCase):
         # element choices.
         data = self.baseline.catalog.data
         self.assertEqual([row["id"] for row in data["cards"]],
-                         ["card_breach_fist", "card_encore", "card_live_wire", "medal_electric"])
+                         ["card_breach_fist", "card_encore", "card_ice_trail", "card_live_wire"])
         breach = self.baseline.catalog.definition("card_breach_fist")
         self.assertEqual((breach["form"], breach["type"], breach["vocab"]), ("body", "grow", ("basic_hit", "armor")))
         self.assertEqual(breach["effects"], ({"op": "breach", "opcode": 70, "basic_stacks": 2},))
-        medal = self.baseline.catalog.definition("medal_electric")
-        self.assertEqual((medal["form"], medal["type"]), ("medal", "element"))
+        encore = self.baseline.catalog.definition("card_encore")
+        self.assertEqual((encore["form"], encore["type"]), ("build", "modify"))
         wire = self.baseline.catalog.definition("card_live_wire")
         self.assertEqual(wire["choose_element"], ("fire", "water"))
         self.assertNotIn("choose_element", self.baseline.catalog.definition("card_encore"))
@@ -804,8 +804,9 @@ class DemoContentImport(unittest.TestCase):
             (lambda data: piece(data, "card_breach_fist")["vocab"].append("armor"), "InvalidReference"),
             (lambda data: piece(data, "card_breach_fist").update(vocab=["armor", "basic_hit", "combo3", "dash", "kill"]),
              "ArrayLength"),
-            # A card's operations belong to its form; a medal carries only its element.
-            (lambda data: piece(data, "medal_electric").update(form="skill"), "CardForm"),
+            # A card's operations belong to its form; the retired skill, dash and medal forms carry nothing.
+            (lambda data: piece(data, "card_encore").update(form="skill"), "CardForm"),
+            (lambda data: piece(data, "card_breach_fist").update(form="medal"), "CardForm"),
             (lambda data: piece(data, "card_breach_fist")["effects"].append(
                 {"op": "auto_recast", "delay": {"unit": "s", "value": 0.5}, "damage_ratio": {"unit": "ratio", "value": 0.5}}),
              "CardForm"),
@@ -860,11 +861,11 @@ class DemoContentImport(unittest.TestCase):
         def row(section, identity):
             return lambda data: next(item for item in data[section] if item["id"] == identity)
 
-        blaze, craft, encore = (row("cards", "build_blaze"), row("abilities", "craft_q_self"), row("cards", "card_encore"))
+        blaze, craft, breach = (row("cards", "build_blaze"), row("abilities", "craft_q_self"), row("cards", "card_breach_fist"))
         for mutation, code in (
             # craft_cost alone does nothing; it belongs only on a build card and never on an active.
             (lambda data: blaze(data).update(effects=[deepcopy(cost)]), "IneffectiveEffect"),
-            (lambda data: encore(data)["effects"].append(deepcopy(cost)), "CardForm"),
+            (lambda data: breach(data)["effects"].append(deepcopy(cost)), "CardForm"),
             (lambda data: craft(data)["effects"].append(deepcopy(cost)), "CardOnlyEffect"),
             # A build payload takes its active form, and only the approved payloads.
             (lambda data: blaze(data)["effects"].__setitem__(0, {"op": "burn", "basic_stacks": 2}), "ObjectShape"),
@@ -930,6 +931,65 @@ class DemoContentImport(unittest.TestCase):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(code=code, ops=[effect["op"] for effect in effects]):
                 self.assert_refused(lambda data, effects=effects: library(data).update(effects=deepcopy(effects)), code)
+
+    def test_generic_passives_import_and_refuse(self):
+        r = lambda value: {"unit": "ratio", "value": value}
+        passives = [{"op": "delivery_amp", "delivery": "DirectionProjectile", "area_ratio": r(0.1), "range_ratio": r(0.2),
+                     "speed_ratio": r(0.25), "duration_ratio": r(0.5)},
+                    {"op": "effect_amp", "knockback_ratio": r(0.5), "control_ratio": r(0.3)},
+                    {"op": "bag_burst", "ratio": r(0.4)}, {"op": "crit_heal", "ratio": r(0.15)},
+                    {"op": "short_hp_cost", "ratio": r(0.004)}, {"op": "armor_to_ad", "ratio": r(0.5)}]
+
+        def body(effects):
+            def change(data):
+                row = next(row for row in data["cards"] if row["id"] == "card_live_wire")
+                row.pop("choose_element", None)
+                row["effects"] = deepcopy(effects)
+            return change
+
+        self.edit(body(passives))
+        effects = demo.compile_content(self.root).catalog.definition("card_live_wire")["effects"]
+        self.assertEqual([effect["opcode"] for effect in effects], [281, 282, 283, 284, 285, 286])
+        for effects, code in (
+            ([{"op": "delivery_amp", "delivery": "any"}], "IneffectiveEffect"),
+            ([{"op": "effect_amp"}], "IneffectiveEffect"),
+            ([{"op": "delivery_amp", "delivery": "GroundPoint", "speed_ratio": r(0.2)}], "IneffectiveEffect"),
+            ([{"op": "delivery_amp", "delivery": "Self", "range_ratio": r(0.2)}], "IneffectiveEffect"),
+            ([{"op": "crit_heal", "ratio": r(0)}], "IneffectiveEffect"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code, effects=effects):
+                self.assert_refused(body(effects), code)
+        # The passives are body cards: a skill card cannot carry them.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.assert_refused(lambda data: next(row for row in data["cards"] if row["id"] == "card_encore").update(
+            effects=[{"op": "crit_heal", "ratio": r(0.15)}]), "CardForm")
+
+    def test_recipes_name_reachable_build_card_combinations(self):
+        def recipes(rows):
+            def change(data):
+                self.add_craft_rows(data)
+                data["recipes"] = rows
+                for row in rows:
+                    data["display"].append({"id": row["id"], "namespace": "DemoContent", "name_key": row["id"] + ".name",
+                                            "name_text": "测试名称 " + row["id"], "description_key": row["id"] + ".description",
+                                            "description_text": "TEST ONLY 合成说明", "icon_id": "icon_" + row["id"]})
+            return change
+
+        good = {"id": "recipe_test", "delivery": "Self", "cards": [{"card": "build_blaze", "copies": 2}]}
+        self.edit(recipes([good]))
+        imported = demo.compile_content(self.root).catalog.data["recipes"]
+        self.assertEqual([(row["id"], row["delivery"], row["cards"][0]["copies"]) for row in imported], [("recipe_test", "Self", 2)])
+        for rows, code in (
+            ([{**good, "id": "test_recipe"}], "DuplicateId"),
+            ([good, {**good, "id": "recipe_test_again"}], "DuplicateId"),
+            ([{**good, "cards": [{"card": "build_blaze", "copies": 1}]}], "NumericDomain"),
+            ([{**good, "cards": [{"card": "craft_q_self", "copies": 2}]}], "InvalidReference"),
+            ([{**good, "cards": [{"card": "build_blaze", "copies": 1}, {"card": "build_blaze", "copies": 1}]}], "InvalidReference"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code, rows=rows):
+                self.assert_refused(recipes(rows), code)
 
     def test_schema_keywords_revisions_and_quantity_storage_are_not_silent(self):
         original = (self.root / demo.SCHEMA_SOURCE).read_bytes()
@@ -1052,9 +1112,6 @@ class DemoContentImport(unittest.TestCase):
             (move(on_capture), f"{label} disk overlaps the capture disk"),
             (move(by_camp), f"{label} disk overlaps a camp clearing"),
         ]
-        if kind == "Dorm":
-            cases.append((lambda data: data.update(anchors=[row for row in data["anchors"] if row["kind"] != kind]),
-                          "expected 1..[0-9]+ Dorm anchors, found 0"))
         if events:
             cases.append((move(first(near(c[0], c[1], lambda p: apart(p, [capture] + camps)) for c in events)),
                           "disk overlaps another event disk"))

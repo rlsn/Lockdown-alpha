@@ -29,24 +29,24 @@ enum class ELDDemoCardId : uint16
 {
     CardThirdBreath=200, CardPunchThink=201, CardSolidPunch=202, CardThirdShove=203, CardLongArm=204, CardBothHands=205,
     CardWideSwing=206, CardFistSkill=207, CardQuickHands=208, CardSlowCraft=209, CardScholarPunch=210, CardHeatedUp=211,
-    CardMuscleMemory=212, CardBreachFist=213, CardNextUp=219, CardPayBack=220, CardQuickTakedown=221, CardSetupLine=222, CardPinAmp=223,
-    CardEncore=224, CardCrowdHit=225, CardAgainNow=226, CardBigOne=227, CardLongReach=228, CardHoldLonger=229,
-    CardBloodPrice=230, CardLendFist=231, CardHeldBreath=232, CardHurtHeal=233, CardHeldShot=234, CardPractice=235,
-    CardComboChain=236, CardBlastReload=243, CardBumpReset=244, CardBumpAgain=245, CardDashPunch=246,
-    CardDoubleDash=248, CardPassThrough=249, CardHeadDown=250, CardPaidDash=251, CardIceTrail=253,
+    CardMuscleMemory=212, CardBreachFist=213, CardNextUp=219,   CardSetupLine=222, CardPinAmp=223,
+    CardEncore=224, CardCrowdHit=225, CardAgainNow=226, CardBigOne=227, CardLongReach=228,
+      CardHeldBreath=232,   CardPractice=235,
+    CardComboChain=236, CardBlastReload=243, CardBumpReset=244,  CardDashPunch=246,
+    CardDoubleDash=248, CardPassThrough=249, CardHeadDown=250,  CardIceTrail=253,
     CardMoveTurf=254, CardSpikyHide=256, CardTakedown=257, CardHangOn=258, CardReactionRefund=259,
     CardWaveAfter=260, CardShellBurst=261, CardHardSkin=262, CardBallKick=263, CardSkillCrit=264, CardSkillDrain=265,
     CardDoubleStall=267, CardThickHide=268, CardOverfed=269, CardBerserk=270, CardQuickBrain=271,
     CardPunchHeal=272, CardRunHit=273, CardGrowFat=274, CardKillStreak=275, CardToughSkin=276, CardChargeUp=277,
     CardTurfGrowth=278, CardTally=279, CardLiveWire=280, CardLongSoak=281, CardLouderBlast=282, CardEndlessBurn=283,
-    CardBurnGuard=284, MedalFire=285, MedalWater=286, MedalElectric=287, MedalChill=288, MedalRot=289,
+    CardBurnGuard=284,
     CardBrainSpeed=290, CardSpellbladeEcho=291, CardHeavyMallet=292, CardLetBulletsFly=293, CardEagleStance=294,
     CardRunawayTrain=295, CardSkateBlade=297, CardTonnageCrush=298, CardHulkingPresence=299,
     CardIronHedgehog=300, CardReactivePlating=301, CardDesperado=302, CardFuelTheFire=303, CardRogueWorks=304,
     CardMartialScholar=305,
     BuildBlaze=306, BuildFrost=307, BuildHeavy=308, BuildSoak=309, BuildSnare=310, BuildSpark=311,
     BuildGravity=312, BuildWall=313, BuildGroundFire=314, BuildPuddle=315, BuildGuard=316, BuildMend=317, BuildLeech=318,
-    BuildMine=319, BuildHook=320, BuildDrain=321, BuildSurge=322, BuildBloodPact=323, BuildRecoil=324
+    BuildMine=319, BuildHook=320, BuildDrain=321, BuildSurge=322, BuildBloodPact=323, BuildRecoil=324, BuildRot=325
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
@@ -59,7 +59,7 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
     Wet=30, Electrified=31, Braced=32, CampEnraged=34, CampGuarding=35, Chilled=36, Rotten=37 };
 // Effect operations of the crafted deliveries and the build cards' payloads, the cards (196..232; issue #287 spec §7), the
 // P4 element/ground-state operations (233..242), the #292 P5 card operations (243..255) and the #345 card operations
-// (263..278), the build card cost (279) and the build card heal (280).
+// (263..278), the build card cost (279), the build card heal (280) and the generic passives (281..286).
 // Dash (8) is the innate D dash's move. Retired operation identities must never be reused (native_ids.json retired_ranges): 3..6, 9..11, 13, 15..20, 23, 25..30,
 // 32..36, 38..39, 41..49, 51, 53, 55..69, 72..76, 78, 80, 82..89, 92..93, 95..96, 100, 102, 104, 120..129, 131..137,
 // 139..145, 147..155, 159..163, 165..171, 174..175, 177..183, 185..195, 235..237, 252, 254, 256..262, 269.
@@ -88,5 +88,6 @@ enum class ELDDemoEffectOp : uint16
     BrainSpeed=263, SpellbladeEcho=264, HeavyMallet=265, ProjectileFlightAmp=266, EagleStance=267,
     RunawayTrain=268, SkateBlade=270, TonnageCrush=271, HulkingPresence=272,
     IronHedgehog=273, ReactivePlating=274, Desperado=275, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
-    CraftCost=279, Heal=280
+    CraftCost=279, Heal=280,
+    DeliveryAmp=281, EffectAmp=282, BagBurst=283, CritHeal=284, ShortHpCost=285, ArmorToAd=286
 };

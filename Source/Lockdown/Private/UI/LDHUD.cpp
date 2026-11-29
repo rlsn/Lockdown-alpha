@@ -481,9 +481,14 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 auto* Face=WidgetTree->ConstructWidget<UOverlay>();
                 for(UWidget* Layer:{static_cast<UWidget*>(Tile),static_cast<UWidget*>(Icon)})
                 {auto* LayerSlot=Face->AddChildToOverlay(Layer);LayerSlot->SetHorizontalAlignment(HAlign_Fill);LayerSlot->SetVerticalAlignment(VAlign_Fill);LayerSlot->SetPadding(FMargin(Layer==Icon?1.f:0.f));}
+                UTextBlock* TileElementGlyph=Words(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::Ink,true);TileElementGlyph->SetJustification(ETextJustify::Center);
+                auto* TileElementBadge=WidgetTree->ConstructWidget<UBorder>();TileElementBadge->SetBrush(FSlateColorBrush(FLinearColor::White));
+                TileElementBadge->SetPadding(FMargin(2,0));TileElementBadge->SetContent(TileElementGlyph);TileElementBadge->SetVisibility(ESlateVisibility::Collapsed);
+                {auto* TileBadgeSlot=Face->AddChildToOverlay(TileElementBadge);TileBadgeSlot->SetHorizontalAlignment(HAlign_Left);TileBadgeSlot->SetVerticalAlignment(VAlign_Top);}
                 auto* Side=Fixed(Face,HudTargetActiveSide,HudTargetActiveSide);Side->SetVisibility(ESlateVisibility::Visible);
                 Row->AddChildToHorizontalBox(Side)->SetPadding(FMargin(Index?3.f:0.f,0,0,0));
                 TargetActiveTiles.Add(Tile);TargetActiveNames.Add(Name);TargetActiveIcons.Add(Icon);
+                TargetActiveElements.Add(TileElementBadge);TargetActiveElementGlyphs.Add(TileElementGlyph);
             }
             TargetActivesRow=Row;Head->AddChildToHorizontalBox(Row)->SetPadding(FMargin(10,0,0,0));
             if(auto* ActivesSlot=Cast<UHorizontalBoxSlot>(Row->Slot)){ActivesSlot->SetVerticalAlignment(VAlign_Center);}
@@ -1115,6 +1120,18 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             UTextBlock* ElementText=nullptr;
             Entry.ElementChip=Chip(ElementText,LDBroadcast::Ink,LDBroadcast::White,false);Entry.ElementGlyph=ElementText;Entry.ElementChip->SetPadding(FMargin(4,0));
             auto* ElementLayer=Face->AddChildToOverlay(Entry.ElementChip);ElementLayer->SetHorizontalAlignment(HAlign_Left);ElementLayer->SetVerticalAlignment(VAlign_Top);ElementLayer->SetPadding(FMargin(2,2,0,0));
+            {
+                UTextBlock* EmblemText=nullptr;
+                Entry.EmblemChip=Chip(EmblemText,LDBroadcast::White,LDBroadcast::Ink.CopyWithNewOpacity(.9f),false);Entry.EmblemGlyph=EmblemText;
+                Entry.EmblemChip->SetPadding(FMargin(0));
+                auto* EmblemFace=WidgetTree->ConstructWidget<UOverlay>();
+                Entry.EmblemPicture=WidgetTree->ConstructWidget<UImage>();Entry.EmblemPicture->SetDesiredSizeOverride(FVector2D(18,18));
+                Entry.EmblemPicture->SetVisibility(ESlateVisibility::Collapsed);
+                EmblemFace->AddChildToOverlay(Entry.EmblemPicture);
+                auto* EmblemGlyphLayer=EmblemFace->AddChildToOverlay(EmblemText);EmblemGlyphLayer->SetHorizontalAlignment(HAlign_Center);EmblemGlyphLayer->SetVerticalAlignment(VAlign_Center);
+                Entry.EmblemChip->SetContent(EmblemFace);
+                auto* EmblemLayer=Face->AddChildToOverlay(Entry.EmblemChip);EmblemLayer->SetHorizontalAlignment(HAlign_Left);EmblemLayer->SetVerticalAlignment(VAlign_Bottom);EmblemLayer->SetPadding(FMargin(2,0,0,2));
+            }
             UTextBlock* ChargeText=nullptr;
             Entry.ChargeChip=Chip(ChargeText,LDBroadcast::White,LDBroadcast::Ink.CopyWithNewOpacity(.9f),true);Entry.ChargeCount=ChargeText;Entry.ChargeChip->SetPadding(FMargin(4,0));
             auto* ChargeLayer=Face->AddChildToOverlay(Entry.ChargeChip);ChargeLayer->SetHorizontalAlignment(HAlign_Right);ChargeLayer->SetVerticalAlignment(VAlign_Top);ChargeLayer->SetPadding(FMargin(0,2,2,0));
@@ -2284,7 +2301,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         ChoiceStats.bShowScalingFormula=FSlateApplication::IsInitialized()&&FSlateApplication::Get().GetModifierKeys().IsAltDown();
         // The 构筑 panel draws nothing (the build ring shows its decisions); its command guards follow the view every frame.
         ChoicesPanel->Present(Progression?*Progression:FLDProgressionView(),O.Match,O.Life,O.LifePhase,BuildStage,
-            Content,HudSlotKeys(*PC),bOwnMatch&&OwnCombat&&OwnCombat->bDormRegenActive);
+            Content,HudSlotKeys(*PC));
     }
     if(StatBar)
     {
@@ -2577,19 +2594,30 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             HudSetColor(Entry.Key,bRejected?LDBroadcast::White:Style.KeyInk);
         }
         HudSetText(Entry.Key,View.Key);HudSetText(Entry.Glyph,View.Glyph);
+        // The skill's composed icon: its base (a recipe's or the delivery's), its main card's emblem, its element's badge.
+        const LDHUD::FComposedIcon Composed=Index<3&&Input.bHasSource
+            ?LDHUD::ComposedIcon(Content,Progression,Input.DefinitionId,Input.Branch):LDHUD::FComposedIcon();
+        const FString& BaseIcon=Composed.BaseIconId.IsEmpty()?View.IconId:Composed.BaseIconId;
         {
             const int32 Tint=int32(HudIconTintOf(Look));
-            if(Entry.AppliedIcon!=View.IconId||Entry.AppliedTint!=Tint)
+            if(Entry.AppliedIcon!=BaseIcon||Entry.AppliedTint!=Tint)
             {
-                Entry.AppliedIcon=View.IconId;Entry.AppliedTint=Tint;
-                const bool bPicture=LDUIIcons::Apply(Entry.Picture,View.IconId,6.f,HudIconTint(EHudIconTint(Tint)));
+                Entry.AppliedIcon=BaseIcon;Entry.AppliedTint=Tint;
+                const bool bPicture=LDUIIcons::Apply(Entry.Picture,BaseIcon,6.f,HudIconTint(EHudIconTint(Tint)));
                 HudSetShown(Entry.Glyph,!bPicture,ESlateVisibility::HitTestInvisible);
             }
         }
         HudSetText(Entry.Cost,View.Cost);HudSetShown(Entry.CostChip,!View.Cost.IsEmpty(),ESlateVisibility::HitTestInvisible);
         {
             // The element the bound active applies (a crafted skill's first installed one), in its element ink.
-            const uint8 Element=Index<3&&Input.bHasSource?LDHUD::SlotElement(Content,Progression,Input.DefinitionId,Input.Branch):0;
+            const uint8 Element=Composed.Element;
+            HudSetShown(Entry.EmblemChip,!Composed.EmblemIconId.IsEmpty(),ESlateVisibility::HitTestInvisible);
+            if(Entry.AppliedEmblem!=Composed.EmblemIconId)
+            {
+                Entry.AppliedEmblem=Composed.EmblemIconId;
+                const bool bEmblem=!Composed.EmblemIconId.IsEmpty()&&LDUIIcons::Apply(Entry.EmblemPicture,Composed.EmblemIconId,0.f);
+                HudSetText(Entry.EmblemGlyph,bEmblem?FString():Composed.EmblemGlyph);
+            }
             const FLinearColor Inks[6]={LDBroadcast::White,LDBroadcast::Fire,LDBroadcast::Water,LDBroadcast::Shock,LDBroadcast::Chill,LDBroadcast::Rot};
             HudSetShown(Entry.ElementChip,Element>0&&Element<6,ESlateVisibility::HitTestInvisible);
             if(Element>0&&Element<6)
@@ -2883,12 +2911,20 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         for(int32 Index=0;Card.bActives&&Index<TargetActiveTiles.Num();++Index)
         {
             const LDHUD::FObservedCard::FActiveChip& Chip=Card.Actives[Index];
-            const FString Tip=Chip.Key+TEXT(" · ")+Chip.Name;
+            const FString Tip=Chip.Key+TEXT(" · ")+Chip.Name+(Chip.Elements.IsEmpty()?FString():TEXT(" · ")+Chip.Elements);
             UWidget* Tile=TargetActiveTiles[Index]->GetParent()?TargetActiveTiles[Index]->GetParent()->GetParent():nullptr;
             if(Tile&&!Tile->GetToolTipText().ToString().Equals(Tip,ESearchCase::CaseSensitive)){Tile->SetToolTipText(FText::FromString(Tip));}
             const bool bPicture=LDUIIcons::Apply(TargetActiveIcons[Index],Chip.IconId,0.f);
             HudSetText(TargetActiveNames[Index],Chip.bEmpty||bPicture?FString():Chip.Name.Left(1));
             TargetActiveTiles[Index]->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(Chip.bEmpty?.45f:.9f));
+            const FLinearColor Inks[6]={LDBroadcast::White,LDBroadcast::Fire,LDBroadcast::Water,LDBroadcast::Shock,LDBroadcast::Chill,LDBroadcast::Rot};
+            const bool bElement=Chip.Element>0&&Chip.Element<6;
+            HudSetShown(TargetActiveElements[Index],bElement,ESlateVisibility::HitTestInvisible);
+            if(bElement)
+            {
+                HudSetText(TargetActiveElementGlyphs[Index],LDHUD::ElementGlyph(Chip.Element));
+                if(TargetActiveElements[Index]->GetBrushColor()!=Inks[Chip.Element]){TargetActiveElements[Index]->SetBrushColor(Inks[Chip.Element]);}
+            }
         }
     }
 

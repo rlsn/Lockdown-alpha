@@ -6,6 +6,7 @@
 #include "Character/LDHitFeel.h"
 #include "Audio/LDAudioTypes.h"
 #include "Audio/LDMusicSelection.h"
+#include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
 #include "Framework/LDCaptureTypes.h"
 #include "Misc/AutomationTest.h"
@@ -286,15 +287,15 @@ bool FLDActionMotionFamiliesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The combo reads jab, cross, finisher"),LDActionMotion::FamilyOf(true,1,0)==EFamily::Jab
         &&LDActionMotion::FamilyOf(true,2,0)==EFamily::Cross&&LDActionMotion::FamilyOf(true,3,0)==EFamily::Finisher
         &&LDActionMotion::FamilyOf(true,0,0)==EFamily::Jab);
-    TestTrue(TEXT("Skills take the family of what they do"),
-        LDActionMotion::FamilyOf(false,0,uint8(ELDDemoAbilityId::ActiveSnarkBolt))==EFamily::OneHandThrow
-        &&LDActionMotion::FamilyOf(false,0,uint8(ELDDemoAbilityId::ActiveZap))==EFamily::OneHandThrow
-        &&LDActionMotion::FamilyOf(false,0,uint8(ELDDemoAbilityId::ActiveCalculusDrop))==EFamily::HeavySlam
-        &&LDActionMotion::FamilyOf(false,0,uint8(ELDDemoAbilityId::ActiveNotMad))==EFamily::Ready
-        &&LDActionMotion::FamilyOf(false,0,uint8(ELDDemoAbilityId::ActiveOpenMic))==EFamily::TwoHandShot);
-    // Every active skill has a family; a skill unknown to the table sets a two-hand shot rather than nothing.
-    for(const uint8 Ability:{uint8(ELDDemoAbilityId::ActiveHoseDown),uint8(ELDDemoAbilityId::ActiveDeskFan),uint8(0)})
-    {TestTrue(TEXT("Areas and unknown casts set with both hands"),LDActionMotion::FamilyOf(false,0,Ability)==EFamily::TwoHandShot);}
+    // A cast's delivery (FLDObservedCastView::Delivery, 1 + the target mode) picks its family.
+    const auto DeliveryOf=[](ELDDemoTargetMode Mode){return uint8(uint8(Mode)+1);};
+    TestTrue(TEXT("Casts take the family of their delivery"),
+        LDActionMotion::FamilyOf(false,0,DeliveryOf(ELDDemoTargetMode::DirectionProjectile))==EFamily::OneHandThrow
+        &&LDActionMotion::FamilyOf(false,0,DeliveryOf(ELDDemoTargetMode::Unit))==EFamily::OneHandThrow
+        &&LDActionMotion::FamilyOf(false,0,DeliveryOf(ELDDemoTargetMode::GroundPoint))==EFamily::HeavySlam
+        &&LDActionMotion::FamilyOf(false,0,DeliveryOf(ELDDemoTargetMode::Self))==EFamily::Ready);
+    for(const uint8 Delivery:{DeliveryOf(ELDDemoTargetMode::DirectionLine),DeliveryOf(ELDDemoTargetMode::DirectionCone),uint8(0)})
+    {TestTrue(TEXT("Lines, cones and an unknown cast set with both hands"),LDActionMotion::FamilyOf(false,0,Delivery)==EFamily::TwoHandShot);}
     for(int32 F=0;F<=int32(EFamily::Ready);++F)
     {
         const LDActionMotion::FBlend Standing=LDActionMotion::BlendOf(EFamily(F),false),Moving=LDActionMotion::BlendOf(EFamily(F),true);
@@ -327,19 +328,20 @@ bool FLDActionMotionFamiliesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The finisher shifts the whole body, the jab only the upper body"),
         LDActionMotion::BlendOf(EFamily::Finisher,false).Full==1.f&&LDActionMotion::BlendOf(EFamily::Jab,false).Full==0.f
         &&LDActionMotion::BlendOf(EFamily::Cross,false).Upper>LDActionMotion::BlendOf(EFamily::Jab,false).Upper);
-    // Skill motions of their own: the approved zap keeps its family motion; every own clip releases inside its window.
-    TestNull(TEXT("The approved zap keeps its family motion"),LDActionMotion::OwnMotionOf(uint8(ELDDemoAbilityId::ActiveZap)));
+    // Delivery motions of their own: a landing keeps its family motion; every own clip releases inside its window.
+    TestNull(TEXT("A landing keeps its family motion"),LDActionMotion::OwnMotionOf(DeliveryOf(ELDDemoTargetMode::GroundPoint)));
+    TestNull(TEXT("No cast, no own motion"),LDActionMotion::OwnMotionOf(0));
     int32 Own=0;
-    for(int32 Ability=0;Ability<256;++Ability)
+    for(int32 Delivery=0;Delivery<256;++Delivery)
     {
-        if(const LDActionMotion::FOwnMotion* Motion=LDActionMotion::OwnMotionOf(uint8(Ability)))
+        if(const LDActionMotion::FOwnMotion* Motion=LDActionMotion::OwnMotionOf(uint8(Delivery)))
         {
             ++Own;
             TestTrue(FString::Printf(TEXT("Own motion %s releases between its start and end"),Motion->Clip),
                 Motion->Start>=0.f&&Motion->Start<Motion->Release&&Motion->Release<Motion->End);
         }
     }
-    TestEqual(TEXT("Fifteen skills have a motion of their own"),Own,15);
+    TestEqual(TEXT("The targeted, flight and self deliveries have a motion of their own"),Own,3);
     return true;
 }
 
@@ -419,12 +421,14 @@ bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
     {
         auto* Take=NewObject<USoundWave>();Take->SoundClassObject=SfxClass;Take->Duration=.3f;
         Catalog->Cues[0].Variants.Add(Take);
-        FLDAudioKeyedEntry& Skill=Catalog->SkillReleases.AddDefaulted_GetRef();Skill.Key=uint8(ELDDemoAbilityId::ActiveZap);Skill.Sounds.Add(Take);
+        // Two keyed takes by their recorded number (LDAudioFeel::VoiceOf): the electric release and the targeted strike's hit.
+        constexpr uint8 ZapTake=127,ElbowTake=97;
+        FLDAudioKeyedEntry& Skill=Catalog->SkillReleases.AddDefaulted_GetRef();Skill.Key=ZapTake;Skill.Sounds.Add(Take);
         TestTrue(TEXT("Takes and skill releases resolve"),Catalog->Resolve(Out,Error)&&Out.Cues[int32(Catalog->Cues[0].Cue)].Num()==2
-            &&Out.Skills[uint8(ELDDemoAbilityId::ActiveZap)].Num()==1&&Out.Skills[uint8(ELDDemoAbilityId::ActiveElbow)].IsEmpty());
-        FLDAudioKeyedEntry& Hit=Catalog->SkillHits.AddDefaulted_GetRef();Hit.Key=uint8(ELDDemoAbilityId::ActiveElbow);Hit.Sounds.Add(Take);
-        TestTrue(TEXT("Skill hits resolve by ability"),Catalog->Resolve(Out,Error)&&Out.SkillHits[uint8(ELDDemoAbilityId::ActiveElbow)].Num()==1
-            &&Out.SkillHits[uint8(ELDDemoAbilityId::ActiveZap)].IsEmpty());
+            &&Out.Skills[ZapTake].Num()==1&&Out.Skills[ElbowTake].IsEmpty());
+        FLDAudioKeyedEntry& Hit=Catalog->SkillHits.AddDefaulted_GetRef();Hit.Key=ElbowTake;Hit.Sounds.Add(Take);
+        TestTrue(TEXT("Skill hits resolve by key"),Catalog->Resolve(Out,Error)&&Out.SkillHits[ElbowTake].Num()==1
+            &&Out.SkillHits[ZapTake].IsEmpty());
         FLDAudioKeyedEntry Again=Catalog->SkillReleases[0];Catalog->SkillReleases.Add(Again);
         TestFalse(TEXT("A repeated skill release is an error"),Catalog->Resolve(Out,Error));
         Fill();auto* Wrong=NewObject<USoundWave>();Wrong->SoundClassObject=UIClass;Wrong->Duration=.3f;Catalog->Cues[0].Variants.Add(Wrong);

@@ -120,8 +120,7 @@ struct FLDDemoCardParameters
 // Spec §3.13 rest shop: SkillSlots skills and CardSlots cards per stock (VocabCardSlots of the cards drawn with VocabWeight for a
 // candidate sharing the build's vocabulary, the rest uniformly), the prices in stat points, the refresh price (RefreshPrice may
 // be 0: the rest's first refresh is free) rising RefreshStep per refresh of one rest, one build-card offer (SkillPointPrice, at
-// most SkillPointMaxPerMatch per match; the keys keep their former skill-point names) and a random element medal (MedalPrice,
-// at most MedalMaxPerMatch per match).
+// most SkillPointMaxPerMatch per match; the keys keep their former skill-point names).
 USTRUCT()
 struct FLDDemoShopParameters
 {
@@ -135,8 +134,6 @@ struct FLDDemoShopParameters
     UPROPERTY() int32 RefreshStep = 0;
     UPROPERTY() int32 SkillPointPrice = 0;
     UPROPERTY() int32 SkillPointMaxPerMatch = 0;
-    UPROPERTY() int32 MedalPrice = 0;
-    UPROPERTY() int32 MedalMaxPerMatch = 0;
 };
 
 // Spec §10.3 (P6) mid-field objectives: StartMs of segment-local field time after each timed segment starts, announced
@@ -206,9 +203,9 @@ struct FLDDemoAffixParameters
     UPROPERTY() int32 AuditSkillPointsMax = 0;
 };
 
-// Element medals drop on their own, never from a card offer or the shop: a level-up that queues no card offer, the last hit
-// on a camp monster by its tier, the Boss's last hit, and each event reward (airdrop, locker, mini flag, arena, peddler).
-// Each is a chance in basis points (MEDAL.*Chance) to receive one uniformly drawn medal.
+// Element drops (the keys keep their former medal names): a level-up that queues no card offer, the last hit on a camp
+// monster by its tier, the Boss's last hit, and each event reward (airdrop, locker, mini flag, arena, peddler). Each is a
+// chance in basis points (MEDAL.*Chance) of one ElementCard offer.
 USTRUCT()
 struct FLDDemoMedalParameters
 {
@@ -688,7 +685,7 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 LevelGapXPStepBp = 0;
     UPROPERTY() int64 LevelGapXPMinBp = 0;
     UPROPERTY() int64 LevelGapXPMaxBp = 0;
-    // REWARD.KillMedalChance: the chance a contender kill outside the final field drops an element medal for the killer.
+    // REWARD.KillMedalChance: the chance a contender kill outside the final field drops an ElementCard offer for the killer.
     UPROPERTY() int64 KillMedalChanceBp = 0;
     // #198 points: OpeningPoints at BeginMatch, PointsPerLevel for every level crossed up to the cap, then MaxLevelPoints
     // for every full MaxLevelPointsXP past the top threshold. A build change commits only BuildSafeWindowMs after the
@@ -986,6 +983,8 @@ struct FLDDemoEffectDefinition
     UPROPERTY() bool bCenterOnly = false;
     UPROPERTY() bool bAsDash = false;
     UPROPERTY() bool bAlwaysCrit = false;
+    // delivery_amp: one bit per ELDDemoTargetMode its learned skills use (all bits = any delivery).
+    UPROPERTY() uint8 DeliveryMask = 0;
     // #198 F workshop field use (content.json key -> field): damage_ratio MultiplierBp (a damage multiplier of the target's
     // package), ratio RatioBp (a geometry/time multiplier or a share), cooldown_ratio SecondaryRatioBp, cost_ratio CostRatioBp,
     // angle AngleDegrees, range_cap and radius RadiusCm, distance DistanceCm, stun_duration/root_duration SecondaryDurationMs,
@@ -1129,6 +1128,33 @@ struct FLDDemoCardDefinition
     UPROPERTY() TArray<FLDDemoEffectDefinition> Effects;
 
     ELDDemoCardId GetNativeId() const { return static_cast<ELDDemoCardId>(NativeId); }
+};
+
+// One build card a recipe asks for, at least Copies times.
+USTRUCT()
+struct FLDDemoRecipeCard
+{
+    GENERATED_BODY()
+
+    FLDDemoRecipeCard() = default;
+    FLDDemoRecipeCard(FName InCard, int32 InCopies) : Card(InCard), Copies(InCopies) {}
+
+    UPROPERTY() FName Card;
+    UPROPERTY() int32 Copies = 1;
+};
+
+// A recipe names a crafted skill that holds a signature combination of build cards (LDSkillCraft::MatchRecipe); its name
+// and icon are the display row of its id.
+USTRUCT()
+struct FLDDemoRecipeDefinition
+{
+    GENERATED_BODY()
+
+    UPROPERTY() FString Id;
+    // Any crafted delivery, or only Delivery.
+    UPROPERTY() bool bAnyDelivery = true;
+    UPROPERTY() ELDDemoTargetMode Delivery = ELDDemoTargetMode::Self;
+    UPROPERTY() TArray<FLDDemoRecipeCard> Cards;
 };
 
 // One universal final mod: a public rule rewrite of the showdown win or its flagpole (content §4.7). Each card reads only
@@ -1325,6 +1351,8 @@ struct LOCKDOWN_API FLDDemoContentDefinitions
     UPROPERTY() TArray<FLDDemoStatDefinition> Stats;
     // Spec §7: the build cards, in native id order.
     UPROPERTY() TArray<FLDDemoCardDefinition> Cards;
+    // The crafted skill names, in author order (an earlier row wins a specificity tie).
+    UPROPERTY() TArray<FLDDemoRecipeDefinition> Recipes;
     UPROPERTY() TArray<FLDDemoFinalModDefinition> FinalMods;
     UPROPERTY() TArray<FLDDemoMonsterDefinition> Monsters;
     UPROPERTY() TArray<FLDDemoCampPlacement> Camps;

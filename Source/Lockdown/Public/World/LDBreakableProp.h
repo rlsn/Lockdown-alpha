@@ -1,0 +1,90 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "LDBreakableProp.generated.h"
+
+class UBoxComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UStaticMesh;
+class UStaticMeshComponent;
+class UNiagaraComponent;
+
+UENUM(BlueprintType)
+enum class ELDBreakableFinish : uint8 { Debris, Vehicle, Hydrant };
+
+USTRUCT()
+struct FLDBreakableState
+{
+    GENERATED_BODY()
+    UPROPERTY() uint8 Hits = 0;
+    UPROPERTY() uint32 Serial = 0;
+    UPROPERTY() double BrokenAt = -1.;
+};
+
+// Map-authored, public scenery. It has no combat body, health rewards, or environmental damage.
+UCLASS(Blueprintable)
+class LOCKDOWN_API ALDBreakableProp : public AActor
+{
+    GENERATED_BODY()
+public:
+    ALDBreakableProp();
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Breakable") TObjectPtr<UStaticMeshComponent> Intact;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Breakable") TObjectPtr<UBoxComponent> Solid;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Breakable", meta=(ClampMin="1", ClampMax="3")) int32 HitsToBreak = 1;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Breakable") ELDBreakableFinish Finish = ELDBreakableFinish::Debris;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Breakable") bool bSolidWhenIntact = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Breakable") bool bBlocksSight = false;
+    UPROPERTY(EditDefaultsOnly, Category="Breakable|Debris") TArray<TObjectPtr<UStaticMesh>> FragmentMeshes;
+
+    UFUNCTION(BlueprintPure, Category="Breakable") bool IsBroken() const { return State.BrokenAt >= 0.; }
+    UFUNCTION(BlueprintPure, Category="Breakable") int32 HitsRemaining() const;
+    bool AcceptDamage(const FGuid& HitId);
+    FBox Bounds() const;
+    FVector AttackPoint() const;
+    FVector NearestSide(const FVector& From) const;
+    bool HasClearAttack(const FVector& From) const;
+    bool StopsShots() const;
+    uint32 BreakSerial() const { return State.Serial; }
+
+    static ALDBreakableProp* FindAt(UWorld& World, const FVector& Point);
+    static ALDBreakableProp* FirstOnSegment(UWorld& World, const FVector& Start, const FVector& End,
+        double Padding, double& Fraction, bool bTraceHeight = false,
+        const TSet<TWeakObjectPtr<ALDBreakableProp>>* Ignore = nullptr);
+
+private:
+    friend class FLDBreakablePropReviewTest;
+    UPROPERTY(ReplicatedUsing=OnRep_State) FLDBreakableState State;
+    UFUNCTION() void OnRep_State();
+    TArray<FGuid, TInlineAllocator<12>> RecentHits;
+    struct FFragment
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Part;
+        TWeakObjectPtr<UMaterialInstanceDynamic> Material;
+        FVector Centre = FVector::ZeroVector;
+        FVector Start = FVector::ZeroVector;
+        FVector End = FVector::ZeroVector;
+        FRotator Turn = FRotator::ZeroRotator;
+        double Flight = .7;
+        double Hop = 0.;
+    };
+    TArray<FFragment> Fragments;
+    UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> Puddle;
+    UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> WaterJet;
+    bool bDebrisStarted = false;
+    bool bSettled = false;
+    double ServerTime() const;
+    bool Occupied() const;
+    bool CanPresentBreak() const;
+    bool RestoreIfReady(double Age);
+    void ConfigureCollision();
+    void MakeDebris(double Age);
+    void StartBurst();
+    void UpdateDebris(double Age);
+    void ClearDebris();
+};

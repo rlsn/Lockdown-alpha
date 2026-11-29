@@ -7,7 +7,6 @@
 #include "World/LDAirdropMarker.h"
 #include "World/LDCaptureMarker.h"
 #include "World/LDCaptureFence.h"
-#include "World/LDDormMarker.h"
 #include "LDGameState.generated.h"
 
 UCLASS()
@@ -39,8 +38,6 @@ public:
     const ALDCaptureMarker* GetCaptureMarker() const { return CaptureMarker.Get(); }
     TArray<const ALDCaptureMarker*> GetPrivateMarkers() const;
     const ALDCaptureFence* GetCaptureFence() const { return CaptureFence.Get(); }
-    // Local presentation only: the dorm boundaries of the current match (D21, #79), never replicated.
-    TArray<const ALDDormMarker*> GetDormMarkers() const;
     // Local presentation only: the current public airdrop (D26, #79), never replicated.
     const ALDAirdropMarker* GetAirdropMarker() const { return AirdropMarker.Get(); }
 private:
@@ -55,11 +52,6 @@ private:
     // final_cage: the fence while the public view names one. Built on every machine, the authority included.
     void SyncCaptureFence();
     TWeakObjectPtr<ALDCaptureFence> CaptureFence;
-    // The same for every dorm ring.
-    void SyncDormMarkers();
-    void ClearDormMarkers();
-    TArray<TWeakObjectPtr<ALDDormMarker>> DormMarkers;
-    uint32 DormMarkerFailedGeneration = 0;
     // The airdrop ring and crate, rebuilt for each drop serial.
     void SyncAirdropMarker();
     TWeakObjectPtr<ALDAirdropMarker> AirdropMarker;

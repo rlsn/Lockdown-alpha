@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "LDPropHits.h"
 #include "Combat/LDDashContactRules.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDControlRules.h"
@@ -210,6 +211,8 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
         }
         if (!HitBagsInCircle(Ground.CentreCm, Ground.RadiusCm, Ground.Payload, NowMs, Error)) { return false; }
         HitFenceInCircle(Ground.CentreCm, Ground.RadiusCm, Ground.Payload);
+        LDPropHits::Circle(*GetWorld(), Ground.CentreCm, Ground.RadiusCm, Ground.Payload,
+            Ground.InnerRadiusCm, Ground.bTrap || Ground.OuterRatioBp>0);
         GroundEffects.RemoveAt(Index);
     }
     return ResolveDashContacts(NowMs, Error);
@@ -236,6 +239,17 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
                 || Mode->IsInputLocked(Mode->GetMatchContext(),Source->Victim.EntityId)))) { continue; }
         const double SourceRadius=SourceActor->GetCapsuleComponent()->GetScaledCapsuleRadius();
         const double SourceHeight=SourceActor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        if (Dash.NativeHit && LDPropHits::CanDamage(Dash.NativeHit.GetValue()))
+        {
+            for (const auto& Step : Frame.Batch->Records)
+            {
+                if (Step.Kind!=ELDNativeMotionRecordKind::Movement
+                    || Step.EndServerSeconds*1000. < Dash.StartMs || Step.StartServerSeconds*1000. > Dash.EndMs) { continue; }
+                double Fraction=1.;
+                if (auto* Prop=ALDBreakableProp::FirstOnSegment(*GetWorld(),Step.FromFootCm,Step.ToFootCm,SourceRadius,Fraction))
+                { Prop->AcceptDamage(Dash.EffectId); }
+            }
+        }
         for (const auto& TargetFrame : ContactMotion)
         {
             if (TargetFrame.Batch->Body == Dash.Body || Dash.Struck.Contains(TargetFrame.Batch->Body)) { continue; }

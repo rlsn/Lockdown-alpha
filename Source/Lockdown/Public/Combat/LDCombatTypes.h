@@ -70,7 +70,7 @@ struct FLDCombatCaller
 // ---------------------------------------------------------------- action requests
 
 UENUM()
-enum class ELDCombatTargetKind : uint8 { Missing, Self, Unit, Direction, Point };
+enum class ELDCombatTargetKind : uint8 { Missing, Self, Unit, Direction, Point, Prop };
 
 USTRUCT()
 struct FLDCombatTarget
@@ -579,8 +579,6 @@ struct FLDCombatOwnerView
     UPROPERTY() TArray<FLDCombatAttributeRowView> Attributes;
     UPROPERTY() bool bOutOfCombatRegenActive=false;
     // D21 (#79): the own body stands in a dorm, and the dorm's fast recovery is running.
-    UPROPERTY() bool bInDorm=false;
-    UPROPERTY() bool bDormRegenActive=false;
     // The own body's action cue facts; the owner selects its cue with LDCombatCues at the public clock.
     UPROPERTY() FLDCombatCueFacts Cues;
     // #198 combat window (absolute authority ms): until here the contender counts as in combat for the HUD's fold of the

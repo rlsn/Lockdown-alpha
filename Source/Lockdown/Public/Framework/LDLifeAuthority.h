@@ -6,7 +6,6 @@
 class ALDCharacter;
 class UWorld;
 class ALDVisionDirector;
-struct FLDDormZones;
 
 // The life slice of ALDGameMode: which bodies are the current lives of which entities, their protection and phase
 // spaces, and the vision director that decides who sees them. ALDGameMode is the only implementation and owner of
@@ -30,7 +29,6 @@ public:
     // Shared training dummies keep each slot's generation-time level chassis and no build; they grant nothing.
     virtual bool IsTrainingDummy(const FGuid& Entity) const = 0;
     // D21 (#79): the public dorm disks of this match; empty outside a running match.
-    virtual const FLDDormZones& GetDormZones() const = 0;
     // The match's vision director; null outside a match.
     virtual ALDVisionDirector* GetVisionAuthority() const = 0;
     // Spec §11.1: whether the running match drew this daily modifier.

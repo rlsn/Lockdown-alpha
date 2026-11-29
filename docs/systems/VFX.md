@@ -1,6 +1,6 @@
 # VFX 手册：美术方向、批准目录与生产流程
 
-世界空间战斗特效的统一入口。做任何特效前先读本页：
+所有视觉特效遵守 [Niagara 强制规范](#0-niagara-强制规范)。本页其余章节记录世界空间战斗特效的设计、资产与生产流程：
 
 - §1 设计知识：全局原则、三维分类、元素矩阵、可参考手法；
 - §2 批准目录：视觉回归基准；
@@ -29,9 +29,18 @@
 | QA | 独立视觉 QA 的判断 |
 | 实测 | 采集、日志或性能测量的结果 |
 
-只有“用户 + APPROVED”的条目是正式标准；其余都是可参考的依据，不是规范。
+视觉方向条目中，“用户 + APPROVED”为正式标准，其余作为参考。
 
 视觉证据在 `docs/systems/vfx/`（Git LFS）：`approved/` 只放已批准版本，`rejected/` 放 §1.1 禁用语言的反例。完整采集（逐帧、慢放、性能 JSON）在本机忽略目录 `Artifacts/Audits/PresentationOverhaul/vfx-direction/`，只作补充，可能被清理。
+
+## 0. Niagara 强制规范
+
+1. **所有项目视觉特效使用 Niagara。** 战斗、场景、环境与界面中的视觉特效都由 Niagara System 播放。粒子、网格渲染、拖尾、材质参数、发射、动画与生命周期等特效逻辑由对应 Niagara 资产负责。贴图、材质和网格可以作为系统的渲染依赖。
+2. **所有特效触发接入 Niagara。** 每个特效都要能从实际触发入口追到对应 Niagara System，或追到持有该 System 的特效蓝图。施放、释放、命中、状态开始或结束、场景交互等事件通过这个绑定创建、更新或停止 Niagara 实例。玩法代码负责事件、视野授权和动态输入，例如位置、朝向、目标与持续时间。发现旧粒子、程序绘制或独立网格组件承担特效表现时，将其触发与表现一并迁移到 Niagara。
+3. **所有在项目中接入的 Niagara 资产按用途用中文命名。** 在内容浏览器里能按中文用途搜到系统、独立发射器、模块、模板及关联的特效蓝图。名称注明技能、事件或场景及表现阶段，例如 `普攻_普通命中`、`发射器_火花落地`、`蓝图_闪电链命中`。第三方源包可保留原始名称，项目使用按中文命名的接入资产。
+4. **正式触发读取可编辑资产。** 运行时绑定指向正式可编辑的 Niagara 资产或蓝图，视觉默认值和配置保存在这些资产里。程序可更新声明过的运行时参数；生成器、初始化代码和旧表现路径须保留美术已保存的配置。生成资产可以作为制作来源，发布的可编辑资产放在自动覆盖或清理的目录之外。修改对应 Niagara 或特效蓝图并编译保存后，通过同一个入口再次触发就能看到改动，无需改 C++ 或重新导入。打包版随重新烘焙和打包使用新资产。
+
+验收时，从真实玩法、关卡或界面的入口触发，核对对应中文资产。分别调整 Niagara 的可观察参数与关联蓝图的绑定或公开配置，保存后重新触发，确认两种编辑都能影响最终效果。已有的旧接法记录见下文覆盖清单。
 
 ## 1. 设计知识
 
@@ -258,17 +267,17 @@
 2. **清单**：运行 `python -B SourceData/VFX/Blender/slice_manifest.py SourceData/VFX`，重算 `vfx_slice_assets.json` 的 sha256。导入器只接受清单里登记、并列在 `LDSliceVfx::ETex` 里的贴图。
 3. **导入与生成**：运行 `$env:LD_UE_ROOT='C:\Program Files\Epic Games\UE_5.8'; .\Scripts\ImportDemoArt.ps1 -Mode ImportVFX`，它依次导入贴图、生成材质，再由 `LDDemoVfxNiagara.cpp` 生成 Niagara 系统。`Validate` 先检查材质、材质实例与系统引用的贴图都存在并登记在清单中、混合模式是半透明或加性，任何一项不满足导入失败。
 4. **所有权**：
-   - `/Game/Lockdown/Art/VFX/Niagara/Generated/` 归生成器所有：每次导入都重建覆盖，目录里不是本次生成的包会被删除，所以禁止手工编辑。
-   - 生成器拒绝写入这个目录以外的路径；手工资产放在目录外，生成器不会碰。
-   - 美术调参走 User 参数、`DA_CombatVfx` 或生成代码。
+   - 游戏使用 `/Game/Lockdown/Art/VFX/Niagara/Effects/` 里的中文 Niagara System 资产。在编辑器内修改并保存这些资产即可更新效果。
+   - `/Game/Lockdown/Art/VFX/Niagara/Generated/` 归生成器所有。每次导入会重建并清理该目录。作为制作来源的新生成资产从这里取用，可编辑的正式版本按 [§0](#0-niagara-强制规范) 放在目录外。迁移现有直接引用时同步更新触发绑定。
+   - 生成器拒绝写入该目录以外的路径。特效数据资产 `DA_CombatVfx` 可以登记运行时绑定和向 Niagara 传入的 User 参数。
    - 资产字节每次都不同（引擎给 SetParameters 模块随机命名），所以可复现性看导入日志打印的结构摘要 CRC。
-5. **运行时**：`LDSliceVfx`（配方）和 `LDImpactFx`（池化与生成）只在真实的施法、释放、命中事件上触发，不伪造命中。美术可编辑的入口是 `DA_CombatVfx`。
+5. **运行时**：战斗的 `LDSliceVfx`（配方）和 `LDImpactFx`（池化与生成）消费实际事件，按 [§0](#0-niagara-强制规范) 接到对应 Niagara 资产或特效蓝图。
 6. **实机验证**：
    - 采集：`.\Scripts\CaptureDemoArt.ps1 -Width 1920 -Height 1080 -CombatVfx -VfxProof chain,hit,swing,field -ProofLabel <名字>`，场景固定，包括多人同时出手和日照地面。
    - 证据：`python Scripts/MakeVfxProofEvidence.py` 生成对比图、30 fps 实时 mp4 和慢放版。
    - 性能：每种跑 3 次，记录变化范围。
    - 以正常速度、游戏尺度判断。同一台机器同一时间只跑一个渲染采集。
-7. **复现已批准的效果**：先 `ImportVFX`，再用 `-VfxProof chain,field` 采集，和 `vfx/approved/` 逐场景对比；有任何不一致都算回归。
+7. **复现已批准的效果**：用 `-VfxProof chain,field` 采集正式绑定的资产，和 `vfx/approved/` 逐场景对比。改动涉及生成器输入时，先更新生成产物。
 
 ## 6. 新特效工作流
 
@@ -278,7 +287,7 @@
 4. 交给用户验收：
    - 用户明确批准后，才加入 §2，证据放进 `vfx/approved/`，相应的 §1 条目才能从 PROVISIONAL 改成 APPROVED。
    - 被否决的方向写成 §1.1 的一条原则，不保留否决方案的记录。
-5. 任何改动都不能改变 §2 里已批准特效的画面。渲染缺陷当场修复。
+5. 接入、迁移或修复时以 §2 里已批准的效果为视觉基准。用户明确调整画面时，按 [§0](#0-niagara-强制规范) 验证修改后的资产在真实入口生效。渲染缺陷当场修复。
 
 ## 7. 覆盖清单
 
@@ -299,38 +308,25 @@
 | 强化普攻 | 状态 Empowered（贴脸补一拳、左右开抽、蹿过去抡一拳） | LOCALLY VERIFIED | 带 Empowered 状态的普攻不论连段步都按终结挥击 `NS_LDSwing3` 的宽弧挥出；身上的拳光见 §7.6 的强化普攻状态 |  |
 | 远程普攻（隔空抽你） | 投射物 Chalk / ChalkReturn | LOCALLY VERIFIED | 粉笔本体（圆柱）+ `NS_LDFlightChalk`：亮白拖痕、身后膨胀悬停的粉笔灰、向两侧崩落的碎屑；旧网格拖尾与粒子爆发不再出现 |  |
 
-### 7.2 主动技能
+### 7.2 技能（白板技能的分层表现）
 
-每个技能按自己的功能、元素与分量单独设计；“前摇 / 释放 / 命中 / 持续”列出它实际拥有的阶段。
+技能没有按组合单独做的资产：表现像技能本身一样分层组合（`LDCastLook`），服务器按合成后的释放参数把投送方式、元素、
+效果模块、分量与范围随施法提示公开（`FLDObservedCastView`），本人按自己的构筑合成同一份；表现只按它取，不按技能 id。
+只用已有的动作、特效与声音资产；大小取合成后的几何，不靠放大取胜。
 
-| 技能 | 元素 · 形态 | 状态 | 实现 · 资产 | 已知问题 |
-| --- | --- | --- | --- | --- |
-| `active_zap` 电你个哆嗦 | 电 · 单体链 | USER APPROVED（链） | `NS_LDChain`（§2.1）；前摇 `NS_LDZapCharge` 手部蓄电（IMPLEMENTED） | 蓄电在游戏镜头下几乎看不见 |
-| `active_hose_down` 滋你一脸 | 水 · 直线 600×160 | LOCALLY VERIFIED | `NS_LDHoseTell` 地面范围预兆；`NS_LDHoseJet`：半透明浅色水体 + 会断开的白色泡沫核、越远摆动越大、沿水流奔涌的泡沫团、末端白色水花、少量侧溅水滴、会干掉的湿痕；颜色以白与浅水色为主，不平涂元素色；命中 `NS_LDWaterHit` | 水柱仍偏直；落地水滴像小白片；预兆仍是细线框 |
-| `active_elbow` 滚远点 | 无 · 单体击退 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDElbowRelease`：身前加厚的弧形推压波 + 两道回波、被推向前方的暗色尘团；`NS_LDElbowHit`：接触点 0.1 s 暖白冲击核与光、胸口加粗的暖色冲击环、沿 300 cm 击退路径的暗色尘迹与地面拖痕、碎屑 |  |
-| `active_pants_down` 扒裤子 | 无 · 直线拉拽 + 定身 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDPantsRelease`：加粗的暖色绳鞭（地面上有暗色影绳）甩出到 440 cm、末端暖色脆响、再回抽；`NS_LDPantsHit`：脚踝暖白冲击核、两道加粗收紧的箍、朝施法者的拉扯线、脚边扬起的暗尘 | 脚边暗尘在亮地面上偏淡 |
-| `active_crotch_grab` 掏蛋子 | 无 · 冲刺接触 + 减速 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDGrabRelease`：三条加粗的贴地速度线随冲刺展开、暗色尘迹与终点刹车扬尘；`NS_LDGrabHit`：髋部高度的暖白冲击核与光、加粗的低位爆环、髋部暗尘、下坠暖色火星 |  |
-| `active_unplug` 拧你手腕 | 无 · 招架架势 280 | LOCALLY VERIFIED | `NS_LDUnplugRelease`：招架期间（数据 0.45 s）胸前交叉的钢色双臂 X、颤动，身周细卸力环；`NS_LDUnplugHit`：反震打在出手者身上——绕胸收紧的扭腕螺旋、暖白冲击核、缴械碎屑下落 |  |
-| `active_snark_bolt` 甩你一鞋 | 无 · 投射物 + 落地拖鞋 | LOCALLY VERIFIED | 前摇：通用族；飞行：`NS_LDFlightChalk`（观察协议里它与粉笔同为 Chalk 外观）；落地 `SlipperDrop`：`SM_LD_PropSlipper` 人字拖网格按拾取半径缩放 + 细线拾取圈；命中：通用 Niagara 命中 | 飞行中的本体仍是粉笔外观（协议不区分），专属命中未设计 |
-| `active_seethe` 烫你屁股 | 火 · 自身圆 300 | LOCALLY VERIFIED | `NS_LDSeetheTell`；释放 `NS_LDSeetheBurst`：火舌成十一个疏密不一的簇冲到 300 cm 边缘并立住再熄，簇间有散苗，高度与时机各不相同（火焰前沿就是范围边界）、火舌脚下一层柔和的地面热光、发红后冷却的焦裂地面、少量上飘的火星；不用素材包的爆炸；命中 `NS_LDFireHit` | 大小与强度经用户确认；前摇的细边界线按用户决定保留 |
-| `active_quick_meeting` 脚底开锅 | 火 · 地点圆 240，3 跳 | LOCALLY VERIFIED | 前摇：通用族；释放在落点：火区域出现时按区域半径点燃一圈 `NS_LDSeetheBurst` 的火墙，随后是 `NS_LDFireGround` 的火地面；命中：火外观的 `NS_LDFireHit` | 施法者身上没有单独的释放表现（技能发生在落点） |
-| `active_bail_out` 贴脸补一拳 | 无 · 冲刺 + 强化普攻 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDBailRelease`：肩高两条加粗滑流线随冲刺、身后暗色尘迹、终点双拳暖色亮起 0.5 s；本技能自身无命中 | 拳光在俯视下仍偏小 |
-| `active_not_mad` 锅盖挡脸 | 无 · 自身护盾 + 解控 | LOCALLY VERIFIED | `NS_LDNotMadRelease`：脸前弹起并举住 0.5 s 的实心锅盖（90 cm 钢盘：暖白高光到灰到暗边的明暗、亮边、暗色把手）、格挡瞬间的暖白闪光、腰间向外崩碎的解控碎片；护盾见 §7.6 `NS_LDShieldState` |  |
-| `active_stare_down` 来打老子啊 | 无 · 自身圆 300 嘲讽 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDStareDownRelease`：胸前猩红喷气、地面猩红怒视环冲到 300 cm、再从环上向身体回收的 12 道牵引线；`NS_LDStareDownAura`：护甲增益期间（数据 3 s）胸与髋两道分成八块的钢甲环、绕行的猩红闪光 | 被嘲讽者身上无标记（嘲讽状态不公开） |
-| `active_triple_combo` 左右开抽 | 无 · 3 次强化普攻 | LOCALLY VERIFIED | `NS_LDTripleRelease`：胸前双拳暖色亮起、头顶依次点亮三颗充能点；强化期间（仅自己可见的 Empowered）`NS_LDEmpoweredState`：两只绕胸转的暖色拳光带拖尾 | 强化普攻命中仍为通用命中 |
-| `active_calculus_drop` 板砖糊脸 | 无 · 地点延迟落地 200 | LOCALLY VERIFIED | 前摇：通用族；`BookShadow`：`SM_LD_PropBrick` 带三个孔和残留灰浆的砖块网格在预警时间内翻滚着从高处落下（细线圈随预警脉动），落地扬起素材包尘环 `DustRing` 0.55 倍；命中：通用 Niagara 命中 | 专属命中未设计 |
-| `active_flyer_trap` 踩一脚试试 | 无 · 地点陷阱 180 | LOCALLY VERIFIED | 前摇：通用族；`FlyerArming/Armed`：`SM_LD_PropFlyer` 两角卷起的纸质传单网格，上面的印刷块是警示红并随预警脉动，细线圈为触发范围；命中：通用 Niagara 命中 | 触发瞬间没有专属表现 |
-| `active_open_mic` 扯嗓子喷你 | 无 · 自身圆 340 击退 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDOpenMicRelease`：嘴前暖白爆点与光；两道相继滚出到 340 cm 的冲击前沿——以浓密暗紫灰的翻涌空气为主体（不规则、起伏、前重后轻），其上一层粗细不均的淡紫噪声带，不是清晰的线圈；地面被推到半径边的暗尘；`NS_LDOpenMicHit`：沿推力方向扫过身体的三道声弧、紫白核、身后被推开的尘；护盾见 §7.6 |  |
-| `active_charged_ram` 蛮牛顶 | 无 · 冲刺撞人 + 护盾 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDRamRelease`：双层楔形冲锋前沿（暗色影层 + 亮前沿）沿 460 cm 推进、船首推开的暗色尘、身后尘迹与地面拖痕；`NS_LDRamHit`：0.1 s 暖白冲击核与 380 cm 光、贴地重冲击环、暗色重尘、向上崩起的碎屑、地面撞痕 |  |
-| `active_brace` 顶着揍 | 无 · 架势 3 s | LOCALLY VERIFIED | 前摇：通用族；`NS_LDBraceRelease`：粗铜环从胸口砸到脚下并收紧、脚下压出的暗尘；架势见 §7.6 `NS_LDBracedState`；`NS_LDBraceBurst`：架势按期结束时（释放 + 数据 3 s，且 Braced 在此时消失、未倒地）暖白核、铜色冲击波冲到 300 cm、向外推开的暗尘 | 结束反震只在本机按期推断，提前或延长的架势不播 |
-| `active_cola_shake` 冰可乐摇一摇 | 冰 · 扇形 400/60° | LOCALLY VERIFIED | `NS_LDColaTell`；`NS_LDColaBlast`：成团白色泡沫沿扇形冲出并减速散开、较大的冰晶落地停住并闪光、扇形地面结霜后化掉、下沉的冷雾；命中 `NS_LDChillHit` | 地面的霜有条状拉伸；预兆仍是细线扇形 |
-| `active_desk_fan` 电风扇 | 无 · 地点风带 600×200 | LOCALLY VERIFIED | 前摇：通用族；`Wind`：`NS_LDWindZone` 顺着朝向滑过风带的长条气流与被带走的尘粒，细线矩形为范围；命中：通用 Niagara 命中 | 气流偏淡 |
-| `active_stale_takeout` 过期外卖 | 腐 · 投射物 + 瘴气地面 | LOCALLY VERIFIED | 前摇：通用族；飞行：`SM_LD_PropTakeout` 打结的外卖袋网格（袋身 + 红色标签带）按命中半径缩放 + `NS_LDFlightSock`：身后拖着的馊气、滴落到地上的油渍、袋身暗黄的反光；落地为瘴气地面；命中：通用 Niagara 命中 |  |
-| `active_school_bag` 占座书包 | 无 · 地点障碍 | LOCALLY VERIFIED | 前摇：通用族；`Bag`：`SM_LD_PropBag` 双肩包网格按阻挡半径与高度缩放，落地扬起素材包尘环；`BagWall`：两只包之间拉紧的两道背带；阻挡体仍是与服务器一致的方盒，只是不画出来；命中：通用 Niagara 命中 |  |
-| `active_flurry_rush` 疯狗乱拳 | 无 · 4 s 拳风波 | LOCALLY VERIFIED | `NS_LDFlurryRelease`：胸口炽热核与爆环、四射火星；`NS_LDFlurryAura`：狂热期间（数据 4 s）绕身螺旋上升的热痕、腰间三道飞旋的热弧、脚下快步踢起的尘 | 拳风波仍为旧 `FistWind` 粒子（飞行物批次） |
-| `active_cordon_tape` 警戒封条 | 无 · 地点封条线 500 | LOCALLY VERIFIED | 前摇：通用族；`CordonTape`：两根带底座的立柱之间挂着 `SM_LD_PropTape` 黄黑斜纹封条，中段下垂并轻微摆动，细线矩形为范围；命中：通用 Niagara 命中 | 封条按真实比例偏细，范围靠细线矩形 |
-| 技能前摇（通用部分） | Cast 提示前摇 | LOCALLY VERIFIED | 没有专属前摇的技能按目标分两族：`NS_LDCastAim`（施法手低亮度聚能 + 地面朝前的细线）、`NS_LDCastBrace`（脚下向内收的细环，中心留空）；旧施法圆盘 `NS_LDCastCharge` 已删除 |  |
-| 施法手蓄能 | Cast 提示前摇 | LOCALLY VERIFIED | 旧的盖住身体的同心圆盘已撤除，由上一行的两族前摇代替 | |
+| 层 | 取值 | 表现 · 资产 | 状态 |
+| --- | --- | --- | --- |
+| 投送 · 锁定 | `Unit` | 动作 `QN_Melee_Hook`（单手投掷族）；前摇 `NS_LDCastAim`（带电时 `NS_LDZapCharge` 手部蓄电）；释放 `NS_LDElbowRelease` 伸到合成射程；命中 `NS_LDElbowHit` + 尘环 0.32 | IMPLEMENTED |
+| 投送 · 方向 | `DirectionProjectile` | 动作 `QN_OverhandThrow`；前摇 `NS_LDHoseTell` 地面带，长度为射程、半宽为飞行半径（至少 30 cm）；载体为服务器的飞行物（`Chalk`/`ChalkReturn`，`NS_LDFlightChalk`） | IMPLEMENTED |
+| 投送 · 投掷 | `GroundPoint` | 重砸族（无专属动作）；前摇 `NS_LDCastAim`；落点由服务器的落点预告画出（`BookShadow`，落点半径） | IMPLEMENTED |
+| 投送 · 自身 | `Self` | 动作 `QN_Sword_Block`（架势族）；有自身范围时前摇 `NS_LDSeetheTell`、释放 `NS_LDSeetheBurst`，半径取合成范围；没有范围时前摇 `NS_LDCastBrace`、释放 `NS_LDBraceRelease` | IMPLEMENTED |
+| 元素 | 主元素 + 其余点缀 | 主元素给前摇、释放与冲刺拖尾上色（`LDHitVfx::CastLookOf`、`ElementInk`），瞄准类释放的爆发换成该元素的预设；第一个点缀元素在脚下加一圈 `NS_LDCastBrace` | IMPLEMENTED |
+| 元素命中附着 | 主元素 | 水：命中归到 `Hose` 击打，`NS_LDWaterHit`；电：归到 `Zap` 击打，`NS_LDChain` 从手或上一个被击者连过来；冰：`NS_LDChillHit`；火：`NS_LDFireHit`（按命中外观） | IMPLEMENTED |
+| 效果模块 | 区域、书包、陷阱、击退/拉近、眩晕/减速 | 区域、书包墙与陷阱是服务器公开的地面效果（§7.5、§7.8）；控制与位移状态见 §7.6 | IMPLEMENTED |
+| 分量 | `None` / `Strike` / `Heavy` | 重（眩晕、击退或拉近）：前摇加上提交前摇用的宽热圈（`NS_LDCastBrace` 150 cm），命中换成 `NS_LDRamHit` + 尘环 0.5 | IMPLEMENTED |
+
+- 多元素的配色、点缀圈和重击前摇是否够清楚，需要实机画面检查。
+- 飞行物本体不带元素色（观察协议的飞行物只有外观，没有元素）。
 
 ### 7.3 元素状态（附着在身上）
 
@@ -430,7 +426,7 @@
 | 旗杆圈与占领 | 占领圈与进度 | LOCALLY VERIFIED | 圈线保持清晰的边界线，其上 `NS_LDRingBand`：按占领状态着色的亮线 + 圈内侧贴地滑动的光丝；未开放的圈亮度减半 | 占领进度与 `LDCaptureFence` 未改 |
 | PK 圈与决战圈 | 安全圈、下一圈、投掷落点 | LOCALLY VERIFIED | 安全圈 `NS_LDRingDanger`：圈线外侧不断向圈线滑入的光丝，危险的一侧就是在动的一侧；下一圈 `NS_LDRingNext`：安静的虚线，圈线为暗丁香色；投掷落点 `NS_LDAreaPlain`：粉红细圈 + 圈内晕染。安全圈的墨色仍是 `SafeColor()`（HUD 标签同色） | 只在验证舞台看过，真实 PK 待确认 |
 | 出现与复活柱 | 单位出现 | LOCALLY VERIFIED | 光柱几何体已删除；复活由出生保护的金色光纱（`NS_LDProtectedState`）表现，身体自身的出现泛光保留 | 没有出生保护的出现（野怪刷新）只有身体泛光 |
-| 恢复球 | 恢复球可见 | LOCALLY VERIFIED | 拾取圈上 `NS_LDRingBand` 的绿色亮线与贴地光丝，中心 `NS_LDOwnMark` 的一团柔和绿光；旧的小内环只在光效无法显示时画出 |  |
+| 血包 | 地图补给和清营掉落 | LOCALLY VERIFIED | `BP_HealthPack` 展示绿色十字，拾取方收到回执后播放 `NS_血包_拾取` |  |
 
 ## 8. 第三方素材（Asset First）
 

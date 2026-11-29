@@ -1,6 +1,7 @@
 #include "Development/LDDemoContentJson.h"
 #include "Development/LDDemoContentMath.h"
 #include "Development/LDDemoCardText.h"
+#include "Combat/LDSkillCraft.h"
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDViewTypes.h"
 #include "Framework/LDShowdownSettings.h"
@@ -58,19 +59,13 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "card_heated_up", ELDDemoCardId, CardHeatedUp),
     DEMO_ID("cards", "card_breach_fist", ELDDemoCardId, CardBreachFist),
     DEMO_ID("cards", "card_next_up", ELDDemoCardId, CardNextUp),
-    DEMO_ID("cards", "card_pay_back", ELDDemoCardId, CardPayBack),
     DEMO_ID("cards", "card_setup_line", ELDDemoCardId, CardSetupLine),
     DEMO_ID("cards", "card_encore", ELDDemoCardId, CardEncore),
     DEMO_ID("cards", "card_again_now", ELDDemoCardId, CardAgainNow),
     DEMO_ID("cards", "card_big_one", ELDDemoCardId, CardBigOne),
-    DEMO_ID("cards", "card_blood_price", ELDDemoCardId, CardBloodPrice),
-    DEMO_ID("cards", "card_lend_fist", ELDDemoCardId, CardLendFist),
-    DEMO_ID("cards", "card_hurt_heal", ELDDemoCardId, CardHurtHeal),
-    DEMO_ID("cards", "card_held_shot", ELDDemoCardId, CardHeldShot),
     DEMO_ID("cards", "card_practice", ELDDemoCardId, CardPractice),
     DEMO_ID("cards", "card_blast_reload", ELDDemoCardId, CardBlastReload),
     DEMO_ID("cards", "card_bump_reset", ELDDemoCardId, CardBumpReset),
-    DEMO_ID("cards", "card_bump_again", ELDDemoCardId, CardBumpAgain),
     DEMO_ID("cards", "card_dash_punch", ELDDemoCardId, CardDashPunch),
     DEMO_ID("cards", "card_double_dash", ELDDemoCardId, CardDoubleDash),
     DEMO_ID("cards", "card_pass_through", ELDDemoCardId, CardPassThrough),
@@ -105,24 +100,16 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "card_fist_skill", ELDDemoCardId, CardFistSkill),
     DEMO_ID("cards", "card_slow_craft", ELDDemoCardId, CardSlowCraft),
     DEMO_ID("cards", "card_muscle_memory", ELDDemoCardId, CardMuscleMemory),
-    DEMO_ID("cards", "card_quick_takedown", ELDDemoCardId, CardQuickTakedown),
     DEMO_ID("cards", "card_pin_amp", ELDDemoCardId, CardPinAmp),
     DEMO_ID("cards", "card_crowd_hit", ELDDemoCardId, CardCrowdHit),
     DEMO_ID("cards", "card_long_reach", ELDDemoCardId, CardLongReach),
-    DEMO_ID("cards", "card_hold_longer", ELDDemoCardId, CardHoldLonger),
     DEMO_ID("cards", "card_held_breath", ELDDemoCardId, CardHeldBreath),
     DEMO_ID("cards", "card_combo_chain", ELDDemoCardId, CardComboChain),
     DEMO_ID("cards", "card_head_down", ELDDemoCardId, CardHeadDown),
-    DEMO_ID("cards", "card_paid_dash", ELDDemoCardId, CardPaidDash),
     DEMO_ID("cards", "card_shell_burst", ELDDemoCardId, CardShellBurst),
     DEMO_ID("cards", "card_run_hit", ELDDemoCardId, CardRunHit),
     DEMO_ID("cards", "card_tally", ELDDemoCardId, CardTally),
     DEMO_ID("cards", "card_burn_guard", ELDDemoCardId, CardBurnGuard),
-    DEMO_ID("cards", "medal_fire", ELDDemoCardId, MedalFire),
-    DEMO_ID("cards", "medal_water", ELDDemoCardId, MedalWater),
-    DEMO_ID("cards", "medal_electric", ELDDemoCardId, MedalElectric),
-    DEMO_ID("cards", "medal_chill", ELDDemoCardId, MedalChill),
-    DEMO_ID("cards", "medal_rot", ELDDemoCardId, MedalRot),
     DEMO_ID("cards", "card_brain_speed", ELDDemoCardId, CardBrainSpeed),
     DEMO_ID("cards", "card_spellblade_echo", ELDDemoCardId, CardSpellbladeEcho),
     DEMO_ID("cards", "card_heavy_mallet", ELDDemoCardId, CardHeavyMallet),
@@ -157,6 +144,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_surge", ELDDemoCardId, BuildSurge),
     DEMO_ID("cards", "build_blood_pact", ELDDemoCardId, BuildBloodPact),
     DEMO_ID("cards", "build_recoil", ELDDemoCardId, BuildRecoil),
+    DEMO_ID("cards", "build_rot", ELDDemoCardId, BuildRot),
     DEMO_ID("monsters", "monster_scavenger", ELDDemoMonsterId, MonsterScavenger),
     DEMO_ID("monsters", "monster_guardian", ELDDemoMonsterId, MonsterGuardian),
     DEMO_ID("monsters", "monster_dean", ELDDemoMonsterId, MonsterDean),
@@ -300,6 +288,12 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "martial_scholar", ELDDemoEffectOp, MartialScholar),
     DEMO_ID("effect_ops", "craft_cost", ELDDemoEffectOp, CraftCost),
     DEMO_ID("effect_ops", "heal", ELDDemoEffectOp, Heal),
+    DEMO_ID("effect_ops", "delivery_amp", ELDDemoEffectOp, DeliveryAmp),
+    DEMO_ID("effect_ops", "effect_amp", ELDDemoEffectOp, EffectAmp),
+    DEMO_ID("effect_ops", "bag_burst", ELDDemoEffectOp, BagBurst),
+    DEMO_ID("effect_ops", "crit_heal", ELDDemoEffectOp, CritHeal),
+    DEMO_ID("effect_ops", "short_hp_cost", ELDDemoEffectOp, ShortHpCost),
+    DEMO_ID("effect_ops", "armor_to_ad", ELDDemoEffectOp, ArmorToAd),
 };
 #undef DEMO_ID
 
@@ -348,7 +342,8 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredAbilities[] = {{0, 136}};
     static const FRetiredRange RetiredStats[] = {{0, 26}};
     static const FRetiredRange RetiredStatuses[] = {{7, 8}, {11, 11}, {15, 19}, {21, 24}, {28, 29}, {33, 33}};
-    static const FRetiredRange RetiredCards[] = {{0, 199}, {214, 218}, {237, 242}, {247, 247}, {252, 252}, {255, 255}, {266, 266}, {296, 296}};
+    static const FRetiredRange RetiredCards[] = {{0, 199}, {214, 218}, {220, 221}, {229, 231}, {233, 234}, {237, 242}, {245, 245},
+        {247, 247}, {251, 252}, {255, 255}, {266, 266}, {285, 289}, {296, 296}};
     static const FRetiredRange RetiredFinalMods[] = {{2, 2}, {5, 5}, {11, 11}, {15, 15}, {21, 24}};
     static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {92, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 155}, {159, 163}, {165, 171}, {174, 175}, {177, 183}, {185, 195}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
@@ -1023,7 +1018,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("CHAIN.MaxEffectsPerStep"), &P.ChainMaxEffectsPerStep}, {TEXT("CHAIN.MinKeySteps"), &P.ChainMinKeySteps},
         {TEXT("CARDS.SkipPoints"), &P.Cards.SkipPoints}, {TEXT("CARDS.OfferEveryLevels"), &P.Cards.OfferEveryLevels},
         {TEXT("SHOP.CardSlots"), &P.Shop.CardSlots}, {TEXT("SHOP.VocabCardSlots"), &P.Shop.VocabCardSlots},
-        {TEXT("SHOP.SkillPointMaxPerMatch"), &P.Shop.SkillPointMaxPerMatch}, {TEXT("SHOP.MedalMaxPerMatch"), &P.Shop.MedalMaxPerMatch}})
+        {TEXT("SHOP.SkillPointMaxPerMatch"), &P.Shop.SkillPointMaxPerMatch}})
     {
         const bool bMayBeZero = FCString::Strcmp(Field.Key, TEXT("CARDS.FreeRerolls")) == 0
             || FCString::Strcmp(Field.Key, TEXT("CARDS.RerollsPerRest")) == 0;
@@ -1051,7 +1046,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
     for (const auto& Field : {
         TPair<const TCHAR*, int32*>(TEXT("SHOP.CardPrice"), &P.Shop.CardPrice),
         {TEXT("SHOP.RefreshPrice"), &P.Shop.RefreshPrice}, {TEXT("SHOP.RefreshStep"), &P.Shop.RefreshStep},
-        {TEXT("SHOP.SkillPointPrice"), &P.Shop.SkillPointPrice}, {TEXT("SHOP.MedalPrice"), &P.Shop.MedalPrice}})
+        {TEXT("SHOP.SkillPointPrice"), &P.Shop.SkillPointPrice}})
     {
         const bool bMayBeZero = FCString::Strcmp(Field.Key, TEXT("SHOP.RefreshPrice")) == 0;
         if (!F.SmallInt(Field.Key, *Field.Value, bMayBeZero ? 0 : 1, 10000)) { return false; }
@@ -1444,25 +1439,33 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::RunawayTrain) | OpBit(ELDDemoEffectOp::SkateBlade) |
     OpBit(ELDDemoEffectOp::TonnageCrush) | OpBit(ELDDemoEffectOp::HulkingPresence) | OpBit(ELDDemoEffectOp::IronHedgehog) |
     OpBit(ELDDemoEffectOp::ReactivePlating) | OpBit(ELDDemoEffectOp::Desperado) | OpBit(ELDDemoEffectOp::FuelTheFire) |
-    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) | OpBit(ELDDemoEffectOp::CraftCost);
+    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) | OpBit(ELDDemoEffectOp::CraftCost) |
+    OpBit(ELDDemoEffectOp::DeliveryAmp) |
+    OpBit(ELDDemoEffectOp::EffectAmp) |
+    OpBit(ELDDemoEffectOp::BagBurst) |
+    OpBit(ELDDemoEffectOp::CritHeal) |
+    OpBit(ELDDemoEffectOp::ShortHpCost) |
+    OpBit(ELDDemoEffectOp::ArmorToAd);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
-// The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired).
+// The build card operations that take their card form (DemoContent.BUILD_MODIFIER_OPS); every other build operation is a
+// payload in its active form.
+constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost)
+    | OpBit(ELDDemoEffectOp::CraftCost) | OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal)
+    | OpBit(ELDDemoEffectOp::HitHasteOther) | OpBit(ELDDemoEffectOp::SetupMark) | OpBit(ELDDemoEffectOp::ControlAmp)
+    | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::ShieldSpend)
+    | OpBit(ELDDemoEffectOp::SkillGrowth) | OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::ReactionHaste)
+    | OpBit(ELDDemoEffectOp::FuelTheFire);
+// The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
+// medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
     FOpMask(),
-    OpBit(ELDDemoEffectOp::HitHasteOther) | OpBit(ELDDemoEffectOp::SkillHitMomentum) |
-    OpBit(ELDDemoEffectOp::SetupMark) | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::CooldownCost) |
-    OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::HpCost) |
-    OpBit(ELDDemoEffectOp::SkillAdRider) | OpBit(ELDDemoEffectOp::SkillLifesteal) |
-    OpBit(ELDDemoEffectOp::IdleReadyAmp) | OpBit(ELDDemoEffectOp::SkillGrowth) |
-    OpBit(ELDDemoEffectOp::ReactionHaste) | OpBit(ELDDemoEffectOp::TakedownReset) |
-    OpBit(ELDDemoEffectOp::ControlAmp) | OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::ShieldSpend) |
-    OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::FuelTheFire),
-    OpBit(ELDDemoEffectOp::DashContactReset) | OpBit(ELDDemoEffectOp::HitHasteOther) |
-    OpBit(ELDDemoEffectOp::EmpowerBasic) | OpBit(ELDDemoEffectOp::DashSplit) | OpBit(ELDDemoEffectOp::DashPhase) |
-    OpBit(ELDDemoEffectOp::DashIce) | OpBit(ELDDemoEffectOp::GroundRelocate) |
-    OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::CooldownCost) | OpBit(ELDDemoEffectOp::RunawayTrain),
+    FOpMask(),
+    FOpMask(),
+    OpBit(ELDDemoEffectOp::DashContactReset) | OpBit(ELDDemoEffectOp::EmpowerBasic) | OpBit(ELDDemoEffectOp::DashSplit) |
+    OpBit(ELDDemoEffectOp::DashPhase) | OpBit(ELDDemoEffectOp::DashIce) | OpBit(ELDDemoEffectOp::GroundRelocate) |
+    OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::RunawayTrain) |
     OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::LastStand) |
     OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ReactionElement) |
     OpBit(ELDDemoEffectOp::TriggeredShield) | OpBit(ELDDemoEffectOp::KnockbackImpact) |
@@ -1485,9 +1488,16 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::HeavyMallet) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::EagleStance) |
     OpBit(ELDDemoEffectOp::SkateBlade) | OpBit(ELDDemoEffectOp::TonnageCrush) | OpBit(ELDDemoEffectOp::HulkingPresence) |
     OpBit(ELDDemoEffectOp::IronHedgehog) | OpBit(ELDDemoEffectOp::ReactivePlating) | OpBit(ELDDemoEffectOp::Desperado) |
-    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar),
-    // A medal names one element.
-    OpBit(ELDDemoEffectOp::SkillElement),
+    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) |
+    // The generic passives that read the composed skill terms.
+    OpBit(ELDDemoEffectOp::DeliveryAmp) |
+    OpBit(ELDDemoEffectOp::EffectAmp) |
+    OpBit(ELDDemoEffectOp::BagBurst) |
+    OpBit(ELDDemoEffectOp::CritHeal) |
+    OpBit(ELDDemoEffectOp::ShortHpCost) |
+    OpBit(ELDDemoEffectOp::ArmorToAd),
+    // The retired medal form carries no operation.
+    FOpMask(),
     // A build card (DemoContent.FORM_OPS["build"]): active-form payloads, then its modifiers and flat costs.
     OpBit(ELDDemoEffectOp::Damage) | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) |
     OpBit(ELDDemoEffectOp::Wet) | OpBit(ELDDemoEffectOp::Electrify) | OpBit(ELDDemoEffectOp::Chill) | OpBit(ELDDemoEffectOp::Rot) |
@@ -1497,13 +1507,9 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::DispelSlow) | OpBit(ELDDemoEffectOp::Zone) |
     OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow) | OpBit(ELDDemoEffectOp::ZoneBurn) |
     OpBit(ELDDemoEffectOp::ZoneWet) | OpBit(ELDDemoEffectOp::Bag) | OpBit(ELDDemoEffectOp::ContactTrap) |
-    OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost) | OpBit(ELDDemoEffectOp::CraftCost) |
-    OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal),
+    BuildModifierOps,
 };
 static_assert(UE_ARRAY_COUNT(FormOps) == int32(ELDCardForm::Count));
-// The build card operations that take their card form; every other build operation is a payload in its active form.
-constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost)
-    | OpBit(ELDDemoEffectOp::CraftCost) | OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal);
 bool ElementField(const FString& Name, ELDDemoElement& Out)
 {
     for (const auto& Pair : {TPair<const TCHAR*, ELDDemoElement>(TEXT("fire"), ELDDemoElement::Fire),
@@ -1896,7 +1902,50 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)) { return false; }
         break;
     case ELDDemoEffectOp::HpCost:
+    case ELDDemoEffectOp::ShortHpCost:
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::BagBurst:
+    case ELDDemoEffectOp::CritHeal:
+    case ELDDemoEffectOp::ArmorToAd:
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::DeliveryAmp:
+    {
+        // One bit per ELDDemoTargetMode the passive reaches; any reaches every learned delivery.
+        FString Delivery;
+        if (!F.Text(TEXT("delivery"), Delivery)) { return false; }
+        static const TPair<const TCHAR*, ELDDemoTargetMode> Modes[] = {{TEXT("GroundPoint"), ELDDemoTargetMode::GroundPoint},
+            {TEXT("DirectionProjectile"), ELDDemoTargetMode::DirectionProjectile}, {TEXT("Unit"), ELDDemoTargetMode::Unit},
+            {TEXT("Self"), ELDDemoTargetMode::Self}};
+        Out.DeliveryMask = Delivery.Equals(TEXT("any"), ESearchCase::CaseSensitive) ? MAX_uint8 : 0;
+        for (const auto& Mode : Modes)
+        {
+            if (Delivery.Equals(Mode.Key, ESearchCase::CaseSensitive)) { Out.DeliveryMask = uint8(1u << uint8(Mode.Value)); }
+        }
+        const auto Reaches = [&Out](ELDDemoTargetMode Mode) { return (Out.DeliveryMask & (1u << uint8(Mode))) != 0; };
+        if (!Check.Require(Out.DeliveryMask != 0, Path + TEXT(".delivery"), TEXT("unknown crafted delivery"))
+            || !OptionalFixed(F, TEXT("area_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("range_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("speed_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("duration_ratio"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1, 10000)
+            || !Check.Require(Out.RatioBp > 0 || Out.SecondaryRatioBp > 0 || Out.MultiplierBp > 0 || Out.CostRatioBp > 0, Path,
+                TEXT("a delivery passive changes at least one term"))
+            || !Check.Require(Out.SecondaryRatioBp == 0 || Reaches(ELDDemoTargetMode::GroundPoint) || Reaches(ELDDemoTargetMode::Unit)
+                || Reaches(ELDDemoTargetMode::DirectionProjectile), Path, TEXT("a self delivery has no cast range"))
+            || !Check.Require(Out.MultiplierBp == 0 || Reaches(ELDDemoTargetMode::DirectionProjectile), Path,
+                TEXT("only a directional delivery flies")))
+        { return false; }
+        break;
+    }
+    case ELDDemoEffectOp::EffectAmp:
+        if (!OptionalFixed(F, TEXT("knockback_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("control_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("restore_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("zone_ratio"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1, 10000)
+            || !Check.Require(Out.RatioBp > 0 || Out.SecondaryRatioBp > 0 || Out.MultiplierBp > 0 || Out.CostRatioBp > 0, Path,
+                TEXT("an effect passive changes at least one term")))
+        { return false; }
         break;
     case ELDDemoEffectOp::ComboMomentum:
     case ELDDemoEffectOp::SkillHitMomentum:
@@ -2509,6 +2558,95 @@ bool Cards(const FValue& Value, TArray<FLDDemoCardDefinition>& Out, FCheck& Chec
     return true;
 }
 
+// Recipes (LDSkillCraft::MatchRecipe), in author order: each names its delivery (or any) and the build cards a skill must
+// hold, each at least its copies; DemoContent._validate_recipes refuses the same rows.
+bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TArray<FLDDemoRecipeDefinition>& Out, FCheck& Check)
+{
+    const TArray<FValue>* Rows;
+    if (!Array(Value, Rows, Check, TEXT("content.recipes"), 0, 64))
+    {
+        return false;
+    }
+    static const ELDDemoTargetMode Modes[] = {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile,
+        ELDDemoTargetMode::Unit, ELDDemoTargetMode::Self};
+    static const TCHAR* ModeNames[] = {TEXT("GroundPoint"), TEXT("DirectionProjectile"), TEXT("Unit"), TEXT("Self")};
+    for (int32 I = 0; I < Rows->Num(); ++I)
+    {
+        const FString Path = FString::Printf(TEXT("content.recipes[%d]"), I);
+        FFields F(Check, (*Rows)[I], Path);
+        FLDDemoRecipeDefinition Row;
+        FString Delivery;
+        const TArray<FValue>* Entries = nullptr;
+        if (!F.Identifier(TEXT("id"), Row.Id) || !F.Text(TEXT("delivery"), Delivery)
+            || !Array(F.Take(TEXT("cards")), Entries, Check, Path + TEXT(".cards"), 1, 6)
+            || !Check.Require(Row.Id.StartsWith(TEXT("recipe_"), ESearchCase::CaseSensitive)
+                && !Out.ContainsByPredicate([&Row](const FLDDemoRecipeDefinition& Other) { return Other.Id == Row.Id; }),
+                Path, TEXT("a recipe id starts with recipe_ and appears once")))
+        {
+            return false;
+        }
+        Row.bAnyDelivery = Delivery.Equals(TEXT("any"), ESearchCase::CaseSensitive);
+        int32 Named = INDEX_NONE;
+        for (int32 M = 0; M < UE_ARRAY_COUNT(ModeNames); ++M)
+        {
+            if (Delivery.Equals(ModeNames[M], ESearchCase::CaseSensitive)) { Named = M; }
+        }
+        if (!Check.Require(Row.bAnyDelivery || Named != INDEX_NONE, Path + TEXT(".delivery"), TEXT("unknown crafted delivery")))
+        {
+            return false;
+        }
+        if (!Row.bAnyDelivery) { Row.Delivery = Modes[Named]; }
+        // The deliveries that fit every card of the row.
+        TArray<ELDDemoTargetMode> Fitting;
+        for (const ELDDemoTargetMode Mode : Modes)
+        {
+            if (Row.bAnyDelivery || Mode == Row.Delivery) { Fitting.Add(Mode); }
+        }
+        int32 Copies = 0;
+        for (int32 E = 0; E < Entries->Num(); ++E)
+        {
+            FFields Entry(Check, (*Entries)[E], FString::Printf(TEXT("%s.cards[%d]"), *Path, E));
+            FString Card;
+            int32 Count = 0;
+            if (!Entry.Identifier(TEXT("card"), Card) || !Entry.SmallInt(TEXT("copies"), Count, 1, 6) || !Entry.Done())
+            {
+                return false;
+            }
+            const FLDDemoCardDefinition* Definition = Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Item) { return Item.Id == Card; });
+            const FName Name(*Card);
+            if (!Check.Require(Definition && Definition->Form == ELDCardForm::Build, Entry.Path, TEXT("a recipe names build cards"))
+                || !Check.Require(!Row.Cards.ContainsByPredicate([&Name](const FLDDemoRecipeCard& Other) { return Other.Card == Name; }),
+                    Entry.Path, TEXT("a recipe names each card once")))
+            {
+                return false;
+            }
+            Fitting.RemoveAll([Definition](ELDDemoTargetMode Mode) { return !LDSkillCraft::Fits(Mode, *Definition); });
+            Row.Cards.Add({Name, Count});
+            Copies += Count;
+        }
+        const bool bSame = Out.ContainsByPredicate([&Row](const FLDDemoRecipeDefinition& Other)
+        {
+            if (Other.bAnyDelivery != Row.bAnyDelivery || (!Row.bAnyDelivery && Other.Delivery != Row.Delivery)
+                || Other.Cards.Num() != Row.Cards.Num()) { return false; }
+            for (const FLDDemoRecipeCard& Card : Row.Cards)
+            {
+                if (!Other.Cards.ContainsByPredicate([&Card](const FLDDemoRecipeCard& Item)
+                    { return Item.Card == Card.Card && Item.Copies == Card.Copies; })) { return false; }
+            }
+            return true;
+        });
+        if (!Check.Require(Copies >= 2, Path, TEXT("a recipe names a combination of at least two copies"))
+            || !Check.Require(!Fitting.IsEmpty(), Path, TEXT("no delivery fits every card of the recipe"))
+            || !Check.Require(!bSame, Path, TEXT("an earlier recipe has the same delivery and cards"))
+            || !F.Done())
+        {
+            return false;
+        }
+        Out.Add(MoveTemp(Row));
+    }
+    return true;
+}
+
 bool ValidateDisplayText(const FString& Text,bool bAllowDigits,FCheck& Check,const FString& Path);
 
 bool MonsterSkill(const FValue& Value, FLDDemoMonsterSkill& Out, FCheck& Check, const FString& Path)
@@ -2805,6 +2943,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
         || !Definitions(F.Take(TEXT("abilities")), Out.Abilities, Check, TEXT("content.abilities"), 12, 12, Ability)
         || !Definitions(F.Take(TEXT("stats")), Out.Stats, Check, TEXT("content.stats"), 5, 5, StatDefinition)
         || !Cards(F.Take(TEXT("cards")), Out.Cards, Check)
+        || !Recipes(F.Take(TEXT("recipes")), Out.Cards, Out.Recipes, Check)
         || !Definitions(F.Take(TEXT("final_mods")), Out.FinalMods, Check, TEXT("content.final_mods"), 8, 8, FinalMod)
         || !Progression(F.Take(TEXT("progression")), Out.Progression, Check))
     {
@@ -2904,6 +3043,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
     for (const auto& Row : Out.Abilities) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Stats) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Cards) { DisplayIds.Add(Row.Id); }
+    for (const auto& Row : Out.Recipes) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.FinalMods) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Monsters) { DisplayIds.Add(Row.Id); }
     for (const auto& Entry : NativeIds)

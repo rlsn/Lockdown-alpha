@@ -34,28 +34,18 @@
         "id": "host_basic",
         "plan": {
           "subject": {
-            "opening_preset": ["active_elbow"],
-            "choices": [{"rule": "definition", "definition": "active_elbow"}],
             "empower_host": "Basic"
           },
-          "opponent": {
-            "opening_preset": ["active_elbow"],
-            "choices": [{"rule": "definition", "definition": "active_elbow"}]
-          }
+          "opponent": {}
         }
       },
       {
         "id": "host_q",
         "plan": {
           "subject": {
-            "opening_preset": ["active_elbow"],
-            "choices": [{"rule": "definition", "definition": "active_elbow"}],
             "empower_host": "Q"
           },
-          "opponent": {
-            "opening_preset": ["active_elbow"],
-            "choices": [{"rule": "definition", "definition": "active_elbow"}]
-          }
+          "opponent": {}
         }
       }
     ]

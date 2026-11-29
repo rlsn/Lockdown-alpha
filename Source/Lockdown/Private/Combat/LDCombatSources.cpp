@@ -284,8 +284,9 @@ bool LDCombatSourceRules::InnateDashTerms(const FLDDemoContentSnapshot& Content,
     Error.Reset();
     return true;
 }
-int32 LDCombatSourceRules::SkillCharges(const FLDDemoAbilityValues& Values, int32 DoubleStallCopies)
+int32 LDCombatSourceRules::SkillCharges(const FLDDemoAbilityValues& Values, int32 DoubleStallCopies, bool bCrafted)
 {
+    if (bCrafted) { return 1; }
     for (const FLDDemoEffectDefinition& Effect : Values.Effects)
     {
         if (Effect.GetOp()==ELDDemoEffectOp::Bag) { return FMath::Max(Effect.Count,1)+FMath::Max(DoubleStallCopies,0); }
@@ -614,7 +615,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     {
         FString ChargeError;
         int32 Charges=1;
-        if (!SkillChargesOf(*Body,*Values,Charges,ChargeError))
+        if (!SkillChargesOf(*Body,Source,*Values,Charges,ChargeError))
         {
             View.Unavailable=ELDCombatReject::AuthorityDataUnavailable;
             return View;
@@ -636,11 +637,16 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     return View;
 }
 
-bool ALDCombatDirector::SkillChargesOf(const FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values, int32& Out, FString& Error) const
+bool ALDCombatDirector::SkillChargesOf(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoAbilityValues& Values,
+    int32& Out, FString& Error) const
 {
+    const FLDDemoAbilityDefinition* Ability=nullptr;
+    FString LookupError;
+    const bool bCrafted=Source.Kind==ELDCombatSourceKind::Learned && Catalog()
+        && Catalog()->FindAbilityByName(Source.DefinitionId,Ability,LookupError) && Ability && Ability->bCrafted;
     TArray<FLDPassiveEffectRef> Stalls;
     if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Stalls, Error)) { return false; }
-    Out=LDCombatSourceRules::SkillCharges(Values, Stalls.Num());
+    Out=LDCombatSourceRules::SkillCharges(Values, Stalls.Num(), bCrafted);
     return true;
 }
 
@@ -883,18 +889,6 @@ void ALDCombatDirector::ApplyBuildChange(FLDPreparedCombatProjection&& Prepared,
         }
     }
     MarkViewChanged(Prepared.Contender);
-}
-
-bool ALDCombatDirector::IsDormRested(const FLDCombatBodyRef& Ref) const
-{
-    const FLDBodyCombatState* Body=FindBody(Ref);
-    const auto* Mode=Core();
-    const FLDDemoContentSnapshot* Content=Catalog();
-    if (!Body || !Mode || !Content || !Body->bInDorm || Body->bPendingDeath) { return false; }
-    // The same wait the owner view shows: the physique keystone shortens it.
-    const int64 CutBp=Body->AttributeProjection.Keystones.bPhysique ? Content->Get().Parameters.KeystonePhysiqueOutOfCombatCutBp : 0;
-    const int64 DelayMs=Content->Get().Parameters.DormRegenDelayMs;
-    return LDTactical::OutOfCombatAt(Body->LastCombatAtMs,DelayMs-(DelayMs/10000*CutBp+DelayMs%10000*CutBp/10000),Mode->GetAuthorityNowMs());
 }
 
 FLDCombatEntryView ALDCombatDirector::QueryAvailability(const FLDCombatCaller& Caller, ELDCombatEntry Entry) const
@@ -1163,15 +1157,10 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
             const auto Cut=[CutBp](int64 DelayMs) { return DelayMs-(DelayMs/10000*CutBp+DelayMs%10000*CutBp/10000); };
             const LDTactical::FOutOfCombatRecovery Recovery{Cut(Parameters.OutOfCombatRegenDelayMs),
                 Parameters.OutOfCombatMaxHPRegenBp};
-            // Inside a 躺平角 (D21) its term is part of the displayed rate, as it is of the settled one.
-            const LDTactical::FOutOfCombatRecovery Dorm{Cut(Parameters.DormRegenDelayMs),Parameters.DormMaxHPRegenBp};
-            const auto Regen=LDTactical::RegenRates(Projection,&Recovery,Out.MaxHPP2,Body->LastCombatAtMs,NowMs,
-                Body->bInDorm ? &Dorm : nullptr);
+            const auto Regen=LDTactical::RegenRates(Projection,&Recovery,Out.MaxHPP2,Body->LastCombatAtMs,NowMs);
             Out.HPRegenPerSec=Regen.HP;
             // The D21 contender recovery (this view is a contender's) is running.
             Out.bOutOfCombatRegenActive=LDTactical::OutOfCombatAt(Body->LastCombatAtMs,Recovery.DelayMs,NowMs);
-            Out.bInDorm=Body->bInDorm;
-            Out.bDormRegenActive=Body->bInDorm && LDTactical::OutOfCombatAt(Body->LastCombatAtMs,Dorm.DelayMs,NowMs);
         }
     }
     else

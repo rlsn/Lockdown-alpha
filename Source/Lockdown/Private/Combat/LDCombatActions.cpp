@@ -1,4 +1,7 @@
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDSkillCraft.h"
+#include "World/LDBreakableProp.h"
+#include "LDPropHits.h"
 #include "Combat/LDCombatCues.h"
 #include "Combat/LDGroundLanding.h"
 #include "Core/LDLog.h"
@@ -264,6 +267,7 @@ FLDCombatActionReceipt ALDCombatDirector::SubmitAction(const FLDCombatCaller& Ca
         Shape&=!Camp && LDCA::ValidDirection(Request.Target.Direction) && !Request.Target.ServerBody.IsValid();
         break;
     case ELDCombatTargetKind::Point:
+    case ELDCombatTargetKind::Prop:
         Shape&=!Camp && LDCA::ValidPoint(Request.Target.Point) && !Request.Target.Observed.IsValid()
             && !Request.Target.ObservationEpoch && !Request.Target.ServerBody.IsValid();
         break;
@@ -437,7 +441,8 @@ namespace LDCA
 }
 
 FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& Caller, const FLDCombatRequestKey& Key,
-    const FLDCombatBodyRef& Target, const FGuid& Observed, uint32 ObservationEpoch, const FLDGameplayWritePermit& Permit)
+    const FLDCombatBodyRef& Target, const FGuid& Observed, uint32 ObservationEpoch, const FLDGameplayWritePermit& Permit,
+    ALDBreakableProp* Breakable)
 {
     FLDCombatActionReceipt Receipt;
     Receipt.Generation=Key.Generation;
@@ -464,13 +469,14 @@ FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& 
     if (Now<Record->NextAttackAtMs) { return Refuse(ELDCombatReject::AttackNotReady); }
     ALDCharacter* TargetActor=nullptr;
     const auto* TargetBody=FindBody(Target,&TargetActor);
-    if (!TargetBody || !TargetActor || TargetBody->bPendingDeath || Target.Victim.EntityId==Caller.EntityId)
+    if (Breakable ? Breakable->IsBroken() || Breakable->GetWorld()!=GetWorld()
+        : !TargetBody || !TargetActor || TargetBody->bPendingDeath || Target.Victim.EntityId==Caller.EntityId)
     { return Refuse(ELDCombatReject::TargetUnavailable); }
-    const FVector Foot=FootOf(*Actor), TargetFoot=FootOf(*TargetActor);
+    const FVector Foot=FootOf(*Actor), TargetFoot=Breakable ? Breakable->NearestSide(Foot) : FootOf(*TargetActor);
     if (FVector::Dist2D(Foot,TargetFoot)>LDCA::ToDouble(Body->AttributeProjection.Final.AttackRangeCm))
     { return Refuse(ELDCombatReject::OutOfRange); }
     bool bFault=false;
-    if (!LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault))
+    if (!(Breakable ? Breakable->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault)))
     {
         if (bFault) { Mode->FaultAuthority(TEXT("Basic attack sight failed on a registered body.")); return Refuse(ELDCombatReject::AuthorityDataUnavailable); }
         return Refuse(ELDCombatReject::Blocked);
@@ -500,6 +506,12 @@ FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& 
     Action.Target.Observed=Observed;
     Action.Target.ObservationEpoch=ObservationEpoch;
     Action.TargetBody=Target;
+    if (Breakable)
+    {
+        Action.Breakable=Breakable;
+        Action.BreakableSerial=Breakable->BreakSerial();
+        Action.TargetPoint=TargetFoot;
+    }
     Action.StartedAtMs=Now;
     Action.ReleaseAtMs=ReleaseAt;
     Action.bCommitWindup=WindupScaleBp>10000;
@@ -990,7 +1002,7 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     Gate.ReadyAtMs=Track->ReadyAtMs;
     if (Source.Kind!=ELDCombatSourceKind::Innate)
     {
-        if (!SkillChargesOf(*Body,*ValuesDef,Gate.Charges,Error)) { return false; }
+        if (!SkillChargesOf(*Body,Source,*ValuesDef,Gate.Charges,Error)) { return false; }
         Gate.ChargeMs=Track->LastDurationMs;
     }
     Gate.MomentumP2=Body->Resources.MomentumP2;
@@ -1000,6 +1012,13 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     const bool bSplitOpen=bInnateEntry && Body->SplitDashLeft>0 && Now<=Body->SplitDashUntilMs;
     Gate.MomentumCostP2=bInnateEntry ? (bSplitOpen ? 0 : Terms.DashMomentumCostP2)
         : Terms.HPCostBpPerMomentum>0 ? 0 : ValuesDef->MomentumCostP2;
+    // short_hp_cost: a bar short of the cost starts the release; ReleaseAbility takes the shortfall in health.
+    if (!bInnateEntry && Terms.ShortHPCostBpPerMomentum>0 && Gate.MomentumCostP2>0)
+    {
+        int64 ShortHealthP2=0;
+        LDSkillCraft::SplitShortfall(Gate.MomentumCostP2,Gate.MomentumP2,Terms.ShortHPCostBpPerMomentum,Body->Resources.MaxHpP2,
+            Gate.MomentumCostP2,ShortHealthP2);
+    }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*ValuesDef);
     Gate.Roots=&Body->Roots;
@@ -1029,13 +1048,23 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     case ELDDemoTargetMode::Unit:
     {
         ELDCombatReject Reject;
-        if (!ResolveUnitTarget(Record,*Actor,Request.Target,Action.TargetBody,Action.TargetPoint,Reject)) { return Refuse(Reject); }
         const FVector Foot=FootOf(*Actor);
+        ALDBreakableProp* Prop=nullptr;
+        if (Request.Target.Kind==ELDCombatTargetKind::Prop)
+        {
+            if (!LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Damage)) { return Refuse(ELDCombatReject::TargetUnavailable); }
+            Prop=ALDBreakableProp::FindAt(*GetWorld(),Request.Target.Point);
+            if (!Prop) { return Refuse(ELDCombatReject::TargetUnavailable); }
+            Action.Breakable=Prop;
+            Action.BreakableSerial=Prop->BreakSerial();
+            Action.TargetPoint=Prop->NearestSide(Foot);
+        }
+        else if (!ResolveUnitTarget(Record,*Actor,Request.Target,Action.TargetBody,Action.TargetPoint,Reject)) { return Refuse(Reject); }
         double RangeCm=0;
         if (!CastRangeCm(*Body,*TargetDef,RangeCm,Error)) { return false; }
         if (FVector::Dist2D(Foot,Action.TargetPoint)>RangeCm) { return Refuse(ELDCombatReject::OutOfRange); }
         bool bFault=false;
-        if (!LDCA::ClearSight(*Mode,*GetWorld(),Foot,Action.TargetPoint,bFault))
+        if (!(Prop ? Prop->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,Action.TargetPoint,bFault)))
         {
             if (bFault) { Error=TEXT("Ability sight failed on a registered body."); return false; }
             return Refuse(ELDCombatReject::Blocked);
@@ -1195,6 +1224,22 @@ bool ALDCombatDirector::ReleaseBasic(ALDCharacter& Actor, FLDBodyCombatState& Bo
         if(IsActionBlocked(Body,ELDCombatControlAction::Basic)||IsActionBlocked(Body,ELDCombatControlAction::Cast)||IsActionBlocked(Body,ELDCombatControlAction::Skill))
         {Outcome=ELDCombatReject::ControlBlocked;FinishAction(Body,Outcome,false);return true;}
         return ReleaseMonsterSkill(Actor,Body,Action,Outcome,Error);
+    }
+    if (!Action.Breakable.IsExplicitlyNull())
+    {
+        ALDBreakableProp* Prop = Action.Breakable.Get();
+        if (IsActionBlocked(Body, ELDCombatControlAction::Basic)) { Outcome = ELDCombatReject::ControlBlocked; }
+        else if (!Prop || Prop->IsBroken() || Prop->BreakSerial()!=Action.BreakableSerial)
+        { Outcome = ELDCombatReject::TargetUnavailable; }
+        else if (!Prop->HasClearAttack(FootOf(Actor))) { Outcome = ELDCombatReject::Blocked; }
+        else
+        {
+            Prop->AcceptDamage(FGuid::NewGuid());
+            Body.ComboStep=Action.ComboStep;
+            Body.ComboStartMs=Action.StartedAtMs;
+        }
+        FinishAction(Body,Outcome,Outcome==ELDCombatReject::None);
+        return true;
     }
     const FLDCombatBodyRef TargetRef=Action.TargetBody;
     ALDCharacter* TargetActor=nullptr;
@@ -1518,16 +1563,27 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const int64 HealthCostP2=bHealthCost ? Body.Resources.MaxHpP2/10000*Terms.HPCostBpPerMomentum*ValuesDef->MomentumCostP2/100
         +Body.Resources.MaxHpP2%10000*Terms.HPCostBpPerMomentum/10000*ValuesDef->MomentumCostP2/100 : 0;
     if (bHealthCost && Body.Resources.HpP2<=HealthCostP2) { Reject=ELDCombatReject::HealthShort; return true; }
+    // short_hp_cost: a bar short of the cost pays all it holds and the shortfall in health (refused while the body cannot
+    // pay it and live).
+    int64 ShortMomentumP2=ValuesDef->MomentumCostP2, ShortHealthP2=0;
+    const bool bShortfall=!bInnate && !bRecast && !bHealthCost && Terms.ShortHPCostBpPerMomentum>0
+        && Body.Resources.MomentumP2<ValuesDef->MomentumCostP2;
+    if (bShortfall)
+    {
+        LDSkillCraft::SplitShortfall(ValuesDef->MomentumCostP2,Body.Resources.MomentumP2,Terms.ShortHPCostBpPerMomentum,
+            Body.Resources.MaxHpP2,ShortMomentumP2,ShortHealthP2);
+        if (Body.Resources.HpP2<=ShortHealthP2) { Reject=ELDCombatReject::HealthShort; return true; }
+    }
     Gate.ReadyAtMs=bRecast ? Now : Track->ReadyAtMs;
     if (!bInnate)
     {
-        if (!SkillChargesOf(Body,*ValuesDef,Gate.Charges,Error)) { return false; }
+        if (!SkillChargesOf(Body,Source,*ValuesDef,Gate.Charges,Error)) { return false; }
         Gate.ChargeMs=Track->LastDurationMs;
     }
     Gate.MomentumP2=Body.Resources.MomentumP2;
     // D08: the innate dash pays its card's momentum (an open D05 segment costs nothing).
     Gate.MomentumCostP2=bInnate ? (bSplitSegment ? 0 : Terms.DashMomentumCostP2)
-        : bRecast || bHealthCost ? 0 : ValuesDef->MomentumCostP2;
+        : bRecast || bHealthCost ? 0 : bShortfall ? ShortMomentumP2 : ValuesDef->MomentumCostP2;
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*ValuesDef);
     Gate.Roots=&Body.Roots;
@@ -1539,14 +1595,22 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     FVector TargetFoot=FVector::ZeroVector;
     if (TargetDef.Mode==ELDDemoTargetMode::Unit)
     {
-        if (!ResolveUnitTarget(*Record,Actor,Action.Target,UnitTarget,TargetFoot,Reject) || UnitTarget!=Action.TargetBody)
-        { Reject=ELDCombatReject::TargetUnavailable; return true; }
         const FVector Foot=FootOf(Actor);
+        ALDBreakableProp* Prop=nullptr;
+        if (Action.Target.Kind==ELDCombatTargetKind::Prop)
+        {
+            Prop=Action.Breakable.Get();
+            if (!Prop || Prop->IsBroken() || Prop->BreakSerial()!=Action.BreakableSerial)
+            { Reject=ELDCombatReject::TargetUnavailable; return true; }
+            TargetFoot=Prop->NearestSide(Foot);
+        }
+        else if (!ResolveUnitTarget(*Record,Actor,Action.Target,UnitTarget,TargetFoot,Reject) || UnitTarget!=Action.TargetBody)
+        { Reject=ELDCombatReject::TargetUnavailable; return true; }
         double RangeCm=0;
         if (!CastRangeCm(Body,TargetDef,RangeCm,Error)) { return false; }
         if (FVector::Dist2D(Foot,TargetFoot)>RangeCm) { Reject=ELDCombatReject::OutOfRange; return true; }
         bool bFault=false;
-        if (!LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault))
+        if (!(Prop ? Prop->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault)))
         {
             if (bFault) { Error=TEXT("Ability release sight failed on a registered body."); return false; }
             Reject=ELDCombatReject::Blocked;
@@ -1647,6 +1711,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_HEALTH_COST t=%lld src=%s active=%s paid=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(HealthCostP2));
     }
+    if (bShortfall && ShortHealthP2>0)
+    {
+        Body.Resources.HpP2-=ShortHealthP2;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SHORTFALL_COST t=%lld src=%s active=%s momentum=%s health=%s"),Now,
+            *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),*LDLog::P2(ShortHealthP2));
+    }
     // D05: the first segment opens the next ones; each later segment uses one.
     if (bInnate && Terms.SplitSegments>1)
     {
@@ -1715,6 +1785,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     LedgerEffectReleased(Body,EffectId,bInnate ? ELDBlueprintFact::Count : ELDBlueprintFact::AbilityCasts);
     auto CastLedger=MakeShared<FLDCombatCastLedger>();
     CastLedger->PaidMomentumP2=PaidP2;
+    CastLedger->RefundCapP2=bInnate ? Terms.DashMomentumCostP2 : ValuesDef->MomentumCostP2;
     CastLedger->Factors=MoveTemp(ReleaseFactorsNow);
     CastLedger->bAutoRecast=Action.bAutoRecast;
     CastLedger->EmpowerSerial=EmpowerSerial;
@@ -2078,6 +2149,12 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
     }
     else if (TargetDef.Mode==ELDDemoTargetMode::Unit)
     {
+        if (Action.Target.Kind==ELDCombatTargetKind::Prop)
+        {
+            if (auto* Prop=Action.Breakable.Get(); Prop && LDPropHits::CanDamage(Template))
+            { Prop->AcceptDamage(Template.EffectId); }
+            return true;
+        }
         Deliver(UnitTarget);
     }
     else
@@ -2088,6 +2165,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         for (const FLDCombatBodyRef& Target : AreaTargets) { Deliver(Target); }
         if (Around && !HitBagsInCircle(ReleaseFoot, AroundRadius, Template, NowMs, Error)) { return false; }
         if (Around) { HitFenceInCircle(ReleaseFoot, AroundRadius, Template); }
+        if (Around) { LDPropHits::Circle(*GetWorld(), ReleaseFoot, AroundRadius, Template); }
     }
     return true;
 }

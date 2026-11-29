@@ -538,6 +538,9 @@ bool FLDCombatSkillChargesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Two bags: two charges"), SkillCharges(TwoBags, 0), 2);
     TestEqual(TEXT("Two bags with a Y12 copy: three charges"), SkillCharges(TwoBags, 1), 3);
     TestEqual(TEXT("A bolt holds one charge whatever Y12 says"), SkillCharges(BoltSkill->Values, 3), 1);
+    // A crafted skill keeps one charge whatever its build cards (a bag's count) and passives add: an install during the
+    // cooldown never opens an extra release.
+    TestEqual(TEXT("A crafted skill with two bags and a Y12 copy holds one charge"), SkillCharges(TwoBags, 1, true), 1);
 
     // The timeline: full at ReadyAt, one charge recovering per ChargeMs.
     constexpr int64 Cd = 7700;

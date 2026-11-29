@@ -24,6 +24,9 @@
 #include "PK/LDPKRules.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDHitVfx.h"
+#include "Character/LDCastLook.h"
+#include "Audio/LDAudioFeel.h"
+#include "Character/LDActionMotion.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDTacticalRules.h"
@@ -1115,24 +1118,17 @@ bool FLDHUDCombatOwnerViewTest::RunTest(const FString& Parameters)
     const LDHUD::FSelfIconsView Missing=LDHUD::SelfIcons(nullptr,true,0,&Content);
     TestTrue(TEXT("A missing projection reads as syncing, never as none"),Missing.bSyncing&&Missing.Items.IsEmpty());
     Combat.Statuses.Reset();
-    // D21 recoveries are temporary squares while they heal, with no remaining-time ring.
-    Combat.bOutOfCombatRegenActive=true;Combat.bDormRegenActive=true;
+    Combat.bOutOfCombatRegenActive=true;
     Icons=LDHUD::SelfIcons(&Combat,true,10000,&Content);
-    TestEqualSensitive(TEXT("Active out-of-combat and dorm recoveries show"),Tips(Icons),
-        FString(LDTerms::OutOfCombatRegen)+TEXT(" | ")+LDTerms::DormRegenActive());
-    TestTrue(TEXT("Recoveries are untimed temporary squares"),Icons.Items.Num()==2&&Icons.Items[0].Kind==LDHUD::ESelfIconKind::Temporary
-        &&Icons.Items[0].ExpiresAtMs==0&&Icons.Items[1].Kind==LDHUD::ESelfIconKind::Temporary&&Icons.Items[1].ExpiresAtMs==0);
-    TestTrue(TEXT("Recoveries draw their own icons without a display row"),
-        Icons.Items[0].IconId==LDUIIcons::OutOfCombatRegen&&Icons.Items[1].IconId==LDUIIcons::DormRegen);
-    TestTrue(TEXT("Recoveries are positive"),Icons.Items.FilterByPredicate([](const LDHUD::FSelfIconView& Icon){return Icon.bPositive;}).Num()==2);
+    TestEqualSensitive(TEXT("Active out-of-combat recovery shows"),Tips(Icons),LDTerms::OutOfCombatRegen);
+    TestTrue(TEXT("Recovery is a positive, untimed temporary square"),
+        Icons.Items.Num()==1&&Icons.Items[0].Kind==LDHUD::ESelfIconKind::Temporary&&Icons.Items[0].ExpiresAtMs==0
+        &&Icons.Items[0].IconId==LDUIIcons::OutOfCombatRegen&&Icons.Items[0].bPositive);
     Content.Parameters.OutOfCombatRegenDelayMs=5000;Content.Parameters.OutOfCombatMaxHPRegenBp=150;
-    Content.Parameters.DormRegenDelayMs=3000;Content.Parameters.DormMaxHPRegenBp=1000;
     const LDHUD::FActionDetailView Slow=LDHUD::SelfIconDetail(Icons.Items[0],&Content);
     TestTrue(TEXT("The out-of-combat popup states the REGEN delay and share"),Slow.Name==LDTerms::OutOfCombatRegen&&Slow.Summary==TEXT("临时状态 · 正面")
         &&Slow.Body==TEXT("脱战 5s 后，每秒恢复 1.5% 生命上限\n出手、释放伤害技能或受到伤害立即停止"));
-    const LDHUD::FActionDetailView Dorm=LDHUD::SelfIconDetail(Icons.Items[1],&Content);
-    TestTrue(TEXT("The dorm popup states the DORM delay and share"),Dorm.Body.StartsWith(FString(TEXT("站在"))+LDTerms::Dorm+TEXT("内且脱战 3s 后，每秒恢复 10% 生命上限")));
-    Combat.bOutOfCombatRegenActive=false;Combat.bDormRegenActive=false;
+    Combat.bOutOfCombatRegenActive=false;
     Icons=LDHUD::SelfIcons(&Combat,true,10000,&Content);
     TestTrue(TEXT("A known projection without statuses or recoveries shows an empty strip"),Icons.Items.IsEmpty()&&!Icons.bSyncing);
     FLDCombatActionReceipt Receipt;Receipt.Origin=ELDCombatRequestOrigin::Direct;Receipt.Entry=ELDCombatEntry::W;
@@ -2400,7 +2396,7 @@ bool FLDChoicesFieldReplaceTest::RunTest(const FString& Parameters)
     View.Actives.Add(Q);
     View.PendingBlueprints.Add(TEXT("active_zap"));
     LDHUD::FSlotKeys Keys;
-    Panel->Present(View,3,1,ELDLifePhase::Alive,LDProgression::EMatchStage::Live,nullptr,Keys,false);
+    Panel->Present(View,3,1,ELDLifePhase::Alive,LDProgression::EMatchStage::Live,nullptr,Keys);
     const bool bSubmitted=Panel->ReplaceBlueprint(0,0);
     TestTrue(FString::Printf(TEXT("The field replace is submitted (%s)"),*FString::Join(Told,TEXT(" / "))),bSubmitted);
     TestTrue(TEXT("as one replace of Q by the blueprint"),Sent.Num()==1&&Sent[0].Kind==ELDBuildCommandKind::ReplaceActive&&Sent[0].Slot==0);
@@ -2519,17 +2515,68 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
         TestEqual(TEXT("The fitting slot shows its change"),Lines[0],FString(TEXT("Q：伤害 45 → 75")));
         TestEqual(TEXT("Refusals share their reason"),Lines[1],FString(TEXT("W E："))+LDHUD::CraftFitText(LDHUD::ECraftFit::Fixed));
     }
-    // A crafted skill borrows an existing look from its delivery (and an aimed one from its element); a non-delivery has none.
-    for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::Self,ELDDemoTargetMode::Unit,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::GroundPoint})
-    {
-        const LDHitVfx::FSkillLook* Look=LDHitVfx::CraftedLookOf(Mode,ELDDemoElement::None);
-        TestTrue(FString::Printf(TEXT("Delivery %d has an existing look"),int32(Mode)),Look&&LDHitVfx::SkillLookOf(Look->Ability)==Look);
-    }
-    TestTrue(TEXT("A ground delivery keeps its slam with an element"),LDHitVfx::CraftedLookOf(ELDDemoTargetMode::GroundPoint,ELDDemoElement::Fire)
-        ==LDHitVfx::CraftedLookOf(ELDDemoTargetMode::GroundPoint,ELDDemoElement::None));
-    TestTrue(TEXT("An aimed delivery takes its element's look"),LDHitVfx::CraftedLookOf(ELDDemoTargetMode::Unit,ELDDemoElement::Water)
-        ==LDHitVfx::SkillLookOf(uint8(ELDDemoAbilityId::ActiveHoseDown)));
-    TestTrue(TEXT("A dash is no delivery"),LDHitVfx::CraftedLookOf(ELDDemoTargetMode::DirectionDash,ELDDemoElement::None)==nullptr);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCastLookTest,"Lockdown.Rules.HUDCastLook",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDCastLookTest::RunTest(const FString& Parameters)
+{
+    // Three build cards: fire twice over frost once (fire is main), and a heavy one with water and a knockback.
+    FLDDemoCardDefinition Fire;Fire.Id=TEXT("test_look_fire");Fire.Form=ELDCardForm::Build;Fire.NativeId=300;
+    Fire.Effects={HudCraftEffect(ELDDemoEffectOp::Damage),HudCraftEffect(ELDDemoEffectOp::Burn)};
+    FLDDemoCardDefinition Frost;Frost.Id=TEXT("test_look_frost");Frost.Form=ELDCardForm::Build;Frost.NativeId=200;
+    Frost.Effects={HudCraftEffect(ELDDemoEffectOp::Chill)};
+    FLDDemoCardDefinition Shove;Shove.Id=TEXT("test_look_shove");Shove.Form=ELDCardForm::Build;Shove.NativeId=100;
+    Shove.Effects={HudCraftEffect(ELDDemoEffectOp::Knockback),HudCraftEffect(ELDDemoEffectOp::Wet)};
+    const TArray<const FLDDemoCardDefinition*> FireMain={&Frost,&Fire,&Fire};
+    TestTrue(TEXT("The main card has the most copies"),LDCastLook::MainCard(FireMain)==&Fire);
+    TestTrue(TEXT("A tie goes to the lowest native id"),LDCastLook::MainCard({&Fire,&Frost})==&Frost);
+    TestNull(TEXT("No build card, no main card"),LDCastLook::MainCard({}));
+    const uint8 Packed=LDCastLook::ElementsOf(FireMain);
+    TestTrue(TEXT("The main card's element leads, the others accent"),LDCastLook::MainElement(Packed)==ELDDemoElement::Fire
+        &&LDCastLook::Carries(Packed,ELDDemoElement::Chill)&&!LDCastLook::Carries(Packed,ELDDemoElement::Water)
+        &&LDCastLook::Accents(Packed).Num()==1&&LDCastLook::Accents(Packed)[0]==ELDDemoElement::Chill&&LDObservation::IsElementsByte(Packed));
+    TestEqual(TEXT("A single element is the main one with no accent"),LDCastLook::ElementsOf({&Shove}),uint8(ELDDemoElement::Water));
+    TestEqual(TEXT("No card, no elements"),LDCastLook::ElementsOf({}),uint8(0));
+    // The composed look: a flight's reach and radius, a self area's radius scaled by the reshapes, a landing's radius.
+    FLDDemoTargetDefinition Flight;Flight.Mode=ELDDemoTargetMode::DirectionProjectile;Flight.RangeCm.Numerator=900;Flight.ProjectileRadiusCm.Numerator=45;
+    FLDDemoAbilityValues Values;Values.Effects={HudCraftEffect(ELDDemoEffectOp::Damage),HudCraftEffect(ELDDemoEffectOp::Burn),HudCraftEffect(ELDDemoEffectOp::Chill)};
+    const FLDObservedCastView Bolt=LDCastLook::Compose(Flight,Values,10000,FireMain);
+    TestTrue(TEXT("A damaging flight is a strike at its range and radius"),Bolt.Delivery==uint8(ELDDemoTargetMode::DirectionProjectile)+1
+        &&Bolt.ReachCm==900&&Bolt.WidthCm==45&&LDCastLook::TierOf(Bolt)==LDCastLook::ETier::Strike&&Bolt.Ops==0&&Bolt.Elements==Packed);
+    FLDDemoTargetDefinition Self;Self.Mode=ELDDemoTargetMode::Self;
+    FLDDemoEffectDefinition Area=HudCraftEffect(ELDDemoEffectOp::SelfArea);Area.RadiusCm.Numerator=300;
+    FLDDemoAbilityValues Heavy;Heavy.Effects={Area,HudCraftEffect(ELDDemoEffectOp::Knockback),HudCraftEffect(ELDDemoEffectOp::Shield)};
+    const FLDObservedCastView Burst=LDCastLook::Compose(Self,Heavy,15000,{&Shove});
+    TestTrue(TEXT("A self area that knocks back is heavy at its scaled radius"),Burst.ReachCm==450&&LDCastLook::TierOf(Burst)==LDCastLook::ETier::Heavy
+        &&LDCastLook::Has(Burst,LDCastLook::Knockback)&&LDCastLook::Has(Burst,LDCastLook::Guard)&&!LDCastLook::Has(Burst,LDCastLook::Stun));
+    FLDDemoTargetDefinition Ground;Ground.Mode=ELDDemoTargetMode::GroundPoint;Ground.RangeCm.Numerator=600;
+    FLDDemoEffectDefinition Impact=HudCraftEffect(ELDDemoEffectOp::GroundImpact);Impact.RadiusCm.Numerator=200;
+    FLDDemoAbilityValues Landing;Landing.Effects={Impact,HudCraftEffect(ELDDemoEffectOp::Zone),HudCraftEffect(ELDDemoEffectOp::Bag)};
+    const FLDObservedCastView Drop=LDCastLook::Compose(Ground,Landing,10000,{});
+    TestTrue(TEXT("A landing without damage warns at its radius and shows its creations"),Drop.WidthCm==200&&Drop.ReachCm==600
+        &&LDCastLook::TierOf(Drop)==LDCastLook::ETier::None&&LDCastLook::Has(Drop,LDCastLook::Zone)&&LDCastLook::Has(Drop,LDCastLook::Obstacle)
+        &&Drop.Elements==0);
+    // The layered presentation: the delivery's look and motion, the main element's ink and burst, the accent.
+    const LDHitVfx::FSkillLook BoltLook=LDHitVfx::CastLookOf(Bolt);
+    FLDObservedCastView Plain=Bolt;Plain.Elements=0;
+    TestTrue(TEXT("An element tints the cast and an accent rides along"),BoltLook.bElement&&BoltLook.Tint==LDHitVfx::ElementTint(uint8(ELDDemoElement::Fire))
+        &&BoltLook.Release==LDHitVfx::EBurst::Flame&&BoltLook.Accent==LDHitVfx::ElementTint(uint8(ELDDemoElement::Chill))
+        &&!LDHitVfx::CastLookOf(Plain).bElement&&LDHitVfx::CastLookOf(Plain).Release==LDHitVfx::EBurst::Muzzle&&LDHitVfx::CastLookOf(Plain).Accent.A==0.f);
+    TestTrue(TEXT("A self cast keeps its aura burst with an element"),LDHitVfx::CastLookOf(Burst).Release==LDHitVfx::EBurst::Aura
+        &&LDHitVfx::CastLookOf(Burst).bElement);
+    TestTrue(TEXT("A heavy cast lands the heavy hit; a targeted strike its own"),LDSliceVfx::SkillSystemsOf(Burst).Hit==LDSliceVfx::ESystem::RamHit
+        &&[]{FLDObservedCastView Strike;Strike.Delivery=uint8(ELDDemoTargetMode::Unit)+1;Strike.Tier=uint8(LDCastLook::ETier::Strike);
+            return LDSliceVfx::SkillSystemsOf(Strike).Hit==LDSliceVfx::ESystem::ElbowHit&&LDSliceVfx::SkillSystemsOf(Strike).Release==LDSliceVfx::ESystem::ElbowRelease;}()
+        &&LDSliceVfx::SkillSystemsOf(FLDObservedCastView()).Release==LDSliceVfx::ESystem::Count);
+    TestTrue(TEXT("Motion follows the delivery"),LDActionMotion::FamilyOf(false,0,Bolt.Delivery)==LDActionMotion::EFamily::OneHandThrow
+        &&LDActionMotion::FamilyOf(false,0,Drop.Delivery)==LDActionMotion::EFamily::HeavySlam&&LDActionMotion::FamilyOf(false,0,Burst.Delivery)==LDActionMotion::EFamily::Ready);
+    const LDAudioFeel::FCastVoice BoltVoice=LDAudioFeel::VoiceOf(Bolt),BurstVoice=LDAudioFeel::VoiceOf(Burst),DropVoice=LDAudioFeel::VoiceOf(Drop);
+    TestTrue(TEXT("Audio layers delivery, element and weight"),BoltVoice.Delivery!=0&&BoltVoice.Element!=0&&BoltVoice.Hit==BoltVoice.Delivery
+        &&BurstVoice.Hit!=0&&BurstVoice.Hit!=BoltVoice.Hit&&DropVoice.Hit==0&&DropVoice.Element==0
+        &&LDAudioFeel::VoiceOf(FLDObservedCastView()).Delivery==0);
+    // The observed elements byte refuses a main element that is also an accent and an accent without a main.
+    TestFalse(TEXT("A main element is never its own accent"),LDObservation::IsElementsByte(uint8(1|(1<<3))));
+    TestFalse(TEXT("No accent without a main element"),LDObservation::IsElementsByte(uint8(1<<4)));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDDeliveryPickerTest,"Lockdown.Rules.HUDDeliveryPicker",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -2549,7 +2596,7 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
         FLDDemoAbilityDefinition Ability;Ability.Id=Row.Id;Ability.NativeId=uint8(Row.Native);Ability.bCrafted=true;
         Ability.Target.Mode=Row.Mode;Ability.Values.MomentumCostP2=Row.CostP2;Content.Abilities.Add(Ability);
     }
-    FLDDemoAbilityDefinition Fixed;Fixed.Id=TEXT("active_elbow");Fixed.NativeId=uint8(ELDDemoAbilityId::ActiveElbow);Content.Abilities.Add(Fixed);
+    FLDDemoAbilityDefinition Fixed;Fixed.Id=TEXT("active_elbow");Fixed.NativeId=97;Content.Abilities.Add(Fixed);
     FLDDemoCardDefinition Fire;Fire.Id=TEXT("test_build_fire");Fire.Form=ELDCardForm::Build;
     {
         FLDDemoEffectDefinition Hit=HudCraftEffect(ELDDemoEffectOp::Damage);Hit.BaseP2=1000;

@@ -48,14 +48,12 @@ enum class ELDOpponentReason : uint8
 
 enum class ELDOpponentSourceSlot : uint8 { Q, W, E, Dash };
 
-// One learned Q/W/E active (#198: an active has one level).
+// One Q/W/E skill of the own build: a crafted delivery row (craft_<slot>_<delivery>) in its slot.
 struct FLDOpponentActive
 {
     FString DefinitionId;
     // 0 = Q, 1 = W, 2 = E.
     uint8 Slot = 0;
-    // The skill's branch path; its rank follows from it (None = rank 1).
-    ELDSkillBranch Branch = ELDSkillBranch::None;
 };
 
 // A visible enemy warning (a ground point, trap, cone or camp telegraph) about to resolve: its footprint and remaining time.
@@ -82,8 +80,8 @@ struct FLDOpponentSource
     int64 MomentumCostP2 = 0;
 };
 
-// A learned Q/W/E as the own build makes it (LDOpponentPolicy::EffectiveActive): the learned branch's target, windup, element
-// and values, and for a crafted skill the blank at the own level with its installed build cards composed in.
+// A Q/W/E skill as the own build makes it (LDOpponentPolicy::EffectiveActive): the delivery blank's target, windup, element and
+// values at the own level with its installed build cards composed in.
 struct FLDOpponentActiveTerms
 {
     bool bCrafted = false;
@@ -94,15 +92,6 @@ struct FLDOpponentActiveTerms
     FLDDemoAbilityValues Values;
 };
 
-// The current active offer (#198): one to three distinct actives that never change until one is chosen.
-struct FLDOpponentOffer
-{
-    FGuid OfferId;
-    uint64 OfferRevision = 0;
-    uint8 Ordinal = 0;
-    TArray<FString> Options;
-};
-
 // The points the own build allocated to one catalog stat.
 struct FLDOpponentStatPoints
 {
@@ -110,8 +99,8 @@ struct FLDOpponentStatPoints
     int32 Points = 0;
 };
 
-// One owned card (copies are separate cards): its serial, definition and, once installed, its target (a learned skill for a
-// skill card, Y25's element).
+// One owned card (copies are separate cards): its serial, definition and, once installed, its target (a Q/W/E skill for a
+// build card, the dash or the body for a passive).
 struct FLDOpponentCard
 {
     uint16 Serial = 0;
@@ -119,8 +108,6 @@ struct FLDOpponentCard
     ELDCardTargetKind TargetKind = ELDCardTargetKind::None;
     FString TargetActive;
     ELDDemoElement Element = ELDDemoElement::None;
-    // An installed element medal's fusion tier.
-    uint8 Tier = 1;
     bool IsInstalled() const { return TargetKind != ELDCardTargetKind::None; }
 };
 
@@ -158,15 +145,9 @@ struct FLDOpponentSelf
     uint64 BuildRevision = 0;
     uint8 Level = 1;
     TArray<FLDOpponentActive> Actives;
-    // Chosen actives waiting for an empty slot (待学图纸), sorted by id.
-    TArray<FString> Blueprints;
     // One row per stat, in the stats' design order (FLDDemoContentDefinitions::StatsInDesignOrder).
     TArray<FLDOpponentStatPoints> StatPoints;
     int64 UnspentPoints = 0;
-    // Active opportunities consumed so far, the opening one included.
-    uint8 OffersConsumed = 0;
-    // Active opportunities earned and not chosen yet, the current offer's included.
-    uint8 QueuedOpportunities = 0;
     // Spec §3.13: the own rest shop (paid from UnspentPoints).
     FLDShopView Shop;
     // Owned cards by serial, the level's card capacity and the current card offer.
@@ -174,7 +155,6 @@ struct FLDOpponentSelf
     int32 CardCapacity = 0;
     TOptional<FLDOpponentCardOffer> CardOffer;
     TArray<FLDOpponentSource> Sources;
-    TOptional<FLDOpponentOffer> Offer;
     // Phase 9: the untaken final mod three-choice (an invalid id when none is open) and whether the build is locked.
     FGuid FinalModOfferId;
     TArray<FString> FinalModOptions;
@@ -286,7 +266,7 @@ struct FLDOpponentGround
 
 // Sign-up and service places are carried only by rest frames, not the field POI list.
 // Locker (#305): a delivery locker that is out now (the public match view); never a static place.
-// RecoveryOrb (B01 T04-03): a camp-clear recovery orb in sight (FLDWorldView::RecoveryOrbs); never a static place.
+// RecoveryOrb: a visible recovery pack from a camp clear or map pickup.
 enum class ELDOpponentPOIKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, MiniFlag, Locker, PKSignup, RecoveryOrb };
 
 // Static public place from the approved world and content; never a live occupancy fact.
@@ -346,9 +326,8 @@ struct FLDOpponentDecisionFrame
 };
 
 // Walk: the body's own walking, refused for its ground or path from where it stands (#160); fingerprinted by that spot.
-// Build: one build command (#198 active choice, blueprint learn, point allocation, opening base pick, component install or
-// uninstall, component choice, or a rest service: gap fill, dismantle, NPC purchase, respec, active replacement), keyed by
-// its kind and subject.
+// Build: one build command (a delivery placed or changed, a card pick, skip, install or uninstall, a point allocation, a
+// final mod, or a rest service: shop purchase, respec), keyed by its kind and subject.
 enum class ELDOpponentFailure : uint8 { Path, Engagement, Activation, Build, Walk };
 
 struct FLDOpponentRetryKey
@@ -383,37 +362,22 @@ struct FLDOpponentBodyIntent
     FLDOpponentRetryKey Key;
 };
 
-// #198 build commands, as a player sends them: choose an active of the current offer (always asking to learn it now),
-// learn a pending blueprint into an empty slot, allocate unspent points, pick the opening base component (always asking to
-// enable it now) or install an owned component that is not installed (a first install, or in a rest window a move of a
-// once-installed one). #198 G: resolve a pending component choice (an option, or the empty-pool points once every option
-// is owned). The rest services: fill a gap, dismantle common components, uninstall an installed component (with what sits
-// on it), buy the NPC active offer, respec the allocated points, or replace a learned active with a pending blueprint (the
-// attachments of the old one return to the inventory in the same commit).
+// Build commands, as a player sends them. ShopBuy: spec §13 rest shop purchase of shelf slot Slot (or the build-card offer)
+// of stock OfferRevision. PickCard: a card of the current card offer (installed on its place when a slot is free); InstallCard:
+// an owned card into a free slot; DEV build evaluation also skips offers and takes cards off. SetDelivery: the crafted
+// delivery row Option into Slot (an empty unlocked slot, or a change of the held delivery).
 enum class ELDOpponentBuildKind : uint8
 {
-    // ShopBuy: spec §13 rest shop purchase of shelf slot Slot (or the build-card offer) of stock OfferRevision.
-    None, ChooseActive, LearnBlueprint, AllocatePoints, ShopBuy, Respec, ReplaceActive, FinalMod,
-    // Spec §13: a card of the current card offer (installed on its default place when one is free), and an owned card into a
-    // free slot. DEV build evaluation also skips offers and takes cards off.
-    PickCard, InstallCard, SkipCards, UninstallCard,
-    // A pending blueprint sold (Blueprint) when every slot is learned and no learned active ranks below it.
-    SellBlueprint,
-    // Modular skill crafting: the current active offer skipped (OfferId/OfferRevision; the server places the default
-    // delivery in the lowest empty unlocked slot), and the crafted delivery row Option put into Slot (SetDelivery).
-    SkipActive, SetDelivery
+    None, AllocatePoints, ShopBuy, Respec, FinalMod, PickCard, InstallCard, SkipCards, UninstallCard, SetDelivery
 };
 
 struct FLDOpponentBuildIntent
 {
     ELDOpponentBuildKind Kind = ELDOpponentBuildKind::None;
-    // ChooseActive: the offer and its chosen active.
+    // PickCard / SkipCards / FinalMod: the offer; PickCard / FinalMod: the option; SetDelivery: the delivery row and Slot 0..2.
     FGuid OfferId;
     uint64 OfferRevision = 0;
     FString Option;
-    // FinalMod uses OfferId/Option and TargetKind/TargetId, independently of active slots.
-    // LearnBlueprint: the blueprint and the empty slot 0..2; ReplaceActive: the blueprint and the learned slot 0..2.
-    FString Blueprint;
     uint8 Slot = 0;
     // AllocatePoints: one count per stat, in the stats' design order.
     TArray<uint8> PointCounts;
@@ -519,7 +483,8 @@ struct FLDOpponentPolicyState
     FLDOpponentRetryLedger Failures;
     // #198 D: a bet is sent once per PK whatever its answer (no retry storm): the PK serial whose bet this adapter sent.
     uint32 PKBetSerial = 0;
-    // Spec §13 breakout goal: the breakout preset (LDBreakoutPresets) this AI chases this match, None for none; drawn once.
+    // Spec §13 breakout goal: the breakout preset (LDBreakoutPresets) whose cards and stat this AI chases this match, None
+    // for none; drawn once.
     FName BreakoutGoal;
     bool bBreakoutDrawn = false;
     // Modular skill crafting: the window in which a held delivery was last changed (a rest: 1 + RestIndex; a field segment
@@ -578,13 +543,13 @@ namespace LDOpponentPolicy
     LOCKDOWN_API FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input,
         const FLDDemoMonsterDefinition& Monster, const FLDDemoContentSnapshot& Catalog);
     LOCKDOWN_API FLDOpponentUsage AbilityUsage(const FLDDemoAbilityDefinition& Ability);
-    // The terms Active releases with as the own build makes them, compiled like Combat's ActiveOf: the learned branch's target
-    // and windup with the values grown for Self.Level, then LDCombatSourceRules::CompileCardActive over every installed card of
+    // The terms Active releases with as the own build makes them, compiled like Combat's ActiveOf: the row's target and windup
+    // with the values grown for Self.Level, then LDCombatSourceRules::CompileCardActive over every installed card of
     // Self.Cards (a crafted host's build cards through LDSkillCraft::Compose, then the workshop modifiers such as reshape and
     // cooldown_cost). A pull the compiler keeps outside the value set is appended to Values. A crafted skill without an element
     // of its own takes its first composed element payload (fire, water, shock, chill, rot). The authority's momentum cost now
-    // is FLDOpponentSource::MomentumCostP2. False with Error when the active, its branch, its values or a card is not in the
-    // catalog or the compiler refuses.
+    // is FLDOpponentSource::MomentumCostP2. False with Error when the active, its values or a card is not in the catalog or the
+    // compiler refuses.
     LOCKDOWN_API bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active,
         const FLDDemoContentSnapshot& Catalog, FLDOpponentActiveTerms& Out, FString& Error);
     // What one more copy of build card Card adds to the best learned crafted skill it may go on: the hosts are those
@@ -596,8 +561,8 @@ namespace LDOpponentPolicy
     // installed build card scores like a stored one. False for a card that is no build card or has no such host.
     LOCKDOWN_API bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
         FLDCardTarget& OutHost, double& OutScore, uint16 IgnoreSerial = 0);
-    // Whether the catalog has a crafted delivery row for every Q/W/E slot (LDProgression::DefaultDelivery). Then the production
-    // AI skips active offers, sells blueprints and builds its skills from deliveries and build cards.
+    // Whether the catalog has a crafted delivery row for every Q/W/E slot (LDProgression::DefaultDelivery); without them the AI
+    // places no delivery.
     LOCKDOWN_API bool HasCraftedDeliveries(const FLDDemoContentSnapshot& Catalog);
     // How well delivery Mode suits Slot for the own build cards: +2 per build card on the slot's skill that Mode carries, -2
     // per one it would send back to the library, +1 per stored build card it carries that another learned skill could take now
@@ -614,72 +579,60 @@ namespace LDOpponentPolicy
     // when nothing is to change or the catalog has no crafted deliveries.
     LOCKDOWN_API bool SelectDelivery(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, bool bAllowFill,
         bool bAllowSwap, uint8& OutSlot, FString& OutRow);
-    // #198 active preference (OPPONENT_AI.md §6.4): an active that brings a role (engagement or self-protection) the learned
-    // actives and blueprints lack comes first; then the fixed target-mode order Unit > GroundPoint > DirectionCone =
-    // DirectionLine > DirectionProjectile > Self > DirectionDash; then catalog order. Picks among the current offer's options.
-    // With a breakout Goal, a goal skill comes before every other preference (here, for blueprints and for replacements).
-    LOCKDOWN_API bool SelectActive(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FString& Out, FString& Error,
-        FName Goal = NAME_None);
-    // The pending blueprint to learn first by the same preference and the lowest empty Q/W/E slot; false when either is missing.
-    LOCKDOWN_API bool SelectBlueprint(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FString& OutBlueprint,
-        uint8& OutSlot, FString& Error, FName Goal = NAME_None);
-    // #198 rest replacement (rule-based, no tunable numbers): with Q, W and E all learned, the learned active the same
-    // preference ranks lowest against the roles of the other two, and the pending blueprint it ranks highest against those
-    // two; that blueprint and the low active's slot only when the blueprint ranks strictly higher, false otherwise. A
-    // replacement forgets the old active (it never becomes a blueprint again), so each one spends a blueprint and they end.
-    LOCKDOWN_API bool SelectReplacement(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FString& OutBlueprint,
-        uint8& OutSlot, FString& Error, FName Goal = NAME_None);
+    // What passive card Card (any card that is no build card) adds to the own build (OPPONENT_AI.md §6.4), in BuildCardGain's
+    // units: AI.CardVocabScore x (the composed Q/W/E skills sharing a vocabulary key with it, one more when it shares a key
+    // with the basic attack, the dash or the body every build has, and one per stat bonus the build uses), scaled by
+    // CardCapacity / (CardCapacity + installed passives) so passives give way to build cards as they fill the capacity.
+    // IgnoreSerial (an installed copy) is left out of that count. A card without a place now (CardTarget) scores -1.
+    LOCKDOWN_API double PassiveGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
+        uint16 IgnoreSerial = 0);
     // Every unspent point (at most 255 per stat in one command), each to the stat with the fewest points among the relevant
-    // set: physique and thick skin always; strength when a learned active or the basic attack scales with AD; brains when a
-    // learned active scales with AP. Ties go to the stats' design order, which also orders the counts; false without unspent points.
+    // set: physique and thick skin always; strength when a Q/W/E skill or the basic attack scales with AD; brains when a
+    // Q/W/E skill scales with AP. Ties go to the stats' design order, which also orders the counts; false without unspent points.
     // A breakout Goal naming a stat makes it relevant and the primary keystone.
     LOCKDOWN_API bool AllocatePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, TArray<uint8>& Out,
         FString& Error, FName Goal = NAME_None);
-    // #198 rest respec: some allocated point sits in a stat outside AllocatePoints' relevant set (after a replacement took the
-    // last AP or AD active away, say). After the respec AllocatePoints spends only into that set, so it does not repeat
-    // until the learned actives change. False with Error when the stat rows are not the catalog's.
+    // #198 rest respec: some allocated point sits in a stat outside AllocatePoints' relevant set (after a delivery change or a
+    // card swap took the last AP or AD scaling away, say). After the respec AllocatePoints spends only into that set, so it
+    // does not repeat until the build changes. False with Error when the stat rows are not the catalog's.
     LOCKDOWN_API bool WantsRespec(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FString& Error,
         FName Goal = NAME_None);
-    // Spec §13 rest shop: with at least the skill point's price in vouchers and points left to buy this match, the skill point
-    // (OutSlot FLDBuildCommand::ShopSkillPointSlot); then the random medal the same way (ShopMedalSlot); otherwise the
-    // affordable, unsold shelf card scoring highest like a card
-    // pick (SelectCard's score). The AI never buys skills and never sells. False when nothing qualifies.
+    // Spec §13 rest shop: with at least its price in unspent points and some left to buy this match, the build-card offer
+    // (OutSlot FLDBuildCommand::ShopSkillPointSlot); otherwise the affordable, unsold shelf card scoring highest like a card
+    // pick (SelectCard's score, at least 0). The AI never sells. False when nothing qualifies.
     LOCKDOWN_API bool SelectShopBuy(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, uint8& OutSlot);
-    // Rest shop funded by a respec (B02 A13): when the shop holds the skill point, the random medal or a shelf card sharing
-    // a vocabulary key with the build (or in the breakout goal), in SelectShopBuy's order, that the unspent points miss but
+    // Rest shop funded by a respec (B02 A13): when the shop holds the build-card offer or a shelf card SelectShopBuy would
+    // want (or one of the breakout goal), in SelectShopBuy's order, that the unspent points miss but
     // the spare allocated points cover, the single points back that close the gap (Out: one count per stat in design
     // order). Spare points never break a keystone: a stat keeps its threshold once it reaches it and the primary and
     // secondary keystone stats keep every point toward it; the other stats give first, the largest first. False when
     // something is affordable already (SelectShopBuy buys it) or nothing qualifies.
     LOCKDOWN_API bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal,
         TArray<uint8>& Out, FString& Error);
-    // Spec §13: an offer none of whose cards shares a vocabulary key with the build is skipped for vouchers with
-    // AI.CardSkipChance (a deterministic draw of the offer).
+    // Spec §13: an offer none of whose cards adds anything (a build card without BuildCardGain or SwapHostGain, a passive
+    // with PassiveGain 0 or less) is skipped for vouchers with AI.CardSkipChance (a deterministic draw of the offer).
     LOCKDOWN_API bool WantsCardSkip(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog);
     // Spec §13 breakout goal: with AI.BreakoutChance an AI takes one breakout preset (LDBreakoutPresets) as its goal for the
     // match; None otherwise. The generation rotates the presets and each Roster seat takes the next, so the room's AIs take
     // different goals; a contender off the Roster draws from its id and the generation.
     LOCKDOWN_API FName DrawBreakoutGoal(const FGuid& Contender, uint32 Generation, const TArray<FGuid>& Roster,
         const FLDDemoAIParameters& AI);
-    // How far the build has come toward Goal: its skills learned at their goal branch, and its cards installed (each copy).
-    LOCKDOWN_API void BreakoutProgress(const FLDOpponentSelf& Self, FName Goal, int32& OutSkills, int32& OutSkillsTotal,
-        int32& OutCards, int32& OutCardsTotal);
-    // Spec §13 card pick: each option scores AI.CardVocabScore per vocabulary key it shares with the installed cards and
-    // learned skills, AI.BreakoutCardScore more when it belongs to Goal, plus a jitter in [0, 1) drawn from the offer and the
-    // card; the highest score wins (WantsCardSkip decides a skip first). A build card scores its BuildCardGain instead of
-    // shared keys (below every other option without a crafted host). False without an offer.
+    // How far the build has come toward Goal: its cards installed (each copy).
+    LOCKDOWN_API void BreakoutProgress(const FLDOpponentSelf& Self, FName Goal, int32& OutCards, int32& OutCardsTotal);
+    // Spec §13 card pick: a build card scores its BuildCardGain (half its SwapHostGain without a host now, below every other
+    // option when neither applies), a passive its PassiveGain; AI.BreakoutCardScore more when it belongs to Goal, plus a
+    // jitter in [0, 1) drawn from the offer and the card; the highest score wins (WantsCardSkip decides a skip first). Build
+    // cards and passives share the capacity, so the pick weighs them on one scale. False without an offer.
     LOCKDOWN_API bool SelectCard(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, FString& OutCard,
         FString& Error);
+    // The installed cards (each counts against CardCapacity).
+    LOCKDOWN_API int32 InstalledCards(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog);
     // The place the AI puts a card (LDProgression::DefaultCardTarget over the own build; a build card's BuildCardGain host);
     // false when none exists now.
-    // The installed cards that count against CardCapacity (element medals do not).
-    LOCKDOWN_API int32 InstalledCards(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog);
     LOCKDOWN_API bool CardTarget(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
         FLDCardTarget& Out);
-    // The stored card with a place that goes in next: first an element medal, which takes no capacity slot, onto a host whose
-    // same medal can still fuse, else onto the first empty element slot (Q/W/E, then the body); otherwise, while a capacity
-    // slot is free, the card that fits the build best (OpponentCardFit: shared skill vocabulary, the Goal's cards), serial
-    // order on a tie.
+    // The stored card with a place that goes in next while a capacity slot is free: the card that fits the build best (a build
+    // card's BuildCardGain, a passive's PassiveGain, the Goal's cards more), serial order on a tie.
     LOCKDOWN_API bool SelectCardInstall(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, uint16& OutSerial,
         FLDCardTarget& OutTarget, FName Goal = NAME_None);
     // B01 T04-04: with every capacity slot taken, the installed card (OutSerial) to take off because a stored card with a
@@ -725,13 +678,11 @@ namespace LDOpponentPolicy
     // or respawned. Any admitted walk clears it.
     LOCKDOWN_API void RecordWalkAdmission(FLDOpponentPolicyState& State, const FLDOpponentRetryKey& Goal, bool bRefusedForGround,
         const FLDOpponentSelf& Self, int64 NowMs, const FLDDemoAIParameters& AI);
-    // The build step after any offer choice, exactly as Decide makes it (OPPONENT_AI.md §6.4): the card offer's pick
-    // (SelectCard), the preferred blueprint into the lowest empty slot when learning is allowed; in a rest build window then
-    // the replacement (SelectReplacement); a stored card into a free slot (SelectCardInstall); a respec (WantsRespec, then
-    // ShopRespecPoints' single points back for a purchase); then
-    // every unspent point when allocating is allowed (a rest build window, dead, or alive inside the window). It leaves offers to its caller: it never chooses one and never buys the
-    // NPC's (Decide does, before the points). False when nothing applies, a build request is in flight or failure memory
-    // holds the step back.
+    // The build step exactly as Decide makes it (OPPONENT_AI.md §6.4): a delivery into an empty unlocked slot or, once per
+    // window, a delivery change (SelectDelivery); the final mod; the card offer's skip or pick (WantsCardSkip, SelectCard); a
+    // stored card into a free slot (SelectCardInstall) or a swap (SelectCardSwap); a respec (WantsRespec, then
+    // ShopRespecPoints' single points back for a purchase); the shop (SelectShopBuy); then every unspent point when allocating
+    // is allowed. False when nothing applies, a build request is in flight or failure memory holds the step back.
     LOCKDOWN_API bool DecideFollowUpBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,
         FLDOpponentPolicyState& State, FLDOpponentBuildIntent& Out);
     // Issue #287 spec §13 path cost: the length of a walked ground polyline, its part inside a visible enemy ground state

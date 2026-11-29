@@ -639,14 +639,13 @@ public:
         if(Now-Feel.SpawnAt<double(RegenParameters.OutOfCombatRegenDelayMs)/1000.+.5){return true;}
         const auto& View=PC.CombatView;
         const auto HP=View.Attributes.FindByPredicate([](const FLDCombatAttributeRowView& Row){return Row.Attribute==uint8(ELDProjectedAttribute::HPRegen);});
-        // A random field start inside a 躺平角 (D21) also publishes the dorm term.
-        const int64 RecoveryBp=RegenParameters.OutOfCombatMaxHPRegenBp+(View.bDormRegenActive?RegenParameters.DormMaxHPRegenBp:0);
+        const int64 RecoveryBp=RegenParameters.OutOfCombatMaxHPRegenBp;
         const double ExpectedHP=HP?LDDemoCombatScenario::CombatProbeRational(HP->Final)+double(View.MaxHPP2)*double(RecoveryBp)/1000000.:-1;
         if(!Check(View.Generation==PC.OwnerState.Match&&View.Life==PC.OwnerState.Life&&View.bHasBody
             &&View.HPP2==View.MaxHPP2&&View.MomentumP2==RegenParameters.Momentum.StartP2&&ExpectedHP>0
             &&FMath::IsNearlyEqual(View.HPRegenPerSec,ExpectedHP),TEXT("Start"),
             TEXT("Full HP still publishes its effective regen after the recovery delay and an idle bar rests at MOMENTUM.Start"),
-            FString::Printf(TEXT("hp_regen=%.3f expected=%.3f dorm=%d momentum=%lld"),View.HPRegenPerSec,ExpectedHP,int32(View.bDormRegenActive),View.MomentumP2)))
+            FString::Printf(TEXT("hp_regen=%.3f expected=%.3f momentum=%lld"),View.HPRegenPerSec,ExpectedHP,View.MomentumP2)))
         {return Finish();}
         const FGuid StagedHost = HostId, StagedClient = ClientId;
         if (!ResolveRoster(PC, Lobby) || !PrepareSites(Registry)) { return Finish(); }

@@ -4,7 +4,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Combat/LDAttributeProjection.h"
+#include "Combat/LDSkillCraft.h"
 #include "Development/LDDemoContentCatalog.h"
+#include "Development/LDProgressionRules.h"
 #include "Evaluation/LDEvaluationSeeds.h"
 #include "Misc/AutomationTest.h"
 #include "Probes/LDBuildEvaluationProbe.h"
@@ -27,14 +29,40 @@ FLDOpponentActive Active(const TCHAR* Definition, uint8 Slot)
     return Out;
 }
 
-FLDOpponentOffer Offer(TArray<FString> Options, uint8 Ordinal = 1)
+// The crafted rows the cast cases release: W ground with a zone build card on it, and E's directional projectile.
+struct FCastRows
 {
-    FLDOpponentOffer Out;
-    Out.OfferId = FGuid(0xEB, 0, 0, 1);
-    Out.OfferRevision = 3;
-    Out.Ordinal = Ordinal;
-    Out.Options = MoveTemp(Options);
-    return Out;
+    FString Zone, ZoneCard, Bolt;
+};
+
+bool CastRows(FAutomationTestBase& Test, const FLDDemoContentSnapshot& Catalog, FCastRows& Out)
+{
+    Out.Zone = LDProgression::CraftedRow(Catalog.Get(), 1, ELDDemoTargetMode::GroundPoint).ToString();
+    Out.Bolt = LDProgression::CraftedRow(Catalog.Get(), 2, ELDDemoTargetMode::DirectionProjectile).ToString();
+    const FLDDemoCardDefinition* Card = Catalog.Get().Cards.FindByPredicate([](const FLDDemoCardDefinition& Row)
+    {
+        return Row.Form == ELDCardForm::Build && LDSkillCraft::Fits(ELDDemoTargetMode::GroundPoint, Row)
+            && Row.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Zone; })
+            && Row.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::ZoneDamage; });
+    });
+    Out.ZoneCard = Card ? Card->Id : FString();
+    return Test.TestTrue(TEXT("The catalog has a W ground row with a damaging zone card and an E projectile row"),
+        Out.Zone != TEXT("None") && Out.Bolt != TEXT("None") && !Out.ZoneCard.IsEmpty());
+}
+
+// Self casts Id from Q (a zone row carries its zone card).
+void CastFromQ(FLDOpponentSelf& Self, const FCastRows& Rows, const TCHAR* Id)
+{
+    Self.Actives = {Active(Id, 0)};
+    Self.Cards.Reset();
+    if (Rows.Zone == Id)
+    {
+        FLDOpponentCard& Copy = Self.Cards.AddDefaulted_GetRef();
+        Copy.Serial = 1;
+        Copy.DefinitionId = Rows.ZoneCard;
+        Copy.TargetKind = ELDCardTargetKind::Skill;
+        Copy.TargetActive = Id;
+    }
 }
 
 FLDOpponentPOI Place(const TCHAR* Id, ELDOpponentPOIKind Kind, double X, double Y)
@@ -60,7 +88,8 @@ FLDOpponentUnit Rival(uint32 Handle, const FGuid& Contender, double X, double Y)
     return Out;
 }
 
-// A level-1 living body at the origin in Development, with the public places the production context needs.
+// A level-1 living body at the origin in Development holding its default Q delivery, with the public places the production
+// context needs.
 bool Frame(FAutomationTestBase& Test, const FLDDemoContentSnapshot& Catalog, FLDOpponentDecisionFrame& Out)
 {
     Out = {};
@@ -76,6 +105,7 @@ bool Frame(FAutomationTestBase& Test, const FLDDemoContentSnapshot& Catalog, FLD
     Self.HpP2 = Self.MaxHpP2 = Self.Attributes.MaxHPP2;
     Self.MomentumP2 = 5000; Self.MaxMomentumP2 = 10000;
     Self.BuildRevision = 1;
+    Self.Actives = {Active(*LDProgression::DefaultDelivery(Catalog.Get(), 0).ToString(), 0)};
     Out.Public.Phase = ELDMatchPhase::Development;
     Out.Public.NowMs = 20000;
     Out.POIs = {Place(TEXT("capture"), ELDOpponentPOIKind::Capture, 3000, 0), Place(TEXT("s00"), ELDOpponentPOIKind::Spawn, -4000, 0)};
@@ -118,90 +148,46 @@ bool RunSeeds(FAutomationTestBase& Test)
     return bGood;
 }
 
-bool Pick(FAutomationTestBase& Test, const FString& Label, const FLDDemoContentSnapshot& Catalog, const FLDOpponentSelf& Self,
-    const FLDEvaluationChoice& Rule, bool bAccepted, const TCHAR* Expected = TEXT(""), const TCHAR* ErrorPart = TEXT(""))
-{
-    FString Out;
-    FString Error;
-    const bool bChosen = LDEvaluationPolicy::Choose(Self, Catalog, Rule, Out, Error);
-    if (!bAccepted)
-    {
-        return Test.TestTrue(Label + TEXT(": ") + Error, !bChosen && Error.Contains(ErrorPart));
-    }
-    return Test.TestTrue(Label + TEXT(": ") + Error, bChosen && Out == Expected);
-}
-
 bool RunPolicy(FAutomationTestBase& Test)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(Test, Catalog)) { return false; }
     const FLDDemoContentSnapshot& C = *Catalog;
-    using ERule = ELDEvaluationChoiceRule;
-    FLDOpponentSelf Self;
-    Self.Offer = Offer({TEXT("active_elbow"), TEXT("active_seethe"), TEXT("active_not_mad")});
-    FLDEvaluationChoice Rule;
-    Rule.Rule = ERule::OptionIndex;
-    Rule.Index = 1;
-    bool bGood = Pick(Test, TEXT("option_index takes that option of the actual offer"), C, Self, Rule, true, TEXT("active_seethe"));
-    Rule.Index = 2;
-    bGood &= Pick(Test, TEXT("option_index 2 is the third option"), C, Self, Rule, true, TEXT("active_not_mad"));
-    Rule = {};
-    Rule.Rule = ERule::Definition;
-    Rule.DefinitionId = TEXT("active_seethe");
-    bGood &= Pick(Test, TEXT("definition takes the offered active"), C, Self, Rule, true, TEXT("active_seethe"));
-    Rule.DefinitionId = TEXT("active_pants_down");
-    bGood &= Pick(Test, TEXT("A planned active that is not offered is refused, never replaced"), C, Self, Rule, false, TEXT(""),
-        TEXT("is not in the actual offer"));
-    FLDOpponentSelf Short = Self;
-    Short.Offer->Options.SetNum(2);
-    Rule = {};
-    Rule.Rule = ERule::OptionIndex;
-    Rule.Index = 2;
-    bGood &= Pick(Test, TEXT("An index past the actual offer is refused"), C, Short, Rule, false, TEXT(""), TEXT("has no option 2"));
-    FLDOpponentSelf Offerless;
-    Rule = {};
-    bGood &= Pick(Test, TEXT("Without an offer nothing is chosen"), C, Offerless, Rule, false, TEXT(""), TEXT("offer"));
-    FString Production, Evaluated, Error;
-    bGood &= Test.TestTrue(TEXT("ai_select is the production choice"), LDOpponentPolicy::SelectActive(Self, C, Production, Error)
-        && LDEvaluationPolicy::Choose(Self, C, Rule, Evaluated, Error) && Production == Evaluated);
-
+    bool bGood = true;
     // ---- The fixed duel strategy over one authorized frame ----
     FLDOpponentDecisionFrame Base;
     if (!Frame(Test, C, Base)) { return false; }
     FLDEvaluationProfile Profile;
     Profile.Opponent = FGuid(0xED, 0, 0, 2);
     Profile.Site = TEXT("capture");
-    Profile.Choices = {FLDEvaluationChoice()};
     const auto Decide = [&C](const FLDOpponentDecisionFrame& At, const FLDEvaluationProfile& Plan, FLDEvaluationProfileState& State)
     {
         FLDOpponentPolicyState Policy;
         return LDEvaluationPolicy::Decide(At, C, Plan, Policy, State);
     };
-    // The opening rest R0: the planned opening active is chosen at once (asking to learn it), the body does not move.
+    // The opening rest R0: an empty Q takes the production delivery at once, the body does not move.
     auto Countdown = Base;
     Countdown.Public.Phase = ELDMatchPhase::Rest;
     Countdown.Public.Timeline.Stage = ELDMatchStage::Rest;
     Countdown.Public.Timeline.Step = ELDRestStep::Build;
-    Countdown.Self.Offer = Offer({TEXT("active_seethe"), TEXT("active_snark_bolt"), TEXT("active_bail_out")});
+    Countdown.Self.Actives.Reset();
     FLDEvaluationProfileState State;
     FLDOpponentDecision Decision = Decide(Countdown, Profile, State);
-    bGood &= Test.TestTrue(TEXT("Countdown: the planned opening (the production preference) and no body intent"),
-        Decision.Build.Kind == ELDOpponentBuildKind::ChooseActive && Decision.Build.Option == TEXT("active_snark_bolt")
-        && Decision.Build.OfferId == FGuid(0xEB, 0, 0, 1) && Decision.Body.Kind == ELDOpponentBodyKind::None
+    bGood &= Test.TestTrue(TEXT("Countdown: the empty Q takes a delivery and the body does not move"),
+        Decision.Build.Kind == ELDOpponentBuildKind::SetDelivery && Decision.Build.Slot == 0 && !Decision.Build.Option.IsEmpty()
+        && Decision.Body.Kind == ELDOpponentBodyKind::None
         && State.Phase == ELDEvaluationPhase::Building && !State.bOpeningReady);
     auto InFlight = Countdown;
     InFlight.bBuildChangeInFlight = true;
     State = {};
-    bGood &= Test.TestTrue(TEXT("No second choice while one is in flight"),
+    bGood &= Test.TestTrue(TEXT("No second delivery while one is in flight"),
         Decide(InFlight, Profile, State).Build.Kind == ELDOpponentBuildKind::None && !State.bOpeningReady);
     auto OpeningDone = Countdown;
-    OpeningDone.Self.Offer.Reset();
-    OpeningDone.Self.OffersConsumed = 1;
+    OpeningDone.Self.Actives = Base.Self.Actives;
     State = {};
     Decide(OpeningDone, Profile, State);
     bGood &= Test.TestTrue(TEXT("The opening is ready once the unplanned production build is settled"), State.bOpeningReady);
     FLDEvaluationProfile FieldPlan = Profile;
-    FieldPlan.Choices.Add(FLDEvaluationChoice());
     FLDEvaluationBuildStep FieldStep;
     FieldStep.Kind = ELDEvaluationStepKind::AllocatePoints;
     FieldStep.Window = ELDEvaluationStepWindow::Field;
@@ -216,19 +202,16 @@ bool RunPolicy(FAutomationTestBase& Test)
     State = {};
     Decide(OpeningDone, FieldPlan, State);
     bGood &= Test.TestFalse(TEXT("An in-flight build never permits early ready"), State.bOpeningReady);
-    // Until every planned choice is consumed the body holds, even with the rival in sight.
-    FLDEvaluationProfile Two = Profile;
-    Two.Choices.Add(FLDEvaluationChoice());
+    // Until every unlocked slot holds a skill the body holds, even with the rival in sight.
     auto Building = Base;
-    Building.Self.OffersConsumed = 1;
+    Building.Self.Actives.Reset();
     Building.Units = {Rival(1, Profile.Opponent, 300, 0)};
     State = {};
-    Decision = Decide(Building, Two, State);
-    bGood &= Test.TestTrue(TEXT("Building: no body intent before the planned choices are consumed"),
+    Decision = Decide(Building, Profile, State);
+    bGood &= Test.TestTrue(TEXT("Building: no body intent before every unlocked slot holds a skill"),
         Decision.Body.Kind == ELDOpponentBodyKind::None && State.Phase == ELDEvaluationPhase::Building);
     // Plan done and the rival in sight: the production engagement of the rival, not of a nearer other contender.
     auto Engage = Base;
-    Engage.Self.OffersConsumed = 1;
     Engage.Units = {Rival(7, FGuid(0xED, 0, 0, 3), 100, 0), Rival(8, Profile.Opponent, 150, 0)};
     State = {};
     Decision = Decide(Engage, Profile, State);
@@ -249,24 +232,16 @@ bool RunPolicy(FAutomationTestBase& Test)
     bGood &= Test.TestTrue(TEXT("Building: the unspent points are allocated before the body moves"),
         Decision.Build.Kind == ELDOpponentBuildKind::AllocatePoints && Decision.Body.Kind == ELDOpponentBodyKind::None
         && State.Phase == ELDEvaluationPhase::Building);
-    // A blueprint with Q/W/E full that ranks below every learned active is sold by the production follow-up rule (#374: a
-    // sale is open in the field). Before the first fight it settles like any build step; once engaging it never holds the duel.
-    auto Full = Engage;
-    Full.Self.Actives = {Active(TEXT("active_not_mad"), 0), Active(TEXT("active_snark_bolt"), 1), Active(TEXT("active_elbow"), 2)};
-    Full.Self.Blueprints = {TEXT("active_seethe")};
+    // A slot emptied before the first fight takes its delivery first; once placed the duel starts.
+    auto Emptied = Engage;
+    Emptied.Self.Actives.Reset();
     State = {};
-    Decision = Decide(Full, Profile, State);
-    bGood &= Test.TestTrue(TEXT("Before the first fight the blueprint's sale settles first"),
-        Decision.Build.Kind == ELDOpponentBuildKind::SellBlueprint && State.Phase == ELDEvaluationPhase::Building);
-    auto Sold = Full;
-    Sold.Self.Blueprints.Reset();
-    Decision = Decide(Sold, Profile, State);
-    bGood &= Test.TestTrue(TEXT("Once sold the duel starts"),
+    Decision = Decide(Emptied, Profile, State);
+    bGood &= Test.TestTrue(TEXT("Before the first fight the delivery settles first"),
+        Decision.Build.Kind == ELDOpponentBuildKind::SetDelivery && State.Phase == ELDEvaluationPhase::Building);
+    Decision = Decide(Engage, Profile, State);
+    bGood &= Test.TestTrue(TEXT("Once placed the duel starts"),
         Decision.Build.Kind == ELDOpponentBuildKind::None && State.Phase == ELDEvaluationPhase::Engaging);
-    Decision = Decide(Full, Profile, State);
-    bGood &= Test.TestTrue(TEXT("A blueprint without an empty slot does not hold the duel"),
-        State.Phase == ELDEvaluationPhase::Engaging
-        && (Decision.Body.Kind == ELDOpponentBodyKind::AttackUnit || Decision.Body.Kind == ELDOpponentBodyKind::Activate));
     auto Low = Engage;
     Low.Self.HpP2 = Low.Self.MaxHpP2 / 10;
     State = {};
@@ -275,7 +250,6 @@ bool RunPolicy(FAutomationTestBase& Test)
         Decision.Body.Kind == ELDOpponentBodyKind::AttackUnit && Decision.Body.Handle == FGuid(0xEC, 0, 0, 8));
     // The rival out of sight: walk to the meeting place; at it, hold.
     auto Approach = Base;
-    Approach.Self.OffersConsumed = 1;
     Approach.Units = {Rival(7, FGuid(0xED, 0, 0, 3), 100, 0)};
     State = {};
     Decision = Decide(Approach, Profile, State);
@@ -310,22 +284,24 @@ bool RunPolicy(FAutomationTestBase& Test)
     Decision = Decide(Engage, Nowhere, State);
     bGood &= Test.TestTrue(TEXT("A failed plan proposes nothing more"), Decision.Body.Kind == ELDOpponentBodyKind::None
         && Decision.Build.Kind == ELDOpponentBuildKind::None && Decision.Mode == ELDOpponentMode::Stopped);
-    FLDEvaluationProfile Missing = Two;
-    Missing.Choices[1].Rule = ERule::Definition;
-    Missing.Choices[1].DefinitionId = TEXT("active_pants_down");
-    auto Offered = Building;
-    Offered.Self.Offer = Offer({TEXT("active_elbow"), TEXT("active_seethe")}, 2);
+    // A planned delivery step outside Q/W/E fails the plan at that step.
+    FLDEvaluationProfile Misplanned = Profile;
+    FLDEvaluationBuildStep BadSlot;
+    BadSlot.Kind = ELDEvaluationStepKind::SetDelivery;
+    BadSlot.Window = ELDEvaluationStepWindow::Field;
+    BadSlot.Delivery = Base.Self.Actives[0].DefinitionId;
+    BadSlot.Slot = 3;
+    Misplanned.Build = {BadSlot};
     State = {};
-    Decision = Decide(Offered, Missing, State);
-    bGood &= Test.TestTrue(TEXT("An unoffered planned active fails the plan at its ordinal"), State.Phase == ELDEvaluationPhase::Failed
-        && State.Failure.Contains(TEXT("ordinal 2")) && Decision.Build.Kind == ELDOpponentBuildKind::None);
+    Decision = Decide(Engage, Misplanned, State);
+    bGood &= Test.TestTrue(TEXT("A planned delivery outside Q/W/E fails the plan at its step"), State.Phase == ELDEvaluationPhase::Failed
+        && State.Failure.Contains(TEXT("Q, W or E")) && Decision.Build.Kind == ELDOpponentBuildKind::None);
 
     // ---- Kite stance: never walks in for a basic, steps away on legal ground inside the standoff ----
     FLDEvaluationProfile Kiter = Profile;
     Kiter.Stance = ELDEvaluationStance::Kite;
     Kiter.StandoffCm = 600;
     auto Close = Base;
-    Close.Self.OffersConsumed = 1;
     Close.Units = {Rival(8, Profile.Opponent, 200, 0)};
     State = {};
     Decision = Decide(Close, Kiter, State);
@@ -399,7 +375,7 @@ bool RunPolicy(FAutomationTestBase& Test)
     auto Ready = DashOnly;
     FLDOpponentSource Q;
     Q.Slot = ELDOpponentSourceSlot::Q;
-    Q.DefinitionId = TEXT("active_seethe");
+    Q.DefinitionId = Base.Self.Actives[0].DefinitionId;
     Q.bReady = true;
     Ready.Self.Sources.Add(Q);
     State = {};
@@ -482,10 +458,11 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
     using EBuild = ELDOpponentBuildKind;
     const TCHAR* Spiky = TEXT("card_spiky_hide");
     const TCHAR* Encore = TEXT("card_encore");
-    const TCHAR* Hose = TEXT("active_hose_down");
+    const FString HoseId = LDProgression::DefaultDelivery(C.Get(), 0).ToString();
+    const TCHAR* Hose = *HoseId;
     const FGuid Opponent(0xED, 0, 0, 2);
 
-    // The field after the supply, the opening active learned in Q and the rival in sight.
+    // The field after the supply, every slot holding its default delivery (Q is the planned skill) and the rival in sight.
     FLDOpponentDecisionFrame Field;
     if (!Frame(Test, C, Field)) { return false; }
     for (const FLDDemoStatDefinition* Stat : C.Get().StatsInDesignOrder())
@@ -494,8 +471,8 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
         Row.StatId = Stat->Id;
         Field.Self.StatPoints.Add(Row);
     }
-    Field.Self.Actives = {Active(Hose, 0)};
-    Field.Self.OffersConsumed = 1;
+    Field.Self.Actives = {Active(Hose, 0), Active(*LDProgression::DefaultDelivery(C.Get(), 1).ToString(), 1),
+        Active(*LDProgression::DefaultDelivery(C.Get(), 2).ToString(), 2)};
     Field.Units = {Rival(8, Opponent, 150, 0)};
     // The opening rest R0 build window: the level card stored and the three opening points unspent.
     auto Rest = Field;
@@ -509,7 +486,6 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
     FLDEvaluationProfile Plan;
     Plan.Opponent = Opponent;
     Plan.Site = TEXT("capture");
-    Plan.Choices = {FLDEvaluationChoice()};
     Plan.SupplyLevel = 3;
     FLDEvaluationBuildStep Hide = Step(EKind::InstallCard, EWindow::OpeningRest, Spiky);
     Hide.TargetKind = ELDCardTargetKind::Body;
@@ -600,7 +576,7 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
     bGood &= Fails(TEXT("An opening-rest step still open on the field"), Early, Plan, FLDEvaluationProfileState(), TEXT("opening rest ended"));
     FLDEvaluationProfile Unlearned = Plan;
     Unlearned.Build = {Repeat};
-    Unlearned.Build[0].TargetId = TEXT("active_seethe");
+    Unlearned.Build[0].TargetId = TEXT("craft_not_held");
     auto Stored = Received;
     Stored.Self.Cards = {Card(2, Encore)};
     bGood &= Fails(TEXT("A skill place the build has not learned"), Stored, Unlearned, FLDEvaluationProfileState(), TEXT("is not learned"));
@@ -623,40 +599,35 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
         Refused.Phase == ELDEvaluationPhase::Failed && Refused.Failure.Contains(TEXT("build step 1 (InstallCard"))
         && Refused.Failure.Contains(TEXT("retry policy")) && Decision.Build.Kind == EBuild::None);
 
-    // ---- Learning, replacement and respec go out as planned when their subject is there ----
-    FLDEvaluationProfile Learn = Plan;
-    Learn.SupplyLevel = 1;
-    FLDEvaluationBuildStep LearnStep = Step(EKind::LearnBlueprint, EWindow::Field);
-    LearnStep.Blueprint = TEXT("active_seethe");
-    LearnStep.Slot = 1;
-    Learn.Build = {LearnStep};
-    auto Pending = Field;
-    Pending.Self.Blueprints = {TEXT("active_seethe")};
-    FLDEvaluationProfileState Fresh;
-    FLDOpponentPolicyState FreshPolicy;
-    Decision = LDEvaluationPolicy::Decide(Pending, C, Learn, FreshPolicy, Fresh);
-    bGood &= Test.TestTrue(TEXT("A pending blueprint into the planned empty slot"), Decision.Build.Kind == EBuild::LearnBlueprint
-        && Decision.Build.Blueprint == TEXT("active_seethe") && Decision.Build.Slot == 1);
-    FLDEvaluationProfile Replace = Learn;
-    Replace.Build[0].Kind = EKind::ReplaceActive;
-    Replace.Build[0].Window = EWindow::OpeningRest;
-    Replace.Build[0].Slot = 0;
-    auto RestPending = Rest;
-    RestPending.Self.Blueprints = {TEXT("active_seethe")};
-    Fresh = {};
-    FreshPolicy = {};
-    Decision = LDEvaluationPolicy::Decide(RestPending, C, Replace, FreshPolicy, Fresh);
-    bGood &= Test.TestTrue(TEXT("A planned replacement of the occupied slot goes out in the rest window"),
-        Decision.Build.Kind == EBuild::ReplaceActive && Decision.Build.Blueprint == TEXT("active_seethe") && Decision.Build.Slot == 0);
-    FLDEvaluationProfile Occupied = Learn;
-    Occupied.Build[0].Slot = 0;
-    bGood &= Fails(TEXT("A learn into an occupied slot"), Pending, Occupied, FLDEvaluationProfileState(), TEXT("slot Q holds"));
+    // ---- A delivery change and a respec go out as planned ----
+    const FLDDemoAbilityDefinition* OtherQ = C.Get().Abilities.FindByPredicate([&HoseId](const FLDDemoAbilityDefinition& Row)
+        { return Row.bCrafted && LDProgression::CraftedSlot(Row) == 0 && Row.Id != HoseId; });
+    if (Test.TestNotNull(TEXT("The catalog has a second Q delivery"), OtherQ))
+    {
+        FLDEvaluationProfile Deliver = Plan;
+        Deliver.SupplyLevel = 1;
+        FLDEvaluationBuildStep DeliverStep = Step(EKind::SetDelivery, EWindow::Field);
+        DeliverStep.Delivery = OtherQ->Id;
+        DeliverStep.Slot = 0;
+        Deliver.Build = {DeliverStep};
+        FLDEvaluationProfileState Fresh;
+        FLDOpponentPolicyState FreshPolicy;
+        Decision = LDEvaluationPolicy::Decide(Field, C, Deliver, FreshPolicy, Fresh);
+        bGood &= Test.TestTrue(TEXT("A planned delivery change of Q goes out as planned"), Decision.Build.Kind == EBuild::SetDelivery
+            && Decision.Build.Option == OtherQ->Id && Decision.Build.Slot == 0);
+        auto Changed = Field;
+        Changed.Self.BuildRevision = 2;
+        Changed.Self.Actives[0].DefinitionId = OtherQ->Id;
+        Decision = LDEvaluationPolicy::Decide(Changed, C, Deliver, FreshPolicy, Fresh);
+        bGood &= Test.TestTrue(TEXT("Once the slot holds it the step is committed"), Fresh.StepsCommitted == 1
+            && Decision.Build.Kind == EBuild::None);
+    }
     FLDEvaluationProfile Respec = Plan;
     Respec.Build = {Step(EKind::Respec, EWindow::OpeningRest)};
     auto Allocated = Rest;
     Allocated.Self.StatPoints[2].Points = 3;
-    Fresh = {};
-    FreshPolicy = {};
+    FLDEvaluationProfileState Fresh;
+    FLDOpponentPolicyState FreshPolicy;
     Decision = LDEvaluationPolicy::Decide(Allocated, C, Respec, FreshPolicy, Fresh);
     bGood &= Test.TestTrue(TEXT("A respec in the rest window"), Decision.Build.Kind == EBuild::Respec);
     bGood &= Fails(TEXT("A respec with nothing allocated"), Rest, Respec, FLDEvaluationProfileState(), TEXT("no allocated point"));
@@ -692,7 +663,7 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
 
 FString Input(const FString& Cases, const FString& Top = FString())
 {
-    return FString::Printf(TEXT("{\"schema\":\"lockdown.build_evaluation.native_input\",\"schema_version\":6,\"run_id\":\"run-1\",")
+    return FString::Printf(TEXT("{\"schema\":\"lockdown.build_evaluation.native_input\",\"schema_version\":7,\"run_id\":\"run-1\",")
         TEXT("\"content_root\":\"%s\"%s,\"cases\":[%s]}"), *FString::ChrN(64, TEXT('a')), *Top, *Cases);
 }
 
@@ -703,21 +674,16 @@ FString CaseJson(const FString& Subject, const FString& Opponent, const FString&
         TEXT("\"contenders\":[%s,%s]}"), *Seed, *Extra, *Subject, *Opponent);
 }
 
-FString Side(const TCHAR* Role, int32 Slot, const FString& Choices = TEXT("[{\"rule\":\"ai_select\"}]"),
-    const FString& Presets = TEXT("[]"), const FString& Build = TEXT("[]"), const FString& Opening = TEXT("[]"),
-    const FString& Cards = TEXT("[]"))
+FString Side(const TCHAR* Role, int32 Slot, const FString& Build = TEXT("[]"), const FString& Cards = TEXT("[]"))
 {
-    return FString::Printf(TEXT("{\"role\":\"%s\",\"slot\":%d,\"supply_xp\":440,\"choices\":%s,\"opening_preset\":%s,")
-        TEXT("\"presets\":%s,\"level_cards\":%s,\"build\":%s}"), Role, Slot, *Choices, *Opening, *Presets, *Cards, *Build);
+    return FString::Printf(TEXT("{\"role\":\"%s\",\"slot\":%d,\"supply_xp\":440,\"level_cards\":%s,\"build\":%s}"),
+        Role, Slot, *Cards, *Build);
 }
 
 bool RunInput(FAutomationTestBase& Test)
 {
     using namespace LDBuildEvaluation;
-    const FString Subject = Side(TEXT("subject"), 0, TEXT("[{\"rule\":\"ai_select\"},{\"rule\":\"option_index\",\"index\":2},")
-        TEXT("{\"rule\":\"definition\",\"definition\":\"active_elbow\"}]"),
-        TEXT("[[\"active_elbow\",\"active_seethe\",\"active_not_mad\"]]"), TEXT("[]"), TEXT("[\"active_snark_bolt\"]"),
-        TEXT("[\"card_punch_heal\",\"card_punch_heal\",\"card_encore\"]"));
+    const FString Subject = Side(TEXT("subject"), 0, TEXT("[]"), TEXT("[\"card_punch_heal\",\"card_punch_heal\",\"card_encore\"]"));
     const FString Opponent = Side(TEXT("opponent"), 1);
     FLDEvalRunInput Parsed;
     FString Error;
@@ -728,13 +694,8 @@ bool RunInput(FAutomationTestBase& Test)
         bGood &= Test.TestTrue(TEXT("Every field is kept exactly, the seed as an exact uint64"), Case.CaseId == TEXT("c1")
             && Case.Seed == MAX_uint64 && Case.Site == FName(TEXT("capture")) && Case.DuelTimeoutMs == 40000
             && Case.WallTimeoutSeconds == 120 && Case.Contenders.Num() == 2 && Case.Contenders[0].Role == TEXT("subject")
-            && Case.Contenders[0].SupplyXP == 440 && Case.Contenders[0].Choices.Num() == 3
-            && Case.Contenders[0].Choices[1].Rule == ELDEvaluationChoiceRule::OptionIndex && Case.Contenders[0].Choices[1].Index == 2
-            && Case.Contenders[0].Choices[2].Rule == ELDEvaluationChoiceRule::Definition
-            && Case.Contenders[0].Choices[2].DefinitionId == TEXT("active_elbow")
-            && Case.Contenders[0].OpeningPreset == TArray<FName>({FName(TEXT("active_snark_bolt"))})
+            && Case.Contenders[0].SupplyXP == 440
             && Case.Contenders[0].LevelCards == TArray<FName>({FName(TEXT("card_punch_heal")), FName(TEXT("card_punch_heal")), FName(TEXT("card_encore"))})
-            && Case.Contenders[0].Presets.Num() == 1 && Case.Contenders[0].Presets[0][2] == FName(TEXT("active_not_mad"))
             && Case.Contenders[0].Stance == ELDEvaluationStance::Pursue && Case.Contenders[0].StandoffCm == 0);
     }
     {
@@ -802,25 +763,10 @@ bool RunInput(FAutomationTestBase& Test)
     bGood &= Refuse(TEXT("Two subjects"), Input(CaseJson(Subject, Side(TEXT("subject"), 1))), TEXT("contenders"));
     bGood &= Refuse(TEXT("One slot twice"), Input(CaseJson(Subject, Side(TEXT("opponent"), 0))), TEXT("contenders"));
     bGood &= Refuse(TEXT("A third AI slot"), Input(CaseJson(Subject, Side(TEXT("opponent"), 2))), TEXT("slot"));
-    bGood &= Refuse(TEXT("No choices"), Input(CaseJson(Subject, Side(TEXT("opponent"), 1, TEXT("[]")))), TEXT("choices"));
-    bGood &= Refuse(TEXT("An unknown rule"), Input(CaseJson(Subject, Side(TEXT("opponent"), 1, TEXT("[{\"rule\":\"best\"}]")))), TEXT("rule"));
-    bGood &= Refuse(TEXT("An index past three options"),
-        Input(CaseJson(Subject, Side(TEXT("opponent"), 1, TEXT("[{\"rule\":\"option_index\",\"index\":3}]")))), TEXT("index"));
-    bGood &= Refuse(TEXT("The retired replacement field is unsupported"), Input(CaseJson(Subject, Side(TEXT("opponent"), 1,
-        TEXT("[{\"rule\":\"definition\",\"definition\":\"active_elbow\",\"replace\":\"W\"}]")))), TEXT("replace"));
-    bGood &= Refuse(TEXT("A preset of four actives"), Input(CaseJson(Subject, Side(TEXT("opponent"), 1, TEXT("[{\"rule\":\"ai_select\"}]"),
-        TEXT("[[\"active_elbow\",\"active_seethe\",\"active_not_mad\",\"active_unplug\"]]")))), TEXT("presets"));
-    bGood &= Refuse(TEXT("A preset naming one active twice"), Input(CaseJson(Subject, Side(TEXT("opponent"), 1,
-        TEXT("[{\"rule\":\"ai_select\"}]"), TEXT("[[\"active_elbow\",\"active_elbow\"]]")))), TEXT("presets"));
-    bGood &= Refuse(TEXT("An opening preset naming one active twice"), Input(CaseJson(Subject, Side(TEXT("opponent"), 1,
-        TEXT("[{\"rule\":\"ai_select\"}]"), TEXT("[]"), TEXT("[]"), TEXT("[\"active_elbow\",\"active_elbow\"]")))),
-        TEXT("opening_preset"));
-    bGood &= Refuse(TEXT("An opening preset with four actives"), Input(CaseJson(Subject, Side(TEXT("opponent"), 1,
-        TEXT("[{\"rule\":\"ai_select\"}]"), TEXT("[]"), TEXT("[]"),
-        TEXT("[\"active_elbow\",\"active_seethe\",\"active_not_mad\",\"active_unplug\"]")))), TEXT("opening_preset"));
+    bGood &= Refuse(TEXT("The retired active choices are refused"), Input(CaseJson(Subject, Side(TEXT("opponent"), 1).LeftChop(1)
+        + TEXT(",\"choices\":[{\"rule\":\"ai_select\"}]}"))), TEXT("choices"));
     bGood &= Refuse(TEXT("A level card outside the definition subset"), Input(CaseJson(Subject, Side(TEXT("opponent"), 1,
-        TEXT("[{\"rule\":\"ai_select\"}]"), TEXT("[]"), TEXT("[]"), TEXT("[]"),
-        TEXT("[\"Card-Punch\"]")))), TEXT("level_cards"));
+        TEXT("[]"), TEXT("[\"Card-Punch\"]")))), TEXT("level_cards"));
     bGood &= Refuse(TEXT("A pursue stance is spelled by omission"), Input(CaseJson(Subject, Side(TEXT("opponent"), 1).LeftChop(1)
         + TEXT(",\"stance\":{\"kind\":\"pursue\",\"standoff_cm\":650}}"))), TEXT("stance.kind"));
     bGood &= Refuse(TEXT("A kite standoff below the floor"), Input(CaseJson(Subject, Side(TEXT("opponent"), 1).LeftChop(1)
@@ -844,12 +790,12 @@ bool RunInput(FAutomationTestBase& Test)
         TEXT("{\"step\":\"uninstall\",\"at\":\"opening_rest\",\"card\":\"card_spiky_hide\"},")
         TEXT("{\"step\":\"install\",\"at\":\"opening_rest\",\"card\":\"card_live_wire\",\"target\":\"body\",\"element\":\"fire\"},")
         TEXT("{\"step\":\"respec\",\"at\":\"opening_rest\"},")
-        TEXT("{\"step\":\"replace\",\"at\":\"opening_rest\",\"blueprint\":\"active_seethe\",\"slot\":\"Q\"},")
-        TEXT("{\"step\":\"install\",\"at\":\"field\",\"card\":\"card_encore\",\"target\":\"active_hose_down\"},")
+        TEXT("{\"step\":\"deliver\",\"at\":\"opening_rest\",\"delivery\":\"craft_q_ground\",\"slot\":\"Q\"},")
+        TEXT("{\"step\":\"install\",\"at\":\"field\",\"card\":\"card_encore\",\"target\":\"craft_q_ground\"},")
         TEXT("{\"step\":\"install\",\"at\":\"field\",\"card\":\"card_double_dash\",\"target\":\"dash\"},")
         TEXT("{\"step\":\"install\",\"at\":\"field\",\"card\":\"card_third_breath\",\"target\":\"body\"},")
-        TEXT("{\"step\":\"learn\",\"at\":\"field\",\"blueprint\":\"active_seethe\",\"slot\":\"E\"}]");
-    const auto Planned = [](const FString& Build) { return Side(TEXT("subject"), 0, TEXT("[{\"rule\":\"ai_select\"}]"), TEXT("[]"), Build); };
+        TEXT("{\"step\":\"deliver\",\"at\":\"field\",\"delivery\":\"craft_e_self\",\"slot\":\"E\"}]");
+    const auto Planned = [](const FString& Build) { return Side(TEXT("subject"), 0, Build); };
     Error.Reset();
     Parsed = {};
     const bool bPlanned = ParseInput(Input(CaseJson(Planned(Plan), Opponent)), Parsed, Error);
@@ -867,13 +813,13 @@ bool RunInput(FAutomationTestBase& Test)
         bGood &= Test.TestTrue(TEXT("An uninstall, then Y25 with its element"),
             Steps[2].Kind == EKind::UninstallCard && Steps[2].Card == TEXT("card_spiky_hide")
             && Steps[3].Kind == EKind::InstallCard && Steps[3].Element == ELDDemoElement::Fire);
-        bGood &= Test.TestTrue(TEXT("Respec and replacement in the opening rest"), Steps[4].Kind == EKind::Respec
-            && Steps[5].Kind == EKind::ReplaceActive && Steps[5].Blueprint == TEXT("active_seethe") && Steps[5].Slot == 0);
+        bGood &= Test.TestTrue(TEXT("Respec and a delivery in the opening rest"), Steps[4].Kind == EKind::Respec
+            && Steps[5].Kind == EKind::SetDelivery && Steps[5].Delivery == TEXT("craft_q_ground") && Steps[5].Slot == 0);
         bGood &= Test.TestTrue(TEXT("Skill, dash and body places"), Steps[6].Window == ELDEvaluationStepWindow::Field
-            && Steps[6].TargetKind == ELDCardTargetKind::Skill && Steps[6].TargetId == TEXT("active_hose_down")
+            && Steps[6].TargetKind == ELDCardTargetKind::Skill && Steps[6].TargetId == TEXT("craft_q_ground")
             && Steps[7].TargetKind == ELDCardTargetKind::Dash && Steps[7].TargetId.IsEmpty()
             && Steps[8].TargetKind == ELDCardTargetKind::Body && Steps[8].TargetId.IsEmpty());
-        bGood &= Test.TestTrue(TEXT("A field learn into a named slot"), Steps[9].Kind == EKind::LearnBlueprint && Steps[9].Slot == 2);
+        bGood &= Test.TestTrue(TEXT("A field delivery into a named slot"), Steps[9].Kind == EKind::SetDelivery && Steps[9].Slot == 2);
     }
     const auto RefuseStep = [&](const FString& Label, const FString& Step, const TCHAR* Field)
     {
@@ -884,8 +830,9 @@ bool RunInput(FAutomationTestBase& Test)
     bGood &= RefuseStep(TEXT("A retired step"), TEXT("{\"step\":\"opening_base\",\"at\":\"opening_rest\",\"card\":\"card_spiky_hide\"}"),
         TEXT("step"));
     bGood &= RefuseStep(TEXT("An unknown window"), TEXT("{\"step\":\"respec\",\"at\":\"rest_1\"}"), TEXT("at"));
-    bGood &= RefuseStep(TEXT("A field replacement (rest-only)"),
-        TEXT("{\"step\":\"replace\",\"at\":\"field\",\"blueprint\":\"active_seethe\",\"slot\":\"Q\"}"), TEXT("rest-window"));
+    bGood &= RefuseStep(TEXT("A field respec (rest-only)"), TEXT("{\"step\":\"respec\",\"at\":\"field\"}"), TEXT("rest-window"));
+    bGood &= RefuseStep(TEXT("The retired learn step"),
+        TEXT("{\"step\":\"learn\",\"at\":\"field\",\"blueprint\":\"craft_q_ground\",\"slot\":\"Q\"}"), TEXT("step"));
     bGood &= RefuseStep(TEXT("A field after an opening step order"), TEXT("{\"step\":\"install\",\"at\":\"field\",\"card\":\"card_spiky_hide\",\"target\":\"body\"},")
         TEXT("{\"step\":\"respec\",\"at\":\"opening_rest\"}"), TEXT("after a field step"));
     bGood &= RefuseStep(TEXT("A field that the step does not take"),
@@ -898,7 +845,7 @@ bool RunInput(FAutomationTestBase& Test)
         TEXT("\"target\":\"Wing-Slot\"}"), TEXT("target"));
     bGood &= RefuseStep(TEXT("Zero points"), TEXT("{\"step\":\"allocate_points\",\"at\":\"field\",\"points\":{\"stat_strength\":0}}"), TEXT("points"));
     bGood &= RefuseStep(TEXT("No stat"), TEXT("{\"step\":\"allocate_points\",\"at\":\"field\",\"points\":{}}"), TEXT("points"));
-    bGood &= RefuseStep(TEXT("A slot other than Q/W/E"), TEXT("{\"step\":\"learn\",\"at\":\"field\",\"blueprint\":\"active_seethe\",\"slot\":\"D\"}"),
+    bGood &= RefuseStep(TEXT("A slot other than Q/W/E"), TEXT("{\"step\":\"deliver\",\"at\":\"field\",\"delivery\":\"craft_q_ground\",\"slot\":\"D\"}"),
         TEXT("slot"));
     bGood &= RefuseStep(TEXT("A card id outside the definition subset"),
         TEXT("{\"step\":\"install\",\"at\":\"field\",\"card\":\"Card-Long\",\"target\":\"body\"}"), TEXT("card"));
@@ -967,18 +914,18 @@ bool RunOperationGates(FAutomationTestBase& Test)
     using EBody = ELDOpponentBodyKind;
     FLDOpponentDecisionFrame Base;
     if (!Frame(Test, C, Base)) { return false; }
-    Base.Self.OffersConsumed = 1;
+    FCastRows Rows;
+    if (!CastRows(Test, C, Rows)) { return false; }
     const double Attack = double(Base.Self.Attributes.AttackRangeCm.Numerator) / double(Base.Self.Attributes.AttackRangeCm.Denominator);
     FLDEvaluationProfile Exact;
     Exact.Opponent = FGuid(0xED, 0, 0, 2);
     Exact.Site = TEXT("capture");
-    Exact.Choices = {FLDEvaluationChoice()};
     Exact.OperationSeed = 20261113;
     const auto With = [&](const TCHAR* Id, double X, double Y, int64 NowMs, bool bReady = true)
     {
         auto Out = Base;
         Out.Public.NowMs = NowMs;
-        Out.Self.Actives = {Active(Id, 0)};
+        CastFromQ(Out.Self, Rows, Id);
         FLDOpponentSource Source;
         Source.Slot = ELDOpponentSourceSlot::Q;
         Source.DefinitionId = Id;
@@ -1000,7 +947,7 @@ bool RunOperationGates(FAutomationTestBase& Test)
     };
     const auto IsCast = [](const FLDOpponentBodyIntent& Body) { return Body.Kind == EBody::Activate && Body.Source == ELDOpponentSourceSlot::Q; };
     const FVector Target(Attack - 10, 120, 0);
-    const TCHAR* Zone = TEXT("active_quick_meeting");
+    const TCHAR* Zone = *Rows.Zone;
     bool bGood = true;
 
     // ---- All knobs at zero: the stance's activation exactly, no roll drawn ----
@@ -1051,9 +998,9 @@ bool RunOperationGates(FAutomationTestBase& Test)
         // A direction turns by at most atan2(error, max(200, gap)), keeping its length.
         const FVector Near(150, 0, 0);
         State = {};
-        const FLDOpponentBodyIntent Bolt = Decide(With(TEXT("active_snark_bolt"), Near.X, Near.Y, 20000), Exact, State);
+        const FLDOpponentBodyIntent Bolt = Decide(With(*Rows.Bolt, Near.X, Near.Y, 20000), Exact, State);
         FLDEvaluationProfileState Turned;
-        const FLDOpponentBodyIntent Off = Decide(With(TEXT("active_snark_bolt"), Near.X, Near.Y, 20000), Shaky, Turned);
+        const FLDOpponentBodyIntent Off = Decide(With(*Rows.Bolt, Near.X, Near.Y, 20000), Shaky, Turned);
         const bool bDirection = IsCast(Bolt) && (Bolt.TargetMode == ELDDemoTargetMode::DirectionProjectile
             || Bolt.TargetMode == ELDDemoTargetMode::DirectionCone || Bolt.TargetMode == ELDDemoTargetMode::DirectionLine);
         const double Turn = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Bolt.Direction.GetSafeNormal(),
@@ -1124,12 +1071,12 @@ bool RunWarningsAndLead(FAutomationTestBase& Test)
     using EBody = ELDOpponentBodyKind;
     FLDOpponentDecisionFrame Base;
     if (!Frame(Test, C, Base)) { return false; }
-    Base.Self.OffersConsumed = 1;
+    FCastRows Rows;
+    if (!CastRows(Test, C, Rows)) { return false; }
     const double Attack = double(Base.Self.Attributes.AttackRangeCm.Numerator) / double(Base.Self.Attributes.AttackRangeCm.Denominator);
     FLDEvaluationProfile Exact;
     Exact.Opponent = FGuid(0xED, 0, 0, 2);
     Exact.Site = TEXT("capture");
-    Exact.Choices = {FLDEvaluationChoice()};
     const auto Decide = [&C](const FLDOpponentDecisionFrame& At, const FLDEvaluationProfile& Plan, FLDEvaluationProfileState& State)
     {
         FLDOpponentPolicyState Policy;
@@ -1180,7 +1127,7 @@ bool RunWarningsAndLead(FAutomationTestBase& Test)
     {
         auto Out = Base;
         Out.Public.NowMs = NowMs;
-        Out.Self.Actives = {Active(Id, 0)};
+        CastFromQ(Out.Self, Rows, Id);
         FLDOpponentSource Source;
         Source.Slot = ELDOpponentSourceSlot::Q;
         Source.DefinitionId = Id;
@@ -1197,7 +1144,7 @@ bool RunWarningsAndLead(FAutomationTestBase& Test)
     };
     FLDEvaluationProfile Leading = Exact;
     Leading.bLeadAim = true;
-    for (const TCHAR* Id : {TEXT("active_snark_bolt"), TEXT("active_quick_meeting")})
+    for (const TCHAR* Id : {*Rows.Bolt, *Rows.Zone})
     {
         FLDEvaluationProfileState Plain, Led;
         Decide(Casting(Id, 20000, 0), Exact, Plain);

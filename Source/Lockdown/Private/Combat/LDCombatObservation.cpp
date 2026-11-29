@@ -2,6 +2,7 @@
 #include "Core/LDLog.h"
 #include "Combat/LDCombatCues.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDCastLook.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
@@ -50,6 +51,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     InOut.HitLook=ELDObservedHitLook::None;
     InOut.HitFlags=0;
     InOut.ActionAbility=0;
+    InOut.ActionCast=FLDObservedCastView();
     InOut.ActionComboStep=0;
     InOut.MomentumBar=0;
     InOut.EmpowerReady=0;
@@ -102,6 +104,42 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
         InOut.HitFlags=State->Cues.LastHitFlags;
     }
     InOut.ActionAbility=Ability;
+    // The public composition of the shown cast and of each visible Q/W/E: its delivery, elements, payload and reach, from the
+    // composed release terms and the build cards on it (never the cards themselves).
+    const FLDDemoContentSnapshot* CastContent=Catalog();
+    const FLDCombatEntityRecord* CastRecord=State->Victim.Kind==ELDVictimKind::Contender ? FindRecord(State->Victim.EntityId) : nullptr;
+    const auto BuildCardsOn=[CastContent,CastRecord](FName Active)
+    {
+        TArray<const FLDDemoCardDefinition*> Cards;
+        for (const FLDInstalledCardValue& Installed : CastRecord->Build.Cards)
+        {
+            const FLDDemoCardDefinition* Card=nullptr;
+            FString CardError;
+            if (Installed.TargetKind==ELDCardTargetKind::Skill && Installed.Active==Active
+                && CastContent->FindCardByName(Installed.CardId,Card,CardError) && Card->Form==ELDCardForm::Build) { Cards.Add(Card); }
+        }
+        return Cards;
+    };
+    if (CastContent && CastRecord)
+    {
+        for (const FLDLearnedActiveValue& Active : CastRecord->Build.Actives)
+        {
+            const int32 SlotIndex=Active.Entry==ELDCombatEntry::Q ? 0 : Active.Entry==ELDCombatEntry::W ? 1 : Active.Entry==ELDCombatEntry::E ? 2 : INDEX_NONE;
+            if (SlotIndex!=INDEX_NONE && InOut.Actives.Abilities[SlotIndex]!=0) { InOut.Actives.Elements[SlotIndex]=LDCastLook::ElementsOf(BuildCardsOn(Active.AbilityId)); }
+        }
+    }
+    if (Ability!=0 && CastContent && CastRecord)
+    {
+        const bool bActingCast=State->Action.IsSet() && State->Action->Kind!=ELDCombatActionKind::Basic && State->Action->StartedAtMs==Cue.AtMs;
+        const FLDCombatSourceRef& CastSource=bActingCast ? State->Action->Source : State->ReleasedSource;
+        const FLDDemoAbilityDefinition* CastAbility=nullptr;
+        FLDCombatActiveTerms CastTerms;
+        FString CastError;
+        // A released skill the build has since dropped has no terms left: its cue still shows, without a composed look.
+        if (CastContent->FindAbilityByName(CastSource.DefinitionId,CastAbility,CastError) && ActiveOf(*CastRecord,CastSource,CastAbility,CastTerms))
+        { InOut.ActionCast=LDCastLook::Compose(CastTerms.Target,CastTerms.Values,CastTerms.AreaBp,BuildCardsOn(CastSource.DefinitionId)); }
+        else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s %s"),*CastSource.DefinitionId.ToString(),*CastError); }
+    }
     if (State->Cues.LastReaction!=0 && State->Cues.LastReactionAtMs>0 && NowMs>=State->Cues.LastReactionAtMs
         && NowMs-State->Cues.LastReactionAtMs<LDObservation::RecentReactionWindowMs)
     {

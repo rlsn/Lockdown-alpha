@@ -65,11 +65,11 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
         return bNoOffer && bNoCard && Command.Slot == FLDBuildCommand::AnySlot
             && (Command.PointCounts.IsEmpty() || (Command.PointCounts.Num() == StatCount && Total >= 1));
     }
-    // Spec §3.13: a shelf slot (or the build-card offer, or the medal) of the stock revision OfferRevision; a refresh of that stock.
+    // Spec §3.13: a shelf slot (or the build-card offer) of the stock revision OfferRevision; a refresh of that stock.
     case ELDBuildCommandKind::ShopBuy:
         return !Command.OfferId.IsValid() && Command.OfferRevision != 0 && Command.Option == FLDDefinitionWire()
             && Command.PointCounts.IsEmpty() && bNoCard
-            && (Command.Slot < 8 || Command.Slot == FLDBuildCommand::ShopSkillPointSlot || Command.Slot == FLDBuildCommand::ShopMedalSlot);
+            && (Command.Slot < 8 || Command.Slot == FLDBuildCommand::ShopSkillPointSlot);
     case ELDBuildCommandKind::ShopRefresh:
         return !Command.OfferId.IsValid() && Command.OfferRevision != 0 && Command.Option == FLDDefinitionWire() && bNoActive && bNoCard;
     case ELDBuildCommandKind::AllocatePoints:
@@ -460,9 +460,6 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
     View.Shop.SkillPointPrice = LDProgression::ShopBuildCardPrice(Definitions.Parameters, Progression.Shop);
     View.Shop.SkillPointsBought = Build.BoughtBuildCards;
     View.Shop.SkillPointsMax = ShopTerms.SkillPointMaxPerMatch;
-    View.Shop.MedalPrice = LDProgression::ShopMedalPrice(Definitions.Parameters, Progression.Shop);
-    View.Shop.MedalsBought = Build.BoughtMedals;
-    View.Shop.MedalsMax = ShopTerms.MedalMaxPerMatch;
     View.FieldRewards = Progression.FieldRewards;
     View.bFinalModPending = Progression.FinalMod.IsPending();
     View.bExtraFinalModCard = Progression.bExtraFinalModCard;
@@ -706,8 +703,7 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         if (Command.Kind == ELDBuildCommandKind::ShopBuy)
         {
             ShopReason = LDProgression::ApplyShopBuy(Definitions, Build, Progression, Command.Slot, Command.OfferRevision, Context,
-                NewBuild, NewProgression, Shopped,
-                LDProgression::MedalSeed(MatchSecret, ContenderId, 0x53484F504D000000ull + uint64(Build.BoughtMedals)));
+                NewBuild, NewProgression, Shopped);
         }
         else
         {
@@ -878,7 +874,6 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         UE_LOG(LogLDGrowth, Log, TEXT("LD_SHOP t=%lld contender=%s kind=%s slot=%s item=%s serial=%u points=%+lld unspent=%lld refreshes=%d stock=%s"),
             GameMode->GetAuthorityNowMs(), *LDLog::Id(ContenderId), *LDLog::EnumName(Command.Kind),
             Command.Kind == ELDBuildCommandKind::ShopBuy ? (Command.Slot == FLDBuildCommand::ShopSkillPointSlot ? TEXT("build_card_offer")
-                : Command.Slot == FLDBuildCommand::ShopMedalSlot ? TEXT("medal")
                 : *FString::FromInt(Command.Slot)) : TEXT("-"),
             !Receipt.DefinitionId.IsNone() ? *Receipt.DefinitionId.ToString() : !Receipt.CardId.IsNone() ? *Receipt.CardId.ToString() : TEXT("-"),
             uint32(Receipt.CardSerial), Receipt.PointsDelta, Unspent, Shop.Refreshes,
@@ -992,38 +987,38 @@ bool ALDDevelopmentDirector::GrantExtraFinalModCard(const FGuid& ContenderId, co
     return true;
 }
 
-bool ALDDevelopmentDirector::RollMedal(const FGuid& ContenderId, int64 ChanceBp, uint64 Key, const TCHAR* Cause,
+bool ALDDevelopmentDirector::RollElementDrop(const FGuid& ContenderId, int64 ChanceBp, uint64 Key, const TCHAR* Cause,
     const FLDGameplayWritePermit& Permit, FString& Error)
 {
     ALDGameMode* GameMode = Mode();
     if (!GameMode || !GameMode->Growth || !Content.IsValid() || Permit.GetBoundary().Match != Match
         || GameMode->ValidateWritePermit(Permit, Permit.GetPhase()) != ELDCommitReject::None)
     {
-        Error = TEXT("A medal drop needs a world permit and the growth domain.");
+        Error = TEXT("An element drop needs a world permit and the growth domain.");
         return false;
     }
     FRecord* Record = Records.Find(ContenderId);
-    FName Medal;
-    if (!Record || !LDProgression::RollMedal(Content->Get(), LDProgression::MedalSeed(MatchSecret, ContenderId, Key), ChanceBp, Medal))
+    if (!Record || !LDProgression::ElementDropHits(LDProgression::ElementDropSeed(MatchSecret, ContenderId, Key), ChanceBp))
     {
         return true;
     }
     FLDGrowthBuild NewBuild = Record->Build;
-    uint16 Serial = 0;
-    ELDGrowthReason Reason = LDProgression::ReceiveCard(Content->Get(), NewBuild, Medal, 0, Serial);
+    FLDProgressionState NewProgression = Record->Progression;
+    uint16 First = 0, Last = 0;
+    ELDGrowthReason Reason = LDProgression::QueueCardOffers(NewProgression, ELDCardOfferSource::ElementCard, 1, First, Last);
     if (Reason == ELDGrowthReason::None)
     {
-        FLDProgressionState NewProgression = Record->Progression;
-        Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
+        Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), true, Permit);
     }
     if (Reason != ELDGrowthReason::None)
     {
-        Error = FString::Printf(TEXT("The %s medal to %s was refused: %s."), Cause, *LDLog::Id(ContenderId), LDGrowthWire::ReasonName(Reason));
+        Error = FString::Printf(TEXT("The %s element drop to %s was refused: %s."), Cause, *LDLog::Id(ContenderId),
+            LDGrowthWire::ReasonName(Reason));
         return false;
     }
+    DrawCardHead(ContenderId, *Record);
     GameMode->Growth->MarkDirty(ContenderId);
-    UE_LOG(LogLDGrowth, Display, TEXT("LD_MEDAL contender=%s cause=%s medal=%s serial=%u"), *LDLog::Id(ContenderId), Cause,
-        *Medal.ToString(), uint32(Serial));
+    UE_LOG(LogLDGrowth, Display, TEXT("LD_ELEMENT_DROP contender=%s cause=%s offer=%u"), *LDLog::Id(ContenderId), Cause, uint32(First));
     return true;
 }
 
@@ -1368,21 +1363,19 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareExperience(const FGuid& Co
             if (Index == 0) { Prepared.OfferFirst = First; }
             Prepared.OfferLast = Last;
         }
-        // A level that queues no card offer may drop an element medal (MEDAL.LevelChance), in this same commit.
-        for (const int32 Level : LDProgression::MedalLevels(Content->Get().Parameters.Cards, Change.LevelBefore, Change.LevelAfter))
+        // A level that queues no card offer may drop an element build-card offer (MEDAL.LevelChance), in this same commit.
+        for (const int32 Level : LDProgression::ElementDropLevels(Content->Get().Parameters.Cards, Change.LevelBefore, Change.LevelAfter))
         {
-            FName Medal;
-            if (!LDProgression::RollMedal(Content->Get(), LDProgression::MedalSeed(MatchSecret, ContenderId, 0x4c56000000ull + uint64(Level)),
-                Content->Get().Parameters.Medal.LevelChanceBp, Medal)) { continue; }
-            uint16 Serial = 0;
-            if (const ELDGrowthReason MedalReason = LDProgression::ReceiveCard(Content->Get(), NewBuild, Medal, 0, Serial);
-                MedalReason != ELDGrowthReason::None)
+            if (!LDProgression::ElementDropHits(LDProgression::ElementDropSeed(MatchSecret, ContenderId, 0x4c56000000ull + uint64(Level)),
+                Content->Get().Parameters.Medal.LevelChanceBp)) { continue; }
+            uint16 First = 1, Last = 0;
+            if (const ELDGrowthReason QueueReason = LDProgression::QueueCardOffers(NewProgression, ELDCardOfferSource::ElementCard, 1,
+                First, Last); QueueReason != ELDGrowthReason::None)
             {
-                return DevelopmentPrepareFailure(MedalReason, TEXT("The level-up medal does not fit the build."));
+                return DevelopmentPrepareFailure(QueueReason, TEXT("The level-up element offer does not fit the queue."));
             }
-            // Prepared, not yet installed: the commit may still drop this plan and retry it.
-            UE_LOG(LogLDGrowth, Display, TEXT("LD_MEDAL_PREPARE contender=%s cause=level_%d medal=%s serial=%u"), *LDLog::Id(ContenderId), Level,
-                *Medal.ToString(), uint32(Serial));
+            if (Prepared.OfferLast < Prepared.OfferFirst) { Prepared.OfferFirst = First; }
+            Prepared.OfferLast = Last;
         }
     }
     // The points follow from the new level and XP; their derivation must hold before anything installs.
@@ -1417,7 +1410,7 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareEvaluationExperience(co
             *FString::Printf(TEXT("An evaluation preset names %d level cards for %d levels crossed."), LevelCards.Num(), Crossed));
     }
     // The preset replaces exactly the level-up offers this change queued (the build-card offers of those levels included):
-    // each crossed card level receives its named card instead, while keeping any bonus medals PrepareExperience rolled.
+    // each crossed card level receives its named card instead; element drops of those levels are dropped with them.
     Progression.CardQueue.SetNum(Progression.CardQueue.Num() - Queued);
     Progression.CardOffersEarned = uint16(Progression.CardOffersEarned - Queued);
     for (int32 Index = 0; Index < Crossed; ++Index)

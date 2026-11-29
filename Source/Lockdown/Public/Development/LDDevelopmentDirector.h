@@ -146,10 +146,10 @@ public:
     bool GrantRestRerolls(const FLDGameplayWritePermit& Permit, FString& Error);
     // Spec §3.13: every mid-match rest start restocks every contender's rest shop (and resets its refresh price).
     bool StockRestShops(const FLDGameplayWritePermit& Permit, FString& Error);
-    // An element medal chance (either world permit): ChanceBp (MEDAL.*Chance) seeded by the match secret, the contender and
-    // Key; on a hit one uniformly drawn medal joins the library. Not a contender of this match, or a miss, gives nothing and
+    // An element drop chance (either world permit): ChanceBp (MEDAL.*Chance) seeded by the match secret, the contender and
+    // Key; on a hit one ElementCard offer joins the card queue. Not a contender of this match, or a miss, gives nothing and
     // succeeds; false with Error only when the commit is refused.
-    bool RollMedal(const FGuid& ContenderId, int64 ChanceBp, uint64 Key, const TCHAR* Cause, const FLDGameplayWritePermit& Permit,
+    bool RollElementDrop(const FGuid& ContenderId, int64 ChanceBp, uint64 Key, const TCHAR* Cause, const FLDGameplayWritePermit& Permit,
         FString& Error);
     bool ReadResultGrowth(const FGuid& ContenderId,TArray<FLDResultGrowthPhase>& Out) const;
     const FLDGrowthBuild* FindBuild(const FGuid& ContenderId) const;

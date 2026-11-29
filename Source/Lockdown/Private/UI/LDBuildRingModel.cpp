@@ -47,7 +47,8 @@ FString RingCardOfferTitle(ELDCardOfferSource Source)
     case ELDCardOfferSource::LevelUp: return TEXT("升级奖励");
     case ELDCardOfferSource::BuildCard: return TEXT("构筑牌");
     case ELDCardOfferSource::PvPKill: case ELDCardOfferSource::Bounty: case ELDCardOfferSource::LeaderBounty: return TEXT("击杀奖励");
-    case ELDCardOfferSource::BossLegendary: case ELDCardOfferSource::BossMedal: return TEXT("Boss 奖励");
+    case ELDCardOfferSource::BossLegendary: case ELDCardOfferSource::BossBuildCard: return TEXT("Boss 奖励");
+    case ELDCardOfferSource::ElementCard: return TEXT("元素构筑牌");
     case ELDCardOfferSource::Locker: return TEXT("外卖柜");
     case ELDCardOfferSource::Peddler: return TEXT("货郎");
     case ELDCardOfferSource::Arena: return TEXT("擂台奖励");
@@ -352,10 +353,6 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         Point.Slot=FLDBuildCommand::ShopSkillPointSlot;Point.Name=TEXT("构筑牌三选一");Point.Price=Shop.SkillPointPrice;
         Point.bSold=Shop.SkillPointsBought>=Shop.SkillPointsMax;
         Point.Note=FString::Printf(TEXT("限购 %d"),FMath::Max(0,Shop.SkillPointsMax-Shop.SkillPointsBought));
-        FShopItem& Medal=View.Shop.AddDefaulted_GetRef();
-        Medal.Slot=FLDBuildCommand::ShopMedalSlot;Medal.Name=TEXT("随机元素勋章");Medal.Price=Shop.MedalPrice;
-        Medal.bSold=Shop.MedalsBought>=Shop.MedalsMax;
-        Medal.Note=FString::Printf(TEXT("限购 %d"),FMath::Max(0,Shop.MedalsMax-Shop.MedalsBought));
     }
     return View;
 }

@@ -55,7 +55,7 @@ bool ReadPublicPOIs(const FLDDemoWorldGeometry& World, const FLDDemoContentSnaps
         POI.Tier = Camp.Tier;
         Out.Add(MoveTemp(POI));
     }
-    int32 Captures = 0, Dorms = 0;
+    int32 Captures = 0;
     for (const auto& Anchor : World.Anchors)
     {
         if (Anchor.Kind == ELDDemoWorldAnchorKind::Camp)
@@ -68,7 +68,7 @@ bool ReadPublicPOIs(const FLDDemoWorldGeometry& World, const FLDDemoContentSnaps
             continue;
         }
         // D26: a Boss patrol point is the Boss's route, not a place a body goes; the visible Boss is a unit.
-        if (Anchor.Kind == ELDDemoWorldAnchorKind::BossWaypoint) { continue; }
+        if (Anchor.Kind == ELDDemoWorldAnchorKind::BossWaypoint || Anchor.Kind == ELDDemoWorldAnchorKind::Dorm) { continue; }
         // P6 spec §11.3: a locker is a place only while it is out (the public match view).
         if (Anchor.Kind == ELDDemoWorldAnchorKind::Locker) { continue; }
         // Rest-only places are supplied separately and never considered by field decisions.
@@ -90,12 +90,6 @@ bool ReadPublicPOIs(const FLDDemoWorldGeometry& World, const FLDDemoContentSnaps
             POI.Kind = ELDOpponentPOIKind::Capture;
             bApproved = Anchor.Id.Equals(References.CaptureId, ESearchCase::CaseSensitive);
             ++Captures;
-            break;
-        case ELDDemoWorldAnchorKind::Dorm:
-            // D21: public recovery ground; the world import has already bounded the dorm count.
-            POI.Kind = ELDOpponentPOIKind::Dorm;
-            bApproved = true;
-            ++Dorms;
             break;
         case ELDDemoWorldAnchorKind::Airdrop:
             // D26: a public drop point; whether it holds the current drop is the public match view's business.
@@ -123,10 +117,10 @@ bool ReadPublicPOIs(const FLDDemoWorldGeometry& World, const FLDDemoContentSnaps
         }
         Out.Add(MoveTemp(POI));
     }
-    if (Captures != 1 || Dorms < 1)
+    if (Captures != 1)
     {
         Out.Reset();
-        return Fail(Error, TEXT("The public world must expose one capture place and at least one dorm."));
+        return Fail(Error, TEXT("The public world must expose one capture place."));
     }
     Error.Reset();
     return true;
@@ -291,33 +285,20 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
         return Fail(Error, TEXT("The own progression view must be a valid publication of this match."));
     }
     Out.Actives.Reset();
-    Out.Blueprints.Reset();
     Out.StatPoints.Reset();
-    Out.Offer.Reset();
     Out.Cards.Reset();
     Out.CardOffer.Reset();
     Out.CardCapacity = Progression.CardCapacity;
     for (const FLDActiveSlotView& Active : Progression.Actives)
     {
         if (Active.Slot > 2 || Active.DefinitionId.IsNone()) { return Fail(Error, TEXT("An own active is outside the Q/W/E slots.")); }
-        Out.Actives.Add({CanonicalId(Active.DefinitionId), Active.Slot, Active.Branch});
+        Out.Actives.Add({CanonicalId(Active.DefinitionId), Active.Slot});
     }
-    for (const FName& Blueprint : Progression.PendingBlueprints) { Out.Blueprints.Add(CanonicalId(Blueprint)); }
     TArray<FLDStatPointsValue> Points;
     for (const FLDStatPointsView& Stat : Progression.StatPoints)
     {
         Out.StatPoints.Add({CanonicalId(Stat.StatId), Stat.Points});
         if (Stat.Points > 0) { Points.Emplace(CanonicalId(Stat.StatId), Stat.Points); }
-    }
-    if (Progression.bHasActiveOffer)
-    {
-        FLDOpponentOffer Offer;
-        Offer.OfferId = Progression.ActiveOffer.OfferId;
-        Offer.OfferRevision = Progression.ActiveOffer.OfferRevision;
-        Offer.Ordinal = Progression.ActiveOffer.OpportunityOrdinal;
-        for (const FName& Option : Progression.ActiveOffer.Options) { Offer.Options.Add(CanonicalId(Option)); }
-        if (Offer.Options.IsEmpty()) { return Fail(Error, TEXT("The own active offer has no option.")); }
-        Out.Offer = MoveTemp(Offer);
     }
     if (Progression.bFinalModPending)
     {
@@ -335,7 +316,6 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
         if (!Owned.IsInstalled()) { continue; }
         Card.TargetKind = Owned.Target.Kind;
         Card.TargetActive = Owned.Target.Active.IsNone() ? FString() : CanonicalId(Owned.Target.Active);
-        Card.Tier = Owned.Tier;
         Card.Element = Owned.Target.Element;
         FLDInstalledCardValue& Value = Installed.AddDefaulted_GetRef();
         Value.CardId = Owned.DefinitionId;
@@ -362,8 +342,6 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
     Out.BuildRevision = Progression.BuildRevision;
     Out.Level = Progression.Level;
     Out.UnspentPoints = Progression.UnspentPoints;
-    Out.OffersConsumed = Progression.ActiveOpportunitiesConsumed;
-    Out.QueuedOpportunities = Progression.QueuedActiveOpportunities;
     Out.Shop = Progression.Shop;
     Error.Reset();
     return true;

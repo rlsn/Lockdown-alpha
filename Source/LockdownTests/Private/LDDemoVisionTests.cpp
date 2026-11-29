@@ -606,7 +606,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
         TestEqual(*FString::Printf(TEXT("%s schema complete"), *Struct->GetName()), Count, Allowed.Num());
     };
     Exact(FLDObservedUnitView::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("StateRevision"), TEXT("AuthorizedFieldMask"),
-        TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ContenderId"), TEXT("CreatureId"),
+        TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ActionCast"), TEXT("ContenderId"), TEXT("CreatureId"),
         TEXT("Level"), TEXT("Health"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
         TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"),
         TEXT("CueFlags"), TEXT("EmpowerReady")});
@@ -618,7 +618,9 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     Exact(FLDObservedResource::StaticStruct(), {TEXT("CurrentP2"), TEXT("MaxP2")});
     Exact(FLDObservedStatus::StaticStruct(), {TEXT("StatusId"), TEXT("Stacks"), TEXT("ExpiresAtServerMs")});
     // #112 §10, #198: the Q/W/E active ids only; no rank, cooldown or momentum field.
-    Exact(FLDObservedActivesView::StaticStruct(), {TEXT("Abilities")});
+    Exact(FLDObservedActivesView::StaticStruct(), {TEXT("Abilities"), TEXT("Elements")});
+    // A cast shows its delivery, elements, payload kinds, weight and warned reach; never its cards or target.
+    Exact(FLDObservedCastView::StaticStruct(), {TEXT("Delivery"), TEXT("Elements"), TEXT("Ops"), TEXT("Tier"), TEXT("ReachCm"), TEXT("WidthCm")});
     Exact(FLDObservedUnitTermination::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("Generation"),
         TEXT("TerminationSequence"), TEXT("OccurredAtServerMs"), TEXT("Kind")});
     Exact(FLDObservedFootprint::StaticStruct(), {TEXT("SourceStatus"), TEXT("SourceFeetCm"), TEXT("RadiusCm"), TEXT("CurrentBits")});
@@ -1757,10 +1759,6 @@ bool FLDDemoVisionPropFadeTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A body clear of the pole on the camera's side is not"), LDPropFade::Occludes(Pole, Camera, FVector(-15 - LDPropFade::PierceRadiusCm - 5, 0, 90)));
     TestFalse(TEXT("A target above the prop is not run through by it"), LDPropFade::Occludes(Pole, Camera, FVector(-40, 0, 700)));
     TestFalse(TEXT("An unset prop never occludes"), LDPropFade::Occludes(FBox(ForceInit), Camera, FVector(300, 0, 90)));
-    TestTrue(TEXT("A pole keeps most of itself at full fade; a building or tall tree keeps little"),
-        LDPropFade::StrengthFor(Pole) == LDPropFade::FadedStrength
-        && LDPropFade::StrengthFor(FBox(FVector(-800, -800, 0), FVector(800, 800, 1600))) == LDPropFade::TallFadedStrength
-        && LDPropFade::TallFadedStrength > LDPropFade::FadedStrength);
     TestTrue(TEXT("The pointer's hit on a building's roof runs through that building"),
         LDPropFade::Occludes(FBox(FVector(-800, -800, 0), FVector(800, 800, 1600)), FVector(0, -900, 2900), FVector(100, 50, 1600)));
     // The reach only skips props that cannot occlude: every occluding case above lies in it, a far prop does not.

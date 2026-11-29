@@ -261,6 +261,30 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         RangeBp+=Ref.Effect.RatioBp;
         ControlBp+=Ref.Effect.CostRatioBp;
     }
+    // The generic passives (body cards) read this learned release's composed delivery and effects, never its ability id:
+    // delivery_amp on the skills of its delivery, effect_amp on every learned skill, short_hp_cost on every learned
+    // release's payment. Copies and cards add their deltas into one multiplier per term (every term at most doubles per copy).
+    FLDSkillPassiveTerms Passives;
+    if (Source.Kind==ELDCombatSourceKind::Learned)
+    {
+        TArray<FLDPassiveEffectRef> DeliveryAmps, EffectAmps, Shortfalls;
+        if (!CollectCardEffects(Projection,ELDDemoEffectOp::DeliveryAmp,Content,DeliveryAmps,Error)
+            || !CollectCardEffects(Projection,ELDDemoEffectOp::EffectAmp,Content,EffectAmps,Error)
+            || !CollectCardEffects(Projection,ELDDemoEffectOp::ShortHpCost,Content,Shortfalls,Error))
+        { return false; }
+        for (const TArray<FLDPassiveEffectRef>* Refs : {&DeliveryAmps,&EffectAmps})
+        {
+            for (const FLDPassiveEffectRef& Ref : *Refs)
+            {
+                if (Ref.TargetKind==ELDCardTargetKind::Body) { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
+            }
+        }
+        AreaDeltaBp+=Passives.AreaBp;
+        for (const FLDPassiveEffectRef& Ref : Shortfalls)
+        {
+            if (Ref.TargetKind==ELDCardTargetKind::Body) { Terms.ShortHPCostBpPerMomentum+=Ref.Effect.RatioBp; }
+        }
+    }
     if (AreaDeltaBp>0)
     {
         const int64 AreaBp=10000+AreaDeltaBp;
@@ -295,6 +319,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             else if (int64* Composed=Effect.ComposedControlMs()) { *Composed=Share(*Composed,10000+ControlBp); }
         }
     }
+    LDSkillCraft::ApplyPassives(Passives,Terms.Target,Values,Terms.PullTerms);
     if (Source.Kind==ELDCombatSourceKind::Innate && !Rams.IsEmpty())
     {
         int64 RamBp=0;
@@ -1040,7 +1065,7 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
     {
         for (const FLDPassiveEffectRef& Granted : Grants)
         {
-            if (GrantMomentum(Holder,Granted.Effect.LimitP2,ELDMomentumBook::Skill)>0) { LedgerCardTriggered(Holder,Granted.Key); }
+            if (GrantCastRefund(Holder,Hit.CastLedger.Get(),Granted.Effect.LimitP2,ELDMomentumBook::Skill)>0) { LedgerCardTriggered(Holder,Granted.Key); }
         }
     }
     // K14: the host's hit spends a share of the holder's shield as damage of its own type (copies add their share).
@@ -1196,6 +1221,21 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
             if (!HealError.IsEmpty()) { Error=MoveTemp(HealError); return false; }
         }
     }
+    // crit_heal: a critical hit's damage heals its source (copies add their share). A primary event of the hit itself; the
+    // heal is no hit, so it never crits or heals again. Riders, ticks and damage over time do not count.
+    if (Hit.bCritical && !Hit.bRider && !Hit.bPeriodic && !Hit.bBurnTick && Damage.HPLostP2>0)
+    {
+        TArray<FLDPassiveEffectRef> CritHeals;
+        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::CritHeal,CritHeals,Error)) { return false; }
+        int64 CritBp=0;
+        for (const FLDPassiveEffectRef& Ref : CritHeals) { CritBp+=Ref.Effect.RatioBp; }
+        if (CritBp>0)
+        {
+            FString HealError;
+            if (HealBody(*Source,Share(Damage.HPLostP2,CritBp),Hit.Source,nullptr,FGuid(),&HealError)) { LedgerCardTriggered(*Source,CritHeals[0].Key); }
+            if (!HealError.IsEmpty()) { Error=MoveTemp(HealError); return false; }
+        }
+    }
     // Skill-hit triggers of a native hit: the host's cards and Y16.
     const auto SkillHit=[&](const FLDCombatSourceRef& Host)
     {
@@ -1209,7 +1249,8 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         {
             if (Ref.Effect.BaseP2<=0) { continue; }
             const int64 Steps=FMath::Max<int64>(Source->AttributeProjection.Final.CooldownHasteP2,0)/Ref.Effect.BaseP2;
-            if (Steps>0 && GrantMomentum(*Source,Steps*Ref.Effect.LimitP2,ELDMomentumBook::Skill)>0) { LedgerCardTriggered(*Source,Ref.Key); }
+            if (Steps>0 && GrantCastRefund(*Source,Hit.CastLedger.Get(),Steps*Ref.Effect.LimitP2,ELDMomentumBook::Skill)>0)
+            { LedgerCardTriggered(*Source,Ref.Key); }
         }
         return true;
     };
@@ -1474,7 +1515,7 @@ bool ALDCombatDirector::OnCardReaction(const FLDCombatReactionFact& Fact, int64 
     { return false; }
     for (const FLDPassiveEffectRef& Ref : Refunds)
     {
-        if (GrantMomentum(*Trigger,Ref.Effect.LimitP2,ELDMomentumBook::Reaction)>0) { LedgerCardTriggered(*Trigger,Ref.Key); }
+        if (GrantCastRefund(*Trigger,Fact.CastLedger.Get(),Ref.Effect.LimitP2,ELDMomentumBook::Reaction)>0) { LedgerCardTriggered(*Trigger,Ref.Key); }
     }
     // K25: the host skill that triggered it cuts its own remaining cooldown (once per paid release and copy).
     if (!(Fact.CastLedger && Fact.CastLedger->bAutoRecast)

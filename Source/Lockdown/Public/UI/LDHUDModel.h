@@ -634,11 +634,15 @@ namespace LDHUD
         };
         TArray<FStatusChip> StatusChips;
         // A visible contender's Q/W/E actives (#112 §10, #198 single level): key, display name and icon; never cooldowns.
+        // A visible contender's Q/W/E: its delivery (name and icon) and the elements its build cards bring, never the cards.
+        // Element: the main one (ELDDemoElement; 0 = none) for the badge; Elements names every one for the tooltip.
         struct FActiveChip
         {
             FString Key;
             FString Name;
             FString IconId;
+            uint8 Element=0;
+            FString Elements;
             bool bEmpty=true;
         };
         bool bActives=false;
@@ -780,12 +784,11 @@ namespace LDHUD
         // The stage is a rest (open or locked): the panel shows the rest services, enabled or with their reasons.
         bool bInRest=false;
         // On the field, resting in a dorm out of combat: a blueprint may replace a learned skill here.
-        bool bDormSwap=false;
         // Installing, moving and uninstalling a card, as growth gates them (LDProgression::InstallGate).
         bool bCanInstall=false;
         FString InstallBlocked;
     };
-    LOCKDOWN_API FBuildGateView BuildGate(LDProgression::EMatchStage Stage,ELDLifePhase LifePhase,bool bDormRested=false);
+    LOCKDOWN_API FBuildGateView BuildGate(LDProgression::EMatchStage Stage,ELDLifePhase LifePhase);
     // The player-facing why of a refused or stored build step.
     LOCKDOWN_API FString BuildBlockedText(ELDGrowthReason Reason);
     // The result line of an applied build receipt: 已学到 Q：名称, 已存为图纸：名称（原因）, the points added and left, a rest
@@ -1020,9 +1023,24 @@ namespace LDHUD
     // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
     // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
     // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.
-    // The one place a crafted skill is named, so a later named-recipe table overrides it here.
+    // A named recipe the cards complete (LDSkillCraft::MatchRecipe) names it instead. The one place a crafted skill is named.
     LOCKDOWN_API FString CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
         TConstArrayView<FName> Cards);
+    // The own cast's public look (LDCastLook::Compose) from the own build, as Combat publishes it to observers; empty for a
+    // skill that is no crafted skill or whose terms do not compose.
+    // A Q/W/E skill's icon composed from existing icons: the base (a named recipe's, else the delivery's or a fixed skill's
+    // own), the main build card's emblem on its corner (with its name's first character for a pending picture) and its main
+    // element's badge (ELDDemoElement; 0 = none). Pending art shows each part's stand-in (LDUIIcons::IsPendingArt).
+    struct FComposedIcon
+    {
+        FString BaseIconId;
+        FString EmblemIconId;
+        FString EmblemGlyph;
+        uint8 Element=0;
+    };
+    LOCKDOWN_API FComposedIcon ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId,
+        ELDSkillBranch Branch);
+    LOCKDOWN_API FLDObservedCastView OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId);
     // Card preview: what one build card (an offer's or a library copy) would do on each learned Q/W/E slot, before the player
     // tries. A slot that cannot take it says why, checked in this order: an empty slot, a fixed skill, a delivery that cannot
     // carry its payload, growth's other target rules, a momentum cost past the bar, a full workshop. One that can lists the

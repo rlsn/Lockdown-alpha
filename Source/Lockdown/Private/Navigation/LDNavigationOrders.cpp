@@ -1,4 +1,5 @@
 #include "Navigation/LDNavigationComponent.h"
+#include "World/LDBreakableProp.h"
 #include "Core/LDLog.h"
 #include "Navigation/LDOrderRules.h"
 #include "Navigation/LDPathSteering.h"
@@ -1220,6 +1221,37 @@ bool ULDNavigationComponent::AdmitOrder(ALDGameMode& Mode, ALDCharacter& Body, c
         }
         else { Order.Goal=Request.GroundCm; }
     }
+    else if (Request.Kind==ELDSpatialOrderKind::AttackProp)
+    {
+        ALDBreakableProp* Prop = ALDBreakableProp::FindAt(*GetWorld(), Request.GroundCm);
+        const FVector Foot=ALDCombatDirector::FootOf(Body);
+        const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
+        if (!Prop || !Registry || !Mode.Vision)
+        { Failure=ELDOrderFailure::TargetUnavailable; return false; }
+        const FVector Near=Prop->NearestSide(Foot);
+        const FVector ApproachSide=(Foot-Near).GetSafeNormal2D();
+        const FVector Outside=Near+ApproachSide*8.;
+        if (Mode.Vision->TraceSight(Foot,Outside,Registry->Revision())!=ELDSightResult::Visible || !Prop->HasClearAttack(Foot))
+        { Failure=ELDOrderFailure::TargetUnavailable; return false; }
+        FLDCombatBodyRead Read;
+        if (!Mode.Combat || !Mode.Combat->ReadCombatBody(Order.Body,Read))
+        { Failure=ELDOrderFailure::TargetUnavailable; return false; }
+        Order.Prop=Prop;
+        Order.PropSerial=Prop->BreakSerial();
+        Order.Destination=Prop->AttackPoint();
+        Order.TargetFoot=Near;
+        Order.RangeCm=Read.AttackRangeCm;
+        Order.Acceptance=float(LDPathSteering::WaypointToleranceCm);
+        Order.Goal=Foot;
+        Order.bEngaged=FVector::Dist2D(Foot,Near)<=Order.RangeCm;
+        if (!Order.bEngaged)
+        {
+            Order.Surface=GroundSurfaceHint();
+            const FVector WalkTo=Near+ApproachSide*(Body.GetCapsuleComponent()->GetScaledCapsuleRadius()+32.);
+            if (!Plan(WalkTo,Order.Surface,LDPathSteering::EGoal::Body,Order.Points,Order.Goal,WorldFailure,Detail))
+            { Failure=LDNavOrdersDetail::FromWorld(WorldFailure); return false; }
+        }
+    }
     else if (Request.Kind==ELDSpatialOrderKind::AttackUnit || Request.Kind==ELDSpatialOrderKind::CastUnit)
     {
         auto* PC=Controller();
@@ -1287,6 +1319,44 @@ bool ULDNavigationComponent::AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body
     const ELDSpatialOrderKind Kind=ActiveOrder->Request.Kind;
     if (Kind==ELDSpatialOrderKind::MoveGround) { return true; }
     if (Kind==ELDSpatialOrderKind::CastPoint) { return AdvanceCastPoint(Mode,Body,Permit,Error); }
+    if (Kind==ELDSpatialOrderKind::AttackProp)
+    {
+        auto& Order=ActiveOrder.GetValue();
+        auto* Prop=Order.Prop.Get();
+        if (!Prop || Prop->IsBroken() || Prop->BreakSerial()!=Order.PropSerial)
+        { EndActive(ELDOrderStatus::Completed,ELDOrderFailure::None,true); return true; }
+        const FVector Foot=ALDCombatDirector::FootOf(Body);
+        FLDCombatBodyRead Read;
+        if (!Mode.Combat || !Mode.Combat->ReadCombatBody(Order.Body,Read))
+        { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NotOwner,true); return true; }
+        Order.bEngaged=FVector::Dist2D(Foot,Prop->NearestSide(Foot))<=Read.AttackRangeCm;
+        if (!Order.bEngaged)
+        {
+            if (LDPathSteering::AtGoal(Body,Order.Goal,Order.Acceptance))
+            { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NoCompletePath,true); }
+            return true;
+        }
+        if (!Prop->HasClearAttack(Foot))
+        { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::TargetUnavailable,true); return true; }
+        if (Read.bBasicAttackReady)
+        {
+            FLDCombatCaller Caller;
+            FString Detail;
+            if (!PC || !Mode.Combat->ResolveControllerCaller(*PC,Caller,Detail) || Caller.EntityId!=Order.Body.Victim.EntityId)
+            { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NotOwner,true); return true; }
+            if (Order.AttackCycle==MAX_uint64)
+            { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::SequenceExhausted,true); return true; }
+            FLDCombatRequestKey Key;
+            Key.Origin=ELDCombatRequestOrigin::Nav;
+            Key.Generation=Order.Match.Generation;
+            Key.Entity=Caller.EntityId;
+            Key.Life=Order.Body.Victim.Life;
+            Key.Move=Order.Request.Identity;
+            Key.AttackCycle=++Order.AttackCycle;
+            Mode.Combat->StartNavAttack(Caller,Key,{},FGuid(),0,Permit,Prop);
+        }
+        return true;
+    }
     if (!Mode.Vision || !Mode.Combat) { Error=TEXT("Attack orders require the current Vision and Combat owners."); return false; }
     if (ActiveOrder->bPinned)
     {

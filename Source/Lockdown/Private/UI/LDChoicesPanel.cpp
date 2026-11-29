@@ -97,14 +97,14 @@ void ULDChoicesPanel::TrackOffer(int32 Index)
     if(!bSkip){OfferTicket.Option=Latest.ActiveOffer.Options[Index];}
 }
 void ULDChoicesPanel::Present(const FLDProgressionView& View,uint32 Match,uint32 Life,ELDLifePhase LifePhase,LDProgression::EMatchStage Stage,
-    const FLDDemoContentDefinitions* Content,const LDHUD::FSlotKeys& Keys,bool bDormRested)
+    const FLDDemoContentDefinitions* Content,const LDHUD::FSlotKeys& Keys)
 {
     if(OfferTicket.Match!=0&&(OfferTicket.Match!=Match||OfferTicket.Life!=Life)){OfferTicket=LDHUD::FOfferMotionTicket();}
     if(ConfirmedOffer.IsValid()&&(ConfirmedMatch!=Match||ConfirmedLife!=Life))
     {ConfirmedOffer.Invalidate();ConfirmedMatch=ConfirmedLife=0;}
     SlotKeys=Keys;
     Latest=View;LatestMatch=Match;LatestLife=Life;LatestStage=Stage;LatestContent=Content;
-    Gate=Usable()?LDHUD::BuildGate(Stage,LifePhase,bDormRested):LDHUD::FBuildGateView();
+    Gate=Usable()?LDHUD::BuildGate(Stage,LifePhase):LDHUD::FBuildGateView();
     Refresh();
 }
 void ULDChoicesPanel::Refresh()
@@ -396,16 +396,6 @@ bool ULDChoicesPanel::BuyShopSkillPoint()
     if(Shop.SkillPointsBought>=Shop.SkillPointsMax){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::BuildCardLimit));return false;}
     if(Latest.UnspentPoints<Shop.SkillPointPrice){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NotEnoughPoints));return false;}
     Command.Slot=FLDBuildCommand::ShopSkillPointSlot;
-    return Send(Command);
-}
-bool ULDChoicesPanel::BuyShopMedal()
-{
-    FLDBuildCommand Command;
-    if(!ShopCommand(ELDBuildCommandKind::ShopBuy,Command)){return false;}
-    const FLDShopView& Shop=Latest.Shop;
-    if(Shop.MedalsBought>=Shop.MedalsMax){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::MedalLimit));return false;}
-    if(Latest.UnspentPoints<Shop.MedalPrice){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NotEnoughPoints));return false;}
-    Command.Slot=FLDBuildCommand::ShopMedalSlot;
     return Send(Command);
 }
 bool ULDChoicesPanel::RefreshShopShelf()

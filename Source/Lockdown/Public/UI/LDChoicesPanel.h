@@ -28,7 +28,7 @@ public:
     // LDProgression::StageForPublic) and the life phase judge what the server would refuse. Keys: the key the HUD shows for
     // each Q/W/E slot; every line that names a slot uses it.
     void Present(const FLDProgressionView& View,uint32 Match,uint32 Life,ELDLifePhase LifePhase,LDProgression::EMatchStage Stage,
-        const FLDDemoContentDefinitions* Content,const LDHUD::FSlotKeys& Keys,bool bDormRested);
+        const FLDDemoContentDefinitions* Content,const LDHUD::FSlotKeys& Keys);
     void HandleSubmit(const FLDSubmitResult& Result);
     void HandleReceipt(const FLDBuildReceiptQueryResult& Result);
     // In a rest's build window the open ring offers the rest rebuilds (respec, replace, forget); the owning authority still
@@ -74,7 +74,6 @@ public:
     // at once, paid in unspent stat points. Each refuses locally with the reason it toasts.
     bool BuyShopSlot(int32 Index);
     bool BuyShopSkillPoint();
-    bool BuyShopMedal();
     bool RefreshShopShelf();
     // The confirm line is a child confirmation for Back routing; it captures no input, so play goes on meanwhile.
     virtual bool HasChildConfirmation() const override {return RestConfirm.Kind!=ELDBuildCommandKind::None;}

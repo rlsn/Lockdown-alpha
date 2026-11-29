@@ -35,7 +35,7 @@ bool ALDGameMode::AdvanceAirdrop(const FLDGameplayWritePermit& Permit, FString& 
     Error.Reset();
     if (Airdrop.Advance(NowMs, [&](uint64 Serial, const LDAirdrop::FPoint* Previous, LDAirdrop::FPoint& Out)
     {
-        return LDAirdrop::SampleFieldPoint(*Registry, *DemoContent, DormZones, Airdrop.Schedule, Serial, Previous, Out, Error);
+        return LDAirdrop::SampleFieldPoint(*Registry, *DemoContent, Airdrop.Schedule, Serial, Previous, Out, Error);
     }))
     {
         bPublicMatchDirty = true;
@@ -94,7 +94,7 @@ bool ALDGameMode::ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Er
         return false;
     }
     // The claim may also drop an element medal (MEDAL.EventChance).
-    if (!Development || !Development->RollMedal(Claimer, Parameters.Medal.EventChanceBp, 0x41495200ull + Airdrop.Serial, TEXT("airdrop"),
+    if (!Development || !Development->RollElementDrop(Claimer, Parameters.Medal.EventChanceBp, 0x41495200ull + Airdrop.Serial, TEXT("airdrop"),
         Permit, Error)) { if (Error.IsEmpty()) { Error = TEXT("An airdrop medal drop needs the development domain."); } return false; }
     bPublicMatchDirty = true;
     UE_LOG(LogLDWorld, Display, TEXT("LD_AIRDROP_CLAIM serial=%llu point=%s contender=%s xp=%lld build=%u hp=%s->%s momentum=%s->%s move_speed_until_ms=%lld field_t_ms=%lld"),

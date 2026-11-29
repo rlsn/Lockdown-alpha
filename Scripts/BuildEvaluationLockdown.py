@@ -6,18 +6,17 @@ facts. It reads the authority LD_* lines the Host log contract already defines; 
 cards or decides an outcome itself. A definition that is not in the runtime catalog has no native handler and is
 unsupported.
 
-#198 growth: a plan fixes the active choice of each active opportunity (the opening one and one per level of
-progression.active_offer_levels reached). Without a build list the production AI rule (LDOpponentPolicy::DecideFollowUpBuild)
-does every other build command. Workshop (review §4, spec §19): a side's build list owns every build command except the
-active choices: the native evaluation policy sends exactly its steps, in order, through the players' build commands when
-growth's gate admits them, and the production rule never builds for that side. Supported steps: exact points per stat, a card
-install on a named place (a learned skill, the innate D or the body, which carries the basic attack; Y25 with its element; an
-element medal on the body or a learned skill), an uninstall, a
-respec, a blueprint learn and an active replacement. Cards are mechanics. A planned side skips every card offer (spec §6.4);
+Modular skill crafting: the Q/W/E skills are crafted delivery rows (craft_<slot>_<delivery>). Every empty unlocked slot
+takes the production delivery (LDOpponentPolicy::SelectDelivery); without a build list the production AI rule
+(LDOpponentPolicy::DecideFollowUpBuild) does every build command. Workshop (review §4, spec §19): a side's build list owns
+every other build command: the native evaluation policy sends exactly its steps, in order, through the players' build
+commands when growth's gate admits them, and the production rule never builds for that side. Supported steps: a delivery
+change of a slot, exact points per stat, a card install on a named place (a delivery a deliver step placed, the innate D or
+the body, which carries the basic attack; Y25 with its element), an uninstall and a respec. Cards are mechanics. A planned side skips every card offer (spec §6.4);
 its cards are the level cards of its plan, one per level its supply crosses, received on the field with the supply. A step
 the seeded Case cannot carry out ends Invalid (PlanNotReached), never forced. Every step's commit is verified against the
-authority LD_BUILD or LD_CARD record and the terminal cards. NPC purchases, forgetting, card offer picks and a replacement
-inside an active choice are not plannable and are refused as UnsupportedDecision with their reason.
+authority LD_BUILD or LD_CARD record and the terminal cards. NPC purchases, forgetting and card offer picks are not plannable
+and are refused as UnsupportedDecision with their reason.
 """
 
 import hashlib
@@ -27,7 +26,7 @@ import re
 from pathlib import Path
 
 ADAPTER_ID = "lockdown-demo"
-ADAPTER_VERSION = 24
+ADAPTER_VERSION = 25
 # LDBuildEvaluation::MaxCases and MaxBuildSteps of the native driver (LDBuildEvaluationProbe.h); a larger plan is refused
 # before any run.
 NATIVE_MAX_CASES = 500
@@ -35,11 +34,11 @@ NATIVE_MAX_BUILD_STEPS = 32
 NATIVE_INPUT_SCHEMA = "lockdown.build_evaluation.native_input"
 NATIVE_RESULT_SCHEMA = "lockdown.build_evaluation.native_result"
 NATIVE_RUN_SCHEMA = "lockdown.build_evaluation.native_run"
-NATIVE_INPUT_SCHEMA_VERSION = 6
-NATIVE_RESULT_SCHEMA_VERSION = 7
+NATIVE_INPUT_SCHEMA_VERSION = 7
+NATIVE_RESULT_SCHEMA_VERSION = 8
 SEED_DERIVATION = 1
 CAST_LAG_MS = 50
-# Sample validity, not a balance target: a duelist that holds a learned active and casts none over this much engagement
+# Sample validity, not a balance target: a duelist that holds a skill and casts none over this much engagement
 # (every active is ready at the field entry) did not exercise its build, so the Case is Invalid (NeverCast).
 NEVER_CAST_GRACE_MS = 5000
 # Stances that walk into the rival: a timeout with no hit between two of them is an approach failure (NoEngagement); a
@@ -48,47 +47,44 @@ ENGAGING_STANCES = ("pursue", "burst")
 ROLES = ("subject", "opponent")
 PUBLIC_PLACE_KINDS = ("Spawn", "Camp", "Capture", "Dorm", "Airdrop")
 CATALOG_EVIDENCE = "in the runtime catalog the native importer accepted (it refuses any definition without a handler)"
-CANONICAL_TAGS = ("LD_EVAL_OPENING_PRESET", "LD_EVAL_CARD_PRESET", "LD_EVAL_FIELD_SPAWN", "LD_OFFER", "LD_CHOICE",
-                  "LD_BUILD", "LD_CARD", "LD_REWARD", "LD_LEVEL_UP", "LD_HIT", "LD_DEATH_RECEIPT", "LD_CAST")
+CANONICAL_TAGS = ("LD_EVAL_CARD_PRESET", "LD_EVAL_FIELD_SPAWN", "LD_BUILD", "LD_CARD", "LD_REWARD", "LD_LEVEL_UP",
+                  "LD_HIT", "LD_DEATH_RECEIPT", "LD_CAST")
 # Growth commands that mutate only their own contender's record, with any draw seeded by (match, contender, request)
 # (LDDevelopmentDirector.cpp ApplyBuild, DrawHead's OfferSeed(match, contender, ordinal)); two AI controllers'
 # commands in one tick follow engine actor-tick order.
-INDEPENDENT_PREPARATION_TAGS = ("LD_OFFER", "LD_CHOICE", "LD_BUILD", "LD_CARD")
+INDEPENDENT_PREPARATION_TAGS = ("LD_BUILD", "LD_CARD")
 FIELD = re.compile(r'(\w+)=("(?:[^"\\]|\\.)*"|\S*)')
 GUID = re.compile(r"\b[0-9A-F]{32}\b")
 DEFINITION = re.compile(r"^[a-z][a-z0-9_]*$")
 P2 = re.compile(r"^-?\d+\.\d{2}$")
 SLOTS = ("Q", "W", "E")
-# Build windows of duel_site: the opening rest R0 (after the opening choice, before the field supply) and the field (once
-# the supply's level and every planned choice are reached).
+# Build windows of duel_site: the opening rest R0 (once every unlocked slot holds a delivery, before the field supply) and
+# the field (once the supply's level is reached and every unlocked slot holds a delivery).
 WINDOWS = ("opening_rest", "field")
 # Y25's element choices and their authority log names (LDLog::EnumName of ELDDemoElement).
 ELEMENTS = {"fire": "Fire", "water": "Water", "electric": "Electric"}
-# A card's place by its form (ELDCardTargetKind log names); a skill card names its learned skill instead.
+# A card's place by its form (ELDCardTargetKind log names); a build or skill card names its crafted skill instead.
 CARD_PLACES = {"dash": "Dash", "body": "Body"}
-FORM_PLACE = {"dash": "dash", "body": "body", "skill": None, "medal": None}
+FORM_PLACE = {"dash": "dash", "body": "body", "skill": None, "build": None}
 # Planned build steps: their capability decision, the authority kind (ELDBuildCommandKind) and their fields. Card steps are
 # logged as LD_CARD, the others as LD_BUILD.
 STEPS = {
     "allocate_points": ("allocate_points", "AllocatePoints", ("points",)),
     "install": ("install_card", "InstallCard", ("card", "target", "element")),
     "uninstall": ("uninstall_card", "UninstallCard", ("card",)),
-    "learn": ("learn_blueprint", "LearnBlueprint", ("blueprint", "slot")),
-    "replace": ("replace_active", "ReplaceActive", ("blueprint", "slot")),
+    "deliver": ("set_delivery", "SetDelivery", ("delivery", "slot")),
     "respec": ("respec_points", "Respec", ()),
 }
 CARD_STEPS = ("install", "uninstall")
 REQUIRED_FIELDS = {"install": ("card", "target"), "uninstall": ("card",), "allocate_points": ("points",),
-                   "learn": ("blueprint", "slot"), "replace": ("blueprint", "slot")}
+                   "deliver": ("delivery", "slot")}
 # Spec §5: these never open on the field.
-REST_ONLY = ("replace", "respec")
+REST_ONLY = ("respec",)
 # Decisions a plan may name that the current runtime does not carry out as planned, with the reason; the plan is refused
-# as UnsupportedDecision. Build steps by their step name; "replace" inside an active choice rule.
+# as UnsupportedDecision. Build steps by their step name.
 UNPLANNABLE = {
-    "forget": ("forget_active", "the AI has no forget command; a replacement forgets the replaced active"),
+    "forget": ("forget_active", "a crafted slot is never emptied; a deliver step changes its delivery"),
     "pick_card": ("pick_card", "a planned side skips every card offer (the draw is random); its cards are its level_cards"),
-    "replace": ("replace_at_choice", "an active choice learns into an empty slot or keeps a blueprint; a replacement is "
-                "its own rest-window build step (replace)"),
 }
 UNPLANNABLE_STEPS = ("forget", "pick_card")
 
@@ -167,7 +163,8 @@ def describe(project_root):
     world = json.loads(world_path.read_text(encoding="utf-8"))
     mechanics = {}
     for ability in content["abilities"]:
-        mechanics[ability["id"]] = {"status": "Supported", "kind": "active", "opening": bool(ability.get("opening")),
+        mechanics[ability["id"]] = {"status": "Supported", "kind": "delivery",
+                                    "slot": ability["id"].split("_")[1].upper(),
                                     "target_mode": ability["target"]["mode"],
                                     "effect_ops": sorted({effect["op"] for effect in ability.get("effects", [])}),
                                     "evidence": CATALOG_EVIDENCE}
@@ -192,33 +189,25 @@ def describe(project_root):
                     "cards": len(content["cards"])},
         "mechanics": mechanics,
         "decisions": {
-            "ai_select": {"description": "the production active preference (LDOpponentPolicy::SelectActive)"},
-            "option_index": {"description": "the option at index 0..2 of the actual active offer; refused when it has fewer"},
-            "definition": {"description": "the actual active offer's option of one active; refused when not offered"},
-            "preset_offer": {"description": "a diagnostic opening offer or a later one-to-three-active offer prepared by DevQueueOffer",
-                             "sample_classes": ["diagnostic"]},
+            "set_delivery": {"description": "build step deliver: a crafted delivery row of that slot replaces the slot's "
+                                            "delivery (the production delivery is placed in every empty unlocked slot first); "
+                                            "its build cards that the new delivery cannot carry go back to the library"},
             "empower_host": {"description": "auto-empower only: the side's host (Basic, Q, W, E or D) submitted through the "
                                             "authority's host command when the match starts, instead of the AI's own pick or "
                                             "the scenario-wide empower_host"},
             "breakout_preset": {"description": "a DEV breakout sample (LDBreakoutPresets) applied at the field entry instead of "
-                                               "the side's XP supply: its max-level skills, branches, cards and points",
+                                               "the side's XP supply: its max-level cards and points",
                                 "sample_classes": ["diagnostic"]},
             "preset_level_cards": {"description": "the card each card-offer level (2..level, every CARDS.OfferEveryLevels) of the supply gives instead of its offer "
                                                   "(a planned side skips every card offer)", "sample_classes": ["diagnostic"]},
             "allocate_points": {"description": "build step allocate_points: exact points per stat id in one command; a planned "
                                                "build spends every point its supply earns, or none when the side sets "
                                                "keep_points_unspent"},
-            "install_card": {"description": "build step install: a stored copy of a level card onto its place (a learned "
-                                            "skill, the innate D or the body; Y25 with its element; a medal on the body "
-                                            "or a learned skill, outside the workshop capacity), within the workshop "
-                                            "capacity of the supply's level"},
+            "install_card": {"description": "build step install: a stored copy of a level card onto its place (a crafted "
+                                            "skill an earlier deliver step placed, the innate D or the body; Y25 with its "
+                                            "element), within the workshop capacity of the supply's level"},
             "uninstall_card": {"description": "build step uninstall: an installed copy back to the library (any window)"},
             "respec_points": {"description": "build step respec, rest window only: every allocated point back"},
-            "learn_blueprint": {"description": "build step learn: a pending blueprint into a named empty slot (duel_site "
-                                               "never leaves a blueprint pending, so its plans are refused there)"},
-            "replace_active": {"description": "build step replace, rest window only: a pending blueprint into an occupied "
-                                              "slot, the old active forgotten and its cards back in the library "
-                                              "(duel_site's only rest holds one active, so its plans are refused there)"},
         },
         "scenarios": {
             "duel_site": {
@@ -234,7 +223,7 @@ def describe(project_root):
                                "empower": [False, True], "empower_host": list(EMPOWER_HOSTS),
                                "host_switches": HOST_SWITCH.pattern,
                                "xp_to_next": progression["xp_to_next"],
-                               "active_offer_levels": progression["active_offer_levels"],
+                               "slot_unlock_levels": progression["slot_levels"],
                                "card_capacity_base": int(content["parameters"]["CARDS.CapacityBase"]),
                                "card_levels_per_slot": int(content["parameters"]["CARDS.LevelsPerSlot"]),
                                "card_offer_every_levels": int(content["parameters"]["CARDS.OfferEveryLevels"]),
@@ -243,7 +232,7 @@ def describe(project_root):
                                "stat_design_order": [stat["id"] for stat in
                                                      sorted(content["stats"], key=lambda row: row["native_id"])]},
                 "description": ("A Listen Host of L_Demo runs one ordinary match per Case: the Host only orchestrates; two AI "
-                                "contenders choose their active offers along their plans from a T=0 XP supply, build by their "
+                                "contenders place their deliveries from a T=0 XP supply, build by their "
                                 "planned build steps (or, without them, by the production AI rule), walk to a public place and "
                                 "fight each other with the production engagement until a death or the duel timeout. With "
                                 "clear_camps every camp group leaves the field once the initial camps stand and stays away "
@@ -253,7 +242,7 @@ def describe(project_root):
         "metrics": METRICS,
         "limits": {"max_cases_per_run": NATIVE_MAX_CASES},
         "random_streams": {
-            "seeded": ["growth offers (MatchSecret)", "critical rolls", "spawn anchors and AI opening timing",
+            "seeded": ["card offers (MatchSecret)", "critical rolls", "spawn anchors and AI opening timing",
                        "airdrop points", "AI contender and session identities"],
             "unseeded": ["leader notice circle (ledger identity)", "camp member and effect identities (not ordering inputs)"],
         },
@@ -262,34 +251,12 @@ def describe(project_root):
 
 # ---------------------------------------------------------------- plans
 
-def _rule(rule, where):
-    if rule == "ai_select":
-        return {"rule": "ai_select"}
-    if not isinstance(rule, dict) or rule.get("rule") not in ("ai_select", "option_index", "definition"):
-        raise ValueError(f"{where}: ai_select, or an object with rule option_index or definition")
-    unknown = set(rule) - {"rule", "index", "definition", "replace"}
-    if unknown:
-        raise ValueError(f"{where}: unknown fields {sorted(unknown)}")
-    if rule["rule"] == "ai_select":
-        if set(rule) - {"rule", "replace"}:
-            raise ValueError(f"{where}: ai_select takes nothing else")
-        return dict(rule)
-    if rule["rule"] == "option_index":
-        index = rule.get("index")
-        if isinstance(index, bool) or not isinstance(index, int) or index not in (0, 1, 2) or "definition" in rule:
-            raise ValueError(f"{where}: option_index takes integer index 0..2")
-    if rule["rule"] == "definition" and (not isinstance(rule.get("definition"), str) or "index" in rule):
-        raise ValueError(f"{where}: definition takes a definition id")
-    return dict(rule)
-
-
 def _side_plan(plan, role):
     side = plan.get(role)
-    if (not isinstance(side, dict) or "choices" not in side
-            or set(side) - {"choices", "opening_preset", "presets", "level_cards", "build", "stance", "keep_points_unspent",
-                            "breakout_preset", "empower_host"}):
-        raise ValueError(f"plan.{role}: an object with choices (and optional opening_preset, presets, level_cards, build, "
-                         "stance, keep_points_unspent, breakout_preset and empower_host)")
+    if (not isinstance(side, dict)
+            or set(side) - {"level_cards", "build", "stance", "keep_points_unspent", "breakout_preset", "empower_host"}):
+        raise ValueError(f"plan.{role}: an object with optional level_cards, build, stance, keep_points_unspent, "
+                         "breakout_preset and empower_host")
     if "empower_host" in side and side["empower_host"] not in EMPOWER_HOSTS:
         raise ValueError(f"plan.{role}.empower_host: one of {', '.join(EMPOWER_HOSTS)}")
     preset = side.get("breakout_preset")
@@ -297,26 +264,8 @@ def _side_plan(plan, role):
         raise ValueError(f"plan.{role}.breakout_preset: a DEV breakout sample id (breakout_*)")
     if not isinstance(side.get("keep_points_unspent", False), bool):
         raise ValueError(f"plan.{role}.keep_points_unspent: true or false")
-    if not isinstance(side["choices"], list):
-        raise ValueError(f"plan.{role}.choices: a list")
-    choices = [_rule(rule, f"plan.{role}.choices[{index}]") for index, rule in enumerate(side["choices"])]
-    _opening_preset(plan, role)
     _level_cards(plan, role)
     _stance(plan, role)
-    presets = side.get("presets", [])
-    if not isinstance(presets, list) or any(not isinstance(row, list) or not 1 <= len(row) <= 3
-                                            or any(not isinstance(card, str) for card in row) or len(set(row)) != len(row)
-                                            for row in presets):
-        raise ValueError(f"plan.{role}.presets: lists of one to three distinct active ids")
-    return choices, presets
-
-
-def _opening_preset(plan, role):
-    cards = plan[role].get("opening_preset", [])
-    if (not isinstance(cards, list) or len(cards) > 3 or any(not isinstance(card, str) for card in cards)
-            or len(set(cards)) != len(cards)):
-        raise ValueError(f"plan.{role}.opening_preset: zero to three distinct active ids")
-    return cards
 
 
 def _level_cards(plan, role):
@@ -418,7 +367,7 @@ def _build_step(step, where):
     if unknown or missing:
         raise ValueError(f"{where}: {kind} takes {['step', 'at', *fields]} (unknown {sorted(unknown)}, missing {missing})")
     out = {"step": kind, "at": step["at"]}
-    for key in ("card", "blueprint"):
+    for key in ("card", "delivery"):
         if key in step:
             out[key] = _definition(step[key], f"{where}.{key}")
     if "slot" in step:
@@ -428,7 +377,7 @@ def _build_step(step, where):
     if "target" in step:
         target = step["target"]
         if not isinstance(target, str) or (target not in CARD_PLACES and not DEFINITION.fullmatch(target)):
-            raise ValueError(f"{where}.target: dash, body or a learned skill's id")
+            raise ValueError(f"{where}.target: dash, body or a crafted skill's id")
         out["target"] = target
     if "element" in step:
         if step["element"] not in ELEMENTS:
@@ -451,18 +400,18 @@ def _side_build(plan, role):
     return [_build_step(step, f"plan.{role}.build[{index}]") for index, step in enumerate(steps)]
 
 
-def _build_needs(role, steps, choices, caps, supply_xp, level_cards, keep_unspent=False):
+def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
     """What a planned build needs, and what duel_site provably cannot give it. Cards come only from the plan's level cards,
-    received on the field with the supply; a named skill is learned only through a definition choice.
+    received on the field with the supply; a skill a card names is one an earlier deliver step placed.
     keep_unspent: the plan leaves every earned point unspent (a bare build), so its point steps must net to zero."""
     params = caps["scenarios"]["duel_site"]["parameters"]
     rows = caps["mechanics"]
     level = level_for({"xp_to_next": params["xp_to_next"]}, supply_xp)
     earned = params["opening_points"] + params["points_per_level"] * (level - 1)
     capacity = card_capacity(params, level)
-    opening = choices[0]["definition"] if choices and choices[0]["rule"] == "definition" else None
-    learned = {"opening_rest": {opening} - {None},
-               "field": {rule["definition"] for rule in choices if rule["rule"] == "definition"}}
+    unlocked = sum(1 for unlock_level in [1, *params["slot_unlock_levels"]] if unlock_level <= level)
+    # The deliveries the plan placed by each step, by slot.
+    placed = {}
     received = {}
     for card in level_cards:
         received[card] = received.get(card, 0) + 1
@@ -484,7 +433,7 @@ def _build_needs(role, steps, choices, caps, supply_xp, level_cards, keep_unspen
             problem("the steps run in order and the opening rest comes before the field")
         field |= at == "field"
         target = step.get("target")
-        names = [step.get("card"), step.get("blueprint"), *step.get("points", {})]
+        names = [step.get("card"), step.get("delivery"), *step.get("points", {})]
         if target and target not in CARD_PLACES:
             names.append(target)
         names = [name for name in names if name]
@@ -515,10 +464,10 @@ def _build_needs(role, steps, choices, caps, supply_xp, level_cards, keep_unspen
                 pass
             elif place and target != place:
                 problem(f"a {row.get('form')} card goes on the {place}")
-            elif not place and (target in CARD_PLACES or rows.get(target, {}).get("kind") != "active"):
-                problem(f"a skill card names a learned skill, not {target}")
-            elif not place and target not in learned[at]:
-                problem(f"cannot prove {target} is learned here: choose it by definition")
+            elif not place and (target in CARD_PLACES or rows.get(target, {}).get("kind") != "delivery"):
+                problem(f"a build card names a crafted skill, not {target}")
+            elif not place and target not in placed.values():
+                problem(f"cannot prove {target} is held here: place it with an earlier deliver step")
             choices_of = row.get("choose_element", [])
             if bool(choices_of) != ("element" in step):
                 problem(f"{card} {'chooses one of ' + str(choices_of) if choices_of else 'takes no element'}")
@@ -547,11 +496,17 @@ def _build_needs(role, steps, choices, caps, supply_xp, level_cards, keep_unspen
             if not allocated:
                 problem("no point is allocated by an earlier step")
             allocated = 0
-        elif kind == "learn":
-            problem("duel_site never leaves a blueprint pending: every planned choice is learned at its choice (in the "
-                    "opening rest, or at the field start inside the build safe window, always with an empty slot)")
-        elif kind == "replace":
-            problem("the opening rest holds the opening active and no pending blueprint, so nothing can replace it")
+        elif kind == "deliver":
+            delivery = rows.get(step["delivery"], {})
+            slot_index = SLOTS.index(step["slot"])
+            if delivery.get("kind") != "delivery" or delivery.get("slot") != step["slot"]:
+                problem(f"{step['delivery']} is not a crafted delivery of slot {step['slot']}")
+            elif slot_index >= (unlocked if at == "field" else 1):
+                problem(f"slot {step['slot']} is not unlocked {'at level ' + str(level) if at == 'field' else 'in the opening rest'}")
+            elif placed.get(step["slot"]) == step["delivery"]:
+                problem(f"slot {step['slot']} already holds {step['delivery']}")
+            else:
+                placed[step["slot"]] = step["delivery"]
     if keep_unspent and not steps:
         problems.append(f"IllegalDecision: plan.{role}.keep_points_unspent needs a planned build; without one the production "
                         "rule allocates every point")
@@ -571,20 +526,15 @@ def requirements(scenario, plan, caps):
     supply = scenario["parameters"]["supply_xp"]
     mechanics, decisions, problems = set(), set(), []
     for role in ROLES:
-        choices, presets = _side_plan(plan, role)
-        opening = _opening_preset(plan, role)
+        _side_plan(plan, role)
         level_cards = _level_cards(plan, role)
         steps = _side_build(plan, role)
-        for index, rule in enumerate(choices):
-            if "replace" in rule:
-                decision, reason = UNPLANNABLE["replace"]
-                problems.append(f"UnsupportedDecision: {decision} (plan.{role}.choices[{index}]): {reason}")
         unplannable = [(index, step["step"]) for index, step in enumerate(steps) if step["step"] in UNPLANNABLE_STEPS]
         for index, kind in unplannable:
             decision, reason = UNPLANNABLE[kind]
             problems.append(f"UnsupportedDecision: {decision} (plan.{role}.build[{index}]): {reason}")
         if not unplannable:
-            needs = _build_needs(role, steps, choices, caps, supply[role], level_cards,
+            needs = _build_needs(role, steps, caps, supply[role], level_cards,
                                  plan[role].get("keep_points_unspent", False))
             mechanics |= needs[0]
             decisions |= needs[1]
@@ -607,66 +557,7 @@ def requirements(scenario, plan, caps):
                 kind = caps["mechanics"].get(card, {}).get("kind")
                 if kind and kind != "card":
                     problems.append(f"IllegalDecision: {card} is a {kind}, not a card")
-        opportunities = _opportunities(caps, supply[role])
-        if len(choices) != opportunities:
-            problems.append(f"IllegalDecision: plan.{role} has {len(choices)} rules but its supply of {supply[role]} XP "
-                            f"gives {opportunities} active opportunities (the opening one included)")
-        for ordinal, rule in enumerate(choices, 1):
-            decisions.add(rule["rule"])
-            if rule["rule"] != "definition":
-                continue
-            mechanics.add(rule["definition"])
-            row = caps["mechanics"].get(rule["definition"], {})
-            if row and row.get("kind") != "active":
-                problems.append(f"IllegalDecision: {rule['definition']} is a {row.get('kind')}, never an offered active")
-            elif row and ordinal == 1 and not row.get("opening"):
-                problems.append(f"IllegalDecision: plan.{role} ordinal 1 can never offer {rule['definition']}"
-                                " (the opening offer draws from the opening pool only)")
-        if opening or presets:
-            decisions.add("preset_offer")
-        if presets:
-            if len(presets) > max(0, opportunities - 1):
-                problems.append(f"IllegalDecision: plan.{role} prepares {len(presets)} offers for {max(0, opportunities - 1)} later opportunities")
-        for card in opening:
-            mechanics.add(card)
-            row = caps["mechanics"].get(card, {})
-            if row and (row.get("kind") != "active" or not row.get("opening")):
-                problems.append(f"IllegalDecision: plan.{role}.opening_preset contains {card}, which is not an opening active")
-        for row in presets:
-            for card in row:
-                mechanics.add(card)
-                kind = caps["mechanics"].get(card, {}).get("kind")
-                if kind and kind != "active":
-                    problems.append(f"IllegalDecision: plan.{role} presets name {kind} {card}; only actives are offered")
-        known_chosen = set()
-        for ordinal, rule in enumerate(choices, 1):
-            offered = opening if ordinal == 1 else presets[ordinal - 2] if ordinal - 2 < len(presets) else []
-            for card in known_chosen.intersection(offered):
-                problems.append(f"IllegalDecision: plan.{role} ordinal {ordinal} offers {card}, already chosen earlier")
-            selected = None
-            if rule["rule"] == "definition":
-                selected = rule["definition"]
-                if offered and selected not in offered:
-                    problems.append(f"IllegalDecision: plan.{role} ordinal {ordinal} preset does not offer {selected}")
-            elif rule["rule"] == "option_index" and offered:
-                if rule["index"] >= len(offered):
-                    problems.append(f"IllegalDecision: plan.{role} ordinal {ordinal} preset has no option {rule['index']}")
-                else:
-                    selected = offered[rule["index"]]
-            elif rule["rule"] == "ai_select" and len(offered) == 1:
-                selected = offered[0]
-            if selected:
-                if selected in known_chosen:
-                    problems.append(f"IllegalDecision: plan.{role} ordinal {ordinal} selects {selected}, already chosen earlier")
-                known_chosen.add(selected)
     return {"mechanics": sorted(mechanics), "decisions": sorted(decisions), "problems": problems}
-
-
-def _opportunities(caps, supply_xp):
-    """Active opportunities a supply gives: the opening one plus one per active_offer_levels entry reached."""
-    params = caps["scenarios"]["duel_site"]["parameters"]
-    level = level_for({"xp_to_next": params["xp_to_next"]}, supply_xp)
-    return 1 + sum(1 for offer_level in params["active_offer_levels"] if offer_level <= level)
 
 
 def scenario_problems(scenario, caps):
@@ -729,9 +620,8 @@ def native_input(run_id, manifest, caps, cases):
         subject_slot = case["side"]
         contenders = []
         for role, slot in (("subject", subject_slot), ("opponent", 1 - subject_slot)):
-            choices, presets = _side_plan(plan, role)
-            row = {"role": role, "slot": slot, "supply_xp": params["supply_xp"][role], "choices": choices,
-                   "opening_preset": _opening_preset(plan, role), "presets": presets,
+            _side_plan(plan, role)
+            row = {"role": role, "slot": slot, "supply_xp": params["supply_xp"][role],
                    "level_cards": _level_cards(plan, role), "build": _side_build(plan, role)}
             stance = _stance(plan, role)
             if stance is not None:
@@ -786,7 +676,7 @@ def _roles(result):
 
 def breakout_roles(plan):
     """The sides whose build is a DEV breakout sample: the sample replaces the whole build at the field entry, so the
-    ordinary supply, choice, build-step and level-card evidence does not apply to them (breakout_problems does)."""
+    ordinary supply, delivery, build-step and level-card evidence does not apply to them (breakout_problems does)."""
     return {role for role in ROLES if plan[role].get("breakout_preset")}
 
 
@@ -821,74 +711,19 @@ def breakout_problems(events, ids, plan, contenders, outcome=None):
     return problems
 
 
-def selection_problems(events, ids, plan, contenders, t_out):
-    """Validate both sides' active offer and committed choice at every planned ordinal, and the terminal build."""
+def delivery_problems(ids, plan, contenders, caps):
+    """Every Q/W/E skill a side ends with is a crafted delivery row of its own slot, and it ends with at least one."""
     problems = []
-    roles = {contender: role for role, contender in ids.items() if role not in breakout_roles(plan)}
-    choices = {role: [] if role in breakout_roles(plan) else _side_plan(plan, role)[0] for role in ROLES}
-    selections = {role: {ordinal: {"offer": None, "choice": None} for ordinal in range(1, len(choices[role]) + 1)}
-                  for role in ROLES}
-    for tag, fields, _ in events:
-        role = roles.get(fields.get("contender"))
-        if not role or tag not in ("LD_OFFER", "LD_CHOICE"):
-            continue
-        raw_ordinal = fields.get("ordinal", "")
-        if not raw_ordinal.isdigit() or int(raw_ordinal) < 1:
-            problems.append(f"TraceIncomplete: {role} has a {tag} without a valid ordinal")
-            continue
-        ordinal = int(raw_ordinal)
-        if ordinal not in selections[role]:
-            if tag == "LD_CHOICE":
-                problems.append(f"TraceIncomplete: {role} committed unplanned ordinal {ordinal}")
-            continue
-        item = selections[role][ordinal]
-        if (not fields.get("t", "").isdigit() or int(fields["t"]) > t_out
-                or not fields.get("level", "").isdigit() or int(fields["level"]) < 1):
-            problems.append(f"TraceIncomplete: {role} ordinal {ordinal} has a missing or post-outcome time or invalid level")
-            continue
-        if tag == "LD_OFFER":
-            cards = fields.get("cards", "").split(",")
-            if not 1 <= len(cards) <= 3 or any(not DEFINITION.fullmatch(card) for card in cards) or len(set(cards)) != len(cards):
-                problems.append(f"TraceIncomplete: {role} ordinal {ordinal} has a malformed offer")
-                continue
-            if item["offer"] is not None or item["choice"] is not None:
-                problems.append(f"TraceIncomplete: {role} ordinal {ordinal} has duplicate or out-of-order offer evidence")
-            else:
-                item["offer"] = cards
-                item["offer_time"] = int(fields["t"])
-                item["offer_level"] = int(fields["level"])
-        else:
-            result, slot, stored = fields.get("result"), fields.get("slot"), fields.get("stored")
-            if (fields.get("kind") != "ActiveChoice" or result not in ("learned", "blueprint") or not fields.get("pending", "").isdigit()
-                    or (result == "learned" and (slot not in SLOTS or stored != "-"))
-                    or (result == "blueprint" and (slot != "-" or not stored))):
-                problems.append(f"TraceIncomplete: {role} ordinal {ordinal} has incomplete choice metadata")
-            if item["offer"] is None or item["choice"] is not None:
-                problems.append(f"TraceIncomplete: {role} ordinal {ordinal} has a duplicate choice or no offer")
-            else:
-                item["choice"] = fields
     for role in ROLES:
-        row = contenders[role]
-        held = {active["id"] for active in row["actives"]} | set(row["blueprints"])
-        for ordinal, item in selections[role].items():
-            offer, chosen = item["offer"], item["choice"]
-            if offer is None or chosen is None:
-                problems.append(f"TraceIncomplete: {role} ordinal {ordinal} lacks an offer or committed choice")
-                continue
-            if (item["offer_time"] > int(chosen["t"]) or item["offer_level"] > int(chosen["level"])
-                    or int(chosen["level"]) > row["level"]):
-                problems.append(f"TraceIncomplete: {role} ordinal {ordinal} has inconsistent offer or choice times or levels")
-            card = chosen.get("card")
-            if card not in offer:
-                problems.append(f"TraceIncomplete: {role} ordinal {ordinal} choice is not in its offer")
-                continue
-            if card not in held:
-                problems.append(f"TraceIncomplete: {role} ordinal {ordinal} choice {card} is neither learned nor a blueprint at the end")
-            rule = choices[role][ordinal - 1]
-            if rule["rule"] == "option_index" and (rule["index"] >= len(offer) or offer[rule["index"]] != card):
-                problems.append(f"TraceIncomplete: {role} ordinal {ordinal} did not commit the planned option index")
-            if rule["rule"] == "definition" and rule["definition"] != card:
-                problems.append(f"TraceIncomplete: {role} ordinal {ordinal} did not commit the planned definition")
+        if role in breakout_roles(plan):
+            continue
+        actives = contenders[role]["actives"]
+        if not actives:
+            problems.append(f"PlanNotReached: the {role} ends without a skill")
+        for active in actives:
+            row = caps["mechanics"].get(active["id"], {})
+            if row.get("kind") != "delivery" or row.get("slot") != active["slot"]:
+                problems.append(f"TraceIncomplete: the {role} holds {active['id']} in {active['slot']}, not a crafted delivery of that slot")
     return problems
 
 
@@ -915,8 +750,8 @@ def expected_build(step, caps):
         return {"kind": STEPS[kind][1], "card": step["card"], "installed": "1" if kind == "install" else "0",
                 "target": _card_place(step) if kind == "install" else "-", "stored": "-"}
     order = caps["scenarios"]["duel_site"]["parameters"]["stat_design_order"]
-    return {"kind": STEPS[kind][1], "card": step.get("blueprint") or "-",
-            "slot": step["slot"] if kind in ("learn", "replace") else "-",
+    return {"kind": STEPS[kind][1], "card": step.get("delivery") or "-",
+            "slot": step["slot"] if kind == "deliver" else "-",
             "points": ",".join(str(step["points"].get(stat, 0)) for stat in order) if kind == "allocate_points" else "-"}
 
 
@@ -951,7 +786,8 @@ def planned_cards(steps):
 def build_problems(events, ids, plan, contenders, t_out, caps):
     """A planned build owns every build command of its side: one LD_BUILD per planned step, in order, in its window, before
     the outcome, carrying exactly the planned kind, subject, slot, points and placement; the terminal cards agree. The
-    skipped card offers (SkipCards) are the policy's own and are not steps."""
+    skipped card offers (SkipCards) and the production deliveries placed in empty slots (SetDelivery with nothing replaced)
+    are the policy's own and are not steps."""
     problems = []
     enters = [fields for tag, fields, _ in events if tag == "LD_FIELD_ENTER" and fields.get("segment") == "0"]
     field_at = int(enters[0]["at_ms"]) if len(enters) == 1 and enters[0].get("at_ms", "").isdigit() else None
@@ -969,14 +805,15 @@ def build_problems(events, ids, plan, contenders, t_out, caps):
         if field_at is None:
             problems.append("TraceIncomplete: no single LD_FIELD_ENTER of the first field places the planned build windows")
         own = [(tag, fields) for tag, fields, _ in events if fields.get("contender") == ids[role]]
-        builds = [fields for tag, fields in own if tag == "LD_BUILD" or (tag == "LD_CARD" and fields.get("kind") != "SkipCards")]
+        builds = [fields for tag, fields in own
+                  if (tag == "LD_BUILD" and not (fields.get("kind") == "SetDelivery" and fields.get("forgot") in (None, "", "-")))
+                  or (tag == "LD_CARD" and fields.get("kind") != "SkipCards")]
         if len(builds) != len(steps):
             problems.append(f"TraceIncomplete: the {role} has {len(builds)} LD_BUILD and LD_CARD records for {len(steps)} planned build steps "
                             "(a planned build sends nothing else)")
         supplied = [int(fields["t"]) for tag, fields in own if tag == "LD_REWARD" and fields.get("cause") == "dev_fixture"
                     and fields.get("t", "").isdigit()]
-        chosen = [int(fields["t"]) for tag, fields in own if tag == "LD_CHOICE" and fields.get("t", "").isdigit()]
-        field_from = max([field_at or 0] + supplied + chosen)
+        field_from = max([field_at or 0] + supplied)
         previous = -1
         for index, (step, fields) in enumerate(zip(steps, builds)):
             label = f"the {role} build step {index + 1} ({step['step']})"
@@ -988,12 +825,12 @@ def build_problems(events, ids, plan, contenders, t_out, caps):
             if field_at is not None and step["at"] == "opening_rest" and previous >= field_at:
                 problems.append(f"PlanNotReached: {label} committed after the opening rest")
             if field_at is not None and step["at"] == "field" and previous < field_from:
-                problems.append(f"PlanNotReached: {label} committed before the field supply and the planned choices")
+                problems.append(f"PlanNotReached: {label} committed before the field supply")
             for key, value in expected_build(step, caps).items():
                 if fields.get(key) != value:
                     problems.append(f"PlanNotReached: {label} committed {key}={fields.get(key)}, planned {value}")
-            if step["step"] == "replace" and fields.get("forgot") in (None, "", "-"):
-                problems.append(f"TraceIncomplete: {label} forgot no active")
+            if step["step"] == "deliver" and fields.get("forgot") in (None, "", "-"):
+                problems.append(f"TraceIncomplete: {label} replaced no delivery")
         terminal = {}
         for card in row["cards"]:
             if card["installed"]:
@@ -1070,12 +907,11 @@ def case_evidence(case, manifest, caps, result, trace_text):
         out["reason"] = "the native result belongs to another content root"
         return out
     rows = result.get("contenders")
-    required = {"role", "slot", "contender", "progression_valid", "profile_bound", "choices", "planned_choices",
-                "supply_xp", "supply_status", "presets_queued", "presets_requested", "level", "unspent_points",
-                "stat_points", "actives", "blueprints", "has_body", "hp_p2", "max_hp_p2", "momentum_p2", "max_momentum_p2",
+    required = {"role", "slot", "contender", "progression_valid", "profile_bound",
+                "supply_xp", "supply_status", "level", "unspent_points",
+                "stat_points", "actives", "has_body", "hp_p2", "max_hp_p2", "momentum_p2", "max_momentum_p2",
                 "planned_steps", "steps_committed", "cards"}
-    integer_fields = ("slot", "level", "unspent_points", "choices", "planned_choices", "supply_xp",
-                      "presets_queued", "presets_requested", "hp_p2", "max_hp_p2", "momentum_p2", "max_momentum_p2",
+    integer_fields = ("slot", "level", "unspent_points", "supply_xp", "hp_p2", "max_hp_p2", "momentum_p2", "max_momentum_p2",
                       "planned_steps", "steps_committed")
     if (not isinstance(rows, list) or len(rows) != len(ROLES) or
             any(not isinstance(row, dict) or not required <= row.keys() for row in rows) or
@@ -1087,14 +923,13 @@ def case_evidence(case, manifest, caps, result, trace_text):
                 for row in rows for key in integer_fields) or
             any(not isinstance(row[key], bool) for row in rows for key in ("progression_valid", "profile_bound", "has_body")) or
             any(not isinstance(row["supply_status"], str) for row in rows) or
-            any(not isinstance(row[key], list) for row in rows for key in ("stat_points", "actives", "blueprints")) or
+            any(not isinstance(row[key], list) for row in rows for key in ("stat_points", "actives")) or
             any(not isinstance(stat, dict) or not {"id", "points"} <= stat.keys() or not isinstance(stat["id"], str)
                 or isinstance(stat["points"], bool) or not isinstance(stat["points"], int) or stat["points"] < 0
                 for row in rows for stat in row["stat_points"]) or
             any(not isinstance(active, dict) or not {"id", "slot"} <= active.keys()
                 or not isinstance(active["id"], str) or active["slot"] not in SLOTS
                 for row in rows for active in row["actives"]) or
-            any(not isinstance(blueprint, str) for row in rows for blueprint in row["blueprints"]) or
             any(not isinstance(row["cards"], list) for row in rows) or
             any(not _card_row(card) for row in rows for card in row["cards"])):
         out["reason"] = "TraceIncomplete: native contender identities or terminal progression are missing"
@@ -1206,15 +1041,8 @@ def case_evidence(case, manifest, caps, result, trace_text):
             reasons.append(f"SupplyMismatch: the {row['role']} native supply differs from the plan")
         if row["role"] in samples:
             continue
-        if row["choices"] != row["planned_choices"]:
-            reasons.append(f"PlanNotReached: the {row['role']} consumed {row['choices']} of {row['planned_choices']} planned choices")
         if row["supply_xp"] > 0 and row["supply_status"] != "Granted":
             reasons.append(f"SupplyMissing: the {row['role']} supply is {row['supply_status']}")
-        if row["presets_queued"] != row["presets_requested"]:
-            reasons.append(f"PresetNotApplied: the {row['role']} queued {row['presets_queued']} of {row['presets_requested']} presets")
-        planned = _side_plan(next(arm["plan"] for arm in manifest["design"]["arms"] if arm["id"] == case["arm"]), row["role"])[0]
-        if row["planned_choices"] != len(planned):
-            reasons.append(f"PlanNotReached: the {row['role']} result does not match the planned choice count")
     supplied = {role: 0 for role in ROLES}
     for tag, fields, _ in events:
         t = int(fields["t"]) if fields.get("t", "").lstrip("-").isdigit() else None
@@ -1237,25 +1065,11 @@ def case_evidence(case, manifest, caps, result, trace_text):
             reasons.append(f"SupplyMismatch: the {role} received {supplied[role]} dev_fixture XP, planned {params['supply_xp'][role]}")
     plans = {arm["id"]: arm["plan"] for arm in manifest["design"]["arms"]}
     reasons += breakout_problems(events, ids, plans[case["arm"]], {row["role"]: row for row in rows}, outcome)
-    reasons += selection_problems(events, ids, plans[case["arm"]], {row["role"]: row for row in rows}, t_out)
+    reasons += delivery_problems(ids, plans[case["arm"]], {row["role"]: row for row in rows}, caps)
     reasons += build_problems(events, ids, plans[case["arm"]], {row["role"]: row for row in rows}, t_out, caps)
     reasons += level_card_problems(events, ids, plans[case["arm"]], {row["role"]: row for row in rows},
                                         t_out, caps, params["supply_xp"])
     reasons += operation_problems(events, ids, plans[case["arm"]])
-    for role in ROLES:
-        _, presets = _side_plan(plans[case["arm"]], role)
-        opening = _opening_preset(plans[case["arm"]], role)
-        offered = out["facts"]["offers"][role]
-        prepared = [fields for tag, fields, _ in events
-                    if tag == "LD_EVAL_OPENING_PRESET" and fields.get("contender") == ids[role]]
-        if opening and (offered.get("1") != opening or len(prepared) != 1
-                        or prepared[0].get("cards", "").split(",") != opening):
-            reasons.append(f"PresetNotApplied: the {role} opening offer or staged evidence differs from {opening}")
-        if not opening and prepared:
-            reasons.append(f"PresetNotApplied: the {role} has an unplanned opening preset")
-        for position, preset in enumerate(presets):
-            if offered.get(str(position + 2)) != preset:
-                reasons.append(f"PresetNotApplied: the {role} offer at ordinal {position + 2} is {offered.get(str(position + 2))}, prepared {preset}")
     empowered = params.get("empower", False)
     empower = {role: {"empowers": 0, "delivered": 0, "short": 0, "paid": 0, "hosts": {}, "processors": {}} for role in ROLES}
     for tag, row, _ in events:
@@ -1401,25 +1215,10 @@ def hit_violations(fields):
     return out
 
 
-def branch_ordinal(design):
-    """The first ordinal where the normalized subject rules differ across the design's arms."""
-    choices = [_side_plan(arm["plan"], "subject")[0] for arm in design["arms"]]
-    for index in range(max((len(rules) for rules in choices), default=0)):
-        rules = [row[index] if index < len(row) else None for row in choices]
-        if any(rule != rules[0] for rule in rules[1:]):
-            return index + 1
-    return None
-
-
 def decision_sequence(plan):
-    """The subject's planned decisions in the order the native policy takes them: the opening choice, the opening-rest build
-    steps, the later choices, then the field build steps."""
-    choices = _side_plan(plan, "subject")[0]
-    steps = _side_build(plan, "subject")
-    return ([("choice", 1, choices[0])] if choices else []) + \
-        [("build", index, step) for index, step in enumerate(steps) if step["at"] == "opening_rest"] + \
-        [("choice", ordinal, rule) for ordinal, rule in enumerate(choices, 1) if ordinal > 1] + \
-        [("build", index, step) for index, step in enumerate(steps) if step["at"] == "field"]
+    """The subject's planned decisions in the order the native policy takes them: its build steps (the opening-rest ones
+    come before the field ones)."""
+    return [("build", index, step) for index, step in enumerate(_side_build(plan, "subject"))]
 
 
 def branch_point(design):
@@ -1462,10 +1261,6 @@ def operation_problems(events, ids, plan):
 
 
 def facts(case, manifest, result, events, ids):
-    offers = {role: {} for role in ROLES}
-    chosen = {role: {} for role in ROLES}
-    offer_details = {role: {} for role in ROLES}
-    choice_details = {role: {} for role in ROLES}
     build_steps = {role: [] for role in ROLES}
     grants = {role: [] for role in ROLES}
     card_presets = {role: [] for role in ROLES}
@@ -1477,24 +1272,14 @@ def facts(case, manifest, result, events, ids):
             spawn[role] = fields.get("pos")
         if not role:
             continue
-        if tag == "LD_OFFER" and fields.get("ordinal", "").isdigit():
-            cards = [card for card in fields.get("cards", "").split(",") if card]
-            offers[role].setdefault(fields["ordinal"], cards)
-            offer_details[role].setdefault(fields["ordinal"], {"t": fields.get("t"), "level": fields.get("level"), "cards": cards})
-        elif tag == "LD_CHOICE" and fields.get("ordinal", "").isdigit() and fields.get("card"):
-            # The label names where the active went: a Q/W/E slot, or a blueprint kept for later.
-            where = fields.get("slot") if fields.get("result") == "learned" else "blueprint"
-            chosen[role][fields["ordinal"]] = f"{fields['card']}→{where}"
-            choice_details[role][fields["ordinal"]] = {
-                key: fields.get(key) for key in ("t", "kind", "card", "result", "slot", "stored", "level", "pending")}
-        elif tag == "LD_BUILD" or (tag == "LD_CARD" and fields.get("kind") != "SkipCards"):
+        if tag == "LD_BUILD" or (tag == "LD_CARD" and fields.get("kind") != "SkipCards"):
             build_steps[role].append({key: fields.get(key) for key in BUILD_FIELDS if key in fields})
         elif tag == "LD_LEVEL_UP":
             grants[role].append({key: fields.get(key) for key in ("t", "level", "card_offers")})
         elif tag == "LD_EVAL_CARD_PRESET":
             card_presets[role].append({key: fields.get(key) for key in ("t", "ticket", "cards")})
-    label, prefix = _branch_facts(case, manifest, offer_details, choice_details, chosen, build_steps, grants)
-    fingerprint = hashlib.sha256(json.dumps([offers["subject"].get("1"), offers["opponent"].get("1"), spawn],
+    label, prefix = _branch_facts(case, manifest, build_steps, grants)
+    fingerprint = hashlib.sha256(json.dumps([spawn],
                                             sort_keys=True).encode("utf-8")).hexdigest()[:16]
     start = int(result["started_at_ms"])
     horizon = min(int(result["ended_at_ms"]), start + int(manifest["scenario"]["parameters"]["duel_timeout_ms"]))
@@ -1504,58 +1289,41 @@ def facts(case, manifest, result, events, ids):
                       and start <= int(fields["t"]) <= horizon and fields.get("hp_lost", "0.00") != "0.00"), None)
     builds = {row["role"]: {"level": row["level"], "unspent_points": row["unspent_points"],
                             "actives": [f"{active['id']}/{active['slot']}" for active in row["actives"]],
-                            "blueprints": list(row["blueprints"]),
                             "stat_points": {stat["id"]: stat["points"] for stat in row["stat_points"]},
                             "cards": [dict(card) for card in row.get("cards", [])]}
               for row in result["contenders"]}
     plan = next((arm["plan"] for arm in manifest["design"]["arms"] if arm["id"] == case.get("arm")), None)
     operation = {role: operation_knobs(plan, role) for role in ROLES} if plan else None
-    return {"offers": offers, "choices": chosen, "build_steps": build_steps, "grants": grants,
+    return {"build_steps": build_steps, "grants": grants,
             "card_presets": card_presets, "builds": builds, "label": label,
             "operation": operation,
             "prefix": prefix, "random_fingerprint": fingerprint, "first_hit": first_hit,
             "spawn": spawn, "outcome": result.get("outcome")}
 
 
-def _branch_facts(case, manifest, offer_details, choice_details, chosen, build_steps, grants):
-    """The branch label and the comparable prefix: every subject decision before the branch point (offers and choices,
-    committed build steps and level-up grants) and, at a choice branch, the offer the branches decide on."""
+def _branch_facts(case, manifest, build_steps, grants):
+    """The branch label and the comparable prefix: every subject decision before the branch point (committed build steps
+    and level-up grants)."""
     design = manifest["design"]
     point = branch_point(design)
     if point is None:
         return "", None
-    common = decision_sequence(design["arms"][0]["plan"])[:point]
-    items = [row[point] if point < len(row) else None for row in (decision_sequence(arm["plan"]) for arm in design["arms"])]
-    history = [{"ordinal": ordinal, "offer": offer_details["subject"].get(str(ordinal)),
-                "choice": choice_details["subject"].get(str(ordinal))} for kind, ordinal, _ in common if kind == "choice"]
 
     def at(value):
         return int(value) if isinstance(value, str) and value.isdigit() else None
 
-    ordinals = {item[1] for item in items if item and item[0] == "choice"}
-    if all(item and item[0] == "choice" for item in items) and len(ordinals) == 1:
-        ordinal = ordinals.pop()
-        offer = offer_details["subject"].get(str(ordinal))
-        limit = at((offer or {}).get("t"))
-        branch = {"ordinal": ordinal, "offer": offer}
-        before = [record for record in build_steps["subject"] if limit is not None and at(record["t"]) is not None
-                  and at(record["t"]) < limit]
-        label = chosen["subject"].get(str(ordinal), "")
-    else:
-        # A build branch: everything up to the commit of the decision just before it.
-        kind, index, _ = common[-1] if common else ("choice", 0, None)
-        record = (choice_details["subject"].get(str(index)) if kind == "choice"
-                  else build_steps["subject"][index] if index < len(build_steps["subject"]) else None)
-        limit = at((record or {}).get("t"))
-        branch = {"position": point}
-        before = [record for record in build_steps["subject"] if limit is not None and at(record["t"]) is not None
-                  and at(record["t"]) <= limit]
-        mine = next((row[point] for arm in design["arms"] if arm["id"] == case.get("arm")
-                     for row in [decision_sequence(arm["plan"])] if point < len(row)), None)
-        label = (chosen["subject"].get(str(mine[1]), "") if mine and mine[0] == "choice"
-                 else _build_label(build_steps["subject"][mine[1]]) if mine and mine[1] < len(build_steps["subject"]) else "")
+    # The planned steps' commits (a production delivery into an empty slot replaces nothing and is no step), and everything
+    # up to the commit of the decision just before the branch.
+    planned = [row for row in build_steps["subject"]
+               if not (row.get("kind") == "SetDelivery" and row.get("forgot") in (None, "", "-"))]
+    record = planned[point - 1] if 0 < point <= len(planned) else None
+    limit = at((record or {}).get("t")) if point else None
+    before = [row for row in build_steps["subject"] if limit is not None and at(row["t"]) is not None and at(row["t"]) <= limit]
+    mine = next((row[point] for arm in design["arms"] if arm["id"] == case.get("arm")
+                 for row in [decision_sequence(arm["plan"])] if point < len(row)), None)
+    label = _build_label(planned[mine[1]]) if mine and mine[1] < len(planned) else ""
     granted = [row for row in grants["subject"] if limit is not None and at(row["t"]) is not None and at(row["t"]) <= limit]
-    prefix = json.dumps({"history": history, "builds": before, "grants": granted, "branch": branch},
+    prefix = json.dumps({"builds": before, "grants": granted, "branch": {"position": point}},
                         sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return label, prefix
 
@@ -1636,10 +1404,10 @@ def replay_evidence(case, manifest, caps, native_run, runner, result, trace_text
         problems.append("the runner did not exit successfully")
     identity["binary_digests"] = binary
     terminal_fields = ("status", "case_id", "seed", "content_root", "started_at_ms", "ended_at_ms", "outcome")
-    contender_fields = ("role", "slot", "contender", "progression_valid", "level", "xp", "choices", "planned_choices",
-                        "unspent_points", "stat_points", "actives", "blueprints", "has_body", "hp_p2", "max_hp_p2",
+    contender_fields = ("role", "slot", "contender", "progression_valid", "level", "xp",
+                        "unspent_points", "stat_points", "actives", "has_body", "hp_p2", "max_hp_p2",
                         "momentum_p2", "max_momentum_p2", "profile_bound", "profile_phase", "profile_failure", "supply_xp",
-                        "supply_status", "presets_requested", "presets_queued", "planned_steps", "steps_committed", "cards")
+                        "supply_status", "planned_steps", "steps_committed", "cards")
     terminal = {key: result.get(key) for key in terminal_fields}
     rows = result.get("contenders")
     if any(key not in result for key in terminal_fields) or not isinstance(rows, list) or len(rows) != len(ROLES):

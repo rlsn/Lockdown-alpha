@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "LDPropHits.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatMechanics.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -526,6 +527,16 @@ bool ALDCombatDirector::EmitZonePulse(const FLDCombatZone& Zone, FString& Error)
     const FLDBodyCombatState* Holder=FindBody(Zone.SourceBody);
     TArray<FLDCombatBodyRef> Targets;
     if (!CollectAreaTargets(Zone.CentreCm,Zone.RadiusCm,Holder,Zone.SourceEntity,Targets,Error)) { return false; }
+    if (Zone.bDamage)
+    {
+        FLDCombatHit Pulse;
+        Pulse.SourceBody=Zone.SourceBody;
+        Pulse.BaseP2=Zone.BaseP2;
+        Pulse.ADRatioBp=Zone.ADRatioBp;
+        Pulse.APRatioBp=Zone.APRatioBp;
+        Pulse.PackageScaleBp=Zone.PackageScaleBp;
+        LDPropHits::Circle(*GetWorld(), Zone.CentreCm, Zone.RadiusCm, Pulse);
+    }
     for (const FLDCombatBodyRef& Target : Targets)
     {
         FLDCombatHit& Hit=PendingHits.AddDefaulted_GetRef();

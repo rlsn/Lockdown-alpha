@@ -63,7 +63,7 @@
 - 每一局都以锁定的结果结束（有结果 ID，结束原因不是空也不是房主手动结束），且墙钟时间在 `-TimeoutSeconds` 之内；
 - 日志没有 Error、Fatal、断言失败或 `LD_DEMO_AUTHORITY_FAULT`；
 - 房间是一名闲置 Host 加指定数量的 AI，无人离开；
-- 每个 AI 都做过主动选择、学会过主动且经验有增长。
+- 每个 AI 都放过技能卡面且经验有增长。
 
 `LogLD*: Warning: LD_*` 一类的游戏告警（如营地回位受阻 `LD_CAMP_RETURN_DEAD_END`、Boss 寻路被拒 `LD_BOSS_PATH_REJECTED`）按标识计数并列出，不判失败。
 等级、击杀数、胜者与任何平衡数值都不判；它只有 Host 一个进程，没有远端连接，不能代替真实拥有连接的满房检查（不带 `-BotMatch` 的原入口）。

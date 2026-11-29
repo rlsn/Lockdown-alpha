@@ -66,6 +66,33 @@
 #include "World/LDPKRingMarker.h"
 #include "World/LDRecoveryOrbMarker.h"
 #include "HAL/IConsoleManager.h"
+#include "Character/LDCastLook.h"
+#include "Development/LDDemoContentDefinitions.h"
+
+namespace
+{
+    // A capture's cast (LDCastLook): the composed look of a crafted skill of this delivery and main element, its reach and weight.
+    FLDObservedCastView CaptureCast(ELDDemoTargetMode Mode, ELDDemoElement Element = ELDDemoElement::None, uint16 ReachCm = 0, uint16 WidthCm = 0,
+        LDCastLook::ETier Tier = LDCastLook::ETier::Strike)
+    {
+        FLDObservedCastView Cast;
+        Cast.Delivery = uint8(Mode) + 1; Cast.Elements = uint8(Element); Cast.ReachCm = ReachCm; Cast.WidthCm = WidthCm; Cast.Tier = uint8(Tier);
+        return Cast;
+    }
+    const FLDObservedCastView CastNone;
+    const FLDObservedCastView CastFlight = CaptureCast(ELDDemoTargetMode::DirectionProjectile, ELDDemoElement::None, 900, 45);
+    const FLDObservedCastView CastWaterFlight = CaptureCast(ELDDemoTargetMode::DirectionProjectile, ELDDemoElement::Water, 900, 60);
+    const FLDObservedCastView CastChillFlight = CaptureCast(ELDDemoTargetMode::DirectionProjectile, ELDDemoElement::Chill, 400, 60);
+    const FLDObservedCastView CastRotFlight = CaptureCast(ELDDemoTargetMode::DirectionProjectile, ELDDemoElement::Rot, 700, 45);
+    const FLDObservedCastView CastStrike = CaptureCast(ELDDemoTargetMode::Unit, ELDDemoElement::None, 300);
+    const FLDObservedCastView CastShockStrike = CaptureCast(ELDDemoTargetMode::Unit, ELDDemoElement::Electric, 800);
+    const FLDObservedCastView CastHeavyStrike = CaptureCast(ELDDemoTargetMode::Unit, ELDDemoElement::None, 300, 0, LDCastLook::ETier::Heavy);
+    const FLDObservedCastView CastSelf = CaptureCast(ELDDemoTargetMode::Self, ELDDemoElement::None, 0, 0, LDCastLook::ETier::None);
+    const FLDObservedCastView CastFireBurst = CaptureCast(ELDDemoTargetMode::Self, ELDDemoElement::Fire, 300);
+    const FLDObservedCastView CastHeavySelf = CaptureCast(ELDDemoTargetMode::Self, ELDDemoElement::None, 250, 0, LDCastLook::ETier::Heavy);
+    const FLDObservedCastView CastLanding = CaptureCast(ELDDemoTargetMode::GroundPoint, ELDDemoElement::None, 600, 200);
+    const FLDObservedCastView CastFireLanding = CaptureCast(ELDDemoTargetMode::GroundPoint, ELDDemoElement::Fire, 600, 250);
+}
 
 namespace
 {
@@ -83,7 +110,7 @@ namespace
         float HitAgeSeconds = .08f;
         bool bKill = false;
         // The particle kit: a skill cast reaching its release, a dash streaking across, a visible skill effect.
-        uint8 CastAbility = 0;
+        FLDObservedCastView CastAbility;
         bool bDash = false;
         bool bEffect = false;
         ELDObservedProjectileLook Effect = ELDObservedProjectileLook::Chalk;
@@ -610,7 +637,7 @@ namespace
             // A skill without a windup of its own shows its family's (a thrown shoe: the hand gather and the aim line), bound to
             // the caster: hiding the caster clears it at once.
             const int32 BeforeCast = Impacts ? Impacts->LiveCount() : 0;
-            VfxAttacker->SetCastAbility(uint8(ELDDemoAbilityId::ActiveSnarkBolt));
+            VfxAttacker->SetCast(CastFlight);
             VfxAttacker->SetCue(2, .05f, .18f);
             VfxAttacker->Animate(FVector::ZeroVector, .02f);
             Check(Impacts && Impacts->LiveCount() > BeforeCast, TEXT("A visible cast starts its family windup"));
@@ -618,7 +645,7 @@ namespace
             Check(Impacts && Impacts->LiveCount() == BeforeCast, TEXT("Hiding the caster immediately clears its windup"));
             VfxAttacker->SetVisibility(true, true);
             VfxAttacker->SetCue(0);
-            VfxAttacker->SetCastAbility(0);
+            VfxAttacker->SetCast(CastNone);
             // Every live effect of either kind: Niagara bursts, hit layers and slice layers.
             const auto LiveEffects = [Impacts]() { return Impacts ? Impacts->LiveCount() + Impacts->LiveLayerCount() + Impacts->LiveSliceCount() : 0; };
             VfxAttacker->SetHitReaction(.03f);
@@ -667,21 +694,21 @@ namespace
                 {TEXT("VFX-Shield"), Focus, LDCamera::DefaultArmLength, false, 1, ELDObservedHitLook::None, LDObservation::ShieldAbsorbed, true},
                 {TEXT("VFX-Cast"), Focus, LDCamera::DefaultArmLength, false, 2},
                 {TEXT("VFX-SkillZap"), Focus, LDCamera::DefaultArmLength, false, 2, ELDObservedHitLook::None, 0, false, .08f, false,
-                    uint8(ELDDemoAbilityId::ActiveZap), false, false, ELDObservedProjectileLook::Chalk, 0.f, .24f},
+                    CastShockStrike, false, false, ELDObservedProjectileLook::Chalk, 0.f, .24f},
                 {TEXT("VFX-SkillSeethe"), Focus, LDCamera::DefaultArmLength, false, 2, ELDObservedHitLook::None, 0, false, .08f, false,
-                    uint8(ELDDemoAbilityId::ActiveSeethe), false, false, ELDObservedProjectileLook::Chalk, 0.f, .26f},
+                    CastFireBurst, false, false, ELDObservedProjectileLook::Chalk, 0.f, .26f},
                 {TEXT("VFX-SkillNotMad"), Focus, LDCamera::DefaultArmLength, false, 2, ELDObservedHitLook::None, 0, false, .08f, false,
-                    uint8(ELDDemoAbilityId::ActiveNotMad), false, false, ELDObservedProjectileLook::Chalk, 0.f, .26f},
+                    CastSelf, false, false, ELDObservedProjectileLook::Chalk, 0.f, .26f},
                 {TEXT("VFX-Dash"), Focus, LDCamera::DefaultArmLength, false, 0, ELDObservedHitLook::None, 0, false, .08f, false,
-                    uint8(ELDDemoAbilityId::ActiveBailOut), true, false, ELDObservedProjectileLook::Chalk, 0.f, .2f},
+                    CastNone, true, false, ELDObservedProjectileLook::Chalk, 0.f, .2f},
                 {TEXT("VFX-ZoneFire"), Focus, LDCamera::DefaultArmLength, false, 0, ELDObservedHitLook::None, 0, false, .08f, false,
-                    0, false, true, ELDObservedProjectileLook::AreaFire, 220.f, .9f},
+                    CastNone, false, true, ELDObservedProjectileLook::AreaFire, 220.f, .9f},
                 {TEXT("VFX-ZoneWater"), Focus, LDCamera::DefaultArmLength, false, 0, ELDObservedHitLook::None, 0, false, .08f, false,
-                    0, false, true, ELDObservedProjectileLook::AreaWater, 220.f, .9f},
+                    CastNone, false, true, ELDObservedProjectileLook::AreaWater, 220.f, .9f},
                 {TEXT("VFX-ZoneElectric"), Focus, LDCamera::DefaultArmLength, false, 0, ELDObservedHitLook::None, 0, false, .08f, false,
-                    0, false, true, ELDObservedProjectileLook::AreaElectric, 220.f, .6f},
+                    CastNone, false, true, ELDObservedProjectileLook::AreaElectric, 220.f, .6f},
                 {TEXT("VFX-Chalk"), Focus, LDCamera::DefaultArmLength, false, 0, ELDObservedHitLook::None, 0, false, .08f, false,
-                    0, false, true, ELDObservedProjectileLook::Chalk, 0.f, .1f},
+                    CastNone, false, true, ELDObservedProjectileLook::Chalk, 0.f, .1f},
                 // Last: the fall leaves the victim fallen.
                 {TEXT("VFX-Kill"), Focus, LDCamera::DefaultArmLength, false, 1, ELDObservedHitLook::None, 0, false, .08f, true},
             };
@@ -744,13 +771,13 @@ namespace
             const TWeakObjectPtr<ULDHumanoidVisualComponent> A = VfxAttacker, V1 = VfxVictim, V2 = VfxExtras[0], V3 = VfxExtras[1], A2 = VfxExtras[2], A3 = VfxExtras[3];
             const float W = BasicWindupSeconds;
             const auto Swing = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, uint8 Step, float Windup)
-            { return [Body, Step, Windup]() { if (auto* B = Body.Get()) { B->SetComboStep(Step); B->SetCastAbility(0); B->SetCue(1, 0.f, Windup); } }; };
-            const auto Cast = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, ELDDemoAbilityId Ability, float Windup)
-            { return [Body, Ability, Windup]() { if (auto* B = Body.Get()) { B->SetComboStep(0); B->SetCastAbility(uint8(Ability)); B->SetCue(2, 0.f, Windup); } }; };
+            { return [Body, Step, Windup]() { if (auto* B = Body.Get()) { B->SetComboStep(Step); B->SetCast(CastNone); B->SetCue(1, 0.f, Windup); } }; };
+            const auto Cast = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, FLDObservedCastView Ability, float Windup)
+            { return [Body, Ability, Windup]() { if (auto* B = Body.Get()) { B->SetComboStep(0); B->SetCast(Ability); B->SetCue(2, 0.f, Windup); } }; };
             const auto Hit = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, ELDObservedHitLook Look)
             { return [Body, Look]() { if (auto* B = Body.Get()) { B->SetHitReaction(0.f, Look, 0, FGuid::NewGuid()); } }; };
             const auto Stop = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body)
-            { return [Body]() { if (auto* B = Body.Get()) { B->SetCue(0); B->SetCastAbility(0); B->SetComboStep(0); } }; };
+            { return [Body]() { if (auto* B = Body.Get()) { B->SetCue(0); B->SetCast(CastNone); B->SetComboStep(0); } }; };
             const auto Conduct = [this](TWeakObjectPtr<ULDHumanoidVisualComponent> Body)
             { return [this, Body]() { if (auto* B = Body.Get()) { B->SetReaction(uint8(ELDCombatReaction::Conduct), uint8(ELDCombatElement::Shock), 0.f, 500. + SeqIndex); } }; };
             const auto Shots_ = [](std::initializer_list<float> Times)
@@ -766,17 +793,17 @@ namespace
                 Sequences.Add({FString::Printf(TEXT("combo%d"), Step), {{0.f, Swing(A, Step, W)}, {W + .02f, Hit(V1, ELDObservedHitLook::None)}, {1.2f, Stop(A)}},
                     Shots_({W * .5f, W + .01f, W + .06f, W + .16f, W + .34f, W + .7f})});
             }
-            Sequences.Add({TEXT("hose_down"), {{0.f, Cast(A, ELDDemoAbilityId::ActiveHoseDown, .2f)}, {.23f, Hit(V1, ELDObservedHitLook::Water)}, {1.2f, Stop(A)}},
+            Sequences.Add({TEXT("hose_down"), {{0.f, Cast(A, CastWaterFlight, .2f)}, {.23f, Hit(V1, ELDObservedHitLook::Water)}, {1.2f, Stop(A)}},
                 Shots_({.1f, .215f, .27f, .4f, .8f, 1.5f})});
             // The zap chain is the Niagara Chain template: the own cast (full width and brightness), then another body's cast
             // over the same bodies (thinner and dimmer), so the user parameters show in the frames.
-            Sequences.Add({TEXT("zap-niagara"), {{0.f, Cast(A, ELDDemoAbilityId::ActiveZap, .25f)}, {.27f, Hit(V1, ELDObservedHitLook::Electric)},
+            Sequences.Add({TEXT("zap-niagara"), {{0.f, Cast(A, CastShockStrike, .25f)}, {.27f, Hit(V1, ELDObservedHitLook::Electric)},
                 {.42f, Hit(V2, ELDObservedHitLook::Electric)}, {.57f, Hit(V3, ELDObservedHitLook::Electric)}, {1.2f, Stop(A)}},
                 Shots_({.12f, .26f, .29f, .33f, .45f, .6f, .75f, .95f})});
-            Sequences.Add({TEXT("zap-niagara-others"), {{0.f, Cast(A3, ELDDemoAbilityId::ActiveZap, .25f)}, {.27f, Hit(V3, ELDObservedHitLook::Electric)},
+            Sequences.Add({TEXT("zap-niagara-others"), {{0.f, Cast(A3, CastShockStrike, .25f)}, {.27f, Hit(V3, ELDObservedHitLook::Electric)},
                 {.42f, Hit(V2, ELDObservedHitLook::Electric)}, {.57f, Hit(V1, ELDObservedHitLook::Electric)}, {1.2f, Stop(A3)}},
                 Shots_({.12f, .26f, .29f, .33f, .45f, .6f, .75f, .95f})});
-            Sequences.Add({TEXT("conduct"), {{0.f, Cast(A, ELDDemoAbilityId::ActiveZap, .25f)}, {.27f, Hit(V1, ELDObservedHitLook::Electric)}, {.28f, Conduct(V1)},
+            Sequences.Add({TEXT("conduct"), {{0.f, Cast(A, CastShockStrike, .25f)}, {.27f, Hit(V1, ELDObservedHitLook::Electric)}, {.28f, Conduct(V1)},
                 {1.2f, Stop(A)}}, Shots_({.2f, .32f, .4f, .6f, 1.f, 1.6f})});
             Sequences.Add({TEXT("ground_field"), {{0.f, [this, V1]()
                 {
@@ -795,8 +822,8 @@ namespace
                 }}, {2.3f, [this]() { if (ALDObservedGroundProxy* Old = SeqGround.Get()) { Old->Destroy(); } }}},
                 Shots_({.1f, .4f, .8f, 1.3f, 2.f, 2.4f})});
             // Several casters at once: the own finisher and two other bodies' hose and zap, then a conduct on the first victim.
-            Sequences.Add({TEXT("crowded"), {{0.f, Swing(A, 3, W)}, {0.f, Cast(A2, ELDDemoAbilityId::ActiveHoseDown, .2f)},
-                {0.f, Cast(A3, ELDDemoAbilityId::ActiveZap, .25f)}, {W + .02f, Hit(V1, ELDObservedHitLook::None)},
+            Sequences.Add({TEXT("crowded"), {{0.f, Swing(A, 3, W)}, {0.f, Cast(A2, CastWaterFlight, .2f)},
+                {0.f, Cast(A3, CastShockStrike, .25f)}, {W + .02f, Hit(V1, ELDObservedHitLook::None)},
                 {.23f, Hit(V1, ELDObservedHitLook::Water)}, {.27f, Hit(V3, ELDObservedHitLook::Electric)}, {.42f, Hit(V2, ELDObservedHitLook::Electric)},
                 {.45f, Conduct(V1)}, {1.2f, Stop(A)}, {1.2f, Stop(A2)}, {1.2f, Stop(A3)}},
                 Shots_({.1f, .22f, .3f, .48f, .7f, 1.1f})});
@@ -846,7 +873,7 @@ namespace
                 SeqBodies([Impacts](ULDHumanoidVisualComponent& Body)
                 {
                     Body.SetCue(0);
-                    Body.SetCastAbility(0);
+                    Body.SetCast(CastNone);
                     Body.SetComboStep(0);
                     Impacts->ClearFor(Body);
                 });
@@ -935,7 +962,7 @@ namespace
             }
             const TWeakObjectPtr<ULDHumanoidVisualComponent> A = VfxAttacker, V1 = VfxVictim, V2 = VfxExtras[0], V3 = VfxExtras[1], A2 = VfxExtras[2], A3 = VfxExtras[3];
             const auto Cast = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body)
-            { return [Body]() { if (auto* B = Body.Get()) { B->SetComboStep(0); B->SetCastAbility(uint8(ELDDemoAbilityId::ActiveZap)); B->SetCue(2, 0.f, .25f); } }; };
+            { return [Body]() { if (auto* B = Body.Get()) { B->SetComboStep(0); B->SetCast(CastShockStrike); B->SetCue(2, 0.f, .25f); } }; };
             const auto Hit = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body)
             { return [Body]() { if (auto* B = Body.Get()) { B->SetHitReaction(0.f, ELDObservedHitLook::Electric, 0, FGuid::NewGuid()); } }; };
             const auto Own = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, bool bOwn) { if (auto* B = Body.Get()) { B->SetOwnBody(bOwn); } };
@@ -979,7 +1006,7 @@ namespace
             };
             const float W = BasicWindupSeconds;
             const auto Swing = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, uint8 Step, float Windup)
-            { return [Body, Step, Windup]() { if (auto* B = Body.Get()) { B->SetComboStep(Step); B->SetCastAbility(0); B->SetCue(1, 0.f, Windup); } }; };
+            { return [Body, Step, Windup]() { if (auto* B = Body.Get()) { B->SetComboStep(Step); B->SetCast(CastNone); B->SetCue(1, 0.f, Windup); } }; };
             const auto Plain = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body)
             { return [Body]() { if (auto* B = Body.Get()) { B->SetHitReaction(0.f, ELDObservedHitLook::None, 0, FGuid::NewGuid()); } }; };
             const auto Conduct = [this](TWeakObjectPtr<ULDHumanoidVisualComponent> Body)
@@ -1013,8 +1040,8 @@ namespace
                 ProofGroundsAt.Reset();
             };
             // Any active cast with its windup (the approved level-1 timing a viewer sees), and a hit of a look.
-            const auto CastOf = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, ELDDemoAbilityId Ability, float Windup)
-            { return [Body, Ability, Windup]() { if (auto* B = Body.Get()) { B->SetComboStep(0); B->SetCastAbility(uint8(Ability)); B->SetCue(2, 0.f, Windup); } }; };
+            const auto CastOf = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, FLDObservedCastView Ability, float Windup)
+            { return [Body, Ability, Windup]() { if (auto* B = Body.Get()) { B->SetComboStep(0); B->SetCast(Ability); B->SetCue(2, 0.f, Windup); } }; };
             const auto HitOf = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, ELDObservedHitLook HitLook)
             { return [Body, HitLook]() { if (auto* B = Body.Get()) { B->SetHitReaction(0.f, HitLook, 0, FGuid::NewGuid()); } }; };
             // V1 at Range ahead of A (A's facing), facing it.
@@ -1058,7 +1085,7 @@ namespace
                     // exchange over them.
                     ChainJobs.Add({Look, TEXT("field-ground"), {{.05f, Field(V1, 220.f, 1200, 21, OwnSeat)}}, nullptr, ClearGrounds, false, .6f, 0.f, 48});
                     ChainJobs.Add({Look, TEXT("field-sunlit"), {{.05f, Field(V1, 220.f, 1200, 22, OwnSeat)}}, Sunlit, [Home, ClearGrounds]() { ClearGrounds(); Home(); }, false, .6f, 0.f, 48});
-                    ChainJobs.Add({Look, TEXT("field-conduct"), {{0.f, [A]() { if (auto* B = A.Get()) { B->SetComboStep(0); B->SetCastAbility(uint8(ELDDemoAbilityId::ActiveZap)); B->SetCue(2, 0.f, .25f); } }},
+                    ChainJobs.Add({Look, TEXT("field-conduct"), {{0.f, [A]() { if (auto* B = A.Get()) { B->SetComboStep(0); B->SetCast(CastShockStrike); B->SetCue(2, 0.f, .25f); } }},
                         {.27f, [V1]() { if (auto* B = V1.Get()) { B->SetHitReaction(0.f, ELDObservedHitLook::Electric, 0, FGuid::NewGuid()); } }}, {.28f, Conduct(V1)}},
                         nullptr, nullptr, false, .45f, .2f, 36});
                     ChainJobs.Add({Look, TEXT("field-crowd"), {{.05f, Field(V1, 220.f, 1500, 23, OwnSeat)}, {.05f, Field(V3, 220.f, 1500, 24, OtherSeat)}, {.2f, Swing(A, 3, W)},
@@ -1069,8 +1096,8 @@ namespace
                 }
                 else if (Look == TEXT("water"))
                 {
-                    // active_hose_down (windup 0.2 s): its band during the windup, the stream and a hit 3 m ahead, the same on the
-                    // sunlit floor and another player's; active_zap's hand charge during its windup (0.25 s).
+                    // A water flight (windup 0.2 s): its band during the windup, the stream and a hit 3 m ahead, the same on the
+                    // sunlit floor and another player's; an electric strike's hand charge during its windup (0.25 s).
                     const float Hose = .2f, Zap = .25f;
                     const auto Sun = [Sunlit, A, V1]()
                     {
@@ -1082,24 +1109,24 @@ namespace
                             V1->GetOwner()->SetActorLocation(From + (To - From).GetSafeNormal2D() * 300.);
                         }
                     };
-                    ChainJobs.Add({Look, TEXT("water-tell"), {{0.f, CastOf(A, ELDDemoAbilityId::ActiveHoseDown, Hose)}, {Hose + .03f, HitOf(V1, ELDObservedHitLook::Water)}},
+                    ChainJobs.Add({Look, TEXT("water-tell"), {{0.f, CastOf(A, CastWaterFlight, Hose)}, {Hose + .03f, HitOf(V1, ELDObservedHitLook::Water)}},
                         Ahead(300.), Home, false, Hose * .6f, 0.f, 12});
-                    ChainJobs.Add({Look, TEXT("water-hose"), {{0.f, CastOf(A, ELDDemoAbilityId::ActiveHoseDown, Hose)}, {Hose + .03f, HitOf(V1, ELDObservedHitLook::Water)}},
+                    ChainJobs.Add({Look, TEXT("water-hose"), {{0.f, CastOf(A, CastWaterFlight, Hose)}, {Hose + .03f, HitOf(V1, ELDObservedHitLook::Water)}},
                         Ahead(300.), Home, false, Hose + .06f, 0.f, 45});
-                    ChainJobs.Add({Look, TEXT("water-sunlit"), {{0.f, CastOf(A, ELDDemoAbilityId::ActiveHoseDown, Hose)}, {Hose + .03f, HitOf(V1, ELDObservedHitLook::Water)}},
+                    ChainJobs.Add({Look, TEXT("water-sunlit"), {{0.f, CastOf(A, CastWaterFlight, Hose)}, {Hose + .03f, HitOf(V1, ELDObservedHitLook::Water)}},
                         Sun, Home, false, Hose + .06f, .1f, 30});
-                    ChainJobs.Add({Look, TEXT("water-other"), {{0.f, CastOf(A3, ELDDemoAbilityId::ActiveHoseDown, Hose)}, {Hose + .03f, HitOf(V3, ELDObservedHitLook::Water)}},
+                    ChainJobs.Add({Look, TEXT("water-other"), {{0.f, CastOf(A3, CastWaterFlight, Hose)}, {Hose + .03f, HitOf(V3, ELDObservedHitLook::Water)}},
                         nullptr, nullptr, false, Hose + .06f, .1f, 30});
-                    ChainJobs.Add({Look, TEXT("zap-charge"), {{0.f, CastOf(A, ELDDemoAbilityId::ActiveZap, Zap)}, {Zap + .02f, HitOf(V1, ELDObservedHitLook::Electric)}},
+                    ChainJobs.Add({Look, TEXT("zap-charge"), {{0.f, CastOf(A, CastShockStrike, Zap)}, {Zap + .02f, HitOf(V1, ELDObservedHitLook::Electric)}},
                         Close, Home, false, Zap * .7f, 0.f, 15});
                 }
                 else if (Look == TEXT("fire"))
                 {
-                    // active_seethe (windup 0.25 s, radius 300): its windup, the burst with V1 burnt 2 m away, the scorch
+                    // A fire self area (windup 0.25 s, radius 300): its windup, the burst with V1 burnt 2 m away, the scorch
                     // fading, the same on the sunlit floor, and another player's.
                     const float Seethe = .25f;
                     const auto Burnt = [&](TWeakObjectPtr<ULDHumanoidVisualComponent> Caster, TWeakObjectPtr<ULDHumanoidVisualComponent> Victim)
-                    { return TArray<FSeqStep>{{0.f, CastOf(Caster, ELDDemoAbilityId::ActiveSeethe, Seethe)}, {Seethe + .03f, HitOf(Victim, ELDObservedHitLook::Fire)}}; };
+                    { return TArray<FSeqStep>{{0.f, CastOf(Caster, CastFireBurst, Seethe)}, {Seethe + .03f, HitOf(Victim, ELDObservedHitLook::Fire)}}; };
                     ChainJobs.Add({Look, TEXT("fire-tell"), Burnt(A, V1), Ahead(200.), Home, false, Seethe * .7f, 0.f, 12});
                     ChainJobs.Add({Look, TEXT("fire-seethe"), Burnt(A, V1), Ahead(200.), Home, false, Seethe + .1f, 0.f, 60});
                     ChainJobs.Add({Look, TEXT("fire-sunlit"), Burnt(A, V1), Sunlit, Home, false, Seethe + .1f, .15f, 30});
@@ -1109,12 +1136,9 @@ namespace
                 {
                     // Skills with their own release and hit, each from its windup through its hit on V1 in front of A, then
                     // the same as another player's cast (A3 on V3). The approved level-1 windups.
-                    struct FSkillShot { const TCHAR* Name; ELDDemoAbilityId Ability; float Windup; ELDObservedHitLook Hit; float HitAt; double Gap; };
-                    for (const FSkillShot& Skill : {FSkillShot{TEXT("elbow"), ELDDemoAbilityId::ActiveElbow, .15f, ELDObservedHitLook::None, .17f, 150.},
-                        FSkillShot{TEXT("pants"), ELDDemoAbilityId::ActivePantsDown, .14f, ELDObservedHitLook::None, .17f, 300.},
-                        FSkillShot{TEXT("grab"), ELDDemoAbilityId::ActiveCrotchGrab, .12f, ELDObservedHitLook::None, .26f, 220.},
-                        FSkillShot{TEXT("bail"), ELDDemoAbilityId::ActiveBailOut, .0f, ELDObservedHitLook::None, -1.f, 300.},
-                        FSkillShot{TEXT("ram"), ELDDemoAbilityId::ActiveChargedRam, .1f, ELDObservedHitLook::None, .3f, 300.}})
+                    struct FSkillShot { const TCHAR* Name; FLDObservedCastView Ability; float Windup; ELDObservedHitLook Hit; float HitAt; double Gap; };
+                    for (const FSkillShot& Skill : {FSkillShot{TEXT("strike"), CastStrike, .15f, ELDObservedHitLook::None, .17f, 150.},
+                        FSkillShot{TEXT("strike-heavy"), CastHeavyStrike, .1f, ELDObservedHitLook::None, .3f, 300.}})
                     {
                         TArray<FSeqStep> OwnSteps{{0.f, CastOf(A, Skill.Ability, Skill.Windup)}}, OtherSteps{{0.f, CastOf(A3, Skill.Ability, Skill.Windup)}};
                         if (Skill.HitAt > 0.f) { OwnSteps.Add({Skill.HitAt, HitOf(V1, Skill.Hit)}); OtherSteps.Add({Skill.HitAt, HitOf(V3, Skill.Hit)}); }
@@ -1125,7 +1149,7 @@ namespace
                 else if (Look == TEXT("load"))
                 {
                     // Frame cost of the heaviest scenes on the six stage bodies, each replayed for five seconds after three
-                    // idle: every body casting active_seethe and taking its fire hit; six different reactions going off at
+                    // idle: every body casting a fire self area and taking its fire hit; six different reactions going off at
                     // once; a PK arena with its next ring and four throw landings.
                     UWorld* const LoadWorld = &Target;
                     const TSharedRef<TArray<TWeakObjectPtr<AActor>>> Rings = MakeShared<TArray<TWeakObjectPtr<AActor>>>();
@@ -1136,7 +1160,7 @@ namespace
                     Seethe.Scenario = TEXT("load-seethe-six");
                     Seethe.bPerf = true;
                     Seethe.LoadEvery = 1.f;
-                    for (const auto& Body : LoadBodies) { Seethe.Steps.Add({0.f, CastOf(Body, ELDDemoAbilityId::ActiveSeethe, .25f)}); }
+                    for (const auto& Body : LoadBodies) { Seethe.Steps.Add({0.f, CastOf(Body, CastFireBurst, .25f)}); }
                     for (const auto& Body : LoadBodies) { Seethe.Steps.Add({.28f, HitOf(Body, ELDObservedHitLook::Fire)}); }
                     FChainJob React;
                     React.Category = Look;
@@ -1225,9 +1249,10 @@ namespace
                     // one on A2 and a parry on A3.
                     const auto Orb = [MarkWorld, Marks, FeetOf, V1]()
                     {
-                        ALDRecoveryOrbMarker* Mark = MarkWorld->SpawnActor<ALDRecoveryOrbMarker>();
+                        const TSubclassOf<ALDRecoveryOrbMarker> PackClass = ALDRecoveryOrbMarker::PresentationClass();
+                        ALDRecoveryOrbMarker* Mark = PackClass ? MarkWorld->SpawnActor<ALDRecoveryOrbMarker>(PackClass) : nullptr;
                         FString Why;
-                        if (!Mark || !Mark->Build(FeetOf(V1) + FVector(0, 170, 0), 90., 1, 1, Why)) { return; }
+                        if (!Mark || !Mark->Build(FeetOf(V1) + FVector(0, 170, 0), 1, 1, Why)) { return; }
                         Marks->Add(Mark);
                     };
                     const auto Flagged = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, uint8 Flags)
@@ -1480,27 +1505,23 @@ namespace
                         };
                     };
                     const auto Undress = [Home, A3]() { Home(); if (auto* B = A3.Get()) { B->SetCue(0); B->SetElementStates({}); } };
-                    struct FSelfShot { const TCHAR* Name; ELDDemoAbilityId Ability; float Windup; uint8 CueBits; ELDDemoStatusId Status; ELDObservedHitLook Hit; float HitAt; double Gap; float ShowAt; int32 Frames; };
+                    struct FSelfShot { const TCHAR* Name; FLDObservedCastView Ability; float Windup; uint8 CueBits; ELDDemoStatusId Status; ELDObservedHitLook Hit; float HitAt; double Gap; float ShowAt; int32 Frames; };
                     const ELDDemoStatusId NoStatus = ELDDemoStatusId(0);
                     for (const FSelfShot& Skill : {
-                        FSelfShot{TEXT("unplug"), ELDDemoAbilityId::ActiveUnplug, 0.f, 0, NoStatus, ELDObservedHitLook::None, .2f, 150., .15f, 24},
-                        FSelfShot{TEXT("notmad"), ELDDemoAbilityId::ActiveNotMad, 0.f, ULDHumanoidVisualComponent::Shielded, NoStatus, ELDObservedHitLook::None, -1.f, 250., .1f, 36},
-                        FSelfShot{TEXT("staredown"), ELDDemoAbilityId::ActiveStareDown, .2f, 0, NoStatus, ELDObservedHitLook::None, -1.f, 250., .45f, 45},
-                        FSelfShot{TEXT("brace"), ELDDemoAbilityId::ActiveBrace, .1f, 0, ELDDemoStatusId::Braced, ELDObservedHitLook::None, -1.f, 250., .25f, 36},
-                        FSelfShot{TEXT("triple"), ELDDemoAbilityId::ActiveTripleCombo, 0.f, 0, ELDDemoStatusId::Empowered, ELDObservedHitLook::None, -1.f, 250., .1f, 36},
-                        FSelfShot{TEXT("openmic"), ELDDemoAbilityId::ActiveOpenMic, .15f, ULDHumanoidVisualComponent::Shielded, NoStatus, ELDObservedHitLook::Magic, .2f, 250., .3f, 36},
-                        FSelfShot{TEXT("flurry"), ELDDemoAbilityId::ActiveFlurryRush, 0.f, 0, NoStatus, ELDObservedHitLook::None, -1.f, 250., .6f, 45}})
+                        FSelfShot{TEXT("plain"), CastSelf, 0.f, 0, NoStatus, ELDObservedHitLook::None, .2f, 150., .15f, 24},
+                        FSelfShot{TEXT("shield"), CastSelf, 0.f, ULDHumanoidVisualComponent::Shielded, NoStatus, ELDObservedHitLook::None, -1.f, 250., .1f, 36},
+                        FSelfShot{TEXT("braced"), CastSelf, .1f, 0, ELDDemoStatusId::Braced, ELDObservedHitLook::None, -1.f, 250., .25f, 36},
+                        FSelfShot{TEXT("empowered"), CastSelf, 0.f, 0, ELDDemoStatusId::Empowered, ELDObservedHitLook::None, -1.f, 250., .1f, 36},
+                        FSelfShot{TEXT("heavy"), CastHeavySelf, .15f, ULDHumanoidVisualComponent::Shielded, NoStatus, ELDObservedHitLook::Magic, .2f, 250., .3f, 36}})
                     {
                         // The cast with its cue's status bits (a shield) from its start.
-                        const auto OtherCast = [Body = A3, Skill]() { if (auto* B = Body.Get()) { B->SetComboStep(0); B->SetCastAbility(uint8(Skill.Ability)); B->SetCue(2 | Skill.CueBits, 0.f, Skill.Windup); } };
+                        const auto OtherCast = [Body = A3, Skill]() { if (auto* B = Body.Get()) { B->SetComboStep(0); B->SetCast(Skill.Ability); B->SetCue(2 | Skill.CueBits, 0.f, Skill.Windup); } };
                         TArray<FSeqStep> OwnSteps{{0.f, CastOf(A, Skill.Ability, Skill.Windup)}}, OtherSteps{{0.f, OtherCast}};
                         if (Skill.Status != NoStatus) { OtherSteps.Add({Skill.Windup + .05f, Wear(A3, Skill.Status)}); }
                         if (Skill.HitAt > 0.f) { OwnSteps.Add({Skill.HitAt, HitOf(V1, Skill.Hit)}); OtherSteps.Add({Skill.HitAt, HitOf(V3, Skill.Hit)}); }
                         ChainJobs.Add({Look, FString(TEXT("self-")) + Skill.Name, OwnSteps, Ahead(Skill.Gap), Home, false, Skill.ShowAt, 0.f, Skill.Frames});
                         ChainJobs.Add({Look, FString(TEXT("self-")) + Skill.Name + TEXT("-other"), OtherSteps, nullptr, Undress, false, Skill.ShowAt + .3f, 0.f, Skill.Frames});
                     }
-                    ChainJobs.Add({Look, TEXT("self-brace-end"), {{0.f, CastOf(A3, ELDDemoAbilityId::ActiveBrace, .1f)}, {.15f, Wear(A3, ELDDemoStatusId::Braced)},
-                        {3.1f, Wear(A3, NoStatus)}}, nullptr, Undress, false, 3.18f, 2.95f, 24});
                 }
                 else if (Look == TEXT("poses"))
                 {
@@ -1545,13 +1566,13 @@ namespace
                 else if (Look == TEXT("casts"))
                 {
                     // One skill of each cast family without a windup of its own, from its windup through its hit on V1 2.5 m
-                    // ahead: a throw (active_snark_bolt, 0.18 s), a two-hand line (active_pants_down, 0.14 s), a ground slam
-                    // (active_calculus_drop, 0.25 s, magic) and a self-centred one (active_stare_down, 0.2 s).
-                    struct FFamily { const TCHAR* Name; ELDDemoAbilityId Ability; float Windup; ELDObservedHitLook Hit; float HitAt; };
-                    for (const FFamily& Family : {FFamily{TEXT("casts-throw"), ELDDemoAbilityId::ActiveSnarkBolt, .18f, ELDObservedHitLook::None, .33f},
-                        FFamily{TEXT("casts-twohand"), ELDDemoAbilityId::ActivePantsDown, .14f, ELDObservedHitLook::None, .17f},
-                        FFamily{TEXT("casts-slam"), ELDDemoAbilityId::ActiveCalculusDrop, .25f, ELDObservedHitLook::Magic, .82f},
-                        FFamily{TEXT("casts-self"), ELDDemoAbilityId::ActiveStareDown, .2f, ELDObservedHitLook::None, -1.f}})
+                    // ahead: a flight (0.18 s), a targeted strike (0.14 s), a ground landing
+                    // (0.25 s, magic) and a self cast (0.2 s).
+                    struct FFamily { const TCHAR* Name; FLDObservedCastView Ability; float Windup; ELDObservedHitLook Hit; float HitAt; };
+                    for (const FFamily& Family : {FFamily{TEXT("casts-throw"), CastFlight, .18f, ELDObservedHitLook::None, .33f},
+                        FFamily{TEXT("casts-twohand"), CastStrike, .14f, ELDObservedHitLook::None, .17f},
+                        FFamily{TEXT("casts-slam"), CastLanding, .25f, ELDObservedHitLook::Magic, .82f},
+                        FFamily{TEXT("casts-self"), CastSelf, .2f, ELDObservedHitLook::None, -1.f}})
                     {
                         TArray<FSeqStep> Steps{{0.f, CastOf(A, Family.Ability, Family.Windup)}};
                         if (Family.HitAt > 0.f) { Steps.Add({Family.HitAt, HitOf(V1, Family.Hit)}); }
@@ -1664,7 +1685,7 @@ namespace
                     // A basic swing from a body in the dean's look (A3), and an empowered basic at combo step 1 (V2), which swings
                     // as the finisher does; the dean is enraged and V3 stands on guard as a camp member does.
                     const auto SwingOf = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body)
-                    { return [Body]() { if (auto* B = Body.Get()) { B->SetComboStep(1); B->SetCastAbility(0); B->SetCue(1, 0.f, .18f); } }; };
+                    { return [Body]() { if (auto* B = Body.Get()) { B->SetComboStep(1); B->SetCast(CastNone); B->SetCue(1, 0.f, .18f); } }; };
                     ChainJobs.Add({Look, TEXT("states-dean-empowered-swing"), {{0.f, State(V2, ELDDemoStatusId::Empowered, 1)}, {0.f, State(A3, ELDDemoStatusId::CampEnraged, 1)},
                         {0.f, State(V3, ELDDemoStatusId::CampGuarding, 1)}, {.1f, SwingOf(A3)}, {.1f, SwingOf(V2)}},
                         [A3]() { if (auto* B = A3.Get()) { B->ApplyMonsterLook(uint8(ELDDemoMonsterId::MonsterDean)); } },
@@ -1675,11 +1696,11 @@ namespace
                 }
                 else if (Look == TEXT("chill"))
                 {
-                    // active_cola_shake (windup 0.15 s, cone 400 cm / 60 degrees): its windup, the blast hitting V1 2.5 m ahead,
+                    // A chill flight (windup 0.15 s, reach 400 cm): its windup, the blast hitting V1 2.5 m ahead,
                     // the same on the sunlit floor, and another player's.
                     const float Cola = .15f;
                     const auto Blast = [&](TWeakObjectPtr<ULDHumanoidVisualComponent> Caster, TWeakObjectPtr<ULDHumanoidVisualComponent> Victim)
-                    { return TArray<FSeqStep>{{0.f, CastOf(Caster, ELDDemoAbilityId::ActiveColaShake, Cola)}, {Cola + .05f, HitOf(Victim, ELDObservedHitLook::Magic)}}; };
+                    { return TArray<FSeqStep>{{0.f, CastOf(Caster, CastChillFlight, Cola)}, {Cola + .05f, HitOf(Victim, ELDObservedHitLook::Magic)}}; };
                     ChainJobs.Add({Look, TEXT("chill-tell"), Blast(A, V1), Ahead(250.), Home, false, Cola * .7f, 0.f, 8});
                     ChainJobs.Add({Look, TEXT("chill-blast"), Blast(A, V1), Ahead(250.), Home, false, Cola + .12f, 0.f, 50});
                     ChainJobs.Add({Look, TEXT("chill-sunlit"), Blast(A, V1), Sunlit, Home, false, Cola + .12f, .1f, 30});
@@ -1689,7 +1710,7 @@ namespace
                 {
                     // The own body A runs a full basic combo on V1 at the base cadence (1/0.85 s apart), each blow landing at
                     // its release with the owner's confirmation, then casts the approved chain: V1, then two bounces 150 ms
-                    // apart (active_zap data). Every sound comes from the same presentation hooks as in a match.
+                    // apart (the electric strike's data). Every sound comes from the same presentation hooks as in a match.
                     const float Interval = 1.f / .85f;
                     const auto Confirmed = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Attacker, uint8 Flags)
                     {
@@ -1731,34 +1752,26 @@ namespace
                         ChainJobs.Pop();
                         FChainJob Reel{Look, TEXT("feel-reel"), {}, Feel.Setup, Feel.Teardown};
                         const auto Label = [](const FString& Text) { return [Text]() { UE_LOG(LogLDTest, Display, TEXT("LD_FEEL_LABEL %s"), *Text); }; };
-                        struct FReelSkill { ELDDemoAbilityId Ability; float Windup; ELDObservedHitLook Look; const TCHAR* Name; };
+                        struct FReelSkill { FLDObservedCastView Ability; float Windup; ELDObservedHitLook Look; const TCHAR* Name; };
                         const FReelSkill Skills[] = {
-                            {ELDDemoAbilityId::ActivePantsDown, .14f, ELDObservedHitLook::None, TEXT("扒裤子")},
-                            {ELDDemoAbilityId::ActiveCrotchGrab, .12f, ELDObservedHitLook::None, TEXT("掏蛋子")},
-                            {ELDDemoAbilityId::ActiveSnarkBolt, .18f, ELDObservedHitLook::None, TEXT("甩你一鞋")},
-                            {ELDDemoAbilityId::ActiveSeethe, .25f, ELDObservedHitLook::Fire, TEXT("烫你屁股")},
-                            {ELDDemoAbilityId::ActiveElbow, .15f, ELDObservedHitLook::None, TEXT("滚远点")},
-                            {ELDDemoAbilityId::ActiveQuickMeeting, .25f, ELDObservedHitLook::Fire, TEXT("脚底开锅")},
-                            {ELDDemoAbilityId::ActiveUnplug, .1f, ELDObservedHitLook::None, TEXT("拧你手腕")},
-                            {ELDDemoAbilityId::ActiveOpenMic, .15f, ELDObservedHitLook::Magic, TEXT("扯嗓子喷你")},
-                            {ELDDemoAbilityId::ActiveCalculusDrop, .25f, ELDObservedHitLook::Magic, TEXT("板砖糊脸")},
-                            {ELDDemoAbilityId::ActiveFlyerTrap, .15f, ELDObservedHitLook::Magic, TEXT("踩一脚试试")},
-                            {ELDDemoAbilityId::ActiveHoseDown, .2f, ELDObservedHitLook::Water, TEXT("滋你一脸")},
-                            {ELDDemoAbilityId::ActiveChargedRam, .1f, ELDObservedHitLook::None, TEXT("蛮牛顶")},
-                            {ELDDemoAbilityId::ActiveColaShake, .15f, ELDObservedHitLook::Magic, TEXT("冰可乐摇一摇")},
-                            {ELDDemoAbilityId::ActiveDeskFan, .2f, ELDObservedHitLook::None, TEXT("电风扇")},
-                            {ELDDemoAbilityId::ActiveStaleTakeout, .2f, ELDObservedHitLook::Magic, TEXT("过期外卖")},
-                            {ELDDemoAbilityId::ActiveSchoolBag, .2f, ELDObservedHitLook::Magic, TEXT("占座书包")},
-                            {ELDDemoAbilityId::ActiveFlurryRush, .1f, ELDObservedHitLook::None, TEXT("疯狗乱拳")},
-                            {ELDDemoAbilityId::ActiveCordonTape, .16f, ELDObservedHitLook::Magic, TEXT("警戒封条")}};
+                            {CastStrike, .14f, ELDObservedHitLook::None, TEXT("锁定")},
+                            {CastHeavyStrike, .1f, ELDObservedHitLook::None, TEXT("锁定·重击")},
+                            {CastShockStrike, .25f, ELDObservedHitLook::Electric, TEXT("锁定·电")},
+                            {CastFlight, .18f, ELDObservedHitLook::None, TEXT("方向")},
+                            {CastWaterFlight, .2f, ELDObservedHitLook::Water, TEXT("方向·水")},
+                            {CastChillFlight, .15f, ELDObservedHitLook::Magic, TEXT("方向·冰")},
+                            {CastLanding, .25f, ELDObservedHitLook::Magic, TEXT("投掷")},
+                            {CastFireLanding, .25f, ELDObservedHitLook::Fire, TEXT("投掷·火")},
+                            {CastSelf, .1f, ELDObservedHitLook::None, TEXT("自身")},
+                            {CastFireBurst, .25f, ELDObservedHitLook::Fire, TEXT("自身·火")}};
                         float At = .5f;
                         for (const FReelSkill& Skill : Skills)
                         {
-                            const ELDDemoAbilityId Ability = Skill.Ability;
+                            const FLDObservedCastView Ability = Skill.Ability;
                             const float Windup = Skill.Windup;
                             const ELDObservedHitLook HitLook = Skill.Look;
                             Reel.Steps.Add({At, Label(FString::Printf(TEXT("技能 %s：出手 + 命中"), Skill.Name))});
-                            Reel.Steps.Add({At, [A, Ability, Windup]() { if (auto* B = A.Get()) { B->SetComboStep(0); B->SetCastAbility(uint8(Ability)); B->SetCue(2, 0.f, Windup); } }});
+                            Reel.Steps.Add({At, [A, Ability, Windup]() { if (auto* B = A.Get()) { B->SetComboStep(0); B->SetCast(Ability); B->SetCue(2, 0.f, Windup); } }});
                             Reel.Steps.Add({At + Windup + .05f, [V1, HitLook]() { if (auto* B = V1.Get()) { B->SetHitReaction(0.f, HitLook, 0, FGuid::NewGuid()); } }});
                             At += 1.3f;
                         }
@@ -1837,16 +1850,16 @@ namespace
                                     Reel.Steps.Add({T + .8f + W + .02f, Plain(A3)});
                                 }
                             }
-                            const ELDDemoAbilityId BrawlSkills[] = {ELDDemoAbilityId::ActiveSnarkBolt, ELDDemoAbilityId::ActiveCalculusDrop,
-                                ELDDemoAbilityId::ActiveHoseDown, ELDDemoAbilityId::ActiveChargedRam, ELDDemoAbilityId::ActiveColaShake,
-                                ELDDemoAbilityId::ActiveSchoolBag, ELDDemoAbilityId::ActiveFlurryRush, ELDDemoAbilityId::ActiveSeethe};
+                            const FLDObservedCastView BrawlSkills[] = {CastFlight, CastLanding,
+                                CastWaterFlight, CastHeavyStrike, CastChillFlight,
+                                CastLanding, CastSelf, CastFireBurst};
                             for (int32 Index = 0; Index < 8; ++Index)
                             {
-                                const ELDDemoAbilityId Ability = BrawlSkills[Index];
+                                const FLDObservedCastView Ability = BrawlSkills[Index];
                                 const auto Caster = Index % 2 == 0 ? A2 : V2;
                                 const auto Struck = Index % 2 == 0 ? V2 : A2;
                                 const float T = Start + .6f + Index * 1.4f;
-                                Reel.Steps.Add({T, [Caster, Ability]() { if (auto* B = Caster.Get()) { B->SetComboStep(0); B->SetCastAbility(uint8(Ability)); B->SetCue(2, 0.f, .18f); } }});
+                                Reel.Steps.Add({T, [Caster, Ability]() { if (auto* B = Caster.Get()) { B->SetComboStep(0); B->SetCast(Ability); B->SetCue(2, 0.f, .18f); } }});
                                 Reel.Steps.Add({T + .23f, [Struck]() { if (auto* B = Struck.Get()) { B->SetHitReaction(0.f, ELDObservedHitLook::Magic, 0, FGuid::NewGuid()); } }});
                             }
                             Reel.Steps.Add({Start + 5.2f, Cast(V2)});
@@ -2019,7 +2032,7 @@ namespace
                 // A clean stage on a wall clock: every body idle, no effect left, shaders done.
                 FApp::SetUseFixedTimeStep(false);
                 UGameplayStatics::SetGlobalTimeDilation(&Target, 1.f);
-                SeqBodies([Impacts](ULDHumanoidVisualComponent& Body) { Body.SetCue(0); Body.SetCastAbility(0); Impacts->ClearFor(Body); });
+                SeqBodies([Impacts](ULDHumanoidVisualComponent& Body) { Body.SetCue(0); Body.SetCast(CastNone); Impacts->ClearFor(Body); });
                 if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) { return true; }
                 if (Job.Setup) { Job.Setup(); }
                 ChainClock = 0.;
@@ -2184,8 +2197,8 @@ namespace
                 {
                     if (auto* B = Body.Get())
                     {
-                        if (bChain) { B->SetCastAbility(uint8(ELDDemoAbilityId::ActiveZap)); B->SetCue(2, 0.f, .25f); }
-                        else { B->SetComboStep(uint8(1 + (ChainWave - 1) % 3)); B->SetCastAbility(0); B->SetCue(1, 0.f, W); }
+                        if (bChain) { B->SetCast(CastShockStrike); B->SetCue(2, 0.f, .25f); }
+                        else { B->SetComboStep(uint8(1 + (ChainWave - 1) % 3)); B->SetCast(CastNone); B->SetCue(1, 0.f, W); }
                     }
                 }
                 ChainClock = Age;
@@ -2243,7 +2256,7 @@ namespace
             Check(Impacts && Impacts->WarmedSystems() >= 6, TEXT("Every effect system, the Niagara Chain included, was warmed up at world start"));
             if (bVfxDash) { Attacker->GetOwner()->SetActorLocation(VfxDashFrom); }
             bVfxDash = false;
-            Attacker->SetCastAbility(Current.CastAbility);
+            Attacker->SetCast(Current.CastAbility);
             Victim->Animate(FVector::ZeroVector, .5f);
             Attacker->SetCue(Current.Action, Current.Action ? (Current.bHit ? .36f : .22f) : -1.f, .4f);
             Attacker->Animate(FVector::ZeroVector, 0.f);

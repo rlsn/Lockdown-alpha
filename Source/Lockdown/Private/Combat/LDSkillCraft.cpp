@@ -148,6 +148,114 @@ int64 LDSkillCraft::MomentumCostP2(const FLDDemoCardDefinition& Card)
     return Out;
 }
 
+bool LDSkillCraft::AddPassive(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect, FLDSkillPassiveTerms& Terms)
+{
+    if (Effect.GetOp()==ELDDemoEffectOp::DeliveryAmp)
+    {
+        if ((Effect.DeliveryMask & (1u<<uint8(Mode)))==0) { return false; }
+        Terms.AreaBp+=Effect.RatioBp;
+        Terms.ReachBp+=Effect.SecondaryRatioBp;
+        Terms.FlightBp+=Effect.MultiplierBp;
+        Terms.LifeBp+=Effect.CostRatioBp;
+        return true;
+    }
+    if (Effect.GetOp()!=ELDDemoEffectOp::EffectAmp) { return false; }
+    Terms.PushBp+=Effect.RatioBp;
+    Terms.HoldBp+=Effect.SecondaryRatioBp;
+    Terms.RestoreBp+=Effect.MultiplierBp;
+    Terms.ZoneBp+=Effect.CostRatioBp;
+    return true;
+}
+
+void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTargetDefinition& Target, FLDDemoAbilityValues& Values,
+    TOptional<FLDDemoEffectDefinition>& PullTerms)
+{
+    // floor(Value x (1 + Bp)), and a rational times (1 + Bp); a zero term stays zero.
+    const auto Grow=[](int64 Value, int64 Bp) { return Value<=0 || Bp<=0 ? Value : Value/10000*(10000+Bp)+Value%10000*(10000+Bp)/10000; };
+    const auto GrowCm=[](FLDDemoRational& Value, int64 Bp)
+    {
+        if (Bp<=0 || Value.Numerator<=0 || Value.Denominator<=0) { return; }
+        Value.Numerator*=10000+Bp;
+        Value.Denominator*=10000;
+    };
+    if (Target.Mode==ELDDemoTargetMode::Unit || Target.Mode==ELDDemoTargetMode::DirectionProjectile
+        || Target.Mode==ELDDemoTargetMode::GroundPoint)
+    { GrowCm(Target.RangeCm,Terms.ReachBp); }
+    if (Target.Mode==ELDDemoTargetMode::DirectionProjectile) { GrowCm(Target.ProjectileSpeedCmPerSec,Terms.FlightBp); }
+    // A creation lives longer; a zone keeps its pulse spacing, so the added time holds whole extra pulses.
+    const auto Lengthen=[&Grow](FLDDemoEffectDefinition& Effect, int64 Bp)
+    {
+        if (Bp<=0 || Effect.DurationMs<=0) { return; }
+        const int64 Longer=Grow(Effect.DurationMs,Bp);
+        if (Effect.GetOp()==ELDDemoEffectOp::Zone && Effect.IntervalMs>0 && Effect.Count>0)
+        { Effect.Count+=int32((Longer-Effect.DurationMs)/Effect.IntervalMs); }
+        Effect.DurationMs=Longer;
+    };
+    for (FLDDemoEffectDefinition& Effect : Values.Effects)
+    {
+        switch (Effect.GetOp())
+        {
+        case ELDDemoEffectOp::Zone: Lengthen(Effect,Terms.LifeBp+Terms.ZoneBp); break;
+        case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap: Lengthen(Effect,Terms.LifeBp); break;
+        case ELDDemoEffectOp::Knockback: GrowCm(Effect.DistanceCm,Terms.PushBp); break;
+        case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::ZoneSlow:
+            Effect.DurationMs=Grow(Effect.DurationMs,Terms.HoldBp);
+            break;
+        case ELDDemoEffectOp::Shield: case ELDDemoEffectOp::Heal:
+            for (int64* Amount : {&Effect.BaseP2,&Effect.ADRatioBp,&Effect.APRatioBp,&Effect.MaxHPRatioBp,&Effect.ResistRatioBp})
+            { *Amount=Grow(*Amount,Terms.RestoreBp); }
+            break;
+        default: break;
+        }
+    }
+    // The pull turns the knockback, so it travels the longer distance too.
+    if (PullTerms.IsSet()) { GrowCm(PullTerms->DistanceCm,Terms.PushBp); }
+}
+
+void LDSkillCraft::SplitShortfall(int64 CostP2, int64 BarP2, int64 HPBpPerMomentum, int64 MaxHpP2, int64& OutMomentumP2,
+    int64& OutHealthP2)
+{
+    const int64 Cost=FMath::Max<int64>(CostP2,0);
+    OutMomentumP2=FMath::Clamp<int64>(BarP2,0,Cost);
+    const int64 Short=Cost-OutMomentumP2;
+    const int64 Rate=FMath::Max<int64>(HPBpPerMomentum,0), MaxHp=FMath::Max<int64>(MaxHpP2,0);
+    // The hp_cost formula (LDCombatActions ReleaseAbility) on the shortfall.
+    OutHealthP2=Short>0 ? MaxHp/10000*Rate*Short/100+MaxHp%10000*Rate/10000*Short/100 : 0;
+}
+
+int64 LDSkillCraft::RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2)
+{
+    return FMath::Clamp<int64>(FMath::Min(AmountP2,CapP2-RefundedP2),0,MAX_int64);
+}
+
+const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
+    ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed)
+{
+    const FLDDemoRecipeDefinition* Best=nullptr;
+    int32 BestCopies=0;
+    for (const FLDDemoRecipeDefinition& Recipe : Recipes)
+    {
+        if (!Recipe.bAnyDelivery && Recipe.Delivery!=Delivery) { continue; }
+        int32 Copies=0;
+        bool bHeld=true;
+        for (const FLDDemoRecipeCard& Card : Recipe.Cards)
+        {
+            int32 Held=0;
+            for (const FName& Id : Installed) { Held+=Id==Card.Card ? 1 : 0; }
+            bHeld&=Held>=Card.Copies;
+            Copies+=Card.Copies;
+        }
+        if (!bHeld) { continue; }
+        // Strictly more specific only: an equal row later in the table never takes over.
+        if (!Best || Copies>BestCopies || (Copies==BestCopies && Best->bAnyDelivery && !Recipe.bAnyDelivery))
+        {
+            Best=&Recipe;
+            BestCopies=Copies;
+        }
+    }
+    return Best;
+}
+
 bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
     int64 MaxMomentumP2, int64& OutCostP2)
 {

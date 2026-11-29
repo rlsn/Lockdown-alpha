@@ -3,7 +3,7 @@
   "title": "Demo author contract; explicit reviewed inputs and no numeric defaults",
   "type": "object",
   "additionalProperties": false,
-  "required": ["identity", "parameters", "formulas", "policies", "character", "abilities", "stats", "cards", "final_mods", "camps", "boss", "progression", "world", "display"],
+  "required": ["identity", "parameters", "formulas", "policies", "character", "abilities", "stats", "cards", "recipes", "final_mods", "camps", "boss", "progression", "world", "display"],
   "properties": {
     "identity": {
       "type": "object", "additionalProperties": false,
@@ -87,7 +87,7 @@
        
         "SHOP.CardSlots", "SHOP.VocabCardSlots", "SHOP.VocabWeight",
         "SHOP.CardPrice", "SHOP.RefreshPrice", "SHOP.RefreshStep", "SHOP.SkillPointPrice",
-        "SHOP.SkillPointMaxPerMatch", "SHOP.MedalPrice", "SHOP.MedalMaxPerMatch", "DAMAGE.FactorTechCap", "CHAIN.MaxDepth", "CHAIN.MaxEffectsPerStep", "CHAIN.EndSec", "CHAIN.MinKeySteps",
+        "SHOP.SkillPointMaxPerMatch", "DAMAGE.FactorTechCap", "CHAIN.MaxDepth", "CHAIN.MaxEffectsPerStep", "CHAIN.EndSec", "CHAIN.MinKeySteps",
         "CAMP.ResetArrivalRadiusCm",
         "CAMP.ReturnDeadEndPlans", "CAMP.ReturnDeadEndSec",
         "CAMP.GrowthStagesPerSegment", "CAMP.GrowthMaxStage", "CAMP.GrowthHPRatioPerStage", "CAMP.GrowthAttackRatioPerStage",
@@ -275,7 +275,7 @@
         "SHOP.CardPrice": {"$ref": "#/$defs/positive_count"},
         "SHOP.RefreshPrice": {"$ref": "#/$defs/count"}, "SHOP.RefreshStep": {"$ref": "#/$defs/positive_count"},
         "SHOP.SkillPointPrice": {"$ref": "#/$defs/positive_count"}, "SHOP.SkillPointMaxPerMatch": {"$ref": "#/$defs/positive_count"},
-        "SHOP.MedalPrice": {"$ref": "#/$defs/positive_count"}, "SHOP.MedalMaxPerMatch": {"$ref": "#/$defs/positive_count"},
+       
        
         "CHAIN.MaxDepth": {"$ref": "#/$defs/positive_count"}, "CHAIN.MaxEffectsPerStep": {"$ref": "#/$defs/positive_count"},
         "CHAIN.EndSec": {"$ref": "#/$defs/positive_sec"}, "CHAIN.MinKeySteps": {"$ref": "#/$defs/positive_count"},
@@ -466,6 +466,7 @@
       }
     },
     "cards": {"type": "array", "minItems": 1, "maxItems": 160, "items": {"$ref": "#/$defs/card"}},
+    "recipes": {"type": "array", "minItems": 0, "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["id", "delivery", "cards"], "properties": {"id": {"$ref": "#/$defs/id"}, "delivery": {"enum": ["any", "GroundPoint", "DirectionProjectile", "Unit", "Self"]}, "cards": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "additionalProperties": false, "required": ["card", "copies"], "properties": {"card": {"$ref": "#/$defs/id"}, "copies": {"type": "integer", "minimum": 1, "maximum": 6}}}}}}},
     "final_mods": {
       "type": "array", "minItems": 8, "maxItems": 8,
       "items": {
@@ -720,6 +721,12 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "delay", "damage_ratio"], "properties": {"op": {"const": "auto_recast"}, "delay": {"$ref": "#/$defs/positive_sec"}, "damage_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "skill_damage_factor"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "hp_cost"}, "ratio": {"$ref": "#/$defs/probability"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "delivery"], "properties": {"op": {"const": "delivery_amp"}, "delivery": {"enum": ["any", "GroundPoint", "DirectionProjectile", "Unit", "Self"]}, "area_ratio": {"$ref": "#/$defs/probability"}, "range_ratio": {"$ref": "#/$defs/probability"}, "speed_ratio": {"$ref": "#/$defs/probability"}, "duration_ratio": {"$ref": "#/$defs/probability"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "effect_amp"}, "knockback_ratio": {"$ref": "#/$defs/probability"}, "control_ratio": {"$ref": "#/$defs/probability"}, "restore_ratio": {"$ref": "#/$defs/probability"}, "zone_ratio": {"$ref": "#/$defs/probability"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "bag_burst"}, "ratio": {"$ref": "#/$defs/probability"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "crit_heal"}, "ratio": {"$ref": "#/$defs/probability"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "short_hp_cost"}, "ratio": {"$ref": "#/$defs/probability"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "armor_to_ad"}, "ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ad_ratio", "damage_type"], "properties": {"op": {"const": "skill_ad_rider"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "damage_type": {"enum": ["Physical", "Magical"]}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "skill_growth"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "element", "stacks"], "properties": {"op": {"const": "skill_element"}, "element": {"$ref": "#/$defs/element"}, "stacks": {"type": "integer", "minimum": 1, "maximum": 10}}},

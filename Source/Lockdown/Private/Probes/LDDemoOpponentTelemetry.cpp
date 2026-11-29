@@ -343,8 +343,7 @@ public:
             Value->SetNumberField(TEXT("assists"), double(Final->Assists));
             Value->SetNumberField(TEXT("capture_sprays"), Hold ? Hold->Sprays : 0);
             Value->SetNumberField(TEXT("capture_interrupted"), Hold ? Hold->Interrupted : 0);
-            // #198 growth: first active, the final Q/W/E, blueprints and stat points, unspent points, active choices and every
-            // learn with its level.
+            // Growth: the first skill, the final Q/W/E, stat points, unspent points and every skill placed with its level.
             TArray<TSharedPtr<FJsonValue>> Actives;
             for (const FLDActiveSlotView& Active : Row.Final.Actives)
             {
@@ -353,8 +352,6 @@ public:
                 Learned->SetNumberField(TEXT("slot"), Active.Slot);
                 Actives.Add(MakeShared<FJsonValueObject>(Learned));
             }
-            TArray<TSharedPtr<FJsonValue>> Blueprints;
-            for (const FName& Blueprint : Row.Final.PendingBlueprints) { Blueprints.Add(MakeShared<FJsonValueString>(Blueprint.ToString())); }
             TArray<TSharedPtr<FJsonValue>> StatPoints;
             for (const FLDStatPointsView& Stat : Row.Final.StatPoints)
             {
@@ -365,10 +362,8 @@ public:
             }
             Value->SetNumberField(TEXT("first_active_ms"), double(Row.FirstActiveMs));
             Value->SetArrayField(TEXT("actives"), Actives);
-            Value->SetArrayField(TEXT("blueprints"), Blueprints);
             Value->SetArrayField(TEXT("stat_points"), StatPoints);
             Value->SetNumberField(TEXT("unspent_points"), double(Row.Final.UnspentPoints));
-            Value->SetNumberField(TEXT("choices"), Row.Final.ActiveOpportunitiesConsumed);
             Value->SetArrayField(TEXT("learns"), Row.Learns);
             Value->SetNumberField(TEXT("capture_attempts"), Hold ? Hold->Attempts : 0);
             Value->SetNumberField(TEXT("capture_resumes"), Hold ? Hold->Resumes : 0);

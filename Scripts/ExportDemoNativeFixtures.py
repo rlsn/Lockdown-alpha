@@ -156,7 +156,7 @@ def effect(value):
         "MultiplierBp": 0, "Count": 0, "BasicCount": 0, "SecondaryRatioBp": 0, "SecondaryDurationMs": 0,
         "LimitP2": 0, "Element": 0, "AngleDegrees": rational(), "CostRatioBp": 0,
         "ExtraDurationMs": 0, "ExtraDistanceCm": rational(),
-        "bCenterOnly": False, "bAsDash": False, "bAlwaysCrit": False,
+        "bCenterOnly": False, "bAsDash": False, "bAlwaysCrit": False, "DeliveryMask": 0,
     }
     for source, dest in (
         ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("adaptive_ratio", "AdaptiveRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
@@ -235,6 +235,15 @@ def card_terms(value, result):
         result["StepRate"] = rational(value["step"])
     elif op == "element_duration":
         result["MultiplierBp"] = scalar(value["multiplier"])
+    elif op == "delivery_amp":
+        result["DeliveryMask"] = 255 if value["delivery"] == "any" else 1 << TARGETS.index(value["delivery"])
+        for source, dest in (("area_ratio", "RatioBp"), ("range_ratio", "SecondaryRatioBp"), ("speed_ratio", "MultiplierBp"),
+                             ("duration_ratio", "CostRatioBp")):
+            result[dest] = scalar(value[source]) if source in value else 0
+    elif op == "effect_amp":
+        for source, dest in (("knockback_ratio", "RatioBp"), ("control_ratio", "SecondaryRatioBp"),
+                             ("restore_ratio", "MultiplierBp"), ("zone_ratio", "CostRatioBp")):
+            result[dest] = scalar(value[source]) if source in value else 0
     elif op == "craft_cost":
         result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
     elif op == "kill_growth" and "assist_ratio" in value:
@@ -624,7 +633,7 @@ def parameter_projection(parameters):
     }
     result["Shop"] = {dest: parameters["SHOP." + dest] for dest in (
         "CardSlots", "VocabCardSlots", "CardPrice", "RefreshPrice", "RefreshStep",
-        "SkillPointPrice", "SkillPointMaxPerMatch", "MedalPrice", "MedalMaxPerMatch")}
+        "SkillPointPrice", "SkillPointMaxPerMatch")}
     result["Shop"]["VocabWeightBp"] = scalar(parameters["SHOP.VocabWeight"])
     result["AI"] = {}
     for source, dest in (
@@ -749,6 +758,11 @@ def expected_projection(compilation):
         } for row in data["abilities"]],
         "Stats": [{"Id": row["id"], "NativeId": row["native_id"], "PerPoint": stats(row["per_point"])} for row in data["stats"]],
         "Cards": [card(row) for row in data["cards"]],
+        "Recipes": [{
+            "Id": row["id"], "bAnyDelivery": row["delivery"] == "any",
+            "Delivery": 0 if row["delivery"] == "any" else TARGETS.index(row["delivery"]),
+            "Cards": [{"Card": entry["card"], "Copies": entry["copies"]} for entry in row["cards"]],
+        } for row in data["recipes"]],
         "FinalMods": [{
             "Id": row["id"], "NativeId": row["native_id"], "Sprays": row.get("sprays", 0),
             **{dest: scalar(row[source]) if source in row else 0 for source, dest in (

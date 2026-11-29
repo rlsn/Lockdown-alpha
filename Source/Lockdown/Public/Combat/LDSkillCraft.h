@@ -12,6 +12,12 @@ class FLDDemoContentSnapshot;
 //
 // The result never depends on the order the cards were installed or received in: every merge rule is commutative.
 // Copies of one card are separate cards, so a second copy adds its payload and its costs again.
+// The summed deltas (basis points over x1) the generic passives (delivery_amp, effect_amp) put into one learned release.
+struct FLDSkillPassiveTerms
+{
+    int64 AreaBp=0, ReachBp=0, FlightBp=0, LifeBp=0, PushBp=0, HoldBp=0, RestoreBp=0, ZoneBp=0;
+};
+
 namespace LDSkillCraft
 {
     // The payload operations a build card adds to its host's release (the rest of a build card is a workshop modifier such
@@ -44,6 +50,34 @@ namespace LDSkillCraft
     // whole max HP; any other skill while its cost fits MaxMomentumP2. False on a negative or overflowing term.
     LOCKDOWN_API bool Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
         int64 MaxMomentumP2, int64& OutCostP2);
+
+    // Adds one copy of a generic passive to the terms of a release of Mode: delivery_amp when its delivery mask holds Mode
+    // (area, cast range, flight speed, creation life), effect_amp always (knockback and pull distance, stun and slow time,
+    // shield and heal amounts, zone life). Copies and cards add their deltas, so the result is order-free. False when
+    // Effect is neither op or a delivery_amp of another delivery.
+    LOCKDOWN_API bool AddPassive(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect, FLDSkillPassiveTerms& Terms);
+
+    // Applies Terms (all but AreaBp, which CompileCardActive adds to the reshape area) to a learned release: cast range with
+    // a unit, a flight or a ground point, flight speed with a flight; a zone's life (with whole extra pulses at its own
+    // interval), a bag's and a trap's; knockback and pull distances; stun, slow and zone slow durations; every shield and
+    // heal coefficient. Each term is x(1 + delta).
+    LOCKDOWN_API void ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTargetDefinition& Target, FLDDemoAbilityValues& Values,
+        TOptional<FLDDemoEffectDefinition>& PullTerms);
+
+    // short_hp_cost: a cost the bar holds only part of is paid with the whole bar and the shortfall in health, at
+    // HPBpPerMomentum of max HP per momentum (hp_cost's rate); a bar that covers the cost pays it all and no health.
+    LOCKDOWN_API void SplitShortfall(int64 CostP2, int64 BarP2, int64 HPBpPerMomentum, int64 MaxHpP2, int64& OutMomentumP2,
+        int64& OutHealthP2);
+
+    // The part of a release's momentum grant its refund cap still allows: grants of one release add up to at most CapP2
+    // (RefundedP2: what it already returned). Never negative.
+    LOCKDOWN_API int64 RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2);
+
+    // The recipe naming a crafted skill: of the rows whose delivery is Delivery (or any) and whose every card is among
+    // Installed at least its copies, the one asking the most copies in all, then a delivery-specific row over an any row,
+    // then the earlier row. Installed: the id of every build card on the skill, copies repeated. Null without a match.
+    LOCKDOWN_API const FLDDemoRecipeDefinition* MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
+        ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed);
 
     // Folds one installed copy's level-grown effects into the host's terms:
     //   damage, zone_damage  base and every ratio add into the one package; differing types make it magical (an adaptive

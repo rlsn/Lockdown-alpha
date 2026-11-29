@@ -152,45 +152,6 @@ bool ParseSeed(const FString& Text, uint64& Out)
     return FString::Printf(TEXT("%llu"), Out) == Text;
 }
 
-bool ParseChoice(const FJsonObject& Object, const FString& Where, FLDEvaluationChoice& Out, FString& Error)
-{
-    FString Rule;
-    if (!OnlyKeys(Object, {TEXT("rule"), TEXT("index"), TEXT("definition")}, Where, Error)
-        || !ReadString(Object, TEXT("rule"), Where, Rule, Error)) { return false; }
-    Out = {};
-    if (Rule == TEXT("ai_select"))
-    {
-        Out.Rule = ELDEvaluationChoiceRule::AISelect;
-        if (Object.Values.Contains(TEXT("index")) || Object.Values.Contains(TEXT("definition")))
-        {
-            Error = Where + TEXT(": ai_select takes no index or definition");
-            return false;
-        }
-        return true;
-    }
-    if (Rule == TEXT("option_index"))
-    {
-        int64 Index = 0;
-        if (!ReadInteger(Object, TEXT("index"), Where, 0, 2, Index, Error)) { return false; }
-        if (Object.Values.Contains(TEXT("definition"))) { Error = Where + TEXT(": option_index takes no definition"); return false; }
-        Out.Rule = ELDEvaluationChoiceRule::OptionIndex;
-        Out.Index = int32(Index);
-    }
-    else if (Rule == TEXT("definition"))
-    {
-        if (!ReadString(Object, TEXT("definition"), Where, Out.DefinitionId, Error)) { return false; }
-        if (Object.Values.Contains(TEXT("index"))) { Error = Where + TEXT(": definition takes no index"); return false; }
-        if (!IsIdentifier(Out.DefinitionId, 96)) { Error = Where + TEXT(".definition: not a definition id"); return false; }
-        Out.Rule = ELDEvaluationChoiceRule::Definition;
-    }
-    else
-    {
-        Error = FString::Printf(TEXT("%s.rule: unknown rule '%s'"), *Where, *Rule);
-        return false;
-    }
-    return true;
-}
-
 // The approved definition id subset of the build wire ([a-z][a-z0-9_]*, at most 63 bytes).
 bool IsDefinitionId(const FString& Text)
 {
@@ -245,10 +206,10 @@ bool ParseStep(const FJsonObject& Object, const FString& Where, FLDEvaluationBui
         Out.Kind = EKind::AllocatePoints;
         bShape = OnlyKeys(Object, {TEXT("step"), TEXT("at"), TEXT("points")}, Where, Error);
     }
-    else if (Step == TEXT("learn") || Step == TEXT("replace"))
+    else if (Step == TEXT("deliver"))
     {
-        Out.Kind = Step == TEXT("learn") ? EKind::LearnBlueprint : EKind::ReplaceActive;
-        bShape = OnlyKeys(Object, {TEXT("step"), TEXT("at"), TEXT("blueprint"), TEXT("slot")}, Where, Error);
+        Out.Kind = EKind::SetDelivery;
+        bShape = OnlyKeys(Object, {TEXT("step"), TEXT("at"), TEXT("delivery"), TEXT("slot")}, Where, Error);
     }
     else if (Step == TEXT("respec"))
     {
@@ -261,7 +222,7 @@ bool ParseStep(const FJsonObject& Object, const FString& Where, FLDEvaluationBui
         return false;
     }
     if (!bShape) { return false; }
-    if ((Out.Kind == EKind::ReplaceActive || Out.Kind == EKind::Respec)
+    if (Out.Kind == EKind::Respec
         && Out.Window != ELDEvaluationStepWindow::OpeningRest)
     {
         Error = FString::Printf(TEXT("%s.at: %s is a rest-window command (spec §5); the field never admits it"), *Where, *Step);
@@ -294,10 +255,10 @@ bool ParseStep(const FJsonObject& Object, const FString& Where, FLDEvaluationBui
             }
         }
     }
-    if (Out.Kind == EKind::LearnBlueprint || Out.Kind == EKind::ReplaceActive)
+    if (Out.Kind == EKind::SetDelivery)
     {
         FString Slot;
-        if (!ReadDefinition(Object, TEXT("blueprint"), Where, Out.Blueprint, Error) || !ReadString(Object, TEXT("slot"), Where, Slot, Error))
+        if (!ReadDefinition(Object, TEXT("delivery"), Where, Out.Delivery, Error) || !ReadString(Object, TEXT("slot"), Where, Slot, Error))
         {
             return false;
         }
@@ -338,16 +299,13 @@ bool ParseContender(const FJsonObject& Object, const FString& Where, FLDEvalCont
 {
     using namespace LDBuildEvaluation;
     int64 Slot = 0, Supply = 0;
-    const TArray<TSharedPtr<FJsonValue>>* Choices = nullptr;
     const TArray<TSharedPtr<FJsonValue>>* LevelCards = nullptr;
     const TArray<TSharedPtr<FJsonValue>>* Build = nullptr;
-    if (!OnlyKeys(Object, {TEXT("role"), TEXT("slot"), TEXT("supply_xp"), TEXT("choices"),
-            TEXT("level_cards"), TEXT("build"), TEXT("stance"), TEXT("breakout_preset"), TEXT("empower_host")},
+    if (!OnlyKeys(Object, {TEXT("role"), TEXT("slot"), TEXT("supply_xp"), TEXT("level_cards"), TEXT("build"), TEXT("stance"), TEXT("breakout_preset"), TEXT("empower_host")},
             Where, Error)
         || !ReadString(Object, TEXT("role"), Where, Out.Role, Error)
         || !ReadInteger(Object, TEXT("slot"), Where, 0, DuelAISlots - 1, Slot, Error)
         || !ReadInteger(Object, TEXT("supply_xp"), Where, 0, 1000000, Supply, Error)
-        || !ReadArray(Object, TEXT("choices"), Where, Choices, Error)
         || !ReadArray(Object, TEXT("level_cards"), Where, LevelCards, Error)
         || !ReadArray(Object, TEXT("build"), Where, Build, Error))
     {
@@ -490,22 +448,6 @@ bool ParseContender(const FJsonObject& Object, const FString& Where, FLDEvalCont
             return false;
         }
         Out.LevelCards.Add(FName(*Id));
-    }
-    if (Choices->IsEmpty() || Choices->Num() > MaxChoices)
-    {
-        Error = FString::Printf(TEXT("%s.choices: 1..%d rules"), *Where, MaxChoices);
-        return false;
-    }
-    for (int32 Index = 0; Index < Choices->Num(); ++Index)
-    {
-        const FString At = FString::Printf(TEXT("%s.choices[%d]"), *Where, Index);
-        const TSharedPtr<FJsonObject>* Row = nullptr;
-        if (!(*Choices)[Index].IsValid() || !(*Choices)[Index]->TryGetObject(Row) || !Row || !Row->IsValid())
-        {
-            Error = At + TEXT(": an object is required");
-            return false;
-        }
-        if (!ParseChoice(**Row, At, Out.Choices.AddDefaulted_GetRef(), Error)) { return false; }
     }
     if (Build->Num() > MaxBuildSteps)
     {
@@ -851,7 +793,6 @@ public:
             FLDEvaluationProfile Profile;
             Profile.Opponent = Sides[1 - Index].Contender;
             Profile.Site = Row.Site;
-            Profile.Choices = Row.Contenders[Index].Choices;
             Profile.Build = Row.Contenders[Index].Build;
             Profile.Stance = Row.Contenders[Index].Stance;
             Profile.StandoffCm = Row.Contenders[Index].StandoffCm;
@@ -931,7 +872,6 @@ public:
             Value->SetBoolField(TEXT("progression_valid"), View.bValid);
             Value->SetNumberField(TEXT("level"), View.Level);
             Value->SetNumberField(TEXT("xp"), double(View.CumulativeXP));
-            Value->SetNumberField(TEXT("planned_choices"), Row.Contenders[Index].Choices.Num());
             Value->SetNumberField(TEXT("unspent_points"), double(View.UnspentPoints));
             TArray<TSharedPtr<FJsonValue>> StatPoints;
             for (const FLDStatPointsView& Stat : View.StatPoints)

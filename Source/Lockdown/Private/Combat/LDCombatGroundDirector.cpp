@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "LDPropHits.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDTacticalRules.h"
@@ -254,6 +255,12 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
         if (!CollectAreaTargets(Ground.CentreCm,Reach(Ground),FindBody(Ground.Owner.SourceBody),Ground.Owner.SourceEntity,Inside,Error))
         { Error=TEXT("Ground tick: ")+Error; return false; }
         const int64 R=LDCombatElements::ReactionDamageP2(Ground.Owner.Level,Ground.Owner.SourceAPP2,Elements);
+        if ((Ground.Kind==ELDGroundStateKind::Fire || Ground.Kind==ELDGroundStateKind::Field)
+            && Ground.Owner.SourceBody.IsValid() && Ground.Owner.SourceBody.Victim.Kind==ELDVictimKind::Contender)
+        {
+            LDPropHits::SweepArea(*GetWorld(),Ground.CentreCm,FGuid::NewGuid(),[&Ground](const FVector& Near)
+            { return LDCombatElements::GroundContains(Ground,Near); });
+        }
         for (const FLDCombatBodyRef& Ref : Inside)
         {
             ALDCharacter* Actor=nullptr;

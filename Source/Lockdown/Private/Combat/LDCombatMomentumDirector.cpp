@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDSkillCraft.h"
 
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -66,6 +67,15 @@ int64 ALDCombatDirector::GrantMomentum(FLDBodyCombatState& Body, int64 AmountP2,
     if (ILDLifeAuthority* Mode=Authority()) { TrackEmpowerArmed(Body,Mode->GetAuthorityNowMs()); }
     ++Body.Resources.Revision;
     MarkViewChanged(Body.Victim.EntityId);
+    return Applied;
+}
+
+int64 ALDCombatDirector::GrantCastRefund(FLDBodyCombatState& Body, FLDCombatCastLedger* Ledger, int64 AmountP2,
+    ELDMomentumBook Kind)
+{
+    if (!Ledger) { return GrantMomentum(Body,AmountP2,Kind); }
+    const int64 Applied=GrantMomentum(Body,LDSkillCraft::RefundRoom(Ledger->RefundCapP2,Ledger->RefundedP2,AmountP2),Kind);
+    Ledger->RefundedP2+=FMath::Max<int64>(Applied,0);
     return Applied;
 }
 

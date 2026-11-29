@@ -234,7 +234,6 @@ const TCHAR* LDGrowthWire::ReasonName(ELDGrowthReason Reason)
     case ELDGrowthReason::ShopStale: return TEXT("ShopStale");
     case ELDGrowthReason::BuildCardLimit: return TEXT("BuildCardLimit");
     case ELDGrowthReason::NoShop: return TEXT("NoShop");
-    case ELDGrowthReason::MedalLimit: return TEXT("MedalLimit");
     case ELDGrowthReason::SlotLocked: return TEXT("SlotLocked");
     case ELDGrowthReason::SkillWindingUp: return TEXT("SkillWindingUp");
     case ELDGrowthReason::CommandRetired: return TEXT("CommandRetired");
