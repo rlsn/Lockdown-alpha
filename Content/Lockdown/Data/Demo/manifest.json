@@ -1,14 +1,14 @@
 {
-  "author_schema_sha256": "1ca76317c3ed6348dbf51017ed8b176b25f4cf92ab0046df2f38df69628c1a24",
+  "author_schema_sha256": "6c5226814031a0f20fa9fd4ca3ce81c0350a521593a71777c15319f3c3837167",
   "content": {
     "file": "demo_content.json",
-    "sha256": "638a1cb62a7bd6b2ed8ecd32f57a852205e75939c2eed9509247668acc6db7f5"
+    "sha256": "58fd678ceddc5702b729918f88707b7008efcc0960b28faae395b4f8f83d1f0f"
   },
-  "display_sha256": "c2d166c4377ab7c74096407b604329d9a1723792bda6cdfbca81225b61d3b0de",
+  "display_sha256": "0a24485c04387d0fad96d54092ccb8d5fb67f3fd3e6e44547a3ef5832f4628fc",
   "format": "lockdown-demo-content",
   "handler_revision": 16,
-  "native_contract_sha256": "826199211a4e76ef5fd60e15b9b2d621214d68a34e56041ca1ed0dd6552fe27b",
-  "native_ids_sha256": "48407dab8673a1fa088d04964341a258324f33b6acae392399071ecee1919808",
+  "native_contract_sha256": "d71f4faced11ff5621fdaf25a6dd565270fed2e0a44249a2bc0054fd8df8ff17",
+  "native_ids_sha256": "175d797a58878752f9b1ce1aaada90899fb0a03f66ef9cbc3be329459e135d18",
   "projection_revision": 12,
   "schema_version": 9,
   "world": {
