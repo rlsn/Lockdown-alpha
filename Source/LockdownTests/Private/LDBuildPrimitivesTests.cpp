@@ -6199,8 +6199,8 @@ bool FLDEmpowerSkillsPayTest::RunTest(const FString& Parameters)
     FLDEmpowerProtoSettings Parsed;
     FString Error;
     TestTrue(TEXT("The switches parse"), LDAutoEmpower::ParseProto(
-        TEXT("-LDEmpower -LDEmpowerSkillsPay -LDEmpowerThreshold=70 -LDEmpowerCost=15 -LDEmpowerSkillHostCost=0"), Parsed, Error)
-        && Parsed.bSkillsPay && Parsed.ThresholdP2 == 7000 && Parsed.CostP2 == 1500 && Parsed.SkillHostCostP2 == 0);
+        TEXT("-LDEmpower -LDEmpowerSkillsPay -LDEmpowerThreshold=70 -LDEmpowerCost=15 -LDEmpowerSkillHostCost=0 -LDEmpowerBlockToPrice"), Parsed, Error)
+        && Parsed.bSkillsPay && Parsed.ThresholdP2 == 7000 && Parsed.CostP2 == 1500 && Parsed.SkillHostCostP2 == 0 && Parsed.bBlockToPrice);
     TestFalse(TEXT("A threshold without a cost is refused"), LDAutoEmpower::ParseProto(TEXT("-LDEmpowerThreshold=70"), Parsed, Error));
     TestFalse(TEXT("A cost above the threshold is refused"),
         LDAutoEmpower::ParseProto(TEXT("-LDEmpowerThreshold=40 -LDEmpowerCost=50"), Parsed, Error));
@@ -6363,6 +6363,14 @@ bool FLDEmpowerChainNoMomentumTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The bar only lost the spend"), F.Body(Caster).Resources.MomentumP2, Before - 500);
     FAccess::SetChain(*F.Driver, FGuid());
     TestEqual(TEXT("Outside the chain it gains again"), FAccess::GrantMomentum(*F.Driver, F.Body(Caster), 100), int64(100));
+    // M-13 prototype -LDEmpowerBlockToPrice: the chain keeps only as much as the price paid, the rest reaches the caster.
+    FAccess::EmpowerProto(*F.Driver).bBlockToPrice = true;
+    F.Body(Caster).EmpowerBlockLeftP2 = 1500;
+    FAccess::OpenEmpoweredChain(*F.Driver, F.Body(Caster), 1000);
+    TestEqual(TEXT("Block to price: the first gain is kept up to the price"), FAccess::GrantMomentum(*F.Driver, F.Body(Caster), 1000), int64(0));
+    TestEqual(TEXT("Block to price: past the price the rest arrives"), FAccess::GrantMomentum(*F.Driver, F.Body(Caster), 1000), int64(500));
+    TestEqual(TEXT("Block to price: after the price everything arrives"), FAccess::GrantMomentum(*F.Driver, F.Body(Caster), 300), int64(300));
+    FAccess::SetChain(*F.Driver, FGuid());
     return true;
 }
 

@@ -42,8 +42,10 @@ struct FLDEmpowerProtoSettings
     int64 CostP2=-1;
     // -LDEmpowerSkillHostCost=<momentum>: a Q/W/E host's price instead of the cost (0: the skill's own cost is all it pays).
     int64 SkillHostCostP2=-1;
+    // -LDEmpowerBlockToPrice: rule E1 keeps from an empowered action's chains only as much income as its price paid.
+    bool bBlockToPrice=false;
 
-    bool Any() const { return bSkillsPay || ThresholdP2>=0 || SkillHostCostP2>=0; }
+    bool Any() const { return bSkillsPay || ThresholdP2>=0 || SkillHostCostP2>=0 || bBlockToPrice; }
 };
 
 namespace LDAutoEmpower

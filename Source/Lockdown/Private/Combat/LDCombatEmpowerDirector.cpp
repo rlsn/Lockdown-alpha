@@ -257,6 +257,7 @@ int32 ALDCombatDirector::PayEmpower(FLDBodyCombatState& Body, const FLDCombatAct
         {
             const int64 Paid=-GrantMomentum(Body,-LDAutoEmpower::PriceP2(*P,EmpowerProto,Action.Entry),ELDMomentumBook::Spent);
             Body.EmpowerSpentP2+=Paid;
+            Body.EmpowerBlockLeftP2=Paid;
         }
         Serial=++Body.Empowerments;
         Body.LastEmpowerProcessor=Action.EmpowerProcessor;
