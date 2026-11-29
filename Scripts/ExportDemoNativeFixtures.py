@@ -141,7 +141,7 @@ def target(value=None):
 TRIGGERS = ("None", "BasicHit", "AbilityHit", "Damaged", "DashComplete", "AttackSpeedBelow", "MoveSpeedAbove")
 # ELDDemoElement, ELDCardForm and ELDCardType in declaration order.
 ELEMENTS = ("none", "fire", "water", "electric", "chill", "rot", "gust")
-CARD_FORMS = ("", "skill", "dash", "body", "medal")
+CARD_FORMS = ("", "skill", "dash", "body", "medal", "build")
 CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
 
 
@@ -245,6 +245,8 @@ def card_terms(value, result):
         result["StepRate"] = rational(value["step"])
     elif op == "element_duration":
         result["MultiplierBp"] = scalar(value["multiplier"])
+    elif op == "craft_cost":
+        result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
     elif op == "kill_growth" and "assist_ratio" in value:
         result["RatioBp"] = scalar(value["assist_ratio"])
     # Issue #292 P5 cards.
@@ -877,7 +879,8 @@ def expected_projection(compilation):
                       "BasicADRatioBp": scalar(character["basic_attack"]["ad_ratio"]),
                       "BasicIntervalMs": character["basic_attack"]["interval_ms"], "Dash": innate_dash},
         "Abilities": [{
-            "Id": row["id"], "NativeId": row["native_id"], "Opening": row["opening"], "Target": target(row["target"]),
+            "Id": row["id"], "NativeId": row["native_id"], "Opening": row["opening"], "bCrafted": row.get("crafted", False),
+            "Target": target(row["target"]),
             "WindupMs": scalar(row["windup"]), "CooldownFamily": row["cooldown_family"],
             "Element": SKILL_ELEMENTS.index(row["element"]), "HitType": HIT_TYPES.index(row["hit_type"]),
             "VocabMask": vocab_mask(row.get("vocab", [])), "Values": values(row),

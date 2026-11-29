@@ -5,14 +5,15 @@
 // Reservations describe the wire format, not an approved or enabled content set.
 // Retired identities must never be reused: skill 0..61 and item 0..98, 107, 113..114.
 enum class ELDDemoCharacterId : uint8 { CharacterDemo=1 };
-// #198/#345: abilities are 92-100, 102-103, 114-115, 117, 126-129, 131-136; 0-91, 101, 104-113, 116, 118-125 and 130 are retired.
+// #198/#345: abilities are 92-100, 102-103, 114-115, 117, 126-129, 131-136 and the crafted deliveries 137-140; 0-91, 101, 104-113, 116, 118-125 and 130 are retired.
 enum class ELDDemoAbilityId : uint8
 {
     ActivePantsDown=92, ActiveCrotchGrab=93, ActiveSnarkBolt=94, ActiveSeethe=95, ActiveBailOut=96, ActiveElbow=97, ActiveNotMad=98, ActiveStareDown=99, ActiveQuickMeeting=100, ActiveUnplug=102, ActiveTripleCombo=103,
     ActiveOpenMic=114, ActiveCalculusDrop=115, ActiveFlyerTrap=117,
     ActiveHoseDown=126, ActiveZap=127, ActiveChargedRam=128, ActiveBrace=129,
     ActiveColaShake=131, ActiveDeskFan=132, ActiveStaleTakeout=133, ActiveSchoolBag=134,
-    ActiveFlurryRush=135, ActiveCordonTape=136
+    ActiveFlurryRush=135, ActiveCordonTape=136,
+    CraftGround=137, CraftDirectional=138, CraftTargeted=139, CraftSelf=140
 };
 // #198: the five point-bought stats share the former attribute-card number space; 0-26 are retired.
 enum class ELDDemoStatId : uint8
@@ -45,7 +46,8 @@ enum class ELDDemoCardId : uint16
     CardBrainSpeed=290, CardSpellbladeEcho=291, CardHeavyMallet=292, CardLetBulletsFly=293, CardEagleStance=294,
     CardRunawayTrain=295, CardSkateBlade=297, CardTonnageCrush=298, CardHulkingPresence=299,
     CardIronHedgehog=300, CardReactivePlating=301, CardDesperado=302, CardFuelTheFire=303, CardRogueWorks=304,
-    CardMartialScholar=305
+    CardMartialScholar=305,
+    BuildBlaze=306, BuildFrost=307, BuildHeavy=308, BuildSoak=309, BuildSnare=310, BuildSpark=311
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
@@ -88,5 +90,6 @@ enum class ELDDemoEffectOp : uint16
     GrabLine=256, BackstabLunge=257, ParryStance=258, WarcryRing=259, SlipperPickup=260, FrenzyWaves=261, CordonLine=262,
     BrainSpeed=263, SpellbladeEcho=264, HeavyMallet=265, ProjectileFlightAmp=266, EagleStance=267,
     RunawayTrain=268, SkateBlade=270, TonnageCrush=271, HulkingPresence=272,
-    IronHedgehog=273, ReactivePlating=274, Desperado=275, FuelTheFire=276, RogueWorks=277, MartialScholar=278
+    IronHedgehog=273, ReactivePlating=274, Desperado=275, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
+    CraftCost=279
 };

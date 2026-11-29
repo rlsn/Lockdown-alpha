@@ -1007,10 +1007,12 @@ bool FLDDemoContentDisplayStringTableTest::RunTest(const FString& Parameters)
     // and 12..14 (7, 8 and 11 are retired), the #112 C2 knockback (a breach shows as exposed), the two #147 statuses
     // (silence, burn), attack_slowed (#198 retires cowering and contact_guard), the wet, electrified (shock) and braced states,
     // the P4 chilled and rotten, plus the two camp-only enrage and guarding states. Every active also has one row per rank step
-    // (2A..3B2).
+    // (2A..3B2); a crafted delivery has none.
     const int32 Statuses = 6 + 5 + 1 + 2 + 1 + 3 + 2 + 2;
+    int32 BranchRows = 0;
+    for (const FLDDemoAbilityDefinition& Ability : Definitions.Abilities) { BranchRows += Ability.Branches.Num(); }
     TestEqual(TEXT("Every approved content and status identity is displayed"), Definitions.Display.Num(),
-        1 + Definitions.Abilities.Num() * (1 + 6) + Definitions.Stats.Num() + Definitions.Cards.Num() + Definitions.FinalMods.Num() + Definitions.Monsters.Num()
+        1 + Definitions.Abilities.Num() + BranchRows + Definitions.Stats.Num() + Definitions.Cards.Num() + Definitions.FinalMods.Num() + Definitions.Monsters.Num()
         + Statuses);
     for (const FLDDemoDisplayDefinition& Row : Definitions.Display)
     {
@@ -1326,8 +1328,8 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     {
         OpeningPool += Ability.Opening ? 1 : 0;
     }
-    TestEqual(TEXT("Twenty-four single-level actives"), Definitions.Abilities.Num(), 24);
-    TestEqual(TEXT("Fifteen actives form the opening pool"), OpeningPool, 15);
+    TestEqual(TEXT("Twenty-four single-level actives and four crafted deliveries"), Definitions.Abilities.Num(), 28);
+    TestEqual(TEXT("Fifteen actives and the four crafted deliveries form the opening pool"), OpeningPool, 19);
     TestTrue(TEXT("Levels 2, 5 and 9 each enqueue one active opportunity"), Definitions.Progression.ActiveOfferLevels == TArray<int32>{2, 5, 9});
     const FLDDemoContentParameters& P = Definitions.Parameters;
     TestTrue(TEXT("Growth points and the build safe window are the approved values"),
@@ -1405,14 +1407,14 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
-    if (!TestEqual(TEXT("Eighty-five cards and five element medals"), Definitions.Cards.Num(), 90)) { return false; }
+    if (!TestEqual(TEXT("Eighty-five cards, five element medals and six build cards"), Definitions.Cards.Num(), 96)) { return false; }
     int32 Forms[int32(ELDCardForm::Count)] = {};
     int32 Types[int32(ELDCardType::Count)] = {};
     uint16 Previous = 199;
     for (const FLDDemoCardDefinition& Row : Definitions.Cards)
     {
-        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-305"), *Row.Id),
-            Row.NativeId > Previous && Row.NativeId <= 305);
+        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-311"), *Row.Id),
+            Row.NativeId > Previous && Row.NativeId <= 311);
         Previous = Row.NativeId;
         ++Forms[int32(Row.Form)];
         ++Types[int32(Row.Type)];
@@ -1426,9 +1428,9 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("FindCard resolves %s to its own row: %s"), *Row.Id, *Error),
             Snapshot->FindCard(Row.Id, Found, Error) && Found == &Row);
     }
-    TestTrue(TEXT("Twenty skill, ten dash and fifty-five body cards and five element medals"),
+    TestTrue(TEXT("Twenty skill, ten dash and fifty-five body cards, five element medals and six build cards"),
         Forms[int32(ELDCardForm::Skill)] == 20 && Forms[int32(ELDCardForm::Dash)] == 10
-        && Forms[int32(ELDCardForm::Body)] == 55 && Forms[int32(ELDCardForm::Medal)] == 5);
+        && Forms[int32(ELDCardForm::Body)] == 55 && Forms[int32(ELDCardForm::Medal)] == 5 && Forms[int32(ELDCardForm::Build)] == 6);
     TestTrue(TEXT("Every card type has cards"), Algo::AllOf(Types, [](int32 Count) { return Count > 0; }));
     const FLDDemoCardParameters& Cards = Definitions.Parameters.Cards;
     TestTrue(TEXT("Capacity 6 plus one per three levels, three-card offers, three free rerolls plus one per rest"),

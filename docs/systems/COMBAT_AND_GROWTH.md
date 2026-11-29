@@ -55,6 +55,19 @@
 
 对局正常锁定 `MatchResult` 时，每位真人拥有者收到本局完整 `FLDBuildBlueprint`（`schema=lockdown.build-blueprint`、`schema_version=5`），包含开局至终局每次构筑结构变更的版本时间段、Q/W/E 分支、五维分配、已装牌/勋章及宿主绑定参数、终局改装与归属伤害统计，并由 `LDBuildBlueprintStore` 原子写入 `Saved/Blueprints/match-<ResultId>.ldbuild.json`（自动保留最近 50 份且总计 `<= 100 MiB`）。
 
+## 白板技能合成
+
+白板技能 = 一张卡面（`abilities` 里 `crafted: true` 的行，`FLDDemoAbilityDefinition::bCrafted`，没有分支）+ 装在它上面的构筑牌（`ELDCardForm::Build`）。规则在 `LDSkillCraft`，入口是 `LDCombatSourceRules::CompileCardActive`：每次读取技能条款（准入、释放、本人视图）都从已装牌重新合成，不为任何组合保存独立技能。卡面与构筑牌的内容和数值见[内容与数值](../demo/CONTENT_AND_BALANCE.md)。
+
+- **卡面**：投掷 `craft_ground`（`GroundPoint` + `ground_impact`）、方向 `craft_directional`（`DirectionProjectile`，有飞行时间）、锁定 `craft_targeted`（`Unit`）、自身 `craft_self`（`Self` + `self_area`）。卡面自带一份自适应伤害，不装牌也能放。
+- **构筑牌的三部分**：载荷操作（`damage`、`burn`、`breach`、`wet`、`electrify`、`chill`、`rot`、`slow`、`stun`、`knockback`，按主动技能的字段形状书写）并入宿主每次命中的同一份载荷；工坊修饰（`reshape`、`cooldown_cost`）走原有技能牌处理器；`craft_cost` 是这张牌绑定的代价（劲、冷却、前摇的固定增量），不随等级成长。
+- **合并规则**（同一操作只保留一份，结果与获得、安装顺序无关；同名牌多份各算一次，收益和代价都叠）：伤害的基础值与各系数相加；灼烧、破防层数相加；减速取最大比例、时长相加；眩晕时长相加（落到目标时仍受硬控递减）；击退距离相加、位移时长取最长；湿、麻、冻、馊各只挂一次（馊取最长时长与最大削减）；劲耗、冷却、前摇的 `craft_cost` 相加。
+- **结算顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` 加算 → `cooldown_cost`、`reshape` 等乘算修饰 → 释放时再算冷却急速与技术下限。
+- **伤害类型**：一次命中只有一份伤害包。卡面带自适应系数时，类型始终按施法者的额外攻击与法强判定；构筑牌的物理/魔法只决定它加的是攻击系数还是法强系数。
+- **投送能力**（`LDSkillCraft::Delivers`）：四种卡面都把释放的同一份命中载荷交给它打到的身体（单位、弹道接触、落点、自身范围），所以都投送全部载荷操作；其余目标形式不是白板卡面。
+- **安装**（`LDProgression::CardTargetReason`、`ApplyInstallCard`）：构筑牌只能装在白板技能上，且该卡面必须能投送它的全部载荷（`LDSkillCraft::Fits`）；装上后技能劲耗超过 `MOMENTUM.Max` 的拒绝。两种情况都回 `InvalidTarget`，不会出现装上却不生效的牌。没有可装宿主的构筑牌不进牌候选（`HasValidSkillHost`）。构筑牌与其他已装牌共用同一份工坊容量。
+- **换装与冷却**：冷却轨道跟技能定义走，装、卸构筑牌不改 `ReadyAtMs`；已释放的弹道、落点和命中使用释放时的条款快照。
+
 ## 自动强化实验
 
 默认关闭的隔离实验（决定 M-12），参数在 [内容与数值 §3.2.2](../demo/CONTENT_AND_BALANCE.md#322-自动强化实验参数默认关闭) 单点维护。

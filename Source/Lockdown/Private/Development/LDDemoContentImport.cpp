@@ -55,6 +55,10 @@ const FNativeId NativeIds[] =
     DEMO_ID("abilities", "active_school_bag", ELDDemoAbilityId, ActiveSchoolBag),
     DEMO_ID("abilities", "active_flurry_rush", ELDDemoAbilityId, ActiveFlurryRush),
     DEMO_ID("abilities", "active_cordon_tape", ELDDemoAbilityId, ActiveCordonTape),
+    DEMO_ID("abilities", "craft_ground", ELDDemoAbilityId, CraftGround),
+    DEMO_ID("abilities", "craft_directional", ELDDemoAbilityId, CraftDirectional),
+    DEMO_ID("abilities", "craft_targeted", ELDDemoAbilityId, CraftTargeted),
+    DEMO_ID("abilities", "craft_self", ELDDemoAbilityId, CraftSelf),
     DEMO_ID("stats", "stat_physique", ELDDemoStatId, StatPhysique),
     DEMO_ID("stats", "stat_thick_skin", ELDDemoStatId, StatThickSkin),
     DEMO_ID("stats", "stat_strength", ELDDemoStatId, StatStrength),
@@ -150,6 +154,12 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "card_fuel_the_fire", ELDDemoCardId, CardFuelTheFire),
     DEMO_ID("cards", "card_rogue_works", ELDDemoCardId, CardRogueWorks),
     DEMO_ID("cards", "card_martial_scholar", ELDDemoCardId, CardMartialScholar),
+    DEMO_ID("cards", "build_blaze", ELDDemoCardId, BuildBlaze),
+    DEMO_ID("cards", "build_frost", ELDDemoCardId, BuildFrost),
+    DEMO_ID("cards", "build_heavy", ELDDemoCardId, BuildHeavy),
+    DEMO_ID("cards", "build_soak", ELDDemoCardId, BuildSoak),
+    DEMO_ID("cards", "build_snare", ELDDemoCardId, BuildSnare),
+    DEMO_ID("cards", "build_spark", ELDDemoCardId, BuildSpark),
     DEMO_ID("monsters", "monster_scavenger", ELDDemoMonsterId, MonsterScavenger),
     DEMO_ID("monsters", "monster_guardian", ELDDemoMonsterId, MonsterGuardian),
     DEMO_ID("monsters", "monster_dean", ELDDemoMonsterId, MonsterDean),
@@ -339,6 +349,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "fuel_the_fire", ELDDemoEffectOp, FuelTheFire),
     DEMO_ID("effect_ops", "rogue_works", ELDDemoEffectOp, RogueWorks),
     DEMO_ID("effect_ops", "martial_scholar", ELDDemoEffectOp, MartialScholar),
+    DEMO_ID("effect_ops", "craft_cost", ELDDemoEffectOp, CraftCost),
 };
 #undef DEMO_ID
 
@@ -1492,7 +1503,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::RunawayTrain) | OpBit(ELDDemoEffectOp::SkateBlade) |
     OpBit(ELDDemoEffectOp::TonnageCrush) | OpBit(ELDDemoEffectOp::HulkingPresence) | OpBit(ELDDemoEffectOp::IronHedgehog) |
     OpBit(ELDDemoEffectOp::ReactivePlating) | OpBit(ELDDemoEffectOp::Desperado) | OpBit(ELDDemoEffectOp::FuelTheFire) |
-    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar);
+    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) | OpBit(ELDDemoEffectOp::CraftCost);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1536,7 +1547,16 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar),
     // A medal names one element.
     OpBit(ELDDemoEffectOp::SkillElement),
+    // A build card (DemoContent.FORM_OPS["build"]): active-form payloads, then its modifiers and flat costs.
+    OpBit(ELDDemoEffectOp::Damage) | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) |
+    OpBit(ELDDemoEffectOp::Wet) | OpBit(ELDDemoEffectOp::Electrify) | OpBit(ELDDemoEffectOp::Chill) | OpBit(ELDDemoEffectOp::Rot) |
+    OpBit(ELDDemoEffectOp::Slow) | OpBit(ELDDemoEffectOp::Stun) | OpBit(ELDDemoEffectOp::Knockback) |
+    OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost) | OpBit(ELDDemoEffectOp::CraftCost),
 };
+static_assert(UE_ARRAY_COUNT(FormOps) == int32(ELDCardForm::Count));
+// The build card operations that take their card form; every other build operation is a payload in its active form.
+constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost)
+    | OpBit(ELDDemoEffectOp::CraftCost);
 // Workshop mod operations a skill branch may also give an active (DemoContent.BRANCH_MOD_OPS).
 constexpr FOpMask BranchModOps = OpBit(ELDDemoEffectOp::Pull) | OpBit(ELDDemoEffectOp::ProjectileReturn)
     | OpBit(ELDDemoEffectOp::ProjectilePierce) | OpBit(ELDDemoEffectOp::EchoImpact) | OpBit(ELDDemoEffectOp::ZoneTether)
@@ -1557,8 +1577,9 @@ bool ElementField(const FString& Name, ELDDemoElement& Out)
     return false;
 }
 
-// bCard: the effect belongs to a card (spec §7) and takes the card form of its operation.
-bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FCheck& Check, const FString& Path)
+// bCard: the effect belongs to a card (spec §7) and takes the card form of its operation. bBuild: the effect belongs to a
+// build card; its payload takes the active form and only its modifiers (BuildModifierOps) the card form.
+bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FCheck& Check, const FString& Path, bool bBuild = false)
 {
     FFields F(Check, Value, Path);
     FString Op;
@@ -1574,6 +1595,14 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     }
     Out.Opcode = static_cast<uint16>(Opcode);
     const FOpMask OpFlag = OpBit(Out.GetOp());
+    if (bBuild)
+    {
+        if (!Check.Require((FormOps[uint8(ELDCardForm::Build)] & OpFlag).Any(), Path, TEXT("an operation outside the build form")))
+        {
+            return false;
+        }
+        bCard = (BuildModifierOps & OpFlag).Any();
+    }
     if (!Check.Require(bCard ? (CardOps & OpFlag).Any() : !(CardOnlyOps & OpFlag).Any(), Path,
         bCard ? TEXT("not a card operation") : TEXT("an active cannot carry a card operation")))
     {
@@ -1940,6 +1969,15 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!F.Fixed(TEXT("cooldown_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1)
             || !F.Fixed(TEXT("cost_ratio"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1)
             || !OptionalFixed(F, TEXT("momentum"), TEXT("momentum"), TEXT("p2"), Out.LimitP2, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::CraftCost:
+        // Modular skill crafting: flat costs a build card adds to its delivery once per installed copy, never grown with
+        // level: momentum BaseP2, cooldown AmountMs, windup DelayMs.
+        if (!OptionalFixed(F, TEXT("momentum"), TEXT("momentum"), TEXT("p2"), Out.BaseP2, 1)
+            || !OptionalFixed(F, TEXT("cooldown"), TEXT("ms"), TEXT("ms"), Out.AmountMs, 1)
+            || !OptionalFixed(F, TEXT("windup"), TEXT("ms"), TEXT("ms"), Out.DelayMs, 1)
+            || !Check.Require(Out.BaseP2 > 0 || Out.AmountMs > 0 || Out.DelayMs > 0, Path,
+                TEXT("a craft cost names at least one positive momentum, cooldown or windup"))) { return false; }
         break;
     case ELDDemoEffectOp::KnockbackImpact:
         if (!DamageTerms(F, Out, Check, Path)
@@ -2554,7 +2592,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
 }
 
 bool Effects(const FValue& Value, TArray<FLDDemoEffectDefinition>& Out, bool bCard, FOpMask& Mask,
-    FCheck& Check, const FString& Path)
+    FCheck& Check, const FString& Path, bool bBuild = false)
 {
     const TArray<FValue>* Rows;
     if (!Array(Value, Rows, Check, Path, 1, 8))
@@ -2564,7 +2602,7 @@ bool Effects(const FValue& Value, TArray<FLDDemoEffectDefinition>& Out, bool bCa
     for (int32 I = 0; I < Rows->Num(); ++I)
     {
         FLDDemoEffectDefinition Definition;
-        if (!Effect((*Rows)[I], Definition, bCard, Check, FString::Printf(TEXT("%s[%d]"), *Path, I)))
+        if (!Effect((*Rows)[I], Definition, bCard, Check, FString::Printf(TEXT("%s[%d]"), *Path, I), bBuild))
         {
             return false;
         }
@@ -2700,6 +2738,7 @@ bool Ability(const FValue& Value, FLDDemoAbilityDefinition& Out, FCheck& Check, 
     ELDDemoTargetMode Mode = ELDDemoTargetMode::Self;
     FOpMask ExpectedOps;
     uint32 TimedStats = 0;
+    bool bCraftedId = false;
     using EOp = ELDDemoEffectOp;
     // #198 actives (CONTENT_AND_BALANCE §4.2).
     switch (Out.GetNativeId())
@@ -2762,19 +2801,36 @@ bool Ability(const FValue& Value, FLDDemoAbilityDefinition& Out, FCheck& Check, 
     case ELDDemoAbilityId::ActiveCordonTape:
         Mode = ELDDemoTargetMode::GroundPoint;
         ExpectedOps = OpBit(EOp::CordonLine) | OpBit(EOp::Damage) | OpBit(EOp::Slow); break;
+    // Modular skill crafting: the delivery blanks; they have no branches and LDSkillCraft composes their build cards.
+    case ELDDemoAbilityId::CraftGround:
+        bCraftedId = true; Mode = ELDDemoTargetMode::GroundPoint; ExpectedOps = OpBit(EOp::GroundImpact) | OpBit(EOp::Damage); break;
+    case ELDDemoAbilityId::CraftDirectional:
+        bCraftedId = true; Mode = ELDDemoTargetMode::DirectionProjectile; ExpectedOps = OpBit(EOp::Damage); break;
+    case ELDDemoAbilityId::CraftTargeted:
+        bCraftedId = true; Mode = ELDDemoTargetMode::Unit; ExpectedOps = OpBit(EOp::Damage); break;
+    case ELDDemoAbilityId::CraftSelf:
+        bCraftedId = true; ExpectedOps = OpBit(EOp::SelfArea) | OpBit(EOp::Damage); break;
     default:
         return Check.Require(false, Path, TEXT("unimplemented ability projection"));
     }
+    const bool bCraftedField = F.Has(TEXT("crafted"));
+    const TArray<FValue>* NoBranches = nullptr;
     if (!F.Flag(TEXT("opening"), Out.Opening)
+        || !OptionalFlag(F, TEXT("crafted"), Out.bCrafted)
+        || !Check.Require(bCraftedField == Out.bCrafted && Out.bCrafted == bCraftedId, Path,
+            TEXT("only the crafted deliveries are crafted"))
         || !Target(F.Take(TEXT("target")), Out.Target, Check, Path + TEXT(".target"))
         || !Check.Require(Out.Target.Mode == Mode, Path, TEXT("wrong definition target"))
         || !F.Fixed(TEXT("windup"), TEXT("ms"), TEXT("ms"), Out.WindupMs)
         || !F.Identifier(TEXT("cooldown_family"), Out.CooldownFamily)
-        || !Check.Require(Out.CooldownFamily == TEXT("cd_") + Out.Id.Mid(7), Path, TEXT("wrong cooldown family"))
+        || !Check.Require(Out.CooldownFamily == TEXT("cd_")
+            + (Out.Id.StartsWith(TEXT("active_"), ESearchCase::CaseSensitive) ? Out.Id.Mid(7) : Out.Id), Path, TEXT("wrong cooldown family"))
         || !SkillElementField(F, Out.Element, Check, Path) || !HitTypeField(F, Out.HitType, Check, Path)
         || !VocabField(F, Out.VocabMask, 0, Check, Path)
         || !Values(F, Out.Values, ExpectedOps, Check, Path)
-        || !Branches(F.Take(TEXT("branches")), Out.Branches, Check, Path + TEXT(".branches")))
+        // A crafted delivery has no branches; every other active has all six.
+        || (Out.bCrafted ? !Array(F.Take(TEXT("branches")), NoBranches, Check, Path + TEXT(".branches"), 0, 0)
+            : !Branches(F.Take(TEXT("branches")), Out.Branches, Check, Path + TEXT(".branches"))))
     {
         return false;
     }
@@ -2820,7 +2876,7 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
         return false;
     }
     // Indexed by ELDCardForm (0 retired).
-    static const TCHAR* const Forms[] = {TEXT(""), TEXT("skill"), TEXT("dash"), TEXT("body"), TEXT("medal")};
+    static const TCHAR* const Forms[] = {TEXT(""), TEXT("skill"), TEXT("dash"), TEXT("body"), TEXT("medal"), TEXT("build")};
     static const TCHAR* const Types[] = {TEXT("trigger"), TEXT("modify"), TEXT("convert"), TEXT("grow"), TEXT("element")};
     static_assert(UE_ARRAY_COUNT(Forms) == int32(ELDCardForm::Count) && UE_ARRAY_COUNT(Types) == int32(ELDCardType::Count));
     int32 FormIndex = INDEX_NONE, TypeIndex = INDEX_NONE;
@@ -2890,13 +2946,17 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
         Out.DropWeight = static_cast<int32>(Weight);
     }
     FOpMask Mask;
-    if (!Effects(F.Take(TEXT("effects")), Out.Effects, true, Mask, Check, Path + TEXT(".effects")))
+    const bool bBuild = Out.Form == ELDCardForm::Build;
+    if (!Effects(F.Take(TEXT("effects")), Out.Effects, true, Mask, Check, Path + TEXT(".effects"), bBuild)
+        || !Check.Require(!bBuild || (Mask & ~OpBit(ELDDemoEffectOp::CraftCost)).Any(), Path,
+            TEXT("a build card carries a payload or a modifier beside its costs")))
     {
         return false;
     }
     for (const FLDDemoEffectDefinition& Effect : Out.Effects)
     {
-        const bool bStacks = Effect.GetOp() == ELDDemoEffectOp::Burn || Effect.GetOp() == ELDDemoEffectOp::Breach;
+        // A build card's burn and breach are payloads in their active form (Effect checked their stacks).
+        const bool bStacks = !bBuild && (Effect.GetOp() == ELDDemoEffectOp::Burn || Effect.GetOp() == ELDDemoEffectOp::Breach);
         if (!Check.Require(!bStacks || (Effect.BasicCount > 0 && Effect.Count == 0), Path,
             TEXT("a card applies its stacks with each primary basic hit")))
         {
@@ -3181,9 +3241,9 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
     FFields F(Check, Value, TEXT("content"));
     FFields Identity(Check, F.Take(TEXT("identity")), TEXT("content.identity"));
     int64 Revision;
-    if (!Identity.Int(TEXT("schema_version"), Revision, 8, 8)
-        || !Identity.Int(TEXT("handler_revision"), Revision, 15, 15)
-        || !Identity.Int(TEXT("projection_revision"), Revision, 11, 11))
+    if (!Identity.Int(TEXT("schema_version"), Revision, 9, 9)
+        || !Identity.Int(TEXT("handler_revision"), Revision, 16, 16)
+        || !Identity.Int(TEXT("projection_revision"), Revision, 12, 12))
     {
         return false;
     }
@@ -3222,7 +3282,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
         || !Dash.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), DashMove.DurationMs, 1)
         || !Check.Require(DashMove.DurationMs < InnateDash.Values.CooldownMs, Dash.Path, TEXT("dash outlasts its cooldown"))
         || !Dash.Done() || !Character.Done()
-        || !Definitions(F.Take(TEXT("abilities")), Out.Abilities, Check, TEXT("content.abilities"), 1, 26, Ability)
+        || !Definitions(F.Take(TEXT("abilities")), Out.Abilities, Check, TEXT("content.abilities"), 1, 28, Ability)
         || !Definitions(F.Take(TEXT("stats")), Out.Stats, Check, TEXT("content.stats"), 5, 5, StatDefinition)
         || !Cards(F.Take(TEXT("cards")), Out.Cards, Check)
         || !Definitions(F.Take(TEXT("final_mods")), Out.FinalMods, Check, TEXT("content.final_mods"), 8, 8, FinalMod)
@@ -3467,8 +3527,8 @@ bool ContractBytes(const FLDDemoContentBundle& Bundle, const FLDDemoContentIdent
         DigestBytes += FString::Printf(TEXT("0x%02x"), Identity.Root.Bytes[I]);
     }
     const FString ExpectedContent = FString::Printf(
-        TEXT("#pragma once\n#define LD_DEMO_CONTENT_SCHEMA_VERSION 8\n#define LD_DEMO_CONTENT_HANDLER_REVISION 15\n")
-        TEXT("#define LD_DEMO_CONTENT_PROJECTION_REVISION 11\n#define LD_DEMO_CONTENT_PAYLOAD_SHA256 TEXT(\"%s\")\n")
+        TEXT("#pragma once\n#define LD_DEMO_CONTENT_SCHEMA_VERSION 9\n#define LD_DEMO_CONTENT_HANDLER_REVISION 16\n")
+        TEXT("#define LD_DEMO_CONTENT_PROJECTION_REVISION 12\n#define LD_DEMO_CONTENT_PAYLOAD_SHA256 TEXT(\"%s\")\n")
         TEXT("#define LD_DEMO_CATALOG_SHA256 TEXT(\"%s\")\n#define LD_DEMO_CATALOG_DIGEST_BYTES {%s}\n"),
         *Identity.Content.ToHex(), *Identity.Root.ToHex(), *DigestBytes);
     const FTCHARToUTF8 UTF8(*ExpectedContent);
@@ -3510,9 +3570,9 @@ bool Manifest(const FLDDemoContentBundle& Bundle, const FLDDemoContentDigest& Ex
     }
     FFields Root(Check, ManifestValue, TEXT("manifest"));
     if (!Root.Literal(TEXT("format"), TEXT("lockdown-demo-content"))
-        || !Root.SmallInt(TEXT("schema_version"), Out.SchemaVersion, 8, 8)
-        || !Root.SmallInt(TEXT("handler_revision"), Out.HandlerRevision, 15, 15)
-        || !Root.SmallInt(TEXT("projection_revision"), Out.ProjectionRevision, 11, 11)
+        || !Root.SmallInt(TEXT("schema_version"), Out.SchemaVersion, 9, 9)
+        || !Root.SmallInt(TEXT("handler_revision"), Out.HandlerRevision, 16, 16)
+        || !Root.SmallInt(TEXT("projection_revision"), Out.ProjectionRevision, 12, 12)
         || !Root.Digest(TEXT("author_schema_sha256"), Out.AuthorSchema)
         || !Root.Digest(TEXT("native_ids_sha256"), Out.NativeIds)
         || !Root.Digest(TEXT("native_contract_sha256"), Out.NativeContract)

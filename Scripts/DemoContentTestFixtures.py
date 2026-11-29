@@ -374,7 +374,8 @@ def content_fixture():
     next(row for row in display if row["id"] == "stat_brains")["description_text"] += " [per_point.APFlat] [per_point.MomentumRegenFlat]"
     next(row for row in display if row["id"] == "card_breach_fist")["description_text"] += " [breach.basic_count]"
     return {
-        "identity": {"schema_version": 8, "handler_revision": 15, "projection_revision": 11,
+        "identity": {"schema_version": demo.SCHEMA_VERSION, "handler_revision": demo.HANDLER_REVISION,
+                     "projection_revision": demo.PROJECTION_REVISION,
                      "approval": {"status": "approved", "decision": "TEST ONLY: synthetic fixture, not product approval"}},
         "parameters": parameters, "formulas": formulas, "policies": policies,
         "character": {"id": "character_demo", "basic_attack": {"target_mode": "Unit", "damage_type": "Physical", "ad_ratio": q("ratio", 1)},

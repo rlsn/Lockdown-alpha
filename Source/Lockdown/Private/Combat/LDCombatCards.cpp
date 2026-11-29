@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDSkillCraft.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Core/LDLog.h"
@@ -187,6 +188,16 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
     using namespace LDCombatCardsDetail;
     if (Source.Kind!=ELDCombatSourceKind::Learned && Source.Kind!=ELDCombatSourceKind::Innate) { return true; }
     FLDDemoAbilityValues& Values=Terms.Values;
+    // Modular skill crafting: a crafted host first takes the payload and bound costs of its build cards (LDSkillCraft); their
+    // workshop modifiers (reshape, cooldown_cost) then apply below like any other card on this skill.
+    if (Source.Kind==ELDCombatSourceKind::Learned && Content)
+    {
+        const FLDDemoAbilityDefinition* Host=nullptr;
+        FString LookupError;
+        if (Content->FindAbilityByName(Source.DefinitionId,Host,LookupError) && Host && Host->bCrafted
+            && !LDSkillCraft::Compose(Projection,Source.DefinitionId,*Content,Terms.Target.Mode,Values,Terms.WindupMs,Error))
+        { return false; }
+    }
     const auto Has=[&Values](ELDDemoEffectOp Op)
     { return Values.Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==Op; }); };
     // Skill branches (issue #287 spec §5.1): a variant's own pull, return, pierce, echo, tether, finisher or reach leaves the

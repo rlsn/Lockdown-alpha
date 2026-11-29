@@ -1177,8 +1177,8 @@ bool GrowthTestRunOpeningPool(FAutomationTestBase& Test)
         Brace(TEXT("active_brace")), DeskFan(TEXT("active_desk_fan")), SchoolBag(TEXT("active_school_bag")),
         CrotchGrab(TEXT("active_crotch_grab")), Unplug(TEXT("active_unplug")), StaleTakeout(TEXT("active_stale_takeout")),
         FlurryRush(TEXT("active_flurry_rush")), CordonTape(TEXT("active_cordon_tape"));
-    bool bGood = Test.TestTrue(TEXT("The approved catalog holds 24 actives, 15 of them in the opening pool"),
-        All.Num() == 24 && Opening.Num() == 15);
+    bool bGood = Test.TestTrue(TEXT("The approved catalog holds 28 actives (24 fixed, 4 crafted blanks), 19 of them in the opening pool"),
+        All.Num() == 28 && Opening.Num() == 19);
     bGood &= Test.TestTrue(TEXT("Nine specialized actives stay out of the opening pool while NotMad and SchoolBag join it"),
         Opening.Contains(NotMad) && Opening.Contains(SchoolBag)
         && !Opening.Contains(CrotchGrab) && !Opening.Contains(Unplug) && !Opening.Contains(StareDown)

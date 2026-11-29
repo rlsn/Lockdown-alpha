@@ -154,6 +154,7 @@ FString LDBuildRing::FormTag(ELDCardForm Form)
     switch(Form)
     {
     case ELDCardForm::Skill: return TEXT("技");
+    case ELDCardForm::Build: return TEXT("构");
     case ELDCardForm::Dash: return TEXT("冲");
     case ELDCardForm::Medal: return TEXT("元");
     default: return TEXT("体");
@@ -164,6 +165,7 @@ FString LDBuildRing::FormPlace(ELDCardForm Form)
     switch(Form)
     {
     case ELDCardForm::Skill: return TEXT("装在技能上");
+    case ELDCardForm::Build: return TEXT("装在白板技能上");
     case ELDCardForm::Dash: return TEXT("装在冲刺上");
     case ELDCardForm::Medal: return TEXT("镶进元素槽");
     default: return TEXT("装在本体上");
@@ -173,7 +175,7 @@ int32 LDBuildRing::HandGroup(ELDCardForm Form)
 {
     switch(Form)
     {
-    case ELDCardForm::Skill: return 0;
+    case ELDCardForm::Skill: case ELDCardForm::Build: return 0;
     case ELDCardForm::Dash: return 1;
     case ELDCardForm::Medal: return 3;
     default: return 2;

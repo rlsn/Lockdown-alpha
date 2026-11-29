@@ -30,9 +30,9 @@ AUTHOR_INPUT_PATHS = (CONTENT_SOURCE, SCHEMA_SOURCE, IDS_SOURCE, NATIVE_IDS)
 WORLD_SOURCE = Path("SourceData", "World", "demo_world.json")
 WORLD_SCHEMA_SOURCE = Path("SourceData", "World", "demo_world.schema.json")
 INPUT_PATHS = (*AUTHOR_INPUT_PATHS, WORLD_SOURCE, WORLD_SCHEMA_SOURCE, WORLD_OUTPUT, WORLD_CONTRACT)
-SCHEMA_VERSION = 8
-HANDLER_REVISION = 15
-PROJECTION_REVISION = 11
+SCHEMA_VERSION = 9
+HANDLER_REVISION = 16
+PROJECTION_REVISION = 12
 NATIVE_IDS_SCHEMA_VERSION = 2
 INT64_MAX = (1 << 63) - 1
 INT64_MIN = -(1 << 63)
@@ -101,7 +101,9 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            # Issue #345 cross-axis synergy unlock cards.
                            "brain_speed", "spellblade_echo", "heavy_mallet", "projectile_flight_amp", "eagle_stance",
                            "runaway_train", "skate_blade", "tonnage_crush", "hulking_presence",
-                           "iron_hedgehog", "reactive_plating", "desperado", "fuel_the_fire", "rogue_works", "martial_scholar"))
+                           "iron_hedgehog", "reactive_plating", "desperado", "fuel_the_fire", "rogue_works", "martial_scholar",
+                           # Modular skill crafting: a build card's flat release costs.
+                           "craft_cost"))
 # burn, breach and empower_basic also have an active form; shield_burst_break is S13 A1's branch and Y06's card.
 CARD_OPS = CARD_ONLY_OPS | {"burn", "breach", "empower_basic", "shield_burst_break"}
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
@@ -127,7 +129,11 @@ FORM_OPS = {
                        "iron_hedgehog", "reactive_plating", "desperado", "rogue_works", "martial_scholar")),
     "medal": frozenset(("skill_element",)),
 }
-CARD_FORMS = ("skill", "dash", "body", "medal")
+# A build card installs on a crafted delivery: its payload operations are authored in their active form, its modifiers
+# reshape the delivery or trade cooldown against cost, and craft_cost names the flat costs it adds to the release.
+BUILD_PAYLOAD_OPS = frozenset(("damage", "burn", "breach", "wet", "electrify", "chill", "rot", "slow", "stun", "knockback"))
+FORM_OPS["build"] = BUILD_PAYLOAD_OPS | {"reshape", "cooldown_cost", "craft_cost"}
+CARD_FORMS = ("skill", "dash", "body", "medal", "build")
 CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
 # Spec §6.3 vocabulary keys in bit order (ELDCardVocab).
 CARD_VOCAB = ("basic_hit", "combo3", "skill_hit", "skill_cast", "reaction", "element", "dash", "dash_contact",
@@ -668,6 +674,45 @@ def _validate_new_effect(effect, path):
                 "InvalidGeometry", path, "cordon line needs positive geometry, bounce and projectile bonus")
 
 
+def _validate_active_effect(effect, path):
+    """The per-effect terms of an operation in its active form (an active, a branch or a build card's payload)."""
+    _validate_new_effect(effect, path)
+    if effect["op"] == "empower_basic":
+        require(any(quantity(effect[key]) > 0 for key in ("base", "ad_ratio", "ap_ratio")),
+                "IneffectiveEffect", path, "an empowered attack adds neither damage nor scaling")
+        if "stats" in effect:
+            require(set(effect["stats"]) <= TEMPORARY_STATS, "UnknownField", path,
+                    "timed bonuses cannot change resource maxima")
+            _positive_stats(effect["stats"], path)
+    if effect["op"] in ("breach", "burn"):
+        require("stacks" in effect and "basic_stacks" not in effect, "ObjectShape", path,
+                "an active applies its stacks to the bodies it hits")
+    if effect["op"] == "dash":
+        require(quantity(effect["distance"]) > 0, "NumericDomain", path, "geometry must be positive")
+    if effect["op"] in ("damage", "shield"):
+        quantities = [effect["base"], effect["ap_ratio"]] + ([effect["max_hp_ratio"]] if "max_hp_ratio" in effect else [])
+        if "ad_ratio" in effect:
+            quantities += [effect["ad_ratio"]]
+        if "adaptive_ratio" in effect:
+            quantities += [effect["adaptive_ratio"]]
+        if "resist_ratio" in effect:
+            quantities += [effect["resist_ratio"]]
+        require(any(quantity(value) > 0 for value in quantities),
+                "IneffectiveEffect", path, "effect has neither magnitude nor scaling")
+        if "monster_multiplier" in effect:
+            require(quantity(effect["monster_multiplier"]) > 1, "NumericDomain", path, "monster multiplier only strengthens")
+    if effect["op"] == "slow":
+        require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", path, "slow must keep some move speed")
+    if effect["op"] == "self_area":
+        require(quantity(effect["radius"]) > 0, "NumericDomain", path, "area radius must be positive")
+    if effect["op"] == "timed_stat_bonus":
+        require(set(effect["stats"]) <= TEMPORARY_STATS, "UnknownField", path,
+                "timed bonuses cannot change resource maxima")
+        _positive_stats(effect["stats"], path)
+    if effect["op"] == "taunt":
+        require(quantity(effect["radius"]) > 0, "NumericDomain", path, "taunt radius must be positive")
+
+
 def _validate_action(target, effects, path):
     mode = target["mode"]
     allowed = {
@@ -757,41 +802,7 @@ def _validate_action(target, effects, path):
     require("zone" not in ops or bool(ops & ZONE_PAYLOAD_OPS),
             "IneffectiveEffect", path, "a zone needs a payload")
     for effect in effects:
-        _validate_new_effect(effect, path)
-        if effect["op"] == "empower_basic":
-            require(any(quantity(effect[key]) > 0 for key in ("base", "ad_ratio", "ap_ratio")),
-                    "IneffectiveEffect", path, "an empowered attack adds neither damage nor scaling")
-            if "stats" in effect:
-                require(set(effect["stats"]) <= TEMPORARY_STATS, "UnknownField", path,
-                        "timed bonuses cannot change resource maxima")
-                _positive_stats(effect["stats"], path)
-        if effect["op"] in ("breach", "burn"):
-            require("stacks" in effect and "basic_stacks" not in effect, "ObjectShape", path,
-                    "an active applies its stacks to the bodies it hits")
-        if effect["op"] == "dash":
-            require(quantity(effect["distance"]) > 0, "NumericDomain", path, "geometry must be positive")
-        if effect["op"] in ("damage", "shield"):
-            quantities = [effect["base"], effect["ap_ratio"]] + ([effect["max_hp_ratio"]] if "max_hp_ratio" in effect else [])
-            if "ad_ratio" in effect:
-                quantities += [effect["ad_ratio"]]
-            if "adaptive_ratio" in effect:
-                quantities += [effect["adaptive_ratio"]]
-            if "resist_ratio" in effect:
-                quantities += [effect["resist_ratio"]]
-            require(any(quantity(value) > 0 for value in quantities),
-                    "IneffectiveEffect", path, "effect has neither magnitude nor scaling")
-            if "monster_multiplier" in effect:
-                require(quantity(effect["monster_multiplier"]) > 1, "NumericDomain", path, "monster multiplier only strengthens")
-        if effect["op"] == "slow":
-            require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", path, "slow must keep some move speed")
-        if effect["op"] == "self_area":
-            require(quantity(effect["radius"]) > 0, "NumericDomain", path, "area radius must be positive")
-        if effect["op"] == "timed_stat_bonus":
-            require(set(effect["stats"]) <= TEMPORARY_STATS, "UnknownField", path,
-                    "timed bonuses cannot change resource maxima")
-            _positive_stats(effect["stats"], path)
-        if effect["op"] == "taunt":
-            require(quantity(effect["radius"]) > 0, "NumericDomain", path, "taunt radius must be positive")
+        _validate_active_effect(effect, path)
     if mode in ("Unit", "DirectionProjectile", "GroundPoint", "DirectionCone", "DirectionLine"):
         require(quantity(target["range"]) > 0, "NumericDomain", path, "cast range must be positive")
     if mode == "DirectionProjectile":
@@ -852,8 +863,11 @@ def _validate_cards(data):
         if "host_hit_types" in row:
             require(len(set(row["host_hit_types"])) == len(row["host_hit_types"]), "InvalidReference", identity,
                     "host hit types are distinct")
-        require(("reshape" in ops) <= ("host_hit_types" in row or "host_control" in row), "CardHost", identity,
-                "a reshaping card names the hosts it fits")
+        require(("reshape" in ops) <= (row["form"] == "build" or "host_hit_types" in row or "host_control" in row), "CardHost",
+                identity, "a reshaping card names the hosts it fits")
+        build = row["form"] == "build"
+        require(not build or bool(ops - {"craft_cost"}), "IneffectiveEffect", identity,
+                "a build card carries a payload or a modifier beside its costs")
         require(("control_amp" in ops) <= ("host_control" in row), "CardHost", identity,
                 "a control card fits a host that controls")
         require(("choose_element" in row) == ("element_aura" in ops), "CardElementChoice", identity,
@@ -880,9 +894,16 @@ def _validate_cards(data):
             if fields is not None:
                 require(all(quantity(effect[key]) > 0 for key in fields), "IneffectiveEffect", identity,
                         f"{effect['op']} needs positive {', '.join(fields)}")
-            if effect["op"] in ("breach", "burn"):
+            if build and effect["op"] in BUILD_PAYLOAD_OPS:
+                # A build card's payload joins its delivery's hits, so it takes the operation's active form.
+                _validate_active_effect(effect, identity)
+            elif effect["op"] in ("breach", "burn"):
                 require("basic_stacks" in effect and "stacks" not in effect, "ObjectShape", identity,
                         "a card applies its stacks with each primary basic hit")
+            if effect["op"] == "craft_cost":
+                terms = [key for key in ("momentum", "cooldown", "windup") if key in effect]
+                require(terms and all(quantity(effect[key]) > 0 for key in terms), "IneffectiveEffect", identity,
+                        "a craft cost names at least one positive momentum, cooldown or windup")
             if effect["op"] == "empower_basic":
                 require(effect.get("trigger") == "DashComplete" and "charges" in effect, "ObjectShape", identity,
                         "a card's empowered basic is armed by a completed dash and names its charges")
@@ -984,7 +1005,14 @@ ACTIVE_CONTRACTS = {
     "active_school_bag": ("GroundPoint", {"bag", "damage"}),
     "active_flurry_rush": ("Self", {"frenzy_waves"}),
     "active_cordon_tape": ("GroundPoint", {"cordon_line", "damage", "slow"}),
+    # Modular skill crafting: the delivery blanks the installed build cards compose into.
+    "craft_ground": ("GroundPoint", {"ground_impact", "damage"}),
+    "craft_directional": ("DirectionProjectile", {"damage"}),
+    "craft_targeted": ("Unit", {"damage"}),
+    "craft_self": ("Self", {"self_area", "damage"}),
 }
+# Crafted deliveries have no rank steps and so no branches; every other active has all six.
+CRAFTED_ABILITIES = frozenset(("craft_ground", "craft_directional", "craft_targeted", "craft_self"))
 TIMED_STATS = {"active_stare_down": {"ArmorFlat", "MagicResistFlat"}}
 # #198: the five point-bought stats and the bonuses one point of each adds (flat and additive percent terms).
 STAT_CONTRACTS = {
@@ -1037,8 +1065,10 @@ def validate_definitions(data, ids):
         require(ability["cooldown_family"] == family, "InvalidReference", identity, "wrong cooldown family")
         require(not _effect_set(ability["effects"], identity) & (BRANCH_OPS | BRANCH_MOD_OPS), "BranchOnlyEffect", identity,
                 "rank 1 carries no branch operation")
-        require([branch["path"] for branch in ability["branches"]] == list(BRANCH_PATHS), "BranchSet", identity,
-                "an active has exactly the six branch paths")
+        crafted = ability.get("crafted", False)
+        require(crafted == (identity in CRAFTED_ABILITIES), "BranchSet", identity, "only the crafted deliveries are crafted")
+        require([branch["path"] for branch in ability["branches"]] == ([] if crafted else list(BRANCH_PATHS)), "BranchSet",
+                identity, "an active has exactly the six branch paths and a crafted delivery none")
         for branch in ability["branches"]:
             branch_path = f"{identity}.branches.{branch['path']}"
             _validate_action(branch["target"], branch["effects"], branch_path)
@@ -1079,7 +1109,8 @@ def validate_definitions(data, ids):
             effect["opcode"] = ids["effect_ops"][effect["op"]]
 
     display = rows_by_id(data["display"], "display")
-    branch_display = {f"{row['id']}_{step.lower()}": (row, step) for row in data["abilities"] for step in RANK_STEPS}
+    branch_display = {f"{row['id']}_{step.lower()}": (row, step) for row in data["abilities"] if row["branches"]
+                      for step in RANK_STEPS}
     expected_display = all_ids | set(ids["statuses"]) | set(branch_display)
     require(set(display) == expected_display, "DisplayReference", "display", "missing or extra display definition")
     abilities = rows_by_id(data["abilities"], "abilities")
@@ -1800,6 +1831,12 @@ def project_author(schema, author, fields=None):
     rank_display = []
     branches = []
     for index, ability in enumerate(projected_author["abilities"]):
+        # A crafted delivery has no rank steps; every other active has all six.
+        require(("ranks" in ability) != ability.get("crafted", False), "BranchSet", ability["id"],
+                "an active has its six rank steps and a crafted delivery none")
+        if ability.get("crafted", False):
+            branches.append([])
+            continue
         resolved = resolve_branches(ability)
         for branch in resolved:
             schema.validate(branch, schema.schema["$defs"]["branch"], f"content.abilities[{index}].branches.{branch['path']}")

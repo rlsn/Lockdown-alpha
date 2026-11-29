@@ -15165,6 +15165,284 @@
         "ms": 250,
         "unit": "ms"
       }
+    },
+    {
+      "branches": [],
+      "cooldown": {
+        "ms": 5000,
+        "unit": "ms"
+      },
+      "cooldown_family": "cd_craft_directional",
+      "crafted": true,
+      "effects": [
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "adaptive_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 5000,
+            "unit": "points"
+          },
+          "damage_type": "Physical",
+          "max_hp_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "op": "damage",
+          "opcode": 1
+        }
+      ],
+      "element": "none",
+      "hit_type": "projectile",
+      "id": "craft_directional",
+      "momentum_cost": {
+        "p2": 2500,
+        "unit": "momentum"
+      },
+      "native_id": 138,
+      "opening": true,
+      "target": {
+        "mode": "DirectionProjectile",
+        "projectile_radius": {
+          "denominator": 1,
+          "numerator": 55,
+          "unit": "cm"
+        },
+        "projectile_speed": {
+          "denominator": 1,
+          "numerator": 1400,
+          "unit": "cm/s"
+        },
+        "range": {
+          "denominator": 1,
+          "numerator": 800,
+          "unit": "cm"
+        }
+      },
+      "vocab": [
+        "area",
+        "range"
+      ],
+      "windup": {
+        "ms": 200,
+        "unit": "ms"
+      }
+    },
+    {
+      "branches": [],
+      "cooldown": {
+        "ms": 6000,
+        "unit": "ms"
+      },
+      "cooldown_family": "cd_craft_ground",
+      "crafted": true,
+      "effects": [
+        {
+          "delay": {
+            "ms": 350,
+            "unit": "ms"
+          },
+          "inner_radius": {
+            "denominator": 1,
+            "numerator": 220,
+            "unit": "cm"
+          },
+          "op": "ground_impact",
+          "opcode": 79,
+          "outer_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          },
+          "radius": {
+            "denominator": 1,
+            "numerator": 220,
+            "unit": "cm"
+          }
+        },
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "adaptive_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 4500,
+            "unit": "points"
+          },
+          "damage_type": "Physical",
+          "max_hp_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "op": "damage",
+          "opcode": 1
+        }
+      ],
+      "element": "none",
+      "hit_type": "area",
+      "id": "craft_ground",
+      "momentum_cost": {
+        "p2": 3000,
+        "unit": "momentum"
+      },
+      "native_id": 137,
+      "opening": true,
+      "target": {
+        "mode": "GroundPoint",
+        "range": {
+          "denominator": 1,
+          "numerator": 650,
+          "unit": "cm"
+        }
+      },
+      "vocab": [
+        "ground",
+        "area"
+      ],
+      "windup": {
+        "ms": 250,
+        "unit": "ms"
+      }
+    },
+    {
+      "branches": [],
+      "cooldown": {
+        "ms": 7000,
+        "unit": "ms"
+      },
+      "cooldown_family": "cd_craft_self",
+      "crafted": true,
+      "effects": [
+        {
+          "op": "self_area",
+          "opcode": 14,
+          "radius": {
+            "denominator": 1,
+            "numerator": 300,
+            "unit": "cm"
+          }
+        },
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "adaptive_ratio": {
+            "bp": 4000,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 4000,
+            "unit": "points"
+          },
+          "damage_type": "Physical",
+          "max_hp_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "op": "damage",
+          "opcode": 1
+        }
+      ],
+      "element": "none",
+      "hit_type": "area",
+      "id": "craft_self",
+      "momentum_cost": {
+        "p2": 3000,
+        "unit": "momentum"
+      },
+      "native_id": 140,
+      "opening": true,
+      "target": {
+        "mode": "Self"
+      },
+      "vocab": [
+        "area"
+      ],
+      "windup": {
+        "ms": 200,
+        "unit": "ms"
+      }
+    },
+    {
+      "branches": [],
+      "cooldown": {
+        "ms": 5000,
+        "unit": "ms"
+      },
+      "cooldown_family": "cd_craft_targeted",
+      "crafted": true,
+      "effects": [
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "adaptive_ratio": {
+            "bp": 5500,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 5500,
+            "unit": "points"
+          },
+          "damage_type": "Physical",
+          "max_hp_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "op": "damage",
+          "opcode": 1
+        }
+      ],
+      "element": "none",
+      "hit_type": "targeted",
+      "id": "craft_targeted",
+      "momentum_cost": {
+        "p2": 2500,
+        "unit": "momentum"
+      },
+      "native_id": 139,
+      "opening": true,
+      "target": {
+        "mode": "Unit",
+        "range": {
+          "denominator": 1,
+          "numerator": 550,
+          "unit": "cm"
+        }
+      },
+      "vocab": [
+        "range"
+      ],
+      "windup": {
+        "ms": 150,
+        "unit": "ms"
+      }
     }
   ],
   "boss": {
@@ -19419,6 +19697,250 @@
         "skill_hit",
         "momentum"
       ]
+    },
+    {
+      "effects": [
+        {
+          "op": "burn",
+          "opcode": 71,
+          "stacks": 2
+        },
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 3000,
+            "unit": "points"
+          },
+          "damage_type": "Magical",
+          "max_hp_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "op": "damage",
+          "opcode": 1
+        },
+        {
+          "op": "craft_cost",
+          "opcode": 279,
+          "windup": {
+            "ms": 150,
+            "unit": "ms"
+          }
+        }
+      ],
+      "form": "build",
+      "id": "build_blaze",
+      "native_id": 306,
+      "type": "element",
+      "vocab": [
+        "element",
+        "skill_hit"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "chill",
+          "opcode": 234
+        },
+        {
+          "duration": {
+            "ms": 1500,
+            "unit": "ms"
+          },
+          "op": "slow",
+          "opcode": 12,
+          "ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_frost",
+      "native_id": 307,
+      "type": "element",
+      "vocab": [
+        "element",
+        "skill_hit"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "ad_ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 4000,
+            "unit": "points"
+          },
+          "damage_type": "Physical",
+          "max_hp_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "op": "damage",
+          "opcode": 1
+        },
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 200,
+            "unit": "cm"
+          },
+          "duration": {
+            "ms": 200,
+            "unit": "ms"
+          },
+          "op": "knockback",
+          "opcode": 40
+        },
+        {
+          "momentum": {
+            "p2": 1000,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_heavy",
+      "native_id": 308,
+      "type": "modify",
+      "vocab": [
+        "skill_hit",
+        "knockback"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "wet",
+          "opcode": 90
+        },
+        {
+          "area": {
+            "bp": 12500,
+            "unit": "ratio"
+          },
+          "op": "reshape",
+          "opcode": 249
+        },
+        {
+          "momentum": {
+            "p2": 800,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_soak",
+      "native_id": 309,
+      "type": "element",
+      "vocab": [
+        "element",
+        "area"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "duration": {
+            "ms": 600,
+            "unit": "ms"
+          },
+          "op": "stun",
+          "opcode": 21
+        },
+        {
+          "cooldown": {
+            "ms": 2000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279,
+          "windup": {
+            "ms": 100,
+            "unit": "ms"
+          }
+        }
+      ],
+      "form": "build",
+      "id": "build_snare",
+      "native_id": 310,
+      "type": "modify",
+      "vocab": [
+        "control"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "electrify",
+          "opcode": 91
+        },
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 2000,
+            "unit": "points"
+          },
+          "damage_type": "Magical",
+          "max_hp_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "op": "damage",
+          "opcode": 1
+        },
+        {
+          "momentum": {
+            "p2": 600,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_spark",
+      "native_id": 311,
+      "type": "element",
+      "vocab": [
+        "element",
+        "skill_hit"
+      ]
     }
   ],
   "character": {
@@ -20981,6 +21503,60 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_blaze.description",
+      "description_text": "命中附加 [damage.amount] 魔法伤害与 [burn.count] 层灼烧；前摇 +[craft_cost.delay] 秒。",
+      "icon_id": "icon_build_blaze",
+      "id": "build_blaze",
+      "name_key": "build_blaze.name",
+      "name_text": "烈焰",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_frost.description",
+      "description_text": "命中附加寒冷并减速 [slow.ratio]%，持续 [slow.duration] 秒；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_frost",
+      "id": "build_frost",
+      "name_key": "build_frost.name",
+      "name_text": "寒霜",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_heavy.description",
+      "description_text": "命中附加 [damage.amount] 物理伤害并击退 [knockback.distance] 厘米；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_heavy",
+      "id": "build_heavy",
+      "name_key": "build_heavy.name",
+      "name_text": "重击",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_snare.description",
+      "description_text": "命中眩晕 [stun.duration] 秒；冷却 +[craft_cost.refund] 秒，前摇 +[craft_cost.delay] 秒。",
+      "icon_id": "icon_build_snare",
+      "id": "build_snare",
+      "name_key": "build_snare.name",
+      "name_text": "绊索",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_soak.description",
+      "description_text": "命中使敌人潮湿，范围变为 [reshape.multiplier]%；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_soak",
+      "id": "build_soak",
+      "name_key": "build_soak.name",
+      "name_text": "泼水",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_spark.description",
+      "description_text": "命中附加 [damage.amount] 魔法伤害并使敌人带电；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_spark",
+      "id": "build_spark",
+      "name_key": "build_spark.name",
+      "name_text": "电弧",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "burn.description",
       "description_text": "身上着火了：持续受到魔法伤害，层数越多烧得越疼；每层各烧各的，到时间各自熄灭。",
       "icon_id": "icon_burn",
@@ -21801,6 +22377,42 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "craft_directional.description",
+      "description_text": "向指定方向发射弹道，命中敌人造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_directional",
+      "id": "craft_directional",
+      "name_key": "craft_directional.name",
+      "name_text": "方向",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "craft_ground.description",
+      "description_text": "向地面投掷，[ground_impact.delay] 秒后落下，对范围内敌人造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_ground",
+      "id": "craft_ground",
+      "name_key": "craft_ground.name",
+      "name_text": "投掷",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "craft_self.description",
+      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_self",
+      "id": "craft_self",
+      "name_key": "craft_self.name",
+      "name_text": "自身",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "craft_targeted.description",
+      "description_text": "锁定一个敌人，造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_targeted",
+      "id": "craft_targeted",
+      "name_key": "craft_targeted.name",
+      "name_text": "锁定",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "disarm.description",
       "description_text": "两只手忙着护裆：无法普攻，但仍可以移动、冲刺和放技能。",
       "icon_id": "icon_disarm",
@@ -22313,9 +22925,9 @@
       "decision": "Approvals: 2026-11-02 D01-D03; 2026-11-04 #82 D17-D24 and pointer dash; #79 dorm/camp return/airdrop/Boss/leader; 2026-11-05 #112 spray-guard D33, Boss patrol, camera 2250; 2026-11-07 movement -25%, flagpole 180s, guard 30s, airdrop 80s, loot -50%, vision/leash 1050, #147 build v7, #153 openings; 2026-11-08 #166 level 16/QWE, segmented growth, draft/quality and existing skill/attribute tuning; #97 camp growth stages, Elite camp tier, T2/T3 1.5x Boss 3x Equipment excluded; 2026-11-09 #144 equipment, gold and shops removed; 2026-11-10 #198 v0.11 workshop growth (stats/points/single-level actives) approved: 全部按当前规范批准，进入运行数据; #198 B base components B01-B18, level-up component category weights and empty-pool points from the same approval; #198 F mods M01-M12 and connectors C01-C12 from the same approval; #198 outer §5 field events (airdrop T=45..485 s, 40 s expiry, Boss T=240-540 s without approval buff, camp markers) approved: 批准整套方案，按票内参数实施. playtest input, not a balance test; #225: PK +50%, ceil and rotate.; 2026-11-13 Phase 4 workshop overhaul approved by user: brains AP 6/pt cap 300, mage/ranged active tuning, B04 own-share lifesteal, B13-B16 reworked as skill rules, new M13-M15 and C13-C16, host-legal level-up draws and category weights 45/30/25 35/35/30 25/35/40; 2026-11-15 Phase 5 skill-centric workshop approved by user: new bases B19-B21 (spell focus, low-HP escape, guard), mods M16-M20 (zone tether, shove, finisher, long empower, pull), connectors C17-C21 (zone relocate, stored force, empower spend, control widen, zone detonate); C02 hosts extended; #238 user approved four tiers, twelve species, HR x3 / trainer x2, fixed tier random species, 18/10/4/2 camps, and the proposed playtest combat/reward parameters: 采用这组试玩参数. Not balance acceptance. #287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved: 不用管schedule， fix doc and approve all numbers. #292 P5 cards, vouchers, rest shop, pick tickets and chains approved under the same decision. #293 P6 pacing, mid-field objectives, respawn choice, bounty, daily modifiers, camp affixes and hidden things approved under the same decision. #305 overhaul review follow-up approved (\"Start everything! Put them into one PR\"): actives at 2/4, skill cooldowns x0.7, combat momentum 5/s, overdrive at 60 (Y11 35), idle carry 5s, A09/A10/A13/K12 values, stat caps raised, reaction 4/level, cards 4 + 1 per 3 levels. #330 gameplay, build balance and pacing overhaul approved. #345 orthogonal 24-skill rework, 16 cross-axis synergy cards, -40% vocab draw weight, pacing & 4 core frameworks approved.",
       "status": "approved"
     },
-    "handler_revision": 15,
-    "projection_revision": 11,
-    "schema_version": 8
+    "handler_revision": 16,
+    "projection_revision": 12,
+    "schema_version": 9
   },
   "parameters": {
     "AFFIX.AuditSkillPointsMax": 1,

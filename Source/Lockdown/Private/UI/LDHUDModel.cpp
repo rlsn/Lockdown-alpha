@@ -2722,6 +2722,7 @@ TArray<LDHUD::FCardDrop> LDHUD::CardDrops(FName Key,const FLDProgressionView& Pr
     case ELDCardForm::Dash: Try(ELDCardTargetKind::Dash,NAME_None);break;
     case ELDCardForm::Body: Try(ELDCardTargetKind::Body,NAME_None);break;
     case ELDCardForm::Skill:
+    case ELDCardForm::Build:
     case ELDCardForm::Medal:
         // A medal goes into the element slot of a learned skill or of the body (it swaps out the one there).
         for(uint8 Slot=0;Slot<3;++Slot)

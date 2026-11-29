@@ -171,12 +171,16 @@ FVector2D ChipSize(const FStat& Stat,const FString& Line,bool bPlus,float F,floa
     float Sub=0.f;for(const FString& Each:Lines){Sub=FMath::Max(Sub,10.f*F+WidthOf(Each,Face(EFace::Regular,ChipLinePx(F,K),F)));}
     return FVector2D(FMath::Max(Head,Sub)+8.f*F,32.f*F+Lines.Num()*(ChipLinePx(F,K)+3.f)*F+(Lines.IsEmpty()?0.f:4.f*F));
 }
+// The host form a card goes on: a build card sits on a (crafted) skill host.
+ELDCardForm HostFormOf(ELDCardForm Form) { return Form==ELDCardForm::Build ? ELDCardForm::Skill : Form; }
+
 // The short form name an offer row shows after the card type.
 FString FormShort(ELDCardForm Form)
 {
     switch(Form)
     {
     case ELDCardForm::Skill: return TEXT("技能");
+    case ELDCardForm::Build: return TEXT("构筑");
     case ELDCardForm::Dash: return TEXT("冲刺");
     case ELDCardForm::Medal: return TEXT("勋章");
     default: return TEXT("本体");
@@ -1166,9 +1170,9 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         if(!Held||!Cards||!Ring.Hosts.IsValidIndex(HostIndex)){return;}
         const FHost& Host=Ring.Hosts[HostIndex];
         if(Held->Form==ELDCardForm::Medal){Tell(TEXT("勋章镶进菱形槽，不占构筑格"));return;}
-        if(Held->Form!=Host.Form||(Host.Form==ELDCardForm::Skill&&Host.bEmpty))
+        if(HostFormOf(Held->Form)!=Host.Form||(Host.Form==ELDCardForm::Skill&&Host.bEmpty))
         {
-            Tell(Host.bEmpty&&Held->Form==ELDCardForm::Skill?FString(TEXT("这个技能槽还没有技能")):FString::Printf(TEXT("这张牌只能%s"),*FormPlace(Held->Form)));
+            Tell(Host.bEmpty&&HostFormOf(Held->Form)==ELDCardForm::Skill?FString(TEXT("这个技能槽还没有技能")):FString::Printf(TEXT("这张牌只能%s"),*FormPlace(Held->Form)));
             return;
         }
         Cards->DropOn(Selected,Host.Column,OnKey);
@@ -1465,7 +1469,7 @@ void ULDWorkshop::PaintBand(FPainter& P) const
     const float R=L.R;
     const FVector2D C=L.Centre;
     const FCard* Held=SelectedCard();
-    const ELDCardForm HeldForm=Held?Held->Form:ELDCardForm::Count;
+    const ELDCardForm HeldForm=Held?HostFormOf(Held->Form):ELDCardForm::Count;
     const double Age=OpenedAt<0.?1.:UiNow()-OpenedAt;
     TArray<FVector2D> Ticks;TArray<float> TickInk;
     for(int32 HostIndex=0;HostIndex<Ring.Hosts.Num()&&HostIndex<HostCount;++HostIndex)
@@ -1641,7 +1645,7 @@ void ULDWorkshop::PaintHosts(FPainter& P,const TArray<uint64>& Lit,bool bDim) co
     {
         const FHost& Host=Ring.Hosts[HostIndex];
         const float A=AngleOf(HostIndex);
-        const bool bTarget=Held&&Held->Form==Host.Form&&!(Host.Form==ELDCardForm::Skill&&Host.bEmpty);
+        const bool bTarget=Held&&HostFormOf(Held->Form)==Host.Form&&!(Host.Form==ELDCardForm::Skill&&Host.bEmpty);
         // The installed cards in their fixed places, then the open place.
         const int32 Slots=Host.Cards.Num()+(bFull?0:1);
         for(int32 Index=0;Index<Slots;++Index)

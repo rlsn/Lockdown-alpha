@@ -56,6 +56,11 @@ ACTIVE_IDS = ("active_elbow", "active_pants_down", "active_crotch_grab", "active
               "active_brace", "active_triple_combo", "active_calculus_drop", "active_flyer_trap",
               "active_open_mic", "active_cola_shake", "active_desk_fan", "active_stale_takeout",
               "active_school_bag", "active_flurry_rush", "active_cordon_tape")
+# Modular skill crafting M1: the four crafted deliveries (all in the opening pool) and the six build cards after the P2 cards.
+CRAFTED_NAMES = {"craft_ground": "投掷", "craft_directional": "方向", "craft_targeted": "锁定", "craft_self": "自身"}
+BUILD_FRAMES = {"build_blaze": ("烈焰", "build", "element"), "build_frost": ("寒霜", "build", "element"),
+                "build_heavy": ("重击", "build", "modify"), "build_soak": ("泼水", "build", "element"),
+                "build_snare": ("绊索", "build", "modify"), "build_spark": ("电弧", "build", "element")}
 # (target mode, range cm or None, windup s, momentum cost, cooldown s, in the opening pool).
 ACTIVE_FRAMES = {
     "active_elbow": ("Unit", 220, r(".15"), 25, r("4.2"), True),
@@ -313,11 +318,11 @@ class ApprovedDemoData(unittest.TestCase):
                      "2026-11-09 #144 equipment, gold and shops removed", "#225: PK +50%",
                      "2026-11-10 #198 v0.11 workshop growth (stats/points/single-level actives) approved: 全部按当前规范批准，进入运行数据"):
             self.assertIn(text, approval["decision"])
-        self.assertEqual((len(self.data["abilities"]), len(self.data["stats"]), len(self.data["camps"]["monsters"])), (24, 5, 12))
-        self.assertEqual([row["id"] for row in self.data["abilities"]], sorted(ACTIVE_IDS))
+        self.assertEqual((len(self.data["abilities"]), len(self.data["stats"]), len(self.data["camps"]["monsters"])), (28, 5, 12))
+        self.assertEqual([row["id"] for row in self.data["abilities"]], sorted((*ACTIVE_IDS, *CRAFTED_NAMES)))
         self.assertFalse({"attributes", "opening_cards"} & set(self.data))
         self.assertEqual((self.data["identity"]["schema_version"], self.data["identity"]["handler_revision"],
-                          self.data["identity"]["projection_revision"]), (8, 15, 11))
+                          self.data["identity"]["projection_revision"]), (9, 16, 12))
         self.assertIn("#292 P5 cards, vouchers, rest shop, pick tickets and chains approved", approval["decision"])
         self.assertIn("#287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved", approval["decision"])
         self.assertFalse({"components", "workshop_capacity"} & (set(self.data) | set(self.data["progression"])))
@@ -588,7 +593,7 @@ class ApprovedDemoData(unittest.TestCase):
                                            "knockback": 20, "silence": 25, "burn": 26,
                                            "attack_slowed": 27, "wet": 30, "electrified": 31, "braced": 32,
                                            "camp_enraged": 34, "camp_guarding": 35, "chilled": 36, "rotten": 37})
-        self.assertEqual(ids["effect_ops"], {"damage": 1, "shield": 2, "dispel_root": 3, "root": 4, "lifesteal": 7, "dash": 8, "slow": 12, "timed_stat_bonus": 13, "self_area": 14, "taunt": 18, "disarm": 20, "stun": 21, "empower_basic": 22, "thorns": 24, "triggered_shield": 31, "dispel_slow": 37, "knockback": 40, "zone": 50, "zone_slow": 52, "zone_damage": 54, "silence": 69, "breach": 70, "burn": 71, "zone_burn": 77, "channel_cone": 78, "ground_impact": 79, "attack_slow": 80, "contact_trap": 81, "dash_contact": 82, "wet": 90, "electrify": 91, "chain_bounce": 92, "brace": 93, "zone_wet": 94, "zone_haste": 95, "basic_element": 101, "idle_ready_amp": 103, "cooldown_cost": 130, "knockback_impact": 138, "skill_lifesteal": 146, "projectile_return": 152, "projectile_pierce": 153, "echo_impact": 155, "hit_haste_other": 156, "setup_mark": 157, "reaction_haste": 158, "zone_tether": 160, "final_knockback": 162, "empower_reach": 163, "pull": 164, "vulnerable": 170, "next_basic_amp": 171, "momentum_gain": 172, "momentum_steal": 173, "follow_up": 174, "recast": 175, "dash_back": 176, "self_buff": 177, "burn_burst": 178, "pulse": 179, "zone_guard": 180, "zone_momentum": 181, "overcharge": 182, "follow_basic": 183, "shield_burst_break": 184, "basic_rider": 185, "delayed_burst": 186, "shield_reflect": 187, "shield_end_heal": 188, "shield_hit_bonus": 189, "brace_stun": 190, "brace_heal": 191, "brace_stack": 192, "brace_shove": 193, "brace_shield": 194, "combo_momentum": 196, "basic_cooldown_cut": 197, "combo_skill_hit": 198, "combo_knockback": 199, "combo_double": 200, "overcap_extra_hit": 201, "basic_ap_rider": 202, "focus_attack_speed": 203, "skill_hit_momentum": 204, "auto_recast": 205, "skill_damage_factor": 206, "hp_cost": 207, "skill_ad_rider": 208, "skill_growth": 209, "skill_element": 210, "dash_contact_reset": 211, "dash_split": 212, "dash_phase": 213, "dash_contact_element": 214, "takedown_reset": 215, "last_stand": 216, "reaction_momentum": 217, "reaction_element": 218, "skill_crit": 219, "lifesteal_skills": 220, "armor_to_hp": 221, "overheal_shield": 222, "missing_hp_attack_speed": 223, "haste_momentum": 224, "heal_growth": 225, "kill_growth": 226, "control_growth": 227, "idle_charge": 228, "element_aura": 229, "element_duration": 230, "reaction_factor": 231, "burn_cap": 232, "rot": 233, "chill": 234, "ground_state": 236, "fan": 237, "dash_ice": 238, "ground_relocate": 239, "double_stall": 240, "ground_growth": 241, "bag": 242, "basic_projectile": 243, "combo_sweep": 244, "combo_cast": 245, "speed_factor": 246, "hit_growth": 247, "control_amp": 248, "reshape": 249, "shield_spend": 250, "recent_cast_amp": 251, "dash_ram": 253, "tally": 255, "grab_line": 256, "backstab_lunge": 257, "parry_stance": 258, "warcry_ring": 259, "slipper_pickup": 260, "frenzy_waves": 261, "cordon_line": 262, "brain_speed": 263, "spellblade_echo": 264, "heavy_mallet": 265, "projectile_flight_amp": 266, "eagle_stance": 267, "runaway_train": 268, "skate_blade": 270, "tonnage_crush": 271, "hulking_presence": 272, "iron_hedgehog": 273, "reactive_plating": 274, "desperado": 275, "fuel_the_fire": 276, "rogue_works": 277, "martial_scholar": 278})
+        self.assertEqual(ids["effect_ops"], {"damage": 1, "shield": 2, "dispel_root": 3, "root": 4, "lifesteal": 7, "dash": 8, "slow": 12, "timed_stat_bonus": 13, "self_area": 14, "taunt": 18, "disarm": 20, "stun": 21, "empower_basic": 22, "thorns": 24, "triggered_shield": 31, "dispel_slow": 37, "knockback": 40, "zone": 50, "zone_slow": 52, "zone_damage": 54, "silence": 69, "breach": 70, "burn": 71, "zone_burn": 77, "channel_cone": 78, "ground_impact": 79, "attack_slow": 80, "contact_trap": 81, "dash_contact": 82, "wet": 90, "electrify": 91, "chain_bounce": 92, "brace": 93, "zone_wet": 94, "zone_haste": 95, "basic_element": 101, "idle_ready_amp": 103, "cooldown_cost": 130, "knockback_impact": 138, "skill_lifesteal": 146, "projectile_return": 152, "projectile_pierce": 153, "echo_impact": 155, "hit_haste_other": 156, "setup_mark": 157, "reaction_haste": 158, "zone_tether": 160, "final_knockback": 162, "empower_reach": 163, "pull": 164, "vulnerable": 170, "next_basic_amp": 171, "momentum_gain": 172, "momentum_steal": 173, "follow_up": 174, "recast": 175, "dash_back": 176, "self_buff": 177, "burn_burst": 178, "pulse": 179, "zone_guard": 180, "zone_momentum": 181, "overcharge": 182, "follow_basic": 183, "shield_burst_break": 184, "basic_rider": 185, "delayed_burst": 186, "shield_reflect": 187, "shield_end_heal": 188, "shield_hit_bonus": 189, "brace_stun": 190, "brace_heal": 191, "brace_stack": 192, "brace_shove": 193, "brace_shield": 194, "combo_momentum": 196, "basic_cooldown_cut": 197, "combo_skill_hit": 198, "combo_knockback": 199, "combo_double": 200, "overcap_extra_hit": 201, "basic_ap_rider": 202, "focus_attack_speed": 203, "skill_hit_momentum": 204, "auto_recast": 205, "skill_damage_factor": 206, "hp_cost": 207, "skill_ad_rider": 208, "skill_growth": 209, "skill_element": 210, "dash_contact_reset": 211, "dash_split": 212, "dash_phase": 213, "dash_contact_element": 214, "takedown_reset": 215, "last_stand": 216, "reaction_momentum": 217, "reaction_element": 218, "skill_crit": 219, "lifesteal_skills": 220, "armor_to_hp": 221, "overheal_shield": 222, "missing_hp_attack_speed": 223, "haste_momentum": 224, "heal_growth": 225, "kill_growth": 226, "control_growth": 227, "idle_charge": 228, "element_aura": 229, "element_duration": 230, "reaction_factor": 231, "burn_cap": 232, "rot": 233, "chill": 234, "ground_state": 236, "fan": 237, "dash_ice": 238, "ground_relocate": 239, "double_stall": 240, "ground_growth": 241, "bag": 242, "basic_projectile": 243, "combo_sweep": 244, "combo_cast": 245, "speed_factor": 246, "hit_growth": 247, "control_amp": 248, "reshape": 249, "shield_spend": 250, "recent_cast_amp": 251, "dash_ram": 253, "tally": 255, "grab_line": 256, "backstab_lunge": 257, "parry_stance": 258, "warcry_ring": 259, "slipper_pickup": 260, "frenzy_waves": 261, "cordon_line": 262, "brain_speed": 263, "spellblade_echo": 264, "heavy_mallet": 265, "projectile_flight_amp": 266, "eagle_stance": 267, "runaway_train": 268, "skate_blade": 270, "tonnage_crush": 271, "hulking_presence": 272, "iron_hedgehog": 273, "reactive_plating": 274, "desperado": 275, "fuel_the_fire": 276, "rogue_works": 277, "martial_scholar": 278, "craft_cost": 279})
         entries = [row for row in self.data["display"] if row["id"] == "respawn_protection"]
         self.assertEqual(len(entries), 1)
         self.assertEqual({key: value for key, value in entries[0].items() if not key.endswith("_text")}, {
@@ -621,6 +626,7 @@ class ApprovedDemoData(unittest.TestCase):
             "stat_physique": "体格", "stat_thick_skin": "脸皮", "stat_strength": "力道", "stat_brains": "脑力", "stat_agility": "身手",
             # Spec §7 P2 cards.
             **{identity: frame[0] for identity, frame in CARD_FRAMES.items()},
+            **CRAFTED_NAMES, **{identity: frame[0] for identity, frame in BUILD_FRAMES.items()},
             "final_hit_and_run": "打一枪换个地方", "final_clear_out": "清场", "final_kill_seconds": "人头换秒",
             "final_usurp": "篡位", "final_carry_flag": "扛旗跑路", "final_cage": "铁笼",
             "final_private_pole": "私人旗杆", "final_double_yellow": "双黄线",
@@ -716,17 +722,19 @@ class ApprovedDemoData(unittest.TestCase):
 
     def test_opening_pool_and_active_offer_levels(self):
         self.assertEqual({row["id"] for row in self.data["abilities"] if row["opening"]},
-                         {identity for identity, frame in ACTIVE_FRAMES.items() if frame[-1]})
+                         {identity for identity, frame in ACTIVE_FRAMES.items() if frame[-1]} | set(CRAFTED_NAMES))
         self.assertEqual({row["id"] for row in self.data["abilities"] if not row["opening"]},
                          {"active_crotch_grab", "active_unplug", "active_stare_down", "active_brace", "active_flyer_trap",
                           "active_desk_fan", "active_stale_takeout", "active_flurry_rush", "active_cordon_tape"})
-        self.assertEqual(sum(1 for row in self.data["abilities"] if row["opening"]), 15)
+        self.assertEqual(sum(1 for row in self.data["abilities"] if row["opening"]), 19)
         self.assertEqual(self.data["progression"]["active_offer_levels"], (2, 5, 9))
         self.assertEqual(set(self.data["progression"]),
                          {"max_level", "active_slots", "xp_start", "xp_thresholds", "xp_to_next", "active_offer_levels"})
 
     def test_all_cards_in_native_order(self):
-        self.assertEqual([row["id"] for row in self.data["cards"]], list(CARD_FRAMES))
+        self.assertEqual([row["id"] for row in self.data["cards"]], [*CARD_FRAMES, *BUILD_FRAMES])
+        for identity, (_, form, kind) in BUILD_FRAMES.items():
+            self.assertEqual((self.catalog.definition(identity)["form"], self.catalog.definition(identity)["type"]), (form, kind))
         previous = 199
         for identity, (_, form, kind) in CARD_FRAMES.items():
             with self.subTest(identity=identity):

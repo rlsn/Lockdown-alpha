@@ -33,7 +33,11 @@
     "active_stale_takeout": 133,
     "active_school_bag": 134,
     "active_flurry_rush": 135,
-    "active_cordon_tape": 136
+    "active_cordon_tape": 136,
+    "craft_ground": 137,
+    "craft_directional": 138,
+    "craft_targeted": 139,
+    "craft_self": 140
   },
   "final_mods": {
     "final_hit_and_run": 25, "final_clear_out": 26, "final_kill_seconds": 27, "final_usurp": 28,
@@ -136,7 +140,13 @@
     "card_desperado": 302,
     "card_fuel_the_fire": 303,
     "card_rogue_works": 304,
-    "card_martial_scholar": 305
+    "card_martial_scholar": 305,
+    "build_blaze": 306,
+    "build_frost": 307,
+    "build_heavy": 308,
+    "build_soak": 309,
+    "build_snare": 310,
+    "build_spark": 311
   },
   "monsters": {"monster_scavenger": 1, "monster_guardian": 2, "monster_dean": 3, "monster_advisor": 4, "monster_promoter": 5, "monster_courier": 6, "monster_agent": 7, "monster_guard": 8, "monster_auditor": 9, "monster_client": 10, "monster_director": 11, "monster_final_client": 12, "monster_property": 13},
   "statuses": {"root": 1, "shield": 2, "camp_returning": 3, "respawn_protection": 4, "slow": 5, "stat_boost": 6, "exposed": 9, "taunt": 10, "disarm": 12, "stun": 13, "empowered": 14, "knockback": 20, "silence": 25, "burn": 26, "attack_slowed": 27, "wet": 30, "electrified": 31, "braced": 32, "camp_enraged": 34, "camp_guarding": 35, "chilled": 36, "rotten": 37},
@@ -294,6 +304,7 @@
     "desperado": 275,
     "fuel_the_fire": 276,
     "rogue_works": 277,
-    "martial_scholar": 278
+    "martial_scholar": 278,
+    "craft_cost": 279
   }
 }

@@ -7,12 +7,12 @@ namespace LDSkillGrowthDetail
     // Momentum grants keep their authored amount in BaseP2 under level growth and skill rank
     // (control_momentum, multi_hit_momentum and the branch gains momentum_gain, momentum_steal, zone_momentum).
     // Amounts that are rules rather than power: momentum grants and the card conversion steps (Y13 HP per armor, Y16 haste
-    // per momentum, Y19 heal per growth) keep their authored value at every level.
+    // per momentum, Y19 heal per growth) keep their authored value at every level, as do a build card's flat craft costs.
     bool IsFixedBase(ELDDemoEffectOp Op)
     {
         return Op == ELDDemoEffectOp::MomentumGain || Op == ELDDemoEffectOp::MomentumSteal || Op == ELDDemoEffectOp::ZoneMomentum
             || Op == ELDDemoEffectOp::ArmorToHp || Op == ELDDemoEffectOp::HasteMomentum || Op == ELDDemoEffectOp::HealGrowth
-            || Op == ELDDemoEffectOp::MartialScholar || Op == ELDDemoEffectOp::BrainSpeed;
+            || Op == ELDDemoEffectOp::MartialScholar || Op == ELDDemoEffectOp::BrainSpeed || Op == ELDDemoEffectOp::CraftCost;
     }
 
     bool ScaleBp(int64 Value, int64 Bp, int64& Out)

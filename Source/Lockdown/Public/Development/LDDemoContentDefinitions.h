@@ -844,7 +844,9 @@ enum class ELDDemoRecastControl : uint8 { Same = 0, Root = 1, Disarm = 2 };
 // attack). A medal is an element medal: it sits in the element slot of a learned skill or of the body, outside the workshop's
 // capacity, one per slot. 0 (the former basic form) is retired.
 UENUM()
-enum class ELDCardForm : uint8 { Skill = 1, Dash = 2, Body = 3, Medal = 4, Count UMETA(Hidden) };
+// Build (modular skill crafting): a build card installs on one crafted Q/W/E skill (FLDDemoAbilityDefinition::bCrafted) and
+// its effects compose into that skill's release terms (LDSkillCraft); it takes one slot of the shared capacity.
+enum class ELDCardForm : uint8 { Skill = 1, Dash = 2, Body = 3, Medal = 4, Build = 5, Count UMETA(Hidden) };
 
 // Spec §6.2 card types; the interface draws each as its own shape.
 UENUM()
@@ -1184,6 +1186,9 @@ struct FLDDemoAbilityDefinition
     UPROPERTY() uint8 NativeId = 0;
     // True puts the active in the opening opportunity's pool; every active may be drawn by a later opportunity.
     UPROPERTY() bool Opening = false;
+    // Modular skill crafting: a delivery blank (ground / directional / targeted / self). It has no branches; the build cards
+    // installed on it compose into its release terms (LDSkillCraft::Compose).
+    UPROPERTY() bool bCrafted = false;
     UPROPERTY() FLDDemoTargetDefinition Target;
     UPROPERTY() int64 WindupMs = 0;
     UPROPERTY() FString CooldownFamily;

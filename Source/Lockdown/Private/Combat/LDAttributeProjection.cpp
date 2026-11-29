@@ -250,7 +250,7 @@ private:
                 return Refuse(EError::DuplicateSource, Field, TEXT("Installed cards need distinct ascending serials"));
             }
             const bool bMedal = Definition->Form == ELDCardForm::Medal;
-            const ELDCardTargetKind Expected = Definition->Form == ELDCardForm::Skill ? ELDCardTargetKind::Skill
+            const ELDCardTargetKind Expected = Definition->Form == ELDCardForm::Skill || Definition->Form == ELDCardForm::Build ? ELDCardTargetKind::Skill
                 : Definition->Form == ELDCardForm::Dash ? ELDCardTargetKind::Dash : ELDCardTargetKind::Body;
             const bool bElement = Definition->ChooseElements.IsEmpty() ? Installed.Element == ELDDemoElement::None
                 : Definition->ChooseElements.Contains(Installed.Element);

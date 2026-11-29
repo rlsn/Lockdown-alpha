@@ -1,4 +1,5 @@
 #include "Development/LDProgressionRules.h"
+#include "Combat/LDSkillCraft.h"
 #include "Framework/LDPacingTypes.h"
 
 #include "Combat/LDCombatTypes.h"
@@ -1182,7 +1183,7 @@ ELDCardTargetKind ProgressionFormTarget(ELDCardForm Form)
 {
     switch (Form)
     {
-    case ELDCardForm::Skill: return ELDCardTargetKind::Skill;
+    case ELDCardForm::Skill: case ELDCardForm::Build: return ELDCardTargetKind::Skill;
     case ELDCardForm::Dash: return ELDCardTargetKind::Dash;
     case ELDCardForm::Body: return ELDCardTargetKind::Body;
     default: return ELDCardTargetKind::None;
@@ -1272,6 +1273,13 @@ ELDGrowthReason LDProgression::CardTargetReason(const FLDDemoContentDefinitions&
     {
         return ELDGrowthReason::InvalidTarget;
     }
+    // Modular skill crafting: a build card sits on a crafted skill whose delivery can carry its payload.
+    if (Definition->Form == ELDCardForm::Build)
+    {
+        const FLDDemoAbilityDefinition* Host = ProgressionFindAbility(Content, Target.Active);
+        if (!Host) { return ELDGrowthReason::DataInvalid; }
+        if (!Host->bCrafted || !LDSkillCraft::Fits(Host->Target.Mode, *Definition)) { return ELDGrowthReason::InvalidTarget; }
+    }
     // Spec §7.2: K07/K10 fit hosts of some deliveries, K05/K11 a host that controls.
     if (bSkill && (Definition->HostHitTypes != 0 || Definition->bHostControl))
     {
@@ -1327,6 +1335,10 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
             const FLDDemoAbilityBranch* Branch = Ability ? Ability->FindBranch(Active.Branch) : nullptr;
             const uint32 ActiveVocab = (Ability ? Ability->VocabMask : 0u) | (Branch ? Branch->VocabMask : 0u);
             const int32 Shared = FMath::CountBits64(uint64(ActiveVocab & Definition->VocabMask));
+            // A build card only considers the crafted skills whose delivery carries it.
+            FLDCardTarget Candidate = Out;
+            Candidate.Active = Active.Id;
+            if (Definition->Form == ELDCardForm::Build && CardTargetReason(Content, Build, Id, Candidate) != ELDGrowthReason::None) { continue; }
             if (Shared > Best)
             {
                 Best = Shared;
@@ -1362,7 +1374,7 @@ LDProgression::ELDCardRarity LDProgression::CardRarity(const FLDDemoContentDefin
 bool LDProgression::HasValidSkillHost(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id)
 {
     const FLDDemoCardDefinition* Definition = ProgressionFindCard(Content, Id);
-    if (!Definition || Definition->Form != ELDCardForm::Skill)
+    if (!Definition || (Definition->Form != ELDCardForm::Skill && Definition->Form != ELDCardForm::Build))
     {
         return true;
     }
@@ -1741,6 +1753,20 @@ ELDGrowthReason LDProgression::ApplyInstallCard(const FLDDemoContentDefinitions&
     if (const ELDGrowthReason Reason = CardTargetReason(Content, Out, Card->Id, Target); Reason != ELDGrowthReason::None)
     {
         return Reason;
+    }
+    // Modular skill crafting: the skill a build card makes stays castable (its momentum cost within the bar), so a card is
+    // never installed into a skill that can no longer be released.
+    if (const FLDDemoCardDefinition* Installing = ProgressionFindCard(Content, Card->Id); Installing && Installing->Form == ELDCardForm::Build)
+    {
+        const FLDDemoAbilityDefinition* Host = ProgressionFindAbility(Content, Target.Active);
+        int64 CostP2 = (Host ? Host->Values.MomentumCostP2 : 0) + LDSkillCraft::MomentumCostP2(*Installing);
+        for (const FLDCardInstance& Other : Out.Cards)
+        {
+            const FLDDemoCardDefinition* Held = Other.Serial != Serial && Other.Target.Kind == ELDCardTargetKind::Skill
+                && Other.Target.Active == Target.Active ? ProgressionFindCard(Content, Other.Id) : nullptr;
+            if (Held && Held->Form == ELDCardForm::Build) { CostP2 += LDSkillCraft::MomentumCostP2(*Held); }
+        }
+        if (CostP2 > Content.Parameters.Momentum.MaxP2) { return ELDGrowthReason::InvalidTarget; }
     }
     if (!bMedal && InstalledCards(Content, Out) >= CardCapacity(Content.Parameters, Out.Level))
     {

@@ -896,6 +896,63 @@ class DemoContentImport(unittest.TestCase):
             with self.subTest(code=code, mutation=mutation):
                 self.assert_refused(mutation, code)
 
+    @staticmethod
+    def add_craft_rows(data):
+        """Modular skill crafting: one crafted delivery (no rank steps) and one build card, with their display rows."""
+        q = lambda unit, value: {"unit": unit, "value": value}
+        damage = lambda kind, **ratios: {"op": "damage", "base": q("points", 4), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
+                                         **{key: q("ratio", value) for key, value in ratios.items()},
+                                         "max_hp_ratio": q("ratio", 0), "damage_type": kind}
+        data["abilities"].append({
+            "id": "craft_self", "opening": False, "crafted": True, "cooldown_family": "cd_craft_self", "element": "none",
+            "hit_type": "area", "target": {"mode": "Self"}, "windup": q("s", 0.2), "momentum_cost": q("momentum", 3),
+            "cooldown": q("s", 7), "effects": [{"op": "self_area", "radius": q("cm", 300)}, damage("Physical", adaptive_ratio=0.4)]})
+        data["cards"].append({"id": "build_blaze", "form": "build", "type": "element", "vocab": ["element"], "effects": [
+            {"op": "burn", "stacks": 2}, damage("Magical", ap_ratio=0.3),
+            {"op": "craft_cost", "windup": q("s", 0.15), "momentum": q("momentum", 2)}]})
+        for identity in ("craft_self", "build_blaze"):
+            data["display"].append({"id": identity, "namespace": "DemoContent", "name_key": identity + ".name",
+                                    "name_text": "测试名称 " + identity, "description_key": identity + ".description",
+                                    "description_text": "TEST ONLY 合成说明 [damage.amount]", "icon_id": "icon_" + identity})
+
+    def test_crafted_delivery_and_build_card_import(self):
+        self.edit(self.add_craft_rows)
+        catalog = demo.compile_content(self.root).catalog
+        craft = catalog.definition("craft_self")
+        self.assertEqual((craft["crafted"], craft["branches"]), (True, ()))
+        self.assertFalse(any(row["id"].startswith("craft_self_") for row in catalog.data["display"]))
+        blaze = catalog.definition("build_blaze")
+        self.assertEqual(blaze["form"], "build")
+        # The payload keeps its active form; craft_cost carries the flat costs.
+        self.assertEqual(blaze["effects"][0], {"op": "burn", "opcode": 71, "stacks": 2})
+        self.assertEqual(blaze["effects"][2], {"op": "craft_cost", "opcode": 279, "windup": {"unit": "ms", "ms": 150},
+                                               "momentum": {"unit": "momentum", "p2": 200}})
+
+    def test_build_cards_and_crafted_deliveries_refuse_invalid_inputs(self):
+        cost = {"op": "craft_cost", "cooldown": {"unit": "s", "value": 1}}
+
+        def row(section, identity):
+            return lambda data: next(item for item in data[section] if item["id"] == identity)
+
+        blaze, craft, encore, bolt = (row("cards", "build_blaze"), row("abilities", "craft_self"), row("cards", "card_encore"),
+                                      row("abilities", "active_snark_bolt"))
+        for mutation, code in (
+            # craft_cost alone does nothing; it belongs only on a build card and never on an active.
+            (lambda data: blaze(data).update(effects=[deepcopy(cost)]), "IneffectiveEffect"),
+            (lambda data: encore(data)["effects"].append(deepcopy(cost)), "CardForm"),
+            (lambda data: bolt(data)["effects"].append(deepcopy(cost)), "CardOnlyEffect"),
+            # A build payload takes its active form, and only the approved payloads.
+            (lambda data: blaze(data)["effects"].__setitem__(0, {"op": "burn", "basic_stacks": 2}), "ObjectShape"),
+            (lambda data: blaze(data)["effects"].append({"op": "root", "duration": {"unit": "s", "value": 1}}), "CardForm"),
+            (lambda data: blaze(data).update(host_control=True), "CardForm"),
+            # A crafted delivery has no rank steps, and only the crafted deliveries are crafted.
+            (lambda data: craft(data).update(ranks=simple_ranks(9)), "BranchSet"),
+            (lambda data: craft(data).pop("crafted"), "BranchSet"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code):
+                self.assert_refused(lambda data, mutation=mutation: (self.add_craft_rows(data), mutation(data)), code)
+
     def test_schema_keywords_revisions_and_quantity_storage_are_not_silent(self):
         original = (self.root / demo.SCHEMA_SOURCE).read_bytes()
         for mutation in (

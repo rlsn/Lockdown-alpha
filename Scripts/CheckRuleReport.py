@@ -222,6 +222,8 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoMechanics.ShieldEvents",
         "Lockdown.Rules.DemoMechanics.Knockback",
         "Lockdown.Rules.DemoMechanics.Periodic",
+        "Lockdown.Rules.SkillCraft.Merge",
+        "Lockdown.Rules.SkillCraft.Catalog",
         "Lockdown.Rules.DemoControl.TauntRestore",
         "Lockdown.Rules.DemoCombatEvaluation.Damage",
         "Lockdown.Rules.DemoCombatEvaluation.DamageDomains",
