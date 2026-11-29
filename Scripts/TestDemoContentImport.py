@@ -1012,6 +1012,39 @@ class DemoContentImport(unittest.TestCase):
             with self.subTest(code=code, ops=[effect["op"] for effect in effects]):
                 self.assert_refused(lambda data, effects=effects: library(data).update(effects=deepcopy(effects)), code)
 
+    def test_generic_passives_import_and_refuse(self):
+        r = lambda value: {"unit": "ratio", "value": value}
+        passives = [{"op": "delivery_amp", "delivery": "DirectionProjectile", "area_ratio": r(0.1), "range_ratio": r(0.2),
+                     "speed_ratio": r(0.25), "duration_ratio": r(0.5)},
+                    {"op": "effect_amp", "knockback_ratio": r(0.5), "control_ratio": r(0.3)},
+                    {"op": "bag_burst", "ratio": r(0.4)}, {"op": "crit_heal", "ratio": r(0.15)},
+                    {"op": "short_hp_cost", "ratio": r(0.004)}, {"op": "armor_to_ad", "ratio": r(0.5)}]
+
+        def body(effects):
+            def change(data):
+                row = next(row for row in data["cards"] if row["id"] == "card_live_wire")
+                row.pop("choose_element", None)
+                row["effects"] = deepcopy(effects)
+            return change
+
+        self.edit(body(passives))
+        effects = demo.compile_content(self.root).catalog.definition("card_live_wire")["effects"]
+        self.assertEqual([effect["opcode"] for effect in effects], [281, 282, 283, 284, 285, 286])
+        for effects, code in (
+            ([{"op": "delivery_amp", "delivery": "any"}], "IneffectiveEffect"),
+            ([{"op": "effect_amp"}], "IneffectiveEffect"),
+            ([{"op": "delivery_amp", "delivery": "GroundPoint", "speed_ratio": r(0.2)}], "IneffectiveEffect"),
+            ([{"op": "delivery_amp", "delivery": "Self", "range_ratio": r(0.2)}], "IneffectiveEffect"),
+            ([{"op": "crit_heal", "ratio": r(0)}], "IneffectiveEffect"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code, effects=effects):
+                self.assert_refused(body(effects), code)
+        # The passives are body cards: a skill card cannot carry them.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.assert_refused(lambda data: next(row for row in data["cards"] if row["id"] == "card_encore").update(
+            effects=[{"op": "crit_heal", "ratio": r(0.15)}]), "CardForm")
+
     def test_recipes_name_reachable_build_card_combinations(self):
         def recipes(rows):
             def change(data):
