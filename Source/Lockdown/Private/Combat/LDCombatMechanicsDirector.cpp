@@ -492,7 +492,9 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         // release foot. The self area is part of the test: no fixed active leaves a zone from a self area, so fixed releases
         // keep the point they always used.
         const bool bSelfAreaZone=Terms.Target.Mode==ELDDemoTargetMode::Self && FindOp(Values,ELDDemoEffectOp::SelfArea);
-        Zone.CentreCm=FindOp(Values,ELDDemoEffectOp::Dash) || bSelfAreaZone
+        // A ground point zone stays on its point even when the release also dashes its caster (a crafted forward dash).
+        const bool bDashZone=FindOp(Values,ELDDemoEffectOp::Dash) && Terms.Target.Mode!=ELDDemoTargetMode::GroundPoint;
+        Zone.CentreCm=bDashZone || bSelfAreaZone
             ? OriginFoot : FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
         Zone.RadiusCm=Cm(ZoneDef->RadiusCm);
         // A branch tether: the zone rides on the caster's foot (its radius already scaled by CompileActive).

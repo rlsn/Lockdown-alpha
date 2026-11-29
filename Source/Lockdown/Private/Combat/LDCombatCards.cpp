@@ -328,7 +328,9 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         {
             for (const FLDPassiveEffectRef& Ref : *Refs)
             {
-                if (Ref.TargetKind==ELDCardTargetKind::Body) { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
+                // A body card shapes every learned skill, a build card only its own host.
+                if (Ref.TargetKind==ELDCardTargetKind::Body || (Ref.TargetKind==ELDCardTargetKind::Skill && Ref.Targets(Source)))
+                { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
             }
         }
         AreaDeltaBp+=Passives.AreaBp;
@@ -1654,7 +1656,9 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
         ++(bKill ? Record->CardGrowth.Kills : Record->CardGrowth.Assists);
         if (!RefreshCardGrowth(Entity,NowMs,Error)) { return false; }
     }
-    // Y02: every skill cooldown refreshed and the bar filled (a living body only).
+    // Y02: every skill cooldown refreshed and the bar filled (a living body only); a build card's takedown_reset refreshes
+    // only its host (below).
+    Resets.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.TargetKind!=ELDCardTargetKind::Body; });
     if (!Resets.IsEmpty() && Body)
     {
         for (FLDCombatTrack& Track : Record->Tracks)
@@ -1667,7 +1671,7 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
         LedgerCardTriggered(*Body,Resets[0].Key);
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAKEDOWN_RESET t=%lld holder=%s kill=%d"),NowMs,*LDLog::Id(Entity),int32(bKill));
     }
-    // K03 (a skill card's takedown_reset): its host is refreshed when its native hit reached the victim within the window.
+    // A build card's takedown_reset: its host is refreshed when its native hit reached the victim within the window.
     if (Body)
     {
         TArray<FLDPassiveEffectRef> Hosts;

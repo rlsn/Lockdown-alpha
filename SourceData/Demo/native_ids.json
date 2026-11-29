@@ -320,6 +320,10 @@
     "bag_burst": 283,
     "crit_heal": 284,
     "short_hp_cost": 285,
-    "armor_to_ad": 286
+    "armor_to_ad": 286,
+    "swap": 287,
+    "cleanse": 288,
+    "hp_damage": 289,
+    "hit_refund": 290
   }
 }

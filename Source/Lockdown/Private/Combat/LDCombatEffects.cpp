@@ -4,6 +4,7 @@
 #include "Core/LDLog.h"
 #include "Combat/LDTacticalRules.h"
 #include "Combat/LDCombatSourceRules.h"
+#include "Combat/LDSkillCraft.h"
 #include "Combat/LDControlRules.h"
 #include "Combat/LDCombatMechanics.h"
 #include "Character/LDCharacter.h"
@@ -250,6 +251,12 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             const int64 MissingP2=FMath::Max<int64>(0,Body->Resources.MaxHpP2-Body->Resources.HpP2);
             Hit.BaseP2+=MissingP2/10000*Backstab.RatioBp+MissingP2%10000*Backstab.RatioBp/10000;
         }
+    }
+    // hp_damage: a share of this body's own health joins the package (capped on a body that is not a contender).
+    if (Hit.TargetMaxHPRatioBp>0 || Hit.TargetHPRatioBp>0)
+    {
+        Hit.BaseP2+=LDSkillCraft::PercentHealthP2(Body->Resources.MaxHpP2,Body->Resources.HpP2,Hit.TargetMaxHPRatioBp,
+            Hit.TargetHPRatioBp,Body->Victim.Kind==ELDVictimKind::Contender,Hit.TargetHPCapP2);
     }
     const bool bCritical=Hit.bCritical;
     // Adaptive damage: a hit with no explicit adaptive_ratio that scales with both attack damage and ability power deals the type of its larger share.
@@ -781,7 +788,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             GrantMomentum(*Body,Damage.HPLostP2*100/Body->Resources.MaxHpP2*EmpowerP->DamagedPerPercentP2,ELDMomentumBook::Other);
         }
         // Skill branch riders of the release on each of its native direct hits.
-        if (!bProtected && bNativeDirect && Hit.CastLedger && !Hit.CastLedger->Riders.IsEmpty()
+        if (!bProtected && bNativeDirect && Hit.CastLedger && (!Hit.CastLedger->Riders.IsEmpty() || Hit.CastLedger->HitRefundBp>0)
             && !ApplyBranchRiders(Hit,*Source,*Body,NowMs,Error)) { return false; }
     }
     if (!bProtected && !OnBranchHitTaken(Hit,*Body,Damage.DamageP2,BrokenLayerIds,NowMs,Error)) { return false; }

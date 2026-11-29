@@ -22,9 +22,11 @@ namespace LDSkillCraft
 {
     // The payload operations a build card adds to its host's release (the rest of a build card is a workshop modifier such
     // as reshape, cooldown_cost, hp_cost or skill_lifesteal, handled by the existing card handlers, or its craft_cost):
-    //   hit riders   damage, burn, breach, wet, electrify, chill, rot, slow, stun, knockback, pull, momentum_gain,
-    //                momentum_steal, dash_back (the last three ride the release's native damaging hits);
-    //   self effects shield, heal, dispel_slow (on the caster at release);
+    //   hit riders   damage, hp_damage, burn, breach, wet, electrify, chill, rot, slow, stun, knockback, pull,
+    //                momentum_gain, momentum_steal, dash_back, swap (the last four ride the release's native damaging hits);
+    //   propagation  chain_bounce (a unit), projectile_pierce (a flight);
+    //   self effects shield, heal, dispel_slow, cleanse, self_buff (a timed damage cut), dash (toward the aim), on the
+    //                caster at release;
     //   creations    zone (+ zone_damage, zone_slow, zone_burn, zone_wet), bag, contact_trap.
     LOCKDOWN_API bool IsPayloadOp(ELDDemoEffectOp Op);
 
@@ -72,6 +74,11 @@ namespace LDSkillCraft
     // The part of a release's momentum grant its refund cap still allows: grants of one release add up to at most CapP2
     // (RefundedP2: what it already returned). Never negative.
     LOCKDOWN_API int64 RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2);
+    // Bp of Amount (both nonnegative; 0 otherwise), rounded down.
+    LOCKDOWN_API int64 ShareP2(int64 AmountP2, int64 Bp);
+    // hp_damage: MaxHPBp of the struck body's max HP plus HPBp of its current HP; a body that is not a contender takes at
+    // most CapP2 of it.
+    LOCKDOWN_API int64 PercentHealthP2(int64 MaxHpP2, int64 HpP2, int64 MaxHPBp, int64 HPBp, bool bContender, int64 CapP2);
 
     // The recipe naming a crafted skill: of the rows whose delivery is Delivery (or any) and whose every card is among
     // Installed at least its copies, the one asking the most copies in all, then a delivery-specific row over an any row,
@@ -90,13 +97,19 @@ namespace LDSkillCraft
     //   wet/electrify/chill/rot, zone_wet, dispel_slow  present once (rot keeps its longest terms);
     //   shield, heal         base and ratios add (a shield keeps its longest duration);
     //   momentum_gain/steal  amounts add (a steal keeps its largest share);
-    //   dash_back            distances add, the longest travel time;
+    //   dash_back, dash      distances add, the longest travel time;
+    //   self_buff            the strongest damage cut, durations add;
+    //   hp_damage            both shares and the monster cap add;
+    //   chain_bounce         bounces add, the largest radius and share, the shortest interval;
+    //   projectile_pierce    extra bodies add, the largest share;
+    //   swap, cleanse        present once;
     //   zone                 the largest radius; durations and pulse counts add at the one build-card interval;
     //   zone_slow            the strongest ratio, the longest duration, the shortest interval; zone_burn stacks add;
     //   bag                  lives and durations add, the largest body, blast, wall and live count;
     //   contact_trap         durations add, the largest radii, fuse and live count;
     //   bag/contact_trap     replace the host's ground_impact: the creation carries the release's hit payload;
-    //   craft_cost           momentum, cooldown and windup add.
+    //   craft_cost           momentum, cooldown and windup add into the host; its health and self slow fold into one
+    //                        craft_cost row of the host (health shares add, the strongest slow, slow durations add).
     // False (with Error) when a payload operation cannot be delivered by Mode or an amount overflows.
     LOCKDOWN_API bool AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects,
         FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error);

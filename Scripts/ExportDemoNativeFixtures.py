@@ -256,6 +256,7 @@ def card_terms(value, result):
             result[dest] = scalar(value[source]) if source in value else 0
     elif op == "craft_cost":
         result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
+        result["RatioBp"] = scalar(value["hp"]) if "hp" in value else 0
     elif op == "kill_growth" and "assist_ratio" in value:
         result["RatioBp"] = scalar(value["assist_ratio"])
     # Issue #292 P5 cards.

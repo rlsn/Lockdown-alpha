@@ -73,6 +73,9 @@ struct FLDCombatCastLedger
     TArray<FLDCombatBodyRef> RecastFirst;
     bool bNextBasicGranted=false;
     bool bRecast=false;
+    // hit_refund: the share of its own remaining cooldown the release returns on its first native hit (once).
+    int64 HitRefundBp=0;
+    bool bHitRefunded=false;
     // Auto-empower: the caster's serial of an empowered release (0 = none); its hits never give their caster momentum.
     int32 EmpowerSerial=0;
 };
@@ -645,6 +648,9 @@ struct FLDCombatHit
     int64 SourceADP2=0, SourceAPP2=0, SourceBonusADP2=0;
     // Coefficient of the source's max HP and that max HP snapshotted at release.
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
+    // hp_damage: shares of the struck body's own max HP and current HP (LDSkillCraft::PercentHealthP2), at most
+    // TargetHPCapP2 on a body that is not a contender.
+    int64 TargetMaxHPRatioBp=0, TargetHPRatioBp=0, TargetHPCapP2=0;
     bool bCritical=false;
     int64 RootDurationMs=0;
     int64 SlowBp=0, SlowDurationMs=0;

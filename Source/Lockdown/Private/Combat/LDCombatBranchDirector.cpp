@@ -4,6 +4,7 @@
 #include "Character/LDCharacterMovementComponent.h"
 #include "Combat/LDCombatControlRules.h"
 #include "Combat/LDCombatElements.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDMomentum.h"
 #include "Combat/LDTacticalRules.h"
 #include "Core/LDLog.h"
@@ -38,6 +39,7 @@ namespace LDCombatBranchDetail
         case ELDDemoEffectOp::FollowBasic:
         case ELDDemoEffectOp::DashBack:
         case ELDDemoEffectOp::Recast:
+        case ELDDemoEffectOp::Swap:
             return true;
         default:
             return false;
@@ -69,6 +71,12 @@ bool ALDCombatDirector::ArmBranchRelease(ALDCharacter& Actor, FLDBodyCombatState
     if (!CastLedger) { Error=TEXT("A branch release needs its cast ledger."); return false; }
     FLDCombatBranchState& Branch=Body.Branch;
     bool bTimed=false;
+    // hit_refund (build cards on this skill): copies and cards add their shares, at most 95% of the remaining cooldown.
+    TArray<FLDPassiveEffectRef> Refunds;
+    if (Source.Kind==ELDCombatSourceKind::Learned
+        && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitRefund,Source,Refunds,Error)) { return false; }
+    for (const FLDPassiveEffectRef& Ref : Refunds) { CastLedger->HitRefundBp+=Ref.Effect.RatioBp; }
+    CastLedger->HitRefundBp=FMath::Min<int64>(CastLedger->HitRefundBp,9500);
     for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
     {
         const ELDDemoEffectOp Op=Effect.GetOp();
@@ -299,6 +307,22 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
     // Once-per-target riders reach each body on its first native hit of the release.
     const bool bFirstOnTarget=!Ledger.RiderStruck.Contains(TargetRef);
     if (bFirstOnTarget) { Ledger.RiderStruck.Add(TargetRef); }
+    // hit_refund: the release's first native hit returns its share of the skill's remaining cooldown (once per release, so
+    // a refund never refunds again).
+    if (Ledger.HitRefundBp>0 && !Ledger.bHitRefunded && Hit.Source.Kind==ELDCombatSourceKind::Learned && !Source.bPendingDeath)
+    {
+        Ledger.bHitRefunded=true;
+        if (FLDCombatEntityRecord* Record=FindRecord(Source.Victim.EntityId))
+        {
+            FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Hit](const FLDCombatTrack& Row)
+            { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Hit.Source.DefinitionId; });
+            if (Track && Track->ReadyAtMs>NowMs)
+            {
+                Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Share(Track->ReadyAtMs-NowMs,Ledger.HitRefundBp));
+                MarkViewChanged(Source.Victim.EntityId);
+            }
+        }
+    }
     for (const FLDDemoEffectDefinition& Effect : Ledger.Riders)
     {
         switch (Effect.GetOp())
@@ -428,6 +452,27 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
                 Voluntary.StartFootCm=FootOf(*SourceActor);
                 Voluntary.EndMs=Source.DashUntilMs;
             }
+            break;
+        }
+        case ELDDemoEffectOp::Swap:
+        {
+            // A build card's swap: the caster and the first body its release strikes trade places (once per release).
+            if (!bFirstOnTarget || Ledger.RiderStruck.Num()>1 || Source.bPendingDeath || Target.bPendingDeath) { break; }
+            ALDCharacter* SourceActor=nullptr;
+            ALDCharacter* TargetActor=nullptr;
+            FindBody({Source.Victim,Source.Identity},&SourceActor);
+            FindBody(TargetRef,&TargetActor);
+            if (!SourceActor || !TargetActor || SourceActor==TargetActor) { break; }
+            // Each body keeps its own capsule height over the other's foot.
+            const FVector SourceFoot=FootOf(*SourceActor), TargetFoot=FootOf(*TargetActor);
+            const FVector SourceTo=TargetFoot+(SourceActor->GetActorLocation()-SourceFoot);
+            const FVector TargetTo=SourceFoot+(TargetActor->GetActorLocation()-TargetFoot);
+            SourceActor->SetActorLocation(SourceTo,false,nullptr,ETeleportType::TeleportPhysics);
+            TargetActor->SetActorLocation(TargetTo,false,nullptr,ETeleportType::TeleportPhysics);
+            ++Source.StateRevision;
+            ++Target.StateRevision;
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SWAP t=%lld src=%s target=%s"),NowMs,*LDLog::Id(Source.Victim.EntityId),
+                *LDLog::Id(Target.Victim.EntityId));
             break;
         }
         case ELDDemoEffectOp::Recast:
