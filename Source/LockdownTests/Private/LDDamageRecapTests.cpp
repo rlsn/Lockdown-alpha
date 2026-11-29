@@ -44,7 +44,7 @@ bool FLDDamageRecapWindowTest::RunTest(const FString& Parameters)
 {
     const FLDCombatSourceRef Basic = Source(ELDCombatSourceKind::Basic);
     const FLDCombatSourceRef Bolt = Source(ELDCombatSourceKind::Learned, TEXT("ability_bolt"));
-    const FLDCombatSourceRef Thorns = Source(ELDCombatSourceKind::Card, TEXT("card_spiky_hide"));
+    const FLDCombatSourceRef Thorns = Source(ELDCombatSourceKind::Card, TEXT("card_hang_on"));
     TArray<FLDDamageSample> Log;
     TestFalse(TEXT("A hit without positive damage is not a sample"), LDDamageRecap::Record(Log, Line(Killer, Basic, 0), 1000, 15000));
     TestFalse(TEXT("No window, no sample"), LDDamageRecap::Record(Log, Line(Killer, Basic, 500), 1000, 0));
@@ -531,7 +531,7 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
     const FLDCombatSourceRef Dash = Source(ELDCombatSourceKind::Innate, TEXT("innate_dash"));
     const FLDCombatSourceRef Bolt = Source(ELDCombatSourceKind::Learned, TEXT("ability_bolt"));
     const FLDCombatSourceRef Wave = Source(ELDCombatSourceKind::Learned, TEXT("ability_wave"));
-    const FLDCombatSourceRef Thorns = Source(ELDCombatSourceKind::Card, TEXT("card_spiky_hide"));
+    const FLDCombatSourceRef Thorns = Source(ELDCombatSourceKind::Card, TEXT("card_hang_on"));
     TestEqual(TEXT("A basic reads the basic attack term"), LDHUD::DamageSourceName(nullptr, Basic), FString(LDTerms::BasicAttack));
     TestEqual(TEXT("The innate dash reads the dash term"), LDHUD::DamageSourceName(nullptr, Dash), FString(LDTerms::Dash));
     TestEqual(TEXT("Without display text an ability reads its id, never another name"), LDHUD::DamageSourceName(nullptr, Bolt), FString(TEXT("ability_bolt")));

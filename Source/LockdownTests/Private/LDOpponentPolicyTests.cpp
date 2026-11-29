@@ -12,6 +12,7 @@
 #include "Development/LDGrowthProtocol.h"
 #include "Development/LDProgressionRules.h"
 #include "Algo/Accumulate.h"
+#include "Algo/Count.h"
 #include "Algo/Reverse.h"
 #include "Misc/AutomationTest.h"
 #include "Navigation/LDOrderTypes.h"
@@ -1572,11 +1573,11 @@ bool RunRequests(FAutomationTestBase& Test)
     // subject is refused.
     FLDCardInstanceView Hide;
     Hide.Serial = 1;
-    Hide.DefinitionId = TEXT("card_spiky_hide");
+    Hide.DefinitionId = TEXT("card_hang_on");
     Hide.Target.Kind = ELDCardTargetKind::Body;
     FLDCardInstanceView Stored;
     Stored.Serial = 2;
-    Stored.DefinitionId = TEXT("card_hard_skin");
+    Stored.DefinitionId = TEXT("card_thick_hide");
     Progression.Cards = {Hide, Stored};
     FLDOpponentBuildIntent Uninstall;
     Uninstall.Kind = ELDOpponentBuildKind::UninstallCard;
@@ -1606,7 +1607,7 @@ bool RunRequests(FAutomationTestBase& Test)
     Progression.bHasCardOffer = true;
     Progression.CardOffer.OfferId = FGuid(0x289, 1, 2, 3);
     Progression.CardOffer.OfferRevision = 4;
-    Progression.CardOffer.Options = {TEXT("card_spiky_hide"), TEXT("card_hard_skin"), TEXT("card_kill_streak")};
+    Progression.CardOffer.Options = {TEXT("card_hang_on"), TEXT("card_thick_hide"), TEXT("card_kill_streak")};
     FLDOpponentBuildIntent Pick;
     Pick.Kind = ELDOpponentBuildKind::PickCard;
     Pick.OfferId = Progression.CardOffer.OfferId;
@@ -3260,42 +3261,44 @@ bool FLDDemoOpponentBreakoutGoalTest::RunTest(const FString& Parameters)
     FLDDemoAIParameters Always = C.Get().Parameters.AI;
     Always.BreakoutChanceBp = 10000;
 
-    // A full room of eight seats takes eight different goals, and another match deals them out differently.
+    // A full room of eight seats takes different goals while there are goals for them, and another match deals them out
+    // differently when there is more than one.
+    const int32 GoalCount = Algo::CountIf(LDBreakoutPresets::All(), [](const FLDBreakoutPreset& Preset) { return Preset.bAIGoal; });
     TArray<FGuid> Roster;
     for (uint32 Seat = 0; Seat < 8; ++Seat) { Roster.Add(FGuid(0xA1, Seat, 0, 1)); }
     TSet<FName> Goals;
     for (const FGuid& Seat : Roster)
     {
         const FName Goal = LDOpponentPolicy::DrawBreakoutGoal(Seat, 3, Roster, Always);
-        TestTrue(TEXT("Every AI draws a goal at the full chance"), !Goal.IsNone() && LDBreakoutPresets::Find(Goal) != nullptr);
-        TestTrue(TEXT("No AI takes the DEV-only minefield"), Goal != FName(TEXT("breakout_minefield")));
+        const FLDBreakoutPreset* Preset = LDBreakoutPresets::Find(Goal);
+        TestTrue(TEXT("Every AI draws an AI goal at the full chance"), !Goal.IsNone() && Preset && Preset->bAIGoal);
         Goals.Add(Goal);
     }
-    TestEqual(TEXT("The room's seats take different goals"), Goals.Num(), Roster.Num());
+    TestEqual(TEXT("The room's seats take different goals while there are goals for them"), Goals.Num(), FMath::Min(GoalCount, Roster.Num()));
     TestTrue(TEXT("The draw is fixed for a match"),
         LDOpponentPolicy::DrawBreakoutGoal(Roster[0], 3, Roster, Always) == LDOpponentPolicy::DrawBreakoutGoal(Roster[0], 3, Roster, Always));
     bool bRotates = false;
     for (uint32 Generation = 4; Generation < 12 && !bRotates; ++Generation)
     { bRotates = LDOpponentPolicy::DrawBreakoutGoal(Roster[0], Generation, Roster, Always) != LDOpponentPolicy::DrawBreakoutGoal(Roster[0], 3, Roster, Always); }
-    TestTrue(TEXT("Another match can give a seat another goal"), bRotates);
+    TestTrue(TEXT("Another match can give a seat another goal when there are several"), bRotates == (GoalCount > 1));
     TestTrue(TEXT("A zero chance draws no goal"), LDOpponentPolicy::DrawBreakoutGoal(Roster[0], 3, Roster, FLDDemoAIParameters()).IsNone());
 
-    // 刺猬肉山: thick skin 18 is its stat.
-    const FName Hedgehog(TEXT("breakout_hedgehog"));
+    // 血牛: physique 18 is its stat.
+    const FName BloodBull(TEXT("breakout_blood_bull"));
     FString Error;
-    const FString Skin(TEXT("stat_thick_skin")), Strength(TEXT("stat_strength"));
+    const FString Skin(TEXT("stat_physique")), Strength(TEXT("stat_strength"));
     FLDOpponentSelf Spender;
     Spender.Actives = {DefaultSkill(C, 0)};
     Spender.StatPoints = StatRows(C, {});
     Spender.UnspentPoints = 3;
     TArray<uint8> Counts;
     TestTrue(TEXT("The goal stat is the primary keystone"),
-        LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error, Hedgehog) && ById(C, Counts).FindRef(Skin) == 3);
+        LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error, BloodBull) && ById(C, Counts).FindRef(Skin) == 3);
     Spender.StatPoints = StatRows(C, {{Skin, 6}});
-    TestFalse(TEXT("Points in the goal stat are never refunded"), LDOpponentPolicy::WantsRespec(Spender, C, Error, Hedgehog));
+    TestFalse(TEXT("Points in the goal stat are never refunded"), LDOpponentPolicy::WantsRespec(Spender, C, Error, BloodBull));
 
     int32 Cards = 0, CardsTotal = 0;
-    const FLDBreakoutPreset* Goal = LDBreakoutPresets::Find(Hedgehog);
+    const FLDBreakoutPreset* Goal = LDBreakoutPresets::Find(BloodBull);
     FLDOpponentSelf Built;
     if (Goal && !Goal->Cards.IsEmpty())
     {
@@ -3308,7 +3311,7 @@ bool FLDDemoOpponentBreakoutGoalTest::RunTest(const FString& Parameters)
         Spare.TargetKind = ELDCardTargetKind::None;
         Built.Cards = {Held, Spare};
     }
-    LDOpponentPolicy::BreakoutProgress(Built, Hedgehog, Cards, CardsTotal);
+    LDOpponentPolicy::BreakoutProgress(Built, BloodBull, Cards, CardsTotal);
     TestTrue(TEXT("Progress counts the goal's installed cards, not stored copies"), Goal && Cards == 1 && CardsTotal == Goal->Cards.Num());
 
     // B01 T04-05: every sample spends exactly its level's attribute points, so no evaluation leaves them to the AI.

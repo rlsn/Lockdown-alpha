@@ -697,11 +697,11 @@ bool FLDHUDCardTextTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("An unknown op is refused"),LDDemoCardText::Parse(TEXT("[teleport.amount]"),Tokens,Error));
     TestFalse(TEXT("A stray bracket is refused"),LDDemoCardText::Parse(TEXT("造成 ] 伤害"),Tokens,Error));
     FLDBlueprintRecord BlueprintRecord;
-    BlueprintRecord.FinalBuild.Cards.Add({TEXT("card_dash_punch"),TEXT("dash"),FString(),FString()});
+    BlueprintRecord.FinalBuild.Cards.Add({TEXT("card_double_dash"),TEXT("dash"),FString(),FString()});
     BlueprintRecord.FinalBuild.Cards.Add({TEXT("card_live_wire"),TEXT("body"),FString(),TEXT("fire")});
     const FString BlueprintHistory=ULDBlueprintPanel::Describe(BlueprintRecord,nullptr);
     TestTrue(TEXT("Blueprint card places read as columns and elements, never raw target keys"),
-        BlueprintHistory.Contains(TEXT("card_dash_punch → 冲刺（D）"))
+        BlueprintHistory.Contains(TEXT("card_double_dash → 冲刺（D）"))
         &&BlueprintHistory.Contains(FString(TEXT("card_live_wire → "))+LDTerms::ColumnBody+TEXT(" · ")+LDHUD::ElementName(ELDDemoElement::Fire))
         &&!BlueprintHistory.Contains(TEXT("body ·")));
     TestTrue(TEXT("Keyword lines explain each keyword in bold"),LDHUD::KeywordLines({TEXT("定身")}).Num()==1
@@ -1755,7 +1755,7 @@ bool FLDHUDIconsTest::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("The catalog has crafted deliveries and build cards waiting for art"),Pending>0);
     TestFalse(TEXT("The pending rule covers only crafted deliveries and build cards"),LDUIIcons::IsPendingArt(TEXT("icon_root"))
-        ||LDUIIcons::IsPendingArt(TEXT("icon_card_dash_punch"))||LDUIIcons::IsPendingArt(TEXT("icon_active_elbow")));
+        ||LDUIIcons::IsPendingArt(TEXT("icon_card_double_dash"))||LDUIIcons::IsPendingArt(TEXT("icon_active_elbow")));
     // A pending one is a warning, not the missing-icon error.
     const FString PendingFixture=TEXT("icon_build_hud_rules_fixture_")+FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower();
     AddExpectedMessage(TEXT("LD_UI_ICON_PENDING '")+PendingFixture+TEXT("'"),ELogVerbosity::Warning,EAutomationExpectedMessageFlags::Contains,1,false);

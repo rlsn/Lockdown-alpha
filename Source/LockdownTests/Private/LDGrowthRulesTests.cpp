@@ -152,7 +152,7 @@ bool GrowthTestRunWire(FAutomationTestBase& Test)
     Build.Kind = ELDBuildCommandKind::PickCard;
     Build.OfferId = FGuid(0x0FFE4000, 1, 2, 3);
     Build.OfferRevision = 5;
-    Build.Option = GrowthTestRawWire(TEXT("card_breach_fist"));
+    Build.Option = GrowthTestRawWire(TEXT("card_third_breath"));
     Build.Slot = 1;
     Build.PointCounts = {1, 0, 2, 0, 0};
     const TCHAR* BuildFamily = TEXT("Build");
@@ -273,7 +273,7 @@ FLDBuildCommand GrowthTestBuildCommand(uint64 RequestId)
     Command.Kind = ELDBuildCommandKind::PickCard;
     Command.OfferId = FGuid(0x0FFE4000, 0, 0, uint32(RequestId));
     Command.OfferRevision = RequestId;
-    Command.Option = GrowthTestRawWire(TEXT("card_breach_fist"));
+    Command.Option = GrowthTestRawWire(TEXT("card_third_breath"));
     return Command;
 }
 
@@ -392,7 +392,7 @@ bool GrowthTestRunRequests(FAutomationTestBase& Test)
     bGood &= Test.TestTrue(TEXT("The replay returns the stored rejected receipt instead of executing again"),
         Admission.Final && Admission.Final->Header.RequestId == 1 && Admission.Final->Header.Outcome == ELDReceiptOutcome::Rejected
         && LDGrowthWire::Reason(Admission.Final->Header.Reason) == ELDGrowthReason::OfferGuardStale
-        && Admission.Final->DefinitionId == FName(TEXT("card_breach_fist")));
+        && Admission.Final->DefinitionId == FName(TEXT("card_third_breath")));
     bGood &= Test.TestNull(TEXT("A replay does not reopen the request"), Stream.GetPending());
     Admission = GrowthTestAdmit(Stream, ChangedFirst, 107);
     bGood &= GrowthTestExpectAdmission(Test, Admission, ELDAdmissionStatus::AdmissionRejected, ELDGrowthReason::RequestConflict, false,
@@ -1723,7 +1723,7 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
 
     // ---- Refusals and momentum ----
     const uint64 RevisionBefore = GrowthBuild().Revision;
-    if (!Commit(TEXT("Request 22: points into a card id"), Named(Gen, 22, ELDDevTestOp::AllocatePoints, TEXT("card_breach_fist"), 1),
+    if (!Commit(TEXT("Request 22: points into a card id"), Named(Gen, 22, ELDDevTestOp::AllocatePoints, TEXT("card_third_breath"), 1),
         ELDGrowthReason::InvalidOption))
     { return false; }
     if (!Commit(TEXT("Request 23: points into a final mod id"), Named(Gen, 23, ELDDevTestOp::AllocatePoints, TEXT("final_cage"), 1),
@@ -2424,7 +2424,7 @@ bool FLDGrowthCardsDuplicatesTest::RunTest(const FString& Parameters)
     // Different forms side by side: no form excludes another; the basic attack's cards sit on the body.
     uint16 Basic = 0, Body = 0;
     LDProgression::ReceiveCard(Content, Three, TEXT("card_third_breath"), 5, Basic);
-    LDProgression::ReceiveCard(Content, Three, TEXT("card_spiky_hide"), 6, Body);
+    LDProgression::ReceiveCard(Content, Three, TEXT("card_hang_on"), 6, Body);
     FLDCardTarget OnBody, OnDash;
     OnBody.Kind = ELDCardTargetKind::Body;
     OnDash.Kind = ELDCardTargetKind::Dash;
@@ -2455,7 +2455,7 @@ bool FLDGrowthCardsCapacityTest::RunTest(const FString& Parameters)
     for (int32 Index = 0; Index < 7; ++Index)
     {
         uint16 Serial = 0;
-        LDProgression::ReceiveCard(Content, Build, TEXT("card_spiky_hide"), uint16(Index + 2), Serial);
+        LDProgression::ReceiveCard(Content, Build, TEXT("card_hang_on"), uint16(Index + 2), Serial);
     }
     FLDGrowthBuild Out;
     for (uint16 Serial = 1; Serial <= 6; ++Serial)
@@ -2492,14 +2492,11 @@ bool FLDDevBreakoutPresetsTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
-    // Spec §7.6: the nine P2 samples and the P4 minefield, then the evaluation-only samples, each a valid max-level build that
-    // Combat projects with every card installed; the AI aims only at the P2 ones.
+    // The card library's fully available builds (issue #402 §5), each a valid max-level build that Combat projects with every
+    // card installed, and each an AI goal.
     const TArray<FLDBreakoutPreset>& All = LDBreakoutPresets::All();
-    bool bGood = TestEqual(TEXT("Eleven samples"), All.Num(), 11)
-        && TestTrue(TEXT("The minefield follows the P2 samples and no sample after the P2 ones is an AI goal"),
-            FString(All[9].Id) == TEXT("breakout_minefield") && FString(All.Last().Id) == TEXT("breakout_long_grab")
-            && !All[9].bAIGoal && !All.Last().bAIGoal
-            && Algo::CountIf(All, [](const FLDBreakoutPreset& Preset) { return Preset.bAIGoal; }) == 9);
+    bool bGood = TestEqual(TEXT("One sample"), All.Num(), 1)
+        && TestTrue(TEXT("The blood bull is the AI's goal"), FString(All[0].Id) == TEXT("breakout_blood_bull") && All[0].bAIGoal);
     TSet<FString> Ids;
     for (const FLDBreakoutPreset& Preset : All)
     {

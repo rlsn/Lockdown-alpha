@@ -595,7 +595,7 @@ bool FLDSkillCraftLibraryFitsTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// The approved library cards: each fits exactly the deliveries its payloads can reach, and each binds a cost.
+// Every build_ card of the library: each fits exactly the deliveries its payloads can reach, and each binds a cost.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftLibraryCatalogTest, "Lockdown.Rules.SkillCraft.LibraryCatalog",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -607,13 +607,28 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
     // Ground, projectile, unit, self.
     struct FRow { const TCHAR* Id; bool bGround, bFlight, bUnit, bSelf; };
     const FRow Rows[] = {
+        {TEXT("build_blaze"), true, true, true, true}, {TEXT("build_frost"), true, true, true, true},
+        {TEXT("build_heavy"), true, true, true, true}, {TEXT("build_soak"), true, true, false, true},
+        {TEXT("build_snare"), true, true, true, true}, {TEXT("build_spark"), true, true, true, true},
         {TEXT("build_gravity"), true, false, false, true}, {TEXT("build_wall"), true, true, false, true},
         {TEXT("build_ground_fire"), true, true, true, true}, {TEXT("build_puddle"), true, true, true, true},
         {TEXT("build_guard"), true, true, true, true}, {TEXT("build_mend"), true, true, true, true},
         {TEXT("build_leech"), true, true, true, true}, {TEXT("build_mine"), true, true, false, true},
         {TEXT("build_hook"), true, true, true, true}, {TEXT("build_drain"), true, true, true, true},
-        {TEXT("build_surge"), true, true, true, true}, {TEXT("build_blood_pact"), true, true, true, true},
-        {TEXT("build_recoil"), true, true, true, true}};
+        {TEXT("build_blood_pact"), true, true, true, true}, {TEXT("build_recoil"), true, true, true, true},
+        {TEXT("build_rot"), true, true, true, true}, {TEXT("build_gouge"), true, true, true, true},
+        {TEXT("build_breach"), true, true, true, true}, {TEXT("build_tonnage"), true, true, true, true},
+        {TEXT("build_bulk"), true, true, false, true}, {TEXT("build_iron_head"), true, true, true, true},
+        {TEXT("build_run_hit"), true, true, true, true}, {TEXT("build_hot_hand"), true, true, false, true},
+        {TEXT("build_quick_brain"), true, true, true, true}, {TEXT("build_rapid_fire"), true, true, true, true},
+        {TEXT("build_swap"), false, true, true, false}, {TEXT("build_skewer"), false, true, false, false},
+        {TEXT("build_contagion"), false, true, true, false}, {TEXT("build_express"), false, true, false, false},
+        {TEXT("build_rogue_works"), true, true, false, true}, {TEXT("build_bolt"), true, true, true, true},
+        {TEXT("build_curl"), true, true, true, true}, {TEXT("build_shake"), true, true, true, true},
+        {TEXT("build_pump"), true, true, true, true}, {TEXT("build_arm_up"), true, true, true, true},
+        {TEXT("build_wise_up"), true, true, true, true}, {TEXT("build_lucky"), true, true, true, true},
+        {TEXT("build_nimble"), true, true, true, true}, {TEXT("build_brace"), true, true, true, true},
+        {TEXT("build_cannonball"), true, true, true, true}, {TEXT("build_refresh"), true, true, true, true}};
     for (const FRow& Row : Rows)
     {
         const FString Id(Row.Id);

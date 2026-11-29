@@ -456,7 +456,7 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
     using EKind = ELDEvaluationStepKind;
     using EWindow = ELDEvaluationStepWindow;
     using EBuild = ELDOpponentBuildKind;
-    const TCHAR* Spiky = TEXT("card_spiky_hide");
+    const TCHAR* Spiky = TEXT("card_hang_on");
     const TCHAR* Encore = TEXT("card_encore");
     const FString HoseId = LDProgression::DefaultDelivery(C.Get(), 0).ToString();
     const TCHAR* Hose = *HoseId;
@@ -785,9 +785,9 @@ bool RunInput(FAutomationTestBase& Test)
         TEXT("build"));
 
     // ---- Workshop plan steps ----
-    const FString Plan = TEXT("[{\"step\":\"install\",\"at\":\"opening_rest\",\"card\":\"card_spiky_hide\",\"target\":\"body\"},")
+    const FString Plan = TEXT("[{\"step\":\"install\",\"at\":\"opening_rest\",\"card\":\"card_hang_on\",\"target\":\"body\"},")
         TEXT("{\"step\":\"allocate_points\",\"at\":\"opening_rest\",\"points\":{\"stat_strength\":2,\"stat_physique\":1}},")
-        TEXT("{\"step\":\"uninstall\",\"at\":\"opening_rest\",\"card\":\"card_spiky_hide\"},")
+        TEXT("{\"step\":\"uninstall\",\"at\":\"opening_rest\",\"card\":\"card_hang_on\"},")
         TEXT("{\"step\":\"install\",\"at\":\"opening_rest\",\"card\":\"card_live_wire\",\"target\":\"body\",\"element\":\"fire\"},")
         TEXT("{\"step\":\"respec\",\"at\":\"opening_rest\"},")
         TEXT("{\"step\":\"deliver\",\"at\":\"opening_rest\",\"delivery\":\"craft_q_ground\",\"slot\":\"Q\"},")
@@ -805,13 +805,13 @@ bool RunInput(FAutomationTestBase& Test)
         using EKind = ELDEvaluationStepKind;
         const TArray<FLDEvaluationBuildStep>& Steps = Parsed.Cases[0].Contenders[0].Build;
         bGood &= Test.TestTrue(TEXT("A body install names its card and place"), Steps[0].Kind == EKind::InstallCard
-            && Steps[0].Window == ELDEvaluationStepWindow::OpeningRest && Steps[0].Card == TEXT("card_spiky_hide")
+            && Steps[0].Window == ELDEvaluationStepWindow::OpeningRest && Steps[0].Card == TEXT("card_hang_on")
             && Steps[0].TargetKind == ELDCardTargetKind::Body && Steps[0].TargetId.IsEmpty() && Steps[0].Element == ELDDemoElement::None);
         bGood &= Test.TestTrue(TEXT("Points keep exact counts per stat id"), Steps[1].Kind == EKind::AllocatePoints
             && Steps[1].Points.Num() == 2 && Steps[1].Points[0].StatId == TEXT("stat_physique") && Steps[1].Points[0].Points == 1
             && Steps[1].Points[1].StatId == TEXT("stat_strength") && Steps[1].Points[1].Points == 2);
         bGood &= Test.TestTrue(TEXT("An uninstall, then Y25 with its element"),
-            Steps[2].Kind == EKind::UninstallCard && Steps[2].Card == TEXT("card_spiky_hide")
+            Steps[2].Kind == EKind::UninstallCard && Steps[2].Card == TEXT("card_hang_on")
             && Steps[3].Kind == EKind::InstallCard && Steps[3].Element == ELDDemoElement::Fire);
         bGood &= Test.TestTrue(TEXT("Respec and a delivery in the opening rest"), Steps[4].Kind == EKind::Respec
             && Steps[5].Kind == EKind::SetDelivery && Steps[5].Delivery == TEXT("craft_q_ground") && Steps[5].Slot == 0);
@@ -827,16 +827,16 @@ bool RunInput(FAutomationTestBase& Test)
     };
     bGood &= RefuseStep(TEXT("An unknown step"), TEXT("{\"step\":\"buy_npc_offer\",\"at\":\"opening_rest\"}"),
         TEXT("step"));
-    bGood &= RefuseStep(TEXT("A retired step"), TEXT("{\"step\":\"opening_base\",\"at\":\"opening_rest\",\"card\":\"card_spiky_hide\"}"),
+    bGood &= RefuseStep(TEXT("A retired step"), TEXT("{\"step\":\"opening_base\",\"at\":\"opening_rest\",\"card\":\"card_hang_on\"}"),
         TEXT("step"));
     bGood &= RefuseStep(TEXT("An unknown window"), TEXT("{\"step\":\"respec\",\"at\":\"rest_1\"}"), TEXT("at"));
     bGood &= RefuseStep(TEXT("A field respec (rest-only)"), TEXT("{\"step\":\"respec\",\"at\":\"field\"}"), TEXT("rest-window"));
     bGood &= RefuseStep(TEXT("The retired learn step"),
         TEXT("{\"step\":\"learn\",\"at\":\"field\",\"blueprint\":\"craft_q_ground\",\"slot\":\"Q\"}"), TEXT("step"));
-    bGood &= RefuseStep(TEXT("A field after an opening step order"), TEXT("{\"step\":\"install\",\"at\":\"field\",\"card\":\"card_spiky_hide\",\"target\":\"body\"},")
+    bGood &= RefuseStep(TEXT("A field after an opening step order"), TEXT("{\"step\":\"install\",\"at\":\"field\",\"card\":\"card_hang_on\",\"target\":\"body\"},")
         TEXT("{\"step\":\"respec\",\"at\":\"opening_rest\"}"), TEXT("after a field step"));
     bGood &= RefuseStep(TEXT("A field that the step does not take"),
-        TEXT("{\"step\":\"uninstall\",\"at\":\"opening_rest\",\"card\":\"card_spiky_hide\",\"target\":\"dash\"}"), TEXT("target"));
+        TEXT("{\"step\":\"uninstall\",\"at\":\"opening_rest\",\"card\":\"card_hang_on\",\"target\":\"dash\"}"), TEXT("target"));
     bGood &= RefuseStep(TEXT("An unknown element"), TEXT("{\"step\":\"install\",\"at\":\"opening_rest\",\"card\":\"card_live_wire\",")
         TEXT("\"target\":\"body\",\"element\":\"ice\"}"), TEXT("element"));
     bGood &= RefuseStep(TEXT("An install without its place"), TEXT("{\"step\":\"install\",\"at\":\"field\",\"card\":\"card_encore\"}"),

@@ -2212,136 +2212,12 @@ bool FLDCardRuleA01Test::RunTest(const FString& Parameters)
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_third_breath"), ELDDemoEffectOp::ComboMomentum, ELDCardTargetKind::Body});
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA02Test, "Lockdown.Rules.Combat.Cards.A02",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleA02Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_punch_think"), ELDDemoEffectOp::BasicCooldownCut, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA03Test, "Lockdown.Rules.Combat.Cards.A03",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleA03Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_solid_punch"), ELDDemoEffectOp::ComboSkillHit, ELDCardTargetKind::Body});
-}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA04Test, "Lockdown.Rules.Combat.Cards.A04",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleA04Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_third_shove"), ELDDemoEffectOp::ComboKnockback, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA06Test, "Lockdown.Rules.Combat.Cards.A06",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleA06Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_both_hands"), ELDDemoEffectOp::ComboDouble, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA09Test, "Lockdown.Rules.Combat.Cards.A09",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleA09Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_quick_hands"), ELDDemoEffectOp::OvercapExtraHit, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA11Test, "Lockdown.Rules.Combat.Cards.A11",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleA11Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_scholar_punch"), ELDDemoEffectOp::BasicApRider, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA12Test, "Lockdown.Rules.Combat.Cards.A12",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleA12Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_heated_up"), ELDDemoEffectOp::FocusAttackSpeed, ELDCardTargetKind::Body});
-}
-// A09 strikes converted from attack speed are no new attacks of the attack-speed growth they convert: with A12 and A09 (and
-// A13) on one holder, every attack on the same unkillable body adds one A12 stack and one A13 count, never one per strike
-// (each strike stacking A12 fed A09 back: the strikes per attack grew exponentially until the server stalled).
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardA12A09NoFeedbackTest, "Lockdown.Rules.Combat.Cards.A12A09NoFeedback",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardA12A09NoFeedbackTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this)) { return false; }
-    const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, int64(1) << 50);
-    FLDAttributeBuildValues Values(16, {FLDStatPointsValue(TEXT("stat_agility"), 80)});
-    uint16 Serial = 0;
-    for (const TCHAR* Id : {TEXT("card_heated_up"), TEXT("card_heated_up"), TEXT("card_quick_hands"), TEXT("card_quick_hands"),
-        TEXT("card_muscle_memory")})
-    {
-        FLDInstalledCardValue& Installed = Values.Cards.AddDefaulted_GetRef();
-        Installed.CardId = FName(Id);
-        Installed.Serial = ++Serial;
-        Installed.TargetKind = ELDCardTargetKind::Body;
-        Installed.Tier = 1;
-    }
-    const FLDAttributeProjectionResult Build = LDAttributeProjection::Project(Values, *F.Catalog);
-    if (!TestTrue(TEXT("The A12 + A09 + A13 build projects"), Build.IsSuccess())) { return false; }
-    FLDBodyCombatState& Body = F.Body(Holder);
-    Body.BuildProjection = Body.AttributeProjection = Build.Value.GetValue();
-    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
-    Record.Build.Level = 16;
-    constexpr int32 Attacks = 12;
-    int32 Strikes = 0, MostPerAttack = 0;
-    for (int32 Attack = 1; Attack <= Attacks; ++Attack)
-    {
-        F.Now(1000 + Attack * 200);
-        FAccess::PendingHits(*F.Driver).Reset();
-        if (!Basic(*this, F, Holder, Target)) { return false; }
-        const int32 These = Algo::CountIf(FAccess::PendingHits(*F.Driver), [](const FLDCombatHit& Hit) { return Hit.bAttackSpeedStrike; });
-        Strikes += These;
-        MostPerAttack = FMath::Max(MostPerAttack, These);
-        if (!Drain(*this, F)) { return false; }
-    }
-    TestTrue(FString::Printf(TEXT("A09 converts the build's attack speed into strikes (%d)"), Strikes), Strikes >= Attacks);
-    TestEqual(TEXT("A12 stacks once per attack, never per converted strike"), Body.FocusHits, Attacks);
-    TestEqual(TEXT("A13 counts each attack on a contender once (2), never a converted strike"), Record.CardGrowth.BasicHits, 2 * Attacks);
-    TestTrue(FString::Printf(TEXT("The strikes per attack grow only with the stacks (%d at most)"), MostPerAttack), MostPerAttack <= 16);
-    return true;
-}
-// An extra strike on another body (A07's sweep, D06's pass-through contact) is no change of target: A12 keeps its focus and
-// its stacks on the attacked body, which only another attacked body restarts.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardA12SweepKeepsFocusTest, "Lockdown.Rules.Combat.Cards.A12SweepKeepsFocus",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardA12SweepKeepsFocusTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, int64(1) << 50),
-        Beside = F.AddBody(ELDVictimKind::Contender, int64(1) << 50);
-    F.Place(Holder, 0, 0);
-    F.Place(Target, 150, 0);
-    F.Place(Beside, 150, 90);
-    if (!InstallCards(*this, F, Holder, 16, {{TEXT("card_heated_up"), ELDCardTargetKind::Body},
-        {TEXT("card_wide_swing"), ELDCardTargetKind::Body}})) { return false; }
-    constexpr int32 Attacks = 6;
-    int32 Swept = 0;
-    for (int32 Attack = 1; Attack <= Attacks; ++Attack)
-    {
-        F.Now(1000 + Attack * 200);
-        FAccess::PendingHits(*F.Driver).Reset();
-        FLDCombatAction Swing = BasicAt(Target, uint64(Attack));
-        Swing.ComboStep = uint8((Attack - 1) % 3 + 1);
-        FString Error;
-        if (!TestTrue(TEXT("The basic lands: ") + Error, FAccess::LandBasic(*F.Driver, F.Actor(Holder), F.Body(Holder), Swing, Error)))
-        { return false; }
-        Swept += Algo::CountIf(FAccess::PendingHits(*F.Driver), [&Beside](const FLDCombatHit& Hit) { return Hit.Target == Beside; });
-        if (!Drain(*this, F)) { return false; }
-    }
-    const FLDBodyCombatState& Body = F.Body(Holder);
-    TestEqual(TEXT("Each third step sweeps the body beside the target"), Swept, Attacks / 3);
-    TestTrue(TEXT("A12 keeps its focus on the attacked body"), Body.FocusTarget == Target);
-    TestEqual(TEXT("A12 stacks every attack on it, the sweeps neither moving nor restarting it"), Body.FocusHits, Attacks);
-    return true;
 }
 // The server's hit budget (not a game rule): an ordinary step resolves every queued hit; a flood resolves TechHitsPerStep
 // per step, the rest waiting, and never keeps more than TechPendingHitsCap queued.
@@ -2374,13 +2250,6 @@ bool FLDCombatHitBudgetTest::RunTest(const FString& Parameters)
         ALDCombatDirector::TechPendingHitsCap);
     return bGood;
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA14Test, "Lockdown.Rules.Combat.Cards.A14",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleA14Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_breach_fist"), ELDDemoEffectOp::Breach, ELDCardTargetKind::Body});
-}
 // The skill cards (on the host skill).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK01Test, "Lockdown.Rules.Combat.Cards.K01",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -2388,13 +2257,6 @@ bool FLDCardRuleK01Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_next_up"), ELDDemoEffectOp::HitHasteOther, ELDCardTargetKind::Skill});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK04Test, "Lockdown.Rules.Combat.Cards.K04",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK04Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_setup_line"), ELDDemoEffectOp::SetupMark, ELDCardTargetKind::Skill});
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK06Test, "Lockdown.Rules.Combat.Cards.K06",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -2450,14 +2312,6 @@ bool FLDCardRuleK17Test::RunTest(const FString& Parameters)
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_practice"), ELDDemoEffectOp::SkillGrowth, ELDCardTargetKind::Skill});
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK25Test, "Lockdown.Rules.Combat.Cards.K25",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK25Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_blast_reload"), ELDDemoEffectOp::ReactionHaste, ELDCardTargetKind::Skill});
-}
-
 // The dash cards.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD01Test, "Lockdown.Rules.Combat.Cards.D01",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -2465,13 +2319,6 @@ bool FLDCardRuleD01Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_bump_reset"), ELDDemoEffectOp::DashContactReset, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD03Test, "Lockdown.Rules.Combat.Cards.D03",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleD03Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_dash_punch"), ELDDemoEffectOp::EmpowerBasic, ELDCardTargetKind::Body});
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD05Test, "Lockdown.Rules.Combat.Cards.D05",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -2487,51 +2334,6 @@ bool FLDCardRuleD06Test::RunTest(const FString& Parameters)
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_pass_through"), ELDDemoEffectOp::DashPhase, ELDCardTargetKind::Body});
 }
-// The body cards.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY01Test, "Lockdown.Rules.Combat.Cards.Y01",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY01Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_spiky_hide"), ELDDemoEffectOp::Thorns, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-{
-    // A direct hit on the holder queues one magic reflection to the attacker at 25% per copy of the damage it dealt.
-    const FLDCombatBodyRef Attacker = F.AddBody();
-    FString Error;
-    FAccess::PendingHits(*F.Driver).Reset();
-    const int64 Before = F.Body(Holder).Resources.HpP2;
-    if (!TestTrue(TEXT("Y01: the hit applies: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
-    const int64 Dealt = Before - F.Body(Holder).Resources.HpP2;
-    const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
-    const FLDCombatHit* Reflect = Pending.FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
-    bool bGood = TestTrue(FString::Printf(TEXT("Y01 x%d: one magic reflection of 25%% per copy to the attacker"), Copies),
-        Reflect && Reflect->Target.Victim == Attacker.Victim && Reflect->DamageType == ELDDemoDamageType::Magical
-        && Reflect->BaseP2 == Dealt * 2500 * Copies / 10000);
-    bGood &= TestTrue(TEXT("Y01: a reflection never lifesteals"), Reflect && !Reflect->bLifesteal && Reflect->LifestealRatioBp == 0);
-    if (Copies == 1)
-    {
-        TSharedPtr<const FLDDemoContentSnapshot> RuntimeSnap;
-        FString LoadErr;
-        if (TestTrue(TEXT("Y01 runtime content loads for display check"), LDDemoEntry::LoadRuntimeContent(RuntimeSnap, LoadErr) && RuntimeSnap.IsValid()))
-        {
-            const FLDDemoDisplayDefinition* Disp = RuntimeSnap->Get().Display.FindByPredicate(
-                [](const FLDDemoDisplayDefinition& Row) { return Row.Id == TEXT("card_spiky_hide"); });
-            bGood &= TestTrue(TEXT("Y01 display text states reflection cannot lifesteal or crit"),
-                Disp && Disp->DescriptionText.Contains(TEXT("反弹不能吸血，不会暴击")));
-        }
-    }
-    // A reflection is never reflected back.
-    if (Reflect)
-    {
-        const FLDCombatHit Back = *Reflect;
-        FAccess::PendingHits(*F.Driver).Reset();
-        bGood &= TestTrue(TEXT("Y01: the reflection applies: ") + Error, F.Apply(Back, Error))
-            && TestFalse(TEXT("Y01: a reflection does not reflect"), FAccess::PendingHits(*F.Driver).ContainsByPredicate(
-                [](const FLDCombatHit& Hit) { return Hit.bReflect; }));
-    }
-    return bGood;
-});
-}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY02Test, "Lockdown.Rules.Combat.Cards.Y02",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleY02Test::RunTest(const FString& Parameters)
@@ -2545,98 +2347,6 @@ bool FLDCardRuleY03Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_hang_on"), ELDDemoEffectOp::LastStand, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY04Test, "Lockdown.Rules.Combat.Cards.Y04",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY04Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_reaction_refund"), ELDDemoEffectOp::ReactionMomentum, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY05Test, "Lockdown.Rules.Combat.Cards.Y05",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY05Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    if (!RunCardRule(*this, {TEXT("card_wave_after"), ELDDemoEffectOp::ReactionElement, ELDCardTargetKind::Body}))
-    {
-        return false;
-    }
-    // Regression: when Water + Rot triggers Ferment (leaving Rot and starting the 500ms reaction lock), card_wave_after draws
-    // from full Choices (excluding Water) while the chain exemption is available so a secondary reaction can actually fire.
-    bool bSawSecondaryReaction = false;
-    bool bSawMethane = false;
-    {
-        FFixture F;
-        if (!F.Init(*this, true)) { return false; }
-        FAccess::SeedCritRandom(*F.Driver, 1337);
-        const FLDCombatBodyRef Holder = F.AddBody();
-        F.Place(Holder, 0., 0.);
-        const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 5000000);
-        F.Place(Target, 600., 0.);
-        if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_wave_after"), ELDCardTargetKind::Body}})) { return false; }
-        const FLDCombatSourceRef Src = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
-        for (int32 Trial = 0; Trial < 32 && (!bSawSecondaryReaction || !bSawMethane); ++Trial)
-        {
-            const int64 AtMs = 2000 + Trial * 1000;
-            FAccess::SetNow(*F.Mode, AtMs);
-            FAccess::Reactions(*F.Driver).Reset();
-            FAccess::GroundStates(*F.Driver).Reset();
-            FAccess::Fogs(*F.Driver).Reset();
-            FAccess::PendingHits(*F.Driver).Reset();
-            FLDBodyCombatState& TargetState = F.Body(Target);
-            TargetState.ElementMark = FLDCombatElementMark();
-            TargetState.Burn = FLDCombatBurn();
-            TargetState.ReactionLockedUntilMs = 0;
-            TargetState.WaveAfterExemptChainId.Invalidate();
-            FString Error;
-            if (!FAccess::ApplyReactionElement(*F.Driver, TargetState, ELDCombatElement::Rot, Holder, Src, AtMs, Error)
-                || !FAccess::ApplyReactionElement(*F.Driver, TargetState, ELDCombatElement::Water, Holder, Src, AtMs, Error)
-                || !FAccess::AdvanceElements(*F.Driver, AtMs, Error))
-            {
-                AddError(Error);
-                return false;
-            }
-            const TArray<FLDCombatReactionFact>& Facts = FAccess::Reactions(*F.Driver);
-            if (Facts.Num() >= 2)
-            {
-                bSawSecondaryReaction = true;
-                bSawMethane |= Facts.ContainsByPredicate([](const FLDCombatReactionFact& Fact)
-                    { return Fact.Kind == ELDCombatReaction::Methane; });
-            }
-        }
-    }
-    TestTrue(TEXT("card_wave_after exercises Fire+Rot Methane AoE cleanly in sight world"), bSawMethane);
-    return TestTrue(TEXT("card_wave_after triggers an exempted secondary reaction after Ferment leaves Rot"), bSawSecondaryReaction)
-        && bSawMethane;
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY07Test, "Lockdown.Rules.Combat.Cards.Y07",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY07Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_hard_skin"), ELDDemoEffectOp::TriggeredShield, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY08Test, "Lockdown.Rules.Combat.Cards.Y08",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY08Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_ball_kick"), ELDDemoEffectOp::KnockbackImpact, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY09Test, "Lockdown.Rules.Combat.Cards.Y09",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY09Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_skill_crit"), ELDDemoEffectOp::SkillCrit, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY10Test, "Lockdown.Rules.Combat.Cards.Y10",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY10Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_skill_drain"), ELDDemoEffectOp::LifestealSkills, ELDCardTargetKind::Body});
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY13Test, "Lockdown.Rules.Combat.Cards.Y13",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -2654,65 +2364,6 @@ bool FLDCardRuleY13Test::RunTest(const FString& Parameters)
         With.Final.MaxHPP2, Expected), FMath::Abs(With.Final.MaxHPP2 - Expected) <= Copies);
 });
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY14Test, "Lockdown.Rules.Combat.Cards.Y14",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY14Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_overfed"), ELDDemoEffectOp::OverhealShield, ELDCardTargetKind::Body},
-        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-        {
-            FLDBodyCombatState& Body = F.Body(Holder);
-            Body.Shield.Reset();
-            Body.ShieldLayers.Reset();
-            Body.Resources.ShieldP2 = 0;
-            Body.Resources.HpP2 = Body.Resources.MaxHpP2;
-            const int64 CapP2 = (Body.Resources.MaxHpP2 / 10000) * (3000 * Copies)
-                + ((Body.Resources.MaxHpP2 % 10000) * (3000 * Copies)) / 10000;
-            F.Now(1000);
-            // Repeated full-HP overheals must strictly cap card_overfed shield at 30% MaxHP per copy and refresh expiry.
-            FAccess::Heal(*F.Driver, Body, CapP2 * 6 / 10);
-            const int64 FirstShield = Body.Resources.ShieldP2;
-            F.Now(2500);
-            FAccess::Heal(*F.Driver, Body, CapP2);
-            F.Now(4000);
-            FAccess::Heal(*F.Driver, Body, CapP2);
-            bool bGood = TestTrue(FString::Printf(TEXT("Y14 x%d: partial overheal grants %lld (< cap %lld)"), Copies, FirstShield, CapP2),
-                FirstShield > 0 && FirstShield < CapP2);
-            bGood &= TestEqual(FString::Printf(TEXT("Y14 x%d: repeated overheals strictly cap at 30%% MaxHP per copy"), Copies),
-                Body.Resources.ShieldP2, CapP2);
-            bGood &= TestTrue(TEXT("Y14: latest overheal refreshes shield expiry to Now + 5000 ms"),
-                Body.Shield.IsSet() && Body.Shield->ExpiresAtMs == 9000);
-            // Independent shield layers from another source stack freely without being eaten or inflating card_overfed's cap.
-            FString Error;
-            bGood &= TestTrue(TEXT("Y14: independent shield grants cleanly"), FAccess::GrantShield(*F.Driver, Body, 5000, 4000, Error));
-            bGood &= TestEqual(TEXT("Y14: independent shield layer stacks on top of capped overheal shield"),
-                Body.Resources.ShieldP2, CapP2 + 5000);
-            F.Now(4500);
-            FAccess::Heal(*F.Driver, Body, CapP2);
-            bGood &= TestEqual(TEXT("Y14: overhealing at cap with another shield active adds 0 more shield"),
-                Body.Resources.ShieldP2, CapP2 + 5000);
-            return bGood;
-        });
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY15Test, "Lockdown.Rules.Combat.Cards.Y15",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY15Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_berserk"), ELDDemoEffectOp::MissingHpAttackSpeed, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-{
-    return TestEqual(TEXT("Y15: +1% attack speed per missing 1% HP per copy"),
-        F.Body(Holder).AttributeProjection.MissingHPAttackSpeedBp, int64(100 * Copies));
-});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY16Test, "Lockdown.Rules.Combat.Cards.Y16",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY16Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_quick_brain"), ELDDemoEffectOp::HasteMomentum, ELDCardTargetKind::Body});
-}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY17Test, "Lockdown.Rules.Combat.Cards.Y17",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleY17Test::RunTest(const FString& Parameters)
@@ -2720,33 +2371,12 @@ bool FLDCardRuleY17Test::RunTest(const FString& Parameters)
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_punch_heal"), ELDDemoEffectOp::Lifesteal, ELDCardTargetKind::Body});
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY19Test, "Lockdown.Rules.Combat.Cards.Y19",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY19Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_grow_fat"), ELDDemoEffectOp::HealGrowth, ELDCardTargetKind::Body});
-}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY20Test, "Lockdown.Rules.Combat.Cards.Y20",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleY20Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_kill_streak"), ELDDemoEffectOp::KillGrowth, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY21Test, "Lockdown.Rules.Combat.Cards.Y21",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY21Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_tough_skin"), ELDDemoEffectOp::ControlGrowth, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY22Test, "Lockdown.Rules.Combat.Cards.Y22",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY22Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_charge_up"), ELDDemoEffectOp::IdleCharge, ELDCardTargetKind::Body});
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY25Test, "Lockdown.Rules.Combat.Cards.Y25",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -2769,28 +2399,6 @@ bool FLDCardRuleY25Test::RunTest(const FString& Parameters)
         ProjectCards(*F.Catalog, 6, {{TEXT("card_live_wire"), ELDCardTargetKind::Body}}).IsSuccess());
     return bGood;
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY26Test, "Lockdown.Rules.Combat.Cards.Y26",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY26Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_long_soak"), ELDDemoEffectOp::ElementDuration, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY27Test, "Lockdown.Rules.Combat.Cards.Y27",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY27Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_louder_blast"), ELDDemoEffectOp::ReactionFactor, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY28Test, "Lockdown.Rules.Combat.Cards.Y28",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY28Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_endless_burn"), ELDDemoEffectOp::BurnCap, ELDCardTargetKind::Body});
-}
-
 // ---- Spec §3.7 multiplicative damage and §3.8 chain guard ----
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageFactorProductTest, "Lockdown.Rules.Combat.Damage.FactorProduct",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -2800,8 +2408,8 @@ bool FLDDamageFactorProductTest::RunTest(const FString& Parameters)
     bool bCapped = false;
     FString Error;
     // Different sources multiply: x1.8 and x1.35 is x2.43.
-    bool bGood = TestTrue(TEXT("Different keys multiply"), LDTactical::DamageFactorProduct({{TEXT("card_big_one"), 8000},
-        {TEXT("card_setup_line"), 3500}}, 10000000, Bp, bCapped, Error) && Bp == 24300 && !bCapped);
+    bool bGood = TestTrue(TEXT("Different keys multiply"), LDTactical::DamageFactorProduct({{TEXT("factor_a"), 8000},
+        {TEXT("factor_b"), 3500}}, 10000000, Bp, bCapped, Error) && Bp == 24300 && !bCapped);
     bGood &= TestTrue(TEXT("No factor is x1"), LDTactical::DamageFactorProduct({}, 10000000, Bp, bCapped, Error) && Bp == 10000);
     bGood &= TestFalse(TEXT("A negative factor is refused"), LDTactical::DamageFactorProduct({{TEXT("bad"), -1}}, 10000000, Bp, bCapped, Error));
     bGood &= TestFalse(TEXT("An unnamed factor is refused"), LDTactical::DamageFactorProduct({{NAME_None, 100}}, 10000000, Bp, bCapped, Error));
@@ -2816,10 +2424,10 @@ bool FLDDamageSameCardAddsTest::RunTest(const FString& Parameters)
     bool bCapped = false;
     FString Error;
     // Two copies of one card add into one multiplier (1 + 0.8 + 0.8 = x2.6), not x1.8 x1.8 = x3.24.
-    bool bGood = TestTrue(TEXT("Copies of one card add"), LDTactical::DamageFactorProduct({{TEXT("card_big_one"), 8000},
-        {TEXT("card_big_one"), 8000}}, 10000000, Bp, bCapped, Error) && Bp == 26000);
-    bGood &= TestTrue(TEXT("Grouping ignores order"), LDTactical::DamageFactorProduct({{TEXT("card_big_one"), 8000},
-        {TEXT("card_setup_line"), 3500}, {TEXT("card_big_one"), 8000}}, 10000000, Bp, bCapped, Error) && Bp == 35100);
+    bool bGood = TestTrue(TEXT("Copies of one card add"), LDTactical::DamageFactorProduct({{TEXT("factor_a"), 8000},
+        {TEXT("factor_a"), 8000}}, 10000000, Bp, bCapped, Error) && Bp == 26000);
+    bGood &= TestTrue(TEXT("Grouping ignores order"), LDTactical::DamageFactorProduct({{TEXT("factor_a"), 8000},
+        {TEXT("factor_b"), 3500}, {TEXT("factor_a"), 8000}}, 10000000, Bp, bCapped, Error) && Bp == 35100);
     return bGood;
 }
 
@@ -2841,41 +2449,6 @@ bool FLDDamageTechCapTest::RunTest(const FString& Parameters)
         && Bp == Cap && bCapped);
     bGood &= TestTrue(TEXT("Below the cap nothing is capped"), LDTactical::DamageFactorProduct({{TEXT("one"), 30000}}, Cap, Bp, bCapped, Error)
         && Bp == 40000 && !bCapped);
-    return bGood;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDChainGuardTest, "Lockdown.Rules.Combat.Chain.Guard",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDChainGuardTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this)) { return false; }
-    const FLDDemoContentParameters& P = F.Catalog->Get().Parameters;
-    const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 100000000);
-    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_spiky_hide"), ELDCardTargetKind::Body}})) { return false; }
-    TArray<FLDCombatBodyRef> Attackers;
-    // Each hit on the holder derives one reflection: more derived effects than one step allows.
-    TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
-    Pending.Reset();
-    const int32 Hits = P.ChainMaxEffectsPerStep + 4;
-    for (int32 Index = 0; Index < Hits; ++Index)
-    {
-        const FLDCombatBodyRef Attacker = F.AddBody(ELDVictimKind::Contender, 100000000);
-        Pending.Add(FFixture::Hit(Attacker, Holder, 1000));
-        Pending.Last().HitId = FGuid::NewGuid();
-    }
-    bool bGood = Drain(*this, F);
-    bGood &= TestEqual(TEXT("Past CHAIN.MaxEffectsPerStep the derived effects wait for the next step"), Pending.Num(), 4);
-    bGood &= Drain(*this, F) && TestEqual(TEXT("The next step takes the rest"), Pending.Num(), 0);
-    // A hit already at the depth limit derives nothing more.
-    const FLDCombatBodyRef Deep = F.AddBody(ELDVictimKind::Contender, 100000000);
-    FLDCombatHit AtLimit = FFixture::Hit(Deep, Holder, 1000);
-    AtLimit.HitId = FGuid::NewGuid();
-    AtLimit.ChainDepth = uint8(P.ChainMaxDepth);
-    Pending.Add(AtLimit);
-    bGood &= Drain(*this, F) && TestEqual(TEXT("Past CHAIN.MaxDepth nothing is derived"), Pending.Num(), 0)
-        && TestTrue(TEXT("The deep hit itself still landed"), F.Body(Holder).Resources.HpP2 < 100000000);
     return bGood;
 }
 
@@ -3316,51 +2889,6 @@ bool FLDCardD10D11OrderTest::RunTest(const FString& Parameters)
         { return Row.Kind == ELDGroundStateKind::Ice && Row.CentreCm.Equals(Middle, 0.01) && !Row.bRelocated; }));
     return bGood;
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY12Test, "Lockdown.Rules.Combat.Cards.Y12",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY12Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_double_stall"), ELDDemoEffectOp::DoubleStall, ELDCardTargetKind::Body},
-        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-        {
-            FString Error;
-            FLDElementApplier Skill = ApplierOf(F, Holder);
-            Skill.Source.Kind = ELDCombatSourceKind::Learned;
-            Skill.Source.DefinitionId = FName(TEXT("craft_q_directional"));
-            for (int32 Index = 0; Index < 4; ++Index)
-            {
-                Skill.EffectId = FGuid::NewGuid();
-                FAccess::SpawnGround(*F.Driver, ELDGroundStateKind::Miasma, Skill, FVector(Index * 300., 0, 0), 1000, Error);
-            }
-            return TestEqual(TEXT("A skill keeps one more live state per copy"), FAccess::GroundStates(*F.Driver).Num(), 1 + Copies);
-        });
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY23Test, "Lockdown.Rules.Combat.Cards.Y23",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY23Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_turf_growth"), ELDDemoEffectOp::GroundGrowth, ELDCardTargetKind::Body},
-        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-        {
-            FString Error;
-            const FLDCombatBodyRef Target = F.AddBody();
-            FAccess::SpawnGround(*F.Driver, ELDGroundStateKind::Puddle, ApplierOf(F, Holder), F.Foot(Holder), 1000, Error);
-            if (!TestTrue(TEXT("Standing starts: ") + Error, FAccess::AdvanceGround(*F.Driver, 1000, Error))) { return false; }
-            F.Now(3500);
-            TArray<FLDDamageFactor> Factors;
-            FAccess::GroundFactors(*F.Driver, F.Body(Holder), F.Body(Target), Factors);
-            int64 Sum = 0;
-            for (const FLDDamageFactor& Row : Factors) { if (Row.Key == FName(TEXT("card_turf_growth"))) { Sum += Row.Bp; } }
-            const bool bGrown = Sum == 2 * 300 * Copies;
-            FAccess::GroundStates(*F.Driver).Reset();
-            return TestTrue(TEXT("Two full seconds on its own ground: +3% each, per copy"), bGrown)
-                && TestTrue(TEXT("Leaving resets it"), FAccess::AdvanceGround(*F.Driver, 3500, Error) && F.Body(Holder).TurfSinceMs == 0);
-        });
-}
-
-
 // Issue #292 P5 cards (Lockdown.Rules.Combat.Cards.<code>), installed as one and two copies like the P2 and P4 cards; the ones
 // whose result Combat compiles without a match also check it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA07Test, "Lockdown.Rules.Combat.Cards.A07",
@@ -3370,33 +2898,12 @@ bool FLDCardRuleA07Test::RunTest(const FString& Parameters)
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_wide_swing"), ELDDemoEffectOp::ComboSweep, ELDCardTargetKind::Body});
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA08Test, "Lockdown.Rules.Combat.Cards.A08",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleA08Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_fist_skill"), ELDDemoEffectOp::ComboCast, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA10Test, "Lockdown.Rules.Combat.Cards.A10",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleA10Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_slow_craft"), ELDDemoEffectOp::SpeedFactor, ELDCardTargetKind::Body});
-}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA13Test, "Lockdown.Rules.Combat.Cards.A13",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleA13Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_muscle_memory"), ELDDemoEffectOp::HitGrowth, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK05Test, "Lockdown.Rules.Combat.Cards.K05",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK05Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_pin_amp"), ELDDemoEffectOp::ControlAmp, ELDCardTargetKind::Skill});
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK07Test, "Lockdown.Rules.Combat.Cards.K07",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -3411,56 +2918,6 @@ bool FLDCardRuleK14Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_held_breath"), ELDDemoEffectOp::ShieldSpend, ELDCardTargetKind::Skill});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK18Test, "Lockdown.Rules.Combat.Cards.K18",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK18Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_combo_chain"), ELDDemoEffectOp::RecentCastAmp, ELDCardTargetKind::Skill});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY06Test, "Lockdown.Rules.Combat.Cards.Y06",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY06Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_shell_burst"), ELDDemoEffectOp::ShieldBurstBreak, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY18Test, "Lockdown.Rules.Combat.Cards.Y18",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY18Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_run_hit"), ELDDemoEffectOp::SpeedFactor, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY24Test, "Lockdown.Rules.Combat.Cards.Y24",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY24Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_tally"), ELDDemoEffectOp::Tally, ELDCardTargetKind::Body});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY29Test, "Lockdown.Rules.Combat.Cards.Y29",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleY29Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_burn_guard"), ELDDemoEffectOp::OverhealShield, ELDCardTargetKind::Body},
-        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-        {
-            // Spec: 30% of the burn dealt becomes shield, the card's own live shield capped at 30% max HP (copies add both).
-            FLDBodyCombatState& Body = F.Body(Holder);
-            const int64 CapP2 = Body.Resources.MaxHpP2 * 3000 * Copies / 10000;
-            FString Error;
-            bool bGood = true;
-            for (int32 Burn = 0; Burn < 3; ++Burn)
-            {
-                bGood &= TestTrue(TEXT("A burn tick feeds the shield: ") + Error,
-                    FAccess::BurnDealt(*F.Driver, Body, Body.Resources.MaxHpP2, F.Mode->GetAuthorityNowMs(), Error));
-            }
-            return bGood && TestEqual(FString::Printf(TEXT("%d copies hold at most %d%% max HP of shield"), Copies, 30 * Copies),
-                Body.Resources.ShieldP2, CapP2);
-        });
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA05Test, "Lockdown.Rules.Combat.Cards.A05",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -3545,12 +3002,7 @@ bool FLDAdaptiveAndKeystonesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Magical adaptive damage adds AP * adaptive_ratio (50 + 60 = 110)"),
         MagEval.IsSuccess() && MagEval.Value->DamageP2 == 11000);
 
-    // 2. Y09 (card_skill_crit) projects +15% CritChanceBonusRatio per copy.
-    const FLDCombatBodyRef Holder = F.AddBody();
-    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_skill_crit"), ELDCardTargetKind::Body}})) { return false; }
-    TestEqual(TEXT("card_skill_crit adds +15% flat crit chance"), F.Body(Holder).AttributeProjection.Final.CritChanceBp, int64(1500));
-
-    // 3. Thick Skin keystone reduces any post-mitigation hit >= 30 by Max(Flat, Damage * Ratio) and ignores hits < 30.
+    // 2. Thick Skin keystone reduces any post-mitigation hit >= 30 by Max(Flat, Damage * Ratio) and ignores hits < 30.
     FLDDamageEvaluationInput GuardInput = AdaptivePhys;
     GuardInput.Definition.Emplace(20000, 0, 0, ELDDemoDamageType::Magical);
     GuardInput.KeystoneGuardP2 = 1200;
@@ -3838,29 +3290,6 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
 
 // ---- Issue #345: 16 cross-axis synergy unlock cards (U01..U16) + Batch 2/3 frameworks & reworked/new skills ----
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU01Test, "Lockdown.Rules.Combat.Cards.U01",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleU01Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_brain_speed"), ELDDemoEffectOp::BrainSpeed, ELDCardTargetKind::Body},
-        [this](FFixture& F, const FLDCombatBodyRef&, int32 Copies)
-        {
-            FLDAttributeBuildValues PlainBuild(10, {FLDStatPointsValue(TEXT("stat_brains"), 10)});
-            FLDAttributeBuildValues BrainBuild = PlainBuild;
-            for (int32 I = 0; I < Copies; ++I)
-            {
-                BrainBuild.Cards.Add({FName(TEXT("card_brain_speed")), uint16(I + 1), ELDCardTargetKind::Body});
-            }
-            const auto Plain = LDAttributeProjection::Project(PlainBuild, *F.Catalog);
-            const auto Boosted = LDAttributeProjection::Project(BrainBuild, *F.Catalog);
-            return TestTrue(TEXT("card_brain_speed converts AP steps into projected attack speed"),
-                Plain.IsSuccess() && Boosted.IsSuccess()
-                && Boosted.Value->Final.AttackSpeed.Numerator * Plain.Value->Final.AttackSpeed.Denominator
-                    > Plain.Value->Final.AttackSpeed.Numerator * Boosted.Value->Final.AttackSpeed.Denominator);
-        });
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU02Test, "Lockdown.Rules.Combat.Cards.U02",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleU02Test::RunTest(const FString& Parameters)
@@ -3883,65 +3312,12 @@ bool FLDCardRuleU03Test::RunTest(const FString& Parameters)
         });
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU04Test, "Lockdown.Rules.Combat.Cards.U04",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleU04Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_let_bullets_fly"), ELDDemoEffectOp::ProjectileFlightAmp, ELDCardTargetKind::Body});
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU05Test, "Lockdown.Rules.Combat.Cards.U05",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleU05Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_eagle_stance"), ELDDemoEffectOp::EagleStance, ELDCardTargetKind::Body},
-        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-        {
-            FString Error;
-            FLDCombatActiveTerms BoltTerms;
-            if (!ActiveTerms(*this, F, TEXT("craft_q_directional"), BoltTerms)) { return false; }
-            const auto Cm = [](const FLDDemoRational& V) { return V.Denominator > 0 ? double(V.Numerator) / double(V.Denominator) : 0.; };
-            const double BaseBasicRangeCm = Cm(F.Body(Holder).AttributeProjection.Final.AttackRangeCm);
-            double BaseSkillRangeCm = 0., BoostedSkillRangeCm = 0.;
-            if (!FAccess::CastRange(*F.Driver, F.Body(Holder), BoltTerms.Target, BaseSkillRangeCm, Error)) { AddError(Error); return false; }
-            F.Body(Holder).StillSinceMs = 100;
-            F.Body(Holder).LastStillFootCm = F.Foot(Holder);
-            F.Body(Holder).bHasLastStillFoot = true;
-            F.Now(1000);
-            if (!FAccess::AdvanceSynergyStates(*F.Driver, 1000, Error)
-                || !FAccess::CastRange(*F.Driver, F.Body(Holder), BoltTerms.Target, BoostedSkillRangeCm, Error))
-            { AddError(Error); return false; }
-            const double BoostedBasicRangeCm = Cm(F.Body(Holder).AttributeProjection.Final.AttackRangeCm);
-            return TestTrue(TEXT("Standing 0.8s activates eagle stance and extends basic and skill range by 160cm per copy"),
-                FMath::IsNearlyEqual(BoostedBasicRangeCm, BaseBasicRangeCm + 160. * Copies, 0.5)
-                && FMath::IsNearlyEqual(BoostedSkillRangeCm, BaseSkillRangeCm + 160. * Copies, 0.5));
-        });
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU06Test, "Lockdown.Rules.Combat.Cards.U06",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleU06Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_runaway_train"), ELDDemoEffectOp::RunawayTrain, ELDCardTargetKind::Body});
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU08Test, "Lockdown.Rules.Combat.Cards.U08",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleU08Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_skate_blade"), ELDDemoEffectOp::SkateBlade, ELDCardTargetKind::Body});
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU09Test, "Lockdown.Rules.Combat.Cards.U09",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleU09Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_tonnage_crush"), ELDDemoEffectOp::TonnageCrush, ELDCardTargetKind::Body});
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU10Test, "Lockdown.Rules.Combat.Cards.U10",
@@ -3952,73 +3328,12 @@ bool FLDCardRuleU10Test::RunTest(const FString& Parameters)
     return RunCardRule(*this, {TEXT("card_hulking_presence"), ELDDemoEffectOp::HulkingPresence, ELDCardTargetKind::Body});
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU11Test, "Lockdown.Rules.Combat.Cards.U11",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleU11Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_iron_hedgehog"), ELDDemoEffectOp::IronHedgehog, ELDCardTargetKind::Body});
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU12Test, "Lockdown.Rules.Combat.Cards.U12",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleU12Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_reactive_plating"), ELDDemoEffectOp::ReactivePlating, ELDCardTargetKind::Body});
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU13Test, "Lockdown.Rules.Combat.Cards.U13",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleU13Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_desperado"), ELDDemoEffectOp::Desperado, ELDCardTargetKind::Body});
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU14Test, "Lockdown.Rules.Combat.Cards.U14",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleU14Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_fuel_the_fire"), ELDDemoEffectOp::FuelTheFire, ELDCardTargetKind::Skill});
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU15Test, "Lockdown.Rules.Combat.Cards.U15",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleU15Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    bool bGood = RunCardRule(*this, {TEXT("card_rogue_works"), ELDDemoEffectOp::RogueWorks, ELDCardTargetKind::Body});
-    // Exact wind-vs-ground footprint intersection (circle, capsule band, sector).
-    FLDGroundState FireCircle;
-    FireCircle.Kind = ELDGroundStateKind::Fire;
-    FireCircle.RadiusCm = 180.;
-    FireCircle.CentreCm = FVector(750., 250., 0.);
-    bGood &= TestFalse(TEXT("Corner miss at (750, 250) (nearest ~212cm > 180cm) does not intersect 600x200 fan corridor"),
-        LDCombatElements::WindIntersectsGround(FVector::ZeroVector, FVector(1., 0., 0.), 600., 100., FireCircle));
-    FireCircle.CentreCm = FVector(650., 150., 0.);
-    bGood &= TestTrue(TEXT("Corner overlap at (650, 150) (nearest ~71cm <= 180cm) intersects 600x200 fan corridor"),
-        LDCombatElements::WindIntersectsGround(FVector::ZeroVector, FVector(1., 0., 0.), 600., 100., FireCircle));
-    FLDGroundState Band = FireCircle;
-    Band.CentreCm = FVector(300., 320., 0.);
-    Band.RadiusCm = 90.;
-    Band.HalfLengthCm = 200.;
-    Band.Heading = FVector2D(0., 1.);
-    bGood &= TestTrue(TEXT("Capsule band reaching y=120 with 90cm radius intersects y=[-100,100] fan corridor"),
-        LDCombatElements::WindIntersectsGround(FVector::ZeroVector, FVector(1., 0., 0.), 600., 100., Band));
-    Band.CentreCm = FVector(300., 420., 0.);
-    bGood &= TestFalse(TEXT("Capsule band stopping at y=220 with 90cm radius misses y=[-100,100] fan corridor"),
-        LDCombatElements::WindIntersectsGround(FVector::ZeroVector, FVector(1., 0., 0.), 600., 100., Band));
-    return bGood;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU16Test, "Lockdown.Rules.Combat.Cards.U16",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleU16Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_martial_scholar"), ELDDemoEffectOp::MartialScholar, ELDCardTargetKind::Body});
 }
 
 
@@ -4351,9 +3666,8 @@ bool FLDAgencyCriteriaProbe::RunTest(const FString& Parameters)
     return true;
 }
 
-// The owner view's growth card counts (FLDCombatCardStackView): K16 and Y22 count whole idle seconds of the fight, K17 the
-// match's contender hits, K18 other skills inside its window, Y23 whole seconds on the own ground, Y24 the open marks; a
-// count of 0 has no row, a dead contender keeps only K17's match hits.
+// The owner view's growth card counts (FLDCombatCardStackView): K17 counts the match's contender hits; a count of 0 has no
+// row, and a dead contender keeps K17's match hits.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDOwnerCardStacksTest, "Lockdown.Rules.Combat.Cards.OwnerStacks",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
@@ -4364,11 +3678,7 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     const FLDCombatBodyRef Holder = F.AddBody();
     F.Place(Holder, 0, 0);
     const FName Skill(TEXT("craft_q_targeted"));
-    if (!InstallCards(*this, F, Holder, 9, {
-        {TEXT("card_practice"), ELDCardTargetKind::Skill, Skill},
-        {TEXT("card_combo_chain"), ELDCardTargetKind::Skill, Skill}, {TEXT("card_charge_up"), ELDCardTargetKind::Body},
-        {TEXT("card_turf_growth"), ELDCardTargetKind::Body}, {TEXT("card_tally"), ELDCardTargetKind::Body}}))
-    { return false; }
+    if (!InstallCards(*this, F, Holder, 9, {{TEXT("card_practice"), ELDCardTargetKind::Skill, Skill}})) { return false; }
     FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
     FLDCombatTrack& Track = Record.Tracks.AddDefaulted_GetRef();
     Track.Kind = ELDCombatSourceKind::Learned;
@@ -4376,14 +3686,6 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     Track.ReadyAtMs = 1000;
     Record.CardGrowth.SkillHits.Add(1, 4);
     FLDBodyCombatState& Body = F.Body(Holder);
-    // In a fight since 2 s (engaged 0.5 s ago): the idle counts start at their own instants.
-    Body.FightStartedAtMs = 2000;
-    Body.MomentumEngagedAtMs = 9500;
-    Body.IdleSinceMs = 4000;
-    Body.TurfSinceMs = 7000;
-    Body.TallyMarks = 3;
-    Body.TallyAtMs = 9000;
-    Body.RecentCasts = {{FName(TEXT("craft_w_self")), 8000}, {FName(TEXT("craft_q_self")), 5000}, {Skill, 9000}};
     TArray<FLDCombatCardStackView> Stacks;
     if (!TestTrue(TEXT("The owner card stacks build"),
         FAccess::OwnerCardStacks(*F.Driver, Record, &Body, Body.AttributeProjection, 10000, Stacks))) { return false; }
@@ -4393,16 +3695,8 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
         return Row ? Row->Count : 0;
     };
     TestEqual(TEXT("K17: 4 contender hits this match"), Count(TEXT("card_practice")), 4);
-    TestEqual(TEXT("K18: 1 other skill inside 4 s"), Count(TEXT("card_combo_chain")), 1);
-    TestEqual(TEXT("Y22: 6 whole seconds without damage"), Count(TEXT("card_charge_up")), 6);
-    TestEqual(TEXT("Y23: 3 whole seconds on the own ground"), Count(TEXT("card_turf_growth")), 3);
-    TestEqual(TEXT("Y24: 3 open marks"), Count(TEXT("card_tally")), 3);
     const FLDCombatCardStackView* Practice = Stacks.FindByPredicate([](const FLDCombatCardStackView& R) { return R.CardId == FName(TEXT("card_practice")); });
     TestTrue(TEXT("A row names its installed copy"), Practice && Practice->Serial == 1);
-    if (!TestTrue(TEXT("The stacks build after the tally window"),
-        FAccess::OwnerCardStacks(*F.Driver, Record, &Body, Body.AttributeProjection, 15001, Stacks))) { return false; }
-    TestEqual(TEXT("Y24: a pause past 6 s leaves no open mark"), Count(TEXT("card_tally")), 0);
-    TestEqual(TEXT("K18: the window has passed"), Count(TEXT("card_combo_chain")), 0);
     if (!TestTrue(TEXT("The stacks build for a dead contender"),
         FAccess::OwnerCardStacks(*F.Driver, Record, nullptr, Body.AttributeProjection, 10000, Stacks))) { return false; }
     TestTrue(TEXT("Dead: only the match's skill hits remain"), Stacks.Num() == 1 && Count(TEXT("card_practice")) == 4);
@@ -4558,9 +3852,8 @@ bool FLDEmpowerThresholdAndCostTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// B01 M-12: an AI's automatic host follows its build's identity. Every P2/P4 sample's skills and cards on a record: the dash
-// ghost (three cards on D) hosts on D, the hedgehog (defensive body cards) on a guard skill; a lone learned Q outweighs a
-// medal on the basic. Each sample's pick is reported.
+// B01 M-12: an AI's automatic host follows its build's identity. Every sample's skills and cards on a record: the blood bull
+// (three cards on its self Q) hosts on Q; a lone learned Q outweighs a medal on the basic. Each sample's pick is reported.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerAutoHostTest, "Lockdown.Rules.Combat.Empower.AutoHost",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -4596,8 +3889,8 @@ bool FLDEmpowerAutoHostTest::RunTest(const FString& Parameters)
         Picks.Add(Preset.Id, {Host, Processor});
         AddInfo(FString::Printf(TEXT("%s hosts on %s (%s)"), Preset.Id, LDAutoEmpower::EntryName(Host), LDAutoEmpower::ProcessorName(Processor)));
     }
-    const auto* Dash = Picks.Find(TEXT("breakout_dash_ghost"));
-    TestTrue(TEXT("The dash ghost hosts on D"), Dash && Dash->Key == ELDCombatEntry::Dash);
+    const auto* Bull = Picks.Find(TEXT("breakout_blood_bull"));
+    TestTrue(TEXT("The blood bull (three cards on its self Q) hosts on Q"), Bull && Bull->Key == ELDCombatEntry::Q);
     // A level-1 elbow with a fire medal on the body: the learned Q, not the medal, decides.
     Record.Build.Actives.Reset();
     Record.Build.Cards.Reset();
