@@ -222,8 +222,6 @@ namespace LDProgression
     {
         EMatchStage Stage = EMatchStage::Closed;
         ELDLifePhase LifePhase = ELDLifePhase::Unspawned;
-        // On the field, resting in a dorm out of combat: a held blueprint may replace a learned skill there.
-        bool bDormRested = false;
     };
 
     enum class ELDCardRarity : uint8 { Common = 0, Rare = 1, Legendary = 2 };

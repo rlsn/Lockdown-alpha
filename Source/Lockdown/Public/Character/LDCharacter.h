@@ -61,6 +61,7 @@ private:
     void EnsureLook();
     // The last own hit receipt seen (LDHitFeel) and the camera kick it started along the facing.
     int64 ConfirmedAtMs = 0;
+    int64 RecoveryPackAtMs = 0;
     float KickAge = 1.f;
     float KickCm = 0.f;
     // The own predicted swing (LDHitFeel::AdvanceSwing) for SwingLife, and the content's basic windup it shows until the

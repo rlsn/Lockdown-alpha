@@ -266,7 +266,7 @@ struct FLDOpponentGround
 
 // Sign-up and service places are carried only by rest frames, not the field POI list.
 // Locker (#305): a delivery locker that is out now (the public match view); never a static place.
-// RecoveryOrb (B01 T04-03): a camp-clear recovery orb in sight (FLDWorldView::RecoveryOrbs); never a static place.
+// RecoveryOrb: a visible recovery pack from a camp clear or map pickup.
 enum class ELDOpponentPOIKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, MiniFlag, Locker, PKSignup, RecoveryOrb };
 
 // Static public place from the approved world and content; never a live occupancy fact.

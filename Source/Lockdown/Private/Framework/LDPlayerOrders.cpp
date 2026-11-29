@@ -1,4 +1,5 @@
 #include "Framework/LDPlayerController.h"
+#include "World/LDBreakableProp.h"
 #include "Core/LDLog.h"
 #include "Framework/LDGameMode.h"
 #include "Character/LDCharacter.h"
@@ -214,6 +215,12 @@ void ALDPlayerController::ExecuteQuickCastAim(ELDCombatEntry Entry)
             Aim.Kind=ELDCombatTargetKind::Unit;
             ConfirmArmedEntry(Aim);
         }
+        else if (const auto* Prop = Navigation ? Navigation->BreakableUnderPointer() : nullptr)
+        {
+            Aim.Kind=ELDCombatTargetKind::Prop;
+            Aim.Point=Prop->AttackPoint();
+            ConfirmArmedEntry(Aim);
+        }
         else
         {
             ClearQuickCastHold(Entry);
@@ -312,6 +319,11 @@ bool ALDPlayerController::ConfirmArmedCombat()
             Aim.Kind=ELDCombatTargetKind::Unit;
             Aim.Observed=Handle;
             Aim.ObservationEpoch=Epoch;
+        }
+        else if (const auto* Prop = Navigation ? Navigation->BreakableUnderPointer() : nullptr)
+        {
+            Aim.Kind=ELDCombatTargetKind::Prop;
+            Aim.Point=Prop->AttackPoint();
         }
     }
     else if (Mode==ELDDemoTargetMode::DirectionProjectile || Mode==ELDDemoTargetMode::DirectionDash || Mode==ELDDemoTargetMode::DirectionCone

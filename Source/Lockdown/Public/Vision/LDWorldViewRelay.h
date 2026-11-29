@@ -180,16 +180,8 @@ namespace LDPropFade
 {
     inline const FName Tag = TEXT("LDFadeable");
     inline const FName Parameter = TEXT("LDFade");
-    // Scalar the relay sets on each fading material: at LDFade 1 a pixel survives with probability 1 - FadedStrength,
-    // retaining 70% of the prop at full fade so nearby obstacles remain readable.
     inline const FName StrengthParameter = TEXT("LDFadeStrength");
-    constexpr float FadedStrength = .3f;
-    // A building or tall tree (bounds at least TallPropCm high and BroadPropCm across both ways; a pole is not) hides
-    // whole bodies: it keeps only 30% at full fade.
-    constexpr double TallPropCm = 600.;
-    constexpr double BroadPropCm = 200.;
-    constexpr float TallFadedStrength = .7f;
-    LOCKDOWN_API float StrengthFor(const FBox& Bounds);
+    inline const FName WindowParameter = TEXT("LDFadeWindow");
     // Room around the prop's bounds, and the stretch just before the target that the line test skips (a prop right behind
     // the body is not in front of it; one running through the body is caught by PierceRadiusCm).
     constexpr double BoundsSlackCm = 15.;
@@ -378,6 +370,7 @@ public:
     UFUNCTION(Client,Reliable) void ClientConceal(const FLDObservedConceal& Notice);
     UFUNCTION(Client,Reliable) void ClientTermination(const FLDObservedTerminationNotice& Notice);
     FLDObservedFrameRead ReadObservedFrame() const { return Receiver.Read(); }
+    bool CoversAuthoredPoint(const FVector& Point) const;
     // Static ground presentation only. This bitmap never authorizes an entity, ground effect or projectile.
     const TArray<uint8>* ReadGroundFog(uint64& OutSerial) const;
     bool ReadUnit(const FGuid& Handle, uint32 ObservationEpoch, FLDObservedUnitView& Out) const
@@ -428,7 +421,7 @@ private:
     void PresentProxies(float Delta);
     // Whether the frame's current coverage (the observer's sight) holds the ground cell under Point.
     bool CoversPoint(const FLDWorldView& Frame, const FVector& Point) const;
-    // Fades tagged props that hide the own body or a presented unit from the camera (LDPropFade).
+    // Fades the portions of tagged props that hide the local player's body.
     void FadeOccludingProps(const ALDPlayerController& Owning, float Delta);
     struct FFadeableProp
     {
@@ -444,9 +437,9 @@ private:
         bool bPerInstance = false;
         bool bResolved = false;
         bool bParameter = false;
-        bool bCastShadow = false;  // the prop's own shadow setting, restored when it is opaque again
     };
     TArray<FFadeableProp> FadeableProps;
+    FLinearColor FadeWindow = FLinearColor::Transparent;
     double FadeablesScannedAt = -1;
     LDPropFade::FSweep FadeSweep;
     FLDObservedFrameReceiver Receiver;

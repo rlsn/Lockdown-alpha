@@ -55,7 +55,7 @@ bool ReadPublicPOIs(const FLDDemoWorldGeometry& World, const FLDDemoContentSnaps
         POI.Tier = Camp.Tier;
         Out.Add(MoveTemp(POI));
     }
-    int32 Captures = 0, Dorms = 0;
+    int32 Captures = 0;
     for (const auto& Anchor : World.Anchors)
     {
         if (Anchor.Kind == ELDDemoWorldAnchorKind::Camp)
@@ -68,7 +68,7 @@ bool ReadPublicPOIs(const FLDDemoWorldGeometry& World, const FLDDemoContentSnaps
             continue;
         }
         // D26: a Boss patrol point is the Boss's route, not a place a body goes; the visible Boss is a unit.
-        if (Anchor.Kind == ELDDemoWorldAnchorKind::BossWaypoint) { continue; }
+        if (Anchor.Kind == ELDDemoWorldAnchorKind::BossWaypoint || Anchor.Kind == ELDDemoWorldAnchorKind::Dorm) { continue; }
         // P6 spec §11.3: a locker is a place only while it is out (the public match view).
         if (Anchor.Kind == ELDDemoWorldAnchorKind::Locker) { continue; }
         // Rest-only places are supplied separately and never considered by field decisions.
@@ -90,12 +90,6 @@ bool ReadPublicPOIs(const FLDDemoWorldGeometry& World, const FLDDemoContentSnaps
             POI.Kind = ELDOpponentPOIKind::Capture;
             bApproved = Anchor.Id.Equals(References.CaptureId, ESearchCase::CaseSensitive);
             ++Captures;
-            break;
-        case ELDDemoWorldAnchorKind::Dorm:
-            // D21: public recovery ground; the world import has already bounded the dorm count.
-            POI.Kind = ELDOpponentPOIKind::Dorm;
-            bApproved = true;
-            ++Dorms;
             break;
         case ELDDemoWorldAnchorKind::Airdrop:
             // D26: a public drop point; whether it holds the current drop is the public match view's business.
@@ -123,10 +117,10 @@ bool ReadPublicPOIs(const FLDDemoWorldGeometry& World, const FLDDemoContentSnaps
         }
         Out.Add(MoveTemp(POI));
     }
-    if (Captures != 1 || Dorms < 1)
+    if (Captures != 1)
     {
         Out.Reset();
-        return Fail(Error, TEXT("The public world must expose one capture place and at least one dorm."));
+        return Fail(Error, TEXT("The public world must expose one capture place."));
     }
     Error.Reset();
     return true;

@@ -55,18 +55,24 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
             Aim, Capsule, Far, Error) && Far && FMath::Abs(FVector::Dist2D(*Far, Caster) - Aim) < 1.);
     }
 
+    const auto SpawnBlock = [World](const FVector& Centre, const FVector& Extent)
+    {
+        AActor* Actor = World->SpawnActor<AActor>();
+        auto* Part = NewObject<UBoxComponent>(Actor);
+        Actor->SetRootComponent(Part);
+        Actor->AddInstanceComponent(Part);
+        Part->SetBoxExtent(Extent);
+        Part->SetCollisionObjectType(ECC_WorldStatic);
+        Part->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+        Part->SetCollisionResponseToAllChannels(ECR_Block);
+        Part->SetCanEverAffectNavigation(false);
+        Part->RegisterComponent();
+        Actor->SetActorLocation(Centre);
+        return Part;
+    };
     // A 4 m block standing on the aim: its top is standing room the body cannot walk to, its sides are walls.
-    AActor* Block = World->SpawnActor<AActor>();
-    auto* Box = NewObject<UBoxComponent>(Block);
-    Block->SetRootComponent(Box);
-    Block->AddInstanceComponent(Box);
-    Box->SetBoxExtent(FVector(90, 90, 200));
-    Box->SetCollisionObjectType(ECC_WorldStatic);
-    Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-    Box->SetCollisionResponseToAllChannels(ECR_Block);
-    Box->SetCanEverAffectNavigation(false);
-    Box->RegisterComponent();
-    Block->SetActorLocation(Requested + FVector(0, 0, 200));
+    auto* Box = SpawnBlock(Requested + FVector(0, 0, 200), FVector(90, 90, 200));
+    AActor* Block = Box->GetOwner();
     ON_SCOPE_EXIT
     {
         if (IsValid(Block)) { Block->Destroy(); }
@@ -77,6 +83,24 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
     // Rooftop & minimap regression: elevated 4 m block roof is excluded from walkable terrain floors, pointer/ground rays pass
     // through it to the walkable floor below, and minimap/PlanRoute project obstacle clicks to connected ground.
     TestFalse(TEXT("4 m elevated block roof is never admitted as a walkable terrain floor"), Registry->IsTerrainFloor(Box));
+    {
+        const FVector Start = Requested + FVector(0, 0, 1100) + Direction * 430.;
+        const FVector End = Requested - FVector(0, 0, 100) - Direction * 40.;
+        FHitResult Baseline;
+        if (!TestTrue(TEXT("An oblique pointer ray passes through the building to the floor"),
+            Registry->TraceGround(Start, End, Baseline) && Baseline.GetComponent() != Box)) { return false; }
+        TArray<AActor*> StackedProps;
+        ON_SCOPE_EXIT { for (AActor* Prop : StackedProps) { Prop->Destroy(); } };
+        // Spawn these after the registry rebuild so the cached collision exclusion list cannot hide the regression.
+        for (int32 Index = 1; Index <= 10; ++Index)
+        {
+            StackedProps.Add(SpawnBlock(FMath::Lerp(Start, End, Index * .05), FVector(20, 20, 10))->GetOwner());
+        }
+        FHitResult ThroughStack;
+        TestTrue(TEXT("An oblique pointer ray reaches the same floor through ten unregistered blockers"),
+            Registry->TraceGround(Start, End, ThroughStack) && ThroughStack.GetComponent() == Baseline.GetComponent()
+            && ThroughStack.ImpactPoint.Equals(Baseline.ImpactPoint, 1.));
+    }
     {
         FHitResult PointerRayHit;
         TestTrue(TEXT("Pointer/terrain floor trace ignores 4 m rooftop and hits the walkable ground underneath"),

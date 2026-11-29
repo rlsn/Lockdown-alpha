@@ -126,6 +126,8 @@ public:
     // A third-party pack system at At, scaled; it plays out and frees itself. Loaded on first use: a missing pack is logged
     // once and the layer is skipped (the game runs without it). Scale follows the local effect strength.
     UNiagaraComponent* PlayPack(LDSliceVfx::EPack Pack, const FVector& At, float Scale, const FRotator& Rotation = FRotator::ZeroRotator);
+    void PlayPickup(const FVector& Foot, const FVector& Chest, bool bReduced);
+    void PlayZapRelease(const FVector& Hand, const LDSliceVfx::FLook& Look, float AgeSeconds);
     // A prop mesh a skill's observed proxy is drawn with (LDSliceVfx::EMesh past the slashes); null while it is missing.
     UStaticMesh* PropMesh(LDSliceVfx::EMesh Mesh);
     // The supporting floor under At (the point itself when nothing is below it within reach).
@@ -233,6 +235,10 @@ private:
     // A pooled generated system with the common user parameters set and activated; null when it cannot show.
     UNiagaraComponent* SpawnGenerated(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width,
         float Intensity, float Seconds, bool bFocus);
+    UNiagaraComponent* SpawnConfigured(UNiagaraSystem* Asset, const FVector& Start, const FVector& End, const FLinearColor& Tint,
+        float Width, float Intensity, float Seconds, bool bFocus);
+    UPROPERTY() TObjectPtr<UNiagaraSystem> RecoveryPickupSystem;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> ZapReleaseSystem;
     bool LoadSliceAssets();
     bool bSliceAssetsTried = false, bSliceAssetsReady = false;
     UPROPERTY() TObjectPtr<UMaterialInterface> SliceMaterial;

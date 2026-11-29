@@ -266,8 +266,8 @@ struct FContext
     const int64 Now;
     const FLDOpponentPOI* Capture = nullptr;
     double CaptureRadiusCm = 0;
-    double DormRadiusCm = 0;
     double AirdropRadiusCm = 0;
+    double RecoveryRadiusCm = 0;
     double ObjectiveReachCm = 0;
     // #305: a body this close to a locker anchor stands well inside its pickup radius (EXPLORE.LockerRadiusCm / 2).
     double LockerStandCm = 0;
@@ -292,8 +292,8 @@ struct FContext
         }
         // The final field's zone may be resized (final_double_yellow); the public radius is what counts.
         CaptureRadiusCm = Frame.Public.PoleRadiusCm > 0 ? double(Frame.Public.PoleRadiusCm) : ToDouble(Content.Parameters.CaptureRadiusCm);
-        DormRadiusCm = ToDouble(Content.Parameters.DormRadiusCm);
         AirdropRadiusCm = ToDouble(Content.Parameters.AirdropPickupRadiusCm);
+        RecoveryRadiusCm = ToDouble(Content.Parameters.CampClearOrbRadiusCm);
         ObjectiveReachCm = ToDouble(Content.Parameters.AI.ObjectiveReachCm);
         LockerStandCm = ToDouble(Content.Parameters.Explore.LockerRadiusCm) / 2.;
         LeaderRadiusCm = ToDouble(Content.Parameters.LeaderCircleRadiusCm);
@@ -303,7 +303,7 @@ struct FContext
         AttackRangeCm = ToDouble(Self.Attributes.AttackRangeCm);
         VisionRadiusCm = ToDouble(Content.Parameters.VisionRadiusCm);
         if (Content.Formulas.AttackMoveAcquireRadius != ELDDemoFormula::MinVisionTwiceAttackRange
-            || !(AttackRangeCm > 0) || !(VisionRadiusCm > 0) || !(CaptureRadiusCm > 0) || !(DormRadiusCm > 0) || !(AirdropRadiusCm > 0) || !(ObjectiveReachCm > 0) || !(LockerStandCm > 0) || !(LeaderRadiusCm > 0) || !(BossBandCm > 0) || !Capture)
+            || !(AttackRangeCm > 0) || !(VisionRadiusCm > 0) || !(CaptureRadiusCm > 0) || !(AirdropRadiusCm > 0) || !(ObjectiveReachCm > 0) || !(LockerStandCm > 0) || !(LeaderRadiusCm > 0) || !(BossBandCm > 0) || !Capture)
         {
             return false;
         }
@@ -366,24 +366,6 @@ struct FContext
     }
 
     double Distance(const FVector& Point) const { return FVector::Dist2D(Self.FootCm, Point); }
-    // D21: the public dorm this body's foot stands in (closed disk, as the authority judges it), or nullptr.
-    const FLDOpponentPOI* DormAt() const
-    {
-        return Frame.POIs.FindByPredicate([this](const FLDOpponentPOI& POI)
-            { return POI.Kind == ELDOpponentPOIKind::Dorm && Distance(POI.FootCm) <= DormRadiusCm; });
-    }
-    // The nearest public dorm whose walk is not suppressed by failure memory; ties by stable id.
-    const FLDOpponentPOI* NearestDorm() const
-    {
-        const FLDOpponentPOI* Best = nullptr;
-        for (const auto& POI : Frame.POIs)
-        {
-            if (POI.Kind != ELDOpponentPOIKind::Dorm || !CanAttempt(PathKey(POI.Id))) { continue; }
-            if (!Best || Distance(POI.FootCm) < Distance(Best->FootCm)
-                || (Distance(POI.FootCm) == Distance(Best->FootCm) && POI.Id.Compare(Best->Id) < 0)) { Best = &POI; }
-        }
-        return Best;
-    }
     // D26: the public point of the current airdrop when its walk is not suppressed by failure memory, or nullptr.
     const FLDOpponentPOI* AirdropTarget() const
     {
@@ -392,13 +374,14 @@ struct FContext
     }
     // B01 T04-03: the nearest camp-clear recovery orb in sight within the objective reach, for a body missing health or
     // momentum, when its walk is not suppressed; nullptr otherwise.
-    const FLDOpponentPOI* RecoveryOrbTarget() const
+    const FLDOpponentPOI* RecoveryOrbTarget(bool bLimitToObjectiveReach = true) const
     {
         if (Self.HpP2 >= Self.MaxHpP2 && Self.MomentumP2 >= Self.MaxMomentumP2) { return nullptr; }
         const FLDOpponentPOI* Best = nullptr;
         for (const auto& POI : Frame.POIs)
         {
-            if (POI.Kind != ELDOpponentPOIKind::RecoveryOrb || Distance(POI.FootCm) > ObjectiveReachCm || !CanAttempt(PathKey(POI.Id))) { continue; }
+            if (POI.Kind != ELDOpponentPOIKind::RecoveryOrb
+                || (bLimitToObjectiveReach && Distance(POI.FootCm) > ObjectiveReachCm) || !CanAttempt(PathKey(POI.Id))) { continue; }
             if (!Best || Distance(POI.FootCm) < Distance(Best->FootCm)) { Best = &POI; }
         }
         return Best;
@@ -1365,7 +1348,7 @@ const FLDOpponentPOI* PickRetreat(const FContext& C)
     // just reached.
     const auto Usable = [&C](const FLDOpponentPOI& POI)
     {
-        if (POI.Kind == ELDOpponentPOIKind::Capture || POI.Id == C.State.VisitPOI
+        if (POI.Kind == ELDOpponentPOIKind::Capture || POI.Kind == ELDOpponentPOIKind::RecoveryOrb || POI.Id == C.State.VisitPOI
             || C.Suppressed(FContext::PathKey(POI.Id)) || ReachedPOI(C, POI.Id)) { return false; }
         for (const auto& Unit : C.Frame.Units)
         {
@@ -3403,7 +3386,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     const bool bWasRecovering = State.bRecovering;
     // D21: a recovering body that reached a dorm stays until full instead of leaving at the resume line.
     State.bRecovering = bWasRecovering
-        ? !RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.DormAt() ? 10000 : C.AI.ResumeFarmHPBp)
+        ? !RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.ResumeFarmHPBp)
         : !RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.RetreatHPBp);
     if (State.bRecovering && !bWasRecovering)
     {
@@ -3575,34 +3558,19 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
             Body(MoveTo(C, *Retreat));
             return Finish(EMode::Disengage, EReason::Recover);
         }
-        // D21: inside a dorm the fast recovery comes first; a visible threat above still sends it away.
-        if (C.DormAt())
-        {
-            Body(Halt(C));
-            return Finish(EMode::Disengage, EReason::Recover);
-        }
-        // D21: otherwise walk to the nearest dorm for its fast recovery; it is not a safe zone, so defence and threats
-        // above still come first. While a rival sprays alone or guards its graffiti the body stays within its defence
-        // reach instead: walking off to a corner would flip the public urgency on and off at every step.
-        // Without a reachable dorm, wait on genuine regeneration.
         const bool bRivalHolds = C.bCaptureOpen && ((Frame.Public.Circle == ELDOpponentCircle::Solo && !bHoldingSolo) || bRivalGraffiti);
         // After escaping a threat, continue to recovery instead of turning back toward a charm at the sight edge.
         const FLDOpponentPOI* Drop = bRivalHolds || !State.RetreatPOI.IsNone() ? nullptr : C.AirdropTarget();
-        // B01 T04-03: a recovery orb in sight heals at once; it comes before the airdrop and the dorm.
-        if (const FLDOpponentPOI* Orb = bRivalHolds ? nullptr : C.RecoveryOrbTarget())
+        // A visible recovery pack takes priority during retreat, even beyond the ordinary objective reach.
+        if (const FLDOpponentPOI* Orb = bRivalHolds ? nullptr : C.RecoveryOrbTarget(false))
         {
-            Body(ApproachPickup(C, *Orb, C.AirdropRadiusCm));
+            Body(ApproachPickup(C, *Orb, C.RecoveryRadiusCm));
             return Finish(EMode::Disengage, EReason::Recover);
         }
         if (Drop && (C.Self.HpP2 < C.Self.MaxHpP2 || C.Self.MomentumP2 < C.Self.MaxMomentumP2))
         {
             Body(ApproachPickup(C, *Drop, C.AirdropRadiusCm));
             return Finish(EMode::Airdrop, EReason::ContestAirdrop);
-        }
-        if (const FLDOpponentPOI* Dorm = bRivalHolds ? nullptr : C.NearestDorm())
-        {
-            Body(MoveTo(C, *Dorm));
-            return Finish(EMode::Disengage, EReason::Recover);
         }
         FActivationNeed Need;
         auto Activation = PickActivation(C, Need);
@@ -3616,7 +3584,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     if (const FLDOpponentPOI* Orb = State.VisitEngagedAtMs == 0 ? C.RecoveryOrbTarget() : nullptr)
     {
         EndVisit(State, false);
-        Body(ApproachPickup(C, *Orb, C.AirdropRadiusCm));
+        Body(ApproachPickup(C, *Orb, C.RecoveryRadiusCm));
         return Finish(EMode::Disengage, EReason::Recover);
     }
     if (const FLDOpponentPOI* Drop = State.VisitEngagedAtMs == 0 ? C.AirdropTarget() : nullptr)

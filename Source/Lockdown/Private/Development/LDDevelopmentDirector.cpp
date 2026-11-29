@@ -638,7 +638,6 @@ bool ALDDevelopmentDirector::ReadBuildContext(const FGuid& ContenderId, LDProgre
     OutLife = LifeRead.Life;
     Out.LifePhase = LifeRead.Phase;
     Out.Stage = GameMode->ReadBuildStage(Match);
-    Out.bDormRested = Out.Stage == LDProgression::EMatchStage::Live && GameMode->Combat->IsDormRested(LifeRead.Body);
     return true;
 }
 
