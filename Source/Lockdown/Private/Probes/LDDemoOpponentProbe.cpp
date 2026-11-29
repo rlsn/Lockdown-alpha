@@ -1006,7 +1006,7 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
     Check(RosterKept && ReadsKept && Tracks.Num() == OpponentCount, TEXT("No AI is added, replaced or lost during the match"));
     bool Moved = true, WinnerGrew = false, RespawnsOnTime = true, Acted = true, Bounded = true, QuietWhileDead = true;
     bool OpeningPicks = true, DevGrowth = true;
-    uint32 Respawns = 0, RespawnsChecked = 0, DeathsSeen = 0, DashesLanded = 0, DormEntries = 0, AirdropClaims = 0, LeaderHunts = 0, BossAvoids = 0;
+    uint32 Respawns = 0, RespawnsChecked = 0, DeathsSeen = 0, DashesLanded = 0, AirdropClaims = 0, LeaderHunts = 0, BossAvoids = 0;
     uint32 PausedHolds = 0, PausedHoldsKept = 0, PausedHoldsBroken = 0, Challenges = 0, ChallengesKept = 0, ChallengesBroken = 0;
     TArray<TSharedPtr<FJsonValue>> Rows;
     for (FLDOpponentProbeTrack& Track : Tracks)
@@ -1032,7 +1032,6 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
         // An AI that loses an even opening fight may spend the match recovering; the winner shows the full growth loop.
         if (Track.Contender == Result.Winner) { WinnerGrew = Track.MaxLevel >= 2 && Track.MaxConsumed >= 1; }
         DashesLanded += T.DashesLanded;
-        DormEntries += T.DormEntries;
         AirdropClaims += T.AirdropClaims;
         LeaderHunts += T.LeaderHunts;
         BossAvoids += T.BossAvoids;
@@ -1081,7 +1080,6 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
         Value->SetNumberField(TEXT("actions_refused"), T.ActionsRefused);
         Value->SetNumberField(TEXT("dashes"), T.Dashes);
         Value->SetNumberField(TEXT("dashes_landed"), T.DashesLanded);
-        Value->SetNumberField(TEXT("dorm_entries"), T.DormEntries);
         Value->SetNumberField(TEXT("airdrop_claims"), T.AirdropClaims);
         Value->SetNumberField(TEXT("leader_hunts"), T.LeaderHunts);
         Value->SetNumberField(TEXT("boss_avoids"), T.BossAvoids);
@@ -1105,9 +1103,6 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
     // Reported until multi-match runs show it holds (#117): a landed D19 dash.
     Record(DashesLanded > 0 ? ELDOpponentProbeCheck::Passed : ELDOpponentProbeCheck::NotExercised,
         TEXT("D19: at least one AI landed an innate dash"));
-    // D21: an AI walks to a dorm only while recovering away from threats and the circle, which a match may never produce.
-    Record(DormEntries ? ELDOpponentProbeCheck::Passed : ELDOpponentProbeCheck::NotExercised,
-        TEXT("D21: an AI stepped into a dorm"));
     // D26: drops land at fixed public times inside the run and healthy AIs walk to them; a match where a human always
     // got there first only did not exercise it.
     Record(AirdropClaims ? ELDOpponentProbeCheck::Passed : ELDOpponentProbeCheck::NotExercised,

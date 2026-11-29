@@ -40,7 +40,7 @@ ANCHOR_KINDS = ("Spawn", "Camp", "Capture", "Dorm", "Airdrop", "BossWaypoint", *
 MAX_ANCHORS = 128
 # #97: forests of body-sized trunks need well over a thousand blockers.
 MAX_BLOCKERS = 2048
-ANCHOR_COUNTS = {"Spawn": (8, 32), "Camp": (1, 48), "Capture": (1, 1), "Dorm": (1, 8),
+ANCHOR_COUNTS = {"Spawn": (8, 32), "Camp": (1, 48), "Capture": (1, 1), "Dorm": (0, 8),
                  "PKSpawn": (8, 8), "PKThrow": (1, 1), "PKSignup": (8, 8),
                  "Airdrop": (0, 16), "BossWaypoint": (4, 4), "MiniFlag": (3, 16), "Locker": (6, 32),
                  "RestSpawn": (8, 8), "RestService": (3, 3), "TrainingDummy": (8, 8),

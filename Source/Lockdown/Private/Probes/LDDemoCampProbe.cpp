@@ -847,7 +847,7 @@ public:
             FLDLegalGround Ground;
             const bool bLegal = Registry && LDDemoEntry::LoadRuntimeContent(Content, Why) && Content
                 && Sampler.Initialize(*Registry, *Content, Why) && Sampler.Resolve(FVector2D(Drop.PositionCm), Ground, 200.)
-                && !Mode.GetDormZones().Find(Drop.PositionCm)
+
                 && (LastAirdropSerial == 0 || FVector::Dist2D(LastAirdropFoot, Drop.PositionCm) >= 1800.);
             if (!Check(bLegal && Drop.PointId.ToString().StartsWith(TEXT("field_airdrop_")), TEXT("#C12"),
                 TEXT("An announced drop sampled connected, clear ground away from the previous point"))) { return Finish(); }

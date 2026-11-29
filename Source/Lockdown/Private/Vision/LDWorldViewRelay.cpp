@@ -35,6 +35,9 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Engine/Level.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "SceneView.h"
 #include "RenderingThread.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Camera/PlayerCameraManager.h"
@@ -445,12 +448,6 @@ bool LDPropFade::FSweep::Next(TConstArrayView<int32> Counts, int32& OutLevel, in
     OutLevel = Level;
     OutIndex = Index++;
     return true;
-}
-
-float LDPropFade::StrengthFor(const FBox& Bounds)
-{
-    const FVector Size = Bounds.IsValid ? Bounds.GetSize() : FVector::ZeroVector;
-    return Size.Z >= TallPropCm && FMath::Min(Size.X, Size.Y) >= BroadPropCm ? TallFadedStrength : FadedStrength;
 }
 
 float LDPropFade::Step(float Current, bool bOccluding, float DeltaSeconds)
@@ -1568,10 +1565,17 @@ void ALDWorldViewRelay::SyncProxies()
     TSet<uint64> Orbs;
     if (bCurrent)
     {
-        const double OrbRadiusCm = Catalog.RecoveryPackRadiusCm;
+        const TSubclassOf<ALDRecoveryOrbMarker> PackClass = Snapshot.Frame->RecoveryOrbs.IsEmpty()
+            ? TSubclassOf<ALDRecoveryOrbMarker>()
+            : ALDRecoveryOrbMarker::PresentationClass();
+        if (!Snapshot.Frame->RecoveryOrbs.IsEmpty() && !PackClass)
+        {
+            UE_CLOG(RecoveryOrbProxies.IsEmpty(), LogLDWorld, Error, TEXT("LD_HEALTH_PACK_BLUEPRINT_MISSING"));
+        }
         FString OrbError;
         for (const FLDObservedRecoveryOrb& Orb : Snapshot.Frame->RecoveryOrbs)
         {
+            if (!PackClass) { break; }
             Orbs.Add(Orb.Serial);
             TObjectPtr<ALDRecoveryOrbMarker>& Marker = RecoveryOrbProxies.FindOrAdd(Orb.Serial);
             if (IsValid(Marker) && Marker->GetGeneration() != Snapshot.Frame->MatchGeneration)
@@ -1584,8 +1588,8 @@ void ALDWorldViewRelay::SyncProxies()
                 FActorSpawnParameters Params;
                 Params.ObjectFlags |= RF_Transient;
                 Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-                Marker = GetWorld()->SpawnActor<ALDRecoveryOrbMarker>(Params);
-                if (!Marker || !Marker->Build(FVector(Orb.PositionCm), OrbRadiusCm, Orb.Serial, Snapshot.Frame->MatchGeneration, OrbError))
+                Marker = GetWorld()->SpawnActor<ALDRecoveryOrbMarker>(PackClass, FTransform(FVector(Orb.PositionCm)), Params);
+                if (!Marker || !Marker->Build(FVector(Orb.PositionCm), Orb.Serial, Snapshot.Frame->MatchGeneration, OrbError))
                 {
                     if (Marker) { Marker->Destroy(); }
                     Marker = nullptr;
@@ -1620,6 +1624,12 @@ void ALDWorldViewRelay::SyncProxies()
         if (IsValid(It.Value())) { It.Value()->Destroy(); }
         It.RemoveCurrent();
     }
+}
+
+bool ALDWorldViewRelay::CoversAuthoredPoint(const FVector& Point) const
+{
+    const FLDObservedFrameRead View = Receiver.Read();
+    return View.Frame && View.Status == ELDObservedViewStatus::Current && CoversPoint(*View.Frame, Point);
 }
 
 bool ALDWorldViewRelay::CoversPoint(const FLDWorldView& Frame, const FVector& Point) const
@@ -1913,14 +1923,19 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
     TRACE_CPUPROFILER_EVENT_SCOPE(LDPropFade);
     UWorld* World = GetWorld();
     const double Now = FPlatformTime::Seconds();
-    // Known props that are gone, left this world or lost the tag are forgotten; this reads only the known list.
+    auto SupportsFade = [](const UMaterialInterface* Material)
+    {
+        float Value = 0;
+        return Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(LDPropFade::Parameter), Value);
+    };
+    // Known props that are gone or left this world are forgotten; this reads only the known list.
     if (FadeablesScannedAt < 0 || Now - FadeablesScannedAt > LDPropFade::SweepSeconds)
     {
         FadeablesScannedAt = Now;
         FadeableProps.RemoveAll([World](const FFadeableProp& Prop)
         {
             const UPrimitiveComponent* Primitive = Prop.Primitive.Get();
-            return !Primitive || Primitive->GetWorld() != World || !Primitive->ComponentHasTag(LDPropFade::Tag);
+            return !Primitive || Primitive->GetWorld() != World;
         });
     }
     // Rebuilt tagged scene components are found by walking the level actors a slice per frame: a whole sweep takes
@@ -1936,30 +1951,46 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
         if (!FadeSweep.Next(Counts, LevelIndex, ActorIndex)) { break; }
         const AActor* Actor = Levels[LevelIndex]->Actors[ActorIndex];
         if (!IsValid(Actor) || Actor->IsEditorOnly()) { continue; }
-        Actor->ForEachComponent<UPrimitiveComponent>(false, [this](UPrimitiveComponent* Primitive)
+        Actor->ForEachComponent<UStaticMeshComponent>(false, [this, &SupportsFade](UStaticMeshComponent* Primitive)
         {
-            if (Primitive->ComponentHasTag(LDPropFade::Tag)
+            const FVector Extent = Primitive->Bounds.BoxExtent;
+            const bool bTagged = Primitive->ComponentHasTag(LDPropFade::Tag);
+            const bool bOccluderSize = Extent.Z >= 140. && FMath::Min(Extent.X, Extent.Y) >= 55.;
+            if ((bTagged || bOccluderSize)
+                && Primitive->GetMaterials().ContainsByPredicate(SupportsFade)
                 && !FadeableProps.ContainsByPredicate([Primitive](const FFadeableProp& Prop) { return Prop.Primitive.Get() == Primitive; }))
             { FFadeableProp& Prop = FadeableProps.AddDefaulted_GetRef(); Prop.Primitive = Primitive; }
         });
     }
     if (FadeableProps.IsEmpty()) { return; }
-    // Targets: the own living body and every unit presented right now (head and chest), never a hidden or stale one.
-    TArray<FVector, TInlineAllocator<2 * (1 + LDObservation::MaxUnits)>> Targets;
-    const APawn* Own = Owning.OwnerState.LifePhase == ELDLifePhase::Alive ? Owning.GetPawn().Get() : nullptr;
-    if (Own) { Targets.Add(Own->GetActorLocation()); Targets.Add(Own->GetActorLocation() + FVector(0, 0, 70)); }
-    for (const auto& Pair : Proxies)
+    TArray<FVector, TInlineAllocator<3>> Targets;
+    const auto* Own = Owning.OwnerState.LifePhase == ELDLifePhase::Alive ? Cast<ALDCharacter>(Owning.GetPawn()) : nullptr;
+    const auto* CameraManager = Owning.PlayerCameraManager.Get();
+    const ULocalPlayer* Player = Owning.GetLocalPlayer();
+    FSceneViewProjectionData Projection;
+    const FVector Camera = CameraManager ? CameraManager->GetCameraLocation() : FVector::ZeroVector;
+    if (Own && CameraManager && Player && Player->ViewportClient
+        && Player->GetProjectionData(Player->ViewportClient->Viewport, Projection))
     {
-        if (!IsValid(Pair.Value)) { continue; }
-        Targets.Add(Pair.Value->GetActorLocation());
-        Targets.Add(Pair.Value->GetActorLocation() + FVector(0, 0, 70));
+        const FVector Body = Own->PresentedLocation();
+        const FIntRect Rect = Projection.GetConstrainedViewRect();
+        const FMatrix ViewProjection = Projection.ComputeViewProjectionMatrix();
+        const FRotationMatrix ViewAxes(CameraManager->GetCameraRotation());
+        FVector2D Centre, Right, Up;
+        if (Rect.Width() > 0 && Rect.Height() > 0
+            && FSceneView::ProjectWorldToScreen(Body, Rect, ViewProjection, Centre)
+            && FSceneView::ProjectWorldToScreen(Body + ViewAxes.GetUnitAxis(EAxis::Y) * 105., Rect, ViewProjection, Right)
+            && FSceneView::ProjectWorldToScreen(Body + ViewAxes.GetUnitAxis(EAxis::Z) * 130., Rect, ViewProjection, Up))
+        {
+            constexpr double FadeRadiusScale = 4.;
+            FadeWindow = FLinearColor((Centre.X - Rect.Min.X) / Rect.Width(), (Centre.Y - Rect.Min.Y) / Rect.Height(),
+                FadeRadiusScale * FMath::Max(FMath::Abs(Right.X - Centre.X), 1.) / Rect.Width(),
+                FadeRadiusScale * FMath::Max(FMath::Abs(Up.Y - Centre.Y), 1.) / Rect.Height());
+            Targets.Add(Body);
+            Targets.Add(Body + FVector(0, 0, 70));
+            Targets.Add(Body - FVector(0, 0, 65));
+        }
     }
-    // The surface under the pointer, exactly where it was hit: ground behind a building fades the building through the
-    // sight line, and a roof under the pointer lies on its own bounds, so its building is run through and fades too.
-    FHitResult PointerGround;
-    if (Own && Owning.Navigation && Owning.Navigation->GroundUnderPointer(PointerGround))
-    { Targets.Add(PointerGround.ImpactPoint); }
-    const FVector Camera = Owning.PlayerCameraManager ? Owning.PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
     const FBox Reach = LDPropFade::Reach(Camera, Targets);
     auto Hides = [&](const FBox& Bounds)
     {
@@ -1969,22 +2000,23 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
     };
     // A prop's own material instances are made the first time it fades, not when it is found: most props never hide
     // anything, and the first sweep finds every one of them in the same frame.
-    auto EnsureMaterials = [](FFadeableProp& Prop, UPrimitiveComponent& Primitive)
+    auto EnsureMaterials = [this, &SupportsFade](FFadeableProp& Prop, UPrimitiveComponent& Primitive)
     {
+        for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Material : Prop.Materials)
+        {
+            if (UMaterialInstanceDynamic* Dynamic = Material.Get())
+            { Dynamic->SetVectorParameterValue(LDPropFade::WindowParameter, FadeWindow); }
+        }
         UMeshComponent* Mesh = Cast<UMeshComponent>(&Primitive);
         if (!Prop.Materials.IsEmpty() || !Mesh) { return; }
-        // The strength is one material value: an instanced prop is tall only when every instance is on its own (the
-        // spread of several poles is no building); a whole component judges its own bounds.
-        float Strength = LDPropFade::StrengthFor(Primitive.Bounds.GetBox());
-        if (Prop.bPerInstance)
-        {
-            Strength = LDPropFade::TallFadedStrength;
-            for (const FBox& Instance : Prop.InstanceBounds) { Strength = FMath::Min(Strength, LDPropFade::StrengthFor(Instance)); }
-        }
         for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
         {
-            UMaterialInstanceDynamic* Dynamic = Mesh->CreateDynamicMaterialInstance(Index);
-            if (Dynamic) { Dynamic->SetScalarParameterValue(LDPropFade::StrengthParameter, Strength); }
+            UMaterialInstanceDynamic* Dynamic = SupportsFade(Mesh->GetMaterial(Index)) ? Mesh->CreateDynamicMaterialInstance(Index) : nullptr;
+            if (Dynamic)
+            {
+                Dynamic->SetScalarParameterValue(LDPropFade::StrengthParameter, 1.f);
+                Dynamic->SetVectorParameterValue(LDPropFade::WindowParameter, FadeWindow);
+            }
             Prop.Materials.Add(Dynamic);
         }
     };
@@ -1997,18 +2029,11 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
         {
             // Fading is an opt-in material effect. Imported opaque materials keep their authored visibility and shadow.
             Prop.bResolved = true;
-            Prop.bCastShadow = Primitive->CastShadow;
             if (UMeshComponent* Mesh = Cast<UMeshComponent>(Primitive))
             {
-                float Value = 0;
-                bool bAll = Mesh->GetNumMaterials() > 0;
-                for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
-                {
-                    UMaterialInterface* Material = Mesh->GetMaterial(Index);
-                    bAll &= Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(LDPropFade::Parameter), Value);
-                }
+                const bool bAny = Mesh->GetMaterials().ContainsByPredicate(SupportsFade);
                 const auto* Instanced = Cast<UInstancedStaticMeshComponent>(Mesh);
-                Prop.bPerInstance = bAll && Instanced && Instanced->NumCustomDataFloats >= 1 && Instanced->GetStaticMesh();
+                Prop.bPerInstance = bAny && Instanced && Instanced->NumCustomDataFloats >= 1 && Instanced->GetStaticMesh();
                 if (Prop.bPerInstance)
                 {
                     const FBox Local = Instanced->GetStaticMesh()->GetBoundingBox();
@@ -2021,7 +2046,7 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
                     }
                     Prop.InstanceFades.SetNumZeroed(Prop.InstanceBounds.Num());
                 }
-                Prop.bParameter = bAll;
+                Prop.bParameter = bAny;
             }
             if (!Prop.bParameter)
             {
@@ -2034,6 +2059,7 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
         {
             if (Prop.InstancesFaded == 0 && (!Reach.IsValid || !Reach.Intersect(Prop.InstanceUnion))) { continue; }
             auto* Instanced = Cast<UInstancedStaticMeshComponent>(Primitive);
+            if (Prop.InstancesFaded > 0) { EnsureMaterials(Prop, *Primitive); }
             bool bChanged = false;
             for (int32 Index = 0; Instanced && Index < Prop.InstanceBounds.Num(); ++Index)
             {
@@ -2050,12 +2076,9 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
         }
         const bool bOccluding = Hides(Primitive->Bounds.GetBox());
         const float Next = LDPropFade::Step(Prop.Fade, bOccluding, Delta);
+        if (Next > 0.f) { EnsureMaterials(Prop, *Primitive); }
         if (Next == Prop.Fade) { continue; }
         Prop.Fade = Next;
-        // A faded prop's shadow would still darken the bodies it no longer hides; it returns with the opaque prop.
-        const bool bShadow = Prop.bCastShadow && Prop.Fade <= 0.f;
-        if (Primitive->CastShadow != bShadow) { Primitive->SetCastShadow(bShadow); }
-        EnsureMaterials(Prop, *Primitive);
         for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Material : Prop.Materials)
         {
             if (UMaterialInstanceDynamic* Dynamic = Material.Get())

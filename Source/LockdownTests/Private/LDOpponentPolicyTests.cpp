@@ -1140,18 +1140,18 @@ bool RunProjections(FAutomationTestBase& Test)
         if (Seen.IsEmpty()) { Seen = Camp.AnchorId; }
         World.Anchors.Add(Anchor(*Camp.AnchorId, ELDDemoWorldAnchorKind::Camp, 300 * Index, -2000, int32(Definition->CountPerCamp)));
     }
-    const int32 Places = World.Anchors.Num() - 3;
     TArray<FLDOpponentPOI> POIs;
-    bool bGood = Test.TestTrue(TEXT("Approved anchors and the camp roster form the public places: ") + Error,
-        LDOpponentFrame::ReadPublicPOIs(World, C, POIs, Error) && POIs.Num() == Places);
+    const bool bReadPOIs = LDOpponentFrame::ReadPublicPOIs(World, C, POIs, Error);
+    bool bGood = Test.TestTrue(TEXT("Approved anchors and the camp roster form the public places: ") + Error, bReadPOIs);
+    bGood &= Test.TestEqual(TEXT("The public projection has the camps, flagpole, spawn and three drops"),
+        POIs.Num(), C.Get().Camps.Num() + 5);
     bGood &= Test.TestFalse(TEXT("Rest-only anchors never become field destinations"), POIs.ContainsByPredicate(
         [](const FLDOpponentPOI& P) { return P.Id == TEXT("rest_spawn_0") || P.Id == TEXT("rest_service_1"); }));
     const auto* DropPOI = POIs.FindByPredicate([](const FLDOpponentPOI& P) { return P.Id == TEXT("airdrop_s"); });
     bGood &= Test.TestTrue(TEXT("D26: each airdrop point is a public place"),
         DropPOI && DropPOI->Kind == ELDOpponentPOIKind::Airdrop && DropPOI->FootCm.Equals(FVector(0, -3300, 0)));
-    const auto* DormPOI = POIs.FindByPredicate([](const FLDOpponentPOI& P) { return P.Id == TEXT("dorm_se"); });
-    bGood &= Test.TestTrue(TEXT("D21: each dorm is public recovery ground"),
-        DormPOI && DormPOI->Kind == ELDOpponentPOIKind::Dorm && DormPOI->FootCm.Equals(FVector(4400, -4400, 0)));
+    bGood &= Test.TestFalse(TEXT("Both retired dorms are omitted from the public recovery targets"), POIs.ContainsByPredicate(
+        [](const FLDOpponentPOI& P) { return P.Id == TEXT("dorm_nw") || P.Id == TEXT("dorm_se"); }));
     const auto* High = POIs.FindByPredicate([&HighId](const FLDOpponentPOI& P) { return P.Id == FName(*HighId); });
     const auto* Low = POIs.FindByPredicate([&LowId](const FLDOpponentPOI& P) { return P.Id == FName(*LowId); });
     const auto* Elite = POIs.FindByPredicate([&EliteId](const FLDOpponentPOI& P) { return P.Id == FName(*EliteId); });
@@ -1172,7 +1172,7 @@ bool RunProjections(FAutomationTestBase& Test)
         }
         return Out;
     };
-    bGood &= Test.TestFalse(TEXT("A world without any dorm is refused"),
+    bGood &= Test.TestTrue(TEXT("An authored world without dorms is accepted"),
         LDOpponentFrame::ReadPublicPOIs(Without(ELDDemoWorldAnchorKind::Dorm, 2), C, POIs, Error));
     bGood &= Test.TestTrue(TEXT("A world without fallback airdrop anchors still resolves"),
         LDOpponentFrame::ReadPublicPOIs(Without(ELDDemoWorldAnchorKind::Airdrop, 3), C, POIs, Error));
@@ -2138,86 +2138,6 @@ bool RunRecoveryEscapeKept(FAutomationTestBase& Test)
     return bGood;
 }
 
-// D21 (#79): a recovering body uses the public dorms. Outside one it walks to the nearest; inside it waits for the fast
-// recovery and stays until full; the dorm is not a safe zone, so a threat still sends it off.
-bool RunDormRecovery(FAutomationTestBase& Test)
-{
-    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
-    if (!ReadApprovedFixture(Test, Catalog)) { return false; }
-    const auto& C = *Catalog;
-    using EMode = ELDOpponentMode;
-    using EBody = ELDOpponentBodyKind;
-    FLDOpponentDecisionFrame Base;
-    if (!BaseFrame(Test, C, Base)) { return false; }
-    Base.POIs.Add(POI(TEXT("dorm_nw"), ELDOpponentPOIKind::Dorm, -4000, 4000));
-    Base.POIs.Add(POI(TEXT("dorm_se"), ELDOpponentPOIKind::Dorm, 4000, -4000));
-    Base.Self.FootCm = FVector(500, -500, 0);
-    Base.Self.HpP2 = Base.Self.MaxHpP2 / 5;
-    const FVector InDorm(4100, -4000, 0);
-
-    auto Frame = Base;
-    FLDOpponentPolicyState Walk;
-    bool bGood = Expect(Test, TEXT("Recovering, the body walks to the nearest dorm"),
-        LDOpponentPolicy::Decide(Frame, C, Walk), EMode::Disengage, EBody::MoveGround, TEXT("dorm_se"));
-    Frame.Order.Kind = ELDOpponentOrderKind::MoveGround;
-    Frame.Order.Status = ELDOpponentOrderStatus::Active;
-    Frame.Order.POI = TEXT("dorm_se");
-    bGood &= Expect(Test, TEXT("The walk to the dorm keeps its order"), LDOpponentPolicy::Decide(Frame, C, Walk),
-        EMode::Disengage, EBody::Keep, TEXT("dorm_se"));
-
-    Frame = Base;
-    Frame.Self.FootCm = InDorm;
-    FLDOpponentPolicyState Rester;
-    const auto Resting = LDOpponentPolicy::Decide(Frame, C, Rester);
-    bGood &= Expect(Test, TEXT("Inside a dorm the recovering body rests for the fast recovery"), Resting, EMode::Disengage, EBody::None)
-        && Test.TestTrue(TEXT("Resting is a recovery decision"), Resting.Reason == ELDOpponentReason::Recover);
-
-    // Past the resume line a body in a dorm stays until full; elsewhere it resumes at once.
-    Frame.Self.HpP2 = Frame.Self.MaxHpP2 * 7 / 10;
-    bGood &= Expect(Test, TEXT("Above the resume line a recovering body in a dorm stays"),
-        LDOpponentPolicy::Decide(Frame, C, Rester), EMode::Disengage, EBody::None);
-    auto Away = Frame;
-    Away.Self.FootCm = Base.Self.FootCm;
-    FLDOpponentPolicyState Resumed = Rester;
-    bGood &= Expect(Test, TEXT("Above the resume line outside a dorm the body farms again"),
-        LDOpponentPolicy::Decide(Away, C, Resumed), EMode::Farm, EBody::MoveGround);
-    Frame.Self.HpP2 = Frame.Self.MaxHpP2;
-    bGood &= Test.TestTrue(TEXT("Full in a dorm, recovery ends and the body moves on"),
-        LDOpponentPolicy::Decide(Frame, C, Rester).Mode != EMode::Disengage && !Rester.bRecovering);
-
-    // While a rival holds the circle alone, a recovering body does not walk off to a corner dorm.
-    Frame = Base;
-    Frame.Public.Phase = ELDMatchPhase::CaptureOpen;
-    Frame.Public.Circle = ELDOpponentCircle::Solo;
-    Frame.Public.Occupier = FGuid(0xE0, 0, 0, 5);
-    Frame.Public.DueAtMs = Frame.Public.NowMs + 60000;
-    Frame.CapturePathCm = 600.;
-    FLDOpponentPolicyState Held;
-    const auto Waiting = LDOpponentPolicy::Decide(Frame, C, Held);
-    bGood &= Test.TestTrue(FString::Printf(TEXT("A rival's solo hold keeps the recovering body from a corner dorm (mode %u body %u poi %s)"),
-        uint8(Waiting.Mode), uint8(Waiting.Body.Kind), *Waiting.Body.POI.ToString()),
-        Waiting.Body.POI != TEXT("dorm_se") && Waiting.Body.POI != TEXT("dorm_nw"));
-    // The same holds while a rival guards its graffiti: its public guard is just as urgent to answer.
-    Frame.Public.Circle = ELDOpponentCircle::Guarded;
-    Frame.Public.Occupier = FGuid();
-    Frame.Public.DueAtMs = 0;
-    Frame.Public.Owner = FGuid(0xE0, 0, 0, 5);
-    Frame.Public.GuardDueAtMs = Frame.Public.NowMs + 60000;
-    FLDOpponentPolicyState Guarded;
-    const auto Guarding = LDOpponentPolicy::Decide(Frame, C, Guarded);
-    bGood &= Test.TestTrue(FString::Printf(TEXT("A rival's guard keeps the recovering body from a corner dorm (mode %u body %u poi %s)"),
-        uint8(Guarding.Mode), uint8(Guarding.Body.Kind), *Guarding.Body.POI.ToString()),
-        Guarding.Body.POI != TEXT("dorm_se") && Guarding.Body.POI != TEXT("dorm_nw"));
-
-    Frame = Base;
-    Frame.Self.FootCm = InDorm;
-    Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, 4400, -4000)};
-    FLDOpponentPolicyState Threatened;
-    bGood &= Expect(Test, TEXT("A visible threat in the dorm sends the body away: it is not a safe zone"),
-        LDOpponentPolicy::Decide(Frame, C, Threatened), EMode::Disengage, EBody::MoveGround);
-    return bGood;
-}
-
 bool RunAirdrop(FAutomationTestBase& Test)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
@@ -2843,14 +2763,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentWalkRefusalsTest, "Lockdown.Rule
 bool FLDDemoOpponentWalkRefusalsTest::RunTest(const FString& Parameters)
 {
     return LDOpponentPolicyTests::RunWalkRefusals(*this);
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentDormRecoveryTest, "Lockdown.Rules.DemoOpponentPolicy.DormRecovery",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDDemoOpponentDormRecoveryTest::RunTest(const FString& Parameters)
-{
-    return LDOpponentPolicyTests::RunDormRecovery(*this);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentRecoveryEscapeKeptTest, "Lockdown.Rules.DemoOpponentPolicy.RecoveryEscapeKept",

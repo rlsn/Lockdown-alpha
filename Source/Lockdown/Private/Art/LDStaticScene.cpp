@@ -120,6 +120,7 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
     FLDDemoWorldGeometry& Out, FString& Error, bool bForPlay)
 {
     Out = Base;
+    Out.Anchors.RemoveAll([](const FLDDemoWorldAnchor& Anchor) { return Anchor.Kind == ELDDemoWorldAnchorKind::Dorm; });
     Out.bSceneLayout = bForPlay;
     TMap<FString, const AStaticMeshActor*> Shapes;
     TMap<FString, FString> Prototypes;
@@ -127,14 +128,6 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
     TArray<FString> FieldStartIds;
     TMap<FString, const ALDLayoutPoint*> SharedTraining;
     auto Fail = [&](const FString& Why) { Error = Why; return false; };
-    const auto DormPrototype = [&Base](const FString& Id)
-    {
-        return Base.Anchors.FindByPredicate([&Id](const FLDDemoWorldAnchor& Anchor)
-        {
-            return Anchor.Kind == ELDDemoWorldAnchorKind::Dorm
-                && (Anchor.Id == Id || Id.StartsWith(Anchor.Id + TEXT("_copy_"), ESearchCase::CaseSensitive));
-        });
-    };
     for (const AActor* Actor : World.PersistentLevel->Actors)
     {
         if (!Actor || Actor->IsEditorOnly()) { continue; }
@@ -222,7 +215,7 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
         if (!Id.IsEmpty())
         {
             ELDDemoWorldAnchorKind OptionalKind;
-            if (Points.Contains(Id) && (LDDemoWorld::OptionalKindOf(Id, OptionalKind) || (bForPlay && DormPrototype(Id))))
+            if (Points.Contains(Id) && LDDemoWorld::OptionalKindOf(Id, OptionalKind))
             {
                 // Copies get stable identities derived from their saved actor names.
                 Id = LDStaticScene::OptionalCopyId(Id, Actor->GetName());
@@ -452,8 +445,6 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
         {
             return Anchor.Kind == ELDDemoWorldAnchorKind::Camp && !Points.Contains(Anchor.Id);
         });
-        int32 DormCount = 0;
-        for (const auto& Anchor : Out.Anchors) { DormCount += Anchor.Kind == ELDDemoWorldAnchorKind::Dorm ? 1 : 0; }
         TArray<FString> InstanceIds;
         Points.GetKeys(InstanceIds);
         InstanceIds.Sort();
@@ -462,14 +453,13 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
             if (Out.Anchors.ContainsByPredicate([&](const auto& A) { return A.Id == Id; })) { continue; }
             const AActor* Instance = Points[Id];
             const FString PrototypeId = Value(*Instance, TEXT("LDScenePrototypeAnchor:"));
-            const auto* Prototype = PrototypeId.IsEmpty() ? DormPrototype(Id)
+            const auto* Prototype = PrototypeId.IsEmpty() ? nullptr
                 : Base.Anchors.FindByPredicate([&](const auto& A) { return A.Id == PrototypeId; });
-            if (!Prototype && PrototypeId.IsEmpty()) { continue; }
+            if ((!Prototype && PrototypeId.IsEmpty())
+                || (Prototype && Prototype->Kind == ELDDemoWorldAnchorKind::Dorm)) { continue; }
             if (!Prototype || (Prototype->Kind != ELDDemoWorldAnchorKind::Camp
-                && Prototype->Kind != ELDDemoWorldAnchorKind::Airdrop && Prototype->Kind != ELDDemoWorldAnchorKind::Dorm))
+                && Prototype->Kind != ELDDemoWorldAnchorKind::Airdrop))
             { return Fail(TEXT("Scene instance has an unsupported anchor prototype: ") + Id); }
-            if (Prototype->Kind == ELDDemoWorldAnchorKind::Dorm && ++DormCount > LDDemoWorld::MaxDorms)
-            { return Fail(FString::Printf(TEXT("The level has more than %d dorm layout points."), LDDemoWorld::MaxDorms)); }
             auto& Anchor = Out.Anchors.Add_GetRef(*Prototype);
             Anchor.Id = Id;
             Anchor.PrototypeId = Prototype->Id;

@@ -1225,9 +1225,10 @@ namespace
                     // one on A2 and a parry on A3.
                     const auto Orb = [MarkWorld, Marks, FeetOf, V1]()
                     {
-                        ALDRecoveryOrbMarker* Mark = MarkWorld->SpawnActor<ALDRecoveryOrbMarker>();
+                        const TSubclassOf<ALDRecoveryOrbMarker> PackClass = ALDRecoveryOrbMarker::PresentationClass();
+                        ALDRecoveryOrbMarker* Mark = PackClass ? MarkWorld->SpawnActor<ALDRecoveryOrbMarker>(PackClass) : nullptr;
                         FString Why;
-                        if (!Mark || !Mark->Build(FeetOf(V1) + FVector(0, 170, 0), 90., 1, 1, Why)) { return; }
+                        if (!Mark || !Mark->Build(FeetOf(V1) + FVector(0, 170, 0), 1, 1, Why)) { return; }
                         Marks->Add(Mark);
                     };
                     const auto Flagged = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, uint8 Flags)

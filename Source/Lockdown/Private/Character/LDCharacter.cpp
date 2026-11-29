@@ -268,6 +268,14 @@ void ALDCharacter::Tick(float Delta)
     const bool bReduced=PC->Controls && PC->Controls->bReduceCombatEffects;
     if (bCurrentView)
     {
+        if (LDHitFeel::TakeFreshReceipt(RecoveryPackAtMs, View.Cues.LastRecoveryPackAtMs, NowMs))
+        {
+            if (ULDImpactFxSubsystem* Impacts = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>())
+            {
+                const FVector Centre = PresentedLocation();
+                Impacts->PlayPickup(Centre - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), Centre, bReduced);
+            }
+        }
         if (LDHitFeel::TakeFreshReceipt(ConfirmedAtMs,View.Cues.LastDealtAtMs,NowMs))
         {
             const LDHitFeel::FConfirm Confirm=LDHitFeel::ConfirmOf(LDHitFeel::Read(),View.Cues.LastDealtFlags);

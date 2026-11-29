@@ -8,6 +8,6 @@ public class LockdownTests : ModuleRules
     public LockdownTests(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-        PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG", "Slate", "SlateCore", "Json", "NavigationSystem", "AIModule", "NetCore", "RHI", "RenderCore", "Lockdown" });
+        PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG", "Slate", "SlateCore", "Json", "NavigationSystem", "AIModule", "NetCore", "RHI", "RenderCore", "Niagara", "Lockdown" });
     }
 }

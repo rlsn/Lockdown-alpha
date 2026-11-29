@@ -1133,9 +1133,6 @@ class DemoContentImport(unittest.TestCase):
             (move(on_capture), f"{label} disk overlaps the capture disk"),
             (move(by_camp), f"{label} disk overlaps a camp clearing"),
         ]
-        if kind == "Dorm":
-            cases.append((lambda data: data.update(anchors=[row for row in data["anchors"] if row["kind"] != kind]),
-                          "expected 1..[0-9]+ Dorm anchors, found 0"))
         if events:
             cases.append((move(first(near(c[0], c[1], lambda p: apart(p, [capture] + camps)) for c in events)),
                           "disk overlaps another event disk"))

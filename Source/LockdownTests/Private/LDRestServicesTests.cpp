@@ -308,24 +308,6 @@ bool RestTestRunReplaceForget(FAutomationTestBase& Test)
         bGood &= Test.TestTrue(TEXT("It installs the blueprint in W"), OpenForgotten == B && OpenOut.ActiveInSlot(1) != INDEX_NONE
             && OpenOut.Actives[OpenOut.ActiveInSlot(1)].Id == D);
     }
-    {
-        LDProgression::FBuildContext DormField = Field;
-        DormField.bDormRested = true;
-        FLDGrowthBuild DormOut;
-        FName DormForgotten;
-        TArray<uint16> DormReclaimed;
-        int64 DormRefunded = 0;
-        bGood &= RestTestReason(Test, TEXT("Replacing in a field dorm after 3s out of combat"),
-            LDProgression::ApplyReplaceActive(Content, Full, Settled, D, 1, DormField, DormOut, DormForgotten, DormReclaimed),
-            ELDGrowthReason::None);
-        bGood &= Test.TestTrue(TEXT("Dorm swap installs the blueprint in W"),
-            DormForgotten == B && DormOut.ActiveInSlot(1) != INDEX_NONE && DormOut.Actives[DormOut.ActiveInSlot(1)].Id == D);
-        FLDGrowthBuild Allocated = Full;
-        Allocated.StatPoints[0] = 2;
-        bGood &= RestTestReason(Test, TEXT("Stat respec stays Rest-only even inside a field dorm"),
-            LDProgression::ApplyRespec(Content, Allocated, Settled.CumulativeXP, {1, 0, 0, 0, 0}, DormField, DormOut, DormRefunded),
-            ELDGrowthReason::NotRestWindow);
-    }
     bGood &= Unchanged(TEXT("Replacing while an active offer is outstanding"), Replace(Full, Offered, D, 1, Rest),
         ELDGrowthReason::OfferOutstanding, Full);
     bGood &= Unchanged(TEXT("Replacing with an active that is no pending blueprint"), Replace(Full, Settled, E, 1, Rest),
