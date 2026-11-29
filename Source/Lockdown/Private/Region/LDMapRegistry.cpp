@@ -165,7 +165,7 @@ bool HasWalkableSlopeFace(const UPrimitiveComponent& Part, double WalkableFloorZ
 // height, so the foot of a ramp or a plateau's rim beside the floor piece is not taken for an obstacle while a cliff
 // face still is.
 bool Ground(UWorld& World, const FLDDemoWorldGeometry& Geometry, const LDDemoWorld::FTerrain& Terrain,
-    const FLDWorldRevision& Revision, const TArray<FGroundFloor>& Floors, const FCollisionQueryParams& Query,
+    const FLDWorldRevision& Revision, const TArray<FGroundFloor>& Floors, const FCollisionQueryParams& Query, const FCollisionQueryParams& FloorQuery,
     double Step, const FCollisionShape& RequiredCapsule,
     const FVector& Foot, const FCollisionShape& Capsule, FName SurfaceHint, FLDLegalGround& Out,
     ELDWorldQueryFailure& Failure, FString& Error, bool bPrefilter = true)
@@ -195,9 +195,21 @@ bool Ground(UWorld& World, const FLDDemoWorldGeometry& Geometry, const LDDemoWor
     const double Lift = Radius * (1.0 / MinSupportNormalZ - 1.0);
     const double Gap = UCharacterMovementComponent::MAX_FLOOR_DIST + UE_KINDA_SMALL_NUMBER;
     FHitResult Hit;
-    const bool HitFloor = Terrain.SweepScene(
-        Foot + FVector(0, 0, Height + Lift + Gap), Foot + FVector(0, 0, Height - Gap),
-        Capsule, Hit);
+    const FVector SweepTop = Foot + FVector(0, 0, Height + Lift + Gap);
+    const FVector SweepBottom = Foot + FVector(0, 0, Height - Gap);
+    const bool HitFloor = Terrain.SweepScene(SweepTop, SweepBottom, Capsule, Hit);
+    if (HitFloor && (Hit.bStartPenetrating || Hit.ImpactNormal.Z < MinSupportNormalZ - 1e-4))
+    {
+        // The search starts above the standing capsule. A lamp arm or a branch in that extra headroom must not
+        // hide the pavement below it. The exact standing pose is still checked against all solid props.
+        FHitResult FloorHit;
+        if (LDNativeGround::Sweep(World, FloorHit, SweepTop, SweepBottom, Capsule, FloorQuery)
+            && !FloorHit.bStartPenetrating && FloorHit.ImpactNormal.Z >= MinSupportNormalZ - 1e-4
+            && Floors.ContainsByPredicate([&FloorHit](const FGroundFloor& Floor) { return Floor.Component.Get() == FloorHit.GetComponent(); }))
+        {
+            Hit = FloorHit;
+        }
+    }
     if (Hit.bStartPenetrating)
     {
         const FString Detail = FString::Printf(TEXT("Blocked: native capsule starts inside static collision; foot=%s actor=%s."),
@@ -686,7 +698,7 @@ bool ULDMapRegistry::Rebuild(FString& Error)
         const auto LocalGround = [&](const FVector& Foot, FLDLegalGround& Out)
         {
             return Ground(*GetWorld(), *CandidateGeometry, CandidateTerrain, CandidateRevision, CandidateGround->Floors,
-                CandidateGround->Query, CandidateGround->Step, Capsule, Foot, Capsule, Binding.Surface, Out, Failure, Error);
+                CandidateGround->Query, CandidateGround->FloorQuery, CandidateGround->Step, Capsule, Foot, Capsule, Binding.Surface, Out, Failure, Error);
         };
         if (!LocalGround(Binding.Position, Legal))
         {
@@ -821,7 +833,7 @@ bool ULDMapRegistry::QueryGround(const FLDWorldRevision& Expected, const FVector
 #if WITH_DEV_AUTOMATION_TESTS
     ++GroundState->Queries;
 #endif
-    return Ground(*GetWorld(), *Geometry, Terrain, WorldRevision, GroundState->Floors, GroundState->Query,
+    return Ground(*GetWorld(), *Geometry, Terrain, WorldRevision, GroundState->Floors, GroundState->Query, GroundState->FloorQuery,
         GroundState->Step, GroundState->Capsule, FootCm, Capsule, SurfaceHint, Out, Failure, Error);
 }
 
@@ -885,7 +897,7 @@ bool ULDMapRegistry::QueryGroundReference(const FVector& FootCm, const FCollisio
     {
         return Reject(ELDWorldQueryFailure::MissingWorld, TEXT("MissingWorld: Demo ground bindings are unavailable."), Failure, Error);
     }
-    return Ground(*GetWorld(), *Geometry, Terrain, WorldRevision, GroundState->Floors, GroundState->Query,
+    return Ground(*GetWorld(), *Geometry, Terrain, WorldRevision, GroundState->Floors, GroundState->Query, GroundState->FloorQuery,
         GroundState->Step, GroundState->Capsule, FootCm, Capsule, SurfaceHint, Out, Failure, Error, false);
 }
 #endif
@@ -921,7 +933,7 @@ bool ULDMapRegistry::TraceGround(const FVector& Start, const FVector& End, FHitR
     return true;
 }
 
-bool ULDMapRegistry::ResolveWalkableGround(const FVector2D& Point, FVector& OutSurface, FVector* OutNormal) const
+bool ULDMapRegistry::ResolveWalkableGround(const FVector2D& Point, FVector& OutSurface, FVector* OutNormal, bool bAllowBoundsFallback) const
 {
     if (!Enabled() || !GroundState || !Geometry || Geometry->Surfaces.IsEmpty()
         || !FMath::IsFinite(Point.X) || !FMath::IsFinite(Point.Y))
@@ -937,6 +949,7 @@ bool ULDMapRegistry::ResolveWalkableGround(const FVector2D& Point, FVector& OutS
         if (OutNormal) { *OutNormal = Hit.ImpactNormal; }
         return true;
     }
+    if (!bAllowBoundsFallback) { return false; }
     FVector Min, Max;
     FString Error;
     if (!Geometry->Surfaces[0].MinCm.ToVector(Min, Error) || !Geometry->Surfaces[0].MaxCm.ToVector(Max, Error))

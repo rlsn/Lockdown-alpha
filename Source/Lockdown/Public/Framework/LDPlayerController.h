@@ -323,6 +323,7 @@ private:
     bool bHasCameraPose=false;
     UPROPERTY() TObjectPtr<class ACameraActor> WaitingCamera;
     UPROPERTY() TObjectPtr<ACameraActor> DevFreeCamera;
+    TOptional<double> DevCameraGroundZ;
     uint32 DevCameraMatch = 0, DevCameraLife = 0;
     bool bDevMenuChordDown = false, bDevTeleportKeyDown = false, bDevMenuPending = false;
     uint64 DevTeleportRequest = 0;

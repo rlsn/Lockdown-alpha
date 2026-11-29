@@ -11,6 +11,7 @@
 #include "NavMesh/RecastNavMesh.h"
 #include "Character/LDCharacter.h"
 #include "Engine/World.h"
+#include "World/LDNativeGround.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace LDPathSteering
@@ -71,6 +72,26 @@ namespace LDPathSteering
         // reaching within 28 cm horizontally and 35 cm vertically so pure 2D plane-crossing never skips ramp ends.
         while (ShouldAdvanceCorner(Path,Index,Foot,bSlopedFloor))
         {
+            const FVector Next = Path[Index + 1] - Foot;
+            const auto* Capsule = Body.GetCapsuleComponent();
+            const double CornerDistanceSq = FVector::DistSquared2D(Foot, Path[Index]);
+            if (Move && Capsule && !bSlopedFloor && FMath::Abs(Next.Z) <= ElevationCornerDeltaZCm
+                && CornerDistanceSq > 1. && CornerDistanceSq <= FMath::Square(WaypointToleranceCm))
+            {
+                // A Recast corner is a clearance point for the centre of the capsule. Leaving it early can
+                // send the capsule straight into the prop even though both original path legs are clear.
+                const FVector Centre = Body.GetActorLocation();
+                const FVector Ahead = Next.GetSafeNormal2D()
+                    * FMath::Min(Next.Size2D(), Capsule->GetScaledCapsuleRadius() + WaypointToleranceCm);
+                const FCollisionQueryParams Query(SCENE_QUERY_STAT(LDSteeringCorner), false, &Body);
+                FHitResult Hit;
+                if (LDNativeGround::Sweep(*Body.GetWorld(), Hit, Centre, Centre + Ahead, Capsule->GetCollisionShape(), Query)
+                    && !Move->IsWalkable(Hit))
+                {
+                    const auto* Registry = Body.GetWorld()->GetSubsystem<ULDMapRegistry>();
+                    if (Registry && !Registry->IsTerrainFloor(Hit.GetComponent())) { break; }
+                }
+            }
             ++Index;
         }
         const FVector Delta=Path[Index]-Foot;
@@ -78,6 +99,67 @@ namespace LDPathSteering
         const double Scale=Index<Path.Num()-1?1.:
             FMath::Clamp(Delta.Size2D()/FMath::Max(1.,Body.GetCharacterMovement()->GetMaxSpeed()*.2),.08,1.);
         return Delta.GetSafeNormal2D()*Scale;
+    }
+
+    bool TryStaticDetour(TArray<FVector>& Path, int32& Index, const ACharacter& Body)
+    {
+        const UWorld* World = Body.GetWorld();
+        const auto* Registry = World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
+        const auto* Move = Body.GetCharacterMovement();
+        const auto* Capsule = Body.GetCapsuleComponent();
+        if (!Path.IsValidIndex(Index) || !Registry || !Move || !Capsule || !Move->IsMovingOnGround()) { return false; }
+
+        const FVector Foot = Body.GetNavAgentLocation();
+        const FVector ToWaypoint = Path[Index] - Foot;
+        const double Distance = ToWaypoint.Size2D();
+        const double Radius = Capsule->GetScaledCapsuleRadius();
+        if (Distance <= WaypointToleranceCm || FMath::Abs(ToWaypoint.Z) > Move->MaxStepHeight) { return false; }
+        const FVector Forward = ToWaypoint.GetSafeNormal2D();
+        const FVector Left(-Forward.Y, Forward.X, 0.);
+        const FVector Height(0., 0., Capsule->GetScaledCapsuleHalfHeight());
+        const FCollisionShape Shape = Capsule->GetCollisionShape();
+        FCollisionQueryParams Query = LDNativeGround::Query(*World);
+        Query.AddIgnoredActor(&Body);
+
+        FHitResult Blocker;
+        if (!LDNativeGround::Sweep(*World, Blocker, Foot + Height, Foot + Height + Forward * FMath::Min(Distance, Radius * 3.), Shape, Query)
+            || Move->IsWalkable(Blocker)) { return false; }
+
+        const double Advance = FMath::Min(Distance, Blocker.Distance + Radius * 4.);
+        const FVector Rejoin = Foot + Forward * Advance;
+        const auto Clear = [&](const FVector& Start, const FVector& End)
+        {
+            FHitResult Hit;
+            if (LDNativeGround::Sweep(*World, Hit, Start + Height, End + Height, Shape, Query)) { return false; }
+            const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(Start, End) / Radius));
+            for (int32 Step = 1; Step <= Steps; ++Step)
+            {
+                const FVector Location = FMath::Lerp(Start, End, double(Step) / Steps);
+                FVector Ground;
+                if (!Registry->ResolveWalkableGround(FVector2D(Location), Ground, nullptr, false)
+                    || FMath::Abs(Ground.Z - Foot.Z) > Move->MaxStepHeight) { return false; }
+            }
+            return true;
+        };
+
+        // Try short, swept paths on either side of the prop. The original route resumes beyond it.
+        for (const double Width : {1.5, 2.5, 3.5})
+        {
+            for (const double Side : {-1., 1.})
+            {
+                const FVector Offset = Left * (Side * Radius * Width);
+                const FVector Entry = Foot + Offset - Forward * (Radius * .25);
+                const FVector Exit = Rejoin + Offset;
+                if (Clear(Foot, Entry) && Clear(Entry, Exit) && Clear(Exit, Rejoin))
+                {
+                    const FVector Detour[] = {Foot, Entry, Exit, Rejoin};
+                    Path.Insert(Detour, UE_ARRAY_COUNT(Detour), Index);
+                    ++Index;
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     bool AtGoal(const ACharacter& Body, const FVector& Goal, double AcceptanceCm)

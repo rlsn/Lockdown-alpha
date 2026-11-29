@@ -1,4 +1,7 @@
 #include "Combat/LDGroundLanding.h"
+#include "Character/LDCharacter.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "World/LDSpawnPlacement.h"
 #include "Character/LDCharacterMovementComponent.h"
 #include "Core/LDGroundQueries.h"
 #include "Navigation/LDPathSteering.h"
@@ -70,6 +73,44 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
         Actor->SetActorLocation(Centre);
         return Part;
     };
+    const FName Surface(*Registry->GetGeometry()->Surfaces[0].Id);
+    {
+        FLDLegalGround Standing;
+        ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
+        if (!TestTrue(TEXT("The canopy fixture starts on legal ground"),
+            Registry->QueryGround(Registry->Revision(), Requested, Capsule, Surface, Standing, Failure, Error))) { return false; }
+        const FVector Roof = Standing.FootCm + FVector(0, 0, Capsule.GetCapsuleHalfHeight() * 2. + 10.);
+        auto* Canopy = SpawnBlock(Roof, FVector(55, 55, 4))->GetOwner();
+        ON_SCOPE_EXIT { Canopy->Destroy(); };
+        if (!TestTrue(TEXT("The canopy fixture binds"), Registry->Rebuild(Error))) { return false; }
+        FLDLegalGround UnderCanopy;
+        TestTrue(TEXT("A lamp arm in the raised support sweep does not prevent a legal standing capsule from moving"),
+            Registry->QueryGround(Registry->Revision(), Standing.FootCm, Capsule, Surface, UnderCanopy, Failure, Error));
+        Canopy->SetActorLocation(Roof - FVector(0, 0, 18));
+        TestFalse(TEXT("A lamp arm in the actual standing capsule still blocks that destination"),
+            Registry->QueryGround(Registry->Revision(), Standing.FootCm, Capsule, Surface, UnderCanopy, Failure, Error));
+    }
+    {
+        FLDLegalGround Start;
+        ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
+        if (!TestTrue(TEXT("The pole detour starts on legal ground"),
+            Registry->QueryGround(Registry->Revision(), Caster, Capsule, Surface, Start, Failure, Error))) { return false; }
+        // A prop added after the navigation bake can sit on a route the navmesh still considers open.
+        auto* Pole = SpawnBlock(FMath::Lerp(Caster, Requested, .35) + FVector(0, 0, 120), FVector(17, 17, 120))->GetOwner();
+        FActorSpawnParameters Spawn;
+        Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        auto* Body = World->SpawnActor<ALDCharacter>(LDSpawnPlacement::StandingOrigin(Start), FRotator::ZeroRotator, Spawn);
+        ON_SCOPE_EXIT { if (Body) { Body->Destroy(); } Pole->Destroy(); };
+        if (!TestNotNull(TEXT("Body for the pole detour"), Body)
+            || !TestTrue(TEXT("Body uses the approved capsule: ") + Error, Body->ConfigureDemoMovement(*Content, Error))) { return false; }
+        auto* Move = Body->GetCharacterMovement();
+        Move->SetMovementMode(MOVE_Walking);
+        TArray<FVector> Route{Caster, Requested};
+        int32 Index = 1;
+        TestTrue(TEXT("A narrow prop on the route produces a swept detour toward the original goal"),
+            LDPathSteering::TryStaticDetour(Route, Index, *Body) && Route.Num() > 2 && Route.Last() == Requested
+            && !LDPathSteering::Steering(Route, Index, *Body).IsNearlyZero());
+    }
     // A 4 m block standing on the aim: its top is standing room the body cannot walk to, its sides are walls.
     auto* Box = SpawnBlock(Requested + FVector(0, 0, 200), FVector(90, 90, 200));
     AActor* Block = Box->GetOwner();

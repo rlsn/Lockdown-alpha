@@ -841,6 +841,11 @@ void ULDNavigationComponent::TickComponent(float Delta, ELevelTick TickType, FAc
             bReplanned=true;
             ++Replans;
             LastProgress=Now;
+            if (LDPathSteering::TryStaticDetour(Points, PointIndex, *Body))
+            {
+                BestProgress=LDPathSteering::AlongPath(Points, Body->GetNavAgentLocation());
+                return;
+            }
             BestProgress=0;
             FVector Projected;
             ELDWorldQueryFailure Failure=ELDWorldQueryFailure::None;
@@ -1213,7 +1218,11 @@ void ULDNavigationComponent::TickHeldMove()
 }
 
 void ULDNavigationComponent::PanTo(const FVector& Point)
-{ CameraCentre=Point; bFollowCamera=false; bCameraInitialized=bCameraCentreKnown=true; }
+{
+    CameraCentre = FVector(Point.X, Point.Y, bCameraCentreKnown ? CameraCentre.Z : Point.Z);
+    bFollowCamera = false;
+    bCameraInitialized = bCameraCentreKnown = true;
+}
 void ULDNavigationComponent::PanCamera(const FVector2D& Axis, float Delta)
 {
     if (!Axis.IsNearlyZero())
@@ -1254,7 +1263,8 @@ void ULDNavigationComponent::UpdateLocalCamera(float Delta)
         }
         PanCamera(Axis.GetClampedToMaxSize(1),Delta);
     }
-    if (Body && (bFollowCamera || bRecenterHeld)) { CameraCentre=Body->PresentedLocation(); }
+    const bool bFollowingBody = Body && (bFollowCamera || bRecenterHeld);
+    if (bFollowingBody) { CameraCentre=Body->PresentedLocation(); }
     const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
     const auto* Geometry=Registry?Registry->GetGeometry():nullptr;
     FVector Min,Max;
@@ -1267,6 +1277,14 @@ void ULDNavigationComponent::UpdateLocalCamera(float Delta)
     }
     CameraCentre.X=FMath::Clamp(CameraCentre.X,Min.X,Max.X);
     CameraCentre.Y=FMath::Clamp(CameraCentre.Y,Min.Y,Max.Y);
+    FVector Ground;
+    if (!bFollowingBody && Registry->ResolveWalkableGround(FVector2D(CameraCentre), Ground, nullptr, false))
+    {
+        const auto* Capsule = (Body ? Body : GetDefault<ALDCharacter>())->GetCapsuleComponent();
+        const double TargetZ = Ground.Z + Capsule->GetScaledCapsuleHalfHeight()
+            + (UCharacterMovementComponent::MIN_FLOOR_DIST + UCharacterMovementComponent::MAX_FLOOR_DIST) * .5;
+        CameraCentre.Z = LDCamera::TrackGroundHeight(CameraCentre.Z, TargetZ, Delta);
+    }
     if (Body)
     {
         Body->CameraArm->SetWorldLocation(CameraCentre);
