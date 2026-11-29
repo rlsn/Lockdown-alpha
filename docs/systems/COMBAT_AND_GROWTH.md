@@ -59,7 +59,7 @@
 
 默认关闭的隔离实验（决定 M-12），参数在 [内容与数值 §3.2.2](../demo/CONTENT_AND_BALANCE.md#322-自动强化实验参数默认关闭) 单点维护。
 `EMPOWER.Enabled=1`，或房主进程带 `-LDEmpower` 时开启；`-LDEmpowerHost=Basic|Q|W|E|D` 让没选过宿主的参赛者都用这个宿主（评测用）。
-资源架构原型（决定 M-13，只在实验开启时生效，不进 `SourceData` 与内容哈希）：`-LDEmpowerSkillsPay` 让 Q/W/E 保留劲耗、恢复默认劲经济（下文“技能不耗劲”一条全部不生效），强化在自身劲耗之外另付价格；`-LDEmpowerThreshold=` 与 `-LDEmpowerCost=`（成对给出，劲点数）替换门槛与价格；`-LDEmpowerSkillHostCost=` 单独设 Q/W/E 宿主的价格（0 即只付自身劲耗）。开关进程内只读一次，启用时写一行 `LD_EMPOWER_PROTO`；值非法时写 `LD_EMPOWER_PROTO_INVALID`，不启用任何原型开关。
+资源架构原型（决定 M-13，只在实验开启时生效，不进 `SourceData` 与内容哈希）：`-LDEmpowerSkillsPay` 让 Q/W/E 保留劲耗、恢复默认劲经济（下文“技能不耗劲”一条全部不生效），强化在自身劲耗之外另付价格；`-LDEmpowerThreshold=` 与 `-LDEmpowerCost=`（成对给出，劲点数）替换门槛与价格；`-LDEmpowerSkillHostCost=` 单独设 Q/W/E 宿主的价格（0 即只付自身劲耗）；`-LDEmpowerBlockToPrice` 让防递归只挡下与本次强化价格等量的劲，其余照常回给施法者。开关进程内只读一次，启用时写一行 `LD_EMPOWER_PROTO`；值非法时写 `LD_EMPOWER_PROTO_INVALID`，不启用任何原型开关。
 关闭时以下规则全部不生效。纯规则在 `LDAutoEmpower`，身体与记录上的部分在 `LDCombatEmpowerDirector.cpp`。
 
 - **技能不耗劲**：开启时已学 Q/W/E 的劲耗记为 0，只受冷却限制；交战被动改用 `EMPOWER.CombatPerSec`（脑力加成照算）；一次释放最多 `EMPOWER.SkillHitTargets` 个目标给 `MOMENTUM.SkillHit`；持续伤害、区域、地面和结算引发的反应只给 `EMPOWER.DerivedReaction`；脑力关键石不再返还劲。

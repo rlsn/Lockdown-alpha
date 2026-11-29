@@ -43,8 +43,12 @@ int64 ALDCombatDirector::GrantMomentum(FLDBodyCombatState& Body, int64 AmountP2,
         { bBlocked=Track->bEmpowered && Track->Owner==Body.Victim.EntityId; }
         if (bBlocked)
         {
-            Body.EmpowerBlockedP2+=AmountP2;
-            return 0;
+            // M-13 prototype (-LDEmpowerBlockToPrice): E1 keeps only as much as the empowered action's price paid.
+            const int64 KeptP2=EmpowerProto.bBlockToPrice ? FMath::Min(AmountP2,Body.EmpowerBlockLeftP2) : AmountP2;
+            Body.EmpowerBlockedP2+=KeptP2;
+            if (EmpowerProto.bBlockToPrice) { Body.EmpowerBlockLeftP2-=KeptP2; }
+            AmountP2-=KeptP2;
+            if (AmountP2<=0) { return 0; }
         }
     }
     int64 Applied=0;

@@ -36,6 +36,7 @@ bool LDAutoEmpower::ParseProto(const TCHAR* CommandLine, FLDEmpowerProtoSettings
 {
     Out=FLDEmpowerProtoSettings();
     Out.bSkillsPay=FParse::Param(CommandLine,TEXT("LDEmpowerSkillsPay"));
+    Out.bBlockToPrice=FParse::Param(CommandLine,TEXT("LDEmpowerBlockToPrice"));
     // A momentum amount in [Min, 100] as P2; untouched when absent.
     const auto Amount=[CommandLine,&Error](const TCHAR* Key, double Min, int64& OutP2)
     {
@@ -80,8 +81,8 @@ const FLDEmpowerProtoSettings& LDAutoEmpower::ProtoSettings()
 
 FString LDAutoEmpower::DescribeProto(const FLDEmpowerProtoSettings& Proto)
 {
-    return FString::Printf(TEXT("skills_pay=%d threshold=%lld cost=%lld skill_host_cost=%lld"),Proto.bSkillsPay ? 1 : 0,
-        Proto.ThresholdP2,Proto.CostP2,Proto.SkillHostCostP2);
+    return FString::Printf(TEXT("skills_pay=%d threshold=%lld cost=%lld skill_host_cost=%lld block_to_price=%d"),Proto.bSkillsPay ? 1 : 0,
+        Proto.ThresholdP2,Proto.CostP2,Proto.SkillHostCostP2,Proto.bBlockToPrice ? 1 : 0);
 }
 
 void LDAutoEmpower::ApplyProto(const FLDEmpowerProtoSettings& Proto, FLDDemoEmpowerParameters& P)

@@ -539,6 +539,8 @@ struct FLDBodyCombatState
     int32 Empowerments=0;
     int64 EmpowerSpentP2=0;
     int64 EmpowerBlockedP2=0;
+    // -LDEmpowerBlockToPrice: how much more income E1 keeps from the chains of the last empowered action (its price).
+    int64 EmpowerBlockLeftP2=0;
     int64 EmpowerArmedMs=0;
     int64 EmpowerArmedSinceMs=-1;
     bool bEmpowerPunchPending=false;

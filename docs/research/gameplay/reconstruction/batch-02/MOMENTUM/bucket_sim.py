@@ -33,14 +33,21 @@ def bucket(content, build, arch, tau, secs):
     return g
 
 
+def low25(content, build, tau, secs=4.0, n=60):
+    return A.run(content, build, "C", tau, False, n=n, secs=secs)["low25_pct"]
+
+
 def main():
     content = json.loads(A.CONTENT.read_text(encoding="utf-8"))
     res = {"calib": {}, "buckets": {}}
-    print("== 校准：C 规则前 4 s 施放次数（原生技能循环样板 3.5–3.9 s 内 7.5–8 次，含普攻以外的全部技能释放）")
+    print("== 校准（τ 标定未定）：C 规则 4 s 交战的施放次数 / 劲 <25 的时间%")
+    print("   原生 S6 L3：技能循环 3.5–3.9 s 释放 7.5–8 次（可能含免费重放与分支额外释放）；劲 <25：技能循环 12.5%，元素与攻速 0%")
     for tau in TAUS:
-        res["calib"][str(tau)] = {b: casts_first4(content, b, "C", tau) for b in ("haste", "engine", "element", "bare")}
-        print(f"  τ{tau}", res["calib"][str(tau)])
-    for tau in (0.3, 1.0):
+        res["calib"][str(tau)] = {b: {"casts_4s": casts_first4(content, b, "C", tau), "low25_4s": low25(content, b, tau),
+                                      "low25_10s": low25(content, b, tau, 10.0, 40)}
+                                  for b in ("haste", "engine", "element", "fist", "bare")}
+        print(f"  τ{tau}", {b: (v["casts_4s"], v["low25_4s"], v["low25_10s"]) for b, v in res["calib"][str(tau)].items()})
+    for tau in (0.3, 1.0, 4.0):
         for L in LENGTHS:
             for arch in ARCHS:
                 for b in A.BUILDS:
