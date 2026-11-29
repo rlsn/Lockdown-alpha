@@ -196,39 +196,6 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
     }
     switch (Intent.Kind)
     {
-    case ELDOpponentBuildKind::ChooseActive:
-    {
-        const FLDActiveOfferView& Offer = Progression.ActiveOffer;
-        const FName Option(*Intent.Option);
-        if (!Progression.bHasActiveOffer || Offer.OfferId != Intent.OfferId || Offer.OfferRevision != Intent.OfferRevision)
-        {
-            return Fail(Error, TEXT("The chosen offer is no longer the current active offer."));
-        }
-        if (!Offer.Options.Contains(Option) || !FLDDefinitionWire::Encode(Option, Out.Option))
-        {
-            Out = FLDBuildCommand();
-            return Fail(Error, TEXT("The chosen active is not an option of the current offer."));
-        }
-        Out.Kind = ELDBuildCommandKind::ActiveChoice;
-        Out.OfferId = Intent.OfferId;
-        Out.OfferRevision = Intent.OfferRevision;
-        // Like a player's click: learn it now when the growth domain allows it, otherwise it is kept as a blueprint.
-        Out.bLearnIfPossible = true;
-        Out.Slot = FLDBuildCommand::AnySlot;
-        break;
-    }
-    case ELDOpponentBuildKind::SkipActive:
-    {
-        const FLDActiveOfferView& Offer = Progression.ActiveOffer;
-        if (!Progression.bHasActiveOffer || Offer.OfferId != Intent.OfferId || Offer.OfferRevision != Intent.OfferRevision)
-        {
-            return Fail(Error, TEXT("The skipped offer is no longer the current active offer."));
-        }
-        Out.Kind = ELDBuildCommandKind::SkipActiveOffer;
-        Out.OfferId = Intent.OfferId;
-        Out.OfferRevision = Intent.OfferRevision;
-        break;
-    }
     case ELDOpponentBuildKind::SetDelivery:
     {
         const FName Row(*Intent.Option);
@@ -238,20 +205,6 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
             return Fail(Error, TEXT("The delivery names no slot or crafted row."));
         }
         Out.Kind = ELDBuildCommandKind::SetDelivery;
-        Out.Slot = Intent.Slot;
-        break;
-    }
-    case ELDOpponentBuildKind::LearnBlueprint:
-    {
-        const FName Blueprint(*Intent.Blueprint);
-        if (Intent.Slot > 2 || !Progression.PendingBlueprints.Contains(Blueprint)
-            || Progression.Actives.ContainsByPredicate([&Intent](const FLDActiveSlotView& Active) { return Active.Slot == Intent.Slot; })
-            || !FLDDefinitionWire::Encode(Blueprint, Out.Blueprint))
-        {
-            Out = FLDBuildCommand();
-            return Fail(Error, TEXT("The blueprint is no longer pending or its slot is no longer empty."));
-        }
-        Out.Kind = ELDBuildCommandKind::LearnBlueprint;
         Out.Slot = Intent.Slot;
         break;
     }
@@ -340,31 +293,6 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
         Out.Kind = ELDBuildCommandKind::Respec;
         Out.PointCounts = Intent.PointCounts;
         break;
-    case ELDOpponentBuildKind::ReplaceActive:
-    {
-        const FName Blueprint(*Intent.Blueprint);
-        if (Intent.Slot > 2 || !Progression.PendingBlueprints.Contains(Blueprint)
-            || !Progression.Actives.ContainsByPredicate([&Intent](const FLDActiveSlotView& Active) { return Active.Slot == Intent.Slot; })
-            || !FLDDefinitionWire::Encode(Blueprint, Out.Blueprint))
-        {
-            Out = FLDBuildCommand();
-            return Fail(Error, TEXT("The blueprint is no longer pending or its slot no longer holds an active."));
-        }
-        Out.Kind = ELDBuildCommandKind::ReplaceActive;
-        Out.Slot = Intent.Slot;
-        break;
-    }
-    case ELDOpponentBuildKind::SellBlueprint:
-    {
-        const FName Blueprint(*Intent.Blueprint);
-        if (!Progression.PendingBlueprints.Contains(Blueprint) || !FLDDefinitionWire::Encode(Blueprint, Out.Blueprint))
-        {
-            Out = FLDBuildCommand();
-            return Fail(Error, TEXT("The blueprint is no longer pending."));
-        }
-        Out.Kind = ELDBuildCommandKind::SellBlueprint;
-        break;
-    }
     case ELDOpponentBuildKind::FinalMod:
     {
         const FName Option(*Intent.Option);

@@ -122,14 +122,13 @@ class VerdictTest(unittest.TestCase):
     def test_every_ai_must_have_played(self):
         value = played(1)
         value["contenders"][3]["curve"]["xp"] = [0] * len(value["contenders"][3]["curve"]["t_ms"])
-        value["contenders"][5]["choices"] = 0
         value["contenders"][5]["learns"] = []
         value["contenders"][5]["actives"] = []
         value["contenders"][5]["first_active_ms"] = -1
         result = verdict([value])
         self.assert_fails(result, "AI slot 2 (no XP gained)")
-        self.assert_fails(result, "AI slot 4 (no active choice, no active learned)")
-        # The idle human Host is not an AI: it never chooses, learns or gains XP and that is not a failure.
+        self.assert_fails(result, "AI slot 4 (no skill placed)")
+        # The idle human Host is not an AI: it never places a skill or gains XP and that is not a failure.
         self.assertEqual(played(1)["contenders"][0]["learns"], [])
 
     def test_a_malformed_match_file_fails_without_stopping_the_other_checks(self):

@@ -291,33 +291,20 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
         return Fail(Error, TEXT("The own progression view must be a valid publication of this match."));
     }
     Out.Actives.Reset();
-    Out.Blueprints.Reset();
     Out.StatPoints.Reset();
-    Out.Offer.Reset();
     Out.Cards.Reset();
     Out.CardOffer.Reset();
     Out.CardCapacity = Progression.CardCapacity;
     for (const FLDActiveSlotView& Active : Progression.Actives)
     {
         if (Active.Slot > 2 || Active.DefinitionId.IsNone()) { return Fail(Error, TEXT("An own active is outside the Q/W/E slots.")); }
-        Out.Actives.Add({CanonicalId(Active.DefinitionId), Active.Slot, Active.Branch});
+        Out.Actives.Add({CanonicalId(Active.DefinitionId), Active.Slot});
     }
-    for (const FName& Blueprint : Progression.PendingBlueprints) { Out.Blueprints.Add(CanonicalId(Blueprint)); }
     TArray<FLDStatPointsValue> Points;
     for (const FLDStatPointsView& Stat : Progression.StatPoints)
     {
         Out.StatPoints.Add({CanonicalId(Stat.StatId), Stat.Points});
         if (Stat.Points > 0) { Points.Emplace(CanonicalId(Stat.StatId), Stat.Points); }
-    }
-    if (Progression.bHasActiveOffer)
-    {
-        FLDOpponentOffer Offer;
-        Offer.OfferId = Progression.ActiveOffer.OfferId;
-        Offer.OfferRevision = Progression.ActiveOffer.OfferRevision;
-        Offer.Ordinal = Progression.ActiveOffer.OpportunityOrdinal;
-        for (const FName& Option : Progression.ActiveOffer.Options) { Offer.Options.Add(CanonicalId(Option)); }
-        if (Offer.Options.IsEmpty()) { return Fail(Error, TEXT("The own active offer has no option.")); }
-        Out.Offer = MoveTemp(Offer);
     }
     if (Progression.bFinalModPending)
     {
@@ -335,7 +322,6 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
         if (!Owned.IsInstalled()) { continue; }
         Card.TargetKind = Owned.Target.Kind;
         Card.TargetActive = Owned.Target.Active.IsNone() ? FString() : CanonicalId(Owned.Target.Active);
-        Card.Tier = Owned.Tier;
         Card.Element = Owned.Target.Element;
         FLDInstalledCardValue& Value = Installed.AddDefaulted_GetRef();
         Value.CardId = Owned.DefinitionId;
@@ -362,8 +348,6 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
     Out.BuildRevision = Progression.BuildRevision;
     Out.Level = Progression.Level;
     Out.UnspentPoints = Progression.UnspentPoints;
-    Out.OffersConsumed = Progression.ActiveOpportunitiesConsumed;
-    Out.QueuedOpportunities = Progression.QueuedActiveOpportunities;
     Out.Shop = Progression.Shop;
     Error.Reset();
     return true;

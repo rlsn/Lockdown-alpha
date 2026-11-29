@@ -56,9 +56,11 @@ const FLDOpponentActive* InSlot(const FLDOpponentSelf& Self, uint8 Slot)
     return Self.Actives.FindByPredicate([Slot](const FLDOpponentActive& Active) { return Active.Slot == Slot; });
 }
 
-bool IsBlueprint(const FLDOpponentSelf& Self, const FString& Id)
+// The production delivery for the lowest empty unlocked slot (LDOpponentPolicy::SelectDelivery, no change of a held one);
+// false once every unlocked slot holds a skill.
+bool EmptySlotDelivery(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, uint8& OutSlot, FString& OutRow)
 {
-    return Self.Blueprints.ContainsByPredicate([&Id](const FString& Blueprint) { return SameId(Blueprint, Id); });
+    return LDOpponentPolicy::SelectDelivery(Self, Catalog, true, false, OutSlot, OutRow);
 }
 
 ELDOpponentBuildKind IntentKind(ELDEvaluationStepKind Kind)
@@ -68,8 +70,7 @@ ELDOpponentBuildKind IntentKind(ELDEvaluationStepKind Kind)
     case ELDEvaluationStepKind::AllocatePoints: return ELDOpponentBuildKind::AllocatePoints;
     case ELDEvaluationStepKind::InstallCard: return ELDOpponentBuildKind::InstallCard;
     case ELDEvaluationStepKind::UninstallCard: return ELDOpponentBuildKind::UninstallCard;
-    case ELDEvaluationStepKind::LearnBlueprint: return ELDOpponentBuildKind::LearnBlueprint;
-    case ELDEvaluationStepKind::ReplaceActive: return ELDOpponentBuildKind::ReplaceActive;
+    case ELDEvaluationStepKind::SetDelivery: return ELDOpponentBuildKind::SetDelivery;
     case ELDEvaluationStepKind::Respec: return ELDOpponentBuildKind::Respec;
     default: return ELDOpponentBuildKind::None;
     }
@@ -82,8 +83,7 @@ ELDBuildCommandKind CommandKind(ELDEvaluationStepKind Kind)
     case ELDEvaluationStepKind::AllocatePoints: return ELDBuildCommandKind::AllocatePoints;
     case ELDEvaluationStepKind::InstallCard: return ELDBuildCommandKind::InstallCard;
     case ELDEvaluationStepKind::UninstallCard: return ELDBuildCommandKind::UninstallCard;
-    case ELDEvaluationStepKind::LearnBlueprint: return ELDBuildCommandKind::LearnBlueprint;
-    case ELDEvaluationStepKind::ReplaceActive: return ELDBuildCommandKind::ReplaceActive;
+    case ELDEvaluationStepKind::SetDelivery: return ELDBuildCommandKind::SetDelivery;
     case ELDEvaluationStepKind::Respec: return ELDBuildCommandKind::Respec;
     default: return ELDBuildCommandKind::None;
     }
@@ -102,7 +102,7 @@ FLDOpponentRetryKey StepKey(const FLDEvaluationBuildStep& Step, int32 Index)
 FString Describe(const FLDEvaluationBuildStep& Step, int32 Index)
 {
     FString Subject = !Step.Card.IsEmpty() ? Step.Card
-        : !Step.Blueprint.IsEmpty() ? FString::Printf(TEXT("%s %s"), *Step.Blueprint, SlotName(Step.Slot)) : FString();
+        : !Step.Delivery.IsEmpty() ? FString::Printf(TEXT("%s %s"), *Step.Delivery, SlotName(Step.Slot)) : FString();
     return FString::Printf(TEXT("build step %d (%s%s%s)"), Index + 1, LDEvaluationPolicy::StepName(Step.Kind),
         Subject.IsEmpty() ? TEXT("") : TEXT(" "), *Subject);
 }
@@ -159,11 +159,10 @@ EStepEffect Effect(const FLDEvaluationBuildStep& Step, const FLDOpponentSelf& Se
         }
         return EStepEffect::Committed;
     }
-    case ELDEvaluationStepKind::LearnBlueprint:
-    case ELDEvaluationStepKind::ReplaceActive:
+    case ELDEvaluationStepKind::SetDelivery:
     {
         const FLDOpponentActive* Active = InSlot(Self, Step.Slot);
-        return Active && SameId(Active->DefinitionId, Step.Blueprint) ? EStepEffect::Committed : EStepEffect::Pending;
+        return Active && SameId(Active->DefinitionId, Step.Delivery) ? EStepEffect::Committed : EStepEffect::Pending;
     }
     case ELDEvaluationStepKind::Respec:
         return Self.StatPoints.ContainsByPredicate([](const FLDOpponentStatPoints& Row) { return Row.Points != 0; })
@@ -201,22 +200,10 @@ FString Precondition(const FLDEvaluationBuildStep& Step, const FLDOpponentSelf& 
         }
         break;
     }
-    case ELDEvaluationStepKind::LearnBlueprint:
-    case ELDEvaluationStepKind::ReplaceActive:
-    {
+    case ELDEvaluationStepKind::SetDelivery:
         if (Step.Slot > 2) { return TEXT("the slot is not Q, W or E"); }
-        if (!IsBlueprint(Self, Step.Blueprint)) { return FString::Printf(TEXT("%s is not a pending blueprint"), *Step.Blueprint); }
-        const FLDOpponentActive* Active = InSlot(Self, Step.Slot);
-        if (Step.Kind == ELDEvaluationStepKind::LearnBlueprint && Active)
-        {
-            return FString::Printf(TEXT("slot %s holds %s"), SlotName(Step.Slot), *Active->DefinitionId);
-        }
-        if (Step.Kind == ELDEvaluationStepKind::ReplaceActive && !Active)
-        {
-            return FString::Printf(TEXT("slot %s is empty"), SlotName(Step.Slot));
-        }
+        if (Step.Delivery.IsEmpty()) { return TEXT("no delivery row named"); }
         break;
-    }
     case ELDEvaluationStepKind::Respec:
         if (!Self.StatPoints.ContainsByPredicate([](const FLDOpponentStatPoints& Row) { return Row.Points > 0; }))
         {
@@ -253,9 +240,8 @@ FLDOpponentBuildIntent StepIntent(const FLDEvaluationBuildStep& Step, const FLDO
     case ELDEvaluationStepKind::AllocatePoints:
         Out.PointCounts = Counts;
         break;
-    case ELDEvaluationStepKind::LearnBlueprint:
-    case ELDEvaluationStepKind::ReplaceActive:
-        Out.Blueprint = Step.Blueprint;
+    case ELDEvaluationStepKind::SetDelivery:
+        Out.Option = Step.Delivery;
         Out.Slot = Step.Slot;
         break;
     default:
@@ -302,6 +288,35 @@ EStepResult AdvanceBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoCon
         Out.Key = Key;
         return EStepResult::Send;
     }
+    // An empty unlocked slot takes the production delivery first; a planned SetDelivery step changes it later.
+    {
+        uint8 Slot = 0;
+        FString Row;
+        LDProgression::FBuildContext Context;
+        Context.Stage = Public.BuildStage();
+        Context.LifePhase = Self.Phase;
+        if (EmptySlotDelivery(Self, Catalog, Slot, Row))
+        {
+            if (Frame.bBuildChangeInFlight || LDProgression::CommandGate(ELDBuildCommandKind::SetDelivery, Context) != ELDGrowthReason::None)
+            {
+                return EStepResult::Wait;
+            }
+            FLDOpponentRetryKey Key;
+            Key.Category = ELDOpponentFailure::Build;
+            Key.Slot = uint8(ELDOpponentBuildKind::SetDelivery);
+            Key.POI = FName(*Row);
+            if (!Policy.Failures.CanAttempt(Key, LDOpponentPolicy::Fingerprint(ELDOpponentFailure::Build, Self), Public.NowMs))
+            {
+                return EStepResult::Wait;
+            }
+            Out = FLDOpponentBuildIntent();
+            Out.Kind = ELDOpponentBuildKind::SetDelivery;
+            Out.Slot = Slot;
+            Out.Option = Row;
+            Out.Key = Key;
+            return EStepResult::Send;
+        }
+    }
     while (State.StepsCommitted < Profile.Build.Num())
     {
         if (Frame.bBuildChangeInFlight) { return EStepResult::Wait; }
@@ -343,9 +358,9 @@ EStepResult AdvanceBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoCon
             const bool bPassed = bField || (Public.Phase == ELDMatchPhase::Rest && Public.Timeline.Stage == ELDMatchStage::Rest
                 && Public.Timeline.RestIndex > 0);
             if (bPassed) { return Fail(What + TEXT(": the opening rest ended before it was committed")); }
-            if (!bOpeningRest || Self.OffersConsumed < 1) { return EStepResult::Wait; }
+            if (!bOpeningRest) { return EStepResult::Wait; }
         }
-        else if (!bField || Self.Level < Profile.SupplyLevel || int32(Self.OffersConsumed) < Profile.Choices.Num())
+        else if (!bField || Self.Level < Profile.SupplyLevel)
         {
             return EStepResult::Wait;
         }
@@ -357,9 +372,8 @@ EStepResult AdvanceBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoCon
             : LDProgression::CommandGate(CommandKind(Step.Kind), Context);
         if (Gate != ELDGrowthReason::None)
         {
-            // Spec §4.4: the NPC services (replacements, respecs) never open on the field.
-            if (Context.Stage == LDProgression::EMatchStage::Live && (Gate == ELDGrowthReason::NotRestWindow
-                || Gate == ELDGrowthReason::ReplacementNotAllowed))
+            // Spec §4.4: the NPC services (respecs) never open on the field.
+            if (Context.Stage == LDProgression::EMatchStage::Live && Gate == ELDGrowthReason::NotRestWindow)
             {
                 return Fail(FString::Printf(TEXT("%s: %s on the field"), *What, LDGrowthWire::ReasonName(Gate)));
             }
@@ -465,47 +479,9 @@ const TCHAR* LDEvaluationPolicy::StepName(ELDEvaluationStepKind Kind)
     case ELDEvaluationStepKind::AllocatePoints: return TEXT("AllocatePoints");
     case ELDEvaluationStepKind::InstallCard: return TEXT("InstallCard");
     case ELDEvaluationStepKind::UninstallCard: return TEXT("UninstallCard");
-    case ELDEvaluationStepKind::LearnBlueprint: return TEXT("LearnBlueprint");
-    case ELDEvaluationStepKind::ReplaceActive: return TEXT("ReplaceActive");
+    case ELDEvaluationStepKind::SetDelivery: return TEXT("SetDelivery");
     case ELDEvaluationStepKind::Respec: return TEXT("Respec");
     default: return TEXT("Unknown");
-    }
-}
-
-bool LDEvaluationPolicy::Choose(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FLDEvaluationChoice& Rule,
-    FString& OutOption, FString& Error)
-{
-    OutOption.Reset();
-    if (!Self.Offer.IsSet() || Self.Offer->Options.IsEmpty())
-    {
-        Error = TEXT("No current offer.");
-        return false;
-    }
-    const TArray<FString>& Options = Self.Offer->Options;
-    switch (Rule.Rule)
-    {
-    case ELDEvaluationChoiceRule::AISelect:
-        return LDOpponentPolicy::SelectActive(Self, Catalog, OutOption, Error);
-    case ELDEvaluationChoiceRule::OptionIndex:
-        if (!Options.IsValidIndex(Rule.Index))
-        {
-            Error = FString::Printf(TEXT("the actual offer (%s) has no option %d"), *FString::Join(Options, TEXT(",")), Rule.Index);
-            return false;
-        }
-        OutOption = Options[Rule.Index];
-        return true;
-    case ELDEvaluationChoiceRule::Definition:
-        if (!Options.ContainsByPredicate([&Rule](const FString& Option) { return Option.Equals(Rule.DefinitionId, ESearchCase::CaseSensitive); }))
-        {
-            Error = FString::Printf(TEXT("planned active %s is not in the actual offer (%s)"), *Rule.DefinitionId,
-                *FString::Join(Options, TEXT(",")));
-            return false;
-        }
-        OutOption = Rule.DefinitionId;
-        return true;
-    default:
-        Error = TEXT("unknown choice rule");
-        return false;
     }
 }
 
@@ -544,36 +520,14 @@ FLDOpponentDecision LDEvaluationPolicy::Decide(const FLDOpponentDecisionFrame& F
     {
         return Finish(ELDOpponentMode::Stopped, ELDOpponentReason::Stopped);
     }
-    const int32 Planned = Profile.Choices.Num();
     const bool bBuildOpen = !bRest || Frame.Public.BuildStage() == LDProgression::EMatchStage::Rest;
-    if (bBuildOpen && Self.Offer.IsSet() && !Frame.bBuildChangeInFlight && int32(Self.Offer->Ordinal) <= Planned)
-    {
-        const int32 Ordinal = Self.Offer->Ordinal;
-        FLDOpponentRetryKey Key;
-        Key.Category = ELDOpponentFailure::Build;
-        Key.Slot = uint8(ELDOpponentBuildKind::ChooseActive);
-        Key.Target = Self.Offer->OfferId;
-        if (Ordinal >= 1 && Policy.Failures.CanAttempt(Key, LDOpponentPolicy::Fingerprint(ELDOpponentFailure::Build, Self), Frame.Public.NowMs))
-        {
-            FString Option;
-            FString Error;
-            if (!Choose(Self, Catalog, Profile.Choices[Ordinal - 1], Option, Error))
-            {
-                State.Phase = ELDEvaluationPhase::Failed;
-                State.Failure = FString::Printf(TEXT("ordinal %d: %s"), Ordinal, *Error);
-                return Finish(ELDOpponentMode::Stopped, ELDOpponentReason::Stopped);
-            }
-            Out.Build.Kind = ELDOpponentBuildKind::ChooseActive;
-            Out.Build.OfferId = Self.Offer->OfferId;
-            Out.Build.OfferRevision = Self.Offer->OfferRevision;
-            Out.Build.Option = Option;
-            Out.Build.Key = Key;
-        }
-    }
+    uint8 EmptySlot = 0;
+    FString EmptyRow;
+    const bool bSlotsFilled = !LDEvaluationPolicyDetail::EmptySlotDelivery(Self, Catalog, EmptySlot, EmptyRow);
     if (Out.Build.Kind == ELDOpponentBuildKind::None)
     {
-        // A planned build owns every build command but the active choices; only an unplanned profile takes the production
-        // follow-up rule, whatever kinds that rule decides.
+        // A planned build owns every build command but an empty slot's delivery; only an unplanned profile takes the
+        // production follow-up rule, whatever kinds that rule decides.
         if (Profile.Build.IsEmpty())
         {
             if (bBuildOpen) { LDOpponentPolicy::DecideFollowUpBuild(Frame, Catalog, Policy, Out.Build); }
@@ -592,13 +546,13 @@ FLDOpponentDecision LDEvaluationPolicy::Decide(const FLDOpponentDecisionFrame& F
         if (Step.Window == ELDEvaluationStepWindow::OpeningRest) { ++OpeningSteps; }
     }
     State.bOpeningReady = bRest && Frame.Public.Timeline.RestIndex == 0
-        && Frame.Public.Timeline.Step == ELDRestStep::Build && Self.OffersConsumed >= 1
+        && Frame.Public.Timeline.Step == ELDRestStep::Build && bSlotsFilled
         && !Frame.bBuildChangeInFlight && !bBuilds && State.StepsCommitted >= OpeningSteps
         && (!Profile.Build.IsEmpty() || (!Self.CardOffer.IsSet() && Self.UnspentPoints == 0));
-    // The body waits in a rest, while dead, and until every planned choice is consumed, every planned build step is
+    // The body waits in a rest, while dead, and until every unlocked slot holds a skill, every planned build step is
     // committed and the build steps an unplanned profile's production rule decides are settled.
     const bool bSettling = State.Phase == ELDEvaluationPhase::Waiting || State.Phase == ELDEvaluationPhase::Building;
-    if (int32(Self.OffersConsumed) < Planned || State.StepsCommitted < Profile.Build.Num()
+    if (!bSlotsFilled || State.StepsCommitted < Profile.Build.Num()
         || (bSettling && (bBuilds || Frame.bBuildChangeInFlight)))
     {
         State.Phase = ELDEvaluationPhase::Building;
