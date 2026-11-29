@@ -91,7 +91,7 @@
 
   自身范围与区域都按 `CollectAreaTargets` 排除施法者本人。卡面不能投送其中任一载荷的牌整张拒绝，不会只装上一部分。
 - **安装**（`LDProgression::CardTargetReason`、`ApplyInstallCard`）：构筑牌只能装在白板技能上，且该卡面必须能投送它的全部载荷（`LDSkillCraft::Fits`）；装上后技能劲耗超过 `MOMENTUM.Max` 的拒绝。两种情况都回 `InvalidTarget`，不会出现装上却不生效的牌。没有可装宿主的构筑牌不进牌候选（`HasValidSkillHost`）。构筑牌与其他已装牌共用同一份工坊容量。
-- **换装与冷却**：一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，Combat 按冷却族找回该槽的轨道并改绑到新行（`PlanTrackBindings` 的 `bRebind`），所以换卡面、装卸构筑牌都不改 `ReadyAtMs`；固定技能仍是一个定义一条轨道。前摇中换卡面时，释放时 `ResolveEntry` 得到的来源已不同，这次动作按来源失效处理被拒；已释放的弹道、落点和命中使用释放时的条款快照。
+- **换装与冷却**：一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，Combat 按冷却族找回该槽的轨道并改绑到新行（`PlanTrackBindings` 的 `bRebind`），所以换卡面、装卸构筑牌都不改 `ReadyAtMs`；固定技能仍是一个定义一条轨道。技能条款在起手和释放时各读一次，所以本人的技能前摇未结束时，凡是会改动这个技能的构筑变更（换它所在槽的卡面、在它上面装卸牌、替换或遗忘它）都回 `SkillWindingUp`（`ALDCombatDirector::BuildChangeTouchesWindup`，规则 `LDCombatSourceRules::TouchesSkill`），其余变更照常；已释放的弹道、落点和命中使用释放时的条款快照。
 
 ## 自动强化实验
 

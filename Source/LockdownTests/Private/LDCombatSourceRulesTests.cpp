@@ -123,6 +123,60 @@ bool FLDCombatSourceCraftedTracksTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// A skill's terms are read at cast start and at release: a build change that swaps the entry's active or changes the cards on
+// the winding skill touches it; changes elsewhere do not.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatSourceWindupGuardTest, "Lockdown.Rules.DemoCombatSources.WindupBuildGuard",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDCombatSourceWindupGuardTest::RunTest(const FString& Parameters)
+{
+    const FName QGround(TEXT("craft_q_ground")), QTargeted(TEXT("craft_q_targeted")), WGround(TEXT("craft_w_ground"));
+    FLDBuildProjectionInput Before;
+    for (const TPair<FName, ELDCombatEntry>& Row : {TPair<FName, ELDCombatEntry>(QGround, ELDCombatEntry::Q),
+        TPair<FName, ELDCombatEntry>(WGround, ELDCombatEntry::W)})
+    {
+        FLDLearnedActiveValue Skill;
+        Skill.AbilityId = Row.Key;
+        Skill.Entry = Row.Value;
+        Before.Actives.Add(Skill);
+    }
+    const auto Card = [](uint16 Serial, ELDCardTargetKind Kind, FName Active)
+    {
+        FLDInstalledCardValue Value;
+        Value.CardId = FName(TEXT("build_heavy"));
+        Value.Serial = Serial;
+        Value.TargetKind = Kind;
+        Value.Active = Active;
+        return Value;
+    };
+    Before.Cards.Add(Card(1, ELDCardTargetKind::Skill, QGround));
+    const auto Touches = [&Before, &QGround](const FLDBuildProjectionInput& After)
+    { return LDCombatSourceRules::TouchesSkill(Before, After, ELDCombatEntry::Q, QGround); };
+
+    FLDBuildProjectionInput Same = Before;
+    Same.Level = 4;
+    TestFalse(TEXT("A change that leaves Q's active and its cards alone does not touch Q"), Touches(Same));
+    FLDBuildProjectionInput OnW = Before;
+    OnW.Cards.Add(Card(2, ELDCardTargetKind::Skill, WGround));
+    OnW.Cards.Add(Card(3, ELDCardTargetKind::Body, NAME_None));
+    TestFalse(TEXT("Cards installed on W or the body do not touch Q"), Touches(OnW));
+    FLDBuildProjectionInput Installed = Before;
+    Installed.Cards.Add(Card(4, ELDCardTargetKind::Skill, QGround));
+    TestTrue(TEXT("Installing a card on the winding skill touches it"), Touches(Installed));
+    FLDBuildProjectionInput Uninstalled = Before;
+    Uninstalled.Cards.Reset();
+    TestTrue(TEXT("Uninstalling a card from the winding skill touches it"), Touches(Uninstalled));
+    FLDBuildProjectionInput Swapped = Before;
+    Swapped.Actives[0].AbilityId = QTargeted;
+    Swapped.Cards[0].Active = QTargeted;
+    TestTrue(TEXT("Changing the winding slot's delivery touches it"), Touches(Swapped));
+    FLDBuildProjectionInput Forgotten = Before;
+    Forgotten.Actives.RemoveAt(0);
+    Forgotten.Cards.Reset();
+    TestTrue(TEXT("Forgetting the winding skill touches it"), Touches(Forgotten));
+    return true;
+}
+
 // D19: the innate dash terms come from the approved character; the shared gate refuses a cooling, unaffordable or rooted
 // dash; build changes never plan or rebind the innate track.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatInnateDashTest, "Lockdown.Rules.DemoCombatSources.InnateDash",

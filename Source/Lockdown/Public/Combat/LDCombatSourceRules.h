@@ -106,6 +106,11 @@ namespace LDCombatSourceRules
     // is obstructed; None: the swing lands at any distance.
     LOCKDOWN_API ELDCombatReject BasicReleaseGate(const FLDBasicReleaseInput& Input);
 
+    // A build change touches the skill DefinitionId winding up in Entry when the entry's learned active changes or the cards on
+    // that skill differ: its terms, read at cast start and again at release, would change in between.
+    LOCKDOWN_API bool TouchesSkill(const FLDBuildProjectionInput& Before, const FLDBuildProjectionInput& After, ELDCombatEntry Entry,
+        FName DefinitionId);
+
     // COMBAT_AND_GROWTH sources and cooldowns: persistent cooldown binding for one complete post-change build. A learned definition keeps
     // its single track and end time, also when it is relearned. Pure; Apply installs it.
     LOCKDOWN_API bool PlanTrackBindings(const FLDCombatEntityRecord& Record, const FLDBuildProjectionInput& Input,

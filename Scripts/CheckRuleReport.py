@@ -246,6 +246,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoCombatStatus.Shield",
         "Lockdown.Rules.DemoCombatSources.CooldownTracks",
         "Lockdown.Rules.DemoCombatSources.CraftedSlotTracks",
+        "Lockdown.Rules.DemoCombatSources.WindupBuildGuard",
         "Lockdown.Rules.DemoCombatSources.InnateDash",
         "Lockdown.Rules.DemoCombatSources.SkillCharges",
         "Lockdown.Rules.DemoCombatSources.CommittedBasicRelease",
