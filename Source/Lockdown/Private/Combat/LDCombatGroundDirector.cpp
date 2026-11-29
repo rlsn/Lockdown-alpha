@@ -74,7 +74,7 @@ bool ALDCombatDirector::SpawnGround(ELDGroundStateKind Kind, const FLDElementApp
         if (const FLDBodyCombatState* Body=FindBody(GroundOwner.SourceBody); Body && !Body->bPendingDeath)
         {
             TArray<FLDPassiveEffectRef> Stalls;
-            if (!CollectPassiveEffects(Body->AttributeProjection,ELDDemoEffectOp::DoubleStall,Stalls,Error)) { return false; }
+            if (!HostedOn(Body->AttributeProjection,ELDDemoEffectOp::DoubleStall,GroundOwner.Source,Stalls,Error)) { return false; }
             Allowed+=Stalls.Num();
         }
         TArray<int32> Same;

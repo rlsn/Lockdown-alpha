@@ -1374,7 +1374,7 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoContentCardCatalogTest, "Lockdown.Rules.DemoContent.CardCatalog",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-// Spec §6: the approved catalog carries the card library (r2) in native ID order (200-351) with its form, type and vocabulary;
+// Spec §6: the approved catalog carries the card library (r2) in native ID order (200-370) with its form, type and vocabulary;
 // Y25 alone chooses an element; the card parameters (capacity, offers, rerolls, lock, vocabulary weight) and the chain guard
 // are read; FindCard resolves each.
 bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
@@ -1396,14 +1396,14 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
-    if (!TestEqual(TEXT("Twenty-two passive and fifty-three build cards"), Definitions.Cards.Num(), 75)) { return false; }
+    if (!TestEqual(TEXT("Twenty-four passive and seventy build cards"), Definitions.Cards.Num(), 94)) { return false; }
     int32 Forms[int32(ELDCardForm::Count)] = {};
     int32 Types[int32(ELDCardType::Count)] = {};
     uint16 Previous = 199;
     for (const FLDDemoCardDefinition& Row : Definitions.Cards)
     {
-        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-351"), *Row.Id),
-            Row.NativeId > Previous && Row.NativeId <= 351);
+        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-370"), *Row.Id),
+            Row.NativeId > Previous && Row.NativeId <= 370);
         Previous = Row.NativeId;
         ++Forms[int32(Row.Form)];
         ++Types[int32(Row.Type)];
@@ -1417,9 +1417,9 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("FindCard resolves %s to its own row: %s"), *Row.Id, *Error),
             Snapshot->FindCard(Row.Id, Found, Error) && Found == &Row);
     }
-    TestTrue(TEXT("Twenty-two passive (body) and fifty-three build cards; no skill, dash or medal card"),
+    TestTrue(TEXT("Twenty-four passive (body) and seventy build cards; no skill, dash or medal card"),
         Forms[int32(ELDCardForm::Skill)] == 0 && Forms[int32(ELDCardForm::Dash)] == 0
-        && Forms[int32(ELDCardForm::Body)] == 22 && Forms[int32(ELDCardForm::Medal)] == 0 && Forms[int32(ELDCardForm::Build)] == 53);
+        && Forms[int32(ELDCardForm::Body)] == 24 && Forms[int32(ELDCardForm::Medal)] == 0 && Forms[int32(ELDCardForm::Build)] == 70);
     TestTrue(TEXT("Every card type has cards"), Algo::AllOf(Types, [](int32 Count) { return Count > 0; }));
     const FLDDemoCardParameters& Cards = Definitions.Parameters.Cards;
     TestTrue(TEXT("Capacity 6 plus one per three levels, three-card offers, three free rerolls plus one per rest"),

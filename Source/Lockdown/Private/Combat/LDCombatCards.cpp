@@ -150,6 +150,14 @@ bool ALDCombatDirector::CardsOn(const FLDAttributeProjection& Projection, ELDDem
     return true;
 }
 
+bool ALDCombatDirector::HostedOn(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, const FLDCombatSourceRef& Exit,
+    TArray<FLDPassiveEffectRef>& Out, FString& Error) const
+{
+    if (!CollectPassiveEffects(Projection,Op,Out,Error)) { return false; }
+    Out.RemoveAll([&Exit](const FLDPassiveEffectRef& Ref) { return !Ref.ActsFor(Exit); });
+    return true;
+}
+
 bool ALDCombatDirector::SumCards(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, int64 FLDDemoEffectDefinition::* Field,
     int64& Out, FString& Error) const
 {
@@ -549,7 +557,7 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
     if (Hit.ReactionKind!=ELDCombatReaction::None)
     {
         TArray<FLDPassiveEffectRef> Louder;
-        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::ReactionFactor,Louder,Error)) { return false; }
+        if (!HostedOn(Source->AttributeProjection,ELDDemoEffectOp::ReactionFactor,Hit.Source,Louder,Error)) { return false; }
         for (const FLDPassiveEffectRef& Ref : Louder) { Out.Add({Ref.Key,Ref.Effect.RatioBp}); }
     }
     // Y22: every full interval its holder dealt no damage charges the next damage (damage over time neither takes nor resets it).
@@ -594,7 +602,7 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
     if (Hit.FlightDistanceCm>0. && !Hit.bRider)
     {
         TArray<FLDPassiveEffectRef> Flights;
-        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Flights,Error)) { return false; }
+        if (!HostedOn(Source->AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Hit.Source,Flights,Error)) { return false; }
         int64 FlightBp=0;
         for (const FLDPassiveEffectRef& Ref : Flights)
         {
@@ -1321,7 +1329,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                 if (!KeywordTerms(KwTerms,Error) || !ElementTerms(ElTerms,Error)) { return false; }
                 int32 MaxBurnCap=KwTerms.BurnMaxStacks;
                 TArray<FLDPassiveEffectRef> Caps;
-                if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::BurnCap,Caps,Error)) { return false; }
+                if (!HostedOn(Source->AttributeProjection,ELDDemoEffectOp::BurnCap,Hit.Source,Caps,Error)) { return false; }
                 for (const FLDPassiveEffectRef& CapRef : Caps) { MaxBurnCap+=FMath::Max(CapRef.Effect.Count-KwTerms.BurnMaxStacks,0); }
                 const bool bFullBurn=LDCombatKeywords::BurnActive(Target.Burn,NowMs) && Target.Burn.Layers.Num()>=MaxBurnCap;
                 const bool bRotten=Target.ElementMark.Kind==ELDCombatElement::Rot && Target.ElementMark.ExpiresAtMs>NowMs;
@@ -1561,7 +1569,7 @@ bool ALDCombatDirector::OnCardReaction(const FLDCombatReactionFact& Fact, int64 
     if (!Trigger || Trigger->bPendingDeath) { return true; }
     // Y04: the trigger gains momentum (each copy).
     TArray<FLDPassiveEffectRef> Refunds, Waves, Reloads;
-    if (!CollectPassiveEffects(Trigger->AttributeProjection,ELDDemoEffectOp::ReactionMomentum,Refunds,Error)
+    if (!HostedOn(Trigger->AttributeProjection,ELDDemoEffectOp::ReactionMomentum,Fact.TriggerSource,Refunds,Error)
         || !CollectPassiveEffects(Trigger->AttributeProjection,ELDDemoEffectOp::ReactionElement,Waves,Error)
         || !CardsOn(Trigger->AttributeProjection,ELDDemoEffectOp::ReactionHaste,Fact.TriggerSource,Reloads,Error))
     { return false; }
@@ -1650,9 +1658,29 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
         if (!RefreshCardGrowth(Entity,NowMs,Error)) { return false; }
     }
     // Y02: every skill cooldown refreshed and the bar filled (a living body only); a build card's takedown_reset refreshes
-    // only its host (below).
+    // only its host (below). An assist refreshes only the skills that took part (each once per AssistRefreshMs) and
+    // returns AssistMomentumP2.
     Resets.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.TargetKind!=ELDCardTargetKind::Body; });
-    if (!Resets.IsEmpty() && Body)
+    if (!Resets.IsEmpty() && Body && !bKill)
+    {
+        bool bRefreshed=false;
+        for (FLDCombatTrack& Track : Record->Tracks)
+        {
+            if (Track.Kind!=ELDCombatSourceKind::Learned || Track.ReadyAtMs<=NowMs) { continue; }
+            const bool bTookPart=Victim.SkillContributions.ContainsByPredicate([&](const FLDSkillContribution& Row)
+            { return Row.Contributor==Entity && Row.Skill==Track.DefinitionId && Row.AtMs<=NowMs && NowMs-Row.AtMs<=WindowMs; });
+            const int64* Again=Body->AssistRefreshedAt.Find(Track.DefinitionId);
+            if (!bTookPart || (Again && *Again>NowMs)) { continue; }
+            Track.ReadyAtMs=NowMs;
+            Body->AssistRefreshedAt.Add(Track.DefinitionId,NowMs+AssistRefreshMs);
+            bRefreshed=true;
+        }
+        GrantMomentum(*Body,AssistMomentumP2,ELDMomentumBook::Other);
+        MarkViewChanged(Entity);
+        LedgerCardTriggered(*Body,Resets[0].Key);
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ASSIST_RESET t=%lld holder=%s refreshed=%d"),NowMs,*LDLog::Id(Entity),int32(bRefreshed));
+    }
+    else if (!Resets.IsEmpty() && Body)
     {
         for (FLDCombatTrack& Track : Record->Tracks)
         {
@@ -2143,28 +2171,34 @@ bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombat
     TArray<FLDPassiveEffectRef> Casts;
     if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ComboCast,{ELDCombatSourceKind::Basic,NAME_None},Casts,Error)) { return false; }
     if (Casts.IsEmpty()) { return true; }
+    // The card names the Q/W/E skill it releases (its install target's active).
+    const FName Named=Casts[0].Active;
     const FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId);
-    const FLDLearnedActiveValue* Q=Record ? Record->Build.Actives.FindByPredicate([](const FLDLearnedActiveValue& Row)
-    { return Row.Entry==ELDCombatEntry::Q; }) : nullptr;
+    const FLDLearnedActiveValue* Learned=Record && !Named.IsNone() ? Record->Build.Actives.FindByPredicate([Named](const FLDLearnedActiveValue& Row)
+    { return Row.AbilityId==Named; }) : nullptr;
     const FLDDemoContentSnapshot* Content=Catalog();
     const FLDDemoAbilityDefinition* Ability=nullptr;
     FString LookupError;
     ALDCharacter* HolderActor=ActorOf(Body);
     ALDCharacter* TargetActor=nullptr;
     FindBody(Primary.Target,&TargetActor);
-    // Without a Q skill or a body to aim at, the third step casts nothing.
-    if (!Q || !Content || !Content->FindAbilityByName(Q->AbilityId,Ability,LookupError) || !Ability || !HolderActor || !TargetActor)
+    // Without the named skill or a body to aim at, the third step casts nothing.
+    if (!Learned || !Content || !Content->FindAbilityByName(Learned->AbilityId,Ability,LookupError) || !Ability || !HolderActor || !TargetActor)
     { return true; }
-    // A unit Q follows the basic's own target only: a flying basic that struck another body casts no unit Q.
+    // A unit skill follows the basic's own target only: a flying basic that struck another body casts no unit skill.
     if (Ability->Target.Mode==ELDDemoTargetMode::Unit && Primary.Target!=Basic.TargetBody) { return true; }
-    // A08: the Q skill releases at once toward the struck body at the card's share (copies add), costing nothing, issuing no
-    // cooldown and never repeated (a K06-style free release).
+    const FLDCombatSourceRef SkillSource{ELDCombatSourceKind::Learned,Learned->AbilityId};
+    FLDCombatActiveTerms Terms;
+    if (!ActiveOf(*Record,SkillSource,Ability,Terms)) { return true; }
+    // A08: the third step really releases the named skill toward the struck body: it pays its full momentum and health and
+    // starts its own cooldown (refused like any release when it cannot). The compiled windup beyond its delivery's own
+    // windup delays the release after the punch. It joins the punch's chain, so it never triggers this card again.
     FLDCombatAction Cast;
     Cast.Kind=ELDCombatActionKind::Ability;
     Cast.Key=Basic.Key;
     Cast.Token=Basic.Token;
-    Cast.Entry=ELDCombatEntry::Q;
-    Cast.Source={ELDCombatSourceKind::Learned,Q->AbilityId};
+    Cast.Entry=Learned->Entry;
+    Cast.Source=SkillSource;
     Cast.Target=Basic.Target;
     Cast.TargetBody=Primary.Target;
     const FVector HolderFoot=FootOf(*HolderActor), TargetFoot=FootOf(*TargetActor);
@@ -2177,19 +2211,15 @@ bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombat
     case ELDDemoTargetMode::GroundPoint: Cast.Target.Kind=ELDCombatTargetKind::Point; Cast.Target.Point=TargetFoot; break;
     default: Cast.Target.Kind=ELDCombatTargetKind::Direction; Cast.Target.Direction=Cast.Direction; break;
     }
-    Cast.StartedAtMs=NowMs;
-    Cast.ReleaseAtMs=NowMs;
-    Cast.SourceRevision=Record->SourceRevision;
-    Cast.bAutoRecast=true;
-    int64 ShareBp=0;
-    for (const FLDPassiveEffectRef& Ref : Casts) { ShareBp+=Ref.Effect.MultiplierBp; }
-    Cast.AutoRecastScaleBp=ShareBp;
-    Cast.bWholeEffectShare=true;
-    Cast.ChainId=CurrentChain;
+    const int64 DelayMs=FMath::Max<int64>(0,Terms.WindupMs-Ability->WindupMs);
     FLDCombatAutoRecast& Repeat=AutoRecasts.AddDefaulted_GetRef();
+    if (!LDMatchLifecycle::AddDurationMs(NowMs,DelayMs,Repeat.DueMs,Error)) { return false; }
+    Cast.StartedAtMs=NowMs;
+    Cast.ReleaseAtMs=Repeat.DueMs;
+    Cast.SourceRevision=Record->SourceRevision;
+    Cast.ChainId=CurrentChain;
     Repeat.Body={Body.Victim,Body.Identity};
     Repeat.Action=MoveTemp(Cast);
-    Repeat.DueMs=NowMs;
     Repeat.Card=Casts[0].Key;
     return true;
 }

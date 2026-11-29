@@ -66,7 +66,12 @@ namespace LDSkillCraftInvariantDetail
     // The row of Like's operation; a damage row is one per component (the adaptive one, or one per damage type).
     const FLDDemoEffectDefinition* FindLike(const FLDDemoAbilityValues& Values, const FLDDemoEffectDefinition& Like)
     {
-        if (Like.GetOp()!=ELDDemoEffectOp::Damage) { return Find(Values, Like.GetOp()); }
+        // A composed zone row is one per card layer (an authored row has no layer yet).
+        if (Like.GetOp()!=ELDDemoEffectOp::Damage)
+        {
+            return Values.Effects.FindByPredicate([&Like](const FLDDemoEffectDefinition& Effect)
+                { return Effect.GetOp() == Like.GetOp() && (Like.Layer == 0 || Effect.Layer == Like.Layer); });
+        }
         const bool bAdaptive = Like.AdaptiveRatioBp > 0;
         return Values.Effects.FindByPredicate([&Like, bAdaptive](const FLDDemoEffectDefinition& Effect)
         {
@@ -125,6 +130,14 @@ namespace LDSkillCraftInvariantDetail
     TArray<const FLDDemoCardDefinition*> Fitting(const FCatalogSet& Set, const FLDDemoAbilityDefinition& Blank)
     {
         return Set.Cards.FilterByPredicate([&Blank](const FLDDemoCardDefinition* Card) { return LDSkillCraft::Fits(Blank.Target.Mode, *Card); });
+    }
+
+    // A payment card rewrites the bound cost instead of adding to it (不打人 scales it down, 梭哈 pays the whole bar), so the
+    // cost sums and floors below leave it out.
+    bool RewritesCost(const FLDDemoCardDefinition& Card)
+    {
+        return Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+            { return Effect.GetOp() == ELDDemoEffectOp::NoDamage || Effect.GetOp() == ELDDemoEffectOp::AllIn; });
     }
 
     // No composed cost or time falls below the blank's, and none leaves the nonnegative int64 domain.
@@ -247,6 +260,7 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
         if (!TestNotNull(Blank->Id + TEXT(" has level-1 values"), Base)) { bGood = false; continue; }
         for (const FLDDemoCardDefinition* Card : Fitting(Set, *Blank))
         {
+            if (RewritesCost(*Card)) { continue; }
             const FCardSums Cost = CraftCosts(*Card);
             for (int64 N = 1; N <= 3; ++N)
             {
@@ -377,7 +391,8 @@ bool FLDSkillCraftInvariantCostFloorTest::RunTest(const FString& Parameters)
     {
         const FLDDemoAbilityValues* Base = Content->FindValues(*Blank, Level);
         if (!TestNotNull(Blank->Id + TEXT(" has top-level values"), Base)) { bGood = false; continue; }
-        const TArray<const FLDDemoCardDefinition*> Cards = Fitting(Set, *Blank);
+        const TArray<const FLDDemoCardDefinition*> Cards = Fitting(Set, *Blank).FilterByPredicate(
+            [](const FLDDemoCardDefinition* Card) { return !RewritesCost(*Card); });
         for (int32 I = 0; I < Cards.Num(); ++I)
         for (int32 J = I; J < Cards.Num(); ++J)
         {
@@ -412,6 +427,11 @@ bool FLDSkillCraftInvariantDomainsTest::RunTest(const FString& Parameters)
         if (!TestNotNull(Blank->Id + TEXT(" has top-level values"), Base)) { bGood = false; continue; }
         for (const FLDDemoCardDefinition* Card : Fitting(Set, *Blank))
         {
+            // A flight shape's copies multiply its factors, and the composer refuses a factor past its bounds; a payment card
+            // rewrites the bound cost.
+            if (RewritesCost(*Card) || Card->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+                { return Effect.GetOp() == ELDDemoEffectOp::Flight; }))
+            { continue; }
             const FString Label = FString::Printf(TEXT("%d x %s on %s at level %u"), Capacity, *Card->Id, *Blank->Id, uint32(Level));
             TArray<const FLDDemoCardDefinition*> Copies;
             Copies.Init(Card, Capacity);

@@ -110,7 +110,10 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         Centre.Z=Action.TargetPoint.Z;
         if (bLandingDelivery) { Centre=Action.TargetPoint; }
         else if (bSelf) { Centre=Behind; }
+        const int32 BagsBefore = Bags.Num();
         if (!PlaceBag(Body, Payload, *Bag, Centre, NowMs, Error)) { return false; }
+        // bag_reflect: the skill's bag turns enemy flights back.
+        if (Bags.Num() > BagsBefore && Op(Values, ELDDemoEffectOp::BagReflect)) { Bags.Last().bReflect = true; }
         bHandled=!bSelf;
         // A crafted skill may carry a trap beside its bag: both stand on the point.
         if (!Op(Values, ELDDemoEffectOp::ContactTrap)) { return true; }
@@ -158,7 +161,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             // One trap per owner (content §4; Y12 adds one per copy): a newer one ends the oldest, armed or fusing, without its
             // blast.
             TArray<FLDPassiveEffectRef> Stalls;
-            if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Stalls, Error)) { return false; }
+            if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Payload.Source, Stalls, Error)) { return false; }
             const int32 Allowed=1+Stalls.Num();
             TArray<int32> Owned;
             for (int32 Index=0; Index < GroundEffects.Num(); ++Index)
@@ -380,7 +383,7 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
         // D02: the hosted dash's first real contact cuts the holder's skills (once per action).
         if (!HasteOtherActives(*Body, Dash.Source, Dash.EffectId, NowMs, Error)) { return false; }
         const ELDVictimKind ContactKind=(Struck && Struck->bTrainingDummy) ? ELDVictimKind::CampMember : Contact.Target.Victim.Kind;
-        if (!OnDashContact(*Body, Dash, ContactKind, NowMs, Error)) { return false; }
+        if (!OnDashContact(*Body, Dash, ContactKind, NowMs, Error, Contact.Target.Victim.EntityId)) { return false; }
         UE_LOG(LogLDCombat,Log,TEXT("LD_DASH_CONTACT t=%lld src=%s target=%s effect=%s native=%d phase=%d"),
             NowMs,*LDLog::Id(Body->Victim.EntityId),*LDLog::Id(Contact.Target.Victim.EntityId),
             *LDLog::Id(Dash.EffectId),bNativeHit,Dash.bPhase);
@@ -407,15 +410,19 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
     return true;
 }
 
-bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error)
+bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error,
+    const FGuid& TargetEntity)
 {
     using namespace LDCombatSkillDetail;
     if (Dash.Body!=FLDCombatBodyRef{Body.Victim,Body.Identity})
     { Error=TEXT("Dash contact belongs to another body life."); return false; }
     // D01 (#330 §5.2.5): hitting an enemy contender resets 100% cooldown and refunds 100% paid momentum; hitting a monster or
     // summon cuts 50% of the dash cooldown and refunds no momentum (once per dash).
+    // One target refreshes the dash at most once per DashTargetRefreshMs.
+    if (const int64* Until=TargetEntity.IsValid() ? Body.DashRefreshedBy.Find(TargetEntity) : nullptr; Until && *Until>NowMs) { return true; }
     if (Dash.bReset && !Dash.bRefunded)
     {
+        if (TargetEntity.IsValid()) { Body.DashRefreshedBy.Add(TargetEntity,NowMs+DashTargetRefreshMs); }
         auto* Record=FindRecord(Body.Victim.EntityId);
         auto* Track=Record ? Record->Tracks.FindByPredicate([&Dash](const auto& Row)
         { return Row.Kind == Dash.Source.Kind && Row.DefinitionId == Dash.Source.DefinitionId; }) : nullptr;

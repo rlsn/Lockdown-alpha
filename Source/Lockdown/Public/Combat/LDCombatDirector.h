@@ -84,6 +84,8 @@ struct FLDCombatBranchState
 {
     // A build card's self_buff cut: hits from other bodies keep 1 - GuardBp of their share until GuardUntilMs.
     int64 GuardBp=0, GuardUntilMs=0;
+    // A build card's bound self vulnerability: hits from other bodies deal ExposedBp more until ExposedUntilMs.
+    int64 ExposedBp=0, ExposedUntilMs=0;
     // The burst terms of every standing empowered shield layer, keyed by the layer's effect: it bursts when it breaks (or
     // runs out) by its own terms; an entry ends with its layer.
     struct FShieldBranch
@@ -149,6 +151,9 @@ struct FLDPassiveEffectRef
 
     // Whether this card sits on Exit: a learned skill, the innate D, or the body, which carries the primary basic and, for its
     // dash operations, the innate D.
+    // A passive rule's copy acts for Exit: a body (passive) copy for every source of its holder, a build card's copy only
+    // for the skill it sits on (ALDCombatDirector::HostedOn).
+    bool ActsFor(const FLDCombatSourceRef& Exit) const { return TargetKind!=ELDCardTargetKind::Skill || Targets(Exit); }
     bool Targets(const FLDCombatSourceRef& Exit) const
     {
         switch (TargetKind)
@@ -354,6 +359,21 @@ struct FLDBodyCombatState
     // Crowd protection: the forced-displacement diminishing and steady window, and the rolling hard-control budget.
     FLDDisplacementChain Displacement;
     FLDHardControlBudget ControlBudget;
+    // reflect_stance: enemy flights reaching this body before ReflectUntilMs turn back as its own (ReflectFlight).
+    int64 ReflectUntilMs=0;
+    // displace_resist: until ResistUntilMs this body keeps ResistKeepBp of the forced displacement it takes.
+    int64 ResistKeepBp=10000, ResistUntilMs=0;
+    // control_guard / control_rebound: from GuardFromMs until GuardUntilMs this body keeps GuardKeepBp of the hard controls
+    // other bodies land on it (the next GuardLeft of them; every one while GuardLeft is negative). ReboundReadyAtMs: when
+    // control_rebound may arm again.
+    int64 GuardKeepBp=10000, GuardFromMs=0, GuardUntilMs=0, ReboundReadyAtMs=0;
+    int32 GuardLeft=0;
+    // lock_break: the locks other bodies started on this body before LockBrokenAtMs miss; no new lock until UnlockableUntilMs.
+    int64 LockBrokenAtMs=0, UnlockableUntilMs=0;
+    // The bodies whose contact refreshed this body's dash, until when they cannot again (DashTargetRefreshMs).
+    TMap<FGuid,int64> DashRefreshedBy;
+    // takedown_reset on an assist: when each skill may be refreshed by an assist again (AssistRefreshMs).
+    TMap<FName,int64> AssistRefreshedAt;
     // C-10 prototype (-LDProtoAgency only): the contender's agency meter of this life.
     FLDAgencyMeter Agency;
     // Disarm and Stun instances (LDCombatControl); each keeps its effect, source and half-open expiry.
@@ -466,6 +486,8 @@ struct FLDBodyCombatState
         FGuid SourceEntity;
         FGuid CreditOwner;
         FLDCombatSourceRef Source;
+        // A build card's bleed (cleansable, at most BleedMaxLayers on a body); otherwise keystone_thick_skin's own.
+        bool bBuildBleed=false;
     };
     TArray<FStaggerBleed> StaggerBleeds;
     // #345 cross-axis synergy card states.
@@ -584,6 +606,11 @@ struct FLDCombatHit
     int64 SourceADP2=0, SourceAPP2=0, SourceBonusADP2=0;
     // Coefficient of the source's max HP and that max HP snapshotted at release.
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
+    // slide_on: the struck body slides this much further along a push or pull after it.
+    double KnockbackSlideCm=0;
+    // bleed: the physical damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
+    int64 BleedBaseP2=0, BleedADRatioBp=0, BleedIntervalMs=0;
+    int32 BleedTicks=0;
     // hp_damage: shares of the struck body's own max HP and current HP (LDSkillCraft::PercentHealthP2), at most
     // TargetHPCapP2 on a body that is not a contender.
     int64 TargetMaxHPRatioBp=0, TargetHPRatioBp=0, TargetHPCapP2=0;
@@ -754,6 +781,8 @@ struct FLDCombatBag
     TWeakObjectPtr<AActor> Blocker;
     FGuid WallTo, WallKey;
     TWeakObjectPtr<AActor> WallBlocker;
+    // bag_reflect: an enemy flight that strikes this bag turns back as its owner's (ReflectFlight).
+    bool bReflect=false;
 };
 
 // #198 F: what a delayed ground blast is: a ground impact's landing or a trap's detonation.
@@ -834,6 +863,14 @@ struct FLDCombatProjectile
     // Auto-empower: an empowered flying punch pierces to the end of its flight; the bodies past the first take added damage
     // (no on-hit, no combo step, no lifesteal).
     bool bEmpowerPunch=false;
+    // projectile_return: at the end of its reach the flight turns back toward its caster once and strikes again in full.
+    bool bReturn=false, bReturned=false;
+    // wall_bounce: blocking geometry turns the flight WallBounces more times (mirrored on the wall).
+    int32 WallBounces=0;
+    // The times a reflector turned this flight (ReflectFlight, at most MaxFlightReflections).
+    int32 Reflections=0;
+    // The distance flown before the latest turn (a return, a wall bounce or a reflection): contacts count it as flown.
+    double PriorTravelCm=0;
 };
 
 // A ground zone (EFFECT zone): Count pulses from StartMs+DelayMs every IntervalMs, and (#198) a slow check and a burn check
@@ -875,6 +912,8 @@ struct FLDCombatZone
     // C17: moved once already (never again); CreatedSerial orders the owner's zones and traps by creation.
     bool bRelocated=false;
     uint64 CreatedSerial=0;
+    // zone_steady: its owner keeps SteadyKeepBp of the forced displacement it takes while inside.
+    int64 SteadyKeepBp=10000;
 };
 
 // A build card's chain_bounce: after the first hit, every IntervalMs the nearest not yet struck legal enemy within RadiusCm of the last
@@ -906,6 +945,18 @@ public:
     // A self release's bag stands this far behind its caster (opposite the aim).
     static constexpr double SelfBagBehindCm=150.;
     static constexpr int64 LockMissCooldownMs=1000;
+    // A reflected flight: at most this many reflections, each keeping ReflectKeepBp of the payload.
+    static constexpr int32 MaxFlightReflections=2;
+    static constexpr int64 ReflectKeepBp=7000;
+    // The product of a body's displacement resistances never keeps less than this share.
+    static constexpr int64 DisplacementKeepFloorBp=2500;
+    // An assist refreshes the skill that took part (once per AssistRefreshMs for one skill) and returns AssistMomentumP2; a
+    // kill refreshes every skill and fills the bar. One target refreshes a dash at most once per DashTargetRefreshMs.
+    static constexpr int64 AssistMomentumP2=3000;
+    static constexpr int64 AssistRefreshMs=6000;
+    static constexpr int64 DashTargetRefreshMs=4000;
+    // A body bleeds at most this many build card bleeds at once (the oldest gives way).
+    static constexpr int32 BleedMaxLayers=3;
     static constexpr int32 TechPendingHitsCap=16384;
     ALDCombatDirector();
     virtual void Tick(float Delta) override;
@@ -1295,6 +1346,13 @@ private:
     // a window settles only after every fact up to its boundary was committed (spec §13.3).
     bool ApplyPendingHits(int64 NowMs, FString& Error);
     bool AdvanceProjectiles(FString& Error);
+    // A reflector (its stance or its bag) turns Flight at At: the flight becomes Reflector's (kills, assists and recap), keeps
+    // ReflectKeepBp of its payload, can strike its first caster, pays its new owner no momentum and leaves no creation.
+    // False when the flight was already reflected MaxFlightReflections times.
+    bool ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs);
+    // The share of another body's forced displacement Body keeps now: its size (hulking_presence), its resistance window
+    // (displace_resist) and the zone_steady zones it stands in multiply, never below DisplacementKeepFloorBp.
+    int64 DisplacementKeepBp(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const;
     // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.
     bool LandProjectile(const FLDCombatProjectile& Flight, int64 NowMs, FString& Error);
     // True while LandProjectile places a flight's creations (StartSkillDelivery and ReleaseMechanics place them at the
@@ -1576,7 +1634,8 @@ private:
     bool BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Source) const;
     static int64 RawBagDamageP2(const FLDCombatHit& Hit);
     bool ResolveDashContacts(int64 NowMs, FString& Error);
-    bool OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error);
+    bool OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error,
+        const FGuid& TargetEntity=FGuid());
     TSet<FGuid> WaveAfterExemptedChains;
     bool StartSkillDelivery(FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action,
         FLDCombatHit& Payload, int64 NowMs, bool& bHandled, FString& Error);
@@ -1584,6 +1643,10 @@ private:
     // ---- Cards (LDCombatCards.cpp).
     // The installed card copies of Op that sit on Exit (FLDPassiveEffectRef::Targets).
     bool CardsOn(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, const FLDCombatSourceRef& Exit,
+        TArray<FLDPassiveEffectRef>& Out, FString& Error) const;
+    // The installed copies of Op that act for Exit: a passive (body) copy acts for every source of its holder, a build
+    // card's copy only for the skill it sits on.
+    bool HostedOn(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, const FLDCombatSourceRef& Exit,
         TArray<FLDPassiveEffectRef>& Out, FString& Error) const;
     // The summed numbers of the copies of Op the body holds (every copy, any target); 0 without one.
     bool SumCards(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, int64 FLDDemoEffectDefinition::* Field, int64& Out,

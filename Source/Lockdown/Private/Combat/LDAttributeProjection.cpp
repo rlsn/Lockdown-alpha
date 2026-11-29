@@ -1,5 +1,6 @@
 #include "Combat/LDAttributeProjection.h"
 
+#include "Combat/LDSkillCraft.h"
 #include "Development/LDDemoContentMath.h"
 #include "Development/LDSkillGrowth.h"
 
@@ -257,7 +258,10 @@ private:
             // A medal sits in the element slot of a skill or the body.
             const bool bPlace = bMedal ? Installed.TargetKind == ELDCardTargetKind::Skill || Installed.TargetKind == ELDCardTargetKind::Body
                 : Installed.TargetKind == Expected;
-            if (!bPlace || (Installed.TargetKind == ELDCardTargetKind::Skill) == Installed.Active.IsNone() || !bElement)
+            // A skill card, and a body card releasing one skill (combo_cast), name their learned skill.
+            const bool bNamesSkill = Installed.TargetKind == ELDCardTargetKind::Skill
+                || (Installed.TargetKind == ELDCardTargetKind::Body && LDSkillCraft::PicksSkill(*Definition));
+            if (!bPlace || bNamesSkill == Installed.Active.IsNone() || !bElement)
             {
                 return Refuse(EError::InputDomain, Field, Definition->Id + TEXT(" sits outside its form's target"));
             }

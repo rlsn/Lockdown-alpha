@@ -8,6 +8,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Algo/Count.h"
 #include "LDTestApprovedFixture.h"
 
 namespace LDSkillCraftTestDetail
@@ -595,7 +596,8 @@ bool FLDSkillCraftLibraryFitsTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// Every build_ card of the library: each fits exactly the deliveries its payloads can reach, and each binds a cost.
+// Every build_ card of the library: each fits exactly the deliveries its payloads can reach, and each binds a cost (梭哈 pays the
+// whole bar, 不打人 scales what the skill pays).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftLibraryCatalogTest, "Lockdown.Rules.SkillCraft.LibraryCatalog",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -628,7 +630,16 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_pump"), true, true, true, true}, {TEXT("build_arm_up"), true, true, true, true},
         {TEXT("build_wise_up"), true, true, true, true}, {TEXT("build_lucky"), true, true, true, true},
         {TEXT("build_nimble"), true, true, true, true}, {TEXT("build_brace"), true, true, true, true},
-        {TEXT("build_cannonball"), true, true, true, true}, {TEXT("build_refresh"), true, true, true, true}};
+        {TEXT("build_cannonball"), true, true, true, true}, {TEXT("build_refresh"), true, true, true, true},
+        {TEXT("build_long_soak"), true, true, true, true}, {TEXT("build_louder_blast"), true, true, true, true},
+        {TEXT("build_reaction_refund"), true, true, true, true}, {TEXT("build_bleed"), true, true, true, true},
+        {TEXT("build_soft_hard"), true, true, true, true}, {TEXT("build_skid"), true, true, true, true},
+        {TEXT("build_turf"), true, true, true, true}, {TEXT("build_stance"), true, true, true, true},
+        {TEXT("build_boomerang"), false, true, false, false}, {TEXT("build_bulldozer"), false, true, false, false},
+        {TEXT("build_bouncy"), false, true, false, false}, {TEXT("build_let_fly"), true, true, true, true},
+        {TEXT("build_deflector"), true, true, false, true}, {TEXT("build_double_stall"), true, true, true, true},
+        {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true},
+        {TEXT("build_no_hit"), true, true, true, true}};
     for (const FRow& Row : Rows)
     {
         const FString Id(Row.Id);
@@ -642,7 +653,8 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         TestTrue(Id + TEXT(" on the unit blank"), LDSkillCraft::Fits(EMode::Unit, *Card) == Row.bUnit);
         TestTrue(Id + TEXT(" on the self blank"), LDSkillCraft::Fits(EMode::Self, *Card) == Row.bSelf);
         TestTrue(Id + TEXT(" binds a cost"), Card->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
-            { return Effect.GetOp() == ELDDemoEffectOp::CraftCost || Effect.GetOp() == ELDDemoEffectOp::HpCost; }));
+            { return Effect.GetOp() == ELDDemoEffectOp::CraftCost || Effect.GetOp() == ELDDemoEffectOp::HpCost
+                || Effect.GetOp() == ELDDemoEffectOp::AllIn || Effect.GetOp() == ELDDemoEffectOp::NoDamage; }));
     }
     return true;
 }
@@ -1111,6 +1123,204 @@ bool FLDSkillCraftRequiresTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Two cards of a key are not"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Other}, Offending));
     TestEqual(TEXT("the newer one is named"), Offending, 1);
     TestFalse(TEXT("A card of its own key is one per skill"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Pay}, Offending));
+    return true;
+}
+
+// no_damage (a support card): the skill keeps its hits and their effects with every damage component zeroed, pays a share of
+// its momentum (install preview and release alike), cuts its cooldown, and a card requiring damage cannot share it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftSupportTest, "Lockdown.Rules.SkillCraft.Support",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftSupportTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    const ELDDemoTargetMode Ground = ELDDemoTargetMode::GroundPoint;
+    FLDDemoEffectDefinition Support = Row(ELDDemoEffectOp::NoDamage);
+    Support.RatioBp = 6000;
+    Support.AmountMs = 1500;
+    FLDDemoAbilityValues Values = Blank();
+    int64 WindupMs = 0;
+    FString Error;
+    if (!TestTrue(TEXT("Heavy and the support card compose: ") + Error, LDSkillCraft::AddCopy(Ground, Heavy(), Values, WindupMs, Error)
+        && LDSkillCraft::AddCopy(Ground, {Support}, Values, WindupMs, Error))) { return false; }
+    LDSkillCraft::ApplySupport(Values);
+    bool bZero = true;
+    for (const FLDDemoEffectDefinition& Effect : Values.Effects)
+    {
+        if (Effect.GetOp() == ELDDemoEffectOp::Damage)
+        { bZero &= Effect.BaseP2 == 0 && Effect.ADRatioBp == 0 && Effect.APRatioBp == 0 && Effect.AdaptiveRatioBp == 0; }
+    }
+    TestTrue(TEXT("Every damage component is zeroed"), bZero);
+    TestNotNull(TEXT("The knockback stays"), Find(Values, ELDDemoEffectOp::Knockback));
+    TestEqual(TEXT("Momentum x0.6"), Values.MomentumCostP2, int64(1800));
+    TestEqual(TEXT("Cooldown -1.5 s"), Values.CooldownMs, int64(4500));
+    FLDDemoCardDefinition SupportCard;
+    SupportCard.Form = ELDCardForm::Build;
+    SupportCard.Effects = {Support};
+    FLDDemoCardDefinition OnDamage;
+    OnDamage.Form = ELDCardForm::Build;
+    OnDamage.Effects = {Row(ELDDemoEffectOp::Wet)};
+    OnDamage.RequiresMask = uint16(1u << uint8(ELDSkillClause::Damage));
+    int64 CostP2 = 0;
+    TestTrue(TEXT("The install preview pays the same share"), LDSkillCraft::Castable(Blank(), {&SupportCard}, 10000, CostP2) && CostP2 == 1800);
+    int32 Offending = INDEX_NONE;
+    TestTrue(TEXT("A damage modifier fits a damaging skill"), LDSkillCraft::Legal(Ground, Blank(), {&OnDamage}, Offending));
+    TestFalse(TEXT("but not a support skill"), LDSkillCraft::Legal(Ground, Blank(), {&SupportCard, &OnDamage}, Offending));
+    TestEqual(TEXT("which names it"), Offending, 1);
+    return true;
+}
+
+// A passive rule on a build card (element_duration, burn_cap, reaction_factor, reaction_momentum, projectile_flight_amp,
+// double_stall) acts for its own skill only; the passive (body) copy acts for every source of its holder.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftHostedPassiveTest, "Lockdown.Rules.SkillCraft.HostedPassive",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftHostedPassiveTest::RunTest(const FString& Parameters)
+{
+    FLDPassiveEffectRef OnSkill, OnBody;
+    OnSkill.TargetKind = ELDCardTargetKind::Skill;
+    OnSkill.Active = FName(TEXT("craft_q_ground"));
+    OnBody.TargetKind = ELDCardTargetKind::Body;
+    const FLDCombatSourceRef Host{ELDCombatSourceKind::Learned, FName(TEXT("craft_q_ground"))};
+    const FLDCombatSourceRef Other{ELDCombatSourceKind::Learned, FName(TEXT("craft_w_ground"))};
+    const FLDCombatSourceRef Basic{ELDCombatSourceKind::Basic, NAME_None};
+    TestTrue(TEXT("A build card's rule acts for its skill"), OnSkill.ActsFor(Host));
+    TestFalse(TEXT("not for another skill"), OnSkill.ActsFor(Other));
+    TestFalse(TEXT("nor for the basic attack"), OnSkill.ActsFor(Basic));
+    TestTrue(TEXT("A passive copy acts for every source"), OnBody.ActsFor(Host) && OnBody.ActsFor(Other) && OnBody.ActsFor(Basic));
+    return true;
+}
+
+// Several ground layers in one release: each distinct zone card keeps its own zone row (radius, pulses, life, payload);
+// copies of one card merge into its layer (radius the largest, life added).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftGroundLayersTest, "Lockdown.Rules.SkillCraft.GroundLayers",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftGroundLayersTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    const auto ZoneCard = [](int64 RadiusCm, ELDDemoEffectOp Payload)
+    {
+        FLDDemoEffectDefinition Zone = Row(ELDDemoEffectOp::Zone);
+        Zone.RadiusCm = {RadiusCm, 1};
+        Zone.DurationMs = 3000;
+        Zone.IntervalMs = 500;
+        Zone.Count = 6;
+        return TArray<FLDDemoEffectDefinition>{Zone, Row(Payload)};
+    };
+    FLDDemoAbilityValues Values = Blank();
+    int64 WindupMs = 0;
+    FString Error;
+    const bool bComposed = LDSkillCraft::AddCopy(ELDDemoTargetMode::GroundPoint, ZoneCard(220, ELDDemoEffectOp::ZoneWet), Values, WindupMs, Error, 7)
+        && LDSkillCraft::AddCopy(ELDDemoTargetMode::GroundPoint, ZoneCard(180, ELDDemoEffectOp::ZoneWet), Values, WindupMs, Error, 7)
+        && LDSkillCraft::AddCopy(ELDDemoTargetMode::GroundPoint, ZoneCard(200, ELDDemoEffectOp::ZoneSlow), Values, WindupMs, Error, 9);
+    if (!TestTrue(TEXT("Two zone cards compose: ") + Error, bComposed)) { return false; }
+    const auto InLayer = [&Values](ELDDemoEffectOp Op, uint16 Layer)
+    {
+        return Values.Effects.FindByPredicate([Op, Layer](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op && Effect.Layer == Layer; });
+    };
+    const int32 Zones = Algo::CountIf(Values.Effects, [](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Zone; });
+    TestEqual(TEXT("One zone per distinct card"), Zones, 2);
+    const FLDDemoEffectDefinition* Puddle = InLayer(ELDDemoEffectOp::Zone, 7);
+    TestTrue(TEXT("Copies of one card merge: the largest radius, lives added"), Puddle && Puddle->RadiusCm.Numerator == 220
+        && Puddle->RadiusCm.Denominator == 1 && Puddle->DurationMs == 6000 && Puddle->Count == 12);
+    const FLDDemoEffectDefinition* Gravity = InLayer(ELDDemoEffectOp::Zone, 9);
+    TestTrue(TEXT("The other card keeps its own radius and life"), Gravity && Gravity->RadiusCm.Numerator == 200 && Gravity->DurationMs == 3000);
+    TestTrue(TEXT("Each payload stays in its own layer"), InLayer(ELDDemoEffectOp::ZoneWet, 7) && !InLayer(ELDDemoEffectOp::ZoneWet, 9)
+        && InLayer(ELDDemoEffectOp::ZoneSlow, 9) && !InLayer(ELDDemoEffectOp::ZoneSlow, 7));
+    return true;
+}
+
+// Flight shape, path and resistance terms: only a flight carries a shape, a return or wall bounces; a reflecting bag stands
+// where a bag does; copies multiply shape factors and steadying zones, add bounces and windows, keep the strongest resistance.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftFlightTermsTest, "Lockdown.Rules.SkillCraft.FlightTerms",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    const ELDDemoTargetMode Flight = ELDDemoTargetMode::DirectionProjectile;
+    for (const ELDDemoEffectOp Op : {ELDDemoEffectOp::Flight, ELDDemoEffectOp::ProjectileReturn, ELDDemoEffectOp::WallBounce})
+    {
+        TestTrue(TEXT("A flight term rides a flight"), LDSkillCraft::Delivers(Flight, Op));
+        TestFalse(TEXT("and nothing else"), LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, Op) || LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, Op));
+    }
+    TestFalse(TEXT("A reflecting bag never stands on a locked body"), LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::BagReflect));
+    TestTrue(TEXT("Resistance rides every face"), LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::DisplaceResist)
+        && LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::ZoneSteady));
+    FLDDemoEffectDefinition Dozer = Row(ELDDemoEffectOp::Flight);
+    Dozer.MultiplierBp = 3500;
+    Dozer.RatioBp = 22000;
+    FLDDemoEffectDefinition Express = Row(ELDDemoEffectOp::Flight);
+    Express.MultiplierBp = 16000;
+    Express.SecondaryRatioBp = 12500;
+    FLDDemoEffectDefinition Walls = Row(ELDDemoEffectOp::WallBounce);
+    Walls.Count = 2;
+    FLDDemoEffectDefinition Resist = Row(ELDDemoEffectOp::DisplaceResist);
+    Resist.RatioBp = 4000;
+    Resist.DurationMs = 3000;
+    FLDDemoEffectDefinition Steady = Row(ELDDemoEffectOp::ZoneSteady);
+    Steady.RatioBp = 5000;
+    FLDDemoAbilityValues Values;
+    int64 WindupMs = 0;
+    FString Error;
+    for (const FLDDemoEffectDefinition& Effect : {Dozer, Express, Walls, Walls, Resist, Resist, Steady, Steady})
+    {
+        if (!TestTrue(TEXT("The flight terms compose: ") + Error, LDSkillCraft::AddCopy(Flight, {Effect}, Values, WindupMs, Error))) { return false; }
+    }
+    const FLDDemoEffectDefinition* Shape = Find(Values, ELDDemoEffectOp::Flight);
+    TestTrue(TEXT("Shape factors multiply (x0.35 x1.6 speed, x2.2 radius, x1.25 reach)"), Shape && Shape->MultiplierBp == 5600
+        && Shape->RatioBp == 22000 && Shape->SecondaryRatioBp == 12500);
+    const FLDDemoEffectDefinition* Bounces = Find(Values, ELDDemoEffectOp::WallBounce);
+    TestTrue(TEXT("Wall bounces add"), Bounces && Bounces->Count == 4);
+    const FLDDemoEffectDefinition* Window = Find(Values, ELDDemoEffectOp::DisplaceResist);
+    TestTrue(TEXT("Resisting windows add, the share stays"), Window && Window->RatioBp == 4000 && Window->DurationMs == 6000);
+    const FLDDemoEffectDefinition* Zone = Find(Values, ELDDemoEffectOp::ZoneSteady);
+    TestTrue(TEXT("Steadying copies multiply"), Zone && Zone->RatioBp == 2500);
+    return true;
+}
+
+// Guard, all-in, slide and lock-break terms: copies keep the strongest guard and add its windows and counts, keep the
+// highest all-in cap and the longest unlockable window, and add slides.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftGuardTermsTest, "Lockdown.Rules.SkillCraft.GuardTerms",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftGuardTermsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    FLDDemoEffectDefinition Light = Row(ELDDemoEffectOp::ControlGuard);
+    Light.RatioBp = 6000;
+    Light.DurationMs = 2000;
+    Light.Count = 1;
+    FLDDemoEffectDefinition Hard = Row(ELDDemoEffectOp::ControlGuard);
+    Hard.RatioBp = 5000;
+    Hard.DurationMs = 1000;
+    Hard.Count = 2;
+    FLDDemoEffectDefinition Small = Row(ELDDemoEffectOp::AllIn);
+    Small.MultiplierBp = 15000;
+    FLDDemoEffectDefinition Big = Row(ELDDemoEffectOp::AllIn);
+    Big.MultiplierBp = 20000;
+    FLDDemoEffectDefinition Slide = Row(ELDDemoEffectOp::SlideOn);
+    Slide.DistanceCm = {150, 1};
+    FLDDemoEffectDefinition Short = Row(ELDDemoEffectOp::LockBreak);
+    Short.DurationMs = 500;
+    FLDDemoEffectDefinition Long = Row(ELDDemoEffectOp::LockBreak);
+    Long.DurationMs = 1500;
+    FLDDemoAbilityValues Values;
+    int64 WindupMs = 0;
+    FString Error;
+    for (const FLDDemoEffectDefinition& Effect : {Light, Hard, Small, Big, Slide, Slide, Short, Long})
+    {
+        if (!TestTrue(TEXT("The terms compose: ") + Error, LDSkillCraft::AddCopy(ELDDemoTargetMode::Self, {Effect}, Values, WindupMs, Error))) { return false; }
+    }
+    const FLDDemoEffectDefinition* Guard = Find(Values, ELDDemoEffectOp::ControlGuard);
+    TestTrue(TEXT("The strongest guard, windows and counts add"), Guard && Guard->RatioBp == 5000 && Guard->DurationMs == 3000 && Guard->Count == 3);
+    const FLDDemoEffectDefinition* AllIn = Find(Values, ELDDemoEffectOp::AllIn);
+    TestTrue(TEXT("The highest all-in cap"), AllIn && AllIn->MultiplierBp == 20000);
+    const FLDDemoEffectDefinition* Slides = Find(Values, ELDDemoEffectOp::SlideOn);
+    TestTrue(TEXT("Slides add"), Slides && Slides->DistanceCm.Numerator == 300 * Slides->DistanceCm.Denominator);
+    const FLDDemoEffectDefinition* Break = Find(Values, ELDDemoEffectOp::LockBreak);
+    TestTrue(TEXT("The longest unlockable window"), Break && Break->DurationMs == 1500);
     return true;
 }
 

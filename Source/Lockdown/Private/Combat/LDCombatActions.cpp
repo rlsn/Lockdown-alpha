@@ -1060,6 +1060,9 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
             Action.TargetPoint=Prop->NearestSide(Foot);
         }
         else if (!ResolveUnitTarget(Record,*Actor,Request.Target,Action.TargetBody,Action.TargetPoint,Reject)) { return Refuse(Reject); }
+        // lock_break: an unlockable body cannot be locked.
+        if (const FLDBodyCombatState* Locked=FindBody(Action.TargetBody); Locked && Locked->UnlockableUntilMs>Now)
+        { return Refuse(ELDCombatReject::TargetUnavailable); }
         double RangeCm=0;
         if (!CastRangeCm(*Body,*TargetDef,RangeCm,Error)) { return false; }
         if (FVector::Dist2D(Foot,Action.TargetPoint)>RangeCm) { return Refuse(ELDCombatReject::OutOfRange); }
@@ -1619,7 +1622,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         const bool bLockedBody=!bInnate && !bRecast && !Prop;
         const double ReachCm=bLockedBody ? RangeCm+LockSlackCm : RangeCm;
         bool bFault=false;
-        const bool bInReach=FVector::Dist2D(Foot,TargetFoot)<=ReachCm;
+        // lock_break: a lock started before its target broke it misses.
+        const FLDBodyCombatState* Locked=bLockedBody ? FindBody(UnitTarget) : nullptr;
+        const bool bBroken=Locked && Locked->LockBrokenAtMs>0 && Locked->LockBrokenAtMs>=Action.StartedAtMs;
+        const bool bInReach=!bBroken && FVector::Dist2D(Foot,TargetFoot)<=ReachCm;
         const bool bClear=bInReach && (Prop ? Prop->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault));
         if (bFault) { Error=TEXT("Ability release sight failed on a registered body."); return false; }
         if (!bInReach || !bClear)
@@ -1722,8 +1728,17 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // the next one (K16's wait restarts after it).
     TArray<FLDDamageFactor> ReleaseFactorsNow;
     if (!ReleaseFactors(Body,*Record,Source,Track,Now,ReleaseFactorsNow,Error)) { return false; }
-    // Every fallible step is done: pay once and register the effects.
-    const int64 PaidP2=Gate.MomentumCostP2;
+    // Every fallible step is done: pay once and register the effects. all_in pays the whole bar and grows the package by the
+    // paid share of the cost (at most its cap).
+    const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bShortfall ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
+    const int64 PaidP2=AllIn && Gate.MomentumCostP2>0 ? FMath::Max(Gate.MomentumCostP2,Body.Resources.MomentumP2) : Gate.MomentumCostP2;
+    if (AllIn && Gate.MomentumCostP2>0)
+    {
+        const int64 GrowBp=FMath::Min(AllIn->MultiplierBp,PaidP2<=MAX_int64/10000 ? PaidP2*10000/Gate.MomentumCostP2 : AllIn->MultiplierBp);
+        Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ALL_IN t=%lld src=%s active=%s paid=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
+            *Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),GrowBp);
+    }
     GrantMomentum(Body,-PaidP2,ELDMomentumBook::Spent);
     const int32 EmpowerSerial=bEmpowerAsked ? PayEmpower(Body,Action,bEmpowered,Now) : 0;
     if (bHealthCost)
@@ -1856,6 +1871,13 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 Bound.RatioBp=Effect.SecondaryRatioBp;
                 if (!LDMatchLifecycle::AddDurationMs(Now,Effect.SecondaryDurationMs,Bound.ExpiresAtMs,Error)) { return false; }
                 if (LDTactical::ApplySlow(Body.Slows,Bound,Now)) { ++Body.StateRevision; bTimedBonus=true; }
+            }
+            // The self vulnerability it binds: hits from other bodies deal more until it ends (ApplyHit).
+            if (!bInnate && !bRecast && Effect.MultiplierBp>0 && Effect.ExtraDurationMs>0)
+            {
+                Body.Branch.ExposedBp=Body.Branch.ExposedUntilMs>Now ? FMath::Max(Body.Branch.ExposedBp,Effect.MultiplierBp) : Effect.MultiplierBp;
+                Body.Branch.ExposedUntilMs=FMath::Max(Body.Branch.ExposedUntilMs,Now+Effect.ExtraDurationMs);
+                ++Body.StateRevision;
             }
             break;
         case ELDDemoEffectOp::Heal:
@@ -2039,6 +2061,45 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::ZoneWet:
         case ELDDemoEffectOp::GroundImpact:
         case ELDDemoEffectOp::ContactTrap:
+        // Folded into the composed terms (no_damage), the flight (DeliverReleasePayload), the bags (PlaceBag) and the zones
+        // (ReleaseMechanics).
+        case ELDDemoEffectOp::NoDamage:
+        case ELDDemoEffectOp::Bleed:
+        case ELDDemoEffectOp::AllIn:
+        case ELDDemoEffectOp::SlideOn:
+        case ELDDemoEffectOp::Flight:
+        case ELDDemoEffectOp::ProjectileReturn:
+        case ELDDemoEffectOp::WallBounce:
+        case ELDDemoEffectOp::BagReflect:
+        case ELDDemoEffectOp::ZoneSteady:
+            break;
+        case ELDDemoEffectOp::ReflectStance:
+            // The caster reflects enemy flights that reach it (AdvanceProjectiles) until the window ends, and breaks the
+            // locks held on it.
+            Body.ReflectUntilMs=FMath::Max(Body.ReflectUntilMs,Now+Effect.DurationMs);
+            Body.LockBrokenAtMs=Now;
+            ++Body.StateRevision;
+            break;
+        case ELDDemoEffectOp::LockBreak:
+            // The locks other bodies started on the caster miss at their release; no new lock until the window ends.
+            Body.LockBrokenAtMs=Now;
+            Body.UnlockableUntilMs=FMath::Max(Body.UnlockableUntilMs,Now+Effect.DurationMs);
+            ++Body.StateRevision;
+            break;
+        case ELDDemoEffectOp::ControlGuard:
+            // The caster keeps a share of the hard controls it takes in the window (CommitControl).
+            Body.GuardKeepBp=Effect.RatioBp;
+            Body.GuardFromMs=Now;
+            Body.GuardUntilMs=Now+Effect.DurationMs;
+            Body.GuardLeft=Effect.Count>0 ? Effect.Count : -1;
+            ++Body.StateRevision;
+            break;
+        case ELDDemoEffectOp::DisplaceResist:
+            // The caster keeps RatioBp of the forced displacement it takes (DisplacementKeepBp); a stronger resistance or a
+            // longer window wins.
+            Body.ResistKeepBp=Body.ResistUntilMs>Now ? FMath::Min(Body.ResistKeepBp,Effect.RatioBp) : Effect.RatioBp;
+            Body.ResistUntilMs=FMath::Max(Body.ResistUntilMs,Now+Effect.DurationMs);
+            ++Body.StateRevision;
             break;
         default:
             Error=FString::Printf(TEXT("Active effect opcode %u has no Combat handler."),Effect.Opcode);
@@ -2126,6 +2187,14 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     Template.ExtraDamage.StableSort([](const FLDDemoEffectDefinition& A, const FLDDemoEffectDefinition& B)
     { return A.DamageType==ELDDemoDamageType::Physical && B.DamageType!=ELDDemoDamageType::Physical; });
     Template.AdaptiveRatioBp=DamageEffect ? DamageEffect->AdaptiveRatioBp : 0;
+    if (const FLDDemoEffectDefinition* Slide=LDCA::FindEffect(Values,ELDDemoEffectOp::SlideOn)) { Template.KnockbackSlideCm=LDCA::ToDouble(Slide->DistanceCm); }
+    if (const FLDDemoEffectDefinition* Bleed=LDCA::FindEffect(Values,ELDDemoEffectOp::Bleed); Bleed && (Bleed->BaseP2>0 || Bleed->ADRatioBp>0))
+    {
+        Template.BleedBaseP2=Bleed->BaseP2;
+        Template.BleedADRatioBp=Bleed->ADRatioBp;
+        Template.BleedTicks=Bleed->Count;
+        Template.BleedIntervalMs=Bleed->IntervalMs;
+    }
     if (const FLDDemoEffectDefinition* DashEf=LDCA::FindEffect(Values,ELDDemoEffectOp::Dash))
     {
         Template.SourceDashDistanceCm=LDCA::ToDouble(DashEf->DistanceCm);
@@ -2237,6 +2306,15 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             Projectile.PierceRemaining=FMath::Max(Projectile.PierceRemaining,Pierce->Count);
             if (Projectile.PierceScaleBp<=0) { Projectile.PierceScaleBp=Pierce->MultiplierBp; }
         }
+        // A build card's flight shape (speed, radius, reach factors), its return and its wall bounces.
+        if (const FLDDemoEffectDefinition* Shape=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Flight))
+        {
+            Projectile.SpeedCmPerSec*=double(Shape->MultiplierBp)/10000.;
+            Projectile.RadiusCm*=double(Shape->RatioBp)/10000.;
+            Projectile.RangeCm*=double(Shape->SecondaryRatioBp)/10000.;
+        }
+        Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
+        if (const FLDDemoEffectDefinition* Walls=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::WallBounce)) { Projectile.WallBounces=Walls->Count; }
         Projectile.Payload=Template;
         // A crafted flight leaves its zone, bag or trap where it stops, and bounces from its first struck body.
         if (LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Zone) || LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Bag)
@@ -2284,8 +2362,9 @@ bool ALDCombatDirector::ApplyCleanses(FLDBodyCombatState& Body, const FLDDemoAbi
         else if (Effect.GetOp()==ELDDemoEffectOp::Cleanse)
         {
             // A build card's cleanse, inside the approved control set: freezes (roots), slows, attack slows and the damage over
-            // time on the caster (burn layers, a rot mark).
-            int32 Held=LDTactical::DispelRoots(Body.Roots)+Body.Burn.Layers.Num();
+            // time on the caster (burn layers, a rot mark, build card bleeds).
+            int32 Held=LDTactical::DispelRoots(Body.Roots)+Body.Burn.Layers.Num()
+                +Body.StaggerBleeds.RemoveAll([](const FLDBodyCombatState::FStaggerBleed& Row) { return Row.bBuildBleed; });
             Body.Burn.Layers.Reset();
             if (Body.ElementMark.Kind==ELDCombatElement::Rot) { Body.ElementMark=FLDCombatElementMark(); ++Held; }
             const int32 Slowed=LDTactical::DispelSlows(Body.Slows,NowMs)+LDTactical::DispelSlows(Body.AttackSlows,NowMs);

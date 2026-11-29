@@ -2303,7 +2303,7 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
     const double Plain = SharedPlainSum / PlainBaseSum;
     bGood &= TestTrue(FString::Printf(TEXT("Vocabulary-sharing cards are weighted 1.2x/1.8x over rarity weights (%d of %d; weighted %.2f, plain %.2f)"),
         Shared, Total, Weighted, Plain), Vocab != 0 && double(Shared) / Total > Plain);
-    // A build whose only skill is the targeted delivery never draws a build card that delivery cannot carry (a zone).
+    // A build whose only skill is the targeted delivery never draws a build card that delivery cannot carry (a bag).
     {
         // Q's default is the single-target delivery.
         FLDGrowthBuild SingleTarget = LDProgression::StartBuild(Content);
@@ -2312,7 +2312,7 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
         {
             TArray<FName> Filtered;
             LDProgression::DrawCardOffer(Content, SingleTarget, 3, Seed, Filtered);
-            bDrewAreaCard |= Filtered.Contains(FName(TEXT("build_ground_fire")));
+            bDrewAreaCard |= Filtered.Contains(FName(TEXT("build_wall")));
         }
         bGood &= TestFalse(TEXT("Build cards no learned skill can carry are zero-weighted out of level-up offers"), bDrewAreaCard);
     }
@@ -2495,8 +2495,10 @@ bool FLDDevBreakoutPresetsTest::RunTest(const FString& Parameters)
     // The card library's fully available builds (issue #402 §5), each a valid max-level build that Combat projects with every
     // card installed, and each an AI goal.
     const TArray<FLDBreakoutPreset>& All = LDBreakoutPresets::All();
-    bool bGood = TestEqual(TEXT("One sample"), All.Num(), 1)
-        && TestTrue(TEXT("The blood bull is the AI's goal"), FString(All[0].Id) == TEXT("breakout_blood_bull") && All[0].bAIGoal);
+    bool bGood = TestEqual(TEXT("Three samples"), All.Num(), 3)
+        && TestTrue(TEXT("The blood bull, the foreman and the boxer are AI goals"), FString(All[0].Id) == TEXT("breakout_blood_bull")
+            && FString(All[1].Id) == TEXT("breakout_foreman") && FString(All[2].Id) == TEXT("breakout_boxer")
+            && Algo::AllOf(All, [](const FLDBreakoutPreset& Preset) { return Preset.bAIGoal; }));
     TSet<FString> Ids;
     for (const FLDBreakoutPreset& Preset : All)
     {

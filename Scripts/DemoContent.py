@@ -88,7 +88,9 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            # Modular skill crafting: the generic passives that read the composed skill terms.
                            "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad",
                            # Modular skill crafting: a build card's own cooldown refund on hit and its stat scaling.
-                           "hit_refund", "stat_scale"))
+                           "hit_refund", "stat_scale", "no_damage", "flight", "projectile_return", "wall_bounce",
+                           "reflect_stance", "bag_reflect", "displace_resist", "zone_steady", "bleed",
+                           "control_guard", "control_rebound", "all_in", "slide_on", "lock_break"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash
 # (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
@@ -101,7 +103,7 @@ FORM_OPS = {
                        "knockback_impact", "skill_crit", "lifesteal_skills", "armor_to_hp", "overheal_shield",
                        "missing_hp_attack_speed", "haste_momentum", "lifesteal", "heal_growth", "kill_growth",
                        "control_growth", "idle_charge", "element_aura", "element_duration", "reaction_factor", "burn_cap",
-                       "double_stall", "ground_growth", "shield_burst_break", "speed_factor", "tally",
+                       "double_stall", "ground_growth", "shield_burst_break", "speed_factor", "tally", "control_rebound",
                        "breach", "combo_momentum", "basic_cooldown_cut", "combo_skill_hit", "combo_knockback", "combo_double",
                        "overcap_extra_hit", "basic_ap_rider", "focus_attack_speed", "basic_projectile", "combo_sweep",
                        "combo_cast", "hit_growth", "brain_speed", "spellblade_echo", "heavy_mallet",
@@ -121,7 +123,14 @@ BUILD_PAYLOAD_OPS = frozenset(("damage", "burn", "breach", "wet", "electrify", "
 BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_cost", "skill_lifesteal", "hit_haste_other",
                                 "setup_mark", "control_amp", "auto_recast", "skill_damage_factor", "shield_spend", "skill_growth",
                                 "recent_cast_amp", "reaction_haste", "fuel_the_fire", "delivery_amp", "effect_amp",
-                                "takedown_reset", "hit_refund", "stat_scale"))
+                                "takedown_reset", "hit_refund", "stat_scale", "no_damage",
+                                # Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
+                                "element_duration", "burn_cap", "reaction_factor", "reaction_momentum",
+                                "projectile_flight_amp", "double_stall",
+                                # Flight shape and paths, reflection, displacement resistance.
+                                "flight", "projectile_return", "wall_bounce", "reflect_stance", "bag_reflect",
+                                "displace_resist", "zone_steady", "bleed", "control_guard", "all_in", "slide_on",
+                                "lock_break"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
 # A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
 BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal", "swap"))
@@ -668,7 +677,7 @@ _CARD_MAGNITUDES = {
     "heal_growth": ("heal", "max_hp"), "idle_charge": ("ratio",), "element_aura": ("radius",), "reaction_factor": ("ratio",),
     "dash_ice": ("width", "duration"), "ground_growth": ("ratio", "interval"),
     "idle_ready_amp": ("ratio",), "thorns": ("ratio",), "skill_lifesteal": ("ratio",), "lifesteal": ("ratio",),
-    "basic_projectile": ("distance", "speed", "radius"), "combo_sweep": ("angle", "ratio"), "combo_cast": ("damage_ratio",),
+    "basic_projectile": ("distance", "speed", "radius"), "combo_sweep": ("angle", "ratio"),
     "speed_factor": ("ratio",), "control_amp": ("ratio",), "shield_spend": ("ratio",), "recent_cast_amp": ("ratio",),
     "dash_ram": ("ratio", "distance"), "tally": ("base",),
     "shield_burst_break": ("radius",),
@@ -813,6 +822,18 @@ def _validate_cards(data):
                         "a health share names a positive share and a positive cap against monsters")
             if effect["op"] == "stat_scale":
                 require(quantity(effect["ratio"]) > 0, "IneffectiveEffect", identity, "a stat scaling names a positive ratio")
+            if effect["op"] == "flight":
+                factors = [quantity(effect[key]) for key in ("speed_ratio", "radius_ratio", "range_ratio") if key in effect]
+                require(factors and all(0.1 <= factor <= 10 and factor != 1 for factor in factors), "NumericDomain", identity,
+                        "a flight shape changes a term by a factor between 0.1 and 10")
+            if effect["op"] == "all_in":
+                require(1 < quantity(effect["max_ratio"]) <= 10, "NumericDomain", identity, "an all-in grows its release up to a cap")
+            if effect["op"] in ("control_guard", "control_rebound"):
+                require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a control guard keeps part of the control")
+            if effect["op"] in ("displace_resist", "zone_steady"):
+                require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a displacement resistance keeps part of the push")
+            if effect["op"] == "no_damage":
+                require(0 < quantity(effect["cost_ratio"]) < 1, "NumericDomain", identity, "a support card lowers the cost it scales")
             if effect["op"] == "hit_refund":
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a hit refund returns part of the cooldown")
             if effect["op"] == "empower_basic":
@@ -890,8 +911,10 @@ def build_card_deliveries(card):
             modes &= acts
         elif op == "chain_bounce":
             modes &= {"Unit", "DirectionProjectile"}
-        elif op == "projectile_pierce":
+        elif op in ("projectile_pierce", "flight", "projectile_return", "wall_bounce"):
             modes &= {"DirectionProjectile"}
+        elif op == "bag_reflect":
+            modes &= {"GroundPoint", "Self", "DirectionProjectile"}
         elif op == "swap":
             modes &= {"Unit", "DirectionProjectile"}
         elif op == "delivery_amp" and effect["delivery"] != "any":

@@ -37,7 +37,11 @@ enum class ELDDemoCardId : uint16
     BuildBreach=327, BuildTonnage=328, BuildBulk=329, BuildIronHead=330, BuildRunHit=331, BuildHotHand=332,
     BuildQuickBrain=333, BuildRapidFire=334, BuildSwap=335, BuildSkewer=336, BuildContagion=337, BuildExpress=338,
     BuildRogueWorks=339, BuildBolt=340, BuildCurl=341, BuildShake=342, BuildPump=343, BuildArmUp=344, BuildWiseUp=345,
-    BuildLucky=346, BuildNimble=347, BuildBrace=348, BuildCannonball=349, BuildRefresh=350, CardOverdraw=351
+    BuildLucky=346, BuildNimble=347, BuildBrace=348, BuildCannonball=349, BuildRefresh=350, CardOverdraw=351,
+    BuildLongSoak=352, BuildLouderBlast=353, BuildReactionRefund=354, BuildBleed=355, BuildSoftHard=356, BuildSkid=357,
+    BuildTurf=358, BuildStance=359, BuildBoomerang=360, BuildBulldozer=361, BuildBouncy=362, BuildLetFly=363,
+    BuildDeflector=364, BuildDoubleStall=365, BuildHitBack=366, BuildAllIn=367, BuildNoHit=368, CardFistSkill=369,
+    CardToughSkin=370
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
@@ -81,5 +85,7 @@ enum class ELDDemoEffectOp : uint16
     IronHedgehog=273, ReactivePlating=274, Desperado=275, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
     CraftCost=279, Heal=280,
     DeliveryAmp=281, EffectAmp=282, BagBurst=283, CritHeal=284, ShortHpCost=285, ArmorToAd=286,
-    Swap=287, Cleanse=288, HpDamage=289, HitRefund=290, StatScale=291
+    Swap=287, Cleanse=288, HpDamage=289, HitRefund=290, StatScale=291, NoDamage=292,
+    Flight=293, ProjectileReturn=294, WallBounce=295, ReflectStance=296, BagReflect=297, DisplaceResist=298, ZoneSteady=299, Bleed=300,
+    ControlGuard=301, ControlRebound=302, AllIn=303, SlideOn=304, LockBreak=305
 };

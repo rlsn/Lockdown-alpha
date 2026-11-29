@@ -65,6 +65,16 @@ struct FLDBuildPrimitivesAccess
     {return D.ReleaseMonsterSkill(A,B,Action,Reject,Error);}
     static bool MonsterStep(ALDCombatDirector& D,int64 Now,FString& Error){return D.AdvanceMonsterStrikes(Now,Error);}
     static TArray<FLDCombatZone>& Zones(ALDCombatDirector& Driver) { return Driver.Zones; }
+    static bool Reflect(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FLDBodyCombatState& By, const FVector& At, int64 NowMs)
+    { return Driver.ReflectFlight(Flight, By, At, NowMs); }
+    static int64 DisplacementKeep(ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs)
+    { return Driver.DisplacementKeepBp(Body, Foot, NowMs); }
+    static bool Takedown(ALDCombatDirector& Driver, const FGuid& Entity, bool bKill, const FLDBodyCombatState& Victim, int64 WindowMs,
+        int64 NowMs, FString& Error)
+    { return Driver.OnCardTakedown(Entity, bKill, Victim, WindowMs, NowMs, Error); }
+    static bool DashContact(ALDCombatDirector& Driver, FLDBodyCombatState& Body, FLDCombatDashContact& Dash, const FGuid& Target,
+        int64 NowMs, FString& Error)
+    { return Driver.OnDashContact(Body, Dash, ELDVictimKind::Contender, NowMs, Error, Target); }
     static bool ApplyHit(ALDCombatDirector& Driver, const FLDCombatHit& Hit, FString& Error) { return Driver.ApplyHit(Hit, Error); }
     static bool AdvanceBurns(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBurns(NowMs, Error); }
     static bool LandBasic(ALDCombatDirector& Driver, ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatAction& Action,
@@ -135,6 +145,7 @@ struct FLDBuildPrimitivesAccess
         TArray<FLDDamageFactor>& Out) { Driver.GroundFactors(Source, Target, Out); }
     static TArray<FLDCombatReactionFact>& Reactions(ALDCombatDirector& Driver) { return Driver.ReactionFacts; }
     static bool RunAutoRecasts(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.RunAutoRecasts(NowMs, Error); }
+    static auto& AutoRecasts(ALDCombatDirector& Driver) { return Driver.AutoRecasts; }
     static void SeedCritRandom(ALDCombatDirector& Driver, int32 Seed) { Driver.CritRandom.Initialize(Seed); }
     static bool AdvanceElements(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceElements(NowMs, Error); }
     static bool GrantShield(ALDCombatDirector& Driver, FLDBodyCombatState& Body, int64 AmountP2, int64 NowMs, FString& Error)
@@ -2131,7 +2142,8 @@ bool FLDSkillRankRidersTest::RunTest(const FString& Parameters)
     FLDCombatHit Again = Payload;
     Again.HitId = FGuid::NewGuid();
     if (!Land(*this, F, Again)) { return false; }
-    TestEqual(TEXT("Another hit of the release grants the per-hit rider again, never the skill hit"), Body.Resources.MomentumP2, 2000 + Hit);
+    TestEqual(TEXT("Another hit of the release on the same body grants neither the rider (once per release and body) nor the skill hit"),
+        Body.Resources.MomentumP2, 1000 + Hit);
     return true;
 }
 
@@ -2296,13 +2308,10 @@ bool FLDCardRuleK09Test::RunTest(const FString& Parameters)
 {
     FLDCombatActiveTerms Plain, Terms;
     if (!ActiveTerms(*this, F, CardHost, Plain) || !HostTerms(*this, F, Holder, Terms)) { return false; }
-    TArray<FLDPassiveEffectRef> Factors;
-    FString Error;
-    FAccess::Collect(*F.Driver, F.Body(Holder).AttributeProjection, ELDDemoEffectOp::SkillDamageFactor, Factors, Error);
-    const int64 Cooldown = Plain.Values.CooldownMs * (10000 + 5000 * Copies) / 10000;
-    return TestTrue(TEXT("K09: cooldown +50% per copy and one x1.8 factor per copy under the card's key"),
-        FMath::Abs(Terms.Values.CooldownMs - Cooldown) <= 1 && Factors.Num() == Copies
-        && Algo::AllOf(Factors, [](const FLDPassiveEffectRef& Ref) { return Ref.Key == FName(TEXT("card_big_one")) && Ref.Effect.RatioBp == 8000; }));
+    // Copies add into one multiplier: x(1 + 0.6 n) on the cooldown; no damage factor (攒个大的 grows push, control, area, lifetime).
+    const int64 Cooldown = Plain.Values.CooldownMs * (10000 + 6000 * Copies) / 10000;
+    return TestTrue(FString::Printf(TEXT("K09 x%d: cooldown %lld -> %lld (want %lld)"), Copies, Plain.Values.CooldownMs,
+        Terms.Values.CooldownMs, Cooldown), FMath::Abs(Terms.Values.CooldownMs - Cooldown) <= 1);
 });
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK17Test, "Lockdown.Rules.Combat.Cards.K17",
@@ -2898,6 +2907,47 @@ bool FLDCardRuleA07Test::RunTest(const FString& Parameters)
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_wide_swing"), ELDDemoEffectOp::ComboSweep, ELDCardTargetKind::Body});
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA08Test, "Lockdown.Rules.Combat.Cards.A08",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleA08Test::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, int64(1) << 50);
+    F.Place(Holder, 0, 0);
+    F.Place(Target, 150, 0);
+    // Without a named skill the body card does not project; naming Q's skill installs it. Q is directional: a unit skill
+    // resolves its body through the holder's vision, which this fixture has none of.
+    const TCHAR* const Named = TEXT("craft_q_directional");
+    bool bGood = TestFalse(TEXT("A08 names the skill it releases"),
+        ProjectCards(*F.Catalog, 6, {{TEXT("card_fist_skill"), ELDCardTargetKind::Body}}).IsSuccess());
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_fist_skill"), ELDCardTargetKind::Body, FName(Named)}})) { return false; }
+    FLDBodyCombatState& Body = F.Body(Holder);
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    Record.Projection = Body.AttributeProjection;
+    Record.Build.Actives = {{FName(Named), ELDCombatEntry::Q}, {FName(CardHost), ELDCombatEntry::E}};
+    TrackOf(F, Holder, Named, 0);
+    FLDCombatActiveTerms Terms;
+    if (!ActiveTerms(*this, F, Named, Terms)) { return false; }
+    Body.Resources.MomentumP2 = Terms.Values.MomentumCostP2 + 1000;
+    F.Now(1000);
+    FLDCombatAction Swing = BasicAt(Target, 3);
+    Swing.ComboStep = 3;
+    FString Error;
+    if (!TestTrue(TEXT("The third step lands: ") + Error, FAccess::LandBasic(*F.Driver, F.Actor(Holder), Body, Swing, Error))) { return false; }
+    const auto& Queued = FAccess::AutoRecasts(*F.Driver);
+    bGood &= TestTrue(TEXT("A08 queues one real release of the named Q skill (not a free share)"), Queued.Num() == 1
+        && Queued[0].Action.Entry == ELDCombatEntry::Q && Queued[0].Action.Source.DefinitionId == FName(Named)
+        && !Queued[0].Action.bAutoRecast && Queued[0].DueMs == 1000);
+    if (!Drain(*this, F)) { return false; }
+    const int64 BeforeP2 = Body.Resources.MomentumP2;
+    if (!TestTrue(TEXT("The release runs: ") + Error, FAccess::RunAutoRecasts(*F.Driver, 1000, Error))) { return false; }
+    bGood &= TestEqual(TEXT("A08 pays the skill's full momentum"), BeforeP2 - Body.Resources.MomentumP2, Terms.Values.MomentumCostP2);
+    bGood &= TestTrue(TEXT("A08 starts the skill's own cooldown"), Record.Tracks.ContainsByPredicate([Named](const FLDCombatTrack& Row)
+    { return Row.DefinitionId == FName(Named) && Row.ReadyAtMs > 1000; }));
+    return bGood;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA13Test, "Lockdown.Rules.Combat.Cards.A13",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleA13Test::RunTest(const FString& Parameters)
@@ -2947,9 +2997,9 @@ bool FLDCardRuleK10Test::RunTest(const FString& Parameters)
             FLDCombatActiveTerms Plain, Terms;
             if (!ActiveTerms(*this, F, CardHost, Plain) || !HostTerms(*this, F, Holder, Terms)) { return false; }
             const auto Cm = [](const FLDDemoRational& V) { return V.Denominator > 0 ? double(V.Numerator) / double(V.Denominator) : 0.; };
-            // Copies add +50% each to the cast range of a unit host.
+            // Copies add +30% each to the cast range of a unit host.
             return TestTrue(FString::Printf(TEXT("K10 x%d: range %.1f -> %.1f"), Copies, Cm(Plain.Target.RangeCm), Cm(Terms.Target.RangeCm)),
-                FMath::IsNearlyEqual(Cm(Terms.Target.RangeCm), Cm(Plain.Target.RangeCm) * (1. + .5 * Copies), .01));
+                FMath::IsNearlyEqual(Cm(Terms.Target.RangeCm), Cm(Plain.Target.RangeCm) * (1. + .3 * Copies), .01));
         });
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD07Test, "Lockdown.Rules.Combat.Cards.D07",
@@ -3380,6 +3430,8 @@ bool FLDCombatAgencyPrototypeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A knockback in the guard still lands"),Commit(Victim,ELDControlKind::Knockback,12100,300));
     TestTrue(TEXT("as a roll that blocks nothing"),Body.Knockbacks.IsEmpty()
         && !F.Driver->IsActionBlocked(Body,ELDCombatControlAction::Basic));
+    // The rolling hard-control budget is its own rule; the first 2.5 s stun spent it, so clear it to check the guard alone.
+    Body.ControlBudget=FLDHardControlBudget();
     TestTrue(TEXT("After the guard a stun lands again"),Commit(Victim,ELDControlKind::Stun,12400,500));
     FAccess::AdvanceAgency(*F.Driver,12800);
     TestEqual(TEXT("No second trigger inside the cooldown"),Body.Agency.LastTriggerMs,int64(11400));
@@ -4267,6 +4319,179 @@ bool FLDCraftDamageComponentsTest::RunTest(const FString& Parameters)
     if (!F.Apply(Fresh(), Error)) { AddError(Error); return false; }
     TestEqual(TEXT("Another release stuns again"), F.Body(Victim).Stuns.Num(), 2);
     return true;
+}
+
+// One reflection mechanism (reflect_stance, bag_reflect): the flight becomes the reflector's (kills, assists, recap), keeps
+// 70% of its payload per reflection, may strike its first caster, takes no refund ledger, and turns at most twice.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatReflectFlightTest, "Lockdown.Rules.Combat.Flight.Reflect",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatReflectFlightTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Reflector = F.AddBody();
+    FLDCombatProjectile Flight;
+    Flight.SourceBody = Caster;
+    Flight.SourceEntity = Caster.Victim.EntityId;
+    Flight.CreditOwner = Caster.Victim.EntityId;
+    Flight.OriginCm = FVector::ZeroVector;
+    Flight.Direction = FVector(1, 0, 0);
+    Flight.TravelledCm = 300;
+    Flight.RangeCm = 800;
+    Flight.Struck.Add(FGuid::NewGuid());
+    Flight.Payload = FFixture::Hit(Caster, Reflector, 1000);
+    Flight.Payload.CastLedger = MakeShared<FLDCombatCastLedger>();
+    bool bGood = TestTrue(TEXT("A reflector turns the flight"),
+        FAccess::Reflect(*F.Driver, Flight, F.Body(Reflector), FVector(300, 0, 0), 1000));
+    bGood &= TestTrue(TEXT("It becomes the reflector's, kills and assists included"), Flight.SourceEntity == Reflector.Victim.EntityId
+        && Flight.Payload.SourceEntity == Reflector.Victim.EntityId && Flight.Payload.CreditOwner == Reflector.Victim.EntityId
+        && Flight.Payload.SourceBody == Reflector);
+    bGood &= TestTrue(TEXT("It keeps 70% of the payload, no ledger, may strike anyone again, and flies back"),
+        Flight.Payload.DeliveryScaleBp == 7000 && !Flight.Payload.CastLedger.IsValid() && Flight.Struck.IsEmpty()
+        && Flight.Direction.Equals(FVector(-1, 0, 0)) && Flight.TravelledCm == 0 && FMath::IsNearlyEqual(Flight.PriorTravelCm, 300.));
+    bGood &= TestFalse(TEXT("Its own reflector cannot turn it again"), FAccess::Reflect(*F.Driver, Flight, F.Body(Reflector), FVector::ZeroVector, 1000));
+    bGood &= TestTrue(TEXT("The first caster can reflect it back (70% again)"),
+        FAccess::Reflect(*F.Driver, Flight, F.Body(Caster), FVector::ZeroVector, 1000) && Flight.Payload.DeliveryScaleBp == 4900);
+    bGood &= TestFalse(TEXT("A flight turns at most twice"), FAccess::Reflect(*F.Driver, Flight, F.Body(Reflector), FVector::ZeroVector, 1000));
+    return bGood;
+}
+
+// Displacement resistance: size, a resisting window and the caster's own steadying zones multiply what another body's push
+// or pull keeps, never below a quarter (never immunity).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatDisplacementResistTest, "Lockdown.Rules.Combat.Control.DisplacementResist",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatDisplacementResistTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody();
+    FLDBodyCombatState& Body = F.Body(Holder);
+    const FVector Foot(0, 0, 0);
+    bool bGood = TestEqual(TEXT("No resistance keeps the whole push"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(10000));
+    Body.ResistKeepBp = 4000;
+    Body.ResistUntilMs = 4000;
+    bGood &= TestEqual(TEXT("A resisting window keeps its share"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(4000));
+    bGood &= TestEqual(TEXT("until it ends"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 4000), int64(10000));
+    FLDCombatZone& Zone = FAccess::Zones(*F.Driver).AddDefaulted_GetRef();
+    Zone.SourceEntity = Holder.Victim.EntityId;
+    Zone.CentreCm = FVector(100, 0, 0);
+    Zone.RadiusCm = 200;
+    Zone.StartMs = 0;
+    Zone.EndMs = 5000;
+    Zone.SteadyKeepBp = 5000;
+    bGood &= TestEqual(TEXT("Its own steadying zone halves it"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 4500), int64(5000));
+    bGood &= TestEqual(TEXT("not outside the zone"), FAccess::DisplacementKeep(*F.Driver, Body, FVector(500, 0, 0), 4500), int64(10000));
+    bGood &= TestEqual(TEXT("Together they never keep less than a quarter"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(2500));
+    FAccess::Zones(*F.Driver).Reset();
+    return bGood;
+}
+
+// control_guard: inside its window a guarded body keeps its share of another body's hard control, and a counted guard ends
+// with its last control.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatControlGuardTest, "Lockdown.Rules.Combat.Control.Guard",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatControlGuardTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Victim = F.AddBody();
+    FLDBodyCombatState& Body = F.Body(Victim);
+    Body.GuardKeepBp = 5000;
+    Body.GuardFromMs = 0;
+    Body.GuardUntilMs = 5000;
+    Body.GuardLeft = 1;
+    F.Now(1000);
+    FLDControlApplication App;
+    App.Kind = ELDControlKind::Stun;
+    App.EffectId = FGuid::NewGuid();
+    App.SourceEntity = App.CreditOwner = Caster.Victim.EntityId;
+    App.SourceBody = Caster;
+    App.DurationMs = 2000;
+    FString Error;
+    bool bApplied = false;
+    if (!TestTrue(TEXT("The stun commits: ") + Error, F.Driver->CommitControl(Body, App, 1000, bApplied, Error) && bApplied)) { return false; }
+    bool bGood = TestEqual(TEXT("The guard keeps half of it"), Body.Stuns.Last().ExpiresAtMs, int64(2000));
+    bGood &= TestTrue(TEXT("and its only count is spent"), Body.GuardLeft == 0 && Body.GuardUntilMs == 1000);
+    return bGood;
+}
+
+// takedown_reset: a kill refreshes every skill and fills the bar; an assist refreshes only the skills that took part (each at
+// most once per AssistRefreshMs) and returns AssistMomentumP2.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatAssistRefreshTest, "Lockdown.Rules.Combat.Cards.AssistRefresh",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatAssistRefreshTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), Fallen = F.AddBody();
+    if (!InstallCards(*this, F, Holder, 9, {{TEXT("card_takedown"), ELDCardTargetKind::Body}})) { return false; }
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    Record.Projection = Body.AttributeProjection;
+    const FName Took(TEXT("craft_q_targeted")), Idle(TEXT("craft_w_self"));
+    for (const FName Skill : {Took, Idle})
+    {
+        FLDCombatTrack& Track = Record.Tracks.AddDefaulted_GetRef();
+        Track.Kind = ELDCombatSourceKind::Learned;
+        Track.DefinitionId = Skill;
+        Track.ReadyAtMs = 20000;
+    }
+    const auto Ready = [&Record](FName Skill)
+    { return Record.Tracks.FindByPredicate([Skill](const FLDCombatTrack& Row) { return Row.DefinitionId == Skill; })->ReadyAtMs; };
+    Body.Resources.MomentumP2 = 0;
+    FLDBodyCombatState& Victim = F.Body(Fallen);
+    Victim.SkillContributions.Add({Holder.Victim.EntityId, Took, 9000});
+    FString Error;
+    if (!TestTrue(TEXT("An assist settles: ") + Error, FAccess::Takedown(*F.Driver, Holder.Victim.EntityId, false, Victim, 10000, 10000, Error)))
+    { return false; }
+    bool bGood = TestTrue(TEXT("An assist refreshes the skill that took part, not the others"), Ready(Took) == 10000 && Ready(Idle) == 20000);
+    bGood &= TestEqual(TEXT("and returns its momentum"), Body.Resources.MomentumP2, ALDCombatDirector::AssistMomentumP2);
+    Record.Tracks[0].ReadyAtMs = 20000;
+    FAccess::Takedown(*F.Driver, Holder.Victim.EntityId, false, Victim, 10000, 12000, Error);
+    bGood &= TestEqual(TEXT("The same skill waits AssistRefreshMs for the next assist"), Ready(Took), int64(20000));
+    FAccess::Takedown(*F.Driver, Holder.Victim.EntityId, true, Victim, 10000, 13000, Error);
+    bGood &= TestTrue(TEXT("A kill refreshes every skill"), Ready(Took) == 13000 && Ready(Idle) == 13000);
+    bGood &= TestTrue(TEXT("and fills the bar"), Body.Resources.MomentumP2 > 2 * ALDCombatDirector::AssistMomentumP2);
+    return bGood;
+}
+
+// A dash refreshed by a body's contact is not refreshed by the same body again within DashTargetRefreshMs; another body can.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatDashTargetRefreshTest, "Lockdown.Rules.Combat.Dash.TargetRefresh",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatDashTargetRefreshTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Dasher = F.AddBody();
+    const FGuid First = FGuid::NewGuid(), Second = FGuid::NewGuid();
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Dasher.Victim.EntityId);
+    FLDCombatTrack& Track = Record.Tracks.AddDefaulted_GetRef();
+    Track.Kind = ELDCombatSourceKind::Innate;
+    Track.DefinitionId = FName(TEXT("test_dash"));
+    Track.LastEffectId = FGuid::NewGuid();
+    const auto Contact = [&](const FGuid& Target, int64 AtMs)
+    {
+        Record.Tracks[0].ReadyAtMs = 20000;
+        FLDCombatDashContact Dash;
+        Dash.EffectId = Record.Tracks[0].LastEffectId;
+        Dash.Body = Dasher;
+        Dash.Source.Kind = ELDCombatSourceKind::Innate;
+        Dash.Source.DefinitionId = Record.Tracks[0].DefinitionId;
+        Dash.bReset = true;
+        FString Error;
+        if (!FAccess::DashContact(*F.Driver, F.Body(Dasher), Dash, Target, AtMs, Error)) { AddError(Error); }
+        return Record.Tracks[0].ReadyAtMs == AtMs;
+    };
+    bool bGood = TestTrue(TEXT("A body's contact refreshes the dash"), Contact(First, 1000));
+    bGood &= TestFalse(TEXT("not again inside the window"), Contact(First, 4999));
+    bGood &= TestTrue(TEXT("another body's can"), Contact(Second, 4999));
+    bGood &= TestTrue(TEXT("and the first again after it"), Contact(First, 5000));
+    return bGood;
 }
 
 #endif

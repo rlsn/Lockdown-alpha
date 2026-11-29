@@ -292,10 +292,19 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     // A push is blocked by bodies as well as static geometry (#198 F: C02 reads its first real block).
     // Spec §8.3: a body on an enemy's ice slides GROUND.IceDisplacementScale as far.
     double PushCm=Hit.KnockbackCm;
-    if (!Hit.bKnockbackPull)
+    // Displacement resistance (size, a resisting window, a steadying zone): another body's pushes and pulls travel the kept
+    // share, never below DisplacementKeepFloorBp.
+    // slide_on: the body slides on along the push after it (at the push's speed, kept like the push).
+    int64 PushMs=Hit.KnockbackMs;
+    if (Hit.KnockbackSlideCm>0 && Hit.KnockbackCm>0)
     {
-        const int64 KeepBp=HulkingKnockbackKeepBp(Body);
-        if (KeepBp>0 && KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
+        PushMs+=int64(double(Hit.KnockbackMs)*Hit.KnockbackSlideCm/Hit.KnockbackCm);
+        PushCm+=Hit.KnockbackSlideCm;
+    }
+    if (Hit.SourceEntity!=Body.Victim.EntityId)
+    {
+        const int64 KeepBp=DisplacementKeepBp(Body,FootOf(Target),NowMs);
+        if (KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
     }
     if (Body.bOnEnemyIce)
     {
@@ -303,12 +312,25 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         if (!GroundTerms(Ground,Error)) { return false; }
         PushCm*=double(Ground.IceDisplacementScaleBp)/10000.;
     }
-    if (!Movement->StartDemoDash(Direction,PushCm,double(Hit.KnockbackMs)/1000.,Error,true))
+    if (!Movement->StartDemoDash(Direction,PushCm,double(PushMs)/1000.,Error,true))
     { Error=TEXT("Knockback: ")+Error; return false; }
     if (!WatchKnockbackImpact(Target,Body,Hit,Direction,NowMs,Error)) { return false; }
     UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_KNOCKBACK victim=%s source=%s cm=%.0f ms=%lld pull=%d"),*Body.Victim.EntityId.ToString(),
         *Hit.SourceEntity.ToString(),Hit.KnockbackCm,Hit.KnockbackMs,Hit.bKnockbackPull ? 1 : 0);
     return true;
+}
+
+int64 ALDCombatDirector::DisplacementKeepBp(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const
+{
+    int64 KeepBp=FMath::Clamp<int64>(HulkingKnockbackKeepBp(Body),0,10000);
+    if (Body.ResistUntilMs>NowMs) { KeepBp=KeepBp*FMath::Clamp<int64>(Body.ResistKeepBp,0,10000)/10000; }
+    for (const FLDCombatZone& Zone : Zones)
+    {
+        if (Zone.SourceEntity==Body.Victim.EntityId && Zone.SteadyKeepBp<10000 && Zone.EndMs>NowMs && NowMs>=Zone.StartMs
+            && FVector::DistSquared2D(Foot,Zone.CentreCm)<=Zone.RadiusCm*Zone.RadiusCm)
+        { KeepBp=KeepBp*FMath::Max<int64>(Zone.SteadyKeepBp,0)/10000; }
+    }
+    return FMath::Max(KeepBp,DisplacementKeepFloorBp);
 }
 
 bool ALDCombatDirector::ExpireMechanics(FLDBodyCombatState& Body, int64 NowMs)
@@ -440,16 +462,24 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     if (!Mode) { Error=TEXT("Release mechanics require the current core."); return false; }
     const int64 Now=Mode->GetAuthorityNowMs();
     const FLDDemoAbilityValues& Values=Terms.Values;
-    const FLDDemoEffectDefinition* ZoneDef=FindOp(Values,ELDDemoEffectOp::Zone);
     // A flight's zone waits for its landing (LandProjectile).
-    if (ZoneDef && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !bLandingDelivery) { return true; }
-    if (ZoneDef)
+    if (FindOp(Values,ELDDemoEffectOp::Zone) && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !bLandingDelivery) { return true; }
+    // Every ground layer is its own zone on the one centre: the delivery's own and each distinct zone card's (its radius,
+    // pulses, life and payload; LDSkillCraft::AddCopy keeps them apart).
+    for (const FLDDemoEffectDefinition& LayerRow : Values.Effects)
     {
+        if (LayerRow.GetOp()!=ELDDemoEffectOp::Zone) { continue; }
+        const FLDDemoEffectDefinition* ZoneDef=&LayerRow;
+        const auto InLayer=[&Values,ZoneDef](ELDDemoEffectOp Op)
+        {
+            return Values.Effects.FindByPredicate([Op,ZoneDef](const FLDDemoEffectDefinition& Row)
+            { return Row.GetOp()==Op && Row.Layer==ZoneDef->Layer; });
+        };
         FLDCombatZone Zone;
         Zone.EffectId=EffectId;
         // Its own observed key: a crafted release may leave an impact or a trap under the same effect id.
         Zone.ObservedKey=FGuid::NewGuid();
-        Zone.CastLedger=MoveTemp(CastLedger);
+        Zone.CastLedger=CastLedger;
         Zone.SourceBody={Body.Victim,Body.Identity};
         Zone.SourceEntity=Body.Victim.EntityId;
         Zone.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
@@ -472,7 +502,7 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.SourceADP2=Body.AttributeProjection.Final.ADP2;
         Zone.SourceAPP2=Body.AttributeProjection.Final.APP2;
         // #198: every interval from the zone's start, each enemy inside is slowed for DurationMs.
-        if (const FLDDemoEffectDefinition* Slow=FindOp(Values,ELDDemoEffectOp::ZoneSlow))
+        if (const FLDDemoEffectDefinition* Slow=InLayer(ELDDemoEffectOp::ZoneSlow))
         {
             if (Slow->IntervalMs<=0 || Slow->DurationMs<=0 || Slow->RatioBp<=0)
             {
@@ -490,9 +520,9 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.ElementAPP2=FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0);
         // #147: burn layers on the enemies inside. #198 S08: a damaging zone's burn beats with its pulses and rides on them
         // (one element batch per pulse); a burn of another rhythm is no approved zone shape.
-        if (const FLDDemoEffectDefinition* Burn=FindOp(Values,ELDDemoEffectOp::ZoneBurn))
+        if (const FLDDemoEffectDefinition* Burn=InLayer(ELDDemoEffectOp::ZoneBurn))
         {
-            if (FindOp(Values,ELDDemoEffectOp::ZoneDamage))
+            if (InLayer(ELDDemoEffectOp::ZoneDamage))
             {
                 if (Burn->IntervalMs!=ZoneDef->IntervalMs || ZoneDef->DelayMs!=0
                     || int64(ZoneDef->Count)*ZoneDef->IntervalMs!=ZoneDef->DurationMs)
@@ -510,8 +540,8 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             }
         }
         // #198: wet on every pulse, and the owner's (and its current-match teammates') move speed inside.
-        Zone.bWet=FindOp(Values,ELDDemoEffectOp::ZoneWet)!=nullptr;
-        if (const FLDDemoEffectDefinition* Damage=FindOp(Values,ELDDemoEffectOp::ZoneDamage))
+        Zone.bWet=InLayer(ELDDemoEffectOp::ZoneWet)!=nullptr;
+        if (const FLDDemoEffectDefinition* Damage=InLayer(ELDDemoEffectOp::ZoneDamage))
         {
             Zone.bDamage=true;
             Zone.BaseP2=Damage->BaseP2;
@@ -519,6 +549,8 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             Zone.APRatioBp=Damage->APRatioBp;
             Zone.DamageType=Damage->DamageType;
         }
+        // zone_steady (any card of the skill): its owner resists displacement inside every zone of the release.
+        if (const FLDDemoEffectDefinition* Steady=FindOp(Values,ELDDemoEffectOp::ZoneSteady)) { Zone.SteadyKeepBp=Steady->RatioBp; }
         Zone.CreatedSerial=++NextAreaSerial;
         Zones.Add(MoveTemp(Zone));
     }

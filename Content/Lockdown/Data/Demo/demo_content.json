@@ -3104,7 +3104,7 @@
       "effects": [
         {
           "cooldown_ratio": {
-            "bp": 5000,
+            "bp": 6500,
             "unit": "ratio"
           },
           "cost_ratio": {
@@ -3675,6 +3675,11 @@
             "ms": 1200,
             "unit": "ms"
           }
+        },
+        {
+          "count": 3,
+          "op": "burn_cap",
+          "opcode": 232
         },
         {
           "op": "craft_cost",
@@ -5246,6 +5251,19 @@
           "opcode": 288
         },
         {
+          "count": 1,
+          "duration": {
+            "ms": 1500,
+            "unit": "ms"
+          },
+          "op": "control_guard",
+          "opcode": 301,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        },
+        {
           "momentum": {
             "p2": 800,
             "unit": "momentum"
@@ -5558,6 +5576,628 @@
         "momentum",
         "low_hp"
       ]
+    },
+    {
+      "effects": [
+        {
+          "multiplier": {
+            "bp": 20000,
+            "unit": "ratio"
+          },
+          "op": "element_duration",
+          "opcode": 230
+        },
+        {
+          "cooldown": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_long_soak",
+      "native_id": 352,
+      "requires": [
+        "element"
+      ],
+      "type": "element",
+      "vocab": [
+        "element"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "reaction_factor",
+          "opcode": 231,
+          "ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "op": "craft_cost",
+          "opcode": 279,
+          "windup": {
+            "ms": 100,
+            "unit": "ms"
+          }
+        }
+      ],
+      "form": "build",
+      "id": "build_louder_blast",
+      "native_id": 353,
+      "requires": [
+        "element"
+      ],
+      "type": "element",
+      "vocab": [
+        "reaction",
+        "element"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "momentum": {
+            "p2": 1000,
+            "unit": "momentum"
+          },
+          "op": "reaction_momentum",
+          "opcode": 217
+        },
+        {
+          "momentum": {
+            "p2": 800,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_reaction_refund",
+      "native_id": 354,
+      "requires": [
+        "element"
+      ],
+      "type": "trigger",
+      "vocab": [
+        "reaction",
+        "momentum"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "ad_ratio": {
+            "bp": 2000,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 2000,
+            "unit": "points"
+          },
+          "interval": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "bleed",
+          "opcode": 300,
+          "ticks": 4
+        },
+        {
+          "cooldown": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_bleed",
+      "native_id": 355,
+      "type": "modify",
+      "vocab": [
+        "skill_hit",
+        "damaged"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 0,
+            "unit": "points"
+          },
+          "damage_type": "Magical",
+          "max_hp_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "op": "damage",
+          "opcode": 1,
+          "resist_ratio": {
+            "bp": 4000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "ap_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 0,
+            "unit": "hp"
+          },
+          "duration": {
+            "ms": 3000,
+            "unit": "ms"
+          },
+          "op": "shield",
+          "opcode": 2,
+          "resist_ratio": {
+            "bp": 10000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "duration": {
+            "ms": 3000,
+            "unit": "ms"
+          },
+          "op": "control_guard",
+          "opcode": 301,
+          "ratio": {
+            "bp": 7000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_soft_hard",
+      "native_id": 356,
+      "type": "convert",
+      "vocab": [
+        "armor",
+        "shield",
+        "controlled"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 200,
+            "unit": "cm"
+          },
+          "op": "slide_on",
+          "opcode": 304
+        },
+        {
+          "cooldown": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_skid",
+      "native_id": 357,
+      "requires": [
+        "displace"
+      ],
+      "type": "modify",
+      "vocab": [
+        "knockback"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "zone_steady",
+          "opcode": 299,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 2000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_turf",
+      "native_id": 358,
+      "requires": [
+        "zone"
+      ],
+      "type": "modify",
+      "vocab": [
+        "ground",
+        "knockback"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "duration": {
+            "ms": 3000,
+            "unit": "ms"
+          },
+          "op": "displace_resist",
+          "opcode": 298,
+          "ratio": {
+            "bp": 4000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1500,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279,
+          "slow": {
+            "bp": 2500,
+            "unit": "ratio"
+          },
+          "slow_duration": {
+            "ms": 3000,
+            "unit": "ms"
+          }
+        }
+      ],
+      "form": "build",
+      "id": "build_stance",
+      "native_id": 359,
+      "type": "modify",
+      "vocab": [
+        "knockback",
+        "skill_cast"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "projectile_return",
+          "opcode": 294
+        },
+        {
+          "momentum": {
+            "p2": 1000,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "exclusive": "return",
+      "form": "build",
+      "id": "build_boomerang",
+      "native_id": 360,
+      "type": "modify",
+      "vocab": [
+        "range",
+        "skill_hit"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "flight",
+          "opcode": 293,
+          "radius_ratio": {
+            "bp": 22000,
+            "unit": "ratio"
+          },
+          "range_ratio": {
+            "bp": 8750,
+            "unit": "ratio"
+          },
+          "speed_ratio": {
+            "bp": 3500,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 2000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_bulldozer",
+      "native_id": 361,
+      "type": "modify",
+      "vocab": [
+        "area",
+        "range"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "count": 2,
+          "op": "wall_bounce",
+          "opcode": 295
+        },
+        {
+          "momentum": {
+            "p2": 600,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_bouncy",
+      "native_id": 362,
+      "type": "modify",
+      "vocab": [
+        "range",
+        "wall_impact"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "distance": {
+            "denominator": 1,
+            "numerator": 100,
+            "unit": "cm"
+          },
+          "max_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          },
+          "op": "projectile_flight_amp",
+          "opcode": 266,
+          "ratio": {
+            "bp": 600,
+            "unit": "ratio"
+          }
+        },
+        {
+          "momentum": {
+            "p2": 600,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_let_fly",
+      "native_id": 363,
+      "type": "modify",
+      "vocab": [
+        "range",
+        "skill_hit"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "count": 1,
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "hp_base": {
+            "p2": 12000,
+            "unit": "hp"
+          },
+          "hp_per_level": {
+            "p2": 1200,
+            "unit": "hp"
+          },
+          "op": "bag",
+          "opcode": 242,
+          "radius": {
+            "denominator": 1,
+            "numerator": 120,
+            "unit": "cm"
+          },
+          "size": {
+            "denominator": 1,
+            "numerator": 45,
+            "unit": "cm"
+          }
+        },
+        {
+          "op": "bag_reflect",
+          "opcode": 297
+        },
+        {
+          "cooldown": {
+            "ms": 2500,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_deflector",
+      "native_id": 364,
+      "type": "modify",
+      "vocab": [
+        "ground",
+        "shield"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "double_stall",
+          "opcode": 240
+        },
+        {
+          "cooldown": {
+            "ms": 1500,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_double_stall",
+      "native_id": 365,
+      "type": "modify",
+      "vocab": [
+        "ground"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "duration": {
+            "ms": 800,
+            "unit": "ms"
+          },
+          "op": "reflect_stance",
+          "opcode": 296
+        },
+        {
+          "cooldown": {
+            "ms": 3000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_hit_back",
+      "native_id": 366,
+      "type": "modify",
+      "vocab": [
+        "damaged",
+        "skill_cast"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "max_ratio": {
+            "bp": 30000,
+            "unit": "ratio"
+          },
+          "op": "all_in",
+          "opcode": 303
+        }
+      ],
+      "exclusive": "pay",
+      "form": "build",
+      "id": "build_all_in",
+      "native_id": 367,
+      "type": "modify",
+      "vocab": [
+        "momentum"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "cooldown_cut": {
+            "ms": 1500,
+            "unit": "ms"
+          },
+          "cost_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          },
+          "op": "no_damage",
+          "opcode": 292
+        }
+      ],
+      "exclusive": "no_damage",
+      "form": "build",
+      "id": "build_no_hit",
+      "native_id": 368,
+      "type": "modify",
+      "vocab": [
+        "skill_cast"
+      ]
+    },
+    {
+      "drop_weight": 6,
+      "effects": [
+        {
+          "op": "combo_cast",
+          "opcode": 245
+        }
+      ],
+      "form": "body",
+      "id": "card_fist_skill",
+      "native_id": 369,
+      "type": "modify",
+      "vocab": [
+        "combo3",
+        "skill_cast"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "cooldown": {
+            "ms": 6000,
+            "unit": "ms"
+          },
+          "op": "control_rebound",
+          "opcode": 302,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          },
+          "window": {
+            "ms": 2000,
+            "unit": "ms"
+          }
+        }
+      ],
+      "form": "body",
+      "id": "card_tough_skin",
+      "native_id": 370,
+      "type": "trigger",
+      "vocab": [
+        "controlled"
+      ]
     }
   ],
   "character": {
@@ -5608,6 +6248,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_all_in.description",
+      "description_text": "释放时付光劲条，效果按花掉的劲与原劲耗之比放大，至多 [all_in.multiplier]%；每个技能只能有一种支付方式。",
+      "icon_id": "icon_build_all_in",
+      "id": "build_all_in",
+      "name_key": "build_all_in.name",
+      "name_text": "梭哈",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_arm_up.description",
       "description_text": "释放后 [self_buff.duration] 秒内攻击力 +[self_buff.ADBonusRatio]%；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_arm_up",
@@ -5626,6 +6275,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_bleed.description",
+      "description_text": "命中挂一层流血，每 [bleed.interval] 秒跳一次物理伤害，共 [bleed.count] 跳；一个人身上至多三层，可被净化；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_bleed",
+      "id": "build_bleed",
+      "name_key": "build_bleed.name",
+      "name_text": "慢慢疼",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_blood_pact.description",
       "description_text": "这个技能改用生命支付，每点劲换成 [hp_cost.ratio]% 生命上限；每个技能只能有一种支付方式；前摇 +[craft_cost.delay] 秒。",
       "icon_id": "icon_build_blood_pact",
@@ -5641,6 +6299,24 @@
       "id": "build_bolt",
       "name_key": "build_bolt.name",
       "name_text": "开溜",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_boomerang.description",
+      "description_text": "飞行物飞到尽头后飞回你身边，回程再完整结算一次；每个技能只能装一张；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_boomerang",
+      "id": "build_boomerang",
+      "name_key": "build_boomerang.name",
+      "name_text": "回旋镖",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_bouncy.description",
+      "description_text": "飞行物撞墙后反射继续飞，至多 [wall_bounce.count] 次；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_bouncy",
+      "id": "build_bouncy",
+      "name_key": "build_bouncy.name",
+      "name_text": "弹弹乐",
       "namespace": "DemoContent"
     },
     {
@@ -5671,6 +6347,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_bulldozer.description",
+      "description_text": "飞行物速度变为 [flight.multiplier]%，半径变为 [flight.ratio]%，射程变为 [flight.secondary_ratio]%；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_bulldozer",
+      "id": "build_bulldozer",
+      "name_key": "build_bulldozer.name",
+      "name_text": "推土机",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_cannonball.description",
       "description_text": "释放时朝瞄准方向冲 [dash.distance] 厘米；释放时付 [craft_cost.ratio]% 生命上限。",
       "icon_id": "icon_build_cannonball",
@@ -5695,6 +6380,24 @@
       "id": "build_curl",
       "name_key": "build_curl.name",
       "name_text": "缩成一团",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_deflector.description",
+      "description_text": "立起一块小书包板，持续 [bag.duration] 秒；撞上它的敌方飞行物被反射回去；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_deflector",
+      "id": "build_deflector",
+      "name_key": "build_deflector.name",
+      "name_text": "反弹板",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_double_stall.description",
+      "description_text": "这个技能的区域、陷阱和书包可以同时多存在一份；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_double_stall",
+      "id": "build_double_stall",
+      "name_key": "build_double_stall.name",
+      "name_text": "双摊位",
       "namespace": "DemoContent"
     },
     {
@@ -5770,6 +6473,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_hit_back.description",
+      "description_text": "释放后 [reflect_stance.duration] 秒内碰到你的敌方飞行物被反射回去，并断开指向你的锁定；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_hit_back",
+      "id": "build_hit_back",
+      "name_key": "build_hit_back.name",
+      "name_text": "打回去",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_hook.description",
       "description_text": "把命中的敌人向自己拉近 [knockback.distance] 厘米；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_hook",
@@ -5803,6 +6515,33 @@
       "id": "build_leech",
       "name_key": "build_leech.name",
       "name_text": "吸血",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_let_fly.description",
+      "description_text": "飞行物每飞 [projectile_flight_amp.distance] 厘米，命中伤害 +[projectile_flight_amp.ratio]%，至多 +[projectile_flight_amp.secondary_ratio]%；回程与反射也算距离；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_let_fly",
+      "id": "build_let_fly",
+      "name_key": "build_let_fly.name",
+      "name_text": "让子弹飞",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_long_soak.description",
+      "description_text": "这个技能挂上的元素持续时间变为 [element_duration.multiplier]%；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_long_soak",
+      "id": "build_long_soak",
+      "name_key": "build_long_soak.name",
+      "name_text": "腌入味",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_louder_blast.description",
+      "description_text": "这个技能的命中触发的反应伤害 +[reaction_factor.ratio]%；前摇 +[craft_cost.delay] 秒。",
+      "icon_id": "icon_build_louder_blast",
+      "id": "build_louder_blast",
+      "name_key": "build_louder_blast.name",
+      "name_text": "炸得更响",
       "namespace": "DemoContent"
     },
     {
@@ -5842,6 +6581,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_no_hit.description",
+      "description_text": "这个技能不再造成伤害，命中和附带效果照常；它付的劲或生命变为 [no_damage.ratio]%，冷却 -[no_damage.refund] 秒；每个技能只能装一张。",
+      "icon_id": "icon_build_no_hit",
+      "id": "build_no_hit",
+      "name_key": "build_no_hit.name",
+      "name_text": "不打人",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_puddle.description",
       "description_text": "留下 [zone.radius] 厘米的水洼，持续 [zone.duration] 秒，使其中敌人潮湿并减速 [zone_slow.ratio]%；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_puddle",
@@ -5875,6 +6623,15 @@
       "id": "build_rapid_fire",
       "name_key": "build_rapid_fire.name",
       "name_text": "连珠炮",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_reaction_refund.description",
+      "description_text": "这个技能的命中触发反应时回 [reaction_momentum.limit] 劲；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_reaction_refund",
+      "id": "build_reaction_refund",
+      "name_key": "build_reaction_refund.name",
+      "name_text": "炸了回本",
       "namespace": "DemoContent"
     },
     {
@@ -5924,7 +6681,7 @@
     },
     {
       "description_key": "build_shake.description",
-      "description_text": "释放时解除自身的冻住、减速和攻速减速，并清掉灼烧与馊；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "释放时解除自身的冻住、减速和攻速减速，并清掉灼烧、馊与流血；之后 [control_guard.duration] 秒内下一次硬控只剩 [control_guard.ratio]%；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_shake",
       "id": "build_shake",
       "name_key": "build_shake.name",
@@ -5938,6 +6695,15 @@
       "id": "build_skewer",
       "name_key": "build_skewer.name",
       "name_text": "糖葫芦",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_skid.description",
+      "description_text": "被这个技能推开或拉近的人，位移结束后再沿原方向滑 [slide_on.distance] 厘米；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_skid",
+      "id": "build_skid",
+      "name_key": "build_skid.name",
+      "name_text": "刹不住车",
       "namespace": "DemoContent"
     },
     {
@@ -5959,12 +6725,30 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_soft_hard.description",
+      "description_text": "命中附加 [damage.amount] 魔法伤害；释放时获得 [shield.amount] 护盾，持续 [shield.duration] 秒，两者都随护甲与魔抗之和增长；这段时间受到的硬控只剩 [control_guard.ratio]%；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_soft_hard",
+      "id": "build_soft_hard",
+      "name_key": "build_soft_hard.name",
+      "name_text": "以柔克刚",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_spark.description",
       "description_text": "命中附加 [damage.amount] 魔法伤害并使敌人带电；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_spark",
       "id": "build_spark",
       "name_key": "build_spark.name",
       "name_text": "电弧",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_stance.description",
+      "description_text": "释放后 [displace_resist.duration] 秒内受到的强制位移变为 [displace_resist.ratio]%，期间自身减速 [craft_cost.secondary_ratio]%；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_stance",
+      "id": "build_stance",
+      "name_key": "build_stance.name",
+      "name_text": "扎马步",
       "namespace": "DemoContent"
     },
     {
@@ -5983,6 +6767,15 @@
       "id": "build_tonnage",
       "name_key": "build_tonnage.name",
       "name_text": "吨位碾压",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_turf.description",
+      "description_text": "站在这个技能的区域里时，你受到的强制位移变为 [zone_steady.ratio]%；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_turf",
+      "id": "build_turf",
+      "name_key": "build_turf.name",
+      "name_text": "地头蛇",
       "namespace": "DemoContent"
     },
     {
@@ -6094,8 +6887,17 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "card_fist_skill.description",
+      "description_text": "第三段命中时真正放出所选的 Q、W 或 E 技能：照付劲和生命，进入它自己的冷却。",
+      "icon_id": "icon_card_fist_skill",
+      "id": "card_fist_skill",
+      "name_key": "card_fist_skill.name",
+      "name_text": "拳里带招",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "card_fuel_the_fire.description",
-      "description_text": "这个技能命中满层灼烧或挂馊目标时，立即额外结算其身上 [fuel_the_fire.duration] 秒的持续伤害且不消耗层数；前摇 +[craft_cost.delay] 秒。",
+      "description_text": "这个技能命中满层灼烧或挂馊目标时，立即额外结算其身上 [fuel_the_fire.duration] 秒的持续伤害且不消耗层数；它挂的灼烧层上限 +[burn_cap.count]；前摇 +[craft_cost.delay] 秒。",
       "icon_id": "icon_card_fuel_the_fire",
       "id": "card_fuel_the_fire",
       "name_key": "card_fuel_the_fire.name",
@@ -6307,6 +7109,15 @@
       "id": "card_third_shove",
       "name_key": "card_third_shove.name",
       "name_text": "第三拳滚蛋",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "card_tough_skin.description",
+      "description_text": "一次硬控结束后 [control_rebound.duration] 秒内，下一次硬控只剩 [control_rebound.ratio]%；每 [control_rebound.interval] 秒至多一次。",
+      "icon_id": "icon_card_tough_skin",
+      "id": "card_tough_skin",
+      "name_key": "card_tough_skin.name",
+      "name_text": "越挨越硬",
       "namespace": "DemoContent"
     },
     {

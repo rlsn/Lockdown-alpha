@@ -1001,6 +1001,34 @@ class DemoContentImport(unittest.TestCase):
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
                          [1, 291])
         self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
+        # A support card: no damage, a share of the momentum and a cooldown cut.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([{"op": "knockback", "distance": cm(200), "duration": sec(0.2)},
+                         {"op": "no_damage", "cost_ratio": r(0.6), "cooldown_cut": sec(1.5)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [40, 292])
+        # Flight shape, return and wall bounces ride a flight; resistance and reflection ride any face.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "flight", "speed_ratio": r(0.35), "radius_ratio": r(2.2)}, {"op": "projectile_return"},
+                         {"op": "wall_bounce", "count": 2}, {"op": "displace_resist", "ratio": r(0.4), "duration": sec(3)},
+                         {"op": "reflect_stance", "duration": sec(0.8)}]))
+        catalog = demo.compile_content(self.root).catalog
+        self.assertEqual([effect["opcode"] for effect in catalog.definition("build_blaze")["effects"]], [1, 293, 294, 295, 298, 296])
+        self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
+        # A bleed and a bound self vulnerability.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "bleed", "base": {"unit": "points", "value": 30}, "ad_ratio": r(0.2), "ticks": 4,
+                                  "interval": sec(1)},
+                         {"op": "craft_cost", "cooldown": sec(1), "vulnerable": r(0.15), "vulnerable_duration": sec(3)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [1, 300, 279])
+        # A control guard, an all-in payment, a slide and a lock break.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "control_guard", "ratio": r(0.5), "duration": sec(2), "count": 1},
+                         {"op": "all_in", "max_ratio": r(2)}, {"op": "slide_on", "distance": {"unit": "cm", "value": 150}},
+                         {"op": "lock_break", "unlockable": sec(1)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [1, 301, 303, 304, 305])
         # A timed self buff may carry stats; host terms and an exclusive key on a build card.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
 
@@ -1024,6 +1052,10 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "dash", "distance": cm(300), "duration": sec(0.2), "ghost": sec(0.1)}], "ObjectShape"),
             ([{"op": "hp_damage", "limit": {"unit": "points", "value": 100}}], "IneffectiveEffect"),
             ([{"op": "hit_refund", "ratio": r(1)}], "NumericDomain"),
+            ([{"op": "no_damage", "cost_ratio": r(1)}], "NumericDomain"),
+            ([{"op": "flight", "speed_ratio": r(1)}], "NumericDomain"),
+            ([{"op": "zone_steady", "ratio": r(1)}], "NumericDomain"),
+            ([{"op": "all_in", "max_ratio": r(1)}], "NumericDomain"),
             ([{"op": "cleanse"}, {"op": "craft_cost", "slow": r(0.2)}], "ObjectShape"),
             ([{"op": "stat_scale", "stat": "Armor", "term": "shield", "ratio": r(0.5)}], "ObjectShape"),
             ([{"op": "stat_scale", "stat": "Speed", "term": "damage", "ratio": r(0.5)}], "SchemaVariant"),

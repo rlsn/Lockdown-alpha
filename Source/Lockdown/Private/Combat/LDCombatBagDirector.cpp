@@ -139,7 +139,7 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     // One skill keeps Count live bags (A: two), Y12 one more per copy; the oldest goes quietly.
     int32 Allowed = FMath::Max(Effect.Count, 1);
     TArray<FLDPassiveEffectRef> Stalls;
-    if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Stalls, Error)) { return false; }
+    if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Payload.Source, Stalls, Error)) { return false; }
     Allowed += Stalls.Num();
     TArray<int32> Owned;
     for (int32 Index = 0; Index < Bags.Num(); ++Index)

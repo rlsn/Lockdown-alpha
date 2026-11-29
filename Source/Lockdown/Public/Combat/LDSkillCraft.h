@@ -46,6 +46,13 @@ namespace LDSkillCraft
     // card that does not fit is refused before it is installed; it is never installed to do nothing.
     LOCKDOWN_API bool Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Card);
 
+    // no_damage (a support card) on composed Values: every damage component and health share is zeroed (the hits still land
+    // with their other effects), the momentum is scaled by its share (rounded up) and the cooldown cut (not below 0).
+    LOCKDOWN_API void ApplySupport(FLDDemoAbilityValues& Values);
+
+    // A body card that names one Q/W/E skill when it is installed (combo_cast: the third basic step releases that skill).
+    LOCKDOWN_API bool PicksSkill(const FLDDemoCardDefinition& Card);
+
     // The host terms (one bit per ELDSkillClause) a skill of this delivery provides with these effects (its blank's and
     // every installed card's).
     LOCKDOWN_API uint16 Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects);
@@ -132,8 +139,13 @@ namespace LDSkillCraft
     //   craft_cost           momentum, cooldown and windup add into the host; its health and self slow fold into one
     //                        craft_cost row of the host (health shares add, the strongest slow, slow durations add).
     // False (with Error) when a payload operation cannot be delivered by Mode or an amount overflows.
+    // Layer: the copy's card (its native id); the zone rows of different cards stay separate ground layers (each its own
+    // radius, pulses and payload), copies of one card merge into one layer.
     LOCKDOWN_API bool AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects,
-        FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error);
+        FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error, uint16 Layer = 0);
+
+    // Whether Op is a zone row (zone or one of its payloads), kept per ground layer.
+    LOCKDOWN_API bool IsZoneOp(ELDDemoEffectOp Op);
 
     // Folds every build card installed on Active (FLDAttributeProjection::InstalledCards) into the host's terms.
     LOCKDOWN_API bool Compose(const FLDAttributeProjection& Projection, FName Active, const FLDDemoContentSnapshot& Content,

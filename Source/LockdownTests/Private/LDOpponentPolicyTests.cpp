@@ -229,19 +229,26 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
             for (const FLDDemoCardDefinition& Card : C.Get().Cards)
             {
                 if (Card.Form != ELDCardForm::Build || !LDSkillCraft::Fits(Row.Target.Mode, Card)) { continue; }
-                FLDOpponentSelf Try;
-                Try.Actives = {Active(*Row.Id, RowSlot)};
-                FLDOpponentCard Copy;
-                Copy.Serial = 1;
-                Copy.DefinitionId = Card.Id;
-                Copy.TargetKind = ELDCardTargetKind::Skill;
-                Copy.TargetActive = Row.Id;
-                Try.Cards = {Copy};
-                FLDOpponentActiveTerms Terms;
-                if (!LDOpponentPolicy::EffectiveActive(Try, Try.Actives[0], C, Terms, Error)) { continue; }
-                int64 AP = 0, AD = 0;
-                for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { AP += Effect.APRatioBp; AD += Effect.ADRatioBp + Effect.AdaptiveRatioBp; }
-                if (AP > AD) { ApSelf = Try; bFound = true; break; }
+                // Up to three copies of one AP card outweigh the blank's adaptive package.
+                for (uint16 Copies = 1; Copies <= 3 && !bFound; ++Copies)
+                {
+                    FLDOpponentSelf Try;
+                    Try.Actives = {Active(*Row.Id, RowSlot)};
+                    for (uint16 Serial = 1; Serial <= Copies; ++Serial)
+                    {
+                        FLDOpponentCard& Copy = Try.Cards.AddDefaulted_GetRef();
+                        Copy.Serial = Serial;
+                        Copy.DefinitionId = Card.Id;
+                        Copy.TargetKind = ELDCardTargetKind::Skill;
+                        Copy.TargetActive = Row.Id;
+                    }
+                    FLDOpponentActiveTerms Terms;
+                    if (!LDOpponentPolicy::EffectiveActive(Try, Try.Actives[0], C, Terms, Error)) { continue; }
+                    int64 AP = 0, AD = 0;
+                    for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { AP += Effect.APRatioBp; AD += Effect.ADRatioBp + Effect.AdaptiveRatioBp; }
+                    if (AP > AD) { ApSelf = Try; bFound = true; }
+                }
+                if (bFound) { break; }
             }
         }
         if (Test.TestTrue(TEXT("The catalog composes a crafted skill that scales with AP"), bFound))
@@ -2677,8 +2684,9 @@ bool RunRestRebuilds(FAutomationTestBase& Test)
     FLDOpponentDecisionFrame Frame;
     if (!RestFrame(Test, C, Frame)) { return false; }
     // A build without AP scaling and with points in brains wants a respec; the workshop sends it wherever the body stands.
+    // The default skill is adaptive and follows the larger of strength and brains, so strength leads here.
     Frame.Self.Actives = {LDOpponentPolicyTests::DefaultSkill(C, 0)};
-    Frame.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{TEXT("stat_brains"), 2}});
+    Frame.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{TEXT("stat_strength"), 3}, {TEXT("stat_brains"), 2}});
     const auto Decide = [&C](const FLDOpponentDecisionFrame& Input)
     {
         FLDOpponentPolicyState State;
@@ -3088,8 +3096,12 @@ bool FLDDemoOpponentEmpowerHostTest::RunTest(const FString& Parameters)
     Elbow.Slot = ELDOpponentSourceSlot::Q;
     Elbow.DefinitionId = Base.Self.Actives[0].DefinitionId;
     Elbow.bReady = true;
-    Elbow.RangeCm = 220;
+    // The targeted Q reaches 420 cm (SourceData craft_q_targeted); a long-arm basic (隔空抽你) fights from beyond it.
+    constexpr double Reach = 420.;
+    Elbow.RangeCm = Reach;
     Base.Self.Sources = {Elbow};
+    Base.Self.Attributes.AttackRangeCm.Numerator = int64(Reach) + 100;
+    Base.Self.Attributes.AttackRangeCm.Denominator = 1;
     const double Attack = double(Base.Self.Attributes.AttackRangeCm.Numerator) / double(Base.Self.Attributes.AttackRangeCm.Denominator);
     const auto Engage = [&](int64 ThresholdP2, ELDCombatEntry Host, int64 MomentumP2, double Gap)
     {
@@ -3119,13 +3131,13 @@ bool FLDDemoOpponentEmpowerHostTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("and cast once the hold has lasted EmpowerHoldMaxMs"),
             CastsQ(LDOpponentPolicy::EngageUnit(Lull, *Catalog, Kept, Lull.Units[0])));
     }
-    // Fighting at basic reach just beyond the elbow's 220 cm.
-    const double Gap = FMath::Min(Attack + 20., 220. + LDOpponentPolicy::CloseInSlackCm);
-    if (!TestTrue(TEXT("The level-1 basic reach stands beyond the elbow"), Gap > 220.)) { return false; }
+    // Fighting at basic reach just beyond the Q's reach.
+    const double Gap = FMath::Min(Attack + 20., Reach + LDOpponentPolicy::CloseInSlackCm);
+    if (!TestTrue(TEXT("The long-arm basic reach stands beyond the Q"), Gap > Reach)) { return false; }
     const FLDOpponentBodyIntent Step = Engage(0, ELDCombatEntry::None, 3000, Gap);
     bGood &= TestTrue(TEXT("A ready cast just out of reach is stepped into on the ground, to inside its reach"),
         Step.Kind == EBody::MoveGround && Step.Surface == TEXT("ground")
-        && FMath::IsNearlyEqual(FVector::Dist2D(Step.Point, FVector(Gap, 0, 0)), 220. - LDOpponentPolicy::CloseInMarginCm, 1.));
+        && FMath::IsNearlyEqual(FVector::Dist2D(Step.Point, FVector(Gap, 0, 0)), Reach - LDOpponentPolicy::CloseInMarginCm, 1.));
     bGood &= TestTrue(TEXT("A kept host is not stepped in for"), Engage(6000, ELDCombatEntry::Q, 3000, Gap).Kind != EBody::MoveGround);
     {
         // A D host: armed, it dashes through the rival within reach before any other cast; below the threshold the Q goes.
@@ -3424,11 +3436,12 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
             LDSkillCraft::AddCopy(Host.Target.Mode, Card->Effects, Expected, ExpectedWindup, Error));
         bool bSame = Built.Values.MomentumCostP2 == Expected.MomentumCostP2 && Built.Values.CooldownMs == Expected.CooldownMs
             && Built.WindupMs == ExpectedWindup && Built.Values.Effects.Num() == Expected.Effects.Num();
-        for (const FLDDemoEffectDefinition& Want : Expected.Effects)
+        // Rows pair in order: a card's own damage component is a second Damage row.
+        for (int32 Index = 0; bSame && Index < Expected.Effects.Num(); ++Index)
         {
-            const FLDDemoEffectDefinition* Got = Built.Values.Effects.FindByPredicate([&Want](const FLDDemoEffectDefinition& Row)
-                { return Row.GetOp() == Want.GetOp(); });
-            bSame &= Got && Got->BaseP2 == Want.BaseP2 && Got->Count == Want.Count && Got->DurationMs == Want.DurationMs
+            const FLDDemoEffectDefinition& Want = Expected.Effects[Index];
+            const FLDDemoEffectDefinition* Got = &Built.Values.Effects[Index];
+            bSame &= Got->GetOp() == Want.GetOp() && Got && Got->BaseP2 == Want.BaseP2 && Got->Count == Want.Count && Got->DurationMs == Want.DurationMs
                 && Got->RatioBp == Want.RatioBp && Got->ADRatioBp == Want.ADRatioBp && Got->APRatioBp == Want.APRatioBp;
         }
         bGood &= TestTrue(Host.Id + TEXT(" + ") + Card->Id + TEXT(": the AI's terms are the composed terms"), bSame);

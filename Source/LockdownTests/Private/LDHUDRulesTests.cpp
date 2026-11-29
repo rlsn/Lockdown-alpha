@@ -2291,9 +2291,9 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     const FName Fire(TEXT("test_build_fire"));
     const LDHUD::FCraftDescription Two=LDHUD::CraftDescription(Content,Blank,Stats,{Fire,Fire});
     TestTrue(TEXT("Two copies are described"),Two.bKnown);
-    TestEqual(TEXT("Both packages add into one"),Two.Numbers.DamageP2,int64(10500));
-    // The composer merges a physical blank and a magical card into one magical package (LDSkillCraft::AddCopy).
-    TestTrue(TEXT("Differing damage types merge to magical"),Two.Numbers.DamageType==ELDDemoDamageType::Magical);
+    TestEqual(TEXT("The damage components add up"),Two.Numbers.DamageP2,int64(10500));
+    // The blank's physical component and the cards' magical one stay apart; the line names the larger (magical).
+    TestTrue(TEXT("The larger component names the type"),Two.Numbers.DamageType==ELDDemoDamageType::Magical);
     TestTrue(TEXT("The bare blank keeps its own type"),Bare.Numbers.DamageType==ELDDemoDamageType::Physical);
     TestEqual(TEXT("Burn stacks add"),Two.Numbers.Burn,4);
     TestTrue(TEXT("Burn names fire"),Two.Numbers.Elements.Num()==1&&Two.Numbers.Elements[0]==ELDDemoElement::Fire);
@@ -2393,7 +2393,7 @@ bool FLDHUDCastLookTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDDeliveryPickerTest,"Lockdown.Rules.HUDDeliveryPicker",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
 {
-    // Q's four crafted rows, a hit card that every delivery carries and a zone card only ground and self carry.
+    // Q's four crafted rows, a hit card that every delivery carries and a centre-pull card only ground and self carry.
     FLDDemoContentDefinitions Content;
     Content.Parameters.Momentum.MaxP2=10000;
     Content.Progression.SlotLevels={5,2};
@@ -2415,9 +2415,9 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
     }
     FLDDemoCardDefinition Zone;Zone.Id=TEXT("test_build_zone");Zone.Form=ELDCardForm::Build;
     {
-        FLDDemoEffectDefinition Area=HudCraftEffect(ELDDemoEffectOp::Zone);Area.RadiusCm.Numerator=200;Area.DurationMs=2000;Area.IntervalMs=500;Area.Count=4;
-        FLDDemoEffectDefinition Tick=HudCraftEffect(ELDDemoEffectOp::ZoneDamage);Tick.BaseP2=500;
-        Zone.Effects={Area,Tick};
+        FLDDemoEffectDefinition Well=HudCraftEffect(ELDDemoEffectOp::Pull);Well.DistanceCm.Numerator=200;Well.RadiusCm.Numerator=200;
+        Well.DurationMs=250;Well.bCenterOnly=true;
+        Zone.Effects={Well};
     }
     Content.Cards={Fire,Zone};
     FLDProgressionView View;View.bValid=true;View.Level=1;
@@ -2439,8 +2439,8 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
             &&Picker.Options[3].Mode==ELDDemoTargetMode::Self);
         TestTrue(TEXT("The held delivery is marked and keeps every card"),Picker.Options[0].bCurrent&&Picker.Options[0].Keep.Num()==3
             &&Picker.Options[0].Line(&Content)==TEXT("当前"));
-        TestTrue(TEXT("Self carries the zone too"),Picker.Options[3].Keep.Num()==3&&Picker.Options[3].Back.IsEmpty());
-        TestTrue(TEXT("Targeted cannot carry the zone"),Picker.Options[2].Keep.Num()==2&&Picker.Options[2].Back.Num()==1
+        TestTrue(TEXT("Self carries the centre pull too"),Picker.Options[3].Keep.Num()==3&&Picker.Options[3].Back.IsEmpty());
+        TestTrue(TEXT("Targeted cannot carry the centre pull"),Picker.Options[2].Keep.Num()==2&&Picker.Options[2].Back.Num()==1
             &&Picker.Options[2].Back[0]==FName(TEXT("test_build_zone")));
         // 9200 + 500 + 500 passes the 10000 bar: the last mover goes back first.
         const LDHUD::FDeliveryOption& Directional=Picker.Options[1];

@@ -124,6 +124,25 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_cannonball", ELDDemoCardId, BuildCannonball),
     DEMO_ID("cards", "build_refresh", ELDDemoCardId, BuildRefresh),
     DEMO_ID("cards", "card_overdraw", ELDDemoCardId, CardOverdraw),
+    DEMO_ID("cards", "build_long_soak", ELDDemoCardId, BuildLongSoak),
+    DEMO_ID("cards", "build_louder_blast", ELDDemoCardId, BuildLouderBlast),
+    DEMO_ID("cards", "build_reaction_refund", ELDDemoCardId, BuildReactionRefund),
+    DEMO_ID("cards", "build_bleed", ELDDemoCardId, BuildBleed),
+    DEMO_ID("cards", "build_soft_hard", ELDDemoCardId, BuildSoftHard),
+    DEMO_ID("cards", "build_skid", ELDDemoCardId, BuildSkid),
+    DEMO_ID("cards", "build_turf", ELDDemoCardId, BuildTurf),
+    DEMO_ID("cards", "build_stance", ELDDemoCardId, BuildStance),
+    DEMO_ID("cards", "build_boomerang", ELDDemoCardId, BuildBoomerang),
+    DEMO_ID("cards", "build_bulldozer", ELDDemoCardId, BuildBulldozer),
+    DEMO_ID("cards", "build_bouncy", ELDDemoCardId, BuildBouncy),
+    DEMO_ID("cards", "build_let_fly", ELDDemoCardId, BuildLetFly),
+    DEMO_ID("cards", "build_deflector", ELDDemoCardId, BuildDeflector),
+    DEMO_ID("cards", "build_double_stall", ELDDemoCardId, BuildDoubleStall),
+    DEMO_ID("cards", "build_hit_back", ELDDemoCardId, BuildHitBack),
+    DEMO_ID("cards", "build_all_in", ELDDemoCardId, BuildAllIn),
+    DEMO_ID("cards", "build_no_hit", ELDDemoCardId, BuildNoHit),
+    DEMO_ID("cards", "card_fist_skill", ELDDemoCardId, CardFistSkill),
+    DEMO_ID("cards", "card_tough_skin", ELDDemoCardId, CardToughSkin),
     DEMO_ID("monsters", "monster_scavenger", ELDDemoMonsterId, MonsterScavenger),
     DEMO_ID("monsters", "monster_guardian", ELDDemoMonsterId, MonsterGuardian),
     DEMO_ID("monsters", "monster_dean", ELDDemoMonsterId, MonsterDean),
@@ -281,6 +300,20 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "hp_damage", ELDDemoEffectOp, HpDamage),
     DEMO_ID("effect_ops", "hit_refund", ELDDemoEffectOp, HitRefund),
     DEMO_ID("effect_ops", "stat_scale", ELDDemoEffectOp, StatScale),
+    DEMO_ID("effect_ops", "no_damage", ELDDemoEffectOp, NoDamage),
+    DEMO_ID("effect_ops", "flight", ELDDemoEffectOp, Flight),
+    DEMO_ID("effect_ops", "projectile_return", ELDDemoEffectOp, ProjectileReturn),
+    DEMO_ID("effect_ops", "wall_bounce", ELDDemoEffectOp, WallBounce),
+    DEMO_ID("effect_ops", "reflect_stance", ELDDemoEffectOp, ReflectStance),
+    DEMO_ID("effect_ops", "bag_reflect", ELDDemoEffectOp, BagReflect),
+    DEMO_ID("effect_ops", "displace_resist", ELDDemoEffectOp, DisplaceResist),
+    DEMO_ID("effect_ops", "zone_steady", ELDDemoEffectOp, ZoneSteady),
+    DEMO_ID("effect_ops", "bleed", ELDDemoEffectOp, Bleed),
+    DEMO_ID("effect_ops", "control_guard", ELDDemoEffectOp, ControlGuard),
+    DEMO_ID("effect_ops", "control_rebound", ELDDemoEffectOp, ControlRebound),
+    DEMO_ID("effect_ops", "all_in", ELDDemoEffectOp, AllIn),
+    DEMO_ID("effect_ops", "slide_on", ELDDemoEffectOp, SlideOn),
+    DEMO_ID("effect_ops", "lock_break", ELDDemoEffectOp, LockBreak),
 };
 #undef DEMO_ID
 
@@ -1435,7 +1468,11 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::ShortHpCost) |
     OpBit(ELDDemoEffectOp::ArmorToAd) |
     OpBit(ELDDemoEffectOp::HitRefund) |
-    OpBit(ELDDemoEffectOp::StatScale);
+    OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::NoDamage) | OpBit(ELDDemoEffectOp::Flight) |
+    OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce) | OpBit(ELDDemoEffectOp::ReflectStance) |
+    OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::ZoneSteady) |
+    OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::ControlRebound) | OpBit(ELDDemoEffectOp::AllIn) |
+    OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1447,7 +1484,18 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::ShieldSpend)
     | OpBit(ELDDemoEffectOp::SkillGrowth) | OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::ReactionHaste)
     | OpBit(ELDDemoEffectOp::FuelTheFire) | OpBit(ELDDemoEffectOp::DeliveryAmp) | OpBit(ELDDemoEffectOp::EffectAmp)
-    | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale);
+    | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale)
+    | OpBit(ELDDemoEffectOp::NoDamage)
+    // Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
+    | OpBit(ELDDemoEffectOp::ElementDuration) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::ReactionFactor)
+    | OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::DoubleStall)
+    // Flight shape, return and wall bounces; a reflecting stance and bag; displacement resistance (a window, a zone).
+    | OpBit(ELDDemoEffectOp::Flight) | OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce)
+    | OpBit(ELDDemoEffectOp::ReflectStance) | OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist)
+    | OpBit(ELDDemoEffectOp::ZoneSteady)
+    // A build card's bleed; a control guard, an all-in payment, a slide after displacement and a lock break.
+    | OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn)
+    | OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
 // medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
@@ -1468,7 +1516,7 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::ElementAura) | OpBit(ELDDemoEffectOp::ElementDuration) |
     OpBit(ELDDemoEffectOp::ReactionFactor) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::DoubleStall) |
     OpBit(ELDDemoEffectOp::GroundGrowth) | OpBit(ELDDemoEffectOp::ShieldBurstBreak) |
-    OpBit(ELDDemoEffectOp::SpeedFactor) | OpBit(ELDDemoEffectOp::Tally) |
+    OpBit(ELDDemoEffectOp::SpeedFactor) | OpBit(ELDDemoEffectOp::Tally) | OpBit(ELDDemoEffectOp::ControlRebound) |
     // The body also carries the basic attack's cards.
     OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::ComboMomentum) | OpBit(ELDDemoEffectOp::BasicCooldownCut) |
     OpBit(ELDDemoEffectOp::ComboSkillHit) | OpBit(ELDDemoEffectOp::ComboKnockback) |
@@ -1862,7 +1910,13 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !OptionalFixed(F, TEXT("slow_duration"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)
             || !Check.Require((Out.SecondaryRatioBp > 0) == (Out.SecondaryDurationMs > 0), Path,
                 TEXT("a craft cost's self slow names its ratio and duration"))
-            || !Check.Require(Out.BaseP2 > 0 || Out.AmountMs > 0 || Out.DelayMs > 0 || Out.RatioBp > 0 || Out.SecondaryRatioBp > 0, Path,
+            // Self vulnerability after the release: hits from other bodies deal MultiplierBp more for ExtraDurationMs.
+            || !OptionalFixed(F, TEXT("vulnerable"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("vulnerable_duration"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
+            || !Check.Require((Out.MultiplierBp > 0) == (Out.ExtraDurationMs > 0), Path,
+                TEXT("a craft cost's self vulnerability names its ratio and duration"))
+            || !Check.Require(Out.BaseP2 > 0 || Out.AmountMs > 0 || Out.DelayMs > 0 || Out.RatioBp > 0 || Out.SecondaryRatioBp > 0
+                || Out.MultiplierBp > 0, Path,
                 TEXT("a craft cost names at least one positive momentum, cooldown, windup, health or self slow"))) { return false; }
         break;
     case ELDDemoEffectOp::KnockbackImpact:
@@ -1972,6 +2026,77 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         Out.ScaleTerm = uint8(TermIndex);
         break;
     }
+    case ELDDemoEffectOp::NoDamage:
+        // A support build card: its skill deals no damage; the momentum it pays is scaled by RatioBp and its cooldown cut by
+        // AmountMs.
+        if (!F.Fixed(TEXT("cost_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || !OptionalFixed(F, TEXT("cooldown_cut"), TEXT("ms"), TEXT("ms"), Out.AmountMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::Bleed:
+        // A physical damage over time on the struck body: base + AD share in total, over Count ticks every IntervalMs.
+        if (!F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2, 0)
+            || !OptionalFixed(F, TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp, 0)
+            || !IntInto(F, TEXT("ticks"), Out.Count, 1, 16)
+            || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
+            || !Check.Require(Out.BaseP2 > 0 || Out.ADRatioBp > 0, Path, TEXT("a bleed deals some damage"))) { return false; }
+        break;
+    case ELDDemoEffectOp::ControlGuard:
+        // The caster keeps RatioBp of the hard controls it takes for DurationMs after the release (the next Count of them,
+        // every one without a count).
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || (F.Has(TEXT("count")) && !IntInto(F, TEXT("count"), Out.Count, 1, 8))) { return false; }
+        break;
+    case ELDDemoEffectOp::ControlRebound:
+        // A passive: after a hard control from another body lands, the next one inside DurationMs of its end keeps RatioBp;
+        // at most once per IntervalMs.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || !F.Fixed(TEXT("window"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !F.Fixed(TEXT("cooldown"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::AllIn:
+        // The release pays the whole momentum bar and its package grows by the paid share of its cost, at most MultiplierBp.
+        if (!F.Fixed(TEXT("max_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 10001, 100000)) { return false; }
+        break;
+    case ELDDemoEffectOp::SlideOn:
+        // A pushed or pulled body slides DistanceCm further along the push after it.
+        if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
+            || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a slide needs a positive distance"))) { return false; }
+        break;
+    case ELDDemoEffectOp::LockBreak:
+        // The release breaks the locks other bodies hold on its caster and makes it unlockable for DurationMs.
+        if (!F.Fixed(TEXT("unlockable"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 0)) { return false; }
+        break;
+    case ELDDemoEffectOp::Flight:
+        // A flight's shape factors (x1 = 10000 bp, below one slows or narrows): speed MultiplierBp, radius RatioBp, reach
+        // SecondaryRatioBp; copies multiply.
+        if (!OptionalFixed(F, TEXT("speed_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1000, 100000)
+            || !OptionalFixed(F, TEXT("radius_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1000, 100000)
+            || !OptionalFixed(F, TEXT("range_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1000, 100000)
+            || !Check.Require(Out.MultiplierBp > 0 || Out.RatioBp > 0 || Out.SecondaryRatioBp > 0, Path,
+                TEXT("a flight shape changes at least one term"))) { return false; }
+        break;
+    case ELDDemoEffectOp::ProjectileReturn:
+    case ELDDemoEffectOp::BagReflect:
+        // A flight that flies back to its caster at the end of its reach; a skill's bags that reflect enemy flights.
+        break;
+    case ELDDemoEffectOp::WallBounce:
+        // A flight that bounces off blocking geometry Count times (copies add).
+        if (!IntInto(F, TEXT("count"), Out.Count, 1, 8)) { return false; }
+        break;
+    case ELDDemoEffectOp::ReflectStance:
+        // The caster reflects the enemy flights that reach it for DurationMs after the release (copies add).
+        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::DisplaceResist:
+        // The caster keeps RatioBp of the forced displacement it takes for DurationMs after the release.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::ZoneSteady:
+        // The caster keeps RatioBp of the forced displacement it takes while it stands in this skill's zone.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)) { return false; }
+        break;
     case ELDDemoEffectOp::HitRefund:
         // The share of its own remaining cooldown a build card's release returns on its first native hit.
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)) { return false; }
@@ -2126,7 +2251,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
         break;
     case ELDDemoEffectOp::ComboCast:
-        if (!F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)) { return false; }
+        // The third basic step releases the skill the card is installed on, at its full terms (no fields).
         break;
     case ELDDemoEffectOp::SpeedFactor:
         // A10: below ExtraDistanceCm attacks/s, every StepRate adds RatioBp; Y18: every SecondaryRatioBp of move speed above

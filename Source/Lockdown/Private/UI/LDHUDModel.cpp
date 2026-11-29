@@ -2596,7 +2596,14 @@ TArray<LDHUD::FCardDrop> LDHUD::CardDrops(FName Key,const FLDProgressionView& Pr
     switch(Definition->Form)
     {
     case ELDCardForm::Dash: Try(ELDCardTargetKind::Dash,NAME_None);break;
-    case ELDCardForm::Body: Try(ELDCardTargetKind::Body,NAME_None);break;
+    case ELDCardForm::Body:
+        // A combo_cast body card names the Q/W/E skill its third basic step releases (Q first).
+        if(LDSkillCraft::PicksSkill(*Definition))
+        {
+            for(uint8 Slot=0;Slot<3;++Slot){const FName Held=ActiveInSlot(Progression,Slot);if(!Held.IsNone()){Try(ELDCardTargetKind::Body,Held);}}
+        }
+        else{Try(ELDCardTargetKind::Body,NAME_None);}
+        break;
     case ELDCardForm::Skill:
     case ELDCardForm::Build:
     case ELDCardForm::Medal:
@@ -2752,6 +2759,7 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
         if(bFactor&&Stats.DamageFactorBp!=10000){P2=P2/10000*Stats.DamageFactorBp+P2%10000*Stats.DamageFactorBp/10000;}
         return P2;
     };
+    int64 LargestDamageP2=-1;
     for(const FLDDemoEffectDefinition& Effect:Terms.Values.Effects)
     {
         const ELDDemoEffectOp Op=Effect.GetOp();
@@ -2760,9 +2768,15 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
         {
         case ELDDemoEffectOp::Damage:
         {
-            Out.DamageP2=Package(Effect,false,true);
-            Out.bAdaptive=Effect.AdaptiveRatioBp>0;
-            Out.DamageType=Out.bAdaptive?(bPhysicalStat?ELDDemoDamageType::Physical:ELDDemoDamageType::Magical):Effect.DamageType;
+            // The damage components of the hit add up; the line names the largest one's type.
+            const int64 Component=Package(Effect,false,true);
+            if(Component>LargestDamageP2)
+            {
+                LargestDamageP2=Component;
+                Out.bAdaptive=Effect.AdaptiveRatioBp>0;
+                Out.DamageType=Out.bAdaptive?(bPhysicalStat?ELDDemoDamageType::Physical:ELDDemoDamageType::Magical):Effect.DamageType;
+            }
+            Out.DamageP2+=Component;
             break;
         }
         case ELDDemoEffectOp::ZoneDamage: Out.ZoneDamageP2=Package(Effect,false,true);break;
@@ -2898,8 +2912,9 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
             }
             if(Authored.GetOp()==ELDDemoEffectOp::Reshape&&Authored.MultiplierBp>10000){AreaDeltaBp+=Authored.MultiplierBp-10000;}
         }
-        if(!LDSkillCraft::AddCopy(Delivery.Target.Mode,Effects,Out.Values,Out.WindupMs,Out.Error)){return Out;}
+        if(!LDSkillCraft::AddCopy(Delivery.Target.Mode,Effects,Out.Values,Out.WindupMs,Out.Error,Definition->NativeId)){return Out;}
     }
+    LDSkillCraft::ApplySupport(Out.Values);
     Out.AreaBp=10000+AreaDeltaBp;
     Out.bValid=true;
     return Out;
