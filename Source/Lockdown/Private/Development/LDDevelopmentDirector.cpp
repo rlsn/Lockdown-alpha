@@ -66,6 +66,11 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
     case ELDBuildCommandKind::SellBlueprint:
         return bNoOffer && Command.Blueprint.Decode(Decoded) && !Command.bLearnIfPossible && Command.Slot == FLDBuildCommand::AnySlot
             && Command.PointCounts.IsEmpty() && bNoCard && Command.Branch == ELDSkillBranch::None;
+    // The slot and the crafted delivery row (Option); no offer rides along.
+    case ELDBuildCommandKind::SetDelivery:
+        return !Command.OfferId.IsValid() && Command.OfferRevision == 0 && Command.Option.Decode(Decoded)
+            && Command.Blueprint == FLDDefinitionWire() && !Command.bLearnIfPossible && Command.Slot < 3
+            && Command.PointCounts.IsEmpty() && bNoCard && Command.Branch == ELDSkillBranch::None;
     case ELDBuildCommandKind::ForgetActive:
         return bNoOffer && Command.Blueprint == FLDDefinitionWire() && !Command.bLearnIfPossible && Command.Slot < 3
             && Command.PointCounts.IsEmpty() && bNoCard && Command.Branch == ELDSkillBranch::None;
@@ -158,6 +163,7 @@ void DevelopmentFillCommand(FLDBuildReceipt& Receipt, const FLDBuildCommand& Com
         return;
     }
     if (Command.Kind == ELDBuildCommandKind::ActiveChoice || Command.Kind == ELDBuildCommandKind::FinalMod
+        || Command.Kind == ELDBuildCommandKind::SetDelivery
         ? Command.Option.Decode(Definition) : Command.Blueprint.Decode(Definition))
     {
         Receipt.DefinitionId = Definition;
@@ -713,6 +719,8 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     LDProgression::FChoiceOutcome Choice;
     FName Definition;
     FName Forgotten;
+    // SkipActiveOffer: the default delivery placed in an empty slot; SetDelivery: the delivery put in the slot.
+    FName Placed;
     // ReplaceActive / ForgetActive / InstallCard with a replacement: the cards that went back to the library.
     TArray<uint16> Reclaimed;
     int64 Refunded = 0;
@@ -760,7 +768,7 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         const ELDGrowthReason ChoiceReason = Command.Kind == ELDBuildCommandKind::ActiveChoice
             ? LDProgression::ApplyActiveChoice(Definitions, Build, Definition, Command.bLearnIfPossible, Command.Slot, Context,
                 NewBuild, Choice, &Forgotten, &Reclaimed)
-            : LDProgression::ApplySkipActiveOffer(Definitions, Build, Context, NewBuild, SkipPoints);
+            : LDProgression::ApplySkipActiveOffer(Definitions, Build, Context, NewBuild, SkipPoints, &Choice, &Placed);
         if (ChoiceReason != ELDGrowthReason::None)
         {
             return Reject(ChoiceReason);
@@ -865,6 +873,19 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         if (ReplaceReason != ELDGrowthReason::None)
         {
             return Reject(ReplaceReason);
+        }
+        Choice.Result = ELDBuildChoiceResult::Learned;
+        Choice.Slot = Command.Slot;
+        break;
+    }
+    case ELDBuildCommandKind::SetDelivery:
+    {
+        Command.Option.Decode(Placed);
+        const ELDGrowthReason DeliveryReason = LDProgression::ApplySetDelivery(Definitions, Build, Command.Slot, Placed, Context,
+            NewBuild, Forgotten, Reclaimed);
+        if (DeliveryReason != ELDGrowthReason::None)
+        {
+            return Reject(DeliveryReason);
         }
         Choice.Result = ELDBuildChoiceResult::Learned;
         Choice.Slot = Command.Slot;
@@ -994,6 +1015,10 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         Receipt.PointsSpent = Command.PointCounts;
     }
     Receipt.ForgottenId = Forgotten;
+    if (Command.Kind == ELDBuildCommandKind::SkipActiveOffer)
+    {
+        Receipt.DefinitionId = Placed;
+    }
     if (Command.Kind == ELDBuildCommandKind::RankUpSkill)
     {
         const int32 Ranked = Record->Build.ActiveInSlot(Command.Slot);
@@ -1067,7 +1092,8 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     else
     {
         const bool bNamesSlot = Command.Kind == ELDBuildCommandKind::LearnBlueprint || Command.Kind == ELDBuildCommandKind::ReplaceActive
-            || Command.Kind == ELDBuildCommandKind::ForgetActive || Command.Kind == ELDBuildCommandKind::RankUpSkill;
+            || Command.Kind == ELDBuildCommandKind::ForgetActive || Command.Kind == ELDBuildCommandKind::RankUpSkill
+            || Command.Kind == ELDBuildCommandKind::SetDelivery;
         UE_LOG(LogLDGrowth, Log, TEXT("LD_BUILD t=%lld contender=%s kind=%s card=%s slot=%s points=%s unspent=%lld level=%u forgot=%s refunded=%lld awarded=%+lld ordinal=%u reclaimed=%s"),
             GameMode->GetAuthorityNowMs(), *LDLog::Id(ContenderId), *LDLog::EnumName(Command.Kind),
             Receipt.DefinitionId.IsNone() ? TEXT("-") : *Receipt.DefinitionId.ToString(),
