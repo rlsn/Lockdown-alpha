@@ -3095,13 +3095,6 @@ bool SelectCardInstall(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot
 bool SelectCardSwap(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, uint16& OutSerial)
 {
     if (Self.CardCapacity <= 0 || InstalledCards(Self, Catalog) < Self.CardCapacity) { return false; }
-    double BestStored = -1.;
-    for (const FLDOpponentCard& Owned : Self.Cards)
-    {
-        FLDCardTarget Target;
-        if (Owned.IsInstalled() || !CardTarget(Self, Catalog, Owned.DefinitionId, Target)) { continue; }
-        BestStored = FMath::Max(BestStored, OpponentCardFit(Self, Catalog, Goal, Owned.DefinitionId));
-    }
     double Lowest = TNumericLimits<double>::Max();
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
@@ -3113,6 +3106,14 @@ bool SelectCardSwap(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
             Lowest = Fit;
             OutSerial = Owned.Serial;
         }
+    }
+    // A stored card is weighed with that card taken off too, so both sides see the same workshop.
+    double BestStored = -1.;
+    for (const FLDOpponentCard& Owned : Self.Cards)
+    {
+        FLDCardTarget Target;
+        if (Owned.IsInstalled() || !CardTarget(Self, Catalog, Owned.DefinitionId, Target)) { continue; }
+        BestStored = FMath::Max(BestStored, OpponentCardFit(Self, Catalog, Goal, Owned.DefinitionId, OutSerial));
     }
     return BestStored >= 0. && BestStored > Lowest;
 }

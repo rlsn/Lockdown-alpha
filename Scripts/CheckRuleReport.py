@@ -327,7 +327,6 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoOpponentPolicy.Outcomes",
         "Lockdown.Rules.DemoOpponentPolicy.Requests",
         "Lockdown.Rules.DemoOpponentPolicy.InnateDash",
-        "Lockdown.Rules.DemoOpponentPolicy.V7Activations",
         "Lockdown.Rules.DemoOpponentPolicy.RecoveryEscapeKept",
         "Lockdown.Rules.DemoOpponentPolicy.DormRecovery",
         "Lockdown.Rules.DemoOpponentPolicy.Airdrop",
