@@ -1,5 +1,8 @@
 #include "AI/LDOpponentPolicy.h"
 #include "Combat/LDSkillCraft.h"
+#include "Combat/LDAttributeProjection.h"
+#include "Combat/LDCombatDirector.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDTacticalRules.h"
 #include "Combat/LDCombatElements.h"
 #include "Development/LDCampGrowth.h"
@@ -128,6 +131,16 @@ struct FSourceShape
     double AreaRadiusCm = 0;
     double ZoneRadiusCm = 0;
     bool bEmpowerBasic = false;
+    // A crafted skill (EffectiveActive): its shield and heal land on the caster at the release whatever the delivery.
+    bool bCrafted = false;
+    bool bHeal = false;
+    // A pull, and one toward the centre of the area it lands with (it gathers bodies for an area).
+    bool bPull = false;
+    bool bPullCentre = false;
+    // Creations: a lingering zone, a bag (an obstacle that blocks a way) and a contact trap (set on an approach path).
+    bool bZone = false;
+    bool bObstacle = false;
+    bool bTrap = false;
 };
 
 void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& Out)
@@ -141,12 +154,27 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
         case ELDDemoEffectOp::Burn:
         case ELDDemoEffectOp::ZoneBurn: Out.bDamage = true; break;
         case ELDDemoEffectOp::SelfArea: Out.AreaRadiusCm = FMath::Max(Out.AreaRadiusCm, ToDouble(Effect.RadiusCm)); break;
-        case ELDDemoEffectOp::Zone: Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm)); break;
-        case ELDDemoEffectOp::GroundImpact:
-        case ELDDemoEffectOp::ContactTrap: Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm)); break;
-        // N4 & #345 N6: a bag or cordon is placed on the target like a trap.
+        case ELDDemoEffectOp::Zone:
+            Out.bZone = true;
+            Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm));
+            break;
+        case ELDDemoEffectOp::ZoneSlow: Out.bSlow = true; break;
+        case ELDDemoEffectOp::GroundImpact: Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm)); break;
+        case ELDDemoEffectOp::ContactTrap:
+            Out.bTrap = true;
+            Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm));
+            break;
+        // N4: a bag blocks a way; #345 N6: a cordon is placed on the target like a trap.
         case ELDDemoEffectOp::Bag:
+            Out.bObstacle = true;
+            Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm));
+            break;
         case ELDDemoEffectOp::CordonLine: Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm)); break;
+        case ELDDemoEffectOp::Heal: Out.bHeal = true; break;
+        case ELDDemoEffectOp::Pull:
+            Out.bPull = true;
+            Out.bPullCentre |= Effect.bCenterOnly;
+            break;
         case ELDDemoEffectOp::EmpowerBasic:
         case ELDDemoEffectOp::FrenzyWaves: Out.bEmpowerBasic = true; break;
         case ELDDemoEffectOp::Root: Out.bRoot = true; break;
@@ -196,6 +224,7 @@ bool ResolveSource(const FLDOpponentSource& Source, const FLDOpponentSelf& Self,
         Out.Mode = Terms.Target.Mode;
         Out.RangeCm = ToDouble(Terms.Target.RangeCm);
         Out.Element = uint8(Terms.Element);
+        Out.bCrafted = Terms.bCrafted;
         ReadEffects(Terms.Values.Effects, Out);
         return true;
     }
@@ -632,6 +661,48 @@ TOptional<ELDOpponentSourceSlot> EmpowerHostSlot(const FLDOpponentSelf& Self)
     }
 }
 
+// The ground point a cast of Shape takes against Target, inside its range from the own foot:
+//   a bag (obstacle) blocks a way instead of landing on a body: between the own body and the target while the AI protects
+//   itself (a chaser), otherwise just beyond the target on its way away from the AI (its escape line);
+//   a contact trap goes on the approach path, halfway between the two bodies;
+//   an area or impact lands on the mean foot of the target and the bodies of its kind within the area around it.
+FVector GroundAim(const FContext& C, const FSourceShape& Shape, const FLDOpponentUnit& Target, bool bProtect)
+{
+    const FVector From = C.Self.FootCm;
+    const FVector Toward = (Target.FootCm - From).GetSafeNormal2D();
+    const double Gap = C.Distance(Target.FootCm);
+    const auto Clamp = [&](const FVector& Point)
+    {
+        const FVector Offset = Point - From;
+        return Offset.Size2D() <= Shape.RangeCm || Toward.IsNearlyZero() ? Point : From + Toward * Shape.RangeCm;
+    };
+    if (!Toward.IsNearlyZero() && Shape.bObstacle)
+    {
+        return Clamp(bProtect ? From + Toward * (.5 * Gap) : Target.FootCm + Toward * FMath::Max(Shape.ZoneRadiusCm, 1.));
+    }
+    if (!Toward.IsNearlyZero() && Shape.bTrap) { return Clamp(From + Toward * (.5 * Gap)); }
+    FVector Sum = Target.FootCm;
+    int32 Count = 1;
+    for (const FLDOpponentUnit& Unit : C.Frame.Units)
+    {
+        if (Unit.Handle == Target.Handle || Unit.Kind != Target.Kind || !Unit.bTargetable
+            || FVector::Dist2D(Unit.FootCm, Target.FootCm) > Shape.ZoneRadiusCm) { continue; }
+        Sum += Unit.FootCm;
+        ++Count;
+    }
+    const FVector Mean = Sum / double(Count);
+    // The mean only when the target itself is still inside the area there.
+    return FVector::Dist2D(Mean, Target.FootCm) <= Shape.ZoneRadiusCm && (Mean - From).Size2D() <= Shape.RangeCm ? Mean : Target.FootCm;
+}
+
+// A visible enemy telegraph about to land on the own foot: a burst a shield answers.
+bool IncomingBurst(const FContext& C)
+{
+    constexpr int64 BurstLeadMs = 1000;
+    return C.Frame.Warnings.ContainsByPredicate([&C](const FLDOpponentWarning& Warning)
+        { return Warning.RemainingMs <= BurstLeadMs && LDOpponentPolicy::WarningCovers(Warning, C.Self.FootCm); });
+}
+
 // §6.3 fixed order: self-protection, mobility, control, damage; basic attacks stay with the order. With OutCloseInCm, a
 // ready damaging cast the target stands just beyond (inside basic-attack reach, outside the cast's) reports the gap to step
 // in to instead of being skipped.
@@ -659,6 +730,8 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
     // Spec §13 element and reaction choice: among damaging skills, one whose element reacts with the element the target
     // visibly holds goes first, then one that lays an element on a clean target; otherwise the fixed order.
     TArray<ELDOpponentSourceSlot, TInlineAllocator<4>> Ordered(Fixed, UE_ARRAY_COUNT(Fixed));
+    // The area skills that wait this decision for a ready centre pull (it goes first and gathers the bodies they then hit).
+    TArray<ELDOpponentSourceSlot, TInlineAllocator<4>> AreaWaits;
     if (Need.Target)
     {
         const auto Score = [&C, &Need](ELDOpponentSourceSlot Slot)
@@ -671,6 +744,33 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             return Held == ELDCombatElement::None ? 1 : 0;
         };
         Ordered.StableSort([&Score](ELDOpponentSourceSlot A, ELDOpponentSourceSlot B) { return Score(A) > Score(B); });
+        // A pull toward the centre goes before the own area skill when both are up: it gathers the bodies the area then hits.
+        const auto Usable = [&C](ELDOpponentSourceSlot Slot, FSourceShape& Shape)
+        {
+            const auto* Source = C.Self.Sources.FindByPredicate([Slot](const FLDOpponentSource& S) { return S.Slot == Slot; });
+            return Source && Source->bReady && Source->MomentumCostP2 <= C.Self.MomentumP2 && ResolveSource(*Source, C.Self, C.Catalog, Shape);
+        };
+        for (const ELDOpponentSourceSlot Puller : Fixed)
+        {
+            FSourceShape Pull;
+            FLDOpponentRetryKey PullKey;
+            PullKey.Category = ELDOpponentFailure::Activation;
+            PullKey.Slot = uint8(Puller);
+            if (!Usable(Puller, Pull) || !Pull.bPullCentre || !Pull.bDamage || C.Distance(Need.Target->FootCm) > Pull.RangeCm
+                || !C.CanAttempt(PullKey)) { continue; }
+            for (const ELDOpponentSourceSlot Other : Fixed)
+            {
+                FSourceShape Area;
+                if (Other != Puller && Usable(Other, Area) && Area.bDamage && (Area.ZoneRadiusCm > 0 || Area.AreaRadiusCm > 0))
+                { AreaWaits.Add(Other); }
+            }
+            if (!AreaWaits.IsEmpty())
+            {
+                Ordered.Remove(Puller);
+                Ordered.Insert(Puller, 0);
+            }
+            break;
+        }
     }
     if (bHostArmed)
     {
@@ -687,6 +787,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             // A release the bar cannot pay now is never asked for (a crafted skill's build cards raise its cost).
             if (Source->MomentumCostP2 > C.Self.MomentumP2) { continue; }
             if (Tier != 0 && bHostKept && Slot == Host.GetValue()) { continue; }
+            if ((Tier == 2 || Tier == 3) && AreaWaits.Contains(Slot)) { continue; }
             FLDOpponentRetryKey Key;
             Key.Category = ELDOpponentFailure::Activation;
             Key.Slot = uint8(Slot);
@@ -701,6 +802,39 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             case 0:
                 bUse = Shape.Mode == ELDDemoTargetMode::Self
                     && ((Shape.bShield && Need.bProtect) || (Shape.bDispelRoot && Need.bCleanseRoot));
+                // A crafted shield or heal lands on the caster at the release, whatever the delivery: it is spent on
+                // defence (low health under threat; a shield also against a telegraph about to land), never just because
+                // it is ready. A delivery that needs a target is released at the threat it protects against.
+                if (!bUse && Shape.bCrafted && (((Shape.bShield || Shape.bHeal) && Need.bProtect) || (Shape.bShield && IncomingBurst(C))))
+                {
+                    if (Shape.Mode == ELDDemoTargetMode::Self) { bUse = true; }
+                    else if (bTargetInRange && Shape.Mode == ELDDemoTargetMode::Unit)
+                    {
+                        bUse = true;
+                        Body.Handle = Need.Target->Handle;
+                        Body.Epoch = Need.Target->Epoch;
+                        Key.Target = Need.Target->Handle;
+                    }
+                    else if (bTargetInRange && Shape.Mode == ELDDemoTargetMode::DirectionProjectile)
+                    {
+                        Body.Direction = (Need.Target->FootCm - C.Self.FootCm).GetSafeNormal2D();
+                        bUse = !Body.Direction.IsNearlyZero();
+                        Key.Target = Need.Target->Handle;
+                    }
+                    else if (bTargetInRange && Shape.Mode == ELDDemoTargetMode::GroundPoint)
+                    {
+                        bUse = true;
+                        Body.Point = GroundAim(C, Shape, *Need.Target, true);
+                        Key.Target = Need.Target->Handle;
+                    }
+                }
+                // A crafted bag blocks the way between the own body and a chaser while the AI protects itself.
+                if (!bUse && Shape.bObstacle && Need.bProtect && bTargetInRange && Shape.Mode == ELDDemoTargetMode::GroundPoint)
+                {
+                    bUse = true;
+                    Body.Point = GroundAim(C, Shape, *Need.Target, true);
+                    Key.Target = Need.Target->Handle;
+                }
                 break;
             case 1:
                 if (Shape.Mode == ELDDemoTargetMode::DirectionDash && Shape.bDash)
@@ -742,7 +876,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             {
                 // Control goes first: a root; a stun or knockback on a sole sprayer (both reset his progress); a stun or slow
                 // on a rival contender that stands beyond basic-attack reach (it keeps a fleeing body in the fight).
-                const bool bControl = Shape.bRoot || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback))
+                const bool bControl = Shape.bRoot || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback || Shape.bPull))
                     || (Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
                         && (Shape.bStun || Shape.bSlow) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm);
                 if ((Tier == 2 ? bControl : Shape.bDamage && Need.bAllowDamage) && bTargetInRange)
@@ -764,9 +898,10 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                     }
                     else if (Shape.Mode == ELDDemoTargetMode::GroundPoint && Shape.ZoneRadiusCm > 0)
                     {
-                        // #147 active_quick_meeting: the zone is centred on the target's public foot.
+                        // #147 active_quick_meeting: the zone is centred on the target's public foot; an area takes the
+                        // bodies around it too, a bag the target's escape line, a trap its approach path (GroundAim).
                         bUse = true;
-                        Body.Point = Need.Target->FootCm;
+                        Body.Point = GroundAim(C, Shape, *Need.Target, Need.bProtect);
                         Key.Target = Need.Target->Handle;
                     }
                 }
@@ -799,7 +934,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                 // A self shield or brace also covers an ordinary trade: once nothing better is ready, it goes up when a
                 // rival contender stands within attack range (Tier 0 keeps the low-health protection first).
                 bUse = Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
-                    && Shape.Mode == ELDDemoTargetMode::Self && Shape.bShield
+                    && Shape.Mode == ELDDemoTargetMode::Self && Shape.bShield && !Shape.bCrafted
                     && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm;
                 break;
             default:
@@ -1556,10 +1691,11 @@ FLDOpponentRetryKey BuildKey(ELDOpponentBuildKind Kind)
     return Key;
 }
 
-// §6.4 build order: the current offer's choice first, then the card offer's pick and a blueprint into an empty slot; in a
-// rest build window the replacement; a stored card into a free slot; a respec and (with the offer choice) the NPC purchase;
-// then the skill points and the unspent points. Each is sent only when the growth domain would admit it now; one build request at a time. The NPC comes before
-// the points because the points step spends every unspent point.
+// §6.4 build order: the current offer's choice first (with crafted deliveries: its skip, then a delivery placed or changed),
+// then the card offer's pick and a blueprint into an empty slot (crafted: its sale); in a rest build window the replacement;
+// a stored card into a free slot; a respec and (with the offer choice) the NPC purchase; then the unspent points. Each is
+// sent only when the growth domain would admit it now; one build request at a time. The NPC comes before the points because
+// the points step spends every unspent point.
 bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog, FLDOpponentPolicyState& State,
     bool bChooseOffer, FLDOpponentBuildIntent& Out)
 {
@@ -1576,7 +1712,53 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
             Catalog.Get().Parameters.AI);
         State.bBreakoutDrawn = true;
     }
-    if (bChooseOffer && Self.Offer.IsSet()
+    // Modular skill crafting: with crafted deliveries in the catalog the Q/W/E skills are crafted. An active offer is skipped
+    // (its stat point; the server puts the default delivery into the lowest empty unlocked slot), every other empty unlocked
+    // slot takes its best delivery, and once per rest window one slot may change to a delivery that carries clearly more of
+    // the owned build cards (SelectDelivery). An empty slot is filled once an opportunity was consumed and none is pending (a
+    // skip already places the default delivery). DEV build evaluation (bChooseOffer false) keeps its planned fixed actives.
+    const bool bCrafted = bChooseOffer && LDOpponentPolicy::HasCraftedDeliveries(Catalog);
+    if (bCrafted && bChooseOffer && Self.Offer.IsSet()
+        && LDProgression::CommandGate(ELDBuildCommandKind::SkipActiveOffer, Context) == ELDGrowthReason::None)
+    {
+        FLDOpponentRetryKey Key = BuildKey(ELDOpponentBuildKind::SkipActive);
+        Key.Target = Self.Offer->OfferId;
+        if (State.Failures.CanAttempt(Key, Print, Now))
+        {
+            Out = FLDOpponentBuildIntent();
+            Out.Kind = ELDOpponentBuildKind::SkipActive;
+            Out.OfferId = Self.Offer->OfferId;
+            Out.OfferRevision = Self.Offer->OfferRevision;
+            Out.Key = Key;
+            return true;
+        }
+    }
+    if (bCrafted && LDProgression::CommandGate(ELDBuildCommandKind::SetDelivery, Context) == ELDGrowthReason::None)
+    {
+        const uint8 RestMark = LDProgression::IsRestWindow(Context) ? uint8(Frame.Public.Timeline.RestIndex + 1) : 0;
+        const bool bSwap = RestMark != 0 && State.DeliverySwapRest != RestMark;
+        const bool bFill = !Self.Offer.IsSet() && Self.OffersConsumed > 0;
+        uint8 Slot = 0;
+        FString Row;
+        if (LDOpponentPolicy::SelectDelivery(Self, Catalog, bFill, bSwap, Slot, Row))
+        {
+            FLDOpponentRetryKey Key = BuildKey(ELDOpponentBuildKind::SetDelivery);
+            Key.POI = FName(*Row);
+            if (State.Failures.CanAttempt(Key, Print, Now))
+            {
+                // Changing a held delivery spends this rest window's one swap.
+                if (Self.Actives.ContainsByPredicate([Slot](const FLDOpponentActive& Active) { return Active.Slot == Slot; }))
+                { State.DeliverySwapRest = RestMark; }
+                Out = FLDOpponentBuildIntent();
+                Out.Kind = ELDOpponentBuildKind::SetDelivery;
+                Out.Slot = Slot;
+                Out.Option = Row;
+                Out.Key = Key;
+                return true;
+            }
+        }
+    }
+    if (!bCrafted && bChooseOffer && Self.Offer.IsSet()
         && LDProgression::CommandGate(ELDBuildCommandKind::ActiveChoice, Context) == ELDGrowthReason::None)
     {
         FLDOpponentRetryKey Key = BuildKey(ELDOpponentBuildKind::ChooseActive);
@@ -1649,7 +1831,22 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
             return true;
         }
     }
-    if (!Self.Blueprints.IsEmpty()
+    if (bCrafted && !Self.Blueprints.IsEmpty()
+        && LDProgression::CommandGate(ELDBuildCommandKind::SellBlueprint, Context) == ELDGrowthReason::None)
+    {
+        // A fixed active held as a blueprint is never learned over a crafted skill: it is sold for its stat point.
+        FLDOpponentRetryKey Key = BuildKey(ELDOpponentBuildKind::SellBlueprint);
+        Key.POI = FName(*Self.Blueprints[0]);
+        if (State.Failures.CanAttempt(Key, Print, Now))
+        {
+            Out = FLDOpponentBuildIntent();
+            Out.Kind = ELDOpponentBuildKind::SellBlueprint;
+            Out.Blueprint = Self.Blueprints[0];
+            Out.Key = Key;
+            return true;
+        }
+    }
+    if (!bCrafted && !Self.Blueprints.IsEmpty()
         && LDProgression::CommandGate(ELDBuildCommandKind::LearnBlueprint, Context) == ELDGrowthReason::None)
     {
         FString Blueprint;
@@ -1671,7 +1868,7 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
     }
     // #198 rest replacement: a pending blueprint that the preference ranks strictly above the lowest learned active takes
     // its slot (never while an offer is undecided: OfferOutstanding).
-    if (!Self.Offer.IsSet() && !Self.Blueprints.IsEmpty()
+    if (!bCrafted && !Self.Offer.IsSet() && !Self.Blueprints.IsEmpty()
         && LDProgression::CommandGate(ELDBuildCommandKind::ReplaceActive, Context) == ELDGrowthReason::None)
     {
         FString Blueprint;
@@ -1772,7 +1969,7 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
             return true;
         }
     }
-    // Spec §13 rest shop: the skill point while affordable and not bought out, otherwise the best affordable card.
+    // Spec §13 rest shop: the build-card offer while affordable and not bought out, otherwise the best affordable card.
     if (Self.Shop.bStocked && LDProgression::CommandGate(ELDBuildCommandKind::ShopBuy, Context) == ELDGrowthReason::None)
     {
         uint8 ShopSlot = 0;
@@ -1789,23 +1986,6 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
                 Out.Key = Key;
                 return true;
             }
-        }
-    }
-    // Issue #287 spec §13: a skill point goes to the learned skill that deals the most damage at once (branch A/1 on ties).
-    if (Self.SkillPoints > 0
-        && LDProgression::CommandGate(ELDBuildCommandKind::RankUpSkill, Context) == ELDGrowthReason::None)
-    {
-        const FLDOpponentRetryKey Key = BuildKey(ELDOpponentBuildKind::RankUpSkill);
-        uint8 Slot = 0;
-        ELDSkillBranch Branch = ELDSkillBranch::None;
-        if (State.Failures.CanAttempt(Key, Print, Now) && LDOpponentPolicy::PickRankUp(Self, Catalog, Slot, Branch, State.BreakoutGoal))
-        {
-            Out = FLDOpponentBuildIntent();
-            Out.Kind = ELDOpponentBuildKind::RankUpSkill;
-            Out.Slot = Slot;
-            Out.Branch = Branch;
-            Out.Key = Key;
-            return true;
         }
     }
     if (Self.UnspentPoints > 0
@@ -1893,18 +2073,6 @@ void ApplyGoalStat(const FLDBreakoutPreset* Preset, const FLDDemoContentSnapshot
     if (!Relevant.IsValidIndex(Index)) { return; }
     Relevant[Index] = true;
     if (Primary != Index) { Secondary = Primary; Primary = Index; }
-}
-
-// The next branch on the way to Target from Current (None, A then A1/A2, B then B1/B2); None when Current is not on the way.
-ELDSkillBranch NextBranchToward(ELDSkillBranch Current, ELDSkillBranch Target)
-{
-    using EB = ELDSkillBranch;
-    const bool bA = Target == EB::A || Target == EB::A1 || Target == EB::A2;
-    const bool bB = Target == EB::B || Target == EB::B1 || Target == EB::B2;
-    if (Current == EB::None) { return bA ? EB::A : bB ? EB::B : EB::None; }
-    if ((Current == EB::A && (Target == EB::A1 || Target == EB::A2)) || (Current == EB::B && (Target == EB::B1 || Target == EB::B2)))
-    { return Target; }
-    return EB::None;
 }
 
 bool RankActive(const FLDDemoContentSnapshot& Catalog, const FString& Id, const FRoleCover& Others, FActiveRank& Out,
@@ -2388,41 +2556,49 @@ bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Activ
         Error = TEXT("Learned active references an unknown skill branch.");
         return false;
     }
-    Out.bCrafted = Ability->bCrafted;
-    Out.Target = Branch ? Branch->Target : Ability->Target;
-    Out.WindupMs = Branch ? Branch->WindupMs : Ability->WindupMs;
-    Out.Element = Branch ? Branch->Element : Ability->Element;
-    Out.VocabMask = Ability->VocabMask | (Branch ? Branch->VocabMask : 0u);
-    if (!Ability->bCrafted)
-    {
-        Out.Values = Branch ? Branch->Values : Ability->Values;
-        return true;
-    }
-    // A crafted skill: the blank as the own level grows it, then every build card the own build installs on it, folded by the
-    // same composer Combat compiles its release terms with.
-    const FLDDemoAbilityValues* Grown = Catalog.FindValues(*Ability, Self.Level, ELDSkillBranch::None);
+    // The release snapshot as Combat's ActiveOf starts it: the learned branch's target and windup, the values grown for the
+    // own level and rank.
+    const FLDDemoAbilityValues* Grown = Catalog.FindValues(*Ability, Self.Level, Active.Branch);
     if (!Grown)
     {
-        Error = FString::Printf(TEXT("Crafted active %s has no values for level %u."), *Active.DefinitionId, uint32(Self.Level));
+        Error = FString::Printf(TEXT("Active %s has no values for level %u."), *Active.DefinitionId, uint32(Self.Level));
         return false;
     }
-    Out.Values = *Grown;
-    const FName Host(*Active.DefinitionId);
+    Out.bCrafted = Ability->bCrafted;
+    Out.Element = Branch ? Branch->Element : Ability->Element;
+    Out.VocabMask = Ability->VocabMask | (Branch ? Branch->VocabMask : 0u);
+    FLDCombatActiveTerms Terms;
+    Terms.Target = Branch ? Branch->Target : Ability->Target;
+    Terms.WindupMs = Branch ? Branch->WindupMs : Ability->WindupMs;
+    Terms.Values = *Grown;
+    Terms.Branch = Active.Branch;
+    // Every installed card of the own build, as the projection lists them (by serial): the compiler keeps those that target
+    // this skill, folds a crafted host's build cards (LDSkillCraft::Compose) and then applies the workshop modifiers
+    // (reshape, cooldown_cost ...), the same pure fold Combat compiles its release terms with.
     FLDAttributeProjection Own;
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
-        if (Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Active.DefinitionId) { continue; }
+        if (!Owned.IsInstalled()) { continue; }
         FLDInstalledCardTerm& Term = Own.InstalledCards.AddDefaulted_GetRef();
         Term.CardId = FName(*Owned.DefinitionId);
         Term.Serial = Owned.Serial;
         Term.TargetKind = Owned.TargetKind;
-        Term.Active = Host;
+        Term.Active = Owned.TargetActive.IsEmpty() ? NAME_None : FName(*Owned.TargetActive);
         Term.Element = Owned.Element;
         Term.Level = Self.Level;
         Term.Tier = FMath::Max<uint8>(Owned.Tier, 1);
     }
-    if (!LDSkillCraft::Compose(Own, Host, Catalog, Out.Target.Mode, Out.Values, Out.WindupMs, Error)) { return false; }
-    if (Out.Element == ELDDemoSkillElement::None)
+    Own.InstalledCards.StableSort([](const FLDInstalledCardTerm& A, const FLDInstalledCardTerm& B) { return A.Serial < B.Serial; });
+    FLDCombatSourceRef Source;
+    Source.Kind = ELDCombatSourceKind::Learned;
+    Source.DefinitionId = FName(*Active.DefinitionId);
+    if (!LDCombatSourceRules::CompileCardActive(Own, Source, &Catalog, Terms, Error)) { return false; }
+    Out.Target = Terms.Target;
+    Out.WindupMs = Terms.WindupMs;
+    Out.Values = MoveTemp(Terms.Values);
+    // The compiler moves a pull that rides a knockback out of the value set; the AI reads it with the other payloads.
+    if (Terms.PullTerms.IsSet()) { Out.Values.Effects.Add(Terms.PullTerms.GetValue()); }
+    if (Out.bCrafted && Out.Element == ELDDemoSkillElement::None)
     {
         // A hit's elements apply in the order fire, water, shock, chill, rot; the first one present names the skill's element.
         struct FElementOp { ELDDemoEffectOp Op; ELDDemoSkillElement Element; };
@@ -2820,6 +2996,107 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     return bFound;
 }
 
+bool HasCraftedDeliveries(const FLDDemoContentSnapshot& Catalog)
+{
+    const FLDDemoContentDefinitions& Content = Catalog.Get();
+    for (uint8 Slot = 0; Slot < 3; ++Slot) { if (LDProgression::DefaultDelivery(Content, Slot).IsNone()) { return false; } }
+    return true;
+}
+
+double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, uint8 Slot, ELDDemoTargetMode Mode)
+{
+    const FLDDemoContentDefinitions& Content = Catalog.Get();
+    const FLDOpponentActive* Held = Self.Actives.FindByPredicate([Slot](const FLDOpponentActive& Active) { return Active.Slot == Slot; });
+    double Score = 0;
+    for (const FLDOpponentCard& Owned : Self.Cards)
+    {
+        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; });
+        if (!Card || Card->Form != ELDCardForm::Build) { continue; }
+        const bool bFits = LDSkillCraft::Fits(Mode, *Card);
+        if (Held && Owned.TargetKind == ELDCardTargetKind::Skill && Owned.TargetActive == Held->DefinitionId)
+        {
+            // A card on this slot moves with a delivery that carries it and goes back to the library otherwise.
+            Score += bFits ? 2. : -2.;
+        }
+        else if (!Owned.IsInstalled() && bFits) { Score += 1.; }
+    }
+    // The slot's default delivery breaks ties; a delivery another slot already holds counts a little less (a varied kit).
+    const FName Default = LDProgression::DefaultDelivery(Content, Slot);
+    const FLDDemoAbilityDefinition* DefaultRow = Content.Abilities.FindByPredicate([&Default](const FLDDemoAbilityDefinition& Row)
+        { return FName(*Row.Id) == Default; });
+    if (DefaultRow && DefaultRow->Target.Mode == Mode) { Score += .5; }
+    for (const FLDOpponentActive& Other : Self.Actives)
+    {
+        if (Other.Slot == Slot) { continue; }
+        const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Other](const FLDDemoAbilityDefinition& Each)
+            { return Each.Id == Other.DefinitionId; });
+        if (Row && Row->bCrafted && Row->Target.Mode == Mode) { Score -= .75; }
+    }
+    return Score;
+}
+
+bool SelectDelivery(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, bool bAllowFill, bool bAllowSwap, uint8& OutSlot,
+    FString& OutRow)
+{
+    OutSlot = 0;
+    OutRow.Reset();
+    const FLDDemoContentDefinitions& Content = Catalog.Get();
+    if (!HasCraftedDeliveries(Catalog)) { return false; }
+    static const ELDDemoTargetMode Modes[] = {ELDDemoTargetMode::Unit, ELDDemoTargetMode::GroundPoint,
+        ELDDemoTargetMode::DirectionProjectile, ELDDemoTargetMode::Self};
+    // The best delivery row of Slot by DeliveryScore (Modes order on ties), Except left out.
+    const auto Best = [&](uint8 Slot, TOptional<ELDDemoTargetMode> Except, FName& OutBest, double& OutScore)
+    {
+        bool bFound = false;
+        for (const ELDDemoTargetMode Mode : Modes)
+        {
+            if (Except.IsSet() && Mode == Except.GetValue()) { continue; }
+            const FName Row = LDProgression::CraftedRow(Content, Slot, Mode);
+            if (Row.IsNone()) { continue; }
+            const double Score = DeliveryScore(Self, Catalog, Slot, Mode);
+            if (!bFound || Score > OutScore)
+            {
+                bFound = true;
+                OutScore = Score;
+                OutBest = Row;
+            }
+        }
+        return bFound;
+    };
+    const uint8 Unlocked = FMath::Min<uint8>(LDProgression::UnlockedSlots(Content, OpponentBuild(Self, Content)), 3);
+    for (uint8 Slot = 0; bAllowFill && Slot < Unlocked; ++Slot)
+    {
+        if (Self.Actives.ContainsByPredicate([Slot](const FLDOpponentActive& Active) { return Active.Slot == Slot; })) { continue; }
+        FName Row;
+        double Score = 0;
+        if (Best(Slot, TOptional<ELDDemoTargetMode>(), Row, Score))
+        {
+            OutSlot = Slot;
+            OutRow = Row.ToString();
+            return true;
+        }
+    }
+    if (!bAllowSwap) { return false; }
+    // A change needs a clear gain, so a slot never flips back and forth on a near tie.
+    constexpr double SwapMargin = 1.;
+    for (const FLDOpponentActive& Active : Self.Actives)
+    {
+        const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Active](const FLDDemoAbilityDefinition& Each)
+            { return Each.Id == Active.DefinitionId; });
+        if (!Row || !Row->bCrafted || Active.Slot > 2) { continue; }
+        FName Other;
+        double Score = 0;
+        if (Best(Active.Slot, TOptional<ELDDemoTargetMode>(Row->Target.Mode), Other, Score)
+            && Score >= DeliveryScore(Self, Catalog, Active.Slot, Row->Target.Mode) + SwapMargin)
+        {
+            OutSlot = Active.Slot;
+            OutRow = Other.ToString();
+            return true;
+        }
+    }
+    return false;
+}
+
 bool SelectCard(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, FString& OutCard, FString& Error)
 {
     OutCard.Reset();
@@ -2879,8 +3156,8 @@ bool SelectShopBuy(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     OutSlot = 0;
     const FLDShopView& Shop = Self.Shop;
     if (!Shop.bStocked) { return false; }
-    // Spec §13: the skill point when the unspent stat points pay it and it is not bought out, then the random medal likewise,
-    // otherwise the best affordable card.
+    // Spec §13: the build-card offer (ShopSkillPointSlot) when the unspent stat points pay it and it is not bought out, then the
+    // random medal likewise, otherwise the best affordable card.
     if (Shop.SkillPointsBought < Shop.SkillPointsMax && Shop.SkillPointPrice > 0 && Self.UnspentPoints >= Shop.SkillPointPrice)
     {
         OutSlot = FLDBuildCommand::ShopSkillPointSlot;
@@ -2905,6 +3182,13 @@ bool SelectShopBuy(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         if (!Card) { continue; }
         const uint32 Hash = HashCombine(GetTypeHash(Shop.Revision), GetTypeHash(Slot.DefinitionId));
         double Score = double(AI.CardVocabScore) * double(FMath::CountBits64(uint64(Card->VocabMask & Vocab))) + double(Hash % 10000) / 10000.;
+        // A build card is worth what it adds to its best crafted host; without one it is not bought.
+        if (Card->Form == ELDCardForm::Build)
+        {
+            const TOptional<TPair<FLDCardTarget, double>> Place = BuildCardPlace(Self, Catalog, Card->Id);
+            if (!Place.IsSet()) { continue; }
+            Score = FMath::Max(0., Place->Value) + double(Hash % 10000) / 10000.;
+        }
         if (Preset && LDBreakoutPresets::HasCard(*Preset, Slot.DefinitionId)) { Score += double(AI.BreakoutCardScore); }
         if (Score > Best)
         {
@@ -3232,72 +3516,6 @@ const FLDOpponentUnit* TrainingDummy(const FLDOpponentDecisionFrame& Frame)
 }
 
 
-bool PickRankUp(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, uint8& OutSlot, ELDSkillBranch& OutBranch,
-    FName Goal)
-{
-    // A learned goal skill below its goal branch comes first, along the goal's path (preset order).
-    if (const FLDBreakoutPreset* Preset = Detail::GoalPreset(Goal))
-    {
-        for (const FLDBreakoutSkill& Wanted : Preset->Skills)
-        {
-            const FLDOpponentActive* Active = Self.Actives.FindByPredicate([&Wanted](const FLDOpponentActive& Each)
-                { return Each.DefinitionId == Wanted.Ability; });
-            const ELDSkillBranch Next = Active ? Detail::NextBranchToward(Active->Branch, Wanted.Branch) : ELDSkillBranch::None;
-            if (Next != ELDSkillBranch::None)
-            {
-                OutSlot = Active->Slot;
-                OutBranch = Next;
-                return true;
-            }
-        }
-    }
-    // The damage one release of each learned skill deals now (its base plus the own AD/AP shares of every damage package).
-    int64 Best = -1;
-    bool bFound = false;
-    for (const FLDOpponentActive& Active : Self.Actives)
-    {
-        if (LDSkillBranch::RankOf(Active.Branch) >= 3) { continue; }
-        const FLDDemoAbilityDefinition* Ability = Catalog.Get().Abilities.FindByPredicate([&Active](const FLDDemoAbilityDefinition& Row)
-        { return Row.Id == Active.DefinitionId; });
-        // A skill without branches (a crafted blank) has no rank to take.
-        if (!Ability || Ability->Branches.IsEmpty()) { continue; }
-        const FLDDemoAbilityBranch* Variant = Ability->FindBranch(Active.Branch);
-        const FLDDemoAbilityValues& Values = Variant ? Variant->Values : Ability->Values;
-        int64 Damage = 0;
-        for (const FLDDemoEffectDefinition& Effect : Values.Effects)
-        {
-            const ELDDemoEffectOp Op = Effect.GetOp();
-            if (Op != ELDDemoEffectOp::Damage && Op != ELDDemoEffectOp::ZoneDamage && Op != ELDDemoEffectOp::EmpowerBasic) { continue; }
-            Damage += Effect.BaseP2 + Effect.ADRatioBp * Self.Attributes.ADP2 / 10000 + Effect.APRatioBp * Self.Attributes.APP2 / 10000;
-        }
-        if (Damage > Best || (Damage == Best && bFound && Active.Slot < OutSlot))
-        {
-            Best = Damage;
-            OutSlot = Active.Slot;
-            bFound = true;
-            // Spec §13: the next branch sharing more vocabulary keys with the installed cards; A (or the first of the pair) on
-            // ties.
-            const ELDSkillBranch First = Active.Branch == ELDSkillBranch::None ? ELDSkillBranch::A
-                : Active.Branch == ELDSkillBranch::A ? ELDSkillBranch::A1 : ELDSkillBranch::B1;
-            const ELDSkillBranch Second = Active.Branch == ELDSkillBranch::None ? ELDSkillBranch::B
-                : Active.Branch == ELDSkillBranch::A ? ELDSkillBranch::A2 : ELDSkillBranch::B2;
-            uint32 CardVocab = 0;
-            for (const FLDOpponentCard& Owned : Self.Cards)
-            {
-                if (!Owned.IsInstalled()) { continue; }
-                if (const FLDDemoCardDefinition* Card = Catalog.Get().Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; }))
-                { CardVocab |= Card->VocabMask; }
-            }
-            const auto Shared = [Ability, CardVocab](ELDSkillBranch Path)
-            {
-                const FLDDemoAbilityBranch* Branch = Ability->FindBranch(Path);
-                return Branch ? FMath::CountBits64(uint64(Branch->VocabMask & CardVocab)) : -1;
-            };
-            OutBranch = Shared(Second) > Shared(First) ? Second : First;
-        }
-    }
-    return bFound;
-}
 
 FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,
     FLDOpponentPolicyState& State)

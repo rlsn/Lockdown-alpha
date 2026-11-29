@@ -334,6 +334,8 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoOpponentPolicy.CraftedTerms",
         "Lockdown.Rules.DemoOpponentPolicy.CraftedCards",
         "Lockdown.Rules.DemoOpponentPolicy.CraftedAfford",
+        "Lockdown.Rules.DemoOpponentPolicy.CraftedDeliveries",
+        "Lockdown.Rules.DemoOpponentPolicy.CraftedCasts",
         "Lockdown.Rules.DemoOpponentPolicy.HuntLeader",
         "Lockdown.Rules.DemoOpponentPolicy.AvoidBoss",
         "Lockdown.Rules.DemoOpponentPolicy.BossEscapeKept",

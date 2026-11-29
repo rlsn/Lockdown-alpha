@@ -614,9 +614,8 @@ bool RunPriorities(FAutomationTestBase& Test)
     Frame.Public.NowMs += 1;
     Decision = Decide(Frame);
     bGood &= Expect(Test, TEXT("The opening pick never moves"), Decision, EMode::Choose, EBody::None)
-        && Test.TestTrue(TEXT("The opening offer is chosen by the active preference"),
-            Decision.Build.Kind == ELDOpponentBuildKind::ChooseActive && Decision.Build.OfferId == Opening.OfferId
-            && Decision.Build.Option == TEXT("active_snark_bolt"));
+        && Test.TestTrue(TEXT("With crafted deliveries the opening offer is skipped for the default delivery"),
+            Decision.Build.Kind == ELDOpponentBuildKind::SkipActive && Decision.Build.OfferId == Opening.OfferId);
     Frame.bBuildChangeInFlight = true;
     bGood &= Test.TestTrue(TEXT("An in-flight opening choice is not resubmitted"),
         Decide(Frame).Build.Kind == ELDOpponentBuildKind::None);
@@ -627,9 +626,8 @@ bool RunPriorities(FAutomationTestBase& Test)
     Frame.Self.Offer = Offer;
     Decision = Decide(Frame);
     bGood &= Expect(Test, TEXT("Dead: no body intent"), Decision, EMode::DeadWaiting, EBody::None)
-        && Test.TestTrue(TEXT("Dead: the persistent choice is still confirmed"), Decision.Build.Kind == ELDOpponentBuildKind::ChooseActive
-            && Decision.Build.OfferId == Offer.OfferId && Decision.Build.OfferRevision == 3
-            && Decision.Build.Option == TEXT("active_snark_bolt"));
+        && Test.TestTrue(TEXT("Dead: the persistent offer is still resolved"), Decision.Build.Kind == ELDOpponentBuildKind::SkipActive
+            && Decision.Build.OfferId == Offer.OfferId && Decision.Build.OfferRevision == 3);
     Frame.bBuildChangeInFlight = true;
     bGood &= Test.TestTrue(TEXT("A choice awaiting its receipt is not proposed again"),
         Decide(Frame).Build.Kind == ELDOpponentBuildKind::None);
@@ -647,8 +645,8 @@ bool RunPriorities(FAutomationTestBase& Test)
     Frame.Self.Offer = Offer;
     Decision = Decide(Frame);
     bGood &= Expect(Test, TEXT("The offer is resolved alongside the first body intent"), Decision, EMode::Farm,
-        EBody::MoveGround, TEXT("l1")) && Test.TestTrue(TEXT("The offer is confirmed at once"),
-        Decision.Build.Kind == ELDOpponentBuildKind::ChooseActive && Decision.Build.OfferId == Offer.OfferId);
+        EBody::MoveGround, TEXT("l1")) && Test.TestTrue(TEXT("The offer is resolved at once"),
+        Decision.Build.Kind == ELDOpponentBuildKind::SkipActive && Decision.Build.OfferId == Offer.OfferId);
     Frame = Base;
     Frame.Self.OffersConsumed = 1;
     bGood &= Expect(Test, TEXT("A level-one start with its opening pick still farms a low camp"), Decide(Frame), EMode::Farm,
@@ -1449,8 +1447,8 @@ bool RunOutcomes(FAutomationTestBase& Test)
     Frame.Self.Offer = Offer;
     State = FLDOpponentPolicyState();
     Decision = LDOpponentPolicy::Decide(Frame, C, State);
-    bGood &= Test.TestTrue(TEXT("A choice carries its offer key"), Decision.Build.Kind == ELDOpponentBuildKind::ChooseActive
-        && KeyIs(Decision.Build.Key, EFailure::Build, NAME_None, Offer.OfferId, uint8(ELDOpponentBuildKind::ChooseActive)));
+    bGood &= Test.TestTrue(TEXT("A skip carries its offer key"), Decision.Build.Kind == ELDOpponentBuildKind::SkipActive
+        && KeyIs(Decision.Build.Key, EFailure::Build, NAME_None, Offer.OfferId, uint8(ELDOpponentBuildKind::SkipActive)));
     bGood &= Test.TestTrue(TEXT("The body keeps farming alongside the choice"), Decision.Body.Kind == EBody::MoveGround
         && Decision.Body.POI == TEXT("l1"));
     const FLDOpponentRetryKey ChoiceKey = Decision.Build.Key;
@@ -1465,10 +1463,10 @@ bool RunOutcomes(FAutomationTestBase& Test)
     Revised.Self.Offer->OfferRevision += 1;
     FLDOpponentPolicyState RevisedState = State;
     bGood &= Test.TestTrue(TEXT("A new offer revision gives the choice a fresh budget"),
-        LDOpponentPolicy::Decide(Revised, C, RevisedState).Build.Kind == ELDOpponentBuildKind::ChooseActive);
+        LDOpponentPolicy::Decide(Revised, C, RevisedState).Build.Kind == ELDOpponentBuildKind::SkipActive);
     LDOpponentPolicy::RecordOutcome(State, ChoiceKey, ELDOpponentOutcome::Succeeded, Frame.Self, Frame.Public.NowMs, AI);
     bGood &= Test.TestTrue(TEXT("A final success clears the choice key"),
-        LDOpponentPolicy::Decide(Frame, C, State).Build.Kind == ELDOpponentBuildKind::ChooseActive);
+        LDOpponentPolicy::Decide(Frame, C, State).Build.Kind == ELDOpponentBuildKind::SkipActive);
     return bGood;
 }
 
@@ -3657,19 +3655,6 @@ bool FLDDemoOpponentBreakoutGoalTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A goal skill in the offer is taken before every other preference"),
         LDOpponentPolicy::SelectActive(Self, C, Out, Error, Hedgehog) && Out == TEXT("active_stare_down"));
 
-    FLDOpponentSelf Ranker;
-    Ranker.Actives = {Active(TEXT("active_snark_bolt"), 0), Active(TEXT("active_not_mad"), 1)};
-    uint8 Slot = 0xFF;
-    ELDSkillBranch Branch = ELDSkillBranch::None;
-    TestTrue(TEXT("The goal skill takes the skill point, on its goal path"),
-        LDOpponentPolicy::PickRankUp(Ranker, C, Slot, Branch, Hedgehog) && Slot == 1 && Branch == ELDSkillBranch::A);
-    Ranker.Actives[1].Branch = ELDSkillBranch::A;
-    TestTrue(TEXT("Its next rank follows the goal branch"),
-        LDOpponentPolicy::PickRankUp(Ranker, C, Slot, Branch, Hedgehog) && Slot == 1 && Branch == ELDSkillBranch::A1);
-    Ranker.Actives[1].Branch = ELDSkillBranch::A1;
-    TestTrue(TEXT("A goal skill at its goal branch leaves the point to the ordinary pick"),
-        LDOpponentPolicy::PickRankUp(Ranker, C, Slot, Branch, Hedgehog) && Slot == 0);
-
     const FString Skin(TEXT("stat_thick_skin")), Strength(TEXT("stat_strength"));
     FLDOpponentSelf Spender;
     Spender.Actives = {Active(TEXT("active_elbow"), 0)};
@@ -3705,13 +3690,13 @@ namespace LDOpponentPolicyTests
 {
 namespace
 {
-// The first crafted blank of the catalog whose delivery is one of Modes (catalog order), or null.
-const FLDDemoAbilityDefinition* CraftedHost(const FLDDemoContentSnapshot& Catalog, std::initializer_list<ELDDemoTargetMode> Modes)
+// The first crafted row of Slot (LDProgression::CraftedSlot) whose delivery is one of Modes (Modes order), or null.
+const FLDDemoAbilityDefinition* CraftedHost(const FLDDemoContentSnapshot& Catalog, std::initializer_list<ELDDemoTargetMode> Modes, int32 Slot)
 {
     for (const ELDDemoTargetMode Mode : Modes)
     {
-        const FLDDemoAbilityDefinition* Found = Catalog.Get().Abilities.FindByPredicate([Mode](const FLDDemoAbilityDefinition& Row)
-            { return Row.bCrafted && Row.Target.Mode == Mode; });
+        const FLDDemoAbilityDefinition* Found = Catalog.Get().Abilities.FindByPredicate([Mode, Slot](const FLDDemoAbilityDefinition& Row)
+            { return Row.bCrafted && Row.Target.Mode == Mode && LDProgression::CraftedSlot(Row) == Slot; });
         if (Found) { return Found; }
     }
     return nullptr;
@@ -3729,6 +3714,13 @@ const FLDDemoCardDefinition* FittingBuildCard(const FLDDemoContentSnapshot& Cata
 {
     return Catalog.Get().Cards.FindByPredicate([&Host, &Wanted](const FLDDemoCardDefinition& Row)
         { return Row.Form == ELDCardForm::Build && LDSkillCraft::Fits(Host.Target.Mode, Row) && Wanted(Row); });
+}
+
+// Only payload operations and craft costs: no workshop modifier the composer leaves to the card handlers.
+bool PureBuild(const FLDDemoCardDefinition& Card)
+{
+    return !Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return !LDSkillCraft::IsPayloadOp(Effect.GetOp()) && Effect.GetOp() != ELDDemoEffectOp::CraftCost; });
 }
 
 bool HasPayload(const FLDDemoCardDefinition& Card)
@@ -3772,12 +3764,14 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
     for (const FLDDemoAbilityDefinition& Host : C.Get().Abilities)
     {
         if (!Host.bCrafted) { continue; }
-        const FLDDemoCardDefinition* Card = FittingBuildCard(C, Host, [](const FLDDemoCardDefinition& Row) { return HasPayload(Row); });
+        const FLDDemoCardDefinition* Card = FittingBuildCard(C, Host, [](const FLDDemoCardDefinition& Row)
+            { return HasPayload(Row) && PureBuild(Row) && !Row.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+                { return Effect.GetOp() == ELDDemoEffectOp::Pull; }); });
         if (!Card) { continue; }
         ++Checked;
         FLDOpponentSelf Self;
         Self.Level = 1;
-        Self.Actives = {Active(*Host.Id, 0)};
+        Self.Actives = {Active(*Host.Id, uint8(FMath::Max(LDProgression::CraftedSlot(Host), 0)))};
         FLDOpponentActiveTerms Bare, Built;
         FString Error;
         if (!TestTrue(Host.Id + TEXT(": the bare blank resolves ") + Error, LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Bare, Error)))
@@ -3831,7 +3825,7 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
         FLDOpponentActiveTerms Terms;
         FString Error;
         bGood &= TestTrue(TEXT("A fixed skill reads its authored terms"), LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Terms, Error)
-            && !Terms.bCrafted && Terms.Values.Effects.Num() == Fixed->Values.Effects.Num() && Terms.WindupMs == Fixed->WindupMs);
+            && !Terms.bCrafted && Terms.Target.Mode == Fixed->Target.Mode && Terms.WindupMs == Fixed->WindupMs);
     }
     return bGood;
 }
@@ -3848,7 +3842,7 @@ bool FLDDemoOpponentCraftedCardsTest::RunTest(const FString& Parameters)
     if (!ReadApprovedFixture(*this, Catalog)) { return false; }
     const FLDDemoContentSnapshot& C = *Catalog;
     const FLDDemoAbilityDefinition* Host = CraftedHost(C, {ELDDemoTargetMode::Unit, ELDDemoTargetMode::DirectionProjectile,
-        ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::Self});
+        ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::Self}, 1);
     const FLDDemoAbilityDefinition* Fixed = FixedActive(C);
     if (!TestTrue(TEXT("The catalog has a crafted blank and a fixed skill"), Host && Fixed)) { return false; }
     const FLDDemoCardDefinition* Card = FittingBuildCard(C, *Host, [](const FLDDemoCardDefinition& Row) { return HasPayload(Row); });
@@ -3902,7 +3896,7 @@ bool FLDDemoOpponentCraftedCardsTest::RunTest(const FString& Parameters)
         FLDOpponentSelf Full;
         Full.Level = 1;
         Full.CardCapacity = int32(Copies) + 2;
-        Full.Actives = {Active(*Host->Id, 0)};
+        Full.Actives = {Active(*Host->Id, 1)};
         for (int64 Index = 0; Index < Copies; ++Index) { Full.Cards.Add(InstalledOn(uint16(Index + 1), Costly->Id, Host->Id)); }
         Full.Cards.Add(Stored(uint16(Copies + 1), Costly->Id));
         bGood &= TestFalse(FString::Printf(TEXT("After %lld copies of %s one more would cost beyond a full bar"), Copies, *Costly->Id),
@@ -3923,7 +3917,7 @@ bool FLDDemoOpponentCraftedAffordTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!ReadApprovedFixture(*this, Catalog)) { return false; }
     const FLDDemoContentSnapshot& C = *Catalog;
-    const FLDDemoAbilityDefinition* Host = CraftedHost(C, {ELDDemoTargetMode::Unit, ELDDemoTargetMode::DirectionProjectile});
+    const FLDDemoAbilityDefinition* Host = CraftedHost(C, {ELDDemoTargetMode::Unit, ELDDemoTargetMode::DirectionProjectile}, 0);
     if (!TestNotNull(TEXT("The catalog has a targeted or directional crafted blank"), Host)) { return false; }
     FLDOpponentDecisionFrame Base;
     if (!BaseFrame(*this, C, Base)) { return false; }
@@ -3959,6 +3953,271 @@ bool FLDDemoOpponentCraftedAffordTest::RunTest(const FString& Parameters)
         Base.Self.Cards.IsEmpty() || Terms.Values.MomentumCostP2 > Host->Values.MomentumCostP2);
     bGood &= TestTrue(TEXT("At its composed cost the crafted skill is cast"), CastsQ(Engage(Terms.Values.MomentumCostP2)));
     bGood &= TestFalse(TEXT("One momentum short of it, it is not"), CastsQ(Engage(Terms.Values.MomentumCostP2 - 1)));
+    return bGood;
+}
+
+namespace LDOpponentPolicyTests
+{
+namespace
+{
+bool HasOp(const FLDDemoCardDefinition& Card, ELDDemoEffectOp Op, bool bCentre = false)
+{
+    return Card.Effects.ContainsByPredicate([Op, bCentre](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == Op && (!bCentre || Effect.bCenterOnly); });
+}
+
+// A ready source of a crafted row in Slot.
+FLDOpponentSource ReadySource(ELDOpponentSourceSlot Slot, const FString& Row)
+{
+    FLDOpponentSource Out;
+    Out.Slot = Slot;
+    Out.DefinitionId = Row;
+    Out.bReady = true;
+    return Out;
+}
+
+double RangeOf(const FLDOpponentSelf& Self, const FLDOpponentActive& Active, const FLDDemoContentSnapshot& C)
+{
+    FLDOpponentActiveTerms Terms;
+    FString Error;
+    if (!LDOpponentPolicy::EffectiveActive(Self, Active, C, Terms, Error)) { return 0; }
+    return Terms.Target.RangeCm.Denominator > 0 ? double(Terms.Target.RangeCm.Numerator) / double(Terms.Target.RangeCm.Denominator) : 0.;
+}
+}
+}
+
+// Modular skill crafting: the AI fills its unlocked slots with deliveries, picks the delivery its build cards fit, changes a
+// held one only for a clear gain and at most once per rest window, and sends SetDelivery like a player.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCraftedDeliveriesTest, "Lockdown.Rules.DemoOpponentPolicy.CraftedDeliveries",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentCraftedDeliveriesTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoContentDefinitions& Content = C.Get();
+    if (!TestTrue(TEXT("The approved catalog has crafted deliveries for Q, W and E"), LDOpponentPolicy::HasCraftedDeliveries(C))) { return false; }
+    const FName DefaultQ = LDProgression::DefaultDelivery(Content, 0);
+    const FLDDemoAbilityDefinition* DefaultRow = nullptr;
+    FString Error;
+    if (!TestTrue(TEXT("Q has a default delivery row"), C.FindAbilityByName(DefaultQ, DefaultRow, Error) && DefaultRow)) { return false; }
+    const auto ModeOf = [&C](const FString& Id)
+    {
+        const FLDDemoAbilityDefinition* Found = nullptr;
+        FString Ignored;
+        return C.FindAbility(Id, Found, Ignored) && Found ? Found->Target.Mode : ELDDemoTargetMode::DirectionCone;
+    };
+    // A build card the default Q delivery cannot carry but another Q delivery can.
+    const FLDDemoCardDefinition* Picky = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Card)
+    {
+        if (Card.Form != ELDCardForm::Build || LDSkillCraft::Fits(DefaultRow->Target.Mode, Card)) { return false; }
+        for (const ELDDemoTargetMode Mode : {ELDDemoTargetMode::Unit, ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile,
+            ELDDemoTargetMode::Self})
+        {
+            if (!LDProgression::CraftedRow(Content, 0, Mode).IsNone() && LDSkillCraft::Fits(Mode, Card)) { return true; }
+        }
+        return false;
+    });
+
+    FLDOpponentSelf Self;
+    Self.Level = 1;
+    uint8 Slot = 0xFF;
+    FString Row;
+    bool bGood = TestTrue(TEXT("An empty unlocked Q takes its default delivery when no card says otherwise"),
+        LDOpponentPolicy::SelectDelivery(Self, C, true, true, Slot, Row) && Slot == 0 && FName(*Row) == DefaultQ);
+    bGood &= TestFalse(TEXT("Without a fill nothing is placed in an empty slot"), LDOpponentPolicy::SelectDelivery(Self, C, false, true, Slot, Row));
+    Self.Actives = {Active(*DefaultQ.ToString(), 0)};
+    bGood &= TestFalse(TEXT("A locked W is not filled at level 1"), LDOpponentPolicy::SelectDelivery(Self, C, true, false, Slot, Row));
+    if (!Content.Progression.ActiveOfferLevels.IsEmpty())
+    {
+        FLDOpponentSelf Higher = Self;
+        Higher.Level = uint8(Content.Progression.ActiveOfferLevels[0]);
+        bGood &= TestTrue(TEXT("The level that unlocks W fills W with a crafted row"),
+            LDOpponentPolicy::SelectDelivery(Higher, C, true, false, Slot, Row) && Slot == 1 && !Row.IsEmpty());
+    }
+    if (!Picky)
+    {
+        AddWarning(TEXT("No build card fits only some Q deliveries; the delivery-choice cases are skipped."));
+        return bGood;
+    }
+    // Stored picky cards: an empty Q takes a delivery that carries them.
+    FLDOpponentSelf Holder;
+    Holder.Level = 1;
+    Holder.Cards = {Stored(1, Picky->Id), Stored(2, Picky->Id)};
+    bGood &= TestTrue(TEXT("An empty Q takes a delivery its stored build cards fit"),
+        LDOpponentPolicy::SelectDelivery(Holder, C, true, false, Slot, Row) && Slot == 0 && LDSkillCraft::Fits(ModeOf(Row), *Picky));
+    // Held on the default delivery: two stored copies are a clear gain, one is not (no flip on a near tie).
+    Holder.Actives = {Active(*DefaultQ.ToString(), 0)};
+    FString Better;
+    bGood &= TestTrue(TEXT("Two stored copies the held delivery cannot carry change it"),
+        LDOpponentPolicy::SelectDelivery(Holder, C, true, true, Slot, Better) && Slot == 0 && FName(*Better) != DefaultQ
+        && LDSkillCraft::Fits(ModeOf(Better), *Picky));
+    bGood &= TestFalse(TEXT("No change without a swap allowance"), LDOpponentPolicy::SelectDelivery(Holder, C, true, false, Slot, Row));
+    FLDOpponentSelf One = Holder;
+    One.Cards = {Stored(1, Picky->Id)};
+    bGood &= TestFalse(TEXT("One stored copy is no clear gain"), LDOpponentPolicy::SelectDelivery(One, C, true, true, Slot, Row));
+    // Cards already on the held skill that the better delivery cannot carry keep it.
+    if (const FLDDemoCardDefinition* Held = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Card)
+        { return Card.Form == ELDCardForm::Build && LDSkillCraft::Fits(DefaultRow->Target.Mode, Card) && !LDSkillCraft::Fits(ModeOf(Better), Card); }))
+    {
+        FLDOpponentSelf Kept = Holder;
+        Kept.Cards = {InstalledOn(3, Held->Id, DefaultQ.ToString()), InstalledOn(4, Held->Id, DefaultQ.ToString()), Stored(1, Picky->Id),
+            Stored(2, Picky->Id)};
+        bGood &= TestFalse(TEXT("Installed cards another delivery cannot carry keep the held one"),
+            LDOpponentPolicy::SelectDelivery(Kept, C, true, true, Slot, Row) && FName(*Row) == FName(*Better));
+    }
+
+    // The production build step: one change per rest window.
+    FLDOpponentDecisionFrame Frame;
+    if (!BaseFrame(*this, C, Frame)) { return false; }
+    Frame.Public.Phase = ELDMatchPhase::Rest;
+    Frame.Public.Timeline.Stage = ELDMatchStage::Rest;
+    Frame.Public.Timeline.Step = ELDRestStep::Build;
+    Frame.Public.Timeline.RestIndex = 1;
+    Frame.Self.Level = 1;
+    Frame.Self.OffersConsumed = 1;
+    Frame.Self.Actives = Holder.Actives;
+    Frame.Self.Cards = Holder.Cards;
+    FLDOpponentPolicyState State;
+    FLDOpponentDecision Decision = LDOpponentPolicy::Decide(Frame, C, State);
+    bGood &= TestTrue(TEXT("A rest window changes the delivery once"), Decision.Build.Kind == ELDOpponentBuildKind::SetDelivery
+        && Decision.Build.Slot == 0 && FName(*Decision.Build.Option) != DefaultQ && State.DeliverySwapRest == 2);
+    Decision = LDOpponentPolicy::Decide(Frame, C, State);
+    bGood &= TestTrue(TEXT("and not twice in the same rest window"), Decision.Build.Kind != ELDOpponentBuildKind::SetDelivery);
+
+    // The intent becomes the player's command.
+    FLDProgressionView Progression;
+    Progression.bValid = true;
+    FLDOpponentBuildIntent Set;
+    Set.Kind = ELDOpponentBuildKind::SetDelivery;
+    Set.Slot = 0;
+    Set.Option = DefaultQ.ToString();
+    FLDBuildCommand Command;
+    FName Decoded;
+    bGood &= TestTrue(TEXT("SetDelivery carries its slot and crafted row"),
+        LDOpponentRequests::BuildCommand(Set, Progression, C, 7, Command, Error) && Command.Kind == ELDBuildCommandKind::SetDelivery
+        && Command.Slot == 0 && Command.Option.Decode(Decoded) && Decoded == DefaultQ);
+    Set.Slot = 3;
+    bGood &= TestFalse(TEXT("A slot outside Q/W/E is refused"), LDOpponentRequests::BuildCommand(Set, Progression, C, 8, Command, Error));
+    return bGood;
+}
+
+// Modular skill crafting: casts of the new payloads, generic over the composed terms (no ids): an area lands where the
+// bodies stand, a bag blocks a line instead of landing on a body, a trap goes on the approach path, a crafted shield is
+// spent on defence only, and a centre pull goes before the own area skill.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCraftedCastsTest, "Lockdown.Rules.DemoOpponentPolicy.CraftedCasts",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentCraftedCastsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    Base.Self.Level = 1;
+    Base.Self.CardCapacity = 6;
+    const FLDDemoAbilityDefinition* GroundQ = CraftedHost(C, {ELDDemoTargetMode::GroundPoint}, 0);
+    const FLDDemoAbilityDefinition* GroundW = CraftedHost(C, {ELDDemoTargetMode::GroundPoint}, 1);
+    const FLDDemoAbilityDefinition* SelfQ = CraftedHost(C, {ELDDemoTargetMode::Self}, 0);
+    if (!TestTrue(TEXT("The catalog has ground and self deliveries"), GroundQ && GroundW && SelfQ)) { return false; }
+    // One crafted skill on Q with Card installed, engaged against Units[0].
+    const auto Cast = [&](const FLDDemoAbilityDefinition& Host, const FLDDemoCardDefinition* Card, TArray<FLDOpponentUnit> Units,
+        int64 HpP2 = -1)
+    {
+        auto Frame = Base;
+        Frame.Self.Actives = {Active(*Host.Id, 0)};
+        if (Card) { Frame.Self.Cards = {InstalledOn(1, Card->Id, Host.Id)}; }
+        Frame.Self.Sources = {ReadySource(ELDOpponentSourceSlot::Q, Host.Id)};
+        if (HpP2 >= 0) { Frame.Self.HpP2 = HpP2; }
+        Frame.Units = MoveTemp(Units);
+        FLDOpponentPolicyState State;
+        return LDOpponentPolicy::EngageUnit(Frame, C, State, Frame.Units[0]);
+    };
+    const auto FindCard = [&C](const FLDDemoAbilityDefinition& Host, ELDDemoEffectOp Op, bool bCentre)
+    {
+        return FittingBuildCard(C, Host, [Op, bCentre](const FLDDemoCardDefinition& Row) { return HasOp(Row, Op, bCentre); });
+    };
+    bool bGood = true;
+    FLDOpponentSelf Probe = Base.Self;
+    Probe.Actives = {Active(*GroundQ->Id, 0)};
+    const double Range = RangeOf(Probe, Probe.Actives[0], C);
+    const double Gap = .6 * Range;
+
+    if (const FLDDemoCardDefinition* Zone = FindCard(*GroundQ, ELDDemoEffectOp::Zone, false))
+    {
+        // Two contenders side by side: the area lands between them, not on the first one's foot.
+        const FLDOpponentBodyIntent Body = Cast(*GroundQ, Zone, {Unit(2, ELDOpponentUnitKind::Contender, Gap, 0),
+            Unit(3, ELDOpponentUnitKind::Contender, Gap, 60)});
+        bGood &= TestTrue(TEXT("An area lands where the bodies stand"), Body.Kind == EBody::Activate && Body.Source == ELDOpponentSourceSlot::Q
+            && FMath::IsNearlyEqual(Body.Point.Y, 30., 1.) && FMath::IsNearlyEqual(Body.Point.X, Gap, 1.));
+    }
+    else { AddWarning(TEXT("No zone build card fits a ground delivery.")); }
+
+    if (const FLDDemoCardDefinition* Bag = FindCard(*GroundQ, ELDDemoEffectOp::Bag, false))
+    {
+        const FLDOpponentBodyIntent Body = Cast(*GroundQ, Bag, {Unit(2, ELDOpponentUnitKind::Contender, .5 * Range, 0)});
+        bGood &= TestTrue(TEXT("A bag goes on the target's escape line, beyond it"), Body.Kind == EBody::Activate
+            && Body.Point.X > .5 * Range + 1. && FMath::IsNearlyEqual(Body.Point.Y, 0., 1.));
+        const FLDOpponentBodyIntent Shelter = Cast(*GroundQ, Bag, {Unit(2, ELDOpponentUnitKind::Contender, .5 * Range, 0)},
+            Base.Self.MaxHpP2 / 5);
+        bGood &= TestTrue(TEXT("A protecting AI puts the bag between itself and the chaser"), Shelter.Kind == EBody::Activate
+            && Shelter.Point.X > 1. && Shelter.Point.X < .5 * Range - 1.);
+    }
+    else { AddWarning(TEXT("No bag build card fits a ground delivery.")); }
+
+    if (const FLDDemoCardDefinition* Trap = FindCard(*GroundQ, ELDDemoEffectOp::ContactTrap, false))
+    {
+        const FLDOpponentBodyIntent Body = Cast(*GroundQ, Trap, {Unit(2, ELDOpponentUnitKind::Contender, Gap, 0)});
+        bGood &= TestTrue(TEXT("A trap goes on the approach path"), Body.Kind == EBody::Activate
+            && FMath::IsNearlyEqual(Body.Point.X, .5 * Gap, 1.));
+    }
+    else { AddWarning(TEXT("No trap build card fits a ground delivery.")); }
+
+    if (const FLDDemoCardDefinition* Shield = FindCard(*SelfQ, ELDDemoEffectOp::Shield, false))
+    {
+        // A contender beyond the self area: the shield waits at full health and goes up at low health under threat.
+        FLDOpponentSelf Self = Base.Self;
+        Self.Actives = {Active(*SelfQ->Id, 0)};
+        Self.Cards = {InstalledOn(1, Shield->Id, SelfQ->Id)};
+        FLDOpponentActiveTerms Terms;
+        FString Error;
+        double AreaCm = 0;
+        if (LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Terms, Error))
+        {
+            for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+            {
+                if (Effect.GetOp() == ELDDemoEffectOp::SelfArea && Effect.RadiusCm.Denominator > 0)
+                { AreaCm = FMath::Max(AreaCm, double(Effect.RadiusCm.Numerator) / double(Effect.RadiusCm.Denominator)); }
+            }
+        }
+        const TArray<FLDOpponentUnit> Far = {Unit(2, ELDOpponentUnitKind::Contender, AreaCm + 150., 0)};
+        const auto CastsQ = [](const FLDOpponentBodyIntent& Body) { return Body.Kind == EBody::Activate && Body.Source == ELDOpponentSourceSlot::Q; };
+        bGood &= TestFalse(TEXT("A crafted shield is not spent at full health"), CastsQ(Cast(*SelfQ, Shield, Far)));
+        bGood &= TestTrue(TEXT("A crafted shield goes up at low health under threat"), CastsQ(Cast(*SelfQ, Shield, Far, Base.Self.MaxHpP2 / 5)));
+    }
+    else { AddWarning(TEXT("No shield build card fits a self delivery.")); }
+
+    const FLDDemoCardDefinition* Pull = FindCard(*GroundW, ELDDemoEffectOp::Pull, true);
+    const FLDDemoCardDefinition* Area = FindCard(*GroundQ, ELDDemoEffectOp::Zone, false);
+    if (Pull && Area)
+    {
+        // The area on Q (first in the fixed order), the centre pull on W: the pull goes first.
+        auto Frame = Base;
+        Frame.Self.Actives = {Active(*GroundQ->Id, 0), Active(*GroundW->Id, 1)};
+        Frame.Self.Cards = {InstalledOn(1, Area->Id, GroundQ->Id), InstalledOn(2, Pull->Id, GroundW->Id)};
+        Frame.Self.Sources = {ReadySource(ELDOpponentSourceSlot::Q, GroundQ->Id), ReadySource(ELDOpponentSourceSlot::W, GroundW->Id)};
+        const double Both = .5 * FMath::Min(Range, RangeOf(Frame.Self, Frame.Self.Actives[1], C));
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, Both, 0)};
+        FLDOpponentPolicyState State;
+        const FLDOpponentBodyIntent Body = LDOpponentPolicy::EngageUnit(Frame, C, State, Frame.Units[0]);
+        bGood &= TestTrue(TEXT("A centre pull goes before the own area skill"), Body.Kind == EBody::Activate && Body.Source == ELDOpponentSourceSlot::W);
+    }
+    else { AddWarning(TEXT("No centre pull or zone build card fits a ground delivery.")); }
     return bGood;
 }
 
