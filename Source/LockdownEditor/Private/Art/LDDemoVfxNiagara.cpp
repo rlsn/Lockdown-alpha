@@ -539,7 +539,7 @@ namespace
         return Save(*Material, Error) ? Material : nullptr;
     }
 
-    // The chain (active_zap): warm-white core, soft pale-gold energy layer, no outline, no disc, with a hit that
+    // The chain (an electric strike): warm-white core, soft pale-gold energy layer, no outline, no disc, with a hit that
     // says "this body got shocked". Per hop, scaled by the link (a bounce's 56 cm link is 80 % of the first hop's 70):
     //   Bolt      the trunk: 55 cm segments, discrete kinks re-drawn at 25 Hz, width breathing with every redraw, bright
     //             surges running source -> target; full for 130 ms, one dim afterimage frame, gone at 165 ms
@@ -945,7 +945,7 @@ namespace
         return Tell;
     }
 
-    // ------------------------------------------------------------------ water (active_hose_down) and the zap's charge
+    // ------------------------------------------------------------------ water (a water flight) and the electric charge
     // Water: a cohesive see-through stream that breaks into beads with gravity, a cool white glint for its core, mist where
     // it strikes, a dark soaked floor where it lands. Never a flat blue fill, never an outline.
 
@@ -975,7 +975,7 @@ namespace
             .Set(TEXT("Particles.SpriteAlignment"), Along);
     }
 
-    // active_hose_down's windup on the floor (User.Duration, 0.2 s): the band it will soak at its approved reach and half
+    // A flight's windup on the floor (User.Duration, 0.2 s): the band it will soak at its approved reach and half
     // width (User.Width). Two thin cool rails and the far edge draw out within the first third, so the danger area is
     // whole early; inside them a faint flowing water sheet and a bright front fill from the caster to the far edge as the
     // windup runs out, so the front says when it fires. Others' bands keep the same rails and front (danger information
@@ -1033,7 +1033,7 @@ namespace
         return Tell;
     }
 
-    // active_hose_down's release over its band: the stream leaves the hand (about 95 cm over the floor, 30 cm ahead) and arcs
+    // A water flight's release over its band: the stream leaves the hand (about 95 cm over the floor, 30 cm ahead) and arcs
     // down to 25 cm at the far edge, its head reaching the edge in 90 ms; it holds to 0.24 s and its tail runs out to the
     // edge by 0.42 s. Its surface flows (water_flow scrolling) round a cool white pressure core; beads spray off its length
     // and fall, a crown of drops bursts where its head lands, mist hangs over it, and the floor under it darkens as soaked
@@ -1252,7 +1252,7 @@ namespace
         return Hit;
     }
 
-    // active_zap's windup at the casting hand (User.Start, User.Duration 0.25 s): the same warm-white and pale-gold energy as
+    // An electric strike's windup at the casting hand (User.Start, User.Duration 0.25 s): the same warm-white and pale-gold energy as
     // the approved chain (§2.1), gathering: three tiny kinked arcs crawl over a sphere that grows from 8 to 22 cm, redrawn at
     // 25 Hz, motes stream into the hand, and a soft warm glow builds. No star, no disc. The release glow (ZapRelease) and
     // the chain take over at the release.
@@ -1328,7 +1328,7 @@ namespace
         return Charge;
     }
 
-    // ------------------------------------------------------------------ fire (active_seethe; fire hits)
+    // ------------------------------------------------------------------ fire (a fire self area; fire hits)
     // Fire: soft volumetric tongues that rise, lean and thin into wisps (fire_tongue), embers drifting up, dark smoke, a
     // scorched floor with glowing cracks (fire_char). Its hue lives in its palette (deep red edge, orange body, pale gold
     // core), so the parts pass a neutral brightness instead of User.Tint. Never a flat orange disc or a cartoon flame.
@@ -1359,7 +1359,7 @@ namespace
             Own, Points - 1, Own, Points - 1, *Radius, Lift);
     }
 
-    // active_seethe's windup (User.Duration, 0.25 s) round the floor under the caster (User.Start) at its radius (User.Width):
+    // A self area's windup (User.Duration, 0.25 s) round the floor under the caster (User.Start) at its radius (User.Width):
     // a thin ember-orange boundary drawn round within the first third (danger information, same for others' casts), a front
     // ring that grows from the body to the boundary as the windup runs out, and heat gathering at the feet: small tongues
     // licking up round the ankles, taller as the release nears.
@@ -1409,7 +1409,7 @@ namespace
         return Tell;
     }
 
-    // active_seethe's release round the floor under the caster (User.Start) at its radius (User.Width): a wall of flame
+    // A fire self area's release round the floor under the caster (User.Start) at its radius (User.Width): a wall of flame
     // tongues races out from the body to the edge in 0.2 s and collapses, a column of tall tongues bursts up round the body,
     // embers and a little dark smoke climb, a short warm light flashes, and the floor inside the radius is left scorched
     // with glowing cracks that cool over a second and a half. Others' bursts: half the tongues, embers and smoke.
@@ -1577,7 +1577,7 @@ namespace
         return Hit;
     }
 
-    // ------------------------------------------------------------------ chill (active_cola_shake)
+    // ------------------------------------------------------------------ chill (a chill cone)
     // Chill: a shaken-can blast of icy fizz. Fast white-cyan fizz beads that slow in the air, faceted shards tumbling and
     // falling, cold mist that billows and sinks, a frosted floor of branching needles. Hard facets and sinking cold, where
     // water is soft and fire rises.
@@ -1593,7 +1593,7 @@ namespace
             BandDir, *A, BandSide, *A);
     }
 
-    // active_cola_shake's windup (User.Duration, 0.15 s): the cone it will blast at its approved reach and angle, both edges
+    // A chill cone's windup (User.Duration, 0.15 s): the cone it will blast at its approved reach and angle, both edges
     // and the far arc drawn at once in a cold white (danger information, the same for others' casts), and a front arc that
     // runs out to the far arc as the windup ends; a few frost needles creep from the caster's feet.
     FSystemParts ColaTellParts(UMaterial& Material, FString& Error)
@@ -1629,7 +1629,7 @@ namespace
         return Tell;
     }
 
-    // active_cola_shake's release from the hand along the cone (User.Start the floor under the caster, User.End the floor at
+    // A chill cone's release from the hand along the cone (User.Start the floor under the caster, User.End the floor at
     // its reach, User.Width its half angle): a cold flash at the nozzle, a spray of fizz beads that leave fast and slow in
     // the air (drag), faceted shards tumbling out and falling, cold mist billowing through the cone and sinking, and the
     // floor of the cone frosted with needles that melt away over a second. Others' blasts: half the beads, no mist.
@@ -2413,7 +2413,7 @@ namespace
             .Set(TEXT("Particles.Color"), FString::Printf(TEXT("float4(1.0, 0.75, 0.45, 1.0) * float4(6.0, 6.0, 6.0, 1.0) * %s * (1.0 - Particles.NormalizedAge)"), Bright));
     }
 
-    // ------------------------------------------------------------------ active_elbow (a close shove that knocks back 300 cm)
+    // ------------------------------------------------------------------ targeted strike (a close shove)
     // Physical, no element: weight comes from shape and motion in the strike's ink, not colour. Release: a curved pressure
     // sheet shoved out in front of the body with two thinner echoes behind it and dust kicked from the planted foot. Hit: a
     // compressed shock ring at the chest facing the push, a dust plume dragged along the knock-back path as the body slides
@@ -4241,7 +4241,7 @@ namespace
             .Set(TEXT("Particles.Color"), FString::Printf(TEXT("float4(1.0, 1.0, 1.0, %.2f * (1.0 - %s) * saturate(%s / 0.08))"), Alpha, *T, *T));
     }
 
-    // active_snark_bolt and the long arm's chalk: a piece of chalk thrown hard. A bright chalk-white streak at the body, a
+    // A flight and the long arm's chalk: a piece of chalk thrown hard. A bright chalk-white streak at the body, a
     // tail of chalk dust that swells and hangs behind it, and flecks breaking off sideways.
     FSystemParts FlightChalkParts(UMaterial& Material, UMaterial& Top, FString& Error)
     {
@@ -4279,7 +4279,7 @@ namespace
         return Flight;
     }
 
-    // active_stale_takeout: a box of old food in the air. Grease slops off behind it and drops to the floor, a sour haze
+    // A rot flight: a box of old food in the air. Grease slops off behind it and drops to the floor, a sour haze
     // trails it, and the box itself is wrapped in a dull yellow glint.
     FSystemParts FlightSockParts(UMaterial& Material, UMaterial& Top, FString& Error)
     {
@@ -4315,7 +4315,7 @@ namespace
         return Flight;
     }
 
-    // The fist wind of active_flurry_rush: a wall of pushed air. A bowed pressure front across the heading at its radius, two
+    // The fist wind of a spellblade card: a wall of pushed air. A bowed pressure front across the heading at its radius, two
     // fainter echoes trailing it, and dust dragged along the floor under it. No colour of its own: air and dust.
     FSystemParts FlightFistParts(UMaterial& Material, FString& Error)
     {
