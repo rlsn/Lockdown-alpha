@@ -831,7 +831,9 @@ def _validate_cards(data):
 
 
 # The crafted deliveries a build card fits (LDSkillCraft::Fits): an area or a centre pull needs a ground point or a self
-# area, a bag or a trap a ground point; every other payload rides any delivery.
+# area, a bag or a trap a ground point; every other payload rides any delivery. A reshape fits where one of its terms acts
+# (LDSkillCraft::ReshapeActs): the area on every delivery but a unit hit, the cast range on a unit or a flight, the far
+# bonus on every delivery but a self area, the control time anywhere.
 CRAFT_MODES = ("GroundPoint", "DirectionProjectile", "Unit", "Self")
 
 
@@ -843,6 +845,15 @@ def build_card_deliveries(card):
             modes &= {"GroundPoint", "Self"}
         elif op in ("bag", "contact_trap"):
             modes &= {"GroundPoint"}
+        elif op == "reshape" and "control" not in effect:
+            acts = set()
+            if "area" in effect:
+                acts |= set(CRAFT_MODES) - {"Unit"}
+            if "range" in effect:
+                acts |= {"Unit", "DirectionProjectile"}
+            if "far" in effect:
+                acts |= set(CRAFT_MODES) - {"Self"}
+            modes &= acts
     return modes
 
 

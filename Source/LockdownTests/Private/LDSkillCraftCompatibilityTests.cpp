@@ -10,8 +10,10 @@
 
 // Modular skill crafting compatibility over the approved catalog, no ids hard-coded: every build card on every crafted
 // delivery, then every passive on top, is either refused before it is installed (LDProgression::CardTargetReason) or, once
-// accepted, compiles into a release (LDOpponentPolicy::EffectiveActive, the same fold Combat compiles with) that the build
-// card changes. Nothing is accepted and then refused or inert.
+// accepted, compiles into a release (LDOpponentPolicy::EffectiveActive, the same fold Combat compiles with). A card with a
+// payload or a craft cost changes that release; a modifier-only card (reshape, triggers, growth) stays a card that Combat's
+// card handlers read from its host, and a reshape is accepted only where one of its terms acts (LDSkillCraft::ReshapeActs).
+// Nothing is accepted and then refused or inert.
 namespace LDSkillCraftCompatibilityDetail
 {
     // The highest level the blank has grown values for.
@@ -29,6 +31,15 @@ namespace LDSkillCraftCompatibilityDetail
         for (const FLDOpponentActive& Active : Self.Actives) { Build.Actives.Add({FName(*Active.DefinitionId), Active.Slot}); }
         LDProgression::NormalizeBuild(Build);
         return Build;
+    }
+
+    // Whether the release fold reads Card: a payload joins the hit, a craft cost the windup and momentum.
+    bool Folded(const FLDDemoCardDefinition& Card)
+    {
+        return Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+        {
+            return LDSkillCraft::IsPayloadOp(Effect.GetOp()) || Effect.GetOp() == ELDDemoEffectOp::CraftCost;
+        });
     }
 
     double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
@@ -111,7 +122,7 @@ bool FLDSkillCraftCompatibilityTest::RunTest(const FString& Parameters)
                 bGood = false;
                 continue;
             }
-            bGood &= TestFalse(Pair + TEXT(": an accepted card changes the release"), SameRelease(Bare, Built));
+            if (Folded(*Card)) { bGood &= TestFalse(Pair + TEXT(": an accepted card changes the release"), SameRelease(Bare, Built)); }
             // Every passive the build then accepts on its own place leaves the skill compiling.
             const FLDGrowthBuild Holding = BuildOf(Content, With);
             for (const FLDDemoCardDefinition* Passive : Passives)

@@ -35,8 +35,12 @@ namespace LDSkillCraft
     // the centre needs a centre, a ground impact or a self area).
     LOCKDOWN_API bool DeliversEffect(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect);
 
-    // Whether every payload operation of Card can be delivered by a host of this delivery. A card that does not fit is
-    // refused before it is installed; it is never installed to do nothing.
+    // Whether a reshape modifier changes a host of this delivery in at least one of its terms (area, cast range, far bonus,
+    // control time).
+    LOCKDOWN_API bool ReshapeActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect);
+
+    // Whether every payload operation of Card can be delivered by a host of this delivery, and each reshape acts on it. A
+    // card that does not fit is refused before it is installed; it is never installed to do nothing.
     LOCKDOWN_API bool Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Card);
 
     // The flat momentum the copy's craft_cost adds to its host (0 without one).
