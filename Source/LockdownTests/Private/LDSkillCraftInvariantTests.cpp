@@ -151,7 +151,8 @@ bool FLDSkillCraftInvariantFitTest::RunTest(const FString& Parameters)
     for (const FLDDemoAbilityDefinition* Blank : Set.Blanks)
     {
         FLDGrowthBuild Build = LDProgression::StartBuild(Definitions);
-        Build.Actives = {{FName(*Blank->Id), 0}};
+        // A crafted row lives in its own slot (LDProgression::CraftedSlot).
+        Build.Actives = {{FName(*Blank->Id), uint8(FMath::Max(LDProgression::CraftedSlot(*Blank), 0))}};
         for (const FLDDemoCardDefinition* Card : Set.Cards)
         {
             const FString Pair = Card->Id + TEXT(" on ") + Blank->Id;
@@ -211,8 +212,11 @@ bool FLDSkillCraftInvariantOrderTest::RunTest(const FString& Parameters)
     return TestTrue(TEXT("Some multiset was checked"), Checked > 0) && bGood;
 }
 
-// (c) N copies of one card cost exactly N x its bound cost and add N x its additive payloads (damage and its ratios,
-// burn/breach stacks, stun/slow durations, knockback distance); (d) the composed cost and times never fall below the blank's.
+// (c) N copies of one card cost exactly N x its bound cost and follow each payload's merge rule (COMBAT_AND_GROWTH 白板技能合成):
+// damage, zone damage, shield and heal packages, burn/breach/zone-burn stacks, stun/slow durations, knockback, pull and
+// dash-back distances and momentum gains add N times; an area takes the largest radius with its duration and pulses N
+// times; a bag or trap adds its duration and keeps its largest radius; a shield keeps its longest duration; elements and
+// the other once-only payloads stay one row. (d) The composed cost and times never fall below the blank's.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftInvariantCopiesTest, "Lockdown.Rules.SkillCraft.InvariantCopies",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -254,7 +258,48 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                     const FString Row = FString::Printf(TEXT("%s: op %d "), *Label, int32(Op));
                     switch (Op)
                     {
+                    case ELDDemoEffectOp::Shield:
+                        bGood &= TestEqual(Row + TEXT("shield base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + N * Authored.BaseP2);
+                        bGood &= TestEqual(Row + TEXT("shield duration is the longest"), Got->DurationMs,
+                            FMath::Max(Had ? Had->DurationMs : 0, Authored.DurationMs));
+                        break;
+                    case ELDDemoEffectOp::Heal:
+                    case ELDDemoEffectOp::MomentumGain:
+                    case ELDDemoEffectOp::MomentumSteal:
+                        bGood &= TestEqual(Row + TEXT("amount"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + N * Authored.BaseP2);
+                        break;
+                    case ELDDemoEffectOp::Zone:
+                        bGood &= TestTrue(Row + TEXT("zone radius is the largest"), SameCm(Got->RadiusCm,
+                            Had && Had->RadiusCm.Denominator > 0 && Had->RadiusCm.Numerator * Authored.RadiusCm.Denominator
+                                > Authored.RadiusCm.Numerator * Had->RadiusCm.Denominator ? Had->RadiusCm : Authored.RadiusCm));
+                        bGood &= TestEqual(Row + TEXT("zone duration"), Got->DurationMs, (Had ? Had->DurationMs : 0) + N * Authored.DurationMs);
+                        bGood &= TestEqual(Row + TEXT("zone pulses"), int64(Got->Count), int64(Had ? Had->Count : 0) + N * int64(Authored.Count));
+                        break;
+                    case ELDDemoEffectOp::Bag:
+                    case ELDDemoEffectOp::ContactTrap:
+                        bGood &= TestEqual(Row + TEXT("creation duration"), Got->DurationMs, (Had ? Had->DurationMs : 0) + N * Authored.DurationMs);
+                        bGood &= TestTrue(Row + TEXT("creation radius is the largest"), !Had ? SameCm(Got->RadiusCm, Authored.RadiusCm)
+                            : Got->RadiusCm.Numerator * Authored.RadiusCm.Denominator >= Authored.RadiusCm.Numerator * Got->RadiusCm.Denominator);
+                        bGood &= TestNull(Row + TEXT("a creation replaces the throw's impact"), Find(Composed.Values, ELDDemoEffectOp::GroundImpact));
+                        break;
+                    case ELDDemoEffectOp::Pull:
+                    case ELDDemoEffectOp::DashBack:
+                    {
+                        FLDDemoRational Want = Authored.DistanceCm;
+                        Want.Numerator *= N;
+                        if (Had && Had->DistanceCm.Denominator > 0)
+                        {
+                            Want.Numerator = Want.Numerator * Had->DistanceCm.Denominator + Had->DistanceCm.Numerator * Want.Denominator;
+                            Want.Denominator *= Had->DistanceCm.Denominator;
+                        }
+                        bGood &= TestTrue(Row + TEXT("distance"), SameCm(Got->DistanceCm, Want));
+                        break;
+                    }
+                    case ELDDemoEffectOp::ZoneBurn:
+                        bGood &= TestEqual(Row + TEXT("stacks"), int64(Got->Count), int64(Had ? Had->Count : 0) + N * int64(Authored.Count));
+                        break;
                     case ELDDemoEffectOp::Damage:
+                    case ELDDemoEffectOp::ZoneDamage:
                         bGood &= TestEqual(Row + TEXT("base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + N * Authored.BaseP2);
                         bGood &= TestEqual(Row + TEXT("AD"), Got->ADRatioBp, (Had ? Had->ADRatioBp : 0) + N * Authored.ADRatioBp);
                         bGood &= TestEqual(Row + TEXT("AP"), Got->APRatioBp, (Had ? Had->APRatioBp : 0) + N * Authored.APRatioBp);
