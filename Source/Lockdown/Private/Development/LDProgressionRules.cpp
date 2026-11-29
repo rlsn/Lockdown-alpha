@@ -1491,10 +1491,23 @@ bool LDProgression::HasValidSkillHost(const FLDDemoContentDefinitions& Content, 
         Target.Kind = ELDCardTargetKind::Skill;
         Target.Active = Active.Id;
         Target.Element = Element;
-        if (CardTargetReason(Content, Build, Id, Target) == ELDGrowthReason::None)
+        if (CardTargetReason(Content, Build, Id, Target) != ELDGrowthReason::None)
         {
-            return true;
+            continue;
         }
+        // A build card must also leave its host castable once it is added (the install rule, ProgressionCraftedCastable).
+        if (Definition->Form == ELDCardForm::Build)
+        {
+            FLDGrowthBuild With = Build;
+            FLDCardInstance& Copy = With.Cards.AddDefaulted_GetRef();
+            Copy.Id = Id;
+            Copy.Target = Target;
+            if (!ProgressionCraftedCastable(Content, With, Active.Id))
+            {
+                continue;
+            }
+        }
+        return true;
     }
     return false;
 }
