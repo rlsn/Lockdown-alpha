@@ -5,6 +5,7 @@
 #include "AI/LDOpponentFrame.h"
 #include "AI/LDOpponentRequests.h"
 #include "Combat/LDAttributeProjection.h"
+#include "Combat/LDSkillCraft.h"
 #include "Combat/LDCombatTypes.h"
 #include "Development/LDBreakoutPresets.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -3698,6 +3699,267 @@ bool FLDDemoOpponentBreakoutGoalTest::RunTest(const FString& Parameters)
             && LDProgression::UnspentPoints(C.Get(), Sample, XP, Unspent) == ELDGrowthReason::None && Unspent == 0);
     }
     return true;
+}
+
+namespace LDOpponentPolicyTests
+{
+namespace
+{
+// The first crafted blank of the catalog whose delivery is one of Modes (catalog order), or null.
+const FLDDemoAbilityDefinition* CraftedHost(const FLDDemoContentSnapshot& Catalog, std::initializer_list<ELDDemoTargetMode> Modes)
+{
+    for (const ELDDemoTargetMode Mode : Modes)
+    {
+        const FLDDemoAbilityDefinition* Found = Catalog.Get().Abilities.FindByPredicate([Mode](const FLDDemoAbilityDefinition& Row)
+            { return Row.bCrafted && Row.Target.Mode == Mode; });
+        if (Found) { return Found; }
+    }
+    return nullptr;
+}
+
+// The first fixed (not crafted) active of the catalog, or null.
+const FLDDemoAbilityDefinition* FixedActive(const FLDDemoContentSnapshot& Catalog)
+{
+    return Catalog.Get().Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& Row) { return !Row.bCrafted && !Row.Branches.IsEmpty(); });
+}
+
+// The first build card Host's delivery carries that satisfies Wanted (catalog order), or null.
+const FLDDemoCardDefinition* FittingBuildCard(const FLDDemoContentSnapshot& Catalog, const FLDDemoAbilityDefinition& Host,
+    TFunctionRef<bool(const FLDDemoCardDefinition&)> Wanted)
+{
+    return Catalog.Get().Cards.FindByPredicate([&Host, &Wanted](const FLDDemoCardDefinition& Row)
+        { return Row.Form == ELDCardForm::Build && LDSkillCraft::Fits(Host.Target.Mode, Row) && Wanted(Row); });
+}
+
+bool HasPayload(const FLDDemoCardDefinition& Card)
+{
+    return Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return LDSkillCraft::IsPayloadOp(Effect.GetOp()); });
+}
+
+FLDOpponentCard InstalledOn(uint16 Serial, const FString& Card, const FString& Host)
+{
+    FLDOpponentCard Out;
+    Out.Serial = Serial;
+    Out.DefinitionId = Card;
+    Out.TargetKind = ELDCardTargetKind::Skill;
+    Out.TargetActive = Host;
+    return Out;
+}
+
+FLDOpponentCard Stored(uint16 Serial, const FString& Card)
+{
+    FLDOpponentCard Out;
+    Out.Serial = Serial;
+    Out.DefinitionId = Card;
+    return Out;
+}
+}
+}
+
+// Modular skill crafting: the AI reads a crafted slot by its composed terms (the blank plus its own installed build cards,
+// exactly as LDSkillCraft folds them), so installing a card changes what the AI thinks the skill does and costs.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCraftedTermsTest, "Lockdown.Rules.DemoOpponentPolicy.CraftedTerms",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    bool bGood = true;
+    int32 Checked = 0;
+    for (const FLDDemoAbilityDefinition& Host : C.Get().Abilities)
+    {
+        if (!Host.bCrafted) { continue; }
+        const FLDDemoCardDefinition* Card = FittingBuildCard(C, Host, [](const FLDDemoCardDefinition& Row) { return HasPayload(Row); });
+        if (!Card) { continue; }
+        ++Checked;
+        FLDOpponentSelf Self;
+        Self.Level = 1;
+        Self.Actives = {Active(*Host.Id, 0)};
+        FLDOpponentActiveTerms Bare, Built;
+        FString Error;
+        if (!TestTrue(Host.Id + TEXT(": the bare blank resolves ") + Error, LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Bare, Error)))
+        { bGood = false; continue; }
+        const FLDDemoAbilityValues* Base = C.FindValues(Host, 1, ELDSkillBranch::None);
+        bGood &= TestTrue(Host.Id + TEXT(": a bare crafted slot is its blank"), Bare.bCrafted && Base && Bare.Values.Effects.Num() == Base->Effects.Num()
+            && Bare.Values.MomentumCostP2 == Base->MomentumCostP2 && Bare.WindupMs == Host.WindupMs && Bare.Target.Mode == Host.Target.Mode);
+        Self.Cards = {InstalledOn(1, Card->Id, Host.Id)};
+        if (!TestTrue(Host.Id + TEXT(" + ") + Card->Id + TEXT(" resolves ") + Error,
+            LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Built, Error)))
+        { bGood = false; continue; }
+        // The composer itself on the same blank (level 1 grows nothing): the AI's terms are exactly these.
+        FLDDemoAbilityValues Expected = Base ? *Base : FLDDemoAbilityValues();
+        int64 ExpectedWindup = Host.WindupMs;
+        bGood &= TestTrue(Host.Id + TEXT(": the composer folds the card"),
+            LDSkillCraft::AddCopy(Host.Target.Mode, Card->Effects, Expected, ExpectedWindup, Error));
+        bool bSame = Built.Values.MomentumCostP2 == Expected.MomentumCostP2 && Built.Values.CooldownMs == Expected.CooldownMs
+            && Built.WindupMs == ExpectedWindup && Built.Values.Effects.Num() == Expected.Effects.Num();
+        for (const FLDDemoEffectDefinition& Want : Expected.Effects)
+        {
+            const FLDDemoEffectDefinition* Got = Built.Values.Effects.FindByPredicate([&Want](const FLDDemoEffectDefinition& Row)
+                { return Row.GetOp() == Want.GetOp(); });
+            bSame &= Got && Got->BaseP2 == Want.BaseP2 && Got->Count == Want.Count && Got->DurationMs == Want.DurationMs
+                && Got->RatioBp == Want.RatioBp && Got->ADRatioBp == Want.ADRatioBp && Got->APRatioBp == Want.APRatioBp;
+        }
+        bGood &= TestTrue(Host.Id + TEXT(" + ") + Card->Id + TEXT(": the AI's terms are the composed terms"), bSame);
+        bool bChanged = Built.Values.Effects.Num() != Bare.Values.Effects.Num() || Built.WindupMs != Bare.WindupMs
+            || Built.Values.CooldownMs != Bare.Values.CooldownMs || Built.Values.MomentumCostP2 != Bare.Values.MomentumCostP2;
+        for (const FLDDemoEffectDefinition& After : Built.Values.Effects)
+        {
+            const FLDDemoEffectDefinition* Before = Bare.Values.Effects.FindByPredicate([&After](const FLDDemoEffectDefinition& Row)
+                { return Row.GetOp() == After.GetOp(); });
+            bChanged |= Before && (Before->BaseP2 != After.BaseP2 || Before->Count != After.Count || Before->DurationMs != After.DurationMs
+                || Before->ADRatioBp != After.ADRatioBp || Before->APRatioBp != After.APRatioBp);
+        }
+        bGood &= TestTrue(Host.Id + TEXT(" + ") + Card->Id + TEXT(": installing the card changes the AI's terms"), bChanged);
+        // A card installed on another skill, or only stored, leaves this slot alone.
+        Self.Cards = {Stored(1, Card->Id), InstalledOn(2, Card->Id, TEXT("active_somewhere_else"))};
+        FLDOpponentActiveTerms Elsewhere;
+        bGood &= TestTrue(Host.Id + TEXT(": a stored or elsewhere card is no part of the slot"),
+            LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Elsewhere, Error)
+            && Elsewhere.Values.Effects.Num() == Bare.Values.Effects.Num() && Elsewhere.WindupMs == Bare.WindupMs
+            && Elsewhere.Values.MomentumCostP2 == Bare.Values.MomentumCostP2);
+    }
+    bGood &= TestTrue(TEXT("The approved catalog has a crafted blank with a fitting build card"), Checked > 0);
+    // A fixed skill keeps its learned branch's authored terms.
+    if (const FLDDemoAbilityDefinition* Fixed = FixedActive(C))
+    {
+        FLDOpponentSelf Self;
+        Self.Actives = {Active(*Fixed->Id, 0)};
+        FLDOpponentActiveTerms Terms;
+        FString Error;
+        bGood &= TestTrue(TEXT("A fixed skill reads its authored terms"), LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Terms, Error)
+            && !Terms.bCrafted && Terms.Values.Effects.Num() == Fixed->Values.Effects.Num() && Terms.WindupMs == Fixed->WindupMs);
+    }
+    return bGood;
+}
+
+// The AI takes a build card from an offer and installs it on a crafted slot it fits (duplicates included), never on a fixed
+// skill, and never one that would leave the slot costing more than a full bar.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCraftedCardsTest, "Lockdown.Rules.DemoOpponentPolicy.CraftedCards",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentCraftedCardsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoAbilityDefinition* Host = CraftedHost(C, {ELDDemoTargetMode::Unit, ELDDemoTargetMode::DirectionProjectile,
+        ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::Self});
+    const FLDDemoAbilityDefinition* Fixed = FixedActive(C);
+    if (!TestTrue(TEXT("The catalog has a crafted blank and a fixed skill"), Host && Fixed)) { return false; }
+    const FLDDemoCardDefinition* Card = FittingBuildCard(C, *Host, [](const FLDDemoCardDefinition& Row) { return HasPayload(Row); });
+    if (!TestNotNull(TEXT("A build card fits the crafted blank"), Card)) { return false; }
+
+    FLDOpponentSelf Self;
+    Self.Level = 1;
+    Self.CardCapacity = 4;
+    Self.Actives = {Active(*Fixed->Id, 0), Active(*Host->Id, 1)};
+    FLDOpponentCardOffer Offer;
+    Offer.OfferId = FGuid(0xC4, 0, 0, 1);
+    Offer.OfferRevision = 1;
+    Offer.Options = {Card->Id};
+    Self.CardOffer = Offer;
+    FString Picked, Error;
+    bool bGood = TestTrue(TEXT("A build card that adds to a crafted slot is picked"),
+        LDOpponentPolicy::SelectCard(Self, C, NAME_None, Picked, Error) && Picked == Card->Id);
+    bGood &= TestFalse(TEXT("An offer with a fitting build card is not skipped"), LDOpponentPolicy::WantsCardSkip(Self, C));
+    FLDCardTarget Target;
+    bGood &= TestTrue(TEXT("Its place is the crafted slot, never the fixed skill"), LDOpponentPolicy::CardTarget(Self, C, Card->Id, Target)
+        && Target.Kind == ELDCardTargetKind::Skill && Target.Active == FName(*Host->Id));
+    FLDCardTarget Host1;
+    double Gain = 0;
+    bGood &= TestTrue(TEXT("What it adds scores above nothing"), LDOpponentPolicy::BuildCardGain(Self, C, Card->Id, Host1, Gain) && Gain > 0);
+
+    // Stored, it is installed there; a second copy goes on the same slot.
+    Self.CardOffer.Reset();
+    Self.Cards = {Stored(1, Card->Id)};
+    uint16 Serial = 0;
+    bGood &= TestTrue(TEXT("A stored build card is installed on the crafted slot"),
+        LDOpponentPolicy::SelectCardInstall(Self, C, Serial, Target) && Serial == 1 && Target.Active == FName(*Host->Id));
+    Self.Cards = {InstalledOn(1, Card->Id, Host->Id), Stored(2, Card->Id)};
+    bGood &= TestTrue(TEXT("A second copy is installed on the slot too"),
+        LDOpponentPolicy::SelectCardInstall(Self, C, Serial, Target) && Serial == 2 && Target.Active == FName(*Host->Id));
+
+    // Without a crafted slot the build card has no place: it is never put on the fixed skill.
+    FLDOpponentSelf FixedOnly = Self;
+    FixedOnly.Actives = {Active(*Fixed->Id, 0)};
+    FixedOnly.Cards = {Stored(1, Card->Id)};
+    bGood &= TestFalse(TEXT("A fixed skill is no place for a build card"), LDOpponentPolicy::CardTarget(FixedOnly, C, Card->Id, Target));
+    bGood &= TestFalse(TEXT("so it stays stored"), LDOpponentPolicy::SelectCardInstall(FixedOnly, C, Serial, Target));
+
+    // A build card with a momentum cost stops at a full bar.
+    const FLDDemoCardDefinition* Costly = FittingBuildCard(C, *Host, [](const FLDDemoCardDefinition& Row) { return LDSkillCraft::MomentumCostP2(Row) > 0; });
+    const FLDDemoAbilityValues* Base = C.FindValues(*Host, 1, ELDSkillBranch::None);
+    const int64 MaxP2 = C.Get().Parameters.Momentum.MaxP2;
+    if (Costly && Base && Base->MomentumCostP2 <= MaxP2)
+    {
+        const int64 Each = LDSkillCraft::MomentumCostP2(*Costly);
+        const int64 Copies = (MaxP2 - Base->MomentumCostP2) / Each;
+        FLDOpponentSelf Full;
+        Full.Level = 1;
+        Full.CardCapacity = int32(Copies) + 2;
+        Full.Actives = {Active(*Host->Id, 0)};
+        for (int64 Index = 0; Index < Copies; ++Index) { Full.Cards.Add(InstalledOn(uint16(Index + 1), Costly->Id, Host->Id)); }
+        Full.Cards.Add(Stored(uint16(Copies + 1), Costly->Id));
+        bGood &= TestFalse(FString::Printf(TEXT("After %lld copies of %s one more would cost beyond a full bar"), Copies, *Costly->Id),
+            LDOpponentPolicy::CardTarget(Full, C, Costly->Id, Target));
+        bGood &= TestFalse(TEXT("so the stored copy is not installed"), LDOpponentPolicy::SelectCardInstall(Full, C, Serial, Target));
+    }
+    return bGood;
+}
+
+// A crafted skill whose composed cost the bar cannot pay is not cast; at the cost it is.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCraftedAffordTest, "Lockdown.Rules.DemoOpponentPolicy.CraftedAfford",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentCraftedAffordTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoAbilityDefinition* Host = CraftedHost(C, {ELDDemoTargetMode::Unit, ELDDemoTargetMode::DirectionProjectile});
+    if (!TestNotNull(TEXT("The catalog has a targeted or directional crafted blank"), Host)) { return false; }
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    Base.Self.Level = 1;
+    Base.Self.Actives = {Active(*Host->Id, 0)};
+    // With a costed build card when the catalog has one, so the cost is the composed one.
+    if (const FLDDemoCardDefinition* Costly = FittingBuildCard(C, *Host, [](const FLDDemoCardDefinition& Row) { return LDSkillCraft::MomentumCostP2(Row) > 0; }))
+    {
+        Base.Self.Cards = {InstalledOn(1, Costly->Id, Host->Id)};
+    }
+    FLDOpponentActiveTerms Terms;
+    FString Error;
+    if (!TestTrue(TEXT("The crafted slot resolves ") + Error, LDOpponentPolicy::EffectiveActive(Base.Self, Base.Self.Actives[0], C, Terms, Error)))
+    { return false; }
+    const double RangeCm = double(Terms.Target.RangeCm.Numerator) / double(FMath::Max<int64>(Terms.Target.RangeCm.Denominator, 1));
+    FLDOpponentSource Q;
+    Q.Slot = ELDOpponentSourceSlot::Q;
+    Q.DefinitionId = Host->Id;
+    Q.bReady = true;
+    Q.RangeCm = int32(RangeCm);
+    Q.MomentumCostP2 = Terms.Values.MomentumCostP2;
+    Base.Self.Sources = {Q};
+    const auto Engage = [&](int64 MomentumP2)
+    {
+        auto Frame = Base;
+        Frame.Self.MomentumP2 = MomentumP2;
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, RangeCm * .5, 0)};
+        FLDOpponentPolicyState State;
+        return LDOpponentPolicy::EngageUnit(Frame, C, State, Frame.Units[0]);
+    };
+    const auto CastsQ = [](const FLDOpponentBodyIntent& Body) { return Body.Kind == EBody::Activate && Body.Source == ELDOpponentSourceSlot::Q; };
+    bool bGood = TestTrue(TEXT("The composed cost is above the blank's when a costed card is on"),
+        Base.Self.Cards.IsEmpty() || Terms.Values.MomentumCostP2 > Host->Values.MomentumCostP2);
+    bGood &= TestTrue(TEXT("At its composed cost the crafted skill is cast"), CastsQ(Engage(Terms.Values.MomentumCostP2)));
+    bGood &= TestFalse(TEXT("One momentum short of it, it is not"), CastsQ(Engage(Terms.Values.MomentumCostP2 - 1)));
+    return bGood;
 }
 
 #endif
