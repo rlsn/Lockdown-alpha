@@ -3173,7 +3173,7 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
         FFields F(Check, (*Rows)[I], Path);
         FLDDemoRecipeDefinition Row;
         FString Delivery;
-        const TArray<FValue>* Entries;
+        const TArray<FValue>* Entries = nullptr;
         if (!F.Identifier(TEXT("id"), Row.Id) || !F.Text(TEXT("delivery"), Delivery)
             || !Array(F.Take(TEXT("cards")), Entries, Check, Path + TEXT(".cards"), 1, 6)
             || !Check.Require(Row.Id.StartsWith(TEXT("recipe_"), ESearchCase::CaseSensitive)
