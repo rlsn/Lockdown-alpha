@@ -387,8 +387,8 @@ bool FLDBodyMotionHitLayersTest::RunTest(const FString& Parameters)
     // The particle kit: every delivery's cast look bursts, element hits and effects have presets, dashes are detected.
     for (const ELDDemoTargetMode Mode : {ELDDemoTargetMode::Self, ELDDemoTargetMode::Unit, ELDDemoTargetMode::DirectionProjectile, ELDDemoTargetMode::GroundPoint})
     {
-        FLDObservedCastView Cast; Cast.Delivery = uint8(Mode) + 1;
-        const FSkillLook Skill = CastLookOf(Cast);
+        FLDObservedCastView ModeCast; ModeCast.Delivery = uint8(Mode) + 1;
+        const FSkillLook Skill = CastLookOf(ModeCast);
         TestTrue(FString::Printf(TEXT("Delivery %d has a look that bursts"), int32(Mode)), !Skill.bElement && !BurstOf(Skill.Release, Skill.Tint, 1.f).IsEmpty());
     }
     for (int32 Kind = 0; Kind < int32(EBurst::Count); ++Kind)

@@ -221,16 +221,16 @@ void ALDCharacter::Tick(float Delta)
     // The shown cast's public look, composed from the own build the way Combat publishes it to observers (LDCastLook): the
     // authority's cue facts name the acting or released learned ability, so a release snapshot that already cleared the
     // action slot keeps it.
-    FLDObservedCastView Cast;
+    FLDObservedCastView OwnCast;
     if (bCue && Selected.Cue==ELDObservedActionCue::Cast && !Facts.CastDefinitionId.IsNone())
     {
         TSharedPtr<const FLDDemoContentSnapshot> Content;
         FString ContentError;
         const FLDProgressionView* Own=PC->ReadOwnProgression();
         if (Own && Own->bValid && LDDemoEntry::LoadRuntimeContent(Content,ContentError) && Content.IsValid())
-        { Cast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId); }
+        { OwnCast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId); }
     }
-    Body->SetCast(Cast);
+    Body->SetCast(OwnCast);
     // The shown swing's combo step: the released basic's own, else the step the acting (or predicted) swing advances to
     // from the last released one (LDMomentum::NextComboStep, as the authority admits it).
     uint8 ComboStep=0;

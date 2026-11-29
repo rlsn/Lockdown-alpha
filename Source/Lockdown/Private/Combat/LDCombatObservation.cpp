@@ -140,11 +140,11 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
         const bool bActingCast=State->Action.IsSet() && State->Action->Kind!=ELDCombatActionKind::Basic && State->Action->StartedAtMs==Cue.AtMs;
         const FLDCombatSourceRef& CastSource=bActingCast ? State->Action->Source : State->ReleasedSource;
         const FLDDemoAbilityDefinition* CastAbility=nullptr;
-        FLDCombatActiveTerms Terms;
+        FLDCombatActiveTerms CastTerms;
         FString CastError;
         // A released skill the build has since dropped has no terms left: its cue still shows, without a composed look.
-        if (CastContent->FindAbilityByName(CastSource.DefinitionId,CastAbility,CastError) && ActiveOf(*CastRecord,CastSource,CastAbility,Terms))
-        { InOut.ActionCast=LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,BuildCardsOn(CastSource.DefinitionId)); }
+        if (CastContent->FindAbilityByName(CastSource.DefinitionId,CastAbility,CastError) && ActiveOf(*CastRecord,CastSource,CastAbility,CastTerms))
+        { InOut.ActionCast=LDCastLook::Compose(CastTerms.Target,CastTerms.Values,CastTerms.AreaBp,BuildCardsOn(CastSource.DefinitionId)); }
         else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s %s"),*CastSource.DefinitionId.ToString(),*CastError); }
     }
     if (State->Cues.LastReaction!=0 && State->Cues.LastReactionAtMs>0 && NowMs>=State->Cues.LastReactionAtMs

@@ -212,7 +212,7 @@ void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
     UWorld* World = GetWorld();
     ULDImpactFxSubsystem* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
     const bool bAttack = Action == LDBodyMotion::EAction::Attack;
-    const bool bSkill = Action == LDBodyMotion::EAction::Cast && LDCastLook::IsCast(Cast);
+    const bool bSkill = Action == LDBodyMotion::EAction::Cast && LDCastLook::IsCast(ShownCast);
     if (!Impacts || !Art || !FApp::CanEverRender() || !CanShowImpact() || EffectScale <= 0.f || (!bAttack && !bSkill))
     {
         // A withdrawn, cancelled or ended windup takes its telegraph with it.
@@ -245,21 +245,21 @@ void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
                 // a band), a self area's ring at its radius (a brace at the feet without one), an electric strike's charge at
                 // the hand, any other aimed cast's aim along the facing (a targeted cast's target is never public; Combat
                 // shows a landing itself). An accent element rings the feet in its own ink.
-                const LDHitVfx::FSkillLook Skill = LDHitVfx::CastLookOf(Cast);
+                const LDHitVfx::FSkillLook Skill = LDHitVfx::CastLookOf(ShownCast);
                 const FLinearColor Tint = Skill.bElement ? Skill.Tint : LDSliceVfx::StrikeTint(Look);
                 const FVector Floor = Impacts->FloorUnder(Feet);
                 const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
                 const FVector Hand = Mesh->GetSocketLocation(Art->HandBone);
-                const ELDDemoTargetMode Mode = LDCastLook::Delivery(Cast);
-                const float Reach = float(Cast.ReachCm);
+                const ELDDemoTargetMode Mode = LDCastLook::Delivery(ShownCast);
+                const float Reach = float(ShownCast.ReachCm);
                 const bool bLine = Mode == ELDDemoTargetMode::DirectionProjectile || Mode == ELDDemoTargetMode::DirectionLine;
                 const UNiagaraComponent* Tell = bLine && Reach > 0.f && !Ahead.IsNearlyZero()
-                    ? Impacts->Play(LDSliceVfx::ESystem::HoseTell, *this, Floor, Floor + Ahead * Reach, Tint, FMath::Max(float(Cast.WidthCm), 30.f),
+                    ? Impacts->Play(LDSliceVfx::ESystem::HoseTell, *this, Floor, Floor + Ahead * Reach, Tint, FMath::Max(float(ShownCast.WidthCm), 30.f),
                         ActionImpactSeconds, Look, Age, true)
                     : Mode == ELDDemoTargetMode::Self
                         ? Impacts->Play(Reach > 0.f ? LDSliceVfx::ESystem::SeetheTell : LDSliceVfx::ESystem::CastBrace, *this, Floor, Floor, Tint,
                             Reach > 0.f ? Reach : 95.f, ActionImpactSeconds, Look, Age, true)
-                    : Mode == ELDDemoTargetMode::Unit && LDCastLook::MainElement(Cast.Elements) == ELDDemoElement::Electric
+                    : Mode == ELDDemoTargetMode::Unit && LDCastLook::MainElement(ShownCast.Elements) == ELDDemoElement::Electric
                         ? Impacts->Play(LDSliceVfx::ESystem::ZapCharge, *this, Hand, Hand, Tint, 40.f * Look.Size, ActionImpactSeconds, Look, Age, true)
                     : Impacts->Play(LDSliceVfx::ESystem::CastAim, *this, Hand, Floor + Ahead * 40.f, Tint, 40.f, ActionImpactSeconds, Look, Age, true);
                 bTelegraphShown |= Tell != nullptr;
@@ -274,7 +274,7 @@ void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
     // C-09 commit tell (minimal, until the visual team's own): a committing windup, and the windup of a heavy cast (it stuns,
     // knocks back or pulls), adds a wide hot ring at the feet over its usual telegraph, from when the tell is first seen to
     // its release.
-    const bool bHeavyCast = bSkill && LDCastLook::TierOf(Cast) == LDCastLook::ETier::Heavy;
+    const bool bHeavyCast = bSkill && LDCastLook::TierOf(ShownCast) == LDCastLook::ETier::Heavy;
     if ((bCommitTell || bHeavyCast) && CommitTellOnset != ActionOnset && Age < ActionImpactSeconds)
     {
         CommitTellOnset = ActionOnset;
@@ -423,8 +423,8 @@ void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
     ReleasedOnset = ActionOnset;
     UWorld* World = GetWorld();
     ULDImpactFxSubsystem* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
-    if (!Impacts || !CanShowImpact() || !LDCastLook::IsCast(Cast)) { return; }
-    const LDHitVfx::FSkillLook Skill = LDHitVfx::CastLookOf(Cast);
+    if (!Impacts || !CanShowImpact() || !LDCastLook::IsCast(ShownCast)) { return; }
+    const LDHitVfx::FSkillLook Skill = LDHitVfx::CastLookOf(ShownCast);
     const bool bBody = Skill.Release == LDHitVfx::EBurst::Aura || Skill.Release == LDHitVfx::EBurst::Dash;
     const FVector At = bBody ? Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, .45f * HeightCm - HalfHeight))
         : Mesh->GetSocketLocation(Art->HandBone);
@@ -433,9 +433,9 @@ void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
     const float Late = FMath::Max(ShownAge() - ActionImpactSeconds, 0.f);
     const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, bOwnBody, bOwnBody);
     const FLinearColor Tint = Skill.bElement ? Skill.Tint : LDSliceVfx::StrikeTint(Look);
-    const ELDDemoTargetMode Mode = LDCastLook::Delivery(Cast);
-    const ELDDemoElement Main = LDCastLook::MainElement(Cast.Elements);
-    const float Reach = float(Cast.ReachCm);
+    const ELDDemoTargetMode Mode = LDCastLook::Delivery(ShownCast);
+    const ELDDemoElement Main = LDCastLook::MainElement(ShownCast.Elements);
+    const float Reach = float(ShownCast.ReachCm);
     // Its hits take the main element's attachment: a water cast's splash, an electric cast's arc, any other a skill hit.
     const LDSliceVfx::EStrike Strike = Main == ELDDemoElement::Water ? LDSliceVfx::EStrike::Hose
         : Main == ELDDemoElement::Electric ? LDSliceVfx::EStrike::Zap : LDSliceVfx::EStrike::Skill;
@@ -450,14 +450,14 @@ void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
         // An electric strike: the spark at the hand; each hit it lands draws its arc from here or the previous body struck.
         Impacts->Slice(this, LDSliceVfx::ZapRelease(At, Look), Late);
     }
-    else if (const LDSliceVfx::FSkillSystems Systems = LDSliceVfx::SkillSystemsOf(Cast); Systems.Release != LDSliceVfx::ESystem::Count && !Ahead.IsNearlyZero())
+    else if (const LDSliceVfx::FSkillSystems Systems = LDSliceVfx::SkillSystemsOf(ShownCast); Systems.Release != LDSliceVfx::ESystem::Count && !Ahead.IsNearlyZero())
     {
         // The delivery's own release reaching out along the facing to its composed reach (a flight and a landing are their
         // carriers, drawn from Combat's observed effects).
         const FVector Chest = Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, .55f * HeightCm - HalfHeight));
         Impacts->Play(Systems.Release, *this, Chest, Chest + Ahead * (Reach > 0.f ? Reach : 200.f), Tint, 70.f * Look.Size, .9f * Look.Seconds, Look, Late);
     }
-    Impacts->NoteStrike(*this, Strike, At, Facing, bOwnBody, Cast);
+    Impacts->NoteStrike(*this, Strike, At, Facing, bOwnBody, ShownCast);
 }
 
 void ULDHumanoidVisualComponent::UpdateSound()
@@ -493,7 +493,7 @@ void ULDHumanoidVisualComponent::UpdateSound()
         ReleaseSoundOnset = ActionOnset;
         if (ChargeSound.IsValid()) { LDAudioFeel::CutCharge(ChargeSound.Get()); }
         ChargeSound = nullptr;
-        if (bAudible && Age - ActionImpactSeconds < .2f) { LDAudioFeel::Release(*this, bOwnBody, Cast, At); }
+        if (bAudible && Age - ActionImpactSeconds < .2f) { LDAudioFeel::Release(*this, bOwnBody, ShownCast, At); }
     }
 }
 
@@ -511,7 +511,7 @@ void ULDHumanoidVisualComponent::UpdateDash(const FVector& Velocity, bool bFalli
     UWorld* World = GetWorld();
     ULDImpactFxSubsystem* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
     if (!Impacts) { return; }
-    const FLinearColor Tint = LDHitVfx::CastLookOf(Cast).Tint;
+    const FLinearColor Tint = LDHitVfx::CastLookOf(ShownCast).Tint;
     // The wake: dust off the floor and air streaks behind the body, along the way it runs.
     const FVector Floor = Impacts->FloorUnder(Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, -HalfHeight))) + FVector(0, 0, 10.f);
     DashTrail = Impacts->ShowLoop(*Pivot, DashTrail, LDSliceVfx::ESystem::DashWake, Floor, Floor + Velocity.GetSafeNormal2D() * 100., FLinearColor::White, 30.f,
@@ -1097,10 +1097,10 @@ void ULDHumanoidVisualComponent::PlayClip(bool bFalling, float Speed)
         if (auto* Animation=Cast<ULDBasketballAnimInstance>(Mesh->GetAnimInstance()))
         {
             const bool bOverride=bPosed&&State!=ELDArtAnim::Attack&&State!=ELDArtAnim::Cast;
-            Animation->SetActionStyle(ComboStep,Cast.Delivery);
+            Animation->SetActionStyle(ComboStep,ShownCast.Delivery);
             Animation->Prepare(Clock,Speed,GetOwner()?GetOwner()->GetActorRotation().Yaw:0.f,Showing,ActionAge,
                 ImpactSeconds,ActionOnset,bOverride?Entry->Sequence.Get():nullptr,Time,
-                Showing==EAction::Cast&&!LDCastLook::IsCast(Cast)&&LDHitVfx::IsDashing(Speed,bKnockback,bFalling),CanShowImpact());
+                Showing==EAction::Cast&&!LDCastLook::IsCast(ShownCast)&&LDHitVfx::IsDashing(Speed,bKnockback,bFalling),CanShowImpact());
         }
         return;
     }
@@ -1173,7 +1173,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     // timing are untouched and it is at rest outside the action.
     const LDBodyMotion::EAction ShapeAction = ShownAction();
     const LDActionMotion::FShape Shape = bFalling || ShapeAction == LDBodyMotion::EAction::None ? LDActionMotion::FShape()
-        : LDActionMotion::ShapeOf(LDActionMotion::FamilyOf(ShapeAction == LDBodyMotion::EAction::Attack, ComboStep, Cast.Delivery), ShownAge(),
+        : LDActionMotion::ShapeOf(LDActionMotion::FamilyOf(ShapeAction == LDBodyMotion::EAction::Attack, ComboStep, ShownCast.Delivery), ShownAge(),
             Action == LDBodyMotion::EAction::None ? RetractImpact : ActionImpactSeconds);
     const FRotator VisualLean(LeanPitch, FRotator::NormalizeAxis(VisualYaw - TargetYaw) + Shape.YawDeg, LeanRoll);
     Mesh->SetRelativeRotation(Art->MeshTransform.GetRotation() * FQuat(VisualLean));

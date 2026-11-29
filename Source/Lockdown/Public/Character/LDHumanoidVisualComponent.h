@@ -79,8 +79,8 @@ public:
     void Retract();
     // The shown cast's public composition (FLDObservedUnitView::ActionCast; empty for none or the innate dash): its windup
     // telegraph, motion, release, the hits it lands and its dash trail colour (LDCastLook, LDHitVfx::CastLookOf).
-    void SetCast(const FLDObservedCastView& InCast) { Cast = InCast; }
-    const FLDObservedCastView& GetCast() const { return Cast; }
+    void SetCast(const FLDObservedCastView& InCast) { ShownCast = InCast; }
+    const FLDObservedCastView& GetCast() const { return ShownCast; }
     // C-09: the shown windup is a committing start (an observed unit's public commit tell).
     void SetCommitTell(bool bCommit) { bCommitTell = bCommit; }
     // The combo step (1..3) of the shown basic attack (FLDObservedUnitView::ActionComboStep; the own body's from its
@@ -192,7 +192,7 @@ private:
     double StateShellAt = -1;
     TWeakObjectPtr<class UAudioComponent> ChargeSound;
     void UpdateSound();
-    FLDObservedCastView Cast;
+    FLDObservedCastView ShownCast;
     bool bDashing = false;
     double LastGhostAt = -1;
     double ReactionOnset = -1, ReactionAtServerSec = -1;
