@@ -2,6 +2,7 @@
 #include "Character/LDHitFeel.h"
 #include "Combat/LDCombatCues.h"
 #include "Combat/LDCombatElements.h"
+#include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
 #include "UI/LDBroadcastStyle.h"
 
@@ -753,6 +754,32 @@ const LDHitVfx::FSkillLook* LDHitVfx::SkillLookOf(FName Id)
     if (Id.IsNone()) { return nullptr; }
     for (const FSkillLook& Look : SkillLooks()) { if (Id == FName(Look.Id)) { return &Look; } }
     return nullptr;
+}
+
+const LDHitVfx::FSkillLook* LDHitVfx::CraftedLookOf(ELDDemoTargetMode Mode, ELDDemoElement Element)
+{
+    using A = ELDDemoAbilityId;
+    const bool bAimed = Mode == ELDDemoTargetMode::Unit || Mode == ELDDemoTargetMode::DirectionProjectile;
+    if (bAimed)
+    {
+        switch (Element)
+        {
+        case ELDDemoElement::Fire: return SkillLookOf(uint8(A::ActiveSeethe));
+        case ELDDemoElement::Water: return SkillLookOf(uint8(A::ActiveHoseDown));
+        case ELDDemoElement::Electric: return SkillLookOf(uint8(A::ActiveZap));
+        case ELDDemoElement::Chill: return SkillLookOf(uint8(A::ActiveColaShake));
+        case ELDDemoElement::Rot: return SkillLookOf(uint8(A::ActiveStaleTakeout));
+        default: break;
+        }
+    }
+    switch (Mode)
+    {
+    case ELDDemoTargetMode::Self: return SkillLookOf(uint8(A::ActiveBrace));
+    case ELDDemoTargetMode::Unit: return SkillLookOf(uint8(A::ActiveElbow));
+    case ELDDemoTargetMode::DirectionProjectile: return SkillLookOf(uint8(A::ActiveSnarkBolt));
+    case ELDDemoTargetMode::GroundPoint: return SkillLookOf(uint8(A::ActiveCalculusDrop));
+    default: return nullptr;
+    }
 }
 
 LDHitVfx::FZone LDHitVfx::ZoneOf(ELDObservedProjectileLook Look, float RadiusCm, float EffectScale)

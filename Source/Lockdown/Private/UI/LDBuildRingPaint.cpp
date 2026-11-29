@@ -135,10 +135,10 @@ TArray<FString> LDRingPaint::Wrap(const FString& Value,const FSlateFontInfo& Fon
     int32 Index=0;
     while(Index<Value.Len())
     {
-        // A token: one wide character, or a run of narrow ones up to a space.
+        // A token: one wide character, a line break, or a run of narrow ones up to a space or a line break.
         FString Token;
-        if(IsWide(Value[Index])){Token.AppendChar(Value[Index++]);}
-        else{while(Index<Value.Len()&&!IsWide(Value[Index])){const TCHAR C=Value[Index++];Token.AppendChar(C);if(C==TEXT(' ')){break;}}}
+        if(IsWide(Value[Index])||Value[Index]==TEXT('\n')){Token.AppendChar(Value[Index++]);}
+        else{while(Index<Value.Len()&&!IsWide(Value[Index])&&Value[Index]!=TEXT('\n')){const TCHAR C=Value[Index++];Token.AppendChar(C);if(C==TEXT(' ')){break;}}}
         if(Token==TEXT("\n")){Lines.Add(Line);Line.Reset();continue;}
         const FString Next=Line+Token;
         if(!Line.IsEmpty()&&Measure(Next,Font).X>Width)

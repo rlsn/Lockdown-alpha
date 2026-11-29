@@ -195,6 +195,15 @@ private:
     bool bDragging=false;
     // Where the dragged thing came from: a card or medal taken off the ring goes back to the library when dropped off it.
     bool bDragFromRing=false;
+    // A card offer option being dragged: dropped on a Q/W/E host it is picked and installed there in one command
+    // (ULDChoicesPanel::PickCardOfferOn).
+    int32 DraggedOffer=INDEX_NONE;
+    // The host form of what the pointer holds (a hand or ring card, or a dragged card offer; Count for nothing) and, for a
+    // build card not yet installed, the Q/W/E slots that can take it (LDHUD::CraftPreview; bit 0 = Q); every slot otherwise.
+    ELDCardForm HeldHostForm(uint8& OutSlots) const;
+    mutable FName FitMemoCard;
+    mutable uint32 FitMemoModel=0;
+    mutable uint8 FitMemoSlots=0;
     void BeginDrag();
     void DropAt(const FHit& Target);
     bool bShowHand=false;
@@ -308,6 +317,8 @@ private:
         bool bBodyIcon=false;
         // Stat hover: the orange gain of one more point.
         FString Gain;
+        // The body's wrapped lines at most (a crafted skill and a build card's slot preview take four).
+        int32 BodyLines=3;
     };
     FInfo InfoOf(const FHit& Hit) const;
     // Painting, one layer of the instrument each.

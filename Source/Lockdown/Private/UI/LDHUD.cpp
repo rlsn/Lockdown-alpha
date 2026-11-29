@@ -2713,8 +2713,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         }
         HudSetText(Entry.Cost,View.Cost);HudSetShown(Entry.CostChip,!View.Cost.IsEmpty(),ESlateVisibility::HitTestInvisible);
         {
-            // The element the bound active applies, in its element ink.
-            const uint8 Element=Index<3&&Input.bHasSource?LDHUD::SkillElement(Content,Input.DefinitionId,Input.Branch):0;
+            // The element the bound active applies (a crafted skill's first installed one), in its element ink.
+            const uint8 Element=Index<3&&Input.bHasSource?LDHUD::SlotElement(Content,Progression,Input.DefinitionId,Input.Branch):0;
             const FLinearColor Inks[6]={LDBroadcast::White,LDBroadcast::Fire,LDBroadcast::Water,LDBroadcast::Shock,LDBroadcast::Chill,LDBroadcast::Rot};
             HudSetShown(Entry.ElementChip,Element>0&&Element<6,ESlateVisibility::HitTestInvisible);
             if(Element>0&&Element<6)
@@ -2734,9 +2734,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             const FLDActiveSlotView* Learned=Progression&&ProgressionSlot!=INDEX_NONE
                 ?Progression->Actives.FindByPredicate([ProgressionSlot](const FLDActiveSlotView& Row){return Row.Slot==ProgressionSlot;}):nullptr;
             const uint8 Rank=Learned?LDSkillBranch::RankOf(Learned->Branch):0;
-            HudSetText(Entry.Ranks,Learned?LDHUD::RankDots(Rank):FString());
-            HudSetShown(Entry.Ranks,Learned!=nullptr,ESlateVisibility::HitTestInvisible);
-            HudSetShown(Entry.Plus,Learned&&Rank<3&&Progression->SkillPoints>0&&bAlive,ESlateVisibility::Visible);
+            const bool bRanked=Learned&&!LDHUD::CraftedAbility(Content,Learned->DefinitionId);
+            HudSetText(Entry.Ranks,bRanked?LDHUD::RankDots(Rank):FString());
+            HudSetShown(Entry.Ranks,bRanked,ESlateVisibility::HitTestInvisible);
+            HudSetShown(Entry.Plus,LDHUD::CanRankUp(Learned,Progression?Progression->SkillPoints:0,Content)&&bAlive,ESlateVisibility::Visible);
         }
         HudSetText(Entry.Gap,View.Gap);HudSetShown(Entry.Gap,!View.Gap.IsEmpty()&&!bCooling,ESlateVisibility::HitTestInvisible);
         Entry.Cooldown->SetPercent(View.CooldownFraction);HudSetShown(Entry.Cooldown,bCooling,ESlateVisibility::HitTestInvisible);
@@ -3161,7 +3162,7 @@ void ULDHUD::RefreshRankUp(const FLDProgressionView* Progression,const FLDDemoCo
 {
     const FLDActiveSlotView* Learned=Progression&&RankSlot!=INDEX_NONE
         ?Progression->Actives.FindByPredicate([this](const FLDActiveSlotView& Row){return Row.Slot==RankSlot;}):nullptr;
-    RankOptions=Learned&&Progression->SkillPoints>0?LDHUD::NextBranches(Learned->Branch):TArray<ELDSkillBranch>();
+    RankOptions=LDHUD::CanRankUp(Learned,Progression?Progression->SkillPoints:0,Content)?LDHUD::NextBranches(Learned->Branch):TArray<ELDSkillBranch>();
     // A page without a legal next rank (no point left, a forgotten skill, rank 3) closes itself.
     if(RankOptions.Num()!=RankCards.Num()){RankSlot=INDEX_NONE;RankOptions.Reset();}
     HudSetShown(RankPage,RankSlot!=INDEX_NONE,ESlateVisibility::Visible);
@@ -3400,7 +3401,7 @@ bool ULDHUD::HandleContextualKeyPress(const FKey& Key,bool bAlt,bool bCtrl,bool 
                 const FLDProgressionView* Prog=PC->ReadOwnProgression();
                 const FLDActiveSlotView* Learned=Prog&&ProgSlot!=INDEX_NONE
                     ?Prog->Actives.FindByPredicate([ProgSlot](const FLDActiveSlotView& Row){return Row.Slot==ProgSlot;}):nullptr;
-                if(Learned&&LDSkillBranch::RankOf(Learned->Branch)<3&&Prog->SkillPoints>0&&PC->OwnerState.LifePhase==ELDLifePhase::Alive)
+                if(LDHUD::CanRankUp(Learned,Prog?Prog->SkillPoints:0,DisplayDefinitions())&&PC->OwnerState.LifePhase==ELDLifePhase::Alive)
                 {
                     OpenRankUp(ProgSlot);
                     return true;

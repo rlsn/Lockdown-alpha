@@ -846,7 +846,7 @@ void ULDWorkshop::LayoutCard()
     const float W=FMath::Min(720.f*U,float(L.Size.X)-32.f*U);
     const float Icon=72.f*U;
     const float TextW=W-(18.f*U+Icon+16.f*U)-30.f*U;
-    const int32 Lines=LDRingPaint::Wrap(Info.Body,Face(EFace::Regular,20.f,F),TextW,3).Num();
+    const int32 Lines=LDRingPaint::Wrap(Info.Body,Face(EFace::Regular,20.f,F),TextW,Info.BodyLines).Num();
     const float H=FMath::Max(Icon+28.f*U,12.f*U+34.f*F+26.f*F+(Info.Gain.IsEmpty()?0.f:26.f*F)+Lines*26.f*F+12.f*U);
     // Above the ring's top; where that would cover the hovered part or the HUD's toast, in the top-right corner.
     FBox2D Card=BoxAt(FVector2D(FMath::Clamp(float(L.Centre.X)-W*.5f,16.f*U,float(L.Size.X)-16.f*U-W),8.f*U),FVector2D(W,H));
@@ -1067,6 +1067,36 @@ const FCard* ULDWorkshop::SelectedCard() const
     }
     return nullptr;
 }
+ELDCardForm ULDWorkshop::HeldHostForm(uint8& OutSlots) const
+{
+    OutSlots=0x7;
+    FName Definition;
+    ELDCardForm Form=ELDCardForm::Count;
+    bool bNew=false;
+    if(const FCard* Held=SelectedCard())
+    {
+        Form=Held->Form;Definition=Held->Definition;
+        bNew=Ring.Hand.ContainsByPredicate([this](const FCard& Card){return Card.Key==Selected;});
+    }
+    else if(DraggedOffer!=INDEX_NONE&&Ring.Batch.Kind==EBatch::Card&&Ring.Batch.Options.IsValidIndex(DraggedOffer))
+    {
+        Form=Ring.Batch.Options[DraggedOffer].Form;Definition=Ring.Batch.Options[DraggedOffer].Id;bNew=true;
+    }
+    if(Form==ELDCardForm::Count){return Form;}
+    // A build card not yet installed lights only the slots its preview admits; an installed one moving keeps its capacity.
+    if(Form==ELDCardForm::Build&&bNew)
+    {
+        if(FitMemoCard!=Definition||FitMemoModel!=ModelSerial)
+        {
+            FitMemoCard=Definition;FitMemoModel=ModelSerial;FitMemoSlots=0;
+            const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Definition,View0,Latest.Content,Latest.Stats,Latest.Keys);
+            if(!Preview.bBuild){FitMemoSlots=0x7;}
+            for(const LDHUD::FCraftSlotPreview& Slot:Preview.Slots){if(Slot.Fit==LDHUD::ECraftFit::Fits){FitMemoSlots|=uint8(1u<<Slot.Slot);}}
+        }
+        OutSlots=FitMemoSlots;
+    }
+    return HostFormOf(Form);
+}
 bool ULDWorkshop::HandleKey(const FKey& Key)
 {
     const int32 Index=Key==EKeys::One||Key==EKeys::NumPadOne?0:Key==EKeys::Two||Key==EKeys::NumPadTwo?1:Key==EKeys::Three||Key==EKeys::NumPadThree?2:INDEX_NONE;
@@ -1089,7 +1119,9 @@ FReply ULDWorkshop::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPoi
     // A card, a medal or a blueprint offer may be dragged: the press waits for a move or a release.
     const bool bDraggable=!bRight&&(Hit.Kind==EHit::Hand||Hit.Kind==EHit::Installed
         ||(Hit.Kind==EHit::Gem&&Ring.Hosts.IsValidIndex(Hit.Host)&&Ring.Hosts[Hit.Host].bHasMedal)
-        ||(Hit.Kind==EHit::Offer&&Ring.Batch.Kind==EBatch::Blueprint));
+        ||(Hit.Kind==EHit::Offer&&Ring.Batch.Kind==EBatch::Blueprint)
+        ||(Hit.Kind==EHit::Offer&&Ring.Batch.Kind==EBatch::Card&&Ring.Batch.Options.IsValidIndex(Hit.Index)
+            &&HostFormOf(Ring.Batch.Options[Hit.Index].Form)==ELDCardForm::Skill));
     if(bDraggable&&GetCachedWidget().IsValid())
     {
         bPressing=true;bDragging=false;PressHit=Hit;PressAt=Event.GetScreenSpacePosition();
@@ -1115,7 +1147,7 @@ FReply ULDWorkshop::NativeOnMouseButtonUp(const FGeometry& Geometry,const FPoint
 void ULDWorkshop::BeginDrag()
 {
     bDragging=true;bDragFromRing=false;
-    Selected=NAME_None;SelectedBlueprint=INDEX_NONE;
+    Selected=NAME_None;SelectedBlueprint=INDEX_NONE;DraggedOffer=INDEX_NONE;
     switch(PressHit.Kind)
     {
     case EHit::Hand: if(Ring.Hand.IsValidIndex(PressHit.Index)){Selected=Ring.Hand[PressHit.Index].Key;}break;
@@ -1126,14 +1158,22 @@ void ULDWorkshop::BeginDrag()
     case EHit::Gem:
         if(Ring.Hosts.IsValidIndex(PressHit.Host)&&Ring.Hosts[PressHit.Host].bHasMedal){Selected=Ring.Hosts[PressHit.Host].Medal.Keys.Last();bDragFromRing=true;}
         break;
-    case EHit::Offer: SelectedBlueprint=PressHit.Index;break;
+    case EHit::Offer: if(Ring.Batch.Kind==EBatch::Card){DraggedOffer=PressHit.Index;}else{SelectedBlueprint=PressHit.Index;}break;
     default: break;
     }
-    if(Selected.IsNone()&&SelectedBlueprint==INDEX_NONE){bDragging=false;bPressing=false;return;}
+    if(Selected.IsNone()&&SelectedBlueprint==INDEX_NONE&&DraggedOffer==INDEX_NONE){bDragging=false;bPressing=false;return;}
     LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
 }
 void ULDWorkshop::DropAt(const FHit& Target)
 {
+    // A card offer dropped on a Q/W/E host: picked and installed there; anywhere else it stays on offer.
+    if(DraggedOffer!=INDEX_NONE)
+    {
+        const int32 Offer=DraggedOffer;DraggedOffer=INDEX_NONE;
+        const bool bSkillHost=(Target.Kind==EHit::Host||Target.Kind==EHit::Drop||Target.Kind==EHit::Installed)&&Target.Host>=1&&Target.Host<=3;
+        if(bSkillHost&&Choices.IsValid()){Choices->PickCardOfferOn(Offer,uint8(Target.Host-1));}
+        return;
+    }
     const bool bOnRing=Target.Kind==EHit::Host||Target.Kind==EHit::Drop||Target.Kind==EHit::Installed||Target.Kind==EHit::Gem||Target.Kind==EHit::Sell;
     if(bOnRing&&!(Target.Kind==EHit::Installed&&Selected!=NAME_None&&Ring.Hosts.IsValidIndex(Target.Host)
         &&Ring.Hosts[Target.Host].Cards.IsValidIndex(Target.Index)&&Ring.Hosts[Target.Host].Cards[Target.Index].Keys.Contains(Selected)))
@@ -1174,6 +1214,15 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         {
             Tell(Host.bEmpty&&HostFormOf(Held->Form)==ELDCardForm::Skill?FString(TEXT("这个技能槽还没有技能")):FString::Printf(TEXT("这张牌只能%s"),*FormPlace(Held->Form)));
             return;
+        }
+        // A new build card on an open place of a Q/W/E skill: the preview's refusal (delivery, momentum, capacity) is told here.
+        if(Held->Form==ELDCardForm::Build&&OnKey.IsNone()&&HostIndex>=1&&HostIndex<=3
+            &&Ring.Hand.ContainsByPredicate([this](const FCard& Card){return Card.Key==Selected;}))
+        {
+            const uint8 Slot=uint8(HostIndex-1);
+            const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Held->Definition,View0,Latest.Content,Latest.Stats,Latest.Keys);
+            const LDHUD::FCraftSlotPreview* Row=Preview.Slots.FindByPredicate([Slot](const LDHUD::FCraftSlotPreview& Each){return Each.Slot==Slot;});
+            if(Row&&Row->Fit!=LDHUD::ECraftFit::Fits&&Row->Fit!=LDHUD::ECraftFit::Empty){Tell(Row->Reason);return;}
         }
         Cards->DropOn(Selected,Host.Column,OnKey);
     };
@@ -1332,6 +1381,17 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         Out.Meta=FString::Printf(TEXT("%s · %s · %s"),LDTerms::CardTypeName(uint8(Face0.Type)),*FormPlace(Face0.Form),*RarityName(Rarity));
         if(Face0.Form==ELDCardForm::Medal){Out.Meta=FString::Printf(TEXT("勋章 · %s"),*FormPlace(Face0.Form));}
     };
+    // A build card not yet installed: what it would do on each Q/W/E slot, or why a slot cannot take it.
+    const auto PreviewInfo=[&](FName Definition)
+    {
+        const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Definition,View0,Content,Latest.Stats,Latest.Keys);
+        if(!Preview.bBuild){return;}
+        // The slot lines say where it goes, so the meta trades the place for the capacity it takes.
+        Out.Meta=FString::Printf(TEXT("%s · %s · %s"),LDTerms::CardTypeName(uint8(LDWorkshop::CardFacts(Definition,Content).Type)),
+            *RarityName(RarityOf(Content,Definition)),*Preview.Capacity);
+        const TArray<FString> Lines=Preview.Lines();
+        if(!Lines.IsEmpty()){Out.Body+=TEXT("\n")+FString::Join(Lines,TEXT("\n"));Out.BodyLines=4;}
+    };
     const auto ActiveInfo=[&](FName Id,ELDSkillBranch Branch,const FString& Where)
     {
         const LDHUD::FActiveCardView Face0=LDHUD::ActiveCard(Id,Content,Latest.Stats,Branch);
@@ -1366,13 +1426,21 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         }
         break;
     case EHit::Hand:
-        if(Ring.Hand.IsValidIndex(Hit.Index)){CardInfo(Ring.Hand[Hit.Index].Definition);}
+        if(Ring.Hand.IsValidIndex(Hit.Index)){CardInfo(Ring.Hand[Hit.Index].Definition);PreviewInfo(Ring.Hand[Hit.Index].Definition);}
         break;
     case EHit::Host:
         if(!Ring.Hosts.IsValidIndex(Hit.Host)){break;}
         {
             const FHost& Host=Ring.Hosts[Hit.Host];
-            if(!Host.Active.IsNone()){ActiveInfo(Host.Active,Host.Branch,FString::Printf(TEXT("主动技能 · %s"),*Host.Key));}
+            if(const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Host.Active))
+            {
+                // A crafted skill: its delivery, the composed numbers and the build cards on it, with the shared capacity.
+                const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Latest.Stats,
+                    LDHUD::InstalledBuildCards(View0,Host.Active,Content));
+                Out.Name=Craft.Name;Out.IconId=Craft.IconId;Out.Body=Craft.Body();Out.BodyLines=4;
+                Out.Meta=FString::Printf(TEXT("%s · %s · 构筑格 %d/%d"),*Host.Key,*Craft.Delivery,Ring.Installed,Ring.Capacity);
+            }
+            else if(!Host.Active.IsNone()){ActiveInfo(Host.Active,Host.Branch,FString::Printf(TEXT("主动技能 · %s"),*Host.Key));}
             else if(Host.Column==LDHUD::EStorageColumn::Body){Out.Name=TEXT("本体");Out.Meta=TEXT("角色本体 · 普攻");Out.Body=TEXT("本体牌装在这里；元素槽让第 2、3 段普攻带上元素。");Out.bBodyIcon=true;}
             else if(Host.Column==LDHUD::EStorageColumn::Dash){Out.Name=Host.Name;Out.IconId=Host.IconId;Out.Meta=FString::Printf(TEXT("冲刺 · %s"),*Host.Key);Out.Body=TEXT("冲刺牌装在这里。");}
             else{Out.Name=TEXT("空技能槽");Out.Meta=Host.Key;Out.Body=TEXT("学会一个主动技能后，技能牌才能装在这里。");}
@@ -1417,7 +1485,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         if(!Ring.Batch.Options.IsValidIndex(Hit.Index)){break;}
         {
             const FOption& Option=Ring.Batch.Options[Hit.Index];
-            if(Ring.Batch.Kind==EBatch::Card){CardInfo(Option.Id);}
+            if(Ring.Batch.Kind==EBatch::Card){CardInfo(Option.Id);PreviewInfo(Option.Id);}
             else if(Ring.Batch.Kind==EBatch::Final){Out.Name=Option.Name;Out.IconId=Option.IconId;Out.Body=Option.Text;Out.Meta=TEXT("终局改装 · 选定后锁定构筑");}
             else{ActiveInfo(Option.Id,ELDSkillBranch::None,Ring.Batch.Kind==EBatch::Blueprint?FString(LDTerms::Blueprint):FString(TEXT("主动技能")));}
         }
@@ -1468,8 +1536,8 @@ void ULDWorkshop::PaintBand(FPainter& P) const
     const FLayout& L=Layout;
     const float R=L.R;
     const FVector2D C=L.Centre;
-    const FCard* Held=SelectedCard();
-    const ELDCardForm HeldForm=Held?HostFormOf(Held->Form):ELDCardForm::Count;
+    uint8 HeldSlots=0;
+    const ELDCardForm HeldForm=HeldHostForm(HeldSlots);
     const double Age=OpenedAt<0.?1.:UiNow()-OpenedAt;
     TArray<FVector2D> Ticks;TArray<float> TickInk;
     for(int32 HostIndex=0;HostIndex<Ring.Hosts.Num()&&HostIndex<HostCount;++HostIndex)
@@ -1486,7 +1554,8 @@ void ULDWorkshop::PaintBand(FPainter& P) const
         // plate that lightens towards the rim and carries its medal's element (a white inner rule without one). Target of
         // the held card: the same plate lit orange. Every plate has a shadow falling outside its rim, a bevel (a light
         // line inside the rim, a dark one inside the inner edge), dark seams on its two radial sides, and a faint grid.
-        const bool bTarget=(HeldForm==Host.Form&&!(Host.Form==ELDCardForm::Skill&&Host.bEmpty))||(SelectedBlueprint!=INDEX_NONE&&HostIndex>=1&&HostIndex<=3);
+        const bool bSlotTakes=HostIndex<1||HostIndex>3||(HeldSlots&(1u<<(HostIndex-1)))!=0;
+        const bool bTarget=(HeldForm==Host.Form&&!(Host.Form==ELDCardForm::Skill&&Host.bEmpty)&&bSlotTakes)||(SelectedBlueprint!=INDEX_NONE&&HostIndex>=1&&HostIndex<=3);
         const float Plate=Host.bEmpty?.90f:1.f;
         const FLinearColor Rim=Host.bEmpty?LDBroadcast::Ink:LDBroadcast::Raised;
         const FLinearColor Accent=bTarget?LDBroadcast::Orange:Host.bHasMedal?ElementInk(Host.Medal.Element):LDBroadcast::White;
@@ -1638,14 +1707,16 @@ void ULDWorkshop::PaintHosts(FPainter& P,const TArray<uint64>& Lit,bool bDim) co
     const float R=L.R,F=L.F;
     const FVector2D C=L.Centre;
     const FHit Shown=Focus();
-    const FCard* Held=SelectedCard();
+    uint8 HeldSlots=0;
+    const ELDCardForm HeldForm=HeldHostForm(HeldSlots);
     const bool bFull=Ring.Capacity>0&&Ring.Installed>=Ring.Capacity;
     const double Now=UiNow();
     for(int32 HostIndex=0;HostIndex<Ring.Hosts.Num()&&HostIndex<HostCount;++HostIndex)
     {
         const FHost& Host=Ring.Hosts[HostIndex];
         const float A=AngleOf(HostIndex);
-        const bool bTarget=Held&&HostFormOf(Held->Form)==Host.Form&&!(Host.Form==ELDCardForm::Skill&&Host.bEmpty);
+        const bool bSlotTakes=HostIndex<1||HostIndex>3||(HeldSlots&(1u<<(HostIndex-1)))!=0;
+        const bool bTarget=HeldForm==Host.Form&&!(Host.Form==ELDCardForm::Skill&&Host.bEmpty)&&bSlotTakes;
         // The installed cards in their fixed places, then the open place.
         const int32 Slots=Host.Cards.Num()+(bFull?0:1);
         for(int32 Index=0;Index<Slots;++Index)
@@ -2068,7 +2139,7 @@ void ULDWorkshop::PaintCard(FPainter& P,int32 LinkCount) const
         Y+=26.f*F;
     }
     if(!Info.Gain.IsEmpty()){P.Text(OneLine(Info.Gain,Face(EFace::Bold,18.f,F),TextW),FVector2D(TextX,Y),Face(EFace::Bold,18.f,F),LDBroadcast::Orange);Y+=26.f*F;}
-    for(const FString& Line:LDRingPaint::Wrap(Info.Body,Face(EFace::Regular,20.f,F),TextW,3))
+    for(const FString& Line:LDRingPaint::Wrap(Info.Body,Face(EFace::Regular,20.f,F),TextW,Info.BodyLines))
     {
         P.Text(Line,FVector2D(TextX,Y),Face(EFace::Regular,20.f,F),LDBroadcast::White.CopyWithNewOpacity(.9f));Y+=26.f*F;
     }
@@ -2248,7 +2319,8 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
         if(bDragging&&FSlateApplication::IsInitialized())
         {
             const FCard* Held=SelectedCard();
-            const FOption* Plan=Ring.Batch.Options.IsValidIndex(SelectedBlueprint)?&Ring.Batch.Options[SelectedBlueprint]:nullptr;
+            const int32 PlanIndex=SelectedBlueprint!=INDEX_NONE?SelectedBlueprint:DraggedOffer;
+            const FOption* Plan=Ring.Batch.Options.IsValidIndex(PlanIndex)?&Ring.Batch.Options[PlanIndex]:nullptr;
             if(Held||Plan)
             {
                 const float Z=NodeSize*Layout.R;

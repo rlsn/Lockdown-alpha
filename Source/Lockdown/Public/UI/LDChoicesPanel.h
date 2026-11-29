@@ -61,6 +61,9 @@ public:
     // The card offer (spec §6.4): a pick takes the card (installed on its form's place in the same commit when one is free,
     // LDProgression::DefaultCardTarget), reroll redraws the offer, skip lets it go.
     bool PickCardOffer(int32 Index);
+    // The build ring's drag: the card at Index is picked and installed in the same commit on the skill in server slot Slot.
+    // A build card the slot cannot take (LDHUD::CraftPreview) is refused locally with the reason it toasts.
+    bool PickCardOfferOn(int32 Index,uint8 Slot);
     bool RerollCardOffer();
     bool SkipCardOffer();
     bool ConfirmRestAction();

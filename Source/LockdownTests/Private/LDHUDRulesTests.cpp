@@ -23,6 +23,7 @@
 #include "Framework/LDDemoEntry.h"
 #include "PK/LDPKRules.h"
 #include "Character/LDHumanoidVisualComponent.h"
+#include "Character/LDHitVfx.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDTacticalRules.h"
@@ -2392,6 +2393,119 @@ bool FLDChoicesFieldReplaceTest::RunTest(const FString& Parameters)
     const bool bSubmitted=Panel->ReplaceBlueprint(0,0);
     TestTrue(FString::Printf(TEXT("The field replace is submitted (%s)"),*FString::Join(Told,TEXT(" / "))),bSubmitted);
     TestTrue(TEXT("as one replace of Q by the blueprint"),Sent.Num()==1&&Sent[0].Kind==ELDBuildCommandKind::ReplaceActive&&Sent[0].Slot==0);
+    return true;
+}
+namespace
+{
+// A self-contained crafted catalog: one ground blank (with a root the craft view has no number for) and one build card.
+const FName HudCraftTable(TEXT("LDHUDCraftFixture"));
+const TCHAR* const HudCraftIds[]={TEXT("test_craft_ground"),TEXT("test_build_fire")};
+FLDDemoEffectDefinition HudCraftEffect(ELDDemoEffectOp Op)
+{
+    FLDDemoEffectDefinition Effect;Effect.Opcode=uint16(Op);return Effect;
+}
+FLDDemoContentDefinitions HudCraftContent()
+{
+    FLDDemoContentDefinitions Content;
+    Content.Parameters.SkillGrowthPerLevelBp=0;
+    Content.Parameters.SkillRanks.RankBaseScaleBp={10000};Content.Parameters.SkillRanks.RankRatioScaleBp={10000};
+    Content.Parameters.Momentum.MaxP2=10000;
+    FLDDemoAbilityDefinition Blank;Blank.Id=TEXT("test_craft_ground");Blank.bCrafted=true;Blank.WindupMs=300;
+    Blank.Target.Mode=ELDDemoTargetMode::GroundPoint;Blank.Target.RangeCm.Numerator=600;
+    Blank.Values.CooldownMs=6000;Blank.Values.MomentumCostP2=1500;
+    FLDDemoEffectDefinition Impact=HudCraftEffect(ELDDemoEffectOp::GroundImpact);Impact.RadiusCm.Numerator=200;Impact.DelayMs=500;
+    FLDDemoEffectDefinition Hit=HudCraftEffect(ELDDemoEffectOp::Damage);Hit.BaseP2=4500;
+    FLDDemoEffectDefinition Root=HudCraftEffect(ELDDemoEffectOp::Root);Root.DurationMs=1000;
+    Blank.Values.Effects={Impact,Hit,Root};
+    Content.Abilities.Add(Blank);
+    FLDDemoCardDefinition Fire;Fire.Id=TEXT("test_build_fire");Fire.Form=ELDCardForm::Build;
+    FLDDemoEffectDefinition Extra=HudCraftEffect(ELDDemoEffectOp::Damage);Extra.BaseP2=3000;Extra.DamageType=ELDDemoDamageType::Magical;
+    FLDDemoEffectDefinition Burn=HudCraftEffect(ELDDemoEffectOp::Burn);Burn.Count=2;
+    FLDDemoEffectDefinition Cost=HudCraftEffect(ELDDemoEffectOp::CraftCost);Cost.BaseP2=500;Cost.AmountMs=1000;Cost.DelayMs=150;
+    Fire.Effects={Extra,Burn,Cost};
+    Content.Cards.Add(Fire);
+    for(const TCHAR* Id:HudCraftIds)
+    {FLDDemoDisplayDefinition Display;Display.Id=Id;Display.Namespace=HudCraftTable.ToString();Display.NameKey=FString(Id)+TEXT(".name");Display.IconId=FString(TEXT("icon_"))+Id;Content.Display.Add(Display);}
+    return Content;
+}
+void HudRegisterCraftTable()
+{
+    FStringTableRef Table=FStringTable::NewStringTable();Table->SetNamespace(HudCraftTable.ToString());
+    for(const TCHAR* Id:HudCraftIds)
+    {
+        const FString Key=FString(Id)+TEXT(".name");
+#if WITH_EDITORONLY_DATA
+        Table->SetSourceString(FTextKey(*Key),FString(Id)+TEXT("_name"),FString());
+#else
+        Table->SetSourceString(FTextKey(*Key),FString(Id)+TEXT("_name"));
+#endif
+    }
+    FStringTableRegistry::Get().RegisterStringTable(HudCraftTable,Table);
+}
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCraftDescriptionTest,"Lockdown.Rules.HUDCraftDescription",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
+{
+    HudRegisterCraftTable();
+    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(HudCraftTable);};
+    const FLDDemoContentDefinitions Content=HudCraftContent();
+    const FLDDemoAbilityDefinition& Blank=Content.Abilities[0];
+    TestTrue(TEXT("A crafted blank is found by its flag"),LDHUD::CraftedAbility(&Content,FName(TEXT("test_craft_ground")))==&Blank);
+    LDHUD::FCardStats Stats;Stats.Level=3;
+    const LDHUD::FCraftDescription Bare=LDHUD::CraftDescription(Content,Blank,Stats,{});
+    TestTrue(TEXT("The bare blank is described"),Bare.bKnown);
+    TestEqual(TEXT("Its damage is the blank's"),Bare.Numbers.DamageP2,int64(4500));
+    TestEqual(TEXT("Its impact radius"),Bare.Numbers.RadiusCm,200.);
+    TestEqual(TEXT("Its impact delay"),Bare.Numbers.ImpactDelayMs,int64(500));
+    TestEqual(TEXT("Its cooldown"),Bare.Numbers.CooldownMs,int64(6000));
+    TestEqual(TEXT("Its momentum cost"),Bare.Numbers.MomentumCostP2,int64(1500));
+    TestEqual(TEXT("Its windup"),Bare.Numbers.WindupMs,int64(300));
+    // An op without a craft number keeps its generic effect line.
+    const FString RootLine=LDHUD::EffectLine(Blank.Values.Effects[2]);
+    TestTrue(TEXT("An unknown op degrades to its generic line"),Bare.Numbers.Other.Contains(RootLine)&&Bare.Body().Contains(RootLine));
+    TestTrue(TEXT("No card installed is said"),Bare.Body().Contains(TEXT("未装牌")));
+    TestTrue(TEXT("The cost line ends the lines"),!Bare.Lines.IsEmpty()&&Bare.Lines.Last().Contains(TEXT("冷却 6s"))&&Bare.Lines.Last().Contains(TEXT("前摇 0.3s")));
+    const FName Fire(TEXT("test_build_fire"));
+    const LDHUD::FCraftDescription Two=LDHUD::CraftDescription(Content,Blank,Stats,{Fire,Fire});
+    TestTrue(TEXT("Two copies are described"),Two.bKnown);
+    TestEqual(TEXT("Both packages add into one"),Two.Numbers.DamageP2,int64(10500));
+    TestTrue(TEXT("The host keeps its damage type"),Two.Numbers.DamageType==ELDDemoDamageType::Physical);
+    TestEqual(TEXT("Burn stacks add"),Two.Numbers.Burn,4);
+    TestTrue(TEXT("Burn names fire"),Two.Numbers.Elements.Num()==1&&Two.Numbers.Elements[0]==ELDDemoElement::Fire);
+    TestEqual(TEXT("Each copy's cooldown adds"),Two.Numbers.CooldownMs,int64(8000));
+    TestEqual(TEXT("Each copy's momentum adds"),Two.Numbers.MomentumCostP2,int64(2500));
+    TestEqual(TEXT("Each copy's windup adds"),Two.Numbers.WindupMs,int64(600));
+    TestTrue(TEXT("Copies stack into one entry with a count"),Two.Cards.Num()==1&&Two.Cards[0].EndsWith(TEXT(" ×2")));
+    AddExpectedMessage(TEXT("LD_HUD_CRAFT_INVALID"),EAutomationExpectedErrorFlags::Contains,1);
+    const LDHUD::FCraftDescription Bad=LDHUD::CraftDescription(Content,Blank,Stats,{FName(TEXT("test_build_missing"))});
+    TestTrue(TEXT("An unknown card gives one reason line, not numbers"),!Bad.bKnown&&Bad.Lines.Num()==1);
+    // The preview's lines: a slot that takes the card on its own line, refusals grouped by reason, empty slots left out.
+    LDHUD::FCraftPreview Preview;Preview.bBuild=true;
+    LDHUD::FCraftSlotPreview& Q=Preview.Slots.AddDefaulted_GetRef();Q.Slot=0;Q.Key=TEXT("Q");Q.Fit=LDHUD::ECraftFit::Fits;Q.Changes={TEXT("伤害 45 → 75")};
+    for(uint8 Slot=1;Slot<3;++Slot)
+    {
+        LDHUD::FCraftSlotPreview& Row=Preview.Slots.AddDefaulted_GetRef();Row.Slot=Slot;Row.Key=Slot==1?TEXT("W"):TEXT("E");
+        Row.Fit=LDHUD::ECraftFit::Fixed;Row.Reason=LDHUD::CraftFitText(Row.Fit);
+    }
+    LDHUD::FCraftSlotPreview& Empty=Preview.Slots.AddDefaulted_GetRef();Empty.Slot=3;Empty.Key=TEXT("R");Empty.Fit=LDHUD::ECraftFit::Empty;
+    const TArray<FString> Lines=Preview.Lines();
+    TestEqual(TEXT("Two preview lines"),Lines.Num(),2);
+    if(Lines.Num()==2)
+    {
+        TestEqual(TEXT("The fitting slot shows its change"),Lines[0],FString(TEXT("Q：伤害 45 → 75")));
+        TestEqual(TEXT("Refusals share their reason"),Lines[1],FString(TEXT("W E："))+LDHUD::CraftFitText(LDHUD::ECraftFit::Fixed));
+    }
+    // A crafted skill borrows an existing look from its delivery (and an aimed one from its element); a non-delivery has none.
+    for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::Self,ELDDemoTargetMode::Unit,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::GroundPoint})
+    {
+        const LDHitVfx::FSkillLook* Look=LDHitVfx::CraftedLookOf(Mode,ELDDemoElement::None);
+        TestTrue(FString::Printf(TEXT("Delivery %d has an existing look"),int32(Mode)),Look&&LDHitVfx::SkillLookOf(Look->Ability)==Look);
+    }
+    TestTrue(TEXT("A ground delivery keeps its slam with an element"),LDHitVfx::CraftedLookOf(ELDDemoTargetMode::GroundPoint,ELDDemoElement::Fire)
+        ==LDHitVfx::CraftedLookOf(ELDDemoTargetMode::GroundPoint,ELDDemoElement::None));
+    TestTrue(TEXT("An aimed delivery takes its element's look"),LDHitVfx::CraftedLookOf(ELDDemoTargetMode::Unit,ELDDemoElement::Water)
+        ==LDHitVfx::SkillLookOf(uint8(ELDDemoAbilityId::ActiveHoseDown)));
+    TestTrue(TEXT("A dash is no delivery"),LDHitVfx::CraftedLookOf(ELDDemoTargetMode::DirectionDash,ELDDemoElement::None)==nullptr);
     return true;
 }
 #endif
