@@ -501,6 +501,20 @@ L4 现状（`LD_GROUND`，7 AI 整局）：
 - 风险在对决长度：L3 的攻速样板一场约 1 次，元素样板 1.6 次。元素满劲靠反应回劲，配“溢出来了”会把元素的溢出变成拳。如果要压，规则可以只收普攻和交战回劲的溢出。
 - 原生实测要等 PO 批准原型。可证伪：原型 L4 拳类强化 > 6 次/PvP 分钟，就说明 40 偏低。
 
+## 7h. WIP：S5 E-fix 复测（未完成，Batch 02 结束时中止）
+
+E-fix = `-LDEmpower -LDEmpowerSkillsPay -LDEmpowerThreshold=70 -LDEmpowerCost=25 -LDEmpowerSkillHostCost=15 -LDEmpowerBlockToPrice`（S5 `e181dd6e`）。L3 `20261129-140329`（AI 留劲关闭对照 `143233`，`-LDProtoAIHoldMs=0`），L4 门槛 70 和 60 各 2 局（`140449`、`141058`、`141658`、`142239`）。数据 [`efix_l3.json`](REVIEW/efix_l3.json)、[`efix_l4.json`](REVIEW/efix_l4.json)、[`estar_engagements.json`](REVIEW/estar_engagements.json)。
+
+| S5 判据 | 结果 |
+| --- | --- |
+| 普通构筑决胜前强化 ≥ 50% | 未达：门槛 70 为 38%（去掉元素、刺猬后 29%），门槛 60 为 46% |
+| 技能永动机、元素不慢于 C | AI 留劲开时未达（+17%、+14%）。留劲关时技能永动机 = C（3.9 s，0 次强化），元素 +9% |
+| 冲刺鬼影不超过 C 下的强样板 | 达到：击杀时间 13.6 s，胜负 +0.5（C −0.5，E +1） |
+| 满劲秒数低于 C | 达到：L4 10.6% 对 16.4% |
+| 空放强化 ≤ 10% | 未达：L4 门槛 70 为 10.9%，门槛 60 为 23%；L3 为 25–30% |
+
+未运行：留劲关闭的 L4 两局（已中止）；多人样板基线整局（第 1 局遇到产品侧 `Field deployment could not maintain the required separation` 权威故障，与本分支改动无关，第 2 局已中止）。下限 0.5 的多人样板 2 局已完成（`140924`、`141441`），未汇总。
+
 ## 8. S2 统计与 MEDAL.BossChance
 
 - 选牌、勋章、营地最后一击计数：[`REVIEW/draft_stats.json`](REVIEW/draft_stats.json)（63 个 AI × 局）。

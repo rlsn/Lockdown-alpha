@@ -401,6 +401,222 @@
    "empower_before_first_kill_or_death_pct": 21.1
   }
  },
+ "L4 EFIX70": {
+  "ai:attack_speed": {
+   "pvp_engagements": 20,
+   "len_median": 6.8,
+   "with_empower_pct": 50.0,
+   "empowers_per_engagement": 0.8,
+   "first_empower_median_s": 3.1,
+   "decided_engagements": 17,
+   "decision_median_s": 5.6,
+   "empower_before_first_kill_or_death_pct": 47.1
+  },
+  "ai:berserk": {
+   "pvp_engagements": 24,
+   "len_median": 7.7,
+   "with_empower_pct": 54.2,
+   "empowers_per_engagement": 1.08,
+   "first_empower_median_s": 4.3,
+   "decided_engagements": 17,
+   "decision_median_s": 7.0,
+   "empower_before_first_kill_or_death_pct": 23.5
+  },
+  "ai:big_one": {
+   "pvp_engagements": 26,
+   "len_median": 7.4,
+   "with_empower_pct": 34.6,
+   "empowers_per_engagement": 0.62,
+   "first_empower_median_s": 5.1,
+   "decided_engagements": 17,
+   "decision_median_s": 5.4,
+   "empower_before_first_kill_or_death_pct": 17.6
+  },
+  "ai:element_loop": {
+   "pvp_engagements": 24,
+   "len_median": 10.1,
+   "with_empower_pct": 66.7,
+   "empowers_per_engagement": 1.88,
+   "first_empower_median_s": 4.1,
+   "decided_engagements": 17,
+   "decision_median_s": 5.8,
+   "empower_before_first_kill_or_death_pct": 52.9
+  },
+  "ai:hedgehog": {
+   "pvp_engagements": 28,
+   "len_median": 10.8,
+   "with_empower_pct": 71.4,
+   "empowers_per_engagement": 1.64,
+   "first_empower_median_s": 3.2,
+   "decided_engagements": 20,
+   "decision_median_s": 8.2,
+   "empower_before_first_kill_or_death_pct": 65.0
+  },
+  "ai:lifesteal": {
+   "pvp_engagements": 26,
+   "len_median": 8.6,
+   "with_empower_pct": 34.6,
+   "empowers_per_engagement": 0.69,
+   "first_empower_median_s": 2.7,
+   "decided_engagements": 19,
+   "decision_median_s": 6.8,
+   "empower_before_first_kill_or_death_pct": 26.3
+  },
+  "ai:skill_engine": {
+   "pvp_engagements": 26,
+   "len_median": 7.3,
+   "with_empower_pct": 42.3,
+   "empowers_per_engagement": 0.5,
+   "first_empower_median_s": 4.3,
+   "decided_engagements": 14,
+   "decision_median_s": 6.1,
+   "empower_before_first_kill_or_death_pct": 28.6
+  }
+ },
+ "L4 EFIX60": {
+  "ai:attack_speed": {
+   "pvp_engagements": 40,
+   "len_median": 5.6,
+   "with_empower_pct": 35.0,
+   "empowers_per_engagement": 0.75,
+   "first_empower_median_s": 2.4,
+   "decided_engagements": 18,
+   "decision_median_s": 5.9,
+   "empower_before_first_kill_or_death_pct": 55.6
+  },
+  "ai:berserk": {
+   "pvp_engagements": 41,
+   "len_median": 8.5,
+   "with_empower_pct": 56.1,
+   "empowers_per_engagement": 1.12,
+   "first_empower_median_s": 2.9,
+   "decided_engagements": 25,
+   "decision_median_s": 6.2,
+   "empower_before_first_kill_or_death_pct": 52.0
+  },
+  "ai:big_one": {
+   "pvp_engagements": 37,
+   "len_median": 5.2,
+   "with_empower_pct": 27.0,
+   "empowers_per_engagement": 0.81,
+   "first_empower_median_s": 4.8,
+   "decided_engagements": 16,
+   "decision_median_s": 4.2,
+   "empower_before_first_kill_or_death_pct": 12.5
+  },
+  "ai:element_loop": {
+   "pvp_engagements": 38,
+   "len_median": 4.2,
+   "with_empower_pct": 47.4,
+   "empowers_per_engagement": 1.05,
+   "first_empower_median_s": 3.2,
+   "decided_engagements": 21,
+   "decision_median_s": 4.8,
+   "empower_before_first_kill_or_death_pct": 47.6
+  },
+  "ai:hedgehog": {
+   "pvp_engagements": 34,
+   "len_median": 9.4,
+   "with_empower_pct": 47.1,
+   "empowers_per_engagement": 0.79,
+   "first_empower_median_s": 4.2,
+   "decided_engagements": 13,
+   "decision_median_s": 9.9,
+   "empower_before_first_kill_or_death_pct": 53.8
+  },
+  "ai:lifesteal": {
+   "pvp_engagements": 36,
+   "len_median": 4.1,
+   "with_empower_pct": 41.7,
+   "empowers_per_engagement": 1,
+   "first_empower_median_s": 3.1,
+   "decided_engagements": 16,
+   "decision_median_s": 5.3,
+   "empower_before_first_kill_or_death_pct": 43.8
+  },
+  "ai:skill_engine": {
+   "pvp_engagements": 41,
+   "len_median": 7.5,
+   "with_empower_pct": 51.2,
+   "empowers_per_engagement": 1.32,
+   "first_empower_median_s": 4.5,
+   "decided_engagements": 20,
+   "decision_median_s": 5.9,
+   "empower_before_first_kill_or_death_pct": 50.0
+  }
+ },
+ "L4 E60": {
+  "ai:attack_speed": {
+   "pvp_engagements": 37,
+   "len_median": 3.2,
+   "with_empower_pct": 40.5,
+   "empowers_per_engagement": 0.81,
+   "first_empower_median_s": 2.7,
+   "decided_engagements": 21,
+   "decision_median_s": 4.7,
+   "empower_before_first_kill_or_death_pct": 52.4
+  },
+  "ai:berserk": {
+   "pvp_engagements": 42,
+   "len_median": 5.2,
+   "with_empower_pct": 35.7,
+   "empowers_per_engagement": 0.83,
+   "first_empower_median_s": 2.6,
+   "decided_engagements": 20,
+   "decision_median_s": 4.0,
+   "empower_before_first_kill_or_death_pct": 25.0
+  },
+  "ai:big_one": {
+   "pvp_engagements": 38,
+   "len_median": 6.5,
+   "with_empower_pct": 36.8,
+   "empowers_per_engagement": 1.16,
+   "first_empower_median_s": 4.2,
+   "decided_engagements": 24,
+   "decision_median_s": 4.0,
+   "empower_before_first_kill_or_death_pct": 25.0
+  },
+  "ai:element_loop": {
+   "pvp_engagements": 34,
+   "len_median": 4.6,
+   "with_empower_pct": 32.4,
+   "empowers_per_engagement": 0.62,
+   "first_empower_median_s": 3.5,
+   "decided_engagements": 20,
+   "decision_median_s": 4.7,
+   "empower_before_first_kill_or_death_pct": 45.0
+  },
+  "ai:hedgehog": {
+   "pvp_engagements": 36,
+   "len_median": 3.9,
+   "with_empower_pct": 36.1,
+   "empowers_per_engagement": 0.83,
+   "first_empower_median_s": 3.0,
+   "decided_engagements": 12,
+   "decision_median_s": 5.1,
+   "empower_before_first_kill_or_death_pct": 50.0
+  },
+  "ai:lifesteal": {
+   "pvp_engagements": 41,
+   "len_median": 4.4,
+   "with_empower_pct": 41.5,
+   "empowers_per_engagement": 1.02,
+   "first_empower_median_s": 2.4,
+   "decided_engagements": 24,
+   "decision_median_s": 5.0,
+   "empower_before_first_kill_or_death_pct": 50.0
+  },
+  "ai:skill_engine": {
+   "pvp_engagements": 31,
+   "len_median": 3.1,
+   "with_empower_pct": 19.4,
+   "empowers_per_engagement": 0.19,
+   "first_empower_median_s": 3.1,
+   "decided_engagements": 15,
+   "decision_median_s": 4.4,
+   "empower_before_first_kill_or_death_pct": 26.7
+  }
+ },
  "L3 EFIX": {
   "subject:attack_speed": {
    "pvp_engagements": 4,
