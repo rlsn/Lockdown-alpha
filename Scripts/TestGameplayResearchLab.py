@@ -65,6 +65,12 @@ class TestGameplayResearchLab(unittest.TestCase):
         self.assertEqual(d1["regimes"]["S0_CurrentBaseline"], d2["regimes"]["S0_CurrentBaseline"])
         # The shop-currency regimes depended on the rejected separate currency (X-01) and are gone.
         self.assertEqual(list(d1["regimes"]), ["S0_CurrentBaseline", "S1_PureUniformNoVocab", "S2_PhasedRarityAndTagFocus"])
+        # The default timeline is B02-S2's calibrated native_L8: 7 card offers to L8 (rerolls add drawn offers).
+        self.assertEqual(d1["metadata"]["schedule"], "native_L8")
+        self.assertEqual(d1["metadata"]["final_level"], 8)
+        self.assertEqual(sum(1 for kind, _ in lab.OFFER_SCHEDULES["native_L8"] if kind == "C"), 7)
+        self.assertGreaterEqual(d1["regimes"]["S0_CurrentBaseline"]["card_offers_per_trial"], 7)
+        self.assertLessEqual(d1["regimes"]["S0_CurrentBaseline"]["card_offers_per_trial"], 7 + 6)
 
         f1 = lab.simulate_ffa_tournament(self.catalog, seed=202, matches_per_setting=24)
         f2 = lab.simulate_ffa_tournament(self.catalog, seed=202, matches_per_setting=24)

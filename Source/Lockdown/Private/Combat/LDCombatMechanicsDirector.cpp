@@ -368,7 +368,7 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
             // S20 A2: the owner standing inside gains momentum every pulse.
             if (Zone.MomentumP2>0 && Holder && HolderActor && !Holder->bPendingDeath
                 && FVector::Dist2D(Zone.CentreCm,FootOf(*HolderActor))<=Zone.RadiusCm)
-            { GrantMomentum(*Holder,Zone.MomentumP2,ELDMomentumBook::Skill); }
+            { GrantMomentum(*Holder,Zone.MomentumP2,ELDMomentumBook::Skill,TEXT("zone_pulse")); }
         }
         while (Zone.bSlow && Zone.NextSlowAtMs>0 && Zone.NextSlowAtMs<=NowMs && Zone.NextSlowAtMs<Zone.EndMs)
         {

@@ -481,6 +481,7 @@ REQUIRED_TESTS = frozenset(
         # The auto-empower experiment (EMPOWER.*).
         "Lockdown.Rules.Combat.Empower.Processors",
         "Lockdown.Rules.Combat.Empower.ThresholdAndCost",
+        "Lockdown.Rules.Combat.Empower.SkillsPay",
         "Lockdown.Rules.Combat.Empower.HostCommand",
         "Lockdown.Rules.Combat.Empower.AutoHost",
         "Lockdown.Rules.Combat.Empower.ChainNoMomentum",
@@ -491,6 +492,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Combat.Empower.Pierce",
         "Lockdown.Rules.Combat.Empower.Ground",
         "Lockdown.Rules.Combat.Empower.CardFireKeepsEmpowerBurn",
+        "Lockdown.Rules.Combat.Empower.WardZoneRelease",
         "Lockdown.Rules.Combat.Empower.CordonTouch",
         "Lockdown.Rules.Combat.Empower.ShieldBurstSerial",
         "Lockdown.Rules.Combat.Cards.A01",
@@ -503,6 +505,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Combat.Cards.A12",
         "Lockdown.Rules.Combat.Cards.A12A09NoFeedback",
         "Lockdown.Rules.Combat.Cards.A12SweepKeepsFocus",
+        "Lockdown.Rules.Combat.Cards.A12FocusCapExperiment",
         "Lockdown.Rules.Combat.Cards.A14",
         "Lockdown.Rules.Combat.Cards.D01",
         "Lockdown.Rules.Combat.Cards.D02",

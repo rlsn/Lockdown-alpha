@@ -13,8 +13,12 @@ struct FLDProtoSettings
     FLDAgencyParams Agency;
     // C-14 -LDProtoPotDelay=<s>: the ground-impact delay of S08's 2B forms (2B, 3B1, 3B2); negative keeps the content value.
     int64 PotDelayMs = -1;
+    // B02 A12 cap (B02-S1 F1, EXPERIMENT): -LDProtoFocusCap=<n> holds card_heated_up's stacks at n (1..1000);
+    // -LDProtoFocusOncePerSwing adds at most one stack per swing (an extra strike on the focus refreshes, never stacks).
+    int32 FocusCap = 0;
+    bool bFocusOncePerSwing = false;
 
-    bool Any() const { return bAgency || PotDelayMs >= 0; }
+    bool Any() const { return bAgency || PotDelayMs >= 0 || FocusCap > 0 || bFocusOncePerSwing; }
 };
 
 namespace LDProto

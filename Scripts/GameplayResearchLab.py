@@ -713,16 +713,21 @@ def _draw_weighted_without_replacement(
     return chosen
 
 
-# B02-S2 A12 §3.1 offer schedules (L2 assumptions, not measurements; REVIEW/draft_stats.json measured about 7.5 card offers
-# per AI match): (final level, card offers in order). "Event" is a field reward offer of CARDS.OfferSize; Arena, Bounty and
-# BossLegendary take their source's size and rarity floor (LDProgression::DrawCardOfferForSource).
+# Draft timelines of B02-S2 A12 (a12_draft_sim.py SCHEDULES), calibrated on native AI matches (REVIEW/draft_stats.json: a
+# typical contender ends at L8 with about 7 card offers): ("L", level) a level reached, ("A", ordinal) an active offer,
+# ("C", kind) a card offer (base: CARDS.OfferSize; x5: an arena-size offer; rare / legend: the bounty / Boss rarity floor),
+# ("R", index) a rest (its rerolls).
 OFFER_SCHEDULES = {
-    "low": (9, ["Opening", "L3", "L6", "L9", "Event"]),
-    "mid": (12, ["Opening", "L3", "L6", "L9", "L12", "PvPKill", "Event", "Event"]),
-    "high": (15, ["Opening", "L3", "L6", "L9", "L12", "L15", "PvPKill", "PvPKill", "PvPKill", "Event", "Event", "Arena",
-                  "Bounty", "BossLegendary"]),
+    "low_L6": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("C", "base"), ("R", 1),
+               ("L", 5), ("A", 3), ("L", 6), ("C", "base"), ("R", 2), ("C", "base"), ("R", 3)],
+    "native_L8": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("C", "base"), ("R", 1),
+                  ("L", 5), ("A", 3), ("L", 6), ("C", "base"), ("C", "base"), ("C", "base"), ("R", 2), ("L", 8),
+                  ("C", "base"), ("R", 3)],
+    "leader_L15": [("L", 1), ("A", 1), ("C", "base"), ("L", 2), ("A", 2), ("L", 3), ("C", "base"), ("C", "base"), ("C", "base"),
+                   ("L", 5), ("A", 3), ("R", 1), ("L", 6), ("C", "base"), ("C", "base"), ("C", "x5"), ("L", 9), ("A", 4),
+                   ("C", "base"), ("C", "base"), ("R", 2), ("L", 12), ("C", "base"), ("C", "rare"), ("C", "legend"), ("L", 15),
+                   ("C", "base"), ("C", "base"), ("R", 3)],
 }
-ACTIVE_OFFER_LEVELS = (1, 2, 5, 9)
 CONTROL_OPS = frozenset({"root", "stun", "silence", "disarm", "taunt"})
 RARE_MAX_WEIGHT, LEGENDARY_MAX_WEIGHT = 35, 12  # LDProgression::CardRarityOf
 
@@ -797,41 +802,37 @@ def simulate_draft_and_formation(
     catalog: CatalogModel,
     seed: int = 20261128,
     trials_per_regime: int = 3000,
-    schedule: str = "mid",
+    schedule: str = "native_L8",
 ) -> dict[str, Any]:
     """Card and active drafts of one player chasing a lab archetype, under the native draft (S0) and two counterfactuals:
     S1 without vocabulary weighting, S2 with phased rarity, stronger vocabulary weighting and an offer every two levels.
     The native rules modelled: opening active buckets and the later attack/ability lean (DrawActiveOffer); card weight =
     drop_weight x vocabulary factor (CARDS.VocabWeight for one shared key, x1.5 more for two) over the vocabulary of installed
     cards and learned skills (BuildVocab); skill cards without a legal learned host weigh 0 (HasValidSkillHost); source
-    sizes and rarity floors (bounty rare, Boss legendary, arena 5); rerolls CARDS.FreeRerolls + CARDS.RerollsPerRest per rest.
-    SIM BOUNDARY: no branches (their vocabulary and delivery changes are not read); the offer schedule is A12 §3.1's
-    assumption; the shop buys at most one catalyst (points are priced against stats); formation uses the lab's own
+    sizes and rarity floors (bounty rare, Boss legendary, arena 5); rerolls CARDS.FreeRerolls, + CARDS.RerollsPerRest at
+    each rest. SIM BOUNDARY: no branches (their vocabulary and delivery changes are not read); the timeline is one of
+    OFFER_SCHEDULES; the shop buys at most one catalyst (points are priced against stats); formation uses the lab's own
     ARCHETYPE_DEFS, not the native breakout presets."""
     cards_pool = catalog.build_cards_pool()
-    final_level, schedule_offers = OFFER_SCHEDULES[schedule]
+    steps = OFFER_SCHEDULES[schedule]
+    final_level = max(arg for kind, arg in steps if kind == "L")
     vocab_weight = catalog.param("CARDS.VocabWeight")
-    rerolls_total = int(catalog.param("CARDS.FreeRerolls") + 3 * catalog.param("CARDS.RerollsPerRest"))
+    free_rerolls = int(catalog.param("CARDS.FreeRerolls"))
+    rest_rerolls = int(catalog.param("CARDS.RerollsPerRest"))
+    card_source = {"base": "Event", "x5": "Arena", "rare": "Bounty", "legend": "BossLegendary"}
     offer_size = int(catalog.param("CARDS.OfferSize"))
     source_size = {"Arena": int(catalog.param("OBJECTIVE.ArenaCardOffer")), "Bounty": int(catalog.param("REWARD.BountyCardOffer"))}
     source_floor = {"Bounty": RARE_MAX_WEIGHT, "BossLegendary": LEGENDARY_MAX_WEIGHT}
     regimes = ["S0_CurrentBaseline", "S1_PureUniformNoVocab", "S2_PhasedRarityAndTagFocus"]
 
-    def timeline(regime: str) -> list[tuple[int, int, str]]:
-        """(level, order, kind) events: actives before the card offer of the same level; non-level offers spread over L4+."""
-        offers = list(schedule_offers)
-        if regime == "S2_PhasedRarityAndTagFocus":
-            offers += [f"L{lv}" for lv in range(2, final_level + 1, 2) if f"L{lv}" not in offers]
-        events = [(lv, 0, "Active") for lv in ACTIVE_OFFER_LEVELS if lv <= final_level]
-        extra = [o for o in offers if not (o.startswith("L") and o[1:].isdigit()) and o != "Opening"]
-        for o in offers:
-            if o == "Opening":
-                events.append((1, 1, o))
-            elif o.startswith("L") and o[1:].isdigit():
-                events.append((int(o[1:]), 1, o))
-        for i, o in enumerate(extra):
-            events.append((4 + (final_level - 4) * (i + 1) // (len(extra) + 1), 2, o))
-        return sorted(events)
+    def timeline(regime: str) -> list[tuple[str, Any]]:
+        """The schedule's steps; S2 adds a base card offer at every even level."""
+        out: list[tuple[str, Any]] = []
+        for kind, arg in steps:
+            out.append((kind, arg))
+            if regime == "S2_PhasedRarityAndTagFocus" and kind == "L" and arg % 2 == 0:
+                out.append(("C", "base"))
+        return out
 
     results: dict[str, Any] = {}
     for r_idx, regime in enumerate(regimes):
@@ -853,8 +854,7 @@ def simulate_draft_and_formation(
                     "ap" if "stat_brains" in stats else None)
             held_actives: list[str] = []
             acquired_cards: list[str] = []
-            rerolls_left = rerolls_total
-            active_ordinal = 0
+            rerolls_left = free_rerolls
             target_eval = target
 
             def vocab_now(level: int) -> set[str]:
@@ -907,12 +907,18 @@ def simulate_draft_and_formation(
                     weights = card_weights(level, progress, floor, host=False)
                 return _draw_weighted_without_replacement(rng, cards_pool, weights, size)
 
-            n_offers = sum(1 for _, _, kind in events if kind != "Active")
+            n_offers = sum(1 for kind, _ in events if kind == "C")
             off_i = 0
-            for level, _, kind in events:
-                if kind == "Active":
-                    active_ordinal += 1
-                    opts = draw_active_offer(catalog, rng, held_actives, active_ordinal, lean)
+            level = 1
+            for kind, arg in events:
+                if kind == "L":
+                    level = arg
+                    continue
+                if kind == "R":
+                    rerolls_left += rest_rerolls
+                    continue
+                if kind == "A":
+                    opts = draw_active_offer(catalog, rng, held_actives, arg, lean)
                     if not opts:
                         continue
                     pick = next((x for x in opts if x in target["preferred_actives"]), opts[0])
@@ -923,6 +929,7 @@ def simulate_draft_and_formation(
                     if not any(a in target["preferred_actives"] for a in held_actives) and len(held_actives) == 3:
                         target_eval = max(ARCHETYPE_DEFS, key=lambda ar: sum(1 for a in held_actives if a in ar["preferred_actives"]))
                     continue
+                kind = card_source[arg]
                 progress = off_i / max(1, n_offers - 1)
                 off_i += 1
                 offer = draw_offer(level, progress, kind)

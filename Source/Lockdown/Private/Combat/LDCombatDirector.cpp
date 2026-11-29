@@ -9,6 +9,7 @@ ALDCombatDirector::ALDCombatDirector()
     PrimaryActorTick.TickGroup=TG_PrePhysics;
     CritRandom.GenerateNewSeed();
     Proto=LDProto::Settings();
+    EmpowerProto=LDAutoEmpower::ProtoSettings();
 }
 
 void ALDCombatDirector::Tick(float Delta)

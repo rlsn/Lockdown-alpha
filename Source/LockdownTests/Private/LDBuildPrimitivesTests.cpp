@@ -83,6 +83,7 @@ struct FLDBuildPrimitivesAccess
     static void MarkBuildUnsafe(ALDCombatDirector& Driver, const FGuid& Entity, int64 NowMs) { Driver.MarkBuildUnsafe(Entity, NowMs); }
     static void AbandonAction(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ELDCombatReject Reason) { Driver.AbandonAction(Body, Reason); }
     static FLDProtoSettings& Proto(ALDCombatDirector& Driver) { return Driver.Proto; }
+    static FLDEmpowerProtoSettings& EmpowerProto(ALDCombatDirector& Driver) { return Driver.EmpowerProto; }
     static void AdvanceAgency(ALDCombatDirector& Driver, int64 NowMs) { Driver.AdvanceAgency(NowMs); }
     static bool ActiveOf(const ALDCombatDirector& Driver, const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
         const FLDDemoAbilityDefinition* Ability, FLDCombatActiveTerms& Out) { return Driver.ActiveOf(Record, Source, Ability, Out); }
@@ -2791,6 +2792,52 @@ bool FLDCardA12SweepKeepsFocusTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Each third step sweeps the body beside the target"), Swept, Attacks / 3);
     TestTrue(TEXT("A12 keeps its focus on the attacked body"), Body.FocusTarget == Target);
     TestEqual(TEXT("A12 stacks every attack on it, the sweeps neither moving nor restarting it"), Body.FocusHits, Attacks);
+    return true;
+}
+// B02 F1 experiment (EXPERIMENT, off by default): -LDProtoFocusCap holds A12's stacks, -LDProtoFocusOncePerSwing lets only the
+// swing stack (A06's second strike of a third step does not). Without the switches every strike on the focus stacks.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardA12FocusCapExperimentTest, "Lockdown.Rules.Combat.Cards.A12FocusCapExperiment",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardA12FocusCapExperimentTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FLDProtoSettings Switched;
+    FString SwitchError;
+    TestTrue(TEXT("Both switches parse and describe themselves"),
+        LDProto::Parse(TEXT("-LDProtoFocusCap=10 -LDProtoFocusOncePerSwing"), Switched, SwitchError) && Switched.FocusCap == 10
+        && Switched.bFocusOncePerSwing && Switched.Any() && LDProto::Describe(Switched).Contains(TEXT("focus_cap=10")));
+    TestFalse(TEXT("A cap outside 1..1000 is refused"), LDProto::Parse(TEXT("-LDProtoFocusCap=0"), Switched, SwitchError));
+    TestFalse(TEXT("A fractional cap is refused"), LDProto::Parse(TEXT("-LDProtoFocusCap=2.5"), Switched, SwitchError));
+    TestTrue(TEXT("No switch, no experiment"), LDProto::Parse(TEXT(""), Switched, SwitchError) && !Switched.Any());
+    struct FCase { int32 Cap; bool bOnce; int32 Expected; const TCHAR* What; };
+    // Nine attacks on one body with A06: three third steps add a second strike each.
+    const FCase Cases[] = {{0, false, 12, TEXT("Today every strike on the focus stacks (9 swings + 3 doubles)")},
+        {0, true, 9, TEXT("Once per swing: the doubles refresh but do not stack")},
+        {5, false, 5, TEXT("The cap holds the stacks")}, {5, true, 5, TEXT("Both switches")}};
+    for (const FCase& Case : Cases)
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        FAccess::Proto(*F.Driver) = FLDProtoSettings();
+        FAccess::Proto(*F.Driver).FocusCap = Case.Cap;
+        FAccess::Proto(*F.Driver).bFocusOncePerSwing = Case.bOnce;
+        const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, int64(1) << 50);
+        F.Place(Holder, 0, 0);
+        F.Place(Target, 150, 0);
+        if (!InstallCards(*this, F, Holder, 16, {{TEXT("card_heated_up"), ELDCardTargetKind::Body},
+            {TEXT("card_both_hands"), ELDCardTargetKind::Body}})) { return false; }
+        for (int32 Attack = 1; Attack <= 9; ++Attack)
+        {
+            F.Now(1000 + Attack * 200);
+            FAccess::PendingHits(*F.Driver).Reset();
+            FLDCombatAction Swing = BasicAt(Target, uint64(Attack));
+            Swing.ComboStep = uint8((Attack - 1) % 3 + 1);
+            FString Error;
+            if (!TestTrue(TEXT("The basic lands: ") + Error, FAccess::LandBasic(*F.Driver, F.Actor(Holder), F.Body(Holder), Swing, Error))
+                || !Drain(*this, F)) { return false; }
+        }
+        TestEqual(Case.What, F.Body(Holder).FocusHits, Case.Expected);
+    }
     return true;
 }
 // The server's hit budget (not a game rule): an ordinary step resolves every queued hit; a flood resolves TechHitsPerStep
@@ -6099,6 +6146,61 @@ bool FLDEmpowerThresholdAndCostTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// M-13 prototype (-LDEmpowerSkillsPay, -LDEmpowerThreshold/Cost, -LDEmpowerSkillHostCost): skills keep their cost and an
+// empowered host pays its price on top (E: 0 for a skill host; D: a surcharge, short when the bar cannot hold both).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerSkillsPayTest, "Lockdown.Rules.Combat.Empower.SkillsPay",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDEmpowerSkillsPayTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FLDEmpowerProtoSettings Parsed;
+    FString Error;
+    TestTrue(TEXT("The switches parse"), LDAutoEmpower::ParseProto(
+        TEXT("-LDEmpower -LDEmpowerSkillsPay -LDEmpowerThreshold=70 -LDEmpowerCost=15 -LDEmpowerSkillHostCost=0"), Parsed, Error)
+        && Parsed.bSkillsPay && Parsed.ThresholdP2 == 7000 && Parsed.CostP2 == 1500 && Parsed.SkillHostCostP2 == 0);
+    TestFalse(TEXT("A threshold without a cost is refused"), LDAutoEmpower::ParseProto(TEXT("-LDEmpowerThreshold=70"), Parsed, Error));
+    TestFalse(TEXT("A cost above the threshold is refused"),
+        LDAutoEmpower::ParseProto(TEXT("-LDEmpowerThreshold=40 -LDEmpowerCost=50"), Parsed, Error));
+    TestFalse(TEXT("An amount out of range is refused"), LDAutoEmpower::ParseProto(TEXT("-LDEmpowerSkillHostCost=150"), Parsed, Error));
+    TestFalse(TEXT("A malformed amount is refused"), LDAutoEmpower::ParseProto(TEXT("-LDEmpowerSkillHostCost=abc"), Parsed, Error));
+
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody();
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    F.Driver->bEmpowerTestOverride = true;
+    FLDEmpowerProtoSettings& Proto = FAccess::EmpowerProto(*F.Driver);
+    Proto.bSkillsPay = true;
+    Proto.ThresholdP2 = 7000;
+    Proto.CostP2 = 1500;
+    Proto.SkillHostCostP2 = 0;
+    Record.EmpowerHost = ELDCombatEntry::Q;
+    const FLDDemoEmpowerParameters* Terms = F.Driver->EmpowerTerms();
+    TestTrue(TEXT("The switches replace the threshold and cost"), Terms && Terms->ThresholdP2 == 7000 && Terms->CostP2 == 1500);
+    TestTrue(TEXT("Under SkillsPay the experiment's own economy is off"), F.Driver->EmpowerEconomy() == nullptr);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    Body.Resources.MomentumP2 = 6999;
+    TestEqual(TEXT("Below the switched threshold the host's action is ordinary"),
+        int32(FAccess::AdmitEmpower(*F.Driver, Body, ELDCombatEntry::Q, nullptr, 1000)), int32(ELDEmpowerProcessor::None));
+    // An ordinary Q pays its own cost again.
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::None, 3000)) { return false; }
+    TestEqual(TEXT("A Q release pays its momentum cost"), F.Body(Holder).Resources.MomentumP2, int64(500));
+    // E: the empowered skill host pays only its own cost.
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::Strike, 7000)) { return false; }
+    TestTrue(TEXT("E: an empowered skill host pays its own cost and no price"),
+        F.Body(Holder).Resources.MomentumP2 == 4500 && F.Body(Holder).Empowerments == 1 && F.Body(Holder).EmpowerSpentP2 == 0);
+    // D: a surcharge on top; a bar holding the cost but not both releases normally.
+    Proto.SkillHostCostP2 = 2000;
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::Strike, 7000, 4499)) { return false; }
+    TestTrue(TEXT("D: short of cost plus surcharge, an ordinary release paying its cost"),
+        F.Body(Holder).Resources.MomentumP2 == 1999 && F.Body(Holder).Empowerments == 1);
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("active_snark_bolt"), ELDEmpowerProcessor::Strike, 8000)) { return false; }
+    TestTrue(TEXT("D: an empowered skill host pays its cost and the surcharge"),
+        F.Body(Holder).Resources.MomentumP2 == 3500 && F.Body(Holder).Empowerments == 2 && F.Body(Holder).EmpowerSpentP2 == 2000);
+    return true;
+}
+
 // B01 M-12: an AI's automatic host follows its build's identity. Every P2/P4 sample's skills and cards on a record: the dash
 // ghost (three cards on D) hosts on D, the hedgehog (defensive body cards) on a guard skill; a lone learned Q outweighs a
 // medal on the basic. Each sample's pick is reported.
@@ -6253,8 +6355,9 @@ bool FLDEmpowerShapesTest::RunTest(const FString& Parameters)
         && FindEffect(Empowered.Values, ELDDemoEffectOp::Damage)->BaseP2 == FindEffect(Plain.Values, ELDDemoEffectOp::Damage)->BaseP2);
     if (!EmpoweredTerms(*this, F, TEXT("active_quick_meeting"), Plain, Empowered, Ward)) { return false; }
     const FLDDemoEffectDefinition* Zone = FindEffect(Empowered.Values, ELDDemoEffectOp::Zone);
-    TestTrue(TEXT("S08's zone lasts longer with more pulses and a wider radius"), Zone
-        && Zone->DurationMs == LDAutoEmpower::Share(FindEffect(Plain.Values, ELDDemoEffectOp::Zone)->DurationMs, P.ShapeScaleBp)
+    TestTrue(TEXT("S08's zone lasts longer with more pulses, still spanning its life, and a wider radius"), Zone
+        && Zone->DurationMs >= LDAutoEmpower::Share(FindEffect(Plain.Values, ELDDemoEffectOp::Zone)->DurationMs, P.ShapeScaleBp)
+        && Zone->DurationMs == int64(Zone->Count) * Zone->IntervalMs
         && Zone->Count > FindEffect(Plain.Values, ELDDemoEffectOp::Zone)->Count
         && Grown(FindEffect(Plain.Values, ELDDemoEffectOp::Zone)->RadiusCm, Zone->RadiusCm));
     if (!EmpoweredTerms(*this, F, TEXT("active_flyer_trap"), Plain, Empowered, Ward)) { return false; }
@@ -6570,6 +6673,21 @@ bool FLDEmpowerCardFireKeepsEmpowerBurnTest::RunTest(const FString& Parameters)
     if (!Drain(*this, F)) { return false; }
     TestEqual(TEXT("Medal fire (2) plus the empowered layers (3) reach the burn cap"), F.Body(Target).Burn.Layers.Num(), 5);
     return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerWardZoneReleaseTest, "Lockdown.Rules.Combat.Empower.WardZoneRelease",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDEmpowerWardZoneReleaseTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    F.Driver->bEmpowerTestOverride = true;
+    const FLDCombatBodyRef Warden = F.AddBody();
+    F.Place(Warden, 0, 0);
+    // S08's damaging zone burns with its pulses; an empowered ward release keeps that rhythm instead of faulting the authority.
+    return ReleaseEmpoweredHost(*this, F, Warden, TEXT("active_quick_meeting"), ELDEmpowerProcessor::Ward);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerCordonTouchTest, "Lockdown.Rules.Combat.Empower.CordonTouch",
