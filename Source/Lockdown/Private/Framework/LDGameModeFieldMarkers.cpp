@@ -89,7 +89,7 @@ bool ALDGameMode::ConsumeCampClear(FName CampId, const FGuid& ClearOwner, int64 
     UE_LOG(LogLDWorld, Display, TEXT("LD_MARKER_CLAIM segment=%u kind=%s camp=%s contender=%s field_t_ms=%lld"),
         uint32(FieldMarkers.Segment), LDFieldMarkers::KindName(Kind), *CampId.ToString(), *LDLog::Id(ClearOwner), FieldMs);
     return PayFieldReward(ClearOwner, LDFieldMarkers::RewardEvent(Kind), FieldMarkers.Segment, 0,
-        Kind == ELDFieldMarkerKind::High ? ELDFieldRewardKind::Blueprint : ELDFieldRewardKind::CardOffer, Permit, Error);
+        Kind == ELDFieldMarkerKind::High ? ELDFieldRewardKind::HighMarker : ELDFieldRewardKind::CardOffer, Permit, Error);
 }
 
 bool ALDGameMode::PayFieldReward(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP, ELDFieldRewardKind Kind,
@@ -125,9 +125,9 @@ bool ALDGameMode::CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const 
             Reward.Serial, *Reward.Recipient.ToString(), uint32(Outcome), LDGrowthWire::ReasonName(Reason));
         return false;
     }
-    UE_LOG(LogLDWorld, Display, TEXT("LD_FIELD_REWARD event=%s serial=%llu contender=%s xp=%lld build=%u definition=%s field_t_ms=%lld"),
+    UE_LOG(LogLDWorld, Display, TEXT("LD_FIELD_REWARD event=%s serial=%llu contender=%s xp=%lld build=%u field_t_ms=%lld"),
         *Reward.Event.ToString(), Reward.Serial, *LDLog::Id(Reward.Recipient), Receipt.XPDelta, uint32(Receipt.FieldResult),
-        *Receipt.FieldDefinition.ToString(), GetFieldNowMs());
+        GetFieldNowMs());
     // The reward's medal chance rolls with the committed reward, never ahead of a deferred one.
     return Reward.MedalChanceBp <= 0 || !Development
         || Development->RollMedal(Reward.Recipient, Reward.MedalChanceBp, Reward.MedalKey, *Reward.Event.ToString(), Permit, Error);

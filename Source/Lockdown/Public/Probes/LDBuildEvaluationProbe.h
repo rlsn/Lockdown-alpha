@@ -25,15 +25,10 @@ struct FLDEvalContenderPlan
     TArray<FName> LevelCards;
     // One rule per active opportunity ordinal from 1 (the opening offer).
     TArray<FLDEvaluationChoice> Choices;
-    // Diagnostic-only opening offer, staged for the armed AI slot before match start; empty means ordinary draw.
-    TArray<FName> OpeningPreset;
-    // Conditional preparation: one-to-three-active offers queued (DevQueueOffer) for the next opportunities from ordinal 2,
-    // oldest first.
-    TArray<TArray<FName>> Presets;
     // #198 workshop plan (empty: the production follow-up rule builds), in order.
     TArray<FLDEvaluationBuildStep> Build;
     // #305 diagnostic: a DEV breakout sample (LDBreakoutPresets) applied at the field entry instead of the XP supply; None
-    // for none. The sample brings its own level, skills, branches, cards and points.
+    // for none. The sample brings its own level, skills, cards and points.
     FName BreakoutPreset;
     // Optional "stance" object (absent: pursue): {"kind": "kite"|"burst"|"hold"|"guard", "standoff_cm": N,
     // "threshold_bp": N (guard only, required), "leash_cm": N (optional)}, with the optional operation knobs "reaction_ms",

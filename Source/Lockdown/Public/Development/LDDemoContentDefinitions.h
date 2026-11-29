@@ -417,12 +417,10 @@ struct FLDDemoEmpowerParameters
     // Ward: an empowered trap's fuse.
     UPROPERTY() int64 WardFuseMs = 0;
     // Form changes (AUTO_EMPOWER_SPEC §2.3): a strike's native element leaves its ground state for GroundLifeMs; a push
-    // strike stuns on a wall, a parry stuns its attacker and a cordon stuns at the first touch; a cone opens ConeAngleScaleBp
+    // strike stuns on a wall; a cone opens ConeAngleScaleBp
     // wider.
     UPROPERTY() int64 GroundLifeMs = 0;
     UPROPERTY() int64 WallStunMs = 0;
-    UPROPERTY() int64 CounterStunMs = 0;
-    UPROPERTY() int64 TouchStunMs = 0;
     UPROPERTY() int64 ConeAngleScaleBp = 0;
     // The element layer (fire burn layers, water slow, shock discharge share of R, rot duration scale, chill root).
     UPROPERTY() int64 FireBurnStacks = 0;
@@ -1039,12 +1037,7 @@ struct FLDDemoEffectDefinition
     // bonus of the next different active release) + DurationMs (token window after the host's hard control);
     // zone_detonate RatioBp (share of the zone's remaining damage pulses paid at once).
     // Issue #287 P4 (docs/systems/COMBAT_AND_GROWTH.md): rot RatioBp (heal and shield cut) + DurationMs, 0 = COMBAT.Rot*;
-    // chill no fields; ground_state GroundKind + DurationMs (0 = GROUND.*Sec)
-    // + RatioBp (radius multiplier, 0 = GROUND.*RadiusCm) + SecondaryRatioBp (the owner's damage factor on enemies standing
-    // on it) + MultiplierBp (attack slow of enemies inside); fan DurationMs + IntervalMs (blows) + RadiusCm (rectangle
-    // length) + ExtraDistanceCm (rectangle width) + DistanceCm (push) + AngleDegrees (sweep per second either way) +
-    // ExtraDurationMs (stun when a blow pushes into a wall) + bCarryElement + BaseP2 (momentum per blow that touches an
-    // enemy); channel_cone ExtraDurationMs (a root on the last wave); dash_ice RadiusCm (path width) + DurationMs;
+    // chill no fields; dash_ice RadiusCm (path width) + DurationMs;
     // ground_relocate and double_stall no fields; ground_growth RatioBp (factor per interval) + IntervalMs.
 
     ELDDemoEffectOp GetOp() const { return static_cast<ELDDemoEffectOp>(Opcode); }

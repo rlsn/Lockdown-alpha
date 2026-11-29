@@ -4,13 +4,12 @@
 
 namespace LDSkillGrowthDetail
 {
-    // Momentum grants keep their authored amount in BaseP2 under level growth and skill rank
-    // (control_momentum, multi_hit_momentum and the branch gains momentum_gain, momentum_steal, zone_momentum).
+    // Momentum grants keep their authored amount in BaseP2 under level growth (momentum_gain, momentum_steal).
     // Amounts that are rules rather than power: momentum grants and the card conversion steps (Y13 HP per armor, Y16 haste
     // per momentum, Y19 heal per growth) keep their authored value at every level, as do a build card's flat craft costs.
     bool IsFixedBase(ELDDemoEffectOp Op)
     {
-        return Op == ELDDemoEffectOp::MomentumGain || Op == ELDDemoEffectOp::MomentumSteal || Op == ELDDemoEffectOp::ZoneMomentum
+        return Op == ELDDemoEffectOp::MomentumGain || Op == ELDDemoEffectOp::MomentumSteal
             || Op == ELDDemoEffectOp::ArmorToHp || Op == ELDDemoEffectOp::HasteMomentum || Op == ELDDemoEffectOp::HealGrowth
             || Op == ELDDemoEffectOp::MartialScholar || Op == ELDDemoEffectOp::BrainSpeed || Op == ELDDemoEffectOp::CraftCost;
     }
@@ -51,23 +50,6 @@ bool LDSkillGrowth::GrowEffect(const FLDDemoEffectDefinition& Authored, int64 Fa
     {
         return false;
     }
-    // S16: the record cap is a fixed amount that grows like the answer's base.
-    if (Authored.GetOp() == ELDDemoEffectOp::Brace && !GrowP2(Authored.LimitP2, Factor, Out.LimitP2))
-    {
-        return false;
-    }
-    if (Authored.GetOp() == ELDDemoEffectOp::TimedStatBonus)
-    {
-        for (FLDDemoStatBonus& Stat : Out.Stats)
-        {
-            const bool bPoints = Stat.Stat == ELDDemoBonusStat::ADFlat || Stat.Stat == ELDDemoBonusStat::APFlat
-                || Stat.Stat == ELDDemoBonusStat::ArmorFlat || Stat.Stat == ELDDemoBonusStat::MagicResistFlat;
-            if (bPoints && !GrowP2(Stat.Amount, Factor, Stat.Amount))
-            {
-                return false;
-            }
-        }
-    }
     return true;
 }
 
@@ -98,25 +80,11 @@ bool LDSkillGrowth::ScaleValues(FLDDemoAbilityValues& InOut, int64 BaseBp, int64
     return true;
 }
 
-bool LDSkillGrowth::RankScales(const FLDDemoSkillRankParameters& Ranks, uint8 Rank, int64& OutBaseBp, int64& OutRatioBp)
-{
-    OutBaseBp = OutRatioBp = 0;
-    if (Rank < 1 || Rank > Ranks.RankBaseScaleBp.Num() || Rank > Ranks.RankRatioScaleBp.Num())
-    {
-        return false;
-    }
-    OutBaseBp = Ranks.RankBaseScaleBp[Rank - 1];
-    OutRatioBp = Ranks.RankRatioScaleBp[Rank - 1];
-    return OutBaseBp > 0 && OutRatioBp > 0;
-}
-
-bool LDSkillGrowth::GrowValues(const FLDDemoAbilityValues& Authored, const FLDDemoSkillRankParameters& Ranks,
-    int64 PerLevelBp, uint8 Level, uint8 Rank, FLDDemoAbilityValues& Out)
+bool LDSkillGrowth::GrowValues(const FLDDemoAbilityValues& Authored, int64 PerLevelBp, uint8 Level, FLDDemoAbilityValues& Out)
 {
     Out = Authored;
     const int64 Factor = FactorBp(PerLevelBp, Level);
-    int64 BaseBp = 0, RatioBp = 0;
-    if (Factor <= 0 || !RankScales(Ranks, Rank, BaseBp, RatioBp))
+    if (Factor <= 0)
     {
         return false;
     }
@@ -127,5 +95,5 @@ bool LDSkillGrowth::GrowValues(const FLDDemoAbilityValues& Authored, const FLDDe
             return false;
         }
     }
-    return Rank == 1 || ScaleValues(Out, BaseBp, RatioBp);
+    return true;
 }

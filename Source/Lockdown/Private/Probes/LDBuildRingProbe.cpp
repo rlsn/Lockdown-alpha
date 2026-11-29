@@ -197,14 +197,11 @@ public:
             At=Now;Stage=5;Step=0;return true;
         case 5:
         {
-            // Take offers through the tray (the ring's own command owner) until two card offers wait.
+            // Take card offers through the tray (the ring's own command owner) until two wait.
             if(Busy(*PC)||Now-At<.35){return true;}
             ULDChoicesPanel* Panel=Tray(*PC);
             if(!Panel){return true;}
-            int32 Empty=0;for(uint8 Key=0;Key<3;++Key){Empty+=LDHUD::ActiveInSlot(*View,Key).IsNone()?1:0;}
             At=Now;
-            if(View->bHasActiveOffer&&Empty>0){Panel->ChooseOffer(0);return true;}
-            if(View->bHasActiveOffer&&View->ActiveOffer.SkipPoints>0){Panel->SkipOffer();return true;}
             if(View->bHasCardOffer&&View->QueuedCardOffers>2){Panel->PickCardOffer(0);return true;}
             Stage=6;Step=0;return true;
         }

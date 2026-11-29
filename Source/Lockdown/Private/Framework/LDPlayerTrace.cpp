@@ -87,7 +87,7 @@ FString FLDPlaytestTrace::OwnState(const ALDPlayerController& PC)
     return FString::Printf(TEXT("t=%lld match=%u life=%u phase=%s pos=%s %s level=%d xp=%lld pending=%d order=%s action=%s statuses=%s"),
         NowMs, Own.Match, Own.Life, *LDLog::EnumName(Own.LifePhase), Body ? *LDLog::Cm(Body->GetActorLocation()) : TEXT("-"), *Resources,
         Progression ? int32(Progression->Level) : -1, Progression ? Progression->CumulativeXP : int64(-1),
-        Progression ? int32(Progression->QueuedActiveOpportunities) : -1, *Order, *Action,
+        Progression ? int32(Progression->QueuedCardOffers) : -1, *Order, *Action,
         Statuses.IsEmpty() ? TEXT("-") : *Statuses);
 }
 
@@ -388,7 +388,6 @@ void FLDPlaytestTrace::LogGrowth(const ALDPlayerController& PC)
     if (GrowthMatch != Own.Match)
     {
         GrowthMatch = Own.Match;
-        SeenOffer.Invalidate();
         SeenBuildRevision = 0;
     }
     int64 NowMs = -1;
@@ -396,25 +395,14 @@ void FLDPlaytestTrace::LogGrowth(const ALDPlayerController& PC)
     const FLDProgressionView* Progression = PC.ReadOwnProgression();
     if (Progression && Progression->bValid && Progression->Generation == Own.Match)
     {
-        if (Progression->bHasActiveOffer && Progression->ActiveOffer.OfferId != SeenOffer)
-        {
-            SeenOffer = Progression->ActiveOffer.OfferId;
-            const FString Cards = FString::JoinBy(Progression->ActiveOffer.Options, TEXT(","), [](FName Id) { return Id.ToString(); });
-            UE_LOG(LogLDGrowth, Log, TEXT("LD_SELF_OFFER t=%lld ordinal=%u level=%u cards=%s"), NowMs,
-                uint32(Progression->ActiveOffer.OpportunityOrdinal), uint32(Progression->Level), *Cards);
-        }
         if (Progression->BuildRevision != SeenBuildRevision)
         {
             SeenBuildRevision = Progression->BuildRevision;
-            FString Skills, Blueprints, Points;
+            FString Skills, Points;
             for (const FLDActiveSlotView& Active : Progression->Actives)
             {
                 Skills += FString::Printf(TEXT("%s%s/%s"), Skills.IsEmpty() ? TEXT("") : TEXT(","), *Active.DefinitionId.ToString(),
                     Active.Slot == 0 ? TEXT("Q") : Active.Slot == 1 ? TEXT("W") : TEXT("E"));
-            }
-            for (const FName Id : Progression->PendingBlueprints)
-            {
-                Blueprints += FString::Printf(TEXT("%s%s"), Blueprints.IsEmpty() ? TEXT("") : TEXT(","), *Id.ToString());
             }
             for (const FLDStatPointsView& Stat : Progression->StatPoints)
             {
@@ -432,9 +420,9 @@ void FLDPlaytestTrace::LogGrowth(const ALDPlayerController& PC)
             }
             const FString Offer = Progression->bHasCardOffer
                 ? FString::JoinBy(Progression->CardOffer.Options, TEXT(","), [](FName Id) { return Id.ToString(); }) : FString();
-            UE_LOG(LogLDGrowth, Log, TEXT("LD_SELF_BUILD t=%lld level=%u xp=%lld pending=%u unspent=%lld skills=%s blueprints=%s points=%s cards=%s card_offer=%s rerolls=%d"),
-                NowMs, uint32(Progression->Level), Progression->CumulativeXP, uint32(Progression->QueuedActiveOpportunities),
-                Progression->UnspentPoints, Skills.IsEmpty() ? TEXT("-") : *Skills, Blueprints.IsEmpty() ? TEXT("-") : *Blueprints,
+            UE_LOG(LogLDGrowth, Log, TEXT("LD_SELF_BUILD t=%lld level=%u xp=%lld pending=%u unspent=%lld skills=%s points=%s cards=%s card_offer=%s rerolls=%d"),
+                NowMs, uint32(Progression->Level), Progression->CumulativeXP, uint32(Progression->QueuedCardOffers),
+                Progression->UnspentPoints, Skills.IsEmpty() ? TEXT("-") : *Skills,
                 Points.IsEmpty() ? TEXT("-") : *Points, Cards.IsEmpty() ? TEXT("-") : *Cards, Offer.IsEmpty() ? TEXT("-") : *Offer,
                 Progression->CardRerolls);
         }

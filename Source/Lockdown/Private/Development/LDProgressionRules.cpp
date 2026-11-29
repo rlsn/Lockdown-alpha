@@ -40,7 +40,7 @@ uint64 ProgressionSplitMix64(uint64& State)
 bool ProgressionValidTable(const FLDDemoProgressionDefinition& P)
 {
     if (P.MaxLevel < 2 || P.MaxLevel > MAX_uint8 || P.XPThresholds.Num() != P.MaxLevel || P.XPThresholds[0] != P.XPStart
-        || P.XPStart != 0 || P.ActiveOfferLevels.Num() >= MAX_uint8)
+        || P.XPStart != 0)
     {
         return false;
     }
@@ -51,11 +51,11 @@ bool ProgressionValidTable(const FLDDemoProgressionDefinition& P)
             return false;
         }
     }
-    // Every extra active opportunity is earned by reaching a later level, each level at most once.
-    for (int32 Index = 0; Index < P.ActiveOfferLevels.Num(); ++Index)
+    // W and E open at later levels, each at its own.
+    for (int32 Index = 0; Index < P.SlotLevels.Num(); ++Index)
     {
-        const int32 Level = P.ActiveOfferLevels[Index];
-        if (Level < 2 || Level > P.MaxLevel || (Index > 0 && Level <= P.ActiveOfferLevels[Index - 1]))
+        const int32 Level = P.SlotLevels[Index];
+        if (Level < 2 || Level > P.MaxLevel || (Index > 0 && Level <= P.SlotLevels[Index - 1]))
         {
             return false;
         }

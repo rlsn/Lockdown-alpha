@@ -36,57 +36,30 @@ bool BuildEnvelope(const FLDDemoContentDefinitions& D, FNumbers& N, FCheck& Chec
         int64 HP;
         return !bDamage || (N.Mul64(P.MaxHP.MaxP2, Effect.MaxHPRatioBp, HP, Path) && N.Add64(Sum, HP, Sum, Path));
     };
-    // G(L) = 1 + SKILL.GrowthPerLevel x (L - 1) at the top level; the top rank scales the grown amounts again (base and
-    // ratios alike), so the envelope checks their product.
-    int64 Growth = 0, Factor = 0, RankFactor = 0;
-    const auto& Ranks = P.SkillRanks;
-    if (Ranks.RankBaseScaleBp.Num() != 3 || Ranks.RankRatioScaleBp.Num() != 3
-        || !N.Mul64(FMath::Max(D.Progression.MaxLevel - 1, 0), P.SkillGrowthPerLevelBp, Growth, TEXT("SKILL.GrowthPerLevel"))
-        || !N.Add64(10000, Growth, Factor, TEXT("SKILL.GrowthPerLevel"))
-        || !N.Mul64(FMath::Max(Ranks.RankBaseScaleBp[2], Ranks.RankRatioScaleBp[2]), 10000, RankFactor,
-            TEXT("SKILL.RankBaseScale")))
+    // G(L) = 1 + SKILL.GrowthPerLevel x (L - 1) at the top level, so the envelope checks the top level's amounts.
+    int64 Growth = 0, Factor = 0;
+    if (!N.Mul64(FMath::Max(D.Progression.MaxLevel - 1, 0), P.SkillGrowthPerLevelBp, Growth, TEXT("SKILL.GrowthPerLevel"))
+        || !N.Add64(10000, Growth, Factor, TEXT("SKILL.GrowthPerLevel")))
     {
         return false;
     }
-    const auto Grow = [&N, Factor, RankFactor](int64 AmountP2, int64& Out, const FString& Path)
+    const auto Grow = [&N, Factor](int64 AmountP2, int64& Out, const FString& Path)
     {
-        int64 Product = 0, Scaled = 0;
-        if (!N.Mul64(AmountP2, Factor, Product, Path) || !N.Mul64(Product / 10000, RankFactor, Scaled, Path)) { return false; }
-        Out = Scaled / 100000000;
+        int64 Product = 0;
+        if (!N.Mul64(AmountP2, Factor, Product, Path)) { return false; }
+        Out = Product / 10000;
         return true;
     };
-    const auto CheckGrown = [&Grow, &CheckEffect, &N, RankFactor](const FLDDemoEffectDefinition& Effect, const FString& Path)
+    const auto CheckGrown = [&Grow, &CheckEffect](const FLDDemoEffectDefinition& Effect, const FString& Path)
     {
         FLDDemoEffectDefinition Grown = Effect;
-        if (!Grow(Effect.BaseP2, Grown.BaseP2, Path)) { return false; }
-        // Ratios scale with the top rank too.
-        for (int64* Ratio : {&Grown.ADRatioBp, &Grown.APRatioBp, &Grown.AdaptiveRatioBp, &Grown.MaxHPRatioBp})
-        {
-            int64 Scaled = 0;
-            if (!N.Mul64(*Ratio, RankFactor, Scaled, Path)) { return false; }
-            *Ratio = Scaled / 100000000;
-        }
-        if (Effect.GetOp() == ELDDemoEffectOp::TimedStatBonus)
-        {
-            for (FLDDemoStatBonus& Stat : Grown.Stats)
-            {
-                if (!Grow(Stat.Amount, Stat.Amount, Path)) { return false; }
-            }
-        }
-        return CheckEffect(Grown, Path);
+        return Grow(Effect.BaseP2, Grown.BaseP2, Path) && CheckEffect(Grown, Path);
     };
     for (const auto& Ability : D.Abilities)
     {
         for (const auto& Effect : Ability.Values.Effects)
         {
             if (!CheckGrown(Effect, Ability.Id)) { return false; }
-        }
-        for (const auto& Branch : Ability.Branches)
-        {
-            for (const auto& Effect : Branch.Values.Effects)
-            {
-                if (!CheckGrown(Effect, LDSkillBranch::DisplayId(Ability.Id, Branch.Path))) { return false; }
-            }
         }
     }
     // A card's fixed amounts grow with its holder's level like an active's.
@@ -273,18 +246,7 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
             return false;
         }
     }
-    // #198: the opening opportunity draws three distinct actives from the opening pool.
-    int32 OpeningActives = 0;
-    for (const auto& Ability : D.Abilities)
-    {
-        OpeningActives += Ability.Opening ? 1 : 0;
-    }
-    if (!Check.Require(OpeningActives >= 3, TEXT("abilities"),
-        TEXT("the opening opportunity needs three distinct actives in the opening pool")))
-    {
-        return false;
-    }
-    // Spec §3.13: a shelf of distinct cards and skills.
+    // Spec §3.13: a shelf of distinct cards.
     if (!Check.Require(P.Shop.CardSlots <= D.Cards.Num(), TEXT("SHOP.CardSlots"), TEXT("a shelf shows distinct cards")))
     {
         return false;

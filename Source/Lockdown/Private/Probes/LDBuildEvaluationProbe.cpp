@@ -339,20 +339,16 @@ bool ParseContender(const FJsonObject& Object, const FString& Where, FLDEvalCont
     using namespace LDBuildEvaluation;
     int64 Slot = 0, Supply = 0;
     const TArray<TSharedPtr<FJsonValue>>* Choices = nullptr;
-    const TArray<TSharedPtr<FJsonValue>>* OpeningPreset = nullptr;
     const TArray<TSharedPtr<FJsonValue>>* LevelCards = nullptr;
-    const TArray<TSharedPtr<FJsonValue>>* Presets = nullptr;
     const TArray<TSharedPtr<FJsonValue>>* Build = nullptr;
-    if (!OnlyKeys(Object, {TEXT("role"), TEXT("slot"), TEXT("supply_xp"), TEXT("choices"), TEXT("opening_preset"),
-            TEXT("presets"), TEXT("level_cards"), TEXT("build"), TEXT("stance"), TEXT("breakout_preset"), TEXT("empower_host")},
+    if (!OnlyKeys(Object, {TEXT("role"), TEXT("slot"), TEXT("supply_xp"), TEXT("choices"),
+            TEXT("level_cards"), TEXT("build"), TEXT("stance"), TEXT("breakout_preset"), TEXT("empower_host")},
             Where, Error)
         || !ReadString(Object, TEXT("role"), Where, Out.Role, Error)
         || !ReadInteger(Object, TEXT("slot"), Where, 0, DuelAISlots - 1, Slot, Error)
         || !ReadInteger(Object, TEXT("supply_xp"), Where, 0, 1000000, Supply, Error)
         || !ReadArray(Object, TEXT("choices"), Where, Choices, Error)
-        || !ReadArray(Object, TEXT("opening_preset"), Where, OpeningPreset, Error)
         || !ReadArray(Object, TEXT("level_cards"), Where, LevelCards, Error)
-        || !ReadArray(Object, TEXT("presets"), Where, Presets, Error)
         || !ReadArray(Object, TEXT("build"), Where, Build, Error))
     {
         return false;
@@ -510,47 +506,6 @@ bool ParseContender(const FJsonObject& Object, const FString& Where, FLDEvalCont
             return false;
         }
         if (!ParseChoice(**Row, At, Out.Choices.AddDefaulted_GetRef(), Error)) { return false; }
-    }
-    if (OpeningPreset->Num() > 3)
-    {
-        Error = Where + TEXT(".opening_preset: at most three active ids");
-        return false;
-    }
-    for (const TSharedPtr<FJsonValue>& Card : *OpeningPreset)
-    {
-        FString Id;
-        if (!Card.IsValid() || !Card->TryGetString(Id) || !IsDefinitionId(Id) || Out.OpeningPreset.Contains(FName(*Id)))
-        {
-            Error = Where + TEXT(".opening_preset: distinct active ids are required");
-            return false;
-        }
-        Out.OpeningPreset.Add(FName(*Id));
-    }
-    if (Presets->Num() >= MaxChoices)
-    {
-        Error = Where + TEXT(".presets: too many");
-        return false;
-    }
-    for (int32 Index = 0; Index < Presets->Num(); ++Index)
-    {
-        const FString At = FString::Printf(TEXT("%s.presets[%d]"), *Where, Index);
-        const TArray<TSharedPtr<FJsonValue>>* Cards = nullptr;
-        if (!(*Presets)[Index].IsValid() || !(*Presets)[Index]->TryGetArray(Cards) || !Cards || Cards->IsEmpty() || Cards->Num() > 3)
-        {
-            Error = At + TEXT(": one to three active ids are required");
-            return false;
-        }
-        TArray<FName>& Row = Out.Presets.AddDefaulted_GetRef();
-        for (const TSharedPtr<FJsonValue>& Card : *Cards)
-        {
-            FString Id;
-            if (!Card.IsValid() || !Card->TryGetString(Id) || !IsIdentifier(Id, 96) || Row.Contains(FName(*Id)))
-            {
-                Error = At + TEXT(": distinct active ids are required");
-                return false;
-            }
-            Row.Add(FName(*Id));
-        }
     }
     if (Build->Num() > MaxBuildSteps)
     {
@@ -782,7 +737,6 @@ public:
         FGuid Contender;
         TSharedPtr<FLDEvaluationRun> Run;
         uint64 Ticket = 0;
-        int32 PresetsQueued = 0;
     };
     // Per Case, in the order of the Case's contender plans.
     FSide Sides[LDBuildEvaluation::DuelAISlots];
@@ -827,7 +781,6 @@ public:
             GLog->RemoveOutputDevice(Capture.Get());
             Capture.Reset();
         }
-        for (const FSide& Side : Sides) { LDDevGrowthFixture::DiscardEvaluationOpening(Side.Contender); }
         LDEvaluationSeeds::Disarm();
         LDEvaluationProfiles::Clear();
         const bool bPassed = RunError.IsEmpty() && CasesWritten == Input.Cases.Num();
@@ -925,18 +878,6 @@ public:
         Capture->Begin();
         UE_LOG(LogLDTest, Display, TEXT("LD_EVAL_CASE_BEGIN case=%s index=%d seed=%llu subject=%s opponent=%s"), *Row.CaseId,
             CaseIndex, Row.Seed, *LDBuildEvaluationDetail::Id(Sides[0].Contender), *LDBuildEvaluationDetail::Id(Sides[1].Contender));
-        for (int32 Index = 0; Index < DuelAISlots; ++Index)
-        {
-            const TArray<FName>& Opening = Row.Contenders[Index].OpeningPreset;
-            if (Opening.IsEmpty()) { continue; }
-            if (!LDDevGrowthFixture::StageEvaluationOpening(PC.GetWorld(), Sides[Index].Contender, Opening, Error))
-            {
-                return FailRun(FString::Printf(TEXT("The %s opening preset was refused: %s"), *Row.Contenders[Index].Role, *Error));
-            }
-            UE_LOG(LogLDTest, Display, TEXT("LD_EVAL_OPENING_PRESET contender=%s cards=%s"),
-                *LDBuildEvaluationDetail::Id(Sides[Index].Contender),
-                *FString::JoinBy(Opening, TEXT(","), [](const FName& Id) { return Id.ToString(); }));
-        }
         PC.StartDemoMatch();
         Stage = ELDEvalStage::Starting;
         return true;
@@ -990,7 +931,6 @@ public:
             Value->SetBoolField(TEXT("progression_valid"), View.bValid);
             Value->SetNumberField(TEXT("level"), View.Level);
             Value->SetNumberField(TEXT("xp"), double(View.CumulativeXP));
-            Value->SetNumberField(TEXT("choices"), View.ActiveOpportunitiesConsumed);
             Value->SetNumberField(TEXT("planned_choices"), Row.Contenders[Index].Choices.Num());
             Value->SetNumberField(TEXT("unspent_points"), double(View.UnspentPoints));
             TArray<TSharedPtr<FJsonValue>> StatPoints;
@@ -1011,9 +951,6 @@ public:
                 Actives.Add(MakeShared<FJsonValueObject>(Learned));
             }
             Value->SetArrayField(TEXT("actives"), Actives);
-            TArray<TSharedPtr<FJsonValue>> Blueprints;
-            for (const FName& Blueprint : View.PendingBlueprints) { Blueprints.Add(MakeShared<FJsonValueString>(Blueprint.ToString())); }
-            Value->SetArrayField(TEXT("blueprints"), Blueprints);
             const ALDOpponentController* Adapter = FindAdapter(World, Mode, Side.Contender);
             const bool bBody = Adapter && Adapter->CombatView.bHasBody;
             Value->SetBoolField(TEXT("has_body"), bBody);
@@ -1029,8 +966,6 @@ public:
                 : ELDDevGrantStatus::Unknown;
             Value->SetNumberField(TEXT("supply_xp"), double(Row.Contenders[Index].SupplyXP));
             Value->SetStringField(TEXT("supply_status"), Row.Contenders[Index].SupplyXP > 0 ? GrantName(Grant) : FString(TEXT("None")));
-            Value->SetNumberField(TEXT("presets_requested"), Row.Contenders[Index].Presets.Num());
-            Value->SetNumberField(TEXT("presets_queued"), Side.PresetsQueued);
             Value->SetNumberField(TEXT("planned_steps"), Row.Contenders[Index].Build.Num());
             Value->SetNumberField(TEXT("steps_committed"), Side.Run ? Side.Run->State.StepsCommitted : 0);
             // The terminal cards with their install target, as growth holds them.
@@ -1095,19 +1030,6 @@ public:
             {
                 EndCase(Mode, World, TEXT("Invalid"), TEXT("an AI adapter did not take its evaluation profile"));
                 return true;
-            }
-        }
-        for (int32 Index = 0; Index < LDBuildEvaluation::DuelAISlots; ++Index)
-        {
-            for (const TArray<FName>& Preset : Case().Contenders[Index].Presets)
-            {
-                FString Error;
-                if (!Mode.Development->DevQueueOffer(Sides[Index].Contender, Preset, Error))
-                {
-                    EndCase(Mode, World, TEXT("Invalid"), FString::Printf(TEXT("%s preset refused: %s"), *Case().Contenders[Index].Role, *Error));
-                    return true;
-                }
-                ++Sides[Index].PresetsQueued;
             }
         }
         // Auto-empower: a planned host goes through the authority's own host command (its receipt is LD_EMPOWER_HOST).

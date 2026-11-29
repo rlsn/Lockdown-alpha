@@ -207,26 +207,17 @@ FLDDemoContentSnapshot::FLDDemoContentSnapshot(FLDDemoContentDefinitions&& In) :
     GrownValues.SetNum(Definitions.Abilities.Num());
     for (int32 Index = 0; Index < Definitions.Abilities.Num(); ++Index)
     {
-        const FLDDemoAbilityDefinition& Ability = Definitions.Abilities[Index];
-        // Variant 0 is the level-1 definition at rank 1; variants 1..6 are its branches at their own rank.
-        TArray<TArray<TOptional<FLDDemoAbilityValues>>>& Variants = GrownValues[Index];
-        Variants.SetNum(1 + Ability.Branches.Num());
-        for (int32 Variant = 0; Variant < Variants.Num(); ++Variant)
+        TArray<TOptional<FLDDemoAbilityValues>>& Grown = GrownValues[Index];
+        Grown.SetNum(MaxLevel);
+        for (int32 Level = 1; Level <= MaxLevel; ++Level)
         {
-            const FLDDemoAbilityValues& Authored = Variant == 0 ? Ability.Values : Ability.Branches[Variant - 1].Values;
-            const uint8 Rank = Variant == 0 ? 1 : LDSkillBranch::RankOf(Ability.Branches[Variant - 1].Path);
-            TArray<TOptional<FLDDemoAbilityValues>>& Grown = Variants[Variant];
-            Grown.SetNum(MaxLevel);
-            for (int32 Level = 1; Level <= MaxLevel; ++Level)
+            // Content validation proves every grown amount fits; a level that does not stays unset so FindValues refuses it
+            // instead of guessing.
+            FLDDemoAbilityValues Row;
+            if (LDSkillGrowth::GrowValues(Definitions.Abilities[Index].Values, Definitions.Parameters.SkillGrowthPerLevelBp,
+                uint8(Level), Row))
             {
-                // Content validation proves every grown amount fits; a level that does not stays unset so FindValues refuses
-                // it instead of guessing.
-                FLDDemoAbilityValues Row;
-                if (LDSkillGrowth::GrowValues(Authored, Definitions.Parameters.SkillRanks, Definitions.Parameters.SkillGrowthPerLevelBp,
-                    uint8(Level), Rank, Row))
-                {
-                    Grown[Level - 1] = MoveTemp(Row);
-                }
+                Grown[Level - 1] = MoveTemp(Row);
             }
         }
     }
@@ -246,24 +237,15 @@ FLDDemoContentSnapshot::FLDDemoContentSnapshot(FLDDemoContentDefinitions&& In) :
     }
 }
 
-const FLDDemoAbilityValues* FLDDemoContentSnapshot::FindValues(const FLDDemoAbilityDefinition& Ability, uint8 Level,
-    ELDSkillBranch Branch) const
+const FLDDemoAbilityValues* FLDDemoContentSnapshot::FindValues(const FLDDemoAbilityDefinition& Ability, uint8 Level) const
 {
     // Membership by address first: Ability may belong to another snapshot or be a free-standing object.
     const int32 Index = Definitions.Abilities.IndexOfByPredicate([&Ability](const FLDDemoAbilityDefinition& Row) { return &Row == &Ability; });
-    if (Index == INDEX_NONE)
+    if (Index == INDEX_NONE || Level < 1 || Level > GrownValues[Index].Num() || !GrownValues[Index][Level - 1].IsSet())
     {
         return nullptr;
     }
-    const int32 Variant = Branch == ELDSkillBranch::None ? 0
-        : 1 + Ability.Branches.IndexOfByPredicate([Branch](const FLDDemoAbilityBranch& Row) { return Row.Path == Branch; });
-    if (Variant < 0 || Variant >= GrownValues[Index].Num() || (Branch != ELDSkillBranch::None && Variant == 0)
-        || Level < 1 || int32(Level) > GrownValues[Index][Variant].Num())
-    {
-        return nullptr;
-    }
-    const TOptional<FLDDemoAbilityValues>& Row = GrownValues[Index][Variant][Level - 1];
-    return Row.IsSet() ? &Row.GetValue() : nullptr;
+    return &GrownValues[Index][Level - 1].GetValue();
 }
 
 bool FLDDemoContentSnapshot::FindAbility(const FString& Id, const FLDDemoAbilityDefinition*& Out, FString& Error) const

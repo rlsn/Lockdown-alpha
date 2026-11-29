@@ -436,6 +436,8 @@ struct LOCKDOWN_API FLDBuildReceipt
 
     UPROPERTY() FLDGrowthReceiptHeader Header;
     UPROPERTY() ELDBuildCommandKind Kind = ELDBuildCommandKind::None;
+    // The card commands: the offer they named.
+    UPROPERTY() FGuid OfferId;
     // ShopBuy: the card received (also CardSerial/CardId); SetDelivery: the delivery row now in LearnedSlot.
     UPROPERTY() FName DefinitionId;
     // SetDelivery: its slot (0 = Q, 1 = W, 2 = E).

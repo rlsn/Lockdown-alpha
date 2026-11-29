@@ -487,9 +487,8 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     if (Outcome == ELDRewardOutcome::Granted)
     {
         PaidEvents.Add(Key);
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_FIELD_REWARD t=%lld contender=%s event=%s serial=%llu xp=%lld result=%s definition=%s"),
-            Permit.GetBoundary().AtMs, *LDLog::Id(Recipient), *Event.ToString(), Serial, XP, *LDLog::EnumName(Receipt.FieldResult),
-            Receipt.FieldDefinition.IsNone() ? TEXT("-") : *Receipt.FieldDefinition.ToString());
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_FIELD_REWARD t=%lld contender=%s event=%s serial=%llu xp=%lld result=%s"),
+            Permit.GetBoundary().AtMs, *LDLog::Id(Recipient), *Event.ToString(), Serial, XP, *LDLog::EnumName(Receipt.FieldResult));
     }
     return Outcome;
 }
@@ -640,8 +639,6 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
         const FRewardShare& Share = Shares[Index];
         const uint8 Before = Index == 0 ? Receipt.LevelBefore : Receipt.Assists[Index - 1].LevelBefore;
         const uint8 After = Index == 0 ? Receipt.LevelAfter : Receipt.Assists[Index - 1].LevelAfter;
-        const uint8 First = Index == 0 ? Receipt.OpportunityFirst : Receipt.Assists[Index - 1].OpportunityFirst;
-        const uint8 Last = Index == 0 ? Receipt.OpportunityLast : Receipt.Assists[Index - 1].OpportunityLast;
         const FLDProgressionState* Progression = M->Development->FindProgression(Share.Recipient);
         UE_LOG(LogLDGrowth, Log, TEXT("LD_REWARD t=%lld contender=%s cause=%s role=%s xp=%lld xp_after=%lld level=%u->%u %s"),
             Permit.GetBoundary().AtMs, *LDLog::Id(Share.Recipient), Cause,
@@ -658,9 +655,8 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
             }
             const uint16 OfferFirst = Index == 0 ? Receipt.CardOfferFirst : Receipt.Assists[Index - 1].CardOfferFirst;
             const uint16 OfferLast = Index == 0 ? Receipt.CardOfferLast : Receipt.Assists[Index - 1].CardOfferLast;
-            UE_LOG(LogLDGrowth, Log, TEXT("LD_LEVEL_UP t=%lld contender=%s level=%u->%u choices_earned=%d unspent_points=%lld card_offers=%d"),
-                Permit.GetBoundary().AtMs, *LDLog::Id(Share.Recipient), uint32(Before), uint32(After),
-                Last >= First ? int32(Last) - int32(First) + 1 : 0, Unspent,
+            UE_LOG(LogLDGrowth, Log, TEXT("LD_LEVEL_UP t=%lld contender=%s level=%u->%u unspent_points=%lld card_offers=%d"),
+                Permit.GetBoundary().AtMs, *LDLog::Id(Share.Recipient), uint32(Before), uint32(After), Unspent,
                 OfferLast >= OfferFirst ? int32(OfferLast) - int32(OfferFirst) + 1 : 0);
         }
     }
@@ -866,7 +862,6 @@ bool ALDGrowthDirector::ReadResultBuild(const FGuid& ContenderId, FLDResultBuild
         FLDResultBuildActive& Row = View.Actives.AddDefaulted_GetRef();
         Row.DefinitionId = Active.Id;
         Row.Slot = Active.Slot;
-        Row.Branch = Active.Branch;
     }
     View.StatPoints = Build->StatPoints;
     for (const FLDCardInstance& Card : Build->Cards)
@@ -999,9 +994,8 @@ bool ALDGrowthDirector::CommitDevGrants(const FLDGameplayWritePermit& Permit, FS
         if (Outcome == ELDRewardOutcome::Granted)
         {
             Grant.Status = ELDDevGrantStatus::Granted;
-            Grant.Detail = FString::Printf(TEXT("level %u->%u, opportunities %u..%u, xp +%lld"),
-                uint32(Receipt.LevelBefore), uint32(Receipt.LevelAfter), uint32(Receipt.OpportunityFirst),
-                uint32(Receipt.OpportunityLast), Receipt.XPDelta);
+            Grant.Detail = FString::Printf(TEXT("level %u->%u, xp +%lld"),
+                uint32(Receipt.LevelBefore), uint32(Receipt.LevelAfter), Receipt.XPDelta);
         }
         else
         {

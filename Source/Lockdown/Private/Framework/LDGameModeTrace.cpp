@@ -29,15 +29,11 @@ namespace LDGameModeTraceDetail
     // owned cards by serial, installed ones marked with '+' and their target.
     FString BuildText(const FLDGrowthBuild& Build)
     {
-        FString Skills, Blueprints, Cards;
+        FString Skills, Cards;
         for (const FLDLearnedActive& Active : Build.Actives)
         {
             Skills += FString::Printf(TEXT("%s%s/%s"), Skills.IsEmpty() ? TEXT("") : TEXT(","), *Active.Id.ToString(),
                 Active.Slot == 0 ? TEXT("Q") : Active.Slot == 1 ? TEXT("W") : TEXT("E"));
-        }
-        for (const FName Id : Build.PendingBlueprints)
-        {
-            Blueprints += FString::Printf(TEXT("%s%s"), Blueprints.IsEmpty() ? TEXT("") : TEXT(","), *Id.ToString());
         }
         for (const FLDCardInstance& Card : Build.Cards)
         {
@@ -48,8 +44,8 @@ namespace LDGameModeTraceDetail
                         : *(TEXT(":") + LDLog::EnumName(Card.Target.Element))) : TEXT(""));
         }
         const FString Points = FString::JoinBy(Build.StatPoints, TEXT(","), [](int32 Count) { return FString::FromInt(Count); });
-        return FString::Printf(TEXT("skills=%s blueprints=%s points=%s cards=%s"), Skills.IsEmpty() ? TEXT("-") : *Skills,
-            Blueprints.IsEmpty() ? TEXT("-") : *Blueprints, Points.IsEmpty() ? TEXT("-") : *Points,
+        return FString::Printf(TEXT("skills=%s points=%s cards=%s"), Skills.IsEmpty() ? TEXT("-") : *Skills,
+            Points.IsEmpty() ? TEXT("-") : *Points,
             Cards.IsEmpty() ? TEXT("-") : *Cards);
     }
 }
@@ -135,7 +131,7 @@ void ALDGameMode::LogPlaytestHeartbeat()
         UE_LOG(LogLDTrace, Log, TEXT("LD_HEARTBEAT t=%lld contender=%s phase=%s life=%u pos=%s %s level=%d xp=%lld pending=%d order=%s order_at=%s action=%s statuses=%s protected_until=%lld respawn_at=%lld"),
             AuthorityNowMs, *LDLog::Id(Id), *LDLog::EnumName(Life->Phase), Life->Life, *Position, *Resources,
             Build ? int32(Build->Level) : -1, Progression ? Progression->CumulativeXP : int64(-1),
-            Progression ? int32(Progression->QueuedActiveOpportunities()) : -1, *Order, bOrderPoint ? *LDLog::Cm(OrderPoint) : TEXT("-"), *Action,
+            Progression ? Progression->CardQueue.Num() : -1, *Order, bOrderPoint ? *LDLog::Cm(OrderPoint) : TEXT("-"), *Action,
             Statuses.IsEmpty() ? TEXT("-") : *Statuses, Life->ProtectedUntilMs, Life->Phase == ELDLifePhase::Dead ? Life->RespawnAtMs : int64(0));
     }
 }
@@ -195,10 +191,10 @@ void ALDGameMode::LogPlaytestSummary(const FLDResultView& View) const
     {
         const FLDGrowthBuild* Build = Development ? Development->FindBuild(Row.ContenderId) : nullptr;
         const FLDProgressionState* Progression = Development ? Development->FindProgression(Row.ContenderId) : nullptr;
-        UE_LOG(LogLDMatch, Display, TEXT("LD_MATCH_SUMMARY_ROW generation=%u contender=%s name=%s kind=%s left=%d winner=%d level=%u xp=%lld kills=%llu deaths=%llu assists=%llu choices=%d %s"),
+        UE_LOG(LogLDMatch, Display, TEXT("LD_MATCH_SUMMARY_ROW generation=%u contender=%s name=%s kind=%s left=%d winner=%d level=%u xp=%lld kills=%llu deaths=%llu assists=%llu card_offers=%d %s"),
             View.Generation, *LDLog::Id(Row.ContenderId), *LDLog::Quote(Row.Name), Row.Kind == ELDContenderKind::Human ? TEXT("Human") : TEXT("AI"),
             Row.bLeft ? 1 : 0, Row.ContenderId == View.Winner ? 1 : 0, uint32(Row.FinalLevel), Progression ? Progression->CumulativeXP : int64(-1),
             Row.Kills, Row.Deaths, Row.Assists,
-            Progression ? int32(Progression->ActiveConsumed) : -1, Build ? *BuildText(*Build) : TEXT("skills=- blueprints=- points=-"));
+            Progression ? int32(Progression->CardOffersEarned) : -1, Build ? *BuildText(*Build) : TEXT("skills=- points=-"));
     }
 }
