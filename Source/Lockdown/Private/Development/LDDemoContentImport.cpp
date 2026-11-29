@@ -310,6 +310,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "bag_reflect", ELDDemoEffectOp, BagReflect),
     DEMO_ID("effect_ops", "displace_resist", ELDDemoEffectOp, DisplaceResist),
     DEMO_ID("effect_ops", "zone_steady", ELDDemoEffectOp, ZoneSteady),
+    DEMO_ID("effect_ops", "bleed", ELDDemoEffectOp, Bleed),
 };
 #undef DEMO_ID
 
@@ -1465,7 +1466,8 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::HitRefund) |
     OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::NoDamage) | OpBit(ELDDemoEffectOp::Flight) |
     OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce) | OpBit(ELDDemoEffectOp::ReflectStance) |
-    OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::ZoneSteady);
+    OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::ZoneSteady) |
+    OpBit(ELDDemoEffectOp::Bleed);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1485,7 +1487,9 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     // Flight shape, return and wall bounces; a reflecting stance and bag; displacement resistance (a window, a zone).
     | OpBit(ELDDemoEffectOp::Flight) | OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce)
     | OpBit(ELDDemoEffectOp::ReflectStance) | OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist)
-    | OpBit(ELDDemoEffectOp::ZoneSteady);
+    | OpBit(ELDDemoEffectOp::ZoneSteady)
+    // A build card's bleed.
+    | OpBit(ELDDemoEffectOp::Bleed);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
 // medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
@@ -1900,7 +1904,13 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !OptionalFixed(F, TEXT("slow_duration"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)
             || !Check.Require((Out.SecondaryRatioBp > 0) == (Out.SecondaryDurationMs > 0), Path,
                 TEXT("a craft cost's self slow names its ratio and duration"))
-            || !Check.Require(Out.BaseP2 > 0 || Out.AmountMs > 0 || Out.DelayMs > 0 || Out.RatioBp > 0 || Out.SecondaryRatioBp > 0, Path,
+            // Self vulnerability after the release: hits from other bodies deal MultiplierBp more for ExtraDurationMs.
+            || !OptionalFixed(F, TEXT("vulnerable"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("vulnerable_duration"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
+            || !Check.Require((Out.MultiplierBp > 0) == (Out.ExtraDurationMs > 0), Path,
+                TEXT("a craft cost's self vulnerability names its ratio and duration"))
+            || !Check.Require(Out.BaseP2 > 0 || Out.AmountMs > 0 || Out.DelayMs > 0 || Out.RatioBp > 0 || Out.SecondaryRatioBp > 0
+                || Out.MultiplierBp > 0, Path,
                 TEXT("a craft cost names at least one positive momentum, cooldown, windup, health or self slow"))) { return false; }
         break;
     case ELDDemoEffectOp::KnockbackImpact:
@@ -2015,6 +2025,14 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         // AmountMs.
         if (!F.Fixed(TEXT("cost_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
             || !OptionalFixed(F, TEXT("cooldown_cut"), TEXT("ms"), TEXT("ms"), Out.AmountMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::Bleed:
+        // A physical damage over time on the struck body: base + AD share in total, over Count ticks every IntervalMs.
+        if (!F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2, 0)
+            || !OptionalFixed(F, TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp, 0)
+            || !IntInto(F, TEXT("ticks"), Out.Count, 1, 16)
+            || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
+            || !Check.Require(Out.BaseP2 > 0 || Out.ADRatioBp > 0, Path, TEXT("a bleed deals some damage"))) { return false; }
         break;
     case ELDDemoEffectOp::Flight:
         // A flight's shape factors (x1 = 10000 bp, below one slows or narrows): speed MultiplierBp, radius RatioBp, reach

@@ -261,6 +261,12 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         const int64 Keep=10000-Body->Branch.GuardBp;
         Evaluation.DeliveryScaleBp=Evaluation.DeliveryScaleBp/10000*Keep+Evaluation.DeliveryScaleBp%10000*Keep/10000;
     }
+    // A build card's bound self vulnerability on hits from other bodies.
+    if (Hit.SourceEntity!=Body->Victim.EntityId && Body->Branch.ExposedUntilMs>NowMs && Body->Branch.ExposedBp>0)
+    {
+        const int64 More=10000+Body->Branch.ExposedBp;
+        Evaluation.DeliveryScaleBp=Evaluation.DeliveryScaleBp/10000*More+Evaluation.DeliveryScaleBp%10000*More/10000;
+    }
     if(Body->MonsterGuardUntilMs>NowMs && SourceActor
         && FVector::DotProduct(Actor->GetActorForwardVector(),(FootOf(*SourceActor)-FootOf(*Actor)).GetSafeNormal2D())>0)
     {
@@ -353,6 +359,29 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             Bleed.SourceEntity=Hit.SourceEntity;
             Bleed.CreditOwner=Hit.CreditOwner;
             Bleed.Source=Hit.Source;
+        }
+    }
+    // A build card's bleed on a body that took the hit: the release's snapshot over its ticks, at most BleedMaxLayers.
+    if (Hit.BleedTicks>0 && Hit.BleedIntervalMs>0 && !bProtected && Damage.RemainingHPP2>0)
+    {
+        const int64 AD=FMath::Max<int64>(Hit.SourceADP2,0);
+        const int64 TotalP2=Hit.BleedBaseP2+(AD>0 && Hit.BleedADRatioBp>MAX_int64/AD ? 0 : AD*Hit.BleedADRatioBp/10000);
+        const int64 ScaledP2=TotalP2/10000*Hit.DeliveryScaleBp+TotalP2%10000*Hit.DeliveryScaleBp/10000;
+        if (ScaledP2>0)
+        {
+            TArray<int32> Held;
+            for (int32 Index=0; Index<Body->StaggerBleeds.Num(); ++Index) { if (Body->StaggerBleeds[Index].bBuildBleed) { Held.Add(Index); } }
+            if (Held.Num()>=BleedMaxLayers) { Body->StaggerBleeds.RemoveAt(Held[0]); }
+            FLDBodyCombatState::FStaggerBleed& Bleed=Body->StaggerBleeds.AddDefaulted_GetRef();
+            Bleed.RemainingP2=ScaledP2;
+            Bleed.TicksLeft=Hit.BleedTicks;
+            Bleed.IntervalMs=Hit.BleedIntervalMs;
+            if (!LDMatchLifecycle::AddDurationMs(NowMs,Bleed.IntervalMs,Bleed.NextTickMs,Error)) { return false; }
+            Bleed.SourceBody=Hit.SourceBody;
+            Bleed.SourceEntity=Hit.SourceEntity;
+            Bleed.CreditOwner=Hit.CreditOwner;
+            Bleed.Source=Hit.Source;
+            Bleed.bBuildBleed=true;
         }
     }
     int64 KeystoneGuardReadyAtMs=Body->KeystoneThickSkinReadyAtMs;

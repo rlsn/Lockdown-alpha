@@ -84,6 +84,8 @@ struct FLDCombatBranchState
 {
     // A build card's self_buff cut: hits from other bodies keep 1 - GuardBp of their share until GuardUntilMs.
     int64 GuardBp=0, GuardUntilMs=0;
+    // A build card's bound self vulnerability: hits from other bodies deal ExposedBp more until ExposedUntilMs.
+    int64 ExposedBp=0, ExposedUntilMs=0;
     // The burst terms of every standing empowered shield layer, keyed by the layer's effect: it bursts when it breaks (or
     // runs out) by its own terms; an entry ends with its layer.
     struct FShieldBranch
@@ -473,6 +475,8 @@ struct FLDBodyCombatState
         FGuid SourceEntity;
         FGuid CreditOwner;
         FLDCombatSourceRef Source;
+        // A build card's bleed (cleansable, at most BleedMaxLayers on a body); otherwise keystone_thick_skin's own.
+        bool bBuildBleed=false;
     };
     TArray<FStaggerBleed> StaggerBleeds;
     // #345 cross-axis synergy card states.
@@ -591,6 +595,9 @@ struct FLDCombatHit
     int64 SourceADP2=0, SourceAPP2=0, SourceBonusADP2=0;
     // Coefficient of the source's max HP and that max HP snapshotted at release.
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
+    // bleed: the physical damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
+    int64 BleedBaseP2=0, BleedADRatioBp=0, BleedIntervalMs=0;
+    int32 BleedTicks=0;
     // hp_damage: shares of the struck body's own max HP and current HP (LDSkillCraft::PercentHealthP2), at most
     // TargetHPCapP2 on a body that is not a contender.
     int64 TargetMaxHPRatioBp=0, TargetHPRatioBp=0, TargetHPCapP2=0;
@@ -930,6 +937,8 @@ public:
     static constexpr int64 ReflectKeepBp=7000;
     // The product of a body's displacement resistances never keeps less than this share.
     static constexpr int64 DisplacementKeepFloorBp=2500;
+    // A body bleeds at most this many build card bleeds at once (the oldest gives way).
+    static constexpr int32 BleedMaxLayers=3;
     static constexpr int32 TechPendingHitsCap=16384;
     ALDCombatDirector();
     virtual void Tick(float Delta) override;

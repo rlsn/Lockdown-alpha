@@ -89,7 +89,7 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad",
                            # Modular skill crafting: a build card's own cooldown refund on hit and its stat scaling.
                            "hit_refund", "stat_scale", "no_damage", "flight", "projectile_return", "wall_bounce",
-                           "reflect_stance", "bag_reflect", "displace_resist", "zone_steady"))
+                           "reflect_stance", "bag_reflect", "displace_resist", "zone_steady", "bleed"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash
 # (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
@@ -128,7 +128,7 @@ BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_co
                                 "projectile_flight_amp", "double_stall",
                                 # Flight shape and paths, reflection, displacement resistance.
                                 "flight", "projectile_return", "wall_bounce", "reflect_stance", "bag_reflect",
-                                "displace_resist", "zone_steady"))
+                                "displace_resist", "zone_steady", "bleed"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
 # A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
 BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal", "swap"))

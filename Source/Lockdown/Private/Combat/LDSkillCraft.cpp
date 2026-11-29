@@ -95,7 +95,7 @@ void LDSkillCraft::ApplySupport(FLDDemoAbilityValues& Values)
     {
         switch (Row.GetOp())
         {
-        case ELDDemoEffectOp::Damage: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::HpDamage:
+        case ELDDemoEffectOp::Damage: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::HpDamage: case ELDDemoEffectOp::Bleed:
             Row.BaseP2=Row.ADRatioBp=Row.APRatioBp=Row.AdaptiveRatioBp=Row.MaxHPRatioBp=Row.ResistRatioBp=0;
             Row.RatioBp=0;
             break;
@@ -120,7 +120,7 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::HpDamage:
     case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
     case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::DisplaceResist:
-    case ELDDemoEffectOp::ZoneSteady:
+    case ELDDemoEffectOp::ZoneSteady: case ELDDemoEffectOp::Bleed:
         return true;
     default:
         return false;
@@ -219,7 +219,7 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
     {
         switch (Effect.GetOp())
         {
-        case ELDDemoEffectOp::Damage: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::HpDamage:
+        case ELDDemoEffectOp::Damage: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::HpDamage: case ELDDemoEffectOp::Bleed:
             Out|=Bit(ELDSkillClause::Damage); break;
         case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull: Out|=Bit(ELDSkillClause::Displace); break;
         case ELDDemoEffectOp::Stun: Out|=Bit(ELDSkillClause::HardControl); break;
@@ -524,12 +524,15 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 return false;
             }
             // The health and self slow it binds are paid at release (ReleaseAbility reads the host's one craft_cost row).
-            if (Effect.RatioBp>0 || Effect.SecondaryRatioBp>0)
+            if (Effect.RatioBp>0 || Effect.SecondaryRatioBp>0 || Effect.MultiplierBp>0)
             {
                 bool bBound=false;
                 FLDDemoEffectDefinition& Bound=FindOrAdd(Values,Op,bBound);
                 Bound.SecondaryRatioBp=FMath::Max(Bound.SecondaryRatioBp,Effect.SecondaryRatioBp);
+                // Self vulnerability: the strongest share, durations add.
+                Bound.MultiplierBp=FMath::Max(Bound.MultiplierBp,Effect.MultiplierBp);
                 if (!AddInto(Bound.RatioBp,Effect.RatioBp) || !AddInto(Bound.SecondaryDurationMs,Effect.SecondaryDurationMs)
+                    || !AddInto(Bound.ExtraDurationMs,Effect.ExtraDurationMs)
                     || Bound.RatioBp>=10000)
                 {
                     Error=TEXT("A build card's health cost reaches its host's whole health.");
@@ -715,6 +718,11 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         }
         case ELDDemoEffectOp::WallBounce:
             bFits=AddCount(Into.Count,Effect.Count);
+            break;
+        case ELDDemoEffectOp::Bleed:
+            // Copies add their damage; the first copy's rhythm.
+            bFits=AddInto(Into.BaseP2,Effect.BaseP2) && AddInto(Into.ADRatioBp,Effect.ADRatioBp);
+            if (bAdded) { Into.Count=Effect.Count; Into.IntervalMs=Effect.IntervalMs; }
             break;
         case ELDDemoEffectOp::ReflectStance:
             bFits=AddInto(Into.DurationMs,Effect.DurationMs);

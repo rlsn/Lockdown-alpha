@@ -1857,6 +1857,13 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 if (!LDMatchLifecycle::AddDurationMs(Now,Effect.SecondaryDurationMs,Bound.ExpiresAtMs,Error)) { return false; }
                 if (LDTactical::ApplySlow(Body.Slows,Bound,Now)) { ++Body.StateRevision; bTimedBonus=true; }
             }
+            // The self vulnerability it binds: hits from other bodies deal more until it ends (ApplyHit).
+            if (!bInnate && !bRecast && Effect.MultiplierBp>0 && Effect.ExtraDurationMs>0)
+            {
+                Body.Branch.ExposedBp=Body.Branch.ExposedUntilMs>Now ? FMath::Max(Body.Branch.ExposedBp,Effect.MultiplierBp) : Effect.MultiplierBp;
+                Body.Branch.ExposedUntilMs=FMath::Max(Body.Branch.ExposedUntilMs,Now+Effect.ExtraDurationMs);
+                ++Body.StateRevision;
+            }
             break;
         case ELDDemoEffectOp::Heal:
         {
@@ -2042,6 +2049,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // Folded into the composed terms (no_damage), the flight (DeliverReleasePayload), the bags (PlaceBag) and the zones
         // (ReleaseMechanics).
         case ELDDemoEffectOp::NoDamage:
+        case ELDDemoEffectOp::Bleed:
         case ELDDemoEffectOp::Flight:
         case ELDDemoEffectOp::ProjectileReturn:
         case ELDDemoEffectOp::WallBounce:
@@ -2146,6 +2154,13 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     Template.ExtraDamage.StableSort([](const FLDDemoEffectDefinition& A, const FLDDemoEffectDefinition& B)
     { return A.DamageType==ELDDemoDamageType::Physical && B.DamageType!=ELDDemoDamageType::Physical; });
     Template.AdaptiveRatioBp=DamageEffect ? DamageEffect->AdaptiveRatioBp : 0;
+    if (const FLDDemoEffectDefinition* Bleed=LDCA::FindEffect(Values,ELDDemoEffectOp::Bleed); Bleed && (Bleed->BaseP2>0 || Bleed->ADRatioBp>0))
+    {
+        Template.BleedBaseP2=Bleed->BaseP2;
+        Template.BleedADRatioBp=Bleed->ADRatioBp;
+        Template.BleedTicks=Bleed->Count;
+        Template.BleedIntervalMs=Bleed->IntervalMs;
+    }
     if (const FLDDemoEffectDefinition* DashEf=LDCA::FindEffect(Values,ELDDemoEffectOp::Dash))
     {
         Template.SourceDashDistanceCm=LDCA::ToDouble(DashEf->DistanceCm);
@@ -2313,8 +2328,9 @@ bool ALDCombatDirector::ApplyCleanses(FLDBodyCombatState& Body, const FLDDemoAbi
         else if (Effect.GetOp()==ELDDemoEffectOp::Cleanse)
         {
             // A build card's cleanse, inside the approved control set: freezes (roots), slows, attack slows and the damage over
-            // time on the caster (burn layers, a rot mark).
-            int32 Held=LDTactical::DispelRoots(Body.Roots)+Body.Burn.Layers.Num();
+            // time on the caster (burn layers, a rot mark, build card bleeds).
+            int32 Held=LDTactical::DispelRoots(Body.Roots)+Body.Burn.Layers.Num()
+                +Body.StaggerBleeds.RemoveAll([](const FLDBodyCombatState::FStaggerBleed& Row) { return Row.bBuildBleed; });
             Body.Burn.Layers.Reset();
             if (Body.ElementMark.Kind==ELDCombatElement::Rot) { Body.ElementMark=FLDCombatElementMark(); ++Held; }
             const int32 Slowed=LDTactical::DispelSlows(Body.Slows,NowMs)+LDTactical::DispelSlows(Body.AttackSlows,NowMs);

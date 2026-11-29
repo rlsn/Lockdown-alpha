@@ -1015,6 +1015,13 @@ class DemoContentImport(unittest.TestCase):
         catalog = demo.compile_content(self.root).catalog
         self.assertEqual([effect["opcode"] for effect in catalog.definition("build_blaze")["effects"]], [1, 293, 294, 295, 298, 296])
         self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
+        # A bleed and a bound self vulnerability.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "bleed", "base": {"unit": "points", "value": 30}, "ad_ratio": r(0.2), "ticks": 4,
+                                  "interval": sec(1)},
+                         {"op": "craft_cost", "cooldown": sec(1), "vulnerable": r(0.15), "vulnerable_duration": sec(3)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [1, 300, 279])
         # A timed self buff may carry stats; host terms and an exclusive key on a build card.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
 
