@@ -20888,6 +20888,51 @@
         "dash",
         "skill_hit"
       ]
+    },
+    {
+      "effects": [
+        {
+          "op": "rot",
+          "opcode": 233
+        },
+        {
+          "ad_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "ap_ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 2000,
+            "unit": "points"
+          },
+          "damage_type": "Magical",
+          "max_hp_ratio": {
+            "bp": 0,
+            "unit": "ratio"
+          },
+          "op": "damage",
+          "opcode": 1
+        },
+        {
+          "momentum": {
+            "p2": 600,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_rot",
+      "native_id": 325,
+      "type": "element",
+      "vocab": [
+        "element",
+        "skill_hit"
+      ]
     }
   ],
   "character": {
@@ -22573,6 +22618,15 @@
       "id": "build_recoil",
       "name_key": "build_recoil.name",
       "name_text": "后撤",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_rot.description",
+      "description_text": "命中附加 [damage.amount] 魔法伤害并使敌人挂上馊；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_rot",
+      "id": "build_rot",
+      "name_key": "build_rot.name",
+      "name_text": "馊掉",
       "namespace": "DemoContent"
     },
     {
