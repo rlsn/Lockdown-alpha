@@ -3924,6 +3924,13 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& P) const
         LDBroadcastPaint::Text(P,P.Layer+2,Final,FinalFont,FVector2D(At(XFinal),Mid),R.FinalModText.IsEmpty()?LDBroadcast::Mute:LDBroadcast::Gold,FVector2D(0.,.5));
     }
 }
+#if WITH_DEV_AUTOMATION_TESTS
+TConstArrayView<LDHUD::FEventLine> ULDHUD::VisibleEventFeed() const
+{
+    return EventFeedPanel&&EventFeedPanel->IsVisible()?MakeArrayView(EventFeed.Lines()):TConstArrayView<LDHUD::FEventLine>();
+}
+#endif
+
 void ULDHUD::RefreshEventFeed(const ALDGameState& Public,const FLDOwnerState& Own,const FLDDemoContentDefinitions* Content,bool bClock,int64 NowMs)
 {
     LDHUD::FEventFeedInput Input;
@@ -3931,12 +3938,18 @@ void ULDHUD::RefreshEventFeed(const ALDGameState& Public,const FLDOwnerState& Ow
     // The own claim only counts within this match; a previous match's serial never names this drop.
     Input.OwnAirdropClaimSerial=Own.Match==Public.PublicMatch.Generation?Own.Growth.AirdropClaimedSerial:0;
     Input.OwnFieldRewards=Own.Match==Public.PublicMatch.Generation?&Own.Growth.Progression.FieldRewards:nullptr;
-    if(const ALDPlayerController* Owner=Cast<ALDPlayerController>(GetOwningPlayer())){Input.OwnReactionAssists=&Owner->ReactionAssists;}
+    ALDPlayerController* Owner=Cast<ALDPlayerController>(GetOwningPlayer());
+    if(Owner){Input.OwnReactionAssists=&Owner->ReactionAssists;Input.SeatDepartures=&Owner->PendingSeatDepartures;}
     Input.OwnLife=Own.Match==Public.PublicMatch.Generation?Own.Life:0;
     Input.Content=Content;
     Input.bClock=bClock;Input.NowMs=NowMs;Input.LocalSeconds=GetWorld()->GetRealTimeSeconds();
     HudCampNames(Content,Input.LowCampName,Input.HighCampName,Input.EliteCampName,Input.BossName);
     EventFeed.Observe(Input);
+    if(Owner)
+    {
+        Owner->PendingSeatDepartures.RemoveAll([&Public](const FLDSeatDepartureNotice& Notice)
+        {return Notice.Generation<=Public.PublicMatch.Generation;});
+    }
     if(!EventFeed.AssistPrompt().IsEmpty()){ShowToast(EventFeed.AssistPrompt());}
     const TArray<LDHUD::FEventLine>& Lines=EventFeed.Lines();
     // The rows are painted (PaintFeed); the spot's height follows the shown lines so the world labels keep clear of them.
@@ -4078,18 +4091,24 @@ void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const
             continue;
         }
         // Any other line: one slab, shrunk to fit the corner rather than wrapped.
+        const float SeatW=Line.DepartureSeat==INDEX_NONE?0.f:PlateW+6.f;
         FSlateFontInfo Font=NameFont;
         FVector2D TextSize=LDBroadcastPaint::Measure(Line.Text,Font);
-        const float MaxText=Width-Pad*3.f-12.f;
+        const float MaxText=Width-Pad*3.f-12.f-SeatW;
         if(TextSize.X>MaxText&&TextSize.X>0.)
         {
             Font.Size=FMath::Max(10.f,FMath::FloorToFloat(float(Font.Size)*MaxText/float(TextSize.X)));
             TextSize=LDBroadcastPaint::Measure(Line.Text,Font);
         }
-        const float Left=Right-float(TextSize.X)-Pad*2.f-(Line.bSelf?8.f:0.f);
+        const float Left=Right-float(TextSize.X)-Pad*2.f-(Line.bSelf?8.f:0.f)-SeatW;
         LDBroadcastPaint::FillSlab(R,R.Layer,FBox2D(FVector2D(Left,Top),FVector2D(Right,Top+RowH)),LDBroadcast::Ink.CopyWithNewOpacity(.82f));
         if(Line.bSelf){LDBroadcastPaint::FillSlab(R,R.Layer+1,FBox2D(FVector2D(Left,Top),FVector2D(Left+7.f,Top+RowH)),LDBroadcast::Orange);}
-        LDBroadcastPaint::Text(R,R.Layer+2,Line.Text,Font,FVector2D(Left+Pad+(Line.bSelf?8.f:0.f),Mid),LDBroadcast::White,FVector2D(0.,.5));
+        const float TextX=Left+Pad+(Line.bSelf?8.f:0.f);
+        if(SeatW>0.f)
+        {
+            LDBroadcastPaint::SeatPlate(R,R.Layer+1,FBox2D(FVector2D(TextX,Mid-PlateH*.5f),FVector2D(TextX+PlateW,Mid+PlateH*.5f)),Line.DepartureSeat,1.f,PlateH*.86f);
+        }
+        LDBroadcastPaint::Text(R,R.Layer+2,Line.Text,Font,FVector2D(TextX+SeatW,Mid),LDBroadcast::White,FVector2D(0.,.5));
     }
 }
 void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const

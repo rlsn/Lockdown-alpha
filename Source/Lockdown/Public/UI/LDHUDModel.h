@@ -1091,7 +1091,7 @@ namespace LDHUD
         bool bOpeningCardsShown=false;
     };
 
-    // The top-left event feed: room-public events as short lines, oldest first, so the newest sits at the bottom. Each line
+    // The top-right event feed: room-public events as short lines, oldest first, so the newest sits at the bottom. Each line
     // stays LineSeconds on local presentation time; beyond MaxLines the oldest leaves early. Sources are the public match
     // view, the public kill feed and the public roster; the only owner facts are the own airdrop claim serial, which tells
     // its owner 你抢到了 while everyone else only learns that the drop is gone, and the own field rewards (#198), which do
@@ -1108,6 +1108,7 @@ namespace LDHUD
         // The own reaction assist prompts (owner channel, newest last, client-local serials); null when unknown. Only those of
         // OwnLife (the own current life in this match; 0 when unknown) are told.
         const TArray<FLDReactionAssistView>* OwnReactionAssists=nullptr;
+        const TArray<FLDSeatDepartureNotice>* SeatDepartures=nullptr;
         uint32 OwnLife=0;
         const FLDDemoContentDefinitions* Content=nullptr;
         bool bClock=false;
@@ -1134,6 +1135,7 @@ namespace LDHUD
         FString KillerName;
         FString VictimName;
         int32 Assists=0;
+        int32 DepartureSeat=INDEX_NONE;
     };
     // Kills are told when their notice arrives, unless it was already older than StaleKillMs (a late join). Every other
     // event is a change between two observations of the same match: the first observation of a match only records the
