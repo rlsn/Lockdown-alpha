@@ -643,7 +643,7 @@ bool ALDCombatDirector::SkillChargesOf(const FLDBodyCombatState& Body, const FLD
     // Every learned Q/W/E skill is a crafted delivery.
     const bool bCrafted=Source.Kind==ELDCombatSourceKind::Learned;
     TArray<FLDPassiveEffectRef> Stalls;
-    if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Stalls, Error)) { return false; }
+    if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Source, Stalls, Error)) { return false; }
     Out=LDCombatSourceRules::SkillCharges(Values, Stalls.Num(), bCrafted);
     return true;
 }

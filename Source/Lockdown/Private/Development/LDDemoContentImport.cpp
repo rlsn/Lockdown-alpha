@@ -302,6 +302,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "hp_damage", ELDDemoEffectOp, HpDamage),
     DEMO_ID("effect_ops", "hit_refund", ELDDemoEffectOp, HitRefund),
     DEMO_ID("effect_ops", "stat_scale", ELDDemoEffectOp, StatScale),
+    DEMO_ID("effect_ops", "no_damage", ELDDemoEffectOp, NoDamage),
 };
 #undef DEMO_ID
 
@@ -1455,7 +1456,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::ShortHpCost) |
     OpBit(ELDDemoEffectOp::ArmorToAd) |
     OpBit(ELDDemoEffectOp::HitRefund) |
-    OpBit(ELDDemoEffectOp::StatScale);
+    OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::NoDamage);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1467,7 +1468,11 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::ShieldSpend)
     | OpBit(ELDDemoEffectOp::SkillGrowth) | OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::ReactionHaste)
     | OpBit(ELDDemoEffectOp::FuelTheFire) | OpBit(ELDDemoEffectOp::DeliveryAmp) | OpBit(ELDDemoEffectOp::EffectAmp)
-    | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale);
+    | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale)
+    | OpBit(ELDDemoEffectOp::NoDamage)
+    // Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
+    | OpBit(ELDDemoEffectOp::ElementDuration) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::ReactionFactor)
+    | OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::DoubleStall);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
 // medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
@@ -1992,6 +1997,12 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         Out.ScaleTerm = uint8(TermIndex);
         break;
     }
+    case ELDDemoEffectOp::NoDamage:
+        // A support build card: its skill deals no damage; the momentum it pays is scaled by RatioBp and its cooldown cut by
+        // AmountMs.
+        if (!F.Fixed(TEXT("cost_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || !OptionalFixed(F, TEXT("cooldown_cut"), TEXT("ms"), TEXT("ms"), Out.AmountMs, 1)) { return false; }
+        break;
     case ELDDemoEffectOp::HitRefund:
         // The share of its own remaining cooldown a build card's release returns on its first native hit.
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)) { return false; }
@@ -2146,7 +2157,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
         break;
     case ELDDemoEffectOp::ComboCast:
-        if (!F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)) { return false; }
+        // The third basic step releases the skill the card is installed on, at its full terms (no fields).
         break;
     case ELDDemoEffectOp::SpeedFactor:
         // A10: below ExtraDistanceCm attacks/s, every StepRate adds RatioBp; Y18: every SecondaryRatioBp of move speed above

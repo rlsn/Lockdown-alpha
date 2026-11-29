@@ -88,7 +88,7 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            # Modular skill crafting: the generic passives that read the composed skill terms.
                            "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad",
                            # Modular skill crafting: a build card's own cooldown refund on hit and its stat scaling.
-                           "hit_refund", "stat_scale"))
+                           "hit_refund", "stat_scale", "no_damage"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash
 # (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
@@ -121,7 +121,10 @@ BUILD_PAYLOAD_OPS = frozenset(("damage", "burn", "breach", "wet", "electrify", "
 BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_cost", "skill_lifesteal", "hit_haste_other",
                                 "setup_mark", "control_amp", "auto_recast", "skill_damage_factor", "shield_spend", "skill_growth",
                                 "recent_cast_amp", "reaction_haste", "fuel_the_fire", "delivery_amp", "effect_amp",
-                                "takedown_reset", "hit_refund", "stat_scale"))
+                                "takedown_reset", "hit_refund", "stat_scale", "no_damage",
+                                # Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
+                                "element_duration", "burn_cap", "reaction_factor", "reaction_momentum",
+                                "projectile_flight_amp", "double_stall"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
 # A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
 BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal", "swap"))
@@ -668,7 +671,7 @@ _CARD_MAGNITUDES = {
     "heal_growth": ("heal", "max_hp"), "idle_charge": ("ratio",), "element_aura": ("radius",), "reaction_factor": ("ratio",),
     "dash_ice": ("width", "duration"), "ground_growth": ("ratio", "interval"),
     "idle_ready_amp": ("ratio",), "thorns": ("ratio",), "skill_lifesteal": ("ratio",), "lifesteal": ("ratio",),
-    "basic_projectile": ("distance", "speed", "radius"), "combo_sweep": ("angle", "ratio"), "combo_cast": ("damage_ratio",),
+    "basic_projectile": ("distance", "speed", "radius"), "combo_sweep": ("angle", "ratio"),
     "speed_factor": ("ratio",), "control_amp": ("ratio",), "shield_spend": ("ratio",), "recent_cast_amp": ("ratio",),
     "dash_ram": ("ratio", "distance"), "tally": ("base",),
     "shield_burst_break": ("radius",),
@@ -813,6 +816,8 @@ def _validate_cards(data):
                         "a health share names a positive share and a positive cap against monsters")
             if effect["op"] == "stat_scale":
                 require(quantity(effect["ratio"]) > 0, "IneffectiveEffect", identity, "a stat scaling names a positive ratio")
+            if effect["op"] == "no_damage":
+                require(0 < quantity(effect["cost_ratio"]) < 1, "NumericDomain", identity, "a support card lowers the cost it scales")
             if effect["op"] == "hit_refund":
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a hit refund returns part of the cooldown")
             if effect["op"] == "empower_basic":

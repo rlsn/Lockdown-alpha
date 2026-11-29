@@ -135,6 +135,7 @@ struct FLDBuildPrimitivesAccess
         TArray<FLDDamageFactor>& Out) { Driver.GroundFactors(Source, Target, Out); }
     static TArray<FLDCombatReactionFact>& Reactions(ALDCombatDirector& Driver) { return Driver.ReactionFacts; }
     static bool RunAutoRecasts(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.RunAutoRecasts(NowMs, Error); }
+    static auto& AutoRecasts(ALDCombatDirector& Driver) { return Driver.AutoRecasts; }
     static void SeedCritRandom(ALDCombatDirector& Driver, int32 Seed) { Driver.CritRandom.Initialize(Seed); }
     static bool AdvanceElements(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceElements(NowMs, Error); }
     static bool GrantShield(ALDCombatDirector& Driver, FLDBodyCombatState& Body, int64 AmountP2, int64 NowMs, FString& Error)
@@ -3375,7 +3376,39 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA08Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleA08Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_fist_skill"), ELDDemoEffectOp::ComboCast, ELDCardTargetKind::Body});
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, int64(1) << 50);
+    F.Place(Holder, 0, 0);
+    F.Place(Target, 150, 0);
+    // Without a named skill the body card does not project; naming E's skill installs it.
+    bool bGood = TestFalse(TEXT("A08 names the skill it releases"),
+        ProjectCards(*F.Catalog, 6, {{TEXT("card_fist_skill"), ELDCardTargetKind::Body}}).IsSuccess());
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_fist_skill"), ELDCardTargetKind::Body, FName(CardHost)}})) { return false; }
+    FLDBodyCombatState& Body = F.Body(Holder);
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    Record.Projection = Body.AttributeProjection;
+    Record.Build.Actives = {{FName(TEXT("craft_q_directional")), ELDCombatEntry::Q}, {FName(CardHost), ELDCombatEntry::E}};
+    TrackOf(F, Holder, CardHost, 0);
+    FLDCombatActiveTerms Terms;
+    if (!ActiveTerms(*this, F, CardHost, Terms)) { return false; }
+    Body.Resources.MomentumP2 = Terms.Values.MomentumCostP2 + 1000;
+    F.Now(1000);
+    FLDCombatAction Swing = BasicAt(Target, 3);
+    Swing.ComboStep = 3;
+    FString Error;
+    if (!TestTrue(TEXT("The third step lands: ") + Error, FAccess::LandBasic(*F.Driver, F.Actor(Holder), Body, Swing, Error))) { return false; }
+    const auto& Queued = FAccess::AutoRecasts(*F.Driver);
+    bGood &= TestTrue(TEXT("A08 queues one real release of the named E skill (not a free share)"), Queued.Num() == 1
+        && Queued[0].Action.Entry == ELDCombatEntry::E && Queued[0].Action.Source.DefinitionId == FName(CardHost)
+        && !Queued[0].Action.bAutoRecast && Queued[0].DueMs == 1000);
+    if (!Drain(*this, F)) { return false; }
+    const int64 BeforeP2 = Body.Resources.MomentumP2;
+    if (!TestTrue(TEXT("The release runs: ") + Error, FAccess::RunAutoRecasts(*F.Driver, 1000, Error))) { return false; }
+    bGood &= TestEqual(TEXT("A08 pays the skill's full momentum"), BeforeP2 - Body.Resources.MomentumP2, Terms.Values.MomentumCostP2);
+    bGood &= TestTrue(TEXT("A08 starts the skill's own cooldown"), Record.Tracks.ContainsByPredicate([](const FLDCombatTrack& Row)
+    { return Row.DefinitionId == FName(CardHost) && Row.ReadyAtMs > 1000; }));
+    return bGood;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA10Test, "Lockdown.Rules.Combat.Cards.A10",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

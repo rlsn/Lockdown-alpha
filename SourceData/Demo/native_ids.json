@@ -257,6 +257,7 @@
     "cleanse": 288,
     "hp_damage": 289,
     "hit_refund": 290,
-    "stat_scale": 291
+    "stat_scale": 291,
+    "no_damage": 292
   }
 }

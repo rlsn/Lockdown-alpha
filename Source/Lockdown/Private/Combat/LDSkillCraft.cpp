@@ -69,10 +69,38 @@ namespace LDSkillCraftDetail
         return Row;
     }
 
+    // A momentum cost scaled by a share (rounded up).
+    int64 ScaleCost(int64 CostP2, int64 Bp)
+    {
+        return CostP2/10000*Bp+(CostP2%10000*Bp+9999)/10000;
+    }
+
     bool IsCasterDelivery(ELDDemoTargetMode Mode)
     {
         return Mode==ELDDemoTargetMode::Self || Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile
             || Mode==ELDDemoTargetMode::GroundPoint;
+    }
+}
+
+// no_damage (a support card): every damage component and health share of the skill is zeroed (its hits still land
+// with their other effects), its momentum is scaled and its cooldown cut.
+void LDSkillCraft::ApplySupport(FLDDemoAbilityValues& Values)
+{
+    const FLDDemoEffectDefinition* Support=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Row)
+    { return Row.GetOp()==ELDDemoEffectOp::NoDamage; });
+    if (!Support) { return; }
+    Values.MomentumCostP2=LDSkillCraftDetail::ScaleCost(Values.MomentumCostP2,Support->RatioBp);
+    Values.CooldownMs=FMath::Max<int64>(0,Values.CooldownMs-Support->AmountMs);
+    for (FLDDemoEffectDefinition& Row : Values.Effects)
+    {
+        switch (Row.GetOp())
+        {
+        case ELDDemoEffectOp::Damage: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::HpDamage:
+            Row.BaseP2=Row.ADRatioBp=Row.APRatioBp=Row.AdaptiveRatioBp=Row.MaxHPRatioBp=Row.ResistRatioBp=0;
+            Row.RatioBp=0;
+            break;
+        default: break;
+        }
     }
 }
 
@@ -156,6 +184,12 @@ bool LDSkillCraft::Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Car
     return true;
 }
 
+bool LDSkillCraft::PicksSkill(const FLDDemoCardDefinition& Card)
+{
+    return Card.Form==ELDCardForm::Body && Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+    { return Effect.GetOp()==ELDDemoEffectOp::ComboCast; });
+}
+
 // What CompileCardActive and the far bonus (AppendDamageFactors) do with a reshape on each delivery: the area grows a
 // flight's radius, a ground impact or a self area, never a unit hit; the cast range grows a unit's or a flight's reach; the
 // far bonus needs a direct hit away from the caster, which a self area centred on the caster is not; the control time grows
@@ -201,7 +235,16 @@ bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Bla
 {
     OutCard=INDEX_NONE;
     uint16 Provided=Clauses(Mode,Blank.Effects);
-    for (const FLDDemoCardDefinition* Card : Cards) { if (Card) { Provided|=Clauses(Mode,Card->Effects); } }
+    bool bSupport=false;
+    for (const FLDDemoCardDefinition* Card : Cards)
+    {
+        if (!Card) { continue; }
+        Provided|=Clauses(Mode,Card->Effects);
+        bSupport=bSupport || Card->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp()==ELDDemoEffectOp::NoDamage; });
+    }
+    // A support skill (no_damage) deals no damage: a card requiring damage cannot share it.
+    if (bSupport) { Provided&=~uint16(1u<<uint8(ELDSkillClause::Damage)); }
     TSet<FName> Keys;
     for (int32 Index=0; Index<Cards.Num(); ++Index)
     {
@@ -409,6 +452,14 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
             }
         }
     }
+    // no_damage: the cost share of the support card (the lowest when copies differ).
+    int64 SupportBp=10000;
+    for (const FLDDemoCardDefinition* Card : Cards)
+    {
+        for (const FLDDemoEffectDefinition& Effect : Card->Effects)
+        { if (Effect.GetOp()==ELDDemoEffectOp::NoDamage) { SupportBp=FMath::Min(SupportBp,Effect.RatioBp); } }
+    }
+    if (SupportBp<10000) { OutCostP2=ScaleCost(OutCostP2,SupportBp); }
     if (!CostDeltas.IsEmpty())
     {
         int64 CostBp=10000;
@@ -431,8 +482,14 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
     return OutCostP2<=MaxMomentumP2;
 }
 
+bool LDSkillCraft::IsZoneOp(ELDDemoEffectOp Op)
+{
+    return Op==ELDDemoEffectOp::Zone || Op==ELDDemoEffectOp::ZoneDamage || Op==ELDDemoEffectOp::ZoneSlow
+        || Op==ELDDemoEffectOp::ZoneBurn || Op==ELDDemoEffectOp::ZoneWet;
+}
+
 bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects, FLDDemoAbilityValues& Values,
-    int64& WindupMs, FString& Error)
+    int64& WindupMs, FString& Error, uint16 Layer)
 {
     using namespace LDSkillCraftDetail;
     // Every payload of the copy must be deliverable before any of it is folded in: a refused card leaves the skill alone.
@@ -473,6 +530,15 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             }
             continue;
         }
+        if (Op==ELDDemoEffectOp::NoDamage)
+        {
+            // A support card (one per skill): the lowest cost share, the cuts add; Compose applies it after every card.
+            bool bSupport=false;
+            FLDDemoEffectDefinition& Support=FindOrAdd(Values,Op,bSupport);
+            Support.RatioBp=bSupport ? Effect.RatioBp : FMath::Min(Support.RatioBp,Effect.RatioBp);
+            if (!AddInto(Support.AmountMs,Effect.AmountMs)) { Error=TEXT("A support card's cooldown cut overflows."); return false; }
+            continue;
+        }
         // Workshop modifiers (reshape, cooldown_cost, hp_cost, skill_lifesteal ...) are read from the installed cards by
         // their own handlers.
         if (!IsPayloadOp(Op)) { continue; }
@@ -500,7 +566,18 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             continue;
         }
         bool bAdded=false;
-        FLDDemoEffectDefinition& Into=FindOrAdd(Values,Op,bAdded);
+        // A zone row joins its own card's ground layer.
+        const bool bZone=IsZoneOp(Op);
+        FLDDemoEffectDefinition* Layered=bZone ? Values.Effects.FindByPredicate([Op,Layer](const FLDDemoEffectDefinition& Row)
+        { return Row.GetOp()==Op && Row.Layer==Layer; }) : nullptr;
+        if (bZone && !Layered)
+        {
+            Layered=&Values.Effects.AddDefaulted_GetRef();
+            Layered->Opcode=static_cast<uint16>(Op);
+            Layered->Layer=Layer;
+            bAdded=true;
+        }
+        FLDDemoEffectDefinition& Into=bZone ? *Layered : FindOrAdd(Values,Op,bAdded);
         bool bFits=true;
         switch (Op)
         {
@@ -659,11 +736,12 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
                 return false;
             }
         }
-        if (!AddCopy(Mode,Grown,Values,WindupMs,Error))
+        if (!AddCopy(Mode,Grown,Values,WindupMs,Error,Card->NativeId))
         {
             Error=FString::Printf(TEXT("%s on %s: %s"),*Term.CardId.ToString(),*Active.ToString(),*Error);
             return false;
         }
     }
+    ApplySupport(Values);
     return true;
 }

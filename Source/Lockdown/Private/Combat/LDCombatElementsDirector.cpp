@@ -236,8 +236,8 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     if (const FLDBodyCombatState* ApplierBody=FindBody(Applier.SourceBody); ApplierBody && !ApplierBody->bPendingDeath)
     {
         TArray<FLDPassiveEffectRef> Soaks, Caps;
-        if (!CollectPassiveEffects(ApplierBody->AttributeProjection,ELDDemoEffectOp::ElementDuration,Soaks,Error)
-            || !CollectPassiveEffects(ApplierBody->AttributeProjection,ELDDemoEffectOp::BurnCap,Caps,Error)) { return false; }
+        if (!HostedOn(ApplierBody->AttributeProjection,ELDDemoEffectOp::ElementDuration,Applier.Source,Soaks,Error)
+            || !HostedOn(ApplierBody->AttributeProjection,ELDDemoEffectOp::BurnCap,Applier.Source,Caps,Error)) { return false; }
         int64 DurationBp=10000;
         for (const FLDPassiveEffectRef& Ref : Soaks) { DurationBp+=Ref.Effect.MultiplierBp-10000; }
         if (DurationBp!=10000)

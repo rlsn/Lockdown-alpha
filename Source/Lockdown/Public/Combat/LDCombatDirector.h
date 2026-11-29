@@ -149,6 +149,9 @@ struct FLDPassiveEffectRef
 
     // Whether this card sits on Exit: a learned skill, the innate D, or the body, which carries the primary basic and, for its
     // dash operations, the innate D.
+    // A passive rule's copy acts for Exit: a body (passive) copy for every source of its holder, a build card's copy only
+    // for the skill it sits on (ALDCombatDirector::HostedOn).
+    bool ActsFor(const FLDCombatSourceRef& Exit) const { return TargetKind!=ELDCardTargetKind::Skill || Targets(Exit); }
     bool Targets(const FLDCombatSourceRef& Exit) const
     {
         switch (TargetKind)
@@ -1584,6 +1587,10 @@ private:
     // ---- Cards (LDCombatCards.cpp).
     // The installed card copies of Op that sit on Exit (FLDPassiveEffectRef::Targets).
     bool CardsOn(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, const FLDCombatSourceRef& Exit,
+        TArray<FLDPassiveEffectRef>& Out, FString& Error) const;
+    // The installed copies of Op that act for Exit: a passive (body) copy acts for every source of its holder, a build
+    // card's copy only for the skill it sits on.
+    bool HostedOn(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, const FLDCombatSourceRef& Exit,
         TArray<FLDPassiveEffectRef>& Out, FString& Error) const;
     // The summed numbers of the copies of Op the body holds (every copy, any target); 0 without one.
     bool SumCards(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, int64 FLDDemoEffectDefinition::* Field, int64& Out,

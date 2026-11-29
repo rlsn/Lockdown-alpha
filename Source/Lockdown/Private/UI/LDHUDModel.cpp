@@ -2596,7 +2596,14 @@ TArray<LDHUD::FCardDrop> LDHUD::CardDrops(FName Key,const FLDProgressionView& Pr
     switch(Definition->Form)
     {
     case ELDCardForm::Dash: Try(ELDCardTargetKind::Dash,NAME_None);break;
-    case ELDCardForm::Body: Try(ELDCardTargetKind::Body,NAME_None);break;
+    case ELDCardForm::Body:
+        // A combo_cast body card names the Q/W/E skill its third basic step releases (Q first).
+        if(LDSkillCraft::PicksSkill(*Definition))
+        {
+            for(uint8 Slot=0;Slot<3;++Slot){const FName Held=ActiveInSlot(Progression,Slot);if(!Held.IsNone()){Try(ELDCardTargetKind::Body,Held);}}
+        }
+        else{Try(ELDCardTargetKind::Body,NAME_None);}
+        break;
     case ELDCardForm::Skill:
     case ELDCardForm::Build:
     case ELDCardForm::Medal:
@@ -2898,8 +2905,9 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
             }
             if(Authored.GetOp()==ELDDemoEffectOp::Reshape&&Authored.MultiplierBp>10000){AreaDeltaBp+=Authored.MultiplierBp-10000;}
         }
-        if(!LDSkillCraft::AddCopy(Delivery.Target.Mode,Effects,Out.Values,Out.WindupMs,Out.Error)){return Out;}
+        if(!LDSkillCraft::AddCopy(Delivery.Target.Mode,Effects,Out.Values,Out.WindupMs,Out.Error,Definition->NativeId)){return Out;}
     }
+    LDSkillCraft::ApplySupport(Out.Values);
     Out.AreaBp=10000+AreaDeltaBp;
     Out.bValid=true;
     return Out;

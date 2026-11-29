@@ -1001,6 +1001,12 @@ class DemoContentImport(unittest.TestCase):
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
                          [1, 291])
         self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
+        # A support card: no damage, a share of the momentum and a cooldown cut.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([{"op": "knockback", "distance": cm(200), "duration": sec(0.2)},
+                         {"op": "no_damage", "cost_ratio": r(0.6), "cooldown_cut": sec(1.5)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [40, 292])
         # A timed self buff may carry stats; host terms and an exclusive key on a build card.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
 
@@ -1024,6 +1030,7 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "dash", "distance": cm(300), "duration": sec(0.2), "ghost": sec(0.1)}], "ObjectShape"),
             ([{"op": "hp_damage", "limit": {"unit": "points", "value": 100}}], "IneffectiveEffect"),
             ([{"op": "hit_refund", "ratio": r(1)}], "NumericDomain"),
+            ([{"op": "no_damage", "cost_ratio": r(1)}], "NumericDomain"),
             ([{"op": "cleanse"}, {"op": "craft_cost", "slow": r(0.2)}], "ObjectShape"),
             ([{"op": "stat_scale", "stat": "Armor", "term": "shield", "ratio": r(0.5)}], "ObjectShape"),
             ([{"op": "stat_scale", "stat": "Speed", "term": "damage", "ratio": r(0.5)}], "SchemaVariant"),

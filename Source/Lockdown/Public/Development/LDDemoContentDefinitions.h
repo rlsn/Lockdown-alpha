@@ -1050,6 +1050,10 @@ struct FLDDemoEffectDefinition
     // chill no fields; dash_ice RadiusCm (path width) + DurationMs;
     // ground_relocate and double_stall no fields; ground_growth RatioBp (factor per interval) + IntervalMs.
 
+    // Composed only (never authored): the ground layer a zone row belongs to, the native id of the build card that laid it
+    // (0 for the delivery's own). Each distinct zone card of a skill is its own zone (LDSkillCraft::AddCopy).
+    uint16 Layer = 0;
+
     ELDDemoEffectOp GetOp() const { return static_cast<ELDDemoEffectOp>(Opcode); }
 
     // A hard control this effect is itself (a stun).

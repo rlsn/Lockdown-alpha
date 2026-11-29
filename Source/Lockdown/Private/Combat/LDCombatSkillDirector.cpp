@@ -158,7 +158,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             // One trap per owner (content §4; Y12 adds one per copy): a newer one ends the oldest, armed or fusing, without its
             // blast.
             TArray<FLDPassiveEffectRef> Stalls;
-            if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Stalls, Error)) { return false; }
+            if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Payload.Source, Stalls, Error)) { return false; }
             const int32 Allowed=1+Stalls.Num();
             TArray<int32> Owned;
             for (int32 Index=0; Index < GroundEffects.Num(); ++Index)

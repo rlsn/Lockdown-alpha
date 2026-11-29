@@ -440,16 +440,24 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     if (!Mode) { Error=TEXT("Release mechanics require the current core."); return false; }
     const int64 Now=Mode->GetAuthorityNowMs();
     const FLDDemoAbilityValues& Values=Terms.Values;
-    const FLDDemoEffectDefinition* ZoneDef=FindOp(Values,ELDDemoEffectOp::Zone);
     // A flight's zone waits for its landing (LandProjectile).
-    if (ZoneDef && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !bLandingDelivery) { return true; }
-    if (ZoneDef)
+    if (FindOp(Values,ELDDemoEffectOp::Zone) && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !bLandingDelivery) { return true; }
+    // Every ground layer is its own zone on the one centre: the delivery's own and each distinct zone card's (its radius,
+    // pulses, life and payload; LDSkillCraft::AddCopy keeps them apart).
+    for (const FLDDemoEffectDefinition& LayerRow : Values.Effects)
     {
+        if (LayerRow.GetOp()!=ELDDemoEffectOp::Zone) { continue; }
+        const FLDDemoEffectDefinition* ZoneDef=&LayerRow;
+        const auto InLayer=[&Values,ZoneDef](ELDDemoEffectOp Op)
+        {
+            return Values.Effects.FindByPredicate([Op,ZoneDef](const FLDDemoEffectDefinition& Row)
+            { return Row.GetOp()==Op && Row.Layer==ZoneDef->Layer; });
+        };
         FLDCombatZone Zone;
         Zone.EffectId=EffectId;
         // Its own observed key: a crafted release may leave an impact or a trap under the same effect id.
         Zone.ObservedKey=FGuid::NewGuid();
-        Zone.CastLedger=MoveTemp(CastLedger);
+        Zone.CastLedger=CastLedger;
         Zone.SourceBody={Body.Victim,Body.Identity};
         Zone.SourceEntity=Body.Victim.EntityId;
         Zone.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
@@ -472,7 +480,7 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.SourceADP2=Body.AttributeProjection.Final.ADP2;
         Zone.SourceAPP2=Body.AttributeProjection.Final.APP2;
         // #198: every interval from the zone's start, each enemy inside is slowed for DurationMs.
-        if (const FLDDemoEffectDefinition* Slow=FindOp(Values,ELDDemoEffectOp::ZoneSlow))
+        if (const FLDDemoEffectDefinition* Slow=InLayer(ELDDemoEffectOp::ZoneSlow))
         {
             if (Slow->IntervalMs<=0 || Slow->DurationMs<=0 || Slow->RatioBp<=0)
             {
@@ -490,9 +498,9 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.ElementAPP2=FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0);
         // #147: burn layers on the enemies inside. #198 S08: a damaging zone's burn beats with its pulses and rides on them
         // (one element batch per pulse); a burn of another rhythm is no approved zone shape.
-        if (const FLDDemoEffectDefinition* Burn=FindOp(Values,ELDDemoEffectOp::ZoneBurn))
+        if (const FLDDemoEffectDefinition* Burn=InLayer(ELDDemoEffectOp::ZoneBurn))
         {
-            if (FindOp(Values,ELDDemoEffectOp::ZoneDamage))
+            if (InLayer(ELDDemoEffectOp::ZoneDamage))
             {
                 if (Burn->IntervalMs!=ZoneDef->IntervalMs || ZoneDef->DelayMs!=0
                     || int64(ZoneDef->Count)*ZoneDef->IntervalMs!=ZoneDef->DurationMs)
@@ -510,8 +518,8 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             }
         }
         // #198: wet on every pulse, and the owner's (and its current-match teammates') move speed inside.
-        Zone.bWet=FindOp(Values,ELDDemoEffectOp::ZoneWet)!=nullptr;
-        if (const FLDDemoEffectDefinition* Damage=FindOp(Values,ELDDemoEffectOp::ZoneDamage))
+        Zone.bWet=InLayer(ELDDemoEffectOp::ZoneWet)!=nullptr;
+        if (const FLDDemoEffectDefinition* Damage=InLayer(ELDDemoEffectOp::ZoneDamage))
         {
             Zone.bDamage=true;
             Zone.BaseP2=Damage->BaseP2;

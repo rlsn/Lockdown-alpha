@@ -560,6 +560,8 @@ void ProgressionTransferOrReclaimAttachments(const FLDDemoContentDefinitions& Co
     for (int32 Index = 0; Index < InitialCount; ++Index)
     {
         FLDCardInstance& Card = Build.Cards[Index];
+        // A body card naming the slot's skill (combo_cast) follows the slot to its new delivery.
+        if (Card.Target.Kind == ELDCardTargetKind::Body && Card.Target.Active == OldActive) { Card.Target.Active = NewActive; }
         if (Card.Target.Kind == ELDCardTargetKind::Skill && Card.Target.Active == OldActive)
         {
             FLDCardTarget Candidate = Card.Target;
@@ -953,14 +955,16 @@ ELDGrowthReason LDProgression::CardTargetReason(const FLDDemoContentDefinitions&
         return ELDGrowthReason::DataInvalid;
     }
     const bool bSkill = Target.Kind == ELDCardTargetKind::Skill;
+    // A body card that releases one skill (combo_cast) names that learned skill.
+    const bool bNamesSkill = bSkill || (Target.Kind == ELDCardTargetKind::Body && LDSkillCraft::PicksSkill(*Definition));
     const bool bElement = Definition->ChooseElements.IsEmpty() ? Target.Element == ELDDemoElement::None
         : Definition->ChooseElements.Contains(Target.Element);
     // A medal sits in the element slot of a learned skill or of the body.
     const bool bPlace = Definition->Form == ELDCardForm::Medal
         ? Target.Kind == ELDCardTargetKind::Skill || Target.Kind == ELDCardTargetKind::Body
         : Target.Kind == ProgressionFormTarget(Definition->Form);
-    if (!bPlace || bSkill != !Target.Active.IsNone()
-        || (bSkill && !Build.FindActive(Target.Active)) || !bElement)
+    if (!bPlace || bNamesSkill != !Target.Active.IsNone()
+        || (bNamesSkill && !Build.FindActive(Target.Active)) || !bElement)
     {
         return ELDGrowthReason::InvalidTarget;
     }
@@ -1032,6 +1036,8 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
             }
         }
     }
+    // A combo_cast body card releases Q unless the player names W or E.
+    else if (LDSkillCraft::PicksSkill(*Definition) && !Build.Actives.IsEmpty()) { Out.Active = Build.Actives[0].Id; }
     if (CardTargetReason(Content, Build, Id, Out) != ELDGrowthReason::None)
     {
         Out = FLDCardTarget();

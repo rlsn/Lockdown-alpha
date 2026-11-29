@@ -3046,10 +3046,6 @@
       "drop_weight": 6,
       "effects": [
         {
-          "damage_ratio": {
-            "bp": 4500,
-            "unit": "ratio"
-          },
           "op": "combo_cast",
           "opcode": 245
         }
@@ -6178,7 +6174,7 @@
     },
     {
       "description_key": "card_fist_skill.description",
-      "description_text": "第三段命中时，以 [combo_cast.multiplier]% 效果放出 Q 技能，不耗劲、不进冷却。",
+      "description_text": "第三段命中时真正放出所选的 Q、W 或 E 技能：照付劲和生命，进入它自己的冷却。",
       "icon_id": "icon_card_fist_skill",
       "id": "card_fist_skill",
       "name_key": "card_fist_skill.name",
