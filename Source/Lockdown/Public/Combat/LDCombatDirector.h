@@ -1148,6 +1148,9 @@ public:
     int64 ReadBuildSafeAtMs(const FGuid& Contender) const;
 
     // ---- Growth compound commits.
+    // The contender's learned ability is winding up and After changes its entry or the cards on it
+    // (LDCombatSourceRules::TouchesSkill): Growth refuses that change until the release or cancel.
+    bool BuildChangeTouchesWindup(const FGuid& Contender, const FLDBuildProjectionInput& After) const;
     FLDCombatPrepareResult PrepareBuildChange(const FLDCombatCaller& Caller, const FLDBuildProjectionInput& Input,
         const FLDExpectedBuildVersions& Expected) const;
     void ApplyBuildChange(FLDPreparedCombatProjection&& Prepared, const FLDGameplayWritePermit& Permit);

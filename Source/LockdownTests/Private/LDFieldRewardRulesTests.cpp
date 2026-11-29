@@ -53,7 +53,8 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
     }
     bGood &= Test.TestTrue(TEXT("Both halves of the 50/50 class roll occur over 64 seeds"), Blueprints > 8 && CardOffers > 8);
 
-    // No eligible active: the build reward is always the card offer and the high-tier blueprint is held.
+    // No eligible active: the build reward is always the card offer and the high-tier blueprint is held. Every fixed active is
+    // held; a crafted delivery row is never a blueprint.
     FLDGrowthBuild Exhausted = Build;
     for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
     {

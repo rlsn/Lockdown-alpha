@@ -236,6 +236,30 @@ bool LDCombatSourceRules::PlanTrackBindings(const FLDCombatEntityRecord& Record,
     return true;
 }
 
+bool LDCombatSourceRules::TouchesSkill(const FLDBuildProjectionInput& Before, const FLDBuildProjectionInput& After, ELDCombatEntry Entry,
+    FName DefinitionId)
+{
+    const FLDLearnedActiveValue* Was=LDCombatSourcesDetail::FindLearned(Before,Entry);
+    const FLDLearnedActiveValue* Now=LDCombatSourcesDetail::FindLearned(After,Entry);
+    if (!Was || !Now || Was->AbilityId!=Now->AbilityId) { return true; }
+    const auto OnSkill=[DefinitionId](const FLDBuildProjectionInput& Build)
+    {
+        return Build.Cards.FilterByPredicate([DefinitionId](const FLDInstalledCardValue& Card)
+            { return Card.TargetKind==ELDCardTargetKind::Skill && Card.Active==DefinitionId; });
+    };
+    return OnSkill(Before)!=OnSkill(After);
+}
+
+bool ALDCombatDirector::BuildChangeTouchesWindup(const FGuid& Contender, const FLDBuildProjectionInput& After) const
+{
+    const FLDCombatEntityRecord* Record=FindRecord(Contender);
+    const FLDBodyCombatState* Body=FindEntityBody(Contender);
+    if (!Record || !Body || Body->bPendingDeath || !Body->Action.IsSet()) { return false; }
+    const FLDCombatAction& Action=Body->Action.GetValue();
+    return Action.Kind==ELDCombatActionKind::Ability && Action.Source.Kind==ELDCombatSourceKind::Learned
+        && LDCombatSourceRules::TouchesSkill(Record->Build,After,Action.Entry,Action.Source.DefinitionId);
+}
+
 const FName& LDCombatSourceRules::InnateDashId()
 {
     static const FName Id(TEXT("innate_dash"));

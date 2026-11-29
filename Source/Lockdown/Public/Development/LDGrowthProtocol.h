@@ -165,8 +165,9 @@ enum class ELDGrowthReason : uint16
     // (the card sale) are retired.
     ShopSoldOut = 201, ShopStale = 202, BuildCardLimit = 203, NoShop = 204, MedalLimit = 208,
     // Skill crafting (allocated 210-219): SlotLocked (SetDelivery into an empty slot the level has not unlocked yet,
-    // LDProgression::UnlockedSlots).
-    SlotLocked = 210
+    // LDProgression::UnlockedSlots); SkillWindingUp (the change would alter the skill whose release is winding up: its entry or
+    // the cards on it, ALDCombatDirector::BuildChangeTouchesWindup).
+    SlotLocked = 210, SkillWindingUp = 211
 };
 
 // Fixed 64-byte UTF-8 definition identity shared with Combat: at most 63 content bytes, NUL terminated,
