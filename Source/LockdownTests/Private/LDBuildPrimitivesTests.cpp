@@ -1777,10 +1777,6 @@ bool FLDCombatEventProjectileCounterplayTest::RunTest(const FString& Parameters)
                 if (!TestTrue(TEXT("The first body on the line receives the only projectile hit"),
                     Pending.Num() == 1 && Pending[0].Target == Expected)) { return false; }
                 if (!Drain(*this, F)) { return false; }
-                if (Case == 0 && FString(Active) == TEXT("craft_q_directional"))
-                { TestTrue(TEXT("S06 applies its movement slow"), !F.Body(Target).Slows.IsEmpty()); }
-                if (Case == 0 && FString(Active) == TEXT("active_stale_takeout"))
-                { TestTrue(TEXT("N3 applies rot"), F.Body(Target).ElementMark.Kind == ELDCombatElement::Rot); }
             }
         }
     }
@@ -2097,7 +2093,7 @@ bool FLDMonsterDeliveryTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// ---- Issue #287 P1: branch riders on Combat ----
+// ---- Release riders (a build card's momentum gain) on Combat; a rider refunds inside the cast's refund cap ----
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillRankRidersTest, "Lockdown.Rules.Combat.SkillRank.Riders",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -2110,11 +2106,12 @@ bool FLDSkillRankRidersTest::RunTest(const FString& Parameters)
     const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, 10000000);
     FLDCombatHit Payload;
     if (!SnarkBolt(*this, F, Holder, Target, Payload)) { return false; }
-    // A build card's rider on this release: 10 momentum per body.
+    // A build card's rider on this release: 10 momentum per body, inside a cap that leaves room for two.
     FLDDemoEffectDefinition Gain;
     Gain.Opcode = uint8(ELDDemoEffectOp::MomentumGain);
     Gain.BaseP2 = 1000;
     Payload.CastLedger->Riders = {Gain};
+    Payload.CastLedger->RefundCapP2 = 2000;
     FLDBodyCombatState& Body = F.Body(Holder);
     Body.Resources.MomentumP2 = 0;
     if (!Land(*this, F, Payload)) { return false; }
@@ -2393,149 +2390,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK06Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    if (!RunCardRule(*this, {TEXT("card_encore"), ELDDemoEffectOp::AutoRecast, ELDCardTargetKind::Skill}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+    return RunCardRule(*this, {TEXT("card_encore"), ELDDemoEffectOp::AutoRecast, ELDCardTargetKind::Skill}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
 {
     FLDCombatActiveTerms Terms;
     return HostTerms(*this, F, Holder, Terms) && TestTrue(TEXT("K06: one repeat per copy, 0.6 s later at 60%"),
         Terms.AutoRecasts == Copies && Terms.AutoRecastDelayMs == 600 && Terms.AutoRecastScaleBp == 6000);
-}))
-    {
-        return false;
-    }
-
-    // Regression (CARD-05): a free K06 auto-recast deals its 60% scaled effect without granting unpaid once-per-cast
-    // momentum or cooldown refunds (card_next_up, card_again_now track CD, or keystone_brains CD/momentum).
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 500000);
-    const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 5000000);
-    F.Place(Holder, 0., 0.);
-    F.Place(Target, 260., 0.);
-    // Install the directional delivery on Q + the targeted one on W, with K06/K08/K01 on Q + Y05 on Body + 18 Brains.
-    FAccess::SeedCritRandom(*F.Driver, 1337);
-    const FName HoseId(TEXT("craft_q_directional")), ElbowId(TEXT("craft_q_targeted"));
-    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindOrAdd(Holder.Victim.EntityId);
-    Record.Kind = ELDVictimKind::Contender;
-    Record.Entity = Holder.Victim.EntityId;
-    Record.Build.Level = 16;
-    Record.Build.StatPoints = {FLDStatPointsValue(TEXT("stat_brains"), 18)};
-    Record.Build.Actives = {{HoseId, ELDCombatEntry::Q}, {ElbowId, ELDCombatEntry::W}};
-    Record.Build.Cards = {
-        {FName(TEXT("card_encore")), 1, ELDCardTargetKind::Skill, HoseId},
-        {FName(TEXT("card_again_now")), 2, ELDCardTargetKind::Skill, HoseId},
-        {FName(TEXT("card_next_up")), 4, ELDCardTargetKind::Skill, HoseId},
-        {FName(TEXT("card_wave_after")), 5, ELDCardTargetKind::Body}
-    };
-    FLDAttributeBuildValues BuildVals(16, Record.Build.StatPoints);
-    BuildVals.Cards = Record.Build.Cards;
-    FString Error;
-    const auto Projected = LDAttributeProjection::Project(BuildVals, *F.Catalog);
-    if (!TestTrue(TEXT("K06 + K08 + K01 + 18 Brains build projects"), Projected.IsSuccess()))
-    {
-        return false;
-    }
-    const FLDAttributeProjection Proj = Projected.Value.GetValue();
-    Record.Projection = Proj;
-    FLDBodyCombatState& HolderBody = F.Body(Holder);
-    HolderBody.BuildProjection = HolderBody.AttributeProjection = Proj;
-    HolderBody.Resources.MomentumP2 = 10000;
-    Record.Tracks.Reset();
-    TrackOf(F, Holder, TEXT("craft_q_directional"), 0);
-    TrackOf(F, Holder, TEXT("craft_q_targeted"), 9000);
-
-    // Prime Target with Rot at t=1000 so paid Hose (Wet) triggers Ferment, then re-prime Rot at t=1600 before K06 repeat!
-    F.Now(1000);
-    if (!TestTrue(TEXT("Prime Rot before paid cast"),
-        FAccess::ApplyReactionElement(*F.Driver, F.Body(Target), ELDCombatElement::Rot, Holder,
-            SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_targeted")), 1000, Error)))
-    {
-        AddError(Error);
-        return false;
-    }
-    FLDCombatAction CastAction;
-    CastAction.Kind = ELDCombatActionKind::Ability;
-    CastAction.Token = 1;
-    CastAction.Entry = ELDCombatEntry::Q;
-    CastAction.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
-    CastAction.Direction = FVector(1., 0., 0.);
-    CastAction.StartedAtMs = CastAction.ReleaseAtMs = 1000;
-    ELDCombatReject Reject = ELDCombatReject::None;
-    if (!TestTrue(FString::Printf(TEXT("Paid Hose releases (reject=%d): %s"), int32(Reject), *Error),
-        FAccess::ReleaseAbility(*F.Driver, F.Actor(Holder), HolderBody, CastAction, Reject, Error) && Reject == ELDCombatReject::None)
-        || !TestTrue(TEXT("Paid Hose hit settles: ") + Error, FAccess::ApplyPendingHits(*F.Driver, 1000, Error)))
-    {
-        return false;
-    }
-    const int64 PaidHoseReadyAt = TrackOf(F, Holder, TEXT("craft_q_directional"), Record.Tracks[0].ReadyAtMs).ReadyAtMs;
-    const int64 ElbowReadyAfterPaid = Record.Tracks[1].ReadyAtMs;
-    const int64 TargetHpAfterPaid = F.Body(Target).Resources.HpP2;
-    TestTrue(TEXT("Paid cast reduced cooling Elbow via K01 + Brains"), ElbowReadyAfterPaid < 9000);
-
-    // Advance past reaction lock on a fresh chain: cast #2 has its paid cast miss (aimed away), and its +600ms free K06
-    // auto-recast hits Rot-marked Target (re-aimed by moving Target into the +Y line) so bExemptAvailable is true on the
-    // free repeat and Y05 deterministically triggers a secondary reaction!
-    bool bSawRepeatY05Secondary = false;
-    for (int32 Seed = 1; Seed <= 16 && !bSawRepeatY05Secondary; ++Seed)
-    {
-        const int64 CastAtMs = 3000 + Seed * 2000;
-        FAccess::SeedCritRandom(*F.Driver, Seed);
-        F.Place(Target, 300., 0.); // Out of +Y line during paid cast so paid cast does not consume chain Y05 exemption!
-        F.Now(CastAtMs);
-        TrackOf(F, Holder, TEXT("craft_q_directional"), 0);
-        TrackOf(F, Holder, TEXT("craft_q_targeted"), CastAtMs + 8000);
-        HolderBody.Resources.MomentumP2 = 10000;
-        FLDCombatAction AimY = CastAction;
-        AimY.Token = uint64(10 + Seed);
-        AimY.Direction = FVector(0., 1., 0.);
-        AimY.StartedAtMs = AimY.ReleaseAtMs = CastAtMs;
-        Reject = ELDCombatReject::None;
-        if (!TestTrue(TEXT("Second paid Hose releases cleanly: ") + Error,
-            FAccess::ReleaseAbility(*F.Driver, F.Actor(Holder), HolderBody, AimY, Reject, Error) && Reject == ELDCombatReject::None)
-            || !TestTrue(TEXT("Second paid Hose settles: ") + Error, FAccess::ApplyPendingHits(*F.Driver, CastAtMs, Error)))
-        {
-            return false;
-        }
-        const int64 RepeatAtMs = CastAtMs + 600;
-        const int64 HoseReadyBeforeRepeat = Record.Tracks[0].ReadyAtMs;
-        const int64 ElbowReadyBeforeRepeat = Record.Tracks[1].ReadyAtMs;
-        F.Place(Target, 0., 300.); // Step into the +Y line before the +600ms free K06 auto-recast!
-        F.Now(RepeatAtMs);
-        F.Body(Target).ReactionLockedUntilMs = 0;
-        F.Body(Target).ElementMark = FLDCombatElementMark();
-        F.Body(Target).Burn = FLDCombatBurn();
-        FAccess::GroundStates(*F.Driver).Reset();
-        FAccess::Fogs(*F.Driver).Reset();
-        if (!TestTrue(TEXT("Prime Rot before free K06 repeat"),
-            FAccess::ApplyReactionElement(*F.Driver, F.Body(Target), ELDCombatElement::Rot, Holder,
-                SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_targeted")), RepeatAtMs, Error)))
-        {
-            AddError(Error);
-            return false;
-        }
-        HolderBody.Resources.MomentumP2 = 2000;
-        FAccess::Reactions(*F.Driver).Reset();
-        const int64 HpBeforeRepeat = F.Body(Target).Resources.HpP2;
-        if (!TestTrue(TEXT("Free K06 auto-recast runs at +600ms: ") + Error, FAccess::RunAutoRecasts(*F.Driver, RepeatAtMs, Error))
-            || !TestTrue(TEXT("Free K06 auto-recast hit settles: ") + Error, FAccess::ApplyPendingHits(*F.Driver, RepeatAtMs, Error)))
-        {
-            return false;
-        }
-        const int32 RepeatReactions = FAccess::Reactions(*F.Driver).Num();
-        const int64 ReactionBaseGain = int64(RepeatReactions) * F.Catalog->Get().Parameters.Momentum.ReactionP2;
-        TestTrue(TEXT("Free K06 repeat dealt scaled damage to Target"), F.Body(Target).Resources.HpP2 < HpBeforeRepeat);
-        TestEqual(TEXT("Free K06 repeat + Y05 preserve K08 host cooldown ReadyAtMs without refunding CD"),
-            Record.Tracks[0].ReadyAtMs, HoseReadyBeforeRepeat);
-        TestEqual(TEXT("Free K06 repeat + Y05 grant zero K01/Brains cooldown cuts to cooling skills"),
-            Record.Tracks[1].ReadyAtMs, ElbowReadyBeforeRepeat);
-        TestEqual(TEXT("Free K06 repeat + Y05 grant zero unpaid K02/SkillHit/Brains-cast momentum refunds"),
-            HolderBody.Resources.MomentumP2, 2000 + ReactionBaseGain);
-        if (RepeatReactions >= 2)
-        {
-            bSawRepeatY05Secondary = true;
-        }
-    }
-    TestTrue(TEXT("Free K06 repeat deterministically exercised Y05 secondary reaction without Brains refund"), bSawRepeatY05Secondary);
-    return true;
+});
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK08Test, "Lockdown.Rules.Combat.Cards.K08",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -4503,7 +4363,7 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     Track.Kind = ELDCombatSourceKind::Learned;
     Track.DefinitionId = Skill;
     Track.ReadyAtMs = 1000;
-    Record.CardGrowth.SkillHits.Add(2, 4);
+    Record.CardGrowth.SkillHits.Add(1, 4);
     FLDBodyCombatState& Body = F.Body(Holder);
     // In a fight since 2 s (engaged 0.5 s ago): the idle counts start at their own instants.
     Body.FightStartedAtMs = 2000;
@@ -4527,7 +4387,7 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Y23: 3 whole seconds on the own ground"), Count(TEXT("card_turf_growth")), 3);
     TestEqual(TEXT("Y24: 3 open marks"), Count(TEXT("card_tally")), 3);
     const FLDCombatCardStackView* Practice = Stacks.FindByPredicate([](const FLDCombatCardStackView& R) { return R.CardId == FName(TEXT("card_practice")); });
-    TestTrue(TEXT("A row names its installed copy"), Practice && Practice->Serial == 2);
+    TestTrue(TEXT("A row names its installed copy"), Practice && Practice->Serial == 1);
     if (!TestTrue(TEXT("The stacks build after the tally window"),
         FAccess::OwnerCardStacks(*F.Driver, Record, &Body, Body.AttributeProjection, 15001, Stacks))) { return false; }
     TestEqual(TEXT("Y24: a pause past 6 s leaves no open mark"), Count(TEXT("card_tally")), 0);

@@ -33,7 +33,7 @@ bool FLDPlaytestLogFormatTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A sourceless effect"),LDLog::Source(Source),FString(TEXT("none")));
     Source.Kind=ELDCombatSourceKind::Learned;
     Source.DefinitionId=TEXT("craft_q_directional");
-    TestEqual(TEXT("A learned source names its ability"),LDLog::Source(Source),FString(TEXT("learned:active_snark_bolt")));
+    TestEqual(TEXT("A learned source names its ability"),LDLog::Source(Source),FString(TEXT("learned:craft_q_directional")));
     Source.Kind=ELDCombatSourceKind::Innate;
     Source.DefinitionId=TEXT("dash");
     TestEqual(TEXT("An innate source names its definition"),LDLog::Source(Source),FString(TEXT("innate:dash")));

@@ -63,13 +63,13 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     ExpectStruct(FLDResultCardContribution::StaticStruct(),{TEXT("Card"),TEXT("DamageP2"),TEXT("ShieldP2"),TEXT("Triggers")},
         TEXT("Frozen card contributions contain the card identity and settled totals"));
     ExpectStruct(FLDResultGrowthPhase::StaticStruct(),{TEXT("Allocated"),TEXT("Refunded"),TEXT("BoughtCards"),
-        TEXT("BoughtSkills"),TEXT("RefreshedShop"),TEXT("Skills"),TEXT("AcquiredCards"),TEXT("FinalMod")},
+        TEXT("RefreshedShop"),TEXT("Skills"),TEXT("AcquiredCards"),TEXT("FinalMod")},
         TEXT("Frozen growth phases contain transaction totals and acquired rule identities"));
     ExpectStruct(FLDResultBuild::StaticStruct(),{TEXT("bAvailable"),TEXT("CatalogRoot"),TEXT("Actives"),TEXT("Cards"),
         TEXT("FinalMod"),TEXT("StatPoints")},
         TEXT("Frozen build summaries contain only catalog, installed rule identities and settled stat points"));
-    ExpectStruct(FLDResultBuildActive::StaticStruct(),{TEXT("DefinitionId"),TEXT("Slot"),TEXT("Branch")},
-        TEXT("Frozen active summaries contain only their identity, slot and learned branch"));
+    ExpectStruct(FLDResultBuildActive::StaticStruct(),{TEXT("DefinitionId"),TEXT("Slot")},
+        TEXT("Frozen active summaries contain only their identity and slot"));
     ExpectStruct(FLDResultBuildCard::StaticStruct(),{TEXT("DefinitionId"),TEXT("Target"),TEXT("TargetId"),TEXT("Element")},
         TEXT("Frozen card summaries contain only their identity, place and element"));
     ExpectStruct(FLDKillFeedView::StaticStruct(),{TEXT("Generation"),TEXT("Notices"),TEXT("Scores")},TEXT("Kill feed is a bounded public ring with the public K/D/A"));

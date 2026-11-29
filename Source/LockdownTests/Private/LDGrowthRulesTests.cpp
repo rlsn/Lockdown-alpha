@@ -2303,7 +2303,7 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
     const double Plain = SharedPlainSum / PlainBaseSum;
     bGood &= TestTrue(FString::Printf(TEXT("Vocabulary-sharing cards are weighted 1.2x/1.8x over rarity weights (%d of %d; weighted %.2f, plain %.2f)"),
         Shared, Total, Weighted, Plain), Vocab != 0 && double(Shared) / Total > Plain);
-    // A build with no area skill never draws an area-only skill card in level-up offers.
+    // A build whose only skill is the targeted delivery never draws a build card that delivery cannot carry (a zone).
     {
         // Q's default is the single-target delivery.
         FLDGrowthBuild SingleTarget = LDProgression::StartBuild(Content);
@@ -2312,9 +2312,9 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
         {
             TArray<FName> Filtered;
             LDProgression::DrawCardOffer(Content, SingleTarget, 3, Seed, Filtered);
-            bDrewAreaCard |= Filtered.Contains(FName(TEXT("card_crowd_hit")));
+            bDrewAreaCard |= Filtered.Contains(FName(TEXT("build_ground_fire")));
         }
-        bGood &= TestFalse(TEXT("Host-incompatible skill cards are zero-weighted out of level-up offers"), bDrewAreaCard);
+        bGood &= TestFalse(TEXT("Build cards no learned skill can carry are zero-weighted out of level-up offers"), bDrewAreaCard);
     }
     // The head is drawn once.
     bool bDrawn = true;

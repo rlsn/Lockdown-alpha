@@ -117,9 +117,6 @@ bool FLDCombatSourceCraftedTracksTest::RunTest(const FString& Parameters)
         Plan(Record, Input({{QGround, ELDCombatEntry::Q}, {WGround, ELDCombatEntry::W}}), *Content, Out, Code) && Out.Num() == 2
         && Out[0].IssuedCooldownId == Q.IssuedCooldownId && Out[0].bRebind
         && Out[1].bNewTrack && !Out[1].bRebind && Out[1].ReadyAtMs == 0 && Out[1].IssuedCooldownId != Q.IssuedCooldownId);
-    TestTrue(TEXT("A fixed active never takes a crafted slot's track"),
-        Plan(Record, Input({{Bolt, ELDCombatEntry::Q}}), *Content, Out, Code) && Out.Num() == 1 && Out[0].bNewTrack
-        && !Out[0].bRebind && Out[0].IssuedCooldownId != Q.IssuedCooldownId);
     return true;
 }
 

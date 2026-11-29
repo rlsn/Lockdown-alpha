@@ -1335,7 +1335,8 @@ ELDGrowthReason ALDGrowthDirector::CommitDevReset(const FGuid& ContenderId, cons
         return Growth.Reason != ELDGrowthReason::None ? Growth.Reason : ELDGrowthReason::PrepareUnavailable;
     }
     const uint64 ResultBuildRevision = Growth.Value->Build().Revision;
-    FLDCombatPrepareResult Combat = M->Combat->DevPrepareReset(ContenderId, ResultBuildRevision);
+    FLDCombatPrepareResult Combat = M->Combat->DevPrepareReset(ContenderId,
+        LDProgression::CombatProjectionInput(&Content->Get(), Growth.Value->Build()), ResultBuildRevision);
     if (!Combat.IsSuccess())
     {
         Detail = Combat.Message;

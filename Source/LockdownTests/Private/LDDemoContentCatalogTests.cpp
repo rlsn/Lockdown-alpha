@@ -1402,8 +1402,8 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
     uint16 Previous = 199;
     for (const FLDDemoCardDefinition& Row : Definitions.Cards)
     {
-        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-324"), *Row.Id),
-            Row.NativeId > Previous && Row.NativeId <= 324);
+        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-325"), *Row.Id),
+            Row.NativeId > Previous && Row.NativeId <= 325);
         Previous = Row.NativeId;
         ++Forms[int32(Row.Form)];
         ++Types[int32(Row.Type)];

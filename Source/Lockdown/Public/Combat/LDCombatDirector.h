@@ -1020,9 +1020,10 @@ public:
         const FLDGameplayWritePermit& Permit, FString& Detail);
     // Pure part: whether Bonuses changed. Terms stay sorted by stat.
     static bool DevApplyAttribute(TArray<FLDDemoStatBonus>& Bonuses, bool bClearAll, ELDDemoBonusStat Stat, int64 Amount);
-    // DEV test reset to the match start, part 1 (pure, inside the reset composite): the empty level-1 build without a
-    // DEV layer at Growth's result build revision, through PrepareProjected like any build change.
-    FLDCombatPrepareResult DevPrepareReset(const FGuid& Contender, uint64 ResultBuildRevision) const;
+    // DEV test reset to the match start, part 1 (pure, inside the reset composite): Growth's level-1 build (Q's default
+    // delivery, no points or cards) without a DEV layer at its result build revision, through PrepareProjected like any
+    // build change.
+    FLDCombatPrepareResult DevPrepareReset(const FGuid& Contender, const FLDBuildProjectionInput& Build, uint64 ResultBuildRevision) const;
     // Part 2, right after ApplyBuildChange of part 1: every learned cooldown track is dropped (a later learn issues a
     // new one, as at the match start), the innate dash track is ready at NowMs, the build safe window has passed and a
     // living body's HP is full and its momentum at MOMENTUM.Start. Returns the number of dropped tracks.
