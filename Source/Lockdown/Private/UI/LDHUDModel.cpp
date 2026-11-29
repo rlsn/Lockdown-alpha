@@ -3169,12 +3169,19 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         const TArray<FName> Held=InstalledBuildCards(Progression,Row.Active,Content);
         Row.Name=Host?CraftedName(*Content,*Host,Held):ContentName(Content,Row.Active.ToString());
         FLDCardTarget Target;Target.Kind=ELDCardTargetKind::Skill;Target.Active=Row.Active;
-        int64 CostP2=Host?Host->Values.MomentumCostP2+LDSkillCraft::MomentumCostP2(*Definition):0;
-        for(const FName Other:Held){if(const FLDDemoCardDefinition* Each=CardDefinitionOf(Content,Other)){CostP2+=LDSkillCraft::MomentumCostP2(*Each);}}
+        // The server's castability rule over every card on the skill (any form: cooldown_cost and hp_cost count too) plus this copy.
+        TArray<const FLDDemoCardDefinition*> OnSkill;OnSkill.Add(Definition);
+        for(const FLDCardInstance& Owned:Build.Cards)
+        {
+            if(Owned.Target.Kind!=ELDCardTargetKind::Skill||Owned.Target.Active!=Row.Active){continue;}
+            if(const FLDDemoCardDefinition* Each=CardDefinitionOf(Content,Owned.Id)){OnSkill.Add(Each);}
+        }
+        int64 CostP2=0;
+        const bool bCastable=Host&&LDSkillCraft::Castable(Host->Values,OnSkill,Content->Parameters.Momentum.MaxP2,CostP2);
         // The install rules' order (LDProgression::CardTargetReason, then ApplyInstallCard's cost and capacity checks).
         Row.Fit=!Host?ECraftFit::Fixed:!LDSkillCraft::Fits(Host->Target.Mode,*Definition)?ECraftFit::Delivery
             :LDProgression::CardTargetReason(*Content,Build,Id,Target)!=ELDGrowthReason::None?ECraftFit::Refused
-            :CostP2>Content->Parameters.Momentum.MaxP2?ECraftFit::Momentum:bFull?ECraftFit::Full:ECraftFit::Fits;
+            :!bCastable?ECraftFit::Momentum:bFull?ECraftFit::Full:ECraftFit::Fits;
         if(Row.Fit!=ECraftFit::Fits){Row.Reason=CraftFitText(Row.Fit);continue;}
         TArray<FName> With=Held;With.Add(Id);
         const FCraftDescription Before=CraftDescription(*Content,*Host,Stats,Held);
