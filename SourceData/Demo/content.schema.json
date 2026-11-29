@@ -32,7 +32,7 @@
         "STAT.HPRegen.Base", "STAT.HPRegen.PerLevel", "STAT.HPRegen.Min", "STAT.HPRegen.Max",
         "STAT.BaseAttackSpeed", "STAT.AttackSpeedPerLevelRatio", "STAT.AttackSpeed.Min", "STAT.AttackSpeed.Max",
         "STAT.CritChance.Base", "STAT.CritMultiplier", "STAT.CooldownHaste.Base", "STAT.CooldownHaste.Max", "SKILL.GrowthPerLevel",
-        "SKILL.RankBaseScale", "SKILL.RankRatioScale", "SKILL.PointLevels", "SKILL.CooldownFloorSec",
+        "SKILL.PointLevels", "SKILL.CooldownFloorSec",
         "MOMENTUM.Max", "MOMENTUM.Start", "MOMENTUM.CombatPerSec", "MOMENTUM.BasicPerRefInterval", "MOMENTUM.BasicRefIntervalSec",
         "MOMENTUM.SkillHit", "MOMENTUM.Reaction",
         "MOMENTUM.IdleDelaySec", "MOMENTUM.IdleReturnPerSec", "COMBO.StepRatios", "COMBO.ResetSec",
@@ -81,12 +81,12 @@
         "REGEN.OutOfCombatDelaySec", "REGEN.OutOfCombatMaxHPRatioPerSec",
         "DORM.RadiusCm", "DORM.OutOfCombatDelaySec", "DORM.MaxHPRatioPerSec",
         "GROWTH.OpeningPoints", "GROWTH.PointsPerLevel", "GROWTH.MaxLevelPointsXP", "GROWTH.MaxLevelPoints",
-        "GROWTH.BuildSafeWindowSec", "GROWTH.KeystoneThresholdPoints", "GROWTH.ActiveSkipPoints", "GROWTH.BlueprintSellPoints",
+        "GROWTH.BuildSafeWindowSec", "GROWTH.KeystoneThresholdPoints",
         "CARDS.CapacityBase", "CARDS.LevelsPerSlot", "CARDS.OfferSize", "CARDS.FreeRerolls", "CARDS.RerollsPerRest",
         "CARDS.VocabWeight", "CARDS.SkipPoints", "CARDS.IdleCarrySec", "CARDS.OfferEveryLevels",
        
         "SHOP.CardSlots", "SHOP.VocabCardSlots", "SHOP.VocabWeight",
-        "SHOP.SkillSlots", "SHOP.CardPrice", "SHOP.SkillPrice", "SHOP.RefreshPrice", "SHOP.RefreshStep", "SHOP.SkillPointPrice",
+        "SHOP.CardPrice", "SHOP.RefreshPrice", "SHOP.RefreshStep", "SHOP.SkillPointPrice",
         "SHOP.SkillPointMaxPerMatch", "SHOP.MedalPrice", "SHOP.MedalMaxPerMatch", "DAMAGE.FactorTechCap", "CHAIN.MaxDepth", "CHAIN.MaxEffectsPerStep", "CHAIN.EndSec", "CHAIN.MinKeySteps",
         "CAMP.ResetArrivalRadiusCm",
         "CAMP.ReturnDeadEndPlans", "CAMP.ReturnDeadEndSec",
@@ -149,7 +149,6 @@
         "STAT.CritChance.Base": {"$ref": "#/$defs/probability"}, "STAT.CritMultiplier": {"$ref": "#/$defs/multiplier"},
         "STAT.CooldownHaste.Base": {"$ref": "#/$defs/points"}, "STAT.CooldownHaste.Max": {"$ref": "#/$defs/points"},
         "SKILL.GrowthPerLevel": {"$ref": "#/$defs/probability"},
-        "SKILL.RankBaseScale": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"$ref": "#/$defs/multiplier"}}, "SKILL.RankRatioScale": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"$ref": "#/$defs/multiplier"}},
         "SKILL.PointLevels": {"type": "array", "minItems": 1, "maxItems": 15, "items": {"type": "integer", "minimum": 2, "maximum": 16}},
         "SKILL.CooldownFloorSec": {"$ref": "#/$defs/positive_sec"},
         "MOMENTUM.Max": {"$ref": "#/$defs/momentum"}, "MOMENTUM.Start": {"$ref": "#/$defs/momentum"},
@@ -274,15 +273,15 @@
        
        
         "SHOP.CardSlots": {"$ref": "#/$defs/positive_count"}, "SHOP.VocabCardSlots": {"$ref": "#/$defs/positive_count"},
-        "SHOP.VocabWeight": {"$ref": "#/$defs/multiplier"}, "SHOP.SkillSlots": {"$ref": "#/$defs/positive_count"},
-        "SHOP.CardPrice": {"$ref": "#/$defs/positive_count"}, "SHOP.SkillPrice": {"$ref": "#/$defs/positive_count"},
+        "SHOP.VocabWeight": {"$ref": "#/$defs/multiplier"},
+        "SHOP.CardPrice": {"$ref": "#/$defs/positive_count"},
         "SHOP.RefreshPrice": {"$ref": "#/$defs/count"}, "SHOP.RefreshStep": {"$ref": "#/$defs/positive_count"},
         "SHOP.SkillPointPrice": {"$ref": "#/$defs/positive_count"}, "SHOP.SkillPointMaxPerMatch": {"$ref": "#/$defs/positive_count"},
         "SHOP.MedalPrice": {"$ref": "#/$defs/positive_count"}, "SHOP.MedalMaxPerMatch": {"$ref": "#/$defs/positive_count"},
        
         "CHAIN.MaxDepth": {"$ref": "#/$defs/positive_count"}, "CHAIN.MaxEffectsPerStep": {"$ref": "#/$defs/positive_count"},
         "CHAIN.EndSec": {"$ref": "#/$defs/positive_sec"}, "CHAIN.MinKeySteps": {"$ref": "#/$defs/positive_count"},
-        "GROWTH.KeystoneThresholdPoints": {"$ref": "#/$defs/positive_count"}, "GROWTH.ActiveSkipPoints": {"$ref": "#/$defs/positive_count"}, "GROWTH.BlueprintSellPoints": {"$ref": "#/$defs/positive_count"},
+        "GROWTH.KeystoneThresholdPoints": {"$ref": "#/$defs/positive_count"},
         "CAMP.ResetArrivalRadiusCm": {"$ref": "#/$defs/cm"},
         "CAMP.ReturnDeadEndPlans": {"$ref": "#/$defs/positive_count"}, "CAMP.ReturnDeadEndSec": {"$ref": "#/$defs/positive_sec"},
         "CAMP.GrowthStagesPerSegment": {"$ref": "#/$defs/positive_count"}, "CAMP.GrowthMaxStage": {"$ref": "#/$defs/positive_count"},
@@ -507,12 +506,12 @@
     },
     "progression": {
       "type": "object", "additionalProperties": false,
-      "required": ["max_level", "active_slots", "xp_start", "xp_thresholds", "active_offer_levels"],
+      "required": ["max_level", "active_slots", "xp_start", "xp_thresholds", "slot_levels"],
       "properties": {
         "max_level": {"type": "integer", "const": 16}, "active_slots": {"type": "integer", "const": 3},
         "xp_start": {"type": "integer", "const": 0},
         "xp_thresholds": {"type": "array", "minItems": 16, "maxItems": 16, "items": {"$ref": "#/$defs/count"}},
-        "active_offer_levels": {"type": "array", "minItems": 0, "maxItems": 15, "items": {"type": "integer", "minimum": 2, "maximum": 16}}
+        "slot_levels": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 2, "maximum": 16}}
       }
     },
     "world": {
@@ -621,40 +620,19 @@
           "type": "object", "additionalProperties": false, "required": ["op", "base", "ap_ratio", "duration"],
           "properties": {"op": {"const": "shield"}, "base": {"$ref": "#/$defs/hp"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "duration": {"$ref": "#/$defs/positive_sec"}, "max_hp_ratio": {"$ref": "#/$defs/probability"}, "resist_ratio": {"$ref": "#/$defs/multiplier"}}
         },
-        {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "dispel_root"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "dispel_slow"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "base"], "properties": {"op": {"const": "heal"}, "base": {"$ref": "#/$defs/hp"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "max_hp_ratio": {"$ref": "#/$defs/probability"}}},
         {
-          "type": "object", "additionalProperties": false, "required": ["op", "duration"],
-          "properties": {"op": {"const": "root"}, "duration": {"$ref": "#/$defs/positive_sec"}}
-        },
-        {
           "type": "object", "additionalProperties": false, "required": ["op", "ratio"],
           "properties": {"op": {"const": "lifesteal"}, "ratio": {"$ref": "#/$defs/probability"}, "hp_below": {"$ref": "#/$defs/probability"}, "low_hp_multiplier": {"$ref": "#/$defs/multiplier"}}
-        },
-        {
-          "type": "object", "additionalProperties": false, "required": ["op", "distance", "duration"],
-          "properties": {"op": {"const": "dash"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}, "ghost": {"$ref": "#/$defs/positive_sec"}}
         },
         {
           "type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration"],
           "properties": {"op": {"const": "slow"}, "ratio": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}}
         },
         {
-          "type": "object", "additionalProperties": false, "required": ["op", "stats", "duration"],
-          "properties": {"op": {"const": "timed_stat_bonus"}, "stats": {"$ref": "#/$defs/stat_bonus"}, "duration": {"$ref": "#/$defs/positive_sec"}}
-        },
-        {
           "type": "object", "additionalProperties": false, "required": ["op", "radius"],
           "properties": {"op": {"const": "self_area"}, "radius": {"$ref": "#/$defs/cm"}}
-        },
-        {
-          "type": "object", "additionalProperties": false, "required": ["op", "radius", "duration"],
-          "properties": {"op": {"const": "taunt"}, "radius": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}}
-        },
-        {
-          "type": "object", "additionalProperties": false, "required": ["op", "duration"],
-          "properties": {"op": {"const": "disarm"}, "duration": {"$ref": "#/$defs/positive_sec"}}
         },
         {
           "type": "object", "additionalProperties": false, "required": ["op", "duration"],
@@ -686,10 +664,6 @@
           "properties": {"op": {"const": "zone_damage"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "damage_type": {"enum": ["Physical", "Magical"]}}
         },
         {
-          "type": "object", "additionalProperties": false, "required": ["op", "duration"],
-          "properties": {"op": {"const": "silence"}, "duration": {"$ref": "#/$defs/positive_sec"}}
-        },
-        {
           "type": "object", "additionalProperties": false, "required": ["op"],
           "properties": {"op": {"const": "breach"}, "stacks": {"type": "integer", "minimum": 1, "maximum": 10}, "basic_stacks": {"type": "integer", "minimum": 1, "maximum": 10}}
         },
@@ -702,44 +676,18 @@
           "properties": {"op": {"const": "zone_burn"}, "stacks": {"type": "integer", "minimum": 1, "maximum": 10}, "interval": {"$ref": "#/$defs/positive_sec"}}
         },
         {
-          "type": "object", "additionalProperties": false, "required": ["op", "interval", "count"],
-          "properties": {"op": {"const": "channel_cone"}, "interval": {"$ref": "#/$defs/positive_sec"}, "count": {"type": "integer", "minimum": 1, "maximum": 20}, "slow": {"$ref": "#/$defs/probability"}, "slow_duration": {"$ref": "#/$defs/positive_sec"}, "slow_waves": {"type": "integer", "minimum": 2, "maximum": 20}, "final_root": {"$ref": "#/$defs/positive_sec"}}
-        },
-        {
           "type": "object", "additionalProperties": false, "required": ["op", "radius", "inner_radius", "outer_ratio", "delay"],
           "properties": {"op": {"const": "ground_impact"}, "radius": {"$ref": "#/$defs/cm"}, "inner_radius": {"$ref": "#/$defs/cm"}, "outer_ratio": {"$ref": "#/$defs/probability"}, "delay": {"$ref": "#/$defs/sec"}, "center_stun": {"$ref": "#/$defs/positive_sec"}, "linger": {"$ref": "#/$defs/positive_sec"}}
-        },
-        {
-          "type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration"],
-          "properties": {"op": {"const": "attack_slow"}, "ratio": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}}
         },
         {
           "type": "object", "additionalProperties": false, "required": ["op", "radius", "trigger_radius", "delay", "duration"],
           "properties": {"op": {"const": "contact_trap"}, "radius": {"$ref": "#/$defs/cm"}, "trigger_radius": {"$ref": "#/$defs/cm"}, "delay": {"$ref": "#/$defs/positive_sec"}, "duration": {"$ref": "#/$defs/positive_sec"}, "max": {"type": "integer", "minimum": 2, "maximum": 5}, "wire_distance": {"$ref": "#/$defs/cm"}, "wire_base": {"$ref": "#/$defs/points"}, "wire_ap_ratio": {"$ref": "#/$defs/multiplier"}}
         },
-        {
-          "type": "object", "additionalProperties": false, "required": ["op", "targets"],
-          "properties": {"op": {"const": "dash_contact"}, "targets": {"enum": ["First", "Every"]}}
-        },
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "wet"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "electrify"}}},
-        {
-          "type": "object", "additionalProperties": false, "required": ["op", "count", "radius", "ratio", "interval"],
-          "properties": {"op": {"const": "chain_bounce"}, "count": {"type": "integer", "minimum": 1, "maximum": 5}, "radius": {"$ref": "#/$defs/cm"}, "ratio": {"$ref": "#/$defs/probability"}, "interval": {"$ref": "#/$defs/positive_sec"}}
-        },
-        {
-          "type": "object", "additionalProperties": false, "required": ["op", "duration", "ratio", "limit", "radius", "base", "record_ratio"],
-          "properties": {"op": {"const": "brace"}, "duration": {"$ref": "#/$defs/positive_sec"}, "ratio": {"$ref": "#/$defs/probability"}, "limit": {"$ref": "#/$defs/points"}, "radius": {"$ref": "#/$defs/cm"}, "base": {"$ref": "#/$defs/points"}, "record_ratio": {"$ref": "#/$defs/multiplier"}}
-        },
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "zone_wet"}}},
-        {
-          "type": "object", "additionalProperties": false, "required": ["op", "ratio"],
-          "properties": {"op": {"const": "zone_haste"}, "ratio": {"$ref": "#/$defs/probability"}}
-        },
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "rot"}, "ratio": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "chill"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "kind"], "properties": {"op": {"const": "ground_state"}, "kind": {"enum": ["puddle", "ice", "fire", "miasma", "field"]}, "duration": {"$ref": "#/$defs/positive_sec"}, "radius_ratio": {"$ref": "#/$defs/multiplier"}, "vulnerable": {"$ref": "#/$defs/multiplier"}, "attack_slow": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration", "interval", "length", "width", "distance"], "properties": {"op": {"const": "fan"}, "duration": {"$ref": "#/$defs/positive_sec"}, "interval": {"$ref": "#/$defs/positive_sec"}, "length": {"$ref": "#/$defs/cm"}, "width": {"$ref": "#/$defs/cm"}, "distance": {"$ref": "#/$defs/cm"}, "sweep": {"$ref": "#/$defs/angle"}, "stun_duration": {"$ref": "#/$defs/positive_sec"}, "momentum": {"$ref": "#/$defs/momentum"}, "carry_element": {"type": "boolean"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "duration", "count", "hp_base", "hp_per_level", "radius", "size"], "properties": {"op": {"const": "bag"}, "duration": {"$ref": "#/$defs/positive_sec"}, "count": {"type": "integer", "minimum": 1, "maximum": 2}, "hp_base": {"$ref": "#/$defs/hp"}, "hp_per_level": {"$ref": "#/$defs/hp"}, "hp_ratio": {"$ref": "#/$defs/probability"}, "radius": {"$ref": "#/$defs/cm"}, "size": {"$ref": "#/$defs/cm"}, "wall_width": {"$ref": "#/$defs/cm"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "width", "duration"], "properties": {"op": {"const": "dash_ice"}, "width": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "ground_relocate"}}},
@@ -754,41 +702,14 @@
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "craft_cost"}, "momentum": {"$ref": "#/$defs/momentum"}, "cooldown": {"$ref": "#/$defs/positive_sec"}, "windup": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "base", "ad_ratio", "ap_ratio", "damage_type", "stun_duration"], "properties": {"op": {"const": "knockback_impact"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "damage_type": {"enum": ["Physical", "Magical"]}, "stun_duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "skill_lifesteal"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "damage_ratio"], "properties": {"op": {"const": "projectile_return"}, "damage_ratio": {"$ref": "#/$defs/multiplier"}, "electrify": {"type": "boolean"}, "wet": {"type": "boolean"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "count", "damage_ratio"], "properties": {"op": {"const": "projectile_pierce"}, "count": {"type": "integer", "minimum": 1, "maximum": 5}, "damage_ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "delay", "damage_ratio", "cooldown_ratio"], "properties": {"op": {"const": "echo_impact"}, "delay": {"$ref": "#/$defs/positive_sec"}, "damage_ratio": {"$ref": "#/$defs/probability"}, "cooldown_ratio": {"$ref": "#/$defs/multiplier"}, "center_ratio": {"$ref": "#/$defs/multiplier"}, "electrify": {"type": "boolean"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "cooldown"], "properties": {"op": {"const": "hit_haste_other"}, "cooldown": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "duration", "ratio"], "properties": {"op": {"const": "setup_mark"}, "duration": {"$ref": "#/$defs/positive_sec"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "cooldown"], "properties": {"op": {"const": "reaction_haste"}, "cooldown": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "radius_ratio"], "properties": {"op": {"const": "zone_tether"}, "radius_ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "distance", "duration", "cost_ratio"], "properties": {"op": {"const": "final_knockback"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}, "cost_ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "range", "damage_ratio"], "properties": {"op": {"const": "empower_reach"}, "range": {"$ref": "#/$defs/cm"}, "damage_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "distance", "duration", "min_distance"], "properties": {"op": {"const": "pull"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}, "min_distance": {"$ref": "#/$defs/cm"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "center": {"type": "boolean"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration", "scope"], "properties": {"op": {"const": "vulnerable"}, "ratio": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}, "scope": {"enum": ["all", "skill", "basic"]}, "own": {"type": "boolean"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration"], "properties": {"op": {"const": "next_basic_amp"}, "ratio": {"$ref": "#/$defs/multiplier"}, "duration": {"$ref": "#/$defs/positive_sec"}, "on_catch": {"type": "boolean"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "momentum"], "properties": {"op": {"const": "momentum_gain"}, "momentum": {"$ref": "#/$defs/momentum"}, "center": {"type": "boolean"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "momentum", "ratio"], "properties": {"op": {"const": "momentum_steal"}, "momentum": {"$ref": "#/$defs/momentum"}, "ratio": {"$ref": "#/$defs/multiplier"}, "delay": {"$ref": "#/$defs/positive_sec"}, "free_cast": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "delay", "count", "interval"], "properties": {"op": {"const": "follow_up"}, "delay": {"$ref": "#/$defs/positive_sec"}, "count": {"type": "integer", "minimum": 1, "maximum": 10}, "interval": {"$ref": "#/$defs/positive_sec"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "damage_type": {"enum": ["Physical", "Magical"]}, "electrify": {"type": "boolean"}, "wet": {"type": "boolean"}, "attack_slow": {"$ref": "#/$defs/probability"}, "attack_slow_duration": {"$ref": "#/$defs/positive_sec"}, "rot_duration": {"$ref": "#/$defs/positive_sec"}, "momentum": {"$ref": "#/$defs/momentum"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "window", "damage_ratio", "control", "control_duration"], "properties": {"op": {"const": "recast"}, "window": {"$ref": "#/$defs/positive_sec"}, "damage_ratio": {"$ref": "#/$defs/multiplier"}, "control": {"enum": ["same", "root", "disarm"]}, "control_duration": {"$ref": "#/$defs/sec"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "same_target_stun": {"$ref": "#/$defs/positive_sec"}, "free_direction": {"type": "boolean"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "distance", "duration"], "properties": {"op": {"const": "dash_back"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}, "as_dash": {"type": "boolean"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration"], "properties": {"op": {"const": "self_buff"}, "duration": {"$ref": "#/$defs/positive_sec"}, "cut": {"$ref": "#/$defs/probability"}, "stats": {"$ref": "#/$defs/stat_bonus"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "stacks", "base", "ap_ratio"], "properties": {"op": {"const": "burn_burst"}, "stacks": {"type": "integer", "minimum": 1, "maximum": 10}, "base": {"$ref": "#/$defs/points"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "count", "interval", "damage_ratio"], "properties": {"op": {"const": "pulse"}, "count": {"type": "integer", "minimum": 1, "maximum": 10}, "interval": {"$ref": "#/$defs/positive_sec"}, "damage_ratio": {"$ref": "#/$defs/probability"}, "momentum": {"$ref": "#/$defs/momentum"}, "shield_base": {"$ref": "#/$defs/points"}, "shield_max_hp_ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "zone_guard"}, "ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "momentum"], "properties": {"op": {"const": "zone_momentum"}, "momentum": {"$ref": "#/$defs/momentum"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration"], "properties": {"op": {"const": "overcharge"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "follow_basic"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "base", "ap_ratio", "radius"], "properties": {"op": {"const": "shield_burst_break"}, "base": {"$ref": "#/$defs/points"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "max_hp_ratio": {"$ref": "#/$defs/probability"}, "radius": {"$ref": "#/$defs/cm"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration"], "properties": {"op": {"const": "basic_rider"}, "duration": {"$ref": "#/$defs/positive_sec"}, "electrify": {"type": "boolean"}, "breach": {"type": "integer", "minimum": 1, "maximum": 5}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "delay", "radius", "reaction_ratio"], "properties": {"op": {"const": "delayed_burst"}, "delay": {"$ref": "#/$defs/positive_sec"}, "radius": {"$ref": "#/$defs/cm"}, "reaction_ratio": {"$ref": "#/$defs/multiplier"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "shield_reflect"}, "ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "shield_end_heal"}, "ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "shield_hit_bonus"}, "ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration"], "properties": {"op": {"const": "brace_stun"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "brace_heal"}, "ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "brace_stack"}, "ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "distance", "duration"], "properties": {"op": {"const": "brace_shove"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration"], "properties": {"op": {"const": "brace_shield"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "momentum"], "properties": {"op": {"const": "combo_momentum"}, "momentum": {"$ref": "#/$defs/momentum"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "cooldown"], "properties": {"op": {"const": "basic_cooldown_cut"}, "cooldown": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "combo_skill_hit"}}},
@@ -837,13 +758,6 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "interval", "ratio"], "properties": {"op": {"const": "recent_cast_amp"}, "interval": {"$ref": "#/$defs/positive_sec"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "base", "ad_ratio", "distance", "duration"], "properties": {"op": {"const": "dash_ram"}, "ratio": {"$ref": "#/$defs/multiplier"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "count", "base", "ap_ratio", "duration"], "properties": {"op": {"const": "tally"}, "count": {"type": "integer", "minimum": 1, "maximum": 100}, "base": {"$ref": "#/$defs/points"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "extra_duration"], "properties": {"op": {"const": "grab_line"}, "extra_duration": {"$ref": "#/$defs/positive_sec"}, "miss_slow": {"$ref": "#/$defs/probability"}, "miss_slow_duration": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "angle", "stun_duration"], "properties": {"op": {"const": "backstab_lunge"}, "angle": {"$ref": "#/$defs/angle"}, "stun_duration": {"$ref": "#/$defs/positive_sec"}, "execute_threshold": {"$ref": "#/$defs/probability"}, "execute_ratio": {"$ref": "#/$defs/probability"}, "crit_shock_radius": {"$ref": "#/$defs/cm"}, "stun_refund": {"$ref": "#/$defs/probability"}, "disarm_duration": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration", "cut", "radius", "base", "ad_ratio", "resist_ratio", "disarm_duration", "combo_charges", "stats", "buff_duration", "miss_refund"], "properties": {"op": {"const": "parry_stance"}, "duration": {"$ref": "#/$defs/positive_sec"}, "cut": {"$ref": "#/$defs/probability"}, "radius": {"$ref": "#/$defs/cm"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "resist_ratio": {"$ref": "#/$defs/multiplier"}, "disarm_duration": {"$ref": "#/$defs/positive_sec"}, "combo_charges": {"type": "integer", "minimum": 1, "maximum": 5}, "stats": {"$ref": "#/$defs/stat_bonus"}, "buff_duration": {"$ref": "#/$defs/positive_sec"}, "miss_refund": {"$ref": "#/$defs/probability"}, "step_momentum": {"$ref": "#/$defs/momentum"}, "reflect_ratio": {"$ref": "#/$defs/probability"}, "shield_max_hp_ratio": {"$ref": "#/$defs/probability"}, "melee_stun": {"$ref": "#/$defs/positive_sec"}, "heal_missing_ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "shield_per_hit_ratio"], "properties": {"op": {"const": "warcry_ring"}, "shield_per_hit_ratio": {"$ref": "#/$defs/probability"}, "hp_radius_step": {"$ref": "#/$defs/hp"}, "pulse_breach": {"type": "integer", "minimum": 1, "maximum": 5}, "pulse_shield_ratio": {"$ref": "#/$defs/probability"}, "wall_vulnerable": {"$ref": "#/$defs/probability"}, "wall_vulnerable_duration": {"$ref": "#/$defs/positive_sec"}, "detonate_shield_ratio": {"$ref": "#/$defs/multiplier"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration", "radius", "refund_ratio", "stats", "buff_duration"], "properties": {"op": {"const": "slipper_pickup"}, "duration": {"$ref": "#/$defs/positive_sec"}, "radius": {"$ref": "#/$defs/cm"}, "refund_ratio": {"$ref": "#/$defs/probability"}, "stats": {"$ref": "#/$defs/stat_bonus"}, "buff_duration": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration", "stats", "distance", "radius", "speed", "base", "adaptive_ratio"], "properties": {"op": {"const": "frenzy_waves"}, "duration": {"$ref": "#/$defs/positive_sec"}, "stats": {"$ref": "#/$defs/stat_bonus"}, "distance": {"$ref": "#/$defs/cm"}, "radius": {"$ref": "#/$defs/cm"}, "speed": {"$ref": "#/$defs/speed"}, "base": {"$ref": "#/$defs/points"}, "adaptive_ratio": {"$ref": "#/$defs/multiplier"}, "breach": {"type": "integer", "minimum": 1, "maximum": 5}, "lifesteal": {"$ref": "#/$defs/probability"}, "third_multiplier": {"$ref": "#/$defs/multiplier"}, "extend_on_kill": {"$ref": "#/$defs/positive_sec"}, "kill_momentum": {"$ref": "#/$defs/momentum"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration", "length", "width", "distance", "ally_amp", "vulnerable_ratio", "vulnerable_duration"], "properties": {"op": {"const": "cordon_line"}, "duration": {"$ref": "#/$defs/positive_sec"}, "length": {"$ref": "#/$defs/cm"}, "width": {"$ref": "#/$defs/cm"}, "distance": {"$ref": "#/$defs/cm"}, "ally_amp": {"$ref": "#/$defs/probability"}, "vulnerable_ratio": {"$ref": "#/$defs/probability"}, "vulnerable_duration": {"$ref": "#/$defs/positive_sec"}, "second_stun": {"$ref": "#/$defs/positive_sec"}, "crossing_haste": {"$ref": "#/$defs/positive_sec"}, "crossing_speed_ratio": {"$ref": "#/$defs/multiplier"}, "crossing_pierce": {"type": "integer", "minimum": 1, "maximum": 5}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ap_step", "attack_speed_ratio", "haste_step", "base"], "properties": {"op": {"const": "brain_speed"}, "ap_step": {"$ref": "#/$defs/points"}, "attack_speed_ratio": {"$ref": "#/$defs/probability"}, "haste_step": {"type": "integer", "minimum": 1, "maximum": 1000}, "base": {"$ref": "#/$defs/points"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "charges", "ap_ratio", "radius", "duration"], "properties": {"op": {"const": "spellblade_echo"}, "charges": {"type": "integer", "minimum": 1, "maximum": 10}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "radius": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "cap", "convert_ratio"], "properties": {"op": {"const": "heavy_mallet"}, "cap": {"$ref": "#/$defs/attack_rate"}, "convert_ratio": {"$ref": "#/$defs/probability"}}},
@@ -877,55 +791,13 @@
     },
     "ability": {
       "type": "object", "additionalProperties": false,
-      "required": ["id", "opening", "target", "windup", "cooldown_family", "element", "hit_type", "momentum_cost", "cooldown", "effects"],
+      "required": ["id", "target", "windup", "cooldown_family", "element", "hit_type", "momentum_cost", "cooldown", "effects"],
       "properties": {
-        "id": {"$ref": "#/$defs/id"}, "opening": {"type": "boolean"}, "crafted": {"const": true},
+        "id": {"$ref": "#/$defs/id"},
         "target": {"$ref": "#/$defs/target"}, "windup": {"$ref": "#/$defs/sec"}, "cooldown_family": {"$ref": "#/$defs/id"},
         "element": {"enum": ["none", "fire", "water", "shock", "chill", "rot"]},
         "hit_type": {"enum": ["targeted", "projectile", "area", "dash", "self"]},
         "momentum_cost": {"$ref": "#/$defs/momentum"}, "cooldown": {"$ref": "#/$defs/positive_sec"},
-        "effects": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/effect"}},
-        "ranks": {
-          "type": "object", "additionalProperties": false, "required": ["2A", "3A1", "3A2", "2B", "3B1", "3B2"],
-          "properties": {"2A": {"$ref": "#/$defs/rank_step"}, "3A1": {"$ref": "#/$defs/rank_step"}, "3A2": {"$ref": "#/$defs/rank_step"},
-            "2B": {"$ref": "#/$defs/rank_step"}, "3B1": {"$ref": "#/$defs/rank_step"}, "3B2": {"$ref": "#/$defs/rank_step"}}
-        }
-      }
-    },
-    "rank_step": {
-      "type": "object", "additionalProperties": false, "required": ["name", "text", "patches"],
-      "properties": {
-        "name": {"type": "string", "minLength": 1, "maxLength": 32}, "text": {"type": "string", "minLength": 1, "maxLength": 200},
-        "patches": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/patch"}}
-      }
-    },
-    "patch_value": {
-      "oneOf": [
-        {"type": "boolean"}, {"type": "integer"}, {"type": "string", "minLength": 1, "maxLength": 32},
-        {"type": "object", "additionalProperties": false, "required": ["unit", "value"], "properties": {"unit": {"type": "string", "minLength": 1, "maxLength": 16}, "value": {"type": "number"}}}
-      ]
-    },
-    "patch": {
-      "oneOf": [
-        {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "target"}, "mode": {"enum": ["Self", "Unit", "DirectionProjectile", "DirectionDash", "GroundPoint", "DirectionCone", "DirectionLine"]}, "range": {"$ref": "#/$defs/cm"}, "projectile_radius": {"$ref": "#/$defs/cm"}, "half_width": {"$ref": "#/$defs/cm"}, "angle": {"$ref": "#/$defs/angle"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "effect", "field", "value"], "properties": {"op": {"const": "set"}, "effect": {"$ref": "#/$defs/id"}, "field": {"$ref": "#/$defs/id"}, "value": {"$ref": "#/$defs/patch_value"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "effect", "fields", "ratio"], "properties": {"op": {"const": "scale"}, "effect": {"$ref": "#/$defs/id"}, "fields": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/id"}}, "ratio": {"type": "number", "exclusiveMinimum": 0, "maximum": 10}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "effect"], "properties": {"op": {"const": "add"}, "effect": {"$ref": "#/$defs/effect"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "effect"], "properties": {"op": {"const": "remove"}, "effect": {"$ref": "#/$defs/id"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "add"], "properties": {"op": {"const": "cooldown"}, "add": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "value"], "properties": {"op": {"const": "windup"}, "value": {"$ref": "#/$defs/positive_sec"}, "interrupt_cooldown": {"$ref": "#/$defs/probability"}}}
-      ]
-    },
-    "branch": {
-      "type": "object", "additionalProperties": false,
-      "required": ["path", "target", "windup", "element", "hit_type", "momentum_cost", "cooldown", "effects"],
-      "properties": {
-        "path": {"enum": ["A", "B", "A1", "A2", "B1", "B2"]},
-        "target": {"$ref": "#/$defs/target"}, "windup": {"$ref": "#/$defs/sec"},
-        "element": {"enum": ["none", "fire", "water", "shock", "chill", "rot"]},
-        "hit_type": {"enum": ["targeted", "projectile", "area", "dash", "self"]},
-        "momentum_cost": {"$ref": "#/$defs/momentum"}, "cooldown": {"$ref": "#/$defs/positive_sec"},
-        "interrupt_cooldown": {"$ref": "#/$defs/probability"},
         "effects": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/effect"}}
       }
     },

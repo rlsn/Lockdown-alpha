@@ -1,7 +1,7 @@
 """Strict Demo author projection and file-byte identity; never supplies gameplay defaults."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Context, Decimal, DecimalException, Inexact, localcontext
+from decimal import Decimal, DecimalException
 from fractions import Fraction
 import hashlib
 from copy import deepcopy
@@ -48,44 +48,19 @@ NATIVE_ENUMS = {
 }
 # Inclusive native numbers that are never reused (#198 retires the passives, cower, attribute cards, their statuses and
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
-# projectile zone).
-RETIRED_RANGES = {"abilities": [[0, 91], [101, 101], [104, 113], [116, 116], [118, 125], [130, 130]], "stats": [[0, 26]], "cards": [[0, 199], [214, 218], [237, 242], [247, 247], [252, 252], [255, 255], [266, 266], [296, 296]],
+# projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
+RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [214, 218], [237, 242], [247, 247], [252, 252], [255, 255], [266, 266], [296, 296]],
                   "final_mods": [[2, 2], [5, 5], [11, 11], [15, 15], [21, 24]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
-                  "effect_ops": [[5, 6], [9, 11], [15, 17], [19, 19], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 68], [72, 76], [83, 89], [96, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 151], [154, 154], [159, 159], [161, 161], [165, 169], [195, 195], [235, 235], [252, 252], [254, 254], [269, 269]]}
+                  "effect_ops": [[3, 6], [8, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [92, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 155], [159, 163], [165, 171], [174, 175], [177, 183], [185, 195], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
 CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
-# The operations only a skill branch adds to an active (issue #287 spec §5.1); rank 1 never carries them.
-BRANCH_OPS = frozenset(("vulnerable", "next_basic_amp", "momentum_gain", "momentum_steal", "follow_up", "recast", "dash_back",
-                        "self_buff", "burn_burst", "pulse", "zone_guard", "zone_momentum", "overcharge", "follow_basic",
-                        "shield_burst_break", "basic_rider", "delayed_burst", "shield_reflect", "shield_end_heal",
-                        "shield_hit_bonus", "brace_stun", "brace_heal", "brace_stack", "brace_shove", "brace_shield"))
-# Workshop mod operations a skill branch may also give an active: the branch's own terms reuse the mod's handler.
-BRANCH_MOD_OPS = frozenset(("pull", "projectile_return", "projectile_pierce", "echo_impact", "zone_tether", "final_knockback",
-                            "empower_reach"))
-# The rank-step order of an ability's ranks and the steps each branch path applies over the level-1 definition.
-RANK_STEPS = ("2A", "3A1", "3A2", "2B", "3B1", "3B2")
-BRANCH_PATHS = {"A": ("2A",), "B": ("2B",), "A1": ("2A", "3A1"), "A2": ("2A", "3A2"), "B1": ("2B", "3B1"), "B2": ("2B", "3B2")}
-STEP_PATH = {"2A": "A", "2B": "B", "3A1": "A1", "3A2": "A2", "3B1": "B1", "3B2": "B2"}
-# Every operation the importer accepts: the actives' own operations, the skill branch operations and the card operations.
-EFFECT_OPS = frozenset(("damage", "shield", "dispel_root", "root", "dash",
-                       "slow", "timed_stat_bonus", "self_area",
-                       "taunt", "disarm", "stun", "empower_basic", "dispel_slow",
-                       "knockback", "zone", "zone_slow", "zone_damage",
-                       "silence", "breach", "burn", "zone_burn", "channel_cone", "ground_impact", "attack_slow",
-                       "contact_trap", "dash_contact",
-                       # #198 session A: elements (wet/electrify), S10 bounce, S16 brace, S20 zone terms, S21 anti-heal.
-                       "wet", "electrify", "chain_bounce", "brace", "zone_wet", "zone_haste",
-                       # Issue #287 P4: chill and rot, the ground states a skill leaves and N2's fan.
-                       "chill", "rot", "ground_state", "fan", "bag",
-                       # Issue #345 orthogonal skill & rework mechanics.
-                       "grab_line", "backstab_lunge", "parry_stance", "warcry_ring", "slipper_pickup", "frenzy_waves", "cordon_line",
-                       "projectile_return", "projectile_pierce", "echo_impact", "zone_tether", "final_knockback",
-                       "empower_reach", "pull",
-                       # Modular skill crafting: a build card's heal of its caster at release.
-                       "heal",
-                       # Skill branch operations (issue #287 spec §5.1).
-                       *BRANCH_OPS))
+# Every operation the importer accepts: the crafted deliveries' own operations, the build cards' payloads in their active
+# form and the card operations.
+EFFECT_OPS = frozenset(("damage", "shield", "dispel_slow", "slow", "self_area", "stun", "empower_basic", "knockback", "zone",
+                       "zone_slow", "zone_damage", "breach", "burn", "zone_burn", "ground_impact", "contact_trap", "wet",
+                       "electrify", "zone_wet", "chill", "rot", "bag", "pull", "momentum_gain", "momentum_steal", "dash_back",
+                       "shield_burst_break", "heal"))
 # Card operations (issue #287 spec §7); burn, breach and empower_basic also have an active form.
 CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_element", "idle_ready_amp", "cooldown_cost",
                            "knockback_impact", "skill_lifesteal", "hit_haste_other", "setup_mark", "reaction_haste",
@@ -106,8 +81,6 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "iron_hedgehog", "reactive_plating", "desperado", "fuel_the_fire", "rogue_works", "martial_scholar",
                            # Modular skill crafting: a build card's flat release costs.
                            "craft_cost"))
-# burn, breach and empower_basic also have an active form; shield_burst_break is S13 A1's branch and Y06's card.
-CARD_OPS = CARD_ONLY_OPS | {"burn", "breach", "empower_basic", "shield_burst_break"}
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # The operations a card of each form may carry: skill cards change or answer their host skill, dash cards the D dash,
 # body cards the holder and its basic attack; an element medal names the element of a skill's or the body's element slot.
@@ -152,23 +125,19 @@ CARD_VOCAB = ("basic_hit", "combo3", "skill_hit", "skill_cast", "reaction", "ele
 # Content element names (electric is the shock element); Y25's aura may name any.
 ELEMENTS = ("fire", "water", "electric", "chill", "rot")
 AURA_ELEMENTS = ("fire", "water", "electric", "chill", "rot")
-GROUND_KINDS = ("puddle", "ice", "fire", "miasma", "field")
-# Effects delivered to each hit target; on Self/DirectionDash they need self_area to name their targets.
-HOSTILE_OPS = frozenset(("damage", "root", "slow"))
+# Effects delivered to each hit target; on Self they need self_area to name their targets.
+HOSTILE_OPS = frozenset(("damage", "slow"))
 # Elements an active attaches to the bodies it hits (#198 CONTENT_AND_BALANCE §4.4).
 ELEMENT_OPS = frozenset(("wet", "electrify", "chill", "rot"))
 # Effects a self area delivers to the bodies it names.
-AREA_HIT_OPS = frozenset((*HOSTILE_OPS, "stun", "knockback", "silence", "breach", "burn", *ELEMENT_OPS))
-# The payloads that give a zone a reason to exist; zone_haste only buffs its owner while inside one.
+AREA_HIT_OPS = frozenset((*HOSTILE_OPS, "stun", "knockback", "breach", "burn", *ELEMENT_OPS))
+# The payloads that give a zone a reason to exist.
 ZONE_PAYLOAD_OPS = frozenset(("zone_slow", "zone_damage", "zone_burn", "zone_wet"))
 # Temporary and conditional bonuses never change resource maxima, so no current-resource conversion is needed.
 # Every bonus stat name; a card placeholder may read one stat of its effect.
 STAT_FIELDS = frozenset(("ADFlat", "APFlat", "MaxHPFlat", "ArmorFlat", "MagicResistFlat", "CooldownHasteFlat",
                          "AttackRangeCmFlat", "AttackSpeedBonusRatio", "MoveSpeedBonusRatio", "CritChanceBonusRatio",
                          "ADBonusRatio", "HPRegenFlat", "APBonusRatio", "MomentumRegenFlat"))
-TEMPORARY_STATS = frozenset(("ADFlat", "APFlat", "ArmorFlat", "MagicResistFlat", "CooldownHasteFlat",
-                             "AttackRangeCmFlat", "AttackSpeedBonusRatio", "MoveSpeedBonusRatio",
-                             "CritChanceBonusRatio", "ADBonusRatio", "APBonusRatio"))
 # #198 outer flow: three timed field segments precede the final field (FLDTimelineParameters::TimedSegments). Map build
 # reward targets (airdrops, Boss, camp markers) live only inside them.
 TIMED_FIELD_SEGMENTS = 3
@@ -592,10 +561,6 @@ _NEW_OP_MAGNITUDES = {
 _PAIRED_FIELDS = {
     "lifesteal": (("hp_below", "low_hp_multiplier"),),
     "triggered_shield": (("burst_ratio", "burst_radius"),),
-    "channel_cone": (("slow", "slow_duration"),),
-    "grab_line": (("miss_slow", "miss_slow_duration"),),
-    "backstab_lunge": (("execute_threshold", "execute_ratio"),),
-    "warcry_ring": (("wall_vulnerable", "wall_vulnerable_duration"),),
 }
 
 
@@ -612,9 +577,6 @@ def _validate_new_effect(effect, path):
     if effect["op"] == "zone":
         require(effect["delay"]["ms"] + effect["interval"]["ms"] * (effect["count"] - 1) <= effect["duration"]["ms"],
                 "InvalidTiming", path, "zone pulses must fall inside its duration")
-    if effect["op"] == "attack_slow":
-        require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", path,
-                "reduction ratio must be strictly between zero and one")
     if effect["op"] in ("ground_impact", "contact_trap"):
         inner = "inner_radius" if effect["op"] == "ground_impact" else "trigger_radius"
         require(0 < quantity(effect[inner]) <= quantity(effect["radius"]), "InvalidGeometry", path,
@@ -622,83 +584,21 @@ def _validate_new_effect(effect, path):
     if effect["op"] == "ground_impact":
         require(0 < quantity(effect["outer_ratio"]) < 1, "NumericDomain", path,
                 "outer damage must be a positive fraction of central damage")
-    if effect["op"] == "channel_cone":
-        checked_mul(effect["interval"]["ms"], effect["count"] - 1, path)
-    if "slow" in effect and effect["op"] == "channel_cone":
-        require(0 < quantity(effect["slow"]) < 1, "NumericDomain", path, "slow must be a positive fraction")
-    # #198 session A (CONTENT_AND_BALANCE §4.2).
-    if effect["op"] in ("chain_bounce", "brace", "zone_haste"):
-        require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", path,
-                f"{effect['op']} ratio must be strictly between zero and one")
-    if effect["op"] in ("chain_bounce", "brace"):
-        require(quantity(effect["radius"]) > 0, "InvalidGeometry", path, f"{effect['op']} radius must be positive")
-    if effect["op"] == "brace":
-        require(quantity(effect["limit"]) > 0 and quantity(effect["record_ratio"]) > 0, "IneffectiveEffect", path,
-                "a brace records a positive amount and releases a positive share of it")
     # Issue #287 P4 (CONTENT_AND_BALANCE §4.4).
     if effect["op"] == "rot" and "ratio" in effect:
         require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", path, "a rot cut is strictly between zero and one")
-    if effect["op"] == "ground_state":
-        require(effect["kind"] in GROUND_KINDS, "InvalidReference", path, "unknown ground state")
-        if "attack_slow" in effect:
-            require(0 < quantity(effect["attack_slow"]) < 1, "NumericDomain", path, "an attack slow keeps something")
     if effect["op"] == "bag":
         require(quantity(effect["hp_base"]) > 0 and quantity(effect["radius"]) > 0 and quantity(effect["size"]) > 0,
                 "InvalidGeometry", path, "a bag has life, a body and a blast")
-    if effect["op"] == "fan":
-        require(effect["interval"]["ms"] <= effect["duration"]["ms"], "InvalidTiming", path, "a fan blows inside its life")
-        require(quantity(effect["length"]) > 0 and quantity(effect["width"]) > 0 and quantity(effect["distance"]) > 0,
-                "InvalidGeometry", path, "a fan blows a positive rectangle a positive distance")
-    if effect["op"] == "grab_line" and "miss_slow" in effect:
-        require(0 < quantity(effect["miss_slow"]) < 1, "NumericDomain", path, "miss slow must keep some move speed")
-    if effect["op"] == "backstab_lunge":
-        require(0 < quantity(effect["angle"]) <= 180, "InvalidGeometry", path, "backstab arc must lie in (0, 180]")
-        if "execute_threshold" in effect:
-            require(0 < quantity(effect["execute_threshold"]) < 1 and 0 < quantity(effect["execute_ratio"]) <= 1,
-                    "NumericDomain", path, "execute threshold and ratio must be positive fractions")
-        if "stun_refund" in effect:
-            require(0 < quantity(effect["stun_refund"]) < 1, "NumericDomain", path, "stun refund stays below 100%")
-    if effect["op"] == "parry_stance":
-        require(0 < quantity(effect["cut"]) < 1 and quantity(effect["radius"]) > 0
-                and 0 < quantity(effect["miss_refund"]) < 1, "NumericDomain", path,
-                "parry stance needs a fractional cut, positive counter radius and fractional miss refund")
-        require(set(effect["stats"]) <= TEMPORARY_STATS, "UnknownField", path, "parry stats must be temporary")
-        _positive_stats(effect["stats"], path)
-    if effect["op"] == "warcry_ring":
-        require(0 < quantity(effect["shield_per_hit_ratio"]) <= 1, "NumericDomain", path,
-                "warcry shield bonus per hit must be positive")
-    if effect["op"] == "slipper_pickup":
-        require(quantity(effect["radius"]) > 0 and 0 < quantity(effect["refund_ratio"]) < 1,
-                "NumericDomain", path, "slipper pickup needs positive radius and fractional cooldown refund")
-        require(set(effect["stats"]) <= TEMPORARY_STATS, "UnknownField", path, "slipper stats must be temporary")
-        _positive_stats(effect["stats"], path)
-    if effect["op"] == "frenzy_waves":
-        require(quantity(effect["distance"]) > 0 and quantity(effect["radius"]) > 0
-                and any(quantity(effect[k]) > 0 for k in ("base", "adaptive_ratio")),
-                "InvalidGeometry", path, "frenzy waves need positive reach, width and wave damage")
-        require(set(effect["stats"]) <= TEMPORARY_STATS, "UnknownField", path, "frenzy stats must be temporary")
-        _positive_stats(effect["stats"], path)
-    if effect["op"] == "cordon_line":
-        require(quantity(effect["length"]) > 0 and quantity(effect["width"]) > 0 and quantity(effect["distance"]) > 0
-                and 0 < quantity(effect["ally_amp"]) <= 1 and 0 < quantity(effect["vulnerable_ratio"]) < 1,
-                "InvalidGeometry", path, "cordon line needs positive geometry, bounce and projectile bonus")
+
 
 
 def _validate_active_effect(effect, path):
-    """The per-effect terms of an operation in its active form (an active, a branch or a build card's payload)."""
+    """The per-effect terms of an operation in its active form (a crafted delivery or a build card's payload)."""
     _validate_new_effect(effect, path)
-    if effect["op"] == "empower_basic":
-        require(any(quantity(effect[key]) > 0 for key in ("base", "ad_ratio", "ap_ratio")),
-                "IneffectiveEffect", path, "an empowered attack adds neither damage nor scaling")
-        if "stats" in effect:
-            require(set(effect["stats"]) <= TEMPORARY_STATS, "UnknownField", path,
-                    "timed bonuses cannot change resource maxima")
-            _positive_stats(effect["stats"], path)
     if effect["op"] in ("breach", "burn"):
         require("stacks" in effect and "basic_stacks" not in effect, "ObjectShape", path,
                 "an active applies its stacks to the bodies it hits")
-    if effect["op"] == "dash":
-        require(quantity(effect["distance"]) > 0, "NumericDomain", path, "geometry must be positive")
     if effect["op"] in ("damage", "shield"):
         quantities = [effect["base"], effect["ap_ratio"]] + ([effect["max_hp_ratio"]] if "max_hp_ratio" in effect else [])
         if "ad_ratio" in effect:
@@ -715,111 +615,32 @@ def _validate_active_effect(effect, path):
         require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", path, "slow must keep some move speed")
     if effect["op"] == "self_area":
         require(quantity(effect["radius"]) > 0, "NumericDomain", path, "area radius must be positive")
-    if effect["op"] == "timed_stat_bonus":
-        require(set(effect["stats"]) <= TEMPORARY_STATS, "UnknownField", path,
-                "timed bonuses cannot change resource maxima")
-        _positive_stats(effect["stats"], path)
-    if effect["op"] == "taunt":
-        require(quantity(effect["radius"]) > 0, "NumericDomain", path, "taunt radius must be positive")
 
 
-def _validate_action(target, effects, path, crafted=False):
-    """crafted: a crafted delivery, whose build cards may carry its whole payload (its own damage is optional)."""
+
+def _validate_action(target, effects, path):
+    """A crafted delivery's own action: its build cards may carry its whole payload, so its own damage is optional."""
     mode = target["mode"]
     allowed = {
-        "Self": frozenset(("shield", "dispel_root", "dispel_slow", "timed_stat_bonus", "self_area", "taunt", "stun",
-                           "knockback", *HOSTILE_OPS, "silence", "breach", "burn", "empower_basic", *ELEMENT_OPS,
-                           "brace", "vulnerable", "momentum_gain", "pulse", "burn_burst", "self_buff", "basic_rider",
-                           "shield_reflect", "shield_end_heal", "shield_hit_bonus", "brace_stun", "brace_heal", "brace_stack",
-                           "brace_shove", "brace_shield", "pull", "parry_stance", "warcry_ring", "frenzy_waves")),
-        "Unit": frozenset(("damage", "root", "slow", "disarm", "stun", "silence", "breach", "burn", "knockback",
-                           *ELEMENT_OPS, "chain_bounce", "vulnerable", "next_basic_amp", "momentum_gain",
-                           "momentum_steal", "follow_up", "recast", "dash_back", "self_buff", "pull", "overcharge")),
-        "DirectionProjectile": frozenset(("damage", "slow", "silence", "breach", "burn", "attack_slow", *ELEMENT_OPS,
-                                          "knockback", "pull", "projectile_return", "projectile_pierce",
-                                          "next_basic_amp", "ground_state", "follow_up", "momentum_gain", "slipper_pickup")),
-        "DirectionLine": frozenset(("damage", "knockback", "root", "slow", "disarm", "breach", "burn", *ELEMENT_OPS,
-                                    "pull", "vulnerable", "momentum_gain", "momentum_steal", "recast", "follow_up",
-                                    "basic_rider", "next_basic_amp", "self_buff", "grab_line")),
-        "DirectionDash": frozenset(("dash", "self_area", "empower_basic", "zone", "zone_damage",
-                                    *HOSTILE_OPS, "knockback", "stun", "disarm", "attack_slow", "breach", "burn", "dash_contact", "shield", *ELEMENT_OPS,
-                                    "vulnerable", "follow_basic", "recast", "momentum_gain", "delayed_burst", "basic_rider",
-                                    "shield_burst_break", "empower_reach", "final_knockback", "dash_back", "self_buff",
-                                    "backstab_lunge")),
-        "GroundPoint": frozenset(("zone", "zone_slow", "zone_damage", "zone_burn", "zone_wet", "zone_haste",
-                                  "ground_impact", "contact_trap", "damage", "root", "slow", "burn", "knockback", *ELEMENT_OPS,
-                                  "zone_tether", "zone_guard", "zone_momentum", "echo_impact", "momentum_gain", "fan",
-                                  "bag", "ground_state", "cordon_line", "vulnerable")),
-        "DirectionCone": frozenset(("channel_cone", "damage", "knockback", "momentum_gain", "final_knockback", "silence", *ELEMENT_OPS,
-                                    "ground_state")),
+        "Self": frozenset(("self_area", *AREA_HIT_OPS)),
+        "Unit": frozenset(("damage",)),
+        "DirectionProjectile": frozenset(("damage",)),
+        "GroundPoint": frozenset(("ground_impact", "damage")),
     }[mode]
     ops = _effect_set(effects, path)
     require(not ops & CARD_ONLY_OPS, "CardOnlyEffect", path,
             f"an active cannot carry card operations {sorted(ops & CARD_ONLY_OPS)}")
-    require(not any("trigger" in effect for effect in effects if effect["op"] == "empower_basic"), "ObjectShape", path,
-            "an active's empowered basic is armed by its release, not by a trigger")
     require(ops <= allowed, "TargetEffectMismatch", path, "effect cannot consume this target form")
-    if mode in ("Self", "DirectionDash") and "dash_contact" not in ops:
+    if mode == "Self":
         require(("self_area" in ops) == bool(ops & AREA_HIT_OPS), "TargetEffectMismatch", path,
-                "hit effects of a self or dash action need exactly one self_area to name their targets")
-    if mode == "DirectionProjectile" and not crafted:
-        require("damage" in ops, "TargetEffectMismatch", path, "a projectile carries damage")
-    require("ground_state" not in ops or mode in ("DirectionProjectile", "DirectionCone") or "bag" in ops, "TargetEffectMismatch",
-            path, "a skill leaves its ground state where its projectile lands, over its cone or where its bag blows")
-    require(mode != "DirectionDash" or not ops & ELEMENT_OPS or "dash_contact" in ops, "TargetEffectMismatch", path,
-            "a dash attaches its element to the bodies it actually touches")
-    require("brace" not in ops or ops <= {"brace", "brace_stun", "brace_heal", "brace_stack", "brace_shove", "brace_shield"},
-            "TargetEffectMismatch", path, "a brace is the whole action: it delivers nothing else")
-    require(not ops & {"brace_stun", "brace_heal", "brace_stack", "brace_shove", "brace_shield"} or "brace" in ops,
-            "MissingHandler", path, "brace terms need their brace")
-    require(not ops & {"shield_reflect", "shield_end_heal", "shield_hit_bonus", "shield_burst_break"} or "shield" in ops,
-            "MissingHandler", path, "shield terms need their shield")
-    require("shield_hit_bonus" not in ops or "self_area" in ops, "MissingHandler", path, "a shield hit bonus needs a self area")
-    require(not ops & {"zone_tether", "zone_guard", "zone_momentum"} or "zone" in ops, "MissingHandler", path,
-            "zone terms need their zone")
-    require("echo_impact" not in ops or "ground_impact" in ops, "MissingHandler", path, "an echo repeats a ground impact")
-    require("pull" not in ops or bool(ops & {"knockback", "taunt", "grab_line"}), "MissingHandler", path,
-            "a pull turns a knockback, a grab or a taunt toward the caster")
-    require(not ops & {"projectile_return", "projectile_pierce"} or mode == "DirectionProjectile", "MissingHandler", path,
-            "return and pierce change a projectile")
-    require(not ops & {"empower_reach", "final_knockback"} or bool(ops & {"empower_basic", "channel_cone"}), "MissingHandler",
-            path, "reach and final knockback change empowered basics or the last wave")
-    require("pulse" not in ops or "self_area" in ops, "MissingHandler", path, "a pulse repeats the self area")
-    require("warcry_ring" not in ops or {"self_area", "shield"} <= ops, "MissingHandler", path,
-            "a warcry ring needs its self area and shield")
-    require("grab_line" not in ops or (mode == "DirectionLine" and "damage" in ops), "MissingHandler", path,
-            "a grab line is a damaging direction line")
-    require("backstab_lunge" not in ops or {"dash", "dash_contact", "damage"} <= ops, "MissingHandler", path,
-            "a backstab lunge needs its dash, contact and damage")
-    require("slipper_pickup" not in ops or mode == "DirectionProjectile", "MissingHandler", path,
-            "a slipper pickup rides a projectile")
-    require("cordon_line" not in ops or "damage" in ops, "MissingHandler", path,
-            "a cordon line carries damage")
-    require("burn_burst" not in ops or "burn" in ops, "MissingHandler", path, "a burn burst reads the burn it adds")
-    require("recast" not in ops or "damage" in ops, "MissingHandler", path, "a recast repeats a damaging release")
-    require("follow_basic" not in ops or "dash_contact" in ops, "MissingHandler", path, "a follow-up basic needs a contact")
-    require("chain_bounce" not in ops or "damage" in ops, "MissingHandler", path, "a chain bounce carries damage")
-    require(mode != "GroundPoint" or len(ops & {"zone", "ground_impact", "contact_trap", "fan", "bag", "cordon_line"}) == 1,
-            "MissingHandler", path, "a ground point needs exactly one delivery handler")
-    require(mode != "DirectionCone" or {"channel_cone", "damage"} <= ops,
-            "MissingHandler", path, "a cone needs its channel and damage")
-    require("dash_contact" not in ops or ("damage" in ops and "self_area" not in ops),
-            "TargetEffectMismatch", path, "contact damage must use the actual dash, not a release area")
-    require(crafted or not ops.intersection({"ground_impact", "contact_trap"}) or "damage" in ops,
-            "MissingHandler", path, "a delayed impact or trap needs damage")
-    require(mode != "DirectionDash" or "dash" in ops, "MissingHandler", path, "a direction dash needs its dash")
-    require(not (ops & (ZONE_PAYLOAD_OPS | {"zone_haste"})) or "zone" in ops,
-            "MissingHandler", path, "zone payloads need their zone")
-    require("zone" not in ops or bool(ops & ZONE_PAYLOAD_OPS),
-            "IneffectiveEffect", path, "a zone needs a payload")
+                "hit effects of a self action need exactly one self_area to name their targets")
+    require(mode != "GroundPoint" or "ground_impact" in ops, "MissingHandler", path, "a ground point needs its impact")
     for effect in effects:
         _validate_active_effect(effect, path)
-    if mode in ("Unit", "DirectionProjectile", "GroundPoint", "DirectionCone", "DirectionLine"):
+    if mode in ("Unit", "DirectionProjectile", "GroundPoint"):
         require(quantity(target["range"]) > 0, "NumericDomain", path, "cast range must be positive")
     if mode == "DirectionProjectile":
         require(quantity(target["projectile_radius"]) > 0, "NumericDomain", path, "projectile radius must be positive")
-    if mode == "DirectionLine":
-        require(quantity(target["half_width"]) > 0, "NumericDomain", path, "line half width must be positive")
 
 
 # Effect fields that make a card operation do something (the native importer refuses the same shapes).
@@ -888,7 +709,7 @@ def _validate_build_card(row, ops, zone_interval):
 
 
 # Spec §7 P5: skill cards that only fit some hosts name them (K07, K10 by delivery; K05, K11 a host that controls).
-CONTROL_OPS = frozenset(("root", "stun", "silence", "disarm", "taunt"))
+CONTROL_OPS = frozenset(("stun",))
 
 
 def _validate_cards(data):
@@ -996,74 +817,28 @@ def ability_vocab(ability):
     """Spec §6.3: a skill's vocabulary follows from its element, delivery, control, displacement and shield."""
     ops = {effect["op"] for effect in ability["effects"]}
     vocab = set()
-    if ability["element"] != "none" or ops & {"wet", "electrify", "chill", "rot", "burn", "zone_burn", "zone_wet"}:
+    if ability["element"] != "none" or ops & ELEMENT_OPS:
         vocab.add("element")
-    if ops & {"ground_state", "fan", "cordon_line"}:
+    if ops & {"ground_impact"}:
         vocab.add("ground")
-    if ability["target"]["mode"] == "DirectionDash":
-        vocab.update(("dash", "dash_contact") if "dash_contact" in ops else ("dash",))
-    if ops & {"zone", "contact_trap", "ground_impact", "bag", "cordon_line"}:
-        vocab.add("ground")
-    if ops & {"root", "stun", "silence", "disarm", "taunt"} or "backstab_lunge" in ops or "parry_stance" in ops:
+    if ops & CONTROL_OPS:
         vocab.add("control")
-    if ops & {"knockback", "pull", "cordon_line"}:
+    if ops & {"knockback"}:
         vocab.add("knockback")
-    if ops & {"shield", "brace", "parry_stance"}:
-        vocab.add("shield")
-    if ops & {"empower_basic", "backstab_lunge", "slipper_pickup", "frenzy_waves", "parry_stance"}:
-        vocab.add("basic_hit")
-    if ops & {"frenzy_waves", "parry_stance", "slipper_pickup"}:
-        vocab.add("attack_speed")
-    if ops & {"parry_stance"}:
-        vocab.update(("combo3", "damaged", "armor"))
-    if ops & {"warcry_ring"}:
-        vocab.update(("max_hp", "armor"))
-    if ops & {"backstab_lunge"}:
-        vocab.add("crit")
-    if ability["hit_type"] in ("projectile", "area") or "frenzy_waves" in ops:
+    if ability["hit_type"] in ("projectile", "area"):
         vocab.add("area")
-    if ability["hit_type"] in ("targeted", "projectile") or "cordon_line" in ops:
+    if ability["hit_type"] in ("targeted", "projectile"):
         vocab.add("range")
     return [key for key in CARD_VOCAB if key in vocab]
 
 
-ACTIVE_CONTRACTS = {
-    "active_elbow": ("Unit", {"damage", "knockback"}),
-    "active_pants_down": ("DirectionLine", {"damage", "root", "breach", "grab_line"}),
-    "active_crotch_grab": ("DirectionDash", {"dash", "dash_contact", "damage", "slow", "attack_slow", "backstab_lunge"}),
-    "active_unplug": ("Self", {"parry_stance"}),
-    "active_snark_bolt": ("DirectionProjectile", {"damage", "slow", "slipper_pickup"}),
-    "active_seethe": ("Self", {"self_area", "damage", "burn"}),
-    "active_quick_meeting": ("GroundPoint", {"zone", "zone_damage", "zone_slow", "zone_burn"}),
-    "active_bail_out": ("DirectionDash", {"dash", "empower_basic"}),
-    "active_not_mad": ("Self", {"shield", "dispel_slow", "dispel_root"}),
-    "active_stare_down": ("Self", {"taunt", "timed_stat_bonus"}),
-    "active_triple_combo": ("Self", {"empower_basic"}),
-    "active_calculus_drop": ("GroundPoint", {"ground_impact", "damage"}),
-    "active_flyer_trap": ("GroundPoint", {"contact_trap", "damage", "slow"}),
-    "active_open_mic": ("Self", {"self_area", "damage", "knockback", "shield", "warcry_ring"}),
-    "active_hose_down": ("DirectionLine", {"damage", "knockback", "wet"}),
-    "active_zap": ("Unit", {"damage", "electrify", "chain_bounce"}),
-    "active_charged_ram": ("DirectionDash", {"dash", "shield", "dash_contact", "damage", "knockback"}),
-    "active_brace": ("Self", {"brace"}),
-    # Issue #287 P4 skills N1-N4 + #345 N5-N6.
-    "active_cola_shake": ("DirectionCone", {"channel_cone", "damage", "chill", "knockback"}),
-    "active_desk_fan": ("GroundPoint", {"fan"}),
-    "active_stale_takeout": ("DirectionProjectile", {"damage", "rot", "ground_state", "knockback"}),
-    "active_school_bag": ("GroundPoint", {"bag", "damage"}),
-    "active_flurry_rush": ("Self", {"frenzy_waves"}),
-    "active_cordon_tape": ("GroundPoint", {"cordon_line", "damage", "slow"}),
-}
 # Modular skill crafting: the delivery blanks the installed build cards compose into, one row per Q/W/E slot and delivery
 # (craft_<slot>_<delivery>); a row is learnable only into its own slot, and a slot's rows share one cooldown family.
 CRAFT_DELIVERIES = {"ground": ("GroundPoint", {"ground_impact", "damage"}), "directional": ("DirectionProjectile", {"damage"}),
                     "targeted": ("Unit", {"damage"}), "self": ("Self", {"self_area", "damage"})}
 CRAFT_SLOTS = ("q", "w", "e")
-ACTIVE_CONTRACTS.update({f"craft_{slot}_{delivery}": contract for slot in CRAFT_SLOTS
-                         for delivery, contract in CRAFT_DELIVERIES.items()})
-# Crafted deliveries have no rank steps and so no branches; every other active has all six.
-CRAFTED_ABILITIES = frozenset(f"craft_{slot}_{delivery}" for slot in CRAFT_SLOTS for delivery in CRAFT_DELIVERIES)
-TIMED_STATS = {"active_stare_down": {"ArmorFlat", "MagicResistFlat"}}
+ACTIVE_CONTRACTS = {f"craft_{slot}_{delivery}": contract for slot in CRAFT_SLOTS
+                    for delivery, contract in CRAFT_DELIVERIES.items()}
 # #198: the five point-bought stats and the bonuses one point of each adds (flat and additive percent terms).
 STAT_CONTRACTS = {
     "stat_physique": {"MaxHPFlat", "HPRegenFlat"},
@@ -1072,8 +847,6 @@ STAT_CONTRACTS = {
     "stat_brains": {"APFlat", "CooldownHasteFlat", "MomentumRegenFlat"},
     "stat_agility": {"AttackSpeedBonusRatio", "MoveSpeedBonusRatio"},
 }
-# The opening opportunity draws this many distinct actives from the opening pool.
-OPENING_OFFER_SIZE = 3
 # The eight universal final mods and the terms each one reads (App Spec §2.2, content §4.7).
 FINAL_MOD_CONTRACTS = {
     "final_hit_and_run": {"sprays", "fade"},
@@ -1105,29 +878,12 @@ def validate_definitions(data, ids):
         require(identity in ACTIVE_CONTRACTS, "MissingHandler", identity, "no active definition projection")
         mode, effects = ACTIVE_CONTRACTS[identity]
         require(ability["target"]["mode"] == mode, "TargetEffectMismatch", identity, "wrong definition target")
-        _validate_action(ability["target"], ability["effects"], identity, ability.get("crafted", False))
+        _validate_action(ability["target"], ability["effects"], identity)
         require(_effect_set(ability["effects"], identity) == effects, "MissingHandler", identity,
                 "definition has missing or extra effects")
-        if identity in TIMED_STATS:
-            require(all(set(effect["stats"]) == TIMED_STATS[identity] for effect in ability["effects"]
-                        if effect["op"] == "timed_stat_bonus"), "UnknownField", identity, "wrong timed stat")
-        # A crafted row shares its slot's family (cd_craft_q|w|e), so changing the slot's delivery keeps its cooldown.
-        family = "cd_" + ("_".join(identity.split("_")[:2]) if identity in CRAFTED_ABILITIES
-                          else identity.removeprefix("active_"))
-        require(ability["cooldown_family"] == family, "InvalidReference", identity, "wrong cooldown family")
-        require(not _effect_set(ability["effects"], identity) & (BRANCH_OPS | BRANCH_MOD_OPS), "BranchOnlyEffect", identity,
-                "rank 1 carries no branch operation")
-        crafted = ability.get("crafted", False)
-        require(crafted == (identity in CRAFTED_ABILITIES), "BranchSet", identity, "only the crafted deliveries are crafted")
-        require(not (crafted and ability["opening"]), "OpeningPool", identity,
-                "a crafted delivery is placed by the player, never offered")
-        require([branch["path"] for branch in ability["branches"]] == ([] if crafted else list(BRANCH_PATHS)), "BranchSet",
-                identity, "an active has exactly the six branch paths and a crafted delivery none")
-        for branch in ability["branches"]:
-            branch_path = f"{identity}.branches.{branch['path']}"
-            _validate_action(branch["target"], branch["effects"], branch_path)
-    require(sum(1 for row in data["abilities"] if row["opening"]) >= OPENING_OFFER_SIZE, "OpeningPool", "abilities",
-            "the opening opportunity needs three distinct actives in the opening pool")
+        # A slot's rows share its family (cd_craft_q|w|e), so changing the slot's delivery keeps its cooldown.
+        require(ability["cooldown_family"] == "cd_" + "_".join(identity.split("_")[:2]), "InvalidReference", identity,
+                "wrong cooldown family")
     stats = rows_by_id(data["stats"], "stats")
     require(set(stats) == set(STAT_CONTRACTS), "StatSet", "stats", "exactly the five point-bought stats are required")
     for identity, stat in stats.items():
@@ -1135,15 +891,13 @@ def validate_definitions(data, ids):
                 "stat definition does not declare these per-point bonuses")
         _positive_stats(stat["per_point"], identity)
     progression = data["progression"]
-    levels = progression["active_offer_levels"]
-    require(levels == sorted(set(levels)) and all(2 <= level <= progression["max_level"] for level in levels),
-            "ActiveOfferLevels", "progression.active_offer_levels",
-            "active offer levels must be distinct, ascending and reachable by levelling up")
+    levels = progression["slot_levels"]
+    require(levels == sorted(set(levels)) and all(2 <= level <= progression["max_level"] for level in levels)
+            and len(levels) == progression["active_slots"] - 1, "SlotLevels", "progression.slot_levels",
+            "W and E open at two distinct, ascending levels reachable by levelling up (Q is open from the start)")
     _validate_cards(data)
     for ability in data["abilities"]:
         ability["vocab"] = ability_vocab(ability)
-        for branch in ability["branches"]:
-            branch["vocab"] = ability_vocab(branch)
     finals = rows_by_id(data["final_mods"], "final_mods")
     require(set(finals) == set(FINAL_MOD_CONTRACTS), "FinalModSet", "final_mods",
             "exactly the eight implemented final mods are required")
@@ -1163,15 +917,13 @@ def validate_definitions(data, ids):
             effect["opcode"] = ids["effect_ops"][effect["op"]]
 
     display = rows_by_id(data["display"], "display")
-    branch_display = {f"{row['id']}_{step.lower()}": (row, step) for row in data["abilities"] if row["branches"]
-                      for step in RANK_STEPS}
-    expected_display = all_ids | set(ids["statuses"]) | set(branch_display)
+    expected_display = all_ids | set(ids["statuses"])
     require(set(display) == expected_display, "DisplayReference", "display", "missing or extra display definition")
     abilities = rows_by_id(data["abilities"], "abilities")
     cards = rows_by_id(data["cards"], "cards")
     names = set()
     for identity, row in display.items():
-        icon = "icon_" + branch_display[identity][0]["id"] if identity in branch_display else "icon_" + identity
+        icon = "icon_" + identity
         require(row["name_key"] == identity + ".name" and row["description_key"] == identity + ".description"
                 and row["icon_id"] == icon, "DisplayReference", identity, "non-canonical display reference")
         if identity == data["character"]["id"]:
@@ -1183,10 +935,6 @@ def validate_definitions(data, ids):
             display_text(row[field], f"{identity}.{field}", field == "name_text")
         if identity in abilities:
             card_template(row["description_text"], abilities[identity]["effects"], f"{identity}.description_text")
-        elif identity in branch_display:
-            ability, step = branch_display[identity]
-            variant = next(branch for branch in ability["branches"] if branch["path"] == STEP_PATH[step])
-            card_template(row["description_text"], variant["effects"], f"{identity}.description_text")
         elif identity in cards:
             card_template(row["description_text"], cards[identity]["effects"], f"{identity}.description_text")
         elif identity in stats:
@@ -1240,88 +988,6 @@ def display_text(text, path, allow_digits):
 
 def all_effects(row):
     yield from row.get("effects", [])
-    for branch in row.get("branches", []):
-        yield from branch["effects"]
-
-
-def _patch_effect(variant, op, path):
-    found = [effect for effect in variant["effects"] if effect["op"] == op]
-    require(len(found) == 1, "PatchTarget", path, f"patch names {op}, which the definition does not hold exactly once")
-    return found[0]
-
-
-def apply_patch(variant, patch, path):
-    """One registered branch patch on an author-form definition (target, set, scale, add, remove, cooldown). Patch arithmetic
-    is exact whatever the caller's decimal context: an inexact product or sum is refused, never rounded."""
-    with localcontext(Context(prec=200, traps=[Inexact])):
-        try:
-            _apply_patch(variant, patch, path)
-        except Inexact:
-            raise ContentError("PrecisionLoss", path, "a branch patch would round an author value") from None
-
-
-def _apply_patch(variant, patch, path):
-    kind = patch["op"]
-    if kind == "target":
-        fields = {key: deepcopy(value) for key, value in patch.items() if key != "op"}
-        if "mode" in fields:
-            variant["target"] = fields
-        else:
-            require(set(fields) <= set(variant["target"]) - {"mode"}, "PatchTarget", path,
-                    "a target patch changes fields the target form has")
-            variant["target"].update(fields)
-    elif kind == "set":
-        effect = _patch_effect(variant, patch["effect"], path)
-        require(patch["field"] != "op", "PatchTarget", path, "a patch cannot rename an operation")
-        effect[patch["field"]] = deepcopy(patch["value"])
-    elif kind == "scale":
-        effect = _patch_effect(variant, patch["effect"], path)
-        for field in patch["fields"]:
-            value = effect.get(field)
-            require(type(value) is dict and "value" in value, "PatchTarget", path, f"{patch['effect']}.{field} is no quantity")
-            effect[field] = {"unit": value["unit"], "value": value["value"] * patch["ratio"]}
-    elif kind == "add":
-        require(not any(effect["op"] == patch["effect"]["op"] for effect in variant["effects"]), "DuplicateEffect", path,
-                f"{patch['effect']['op']} is already there")
-        variant["effects"].append(deepcopy(patch["effect"]))
-    elif kind == "remove":
-        variant["effects"].remove(_patch_effect(variant, patch["effect"], path))
-    elif kind == "cooldown":
-        variant["cooldown"] = {"unit": variant["cooldown"]["unit"], "value": variant["cooldown"]["value"] + patch["add"]["value"]}
-    elif kind == "windup":
-        # C-09: a committing branch (T4 or long reach) winds up longer than its base form.
-        require(patch["value"]["value"] > variant["windup"]["value"], "NumericDomain", path, "a windup patch only lengthens the windup")
-        variant["windup"] = deepcopy(patch["value"])
-        if "interrupt_cooldown" in patch:
-            # C-11: control that stops this committing form before its release puts this share of its cooldown on it.
-            require(0 < patch["interrupt_cooldown"]["value"] < 1, "NumericDomain", path, "an interrupt cooldown is a part of the cooldown")
-            variant["interrupt_cooldown"] = deepcopy(patch["interrupt_cooldown"])
-    else:
-        raise ContentError("UnknownPatch", path, f"unregistered patch {kind}")
-
-
-# The delivery a branch's new target form carries when a rank step changes the form (the level-1 hit type is authored).
-BRANCH_FORM_HIT_TYPES = {"Unit": "targeted", "DirectionProjectile": "projectile", "DirectionDash": "dash",
-                         "GroundPoint": "area", "DirectionCone": "area", "DirectionLine": "area"}
-
-
-def resolve_branches(ability):
-    """The six branch variants of an author-form ability: each applies its rank steps' patches over the level-1 definition."""
-    out = []
-    for name, steps in BRANCH_PATHS.items():
-        variant = {key: deepcopy(ability[key]) for key in ("target", "windup", "element", "hit_type", "momentum_cost", "cooldown",
-                                                           "effects")}
-        for step in steps:
-            for index, patch in enumerate(ability["ranks"][step]["patches"]):
-                apply_patch(variant, patch, f"{ability['id']}.ranks.{step}.patches[{index}]")
-        mode = variant["target"]["mode"]
-        if mode == "Self" and any(effect["op"] == "self_area" for effect in variant["effects"]):
-            # A self-centred form that names an area hits that area, whether the step changed the form or only added it.
-            variant["hit_type"] = "area"
-        elif mode != ability["target"]["mode"]:
-            variant["hit_type"] = "self" if mode == "Self" else BRANCH_FORM_HIT_TYPES[mode]
-        out.append({"path": name, **variant})
-    return out
 
 
 def validate_numbers(data):
@@ -1493,11 +1159,11 @@ def validate_numbers(data):
             "CardCapacity", "CARDS.CapacityBase", "the workshop capacity stays within the build wire")
     require(quantity(params["DAMAGE.FactorTechCap"]) > 1, "NumericDomain", "DAMAGE.FactorTechCap",
             "the technical cap sits above one")
-    # Spec §3.13: the rest shop stocks SHOP.SkillSlots skills and SHOP.CardSlots cards (SHOP.VocabCardSlots of them by the
+    # Spec §3.13: the rest shop stocks SHOP.CardSlots cards (SHOP.VocabCardSlots of them by the
     # SHOP.VocabWeight weighting); the shelf travels as one fixed array.
     require(params["SHOP.VocabCardSlots"] <= params["SHOP.CardSlots"], "ShopShelf", "SHOP.VocabCardSlots",
             "the weighted card slots are some of the card slots")
-    require(params["SHOP.CardSlots"] + params["SHOP.SkillSlots"] <= 8, "ShopShelf", "SHOP.CardSlots",
+    require(params["SHOP.CardSlots"] <= 8, "ShopShelf", "SHOP.CardSlots",
             "the shelf stays within the owner view")
     require(params["SHOP.CardSlots"] <= len(data["cards"]), "ShopShelf", "SHOP.CardSlots", "a shelf shows distinct cards")
 
@@ -1622,7 +1288,7 @@ def _validate_pacing(data, timed_field):
 
 
 def _validate_momentum(data):
-    """Momentum, combo and skill ranks (CONTENT_AND_BALANCE §3.3-§3.6)."""
+    """Momentum, combo and the skill terms (CONTENT_AND_BALANCE §3.3-§3.6)."""
     params = data["parameters"]
     p = lambda key: quantity(params[key])
     top = p("MOMENTUM.Max")
@@ -1634,16 +1300,9 @@ def _validate_momentum(data):
             "the reference interval must be positive")
     ratios = [quantity(value) for value in params["COMBO.StepRatios"]]
     require(all(ratio > 0 for ratio in ratios), "NumericDomain", "COMBO.StepRatios", "every combo step deals damage")
-    base_scales = [quantity(value) for value in params["SKILL.RankBaseScale"]]
-    ratio_scales = [quantity(value) for value in params["SKILL.RankRatioScale"]]
-    require(base_scales[0] == 1 and ratio_scales[0] == 1 and base_scales == sorted(base_scales)
-            and ratio_scales == sorted(ratio_scales), "NumericDomain", "SKILL.Rank",
-            "rank 1 is the authored value set and higher ranks never weaken it")
     levels = params["SKILL.PointLevels"]
     require(levels == sorted(set(levels)) and all(2 <= level <= data["progression"]["max_level"] for level in levels),
-            "NumericDomain", "SKILL.PointLevels", "skill point levels are distinct, ascending and reachable")
-    require(len(levels) <= 2 * data["progression"]["active_slots"], "NumericDomain", "SKILL.PointLevels",
-            "no more skill points than ranks to buy")
+            "NumericDomain", "SKILL.PointLevels", "build card offer levels are distinct, ascending and reachable")
     require(params["SKILL.CooldownFloorSec"]["ms"] > 0, "NumericDomain", "SKILL.CooldownFloorSec", "the floor must be positive")
     # The auto-empower experiment (EMPOWER.*): its price fits under its threshold, both fit the bar, and its shapes only grow.
     require(0 < p("EMPOWER.Cost") <= p("EMPOWER.Threshold") <= top, "NumericDomain", "EMPOWER",
@@ -1663,12 +1322,11 @@ def _validate_build_envelope(data):
     max_ap = params["STAT.AP.Max"]["p2"]
     max_hp = params["STAT.MaxHP.Max"]["p2"]
     max_resist = checked_add(params["STAT.Armor.Max"]["p2"], params["STAT.MagicResist.Max"]["p2"], "STAT.Armor.Max")
-    # G(L) = 1 + SKILL.GrowthPerLevel x (L - 1); the top rank scales the grown base amounts again.
+    # G(L) = 1 + SKILL.GrowthPerLevel x (L - 1).
     top_level = data["progression"]["max_level"]
     factor = checked_add(10000, checked_mul(top_level - 1, params["SKILL.GrowthPerLevel"]["bp"], "SKILL.GrowthPerLevel"),
                          "SKILL.GrowthPerLevel")
-    rank_factor = checked_mul(params["SKILL.RankBaseScale"][-1]["bp"], 10000, "SKILL.RankBaseScale")
-    grow = lambda amount, path: checked_mul(checked_mul(amount, factor, path) // 10000, rank_factor, path) // 100000000
+    grow = lambda amount, path: checked_mul(amount, factor, path) // 10000
     checked_add(grow(params["COMBAT.BurnPerSec"]["p2"], "COMBAT.BurnPerSec"),
                 checked_mul(max_ap, params["COMBAT.BurnAPRatioPerSec"]["bp"], "COMBAT.BurnAPRatioPerSec") // 10000, "COMBAT.BurnPerSec")
     # #198 reaction R = Base + (L - 1) x PerLevel + APRatio x AP; it never grows with G.
@@ -1876,38 +1534,8 @@ def _sort_definitions(data, fields):
 
 
 def project_author(schema, author, fields=None):
-    """The typed projection of a validated author document: each ability's rank steps resolve into its six branch variants
-    (projected like an ability's own values) and the steps' names and one-line texts become display rows."""
-    fields = {} if fields is None else fields
-    # Branch values are compiled from the rank steps, not copied from one author leaf, so they stay out of the leaf map.
-    derived = {}
-    projected_author = deepcopy(author)
-    rank_display = []
-    branches = []
-    for index, ability in enumerate(projected_author["abilities"]):
-        # A crafted delivery has no rank steps; every other active has all six.
-        require(("ranks" in ability) != ability.get("crafted", False), "BranchSet", ability["id"],
-                "an active has its six rank steps and a crafted delivery none")
-        if ability.get("crafted", False):
-            branches.append([])
-            continue
-        resolved = resolve_branches(ability)
-        for branch in resolved:
-            schema.validate(branch, schema.schema["$defs"]["branch"], f"content.abilities[{index}].branches.{branch['path']}")
-        branches.append([schema.project(branch, schema.schema["$defs"]["branch"],
-                                        f"content.abilities[{index}].branches[{position}]", derived)
-                         for position, branch in enumerate(resolved)])
-        for step in RANK_STEPS:
-            identity = f"{ability['id']}_{step.lower()}"
-            rank_display.append({"id": identity, "namespace": "DemoContent", "name_key": identity + ".name",
-                                 "name_text": ability["ranks"][step]["name"], "description_key": identity + ".description",
-                                 "description_text": ability["ranks"][step]["text"], "icon_id": "icon_" + ability["id"]})
-        del ability["ranks"]
-    data = schema.project(projected_author, fields=fields)
-    for ability, resolved in zip(data["abilities"], branches):
-        ability["branches"] = resolved
-    data["display"].extend(rank_display)
-    return data
+    """The typed projection of a validated author document."""
+    return schema.project(deepcopy(author), fields={} if fields is None else fields)
 
 
 def compile_author(root=ROOT):
