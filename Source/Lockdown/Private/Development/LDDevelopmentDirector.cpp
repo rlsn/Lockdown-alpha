@@ -1402,8 +1402,14 @@ ELDGrowthReason ALDDevelopmentDirector::InstallBuild(const FGuid& ContenderId, F
     TOptional<FLDPreparedCombatProjection> Projection;
     if (DevelopmentChangesCombat(Record.Build, NewBuild))
     {
-        FLDCombatPrepareResult Prepared = GameMode->Combat->PrepareBuildChange(MakeCaller(ContenderId),
-            MakeProjectionInput(NewBuild), Record.CombatInstalled);
+        const FLDBuildProjectionInput Input = MakeProjectionInput(NewBuild);
+        // A skill's terms are read at cast start and at release: nothing may change them in between.
+        if (GameMode->Combat->BuildChangeTouchesWindup(ContenderId, Input))
+        {
+            return ELDGrowthReason::SkillWindingUp;
+        }
+        FLDCombatPrepareResult Prepared = GameMode->Combat->PrepareBuildChange(MakeCaller(ContenderId), Input,
+            Record.CombatInstalled);
         if (!Prepared.IsSuccess())
         {
             const ELDGrowthReason CombatReason = DevelopmentCombatReason(Prepared.Error);
@@ -1857,9 +1863,15 @@ void ALDDevelopmentDirector::DrawHead(const FGuid& ContenderId, FRecord& Record)
 #else
     const ELDGrowthReason DrawReason = LDProgression::DrawActiveOffer(Definitions, Record.Build, Ordinal, Seed, Picked);
 #endif
-    verifyf(DrawReason == ELDGrowthReason::None, TEXT("A validated build always has an eligible-active pool."));
     const ALDGameMode* GameMode = Mode();
     const int64 NowMs = GameMode ? GameMode->GetAuthorityNowMs() : int64(0);
+    if (DrawReason != ELDGrowthReason::None)
+    {
+        // Only a build that fails validation refuses the draw; the opportunity keeps waiting for the next change.
+        UE_LOG(LogLDGrowth, Error, TEXT("LD_OFFER_FAULT t=%lld contender=%s ordinal=%u reason=%s"), NowMs, *LDLog::Id(ContenderId),
+            uint32(Ordinal), LDGrowthWire::ReasonName(DrawReason));
+        return;
+    }
     if (Picked.IsEmpty())
     {
         // No active is eligible: the opportunity waits without an offer until a build change makes one eligible.

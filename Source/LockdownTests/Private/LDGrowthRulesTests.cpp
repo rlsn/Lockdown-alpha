@@ -204,12 +204,13 @@ bool GrowthTestRunWire(FAutomationTestBase& Test)
         ELDBuildCommandKind::ReplaceActive, ELDBuildCommandKind::ForgetActive, ELDBuildCommandKind::SkipActiveOffer,
         ELDBuildCommandKind::FinalMod, ELDBuildCommandKind::RankUpSkill, ELDBuildCommandKind::PickCard, ELDBuildCommandKind::SkipCards,
         ELDBuildCommandKind::RerollCards, ELDBuildCommandKind::InstallCard, ELDBuildCommandKind::UninstallCard,
-        ELDBuildCommandKind::SellBlueprint})
+        ELDBuildCommandKind::SellBlueprint, ELDBuildCommandKind::SetDelivery})
     {
         bGood &= Test.TestTrue(FString::Printf(TEXT("Build kind %u is known"), uint32(Kind)), LDGrowthWire::IsKnownBuildKind(Kind));
     }
-    // 10-13, 24 and 25 are the retired component commands, 20 the retired skill merchant; 36-39 are the shop's, 40 is unused.
-    for (const uint8 Unknown : {uint8(0), uint8(4), uint8(9), uint8(10), uint8(13), uint8(20), uint8(24), uint8(25), uint8(40), uint8(255)})
+    // 10-13, 24 and 25 are the retired component commands, 20 the retired skill merchant; 36-39 are the shop's, 40 is SetDelivery,
+    // 41 is unused.
+    for (const uint8 Unknown : {uint8(0), uint8(4), uint8(9), uint8(10), uint8(13), uint8(20), uint8(24), uint8(25), uint8(41), uint8(255)})
     {
         bGood &= Test.TestFalse(FString::Printf(TEXT("Build kind %u is refused"), uint32(Unknown)),
             LDGrowthWire::IsKnownBuildKind(static_cast<ELDBuildCommandKind>(Unknown)));
@@ -245,7 +246,8 @@ bool GrowthTestRunWire(FAutomationTestBase& Test)
         {ELDGrowthReason::NoActiveOffer, 57}, {ELDGrowthReason::PhaseClosed, 58}, {ELDGrowthReason::NotOwned, 60},
         {ELDGrowthReason::AlreadyInstalled, 61}, {ELDGrowthReason::NotInstalled, 62},
         {ELDGrowthReason::InvalidTarget, 64}, {ELDGrowthReason::WorkshopFull, 151}, {ELDGrowthReason::NoCardOffer, 190},
-        {ELDGrowthReason::NoReroll, 191}, {ELDGrowthReason::NotInOffer, 192}};
+        {ELDGrowthReason::NoReroll, 191}, {ELDGrowthReason::NotInOffer, 192}, {ELDGrowthReason::SlotLocked, 210},
+        {ELDGrowthReason::SkillWindingUp, 211}};
     for (const TPair<ELDGrowthReason, uint16>& Row : NewReasons)
     {
         bGood &= Test.TestTrue(FString::Printf(TEXT("%s travels as %u"), LDGrowthWire::ReasonName(Row.Key), uint32(Row.Value)),
@@ -2963,11 +2965,14 @@ bool FLDDemoGrowthBuildCommandsTest::RunTest(const FString& Parameters)
     const FLDBuildCommand SkipOpeningCommand = Skip(Skipper);
     const FLDBuildReceipt SkipOpeningReceipt = Commit(Skipper, SkipOpeningCommand, 101, TEXT("Skipping the opening offer"));
     const FLDProgressionView AfterSkipOpening = Development->ReadProgression(Skipper);
-    TestTrue(TEXT("Skipping consumes the offer once, pays its stat points and still opens the opening card offer"),
+    // The skipped opening still leaves a castable skill: Q takes its default crafted delivery.
+    TestTrue(TEXT("Skipping consumes the offer once, pays its stat points, places Q's default delivery and still opens the opening card offer"),
         SkipOpeningReceipt.Header.Outcome == ELDReceiptOutcome::Applied && SkipOpeningReceipt.PointsDelta == SkipPoints
         && AfterSkipOpening.UnspentPoints == 3 + SkipPoints
         && SkipOpeningReceipt.OpportunityOrdinal == 1 && SkipOpeningReceipt.UnspentPointsAfter == 3 + SkipPoints
-        && BuildOf(Skipper).Actives.IsEmpty() && ProgressionOf(Skipper).ActiveConsumed == 1
+        && SkipOpeningReceipt.DefinitionId == FName(TEXT("craft_q_targeted")) && SkipOpeningReceipt.LearnedSlot == 0
+        && BuildOf(Skipper).Actives.Num() == 1 && BuildOf(Skipper).Actives[0].Id == FName(TEXT("craft_q_targeted"))
+        && ProgressionOf(Skipper).ActiveConsumed == 1
         && ProgressionOf(Skipper).Records.Num() == 1 && ProgressionOf(Skipper).Records[0].Chosen.IsNone()
         && AfterSkipOpening.bHasCardOffer && AfterSkipOpening.CardOffer.Source == ELDCardOfferSource::Opening
         && AfterSkipOpening.CardOffer.Options.Num() == 3);
@@ -3341,9 +3346,10 @@ bool FLDDemoGrowthBuildCommandsTest::RunTest(const FString& Parameters)
     // ---- An opportunity without an eligible active waits without an offer and never blocks points ----
     {
         auto& Hoard = Development->Records.FindChecked(Hoarder);
+        // Every fixed active held as a blueprint; a crafted delivery row is never a blueprint.
         for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
         {
-            Hoard.Build.PendingBlueprints.Add(FName(*Ability.Id));
+            if (!Ability.bCrafted) { Hoard.Build.PendingBlueprints.Add(FName(*Ability.Id)); }
         }
         LDProgression::NormalizeBuild(Hoard.Build);
         FLDActiveOpportunityRecord& Record = Hoard.Progression.Records.AddDefaulted_GetRef();

@@ -53,12 +53,13 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
     }
     bGood &= Test.TestTrue(TEXT("Both halves of the 50/50 class roll occur over 64 seeds"), Blueprints > 8 && CardOffers > 8);
 
-    // No eligible active: the build reward is always the card offer and the high-tier blueprint is held.
+    // No eligible active: the build reward is always the card offer and the high-tier blueprint is held. Every fixed active is
+    // held; a crafted delivery row is never a blueprint.
     FLDGrowthBuild Exhausted = Build;
     for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
     {
         const FName Id(*Ability.Id);
-        if (!Exhausted.FindActive(Id) && !Exhausted.HasBlueprint(Id)) { Exhausted.PendingBlueprints.Add(Id); }
+        if (!Ability.bCrafted && !Exhausted.FindActive(Id) && !Exhausted.HasBlueprint(Id)) { Exhausted.PendingBlueprints.Add(Id); }
     }
     LDProgression::NormalizeBuild(Exhausted);
     bool bOnlyCards = true;
@@ -154,7 +155,7 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
     Plain.Level = 6;
     Plain.Actives.Add({FName(TEXT("active_elbow")), 0});
     FLDGrowthBuild Crafted = Plain;
-    Crafted.Actives.Add({FName(TEXT("craft_ground")), 1});
+    Crafted.Actives.Add({FName(TEXT("craft_w_ground")), 1});
     LDProgression::NormalizeBuild(Crafted);
     const int32 Size = LDProgression::CardOfferSize(Content.Parameters, ESource::BuildCard);
     for (uint64 Seed = 1; Seed <= 32; ++Seed)

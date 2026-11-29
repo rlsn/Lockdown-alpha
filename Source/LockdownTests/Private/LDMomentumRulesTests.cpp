@@ -244,6 +244,8 @@ bool FLDSkillRankPatchesTest::RunTest(const FString& Parameters)
     const int64 Step = Content.Parameters.SkillGrowthPerLevelBp;
     for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
     {
+        // A crafted delivery row has no rank steps and so no branches.
+        if (Ability.bCrafted) { TestEqual(FString::Printf(TEXT("%s has no branches"), *Ability.Id), Ability.Branches.Num(), 0); continue; }
         TestEqual(FString::Printf(TEXT("%s has the six branch variants"), *Ability.Id), Ability.Branches.Num(), 6);
         for (const FLDDemoAbilityBranch& Branch : Ability.Branches)
         {
