@@ -1,4 +1,5 @@
 #include "AI/LDOpponentPolicy.h"
+#include "Combat/LDSkillCraft.h"
 #include "Combat/LDTacticalRules.h"
 #include "Combat/LDCombatElements.h"
 #include "Development/LDCampGrowth.h"
@@ -118,6 +119,9 @@ struct FSourceShape
     bool bShield = false;
     bool bDispelRoot = false;
     bool bDash = false;
+    // A knockback also resets a sprayer's progress (APP_SPEC 2.2); a slow keeps a fleeing rival in reach.
+    bool bKnockback = false;
+    bool bSlow = false;
     // The skill's element (ELDCombatElement numbering; spec §13 reaction choice).
     uint8 Element = 0;
     // #147: a self cast that hits bodies around the caster (SelfArea), a ground zone, and an empowered next basic.
@@ -156,6 +160,8 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
         case ELDDemoEffectOp::Brace:
         case ELDDemoEffectOp::ParryStance: Out.bShield = true; break;
         case ELDDemoEffectOp::DispelRoot: Out.bDispelRoot = true; break;
+        case ELDDemoEffectOp::Knockback: Out.bKnockback = true; break;
+        case ELDDemoEffectOp::Slow: Out.bSlow = true; break;
         case ELDDemoEffectOp::Dash:
             Out.bDash = true;
             Out.RangeCm = FMath::Max(Out.RangeCm, ToDouble(Effect.DistanceCm));
@@ -166,7 +172,8 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
 }
 
 // The typed target and effects of the active bound to a source, read from its learned branch variant when it has one
-// (a branch may change the target, element and effects, e.g. S11 3B1 adds the dash's contact damage).
+// (a branch may change the target, element and effects, e.g. S11 3B1 adds the dash's contact damage), and for a crafted
+// skill from its composed terms (EffectiveActive), so its build cards decide its control, area and element.
 bool ResolveSource(const FLDOpponentSource& Source, const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog,
     FSourceShape& Out)
 {
@@ -180,17 +187,25 @@ bool ResolveSource(const FLDOpponentSource& Source, const FLDOpponentSelf& Self,
         Out.RangeCm = double(Source.RangeCm);
         return Source.RangeCm > 0;
     }
-    const FLDDemoAbilityDefinition* Ability = nullptr;
-    if (!Catalog.FindAbility(Source.DefinitionId, Ability, Error) || !Ability) { return false; }
     const FLDOpponentActive* Learned = Self.Actives.FindByPredicate([&Source](const FLDOpponentActive& Active)
         { return Active.Slot == uint8(Source.Slot) && Active.DefinitionId == Source.DefinitionId; });
-    const FLDDemoAbilityBranch* Branch = Learned ? Ability->FindBranch(Learned->Branch) : nullptr;
-    if (Learned && Learned->Branch != ELDSkillBranch::None && !Branch) { return false; }
-    const FLDDemoTargetDefinition& Target = Branch ? Branch->Target : Ability->Target;
-    Out.Mode = Target.Mode;
-    Out.RangeCm = ToDouble(Target.RangeCm);
-    Out.Element = uint8(Branch ? Branch->Element : Ability->Element);
-    ReadEffects(Branch ? Branch->Values.Effects : Ability->Values.Effects, Out);
+    if (Learned)
+    {
+        FLDOpponentActiveTerms Terms;
+        if (!LDOpponentPolicy::EffectiveActive(Self, *Learned, Catalog, Terms, Error)) { return false; }
+        Out.Mode = Terms.Target.Mode;
+        Out.RangeCm = ToDouble(Terms.Target.RangeCm);
+        Out.Element = uint8(Terms.Element);
+        ReadEffects(Terms.Values.Effects, Out);
+        return true;
+    }
+    const FLDDemoAbilityDefinition* Ability = nullptr;
+    if (!Catalog.FindAbility(Source.DefinitionId, Ability, Error) || !Ability) { return false; }
+    // A source the own build does not list as learned: the active's rank-1 definition.
+    Out.Mode = Ability->Target.Mode;
+    Out.RangeCm = ToDouble(Ability->Target.RangeCm);
+    Out.Element = uint8(Ability->Element);
+    ReadEffects(Ability->Values.Effects, Out);
     return true;
 }
 
@@ -669,6 +684,8 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             const auto* Source = C.Self.Sources.FindByPredicate([Slot](const FLDOpponentSource& S) { return S.Slot == Slot; });
             FSourceShape Shape;
             if (!Source || !Source->bReady || !ResolveSource(*Source, C.Self, C.Catalog, Shape)) { continue; }
+            // A release the bar cannot pay now is never asked for (a crafted skill's build cards raise its cost).
+            if (Source->MomentumCostP2 > C.Self.MomentumP2) { continue; }
             if (Tier != 0 && bHostKept && Slot == Host.GetValue()) { continue; }
             FLDOpponentRetryKey Key;
             Key.Category = ELDOpponentFailure::Activation;
@@ -722,7 +739,13 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                 }
                 [[fallthrough]];
             case 3:
-                if ((Tier == 2 ? Shape.bRoot || (Need.bInterrupt && Shape.bStun) : Shape.bDamage && Need.bAllowDamage) && bTargetInRange)
+            {
+                // Control goes first: a root; a stun or knockback on a sole sprayer (both reset his progress); a stun or slow
+                // on a rival contender that stands beyond basic-attack reach (it keeps a fleeing body in the fight).
+                const bool bControl = Shape.bRoot || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback))
+                    || (Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
+                        && (Shape.bStun || Shape.bSlow) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm);
+                if ((Tier == 2 ? bControl : Shape.bDamage && Need.bAllowDamage) && bTargetInRange)
                 {
                     if (Shape.Mode == ELDDemoTargetMode::Unit)
                     {
@@ -771,6 +794,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                     }
                 }
                 break;
+            }
             case 4:
                 // A self shield or brace also covers an ordinary trade: once nothing better is ready, it goes up when a
                 // rival contender stands within attack range (Tier 0 keeps the low-health protection first).
@@ -2008,22 +2032,15 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
 
     for (const FLDOpponentActive& Active : Self.Actives)
     {
-        const FLDDemoAbilityDefinition* Ability = nullptr;
-        if (!Catalog.FindAbility(Active.DefinitionId, Ability, Error) || !Ability)
+        // A crafted skill weighs the ratios its build cards composed in.
+        FLDOpponentActiveTerms Terms;
+        if (!LDOpponentPolicy::EffectiveActive(Self, Active, Catalog, Terms, Error))
         {
             OutPoints.Reset();
             return false;
         }
-        const FLDDemoAbilityBranch* Branch = Ability->FindBranch(Active.Branch);
-        if (Active.Branch != ELDSkillBranch::None && !Branch)
-        {
-            Error = TEXT("Learned active references an unknown skill branch.");
-            OutPoints.Reset();
-            return false;
-        }
-        const FLDDemoAbilityValues& ActiveValues = Branch ? Branch->Values : Ability->Values;
-        const uint32 ActiveVocab = Ability->VocabMask | (Branch ? Branch->VocabMask : 0u);
-        for (const FLDDemoEffectDefinition& Effect : ActiveValues.Effects)
+        const uint32 ActiveVocab = Terms.VocabMask;
+        for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
         {
             ADWeight += Effect.ADRatioBp;
             APWeight += Effect.APRatioBp;
@@ -2359,6 +2376,72 @@ FLDOpponentUsage AbilityUsage(const FLDDemoAbilityDefinition& Ability)
     return Usage;
 }
 
+bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active, const FLDDemoContentSnapshot& Catalog,
+    FLDOpponentActiveTerms& Out, FString& Error)
+{
+    Out = FLDOpponentActiveTerms();
+    const FLDDemoAbilityDefinition* Ability = nullptr;
+    if (!Catalog.FindAbility(Active.DefinitionId, Ability, Error) || !Ability) { return false; }
+    const FLDDemoAbilityBranch* Branch = Ability->FindBranch(Active.Branch);
+    if (Active.Branch != ELDSkillBranch::None && !Branch)
+    {
+        Error = TEXT("Learned active references an unknown skill branch.");
+        return false;
+    }
+    Out.bCrafted = Ability->bCrafted;
+    Out.Target = Branch ? Branch->Target : Ability->Target;
+    Out.WindupMs = Branch ? Branch->WindupMs : Ability->WindupMs;
+    Out.Element = Branch ? Branch->Element : Ability->Element;
+    Out.VocabMask = Ability->VocabMask | (Branch ? Branch->VocabMask : 0u);
+    if (!Ability->bCrafted)
+    {
+        Out.Values = Branch ? Branch->Values : Ability->Values;
+        return true;
+    }
+    // A crafted skill: the blank as the own level grows it, then every build card the own build installs on it, folded by the
+    // same composer Combat compiles its release terms with.
+    const FLDDemoAbilityValues* Grown = Catalog.FindValues(*Ability, Self.Level, ELDSkillBranch::None);
+    if (!Grown)
+    {
+        Error = FString::Printf(TEXT("Crafted active %s has no values for level %u."), *Active.DefinitionId, uint32(Self.Level));
+        return false;
+    }
+    Out.Values = *Grown;
+    const FName Host(*Active.DefinitionId);
+    FLDAttributeProjection Own;
+    for (const FLDOpponentCard& Owned : Self.Cards)
+    {
+        if (Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Active.DefinitionId) { continue; }
+        FLDInstalledCardTerm& Term = Own.InstalledCards.AddDefaulted_GetRef();
+        Term.CardId = FName(*Owned.DefinitionId);
+        Term.Serial = Owned.Serial;
+        Term.TargetKind = Owned.TargetKind;
+        Term.Active = Host;
+        Term.Element = Owned.Element;
+        Term.Level = Self.Level;
+        Term.Tier = FMath::Max<uint8>(Owned.Tier, 1);
+    }
+    if (!LDSkillCraft::Compose(Own, Host, Catalog, Out.Target.Mode, Out.Values, Out.WindupMs, Error)) { return false; }
+    if (Out.Element == ELDDemoSkillElement::None)
+    {
+        // A hit's elements apply in the order fire, water, shock, chill, rot; the first one present names the skill's element.
+        struct FElementOp { ELDDemoEffectOp Op; ELDDemoSkillElement Element; };
+        static const FElementOp Elements[] = {
+            {ELDDemoEffectOp::Burn, ELDDemoSkillElement::Fire}, {ELDDemoEffectOp::Wet, ELDDemoSkillElement::Water},
+            {ELDDemoEffectOp::Electrify, ELDDemoSkillElement::Shock}, {ELDDemoEffectOp::Chill, ELDDemoSkillElement::Chill},
+            {ELDDemoEffectOp::Rot, ELDDemoSkillElement::Rot}};
+        for (const FElementOp& Pair : Elements)
+        {
+            if (Out.Values.Effects.ContainsByPredicate([&Pair](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Pair.Op; }))
+            {
+                Out.Element = Pair.Element;
+                break;
+            }
+        }
+    }
+    return true;
+}
+
 bool SelectActive(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FString& Out, FString& Error, FName Goal)
 {
     using namespace Detail;
@@ -2619,13 +2702,39 @@ uint32 OpponentVocab(const FLDOpponentSelf& Self, const FLDDemoContentDefinition
     return Vocab;
 }
 
-// How well an owned card fits the build for keeping it installed: AI.CardVocabScore per vocabulary key it shares with the
-// learned skills, plus AI.BreakoutCardScore for a card of Goal. It reads the skills only, not the installed cards, so
-// swapping cards never changes another card's fit.
-double OpponentCardFit(const FLDOpponentSelf& Self, const FLDDemoContentDefinitions& Content, FName Goal, const FString& Id)
+// The build card's own place and what it adds there (BuildCardGain); unset for any other card or one without a place.
+TOptional<TPair<FLDCardTarget, double>> BuildCardPlace(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog,
+    const FString& Id, uint16 IgnoreSerial = 0)
+{
+    FLDCardTarget Host;
+    double Gain = 0;
+    if (!LDOpponentPolicy::BuildCardGain(Self, Catalog, Id, Host, Gain, IgnoreSerial)) { return {}; }
+    return TPair<FLDCardTarget, double>(Host, Gain);
+}
+
+bool IsBuildCard(const FLDDemoContentDefinitions& Content, const FString& Id)
 {
     const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; });
+    return Card && Card->Form == ELDCardForm::Build;
+}
+
+// How well an owned card fits the build for keeping it installed: AI.CardVocabScore per vocabulary key it shares with the
+// learned skills, plus AI.BreakoutCardScore for a card of Goal. It reads the skills only, not the installed cards, so
+// swapping cards never changes another card's fit. A build card fits by what it adds to its crafted host instead
+// (BuildCardGain, with Serial itself left out); -1 without a host.
+double OpponentCardFit(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, const FString& Id,
+    uint16 Serial = 0)
+{
+    const FLDDemoContentDefinitions& Content = Catalog.Get();
+    const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; });
     if (!Card) { return -1.; }
+    const FLDBreakoutPreset* BuildGoal = Goal.IsNone() ? nullptr : LDBreakoutPresets::Find(Goal);
+    const double GoalBonus = BuildGoal && LDBreakoutPresets::HasCard(*BuildGoal, FName(*Id)) ? double(Content.Parameters.AI.BreakoutCardScore) : 0.;
+    if (Card->Form == ELDCardForm::Build)
+    {
+        const TOptional<TPair<FLDCardTarget, double>> Place = BuildCardPlace(Self, Catalog, Id, Serial);
+        return Place.IsSet() ? FMath::Max(0., Place->Value) + GoalBonus : -1.;
+    }
     uint32 Vocab = 0;
     for (const FLDOpponentActive& Active : Self.Actives)
     {
@@ -2640,6 +2749,75 @@ double OpponentCardFit(const FLDOpponentSelf& Self, const FLDDemoContentDefiniti
     return double(AI.CardVocabScore) * double(FMath::CountBits64(uint64(Card->VocabMask & Vocab)))
         + (Preset && LDBreakoutPresets::HasCard(*Preset, FName(*Id)) ? double(AI.BreakoutCardScore) : 0.);
 }
+
+// Whether a composed payload row carries more than Before's row of the same operation (any amount, ratio, count, time or
+// distance grew).
+bool Strengthens(const FLDDemoEffectDefinition& Before, const FLDDemoEffectDefinition& After)
+{
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    return After.BaseP2 > Before.BaseP2 || After.ADRatioBp > Before.ADRatioBp || After.APRatioBp > Before.APRatioBp
+        || After.AdaptiveRatioBp > Before.AdaptiveRatioBp || After.MaxHPRatioBp > Before.MaxHPRatioBp || After.Count > Before.Count
+        || After.RatioBp > Before.RatioBp || After.DurationMs > Before.DurationMs || Cm(After.DistanceCm) > Cm(Before.DistanceCm);
+}
+}
+
+bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card, FLDCardTarget& OutHost,
+    double& OutScore, uint16 IgnoreSerial)
+{
+    OutHost = FLDCardTarget();
+    OutScore = 0;
+    const FLDDemoContentDefinitions& Content = Catalog.Get();
+    const FLDDemoCardDefinition* Definition = nullptr;
+    FString Error;
+    if (!Catalog.FindCard(Card, Definition, Error) || !Definition || Definition->Form != ELDCardForm::Build) { return false; }
+    const int64 MaxP2 = Content.Parameters.Momentum.MaxP2;
+    if (MaxP2 <= 0) { return false; }
+    const double Unit = double(Content.Parameters.AI.CardVocabScore);
+    const FLDGrowthBuild Build = OpponentBuild(Self, Content);
+    FLDOpponentSelf Without = Self;
+    if (IgnoreSerial != 0) { Without.Cards.RemoveAll([IgnoreSerial](const FLDOpponentCard& Owned) { return Owned.Serial == IgnoreSerial; }); }
+    TArray<const FLDOpponentActive*> Hosts;
+    for (const FLDOpponentActive& Active : Self.Actives) { Hosts.Add(&Active); }
+    Hosts.StableSort([](const FLDOpponentActive& A, const FLDOpponentActive& B) { return A.Slot < B.Slot; });
+    bool bFound = false;
+    for (const FLDOpponentActive* Active : Hosts)
+    {
+        FLDCardTarget Target;
+        Target.Kind = ELDCardTargetKind::Skill;
+        Target.Active = FName(*Active->DefinitionId);
+        if (LDProgression::CardTargetReason(Content, Build, FName(*Card), Target) != ELDGrowthReason::None) { continue; }
+        FLDOpponentActiveTerms Before, After;
+        if (!EffectiveActive(Without, *Active, Catalog, Before, Error)) { continue; }
+        FLDOpponentSelf With = Without;
+        FLDOpponentCard& Copy = With.Cards.AddDefaulted_GetRef();
+        Copy.Serial = MAX_uint16;
+        Copy.DefinitionId = Card;
+        Copy.TargetKind = ELDCardTargetKind::Skill;
+        Copy.TargetActive = Active->DefinitionId;
+        // ApplyInstallCard refuses a card that leaves the skill costing more than a full bar.
+        if (!EffectiveActive(With, *Active, Catalog, After, Error) || After.Values.MomentumCostP2 > MaxP2) { continue; }
+        int32 Added = 0;
+        bool bStronger = false;
+        for (const FLDDemoEffectDefinition& Effect : After.Values.Effects)
+        {
+            if (!LDSkillCraft::IsPayloadOp(Effect.GetOp())) { continue; }
+            const FLDDemoEffectDefinition* Had = Before.Values.Effects.FindByPredicate([&Effect](const FLDDemoEffectDefinition& Row)
+                { return Row.GetOp() == Effect.GetOp(); });
+            if (!Had) { ++Added; }
+            else { bStronger |= Strengthens(*Had, Effect); }
+        }
+        const double CostShare = double(After.Values.MomentumCostP2 - Before.Values.MomentumCostP2) / double(MaxP2)
+            + double((After.Values.CooldownMs - Before.Values.CooldownMs) + (After.WindupMs - Before.WindupMs))
+                / double(FMath::Max<int64>(After.Values.CooldownMs, 1));
+        const double Score = Unit * (double(Added + (bStronger ? 1 : 0)) - CostShare);
+        if (!bFound || Score > OutScore)
+        {
+            bFound = true;
+            OutScore = Score;
+            OutHost = Target;
+        }
+    }
+    return bFound;
 }
 
 bool SelectCard(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, FString& OutCard, FString& Error)
@@ -2661,7 +2839,14 @@ bool SelectCard(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catal
         }
         // The jitter in [0, 1): a deterministic draw of this offer and card, so a retry picks the same card.
         const uint32 Hash = HashCombine(GetTypeHash(Self.CardOffer->OfferId), GetTypeHash(Option));
-        double Score = double(AI.CardVocabScore) * double(FMath::CountBits64(uint64(Card->VocabMask & Vocab))) + double(Hash % 10000) / 10000.;
+        const double Jitter = double(Hash % 10000) / 10000.;
+        double Score = double(AI.CardVocabScore) * double(FMath::CountBits64(uint64(Card->VocabMask & Vocab))) + Jitter;
+        // A build card scores what it adds to its best crafted host; one without a host only beats nothing.
+        if (Card->Form == ELDCardForm::Build)
+        {
+            const TOptional<TPair<FLDCardTarget, double>> Place = BuildCardPlace(Self, Catalog, Option);
+            Score = Place.IsSet() ? FMath::Max(0., Place->Value) + Jitter : -.5 + Jitter / 10.;
+        }
         if (Preset && LDBreakoutPresets::HasCard(*Preset, FName(*Option))) { Score += double(AI.BreakoutCardScore); }
         if (Score > Best)
         {
@@ -2681,6 +2866,8 @@ bool WantsCardSkip(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     {
         const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Option](const FLDDemoCardDefinition& Row) { return Row.Id == Option; });
         if (!Card || (Card->VocabMask & Vocab) != 0) { return false; }
+        // A build card that adds to a learned crafted skill is worth taking.
+        if (Card->Form == ELDCardForm::Build && BuildCardPlace(Self, Catalog, Option).IsSet()) { return false; }
     }
     // A deterministic draw of the offer, so a retry decides the same.
     const uint32 Hash = HashCombine(GetTypeHash(Self.CardOffer->OfferId), 0x534b4950u);
@@ -2812,6 +2999,13 @@ bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot&
 bool CardTarget(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card, FLDCardTarget& Out)
 {
     const FLDDemoContentDefinitions& Content = Catalog.Get();
+    // A build card goes on the crafted skill it adds most to (BuildCardGain, which also keeps that skill castable).
+    if (IsBuildCard(Content, Card))
+    {
+        const TOptional<TPair<FLDCardTarget, double>> Place = BuildCardPlace(Self, Catalog, Card);
+        Out = Place.IsSet() ? Place->Key : FLDCardTarget();
+        return Place.IsSet();
+    }
     return LDProgression::DefaultCardTarget(Content, OpponentBuild(Self, Content), FName(*Card), Out);
 }
 
@@ -2872,7 +3066,7 @@ bool SelectCardInstall(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot
         }
         if (bFull || !CardTarget(Self, Catalog, Owned.DefinitionId, Target)) { continue; }
         // B01 T04-04: the most fitting stored card takes a free slot, so a swap never puts the card it took off back.
-        const double Score = OpponentCardFit(Self, Content, Goal, Owned.DefinitionId);
+        const double Score = OpponentCardFit(Self, Catalog, Goal, Owned.DefinitionId);
         if (Score > Best)
         {
             Best = Score;
@@ -2893,13 +3087,14 @@ bool SelectCardSwap(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
         FLDCardTarget Target;
         if (Owned.IsInstalled() || LDProgression::IsMedal(Content, FName(*Owned.DefinitionId))
             || !CardTarget(Self, Catalog, Owned.DefinitionId, Target)) { continue; }
-        BestStored = FMath::Max(BestStored, OpponentCardFit(Self, Content, Goal, Owned.DefinitionId));
+        BestStored = FMath::Max(BestStored, OpponentCardFit(Self, Catalog, Goal, Owned.DefinitionId));
     }
     double Lowest = TNumericLimits<double>::Max();
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
         if (!Owned.IsInstalled() || LDProgression::IsMedal(Content, FName(*Owned.DefinitionId))) { continue; }
-        const double Fit = OpponentCardFit(Self, Content, Goal, Owned.DefinitionId);
+        // An installed build card fits by what it adds with itself taken off.
+        const double Fit = OpponentCardFit(Self, Catalog, Goal, Owned.DefinitionId, Owned.Serial);
         if (Fit < Lowest)
         {
             Lowest = Fit;
@@ -3064,7 +3259,8 @@ bool PickRankUp(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catal
         if (LDSkillBranch::RankOf(Active.Branch) >= 3) { continue; }
         const FLDDemoAbilityDefinition* Ability = Catalog.Get().Abilities.FindByPredicate([&Active](const FLDDemoAbilityDefinition& Row)
         { return Row.Id == Active.DefinitionId; });
-        if (!Ability) { continue; }
+        // A skill without branches (a crafted blank) has no rank to take.
+        if (!Ability || Ability->Branches.IsEmpty()) { continue; }
         const FLDDemoAbilityBranch* Variant = Ability->FindBranch(Active.Branch);
         const FLDDemoAbilityValues& Values = Variant ? Variant->Values : Ability->Values;
         int64 Damage = 0;

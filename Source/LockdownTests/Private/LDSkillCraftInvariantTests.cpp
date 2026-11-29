@@ -1,0 +1,374 @@
+#include "Combat/LDSkillCraft.h"
+#include "Combat/LDAttributeProjection.h"
+#include "Development/LDDemoContentCatalog.h"
+#include "Development/LDProgressionRules.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+#include "LDTestApprovedFixture.h"
+
+// Composer invariants over the approved catalog: every build card against every crafted delivery, no ids hard-coded.
+namespace LDSkillCraftInvariantDetail
+{
+    struct FCatalogSet
+    {
+        TArray<const FLDDemoAbilityDefinition*> Blanks;
+        TArray<const FLDDemoCardDefinition*> Cards;
+    };
+
+    bool ReadSet(FAutomationTestBase& Test, TSharedPtr<const FLDDemoContentSnapshot>& Content, FCatalogSet& Out)
+    {
+        if (!LDTestApprovedFixture::Read(Test, Content)) { return false; }
+        for (const FLDDemoAbilityDefinition& Ability : Content->Get().Abilities) { if (Ability.bCrafted) { Out.Blanks.Add(&Ability); } }
+        for (const FLDDemoCardDefinition& Card : Content->Get().Cards) { if (Card.Form == ELDCardForm::Build) { Out.Cards.Add(&Card); } }
+        return Test.TestTrue(TEXT("The approved catalog has crafted blanks and build cards"), !Out.Blanks.IsEmpty() && !Out.Cards.IsEmpty());
+    }
+
+    struct FComposed
+    {
+        FLDDemoAbilityValues Values;
+        int64 WindupMs = 0;
+    };
+
+    // The blank at Level with Cards (copies repeat) installed on it, folded by the composer.
+    bool Compose(const FLDDemoContentSnapshot& Content, const FLDDemoAbilityDefinition& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
+        uint8 Level, FComposed& Out, FString& Error)
+    {
+        const FLDDemoAbilityValues* Base = Content.FindValues(Blank, Level, ELDSkillBranch::None);
+        if (!Base)
+        {
+            Error = FString::Printf(TEXT("%s has no values for level %u"), *Blank.Id, uint32(Level));
+            return false;
+        }
+        const FName Host(*Blank.Id);
+        FLDAttributeProjection Projection;
+        uint16 Serial = 1;
+        for (const FLDDemoCardDefinition* Card : Cards)
+        {
+            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = FName(*Card->Id);
+            Term.Serial = Serial++;
+            Term.TargetKind = ELDCardTargetKind::Skill;
+            Term.Active = Host;
+            Term.Level = Level;
+        }
+        Out.Values = *Base;
+        Out.WindupMs = Blank.WindupMs;
+        return LDSkillCraft::Compose(Projection, Host, Content, Blank.Target.Mode, Out.Values, Out.WindupMs, Error);
+    }
+
+    const FLDDemoEffectDefinition* Find(const FLDDemoAbilityValues& Values, ELDDemoEffectOp Op)
+    {
+        return Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op; });
+    }
+
+    bool SameCm(const FLDDemoRational& A, const FLDDemoRational& B)
+    {
+        if (A.Denominator <= 0 || B.Denominator <= 0) { return A.Denominator == B.Denominator && A.Numerator == B.Numerator; }
+        return A.Numerator * B.Denominator == B.Numerator * A.Denominator;
+    }
+
+    bool SameRow(const FLDDemoEffectDefinition& A, const FLDDemoEffectDefinition& B)
+    {
+        return A.GetOp() == B.GetOp() && A.BaseP2 == B.BaseP2 && A.ADRatioBp == B.ADRatioBp && A.APRatioBp == B.APRatioBp
+            && A.AdaptiveRatioBp == B.AdaptiveRatioBp && A.MaxHPRatioBp == B.MaxHPRatioBp && A.ResistRatioBp == B.ResistRatioBp
+            && A.Count == B.Count && A.RatioBp == B.RatioBp && A.DurationMs == B.DurationMs && A.ExtraDurationMs == B.ExtraDurationMs
+            && A.DamageType == B.DamageType && SameCm(A.DistanceCm, B.DistanceCm);
+    }
+
+    // Identical terms regardless of row order (the composer keeps one row per payload operation).
+    bool Same(const FComposed& A, const FComposed& B)
+    {
+        if (A.WindupMs != B.WindupMs || A.Values.MomentumCostP2 != B.Values.MomentumCostP2 || A.Values.CooldownMs != B.Values.CooldownMs
+            || A.Values.Effects.Num() != B.Values.Effects.Num())
+        { return false; }
+        for (const FLDDemoEffectDefinition& Left : A.Values.Effects)
+        {
+            const FLDDemoEffectDefinition* Right = Find(B.Values, Left.GetOp());
+            if (!Right || !SameRow(Left, *Right)) { return false; }
+        }
+        return true;
+    }
+
+    // The card's authored rows of Op summed (level 1 grows nothing; craft costs never grow).
+    struct FCardSums
+    {
+        int64 MomentumP2 = 0, CooldownMs = 0, WindupMs = 0;
+    };
+
+    FCardSums CraftCosts(const FLDDemoCardDefinition& Card)
+    {
+        FCardSums Out;
+        for (const FLDDemoEffectDefinition& Effect : Card.Effects)
+        {
+            if (Effect.GetOp() != ELDDemoEffectOp::CraftCost) { continue; }
+            Out.MomentumP2 += Effect.BaseP2;
+            Out.CooldownMs += Effect.AmountMs;
+            Out.WindupMs += Effect.DelayMs;
+        }
+        return Out;
+    }
+
+    TArray<const FLDDemoCardDefinition*> Fitting(const FCatalogSet& Set, const FLDDemoAbilityDefinition& Blank)
+    {
+        return Set.Cards.FilterByPredicate([&Blank](const FLDDemoCardDefinition* Card) { return LDSkillCraft::Fits(Blank.Target.Mode, *Card); });
+    }
+
+    // No composed cost or time falls below the blank's, and none leaves the nonnegative int64 domain.
+    bool Floors(const FComposed& Composed, const FLDDemoAbilityValues& Base, int64 BaseWindupMs)
+    {
+        return Composed.Values.MomentumCostP2 >= Base.MomentumCostP2 && Composed.Values.CooldownMs >= Base.CooldownMs
+            && Composed.WindupMs >= BaseWindupMs;
+    }
+
+    bool InDomain(const FComposed& Composed)
+    {
+        if (Composed.Values.MomentumCostP2 < 0 || Composed.Values.CooldownMs < 0 || Composed.WindupMs < 0) { return false; }
+        for (const FLDDemoEffectDefinition& Effect : Composed.Values.Effects)
+        {
+            if (Effect.BaseP2 < 0 || Effect.ADRatioBp < 0 || Effect.APRatioBp < 0 || Effect.AdaptiveRatioBp < 0 || Effect.MaxHPRatioBp < 0
+                || Effect.Count < 0 || Effect.RatioBp < 0 || Effect.DurationMs < 0 || Effect.DistanceCm.Numerator < 0)
+            { return false; }
+        }
+        return true;
+    }
+}
+
+// (a) Every build card on every crafted delivery either fits or is refused by Fits; the install rule agrees, a fitting card
+// composes, and a refused one is refused by the composer too (never installed to do nothing).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftInvariantFitTest, "Lockdown.Rules.SkillCraft.InvariantFit",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftInvariantFitTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftInvariantDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    FCatalogSet Set;
+    if (!ReadSet(*this, Content, Set)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    bool bGood = true;
+    for (const FLDDemoAbilityDefinition* Blank : Set.Blanks)
+    {
+        FLDGrowthBuild Build = LDProgression::StartBuild(Definitions);
+        Build.Actives = {{FName(*Blank->Id), 0}};
+        for (const FLDDemoCardDefinition* Card : Set.Cards)
+        {
+            const FString Pair = Card->Id + TEXT(" on ") + Blank->Id;
+            const bool bFits = LDSkillCraft::Fits(Blank->Target.Mode, *Card);
+            FLDCardTarget Target;
+            Target.Kind = ELDCardTargetKind::Skill;
+            Target.Active = FName(*Blank->Id);
+            const ELDGrowthReason Reason = LDProgression::CardTargetReason(Definitions, Build, FName(*Card->Id), Target);
+            bGood &= TestTrue(Pair + TEXT(": the install rule agrees with Fits"), (Reason == ELDGrowthReason::None) == bFits);
+            FComposed Composed;
+            FString Error;
+            const bool bComposed = Compose(*Content, *Blank, {Card}, 1, Composed, Error);
+            bGood &= TestTrue(Pair + TEXT(": composes exactly when it fits ") + Error, bComposed == bFits);
+        }
+    }
+    return bGood;
+}
+
+// (b) Every permutation of every 3-card multiset of fitting cards composes to identical terms.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftInvariantOrderTest, "Lockdown.Rules.SkillCraft.InvariantOrder",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftInvariantOrderTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftInvariantDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    FCatalogSet Set;
+    if (!ReadSet(*this, Content, Set)) { return false; }
+    const uint8 Level = uint8(FMath::Clamp(Content->Get().Progression.MaxLevel, 1, int32(MAX_uint8)));
+    static const int32 Orders[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+    bool bGood = true;
+    int32 Checked = 0;
+    for (const FLDDemoAbilityDefinition* Blank : Set.Blanks)
+    {
+        const TArray<const FLDDemoCardDefinition*> Cards = Fitting(Set, *Blank);
+        for (int32 I = 0; I < Cards.Num(); ++I)
+        for (int32 J = I; J < Cards.Num(); ++J)
+        for (int32 K = J; K < Cards.Num(); ++K)
+        {
+            const FLDDemoCardDefinition* Multiset[3] = {Cards[I], Cards[J], Cards[K]};
+            const FString Label = FString::Printf(TEXT("%s + %s + %s on %s"), *Cards[I]->Id, *Cards[J]->Id, *Cards[K]->Id, *Blank->Id);
+            FComposed First;
+            FString Error;
+            if (!TestTrue(Label + TEXT(" composes ") + Error, Compose(*Content, *Blank, {Multiset[0], Multiset[1], Multiset[2]}, Level, First, Error)))
+            { bGood = false; continue; }
+            bool bSame = true;
+            for (const auto& Order : Orders)
+            {
+                FComposed Other;
+                bSame &= Compose(*Content, *Blank, {Multiset[Order[0]], Multiset[Order[1]], Multiset[Order[2]]}, Level, Other, Error)
+                    && Same(First, Other);
+            }
+            bGood &= TestTrue(Label + TEXT(": every order composes the same skill"), bSame);
+            ++Checked;
+        }
+    }
+    return TestTrue(TEXT("Some multiset was checked"), Checked > 0) && bGood;
+}
+
+// (c) N copies of one card cost exactly N x its bound cost and add N x its additive payloads (damage and its ratios,
+// burn/breach stacks, stun/slow durations, knockback distance); (d) the composed cost and times never fall below the blank's.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftInvariantCopiesTest, "Lockdown.Rules.SkillCraft.InvariantCopies",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftInvariantDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    FCatalogSet Set;
+    if (!ReadSet(*this, Content, Set)) { return false; }
+    // Level 1: the growth factor is 1, so a copy adds its authored amounts.
+    const uint8 Level = 1;
+    bool bGood = true;
+    for (const FLDDemoAbilityDefinition* Blank : Set.Blanks)
+    {
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Blank, Level, ELDSkillBranch::None);
+        if (!TestNotNull(Blank->Id + TEXT(" has level-1 values"), Base)) { bGood = false; continue; }
+        for (const FLDDemoCardDefinition* Card : Fitting(Set, *Blank))
+        {
+            const FCardSums Cost = CraftCosts(*Card);
+            for (int64 N = 1; N <= 3; ++N)
+            {
+                const FString Label = FString::Printf(TEXT("%lld x %s on %s"), N, *Card->Id, *Blank->Id);
+                TArray<const FLDDemoCardDefinition*> Copies;
+                Copies.Init(Card, int32(N));
+                FComposed Composed;
+                FString Error;
+                if (!TestTrue(Label + TEXT(" composes ") + Error, Compose(*Content, *Blank, Copies, Level, Composed, Error))) { bGood = false; continue; }
+                bGood &= TestEqual(Label + TEXT(": momentum"), Composed.Values.MomentumCostP2, Base->MomentumCostP2 + N * Cost.MomentumP2);
+                bGood &= TestEqual(Label + TEXT(": cooldown"), Composed.Values.CooldownMs, Base->CooldownMs + N * Cost.CooldownMs);
+                bGood &= TestEqual(Label + TEXT(": windup"), Composed.WindupMs, Blank->WindupMs + N * Cost.WindupMs);
+                bGood &= TestTrue(Label + TEXT(": nothing falls below the blank"), Floors(Composed, *Base, Blank->WindupMs));
+                for (const FLDDemoEffectDefinition& Authored : Card->Effects)
+                {
+                    const ELDDemoEffectOp Op = Authored.GetOp();
+                    if (!LDSkillCraft::IsPayloadOp(Op)) { continue; }
+                    const FLDDemoEffectDefinition* Had = Find(*Base, Op);
+                    const FLDDemoEffectDefinition* Got = Find(Composed.Values, Op);
+                    if (!TestNotNull(Label + TEXT(": the payload is on the skill"), Got)) { bGood = false; continue; }
+                    const FString Row = FString::Printf(TEXT("%s: op %d "), *Label, int32(Op));
+                    switch (Op)
+                    {
+                    case ELDDemoEffectOp::Damage:
+                        bGood &= TestEqual(Row + TEXT("base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + N * Authored.BaseP2);
+                        bGood &= TestEqual(Row + TEXT("AD"), Got->ADRatioBp, (Had ? Had->ADRatioBp : 0) + N * Authored.ADRatioBp);
+                        bGood &= TestEqual(Row + TEXT("AP"), Got->APRatioBp, (Had ? Had->APRatioBp : 0) + N * Authored.APRatioBp);
+                        bGood &= TestEqual(Row + TEXT("adaptive"), Got->AdaptiveRatioBp, (Had ? Had->AdaptiveRatioBp : 0) + N * Authored.AdaptiveRatioBp);
+                        bGood &= TestEqual(Row + TEXT("max HP"), Got->MaxHPRatioBp, (Had ? Had->MaxHPRatioBp : 0) + N * Authored.MaxHPRatioBp);
+                        break;
+                    case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Breach:
+                        bGood &= TestEqual(Row + TEXT("stacks"), int64(Got->Count), int64(Had ? Had->Count : 0) + N * int64(Authored.Count));
+                        break;
+                    case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Slow:
+                        bGood &= TestEqual(Row + TEXT("duration"), Got->DurationMs, (Had ? Had->DurationMs : 0) + N * Authored.DurationMs);
+                        break;
+                    case ELDDemoEffectOp::Knockback:
+                    {
+                        // Distances add: N x the card's own (over its denominator) plus the blank's.
+                        FLDDemoRational Want = Authored.DistanceCm;
+                        Want.Numerator *= N;
+                        if (Had && Had->DistanceCm.Denominator > 0)
+                        {
+                            Want.Numerator = Want.Numerator * Had->DistanceCm.Denominator + Had->DistanceCm.Numerator * Want.Denominator;
+                            Want.Denominator *= Had->DistanceCm.Denominator;
+                        }
+                        bGood &= TestTrue(Row + TEXT("distance"), SameCm(Got->DistanceCm, Want));
+                        break;
+                    }
+                    default:
+                        // Elements are present once however many copies name them.
+                        bGood &= TestEqual(Row + TEXT("one row"), Composed.Values.Effects.FilterByPredicate(
+                            [Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op; }).Num(), 1);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    return bGood;
+}
+
+// (d) A craft_cost never lowers momentum cost, cooldown or windup below the blank's: every card carries nonnegative costs,
+// and every pair of fitting cards composes at or above the blank.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftInvariantCostFloorTest, "Lockdown.Rules.SkillCraft.InvariantCostFloor",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftInvariantCostFloorTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftInvariantDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    FCatalogSet Set;
+    if (!ReadSet(*this, Content, Set)) { return false; }
+    bool bGood = true;
+    for (const FLDDemoCardDefinition* Card : Set.Cards)
+    {
+        for (const FLDDemoEffectDefinition& Effect : Card->Effects)
+        {
+            if (Effect.GetOp() != ELDDemoEffectOp::CraftCost) { continue; }
+            bGood &= TestTrue(Card->Id + TEXT(": a craft cost only adds"), Effect.BaseP2 >= 0 && Effect.AmountMs >= 0 && Effect.DelayMs >= 0);
+            bGood &= TestEqual(Card->Id + TEXT(": the install rule reads the cost the composer adds"),
+                LDSkillCraft::MomentumCostP2(*Card), CraftCosts(*Card).MomentumP2);
+        }
+    }
+    const uint8 Level = uint8(FMath::Clamp(Content->Get().Progression.MaxLevel, 1, int32(MAX_uint8)));
+    for (const FLDDemoAbilityDefinition* Blank : Set.Blanks)
+    {
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Blank, Level, ELDSkillBranch::None);
+        if (!TestNotNull(Blank->Id + TEXT(" has top-level values"), Base)) { bGood = false; continue; }
+        const TArray<const FLDDemoCardDefinition*> Cards = Fitting(Set, *Blank);
+        for (int32 I = 0; I < Cards.Num(); ++I)
+        for (int32 J = I; J < Cards.Num(); ++J)
+        {
+            FComposed Composed;
+            FString Error;
+            bGood &= TestTrue(Cards[I]->Id + TEXT(" + ") + Cards[J]->Id + TEXT(" on ") + Blank->Id + TEXT(" stays at or above the blank ") + Error,
+                Compose(*Content, *Blank, {Cards[I], Cards[J]}, Level, Composed, Error) && Floors(Composed, *Base, Blank->WindupMs));
+        }
+    }
+    return bGood;
+}
+
+// (e) As many copies as the top-level workshop holds, at the top level, still compose inside the nonnegative int64 domains
+// with exact (unwrapped) bound costs.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftInvariantDomainsTest, "Lockdown.Rules.SkillCraft.InvariantDomains",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftInvariantDomainsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftInvariantDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    FCatalogSet Set;
+    if (!ReadSet(*this, Content, Set)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const uint8 Level = uint8(FMath::Clamp(Definitions.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    const int32 Capacity = LDProgression::CardCapacity(Definitions.Parameters, Level);
+    if (!TestTrue(TEXT("The top-level workshop holds a card"), Capacity > 0)) { return false; }
+    bool bGood = true;
+    for (const FLDDemoAbilityDefinition* Blank : Set.Blanks)
+    {
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Blank, Level, ELDSkillBranch::None);
+        if (!TestNotNull(Blank->Id + TEXT(" has top-level values"), Base)) { bGood = false; continue; }
+        for (const FLDDemoCardDefinition* Card : Fitting(Set, *Blank))
+        {
+            const FString Label = FString::Printf(TEXT("%d x %s on %s at level %u"), Capacity, *Card->Id, *Blank->Id, uint32(Level));
+            TArray<const FLDDemoCardDefinition*> Copies;
+            Copies.Init(Card, Capacity);
+            FComposed Composed;
+            FString Error;
+            if (!TestTrue(Label + TEXT(" composes ") + Error, Compose(*Content, *Blank, Copies, Level, Composed, Error))) { bGood = false; continue; }
+            bGood &= TestTrue(Label + TEXT(": every amount stays in its nonnegative domain"), InDomain(Composed));
+            const FCardSums Cost = CraftCosts(*Card);
+            bGood &= TestEqual(Label + TEXT(": the bound momentum is exact"), Composed.Values.MomentumCostP2, Base->MomentumCostP2 + Capacity * Cost.MomentumP2);
+            bGood &= TestEqual(Label + TEXT(": the bound cooldown is exact"), Composed.Values.CooldownMs, Base->CooldownMs + Capacity * Cost.CooldownMs);
+            bGood &= TestEqual(Label + TEXT(": the bound windup is exact"), Composed.WindupMs, Blank->WindupMs + Capacity * Cost.WindupMs);
+        }
+    }
+    return bGood;
+}
+
+#endif

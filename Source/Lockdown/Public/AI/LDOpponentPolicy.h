@@ -78,6 +78,20 @@ struct FLDOpponentSource
     bool bReady = false;
     // The authority's current reach of this active (the innate dash distance with held boosts); never recomputed.
     int32 RangeCm = 0;
+    // The momentum its release would take now, as the own combat view reports it (a crafted skill's build cards included).
+    int64 MomentumCostP2 = 0;
+};
+
+// A learned Q/W/E as the own build makes it (LDOpponentPolicy::EffectiveActive): the learned branch's target, windup, element
+// and values, and for a crafted skill the blank at the own level with its installed build cards composed in.
+struct FLDOpponentActiveTerms
+{
+    bool bCrafted = false;
+    FLDDemoTargetDefinition Target;
+    int64 WindupMs = 0;
+    ELDDemoSkillElement Element = ELDDemoSkillElement::None;
+    uint32 VocabMask = 0;
+    FLDDemoAbilityValues Values;
 };
 
 // The current active offer (#198): one to three distinct actives that never change until one is chosen.
@@ -564,6 +578,23 @@ namespace LDOpponentPolicy
     LOCKDOWN_API FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input,
         const FLDDemoMonsterDefinition& Monster, const FLDDemoContentSnapshot& Catalog);
     LOCKDOWN_API FLDOpponentUsage AbilityUsage(const FLDDemoAbilityDefinition& Ability);
+    // The terms Active releases with as the own build makes them. A fixed skill: its learned branch's authored target, windup,
+    // element and values. A crafted skill (FLDDemoAbilityDefinition::bCrafted): the blank's values at Self.Level with every
+    // build card Self.Cards installs on it composed in (LDSkillCraft::Compose, the same fold Combat compiles), and the element
+    // of its first composed element payload (fire, water, shock, chill, rot) when the blank has none. Workshop modifiers
+    // (reshape, cooldown_cost) are not applied; the authority's momentum cost is FLDOpponentSource::MomentumCostP2.
+    // False with Error when the active, its branch or a card is not in the catalog or the composition is refused.
+    LOCKDOWN_API bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active,
+        const FLDDemoContentSnapshot& Catalog, FLDOpponentActiveTerms& Out, FString& Error);
+    // What one more copy of build card Card adds to the best learned crafted skill it may go on: the hosts are those
+    // LDProgression::CardTargetReason accepts (crafted, LDSkillCraft::Fits) whose composed momentum cost with the card stays
+    // within MOMENTUM.Max (ApplyInstallCard's rule). OutScore is AI.CardVocabScore x (the payload operations the card
+    // brings that the host lacks, plus one when it strengthens one the host already has) less AI.CardVocabScore x its bound
+    // cost's share (added momentum over MOMENTUM.Max, added cooldown and windup over the host's composed cooldown); the
+    // highest score wins, Q/W/E order on ties. IgnoreSerial (an installed copy) is taken off the own build first, so an
+    // installed build card scores like a stored one. False for a card that is no build card or has no such host.
+    LOCKDOWN_API bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
+        FLDCardTarget& OutHost, double& OutScore, uint16 IgnoreSerial = 0);
     // #198 active preference (OPPONENT_AI.md §6.4): an active that brings a role (engagement or self-protection) the learned
     // actives and blueprints lack comes first; then the fixed target-mode order Unit > GroundPoint > DirectionCone =
     // Issue #287 spec §13: the learned skill below rank 3 that deals the most damage now (lower slot on ties) and its next
@@ -621,10 +652,12 @@ namespace LDOpponentPolicy
         int32& OutCards, int32& OutCardsTotal);
     // Spec §13 card pick: each option scores AI.CardVocabScore per vocabulary key it shares with the installed cards and
     // learned skills, AI.BreakoutCardScore more when it belongs to Goal, plus a jitter in [0, 1) drawn from the offer and the
-    // card; the highest score wins (WantsCardSkip decides a skip first). False without an offer.
+    // card; the highest score wins (WantsCardSkip decides a skip first). A build card scores its BuildCardGain instead of
+    // shared keys (below every other option without a crafted host). False without an offer.
     LOCKDOWN_API bool SelectCard(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, FString& OutCard,
         FString& Error);
-    // The place the AI puts a card (LDProgression::DefaultCardTarget over the own build); false when none exists now.
+    // The place the AI puts a card (LDProgression::DefaultCardTarget over the own build; a build card's BuildCardGain host);
+    // false when none exists now.
     // The installed cards that count against CardCapacity (element medals do not).
     LOCKDOWN_API int32 InstalledCards(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog);
     LOCKDOWN_API bool CardTarget(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
