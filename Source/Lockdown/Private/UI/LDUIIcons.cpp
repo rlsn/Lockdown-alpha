@@ -45,7 +45,13 @@ UTexture2D* LDUIIcons::Find(const FString& IconId)
         static TSet<FString> Reported;
         bool bReported = false;
         Reported.Add(IconId, &bReported);
-        if (!bReported)
+        // The crafted skills' delivery and build card icons have no art yet: they show the name's first character, warned once.
+        const bool bPending = IconId.StartsWith(TEXT("icon_craft_")) || IconId.StartsWith(TEXT("icon_build_"));
+        if (!bReported && bPending)
+        {
+            UE_LOG(LogLDUI, Warning, TEXT("LD_UI_ICON_PENDING '%s' has no art yet; the name's first character stands in."), *IconId);
+        }
+        else if (!bReported)
         {
             UE_LOG(LogLDUI, Error, TEXT("LD_UI_ICON_MISSING '%s' has no imported icon texture; run ImportDemoArt.ps1 -Mode ImportUI."), *IconId);
         }

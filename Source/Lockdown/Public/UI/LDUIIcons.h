@@ -9,7 +9,8 @@ class UTexture2D;
 // /Game/Lockdown/Art/UI/Icons/T_<IconId>, which is always cooked. A content display row names its icon by IconId
 // (icon_<contentId>); the dash and the two recoveries have no display row and use the ids below.
 // An id without an imported texture is logged once as LD_UI_ICON_MISSING; the widget then shows the name's first character
-// on a plain square, so a missing import is visible instead of a blank slot.
+// on a plain square, so a missing import is visible instead of a blank slot. The crafted skills' icon_craft_* and
+// icon_build_* have no art yet and take the same stand-in with a warning (LD_UI_ICON_PENDING) instead of the error.
 namespace LDUIIcons
 {
     inline constexpr TCHAR Folder[] = TEXT("/Game/Lockdown/Art/UI/Icons");
