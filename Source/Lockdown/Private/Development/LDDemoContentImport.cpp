@@ -1576,7 +1576,7 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::CritHeal) |
     OpBit(ELDDemoEffectOp::ShortHpCost) |
     OpBit(ELDDemoEffectOp::ArmorToAd),
-    // A medal names one element.
+    // The retired medal form carries no operation.
     FOpMask(),
     // A build card (DemoContent.FORM_OPS["build"]): active-form payloads, then its modifiers and flat costs.
     OpBit(ELDDemoEffectOp::Damage) | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) |
