@@ -951,6 +951,8 @@ public:
         CaseReason = Reason;
         EndedAtMs = Mode.GetAuthorityNowMs();
         const FLDEvalCase& Row = Case();
+        // The lives still alive at the end have not written their momentum books yet; the trace takes a snapshot.
+        if (Mode.Combat) { Mode.Combat->LogOpenMomentumLedgers(); }
         const TArray<FString> Lines = Capture->End();
         FString Trace = FString::Join(Lines, TEXT("\n"));
         Trace += TEXT("\n");
