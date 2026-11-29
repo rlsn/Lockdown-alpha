@@ -528,7 +528,7 @@ $$
 | Y27 | `card_louder_blast` | 炸得更响 | 元素 | 你触发的反应伤害 +45%（乘区） | reaction |
 | Y28 | `card_endless_burn` | 烧不完 | 元素 | 你施加的灼烧上限 5 → 10 层 | element |
 | Y29 | `card_burn_guard` | 烧着还挺扛揍 | 元素 | 你造成的灼烧伤害的 30% 变成护盾，3 s，同源护盾余额封顶 30% 最大生命 | element, shield |
-| U01 | `card_brain_speed` | 脑转手快 | 转化 | 每 40 法强提升 6% 攻速；每 12 技能急速使普攻附加 10 点魔法伤害 | attack_speed, basic_hit |
+| U01 | `card_brain_speed` | 脑转手快 | 转化 | 每 25 法强提升 4% 攻速；每 10 技能急速使普攻附加 6 点魔法伤害 | attack_speed, basic_hit, skill_cast |
 | U02 | `card_spellblade_echo` | 咒刃回响 | 触发 | 施放技能后 4s 内接下来 2 次普攻向前挥出 280cm 法术剑气（附 0.35×法强魔法伤害并携带宿主元素） | skill_cast, basic_hit, element |
 | U03 | `card_heavy_mallet` | 千斤重锤 | 转化 | 攻速上限锁在 0.75 次/秒；溢出攻速按 140% 转化为普攻伤害与击退距离加成，且第 3 段普攻必定暴击 | basic_hit, combo3, crit, knockback |
 | U04 | `card_let_bullets_fly` | 让子弹飞 | 改造 | 技能弹道与飞行普攻每飞行 100cm 伤害提高 8%，最高 +64% | range, skill_hit, basic_hit |
