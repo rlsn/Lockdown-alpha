@@ -881,9 +881,9 @@ class EvidenceTest(AdapterCase):
 
     def test_host_experiment_switches_follow_the_empower_switches(self):
         proto = manifest()
-        proto["scenario"]["parameters"]["host_switches"] = ["-LDProtoFocusCap=10", "-LDProtoFocusOncePerSwing"]
-        self.assertEqual(lockdown.scenario_problems(proto["scenario"], self.caps), [])
-        self.assertEqual(lockdown.engine_switches(proto), ["-LDProtoFocusCap=10", "-LDProtoFocusOncePerSwing"])
+        proto["scenario"]["parameters"]["host_switches"] = ["-LDProtoFocusCap=10", "-LDProtoFocusOncePerSwing", "-LDProtoY16PerRelease"]
+        self.assertEqual(lockdown.scenario_problems(proto["scenario"], self.caps), [], "a switch name may carry digits")
+        self.assertEqual(lockdown.engine_switches(proto), ["-LDProtoFocusCap=10", "-LDProtoFocusOncePerSwing", "-LDProtoY16PerRelease"])
         self.assertTrue(lockdown.runner_problems(proto, {"engine_switches": ["-LDProtoFocusCap=10"]}))
         empowered = manifest()
         empowered["scenario"]["parameters"].update(empower=True, host_switches=["-LDEmpowerSkillsPay", "-LDEmpowerCost=15"])
