@@ -21,13 +21,13 @@ DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放�
 ## 产品版本
 
 产品版本是 `Config\DefaultGame.ini` 的 `ProjectVersion`：加入房间按它校验，`PackageWin64.ps1` 也从这里读取。
-`main` 上它只是版本线（有人经 PR 改 minor/major 时才变），已发布的版本以 tag 为准：每日打包在本地版本提交里写入
+`main` 上它只是版本线（有人经 PR 改 minor/major 时才变），已发布的版本以 tag 为准：试玩打包工作流在本地版本提交里写入
 发布版本和 `[Lockdown.Build] bReleaseBuild=True`，只随 tag 推送。标题页显示“版本 X.Y.Z (<短提交>)”（提交读不到时为 `unknown`），
 只有该标志为 True 的构建显示裸版本号；其他构建（编辑器、本地打包）写成“版本 X.Y.Z-dev (<短提交>)”（打包自有未提交改动的工作区时注明），以免被当成某个发布版。
-`main` 上的标志必须保持 False，每日打包的 `plan` 遇到 True 会拒绝。
+`main` 上的标志必须保持 False，试玩打包的 `plan` 遇到 True 会拒绝。
 它不同于 `Lockdown.uproject` 的 `FileVersion`/`EngineAssociation`，也不同于协议、目录与枚举版本。
 
-## PR 检查与每日试玩包
+## PR 检查与试玩打包
 
 `.github/workflows/pr-check.yml` 在指向 `main` 的非草稿 PR 每次推送（以及转为 Ready for review）时运行，
 同一 PR 的新推送会取消未完成的旧运行。按整个 PR 相对 base 的差异分流：只改 `docs/**` 或 `*.md` 时，
@@ -53,7 +53,7 @@ DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放�
   `CIResetWorkspace.ps1` 清空 Artifacts 时保留按输入哈希校验的夹具缓存 `Artifacts\DemoContentFixtureCache`。
 它覆盖每个 PR 的最低门槛，不代替改到场景时应跑的 `RunDemo*Check`。
 
-`.github/workflows/nightly-package.yml` 每天 03:00（北京时间）排队一次，也可在 Actions 页手动运行（只能选 `main`）。
+`.github/workflows/nightly-package.yml` 仅支持手动触发。在 Actions 页打开 **Playtest package**，选择 `main` 并点击 **Run workflow**。
 它只在维护者本机的自托管 runner（标签 `lockdown-ue58`）上执行，每次运行发布一个试玩版本，
 检出的是任务开始时 `main` 的最新提交（不是排队时的提交）：
 - `main` 上没有新提交（已有 `vX.Y.Z` tag 指向 HEAD，或指向以 HEAD 为父提交的版本提交）时直接跳过；
@@ -72,7 +72,7 @@ DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放�
   推送 tag `vX` 并以这两个文件发布为 Release `vX`；发布失败时撤回刚推送的 tag，重跑会再次发布。
   随后只保留最新两个 `vX.Y.Z` Release，更早的删除但保留 tag：tag 保存已发布的提交，也是下一个版本号的依据。
 - 产品版本参与加入房间的校验，试玩时所有玩家需使用同一个 Release。
-每日运行不重跑测试与场景：`main` 上每个提交都已通过 PR 检查，它只负责尽快出包。该包本身没跑过任何 `RunDemo*Check` 场景，不能代替里程碑验收。
+打包工作流不重跑测试与场景：`main` 上每个提交都已通过 PR 检查，它只负责尽快出包。该包本身没跑过任何 `RunDemo*Check` 场景，不能代替里程碑验收。
 
 runner 不装成服务，只在手动打开期间接任务；关闭期间排队的运行在 GitHub 上最多等待 24 小时。
 一台 runner 同时只跑一个任务，Start 在本机已有任何 runner 进程时拒绝启动，

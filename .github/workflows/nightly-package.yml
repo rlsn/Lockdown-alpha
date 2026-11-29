@@ -1,6 +1,5 @@
 # Win64 Development playtest release (#78, #130). Runs only on the maintainer's self-hosted runner, which is switched
 # on and off by hand (Scripts/CIRunner.ps1). A run queued while the runner is off waits up to 24 hours.
-# The runner's job-started hook refuses every event except schedule and workflow_dispatch on this repository.
 #
 # Each run on main whose tip no vX.Y.Z tag releases yet (the tag's commit is the tip, or has it as parent):
 #   1. Scripts/CIReleaseVersion.py picks the version (patch after the latest tag, or an untagged newer ini version)
@@ -12,11 +11,9 @@
 #   3. Push tag vX.Y.Z, publish Release vX.Y.Z with the zipped package and its separate symbols zip, then delete all
 #      but the two newest vX.Y.Z Releases. Their tags stay: they hold the released commits and the version sequence.
 # With nothing new on main the run stops after checkout; a manual run with `force` releases the next patch anyway.
-name: Nightly playtest package
+name: Playtest package
 
 on:
-  schedule:
-    - cron: '0 19 * * *' # 03:00 Asia/Shanghai
   workflow_dispatch:
     inputs:
       force:
@@ -50,8 +47,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
         with:
-          # main's tip when the job starts, not the commit that queued it: a re-run, or a schedule that waited for the
-          # runner, releases current main.
+          # Release main's current tip when the runner starts, including on retries and after a queue wait.
           ref: refs/heads/main
           # Depth 1, like the PR check's native job, which shares this workspace: fetch-depth 0 would unshallow the
           # whole history on every run after a PR check, and that long transfer is what gets reset on this runner's
@@ -130,7 +126,7 @@ jobs:
           $notes = Join-Path $output.FullName 'README.txt'
           @(
             "Lockdown 试玩包 $env:VERSION · $short · $date (UTC)"
-            "Win64 Development 构建，由每日打包工作流生成：$runUrl"
+            "Win64 Development 构建，由试玩打包工作流生成：$runUrl"
             '所有玩家需使用同一版本的包，版本不同无法加入房间。'
             ''
             '启动'
