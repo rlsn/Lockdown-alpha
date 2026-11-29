@@ -63,6 +63,7 @@ bool LDProto::Parse(const TCHAR* CommandLine, FLDProtoSettings& Out, FString& Er
         Out.FocusCap = Cap;
     }
     Out.bFocusOncePerSwing = FParse::Param(CommandLine, TEXT("LDProtoFocusOncePerSwing"));
+    Out.bY16PerRelease = FParse::Param(CommandLine, TEXT("LDProtoY16PerRelease"));
     return LDProtoDetail::Seconds(CommandLine, TEXT("LDProtoPotDelay="), 0., 5., Out.PotDelayMs, Error);
 }
 
@@ -105,6 +106,7 @@ FString LDProto::Describe(const FLDProtoSettings& Settings)
         Params.Add(FString::Printf(TEXT("focus_cap=%d"), Settings.FocusCap));
     }
     if (Settings.bFocusOncePerSwing) { Flags.Add(TEXT("FocusOncePerSwing")); }
+    if (Settings.bY16PerRelease) { Flags.Add(TEXT("Y16PerRelease")); }
     return FString::Printf(TEXT("flags=%s params=%s"), *FString::Join(Flags, TEXT(",")), *FString::Join(Params, TEXT(" ")));
 }
 

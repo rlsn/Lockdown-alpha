@@ -1,0 +1,234 @@
+{
+ "schema": "build_evaluation.manifest",
+ "schema_version": 2,
+ "experiment": {
+  "id": "b02-s1-n1-gatling-current",
+  "hypothesis": "A12 在 20 s 长交战里的伤害倍数：现行（无上限）对 F1（上限 10 层、每次挥击最多 1 层）。"
+ },
+ "adapter": {
+  "module": "BuildEvaluationLockdown",
+  "id": "lockdown-demo"
+ },
+ "scenario": {
+  "kind": "duel_site",
+  "parameters": {
+   "site": "capture",
+   "duel_timeout_ms": 26000,
+   "supply_xp": {
+    "subject": 5340,
+    "opponent": 5340
+   },
+   "clear_camps": true
+  }
+ },
+ "sample_class": "diagnostic",
+ "assumptions": [
+  "S1 N1（A10-A11 §15）：满配加特林（S17 三连击 + N5 疯狗乱拳；A05、A06、A09、A12 装在身上；身手 18、力道 18、其余各 4）对刺猬肉山样板（坦克），交战约 20 s。",
+  "对照 arm gatling_no_a12 去掉 A12，量 A12 本身在长交战里的份额；现行与 F1（-LDProtoFocusCap=10 -LDProtoFocusOncePerSwing）是同一组种子的两次运行。",
+  "双方 L16（5340 XP），clear_camps。",
+  "L16 有 5 次等级牌；用不上的等级牌补 card_thick_hide，只进牌库、不安装。"
+ ],
+ "design": {
+  "kind": "paired_arms",
+  "reference": "gatling_no_a12",
+  "arms": [
+   {
+    "id": "gatling",
+    "plan": {
+     "subject": {
+      "opening_preset": [
+       "active_triple_combo"
+      ],
+      "choices": [
+       {
+        "rule": "definition",
+        "definition": "active_triple_combo"
+       },
+       {
+        "rule": "definition",
+        "definition": "active_flurry_rush"
+       },
+       "ai_select",
+       "ai_select"
+      ],
+      "build": [
+       {
+        "step": "allocate_points",
+        "at": "opening_rest",
+        "points": {
+         "stat_agility": 3
+        }
+       },
+       {
+        "step": "allocate_points",
+        "at": "field",
+        "points": {
+         "stat_agility": 15,
+         "stat_strength": 18,
+         "stat_physique": 4,
+         "stat_thick_skin": 4,
+         "stat_brains": 4
+        }
+       },
+       {
+        "step": "install",
+        "at": "field",
+        "card": "card_long_arm",
+        "target": "body"
+       },
+       {
+        "step": "install",
+        "at": "field",
+        "card": "card_both_hands",
+        "target": "body"
+       },
+       {
+        "step": "install",
+        "at": "field",
+        "card": "card_quick_hands",
+        "target": "body"
+       },
+       {
+        "step": "install",
+        "at": "field",
+        "card": "card_heated_up",
+        "target": "body"
+       }
+      ],
+      "level_cards": [
+       "card_long_arm",
+       "card_both_hands",
+       "card_quick_hands",
+       "card_heated_up",
+       "card_thick_hide"
+      ],
+      "presets": [
+       [
+        "active_flurry_rush"
+       ]
+      ]
+     },
+     "opponent": {
+      "choices": [
+       "ai_select",
+       "ai_select",
+       "ai_select",
+       "ai_select"
+      ],
+      "breakout_preset": "breakout_hedgehog"
+     }
+    }
+   },
+   {
+    "id": "gatling_no_a12",
+    "plan": {
+     "subject": {
+      "opening_preset": [
+       "active_triple_combo"
+      ],
+      "choices": [
+       {
+        "rule": "definition",
+        "definition": "active_triple_combo"
+       },
+       {
+        "rule": "definition",
+        "definition": "active_flurry_rush"
+       },
+       "ai_select",
+       "ai_select"
+      ],
+      "build": [
+       {
+        "step": "allocate_points",
+        "at": "opening_rest",
+        "points": {
+         "stat_agility": 3
+        }
+       },
+       {
+        "step": "allocate_points",
+        "at": "field",
+        "points": {
+         "stat_agility": 15,
+         "stat_strength": 18,
+         "stat_physique": 4,
+         "stat_thick_skin": 4,
+         "stat_brains": 4
+        }
+       },
+       {
+        "step": "install",
+        "at": "field",
+        "card": "card_long_arm",
+        "target": "body"
+       },
+       {
+        "step": "install",
+        "at": "field",
+        "card": "card_both_hands",
+        "target": "body"
+       },
+       {
+        "step": "install",
+        "at": "field",
+        "card": "card_quick_hands",
+        "target": "body"
+       }
+      ],
+      "level_cards": [
+       "card_long_arm",
+       "card_both_hands",
+       "card_quick_hands",
+       "card_thick_hide",
+       "card_thick_hide"
+      ],
+      "presets": [
+       [
+        "active_flurry_rush"
+       ]
+      ]
+     },
+     "opponent": {
+      "choices": [
+       "ai_select",
+       "ai_select",
+       "ai_select",
+       "ai_select"
+      ],
+      "breakout_preset": "breakout_hedgehog"
+     }
+    }
+   }
+  ]
+ },
+ "blocks": {
+  "root_seed": "20261290",
+  "splits": {
+   "search": 0,
+   "confirm": 3
+  },
+  "sides": 2
+ },
+ "metrics": {
+  "primary": "damage_dealt_hp",
+  "secondary": [
+   "engage_to_kill_ms",
+   "duel_score",
+   "damage_taken_hp",
+   "subject_casts",
+   "opponent_casts",
+   "subject_hp_end_bp"
+  ],
+  "material_difference": null
+ },
+ "budget": {
+  "class": "standard",
+  "case_wall_timeout_s": 180,
+  "max_case_events": 200000,
+  "max_run_disk_bytes": 2147483648,
+  "max_root_disk_bytes": 6442450944,
+  "max_cases": 12,
+  "run_wall_timeout_s": 5400
+ }
+}

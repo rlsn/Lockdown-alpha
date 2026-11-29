@@ -17,8 +17,11 @@ struct FLDProtoSettings
     // -LDProtoFocusOncePerSwing adds at most one stack per swing (an extra strike on the focus refreshes, never stacks).
     int32 FocusCap = 0;
     bool bFocusOncePerSwing = false;
+    // B02 Y16 count (B02-S5 §4, EXPERIMENT): -LDProtoY16PerRelease gives card_quick_brain's momentum once per release (its
+    // first native skill hit) instead of on every native skill hit.
+    bool bY16PerRelease = false;
 
-    bool Any() const { return bAgency || PotDelayMs >= 0 || FocusCap > 0 || bFocusOncePerSwing; }
+    bool Any() const { return bAgency || PotDelayMs >= 0 || FocusCap > 0 || bFocusOncePerSwing || bY16PerRelease; }
 };
 
 namespace LDProto

@@ -73,6 +73,8 @@ struct FLDCombatCastLedger
     bool bRecast=false;
     // Auto-empower: the caster's serial of an empowered release (0 = none); its hits never give their caster momentum.
     int32 EmpowerSerial=0;
+    // -LDProtoY16PerRelease: card_quick_brain already paid for this release.
+    bool bQuickBrainPaid=false;
 };
 
 // A vulnerability a skill branch left on a life: hits of Scope (from OwnerEntity only when it is set) take RatioBp more.

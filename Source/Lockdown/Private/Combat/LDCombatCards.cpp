@@ -1253,6 +1253,12 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
     {
         TArray<FLDPassiveEffectRef> Brains;
         if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::HasteMomentum,Brains,Error)) { return false; }
+        // -LDProtoY16PerRelease (EXPERIMENT): only a release's first native skill hit pays Y16.
+        if (Proto.bY16PerRelease && !Brains.IsEmpty() && Hit.CastLedger)
+        {
+            if (Hit.CastLedger->bQuickBrainPaid) { return true; }
+            Hit.CastLedger->bQuickBrainPaid=true;
+        }
         for (const FLDPassiveEffectRef& Ref : Brains)
         {
             if (Ref.Effect.BaseP2<=0) { continue; }

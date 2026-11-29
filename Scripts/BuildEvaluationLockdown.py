@@ -27,7 +27,7 @@ import re
 from pathlib import Path
 
 ADAPTER_ID = "lockdown-demo"
-ADAPTER_VERSION = 23
+ADAPTER_VERSION = 24
 # LDBuildEvaluation::MaxCases and MaxBuildSteps of the native driver (LDBuildEvaluationProbe.h); a larger plan is refused
 # before any run.
 NATIVE_MAX_CASES = 500
@@ -1043,7 +1043,9 @@ def level_card_problems(events, ids, plan, contenders, t_out, caps, supply):
                     or reward.get("level") != interval
                     or stage.get("cards", "").split(",") != expected or grant.get("card_offers") != "0"):
                 problems.append(f"PresetNotApplied: the {role} staged, supplied or granted level cards differ from the plan")
-        held = sorted(card["id"] for card in contenders[role]["cards"])
+        # Level-up medals are production rewards of the supply's levels, never level cards (B02: an L16 supply grants them).
+        held = sorted(card["id"] for card in contenders[role]["cards"]
+                      if caps["mechanics"].get(card["id"], {}).get("form") != "medal")
         if held != sorted(expected):
             problems.append(f"PresetNotApplied: the {role} ends with cards {held}, the level cards are {sorted(expected)}")
     return problems
