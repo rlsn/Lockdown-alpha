@@ -223,7 +223,20 @@ void ALDCharacter::Tick(float Delta)
     uint8 CastAbility=0;
     if (bCue && Selected.Cue==ELDObservedActionCue::Cast)
     {
-        if (const LDHitVfx::FSkillLook* Skill=LDHitVfx::SkillLookOf(Facts.CastDefinitionId)) { CastAbility=Skill->Ability; }
+        const LDHitVfx::FSkillLook* Skill=LDHitVfx::SkillLookOf(Facts.CastDefinitionId);
+        // A crafted skill has no look of its own: it borrows one from its delivery and, aimed, its first installed element.
+        TSharedPtr<const FLDDemoContentSnapshot> Content;
+        FString ContentError;
+        if (!Skill && !Facts.CastDefinitionId.IsNone() && LDDemoEntry::LoadRuntimeContent(Content,ContentError) && Content.IsValid())
+        {
+            if (const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(&Content->Get(),Facts.CastDefinitionId))
+            {
+                const FLDProgressionView* Own=PC->ReadOwnProgression();
+                const uint8 Element=Own&&Own->bValid?LDHUD::SlotElement(&Content->Get(),Own,Facts.CastDefinitionId,ELDSkillBranch::None):0;
+                Skill=LDHitVfx::CraftedLookOf(Crafted->Target.Mode,static_cast<ELDDemoElement>(Element));
+            }
+        }
+        if (Skill) { CastAbility=Skill->Ability; }
     }
     Body->SetCastAbility(CastAbility);
     // The shown swing's combo step: the released basic's own, else the step the acting (or predicted) swing advances to
