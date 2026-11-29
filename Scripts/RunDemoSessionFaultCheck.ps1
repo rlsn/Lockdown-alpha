@@ -1,7 +1,8 @@
 [CmdletBinding()]
-param([string]$EngineRoot, [string]$PackageRoot, [ValidateRange(180,900)][int]$TimeoutSeconds=600, [switch]$RefuseOnly)
+param([string]$EngineRoot, [string]$PackageRoot, [ValidateRange(180,900)][int]$TimeoutSeconds=600, [switch]$RefuseOnly, [switch]$LeaveOnly)
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'DemoEntry.ps1')
+if ($RefuseOnly -and $LeaveOnly) { throw 'Choose either -RefuseOnly or -LeaveOnly.' }
 Assert-LDDemoInputs
 $output = New-LDArtifactDirectory $(if ($PackageRoot) { 'DemoSessionFaults-Packaged' } else { 'DemoSessionFaults' })
 $launch = Get-LDGameLaunch -EngineRoot $EngineRoot -PackageRoot $PackageRoot -Output $output
@@ -18,14 +19,19 @@ $errorPattern = 'Fatal error|Assertion failed|Log(Temp|LD\w+): Error:|LogNet: Er
 $expectedFailure = 'LogNet: Error: UEngine::BroadcastNetworkFailure: FailureType = (ConnectionLost|ConnectionTimeout|PendingConnectionFailure|FailureReceived),|LogNet: Error: TravelFailure: '
 # Every role must report each check it owns; a skipped stage cannot pass silently.
 $connection = 'Each role is a real Listen Host or owning client connection'
+$departureNotices = @('The HUD shows one reconnectable interruption for the departing seat',
+    'The HUD shows one confirmed exit for the departing seat')
 $required = @{
     'Leave/Host' = @($connection, 'Every provider is wired: the ready room may start normally', 'The match continues for the remaining contenders after a leave',
         'Leaving publishes no death notice', 'A Host-ended match records no winner', 'The result keeps the leaver as left, not dead',
-        'Leaving credits no kill and marks no one else as left')
+        'Leaving credits no kill and marks no one else as left') + $departureNotices
     'Leave/Client1' = @($connection, 'A Host-ended match records no winner', 'The result keeps the leaver as left, not dead',
-        'Leaving credits no kill and marks no one else as left')
-    'Leave/Client2Match' = @($connection, 'The Lobby leave action is labelled; its prompt names the destination',
+        'Leaving credits no kill and marks no one else as left') + $departureNotices
+    'Leave/Client2Lobby' = @($connection, 'The Lobby leave action is labelled; its prompt names the destination',
         'The Lobby leave confirmation explains the room remains open', 'Cancelling a Lobby leave keeps the member in the room',
+        'The leaver interrupts its owning connection')
+    'Leave/Client2Match' = @('Reconnection restores the same contender on its owning connection',
+        'The reconnecting client receives no replay of its own departure',
         'The in-match menu has no separate end-match action', 'The in-match leave action is labelled; its prompt names the destination',
         'The leave confirmation explains the role-specific outcome', 'The in-match menu offers the shared leave confirmation')
     'Leave/Client2' = @('A voluntary leave is not reported as a failure', 'The menu shows no failure or interruption after a voluntary leave')
@@ -78,7 +84,8 @@ function Start-FaultRole {
     $user = Join-Path $output "$Phase-$Role-User"
     New-Item -ItemType Directory -Path $user | Out-Null
     # Roles that read the frontend or press menu buttons need Slate to tick, so they render offscreen.
-    $render = if ($Ui) { '-windowed -RenderOffScreen -ResX=960 -ResY=540' } else { '-nullrhi' }
+    $render = if ($Phase -eq 'Leave' -and $Role -eq 'Client1') { '-windowed -RenderOffScreen -ForceRes -ResX=1920 -ResY=1080' }
+        elseif ($Ui) { '-windowed -RenderOffScreen -ResX=960 -ResY=540' } else { '-nullrhi' }
     $portArgument = if ($Port) { "-port=$Port" } else { '' }
     $probeArguments = @(
         if ($ClosedPort) { "-LDDemoSessionFaultClosedPort=$ClosedPort" }
@@ -144,17 +151,19 @@ function Assert-FaultLogs {
 $clientUrl = { param([int]$Port, [string]$Name) '127.0.0.1:{0}?Name={1}?LDWire={2}?LDProduct={3}?LDCatalog={4}' -f $Port,$Name,$wire,$version,$digest }
 try {
     if (-not $RefuseOnly) {
-    # Phase 1: a contender leaves mid-match through the real menu; the room continues and the leave is no kill.
+    # Phase 1: a contender reconnects, then leaves through the real menu. The other HUDs distinguish both events.
     $directory = Join-Path $launch.ProbeOutput 'Leave'
     New-Item -ItemType Directory -Path $directory | Out-Null
     $port = New-LoopbackPort
     $leaveHost = Start-FaultRole -Phase 'Leave' -Role 'Host' -Url "/Game/Lockdown/Generated/Maps/L_Demo?listen?Name=FaultHost" -Port $port
     Wait-FaultFiles $directory @('HostJoined.json') @($leaveHost)
-    $stayer = Start-FaultRole -Phase 'Leave' -Role 'Client1' -Url (& $clientUrl $port 'FaultStayer')
+    $stayer = Start-FaultRole -Phase 'Leave' -Role 'Client1' -Url (& $clientUrl $port 'FaultStayer') -Ui
     $leaver = Start-FaultRole -Phase 'Leave' -Role 'Client2' -Url (& $clientUrl $port 'FaultLeaver') -Ui
-    Wait-FaultFiles $directory @('Host.json', 'Client1.json', 'Client2.json', 'Client2Match.json') @($leaveHost, $stayer, $leaver)
+    Wait-FaultFiles $directory @('Host.json', 'Client1.json', 'Client2.json', 'Client2Match.json', 'Client2Lobby.json',
+        'Client1DisconnectNotice.png', 'Client1LeaveNotice.png') @($leaveHost, $stayer, $leaver)
     $leaveHostReport = Read-FaultReport 'Leave' 'Host'
     $stayerReport = Read-FaultReport 'Leave' 'Client1'
+    $null = Read-FaultReport 'Leave' 'Client2Lobby'
     $null = Read-FaultReport 'Leave' 'Client2Match'
     $null = Read-FaultReport 'Leave' 'Client2'
     if ($leaveHostReport.summary.result_id -ne $stayerReport.summary.result_id) { throw "Host and the remaining client disagree on the Host-ended result: $output" }
@@ -163,7 +172,11 @@ try {
     Stop-Role $leaver 'Leaving client'
     Set-Content -LiteralPath (Join-Path $directory 'Finish') -Value 'Complete'
     Stop-Role $leaveHost 'Leave Host'
-    Assert-FaultLogs 'Leave' @()
+    Assert-FaultLogs 'Leave' @('Client2')
+    if ($LeaveOnly) {
+        Write-Host "Session departure notices passed on loopback. Evidence: $output"
+        return
+    }
 
     # Phase 2: the Host process dies mid-match; the client must land on an interrupted menu, never a result.
     $directory = Join-Path $launch.ProbeOutput 'HostLoss'
