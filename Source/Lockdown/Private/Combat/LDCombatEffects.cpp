@@ -868,6 +868,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         // M14: a pierced body does not end the flight; the search goes on past it in the same step.
         FVector SegmentFrom=From;
         bool bEnded=false;
+        // A reflection, a wall bounce or the return turned the flight: it flies on from its new origin next step.
+        bool bTurned=false;
         while (true)
         {
             int32 Struck=INDEX_NONE;
@@ -902,6 +904,13 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 break;
             }
             if (Struck==INDEX_NONE) { break; }
+            // reflect_stance: a reflecting body turns the flight back as its own instead of taking it.
+            if (const FLDBodyCombatState* Reflector=FindBody(Targets[Struck].Body); Reflector && Reflector->ReflectUntilMs>NowMs
+                && ReflectFlight(Projectile,*Reflector,FMath::Lerp(SegmentFrom,Stop,StruckAt),NowMs))
+            {
+                bTurned=true;
+                break;
+            }
             // The first body ends the projectile unless M14 lets it go on; a protected body still stops it (or uses a
             // pierce) and evaluates to zero. The contact is the payload snapshotted at release; a pierced extra body takes
             // M14's share with the same slow and controls.
@@ -910,7 +919,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             FLDCombatHit Contact=Projectile.Payload;
             Contact.HitId=FGuid::NewGuid();
             Contact.Target=Targets[Struck].Body;
-            Contact.FlightDistanceCm=Projectile.TravelledCm+FVector::Dist2D(From,HitAt);
+            Contact.FlightDistanceCm=Projectile.PriorTravelCm+Projectile.TravelledCm+FVector::Dist2D(From,HitAt);
             if (!bFirstContact)
             {
                 const int64 Scale=Contact.DeliveryScaleBp, Bp=Projectile.PierceScaleBp;
@@ -963,10 +972,63 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             bEnded=true;
             break;
         }
+        if (bTurned) { Projectile.AdvancedThroughMs=NowMs; continue; }
         if (bEnded)
         {
             Finished.Add(Index);
             continue;
+        }
+        // bag_reflect: a reflecting enemy bag turns the flight back as its owner's.
+        if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && Bags[BagStruck].bReflect)
+        {
+            const FLDBodyCombatState* BagOwner=FindBody(Bags[BagStruck].Payload.SourceBody);
+            if (BagOwner && ReflectFlight(Projectile,*BagOwner,Stop,NowMs)) { Projectile.AdvancedThroughMs=NowMs; continue; }
+        }
+        // wall_bounce: blocking geometry mirrors the flight on the wall (its normal from a world trace; straight back when
+        // the trace finds none) for the reach it has left.
+        if (BagStruck==INDEX_NONE && ClearFraction<1 && Projectile.WallBounces>0)
+        {
+            const FVector In(Heading.X,Heading.Y,0.);
+            FVector Normal=-In;
+            FHitResult Wall;
+            const FCollisionQueryParams Query(SCENE_QUERY_STAT(LDFlightWall),false);
+            if (GetWorld()->LineTraceSingleByChannel(Wall,Stop-In*20.,Stop+In*60.,ECC_WorldStatic,Query)
+                && !FVector(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0.).IsNearlyZero())
+            { Normal=FVector(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0.).GetSafeNormal(); }
+            const FVector Out=(In-2.*FVector::DotProduct(In,Normal)*Normal).GetSafeNormal2D();
+            --Projectile.WallBounces;
+            const double Flown=FVector::Dist2D(From,Stop);
+            const double Left=FMath::Max(0.,Projectile.RangeCm-Projectile.TravelledCm-Flown);
+            if (Left>0)
+            {
+                Projectile.PriorTravelCm+=Projectile.TravelledCm+Flown;
+                Projectile.OriginCm=FVector(Stop.X,Stop.Y,Origin.Z)-In*2.;
+                Projectile.Direction=Out.IsNearlyZero() ? -In : Out;
+                Projectile.TravelledCm=0;
+                Projectile.RangeCm=Left;
+                Projectile.AdvancedThroughMs=NowMs;
+                continue;
+            }
+        }
+        // projectile_return: at the end of its reach the flight turns back toward its caster once and strikes again in full.
+        else if (BagStruck==INDEX_NONE && ClearFraction>=1 && bReachesRange && Projectile.bReturn && !Projectile.bReturned)
+        {
+            ALDCharacter* Thrower=nullptr;
+            const FLDBodyCombatState* ThrowerState=FindBody(Projectile.SourceBody,&Thrower);
+            const FVector Home=ThrowerState && Thrower && !ThrowerState->bPendingDeath ? FootOf(*Thrower) : Stop;
+            const FVector Back(Home.X-Stop.X,Home.Y-Stop.Y,0.);
+            if (Back.Size2D()>1.)
+            {
+                Projectile.bReturned=true;
+                Projectile.PriorTravelCm+=Projectile.TravelledCm+Step;
+                Projectile.OriginCm=FVector(Stop.X,Stop.Y,Origin.Z);
+                Projectile.Direction=Back.GetSafeNormal2D();
+                Projectile.TravelledCm=0;
+                Projectile.RangeCm=Back.Size2D();
+                Projectile.Struck.Reset();
+                Projectile.AdvancedThroughMs=NowMs;
+                continue;
+            }
         }
         if (BagStruck!=INDEX_NONE || ClearFraction<1 || bReachesRange) { Projectile.LandingCm=Stop; }
         if (BagStruck!=INDEX_NONE)
@@ -988,6 +1050,42 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
     for (const int32 Position : Finished) { if (Projectiles[Position].Landing) { Landed.Add(Projectiles[Position]); } }
     for (int32 Position=Finished.Num()-1; Position>=0; --Position) { Projectiles.RemoveAt(Finished[Position]); }
     for (const FLDCombatProjectile& Flight : Landed) { if (!LandProjectile(Flight,NowMs,Error)) { return false; } }
+    return true;
+}
+
+bool ALDCombatDirector::ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs)
+{
+    if (Flight.Reflections>=MaxFlightReflections || Reflector.bPendingDeath || Reflector.Victim.EntityId==Flight.SourceEntity) { return false; }
+    ++Flight.Reflections;
+    const FLDCombatBodyRef Taker{Reflector.Victim,Reflector.Identity};
+    const FGuid Credit=Reflector.Victim.Kind==ELDVictimKind::Contender ? Reflector.Victim.EntityId : FGuid();
+    const FGuid FirstOwner=Flight.SourceEntity;
+    Flight.SourceBody=Taker;
+    Flight.SourceEntity=Reflector.Victim.EntityId;
+    Flight.CreditOwner=Credit;
+    FLDCombatHit& Payload=Flight.Payload;
+    Payload.SourceBody=Taker;
+    Payload.SourceEntity=Reflector.Victim.EntityId;
+    Payload.CreditOwner=Credit;
+    // The release's snapshot at ReflectKeepBp, a derived step of the reflector's chain; the reflector paid nothing, so it
+    // takes no refund, and the first caster's once-per-release terms (its ledger) stay with that release.
+    Payload.DeliveryScaleBp=Payload.DeliveryScaleBp/10000*ReflectKeepBp+Payload.DeliveryScaleBp%10000*ReflectKeepBp/10000;
+    Payload.CastLedger.Reset();
+    if (Payload.ChainDepth<MAX_uint8) { ++Payload.ChainDepth; }
+    Flight.Landing.Reset();
+    Flight.Bounce.Reset();
+    Flight.Riders.Reset();
+    Flight.bComboCast=false;
+    Flight.PierceRemaining=0;
+    // It can strike its first caster; it flies straight back for its whole reach.
+    Flight.Struck.Reset();
+    const FVector Heading=FVector(Flight.Direction.X,Flight.Direction.Y,0.).GetSafeNormal2D();
+    Flight.PriorTravelCm+=Flight.TravelledCm+FVector::Dist2D(Flight.OriginCm+Heading*Flight.TravelledCm,At);
+    Flight.OriginCm=FVector(At.X,At.Y,Flight.OriginCm.Z);
+    Flight.Direction=-Heading;
+    Flight.TravelledCm=0;
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_REFLECT t=%lld from=%s by=%s count=%d"),NowMs,*LDLog::Id(FirstOwner),
+        *LDLog::Id(Reflector.Victim.EntityId),Flight.Reflections);
     return true;
 }
 

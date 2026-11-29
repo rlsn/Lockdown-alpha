@@ -258,6 +258,13 @@
     "hp_damage": 289,
     "hit_refund": 290,
     "stat_scale": 291,
-    "no_damage": 292
+    "no_damage": 292,
+    "flight": 293,
+    "projectile_return": 294,
+    "wall_bounce": 295,
+    "reflect_stance": 296,
+    "bag_reflect": 297,
+    "displace_resist": 298,
+    "zone_steady": 299
   }
 }

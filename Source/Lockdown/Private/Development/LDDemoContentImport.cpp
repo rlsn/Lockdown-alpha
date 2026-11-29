@@ -303,6 +303,13 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "hit_refund", ELDDemoEffectOp, HitRefund),
     DEMO_ID("effect_ops", "stat_scale", ELDDemoEffectOp, StatScale),
     DEMO_ID("effect_ops", "no_damage", ELDDemoEffectOp, NoDamage),
+    DEMO_ID("effect_ops", "flight", ELDDemoEffectOp, Flight),
+    DEMO_ID("effect_ops", "projectile_return", ELDDemoEffectOp, ProjectileReturn),
+    DEMO_ID("effect_ops", "wall_bounce", ELDDemoEffectOp, WallBounce),
+    DEMO_ID("effect_ops", "reflect_stance", ELDDemoEffectOp, ReflectStance),
+    DEMO_ID("effect_ops", "bag_reflect", ELDDemoEffectOp, BagReflect),
+    DEMO_ID("effect_ops", "displace_resist", ELDDemoEffectOp, DisplaceResist),
+    DEMO_ID("effect_ops", "zone_steady", ELDDemoEffectOp, ZoneSteady),
 };
 #undef DEMO_ID
 
@@ -1456,7 +1463,9 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::ShortHpCost) |
     OpBit(ELDDemoEffectOp::ArmorToAd) |
     OpBit(ELDDemoEffectOp::HitRefund) |
-    OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::NoDamage);
+    OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::NoDamage) | OpBit(ELDDemoEffectOp::Flight) |
+    OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce) | OpBit(ELDDemoEffectOp::ReflectStance) |
+    OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::ZoneSteady);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1472,7 +1481,11 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::NoDamage)
     // Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
     | OpBit(ELDDemoEffectOp::ElementDuration) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::ReactionFactor)
-    | OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::DoubleStall);
+    | OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::DoubleStall)
+    // Flight shape, return and wall bounces; a reflecting stance and bag; displacement resistance (a window, a zone).
+    | OpBit(ELDDemoEffectOp::Flight) | OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce)
+    | OpBit(ELDDemoEffectOp::ReflectStance) | OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist)
+    | OpBit(ELDDemoEffectOp::ZoneSteady);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
 // medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
@@ -2002,6 +2015,36 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         // AmountMs.
         if (!F.Fixed(TEXT("cost_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
             || !OptionalFixed(F, TEXT("cooldown_cut"), TEXT("ms"), TEXT("ms"), Out.AmountMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::Flight:
+        // A flight's shape factors (x1 = 10000 bp, below one slows or narrows): speed MultiplierBp, radius RatioBp, reach
+        // SecondaryRatioBp; copies multiply.
+        if (!OptionalFixed(F, TEXT("speed_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1000, 100000)
+            || !OptionalFixed(F, TEXT("radius_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1000, 100000)
+            || !OptionalFixed(F, TEXT("range_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1000, 100000)
+            || !Check.Require(Out.MultiplierBp > 0 || Out.RatioBp > 0 || Out.SecondaryRatioBp > 0, Path,
+                TEXT("a flight shape changes at least one term"))) { return false; }
+        break;
+    case ELDDemoEffectOp::ProjectileReturn:
+    case ELDDemoEffectOp::BagReflect:
+        // A flight that flies back to its caster at the end of its reach; a skill's bags that reflect enemy flights.
+        break;
+    case ELDDemoEffectOp::WallBounce:
+        // A flight that bounces off blocking geometry Count times (copies add).
+        if (!IntInto(F, TEXT("count"), Out.Count, 1, 8)) { return false; }
+        break;
+    case ELDDemoEffectOp::ReflectStance:
+        // The caster reflects the enemy flights that reach it for DurationMs after the release (copies add).
+        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::DisplaceResist:
+        // The caster keeps RatioBp of the forced displacement it takes for DurationMs after the release.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::ZoneSteady:
+        // The caster keeps RatioBp of the forced displacement it takes while it stands in this skill's zone.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)) { return false; }
         break;
     case ELDDemoEffectOp::HitRefund:
         // The share of its own remaining cooldown a build card's release returns on its first native hit.

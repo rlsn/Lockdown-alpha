@@ -90,5 +90,6 @@ enum class ELDDemoEffectOp : uint16
     IronHedgehog=273, ReactivePlating=274, Desperado=275, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
     CraftCost=279, Heal=280,
     DeliveryAmp=281, EffectAmp=282, BagBurst=283, CritHeal=284, ShortHpCost=285, ArmorToAd=286,
-    Swap=287, Cleanse=288, HpDamage=289, HitRefund=290, StatScale=291, NoDamage=292
+    Swap=287, Cleanse=288, HpDamage=289, HitRefund=290, StatScale=291, NoDamage=292,
+    Flight=293, ProjectileReturn=294, WallBounce=295, ReflectStance=296, BagReflect=297, DisplaceResist=298, ZoneSteady=299
 };

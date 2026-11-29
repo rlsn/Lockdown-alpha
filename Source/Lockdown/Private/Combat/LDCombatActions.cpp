@@ -2039,6 +2039,26 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::ZoneWet:
         case ELDDemoEffectOp::GroundImpact:
         case ELDDemoEffectOp::ContactTrap:
+        // Folded into the composed terms (no_damage), the flight (DeliverReleasePayload), the bags (PlaceBag) and the zones
+        // (ReleaseMechanics).
+        case ELDDemoEffectOp::NoDamage:
+        case ELDDemoEffectOp::Flight:
+        case ELDDemoEffectOp::ProjectileReturn:
+        case ELDDemoEffectOp::WallBounce:
+        case ELDDemoEffectOp::BagReflect:
+        case ELDDemoEffectOp::ZoneSteady:
+            break;
+        case ELDDemoEffectOp::ReflectStance:
+            // The caster reflects enemy flights that reach it (AdvanceProjectiles) until the window ends.
+            Body.ReflectUntilMs=FMath::Max(Body.ReflectUntilMs,Now+Effect.DurationMs);
+            ++Body.StateRevision;
+            break;
+        case ELDDemoEffectOp::DisplaceResist:
+            // The caster keeps RatioBp of the forced displacement it takes (DisplacementKeepBp); a stronger resistance or a
+            // longer window wins.
+            Body.ResistKeepBp=Body.ResistUntilMs>Now ? FMath::Min(Body.ResistKeepBp,Effect.RatioBp) : Effect.RatioBp;
+            Body.ResistUntilMs=FMath::Max(Body.ResistUntilMs,Now+Effect.DurationMs);
+            ++Body.StateRevision;
             break;
         default:
             Error=FString::Printf(TEXT("Active effect opcode %u has no Combat handler."),Effect.Opcode);
@@ -2237,6 +2257,15 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             Projectile.PierceRemaining=FMath::Max(Projectile.PierceRemaining,Pierce->Count);
             if (Projectile.PierceScaleBp<=0) { Projectile.PierceScaleBp=Pierce->MultiplierBp; }
         }
+        // A build card's flight shape (speed, radius, reach factors), its return and its wall bounces.
+        if (const FLDDemoEffectDefinition* Shape=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Flight))
+        {
+            Projectile.SpeedCmPerSec*=double(Shape->MultiplierBp)/10000.;
+            Projectile.RadiusCm*=double(Shape->RatioBp)/10000.;
+            Projectile.RangeCm*=double(Shape->SecondaryRatioBp)/10000.;
+        }
+        Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
+        if (const FLDDemoEffectDefinition* Walls=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::WallBounce)) { Projectile.WallBounces=Walls->Count; }
         Projectile.Payload=Template;
         // A crafted flight leaves its zone, bag or trap where it stops, and bounces from its first struck body.
         if (LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Zone) || LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Bag)

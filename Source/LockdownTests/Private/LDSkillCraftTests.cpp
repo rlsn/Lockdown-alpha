@@ -1205,4 +1205,53 @@ bool FLDSkillCraftGroundLayersTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Flight shape, path and resistance terms: only a flight carries a shape, a return or wall bounces; a reflecting bag stands
+// where a bag does; copies multiply shape factors and steadying zones, add bounces and windows, keep the strongest resistance.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftFlightTermsTest, "Lockdown.Rules.SkillCraft.FlightTerms",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    const ELDDemoTargetMode Flight = ELDDemoTargetMode::DirectionProjectile;
+    for (const ELDDemoEffectOp Op : {ELDDemoEffectOp::Flight, ELDDemoEffectOp::ProjectileReturn, ELDDemoEffectOp::WallBounce})
+    {
+        TestTrue(TEXT("A flight term rides a flight"), LDSkillCraft::Delivers(Flight, Op));
+        TestFalse(TEXT("and nothing else"), LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, Op) || LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, Op));
+    }
+    TestFalse(TEXT("A reflecting bag never stands on a locked body"), LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::BagReflect));
+    TestTrue(TEXT("Resistance rides every face"), LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::DisplaceResist)
+        && LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::ZoneSteady));
+    FLDDemoEffectDefinition Dozer = Row(ELDDemoEffectOp::Flight);
+    Dozer.MultiplierBp = 3500;
+    Dozer.RatioBp = 22000;
+    FLDDemoEffectDefinition Express = Row(ELDDemoEffectOp::Flight);
+    Express.MultiplierBp = 16000;
+    Express.SecondaryRatioBp = 12500;
+    FLDDemoEffectDefinition Walls = Row(ELDDemoEffectOp::WallBounce);
+    Walls.Count = 2;
+    FLDDemoEffectDefinition Resist = Row(ELDDemoEffectOp::DisplaceResist);
+    Resist.RatioBp = 4000;
+    Resist.DurationMs = 3000;
+    FLDDemoEffectDefinition Steady = Row(ELDDemoEffectOp::ZoneSteady);
+    Steady.RatioBp = 5000;
+    FLDDemoAbilityValues Values;
+    int64 WindupMs = 0;
+    FString Error;
+    for (const FLDDemoEffectDefinition& Effect : {Dozer, Express, Walls, Walls, Resist, Resist, Steady, Steady})
+    {
+        if (!TestTrue(TEXT("The flight terms compose: ") + Error, LDSkillCraft::AddCopy(Flight, {Effect}, Values, WindupMs, Error))) { return false; }
+    }
+    const FLDDemoEffectDefinition* Shape = Find(Values, ELDDemoEffectOp::Flight);
+    TestTrue(TEXT("Shape factors multiply (x0.35 x1.6 speed, x2.2 radius, x1.25 reach)"), Shape && Shape->MultiplierBp == 5600
+        && Shape->RatioBp == 22000 && Shape->SecondaryRatioBp == 12500);
+    const FLDDemoEffectDefinition* Bounces = Find(Values, ELDDemoEffectOp::WallBounce);
+    TestTrue(TEXT("Wall bounces add"), Bounces && Bounces->Count == 4);
+    const FLDDemoEffectDefinition* Window = Find(Values, ELDDemoEffectOp::DisplaceResist);
+    TestTrue(TEXT("Resisting windows add, the share stays"), Window && Window->RatioBp == 4000 && Window->DurationMs == 6000);
+    const FLDDemoEffectDefinition* Zone = Find(Values, ELDDemoEffectOp::ZoneSteady);
+    TestTrue(TEXT("Steadying copies multiply"), Zone && Zone->RatioBp == 2500);
+    return true;
+}
+
 #endif

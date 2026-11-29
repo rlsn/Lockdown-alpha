@@ -292,10 +292,12 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     // A push is blocked by bodies as well as static geometry (#198 F: C02 reads its first real block).
     // Spec §8.3: a body on an enemy's ice slides GROUND.IceDisplacementScale as far.
     double PushCm=Hit.KnockbackCm;
-    if (!Hit.bKnockbackPull)
+    // Displacement resistance (size, a resisting window, a steadying zone): another body's pushes and pulls travel the kept
+    // share, never below DisplacementKeepFloorBp.
+    if (Hit.SourceEntity!=Body.Victim.EntityId)
     {
-        const int64 KeepBp=HulkingKnockbackKeepBp(Body);
-        if (KeepBp>0 && KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
+        const int64 KeepBp=DisplacementKeepBp(Body,FootOf(Target),NowMs);
+        if (KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
     }
     if (Body.bOnEnemyIce)
     {
@@ -309,6 +311,19 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_KNOCKBACK victim=%s source=%s cm=%.0f ms=%lld pull=%d"),*Body.Victim.EntityId.ToString(),
         *Hit.SourceEntity.ToString(),Hit.KnockbackCm,Hit.KnockbackMs,Hit.bKnockbackPull ? 1 : 0);
     return true;
+}
+
+int64 ALDCombatDirector::DisplacementKeepBp(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const
+{
+    int64 KeepBp=FMath::Clamp<int64>(HulkingKnockbackKeepBp(Body),0,10000);
+    if (Body.ResistUntilMs>NowMs) { KeepBp=KeepBp*FMath::Clamp<int64>(Body.ResistKeepBp,0,10000)/10000; }
+    for (const FLDCombatZone& Zone : Zones)
+    {
+        if (Zone.SourceEntity==Body.Victim.EntityId && Zone.SteadyKeepBp<10000 && Zone.EndMs>NowMs && NowMs>=Zone.StartMs
+            && FVector::DistSquared2D(Foot,Zone.CentreCm)<=Zone.RadiusCm*Zone.RadiusCm)
+        { KeepBp=KeepBp*FMath::Max<int64>(Zone.SteadyKeepBp,0)/10000; }
+    }
+    return FMath::Max(KeepBp,DisplacementKeepFloorBp);
 }
 
 bool ALDCombatDirector::ExpireMechanics(FLDBodyCombatState& Body, int64 NowMs)
@@ -527,6 +542,8 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             Zone.APRatioBp=Damage->APRatioBp;
             Zone.DamageType=Damage->DamageType;
         }
+        // zone_steady (any card of the skill): its owner resists displacement inside every zone of the release.
+        if (const FLDDemoEffectDefinition* Steady=FindOp(Values,ELDDemoEffectOp::ZoneSteady)) { Zone.SteadyKeepBp=Steady->RatioBp; }
         Zone.CreatedSerial=++NextAreaSerial;
         Zones.Add(MoveTemp(Zone));
     }

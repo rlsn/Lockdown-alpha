@@ -110,7 +110,10 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         Centre.Z=Action.TargetPoint.Z;
         if (bLandingDelivery) { Centre=Action.TargetPoint; }
         else if (bSelf) { Centre=Behind; }
+        const int32 BagsBefore = Bags.Num();
         if (!PlaceBag(Body, Payload, *Bag, Centre, NowMs, Error)) { return false; }
+        // bag_reflect: the skill's bag turns enemy flights back.
+        if (Bags.Num() > BagsBefore && Op(Values, ELDDemoEffectOp::BagReflect)) { Bags.Last().bReflect = true; }
         bHandled=!bSelf;
         // A crafted skill may carry a trap beside its bag: both stand on the point.
         if (!Op(Values, ELDDemoEffectOp::ContactTrap)) { return true; }

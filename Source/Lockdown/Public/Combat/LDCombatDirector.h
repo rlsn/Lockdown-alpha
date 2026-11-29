@@ -357,6 +357,10 @@ struct FLDBodyCombatState
     // Crowd protection: the forced-displacement diminishing and steady window, and the rolling hard-control budget.
     FLDDisplacementChain Displacement;
     FLDHardControlBudget ControlBudget;
+    // reflect_stance: enemy flights reaching this body before ReflectUntilMs turn back as its own (ReflectFlight).
+    int64 ReflectUntilMs=0;
+    // displace_resist: until ResistUntilMs this body keeps ResistKeepBp of the forced displacement it takes.
+    int64 ResistKeepBp=10000, ResistUntilMs=0;
     // C-10 prototype (-LDProtoAgency only): the contender's agency meter of this life.
     FLDAgencyMeter Agency;
     // Disarm and Stun instances (LDCombatControl); each keeps its effect, source and half-open expiry.
@@ -757,6 +761,8 @@ struct FLDCombatBag
     TWeakObjectPtr<AActor> Blocker;
     FGuid WallTo, WallKey;
     TWeakObjectPtr<AActor> WallBlocker;
+    // bag_reflect: an enemy flight that strikes this bag turns back as its owner's (ReflectFlight).
+    bool bReflect=false;
 };
 
 // #198 F: what a delayed ground blast is: a ground impact's landing or a trap's detonation.
@@ -837,6 +843,14 @@ struct FLDCombatProjectile
     // Auto-empower: an empowered flying punch pierces to the end of its flight; the bodies past the first take added damage
     // (no on-hit, no combo step, no lifesteal).
     bool bEmpowerPunch=false;
+    // projectile_return: at the end of its reach the flight turns back toward its caster once and strikes again in full.
+    bool bReturn=false, bReturned=false;
+    // wall_bounce: blocking geometry turns the flight WallBounces more times (mirrored on the wall).
+    int32 WallBounces=0;
+    // The times a reflector turned this flight (ReflectFlight, at most MaxFlightReflections).
+    int32 Reflections=0;
+    // The distance flown before the latest turn (a return, a wall bounce or a reflection): contacts count it as flown.
+    double PriorTravelCm=0;
 };
 
 // A ground zone (EFFECT zone): Count pulses from StartMs+DelayMs every IntervalMs, and (#198) a slow check and a burn check
@@ -878,6 +892,8 @@ struct FLDCombatZone
     // C17: moved once already (never again); CreatedSerial orders the owner's zones and traps by creation.
     bool bRelocated=false;
     uint64 CreatedSerial=0;
+    // zone_steady: its owner keeps SteadyKeepBp of the forced displacement it takes while inside.
+    int64 SteadyKeepBp=10000;
 };
 
 // A build card's chain_bounce: after the first hit, every IntervalMs the nearest not yet struck legal enemy within RadiusCm of the last
@@ -909,6 +925,11 @@ public:
     // A self release's bag stands this far behind its caster (opposite the aim).
     static constexpr double SelfBagBehindCm=150.;
     static constexpr int64 LockMissCooldownMs=1000;
+    // A reflected flight: at most this many reflections, each keeping ReflectKeepBp of the payload.
+    static constexpr int32 MaxFlightReflections=2;
+    static constexpr int64 ReflectKeepBp=7000;
+    // The product of a body's displacement resistances never keeps less than this share.
+    static constexpr int64 DisplacementKeepFloorBp=2500;
     static constexpr int32 TechPendingHitsCap=16384;
     ALDCombatDirector();
     virtual void Tick(float Delta) override;
@@ -1298,6 +1319,13 @@ private:
     // a window settles only after every fact up to its boundary was committed (spec §13.3).
     bool ApplyPendingHits(int64 NowMs, FString& Error);
     bool AdvanceProjectiles(FString& Error);
+    // A reflector (its stance or its bag) turns Flight at At: the flight becomes Reflector's (kills, assists and recap), keeps
+    // ReflectKeepBp of its payload, can strike its first caster, pays its new owner no momentum and leaves no creation.
+    // False when the flight was already reflected MaxFlightReflections times.
+    bool ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs);
+    // The share of another body's forced displacement Body keeps now: its size (hulking_presence), its resistance window
+    // (displace_resist) and the zone_steady zones it stands in multiply, never below DisplacementKeepFloorBp.
+    int64 DisplacementKeepBp(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const;
     // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.
     bool LandProjectile(const FLDCombatProjectile& Flight, int64 NowMs, FString& Error);
     // True while LandProjectile places a flight's creations (StartSkillDelivery and ReleaseMechanics place them at the

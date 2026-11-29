@@ -65,6 +65,10 @@ struct FLDBuildPrimitivesAccess
     {return D.ReleaseMonsterSkill(A,B,Action,Reject,Error);}
     static bool MonsterStep(ALDCombatDirector& D,int64 Now,FString& Error){return D.AdvanceMonsterStrikes(Now,Error);}
     static TArray<FLDCombatZone>& Zones(ALDCombatDirector& Driver) { return Driver.Zones; }
+    static bool Reflect(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FLDBodyCombatState& By, const FVector& At, int64 NowMs)
+    { return Driver.ReflectFlight(Flight, By, At, NowMs); }
+    static int64 DisplacementKeep(ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs)
+    { return Driver.DisplacementKeepBp(Body, Foot, NowMs); }
     static bool ApplyHit(ALDCombatDirector& Driver, const FLDCombatHit& Hit, FString& Error) { return Driver.ApplyHit(Hit, Error); }
     static bool AdvanceBurns(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBurns(NowMs, Error); }
     static bool LandBasic(ALDCombatDirector& Driver, ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatAction& Action,
@@ -5007,6 +5011,73 @@ bool FLDCraftDamageComponentsTest::RunTest(const FString& Parameters)
     if (!F.Apply(Fresh(), Error)) { AddError(Error); return false; }
     TestEqual(TEXT("Another release stuns again"), F.Body(Victim).Stuns.Num(), 2);
     return true;
+}
+
+// One reflection mechanism (reflect_stance, bag_reflect): the flight becomes the reflector's (kills, assists, recap), keeps
+// 70% of its payload per reflection, may strike its first caster, takes no refund ledger, and turns at most twice.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatReflectFlightTest, "Lockdown.Rules.Combat.Flight.Reflect",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatReflectFlightTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Reflector = F.AddBody();
+    FLDCombatProjectile Flight;
+    Flight.SourceBody = Caster;
+    Flight.SourceEntity = Caster.Victim.EntityId;
+    Flight.CreditOwner = Caster.Victim.EntityId;
+    Flight.OriginCm = FVector::ZeroVector;
+    Flight.Direction = FVector(1, 0, 0);
+    Flight.TravelledCm = 300;
+    Flight.RangeCm = 800;
+    Flight.Struck.Add(FGuid::NewGuid());
+    Flight.Payload = FFixture::Hit(Caster, Reflector, 1000);
+    Flight.Payload.CastLedger = MakeShared<FLDCombatCastLedger>();
+    bool bGood = TestTrue(TEXT("A reflector turns the flight"),
+        FAccess::Reflect(*F.Driver, Flight, F.Body(Reflector), FVector(300, 0, 0), 1000));
+    bGood &= TestTrue(TEXT("It becomes the reflector's, kills and assists included"), Flight.SourceEntity == Reflector.Victim.EntityId
+        && Flight.Payload.SourceEntity == Reflector.Victim.EntityId && Flight.Payload.CreditOwner == Reflector.Victim.EntityId
+        && Flight.Payload.SourceBody == Reflector);
+    bGood &= TestTrue(TEXT("It keeps 70% of the payload, no ledger, may strike anyone again, and flies back"),
+        Flight.Payload.DeliveryScaleBp == 7000 && !Flight.Payload.CastLedger.IsValid() && Flight.Struck.IsEmpty()
+        && Flight.Direction.Equals(FVector(-1, 0, 0)) && Flight.TravelledCm == 0 && FMath::IsNearlyEqual(Flight.PriorTravelCm, 300.));
+    bGood &= TestFalse(TEXT("Its own reflector cannot turn it again"), FAccess::Reflect(*F.Driver, Flight, F.Body(Reflector), FVector::ZeroVector, 1000));
+    bGood &= TestTrue(TEXT("The first caster can reflect it back (70% again)"),
+        FAccess::Reflect(*F.Driver, Flight, F.Body(Caster), FVector::ZeroVector, 1000) && Flight.Payload.DeliveryScaleBp == 4900);
+    bGood &= TestFalse(TEXT("A flight turns at most twice"), FAccess::Reflect(*F.Driver, Flight, F.Body(Reflector), FVector::ZeroVector, 1000));
+    return bGood;
+}
+
+// Displacement resistance: size, a resisting window and the caster's own steadying zones multiply what another body's push
+// or pull keeps, never below a quarter (never immunity).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatDisplacementResistTest, "Lockdown.Rules.Combat.Control.DisplacementResist",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatDisplacementResistTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody();
+    FLDBodyCombatState& Body = F.Body(Holder);
+    const FVector Foot(0, 0, 0);
+    bool bGood = TestEqual(TEXT("No resistance keeps the whole push"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(10000));
+    Body.ResistKeepBp = 4000;
+    Body.ResistUntilMs = 4000;
+    bGood &= TestEqual(TEXT("A resisting window keeps its share"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(4000));
+    bGood &= TestEqual(TEXT("until it ends"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 4000), int64(10000));
+    FLDCombatZone& Zone = FAccess::Zones(*F.Driver).AddDefaulted_GetRef();
+    Zone.SourceEntity = Holder.Victim.EntityId;
+    Zone.CentreCm = FVector(100, 0, 0);
+    Zone.RadiusCm = 200;
+    Zone.StartMs = 0;
+    Zone.EndMs = 5000;
+    Zone.SteadyKeepBp = 5000;
+    bGood &= TestEqual(TEXT("Its own steadying zone halves it"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 4500), int64(5000));
+    bGood &= TestEqual(TEXT("not outside the zone"), FAccess::DisplacementKeep(*F.Driver, Body, FVector(500, 0, 0), 4500), int64(10000));
+    bGood &= TestEqual(TEXT("Together they never keep less than a quarter"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(2500));
+    FAccess::Zones(*F.Driver).Reset();
+    return bGood;
 }
 
 #endif

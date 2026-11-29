@@ -118,6 +118,9 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::SelfBuff: case ELDDemoEffectOp::ChainBounce:
     case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Swap: case ELDDemoEffectOp::Cleanse:
     case ELDDemoEffectOp::HpDamage:
+    case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
+    case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::DisplaceResist:
+    case ELDDemoEffectOp::ZoneSteady:
         return true;
     default:
         return false;
@@ -149,8 +152,13 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
     // to pass through.
     case ELDDemoEffectOp::ChainBounce:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
-    case ELDDemoEffectOp::ProjectilePierce:
+    // A flight's shape, its return and its wall bounces need a flight.
+    case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileReturn:
+    case ELDDemoEffectOp::WallBounce:
         return Mode==ELDDemoTargetMode::DirectionProjectile;
+    // A reflecting bag stands where a bag does.
+    case ELDDemoEffectOp::BagReflect:
+        return Mode!=ELDDemoTargetMode::Unit;
     // A swap trades places with the one body a unit or a flight strikes first; an area has no single body.
     case ELDDemoEffectOp::Swap:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
@@ -690,6 +698,35 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 && MaxCm(Into.DistanceCm,Effect.DistanceCm);
             Into.DelayMs=FMath::Max(Into.DelayMs,Effect.DelayMs);
             Into.Count=FMath::Max(Into.Count,Effect.Count);
+            break;
+        case ELDDemoEffectOp::Flight:
+        {
+            // Shape factors multiply (an unset factor is x1).
+            const auto Mul=[bAdded](int64& Held, int64 Bp)
+            {
+                const int64 From=bAdded || Held<=0 ? 10000 : Held;
+                Held=Bp<=0 ? From : From*Bp/10000;
+            };
+            Mul(Into.MultiplierBp,Effect.MultiplierBp);
+            Mul(Into.RatioBp,Effect.RatioBp);
+            Mul(Into.SecondaryRatioBp,Effect.SecondaryRatioBp);
+            bFits=Into.MultiplierBp>0 && Into.RatioBp>0 && Into.SecondaryRatioBp>0;
+            break;
+        }
+        case ELDDemoEffectOp::WallBounce:
+            bFits=AddCount(Into.Count,Effect.Count);
+            break;
+        case ELDDemoEffectOp::ReflectStance:
+            bFits=AddInto(Into.DurationMs,Effect.DurationMs);
+            break;
+        case ELDDemoEffectOp::DisplaceResist:
+            // The strongest resistance; windows add.
+            Into.RatioBp=bAdded ? Effect.RatioBp : FMath::Min(Into.RatioBp,Effect.RatioBp);
+            bFits=AddInto(Into.DurationMs,Effect.DurationMs);
+            break;
+        case ELDDemoEffectOp::ZoneSteady:
+            // Copies multiply what is kept (the release floors the product, ALDCombatDirector::DisplacementKeepBp).
+            Into.RatioBp=bAdded ? Effect.RatioBp : FMath::Max<int64>(1,Into.RatioBp*Effect.RatioBp/10000);
             break;
         default:
             // wet, electrify, chill, zone_wet, dispel_slow, cleanse, swap: present once.
