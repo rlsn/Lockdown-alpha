@@ -3976,4 +3976,77 @@ bool FLDDemoOpponentCraftedCastsTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// Passive cards are scored by what they add to the own build (PassiveGain): a skill passive gains with every crafted skill it
+// touches, installed passives scale the next one down, a card without a place scores -1, and a pick weighs passives and
+// build cards on one scale.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentPassiveScoreTest, "Lockdown.Rules.DemoOpponentPolicy.PassiveScore",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentPassiveScoreTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const uint32 SkillKeys = (1u << uint32(ELDCardVocab::SkillHit)) | (1u << uint32(ELDCardVocab::SkillCast));
+    const FLDDemoCardDefinition* SkillPassive = PassiveWith(C, SkillKeys);
+    if (!TestNotNull(TEXT("The catalog has a passive of skill hits or casts"), SkillPassive)) { return false; }
+    FLDOpponentSelf One;
+    One.Level = 10;
+    One.CardCapacity = 6;
+    One.Actives = {DefaultSkill(C, 0)};
+    FLDOpponentSelf Three = One;
+    Three.Actives = {DefaultSkill(C, 0), DefaultSkill(C, 1), DefaultSkill(C, 2)};
+    const double OnOne = LDOpponentPolicy::PassiveGain(One, C, SkillPassive->Id);
+    const double OnThree = LDOpponentPolicy::PassiveGain(Three, C, SkillPassive->Id);
+    bool bGood = TestTrue(TEXT("A skill passive is worth more with every crafted skill it touches"), OnOne > 0. && OnThree > OnOne);
+    // Two passives already installed scale the next one down by CardCapacity / (CardCapacity + 2).
+    FLDOpponentSelf Crowded = Three;
+    for (const FLDDemoCardDefinition& Row : C.Get().Cards)
+    {
+        if (Crowded.Cards.Num() >= 2 || Row.Form == ELDCardForm::Build || Row.Id == SkillPassive->Id) { continue; }
+        FLDCardTarget Place;
+        if (!LDOpponentPolicy::CardTarget(Crowded, C, Row.Id, Place)) { continue; }
+        FLDOpponentCard Copy;
+        Copy.Serial = uint16(Crowded.Cards.Num() + 1);
+        Copy.DefinitionId = Row.Id;
+        Copy.TargetKind = Place.Kind;
+        Copy.TargetActive = Place.Active.IsNone() ? FString() : Place.Active.ToString();
+        Crowded.Cards.Add(Copy);
+    }
+    if (TestEqual(TEXT("Two passives with a place"), Crowded.Cards.Num(), 2))
+    {
+        bGood &= TestTrue(TEXT("Installed passives scale the next one down"), FMath::IsNearlyEqual(
+            LDOpponentPolicy::PassiveGain(Crowded, C, SkillPassive->Id), OnThree * 6. / 8., 1.e-6));
+        const double Held = LDOpponentPolicy::PassiveGain(Crowded, C, Crowded.Cards[0].DefinitionId);
+        bGood &= TestTrue(TEXT("An installed passive leaves itself out of that count"), Held <= 0.
+            || LDOpponentPolicy::PassiveGain(Crowded, C, Crowded.Cards[0].DefinitionId, Crowded.Cards[0].Serial) > Held);
+    }
+    const FLDDemoCardDefinition* Build = C.Get().Cards.FindByPredicate([](const FLDDemoCardDefinition& Row) { return Row.Form == ELDCardForm::Build; });
+    bGood &= TestTrue(TEXT("A build card is no passive"), Build && LDOpponentPolicy::PassiveGain(Three, C, Build->Id) < 0.);
+    // One scale: a pick between a passive and a build card takes the one that adds more (jitter below one unit).
+    FLDOpponentSelf Picker = Three;
+    FLDCardTarget Host;
+    double BuildGain = 0;
+    const FLDDemoCardDefinition* Hosted = C.Get().Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row)
+        { return Row.Form == ELDCardForm::Build && LDOpponentPolicy::BuildCardGain(Picker, C, Row.Id, Host, BuildGain); });
+    if (TestNotNull(TEXT("A build card fits a default delivery"), Hosted))
+    {
+        LDOpponentPolicy::BuildCardGain(Picker, C, Hosted->Id, Host, BuildGain);
+        FLDOpponentCardOffer Offer;
+        Offer.OfferId = FGuid(0xA5, 0, 0, 1);
+        Offer.OfferRevision = 1;
+        Offer.Options = {SkillPassive->Id, Hosted->Id};
+        Picker.CardOffer = Offer;
+        FString Picked, Error;
+        if (FMath::Abs(BuildGain - OnThree) >= 1.)
+        {
+            bGood &= TestTrue(TEXT("The pick takes what adds more"), LDOpponentPolicy::SelectCard(Picker, C, NAME_None, Picked, Error)
+                && Picked == (BuildGain > OnThree ? Hosted->Id : SkillPassive->Id));
+        }
+        bGood &= TestFalse(TEXT("An offer of cards that add something is not skipped"), LDOpponentPolicy::WantsCardSkip(Picker, C));
+    }
+    return bGood;
+}
+
 #endif
