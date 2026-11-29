@@ -127,25 +127,6 @@ FString LDHUD::RegenText(const FLDOwnerState& Own,const FLDCombatOwnerView* Comb
     return FMath::IsFinite(Rate)&&Rate>=0?FString::Printf(TEXT("+%.1f/s"),Rate):FString();
 }
 
-FString LDHUD::RankDots(uint8 Rank)
-{
-    FString Out;
-    for(uint8 Index=1;Index<=3;++Index){Out+=Index<=Rank?TEXT("●"):TEXT("○");}
-    return Out;
-}
-
-TArray<ELDSkillBranch> LDHUD::NextBranches(ELDSkillBranch Current)
-{
-    using B=ELDSkillBranch;
-    switch(Current)
-    {
-    case B::None: return {B::A,B::B};
-    case B::A: return {B::A1,B::A2};
-    case B::B: return {B::B1,B::B2};
-    default: return {};
-    }
-}
-
 LDHUD::FBranchCardView LDHUD::BranchCard(const FLDDemoContentDefinitions* Content,FName AbilityId,ELDSkillBranch Path,const FCardStats& Stats)
 {
     FBranchCardView Out;
@@ -3126,10 +3107,6 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         Row.Changes=HudCraftChanges(Before.Numbers,After.Numbers);
     }
     return Out;
-}
-bool LDHUD::CanRankUp(const FLDActiveSlotView* Learned,int32 SkillPoints,const FLDDemoContentDefinitions* Content)
-{
-    return Learned&&SkillPoints>0&&LDSkillBranch::RankOf(Learned->Branch)<3&&!CraftedAbility(Content,Learned->DefinitionId);
 }
 uint8 LDHUD::SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId,
     ELDSkillBranch Branch)

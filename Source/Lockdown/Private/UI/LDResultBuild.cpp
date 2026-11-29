@@ -173,22 +173,7 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
                 { return A.DefinitionId == Column.Active; });
                 if (FoundActive)
                 {
-                    const uint8 Rank = LDSkillBranch::RankOf(FoundActive->Branch);
-                    FString Tip = LDHUD::ContentName(Content, Column.Active.ToString()) + FString::Printf(TEXT(" · %s %u"), LDTerms::SkillRank, uint32(Rank));
-                    if (FoundActive->Branch != ELDSkillBranch::None)
-                    {
-                        const LDHUD::FBranchCardView BranchView = LDHUD::BranchCard(Content, Column.Active, FoundActive->Branch, LDHUD::FCardStats());
-                        if (!BranchView.Name.IsEmpty()) { Tip += TEXT("（") + BranchView.Name + TEXT("）"); }
-                    }
-                    Icon->SetToolTipText(FText::FromString(Tip));
-                    if (bExpanded)
-                    {
-                        UTextBlock* Dots = BoardText(Tree, LDHUD::RankDots(Rank), FMath::Max(8, FMath::RoundToInt(9 * TextScale)));
-                        Dots->SetColorAndOpacity(Rank >= 3 ? LDBroadcast::Gold : LDBroadcast::White);
-                        auto* DotsSlot = Head->AddChildToHorizontalBox(Dots);
-                        DotsSlot->SetVerticalAlignment(VAlign_Bottom);
-                        DotsSlot->SetPadding(FMargin(2, 0, 0, 0));
-                    }
+                    Icon->SetToolTipText(FText::FromString(LDHUD::ContentName(Content, Column.Active.ToString())));
                 }
             }
         }

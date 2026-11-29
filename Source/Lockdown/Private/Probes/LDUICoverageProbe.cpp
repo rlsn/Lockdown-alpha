@@ -978,60 +978,9 @@ public:
                 if(Now-HeldAt>=2.&&Once(Now,1)){Dev(PC,ELDDevTestOp::SetCountdownPaused,1);Key(PC,PC.BindingKey(TEXT("Scoreboard")),true);}
                 return Now-HeldAt>=3.;
             },90.});
-        // The rank-up page of a slot that can rank up. (The live skill card follows the OS cursor, which the probe leaves
-        // alone, so it is not shot here.)
-        Pages.Add({TEXT("Match_RankUp"),[this](ALDPlayerController& PC,double Now)
-            {
-                if(Once(Now,0))
-                {
-                    Key(PC,PC.BindingKey(TEXT("Scoreboard")),false);
-                    // A real pointer press through the window's hit test (the "+" lies under the full-screen ring layer).
-                    bool bPressed=false;
-                    for(int32 Index=0;Index<3&&!bPressed;++Index)
-                    {
-                        ULDCommandButton* Plus=FindButton(PC.HUDUI,*FString::Printf(TEXT("HUDRankUp%d"),Index));
-                        if(Plus&&Plus->IsVisible()&&Plus->GetIsEnabled()){bPressed=LDSlateProbeInput::SendClick(Plus);}
-                    }
-                    UE_LOG(LogLDTest,Display,TEXT("LD_UI_COVERAGE_RANKUP_POINTER reached=%d"),bPressed?1:0);
-                }
-                if(Once(Now,1,.5))
-                {
-                    const bool bOpen=PC.HUDUI&&PC.HUDUI->IsRankUpOpen();
-                    const APawn* Body=PC.GetPawn();
-                    UE_LOG(LogLDTest,Display,TEXT("LD_UI_COVERAGE_RANKUP_PAGE open=%d phase=%d alive=%d"),bOpen?1:0,
-                        int32(Match(PC)?Match(PC)->Phase:ELDMatchPhase::Lobby),Body?1:0);
-                    // The hotkey path when the pointer did not open it, so the page is still shot.
-                    if(!bOpen){for(int32 Index=0;Index<4;++Index){if(Click(PC.HUDUI,*FString::Printf(TEXT("HUDRankUp%d"),Index))){break;}}}
-                }
-                return Settled(Now,1.6);
-            }});
-        // The same page by its hotkey (Ctrl + the first skill key), then a rank bought by a pointer press on its card: both
-        // ways in, in the field, with the fight around the host going on.
-        Pages.Add({TEXT("Match_RankUpKey"),[this](ALDPlayerController& PC,double Now)
-            {
-                if(!PC.HUDUI){return true;}
-                const auto Points=[&PC](){const FLDProgressionView* Own=PC.ReadOwnProgression();return Own?int32(Own->SkillPoints):-1;};
-                if(Once(Now,0)){PC.HUDUI->CloseRankUp();}
-                if(Once(Now,1,.5))
-                {
-                    bool bTaken=false;
-                    for(const TCHAR* Action:{TEXT("Skill1"),TEXT("Skill2"),TEXT("SkillE")})
-                    {if(!PC.HUDUI->IsRankUpOpen()){bTaken|=PC.HUDUI->HandleContextualKeyPress(PC.BindingKey(Action),false,true,false);}}
-                    UE_LOG(LogLDTest,Display,TEXT("LD_UI_COVERAGE_RANKUP_HOTKEY taken=%d open=%d points=%d"),bTaken?1:0,PC.HUDUI->IsRankUpOpen()?1:0,Points());
-                }
-                if(Once(Now,2,1.6))
-                {
-                    RankPointsBefore=Points();
-                    const bool bPressed=LDSlateProbeInput::SendClick(FindButton(PC.HUDUI,TEXT("HUDRankCard0")));
-                    UE_LOG(LogLDTest,Display,TEXT("LD_UI_COVERAGE_RANKUP_CARD_POINTER reached=%d"),bPressed?1:0);
-                }
-                if(Once(Now,3,3.2))
-                {UE_LOG(LogLDTest,Display,TEXT("LD_UI_COVERAGE_RANKUP_BOUGHT points=%d->%d open=%d"),RankPointsBefore,Points(),PC.HUDUI->IsRankUpOpen()?1:0);}
-                return Settled(Now,3.6);
-            },12.,false});
         Pages.Add({TEXT("Match_Menu"),[this](ALDPlayerController& PC,double Now)
             {
-                if(Once(Now,0)){Click(PC.HUDUI,TEXT("HUDRankClose"));Key(PC,PC.BindingKey(TEXT("Scoreboard")),false);if(PC.RootUI&&!PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}}
+                if(Once(Now,0)){Key(PC,PC.BindingKey(TEXT("Scoreboard")),false);if(PC.RootUI&&!PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}}
                 return Settled(Now,.8);
             }});
         Pages.Add({TEXT("Match_MenuPressed"),[this](ALDPlayerController& PC,double Now)
@@ -1095,7 +1044,6 @@ public:
             }});
     }
     double ResultsSeen=-1.;
-    int32 RankPointsBefore=-1;
     int32 BetTraceFrames=0;
     static int32 Guests(ALDPlayerController& PC)
     {

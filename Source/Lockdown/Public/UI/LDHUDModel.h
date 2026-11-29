@@ -574,8 +574,6 @@ namespace LDHUD
     };
     LOCKDOWN_API FString ControlStatusBadge(TConstArrayView<FLDCombatStatusView> Statuses,uint8 ControlMask);
     LOCKDOWN_API FActionView Action(const FActionInput& Input,const FActionContext& Context);
-    // Skill ranks (issue #287 spec §12): the rank dots of a slot ("●●○") and the branch cards of its next rank.
-    LOCKDOWN_API FString RankDots(uint8 Rank);
     // Auto-empower: the short name of the host an empowered action takes (普攻, Q, W, E, D).
     inline FString EmpowerHostName(ELDCombatEntry Host)
     {
@@ -589,8 +587,6 @@ namespace LDHUD
         default: return FString();
         }
     }
-    // The branch paths the next rank offers: A/B from rank 1, A1/A2 under A, B1/B2 under B, none at rank 3.
-    LOCKDOWN_API TArray<ELDSkillBranch> NextBranches(ELDSkillBranch Current);
     struct FBranchCardView
     {
         bool bKnown=false;
@@ -1030,8 +1026,6 @@ namespace LDHUD
     // Card: a definition id or a card key.
     LOCKDOWN_API FCraftPreview CraftPreview(FName Card,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,
         const FCardStats& Stats,const FSlotKeys& Keys);
-    // Whether a learned slot offers a rank-up now (a skill point left, rank under 3). A crafted skill has no ranks.
-    LOCKDOWN_API bool CanRankUp(const FLDActiveSlotView* Learned,int32 SkillPoints,const FLDDemoContentDefinitions* Content);
     // The element chip of a slot: a fixed skill's own element (SkillElement), a crafted skill's first installed element.
     LOCKDOWN_API uint8 SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId,
         ELDSkillBranch Branch);

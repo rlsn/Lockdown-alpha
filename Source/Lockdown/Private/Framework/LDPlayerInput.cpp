@@ -228,7 +228,6 @@ void ALDPlayerController::V05Back()
     if (RootUI->CloseTopModal()) { return; }
     if (CancelArmedCombat()) { return; }
     if (HUDUI && HUDUI->CancelPKThrowAim()) { return; }
-    if (HUDUI && HUDUI->CloseRankUp()) { return; }
     if (HUDUI && HUDUI->CancelStorage()) { return; }
     if (RootUI->CloseTopPanel()) { return; }
     if (!StaleKeys.Contains(BindingKey(TEXT("Back")))) { RootUI->ToggleMainPanel(ELDUIMainPanel::Menu); }
