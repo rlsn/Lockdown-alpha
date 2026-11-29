@@ -19,6 +19,11 @@
 #include "World/LDTrainingRoomDisplay.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Evaluation/LDEvaluationSeeds.h"
+#include "Development/LDDevTestProtocol.h"
+#include "Development/LDGrowthDirector.h"
+#include "Development/LDGrowthProtocol.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #endif
 
 // #198 rest phases (approved outer parameters and the playtest's shared-room decision).
@@ -459,6 +464,45 @@ bool ALDGameMode::ApplyTimelineEvents(const TArray<FLDTimelineEvent>& Events, co
                 MatchContext.Generation, Event.FieldSegment, Event.AtMs, Event.Value, bFinal ? 1 : 0);
             TRACE_BOOKMARK(TEXT("LD field %u%s"), uint32(Event.FieldSegment), bFinal ? TEXT(" final") : TEXT(""));
 #if WITH_DEV_AUTOMATION_TESTS
+            // DEV multi-player sample evaluation: -LDDevBotBreakout=<preset>,<preset>,... gives the AI seats, in order, those
+            // breakout samples at the first field entry (the DEV test command a tester's panel sends; '-' leaves a seat alone).
+            if (Event.FieldSegment == 0 && Growth)
+            {
+                static const TArray<FString> BotPresets = []
+                {
+                    FString Raw;
+                    TArray<FString> Out;
+                    if (FParse::Value(FCommandLine::Get(), TEXT("LDDevBotBreakout="), Raw, false)) { Raw.ParseIntoArray(Out, TEXT(","), true); }
+                    return Out;
+                }();
+                for (int32 Seat = 0; Seat < LockedAISlots.Num() && Seat < BotPresets.Num(); ++Seat)
+                {
+                    const FString Preset = BotPresets[Seat].TrimStartAndEnd();
+                    if (Preset.IsEmpty() || Preset == TEXT("-")) { continue; }
+                    FLDContenderLifeRead LifeRead;
+                    FString LifeError;
+                    FLDDevTestCommand Command;
+                    Command.Generation = MatchContext.Generation;
+                    Command.RequestId = 1;
+                    Command.Op = ELDDevTestOp::ApplyBreakoutPreset;
+                    const FName PresetId(*(Preset.StartsWith(TEXT("breakout_")) ? Preset : TEXT("breakout_") + Preset));
+                    const bool bLife = ReadContenderLife(MatchContext, LockedAISlots[Seat], LifeRead, LifeError);
+                    Command.Life = bLife ? LifeRead.Life : 0;
+                    const FLDDevTestResult Queued = bLife && FLDDefinitionWire::Encode(PresetId, Command.Definition)
+                        ? Growth->QueueDevTest(LockedAISlots[Seat], Command, true) : FLDDevTestResult();
+                    const bool bOk = Queued.Status == ELDAdmissionStatus::AcceptedPending;
+                    if (bOk)
+                    {
+                        UE_LOG(LogLDTest, Display, TEXT("LD_DEV_BOT_BREAKOUT seat=%d contender=%s preset=%s status=queued"), Seat,
+                            *LDLog::Id(LockedAISlots[Seat]), *PresetId.ToString());
+                    }
+                    else
+                    {
+                        UE_LOG(LogLDTest, Error, TEXT("LD_DEV_BOT_BREAKOUT seat=%d contender=%s preset=%s status=refused(%u,%u) %s"), Seat,
+                            *LDLog::Id(LockedAISlots[Seat]), *PresetId.ToString(), uint32(Queued.Status), uint32(Queued.Reason), *LifeError);
+                    }
+                }
+            }
             if (Event.FieldSegment == 0 && LDEvaluationSeeds::Armed())
             {
                 for (const FGuid& Contender : LockedAISlots)

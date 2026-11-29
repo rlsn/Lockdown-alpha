@@ -408,6 +408,9 @@ struct FLDBodyCombatState
     int64 MomentumEntryP2=0;
     TMap<FName,int64> MomentumSources;
     TMap<FName,int64> CooldownCutMs;
+    // Diagnostics of the LD_AREA_DWELL line (SampleAreaDwell): ms other contenders stood in this life's placed areas, and ms
+    // this life stood in other contenders' areas.
+    int64 AreaDwellDealtMs=0, AreaDwellTakenMs=0;
     // The combo step the last released basic of this life took (0 = none) and its AttackStart instant.
     uint8 ComboStep=0;
     int64 ComboStartMs=0;
@@ -562,6 +565,9 @@ struct FLDCombatTrack
     int64 ReadyAtMs=0;
     int64 LastDurationMs=0;
     FGuid LastEffectId;
+    // -LDProtoCooldownFloor (EXPERIMENT): the earliest ready moment of the last issued cooldown (release + floor x defined
+    // cooldown); 0 = none. Haste and every later cut stop there.
+    int64 FloorReadyAtMs=0;
 };
 
 struct FLDCombatDirectEntry
@@ -1462,6 +1468,8 @@ private:
         FName Source=NAME_None);
     // Books BeforeMs-AfterMs of learned-skill cooldown cut by Source on Body (LD_MOMENTUM_SRC diagnostics only).
     static void BookCooldownCut(FLDBodyCombatState& Body, FName Source, int64 BeforeMs, int64 AfterMs);
+    // -LDProtoCooldownFloor: holds a learned Track at its FloorReadyAtMs (booking the clipped ms on Body as floor_clipped).
+    void ApplyCooldownFloor(FLDCombatTrack& Track, FLDBodyCombatState* Body) const;
     // The diagnostics source name of Prefix_Id (a card or a skill).
     static FName MomentumTag(const TCHAR* Prefix, FName Id) { return FName(*FString::Printf(TEXT("%s_%s"),Prefix,*Id.ToString())); }
     // The bar over [FromMs, NowMs) of a contender body (LDMomentum::Settle with its brains rate), booked as combat/idle.
@@ -1474,6 +1482,12 @@ private:
     // One LD_MOMENTUM line of a contender life's momentum books (at the end of the life; a rest starts a new life) and its
     // LD_MOMENTUM_SRC breakdown (open=1: a snapshot of a life still alive).
     void LogMomentumLedger(const FLDBodyCombatState& Body, bool bOpen=false) const;
+    // Diagnostics (not a rule): every AreaDwellSampleMs, each living contender standing inside an area another contender placed
+    // (an observed zone, trap, fan, bag, wall, cordon or ground state; circles, capsules and sectors) adds the interval to the
+    // owner's dealt and its own taken dwell, once per owner. Reads only.
+    void SampleAreaDwell(int64 NowMs);
+    static constexpr int64 AreaDwellSampleMs=250;
+    int64 AreaDwellSampledAtMs=-1;
     // ---- Auto-empower (LDCombatEmpowerDirector.cpp, docs/systems/COMBAT_AND_GROWTH.md "自动强化实验").
     // The host Record's next empowered action takes: its choice, else -LDEmpowerHost, else the basic for a human and the
     // best-invested entry for an AI contender (LDAutoEmpower::AutoHost).

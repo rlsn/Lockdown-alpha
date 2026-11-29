@@ -182,6 +182,7 @@ bool ALDCombatDirector::AdvanceSlipperDrops(int64 NowMs, FString& Error)
                         const int64 Rem = Track.ReadyAtMs - NowMs;
                         const int64 Before = Track.ReadyAtMs;
                         Track.ReadyAtMs = LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs, NowMs, Share(Rem, Drop.Terms.RatioBp));
+                        ApplyCooldownFloor(Track, Holder);
                         BookCooldownCut(*Holder, TEXT("slipper_pickup"), Before, Track.ReadyAtMs);
                     }
                 }
@@ -333,6 +334,7 @@ bool ALDCombatDirector::AdvanceSynergyStates(int64 NowMs, FString& Error)
                             const int64 Rem = Track.ReadyAtMs - NowMs;
                             const int64 Before = Track.ReadyAtMs;
                             Track.ReadyAtMs = LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs, NowMs, Share(Rem, Parry.CostRatioBp));
+                            ApplyCooldownFloor(Track, &Body);
                             BookCooldownCut(Body, TEXT("parry_unused"), Before, Track.ReadyAtMs);
                         }
                     }

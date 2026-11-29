@@ -225,6 +225,13 @@ void ALDCombatDirector::ChargeInterruptedCommit(const FLDBodyCombatState& Body, 
             *LDLog::Source(Action.Source),*Error);
         return;
     }
+    if (Proto.CooldownFloorBp>0)
+    {
+        // -LDProtoCooldownFloor: the partial cooldown and the floor, whichever is larger (A13 §2.5).
+        const int64 BaseMs=Terms.Values.CooldownMs;
+        Track->FloorReadyAtMs=Now+BaseMs/10000*Proto.CooldownFloorBp+BaseMs%10000*Proto.CooldownFloorBp/10000;
+        if (ReadyAt<Track->FloorReadyAtMs) { ReadyAt=Track->FloorReadyAtMs; }
+    }
     Track->ReadyAtMs=ReadyAt;
     // A charged track keeps recovering at its full rate (this spends part of one charge); a single one shows the part.
     Track->LastDurationMs=Charges>1 ? DurationMs : PartMs;
@@ -1805,6 +1812,17 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // with a recovery running queues this charge after it.
     if (!LDCombatSourceRules::SpendCharge(Track->ReadyAtMs,Now,DurationMs,ReadyAt))
     { Error=TEXT("A release's cooldown end overflows the match clock."); return false; }
+    // -LDProtoCooldownFloor (EXPERIMENT): a Q/W/E release that issues its cooldown is ready no sooner than floor x its defined
+    // cooldown; a recast or a free repeat issues none and is untouched.
+    if (Proto.CooldownFloorBp>0 && !bInnate && !bRecast && !Action.bAutoRecast)
+    {
+        Track->FloorReadyAtMs=Now+BaseCooldownMs/10000*Proto.CooldownFloorBp+BaseCooldownMs%10000*Proto.CooldownFloorBp/10000;
+        if (ReadyAt<Track->FloorReadyAtMs)
+        {
+            Body.CooldownCutMs.FindOrAdd(TEXT("floor_clipped"))+=Track->FloorReadyAtMs-ReadyAt;
+            ReadyAt=Track->FloorReadyAtMs;
+        }
+    }
     // The release's locked damage factors (K09/K12/K16/K17), read from the track's real ReadyAt before this release issues
     // the next one (K16's wait restarts after it).
     TArray<FLDDamageFactor> ReleaseFactorsNow;

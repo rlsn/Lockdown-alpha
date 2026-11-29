@@ -238,6 +238,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
                             const int64 Before=Track.ReadyAtMs;
                             Track.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs,NowMs,
                                 Rem/10000*Backstab.CostRatioBp+Rem%10000*Backstab.CostRatioBp/10000);
+                            ApplyCooldownFloor(Track,Source);
                             BookCooldownCut(*Source,TEXT("backstab"),Before,Track.ReadyAtMs);
                         }
                     }

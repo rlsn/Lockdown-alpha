@@ -326,6 +326,7 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
                     {
                         const int64 Before=Track.ReadyAtMs;
                         Track.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs,NowMs,Parameters.KeystoneBrainsCooldownCutMs);
+                        ApplyCooldownFloor(Track,SourceBody);
                         BookCooldownCut(*SourceBody,TEXT("brains"),Before,Track.ReadyAtMs);
                     }
                 }

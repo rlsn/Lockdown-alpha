@@ -2793,6 +2793,77 @@ bool FLDCardA12SweepKeepsFocusTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A12 stacks every attack on it, the sweeps neither moving nor restarting it"), Body.FocusHits, Attacks);
     return true;
 }
+// Cooldown floor (EXPERIMENT, off by default): -LDProtoCooldownFloor=<share> keeps a released Q/W/E cooldown at least share x its
+// defined cooldown after haste, and every later cut stops at that moment (booked as floor_clipped).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCooldownFloorExperimentTest, "Lockdown.Rules.Combat.Cards.CooldownFloorExperiment",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCooldownFloorExperimentTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FLDProtoSettings Switched;
+    FString SwitchError;
+    TestTrue(TEXT("A share parses and describes itself"), LDProto::Parse(TEXT("-LDProtoCooldownFloor=0.5"), Switched, SwitchError)
+        && Switched.CooldownFloorBp == 5000 && Switched.Any() && LDProto::Describe(Switched).Contains(TEXT("cooldown_floor_bp=5000")));
+    for (const TCHAR* Bad : {TEXT("-LDProtoCooldownFloor=0"), TEXT("-LDProtoCooldownFloor=1.5"), TEXT("-LDProtoCooldownFloor=abc")})
+    {
+        TestFalse(FString::Printf(TEXT("%s is refused"), Bad), LDProto::Parse(Bad, Switched, SwitchError));
+    }
+    int64 Issued[2] = {0, 0};
+    for (const int32 FloorBp : {0, 5000})
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        FAccess::Proto(*F.Driver) = FLDProtoSettings();
+        FAccess::Proto(*F.Driver).CooldownFloorBp = FloorBp;
+        const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 500000);
+        F.Place(Holder, 0., 0.);
+        const FName HoseId(TEXT("active_hose_down"));
+        FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindOrAdd(Holder.Victim.EntityId);
+        Record.Kind = ELDVictimKind::Contender;
+        Record.Entity = Holder.Victim.EntityId;
+        Record.Build.Level = 16;
+        Record.Build.Actives = {{HoseId, ELDCombatEntry::Q}};
+        FLDAttributeBuildValues BuildVals(16, Record.Build.StatPoints);
+        const auto Projected = LDAttributeProjection::Project(BuildVals, *F.Catalog);
+        if (!TestTrue(TEXT("The build projects"), Projected.IsSuccess())) { return false; }
+        Record.Projection = Projected.Value.GetValue();
+        FLDBodyCombatState& Body = F.Body(Holder);
+        Body.BuildProjection = Body.AttributeProjection = Record.Projection;
+        // Haste 200: the hasted cooldown is a third of the defined one, under a half floor.
+        Body.AttributeProjection.Final.CooldownHasteP2 = 20000;
+        Body.Resources.MomentumP2 = 10000;
+        Record.Tracks.Reset();
+        TrackOf(F, Holder, *HoseId.ToString(), 0);
+        F.Now(1000);
+        FLDCombatAction Cast;
+        Cast.Kind = ELDCombatActionKind::Ability;
+        Cast.Token = 1;
+        Cast.Entry = ELDCombatEntry::Q;
+        Cast.Source = SourceOf(ELDCombatSourceKind::Learned, *HoseId.ToString());
+        Cast.Direction = FVector(1., 0., 0.);
+        Cast.StartedAtMs = Cast.ReleaseAtMs = 1000;
+        ELDCombatReject Reject = ELDCombatReject::None;
+        FString Error;
+        if (!TestTrue(TEXT("The hose releases: ") + Error,
+            FAccess::ReleaseAbility(*F.Driver, F.Actor(Holder), Body, Cast, Reject, Error) && Reject == ELDCombatReject::None)) { return false; }
+        FLDCombatTrack& Track = TrackOf(F, Holder, *HoseId.ToString(), Record.Tracks[0].ReadyAtMs);
+        Issued[FloorBp > 0 ? 1 : 0] = Track.ReadyAtMs - 1000;
+        F.Now(1100);
+        TestTrue(TEXT("A cut is accepted"), F.Driver->ReduceCooldown(Holder.Victim.EntityId, ELDCombatEntry::Q, 60000));
+        if (FloorBp > 0)
+        {
+            TestTrue(TEXT("Under the floor a cut stops at the floor moment and books the clipped part"),
+                Track.ReadyAtMs == Track.FloorReadyAtMs && Track.FloorReadyAtMs > 1100
+                && Body.CooldownCutMs.FindRef(TEXT("floor_clipped")) > 0);
+        }
+        else
+        {
+            TestTrue(TEXT("Without the floor the cut readies the skill"), Track.ReadyAtMs <= 1100);
+        }
+    }
+    TestTrue(TEXT("The floor lengthens the hasted cooldown it issues"), Issued[0] > 0 && Issued[1] > Issued[0]);
+    return true;
+}
 // The server's hit budget (not a game rule): an ordinary step resolves every queued hit; a flood resolves TechHitsPerStep
 // per step, the rest waiting, and never keeps more than TechPendingHitsCap queued.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatHitBudgetTest, "Lockdown.Rules.Combat.Events.HitBudget",

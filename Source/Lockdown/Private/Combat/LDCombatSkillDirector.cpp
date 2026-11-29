@@ -738,6 +738,7 @@ bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashCon
             if (TargetKind==ELDVictimKind::Contender)
             {
                 Track->ReadyAtMs=NowMs;
+                ApplyCooldownFloor(*Track,&Body);
                 if (Dash.PaidMomentumP2>0)
                 {
                     GrantMomentum(Body,Dash.PaidMomentumP2,ELDMomentumBook::Reaction,TEXT("dash_refund"));
@@ -747,6 +748,7 @@ bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashCon
             {
                 const int64 Before=Track->ReadyAtMs;
                 Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Track->LastDurationMs/2);
+                ApplyCooldownFloor(*Track,&Body);
                 BookCooldownCut(Body,TEXT("dash_refund"),Before,Track->ReadyAtMs);
             }
             MarkViewChanged(Body.Victim.EntityId);
