@@ -531,7 +531,7 @@ void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
     else if (CastAbility == uint8(ELDDemoAbilityId::ActiveZap))
     {
         // Release: the spark at the hand; each hit of the chain draws its arc from here or the previous body struck.
-        Impacts->Slice(this, LDSliceVfx::ZapRelease(At, Look), Late);
+        Impacts->PlayZapRelease(At, Look, Late);
         Impacts->NoteStrike(*this, LDSliceVfx::EStrike::Zap, At, Facing, bOwnBody, CastAbility);
     }
     else
@@ -1084,7 +1084,6 @@ bool ULDHumanoidVisualComponent::ShowSliceImpact(const FPendingImpact& Impact, c
         return false;
     }
     const LDSliceVfx::EStrike Visual = Strike == LDSliceVfx::EStrike::Skill && Impact.Look == ELDObservedHitLook::None ? LDSliceVfx::EStrike::Finisher : Strike;
-    Impacts->Slice(this, LDSliceVfx::Impact(Visual, Chest, Feet, Dir, Match.From, Match.bChained, Look), Age);
     // A basic or finisher hit: the Niagara Hit along the strike, and in the local player's own fight a brief rim on the body.
     if (Visual == LDSliceVfx::EStrike::Basic || Visual == LDSliceVfx::EStrike::Finisher)
     {
@@ -1122,6 +1121,10 @@ bool ULDHumanoidVisualComponent::ShowSliceImpact(const FPendingImpact& Impact, c
             Warm.Glow = FLinearColor(1.f, .74f, .36f) * (Match.bChained ? 1.3f : 1.6f);
             Impacts->Ghost(*Mesh, Warm, *this);
         }
+    }
+    if (Visual == LDSliceVfx::EStrike::Skill)
+    {
+        Impacts->Hit(*this, Chest - Dir * 100.f, Chest, true, Look, Age);
     }
     return Strike == LDSliceVfx::EStrike::Finisher;
 }
@@ -1398,8 +1401,6 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 }
                 else
                 {
-                    Impacts->Layers(this, Chest, Space.TransformPosition(Feet),
-                        LDHitVfx::ForReaction(PendingReactionElement, EffectScale, Impacts->LayerTuning()), float(Clock - ReactionOnset));
                     Impacts->Kit(Chest, LDHitVfx::BurstOf(LDHitVfx::ElementBurst(PendingReactionElement),
                         LDHitVfx::ElementTint(PendingReactionElement), EffectScale), this);
                 }

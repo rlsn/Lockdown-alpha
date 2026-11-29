@@ -567,10 +567,8 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
     }
     const FLDDemoRational& Radius=Approved.Parameters.CaptureRadiusCm;
     const double RadiusCm=Radius.Denominator>0?double(Radius.Numerator)/double(Radius.Denominator):0.;
-    const FLDDemoRational& DormRadius=Approved.Parameters.DormRadiusCm;
     const FLDDemoRational& LeaderRadius=Approved.Parameters.LeaderCircleRadiusCm;
     Cache.LeaderRadiusCm=LeaderRadius.Denominator>0?double(LeaderRadius.Numerator)/double(LeaderRadius.Denominator):0.;
-    const double DormRadiusCm=DormRadius.Denominator>0?double(DormRadius.Numerator)/double(DormRadius.Denominator):0.;
     for(const FLDDemoWorldAnchor& Anchor:Geometry.Anchors)
     {
         FLDMinimapStatic::FSite Site;if(!ToCm(Anchor.Id,Anchor.PositionCm,Site.Cm)){return false;}
@@ -594,14 +592,7 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
             Site.Kind=Monster->Tier==ELDDemoCampTier::Ancient?FLDMinimapStatic::ESite::AncientCamp:Monster->Tier==ELDDemoCampTier::Elite?FLDMinimapStatic::ESite::EliteCamp
                 :Monster->Tier==ELDDemoCampTier::High?FLDMinimapStatic::ESite::HighCamp:FLDMinimapStatic::ESite::LowCamp;
         }
-        else if(Anchor.Kind==ELDDemoWorldAnchorKind::Dorm)
-        {
-            // D21 (#79): the public dorm disk, drawn like the capture zone in its own colour.
-            if(!FMath::IsFinite(DormRadiusCm)||DormRadiusCm<=0){Error=TEXT("DORM.RadiusCm is not a positive approved length.");return false;}
-            Site.Kind=FLDMinimapStatic::ESite::Dorm;FLDMinimapStatic::FArea Zone;Zone.Style=FLDMinimapStatic::EArea::DormZone;
-            for(int32 Step=0;Step<32;++Step){const double Angle=UE_DOUBLE_TWO_PI*Step/32.;Zone.Cm.Add(Site.Cm+FVector2D(FMath::Cos(Angle),FMath::Sin(Angle))*DormRadiusCm);}
-            if(Keep(Zone)){Cache.Areas.Insert(MoveTemp(Zone),0);}
-        }
+        else if(Anchor.Kind==ELDDemoWorldAnchorKind::Dorm){continue;}
         // D26 (#79): an airdrop point is drawn only while it holds the current public drop (see NativePaint).
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::Airdrop){continue;}
         // D26 (#79): a public Boss patrol point, a small gold ring.

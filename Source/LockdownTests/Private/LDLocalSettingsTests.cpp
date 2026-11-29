@@ -2055,6 +2055,13 @@ bool FLDLocalSettingsCameraZoomTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Zoom out clamps at 2400 cm"), ALDCharacter::ZoomedArmLength(2350.f, -1.f), 2400.f);
     TestEqual(TEXT("Zoom in clamps at 1300 cm"), ALDCharacter::ZoomedArmLength(1340.f, 1.f), 1300.f);
     const FVector Centre(200.f, -300.f, 0.f);
+    const FVector Focus = Centre + Character->CameraArm->TargetOffset;
+    for (const float Zoom : {LDCamera::MinArmLength, LDCamera::DefaultArmLength, LDCamera::MaxArmLength})
+    {
+        const FVector OldOffset = -Character->CameraArm->GetRelativeRotation().Vector() * (Zoom * 1.2f);
+        const FVector NewOffset = ALDCharacter::DefaultArmCameraPose(Centre, Zoom).GetLocation() - Focus;
+        TestTrue(TEXT("Every zoom preserves its direction at 70% of the old height"), NewOffset.Equals(OldOffset * .7f, .001));
+    }
     TestTrue(TEXT("The waiting camera pose uses the same arm geometry"),
         ALDCharacter::DefaultArmCameraPose(Centre, 2250.f).GetLocation().Equals(
             Centre + Character->CameraArm->TargetOffset - Character->CameraArm->GetRelativeRotation().Vector() * (2250.f * LDCamera::ArmScale)));

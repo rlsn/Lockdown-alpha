@@ -1,6 +1,5 @@
 #include "World/LDAirdrop.h"
 #include "World/LDFieldEcology.h"
-#include "World/LDDormZones.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Evaluation/LDEvaluationSeeds.h"
 #include "Region/LDMapGeometry.h"
@@ -205,8 +204,7 @@ FLDAirdropView FLDAirdropState::View() const
     return Out;
 }
 
-bool LDAirdrop::SampleFieldPoint(const ULDMapRegistry& Registry, const FLDDemoContentSnapshot& Content, const FLDDormZones& Dorms,
-    const FLDAirdropSchedule& Schedule, uint64 Serial, const FPoint* Previous, FPoint& Out, FString& Error)
+bool LDAirdrop::SampleFieldPoint(const ULDMapRegistry& Registry, const FLDDemoContentSnapshot& Content, const FLDAirdropSchedule& Schedule, uint64 Serial, const FPoint* Previous, FPoint& Out, FString& Error)
 {
     using namespace LDFieldEcology;
     FGroundSampler Sampler;
@@ -221,7 +219,7 @@ bool LDAirdrop::SampleFieldPoint(const ULDMapRegistry& Registry, const FLDDemoCo
         const FVector Point(XY, Sampler.Capture().FootCm.Z);
         return FVector::DistSquared2D(Point, Sampler.Capture().FootCm) >= FMath::Square(CaptureClearanceCm)
             && (!Previous || FVector::DistSquared2D(Point, Previous->PositionCm) >= FMath::Square(AirdropSeparationCm))
-            && !Dorms.Find(Point) && Sampler.Resolve(XY, Ground, AirdropClearanceCm);
+            && Sampler.Resolve(XY, Ground, AirdropClearanceCm);
     };
     FLDLegalGround Ground;
     for (int32 Attempt = 0; Attempt < 512; ++Attempt)

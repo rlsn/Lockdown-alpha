@@ -51,10 +51,12 @@ void ULDImpactFxSubsystem::OnWorldBeginPlay(UWorld& World)
     Catalog = LoadObject<ULDCombatVfxCatalog>(nullptr, ULDCombatVfxCatalog::AssetPath);
     BurstSystem = Catalog && Catalog->Burst ? Catalog->Burst.Get() : LoadObject<UNiagaraSystem>(nullptr, ULDCombatVfxCatalog::DefaultBurst);
     ZoneSystem = Catalog && Catalog->Zone ? Catalog->Zone.Get() : LoadObject<UNiagaraSystem>(nullptr, ULDCombatVfxCatalog::DefaultZone);
+    RecoveryPickupSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_血包_拾取.NS_血包_拾取"));
+    ZapReleaseSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_电你个哆嗦_释放.NS_电你个哆嗦_释放"));
     GeneratedSystems.SetNum(int32(LDSliceVfx::ESystem::Count));
     for (int32 System = 0; System < GeneratedSystems.Num(); ++System)
     {
-        const FString Package = LDSliceVfx::SystemPackage(LDSliceVfx::ESystem(System));
+        const FString Package = LDSliceVfx::EditableSystemPackage(LDSliceVfx::ESystem(System));
         GeneratedSystems[System] = LoadObject<UNiagaraSystem>(nullptr, *(Package + TEXT(".") + FPackageName::GetShortName(Package)));
     }
     BodyGlowMaterial = LoadObject<UMaterialInterface>(nullptr, *(FString(LDSliceVfx::BodyGlowMaterial) + TEXT(".") + FPackageName::GetShortName(LDSliceVfx::BodyGlowMaterial)));
@@ -81,7 +83,7 @@ void ULDImpactFxSubsystem::OnWorldBeginPlay(UWorld& World)
     {
         if (!GeneratedSystems[System])
         {
-            UE_LOG(LogLDContent, Error, TEXT("LD_GENERATED_FX asset=missing %s (run Scripts\\ImportDemoArt.ps1 -Mode ImportVFX)"), *LDSliceVfx::SystemPackage(LDSliceVfx::ESystem(System)));
+            UE_LOG(LogLDContent, Error, TEXT("LD_EDITABLE_FX asset=missing %s"), *LDSliceVfx::EditableSystemPackage(LDSliceVfx::ESystem(System)));
         }
     }
     if (Catalog && !Catalog->SwingTrail)
@@ -1237,14 +1239,19 @@ void ULDImpactFxSubsystem::Bite(const UNiagaraComponent& Field)
 UNiagaraComponent* ULDImpactFxSubsystem::SpawnGenerated(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint,
     float Width, float Intensity, float Seconds, bool bFocus)
 {
-    UNiagaraSystem* Asset = GetSystem(System);
+    return SpawnConfigured(GetSystem(System), Start, End, Tint, Width, Intensity, Seconds, bFocus);
+}
+
+UNiagaraComponent* ULDImpactFxSubsystem::SpawnConfigured(UNiagaraSystem* Asset, const FVector& Start, const FVector& End,
+    const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus)
+{
     if (!FApp::CanEverRender() || !Asset || Start.ContainsNaN() || End.ContainsNaN() || !FMath::IsFinite(Width) || !FMath::IsFinite(Intensity)) { return nullptr; }
     MakeRoom();
     UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Asset, End, FRotator::ZeroRotator, FVector(1.f),
         false, false, ENCPoolMethod::ManualRelease, false);
     if (!Effect)
     {
-        UE_LOG(LogLDContent, Warning, TEXT("LD_GENERATED_FX spawn=failed %s"), LDSliceVfx::SystemName(System));
+        UE_LOG(LogLDContent, Warning, TEXT("LD_NIAGARA_FX spawn=failed %s"), *Asset->GetPathName());
         return nullptr;
     }
     Effect->SetVariableVec3(LDImpactFxDetail::UserStart, Start);
@@ -1256,6 +1263,29 @@ UNiagaraComponent* ULDImpactFxSubsystem::SpawnGenerated(LDSliceVfx::ESystem Syst
     Effect->SetVariableFloat(LDImpactFxDetail::UserFocus, bFocus ? 1.f : 0.f);
     Effect->Activate(true);
     return Effect;
+}
+
+void ULDImpactFxSubsystem::PlayPickup(const FVector& Foot, const FVector& Chest, bool bReduced)
+{
+    constexpr float Seconds = .65f;
+    if (UNiagaraComponent* Effect = SpawnConfigured(RecoveryPickupSystem, Foot, Chest, FLinearColor(.18f, 1.f, .3f),
+        65.f, bReduced ? .65f : 1.2f, Seconds, true))
+    {
+        Track(Effect, nullptr, 0.f);
+        Live.Last().StopAfter = Seconds;
+    }
+}
+
+void ULDImpactFxSubsystem::PlayZapRelease(const FVector& Hand, const LDSliceVfx::FLook& Look, float AgeSeconds)
+{
+    const float Seconds = .3f * Look.Seconds;
+    if (AgeSeconds >= Seconds || Look.EffectScale <= 0.f) { return; }
+    if (UNiagaraComponent* Effect = SpawnConfigured(ZapReleaseSystem, Hand, Hand, FLinearColor(1.f, .78f, .36f),
+        40.f * Look.Size, 1.4f * Look.Glow * Look.EffectScale, Seconds, Look.bFocus))
+    {
+        Track(Effect, nullptr, AgeSeconds);
+        Live.Last().StopAfter = Seconds;
+    }
 }
 
 void ULDImpactFxSubsystem::SwingTell(const ULDHumanoidVisualComponent& Owner, uint8 Step, const FVector& Feet, const FVector& Facing,
@@ -1369,13 +1399,13 @@ UNiagaraSystem* ULDImpactFxSubsystem::LoadPack(LDSliceVfx::EPack Pack)
     if (!bPackTried[Index])
     {
         bPackTried[Index] = true;
-        PackSystems[Index] = LoadObject<UNiagaraSystem>(nullptr, LDSliceVfx::PackPath(Pack), nullptr, LOAD_NoWarn | LOAD_Quiet);
-        if (!PackSystems[Index]) { UE_LOG(LogLDContent, Warning, TEXT("LD_PACK_FX missing %s; its layer is not shown"), LDSliceVfx::PackPath(Pack)); }
+        PackSystems[Index] = LoadObject<UNiagaraSystem>(nullptr, LDSliceVfx::EditablePackPath(Pack), nullptr, LOAD_NoWarn | LOAD_Quiet);
+        if (!PackSystems[Index]) { UE_LOG(LogLDContent, Warning, TEXT("LD_PACK_FX missing %s; its layer is not shown"), LDSliceVfx::EditablePackPath(Pack)); }
         else
         {
             FString Names;
             for (const FNiagaraEmitterHandle& Handle : PackSystems[Index]->GetEmitterHandles()) { Names += Handle.GetName().ToString() + TEXT(" "); }
-            UE_LOG(LogLDContent, Display, TEXT("LD_PACK_FX loaded %s emitters=[%s]"), LDSliceVfx::PackPath(Pack), *Names);
+            UE_LOG(LogLDContent, Display, TEXT("LD_PACK_FX loaded %s emitters=[%s]"), LDSliceVfx::EditablePackPath(Pack), *Names);
         }
     }
     return PackSystems[Index];

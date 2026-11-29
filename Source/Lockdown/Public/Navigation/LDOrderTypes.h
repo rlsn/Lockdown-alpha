@@ -24,7 +24,7 @@ struct FLDMoveIdentity
 // Q/W reaches it; both then cast (2026-11-06 decisions) and carry that Direct request beside the order
 // (ULDNavigationComponent::SubmitCast).
 UENUM()
-enum class ELDSpatialOrderKind : uint8 { MoveGround, AttackUnit, AttackMove, CastUnit, CastPoint };
+enum class ELDSpatialOrderKind : uint8 { MoveGround, AttackUnit, AttackMove, CastUnit, CastPoint, AttackProp };
 
 // Exactly one target arm is meaningful for each kind; the others must stay at their defaults.
 USTRUCT()
@@ -33,7 +33,7 @@ struct FLDSpatialOrderRequest
     GENERATED_BODY()
     UPROPERTY() FLDMoveIdentity Identity;
     UPROPERTY() ELDSpatialOrderKind Kind=ELDSpatialOrderKind::MoveGround;
-    // MoveGround / AttackMove: footpoint destination and the registered surface id from the public ground trace.
+    // MoveGround / AttackMove: footpoint and surface id. AttackProp carries the public scene prop's centre.
     UPROPERTY() FVector_NetQuantize10 GroundCm=FVector::ZeroVector;
     UPROPERTY() FName SurfaceHint;
     // AttackUnit: observer-local opaque handle and observation epoch.
@@ -52,6 +52,8 @@ struct FLDSpatialOrderRequest
         case ELDSpatialOrderKind::AttackMove:
         case ELDSpatialOrderKind::CastPoint:
             return !Observed.IsValid() && !ObservationEpoch;
+        case ELDSpatialOrderKind::AttackProp:
+            return SurfaceHint.IsNone() && !Observed.IsValid() && !ObservationEpoch;
         case ELDSpatialOrderKind::AttackUnit:
         case ELDSpatialOrderKind::CastUnit:
             return GroundCm.IsZero() && SurfaceHint.IsNone();
@@ -68,7 +70,7 @@ struct FLDSpatialOrderRequest
     bool IsAggressive() const
     {
         return Kind==ELDSpatialOrderKind::AttackUnit || Kind==ELDSpatialOrderKind::AttackMove
-            || Kind==ELDSpatialOrderKind::CastUnit || Kind==ELDSpatialOrderKind::CastPoint;
+            || Kind==ELDSpatialOrderKind::CastUnit || Kind==ELDSpatialOrderKind::CastPoint || Kind==ELDSpatialOrderKind::AttackProp;
     }
 };
 

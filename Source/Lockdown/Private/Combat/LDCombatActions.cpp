@@ -1,4 +1,6 @@
 #include "Combat/LDCombatDirector.h"
+#include "World/LDBreakableProp.h"
+#include "LDPropHits.h"
 #include "Combat/LDCombatCues.h"
 #include "Combat/LDGroundLanding.h"
 #include "Core/LDLog.h"
@@ -314,6 +316,7 @@ FLDCombatActionReceipt ALDCombatDirector::SubmitAction(const FLDCombatCaller& Ca
         Shape&=!Camp && LDCA::ValidDirection(Request.Target.Direction) && !Request.Target.ServerBody.IsValid();
         break;
     case ELDCombatTargetKind::Point:
+    case ELDCombatTargetKind::Prop:
         Shape&=!Camp && LDCA::ValidPoint(Request.Target.Point) && !Request.Target.Observed.IsValid()
             && !Request.Target.ObservationEpoch && !Request.Target.ServerBody.IsValid();
         break;
@@ -489,7 +492,8 @@ namespace LDCA
 }
 
 FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& Caller, const FLDCombatRequestKey& Key,
-    const FLDCombatBodyRef& Target, const FGuid& Observed, uint32 ObservationEpoch, const FLDGameplayWritePermit& Permit)
+    const FLDCombatBodyRef& Target, const FGuid& Observed, uint32 ObservationEpoch, const FLDGameplayWritePermit& Permit,
+    ALDBreakableProp* Breakable)
 {
     FLDCombatActionReceipt Receipt;
     Receipt.Generation=Key.Generation;
@@ -516,13 +520,14 @@ FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& 
     if (Now<Record->NextAttackAtMs) { return Refuse(ELDCombatReject::AttackNotReady); }
     ALDCharacter* TargetActor=nullptr;
     const auto* TargetBody=FindBody(Target,&TargetActor);
-    if (!TargetBody || !TargetActor || TargetBody->bPendingDeath || Target.Victim.EntityId==Caller.EntityId)
+    if (Breakable ? Breakable->IsBroken() || Breakable->GetWorld()!=GetWorld()
+        : !TargetBody || !TargetActor || TargetBody->bPendingDeath || Target.Victim.EntityId==Caller.EntityId)
     { return Refuse(ELDCombatReject::TargetUnavailable); }
-    const FVector Foot=FootOf(*Actor), TargetFoot=FootOf(*TargetActor);
+    const FVector Foot=FootOf(*Actor), TargetFoot=Breakable ? Breakable->NearestSide(Foot) : FootOf(*TargetActor);
     if (FVector::Dist2D(Foot,TargetFoot)>LDCA::ToDouble(Body->AttributeProjection.Final.AttackRangeCm))
     { return Refuse(ELDCombatReject::OutOfRange); }
     bool bFault=false;
-    if (!LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault))
+    if (!(Breakable ? Breakable->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault)))
     {
         if (bFault) { Mode->FaultAuthority(TEXT("Basic attack sight failed on a registered body.")); return Refuse(ELDCombatReject::AuthorityDataUnavailable); }
         return Refuse(ELDCombatReject::Blocked);
@@ -552,11 +557,17 @@ FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& 
     Action.Target.Observed=Observed;
     Action.Target.ObservationEpoch=ObservationEpoch;
     Action.TargetBody=Target;
+    if (Breakable)
+    {
+        Action.Breakable=Breakable;
+        Action.BreakableSerial=Breakable->BreakSerial();
+        Action.TargetPoint=TargetFoot;
+    }
     Action.StartedAtMs=Now;
     Action.ReleaseAtMs=ReleaseAt;
     Action.bCommitWindup=WindupScaleBp>10000;
     // The combo advances from the last released basic; a windup cancelled before release never advances it.
-    if (Body->ForcedCombo3Charges>0)
+    if (!Breakable && Body->ForcedCombo3Charges>0)
     {
         Action.ComboStep=3;
         --Body->ForcedCombo3Charges;
@@ -1093,13 +1104,23 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     case ELDDemoTargetMode::Unit:
     {
         ELDCombatReject Reject;
-        if (!ResolveUnitTarget(Record,*Actor,Request.Target,Action.TargetBody,Action.TargetPoint,Reject)) { return Refuse(Reject); }
         const FVector Foot=FootOf(*Actor);
+        ALDBreakableProp* Prop=nullptr;
+        if (Request.Target.Kind==ELDCombatTargetKind::Prop)
+        {
+            if (!LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Damage)) { return Refuse(ELDCombatReject::TargetUnavailable); }
+            Prop=ALDBreakableProp::FindAt(*GetWorld(),Request.Target.Point);
+            if (!Prop) { return Refuse(ELDCombatReject::TargetUnavailable); }
+            Action.Breakable=Prop;
+            Action.BreakableSerial=Prop->BreakSerial();
+            Action.TargetPoint=Prop->NearestSide(Foot);
+        }
+        else if (!ResolveUnitTarget(Record,*Actor,Request.Target,Action.TargetBody,Action.TargetPoint,Reject)) { return Refuse(Reject); }
         double RangeCm=0;
         if (!CastRangeCm(*Body,*TargetDef,RangeCm,Error)) { return false; }
         if (FVector::Dist2D(Foot,Action.TargetPoint)>RangeCm) { return Refuse(ELDCombatReject::OutOfRange); }
         bool bFault=false;
-        if (!LDCA::ClearSight(*Mode,*GetWorld(),Foot,Action.TargetPoint,bFault))
+        if (!(Prop ? Prop->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,Action.TargetPoint,bFault)))
         {
             if (bFault) { Error=TEXT("Ability sight failed on a registered body."); return false; }
             return Refuse(ELDCombatReject::Blocked);
@@ -1264,6 +1285,22 @@ bool ALDCombatDirector::ReleaseBasic(ALDCharacter& Actor, FLDBodyCombatState& Bo
         if(IsActionBlocked(Body,ELDCombatControlAction::Basic)||IsActionBlocked(Body,ELDCombatControlAction::Cast)||IsActionBlocked(Body,ELDCombatControlAction::Skill))
         {Outcome=ELDCombatReject::ControlBlocked;FinishAction(Body,Outcome,false);return true;}
         return ReleaseMonsterSkill(Actor,Body,Action,Outcome,Error);
+    }
+    if (!Action.Breakable.IsExplicitlyNull())
+    {
+        ALDBreakableProp* Prop = Action.Breakable.Get();
+        if (IsActionBlocked(Body, ELDCombatControlAction::Basic)) { Outcome = ELDCombatReject::ControlBlocked; }
+        else if (!Prop || Prop->IsBroken() || Prop->BreakSerial()!=Action.BreakableSerial)
+        { Outcome = ELDCombatReject::TargetUnavailable; }
+        else if (!Prop->HasClearAttack(FootOf(Actor))) { Outcome = ELDCombatReject::Blocked; }
+        else
+        {
+            Prop->AcceptDamage(FGuid::NewGuid());
+            Body.ComboStep=Action.ComboStep;
+            Body.ComboStartMs=Action.StartedAtMs;
+        }
+        FinishAction(Body,Outcome,Outcome==ELDCombatReject::None);
+        return true;
     }
     const FLDCombatBodyRef TargetRef=Action.TargetBody;
     ALDCharacter* TargetActor=nullptr;
@@ -1697,14 +1734,22 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     FVector TargetFoot=FVector::ZeroVector;
     if (TargetDef.Mode==ELDDemoTargetMode::Unit)
     {
-        if (!ResolveUnitTarget(*Record,Actor,Action.Target,UnitTarget,TargetFoot,Reject) || UnitTarget!=Action.TargetBody)
-        { Reject=ELDCombatReject::TargetUnavailable; return true; }
         const FVector Foot=FootOf(Actor);
+        ALDBreakableProp* Prop=nullptr;
+        if (Action.Target.Kind==ELDCombatTargetKind::Prop)
+        {
+            Prop=Action.Breakable.Get();
+            if (!Prop || Prop->IsBroken() || Prop->BreakSerial()!=Action.BreakableSerial)
+            { Reject=ELDCombatReject::TargetUnavailable; return true; }
+            TargetFoot=Prop->NearestSide(Foot);
+        }
+        else if (!ResolveUnitTarget(*Record,Actor,Action.Target,UnitTarget,TargetFoot,Reject) || UnitTarget!=Action.TargetBody)
+        { Reject=ELDCombatReject::TargetUnavailable; return true; }
         double RangeCm=0;
         if (!CastRangeCm(Body,TargetDef,RangeCm,Error)) { return false; }
         if (FVector::Dist2D(Foot,TargetFoot)>RangeCm) { Reject=ELDCombatReject::OutOfRange; return true; }
         bool bFault=false;
-        if (!LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault))
+        if (!(Prop ? Prop->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault)))
         {
             if (bFault) { Error=TEXT("Ability release sight failed on a registered body."); return false; }
             Reject=ELDCombatReject::Blocked;
@@ -2450,6 +2495,12 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
     }
     else if (TargetDef.Mode==ELDDemoTargetMode::Unit)
     {
+        if (Action.Target.Kind==ELDCombatTargetKind::Prop)
+        {
+            if (auto* Prop=Action.Breakable.Get(); Prop && LDPropHits::CanDamage(Template))
+            { Prop->AcceptDamage(Template.EffectId); }
+            return true;
+        }
         Deliver(UnitTarget);
         const FLDDemoEffectDefinition* ChainEffect=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ChainBounce);
         if (ChainEffect && !StartChain(Template,UnitTarget,TargetFoot,*ChainEffect,NowMs,Error)) { return false; }
@@ -2464,6 +2515,8 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         if (!CollectLineTargets(ReleaseFoot,Action.Direction,LineRangeCm,
             LDCA::ToDouble(TargetDef.LineHalfWidthCm),Body,Line,Error)) { return false; }
         const FVector Along=FVector(Action.Direction.X,Action.Direction.Y,0).GetSafeNormal();
+        LDPropHits::Line(*GetWorld(), ReleaseFoot, Along, LDCA::ToDouble(TargetDef.RangeCm),
+            LDCA::ToDouble(TargetDef.LineHalfWidthCm), Template);
         const FLDDemoEffectDefinition* Grab=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::GrabLine);
         if (Grab)
         {
@@ -2518,6 +2571,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         for (const FLDCombatBodyRef& Target : AreaTargets) { Deliver(Target); }
         if (Around && !HitBagsInCircle(ReleaseFoot, AroundRadius, Template, NowMs, Error)) { return false; }
         if (Around) { HitFenceInCircle(ReleaseFoot, AroundRadius, Template); }
+        if (Around) { LDPropHits::Circle(*GetWorld(), ReleaseFoot, AroundRadius, Template); }
         // M15 on S07: a blast of the same radius at the release foot after the delay, with one burn stack.
         const FLDDemoEffectDefinition* AreaEffect=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::SelfArea);
         if (Terms.EchoImpact.IsSet() && AreaEffect)

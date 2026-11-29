@@ -1,4 +1,5 @@
 #include "Navigation/LDNavigationComponent.h"
+#include "World/LDBreakableProp.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatPreInput.h"
 #include "UI/LDCursor.h"
@@ -68,6 +69,7 @@ namespace LDNavigationDetail
         switch (Kind)
         {
         case ELDSpatialOrderKind::AttackUnit: return TEXT("攻击请求已发送");
+        case ELDSpatialOrderKind::AttackProp: return TEXT("攻击场景道具");
         case ELDSpatialOrderKind::AttackMove: return TEXT("攻击移动已发送");
         case ELDSpatialOrderKind::CastUnit:
         case ELDSpatialOrderKind::CastPoint: return TEXT("施法请求已发送");
@@ -83,6 +85,7 @@ namespace LDNavigationDetail
         switch (Receipt.Kind)
         {
         case ELDSpatialOrderKind::AttackUnit: return TEXT("追击目标");
+        case ELDSpatialOrderKind::AttackProp: return TEXT("攻击场景道具");
         case ELDSpatialOrderKind::AttackMove: return TEXT("攻击移动中");
         default: return TEXT("移动中");
         }
@@ -861,6 +864,17 @@ void ULDNavigationComponent::ClickMove(bool bQueue)
     FGuid Observed;
     uint32 ObservationEpoch=0;
     if (PC->ObservedUnderPointer(Observed,ObservationEpoch)) { AttackUnit(Observed,ObservationEpoch,bQueue); return; }
+    if (const ALDBreakableProp* Prop = BreakableUnderPointer())
+    {
+        FLDSpatialOrderRequest Request;
+        Request.Kind = ELDSpatialOrderKind::AttackProp;
+        Request.GroundCm = Prop->AttackPoint();
+        Request.bQueue = bQueue;
+        bHeldMove = false;
+        ClearHeldCast();
+        SendOrder(Request, LDNavigationDetail::PendingText(Request.Kind));
+        return;
+    }
     FHitResult GroundHit;
     if (!GroundUnderPointer(GroundHit)) { return; }
     const FVector Goal=GroundHit.ImpactPoint;
@@ -920,6 +934,27 @@ bool ULDNavigationComponent::GroundUnderPointer(FHitResult& Out) const
     const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     return PC && Registry && PointerPosition(At) && PC->DeprojectScreenPositionToWorld(At.X, At.Y, Origin, Direction)
         && Registry->TraceGround(Origin, Origin + Direction * 100000., Out);
+}
+
+ALDBreakableProp* ULDNavigationComponent::BreakableUnderPointer() const
+{
+    const auto* PC = Controller();
+    const auto* Relay = PC ? PC->LocalView() : nullptr;
+    FVector2D Cursor;
+    FVector Start, Direction;
+    if (!Relay || !PointerPosition(Cursor) || !PC->DeprojectScreenPositionToWorld(Cursor.X, Cursor.Y, Start, Direction))
+    { return nullptr; }
+    double Fraction = 0.;
+    const FVector End = Start + Direction * 100000.;
+    auto* Prop = ALDBreakableProp::FirstOnSegment(*GetWorld(), Start, End, 0., Fraction, true);
+    if (!Prop || !PC->GetPawn()) { return nullptr; }
+    const FVector Pawn = PC->GetPawn()->GetActorLocation();
+    const FVector Edge = Prop->NearestSide(Pawn);
+    if (!Relay->CoversAuthoredPoint(Edge + (Pawn-Edge).GetSafeNormal2D()*30.)) { return nullptr; }
+    FHitResult Obstruction;
+    if (GetWorld()->LineTraceSingleByChannel(Obstruction, Start, FMath::Lerp(Start, End, Fraction), ECC_GameTraceChannel2)
+        && Obstruction.GetActor()!=Prop) { return nullptr; }
+    return Prop;
 }
 
 bool ULDNavigationComponent::AimPointAtElevation(double PlaneZ, FVector& OutWorldPoint) const
