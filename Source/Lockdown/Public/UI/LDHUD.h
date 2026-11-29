@@ -101,10 +101,7 @@ struct FLDHUDActionSlot
     UPROPERTY() TObjectPtr<UProgressBar> Cooldown;
     UPROPERTY() TObjectPtr<UTextBlock> Countdown;
     UPROPERTY() TObjectPtr<UBorder> Flash;
-    // Skill ranks and momentum (issue #287 spec §12): the rank dots on the lower edge, the "+" on the corner while a skill
-    // point can raise this skill and the missing momentum over a dimmed face.
-    UPROPERTY() TObjectPtr<UTextBlock> Ranks;
-    UPROPERTY() TObjectPtr<ULDCommandButton> Plus;
+    // The missing momentum over a dimmed face.
     UPROPERTY() TObjectPtr<UTextBlock> Gap;
     // Local presentation only (real time): the applied look, the ready flash and the last rejected press of this slot.
     int32 AppliedLook=-1;
@@ -162,8 +159,6 @@ public:
     void ToggleWorkshop();
     // Back: closes the storage's element chooser (V05Back, after an armed preview).
     bool CancelStorage();
-    bool CloseRankUp();
-    bool IsRankUpOpen() const { return RankSlot != INDEX_NONE; }
     // Selects spawn candidate Index (0-based) and pans the death camera there (#331).
     bool SelectSpawnCandidate(int32 Index);
     // Contextual shortcuts routed from ALDPlayerController / ULDUIRoot (#331).
@@ -561,33 +556,6 @@ private:
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> ToastSlot;
     // The seat block's box: the storage's body column follows it.
     UPROPERTY() TObjectPtr<USizeBox> BodySlot;
-    // The rank-up card over the action bar: the skill's branch tree (ranks taken, the two next ranks as cards, and while
-    // picking rank 2 the rank-3 forms each leads to); a click on a card or 1/2 submits RankUpSkill.
-    UPROPERTY() TObjectPtr<UBorder> RankPage;
-    UPROPERTY() TObjectPtr<UTextBlock> RankTitle;
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> RankCards;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> RankCardNames;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> RankCardLines;
-    UPROPERTY() TArray<TObjectPtr<UImage>> RankCardIcons;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> RankSubRows;
-    UPROPERTY() TArray<TObjectPtr<UBorder>> RankSubChips;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> RankSubNames;
-    UPROPERTY() TArray<TObjectPtr<UImage>> RankSubIcons;
-    // The ranks taken (rank 1, and the rank-2 branch while rank 3 is picked) and the close button naming its key.
-    UPROPERTY() TObjectPtr<UWidget> RankRootNode;
-    UPROPERTY() TObjectPtr<UWidget> RankChosenNode;
-    UPROPERTY() TObjectPtr<UTextBlock> RankRootName;
-    UPROPERTY() TObjectPtr<UTextBlock> RankChosenName;
-    UPROPERTY() TObjectPtr<UImage> RankRootIcon;
-    UPROPERTY() TObjectPtr<UImage> RankChosenIcon;
-    UPROPERTY() TObjectPtr<ULDCommandButton> RankClose;
-    void PaintRankLinks(const LDUIPaint::FContext& P) const;
-    int32 RankSlot=INDEX_NONE;
-    TArray<ELDSkillBranch> RankOptions;
-    FName RankAbility;
-    void OpenRankUp(int32 ProgressionSlot);
-    void SubmitRankUp(int32 Card);
-    void RefreshRankUp(const FLDProgressionView* Progression,const FLDDemoContentDefinitions* Content,const LDHUD::FCardStats& Stats);
     UPROPERTY() TArray<FLDHUDActionSlot> ActionSlots;
     // The hovered slot's full description (#328 §3 live skill tooltip + Alt/C expandable formula breakdown).
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> ActionDetailSlot;

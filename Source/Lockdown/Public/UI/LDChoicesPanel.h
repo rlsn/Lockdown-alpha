@@ -64,6 +64,8 @@ public:
     // The build ring's drag: the card at Index is picked and installed in the same commit on the skill in server slot Slot.
     // A build card the slot cannot take (LDHUD::CraftPreview) is refused locally with the reason it toasts.
     bool PickCardOfferOn(int32 Index,uint8 Slot);
+    // The build ring's delivery picker: puts the crafted row Row into server slot Slot (SetDelivery), open whenever learning is.
+    bool SetDelivery(uint8 Slot,FName Row);
     bool RerollCardOffer();
     bool SkipCardOffer();
     bool ConfirmRestAction();

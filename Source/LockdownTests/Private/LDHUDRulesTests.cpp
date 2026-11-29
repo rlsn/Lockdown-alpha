@@ -2399,7 +2399,7 @@ namespace
 {
 // A self-contained crafted catalog: one ground blank (with a root the craft view has no number for) and one build card.
 const FName HudCraftTable(TEXT("LDHUDCraftFixture"));
-const TCHAR* const HudCraftIds[]={TEXT("test_craft_ground"),TEXT("test_build_fire")};
+const TCHAR* const HudCraftIds[]={TEXT("test_craft_ground"),TEXT("test_build_fire"),TEXT("test_build_frost")};
 FLDDemoEffectDefinition HudCraftEffect(ELDDemoEffectOp Op)
 {
     FLDDemoEffectDefinition Effect;Effect.Opcode=uint16(Op);return Effect;
@@ -2423,7 +2423,12 @@ FLDDemoContentDefinitions HudCraftContent()
     FLDDemoEffectDefinition Burn=HudCraftEffect(ELDDemoEffectOp::Burn);Burn.Count=2;
     FLDDemoEffectDefinition Cost=HudCraftEffect(ELDDemoEffectOp::CraftCost);Cost.BaseP2=500;Cost.AmountMs=1000;Cost.DelayMs=150;
     Fire.Effects={Extra,Burn,Cost};
+    Fire.NativeId=300;
     Content.Cards.Add(Fire);
+    // A second build card with a lower native id, for the name's tie rule.
+    FLDDemoCardDefinition Frost;Frost.Id=TEXT("test_build_frost");Frost.Form=ELDCardForm::Build;Frost.NativeId=200;
+    Frost.Effects={HudCraftEffect(ELDDemoEffectOp::Chill)};
+    Content.Cards.Add(Frost);
     for(const TCHAR* Id:HudCraftIds)
     {FLDDemoDisplayDefinition Display;Display.Id=Id;Display.Namespace=HudCraftTable.ToString();Display.NameKey=FString(Id)+TEXT(".name");Display.IconId=FString(TEXT("icon_"))+Id;Content.Display.Add(Display);}
     return Content;
@@ -2476,6 +2481,12 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     TestEqual(TEXT("Each copy's momentum adds"),Two.Numbers.MomentumCostP2,int64(2500));
     TestEqual(TEXT("Each copy's windup adds"),Two.Numbers.WindupMs,int64(600));
     TestTrue(TEXT("Copies stack into one entry with a count"),Two.Cards.Num()==1&&Two.Cards[0].EndsWith(TEXT(" ×2")));
+    // The name: the delivery, then the main build card (most copies, ties to the lowest native id).
+    const FName Frost(TEXT("test_build_frost"));
+    TestEqual(TEXT("No card names the delivery"),LDHUD::CraftedName(Content,Blank,{}),FString(TEXT("投掷")));
+    TestEqual(TEXT("The description carries the name"),Two.Name,FString(TEXT("投掷·test_build_fire_name")));
+    TestEqual(TEXT("A tie goes to the lowest native id"),LDHUD::CraftedName(Content,Blank,{Fire,Frost}),FString(TEXT("投掷·test_build_frost_name")));
+    TestEqual(TEXT("Most copies wins"),LDHUD::CraftedName(Content,Blank,{Frost,Fire,Fire}),FString(TEXT("投掷·test_build_fire_name")));
     AddExpectedMessage(TEXT("LD_HUD_CRAFT_INVALID"),EAutomationExpectedErrorFlags::Contains,1);
     const LDHUD::FCraftDescription Bad=LDHUD::CraftDescription(Content,Blank,Stats,{FName(TEXT("test_build_missing"))});
     TestTrue(TEXT("An unknown card gives one reason line, not numbers"),!Bad.bKnown&&Bad.Lines.Num()==1);
@@ -2506,6 +2517,102 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     TestTrue(TEXT("An aimed delivery takes its element's look"),LDHitVfx::CraftedLookOf(ELDDemoTargetMode::Unit,ELDDemoElement::Water)
         ==LDHitVfx::SkillLookOf(uint8(ELDDemoAbilityId::ActiveHoseDown)));
     TestTrue(TEXT("A dash is no delivery"),LDHitVfx::CraftedLookOf(ELDDemoTargetMode::DirectionDash,ELDDemoElement::None)==nullptr);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDDeliveryPickerTest,"Lockdown.Rules.HUDDeliveryPicker",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
+{
+    // Q's four crafted rows, one fixed active, a hit card that every delivery carries and a zone card only ground and self carry.
+    FLDDemoContentDefinitions Content;
+    Content.Parameters.Momentum.MaxP2=10000;
+    Content.Progression.ActiveOfferLevels={5,2};
+    const struct {const TCHAR* Id;ELDDemoAbilityId Native;ELDDemoTargetMode Mode;int64 CostP2;} Rows[]={
+        {TEXT("craft_q_ground"),ELDDemoAbilityId::CraftQGround,ELDDemoTargetMode::GroundPoint,1500},
+        {TEXT("craft_q_directional"),ELDDemoAbilityId::CraftQDirectional,ELDDemoTargetMode::DirectionProjectile,9200},
+        {TEXT("craft_q_targeted"),ELDDemoAbilityId::CraftQTargeted,ELDDemoTargetMode::Unit,1500},
+        {TEXT("craft_q_self"),ELDDemoAbilityId::CraftQSelf,ELDDemoTargetMode::Self,1500}};
+    for(const auto& Row:Rows)
+    {
+        FLDDemoAbilityDefinition Ability;Ability.Id=Row.Id;Ability.NativeId=uint8(Row.Native);Ability.bCrafted=true;
+        Ability.Target.Mode=Row.Mode;Ability.Values.MomentumCostP2=Row.CostP2;Content.Abilities.Add(Ability);
+    }
+    FLDDemoAbilityDefinition Fixed;Fixed.Id=TEXT("active_elbow");Fixed.NativeId=uint8(ELDDemoAbilityId::ActiveElbow);Content.Abilities.Add(Fixed);
+    FLDDemoCardDefinition Fire;Fire.Id=TEXT("test_build_fire");Fire.Form=ELDCardForm::Build;
+    {
+        FLDDemoEffectDefinition Hit=HudCraftEffect(ELDDemoEffectOp::Damage);Hit.BaseP2=1000;
+        FLDDemoEffectDefinition Cost=HudCraftEffect(ELDDemoEffectOp::CraftCost);Cost.BaseP2=500;
+        Fire.Effects={Hit,Cost};
+    }
+    FLDDemoCardDefinition Zone;Zone.Id=TEXT("test_build_zone");Zone.Form=ELDCardForm::Build;
+    {
+        FLDDemoEffectDefinition Area=HudCraftEffect(ELDDemoEffectOp::Zone);Area.RadiusCm.Numerator=200;Area.DurationMs=2000;Area.IntervalMs=500;Area.Count=4;
+        FLDDemoEffectDefinition Tick=HudCraftEffect(ELDDemoEffectOp::ZoneDamage);Tick.BaseP2=500;
+        Zone.Effects={Area,Tick};
+    }
+    Content.Cards={Fire,Zone};
+    FLDProgressionView View;View.bValid=true;View.Level=1;
+    FLDActiveSlotView Q;Q.DefinitionId=TEXT("craft_q_ground");Q.Slot=0;
+    FLDActiveSlotView W;W.DefinitionId=TEXT("active_elbow");W.Slot=1;
+    View.Actives={Q,W};
+    const auto Install=[&View](uint16 Serial,const TCHAR* Card)
+    {
+        FLDCardInstanceView& Row=View.Cards.AddDefaulted_GetRef();Row.Serial=Serial;Row.DefinitionId=Card;
+        Row.Target.Kind=ELDCardTargetKind::Skill;Row.Target.Active=TEXT("craft_q_ground");
+    };
+    Install(1,TEXT("test_build_fire"));Install(2,TEXT("test_build_zone"));Install(3,TEXT("test_build_fire"));
+    LDHUD::FSlotKeys Keys;Keys.Keys[0]=TEXT("Q");Keys.Keys[1]=TEXT("W");Keys.Keys[2]=TEXT("E");
+    const LDHUD::FDeliveryPicker Picker=LDHUD::DeliveryPicker(View,&Content,0,Keys);
+    TestTrue(TEXT("A crafted slot shows the four deliveries"),Picker.bShown&&!Picker.bLocked&&Picker.Options.Num()==4);
+    if(Picker.Options.Num()==4)
+    {
+        TestTrue(TEXT("In the order ground, directional, targeted, self"),Picker.Options[0].Mode==ELDDemoTargetMode::GroundPoint
+            &&Picker.Options[1].Mode==ELDDemoTargetMode::DirectionProjectile&&Picker.Options[2].Mode==ELDDemoTargetMode::Unit
+            &&Picker.Options[3].Mode==ELDDemoTargetMode::Self);
+        TestTrue(TEXT("The held delivery is marked and keeps every card"),Picker.Options[0].bCurrent&&Picker.Options[0].Keep.Num()==3
+            &&Picker.Options[0].Line(&Content)==TEXT("当前"));
+        TestTrue(TEXT("Self carries the zone too"),Picker.Options[3].Keep.Num()==3&&Picker.Options[3].Back.IsEmpty());
+        TestTrue(TEXT("Targeted cannot carry the zone"),Picker.Options[2].Keep.Num()==2&&Picker.Options[2].Back.Num()==1
+            &&Picker.Options[2].Back[0]==FName(TEXT("test_build_zone")));
+        // 9200 + 500 + 500 passes the 10000 bar: the last mover goes back first.
+        const LDHUD::FDeliveryOption& Directional=Picker.Options[1];
+        TestTrue(TEXT("Past the momentum bar the last mover goes back"),Directional.Keep.Num()==1&&Directional.Back.Num()==2
+            &&Directional.Back[0]==FName(TEXT("test_build_fire"))&&Directional.Back[1]==FName(TEXT("test_build_zone")));
+    }
+    TestFalse(TEXT("A fixed skill shows no picker"),LDHUD::DeliveryPicker(View,&Content,1,Keys).bShown);
+    // Level 1 unlocks only Q: E waits for the second offer level (5, after 2).
+    const LDHUD::FDeliveryPicker Locked=LDHUD::DeliveryPicker(View,&Content,2,Keys);
+    TestTrue(TEXT("A locked slot shows its unlock level"),Locked.bShown&&Locked.bLocked&&Locked.UnlockLevel==5&&Locked.Options.IsEmpty());
+    TestEqual(TEXT("Delivery names"),LDHUD::DeliveryName(ELDDemoTargetMode::GroundPoint),FString(TEXT("投掷")));
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCraftPayloadLinesTest,"Lockdown.Rules.HUDCraftPayloadLines",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDCraftPayloadLinesTest::RunTest(const FString&)
+{
+    HudRegisterCraftTable();
+    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(HudCraftTable);};
+    // The ground blank with one card carrying a zone, a shield, a pull toward the centre and a momentum gain.
+    FLDDemoContentDefinitions Content=HudCraftContent();
+    FLDDemoEffectDefinition Area=HudCraftEffect(ELDDemoEffectOp::Zone);Area.RadiusCm.Numerator=200;Area.DurationMs=2000;Area.IntervalMs=500;Area.Count=4;
+    FLDDemoEffectDefinition Tick=HudCraftEffect(ELDDemoEffectOp::ZoneDamage);Tick.BaseP2=800;
+    FLDDemoEffectDefinition Guard=HudCraftEffect(ELDDemoEffectOp::Shield);Guard.BaseP2=7000;Guard.DurationMs=3000;
+    FLDDemoEffectDefinition Shove=HudCraftEffect(ELDDemoEffectOp::Knockback);Shove.DistanceCm.Numerator=100;Shove.DurationMs=200;
+    FLDDemoEffectDefinition Pull=HudCraftEffect(ELDDemoEffectOp::Pull);Pull.DistanceCm.Numerator=180;Pull.DurationMs=250;Pull.bCenterOnly=true;
+    FLDDemoEffectDefinition Gain=HudCraftEffect(ELDDemoEffectOp::MomentumGain);Gain.BaseP2=600;
+    Content.Cards[0].Effects={Area,Tick,Guard,Shove,Pull,Gain};
+    LDHUD::FCardStats Stats;
+    const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(Content,Content.Abilities[0],Stats,{FName(TEXT("test_build_fire"))});
+    TestTrue(TEXT("The card composes"),Craft.bKnown);
+    const LDHUD::FCraftNumbers& N=Craft.Numbers;
+    TestTrue(TEXT("The zone's terms"),N.ZoneRadiusCm==200.&&N.ZoneMs==2000&&N.ZonePulses==4&&N.ZoneDamageP2==800);
+    TestTrue(TEXT("The shield and its time"),N.ShieldP2==7000&&N.ShieldMs==3000);
+    TestTrue(TEXT("The pull toward the centre"),N.PullCm==180.&&N.bPullCenter);
+    TestEqual(TEXT("The momentum gain"),N.MomentumGainP2,int64(600));
+    // Only the blank's root has no number of its own.
+    TestTrue(TEXT("New payloads get their own lines"),N.Other.Num()==1&&N.Other[0]==LDHUD::EffectLine(Content.Abilities[0].Values.Effects[2]));
+    const FString Body=Craft.Body();
+    TestTrue(TEXT("The pull replaces the knockback"),Body.Contains(TEXT("拉向中心 180 厘米"))&&!Body.Contains(LDTerms::WorkshopKnockback));
+    TestTrue(TEXT("The zone line"),Body.Contains(TEXT("区域 200 厘米 · 2s · 4 跳 · 每跳 8")));
+    TestTrue(TEXT("The shield line"),Body.Contains(FString::Printf(TEXT("%s 70 · 3s"),LDTerms::Shield)));
     return true;
 }
 #endif

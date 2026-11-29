@@ -574,8 +574,6 @@ namespace LDHUD
     };
     LOCKDOWN_API FString ControlStatusBadge(TConstArrayView<FLDCombatStatusView> Statuses,uint8 ControlMask);
     LOCKDOWN_API FActionView Action(const FActionInput& Input,const FActionContext& Context);
-    // Skill ranks (issue #287 spec §12): the rank dots of a slot ("●●○") and the branch cards of its next rank.
-    LOCKDOWN_API FString RankDots(uint8 Rank);
     // Auto-empower: the short name of the host an empowered action takes (普攻, Q, W, E, D).
     inline FString EmpowerHostName(ELDCombatEntry Host)
     {
@@ -589,8 +587,6 @@ namespace LDHUD
         default: return FString();
         }
     }
-    // The branch paths the next rank offers: A/B from rank 1, A1/A2 under A, B1/B2 under B, none at rank 3.
-    LOCKDOWN_API TArray<ELDSkillBranch> NextBranches(ELDSkillBranch Current);
     struct FBranchCardView
     {
         bool bKnown=false;
@@ -975,11 +971,36 @@ namespace LDHUD
         int64 MomentumCostP2=0;
         int64 CooldownMs=0;
         int64 WindupMs=0;
+        // Displacement and momentum riding on the hit: a pull (toward the caster, or the impact's centre) replaces the
+        // knockback; a dash back moves the caster.
+        double PullCm=0.;
+        bool bPullCenter=false;
+        double DashBackCm=0.;
+        int64 MomentumGainP2=0;
+        int64 MomentumStealP2=0;
+        // On the caster at release: the shield (whole max HP for its max-HP part) and its time, the heal, a slow dispel.
+        int64 ShieldP2=0;
+        int64 ShieldMs=0;
+        int64 HealP2=0;
+        bool bDispelSlow=false;
+        // Creations: one zone (its radius, time, pulses and what each pulse does), the bag wall and the contact trap.
+        double ZoneRadiusCm=0.;
+        int64 ZoneMs=0;
+        int32 ZonePulses=0;
+        int64 ZoneDamageP2=0;
+        int64 ZoneSlowBp=0;
+        int32 ZoneBurn=0;
+        bool bZoneWet=false;
+        int64 BagMs=0;
+        int64 BagHPP2=0;
+        int64 TrapMs=0;
+        double TrapRadiusCm=0.;
         // Payload this view has no number for (a newer op): its generic effect line (LDHUD::EffectLine), never dropped.
         TArray<FString> Other;
     };
-    // The generated description of a crafted skill: Delivery is its target line; Lines are at most three plain lines (the hit
-    // and its area; the elements, stacks, control and displacement riding on it; momentum, cooldown and windup); Cards the
+    // The generated description of a crafted skill: Delivery is its target line; Lines are at most four plain lines (the hit
+    // and its area; the elements, stacks, control, displacement and momentum riding on it; what lands on the caster and what
+    // the release creates; momentum, cooldown and windup); Cards the
     // installed build cards one entry per definition ("烈焰 ×2"). bKnown false, with the reason as the only line, when the
     // blank's display row or a card is missing.
     struct FCraftDescription
@@ -996,6 +1017,12 @@ namespace LDHUD
     };
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
         const FCardStats& Stats,TConstArrayView<FName> Cards);
+    // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
+    // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
+    // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.
+    // The one place a crafted skill is named, so a later named-recipe table overrides it here.
+    LOCKDOWN_API FString CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
+        TConstArrayView<FName> Cards);
     // Card preview: what one build card (an offer's or a library copy) would do on each learned Q/W/E slot, before the player
     // tries. A slot that cannot take it says why, checked in this order: an empty slot, a fixed skill, a delivery that cannot
     // carry its payload, growth's other target rules, a momentum cost past the bar, a full workshop. One that can lists the
@@ -1030,11 +1057,42 @@ namespace LDHUD
     // Card: a definition id or a card key.
     LOCKDOWN_API FCraftPreview CraftPreview(FName Card,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,
         const FCardStats& Stats,const FSlotKeys& Keys);
-    // Whether a learned slot offers a rank-up now (a skill point left, rank under 3). A crafted skill has no ranks.
-    LOCKDOWN_API bool CanRankUp(const FLDActiveSlotView* Learned,int32 SkillPoints,const FLDDemoContentDefinitions* Content);
     // The element chip of a slot: a fixed skill's own element (SkillElement), a crafted skill's first installed element.
     LOCKDOWN_API uint8 SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId,
         ELDSkillBranch Branch);
+    // Delivery picker (SetDelivery): the four deliveries a Q/W/E slot may hold, in the order 投掷, 方向, 锁定, 自身.
+    // The delivery's short name ("投掷"); empty for a target form that is no delivery.
+    LOCKDOWN_API FString DeliveryName(ELDDemoTargetMode Mode);
+    struct FDeliveryOption
+    {
+        ELDDemoTargetMode Mode=ELDDemoTargetMode::Self;
+        // The slot's crafted row of this delivery (LDProgression::CraftedRow).
+        FName Row;
+        FString Name;
+        FString IconId;
+        bool bCurrent=false;
+        // Swapping to it: the installed build cards that move over and the ones that go back to the library (one definition
+        // id per copy), as ApplySetDelivery decides (LDSkillCraft::Fits on the new row; past the momentum bar the last
+        // movers go back first).
+        TArray<FName> Keep;
+        TArray<FName> Back;
+        // "当前", "保留 2 张", "保留 1 张 · 退回 烈焰 ×2".
+        LOCKDOWN_API FString Line(const FLDDemoContentDefinitions* Content) const;
+    };
+    struct FDeliveryPicker
+    {
+        uint8 Slot=0;
+        FString Key;
+        // False for a slot holding a fixed skill (no picker).
+        bool bShown=false;
+        // A slot the level has not unlocked (LDProgression::UnlockedSlots): no options, UnlockLevel the level that opens it
+        // (0 when unknown).
+        bool bLocked=false;
+        int32 UnlockLevel=0;
+        TArray<FDeliveryOption> Options;
+    };
+    LOCKDOWN_API FDeliveryPicker DeliveryPicker(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,uint8 Slot,
+        const FSlotKeys& Keys);
 
     // Match a consumed opportunity to the applied receipt of the exact request and life that submitted it.
     struct FOfferMotionTicket

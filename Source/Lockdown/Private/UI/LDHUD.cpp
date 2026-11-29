@@ -1118,9 +1118,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             UTextBlock* ChargeText=nullptr;
             Entry.ChargeChip=Chip(ChargeText,LDBroadcast::White,LDBroadcast::Ink.CopyWithNewOpacity(.9f),true);Entry.ChargeCount=ChargeText;Entry.ChargeChip->SetPadding(FMargin(4,0));
             auto* ChargeLayer=Face->AddChildToOverlay(Entry.ChargeChip);ChargeLayer->SetHorizontalAlignment(HAlign_Right);ChargeLayer->SetVerticalAlignment(VAlign_Top);ChargeLayer->SetPadding(FMargin(0,2,2,0));
-            // The rank ticks on the lower edge and the missing momentum over a short face.
-            Entry.Ranks=Figure(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::White);
-            auto* RanksLayer=Face->AddChildToOverlay(Entry.Ranks);RanksLayer->SetHorizontalAlignment(HAlign_Left);RanksLayer->SetVerticalAlignment(VAlign_Bottom);RanksLayer->SetPadding(FMargin(5,0,0,1));
+            // The missing momentum over a short face.
             Entry.Gap=Figure(TEXT(""),LDBroadcast::TypeLabel,LDBroadcast::Orange);Entry.Gap->SetVisibility(ESlateVisibility::Collapsed);
             auto* GapLayer=Face->AddChildToOverlay(Entry.Gap);GapLayer->SetHorizontalAlignment(HAlign_Center);GapLayer->SetVerticalAlignment(VAlign_Center);
             Entry.Frame=WidgetTree->ConstructWidget<UBorder>();Entry.Frame->SetPadding(FMargin(LDBroadcast::RuleWidth));
@@ -1152,32 +1150,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             if(UButtonSlot* ColumnSlot=Cast<UButtonSlot>(Column->Slot)){ColumnSlot->SetPadding(FMargin(0));ColumnSlot->SetHorizontalAlignment(HAlign_Fill);ColumnSlot->SetVerticalAlignment(VAlign_Fill);}
             Entry.Box=WidgetTree->ConstructWidget<USizeBox>();Entry.Box->SetWidthOverride(HudSlotSide);Entry.Box->SetHeightOverride(HudSlotSide+2.f+HudKeyBandH);
             Entry.Box->SetRenderTransformPivot(FVector2D(.5f,.4f));
-            // A skill point can raise this Q/W/E: the "+" on its upper-right corner opens the rank-up page.
-            if(Index<3)
-            {
-                auto* WithPlus=WidgetTree->ConstructWidget<UOverlay>();
-                auto* ButtonLayer=WithPlus->AddChildToOverlay(Entry.Button);ButtonLayer->SetHorizontalAlignment(HAlign_Fill);ButtonLayer->SetVerticalAlignment(VAlign_Fill);
-                Entry.Plus=LDWidgets::Button(WidgetTree,TEXT("+"),[this,PC,Index]()
-                {
-                    const ELDCombatEntry Shown=PC->SkillAtKey[Index];
-                    OpenRankUp(Shown==ELDCombatEntry::Q?0:Shown==ELDCombatEntry::W?1:Shown==ELDCombatEntry::E?2:INDEX_NONE);
-                },true,FName(*FString::Printf(TEXT("HUDRankUp%d"),Index)));
-                {
-                    // A small orange square on the corner: its own flat brushes, so no rounded button face is painted.
-                    FButtonStyle PlusStyle=Entry.Plus->GetStyle();
-                    PlusStyle.Normal=FSlateColorBrush(LDBroadcast::Orange);PlusStyle.Hovered=FSlateColorBrush(LDBroadcast::Gold);
-                    PlusStyle.Pressed=FSlateColorBrush(LDBroadcast::Gold);PlusStyle.Disabled=FSlateColorBrush(LDBroadcast::Mute);
-                    PlusStyle.NormalPadding=FMargin(10,0);PlusStyle.PressedPadding=FMargin(10,0);Entry.Plus->SetStyle(PlusStyle);
-                    if(UTextBlock* PlusText=Cast<UTextBlock>(Entry.Plus->GetContent()))
-                    {PlusText->SetFont(LDBroadcastPaint::FigureFont(LDBroadcast::TypeSmall));PlusText->SetColorAndOpacity(LDBroadcast::Ink);}
-                }
-                Entry.Plus->SetVisibility(ESlateVisibility::Collapsed);
-                auto* PlusLayer=WithPlus->AddChildToOverlay(Entry.Plus);PlusLayer->SetHorizontalAlignment(HAlign_Right);PlusLayer->SetVerticalAlignment(VAlign_Top);
-                // A tab standing on the face's top edge, above the icon: it never covers the picture.
-                PlusLayer->SetHorizontalAlignment(HAlign_Center);PlusLayer->SetPadding(FMargin(0,-20,0,0));
-                Entry.Box->SetContent(WithPlus);
-            }
-            else{Entry.Box->SetContent(Entry.Button);}
+            Entry.Box->SetContent(Entry.Button);
         }
         // Character actives (Q/W/E) and the innate dash (D) are separate groups after the resources.
         for(int32 Index=0;Index<HudActionCount;++Index)
@@ -1267,102 +1240,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             SlotRejectPanel->SetVisibility(ESlateVisibility::Collapsed);
             SlotRejectSlot=Canvas->AddChildToCanvas(SlotRejectPanel);SlotRejectSlot->SetAutoSize(true);
             SlotRejectSlot->SetAlignment(FVector2D(.5f,1.f));SlotRejectSlot->SetZOrder(22);
-        }
-        {
-            // The field rank-up: a small card over the action bar, right of the own character, showing the skill's whole branch
-            // tree left to right: the ranks taken (white), the two ranks to pick now (orange key [1]/[2], name, one effect line;
-            // a click or the key buys it) and, while picking rank 2, the two rank-3 forms each leads to (grey, hover detail).
-            auto* PageBox=WidgetTree->ConstructWidget<UVerticalBox>();
-            {
-                auto* Head=WidgetTree->ConstructWidget<UHorizontalBox>();
-                RankTitle=Words(TEXT(""),LDBroadcast::TypeLabel,LDBroadcast::White,true);
-                Head->AddChildToHorizontalBox(RankTitle)->SetVerticalAlignment(VAlign_Center);
-                Head->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-                RankClose=LDWidgets::Button(WidgetTree,LDTerms::Close,[this](){CloseRankUp();},true,TEXT("HUDRankClose"));
-                Head->AddChildToHorizontalBox(RankClose)->SetVerticalAlignment(VAlign_Center);
-                PageBox->AddChildToVerticalBox(Head);
-            }
-            // A tree node: an ink plate with a 1 px rim, the skill icon and one line.
-            auto Node=[&](const FLinearColor& Rim,UImage*& OutIcon,UTextBlock*& OutName,float Width)
-            {
-                auto* Line=WidgetTree->ConstructWidget<UHorizontalBox>();
-                OutIcon=WidgetTree->ConstructWidget<UImage>();
-                auto* IconBox=WidgetTree->ConstructWidget<USizeBox>();IconBox->SetWidthOverride(22);IconBox->SetHeightOverride(22);IconBox->SetContent(OutIcon);
-                Line->AddChildToHorizontalBox(IconBox)->SetVerticalAlignment(VAlign_Center);
-                OutName=OneLine(TEXT(""),LDHUDStyle::TypeSmall,0);OutName->SetColorAndOpacity(Rim==LDBroadcast::White?LDBroadcast::White:LDBroadcast::Grey);
-                OutName->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);OutName->SetClipping(EWidgetClipping::ClipToBounds);
-                auto* NameSlot=Line->AddChildToHorizontalBox(OutName);NameSlot->SetPadding(FMargin(6,0,0,0));NameSlot->SetVerticalAlignment(VAlign_Center);NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-                auto* Plate=WidgetTree->ConstructWidget<UBorder>();
-                Plate->SetBrush(HudRound(0.f,Rim,Rim==LDBroadcast::White?2.f:1.f));Plate->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.92f));
-                Plate->SetPadding(FMargin(6,5));Plate->SetContent(Line);
-                auto* Size=WidgetTree->ConstructWidget<USizeBox>();Size->SetWidthOverride(Width);Size->SetContent(Plate);
-                return Size;
-            };
-            auto* Tree=WidgetTree->ConstructWidget<UHorizontalBox>();
-            UImage* NodeIcon=nullptr;UTextBlock* NodeName=nullptr;
-            RankRootNode=Node(LDBroadcast::White,NodeIcon,NodeName,92.f);RankRootIcon=NodeIcon;RankRootName=NodeName;
-            Tree->AddChildToHorizontalBox(RankRootNode)->SetVerticalAlignment(VAlign_Center);
-            RankChosenNode=Node(LDBroadcast::White,NodeIcon,NodeName,150.f);RankChosenIcon=NodeIcon;RankChosenName=NodeName;
-            auto* ChosenSlot=Tree->AddChildToHorizontalBox(RankChosenNode);ChosenSlot->SetVerticalAlignment(VAlign_Center);ChosenSlot->SetPadding(FMargin(28,0,0,0));
-            auto* Options=WidgetTree->ConstructWidget<UVerticalBox>();
-            RankSubRows.Reset();RankSubChips.Reset();RankSubNames.Reset();RankSubIcons.Reset();
-            for(int32 Card=0;Card<2;++Card)
-            {
-                auto* Row=WidgetTree->ConstructWidget<UHorizontalBox>();
-                auto* CardLine=WidgetTree->ConstructWidget<UHorizontalBox>();
-                auto* Icon=WidgetTree->ConstructWidget<UImage>();
-                auto* IconBox=WidgetTree->ConstructWidget<USizeBox>();IconBox->SetWidthOverride(30);IconBox->SetHeightOverride(30);IconBox->SetContent(Icon);
-                CardLine->AddChildToHorizontalBox(IconBox)->SetVerticalAlignment(VAlign_Center);
-                auto* Words2=WidgetTree->ConstructWidget<UVerticalBox>();
-                UTextBlock* Name=Words(TEXT(""),LDBroadcast::TypeLabel,LDBroadcast::White,true);
-                Name->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);Name->SetClipping(EWidgetClipping::ClipToBounds);
-                Words2->AddChildToVerticalBox(Name);
-                UTextBlock* Line=OneLine(TEXT(""),LDHUDStyle::TypeSmall,0);Line->SetColorAndOpacity(LDBroadcast::White.CopyWithNewOpacity(.75f));
-                Line->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);Line->SetClipping(EWidgetClipping::ClipToBounds);
-                Words2->AddChildToVerticalBox(Line);
-                auto* WordsSlot=CardLine->AddChildToHorizontalBox(Words2);WordsSlot->SetPadding(FMargin(8,0,6,0));WordsSlot->SetVerticalAlignment(VAlign_Center);WordsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-                // The card's key: an orange block with its ink figure (orange = what you can press now).
-                UTextBlock* TopKey=Figure(FString::FromInt(Card+1),LDBroadcast::TypeLabel,LDBroadcast::Ink);
-                auto* KeyBlock=WidgetTree->ConstructWidget<UBorder>();KeyBlock->SetBrush(FSlateColorBrush(FLinearColor::White));
-                KeyBlock->SetBrushColor(LDBroadcast::Orange);KeyBlock->SetPadding(FMargin(8,0));KeyBlock->SetContent(TopKey);
-                CardLine->AddChildToHorizontalBox(KeyBlock)->SetVerticalAlignment(VAlign_Top);
-                auto* CardPanel=WidgetTree->ConstructWidget<UBorder>();CardPanel->SetBrush(HudRound(0.f,LDBroadcast::Orange,2.f));
-                CardPanel->SetBrushColor(LDBroadcast::Panel);CardPanel->SetPadding(FMargin(8,6));CardPanel->SetContent(CardLine);
-                auto* CardSize=WidgetTree->ConstructWidget<USizeBox>();CardSize->SetWidthOverride(270);CardSize->SetContent(CardPanel);
-                ULDCommandButton* Button=LDWidgets::Button(WidgetTree,TEXT(""),[this,Card](){SubmitRankUp(Card);},true,FName(*FString::Printf(TEXT("HUDRankCard%d"),Card)));
-                Button->SetContent(CardSize);
-                Row->AddChildToHorizontalBox(Button)->SetVerticalAlignment(VAlign_Center);
-                // The rank-3 forms this branch leads to.
-                auto* SubColumn=WidgetTree->ConstructWidget<UVerticalBox>();
-                for(int32 Sub=0;Sub<2;++Sub)
-                {
-                    UImage* SubIcon=nullptr;UTextBlock* SubName=nullptr;
-                    USizeBox* SubNode=Node(LDBroadcast::Mute,SubIcon,SubName,150.f);
-                    UBorder* Chip=Cast<UBorder>(SubNode->GetContent());
-                    SubColumn->AddChildToVerticalBox(SubNode)->SetPadding(FMargin(0,Sub==0?0:6,0,0));
-                    RankSubChips.Add(Chip);RankSubNames.Add(SubName);RankSubIcons.Add(SubIcon);
-                }
-                SubColumn->SetVisibility(ESlateVisibility::Collapsed);
-                Row->AddChildToHorizontalBox(SubColumn)->SetPadding(FMargin(28,0,0,0));
-                RankSubRows.Add(SubColumn);
-                Options->AddChildToVerticalBox(Row)->SetPadding(FMargin(0,Card==0?0:10,0,0));
-                RankCards.Add(Button);RankCardNames.Add(Name);RankCardLines.Add(Line);RankCardIcons.Add(Icon);
-            }
-            auto* OptionsSlot=Tree->AddChildToHorizontalBox(Options);OptionsSlot->SetVerticalAlignment(VAlign_Center);OptionsSlot->SetPadding(FMargin(28,0,0,0));
-            // The tree's links: elbows from the last rank taken to the two picks, and from each pick to its rank-3 forms.
-            auto* TreeStack=WidgetTree->ConstructWidget<UOverlay>();
-            TreeStack->AddChildToOverlay(Tree);
-            auto* Links=WidgetTree->ConstructWidget<ULDPaintLayer>();Links->SetVisibility(ESlateVisibility::HitTestInvisible);
-            Links->Painter=[this](const LDUIPaint::FContext& P){PaintRankLinks(P);};
-            auto* LinksSlot=TreeStack->AddChildToOverlay(Links);LinksSlot->SetHorizontalAlignment(HAlign_Fill);LinksSlot->SetVerticalAlignment(VAlign_Fill);
-            PageBox->AddChildToVerticalBox(TreeStack)->SetPadding(FMargin(0,10,0,0));
-            RankPage=LDWidgets::Panel(WidgetTree,PageBox,FMargin(16,12));RankPage->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.94f));
-            RankPage->SetVisibility(ESlateVisibility::Collapsed);
-            HitPanels.Add(RankPage);
-            // Over the action bar, starting a little left of the screen's middle, so the own character above stays clear.
-            auto* PageSlot=Canvas->AddChildToCanvas(RankPage);PageSlot->SetAnchors(FAnchors(.5f,1.f));PageSlot->SetAlignment(FVector2D(0.f,1.f));
-            PageSlot->SetPosition(FVector2D(-190.f,-150.f));
-            PageSlot->SetAutoSize(true);PageSlot->SetZOrder(25);
         }
 
         // Bottom-right corner: the attribute view and, in a DEV test room, the test panel as key plates. The build entry is the
@@ -1952,10 +1829,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     SyncObjectiveRing(Public,bOwnMatch);
     if(!bShow)
     {
-        // A covered HUD keeps no armed throw: the next world click must not throw blind. Its rank-up page closes: the
-        // page that covers the HUD (menu, settings, result) is the one on top.
+        // A covered HUD keeps no armed throw: the next world click must not throw blind.
         bPKThrowArmed=false;
-        CloseRankUp();
         if(StatBar){StatBar->SetDetailsHeld(false);}
         if(Workshop){Workshop->Present(ULDWorkshop::FInput());}
         if(Storage){Storage->Present(nullptr,O.Match,LDProgression::EMatchStage::Closed,O.LifePhase,nullptr,false);}
@@ -2727,18 +2602,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         HudSetText(Entry.ChargeCount,View.Charges);HudSetShown(Entry.ChargeChip,!View.Charges.IsEmpty(),ESlateVisibility::HitTestInvisible);
         // The ready charge count changes with time alone: keep the read model live while a charge is recovering.
         bReadModelLive|=!View.Charges.IsEmpty()&&Input.ReadyAtMs>NowMs;
-        // Skill ranks: the dots, the "+" while a point can raise this skill and the momentum gap.
-        if(Index<3)
-        {
-            const int32 ProgressionSlot=Wanted==ELDCombatEntry::Q?0:Wanted==ELDCombatEntry::W?1:Wanted==ELDCombatEntry::E?2:INDEX_NONE;
-            const FLDActiveSlotView* Learned=Progression&&ProgressionSlot!=INDEX_NONE
-                ?Progression->Actives.FindByPredicate([ProgressionSlot](const FLDActiveSlotView& Row){return Row.Slot==ProgressionSlot;}):nullptr;
-            const uint8 Rank=Learned?LDSkillBranch::RankOf(Learned->Branch):0;
-            const bool bRanked=Learned&&!LDHUD::CraftedAbility(Content,Learned->DefinitionId);
-            HudSetText(Entry.Ranks,bRanked?LDHUD::RankDots(Rank):FString());
-            HudSetShown(Entry.Ranks,bRanked,ESlateVisibility::HitTestInvisible);
-            HudSetShown(Entry.Plus,LDHUD::CanRankUp(Learned,Progression?Progression->SkillPoints:0,Content)&&bAlive,ESlateVisibility::Visible);
-        }
         HudSetText(Entry.Gap,View.Gap);HudSetShown(Entry.Gap,!View.Gap.IsEmpty()&&!bCooling,ESlateVisibility::HitTestInvisible);
         Entry.Cooldown->SetPercent(View.CooldownFraction);HudSetShown(Entry.Cooldown,bCooling,ESlateVisibility::HitTestInvisible);
         HudSetText(Entry.Countdown,View.Countdown);HudSetShown(Entry.Countdown,bCooling,ESlateVisibility::HitTestInvisible);
@@ -2748,32 +2611,23 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const double FlashAge=Entry.FlashAt>=0?UiNow-Entry.FlashAt:LDHUDStyle::ReadyFlashSeconds;
         const bool bFlash=FlashAge<LDHUDStyle::ReadyFlashSeconds;
         if(!bFlash){Entry.FlashAt=-1;}
-        // A cancelled aim flashes red and wins over the ready flash; while a skill point can raise this skill and nothing
-        // else flashes, the slot's edge keeps glowing until the point is spent.
+        // A cancelled aim flashes red and wins over the ready flash.
         const double CancelAge=Entry.CancelledAt>=0?UiNow-Entry.CancelledAt:LDHUDStyle::ReadyFlashSeconds;
         const bool bCancelFlash=CancelAge<LDHUDStyle::ReadyFlashSeconds;
         if(!bCancelFlash){Entry.CancelledAt=-1;}
-        const bool bRankGlow=!bFlash&&!bCancelFlash&&Entry.Plus&&Entry.Plus->IsVisible();
         // Auto-empower: the host slot keeps a thin gold edge; ready (the bar holds the threshold and the slot is usable) it
         // breathes gold.
         const bool bEmpowerHost=OwnCombat&&OwnCombat->bEmpowerEnabled&&OwnCombat->EmpowerHost==Wanted;
         const bool bEmpowerReady=bEmpowerHost&&OwnCombat->MomentumP2>=OwnCombat->EmpowerThresholdP2&&!bCooling
             &&Look!=LDHUD::EActionLook::Blocked&&Look!=LDHUD::EActionLook::Empty&&Look!=LDHUD::EActionLook::Controlled;
-        const bool bEmpowerGlow=!bFlash&&!bCancelFlash&&!bRankGlow&&bEmpowerHost;
-        HudSetShown(Entry.Flash,bFlash||bCancelFlash||bRankGlow||bEmpowerGlow,ESlateVisibility::HitTestInvisible);
+        const bool bEmpowerGlow=!bFlash&&!bCancelFlash&&bEmpowerHost;
+        HudSetShown(Entry.Flash,bFlash||bCancelFlash||bEmpowerGlow,ESlateVisibility::HitTestInvisible);
         if(bCancelFlash||bFlash)
         {
             const FLinearColor Tint=bCancelFlash?LDHUDStyle::EnemyHealth:LDHUDStyle::SlotReadyFlash;
             const float Fade=1.f-LDTween::Progress(bCancelFlash?CancelAge:FlashAge,LDHUDStyle::ReadyFlashSeconds,LDTween::ECurve::EaseOut);
             Entry.Flash->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White,0.f,Tint.CopyWithNewOpacity(Fade),3.f));
             Entry.Flash->SetBrushColor(Tint.CopyWithNewOpacity(.35f*Fade));
-        }
-        else if(bRankGlow)
-        {
-            const float Wave=.35f+.65f*LDTween::PingPong(UiNow,1.2);
-            Entry.Flash->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White,0.f,LDBroadcast::Orange.CopyWithNewOpacity(Wave),3.f));
-            Entry.Flash->SetBrushColor(LDBroadcast::Orange.CopyWithNewOpacity(.12f*Wave));
-            bReadModelLive=true;
         }
         else if(bEmpowerGlow)
         {
@@ -2815,7 +2669,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         {Step=OwnCombat->ComboStep;bReadModelLive=true;}
         StripPaint.Combo=Step;
     }
-    RefreshRankUp(Progression,Content,LDHUD::CardStatsOf(Progression?Progression->Level:1,OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>()));
     // Without a slot under the pointer, a hovered own status mark over the own bars (LDHUD::SelfIconDetail) or stat icon uses
     // the same popup. The world layer reports the marks' last painted rects.
     const UWidget* DetailOver=DetailIndex!=INDEX_NONE?ActionSlots[DetailIndex].Box.Get():nullptr;
@@ -3141,130 +2994,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(!ToastSlot->GetPosition().Equals(TopPos,.5f)){ToastSlot->SetPosition(TopPos);}
     }
 }
-void ULDHUD::OpenRankUp(int32 ProgressionSlot)
-{
-    RankSlot=(RankSlot==ProgressionSlot)?INDEX_NONE:ProgressionSlot;
-    MarkReadModelDirty();
-}
-
-bool ULDHUD::CloseRankUp()
-{
-    // Hidden at once, even when the slot was already cleared (its close button): a page opened over the HUD (menu,
-    // settings) stops the read-model refresh that would otherwise hide it.
-    HudSetShown(RankPage,false,ESlateVisibility::Visible);
-    if(RankSlot==INDEX_NONE){return false;}
-    RankSlot=INDEX_NONE;
-    MarkReadModelDirty();
-    return true;
-}
-
-void ULDHUD::RefreshRankUp(const FLDProgressionView* Progression,const FLDDemoContentDefinitions* Content,const LDHUD::FCardStats& Stats)
-{
-    const FLDActiveSlotView* Learned=Progression&&RankSlot!=INDEX_NONE
-        ?Progression->Actives.FindByPredicate([this](const FLDActiveSlotView& Row){return Row.Slot==RankSlot;}):nullptr;
-    RankOptions=LDHUD::CanRankUp(Learned,Progression?Progression->SkillPoints:0,Content)?LDHUD::NextBranches(Learned->Branch):TArray<ELDSkillBranch>();
-    // A page without a legal next rank (no point left, a forgotten skill, rank 3) closes itself.
-    if(RankOptions.Num()!=RankCards.Num()){RankSlot=INDEX_NONE;RankOptions.Reset();}
-    HudSetShown(RankPage,RankSlot!=INDEX_NONE,ESlateVisibility::Visible);
-    if(RankSlot==INDEX_NONE){return;}
-    RankAbility=Learned->DefinitionId;
-    FString SkillName;
-    LDHUD::ContentText(Content,RankAbility.ToString(),false,SkillName);
-    const uint8 NextRank=LDSkillBranch::RankOf(RankOptions[0]);
-    HudSetText(RankTitle,FString::Printf(TEXT("%s · 升到 %u 级"),*SkillName,uint32(NextRank)));
-    // The close button names its key: Ctrl with the key the skill sits on.
-    if(const ALDPlayerController* PC=GetOwningPlayer<ALDPlayerController>();PC&&RankClose)
-    {
-        const FName SkillActions[3]={TEXT("Skill1"),TEXT("Skill2"),TEXT("SkillE")};
-        const ELDCombatEntry Entry=RankSlot==0?ELDCombatEntry::Q:RankSlot==1?ELDCombatEntry::W:ELDCombatEntry::E;
-        FString Key;
-        for(int32 Visual=0;Visual<3;++Visual){if(PC->SkillAtKey[Visual]==Entry){Key=PC->BindingLabel(SkillActions[Visual]);}}
-        HudSetText(Cast<UTextBlock>(RankClose->GetContent()),Key.IsEmpty()?FString(LDTerms::Close):FString::Printf(TEXT("收起 Ctrl+%s"),*Key));
-    }
-    // The ranks taken: rank 1, then the rank-2 branch when it is rank 3 that is picked now.
-    const LDHUD::FBranchCardView Taken=NextRank>=3?LDHUD::BranchCard(Content,RankAbility,Learned->Branch,Stats):LDHUD::FBranchCardView();
-    const FString SkillIcon=LDHUD::BranchCard(Content,RankAbility,RankOptions[0],Stats).IconId;
-    HudSetText(RankRootName,TEXT("1 级"));
-    LDUIIcons::Apply(RankRootIcon,SkillIcon,4.f,FLinearColor::White);
-    HudSetShown(RankChosenNode,NextRank>=3,ESlateVisibility::SelfHitTestInvisible);
-    if(NextRank>=3)
-    {
-        HudSetText(RankChosenName,Taken.Name);
-        LDUIIcons::Apply(RankChosenIcon,SkillIcon,4.f,FLinearColor::White);
-        if(RankChosenNode){RankChosenNode->SetToolTipText(FText::FromString(Taken.Detail));}
-    }
-    for(int32 Card=0;Card<RankCards.Num();++Card)
-    {
-        const LDHUD::FBranchCardView View=LDHUD::BranchCard(Content,RankAbility,RankOptions[Card],Stats);
-        HudSetText(RankCardNames[Card],View.Name);
-        HudSetText(RankCardLines[Card],View.Line);
-        RankCards[Card]->SetToolTipText(FText::FromString(View.Detail));
-        RankCards[Card]->SetIsEnabled(View.bKnown);
-        LDUIIcons::Apply(RankCardIcons[Card],View.IconId,8.f,FLinearColor::White);
-
-        const TArray<ELDSkillBranch> SubBranches=LDHUD::NextBranches(RankOptions[Card]);
-        const bool bShowSub=SubBranches.Num()==2&&RankSubRows.IsValidIndex(Card);
-        if(RankSubRows.IsValidIndex(Card)){HudSetShown(RankSubRows[Card],bShowSub,ESlateVisibility::SelfHitTestInvisible);}
-        for(int32 Sub=0;bShowSub&&Sub<2;++Sub)
-        {
-            const int32 ChipIdx=Card*2+Sub;
-            if(!RankSubChips.IsValidIndex(ChipIdx)){continue;}
-            const LDHUD::FBranchCardView SubView=LDHUD::BranchCard(Content,RankAbility,SubBranches[Sub],Stats);
-            HudSetText(RankSubNames[ChipIdx],SubView.Name);
-            RankSubChips[ChipIdx]->SetToolTipText(FText::FromString(FString::Printf(TEXT("3 级 · %s"),*SubView.Detail)));
-            LDUIIcons::Apply(RankSubIcons[ChipIdx],SubView.IconId,4.f,FLinearColor::White);
-        }
-    }
-}
-
-void ULDHUD::PaintRankLinks(const LDUIPaint::FContext& P) const
-{
-    if(!RankPage||!RankPage->IsVisible()||RankCards.Num()!=2){return;}
-    const auto At=[&P](const UWidget* Widget,float U,float V)
-    {
-        const FGeometry& Geometry=Widget->GetCachedGeometry();
-        return P.Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D(Geometry.GetLocalSize())*FVector2D(U,V)));
-    };
-    const FLinearColor Ink=LDBroadcast::White.CopyWithNewOpacity(.5f);
-    const auto Elbow=[&](const FVector2D& From,const FVector2D& To)
-    {
-        const double Mid=FMath::RoundToDouble((From.X+To.X)*.5);
-        LDBroadcastPaint::Block(P,P.Layer,FBox2D(FVector2D(From.X,From.Y-1.),FVector2D(Mid+1.,From.Y+1.)),Ink);
-        LDBroadcastPaint::Block(P,P.Layer,FBox2D(FVector2D(Mid-1.,FMath::Min(From.Y,To.Y)-1.),FVector2D(Mid+1.,FMath::Max(From.Y,To.Y)+1.)),Ink);
-        LDBroadcastPaint::Block(P,P.Layer,FBox2D(FVector2D(Mid-1.,To.Y-1.),FVector2D(To.X,To.Y+1.)),Ink);
-    };
-    const bool bChosen=RankChosenNode&&RankChosenNode->IsVisible();
-    if(bChosen&&RankRootNode){Elbow(At(RankRootNode,1.f,.5f),At(RankChosenNode,0.f,.5f));}
-    const UWidget* Last=bChosen?RankChosenNode.Get():RankRootNode.Get();
-    if(!Last){return;}
-    for(int32 Card=0;Card<2;++Card)
-    {
-        Elbow(At(Last,1.f,.5f),At(RankCards[Card],0.f,.5f));
-        if(!RankSubRows.IsValidIndex(Card)||!RankSubRows[Card]->IsVisible()){continue;}
-        for(int32 Sub=0;Sub<2;++Sub)
-        {
-            const int32 Chip=Card*2+Sub;
-            if(RankSubChips.IsValidIndex(Chip)){Elbow(At(RankCards[Card],1.f,.5f),At(RankSubChips[Chip],0.f,.5f));}
-        }
-    }
-}
-
-void ULDHUD::SubmitRankUp(int32 Card)
-{
-    ALDPlayerController* PC=GetOwningPlayer<ALDPlayerController>();
-    const FLDProgressionView* Latest=PC?PC->ReadOwnProgression():nullptr;
-    if(!PC||!Latest||RankSlot==INDEX_NONE||!RankOptions.IsValidIndex(Card)){return;}
-    FLDBuildCommand Command;
-    Command.Kind=ELDBuildCommandKind::RankUpSkill;
-    Command.Slot=uint8(RankSlot);
-    Command.Branch=RankOptions[Card];
-    Command.ExpectedBuildRevision=Latest->BuildRevision;
-    Command.CatalogDigest=Latest->CatalogDigest;
-    ELDGrowthReason Reason=ELDGrowthReason::None;
-    if(PC->SubmitBuild(Command,Reason)==0){ShowToast(LDHUD::GrowthReasonText(Reason));return;}
-    RankSlot=INDEX_NONE;
-    MarkReadModelDirty();
-}
 
 void ULDHUD::PushSlotRejectTip(const FString& Text,int32 ActionSlotIndex)
 {
@@ -3380,45 +3109,14 @@ bool ULDHUD::HandleContextualKeyPress(const FKey& Key,bool bAlt,bool bCtrl,bool 
     if(PC->ControlsUI&&PC->ControlsUI->IsOpen()){return false;}
     if(PC->RootUI&&PC->RootUI->IsMenuOpen()){return false;}
 
-    // 1) Active skill rank-up modal: [1] / [2] pick branch A or B immediately.
-    if(RankSlot!=INDEX_NONE&&!bAlt&&!bCtrl)
-    {
-        if(Key==EKeys::One){SubmitRankUp(0);return true;}
-        if(Key==EKeys::Two){SubmitRankUp(1);return true;}
-    }
-
-    // 2) Ctrl + Q / W / E (or bound Skill1 / Skill2 / SkillE): open/toggle RankPage for that skill when a skill point is available.
-    if(bCtrl&&!bAlt&&!bShift)
-    {
-        const FName SkillActions[3]={TEXT("Skill1"),TEXT("Skill2"),TEXT("SkillE")};
-        const FKey FallbackKeys[3]={EKeys::Q,EKeys::W,EKeys::E};
-        for(int32 VisualIdx=0;VisualIdx<3;++VisualIdx)
-        {
-            if(Key==PC->BindingKey(SkillActions[VisualIdx])||Key==FallbackKeys[VisualIdx])
-            {
-                const ELDCombatEntry Shown=PC->SkillAtKey[VisualIdx];
-                const int32 ProgSlot=Shown==ELDCombatEntry::Q?0:Shown==ELDCombatEntry::W?1:Shown==ELDCombatEntry::E?2:INDEX_NONE;
-                const FLDProgressionView* Prog=PC->ReadOwnProgression();
-                const FLDActiveSlotView* Learned=Prog&&ProgSlot!=INDEX_NONE
-                    ?Prog->Actives.FindByPredicate([ProgSlot](const FLDActiveSlotView& Row){return Row.Slot==ProgSlot;}):nullptr;
-                if(LDHUD::CanRankUp(Learned,Prog?Prog->SkillPoints:0,DisplayDefinitions())&&PC->OwnerState.LifePhase==ELDLifePhase::Alive)
-                {
-                    OpenRankUp(ProgSlot);
-                    return true;
-                }
-                return false;
-            }
-        }
-    }
-
-    // 3) Alt + 1 / 2 / 3: 3-choice offer quick-pick (works both expanded and combat-folded).
+    // 1) Alt + 1 / 2 / 3: 3-choice offer quick-pick (works both expanded and combat-folded).
     if(bAlt&&!bCtrl&&Workshop&&Workshop->HandleKey(Key))
     {
         MarkReadModelDirty();
         return true;
     }
 
-    // 4) Active SpawnChoice during field death wait: [1] / [2] / [3] selects spawn candidate + pans camera preview.
+    // 2) Active SpawnChoice during field death wait: [1] / [2] / [3] selects spawn candidate + pans camera preview.
     if(!bAlt&&!bCtrl&&!bShift)
     {
         const int32 SpawnIdx=Key==EKeys::One?0:Key==EKeys::Two?1:Key==EKeys::Three?2:INDEX_NONE;
@@ -3427,7 +3125,7 @@ bool ULDHUD::HandleContextualKeyPress(const FKey& Key,bool bAlt,bool bCtrl,bool 
             return true;
         }
     }
-    // 5) The build ring: [1] / [2] / [3] take an option of the offer on top, open or closed.
+    // 3) The build ring: [1] / [2] / [3] take an option of the offer on top, open or closed.
     if(!bCtrl&&!bShift&&Workshop&&Workshop->HandleKey(Key))
     {
         MarkReadModelDirty();

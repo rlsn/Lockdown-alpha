@@ -1754,7 +1754,6 @@ void ULDUIRoot::ToggleMainPanel(ELDUIMainPanel Panel)
         if(bOpening){PC->CancelArmedCombat();}
         // One page at a time: the read-only blueprint viewer gives way to Settings instead of lying over it.
         if(bOpening&&PC->BuildBlueprints&&PC->BuildBlueprints->IsViewerOpen()){PC->BuildBlueprints->ToggleViewer();}
-        if(bOpening&&PC->HUDUI){PC->HUDUI->CloseRankUp();}
         PC->ToggleControlsPanel();
         return;
     }
@@ -1834,8 +1833,6 @@ void ULDUIRoot::OpenMenu()
 {
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC||!MenuPage){return;}
-    // One page at a time, the newest on top: the menu replaces the HUD's skill rank-up page.
-    if(PC->HUDUI){PC->HUDUI->CloseRankUp();}
     bMenuOpen=true;
     MenuPage->SetVisibility(ESlateVisibility::Visible);
     PC->SetMenuOpen(true);
