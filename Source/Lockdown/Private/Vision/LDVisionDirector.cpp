@@ -134,7 +134,8 @@ bool SameObservedStatuses(const TArray<FLDObservedStatus>& A, const TArray<FLDOb
 bool SameObservedPresentation(const FLDObservedUnitView& A, const FLDObservedUnitView& B)
 {
     return A.AuthorizedFieldMask == B.AuthorizedFieldMask && A.Kind == B.Kind && A.Presentation == B.Presentation
-        && A.ActionCue == B.ActionCue && A.ActionAbility == B.ActionAbility && A.HitLook == B.HitLook && A.HitFlags == B.HitFlags
+        && A.ActionCue == B.ActionCue && A.ActionAbility == B.ActionAbility && A.ActionCast == B.ActionCast
+        && A.HitLook == B.HitLook && A.HitFlags == B.HitFlags
         && (A.RecentHitAgePlusOneMs != 0) == (B.RecentHitAgePlusOneMs != 0) && A.RecentReaction == B.RecentReaction
         && A.RecentHitId == B.RecentHitId && A.CueFlags == B.CueFlags
         && A.ContenderId == B.ContenderId && A.CreatureId == B.CreatureId && A.Level == B.Level
@@ -142,7 +143,8 @@ bool SameObservedPresentation(const FLDObservedUnitView& A, const FLDObservedUni
         && A.MomentumBar == B.MomentumBar && A.EmpowerReady == B.EmpowerReady
         && A.ActionComboStep == B.ActionComboStep
         && A.Actives.Abilities[0] == B.Actives.Abilities[0] && A.Actives.Abilities[1] == B.Actives.Abilities[1]
-        && A.Actives.Abilities[2] == B.Actives.Abilities[2]
+        && A.Actives.Abilities[2] == B.Actives.Abilities[2] && A.Actives.Elements[0] == B.Actives.Elements[0]
+        && A.Actives.Elements[1] == B.Actives.Elements[1] && A.Actives.Elements[2] == B.Actives.Elements[2]
         && SameObservedStatuses(A.Statuses, B.Statuses);
 }
 }
@@ -1545,6 +1547,7 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
         }
         Unit.ActionCue = Facts.ActionCue;
         Unit.ActionAbility = Facts.ActionAbility;
+        Unit.ActionCast = Facts.ActionAbility != 0 ? Facts.ActionCast : FLDObservedCastView();
         Unit.ActionComboStep = Facts.ActionCue == ELDObservedActionCue::Attack ? Facts.ActionComboStep : 0;
         Unit.HitLook = Facts.HitLook;
         Unit.HitFlags = Facts.HitFlags;

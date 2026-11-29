@@ -172,6 +172,11 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
     Ar << Unit.Facing << Cue << Unit.ActionCueAgeMs << Unit.ActionCueImpactDelayMs << HitLook
         << Unit.RecentHitAgePlusOneMs << Unit.RecentHitId << Unit.HitFlags << Unit.ActionAbility << Unit.ActionComboStep
         << Unit.RecentReaction << Unit.RecentReactionAgePlusOneMs << Unit.RecentReactionElement << Unit.CueFlags;
+    if (Unit.ActionAbility != 0)
+    {
+        Ar << Unit.ActionCast.Delivery << Unit.ActionCast.Elements << Unit.ActionCast.Ops << Unit.ActionCast.Tier
+            << Unit.ActionCast.ReachCm << Unit.ActionCast.WidthCm;
+    }
     if (Ar.IsLoading())
     {
         Unit.Kind = static_cast<ELDObservedUnitKind>(Kind);
@@ -203,7 +208,8 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
     }
     if (Mask & LDObservation::Actives)
     {
-        Ar << Unit.Actives.Abilities[0] << Unit.Actives.Abilities[1] << Unit.Actives.Abilities[2];
+        Ar << Unit.Actives.Abilities[0] << Unit.Actives.Abilities[1] << Unit.Actives.Abilities[2]
+            << Unit.Actives.Elements[0] << Unit.Actives.Elements[1] << Unit.Actives.Elements[2];
     }
     return !Ar.IsError();
 }
@@ -372,6 +378,10 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
     { return FailObservation(Error, TEXT("Unknown observed action cue, or cue timing without a compatible cue.")); }
     if (Unit.ActionAbility != 0 && Unit.ActionCue != ELDObservedActionCue::Cast)
     { return FailObservation(Error, TEXT("An observed cast source needs a Cast cue and names an ability.")); }
+    const FLDObservedCastView& Cast = Unit.ActionCast;
+    if (((Unit.ActionAbility == 0 || Cast.Delivery == 0) && Cast != FLDObservedCastView()) || Cast.Delivery > 7
+        || !IsElementsByte(Cast.Elements) || Cast.Tier > 2)
+    { return FailObservation(Error, TEXT("An observed cast look needs its cast source and a known delivery, elements and tier.")); }
     const bool Contender = Unit.Kind == ELDObservedUnitKind::Contender;
     if ((Unit.CueFlags & ~CueFlagsMask) != 0 || ((Unit.CueFlags & CommitWindup) != 0 && Unit.ActionCue == ELDObservedActionCue::None)
         || ((Unit.CueFlags & ProtoAgencyGuard) != 0 && !Contender))
@@ -420,6 +430,11 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
         || (Actives.Abilities[1] != 0 && Actives.Abilities[1] == Actives.Abilities[2]);
     if (!bActives || bDuplicate)
     { return FailObservation(Error, TEXT("Observed Q/W/E actives must be three distinct abilities or empty slots, contenders only.")); }
+    for (int32 Index = 0; Index < 3; ++Index)
+    {
+        if (!IsElementsByte(Actives.Elements[Index]) || (Actives.Abilities[Index] == 0 && Actives.Elements[Index] != 0))
+        { return FailObservation(Error, TEXT("Observed Q/W/E elements must be known elements of a held skill.")); }
+    }
     Error.Reset();
     return true;
 }
