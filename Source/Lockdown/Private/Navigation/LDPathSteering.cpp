@@ -12,6 +12,7 @@
 #include "Character/LDCharacter.h"
 #include "Engine/World.h"
 #include "World/LDNativeGround.h"
+#include "World/LDSpawnPlacement.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace LDPathSteering
@@ -157,6 +158,77 @@ namespace LDPathSteering
                     ++Index;
                     return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    bool FindTerrainExit(const ULDMapRegistry& Registry, const ACharacter& Body, const FVector& Goal,
+        FName Surface, FLDLegalGround& Exit)
+    {
+        const auto* Move = Body.GetCharacterMovement();
+        const auto* Capsule = Body.GetCapsuleComponent();
+        if (!Move || !Capsule || !Move->IsMovingOnGround() || !Move->CurrentFloor.IsWalkableFloor()) { return false; }
+        const FHitResult& Floor = Move->CurrentFloor.HitResult;
+        const auto* Support = Floor.GetComponent();
+        if (!Support || !LDNativeGround::IsSupport(*Support)) { return false; }
+
+        const UWorld& World = *Body.GetWorld();
+        const FVector Foot = Body.GetNavAgentLocation();
+        const FVector Centre = Body.GetActorLocation();
+        const FCollisionShape Shape = Capsule->GetCollisionShape();
+        const double Radius = Shape.GetCapsuleRadius();
+        FCollisionQueryParams Query = LDNativeGround::Query(World);
+        Query.AddIgnoredActor(&Body);
+        FVector SweepStart = Centre;
+        if (LDNativeGround::Overlaps(World, Centre, Shape, Query))
+        {
+            // CMC uses a shortened capsule for its floor sweep. A bevel under the capsule's outer rim can
+            // touch the full shape even while the character is grounded. Check clearance just above that contact.
+            SweepStart.Z += UCharacterMovementComponent::MAX_FLOOR_DIST * 2.;
+            FCollisionQueryParams LiftQuery = Query;
+            LiftQuery.AddIgnoredComponent(Support);
+            FHitResult Hit;
+            if (LDNativeGround::Sweep(World, Hit, Centre, SweepStart, Shape, LiftQuery)
+                || LDNativeGround::Overlaps(World, SweepStart, Shape, Query)) { return false; }
+        }
+
+        FVector Away = (Centre - Floor.ImpactPoint).GetSafeNormal2D();
+        if (Away.IsNearlyZero()) { Away = (Goal - Foot).GetSafeNormal2D(); }
+        if (Away.IsNearlyZero()) { Away = FVector::ForwardVector; }
+        for (const double Reach : {1.5, 2.5, 3.5})
+        {
+            for (const double Angle : {0., 45., -45., 90., -90., 135., -135., 180.})
+            {
+                const FVector Offset = Away.RotateAngleAxis(Angle, FVector::UpVector) * (Radius * Reach);
+                const FVector Across = SweepStart + Offset;
+                FHitResult Hit;
+                if (LDNativeGround::Sweep(World, Hit, SweepStart, Across, Shape, Query)) { continue; }
+
+                FVector Ground;
+                FLDLegalGround Landing;
+                ELDWorldQueryFailure Failure;
+                FString Error;
+                if (!Registry.ResolveWalkableGround(FVector2D(Across), Ground, nullptr, false)
+                    || FMath::Abs(Ground.Z - Foot.Z) > Move->MaxStepHeight
+                    || !Registry.QueryGround(Registry.Revision(), Ground, Shape, Surface, Landing, Failure, Error)) { continue; }
+                const FVector Standing = LDSpawnPlacement::StandingOrigin(Landing);
+                if (Standing.Z > Across.Z + UCharacterMovementComponent::MAX_FLOOR_DIST
+                    || LDNativeGround::Sweep(World, Hit, Across, Standing, Shape, Query)) { continue; }
+
+                // The real movement uses CMC and needs ground for the entire walk off the prop.
+                const int32 Samples = FMath::CeilToInt(Offset.Size2D() / (Radius * .5));
+                bool bContinuousGround = true;
+                for (int32 Sample = 0; Sample < Samples; ++Sample)
+                {
+                    const FVector XY = Foot + Offset * (double(Sample) / Samples);
+                    if (!Registry.ResolveWalkableGround(FVector2D(XY), Ground, nullptr, false)
+                        || FMath::Abs(Ground.Z - Foot.Z) > Move->MaxStepHeight)
+                    { bContinuousGround = false; break; }
+                }
+                if (!bContinuousGround) { continue; }
+                Exit = MoveTemp(Landing);
+                return true;
             }
         }
         return false;

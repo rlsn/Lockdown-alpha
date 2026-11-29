@@ -2,6 +2,7 @@
 #include "Character/LDCharacter.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "World/LDSpawnPlacement.h"
+#include "World/LDNativeGround.h"
 #include "Character/LDCharacterMovementComponent.h"
 #include "Core/LDGroundQueries.h"
 #include "Navigation/LDPathSteering.h"
@@ -110,6 +111,40 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A narrow prop on the route produces a swept detour toward the original goal"),
             LDPathSteering::TryStaticDetour(Route, Index, *Body) && Route.Num() > 2 && Route.Last() == Requested
             && !LDPathSteering::Steering(Route, Index, *Body).IsNearlyZero());
+    }
+    {
+        // A broad lamp foot or a tree root can physically support the capsule inside the native step height,
+        // even when that prop is not accepted as a route endpoint by the ground registry.
+        FLDLegalGround Pavement;
+        ELDWorldQueryFailure Failure;
+        if (!TestTrue(TEXT("The walk-off fixture starts on pavement"),
+            Registry->QueryGround(Registry->Revision(), Requested, Capsule, Surface, Pavement, Failure, Error))) { return false; }
+        constexpr double Rise = 30.;
+        auto* Base = SpawnBlock(Pavement.SurfaceCm + FVector(0, 0, Rise * .5), FVector(16, 16, Rise * .5));
+        const FVector Standing = Pavement.SurfaceCm + FVector(0, 0, Rise + Capsule.GetCapsuleHalfHeight() + 2.);
+        FActorSpawnParameters Spawn;
+        Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        auto* Body = World->SpawnActor<ALDCharacter>(Standing, FRotator::ZeroRotator, Spawn);
+        ON_SCOPE_EXIT { if (Body) { Body->Destroy(); } Base->GetOwner()->Destroy(); };
+        if (!TestNotNull(TEXT("Body standing on the prop"), Body)
+            || !TestTrue(TEXT("Approved capsule for the walk-off fixture"), Body->ConfigureDemoMovement(*Content, Error))) { return false; }
+        auto* Move = Body->GetCharacterMovement();
+        Move->SetMovementMode(MOVE_Walking);
+        FHitResult Support;
+        FCollisionQueryParams Query = LDNativeGround::Query(*World);
+        Query.AddIgnoredActor(Body);
+        if (!TestTrue(TEXT("Native capsule can stand on the prop"), LDNativeGround::Sweep(*World, Support, Standing,
+            Standing - FVector(0, 0, 10), Capsule, Query) && Support.GetComponent() == Base && Move->IsWalkable(Support))) { return false; }
+        Move->CurrentFloor.SetFromSweep(Support, Support.Distance, true);
+        FLDLegalGround Exit;
+        TestFalse(TEXT("The prop remains invalid as a regular terrain destination"),
+            Registry->QueryGround(Registry->Revision(), Body->GetNavAgentLocation(), Capsule, Surface, Exit, Failure, Error));
+        TestTrue(TEXT("A grounded player can walk off the prop onto registered terrain"),
+            LDPathSteering::FindTerrainExit(*Registry, *Body, Caster, Surface, Exit)
+            && Registry->IsTerrainFloor(Exit.Floor.Get()) && Body->GetActorLocation() == Standing);
+        Move->SetMovementMode(MOVE_Falling);
+        TestFalse(TEXT("An airborne body cannot use the walk-off recovery"),
+            LDPathSteering::FindTerrainExit(*Registry, *Body, Caster, Surface, Exit));
     }
     // A 4 m block standing on the aim: its top is standing room the body cannot walk to, its sides are walls.
     auto* Box = SpawnBlock(Requested + FVector(0, 0, 200), FVector(90, 90, 200));

@@ -231,6 +231,34 @@ bool ULDNavigationComponent::QueryPlanStart(FLDLegalGround& Out, FCollisionShape
         && LDPathSteering::PlanStart(*GetWorld()->GetSubsystem<ULDMapRegistry>(),Body,Capsule,Out,Failure,Error);
 }
 
+bool ULDNavigationComponent::PlanFromBody(const FVector& Goal, FName Surface, LDPathSteering::EGoal GoalKind,
+    FLDCompletePath& Path, FLDLegalGround& To, bool& bStartKnown, ELDWorldQueryFailure& Failure, FString& Error) const
+{
+    const auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
+    FLDLegalGround Start;
+    FCollisionShape Capsule;
+    bStartKnown = QueryBodyGround(Start, Capsule, Failure, Error);
+    if (bStartKnown)
+    { return LDPathSteering::PlanRoute(*Registry, Start, Goal, Surface, GoalKind, Capsule, Path, To, Failure, Error); }
+    if (Failure != ELDWorldQueryFailure::WrongSurface && Failure != ELDWorldQueryFailure::Blocked
+        && Failure != ELDWorldQueryFailure::NotGrounded) { return false; }
+
+    const auto* PC = Controller();
+    const auto* Body = PC ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
+    if (!Body || !LDPathSteering::FindTerrainExit(*Registry, *Body, Goal, GroundSurfaceHint(), Start)) { return false; }
+    bStartKnown = true;
+    if (!LDPathSteering::PlanRoute(*Registry, Start, Goal, Surface, GoalKind, Capsule, Path, To, Failure, Error)) { return false; }
+    if (!Path.Points[0].Equals(Start.SurfaceCm, .01))
+    {
+        Path.LengthCm += FVector::Dist(Start.SurfaceCm, Path.Points[0]);
+        Path.Points.Insert(Start.SurfaceCm, 0);
+    }
+    const FVector Foot = Body->GetNavAgentLocation();
+    Path.LengthCm += FVector::Dist(Foot, Path.Points[0]);
+    Path.Points.Insert(Foot, 0);
+    return true;
+}
+
 bool ULDNavigationComponent::Plan(const FVector& Goal, FName SurfaceHint, LDPathSteering::EGoal GoalKind, TArray<FVector>& Out,
     FVector& Projected, ELDWorldQueryFailure& Failure, FString& Error)
 {
@@ -244,12 +272,10 @@ bool ULDNavigationComponent::Plan(const FVector& Goal, FName SurfaceHint, LDPath
         Error=TEXT("InvalidPosition: nonfinite destination.");
         return false;
     }
-    FLDLegalGround Body, To;
-    FCollisionShape Capsule;
-    if (!QueryBodyGround(Body,Capsule,Failure,Error)) { return false; }
+    FLDLegalGround To;
     FLDCompletePath Path;
-    if (!LDPathSteering::PlanRoute(*GetWorld()->GetSubsystem<ULDMapRegistry>(),Body,Goal,SurfaceHint,GoalKind,Capsule,Path,To,
-        Failure,Error)) { return false; }
+    bool bStartKnown = false;
+    if (!PlanFromBody(Goal, SurfaceHint, GoalKind, Path, To, bStartKnown, Failure, Error)) { return false; }
     Out=MoveTemp(Path.Points);
     Projected=To.SurfaceCm;
     Failure=ELDWorldQueryFailure::None;
@@ -1043,17 +1069,15 @@ bool ULDNavigationComponent::ProbeGround(const FVector& GroundCm, bool& bKnown, 
 {
     bKnown=false;
     if (OutProjected) { *OutProjected=GroundCm; }
-    FLDLegalGround Body, To;
-    FCollisionShape Capsule;
+    if (GroundCm.ContainsNaN()) { return true; }
+    FLDLegalGround To;
     ELDWorldQueryFailure Failure=ELDWorldQueryFailure::None;
     FString Error;
-    if (GroundCm.ContainsNaN() || !QueryBodyGround(Body,Capsule,Failure,Error)) { return true; }
-    bKnown=true;
     FLDCompletePath Path;
-    const bool bPlanned=LDPathSteering::PlanRoute(*GetWorld()->GetSubsystem<ULDMapRegistry>(),Body,GroundCm,GroundSurfaceHint(),
-        LDPathSteering::EGoal::Ground,Capsule,Path,To,Failure,Error);
-    if (bPlanned && OutProjected) { *OutProjected=To.SurfaceCm; }
-    return bPlanned;
+    const bool bPlanned = PlanFromBody(GroundCm, GroundSurfaceHint(), LDPathSteering::EGoal::Ground,
+        Path, To, bKnown, Failure, Error);
+    if (bPlanned && OutProjected) { *OutProjected = To.SurfaceCm; }
+    return !bKnown || bPlanned;
 }
 
 // Hover: the visible unit a right click would attack gets the ring, read from the authorized frame only. The pointer is
