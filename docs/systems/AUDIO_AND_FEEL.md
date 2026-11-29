@@ -63,7 +63,7 @@
 - 本地设置 schema 26 保存 `SfxVolume`、`UiVolume`；更早的文件迁移时这两项取 100 %。
 
 **播放**（`ULDAudioSubsystem`）：
-- `Play`（2D）、`PlayAt`（世界位置，身体衰减）、`PlaySkillRelease`（按技能编号；无专属声音的技能用 `CastRelease`）、
+- `Play`（2D）、`PlayAt`（世界位置，身体衰减）、`PlaySkillRelease`（按音频目录的录音编号；没有该编号的录音用 `CastRelease`）、
   `Start`（可被调用方切断的声音，用于蓄能）。
 - 一条线索可有多个 take，每次随机选且不连续重复同一个。
 - 地面循环：每种地面状态最多 2 条，超出时停掉离听者最远的那条（不按先后），淡出 0.3 s。
@@ -154,9 +154,8 @@ Kenney 的 Impact、Interface、RPG、Sci-Fi 全包（CC0）由用户决定采�
 | 水、魔法命中 | TEMPORARY | `HitWater`、`HitMagic` 各 ×3（分层：水击 + 闷响 + 水花；金属魔法冲击 + 轻拳 + 闪光尾） | 未听感验收（批次 2 试听卷） |
 | 冰、腐（毒）命中 | TEMPORARY | 施法者可见时，命中按 VFX 的击打匹配归到技能（冰可乐 → 冰裂命中，过期外卖 → 湿拍腐烂命中） | 施法者不可见时只剩 Magic 外观，落回 `HitMagic`；彻底区分需要命中投影带元素（网络改动，非本流） |
 | 技能前摇蓄能 | USER APPROVED | `CastCharge` ×3（分层：吟唱蓄能 + 上扬），出手 30 ms 切断 | 批次 2 试听后用户选定新版 |
-| 技能释放：电你个哆嗦 | USER APPROVED | 技能表 `active_zap` ×2 | 样板（§6） |
-| 技能释放：其余 23 个 | TEMPORARY | 技能表各 ×2 take，分层：按技能名字里的东西和动作取真实录音（锅盖、板砖、喷嘴、马达、封条、纸夹、皮革、拳击、火、水、冰……），起音裁到出手帧（半峰在 5 ms 内） | 未听感验收（下一卷试听） |
-| 每技能专属命中声 | TEMPORARY | `skill_hits` 表 18 个技能各 ×2 take，分层（骨撞、鞋底拍脸、砖裂、水柱、冰裂、湿拍、书包闷击、鞭响……），起音在命中帧；按 VFX 击打匹配（`FStrikeMatch::Ability`）选用 | 未听感验收（下一卷试听） |
+| 技能释放（分层） | TEMPORARY | `LDAudioFeel::VoiceOf` 按施法的公开组合取音频目录里已有的录音：投送层（自身=129、锁定=97、方向=94、投掷=115），其上 0.6 倍音量的主元素层（火=95、水=126、电=127、冰=131、腐=133）；没有该录音的投送用 `CastRelease` | 未听感验收；`audio_cues.json` 的 `skills`/`skill_hits` 仍按旧技能 id 编目，旧技能删除后导入检查会拒绝，需改为按这些录音编号编目 |
+| 技能命中（分量层） | TEMPORARY | 无元素与魔法外观的命中按施法分量取 `skill_hits` 录音：重（眩晕、击退、拉近）=128，打击=投送层的命中录音（自身无），无伤害不播；元素外观的命中仍用 `HitFire`/`HitWater`/`HitElectric`；按 VFX 击打匹配（`FStrikeMatch::Cast`）选用 | 未听感验收 |
 | 元素反应（10 种） | TEMPORARY | `Reaction*` 线索，挂在 `SetReaction` 钩子，与特效强度无关；全部改为分层，每种 ×3，由两种元素各自的录音层组成（雾=水柱嘶声+渐入、导电=多重闪电+水、超载=碎石爆+闪电+低频、融化=火+水、沼气=火球+黏液+低频、冻结=冻风+冰晶、发酵=毒+黏液、冰碎=冰晶+玻璃+低频碎裂、腐蚀=毒+金属、冻伤=冰晶+轻拳） | 冰碎经 A/B 第一轮选定；其余未听感验收（批次 2 试听卷） |
 | 地面状态循环（水洼、冰、火、瘴气、电场） | TEMPORARY | `GroundPuddle`/`GroundIce`/`GroundFire`/`GroundMiasma`/`GroundField`：每处显示中的地面状态在中心放一条安静循环（分层，接缝交叉淡化），由 `ALDObservedGroundProxy` 显示时开始、离开视野或到期时 0.3 s 淡出（`ULDAudioSubsystem::StartGroundLoop`/`StopGroundLoop`）；每种最多 2 条，离得最远的让位 | 规则测试 `AudioCatalog` 覆盖循环归属；未实机采集、未听感验收 |
 | 投射物飞行与落点 | 本阶段不做 | 飞行物没有专属飞行声，落点用命中声 | 音效按临时方案收尾，后续替换时补 |
@@ -193,8 +192,8 @@ TEMPORARY：功能完整、在游戏里可用，但素材质量未达用户预�
 | --- | --- | --- | --- |
 | 篮球手 Idle、跑、转身、运球 | IMPLEMENTED | `ULDBasketballMotionSet`（KB_ 系列，项目自有） | — |
 | 普攻三段连击 | IMPLEMENTED | `LDActionMotion`：第 1 段右手刺拳（KB_078，上身 0.42，胸口先右蓄后左转 16°）、第 2 段左手交叉（KB_079，上身 0.7，反向蓄力后右转 30° 并侧移 14 cm）、第 3 段终结（KB_152 跳投，静止时全身，重心上提再送出）；出手帧仍按 `LDBasketballMotion::SampleTime` 对齐权威命中 | 实机帧 `production/feel/motion-combo/`；转身与侧移只作用于网格与枢轴，胶囊、朝向与时序不变；未经用户验收 |
-| 技能施法动作家族 | IMPLEMENTED | 按技能语义分四族：单手投掷（甩鞋、外卖、电、肘、封条、夹子、扒裤子；传球片段）、双手定点（区域、吼叫、喷水、风扇、可乐；罚球）、全身重砸（板砖、书包、蛮牛、乱拳；跳投）、架势（锅盖、顶着揍、拧手腕、左右开抽、挑衅、补一拳；运球架势）；移动中只驱动上身 | 规则测试 `ActionMotionFamilies`；实机帧 `production/feel/motion-skill-families/`：投掷、双手定点、重砸从俯视角清楚可分；架势族改用转身运球（瞬发技能的收招按 2 倍速播完，出手仍对齐命中，`LDBasketballMotion::MaxWarp/FollowRate`），帧 `ready-stance-spin.png`；未经用户验收 |
-| 技能专属动作（15 个） | IMPLEMENTED | `LDActionMotion::OwnMotionOf`：左右开抽=刺拳、贴脸补一拳与疯狗乱拳=直拳、滚远点=勾拳、甩你一鞋=上手投掷、电风扇=双手推、蛮牛顶=肩撞冲锋、锅盖挡脸=举盾、顶着揍与拧你手腕=格挡、掏蛋子=低滑（Quaternius CC0，`QN_`）；来打老子啊=捶胸挑衅、扯嗓子喷你=吼叫、踩一脚试试与脚底开锅=跺脚（Mixamo，`MX_`，只在本机）；全身播放，出手帧按测得的出拳最远点对齐权威出手（与动作族同一套时间扭曲），播放时隐藏篮球（只是表现）；`MX_` 片段不存在时回退到动作族并记 `LD_SKILL_MOTION_LOCAL_ONLY`；电你个哆嗦保持已批准的动作族 | 正面定格核对姿势；游戏自录（`production/feel/skill-motions-quaternius/`、`production/feel/skill-motions-mixamo/skill_motions.mp4`）；规则测试 `ActionMotionFamilies` 覆盖表；公开仓库和 CI 构建没有 `MX_` 片段，这三个技能在那里走动作族；未经用户看过 |
+| 技能施法动作家族 | IMPLEMENTED | 按投送方式分族（`LDActionMotion::FamilyOf`，参数为 `FLDObservedCastView::Delivery`）：锁定与方向=单手投掷（传球片段）、投掷=全身重砸（跳投）、自身=架势（运球架势）、直线与扇形=双手定点（罚球）；移动中只驱动上身 | 规则测试 `ActionMotionFamilies`、`HUDCastLook`；未经用户验收 |
+| 投送专属动作（3 个） | IMPLEMENTED | `LDActionMotion::OwnMotionOf`：锁定=勾拳 `QN_Melee_Hook`、方向=上手投掷 `QN_OverhandThrow`、自身=格挡 `QN_Sword_Block`（Quaternius CC0）；投掷保持动作族；全身播放，出手帧对齐权威出手，播放时隐藏篮球 | 规则测试 `ActionMotionFamilies`；需要实机画面检查 |
 | 受击、死亡、出生 | IMPLEMENTED | Quaternius CC0 重定向 | 受击无方向与轻重之分 |
 | NPC 动作 | IMPLEMENTED | Quaternius CC0 片段 | — |
 | 受击反应 | 按决定关闭（[#286](https://github.com/rlsn/Lockdown-alpha/issues/286)） | 普通命中无受击动作，见 §6；击退时的后仰与 Hit 片段保留 | — |

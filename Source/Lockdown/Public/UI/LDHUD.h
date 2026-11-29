@@ -88,6 +88,12 @@ struct FLDHUDActionSlot
     // The element the bound active applies (LDHUD::SkillElement) as a square chip in its element ink on the face's corner.
     UPROPERTY() TObjectPtr<UBorder> ElementChip;
     UPROPERTY() TObjectPtr<UTextBlock> ElementGlyph;
+    // A crafted skill's main build card as an emblem on the face's lower left corner (LDHUD::ComposedIcon): its picture, or
+    // its name's first character while the picture is pending.
+    UPROPERTY() TObjectPtr<UBorder> EmblemChip;
+    UPROPERTY() TObjectPtr<UImage> EmblemPicture;
+    UPROPERTY() TObjectPtr<UTextBlock> EmblemGlyph;
+    FString AppliedEmblem;
     // A charged skill's ready charges, a figure in the face's top right corner.
     UPROPERTY() TObjectPtr<UBorder> ChargeChip;
     UPROPERTY() TObjectPtr<UTextBlock> ChargeCount;
@@ -247,6 +253,9 @@ private:
     UPROPERTY() TArray<TObjectPtr<UBorder>> TargetActiveTiles;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> TargetActiveNames;
     UPROPERTY() TArray<TObjectPtr<UImage>> TargetActiveIcons;
+    // Each tile's main element badge (FActiveChip::Element) on its upper left corner.
+    UPROPERTY() TArray<TObjectPtr<UBorder>> TargetActiveElements;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> TargetActiveElementGlyphs;
     UPROPERTY() TObjectPtr<UBorder> PhaseBanner;
     // The top-centre stack (the banner and the rest actions); the full workshop moves it to the top-right corner.
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> TopCentreSlot;

@@ -3,6 +3,7 @@
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
 #include "Character/LDHumanoidVisualComponent.h"
+#include "Character/LDCastLook.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
 #include "Development/LDDemoCardText.h"
@@ -1569,6 +1570,13 @@ LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const F
             if(const auto* Ability=Content->Abilities.FindByPredicate([Id](const FLDDemoAbilityDefinition& A){return A.NativeId==Id;}))
             {Chip.IconId=ContentIconId(Content,Ability->Id);}
         }
+        const uint8 Packed=Chip.bEmpty?0:Unit.Actives.Elements[Index];
+        Chip.Element=uint8(LDCastLook::MainElement(Packed));
+        if(Chip.Element!=0)
+        {
+            Chip.Elements=ElementName(LDCastLook::MainElement(Packed));
+            for(const ELDDemoElement Accent:LDCastLook::Accents(Packed)){Chip.Elements+=TEXT("/")+ElementName(Accent);}
+        }
     }
     return Card;
 }
@@ -3022,18 +3030,50 @@ FString LDHUD::FCraftDescription::Body() const
 }
 FString LDHUD::CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,TConstArrayView<FName> Cards)
 {
+    // A named recipe (LDSkillCraft::MatchRecipe) names the whole combination.
+    if(!Cards.IsEmpty())
+    {
+        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content.Recipes,Delivery.Target.Mode,Cards))
+        {return ContentName(&Content,Recipe->Id);}
+    }
     const FString Base=DeliveryName(Delivery.Target.Mode);
     const FString Head=Base.IsEmpty()?ContentName(&Content,Delivery.Id):Base;
-    const FLDDemoCardDefinition* Main=nullptr;
-    int32 MainCopies=0;
-    for(const FName Card:Cards)
-    {
-        const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Card);
-        if(!Definition||Definition->Form!=ELDCardForm::Build||Definition==Main){continue;}
-        int32 Copies=0;for(const FName Each:Cards){Copies+=Each==Card?1:0;}
-        if(Copies>MainCopies||(Copies==MainCopies&&Main&&Definition->NativeId<Main->NativeId)){Main=Definition;MainCopies=Copies;}
-    }
+    TArray<const FLDDemoCardDefinition*> Definitions;
+    for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
+    const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Definitions);
     return Main?Head+TEXT("·")+ContentName(&Content,Main->Id):Head;
+}
+LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId,
+    ELDSkillBranch Branch)
+{
+    FComposedIcon Out;
+    if(DefinitionId.IsNone()){return Out;}
+    Out.BaseIconId=ContentIconId(Content,DefinitionId.ToString());
+    const FLDDemoAbilityDefinition* Crafted=CraftedAbility(Content,DefinitionId);
+    if(!Crafted||!Progression){Out.Element=SlotElement(Content,Progression,DefinitionId,Branch);return Out;}
+    const TArray<FName> Cards=InstalledBuildCards(*Progression,DefinitionId,Content);
+    if(!Cards.IsEmpty())
+    {
+        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Cards))
+        {Out.BaseIconId=ContentIconId(Content,Recipe->Id);}
+    }
+    TArray<const FLDDemoCardDefinition*> Definitions;
+    for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(Content,Card));}
+    if(const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Definitions))
+    {Out.EmblemIconId=ContentIconId(Content,Main->Id);Out.EmblemGlyph=IconGlyph(ContentName(Content,Main->Id));}
+    Out.Element=uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Definitions)));
+    return Out;
+}
+FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId)
+{
+    const FLDDemoAbilityDefinition* Crafted=CraftedAbility(&Content,DefinitionId);
+    if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
+    const TArray<FName> Cards=InstalledBuildCards(Progression,DefinitionId,&Content);
+    const FCraftTerms Terms=CraftTerms(Content,*Crafted,Progression.Level,Cards);
+    if(!Terms.bValid){return FLDObservedCastView();}
+    TArray<const FLDDemoCardDefinition*> Definitions;
+    for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
+    return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions);
 }
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards)
@@ -3196,11 +3236,10 @@ uint8 LDHUD::SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgr
 {
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(Content,DefinitionId);
     if(!Crafted||!Progression){return SkillElement(Content,DefinitionId,Branch);}
-    // ELDDemoElement and the combat element share their numbers (1 fire .. 5 rot).
-    const FCraftTerms Terms=CraftTerms(*Content,*Crafted,Progression->Level,InstalledBuildCards(*Progression,DefinitionId,Content));
-    if(!Terms.bValid){return 0;}
-    const FCraftNumbers Numbers=HudCraftNumbers(Terms,FCardStats());
-    return Numbers.Elements.IsEmpty()?0:uint8(Numbers.Elements[0]);
+    // ELDDemoElement and the combat element share their numbers (1 fire .. 5 rot). The main element, as observers see it.
+    TArray<const FLDDemoCardDefinition*> Definitions;
+    for(const FName Card:InstalledBuildCards(*Progression,DefinitionId,Content)){Definitions.Add(CardDefinitionOf(Content,Card));}
+    return uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Definitions)));
 }
 FString LDHUD::DeliveryName(ELDDemoTargetMode Mode)
 {

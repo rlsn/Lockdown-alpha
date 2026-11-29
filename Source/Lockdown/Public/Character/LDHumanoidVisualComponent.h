@@ -77,9 +77,10 @@ public:
     // LDBodyMotion::RetractSeconds once the next cue ends it, instead of snapping to idle.
     void SetHold(float HoldSeconds);
     void Retract();
-    // The ability of the shown cast (ELDDemoAbilityId; 0 = none or the innate dash): its own tint on the cast charge,
-    // its release burst at the action's release and its dash trail colour (LDHitVfx::SkillLookOf).
-    void SetCastAbility(uint8 Ability) { CastAbility = Ability; }
+    // The shown cast's public composition (FLDObservedUnitView::ActionCast; empty for none or the innate dash): its windup
+    // telegraph, motion, release, the hits it lands and its dash trail colour (LDCastLook, LDHitVfx::CastLookOf).
+    void SetCast(const FLDObservedCastView& InCast) { ShownCast = InCast; }
+    const FLDObservedCastView& GetCast() const { return ShownCast; }
     // C-09: the shown windup is a committing start (an observed unit's public commit tell).
     void SetCommitTell(bool bCommit) { bCommitTell = bCommit; }
     // The combo step (1..3) of the shown basic attack (FLDObservedUnitView::ActionComboStep; the own body's from its
@@ -147,11 +148,7 @@ private:
     // Last, a camp member's walk back to its post (the Returning cue bit).
     static constexpr int32 GuardStates = 13;
     bool GuardOn[GuardStates] = {};
-    bool bBracedShown = false;
     UPROPERTY() TObjectPtr<UNiagaraComponent> GuardEffects[GuardStates];
-    UPROPERTY() TObjectPtr<UNiagaraComponent> AuraEffect;
-    uint8 AuraSystem = 0;
-    double AuraFrom = -1, AuraUntil = -1, BraceEndsAt = -1;
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
     UPROPERTY() TObjectPtr<UNiagaraComponent> LevelEffect;
     uint8 ShownLevel = 0;
@@ -187,14 +184,15 @@ private:
     // playing cast charge that the release cuts.
     double SwingSoundOnset = -1, ChargeSoundOnset = -1, ReleaseSoundOnset = -1;
     // The skill whose visible strike the current impact was matched to (0 = none), for its own hit sound.
-    uint8 HitAbility = 0;
+    // The cast the hit being shown was matched to (its impact sound's layers).
+    FLDObservedCastView HitCast;
     // The element states already sounded (their onset sting plays once per start).
     bool StateSounded[5] = {false, false, false, false, false};
     // When the body's element state next pulses its rim shell (one state at a time; UpdateStates).
     double StateShellAt = -1;
     TWeakObjectPtr<class UAudioComponent> ChargeSound;
     void UpdateSound();
-    uint8 CastAbility = 0;
+    FLDObservedCastView ShownCast;
     bool bDashing = false;
     double LastGhostAt = -1;
     double ReactionOnset = -1, ReactionAtServerSec = -1;

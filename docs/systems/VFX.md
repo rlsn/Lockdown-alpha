@@ -299,38 +299,25 @@
 | 强化普攻 | 状态 Empowered（贴脸补一拳、左右开抽、蹿过去抡一拳） | LOCALLY VERIFIED | 带 Empowered 状态的普攻不论连段步都按终结挥击 `NS_LDSwing3` 的宽弧挥出；身上的拳光见 §7.6 的强化普攻状态 |  |
 | 远程普攻（隔空抽你） | 投射物 Chalk / ChalkReturn | LOCALLY VERIFIED | 粉笔本体（圆柱）+ `NS_LDFlightChalk`：亮白拖痕、身后膨胀悬停的粉笔灰、向两侧崩落的碎屑；旧网格拖尾与粒子爆发不再出现 |  |
 
-### 7.2 主动技能
+### 7.2 技能（白板技能的分层表现）
 
-每个技能按自己的功能、元素与分量单独设计；“前摇 / 释放 / 命中 / 持续”列出它实际拥有的阶段。
+技能没有按组合单独做的资产：表现像技能本身一样分层组合（`LDCastLook`），服务器按合成后的释放参数把投送方式、元素、
+效果模块、分量与范围随施法提示公开（`FLDObservedCastView`），本人按自己的构筑合成同一份；表现只按它取，不按技能 id。
+只用已有的动作、特效与声音资产；大小取合成后的几何，不靠放大取胜。
 
-| 技能 | 元素 · 形态 | 状态 | 实现 · 资产 | 已知问题 |
-| --- | --- | --- | --- | --- |
-| `active_zap` 电你个哆嗦 | 电 · 单体链 | USER APPROVED（链） | `NS_LDChain`（§2.1）；前摇 `NS_LDZapCharge` 手部蓄电（IMPLEMENTED） | 蓄电在游戏镜头下几乎看不见 |
-| `active_hose_down` 滋你一脸 | 水 · 直线 600×160 | LOCALLY VERIFIED | `NS_LDHoseTell` 地面范围预兆；`NS_LDHoseJet`：半透明浅色水体 + 会断开的白色泡沫核、越远摆动越大、沿水流奔涌的泡沫团、末端白色水花、少量侧溅水滴、会干掉的湿痕；颜色以白与浅水色为主，不平涂元素色；命中 `NS_LDWaterHit` | 水柱仍偏直；落地水滴像小白片；预兆仍是细线框 |
-| `active_elbow` 滚远点 | 无 · 单体击退 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDElbowRelease`：身前加厚的弧形推压波 + 两道回波、被推向前方的暗色尘团；`NS_LDElbowHit`：接触点 0.1 s 暖白冲击核与光、胸口加粗的暖色冲击环、沿 300 cm 击退路径的暗色尘迹与地面拖痕、碎屑 |  |
-| `active_pants_down` 扒裤子 | 无 · 直线拉拽 + 定身 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDPantsRelease`：加粗的暖色绳鞭（地面上有暗色影绳）甩出到 440 cm、末端暖色脆响、再回抽；`NS_LDPantsHit`：脚踝暖白冲击核、两道加粗收紧的箍、朝施法者的拉扯线、脚边扬起的暗尘 | 脚边暗尘在亮地面上偏淡 |
-| `active_crotch_grab` 掏蛋子 | 无 · 冲刺接触 + 减速 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDGrabRelease`：三条加粗的贴地速度线随冲刺展开、暗色尘迹与终点刹车扬尘；`NS_LDGrabHit`：髋部高度的暖白冲击核与光、加粗的低位爆环、髋部暗尘、下坠暖色火星 |  |
-| `active_unplug` 拧你手腕 | 无 · 招架架势 280 | LOCALLY VERIFIED | `NS_LDUnplugRelease`：招架期间（数据 0.45 s）胸前交叉的钢色双臂 X、颤动，身周细卸力环；`NS_LDUnplugHit`：反震打在出手者身上——绕胸收紧的扭腕螺旋、暖白冲击核、缴械碎屑下落 |  |
-| `active_snark_bolt` 甩你一鞋 | 无 · 投射物 + 落地拖鞋 | LOCALLY VERIFIED | 前摇：通用族；飞行：`NS_LDFlightChalk`（观察协议里它与粉笔同为 Chalk 外观）；落地 `SlipperDrop`：`SM_LD_PropSlipper` 人字拖网格按拾取半径缩放 + 细线拾取圈；命中：通用 Niagara 命中 | 飞行中的本体仍是粉笔外观（协议不区分），专属命中未设计 |
-| `active_seethe` 烫你屁股 | 火 · 自身圆 300 | LOCALLY VERIFIED | `NS_LDSeetheTell`；释放 `NS_LDSeetheBurst`：火舌成十一个疏密不一的簇冲到 300 cm 边缘并立住再熄，簇间有散苗，高度与时机各不相同（火焰前沿就是范围边界）、火舌脚下一层柔和的地面热光、发红后冷却的焦裂地面、少量上飘的火星；不用素材包的爆炸；命中 `NS_LDFireHit` | 大小与强度经用户确认；前摇的细边界线按用户决定保留 |
-| `active_quick_meeting` 脚底开锅 | 火 · 地点圆 240，3 跳 | LOCALLY VERIFIED | 前摇：通用族；释放在落点：火区域出现时按区域半径点燃一圈 `NS_LDSeetheBurst` 的火墙，随后是 `NS_LDFireGround` 的火地面；命中：火外观的 `NS_LDFireHit` | 施法者身上没有单独的释放表现（技能发生在落点） |
-| `active_bail_out` 贴脸补一拳 | 无 · 冲刺 + 强化普攻 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDBailRelease`：肩高两条加粗滑流线随冲刺、身后暗色尘迹、终点双拳暖色亮起 0.5 s；本技能自身无命中 | 拳光在俯视下仍偏小 |
-| `active_not_mad` 锅盖挡脸 | 无 · 自身护盾 + 解控 | LOCALLY VERIFIED | `NS_LDNotMadRelease`：脸前弹起并举住 0.5 s 的实心锅盖（90 cm 钢盘：暖白高光到灰到暗边的明暗、亮边、暗色把手）、格挡瞬间的暖白闪光、腰间向外崩碎的解控碎片；护盾见 §7.6 `NS_LDShieldState` |  |
-| `active_stare_down` 来打老子啊 | 无 · 自身圆 300 嘲讽 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDStareDownRelease`：胸前猩红喷气、地面猩红怒视环冲到 300 cm、再从环上向身体回收的 12 道牵引线；`NS_LDStareDownAura`：护甲增益期间（数据 3 s）胸与髋两道分成八块的钢甲环、绕行的猩红闪光 | 被嘲讽者身上无标记（嘲讽状态不公开） |
-| `active_triple_combo` 左右开抽 | 无 · 3 次强化普攻 | LOCALLY VERIFIED | `NS_LDTripleRelease`：胸前双拳暖色亮起、头顶依次点亮三颗充能点；强化期间（仅自己可见的 Empowered）`NS_LDEmpoweredState`：两只绕胸转的暖色拳光带拖尾 | 强化普攻命中仍为通用命中 |
-| `active_calculus_drop` 板砖糊脸 | 无 · 地点延迟落地 200 | LOCALLY VERIFIED | 前摇：通用族；`BookShadow`：`SM_LD_PropBrick` 带三个孔和残留灰浆的砖块网格在预警时间内翻滚着从高处落下（细线圈随预警脉动），落地扬起素材包尘环 `DustRing` 0.55 倍；命中：通用 Niagara 命中 | 专属命中未设计 |
-| `active_flyer_trap` 踩一脚试试 | 无 · 地点陷阱 180 | LOCALLY VERIFIED | 前摇：通用族；`FlyerArming/Armed`：`SM_LD_PropFlyer` 两角卷起的纸质传单网格，上面的印刷块是警示红并随预警脉动，细线圈为触发范围；命中：通用 Niagara 命中 | 触发瞬间没有专属表现 |
-| `active_open_mic` 扯嗓子喷你 | 无 · 自身圆 340 击退 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDOpenMicRelease`：嘴前暖白爆点与光；两道相继滚出到 340 cm 的冲击前沿——以浓密暗紫灰的翻涌空气为主体（不规则、起伏、前重后轻），其上一层粗细不均的淡紫噪声带，不是清晰的线圈；地面被推到半径边的暗尘；`NS_LDOpenMicHit`：沿推力方向扫过身体的三道声弧、紫白核、身后被推开的尘；护盾见 §7.6 |  |
-| `active_charged_ram` 蛮牛顶 | 无 · 冲刺撞人 + 护盾 | LOCALLY VERIFIED | 前摇：通用族；`NS_LDRamRelease`：双层楔形冲锋前沿（暗色影层 + 亮前沿）沿 460 cm 推进、船首推开的暗色尘、身后尘迹与地面拖痕；`NS_LDRamHit`：0.1 s 暖白冲击核与 380 cm 光、贴地重冲击环、暗色重尘、向上崩起的碎屑、地面撞痕 |  |
-| `active_brace` 顶着揍 | 无 · 架势 3 s | LOCALLY VERIFIED | 前摇：通用族；`NS_LDBraceRelease`：粗铜环从胸口砸到脚下并收紧、脚下压出的暗尘；架势见 §7.6 `NS_LDBracedState`；`NS_LDBraceBurst`：架势按期结束时（释放 + 数据 3 s，且 Braced 在此时消失、未倒地）暖白核、铜色冲击波冲到 300 cm、向外推开的暗尘 | 结束反震只在本机按期推断，提前或延长的架势不播 |
-| `active_cola_shake` 冰可乐摇一摇 | 冰 · 扇形 400/60° | LOCALLY VERIFIED | `NS_LDColaTell`；`NS_LDColaBlast`：成团白色泡沫沿扇形冲出并减速散开、较大的冰晶落地停住并闪光、扇形地面结霜后化掉、下沉的冷雾；命中 `NS_LDChillHit` | 地面的霜有条状拉伸；预兆仍是细线扇形 |
-| `active_desk_fan` 电风扇 | 无 · 地点风带 600×200 | LOCALLY VERIFIED | 前摇：通用族；`Wind`：`NS_LDWindZone` 顺着朝向滑过风带的长条气流与被带走的尘粒，细线矩形为范围；命中：通用 Niagara 命中 | 气流偏淡 |
-| `active_stale_takeout` 过期外卖 | 腐 · 投射物 + 瘴气地面 | LOCALLY VERIFIED | 前摇：通用族；飞行：`SM_LD_PropTakeout` 打结的外卖袋网格（袋身 + 红色标签带）按命中半径缩放 + `NS_LDFlightSock`：身后拖着的馊气、滴落到地上的油渍、袋身暗黄的反光；落地为瘴气地面；命中：通用 Niagara 命中 |  |
-| `active_school_bag` 占座书包 | 无 · 地点障碍 | LOCALLY VERIFIED | 前摇：通用族；`Bag`：`SM_LD_PropBag` 双肩包网格按阻挡半径与高度缩放，落地扬起素材包尘环；`BagWall`：两只包之间拉紧的两道背带；阻挡体仍是与服务器一致的方盒，只是不画出来；命中：通用 Niagara 命中 |  |
-| `active_flurry_rush` 疯狗乱拳 | 无 · 4 s 拳风波 | LOCALLY VERIFIED | `NS_LDFlurryRelease`：胸口炽热核与爆环、四射火星；`NS_LDFlurryAura`：狂热期间（数据 4 s）绕身螺旋上升的热痕、腰间三道飞旋的热弧、脚下快步踢起的尘 | 拳风波仍为旧 `FistWind` 粒子（飞行物批次） |
-| `active_cordon_tape` 警戒封条 | 无 · 地点封条线 500 | LOCALLY VERIFIED | 前摇：通用族；`CordonTape`：两根带底座的立柱之间挂着 `SM_LD_PropTape` 黄黑斜纹封条，中段下垂并轻微摆动，细线矩形为范围；命中：通用 Niagara 命中 | 封条按真实比例偏细，范围靠细线矩形 |
-| 技能前摇（通用部分） | Cast 提示前摇 | LOCALLY VERIFIED | 没有专属前摇的技能按目标分两族：`NS_LDCastAim`（施法手低亮度聚能 + 地面朝前的细线）、`NS_LDCastBrace`（脚下向内收的细环，中心留空）；旧施法圆盘 `NS_LDCastCharge` 已删除 |  |
-| 施法手蓄能 | Cast 提示前摇 | LOCALLY VERIFIED | 旧的盖住身体的同心圆盘已撤除，由上一行的两族前摇代替 | |
+| 层 | 取值 | 表现 · 资产 | 状态 |
+| --- | --- | --- | --- |
+| 投送 · 锁定 | `Unit` | 动作 `QN_Melee_Hook`（单手投掷族）；前摇 `NS_LDCastAim`（带电时 `NS_LDZapCharge` 手部蓄电）；释放 `NS_LDElbowRelease` 伸到合成射程；命中 `NS_LDElbowHit` + 尘环 0.32 | IMPLEMENTED |
+| 投送 · 方向 | `DirectionProjectile` | 动作 `QN_OverhandThrow`；前摇 `NS_LDHoseTell` 地面带，长度为射程、半宽为飞行半径（至少 30 cm）；载体为服务器的飞行物（`Chalk`/`ChalkReturn`，`NS_LDFlightChalk`） | IMPLEMENTED |
+| 投送 · 投掷 | `GroundPoint` | 重砸族（无专属动作）；前摇 `NS_LDCastAim`；落点由服务器的落点预告画出（`BookShadow`，落点半径） | IMPLEMENTED |
+| 投送 · 自身 | `Self` | 动作 `QN_Sword_Block`（架势族）；有自身范围时前摇 `NS_LDSeetheTell`、释放 `NS_LDSeetheBurst`，半径取合成范围；没有范围时前摇 `NS_LDCastBrace`、释放 `NS_LDBraceRelease` | IMPLEMENTED |
+| 元素 | 主元素 + 其余点缀 | 主元素给前摇、释放与冲刺拖尾上色（`LDHitVfx::CastLookOf`、`ElementInk`），瞄准类释放的爆发换成该元素的预设；第一个点缀元素在脚下加一圈 `NS_LDCastBrace` | IMPLEMENTED |
+| 元素命中附着 | 主元素 | 水：命中归到 `Hose` 击打，`NS_LDWaterHit`；电：归到 `Zap` 击打，`NS_LDChain` 从手或上一个被击者连过来；冰：`NS_LDChillHit`；火：`NS_LDFireHit`（按命中外观） | IMPLEMENTED |
+| 效果模块 | 区域、书包、陷阱、击退/拉近、眩晕/减速 | 区域、书包墙与陷阱是服务器公开的地面效果（§7.5、§7.8）；控制与位移状态见 §7.6 | IMPLEMENTED |
+| 分量 | `None` / `Strike` / `Heavy` | 重（眩晕、击退或拉近）：前摇加上提交前摇用的宽热圈（`NS_LDCastBrace` 150 cm），命中换成 `NS_LDRamHit` + 尘环 0.5 | IMPLEMENTED |
+
+- 多元素的配色、点缀圈和重击前摇是否够清楚，需要实机画面检查。
+- 飞行物本体不带元素色（观察协议的飞行物只有外观，没有元素）。
 
 ### 7.3 元素状态（附着在身上）
 

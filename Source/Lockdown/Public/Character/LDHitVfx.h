@@ -213,11 +213,11 @@ namespace LDSliceVfx
     // The world effects' element colours (ELDCombatElement), a token of their own: retuning one never changes a HUD
     // accent (LDBroadcast), and the HUD's element chips never change an effect. Shock keeps the approved chain's value.
     LOCKDOWN_API FLinearColor ElementInk(uint8 Element);
-    // A skill's own release and hit systems (ELDDemoAbilityId); ESystem::Count where it has none and uses the shared look.
-    // Aura: the self skill's state worn on the caster for its hold after the release (where no public status shows it).
-    // HitDust: the scale of the pack dust ring thrown up under the struck body by the skill's hit (0 = none).
+    // A cast's release and hit systems by its delivery and tier (LDCastLook): a targeted strike releases the elbow's hook and
+    // lands its hit, a self cast releases the brace; a heavy cast (stun or displacement) lands the ram's hit. ESystem::Count
+    // where the carrier itself is the look (a flight, a landing). HitDust: the pack dust ring under the struck body (0 = none).
     struct FSkillSystems { ESystem Release = ESystem::Count; ESystem Hit = ESystem::Count; ESystem Aura = ESystem::Count; float HitDust = 0.f; };
-    LOCKDOWN_API FSkillSystems SkillSystemsOf(uint8 Ability);
+    LOCKDOWN_API FSkillSystems SkillSystemsOf(const FLDObservedCastView& Cast);
     // active_zap at its release: the contact spark at the casting hand (the arcs follow the hits it lands).
     LOCKDOWN_API FRecipe ZapRelease(const FVector& Hand, const FLook& Look);
     // One landed hit of a strike on a visible body, its slice layers: the skill burst at the chest along Dir for a skill
@@ -328,23 +328,17 @@ namespace LDHitVfx
     // Reduced effects keep every preset and its colours but spawn fewer particles (x0.45).
     LOCKDOWN_API FBurst BurstOf(EBurst Kind, const FLinearColor& Tint, float EffectScale);
 
-    // Each active skill's own look: its tint (cast charge, release and dash trail) and its release burst. The table
-    // covers every ELDDemoAbilityId (Lockdown.Rules.DemoBodyMotion.HitLayers checks 26 distinct entries).
+    // One visible cast's look (LDCastLook), layered: its delivery's tint and release burst (self a steel aura, a targeted strike
+    // an orange strike, a flight a chalk-white muzzle, a landing a chalk slam); a main element replaces both with its ink and
+    // burst, and the first other element is the accent (transparent without one). bElement: it carries an element.
     struct FSkillLook
     {
-        uint8 Ability = 0;           // ELDDemoAbilityId
-        const TCHAR* Id = TEXT("");  // the content id ("active_elbow")
         FLinearColor Tint = FLinearColor::White;
         EBurst Release = EBurst::Strike;
+        FLinearColor Accent = FLinearColor::Transparent;
+        bool bElement = false;
     };
-    LOCKDOWN_API TConstArrayView<FSkillLook> SkillLooks();
-    LOCKDOWN_API const FSkillLook* SkillLookOf(uint8 Ability);
-    LOCKDOWN_API const FSkillLook* SkillLookOf(FName Id);
-    // A crafted skill (a delivery blank, no look of its own) borrows an existing active's look: its delivery picks the
-    // motion and burst (self: brace, unit: elbow, flight: snark bolt, ground: calculus drop); an aimed delivery (unit or
-    // flight) carrying an element takes that element's active instead (fire seethe, water hose down, electric zap, chill
-    // cola shake, rot stale takeout). Null for a target form that is no delivery.
-    LOCKDOWN_API const FSkillLook* CraftedLookOf(ELDDemoTargetMode Mode, ELDDemoElement Element);
+    LOCKDOWN_API FSkillLook CastLookOf(const FLDObservedCastView& Cast);
 
     // A visible skill effect (ELDObservedProjectileLook): a ground zone's looping particles (NS_LDZone) sized to its
     // radius, a flight's ribbon trail (NS_LDSwingTrail), and the bursts it lands, launches and ends with.

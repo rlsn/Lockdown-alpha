@@ -30,7 +30,8 @@ namespace LDObservation
     // 27 adds the observer's incoming locks (C-12).
     // 28 adds a unit's cue flags (C-09 commit tell, the C-10 prototype guard) and the observer's own prototype flags.
     // 29 adds the public auto-empower ready mark (EmpowerReady) to the momentum group.
-    constexpr uint32 Schema = 29;
+    // 30 adds a Cast cue's public composition (ActionCast) and the elements of each visible Q/W/E.
+    constexpr uint32 Schema = 30;
     // A ground state's wire size (LDViewTypes.cpp SerializeObservedGround): SC-07 registers MaxGroundStates of them per frame.
     constexpr int32 GroundStateWireBytes = 16;
     // The public momentum bar of a visible contender: 0..MomentumBarFull (never the exact value).
@@ -78,6 +79,14 @@ namespace LDObservation
     // until its release. ProtoAgencyGuard: a contender in its C-10 prototype guard (only with -LDProtoAgency on the server).
     enum ECueFlags : uint8 { CommitWindup = 1, ProtoAgencyGuard = 2 };
     constexpr uint8 CueFlagsMask = CommitWindup | ProtoAgencyGuard;
+    // The public elements of one skill or cast in a byte: its main element (ELDDemoElement 1..5, 0 = none) in bits 0..2 and
+    // every other element it carries at bit 2 + element. Never the cards that bring them (LDCastLook::ElementsOf).
+    inline uint8 MainElementOf(uint8 Packed) { return Packed & 7; }
+    inline bool IsElementsByte(uint8 Packed)
+    {
+        const uint8 Main = Packed & 7;
+        return Main <= 5 && (Main != 0 || Packed == 0) && (Packed & (1 << (2 + Main))) == 0;
+    }
     constexpr uint32 ContenderFields = Identity | Level | Health | Momentum | Statuses | Actives;
     constexpr uint32 CampFields = Identity | Health | Statuses;
 }
@@ -120,12 +129,34 @@ struct FLDObservedStatus
     UPROPERTY() int64 ExpiresAtServerMs = 0; // 0 = untimed
 };
 
-// The three Q/W/E actives of a visible contender. No rank, branch, cooldown, momentum cost or other field.
+// The three Q/W/E actives of a visible contender: each one's delivery (its ability) and the elements its build cards bring.
+// No card, rank, branch, cooldown, momentum cost or other field.
 USTRUCT()
 struct FLDObservedActivesView
 {
     GENERATED_BODY()
     UPROPERTY() uint8 Abilities[3] = {0, 0, 0}; // ELDDemoAbilityId in Q, W, E order; 0 = empty slot
+    UPROPERTY() uint8 Elements[3] = {0, 0, 0};  // LDObservation::MainElementOf packing; 0 for an empty slot
+};
+
+// The public composition of one visible cast, composed like the skill (LDCastLook::Compose): what its delivery, elements
+// and payload look like and the reach its windup warns of. Never its build cards, numbers beyond its geometry, or target.
+USTRUCT()
+struct FLDObservedCastView
+{
+    GENERATED_BODY()
+    UPROPERTY() uint8 Delivery = 0;   // 1 + ELDDemoTargetMode of the release; 0 = no cast look (the innate dash, a camp)
+    UPROPERTY() uint8 Elements = 0;   // LDObservation::MainElementOf packing
+    UPROPERTY() uint8 Ops = 0;        // LDCastLook::EOp bits of its payload
+    UPROPERTY() uint8 Tier = 0;       // LDCastLook::ETier
+    UPROPERTY() uint16 ReachCm = 0;   // an aimed release's range, a self release's area radius
+    UPROPERTY() uint16 WidthCm = 0;   // a flight's radius, a line's half width, a landing's radius
+    bool operator==(const FLDObservedCastView& Other) const
+    {
+        return Delivery == Other.Delivery && Elements == Other.Elements && Ops == Other.Ops && Tier == Other.Tier
+            && ReachCm == Other.ReachCm && WidthCm == Other.WidthCm;
+    }
+    bool operator!=(const FLDObservedCastView& Other) const { return !(*this == Other); }
 };
 
 USTRUCT()
@@ -150,6 +181,8 @@ struct FLDObservedUnitView
     // The source of a Cast cue, so a visible cast can show its display name at that moment (user-approved amendment of
     // CB-P10): an ELDDemoAbilityId for Q/W, 0 otherwise. No rank, cooldown or learned list is ever carried.
     UPROPERTY() uint8 ActionAbility = 0;
+    // The Cast cue's public composition (sent with ActionAbility); empty otherwise.
+    UPROPERTY() FLDObservedCastView ActionCast;
     UPROPERTY() FGuid ContenderId;  // Contender identity -> public roster name
     UPROPERTY() uint8 CreatureId = 0; // CampMember identity -> ELDDemoMonsterId
     // CampMember only (spec §11.2/§11.3): its camp spawn's affix (ELDCampAffix) and whether it is the second-hand dealer.
@@ -349,6 +382,7 @@ struct FLDObservedPublicFacts
     uint8 HitFlags = 0;
     // Source of a Cast cue (FLDObservedUnitView::ActionAbility): one approved ability id, 0 otherwise.
     uint8 ActionAbility = 0;
+    FLDObservedCastView ActionCast;
     // The combo step of an Attack cue (contenders).
     uint8 ActionComboStep = 0;
     uint8 MomentumBar = 0;

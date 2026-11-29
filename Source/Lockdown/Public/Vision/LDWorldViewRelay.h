@@ -132,6 +132,7 @@ namespace LDObservedPresentation
         uint16 CueAgeMs = 0;
         uint16 CueImpactDelayMs = 0;
         uint8 ActionAbility = 0;  // the Cast cue's ability, 0 otherwise
+        FLDObservedCastView ActionCast;  // the Cast cue's public composition
         uint8 ActionComboStep = 0;  // the Attack cue's combo step, 0 otherwise
         uint8 RecentReaction = 0, RecentReactionElement = 0;
         uint16 RecentReactionAgePlusOneMs = 0;
