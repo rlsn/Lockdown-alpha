@@ -246,18 +246,10 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
     const auto* Mode=Authority();
     if (!Mode) { Error=TEXT("Observed skill effects require the current match."); return false; }
     const int64 NowMs=Mode->GetAuthorityNowMs();
-    // A crafted release may leave several things at once (an impact and a trap, an impact and a zone) under its one effect
-    // id: each later one takes a stable key derived from that id and its own kind, so every observed effect stays unique.
-    const auto UniqueKey=[&Out](const FGuid& Key, uint32 Salt)
-    {
-        const bool bTaken=Out.ContainsByPredicate([&Key](const FLDObservedProjectileFact& Earlier) { return Earlier.Key==Key; });
-        return bTaken ? FGuid(Key.A,Key.B,Key.C^Salt,Key.D^0x9E3779B9u) : Key;
-    };
     for (const auto& Ground : GroundEffects)
     {
-        const FGuid GroundKey=UniqueKey(Ground.ObservedKey.IsValid() ? Ground.ObservedKey : Ground.Payload.EffectId,Ground.bTrap ? 1u : 3u);
         FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=GroundKey;
+        Fact.Key=Ground.ObservedKey.IsValid() ? Ground.ObservedKey : Ground.Payload.EffectId;
         Fact.SourceEntity=Ground.Payload.SourceEntity;
         Fact.PositionCm=Ground.CentreCm;
         Fact.Heading=FVector2D(1,0);
@@ -298,9 +290,8 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
             Error=TEXT("Observed zone warning time is outside the checked authority clock.");
             return false;
         }
-        const FGuid ZoneKey=UniqueKey(Zone.ObservedKey.IsValid() ? Zone.ObservedKey : Zone.EffectId,2u);
         FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=ZoneKey;
+        Fact.Key=Zone.ObservedKey.IsValid() ? Zone.ObservedKey : Zone.EffectId;
         Fact.SourceEntity=Zone.SourceEntity;
         Fact.PositionCm=Zone.CentreCm;
         Fact.Heading=FVector2D(1,0);

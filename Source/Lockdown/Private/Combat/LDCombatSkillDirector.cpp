@@ -297,6 +297,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             Ground.CentreCm=Action.Landing->CentreCm;
             Ground.ObservedKey=Action.Landing->ObservedKey;
         }
+        // A trap keeps its own observed key: a crafted release may leave a zone under the same effect id.
+        else if (Trap) { Ground.ObservedKey=FGuid::NewGuid(); }
         Ground.RadiusCm=Cm(Shape.RadiusCm);
         Ground.InnerRadiusCm=Cm(Shape.DistanceCm);
         Ground.OuterRatioBp=Impact ? Shape.RatioBp : 10000;

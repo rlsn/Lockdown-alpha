@@ -479,6 +479,8 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     {
         FLDCombatZone Zone;
         Zone.EffectId=EffectId;
+        // Its own observed key: a crafted release may leave an impact or a trap under the same effect id.
+        Zone.ObservedKey=FGuid::NewGuid();
         Zone.CastLedger=MoveTemp(CastLedger);
         Zone.SourceBody={Body.Victim,Body.Identity};
         Zone.SourceEntity=Body.Victim.EntityId;

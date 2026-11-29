@@ -11,8 +11,10 @@ class TestGameplayResearchLab(unittest.TestCase):
         cls.catalog = lab.CatalogModel.load()
 
     def test_catalog_alignment(self):
-        self.assertEqual(len(self.catalog.content["abilities"]), 24)
-        self.assertEqual(len(self.catalog.build_cards_pool()), 85)
+        # 24 fixed actives plus the 12 crafted slot x delivery rows.
+        self.assertEqual(len(self.catalog.content["abilities"]), 36)
+        # 85 workshop cards plus the 19 build cards (medals are their own pool).
+        self.assertEqual(len(self.catalog.build_cards_pool()), 104)
         self.assertEqual(len(self.catalog.medals_pool()), 5)
         self.assertEqual(len(self.catalog.content["camps"]["placements"]), 34)
         self.assertEqual(self.catalog.xp_for_level(16), 5340)
@@ -23,7 +25,7 @@ class TestGameplayResearchLab(unittest.TestCase):
         graph = lab.extract_interaction_graph(self.catalog)
         self.assertGreaterEqual(graph["metadata"]["node_count"], 120)
         self.assertGreaterEqual(graph["metadata"]["edge_count"], 250)
-        self.assertEqual(graph["catalog_structure"]["abilities_total"], 24)
+        self.assertEqual(graph["catalog_structure"]["abilities_total"], 36)
         self.assertEqual(graph["catalog_structure"]["abilities_with_base_element"], 6)
         self.assertGreaterEqual(len(graph["closed_feedback_loops"]), 5)
 
