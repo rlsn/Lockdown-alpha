@@ -87,6 +87,9 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::Shield: case ELDDemoEffectOp::Heal: case ELDDemoEffectOp::DispelSlow:
     case ELDDemoEffectOp::Zone: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::ZoneSlow: case ELDDemoEffectOp::ZoneBurn:
     case ELDDemoEffectOp::ZoneWet: case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap:
+    case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::SelfBuff: case ELDDemoEffectOp::ChainBounce:
+    case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Swap: case ELDDemoEffectOp::Cleanse:
+    case ELDDemoEffectOp::HpDamage:
         return true;
     default:
         return false;
@@ -111,6 +114,14 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
         return Mode==ELDDemoTargetMode::GroundPoint || Mode==ELDDemoTargetMode::Self;
     case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap:
         return Mode==ELDDemoTargetMode::GroundPoint;
+    // A chain starts from the unit a targeted release strikes; only a flight has bodies to pass through.
+    case ELDDemoEffectOp::ChainBounce:
+        return Mode==ELDDemoTargetMode::Unit;
+    case ELDDemoEffectOp::ProjectilePierce:
+        return Mode==ELDDemoTargetMode::DirectionProjectile;
+    // A swap trades places with the one body a unit or a flight strikes first; an area has no single body.
+    case ELDDemoEffectOp::Swap:
+        return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
     default:
         return true;
     }
@@ -135,6 +146,8 @@ bool LDSkillCraft::Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Car
     {
         if (IsPayloadOp(Effect.GetOp()) && !DeliversEffect(Mode,Effect)) { return false; }
         if (Effect.GetOp()==ELDDemoEffectOp::Reshape && !ReshapeActs(Mode,Effect)) { return false; }
+        // A build card's delivery_amp shapes only its own host, so it must name that delivery (or any).
+        if (Effect.GetOp()==ELDDemoEffectOp::DeliveryAmp && (Effect.DeliveryMask & (1u << uint8(Mode)))==0) { return false; }
     }
     return true;
 }
@@ -237,6 +250,45 @@ void LDSkillCraft::SplitShortfall(int64 CostP2, int64 BarP2, int64 HPBpPerMoment
     OutHealthP2=Short>0 ? MaxHp/10000*Rate*Short/100+MaxHp%10000*Rate/10000*Short/100 : 0;
 }
 
+int64 LDSkillCraft::ShareP2(int64 AmountP2, int64 Bp)
+{
+    return AmountP2<=0 || Bp<=0 ? 0 : AmountP2/10000*Bp+AmountP2%10000*Bp/10000;
+}
+
+int64 LDSkillCraft::PercentHealthP2(int64 MaxHpP2, int64 HpP2, int64 MaxHPBp, int64 HPBp, bool bContender, int64 CapP2)
+{
+    const int64 Amount=ShareP2(MaxHpP2,MaxHPBp)+ShareP2(HpP2,HPBp);
+    return bContender ? Amount : FMath::Min(Amount,FMath::Max<int64>(CapP2,0));
+}
+
+int64 LDSkillCraft::ScaleStatP2(const FLDProjectedAttributes& Final, ELDSkillScaleStat Stat)
+{
+    switch (Stat)
+    {
+    case ELDSkillScaleStat::MaxHP: return FMath::Max<int64>(Final.MaxHPP2,0);
+    case ELDSkillScaleStat::Armor: return FMath::Max<int64>(Final.ArmorP2,0);
+    case ELDSkillScaleStat::MagicResist: return FMath::Max<int64>(Final.MagicResistP2,0);
+    case ELDSkillScaleStat::MoveSpeed:
+    {
+        const FLDDemoRational& Speed=Final.MoveSpeedCmPerSec;
+        return Speed.Denominator>0 && Speed.Numerator>0 && Speed.Numerator<=MAX_int64/100 ? Speed.Numerator*100/Speed.Denominator : 0;
+    }
+    case ELDSkillScaleStat::AD: return FMath::Max<int64>(Final.ADP2,0);
+    case ELDSkillScaleStat::AP: return FMath::Max<int64>(Final.APP2,0);
+    // 1% (100 bp) is one point, 100 in points x 100.
+    case ELDSkillScaleStat::CritChance: return FMath::Max<int64>(Final.CritChanceBp,0);
+    case ELDSkillScaleStat::CooldownHaste: return FMath::Max<int64>(Final.CooldownHasteP2,0);
+    default: return 0;
+    }
+}
+
+int64 LDSkillCraft::ScaleDeltaBp(int64 StatP2, int64 RatioBp)
+{
+    if (StatP2<=0 || RatioBp<=0) { return 0; }
+    const int64 Points=StatP2/100;
+    return Points>10000/RatioBp ? 10000 : FMath::Min<int64>(Points*RatioBp,10000);
+}
+
 int64 LDSkillCraft::RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2)
 {
     return FMath::Clamp<int64>(FMath::Min(AmountP2,CapP2-RefundedP2),0,MAX_int64);
@@ -278,7 +330,7 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
     if (OutCostP2<0) { return false; }
     // cooldown_cost: per card id the copies add their deltas, then the ids multiply (LDCombatCards CardMultiplierBp).
     TMap<FString,int64> CostDeltas;
-    int64 HPCostBp=0;
+    int64 HPCostBp=0, BoundHPBp=0;
     for (const FLDDemoCardDefinition* Card : Cards)
     {
         if (!Card) { return false; }
@@ -287,7 +339,9 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
             switch (Effect.GetOp())
             {
             case ELDDemoEffectOp::CraftCost:
-                if (Card->Form!=ELDCardForm::Build || !AddInto(OutCostP2,Effect.BaseP2)) { return false; }
+                // The bound health of every copy stays below the caster's whole health (AddCopy refuses the rest).
+                if (Card->Form!=ELDCardForm::Build || !AddInto(OutCostP2,Effect.BaseP2) || !AddInto(BoundHPBp,Effect.RatioBp)
+                    || BoundHPBp>=10000) { return false; }
                 break;
             case ELDDemoEffectOp::CooldownCost:
                 CostDeltas.FindOrAdd(Card->Id)+=Effect.CostRatioBp-10000;
@@ -346,6 +400,19 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 Error=TEXT("A build card's cost overflows its host.");
                 return false;
             }
+            // The health and self slow it binds are paid at release (ReleaseAbility reads the host's one craft_cost row).
+            if (Effect.RatioBp>0 || Effect.SecondaryRatioBp>0)
+            {
+                bool bBound=false;
+                FLDDemoEffectDefinition& Bound=FindOrAdd(Values,Op,bBound);
+                Bound.SecondaryRatioBp=FMath::Max(Bound.SecondaryRatioBp,Effect.SecondaryRatioBp);
+                if (!AddInto(Bound.RatioBp,Effect.RatioBp) || !AddInto(Bound.SecondaryDurationMs,Effect.SecondaryDurationMs)
+                    || Bound.RatioBp>=10000)
+                {
+                    Error=TEXT("A build card's health cost reaches its host's whole health.");
+                    return false;
+                }
+            }
             continue;
         }
         // Workshop modifiers (reshape, cooldown_cost, hp_cost, skill_lifesteal ...) are read from the installed cards by
@@ -399,6 +466,27 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             Into.bAsDash=Into.bAsDash || Effect.bAsDash;
             break;
+        case ELDDemoEffectOp::Dash:
+            bFits=AddCm(Into.DistanceCm,Effect.DistanceCm);
+            Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+            break;
+        case ELDDemoEffectOp::SelfBuff:
+            Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
+            bFits=AddInto(Into.DurationMs,Effect.DurationMs);
+            break;
+        case ELDDemoEffectOp::HpDamage:
+            bFits=AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp) && AddInto(Into.RatioBp,Effect.RatioBp)
+                && AddInto(Into.LimitP2,Effect.LimitP2);
+            break;
+        case ELDDemoEffectOp::ChainBounce:
+            bFits=AddCount(Into.Count,Effect.Count) && MaxCm(Into.RadiusCm,Effect.RadiusCm);
+            Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
+            Into.IntervalMs=bAdded ? Effect.IntervalMs : FMath::Min(Into.IntervalMs,Effect.IntervalMs);
+            break;
+        case ELDDemoEffectOp::ProjectilePierce:
+            bFits=AddCount(Into.Count,Effect.Count);
+            Into.MultiplierBp=FMath::Max(Into.MultiplierBp,Effect.MultiplierBp);
+            break;
         case ELDDemoEffectOp::MomentumGain:
             bFits=AddInto(Into.BaseP2,Effect.BaseP2);
             break;
@@ -436,7 +524,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             Into.Count=FMath::Max(Into.Count,Effect.Count);
             break;
         default:
-            // wet, electrify, chill, zone_wet, dispel_slow: present once.
+            // wet, electrify, chill, zone_wet, dispel_slow, cleanse, swap: present once.
             break;
         }
         if (!bFits)

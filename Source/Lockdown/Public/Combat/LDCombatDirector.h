@@ -69,6 +69,9 @@ struct FLDCombatCastLedger
     // applied by every native direct hit it lands. RiderStruck: the bodies a once-per-target rider already reached.
     TArray<FLDDemoEffectDefinition> Riders;
     TArray<FLDCombatBodyRef> RiderStruck;
+    // hit_refund: the share of its own remaining cooldown the release returns on its first native hit (once).
+    int64 HitRefundBp=0;
+    bool bHitRefunded=false;
     // Auto-empower: the caster's serial of an empowered release (0 = none); its hits never give their caster momentum.
     int32 EmpowerSerial=0;
 };
@@ -203,6 +206,8 @@ struct FLDCombatKnockbackImpact
     int64 EndMs=0;
     // A skill branch's wall stun of this push (static geometry only).
     int64 WallStunMs=0;
+    // stat_scale impact_damage: the damage the pushed body takes when a wall or a body stops the push.
+    int64 ImpactP2=0;
 };
 
 // What one original action (its EffectId) already took from one installed card copy (K01/K25/D02 once-per-release cuts,
@@ -571,6 +576,9 @@ struct FLDCombatHit
     int64 SourceADP2=0, SourceAPP2=0, SourceBonusADP2=0;
     // Coefficient of the source's max HP and that max HP snapshotted at release.
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
+    // hp_damage: shares of the struck body's own max HP and current HP (LDSkillCraft::PercentHealthP2), at most
+    // TargetHPCapP2 on a body that is not a contender.
+    int64 TargetMaxHPRatioBp=0, TargetHPRatioBp=0, TargetHPCapP2=0;
     bool bCritical=false;
     int64 RootDurationMs=0;
     int64 SlowBp=0, SlowDurationMs=0;
@@ -579,6 +587,8 @@ struct FLDCombatHit
     int64 BasicIntervalMs=0;
     // A knockback that stuns when a wall stops it.
     int64 KnockbackWallStunMs=0;
+    // stat_scale impact_damage: what the pushed body takes when the push is stopped (the knockback's BaseP2).
+    int64 KnockbackImpactP2=0;
     // Spec §3.7: the damage factors this hit carries from its source (a release's locked factors, a basic's taken ones); the
     // target-side and card factors join them in ApplyHit (LDTactical::DamageFactorProduct).
     TArray<FLDDamageFactor> Factors;
@@ -1586,7 +1596,8 @@ private:
     bool ChainAllows(const FLDCombatHit& Hit, const TCHAR* What) const;
     // Hit riders (LDCombatBranchDirector.cpp): the release copies its build cards' riders onto the cast ledger, every native
     // direct hit applies them.
-    bool ArmBranchRelease(const FLDCombatActiveTerms& Terms, const TSharedPtr<FLDCombatCastLedger>& CastLedger, FString& Error);
+    bool ArmBranchRelease(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
+        const TSharedPtr<FLDCombatCastLedger>& CastLedger, FString& Error);
     bool ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombatState& Source, FLDBodyCombatState& Target, int64 NowMs,
         FString& Error);
     // Shield-layer bursts of a committed hit on Target: every empowered layer this hit emptied (BrokenLayers, their EffectIds)

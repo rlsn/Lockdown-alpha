@@ -52,7 +52,7 @@ NATIVE_ENUMS = {
 RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [214, 218], [220, 221], [229, 231], [233, 234], [237, 242], [245, 245], [247, 247], [251, 252], [255, 255], [266, 266], [285, 289], [296, 296]],
                   "final_mods": [[2, 2], [5, 5], [11, 11], [15, 15], [21, 24]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
-                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [92, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 155], [159, 163], [165, 171], [174, 175], [177, 183], [185, 195], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269]]}
+                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
 CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
 # Every operation the importer accepts: the crafted deliveries' own operations, the build cards' payloads in their active
@@ -61,6 +61,8 @@ EFFECT_OPS = frozenset(("damage", "shield", "dispel_slow", "slow", "self_area", 
                        "zone_slow", "zone_damage", "breach", "burn", "zone_burn", "ground_impact", "contact_trap", "wet",
                        "electrify", "zone_wet", "chill", "rot", "bag", "pull", "momentum_gain", "momentum_steal", "dash_back",
                        "shield_burst_break", "heal",
+                       # Build card atoms: position swap, cleanse, target health share, timed damage cut, bounce, pierce.
+                       "swap", "cleanse", "hp_damage", "self_buff", "chain_bounce", "projectile_pierce",
                        # The innate D dash's move (the importer projects character.dash onto it; no row authors it).
                        "dash"))
 # Card operations (issue #287 spec §7); burn, breach and empower_basic also have an active form.
@@ -84,7 +86,9 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            # Modular skill crafting: a build card's flat release costs.
                            "craft_cost",
                            # Modular skill crafting: the generic passives that read the composed skill terms.
-                           "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad"))
+                           "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad",
+                           # Modular skill crafting: a build card's own cooldown refund on hit and its stat scaling.
+                           "hit_refund", "stat_scale"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash
 # (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
@@ -112,13 +116,15 @@ FORM_OPS = {
 BUILD_PAYLOAD_OPS = frozenset(("damage", "burn", "breach", "wet", "electrify", "chill", "rot", "slow", "stun", "knockback",
                                "pull", "momentum_gain", "momentum_steal", "dash_back", "shield", "heal", "dispel_slow",
                                "zone", "zone_damage", "zone_slow", "zone_burn", "zone_wet", "bag",
-                               "contact_trap"))
+                               "contact_trap", "dash", "self_buff", "chain_bounce", "projectile_pierce", "swap", "cleanse",
+                               "hp_damage"))
 BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_cost", "skill_lifesteal", "hit_haste_other",
                                 "setup_mark", "control_amp", "auto_recast", "skill_damage_factor", "shield_spend", "skill_growth",
-                                "recent_cast_amp", "reaction_haste", "fuel_the_fire"))
+                                "recent_cast_amp", "reaction_haste", "fuel_the_fire", "delivery_amp", "effect_amp",
+                                "takedown_reset", "hit_refund", "stat_scale"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
 # A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
-BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal"))
+BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal", "swap"))
 CARD_FORMS = ("skill", "dash", "body", "medal", "build")
 CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
 # Spec §6.3 vocabulary keys in bit order (ELDCardVocab).
@@ -684,7 +690,7 @@ def _validate_build_card(row, ops, zone_interval):
     importer's BuildShape refuses the same shapes). Returns the one interval every build card's zone pulses at."""
     identity = row["id"]
     require(not ops & BUILD_RIDER_OPS or "damage" in ops, "MissingHandler", identity,
-            "a build card's momentum, dash-back or lifesteal rides a damaging hit it carries")
+            "a build card's momentum, dash-back, lifesteal or swap rides a damaging hit it carries")
     require("pull" not in ops or "knockback" in ops, "MissingHandler", identity, "a build card's pull turns a knockback it carries")
     require(("zone" in ops) == bool(ops & ZONE_PAYLOAD_OPS), "MissingHandler", identity,
             "a build card's zone carries a payload and a zone payload its zone")
@@ -707,6 +713,16 @@ def _validate_build_card(row, ops, zone_interval):
             plain = "delay" not in effect and "free_cast" not in effect
         elif op == "bag":
             plain = "hp_ratio" not in effect
+        elif op == "dash":
+            plain = "ghost" not in effect
+        elif op == "self_buff":
+            plain = "stats" not in effect and "cut" in effect
+        elif op == "stat_scale":
+            # A scaled term the host may lack is carried by the same card.
+            plain = {"shield": "shield" in ops, "creation_hp": "bag" in ops, "impact_damage": "knockback" in ops, "knockback": "knockback" in ops,
+                     "momentum": "damage" in ops, "control": bool(ops & {"stun", "slow", "knockback"})}.get(effect["term"], True)
+        elif op == "contact_trap":
+            plain = "wire_distance" not in effect and "wire_base" not in effect and "wire_ap_ratio" not in effect
         require(plain, "ObjectShape", identity, "a build card's effect takes the plain form the composer merges")
     return zone_interval
 
@@ -778,9 +794,21 @@ def _validate_cards(data):
                 require("basic_stacks" in effect and "stacks" not in effect, "ObjectShape", identity,
                         "a card applies its stacks with each primary basic hit")
             if effect["op"] == "craft_cost":
-                terms = [key for key in ("momentum", "cooldown", "windup") if key in effect]
+                terms = [key for key in ("momentum", "cooldown", "windup", "hp", "slow") if key in effect]
                 require(terms and all(quantity(effect[key]) > 0 for key in terms), "IneffectiveEffect", identity,
-                        "a craft cost names at least one positive momentum, cooldown or windup")
+                        "a craft cost names at least one positive momentum, cooldown, windup, health or self slow")
+                require(("slow" in effect) == ("slow_duration" in effect), "ObjectShape", identity,
+                        "a craft cost's self slow names its ratio and duration")
+                require("slow" not in effect or quantity(effect["slow"]) < 1, "NumericDomain", identity,
+                        "a self slow leaves some move speed")
+            if effect["op"] == "hp_damage":
+                require(any(key in effect and quantity(effect[key]) > 0 for key in ("max_hp_ratio", "ratio"))
+                        and quantity(effect["limit"]) > 0, "IneffectiveEffect", identity,
+                        "a health share names a positive share and a positive cap against monsters")
+            if effect["op"] == "stat_scale":
+                require(quantity(effect["ratio"]) > 0, "IneffectiveEffect", identity, "a stat scaling names a positive ratio")
+            if effect["op"] == "hit_refund":
+                require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a hit refund returns part of the cooldown")
             if effect["op"] == "empower_basic":
                 require(effect.get("trigger") == "DashComplete" and "charges" in effect, "ObjectShape", identity,
                         "a card's empowered basic is armed by a completed dash and names its charges")
@@ -854,6 +882,14 @@ def build_card_deliveries(card):
             if "far" in effect:
                 acts |= set(CRAFT_MODES) - {"Self"}
             modes &= acts
+        elif op == "chain_bounce":
+            modes &= {"Unit"}
+        elif op == "projectile_pierce":
+            modes &= {"DirectionProjectile"}
+        elif op == "swap":
+            modes &= {"Unit", "DirectionProjectile"}
+        elif op == "delivery_amp" and effect["delivery"] != "any":
+            modes &= {effect["delivery"]}
     return modes
 
 

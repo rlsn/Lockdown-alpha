@@ -1574,6 +1574,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             Body.Resources.MaxHpP2,ShortMomentumP2,ShortHealthP2);
         if (Body.Resources.HpP2<=ShortHealthP2) { Reject=ELDCombatReject::HealthShort; return true; }
     }
+    // craft_cost: the health a build card binds to its release (never on a repeat or a recast), refused while the body
+    // cannot pay it with the release's other health payments and live.
+    const FLDDemoEffectDefinition* CraftBound=bInnate || bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::CraftCost);
+    const int64 CraftHealthP2=CraftBound ? LDSkillCraft::ShareP2(Body.Resources.MaxHpP2,CraftBound->RatioBp) : 0;
+    if (CraftHealthP2>0 && Body.Resources.HpP2<=CraftHealthP2+HealthCostP2+ShortHealthP2)
+    { Reject=ELDCombatReject::HealthShort; return true; }
     Gate.ReadyAtMs=bRecast ? Now : Track->ReadyAtMs;
     if (!bInnate)
     {
@@ -1717,6 +1723,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SHORTFALL_COST t=%lld src=%s active=%s momentum=%s health=%s"),Now,
             *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),*LDLog::P2(ShortHealthP2));
     }
+    if (CraftHealthP2>0)
+    {
+        Body.Resources.HpP2-=CraftHealthP2;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CRAFT_HEALTH_COST t=%lld src=%s active=%s health=%s"),Now,
+            *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(CraftHealthP2));
+    }
     // D05: the first segment opens the next ones; each later segment uses one.
     if (bInnate && Terms.SplitSegments>1)
     {
@@ -1816,7 +1828,20 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             break;
         }
         case ELDDemoEffectOp::DispelSlow:
+        case ELDDemoEffectOp::Cleanse:
             // Resolved before this loop.
+            break;
+        case ELDDemoEffectOp::CraftCost:
+            // The self slow a build card binds to its release (after this release's cleanses, so it holds).
+            if (!bInnate && !bRecast && Effect.SecondaryRatioBp>0 && Effect.SecondaryDurationMs>0)
+            {
+                FLDCombatSlow Bound;
+                Bound.EffectId=EffectId;
+                Bound.SourceEntity=Body.Victim.EntityId;
+                Bound.RatioBp=Effect.SecondaryRatioBp;
+                if (!LDMatchLifecycle::AddDurationMs(Now,Effect.SecondaryDurationMs,Bound.ExpiresAtMs,Error)) { return false; }
+                if (LDTactical::ApplySlow(Body.Slows,Bound,Now)) { ++Body.StateRevision; bTimedBonus=true; }
+            }
             break;
         case ELDDemoEffectOp::Heal:
         {
@@ -1948,6 +1973,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::Electrify:
         case ELDDemoEffectOp::Rot:
         case ELDDemoEffectOp::Chill:
+        case ELDDemoEffectOp::ChainBounce:
+        // A build card's share of the struck body's health rides the hit payload; its swap rides the release's riders.
+        case ELDDemoEffectOp::HpDamage:
+        case ELDDemoEffectOp::Swap:
             // Carried by the hit payload below.
             break;
         case ELDDemoEffectOp::Bag:
@@ -1977,7 +2006,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             return false;
         }
     }
-    if (!ArmBranchRelease(Terms,CastLedger,Error)) { return false; }
+    if (!ArmBranchRelease(Body,Source,Terms,CastLedger,Error)) { return false; }
     if (EmpowerSerial>0 && !EmpowerAfterRelease(Body,Action.EmpowerProcessor,Source,EffectId,CastLedger,Now,Error)) { return false; }
     if (bHostile)
     {
@@ -2061,6 +2090,12 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     Template.SourceAPP2=Final.APP2;
     Template.SourceBonusADP2=BonusADP2;
     Template.MaxHPRatioBp=DamageEffect ? DamageEffect->MaxHPRatioBp : 0;
+    if (const FLDDemoEffectDefinition* Share=LDCA::FindEffect(Values,ELDDemoEffectOp::HpDamage))
+    {
+        Template.TargetMaxHPRatioBp=Share->MaxHPRatioBp;
+        Template.TargetHPRatioBp=Share->RatioBp;
+        Template.TargetHPCapP2=Share->LimitP2;
+    }
     // Damage scales with the max HP above the character's own base and level growth.
     Template.SourceMaxHPP2=BonusMaxHpP2Of(Body);
     Template.SlowBp=SlowEffect ? SlowEffect->RatioBp : 0;
@@ -2085,7 +2120,11 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     FillMechanicsTemplate(Values,ReleaseFoot,Template);
     // Y08 reads the push of this exit; its wall stun rides on it.
     if (Template.KnockbackCm>0) { Template.KnockbackSource=Source; }
-    if (const FLDDemoEffectDefinition* Push=LDCA::FindEffect(Values,ELDDemoEffectOp::Knockback)) { Template.KnockbackWallStunMs=Push->ExtraDurationMs; }
+    if (const FLDDemoEffectDefinition* Push=LDCA::FindEffect(Values,ELDDemoEffectOp::Knockback))
+    {
+        Template.KnockbackWallStunMs=Push->ExtraDurationMs;
+        Template.KnockbackImpactP2=Push->BaseP2;
+    }
     if (Template.KnockbackCm>0 && Terms.PullTerms.IsSet())
     {
         // M20: toward the caster's current foot (the release foot if the caster is gone), clamped short of it. A build card's
@@ -2179,6 +2218,15 @@ bool ALDCombatDirector::ApplyCleanses(FLDBodyCombatState& Body, const FLDDemoAbi
         {
             ++Body.StateRevision;
             bSlowsChanged=true;
+        }
+        else if (Effect.GetOp()==ELDDemoEffectOp::Cleanse)
+        {
+            // A build card's cleanse: roots, disarms, silences, slows and attack slows on the caster.
+            const int32 Held=LDTactical::DispelRoots(Body.Roots)+LDTactical::DispelRoots(Body.Disarms)
+                +LDTactical::DispelRoots(Body.Silences);
+            const int32 Slowed=LDTactical::DispelSlows(Body.Slows,NowMs)+LDTactical::DispelSlows(Body.AttackSlows,NowMs);
+            if (Held+Slowed>0) { ++Body.StateRevision; }
+            bSlowsChanged=bSlowsChanged || Slowed>0;
         }
     }
     return bSlowsChanged;

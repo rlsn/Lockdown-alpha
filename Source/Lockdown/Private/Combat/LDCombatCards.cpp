@@ -261,6 +261,56 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         RangeBp+=Ref.Effect.RatioBp;
         ControlBp+=Ref.Effect.CostRatioBp;
     }
+    // stat_scale (build cards on this skill): the caster's projected stat grows one term of the release, read every time the
+    // terms compile (so the release snapshot keeps it). Flat terms add Stat x ratio; area and control add their share to K07's
+    // and K11's multipliers (at most +100% per copy).
+    if (Source.Kind==ELDCombatSourceKind::Learned)
+    {
+        TArray<FLDPassiveEffectRef> Scales;
+        if (!CollectCardEffects(Projection,ELDDemoEffectOp::StatScale,Content,Scales,Error)) { return false; }
+        for (const FLDPassiveEffectRef& Ref : Scales)
+        {
+            if (Ref.TargetKind!=ELDCardTargetKind::Skill || !Ref.Targets(Source)) { continue; }
+            const int64 StatP2=LDSkillCraft::ScaleStatP2(Projection.Final,ELDSkillScaleStat(Ref.Effect.ScaleStat));
+            const int64 AmountP2=LDSkillCraft::ShareP2(StatP2,Ref.Effect.RatioBp);
+            const auto AddTo=[&Values,AmountP2](ELDDemoEffectOp Op, bool bCreate)
+            {
+                FLDDemoEffectDefinition* Row=Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& E) { return E.GetOp()==Op; });
+                if (!Row && bCreate)
+                {
+                    Row=&Values.Effects.AddDefaulted_GetRef();
+                    Row->Opcode=static_cast<uint16>(Op);
+                }
+                if (Row && AmountP2>0 && Row->BaseP2<=MAX_int64-AmountP2) { Row->BaseP2+=AmountP2; }
+            };
+            switch (ELDSkillScaleTerm(Ref.Effect.ScaleTerm))
+            {
+            case ELDSkillScaleTerm::Damage: AddTo(ELDDemoEffectOp::Damage,false); break;
+            case ELDSkillScaleTerm::Shield: AddTo(ELDDemoEffectOp::Shield,false); break;
+            case ELDSkillScaleTerm::CreationHP: AddTo(ELDDemoEffectOp::Bag,false); break;
+            // The knockback's BaseP2 is the damage its pushed body takes when the push is stopped (WatchKnockbackImpact).
+            case ELDSkillScaleTerm::ImpactDamage: AddTo(ELDDemoEffectOp::Knockback,false); break;
+            // Momentum per native hit, a momentum_gain rider (the release's refund cap applies).
+            case ELDSkillScaleTerm::Momentum: AddTo(ELDDemoEffectOp::MomentumGain,true); break;
+            case ELDSkillScaleTerm::Area: AreaDeltaBp+=LDSkillCraft::ScaleDeltaBp(StatP2,Ref.Effect.RatioBp); break;
+            case ELDSkillScaleTerm::Control: ControlBp+=LDSkillCraft::ScaleDeltaBp(StatP2,Ref.Effect.RatioBp); break;
+            // Knockback and pull distance, x(1 + share) per copy (a pull turns the same knockback).
+            case ELDSkillScaleTerm::Knockback:
+            {
+                const int64 PushBp=10000+LDSkillCraft::ScaleDeltaBp(StatP2,Ref.Effect.RatioBp);
+                for (FLDDemoEffectDefinition& Effect : Values.Effects)
+                {
+                    if (Effect.GetOp()==ELDDemoEffectOp::Knockback && Effect.DistanceCm.Numerator>0)
+                    { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,PushBp); }
+                }
+                if (Terms.PullTerms.IsSet() && Terms.PullTerms->DistanceCm.Numerator>0)
+                { Terms.PullTerms->DistanceCm=ScaleRational(Terms.PullTerms->DistanceCm,PushBp); }
+                break;
+            }
+            default: break;
+            }
+        }
+    }
     // The generic passives (body cards) read this learned release's composed delivery and effects, never its ability id:
     // delivery_amp on the skills of its delivery, effect_amp on every learned skill, short_hp_cost on every learned
     // release's payment. Copies and cards add their deltas into one multiplier per term (every term at most doubles per copy).
@@ -276,7 +326,9 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         {
             for (const FLDPassiveEffectRef& Ref : *Refs)
             {
-                if (Ref.TargetKind==ELDCardTargetKind::Body) { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
+                // A body card shapes every learned skill, a build card only its own host.
+                if (Ref.TargetKind==ELDCardTargetKind::Body || (Ref.TargetKind==ELDCardTargetKind::Skill && Ref.Targets(Source)))
+                { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
             }
         }
         AreaDeltaBp+=Passives.AreaBp;
@@ -1597,7 +1649,9 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
         ++(bKill ? Record->CardGrowth.Kills : Record->CardGrowth.Assists);
         if (!RefreshCardGrowth(Entity,NowMs,Error)) { return false; }
     }
-    // Y02: every skill cooldown refreshed and the bar filled (a living body only).
+    // Y02: every skill cooldown refreshed and the bar filled (a living body only); a build card's takedown_reset refreshes
+    // only its host (below).
+    Resets.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.TargetKind!=ELDCardTargetKind::Body; });
     if (!Resets.IsEmpty() && Body)
     {
         for (FLDCombatTrack& Track : Record->Tracks)
@@ -1610,7 +1664,7 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
         LedgerCardTriggered(*Body,Resets[0].Key);
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAKEDOWN_RESET t=%lld holder=%s kill=%d"),NowMs,*LDLog::Id(Entity),int32(bKill));
     }
-    // K03 (a skill card's takedown_reset): its host is refreshed when its native hit reached the victim within the window.
+    // A build card's takedown_reset: its host is refreshed when its native hit reached the victim within the window.
     if (Body)
     {
         TArray<FLDPassiveEffectRef> Hosts;
@@ -2154,9 +2208,10 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     if (!CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::KnockbackImpact,Impacts,Error)
         || !CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error))
     { return false; }
-    if (Impacts.IsEmpty() && Trains.IsEmpty() && Hit.KnockbackWallStunMs<=0) { return true; }
+    if (Impacts.IsEmpty() && Trains.IsEmpty() && Hit.KnockbackWallStunMs<=0 && Hit.KnockbackImpactP2<=0) { return true; }
     FLDCombatKnockbackImpact& Impact=Body.PendingImpact.Emplace();
     Impact.WallStunMs=Hit.KnockbackWallStunMs;
+    Impact.ImpactP2=Hit.KnockbackImpactP2;
     Impact.EffectId=Hit.EffectId;
     Impact.Holder=Hit.SourceBody;
     Impact.CreditOwner=Hit.CreditOwner;
@@ -2284,6 +2339,23 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                             }
                         }
                     }
+                }
+                // stat_scale impact_damage: a wall or a body that stops the push hurts the pushed body once.
+                if (Impact.ImpactP2>0)
+                {
+                    FLDCombatHit Crash;
+                    Crash.HitId=FGuid::NewGuid();
+                    Crash.EffectId=Impact.EffectId;
+                    Crash.Target=SelfRef;
+                    Crash.SourceBody=Impact.Holder;
+                    Crash.SourceEntity=Impact.Holder.Victim.EntityId;
+                    Crash.CreditOwner=Impact.CreditOwner;
+                    Crash.Source=Impact.PushSource;
+                    Crash.HitClass=ELDCombatHitClass::Ability;
+                    Crash.BaseP2=Impact.ImpactP2;
+                    Crash.DamageType=ELDDemoDamageType::Physical;
+                    Crash.bAddedDamage=true;
+                    PendingHits.Add(MoveTemp(Crash));
                 }
                 if (!Block->bBody && Impact.WallStunMs>0)
                 {

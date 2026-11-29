@@ -795,6 +795,10 @@ struct FLDDemoPolicies
 UENUM()
 enum class ELDDemoTargetMode : uint8 { Self, Unit, DirectionProjectile, DirectionDash, GroundPoint, DirectionCone, DirectionLine };
 
+// stat_scale: the caster stat a build card scales its host by (content order) and the term it grows.
+enum class ELDSkillScaleStat : uint8 { MaxHP, Armor, MagicResist, MoveSpeed, AD, AP, CritChance, CooldownHaste, Count };
+enum class ELDSkillScaleTerm : uint8 { Damage, Shield, CreationHP, ImpactDamage, Momentum, Area, Control, Knockback, Count };
+
 // When a triggered effect fires: cooldown_refund on a landed primary basic (BasicHit), triggered_shield on an ability hit
 // (AbilityHit) or when the holder took positive damage (Damaged).
 // #198 B: DashComplete arms an empower_basic of a component when a voluntary dash (D or an active dash) completes with
@@ -985,6 +989,9 @@ struct FLDDemoEffectDefinition
     UPROPERTY() bool bAlwaysCrit = false;
     // delivery_amp: one bit per ELDDemoTargetMode its learned skills use (all bits = any delivery).
     UPROPERTY() uint8 DeliveryMask = 0;
+    // stat_scale: ELDSkillScaleStat and ELDSkillScaleTerm; the ratio is RatioBp.
+    UPROPERTY() uint8 ScaleStat = 0;
+    UPROPERTY() uint8 ScaleTerm = 0;
     // #198 F workshop field use (content.json key -> field): damage_ratio MultiplierBp (a damage multiplier of the target's
     // package), ratio RatioBp (a geometry/time multiplier or a share), cooldown_ratio SecondaryRatioBp, cost_ratio CostRatioBp,
     // angle AngleDegrees, range_cap and radius RadiusCm, distance DistanceCm, stun_duration/root_duration SecondaryDurationMs,

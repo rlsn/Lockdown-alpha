@@ -294,6 +294,11 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "crit_heal", ELDDemoEffectOp, CritHeal),
     DEMO_ID("effect_ops", "short_hp_cost", ELDDemoEffectOp, ShortHpCost),
     DEMO_ID("effect_ops", "armor_to_ad", ELDDemoEffectOp, ArmorToAd),
+    DEMO_ID("effect_ops", "swap", ELDDemoEffectOp, Swap),
+    DEMO_ID("effect_ops", "cleanse", ELDDemoEffectOp, Cleanse),
+    DEMO_ID("effect_ops", "hp_damage", ELDDemoEffectOp, HpDamage),
+    DEMO_ID("effect_ops", "hit_refund", ELDDemoEffectOp, HitRefund),
+    DEMO_ID("effect_ops", "stat_scale", ELDDemoEffectOp, StatScale),
 };
 #undef DEMO_ID
 
@@ -345,7 +350,7 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredCards[] = {{0, 199}, {214, 218}, {220, 221}, {229, 231}, {233, 234}, {237, 242}, {245, 245},
         {247, 247}, {251, 252}, {255, 255}, {266, 266}, {285, 289}, {296, 296}};
     static const FRetiredRange RetiredFinalMods[] = {{2, 2}, {5, 5}, {11, 11}, {15, 15}, {21, 24}};
-    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {92, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 155}, {159, 163}, {165, 171}, {174, 175}, {177, 183}, {185, 195}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}};
+    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
         {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("final_mods"), RetiredFinalMods}, {TEXT("statuses"), RetiredStatuses},
@@ -1445,7 +1450,9 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::BagBurst) |
     OpBit(ELDDemoEffectOp::CritHeal) |
     OpBit(ELDDemoEffectOp::ShortHpCost) |
-    OpBit(ELDDemoEffectOp::ArmorToAd);
+    OpBit(ELDDemoEffectOp::ArmorToAd) |
+    OpBit(ELDDemoEffectOp::HitRefund) |
+    OpBit(ELDDemoEffectOp::StatScale);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1456,7 +1463,8 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::HitHasteOther) | OpBit(ELDDemoEffectOp::SetupMark) | OpBit(ELDDemoEffectOp::ControlAmp)
     | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::ShieldSpend)
     | OpBit(ELDDemoEffectOp::SkillGrowth) | OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::ReactionHaste)
-    | OpBit(ELDDemoEffectOp::FuelTheFire);
+    | OpBit(ELDDemoEffectOp::FuelTheFire) | OpBit(ELDDemoEffectOp::DeliveryAmp) | OpBit(ELDDemoEffectOp::EffectAmp)
+    | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
 // medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
@@ -1507,6 +1515,9 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::DispelSlow) | OpBit(ELDDemoEffectOp::Zone) |
     OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow) | OpBit(ELDDemoEffectOp::ZoneBurn) |
     OpBit(ELDDemoEffectOp::ZoneWet) | OpBit(ELDDemoEffectOp::Bag) | OpBit(ELDDemoEffectOp::ContactTrap) |
+    OpBit(ELDDemoEffectOp::Dash) | OpBit(ELDDemoEffectOp::SelfBuff) | OpBit(ELDDemoEffectOp::ChainBounce) |
+    OpBit(ELDDemoEffectOp::ProjectilePierce) | OpBit(ELDDemoEffectOp::Swap) | OpBit(ELDDemoEffectOp::Cleanse) |
+    OpBit(ELDDemoEffectOp::HpDamage) |
     BuildModifierOps,
 };
 static_assert(UE_ARRAY_COUNT(FormOps) == int32(ELDCardForm::Count));
@@ -1597,6 +1608,20 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         break;
     }
     case ELDDemoEffectOp::DispelSlow:
+    // A build card's position swap (the first body its release strikes) and full cleanse of its caster.
+    case ELDDemoEffectOp::Swap:
+    case ELDDemoEffectOp::Cleanse:
+        break;
+    case ELDDemoEffectOp::HpDamage:
+        // A share of the struck body's max HP (MaxHPRatioBp) and current HP (RatioBp) joins the hit; LimitP2 caps it on a
+        // body that is not a contender.
+        if (!OptionalFixed(F, TEXT("max_hp_ratio"), TEXT("ratio"), TEXT("bp"), Out.MaxHPRatioBp, 1, 10000)
+            || !OptionalFixed(F, TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !F.Fixed(TEXT("limit"), TEXT("points"), TEXT("p2"), Out.LimitP2, 1)
+            || !Check.Require(Out.MaxHPRatioBp > 0 || Out.RatioBp > 0, Path, TEXT("a health share names a positive share")))
+        {
+            return false;
+        }
         break;
     case ELDDemoEffectOp::Heal:
         // A build card's heal of its caster at release: BaseP2 + APRatioBp + MaxHPRatioBp (own max HP), through HealBody.
@@ -1822,8 +1847,14 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!OptionalFixed(F, TEXT("momentum"), TEXT("momentum"), TEXT("p2"), Out.BaseP2, 1)
             || !OptionalFixed(F, TEXT("cooldown"), TEXT("ms"), TEXT("ms"), Out.AmountMs, 1)
             || !OptionalFixed(F, TEXT("windup"), TEXT("ms"), TEXT("ms"), Out.DelayMs, 1)
-            || !Check.Require(Out.BaseP2 > 0 || Out.AmountMs > 0 || Out.DelayMs > 0, Path,
-                TEXT("a craft cost names at least one positive momentum, cooldown or windup"))) { return false; }
+            // Health paid at release (RatioBp of max HP) and a self slow (SecondaryRatioBp for SecondaryDurationMs).
+            || !OptionalFixed(F, TEXT("hp"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || !OptionalFixed(F, TEXT("slow"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 9999)
+            || !OptionalFixed(F, TEXT("slow_duration"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)
+            || !Check.Require((Out.SecondaryRatioBp > 0) == (Out.SecondaryDurationMs > 0), Path,
+                TEXT("a craft cost's self slow names its ratio and duration"))
+            || !Check.Require(Out.BaseP2 > 0 || Out.AmountMs > 0 || Out.DelayMs > 0 || Out.RatioBp > 0 || Out.SecondaryRatioBp > 0, Path,
+                TEXT("a craft cost names at least one positive momentum, cooldown, windup, health or self slow"))) { return false; }
         break;
     case ELDDemoEffectOp::KnockbackImpact:
         if (!DamageTerms(F, Out, Check, Path)
@@ -1909,6 +1940,32 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::CritHeal:
     case ELDDemoEffectOp::ArmorToAd:
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::StatScale:
+    {
+        // A build card scales one term of its host by one caster stat (ELDSkillScaleStat, ELDSkillScaleTerm).
+        static const TCHAR* const StatNames[] = {TEXT("MaxHP"), TEXT("Armor"), TEXT("MagicResist"), TEXT("MoveSpeed"), TEXT("AD"),
+            TEXT("AP"), TEXT("CritChance"), TEXT("CooldownHaste")};
+        static const TCHAR* const TermNames[] = {TEXT("damage"), TEXT("shield"), TEXT("creation_hp"), TEXT("impact_damage"),
+            TEXT("momentum"), TEXT("area"), TEXT("control"), TEXT("knockback")};
+        static_assert(UE_ARRAY_COUNT(StatNames) == int32(ELDSkillScaleStat::Count) && UE_ARRAY_COUNT(TermNames) == int32(ELDSkillScaleTerm::Count));
+        FString Stat, Term;
+        if (!F.Text(TEXT("stat"), Stat) || !F.Text(TEXT("term"), Term)
+            || !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        int32 StatIndex = INDEX_NONE, TermIndex = INDEX_NONE;
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(StatNames); ++Index)
+        { if (Stat.Equals(StatNames[Index], ESearchCase::CaseSensitive)) { StatIndex = Index; } }
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(TermNames); ++Index)
+        { if (Term.Equals(TermNames[Index], ESearchCase::CaseSensitive)) { TermIndex = Index; } }
+        if (!Check.Require(StatIndex != INDEX_NONE, Path + TEXT(".stat"), TEXT("unknown scaling stat"))
+            || !Check.Require(TermIndex != INDEX_NONE, Path + TEXT(".term"), TEXT("unknown scaled term"))) { return false; }
+        Out.ScaleStat = uint8(StatIndex);
+        Out.ScaleTerm = uint8(TermIndex);
+        break;
+    }
+    case ELDDemoEffectOp::HitRefund:
+        // The share of its own remaining cooldown a build card's release returns on its first native hit.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)) { return false; }
         break;
     case ELDDemoEffectOp::DeliveryAmp:
     {
@@ -2396,11 +2453,11 @@ bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& 
 {
     const auto Has = [&Mask](ELDDemoEffectOp Op) { return (Mask & OpBit(Op)).Any(); };
     const FOpMask Riders = OpBit(ELDDemoEffectOp::MomentumGain) | OpBit(ELDDemoEffectOp::MomentumSteal)
-        | OpBit(ELDDemoEffectOp::DashBack) | OpBit(ELDDemoEffectOp::SkillLifesteal);
+        | OpBit(ELDDemoEffectOp::DashBack) | OpBit(ELDDemoEffectOp::SkillLifesteal) | OpBit(ELDDemoEffectOp::Swap);
     const FOpMask ZonePayloads = OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow)
         | OpBit(ELDDemoEffectOp::ZoneBurn) | OpBit(ELDDemoEffectOp::ZoneWet);
     if (!Check.Require(!(Mask & Riders).Any() || Has(ELDDemoEffectOp::Damage), Path,
-            TEXT("a build card's momentum, dash-back or lifesteal rides a damaging hit it carries"))
+            TEXT("a build card's momentum, dash-back, lifesteal or swap rides a damaging hit it carries"))
         || !Check.Require(!Has(ELDDemoEffectOp::Pull) || Has(ELDDemoEffectOp::Knockback), Path,
             TEXT("a build card's pull turns a knockback it carries"))
         || !Check.Require(Has(ELDDemoEffectOp::Zone) == (Mask & ZonePayloads).Any(), Path,
@@ -2435,6 +2492,26 @@ bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& 
             break;
         case ELDDemoEffectOp::ContactTrap:
             bPlain = Effect.ExtraDistanceCm.Numerator == 0;
+            break;
+        case ELDDemoEffectOp::Dash:
+            bPlain = Effect.ExtraDurationMs == 0;
+            break;
+        case ELDDemoEffectOp::SelfBuff:
+            bPlain = Effect.Stats.IsEmpty() && Effect.RatioBp > 0;
+            break;
+        case ELDDemoEffectOp::StatScale:
+            // A scaled term the host may lack is carried by the same card: its shield, bag, knockback, damage or control.
+            switch (ELDSkillScaleTerm(Effect.ScaleTerm))
+            {
+            case ELDSkillScaleTerm::Shield: bPlain = Has(ELDDemoEffectOp::Shield); break;
+            case ELDSkillScaleTerm::CreationHP: bPlain = Has(ELDDemoEffectOp::Bag); break;
+            case ELDSkillScaleTerm::ImpactDamage: case ELDSkillScaleTerm::Knockback: bPlain = Has(ELDDemoEffectOp::Knockback); break;
+            case ELDSkillScaleTerm::Momentum: bPlain = Has(ELDDemoEffectOp::Damage); break;
+            case ELDSkillScaleTerm::Control:
+                bPlain = Has(ELDDemoEffectOp::Stun) || Has(ELDDemoEffectOp::Slow) || Has(ELDDemoEffectOp::Knockback);
+                break;
+            default: break;
+            }
             break;
         default:
             break;

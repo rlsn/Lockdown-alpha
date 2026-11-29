@@ -59,20 +59,20 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
     Wet=30, Electrified=31, Braced=32, CampEnraged=34, CampGuarding=35, Chilled=36, Rotten=37 };
 // Effect operations of the crafted deliveries and the build cards' payloads, the cards (196..232; issue #287 spec §7), the
 // P4 element/ground-state operations (233..242), the #292 P5 card operations (243..255) and the #345 card operations
-// (263..278), the build card cost (279), the build card heal (280) and the generic passives (281..286).
+// (263..278), the build card cost (279), the build card heal (280), the generic passives (281..286) and the build card atoms (92, 153, 177, 287..291).
 // Dash (8) is the innate D dash's move. Retired operation identities must never be reused (native_ids.json retired_ranges): 3..6, 9..11, 13, 15..20, 23, 25..30,
-// 32..36, 38..39, 41..49, 51, 53, 55..69, 72..76, 78, 80, 82..89, 92..93, 95..96, 100, 102, 104, 120..129, 131..137,
-// 139..145, 147..155, 159..163, 165..171, 174..175, 177..183, 185..195, 235..237, 252, 254, 256..262, 269.
+// 32..36, 38..39, 41..49, 51, 53, 55..69, 72..76, 78, 80, 82..89, 93, 95..96, 100, 102, 104, 120..129, 131..137,
+// 139..145, 147..152, 154..155, 159..163, 165..171, 174..175, 178..183, 185..195, 235..237, 252, 254, 256..262, 269.
 enum class ELDDemoEffectOp : uint16
 {
     Damage=1, Shield=2, Lifesteal=7, Dash=8, Slow=12, SelfArea=14,
     Stun=21, EmpowerBasic=22, Thorns=24, TriggeredShield=31, DispelSlow=37, Knockback=40, Zone=50, ZoneSlow=52,
     ZoneDamage=54, Breach=70, Burn=71, ZoneBurn=77, GroundImpact=79,
-    ContactTrap=81, Wet=90, Electrify=91, ZoneWet=94,
-    BasicElement=101, IdleReadyAmp=103, CooldownCost=130, KnockbackImpact=138, SkillLifesteal=146,
+    ContactTrap=81, Wet=90, Electrify=91, ChainBounce=92, ZoneWet=94,
+    BasicElement=101, IdleReadyAmp=103, CooldownCost=130, KnockbackImpact=138, SkillLifesteal=146, ProjectilePierce=153,
     HitHasteOther=156, SetupMark=157, ReactionHaste=158,
     Pull=164, MomentumGain=172, MomentumSteal=173,
-    DashBack=176,
+    DashBack=176, SelfBuff=177,
     ShieldBurstBreak=184,
     ComboMomentum=196, BasicCooldownCut=197, ComboSkillHit=198, ComboKnockback=199, ComboDouble=200,
     OvercapExtraHit=201, BasicApRider=202, FocusAttackSpeed=203, SkillHitMomentum=204, AutoRecast=205,
@@ -89,5 +89,6 @@ enum class ELDDemoEffectOp : uint16
     RunawayTrain=268, SkateBlade=270, TonnageCrush=271, HulkingPresence=272,
     IronHedgehog=273, ReactivePlating=274, Desperado=275, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
     CraftCost=279, Heal=280,
-    DeliveryAmp=281, EffectAmp=282, BagBurst=283, CritHeal=284, ShortHpCost=285, ArmorToAd=286
+    DeliveryAmp=281, EffectAmp=282, BagBurst=283, CritHeal=284, ShortHpCost=285, ArmorToAd=286,
+    Swap=287, Cleanse=288, HpDamage=289, HitRefund=290, StatScale=291
 };

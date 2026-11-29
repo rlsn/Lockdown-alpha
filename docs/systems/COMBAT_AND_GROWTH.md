@@ -61,11 +61,12 @@
 - **卡面**：投掷 `ground`（`GroundPoint` + `ground_impact`）、方向 `directional`（`DirectionProjectile`，有飞行时间）、锁定 `targeted`（`Unit`）、自身 `self`（`Self` + `self_area`）。卡面自带一份自适应伤害，不装牌也能放。
 - **槽位即技能**：每个 Q/W/E 槽对每种卡面各有一行 `craft_<q|w|e>_<卡面>`（原生编号 137–148），只能放进自己的槽（`LDProgression::CraftedSlot`），所以同一卡面可同时在几个槽里，各是独立技能，已学技能 id 在构筑内仍唯一。读某槽的卡面：`Build.ActiveInSlot(Slot)` 那一行的 `Target.Mode`。
 - **放置与更换**（`SetDelivery`，`LDProgression::ApplySetDelivery`）：可用槽数由 `progression.slot_levels` 决定（`UnlockedSlots`：Q 起手，W 在 2 级，E 在 5 级）。槽一解锁就放入该槽默认卡面（Q 锁定、W 投掷、E 方向，`DefaultDelivery`，`LDProgression::OpenSlots`），所以三个槽永远有技能可放；`SetDelivery` 只换卡面：能装在新卡面上的牌跟过去，其余退回牌库（劲耗超过 `MOMENTUM.Max` 时从最后跟过去的构筑牌退起）。
-- **构筑牌的三部分**：载荷操作按主动技能的字段形状书写，由 `LDSkillCraft::AddCopy` 并入释放条款（`LDSkillCraft::IsPayloadOp`）；工坊修饰（`reshape`、`cooldown_cost`、`hp_cost`、`skill_lifesteal`）走原有技能牌处理器；`craft_cost` 是这张牌绑定的代价（劲、冷却、前摇的固定增量），不随等级成长。载荷分三类：
-  - 命中附带：`damage`、`burn`、`breach`、`wet`、`electrify`、`chill`、`rot`、`slow`、`stun`、`knockback`、`pull`、`momentum_gain`、`momentum_steal`、`dash_back`（后三项与 `skill_lifesteal` 跟随本次释放的原生直接命中，牌上必须自带 `damage`）；
-  - 自身：`shield`、`heal`（释放时经 `HealBody` 治疗自己：基础 + 法强系数 + 自身生命上限比例）、`dispel_slow`，在释放时落到施法者身上，不需要命中；
+- **构筑牌的三部分**：载荷操作按主动技能的字段形状书写，由 `LDSkillCraft::AddCopy` 并入释放条款（`LDSkillCraft::IsPayloadOp`）；工坊修饰（`reshape`、`cooldown_cost`、`hp_cost`、`skill_lifesteal`、只作用于宿主的 `delivery_amp`/`effect_amp`、宿主参与击杀后刷新它的 `takedown_reset`、本次释放首个原生命中返还该技能剩余冷却一定比例的 `hit_refund`，每次释放一次、合计至多 95%）走原有技能牌处理器；`craft_cost` 是这张牌绑定的代价（劲、冷却、前摇的固定增量，释放时付的生命上限比例 `hp`，释放后给自己的减速 `slow` + `slow_duration`），不随等级成长；绑定生命与本次其他生命代价合计付完会死则拒绝（`HealthShort`），重放与再放不付。劲耗削减用 `cooldown_cost` 的 `cost_ratio` 小于 1。属性缩放 `stat_scale`（`stat` 为施法者投影后的生命上限、护甲、魔抗、移速、攻击、法强、暴击率或冷却急速，移速 1 cm/s、暴击 1% 各算 1 点；`term` 为一项技能条款；`ratio`）：`damage`、`shield`、`creation_hp`（书包生命）、`impact_damage`（这次击退被墙或身体挡住时被推者受的物理伤害，每次推一次）、`momentum`（每个原生命中得劲，受单次回劲上限）加属性 × 比例；`area`、`control`、`knockback` 按属性点数 × 比例增加面积、控制时长或击退与拉近距离，每份至多 +100%，与 K07、K11 的增量相加。各份相加，每次编译技能条款时读取（释放快照随之固定）；宿主可能没有的条款（护盾、书包、击退、伤害、控制）必须由同一张牌自带。一次命中只有一份伤害包：同时带攻击与法强系数的包按两份中较大者定类型。载荷分四类：
+  - 命中附带：`damage`、`hp_damage`（目标生命上限与当前生命的比例，对非参赛者至多 `limit`）、`burn`、`breach`、`wet`、`electrify`、`chill`、`rot`、`slow`、`stun`、`knockback`、`pull`、`momentum_gain`、`momentum_steal`、`dash_back`、`swap`（后四项与 `skill_lifesteal` 跟随本次释放的原生直接命中，牌上必须自带 `damage`；`swap` 让施法者与本次释放第一个命中的身体互换落脚点，每次释放一次）；
+  - 传播：`chain_bounce`（锁定命中后弹向附近目标）、`projectile_pierce`（弹道多穿过几个身体）；
+  - 自身：`shield`、`heal`（释放时经 `HealBody` 治疗自己：基础 + 法强系数 + 自身生命上限比例）、`dispel_slow`、`cleanse`（解除自身定身、缴械、沉默、减速与攻速减速）、`self_buff`（限时自身减伤 `cut`）、`dash`（朝瞄准方向冲刺），在释放时落到施法者身上，不需要命中；
   - 造物：区域 `zone`（必须带 `zone_damage`、`zone_slow`、`zone_burn`、`zone_wet` 之一），障碍 `bag`，陷阱 `contact_trap`。
-- **构筑牌的书写约束**（`DemoContent._validate_build_card` 与原生 `BuildShape` 一致）：拉近必须带 `knockback`（拉近把击退改成拉）；区域与区域载荷同时出现；区域从生效起每跳一次直到结束（无延迟、跳数 × 间隔 = 时长），`zone_burn` 与区域同间隔，全部构筑牌的区域共用一个间隔；不用中心劲（`momentum_gain.center`）、延迟夺劲、书包生命比例、陷阱连线和拉近伤害。控制只有减速和眩晕，构筑牌不带定身、沉默、缴械、嘲讽，也不带 `ground_state` 与 `dispel_root`。
+- **构筑牌的书写约束**（`DemoContent._validate_build_card` 与原生 `BuildShape` 一致）：拉近必须带 `knockback`（拉近把击退改成拉）；`self_buff` 只写减伤、不带属性，`dash` 不带残影；区域与区域载荷同时出现；区域从生效起每跳一次直到结束（无延迟、跳数 × 间隔 = 时长），`zone_burn` 与区域同间隔，全部构筑牌的区域共用一个间隔；不用中心劲（`momentum_gain.center`）、延迟夺劲、书包生命比例、陷阱连线和拉近伤害。控制只有减速和眩晕，构筑牌不带定身、沉默、缴械、嘲讽，也不带 `ground_state` 与 `dispel_root`。
 - **合并规则**（同一操作只保留一份，结果与获得、安装顺序无关；同名牌多份各算一次，收益和代价都叠）：
   - 伤害与区域伤害：基础值与各系数相加；类型不同的两份合成魔法（带自适应系数时仍按施法者额外攻击与法强判定）；
   - 灼烧、破防、区域灼烧层数相加；减速取最大比例、时长相加；眩晕时长相加（落到目标时仍受硬控递减）；击退距离相加、位移时长取最长；
@@ -74,7 +75,8 @@
   - 护盾、治疗：基础与系数相加，护盾取最长时长；获得劲、夺劲数额相加（夺劲取最大归己比例）；
   - 区域：取最大半径，时长与跳数相加（多份首尾相接）；区域减速取最大比例、最长时长、最短间隔；
   - 书包：生命、每级生命与持续相加，体型、爆炸半径、墙宽与同时存在数取最大；陷阱：持续相加，半径、触发半径、引信与同时存在数取最大；
-  - 劲耗、冷却、前摇的 `craft_cost` 相加。
+  - 冲刺距离相加、时长取最长；自身减伤取最强、时长相加；目标生命比例与怪物上限相加；弹跳次数相加，取最大半径与比例、最短间隔；穿透数相加、取最大比例；互换与净化各只一次；
+  - 劲耗、冷却、前摇的 `craft_cost` 相加；绑定生命比例相加（合计不到生命上限），自身减速取最强、时长相加。
 - **元素顺序**：一次命中的元素先挂灼烧层，再按湿、麻、冻、馊的固定顺序结算（`ApplyElements`，命中载荷按位记录元素），与装牌顺序无关。
 - **结算顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` 加算 → `cooldown_cost`、`reshape` 等乘算修饰 → 释放时再算冷却急速与技术下限。
 - **伤害类型**：一次命中只有一份伤害包。卡面带自适应系数时，类型始终按施法者的额外攻击与法强判定；构筑牌的物理/魔法只决定它加的是攻击系数还是法强系数。
@@ -87,8 +89,12 @@
   | 护盾、治疗、解除减速 | ✓ | ✓ | ✓ | ✓ | 释放时落到施法者身上（`ReleaseAbility`） |
   | 区域及其载荷 | ✓ | — | — | ✓ | `ReleaseMechanics`：投掷放在落地点（与落点冲击同时存在），自身放在施法者释放脚点；不伤施法者 |
   | 书包、陷阱 | ✓ | — | — | — | `StartSkillDelivery` 在落点放置；装上后取代该技能的落点冲击，本次命中载荷由书包爆炸或陷阱触发时结算；两者同装时都放 |
+  | 弹跳 `chain_bounce` | — | — | ✓ | — | 从锁定命中的单位开始（`StartChain`） |
+  | 穿透 `projectile_pierce` | — | ✓ | — | — | 弹道的穿透计数（`Terms.ProjectilePierce`） |
+  | 互换 `swap` | — | ✓ | ✓ | — | 只有单位与弹道有"第一个命中的身体"（`ApplyBranchRiders`） |
+  | 冲刺、净化、减伤、目标生命比例 | ✓ | ✓ | ✓ | ✓ | 冲刺与自身效果在释放时落到施法者；投掷的区域仍留在落点 |
 
-  自身范围与区域都按 `CollectAreaTargets` 排除施法者本人。卡面不能投送其中任一载荷的牌整张拒绝，不会只装上一部分。
+  自身范围与区域都按 `CollectAreaTargets` 排除施法者本人。卡面不能投送其中任一载荷的牌整张拒绝，不会只装上一部分。构筑牌上的 `delivery_amp` 只作用于宿主，只能装在它写明的投送（或 `any`）上。
 - **安装**（`LDProgression::CardTargetReason`、`ApplyInstallCard`）：构筑牌只能装在白板技能上，且该卡面必须能投送它的全部载荷（`LDSkillCraft::Fits`）；装上后技能放不出的拒绝：可释放性由 `LDSkillCraft::Castable` 按 `CompileCardActive` 的劲耗计算（卡面劲耗 + 各构筑牌 `craft_cost` 劲，再乘该技能上 `cooldown_cost` 的劲耗倍率），不超过 `MOMENTUM.Max` 才能装；装了 `hp_cost` 的技能改付生命，付出的生命低于生命上限即可。`craft_cost` 各项必须为正，两个导入器都拒绝零或负值。两种情况都回 `InvalidTarget`，不会出现装上却不生效的牌。没有可装宿主的构筑牌不进牌候选（`HasValidSkillHost`）。构筑牌与其他已装牌共用同一份工坊容量。
 - **通用被动**（身体牌，占同一份工坊容量；`LDCombatSourceRules::CompileCardActive` 读本次释放合成后的投送与效果，不认能力 id，只作用于学会的 Q/W/E）：
   - `delivery_amp`（`delivery` 为一种白板投送或 `any`）：该投送技能的范围（并入 K07 的面积增量）、施放距离（单位、弹道、投掷；在 K10 之后相乘）、弹道飞行速度、造物寿命（区域、书包、陷阱）；

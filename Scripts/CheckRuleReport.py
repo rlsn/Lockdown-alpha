@@ -219,6 +219,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.SkillCraft.Passives",
         "Lockdown.Rules.SkillCraft.Shortfall",
         "Lockdown.Rules.SkillCraft.RefundBound",
+        "Lockdown.Rules.SkillCraft.Atoms",
         "Lockdown.Rules.SkillCraft.InvariantFit",
         "Lockdown.Rules.SkillCraft.InvariantOrder",
         "Lockdown.Rules.SkillCraft.InvariantCopies",
