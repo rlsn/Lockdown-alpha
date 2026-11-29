@@ -1717,7 +1717,7 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
     }
     // Modular skill crafting: with crafted deliveries in the catalog the Q/W/E skills are crafted. An active offer is skipped
     // (its stat point; the server puts the default delivery into the lowest empty unlocked slot), every other empty unlocked
-    // slot takes its best delivery, and once per rest window one slot may change to a delivery that carries clearly more of
+    // slot takes its best delivery, and once per rest window or field segment one slot may change to a delivery that carries clearly more of
     // the owned build cards (SelectDelivery). An empty slot is filled once an opportunity was consumed and none is pending (a
     // skip already places the default delivery). DEV build evaluation (bChooseOffer false) keeps its planned fixed actives.
     const bool bCrafted = bChooseOffer && LDOpponentPolicy::HasCraftedDeliveries(Catalog);
@@ -1738,7 +1738,11 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
     }
     if (bCrafted && LDProgression::CommandGate(ELDBuildCommandKind::SetDelivery, Context) == ELDGrowthReason::None)
     {
-        const uint8 RestMark = LDProgression::IsRestWindow(Context) ? uint8(Frame.Public.Timeline.RestIndex + 1) : 0;
+        // One change per window: each rest (1 + RestIndex) and each field segment (10 + FieldSegment).
+        const FLDTimelineView& Timeline = Frame.Public.Timeline;
+        const uint8 RestMark = LDProgression::IsRestWindow(Context) ? uint8(Timeline.RestIndex + 1)
+            : (Timeline.Stage == ELDMatchStage::Field || Timeline.Stage == ELDMatchStage::FinalField) && Self.Phase == ELDLifePhase::Alive
+                ? uint8(10 + Timeline.FieldSegment) : 0;
         const bool bSwap = RestMark != 0 && State.DeliverySwapRest != RestMark;
         const bool bFill = !Self.Offer.IsSet() && Self.OffersConsumed > 0;
         uint8 Slot = 0;
@@ -2982,7 +2986,12 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
             if (!LDSkillCraft::IsPayloadOp(Effect.GetOp())) { continue; }
             const FLDDemoEffectDefinition* Had = Before.Values.Effects.FindByPredicate([&Effect](const FLDDemoEffectDefinition& Row)
                 { return Row.GetOp() == Effect.GetOp(); });
-            if (!Had) { ++Added; }
+            // A whole mechanic (an area, a bag, a trap, a shield, a heal) counts as two riders: a card that brings one alone
+            // would otherwise always lose to a card with two small riders.
+            const ELDDemoEffectOp Op = Effect.GetOp();
+            const bool bMechanic = Op == ELDDemoEffectOp::Zone || Op == ELDDemoEffectOp::Bag || Op == ELDDemoEffectOp::ContactTrap
+                || Op == ELDDemoEffectOp::Shield || Op == ELDDemoEffectOp::Heal;
+            if (!Had) { Added += bMechanic ? 2 : 1; }
             else { bStronger |= Strengthens(*Had, Effect); }
         }
         const double CostShare = double(After.Values.MomentumCostP2 - Before.Values.MomentumCostP2) / double(MaxP2)
@@ -2997,6 +3006,48 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         }
     }
     return bFound;
+}
+
+double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card)
+{
+    const FLDDemoContentDefinitions& Content = Catalog.Get();
+    const FLDDemoCardDefinition* Definition = Content.Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Row) { return Row.Id == Card; });
+    if (!Definition || Definition->Form != ELDCardForm::Build) { return -1.; }
+    static const ELDDemoTargetMode Modes[] = {ELDDemoTargetMode::Unit, ELDDemoTargetMode::GroundPoint,
+        ELDDemoTargetMode::DirectionProjectile, ELDDemoTargetMode::Self};
+    double Best = -1.;
+    for (int32 Index = 0; Index < Self.Actives.Num(); ++Index)
+    {
+        const FLDOpponentActive& Active = Self.Actives[Index];
+        const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Active](const FLDDemoAbilityDefinition& Each)
+            { return Each.Id == Active.DefinitionId; });
+        if (!Row || !Row->bCrafted || Active.Slot > 2) { continue; }
+        for (const ELDDemoTargetMode Mode : Modes)
+        {
+            const FName Other = LDProgression::CraftedRow(Content, Active.Slot, Mode);
+            if (Mode == Row->Target.Mode || Other.IsNone() || !LDSkillCraft::Fits(Mode, *Definition)) { continue; }
+            // The build after the change: the slot holds the other row, its cards that delivery carries move with it, the
+            // rest go back to the library (ApplySetDelivery).
+            FLDOpponentSelf Swapped = Self;
+            Swapped.Actives[Index].DefinitionId = Other.ToString();
+            for (FLDOpponentCard& Owned : Swapped.Cards)
+            {
+                if (Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Active.DefinitionId) { continue; }
+                const FLDDemoCardDefinition* Held = Content.Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Each)
+                    { return Each.Id == Owned.DefinitionId; });
+                if (Held && Held->Form == ELDCardForm::Build && LDSkillCraft::Fits(Mode, *Held)) { Owned.TargetActive = Other.ToString(); }
+                else
+                {
+                    Owned.TargetKind = ELDCardTargetKind::None;
+                    Owned.TargetActive.Reset();
+                }
+            }
+            FLDCardTarget Host;
+            double Gain = 0;
+            if (BuildCardGain(Swapped, Catalog, Card, Host, Gain) && Host.Active == Other) { Best = FMath::Max(Best, FMath::Max(Gain, 0.)); }
+        }
+    }
+    return Best;
 }
 
 bool HasCraftedDeliveries(const FLDDemoContentSnapshot& Catalog)
@@ -3021,7 +3072,13 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
             // A card on this slot moves with a delivery that carries it and goes back to the library otherwise.
             Score += bFits ? 2. : -2.;
         }
-        else if (!Owned.IsInstalled() && bFits) { Score += 1.; }
+        else if (!Owned.IsInstalled() && bFits)
+        {
+            // A stored card no learned skill can take now (BuildCardGain finds no host) is stuck: Mode would free it.
+            FLDCardTarget Host;
+            double Gain = 0;
+            Score += BuildCardGain(Self, Catalog, Owned.DefinitionId, Host, Gain) ? 1. : 2.;
+        }
     }
     // The slot's default delivery breaks ties; a delivery another slot already holds counts a little less (a varied kit).
     const FName Default = LDProgression::DefaultDelivery(Content, Slot);
@@ -3033,7 +3090,7 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
         if (Other.Slot == Slot) { continue; }
         const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Other](const FLDDemoAbilityDefinition& Each)
             { return Each.Id == Other.DefinitionId; });
-        if (Row && Row->bCrafted && Row->Target.Mode == Mode) { Score -= .75; }
+        if (Row && Row->bCrafted && Row->Target.Mode == Mode) { Score -= .25; }
     }
     return Score;
 }
@@ -3125,7 +3182,10 @@ bool SelectCard(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catal
         if (Card->Form == ELDCardForm::Build)
         {
             const TOptional<TPair<FLDCardTarget, double>> Place = BuildCardPlace(Self, Catalog, Option);
-            Score = Place.IsSet() ? FMath::Max(0., Place->Value) + Jitter : -.5 + Jitter / 10.;
+            // Without a host now, a card a delivery change would host (SwapHostGain) is worth half of what it adds there:
+            // stored, it makes the next change window move that slot (SelectDelivery).
+            const double Swap = Place.IsSet() ? -1. : LDOpponentPolicy::SwapHostGain(Self, Catalog, Option);
+            Score = Place.IsSet() ? FMath::Max(0., Place->Value) + Jitter : Swap >= 0. ? .5 * Swap + Jitter : -.5 + Jitter / 10.;
         }
         if (Preset && LDBreakoutPresets::HasCard(*Preset, FName(*Option))) { Score += double(AI.BreakoutCardScore); }
         if (Score > Best)
@@ -3147,7 +3207,8 @@ bool WantsCardSkip(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Option](const FLDDemoCardDefinition& Row) { return Row.Id == Option; });
         if (!Card || (Card->VocabMask & Vocab) != 0) { return false; }
         // A build card that adds to a learned crafted skill is worth taking.
-        if (Card->Form == ELDCardForm::Build && BuildCardPlace(Self, Catalog, Option).IsSet()) { return false; }
+        if (Card->Form == ELDCardForm::Build
+            && (BuildCardPlace(Self, Catalog, Option).IsSet() || LDOpponentPolicy::SwapHostGain(Self, Catalog, Option) >= 0.)) { return false; }
     }
     // A deterministic draw of the offer, so a retry decides the same.
     const uint32 Hash = HashCombine(GetTypeHash(Self.CardOffer->OfferId), 0x534b4950u);

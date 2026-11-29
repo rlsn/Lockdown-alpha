@@ -522,8 +522,8 @@ struct FLDOpponentPolicyState
     // Spec §13 breakout goal: the breakout preset (LDBreakoutPresets) this AI chases this match, None for none; drawn once.
     FName BreakoutGoal;
     bool bBreakoutDrawn = false;
-    // Modular skill crafting: the rest window (Timeline.RestIndex + 1) in which a held delivery was last changed; one change
-    // per rest window.
+    // Modular skill crafting: the window in which a held delivery was last changed (a rest: 1 + RestIndex; a field segment
+    // alive: 10 + FieldSegment); one change per window.
     uint8 DeliverySwapRest = 0;
 };
 
@@ -590,7 +590,7 @@ namespace LDOpponentPolicy
     // What one more copy of build card Card adds to the best learned crafted skill it may go on: the hosts are those
     // LDProgression::CardTargetReason accepts (crafted, LDSkillCraft::Fits) whose composed momentum cost with the card stays
     // within MOMENTUM.Max (ApplyInstallCard's rule). OutScore is AI.CardVocabScore x (the payload operations the card
-    // brings that the host lacks, plus one when it strengthens one the host already has) less AI.CardVocabScore x its bound
+    // brings that the host lacks, an area, bag, trap, shield or heal counting two, plus one when it strengthens one the host already has) less AI.CardVocabScore x its bound
     // cost's share (added momentum over MOMENTUM.Max, added cooldown and windup over the host's composed cooldown); the
     // highest score wins, Q/W/E order on ties. IgnoreSerial (an installed copy) is taken off the own build first, so an
     // installed build card scores like a stored one. False for a card that is no build card or has no such host.
@@ -600,8 +600,12 @@ namespace LDOpponentPolicy
     // AI skips active offers, sells blueprints and builds its skills from deliveries and build cards.
     LOCKDOWN_API bool HasCraftedDeliveries(const FLDDemoContentSnapshot& Catalog);
     // How well delivery Mode suits Slot for the own build cards: +2 per build card on the slot's skill that Mode carries, -2
-    // per one it would send back to the library, +1 per stored build card it carries, +0.5 for the slot's default delivery and
-    // -0.75 per other slot already holding a crafted skill of Mode.
+    // per one it would send back to the library, +1 per stored build card it carries that another learned skill could take now
+    // and +2 per one no learned skill can take (BuildCardGain finds no host), +0.5 for the slot's default delivery and -0.25
+    // per other slot already holding a crafted skill of Mode.
+    // What build card Card would add (BuildCardGain, at least 0) on the best crafted slot after changing that slot to another
+    // delivery that carries it (its cards that delivery cannot carry back in the library); -1 when no change would host it.
+    LOCKDOWN_API double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card);
     LOCKDOWN_API double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, uint8 Slot,
         ELDDemoTargetMode Mode);
     // The SetDelivery to send: with bAllowFill the lowest empty unlocked slot (LDProgression::UnlockedSlots) and its best

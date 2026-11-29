@@ -4055,9 +4055,50 @@ bool FLDDemoOpponentCraftedDeliveriesTest::RunTest(const FString& Parameters)
         LDOpponentPolicy::SelectDelivery(Holder, C, true, true, Slot, Better) && Slot == 0 && FName(*Better) != DefaultQ
         && LDSkillCraft::Fits(ModeOf(Better), *Picky));
     bGood &= TestFalse(TEXT("No change without a swap allowance"), LDOpponentPolicy::SelectDelivery(Holder, C, true, false, Slot, Row));
+    // One stored copy no learned skill can take is stuck: it is reason enough. One that another skill hosts is not.
     FLDOpponentSelf One = Holder;
     One.Cards = {Stored(1, Picky->Id)};
-    bGood &= TestFalse(TEXT("One stored copy is no clear gain"), LDOpponentPolicy::SelectDelivery(One, C, true, true, Slot, Row));
+    bGood &= TestTrue(TEXT("One stuck copy changes the delivery"), LDOpponentPolicy::SelectDelivery(One, C, true, true, Slot, Row)
+        && Slot == 0 && LDSkillCraft::Fits(ModeOf(Row), *Picky));
+    const FName OtherHost = LDProgression::CraftedRow(Content, 1, ModeOf(Better));
+    if (!OtherHost.IsNone())
+    {
+        FLDOpponentSelf Hosted = One;
+        Hosted.Actives.Add(Active(*OtherHost.ToString(), 1));
+        bGood &= TestFalse(TEXT("One copy another skill can take is no clear gain"),
+            LDOpponentPolicy::SelectDelivery(Hosted, C, false, true, Slot, Row));
+    }
+    // A library of ground-only cards (none of the other deliveries carries them) moves a non-ground slot to ground.
+    TArray<const FLDDemoCardDefinition*> GroundOnly;
+    for (const FLDDemoCardDefinition& Card : Content.Cards)
+    {
+        if (Card.Form == ELDCardForm::Build && LDSkillCraft::Fits(ELDDemoTargetMode::GroundPoint, Card)
+            && !LDSkillCraft::Fits(ELDDemoTargetMode::Unit, Card) && !LDSkillCraft::Fits(ELDDemoTargetMode::DirectionProjectile, Card)
+            && !LDSkillCraft::Fits(ELDDemoTargetMode::Self, Card))
+        { GroundOnly.Add(&Card); }
+    }
+    const FName TargetedQ = LDProgression::CraftedRow(Content, 0, ELDDemoTargetMode::Unit);
+    const FName DirectionalE = LDProgression::CraftedRow(Content, 2, ELDDemoTargetMode::DirectionProjectile);
+    if (GroundOnly.Num() >= 2 && !TargetedQ.IsNone() && !DirectionalE.IsNone())
+    {
+        FLDOpponentSelf Library;
+        Library.Level = 5;
+        Library.CardCapacity = 6;
+        Library.Actives = {Active(*TargetedQ.ToString(), 0), Active(*DirectionalE.ToString(), 2)};
+        Library.Cards = {Stored(1, GroundOnly[0]->Id), Stored(2, GroundOnly[1]->Id)};
+        bGood &= TestTrue(TEXT("Ground-only cards in the library move a non-ground slot to ground"),
+            LDOpponentPolicy::SelectDelivery(Library, C, false, true, Slot, Row) && (Slot == 0 || Slot == 2)
+            && ModeOf(Row) == ELDDemoTargetMode::GroundPoint);
+        bGood &= TestTrue(TEXT("A ground-only card without a host is still worth picking: a change would host it"),
+            LDOpponentPolicy::SwapHostGain(Library, C, GroundOnly[0]->Id) >= 0.);
+        FLDOpponentSelf Moved = Library;
+        // The change made and both cards installed on the ground slot.
+        Moved.Actives[Slot == 0 ? 0 : 1].DefinitionId = Row;
+        Moved.Cards = {InstalledOn(1, GroundOnly[0]->Id, Row), InstalledOn(2, GroundOnly[1]->Id, Row)};
+        bGood &= TestFalse(TEXT("and once one slot is ground, nothing changes back"), LDOpponentPolicy::SelectDelivery(Moved, C, false, true, Slot, Row)
+            && ModeOf(Row) != ELDDemoTargetMode::GroundPoint);
+    }
+    else { AddWarning(TEXT("The catalog has fewer than two ground-only build cards; the library case is skipped.")); }
     // Cards already on the held skill that the better delivery cannot carry keep it.
     if (const FLDDemoCardDefinition* Held = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Card)
         { return Card.Form == ELDCardForm::Build && LDSkillCraft::Fits(DefaultRow->Target.Mode, Card) && !LDSkillCraft::Fits(ModeOf(Better), Card); }))
