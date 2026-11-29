@@ -3271,26 +3271,25 @@ bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot&
     const FLDShopView& Shop = Self.Shop;
     uint8 Affordable = 0;
     if (!Shop.bStocked || SelectShopBuy(Self, Catalog, Goal, Affordable)) { return false; }
-    // The wanted item's price in SelectShopBuy's order; a card only when it shares a key with the build or is the goal's.
+    // The wanted items' prices in SelectShopBuy's order; a card only when it shares a key with the build or is the goal's.
     const FLDDemoContentDefinitions& Content = Catalog.Get();
     const uint32 Vocab = OpponentVocab(Self, Content);
     const FLDBreakoutPreset* Preset = Goal.IsNone() ? nullptr : LDBreakoutPresets::Find(Goal);
-    int64 Price = 0;
-    if (Shop.SkillPointsBought < Shop.SkillPointsMax && Shop.SkillPointPrice > 0) { Price = Shop.SkillPointPrice; }
-    else if (Shop.MedalsBought < Shop.MedalsMax && Shop.MedalPrice > 0) { Price = Shop.MedalPrice; }
-    else
+    const int64 Unspent = FMath::Max<int64>(Self.UnspentPoints, 0);
+    TArray<int64, TInlineAllocator<3>> Prices;
+    if (Shop.SkillPointsBought < Shop.SkillPointsMax && Shop.SkillPointPrice > Unspent) { Prices.Add(Shop.SkillPointPrice); }
+    if (Shop.MedalsBought < Shop.MedalsMax && Shop.MedalPrice > Unspent) { Prices.Add(Shop.MedalPrice); }
+    int64 CardPrice = 0;
+    for (const FLDShopSlotView& Slot : Shop.Slots)
     {
-        for (const FLDShopSlotView& Slot : Shop.Slots)
-        {
-            if (Slot.Kind != ELDShopItemKind::Card || Slot.bSold || Slot.Price <= 0) { continue; }
-            const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate(
-                [&Slot](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Slot.DefinitionId; });
-            const bool bWanted = Card && ((Card->VocabMask & Vocab) != 0 || (Preset && LDBreakoutPresets::HasCard(*Preset, Slot.DefinitionId)));
-            if (bWanted && (Price == 0 || Slot.Price < Price)) { Price = Slot.Price; }
-        }
+        if (Slot.Kind != ELDShopItemKind::Card || Slot.bSold || Slot.Price <= Unspent) { continue; }
+        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate(
+            [&Slot](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Slot.DefinitionId; });
+        const bool bWanted = Card && ((Card->VocabMask & Vocab) != 0 || (Preset && LDBreakoutPresets::HasCard(*Preset, Slot.DefinitionId)));
+        if (bWanted && (CardPrice == 0 || Slot.Price < CardPrice)) { CardPrice = Slot.Price; }
     }
-    const int64 Gap = Price - FMath::Max<int64>(Self.UnspentPoints, 0);
-    if (Price <= 0 || Gap <= 0)
+    if (CardPrice > 0) { Prices.Add(CardPrice); }
+    if (Prices.IsEmpty())
     {
         Error = TEXT("Nothing in the shop is worth a respec.");
         return false;
@@ -3318,11 +3317,14 @@ bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot&
         Spare[Index] = FMath::Clamp<int64>(Points[Index] - Keep, 0, MAX_uint8);
         SpareTotal += Spare[Index];
     }
-    if (SpareTotal < Gap)
+    // The first purchase in shop order that the spare points can fund; an unaffordable skill point falls through.
+    const int64* Funded = Prices.FindByPredicate([SpareTotal, Unspent](int64 Price) { return Price - Unspent <= SpareTotal; });
+    if (!Funded)
     {
         Error = TEXT("The spare points do not cover the purchase.");
         return false;
     }
+    const int64 Gap = *Funded - Unspent;
     // Stats short of their keystone give first, then the points past a keystone; the largest spare first in each group.
     Out.SetNumZeroed(Points.Num());
     int64 Left = Gap;

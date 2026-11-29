@@ -180,10 +180,7 @@ bool ALDCombatDirector::AdvanceSlipperDrops(int64 NowMs, FString& Error)
                     if (Track.Kind == ELDCombatSourceKind::Learned && Track.DefinitionId == Drop.SkillId && Track.ReadyAtMs > NowMs)
                     {
                         const int64 Rem = Track.ReadyAtMs - NowMs;
-                        const int64 Before = Track.ReadyAtMs;
                         Track.ReadyAtMs = LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs, NowMs, Share(Rem, Drop.Terms.RatioBp));
-                        ApplyCooldownFloor(Track, Holder);
-                        BookCooldownCut(*Holder, TEXT("slipper_pickup"), Before, Track.ReadyAtMs);
                     }
                 }
             }
@@ -332,10 +329,7 @@ bool ALDCombatDirector::AdvanceSynergyStates(int64 NowMs, FString& Error)
                         if (Track.Kind == ELDCombatSourceKind::Learned && Track.DefinitionId == ParrySrc.DefinitionId && Track.ReadyAtMs > NowMs)
                         {
                             const int64 Rem = Track.ReadyAtMs - NowMs;
-                            const int64 Before = Track.ReadyAtMs;
                             Track.ReadyAtMs = LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs, NowMs, Share(Rem, Parry.CostRatioBp));
-                            ApplyCooldownFloor(Track, &Body);
-                            BookCooldownCut(Body, TEXT("parry_unused"), Before, Track.ReadyAtMs);
                         }
                     }
                     MarkViewChanged(Body.Victim.EntityId);

@@ -13,11 +13,8 @@ struct FLDProtoSettings
     FLDAgencyParams Agency;
     // C-14 -LDProtoPotDelay=<s>: the ground-impact delay of S08's 2B forms (2B, 3B1, 3B2); negative keeps the content value.
     int64 PotDelayMs = -1;
-    // B02 S3 H1 (EXPERIMENT): -LDProtoCooldownFloor=<0..1> keeps every issued Q/W/E cooldown at least floor x its
-    // defined cooldown after haste and every cut (an interrupt's partial cooldown takes the larger); basis points, 0 = off.
-    int32 CooldownFloorBp = 0;
 
-    bool Any() const { return bAgency || PotDelayMs >= 0 || CooldownFloorBp > 0; }
+    bool Any() const { return bAgency || PotDelayMs >= 0; }
 };
 
 namespace LDProto

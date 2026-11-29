@@ -29,7 +29,7 @@
 | `archive/gameplay-research-b02-s2-draft` | A12 选牌与随机性报告；勋章获取模型 `a12_medal_model.py`、选牌模拟 `a12_draft_sim.py` |
 | `archive/gameplay-research-b02-s3-stats` | A13 属性、关键石、商店与急速报告 |
 | `archive/gameplay-research-b02-s4-elements` | A14 元素报告；反应规则时间线模型 `framework_model.py` |
-| `archive/gameplay-research-b02-s6-eval` | 劲架构 A–E 比较（MOMENTUM）、评估反证（REVIEW）与全部原生清单；自动强化 D/E 原型开关与旧样板实验开关 |
+| `archive/gameplay-research-b02-s6-eval` | 劲架构 A–E 比较（MOMENTUM）、评估反证（REVIEW）与全部原生清单；自动强化 D/E 原型开关与旧样板实验开关；冷却下限、`-LDDevBotBreakout`、`LD_AREA_DWELL`、`LD_MOMENTUM_SRC`、`LD_RELEASE` 原型 |
 
 ```powershell
 git fetch origin tag <标签>

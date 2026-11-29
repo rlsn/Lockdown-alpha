@@ -1052,10 +1052,7 @@ bool ALDCombatDirector::HasteOtherActives(FLDBodyCombatState& Holder, const FLDC
         {
             if (Track.Kind!=ELDCombatSourceKind::Learned || Track.ReadyAtMs<=NowMs) { continue; }
             if (Host.Kind==ELDCombatSourceKind::Learned && Track.DefinitionId==Host.DefinitionId) { continue; }
-            const int64 Before=Track.ReadyAtMs;
             Track.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs,NowMs,Haste.Effect.AmountMs);
-            ApplyCooldownFloor(Track,&Holder);
-            BookCooldownCut(Holder,MomentumTag(TEXT("card"),Haste.Key),Before,Track.ReadyAtMs);
             ++Cut;
         }
         if (Cut==0) { continue; }
@@ -1098,7 +1095,7 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
     {
         for (const FLDPassiveEffectRef& Granted : Grants)
         {
-            if (GrantMomentum(Holder,Granted.Effect.LimitP2,ELDMomentumBook::Skill,MomentumTag(TEXT("card"),Granted.Key))>0) { LedgerCardTriggered(Holder,Granted.Key); }
+            if (GrantMomentum(Holder,Granted.Effect.LimitP2,ELDMomentumBook::Skill)>0) { LedgerCardTriggered(Holder,Granted.Key); }
         }
     }
     // K14: the host's hit spends a share of the holder's shield as damage of its own type (copies add their share).
@@ -1269,7 +1266,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         {
             if (Ref.Effect.BaseP2<=0) { continue; }
             const int64 Steps=FMath::Max<int64>(Source->AttributeProjection.Final.CooldownHasteP2,0)/Ref.Effect.BaseP2;
-            if (Steps>0 && GrantMomentum(*Source,Steps*Ref.Effect.LimitP2,ELDMomentumBook::Skill,MomentumTag(TEXT("card"),Ref.Key))>0) { LedgerCardTriggered(*Source,Ref.Key); }
+            if (Steps>0 && GrantMomentum(*Source,Steps*Ref.Effect.LimitP2,ELDMomentumBook::Skill)>0) { LedgerCardTriggered(*Source,Ref.Key); }
         }
         return true;
     };
@@ -1374,11 +1371,11 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                     {
                         const int64 Taken=FMath::Min(FMath::Max<int64>(Target.Resources.MomentumP2,0),StealTotalP2);
                         if (Taken>0) { GrantMomentum(Target,-Taken,ELDMomentumBook::Spent); }
-                        GrantMomentum(*Source,StealTotalP2,ELDMomentumBook::Basic,TEXT("card_scholar_steal"));
+                        GrantMomentum(*Source,StealTotalP2,ELDMomentumBook::Basic);
                     }
                     else
                     {
-                        GrantMomentum(*Source,StealTotalP2,ELDMomentumBook::Basic,TEXT("card_scholar_steal"));
+                        GrantMomentum(*Source,StealTotalP2,ELDMomentumBook::Basic);
                     }
                     LedgerCardTriggered(*Source,Scholars[0].Key);
                 }
@@ -1405,7 +1402,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         // A01: the third step gives momentum (each copy).
         for (const FLDPassiveEffectRef& Ref : Breaths)
         {
-            if (bThird && GrantMomentum(*Source,Ref.Effect.LimitP2,ELDMomentumBook::Basic,MomentumTag(TEXT("card"),Ref.Key))>0) { LedgerCardTriggered(*Source,Ref.Key); }
+            if (bThird && GrantMomentum(*Source,Ref.Effect.LimitP2,ELDMomentumBook::Basic)>0) { LedgerCardTriggered(*Source,Ref.Key); }
         }
         // A02: one random skill still cooling down is cut (each copy).
         if (!Thinks.IsEmpty())
@@ -1421,10 +1418,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                     }
                     if (Cooling.IsEmpty()) { continue; }
                     FLDCombatTrack& Picked=*Cooling[CritRandom.RandRange(0,Cooling.Num()-1)];
-                    const int64 Before=Picked.ReadyAtMs;
                     Picked.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Picked.ReadyAtMs,NowMs,Ref.Effect.AmountMs);
-                    ApplyCooldownFloor(Picked,Source);
-                    BookCooldownCut(*Source,MomentumTag(TEXT("card"),Ref.Key),Before,Picked.ReadyAtMs);
                     MarkViewChanged(Source->Victim.EntityId);
                     LedgerCardTriggered(*Source,Ref.Key);
                 }
@@ -1435,7 +1429,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         {
             for (const FLDPassiveEffectRef& Ref : Solids)
             {
-                GrantMomentum(*Source,Parameters.Momentum.SkillHitP2,ELDMomentumBook::Skill,MomentumTag(TEXT("card"),Ref.Key));
+                GrantMomentum(*Source,Parameters.Momentum.SkillHitP2,ELDMomentumBook::Skill);
                 if (const FLDCombatEntityRecord* Record=FindRecord(Source->Victim.EntityId))
                 {
                     for (const FLDLearnedActiveValue& Learned : Record->Build.Actives)
@@ -1537,7 +1531,7 @@ bool ALDCombatDirector::OnCardReaction(const FLDCombatReactionFact& Fact, int64 
     { return false; }
     for (const FLDPassiveEffectRef& Ref : Refunds)
     {
-        if (GrantMomentum(*Trigger,Ref.Effect.LimitP2,ELDMomentumBook::Reaction,MomentumTag(TEXT("card"),Ref.Key))>0) { LedgerCardTriggered(*Trigger,Ref.Key); }
+        if (GrantMomentum(*Trigger,Ref.Effect.LimitP2,ELDMomentumBook::Reaction)>0) { LedgerCardTriggered(*Trigger,Ref.Key); }
     }
     // K25: the host skill that triggered it cuts its own remaining cooldown (once per paid release and copy).
     if (!(Fact.CastLedger && Fact.CastLedger->bAutoRecast)
@@ -1554,10 +1548,7 @@ bool ALDCombatDirector::OnCardReaction(const FLDCombatReactionFact& Fact, int64 
                 FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Fact](const FLDCombatTrack& Row)
                 { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Fact.TriggerSource.DefinitionId; });
                 if (!Track || Track->ReadyAtMs<=NowMs) { continue; }
-                const int64 Before=Track->ReadyAtMs;
                 Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Haste.Effect.AmountMs);
-                ApplyCooldownFloor(*Track,Trigger);
-                BookCooldownCut(*Trigger,MomentumTag(TEXT("card"),Haste.Key),Before,Track->ReadyAtMs);
                 MarkViewChanged(Trigger->Victim.EntityId);
                 LedgerCardTriggered(*Trigger,Haste.Key);
             }
@@ -1627,15 +1618,10 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
     {
         for (FLDCombatTrack& Track : Record->Tracks)
         {
-            if (Track.Kind==ELDCombatSourceKind::Learned && Track.ReadyAtMs>NowMs)
-            {
-                if (Body) { BookCooldownCut(*Body,TEXT("card_takedown_reset"),Track.ReadyAtMs,NowMs); }
-                Track.ReadyAtMs=NowMs;
-                ApplyCooldownFloor(Track,Body);
-            }
+            if (Track.Kind==ELDCombatSourceKind::Learned && Track.ReadyAtMs>NowMs) { Track.ReadyAtMs=NowMs; }
         }
         const FLDDemoContentSnapshot* Content=Catalog();
-        if (Content) { GrantMomentum(*Body,Content->Get().Parameters.Momentum.MaxP2,ELDMomentumBook::Other,TEXT("card_takedown_reset")); }
+        if (Content) { GrantMomentum(*Body,Content->Get().Parameters.Momentum.MaxP2,ELDMomentumBook::Other); }
         MarkViewChanged(Entity);
         LedgerCardTriggered(*Body,Resets[0].Key);
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAKEDOWN_RESET t=%lld holder=%s kill=%d"),NowMs,*LDLog::Id(Entity),int32(bKill));
@@ -1653,9 +1639,7 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
             FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Ref](const FLDCombatTrack& Row)
             { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Ref.Active; });
             if (!bHostHit || !Track || Track->ReadyAtMs<=NowMs) { continue; }
-            if (Body) { BookCooldownCut(*Body,MomentumTag(TEXT("card"),Ref.Key),Track->ReadyAtMs,NowMs); }
             Track->ReadyAtMs=NowMs;
-            ApplyCooldownFloor(*Track,Body);
             MarkViewChanged(Entity);
             LedgerCardTriggered(*Body,Ref.Key);
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_HOST_REFRESH t=%lld holder=%s host=%s kill=%d"),NowMs,*LDLog::Id(Entity),
@@ -1673,7 +1657,7 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
                     if (Row.EffectId==Body->FrenzyEffectId) { Row.ExpiresAtMs=Body->FrenzyUntilMs; }
                 }
             }
-            if (Frenzy.LimitP2>0) { GrantMomentum(*Body,Frenzy.LimitP2,ELDMomentumBook::Skill,TEXT("frenzy_takedown")); }
+            if (Frenzy.LimitP2>0) { GrantMomentum(*Body,Frenzy.LimitP2,ELDMomentumBook::Skill); }
         }
     }
     return true;
