@@ -120,7 +120,8 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::HpDamage:
     case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
     case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::DisplaceResist:
-    case ELDDemoEffectOp::ZoneSteady: case ELDDemoEffectOp::Bleed:
+    case ELDDemoEffectOp::ZoneSteady: case ELDDemoEffectOp::Bleed: case ELDDemoEffectOp::ControlGuard:
+    case ELDDemoEffectOp::AllIn: case ELDDemoEffectOp::SlideOn: case ELDDemoEffectOp::LockBreak:
         return true;
     default:
         return false;
@@ -718,6 +719,21 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         }
         case ELDDemoEffectOp::WallBounce:
             bFits=AddCount(Into.Count,Effect.Count);
+            break;
+        case ELDDemoEffectOp::ControlGuard:
+            // The strongest guard; windows add; counts add (a guard without a count holds for the whole window).
+            Into.RatioBp=bAdded ? Effect.RatioBp : FMath::Min(Into.RatioBp,Effect.RatioBp);
+            Into.Count=bAdded ? Effect.Count : (Into.Count==0 || Effect.Count==0 ? 0 : Into.Count+Effect.Count);
+            bFits=AddInto(Into.DurationMs,Effect.DurationMs);
+            break;
+        case ELDDemoEffectOp::AllIn:
+            Into.MultiplierBp=FMath::Max(Into.MultiplierBp,Effect.MultiplierBp);
+            break;
+        case ELDDemoEffectOp::SlideOn:
+            bFits=AddCm(Into.DistanceCm,Effect.DistanceCm);
+            break;
+        case ELDDemoEffectOp::LockBreak:
+            Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             break;
         case ELDDemoEffectOp::Bleed:
             // Copies add their damage; the first copy's rhythm.

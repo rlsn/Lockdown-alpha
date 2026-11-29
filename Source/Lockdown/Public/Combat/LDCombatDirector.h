@@ -363,6 +363,17 @@ struct FLDBodyCombatState
     int64 ReflectUntilMs=0;
     // displace_resist: until ResistUntilMs this body keeps ResistKeepBp of the forced displacement it takes.
     int64 ResistKeepBp=10000, ResistUntilMs=0;
+    // control_guard / control_rebound: from GuardFromMs until GuardUntilMs this body keeps GuardKeepBp of the hard controls
+    // other bodies land on it (the next GuardLeft of them; every one while GuardLeft is negative). ReboundReadyAtMs: when
+    // control_rebound may arm again.
+    int64 GuardKeepBp=10000, GuardFromMs=0, GuardUntilMs=0, ReboundReadyAtMs=0;
+    int32 GuardLeft=0;
+    // lock_break: the locks other bodies started on this body before LockBrokenAtMs miss; no new lock until UnlockableUntilMs.
+    int64 LockBrokenAtMs=0, UnlockableUntilMs=0;
+    // The bodies whose contact refreshed this body's dash, until when they cannot again (DashTargetRefreshMs).
+    TMap<FGuid,int64> DashRefreshedBy;
+    // takedown_reset on an assist: when each skill may be refreshed by an assist again (AssistRefreshMs).
+    TMap<FName,int64> AssistRefreshedAt;
     // C-10 prototype (-LDProtoAgency only): the contender's agency meter of this life.
     FLDAgencyMeter Agency;
     // Disarm and Stun instances (LDCombatControl); each keeps its effect, source and half-open expiry.
@@ -595,6 +606,8 @@ struct FLDCombatHit
     int64 SourceADP2=0, SourceAPP2=0, SourceBonusADP2=0;
     // Coefficient of the source's max HP and that max HP snapshotted at release.
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
+    // slide_on: the struck body slides this much further along a push or pull after it.
+    double KnockbackSlideCm=0;
     // bleed: the physical damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
     int64 BleedBaseP2=0, BleedADRatioBp=0, BleedIntervalMs=0;
     int32 BleedTicks=0;
@@ -937,6 +950,11 @@ public:
     static constexpr int64 ReflectKeepBp=7000;
     // The product of a body's displacement resistances never keeps less than this share.
     static constexpr int64 DisplacementKeepFloorBp=2500;
+    // An assist refreshes the skill that took part (once per AssistRefreshMs for one skill) and returns AssistMomentumP2; a
+    // kill refreshes every skill and fills the bar. One target refreshes a dash at most once per DashTargetRefreshMs.
+    static constexpr int64 AssistMomentumP2=3000;
+    static constexpr int64 AssistRefreshMs=6000;
+    static constexpr int64 DashTargetRefreshMs=4000;
     // A body bleeds at most this many build card bleeds at once (the oldest gives way).
     static constexpr int32 BleedMaxLayers=3;
     static constexpr int32 TechPendingHitsCap=16384;
@@ -1616,7 +1634,8 @@ private:
     bool BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Source) const;
     static int64 RawBagDamageP2(const FLDCombatHit& Hit);
     bool ResolveDashContacts(int64 NowMs, FString& Error);
-    bool OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error);
+    bool OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error,
+        const FGuid& TargetEntity=FGuid());
     TSet<FGuid> WaveAfterExemptedChains;
     bool StartSkillDelivery(FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action,
         FLDCombatHit& Payload, int64 NowMs, bool& bHandled, FString& Error);

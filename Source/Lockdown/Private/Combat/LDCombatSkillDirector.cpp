@@ -383,7 +383,7 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
         // D02: the hosted dash's first real contact cuts the holder's skills (once per action).
         if (!HasteOtherActives(*Body, Dash.Source, Dash.EffectId, NowMs, Error)) { return false; }
         const ELDVictimKind ContactKind=(Struck && Struck->bTrainingDummy) ? ELDVictimKind::CampMember : Contact.Target.Victim.Kind;
-        if (!OnDashContact(*Body, Dash, ContactKind, NowMs, Error)) { return false; }
+        if (!OnDashContact(*Body, Dash, ContactKind, NowMs, Error, Contact.Target.Victim.EntityId)) { return false; }
         UE_LOG(LogLDCombat,Log,TEXT("LD_DASH_CONTACT t=%lld src=%s target=%s effect=%s native=%d phase=%d"),
             NowMs,*LDLog::Id(Body->Victim.EntityId),*LDLog::Id(Contact.Target.Victim.EntityId),
             *LDLog::Id(Dash.EffectId),bNativeHit,Dash.bPhase);
@@ -410,15 +410,19 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
     return true;
 }
 
-bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error)
+bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error,
+    const FGuid& TargetEntity)
 {
     using namespace LDCombatSkillDetail;
     if (Dash.Body!=FLDCombatBodyRef{Body.Victim,Body.Identity})
     { Error=TEXT("Dash contact belongs to another body life."); return false; }
     // D01 (#330 §5.2.5): hitting an enemy contender resets 100% cooldown and refunds 100% paid momentum; hitting a monster or
     // summon cuts 50% of the dash cooldown and refunds no momentum (once per dash).
+    // One target refreshes the dash at most once per DashTargetRefreshMs.
+    if (const int64* Until=TargetEntity.IsValid() ? Body.DashRefreshedBy.Find(TargetEntity) : nullptr; Until && *Until>NowMs) { return true; }
     if (Dash.bReset && !Dash.bRefunded)
     {
+        if (TargetEntity.IsValid()) { Body.DashRefreshedBy.Add(TargetEntity,NowMs+DashTargetRefreshMs); }
         auto* Record=FindRecord(Body.Victim.EntityId);
         auto* Track=Record ? Record->Tracks.FindByPredicate([&Dash](const auto& Row)
         { return Row.Kind == Dash.Source.Kind && Row.DefinitionId == Dash.Source.DefinitionId; }) : nullptr;

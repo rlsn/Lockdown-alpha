@@ -294,6 +294,13 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     double PushCm=Hit.KnockbackCm;
     // Displacement resistance (size, a resisting window, a steadying zone): another body's pushes and pulls travel the kept
     // share, never below DisplacementKeepFloorBp.
+    // slide_on: the body slides on along the push after it (at the push's speed, kept like the push).
+    int64 PushMs=Hit.KnockbackMs;
+    if (Hit.KnockbackSlideCm>0 && Hit.KnockbackCm>0)
+    {
+        PushMs+=int64(double(Hit.KnockbackMs)*Hit.KnockbackSlideCm/Hit.KnockbackCm);
+        PushCm+=Hit.KnockbackSlideCm;
+    }
     if (Hit.SourceEntity!=Body.Victim.EntityId)
     {
         const int64 KeepBp=DisplacementKeepBp(Body,FootOf(Target),NowMs);
@@ -305,7 +312,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         if (!GroundTerms(Ground,Error)) { return false; }
         PushCm*=double(Ground.IceDisplacementScaleBp)/10000.;
     }
-    if (!Movement->StartDemoDash(Direction,PushCm,double(Hit.KnockbackMs)/1000.,Error,true))
+    if (!Movement->StartDemoDash(Direction,PushCm,double(PushMs)/1000.,Error,true))
     { Error=TEXT("Knockback: ")+Error; return false; }
     if (!WatchKnockbackImpact(Target,Body,Hit,Direction,NowMs,Error)) { return false; }
     UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_KNOCKBACK victim=%s source=%s cm=%.0f ms=%lld pull=%d"),*Body.Victim.EntityId.ToString(),

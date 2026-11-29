@@ -1022,6 +1022,13 @@ class DemoContentImport(unittest.TestCase):
                          {"op": "craft_cost", "cooldown": sec(1), "vulnerable": r(0.15), "vulnerable_duration": sec(3)}]))
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
                          [1, 300, 279])
+        # A control guard, an all-in payment, a slide and a lock break.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "control_guard", "ratio": r(0.5), "duration": sec(2), "count": 1},
+                         {"op": "all_in", "max_ratio": r(2)}, {"op": "slide_on", "distance": {"unit": "cm", "value": 150}},
+                         {"op": "lock_break", "unlockable": sec(1)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [1, 301, 303, 304, 305])
         # A timed self buff may carry stats; host terms and an exclusive key on a build card.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
 
@@ -1048,6 +1055,7 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "no_damage", "cost_ratio": r(1)}], "NumericDomain"),
             ([{"op": "flight", "speed_ratio": r(1)}], "NumericDomain"),
             ([{"op": "zone_steady", "ratio": r(1)}], "NumericDomain"),
+            ([{"op": "all_in", "max_ratio": r(1)}], "NumericDomain"),
             ([{"op": "cleanse"}, {"op": "craft_cost", "slow": r(0.2)}], "ObjectShape"),
             ([{"op": "stat_scale", "stat": "Armor", "term": "shield", "ratio": r(0.5)}], "ObjectShape"),
             ([{"op": "stat_scale", "stat": "Speed", "term": "damage", "ratio": r(0.5)}], "SchemaVariant"),

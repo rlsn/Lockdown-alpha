@@ -1254,4 +1254,48 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Guard, all-in, slide and lock-break terms: copies keep the strongest guard and add its windows and counts, keep the
+// highest all-in cap and the longest unlockable window, and add slides.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftGuardTermsTest, "Lockdown.Rules.SkillCraft.GuardTerms",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftGuardTermsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    FLDDemoEffectDefinition Light = Row(ELDDemoEffectOp::ControlGuard);
+    Light.RatioBp = 6000;
+    Light.DurationMs = 2000;
+    Light.Count = 1;
+    FLDDemoEffectDefinition Hard = Row(ELDDemoEffectOp::ControlGuard);
+    Hard.RatioBp = 5000;
+    Hard.DurationMs = 1000;
+    Hard.Count = 2;
+    FLDDemoEffectDefinition Small = Row(ELDDemoEffectOp::AllIn);
+    Small.MultiplierBp = 15000;
+    FLDDemoEffectDefinition Big = Row(ELDDemoEffectOp::AllIn);
+    Big.MultiplierBp = 20000;
+    FLDDemoEffectDefinition Slide = Row(ELDDemoEffectOp::SlideOn);
+    Slide.DistanceCm = {150, 1};
+    FLDDemoEffectDefinition Short = Row(ELDDemoEffectOp::LockBreak);
+    Short.DurationMs = 500;
+    FLDDemoEffectDefinition Long = Row(ELDDemoEffectOp::LockBreak);
+    Long.DurationMs = 1500;
+    FLDDemoAbilityValues Values;
+    int64 WindupMs = 0;
+    FString Error;
+    for (const FLDDemoEffectDefinition& Effect : {Light, Hard, Small, Big, Slide, Slide, Short, Long})
+    {
+        if (!TestTrue(TEXT("The terms compose: ") + Error, LDSkillCraft::AddCopy(ELDDemoTargetMode::Self, {Effect}, Values, WindupMs, Error))) { return false; }
+    }
+    const FLDDemoEffectDefinition* Guard = Find(Values, ELDDemoEffectOp::ControlGuard);
+    TestTrue(TEXT("The strongest guard, windows and counts add"), Guard && Guard->RatioBp == 5000 && Guard->DurationMs == 3000 && Guard->Count == 3);
+    const FLDDemoEffectDefinition* AllIn = Find(Values, ELDDemoEffectOp::AllIn);
+    TestTrue(TEXT("The highest all-in cap"), AllIn && AllIn->MultiplierBp == 20000);
+    const FLDDemoEffectDefinition* Slides = Find(Values, ELDDemoEffectOp::SlideOn);
+    TestTrue(TEXT("Slides add"), Slides && Slides->DistanceCm.Numerator == 300 * Slides->DistanceCm.Denominator);
+    const FLDDemoEffectDefinition* Break = Find(Values, ELDDemoEffectOp::LockBreak);
+    TestTrue(TEXT("The longest unlockable window"), Break && Break->DurationMs == 1500);
+    return true;
+}
+
 #endif

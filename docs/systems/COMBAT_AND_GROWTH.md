@@ -115,6 +115,20 @@
   - 同一次释放对同一身体只结算一次眩晕（`FLDCombatCastLedger::ControlStruck`，弹跳、穿透、区域每跳都算）；`momentum_gain` 与 `MOMENTUM.SkillHit` 一样每次释放每个身体一次。伤害照常每次命中结算。
   - 代价在释放时才付，所以前摇中被硬控打断的技能不付任何代价。
 - **锁定落空**：锁定卡面瞄准身体时，目标在前摇结束时离开施放距离 + 150 cm 或断开视线，这次释放落空：付一半劲耗，冷却只走 1 s（`ALDCombatDirector::LockSlackCm`、`LockMissCooldownMs`）。
+- **卡库基础规则**：
+  - 拳里带招（`combo_cast`，身体牌）：安装时目标写明 Q/W/E 中的一个已学技能（`FLDCardTarget.Active`，默认第一个），换技能时跟到新技能；普攻第三段命中后真正放出该技能：照付劲与生命、进入它自己的冷却，前摇按该技能前摇减去普攻前摇（`QueueComboCast`）。
+  - 纯辅助牌（`no_damage`）：宿主的伤害、区域伤害、目标生命比例伤害与流血全部清零，劲耗乘 `cost_ratio`（多份取最低，向上取整），冷却减 `cooldown_cut`（各份相加，不低于 0）；装了它的技能不再提供 `damage` 条款（`LDSkillCraft::ApplySupport`）。
+  - 一次释放可放几层区域：每张牌的区域按牌的原生编号各成一层，同层合并、异层并存（`AddCopy` 的 `Layer`），`ReleaseMechanics` 逐层放置。
+  - 宿主被动：构筑牌上的 `element_duration`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall` 只作用于宿主技能的出口（`HostedOn`、`FLDPassiveEffectRef::ActsFor`）。
+- **弹道与位移抵抗**：
+  - 反弹（`reflect_stance` 给施法者一段反弹窗口并打断别人对他的锁定；`bag_reflect` 让书包反弹敌方弹道）：同一套 `ReflectFlight`，弹道连同载荷改归反弹者（击杀、助攻、记账），载荷保留 70%（`ReflectKeepBp`），不带首个施法者的回劲账本，可以打中原施法者，每个弹道至多反弹 2 次（`MaxFlightReflections`）。
+  - 弹道形态（`flight`，仅方向卡面）：速度、半径、射程各乘一个系数，多份相乘；`projectile_return` 到射程尽头折返施法者一次、可再次命中；`wall_bounce` 撞到阻挡几何沿墙面法线镜像，次数相加。
+  - 位移抵抗：其他身体的击退与拉近距离 = 体型保留 × `displace_resist` 窗口保留（多份取最低比例、时长相加）× 施法者自己脚下 `zone_steady` 区域的保留，合计不低于 25%（`DisplacementKeepBp`、`DisplacementKeepFloorBp`），没有免疫；`slide_on` 让被推者沿推力方向再滑一段（先加滑行再算抵抗）。
+- **自身代价与持续伤害**：`craft_cost.vulnerable` 让施法者在 `vulnerable_duration` 内受其他身体的命中增伤；`bleed`（构筑牌）按快照的基础 + 攻击系数分若干跳造成物理伤害，每个身体至多 3 层构筑流血（`BleedMaxLayers`，最旧的让位），可被净化。
+- **控制抵抗**：`control_guard` 在释放后的窗口内让施法者受其他身体的硬控只保留一个比例（带 `count` 时只对接下来几次）；身体牌 `control_rebound` 在其他身体的硬控落地后，于这次控制结束后的窗口内把下一次硬控按比例缩短，按冷却至多一次。两者都在硬控递减之后、硬控预算之前计算（`CommitControl`）。
+- **梭哈** `all_in`：付光整条劲，命中包按实付劲 / 劲耗放大，至多 `max_ratio`；重放、生命代价与劲不足付生命的释放不梭哈。
+- **锁定打断** `lock_break`：释放时打断其他身体对施法者的锁定（前摇开始早于打断的锁定释放落空，按锁定落空结算），并在 `unlockable` 内不能被锁定（准入回 `TargetUnavailable`）。
+- **击杀与助攻刷新**（身体牌 `takedown_reset`）：击杀刷新全部技能并补满劲；助攻只刷新窗口内对该目标命中过的技能，每个技能每 6 s 至多被助攻刷新一次，并回 30 劲（`AssistRefreshMs`、`AssistMomentumP2`）。冲刺被同一个身体刷新后 4 s 内不会再被它刷新（`DashTargetRefreshMs`）。
 - **换装与冷却**：一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，Combat 按冷却族找回该槽的轨道并改绑到新行（`PlanTrackBindings` 的 `bRebind`），所以换卡面、装卸构筑牌都不改 `ReadyAtMs`；白板技能始终只有 1 格充能（`LDCombatSourceRules::SkillCharges`），书包数量与被动都不加充能，冷却中装牌不会多出一次释放；固定技能仍是一个定义一条轨道。技能条款在起手和释放时各读一次，所以本人的技能前摇未结束时，凡是会改动这个技能的构筑变更（换它所在槽的卡面、在它上面装卸牌、替换或遗忘它）都回 `SkillWindingUp`（`ALDCombatDirector::BuildChangeTouchesWindup`，规则 `LDCombatSourceRules::TouchesSkill`），其余变更照常；已释放的弹道、落点和命中使用释放时的条款快照。
 
 ## 自动强化实验

@@ -266,6 +266,11 @@
     "bag_reflect": 297,
     "displace_resist": 298,
     "zone_steady": 299,
-    "bleed": 300
+    "bleed": 300,
+    "control_guard": 301,
+    "control_rebound": 302,
+    "all_in": 303,
+    "slide_on": 304,
+    "lock_break": 305
   }
 }

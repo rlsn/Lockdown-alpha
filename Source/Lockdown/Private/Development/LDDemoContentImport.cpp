@@ -311,6 +311,11 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "displace_resist", ELDDemoEffectOp, DisplaceResist),
     DEMO_ID("effect_ops", "zone_steady", ELDDemoEffectOp, ZoneSteady),
     DEMO_ID("effect_ops", "bleed", ELDDemoEffectOp, Bleed),
+    DEMO_ID("effect_ops", "control_guard", ELDDemoEffectOp, ControlGuard),
+    DEMO_ID("effect_ops", "control_rebound", ELDDemoEffectOp, ControlRebound),
+    DEMO_ID("effect_ops", "all_in", ELDDemoEffectOp, AllIn),
+    DEMO_ID("effect_ops", "slide_on", ELDDemoEffectOp, SlideOn),
+    DEMO_ID("effect_ops", "lock_break", ELDDemoEffectOp, LockBreak),
 };
 #undef DEMO_ID
 
@@ -1467,7 +1472,8 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::NoDamage) | OpBit(ELDDemoEffectOp::Flight) |
     OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce) | OpBit(ELDDemoEffectOp::ReflectStance) |
     OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::ZoneSteady) |
-    OpBit(ELDDemoEffectOp::Bleed);
+    OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::ControlRebound) | OpBit(ELDDemoEffectOp::AllIn) |
+    OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1488,8 +1494,9 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::Flight) | OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce)
     | OpBit(ELDDemoEffectOp::ReflectStance) | OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist)
     | OpBit(ELDDemoEffectOp::ZoneSteady)
-    // A build card's bleed.
-    | OpBit(ELDDemoEffectOp::Bleed);
+    // A build card's bleed; a control guard, an all-in payment, a slide after displacement and a lock break.
+    | OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn)
+    | OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
 // medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
@@ -1510,7 +1517,7 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::ElementAura) | OpBit(ELDDemoEffectOp::ElementDuration) |
     OpBit(ELDDemoEffectOp::ReactionFactor) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::DoubleStall) |
     OpBit(ELDDemoEffectOp::GroundGrowth) | OpBit(ELDDemoEffectOp::ShieldBurstBreak) |
-    OpBit(ELDDemoEffectOp::SpeedFactor) | OpBit(ELDDemoEffectOp::Tally) |
+    OpBit(ELDDemoEffectOp::SpeedFactor) | OpBit(ELDDemoEffectOp::Tally) | OpBit(ELDDemoEffectOp::ControlRebound) |
     // The body also carries the basic attack's cards.
     OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::ComboMomentum) | OpBit(ELDDemoEffectOp::BasicCooldownCut) |
     OpBit(ELDDemoEffectOp::ComboSkillHit) | OpBit(ELDDemoEffectOp::ComboKnockback) |
@@ -2033,6 +2040,33 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !IntInto(F, TEXT("ticks"), Out.Count, 1, 16)
             || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
             || !Check.Require(Out.BaseP2 > 0 || Out.ADRatioBp > 0, Path, TEXT("a bleed deals some damage"))) { return false; }
+        break;
+    case ELDDemoEffectOp::ControlGuard:
+        // The caster keeps RatioBp of the hard controls it takes for DurationMs after the release (the next Count of them,
+        // every one without a count).
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || (F.Has(TEXT("count")) && !IntInto(F, TEXT("count"), Out.Count, 1, 8))) { return false; }
+        break;
+    case ELDDemoEffectOp::ControlRebound:
+        // A passive: after a hard control from another body lands, the next one inside DurationMs of its end keeps RatioBp;
+        // at most once per IntervalMs.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || !F.Fixed(TEXT("window"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !F.Fixed(TEXT("cooldown"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::AllIn:
+        // The release pays the whole momentum bar and its package grows by the paid share of its cost, at most MultiplierBp.
+        if (!F.Fixed(TEXT("max_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 10001, 100000)) { return false; }
+        break;
+    case ELDDemoEffectOp::SlideOn:
+        // A pushed or pulled body slides DistanceCm further along the push after it.
+        if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
+            || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a slide needs a positive distance"))) { return false; }
+        break;
+    case ELDDemoEffectOp::LockBreak:
+        // The release breaks the locks other bodies hold on its caster and makes it unlockable for DurationMs.
+        if (!F.Fixed(TEXT("unlockable"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 0)) { return false; }
         break;
     case ELDDemoEffectOp::Flight:
         // A flight's shape factors (x1 = 10000 bp, below one slows or narrows): speed MultiplierBp, radius RatioBp, reach

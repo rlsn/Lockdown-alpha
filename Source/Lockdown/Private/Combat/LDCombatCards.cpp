@@ -1658,9 +1658,29 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
         if (!RefreshCardGrowth(Entity,NowMs,Error)) { return false; }
     }
     // Y02: every skill cooldown refreshed and the bar filled (a living body only); a build card's takedown_reset refreshes
-    // only its host (below).
+    // only its host (below). An assist refreshes only the skills that took part (each once per AssistRefreshMs) and
+    // returns AssistMomentumP2.
     Resets.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.TargetKind!=ELDCardTargetKind::Body; });
-    if (!Resets.IsEmpty() && Body)
+    if (!Resets.IsEmpty() && Body && !bKill)
+    {
+        bool bRefreshed=false;
+        for (FLDCombatTrack& Track : Record->Tracks)
+        {
+            if (Track.Kind!=ELDCombatSourceKind::Learned || Track.ReadyAtMs<=NowMs) { continue; }
+            const bool bTookPart=Victim.SkillContributions.ContainsByPredicate([&](const FLDSkillContribution& Row)
+            { return Row.Contributor==Entity && Row.Skill==Track.DefinitionId && Row.AtMs<=NowMs && NowMs-Row.AtMs<=WindowMs; });
+            const int64* Again=Body->AssistRefreshedAt.Find(Track.DefinitionId);
+            if (!bTookPart || (Again && *Again>NowMs)) { continue; }
+            Track.ReadyAtMs=NowMs;
+            Body->AssistRefreshedAt.Add(Track.DefinitionId,NowMs+AssistRefreshMs);
+            bRefreshed=true;
+        }
+        GrantMomentum(*Body,AssistMomentumP2,ELDMomentumBook::Other);
+        MarkViewChanged(Entity);
+        LedgerCardTriggered(*Body,Resets[0].Key);
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ASSIST_RESET t=%lld holder=%s refreshed=%d"),NowMs,*LDLog::Id(Entity),int32(bRefreshed));
+    }
+    else if (!Resets.IsEmpty() && Body)
     {
         for (FLDCombatTrack& Track : Record->Tracks)
         {
