@@ -168,6 +168,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_surge", ELDDemoCardId, BuildSurge),
     DEMO_ID("cards", "build_blood_pact", ELDDemoCardId, BuildBloodPact),
     DEMO_ID("cards", "build_recoil", ELDDemoCardId, BuildRecoil),
+    DEMO_ID("cards", "build_rot", ELDDemoCardId, BuildRot),
     DEMO_ID("monsters", "monster_scavenger", ELDDemoMonsterId, MonsterScavenger),
     DEMO_ID("monsters", "monster_guardian", ELDDemoMonsterId, MonsterGuardian),
     DEMO_ID("monsters", "monster_dean", ELDDemoMonsterId, MonsterDean),

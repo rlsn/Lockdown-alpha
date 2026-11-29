@@ -1438,7 +1438,7 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("Sixty-three passive (body) and thirty-two build cards; no skill, dash or medal card"),
         Forms[int32(ELDCardForm::Skill)] == 0 && Forms[int32(ELDCardForm::Dash)] == 0
-        && Forms[int32(ELDCardForm::Body)] == 63 && Forms[int32(ELDCardForm::Medal)] == 0 && Forms[int32(ELDCardForm::Build)] == 32);
+        && Forms[int32(ELDCardForm::Body)] == 63 && Forms[int32(ELDCardForm::Medal)] == 0 && Forms[int32(ELDCardForm::Build)] == 33);
     TestTrue(TEXT("Every card type has cards"), Algo::AllOf(Types, [](int32 Count) { return Count > 0; }));
     const FLDDemoCardParameters& Cards = Definitions.Parameters.Cards;
     TestTrue(TEXT("Capacity 6 plus one per three levels, three-card offers, three free rerolls plus one per rest"),

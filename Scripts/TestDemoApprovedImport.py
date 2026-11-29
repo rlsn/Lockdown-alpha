@@ -70,7 +70,8 @@ BUILD_FRAMES = {"build_blaze": ("烈焰", "build", "element"), "build_frost": ("
                 "build_leech": ("吸血", "build", "modify"), "build_mine": ("地雷", "build", "modify"),
                 "build_hook": ("钩索", "build", "modify"), "build_drain": ("夺劲", "build", "modify"),
                 "build_surge": ("蓄劲", "build", "modify"), "build_blood_pact": ("血契", "build", "modify"),
-                "build_recoil": ("后撤", "build", "modify")}
+                "build_recoil": ("后撤", "build", "modify"),
+                "build_rot": ("馊掉", "build", "element")}
 # The recipe names of signature build card combinations, in author order.
 RECIPE_NAMES = {
     "recipe_event_horizon": "奇点",

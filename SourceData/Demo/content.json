@@ -9644,6 +9644,47 @@
           }
         }
       ]
+    },
+    {
+      "id": "build_rot",
+      "form": "build",
+      "type": "element",
+      "vocab": [
+        "element",
+        "skill_hit"
+      ],
+      "effects": [
+        {
+          "op": "rot"
+        },
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 20
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0.25
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Magical"
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 6
+          }
+        }
+      ]
     }
   ],
   "recipes": [
@@ -13265,6 +13306,15 @@
       "description_key": "build_recoil.description",
       "description_text": "命中附加 [damage.amount] 物理伤害，随后向远离目标的方向后撤 [dash_back.distance] 厘米；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_recoil"
+    },
+    {
+      "id": "build_rot",
+      "namespace": "DemoContent",
+      "name_key": "build_rot.name",
+      "name_text": "馊掉",
+      "description_key": "build_rot.description",
+      "description_text": "命中附加 [damage.amount] 魔法伤害并使敌人挂上馊；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_rot"
     },
     {"id": "recipe_event_horizon", "namespace": "DemoContent", "name_key": "recipe_event_horizon.name", "name_text": "奇点", "description_key": "recipe_event_horizon.description", "description_text": "两份引力加地火合成的技能。", "icon_id": "icon_recipe_event_horizon"},
     {"id": "recipe_inferno", "namespace": "DemoContent", "name_key": "recipe_inferno.name", "name_text": "炼狱", "description_key": "recipe_inferno.description", "description_text": "两份烈焰加地火合成的技能。", "icon_id": "icon_recipe_inferno"},
