@@ -1415,14 +1415,14 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
-    if (!TestEqual(TEXT("Eighty-five cards, five element medals and six build cards"), Definitions.Cards.Num(), 96)) { return false; }
+    if (!TestEqual(TEXT("Eighty-five cards, five element medals and nineteen build cards"), Definitions.Cards.Num(), 109)) { return false; }
     int32 Forms[int32(ELDCardForm::Count)] = {};
     int32 Types[int32(ELDCardType::Count)] = {};
     uint16 Previous = 199;
     for (const FLDDemoCardDefinition& Row : Definitions.Cards)
     {
-        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-311"), *Row.Id),
-            Row.NativeId > Previous && Row.NativeId <= 311);
+        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-324"), *Row.Id),
+            Row.NativeId > Previous && Row.NativeId <= 324);
         Previous = Row.NativeId;
         ++Forms[int32(Row.Form)];
         ++Types[int32(Row.Type)];
@@ -1436,9 +1436,9 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("FindCard resolves %s to its own row: %s"), *Row.Id, *Error),
             Snapshot->FindCard(Row.Id, Found, Error) && Found == &Row);
     }
-    TestTrue(TEXT("Twenty skill, ten dash and fifty-five body cards, five element medals and six build cards"),
+    TestTrue(TEXT("Twenty skill, ten dash and fifty-five body cards, five element medals and nineteen build cards"),
         Forms[int32(ELDCardForm::Skill)] == 20 && Forms[int32(ELDCardForm::Dash)] == 10
-        && Forms[int32(ELDCardForm::Body)] == 55 && Forms[int32(ELDCardForm::Medal)] == 5 && Forms[int32(ELDCardForm::Build)] == 6);
+        && Forms[int32(ELDCardForm::Body)] == 55 && Forms[int32(ELDCardForm::Medal)] == 5 && Forms[int32(ELDCardForm::Build)] == 19);
     TestTrue(TEXT("Every card type has cards"), Algo::AllOf(Types, [](int32 Count) { return Count > 0; }));
     const FLDDemoCardParameters& Cards = Definitions.Parameters.Cards;
     TestTrue(TEXT("Capacity 6 plus one per three levels, three-card offers, three free rerolls plus one per rest"),

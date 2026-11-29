@@ -1002,6 +1002,11 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "dispel_root"}, cost], "CardForm"),
             ([{"op": "ground_state", "kind": "fire"}, cost], "CardForm"),
             ([{"op": "root", "duration": q("s", 1)}, cost], "CardForm"),
+            # A bound cost is never zero or negative (a negative one would let a card pay for others).
+            ([damage, {"op": "craft_cost", "momentum": q("momentum", 0)}], "IneffectiveEffect"),
+            ([damage, {"op": "craft_cost", "momentum": q("momentum", -5)}], "."),
+            ([damage, {"op": "craft_cost", "cooldown": q("s", -1)}], "."),
+            ([damage, {"op": "craft_cost", "windup": q("s", 0)}], "."),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(code=code, ops=[effect["op"] for effect in effects]):
