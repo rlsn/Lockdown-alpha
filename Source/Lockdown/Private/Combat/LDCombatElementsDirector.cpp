@@ -298,7 +298,7 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
         const FLDDemoEmpowerParameters* EmpowerP=EmpowerTerms();
         const int64 ReactionP2=EmpowerP && !bOwnHitScope ? EmpowerP->DerivedReactionP2 : Catalog()->Get().Parameters.Momentum.ReactionP2;
         if (FLDBodyCombatState* Trigger=FindBody(Applier.SourceBody); Trigger && !Trigger->bPendingDeath && ReactionP2>0)
-        { GrantMomentum(*Trigger,ReactionP2,ELDMomentumBook::Reaction); }
+        { GrantMomentum(*Trigger,ReactionP2,ELDMomentumBook::Reaction,bOwnHitScope ? TEXT("reaction_own_hit") : TEXT("reaction_derived")); }
     }
     // The brains keystone (#330 §4.4): a reaction its holder triggers refunds 30% of paid cast momentum (or grants reaction
     // momentum on 0-cost medal triggers, once per cast) and cuts every cooling learned skill by 1.0 s. Free auto-recasts
@@ -317,13 +317,17 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
             const int64 RefundP2=EmpowerTerms() ? 0 : PaidP2>0
                 ? PaidP2/10000*Parameters.KeystoneBrainsMomentumRefundBp+PaidP2%10000*Parameters.KeystoneBrainsMomentumRefundBp/10000
                 : Parameters.KeystoneBrainsReactionMomentumP2;
-            if (RefundP2>0) { GrantMomentum(*SourceBody,RefundP2,ELDMomentumBook::Reaction); }
+            if (RefundP2>0) { GrantMomentum(*SourceBody,RefundP2,ELDMomentumBook::Reaction,PaidP2>0 ? TEXT("brains_refund") : TEXT("brains_unpaid")); }
             if (FLDCombatEntityRecord* Record=FindRecord(SourceBody->Victim.EntityId))
             {
                 for (FLDCombatTrack& Track : Record->Tracks)
                 {
                     if (Track.Kind==ELDCombatSourceKind::Learned && Track.ReadyAtMs>NowMs)
-                    { Track.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs,NowMs,Parameters.KeystoneBrainsCooldownCutMs); }
+                    {
+                        const int64 Before=Track.ReadyAtMs;
+                        Track.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs,NowMs,Parameters.KeystoneBrainsCooldownCutMs);
+                        BookCooldownCut(*SourceBody,TEXT("brains"),Before,Track.ReadyAtMs);
+                    }
                 }
                 MarkViewChanged(SourceBody->Victim.EntityId);
             }

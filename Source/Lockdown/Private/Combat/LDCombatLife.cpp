@@ -268,6 +268,7 @@ bool ALDCombatDirector::InstallCombatBody(ALDCharacter& Body,FLDBodyCombatState&
     Out={Prepared.Victim,Prepared.Identity};
     LDCombatLifeDetail::ApplyMoveSpeed(Body,Prepared.AttributeProjection.Final);
     const FGuid Entity=Prepared.Victim.EntityId;
+    Prepared.MomentumEntryP2=Prepared.Resources.MomentumP2;
     Bodies.Add(&Body,MoveTemp(Prepared));
     MarkViewChanged(Entity);
     Error.Reset();

@@ -1411,7 +1411,7 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
     {
         Hit.bCritical|=Package.bAlwaysCrit;
         Hit.BreachStacks+=Package.BreachStacks;
-        if (Package.MomentumP2>0) { GrantMomentum(Body,Package.MomentumP2,ELDMomentumBook::Skill); }
+        if (Package.MomentumP2>0) { GrantMomentum(Body,Package.MomentumP2,ELDMomentumBook::Skill,TEXT("empower_package")); }
         if (Package.Charges==0 && Package.LastStunMs>0) { Hit.StunDurationMs=FMath::Max(Hit.StunDurationMs,Package.LastStunMs); }
     }
     // An A04 push leaves from the holder's foot (this one if the holder is gone when it lands).

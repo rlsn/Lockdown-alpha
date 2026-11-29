@@ -235,8 +235,10 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
                         if (Track.Kind==ELDCombatSourceKind::Learned && Track.DefinitionId==Hit.Source.DefinitionId && Track.ReadyAtMs>NowMs)
                         {
                             const int64 Rem=Track.ReadyAtMs-NowMs;
+                            const int64 Before=Track.ReadyAtMs;
                             Track.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs,NowMs,
                                 Rem/10000*Backstab.CostRatioBp+Rem%10000*Backstab.CostRatioBp/10000);
+                            BookCooldownCut(*Source,TEXT("backstab"),Before,Track.ReadyAtMs);
                         }
                     }
                     MarkViewChanged(Source->Victim.EntityId);
@@ -461,7 +463,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     if (Damage.KeystoneGuardCutP2>0)
     {
         Body->KeystoneThickSkinReadyAtMs=KeystoneGuardReadyAtMs;
-        GrantMomentum(*Body,1000,ELDMomentumBook::Reaction);
+        GrantMomentum(*Body,1000,ELDMomentumBook::Reaction,TEXT("keystone_thick_skin"));
         if (!LDMatchLifecycle::AddDurationMs(NowMs,Content->Get().Parameters.KeystoneThickSkinSteadyMs,Body->KeystoneSteadyUntilMs,Error))
         { return false; }
     }
@@ -487,7 +489,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         }
         if (Parry.LimitP2>0)
         {
-            GrantMomentum(*Body,Parry.LimitP2,ELDMomentumBook::Skill);
+            GrantMomentum(*Body,Parry.LimitP2,ELDMomentumBook::Skill,TEXT("parry_counter"));
             if (SourceActor && Actor)
             {
                 if (auto* Mov=Cast<ULDCharacterMovementComponent>(Actor->GetCharacterMovement()))
@@ -778,7 +780,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         if (EmpowerP && EmpowerP->DamagedPerPercentP2>0 && !bProtected && Hit.SourceEntity!=Body->Victim.EntityId
             && Body->Victim.Kind==ELDVictimKind::Contender && Body->Resources.MaxHpP2>0 && Damage.HPLostP2>0)
         {
-            GrantMomentum(*Body,Damage.HPLostP2*100/Body->Resources.MaxHpP2*EmpowerP->DamagedPerPercentP2,ELDMomentumBook::Other);
+            GrantMomentum(*Body,Damage.HPLostP2*100/Body->Resources.MaxHpP2*EmpowerP->DamagedPerPercentP2,ELDMomentumBook::Other,TEXT("empower_damaged"));
         }
         // Skill branch riders of the release on each of its native direct hits.
         if (!bProtected && bNativeDirect && Hit.CastLedger && !Hit.CastLedger->Riders.IsEmpty()
