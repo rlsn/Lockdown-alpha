@@ -36,6 +36,7 @@
 - **26 主动与 7 种目标模式全覆盖**：`LDOpponentPolicy` 按 `ELDDemoTargetMode`（`Self`、`Unit`、`Direction`、`GroundPoint`、`Cone`、`Line` 及通用 `Dash`）与技能角色（控制、护盾/解控、突进、爆发、持续区、召唤/墙体）生成瞄准点与施法时机。技能形状按已学分支的变体读取（分支可改目标、元素与效果）；自身嘲讽在半径内对敌方参赛者作为控制施放（不只用于打断喷漆）；自身护盾/格挡在低血保命之外，也在敌方参赛者进入普攻射程且无更优技能时施放。
 - **质变目标（`DrawBreakoutGoal` / `BreakoutProgress`）**：每个 AI 在第一个构筑步前按 `AI.BreakoutChance` 抽一套 AI 可用的质变样板（`LDBreakoutPresets`，不含 DEV 与评估专用的地雷阵和抽裤腰带）作为本局目标；对局代数轮换样板顺序，房间名单里的每个座位取下一套，所以同房 AI 目标互不重复。目标技能在主动三选一、图纸学习与休息室替换中优先于其他偏好；技能点先给未到目标分支的目标技能并沿目标分支走；样板指定的属性（攒个大的：力道，刺猬肉山：脸皮）成为第一关键石且不会被洗点；目标里的牌按 `AI.BreakoutCardScore` 加分。`LD_AI_BREAKOUT_GOAL` 记录抽到的目标，`LD_AI_SUMMARY` 的 `goal_skills`、`goal_cards` 记录局末达成的目标技能（到目标分支）与已装目标牌数。
 - **构筑牌、元素勋章与终局改装**：优先选择与已学技能宿主形态/词汇匹配的构筑牌并装入容量格（库存中最契合的先装，勋章优先且不占容量）；容量满时若库存牌比已装最不契合的牌更契合（与已学技能共享词汇、目标样板牌加分），先卸下后者再装入；拾得元素勋章后装入空元素槽；R3 从候选终局改装中选定一项。质变样板（`LDBreakoutPresets`）自带满级全部合法属性点分配，DEV 与构筑评估不再依赖之后由谁加点。
+- **合成技能（`EffectiveActive` / `BuildCardGain`）**：AI 从不按具体技能 id 判断合成技能。已学槽位的有效条款由 `EffectiveActive` 给出：固定技能读已学分支的目标、前摇、元素与效果；合成白板（`bCrafted`）取本人等级的白板值，再用 `LDSkillCraft::Compose` 叠上本人装在它上面的构筑牌（与战斗编译同一折叠；工坊改装牌不在内），白板无元素时取第一个元素载荷。施法形状、控制/击退/减速的使用时机、五维权重与评估提前量都读这份条款；劲的代价读本人战斗视图（`FLDOpponentSource::MomentumCostP2`），付不起的释放不发出。构筑牌（`ELDCardForm::Build`）的选牌、装牌与换牌按 `BuildCardGain` 打分：在 `CardTargetReason` 接受的合成槽中，按它带来的新载荷种类（已有载荷被加强再计一）减去绑定代价占比（劲占满条、冷却与前摇占冷却）乘 `AI.CardVocabScore`，取最高的槽（同分按 Q/W/E），装后劲代价超过满条的槽不考虑；没有合成槽时构筑牌不装，也不会放到固定技能上。
 - **五维加点与双关键石聚焦（`RelevantStats` / `AllocatePoints` / `WantsRespec`）**：
   - 综合已学主动的当前 1–3 级分支效果（`ADRatioBp`、`APRatioBp`、`AdaptiveRatioBp`、`MaxHPRatioBp`、`ArmorRatioBp` 及强化普攻效果）与已装构筑牌词汇（普攻/三段/攻速/暴击、冲刺机动、施法元素、生命/护甲）评估体格、脸皮、力道、脑力、身手五维权重。
   - `stat_agility`（身手）全程开放且不会被 `WantsRespec` 误洗点；普攻/攻速/暴击向构筑优先聚焦身手与力道，先点满第 1 个 18 点关键石后立即聚焦第 2 核心属性冲第 2 个 18 点关键石，双关键石成型后再均衡剩余相关属性。
@@ -43,6 +44,6 @@
 
 ## 检查入口
 
-- 纯规则：`Lockdown.Rules.OpponentPolicy*`、`Lockdown.Rules.DemoOpponentPolicy.*`（含 `BodyDetours`、`CastWarnings`、`StreetRing`、`RecoveryOrb`）、`Lockdown.Rules.CampDecision*`。
+- 纯规则：`Lockdown.Rules.OpponentPolicy*`、`Lockdown.Rules.DemoOpponentPolicy.*`（含 `BodyDetours`、`CastWarnings`、`StreetRing`、`RecoveryOrb`、`CraftedTerms`、`CraftedCards`、`CraftedAfford`）、`Lockdown.Rules.SkillCraft.Invariant*`（合成器不变量）、`Lockdown.Rules.CampDecision*`。
 - 拥有连接场景：`Scripts/RunDemoOpponentCheck.ps1`（含满房 AI 自主任命、成长、清营、战斗与喷漆守护）。
 - 机器人对局：`Scripts/RunDemoOpponentCheck.ps1 -BotMatch`（满房 AI 整局跑完、无报错、每个 AI 都在成长，只判不变量；见[验证手册](VERIFICATION.md#机器人对局)）。
