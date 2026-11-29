@@ -3773,9 +3773,9 @@ bool FLDDevBreakoutPresetsTest::RunTest(const FString& Parameters)
     // Spec §7.6: the nine P2 samples and the P4 minefield, then the evaluation-only samples, each a valid max-level build that
     // Combat projects with every card installed; the AI aims only at the P2 ones.
     const TArray<FLDBreakoutPreset>& All = LDBreakoutPresets::All();
-    bool bGood = TestEqual(TEXT("Eleven samples"), All.Num(), 11)
+    bool bGood = TestEqual(TEXT("Twelve samples"), All.Num(), 12)
         && TestTrue(TEXT("The minefield follows the P2 samples and no sample after the P2 ones is an AI goal"),
-            FString(All[9].Id) == TEXT("breakout_minefield") && FString(All.Last().Id) == TEXT("breakout_long_grab")
+            FString(All[9].Id) == TEXT("breakout_minefield") && FString(All.Last().Id) == TEXT("breakout_skill_engine_no_k01")
             && !All[9].bAIGoal && !All.Last().bAIGoal
             && Algo::CountIf(All, [](const FLDBreakoutPreset& Preset) { return Preset.bAIGoal; }) == 9);
     TSet<FString> Ids;

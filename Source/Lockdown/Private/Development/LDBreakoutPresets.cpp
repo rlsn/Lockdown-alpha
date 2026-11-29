@@ -83,6 +83,14 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
     LongGrab.Allocation = {{TEXT("stat_strength"), 18}, {TEXT("stat_agility"), 18}, {TEXT("stat_physique"), 4},
         {TEXT("stat_thick_skin"), 4}, {TEXT("stat_brains"), 4}};
     Out.Add(MoveTemp(LongGrab));
+    // B02 N4 (evaluation only, never an AI goal): 技能永动机 without its three K01, to split the K01 engine from haste 100.
+    FLDBreakoutPreset EngineNoK01{TEXT("breakout_skill_engine_no_k01"), TEXT("技能永动机去 K01（评估）"),
+        {{TEXT("active_snark_bolt"), EB::B1}, {TEXT("active_zap"), EB::B1}, {TEXT("active_calculus_drop"), EB::A2}},
+        {{TEXT("card_encore"), ET::Skill, 2}, {TEXT("card_quick_brain"), ET::Body}}, nullptr, 0, 10000};
+    EngineNoK01.bAIGoal = false;
+    EngineNoK01.Allocation = {{TEXT("stat_brains"), 18}, {TEXT("stat_agility"), 18}, {TEXT("stat_physique"), 4},
+        {TEXT("stat_thick_skin"), 4}, {TEXT("stat_strength"), 4}};
+    Out.Add(MoveTemp(EngineNoK01));
     return Out;
 }
 }
