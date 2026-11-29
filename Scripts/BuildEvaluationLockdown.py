@@ -27,7 +27,7 @@ import re
 from pathlib import Path
 
 ADAPTER_ID = "lockdown-demo"
-ADAPTER_VERSION = 22
+ADAPTER_VERSION = 24
 # LDBuildEvaluation::MaxCases and MaxBuildSteps of the native driver (LDBuildEvaluationProbe.h); a larger plan is refused
 # before any run.
 NATIVE_MAX_CASES = 500
@@ -124,6 +124,9 @@ METRICS = {
 # host): one run is all off or all on, so off/on is compared across two runs of the same seeds. An AI picks its own host
 # unless empower_host forces one for both duelists.
 EMPOWER_HOSTS = ("Basic", "Q", "W", "E", "D")
+# Host-wide experiment switches a duel_site scenario may add (host_switches): the -LDProto* prototypes (LDProtoFlags);
+# RunBuildEvaluation.ps1 passes them after the empower switches and the runner record must match.
+HOST_SWITCH = re.compile(r"-LDProto[A-Za-z][A-Za-z0-9]*(?:=[A-Za-z0-9_.]+)?")
 # One empowerment is one applied line (the release that paid). A prepaid line is the delivery of an empowerment an earlier
 # applied release already paid for (a Q that empowers the next basic): paid 0, host and serial of the delivering action.
 EMPOWER_DONE = ("applied",)
@@ -229,6 +232,7 @@ def describe(project_root):
                                "first_field_ms": first_field_ms,
                                "supply_xp": [0, cumulative_xp(progression)[-1]],
                                "empower": [False, True], "empower_host": list(EMPOWER_HOSTS),
+                               "host_switches": HOST_SWITCH.pattern,
                                "xp_to_next": progression["xp_to_next"],
                                "active_offer_levels": progression["active_offer_levels"],
                                "card_capacity_base": int(content["parameters"]["CARDS.CapacityBase"]),
@@ -671,7 +675,7 @@ def scenario_problems(scenario, caps):
     params = scenario["parameters"]
     spec = caps["scenarios"]["duel_site"]["parameters"]
     problems = []
-    unknown = set(params) - {"site", "duel_timeout_ms", "supply_xp", "clear_camps", "empower", "empower_host"}
+    unknown = set(params) - {"site", "duel_timeout_ms", "supply_xp", "clear_camps", "empower", "empower_host", "host_switches"}
     if unknown:
         problems.append(f"IllegalScenario: unknown duel_site parameters {sorted(unknown)}")
     if "clear_camps" in params and not isinstance(params["clear_camps"], bool):
@@ -691,15 +695,21 @@ def scenario_problems(scenario, caps):
         problems.append("IllegalScenario: empower is true or false (the Host-wide -LDEmpower switch)")
     if "empower_host" in params and (params.get("empower") is not True or params["empower_host"] not in EMPOWER_HOSTS):
         problems.append(f"IllegalScenario: empower_host needs empower true and is one of {', '.join(EMPOWER_HOSTS)}")
+    switches = params.get("host_switches", [])
+    if not isinstance(switches, list) or any(not isinstance(item, str) or not HOST_SWITCH.fullmatch(item) for item in switches):
+        problems.append("IllegalScenario: host_switches lists Host experiment switches -LDProto<Name>[=<value>] "
+                        "(value: letters, digits, '.', '_')")
+    elif len(set(switches)) != len(switches):
+        problems.append("IllegalScenario: host_switches repeats a switch")
     return problems
 
 
 def engine_switches(manifest):
     """The Host command-line switches the manifest's scenario needs (RunBuildEvaluation.ps1 passes them)."""
     params = manifest["scenario"]["parameters"]
-    if not params.get("empower"):
-        return []
-    return ["-LDEmpower"] + ([f"-LDEmpowerHost={params['empower_host']}"] if params.get("empower_host") else [])
+    empower = (["-LDEmpower"] + ([f"-LDEmpowerHost={params['empower_host']}"] if params.get("empower_host") else [])
+               if params.get("empower") else [])
+    return empower + list(params.get("host_switches", []))
 
 
 def runner_problems(manifest, runner):
@@ -1029,7 +1039,9 @@ def level_card_problems(events, ids, plan, contenders, t_out, caps, supply):
                     or reward.get("level") != interval
                     or stage.get("cards", "").split(",") != expected or grant.get("card_offers") != "0"):
                 problems.append(f"PresetNotApplied: the {role} staged, supplied or granted level cards differ from the plan")
-        held = sorted(card["id"] for card in contenders[role]["cards"])
+        # Level-up medals are production rewards of the supply's levels, never level cards (B02: an L16 supply grants them).
+        held = sorted(card["id"] for card in contenders[role]["cards"]
+                      if caps["mechanics"].get(card["id"], {}).get("form") != "medal")
         if held != sorted(expected):
             problems.append(f"PresetNotApplied: the {role} ends with cards {held}, the level cards are {sorted(expected)}")
     return problems
@@ -1743,6 +1755,9 @@ def limitations(manifest, caps):
         out.append("自动强化是整个房主进程的开关（-LDEmpower）：本次运行所有 Case 都开启，off/on 对照是同一组种子的两次运行，"
                    "不在一次运行内成对。" + (f"双方宿主都被 -LDEmpowerHost={host} 固定。" if host else
                    "宿主由 AI 按“宿主上的牌阶 + 技能分支阶”自选，实际宿主见各 Case facts.empower.hosts。"))
+    if manifest["scenario"]["parameters"].get("host_switches"):
+        out.append("房主实验开关（" + " ".join(manifest["scenario"]["parameters"]["host_switches"]) + "）作用于整个房主进程，"
+                   "所有 Case 都开启；与不带开关的对照是同一组种子的两次运行，不在一次运行内成对。")
     if manifest["sample_class"] == "legal_search":
         out.append("候选由原生抽取按 Case 种子真实抽出，选择按计划规则；搜索频率不是自然出现率。")
     return out
