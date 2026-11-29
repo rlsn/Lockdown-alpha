@@ -2574,4 +2574,34 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
     TestEqual(TEXT("Delivery names"),LDHUD::DeliveryName(ELDDemoTargetMode::GroundPoint),FString(TEXT("投掷")));
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCraftPayloadLinesTest,"Lockdown.Rules.HUDCraftPayloadLines",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDCraftPayloadLinesTest::RunTest(const FString&)
+{
+    HudRegisterCraftTable();
+    ON_SCOPE_EXIT{FStringTableRegistry::Get().UnregisterStringTable(HudCraftTable);};
+    // The ground blank with one card carrying a zone, a shield, a pull toward the centre and a momentum gain.
+    FLDDemoContentDefinitions Content=HudCraftContent();
+    FLDDemoEffectDefinition Area=HudCraftEffect(ELDDemoEffectOp::Zone);Area.RadiusCm.Numerator=200;Area.DurationMs=2000;Area.IntervalMs=500;Area.Count=4;
+    FLDDemoEffectDefinition Tick=HudCraftEffect(ELDDemoEffectOp::ZoneDamage);Tick.BaseP2=800;
+    FLDDemoEffectDefinition Guard=HudCraftEffect(ELDDemoEffectOp::Shield);Guard.BaseP2=7000;Guard.DurationMs=3000;
+    FLDDemoEffectDefinition Shove=HudCraftEffect(ELDDemoEffectOp::Knockback);Shove.DistanceCm.Numerator=100;Shove.DurationMs=200;
+    FLDDemoEffectDefinition Pull=HudCraftEffect(ELDDemoEffectOp::Pull);Pull.DistanceCm.Numerator=180;Pull.DurationMs=250;Pull.bCenterOnly=true;
+    FLDDemoEffectDefinition Gain=HudCraftEffect(ELDDemoEffectOp::MomentumGain);Gain.BaseP2=600;
+    Content.Cards[0].Effects={Area,Tick,Guard,Shove,Pull,Gain};
+    LDHUD::FCardStats Stats;
+    const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(Content,Content.Abilities[0],Stats,{FName(TEXT("test_build_fire"))});
+    TestTrue(TEXT("The card composes"),Craft.bKnown);
+    const LDHUD::FCraftNumbers& N=Craft.Numbers;
+    TestTrue(TEXT("The zone's terms"),N.ZoneRadiusCm==200.&&N.ZoneMs==2000&&N.ZonePulses==4&&N.ZoneDamageP2==800);
+    TestTrue(TEXT("The shield and its time"),N.ShieldP2==7000&&N.ShieldMs==3000);
+    TestTrue(TEXT("The pull toward the centre"),N.PullCm==180.&&N.bPullCenter);
+    TestEqual(TEXT("The momentum gain"),N.MomentumGainP2,int64(600));
+    // Only the blank's root has no number of its own.
+    TestTrue(TEXT("New payloads get their own lines"),N.Other.Num()==1&&N.Other[0]==LDHUD::EffectLine(Content.Abilities[0].Values.Effects[2]));
+    const FString Body=Craft.Body();
+    TestTrue(TEXT("The pull replaces the knockback"),Body.Contains(TEXT("拉向中心 180 厘米"))&&!Body.Contains(LDTerms::WorkshopKnockback));
+    TestTrue(TEXT("The zone line"),Body.Contains(TEXT("区域 200 厘米 · 2s · 4 跳 · 每跳 8")));
+    TestTrue(TEXT("The shield line"),Body.Contains(FString::Printf(TEXT("%s 70 · 3s"),LDTerms::Shield)));
+    return true;
+}
 #endif

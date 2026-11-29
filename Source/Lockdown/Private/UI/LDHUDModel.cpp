@@ -2846,6 +2846,18 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
     LDHUD::FCraftNumbers Out;
     Out.MomentumCostP2=Terms.Values.MomentumCostP2;Out.CooldownMs=Terms.Values.CooldownMs;Out.WindupMs=Terms.WindupMs;
     Out.RangeCm=HudCm(Terms.Target.RangeCm);
+    // A package as the card text reads it (CardValue): the adaptive part takes the larger of the extra attack (x1.4) and the
+    // power, and so does the package's type; a shield or heal reads the whole max HP, damage only the part above the base.
+    const bool bPhysicalStat=Stats.BonusADP2*14>=Stats.APP2*10;
+    const auto Package=[&Stats,bPhysicalStat](const FLDDemoEffectDefinition& Effect,bool bWholeMaxHP,bool bFactor)
+    {
+        const int64 AdaptiveStatP2=bPhysicalStat?Stats.BonusADP2:Stats.APP2;
+        int64 P2=Effect.BaseP2+HudRatioTerm(Effect.ADRatioBp,Stats.ADP2)+HudRatioTerm(Effect.APRatioBp,Stats.APP2)
+            +HudRatioTerm(Effect.AdaptiveRatioBp,AdaptiveStatP2)+HudRatioTerm(Effect.MaxHPRatioBp,bWholeMaxHP?Stats.MaxHPP2:Stats.BonusMaxHPP2)
+            +HudRatioTerm(Effect.ArmorRatioBp,Stats.ArmorP2)+HudRatioTerm(Effect.ResistRatioBp,Stats.ArmorP2+Stats.MagicResistP2);
+        if(bFactor&&Stats.DamageFactorBp!=10000){P2=P2/10000*Stats.DamageFactorBp+P2%10000*Stats.DamageFactorBp/10000;}
+        return P2;
+    };
     for(const FLDDemoEffectDefinition& Effect:Terms.Values.Effects)
     {
         const ELDDemoEffectOp Op=Effect.GetOp();
@@ -2854,19 +2866,27 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
         {
         case ELDDemoEffectOp::Damage:
         {
-            // The one package of the hit, as the card text reads it (CardValue): the adaptive part takes the larger of the
-            // extra attack (x1.4) and the power, and so does the package's type.
-            const bool bPhysicalStat=Stats.BonusADP2*14>=Stats.APP2*10;
-            const int64 AdaptiveStatP2=bPhysicalStat?Stats.BonusADP2:Stats.APP2;
-            int64 P2=Effect.BaseP2+HudRatioTerm(Effect.ADRatioBp,Stats.ADP2)+HudRatioTerm(Effect.APRatioBp,Stats.APP2)
-                +HudRatioTerm(Effect.AdaptiveRatioBp,AdaptiveStatP2)+HudRatioTerm(Effect.MaxHPRatioBp,Stats.BonusMaxHPP2)
-                +HudRatioTerm(Effect.ArmorRatioBp,Stats.ArmorP2)+HudRatioTerm(Effect.ResistRatioBp,Stats.ArmorP2+Stats.MagicResistP2);
-            if(Stats.DamageFactorBp!=10000){P2=P2/10000*Stats.DamageFactorBp+P2%10000*Stats.DamageFactorBp/10000;}
-            Out.DamageP2=P2;
+            Out.DamageP2=Package(Effect,false,true);
             Out.bAdaptive=Effect.AdaptiveRatioBp>0;
             Out.DamageType=Out.bAdaptive?(bPhysicalStat?ELDDemoDamageType::Physical:ELDDemoDamageType::Magical):Effect.DamageType;
             break;
         }
+        case ELDDemoEffectOp::ZoneDamage: Out.ZoneDamageP2=Package(Effect,false,true);break;
+        case ELDDemoEffectOp::Shield: Out.ShieldP2=Package(Effect,true,false);Out.ShieldMs=Effect.DurationMs;break;
+        case ELDDemoEffectOp::Heal: Out.HealP2=Package(Effect,true,false);break;
+        case ELDDemoEffectOp::DispelSlow: Out.bDispelSlow=true;break;
+        case ELDDemoEffectOp::Pull: Out.PullCm=HudCm(Effect.DistanceCm);Out.bPullCenter=Effect.bCenterOnly;break;
+        case ELDDemoEffectOp::DashBack: Out.DashBackCm=HudCm(Effect.DistanceCm);break;
+        case ELDDemoEffectOp::MomentumGain: Out.MomentumGainP2=Effect.BaseP2;break;
+        case ELDDemoEffectOp::MomentumSteal: Out.MomentumStealP2=Effect.BaseP2;break;
+        case ELDDemoEffectOp::Zone: Out.ZoneRadiusCm=HudCm(Effect.RadiusCm);Out.ZoneMs=Effect.DurationMs;Out.ZonePulses=Effect.Count;break;
+        case ELDDemoEffectOp::ZoneSlow: Out.ZoneSlowBp=Effect.RatioBp;break;
+        case ELDDemoEffectOp::ZoneBurn: Out.ZoneBurn=Effect.Count;break;
+        case ELDDemoEffectOp::ZoneWet: Out.bZoneWet=true;break;
+        case ELDDemoEffectOp::Bag:
+            // Its life at the owner's level: the base and the per-level part above level 1.
+            Out.BagMs=Effect.DurationMs;Out.BagHPP2=Effect.BaseP2+Effect.LimitP2*FMath::Max(0,int32(Stats.Level)-1);break;
+        case ELDDemoEffectOp::ContactTrap: Out.TrapMs=Effect.DurationMs;Out.TrapRadiusCm=HudCm(Effect.RadiusCm);break;
         case ELDDemoEffectOp::Burn: Out.Burn=Effect.Count;break;
         case ELDDemoEffectOp::Breach: Out.Breach=Effect.Count;break;
         case ELDDemoEffectOp::Slow: Out.SlowBp=Effect.RatioBp;Out.SlowMs=Effect.DurationMs;break;
@@ -2905,6 +2925,22 @@ TArray<FString> HudCraftChanges(const LDHUD::FCraftNumbers& A,const LDHUD::FCraf
     HudCraftChange(Out,LDTerms::Slow,HudPercent(A.SlowBp)+TEXT(" ")+HudSeconds(A.SlowMs),HudPercent(B.SlowBp)+TEXT(" ")+HudSeconds(B.SlowMs),A.SlowMs<=0);
     HudCraftChange(Out,LDTerms::Stun,HudSeconds(A.StunMs),HudSeconds(B.StunMs),A.StunMs<=0);
     HudCraftChange(Out,LDTerms::WorkshopKnockback,HudDecimal(A.KnockbackCm)+TEXT(" 厘米"),HudDecimal(B.KnockbackCm)+TEXT(" 厘米"),A.KnockbackCm<=0.);
+    HudCraftChange(Out,TEXT("拉近"),HudDecimal(A.PullCm)+TEXT(" 厘米"),HudDecimal(B.PullCm)+TEXT(" 厘米"),A.PullCm<=0.);
+    HudCraftChange(Out,TEXT("后撤"),HudDecimal(A.DashBackCm)+TEXT(" 厘米"),HudDecimal(B.DashBackCm)+TEXT(" 厘米"),A.DashBackCm<=0.);
+    HudCraftChange(Out,TEXT("得劲"),HudPoints(A.MomentumGainP2),HudPoints(B.MomentumGainP2),A.MomentumGainP2<=0);
+    HudCraftChange(Out,TEXT("夺劲"),HudPoints(A.MomentumStealP2),HudPoints(B.MomentumStealP2),A.MomentumStealP2<=0);
+    const auto Whole=[](int64 P2){return FString::Printf(TEXT("%lld"),(P2+50)/100);};
+    HudCraftChange(Out,LDTerms::Shield,Whole(A.ShieldP2),Whole(B.ShieldP2),A.ShieldP2<=0);
+    HudCraftChange(Out,TEXT("治疗"),Whole(A.HealP2),Whole(B.HealP2),A.HealP2<=0);
+    if(B.bDispelSlow&&!A.bDispelSlow){Out.Add(FString(TEXT("+解除"))+LDTerms::Slow);}
+    HudCraftChange(Out,TEXT("区域"),HudSeconds(A.ZoneMs)+TEXT(" ")+FString::FromInt(A.ZonePulses)+TEXT(" 跳"),
+        HudSeconds(B.ZoneMs)+TEXT(" ")+FString::FromInt(B.ZonePulses)+TEXT(" 跳"),A.ZoneMs<=0);
+    HudCraftChange(Out,TEXT("每跳"),Whole(A.ZoneDamageP2),Whole(B.ZoneDamageP2),A.ZoneDamageP2<=0);
+    HudCraftChange(Out,TEXT("区域减速"),HudPercent(A.ZoneSlowBp),HudPercent(B.ZoneSlowBp),A.ZoneSlowBp<=0);
+    HudCraftChange(Out,TEXT("区域灼烧"),FString::Printf(TEXT("%d 层"),A.ZoneBurn),FString::Printf(TEXT("%d 层"),B.ZoneBurn),A.ZoneBurn<=0);
+    if(B.bZoneWet&&!A.bZoneWet){Out.Add(TEXT("+区域")+LDHUD::ElementName(ELDDemoElement::Water));}
+    HudCraftChange(Out,TEXT("书包墙"),HudSeconds(A.BagMs),HudSeconds(B.BagMs),A.BagMs<=0);
+    HudCraftChange(Out,TEXT("陷阱"),HudSeconds(A.TrapMs),HudSeconds(B.TrapMs),A.TrapMs<=0);
     HudCraftChange(Out,TEXT("范围"),HudDecimal(A.RadiusCm)+TEXT(" 厘米"),HudDecimal(B.RadiusCm)+TEXT(" 厘米"),A.RadiusCm<=0.);
     for(const FString& Line:B.Other){if(!A.Other.Contains(Line)){Out.Add(TEXT("+")+Line);}}
     HudCraftChange(Out,TEXT("劲耗"),HudPoints(A.MomentumCostP2),HudPoints(B.MomentumCostP2),false);
@@ -3014,9 +3050,30 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
     if(N.Breach>0){Riders.Add(FString::Printf(TEXT("%s %d 层"),LDTerms::Breach,N.Breach));}
     if(N.SlowMs>0){Riders.Add(FString::Printf(TEXT("%s %s · %s"),LDTerms::Slow,*HudPercent(N.SlowBp),*HudSeconds(N.SlowMs)));}
     if(N.StunMs>0){Riders.Add(FString::Printf(TEXT("%s %s"),LDTerms::Stun,*HudSeconds(N.StunMs)));}
-    if(N.KnockbackCm>0.){Riders.Add(FString::Printf(TEXT("%s %s 厘米"),LDTerms::WorkshopKnockback,*HudDecimal(N.KnockbackCm)));}
+    // A pull turns the knockback into a pull.
+    if(N.PullCm>0.){Riders.Add(FString::Printf(TEXT("%s %s 厘米"),N.bPullCenter?TEXT("拉向中心"):TEXT("拉近"),*HudDecimal(N.PullCm)));}
+    else if(N.KnockbackCm>0.){Riders.Add(FString::Printf(TEXT("%s %s 厘米"),LDTerms::WorkshopKnockback,*HudDecimal(N.KnockbackCm)));}
+    if(N.MomentumGainP2>0){Riders.Add(FString::Printf(TEXT("得%s %s"),LDTerms::Momentum,*HudPoints(N.MomentumGainP2)));}
+    if(N.MomentumStealP2>0){Riders.Add(FString::Printf(TEXT("夺%s %s"),LDTerms::Momentum,*HudPoints(N.MomentumStealP2)));}
+    if(N.DashBackCm>0.){Riders.Add(FString::Printf(TEXT("后撤 %s 厘米"),*HudDecimal(N.DashBackCm)));}
     Riders.Append(N.Other);
     if(!Riders.IsEmpty()){Out.Lines.Add(FString::Join(Riders,TEXT(" · ")));}
+    TArray<FString> Made;
+    if(N.ShieldP2>0){Made.Add(FString::Printf(TEXT("%s %lld · %s"),LDTerms::Shield,(N.ShieldP2+50)/100,*HudSeconds(N.ShieldMs)));}
+    if(N.HealP2>0){Made.Add(FString::Printf(TEXT("治疗 %lld"),(N.HealP2+50)/100));}
+    if(N.bDispelSlow){Made.Add(FString(TEXT("解除"))+LDTerms::Slow);}
+    if(N.ZoneMs>0)
+    {
+        FString Zone=FString::Printf(TEXT("区域 %s 厘米 · %s · %d 跳"),*HudDecimal(N.ZoneRadiusCm),*HudSeconds(N.ZoneMs),N.ZonePulses);
+        if(N.ZoneDamageP2>0){Zone+=FString::Printf(TEXT(" · 每跳 %lld"),(N.ZoneDamageP2+50)/100);}
+        if(N.ZoneSlowBp>0){Zone+=FString::Printf(TEXT(" · %s %s"),LDTerms::Slow,*HudPercent(N.ZoneSlowBp));}
+        if(N.ZoneBurn>0){Zone+=FString::Printf(TEXT(" · %s %d 层"),LDTerms::Burn,N.ZoneBurn);}
+        if(N.bZoneWet){Zone+=TEXT(" · ")+ElementName(ELDDemoElement::Water);}
+        Made.Add(Zone);
+    }
+    if(N.BagMs>0){Made.Add(FString::Printf(TEXT("书包墙 %s · 生命 %lld"),*HudSeconds(N.BagMs),(N.BagHPP2+50)/100));}
+    if(N.TrapMs>0){Made.Add(FString::Printf(TEXT("陷阱 %s · 半径 %s 厘米"),*HudSeconds(N.TrapMs),*HudDecimal(N.TrapRadiusCm)));}
+    if(!Made.IsEmpty()){Out.Lines.Add(FString::Join(Made,TEXT(" · ")));}
     Out.Lines.Add(FString::Printf(TEXT("%s %s · 冷却 %s · 前摇 %s"),LDTerms::Momentum,*HudPoints(N.MomentumCostP2),*HudSeconds(N.CooldownMs),*HudSeconds(N.WindupMs)));
     // Copies of one card stack into one entry.
     TArray<FName> Seen;

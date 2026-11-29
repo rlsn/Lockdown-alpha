@@ -971,11 +971,36 @@ namespace LDHUD
         int64 MomentumCostP2=0;
         int64 CooldownMs=0;
         int64 WindupMs=0;
+        // Displacement and momentum riding on the hit: a pull (toward the caster, or the impact's centre) replaces the
+        // knockback; a dash back moves the caster.
+        double PullCm=0.;
+        bool bPullCenter=false;
+        double DashBackCm=0.;
+        int64 MomentumGainP2=0;
+        int64 MomentumStealP2=0;
+        // On the caster at release: the shield (whole max HP for its max-HP part) and its time, the heal, a slow dispel.
+        int64 ShieldP2=0;
+        int64 ShieldMs=0;
+        int64 HealP2=0;
+        bool bDispelSlow=false;
+        // Creations: one zone (its radius, time, pulses and what each pulse does), the bag wall and the contact trap.
+        double ZoneRadiusCm=0.;
+        int64 ZoneMs=0;
+        int32 ZonePulses=0;
+        int64 ZoneDamageP2=0;
+        int64 ZoneSlowBp=0;
+        int32 ZoneBurn=0;
+        bool bZoneWet=false;
+        int64 BagMs=0;
+        int64 BagHPP2=0;
+        int64 TrapMs=0;
+        double TrapRadiusCm=0.;
         // Payload this view has no number for (a newer op): its generic effect line (LDHUD::EffectLine), never dropped.
         TArray<FString> Other;
     };
-    // The generated description of a crafted skill: Delivery is its target line; Lines are at most three plain lines (the hit
-    // and its area; the elements, stacks, control and displacement riding on it; momentum, cooldown and windup); Cards the
+    // The generated description of a crafted skill: Delivery is its target line; Lines are at most four plain lines (the hit
+    // and its area; the elements, stacks, control, displacement and momentum riding on it; what lands on the caster and what
+    // the release creates; momentum, cooldown and windup); Cards the
     // installed build cards one entry per definition ("烈焰 ×2"). bKnown false, with the reason as the only line, when the
     // blank's display row or a card is missing.
     struct FCraftDescription

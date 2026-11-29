@@ -1480,7 +1480,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
                 // A crafted skill: its delivery, the composed numbers and the build cards on it, with the shared capacity.
                 const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Latest.Stats,
                     LDHUD::InstalledBuildCards(View0,Host.Active,Content));
-                Out.Name=Craft.Name;Out.IconId=Craft.IconId;Out.Body=Craft.Body();Out.BodyLines=4;
+                Out.Name=Craft.Name;Out.IconId=Craft.IconId;Out.Body=Craft.Body();Out.BodyLines=5;
                 Out.Meta=FString::Printf(TEXT("%s · %s · 构筑格 %d/%d"),*Host.Key,*Craft.Delivery,Ring.Installed,Ring.Capacity);
             }
             else if(!Host.Active.IsNone()){ActiveInfo(Host.Active,Host.Branch,FString::Printf(TEXT("主动技能 · %s"),*Host.Key));}
