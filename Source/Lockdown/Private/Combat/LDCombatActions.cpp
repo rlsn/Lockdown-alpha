@@ -1773,7 +1773,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         || SilenceEffect || BreachEffect || BurnEffect || WetEffect || ElectrifyEffect || RotEffect || ChillEffect
         || LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Knockback)
         // N2's fan carries its push in the release payload (StartSkillDelivery).
-        || LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Fan);
+        || LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Fan)
+        // An impact, bag or trap is placed by StartSkillDelivery even when its payload carries no damage (a crafted skill).
+        || LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::GroundImpact) || LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Bag)
+        || LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ContactTrap);
     if (ChainEffect && TargetDef.Mode!=ELDDemoTargetMode::Unit)
     { Error=TEXT("A chain needs a unit target to start from."); return false; }
     const bool bAreaMode=TargetDef.Mode==ELDDemoTargetMode::Self || TargetDef.Mode==ELDDemoTargetMode::DirectionDash;
@@ -2001,6 +2004,20 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::DispelSlow:
             // Resolved before this loop.
             break;
+        case ELDDemoEffectOp::Heal:
+        {
+            // A build card's heal of the caster at release: base + AP share + own max-HP share, through the single heal entry.
+            const int64 MaxHP=Body.Resources.MaxHpP2;
+            if (Effect.BaseP2<0 || Effect.APRatioBp<0 || Final.APP2<0 || (Effect.APRatioBp>0 && Final.APP2>MAX_int64/Effect.APRatioBp)
+                || Effect.MaxHPRatioBp<0 || MaxHP<0)
+            { Error=TEXT("Heal scaling overflowed."); return false; }
+            const int64 Amount=Effect.BaseP2+Effect.APRatioBp*Final.APP2/10000
+                +MaxHP/10000*Effect.MaxHPRatioBp+MaxHP%10000*Effect.MaxHPRatioBp/10000;
+            FString HealError;
+            HealBody(Body,Amount,Source,nullptr,EffectId,&HealError);
+            if (!HealError.IsEmpty()) { Error=HealError; return false; }
+            break;
+        }
         case ELDDemoEffectOp::Dash:
         {
             // Dash cards that read a contact of this dash (D01 reset, D02 cuts, D06 phase strikes, D12 shock).
@@ -2402,9 +2419,10 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     if (const FLDDemoEffectDefinition* Push=LDCA::FindEffect(Values,ELDDemoEffectOp::Knockback)) { Template.KnockbackWallStunMs=Push->ExtraDurationMs; }
     if (Template.KnockbackCm>0 && Terms.PullTerms.IsSet())
     {
-        // M20: toward the caster's current foot (the release foot if the caster is gone), clamped short of it.
+        // M20: toward the caster's current foot (the release foot if the caster is gone), clamped short of it. A build card's
+        // centre pull keeps its anchor: the ground impact, creation or self area that lands it sets that anchor to its centre.
         Template.bKnockbackPull=true;
-        Template.bKnockbackFromAnchor=false;
+        Template.bKnockbackFromAnchor=Terms.PullTerms->bCenterOnly;
         Template.KnockbackStopCm=LDCA::ToDouble(Terms.PullTerms->RadiusCm);
     }
     Out=MoveTemp(Template);

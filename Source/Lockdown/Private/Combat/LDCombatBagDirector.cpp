@@ -326,8 +326,9 @@ bool ALDCombatDirector::ExplodeBag(const FLDCombatBag& Bag, int64 NowMs, FString
         FLDCombatHit Hit = Bag.Payload;
         Hit.HitId = FGuid::NewGuid();
         Hit.Target = Ref;
-        // The blast pushes away from the bag (B1).
-        if (Hit.KnockbackCm > 0 && !Hit.bKnockbackPull) { Hit.bKnockbackFromAnchor = true; Hit.KnockbackAnchorCm = Bag.CentreCm; }
+        // The blast pushes away from the bag (B1); a centre pull (an anchored pull) gathers toward it.
+        if (Hit.KnockbackCm > 0 && (!Hit.bKnockbackPull || Hit.bKnockbackFromAnchor))
+        { Hit.bKnockbackFromAnchor = true; Hit.KnockbackAnchorCm = Bag.CentreCm; }
         PendingHits.Add(MoveTemp(Hit));
     }
     if (!HitBagsInCircle(Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload, NowMs, Error)) { return false; }

@@ -221,7 +221,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         Centre.Z=Action.TargetPoint.Z;
         if (!PlaceBag(Body, Payload, *Bag, Op(Values, ELDDemoEffectOp::GroundState), Centre, NowMs, Error)) { return false; }
         bHandled=true;
-        return true;
+        // A crafted skill may carry a trap beside its bag: both stand on the point.
+        if (!Op(Values, ELDDemoEffectOp::ContactTrap)) { return true; }
     }
     // #345 active_cordon_tape: transverse elastic cordon line at target point.
     if (const auto* Tape=Op(Values, ELDDemoEffectOp::CordonLine))
@@ -547,8 +548,9 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
                 Hit.RootDurationMs=0;
             }
             else if (Ground.CenterStunMs > 0) { Hit.StunDurationMs=FMath::Max(Hit.StunDurationMs, Ground.CenterStunMs); }
-            // A blast pushes away from its own point.
-            if (Hit.KnockbackCm > 0 && !Hit.bKnockbackPull) { Hit.bKnockbackFromAnchor=true; Hit.KnockbackAnchorCm=Ground.CentreCm; }
+            // A blast pushes away from its own point; a centre pull (an anchored pull) gathers toward it.
+            if (Hit.KnockbackCm > 0 && (!Hit.bKnockbackPull || Hit.bKnockbackFromAnchor))
+            { Hit.bKnockbackFromAnchor=true; Hit.KnockbackAnchorCm=Ground.CentreCm; }
             PendingHits.Add(MoveTemp(Hit));
         }
         if (!HitBagsInCircle(Ground.CentreCm, Ground.RadiusCm, Ground.Payload, NowMs, Error)) { return false; }

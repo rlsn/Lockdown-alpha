@@ -485,8 +485,9 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
         Zone.Source=Source;
         // A ground point zone sits at the requested point (its height taken from the caster's foot); a dash leaves
-        // its zone at the start foot.
-        Zone.CentreCm=FindOp(Values,ELDDemoEffectOp::Dash) ? OriginFoot : FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
+        // its zone at the start foot and a self cast (a crafted skill's zone) around the caster's release foot.
+        Zone.CentreCm=FindOp(Values,ELDDemoEffectOp::Dash) || Terms.Target.Mode==ELDDemoTargetMode::Self
+            ? OriginFoot : FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
         Zone.RadiusCm=Cm(ZoneDef->RadiusCm);
         // A branch tether: the zone rides on the caster's foot (its radius already scaled by CompileActive).
         if (Terms.ZoneTether.IsSet())
