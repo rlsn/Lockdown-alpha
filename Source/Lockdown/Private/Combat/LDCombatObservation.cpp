@@ -219,7 +219,8 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
             && Content->FindMonsterByName(Projectile.Source.DefinitionId,Monster,LookupError)
             && Monster->Skill.Pattern==ELDMonsterPattern::Projectile;
         if ((!bFlyingBasic && !bSpellWave && !bMonster && (!Content->FindAbilityByName(Projectile.Source.DefinitionId,Ability,LookupError)
-            || (Ability->NativeId!=uint8(ELDDemoAbilityId::ActiveSnarkBolt)
+            // A crafted directional skill flies with the plain projectile look (its element shows on the hit).
+            || (!Ability->bCrafted && Ability->NativeId!=uint8(ELDDemoAbilityId::ActiveSnarkBolt)
                 && Ability->NativeId!=uint8(ELDDemoAbilityId::ActiveStaleTakeout)
                 && Ability->NativeId!=uint8(ELDDemoAbilityId::ActiveFlurryRush))))
             || Heading.IsNearlyZero())
