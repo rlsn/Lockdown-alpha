@@ -74,7 +74,17 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
             && Command.PointCounts.IsEmpty() && bNoCard && Command.Branch != ELDSkillBranch::None
             && uint8(Command.Branch) <= uint8(ELDSkillBranch::B2);
     case ELDBuildCommandKind::Respec:
-        return bNoOffer && bNoActive && bNoCard;
+    {
+        // Everything back without counts; otherwise single points back, one count per stat (ApplyRespec checks them).
+        int32 Total = 0;
+        for (const uint8 Count : Command.PointCounts)
+        {
+            Total += Count;
+        }
+        return bNoOffer && Command.Blueprint == FLDDefinitionWire() && !Command.bLearnIfPossible && bNoCard
+            && Command.Slot == FLDBuildCommand::AnySlot && Command.Branch == ELDSkillBranch::None
+            && (Command.PointCounts.IsEmpty() || (Command.PointCounts.Num() == StatCount && Total >= 1));
+    }
     // Spec §3.13: a shelf slot (or the skill point) of the stock revision OfferRevision; a refresh of that stock.
     case ELDBuildCommandKind::ShopBuy:
         return !Command.OfferId.IsValid() && Command.OfferRevision != 0 && Command.Option == FLDDefinitionWire()
@@ -498,7 +508,7 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
     View.Shop.SkillPointPrice = LDProgression::ShopSkillPointPrice(Definitions.Parameters, Progression.Shop);
     View.Shop.SkillPointsBought = Build.BoughtSkillPoints;
     View.AffixSkillPoints = Build.AffixSkillPoints;
-    View.Shop.SkillPointsMax = ShopTerms.SkillPointMaxPerMatch;
+    View.Shop.SkillPointsMax = LDProgression::ShopSkillPointCap(Definitions, Build);
     View.Shop.MedalPrice = LDProgression::ShopMedalPrice(Definitions.Parameters, Progression.Shop);
     View.Shop.MedalsBought = Build.BoughtMedals;
     View.Shop.MedalsMax = ShopTerms.MedalMaxPerMatch;
@@ -1185,6 +1195,11 @@ bool ALDDevelopmentDirector::GrantSkillPoint(const FGuid& ContenderId, const TCH
     {
         Error = TEXT("A skill point grant needs a world permit and a contender's growth record.");
         return false;
+    }
+    if (LDProgression::SkillPointRoom(Content->Get(), Record->Build) <= 0)
+    {
+        UE_LOG(LogLDGrowth, Display, TEXT("LD_SKILL_POINT contender=%s cause=%s skipped=NoRoom"), *LDLog::Id(ContenderId), Cause);
+        return true;
     }
     FLDGrowthBuild NewBuild = Record->Build;
     ++NewBuild.AffixSkillPoints;

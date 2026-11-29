@@ -3057,6 +3057,15 @@ bool FLDDemoGrowthBuildCommandsTest::RunTest(const FString& Parameters)
     Bad = Good;
     Bad.RequestId = 2;
     Refused(TEXT("A first request that skips id 1"), Bad, ELDGrowthReason::OutOfOrder);
+    // A respec takes everything back without counts or single points back with one count per stat (the stat bar's refund).
+    FLDBuildCommand Refund = Base(Tester, ELDBuildCommandKind::Respec);
+    Refund.PointCounts = {0, 0, 1, 0, 0};
+    Refund.RequestId = 2;
+    Refused(TEXT("A single-point respec passes the shape (then skips id 1)"), Refund, ELDGrowthReason::OutOfOrder);
+    Refund.PointCounts = {0, 0, 1, 0};
+    Refused(TEXT("A respec without a count per stat"), Refund, ELDGrowthReason::InvalidRequest);
+    Refund.PointCounts = {0, 0, 0, 0, 0};
+    Refused(TEXT("A respec of no point"), Refund, ELDGrowthReason::InvalidRequest);
 
     // ---- Countdown: the opening choice is learned at once, points are allocated whatever the window ----
     FightOf(Tester).LastBuildUnsafeAtMs = 1;
@@ -3759,11 +3768,13 @@ bool FLDDevBreakoutPresetsTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
-    // Spec §7.6: the nine P2 samples and the P4 minefield, each a valid max-level build that Combat projects with every card
-    // installed; the AI aims only at the P2 ones.
+    // Spec §7.6: the nine P2 samples and the P4 minefield, then the evaluation-only samples, each a valid max-level build that
+    // Combat projects with every card installed; the AI aims only at the P2 ones.
     const TArray<FLDBreakoutPreset>& All = LDBreakoutPresets::All();
-    bool bGood = TestEqual(TEXT("Ten samples"), All.Num(), 10)
-        && TestTrue(TEXT("The minefield is last and no AI goal"), FString(All.Last().Id) == TEXT("breakout_minefield") && !All.Last().bAIGoal
+    bool bGood = TestEqual(TEXT("Eleven samples"), All.Num(), 11)
+        && TestTrue(TEXT("The minefield follows the P2 samples and no sample after the P2 ones is an AI goal"),
+            FString(All[9].Id) == TEXT("breakout_minefield") && FString(All.Last().Id) == TEXT("breakout_long_grab")
+            && !All[9].bAIGoal && !All.Last().bAIGoal
             && Algo::CountIf(All, [](const FLDBreakoutPreset& Preset) { return Preset.bAIGoal; }) == 9);
     TSet<FString> Ids;
     for (const FLDBreakoutPreset& Preset : All)

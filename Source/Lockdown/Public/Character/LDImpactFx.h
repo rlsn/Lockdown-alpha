@@ -58,8 +58,6 @@ public:
     void Ghost(const USkeletalMeshComponent& Source, const LDHitVfx::FGhosts& Ghosts, const ULDHumanoidVisualComponent& Owner);
     int32 LiveGhostCount() const { return LiveGhosts.Num(); }
     static constexpr int32 MaxGhosts = 24;
-    // OVERDRIVE.HoldSec from the approved content (when a charge is full and the body's rim flares); 0 if unavailable.
-    float OverdriveHoldSeconds();
     // A looping zone (LDHitVfx::FZone) on Owner, centred Offset from it: created, updated, or removed when the zone shows nothing.
     UNiagaraComponent* ShowZone(USceneComponent& Owner, UNiagaraComponent* Existing, const LDHitVfx::FZone& Zone, float RadiusCm,
         const FVector& Velocity, const FVector& Offset = FVector::ZeroVector);
@@ -132,9 +130,6 @@ public:
     void PlayZapRelease(const FVector& Hand, const LDSliceVfx::FLook& Look, float AgeSeconds);
     // A prop mesh a skill's observed proxy is drawn with (LDSliceVfx::EMesh past the slashes); null while it is missing.
     UStaticMesh* PropMesh(LDSliceVfx::EMesh Mesh);
-    // A still translucent copy of the nearest shown body within ReachCm of At, in the pose it holds now, standing at At
-    // and attached to Host (it leaves with Host). Null when no body is that near.
-    UPoseableMeshComponent* StandIn(AActor& Host, const FVector& At, const FLinearColor& Glow, float ReachCm);
     // The supporting floor under At (the point itself when nothing is below it within reach).
     FVector FloorUnder(const FVector& At) const { FVector Normal; return GroundUnder(At, Normal); }
     // A basic or finisher hit on Victim's Chest struck from From's side, bound to Victim.
@@ -311,6 +306,8 @@ private:
     TArray<FLiveGhost> LiveGhosts;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     bool bContentTried = false;
+    // The approved content the skill lookups read, loaded once; Content stays null when it is unavailable.
+    void LoadContent();
     void WarmUp();
     TArray<TWeakObjectPtr<UNiagaraComponent>> Warming;
     TSet<TWeakObjectPtr<const UObject>> WarmedMeshes;
