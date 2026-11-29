@@ -78,22 +78,23 @@ const FLDDemoCardDefinition* ProgressionFindCard(const FLDDemoContentDefinitions
     return Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
 }
 
-// Modular skill crafting: whether the crafted skill Active of Build can still be released, its momentum cost within
-// MOMENTUM.Max. The one gate of every install on a crafted host, every delivery swap and ValidateBuild. Not a crafted
-// skill: true. The cost is the blank's plus every installed build card's craft_cost; workshop cost ratios (cooldown_cost)
-// are not counted yet, until LDSkillCraft answers this from the compiled cost.
+// Modular skill crafting: whether the crafted skill Active of Build can still be released from a full bar, from its
+// compiled cost (LDSkillCraft::Castable over every card installed on it, copies repeated). The one gate of every install on
+// a crafted host, every delivery swap and ValidateBuild. Not a crafted skill: true. An unknown card definition: false.
 bool ProgressionCraftedCastable(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Active)
 {
     const FLDDemoAbilityDefinition* Host = ProgressionFindAbility(Content, Active);
     if (!Host || !Host->bCrafted) { return true; }
-    int64 CostP2 = Host->Values.MomentumCostP2;
+    TArray<const FLDDemoCardDefinition*> Cards;
     for (const FLDCardInstance& Card : Build.Cards)
     {
-        const FLDDemoCardDefinition* Held = Card.Target.Kind == ELDCardTargetKind::Skill && Card.Target.Active == Active
-            ? ProgressionFindCard(Content, Card.Id) : nullptr;
-        if (Held && Held->Form == ELDCardForm::Build) { CostP2 += LDSkillCraft::MomentumCostP2(*Held); }
+        if (Card.Target.Kind != ELDCardTargetKind::Skill || Card.Target.Active != Active) { continue; }
+        const FLDDemoCardDefinition* Held = ProgressionFindCard(Content, Card.Id);
+        if (!Held) { return false; }
+        Cards.Add(Held);
     }
-    return CostP2 <= Content.Parameters.Momentum.MaxP2;
+    int64 CostP2 = 0;
+    return LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, CostP2);
 }
 
 void ProgressionSortBuild(FLDGrowthBuild& Build)
@@ -1110,14 +1111,17 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
     Out.Actives[Index].Branch = ELDSkillBranch::None;
     ProgressionTransferOrReclaimAttachments(Content, Out, OutReplaced, Delivery, OutReclaimed);
     // Like an install, a move never leaves a skill that cannot be released (ProgressionCraftedCastable): the newest moved
-    // build cards go back to the library until it fits.
+    // build cards go back to the library until it fits, then the newest other moved cards (a cost ratio).
     TArray<int32> Moved;
-    for (int32 CardIndex = 0; CardIndex < Out.Cards.Num(); ++CardIndex)
+    for (const bool bBuildPass : {false, true})
     {
-        const FLDCardInstance& Card = Out.Cards[CardIndex];
-        const FLDDemoCardDefinition* Definition = Card.Target.Kind == ELDCardTargetKind::Skill && Card.Target.Active == Delivery
-            ? ProgressionFindCard(Content, Card.Id) : nullptr;
-        if (Definition && Definition->Form == ELDCardForm::Build) { Moved.Add(CardIndex); }
+        for (int32 CardIndex = 0; CardIndex < Out.Cards.Num(); ++CardIndex)
+        {
+            const FLDCardInstance& Card = Out.Cards[CardIndex];
+            const FLDDemoCardDefinition* Definition = Card.Target.Kind == ELDCardTargetKind::Skill && Card.Target.Active == Delivery
+                ? ProgressionFindCard(Content, Card.Id) : nullptr;
+            if (Definition && (Definition->Form == ELDCardForm::Build) == bBuildPass) { Moved.Add(CardIndex); }
+        }
     }
     for (int32 Last = Moved.Num() - 1; Last >= 0 && !ProgressionCraftedCastable(Content, Out, Delivery); --Last)
     {
