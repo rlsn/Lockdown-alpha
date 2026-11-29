@@ -904,13 +904,13 @@ class DemoContentImport(unittest.TestCase):
                                          **{key: q("ratio", value) for key, value in ratios.items()},
                                          "max_hp_ratio": q("ratio", 0), "damage_type": kind}
         data["abilities"].append({
-            "id": "craft_self", "opening": False, "crafted": True, "cooldown_family": "cd_craft_self", "element": "none",
+            "id": "craft_q_self", "opening": False, "crafted": True, "cooldown_family": "cd_craft_q", "element": "none",
             "hit_type": "area", "target": {"mode": "Self"}, "windup": q("s", 0.2), "momentum_cost": q("momentum", 3),
             "cooldown": q("s", 7), "effects": [{"op": "self_area", "radius": q("cm", 300)}, damage("Physical", adaptive_ratio=0.4)]})
         data["cards"].append({"id": "build_blaze", "form": "build", "type": "element", "vocab": ["element"], "effects": [
             {"op": "burn", "stacks": 2}, damage("Magical", ap_ratio=0.3),
             {"op": "craft_cost", "windup": q("s", 0.15), "momentum": q("momentum", 2)}]})
-        for identity in ("craft_self", "build_blaze"):
+        for identity in ("craft_q_self", "build_blaze"):
             data["display"].append({"id": identity, "namespace": "DemoContent", "name_key": identity + ".name",
                                     "name_text": "测试名称 " + identity, "description_key": identity + ".description",
                                     "description_text": "TEST ONLY 合成说明 [damage.amount]", "icon_id": "icon_" + identity})
@@ -918,9 +918,9 @@ class DemoContentImport(unittest.TestCase):
     def test_crafted_delivery_and_build_card_import(self):
         self.edit(self.add_craft_rows)
         catalog = demo.compile_content(self.root).catalog
-        craft = catalog.definition("craft_self")
+        craft = catalog.definition("craft_q_self")
         self.assertEqual((craft["crafted"], craft["branches"]), (True, ()))
-        self.assertFalse(any(row["id"].startswith("craft_self_") for row in catalog.data["display"]))
+        self.assertFalse(any(row["id"].startswith("craft_q_self_") for row in catalog.data["display"]))
         blaze = catalog.definition("build_blaze")
         self.assertEqual(blaze["form"], "build")
         # The payload keeps its active form; craft_cost carries the flat costs.
@@ -934,7 +934,7 @@ class DemoContentImport(unittest.TestCase):
         def row(section, identity):
             return lambda data: next(item for item in data[section] if item["id"] == identity)
 
-        blaze, craft, encore, bolt = (row("cards", "build_blaze"), row("abilities", "craft_self"), row("cards", "card_encore"),
+        blaze, craft, encore, bolt = (row("cards", "build_blaze"), row("abilities", "craft_q_self"), row("cards", "card_encore"),
                                       row("abilities", "active_snark_bolt"))
         for mutation, code in (
             # craft_cost alone does nothing; it belongs only on a build card and never on an active.
@@ -948,6 +948,9 @@ class DemoContentImport(unittest.TestCase):
             # A crafted delivery has no rank steps, and only the crafted deliveries are crafted.
             (lambda data: craft(data).update(ranks=simple_ranks(9)), "BranchSet"),
             (lambda data: craft(data).pop("crafted"), "BranchSet"),
+            # A crafted row is never offered and shares its slot's cooldown family.
+            (lambda data: craft(data).update(opening=True), "OpeningPool"),
+            (lambda data: craft(data).update(cooldown_family="cd_craft_q_self"), "InvalidReference"),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(code=code):

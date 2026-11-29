@@ -6255,10 +6255,10 @@
       }
     },
     {
-      "id": "craft_ground",
-      "opening": true,
+      "id": "craft_q_ground",
+      "opening": false,
       "crafted": true,
-      "cooldown_family": "cd_craft_ground",
+      "cooldown_family": "cd_craft_q",
       "element": "none",
       "hit_type": "area",
       "target": {
@@ -6327,10 +6327,10 @@
       ]
     },
     {
-      "id": "craft_directional",
-      "opening": true,
+      "id": "craft_q_directional",
+      "opening": false,
       "crafted": true,
-      "cooldown_family": "cd_craft_directional",
+      "cooldown_family": "cd_craft_q",
       "element": "none",
       "hit_type": "projectile",
       "target": {
@@ -6388,10 +6388,10 @@
       ]
     },
     {
-      "id": "craft_targeted",
-      "opening": true,
+      "id": "craft_q_targeted",
+      "opening": false,
       "crafted": true,
-      "cooldown_family": "cd_craft_targeted",
+      "cooldown_family": "cd_craft_q",
       "element": "none",
       "hit_type": "targeted",
       "target": {
@@ -6441,10 +6441,494 @@
       ]
     },
     {
-      "id": "craft_self",
-      "opening": true,
+      "id": "craft_q_self",
+      "opening": false,
       "crafted": true,
-      "cooldown_family": "cd_craft_self",
+      "cooldown_family": "cd_craft_q",
+      "element": "none",
+      "hit_type": "area",
+      "target": {
+        "mode": "Self"
+      },
+      "windup": {
+        "unit": "s",
+        "value": 0.2
+      },
+      "momentum_cost": {
+        "unit": "momentum",
+        "value": 30
+      },
+      "cooldown": {
+        "unit": "s",
+        "value": 7
+      },
+      "effects": [
+        {
+          "op": "self_area",
+          "radius": {
+            "unit": "cm",
+            "value": 300
+          }
+        },
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 40
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "adaptive_ratio": {
+            "unit": "ratio",
+            "value": 0.4
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        }
+      ]
+    },
+    {
+      "id": "craft_w_ground",
+      "opening": false,
+      "crafted": true,
+      "cooldown_family": "cd_craft_w",
+      "element": "none",
+      "hit_type": "area",
+      "target": {
+        "mode": "GroundPoint",
+        "range": {
+          "unit": "cm",
+          "value": 650
+        }
+      },
+      "windup": {
+        "unit": "s",
+        "value": 0.25
+      },
+      "momentum_cost": {
+        "unit": "momentum",
+        "value": 30
+      },
+      "cooldown": {
+        "unit": "s",
+        "value": 6
+      },
+      "effects": [
+        {
+          "op": "ground_impact",
+          "radius": {
+            "unit": "cm",
+            "value": 220
+          },
+          "inner_radius": {
+            "unit": "cm",
+            "value": 220
+          },
+          "outer_ratio": {
+            "unit": "ratio",
+            "value": 0.6
+          },
+          "delay": {
+            "unit": "s",
+            "value": 0.35
+          }
+        },
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 45
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "adaptive_ratio": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        }
+      ]
+    },
+    {
+      "id": "craft_w_directional",
+      "opening": false,
+      "crafted": true,
+      "cooldown_family": "cd_craft_w",
+      "element": "none",
+      "hit_type": "projectile",
+      "target": {
+        "mode": "DirectionProjectile",
+        "range": {
+          "unit": "cm",
+          "value": 800
+        },
+        "projectile_radius": {
+          "unit": "cm",
+          "value": 55
+        },
+        "projectile_speed": {
+          "unit": "cm/s",
+          "value": 1400
+        }
+      },
+      "windup": {
+        "unit": "s",
+        "value": 0.2
+      },
+      "momentum_cost": {
+        "unit": "momentum",
+        "value": 25
+      },
+      "cooldown": {
+        "unit": "s",
+        "value": 5
+      },
+      "effects": [
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 50
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "adaptive_ratio": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        }
+      ]
+    },
+    {
+      "id": "craft_w_targeted",
+      "opening": false,
+      "crafted": true,
+      "cooldown_family": "cd_craft_w",
+      "element": "none",
+      "hit_type": "targeted",
+      "target": {
+        "mode": "Unit",
+        "range": {
+          "unit": "cm",
+          "value": 550
+        }
+      },
+      "windup": {
+        "unit": "s",
+        "value": 0.15
+      },
+      "momentum_cost": {
+        "unit": "momentum",
+        "value": 25
+      },
+      "cooldown": {
+        "unit": "s",
+        "value": 5
+      },
+      "effects": [
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 55
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "adaptive_ratio": {
+            "unit": "ratio",
+            "value": 0.55
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        }
+      ]
+    },
+    {
+      "id": "craft_w_self",
+      "opening": false,
+      "crafted": true,
+      "cooldown_family": "cd_craft_w",
+      "element": "none",
+      "hit_type": "area",
+      "target": {
+        "mode": "Self"
+      },
+      "windup": {
+        "unit": "s",
+        "value": 0.2
+      },
+      "momentum_cost": {
+        "unit": "momentum",
+        "value": 30
+      },
+      "cooldown": {
+        "unit": "s",
+        "value": 7
+      },
+      "effects": [
+        {
+          "op": "self_area",
+          "radius": {
+            "unit": "cm",
+            "value": 300
+          }
+        },
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 40
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "adaptive_ratio": {
+            "unit": "ratio",
+            "value": 0.4
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        }
+      ]
+    },
+    {
+      "id": "craft_e_ground",
+      "opening": false,
+      "crafted": true,
+      "cooldown_family": "cd_craft_e",
+      "element": "none",
+      "hit_type": "area",
+      "target": {
+        "mode": "GroundPoint",
+        "range": {
+          "unit": "cm",
+          "value": 650
+        }
+      },
+      "windup": {
+        "unit": "s",
+        "value": 0.25
+      },
+      "momentum_cost": {
+        "unit": "momentum",
+        "value": 30
+      },
+      "cooldown": {
+        "unit": "s",
+        "value": 6
+      },
+      "effects": [
+        {
+          "op": "ground_impact",
+          "radius": {
+            "unit": "cm",
+            "value": 220
+          },
+          "inner_radius": {
+            "unit": "cm",
+            "value": 220
+          },
+          "outer_ratio": {
+            "unit": "ratio",
+            "value": 0.6
+          },
+          "delay": {
+            "unit": "s",
+            "value": 0.35
+          }
+        },
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 45
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "adaptive_ratio": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        }
+      ]
+    },
+    {
+      "id": "craft_e_directional",
+      "opening": false,
+      "crafted": true,
+      "cooldown_family": "cd_craft_e",
+      "element": "none",
+      "hit_type": "projectile",
+      "target": {
+        "mode": "DirectionProjectile",
+        "range": {
+          "unit": "cm",
+          "value": 800
+        },
+        "projectile_radius": {
+          "unit": "cm",
+          "value": 55
+        },
+        "projectile_speed": {
+          "unit": "cm/s",
+          "value": 1400
+        }
+      },
+      "windup": {
+        "unit": "s",
+        "value": 0.2
+      },
+      "momentum_cost": {
+        "unit": "momentum",
+        "value": 25
+      },
+      "cooldown": {
+        "unit": "s",
+        "value": 5
+      },
+      "effects": [
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 50
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "adaptive_ratio": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        }
+      ]
+    },
+    {
+      "id": "craft_e_targeted",
+      "opening": false,
+      "crafted": true,
+      "cooldown_family": "cd_craft_e",
+      "element": "none",
+      "hit_type": "targeted",
+      "target": {
+        "mode": "Unit",
+        "range": {
+          "unit": "cm",
+          "value": 550
+        }
+      },
+      "windup": {
+        "unit": "s",
+        "value": 0.15
+      },
+      "momentum_cost": {
+        "unit": "momentum",
+        "value": 25
+      },
+      "cooldown": {
+        "unit": "s",
+        "value": 5
+      },
+      "effects": [
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 55
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "adaptive_ratio": {
+            "unit": "ratio",
+            "value": 0.55
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        }
+      ]
+    },
+    {
+      "id": "craft_e_self",
+      "opening": false,
+      "crafted": true,
+      "cooldown_family": "cd_craft_e",
       "element": "none",
       "hit_type": "area",
       "target": {
@@ -12251,40 +12735,112 @@
       "icon_id": "icon_card_martial_scholar"
     },
     {
-      "id": "craft_ground",
+      "id": "craft_q_ground",
       "namespace": "DemoContent",
-      "name_key": "craft_ground.name",
-      "name_text": "投掷",
-      "description_key": "craft_ground.description",
+      "name_key": "craft_q_ground.name",
+      "name_text": "投掷·Q",
+      "description_key": "craft_q_ground.description",
       "description_text": "向地面投掷，[ground_impact.delay] 秒后落下，对范围内敌人造成 [damage.amount] 适应伤害。",
-      "icon_id": "icon_craft_ground"
+      "icon_id": "icon_craft_q_ground"
     },
     {
-      "id": "craft_directional",
+      "id": "craft_q_directional",
       "namespace": "DemoContent",
-      "name_key": "craft_directional.name",
-      "name_text": "方向",
-      "description_key": "craft_directional.description",
+      "name_key": "craft_q_directional.name",
+      "name_text": "方向·Q",
+      "description_key": "craft_q_directional.description",
       "description_text": "向指定方向发射弹道，命中敌人造成 [damage.amount] 适应伤害。",
-      "icon_id": "icon_craft_directional"
+      "icon_id": "icon_craft_q_directional"
     },
     {
-      "id": "craft_targeted",
+      "id": "craft_q_targeted",
       "namespace": "DemoContent",
-      "name_key": "craft_targeted.name",
-      "name_text": "锁定",
-      "description_key": "craft_targeted.description",
+      "name_key": "craft_q_targeted.name",
+      "name_text": "锁定·Q",
+      "description_key": "craft_q_targeted.description",
       "description_text": "锁定一个敌人，造成 [damage.amount] 适应伤害。",
-      "icon_id": "icon_craft_targeted"
+      "icon_id": "icon_craft_q_targeted"
     },
     {
-      "id": "craft_self",
+      "id": "craft_q_self",
       "namespace": "DemoContent",
-      "name_key": "craft_self.name",
-      "name_text": "自身",
-      "description_key": "craft_self.description",
+      "name_key": "craft_q_self.name",
+      "name_text": "自身·Q",
+      "description_key": "craft_q_self.description",
       "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
-      "icon_id": "icon_craft_self"
+      "icon_id": "icon_craft_q_self"
+    },
+    {
+      "id": "craft_w_ground",
+      "namespace": "DemoContent",
+      "name_key": "craft_w_ground.name",
+      "name_text": "投掷·W",
+      "description_key": "craft_w_ground.description",
+      "description_text": "向地面投掷，[ground_impact.delay] 秒后落下，对范围内敌人造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_w_ground"
+    },
+    {
+      "id": "craft_w_directional",
+      "namespace": "DemoContent",
+      "name_key": "craft_w_directional.name",
+      "name_text": "方向·W",
+      "description_key": "craft_w_directional.description",
+      "description_text": "向指定方向发射弹道，命中敌人造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_w_directional"
+    },
+    {
+      "id": "craft_w_targeted",
+      "namespace": "DemoContent",
+      "name_key": "craft_w_targeted.name",
+      "name_text": "锁定·W",
+      "description_key": "craft_w_targeted.description",
+      "description_text": "锁定一个敌人，造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_w_targeted"
+    },
+    {
+      "id": "craft_w_self",
+      "namespace": "DemoContent",
+      "name_key": "craft_w_self.name",
+      "name_text": "自身·W",
+      "description_key": "craft_w_self.description",
+      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_w_self"
+    },
+    {
+      "id": "craft_e_ground",
+      "namespace": "DemoContent",
+      "name_key": "craft_e_ground.name",
+      "name_text": "投掷·E",
+      "description_key": "craft_e_ground.description",
+      "description_text": "向地面投掷，[ground_impact.delay] 秒后落下，对范围内敌人造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_e_ground"
+    },
+    {
+      "id": "craft_e_directional",
+      "namespace": "DemoContent",
+      "name_key": "craft_e_directional.name",
+      "name_text": "方向·E",
+      "description_key": "craft_e_directional.description",
+      "description_text": "向指定方向发射弹道，命中敌人造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_e_directional"
+    },
+    {
+      "id": "craft_e_targeted",
+      "namespace": "DemoContent",
+      "name_key": "craft_e_targeted.name",
+      "name_text": "锁定·E",
+      "description_key": "craft_e_targeted.description",
+      "description_text": "锁定一个敌人，造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_e_targeted"
+    },
+    {
+      "id": "craft_e_self",
+      "namespace": "DemoContent",
+      "name_key": "craft_e_self.name",
+      "name_text": "自身·E",
+      "description_key": "craft_e_self.description",
+      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "icon_id": "icon_craft_e_self"
     },
     {
       "id": "build_blaze",

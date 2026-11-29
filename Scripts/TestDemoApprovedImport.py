@@ -56,8 +56,10 @@ ACTIVE_IDS = ("active_elbow", "active_pants_down", "active_crotch_grab", "active
               "active_brace", "active_triple_combo", "active_calculus_drop", "active_flyer_trap",
               "active_open_mic", "active_cola_shake", "active_desk_fan", "active_stale_takeout",
               "active_school_bag", "active_flurry_rush", "active_cordon_tape")
-# Modular skill crafting M1: the four crafted deliveries (all in the opening pool) and the six build cards after the P2 cards.
-CRAFTED_NAMES = {"craft_ground": "投掷", "craft_directional": "方向", "craft_targeted": "锁定", "craft_self": "自身"}
+# Modular skill crafting: one crafted delivery row per Q/W/E slot and delivery (never in an offer) and the six build cards after
+# the P2 cards.
+CRAFTED_NAMES = {f"craft_{slot}_{delivery}": f"{name}·{slot.upper()}" for slot in ("q", "w", "e")
+                 for delivery, name in (("ground", "投掷"), ("directional", "方向"), ("targeted", "锁定"), ("self", "自身"))}
 BUILD_FRAMES = {"build_blaze": ("烈焰", "build", "element"), "build_frost": ("寒霜", "build", "element"),
                 "build_heavy": ("重击", "build", "modify"), "build_soak": ("泼水", "build", "element"),
                 "build_snare": ("绊索", "build", "modify"), "build_spark": ("电弧", "build", "element")}
@@ -318,7 +320,7 @@ class ApprovedDemoData(unittest.TestCase):
                      "2026-11-09 #144 equipment, gold and shops removed", "#225: PK +50%",
                      "2026-11-10 #198 v0.11 workshop growth (stats/points/single-level actives) approved: 全部按当前规范批准，进入运行数据"):
             self.assertIn(text, approval["decision"])
-        self.assertEqual((len(self.data["abilities"]), len(self.data["stats"]), len(self.data["camps"]["monsters"])), (28, 5, 12))
+        self.assertEqual((len(self.data["abilities"]), len(self.data["stats"]), len(self.data["camps"]["monsters"])), (36, 5, 12))
         self.assertEqual([row["id"] for row in self.data["abilities"]], sorted((*ACTIVE_IDS, *CRAFTED_NAMES)))
         self.assertFalse({"attributes", "opening_cards"} & set(self.data))
         self.assertEqual((self.data["identity"]["schema_version"], self.data["identity"]["handler_revision"],
@@ -722,11 +724,12 @@ class ApprovedDemoData(unittest.TestCase):
 
     def test_opening_pool_and_active_offer_levels(self):
         self.assertEqual({row["id"] for row in self.data["abilities"] if row["opening"]},
-                         {identity for identity, frame in ACTIVE_FRAMES.items() if frame[-1]} | set(CRAFTED_NAMES))
+                         {identity for identity, frame in ACTIVE_FRAMES.items() if frame[-1]})
         self.assertEqual({row["id"] for row in self.data["abilities"] if not row["opening"]},
                          {"active_crotch_grab", "active_unplug", "active_stare_down", "active_brace", "active_flyer_trap",
-                          "active_desk_fan", "active_stale_takeout", "active_flurry_rush", "active_cordon_tape"})
-        self.assertEqual(sum(1 for row in self.data["abilities"] if row["opening"]), 19)
+                          "active_desk_fan", "active_stale_takeout", "active_flurry_rush", "active_cordon_tape"}
+                         | set(CRAFTED_NAMES))
+        self.assertEqual(sum(1 for row in self.data["abilities"] if row["opening"]), 15)
         self.assertEqual(self.data["progression"]["active_offer_levels"], (2, 5, 9))
         self.assertEqual(set(self.data["progression"]),
                          {"max_level", "active_slots", "xp_start", "xp_thresholds", "xp_to_next", "active_offer_levels"})

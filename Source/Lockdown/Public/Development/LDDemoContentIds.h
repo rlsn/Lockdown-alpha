@@ -5,7 +5,7 @@
 // Reservations describe the wire format, not an approved or enabled content set.
 // Retired identities must never be reused: skill 0..61 and item 0..98, 107, 113..114.
 enum class ELDDemoCharacterId : uint8 { CharacterDemo=1 };
-// #198/#345: abilities are 92-100, 102-103, 114-115, 117, 126-129, 131-136 and the crafted deliveries 137-140; 0-91, 101, 104-113, 116, 118-125 and 130 are retired.
+// #198/#345: abilities are 92-100, 102-103, 114-115, 117, 126-129, 131-136 and the crafted delivery rows 137-148 (Q, W, E x ground, directional, targeted, self); 0-91, 101, 104-113, 116, 118-125 and 130 are retired.
 enum class ELDDemoAbilityId : uint8
 {
     ActivePantsDown=92, ActiveCrotchGrab=93, ActiveSnarkBolt=94, ActiveSeethe=95, ActiveBailOut=96, ActiveElbow=97, ActiveNotMad=98, ActiveStareDown=99, ActiveQuickMeeting=100, ActiveUnplug=102, ActiveTripleCombo=103,
@@ -13,7 +13,9 @@ enum class ELDDemoAbilityId : uint8
     ActiveHoseDown=126, ActiveZap=127, ActiveChargedRam=128, ActiveBrace=129,
     ActiveColaShake=131, ActiveDeskFan=132, ActiveStaleTakeout=133, ActiveSchoolBag=134,
     ActiveFlurryRush=135, ActiveCordonTape=136,
-    CraftGround=137, CraftDirectional=138, CraftTargeted=139, CraftSelf=140
+    CraftQGround=137, CraftQDirectional=138, CraftQTargeted=139, CraftQSelf=140,
+    CraftWGround=141, CraftWDirectional=142, CraftWTargeted=143, CraftWSelf=144,
+    CraftEGround=145, CraftEDirectional=146, CraftETargeted=147, CraftESelf=148
 };
 // #198: the five point-bought stats share the former attribute-card number space; 0-26 are retired.
 enum class ELDDemoStatId : uint8

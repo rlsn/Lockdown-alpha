@@ -1328,8 +1328,16 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     {
         OpeningPool += Ability.Opening ? 1 : 0;
     }
-    TestEqual(TEXT("Twenty-four single-level actives and four crafted deliveries"), Definitions.Abilities.Num(), 28);
-    TestEqual(TEXT("Fifteen actives and the four crafted deliveries form the opening pool"), OpeningPool, 19);
+    int32 Crafted = 0;
+    for (const FLDDemoAbilityDefinition& Ability : Definitions.Abilities)
+    {
+        Crafted += Ability.bCrafted ? 1 : 0;
+        TestFalse(FString::Printf(TEXT("%s: a crafted delivery is never in the opening pool"), *Ability.Id), Ability.bCrafted && Ability.Opening);
+    }
+    TestEqual(TEXT("Twenty-four single-level actives and twelve crafted delivery rows (Q/W/E x four deliveries)"),
+        Definitions.Abilities.Num(), 36);
+    TestEqual(TEXT("Twelve crafted delivery rows"), Crafted, 12);
+    TestEqual(TEXT("Fifteen actives form the opening pool"), OpeningPool, 15);
     TestTrue(TEXT("Levels 2, 5 and 9 each enqueue one active opportunity"), Definitions.Progression.ActiveOfferLevels == TArray<int32>{2, 5, 9});
     const FLDDemoContentParameters& P = Definitions.Parameters;
     TestTrue(TEXT("Growth points and the build safe window are the approved values"),
