@@ -2497,7 +2497,11 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     FillMechanicsTemplate(Values,ReleaseFoot,Template);
     // Y08 reads the push of this exit; a branch's wall stun rides on it.
     if (Template.KnockbackCm>0) { Template.KnockbackSource=Source; }
-    if (const FLDDemoEffectDefinition* Push=LDCA::FindEffect(Values,ELDDemoEffectOp::Knockback)) { Template.KnockbackWallStunMs=Push->ExtraDurationMs; }
+    if (const FLDDemoEffectDefinition* Push=LDCA::FindEffect(Values,ELDDemoEffectOp::Knockback))
+    {
+        Template.KnockbackWallStunMs=Push->ExtraDurationMs;
+        Template.KnockbackImpactP2=Push->BaseP2;
+    }
     if (Template.KnockbackCm>0 && Terms.PullTerms.IsSet())
     {
         // M20: toward the caster's current foot (the release foot if the caster is gone), clamped short of it. A build card's

@@ -370,6 +370,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "cleanse", ELDDemoEffectOp, Cleanse),
     DEMO_ID("effect_ops", "hp_damage", ELDDemoEffectOp, HpDamage),
     DEMO_ID("effect_ops", "hit_refund", ELDDemoEffectOp, HitRefund),
+    DEMO_ID("effect_ops", "stat_scale", ELDDemoEffectOp, StatScale),
 };
 #undef DEMO_ID
 
@@ -1531,7 +1532,8 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::CritHeal) |
     OpBit(ELDDemoEffectOp::ShortHpCost) |
     OpBit(ELDDemoEffectOp::ArmorToAd) |
-    OpBit(ELDDemoEffectOp::HitRefund);
+    OpBit(ELDDemoEffectOp::HitRefund) |
+    OpBit(ELDDemoEffectOp::StatScale);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1543,7 +1545,7 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::ShieldSpend)
     | OpBit(ELDDemoEffectOp::SkillGrowth) | OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::ReactionHaste)
     | OpBit(ELDDemoEffectOp::FuelTheFire) | OpBit(ELDDemoEffectOp::DeliveryAmp) | OpBit(ELDDemoEffectOp::EffectAmp)
-    | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund);
+    | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
 // medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
@@ -2300,6 +2302,28 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::ArmorToAd:
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
         break;
+    case ELDDemoEffectOp::StatScale:
+    {
+        // A build card scales one term of its host by one caster stat (ELDSkillScaleStat, ELDSkillScaleTerm).
+        static const TCHAR* const StatNames[] = {TEXT("MaxHP"), TEXT("Armor"), TEXT("MagicResist"), TEXT("MoveSpeed"), TEXT("AD"),
+            TEXT("AP"), TEXT("CritChance"), TEXT("CooldownHaste")};
+        static const TCHAR* const TermNames[] = {TEXT("damage"), TEXT("shield"), TEXT("creation_hp"), TEXT("impact_damage"),
+            TEXT("momentum"), TEXT("area"), TEXT("control"), TEXT("knockback")};
+        static_assert(UE_ARRAY_COUNT(StatNames) == int32(ELDSkillScaleStat::Count) && UE_ARRAY_COUNT(TermNames) == int32(ELDSkillScaleTerm::Count));
+        FString Stat, Term;
+        if (!F.Text(TEXT("stat"), Stat) || !F.Text(TEXT("term"), Term)
+            || !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        int32 StatIndex = INDEX_NONE, TermIndex = INDEX_NONE;
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(StatNames); ++Index)
+        { if (Stat.Equals(StatNames[Index], ESearchCase::CaseSensitive)) { StatIndex = Index; } }
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(TermNames); ++Index)
+        { if (Term.Equals(TermNames[Index], ESearchCase::CaseSensitive)) { TermIndex = Index; } }
+        if (!Check.Require(StatIndex != INDEX_NONE, Path + TEXT(".stat"), TEXT("unknown scaling stat"))
+            || !Check.Require(TermIndex != INDEX_NONE, Path + TEXT(".term"), TEXT("unknown scaled term"))) { return false; }
+        Out.ScaleStat = uint8(StatIndex);
+        Out.ScaleTerm = uint8(TermIndex);
+        break;
+    }
     case ELDDemoEffectOp::HitRefund:
         // The share of its own remaining cooldown a build card's release returns on its first native hit.
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)) { return false; }
@@ -3043,6 +3067,20 @@ bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& 
             break;
         case ELDDemoEffectOp::SelfBuff:
             bPlain = Effect.Stats.IsEmpty() && Effect.RatioBp > 0;
+            break;
+        case ELDDemoEffectOp::StatScale:
+            // A scaled term the host may lack is carried by the same card: its shield, bag, knockback, damage or control.
+            switch (ELDSkillScaleTerm(Effect.ScaleTerm))
+            {
+            case ELDSkillScaleTerm::Shield: bPlain = Has(ELDDemoEffectOp::Shield); break;
+            case ELDSkillScaleTerm::CreationHP: bPlain = Has(ELDDemoEffectOp::Bag); break;
+            case ELDSkillScaleTerm::ImpactDamage: case ELDSkillScaleTerm::Knockback: bPlain = Has(ELDDemoEffectOp::Knockback); break;
+            case ELDSkillScaleTerm::Momentum: bPlain = Has(ELDDemoEffectOp::Damage); break;
+            case ELDSkillScaleTerm::Control:
+                bPlain = Has(ELDDemoEffectOp::Stun) || Has(ELDDemoEffectOp::Slow) || Has(ELDDemoEffectOp::Knockback);
+                break;
+            default: break;
+            }
             break;
         default:
             break;

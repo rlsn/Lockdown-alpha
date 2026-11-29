@@ -261,6 +261,8 @@ struct FLDCombatKnockbackImpact
     int64 EndMs=0;
     // A skill branch's wall stun of this push (static geometry only).
     int64 WallStunMs=0;
+    // stat_scale impact_damage: the damage the pushed body takes when a wall or a body stops the push.
+    int64 ImpactP2=0;
 };
 
 // What one original action (its EffectId) already took from one installed card copy (K01/K25/D02 once-per-release cuts,
@@ -661,6 +663,8 @@ struct FLDCombatHit
     int64 BranchAmpBp=0;
     // A knockback that stuns when a wall stops it (S01 B1, S09 B1, S20 B1).
     int64 KnockbackWallStunMs=0;
+    // stat_scale impact_damage: what the pushed body takes when the push is stopped (the knockback's BaseP2).
+    int64 KnockbackImpactP2=0;
     // An S10 B1 discharge: never discharges again.
     bool bOverchargeDischarge=false;
     // Spec §3.7: the damage factors this hit carries from its source (a release's locked factors, a basic's taken ones); the

@@ -324,6 +324,7 @@
     "swap": 287,
     "cleanse": 288,
     "hp_damage": 289,
-    "hit_refund": 290
+    "hit_refund": 290,
+    "stat_scale": 291
   }
 }

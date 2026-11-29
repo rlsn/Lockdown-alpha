@@ -157,7 +157,7 @@ def effect(value):
         "LimitP2": 0, "bEveryContact": False, "Element": 0, "AngleDegrees": rational(), "CostRatioBp": 0,
         "ExtraDurationMs": 0, "ExtraDistanceCm": rational(), "Scope": 0, "RecastControl": 0,
         "bOwnOnly": False, "bOnCatch": False, "bCenterOnly": False, "bAsDash": False, "bFreeDirection": False, "bAlwaysCrit": False,
-        "GroundKind": 0, "bCarryElement": False, "DeliveryMask": 0,
+        "GroundKind": 0, "bCarryElement": False, "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
     }
     for source, dest in (
         ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("adaptive_ratio", "AdaptiveRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
@@ -254,6 +254,9 @@ def card_terms(value, result):
         for source, dest in (("knockback_ratio", "RatioBp"), ("control_ratio", "SecondaryRatioBp"),
                              ("restore_ratio", "MultiplierBp"), ("zone_ratio", "CostRatioBp")):
             result[dest] = scalar(value[source]) if source in value else 0
+    elif op == "stat_scale":
+        result["ScaleStat"] = ["MaxHP", "Armor", "MagicResist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste"].index(value["stat"])
+        result["ScaleTerm"] = ["damage", "shield", "creation_hp", "impact_damage", "momentum", "area", "control", "knockback"].index(value["term"])
     elif op == "craft_cost":
         result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
         result["RatioBp"] = scalar(value["hp"]) if "hp" in value else 0

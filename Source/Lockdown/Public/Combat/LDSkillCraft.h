@@ -4,6 +4,7 @@
 #include "Development/LDDemoContentDefinitions.h"
 
 struct FLDAttributeProjection;
+struct FLDProjectedAttributes;
 class FLDDemoContentSnapshot;
 
 // Modular skill crafting: a crafted Q/W/E skill is one delivery blank (FLDDemoAbilityDefinition::bCrafted) plus the build
@@ -49,7 +50,8 @@ namespace LDSkillCraft
     // LDCombatSourceRules::CompileCardActive compiles: the blank's own cost plus every build card's craft_cost momentum,
     // then the skill cards' cooldown_cost cost ratio (copies add their deltas, different cards multiply, rounded up to the
     // next 0.01 momentum). A skill an hp_cost card pays in health is castable while that health stays below the caster's
-    // whole max HP; any other skill while its cost fits MaxMomentumP2. False on a negative or overflowing term.
+    // whole max HP; any other skill while its cost fits MaxMomentumP2. False on a negative or overflowing term, or when the
+    // craft_cost health the cards bind reaches the whole max HP.
     LOCKDOWN_API bool Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
         int64 MaxMomentumP2, int64& OutCostP2);
 
@@ -79,6 +81,10 @@ namespace LDSkillCraft
     // hp_damage: MaxHPBp of the struck body's max HP plus HPBp of its current HP; a body that is not a contender takes at
     // most CapP2 of it.
     LOCKDOWN_API int64 PercentHealthP2(int64 MaxHpP2, int64 HpP2, int64 MaxHPBp, int64 HPBp, bool bContender, int64 CapP2);
+    // stat_scale: the caster stat in points x 100 (move speed 1 cm/s = 1 point, crit chance 1% = 1 point); 0 for no stat.
+    LOCKDOWN_API int64 ScaleStatP2(const FLDProjectedAttributes& Final, ELDSkillScaleStat Stat);
+    // stat_scale's ratio terms (area, control): StatP2 points x RatioBp, at most +100% per copy.
+    LOCKDOWN_API int64 ScaleDeltaBp(int64 StatP2, int64 RatioBp);
 
     // The recipe naming a crafted skill: of the rows whose delivery is Delivery (or any) and whose every card is among
     // Installed at least its copies, the one asking the most copies in all, then a delivery-specific row over an any row,

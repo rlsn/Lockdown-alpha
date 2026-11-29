@@ -247,6 +247,34 @@ int64 LDSkillCraft::PercentHealthP2(int64 MaxHpP2, int64 HpP2, int64 MaxHPBp, in
     return bContender ? Amount : FMath::Min(Amount,FMath::Max<int64>(CapP2,0));
 }
 
+int64 LDSkillCraft::ScaleStatP2(const FLDProjectedAttributes& Final, ELDSkillScaleStat Stat)
+{
+    switch (Stat)
+    {
+    case ELDSkillScaleStat::MaxHP: return FMath::Max<int64>(Final.MaxHPP2,0);
+    case ELDSkillScaleStat::Armor: return FMath::Max<int64>(Final.ArmorP2,0);
+    case ELDSkillScaleStat::MagicResist: return FMath::Max<int64>(Final.MagicResistP2,0);
+    case ELDSkillScaleStat::MoveSpeed:
+    {
+        const FLDDemoRational& Speed=Final.MoveSpeedCmPerSec;
+        return Speed.Denominator>0 && Speed.Numerator>0 && Speed.Numerator<=MAX_int64/100 ? Speed.Numerator*100/Speed.Denominator : 0;
+    }
+    case ELDSkillScaleStat::AD: return FMath::Max<int64>(Final.ADP2,0);
+    case ELDSkillScaleStat::AP: return FMath::Max<int64>(Final.APP2,0);
+    // 1% (100 bp) is one point, 100 in points x 100.
+    case ELDSkillScaleStat::CritChance: return FMath::Max<int64>(Final.CritChanceBp,0);
+    case ELDSkillScaleStat::CooldownHaste: return FMath::Max<int64>(Final.CooldownHasteP2,0);
+    default: return 0;
+    }
+}
+
+int64 LDSkillCraft::ScaleDeltaBp(int64 StatP2, int64 RatioBp)
+{
+    if (StatP2<=0 || RatioBp<=0) { return 0; }
+    const int64 Points=StatP2/100;
+    return Points>10000/RatioBp ? 10000 : FMath::Min<int64>(Points*RatioBp,10000);
+}
+
 int64 LDSkillCraft::RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2)
 {
     return FMath::Clamp<int64>(FMath::Min(AmountP2,CapP2-RefundedP2),0,MAX_int64);
@@ -288,7 +316,7 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
     if (OutCostP2<0) { return false; }
     // cooldown_cost: per card id the copies add their deltas, then the ids multiply (LDCombatCards CardMultiplierBp).
     TMap<FString,int64> CostDeltas;
-    int64 HPCostBp=0;
+    int64 HPCostBp=0, BoundHPBp=0;
     for (const FLDDemoCardDefinition* Card : Cards)
     {
         if (!Card) { return false; }
@@ -297,7 +325,9 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
             switch (Effect.GetOp())
             {
             case ELDDemoEffectOp::CraftCost:
-                if (Card->Form!=ELDCardForm::Build || !AddInto(OutCostP2,Effect.BaseP2)) { return false; }
+                // The bound health of every copy stays below the caster's whole health (AddCopy refuses the rest).
+                if (Card->Form!=ELDCardForm::Build || !AddInto(OutCostP2,Effect.BaseP2) || !AddInto(BoundHPBp,Effect.RatioBp)
+                    || BoundHPBp>=10000) { return false; }
                 break;
             case ELDDemoEffectOp::CooldownCost:
                 CostDeltas.FindOrAdd(Card->Id)+=Effect.CostRatioBp-10000;

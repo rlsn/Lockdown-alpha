@@ -879,4 +879,132 @@ bool FLDSkillCraftRefundBoundTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// The build card atoms: each fits only the deliveries that can carry it, copies merge order-free, and the bound health and
+// self slow fold into one craft_cost row of the host.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftAtomsTest, "Lockdown.Rules.SkillCraft.Atoms",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftAtomsTest::RunTest(const FString& Parameters)
+{
+    using LDSkillCraftTestDetail::Row;
+    using LDSkillCraftTestDetail::Find;
+    const auto Card = [](TArray<FLDDemoEffectDefinition> Effects)
+    {
+        FLDDemoCardDefinition Out;
+        Out.Form = ELDCardForm::Build;
+        Out.Effects = MoveTemp(Effects);
+        return Out;
+    };
+    const ELDDemoTargetMode Ground = ELDDemoTargetMode::GroundPoint, Flight = ELDDemoTargetMode::DirectionProjectile,
+        Unit = ELDDemoTargetMode::Unit, Self = ELDDemoTargetMode::Self;
+    FLDDemoEffectDefinition Damage = Row(ELDDemoEffectOp::Damage);
+    Damage.BaseP2 = 1000;
+    const FLDDemoCardDefinition Swap = Card({Damage, Row(ELDDemoEffectOp::Swap)});
+    TestTrue(TEXT("A unit or a flight swaps with the body it strikes"), LDSkillCraft::Fits(Unit, Swap) && LDSkillCraft::Fits(Flight, Swap));
+    TestFalse(TEXT("An area has no single body to swap with"), LDSkillCraft::Fits(Ground, Swap) || LDSkillCraft::Fits(Self, Swap));
+    FLDDemoEffectDefinition Chain = Row(ELDDemoEffectOp::ChainBounce);
+    Chain.Count = 2;
+    Chain.RadiusCm = {350, 1};
+    Chain.RatioBp = 7000;
+    Chain.IntervalMs = 150;
+    TestTrue(TEXT("Only a unit starts a chain"), LDSkillCraft::Fits(Unit, Card({Chain})) && !LDSkillCraft::Fits(Flight, Card({Chain})));
+    FLDDemoEffectDefinition Pierce = Row(ELDDemoEffectOp::ProjectilePierce);
+    Pierce.Count = 1;
+    Pierce.MultiplierBp = 6000;
+    TestTrue(TEXT("Only a flight pierces"), LDSkillCraft::Fits(Flight, Card({Pierce})) && !LDSkillCraft::Fits(Unit, Card({Pierce})));
+    FLDDemoEffectDefinition Dash = Row(ELDDemoEffectOp::Dash);
+    Dash.DistanceCm = {300, 1};
+    Dash.DurationMs = 200;
+    FLDDemoEffectDefinition Guard = Row(ELDDemoEffectOp::SelfBuff);
+    Guard.RatioBp = 3000;
+    Guard.DurationMs = 2000;
+    FLDDemoEffectDefinition Share = Row(ELDDemoEffectOp::HpDamage);
+    Share.MaxHPRatioBp = 500;
+    Share.LimitP2 = 10000;
+    for (const ELDDemoTargetMode Mode : {Ground, Flight, Unit, Self})
+    {
+        TestTrue(TEXT("A forward dash, a cleanse, a damage cut and a health share ride every delivery"),
+            LDSkillCraft::Fits(Mode, Card({Dash, Row(ELDDemoEffectOp::Cleanse), Guard, Share})));
+    }
+    FLDDemoEffectDefinition Amp = Row(ELDDemoEffectOp::DeliveryAmp);
+    Amp.DeliveryMask = uint8(1u << uint8(Flight));
+    Amp.MultiplierBp = 5000;
+    TestTrue(TEXT("A build card's delivery_amp fits only the delivery it names"),
+        LDSkillCraft::Fits(Flight, Card({Amp})) && !LDSkillCraft::Fits(Ground, Card({Amp})));
+
+    // Copies merge order-free.
+    FLDDemoEffectDefinition Guard2 = Guard;
+    Guard2.RatioBp = 5000;
+    Guard2.DurationMs = 1000;
+    FLDDemoEffectDefinition Chain2 = Chain;
+    Chain2.Count = 1;
+    Chain2.RadiusCm = {400, 1};
+    Chain2.IntervalMs = 100;
+    FLDDemoEffectDefinition Bound = Row(ELDDemoEffectOp::CraftCost);
+    Bound.RatioBp = 500;
+    Bound.SecondaryRatioBp = 2000;
+    Bound.SecondaryDurationMs = 1000;
+    FLDDemoEffectDefinition Bound2 = Bound;
+    Bound2.RatioBp = 300;
+    Bound2.SecondaryRatioBp = 4000;
+    Bound2.BaseP2 = 500;
+    FString Error;
+    FLDDemoAbilityValues Forward, Backward;
+    int64 ForwardWindup = 0, BackwardWindup = 0;
+    const TArray<TArray<FLDDemoEffectDefinition>> Copies = {{Dash, Guard, Chain, Share, Bound}, {Dash, Guard2, Chain2, Share, Bound2}};
+    TestTrue(TEXT("The atoms compose"), LDSkillCraft::AddCopy(Unit, Copies[0], Forward, ForwardWindup, Error)
+        && LDSkillCraft::AddCopy(Unit, Copies[1], Forward, ForwardWindup, Error)
+        && LDSkillCraft::AddCopy(Unit, Copies[1], Backward, BackwardWindup, Error)
+        && LDSkillCraft::AddCopy(Unit, Copies[0], Backward, BackwardWindup, Error));
+    for (const FLDDemoAbilityValues* Values : {&Forward, &Backward})
+    {
+        const FLDDemoEffectDefinition* D = Find(*Values, ELDDemoEffectOp::Dash);
+        const FLDDemoEffectDefinition* G = Find(*Values, ELDDemoEffectOp::SelfBuff);
+        const FLDDemoEffectDefinition* C = Find(*Values, ELDDemoEffectOp::ChainBounce);
+        const FLDDemoEffectDefinition* S = Find(*Values, ELDDemoEffectOp::HpDamage);
+        const FLDDemoEffectDefinition* B = Find(*Values, ELDDemoEffectOp::CraftCost);
+        TestTrue(TEXT("Dash distances add"), D && D->DistanceCm.Numerator == 600 * D->DistanceCm.Denominator && D->DurationMs == 200);
+        TestTrue(TEXT("The strongest damage cut, durations add"), G && G->RatioBp == 5000 && G->DurationMs == 3000);
+        TestTrue(TEXT("Bounces add at the largest radius and the shortest interval"), C && C->Count == 3
+            && C->RadiusCm.Numerator == 400 * C->RadiusCm.Denominator && C->IntervalMs == 100 && C->RatioBp == 7000);
+        TestTrue(TEXT("Health shares and their monster cap add"), S && S->MaxHPRatioBp == 1000 && S->LimitP2 == 20000);
+        TestTrue(TEXT("Bound health adds, the strongest self slow, slow durations add"), B && B->RatioBp == 800
+            && B->SecondaryRatioBp == 4000 && B->SecondaryDurationMs == 2000);
+        TestEqual(TEXT("The bound momentum still joins the host's cost"), Values->MomentumCostP2, int64(500));
+    }
+    FLDDemoAbilityValues Whole;
+    int64 WholeWindup = 0;
+    FLDDemoEffectDefinition Ruin = Bound;
+    Ruin.RatioBp = 6000;
+    TestFalse(TEXT("Bound health never reaches the whole of it"), LDSkillCraft::AddCopy(Self, {Ruin}, Whole, WholeWindup, Error)
+        && LDSkillCraft::AddCopy(Self, {Ruin}, Whole, WholeWindup, Error));
+
+    const FLDDemoCardDefinition Pact = Card({Ruin});
+    const TArray<const FLDDemoCardDefinition*> OnePact = {&Pact}, TwoPacts = {&Pact, &Pact};
+    FLDDemoAbilityValues Blank;
+    int64 BlankCost = 0;
+    TestTrue(TEXT("One copy of bound health installs"), LDSkillCraft::Castable(Blank, OnePact, 10000, BlankCost));
+    TestFalse(TEXT("Bound health that reaches the whole of it never installs"), LDSkillCraft::Castable(Blank, TwoPacts, 10000, BlankCost));
+
+    // hp_damage: 5% of 2000 max HP and 10% of 800 current HP; a monster takes at most the cap.
+    TestEqual(TEXT("A contender takes both shares"), LDSkillCraft::PercentHealthP2(200000, 80000, 500, 1000, true, 5000), int64(18000));
+    TestEqual(TEXT("A monster takes at most the cap"), LDSkillCraft::PercentHealthP2(200000, 80000, 500, 1000, false, 5000), int64(5000));
+    TestEqual(TEXT("No share is no damage"), LDSkillCraft::PercentHealthP2(200000, 80000, 0, 0, true, 5000), int64(0));
+
+    // stat_scale reads the caster's projected stat in points x 100.
+    FLDProjectedAttributes Final;
+    Final.APP2 = 30000;
+    Final.MaxHPP2 = 200000;
+    Final.CritChanceBp = 2500;
+    Final.MoveSpeedCmPerSec = {700, 2};
+    TestEqual(TEXT("Move speed counts 1 cm/s as a point"), LDSkillCraft::ScaleStatP2(Final, ELDSkillScaleStat::MoveSpeed), int64(35000));
+    TestEqual(TEXT("Crit chance counts 1% as a point"), LDSkillCraft::ScaleStatP2(Final, ELDSkillScaleStat::CritChance), int64(2500));
+    TestEqual(TEXT("A flat term adds stat x ratio"), LDSkillCraft::ShareP2(LDSkillCraft::ScaleStatP2(Final, ELDSkillScaleStat::AP), 5000),
+        int64(15000));
+    TestEqual(TEXT("300 AP at 0.001 grows an area 30%"), LDSkillCraft::ScaleDeltaBp(30000, 10), int64(3000));
+    TestEqual(TEXT("A ratio term stops at +100% per copy"), LDSkillCraft::ScaleDeltaBp(200000, 100), int64(10000));
+    TestEqual(TEXT("No stat grows nothing"), LDSkillCraft::ScaleDeltaBp(0, 100), int64(0));
+    return true;
+}
+
 #endif

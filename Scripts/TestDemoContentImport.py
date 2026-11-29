@@ -1046,6 +1046,56 @@ class DemoContentImport(unittest.TestCase):
         self.assert_refused(lambda data: next(row for row in data["cards"] if row["id"] == "card_encore").update(
             effects=[{"op": "crit_heal", "ratio": r(0.15)}]), "CardForm")
 
+    def test_build_card_atoms_import_and_refuse(self):
+        r = lambda value: {"unit": "ratio", "value": value}
+        cm = lambda value: {"unit": "cm", "value": value}
+        sec = lambda value: {"unit": "s", "value": value}
+        damage = {"op": "damage", "base": {"unit": "points", "value": 10}, "ad_ratio": r(0), "ap_ratio": r(0.1),
+                  "max_hp_ratio": r(0), "damage_type": "Magical"}
+
+        def build(effects):
+            def change(data):
+                self.add_craft_rows(data)
+                row = next(row for row in data["cards"] if row["id"] == "build_blaze")
+                row["effects"] = deepcopy(effects)
+                next(row for row in data["display"] if row["id"] == "build_blaze")["description_text"] = "TEST ONLY 合成说明"
+            return change
+
+        atoms = [damage, {"op": "swap"}, {"op": "cleanse"}, {"op": "dash", "distance": cm(300), "duration": sec(0.2)},
+                 {"op": "self_buff", "duration": sec(2), "cut": r(0.3)},
+                 {"op": "hp_damage", "max_hp_ratio": r(0.05), "limit": {"unit": "points", "value": 100}}]
+        self.edit(build(atoms))
+        catalog = demo.compile_content(self.root).catalog
+        self.assertEqual([effect["opcode"] for effect in catalog.definition("build_blaze")["effects"]], [1, 287, 288, 8, 177, 289])
+        self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"Unit", "DirectionProjectile"})
+        # A build card's own cooldown refund, host refresh, propagation, host-local amps and bound health and self slow.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([{"op": "hit_refund", "ratio": r(0.3)}, {"op": "takedown_reset"},
+                         {"op": "projectile_pierce", "count": 1, "damage_ratio": r(0.6)},
+                         {"op": "delivery_amp", "delivery": "DirectionProjectile", "speed_ratio": r(0.3)},
+                         {"op": "craft_cost", "hp": r(0.05), "slow": r(0.2), "slow_duration": sec(1)}]))
+        catalog = demo.compile_content(self.root).catalog
+        self.assertEqual([effect["opcode"] for effect in catalog.definition("build_blaze")["effects"]], [290, 215, 153, 281, 279])
+        # Stat scaling: any caster stat into one term of the host; a term the host may lack rides the same card.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "stat_scale", "stat": "AP", "term": "momentum", "ratio": r(0.01)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [1, 291])
+        self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
+        for effects, code in (
+            ([{"op": "swap"}], "MissingHandler"),
+            ([{"op": "self_buff", "duration": sec(2), "stats": {"ADFlat": {"unit": "points", "value": 5}}}], "ObjectShape"),
+            ([{"op": "dash", "distance": cm(300), "duration": sec(0.2), "ghost": sec(0.1)}], "ObjectShape"),
+            ([{"op": "hp_damage", "limit": {"unit": "points", "value": 100}}], "IneffectiveEffect"),
+            ([{"op": "hit_refund", "ratio": r(1)}], "NumericDomain"),
+            ([{"op": "cleanse"}, {"op": "craft_cost", "slow": r(0.2)}], "ObjectShape"),
+            ([{"op": "stat_scale", "stat": "Armor", "term": "shield", "ratio": r(0.5)}], "ObjectShape"),
+            ([{"op": "stat_scale", "stat": "Speed", "term": "damage", "ratio": r(0.5)}], "SchemaVariant"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code, effects=effects):
+                self.assert_refused(build(effects), code)
+
     def test_recipes_name_reachable_build_card_combinations(self):
         def recipes(rows):
             def change(data):
