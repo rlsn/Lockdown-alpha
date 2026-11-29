@@ -60,11 +60,34 @@
 白板技能 = 一张卡面（`abilities` 里 `crafted: true` 的行，`FLDDemoAbilityDefinition::bCrafted`，没有分支）+ 装在它上面的构筑牌（`ELDCardForm::Build`）。规则在 `LDSkillCraft`，入口是 `LDCombatSourceRules::CompileCardActive`：每次读取技能条款（准入、释放、本人视图）都从已装牌重新合成，不为任何组合保存独立技能。卡面与构筑牌的内容和数值见[内容与数值](../demo/CONTENT_AND_BALANCE.md)。
 
 - **卡面**：投掷 `craft_ground`（`GroundPoint` + `ground_impact`）、方向 `craft_directional`（`DirectionProjectile`，有飞行时间）、锁定 `craft_targeted`（`Unit`）、自身 `craft_self`（`Self` + `self_area`）。卡面自带一份自适应伤害，不装牌也能放。
-- **构筑牌的三部分**：载荷操作（`damage`、`burn`、`breach`、`wet`、`electrify`、`chill`、`rot`、`slow`、`stun`、`knockback`，按主动技能的字段形状书写）并入宿主每次命中的同一份载荷；工坊修饰（`reshape`、`cooldown_cost`）走原有技能牌处理器；`craft_cost` 是这张牌绑定的代价（劲、冷却、前摇的固定增量），不随等级成长。
-- **合并规则**（同一操作只保留一份，结果与获得、安装顺序无关；同名牌多份各算一次，收益和代价都叠）：伤害的基础值与各系数相加；灼烧、破防层数相加；减速取最大比例、时长相加；眩晕时长相加（落到目标时仍受硬控递减）；击退距离相加、位移时长取最长；湿、麻、冻、馊各只挂一次（馊取最长时长与最大削减）；劲耗、冷却、前摇的 `craft_cost` 相加。
+- **构筑牌的三部分**：载荷操作按主动技能的字段形状书写，由 `LDSkillCraft::AddCopy` 并入释放条款（`LDSkillCraft::IsPayloadOp`）；工坊修饰（`reshape`、`cooldown_cost`、`hp_cost`、`skill_lifesteal`）走原有技能牌处理器；`craft_cost` 是这张牌绑定的代价（劲、冷却、前摇的固定增量），不随等级成长。载荷分三类：
+  - 命中附带：`damage`、`burn`、`breach`、`wet`、`electrify`、`chill`、`rot`、`slow`、`stun`、`knockback`、`pull`、`momentum_gain`、`momentum_steal`、`dash_back`（后三项与 `skill_lifesteal` 跟随本次释放的原生直接命中，牌上必须自带 `damage`）；
+  - 自身：`shield`、`heal`（释放时经 `HealBody` 治疗自己：基础 + 法强系数 + 自身生命上限比例）、`dispel_slow`，在释放时落到施法者身上，不需要命中；
+  - 造物：区域 `zone`（必须带 `zone_damage`、`zone_slow`、`zone_burn`、`zone_wet` 之一），障碍 `bag`，陷阱 `contact_trap`。
+- **构筑牌的书写约束**（`DemoContent._validate_build_card` 与原生 `BuildShape` 一致）：拉近必须带 `knockback`（拉近把击退改成拉）；区域与区域载荷同时出现；区域从生效起每跳一次直到结束（无延迟、跳数 × 间隔 = 时长），`zone_burn` 与区域同间隔，全部构筑牌的区域共用一个间隔；不用中心劲（`momentum_gain.center`）、延迟夺劲、书包生命比例、陷阱连线和拉近伤害。控制只有减速和眩晕，构筑牌不带定身、沉默、缴械、嘲讽，也不带 `ground_state` 与 `dispel_root`。
+- **合并规则**（同一操作只保留一份，结果与获得、安装顺序无关；同名牌多份各算一次，收益和代价都叠）：
+  - 伤害与区域伤害：基础值与各系数相加；类型不同的两份合成魔法（带自适应系数时仍按施法者额外攻击与法强判定）；
+  - 灼烧、破防、区域灼烧层数相加；减速取最大比例、时长相加；眩晕时长相加（落到目标时仍受硬控递减）；击退距离相加、位移时长取最长；
+  - 拉近：位移时长与停止距离取最大，任一份朝中心则朝中心；后撤距离相加、时长取最长；
+  - 湿、麻、冻、馊、区域湿、解除减速各只一次（馊取最长时长与最大削减）；
+  - 护盾、治疗：基础与系数相加，护盾取最长时长；获得劲、夺劲数额相加（夺劲取最大归己比例）；
+  - 区域：取最大半径，时长与跳数相加（多份首尾相接）；区域减速取最大比例、最长时长、最短间隔；
+  - 书包：生命、每级生命与持续相加，体型、爆炸半径、墙宽与同时存在数取最大；陷阱：持续相加，半径、触发半径、引信与同时存在数取最大；
+  - 劲耗、冷却、前摇的 `craft_cost` 相加。
+- **元素顺序**：一次命中的元素先挂灼烧层，再按湿、麻、冻、馊的固定顺序结算（`ApplyElements`，命中载荷按位记录元素），与装牌顺序无关。
 - **结算顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` 加算 → `cooldown_cost`、`reshape` 等乘算修饰 → 释放时再算冷却急速与技术下限。
 - **伤害类型**：一次命中只有一份伤害包。卡面带自适应系数时，类型始终按施法者的额外攻击与法强判定；构筑牌的物理/魔法只决定它加的是攻击系数还是法强系数。
-- **投送能力**（`LDSkillCraft::Delivers`）：四种卡面都把释放的同一份命中载荷交给它打到的身体（单位、弹道接触、落点、自身范围），所以都投送全部载荷操作；其余目标形式不是白板卡面。
+- **投送能力**（`LDSkillCraft::Delivers`、`DeliversEffect`；地 = 投掷，弹 = 方向，锁 = 锁定，自 = 自身，其余目标形式不是白板卡面）：
+
+  | 载荷 | 地 | 弹 | 锁 | 自 | 依据 |
+  | --- | --- | --- | --- | --- | --- |
+  | 命中附带（含朝施法者的拉近） | ✓ | ✓ | ✓ | ✓ | 四种卡面都把同一份命中载荷交给打到的身体（`BuildReleasePayload`、`DeliverReleasePayload`、`StartSkillDelivery`） |
+  | 朝中心的拉近（`pull.center`） | ✓ | — | — | ✓ | 拉向落点冲击、书包或陷阱的中心，自身卡面拉向释放脚点；单位与弹道没有中心 |
+  | 护盾、治疗、解除减速 | ✓ | ✓ | ✓ | ✓ | 释放时落到施法者身上（`ReleaseAbility`） |
+  | 区域及其载荷 | ✓ | — | — | ✓ | `ReleaseMechanics`：投掷放在落地点（与落点冲击同时存在），自身放在施法者释放脚点；不伤施法者 |
+  | 书包、陷阱 | ✓ | — | — | — | `StartSkillDelivery` 在落点放置；装上后取代该技能的落点冲击，本次命中载荷由书包爆炸或陷阱触发时结算；两者同装时都放 |
+
+  自身范围与区域都按 `CollectAreaTargets` 排除施法者本人。卡面不能投送其中任一载荷的牌整张拒绝，不会只装上一部分。
 - **安装**（`LDProgression::CardTargetReason`、`ApplyInstallCard`）：构筑牌只能装在白板技能上，且该卡面必须能投送它的全部载荷（`LDSkillCraft::Fits`）；装上后技能劲耗超过 `MOMENTUM.Max` 的拒绝。两种情况都回 `InvalidTarget`，不会出现装上却不生效的牌。没有可装宿主的构筑牌不进牌候选（`HasValidSkillHost`）。构筑牌与其他已装牌共用同一份工坊容量。
 - **换装与冷却**：冷却轨道跟技能定义走，装、卸构筑牌不改 `ReadyAtMs`；已释放的弹道、落点和命中使用释放时的条款快照。
 
