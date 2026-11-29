@@ -1731,6 +1731,23 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
             return true;
         }
     }
+    // B02 A13: single points back from the spare stats when they fund a wanted purchase; the shop step buys it next and
+    // AllocatePoints spends anything left.
+    if (Self.Shop.bStocked && LDProgression::CommandGate(ELDBuildCommandKind::Respec, Context) == ELDGrowthReason::None
+        && LDProgression::CommandGate(ELDBuildCommandKind::ShopBuy, Context) == ELDGrowthReason::None)
+    {
+        const FLDOpponentRetryKey Key = BuildKey(ELDOpponentBuildKind::Respec);
+        TArray<uint8> Counts;
+        FString RespecError;
+        if (State.Failures.CanAttempt(Key, Print, Now) && LDOpponentPolicy::ShopRespecPoints(Self, Catalog, State.BreakoutGoal, Counts, RespecError))
+        {
+            Out = FLDOpponentBuildIntent();
+            Out.Kind = ELDOpponentBuildKind::Respec;
+            Out.PointCounts = MoveTemp(Counts);
+            Out.Key = Key;
+            return true;
+        }
+    }
     // Spec §13 rest shop: the skill point while affordable and not bought out, otherwise the best affordable card.
     if (Self.Shop.bStocked && LDProgression::CommandGate(ELDBuildCommandKind::ShopBuy, Context) == ELDGrowthReason::None)
     {
@@ -2709,6 +2726,89 @@ bool SelectShopBuy(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         }
     }
     return Best >= 0.;
+}
+
+bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, TArray<uint8>& Out,
+    FString& Error)
+{
+    using namespace Detail;
+    Out.Reset();
+    const FLDShopView& Shop = Self.Shop;
+    uint8 Affordable = 0;
+    if (!Shop.bStocked || SelectShopBuy(Self, Catalog, Goal, Affordable)) { return false; }
+    // The wanted items' prices in SelectShopBuy's order; a card only when it shares a key with the build or is the goal's.
+    const FLDDemoContentDefinitions& Content = Catalog.Get();
+    const uint32 Vocab = OpponentVocab(Self, Content);
+    const FLDBreakoutPreset* Preset = Goal.IsNone() ? nullptr : LDBreakoutPresets::Find(Goal);
+    const int64 Unspent = FMath::Max<int64>(Self.UnspentPoints, 0);
+    TArray<int64, TInlineAllocator<3>> Prices;
+    if (Shop.SkillPointsBought < Shop.SkillPointsMax && Shop.SkillPointPrice > Unspent) { Prices.Add(Shop.SkillPointPrice); }
+    if (Shop.MedalsBought < Shop.MedalsMax && Shop.MedalPrice > Unspent) { Prices.Add(Shop.MedalPrice); }
+    int64 CardPrice = 0;
+    for (const FLDShopSlotView& Slot : Shop.Slots)
+    {
+        if (Slot.Kind != ELDShopItemKind::Card || Slot.bSold || Slot.Price <= Unspent) { continue; }
+        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate(
+            [&Slot](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Slot.DefinitionId; });
+        const bool bWanted = Card && ((Card->VocabMask & Vocab) != 0 || (Preset && LDBreakoutPresets::HasCard(*Preset, Slot.DefinitionId)));
+        if (bWanted && (CardPrice == 0 || Slot.Price < CardPrice)) { CardPrice = Slot.Price; }
+    }
+    if (CardPrice > 0) { Prices.Add(CardPrice); }
+    if (Prices.IsEmpty())
+    {
+        Error = TEXT("Nothing in the shop is worth a respec.");
+        return false;
+    }
+    TArray<int64> Points;
+    TArray<bool> Relevant;
+    int32 PrimaryKeystone = INDEX_NONE;
+    int32 SecondaryKeystone = INDEX_NONE;
+    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryKeystone, SecondaryKeystone, Error)) { return false; }
+    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryKeystone, SecondaryKeystone);
+    const int64 Threshold = Content.Parameters.KeystoneThresholdPoints;
+    if (Threshold <= 0)
+    {
+        Error = TEXT("The catalog has no valid keystone threshold.");
+        return false;
+    }
+    // Spare points per stat: past the keystone once reached; all of a stat that is neither keystone target.
+    TArray<int64> Spare;
+    Spare.SetNumZeroed(Points.Num());
+    int64 SpareTotal = 0;
+    for (int32 Index = 0; Index < Points.Num(); ++Index)
+    {
+        const bool bTarget = Index == PrimaryKeystone || Index == SecondaryKeystone;
+        const int64 Keep = Points[Index] >= Threshold ? Threshold : (bTarget ? Points[Index] : 0);
+        Spare[Index] = FMath::Clamp<int64>(Points[Index] - Keep, 0, MAX_uint8);
+        SpareTotal += Spare[Index];
+    }
+    // The first purchase in shop order that the spare points can fund; an unaffordable skill point falls through.
+    const int64* Funded = Prices.FindByPredicate([SpareTotal, Unspent](int64 Price) { return Price - Unspent <= SpareTotal; });
+    if (!Funded)
+    {
+        Error = TEXT("The spare points do not cover the purchase.");
+        return false;
+    }
+    const int64 Gap = *Funded - Unspent;
+    // Stats short of their keystone give first, then the points past a keystone; the largest spare first in each group.
+    Out.SetNumZeroed(Points.Num());
+    int64 Left = Gap;
+    for (const bool bPastKeystone : {false, true})
+    {
+        while (Left > 0)
+        {
+            int32 Best = INDEX_NONE;
+            for (int32 Index = 0; Index < Points.Num(); ++Index)
+            {
+                if ((Points[Index] >= Threshold) != bPastKeystone || Spare[Index] - Out[Index] <= 0) { continue; }
+                if (Best == INDEX_NONE || Spare[Index] - Out[Index] > Spare[Best] - Out[Best]) { Best = Index; }
+            }
+            if (Best == INDEX_NONE) { break; }
+            ++Out[Best];
+            --Left;
+        }
+    }
+    return true;
 }
 
 bool CardTarget(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card, FLDCardTarget& Out)

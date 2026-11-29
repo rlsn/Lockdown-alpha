@@ -3008,6 +3008,45 @@ bool RunShopBuy(FAutomationTestBase& Test)
         LDOpponentPolicy::SelectShopBuy(Medal.Self, C, NAME_None, Slot) && Slot == FLDBuildCommand::ShopMedalSlot);
     Medal.Self.Shop.MedalsBought = Terms.MedalMaxPerMatch;
     bGood &= Test.TestFalse(TEXT("A bought medal is not bought again"), LDOpponentPolicy::SelectShopBuy(Medal.Self, C, NAME_None, Slot));
+    // B02 A13: short of the skill point with nothing else affordable, the AI takes spare points back to buy it (the shop
+    // step then buys), never a keystone's points.
+    const FString Strength(TEXT("stat_strength"));
+    auto Funded = Mid;
+    Funded.Self.UnspentPoints = Terms.SkillPointPrice - 2;
+    Funded.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{Strength, int32(C.Get().Parameters.KeystoneThresholdPoints) + 3}});
+    TArray<uint8> Counts;
+    FString Why;
+    const int32 StrengthIndex = C.Get().StatsInDesignOrder().IndexOfByPredicate(
+        [&Strength](const FLDDemoStatDefinition* Stat) { return Stat->Id == Strength; });
+    bGood &= Test.TestTrue(TEXT("Spare points past the strength keystone fund the skill point: ") + Why,
+        LDOpponentPolicy::ShopRespecPoints(Funded.Self, C, NAME_None, Counts, Why) && Counts.IsValidIndex(StrengthIndex)
+        && Counts[StrengthIndex] == 2 && Algo::Accumulate(Counts, 0) == 2);
+    FLDOpponentPolicyState FundedState;
+    const FLDOpponentDecision Funding = LDOpponentPolicy::Decide(Funded, C, FundedState);
+    bGood &= Test.TestTrue(TEXT("The rest decision sends those single points back"),
+        Funding.Build.Kind == ELDOpponentBuildKind::Respec && Funding.Build.PointCounts == Counts);
+    auto Keystone = Funded;
+    Keystone.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{Strength, int32(C.Get().Parameters.KeystoneThresholdPoints)}});
+    bGood &= Test.TestFalse(TEXT("A keystone's points never fund a purchase"),
+        LDOpponentPolicy::ShopRespecPoints(Keystone.Self, C, NAME_None, Counts, Why));
+    // Spare points short of the skill point still fund a wanted card further down the shop order.
+    auto CardOnly = Mid;
+    CardOnly.Self.UnspentPoints = 0;
+    CardOnly.Self.StatPoints = LDOpponentPolicyTests::StatRows(C,
+        {{Strength, int32(C.Get().Parameters.KeystoneThresholdPoints) + int32(Terms.CardPrice)}});
+    FLDOpponentCard Breath;
+    Breath.Serial = 1;
+    Breath.DefinitionId = TEXT("card_third_breath");
+    Breath.TargetKind = ELDCardTargetKind::Body;
+    CardOnly.Self.Cards = {Breath};
+    bGood &= Test.TestTrue(TEXT("Spare points short of the skill point fund a wanted card: ") + Why,
+        Terms.CardPrice < Terms.SkillPointPrice
+        && LDOpponentPolicy::ShopRespecPoints(CardOnly.Self, C, NAME_None, Counts, Why) && Counts.IsValidIndex(StrengthIndex)
+        && Counts[StrengthIndex] == Terms.CardPrice && Algo::Accumulate(Counts, 0) == int32(Terms.CardPrice));
+    auto Affordable = Funded;
+    Affordable.Self.UnspentPoints = Terms.CardPrice;
+    bGood &= Test.TestFalse(TEXT("With an affordable purchase there is no respec"),
+        LDOpponentPolicy::ShopRespecPoints(Affordable.Self, C, NAME_None, Counts, Why));
     auto Field = Mid;
     Field.Public.Phase = ELDMatchPhase::Development;
     Field.Public.Timeline.Stage = ELDMatchStage::Field;
