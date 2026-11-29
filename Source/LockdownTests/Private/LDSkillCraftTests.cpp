@@ -107,9 +107,15 @@ bool FLDSkillCraftMergeTest::RunTest(const FString& Parameters)
     FLDDemoAbilityValues One = Blank();
     int64 OneWindup = 250;
     TestTrue(TEXT("A fitting card composes"), LDSkillCraft::AddCopy(Ground, Blaze(), One, OneWindup, Error));
-    TestEqual(TEXT("The damage joins the blank's one package"), Find(One, ELDDemoEffectOp::Damage)->BaseP2, int64(7500));
-    TestEqual(TEXT("Its ratio joins too"), Find(One, ELDDemoEffectOp::Damage)->APRatioBp, int64(3000));
+    const auto Component = [](const FLDDemoAbilityValues& Values, ELDDemoDamageType Type)
+    {
+        return Values.Effects.FindByPredicate([Type](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::Damage && Effect.AdaptiveRatioBp == 0 && Effect.DamageType == Type; });
+    };
+    TestEqual(TEXT("The blank's adaptive package stays its own component"), Find(One, ELDDemoEffectOp::Damage)->BaseP2, int64(4500));
     TestEqual(TEXT("The blank's adaptive ratio stays"), Find(One, ELDDemoEffectOp::Damage)->AdaptiveRatioBp, int64(5000));
+    TestTrue(TEXT("A magical card makes a magical component with its ratio"), Component(One, ELDDemoDamageType::Magical)
+        && Component(One, ELDDemoDamageType::Magical)->BaseP2 == 3000 && Component(One, ELDDemoDamageType::Magical)->APRatioBp == 3000);
     TestEqual(TEXT("The burn is new on the skill"), Find(One, ELDDemoEffectOp::Burn) ? Find(One, ELDDemoEffectOp::Burn)->Count : 0, 2);
     TestEqual(TEXT("The windup cost is paid"), OneWindup, int64(400));
     TestEqual(TEXT("A cost the card does not name is untouched"), One.CooldownMs, int64(6000));
@@ -119,7 +125,10 @@ bool FLDSkillCraftMergeTest::RunTest(const FString& Parameters)
     int64 TwoWindup = 250;
     TestTrue(TEXT("A repeated card composes"), LDSkillCraft::AddCopy(Ground, Blaze(), Two, TwoWindup, Error)
         && LDSkillCraft::AddCopy(Ground, Blaze(), Two, TwoWindup, Error));
-    TestEqual(TEXT("Two copies add their damage twice"), Find(Two, ELDDemoEffectOp::Damage)->BaseP2, int64(10500));
+    TestTrue(TEXT("Two copies add into one magical component"), Component(Two, ELDDemoDamageType::Magical)
+        && Component(Two, ELDDemoDamageType::Magical)->BaseP2 == 6000);
+    TestEqual(TEXT("Three damage rows at most: face, physical, magical"),
+        Two.Effects.FilterByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Damage; }).Num(), 2);
     TestEqual(TEXT("Two copies add their burn twice"), Find(Two, ELDDemoEffectOp::Burn)->Count, 4);
     TestEqual(TEXT("Two copies pay their windup twice"), TwoWindup, int64(550));
 
@@ -134,7 +143,10 @@ bool FLDSkillCraftMergeTest::RunTest(const FString& Parameters)
         && LDSkillCraft::AddCopy(Ground, Heavy(), Backward, BackwardWindup, Error)
         && LDSkillCraft::AddCopy(Ground, Frost(), Backward, BackwardWindup, Error)
         && LDSkillCraft::AddCopy(Ground, Blaze(), Backward, BackwardWindup, Error));
-    TestTrue(TEXT("The install order never changes the skill"), Same(Forward, Backward) && ForwardWindup == BackwardWindup);
+    TestTrue(TEXT("The install order never changes the skill"), Same(Forward, Backward) && ForwardWindup == BackwardWindup
+        && Component(Forward, ELDDemoDamageType::Physical) && Component(Backward, ELDDemoDamageType::Physical)
+        && Component(Forward, ELDDemoDamageType::Physical)->BaseP2 == Component(Backward, ELDDemoDamageType::Physical)->BaseP2
+        && Component(Forward, ELDDemoDamageType::Magical)->BaseP2 == Component(Backward, ELDDemoDamageType::Magical)->BaseP2);
     TestEqual(TEXT("Elements coexist: the burn"), Find(Forward, ELDDemoEffectOp::Burn) ? Find(Forward, ELDDemoEffectOp::Burn)->Count : 0, 2);
     TestNotNull(TEXT("Elements coexist: the chill"), Find(Forward, ELDDemoEffectOp::Chill));
     TestEqual(TEXT("A second slow keeps the strongest ratio"), Find(Forward, ELDDemoEffectOp::Slow)->RatioBp, int64(3000));
@@ -524,9 +536,9 @@ bool FLDSkillCraftLibraryMergeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("One live bag"), int32(Find(A, ELDDemoEffectOp::Bag)->Count), 1);
     FLDDemoAbilityValues Bolt = Blank(ELDDemoEffectOp::Damage);
     int64 BoltWindup = 0;
-    TestFalse(TEXT("A flight has no point to build on"), LDSkillCraft::AddCopy(ELDDemoTargetMode::DirectionProjectile, Bag(), Bolt, BoltWindup, Error));
-    TestFalse(TEXT("A self blank has no point to trap"), LDSkillCraft::AddCopy(Self, Trap(), Bolt, BoltWindup, Error));
-    TestFalse(TEXT("A flight leaves no area"), LDSkillCraft::AddCopy(ELDDemoTargetMode::DirectionProjectile, FireArea(), Bolt, BoltWindup, Error));
+    TestFalse(TEXT("A locked release never builds on its target"), LDSkillCraft::AddCopy(ELDDemoTargetMode::Unit, Bag(), Bolt, BoltWindup, Error));
+    TestTrue(TEXT("A flight builds where it stops"), LDSkillCraft::AddCopy(ELDDemoTargetMode::DirectionProjectile, Bag(), Bolt, BoltWindup, Error));
+    TestTrue(TEXT("A self blank traps at its caster"), LDSkillCraft::AddCopy(Self, Trap(), Bolt, BoltWindup, Error));
     return true;
 }
 
@@ -544,9 +556,10 @@ bool FLDSkillCraftLibraryFitsTest::RunTest(const FString& Parameters)
         {EOp::Pull, true, true, true, true}, {EOp::MomentumGain, true, true, true, true}, {EOp::MomentumSteal, true, true, true, true},
         {EOp::DashBack, true, true, true, true}, {EOp::Shield, true, true, true, true}, {EOp::Heal, true, true, true, true},
         {EOp::DispelSlow, true, true, true, true},
-        {EOp::Zone, true, false, false, true}, {EOp::ZoneDamage, true, false, false, true}, {EOp::ZoneSlow, true, false, false, true},
-        {EOp::ZoneBurn, true, false, false, true}, {EOp::ZoneWet, true, false, false, true},
-        {EOp::Bag, true, false, false, false}, {EOp::ContactTrap, true, false, false, false}};
+        {EOp::Zone, true, true, true, true}, {EOp::ZoneDamage, true, true, true, true}, {EOp::ZoneSlow, true, true, true, true},
+        {EOp::ZoneBurn, true, true, true, true}, {EOp::ZoneWet, true, true, true, true},
+        {EOp::Bag, true, true, false, true}, {EOp::ContactTrap, true, true, false, true},
+        {EOp::ChainBounce, false, true, true, false}};
     for (const FRow& Row : Rows)
     {
         const FString Name = FString::Printf(TEXT("op %d"), int32(Row.Op));
@@ -900,7 +913,8 @@ bool FLDSkillCraftAtomsTest::RunTest(const FString& Parameters)
     Chain.RadiusCm = {350, 1};
     Chain.RatioBp = 7000;
     Chain.IntervalMs = 150;
-    TestTrue(TEXT("Only a unit starts a chain"), LDSkillCraft::Fits(Unit, Card({Chain})) && !LDSkillCraft::Fits(Flight, Card({Chain})));
+    TestTrue(TEXT("A unit or a flight starts a chain"), LDSkillCraft::Fits(Unit, Card({Chain})) && LDSkillCraft::Fits(Flight, Card({Chain}))
+        && !LDSkillCraft::Fits(Ground, Card({Chain})));
     FLDDemoEffectDefinition Pierce = Row(ELDDemoEffectOp::ProjectilePierce);
     Pierce.Count = 1;
     Pierce.MultiplierBp = 6000;
@@ -997,6 +1011,72 @@ bool FLDSkillCraftAtomsTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("300 AP at 0.001 grows an area 30%"), LDSkillCraft::ScaleDeltaBp(30000, 10), int64(3000));
     TestEqual(TEXT("A ratio term stops at +100% per copy"), LDSkillCraft::ScaleDeltaBp(200000, 100), int64(10000));
     TestEqual(TEXT("No stat grows nothing"), LDSkillCraft::ScaleDeltaBp(0, 100), int64(0));
+    return true;
+}
+
+// Crowd protection rules: forced displacement diminishes in a shared window and ends in a steady window; hard control has a
+// rolling budget whose overflow is cut and followed by immunity.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftCrowdProtectionTest, "Lockdown.Rules.SkillCraft.CrowdProtection",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftCrowdProtectionTest::RunTest(const FString& Parameters)
+{
+    FLDDisplacementChain Chain;
+    TestEqual(TEXT("The first push keeps all of it"), LDCombatControl::DiminishDisplacement(Chain, 0, 200), int64(10000));
+    TestEqual(TEXT("The second in the window keeps 65%"), LDCombatControl::DiminishDisplacement(Chain, 300, 500), int64(6500));
+    TestEqual(TEXT("The third keeps 35%"), LDCombatControl::DiminishDisplacement(Chain, 600, 800), int64(3500));
+    TestEqual(TEXT("After the third the body stands steady for 1 s"), Chain.SteadyUntilMs, int64(1800));
+    TestEqual(TEXT("A steady body is not moved"), LDCombatControl::DiminishDisplacement(Chain, 1000, 1200), int64(0));
+    TestEqual(TEXT("After the steady window a new window starts at full"), LDCombatControl::DiminishDisplacement(Chain, 1900, 2000), int64(10000));
+    TestEqual(TEXT("A push after the window closes is full again"), LDCombatControl::DiminishDisplacement(Chain, 4100, 4200), int64(10000));
+
+    FLDHardControlBudget Budget;
+    TestEqual(TEXT("A control inside the budget lands whole"), LDCombatControl::BudgetHardControl(Budget, 0, 2000), int64(2000));
+    TestEqual(TEXT("The one crossing the budget is cut to what is left"), LDCombatControl::BudgetHardControl(Budget, 100, 1200), int64(500));
+    TestEqual(TEXT("then the body is immune for 1.5 s after it"), Budget.ImmuneUntilMs, int64(2100));
+    TestEqual(TEXT("An immune body takes no hard control"), LDCombatControl::BudgetHardControl(Budget, 2000, 1000), int64(0));
+    TestEqual(TEXT("Past the window the budget is free again"), LDCombatControl::BudgetHardControl(Budget, 8000, 1000), int64(1000));
+    return true;
+}
+
+// Build card host terms: a card's requirements come from its blank or any card on the skill (itself included); an exclusive
+// key holds one card per skill.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRequiresTest, "Lockdown.Rules.SkillCraft.Requires",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftRequiresTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    const ELDDemoTargetMode Ground = ELDDemoTargetMode::GroundPoint;
+    const auto Bit = [](ELDSkillClause Clause) { return uint16(1u << uint8(Clause)); };
+    const auto MakeCard = [](TArray<FLDDemoEffectDefinition> Effects, uint16 Requires, FName Key)
+    {
+        FLDDemoCardDefinition Out;
+        Out.Form = ELDCardForm::Build;
+        Out.Effects = MoveTemp(Effects);
+        Out.RequiresMask = Requires;
+        Out.ExclusiveKey = Key;
+        return Out;
+    };
+    const FLDDemoAbilityValues Face = Blank();
+    TestEqual(TEXT("A blank provides damage"), LDSkillCraft::Clauses(Ground, Face.Effects), Bit(ELDSkillClause::Damage));
+    TestTrue(TEXT("A flight provides the projectile term"),
+        (LDSkillCraft::Clauses(ELDDemoTargetMode::DirectionProjectile, {}) & Bit(ELDSkillClause::Projectile)) != 0);
+    const FLDDemoCardDefinition Amp = MakeCard({Row(ELDDemoEffectOp::Wet)}, Bit(ELDSkillClause::Displace), NAME_None);
+    const FLDDemoCardDefinition Push = MakeCard(Heavy(), 0, NAME_None);
+    const FLDDemoCardDefinition Hybrid = MakeCard(Heavy(), Bit(ELDSkillClause::Displace), NAME_None);
+    const FLDDemoCardDefinition OnDamage = MakeCard({Row(ELDDemoEffectOp::Wet)}, Bit(ELDSkillClause::Damage), NAME_None);
+    int32 Offending = INDEX_NONE;
+    TestFalse(TEXT("A modifier without its term is refused"), LDSkillCraft::Legal(Ground, Face, {&Amp}, Offending));
+    TestEqual(TEXT("and named"), Offending, 0);
+    TestTrue(TEXT("Another card provides the term"), LDSkillCraft::Legal(Ground, Face, {&Push, &Amp}, Offending));
+    TestTrue(TEXT("A hybrid card provides its own term"), LDSkillCraft::Legal(Ground, Face, {&Hybrid}, Offending));
+    TestTrue(TEXT("The blank's terms count"), LDSkillCraft::Legal(Ground, Face, {&OnDamage}, Offending));
+    const FLDDemoCardDefinition Pay = MakeCard(Frost(), 0, FName(TEXT("pay"))), Other = MakeCard(Blaze(), 0, FName(TEXT("pay")));
+    TestTrue(TEXT("One card of a key is legal"), LDSkillCraft::Legal(Ground, Face, {&Pay}, Offending));
+    TestFalse(TEXT("Two cards of a key are not"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Other}, Offending));
+    TestEqual(TEXT("the newer one is named"), Offending, 1);
+    TestFalse(TEXT("A card of its own key is one per skill"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Pay}, Offending));
     return true;
 }
 

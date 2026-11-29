@@ -202,12 +202,14 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "contact_trap", ELDDemoEffectOp, ContactTrap),
     DEMO_ID("effect_ops", "wet", ELDDemoEffectOp, Wet),
     DEMO_ID("effect_ops", "electrify", ELDDemoEffectOp, Electrify),
+    DEMO_ID("effect_ops", "chain_bounce", ELDDemoEffectOp, ChainBounce),
     DEMO_ID("effect_ops", "zone_wet", ELDDemoEffectOp, ZoneWet),
     DEMO_ID("effect_ops", "basic_element", ELDDemoEffectOp, BasicElement),
     DEMO_ID("effect_ops", "idle_ready_amp", ELDDemoEffectOp, IdleReadyAmp),
     DEMO_ID("effect_ops", "cooldown_cost", ELDDemoEffectOp, CooldownCost),
     DEMO_ID("effect_ops", "knockback_impact", ELDDemoEffectOp, KnockbackImpact),
     DEMO_ID("effect_ops", "skill_lifesteal", ELDDemoEffectOp, SkillLifesteal),
+    DEMO_ID("effect_ops", "projectile_pierce", ELDDemoEffectOp, ProjectilePierce),
     DEMO_ID("effect_ops", "hit_haste_other", ELDDemoEffectOp, HitHasteOther),
     DEMO_ID("effect_ops", "setup_mark", ELDDemoEffectOp, SetupMark),
     DEMO_ID("effect_ops", "reaction_haste", ELDDemoEffectOp, ReactionHaste),
@@ -215,6 +217,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "momentum_gain", ELDDemoEffectOp, MomentumGain),
     DEMO_ID("effect_ops", "momentum_steal", ELDDemoEffectOp, MomentumSteal),
     DEMO_ID("effect_ops", "dash_back", ELDDemoEffectOp, DashBack),
+    DEMO_ID("effect_ops", "self_buff", ELDDemoEffectOp, SelfBuff),
     DEMO_ID("effect_ops", "shield_burst_break", ELDDemoEffectOp, ShieldBurstBreak),
     DEMO_ID("effect_ops", "combo_momentum", ELDDemoEffectOp, ComboMomentum),
     DEMO_ID("effect_ops", "basic_cooldown_cut", ELDDemoEffectOp, BasicCooldownCut),
@@ -1644,6 +1647,32 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             return false;
         }
         break;
+    case ELDDemoEffectOp::Dash:
+        // A build card's forward dash (the innate D dash is projected from character.dash, not parsed here).
+        if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
+            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !OptionalFixed(F, TEXT("ghost"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
+            || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a dash needs a positive distance"))) { return false; }
+        break;
+    case ELDDemoEffectOp::ChainBounce:
+        if (!IntInto(F, TEXT("count"), Out.Count, 1, 16)
+            || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
+            || !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
+            || !Check.Require(Out.RadiusCm.Numerator > 0, Path, TEXT("a chain needs a positive search radius"))) { return false; }
+        break;
+    case ELDDemoEffectOp::ProjectilePierce:
+        if (!IntInto(F, TEXT("count"), Out.Count, 1, 24)
+            || !F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::SelfBuff:
+        // A timed self damage cut (RatioBp) and timed stats for DurationMs.
+        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !OptionalFixed(F, TEXT("cut"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || (F.Has(TEXT("stats")) && (!Stats(F.Take(TEXT("stats")), Out.Stats, Check, Path + TEXT(".stats"))
+                || !Check.Require((StatMask(Out.Stats) & ~TemporaryStats) == 0, Path, TEXT("timed bonuses cannot change resource maxima"))))
+            || !Check.Require(Out.RatioBp > 0 || !Out.Stats.IsEmpty(), Path, TEXT("ineffective self buff"))) { return false; }
+        break;
     case ELDDemoEffectOp::Slow:
         // A slow always leaves some move speed; the projection clamps the rest to STAT.MoveSpeed.Min.
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
@@ -1945,7 +1974,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     {
         // A build card scales one term of its host by one caster stat (ELDSkillScaleStat, ELDSkillScaleTerm).
         static const TCHAR* const StatNames[] = {TEXT("MaxHP"), TEXT("Armor"), TEXT("MagicResist"), TEXT("MoveSpeed"), TEXT("AD"),
-            TEXT("AP"), TEXT("CritChance"), TEXT("CooldownHaste")};
+            TEXT("AP"), TEXT("CritChance"), TEXT("CooldownHaste"), TEXT("AttackSpeed")};
         static const TCHAR* const TermNames[] = {TEXT("damage"), TEXT("shield"), TEXT("creation_hp"), TEXT("impact_damage"),
             TEXT("momentum"), TEXT("area"), TEXT("control"), TEXT("knockback")};
         static_assert(UE_ARRAY_COUNT(StatNames) == int32(ELDSkillScaleStat::Count) && UE_ARRAY_COUNT(TermNames) == int32(ELDSkillScaleTerm::Count));
@@ -2496,9 +2525,6 @@ bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& 
         case ELDDemoEffectOp::Dash:
             bPlain = Effect.ExtraDurationMs == 0;
             break;
-        case ELDDemoEffectOp::SelfBuff:
-            bPlain = Effect.Stats.IsEmpty() && Effect.RatioBp > 0;
-            break;
         case ELDDemoEffectOp::StatScale:
             // A scaled term the host may lack is carried by the same card: its shield, bag, knockback, damage or control.
             switch (ELDSkillScaleTerm(Effect.ScaleTerm))
@@ -2585,6 +2611,33 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
             Out.HostHitTypes |= uint8(1u << Index);
         }
     }
+    // Modular skill crafting: the host terms a build card requires and its exclusive key.
+    if (F.Has(TEXT("requires")))
+    {
+        static const TCHAR* const Clauses[] = {TEXT("damage"), TEXT("displace"), TEXT("hard_control"), TEXT("slow"), TEXT("element"),
+            TEXT("zone"), TEXT("bag"), TEXT("trap"), TEXT("creation"), TEXT("projectile"), TEXT("shield"), TEXT("self_move")};
+        static_assert(UE_ARRAY_COUNT(Clauses) == int32(ELDSkillClause::Count), "one name per host term");
+        const TArray<FValue>* Rows;
+        if (!Array(F.Take(TEXT("requires")), Rows, Check, Path + TEXT(".requires"), 1, 4)) { return false; }
+        for (const FValue& Row : *Rows)
+        {
+            FString Name;
+            int32 Index = INDEX_NONE;
+            if (!String(Row, Name, Check, Path + TEXT(".requires"), 1, 63)) { return false; }
+            for (int32 I = 0; I < UE_ARRAY_COUNT(Clauses); ++I) { if (Name.Equals(Clauses[I], ESearchCase::CaseSensitive)) { Index = I; } }
+            if (!Check.Require(Index != INDEX_NONE && (Out.RequiresMask & (1u << Index)) == 0, Path + TEXT(".requires"),
+                TEXT("unknown or repeated host term"))) { return false; }
+            Out.RequiresMask |= uint16(1u << Index);
+        }
+    }
+    if (F.Has(TEXT("exclusive")))
+    {
+        FString Key;
+        if (!String(F.Take(TEXT("exclusive")), Key, Check, Path + TEXT(".exclusive"), 1, 63)) { return false; }
+        Out.ExclusiveKey = FName(*Key);
+    }
+    if (!Check.Require(Out.Form == ELDCardForm::Build || (Out.RequiresMask == 0 && Out.ExclusiveKey.IsNone()), Path,
+        TEXT("only a build card requires host terms or excludes other cards"))) { return false; }
     if (!OptionalFlag(F, TEXT("host_control"), Out.bHostControl)
         || !OptionalFixed(F, TEXT("draw_weight"), TEXT("ratio"), TEXT("bp"), Out.DrawWeightBp, 1, 10000)) { return false; }
     if (!Check.Require(Out.Form == ELDCardForm::Skill || (Out.HostHitTypes == 0 && !Out.bHostControl), Path,

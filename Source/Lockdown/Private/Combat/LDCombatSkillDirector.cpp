@@ -89,6 +89,16 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     // A ground point is reached as far as the release range (U05 eagle stance included), the reach the order approached with.
     double GroundReachCm=Cm(Target.RangeCm);
     if (Target.Mode==ELDDemoTargetMode::GroundPoint && !CastRangeCm(Body,Target,GroundReachCm,Error)) { return false; }
+    // A flight places its bag and trap where it stops (LandProjectile); a self release places them at its caster (the bag
+    // behind it) and still strikes its area.
+    const bool bFlight=Target.Mode==ELDDemoTargetMode::DirectionProjectile;
+    const bool bSelf=Target.Mode==ELDDemoTargetMode::Self;
+    if (bFlight && !bLandingDelivery) { return true; }
+    const auto* Releaser=ActorOf(Body);
+    const FVector SelfFoot=Releaser ? FootOf(*Releaser) : FVector::ZeroVector;
+    FVector Aim=FVector(Action.Direction.X,Action.Direction.Y,0.).GetSafeNormal2D();
+    if (Aim.IsNearlyZero() && Releaser) { Aim=Releaser->GetActorForwardVector().GetSafeNormal2D(); }
+    const FVector Behind=SelfFoot-Aim*SelfBagBehindCm;
     // N4: the bag stands at the target point (within reach).
     if (const auto* Bag=Op(Values, ELDDemoEffectOp::Bag))
     {
@@ -98,8 +108,10 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         const FVector Offset(Action.TargetPoint.X-Origin.X, Action.TargetPoint.Y-Origin.Y, 0);
         FVector Centre=Origin + Offset.GetClampedToMaxSize(GroundReachCm);
         Centre.Z=Action.TargetPoint.Z;
+        if (bLandingDelivery) { Centre=Action.TargetPoint; }
+        else if (bSelf) { Centre=Behind; }
         if (!PlaceBag(Body, Payload, *Bag, Centre, NowMs, Error)) { return false; }
-        bHandled=true;
+        bHandled=!bSelf;
         // A crafted skill may carry a trap beside its bag: both stand on the point.
         if (!Op(Values, ELDDemoEffectOp::ContactTrap)) { return true; }
     }
@@ -117,6 +129,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         Ground.Payload=Payload;
         Ground.CentreCm=Origin + Offset.GetClampedToMaxSize(Reach);
         Ground.CentreCm.Z=Action.TargetPoint.Z;
+        if (bLandingDelivery) { Ground.CentreCm=Action.TargetPoint; }
+        else if (bSelf) { Ground.CentreCm=SelfFoot; }
         // C-12: an impact previewed through its windup lands on that landing and keeps its observed key.
         if (Impact && Action.Landing.IsSet())
         {
@@ -162,9 +176,27 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             Ground.CreatedSerial=++NextAreaSerial;
         }
         GroundEffects.Add(MoveTemp(Ground));
-        bHandled=true;
+        bHandled=!bSelf;
     }
     return true;
+}
+
+bool ALDCombatDirector::LandProjectile(const FLDCombatProjectile& Flight, int64 NowMs, FString& Error)
+{
+    if (!Flight.Landing) { return true; }
+    FLDBodyCombatState* Thrower=FindBody(Flight.SourceBody);
+    if (!Thrower || Thrower->bPendingDeath) { return true; }
+    TGuardValue<bool> Landing(bLandingDelivery,true);
+    TGuardValue<FGuid> ChainScope(CurrentChain,EffectChains.FindRef(Flight.EffectId));
+    FLDCombatAction At;
+    At.Direction=Flight.Direction;
+    At.TargetPoint=Flight.LandingCm;
+    At.Token=Flight.Token;
+    FLDCombatHit Payload=Flight.Payload;
+    bool bHandled=false;
+    if (!StartSkillDelivery(*Thrower,*Flight.Landing,At,Payload,NowMs,bHandled,Error)) { return false; }
+    return ReleaseMechanics(*Thrower,Flight.Source,*Flight.Landing,Flight.LandingCm,Flight.LandingCm,Flight.Direction,Flight.EffectId,
+        Flight.Token,Flight.Payload.CastLedger,Error);
 }
 
 bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)

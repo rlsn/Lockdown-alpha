@@ -90,7 +90,36 @@ bool ProgressionCraftedCastable(const FLDDemoContentDefinitions& Content, const 
         Cards.Add(Held);
     }
     int64 CostP2 = 0;
-    return LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, CostP2);
+    // Every card's required host terms are present and no exclusive key repeats (LDSkillCraft::Legal).
+    int32 Offending = INDEX_NONE;
+    return LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, CostP2)
+        && LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending);
+}
+
+// After a card leaves the crafted skill Active, the cards that no longer have the host terms they require go back to the
+// library, the newest first, until the skill is legal again; their serials join OutReclaimed.
+void ProgressionReclaimDependents(const FLDDemoContentDefinitions& Content, FLDGrowthBuild& Build, FName Active,
+    TArray<uint16>* OutReclaimed)
+{
+    const FLDDemoAbilityDefinition* Host = ProgressionFindAbility(Content, Active);
+    if (!Host) { return; }
+    for (;;)
+    {
+        TArray<int32> Indices;
+        TArray<const FLDDemoCardDefinition*> Cards;
+        for (int32 Index = 0; Index < Build.Cards.Num(); ++Index)
+        {
+            const FLDCardInstance& Card = Build.Cards[Index];
+            if (Card.Target.Kind != ELDCardTargetKind::Skill || Card.Target.Active != Active) { continue; }
+            Indices.Add(Index);
+            Cards.Add(ProgressionFindCard(Content, Card.Id));
+        }
+        int32 Offending = INDEX_NONE;
+        if (LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending) || Offending == INDEX_NONE) { return; }
+        FLDCardInstance& Returned = Build.Cards[Indices[Offending]];
+        Returned.Target = FLDCardTarget();
+        if (OutReclaimed) { OutReclaimed->Add(Returned.Serial); }
+    }
 }
 
 void ProgressionSortBuild(FLDGrowthBuild& Build)
@@ -1497,7 +1526,10 @@ ELDGrowthReason LDProgression::ApplyUninstallCard(const FLDDemoContentDefinition
     {
         return ELDGrowthReason::NotInstalled;
     }
+    const FLDCardTarget Left = Card->Target;
     Card->Target = FLDCardTarget();
+    // Cards that needed a host term only this card gave go back with it.
+    if (Left.Kind == ELDCardTargetKind::Skill) { ProgressionReclaimDependents(Content, Out, Left.Active, nullptr); }
     const int32 CardIndex = Out.Cards.IndexOfByPredicate([Serial](const FLDCardInstance& Owned) { return Owned.Serial == Serial; });
     return ProgressionUnpackFusedMedal(Out, CardIndex, nullptr);
 }

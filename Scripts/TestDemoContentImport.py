@@ -1001,9 +1001,26 @@ class DemoContentImport(unittest.TestCase):
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
                          [1, 291])
         self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
+        # A timed self buff may carry stats; host terms and an exclusive key on a build card.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+
+        def terms(change_row):
+            def change(data):
+                build([{"op": "self_buff", "duration": sec(4), "stats": {"AttackSpeedBonusRatio": r(0.3)}}])(data)
+                change_row(next(row for row in data["cards"] if row["id"] == "build_blaze"))
+            return change
+        self.edit(terms(lambda row: row.update(requires=["damage", "displace"], exclusive="pay")))
+        self.assertEqual(demo.compile_content(self.root).catalog.definition("build_blaze")["effects"][0]["opcode"], 177)
+        for change_row, code in ((lambda row: row.update(requires=["damage", "damage"]), "InvalidReference"),
+                                 (lambda row: row.update(requires=["tether"]), "UnknownEnum")):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code):
+                self.assert_refused(terms(change_row), code)
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.assert_refused(lambda data: next(row for row in data["cards"] if row["id"] == "card_live_wire").update(
+            requires=["damage"]), "CardForm")
         for effects, code in (
             ([{"op": "swap"}], "MissingHandler"),
-            ([{"op": "self_buff", "duration": sec(2), "stats": {"ADFlat": {"unit": "points", "value": 5}}}], "ObjectShape"),
             ([{"op": "dash", "distance": cm(300), "duration": sec(0.2), "ghost": sec(0.1)}], "ObjectShape"),
             ([{"op": "hp_damage", "limit": {"unit": "points", "value": 100}}], "IneffectiveEffect"),
             ([{"op": "hit_refund", "ratio": r(1)}], "NumericDomain"),

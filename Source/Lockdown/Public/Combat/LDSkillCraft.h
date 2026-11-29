@@ -46,6 +46,16 @@ namespace LDSkillCraft
     // card that does not fit is refused before it is installed; it is never installed to do nothing.
     LOCKDOWN_API bool Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Card);
 
+    // The host terms (one bit per ELDSkillClause) a skill of this delivery provides with these effects (its blank's and
+    // every installed card's).
+    LOCKDOWN_API uint16 Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects);
+
+    // Whether this card set is legal on a skill of Blank (Mode): every card's required terms are provided by the blank or
+    // some card on it (itself included), and no two cards share an exclusive key. OutCard: the newest (last) offending
+    // card's index in Cards, INDEX_NONE when legal.
+    LOCKDOWN_API bool Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+        TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard);
+
     // The flat momentum the copy's craft_cost adds to its host (0 without one).
     LOCKDOWN_API int64 MomentumCostP2(const FLDDemoCardDefinition& Card);
 
@@ -97,8 +107,9 @@ namespace LDSkillCraft
         ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed);
 
     // Folds one installed copy's level-grown effects into the host's terms:
-    //   damage, zone_damage  base and every ratio add into the one package; differing types make it magical (an adaptive
-    //                        package still picks its type from the caster's attack and power);
+    //   damage               one component per kind, each resolved on its own: the face's adaptive package (cards with
+    //                        an adaptive ratio join it), one physical and one magical component (base and ratios add);
+    //   zone_damage          base and every ratio add into the one package; differing types make it magical;
     //   burn/breach          stacks add;
     //   slow                 the strongest ratio, durations add;
     //   stun                 durations add (the shared control diminishing still applies when it lands);

@@ -1614,12 +1614,27 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         { Reject=ELDCombatReject::TargetUnavailable; return true; }
         double RangeCm=0;
         if (!CastRangeCm(Body,TargetDef,RangeCm,Error)) { return false; }
-        if (FVector::Dist2D(Foot,TargetFoot)>RangeCm) { Reject=ELDCombatReject::OutOfRange; return true; }
+        // A locked skill on a body: a target that left the reach (plus LockSlackCm) or the sight during the windup makes
+        // the release miss. The miss pays half its momentum and its cooldown runs LockMissCooldownMs.
+        const bool bLockedBody=!bInnate && !bRecast && !Prop;
+        const double ReachCm=bLockedBody ? RangeCm+LockSlackCm : RangeCm;
         bool bFault=false;
-        if (!(Prop ? Prop->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault)))
+        const bool bInReach=FVector::Dist2D(Foot,TargetFoot)<=ReachCm;
+        const bool bClear=bInReach && (Prop ? Prop->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault));
+        if (bFault) { Error=TEXT("Ability release sight failed on a registered body."); return false; }
+        if (!bInReach || !bClear)
         {
-            if (bFault) { Error=TEXT("Ability release sight failed on a registered body."); return false; }
-            Reject=ELDCombatReject::Blocked;
+            Reject=bInReach ? ELDCombatReject::Blocked : ELDCombatReject::OutOfRange;
+            if (bLockedBody)
+            {
+                const int64 MissP2=FMath::Min(FMath::Max<int64>(Body.Resources.MomentumP2,0),(Gate.MomentumCostP2+1)/2);
+                if (MissP2>0) { GrantMomentum(Body,-MissP2,ELDMomentumBook::Spent); }
+                Track->ReadyAtMs=FMath::Max(Track->ReadyAtMs,Now+LockMissCooldownMs);
+                ++Body.StateRevision;
+                MarkViewChanged(Body.Victim.EntityId);
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LOCK_MISS t=%lld src=%s active=%s paid=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
+                    *Source.DefinitionId.ToString(),*LDLog::P2(MissP2));
+            }
             return true;
         }
     }
@@ -1967,6 +1982,30 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             LDCombatControl::ArmEmpower(Body.Empowers,Armed);
             break;
         }
+        case ELDDemoEffectOp::SelfBuff:
+        {
+            // A build card's timed self buff: a damage cut on hits from other bodies (the strongest held; durations add) and
+            // timed stats.
+            if (Effect.RatioBp>0)
+            {
+                Body.Branch.GuardBp=Body.Branch.GuardUntilMs>Now ? FMath::Max(Body.Branch.GuardBp,Effect.RatioBp) : Effect.RatioBp;
+                if (!LDMatchLifecycle::AddDurationMs(FMath::Max(Now,Body.Branch.GuardUntilMs),Effect.DurationMs,Body.Branch.GuardUntilMs,Error))
+                { return false; }
+                ++Body.StateRevision;
+            }
+            if (!Effect.Stats.IsEmpty())
+            {
+                FLDCombatTimedBonus Bonus;
+                Bonus.EffectId=FGuid::NewGuid();
+                Bonus.SourceDefinition=Source.DefinitionId;
+                Bonus.Stats=Effect.Stats;
+                if (!LDMatchLifecycle::AddDurationMs(Now,Effect.DurationMs,Bonus.ExpiresAtMs,Error)) { return false; }
+                LDTactical::ApplyTimedBonus(Body.TimedBonuses,Bonus);
+                bTimedBonus=true;
+            }
+            break;
+        }
+        case ELDDemoEffectOp::ProjectilePierce:
         case ELDDemoEffectOp::Breach:
         case ELDDemoEffectOp::Burn:
         case ELDDemoEffectOp::Wet:
@@ -2020,9 +2059,11 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // Auto-empower (S07, S09): the strike's ground state under the caster or where its line ends.
         if (EmpowerSerial>0 && !EmpowerGround(Body,Terms,Template,ReleaseFoot,Action.Direction,Now,Error)) { return false; }
     }
-    // A ground zone sits on the landed ground point, else at the requested point clamped to the authored reach.
+    // A ground zone sits on the landed ground point, else at the requested point clamped to the authored reach; a locked
+    // release leaves it under its target's feet.
     FVector ZonePoint=Action.TargetPoint;
     if (LandedPoint.IsSet()) { ZonePoint=*LandedPoint; }
+    else if (TargetDef.Mode==ELDDemoTargetMode::Unit && UnitTarget.Victim.EntityId.IsValid()) { ZonePoint=TargetFoot; }
     else if (TargetDef.Mode==ELDDemoTargetMode::GroundPoint)
     {
         const FVector Offset(ZonePoint.X-ReleaseFoot.X,ZonePoint.Y-ReleaseFoot.Y,0.);
@@ -2077,6 +2118,13 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     Template.MonsterMultiplierBp=DamageEffect ? DamageEffect->CostRatioBp : 0;
     Template.ADRatioBp=DamageEffect ? DamageEffect->ADRatioBp : 0;
     Template.APRatioBp=DamageEffect ? DamageEffect->APRatioBp : 0;
+    for (const FLDDemoEffectDefinition& Row : Values.Effects)
+    {
+        if (Row.GetOp()==ELDDemoEffectOp::Damage && &Row!=DamageEffect) { Template.ExtraDamage.Add(Row); }
+    }
+    // Physical before magical, whatever order the cards were installed in.
+    Template.ExtraDamage.StableSort([](const FLDDemoEffectDefinition& A, const FLDDemoEffectDefinition& B)
+    { return A.DamageType==ELDDemoDamageType::Physical && B.DamageType!=ELDDemoDamageType::Physical; });
     Template.AdaptiveRatioBp=DamageEffect ? DamageEffect->AdaptiveRatioBp : 0;
     if (const FLDDemoEffectDefinition* DashEf=LDCA::FindEffect(Values,ELDDemoEffectOp::Dash))
     {
@@ -2183,7 +2231,18 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             Projectile.PierceRemaining=Terms.EmpowerShape.PierceCount;
             Projectile.PierceScaleBp=Terms.EmpowerShape.PierceScaleBp;
         }
+        // A build card's pierce: the flight goes on through Count more bodies at MultiplierBp of its package.
+        if (const FLDDemoEffectDefinition* Pierce=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectilePierce))
+        {
+            Projectile.PierceRemaining=FMath::Max(Projectile.PierceRemaining,Pierce->Count);
+            if (Projectile.PierceScaleBp<=0) { Projectile.PierceScaleBp=Pierce->MultiplierBp; }
+        }
         Projectile.Payload=Template;
+        // A crafted flight leaves its zone, bag or trap where it stops, and bounces from its first struck body.
+        if (LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Zone) || LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Bag)
+            || LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ContactTrap))
+        { Projectile.Landing=MakeShared<FLDCombatActiveTerms>(Terms); }
+        if (const FLDDemoEffectDefinition* Bounce=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ChainBounce)) { Projectile.Bounce=*Bounce; }
         Projectiles.Add(Projectile);
     }
     else if (TargetDef.Mode==ELDDemoTargetMode::Unit)
@@ -2195,6 +2254,9 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             return true;
         }
         Deliver(UnitTarget);
+        // A build card's bounce: from the struck body to the nearest others.
+        const FLDDemoEffectDefinition* ChainEffect=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ChainBounce);
+        if (ChainEffect && !StartChain(Template,UnitTarget,TargetFoot,*ChainEffect,NowMs,Error)) { return false; }
     }
     else
     {
@@ -2221,11 +2283,13 @@ bool ALDCombatDirector::ApplyCleanses(FLDBodyCombatState& Body, const FLDDemoAbi
         }
         else if (Effect.GetOp()==ELDDemoEffectOp::Cleanse)
         {
-            // A build card's cleanse: roots, disarms, silences, slows and attack slows on the caster.
-            const int32 Held=LDTactical::DispelRoots(Body.Roots)+LDTactical::DispelRoots(Body.Disarms)
-                +LDTactical::DispelRoots(Body.Silences);
+            // A build card's cleanse, inside the approved control set: freezes (roots), slows, attack slows and the damage over
+            // time on the caster (burn layers, a rot mark).
+            int32 Held=LDTactical::DispelRoots(Body.Roots)+Body.Burn.Layers.Num();
+            Body.Burn.Layers.Reset();
+            if (Body.ElementMark.Kind==ELDCombatElement::Rot) { Body.ElementMark=FLDCombatElementMark(); ++Held; }
             const int32 Slowed=LDTactical::DispelSlows(Body.Slows,NowMs)+LDTactical::DispelSlows(Body.AttackSlows,NowMs);
-            if (Held+Slowed>0) { ++Body.StateRevision; }
+            if (Held+Slowed>0) { ++Body.StateRevision; MarkViewChanged(Body.Victim.EntityId); }
             bSlowsChanged=bSlowsChanged || Slowed>0;
         }
     }

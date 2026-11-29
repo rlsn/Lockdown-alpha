@@ -4922,4 +4922,56 @@ bool FLDEmpowerPierceTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Modular skill crafting: a crafted hit's damage components resolve one by one against their own resistance, and one release
+// stuns each body once.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCraftDamageComponentsTest, "Lockdown.Rules.Combat.CraftDamageComponents",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDCraftDamageComponentsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    FString Error;
+    const FLDCombatBodyRef Source = F.AddBody();
+    const auto Target = [&F](int64 ArmorP2, int64 MagicResistP2)
+    {
+        const FLDCombatBodyRef Ref = F.AddBody();
+        F.Body(Ref).AttributeProjection.Final.ArmorP2 = ArmorP2;
+        F.Body(Ref).AttributeProjection.Final.MagicResistP2 = MagicResistP2;
+        return Ref;
+    };
+    const auto Lost = [&F](const FLDCombatBodyRef& Ref) { return F.Body(Ref).Resources.MaxHpP2 - F.Body(Ref).Resources.HpP2; };
+    FLDDemoEffectDefinition Physical;
+    Physical.Opcode = static_cast<uint16>(ELDDemoEffectOp::Damage);
+    Physical.DamageType = ELDDemoDamageType::Physical;
+    Physical.BaseP2 = 1000;
+    // Against armor: the physical component is cut, the magical one is not.
+    const FLDCombatBodyRef Plain = Target(10000, 0), Split = Target(10000, 0);
+    FLDCombatHit Two = FFixture::Hit(Source, Split, 1000);
+    Two.ExtraDamage.Add(Physical);
+    if (!F.Apply(FFixture::Hit(Source, Plain, 1000), Error) || !F.Apply(Two, Error)) { AddError(Error); return false; }
+    TestTrue(TEXT("A physical component adds damage of its own, cut by armor"), Lost(Split) > Lost(Plain) && Lost(Split) < Lost(Plain) + 1000);
+    // Against magic resist: splitting off a physical component beats one all-magical package of the same size.
+    const FLDCombatBodyRef Merged = Target(0, 10000), Parts = Target(0, 10000);
+    FLDCombatHit Mixed = FFixture::Hit(Source, Parts, 1000);
+    Mixed.ExtraDamage.Add(Physical);
+    if (!F.Apply(FFixture::Hit(Source, Merged, 2000), Error) || !F.Apply(Mixed, Error)) { AddError(Error); return false; }
+    TestTrue(TEXT("Each component meets only its own resistance"), Lost(Parts) > Lost(Merged));
+
+    // One release stuns a body once; another release stuns it again.
+    const FLDCombatBodyRef Victim = Target(0, 0);
+    const TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
+    FLDCombatHit Stun = FFixture::Hit(Source, Victim, 100);
+    Stun.StunDurationMs = 500;
+    Stun.CastLedger = Ledger;
+    if (!F.Apply(Stun, Error) || !F.Apply(Stun, Error)) { AddError(Error); return false; }
+    TestEqual(TEXT("A second hit of the same release deals damage but stuns no more"), F.Body(Victim).Stuns.Num(), 1);
+    TestEqual(TEXT("Both hits dealt damage"), Lost(Victim), int64(200));
+    Stun.CastLedger = MakeShared<FLDCombatCastLedger>();
+    if (!F.Apply(Stun, Error)) { AddError(Error); return false; }
+    TestEqual(TEXT("Another release stuns again"), F.Body(Victim).Stuns.Num(), 2);
+    return true;
+}
+
 #endif

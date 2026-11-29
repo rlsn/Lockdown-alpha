@@ -255,6 +255,12 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             Content->Get().Parameters.DamageFactorTechCapBp,*LDCombatEffectsDetail::FactorNames(Factors));
     }
     Evaluation.DeliveryScaleBp=Hit.DeliveryScaleBp;
+    // A build card's timed self damage cut on hits from other bodies.
+    if (Hit.SourceEntity!=Body->Victim.EntityId && Body->Branch.GuardUntilMs>NowMs && Body->Branch.GuardBp>0)
+    {
+        const int64 Keep=10000-Body->Branch.GuardBp;
+        Evaluation.DeliveryScaleBp=Evaluation.DeliveryScaleBp/10000*Keep+Evaluation.DeliveryScaleBp%10000*Keep/10000;
+    }
     if(Body->MonsterGuardUntilMs>NowMs && SourceActor
         && FVector::DotProduct(Actor->GetActorForwardVector(),(FootOf(*SourceActor)-FootOf(*Actor)).GetSafeNormal2D())>0)
     {
@@ -285,6 +291,35 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         return false;
     }
     FLDDamageEvaluation Damage=Evaluated.Value.GetValue();
+    // The further damage components: each against its own resistance, on what the earlier ones left.
+    for (const FLDDemoEffectDefinition& Part : Hit.ExtraDamage)
+    {
+        FLDDamageEvaluationInput PartInput=Evaluation;
+        const bool bPartPhysical=Part.DamageType==ELDDemoDamageType::Physical;
+        PartInput.Definition.Emplace(Part.BaseP2,Part.ADRatioBp,Part.APRatioBp,Part.DamageType,Part.MaxHPRatioBp,0);
+        PartInput.bCritical=bCritical && bPartPhysical;
+        PartInput.SourceMaxHPP2=Hit.SourceMaxHPP2;
+        PartInput.TargetResistanceP2=LDCombatKeywords::BreachedResistanceP2(bPartPhysical ? Defence.ArmorP2 : Defence.MagicResistP2,
+            Body->SharedBreach,NowMs,Keywords);
+        PartInput.TargetHPP2=Damage.RemainingHPP2;
+        PartInput.TargetShieldP2=Damage.RemainingShieldP2;
+        PartInput.KeystoneGuardP2=0;
+        PartInput.KeystoneGuardCapBp=0;
+        const FLDDamageEvaluationResult PartResult=LDTactical::EvaluateDamage(PartInput,*Content);
+        if (!PartResult.IsSuccess())
+        {
+            Error=FString::Printf(TEXT("Hit %s damage component could not be evaluated: %s: %s"),
+                *Hit.HitId.ToString(),*PartResult.Error.Field,*PartResult.Error.Message);
+            return false;
+        }
+        const FLDDamageEvaluation& PartDamage=PartResult.Value.GetValue();
+        Damage.DamageP2+=PartDamage.DamageP2;
+        Damage.ShieldAbsorbedP2+=PartDamage.ShieldAbsorbedP2;
+        Damage.HPLostP2+=PartDamage.HPLostP2;
+        Damage.OverkillP2=PartDamage.OverkillP2>0 ? Damage.OverkillP2+PartDamage.OverkillP2 : Damage.OverkillP2;
+        Damage.RemainingHPP2=PartDamage.RemainingHPP2;
+        Damage.RemainingShieldP2=PartDamage.RemainingShieldP2;
+    }
     // Y03: during the holder's stand every hostile hit deals at most one point.
     if (Hit.SourceEntity!=Body->Victim.EntityId && Body->LastStandUntilMs>NowMs && Damage.DamageP2>100)
     {
@@ -456,8 +491,16 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             }
         }
         if (Hit.RootDurationMs>0 && !Control(ELDControlKind::Root,Hit.RootDurationMs,0,bApplied)) { return false; }
+        // One release stuns each body once: its bounces, pierces, pulses and repeats deal damage but no second stun.
+        int64 ReleaseStunMs=StunMs;
+        if (Hit.CastLedger && ReleaseStunMs>0)
+        {
+            const FLDCombatBodyRef Struck{Body->Victim,Body->Identity};
+            if (Hit.CastLedger->ControlStruck.Contains(Struck)) { ReleaseStunMs=0; }
+            else { Hit.CastLedger->ControlStruck.Add(Struck); }
+        }
         if ((Hit.DisarmDurationMs>0 && !Control(ELDControlKind::Disarm,Hit.DisarmDurationMs,0,bApplied))
-            || (StunMs>0 && !Control(ELDControlKind::Stun,StunMs,0,bApplied))
+            || (ReleaseStunMs>0 && !Control(ELDControlKind::Stun,ReleaseStunMs,0,bApplied))
             || (Hit.SilenceDurationMs>0 && !Control(ELDControlKind::Silence,Hit.SilenceDurationMs,0,bApplied)))
         { return false; }
         // #198: the push stops at the first blocking geometry (ApplyKnockback); a wall adds no further control.
@@ -903,8 +946,12 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                     if (!QueueComboCast(*Holder,Projectile.ComboBasic,Contact,NowMs,Error)) { return false; }
                 }
             }
+            // A crafted flight's bounce starts from the first body it strikes.
+            if (bFirstContact && Projectile.Bounce.IsSet()
+                && !StartChain(Contact,Targets[Struck].Body,Targets[Struck].FootCm,*Projectile.Bounce,NowMs,Error)) { return false; }
             Projectile.Struck.Add(Targets[Struck].Body.Victim.EntityId);
             const FVector At=FMath::Lerp(SegmentFrom,Stop,StruckAt);
+            Projectile.LandingCm=At;
             if (Projectile.PierceRemaining>0)
             {
                 --Projectile.PierceRemaining;
@@ -921,6 +968,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             Finished.Add(Index);
             continue;
         }
+        if (BagStruck!=INDEX_NONE || ClearFraction<1 || bReachesRange) { Projectile.LandingCm=Stop; }
         if (BagStruck!=INDEX_NONE)
         {
             const FLDCombatProjectile FinishedCopy=Projectiles[Index];
@@ -936,7 +984,10 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         Projectile.TravelledCm+=Step;
         Projectile.AdvancedThroughMs=NowMs;
     }
+    TArray<FLDCombatProjectile> Landed;
+    for (const int32 Position : Finished) { if (Projectiles[Position].Landing) { Landed.Add(Projectiles[Position]); } }
     for (int32 Position=Finished.Num()-1; Position>=0; --Position) { Projectiles.RemoveAt(Finished[Position]); }
+    for (const FLDCombatProjectile& Flight : Landed) { if (!LandProjectile(Flight,NowMs,Error)) { return false; } }
     return true;
 }
 

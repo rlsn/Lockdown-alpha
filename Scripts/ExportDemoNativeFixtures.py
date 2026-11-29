@@ -245,7 +245,7 @@ def card_terms(value, result):
                              ("restore_ratio", "MultiplierBp"), ("zone_ratio", "CostRatioBp")):
             result[dest] = scalar(value[source]) if source in value else 0
     elif op == "stat_scale":
-        result["ScaleStat"] = ["MaxHP", "Armor", "MagicResist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste"].index(value["stat"])
+        result["ScaleStat"] = ["MaxHP", "Armor", "MagicResist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"].index(value["stat"])
         result["ScaleTerm"] = ["damage", "shield", "creation_hp", "impact_damage", "momentum", "area", "control", "knockback"].index(value["term"])
     elif op == "craft_cost":
         result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
@@ -384,6 +384,8 @@ def card(row):
         "VocabMask": vocab_mask(row["vocab"]), "ChooseElements": [ELEMENTS.index(element) for element in row.get("choose_element", [])],
         "HostHitTypes": sum(1 << HIT_TYPES.index(kind) for kind in row.get("host_hit_types", [])),
         "bHostControl": bool(row.get("host_control", False)),
+        "RequiresMask": sum(1 << demo.SKILL_CLAUSES.index(key) for key in row.get("requires", [])),
+        "ExclusiveKey": row.get("exclusive", "None"),
         "DropWeight": row.get("drop_weight", 100),
         "DrawWeightBp": scalar(row["draw_weight"]) if "draw_weight" in row else 10000,
         "Effects": [effect(value) for value in row["effects"]],

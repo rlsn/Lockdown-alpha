@@ -126,6 +126,10 @@ FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
 # A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
 BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal", "swap"))
 CARD_FORMS = ("skill", "dash", "body", "medal", "build")
+# The terms a build card may require of its host (ELDSkillClause bit order); a host has one when its delivery blank or any
+# installed card provides it (LDSkillCraft::Clauses).
+SKILL_CLAUSES = ("damage", "displace", "hard_control", "slow", "element", "zone", "bag", "trap", "creation", "projectile",
+                 "shield", "self_move")
 CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
 # Spec §6.3 vocabulary keys in bit order (ELDCardVocab).
 CARD_VOCAB = ("basic_hit", "combo3", "skill_hit", "skill_cast", "reaction", "element", "dash", "dash_contact",
@@ -715,8 +719,6 @@ def _validate_build_card(row, ops, zone_interval):
             plain = "hp_ratio" not in effect
         elif op == "dash":
             plain = "ghost" not in effect
-        elif op == "self_buff":
-            plain = "stats" not in effect and "cut" in effect
         elif op == "stat_scale":
             # A scaled term the host may lack is carried by the same card.
             plain = {"shield": "shield" in ops, "creation_hp": "bag" in ops, "impact_damage": "knockback" in ops, "knockback": "knockback" in ops,
@@ -749,6 +751,10 @@ def _validate_cards(data):
         ops = _effect_set(row["effects"], identity)
         require(ops <= FORM_OPS[row["form"]], "CardForm", identity,
                 f"a {row['form']} card cannot carry {sorted(ops - FORM_OPS[row['form']])}")
+        require(row["form"] == "build" or ("requires" not in row and "exclusive" not in row), "CardForm", identity,
+                "only a build card requires host terms or excludes other cards")
+        if "requires" in row:
+            require(len(set(row["requires"])) == len(row["requires"]), "InvalidReference", identity, "a required term is named once")
         require(row["form"] == "skill" or ("host_hit_types" not in row and "host_control" not in row), "CardForm", identity,
                 "only a skill card limits its host")
         if "host_hit_types" in row:
@@ -869,10 +875,10 @@ def build_card_deliveries(card):
     modes = set(CRAFT_MODES)
     for effect in card["effects"]:
         op = effect["op"]
-        if op == "zone" or op in ZONE_PAYLOAD_OPS or (op == "pull" and effect.get("center", False)):
+        if op == "pull" and effect.get("center", False):
             modes &= {"GroundPoint", "Self"}
         elif op in ("bag", "contact_trap"):
-            modes &= {"GroundPoint"}
+            modes &= {"GroundPoint", "Self", "DirectionProjectile"}
         elif op == "reshape" and "control" not in effect:
             acts = set()
             if "area" in effect:
@@ -883,7 +889,7 @@ def build_card_deliveries(card):
                 acts |= set(CRAFT_MODES) - {"Self"}
             modes &= acts
         elif op == "chain_bounce":
-            modes &= {"Unit"}
+            modes &= {"Unit", "DirectionProjectile"}
         elif op == "projectile_pierce":
             modes &= {"DirectionProjectile"}
         elif op == "swap":

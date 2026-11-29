@@ -109,14 +109,18 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
     if (!IsPayloadOp(Op) || !LDSkillCraftDetail::IsCasterDelivery(Mode)) { return false; }
     switch (Op)
     {
+    // A zone stands on the ground point, around a self caster, under a locked target or where a flight stops.
     case ELDDemoEffectOp::Zone: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::ZoneSlow: case ELDDemoEffectOp::ZoneBurn:
     case ELDDemoEffectOp::ZoneWet:
-        return Mode==ELDDemoTargetMode::GroundPoint || Mode==ELDDemoTargetMode::Self;
+        return true;
+    // A bag or trap stands on the ground point, at a self caster or where a flight stops; never on a locked body (it would
+    // always land).
     case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap:
-        return Mode==ELDDemoTargetMode::GroundPoint;
-    // A chain starts from the unit a targeted release strikes; only a flight has bodies to pass through.
+        return Mode!=ELDDemoTargetMode::Unit;
+    // A chain starts from the unit a targeted release strikes or the first body a flight strikes; only a flight has bodies
+    // to pass through.
     case ELDDemoEffectOp::ChainBounce:
-        return Mode==ELDDemoTargetMode::Unit;
+        return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
     case ELDDemoEffectOp::ProjectilePierce:
         return Mode==ELDDemoTargetMode::DirectionProjectile;
     // A swap trades places with the one body a unit or a flight strikes first; an area has no single body.
@@ -163,6 +167,51 @@ bool LDSkillCraft::ReshapeActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefini
     const bool bRange=Effect.RatioBp>0 && (Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile);
     const bool bFar=Effect.SecondaryRatioBp>0 && Mode!=ELDDemoTargetMode::Self;
     return bArea || bRange || bFar || Effect.CostRatioBp>0;
+}
+
+uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects)
+{
+    const auto Bit=[](ELDSkillClause Clause) { return uint16(1u<<uint8(Clause)); };
+    uint16 Out=Mode==ELDDemoTargetMode::DirectionProjectile ? Bit(ELDSkillClause::Projectile) : 0;
+    for (const FLDDemoEffectDefinition& Effect : Effects)
+    {
+        switch (Effect.GetOp())
+        {
+        case ELDDemoEffectOp::Damage: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::HpDamage:
+            Out|=Bit(ELDSkillClause::Damage); break;
+        case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull: Out|=Bit(ELDSkillClause::Displace); break;
+        case ELDDemoEffectOp::Stun: Out|=Bit(ELDSkillClause::HardControl); break;
+        case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::ZoneSlow: Out|=Bit(ELDSkillClause::Slow); break;
+        case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Wet: case ELDDemoEffectOp::Electrify: case ELDDemoEffectOp::Chill:
+        case ELDDemoEffectOp::Rot: case ELDDemoEffectOp::ZoneBurn: case ELDDemoEffectOp::ZoneWet:
+            Out|=Bit(ELDSkillClause::Element); break;
+        case ELDDemoEffectOp::Zone: Out|=Bit(ELDSkillClause::Zone); break;
+        case ELDDemoEffectOp::Bag: Out|=Bit(ELDSkillClause::Bag)|Bit(ELDSkillClause::Creation); break;
+        case ELDDemoEffectOp::ContactTrap: Out|=Bit(ELDSkillClause::Trap)|Bit(ELDSkillClause::Creation); break;
+        case ELDDemoEffectOp::Shield: Out|=Bit(ELDSkillClause::Shield); break;
+        case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::DashBack: Out|=Bit(ELDSkillClause::SelfMove); break;
+        default: break;
+        }
+    }
+    return Out;
+}
+
+bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard)
+{
+    OutCard=INDEX_NONE;
+    uint16 Provided=Clauses(Mode,Blank.Effects);
+    for (const FLDDemoCardDefinition* Card : Cards) { if (Card) { Provided|=Clauses(Mode,Card->Effects); } }
+    TSet<FName> Keys;
+    for (int32 Index=0; Index<Cards.Num(); ++Index)
+    {
+        const FLDDemoCardDefinition* Card=Cards[Index];
+        if (!Card) { OutCard=Index; continue; }
+        bool bDuplicate=false;
+        if (!Card->ExclusiveKey.IsNone()) { Keys.Add(Card->ExclusiveKey,&bDuplicate); }
+        if (bDuplicate || (Card->RequiresMask & ~Provided)!=0) { OutCard=Index; }
+    }
+    return OutCard==INDEX_NONE;
 }
 
 int64 LDSkillCraft::MomentumCostP2(const FLDDemoCardDefinition& Card)
@@ -278,6 +327,12 @@ int64 LDSkillCraft::ScaleStatP2(const FLDProjectedAttributes& Final, ELDSkillSca
     // 1% (100 bp) is one point, 100 in points x 100.
     case ELDSkillScaleStat::CritChance: return FMath::Max<int64>(Final.CritChanceBp,0);
     case ELDSkillScaleStat::CooldownHaste: return FMath::Max<int64>(Final.CooldownHasteP2,0);
+    // 0.01 attacks per second is one point.
+    case ELDSkillScaleStat::AttackSpeed:
+    {
+        const FLDDemoRational& Rate=Final.AttackSpeed;
+        return Rate.Denominator>0 && Rate.Numerator>0 && Rate.Numerator<=MAX_int64/10000 ? Rate.Numerator*10000/Rate.Denominator : 0;
+    }
     default: return 0;
     }
 }
@@ -418,12 +473,34 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         // Workshop modifiers (reshape, cooldown_cost, hp_cost, skill_lifesteal ...) are read from the installed cards by
         // their own handlers.
         if (!IsPayloadOp(Op)) { continue; }
+        if (Op==ELDDemoEffectOp::Damage)
+        {
+            // Damage components (each resolved on its own against the matching resistance): the face's adaptive package, one
+            // physical and one magical component; a card's package joins the component of its kind.
+            const bool bAdaptive=Effect.AdaptiveRatioBp>0;
+            FLDDemoEffectDefinition* Row=Values.Effects.FindByPredicate([&Effect,bAdaptive](const FLDDemoEffectDefinition& Held)
+            {
+                return Held.GetOp()==ELDDemoEffectOp::Damage
+                    && (bAdaptive ? Held.AdaptiveRatioBp>0 : Held.AdaptiveRatioBp==0 && Held.DamageType==Effect.DamageType);
+            });
+            if (!Row)
+            {
+                Row=&Values.Effects.AddDefaulted_GetRef();
+                Row->Opcode=static_cast<uint16>(Op);
+                Row->DamageType=Effect.DamageType;
+            }
+            if (!AddPackage(*Row,Effect))
+            {
+                Error=TEXT("A build card's damage overflows its host.");
+                return false;
+            }
+            continue;
+        }
         bool bAdded=false;
         FLDDemoEffectDefinition& Into=FindOrAdd(Values,Op,bAdded);
         bool bFits=true;
         switch (Op)
         {
-        case ELDDemoEffectOp::Damage:
         case ELDDemoEffectOp::ZoneDamage:
             bFits=AddPackage(Into,Effect);
             MergeType(Into,Effect,bAdded);
@@ -471,9 +548,20 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             break;
         case ELDDemoEffectOp::SelfBuff:
+        {
+            // The strongest cut; timed stats add per stat. A pure cut's durations add; with stats the longest holds.
+            const bool bStats=!Into.Stats.IsEmpty() || !Effect.Stats.IsEmpty();
             Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
-            bFits=AddInto(Into.DurationMs,Effect.DurationMs);
+            for (const FLDDemoStatBonus& Stat : Effect.Stats)
+            {
+                FLDDemoStatBonus* Held=Into.Stats.FindByPredicate([&Stat](const FLDDemoStatBonus& Row) { return Row.Stat==Stat.Stat; });
+                if (!Held) { Into.Stats.Add(Stat); }
+                else if (!AddInto(Held->Amount,Stat.Amount) || (Stat.Cm.Denominator>0 && !AddCm(Held->Cm,Stat.Cm))) { bFits=false; }
+            }
+            if (bStats) { Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs); }
+            else { bFits=bFits && AddInto(Into.DurationMs,Effect.DurationMs); }
             break;
+        }
         case ELDDemoEffectOp::HpDamage:
             bFits=AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp) && AddInto(Into.RatioBp,Effect.RatioBp)
                 && AddInto(Into.LimitP2,Effect.LimitP2);

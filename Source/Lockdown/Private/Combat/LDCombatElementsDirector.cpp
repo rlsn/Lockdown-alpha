@@ -632,11 +632,30 @@ bool ALDCombatDirector::NotifyReactionAssists(const FLDCombatHit& Hit, FString& 
     return true;
 }
 
+bool ALDCombatDirector::StartChain(const FLDCombatHit& Payload, const FLDCombatBodyRef& First, const FVector& FirstFoot,
+    const FLDDemoEffectDefinition& Bounce, int64 NowMs, FString& Error)
+{
+    if (Bounce.Count<=0 || Bounce.IntervalMs<=0 || Bounce.RatioBp<=0 || Bounce.RatioBp>=10000)
+    { Error=TEXT("A chain needs bounces, a positive interval and a kept share below one."); return false; }
+    FLDCombatChain& Chain=Chains.AddDefaulted_GetRef();
+    Chain.Payload=Payload;
+    Chain.Struck.Add(First.Victim.EntityId);
+    Chain.First=First;
+    Chain.Last=First;
+    Chain.LastFootCm=FirstFoot;
+    Chain.Remaining=Bounce.Count;
+    Chain.IntervalMs=Bounce.IntervalMs;
+    Chain.RatioBp=Bounce.RatioBp;
+    Chain.RadiusCm=LDCombatElementsDirectorDetail::Cm(Bounce.RadiusCm);
+    return LDMatchLifecycle::AddDurationMs(NowMs,Bounce.IntervalMs,Chain.NextAtMs,Error);
+}
+
 int64 ALDCombatDirector::NextElementsDueMs(int64 NowMs) const
 {
     int64 Due=MAX_int64;
     const auto Consider=[&Due,NowMs](int64 At) { if (At>NowMs && At<Due) { Due=At; } };
     for (const FLDCombatFog& Fog : Fogs) { Consider(Fog.NextPulseMs); Consider(Fog.EndMs); }
+    for (const FLDCombatChain& Chain : Chains) { Consider(Chain.NextAtMs); }
     for (const auto& Pair : Bodies)
     {
         const FLDBodyCombatState& Body=Pair.Value;
@@ -665,6 +684,54 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
             if (!PulseFog(Pulse,NowMs,Error)) { return false; }
         }
         if (Fogs.IsValidIndex(Index) && Fogs[Index].EndMs<=NowMs) { Fogs.RemoveAt(Index); }
+    }
+    // chain_bounce: the nearest not yet struck enemy around the last struck body; with nobody else near (a duel) the bolt
+    // bounces back to its first target.
+    for (int32 Index=Chains.Num()-1; Index>=0; --Index)
+    {
+        FLDCombatChain& Chain=Chains[Index];
+        while (Chain.Remaining>0 && Chain.NextAtMs<=NowMs)
+        {
+            ALDCharacter* LastActor=nullptr;
+            if (const FLDBodyCombatState* Last=FindBody(Chain.Last,&LastActor); Last && LastActor && !Last->bPendingDeath)
+            { Chain.LastFootCm=FootOf(*LastActor); }
+            TArray<FLDCombatBodyRef> Around;
+            if (!CollectAreaTargets(Chain.LastFootCm,Chain.RadiusCm,FindBody(Chain.Payload.SourceBody),Chain.Payload.SourceEntity,
+                Around,Error)) { Error=TEXT("Chain: ")+Error; return false; }
+            const FLDCombatBodyRef* Next=nullptr;
+            FVector NextFoot=FVector::ZeroVector;
+            double NextSquared=0;
+            for (const FLDCombatBodyRef& Ref : Around)
+            {
+                ALDCharacter* Actor=nullptr;
+                if (Chain.Struck.Contains(Ref.Victim.EntityId) || !FindBody(Ref,&Actor) || !Actor) { continue; }
+                const FVector Foot=FootOf(*Actor);
+                const double Squared=FVector::DistSquared2D(Chain.LastFootCm,Foot);
+                if (!Next || Squared<NextSquared) { Next=&Ref; NextSquared=Squared; NextFoot=Foot; }
+            }
+            FLDCombatBodyRef Back;
+            if (!Next)
+            {
+                ALDCharacter* FirstActor=nullptr;
+                const FLDBodyCombatState* First=FindBody(Chain.First,&FirstActor);
+                if (!First || !FirstActor || First->bPendingDeath) { Chain.Remaining=0; break; }
+                Back=Chain.First;
+                Next=&Back;
+                NextFoot=FootOf(*FirstActor);
+            }
+            Chain.ScaleBp=Chain.ScaleBp*Chain.RatioBp/10000;
+            FLDCombatHit Hit=Chain.Payload;
+            Hit.HitId=FGuid::NewGuid();
+            Hit.Target=*Next;
+            Hit.DeliveryScaleBp=Chain.ScaleBp;
+            PendingHits.Add(MoveTemp(Hit));
+            Chain.Struck.AddUnique(Next->Victim.EntityId);
+            Chain.Last=*Next;
+            Chain.LastFootCm=NextFoot;
+            --Chain.Remaining;
+            if (Chain.Remaining>0 && !LDMatchLifecycle::AddDurationMs(Chain.NextAtMs,Chain.IntervalMs,Chain.NextAtMs,Error)) { return false; }
+        }
+        if (Chain.Remaining<=0) { Chains.RemoveAt(Index); }
     }
     FLDElementTerms Terms;
     if (!ElementTerms(Terms,Error)) { return false; }

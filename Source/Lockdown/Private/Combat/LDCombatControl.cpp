@@ -110,7 +110,19 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
     // Hard controls take the diminished duration; the chain advances only when the control actually lands.
     FLDHardControlChain Chain=Victim.HardControl;
     const int64 BaseDurationMs=App.DurationMs;
-    const int64 DurationMs=bHard ? LDCombatControl::DiminishHardControl(Chain,NowMs,BaseDurationMs) : BaseDurationMs;
+    int64 DurationMs=bHard ? LDCombatControl::DiminishHardControl(Chain,NowMs,BaseDurationMs) : BaseDurationMs;
+    // The rolling hard-control budget (another body's controls): past it the control is cut and the body turns immune.
+    FLDHardControlBudget Budget=Victim.ControlBudget;
+    if (bHard && App.SourceEntity!=Victim.Victim.EntityId)
+    {
+        DurationMs=LDCombatControl::BudgetHardControl(Budget,NowMs,DurationMs);
+        if (Budget.ImmuneUntilMs!=Victim.ControlBudget.ImmuneUntilMs)
+        {
+            UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_CONTROL_BUDGET t=%lld victim=%s kept_ms=%lld immune_until=%lld"),NowMs,
+                *LDLog::Id(Victim.Victim.EntityId),DurationMs,Budget.ImmuneUntilMs);
+        }
+        if (DurationMs<=0) { Victim.ControlBudget=Budget; return true; }
+    }
     int64 ExpiresAtMs=0;
     if (!LDMatchLifecycle::AddDurationMs(NowMs,DurationMs,ExpiresAtMs,Error)) { return false; }
     FLDCombatRoot Instance;
@@ -186,7 +198,7 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
     if (!bApplied) { return true; }
     if (const int64 WeightBp=bAgency && !bRoll ? LDCombatControl::AgencyWeightBp(App.Kind,Proto.Agency) : 0; WeightBp>0)
     { Victim.Agency.Losses.Add({NowMs,ExpiresAtMs,WeightBp}); }
-    if (bHard) { Victim.HardControl=Chain; }
+    if (bHard) { Victim.HardControl=Chain; Victim.ControlBudget=Budget; }
     // #198 build safe window: a hard control or a knockback received is a combat action of its victim; a slow is not.
     if (bHard || App.Kind==ELDControlKind::Knockback) { MarkBuildUnsafe(Victim.Victim.EntityId,NowMs); }
     ++Victim.StateRevision;

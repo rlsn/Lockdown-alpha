@@ -58,6 +58,9 @@ struct FLDCombatDashContact;
 struct FLDCombatCastLedger
 {
     TArray<FLDCombatBodyRef> MomentumStruck;
+    // The bodies this release already hard-controlled: one release controls each body once (bounces, pierces, pulses and
+    // repeats included).
+    TArray<FLDCombatBodyRef> ControlStruck;
     bool bBrainsKeystoneRefunded=false;
     int64 PaidMomentumP2=0;
     // The momentum the release's card and payload grants may still return (LDSkillCraft::RefundRoom): at most its compiled
@@ -79,6 +82,8 @@ struct FLDCombatCastLedger
 // The empowered shield-layer and dash-end terms of one life (LDCombatBranchDirector.cpp, LDCombatEmpowerDirector.cpp).
 struct FLDCombatBranchState
 {
+    // A build card's self_buff cut: hits from other bodies keep 1 - GuardBp of their share until GuardUntilMs.
+    int64 GuardBp=0, GuardUntilMs=0;
     // The burst terms of every standing empowered shield layer, keyed by the layer's effect: it bursts when it breaks (or
     // runs out) by its own terms; an entry ends with its layer.
     struct FShieldBranch
@@ -346,6 +351,9 @@ struct FLDBodyCombatState
     TArray<FLDCombatTimedBonus> TimedBonuses;
     // Hard-control diminishing returns of this life (LDCombatControl::DiminishHardControl).
     FLDHardControlChain HardControl;
+    // Crowd protection: the forced-displacement diminishing and steady window, and the rolling hard-control budget.
+    FLDDisplacementChain Displacement;
+    FLDHardControlBudget ControlBudget;
     // C-10 prototype (-LDProtoAgency only): the contender's agency meter of this life.
     FLDAgencyMeter Agency;
     // Disarm and Stun instances (LDCombatControl); each keeps its effect, source and half-open expiry.
@@ -579,6 +587,9 @@ struct FLDCombatHit
     // hp_damage: shares of the struck body's own max HP and current HP (LDSkillCraft::PercentHealthP2), at most
     // TargetHPCapP2 on a body that is not a contender.
     int64 TargetMaxHPRatioBp=0, TargetHPRatioBp=0, TargetHPCapP2=0;
+    // Damage components after the first (a crafted skill's physical and magical card damage): each resolves on its own
+    // against its own resistance and joins this hit's totals (ApplyHit); a critical hit doubles only physical ones.
+    TArray<FLDDemoEffectDefinition> ExtraDamage;
     bool bCritical=false;
     int64 RootDurationMs=0;
     int64 SlowBp=0, SlowDurationMs=0;
@@ -808,6 +819,11 @@ struct FLDCombatProjectile
     TArray<FGuid> Struck;
     // The complete hit payload snapshotted at release; the contact copies it and names the struck body.
     FLDCombatHit Payload;
+    // A crafted flight's landing: its release terms when they leave a zone, a bag or a trap where the flight stops
+    // (LandProjectile at LandingCm), and its bounce from the first body it strikes.
+    TSharedPtr<const FLDCombatActiveTerms> Landing;
+    FVector LandingCm=FVector::ZeroVector;
+    TOptional<FLDDemoEffectDefinition> Bounce;
     // final_cage: this flight already crossed the standing fence (it wears the fence once).
     bool bCrossedFence=false;
     // A05's flying basic: the strikes and riders that land with its primary (A06, A09, A11), retargeted to the struck body.
@@ -861,6 +877,21 @@ struct FLDCombatZone
     uint64 CreatedSerial=0;
 };
 
+// A build card's chain_bounce: after the first hit, every IntervalMs the nearest not yet struck legal enemy within RadiusCm of the last
+// struck body takes the payload at RatioBp of the previous bounce's share, until Remaining runs out; with nobody else near
+// the bolt bounces back to its living first target.
+struct FLDCombatChain
+{
+    FLDCombatHit Payload;
+    TArray<FGuid> Struck;
+    FLDCombatBodyRef First;
+    FLDCombatBodyRef Last;
+    FVector LastFootCm=FVector::ZeroVector;
+    int32 Remaining=0;
+    int64 NextAtMs=0, IntervalMs=0, RatioBp=0, ScaleBp=10000;
+    double RadiusCm=0;
+};
+
 UCLASS()
 class LOCKDOWN_API ALDCombatDirector : public AActor
 {
@@ -870,6 +901,11 @@ public:
     // step resolves at most TechHitsPerStep queued hits and the rest wait for the next step; past TechPendingHitsCap queued
     // hits the newest are dropped. Both log LD_CHAIN_GUARD (Step: Warning, Overflow: Error).
     static constexpr int32 TechHitsPerStep=4096;
+    // A locked (unit) skill's release: the reach slack past its cast range and the cooldown a miss runs.
+    static constexpr double LockSlackCm=150.;
+    // A self release's bag stands this far behind its caster (opposite the aim).
+    static constexpr double SelfBagBehindCm=150.;
+    static constexpr int64 LockMissCooldownMs=1000;
     static constexpr int32 TechPendingHitsCap=16384;
     ALDCombatDirector();
     virtual void Tick(float Delta) override;
@@ -1259,6 +1295,11 @@ private:
     // a window settles only after every fact up to its boundary was committed (spec §13.3).
     bool ApplyPendingHits(int64 NowMs, FString& Error);
     bool AdvanceProjectiles(FString& Error);
+    // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.
+    bool LandProjectile(const FLDCombatProjectile& Flight, int64 NowMs, FString& Error);
+    // True while LandProjectile places a flight's creations (StartSkillDelivery and ReleaseMechanics place them at the
+    // landing instead of deferring them).
+    bool bLandingDelivery=false;
     // The root and slow cleanses of one released value set on its caster; true when slows (a temporary term) ended.
     bool ApplyCleanses(FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values, int64 NowMs);
     void ExpireStatuses(int64 NowMs);
@@ -1457,6 +1498,9 @@ private:
     // One shock strike of Applier on Holder at Foot and on Applier's other enemies around it (status damage, never counted).
     bool StrikeShock(const FLDBodyCombatState& Holder, const FLDElementApplier& Applier, const FVector& Foot, int64 NowMs,
         FString& Error);
+    // A build card's bounces after the first struck body.
+    bool StartChain(const FLDCombatHit& Payload, const FLDCombatBodyRef& First, const FVector& FirstFoot,
+        const FLDDemoEffectDefinition& Bounce, int64 NowMs, FString& Error);
     // Fog pulses, chain bounces, S16 ends, rot ticks and lapsed marks due by now.
     bool AdvanceElements(int64 NowMs, FString& Error);
     // ---- Spec §8.3 ground states (LDCombatGroundDirector.cpp).
@@ -1753,6 +1797,7 @@ private:
     int32 StepDerivedEffects=0;
     // #198 elements: fogs (one per owner) and the reactions completed in the current Effects step.
     TArray<FLDCombatFog> Fogs;
+    TArray<FLDCombatChain> Chains;
     // Spec §8.3 live ground states (at most GROUND.MaxTotal) and the next public identity.
     TArray<FLDGroundState> GroundStates;
     uint32 NextGroundId=0;

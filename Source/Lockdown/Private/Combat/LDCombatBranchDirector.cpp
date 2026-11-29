@@ -94,8 +94,8 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
         switch (Effect.GetOp())
         {
         case ELDDemoEffectOp::MomentumGain:
-            // A center-only grant reads the impact's inner ring (a full-share hit).
-            if (!Effect.bCenterOnly || Hit.DeliveryScaleBp>=10000) { GrantCastRefund(Source,&Ledger,Effect.BaseP2,ELDMomentumBook::Skill); }
+            // Once per release and body; a center-only grant reads the impact's inner ring (a full-share hit).
+            if (bFirstOnTarget && (!Effect.bCenterOnly || Hit.DeliveryScaleBp>=10000)) { GrantCastRefund(Source,&Ledger,Effect.BaseP2,ELDMomentumBook::Skill); }
             break;
         case ELDDemoEffectOp::MomentumSteal:
         {
@@ -142,6 +142,25 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
             FindBody({Source.Victim,Source.Identity},&SourceActor);
             FindBody(TargetRef,&TargetActor);
             if (!SourceActor || !TargetActor || SourceActor==TargetActor) { break; }
+            // A swap is a forced displacement of its victim: it counts toward the victim's diminishing (never shortening it),
+            // and a steady victim makes the whole swap fail, returning half of the skill's remaining cooldown.
+            if (NowMs<Target.Displacement.SteadyUntilMs)
+            {
+                if (FLDCombatEntityRecord* Record=Hit.Source.Kind==ELDCombatSourceKind::Learned ? FindRecord(Source.Victim.EntityId) : nullptr)
+                {
+                    FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Hit](const FLDCombatTrack& Row)
+                    { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Hit.Source.DefinitionId; });
+                    if (Track && Track->ReadyAtMs>NowMs)
+                    {
+                        Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Share(Track->ReadyAtMs-NowMs,5000));
+                        MarkViewChanged(Source.Victim.EntityId);
+                    }
+                }
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SWAP_STEADY t=%lld src=%s target=%s"),NowMs,*LDLog::Id(Source.Victim.EntityId),
+                    *LDLog::Id(Target.Victim.EntityId));
+                break;
+            }
+            LDCombatControl::DiminishDisplacement(Target.Displacement,NowMs,NowMs);
             // Each body keeps its own capsule height over the other's foot.
             const FVector SourceFoot=FootOf(*SourceActor), TargetFoot=FootOf(*TargetActor);
             const FVector SourceTo=TargetFoot+(SourceActor->GetActorLocation()-SourceFoot);

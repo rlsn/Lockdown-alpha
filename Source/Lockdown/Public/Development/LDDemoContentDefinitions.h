@@ -796,8 +796,12 @@ UENUM()
 enum class ELDDemoTargetMode : uint8 { Self, Unit, DirectionProjectile, DirectionDash, GroundPoint, DirectionCone, DirectionLine };
 
 // stat_scale: the caster stat a build card scales its host by (content order) and the term it grows.
-enum class ELDSkillScaleStat : uint8 { MaxHP, Armor, MagicResist, MoveSpeed, AD, AP, CritChance, CooldownHaste, Count };
+enum class ELDSkillScaleStat : uint8 { MaxHP, Armor, MagicResist, MoveSpeed, AD, AP, CritChance, CooldownHaste, AttackSpeed, Count };
 enum class ELDSkillScaleTerm : uint8 { Damage, Shield, CreationHP, ImpactDamage, Momentum, Area, Control, Knockback, Count };
+// The host terms a build card may require (content "requires", SKILL_CLAUSES order): damage, a push or pull, a hard control
+// (stun), a slow, an element, a zone, a bag, a trap, a creation (bag or trap), a flight, a shield, a move of the caster.
+enum class ELDSkillClause : uint8 { Damage, Displace, HardControl, Slow, Element, Zone, Bag, Trap, Creation, Projectile, Shield,
+    SelfMove, Count };
 
 // When a triggered effect fires: cooldown_refund on a landed primary basic (BasicHit), triggered_shield on an ability hit
 // (AbilityHit) or when the holder took positive damage (Damaged).
@@ -1128,6 +1132,10 @@ struct FLDDemoCardDefinition
     // that controls (root, stun, silence, disarm or taunt in its level-1 value set).
     UPROPERTY() uint8 HostHitTypes = 0;
     UPROPERTY() bool bHostControl = false;
+    // A build card's host terms (one bit per ELDSkillClause) that its skill must provide (its blank or any installed card,
+    // itself included), and the key no second card on that skill may share (a card with a key of its own is one per skill).
+    UPROPERTY() uint16 RequiresMask = 0;
+    UPROPERTY() FName ExclusiveKey;
     UPROPERTY() int32 DropWeight = 100;
     // Its relative chance in a card draw (basis points of a plain card); the rare jackpot cards draw less often.
     UPROPERTY() int64 DrawWeightBp = 10000;

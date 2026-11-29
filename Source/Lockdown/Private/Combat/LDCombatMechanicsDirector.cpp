@@ -260,6 +260,18 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     }
     auto* Movement=Cast<ULDCharacterMovementComponent>(Target.GetCharacterMovement());
     if (!Movement) { Error=TEXT("Knockback requires the Demo character movement."); return false; }
+    // Crowd protection: another body's pushes and pulls diminish in a shared window and miss a steady body.
+    FLDDisplacementChain Displacement=Body.Displacement;
+    if (Hit.SourceEntity!=Body.Victim.EntityId)
+    {
+        const int64 KeepBp=LDCombatControl::DiminishDisplacement(Displacement,NowMs,NowMs+FMath::Max<int64>(Hit.KnockbackMs,0));
+        if (KeepBp<=0) { return true; }
+        if (KeepBp<10000)
+        {
+            Hit.KnockbackCm*=double(KeepBp)/10000.;
+            Hit.KnockbackMs=FMath::Max<int64>(1,Hit.KnockbackMs*KeepBp/10000);
+        }
+    }
     // The control itself (window, interruptions, order drop, spray, assists) commits through the single control path.
     FLDControlApplication App;
     App.Kind=ELDControlKind::Knockback;
@@ -271,6 +283,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     App.DurationMs=Hit.KnockbackMs;
     if (!CommitControl(Body,App,NowMs,bApplied,Error)) { return false; }
     if (!bApplied) { return true; }
+    Body.Displacement=Displacement;
     Body.DashContact.Reset();
     // B12: a knocked-back dash is cancelled, never completed.
     Body.VoluntaryDash.Reset();
@@ -428,6 +441,8 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     const int64 Now=Mode->GetAuthorityNowMs();
     const FLDDemoAbilityValues& Values=Terms.Values;
     const FLDDemoEffectDefinition* ZoneDef=FindOp(Values,ELDDemoEffectOp::Zone);
+    // A flight's zone waits for its landing (LandProjectile).
+    if (ZoneDef && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !bLandingDelivery) { return true; }
     if (ZoneDef)
     {
         FLDCombatZone Zone;
