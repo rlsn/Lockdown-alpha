@@ -228,6 +228,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.SkillCraft.LibraryFits",
         "Lockdown.Rules.SkillCraft.LibraryCatalog",
         "Lockdown.Rules.SkillCraft.Castable",
+        "Lockdown.Rules.SkillCraft.OfferCastable",
         "Lockdown.Rules.SkillCraft.InvariantFit",
         "Lockdown.Rules.SkillCraft.InvariantOrder",
         "Lockdown.Rules.SkillCraft.InvariantCopies",
