@@ -423,16 +423,16 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
     {
         return Finish(Outcome, Reason);
     }
-    // A contender kill may drop an element medal (REWARD.KillMedalChance); the bounty killer also picks one of
+    // A contender kill may drop an element build-card offer (REWARD.KillMedalChance); the bounty killer also picks one of
     // REWARD.BountyCardOffer cards.
     if (bContenderVictim)
     {
         FString KillError;
         const uint64 DeathHash = HashCombine(GetTypeHash(Death.Key.Victim.EntityId), Death.Key.Victim.Life);
-        if (!M->Development->RollMedal(Recipient, Content->Get().Parameters.KillMedalChanceBp, 0x4B494C4C00000000ull ^ DeathHash,
+        if (!M->Development->RollElementDrop(Recipient, Content->Get().Parameters.KillMedalChanceBp, 0x4B494C4C00000000ull ^ DeathHash,
             TEXT("contender_kill"), Permit, KillError))
         {
-            UE_LOG(LogLDGrowth, Error, TEXT("LD_MEDAL_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
+            UE_LOG(LogLDGrowth, Error, TEXT("LD_ELEMENT_DROP_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
         }
         if (M->IsBountyDeath(Death.Key)
             && !M->PayFieldReward(Recipient, TEXT("bounty"), DeathHash | 1ull, 0, ELDFieldRewardKind::BountyOffer, Permit, KillError))
@@ -440,17 +440,18 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
             UE_LOG(LogLDGrowth, Error, TEXT("LD_BOUNTY_OFFER_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
         }
     }
-    // The last hit on a camp monster may drop an element medal by the camp's tier (MEDAL.Camp*Chance). The peddler keeps a
+    // The last hit on a camp monster may drop an element build-card offer by the camp's tier (MEDAL.Camp*Chance). The peddler keeps a
     // camp definition but is an event: its own reward rolls MEDAL.EventChance once.
     if (!bContenderVictim && !Basis.bPeddlerAtDeath)
     {
         const FLDDemoMonsterDefinition* Monster = Content->Get().Monsters.FindByPredicate(
             [&Basis](const FLDDemoMonsterDefinition& Row) { return FName(*Row.Id) == Basis.RewardDefinitionId; });
-        FString MedalError;
-        if (Monster && !M->Development->RollMedal(Recipient, LDProgression::CampMedalChanceBp(Content->Get().Parameters.Medal, Monster->Tier),
-            HashCombine(GetTypeHash(Death.Key.Victim.EntityId), Death.Key.Victim.Life), TEXT("camp_kill"), Permit, MedalError))
+        FString DropError;
+        if (Monster && !M->Development->RollElementDrop(Recipient,
+            LDProgression::CampElementDropChanceBp(Content->Get().Parameters.Medal, Monster->Tier),
+            HashCombine(GetTypeHash(Death.Key.Victim.EntityId), Death.Key.Victim.Life), TEXT("camp_kill"), Permit, DropError))
         {
-            UE_LOG(LogLDGrowth, Error, TEXT("LD_MEDAL_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *MedalError);
+            UE_LOG(LogLDGrowth, Error, TEXT("LD_ELEMENT_DROP_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *DropError);
         }
     }
     Finish(ELDRewardOutcome::Granted, ELDGrowthReason::None);

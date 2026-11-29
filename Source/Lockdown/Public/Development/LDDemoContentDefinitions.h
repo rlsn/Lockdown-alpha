@@ -120,8 +120,7 @@ struct FLDDemoCardParameters
 // Spec §3.13 rest shop: SkillSlots skills and CardSlots cards per stock (VocabCardSlots of the cards drawn with VocabWeight for a
 // candidate sharing the build's vocabulary, the rest uniformly), the prices in stat points, the refresh price (RefreshPrice may
 // be 0: the rest's first refresh is free) rising RefreshStep per refresh of one rest, one build-card offer (SkillPointPrice, at
-// most SkillPointMaxPerMatch per match; the keys keep their former skill-point names) and a random element medal (MedalPrice,
-// at most MedalMaxPerMatch per match).
+// most SkillPointMaxPerMatch per match; the keys keep their former skill-point names).
 USTRUCT()
 struct FLDDemoShopParameters
 {
@@ -137,8 +136,6 @@ struct FLDDemoShopParameters
     UPROPERTY() int32 RefreshStep = 0;
     UPROPERTY() int32 SkillPointPrice = 0;
     UPROPERTY() int32 SkillPointMaxPerMatch = 0;
-    UPROPERTY() int32 MedalPrice = 0;
-    UPROPERTY() int32 MedalMaxPerMatch = 0;
 };
 
 // Spec §10.3 (P6) mid-field objectives: StartMs of segment-local field time after each timed segment starts, announced
@@ -208,9 +205,9 @@ struct FLDDemoAffixParameters
     UPROPERTY() int32 AuditSkillPointsMax = 0;
 };
 
-// Element medals drop on their own, never from a card offer or the shop: a level-up that queues no card offer, the last hit
-// on a camp monster by its tier, the Boss's last hit, and each event reward (airdrop, locker, mini flag, arena, peddler).
-// Each is a chance in basis points (MEDAL.*Chance) to receive one uniformly drawn medal.
+// Element drops (the keys keep their former medal names): a level-up that queues no card offer, the last hit on a camp
+// monster by its tier, the Boss's last hit, and each event reward (airdrop, locker, mini flag, arena, peddler). Each is a
+// chance in basis points (MEDAL.*Chance) of one ElementCard offer.
 USTRUCT()
 struct FLDDemoMedalParameters
 {
@@ -695,7 +692,7 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 LevelGapXPStepBp = 0;
     UPROPERTY() int64 LevelGapXPMinBp = 0;
     UPROPERTY() int64 LevelGapXPMaxBp = 0;
-    // REWARD.KillMedalChance: the chance a contender kill outside the final field drops an element medal for the killer.
+    // REWARD.KillMedalChance: the chance a contender kill outside the final field drops an ElementCard offer for the killer.
     UPROPERTY() int64 KillMedalChanceBp = 0;
     // #198 points: OpeningPoints at BeginMatch, PointsPerLevel for every level crossed up to the cap, then MaxLevelPoints
     // for every full MaxLevelPointsXP past the top threshold. A build change commits only BuildSafeWindowMs after the

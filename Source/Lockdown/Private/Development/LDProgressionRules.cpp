@@ -361,7 +361,6 @@ ELDGrowthReason LDProgression::ValidateBuild(const FLDDemoContentDefinitions& Co
     int64 Spent = 0;
     if (Content.Progression.ActiveSlots != 3 || Build.StatPoints.Num() != Content.Stats.Num() || !Build.SpentPoints(Spent)
         || Build.BoughtBuildCards < 0 || Build.BoughtBuildCards > Content.Parameters.Shop.SkillPointMaxPerMatch
-        || Build.BoughtMedals < 0 || Build.BoughtMedals > Content.Parameters.Shop.MedalMaxPerMatch
         || Build.AwardedPoints < 0 || Build.ShopSpentPoints < 0 || Build.DevSkillPoints < 0
         || Build.Actives.Num() > Content.Progression.ActiveSlots)
     {
@@ -1524,7 +1523,7 @@ int32 LDProgression::CardOfferSize(const FLDDemoContentParameters& Parameters, E
     case ELDCardOfferSource::CampBonus: return Parameters.Affix.BonusCardOffer;
     case ELDCardOfferSource::Bounty:
     case ELDCardOfferSource::LeaderBounty: return int32(Parameters.BountyCardOffer);
-    case ELDCardOfferSource::BossMedal: return 5;
+    case ELDCardOfferSource::BossBuildCard: return 5;
     default: return Parameters.Cards.OfferSize;
     }
 }
@@ -1545,9 +1544,23 @@ int64 LDProgression::CardDrawWeight(const FLDDemoContentDefinitions& Content, co
 
 namespace
 {
-// bBuildOnly: only build-form cards (each with a host, as every draw requires).
+// The cards a draw takes: passive and build cards, only build cards, or only element build cards (each with a host, as every
+// draw requires). The retired skill, dash and medal forms are never drawn.
+enum class EProgressionDrawPool : uint8 { Any, Build, ElementBuild };
+
+bool ProgressionInPool(const FLDDemoCardDefinition& Card, EProgressionDrawPool Pool)
+{
+    switch (Pool)
+    {
+    case EProgressionDrawPool::Any: return Card.Form == ELDCardForm::Body || Card.Form == ELDCardForm::Build;
+    case EProgressionDrawPool::Build: return Card.Form == ELDCardForm::Build;
+    case EProgressionDrawPool::ElementBuild: return Card.Form == ELDCardForm::Build && Card.Type == ELDCardType::Element;
+    }
+    return false;
+}
+
 ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
-    uint64 Seed, LDProgression::ELDCardRarity MinRarity, TArray<FName>& Out, bool bBuildOnly = false)
+    uint64 Seed, LDProgression::ELDCardRarity MinRarity, TArray<FName>& Out, EProgressionDrawPool Kind = EProgressionDrawPool::Any)
 {
     Out.Reset();
     const FLDDemoCardParameters& Parameters = Content.Parameters.Cards;
@@ -1561,7 +1574,7 @@ ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Co
         TArray<TPair<FName, int64>> Result;
         for (const FLDDemoCardDefinition& Card : Content.Cards)
         {
-            if (Card.Form == ELDCardForm::Medal || (bBuildOnly && Card.Form != ELDCardForm::Build)) { continue; }
+            if (!ProgressionInPool(Card, Kind)) { continue; }
             const FName Id(*Card.Id);
             if (uint8(LDProgression::CardRarityOf(Card.DropWeight)) < uint8(MinRarity)) { continue; }
             if (bEnforceHost && !LDProgression::HasValidSkillHost(Content, Build, Id)) { continue; }
@@ -1603,24 +1616,22 @@ ELDGrowthReason LDProgression::DrawCardOfferForSource(const FLDDemoContentDefini
     ELDCardOfferSource Source, uint64 Seed, TArray<FName>& Out)
 {
     Out.Reset();
-    if (Source == ELDCardOfferSource::BossMedal)
+    if (Source == ELDCardOfferSource::BuildCard || Source == ELDCardOfferSource::BossBuildCard
+        || Source == ELDCardOfferSource::ElementCard)
     {
-        for (const FLDDemoCardDefinition& Card : Content.Cards)
-        {
-            if (Card.Form == ELDCardForm::Medal) { Out.Add(FName(*Card.Id)); }
-        }
-        return Out.IsEmpty() ? ELDGrowthReason::DataInvalid : ELDGrowthReason::None;
-    }
-    if (Source == ELDCardOfferSource::BuildCard)
-    {
-        // Fewer options when fewer build cards have a host; the ordinary draw when none has, so the offer is never empty.
+        // Fewer options when fewer build cards have a host; an element drop falls back to any build card, then every offer to
+        // the ordinary draw, so it is never empty.
         const int32 Size = CardOfferSize(Content.Parameters, Source);
-        if (const ELDGrowthReason Reason = ProgressionDrawCardsWeighted(Content, Build, Size, Seed, ELDCardRarity::Common, Out, true);
-            Reason != ELDGrowthReason::None || !Out.IsEmpty())
+        for (const EProgressionDrawPool Kind : {EProgressionDrawPool::ElementBuild, EProgressionDrawPool::Build, EProgressionDrawPool::Any})
         {
-            return Reason;
+            if (Kind == EProgressionDrawPool::ElementBuild && Source != ELDCardOfferSource::ElementCard) { continue; }
+            if (const ELDGrowthReason Reason = ProgressionDrawCardsWeighted(Content, Build, Size, Seed, ELDCardRarity::Common, Out, Kind);
+                Reason != ELDGrowthReason::None || !Out.IsEmpty())
+            {
+                return Reason;
+            }
         }
-        return ProgressionDrawCardsWeighted(Content, Build, Size, Seed, ELDCardRarity::Common, Out);
+        return ELDGrowthReason::None;
     }
     const ELDCardRarity MinRarity = Source == ELDCardOfferSource::BossLegendary ? ELDCardRarity::Legendary
         : (Source == ELDCardOfferSource::Bounty || Source == ELDCardOfferSource::LeaderBounty) ? ELDCardRarity::Rare
@@ -1795,7 +1806,7 @@ ELDGrowthReason LDProgression::ApplyRerollCards(const FLDDemoContentDefinitions&
     {
         return ELDGrowthReason::NoCardOffer;
     }
-    if (CardRerollsLeft(Progression) < 1 || Offer->Source == ELDCardOfferSource::BossMedal)
+    if (CardRerollsLeft(Progression) < 1)
     {
         return ELDGrowthReason::NoReroll;
     }
@@ -1941,43 +1952,34 @@ uint64 LDProgression::ShopSeed(const FGuid& MatchSecret, const FGuid& Contender,
     return CityHash64(reinterpret_cast<const char*>(Words), sizeof(Words));
 }
 
-uint64 LDProgression::MedalSeed(const FGuid& MatchSecret, const FGuid& Contender, uint64 Key)
+uint64 LDProgression::ElementDropSeed(const FGuid& MatchSecret, const FGuid& Contender, uint64 Key)
 {
-    // A tag of its own keeps the medal chances apart from the offers and shelves.
+    // A tag of its own keeps the element drop chances apart from the offers and shelves.
     uint32 Words[11] = {MatchSecret.A, MatchSecret.B, MatchSecret.C, MatchSecret.D,
         Contender.A, Contender.B, Contender.C, Contender.D, uint32(Key), uint32(Key >> 32), 0x4d45444cu};
     return CityHash64(reinterpret_cast<const char*>(Words), sizeof(Words));
 }
 
-bool LDProgression::RollMedal(const FLDDemoContentDefinitions& Content, uint64 Seed, int64 ChanceBp, FName& OutMedal)
+bool LDProgression::ElementDropHits(uint64 Seed, int64 ChanceBp)
 {
-    OutMedal = NAME_None;
     if (ChanceBp <= 0) { return false; }
     uint64 State = Seed;
-    if (int64(ProgressionSplitMix64(State) % 10000) >= ChanceBp) { return false; }
-    TArray<FName> Medals;
-    for (const FLDDemoCardDefinition& Card : Content.Cards)
-    {
-        if (Card.Form == ELDCardForm::Medal) { Medals.Add(FName(*Card.Id)); }
-    }
-    if (Medals.IsEmpty()) { return false; }
-    OutMedal = Medals[int32(ProgressionSplitMix64(State) % uint64(Medals.Num()))];
-    return true;
+    return int64(ProgressionSplitMix64(State) % 10000) < ChanceBp;
 }
 
-int64 LDProgression::CampMedalChanceBp(const FLDDemoMedalParameters& Medal, ELDDemoCampTier Tier)
+int64 LDProgression::CampElementDropChanceBp(const FLDDemoMedalParameters& Drops, ELDDemoCampTier Tier)
 {
     switch (Tier)
     {
-    case ELDDemoCampTier::Low: return Medal.CampLowChanceBp;
-    case ELDDemoCampTier::High: return Medal.CampHighChanceBp;
-    case ELDDemoCampTier::Elite: return Medal.CampEliteChanceBp;
-    case ELDDemoCampTier::Ancient: return Medal.CampAncientChanceBp;
+    case ELDDemoCampTier::Low: return Drops.CampLowChanceBp;
+    case ELDDemoCampTier::High: return Drops.CampHighChanceBp;
+    case ELDDemoCampTier::Elite: return Drops.CampEliteChanceBp;
+    case ELDDemoCampTier::Ancient: return Drops.CampAncientChanceBp;
     default: return 0;
     }
 }
 
-TArray<int32> LDProgression::MedalLevels(const FLDDemoCardParameters& Cards, int32 Before, int32 After)
+TArray<int32> LDProgression::ElementDropLevels(const FLDDemoCardParameters& Cards, int32 Before, int32 After)
 {
     TArray<int32> Out;
     const int32 Every = FMath::Max(1, Cards.OfferEveryLevels);
@@ -2014,8 +2016,8 @@ ELDGrowthReason LDProgression::DrawShop(const FLDDemoContentDefinitions& Content
     TArray<FShopCardEntry> Pool;
     for (const FLDDemoCardDefinition& Card : Content.Cards)
     {
-        // Element medals are never on a shelf; rest shop keeps skill cards available even before learning their host (#330 §5.1).
-        if (Card.Form == ELDCardForm::Medal) { continue; }
+        // The shelf sells passive and build cards; a build card stays on it before its host is learned (#330 §5.1).
+        if (Card.Form != ELDCardForm::Body && Card.Form != ELDCardForm::Build) { continue; }
         const int64 BaseWeight = FMath::Max<int64>(1, int64(FMath::Max(Card.DropWeight, 1)) * FMath::Max<int64>(Card.DrawWeightBp, 1) / 10000);
         Pool.Add({FName(*Card.Id), BaseWeight, (Card.VocabMask & Vocab) != 0});
     }
@@ -2090,11 +2092,6 @@ int32 LDProgression::ShopBuildCardPrice(const FLDDemoContentParameters& Paramete
     return LDPacing::SalePrice(Parameters, Parameters.Shop.SkillPointPrice, Shop.bSale);
 }
 
-int32 LDProgression::ShopMedalPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop)
-{
-    return LDPacing::SalePrice(Parameters, Parameters.Shop.MedalPrice, Shop.bSale);
-}
-
 namespace
 {
 // A skill the shop gives: learned into the lowest empty slot (LearnGate permitting) or kept as a blueprint.
@@ -2120,7 +2117,7 @@ void ProgressionGiveActive(const LDProgression::FBuildContext& Context, FName Ac
 
 ELDGrowthReason LDProgression::ApplyShopBuy(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
     const FLDProgressionState& Progression, uint8 Slot, uint64 Revision, const FBuildContext& Context, FLDGrowthBuild& Out,
-    FLDProgressionState& OutProgression, FShopOutcome& Outcome, uint64 MedalRollSeed)
+    FLDProgressionState& OutProgression, FShopOutcome& Outcome)
 {
     Out = Current;
     OutProgression = Progression;
@@ -2156,27 +2153,6 @@ ELDGrowthReason LDProgression::ApplyShopBuy(const FLDDemoContentDefinitions& Con
         Out.ShopSpentPoints += OfferPrice;
         ++OutProgression.Shop.Revision;
         Outcome.PointsPaid = OfferPrice;
-        return ELDGrowthReason::None;
-    }
-    if (Slot == FLDBuildCommand::ShopMedalSlot)
-    {
-        if (Current.BoughtMedals >= Parameters.Shop.MedalMaxPerMatch) { return ELDGrowthReason::MedalLimit; }
-        const int32 MedalPrice = ShopMedalPrice(Parameters, Shop);
-        if (MedalPrice <= 0) { return ELDGrowthReason::DataInvalid; }
-        if (Unspent < MedalPrice) { return ELDGrowthReason::NotEnoughPoints; }
-        FName Medal;
-        if (!RollMedal(Content, MedalRollSeed, 10000, Medal)) { return ELDGrowthReason::DataInvalid; }
-        if (const ELDGrowthReason Reason = ReceiveCard(Content, Out, Medal, 0, Outcome.CardSerial); Reason != ELDGrowthReason::None)
-        {
-            Out = Current;
-            return Reason;
-        }
-        ++Out.BoughtMedals;
-        Out.ShopSpentPoints += MedalPrice;
-        ++OutProgression.Shop.Revision;
-        Outcome.PointsPaid = MedalPrice;
-        Outcome.Kind = ELDShopItemKind::Card;
-        Outcome.Definition = Medal;
         return ELDGrowthReason::None;
     }
     if (Slot >= Shop.Slots.Num()) { return ELDGrowthReason::InvalidRequest; }
@@ -2246,7 +2222,6 @@ FLDGrowthBuild LDProgression::BuildFromView(const FLDDemoContentDefinitions& Con
     Build.Level = FMath::Max<uint8>(View.Level, 1);
     Build.Revision = View.BuildRevision;
     Build.BoughtBuildCards = View.Shop.SkillPointsBought;
-    Build.BoughtMedals = View.Shop.MedalsBought;
     const TArray<const FLDDemoStatDefinition*> StatOrder = Content.StatsInDesignOrder();
     for (int32 Index = 0; Index < StatOrder.Num() && Index < Build.StatPoints.Num(); ++Index)
     {
@@ -2432,10 +2407,10 @@ ELDGrowthReason LDProgression::ApplyFieldGrant(const FLDDemoContentDefinitions& 
         }
         if (Grant.OfferSource == ELDCardOfferSource::BossLegendary)
         {
-            if (const ELDGrowthReason MedalReason = QueueCardOffers(Progression, ELDCardOfferSource::BossMedal, 1, First, Last);
-                MedalReason != ELDGrowthReason::None)
+            if (const ELDGrowthReason BuildReason = QueueCardOffers(Progression, ELDCardOfferSource::BossBuildCard, 1, First, Last);
+                BuildReason != ELDGrowthReason::None)
             {
-                return MedalReason;
+                return BuildReason;
             }
             const int32 StatCount = Build.StatPoints.Num();
             if (Build.AwardedPoints > MAX_int64 - int64(StatCount) * 2) { return ELDGrowthReason::ArithmeticOverflow; }

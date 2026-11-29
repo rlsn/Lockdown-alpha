@@ -68,10 +68,14 @@ enum class ELDCardOfferSource : uint8
 {
     None = 0, Opening = 1, LevelUp = 2, FieldReward = 3, MiniFlag = 4, Arena = 5, Locker = 6, Peddler = 7, CampFridge = 8, CampBonus = 9,
     // The bounty killer of a trending contender: REWARD.BountyCardOffer Rare/Legendary cards.
-    Bounty = 10, PvPKill = 11, LeaderBounty = 12, BossLegendary = 13, BossMedal = 14,
+    // The Boss kill: a Legendary offer, then a five-option build-card offer (BossBuildCard).
+    Bounty = 10, PvPKill = 11, LeaderBounty = 12, BossLegendary = 13, BossBuildCard = 14,
     // An offer drawn from the build-form cards a learned crafted skill can carry (the SKILL.PointLevels levels, the shop's
     // build-card item and the audit affix); an ordinary offer when no build card has a host at draw time.
-    BuildCard = 15
+    BuildCard = 15,
+    // An element drop (MEDAL.*Chance and REWARD.KillMedalChance): a build-card offer of element cards only, any build card
+    // when no element card has a host, an ordinary offer when no build card has.
+    ElementCard = 16
 };
 
 USTRUCT()
@@ -161,9 +165,8 @@ enum class ELDGrowthReason : uint16
     // Spec §3.13 the rest shop (allocated 200-209; a price the unspent stat points cannot pay is NotEnoughPoints): ShopSoldOut
     // (the slot was bought already or holds nothing), ShopStale (the shelf was restocked since the command saw it),
     // BuildCardLimit (the match's bought build-card offers are all taken), NoShop (no shelf stocked yet: the opening rest has
-    // none), MedalLimit (the match's bought medals are all taken). 200 (the vouchers), 205 and 206 (the pick ticket) and 207
-    // (the card sale) are retired.
-    ShopSoldOut = 201, ShopStale = 202, BuildCardLimit = 203, NoShop = 204, MedalLimit = 208,
+    // none). 200 (the vouchers), 205 and 206 (the pick ticket), 207 (the card sale) and 208 (the medal limit) are retired.
+    ShopSoldOut = 201, ShopStale = 202, BuildCardLimit = 203, NoShop = 204,
     // Skill crafting (allocated 210-219): SlotLocked (SetDelivery into an empty slot the level has not unlocked yet,
     // LDProgression::UnlockedSlots); SkillWindingUp (the change would alter the skill whose release is winding up: its entry or
     // the cards on it, ALDCombatDirector::BuildChangeTouchesWindup).
@@ -345,10 +348,6 @@ struct LOCKDOWN_API FLDShopView
     UPROPERTY() int32 SkillPointPrice = 0;
     UPROPERTY() int32 SkillPointsBought = 0;
     UPROPERTY() int32 SkillPointsMax = 0;
-    // The random element medal (ShopMedalSlot).
-    UPROPERTY() int32 MedalPrice = 0;
-    UPROPERTY() int32 MedalsBought = 0;
-    UPROPERTY() int32 MedalsMax = 0;
 };
 
 // #198 G: one field reward this contender received (owner-only history, oldest first; at most the room's 13 opportunities).
@@ -454,11 +453,9 @@ struct LOCKDOWN_API FLDBuildCommand
     UPROPERTY() bool bLearnIfPossible = false;
     // ShopBuy: one build-card offer instead of a shelf slot.
     static constexpr uint8 ShopSkillPointSlot = 0xFE;
-    // ShopBuy: the random element medal instead of a shelf slot.
-    static constexpr uint8 ShopMedalSlot = 0xFD;
 
     // ActiveChoice with bLearnIfPossible: the preferred slot 0..2 or AnySlot; LearnBlueprint: the empty slot 0..2;
-    // ReplaceActive, ForgetActive and RankUpSkill: the learned slot 0..2; SetDelivery: the slot 0..2; ShopBuy: the shelf slot, ShopSkillPointSlot or ShopMedalSlot.
+    // ReplaceActive, ForgetActive and RankUpSkill: the learned slot 0..2; SetDelivery: the slot 0..2; ShopBuy: the shelf slot or ShopSkillPointSlot.
     // Respec and ShopRefresh leave it at AnySlot.
     UPROPERTY() uint8 Slot = AnySlot;
     // RankUpSkill: the next branch path of the skill in Slot (A|B at rank 1, A1|A2 under A, B1|B2 under B).

@@ -3220,16 +3220,11 @@ bool SelectShopBuy(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     OutSlot = 0;
     const FLDShopView& Shop = Self.Shop;
     if (!Shop.bStocked) { return false; }
-    // Spec §13: the build-card offer (ShopSkillPointSlot) when the unspent stat points pay it and it is not bought out, then the
-    // random medal likewise, otherwise the best affordable card.
+    // Spec §13: the build-card offer (ShopSkillPointSlot) when the unspent stat points pay it and it is not bought out,
+    // otherwise the best affordable card.
     if (Shop.SkillPointsBought < Shop.SkillPointsMax && Shop.SkillPointPrice > 0 && Self.UnspentPoints >= Shop.SkillPointPrice)
     {
         OutSlot = FLDBuildCommand::ShopSkillPointSlot;
-        return true;
-    }
-    if (Shop.MedalsBought < Shop.MedalsMax && Shop.MedalPrice > 0 && Self.UnspentPoints >= Shop.MedalPrice)
-    {
-        OutSlot = FLDBuildCommand::ShopMedalSlot;
         return true;
     }
     const FLDDemoContentDefinitions& Content = Catalog.Get();
@@ -3278,7 +3273,6 @@ bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot&
     const int64 Unspent = FMath::Max<int64>(Self.UnspentPoints, 0);
     TArray<int64, TInlineAllocator<3>> Prices;
     if (Shop.SkillPointsBought < Shop.SkillPointsMax && Shop.SkillPointPrice > Unspent) { Prices.Add(Shop.SkillPointPrice); }
-    if (Shop.MedalsBought < Shop.MedalsMax && Shop.MedalPrice > Unspent) { Prices.Add(Shop.MedalPrice); }
     int64 CardPrice = 0;
     for (const FLDShopSlotView& Slot : Shop.Slots)
     {
