@@ -507,6 +507,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Combat.Cards.A12SweepKeepsFocus",
         "Lockdown.Rules.Combat.Cards.A12FocusCapExperiment",
         "Lockdown.Rules.Combat.Cards.Y16PerReleaseExperiment",
+        "Lockdown.Rules.Combat.Cards.CooldownFloorExperiment",
         "Lockdown.Rules.Combat.Cards.A14",
         "Lockdown.Rules.Combat.Cards.D01",
         "Lockdown.Rules.Combat.Cards.D02",

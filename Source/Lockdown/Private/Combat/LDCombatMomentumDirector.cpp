@@ -106,6 +106,13 @@ void ALDCombatDirector::BookCooldownCut(FLDBodyCombatState& Body, FName Source, 
     if (BeforeMs>AfterMs) { Body.CooldownCutMs.FindOrAdd(Source)+=BeforeMs-AfterMs; }
 }
 
+void ALDCombatDirector::ApplyCooldownFloor(FLDCombatTrack& Track, FLDBodyCombatState* Body) const
+{
+    if (Proto.CooldownFloorBp<=0 || Track.Kind!=ELDCombatSourceKind::Learned || Track.ReadyAtMs>=Track.FloorReadyAtMs) { return; }
+    if (Body) { Body->CooldownCutMs.FindOrAdd(TEXT("floor_clipped"))+=Track.FloorReadyAtMs-Track.ReadyAtMs; }
+    Track.ReadyAtMs=Track.FloorReadyAtMs;
+}
+
 bool ALDCombatDirector::OnMomentumHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, const FLDBodyCombatState& Victim,
     bool bNativeDirect, FString& Error)
 {
@@ -167,9 +174,111 @@ void ALDCombatDirector::LogMomentumLedger(const FLDBodyCombatState& Body, bool b
     UE_LOG(LogLDCombat,Log,TEXT("LD_MOMENTUM_SRC entity=%s life=%u open=%d entry=%s end=%s spent=%s idle=%s blocked=%s%s"),
         *LDLog::Id(Body.Victim.EntityId),Body.Victim.Life,bOpen ? 1 : 0,*LDLog::P2(Body.MomentumEntryP2),
         *LDLog::P2(Body.Resources.MomentumP2),*LDLog::P2(L.SpentP2),*LDLog::P2(L.IdleP2),*LDLog::P2(Body.EmpowerBlockedP2),*Sources);
+    UE_LOG(LogLDCombat,Log,TEXT("LD_AREA_DWELL entity=%s life=%u open=%d dealt_ms=%lld taken_ms=%lld"),
+        *LDLog::Id(Body.Victim.EntityId),Body.Victim.Life,bOpen ? 1 : 0,Body.AreaDwellDealtMs,Body.AreaDwellTakenMs);
 }
 
 void ALDCombatDirector::LogOpenMomentumLedgers() const
 {
     for (const TPair<TWeakObjectPtr<ALDCharacter>,FLDBodyCombatState>& Pair : Bodies) { LogMomentumLedger(Pair.Value,true); }
+}
+
+namespace LDCombatMomentumDetail
+{
+    // A placed area as the dwell sampler sees it: a circle, a capsule (half length along Heading) or a sector.
+    struct FDwellArea
+    {
+        FGuid Owner;
+        FVector2D Centre=FVector2D::ZeroVector, Heading=FVector2D(1,0);
+        double RadiusCm=0, HalfLengthCm=0, AngleDegrees=0;
+
+        bool Contains(const FVector2D& Foot) const
+        {
+            const FVector2D D=Foot-Centre;
+            if (AngleDegrees>0)
+            {
+                const double Dist=D.Size();
+                return Dist<=RadiusCm && (Dist<=1. || FVector2D::DotProduct(D/Dist,Heading)>=FMath::Cos(FMath::DegreesToRadians(AngleDegrees*0.5)));
+            }
+            if (HalfLengthCm>0)
+            {
+                const double Along=FMath::Clamp(FVector2D::DotProduct(D,Heading),-HalfLengthCm,HalfLengthCm);
+                return (D-Heading*Along).Size()<=RadiusCm;
+            }
+            return D.Size()<=RadiusCm;
+        }
+    };
+}
+
+void ALDCombatDirector::SampleAreaDwell(int64 NowMs)
+{
+#if !UE_BUILD_SHIPPING
+    if (AreaDwellSampledAtMs>=0 && NowMs-AreaDwellSampledAtMs<AreaDwellSampleMs) { return; }
+    const int64 StepMs=AreaDwellSampledAtMs>=0 ? FMath::Min<int64>(NowMs-AreaDwellSampledAtMs,AreaDwellSampleMs*4) : 0;
+    AreaDwellSampledAtMs=NowMs;
+    if (StepMs<=0) { return; }
+    using LDCombatMomentumDetail::FDwellArea;
+    TArray<FDwellArea> Areas;
+    FString Error;
+    TArray<FLDObservedProjectileFact> Placed;
+    if (ReadObservedProjectiles(Placed,Error))
+    {
+        for (const FLDObservedProjectileFact& Fact : Placed)
+        {
+            switch (Fact.Look)
+            {
+            case ELDObservedProjectileLook::FlyerArming: case ELDObservedProjectileLook::FlyerArmed:
+            case ELDObservedProjectileLook::AreaPlain: case ELDObservedProjectileLook::AreaMagic: case ELDObservedProjectileLook::AreaFire:
+            case ELDObservedProjectileLook::AreaWater: case ELDObservedProjectileLook::AreaElectric: case ELDObservedProjectileLook::Road:
+            case ELDObservedProjectileLook::Wind: case ELDObservedProjectileLook::Bag: case ELDObservedProjectileLook::BagWall:
+            case ELDObservedProjectileLook::CordonTape:
+                break;
+            default:
+                continue;
+            }
+            FDwellArea& Area=Areas.AddDefaulted_GetRef();
+            Area.Owner=Fact.SourceEntity;
+            Area.Centre=FVector2D(Fact.PositionCm);
+            Area.Heading=Fact.Heading.IsNearlyZero() ? FVector2D(1,0) : Fact.Heading.GetSafeNormal();
+            Area.AngleDegrees=Fact.AngleDegrees;
+            Area.RadiusCm=Fact.AngleDegrees>0 && Fact.LengthCm>0 ? Fact.LengthCm : FMath::Max<double>(Fact.RadiusCm,50.);
+            Area.HalfLengthCm=Fact.AngleDegrees>0 ? 0. : Fact.LengthCm*0.5;
+        }
+    }
+    TArray<FLDObservedGroundFact> Grounds;
+    if (ReadObservedGround(Grounds,Error))
+    {
+        for (const FLDObservedGroundFact& Fact : Grounds)
+        {
+            FDwellArea& Area=Areas.AddDefaulted_GetRef();
+            Area.Owner=Fact.OwnerEntity;
+            Area.Centre=FVector2D(Fact.CentreCm);
+            Area.Heading=Fact.Heading.IsNearlyZero() ? FVector2D(1,0) : Fact.Heading.GetSafeNormal();
+            Area.RadiusCm=Fact.RadiusCm;
+            Area.HalfLengthCm=Fact.HalfLengthCm;
+            Area.AngleDegrees=Fact.AngleDegrees;
+        }
+    }
+    if (Areas.IsEmpty()) { return; }
+    for (TPair<TWeakObjectPtr<ALDCharacter>,FLDBodyCombatState>& Pair : Bodies)
+    {
+        FLDBodyCombatState& Body=Pair.Value;
+        const ALDCharacter* Actor=Pair.Key.Get();
+        if (!Actor || Body.bPendingDeath || Body.Victim.Kind!=ELDVictimKind::Contender) { continue; }
+        const FVector2D Foot(FootOf(*Actor));
+        TSet<FGuid> Owners;
+        for (const FDwellArea& Area : Areas)
+        {
+            if (Area.Owner.IsValid() && Area.Owner!=Body.Victim.EntityId && !Owners.Contains(Area.Owner) && Area.Contains(Foot))
+            { Owners.Add(Area.Owner); }
+        }
+        if (Owners.IsEmpty()) { continue; }
+        Body.AreaDwellTakenMs+=StepMs;
+        for (TPair<TWeakObjectPtr<ALDCharacter>,FLDBodyCombatState>& Other : Bodies)
+        {
+            if (Other.Value.Victim.Kind==ELDVictimKind::Contender && Owners.Contains(Other.Value.Victim.EntityId))
+            { Other.Value.AreaDwellDealtMs+=StepMs; }
+        }
+    }
+#endif
 }

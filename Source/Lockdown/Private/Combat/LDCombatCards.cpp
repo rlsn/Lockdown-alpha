@@ -1043,6 +1043,7 @@ bool ALDCombatDirector::HasteOtherActives(FLDBodyCombatState& Holder, const FLDC
             if (Host.Kind==ELDCombatSourceKind::Learned && Track.DefinitionId==Host.DefinitionId) { continue; }
             const int64 Before=Track.ReadyAtMs;
             Track.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs,NowMs,Haste.Effect.AmountMs);
+            ApplyCooldownFloor(Track,&Holder);
             BookCooldownCut(Holder,MomentumTag(TEXT("card"),Haste.Key),Before,Track.ReadyAtMs);
             ++Cut;
         }
@@ -1417,6 +1418,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                     FLDCombatTrack& Picked=*Cooling[CritRandom.RandRange(0,Cooling.Num()-1)];
                     const int64 Before=Picked.ReadyAtMs;
                     Picked.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Picked.ReadyAtMs,NowMs,Ref.Effect.AmountMs);
+                    ApplyCooldownFloor(Picked,Source);
                     BookCooldownCut(*Source,MomentumTag(TEXT("card"),Ref.Key),Before,Picked.ReadyAtMs);
                     MarkViewChanged(Source->Victim.EntityId);
                     LedgerCardTriggered(*Source,Ref.Key);
@@ -1552,6 +1554,7 @@ bool ALDCombatDirector::OnCardReaction(const FLDCombatReactionFact& Fact, int64 
                 if (!Track || Track->ReadyAtMs<=NowMs) { continue; }
                 const int64 Before=Track->ReadyAtMs;
                 Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Haste.Effect.AmountMs);
+                ApplyCooldownFloor(*Track,Trigger);
                 BookCooldownCut(*Trigger,MomentumTag(TEXT("card"),Haste.Key),Before,Track->ReadyAtMs);
                 MarkViewChanged(Trigger->Victim.EntityId);
                 LedgerCardTriggered(*Trigger,Haste.Key);
@@ -1626,6 +1629,7 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
             {
                 if (Body) { BookCooldownCut(*Body,TEXT("card_takedown_reset"),Track.ReadyAtMs,NowMs); }
                 Track.ReadyAtMs=NowMs;
+                ApplyCooldownFloor(Track,Body);
             }
         }
         const FLDDemoContentSnapshot* Content=Catalog();
@@ -1647,7 +1651,9 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
             FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Ref](const FLDCombatTrack& Row)
             { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Ref.Active; });
             if (!bHostHit || !Track || Track->ReadyAtMs<=NowMs) { continue; }
+            if (Body) { BookCooldownCut(*Body,MomentumTag(TEXT("card"),Ref.Key),Track->ReadyAtMs,NowMs); }
             Track->ReadyAtMs=NowMs;
+            ApplyCooldownFloor(*Track,Body);
             MarkViewChanged(Entity);
             LedgerCardTriggered(*Body,Ref.Key);
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_HOST_REFRESH t=%lld holder=%s host=%s kill=%d"),NowMs,*LDLog::Id(Entity),

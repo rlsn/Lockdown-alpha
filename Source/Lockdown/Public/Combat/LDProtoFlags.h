@@ -20,8 +20,11 @@ struct FLDProtoSettings
     // B02 Y16 count (B02-S5 §4, EXPERIMENT): -LDProtoY16PerRelease gives card_quick_brain's momentum once per release (its
     // first native skill hit) instead of on every native skill hit.
     bool bY16PerRelease = false;
+    // B02 S3 H1 (A13 §2.5, EXPERIMENT): -LDProtoCooldownFloor=<0..1> keeps every issued Q/W/E cooldown at least floor x its
+    // defined cooldown after haste and every cut (an interrupt's partial cooldown takes the larger); basis points, 0 = off.
+    int32 CooldownFloorBp = 0;
 
-    bool Any() const { return bAgency || PotDelayMs >= 0 || FocusCap > 0 || bFocusOncePerSwing || bY16PerRelease; }
+    bool Any() const { return bAgency || PotDelayMs >= 0 || FocusCap > 0 || bFocusOncePerSwing || bY16PerRelease || CooldownFloorBp > 0; }
 };
 
 namespace LDProto
