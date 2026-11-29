@@ -191,6 +191,11 @@ bool FlatProperty(const FProperty* Property, const void* Data, const FString& Pa
         Out.Add(Path, Text->GetPropertyValue(Data));
         return true;
     }
+    if (const auto* Name = CastField<FNameProperty>(Property))
+    {
+        Out.Add(Path, Name->GetPropertyValue(Data).ToString());
+        return true;
+    }
     if (const auto* Number = CastField<FNumericProperty>(Property); Number && Number->IsInteger())
     {
         Out.Add(Path, Number->GetNumericPropertyValueToString(Data));

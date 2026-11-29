@@ -1241,7 +1241,7 @@ def _export_cases(output, index, base, value_mutations, valid, written):
                 "card placeholder")
     bad_content("per_point_on_active", lambda d: display(d, "craft_q_directional").update({"description_text": "[per_point.APFlat]"}),
                 "card placeholder")
-    bad_content("card_absent_effect", lambda d: display(d, "card_third_breath").update({"description_text": "[root.duration]"}),
+    bad_content("card_absent_effect", lambda d: display(d, "card_third_breath").update({"description_text": "[stun.duration]"}),
                 "card placeholder")
     bad_content("unapproved_metadata", lambda d: d["identity"]["approval"].update({"status": "candidate"}), "approval metadata")
     bad_content("bad_policy", lambda d: d["policies"].update({"MissingSourceCooldown": "Disallowed"}), "unsupported constant")
