@@ -82,6 +82,8 @@ EFFECT_OPS = frozenset(("damage", "shield", "dispel_root", "root", "dash",
                        "grab_line", "backstab_lunge", "parry_stance", "warcry_ring", "slipper_pickup", "frenzy_waves", "cordon_line",
                        "projectile_return", "projectile_pierce", "echo_impact", "zone_tether", "final_knockback",
                        "empower_reach", "pull",
+                       # Modular skill crafting: a build card's heal of its caster at release.
+                       "heal",
                        # Skill branch operations (issue #287 spec §5.1).
                        *BRANCH_OPS))
 # Card operations (issue #287 spec §7); burn, breach and empower_basic also have an active form.
@@ -129,10 +131,17 @@ FORM_OPS = {
                        "iron_hedgehog", "reactive_plating", "desperado", "rogue_works", "martial_scholar")),
     "medal": frozenset(("skill_element",)),
 }
-# A build card installs on a crafted delivery: its payload operations are authored in their active form, its modifiers
-# reshape the delivery or trade cooldown against cost, and craft_cost names the flat costs it adds to the release.
-BUILD_PAYLOAD_OPS = frozenset(("damage", "burn", "breach", "wet", "electrify", "chill", "rot", "slow", "stun", "knockback"))
-FORM_OPS["build"] = BUILD_PAYLOAD_OPS | {"reshape", "cooldown_cost", "craft_cost"}
+# A build card installs on a crafted delivery: its payload operations are authored in their active form (LDSkillCraft folds
+# them into the release), its modifiers reshape the delivery, trade cooldown against cost, pay health or drain the skill's hits
+# (their skill-card handlers), and craft_cost names the flat costs it adds to the release.
+BUILD_PAYLOAD_OPS = frozenset(("damage", "burn", "breach", "wet", "electrify", "chill", "rot", "slow", "stun", "knockback",
+                               "pull", "momentum_gain", "momentum_steal", "dash_back", "shield", "heal", "dispel_slow",
+                               "zone", "zone_damage", "zone_slow", "zone_burn", "zone_wet", "bag",
+                               "contact_trap"))
+BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_cost", "skill_lifesteal"))
+FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
+# A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
+BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal"))
 CARD_FORMS = ("skill", "dash", "body", "medal", "build")
 CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
 # Spec §6.3 vocabulary keys in bit order (ELDCardVocab).
@@ -575,6 +584,7 @@ def _positive_stats(stats, path):
 # Positive-magnitude fields of the #112 handlers: at least one of each group must be positive.
 _NEW_OP_MAGNITUDES = {
     "zone_damage": ("base", "ad_ratio", "ap_ratio"), "knockback": ("distance",), "zone": ("radius",), "zone_slow": ("ratio",),
+    "heal": ("base", "ap_ratio", "max_hp_ratio"),
 }
 
 
@@ -713,7 +723,8 @@ def _validate_active_effect(effect, path):
         require(quantity(effect["radius"]) > 0, "NumericDomain", path, "taunt radius must be positive")
 
 
-def _validate_action(target, effects, path):
+def _validate_action(target, effects, path, crafted=False):
+    """crafted: a crafted delivery, whose build cards may carry its whole payload (its own damage is optional)."""
     mode = target["mode"]
     allowed = {
         "Self": frozenset(("shield", "dispel_root", "dispel_slow", "timed_stat_bonus", "self_area", "taunt", "stun",
@@ -751,7 +762,7 @@ def _validate_action(target, effects, path):
     if mode in ("Self", "DirectionDash") and "dash_contact" not in ops:
         require(("self_area" in ops) == bool(ops & AREA_HIT_OPS), "TargetEffectMismatch", path,
                 "hit effects of a self or dash action need exactly one self_area to name their targets")
-    if mode == "DirectionProjectile":
+    if mode == "DirectionProjectile" and not crafted:
         require("damage" in ops, "TargetEffectMismatch", path, "a projectile carries damage")
     require("ground_state" not in ops or mode in ("DirectionProjectile", "DirectionCone") or "bag" in ops, "TargetEffectMismatch",
             path, "a skill leaves its ground state where its projectile lands, over its cone or where its bag blows")
@@ -794,7 +805,7 @@ def _validate_action(target, effects, path):
             "MissingHandler", path, "a cone needs its channel and damage")
     require("dash_contact" not in ops or ("damage" in ops and "self_area" not in ops),
             "TargetEffectMismatch", path, "contact damage must use the actual dash, not a release area")
-    require(not ops.intersection({"ground_impact", "contact_trap"}) or "damage" in ops,
+    require(crafted or not ops.intersection({"ground_impact", "contact_trap"}) or "damage" in ops,
             "MissingHandler", path, "a delayed impact or trap needs damage")
     require(mode != "DirectionDash" or "dash" in ops, "MissingHandler", path, "a direction dash needs its dash")
     require(not (ops & (ZONE_PAYLOAD_OPS | {"zone_haste"})) or "zone" in ops,
@@ -842,6 +853,40 @@ _CARD_MAGNITUDES = {
     "rogue_works": ("hp_share",),
     "martial_scholar": ("ad_threshold", "momentum_steal", "skill_bonus"),
 }
+def _validate_build_card(row, ops, zone_interval):
+    """Modular skill crafting: a build card is a self-contained bundle in the plain forms LDSkillCraft merges (the native
+    importer's BuildShape refuses the same shapes). Returns the one interval every build card's zone pulses at."""
+    identity = row["id"]
+    require(not ops & BUILD_RIDER_OPS or "damage" in ops, "MissingHandler", identity,
+            "a build card's momentum, dash-back or lifesteal rides a damaging hit it carries")
+    require("pull" not in ops or "knockback" in ops, "MissingHandler", identity, "a build card's pull turns a knockback it carries")
+    require(("zone" in ops) == bool(ops & ZONE_PAYLOAD_OPS), "MissingHandler", identity,
+            "a build card's zone carries a payload and a zone payload its zone")
+    zone = next((effect for effect in row["effects"] if effect["op"] == "zone"), None)
+    for effect in row["effects"]:
+        op = effect["op"]
+        plain = True
+        if op == "zone":
+            plain = effect["delay"]["ms"] == 0 and effect["count"] * effect["interval"]["ms"] == effect["duration"]["ms"]
+            require(zone_interval is None or effect["interval"]["ms"] == zone_interval, "InvalidTiming", identity,
+                    "build card zones pulse at one interval")
+            zone_interval = effect["interval"]["ms"]
+        elif op == "zone_burn":
+            plain = zone is not None and effect["interval"]["ms"] == zone["interval"]["ms"]
+        elif op == "pull":
+            plain = "base" not in effect and "ad_ratio" not in effect
+        elif op == "momentum_gain":
+            plain = not effect.get("center", False)
+        elif op == "momentum_steal":
+            plain = "delay" not in effect and "free_cast" not in effect
+        elif op == "bag":
+            plain = "hp_ratio" not in effect
+        elif op == "contact_trap":
+            plain = "wire_distance" not in effect and "wire_base" not in effect and "wire_ap_ratio" not in effect
+        require(plain, "ObjectShape", identity, "a build card's effect takes the plain form the composer merges")
+    return zone_interval
+
+
 # Spec §7 P5: skill cards that only fit some hosts name them (K07, K10 by delivery; K05, K11 a host that controls).
 CONTROL_OPS = frozenset(("root", "stun", "silence", "disarm", "taunt"))
 
@@ -850,6 +895,7 @@ def _validate_cards(data):
     """Spec §6: one card row per definition in ascending native order; each carries only the operations of its form."""
     previous = 0
     names = set()
+    build_zone_interval = None
     for row in data["cards"]:
         identity = row["id"]
         require(row["native_id"] > previous, "CardOrder", "cards", "cards are authored once each in ascending native ID order")
@@ -868,6 +914,8 @@ def _validate_cards(data):
         build = row["form"] == "build"
         require(not build or bool(ops - {"craft_cost"}), "IneffectiveEffect", identity,
                 "a build card carries a payload or a modifier beside its costs")
+        if build:
+            build_zone_interval = _validate_build_card(row, ops, build_zone_interval)
         require(("control_amp" in ops) <= ("host_control" in row), "CardHost", identity,
                 "a control card fits a host that controls")
         require(("choose_element" in row) == ("element_aura" in ops), "CardElementChoice", identity,
@@ -1055,7 +1103,7 @@ def validate_definitions(data, ids):
         require(identity in ACTIVE_CONTRACTS, "MissingHandler", identity, "no active definition projection")
         mode, effects = ACTIVE_CONTRACTS[identity]
         require(ability["target"]["mode"] == mode, "TargetEffectMismatch", identity, "wrong definition target")
-        _validate_action(ability["target"], ability["effects"], identity)
+        _validate_action(ability["target"], ability["effects"], identity, ability.get("crafted", False))
         require(_effect_set(ability["effects"], identity) == effects, "MissingHandler", identity,
                 "definition has missing or extra effects")
         if identity in TIMED_STATS:

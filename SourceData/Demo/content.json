@@ -8808,6 +8808,633 @@
           }
         }
       ]
+    },
+    {
+      "id": "build_gravity",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "area",
+        "knockback"
+      ],
+      "effects": [
+        {
+          "op": "zone",
+          "radius": {
+            "unit": "cm",
+            "value": 200
+          },
+          "duration": {
+            "unit": "s",
+            "value": 2
+          },
+          "interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "delay": {
+            "unit": "s",
+            "value": 0
+          },
+          "count": 4
+        },
+        {
+          "op": "zone_slow",
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.3
+          },
+          "interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "duration": {
+            "unit": "s",
+            "value": 0.5
+          }
+        },
+        {
+          "op": "knockback",
+          "distance": {
+            "unit": "cm",
+            "value": 180
+          },
+          "duration": {
+            "unit": "s",
+            "value": 0.25
+          }
+        },
+        {
+          "op": "pull",
+          "distance": {
+            "unit": "cm",
+            "value": 180
+          },
+          "duration": {
+            "unit": "s",
+            "value": 0.25
+          },
+          "min_distance": {
+            "unit": "cm",
+            "value": 60
+          },
+          "center": true
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_wall",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "ground"
+      ],
+      "effects": [
+        {
+          "op": "bag",
+          "duration": {
+            "unit": "s",
+            "value": 5
+          },
+          "count": 1,
+          "hp_base": {
+            "unit": "hp",
+            "value": 200
+          },
+          "hp_per_level": {
+            "unit": "hp",
+            "value": 20
+          },
+          "radius": {
+            "unit": "cm",
+            "value": 160
+          },
+          "size": {
+            "unit": "cm",
+            "value": 60
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_ground_fire",
+      "form": "build",
+      "type": "element",
+      "vocab": [
+        "area",
+        "element"
+      ],
+      "effects": [
+        {
+          "op": "zone",
+          "radius": {
+            "unit": "cm",
+            "value": 180
+          },
+          "duration": {
+            "unit": "s",
+            "value": 3
+          },
+          "interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "delay": {
+            "unit": "s",
+            "value": 0
+          },
+          "count": 6
+        },
+        {
+          "op": "zone_damage",
+          "base": {
+            "unit": "points",
+            "value": 8
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0.06
+          },
+          "damage_type": "Magical"
+        },
+        {
+          "op": "zone_burn",
+          "stacks": 1,
+          "interval": {
+            "unit": "s",
+            "value": 0.5
+          }
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 6
+          },
+          "windup": {
+            "unit": "s",
+            "value": 0.2
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_puddle",
+      "form": "build",
+      "type": "element",
+      "vocab": [
+        "area",
+        "element"
+      ],
+      "effects": [
+        {
+          "op": "zone",
+          "radius": {
+            "unit": "cm",
+            "value": 220
+          },
+          "duration": {
+            "unit": "s",
+            "value": 3
+          },
+          "interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "delay": {
+            "unit": "s",
+            "value": 0
+          },
+          "count": 6
+        },
+        {
+          "op": "zone_wet"
+        },
+        {
+          "op": "zone_slow",
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.2
+          },
+          "interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "duration": {
+            "unit": "s",
+            "value": 0.6
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_guard",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "shield"
+      ],
+      "effects": [
+        {
+          "op": "shield",
+          "base": {
+            "unit": "hp",
+            "value": 70
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0.25
+          },
+          "duration": {
+            "unit": "s",
+            "value": 3
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 1.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_mend",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "heal"
+      ],
+      "effects": [
+        {
+          "op": "heal",
+          "base": {
+            "unit": "hp",
+            "value": 50
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0.03
+          }
+        },
+        {
+          "op": "dispel_slow"
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 10
+          },
+          "cooldown": {
+            "unit": "s",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_leech",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "heal",
+        "skill_hit"
+      ],
+      "effects": [
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 15
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0.2
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        },
+        {
+          "op": "skill_lifesteal",
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.2
+          }
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 8
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_mine",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "ground",
+        "area"
+      ],
+      "effects": [
+        {
+          "op": "contact_trap",
+          "radius": {
+            "unit": "cm",
+            "value": 180
+          },
+          "trigger_radius": {
+            "unit": "cm",
+            "value": 100
+          },
+          "delay": {
+            "unit": "s",
+            "value": 0.4
+          },
+          "duration": {
+            "unit": "s",
+            "value": 8
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 1
+          },
+          "windup": {
+            "unit": "s",
+            "value": 0.15
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_hook",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "knockback"
+      ],
+      "effects": [
+        {
+          "op": "knockback",
+          "distance": {
+            "unit": "cm",
+            "value": 220
+          },
+          "duration": {
+            "unit": "s",
+            "value": 0.25
+          }
+        },
+        {
+          "op": "pull",
+          "distance": {
+            "unit": "cm",
+            "value": 220
+          },
+          "duration": {
+            "unit": "s",
+            "value": 0.25
+          },
+          "min_distance": {
+            "unit": "cm",
+            "value": 90
+          }
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 8
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_drain",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "momentum",
+        "skill_hit"
+      ],
+      "effects": [
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 10
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0.1
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        },
+        {
+          "op": "momentum_steal",
+          "momentum": {
+            "unit": "momentum",
+            "value": 8
+          },
+          "ratio": {
+            "unit": "ratio",
+            "value": 1
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 1.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_surge",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "momentum",
+        "skill_hit"
+      ],
+      "effects": [
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 10
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0.1
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Magical"
+        },
+        {
+          "op": "momentum_gain",
+          "momentum": {
+            "unit": "momentum",
+            "value": 6
+          }
+        },
+        {
+          "op": "craft_cost",
+          "windup": {
+            "unit": "s",
+            "value": 0.15
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_blood_pact",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "low_hp",
+        "skill_hit"
+      ],
+      "effects": [
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 45
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0.4
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        },
+        {
+          "op": "hp_cost",
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.004
+          }
+        },
+        {
+          "op": "craft_cost",
+          "windup": {
+            "unit": "s",
+            "value": 0.1
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_recoil",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "dash",
+        "skill_hit"
+      ],
+      "effects": [
+        {
+          "op": "damage",
+          "base": {
+            "unit": "points",
+            "value": 15
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0.2
+          },
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "max_hp_ratio": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "damage_type": "Physical"
+        },
+        {
+          "op": "dash_back",
+          "distance": {
+            "unit": "cm",
+            "value": 250
+          },
+          "duration": {
+            "unit": "s",
+            "value": 0.18
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 1
+          }
+        }
+      ]
     }
   ],
   "camps": {
@@ -12339,6 +12966,123 @@
       "description_key": "build_spark.description",
       "description_text": "命中附加 [damage.amount] 魔法伤害并使敌人带电；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_spark"
+    },
+    {
+      "id": "build_gravity",
+      "namespace": "DemoContent",
+      "name_key": "build_gravity.name",
+      "name_text": "引力",
+      "description_key": "build_gravity.description",
+      "description_text": "向中心拉拢敌人 [knockback.distance] 厘米，并留下 [zone.radius] 厘米的引力场减速 [zone_slow.ratio]%，持续 [zone.duration] 秒；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_gravity"
+    },
+    {
+      "id": "build_wall",
+      "namespace": "DemoContent",
+      "name_key": "build_wall.name",
+      "name_text": "筑墙",
+      "description_key": "build_wall.description",
+      "description_text": "在落点立起一道挡路的障碍，持续 [bag.duration] 秒，被打破时把命中效果炸向 [bag.radius] 厘米内；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_wall"
+    },
+    {
+      "id": "build_ground_fire",
+      "namespace": "DemoContent",
+      "name_key": "build_ground_fire.name",
+      "name_text": "地火",
+      "description_key": "build_ground_fire.description",
+      "description_text": "留下 [zone.radius] 厘米的火场，持续 [zone.duration] 秒，每跳造成 [zone_damage.amount] 魔法伤害并灼烧 [zone_burn.count] 层；消耗 +[craft_cost.amount] 劲，前摇 +[craft_cost.delay] 秒。",
+      "icon_id": "icon_build_ground_fire"
+    },
+    {
+      "id": "build_puddle",
+      "namespace": "DemoContent",
+      "name_key": "build_puddle.name",
+      "name_text": "水洼",
+      "description_key": "build_puddle.description",
+      "description_text": "留下 [zone.radius] 厘米的水洼，持续 [zone.duration] 秒，使其中敌人潮湿并减速 [zone_slow.ratio]%；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_puddle"
+    },
+    {
+      "id": "build_guard",
+      "namespace": "DemoContent",
+      "name_key": "build_guard.name",
+      "name_text": "护身",
+      "description_key": "build_guard.description",
+      "description_text": "释放时获得 [shield.amount] 护盾，持续 [shield.duration] 秒；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_guard"
+    },
+    {
+      "id": "build_mend",
+      "namespace": "DemoContent",
+      "name_key": "build_mend.name",
+      "name_text": "回春",
+      "description_key": "build_mend.description",
+      "description_text": "释放时回复 [heal.amount] 生命并解除减速；消耗 +[craft_cost.amount] 劲，冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_mend"
+    },
+    {
+      "id": "build_leech",
+      "namespace": "DemoContent",
+      "name_key": "build_leech.name",
+      "name_text": "吸血",
+      "description_key": "build_leech.description",
+      "description_text": "命中附加 [damage.amount] 物理伤害，技能伤害的 [skill_lifesteal.ratio]% 回复生命；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_leech"
+    },
+    {
+      "id": "build_mine",
+      "namespace": "DemoContent",
+      "name_key": "build_mine.name",
+      "name_text": "地雷",
+      "description_key": "build_mine.description",
+      "description_text": "在落点埋下陷阱，持续 [contact_trap.duration] 秒，被踩中后对 [contact_trap.radius] 厘米内造成命中效果；冷却 +[craft_cost.refund] 秒，前摇 +[craft_cost.delay] 秒。",
+      "icon_id": "icon_build_mine"
+    },
+    {
+      "id": "build_hook",
+      "namespace": "DemoContent",
+      "name_key": "build_hook.name",
+      "name_text": "钩索",
+      "description_key": "build_hook.description",
+      "description_text": "把命中的敌人向自己拉近 [knockback.distance] 厘米；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_hook"
+    },
+    {
+      "id": "build_drain",
+      "namespace": "DemoContent",
+      "name_key": "build_drain.name",
+      "name_text": "夺劲",
+      "description_key": "build_drain.description",
+      "description_text": "命中附加 [damage.amount] 物理伤害，并从每个敌人身上夺取 [momentum_steal.amount] 劲；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_drain"
+    },
+    {
+      "id": "build_surge",
+      "namespace": "DemoContent",
+      "name_key": "build_surge.name",
+      "name_text": "蓄劲",
+      "description_key": "build_surge.description",
+      "description_text": "命中附加 [damage.amount] 魔法伤害，每次命中获得 [momentum_gain.amount] 劲；前摇 +[craft_cost.delay] 秒。",
+      "icon_id": "icon_build_surge"
+    },
+    {
+      "id": "build_blood_pact",
+      "namespace": "DemoContent",
+      "name_key": "build_blood_pact.name",
+      "name_text": "血契",
+      "description_key": "build_blood_pact.description",
+      "description_text": "命中附加 [damage.amount] 物理伤害；这个技能改用生命支付，每点劲换成 [hp_cost.ratio]% 生命上限；前摇 +[craft_cost.delay] 秒。",
+      "icon_id": "icon_build_blood_pact"
+    },
+    {
+      "id": "build_recoil",
+      "namespace": "DemoContent",
+      "name_key": "build_recoil.name",
+      "name_text": "后撤",
+      "description_key": "build_recoil.description",
+      "description_text": "命中附加 [damage.amount] 物理伤害，随后向远离目标的方向后撤 [dash_back.distance] 厘米；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_recoil"
     }
   ]
 }
