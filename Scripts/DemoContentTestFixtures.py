@@ -270,7 +270,7 @@ def content_fixture():
     # Synthetic cards in native ID order: a basic-hit breach on the body, a build-card repeat, a dash passive and Y25's
     # element choice.
     cards = [
-        {"id": "card_breach_fist", "form": "body", "type": "grow", "vocab": ["basic_hit", "armor"],
+        {"id": "card_third_breath", "form": "body", "type": "grow", "vocab": ["basic_hit", "armor"],
          "effects": [{"op": "breach", "basic_stacks": 2}]},
         {"id": "card_encore", "form": "build", "type": "modify", "vocab": ["skill_cast"],
          "effects": [{"op": "auto_recast", "delay": q("s", 0.5), "damage_ratio": q("ratio", 0.5)}]},
@@ -341,7 +341,7 @@ def content_fixture():
     # Card templates: an active reads [op.field] of its effects, a stat [per_point.<Stat>] of one point.
     next(row for row in display if row["id"] == "craft_q_directional")["description_text"] += " [damage.amount]"
     next(row for row in display if row["id"] == "stat_brains")["description_text"] += " [per_point.APFlat] [per_point.MomentumRegenFlat]"
-    next(row for row in display if row["id"] == "card_breach_fist")["description_text"] += " [breach.basic_count]"
+    next(row for row in display if row["id"] == "card_third_breath")["description_text"] += " [breach.basic_count]"
     return {
         "identity": {"schema_version": demo.SCHEMA_VERSION, "handler_revision": demo.HANDLER_REVISION,
                      "projection_revision": demo.PROJECTION_REVISION,

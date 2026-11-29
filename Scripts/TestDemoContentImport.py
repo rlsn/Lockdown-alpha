@@ -776,8 +776,8 @@ class DemoContentImport(unittest.TestCase):
         # element choices.
         data = self.baseline.catalog.data
         self.assertEqual([row["id"] for row in data["cards"]],
-                         ["card_breach_fist", "card_encore", "card_ice_trail", "card_live_wire"])
-        breach = self.baseline.catalog.definition("card_breach_fist")
+                         ["card_third_breath", "card_encore", "card_ice_trail", "card_live_wire"])
+        breach = self.baseline.catalog.definition("card_third_breath")
         self.assertEqual((breach["form"], breach["type"], breach["vocab"]), ("body", "grow", ("basic_hit", "armor")))
         self.assertEqual(breach["effects"], ({"op": "breach", "opcode": 70, "basic_stacks": 2},))
         encore = self.baseline.catalog.definition("card_encore")
@@ -798,27 +798,27 @@ class DemoContentImport(unittest.TestCase):
         for mutation, code in (
             (lambda data: data["cards"].reverse(), "CardOrder"),
             (lambda data: data["cards"].append(deepcopy(data["cards"][0])), "DuplicateId"),
-            (lambda data: piece(data, "card_breach_fist").update(form="wing"), "UnknownEnum"),
-            (lambda data: piece(data, "card_breach_fist").update(type="rare"), "UnknownEnum"),
-            (lambda data: piece(data, "card_breach_fist")["vocab"].append("teleport"), "UnknownEnum"),
-            (lambda data: piece(data, "card_breach_fist")["vocab"].append("armor"), "InvalidReference"),
-            (lambda data: piece(data, "card_breach_fist").update(vocab=["armor", "basic_hit", "combo3", "dash", "kill"]),
+            (lambda data: piece(data, "card_third_breath").update(form="wing"), "UnknownEnum"),
+            (lambda data: piece(data, "card_third_breath").update(type="rare"), "UnknownEnum"),
+            (lambda data: piece(data, "card_third_breath")["vocab"].append("teleport"), "UnknownEnum"),
+            (lambda data: piece(data, "card_third_breath")["vocab"].append("armor"), "InvalidReference"),
+            (lambda data: piece(data, "card_third_breath").update(vocab=["armor", "basic_hit", "combo3", "dash", "kill"]),
              "ArrayLength"),
             # A card's operations belong to its form; the retired skill, dash and medal forms carry nothing.
             (lambda data: piece(data, "card_encore").update(form="skill"), "CardForm"),
-            (lambda data: piece(data, "card_breach_fist").update(form="medal"), "CardForm"),
-            (lambda data: piece(data, "card_breach_fist")["effects"].append(
+            (lambda data: piece(data, "card_third_breath").update(form="medal"), "CardForm"),
+            (lambda data: piece(data, "card_third_breath")["effects"].append(
                 {"op": "auto_recast", "delay": {"unit": "s", "value": 0.5}, "damage_ratio": {"unit": "ratio", "value": 0.5}}),
              "CardForm"),
-            (lambda data: piece(data, "card_breach_fist")["effects"][0].update(stacks=1), "ObjectShape"),
+            (lambda data: piece(data, "card_third_breath")["effects"][0].update(stacks=1), "ObjectShape"),
             # Y25 alone names its element choices, distinct.
             (lambda data: piece(data, "card_live_wire").pop("choose_element"), "CardElementChoice"),
-            (lambda data: piece(data, "card_breach_fist").update(choose_element=["fire", "water"]), "CardElementChoice"),
+            (lambda data: piece(data, "card_third_breath").update(choose_element=["fire", "water"]), "CardElementChoice"),
             (lambda data: piece(data, "card_live_wire")["choose_element"].append("fire"), "InvalidReference"),
             # A card operation never sits on an active.
             (lambda data: bolt(data)["effects"].append({"op": "auto_recast", "delay": {"unit": "s", "value": 0.5},
                                                         "damage_ratio": {"unit": "ratio", "value": 0.5}}), "CardOnlyEffect"),
-            (lambda data: next(row for row in data["display"] if row["id"] == "card_breach_fist").update(
+            (lambda data: next(row for row in data["display"] if row["id"] == "card_third_breath").update(
                 description_text="点火 [root.duration]"), "CardTemplate"),
             (lambda data: data["display"].remove(next(row for row in data["display"] if row["id"] == "card_encore")),
              "DisplayReference"),
@@ -861,7 +861,7 @@ class DemoContentImport(unittest.TestCase):
         def row(section, identity):
             return lambda data: next(item for item in data[section] if item["id"] == identity)
 
-        blaze, craft, breach = (row("cards", "build_blaze"), row("abilities", "craft_q_self"), row("cards", "card_breach_fist"))
+        blaze, craft, breach = (row("cards", "build_blaze"), row("abilities", "craft_q_self"), row("cards", "card_third_breath"))
         for mutation, code in (
             # craft_cost alone does nothing; it belongs only on a build card and never on an active.
             (lambda data: blaze(data).update(effects=[deepcopy(cost)]), "IneffectiveEffect"),

@@ -52,18 +52,51 @@ def author_units(value):
 # Modular skill crafting: one crafted delivery row per Q/W/E slot and delivery, and the build cards after the P2 cards.
 CRAFTED_NAMES = {f"craft_{slot}_{delivery}": f"{name}·{slot.upper()}" for slot in ("q", "w", "e")
                  for delivery, name in (("ground", "投掷"), ("directional", "方向"), ("targeted", "锁定"), ("self", "自身"))}
-BUILD_FRAMES = {"build_blaze": ("烈焰", "build", "element"), "build_frost": ("寒霜", "build", "element"),
-                "build_heavy": ("重击", "build", "modify"), "build_soak": ("泼水", "build", "element"),
-                "build_snare": ("绊索", "build", "modify"), "build_spark": ("电弧", "build", "element"),
-                # The effect library cards.
-                "build_gravity": ("引力", "build", "modify"), "build_wall": ("筑墙", "build", "modify"),
-                "build_ground_fire": ("地火", "build", "element"), "build_puddle": ("水洼", "build", "element"),
-                "build_guard": ("护身", "build", "modify"), "build_mend": ("回春", "build", "modify"),
-                "build_leech": ("吸血", "build", "modify"), "build_mine": ("地雷", "build", "modify"),
-                "build_hook": ("钩索", "build", "modify"), "build_drain": ("夺劲", "build", "modify"),
-                "build_surge": ("蓄劲", "build", "modify"), "build_blood_pact": ("血契", "build", "modify"),
-                "build_recoil": ("后撤", "build", "modify"),
-                "build_rot": ("馊掉", "build", "element")}
+BUILD_FRAMES = {
+    "build_blaze": ("烈焰", "build", "element"),
+    "build_frost": ("寒霜", "build", "element"),
+    "build_heavy": ("重击", "build", "modify"),
+    "build_soak": ("泼水", "build", "element"),
+    "build_snare": ("绊索", "build", "modify"),
+    "build_spark": ("电弧", "build", "element"),
+    "build_gravity": ("引力", "build", "modify"),
+    "build_wall": ("筑墙", "build", "modify"),
+    "build_ground_fire": ("地火", "build", "element"),
+    "build_puddle": ("水洼", "build", "element"),
+    "build_guard": ("碰瓷护身", "build", "modify"),
+    "build_mend": ("回春", "build", "modify"),
+    "build_leech": ("吸血", "build", "modify"),
+    "build_mine": ("地雷", "build", "modify"),
+    "build_hook": ("钩索", "build", "modify"),
+    "build_drain": ("夺劲", "build", "modify"),
+    "build_blood_pact": ("血契", "build", "modify"),
+    "build_recoil": ("后撤", "build", "modify"),
+    "build_rot": ("馊掉", "build", "element"),
+    "build_gouge": ("剜肉", "build", "modify"),
+    "build_breach": ("拆甲", "build", "modify"),
+    "build_tonnage": ("吨位碾压", "build", "convert"),
+    "build_bulk": ("膀大腰圆", "build", "convert"),
+    "build_iron_head": ("铁头功", "build", "convert"),
+    "build_run_hit": ("助跑", "build", "convert"),
+    "build_hot_hand": ("手感火热", "build", "convert"),
+    "build_quick_brain": ("脑子转得快", "build", "convert"),
+    "build_rapid_fire": ("连珠炮", "build", "convert"),
+    "build_swap": ("乾坤大挪移", "build", "modify"),
+    "build_skewer": ("糖葫芦", "build", "modify"),
+    "build_contagion": ("传染", "build", "modify"),
+    "build_express": ("快递加急", "build", "modify"),
+    "build_rogue_works": ("违章工事", "build", "modify"),
+    "build_bolt": ("开溜", "build", "modify"),
+    "build_curl": ("缩成一团", "build", "modify"),
+    "build_shake": ("抖一抖", "build", "modify"),
+    "build_pump": ("打鸡血", "build", "modify"),
+    "build_arm_up": ("抄家伙", "build", "modify"),
+    "build_wise_up": ("开窍", "build", "modify"),
+    "build_lucky": ("手气正旺", "build", "modify"),
+    "build_nimble": ("手脚麻利", "build", "modify"),
+    "build_brace": ("绷紧了", "build", "modify"),
+    "build_cannonball": ("人肉炮弹", "build", "modify"),
+    "build_refresh": ("再给我来一下", "build", "trigger")}
 # The recipe names of signature build card combinations, in author order.
 RECIPE_NAMES = {
     "recipe_event_horizon": "奇点",
@@ -88,12 +121,16 @@ RECIPE_NAMES = {
     "recipe_bloodletting": "放血",
     "recipe_guerrilla": "游击",
     "recipe_pickpocket": "扒手",
-    "recipe_charger": "充能",
-    "recipe_second_wind": "续航",
-    "recipe_heavy_armor": "重甲"}
+    "recipe_heavy_armor": "重甲",
+    "recipe_fire_and_water": "火水两重天",
+    "recipe_battering_ram": "撞城锤",
+    "recipe_switcheroo": "调包",
+    "recipe_live_skewer": "串串电",
+    "recipe_fired_up": "上头",
+    "recipe_blood_bull": "放血枪"}
 # Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s); every slot holds the same four.
 CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 30, 6), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),
-                "targeted": ("Unit", 550, r(".15"), 25, 5), "self": ("Self", None, r(".2"), 30, 7)}
+                "targeted": ("Unit", 420, r(".15"), 25, 5), "self": ("Self", None, r(".2"), 30, 7)}
 
 
 def magical(base, ap, hp=0, ad=0, **extra):
@@ -126,85 +163,39 @@ STAT_POINTS = {
 }
 
 
-# Spec §7 P2 cards in native ID order: name, form and type.
+# The card library's passives and its build cards kept under card_ ids: name, form and type.
 CARD_FRAMES = {
     "card_third_breath": ("第三拳回口气", "body", "trigger"),
-    "card_punch_think": ("边打边想", "body", "trigger"),
-    "card_solid_punch": ("拳拳到肉", "body", "trigger"),
     "card_third_shove": ("第三拳滚蛋", "body", "trigger"),
     "card_long_arm": ("隔空抽你", "body", "modify"),
-    "card_both_hands": ("左右开弓", "body", "modify"),
     "card_wide_swing": ("抡圆了打", "body", "modify"),
-    "card_fist_skill": ("拳里带招", "body", "modify"),
-    "card_quick_hands": ("手快有手慢无", "body", "convert"),
-    "card_slow_craft": ("慢工出细活", "body", "convert"),
-    "card_scholar_punch": ("读书人打架", "body", "convert"),
-    "card_heated_up": ("越打越上头", "body", "grow"),
     "card_muscle_memory": ("熟能生巧", "body", "grow"),
-    "card_breach_fist": ("越揍越不经打", "body", "grow"),
-    "card_next_up": ("打完换下一招", "build", "trigger"),
-    "card_setup_line": ("先垫一句", "build", "trigger"),
-    "card_pin_amp": ("按住了就放大", "build", "trigger"),
+    "card_next_up": ("接着来", "build", "trigger"),
     "card_encore": ("再来一遍", "build", "modify"),
     "card_crowd_hit": ("一群人一起挨", "build", "modify"),
     "card_again_now": ("再来一下别喘", "build", "modify"),
-    "card_big_one": ("攒够一顿狠的", "build", "modify"),
+    "card_big_one": ("攒个大的", "build", "modify"),
     "card_long_reach": ("站远点照样抽你", "build", "modify"),
     "card_held_breath": ("憋着的气", "build", "convert"),
     "card_practice": ("越用越顺手", "build", "grow"),
-    "card_combo_chain": ("一招接一招", "build", "grow"),
-    "card_blast_reload": ("炸了接着放", "build", "element"),
     "card_bump_reset": ("撞着就刷新", "body", "trigger"),
-    "card_dash_punch": ("蹿过去抡一拳", "body", "trigger"),
     "card_double_dash": ("两段冲刺", "body", "modify"),
     "card_pass_through": ("穿人而过", "body", "modify"),
     "card_head_down": ("闷头撞到底", "body", "modify"),
     "card_ice_trail": ("一路结冰", "body", "element"),
     "card_move_turf": ("挪地盘", "body", "element"),
-    "card_spiky_hide": ("打我也硌手", "body", "trigger"),
     "card_takedown": ("人头刷新", "body", "trigger"),
     "card_hang_on": ("死扛", "body", "trigger"),
-    "card_reaction_refund": ("反应回本", "body", "trigger"),
-    "card_wave_after": ("一波接一波", "body", "trigger"),
-    "card_shell_burst": ("壳碎了也崩你", "body", "trigger"),
-    "card_hard_skin": ("挨揍起硬皮", "body", "trigger"),
-    "card_ball_kick": ("拿你当球踢", "body", "trigger"),
-    "card_skill_crit": ("技能也能暴击", "body", "modify"),
-    "card_skill_drain": ("吸血对技能生效", "body", "modify"),
-    "card_double_stall": ("双摊位", "body", "modify"),
     "card_thick_hide": ("皮糙肉厚", "body", "convert"),
-    "card_overfed": ("吃撑了", "body", "convert"),
-    "card_berserk": ("残血狂暴", "body", "convert"),
-    "card_quick_brain": ("脑子转得快", "body", "convert"),
     "card_punch_heal": ("揍人续命", "body", "convert"),
-    "card_run_hit": ("跑起来打", "body", "convert"),
-    "card_grow_fat": ("越吃越壮", "body", "grow"),
     "card_kill_streak": ("越杀越猛", "body", "grow"),
-    "card_tough_skin": ("越挨越硬", "body", "grow"),
-    "card_charge_up": ("攒个大的", "body", "grow"),
-    "card_turf_growth": ("地头蛇", "body", "grow"),
-    "card_tally": ("揍一下记一笔", "body", "grow"),
     "card_live_wire": ("浑身带电", "body", "element"),
-    "card_long_soak": ("久泡", "body", "element"),
-    "card_louder_blast": ("炸得更响", "body", "element"),
-    "card_endless_burn": ("烧不完", "body", "element"),
-    "card_burn_guard": ("烧着还挺扛揍", "body", "element"),
-    # Issue #345 cross-axis synergy unlock cards.
-    "card_brain_speed": ("脑转手快", "body", "convert"),
     "card_spellblade_echo": ("咒刃回响", "body", "trigger"),
     "card_heavy_mallet": ("千斤重锤", "body", "convert"),
-    "card_let_bullets_fly": ("让子弹飞", "body", "modify"),
-    "card_eagle_stance": ("鹰眼架枪", "body", "modify"),
-    "card_runaway_train": ("失控列车", "body", "convert"),
-    "card_skate_blade": ("冰刀割裂", "body", "trigger"),
-    "card_tonnage_crush": ("吨位碾压", "body", "convert"),
+    "card_skate_blade": ("溜冰场", "body", "trigger"),
     "card_hulking_presence": ("大块头有威慑", "body", "convert"),
-    "card_iron_hedgehog": ("铁刺猬", "body", "convert"),
-    "card_reactive_plating": ("反应装甲", "body", "trigger"),
-    "card_desperado": ("亡命之徒", "body", "modify"),
     "card_fuel_the_fire": ("火上浇油", "build", "trigger"),
-    "card_rogue_works": ("违章工事", "body", "modify"),
-    "card_martial_scholar": ("文武双全", "body", "trigger"),
+    "card_overdraw": ("透支", "body", "convert"),
 }
 
 
@@ -640,7 +631,8 @@ class ApprovedDemoData(unittest.TestCase):
                          {"max_level", "active_slots", "xp_start", "xp_thresholds", "xp_to_next", "slot_levels"})
 
     def test_all_cards_in_native_order(self):
-        self.assertEqual([row["id"] for row in self.data["cards"]], [*CARD_FRAMES, *BUILD_FRAMES])
+        self.assertEqual([row["id"] for row in self.data["cards"]],
+                         sorted([*CARD_FRAMES, *BUILD_FRAMES], key=lambda identity: self.catalog.definition(identity)["native_id"]))
         self.assertEqual([row["id"] for row in self.data["recipes"]], list(RECIPE_NAMES))
         for identity, (_, form, kind) in BUILD_FRAMES.items():
             self.assertEqual((self.catalog.definition(identity)["form"], self.catalog.definition(identity)["type"]), (form, kind))
@@ -648,12 +640,12 @@ class ApprovedDemoData(unittest.TestCase):
         for identity, (_, form, kind) in CARD_FRAMES.items():
             with self.subTest(identity=identity):
                 row = self.catalog.definition(identity)
-                self.assertTrue(previous < row["native_id"] <= 305)
+                self.assertTrue(previous < row["native_id"] <= 351)
                 previous = row["native_id"]
                 self.assertEqual((row["form"], row["type"]), (form, kind))
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
-        self.assertEqual(len(CARD_FRAMES), 76)
+        self.assertEqual(len(CARD_FRAMES), 31)
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")

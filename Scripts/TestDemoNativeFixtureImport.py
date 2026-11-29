@@ -124,7 +124,7 @@ class DemoNativeFixturesTest(unittest.TestCase):
                             assert_struct(inner, element)
                 elif field_type in structs:
                     assert_struct(field_type, child)
-                elif field_type == "FString":
+                elif field_type in ("FString", "FName"):
                     self.assertIs(type(child), str)
                 elif field_type == "bool":
                     self.assertIs(type(child), bool)

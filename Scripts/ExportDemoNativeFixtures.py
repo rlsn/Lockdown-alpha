@@ -1188,13 +1188,13 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     # Spec §6: cards, their vocabulary, forms and Y25's element choices.
     piece = lambda d, identity: next(row for row in d["cards"] if row["id"] == identity)
     bad_content("card_unsorted", lambda d: d["cards"].reverse(), "ascending native ID")
-    bad_content("card_unknown_vocab", lambda d: piece(d, "card_breach_fist")["vocab"].append("teleport"), "vocabulary key")
-    bad_content("card_unknown_form", lambda d: piece(d, "card_breach_fist").update({"form": "wing"}), "unknown card form")
-    bad_content("card_op_outside_form", lambda d: piece(d, "card_breach_fist")["effects"].append(
+    bad_content("card_unknown_vocab", lambda d: piece(d, "card_third_breath")["vocab"].append("teleport"), "vocabulary key")
+    bad_content("card_unknown_form", lambda d: piece(d, "card_third_breath").update({"form": "wing"}), "unknown card form")
+    bad_content("card_op_outside_form", lambda d: piece(d, "card_third_breath")["effects"].append(
         {"op": "auto_recast", "opcode": ids_data["effect_ops"]["auto_recast"], "delay": {"unit": "ms", "ms": 500},
          "damage_ratio": {"unit": "ratio", "bp": 5000}}), "outside the card's form")
     bad_content("card_aura_without_elements", lambda d: piece(d, "card_live_wire").pop("choose_element"), "element aura")
-    bad_content("card_active_burn", lambda d: piece(d, "card_breach_fist")["effects"][0].update({"stacks": 1}), "primary basic hit")
+    bad_content("card_active_burn", lambda d: piece(d, "card_third_breath")["effects"][0].update({"stacks": 1}), "primary basic hit")
     bad_content("zero_points_per_level", lambda d: d["parameters"].update({"GROWTH.PointsPerLevel": 0}), "integer outside")
     bad_content("zero_build_safe_window", lambda d: d["parameters"]["GROWTH.BuildSafeWindowSec"].update({"ms": 0}), "integer outside")
     bad_content("retired_choice_parameter", lambda d: d["parameters"].update(
@@ -1241,7 +1241,7 @@ def _export_cases(output, index, base, value_mutations, valid, written):
                 "card placeholder")
     bad_content("per_point_on_active", lambda d: display(d, "craft_q_directional").update({"description_text": "[per_point.APFlat]"}),
                 "card placeholder")
-    bad_content("card_absent_effect", lambda d: display(d, "card_breach_fist").update({"description_text": "[root.duration]"}),
+    bad_content("card_absent_effect", lambda d: display(d, "card_third_breath").update({"description_text": "[root.duration]"}),
                 "card placeholder")
     bad_content("unapproved_metadata", lambda d: d["identity"]["approval"].update({"status": "candidate"}), "approval metadata")
     bad_content("bad_policy", lambda d: d["policies"].update({"MissingSourceCooldown": "Disallowed"}), "unsupported constant")

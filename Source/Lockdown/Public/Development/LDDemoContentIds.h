@@ -22,31 +22,22 @@ enum class ELDDemoFinalModId : uint8
     FinalHitAndRun=25, FinalClearOut=26, FinalKillSeconds=27, FinalUsurp=28,
     FinalCarryFlag=29, FinalCage=30, FinalPrivatePole=31, FinalDoubleYellow=32
 };
-// Issue #287 spec §7 build cards: A01-A19 take 200-218, K01-K25 219-243, D01-D12 244-255 and Y01-Y29 256-284 (P2, P4 and the
-// #292 P5 cards); the element medals 285-289. The #198 components 0-199 and the single-element cards 214-218, 237-242 and 255
-// and the deleted perfect-dodge/overdrive cards 247, 252, 266 and 296 are retired and never reused.
+// The card library (r2, issue #402): passives and build cards keep their numbers from 200; the r2 additions take 326 on. Every
+// number of a deleted card is retired (native_ids.json retired_ranges) and never reused.
 enum class ELDDemoCardId : uint16
 {
-    CardThirdBreath=200, CardPunchThink=201, CardSolidPunch=202, CardThirdShove=203, CardLongArm=204, CardBothHands=205,
-    CardWideSwing=206, CardFistSkill=207, CardQuickHands=208, CardSlowCraft=209, CardScholarPunch=210, CardHeatedUp=211,
-    CardMuscleMemory=212, CardBreachFist=213, CardNextUp=219,   CardSetupLine=222, CardPinAmp=223,
-    CardEncore=224, CardCrowdHit=225, CardAgainNow=226, CardBigOne=227, CardLongReach=228,
-      CardHeldBreath=232,   CardPractice=235,
-    CardComboChain=236, CardBlastReload=243, CardBumpReset=244,  CardDashPunch=246,
-    CardDoubleDash=248, CardPassThrough=249, CardHeadDown=250,  CardIceTrail=253,
-    CardMoveTurf=254, CardSpikyHide=256, CardTakedown=257, CardHangOn=258, CardReactionRefund=259,
-    CardWaveAfter=260, CardShellBurst=261, CardHardSkin=262, CardBallKick=263, CardSkillCrit=264, CardSkillDrain=265,
-    CardDoubleStall=267, CardThickHide=268, CardOverfed=269, CardBerserk=270, CardQuickBrain=271,
-    CardPunchHeal=272, CardRunHit=273, CardGrowFat=274, CardKillStreak=275, CardToughSkin=276, CardChargeUp=277,
-    CardTurfGrowth=278, CardTally=279, CardLiveWire=280, CardLongSoak=281, CardLouderBlast=282, CardEndlessBurn=283,
-    CardBurnGuard=284,
-    CardBrainSpeed=290, CardSpellbladeEcho=291, CardHeavyMallet=292, CardLetBulletsFly=293, CardEagleStance=294,
-    CardRunawayTrain=295, CardSkateBlade=297, CardTonnageCrush=298, CardHulkingPresence=299,
-    CardIronHedgehog=300, CardReactivePlating=301, CardDesperado=302, CardFuelTheFire=303, CardRogueWorks=304,
-    CardMartialScholar=305,
-    BuildBlaze=306, BuildFrost=307, BuildHeavy=308, BuildSoak=309, BuildSnare=310, BuildSpark=311,
+    CardThirdBreath=200, CardThirdShove=203, CardLongArm=204, CardWideSwing=206, CardMuscleMemory=212, CardNextUp=219,
+    CardEncore=224, CardCrowdHit=225, CardAgainNow=226, CardBigOne=227, CardLongReach=228, CardHeldBreath=232,
+    CardPractice=235, CardBumpReset=244, CardDoubleDash=248, CardPassThrough=249, CardHeadDown=250, CardIceTrail=253,
+    CardMoveTurf=254, CardTakedown=257, CardHangOn=258, CardThickHide=268, CardPunchHeal=272, CardKillStreak=275,
+    CardLiveWire=280, CardSpellbladeEcho=291, CardHeavyMallet=292, CardSkateBlade=297, CardHulkingPresence=299,
+    CardFuelTheFire=303, BuildBlaze=306, BuildFrost=307, BuildHeavy=308, BuildSoak=309, BuildSnare=310, BuildSpark=311,
     BuildGravity=312, BuildWall=313, BuildGroundFire=314, BuildPuddle=315, BuildGuard=316, BuildMend=317, BuildLeech=318,
-    BuildMine=319, BuildHook=320, BuildDrain=321, BuildSurge=322, BuildBloodPact=323, BuildRecoil=324, BuildRot=325
+    BuildMine=319, BuildHook=320, BuildDrain=321, BuildBloodPact=323, BuildRecoil=324, BuildRot=325, BuildGouge=326,
+    BuildBreach=327, BuildTonnage=328, BuildBulk=329, BuildIronHead=330, BuildRunHit=331, BuildHotHand=332,
+    BuildQuickBrain=333, BuildRapidFire=334, BuildSwap=335, BuildSkewer=336, BuildContagion=337, BuildExpress=338,
+    BuildRogueWorks=339, BuildBolt=340, BuildCurl=341, BuildShake=342, BuildPump=343, BuildArmUp=344, BuildWiseUp=345,
+    BuildLucky=346, BuildNimble=347, BuildBrace=348, BuildCannonball=349, BuildRefresh=350, CardOverdraw=351
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
