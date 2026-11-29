@@ -45,6 +45,12 @@ namespace LDSkillCraft
     LOCKDOWN_API bool Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
         int64 MaxMomentumP2, int64& OutCostP2);
 
+    // The recipe naming a crafted skill: of the rows whose delivery is Delivery (or any) and whose every card is among
+    // Installed at least its copies, the one asking the most copies in all, then a delivery-specific row over an any row,
+    // then the earlier row. Installed: the id of every build card on the skill, copies repeated. Null without a match.
+    LOCKDOWN_API const FLDDemoRecipeDefinition* MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
+        ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed);
+
     // Folds one installed copy's level-grown effects into the host's terms:
     //   damage, zone_damage  base and every ratio add into the one package; differing types make it magical (an adaptive
     //                        package still picks its type from the caster's attack and power);

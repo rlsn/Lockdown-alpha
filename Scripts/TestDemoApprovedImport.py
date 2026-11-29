@@ -71,6 +71,33 @@ BUILD_FRAMES = {"build_blaze": ("烈焰", "build", "element"), "build_frost": ("
                 "build_hook": ("钩索", "build", "modify"), "build_drain": ("夺劲", "build", "modify"),
                 "build_surge": ("蓄劲", "build", "modify"), "build_blood_pact": ("血契", "build", "modify"),
                 "build_recoil": ("后撤", "build", "modify")}
+# The recipe names of signature build card combinations, in author order.
+RECIPE_NAMES = {
+    "recipe_event_horizon": "奇点",
+    "recipe_inferno": "炼狱",
+    "recipe_black_hole": "黑洞",
+    "recipe_whirlpool": "漩涡",
+    "recipe_firewall": "火墙",
+    "recipe_moat": "护城河",
+    "recipe_minefield": "地雷阵",
+    "recipe_pitfall": "陷坑",
+    "recipe_meteor": "陨石",
+    "recipe_harpoon": "鱼叉",
+    "recipe_cannonball": "炮弹",
+    "recipe_grapple": "擒拿",
+    "recipe_iron_wall": "铁壁",
+    "recipe_spring": "清泉",
+    "recipe_frost_ring": "冰环",
+    "recipe_steam": "蒸汽",
+    "recipe_thunderstorm": "雷暴",
+    "recipe_shatter": "碎冰",
+    "recipe_vampire": "吸血鬼",
+    "recipe_bloodletting": "放血",
+    "recipe_guerrilla": "游击",
+    "recipe_pickpocket": "扒手",
+    "recipe_charger": "充能",
+    "recipe_second_wind": "续航",
+    "recipe_heavy_armor": "重甲"}
 # (target mode, range cm or None, windup s, momentum cost, cooldown s, in the opening pool).
 ACTIVE_FRAMES = {
     "active_elbow": ("Unit", 220, r(".15"), 25, r("4.2"), True),
@@ -636,7 +663,7 @@ class ApprovedDemoData(unittest.TestCase):
             "stat_physique": "体格", "stat_thick_skin": "脸皮", "stat_strength": "力道", "stat_brains": "脑力", "stat_agility": "身手",
             # Spec §7 P2 cards.
             **{identity: frame[0] for identity, frame in CARD_FRAMES.items()},
-            **CRAFTED_NAMES, **{identity: frame[0] for identity, frame in BUILD_FRAMES.items()},
+            **CRAFTED_NAMES, **{identity: frame[0] for identity, frame in BUILD_FRAMES.items()}, **RECIPE_NAMES,
             "final_hit_and_run": "打一枪换个地方", "final_clear_out": "清场", "final_kill_seconds": "人头换秒",
             "final_usurp": "篡位", "final_carry_flag": "扛旗跑路", "final_cage": "铁笼",
             "final_private_pole": "私人旗杆", "final_double_yellow": "双黄线",
@@ -744,6 +771,7 @@ class ApprovedDemoData(unittest.TestCase):
 
     def test_all_cards_in_native_order(self):
         self.assertEqual([row["id"] for row in self.data["cards"]], [*CARD_FRAMES, *BUILD_FRAMES])
+        self.assertEqual([row["id"] for row in self.data["recipes"]], list(RECIPE_NAMES))
         for identity, (_, form, kind) in BUILD_FRAMES.items():
             self.assertEqual((self.catalog.definition(identity)["form"], self.catalog.definition(identity)["type"]), (form, kind))
         previous = 199

@@ -148,6 +148,34 @@ int64 LDSkillCraft::MomentumCostP2(const FLDDemoCardDefinition& Card)
     return Out;
 }
 
+const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
+    ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed)
+{
+    const FLDDemoRecipeDefinition* Best=nullptr;
+    int32 BestCopies=0;
+    for (const FLDDemoRecipeDefinition& Recipe : Recipes)
+    {
+        if (!Recipe.bAnyDelivery && Recipe.Delivery!=Delivery) { continue; }
+        int32 Copies=0;
+        bool bHeld=true;
+        for (const FLDDemoRecipeCard& Card : Recipe.Cards)
+        {
+            int32 Held=0;
+            for (const FName& Id : Installed) { Held+=Id==Card.Card ? 1 : 0; }
+            bHeld&=Held>=Card.Copies;
+            Copies+=Card.Copies;
+        }
+        if (!bHeld) { continue; }
+        // Strictly more specific only: an equal row later in the table never takes over.
+        if (!Best || Copies>BestCopies || (Copies==BestCopies && Best->bAnyDelivery && !Recipe.bAnyDelivery))
+        {
+            Best=&Recipe;
+            BestCopies=Copies;
+        }
+    }
+    return Best;
+}
+
 bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
     int64 MaxMomentumP2, int64& OutCostP2)
 {

@@ -1012,6 +1012,32 @@ class DemoContentImport(unittest.TestCase):
             with self.subTest(code=code, ops=[effect["op"] for effect in effects]):
                 self.assert_refused(lambda data, effects=effects: library(data).update(effects=deepcopy(effects)), code)
 
+    def test_recipes_name_reachable_build_card_combinations(self):
+        def recipes(rows):
+            def change(data):
+                self.add_craft_rows(data)
+                data["recipes"] = rows
+                for row in rows:
+                    data["display"].append({"id": row["id"], "namespace": "DemoContent", "name_key": row["id"] + ".name",
+                                            "name_text": "测试名称 " + row["id"], "description_key": row["id"] + ".description",
+                                            "description_text": "TEST ONLY 合成说明", "icon_id": "icon_" + row["id"]})
+            return change
+
+        good = {"id": "recipe_test", "delivery": "Self", "cards": [{"card": "build_blaze", "copies": 2}]}
+        self.edit(recipes([good]))
+        imported = demo.compile_content(self.root).catalog.data["recipes"]
+        self.assertEqual([(row["id"], row["delivery"], row["cards"][0]["copies"]) for row in imported], [("recipe_test", "Self", 2)])
+        for rows, code in (
+            ([{**good, "id": "test_recipe"}], "DuplicateId"),
+            ([good, {**good, "id": "recipe_test_again"}], "DuplicateId"),
+            ([{**good, "cards": [{"card": "build_blaze", "copies": 1}]}], "NumericDomain"),
+            ([{**good, "cards": [{"card": "craft_q_self", "copies": 2}]}], "InvalidReference"),
+            ([{**good, "cards": [{"card": "build_blaze", "copies": 1}, {"card": "build_blaze", "copies": 1}]}], "InvalidReference"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code, rows=rows):
+                self.assert_refused(recipes(rows), code)
+
     def test_schema_keywords_revisions_and_quantity_storage_are_not_silent(self):
         original = (self.root / demo.SCHEMA_SOURCE).read_bytes()
         for mutation in (

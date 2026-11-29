@@ -696,4 +696,46 @@ bool FLDSkillCraftOfferCastableTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Recipes: the most specific matching row names the skill (most copies, then a named delivery, then the earlier row).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRecipeTest, "Lockdown.Rules.SkillCraft.Recipe",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftRecipeTest::RunTest(const FString& Parameters)
+{
+    const auto Recipe = [](const TCHAR* Id, bool bAny, ELDDemoTargetMode Delivery, TArray<FLDDemoRecipeCard> Cards)
+    {
+        FLDDemoRecipeDefinition Out;
+        Out.Id = Id;
+        Out.bAnyDelivery = bAny;
+        Out.Delivery = Delivery;
+        Out.Cards = MoveTemp(Cards);
+        return Out;
+    };
+    const FName Gravity(TEXT("build_gravity")), Fire(TEXT("build_ground_fire")), Wall(TEXT("build_wall"));
+    const TArray<FLDDemoRecipeDefinition> Rows{
+        Recipe(TEXT("recipe_black_hole"), true, ELDDemoTargetMode::Self, {{Gravity, 1}, {Fire, 1}}),
+        Recipe(TEXT("recipe_hole_too"), true, ELDDemoTargetMode::Self, {{Gravity, 1}, {Fire, 1}}),
+        Recipe(TEXT("recipe_firewall"), false, ELDDemoTargetMode::GroundPoint, {{Wall, 1}, {Fire, 1}}),
+        Recipe(TEXT("recipe_ground_hole"), false, ELDDemoTargetMode::GroundPoint, {{Gravity, 1}, {Fire, 1}}),
+        Recipe(TEXT("recipe_singularity"), true, ELDDemoTargetMode::Self, {{Gravity, 2}, {Fire, 1}}),
+    };
+    const auto Name = [&Rows](ELDDemoTargetMode Mode, TArray<FName> Installed)
+    {
+        const FLDDemoRecipeDefinition* Match = LDSkillCraft::MatchRecipe(Rows, Mode, Installed);
+        return Match ? Match->Id : FString();
+    };
+    TestEqual(TEXT("No row matches a lone card"), Name(ELDDemoTargetMode::Self, {Gravity}), FString());
+    TestEqual(TEXT("An any row matches every delivery; the earlier of two equal rows wins"),
+        Name(ELDDemoTargetMode::Self, {Fire, Gravity}), FString(TEXT("recipe_black_hole")));
+    TestEqual(TEXT("A named delivery beats an any row asking as many copies"),
+        Name(ELDDemoTargetMode::GroundPoint, {Gravity, Fire}), FString(TEXT("recipe_ground_hole")));
+    TestEqual(TEXT("A named row never matches another delivery"),
+        Name(ELDDemoTargetMode::Self, {Wall, Fire}), FString());
+    TestEqual(TEXT("The row asking more copies wins, whatever its delivery"),
+        Name(ELDDemoTargetMode::GroundPoint, {Gravity, Fire, Gravity}), FString(TEXT("recipe_singularity")));
+    TestEqual(TEXT("Extra cards do not stop a match"),
+        Name(ELDDemoTargetMode::GroundPoint, {Wall, Fire, Gravity, Wall}), FString(TEXT("recipe_firewall")));
+    return true;
+}
+
 #endif

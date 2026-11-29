@@ -894,6 +894,11 @@ def expected_projection(compilation):
         } for row in data["abilities"]],
         "Stats": [{"Id": row["id"], "NativeId": row["native_id"], "PerPoint": stats(row["per_point"])} for row in data["stats"]],
         "Cards": [card(row) for row in data["cards"]],
+        "Recipes": [{
+            "Id": row["id"], "bAnyDelivery": row["delivery"] == "any",
+            "Delivery": 0 if row["delivery"] == "any" else TARGETS.index(row["delivery"]),
+            "Cards": [{"Card": entry["card"], "Copies": entry["copies"]} for entry in row["cards"]],
+        } for row in data["recipes"]],
         "FinalMods": [{
             "Id": row["id"], "NativeId": row["native_id"], "Sprays": row.get("sprays", 0),
             **{dest: scalar(row[source]) if source in row else 0 for source, dest in (

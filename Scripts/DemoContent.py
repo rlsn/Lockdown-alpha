@@ -992,6 +992,48 @@ def _validate_cards(data):
                 require(quantity(effect["multiplier"]) > 1, "NumericDomain", identity, "an element duration only grows")
 
 
+# The crafted deliveries a build card fits (LDSkillCraft::Fits): an area or a centre pull needs a ground point or a self
+# area, a bag or a trap a ground point; every other payload rides any delivery.
+CRAFT_MODES = ("GroundPoint", "DirectionProjectile", "Unit", "Self")
+
+
+def build_card_deliveries(card):
+    modes = set(CRAFT_MODES)
+    for effect in card["effects"]:
+        op = effect["op"]
+        if op == "zone" or op in ZONE_PAYLOAD_OPS or (op == "pull" and effect.get("center", False)):
+            modes &= {"GroundPoint", "Self"}
+        elif op in ("bag", "contact_trap"):
+            modes &= {"GroundPoint"}
+    return modes
+
+
+def _validate_recipes(data):
+    """Recipes name signature build-card combinations (LDSkillCraft::MatchRecipe): each row names its delivery (or any)
+    and the build cards a skill must hold, each at least its copies. Row order breaks specificity ties."""
+    cards = {row["id"]: row for row in data["cards"]}
+    seen = set()
+    signatures = set()
+    for row in data["recipes"]:
+        identity = row["id"]
+        require(identity.startswith("recipe_") and identity not in seen, "DuplicateId", identity,
+                "a recipe id starts with recipe_ and appears once")
+        seen.add(identity)
+        names = [entry["card"] for entry in row["cards"]]
+        require(len(set(names)) == len(names), "InvalidReference", identity, "a recipe names each card once")
+        require(sum(entry["copies"] for entry in row["cards"]) >= 2, "NumericDomain", identity,
+                "a recipe names a combination of at least two copies")
+        modes = set(CRAFT_MODES) if row["delivery"] == "any" else {row["delivery"]}
+        for name in names:
+            require(name in cards and cards[name]["form"] == "build", "InvalidReference", identity,
+                    f"{name} is not a build card")
+            modes &= build_card_deliveries(cards[name])
+        require(bool(modes), "InvalidReference", identity, "no delivery fits every card of the recipe")
+        signature = (row["delivery"], frozenset((entry["card"], entry["copies"]) for entry in row["cards"]))
+        require(signature not in signatures, "DuplicateId", identity, "an earlier recipe has the same delivery and cards")
+        signatures.add(signature)
+
+
 def ability_vocab(ability):
     """Spec §6.3: a skill's vocabulary follows from its element, delivery, control, displacement and shield."""
     ops = {effect["op"] for effect in ability["effects"]}
@@ -1140,6 +1182,7 @@ def validate_definitions(data, ids):
             "ActiveOfferLevels", "progression.active_offer_levels",
             "active offer levels must be distinct, ascending and reachable by levelling up")
     _validate_cards(data)
+    _validate_recipes(data)
     for ability in data["abilities"]:
         ability["vocab"] = ability_vocab(ability)
         for branch in ability["branches"]:
@@ -1165,7 +1208,9 @@ def validate_definitions(data, ids):
     display = rows_by_id(data["display"], "display")
     branch_display = {f"{row['id']}_{step.lower()}": (row, step) for row in data["abilities"] if row["branches"]
                       for step in RANK_STEPS}
-    expected_display = all_ids | set(ids["statuses"]) | set(branch_display)
+    recipe_ids = {row["id"] for row in data["recipes"]}
+    require(not recipe_ids & all_ids, "DuplicateId", "recipes", "a recipe id appears in another category")
+    expected_display = all_ids | recipe_ids | set(ids["statuses"]) | set(branch_display)
     require(set(display) == expected_display, "DisplayReference", "display", "missing or extra display definition")
     abilities = rows_by_id(data["abilities"], "abilities")
     cards = rows_by_id(data["cards"], "cards")

@@ -1,6 +1,7 @@
 #include "Development/LDDemoContentJson.h"
 #include "Development/LDDemoContentMath.h"
 #include "Development/LDDemoCardText.h"
+#include "Combat/LDSkillCraft.h"
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDViewTypes.h"
 #include "Framework/LDShowdownSettings.h"
@@ -3107,6 +3108,95 @@ bool Cards(const FValue& Value, TArray<FLDDemoCardDefinition>& Out, FCheck& Chec
     return true;
 }
 
+// Recipes (LDSkillCraft::MatchRecipe), in author order: each names its delivery (or any) and the build cards a skill must
+// hold, each at least its copies; DemoContent._validate_recipes refuses the same rows.
+bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TArray<FLDDemoRecipeDefinition>& Out, FCheck& Check)
+{
+    const TArray<FValue>* Rows;
+    if (!Array(Value, Rows, Check, TEXT("content.recipes"), 0, 64))
+    {
+        return false;
+    }
+    static const ELDDemoTargetMode Modes[] = {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile,
+        ELDDemoTargetMode::Unit, ELDDemoTargetMode::Self};
+    static const TCHAR* ModeNames[] = {TEXT("GroundPoint"), TEXT("DirectionProjectile"), TEXT("Unit"), TEXT("Self")};
+    for (int32 I = 0; I < Rows->Num(); ++I)
+    {
+        const FString Path = FString::Printf(TEXT("content.recipes[%d]"), I);
+        FFields F(Check, (*Rows)[I], Path);
+        FLDDemoRecipeDefinition Row;
+        FString Delivery;
+        const TArray<FValue>* Entries;
+        if (!F.Identifier(TEXT("id"), Row.Id) || !F.Text(TEXT("delivery"), Delivery)
+            || !Array(F.Take(TEXT("cards")), Entries, Check, Path + TEXT(".cards"), 1, 6)
+            || !Check.Require(Row.Id.StartsWith(TEXT("recipe_"), ESearchCase::CaseSensitive)
+                && !Out.ContainsByPredicate([&Row](const FLDDemoRecipeDefinition& Other) { return Other.Id == Row.Id; }),
+                Path, TEXT("a recipe id starts with recipe_ and appears once")))
+        {
+            return false;
+        }
+        Row.bAnyDelivery = Delivery.Equals(TEXT("any"), ESearchCase::CaseSensitive);
+        int32 Named = INDEX_NONE;
+        for (int32 M = 0; M < UE_ARRAY_COUNT(ModeNames); ++M)
+        {
+            if (Delivery.Equals(ModeNames[M], ESearchCase::CaseSensitive)) { Named = M; }
+        }
+        if (!Check.Require(Row.bAnyDelivery || Named != INDEX_NONE, Path + TEXT(".delivery"), TEXT("unknown crafted delivery")))
+        {
+            return false;
+        }
+        if (!Row.bAnyDelivery) { Row.Delivery = Modes[Named]; }
+        // The deliveries that fit every card of the row.
+        TArray<ELDDemoTargetMode> Fitting;
+        for (const ELDDemoTargetMode Mode : Modes)
+        {
+            if (Row.bAnyDelivery || Mode == Row.Delivery) { Fitting.Add(Mode); }
+        }
+        int32 Copies = 0;
+        for (int32 E = 0; E < Entries->Num(); ++E)
+        {
+            FFields Entry(Check, (*Entries)[E], FString::Printf(TEXT("%s.cards[%d]"), *Path, E));
+            FString Card;
+            int32 Count = 0;
+            if (!Entry.Identifier(TEXT("card"), Card) || !Entry.SmallInt(TEXT("copies"), Count, 1, 6) || !Entry.Done())
+            {
+                return false;
+            }
+            const FLDDemoCardDefinition* Definition = Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Item) { return Item.Id == Card; });
+            const FName Name(*Card);
+            if (!Check.Require(Definition && Definition->Form == ELDCardForm::Build, Entry.Path, TEXT("a recipe names build cards"))
+                || !Check.Require(!Row.Cards.ContainsByPredicate([&Name](const FLDDemoRecipeCard& Other) { return Other.Card == Name; }),
+                    Entry.Path, TEXT("a recipe names each card once")))
+            {
+                return false;
+            }
+            Fitting.RemoveAll([Definition](ELDDemoTargetMode Mode) { return !LDSkillCraft::Fits(Mode, *Definition); });
+            Row.Cards.Add({Name, Count});
+            Copies += Count;
+        }
+        const bool bSame = Out.ContainsByPredicate([&Row](const FLDDemoRecipeDefinition& Other)
+        {
+            if (Other.bAnyDelivery != Row.bAnyDelivery || (!Row.bAnyDelivery && Other.Delivery != Row.Delivery)
+                || Other.Cards.Num() != Row.Cards.Num()) { return false; }
+            for (const FLDDemoRecipeCard& Card : Row.Cards)
+            {
+                if (!Other.Cards.ContainsByPredicate([&Card](const FLDDemoRecipeCard& Item)
+                    { return Item.Card == Card.Card && Item.Copies == Card.Copies; })) { return false; }
+            }
+            return true;
+        });
+        if (!Check.Require(Copies >= 2, Path, TEXT("a recipe names a combination of at least two copies"))
+            || !Check.Require(!Fitting.IsEmpty(), Path, TEXT("no delivery fits every card of the recipe"))
+            || !Check.Require(!bSame, Path, TEXT("an earlier recipe has the same delivery and cards"))
+            || !F.Done())
+        {
+            return false;
+        }
+        Out.Add(MoveTemp(Row));
+    }
+    return true;
+}
+
 bool ValidateDisplayText(const FString& Text,bool bAllowDigits,FCheck& Check,const FString& Path);
 
 bool MonsterSkill(const FValue& Value, FLDDemoMonsterSkill& Out, FCheck& Check, const FString& Path)
@@ -3401,6 +3491,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
         || !Definitions(F.Take(TEXT("abilities")), Out.Abilities, Check, TEXT("content.abilities"), 1, 36, Ability)
         || !Definitions(F.Take(TEXT("stats")), Out.Stats, Check, TEXT("content.stats"), 5, 5, StatDefinition)
         || !Cards(F.Take(TEXT("cards")), Out.Cards, Check)
+        || !Recipes(F.Take(TEXT("recipes")), Out.Cards, Out.Recipes, Check)
         || !Definitions(F.Take(TEXT("final_mods")), Out.FinalMods, Check, TEXT("content.final_mods"), 8, 8, FinalMod)
         || !Progression(F.Take(TEXT("progression")), Out.Progression, Check))
     {
@@ -3511,6 +3602,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
     }
     for (const auto& Row : Out.Stats) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Cards) { DisplayIds.Add(Row.Id); }
+    for (const auto& Row : Out.Recipes) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.FinalMods) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Monsters) { DisplayIds.Add(Row.Id); }
     for (const auto& Entry : NativeIds)

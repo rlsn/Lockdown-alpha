@@ -1252,6 +1252,33 @@ struct FLDDemoCardDefinition
     ELDDemoCardId GetNativeId() const { return static_cast<ELDDemoCardId>(NativeId); }
 };
 
+// One build card a recipe asks for, at least Copies times.
+USTRUCT()
+struct FLDDemoRecipeCard
+{
+    GENERATED_BODY()
+
+    FLDDemoRecipeCard() = default;
+    FLDDemoRecipeCard(FName InCard, int32 InCopies) : Card(InCard), Copies(InCopies) {}
+
+    UPROPERTY() FName Card;
+    UPROPERTY() int32 Copies = 1;
+};
+
+// A recipe names a crafted skill that holds a signature combination of build cards (LDSkillCraft::MatchRecipe); its name
+// and icon are the display row of its id.
+USTRUCT()
+struct FLDDemoRecipeDefinition
+{
+    GENERATED_BODY()
+
+    UPROPERTY() FString Id;
+    // Any crafted delivery, or only Delivery.
+    UPROPERTY() bool bAnyDelivery = true;
+    UPROPERTY() ELDDemoTargetMode Delivery = ELDDemoTargetMode::Self;
+    UPROPERTY() TArray<FLDDemoRecipeCard> Cards;
+};
+
 // One universal final mod: a public rule rewrite of the showdown win or its flagpole (content §4.7). Each card reads only
 // its own terms; the others stay zero.
 USTRUCT()
@@ -1446,6 +1473,8 @@ struct LOCKDOWN_API FLDDemoContentDefinitions
     UPROPERTY() TArray<FLDDemoStatDefinition> Stats;
     // Spec §7: the build cards, in native id order.
     UPROPERTY() TArray<FLDDemoCardDefinition> Cards;
+    // The crafted skill names, in author order (an earlier row wins a specificity tie).
+    UPROPERTY() TArray<FLDDemoRecipeDefinition> Recipes;
     UPROPERTY() TArray<FLDDemoFinalModDefinition> FinalMods;
     UPROPERTY() TArray<FLDDemoMonsterDefinition> Monsters;
     UPROPERTY() TArray<FLDDemoCampPlacement> Camps;
