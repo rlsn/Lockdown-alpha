@@ -52,7 +52,7 @@ NATIVE_ENUMS = {
 RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [214, 218], [237, 242], [247, 247], [252, 252], [255, 255], [266, 266], [296, 296]],
                   "final_mods": [[2, 2], [5, 5], [11, 11], [15, 15], [21, 24]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
-                  "effect_ops": [[3, 6], [8, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [92, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 155], [159, 163], [165, 171], [174, 175], [177, 183], [185, 195], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269]]}
+                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [92, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 155], [159, 163], [165, 171], [174, 175], [177, 183], [185, 195], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
 CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
 # Every operation the importer accepts: the crafted deliveries' own operations, the build cards' payloads in their active
@@ -60,7 +60,9 @@ CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
 EFFECT_OPS = frozenset(("damage", "shield", "dispel_slow", "slow", "self_area", "stun", "empower_basic", "knockback", "zone",
                        "zone_slow", "zone_damage", "breach", "burn", "zone_burn", "ground_impact", "contact_trap", "wet",
                        "electrify", "zone_wet", "chill", "rot", "bag", "pull", "momentum_gain", "momentum_steal", "dash_back",
-                       "shield_burst_break", "heal"))
+                       "shield_burst_break", "heal",
+                       # The innate D dash's move (the importer projects character.dash onto it; no row authors it).
+                       "dash"))
 # Card operations (issue #287 spec §7); burn, breach and empower_basic also have an active form.
 CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_element", "idle_ready_amp", "cooldown_cost",
                            "knockback_impact", "skill_lifesteal", "hit_haste_other", "setup_mark", "reaction_haste",

@@ -414,14 +414,15 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     }
     // Inclusive retired identity ranges per section; they must stay exactly these and are never reused (#198 retires the
     // passives 104-113/120-125, cower 119, the attribute cards 15-26, statuses 28-29, effect op 36 and every operation without a consumer;
-    // #287 P2 retires the workshop components 1-63 below the build cards; the source-bound final mods 2-24 are retired).
+    // #287 P2 retires the workshop components 1-63 below the build cards; the source-bound final mods 2-24 are retired;
+    // modular skill crafting retires the fixed actives 92-136 and the operations only they used).
     struct FRetiredRange { int64 First; int64 Last; };
-    static const FRetiredRange RetiredAbilities[] = {{0, 91}, {101, 101}, {104, 113}, {116, 116}, {118, 125}, {130, 130}};
+    static const FRetiredRange RetiredAbilities[] = {{0, 136}};
     static const FRetiredRange RetiredStats[] = {{0, 26}};
     static const FRetiredRange RetiredStatuses[] = {{7, 8}, {11, 11}, {15, 19}, {21, 24}, {28, 29}, {33, 33}};
     static const FRetiredRange RetiredCards[] = {{0, 199}, {214, 218}, {237, 242}, {247, 247}, {252, 252}, {255, 255}, {266, 266}, {296, 296}};
     static const FRetiredRange RetiredFinalMods[] = {{2, 2}, {5, 5}, {11, 11}, {15, 15}, {21, 24}};
-    static const FRetiredRange RetiredEffectOps[] = {{5, 6}, {9, 11}, {15, 17}, {19, 19}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 68}, {72, 76}, {83, 89}, {96, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 151}, {154, 154}, {159, 159}, {161, 161}, {165, 169}, {195, 195}, {235, 235}, {252, 252}, {254, 254}, {269, 269}};
+    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {92, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 155}, {159, 163}, {165, 171}, {174, 175}, {177, 183}, {185, 195}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
         {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("final_mods"), RetiredFinalMods}, {TEXT("statuses"), RetiredStatuses},
@@ -606,9 +607,7 @@ bool CoreParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     if (!F.Fraction(TEXT("MOMENTUM.CombatPerSec"), TEXT("momentum/s"), M.CombatPerSec, true)
         || !F.Fraction(TEXT("MOMENTUM.IdleReturnPerSec"), TEXT("momentum/s"), M.IdleReturnPerSec, true)
         || !F.Fraction(TEXT("AI.ObjectiveReachCm"), TEXT("cm"), P.AI.ObjectiveReachCm, true)
-        || !RatioArray(F, TEXT("COMBO.StepRatios"), 3, 1, P.Combo.StepRatiosBp, Check)
-        || !RatioArray(F, TEXT("SKILL.RankBaseScale"), 3, 10000, P.SkillRanks.RankBaseScaleBp, Check)
-        || !RatioArray(F, TEXT("SKILL.RankRatioScale"), 3, 10000, P.SkillRanks.RankRatioScaleBp, Check))
+        || !RatioArray(F, TEXT("COMBO.StepRatios"), 3, 1, P.Combo.StepRatiosBp, Check))
     {
         return false;
     }
@@ -623,18 +622,14 @@ bool CoreParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         int64 Level = 0;
         if (!Integer(Row, Level, Check, F.Path + TEXT(".SKILL.PointLevels"), 2, LDDemoProgression::MaxLevel)
             || !Check.Require(P.SkillRanks.PointLevels.IsEmpty() || Level > P.SkillRanks.PointLevels.Last(), F.Path,
-                TEXT("skill point levels must be strictly ascending")))
+                TEXT("build card offer levels must be strictly ascending")))
         {
             return false;
         }
         P.SkillRanks.PointLevels.Add(Level);
     }
-    const auto& Base = P.SkillRanks.RankBaseScaleBp;
-    const auto& Ratio = P.SkillRanks.RankRatioScaleBp;
     return EmpowerParameters(F, P, Check)
-        && Check.Require(M.StartP2 <= M.MaxP2, F.Path, TEXT("the momentum start must fit the bar"))
-        && Check.Require(Base[0] == 10000 && Ratio[0] == 10000 && Base[0] <= Base[1] && Base[1] <= Base[2]
-            && Ratio[0] <= Ratio[1] && Ratio[1] <= Ratio[2], F.Path, TEXT("rank 1 is the authored set and ranks never weaken it"));
+        && Check.Require(M.StartP2 <= M.MaxP2, F.Path, TEXT("the momentum start must fit the bar"));
 }
 
 // Issue #287 spec §3.10 and §8 element, reaction and ground-state terms (COMBAT.* beyond #198, GROUND.*).
@@ -1081,8 +1076,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("COMBAT.BreachMaxStacks"), &P.BreachMaxStacks, 1}, {TEXT("COMBAT.BurnMaxStacks"), &P.BurnMaxStacks, 1},
         {TEXT("GROWTH.OpeningPoints"), &P.OpeningPoints, 1}, {TEXT("GROWTH.PointsPerLevel"), &P.PointsPerLevel, 1},
         {TEXT("GROWTH.MaxLevelPointsXP"), &P.MaxLevelPointsXP, 1}, {TEXT("GROWTH.MaxLevelPoints"), &P.MaxLevelPoints, 1},
-        {TEXT("GROWTH.KeystoneThresholdPoints"), &P.KeystoneThresholdPoints, 1}, {TEXT("GROWTH.ActiveSkipPoints"), &P.ActiveSkipPoints, 1},
-        {TEXT("GROWTH.BlueprintSellPoints"), &P.BlueprintSellPoints, 1},
+        {TEXT("GROWTH.KeystoneThresholdPoints"), &P.KeystoneThresholdPoints, 1},
         {TEXT("COMBAT.OverloadBreachStacks"), &P.OverloadBreachStacks, 1},
         {TEXT("AI.CardVocabScore"), &P.AI.CardVocabScore, 1}, {TEXT("AI.BreakoutCardScore"), &P.AI.BreakoutCardScore, 1},
         {TEXT("AI.LeaderHuntMaxLevelGap"), &P.AI.LeaderHuntMaxLevelGap, 0},
@@ -1103,7 +1097,6 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("CHAIN.MaxEffectsPerStep"), &P.ChainMaxEffectsPerStep}, {TEXT("CHAIN.MinKeySteps"), &P.ChainMinKeySteps},
         {TEXT("CARDS.SkipPoints"), &P.Cards.SkipPoints}, {TEXT("CARDS.OfferEveryLevels"), &P.Cards.OfferEveryLevels},
         {TEXT("SHOP.CardSlots"), &P.Shop.CardSlots}, {TEXT("SHOP.VocabCardSlots"), &P.Shop.VocabCardSlots},
-        {TEXT("SHOP.SkillSlots"), &P.Shop.SkillSlots},
         {TEXT("SHOP.SkillPointMaxPerMatch"), &P.Shop.SkillPointMaxPerMatch}, {TEXT("SHOP.MedalMaxPerMatch"), &P.Shop.MedalMaxPerMatch}})
     {
         const bool bMayBeZero = FCString::Strcmp(Field.Key, TEXT("CARDS.FreeRerolls")) == 0
@@ -1130,14 +1123,14 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         || !F.Fixed(TEXT("CARDS.IdleCarrySec"), TEXT("ms"), TEXT("ms"), P.Cards.IdleCarryMs, 1, 600000)) { return false; }
     // Spec §3.13 shop prices in stat points (the first refresh of a rest may be free).
     for (const auto& Field : {
-        TPair<const TCHAR*, int32*>(TEXT("SHOP.CardPrice"), &P.Shop.CardPrice), {TEXT("SHOP.SkillPrice"), &P.Shop.SkillPrice},
+        TPair<const TCHAR*, int32*>(TEXT("SHOP.CardPrice"), &P.Shop.CardPrice),
         {TEXT("SHOP.RefreshPrice"), &P.Shop.RefreshPrice}, {TEXT("SHOP.RefreshStep"), &P.Shop.RefreshStep},
         {TEXT("SHOP.SkillPointPrice"), &P.Shop.SkillPointPrice}, {TEXT("SHOP.MedalPrice"), &P.Shop.MedalPrice}})
     {
         const bool bMayBeZero = FCString::Strcmp(Field.Key, TEXT("SHOP.RefreshPrice")) == 0;
         if (!F.SmallInt(Field.Key, *Field.Value, bMayBeZero ? 0 : 1, 10000)) { return false; }
     }
-    if (!Check.Require(P.Shop.VocabCardSlots <= P.Shop.CardSlots && P.Shop.CardSlots + P.Shop.SkillSlots <= 8, TEXT("SHOP.CardSlots"),
+    if (!Check.Require(P.Shop.VocabCardSlots <= P.Shop.CardSlots && P.Shop.CardSlots <= 8, TEXT("SHOP.CardSlots"),
             TEXT("the weighted card slots are some of the card slots and the shelf holds at most eight")))
     {
         return false;
@@ -1585,11 +1578,6 @@ static_assert(UE_ARRAY_COUNT(FormOps) == int32(ELDCardForm::Count));
 // The build card operations that take their card form; every other build operation is a payload in its active form.
 constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost)
     | OpBit(ELDDemoEffectOp::CraftCost) | OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal);
-// Workshop mod operations a skill branch may also give an active (DemoContent.BRANCH_MOD_OPS).
-constexpr FOpMask BranchModOps = OpBit(ELDDemoEffectOp::Pull) | OpBit(ELDDemoEffectOp::ProjectileReturn)
-    | OpBit(ELDDemoEffectOp::ProjectilePierce) | OpBit(ELDDemoEffectOp::EchoImpact) | OpBit(ELDDemoEffectOp::ZoneTether)
-    | OpBit(ELDDemoEffectOp::FinalKnockback) | OpBit(ELDDemoEffectOp::EmpowerReach);
-
 bool ElementField(const FString& Name, ELDDemoElement& Out)
 {
     for (const auto& Pair : {TPair<const TCHAR*, ELDDemoElement>(TEXT("fire"), ELDDemoElement::Fire),
@@ -1676,7 +1664,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         }
         break;
     }
-    case ELDDemoEffectOp::DispelRoot:
     case ELDDemoEffectOp::DispelSlow:
         break;
     case ELDDemoEffectOp::Heal:
@@ -1700,25 +1687,9 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             return false;
         }
         break;
-    case ELDDemoEffectOp::Dash:
-        if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
-            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !OptionalFixed(F, TEXT("ghost"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1))
-        {
-            return false;
-        }
-        break;
     case ELDDemoEffectOp::Slow:
         // A slow always leaves some move speed; the projection clamps the rest to STAT.MoveSpeed.Min.
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1))
-        {
-            return false;
-        }
-        break;
-    case ELDDemoEffectOp::TimedStatBonus:
-        if (!Stats(F.Take(TEXT("stats")), Out.Stats, Check, Path + TEXT(".stats"))
-            || !Check.Require((StatMask(Out.Stats) & ~TemporaryStats) == 0, Path, TEXT("timed bonuses cannot change resource maxima"))
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1))
         {
             return false;
@@ -1731,17 +1702,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             return false;
         }
         break;
-    case ELDDemoEffectOp::Taunt:
-        if (!F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
-            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1))
-        {
-            return false;
-        }
-        break;
-    case ELDDemoEffectOp::Root:
-    case ELDDemoEffectOp::Disarm:
     case ELDDemoEffectOp::Stun:
-    case ELDDemoEffectOp::Silence:
         if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1))
         {
             return false;
@@ -1859,18 +1820,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             return false;
         }
         break;
-    case ELDDemoEffectOp::ChannelCone:
-        if (!F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
-            || !IntInto(F, TEXT("count"), Out.Count, 1, 20)
-            || (F.Has(TEXT("slow_waves")) && !IntInto(F, TEXT("slow_waves"), Out.BasicCount, 2, 20))
-            || !OptionalFixed(F, TEXT("slow"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 9999)
-            || !OptionalFixed(F, TEXT("slow_duration"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)
-            || !OptionalFixed(F, TEXT("final_root"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
-            || !Check.Require((Out.SecondaryRatioBp > 0) == (Out.SecondaryDurationMs > 0)
-                && (Out.Count == 1 || Out.IntervalMs <= MAX_int64 / (Out.Count - 1)), Path, TEXT("invalid channel timing or final slow")))
-        { return false; }
-        Out.DurationMs = Out.IntervalMs * (Out.Count - 1);
-        break;
     case ELDDemoEffectOp::GroundImpact:
     case ELDDemoEffectOp::ContactTrap:
     {
@@ -1894,40 +1843,9 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
                             TEXT("a trap wire needs its distance and damage")))) { return false; }
         break;
     }
-    case ELDDemoEffectOp::DashContact:
-    {
-        // First: only the first body the dash touches takes the native hit; Every: each touched body once (#198 S13).
-        FString Targets;
-        if (!F.Text(TEXT("targets"), Targets)
-            || !Check.Require(Targets.Equals(TEXT("First"), ESearchCase::CaseSensitive)
-                || Targets.Equals(TEXT("Every"), ESearchCase::CaseSensitive), Path, TEXT("unknown dash contact targets"))) { return false; }
-        Out.bEveryContact = Targets.Equals(TEXT("Every"), ESearchCase::CaseSensitive);
-        Out.Count = Out.bEveryContact ? 0 : 1;
-        break;
-    }
-    // #198 session A: elements, reactions and their actives (docs/systems/COMBAT_AND_GROWTH.md, "水火电").
     case ELDDemoEffectOp::Wet:
     case ELDDemoEffectOp::Electrify:
     case ELDDemoEffectOp::ZoneWet:
-        break;
-    case ELDDemoEffectOp::ChainBounce:
-        if (!IntInto(F, TEXT("count"), Out.Count, 1, 5)
-            || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
-            || !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
-            || !Check.Require(Out.RadiusCm.Numerator > 0, Path, TEXT("a chain needs a positive search radius"))) { return false; }
-        break;
-    case ELDDemoEffectOp::Brace:
-        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || !F.Fixed(TEXT("limit"), TEXT("points"), TEXT("p2"), Out.LimitP2, 1)
-            || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
-            || !F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2, 1)
-            || !F.Fixed(TEXT("record_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1)
-            || !Check.Require(Out.RadiusCm.Numerator > 0, Path, TEXT("a brace answer needs a positive radius"))) { return false; }
-        break;
-    case ELDDemoEffectOp::ZoneHaste:
-        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)) { return false; }
         break;
     case ELDDemoEffectOp::Rot:
         // An own cut and duration (S21 A1, N3 B1); absent = the approved COMBAT.Rot* terms.
@@ -1937,35 +1855,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::Chill:
     case ELDDemoEffectOp::GroundRelocate:
     case ELDDemoEffectOp::DoubleStall:
-        break;
-    case ELDDemoEffectOp::GroundState:
-    {
-        FString Kind;
-        static const TCHAR* Kinds[] = {TEXT("puddle"), TEXT("ice"), TEXT("fire"), TEXT("miasma"), TEXT("field")};
-        if (!F.Text(TEXT("kind"), Kind)) { return false; }
-        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Kinds); ++Index)
-        {
-            if (Kind.Equals(Kinds[Index], ESearchCase::CaseSensitive)) { Out.GroundKind = uint8(Index + 1); }
-        }
-        if (!Check.Require(Out.GroundKind != 0, Path + TEXT(".kind"), TEXT("unknown ground state"))
-            || !OptionalFixed(F, TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !OptionalFixed(F, TEXT("radius_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
-            || !OptionalFixed(F, TEXT("vulnerable"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1)
-            || !OptionalFixed(F, TEXT("attack_slow"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 9999)) { return false; }
-        break;
-    }
-    case ELDDemoEffectOp::Fan:
-        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
-            || !F.Fraction(TEXT("length"), TEXT("cm"), Out.RadiusCm, true)
-            || !F.Fraction(TEXT("width"), TEXT("cm"), Out.ExtraDistanceCm, true)
-            || !F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
-            || (F.Has(TEXT("sweep")) && !F.Fraction(TEXT("sweep"), TEXT("degrees"), Out.AngleDegrees, true))
-            || !OptionalFixed(F, TEXT("stun_duration"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
-            || !OptionalFixed(F, TEXT("momentum"), TEXT("momentum"), TEXT("p2"), Out.BaseP2, 1)
-            || !OptionalFlag(F, TEXT("carry_element"), Out.bCarryElement)
-            || !Check.Require(Out.IntervalMs <= Out.DurationMs && Out.RadiusCm.Numerator > 0 && Out.ExtraDistanceCm.Numerator > 0,
-                Path, TEXT("a fan blows inside its life over a positive rectangle"))) { return false; }
         break;
     case ELDDemoEffectOp::Bag:
         // N4: life (BaseP2 + LimitP2 per level, times RatioBp when set), body radius (DistanceCm), blast radius (RadiusCm),
@@ -1989,10 +1878,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::GroundGrowth:
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
             || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)) { return false; }
-        break;
-    case ELDDemoEffectOp::AttackSlow:
-        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
         break;
     case ELDDemoEffectOp::BasicElement:
     {
@@ -2021,34 +1906,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!DamageTerms(F, Out, Check, Path)
             || !F.Fixed(TEXT("stun_duration"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)) { return false; }
         break;
-    case ELDDemoEffectOp::ProjectileReturn:
-    {
-        // A return keeps at most the outbound damage unless a skill branch names more and an element.
-        bool bElectric = false, bWet = false;
-        if (!F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, bCard ? 10000 : MAX_int64)
-            || !OptionalFlag(F, TEXT("electrify"), bElectric) || !OptionalFlag(F, TEXT("wet"), bWet)
-            || !Check.Require(!(bElectric && bWet) && (!bCard || !(bElectric || bWet)), Path, TEXT("invalid return element")))
-        { return false; }
-        Out.Element = bElectric ? ELDDemoElement::Electric : bWet ? ELDDemoElement::Water : ELDDemoElement::None;
-        break;
-    }
-    case ELDDemoEffectOp::ProjectilePierce:
-        if (!IntInto(F, TEXT("count"), Out.Count, 1, 5)
-            || !F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)) { return false; }
-        break;
-    case ELDDemoEffectOp::EchoImpact:
-        if (!F.Fixed(TEXT("delay"), TEXT("ms"), TEXT("ms"), Out.DelayMs, 1)
-            || !F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
-            || !F.Fixed(TEXT("cooldown_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1)) { return false; }
-        {
-            // Branch terms: the echo's center multiplier and its shock.
-            bool bElectric = false;
-            if (!OptionalFixed(F, TEXT("center_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
-                || !OptionalFlag(F, TEXT("electrify"), bElectric)) { return false; }
-            Out.Element = bElectric ? ELDDemoElement::Electric : ELDDemoElement::None;
-        }
-        break;
-    // Connectors C13-C16.
     case ELDDemoEffectOp::HitHasteOther:
     case ELDDemoEffectOp::ReactionHaste:
         if (!F.Fixed(TEXT("cooldown"), TEXT("ms"), TEXT("ms"), Out.AmountMs, 1)) { return false; }
@@ -2056,20 +1913,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::SetupMark:
         if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
             || !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)) { return false; }
-        break;
-    case ELDDemoEffectOp::ZoneTether:
-        if (!F.Fixed(TEXT("radius_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
-        break;
-    case ELDDemoEffectOp::FinalKnockback:
-        if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
-            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !F.Fixed(TEXT("cost_ratio"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1, 10000)
-            || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a finisher needs a positive distance"))) { return false; }
-        break;
-    case ELDDemoEffectOp::EmpowerReach:
-        if (!F.Fraction(TEXT("range"), TEXT("cm"), Out.DistanceCm, true)
-            || !F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
-            || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a reach bonus needs a positive range"))) { return false; }
         break;
     case ELDDemoEffectOp::Pull:
         if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
@@ -2083,23 +1926,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !OptionalFlag(F, TEXT("center"), Out.bCenterOnly)) { return false; }
         break;
     // Connectors C17-C21.
-    case ELDDemoEffectOp::Vulnerable:
-    {
-        FString Scope;
-        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
-            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !F.Text(TEXT("scope"), Scope) || !OptionalFlag(F, TEXT("own"), Out.bOwnOnly)) { return false; }
-        if (Scope.Equals(TEXT("all"), ESearchCase::CaseSensitive)) { Out.Scope = ELDDemoDamageScope::All; }
-        else if (Scope.Equals(TEXT("skill"), ESearchCase::CaseSensitive)) { Out.Scope = ELDDemoDamageScope::Skill; }
-        else if (Scope.Equals(TEXT("basic"), ESearchCase::CaseSensitive)) { Out.Scope = ELDDemoDamageScope::Basic; }
-        else { return Check.Require(false, Path, TEXT("unknown vulnerability scope")); }
-        break;
-    }
-    case ELDDemoEffectOp::NextBasicAmp:
-        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
-            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !OptionalFlag(F, TEXT("on_catch"), Out.bOnCatch)) { return false; }
-        break;
     case ELDDemoEffectOp::MomentumGain:
         if (!F.Fixed(TEXT("momentum"), TEXT("momentum"), TEXT("p2"), Out.BaseP2, 1)
             || !OptionalFlag(F, TEXT("center"), Out.bCenterOnly)) { return false; }
@@ -2110,93 +1936,10 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !OptionalFixed(F, TEXT("delay"), TEXT("ms"), TEXT("ms"), Out.DelayMs, 1)
             || !OptionalFixed(F, TEXT("free_cast"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)) { return false; }
         break;
-    case ELDDemoEffectOp::FollowUp:
-    {
-        bool bElectric = false, bWet = false;
-        if (!F.Fixed(TEXT("delay"), TEXT("ms"), TEXT("ms"), Out.DelayMs, 1)
-            || !IntInto(F, TEXT("count"), Out.Count, 1, 10)
-            || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
-            || !OptionalFixed(F, TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
-            || !OptionalFixed(F, TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
-            || !OptionalFixed(F, TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp)
-            || !OptionalDamageType(F, Out.DamageType, Check, Path)
-            || !OptionalFlag(F, TEXT("electrify"), bElectric) || !OptionalFlag(F, TEXT("wet"), bWet)
-            || !OptionalFixed(F, TEXT("attack_slow"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || !OptionalFixed(F, TEXT("attack_slow_duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !OptionalFixed(F, TEXT("rot_duration"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
-            || !OptionalFixed(F, TEXT("momentum"), TEXT("momentum"), TEXT("p2"), Out.LimitP2, 1)
-            || !Check.Require((Out.RatioBp > 0) == (Out.DurationMs > 0) && !(bElectric && bWet), Path,
-                TEXT("a follow-up attack slow needs its duration; one element at most"))
-            || !Check.Require(Out.BaseP2 > 0 || Out.ADRatioBp > 0 || Out.APRatioBp > 0 || bElectric || bWet || Out.RatioBp > 0
-                || Out.ExtraDurationMs > 0 || Out.LimitP2 > 0, Path, TEXT("ineffective follow-up"))
-            || !Check.Require(!(Out.ExtraDurationMs > 0 && (bElectric || bWet)), Path, TEXT("a follow-up carries one element at most")))
-        { return false; }
-        Out.Element = bElectric ? ELDDemoElement::Electric : bWet ? ELDDemoElement::Water
-            : Out.ExtraDurationMs > 0 ? ELDDemoElement::Rot : ELDDemoElement::None;
-        break;
-    }
-    case ELDDemoEffectOp::Recast:
-    {
-        FString Control;
-        if (!F.Fixed(TEXT("window"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1)
-            || !F.Text(TEXT("control"), Control)
-            || !F.Fixed(TEXT("control_duration"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs)
-            || !OptionalFixed(F, TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
-            || !OptionalFixed(F, TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
-            || !OptionalFixed(F, TEXT("same_target_stun"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
-            || !OptionalFlag(F, TEXT("free_direction"), Out.bFreeDirection)) { return false; }
-        if (Control.Equals(TEXT("same"), ESearchCase::CaseSensitive)) { Out.RecastControl = ELDDemoRecastControl::Same; }
-        else if (Control.Equals(TEXT("root"), ESearchCase::CaseSensitive)) { Out.RecastControl = ELDDemoRecastControl::Root; }
-        else if (Control.Equals(TEXT("disarm"), ESearchCase::CaseSensitive)) { Out.RecastControl = ELDDemoRecastControl::Disarm; }
-        else { return Check.Require(false, Path, TEXT("unknown recast control")); }
-        if (!Check.Require((Out.RecastControl == ELDDemoRecastControl::Same) == (Out.SecondaryDurationMs == 0), Path,
-            TEXT("a replaced control names its duration"))) { return false; }
-        break;
-    }
     case ELDDemoEffectOp::DashBack:
         if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
             || !OptionalFlag(F, TEXT("as_dash"), Out.bAsDash)) { return false; }
-        break;
-    case ELDDemoEffectOp::SelfBuff:
-        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !OptionalFixed(F, TEXT("cut"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || (F.Has(TEXT("stats")) && (!Stats(F.Take(TEXT("stats")), Out.Stats, Check, Path + TEXT(".stats"))
-                || !Check.Require((StatMask(Out.Stats) & ~TemporaryStats) == 0, Path, TEXT("timed bonuses cannot change resource maxima"))))
-            || !Check.Require(Out.RatioBp > 0 || !Out.Stats.IsEmpty(), Path, TEXT("ineffective self buff"))) { return false; }
-        break;
-    case ELDDemoEffectOp::BurnBurst:
-        if (!IntInto(F, TEXT("stacks"), Out.Count, 1, 10)
-            || !F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
-            || !F.Fixed(TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp)) { return false; }
-        Out.DamageType = ELDDemoDamageType::Magical;
-        break;
-    case ELDDemoEffectOp::Pulse:
-        if (!IntInto(F, TEXT("count"), Out.Count, 1, 10)
-            || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
-            || !F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("momentum"), TEXT("momentum"), TEXT("p2"), Out.LimitP2, 1)
-            || !OptionalFixed(F, TEXT("shield_base"), TEXT("points"), TEXT("p2"), Out.BaseP2, 1)
-            || !OptionalFixed(F, TEXT("shield_max_hp_ratio"), TEXT("ratio"), TEXT("bp"), Out.MaxHPRatioBp, 1, 10000)) { return false; }
-        break;
-    case ELDDemoEffectOp::ZoneGuard:
-    case ELDDemoEffectOp::ShieldReflect:
-    case ELDDemoEffectOp::ShieldEndHeal:
-    case ELDDemoEffectOp::ShieldHitBonus:
-    case ELDDemoEffectOp::BraceHeal:
-    case ELDDemoEffectOp::BraceStack:
-        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
-        break;
-    case ELDDemoEffectOp::ZoneMomentum:
-        if (!F.Fixed(TEXT("momentum"), TEXT("momentum"), TEXT("p2"), Out.BaseP2, 1)) { return false; }
-        break;
-    case ELDDemoEffectOp::Overcharge:
-    case ELDDemoEffectOp::BraceStun:
-    case ELDDemoEffectOp::BraceShield:
-        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
-        break;
-    case ELDDemoEffectOp::FollowBasic:
         break;
     case ELDDemoEffectOp::ShieldBurstBreak:
         // Y06 scales with its holder's max HP instead of AP.
@@ -2206,27 +1949,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)) { return false; }
         Out.DamageType = ELDDemoDamageType::Magical;
         break;
-    case ELDDemoEffectOp::BasicRider:
-    {
-        bool bElectric = false;
-        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !OptionalFlag(F, TEXT("electrify"), bElectric)
-            || (F.Has(TEXT("breach")) && !IntInto(F, TEXT("breach"), Out.Count, 1, 5))
-            || !Check.Require(bElectric || Out.Count > 0, Path, TEXT("ineffective basic rider"))) { return false; }
-        Out.Element = bElectric ? ELDDemoElement::Electric : ELDDemoElement::None;
-        break;
-    }
-    case ELDDemoEffectOp::DelayedBurst:
-        if (!F.Fixed(TEXT("delay"), TEXT("ms"), TEXT("ms"), Out.DelayMs, 1)
-            || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
-            || !F.Fixed(TEXT("reaction_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)) { return false; }
-        break;
-    case ELDDemoEffectOp::BraceShove:
-        if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
-            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
-        break;
-
-    // Spec §7 card operations (field use: FLDDemoEffectDefinition; the compiler refuses the same shapes).
     case ELDDemoEffectOp::Thorns:
     case ELDDemoEffectOp::BasicApRider:
     case ELDDemoEffectOp::SkillAdRider:
@@ -2435,97 +2157,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
         Out.DamageType = ELDDemoDamageType::Magical;
         break;
-    case ELDDemoEffectOp::GrabLine:
-        if (!F.Fixed(TEXT("extra_duration"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
-            || !OptionalFixed(F, TEXT("miss_slow"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || !OptionalFixed(F, TEXT("miss_slow_duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !Check.Require((Out.RatioBp > 0) == (Out.DurationMs > 0), Path, TEXT("grab_line miss_slow requires miss_slow_duration")))
-        { return false; }
-        break;
-    case ELDDemoEffectOp::BackstabLunge:
-        if (!F.Fraction(TEXT("angle"), TEXT("degrees"), Out.AngleDegrees, true)
-            || !F.Fixed(TEXT("stun_duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !OptionalFixed(F, TEXT("execute_threshold"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 9999)
-            || !OptionalFixed(F, TEXT("execute_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("stun_refund"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1, 9999)
-            || !OptionalFixed(F, TEXT("disarm_duration"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
-            || !Check.Require((Out.SecondaryRatioBp > 0) == (Out.RatioBp > 0), Path, TEXT("backstab execute requires threshold and ratio")))
-        { return false; }
-        if (F.Has(TEXT("crit_shock_radius")) && !F.Fraction(TEXT("crit_shock_radius"), TEXT("cm"), Out.RadiusCm, true)) { return false; }
-        break;
-    case ELDDemoEffectOp::ParryStance:
-        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !F.Fixed(TEXT("cut"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
-            || !F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
-            || !F.Fixed(TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
-            || !F.Fixed(TEXT("resist_ratio"), TEXT("ratio"), TEXT("bp"), Out.ResistRatioBp)
-            || !F.Fixed(TEXT("disarm_duration"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)
-            || !IntInto(F, TEXT("combo_charges"), Out.Count, 1, 5)
-            || !Stats(F.Take(TEXT("stats")), Out.Stats, Check, Path + TEXT(".stats"))
-            || !Check.Require((StatMask(Out.Stats) & ~TemporaryStats) == 0, Path, TEXT("parry stats must be temporary"))
-            || !F.Fixed(TEXT("buff_duration"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
-            || !F.Fixed(TEXT("miss_refund"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1, 9999)
-            || !OptionalFixed(F, TEXT("step_momentum"), TEXT("momentum"), TEXT("p2"), Out.LimitP2, 1)
-            || !OptionalFixed(F, TEXT("reflect_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("shield_max_hp_ratio"), TEXT("ratio"), TEXT("bp"), Out.MaxHPRatioBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("melee_stun"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
-            || !OptionalFixed(F, TEXT("heal_missing_ratio"), TEXT("ratio"), TEXT("bp"), Out.HealMissingBp, 1, 10000))
-        { return false; }
-        Out.DamageType = ELDDemoDamageType::Physical;
-        break;
-    case ELDDemoEffectOp::WarcryRing:
-        if (!F.Fixed(TEXT("shield_per_hit_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("hp_radius_step"), TEXT("hp"), TEXT("p2"), Out.LimitP2, 1)
-            || !OptionalFixed(F, TEXT("pulse_shield_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("wall_vulnerable"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("wall_vulnerable_duration"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
-            || !OptionalFixed(F, TEXT("detonate_shield_ratio"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1)
-            || !Check.Require((Out.MultiplierBp > 0) == (Out.ExtraDurationMs > 0), Path, TEXT("warcry wall_vulnerable requires duration")))
-        { return false; }
-        if (F.Has(TEXT("pulse_breach")) && !IntInto(F, TEXT("pulse_breach"), Out.Count, 1, 5)) { return false; }
-        break;
-    case ELDDemoEffectOp::SlipperPickup:
-        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
-            || !F.Fixed(TEXT("refund_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || !Stats(F.Take(TEXT("stats")), Out.Stats, Check, Path + TEXT(".stats"))
-            || !Check.Require((StatMask(Out.Stats) & ~TemporaryStats) == 0, Path, TEXT("slipper stats must be temporary"))
-            || !F.Fixed(TEXT("buff_duration"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1))
-        { return false; }
-        break;
-    case ELDDemoEffectOp::FrenzyWaves:
-        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !Stats(F.Take(TEXT("stats")), Out.Stats, Check, Path + TEXT(".stats"))
-            || !Check.Require((StatMask(Out.Stats) & ~TemporaryStats) == 0, Path, TEXT("frenzy stats must be temporary"))
-            || !F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
-            || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
-            || !F.Fraction(TEXT("speed"), TEXT("cm/s"), Out.ExtraDistanceCm, true)
-            || !F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
-            || !F.Fixed(TEXT("adaptive_ratio"), TEXT("ratio"), TEXT("bp"), Out.AdaptiveRatioBp)
-            || !OptionalFixed(F, TEXT("lifesteal"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("third_multiplier"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 10001)
-            || !OptionalFixed(F, TEXT("extend_on_kill"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
-            || !OptionalFixed(F, TEXT("kill_momentum"), TEXT("momentum"), TEXT("p2"), Out.LimitP2, 1)
-            || !Check.Require(Out.BaseP2 > 0 || Out.AdaptiveRatioBp > 0, Path, TEXT("frenzy waves need magnitude or scaling")))
-        { return false; }
-        if (F.Has(TEXT("breach")) && !IntInto(F, TEXT("breach"), Out.Count, 1, 5)) { return false; }
-        Out.DamageType = ELDDemoDamageType::Physical;
-        break;
-    case ELDDemoEffectOp::CordonLine:
-        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !F.Fraction(TEXT("length"), TEXT("cm"), Out.RadiusCm, true)
-            || !F.Fraction(TEXT("width"), TEXT("cm"), Out.ExtraDistanceCm, true)
-            || !F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
-            || !F.Fixed(TEXT("ally_amp"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
-            || !F.Fixed(TEXT("vulnerable_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 9999)
-            || !F.Fixed(TEXT("vulnerable_duration"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)
-            || !OptionalFixed(F, TEXT("second_stun"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
-            || !OptionalFixed(F, TEXT("crossing_haste"), TEXT("ms"), TEXT("ms"), Out.AmountMs, 1)
-            || !OptionalFixed(F, TEXT("crossing_speed_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 10001))
-        { return false; }
-        if (F.Has(TEXT("crossing_pierce")) && !IntInto(F, TEXT("crossing_pierce"), Out.Count, 1, 5)) { return false; }
-        break;
     case ELDDemoEffectOp::BrainSpeed:
         if (!F.Fixed(TEXT("ap_step"), TEXT("points"), TEXT("p2"), Out.LimitP2, 1)
             || !F.Fixed(TEXT("attack_speed_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
@@ -2700,74 +2331,6 @@ bool VocabField(FFields& F, uint32& Out, int32 MinKeys, FCheck& Check, const FSt
 
 // The six resolved branch variants of an active in path order A, B, A1, A2, B1, B2 (issue #287 spec §5.2). The content
 // compiler applied the registered patches and checked each variant's target form; the operations are any active form.
-bool Branches(const FValue& Value, TArray<FLDDemoAbilityBranch>& Out, FCheck& Check, const FString& Path)
-{
-    static const TPair<const TCHAR*, ELDSkillBranch> Paths[] = {{TEXT("A"), ELDSkillBranch::A}, {TEXT("B"), ELDSkillBranch::B},
-        {TEXT("A1"), ELDSkillBranch::A1}, {TEXT("A2"), ELDSkillBranch::A2}, {TEXT("B1"), ELDSkillBranch::B1}, {TEXT("B2"), ELDSkillBranch::B2}};
-    const TArray<FValue>* Rows;
-    if (!Array(Value, Rows, Check, Path, UE_ARRAY_COUNT(Paths), UE_ARRAY_COUNT(Paths)))
-    {
-        return false;
-    }
-    Out.Reset();
-    for (int32 Index = 0; Index < Rows->Num(); ++Index)
-    {
-        const FString RowPath = FString::Printf(TEXT("%s[%d]"), *Path, Index);
-        FFields F(Check, (*Rows)[Index], RowPath);
-        FLDDemoAbilityBranch& Branch = Out.AddDefaulted_GetRef();
-        FString Name;
-        FOpMask Mask;
-        if (!F.Text(TEXT("path"), Name)
-            || !Check.Require(Name.Equals(Paths[Index].Key, ESearchCase::CaseSensitive), RowPath, TEXT("branch paths must be A, B, A1, A2, B1, B2"))
-            || !Target(F.Take(TEXT("target")), Branch.Target, Check, RowPath + TEXT(".target"))
-            || !F.Fixed(TEXT("windup"), TEXT("ms"), TEXT("ms"), Branch.WindupMs)
-            || !OptionalFixed(F, TEXT("interrupt_cooldown"), TEXT("ratio"), TEXT("bp"), Branch.InterruptCooldownBp, 1, 9999)
-            || !SkillElementField(F, Branch.Element, Check, RowPath) || !HitTypeField(F, Branch.HitType, Check, RowPath)
-            || !F.Fixed(TEXT("momentum_cost"), TEXT("momentum"), TEXT("p2"), Branch.Values.MomentumCostP2)
-            || !F.Fixed(TEXT("cooldown"), TEXT("ms"), TEXT("ms"), Branch.Values.CooldownMs, 1)
-            || !Effects(F.Take(TEXT("effects")), Branch.Values.Effects, false, Mask, Check, RowPath + TEXT(".effects"))
-            || !VocabField(F, Branch.VocabMask, 0, Check, RowPath)
-            || !F.Done())
-        {
-            return false;
-        }
-        Branch.Path = Paths[Index].Value;
-    }
-    return true;
-}
-
-// Spec §6.3: distinct vocabulary keys as ELDCardVocab bits (DemoContent.CARD_VOCAB order).
-bool VocabField(FFields& F, uint32& Out, int32 MinKeys, FCheck& Check, const FString& Path)
-{
-    static const TCHAR* const Names[] = {TEXT("basic_hit"), TEXT("combo3"), TEXT("skill_hit"), TEXT("skill_cast"), TEXT("reaction"), TEXT("element"), TEXT("dash"), TEXT("dash_contact"), TEXT("knockback"), TEXT("wall_impact"), TEXT("shield"), TEXT("shield_break"), TEXT("controlled"), TEXT("control"), TEXT("damaged"), TEXT("low_hp"), TEXT("kill"), TEXT("idle"), TEXT("ground"), TEXT("heal"), TEXT("momentum"), TEXT("attack_speed"), TEXT("move_speed"), TEXT("crit"), TEXT("armor"), TEXT("max_hp"), TEXT("area"), TEXT("range")};
-    static_assert(UE_ARRAY_COUNT(Names) == int32(ELDCardVocab::Count));
-    const TArray<FValue>* Rows;
-    if (!Array(F.Take(TEXT("vocab")), Rows, Check, Path + TEXT(".vocab"), MinKeys, 8))
-    {
-        return false;
-    }
-    Out = 0;
-    for (const FValue& Row : *Rows)
-    {
-        FString Name;
-        if (!String(Row, Name, Check, Path + TEXT(".vocab"), 1, 63))
-        {
-            return false;
-        }
-        int32 Found = INDEX_NONE;
-        for (int32 I = 0; I < UE_ARRAY_COUNT(Names); ++I)
-        {
-            if (Name.Equals(Names[I], ESearchCase::CaseSensitive)) { Found = I; }
-        }
-        if (!Check.Require(Found != INDEX_NONE && (Out & (1u << Found)) == 0, Path + TEXT(".vocab"), TEXT("unknown or repeated vocabulary key")))
-        {
-            return false;
-        }
-        Out |= 1u << Found;
-    }
-    return true;
-}
-
 bool Ability(const FValue& Value, FLDDemoAbilityDefinition& Out, FCheck& Check, const FString& Path)
 {
     FFields F(Check, Value, Path);
@@ -2777,108 +2340,30 @@ bool Ability(const FValue& Value, FLDDemoAbilityDefinition& Out, FCheck& Check, 
     }
     ELDDemoTargetMode Mode = ELDDemoTargetMode::Self;
     FOpMask ExpectedOps;
-    uint32 TimedStats = 0;
-    bool bCraftedId = false;
     using EOp = ELDDemoEffectOp;
-    // #198 actives (CONTENT_AND_BALANCE §4.2).
+    // Modular skill crafting: the delivery blanks LDSkillCraft composes their build cards into. One row per Q/W/E slot and
+    // delivery (craft_<slot>_<delivery>); a slot's rows share the family cd_craft_<slot>.
     switch (Out.GetNativeId())
     {
-    case ELDDemoAbilityId::ActiveElbow:
-        Mode = ELDDemoTargetMode::Unit; ExpectedOps = OpBit(EOp::Damage) | OpBit(EOp::Knockback); break;
-    case ELDDemoAbilityId::ActivePantsDown:
-        Mode = ELDDemoTargetMode::DirectionLine;
-        ExpectedOps = OpBit(EOp::Damage) | OpBit(EOp::Root) | OpBit(EOp::Breach) | OpBit(EOp::GrabLine); break;
-    case ELDDemoAbilityId::ActiveCrotchGrab:
-        Mode = ELDDemoTargetMode::DirectionDash;
-        ExpectedOps = OpBit(EOp::Dash) | OpBit(EOp::DashContact) | OpBit(EOp::Damage) | OpBit(EOp::Slow)
-            | OpBit(EOp::AttackSlow) | OpBit(EOp::BackstabLunge); break;
-    case ELDDemoAbilityId::ActiveUnplug:
-        ExpectedOps = OpBit(EOp::ParryStance); break;
-    case ELDDemoAbilityId::ActiveSnarkBolt:
-        Mode = ELDDemoTargetMode::DirectionProjectile;
-        ExpectedOps = OpBit(EOp::Damage) | OpBit(EOp::Slow) | OpBit(EOp::SlipperPickup); break;
-    case ELDDemoAbilityId::ActiveSeethe:
-        ExpectedOps = OpBit(EOp::SelfArea) | OpBit(EOp::Damage) | OpBit(EOp::Burn); break;
-    case ELDDemoAbilityId::ActiveQuickMeeting:
-        Mode = ELDDemoTargetMode::GroundPoint;
-        ExpectedOps = OpBit(EOp::Zone) | OpBit(EOp::ZoneDamage) | OpBit(EOp::ZoneSlow) | OpBit(EOp::ZoneBurn); break;
-    case ELDDemoAbilityId::ActiveBailOut:
-        Mode = ELDDemoTargetMode::DirectionDash; ExpectedOps = OpBit(EOp::Dash) | OpBit(EOp::EmpowerBasic); break;
-    case ELDDemoAbilityId::ActiveNotMad:
-        ExpectedOps = OpBit(EOp::Shield) | OpBit(EOp::DispelSlow) | OpBit(EOp::DispelRoot); break;
-    case ELDDemoAbilityId::ActiveStareDown:
-        ExpectedOps = OpBit(EOp::Taunt) | OpBit(EOp::TimedStatBonus);
-        TimedStats = Bit(ELDDemoBonusStat::ArmorFlat) | Bit(ELDDemoBonusStat::MagicResistFlat); break;
-    case ELDDemoAbilityId::ActiveTripleCombo:
-        ExpectedOps = OpBit(EOp::EmpowerBasic); break;
-    case ELDDemoAbilityId::ActiveCalculusDrop:
-        Mode = ELDDemoTargetMode::GroundPoint; ExpectedOps = OpBit(EOp::GroundImpact) | OpBit(EOp::Damage); break;
-    case ELDDemoAbilityId::ActiveFlyerTrap:
-        Mode = ELDDemoTargetMode::GroundPoint; ExpectedOps = OpBit(EOp::ContactTrap) | OpBit(EOp::Damage) | OpBit(EOp::Slow); break;
-    case ELDDemoAbilityId::ActiveOpenMic:
-        ExpectedOps = OpBit(EOp::SelfArea) | OpBit(EOp::Damage) | OpBit(EOp::Knockback) | OpBit(EOp::Shield) | OpBit(EOp::WarcryRing); break;
-    case ELDDemoAbilityId::ActiveHoseDown:
-        Mode = ELDDemoTargetMode::DirectionLine; ExpectedOps = OpBit(EOp::Damage) | OpBit(EOp::Knockback) | OpBit(EOp::Wet); break;
-    case ELDDemoAbilityId::ActiveZap:
-        Mode = ELDDemoTargetMode::Unit; ExpectedOps = OpBit(EOp::Damage) | OpBit(EOp::Electrify) | OpBit(EOp::ChainBounce); break;
-    case ELDDemoAbilityId::ActiveChargedRam:
-        Mode = ELDDemoTargetMode::DirectionDash;
-        ExpectedOps = OpBit(EOp::Dash) | OpBit(EOp::Shield) | OpBit(EOp::DashContact) | OpBit(EOp::Damage) | OpBit(EOp::Knockback); break;
-    case ELDDemoAbilityId::ActiveBrace:
-        ExpectedOps = OpBit(EOp::Brace); break;
-    case ELDDemoAbilityId::ActiveColaShake:
-        Mode = ELDDemoTargetMode::DirectionCone;
-        ExpectedOps = OpBit(EOp::ChannelCone) | OpBit(EOp::Damage) | OpBit(EOp::Chill) | OpBit(EOp::Knockback); break;
-    case ELDDemoAbilityId::ActiveDeskFan:
-        Mode = ELDDemoTargetMode::GroundPoint; ExpectedOps = OpBit(EOp::Fan); break;
-    case ELDDemoAbilityId::ActiveStaleTakeout:
-        Mode = ELDDemoTargetMode::DirectionProjectile;
-        ExpectedOps = OpBit(EOp::Damage) | OpBit(EOp::Rot) | OpBit(EOp::GroundState) | OpBit(EOp::Knockback); break;
-    case ELDDemoAbilityId::ActiveSchoolBag:
-        Mode = ELDDemoTargetMode::GroundPoint; ExpectedOps = OpBit(EOp::Bag) | OpBit(EOp::Damage); break;
-    case ELDDemoAbilityId::ActiveFlurryRush:
-        ExpectedOps = OpBit(EOp::FrenzyWaves); break;
-    case ELDDemoAbilityId::ActiveCordonTape:
-        Mode = ELDDemoTargetMode::GroundPoint;
-        ExpectedOps = OpBit(EOp::CordonLine) | OpBit(EOp::Damage) | OpBit(EOp::Slow); break;
-    // Modular skill crafting: the delivery blanks; they have no branches and LDSkillCraft composes their build cards.
-    // One row per Q/W/E slot and delivery (craft_<slot>_<delivery>); a slot's rows share the family cd_craft_<slot>.
     case ELDDemoAbilityId::CraftQGround: case ELDDemoAbilityId::CraftWGround: case ELDDemoAbilityId::CraftEGround:
-        bCraftedId = true; Mode = ELDDemoTargetMode::GroundPoint; ExpectedOps = OpBit(EOp::GroundImpact) | OpBit(EOp::Damage); break;
+        Mode = ELDDemoTargetMode::GroundPoint; ExpectedOps = OpBit(EOp::GroundImpact) | OpBit(EOp::Damage); break;
     case ELDDemoAbilityId::CraftQDirectional: case ELDDemoAbilityId::CraftWDirectional: case ELDDemoAbilityId::CraftEDirectional:
-        bCraftedId = true; Mode = ELDDemoTargetMode::DirectionProjectile; ExpectedOps = OpBit(EOp::Damage); break;
+        Mode = ELDDemoTargetMode::DirectionProjectile; ExpectedOps = OpBit(EOp::Damage); break;
     case ELDDemoAbilityId::CraftQTargeted: case ELDDemoAbilityId::CraftWTargeted: case ELDDemoAbilityId::CraftETargeted:
-        bCraftedId = true; Mode = ELDDemoTargetMode::Unit; ExpectedOps = OpBit(EOp::Damage); break;
+        Mode = ELDDemoTargetMode::Unit; ExpectedOps = OpBit(EOp::Damage); break;
     case ELDDemoAbilityId::CraftQSelf: case ELDDemoAbilityId::CraftWSelf: case ELDDemoAbilityId::CraftESelf:
-        bCraftedId = true; ExpectedOps = OpBit(EOp::SelfArea) | OpBit(EOp::Damage); break;
+        ExpectedOps = OpBit(EOp::SelfArea) | OpBit(EOp::Damage); break;
     default:
         return Check.Require(false, Path, TEXT("unimplemented ability projection"));
     }
-    const bool bCraftedField = F.Has(TEXT("crafted"));
-    const TArray<FValue>* NoBranches = nullptr;
-    if (!F.Flag(TEXT("opening"), Out.Opening)
-        || !OptionalFlag(F, TEXT("crafted"), Out.bCrafted)
-        || !Check.Require(bCraftedField == Out.bCrafted && Out.bCrafted == bCraftedId, Path,
-            TEXT("only the crafted deliveries are crafted"))
-        || !Target(F.Take(TEXT("target")), Out.Target, Check, Path + TEXT(".target"))
+    if (!Target(F.Take(TEXT("target")), Out.Target, Check, Path + TEXT(".target"))
         || !Check.Require(Out.Target.Mode == Mode, Path, TEXT("wrong definition target"))
         || !F.Fixed(TEXT("windup"), TEXT("ms"), TEXT("ms"), Out.WindupMs)
         || !F.Identifier(TEXT("cooldown_family"), Out.CooldownFamily)
-        || !Check.Require(Out.CooldownFamily == TEXT("cd_") + (bCraftedId ? Out.Id.Left(7)
-            : Out.Id.StartsWith(TEXT("active_"), ESearchCase::CaseSensitive) ? Out.Id.Mid(7) : Out.Id), Path, TEXT("wrong cooldown family"))
-        || !Check.Require(!(bCraftedId && Out.Opening), Path, TEXT("a crafted delivery is placed by the player, never offered"))
+        || !Check.Require(Out.CooldownFamily == TEXT("cd_") + Out.Id.Left(7), Path, TEXT("wrong cooldown family"))
         || !SkillElementField(F, Out.Element, Check, Path) || !HitTypeField(F, Out.HitType, Check, Path)
         || !VocabField(F, Out.VocabMask, 0, Check, Path)
-        || !Values(F, Out.Values, ExpectedOps, Check, Path)
-        // A crafted delivery has no branches; every other active has all six.
-        || (Out.bCrafted ? !Array(F.Take(TEXT("branches")), NoBranches, Check, Path + TEXT(".branches"), 0, 0)
-            : !Branches(F.Take(TEXT("branches")), Out.Branches, Check, Path + TEXT(".branches"))))
-    {
-        return false;
-    }
-    if (TimedStats && !Check.Require(Out.Values.Effects.ContainsByPredicate([TimedStats](const FLDDemoEffectDefinition& Effect)
-        { return Effect.GetOp() == ELDDemoEffectOp::TimedStatBonus && StatMask(Effect.Stats) == TimedStats; }),
-        Path, TEXT("wrong timed stat definition")))
+        || !Values(F, Out.Values, ExpectedOps, Check, Path))
     {
         return false;
     }
@@ -3292,7 +2777,8 @@ bool Progression(const FValue& Value, FLDDemoProgressionDefinition& Out, FCheck&
         }
     }
     const TArray<FValue>* Levels;
-    if (!Array(F.Take(TEXT("active_offer_levels")), Levels, Check, F.Path, 0, 15))
+    // W and E open at these levels; Q is open from the start (LDProgression::UnlockedSlots).
+    if (!Array(F.Take(TEXT("slot_levels")), Levels, Check, F.Path, 2, 2))
     {
         return false;
     }
@@ -3300,14 +2786,15 @@ bool Progression(const FValue& Value, FLDDemoProgressionDefinition& Out, FCheck&
     {
         int64 Level;
         if (!Integer(Row, Level, Check, F.Path, 2, Out.MaxLevel)
-            || !Check.Require(Out.ActiveOfferLevels.IsEmpty() || Out.ActiveOfferLevels.Last() < Level, F.Path,
-                TEXT("active offer levels must be distinct and ascending")))
+            || !Check.Require(Out.SlotLevels.IsEmpty() || Out.SlotLevels.Last() < Level, F.Path,
+                TEXT("slot levels must be distinct and ascending")))
         {
             return false;
         }
-        Out.ActiveOfferLevels.Add(int32(Level));
+        Out.SlotLevels.Add(int32(Level));
     }
-    return F.Done();
+    return Check.Require(Out.SlotLevels.Num() == Out.ActiveSlots - 1, F.Path, TEXT("every slot after Q opens at one level"))
+        && F.Done();
 }
 
 bool FinalMod(const FValue& Value, FLDDemoFinalModDefinition& Out, FCheck& Check, const FString& Path)
@@ -3398,7 +2885,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
         || !Dash.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), DashMove.DurationMs, 1)
         || !Check.Require(DashMove.DurationMs < InnateDash.Values.CooldownMs, Dash.Path, TEXT("dash outlasts its cooldown"))
         || !Dash.Done() || !Character.Done()
-        || !Definitions(F.Take(TEXT("abilities")), Out.Abilities, Check, TEXT("content.abilities"), 1, 36, Ability)
+        || !Definitions(F.Take(TEXT("abilities")), Out.Abilities, Check, TEXT("content.abilities"), 12, 12, Ability)
         || !Definitions(F.Take(TEXT("stats")), Out.Stats, Check, TEXT("content.stats"), 5, 5, StatDefinition)
         || !Cards(F.Take(TEXT("cards")), Out.Cards, Check)
         || !Definitions(F.Take(TEXT("final_mods")), Out.FinalMods, Check, TEXT("content.final_mods"), 8, 8, FinalMod)
@@ -3497,18 +2984,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
     }
     TSet<FString> DisplayIds;
     DisplayIds.Add(Out.Character.Id);
-    // A branch step's row (its name and one-line text) shows its active's icon.
-    TMap<FString, FString> BranchIcons;
-    for (const auto& Row : Out.Abilities)
-    {
-        DisplayIds.Add(Row.Id);
-        for (const auto& Branch : Row.Branches)
-        {
-            const FString Id = LDSkillBranch::DisplayId(Row.Id, Branch.Path);
-            DisplayIds.Add(Id);
-            BranchIcons.Add(Id, TEXT("icon_") + Row.Id);
-        }
-    }
+    for (const auto& Row : Out.Abilities) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Stats) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Cards) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.FinalMods) { DisplayIds.Add(Row.Id); }
@@ -3519,7 +2995,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
     }
     const FValue Display = F.Take(TEXT("display"));
     TArray<FString> DisplayNames;
-    const auto ParseDisplay = [&Out, &DisplayIds, &DisplayNames, &BranchIcons](const FValue& Row, FLDDemoDisplayDefinition& D, FCheck& C, const FString& Path)
+    const auto ParseDisplay = [&Out, &DisplayIds, &DisplayNames](const FValue& Row, FLDDemoDisplayDefinition& D, FCheck& C, const FString& Path)
     {
         FFields Fields(C, Row, Path);
         if (!Fields.Identifier(TEXT("id"), D.Id) || !Fields.Text(TEXT("namespace"), D.Namespace)
@@ -3533,7 +3009,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
             || !C.Require(DisplayIds.Contains(D.Id) && D.Namespace.Equals(TEXT("DemoContent"), ESearchCase::CaseSensitive)
                 && D.NameKey.Equals(D.Id + TEXT(".name"), ESearchCase::CaseSensitive)
                 && D.DescriptionKey.Equals(D.Id + TEXT(".description"), ESearchCase::CaseSensitive)
-                && D.IconId == (BranchIcons.Contains(D.Id) ? BranchIcons[D.Id] : TEXT("icon_") + D.Id), Path,
+                && D.IconId == TEXT("icon_") + D.Id, Path,
                 TEXT("unknown or noncanonical display reference"))
             || !C.Require(!DisplayNames.ContainsByPredicate([&D](const FString& Name)
                 { return Name.Equals(D.NameText, ESearchCase::CaseSensitive); }), Path, TEXT("duplicate display name")))
@@ -3581,21 +3057,6 @@ bool CardTemplates(const FLDDemoContentDefinitions& Out, FCheck& Check)
                 TEXT("content.display.") + Ability.Id, TEXT("a card placeholder names no effect of this active")))
             {
                 return false;
-            }
-        }
-        // Each rank step's one-line text reads the variant of its own branch path.
-        for (const FLDDemoAbilityBranch& Branch : Ability.Branches)
-        {
-            const FString Id = LDSkillBranch::DisplayId(Ability.Id, Branch.Path);
-            TArray<LDDemoCardText::FToken> Steps;
-            if (!Tokens(Id, Steps)) { return false; }
-            for (const LDDemoCardText::FToken& Token : Steps)
-            {
-                if (Token.bValue && !Check.Require(LDDemoCardText::FindEffect(Branch.Values, Token) != nullptr,
-                    TEXT("content.display.") + Id, TEXT("a branch placeholder names no effect of its variant")))
-                {
-                    return false;
-                }
             }
         }
     }

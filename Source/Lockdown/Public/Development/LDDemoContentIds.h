@@ -5,14 +5,9 @@
 // Reservations describe the wire format, not an approved or enabled content set.
 // Retired identities must never be reused: skill 0..61 and item 0..98, 107, 113..114.
 enum class ELDDemoCharacterId : uint8 { CharacterDemo=1 };
-// #198/#345: abilities are 92-100, 102-103, 114-115, 117, 126-129, 131-136 and the crafted delivery rows 137-148 (Q, W, E x ground, directional, targeted, self); 0-91, 101, 104-113, 116, 118-125 and 130 are retired.
+// Abilities are the crafted delivery rows 137-148 (Q, W, E x ground, directional, targeted, self); 0-136 are retired.
 enum class ELDDemoAbilityId : uint8
 {
-    ActivePantsDown=92, ActiveCrotchGrab=93, ActiveSnarkBolt=94, ActiveSeethe=95, ActiveBailOut=96, ActiveElbow=97, ActiveNotMad=98, ActiveStareDown=99, ActiveQuickMeeting=100, ActiveUnplug=102, ActiveTripleCombo=103,
-    ActiveOpenMic=114, ActiveCalculusDrop=115, ActiveFlyerTrap=117,
-    ActiveHoseDown=126, ActiveZap=127, ActiveChargedRam=128, ActiveBrace=129,
-    ActiveColaShake=131, ActiveDeskFan=132, ActiveStaleTakeout=133, ActiveSchoolBag=134,
-    ActiveFlurryRush=135, ActiveCordonTape=136,
     CraftQGround=137, CraftQDirectional=138, CraftQTargeted=139, CraftQSelf=140,
     CraftWGround=141, CraftWDirectional=142, CraftWTargeted=143, CraftWSelf=144,
     CraftEGround=145, CraftEDirectional=146, CraftETargeted=147, CraftESelf=148
@@ -62,24 +57,23 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
     Disarm=12, Stun=13, Empowered=14,
     Knockback=20, Silence=25, Burn=26, AttackSlowed=27,
     Wet=30, Electrified=31, Braced=32, CampEnraged=34, CampGuarding=35, Chilled=36, Rotten=37 };
-// Effect operations of the actives, their skill branches (170..195), the build cards (196..232; issue #287 spec §7),
-// the P4 element/ground-state/N1-N3 operations (233..242), the #292 P5 card operations (243..255) and the #345 skill/card
-// operations (256..278), the build card cost (279) and the build card heal (280).
-// Retired operation identities must never be reused (native_ids.json retired_ranges): 5..6, 9..11, 15..17, 19, 23,
-// 25..30, 32..36, 38..39, 41..49, 51, 53, 55..68, 72..76, 83..89, 96, 100, 102, 104, 120..129, 131..137, 139..145, 147..151,
-// 154, 159, 161, 165..169, 195, 235, 252, 254, 269.
+// Effect operations of the crafted deliveries and the build cards' payloads, the cards (196..232; issue #287 spec §7), the
+// P4 element/ground-state operations (233..242), the #292 P5 card operations (243..255) and the #345 card operations
+// (263..278), the build card cost (279) and the build card heal (280).
+// Dash (8) is the innate D dash's move. Retired operation identities must never be reused (native_ids.json retired_ranges): 3..6, 9..11, 13, 15..20, 23, 25..30,
+// 32..36, 38..39, 41..49, 51, 53, 55..69, 72..76, 78, 80, 82..89, 92..93, 95..96, 100, 102, 104, 120..129, 131..137,
+// 139..145, 147..155, 159..163, 165..171, 174..175, 177..183, 185..195, 235..237, 252, 254, 256..262, 269.
 enum class ELDDemoEffectOp : uint16
 {
-    Damage=1, Shield=2, DispelRoot=3, Root=4, Lifesteal=7, Dash=8, Slow=12, TimedStatBonus=13, SelfArea=14, Taunt=18,
-    Disarm=20, Stun=21, EmpowerBasic=22, Thorns=24, TriggeredShield=31, DispelSlow=37, Knockback=40, Zone=50, ZoneSlow=52,
-    ZoneDamage=54, Silence=69, Breach=70, Burn=71, ZoneBurn=77, ChannelCone=78, GroundImpact=79, AttackSlow=80,
-    ContactTrap=81, DashContact=82, Wet=90, Electrify=91, ChainBounce=92, Brace=93, ZoneWet=94, ZoneHaste=95,
-    BasicElement=101, IdleReadyAmp=103, CooldownCost=130, KnockbackImpact=138, SkillLifesteal=146, ProjectileReturn=152,
-    ProjectilePierce=153, EchoImpact=155, HitHasteOther=156, SetupMark=157, ReactionHaste=158, ZoneTether=160,
-    FinalKnockback=162, EmpowerReach=163, Pull=164, Vulnerable=170, NextBasicAmp=171, MomentumGain=172, MomentumSteal=173,
-    FollowUp=174, Recast=175, DashBack=176, SelfBuff=177, BurnBurst=178, Pulse=179, ZoneGuard=180, ZoneMomentum=181,
-    Overcharge=182, FollowBasic=183, ShieldBurstBreak=184, BasicRider=185, DelayedBurst=186, ShieldReflect=187,
-    ShieldEndHeal=188, ShieldHitBonus=189, BraceStun=190, BraceHeal=191, BraceStack=192, BraceShove=193, BraceShield=194,
+    Damage=1, Shield=2, Lifesteal=7, Dash=8, Slow=12, SelfArea=14,
+    Stun=21, EmpowerBasic=22, Thorns=24, TriggeredShield=31, DispelSlow=37, Knockback=40, Zone=50, ZoneSlow=52,
+    ZoneDamage=54, Breach=70, Burn=71, ZoneBurn=77, GroundImpact=79,
+    ContactTrap=81, Wet=90, Electrify=91, ZoneWet=94,
+    BasicElement=101, IdleReadyAmp=103, CooldownCost=130, KnockbackImpact=138, SkillLifesteal=146,
+    HitHasteOther=156, SetupMark=157, ReactionHaste=158,
+    Pull=164, MomentumGain=172, MomentumSteal=173,
+    DashBack=176,
+    ShieldBurstBreak=184,
     ComboMomentum=196, BasicCooldownCut=197, ComboSkillHit=198, ComboKnockback=199, ComboDouble=200,
     OvercapExtraHit=201, BasicApRider=202, FocusAttackSpeed=203, SkillHitMomentum=204, AutoRecast=205,
     SkillDamageFactor=206, HpCost=207, SkillAdRider=208, SkillGrowth=209, SkillElement=210, DashContactReset=211,
@@ -87,11 +81,10 @@ enum class ELDDemoEffectOp : uint16
     ReactionElement=218, SkillCrit=219, LifestealSkills=220, ArmorToHp=221, OverhealShield=222, MissingHpAttackSpeed=223,
     HasteMomentum=224, HealGrowth=225, KillGrowth=226, ControlGrowth=227, IdleCharge=228, ElementAura=229,
     ElementDuration=230, ReactionFactor=231, BurnCap=232,
-    Rot=233, Chill=234, GroundState=236, Fan=237, DashIce=238, GroundRelocate=239, DoubleStall=240,
+    Rot=233, Chill=234, DashIce=238, GroundRelocate=239, DoubleStall=240,
     GroundGrowth=241, Bag=242,
     BasicProjectile=243, ComboSweep=244, ComboCast=245, SpeedFactor=246, HitGrowth=247, ControlAmp=248, Reshape=249,
     ShieldSpend=250, RecentCastAmp=251, DashRam=253, Tally=255,
-    GrabLine=256, BackstabLunge=257, ParryStance=258, WarcryRing=259, SlipperPickup=260, FrenzyWaves=261, CordonLine=262,
     BrainSpeed=263, SpellbladeEcho=264, HeavyMallet=265, ProjectileFlightAmp=266, EagleStance=267,
     RunawayTrain=268, SkateBlade=270, TonnageCrush=271, HulkingPresence=272,
     IronHedgehog=273, ReactivePlating=274, Desperado=275, FuelTheFire=276, RogueWorks=277, MartialScholar=278,

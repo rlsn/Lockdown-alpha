@@ -601,19 +601,15 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
     {
         const FRewardShare& Share = Shares[Index];
         const FLDPreparedGrowthChange& GrowthPlan = GrowthPlans[Index].GetValue();
-        const FLDProgressionState* Progression = M->Development->FindProgression(Share.Recipient);
         if (Index == 0)
         {
             Receipt.Recipient = Share.Recipient;
             Receipt.XPDelta = Share.Amounts.XP;
             Receipt.LevelBefore = GrowthPlan.LevelBefore();
             Receipt.LevelAfter = GrowthPlan.Build().Level;
-            Receipt.OpportunityFirst = uint8(Progression->ActiveEarned + 1);
-            Receipt.OpportunityLast = GrowthPlan.Progression().ActiveEarned;
             Receipt.CardOfferFirst = GrowthPlan.CardOfferFirst();
             Receipt.CardOfferLast = GrowthPlan.CardOfferLast();
             Receipt.FieldResult = GrowthPlan.FieldGrant().Result;
-            Receipt.FieldDefinition = GrowthPlan.FieldGrant().Definition;
             Receipt.Revisions.bHasProgression = true;
             Receipt.Revisions.ProgressionRevision = GrowthPlan.Progression().Revision;
             Receipt.Revisions.bHasBuild = true;
@@ -625,8 +621,6 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
         Part.XPDelta = Share.Amounts.XP;
         Part.LevelBefore = GrowthPlan.LevelBefore();
         Part.LevelAfter = GrowthPlan.Build().Level;
-        Part.OpportunityFirst = uint8(Progression->ActiveEarned + 1);
-        Part.OpportunityLast = GrowthPlan.Progression().ActiveEarned;
         Part.CardOfferFirst = GrowthPlan.CardOfferFirst();
         Part.CardOfferLast = GrowthPlan.CardOfferLast();
     }
@@ -1192,26 +1186,11 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
                 Reason = ELDGrowthReason::DataInvalid;
             }
             break;
-        case ELDDevTestOp::GrantBlueprint:
-        case ELDDevTestOp::LearnActive:
         case ELDDevTestOp::AllocatePoints:
-            // Like a build command: Alive or Dead, without the build safe window.
-            if (!LDGrowthWire::IsBuildLifePhase(Life.Phase))
-            {
-                Reason = ELDGrowthReason::LifePhaseChanged;
-            }
-            else if (Command.Op == ELDDevTestOp::GrantBlueprint)
-            {
-                Reason = M->Development->DevGrantBlueprint(ContenderId, Definition, Permit, Detail);
-            }
-            else if (Command.Op == ELDDevTestOp::LearnActive)
-            {
-                Reason = M->Development->DevLearnActive(ContenderId, Definition, Command.Slot, Permit, Detail);
-            }
-            else
-            {
-                Reason = M->Development->DevAllocatePoints(ContenderId, Definition, Command.Amount, Permit, Detail);
-            }
+            // Like a build command: Alive or Dead.
+            Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
+                ? M->Development->DevAllocatePoints(ContenderId, Definition, Command.Amount, Permit, Detail)
+                : ELDGrowthReason::LifePhaseChanged;
             break;
         case ELDDevTestOp::ResetToMatchStart:
             // Like a build command: Alive or Dead; before the first life there is nothing to reset in Combat.
@@ -1255,11 +1234,6 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
                 }
                 if (Reason != ELDGrowthReason::None) { Detail = AttributeDetail; }
             }
-            break;
-        case ELDDevTestOp::GrantSkillPoint:
-            // Skill points are retired; the op stays decodable and is refused.
-            Reason = ELDGrowthReason::SkillRanksRetired;
-            Detail = TEXT("Skill points are retired.");
             break;
         case ELDDevTestOp::SetMomentum:
             if (Life.Phase != ELDLifePhase::Alive) { Reason = ELDGrowthReason::Dead; }

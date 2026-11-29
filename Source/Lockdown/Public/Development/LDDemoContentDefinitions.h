@@ -130,9 +130,7 @@ struct FLDDemoShopParameters
     UPROPERTY() int32 CardSlots = 0;
     UPROPERTY() int32 VocabCardSlots = 0;
     UPROPERTY() int64 VocabWeightBp = 0;
-    UPROPERTY() int32 SkillSlots = 0;
     UPROPERTY() int32 CardPrice = 0;
-    UPROPERTY() int32 SkillPrice = 0;
     UPROPERTY() int32 RefreshPrice = 0;
     UPROPERTY() int32 RefreshStep = 0;
     UPROPERTY() int32 SkillPointPrice = 0;
@@ -349,15 +347,12 @@ struct FLDDemoGroundParameters
     UPROPERTY() int64 MaxTotal = 0;
 };
 
-// Skill ranks 1..3 (SKILL.*): rank r scales the grown base amounts by RankBaseScaleBp[r - 1] and the AD/AP/max-HP
-// ratios by RankRatioScaleBp[r - 1]; each level of PointLevels queues one build-card offer (LDProgression::LevelUpOfferSources).
+// SKILL.*: each level of PointLevels queues one build-card offer (LDProgression::LevelUpOfferSources).
 USTRUCT()
 struct FLDDemoSkillRankParameters
 {
     GENERATED_BODY()
 
-    UPROPERTY() TArray<int64> RankBaseScaleBp;
-    UPROPERTY() TArray<int64> RankRatioScaleBp;
     UPROPERTY() TArray<int64> PointLevels;
     // The technical floor of a Q/W/E cooldown after haste (not a gameplay cap).
     UPROPERTY() int64 CooldownFloorMs = 0;
@@ -706,10 +701,6 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 MaxLevelPoints = 0;
     UPROPERTY() int64 KeystoneThresholdPoints = 0;
     UPROPERTY() int64 BuildSafeWindowMs = 0;
-    // Stat points for skipping one active offer (GROWTH.ActiveSkipPoints).
-    UPROPERTY() int64 ActiveSkipPoints = 0;
-    // Stat points for selling one pending blueprint (GROWTH.BlueprintSellPoints).
-    UPROPERTY() int64 BlueprintSellPoints = 0;
     UPROPERTY() FLDDemoAIParameters AI;
     UPROPERTY() FLDDemoCardParameters Cards;
     UPROPERTY() FLDDemoShopParameters Shop;
@@ -830,23 +821,11 @@ enum class ELDDemoSkillElement : uint8 { None = 0, Fire = 1, Water = 2, Shock = 
 UENUM()
 enum class ELDDemoHitType : uint8 { Targeted = 0, Projectile = 1, Area = 2, Dash = 3, Self = 4 };
 
-// A skill's branch path (issue #287 spec §3.6): rank 2 is A or B, rank 3 is A1/A2 under A or B1/B2 under B; rank 1 has none.
-UENUM()
-enum class ELDSkillBranch : uint8 { None = 0, A = 1, B = 2, A1 = 3, A2 = 4, B1 = 5, B2 = 6 };
-
-// Which hits a vulnerable target takes more from: every hit, skill hits only or basic hits only.
-UENUM()
-enum class ELDDemoDamageScope : uint8 { All = 0, Skill = 1, Basic = 2 };
-
-// The control a recast lands: the first release's own control, a root or a disarm.
-UENUM()
-enum class ELDDemoRecastControl : uint8 { Same = 0, Root = 1, Disarm = 2 };
-
 // Spec §6.1 card forms: where a card installs (one learned Q/W/E skill, the D dash or the body, which also carries the basic
 // attack). A medal is an element medal: it sits in the element slot of a learned skill or of the body, outside the workshop's
 // capacity, one per slot. 0 (the former basic form) is retired.
 UENUM()
-// Build (modular skill crafting): a build card installs on one crafted Q/W/E skill (FLDDemoAbilityDefinition::bCrafted) and
+// Build (modular skill crafting): a build card installs on one crafted Q/W/E skill and
 // its effects compose into that skill's release terms (LDSkillCraft); it takes one slot of the shared capacity.
 enum class ELDCardForm : uint8 { Skill = 1, Dash = 2, Body = 3, Medal = 4, Build = 5, Count UMETA(Hidden) };
 
@@ -956,7 +935,7 @@ struct FLDDemoEffectDefinition
     GENERATED_BODY()
 
     // Opcode is checked against ELDDemoEffectOp; reservations are not battle handlers.
-    // Field use per op: Slow RatioBp+DurationMs; TimedStatBonus Stats+DurationMs; SelfArea RadiusCm;
+    // Field use per op: Slow RatioBp+DurationMs; SelfArea RadiusCm;
     // LowHpStatBonus RatioBp (HP threshold)+Stats; ControlDamageAmp RatioBp.
     UPROPERTY() uint16 Opcode = 0;
     UPROPERTY() int64 BaseP2 = 0;
@@ -967,8 +946,6 @@ struct FLDDemoEffectDefinition
     UPROPERTY() int64 MaxHPRatioBp = 0;
     // Coefficient of (Armor + MagicResist) on heavy shields, slams and parries (#345).
     UPROPERTY() int64 ResistRatioBp = 0;
-    // Parry missing-HP heal share (#345).
-    UPROPERTY() int64 HealMissingBp = 0;
     UPROPERTY() ELDDemoDamageType DamageType = ELDDemoDamageType::Physical;
     UPROPERTY() int64 DurationMs = 0;
     UPROPERTY() int64 DelayMs = 0;
@@ -997,8 +974,6 @@ struct FLDDemoEffectDefinition
     UPROPERTY() int64 SecondaryDurationMs = 0;
     // dash_contact_refund caps actual momentum grants; this cap never grows with level. brace: the record cap (grows with G).
     UPROPERTY() int64 LimitP2 = 0;
-    // dash_contact: every body the dash actually touches takes the native hit once (otherwise only the first Count).
-    UPROPERTY() bool bEveryContact = false;
     // overcap_extra_hit (A09): every StepRate attacks per second past the attack-speed maximum adds RatioBp extra-hit chance.
     UPROPERTY() FLDDemoRational StepRate;
     // #198 B basic_element: the element a primary basic applies (Water/Electric/Fire); None for every other operation.
@@ -1006,23 +981,13 @@ struct FLDDemoEffectDefinition
     // #198 F workshop terms: a cone angle (spread_unit, compress_cone) and a momentum-cost multiplier (cooldown_cost).
     UPROPERTY() FLDDemoRational AngleDegrees;
     UPROPERTY() int64 CostRatioBp = 0;
-    // Skill branch terms (issue #287 spec §5.1; field use per op in docs/systems/COMBAT_AND_GROWTH.md): a third duration
-    // (wall/center/recast stun, last-charge stun, dash ghost, free cast window), a second distance (trap wire), the scope and
-    // caster-only flag of a vulnerability, a recast's control and the remaining branch switches.
+    // Optional terms of some operations (field use per op in docs/systems/COMBAT_AND_GROWTH.md): a third duration (a
+    // wall or centre stun, a last-charge stun), a second distance (a trap's wire) and the remaining switches.
     UPROPERTY() int64 ExtraDurationMs = 0;
     UPROPERTY() FLDDemoRational ExtraDistanceCm;
-    UPROPERTY() ELDDemoDamageScope Scope = ELDDemoDamageScope::All;
-    UPROPERTY() ELDDemoRecastControl RecastControl = ELDDemoRecastControl::Same;
-    UPROPERTY() bool bOwnOnly = false;
-    UPROPERTY() bool bOnCatch = false;
     UPROPERTY() bool bCenterOnly = false;
     UPROPERTY() bool bAsDash = false;
-    UPROPERTY() bool bFreeDirection = false;
     UPROPERTY() bool bAlwaysCrit = false;
-    // Issue #287 P4: the ground state a ground_state effect leaves (ELDGroundStateKind; 0 = none) and whether N2's fan carries
-    // its owner's last applied element (3A2).
-    UPROPERTY() uint8 GroundKind = 0;
-    UPROPERTY() bool bCarryElement = false;
     // #198 F workshop field use (content.json key -> field): damage_ratio MultiplierBp (a damage multiplier of the target's
     // package), ratio RatioBp (a geometry/time multiplier or a share), cooldown_ratio SecondaryRatioBp, cost_ratio CostRatioBp,
     // angle AngleDegrees, range_cap and radius RadiusCm, distance DistanceCm, stun_duration/root_duration SecondaryDurationMs,
@@ -1084,38 +1049,23 @@ struct FLDDemoEffectDefinition
 
     ELDDemoEffectOp GetOp() const { return static_cast<ELDDemoEffectOp>(Opcode); }
 
-    // A hard control this effect is itself (root, stun, silence, disarm, taunt).
-    bool IsControl() const
-    {
-        const ELDDemoEffectOp Op = GetOp();
-        return Op == ELDDemoEffectOp::Root || Op == ELDDemoEffectOp::Stun || Op == ELDDemoEffectOp::Silence
-            || Op == ELDDemoEffectOp::Disarm || Op == ELDDemoEffectOp::Taunt;
-    }
-    // The duration of a control another delivery carries (a wall stun, a final-wave root, a centre stun, a last-hit stun,
-    // a blow's stun, a recast's same-target stun or replaced control, a brace answer's stun); null when it carries none.
-    // K05/K11 count these.
+    // A hard control this effect is itself (a stun).
+    bool IsControl() const { return GetOp() == ELDDemoEffectOp::Stun; }
+    // The duration of a control another delivery carries (a wall stun, a centre stun, a last-charge stun); null when it
+    // carries none. K05/K11 count these.
     int64* ComposedControlMs()
     {
         switch (GetOp())
         {
-        case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::ChannelCone: case ELDDemoEffectOp::GroundImpact:
-        case ELDDemoEffectOp::EmpowerBasic: case ELDDemoEffectOp::Fan: case ELDDemoEffectOp::CordonLine:
+        case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::GroundImpact: case ELDDemoEffectOp::EmpowerBasic:
             return ExtraDurationMs > 0 ? &ExtraDurationMs : nullptr;
-        case ELDDemoEffectOp::Recast:
-            return ExtraDurationMs > 0 ? &ExtraDurationMs
-                : RecastControl != ELDDemoRecastControl::Same && SecondaryDurationMs > 0 ? &SecondaryDurationMs : nullptr;
-        // S16 3A1: the brace answer stuns; backstab lunge stuns from rear/controlled; parry stance disarms on block.
-        case ELDDemoEffectOp::BraceStun: case ELDDemoEffectOp::BackstabLunge:
-            return DurationMs > 0 ? &DurationMs : nullptr;
-        case ELDDemoEffectOp::ParryStance:
-            return ExtraDurationMs > 0 ? &ExtraDurationMs : SecondaryDurationMs > 0 ? &SecondaryDurationMs : nullptr;
         default: return nullptr;
         }
     }
     bool HasControl() const { return IsControl() || const_cast<FLDDemoEffectDefinition*>(this)->ComposedControlMs() != nullptr; }
 };
 
-// #198: the one value set of an active (no ranks); its fixed amounts grow with the owner's level (LDSkillGrowth).
+// The one value set of an active; its fixed amounts grow with the owner's level (LDSkillGrowth).
 USTRUCT()
 struct FLDDemoAbilityValues
 {
@@ -1126,59 +1076,8 @@ struct FLDDemoAbilityValues
     UPROPERTY() TArray<FLDDemoEffectDefinition> Effects;
 };
 
-// Branch path helpers: the rank a path belongs to, its rank step key (2a, 2b, 3a1, 3a2, 3b1, 3b2) and its display row id.
-namespace LDSkillBranch
-{
-    inline uint8 RankOf(ELDSkillBranch Path)
-    {
-        return Path == ELDSkillBranch::None ? 1 : (Path == ELDSkillBranch::A || Path == ELDSkillBranch::B) ? 2 : 3;
-    }
-    inline const TCHAR* StepKey(ELDSkillBranch Path)
-    {
-        switch (Path)
-        {
-        case ELDSkillBranch::A: return TEXT("2a");
-        case ELDSkillBranch::B: return TEXT("2b");
-        case ELDSkillBranch::A1: return TEXT("3a1");
-        case ELDSkillBranch::A2: return TEXT("3a2");
-        case ELDSkillBranch::B1: return TEXT("3b1");
-        case ELDSkillBranch::B2: return TEXT("3b2");
-        default: return TEXT("");
-        }
-    }
-    inline FString DisplayId(const FString& AbilityId, ELDSkillBranch Path) { return AbilityId + TEXT("_") + StepKey(Path); }
-    // The rank-2 parent of a rank-3 path (A1/A2 -> A, B1/B2 -> B); None for any other path.
-    inline ELDSkillBranch ParentOf(ELDSkillBranch Path)
-    {
-        return (Path == ELDSkillBranch::A1 || Path == ELDSkillBranch::A2) ? ELDSkillBranch::A
-            : (Path == ELDSkillBranch::B1 || Path == ELDSkillBranch::B2) ? ELDSkillBranch::B : ELDSkillBranch::None;
-    }
-    // Whether Next is a legal rank-up from Current: None -> A|B, A -> A1|A2, B -> B1|B2.
-    inline bool IsNext(ELDSkillBranch Current, ELDSkillBranch Next)
-    {
-        return Current == ELDSkillBranch::None ? (Next == ELDSkillBranch::A || Next == ELDSkillBranch::B) : ParentOf(Next) == Current && Next != ELDSkillBranch::None;
-    }
-}
-
-// One branch variant of an active: its own target, windup, element, hit type and value set.
-USTRUCT()
-struct FLDDemoAbilityBranch
-{
-    GENERATED_BODY()
-
-    UPROPERTY() ELDSkillBranch Path = ELDSkillBranch::None;
-    UPROPERTY() FLDDemoTargetDefinition Target;
-    UPROPERTY() int64 WindupMs = 0;
-    // C-11: the share of its cooldown a committing form takes when control stops it before its release (0 = none).
-    UPROPERTY() int64 InterruptCooldownBp = 0;
-    UPROPERTY() ELDDemoSkillElement Element = ELDDemoSkillElement::None;
-    UPROPERTY() ELDDemoHitType HitType = ELDDemoHitType::Targeted;
-    // Spec §6.3: the vocabulary the compiler derives from element, delivery, control, displacement and shield (ELDCardVocab bits).
-    UPROPERTY() uint32 VocabMask = 0;
-    UPROPERTY() FLDDemoAbilityValues Values;
-};
-
-// #198: every ability is a single-level active learned into Q/W/E.
+// Modular skill crafting: every ability is a delivery blank (ground / directional / targeted / self) of one Q/W/E slot; the
+// build cards installed on it compose into its release terms (LDSkillCraft::Compose).
 USTRUCT()
 struct FLDDemoAbilityDefinition
 {
@@ -1186,29 +1085,16 @@ struct FLDDemoAbilityDefinition
 
     UPROPERTY() FString Id;
     UPROPERTY() uint8 NativeId = 0;
-    // True puts the active in the opening opportunity's pool; every active may be drawn by a later opportunity.
-    UPROPERTY() bool Opening = false;
-    // Modular skill crafting: a delivery blank (ground / directional / targeted / self). It has no branches; the build cards
-    // installed on it compose into its release terms (LDSkillCraft::Compose).
-    UPROPERTY() bool bCrafted = false;
     UPROPERTY() FLDDemoTargetDefinition Target;
     UPROPERTY() int64 WindupMs = 0;
     UPROPERTY() FString CooldownFamily;
     UPROPERTY() ELDDemoSkillElement Element = ELDDemoSkillElement::None;
     UPROPERTY() ELDDemoHitType HitType = ELDDemoHitType::Targeted;
-    // Spec §6.3: the level-1 vocabulary (ELDCardVocab bits); a learned branch carries its own.
+    // Spec §6.3: the vocabulary (ELDCardVocab bits).
     UPROPERTY() uint32 VocabMask = 0;
     UPROPERTY() FLDDemoAbilityValues Values;
-    // The six branch variants in path order A, B, A1, A2, B1, B2: each is the level-1 definition with its rank steps'
-    // patches applied (the content compiler resolves them); level growth and the rank scales apply on top.
-    UPROPERTY() TArray<FLDDemoAbilityBranch> Branches;
 
     ELDDemoAbilityId GetNativeId() const { return static_cast<ELDDemoAbilityId>(NativeId); }
-    // The variant a branch path names; null for None or a missing path.
-    const FLDDemoAbilityBranch* FindBranch(ELDSkillBranch Path) const
-    {
-        return Branches.FindByPredicate([Path](const FLDDemoAbilityBranch& Row) { return Row.Path == Path && Path != ELDSkillBranch::None; });
-    }
 };
 
 // #198: one of the five point-bought stats; each allocated point adds PerPoint (flat and additive percent terms).
@@ -1375,8 +1261,8 @@ struct FLDDemoProgressionDefinition
     UPROPERTY() int64 XPStart = 0;
     UPROPERTY() TArray<int64> XPThresholds;
     UPROPERTY() TArray<int64> XPToNext;
-    // #198: reaching each of these levels enqueues one more active opportunity (after the opening one), distinct and ascending.
-    UPROPERTY() TArray<int32> ActiveOfferLevels;
+    // The levels W and E open at (Q is open from the start), distinct and ascending (LDProgression::UnlockedSlots).
+    UPROPERTY() TArray<int32> SlotLevels;
 };
 
 USTRUCT()

@@ -224,7 +224,6 @@ struct FLDResultBuildActive
    GENERATED_BODY()
    UPROPERTY() FName DefinitionId;
    UPROPERTY() uint8 Slot = 0;
-   UPROPERTY() ELDSkillBranch Branch = ELDSkillBranch::None;
 };
 
 USTRUCT()
@@ -278,7 +277,6 @@ struct FLDResultGrowthPhase
     UPROPERTY() int64 Allocated = 0;
     UPROPERTY() int64 Refunded = 0;
     UPROPERTY() int64 BoughtCards = 0;
-    UPROPERTY() int64 BoughtSkills = 0;
     UPROPERTY() int64 RefreshedShop = 0;
     UPROPERTY() TArray<FLDResultBuildActive> Skills;
     UPROPERTY() TArray<FName> AcquiredCards;

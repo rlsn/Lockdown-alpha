@@ -162,32 +162,18 @@ public:
     // Prepared only; ALDGrowthDirector's evaluation-only entry and reward composite guard the actual commit.
     FLDPrepareGrowthResult DevPrepareEvaluationExperience(const FGuid& ContenderId, int64 GrantXP,
         const TArray<FName>& LevelCards) const;
-    // DEV growth fixture (LDDevGrowthFixture.h): queues one active offer (one to three distinct actives) for this
-    // contender's next drawn head offers, oldest first. Every id must be an active the build neither holds nor keeps as a
-    // blueprint and an offer must still be left to draw; each head draw re-resolves its preset against that build. The
-    // opening offer is drawn in BeginMatch, so it can only be preset in the Lobby through LDDevGrowthFixture::StageOffer.
-    bool DevQueueOffer(const FGuid& ContenderId, const TArray<FName>& DefinitionIds, FString& Error);
-    // DEV test commands (LDDevTestProtocol.h, Transactions permit), each one revision-bumping build change installed like
-    // a build command (Combat projection when it changes Combat's view), Alive or Dead, without the safe window:
-    // GrantBlueprint adds an active the build neither holds nor keeps as a pending blueprint;
-    // LearnActive learns an active into slot Slot-1 (1..3, replacing and forgetting the active there) or, with Slot 0,
-    // into the lowest empty slot (NoEmptySlot when full), consuming its blueprint when it had one;
-    // AllocatePoints spends Amount unspent points on one stat.
-    // None when installed; otherwise nothing changed, AuthorityFault meaning the boundary must fault.
-    ELDGrowthReason DevGrantBlueprint(const FGuid& ContenderId, FName DefinitionId, const FLDGameplayWritePermit& Permit,
-        FString& Detail);
-    ELDGrowthReason DevLearnActive(const FGuid& ContenderId, FName DefinitionId, uint8 Slot, const FLDGameplayWritePermit& Permit,
-        FString& Detail);
+    // DEV test AllocatePoints (LDDevTestProtocol.h, Transactions permit): Amount unspent points on one stat, one
+    // revision-bumping build change installed like a build command, Alive or Dead. None when installed; otherwise nothing
+    // changed, AuthorityFault meaning the boundary must fault.
     ELDGrowthReason DevAllocatePoints(const FGuid& ContenderId, FName StatId, int64 Amount, const FLDGameplayWritePermit& Permit,
         FString& Detail);
-    // DEV test reset to the match start, prepared for ApplyPreparedGrowth inside one composite: level 1, zero XP, no
-    // actives, blueprints, cards, allocated or permanently spent points, the opening opportunity only (none consumed or
-    // bought, no records) and a fresh opening offer drawn at Apply exactly as BeginMatch draws it. Build, progression and offer
-    // revisions keep rising, so every in-flight command of the old state is refused as stale; request streams and receipts
-    // stay.
+    // DEV test reset to the match start, prepared for ApplyPreparedGrowth inside one composite: level 1 with Q's default
+    // delivery, zero XP, no cards, allocated or permanently spent points, and a fresh opening card offer drawn at Apply
+    // exactly as BeginMatch draws it. Build, progression and offer revisions keep rising, so every in-flight command of the
+    // old state is refused as stale; request streams and receipts stay.
     FLDPrepareGrowthResult DevPrepareReset(const FGuid& ContenderId) const;
     // DEV breakout preset (LDBreakoutPresets) on a match-start record (after DevPrepareReset): its max-level build installed
-    // like a build command, every active opportunity consumed (the first skill as the opening one), no card offer pending.
+    // like a build command, no card offer pending.
     ELDGrowthReason DevApplyBreakoutPreset(const FGuid& ContenderId, FName PresetId, const FLDGameplayWritePermit& Permit,
         FString& Detail);
 #endif
@@ -207,25 +193,23 @@ private:
 
     FLDBuildReceipt RejectPending(FRecord& Record, const FLDBuildCommand& Command, ELDGrowthReason Reason,
         const FLDGameplayWritePermit* Permit);
-    // Draws the queue head's offer when the queue has an opportunity without one and an active is eligible for it; with
-    // no eligible active the opportunity keeps waiting without an offer.
-    void DrawHead(const FGuid& ContenderId, FRecord& Record);
-    // The card offer queue's head (spec §6.4): drawn when none is current, one is queued and the opening active is chosen.
+    // The card offer queue's head (spec §6.4): drawn when none is current and one is queued.
     void DrawCardHead(const FGuid& ContenderId, FRecord& Record);
     // Installs NewBuild (and NewProgression when bProgressionChanged) with the next revisions and the Combat projection
     // when the build changes what Combat sees (level, points, learned actives or installed cards), all prepared before
     // anything is written,
-    // then draws a due head. None when installed; a rejection reason when nothing changed; AuthorityFault when the domain
+    // then draws a due card offer. None when installed; a rejection reason when nothing changed; AuthorityFault when the domain
     // or the permit was lost before the install.
     ELDGrowthReason InstallBuild(const FGuid& ContenderId, FRecord& Record, FLDGrowthBuild&& NewBuild,
         FLDProgressionState&& NewProgression, bool bProgressionChanged, const FLDGameplayWritePermit& Permit);
     // The current result-report phase (rest index, or the final field after the last timed segment) of Record, sized on use.
     FLDResultGrowthPhase& ReportPhase(FRecord& Record) const;
-    // Every card definition whose owned count (fusion tiers included) a committed build raised over Before joins the current
-    // report phase's acquired cards, whichever path committed it: a pick, a shop buy, an element medal or a level reward.
-    // Unpacking a fused medal re-serials copies already owned and adds nothing.
-    void NoteAcquiredCards(FRecord& Record, const TArray<FLDCardInstance>& Before) const;
-    // The match stage (ALDGameMode::ReadBuildStage), life phase and build safe window of ContenderId now; false
+    // Every delivery a slot took since Before joins the current report phase's skills, and every card definition whose owned
+    // count (fusion tiers included) the committed build raised over Before its acquired cards, whichever path committed it:
+    // a pick, a shop buy, an element medal or a level reward. Unpacking a fused medal re-serials copies already owned and
+    // adds nothing.
+    void NoteAcquired(FRecord& Record, const FLDGrowthBuild& Before) const;
+    // The match stage (ALDGameMode::ReadBuildStage) and life phase of ContenderId now; false
     // (StaleContext) without a life read.
     bool ReadBuildContext(const FGuid& ContenderId, LDProgression::FBuildContext& Out, uint32& OutLife) const;
     ALDGameMode* Mode() const;
@@ -236,8 +220,4 @@ private:
     TMap<FGuid, FRecord> Records;
     // #198 session D: PK award identities already paid in this match.
     TSet<FGuid> PaidPKAwards;
-#if WITH_DEV_AUTOMATION_TESTS
-    // Queued DEV preset offers per contender, oldest first; BeginMatch replaces them with the roster's Lobby-staged offers.
-    TMap<FGuid, TArray<TArray<FName>>> DevOfferQueue;
-#endif
 };

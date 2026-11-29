@@ -24,8 +24,6 @@ bool LDDevTest::IsKnownOp(ELDDevTestOp Op)
     case ELDDevTestOp::ResetToMatchStart:
     case ELDDevTestOp::RefreshCamps:
     case ELDDevTestOp::OpenCapture:
-    case ELDDevTestOp::GrantBlueprint:
-    case ELDDevTestOp::LearnActive:
     case ELDDevTestOp::AllocatePoints:
     case ELDDevTestOp::SkipPreparation:
     case ELDDevTestOp::SetPeaceful:
@@ -34,7 +32,6 @@ bool LDDevTest::IsKnownOp(ELDDevTestOp Op)
     case ELDDevTestOp::SpawnGroundState:
     case ELDDevTestOp::SetDailyPreset:
     case ELDDevTestOp::SetMomentum:
-    case ELDDevTestOp::GrantSkillPoint:
     case ELDDevTestOp::SetInvulnerable:
     case ELDDevTestOp::SetCountdownPaused:
     case ELDDevTestOp::AdvanceCountdown:
@@ -57,8 +54,6 @@ const TCHAR* LDDevTest::OpName(ELDDevTestOp Op)
     case ELDDevTestOp::ResetToMatchStart: return TEXT("ResetToMatchStart");
     case ELDDevTestOp::RefreshCamps: return TEXT("RefreshCamps");
     case ELDDevTestOp::OpenCapture: return TEXT("OpenCapture");
-    case ELDDevTestOp::GrantBlueprint: return TEXT("GrantBlueprint");
-    case ELDDevTestOp::LearnActive: return TEXT("LearnActive");
     case ELDDevTestOp::AllocatePoints: return TEXT("AllocatePoints");
     case ELDDevTestOp::SkipPreparation: return TEXT("SkipPreparation");
     case ELDDevTestOp::SetPeaceful: return TEXT("SetPeaceful");
@@ -67,7 +62,6 @@ const TCHAR* LDDevTest::OpName(ELDDevTestOp Op)
     case ELDDevTestOp::SpawnGroundState: return TEXT("SpawnGroundState");
     case ELDDevTestOp::SetDailyPreset: return TEXT("SetDailyPreset");
     case ELDDevTestOp::SetMomentum: return TEXT("SetMomentum");
-    case ELDDevTestOp::GrantSkillPoint: return TEXT("GrantSkillPoint");
     case ELDDevTestOp::SetInvulnerable: return TEXT("SetInvulnerable");
     case ELDDevTestOp::SetCountdownPaused: return TEXT("SetCountdownPaused");
     case ELDDevTestOp::AdvanceCountdown: return TEXT("AdvanceCountdown");
@@ -106,15 +100,13 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
     {
         return ELDGrowthReason::InvalidRequest;
     }
-    const bool bNamesDefinition = Command.Op == ELDDevTestOp::GrantBlueprint || Command.Op == ELDDevTestOp::LearnActive
-        || Command.Op == ELDDevTestOp::AllocatePoints || Command.Op == ELDDevTestOp::ApplyBreakoutPreset;
+    const bool bNamesDefinition = Command.Op == ELDDevTestOp::AllocatePoints || Command.Op == ELDDevTestOp::ApplyBreakoutPreset;
     FName Decoded;
     if (bNamesDefinition ? !Command.Definition.Decode(Decoded) : !(Command.Definition == FLDDefinitionWire()))
     {
         return ELDGrowthReason::InvalidRequest;
     }
-    const uint8 MaxSlot = Command.Op == ELDDevTestOp::LearnActive ? 3 : 0;
-    if (Command.Slot > MaxSlot)
+    if (Command.Slot != 0)
     {
         return ELDGrowthReason::InvalidRequest;
     }
@@ -218,8 +210,6 @@ const TCHAR* LDDevTest::OpLabel(ELDDevTestOp Op)
     case ELDDevTestOp::ResetToMatchStart: return TEXT("重置到开局");
     case ELDDevTestOp::RefreshCamps: return TEXT("刷新野怪");
     case ELDDevTestOp::OpenCapture: return TEXT("提前开圈");
-    case ELDDevTestOp::GrantBlueprint: return TEXT("授予技能图纸");
-    case ELDDevTestOp::LearnActive: return TEXT("直接学会技能");
     case ELDDevTestOp::AllocatePoints: return TEXT("分配属性点");
     case ELDDevTestOp::SkipPreparation: return TEXT("跳过准备，进入场景");
     case ELDDevTestOp::SetPeaceful: return TEXT("和平模式");
@@ -228,7 +218,6 @@ const TCHAR* LDDevTest::OpLabel(ELDDevTestOp Op)
     case ELDDevTestOp::SpawnGroundState: return TEXT("生成地面状态");
     case ELDDevTestOp::SetDailyPreset: return TEXT("下一局热点");
     case ELDDevTestOp::SetMomentum: { static const FString Label=FString(TEXT("设置"))+LDTerms::Momentum; return *Label; }
-    case ELDDevTestOp::GrantSkillPoint: return TEXT("加 1 个技能点");
     case ELDDevTestOp::SetInvulnerable: return TEXT("生命不减");
     case ELDDevTestOp::SetCountdownPaused: return TEXT("阶段倒计时暂停");
     case ELDDevTestOp::AdvanceCountdown: return TEXT("阶段倒计时前进");

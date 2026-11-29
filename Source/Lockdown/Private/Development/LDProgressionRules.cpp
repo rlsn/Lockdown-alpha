@@ -63,11 +63,6 @@ bool ProgressionValidTable(const FLDDemoProgressionDefinition& P)
     return true;
 }
 
-bool ProgressionIdLess(FName A, FName B)
-{
-    return A.ToString().Compare(B.ToString(), ESearchCase::CaseSensitive) < 0;
-}
-
 const FLDDemoAbilityDefinition* ProgressionFindAbility(const FLDDemoContentDefinitions& Content, FName Id)
 {
     return Content.Abilities.FindByPredicate([&](const FLDDemoAbilityDefinition& Row) { return FName(*Row.Id) == Id; });
@@ -80,11 +75,12 @@ const FLDDemoCardDefinition* ProgressionFindCard(const FLDDemoContentDefinitions
 
 // Modular skill crafting: whether the crafted skill Active of Build can still be released from a full bar, from its
 // compiled cost (LDSkillCraft::Castable over every card installed on it, copies repeated). The one gate of every install on
-// a crafted host, every delivery swap and ValidateBuild. Not a crafted skill: true. An unknown card definition: false.
+// a crafted host, every delivery swap and ValidateBuild. An unknown skill: true (ValidateBuild refuses it). An unknown card
+// definition: false.
 bool ProgressionCraftedCastable(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Active)
 {
     const FLDDemoAbilityDefinition* Host = ProgressionFindAbility(Content, Active);
-    if (!Host || !Host->bCrafted) { return true; }
+    if (!Host) { return true; }
     TArray<const FLDDemoCardDefinition*> Cards;
     for (const FLDCardInstance& Card : Build.Cards)
     {
@@ -100,7 +96,6 @@ bool ProgressionCraftedCastable(const FLDDemoContentDefinitions& Content, const 
 void ProgressionSortBuild(FLDGrowthBuild& Build)
 {
     Build.Actives.Sort([](const FLDLearnedActive& A, const FLDLearnedActive& B) { return A.Slot < B.Slot; });
-    Build.PendingBlueprints.Sort([](FName A, FName B) { return ProgressionIdLess(A, B); });
     Build.Cards.Sort([](const FLDCardInstance& A, const FLDCardInstance& B) { return A.Serial < B.Serial; });
 }
 
@@ -128,11 +123,6 @@ const FLDLearnedActive* FLDGrowthBuild::FindActive(FName Id) const
 int32 FLDGrowthBuild::ActiveInSlot(uint8 Slot) const
 {
     return Actives.IndexOfByPredicate([&](const FLDLearnedActive& Active) { return Active.Slot == Slot; });
-}
-
-bool FLDGrowthBuild::HasBlueprint(FName Id) const
-{
-    return PendingBlueprints.Contains(Id);
 }
 
 const FLDCardInstance* FLDGrowthBuild::FindCard(uint16 Serial) const
@@ -179,18 +169,8 @@ ELDGrowthReason LDProgression::LevelForXP(const FLDDemoProgressionDefinition& Pr
     return ELDGrowthReason::None;
 }
 
-uint8 LDProgression::ActiveOpportunitiesAt(const FLDDemoProgressionDefinition& Progression, uint8 Level)
-{
-    uint8 Earned = 1;
-    for (const int32 OfferLevel : Progression.ActiveOfferLevels)
-    {
-        Earned += OfferLevel <= Level ? 1 : 0;
-    }
-    return Earned;
-}
-
 ELDGrowthReason LDProgression::PlanExperience(const FLDDemoProgressionDefinition& Progression, int64 CurrentXP,
-    uint8 CurrentLevel, uint8 LevelActiveEarned, int64 Grant, FExperienceChange& Out)
+    uint8 CurrentLevel, int64 Grant, FExperienceChange& Out)
 {
     Out = FExperienceChange();
     if (Grant < 0)
@@ -202,7 +182,7 @@ ELDGrowthReason LDProgression::PlanExperience(const FLDDemoProgressionDefinition
     {
         return Reason;
     }
-    if (Before != CurrentLevel || LevelActiveEarned != ActiveOpportunitiesAt(Progression, Before))
+    if (Before != CurrentLevel)
     {
         return ELDGrowthReason::DataInvalid;
     }
@@ -219,7 +199,6 @@ ELDGrowthReason LDProgression::PlanExperience(const FLDDemoProgressionDefinition
     Out.NewXP = NewXP;
     Out.LevelBefore = Before;
     Out.LevelAfter = After;
-    Out.ActiveEarnedAfter = ActiveOpportunitiesAt(Progression, After);
     return ELDGrowthReason::None;
 }
 
@@ -328,7 +307,7 @@ ELDGrowthReason LDProgression::UnspentPoints(const FLDDemoContentDefinitions& Co
     {
         return ELDGrowthReason::ArithmeticOverflow;
     }
-    // #198 session D: PK participation, winner and betting points and the offer skips add to the earned ones.
+    // #198 session D: PK participation, winner and betting points and the card offer skips add to the earned ones.
     if (!ProgressionCheckedAdd(Earned, Build.AwardedPoints, Earned))
     {
         return ELDGrowthReason::ArithmeticOverflow;
@@ -348,6 +327,7 @@ FLDGrowthBuild LDProgression::StartBuild(const FLDDemoContentDefinitions& Conten
     Build.Level = 1;
     Build.StatPoints.Init(0, Content.Stats.Num());
     Build.Revision = 1;
+    OpenSlots(Content, Build);
     return Build;
 }
 
@@ -362,7 +342,7 @@ ELDGrowthReason LDProgression::ValidateBuild(const FLDDemoContentDefinitions& Co
     if (Content.Progression.ActiveSlots != 3 || Build.StatPoints.Num() != Content.Stats.Num() || !Build.SpentPoints(Spent)
         || Build.BoughtBuildCards < 0 || Build.BoughtBuildCards > Content.Parameters.Shop.SkillPointMaxPerMatch
         || Build.BoughtMedals < 0 || Build.BoughtMedals > Content.Parameters.Shop.MedalMaxPerMatch
-        || Build.AwardedPoints < 0 || Build.ShopSpentPoints < 0 || Build.DevSkillPoints < 0
+        || Build.AwardedPoints < 0 || Build.ShopSpentPoints < 0
         || Build.Actives.Num() > Content.Progression.ActiveSlots)
     {
         return ELDGrowthReason::DataInvalid;
@@ -371,25 +351,9 @@ ELDGrowthReason LDProgression::ValidateBuild(const FLDDemoContentDefinitions& Co
     {
         const FLDLearnedActive& Active = Build.Actives[Index];
         const FLDDemoAbilityDefinition* Ability = ProgressionFindAbility(Content, Active.Id);
-        if (Active.Slot >= Content.Progression.ActiveSlots || !Ability
-            || (Ability->bCrafted && CraftedSlot(*Ability) != int32(Active.Slot))
-            || (Active.Branch != ELDSkillBranch::None && !Ability->FindBranch(Active.Branch))
+        if (Active.Slot >= UnlockedSlots(Content, Build) || !Ability || CraftedSlot(*Ability) != int32(Active.Slot)
             || (Index > 0 && Build.Actives[Index - 1].Slot >= Active.Slot)
             || Build.Actives.ContainsByPredicate([&Active](const FLDLearnedActive& Other) { return &Other != &Active && Other.Id == Active.Id; }))
-        {
-            return ELDGrowthReason::DataInvalid;
-        }
-    }
-    if (SkillPoints(Content, Build) < 0)
-    {
-        return ELDGrowthReason::DataInvalid;
-    }
-    for (int32 Index = 0; Index < Build.PendingBlueprints.Num(); ++Index)
-    {
-        const FName Id = Build.PendingBlueprints[Index];
-        const FLDDemoAbilityDefinition* Ability = ProgressionFindAbility(Content, Id);
-        if (!Ability || Ability->bCrafted || Build.FindActive(Id)
-            || (Index > 0 && !ProgressionIdLess(Build.PendingBlueprints[Index - 1], Id)))
         {
             return ELDGrowthReason::DataInvalid;
         }
@@ -434,102 +398,6 @@ ELDGrowthReason LDProgression::ValidateBuild(const FLDDemoContentDefinitions& Co
     return ELDGrowthReason::None;
 }
 
-ELDGrowthReason LDProgression::EligibleActives(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
-    uint8 Ordinal, TArray<FName>& Out)
-{
-    Out.Reset();
-    if (Ordinal == 0)
-    {
-        return ELDGrowthReason::DataInvalid;
-    }
-    if (const ELDGrowthReason Reason = ValidateBuild(Content, Build); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
-    {
-        const FName Id(*Ability.Id);
-        // A crafted delivery is placed by SetDelivery, never offered.
-        if (Ability.bCrafted || (Ordinal == 1 && !Ability.Opening) || Build.FindActive(Id) || Build.HasBlueprint(Id))
-        {
-            continue;
-        }
-        Out.Add(Id);
-    }
-    return ELDGrowthReason::None;
-}
-
-ELDGrowthReason LDProgression::DrawActiveOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
-    uint8 Ordinal, uint64 Seed, TArray<FName>& Out)
-{
-    Out.Reset();
-    TArray<FName> Remaining;
-    if (const ELDGrowthReason Reason = EligibleActives(Content, Build, Ordinal, Remaining); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    const auto Ability = [&Content](FName Id) { return ProgressionFindAbility(Content, Id); };
-    const auto Scales = [](const FLDDemoAbilityDefinition& Row, bool bAD)
-    {
-        return Row.Values.Effects.ContainsByPredicate([bAD](const FLDDemoEffectDefinition& Effect)
-            { return (bAD ? Effect.ADRatioBp : Effect.APRatioBp) > 0; });
-    };
-    // A later offer leans twice toward the side the build invests in (strength: attack damage; brains: ability power).
-    const int32 Strength = Content.StatDesignIndex(TEXT("stat_strength")), Brains = Content.StatDesignIndex(TEXT("stat_brains"));
-    const int32 StrengthPoints = Build.StatPoints.IsValidIndex(Strength) ? Build.StatPoints[Strength] : 0;
-    const int32 BrainsPoints = Build.StatPoints.IsValidIndex(Brains) ? Build.StatPoints[Brains] : 0;
-    const auto Weight = [&](FName Id) -> int64
-    {
-        const FLDDemoAbilityDefinition* Row = Ability(Id);
-        if (!Row || Ordinal == 1 || StrengthPoints == BrainsPoints) { return 1; }
-        return Scales(*Row, StrengthPoints > BrainsPoints) ? 2 : 1;
-    };
-    uint64 State = Seed;
-    const auto PickFrom = [&](const TFunctionRef<bool(const FLDDemoAbilityDefinition&)>& Fits)
-    {
-        int64 Total = 0;
-        for (FName Id : Remaining) { const FLDDemoAbilityDefinition* Row = Ability(Id); Total += Row && Fits(*Row) ? Weight(Id) : 0; }
-        if (Total <= 0) { return; }
-        int64 Roll = int64(ProgressionSplitMix64(State) % uint64(Total));
-        for (int32 Index = 0; Index < Remaining.Num(); ++Index)
-        {
-            const FLDDemoAbilityDefinition* Row = Ability(Remaining[Index]);
-            const int64 Here = Row && Fits(*Row) ? Weight(Remaining[Index]) : 0;
-            if (Roll < Here) { Out.Add(Remaining[Index]); Remaining.RemoveAt(Index); return; }
-            Roll -= Here;
-        }
-    };
-    // The opening offer draws one melee brawl (a single-target or self attack-damage skill), one ranged, area or spell skill
-    // and one mobility or control skill, so every opening fits some build; a bucket with nothing left is filled from the rest.
-    if (Ordinal == 1)
-    {
-        const auto ScalesAD = [](const FLDDemoAbilityDefinition& Row)
-            { return Row.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.ADRatioBp > 0; }); };
-        PickFrom([&ScalesAD](const FLDDemoAbilityDefinition& Row)
-            { return (Row.HitType == ELDDemoHitType::Targeted || Row.HitType == ELDDemoHitType::Self) && ScalesAD(Row); });
-        PickFrom([&ScalesAD](const FLDDemoAbilityDefinition& Row)
-            { return Row.HitType == ELDDemoHitType::Projectile || Row.HitType == ELDDemoHitType::Area
-                || (Row.HitType == ELDDemoHitType::Targeted && !ScalesAD(Row)); });
-        PickFrom([](const FLDDemoAbilityDefinition& Row)
-            { return Row.HitType == ELDDemoHitType::Dash
-                || Row.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.HasControl(); }); });
-    }
-    while (Out.Num() < 3 && !Remaining.IsEmpty())
-    {
-        const int32 Before = Out.Num();
-        PickFrom([](const FLDDemoAbilityDefinition&) { return true; });
-        if (Out.Num() == Before) { break; }
-    }
-    return ELDGrowthReason::None;
-}
-
-uint64 LDProgression::OfferSeed(const FGuid& MatchSecret, const FGuid& Contender, uint8 Ordinal)
-{
-    uint32 Words[9] = {MatchSecret.A, MatchSecret.B, MatchSecret.C, MatchSecret.D,
-        Contender.A, Contender.B, Contender.C, Contender.D, Ordinal};
-    return CityHash64(reinterpret_cast<const char*>(Words), sizeof(Words));
-}
-
 bool LDProgression::IsRestWindow(const FBuildContext& Context)
 {
     return Context.Stage == EMatchStage::Rest;
@@ -565,15 +433,18 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     }
     switch (Kind)
     {
+    // The fixed actives, their offers, blueprints and ranks are retired: a stale client's command gets that reason.
     case ELDBuildCommandKind::ActiveChoice:
-    case ELDBuildCommandKind::SkipActiveOffer:
     case ELDBuildCommandKind::LearnBlueprint:
-    case ELDBuildCommandKind::AllocatePoints:
-    case ELDBuildCommandKind::Respec:
     case ELDBuildCommandKind::ReplaceActive:
     case ELDBuildCommandKind::ForgetActive:
-    case ELDBuildCommandKind::FinalMod:
+    case ELDBuildCommandKind::SkipActiveOffer:
     case ELDBuildCommandKind::RankUpSkill:
+    case ELDBuildCommandKind::SellBlueprint:
+        return ELDGrowthReason::CommandRetired;
+    case ELDBuildCommandKind::AllocatePoints:
+    case ELDBuildCommandKind::Respec:
+    case ELDBuildCommandKind::FinalMod:
     case ELDBuildCommandKind::PickCard:
     case ELDBuildCommandKind::SkipCards:
     case ELDBuildCommandKind::RerollCards:
@@ -581,7 +452,6 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::UninstallCard:
     case ELDBuildCommandKind::ShopBuy:
     case ELDBuildCommandKind::ShopRefresh:
-    case ELDBuildCommandKind::SellBlueprint:
     case ELDBuildCommandKind::SetDelivery:
         break;
     default:
@@ -597,14 +467,8 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     {
     // #222: the own build commands are open in every stage of a running match, alive or dead, in combat and in a PK; the
     // server still checks the resources, slots and structure of each one.
-    case ELDBuildCommandKind::ActiveChoice:
-    case ELDBuildCommandKind::SkipActiveOffer:
-    case ELDBuildCommandKind::LearnBlueprint:
     case ELDBuildCommandKind::AllocatePoints:
-    // A pending blueprint replaces a learned skill or is sold whenever it could be learned.
-    case ELDBuildCommandKind::ReplaceActive:
-    case ELDBuildCommandKind::SellBlueprint:
-    // A slot's crafted delivery is put or changed whenever a blueprint could be learned.
+    // A slot's crafted delivery changes whenever the build does.
     case ELDBuildCommandKind::SetDelivery:
     // Spec §6.1/§6.4: the card commands are open whenever the build is.
     case ELDBuildCommandKind::PickCard:
@@ -613,19 +477,12 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::InstallCard:
     case ELDBuildCommandKind::UninstallCard:
         return ELDGrowthReason::None;
-    // Skill points and rank-ups are retired.
-    case ELDBuildCommandKind::RankUpSkill:
-        return ELDGrowthReason::SkillRanksRetired;
-    // The rest shop (spec §3.13) and the rest rebuilds (respec, replace, forget) keep the rest build window (the build and
-    // payout steps) and a living body.
+    // The rest shop (spec §3.13) and the respec keep the rest build window (the build and payout steps) and a living body.
     case ELDBuildCommandKind::ShopBuy:
     case ELDBuildCommandKind::ShopRefresh:
     case ELDBuildCommandKind::Respec:
         return Context.Stage == EMatchStage::RestLocked ? ELDGrowthReason::BuildLocked
             : !bRest ? ELDGrowthReason::NotRestWindow : bDead ? ELDGrowthReason::Dead : ELDGrowthReason::None;
-    case ELDBuildCommandKind::ForgetActive:
-        return Context.Stage == EMatchStage::RestLocked ? ELDGrowthReason::BuildLocked
-            : !bRest ? ELDGrowthReason::ReplacementNotAllowed : bDead ? ELDGrowthReason::Dead : ELDGrowthReason::None;
     // Phase 9: the final mod is taken in the final rest's build window (or its payout), with a living body.
     case ELDBuildCommandKind::FinalMod:
         return Context.Stage == EMatchStage::RestLocked ? ELDGrowthReason::BuildLocked
@@ -633,25 +490,6 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     default:
         return ELDGrowthReason::InvalidRequest;
     }
-}
-
-bool LDProgression::PickLearnSlot(const FLDGrowthBuild& Build, uint8 Preferred, uint8& OutSlot)
-{
-    OutSlot = 0;
-    if (Preferred < 3 && Build.ActiveInSlot(Preferred) == INDEX_NONE)
-    {
-        OutSlot = Preferred;
-        return true;
-    }
-    for (uint8 Slot = 0; Slot < 3; ++Slot)
-    {
-        if (Build.ActiveInSlot(Slot) == INDEX_NONE)
-        {
-            OutSlot = Slot;
-            return true;
-        }
-    }
-    return false;
 }
 
 namespace
@@ -714,69 +552,6 @@ void ProgressionTransferOrReclaimAttachments(const FLDDemoContentDefinitions& Co
 }
 }
 
-ELDGrowthReason LDProgression::ApplyActiveChoice(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
-    FName Option, bool bLearnIfPossible, uint8 PreferredSlot, const FBuildContext& Context, FLDGrowthBuild& Out,
-    FChoiceOutcome& Outcome, FName* OutForgotten, TArray<uint16>* OutReclaimed)
-{
-    Out = Current;
-    Outcome = FChoiceOutcome();
-    if (OutForgotten) { *OutForgotten = NAME_None; }
-    if (OutReclaimed) { OutReclaimed->Reset(); }
-    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    if (PreferredSlot != FLDBuildCommand::AnySlot && (PreferredSlot >= 3 || !bLearnIfPossible))
-    {
-        return ELDGrowthReason::InvalidRequest;
-    }
-    if (!ProgressionFindAbility(Content, Option) || Current.FindActive(Option) || Current.HasBlueprint(Option))
-    {
-        return ELDGrowthReason::InvalidOption;
-    }
-    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::ActiveChoice, Context); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    if (bLearnIfPossible)
-    {
-        uint8 Slot = 0;
-        if (PickLearnSlot(Current, PreferredSlot, Slot))
-        {
-            Out.Actives.Add({Option, Slot});
-            ProgressionSortBuild(Out);
-            Outcome.Result = ELDBuildChoiceResult::Learned;
-            Outcome.Slot = Slot;
-            return ELDGrowthReason::None;
-        }
-        // Full 3-slot bar with an explicit target slot replaces that slot in-place (refunding its skill-rank points and
-        // keeping compatible skill cards); AnySlot keeps storing as a pending blueprint.
-        if (PreferredSlot < 3 && Context.LifePhase == ELDLifePhase::Alive)
-        {
-            const int32 ReplaceIdx = Current.ActiveInSlot(PreferredSlot);
-            if (ReplaceIdx != INDEX_NONE)
-            {
-                const FName Forgotten = Current.Actives[ReplaceIdx].Id;
-                Out.Actives.RemoveAt(ReplaceIdx);
-                Out.Actives.Add({Option, PreferredSlot});
-                ProgressionSortBuild(Out);
-                TArray<uint16> LocalReclaimed;
-                ProgressionTransferOrReclaimAttachments(Content, Out, Forgotten, Option, LocalReclaimed);
-                if (OutForgotten) { *OutForgotten = Forgotten; }
-                if (OutReclaimed) { *OutReclaimed = MoveTemp(LocalReclaimed); }
-                Outcome.Result = ELDBuildChoiceResult::Learned;
-                Outcome.Slot = PreferredSlot;
-                return ELDGrowthReason::None;
-            }
-        }
-        Outcome.StoredReason = ELDGrowthReason::NoEmptySlot;
-    }
-    Out.PendingBlueprints.Add(Option);
-    ProgressionSortBuild(Out);
-    Outcome.Result = ELDBuildChoiceResult::StoredAsBlueprint;
-    return ELDGrowthReason::None;
-}
-
 namespace
 {
 // Spec §6.4: an offer skip pays stat points, awarded like the PK points.
@@ -789,41 +564,8 @@ ELDGrowthReason ProgressionAwardPoints(FLDGrowthBuild& Build, int64 Points)
 }
 }
 
-ELDGrowthReason LDProgression::ApplySkipActiveOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
-    const FBuildContext& Context, FLDGrowthBuild& Out, int64& OutPoints, FChoiceOutcome* OutPlaced, FName* OutPlacedId)
-{
-    Out = Current;
-    OutPoints = 0;
-    if (OutPlaced) { *OutPlaced = FChoiceOutcome(); }
-    if (OutPlacedId) { *OutPlacedId = NAME_None; }
-    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None) { return Reason; }
-    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::SkipActiveOffer, Context); Reason != ELDGrowthReason::None)
-    { return Reason; }
-    const int64 Points = Content.Parameters.ActiveSkipPoints;
-    if (const ELDGrowthReason Reason = ProgressionAwardPoints(Out, Points); Reason != ELDGrowthReason::None)
-    {
-        Out = Current;
-        return Reason;
-    }
-    OutPoints = Points;
-    // The skipped opportunity's slot still gets a skill: the lowest empty unlocked slot takes its default delivery.
-    for (uint8 Slot = 0; Slot < UnlockedSlots(Content, Current); ++Slot)
-    {
-        if (Current.ActiveInSlot(Slot) != INDEX_NONE) { continue; }
-        const FName Default = DefaultDelivery(Content, Slot);
-        if (Default.IsNone()) { Out = Current; OutPoints = 0; return ELDGrowthReason::DataInvalid; }
-        Out.Actives.Add({Default, Slot});
-        ProgressionSortBuild(Out);
-        if (OutPlaced) { OutPlaced->Result = ELDBuildChoiceResult::Learned; OutPlaced->Slot = Slot; }
-        if (OutPlacedId) { *OutPlacedId = Default; }
-        break;
-    }
-    return ELDGrowthReason::None;
-}
-
 int32 LDProgression::CraftedSlot(const FLDDemoAbilityDefinition& Ability)
 {
-    if (!Ability.bCrafted) { return INDEX_NONE; }
     switch (Ability.GetNativeId())
     {
     case ELDDemoAbilityId::CraftQGround: case ELDDemoAbilityId::CraftQDirectional:
@@ -840,7 +582,7 @@ FName LDProgression::CraftedRow(const FLDDemoContentDefinitions& Content, uint8 
 {
     for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
     {
-        if (Ability.bCrafted && CraftedSlot(Ability) == int32(Slot) && Ability.Target.Mode == Mode) { return FName(*Ability.Id); }
+        if (CraftedSlot(Ability) == int32(Slot) && Ability.Target.Mode == Mode) { return FName(*Ability.Id); }
     }
     return NAME_None;
 }
@@ -854,65 +596,21 @@ FName LDProgression::DefaultDelivery(const FLDDemoContentDefinitions& Content, u
 
 uint8 LDProgression::UnlockedSlots(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build)
 {
-    return uint8(FMath::Min<int32>(ActiveOpportunitiesAt(Content.Progression, Build.Level), 3));
+    int32 Open = 1;
+    for (const int32 Level : Content.Progression.SlotLevels) { Open += Level <= Build.Level ? 1 : 0; }
+    return uint8(FMath::Min(Open, 3));
 }
 
-ELDGrowthReason LDProgression::ApplyLearnBlueprint(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
-    FName Blueprint, uint8 Slot, const FBuildContext& Context, FLDGrowthBuild& Out)
+ELDGrowthReason LDProgression::OpenSlots(const FLDDemoContentDefinitions& Content, FLDGrowthBuild& Build)
 {
-    Out = Current;
-    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None)
+    for (uint8 Slot = 0; Slot < UnlockedSlots(Content, Build); ++Slot)
     {
-        return Reason;
+        if (Build.ActiveInSlot(Slot) != INDEX_NONE) { continue; }
+        const FName Default = DefaultDelivery(Content, Slot);
+        if (Default.IsNone()) { return ELDGrowthReason::DataInvalid; }
+        Build.Actives.Add({Default, Slot});
     }
-    if (Slot >= 3)
-    {
-        return ELDGrowthReason::InvalidRequest;
-    }
-    if (!Current.HasBlueprint(Blueprint))
-    {
-        return ELDGrowthReason::NoBlueprint;
-    }
-    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::LearnBlueprint, Context); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    // Replacing a learned active is ApplyReplaceActive.
-    if (Current.ActiveInSlot(Slot) != INDEX_NONE)
-    {
-        return ELDGrowthReason::SlotOccupied;
-    }
-    Out.PendingBlueprints.Remove(Blueprint);
-    Out.Actives.Add({Blueprint, Slot});
-    ProgressionSortBuild(Out);
-    return ELDGrowthReason::None;
-}
-
-ELDGrowthReason LDProgression::ApplySellBlueprint(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
-    FName Blueprint, const FBuildContext& Context, FLDGrowthBuild& Out, int64& OutPoints)
-{
-    Out = Current;
-    OutPoints = 0;
-    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::SellBlueprint, Context); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    if (!Current.HasBlueprint(Blueprint))
-    {
-        return ELDGrowthReason::NoBlueprint;
-    }
-    const int64 Points = Content.Parameters.BlueprintSellPoints;
-    if (Points <= 0 || Current.AwardedPoints > MAX_int64 - Points)
-    {
-        return ELDGrowthReason::DataInvalid;
-    }
-    Out.PendingBlueprints.Remove(Blueprint);
-    Out.AwardedPoints += Points;
-    OutPoints = Points;
+    ProgressionSortBuild(Build);
     return ELDGrowthReason::None;
 }
 
@@ -1019,50 +717,6 @@ ELDGrowthReason LDProgression::ApplyRespec(const FLDDemoContentDefinitions& Cont
     return ELDGrowthReason::None;
 }
 
-ELDGrowthReason LDProgression::ApplyReplaceActive(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
-    const FLDProgressionState& Progression, FName Blueprint, uint8 Slot, const FBuildContext& Context, FLDGrowthBuild& Out,
-    FName& OutForgotten, TArray<uint16>& OutReclaimed)
-{
-    Out = Current;
-    OutForgotten = NAME_None;
-    OutReclaimed.Reset();
-    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    if (Slot >= 3)
-    {
-        return ELDGrowthReason::InvalidRequest;
-    }
-    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::ReplaceActive, Context); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    // Another learn or forget never runs while the current offer is undecided.
-    if (Progression.Offer.IsSet())
-    {
-        return ELDGrowthReason::OfferOutstanding;
-    }
-    const int32 Index = Current.ActiveInSlot(Slot);
-    if (Index == INDEX_NONE)
-    {
-        return ELDGrowthReason::SlotEmpty;
-    }
-    if (!Current.HasBlueprint(Blueprint))
-    {
-        return ELDGrowthReason::NoBlueprint;
-    }
-    // The old active is forgotten (spent skill-rank points return automatically via SkillPoints); compatible skill cards stay
-    // installed on the new active and incompatible ones return to storage.
-    OutForgotten = Current.Actives[Index].Id;
-    Out.Actives.RemoveAt(Index);
-    Out.PendingBlueprints.Remove(Blueprint);
-    Out.Actives.Add({Blueprint, Slot});
-    ProgressionSortBuild(Out);
-    ProgressionTransferOrReclaimAttachments(Content, Out, OutForgotten, Blueprint, OutReclaimed);
-    return ELDGrowthReason::None;
-}
-
 ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
     uint8 Slot, FName Delivery, const FBuildContext& Context, FLDGrowthBuild& Out, FName& OutReplaced,
     TArray<uint16>& OutReclaimed)
@@ -1095,11 +749,6 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
         ProgressionSortBuild(Out);
         return ELDGrowthReason::None;
     }
-    const FLDDemoAbilityDefinition* Held = ProgressionFindAbility(Content, Current.Actives[Index].Id);
-    if (!Held || !Held->bCrafted)
-    {
-        return ELDGrowthReason::SlotOccupied;
-    }
     if (Current.Actives[Index].Id == Delivery)
     {
         return ELDGrowthReason::InvalidOption;
@@ -1108,7 +757,6 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
     // delivery can carry move over; the others go back to the library.
     OutReplaced = Current.Actives[Index].Id;
     Out.Actives[Index].Id = Delivery;
-    Out.Actives[Index].Branch = ELDSkillBranch::None;
     ProgressionTransferOrReclaimAttachments(Content, Out, OutReplaced, Delivery, OutReclaimed);
     // Like an install, a move never leaves a skill that cannot be released (ProgressionCraftedCastable): the newest moved
     // build cards go back to the library until it fits, then the newest other moved cards (a cost ratio).
@@ -1153,7 +801,7 @@ ELDGrowthReason LDProgression::DrawFinalModOptions(const FLDDemoContentDefinitio
 
 uint64 LDProgression::FinalModSeed(const FGuid& MatchSecret, const FGuid& Contender)
 {
-    // A tag no opportunity ordinal reaches keeps this draw apart from the offer seeds.
+    // A distinct tag keeps this draw apart from the other seeds.
     uint32 Words[10] = {MatchSecret.A, MatchSecret.B, MatchSecret.C, MatchSecret.D,
         Contender.A, Contender.B, Contender.C, Contender.D, 0x46494eu, 1u};
     return CityHash64(reinterpret_cast<const char*>(Words), sizeof(Words));
@@ -1188,77 +836,6 @@ ELDGrowthReason LDProgression::ApplyFinalMod(const FLDDemoContentDefinitions& Co
     return ELDGrowthReason::None;
 }
 
-int32 LDProgression::SkillPoints(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build)
-{
-    int32 Points = Build.DevSkillPoints;
-    for (const FLDLearnedActive& Active : Build.Actives)
-    {
-        Points -= int32(LDSkillBranch::RankOf(Active.Branch)) - 1;
-    }
-    return Points;
-}
-
-ELDGrowthReason LDProgression::ApplyRankUpSkill(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
-    uint8 Slot, ELDSkillBranch Branch, const FBuildContext& Context, FLDGrowthBuild& Out)
-{
-    Out = Current;
-    return ELDGrowthReason::SkillRanksRetired;
-}
-
-ELDGrowthReason LDProgression::ApplyForgetActive(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
-    const FLDProgressionState& Progression, uint8 Slot, const FBuildContext& Context, FLDGrowthBuild& Out, FName& OutForgotten,
-    TArray<uint16>& OutReclaimed)
-{
-    Out = Current;
-    OutForgotten = NAME_None;
-    OutReclaimed.Reset();
-    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    if (Slot >= 3)
-    {
-        return ELDGrowthReason::InvalidRequest;
-    }
-    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::ForgetActive, Context); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    if (Progression.Offer.IsSet())
-    {
-        return ELDGrowthReason::OfferOutstanding;
-    }
-    const int32 Index = Current.ActiveInSlot(Slot);
-    if (Index == INDEX_NONE)
-    {
-        return ELDGrowthReason::SlotEmpty;
-    }
-    OutForgotten = Current.Actives[Index].Id;
-    Out.Actives.RemoveAt(Index);
-    ReclaimAttachments(Out, OutForgotten, OutReclaimed);
-    return ELDGrowthReason::None;
-}
-
-void LDProgression::ReclaimAttachments(FLDGrowthBuild& Build, FName Forgotten, TArray<uint16>& OutReclaimed)
-{
-    OutReclaimed.Reset();
-    if (Forgotten.IsNone())
-    {
-        return;
-    }
-    const int32 InitialCount = Build.Cards.Num();
-    for (int32 Index = 0; Index < InitialCount; ++Index)
-    {
-        FLDCardInstance& Card = Build.Cards[Index];
-        if (Card.Target.Kind == ELDCardTargetKind::Skill && Card.Target.Active == Forgotten)
-        {
-            Card.Target = FLDCardTarget();
-            OutReclaimed.Add(Card.Serial);
-            ProgressionUnpackFusedMedal(Build, Index, &OutReclaimed);
-        }
-    }
-}
-
 ELDGrowthReason LDProgression::InstallGate(const FBuildContext& Context)
 {
     // #222: installing, moving and uninstalling follow the same open matrix as a learn.
@@ -1269,11 +846,6 @@ ELDGrowthReason LDProgression::InstallGate(const FBuildContext& Context)
 
 namespace
 {
-int32 ProgressionPick(uint64& State, int32 Count)
-{
-    return int32(ProgressionSplitMix64(State) % uint64(Count));
-}
-
 ELDCardTargetKind ProgressionFormTarget(ELDCardForm Form)
 {
     switch (Form)
@@ -1339,10 +911,6 @@ uint32 LDProgression::BuildVocab(const FLDDemoContentDefinitions& Content, const
         if (const FLDDemoAbilityDefinition* Ability = ProgressionFindAbility(Content, Active.Id))
         {
             Vocab |= Ability->VocabMask;
-            if (const FLDDemoAbilityBranch* Branch = Ability->FindBranch(Active.Branch))
-            {
-                Vocab |= Branch->VocabMask;
-            }
         }
     }
     return Vocab;
@@ -1373,19 +941,15 @@ ELDGrowthReason LDProgression::CardTargetReason(const FLDDemoContentDefinitions&
     {
         const FLDDemoAbilityDefinition* Host = ProgressionFindAbility(Content, Target.Active);
         if (!Host) { return ELDGrowthReason::DataInvalid; }
-        if (!Host->bCrafted || !LDSkillCraft::Fits(Host->Target.Mode, *Definition)) { return ELDGrowthReason::InvalidTarget; }
+        if (!LDSkillCraft::Fits(Host->Target.Mode, *Definition)) { return ELDGrowthReason::InvalidTarget; }
     }
     // Spec §7.2: K07/K10 fit hosts of some deliveries, K05/K11 a host that controls.
     if (bSkill && (Definition->HostHitTypes != 0 || Definition->bHostControl))
     {
         const FLDDemoAbilityDefinition* Host = ProgressionFindAbility(Content, Target.Active);
         if (!Host) { return ELDGrowthReason::DataInvalid; }
-        // The host as learned: a chosen branch brings its own delivery and effects (a rank-3 stun takes K05/K11).
-        const FLDLearnedActive* Learned = Build.FindActive(Target.Active);
-        const FLDDemoAbilityBranch* Path = Learned ? Host->FindBranch(Learned->Branch) : nullptr;
-        if (Learned && Learned->Branch != ELDSkillBranch::None && !Path) { return ELDGrowthReason::DataInvalid; }
-        const ELDDemoHitType HitType = Path ? Path->HitType : Host->HitType;
-        const FLDDemoAbilityValues& Values = Path ? Path->Values : Host->Values;
+        const ELDDemoHitType HitType = Host->HitType;
+        const FLDDemoAbilityValues& Values = Host->Values;
         if (Definition->HostHitTypes != 0 && (Definition->HostHitTypes & (1u << uint8(HitType))) == 0)
         {
             return ELDGrowthReason::InvalidTarget;
@@ -1427,8 +991,7 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
         for (const FLDLearnedActive& Active : Build.Actives)
         {
             const FLDDemoAbilityDefinition* Ability = ProgressionFindAbility(Content, Active.Id);
-            const FLDDemoAbilityBranch* Branch = Ability ? Ability->FindBranch(Active.Branch) : nullptr;
-            const uint32 ActiveVocab = (Ability ? Ability->VocabMask : 0u) | (Branch ? Branch->VocabMask : 0u);
+            const uint32 ActiveVocab = Ability ? Ability->VocabMask : 0u;
             const int32 Shared = FMath::CountBits64(uint64(ActiveVocab & Definition->VocabMask));
             // A build card only considers the crafted skills whose delivery carries it.
             FLDCardTarget Candidate = Out;
@@ -1667,10 +1230,7 @@ ELDGrowthReason LDProgression::RefreshCardOffer(const FLDDemoContentDefinitions&
     FLDProgressionState& Progression, const FGuid& MatchSecret, const FGuid& Contender, bool& bOutDrawn)
 {
     bOutDrawn = false;
-    // The opening opportunity resolves first (chosen or skipped), so the opening card offer follows the opening active.
-    const bool bOpeningResolved = Progression.Records.ContainsByPredicate(
-        [](const FLDActiveOpportunityRecord& Row) { return Row.Ordinal == 1; });
-    if (Progression.CardOffer.IsSet() || Progression.CardQueue.IsEmpty() || !bOpeningResolved)
+    if (Progression.CardOffer.IsSet() || Progression.CardQueue.IsEmpty())
     {
         return ELDGrowthReason::None;
     }
@@ -1993,21 +1553,12 @@ ELDGrowthReason LDProgression::DrawShop(const FLDDemoContentDefinitions& Content
 {
     Out.Reset();
     const FLDDemoShopParameters& Shop = Content.Parameters.Shop;
-    if (Shop.CardSlots < 0 || Shop.SkillSlots < 0 || Shop.VocabCardSlots < 0 || Shop.VocabCardSlots > Shop.CardSlots
+    if (Shop.CardSlots < 0 || Shop.VocabCardSlots < 0 || Shop.VocabCardSlots > Shop.CardSlots
         || Shop.VocabWeightBp < 10000 || Shop.CardSlots > Content.Cards.Num())
     {
         return ELDGrowthReason::DataInvalid;
     }
     uint64 State = Seed;
-    // Skills: uniform over the actives neither learned nor kept as blueprints (no skill slot without one).
-    TArray<FName> Skills;
-    EligibleBlueprints(Content, Build, Skills);
-    for (int32 Index = 0; Index < Shop.SkillSlots && !Skills.IsEmpty(); ++Index)
-    {
-        const int32 Pick = ProgressionPick(State, Skills.Num());
-        Out.Add({ELDShopItemKind::Skill, Skills[Pick], false});
-        Skills.RemoveAt(Pick);
-    }
     // Cards: the first VocabCardSlots weighted by the build's vocabulary over drop_weight, the rest by drop_weight, all distinct.
     const uint32 Vocab = BuildVocab(Content, Build);
     struct FShopCardEntry { FName Id; int64 BaseWeight = 100; bool bSharesVocab = false; };
@@ -2066,7 +1617,7 @@ int32 LDProgression::ShopRefreshPrice(const FLDDemoContentParameters& Parameters
 
 int32 LDProgression::ShopPrice(const FLDDemoContentParameters& Parameters, ELDShopItemKind Kind, const FLDShopState& Shop)
 {
-    const int32 Price = Kind == ELDShopItemKind::Skill ? Parameters.Shop.SkillPrice : Kind == ELDShopItemKind::Card ? Parameters.Shop.CardPrice : 0;
+    const int32 Price = Kind == ELDShopItemKind::Card ? Parameters.Shop.CardPrice : 0;
     return LDPacing::SalePrice(Parameters, Price, Shop.bSale);
 }
 
@@ -2093,29 +1644,6 @@ int32 LDProgression::ShopBuildCardPrice(const FLDDemoContentParameters& Paramete
 int32 LDProgression::ShopMedalPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop)
 {
     return LDPacing::SalePrice(Parameters, Parameters.Shop.MedalPrice, Shop.bSale);
-}
-
-namespace
-{
-// A skill the shop gives: learned into the lowest empty slot (LearnGate permitting) or kept as a blueprint.
-void ProgressionGiveActive(const LDProgression::FBuildContext& Context, FName Active, FLDGrowthBuild& Build,
-    LDProgression::FChoiceOutcome& Outcome)
-{
-    uint8 Slot = 0;
-    if (LDProgression::LearnGate(Context) == ELDGrowthReason::None && LDProgression::PickLearnSlot(Build, FLDBuildCommand::AnySlot, Slot))
-    {
-        Build.Actives.Add({Active, Slot});
-        Outcome.Result = ELDBuildChoiceResult::Learned;
-        Outcome.Slot = Slot;
-    }
-    else
-    {
-        Build.PendingBlueprints.Add(Active);
-        Outcome.Result = ELDBuildChoiceResult::StoredAsBlueprint;
-        Outcome.StoredReason = ELDGrowthReason::NoEmptySlot;
-    }
-    ProgressionSortBuild(Build);
-}
 }
 
 ELDGrowthReason LDProgression::ApplyShopBuy(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
@@ -2184,17 +1712,8 @@ ELDGrowthReason LDProgression::ApplyShopBuy(const FLDDemoContentDefinitions& Con
     if (Item.bSold || Item.Kind == ELDShopItemKind::None) { return ELDGrowthReason::ShopSoldOut; }
     const int32 Price = ShopSlotPrice(Content, Item, Shop);
     if (Price <= 0) { return ELDGrowthReason::DataInvalid; }
-    if (Item.Kind == ELDShopItemKind::Skill
-        && (!ProgressionFindAbility(Content, Item.Definition) || Current.FindActive(Item.Definition) || Current.HasBlueprint(Item.Definition)))
-    {
-        return ELDGrowthReason::InvalidOption;
-    }
     if (Unspent < Price) { return ELDGrowthReason::NotEnoughPoints; }
-    if (Item.Kind == ELDShopItemKind::Skill)
-    {
-        ProgressionGiveActive(Context, Item.Definition, Out, Outcome.Choice);
-    }
-    else if (const ELDGrowthReason Reason = ReceiveCard(Content, Out, Item.Definition, 0, Outcome.CardSerial); Reason != ELDGrowthReason::None)
+    if (const ELDGrowthReason Reason = ReceiveCard(Content, Out, Item.Definition, 0, Outcome.CardSerial); Reason != ELDGrowthReason::None)
     {
         Out = Current;
         return Reason;
@@ -2244,6 +1763,7 @@ FLDGrowthBuild LDProgression::BuildFromView(const FLDDemoContentDefinitions& Con
 {
     FLDGrowthBuild Build = StartBuild(Content);
     Build.Level = FMath::Max<uint8>(View.Level, 1);
+    Build.Actives.Reset();
     Build.Revision = View.BuildRevision;
     Build.BoughtBuildCards = View.Shop.SkillPointsBought;
     Build.BoughtMedals = View.Shop.MedalsBought;
@@ -2256,11 +1776,8 @@ FLDGrowthBuild LDProgression::BuildFromView(const FLDDemoContentDefinitions& Con
     }
     for (const FLDActiveSlotView& Active : View.Actives)
     {
-        Build.Actives.Add({Active.DefinitionId, Active.Slot, Active.Branch});
+        Build.Actives.Add({Active.DefinitionId, Active.Slot});
     }
-    // The view's SkillPoints are the DEV points the branches leave over (DEV presets only).
-    Build.DevSkillPoints = FMath::Max(0, View.SkillPoints - SkillPoints(Content, Build));
-    Build.PendingBlueprints = View.PendingBlueprints;
     for (const FLDCardInstanceView& Row : View.Cards)
     {
         FLDCardInstance& Card = Build.Cards.AddDefaulted_GetRef();
@@ -2296,7 +1813,6 @@ FLDBuildProjectionInput LDProgression::CombatProjectionInput(const FLDDemoConten
     {
         FLDLearnedActiveValue& Value = Input.Actives.AddDefaulted_GetRef();
         Value.AbilityId = Active.Id;
-        Value.Branch = Active.Branch;
         Value.Entry = Active.Slot == 0 ? ELDCombatEntry::Q
             : Active.Slot == 1 ? ELDCombatEntry::W
             : Active.Slot == 2 ? ELDCombatEntry::E
@@ -2320,19 +1836,6 @@ FLDBuildProjectionInput LDProgression::CombatProjectionInput(const FLDDemoConten
     return Input;
 }
 
-void LDProgression::EligibleBlueprints(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, TArray<FName>& Out)
-{
-    Out.Reset();
-    for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
-    {
-        const FName Id(*Ability.Id);
-        if (!Ability.bCrafted && !Build.FindActive(Id) && !Build.HasBlueprint(Id))
-        {
-            Out.Add(Id);
-        }
-    }
-}
-
 ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
     ELDFieldRewardKind Kind, uint64 Seed, FFieldGrant& Out)
 {
@@ -2341,29 +1844,12 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
     {
         return Reason;
     }
-    uint64 State = Seed;
-    TArray<FName> Actives;
-    EligibleBlueprints(Content, Build, Actives);
     switch (Kind)
     {
+    // The Boss/airdrop build draw and the high-tier camp marker each queue one card offer.
     case ELDFieldRewardKind::BuildDraw:
-        // A fair roll first; without an eligible active the reward is the card offer.
-        if (!Actives.IsEmpty() && (ProgressionSplitMix64(State) & 1ull) == 0)
-        {
-            Out.Result = ELDFieldRewardResult::Blueprint;
-            Out.Definition = Actives[ProgressionPick(State, Actives.Num())];
-            return ELDGrowthReason::None;
-        }
+    case ELDFieldRewardKind::HighMarker:
         Out.Result = ELDFieldRewardResult::CardOffer;
-        return ELDGrowthReason::None;
-    case ELDFieldRewardKind::Blueprint:
-        if (Actives.IsEmpty())
-        {
-            Out.Result = ELDFieldRewardResult::BlueprintHeld;
-            return ELDGrowthReason::None;
-        }
-        Out.Result = ELDFieldRewardResult::Blueprint;
-        Out.Definition = Actives[ProgressionPick(State, Actives.Num())];
         return ELDGrowthReason::None;
     case ELDFieldRewardKind::BossKill:
         Out.Result = ELDFieldRewardResult::CardOffer;
@@ -2402,26 +1888,11 @@ uint64 LDProgression::FieldRewardSeed(const FGuid& MatchSecret, const FGuid& Con
     return CityHash64(reinterpret_cast<const char*>(Words), sizeof(Words));
 }
 
-uint64 LDProgression::HeldBlueprintSeed(const FGuid& MatchSecret, const FGuid& Contender, uint32 Index)
-{
-    uint32 Words[10] = {MatchSecret.A, MatchSecret.B, MatchSecret.C, MatchSecret.D,
-        Contender.A, Contender.B, Contender.C, Contender.D, Index, 0x48454C44u};
-    return CityHash64(reinterpret_cast<const char*>(Words), sizeof(Words));
-}
-
 ELDGrowthReason LDProgression::ApplyFieldGrant(const FLDDemoContentDefinitions& Content, const FFieldGrant& Grant, FName Event,
     uint64 Serial, int64 XP, FLDGrowthBuild& Build, FLDProgressionState& Progression)
 {
     switch (Grant.Result)
     {
-    case ELDFieldRewardResult::Blueprint:
-        if (!ProgressionFindAbility(Content, Grant.Definition) || Build.FindActive(Grant.Definition) || Build.HasBlueprint(Grant.Definition))
-        {
-            return ELDGrowthReason::DataInvalid;
-        }
-        Build.PendingBlueprints.Add(Grant.Definition);
-        ProgressionSortBuild(Build);
-        break;
     case ELDFieldRewardResult::CardOffer:
     {
         uint16 First = 0, Last = 0;
@@ -2448,13 +1919,6 @@ ELDGrowthReason LDProgression::ApplyFieldGrant(const FLDDemoContentDefinitions& 
         }
         break;
     }
-    case ELDFieldRewardResult::BlueprintHeld:
-        if (Progression.HeldBlueprints == MAX_uint8)
-        {
-            return ELDGrowthReason::CapacityExceeded;
-        }
-        ++Progression.HeldBlueprints;
-        break;
     case ELDFieldRewardResult::None:
         return ELDGrowthReason::DataInvalid;
     }
@@ -2463,27 +1927,5 @@ ELDGrowthReason LDProgression::ApplyFieldGrant(const FLDDemoContentDefinitions& 
     Record.Serial = Serial;
     Record.XP = XP;
     Record.Result = Grant.Result;
-    Record.Definition = Grant.Definition;
     return ELDGrowthReason::None;
-}
-
-bool LDProgression::ReleaseHeldBlueprints(const FLDDemoContentDefinitions& Content, const FGuid& MatchSecret, const FGuid& Contender,
-    FLDGrowthBuild& Build, FLDProgressionState& Progression)
-{
-    bool bReleased = false;
-    while (Progression.HeldBlueprints > 0)
-    {
-        TArray<FName> Actives;
-        EligibleBlueprints(Content, Build, Actives);
-        if (Actives.IsEmpty())
-        {
-            break;
-        }
-        uint64 State = HeldBlueprintSeed(MatchSecret, Contender, ++Progression.HeldBlueprintsEver);
-        Build.PendingBlueprints.Add(Actives[ProgressionPick(State, Actives.Num())]);
-        ProgressionSortBuild(Build);
-        --Progression.HeldBlueprints;
-        bReleased = true;
-    }
-    return bReleased;
 }

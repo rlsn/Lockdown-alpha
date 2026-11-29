@@ -22,37 +22,34 @@ enum class ELDReceiptOutcome : uint8 { None = 0, Applied = 1, Rejected = 2 };
 UENUM()
 enum class ELDReceiptLookup : uint8 { None = 0, Pending = 1, Final = 2, NotFound = 3, ReceiptExpired = 4, InvalidContext = 5 };
 
-// Build commands: choose one active of the current active offer, learn a pending blueprint into an empty Q/W/E slot, rank up a
-// skill or allocate unspent points across the stats; take, skip or reroll the current card offer and install or
-// uninstall an owned card (spec §6). In a rest window also the rest shop (buy a shelf item or a skill point, refresh the
-// shelf, sell a library card) and the rest rebuilds: respec the allocated points, replace a learned active with a pending
-// blueprint, or forget a learned active.
+// Build commands: allocate unspent points across the stats, change a slot's crafted delivery; take, skip or reroll the current
+// card offer and install or uninstall an owned card (spec §6). In a rest window also the rest shop (buy a shelf item or a
+// build-card offer, refresh the shelf) and the respec of the allocated points.
 UENUM()
 enum class ELDBuildCommandKind : uint8
 {
     // 10-13, 24 and 25 (the #198 component commands) and 20 (the skill merchant's BuyNpcOffer) are retired and never reused.
-    None = 0, ActiveChoice = 1, LearnBlueprint = 2, AllocatePoints = 3,
-    Respec = 21, ReplaceActive = 22, ForgetActive = 23,
-    SkipActiveOffer = 26,
+    None = 0, AllocatePoints = 3,
+    Respec = 21,
     // One independent final rule rewrite; selection and the build lock commit together.
     FinalMod = 27,
-    // Retired with the skill points: always refused (SkillRanksRetired). Kept decodable so a stale client gets that reason.
-    RankUpSkill = 28,
+    // Retired with the fixed actives (their offers, blueprints and ranks): always refused (CommandRetired), never reused. Kept
+    // decodable so a stale client gets that reason.
+    ActiveChoice = 1, LearnBlueprint = 2, ReplaceActive = 22, ForgetActive = 23, SkipActiveOffer = 26, RankUpSkill = 28,
+    SellBlueprint = 29,
     // Spec §6.4: take one card of the current offer (installed in the same commit when a legal target was named and a slot
     // is free), skip the offer, reroll it; install or uninstall an owned card. 33 is retired.
     PickCard = 30, SkipCards = 31, RerollCards = 32, InstallCard = 34, UninstallCard = 35,
     // Spec §3.13 rest shop (paid in stat points): buy shelf slot Slot (or a build-card offer, Slot ShopSkillPointSlot), refresh the
     // shelf. 38 (the card sale) and 39 (the pick ticket) are retired.
     ShopBuy = 36, ShopRefresh = 37,
-    // Sell a pending blueprint (Blueprint) for GROWTH.BlueprintSellPoints unspent stat points.
-    SellBlueprint = 29,
     // Put the crafted delivery row Option (craft_<slot>_<delivery>) into Slot 0..2 (LDProgression::ApplySetDelivery).
     SetDelivery = 40
 };
 
-// What one rest shop slot holds (spec §3.13).
+// What one rest shop slot holds (spec §3.13). 1 (a skill) is retired.
 UENUM()
-enum class ELDShopItemKind : uint8 { None = 0, Skill = 1, Card = 2 };
+enum class ELDShopItemKind : uint8 { None = 0, Card = 2 };
 
 // Spec §6.1: where an installed card sits: one learned Q/W/E skill (by id), the D dash or the body (which carries the basic
 // attack). 1 (the former basic place) is retired.
@@ -86,24 +83,19 @@ struct LOCKDOWN_API FLDFinalModSelection
     bool IsEmpty() const { return *this == FLDFinalModSelection(); }
 };
 
-// What a field reward's build part gave (spec §6.4): an active blueprint, a card offer queued for the recipient, or a
-// blueprint held because no active was eligible. 2-5 (the #198 component results) are retired.
+// What a field reward's build part gave (spec §6.4): a card offer queued for the recipient. 1 and 6 (an active blueprint
+// and a held one) and 2-5 (the #198 component results) are retired.
 UENUM()
-enum class ELDFieldRewardResult : uint8 { None = 0, Blueprint = 1, BlueprintHeld = 6, CardOffer = 7 };
+enum class ELDFieldRewardResult : uint8 { None = 0, CardOffer = 7 };
 
-// The build part a map event pays (server-internal). BuildDraw: the Boss/airdrop build reward (50% active blueprint / 50%
-// one card offer; no eligible active gives the card offer); Blueprint: the high-tier camp marker's active blueprint (an
-// empty pool holds it); CardOffer: the elite camp marker's card offer.
+// The build part a map event pays (server-internal). BuildDraw: the Boss/airdrop build reward; HighMarker: the high-tier camp
+// marker's; CardOffer: the elite camp marker's: one card offer each.
 // MiniFlagOffer..BonusOffer (P6): a card offer of that source's size. BuildCardOffer: the audit affix's build-card offer.
 enum class ELDFieldRewardKind : uint8
 {
-    None = 0, BuildDraw = 1, Blueprint = 2, CardOffer = 3, MiniFlagOffer = 4, ArenaOffer = 5, LockerOffer = 6, PeddlerOffer = 7,
+    None = 0, BuildDraw = 1, HighMarker = 2, CardOffer = 3, MiniFlagOffer = 4, ArenaOffer = 5, LockerOffer = 6, PeddlerOffer = 7,
     FridgeOffer = 8, BonusOffer = 9, BountyOffer = 10, BossKill = 11, BuildCardOffer = 12
 };
-
-// What an applied ActiveChoice or LearnBlueprint did with its active.
-UENUM()
-enum class ELDBuildChoiceResult : uint8 { None = 0, Learned = 1, StoredAsBlueprint = 2 };
 
 enum class ELDRewardOutcome : uint8 { None = 0, Granted = 1, NoReward = 2, RetryableNotCommitted = 3, PermanentlyRejected = 4 };
 
@@ -112,16 +104,17 @@ enum class ELDRewardOutcome : uint8 { None = 0, Granted = 1, NoReward = 2, Retry
 // 46 ReplacementRequired, 47 ReplacementMismatch, 49 NoReroll, 50 OfferAlreadyRerolled, 51 OpeningNoReroll (#198), 65
 // ElementUnsupported (#198 B, water/electric before the #198 A element state), and 52 NotSafe (the build safe window) and
 // 63 RestOnly (moves and uninstalls in a rest only), both retired when #222 opened the own build commands at all times.
+// Retired with the fixed actives: 41 UnknownOffer, 43 OfferAlreadyCommitted, 48 ReplacementNotAllowed,
+// 53 NoEmptySlot, 54 SlotOccupied, 55 NoBlueprint, 57 NoActiveOffer, 72 OfferOutstanding, 74 SlotEmpty, 180 NoSkillPoint,
+// 181 BranchUnavailable, 182 SkillRanksRetired.
 enum class ELDGrowthReason : uint16
 {
     None = 0,
     InvalidRequest = 1, OldMatch = 2, OldLife = 3, LifePhaseChanged = 4, LeftMatch = 5, MatchClosed = 6,
     NotContender = 7, CatalogMismatch = 8, NotAuthority = 9, Dead = 10,
     RequestConflict = 20, OutOfOrder = 21, ReceiptExpired = 22, RequestInFlight = 23,
-    UnknownOffer = 41, InvalidOption = 42, OfferAlreadyCommitted = 43, OfferGuardStale = 44, BuildStale = 45,
-    // #198: replacing or forgetting a learned active outside a rest window.
-    ReplacementNotAllowed = 48,
-    NoEmptySlot = 53, SlotOccupied = 54, NoBlueprint = 55, NotEnoughPoints = 56, NoActiveOffer = 57,
+    InvalidOption = 42, OfferGuardStale = 44, BuildStale = 45,
+    NotEnoughPoints = 56,
     // The match is outside the field segments and the rest steps (results and every other phase).
     PhaseClosed = 58,
     // Cards: NotOwned (no such card), AlreadyInstalled, NotInstalled, InvalidTarget (a target outside the card's form, an
@@ -133,11 +126,7 @@ enum class ELDGrowthReason : uint16
     // countdown); #222 keeps the own build commands open there.
     BuildLocked = 70,
     // 71 (NpcPoolTooSmall, the retired skill merchant) is reserved.
-    // An active offer is outstanding.
-    OfferOutstanding = 72,
     NothingToRespec = 73,
-    // ReplaceActive/ForgetActive name an empty slot.
-    SlotEmpty = 74,
     // A rest rebuild (respec) or the shop outside a rest window. 76 (the retired rest NPC's proximity) is never reused.
     NotRestWindow = 75,
     DataNotReady = 78, StaleContext = 79,
@@ -151,10 +140,6 @@ enum class ELDGrowthReason : uint16
     // Phase 9 final mod (allocated 170-179; 172 is retired): FinalLocked (the build was locked by the final mod choice or the
     // final field entry), NoFinalMod (no open final mod of that id).
     FinalLocked = 170, NoFinalMod = 171,
-    // Skill ranks (issue #287 spec §4.5): NoSkillPoint (no unspent skill point), BranchUnavailable (not the next rank of that
-    // skill's branch: A/B from rank 1, A1/A2 under A, B1/B2 under B; rank 3 has none), SkillRanksRetired (skill points and
-    // rank-ups no longer exist: RankUpSkill and the DEV skill point are refused).
-    NoSkillPoint = 180, BranchUnavailable = 181, SkillRanksRetired = 182,
     // Card offers (spec §6.4, allocated 190-199): NoCardOffer (no current offer of that id), NoReroll (no reroll left),
     // NotInOffer (the card is not one of the offer's).
     NoCardOffer = 190, NoReroll = 191, NotInOffer = 192,
@@ -166,8 +151,9 @@ enum class ELDGrowthReason : uint16
     ShopSoldOut = 201, ShopStale = 202, BuildCardLimit = 203, NoShop = 204, MedalLimit = 208,
     // Skill crafting (allocated 210-219): SlotLocked (SetDelivery into an empty slot the level has not unlocked yet,
     // LDProgression::UnlockedSlots); SkillWindingUp (the change would alter the skill whose release is winding up: its entry or
-    // the cards on it, ALDCombatDirector::BuildChangeTouchesWindup).
-    SlotLocked = 210, SkillWindingUp = 211
+    // the cards on it, ALDCombatDirector::BuildChangeTouchesWindup); CommandRetired (a command of the retired fixed actives:
+    // ActiveChoice, LearnBlueprint, ReplaceActive, ForgetActive, SkipActiveOffer, RankUpSkill, SellBlueprint).
+    SlotLocked = 210, SkillWindingUp = 211, CommandRetired = 212
 };
 
 // Fixed 64-byte UTF-8 definition identity shared with Combat: at most 63 content bytes, NUL terminated,
@@ -251,25 +237,10 @@ struct LOCKDOWN_API FLDActiveSlotView
 {
     GENERATED_BODY()
 
+    // The slot's crafted delivery row.
     UPROPERTY() FName DefinitionId;
     // 0 = Q, 1 = W, 2 = E.
     UPROPERTY() uint8 Slot = 0;
-    // The chosen branch path; its rank follows from it (None = rank 1).
-    UPROPERTY() ELDSkillBranch Branch = ELDSkillBranch::None;
-};
-
-USTRUCT()
-struct LOCKDOWN_API FLDActiveOfferView
-{
-    GENERATED_BODY()
-
-    UPROPERTY() FGuid OfferId;
-    UPROPERTY() uint8 OpportunityOrdinal = 0;
-    UPROPERTY() uint64 OfferRevision = 0;
-    // One to three distinct active ids, immutable for the offer's lifetime.
-    UPROPERTY() TArray<FName> Options;
-    // Spec §6.4: stat points paid for skipping it (GROWTH.ActiveSkipPoints).
-    UPROPERTY() int64 SkipPoints = 0;
 };
 
 // Spec §6.1: a card install target on the wire and in views (ELDCardTargetKind; unused fields zero/None).
@@ -317,7 +288,7 @@ struct LOCKDOWN_API FLDCardOfferView
     UPROPERTY() TArray<FName> Options;
 };
 
-// Spec §3.13: one slot of the rest shop shelf: a skill or a card, its price and whether it was bought.
+// Spec §3.13: one slot of the rest shop shelf: a card, its price and whether it was bought.
 USTRUCT()
 struct LOCKDOWN_API FLDShopSlotView
 {
@@ -329,7 +300,7 @@ struct LOCKDOWN_API FLDShopSlotView
     UPROPERTY() bool bSold = false;
 };
 
-// The owner's rest shop: the shelf (skills first, then cards) of its current stock and the prices of its services. Stocked at
+// The owner's rest shop: the shelf (cards) of its current stock and the prices of its services. Stocked at
 // every mid-match rest start; usable in the rest build window.
 USTRUCT()
 struct LOCKDOWN_API FLDShopView
@@ -362,8 +333,6 @@ struct LOCKDOWN_API FLDFieldRewardView
     UPROPERTY() uint64 Serial = 0;
     UPROPERTY() int64 XP = 0;
     UPROPERTY() ELDFieldRewardResult Result = ELDFieldRewardResult::None;
-    // Blueprint: the active; otherwise None.
-    UPROPERTY() FName Definition;
 };
 
 // The owner's whole growth state. Opponents never receive it; they see only the public level and Q/W/E.
@@ -392,23 +361,12 @@ struct LOCKDOWN_API FLDProgressionView
     UPROPERTY() int64 ShopSpentPoints = 0;
     // One row per stat, in the stats' design order (FLDDemoContentDefinitions::StatsInDesignOrder).
     UPROPERTY() TArray<FLDStatPointsView> StatPoints;
-    // Learned Q/W/E actives, by slot.
+    // The crafted delivery of every open Q/W/E slot, by slot.
     UPROPERTY() TArray<FLDActiveSlotView> Actives;
-    // DEV preset rank points not held by a branch (LDProgression::SkillPoints); 0 in play, where nothing grants skill points.
-    UPROPERTY() int32 SkillPoints = 0;
-    // Chosen actives waiting to be learned (待学图纸), sorted by id.
-    UPROPERTY() TArray<FName> PendingBlueprints;
-    UPROPERTY() uint8 ActiveOpportunitiesEarned = 0;
-    UPROPERTY() uint8 ActiveOpportunitiesConsumed = 0;
-    // Earned and not yet chosen, the current offer's included; one without an eligible active waits without an offer.
-    UPROPERTY() uint8 QueuedActiveOpportunities = 0;
-    UPROPERTY() bool bHasActiveOffer = false;
-    UPROPERTY() FLDActiveOfferView ActiveOffer;
     // Owned cards sorted by serial, and the workshop capacity of the current level (CARDS.CapacityBase + growth).
     UPROPERTY() TArray<FLDCardInstanceView> Cards;
     UPROPERTY() int32 CardCapacity = 0;
-    // The card offer queue (spec §6.4): earned and not yet resolved, the current offer included; the head waits without an
-    // offer until the opening active is chosen.
+    // The card offer queue (spec §6.4): earned and not yet resolved, the current offer included.
     UPROPERTY() uint16 QueuedCardOffers = 0;
     UPROPERTY() bool bHasCardOffer = false;
     UPROPERTY() FLDCardOfferView CardOffer;
@@ -416,8 +374,6 @@ struct LOCKDOWN_API FLDProgressionView
     UPROPERTY() FLDDemoContentDigest CatalogDigest;
     // Spec §3.13 the rest shop.
     UPROPERTY() FLDShopView Shop;
-    // #198 G: high-tier camp blueprints held because no active was eligible; each is granted once one becomes eligible.
-    UPROPERTY() uint8 HeldBlueprints = 0;
     // #198 G: every field reward received, oldest first.
     UPROPERTY() TArray<FLDFieldRewardView> FieldRewards;
     // Immutable once-revealed candidates.
@@ -435,8 +391,7 @@ struct LOCKDOWN_API FLDBuildCommand
 {
     GENERATED_BODY()
 
-    // Slot of an ActiveChoice without a preferred slot (the lowest empty one); every other kind leaves Slot here
-    // except LearnBlueprint, ReplaceActive and ForgetActive, which name 0..2.
+    // Slot of a command that names none (every kind but SetDelivery and ShopBuy).
     static constexpr uint8 AnySlot = 0xFF;
 
     UPROPERTY() uint32 Generation = 0;
@@ -446,25 +401,18 @@ struct LOCKDOWN_API FLDBuildCommand
     UPROPERTY() uint64 ExpectedBuildRevision = 0;
     UPROPERTY() FLDDemoContentDigest CatalogDigest;
     UPROPERTY() ELDBuildCommandKind Kind = ELDBuildCommandKind::None;
-    // ActiveChoice: the offer and the chosen active of it. SetDelivery: Option alone names the crafted delivery row.
+    // The card commands and ShopBuy/ShopRefresh: the offer (or shelf) they name. PickCard: the card Option; SetDelivery: the
+    // crafted delivery row Option.
     UPROPERTY() FGuid OfferId;
     UPROPERTY() uint64 OfferRevision = 0;
     UPROPERTY() FLDDefinitionWire Option;
-    // ActiveChoice: learn it in the same commit when the contender may learn now and a slot is empty, else store it.
-    UPROPERTY() bool bLearnIfPossible = false;
     // ShopBuy: one build-card offer instead of a shelf slot.
     static constexpr uint8 ShopSkillPointSlot = 0xFE;
     // ShopBuy: the random element medal instead of a shelf slot.
     static constexpr uint8 ShopMedalSlot = 0xFD;
 
-    // ActiveChoice with bLearnIfPossible: the preferred slot 0..2 or AnySlot; LearnBlueprint: the empty slot 0..2;
-    // ReplaceActive, ForgetActive and RankUpSkill: the learned slot 0..2; SetDelivery: the slot 0..2; ShopBuy: the shelf slot, ShopSkillPointSlot or ShopMedalSlot.
-    // Respec and ShopRefresh leave it at AnySlot.
+    // SetDelivery: the slot 0..2; ShopBuy: the shelf slot, ShopSkillPointSlot or ShopMedalSlot.
     UPROPERTY() uint8 Slot = AnySlot;
-    // RankUpSkill: the next branch path of the skill in Slot (A|B at rank 1, A1|A2 under A, B1|B2 under B).
-    UPROPERTY() ELDSkillBranch Branch = ELDSkillBranch::None;
-    // LearnBlueprint and ReplaceActive: the pending blueprint to learn.
-    UPROPERTY() FLDDefinitionWire Blueprint;
     // AllocatePoints: one count per stat in the stats' design order, at least one point in total.
     UPROPERTY() TArray<uint8> PointCounts;
     // PickCard, SkipCards and RerollCards name the offer by OfferId/OfferRevision; PickCard the card by Option.
@@ -488,19 +436,10 @@ struct LOCKDOWN_API FLDBuildReceipt
 
     UPROPERTY() FLDGrowthReceiptHeader Header;
     UPROPERTY() ELDBuildCommandKind Kind = ELDBuildCommandKind::None;
-    // ActiveChoice: the consumed offer and its opportunity.
-    UPROPERTY() FGuid OfferId;
-    UPROPERTY() uint8 OpportunityOrdinal = 0;
-    // ActiveChoice: the chosen active; LearnBlueprint and ReplaceActive: the learned blueprint; ShopBuy: the skill or card
-    // received (a card also names CardSerial/CardId); SetDelivery: the delivery row now in LearnedSlot; SkipActiveOffer: the
-    // default delivery placed in LearnedSlot (ChoiceResult Learned), None when no slot was empty.
+    // ShopBuy: the card received (also CardSerial/CardId); SetDelivery: the delivery row now in LearnedSlot.
     UPROPERTY() FName DefinitionId;
-    UPROPERTY() ELDBuildChoiceResult ChoiceResult = ELDBuildChoiceResult::None;
-    // Learned: its slot (0 = Q, 1 = W, 2 = E).
+    // SetDelivery: its slot (0 = Q, 1 = W, 2 = E).
     UPROPERTY() uint8 LearnedSlot = 0;
-    // StoredAsBlueprint after bLearnIfPossible: why it was not learned (NoEmptySlot); None when the
-    // command did not ask to learn.
-    UPROPERTY() uint16 StoredReason = 0;
     // AllocatePoints: the points spent per stat, in the stats' design order.
     UPROPERTY() TArray<uint8> PointsSpent;
     UPROPERTY() int64 UnspentPointsAfter = 0;
@@ -514,18 +453,13 @@ struct LOCKDOWN_API FLDBuildReceipt
     UPROPERTY() int32 CardRerollsAfter = 0;
     UPROPERTY() bool bHasNextOffer = false;
     UPROPERTY() FGuid NextOfferId;
-    // ReplaceActive and ForgetActive: the forgotten active; SetDelivery: the crafted row the slot held before (None for an
-    // empty slot).
+    // SetDelivery: the crafted row the slot held before (None for an empty slot).
     UPROPERTY() FName ForgottenId;
-    // RankUpSkill: the branch now held by the skill in LearnedSlot (DefinitionId).
-    UPROPERTY() ELDSkillBranch Branch = ELDSkillBranch::None;
-    // Unspent skill points after the commit.
-    UPROPERTY() int32 SkillPointsAfter = 0;
     // Respec: the allocated points returned to the unspent ones.
     UPROPERTY() int64 PointsRefunded = 0;
     // Stat points this commit awarded (an offer skip) or the shop took (negative).
     UPROPERTY() int64 PointsDelta = 0;
-    // InstallCard with ReplacingSerial, ReplaceActive and ForgetActive: the cards that went back to the library.
+    // InstallCard with ReplacingSerial and SetDelivery: the cards that went back to the library.
     UPROPERTY() TArray<uint16> UninstalledCards;
 };
 
@@ -557,7 +491,7 @@ struct LOCKDOWN_API FLDBuildReceiptQueryResult
     UPROPERTY() FLDBuildReceipt Receipt;
 };
 
-// One owner-only publication inside FLDOwnerState: level, XP, points, actives, blueprints and offer always move together.
+// One owner-only publication inside FLDOwnerState: level, XP, points, actives, cards and offers always move together.
 USTRUCT()
 struct LOCKDOWN_API FLDGrowthOwnerView
 {
@@ -584,8 +518,6 @@ struct LOCKDOWN_API FLDRewardShareReceipt
     int64 XPDelta = 0;
     uint8 LevelBefore = 0;
     uint8 LevelAfter = 0;
-    uint8 OpportunityFirst = 1;
-    uint8 OpportunityLast = 0;
     // Card offers queued by the levels crossed (one each), as offer ordinals; First > Last when none.
     uint16 CardOfferFirst = 1;
     uint16 CardOfferLast = 0;
@@ -603,15 +535,11 @@ struct LOCKDOWN_API FLDRewardReceipt
     int64 XPDelta = 0;
     uint8 LevelBefore = 0;
     uint8 LevelAfter = 0;
-    // Active opportunity ordinals granted by this reward, inclusive; First > Last when none.
-    uint8 OpportunityFirst = 1;
-    uint8 OpportunityLast = 0;
     // Card offers queued by the levels crossed or the field reward, as offer ordinals; First > Last when none.
     uint16 CardOfferFirst = 1;
     uint16 CardOfferLast = 0;
-    // #198 G: the build part of a field reward (None for a death or a reward without one) and its definition.
+    // #198 G: the build part of a field reward (None for a death or a reward without one).
     ELDFieldRewardResult FieldResult = ELDFieldRewardResult::None;
-    FName FieldDefinition;
     FLDResultRevisions Revisions;
     // Assisters of a contender kill in the fact's order, each with the part granted in the same commit.
     TArray<FLDRewardShareReceipt> Assists;
@@ -624,6 +552,8 @@ namespace LDGrowthWire
     LOCKDOWN_API bool IsKnownFamily(ELDGrowthFamily Family);
     // Whitelists of client-sent enums: build command kinds, card target kinds and elements.
     LOCKDOWN_API bool IsKnownBuildKind(ELDBuildCommandKind Kind);
+    // A kind of the retired fixed actives (their offers, blueprints and ranks): known, always refused with CommandRetired.
+    LOCKDOWN_API bool IsRetiredBuildKind(ELDBuildCommandKind Kind);
     LOCKDOWN_API bool IsKnownCardTarget(ELDCardTargetKind Kind);
     LOCKDOWN_API bool IsKnownElement(ELDDemoElement Element);
     // An optional definition field: all-zero bytes are None (true); anything else must decode.

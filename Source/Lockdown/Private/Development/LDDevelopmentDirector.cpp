@@ -4,7 +4,6 @@
 #include "Combat/LDCombatDirector.h"
 #include "Development/LDBreakoutPresets.h"
 #include "Development/LDDemoContentCatalog.h"
-#include "Development/LDDevGrowthFixture.h"
 #include "Development/LDGrowthDirector.h"
 #include "Engine/World.h"
 #include "Evaluation/LDEvaluationSeeds.h"
@@ -38,46 +37,23 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
     FLDCardTarget Target;
     const bool bTarget = DevelopmentDecodeCardTarget(Command, Target);
     const bool bNoOffer = !Command.OfferId.IsValid() && Command.OfferRevision == 0 && Command.Option == FLDDefinitionWire();
-    // The active and point kinds carry no card field; the card kinds no active or point field.
+    // The delivery and point kinds carry no card field; the card kinds no slot or point field.
     const bool bNoCard = !Command.bInstallIfPossible && Command.CardSerial == 0 && Command.ReplacingSerial == 0 && bTarget
         && Target.IsEmpty();
-    const bool bNoActive = Command.Blueprint == FLDDefinitionWire() && Command.PointCounts.IsEmpty() && !Command.bLearnIfPossible
-        && Command.Slot == FLDBuildCommand::AnySlot && Command.Branch == ELDSkillBranch::None;
+    const bool bNoActive = Command.PointCounts.IsEmpty() && Command.Slot == FLDBuildCommand::AnySlot;
     const bool bOfferNamed = Command.OfferId.IsValid() && Command.OfferRevision != 0;
     switch (Command.Kind)
     {
-    case ELDBuildCommandKind::ActiveChoice:
-        return bOfferNamed && Command.Option.Decode(Decoded) && Command.Blueprint == FLDDefinitionWire()
-            && Command.PointCounts.IsEmpty() && bNoCard && Command.Branch == ELDSkillBranch::None
-            && (Command.Slot == FLDBuildCommand::AnySlot || (Command.bLearnIfPossible && Command.Slot < 3));
-    case ELDBuildCommandKind::SkipActiveOffer:
-        return bOfferNamed && Command.Option == FLDDefinitionWire() && bNoActive && bNoCard;
     case ELDBuildCommandKind::FinalMod:
         // Only the offer and the chosen card: a final mod binds no source.
         return Command.OfferId.IsValid() && Command.OfferRevision == 0 && Command.Option.Decode(Decoded)
-            && Command.Blueprint == FLDDefinitionWire() && Command.PointCounts.IsEmpty() && !Command.bLearnIfPossible
-            && Command.Slot == FLDBuildCommand::AnySlot && Command.Branch == ELDSkillBranch::None && !Command.bInstallIfPossible
+            && Command.PointCounts.IsEmpty() && Command.Slot == FLDBuildCommand::AnySlot && !Command.bInstallIfPossible
             && Command.CardSerial == 0 && Command.ReplacingSerial == 0 && Command.CardTarget == ELDCardTargetKind::None
             && Command.Element == ELDDemoElement::None && Command.TargetDefinition == FLDDefinitionWire();
-    case ELDBuildCommandKind::LearnBlueprint:
-    case ELDBuildCommandKind::ReplaceActive:
-        return bNoOffer && Command.Blueprint.Decode(Decoded) && !Command.bLearnIfPossible && Command.Slot < 3
-            && Command.PointCounts.IsEmpty() && bNoCard && Command.Branch == ELDSkillBranch::None;
-    case ELDBuildCommandKind::SellBlueprint:
-        return bNoOffer && Command.Blueprint.Decode(Decoded) && !Command.bLearnIfPossible && Command.Slot == FLDBuildCommand::AnySlot
-            && Command.PointCounts.IsEmpty() && bNoCard && Command.Branch == ELDSkillBranch::None;
     // The slot and the crafted delivery row (Option); no offer rides along.
     case ELDBuildCommandKind::SetDelivery:
-        return !Command.OfferId.IsValid() && Command.OfferRevision == 0 && Command.Option.Decode(Decoded)
-            && Command.Blueprint == FLDDefinitionWire() && !Command.bLearnIfPossible && Command.Slot < 3
-            && Command.PointCounts.IsEmpty() && bNoCard && Command.Branch == ELDSkillBranch::None;
-    case ELDBuildCommandKind::ForgetActive:
-        return bNoOffer && Command.Blueprint == FLDDefinitionWire() && !Command.bLearnIfPossible && Command.Slot < 3
-            && Command.PointCounts.IsEmpty() && bNoCard && Command.Branch == ELDSkillBranch::None;
-    case ELDBuildCommandKind::RankUpSkill:
-        return bNoOffer && Command.Blueprint == FLDDefinitionWire() && !Command.bLearnIfPossible && Command.Slot < 3
-            && Command.PointCounts.IsEmpty() && bNoCard && Command.Branch != ELDSkillBranch::None
-            && uint8(Command.Branch) <= uint8(ELDSkillBranch::B2);
+        return !Command.OfferId.IsValid() && Command.OfferRevision == 0 && Command.Option.Decode(Decoded) && Command.Slot < 3
+            && Command.PointCounts.IsEmpty() && bNoCard;
     case ELDBuildCommandKind::Respec:
     {
         // Everything back without counts; otherwise single points back, one count per stat (ApplyRespec checks them).
@@ -86,15 +62,13 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
         {
             Total += Count;
         }
-        return bNoOffer && Command.Blueprint == FLDDefinitionWire() && !Command.bLearnIfPossible && bNoCard
-            && Command.Slot == FLDBuildCommand::AnySlot && Command.Branch == ELDSkillBranch::None
+        return bNoOffer && bNoCard && Command.Slot == FLDBuildCommand::AnySlot
             && (Command.PointCounts.IsEmpty() || (Command.PointCounts.Num() == StatCount && Total >= 1));
     }
     // Spec §3.13: a shelf slot (or the build-card offer, or the medal) of the stock revision OfferRevision; a refresh of that stock.
     case ELDBuildCommandKind::ShopBuy:
         return !Command.OfferId.IsValid() && Command.OfferRevision != 0 && Command.Option == FLDDefinitionWire()
-            && Command.Blueprint == FLDDefinitionWire() && Command.PointCounts.IsEmpty() && !Command.bLearnIfPossible
-            && Command.Branch == ELDSkillBranch::None && bNoCard
+            && Command.PointCounts.IsEmpty() && bNoCard
             && (Command.Slot < 8 || Command.Slot == FLDBuildCommand::ShopSkillPointSlot || Command.Slot == FLDBuildCommand::ShopMedalSlot);
     case ELDBuildCommandKind::ShopRefresh:
         return !Command.OfferId.IsValid() && Command.OfferRevision != 0 && Command.Option == FLDDefinitionWire() && bNoActive && bNoCard;
@@ -105,8 +79,7 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
         {
             Total += Count;
         }
-        return bNoOffer && Command.Blueprint == FLDDefinitionWire() && !Command.bLearnIfPossible && bNoCard
-            && Command.Slot == FLDBuildCommand::AnySlot && Command.Branch == ELDSkillBranch::None
+        return bNoOffer && bNoCard && Command.Slot == FLDBuildCommand::AnySlot
             && Command.PointCounts.Num() == StatCount && Total >= 1;
     }
     case ELDBuildCommandKind::PickCard:
@@ -162,9 +135,8 @@ void DevelopmentFillCommand(FLDBuildReceipt& Receipt, const FLDBuildCommand& Com
         }
         return;
     }
-    if (Command.Kind == ELDBuildCommandKind::ActiveChoice || Command.Kind == ELDBuildCommandKind::FinalMod
-        || Command.Kind == ELDBuildCommandKind::SetDelivery
-        ? Command.Option.Decode(Definition) : Command.Blueprint.Decode(Definition))
+    if ((Command.Kind == ELDBuildCommandKind::FinalMod || Command.Kind == ELDBuildCommandKind::SetDelivery)
+        && Command.Option.Decode(Definition))
     {
         Receipt.DefinitionId = Definition;
     }
@@ -217,8 +189,7 @@ bool DevelopmentChangesCombat(const FLDGrowthBuild& Old, const FLDGrowthBuild& N
     }
     for (int32 Index = 0; Index < Old.Actives.Num(); ++Index)
     {
-        if (Old.Actives[Index].Id != New.Actives[Index].Id || Old.Actives[Index].Slot != New.Actives[Index].Slot
-            || Old.Actives[Index].Branch != New.Actives[Index].Branch)
+        if (Old.Actives[Index].Id != New.Actives[Index].Id || Old.Actives[Index].Slot != New.Actives[Index].Slot)
         {
             return true;
         }
@@ -342,6 +313,11 @@ bool ALDDevelopmentDirector::BeginMatch(const FLDMatchContext& InMatch, const TA
         return false;
     }
     const FLDGrowthBuild StartBuild = LDProgression::StartBuild(Definitions);
+    if (StartBuild.ActiveInSlot(0) == INDEX_NONE)
+    {
+        Error = TEXT("The approved catalog has no default Q delivery.");
+        return false;
+    }
     int64 OpeningPoints = 0;
     const ELDGrowthReason PointsReason = LDProgression::EarnedPoints(Definitions, 1, 0, OpeningPoints);
     if (PointsReason != ELDGrowthReason::None)
@@ -357,14 +333,6 @@ bool ALDDevelopmentDirector::BeginMatch(const FLDMatchContext& InMatch, const TA
             Definitions.Cards.Num(), Definitions.Parameters.Cards.OfferSize, LDProgression::CardCapacity(Definitions.Parameters, 1));
         return false;
     }
-    // #198: the opening offer is three distinct actives of the opening pool; a short catalog refuses the match.
-    TArray<FName> OpeningPool;
-    if (LDProgression::EligibleActives(Definitions, StartBuild, 1, OpeningPool) != ELDGrowthReason::None || OpeningPool.Num() < 3)
-    {
-        Error = FString::Printf(TEXT("The approved catalog cannot fill the opening offer: %d opening actives, three needed."),
-            OpeningPool.Num());
-        return false;
-    }
     TMap<FGuid, FRecord> NewRecords;
     NewRecords.Reserve(Roster.Num());
     for (const FGuid& Id : Roster)
@@ -372,9 +340,7 @@ bool ALDDevelopmentDirector::BeginMatch(const FLDMatchContext& InMatch, const TA
         FRecord& Record = NewRecords.Add(Id);
         Record.Build = StartBuild;
         Record.Progression.Revision = 1;
-        // Every contender enters the opening rest holding its opening opportunity; respawns never add another.
-        Record.Progression.ActiveEarned = LDProgression::ActiveOpportunitiesAt(Definitions.Progression, 1);
-        // Spec §6.4: the R0 opening card offer (drawn once the opening active is chosen) and the match's free rerolls.
+        // Spec §6.4: the R0 opening card offer and the match's free rerolls.
         uint16 First = 0, Last = 0;
         if (LDProgression::QueueCardOffers(Record.Progression, ELDCardOfferSource::Opening, 1, First, Last) != ELDGrowthReason::None)
         {
@@ -393,14 +359,10 @@ bool ALDDevelopmentDirector::BeginMatch(const FLDMatchContext& InMatch, const TA
 #endif
     Records = MoveTemp(NewRecords);
     PaidPKAwards.Reset();
-#if WITH_DEV_AUTOMATION_TESTS
-    // Presets staged in the Lobby serve this match's first heads, the opening offer included; nothing older survives.
-    LDDevGrowthFixture::TakeStaged(Roster, DevOfferQueue);
-#endif
-    // The opening offer is drawn and kept now; closing, death or a retry never redraws it.
+    // The opening card offer is drawn and kept now; closing, death or a retry never redraws it.
     for (const FGuid& Id : Roster)
     {
-        DrawHead(Id, Records.FindChecked(Id));
+        DrawCardHead(Id, Records.FindChecked(Id));
     }
     return true;
 }
@@ -463,22 +425,6 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
         FLDActiveSlotView& Row = View.Actives.AddDefaulted_GetRef();
         Row.DefinitionId = Active.Id;
         Row.Slot = Active.Slot;
-        Row.Branch = Active.Branch;
-    }
-    View.SkillPoints = LDProgression::SkillPoints(Definitions, Build);
-    View.PendingBlueprints = Build.PendingBlueprints;
-    View.ActiveOpportunitiesEarned = Progression.ActiveEarned;
-    View.ActiveOpportunitiesConsumed = Progression.ActiveConsumed;
-    View.QueuedActiveOpportunities = Progression.QueuedActiveOpportunities();
-    if (Progression.Offer.IsSet())
-    {
-        const FLDActiveOfferState& Offer = Progression.Offer.GetValue();
-        View.bHasActiveOffer = true;
-        View.ActiveOffer.OfferId = Offer.OfferId;
-        View.ActiveOffer.OpportunityOrdinal = Offer.Ordinal;
-        View.ActiveOffer.OfferRevision = Offer.Revision;
-        View.ActiveOffer.Options = Offer.Options;
-        View.ActiveOffer.SkipPoints = Definitions.Parameters.ActiveSkipPoints;
     }
     View.Cards.Reserve(Build.Cards.Num());
     for (const FLDCardInstance& Card : Build.Cards)
@@ -517,7 +463,6 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
     View.Shop.MedalPrice = LDProgression::ShopMedalPrice(Definitions.Parameters, Progression.Shop);
     View.Shop.MedalsBought = Build.BoughtMedals;
     View.Shop.MedalsMax = ShopTerms.MedalMaxPerMatch;
-    View.HeldBlueprints = Progression.HeldBlueprints;
     View.FieldRewards = Progression.FieldRewards;
     View.bFinalModPending = Progression.FinalMod.IsPending();
     View.bExtraFinalModCard = Progression.bExtraFinalModCard;
@@ -536,6 +481,12 @@ FLDSubmitResult ALDDevelopmentDirector::QueueBuild(const FGuid& ContenderId, con
     Result.Family = ELDGrowthFamily::Build;
     Result.RequestId = Command.RequestId;
     Result.Status = ELDAdmissionStatus::AdmissionRejected;
+    // A command of the retired fixed actives is refused with its own reason before anything else is read.
+    if (LDGrowthWire::IsRetiredBuildKind(Command.Kind))
+    {
+        Result.Reason = LDGrowthWire::Raw(ELDGrowthReason::CommandRetired);
+        return Result;
+    }
     if (!DevelopmentBuildShapeValid(Command, Content.IsValid() ? Content->Get().Stats.Num() : 0))
     {
         Result.Reason = LDGrowthWire::Raw(ELDGrowthReason::InvalidRequest);
@@ -641,7 +592,6 @@ bool ALDDevelopmentDirector::ReadBuildContext(const FGuid& ContenderId, LDProgre
     OutLife = LifeRead.Life;
     Out.LifePhase = LifeRead.Phase;
     Out.Stage = GameMode->ReadBuildStage(Match);
-    Out.bDormRested = Out.Stage == LDProgression::EMatchStage::Live && GameMode->Combat->IsDormRested(LifeRead.Body);
     return true;
 }
 
@@ -715,15 +665,13 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     const int64 AwardedBefore = Build.AwardedPoints;
     const int64 ShopSpentBefore = Build.ShopSpentPoints;
     bool bProgressionChanged = false;
-    LDProgression::FChoiceOutcome Choice;
     FName Definition;
-    FName Forgotten;
-    // SkipActiveOffer: the default delivery placed in an empty slot; SetDelivery: the delivery put in the slot.
+    // SetDelivery: the delivery put in the slot and the one it replaced.
     FName Placed;
-    // ReplaceActive / ForgetActive / InstallCard with a replacement: the cards that went back to the library.
+    FName Forgotten;
+    // SetDelivery / InstallCard with a replacement: the cards that went back to the library.
     TArray<uint16> Reclaimed;
     int64 Refunded = 0;
-    uint8 Ordinal = 0;
     LDProgression::FCardPickOutcome Picked;
     LDProgression::FShopOutcome Shopped;
     // The points of the committed record no longer derive: the boundary must fault.
@@ -735,78 +683,6 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     };
     switch (Command.Kind)
     {
-    case ELDBuildCommandKind::ActiveChoice:
-    case ELDBuildCommandKind::SkipActiveOffer:
-    {
-        const bool bOfferConsumed = Progression.Records.ContainsByPredicate(
-            [&Command](const FLDActiveOpportunityRecord& Row) { return Row.OfferId == Command.OfferId; });
-        if (!Progression.Offer.IsSet())
-        {
-            return Reject(bOfferConsumed ? ELDGrowthReason::OfferAlreadyCommitted : ELDGrowthReason::NoActiveOffer);
-        }
-        const FLDActiveOfferState& Offer = Progression.Offer.GetValue();
-        if (Offer.OfferId != Command.OfferId)
-        {
-            return Reject(bOfferConsumed ? ELDGrowthReason::OfferAlreadyCommitted : ELDGrowthReason::UnknownOffer);
-        }
-        if (Command.OfferRevision != Offer.Revision)
-        {
-            return Reject(ELDGrowthReason::OfferGuardStale);
-        }
-        if (Command.Kind == ELDBuildCommandKind::ActiveChoice
-            && (!Command.Option.Decode(Definition) || !Offer.Options.Contains(Definition)))
-        {
-            return Reject(ELDGrowthReason::InvalidOption);
-        }
-        // The single offer is always the head of a non-empty opportunity queue.
-        if (Offer.Ordinal != Progression.ActiveConsumed + 1 || Progression.QueuedActiveOpportunities() == 0)
-        {
-            return Reject(ELDGrowthReason::DataInvalid);
-        }
-        int64 SkipPoints = 0;
-        const ELDGrowthReason ChoiceReason = Command.Kind == ELDBuildCommandKind::ActiveChoice
-            ? LDProgression::ApplyActiveChoice(Definitions, Build, Definition, Command.bLearnIfPossible, Command.Slot, Context,
-                NewBuild, Choice, &Forgotten, &Reclaimed)
-            : LDProgression::ApplySkipActiveOffer(Definitions, Build, Context, NewBuild, SkipPoints, &Choice, &Placed);
-        if (ChoiceReason != ELDGrowthReason::None)
-        {
-            return Reject(ChoiceReason);
-        }
-        Ordinal = Offer.Ordinal;
-        FLDActiveOpportunityRecord& Consumed = NewProgression.Records.AddDefaulted_GetRef();
-        Consumed.Ordinal = Offer.Ordinal;
-        Consumed.OfferId = Offer.OfferId;
-        Consumed.Chosen = Definition;
-        Consumed.RequestId = Command.RequestId;
-        NewProgression.ActiveConsumed = uint8(Progression.ActiveConsumed + 1);
-        NewProgression.Offer.Reset();
-        bProgressionChanged = true;
-        break;
-    }
-    case ELDBuildCommandKind::LearnBlueprint:
-    {
-        Command.Blueprint.Decode(Definition);
-        const ELDGrowthReason LearnReason = LDProgression::ApplyLearnBlueprint(Definitions, Build, Definition, Command.Slot,
-            Context, NewBuild);
-        if (LearnReason != ELDGrowthReason::None)
-        {
-            return Reject(LearnReason);
-        }
-        Choice.Result = ELDBuildChoiceResult::Learned;
-        Choice.Slot = Command.Slot;
-        break;
-    }
-    case ELDBuildCommandKind::SellBlueprint:
-    {
-        Command.Blueprint.Decode(Definition);
-        int64 Paid = 0;
-        const ELDGrowthReason SellReason = LDProgression::ApplySellBlueprint(Definitions, Build, Definition, Context, NewBuild, Paid);
-        if (SellReason != ELDGrowthReason::None)
-        {
-            return Reject(SellReason);
-        }
-        break;
-    }
     case ELDBuildCommandKind::AllocatePoints:
     {
         const ELDGrowthReason PointsReason = LDProgression::ApplyAllocation(Definitions, Build, Progression.CumulativeXP,
@@ -846,7 +722,6 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         {
             return Reject(ShopReason);
         }
-        Choice = Shopped.Choice;
         bProgressionChanged = true;
         break;
     }
@@ -864,19 +739,6 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         }
         break;
     }
-    case ELDBuildCommandKind::ReplaceActive:
-    {
-        Command.Blueprint.Decode(Definition);
-        const ELDGrowthReason ReplaceReason = LDProgression::ApplyReplaceActive(Definitions, Build, Progression, Definition,
-            Command.Slot, Context, NewBuild, Forgotten, Reclaimed);
-        if (ReplaceReason != ELDGrowthReason::None)
-        {
-            return Reject(ReplaceReason);
-        }
-        Choice.Result = ELDBuildChoiceResult::Learned;
-        Choice.Slot = Command.Slot;
-        break;
-    }
     case ELDBuildCommandKind::SetDelivery:
     {
         Command.Option.Decode(Placed);
@@ -886,23 +748,8 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         {
             return Reject(DeliveryReason);
         }
-        Choice.Result = ELDBuildChoiceResult::Learned;
-        Choice.Slot = Command.Slot;
         break;
     }
-    case ELDBuildCommandKind::ForgetActive:
-    {
-        const ELDGrowthReason ForgetReason = LDProgression::ApplyForgetActive(Definitions, Build, Progression, Command.Slot,
-            Context, NewBuild, Forgotten, Reclaimed);
-        if (ForgetReason != ELDGrowthReason::None)
-        {
-            return Reject(ForgetReason);
-        }
-        break;
-    }
-    case ELDBuildCommandKind::RankUpSkill:
-        // Skill points and rank-ups are retired; a stale client gets the reason.
-        return Reject(LDProgression::ApplyRankUpSkill(Definitions, Build, Command.Slot, Command.Branch, Context, NewBuild));
     case ELDBuildCommandKind::FinalMod:
     {
         Command.Option.Decode(Definition);
@@ -972,11 +819,6 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     default:
         return Reject(ELDGrowthReason::InvalidRequest);
     }
-    // #198 G: a held high-tier blueprint is granted as soon as this change leaves an active eligible for it.
-    if (LDProgression::ReleaseHeldBlueprints(Definitions, MatchSecret, ContenderId, NewBuild, NewProgression))
-    {
-        bProgressionChanged = true;
-    }
 
     const ELDGrowthReason InstallReason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression),
         bProgressionChanged, Permit);
@@ -998,20 +840,15 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     Receipt.Header.Revisions.ProgressionRevision = Record->Progression.Revision;
     Receipt.Header.Revisions.bHasBuild = true;
     Receipt.Header.Revisions.BuildRevision = Record->Build.Revision;
-    Receipt.OpportunityOrdinal = Ordinal;
-    Receipt.ChoiceResult = Choice.Result;
-    Receipt.LearnedSlot = Choice.Slot;
-    Receipt.StoredReason = LDGrowthWire::Raw(Choice.StoredReason);
+    if (Command.Kind == ELDBuildCommandKind::SetDelivery)
+    {
+        Receipt.LearnedSlot = Command.Slot;
+    }
     if (Command.Kind == ELDBuildCommandKind::AllocatePoints)
     {
         Receipt.PointsSpent = Command.PointCounts;
     }
     Receipt.ForgottenId = Forgotten;
-    if (Command.Kind == ELDBuildCommandKind::SkipActiveOffer)
-    {
-        Receipt.DefinitionId = Placed;
-    }
-    Receipt.SkillPointsAfter = LDProgression::SkillPoints(Definitions, Record->Build);
     Receipt.PointsRefunded = Refunded;
     Receipt.PointsDelta = (Record->Build.AwardedPoints - AwardedBefore) - (Record->Build.ShopSpentPoints - ShopSpentBefore);
     Receipt.UninstalledCards = Reclaimed;
@@ -1035,23 +872,7 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     int64 Unspent = 0;
     LDProgression::UnspentPoints(Definitions, Record->Build, Record->Progression.CumulativeXP, Unspent);
     Receipt.UnspentPointsAfter = Unspent;
-    if (Record->Progression.Offer.IsSet())
-    {
-        Receipt.bHasNextOffer = true;
-        Receipt.NextOfferId = Record->Progression.Offer->OfferId;
-        Receipt.Header.Revisions.bHasOffer = true;
-        Receipt.Header.Revisions.OfferRevision = Record->Progression.Offer->Revision;
-    }
-    if (Command.Kind == ELDBuildCommandKind::ActiveChoice)
-    {
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_CHOICE t=%lld contender=%s ordinal=%u kind=ActiveChoice card=%s result=%s slot=%s stored=%s level=%u pending=%u"),
-            GameMode->GetAuthorityNowMs(), *LDLog::Id(ContenderId), uint32(Ordinal), *Receipt.DefinitionId.ToString(),
-            Choice.Result == ELDBuildChoiceResult::Learned ? TEXT("learned") : TEXT("blueprint"),
-            Choice.Result == ELDBuildChoiceResult::Learned ? DevelopmentSlotName(Choice.Slot) : TEXT("-"),
-            Choice.StoredReason == ELDGrowthReason::None ? TEXT("-") : LDGrowthWire::ReasonName(Choice.StoredReason),
-            uint32(Record->Build.Level), uint32(Record->Progression.QueuedActiveOpportunities()));
-    }
-    else if (Command.Kind == ELDBuildCommandKind::ShopBuy || Command.Kind == ELDBuildCommandKind::ShopRefresh)
+    if (Command.Kind == ELDBuildCommandKind::ShopBuy || Command.Kind == ELDBuildCommandKind::ShopRefresh)
     {
         const FLDShopState& Shop = Record->Progression.Shop;
         UE_LOG(LogLDGrowth, Log, TEXT("LD_SHOP t=%lld contender=%s kind=%s slot=%s item=%s serial=%u points=%+lld unspent=%lld refreshes=%d stock=%s"),
@@ -1076,15 +897,14 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     }
     else
     {
-        const bool bNamesSlot = Command.Kind == ELDBuildCommandKind::LearnBlueprint || Command.Kind == ELDBuildCommandKind::ReplaceActive
-            || Command.Kind == ELDBuildCommandKind::ForgetActive || Command.Kind == ELDBuildCommandKind::SetDelivery;
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_BUILD t=%lld contender=%s kind=%s card=%s slot=%s points=%s unspent=%lld level=%u forgot=%s refunded=%lld awarded=%+lld ordinal=%u reclaimed=%s"),
+        const bool bNamesSlot = Command.Kind == ELDBuildCommandKind::SetDelivery;
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_BUILD t=%lld contender=%s kind=%s card=%s slot=%s points=%s unspent=%lld level=%u forgot=%s refunded=%lld awarded=%+lld reclaimed=%s"),
             GameMode->GetAuthorityNowMs(), *LDLog::Id(ContenderId), *LDLog::EnumName(Command.Kind),
             Receipt.DefinitionId.IsNone() ? TEXT("-") : *Receipt.DefinitionId.ToString(),
             bNamesSlot ? DevelopmentSlotName(Command.Slot) : TEXT("-"),
             Command.Kind == ELDBuildCommandKind::AllocatePoints ? *DevelopmentPointsText(Command.PointCounts) : TEXT("-"),
             Unspent, uint32(Record->Build.Level), Forgotten.IsNone() ? TEXT("-") : *Forgotten.ToString(), Refunded,
-            Receipt.PointsDelta, uint32(Ordinal), *DevelopmentSerialsText(Reclaimed));
+            Receipt.PointsDelta, *DevelopmentSerialsText(Reclaimed));
     }
     if (Command.Kind == ELDBuildCommandKind::FinalMod)
     {
@@ -1096,25 +916,7 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     Report.Refunded+=Receipt.PointsRefunded;
     const int64 Spent=Record->Build.ShopSpentPoints-ShopSpentBefore;
     if(Command.Kind==ELDBuildCommandKind::ShopRefresh){Report.RefreshedShop+=Spent;}
-    if(Command.Kind==ELDBuildCommandKind::ShopBuy)
-    {
-        if(Committed||Command.Slot==FLDBuildCommand::ShopSkillPointSlot){Report.BoughtCards+=Spent;}
-        else{Report.BoughtSkills+=Spent;}
-    }
-    if(Choice.Result==ELDBuildChoiceResult::Learned)
-    {
-        const int32 Learned=Record->Build.ActiveInSlot(Receipt.LearnedSlot);
-        if(Record->Build.Actives.IsValidIndex(Learned))
-        {
-            const FLDLearnedActive& Active=Record->Build.Actives[Learned];
-            if(!Report.Skills.ContainsByPredicate([&](const FLDResultBuildActive& Item)
-                {return Item.DefinitionId==Active.Id&&Item.Slot==Active.Slot&&Item.Branch==Active.Branch;}))
-            {
-                FLDResultBuildActive& Item=Report.Skills.AddDefaulted_GetRef();
-                Item.DefinitionId=Active.Id;Item.Slot=Active.Slot;Item.Branch=Active.Branch;
-            }
-        }
-    }
+    if(Command.Kind==ELDBuildCommandKind::ShopBuy){Report.BoughtCards+=Spent;}
     if(Command.Kind==ELDBuildCommandKind::FinalMod){Report.FinalMod=Record->Build.FinalMod.DefinitionId;}
 
     Record->Builds.Finalize(Receipt);
@@ -1381,8 +1183,7 @@ ELDGrowthReason ALDDevelopmentDirector::InstallBuild(const FGuid& ContenderId, F
         return ELDGrowthReason::AuthorityFault;
     }
     const FLDDemoContentDefinitions& Definitions = Content->Get();
-    if (Record.Build.Revision == MAX_uint64 || Record.Progression.Revision == MAX_uint64
-        || Record.Progression.LastOfferRevision == MAX_uint64)
+    if (Record.Build.Revision == MAX_uint64 || Record.Progression.Revision == MAX_uint64)
     {
         return ELDGrowthReason::ArithmeticOverflow;
     }
@@ -1398,7 +1199,7 @@ ELDGrowthReason ALDDevelopmentDirector::InstallBuild(const FGuid& ContenderId, F
     {
         return PointsReason;
     }
-    // Only what Combat projects goes through it; a blueprint or an opportunity alone never moves its sources.
+    // Only what Combat projects goes through it; a library card alone never moves its sources.
     TOptional<FLDPreparedCombatProjection> Projection;
     if (DevelopmentChangesCombat(Record.Build, NewBuild))
     {
@@ -1436,11 +1237,11 @@ ELDGrowthReason ALDDevelopmentDirector::InstallBuild(const FGuid& ContenderId, F
         GameMode->Combat->ApplyBuildChange(MoveTemp(Projection.GetValue()), Permit);
         Record.CombatInstalled.BuildRevision = NewBuild.Revision;
     }
-    const TArray<FLDCardInstance> CardsBefore = Record.Build.Cards;
+    const FLDGrowthBuild Before = Record.Build;
     Record.Build = MoveTemp(NewBuild);
     Record.Progression = MoveTemp(NewProgression);
-    NoteAcquiredCards(Record, CardsBefore);
-    DrawHead(ContenderId, Record);
+    NoteAcquired(Record, Before);
+    DrawCardHead(ContenderId, Record);
     return ELDGrowthReason::None;
 }
 
@@ -1454,15 +1255,29 @@ FLDResultGrowthPhase& ALDDevelopmentDirector::ReportPhase(FRecord& Record) const
     return Record.Report[FMath::Clamp(Phase, 0, FinalPhase)];
 }
 
-void ALDDevelopmentDirector::NoteAcquiredCards(FRecord& Record, const TArray<FLDCardInstance>& Before) const
+void ALDDevelopmentDirector::NoteAcquired(FRecord& Record, const FLDGrowthBuild& Before) const
 {
+    // A delivery a slot took (opened by a level or set by the owner) joins the phase's skills once.
+    for (const FLDLearnedActive& Active : Record.Build.Actives)
+    {
+        const int32 Was = Before.ActiveInSlot(Active.Slot);
+        if (Before.Actives.IsValidIndex(Was) && Before.Actives[Was].Id == Active.Id) { continue; }
+        FLDResultGrowthPhase& Phase = ReportPhase(Record);
+        if (!Phase.Skills.ContainsByPredicate([&Active](const FLDResultBuildActive& Item)
+            { return Item.DefinitionId == Active.Id && Item.Slot == Active.Slot; }))
+        {
+            FLDResultBuildActive& Item = Phase.Skills.AddDefaulted_GetRef();
+            Item.DefinitionId = Active.Id;
+            Item.Slot = Active.Slot;
+        }
+    }
     const auto Owned = [](const TArray<FLDCardInstance>& Cards)
     {
         TMap<FName, int32> Counts;
         for (const FLDCardInstance& Card : Cards) { Counts.FindOrAdd(Card.Id) += FMath::Max<int32>(1, Card.Tier); }
         return Counts;
     };
-    const TMap<FName, int32> Was = Owned(Before);
+    const TMap<FName, int32> Was = Owned(Before.Cards);
     const TMap<FName, int32> Now = Owned(Record.Build.Cards);
     FLDResultGrowthPhase* Report = nullptr;
     for (const TPair<FName, int32>& Pair : Now)
@@ -1485,11 +1300,6 @@ FLDBuildReceipt ALDDevelopmentDirector::RejectPending(FRecord& Record, const FLD
     // Current guards only as a sync hint; nothing was committed.
     Receipt.Header.Revisions.bHasBuild = true;
     Receipt.Header.Revisions.BuildRevision = Record.Build.Revision;
-    if (Record.Progression.Offer.IsSet())
-    {
-        Receipt.Header.Revisions.bHasOffer = true;
-        Receipt.Header.Revisions.OfferRevision = Record.Progression.Offer->Revision;
-    }
     Record.Builds.Finalize(Receipt);
     Record.Unpublished.Add(Receipt);
     return Receipt;
@@ -1505,7 +1315,7 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareExperience(const FGuid& Co
     LDProgression::FExperienceChange Change;
     const FLDProgressionState& Current = Record->Progression;
     const ELDGrowthReason PlanReason = LDProgression::PlanExperience(Content->Get().Progression,
-        Current.CumulativeXP, Record->Build.Level, Current.ActiveEarned, GrantXP, Change);
+        Current.CumulativeXP, Record->Build.Level, GrantXP, Change);
     if (PlanReason != ELDGrowthReason::None)
     {
         return DevelopmentPrepareFailure(PlanReason, TEXT("The XP grant does not fit the contender's progression."));
@@ -1528,7 +1338,6 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareExperience(const FGuid& Co
         }
         ++NewProgression.Revision;
         NewProgression.CumulativeXP = Change.NewXP;
-        NewProgression.ActiveEarned = Change.ActiveEarnedAfter;
     }
     if (Change.LevelAfter != Change.LevelBefore)
     {
@@ -1538,6 +1347,11 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareExperience(const FGuid& Co
         }
         NewBuild.Level = Change.LevelAfter;
         ++NewBuild.Revision;
+        // A slot_levels level opens its slot with the slot's default delivery in this same commit.
+        if (const ELDGrowthReason SlotReason = LDProgression::OpenSlots(Content->Get(), NewBuild); SlotReason != ELDGrowthReason::None)
+        {
+            return DevelopmentPrepareFailure(SlotReason, TEXT("A slot the level opens has no default delivery."));
+        }
         // Spec §6.4: each level crossed that CARDS.OfferEveryLevels divides queues one card offer, and each SKILL.PointLevels
         // level one build-card offer after it, in this same commit; the level is reached once per match, so no reward, death or
         // reconnect ever queues them again.
@@ -1577,10 +1391,6 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareExperience(const FGuid& Co
     if (PointsReason != ELDGrowthReason::None)
     {
         return DevelopmentPrepareFailure(PointsReason, TEXT("The points of the new level and XP do not derive."));
-    }
-    if (NewProgression.LastOfferRevision == MAX_uint64)
-    {
-        return DevelopmentPrepareFailure(ELDGrowthReason::ArithmeticOverflow, TEXT("The offer revision is exhausted."));
     }
     FLDPrepareGrowthResult Result;
     Result.Value.Emplace(MoveTemp(Prepared));
@@ -1657,8 +1467,7 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareFieldReward(const FGuid& C
     }
     // One revision step each for the whole reward, whether or not the XP part already moved it.
     if (Prepared.NewBuild.Revision == Prepared.ExpectedBuildRevision
-        && (Prepared.NewBuild.PendingBlueprints != BuildBefore.PendingBlueprints
-            || Prepared.NewBuild.StatPoints != BuildBefore.StatPoints
+        && (Prepared.NewBuild.StatPoints != BuildBefore.StatPoints
             || Prepared.NewBuild.AwardedPoints != BuildBefore.AwardedPoints))
     {
         if (Prepared.NewBuild.Revision == MAX_uint64)
@@ -1785,16 +1594,16 @@ void ALDDevelopmentDirector::ApplyPreparedGrowth(FLDPreparedGrowthChange&& Prepa
     checkf(Record && Record->Build.Revision == Prepared.ExpectedBuildRevision
         && Record->Progression.Revision == Prepared.ExpectedProgressionRevision,
         TEXT("Growth plan no longer matches the contender; prepare and apply must be one uninterrupted commit."));
-    const TArray<FLDCardInstance> CardsBefore = Record->Build.Cards;
+    const FLDGrowthBuild Before = Record->Build;
     Record->Build = MoveTemp(Prepared.NewBuild);
     Record->Progression = MoveTemp(Prepared.NewProgression);
-    NoteAcquiredCards(*Record, CardsBefore);
+    NoteAcquired(*Record, Before);
     if (Prepared.bCombatInstall)
     {
         Record->CombatInstalled = Prepared.CombatInstall;
     }
-    // A newly earned opportunity without an offer draws now (and waits when no active is eligible).
-    DrawHead(Prepared.ContenderId, *Record);
+    // A newly queued card offer draws now.
+    DrawCardHead(Prepared.ContenderId, *Record);
     GameMode->Growth->MarkDirty(Prepared.ContenderId);
 }
 
@@ -1824,71 +1633,6 @@ void ALDDevelopmentDirector::DrawCardHead(const FGuid& ContenderId, FRecord& Rec
             *LDLog::Id(ContenderId), uint32(Offer.Ordinal), *LDLog::EnumName(Offer.Source), uint32(Record.Build.Level),
             *FString::JoinBy(Offer.Options, TEXT(","), [](FName Id) { return Id.ToString(); }), Record.Progression.CardQueue.Num());
     }
-}
-
-void ALDDevelopmentDirector::DrawHead(const FGuid& ContenderId, FRecord& Record)
-{
-    DrawCardHead(ContenderId, Record);
-    FLDProgressionState& Progression = Record.Progression;
-    if (!Content.IsValid() || Progression.Offer.IsSet() || Progression.QueuedActiveOpportunities() == 0)
-    {
-        return;
-    }
-    checkf(Progression.LastOfferRevision < MAX_uint64, TEXT("A head draw needs an offer revision left."));
-    const FLDDemoContentDefinitions& Definitions = Content->Get();
-    const uint8 Ordinal = static_cast<uint8>(Progression.ActiveConsumed + 1);
-    const uint64 Seed = LDProgression::OfferSeed(MatchSecret, ContenderId, Ordinal);
-    TArray<FName> Picked;
-#if WITH_DEV_AUTOMATION_TESTS
-    TArray<TArray<FName>>* Presets = DevOfferQueue.Find(ContenderId);
-    TArray<TArray<FName>> NoPresets;
-    bool bPreset = false;
-    FString PresetError;
-    const ELDGrowthReason DrawReason = LDDevGrowthFixture::PickHead(Definitions, Record.Build, Ordinal, Seed,
-        Presets ? *Presets : NoPresets, Picked, bPreset, PresetError);
-    if (!PresetError.IsEmpty())
-    {
-        UE_LOG(LogLDGrowth, Error, TEXT("LD_DEV_FIXTURE_PRESET_REFUSED contender=%s ordinal=%u, drawn normally: %s"),
-            *ContenderId.ToString(), uint32(Ordinal), *PresetError);
-    }
-    else if (bPreset)
-    {
-        UE_LOG(LogLDGrowth, Warning, TEXT("LD_DEV_FIXTURE_ACTIVE preset offer contender=%s ordinal=%u cards=%s"),
-            *ContenderId.ToString(), uint32(Ordinal), *FString::JoinBy(Picked, TEXT(","), [](FName Id) { return Id.ToString(); }));
-    }
-    if (Presets && Presets->IsEmpty())
-    {
-        DevOfferQueue.Remove(ContenderId);
-    }
-#else
-    const ELDGrowthReason DrawReason = LDProgression::DrawActiveOffer(Definitions, Record.Build, Ordinal, Seed, Picked);
-#endif
-    const ALDGameMode* GameMode = Mode();
-    const int64 NowMs = GameMode ? GameMode->GetAuthorityNowMs() : int64(0);
-    if (DrawReason != ELDGrowthReason::None)
-    {
-        // Only a build that fails validation refuses the draw; the opportunity keeps waiting for the next change.
-        UE_LOG(LogLDGrowth, Error, TEXT("LD_OFFER_FAULT t=%lld contender=%s ordinal=%u reason=%s"), NowMs, *LDLog::Id(ContenderId),
-            uint32(Ordinal), LDGrowthWire::ReasonName(DrawReason));
-        return;
-    }
-    if (Picked.IsEmpty())
-    {
-        // No active is eligible: the opportunity waits without an offer until a build change makes one eligible.
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_OFFER_WAITING t=%lld contender=%s ordinal=%u level=%u"), NowMs, *LDLog::Id(ContenderId),
-            uint32(Ordinal), uint32(Record.Build.Level));
-        return;
-    }
-    FLDActiveOfferState Offer;
-    Offer.OfferId = FGuid::NewGuid();
-    Offer.Ordinal = Ordinal;
-    Offer.Options = MoveTemp(Picked);
-    Offer.GeneratedBuildRevision = Record.Build.Revision;
-    Offer.Revision = ++Progression.LastOfferRevision;
-    // Host playtest record of the actives shown (docs/DEVELOPMENT.md).
-    UE_LOG(LogLDGrowth, Log, TEXT("LD_OFFER t=%lld contender=%s ordinal=%u level=%u cards=%s"), NowMs, *LDLog::Id(ContenderId),
-        uint32(Ordinal), uint32(Record.Build.Level), *FString::JoinBy(Offer.Options, TEXT(","), [](FName Id) { return Id.ToString(); }));
-    Progression.Offer.Emplace(MoveTemp(Offer));
 }
 
 FLDBuildProjectionInput ALDDevelopmentDirector::MakeProjectionInput(const FLDGrowthBuild& Build) const
@@ -1939,134 +1683,6 @@ void ALDDevelopmentDirector::TakeFinalReceipts(const FGuid& ContenderId, TArray<
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
-bool ALDDevelopmentDirector::DevQueueOffer(const FGuid& ContenderId, const TArray<FName>& DefinitionIds, FString& Error)
-{
-    if (!LDDevGrowthFixture::Admit(GetWorld(), Error))
-    {
-        return false;
-    }
-    const ALDGameMode* GameMode = Mode();
-    const FRecord* Record = Records.Find(ContenderId);
-    if (!Match.IsValid() || !Content.IsValid() || !GameMode || GameMode->GetMatchContext() != Match
-        || !GameMode->IsGameplayWriteOpen(Match))
-    {
-        Error = TEXT("A preset offer needs the current open match; in the Lobby use LDDevGrowthFixture::StageOffer.");
-        return false;
-    }
-    if (!Record)
-    {
-        Error = TEXT("The preset recipient is not a contender of this match.");
-        return false;
-    }
-    if (!LDDevGrowthFixture::ResolvePreset(Content->Get(), Record->Build, DefinitionIds, Error))
-    {
-        return false;
-    }
-    // Every level opportunity of the match draws one head; the current head, if any, is already drawn.
-    const TArray<TArray<FName>>* Queued = DevOfferQueue.Find(ContenderId);
-    const int32 Drawn = int32(Record->Progression.ActiveConsumed) + (Record->Progression.Offer.IsSet() ? 1 : 0);
-    const int32 Opportunities = 1 + Content->Get().Progression.ActiveOfferLevels.Num();
-    if (Drawn + (Queued ? Queued->Num() : 0) >= Opportunities)
-    {
-        Error = FString::Printf(TEXT("No offer is left to preset: %d drawn and %d queued of %d."), Drawn, Queued ? Queued->Num() : 0,
-            Opportunities);
-        return false;
-    }
-    const int32 Position = DevOfferQueue.FindOrAdd(ContenderId).Add(DefinitionIds) + 1;
-    UE_LOG(LogLDGrowth, Warning, TEXT("LD_DEV_FIXTURE_ACTIVE queued offer contender=%s position=%d cards=%s"),
-        *ContenderId.ToString(), Position, *FString::JoinBy(DefinitionIds, TEXT(","), [](FName Id) { return Id.ToString(); }));
-    return true;
-}
-
-ELDGrowthReason ALDDevelopmentDirector::DevGrantBlueprint(const FGuid& ContenderId, FName DefinitionId,
-    const FLDGameplayWritePermit& Permit, FString& Detail)
-{
-    Detail.Reset();
-    FRecord* Record = Records.Find(ContenderId);
-    if (!Record || !Content.IsValid())
-    {
-        Detail = TEXT("The contender has no growth record in this match.");
-        return ELDGrowthReason::NotContender;
-    }
-    const bool bActive = Content->Get().Abilities.ContainsByPredicate(
-        [DefinitionId](const FLDDemoAbilityDefinition& Row) { return FName(*Row.Id) == DefinitionId; });
-    if (!bActive || Record->Build.FindActive(DefinitionId) || Record->Build.HasBlueprint(DefinitionId))
-    {
-        Detail = FString::Printf(TEXT("'%s' is not an active this build may receive (unknown, learned or already a blueprint)."),
-            *DefinitionId.ToString());
-        return ELDGrowthReason::InvalidOption;
-    }
-    FLDGrowthBuild NewBuild = Record->Build;
-    NewBuild.PendingBlueprints.Add(DefinitionId);
-    LDProgression::NormalizeBuild(NewBuild);
-    FLDProgressionState NewProgression = Record->Progression;
-    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
-    if (Reason == ELDGrowthReason::None)
-    {
-        Detail = FString::Printf(TEXT("%s is a pending blueprint (%d pending)"), *DefinitionId.ToString(),
-            Record->Build.PendingBlueprints.Num());
-    }
-    return Reason;
-}
-
-ELDGrowthReason ALDDevelopmentDirector::DevLearnActive(const FGuid& ContenderId, FName DefinitionId, uint8 Slot,
-    const FLDGameplayWritePermit& Permit, FString& Detail)
-{
-    Detail.Reset();
-    FRecord* Record = Records.Find(ContenderId);
-    if (!Record || !Content.IsValid())
-    {
-        Detail = TEXT("The contender has no growth record in this match.");
-        return ELDGrowthReason::NotContender;
-    }
-    const bool bActive = Content->Get().Abilities.ContainsByPredicate(
-        [DefinitionId](const FLDDemoAbilityDefinition& Row) { return FName(*Row.Id) == DefinitionId; });
-    if (!bActive || Record->Build.FindActive(DefinitionId) || Slot > 3)
-    {
-        Detail = FString::Printf(TEXT("'%s' is not an active this build may learn (unknown or already learned)."), *DefinitionId.ToString());
-        return ELDGrowthReason::InvalidOption;
-    }
-    FLDGrowthBuild NewBuild = Record->Build;
-    NewBuild.PendingBlueprints.Remove(DefinitionId);
-    uint8 Target = 0;
-    FName Forgotten;
-    if (Slot == 0)
-    {
-        if (!LDProgression::PickLearnSlot(NewBuild, FLDBuildCommand::AnySlot, Target))
-        {
-            Detail = TEXT("Q, W and E are all learned; name a slot to replace.");
-            return ELDGrowthReason::NoEmptySlot;
-        }
-    }
-    else
-    {
-        Target = uint8(Slot - 1);
-        const int32 Occupied = NewBuild.ActiveInSlot(Target);
-        if (Occupied != INDEX_NONE)
-        {
-            // DEV only: the active there is forgotten (its attachments reclaimed like a rest replacement); Combat keeps its
-            // cooldown track for a relearn.
-            Forgotten = NewBuild.Actives[Occupied].Id;
-            NewBuild.Actives.RemoveAt(Occupied);
-            TArray<uint16> Reclaimed;
-            LDProgression::ReclaimAttachments(NewBuild, Forgotten, Reclaimed);
-        }
-    }
-    NewBuild.Actives.Add({DefinitionId, Target});
-    LDProgression::NormalizeBuild(NewBuild);
-    FLDProgressionState NewProgression = Record->Progression;
-    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
-    if (Reason == ELDGrowthReason::None)
-    {
-        Detail = FString::Printf(TEXT("%s learned in %s"), *DefinitionId.ToString(), DevelopmentSlotName(Target));
-        if (!Forgotten.IsNone())
-        {
-            Detail += FString::Printf(TEXT(", %s forgotten"), *Forgotten.ToString());
-        }
-    }
-    return Reason;
-}
-
 ELDGrowthReason ALDDevelopmentDirector::DevAllocatePoints(const FGuid& ContenderId, FName StatId, int64 Amount,
     const FLDGameplayWritePermit& Permit, FString& Detail)
 {
@@ -2147,17 +1763,6 @@ ELDGrowthReason ALDDevelopmentDirector::DevApplyBreakoutPreset(const FGuid& Cont
     NewBuild.NextCardSerial = uint16(NewBuild.NextCardSerial + Base);
     FLDProgressionState NewProgression = Record->Progression;
     NewProgression.CumulativeXP = XP;
-    NewProgression.ActiveEarned = LDProgression::ActiveOpportunitiesAt(Definitions.Progression, NewBuild.Level);
-    NewProgression.ActiveConsumed = NewProgression.ActiveEarned;
-    NewProgression.Offer.Reset();
-    NewProgression.Records.Reset();
-    for (uint8 Ordinal = 1; Ordinal <= NewProgression.ActiveEarned; ++Ordinal)
-    {
-        FLDActiveOpportunityRecord& Row = NewProgression.Records.AddDefaulted_GetRef();
-        Row.Ordinal = Ordinal;
-        Row.OfferId = FGuid::NewGuid();
-        Row.Chosen = NewBuild.Actives.IsValidIndex(Ordinal - 1) ? NewBuild.Actives[Ordinal - 1].Id : NAME_None;
-    }
     NewProgression.CardQueue.Reset();
     NewProgression.CardOffer.Reset();
     const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), true, Permit);
@@ -2165,9 +1770,8 @@ ELDGrowthReason ALDDevelopmentDirector::DevApplyBreakoutPreset(const FGuid& Cont
     {
         Detail = FString::Printf(TEXT("%s: level %u, %d cards installed"), Preset->Label, uint32(Record->Build.Level),
             LDProgression::InstalledCards(Definitions, Record->Build));
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_DEV_BREAKOUT_PRESET contender=%s preset=%s level=%u cards=%d skill_points=%d"),
-            *LDLog::Id(ContenderId), Preset->Id, uint32(Record->Build.Level), LDProgression::InstalledCards(Definitions, Record->Build),
-            LDProgression::SkillPoints(Definitions, Record->Build));
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_DEV_BREAKOUT_PRESET contender=%s preset=%s level=%u cards=%d"),
+            *LDLog::Id(ContenderId), Preset->Id, uint32(Record->Build.Level), LDProgression::InstalledCards(Definitions, Record->Build));
     }
     return Reason;
 }
@@ -2179,8 +1783,7 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareReset(const FGuid& Cont
     {
         return DevelopmentPrepareFailure(ELDGrowthReason::NotContender, TEXT("The reset contender has no growth record in this match."));
     }
-    if (Record->Build.Revision == MAX_uint64 || Record->Progression.Revision == MAX_uint64
-        || Record->Progression.LastOfferRevision == MAX_uint64)
+    if (Record->Build.Revision == MAX_uint64 || Record->Progression.Revision == MAX_uint64)
     {
         return DevelopmentPrepareFailure(ELDGrowthReason::ArithmeticOverflow, TEXT("A growth revision is exhausted."));
     }
@@ -2189,13 +1792,11 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareReset(const FGuid& Cont
     Prepared.ExpectedBuildRevision = Record->Build.Revision;
     Prepared.ExpectedProgressionRevision = Record->Progression.Revision;
     Prepared.OldLevel = Record->Build.Level;
-    // The BeginMatch state with every revision still rising; Apply draws the opening offer.
+    // The BeginMatch state with every revision still rising; Apply draws the opening card offer.
     Prepared.NewBuild = LDProgression::StartBuild(Content->Get());
     Prepared.NewBuild.Revision = Record->Build.Revision + 1;
     Prepared.NewProgression = FLDProgressionState();
     Prepared.NewProgression.Revision = Record->Progression.Revision + 1;
-    Prepared.NewProgression.ActiveEarned = LDProgression::ActiveOpportunitiesAt(Content->Get().Progression, 1);
-    Prepared.NewProgression.LastOfferRevision = Record->Progression.LastOfferRevision;
     // The opening card offer and the free rerolls again; card serials and offer revisions keep rising, so no old command
     // names a new card or offer.
     Prepared.NewBuild.NextCardSerial = Record->Build.NextCardSerial;

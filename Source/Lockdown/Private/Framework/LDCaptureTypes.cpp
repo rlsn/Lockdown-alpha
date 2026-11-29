@@ -207,8 +207,7 @@ bool LDCapture::ValidateResultBuild(const FLDResultBuild& Build, FString& Error)
     TSet<uint8> Slots;
     for (const FLDResultBuildActive& Active : Build.Actives)
     {
-        if (!ValidId(Active.DefinitionId) || Active.Slot >= 3 || Slots.Contains(Active.Slot) || ActiveIds.Contains(Active.DefinitionId)
-            || uint8(Active.Branch) > uint8(ELDSkillBranch::B2))
+        if (!ValidId(Active.DefinitionId) || Active.Slot >= 3 || Slots.Contains(Active.Slot) || ActiveIds.Contains(Active.DefinitionId))
         { return FailCaptureView(Error, TEXT("Invalid or duplicate result build active.")); }
         Slots.Add(Active.Slot);
         ActiveIds.Add(Active.DefinitionId);
@@ -255,13 +254,13 @@ bool ValidResultReport(const FLDResultRow& Row)
     if(!Row.Growth.IsEmpty()&&Row.Growth.Num()!=FLDTimelineParameters::TimedSegments+2){return false;}
     for(const FLDResultGrowthPhase& Phase:Row.Growth)
     {
-        if(Phase.Allocated<0||Phase.Refunded<0||Phase.BoughtCards<0||Phase.BoughtSkills<0||Phase.RefreshedShop<0
+        if(Phase.Allocated<0||Phase.Refunded<0||Phase.BoughtCards<0||Phase.RefreshedShop<0
             ||Phase.Skills.Num()>256||Phase.AcquiredCards.Num()>256){return false;}
         FLDDefinitionWire Wire;
         if(!Phase.FinalMod.IsNone()&&!FLDDefinitionWire::Encode(Phase.FinalMod,Wire)){return false;}
         for(const FLDResultBuildActive& Skill:Phase.Skills)
         {
-            if(!FLDDefinitionWire::Encode(Skill.DefinitionId,Wire)||Skill.Slot>=3||uint8(Skill.Branch)>uint8(ELDSkillBranch::B2))
+            if(!FLDDefinitionWire::Encode(Skill.DefinitionId,Wire)||Skill.Slot>=3)
             {return false;}
         }
         for(FName Card:Phase.AcquiredCards){if(!FLDDefinitionWire::Encode(Card,Wire)){return false;}}
