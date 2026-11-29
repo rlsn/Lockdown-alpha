@@ -19,13 +19,12 @@ def contender(kind, slot, ident, level_curve, final_level, winner=False, attempt
             "final_level": final_level, "kills": 1, "deaths": 2, "capture_attempts": attempts, "capture_resumes": 1,
             "capture_paused": 1, "capture_lost": 0, "assists": 1, "capture_sprays": 1, "capture_interrupted": 0,
             "first_active_ms": 2000 if kind == "OpponentAI" else -1,
-            "actives": [{"id": "active_bail_out", "slot": 0}, {"id": "active_seethe", "slot": 1}] if kind == "OpponentAI" else [],
-            "blueprints": ["active_unplug"] if slot == 0 else [],
+            "actives": [{"id": "craft_q_targeted", "slot": 0}, {"id": "craft_w_ground", "slot": 1}] if kind == "OpponentAI" else [],
             "stat_points": [{"id": "stat_physique", "points": 6 if kind == "OpponentAI" else 0},
                             {"id": "stat_thick_skin", "points": 3 if kind == "OpponentAI" else 0}],
-            "unspent_points": 0 if kind == "OpponentAI" else 3, "choices": 3 if kind == "OpponentAI" else 1,
-            "learns": [{"t_ms": 2000, "level": 1, "id": "active_bail_out", "slot": 0},
-                       {"t_ms": 50000, "level": 3, "id": "active_seethe", "slot": 1}] if kind == "OpponentAI" else [],
+            "unspent_points": 0 if kind == "OpponentAI" else 3,
+            "learns": [{"t_ms": 2000, "level": 1, "id": "craft_q_targeted", "slot": 0},
+                       {"t_ms": 50000, "level": 3, "id": "craft_w_ground", "slot": 1}] if kind == "OpponentAI" else [],
             "curve": {"t_ms": times, "level": level_curve, "xp": [0] * len(times)}}
 
 
@@ -82,11 +81,9 @@ class SummaryTest(unittest.TestCase):
         self.assertNotIn("killer_gold", summary["deaths"])
         self.assertNotIn("ai_gold_by_minute", summary)
         self.assertEqual(summary["growth"]["first_active_ms"]["median"], 2000)
-        self.assertEqual(summary["growth"]["choices"], 18)
         self.assertEqual(summary["growth"]["learns"], 12)
         self.assertEqual(summary["growth"]["learn_level"]["max"], 3)
         self.assertEqual(summary["growth"]["final_actives"]["mean"], 2)
-        self.assertEqual(summary["growth"]["final_blueprints"]["max"], 1)
         self.assertEqual(summary["growth"]["unspent_points"]["max"], 0)
         self.assertEqual(summary["growth"]["stat_points"], {"stat_physique": 36, "stat_thick_skin": 18})
         for retired in ("max_rank_skills", "rerolls_earned", "replacements"):
@@ -137,7 +134,7 @@ class SummaryTest(unittest.TestCase):
         bad = match(1); bad["contenders"][1]["first_active_ms"] = -1; cases.append(bad)
         bad = match(1); bad["contenders"][1]["actives"][1]["slot"] = 0; cases.append(bad)
         bad = match(1); bad["contenders"][1]["actives"][1]["slot"] = 3; cases.append(bad)
-        bad = match(1); bad["contenders"][1]["blueprints"] = ["active_bail_out"]; cases.append(bad)
+        bad = match(1); bad["contenders"][1]["actives"][1]["id"] = "craft_q_targeted"; cases.append(bad)
         bad = match(1); bad["contenders"][1]["stat_points"][0]["points"] = -2; cases.append(bad)
         bad = match(1); bad["contenders"][1]["learns"][0]["level"] = 0; cases.append(bad)
         bad = match(1); del bad["contenders"][1]["learns"]; cases.append(bad)
