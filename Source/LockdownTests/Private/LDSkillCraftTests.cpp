@@ -24,6 +24,18 @@ namespace LDSkillCraftTestDetail
         return Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op; });
     }
 
+    // The row of Like's operation; a damage row is one per component (the adaptive one, or one per damage type).
+    const FLDDemoEffectDefinition* FindLike(const FLDDemoAbilityValues& Values, const FLDDemoEffectDefinition& Like)
+    {
+        if (Like.GetOp() != ELDDemoEffectOp::Damage) { return Find(Values, Like.GetOp()); }
+        const bool bAdaptive = Like.AdaptiveRatioBp > 0;
+        return Values.Effects.FindByPredicate([&Like, bAdaptive](const FLDDemoEffectDefinition& Effect)
+        {
+            return Effect.GetOp() == ELDDemoEffectOp::Damage
+                && (bAdaptive ? Effect.AdaptiveRatioBp > 0 : Effect.AdaptiveRatioBp == 0 && Effect.DamageType == Like.DamageType);
+        });
+    }
+
     // A fire card: burn, magic damage and a longer windup.
     TArray<FLDDemoEffectDefinition> Blaze()
     {
@@ -81,7 +93,7 @@ namespace LDSkillCraftTestDetail
         if (A.MomentumCostP2 != B.MomentumCostP2 || A.CooldownMs != B.CooldownMs || A.Effects.Num() != B.Effects.Num()) { return false; }
         for (const FLDDemoEffectDefinition& Left : A.Effects)
         {
-            const FLDDemoEffectDefinition* Right = Find(B, Left.GetOp());
+            const FLDDemoEffectDefinition* Right = FindLike(B, Left);
             if (!Right || Left.BaseP2 != Right->BaseP2 || Left.ADRatioBp != Right->ADRatioBp || Left.APRatioBp != Right->APRatioBp
                 || Left.AdaptiveRatioBp != Right->AdaptiveRatioBp || Left.Count != Right->Count || Left.RatioBp != Right->RatioBp
                 || Left.DurationMs != Right->DurationMs || Left.DamageType != Right->DamageType
@@ -175,6 +187,7 @@ bool FLDSkillCraftMergeTest::RunTest(const FString& Parameters)
     }
     TestFalse(TEXT("A cone is no delivery of a crafted skill"), LDSkillCraft::Fits(ELDDemoTargetMode::DirectionCone, StunCard));
     FLDDemoEffectDefinition Reshape = Row(ELDDemoEffectOp::Reshape);
+    Reshape.MultiplierBp = 12000;  // a larger area acts on a ground impact (ReshapeActs)
     FLDDemoAbilityValues Reshaped = Blank();
     TestTrue(TEXT("An operation outside the payload set is not composed"),
         LDSkillCraft::AddCopy(Ground, {Reshape}, Reshaped, RefusedWindup, Error) && !Find(Reshaped, ELDDemoEffectOp::Reshape));
@@ -248,8 +261,11 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     const FLDDemoEffectDefinition BlazeDamage = Grown(*BlazeCard, ELDDemoEffectOp::Damage), BlazeBurn = Grown(*BlazeCard, ELDDemoEffectOp::Burn),
         BlazeCost = Grown(*BlazeCard, ELDDemoEffectOp::CraftCost), FrostCost = Grown(*FrostCard, ELDDemoEffectOp::CraftCost);
     TestTrue(TEXT("The blaze card carries damage, burn and a cost"), BlazeDamage.BaseP2 > 0 && BlazeBurn.Count > 0 && BlazeCost.DelayMs > 0);
-    TestEqual(TEXT("Two blazes add their damage twice"), Find(Built.Values, ELDDemoEffectOp::Damage)->BaseP2,
-        Find(Base[0], ELDDemoEffectOp::Damage)->BaseP2 + 2 * BlazeDamage.BaseP2);
+    // The blaze's damage is its own component unless it joins the face's adaptive one.
+    const FLDDemoEffectDefinition* BuiltBlaze = FindLike(Built.Values, BlazeDamage);
+    const FLDDemoEffectDefinition* BaseBlaze = FindLike(Base[0], BlazeDamage);
+    TestEqual(TEXT("Two blazes add their damage twice"), BuiltBlaze ? BuiltBlaze->BaseP2 : 0,
+        (BaseBlaze ? BaseBlaze->BaseP2 : 0) + 2 * BlazeDamage.BaseP2);
     TestEqual(TEXT("Two blazes add their burn twice"), Find(Built.Values, ELDDemoEffectOp::Burn) ? Find(Built.Values, ELDDemoEffectOp::Burn)->Count : 0,
         2 * BlazeBurn.Count);
     TestNotNull(TEXT("The frost's chill rides the same hit"), Find(Built.Values, ELDDemoEffectOp::Chill));
@@ -285,6 +301,7 @@ namespace LDSkillCraftLibraryTestDetail
 {
     using LDSkillCraftTestDetail::Row;
     using LDSkillCraftTestDetail::Find;
+    using LDSkillCraftTestDetail::FindLike;
 
     FLDDemoEffectDefinition Zone(int64 RadiusCm, int64 DurationMs, int32 Count)
     {
@@ -419,7 +436,7 @@ namespace LDSkillCraftLibraryTestDetail
         if (A.MomentumCostP2 != B.MomentumCostP2 || A.CooldownMs != B.CooldownMs || A.Effects.Num() != B.Effects.Num()) { return false; }
         for (const FLDDemoEffectDefinition& L : A.Effects)
         {
-            const FLDDemoEffectDefinition* R = Find(B, L.GetOp());
+            const FLDDemoEffectDefinition* R = FindLike(B, L);
             if (!R || L.BaseP2 != R->BaseP2 || L.ADRatioBp != R->ADRatioBp || L.APRatioBp != R->APRatioBp
                 || L.AdaptiveRatioBp != R->AdaptiveRatioBp || L.MaxHPRatioBp != R->MaxHPRatioBp || L.LimitP2 != R->LimitP2
                 || L.Count != R->Count || L.RatioBp != R->RatioBp || L.MultiplierBp != R->MultiplierBp || L.DurationMs != R->DurationMs
@@ -590,10 +607,10 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
     // Ground, projectile, unit, self.
     struct FRow { const TCHAR* Id; bool bGround, bFlight, bUnit, bSelf; };
     const FRow Rows[] = {
-        {TEXT("build_gravity"), true, false, false, true}, {TEXT("build_wall"), true, false, false, false},
-        {TEXT("build_ground_fire"), true, false, false, true}, {TEXT("build_puddle"), true, false, false, true},
+        {TEXT("build_gravity"), true, false, false, true}, {TEXT("build_wall"), true, true, false, true},
+        {TEXT("build_ground_fire"), true, true, true, true}, {TEXT("build_puddle"), true, true, true, true},
         {TEXT("build_guard"), true, true, true, true}, {TEXT("build_mend"), true, true, true, true},
-        {TEXT("build_leech"), true, true, true, true}, {TEXT("build_mine"), true, false, false, false},
+        {TEXT("build_leech"), true, true, true, true}, {TEXT("build_mine"), true, true, false, true},
         {TEXT("build_hook"), true, true, true, true}, {TEXT("build_drain"), true, true, true, true},
         {TEXT("build_surge"), true, true, true, true}, {TEXT("build_blood_pact"), true, true, true, true},
         {TEXT("build_recoil"), true, true, true, true}};
@@ -756,6 +773,7 @@ bool FLDSkillCraftPassivesTest::RunTest(const FString& Parameters)
 {
     using LDSkillCraftTestDetail::Row;
     using LDSkillCraftTestDetail::Find;
+    using LDSkillCraftTestDetail::FindLike;
     FLDDemoEffectDefinition Ground = Row(ELDDemoEffectOp::DeliveryAmp);
     Ground.DeliveryMask = uint8(1u << uint8(ELDDemoTargetMode::GroundPoint));
     Ground.SecondaryRatioBp = 2000;
@@ -894,6 +912,7 @@ bool FLDSkillCraftAtomsTest::RunTest(const FString& Parameters)
 {
     using LDSkillCraftTestDetail::Row;
     using LDSkillCraftTestDetail::Find;
+    using LDSkillCraftTestDetail::FindLike;
     const auto Card = [](TArray<FLDDemoEffectDefinition> Effects)
     {
         FLDDemoCardDefinition Out;

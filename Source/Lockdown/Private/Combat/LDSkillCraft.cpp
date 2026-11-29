@@ -438,7 +438,10 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
     // Every payload of the copy must be deliverable before any of it is folded in: a refused card leaves the skill alone.
     for (const FLDDemoEffectDefinition& Effect : Effects)
     {
-        if (IsPayloadOp(Effect.GetOp()) && !DeliversEffect(Mode,Effect))
+        // The same rule as Fits: a payload the delivery carries, a reshape that acts on it, a delivery_amp naming it.
+        if ((IsPayloadOp(Effect.GetOp()) && !DeliversEffect(Mode,Effect))
+            || (Effect.GetOp()==ELDDemoEffectOp::Reshape && !ReshapeActs(Mode,Effect))
+            || (Effect.GetOp()==ELDDemoEffectOp::DeliveryAmp && (Effect.DeliveryMask & (1u << uint8(Mode)))==0))
         {
             Error=FString::Printf(TEXT("A build card carries effect %d its host's delivery %d cannot deliver."),int32(Effect.GetOp()),int32(Mode));
             return false;

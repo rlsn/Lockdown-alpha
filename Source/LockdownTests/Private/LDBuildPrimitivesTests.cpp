@@ -4965,11 +4965,13 @@ bool FLDCraftDamageComponentsTest::RunTest(const FString& Parameters)
     FLDCombatHit Stun = FFixture::Hit(Source, Victim, 100);
     Stun.StunDurationMs = 500;
     Stun.CastLedger = Ledger;
-    if (!F.Apply(Stun, Error) || !F.Apply(Stun, Error)) { AddError(Error); return false; }
+    // Each hit of a release is its own effect (a chain, a pierce, a second contact); only the ledger joins them.
+    const auto Fresh = [&Stun]() -> const FLDCombatHit& { Stun.HitId = Stun.EffectId = FGuid::NewGuid(); return Stun; };
+    if (!F.Apply(Fresh(), Error) || !F.Apply(Fresh(), Error)) { AddError(Error); return false; }
     TestEqual(TEXT("A second hit of the same release deals damage but stuns no more"), F.Body(Victim).Stuns.Num(), 1);
     TestEqual(TEXT("Both hits dealt damage"), Lost(Victim), int64(200));
     Stun.CastLedger = MakeShared<FLDCombatCastLedger>();
-    if (!F.Apply(Stun, Error)) { AddError(Error); return false; }
+    if (!F.Apply(Fresh(), Error)) { AddError(Error); return false; }
     TestEqual(TEXT("Another release stuns again"), F.Body(Victim).Stuns.Num(), 2);
     return true;
 }

@@ -63,6 +63,18 @@ namespace LDSkillCraftInvariantDetail
         return Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op; });
     }
 
+    // The row of Like's operation; a damage row is one per component (the adaptive one, or one per damage type).
+    const FLDDemoEffectDefinition* FindLike(const FLDDemoAbilityValues& Values, const FLDDemoEffectDefinition& Like)
+    {
+        if (Like.GetOp()!=ELDDemoEffectOp::Damage) { return Find(Values, Like.GetOp()); }
+        const bool bAdaptive = Like.AdaptiveRatioBp > 0;
+        return Values.Effects.FindByPredicate([&Like, bAdaptive](const FLDDemoEffectDefinition& Effect)
+        {
+            return Effect.GetOp() == ELDDemoEffectOp::Damage
+                && (bAdaptive ? Effect.AdaptiveRatioBp > 0 : Effect.AdaptiveRatioBp == 0 && Effect.DamageType == Like.DamageType);
+        });
+    }
+
     bool SameCm(const FLDDemoRational& A, const FLDDemoRational& B)
     {
         if (A.Denominator <= 0 || B.Denominator <= 0) { return A.Denominator == B.Denominator && A.Numerator == B.Numerator; }
@@ -77,7 +89,7 @@ namespace LDSkillCraftInvariantDetail
             && A.DamageType == B.DamageType && SameCm(A.DistanceCm, B.DistanceCm);
     }
 
-    // Identical terms regardless of row order (the composer keeps one row per payload operation).
+    // Identical terms regardless of row order (the composer keeps one row per payload operation, one per damage component).
     bool Same(const FComposed& A, const FComposed& B)
     {
         if (A.WindupMs != B.WindupMs || A.Values.MomentumCostP2 != B.Values.MomentumCostP2 || A.Values.CooldownMs != B.Values.CooldownMs
@@ -85,7 +97,7 @@ namespace LDSkillCraftInvariantDetail
         { return false; }
         for (const FLDDemoEffectDefinition& Left : A.Values.Effects)
         {
-            const FLDDemoEffectDefinition* Right = Find(B.Values, Left.GetOp());
+            const FLDDemoEffectDefinition* Right = FindLike(B.Values, Left);
             if (!Right || !SameRow(Left, *Right)) { return false; }
         }
         return true;
@@ -252,8 +264,8 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                 {
                     const ELDDemoEffectOp Op = Authored.GetOp();
                     if (!LDSkillCraft::IsPayloadOp(Op)) { continue; }
-                    const FLDDemoEffectDefinition* Had = Find(*Base, Op);
-                    const FLDDemoEffectDefinition* Got = Find(Composed.Values, Op);
+                    const FLDDemoEffectDefinition* Had = FindLike(*Base, Authored);
+                    const FLDDemoEffectDefinition* Got = FindLike(Composed.Values, Authored);
                     if (!TestNotNull(Label + TEXT(": the payload is on the skill"), Got)) { bGood = false; continue; }
                     const FString Row = FString::Printf(TEXT("%s: op %d "), *Label, int32(Op));
                     switch (Op)
