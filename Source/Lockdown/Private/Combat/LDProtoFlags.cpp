@@ -54,6 +54,14 @@ bool LDProto::Parse(const TCHAR* CommandLine, FLDProtoSettings& Out, FString& Er
         if (RollFrom < 1 || RollFrom > 16) { Error = TEXT("-LDProtoAgencyRollFrom= takes 1..16."); return false; }
         Agency.RollFrom = RollFrom;
     }
+    FString Floor;
+    if (FParse::Value(CommandLine, TEXT("LDProtoCooldownFloor="), Floor))
+    {
+        const double Share = FCString::Atod(*Floor);
+        if (!Floor.IsNumeric() || !FMath::IsFinite(Share) || Share <= 0. || Share > 1.)
+        { Error = TEXT("-LDProtoCooldownFloor= takes a share of the defined cooldown in (0, 1]."); return false; }
+        Out.CooldownFloorBp = int32(FMath::RoundToInt64(Share * 10000.));
+    }
     return LDProtoDetail::Seconds(CommandLine, TEXT("LDProtoPotDelay="), 0., 5., Out.PotDelayMs, Error);
 }
 
@@ -89,6 +97,11 @@ FString LDProto::Describe(const FLDProtoSettings& Settings)
     {
         Flags.Add(TEXT("PotDelay"));
         Params.Add(FString::Printf(TEXT("pot_delay_ms=%lld"), Settings.PotDelayMs));
+    }
+    if (Settings.CooldownFloorBp > 0)
+    {
+        Flags.Add(TEXT("CooldownFloor"));
+        Params.Add(FString::Printf(TEXT("cooldown_floor_bp=%d"), Settings.CooldownFloorBp));
     }
     return FString::Printf(TEXT("flags=%s params=%s"), *FString::Join(Flags, TEXT(",")), *FString::Join(Params, TEXT(" ")));
 }

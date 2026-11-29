@@ -2757,6 +2757,113 @@ bool FLDCardA12A09NoFeedbackTest::RunTest(const FString& Parameters)
     TestTrue(FString::Printf(TEXT("The strikes per attack grow only with the stacks (%d at most)"), MostPerAttack), MostPerAttack <= 16);
     return true;
 }
+// An extra strike on another body (A07's sweep, D06's pass-through contact) is no change of target: A12 keeps its focus and
+// its stacks on the attacked body, which only another attacked body restarts.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardA12SweepKeepsFocusTest, "Lockdown.Rules.Combat.Cards.A12SweepKeepsFocus",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardA12SweepKeepsFocusTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, int64(1) << 50),
+        Beside = F.AddBody(ELDVictimKind::Contender, int64(1) << 50);
+    F.Place(Holder, 0, 0);
+    F.Place(Target, 150, 0);
+    F.Place(Beside, 150, 90);
+    if (!InstallCards(*this, F, Holder, 16, {{TEXT("card_heated_up"), ELDCardTargetKind::Body},
+        {TEXT("card_wide_swing"), ELDCardTargetKind::Body}})) { return false; }
+    constexpr int32 Attacks = 6;
+    int32 Swept = 0;
+    for (int32 Attack = 1; Attack <= Attacks; ++Attack)
+    {
+        F.Now(1000 + Attack * 200);
+        FAccess::PendingHits(*F.Driver).Reset();
+        FLDCombatAction Swing = BasicAt(Target, uint64(Attack));
+        Swing.ComboStep = uint8((Attack - 1) % 3 + 1);
+        FString Error;
+        if (!TestTrue(TEXT("The basic lands: ") + Error, FAccess::LandBasic(*F.Driver, F.Actor(Holder), F.Body(Holder), Swing, Error)))
+        { return false; }
+        Swept += Algo::CountIf(FAccess::PendingHits(*F.Driver), [&Beside](const FLDCombatHit& Hit) { return Hit.Target == Beside; });
+        if (!Drain(*this, F)) { return false; }
+    }
+    const FLDBodyCombatState& Body = F.Body(Holder);
+    TestEqual(TEXT("Each third step sweeps the body beside the target"), Swept, Attacks / 3);
+    TestTrue(TEXT("A12 keeps its focus on the attacked body"), Body.FocusTarget == Target);
+    TestEqual(TEXT("A12 stacks every attack on it, the sweeps neither moving nor restarting it"), Body.FocusHits, Attacks);
+    return true;
+}
+// Cooldown floor (EXPERIMENT, off by default): -LDProtoCooldownFloor=<share> keeps a released Q/W/E cooldown at least share x its
+// defined cooldown after haste, and every later cut stops at that moment (booked as floor_clipped).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCooldownFloorExperimentTest, "Lockdown.Rules.Combat.Cards.CooldownFloorExperiment",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCooldownFloorExperimentTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FLDProtoSettings Switched;
+    FString SwitchError;
+    TestTrue(TEXT("A share parses and describes itself"), LDProto::Parse(TEXT("-LDProtoCooldownFloor=0.5"), Switched, SwitchError)
+        && Switched.CooldownFloorBp == 5000 && Switched.Any() && LDProto::Describe(Switched).Contains(TEXT("cooldown_floor_bp=5000")));
+    for (const TCHAR* Bad : {TEXT("-LDProtoCooldownFloor=0"), TEXT("-LDProtoCooldownFloor=1.5"), TEXT("-LDProtoCooldownFloor=abc")})
+    {
+        TestFalse(FString::Printf(TEXT("%s is refused"), Bad), LDProto::Parse(Bad, Switched, SwitchError));
+    }
+    int64 Issued[2] = {0, 0};
+    for (const int32 FloorBp : {0, 5000})
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        FAccess::Proto(*F.Driver) = FLDProtoSettings();
+        FAccess::Proto(*F.Driver).CooldownFloorBp = FloorBp;
+        const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 500000);
+        F.Place(Holder, 0., 0.);
+        const FName HoseId(TEXT("active_hose_down"));
+        FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindOrAdd(Holder.Victim.EntityId);
+        Record.Kind = ELDVictimKind::Contender;
+        Record.Entity = Holder.Victim.EntityId;
+        Record.Build.Level = 16;
+        Record.Build.Actives = {{HoseId, ELDCombatEntry::Q}};
+        FLDAttributeBuildValues BuildVals(16, Record.Build.StatPoints);
+        const auto Projected = LDAttributeProjection::Project(BuildVals, *F.Catalog);
+        if (!TestTrue(TEXT("The build projects"), Projected.IsSuccess())) { return false; }
+        Record.Projection = Projected.Value.GetValue();
+        FLDBodyCombatState& Body = F.Body(Holder);
+        Body.BuildProjection = Body.AttributeProjection = Record.Projection;
+        // Haste 200: the hasted cooldown is a third of the defined one, under a half floor.
+        Body.AttributeProjection.Final.CooldownHasteP2 = 20000;
+        Body.Resources.MomentumP2 = 10000;
+        Record.Tracks.Reset();
+        TrackOf(F, Holder, *HoseId.ToString(), 0);
+        F.Now(1000);
+        FLDCombatAction Cast;
+        Cast.Kind = ELDCombatActionKind::Ability;
+        Cast.Token = 1;
+        Cast.Entry = ELDCombatEntry::Q;
+        Cast.Source = SourceOf(ELDCombatSourceKind::Learned, *HoseId.ToString());
+        Cast.Direction = FVector(1., 0., 0.);
+        Cast.StartedAtMs = Cast.ReleaseAtMs = 1000;
+        ELDCombatReject Reject = ELDCombatReject::None;
+        FString Error;
+        if (!TestTrue(TEXT("The hose releases: ") + Error,
+            FAccess::ReleaseAbility(*F.Driver, F.Actor(Holder), Body, Cast, Reject, Error) && Reject == ELDCombatReject::None)) { return false; }
+        FLDCombatTrack& Track = TrackOf(F, Holder, *HoseId.ToString(), Record.Tracks[0].ReadyAtMs);
+        Issued[FloorBp > 0 ? 1 : 0] = Track.ReadyAtMs - 1000;
+        F.Now(1100);
+        TestTrue(TEXT("A cut is accepted"), F.Driver->ReduceCooldown(Holder.Victim.EntityId, ELDCombatEntry::Q, 60000));
+        if (FloorBp > 0)
+        {
+            TestTrue(TEXT("Under the floor a cut stops at the floor moment and books the clipped part"),
+                Track.ReadyAtMs == Track.FloorReadyAtMs && Track.FloorReadyAtMs > 1100
+                && Body.CooldownCutMs.FindRef(TEXT("floor_clipped")) > 0);
+        }
+        else
+        {
+            TestTrue(TEXT("Without the floor the cut readies the skill"), Track.ReadyAtMs <= 1100);
+        }
+    }
+    TestTrue(TEXT("The floor lengthens the hasted cooldown it issues"), Issued[0] > 0 && Issued[1] > Issued[0]);
+    return true;
+}
 // The server's hit budget (not a game rule): an ordinary step resolves every queued hit; a flood resolves TechHitsPerStep
 // per step, the rest waiting, and never keeps more than TechPendingHitsCap queued.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatHitBudgetTest, "Lockdown.Rules.Combat.Events.HitBudget",

@@ -434,7 +434,7 @@ bool ALDCombatDirector::AdvanceFans(int64 NowMs, FString& Error)
                 PendingHits.Add(MoveTemp(Hit));
             }
             // B1: a blow that reached an enemy refills momentum.
-            if (!Inside.IsEmpty() && Fan.MomentumP2>0) { GrantMomentum(*FanOwner,Fan.MomentumP2,ELDMomentumBook::Skill); }
+            if (!Inside.IsEmpty() && Fan.MomentumP2>0) { GrantMomentum(*FanOwner,Fan.MomentumP2,ELDMomentumBook::Skill,TEXT("fan_refill")); }
         }
         if (Fans.IsValidIndex(Index) && Fans[Index].EndMs<=NowMs) { Fans.RemoveAt(Index); }
     }
@@ -738,14 +738,18 @@ bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashCon
             if (TargetKind==ELDVictimKind::Contender)
             {
                 Track->ReadyAtMs=NowMs;
+                ApplyCooldownFloor(*Track,&Body);
                 if (Dash.PaidMomentumP2>0)
                 {
-                    GrantMomentum(Body,Dash.PaidMomentumP2,ELDMomentumBook::Reaction);
+                    GrantMomentum(Body,Dash.PaidMomentumP2,ELDMomentumBook::Reaction,TEXT("dash_refund"));
                 }
             }
             else
             {
+                const int64 Before=Track->ReadyAtMs;
                 Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Track->LastDurationMs/2);
+                ApplyCooldownFloor(*Track,&Body);
+                BookCooldownCut(Body,TEXT("dash_refund"),Before,Track->ReadyAtMs);
             }
             MarkViewChanged(Body.Victim.EntityId);
             LedgerCardTriggered(Body, FName(TEXT("card_bump_reset")));

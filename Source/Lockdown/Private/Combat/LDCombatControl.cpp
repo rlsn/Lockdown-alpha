@@ -309,6 +309,7 @@ bool ALDCombatDirector::ReduceCooldown(const FGuid& Entity, ELDCombatEntry Entry
     if (Ready!=Track->ReadyAtMs)
     {
         Track->ReadyAtMs=Ready;
+        ApplyCooldownFloor(*Track,nullptr);
         MarkViewChanged(Entity);
     }
     return true;
@@ -326,6 +327,7 @@ bool ALDCombatDirector::ReduceLearnedCooldown(const FGuid& Entity, FName Definit
     if (Ready!=Track->ReadyAtMs)
     {
         Track->ReadyAtMs=Ready;
+        ApplyCooldownFloor(*Track,nullptr);
         MarkViewChanged(Entity);
     }
     return true;

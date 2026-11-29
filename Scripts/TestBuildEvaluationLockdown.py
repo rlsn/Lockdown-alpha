@@ -879,6 +879,22 @@ class EvidenceTest(AdapterCase):
         bad["scenario"]["parameters"]["empower_host"] = "Q"
         self.assertTrue(any("empower_host" in problem for problem in lockdown.scenario_problems(bad["scenario"], self.caps)))
 
+    def test_host_experiment_switches_follow_the_empower_switches(self):
+        proto = manifest()
+        proto["scenario"]["parameters"]["host_switches"] = ["-LDProtoPotDelay=0.45", "-LDProtoAgency", "-LDProtoX2"]
+        self.assertEqual(lockdown.scenario_problems(proto["scenario"], self.caps), [], "a switch name may carry digits")
+        self.assertEqual(lockdown.engine_switches(proto), ["-LDProtoPotDelay=0.45", "-LDProtoAgency", "-LDProtoX2"])
+        self.assertTrue(lockdown.runner_problems(proto, {"engine_switches": ["-LDProtoPotDelay=0.45"]}))
+        empowered = manifest()
+        empowered["scenario"]["parameters"].update(empower=True, host_switches=["-LDProtoAgency"])
+        self.assertEqual(lockdown.engine_switches(empowered), ["-LDEmpower", "-LDProtoAgency"])
+        self.assertEqual(lockdown.scenario_problems(empowered["scenario"], self.caps), [])
+        for switches in (["-LDEmpowerHost=Q"], ["-LDEmpower"], ["-ExecCmds=quit"], ["-LDProtoX=1 -LDEmpower"], "-LDProtoX",
+                         ["-LDProtoX", "-LDProtoX"]):
+            bad = manifest()
+            bad["scenario"]["parameters"]["host_switches"] = switches
+            self.assertTrue(lockdown.scenario_problems(bad["scenario"], self.caps), switches)
+
     def test_a_planned_empower_host_is_the_sides_accepted_host_command(self):
         on = manifest()
         on["scenario"]["parameters"]["empower"] = True
@@ -1357,6 +1373,11 @@ class WorkshopEvidenceTest(AdapterCase):
                       "a planned build sends nothing else")
 
     def test_terminal_cards_must_be_where_the_plan_put_them(self):
+        held_medal = workshop_cards() + [card("medal_fire", 3)]
+        self.assertEqual(self.workshop(workshop_result(cards=held_medal))["status"], "Completed",
+                         "a level-up medal held in the library is a production reward, not a level card")
+        extra_card = workshop_cards() + [card("card_third_breath", 3)]
+        self.assertIn("PresetNotApplied: the subject ends with cards", self.workshop(workshop_result(cards=extra_card))["reason"])
         moved = workshop_cards()
         moved[0] = card("card_encore", 1, True, "Skill", "active_hose_down")
         self.assertIn("PlanNotReached: the subject ends with installed cards", self.workshop(workshop_result(cards=moved))["reason"])

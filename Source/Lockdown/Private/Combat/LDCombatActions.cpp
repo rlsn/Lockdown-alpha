@@ -225,6 +225,13 @@ void ALDCombatDirector::ChargeInterruptedCommit(const FLDBodyCombatState& Body, 
             *LDLog::Source(Action.Source),*Error);
         return;
     }
+    if (Proto.CooldownFloorBp>0)
+    {
+        // -LDProtoCooldownFloor: the partial cooldown and the floor, whichever is larger (A13 §2.5).
+        const int64 BaseMs=Terms.Values.CooldownMs;
+        Track->FloorReadyAtMs=Now+BaseMs/10000*Proto.CooldownFloorBp+BaseMs%10000*Proto.CooldownFloorBp/10000;
+        if (ReadyAt<Track->FloorReadyAtMs) { ReadyAt=Track->FloorReadyAtMs; }
+    }
     Track->ReadyAtMs=ReadyAt;
     // A charged track keeps recovering at its full rate (this spends part of one charge); a single one shows the part.
     Track->LastDurationMs=Charges>1 ? DurationMs : PartMs;
@@ -1411,7 +1418,7 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
     {
         Hit.bCritical|=Package.bAlwaysCrit;
         Hit.BreachStacks+=Package.BreachStacks;
-        if (Package.MomentumP2>0) { GrantMomentum(Body,Package.MomentumP2,ELDMomentumBook::Skill); }
+        if (Package.MomentumP2>0) { GrantMomentum(Body,Package.MomentumP2,ELDMomentumBook::Skill,TEXT("empower_package")); }
         if (Package.Charges==0 && Package.LastStunMs>0) { Hit.StunDurationMs=FMath::Max(Hit.StunDurationMs,Package.LastStunMs); }
     }
     // An A04 push leaves from the holder's foot (this one if the holder is gone when it lands).
@@ -1805,6 +1812,17 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // with a recovery running queues this charge after it.
     if (!LDCombatSourceRules::SpendCharge(Track->ReadyAtMs,Now,DurationMs,ReadyAt))
     { Error=TEXT("A release's cooldown end overflows the match clock."); return false; }
+    // -LDProtoCooldownFloor (EXPERIMENT): a Q/W/E release that issues its cooldown is ready no sooner than floor x its defined
+    // cooldown; a recast or a free repeat issues none and is untouched.
+    if (Proto.CooldownFloorBp>0 && !bInnate && !bRecast && !Action.bAutoRecast)
+    {
+        Track->FloorReadyAtMs=Now+BaseCooldownMs/10000*Proto.CooldownFloorBp+BaseCooldownMs%10000*Proto.CooldownFloorBp/10000;
+        if (ReadyAt<Track->FloorReadyAtMs)
+        {
+            Body.CooldownCutMs.FindOrAdd(TEXT("floor_clipped"))+=Track->FloorReadyAtMs-ReadyAt;
+            ReadyAt=Track->FloorReadyAtMs;
+        }
+    }
     // The release's locked damage factors (K09/K12/K16/K17), read from the track's real ReadyAt before this release issues
     // the next one (K16's wait restarts after it).
     TArray<FLDDamageFactor> ReleaseFactorsNow;
@@ -1813,6 +1831,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const int64 PaidP2=Gate.MomentumCostP2;
     GrantMomentum(Body,-PaidP2,ELDMomentumBook::Spent);
     const int32 EmpowerSerial=bEmpowerAsked ? PayEmpower(Body,Action,bEmpowered,Now) : 0;
+    // One line per release for the pacing statistics: what kind of release it was and what it paid.
+    UE_LOG(LogLDCombat,Log,TEXT("LD_RELEASE t=%lld src=%s life=%u source=%s kind=%s paid=%s empower=%d"),Now,
+        *LDLog::Id(Body.Victim.EntityId),Body.Victim.Life,*LDLog::Source(Source),
+        bInnate ? (bSplitSegment ? TEXT("dash_segment") : TEXT("dash")) : Action.bAutoRecast ? TEXT("auto_recast")
+        : bBranchRecast ? TEXT("branch_recast") : bFreeCast ? TEXT("free") : bHealthCost ? TEXT("health") : TEXT("cast"),
+        *LDLog::P2(PaidP2),EmpowerSerial);
     if (bHealthCost)
     {
         Body.Resources.HpP2-=HealthCostP2;
