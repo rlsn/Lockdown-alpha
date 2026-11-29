@@ -2757,6 +2757,42 @@ bool FLDCardA12A09NoFeedbackTest::RunTest(const FString& Parameters)
     TestTrue(FString::Printf(TEXT("The strikes per attack grow only with the stacks (%d at most)"), MostPerAttack), MostPerAttack <= 16);
     return true;
 }
+// An extra strike on another body (A07's sweep, D06's pass-through contact) is no change of target: A12 keeps its focus and
+// its stacks on the attacked body, which only another attacked body restarts.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardA12SweepKeepsFocusTest, "Lockdown.Rules.Combat.Cards.A12SweepKeepsFocus",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardA12SweepKeepsFocusTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody(ELDVictimKind::Contender, int64(1) << 50),
+        Beside = F.AddBody(ELDVictimKind::Contender, int64(1) << 50);
+    F.Place(Holder, 0, 0);
+    F.Place(Target, 150, 0);
+    F.Place(Beside, 150, 90);
+    if (!InstallCards(*this, F, Holder, 16, {{TEXT("card_heated_up"), ELDCardTargetKind::Body},
+        {TEXT("card_wide_swing"), ELDCardTargetKind::Body}})) { return false; }
+    constexpr int32 Attacks = 6;
+    int32 Swept = 0;
+    for (int32 Attack = 1; Attack <= Attacks; ++Attack)
+    {
+        F.Now(1000 + Attack * 200);
+        FAccess::PendingHits(*F.Driver).Reset();
+        FLDCombatAction Swing = BasicAt(Target, uint64(Attack));
+        Swing.ComboStep = uint8((Attack - 1) % 3 + 1);
+        FString Error;
+        if (!TestTrue(TEXT("The basic lands: ") + Error, FAccess::LandBasic(*F.Driver, F.Actor(Holder), F.Body(Holder), Swing, Error)))
+        { return false; }
+        Swept += Algo::CountIf(FAccess::PendingHits(*F.Driver), [&Beside](const FLDCombatHit& Hit) { return Hit.Target == Beside; });
+        if (!Drain(*this, F)) { return false; }
+    }
+    const FLDBodyCombatState& Body = F.Body(Holder);
+    TestEqual(TEXT("Each third step sweeps the body beside the target"), Swept, Attacks / 3);
+    TestTrue(TEXT("A12 keeps its focus on the attacked body"), Body.FocusTarget == Target);
+    TestEqual(TEXT("A12 stacks every attack on it, the sweeps neither moving nor restarting it"), Body.FocusHits, Attacks);
+    return true;
+}
 // The server's hit budget (not a game rule): an ordinary step resolves every queued hit; a flood resolves TechHitsPerStep
 // per step, the rest waiting, and never keeps more than TechPendingHitsCap queued.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatHitBudgetTest, "Lockdown.Rules.Combat.Events.HitBudget",
