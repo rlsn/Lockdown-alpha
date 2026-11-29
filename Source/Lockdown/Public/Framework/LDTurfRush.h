@@ -1,0 +1,125 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+// Turf Rush (App Spec §2.2): emblems minted by the turfs, carried to a delivery gate and delivered for one point each.
+// Pure rules sampled at authority boundaries; the turfs themselves are FLDCaptureReducer instances in mint mode.
+
+struct FLDTurfRushParams
+{
+    int32 WinScore = 0;
+    int64 DeliverMs = 0;
+    int64 DropKeepMs = 0;
+    double PickupRadiusCm = 0;
+    bool IsValid() const { return WinScore > 0 && DeliverMs > 0 && DropKeepMs > 0 && PickupRadiusCm > 0; }
+};
+
+struct FLDTurfGate
+{
+    FName Id;
+    FVector2D CentreCm = FVector2D::ZeroVector;
+    double RadiusCm = 0;
+    bool Contains(const FVector& FootCm) const { return FVector2D::DistSquared(FVector2D(FootCm), CentreCm) <= RadiusCm * RadiusCm; }
+};
+
+// A contender body as the boundary sees it. Seat is the roster position (the last pickup tiebreak).
+struct FLDTurfBodySample
+{
+    FGuid Contender;
+    uint32 Life = 0;
+    FVector FootCm = FVector::ZeroVector;
+    bool bAlive = false;
+    bool bProtected = false;
+    int32 Seat = 0;
+};
+
+// One emblem: carried (Carrier valid) or lying on the ground until ExpireAtMs.
+struct FLDEmblem
+{
+    uint64 Serial = 0;
+    uint8 SourceTurf = 0;
+    FGuid Carrier;
+    FVector PositionCm = FVector::ZeroVector;
+    int64 ExpireAtMs = 0;
+    bool IsCarried() const { return Carrier.IsValid(); }
+};
+
+// A carrier standing in a gate: the delivery lands at DueAtMs unless he leaves, dies or is hard-controlled first.
+struct FLDTurfDelivery
+{
+    FName Gate;
+    int64 StartedAtMs = 0;
+    int64 DueAtMs = 0;
+};
+
+struct FLDTurfScore
+{
+    int32 Score = 0;
+    // The instant the current score was reached (the timeout tiebreak); 0 at zero points.
+    int64 ReachedAtMs = 0;
+};
+
+enum class ELDTurfEventKind : uint8 { Minted, Dropped, PickedUp, Expired, DeliveryStarted, DeliveryBroken, Delivered };
+
+struct FLDTurfEvent
+{
+    ELDTurfEventKind Kind = ELDTurfEventKind::Minted;
+    FGuid Contender;
+    uint64 Emblem = 0;
+    uint8 Turf = 0;
+    FVector PositionCm = FVector::ZeroVector;
+    int64 AtMs = 0;
+    int32 Score = 0;
+    FName Gate;
+};
+
+// The objective standing of one contender for the timeout and same-instant judgement (App Spec §2.2); no damage, no kills.
+struct FLDTurfStanding
+{
+    FGuid Contender;
+    int32 Score = 0;
+    int64 ReachedAtMs = 0;
+    int32 TurfsOwned = 0;
+    int64 GuardMs = 0;
+};
+
+class LOCKDOWN_API FLDTurfRush
+{
+public:
+    bool Begin(const FLDTurfRushParams& InParams, const TArray<FLDTurfGate>& InGates, FString& Error);
+    void Reset() { *this = FLDTurfRush(); }
+    bool IsActive() const { return bActive; }
+    const FLDTurfRushParams& GetParams() const { return Params; }
+    const TArray<FLDTurfGate>& GetGates() const { return Gates; }
+    const TArray<FLDEmblem>& GetEmblems() const { return Emblems; }
+    const TMap<FGuid, FLDTurfScore>& GetScores() const { return Scores; }
+    const TMap<FGuid, FLDTurfDelivery>& GetDeliveries() const { return Deliveries; }
+    const FLDEmblem* FindCarried(const FGuid& Contender) const;
+    bool IsCarrying(const FGuid& Contender) const { return FindCarried(Contender) != nullptr; }
+    int32 GetScore(const FGuid& Contender) const { const FLDTurfScore* Row = Scores.Find(Contender); return Row ? Row->Score : 0; }
+
+    // A turf's full guard: the owner carries it, or, when he already carries one, it falls at his feet.
+    void Mint(const FGuid& Owner, uint8 Turf, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out);
+    // Death or leaving the room: a carried emblem falls where the body was.
+    void Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out);
+    // A hard control on a carrier breaks his delivery channel.
+    void Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out);
+    // One boundary: expiries, pickups (nearest, then lowest seat), then delivery channels. Contenders who reached the
+    // winning score at this instant land in Reached.
+    bool Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArray<FLDTurfEvent>& Out, TArray<FGuid>& Reached, FString& Error);
+
+    // Same instant: turfs owned, then banked guard; a tie has no winner.
+    static FGuid ResolveSameInstant(const TArray<FLDTurfStanding>& Rows);
+    // Timeout: score, earlier ReachedAt, turfs owned, banked guard; a tie or nobody above zero has no winner.
+    static FGuid ResolveTimeout(const TArray<FLDTurfStanding>& Rows);
+
+private:
+    FLDEmblem* FindCarriedMutable(const FGuid& Contender);
+    FLDTurfRushParams Params;
+    TArray<FLDTurfGate> Gates;
+    TArray<FLDEmblem> Emblems;
+    TMap<FGuid, FLDTurfScore> Scores;
+    TMap<FGuid, FLDTurfDelivery> Deliveries;
+    uint64 NextSerial = 0;
+    bool bActive = false;
+};

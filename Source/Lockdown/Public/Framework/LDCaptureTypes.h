@@ -12,9 +12,9 @@
 
 // Spray zone state. Solo: exactly one effective contender is inside and he is not the graffiti owner, so he sprays.
 // Contested: two or more effective contenders are inside. Guarded: the graffiti owner is the only one inside; he
-// never sprays his own graffiti.
+// never sprays his own graffiti. Cooling (Turf Rush): the turf minted an emblem and waits to reopen; nothing progresses.
 UENUM()
-enum class ELDCircleState : uint8 { NotOpen, Empty, Solo, Contested, Guarded };
+enum class ELDCircleState : uint8 { NotOpen, Empty, Solo, Contested, Guarded, Cooling };
 
 // How the current graffiti came to its owner: a completed spray, or final_usurp taking it over with its guard.
 UENUM()

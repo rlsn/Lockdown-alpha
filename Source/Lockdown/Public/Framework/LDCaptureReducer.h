@@ -4,7 +4,8 @@
 #include "Framework/LDCaptureTypes.h"
 #include "Development/LDDemoContentIds.h"
 
-enum class ELDCaptureEventKind : uint8 { Open, Joined, Respawned, ProtectionEnded, Presence, Died, Left, Interrupted };
+// Carrying (Turf Rush): bInside says whether the body now carries an emblem; a carrier contests but never sprays or guards.
+enum class ELDCaptureEventKind : uint8 { Open, Joined, Respawned, ProtectionEnded, Presence, Died, Left, Interrupted, Carrying };
 
 struct FLDCaptureEvent
 {
@@ -83,6 +84,13 @@ struct FLDCaptureFinalRules
     int64 GuardResumeMs = 0;
 };
 
+// Turf Rush: a full guard on a turf mints one emblem for its owner at AtMs instead of winning.
+struct FLDCaptureMint
+{
+    FGuid Owner;
+    int64 AtMs = 0;
+};
+
 struct FLDShowdownTimeoutCandidate
 {
     FGuid Contender;
@@ -110,6 +118,17 @@ public:
     // committed roster of Main (every member outside), so it takes the same eligibility facts from then on.
     bool BeginPrivate(const FLDCaptureReducer& Main, const FGuid& Holder, int64 SprayMs, int64 GuardMs, FString& Error);
     const FGuid& GetExclusiveSprayer() const { return OnlySprayer; }
+    // Turf Rush, before the opening: a turf beside Main with the same roster and ratchets (anyone sprays).
+    bool BeginSibling(const FLDCaptureReducer& Main, FString& Error);
+    // Turf Rush, before the opening: a full guard mints an emblem (TakeMints) and the turf cools for CooldownMs, keeping
+    // its owner, who then only guards again; it never proposes a win.
+    bool SetMintMode(int64 CooldownMs, FString& Error);
+    bool IsMintMode() const { return MintCooldown > 0; }
+    // Mints reduced since the last call, in instant order.
+    TArray<FLDCaptureMint> TakeMints() { TArray<FLDCaptureMint> Out = MoveTemp(Mints); Mints.Reset(); return Out; }
+    // Cooling only: the instant the turf reopens; 0 otherwise.
+    int64 GetCoolUntilMs() const { return CoolUntil; }
+    bool IsCarrying(const FGuid& ContenderId) const { const FMember* Member = Reduced.Find(ContenderId); return Member && Member->bCarrying; }
     ELDDemoFinalModId ModOf(const FGuid& ContenderId) const;
     // The decision among wins reached at once: the earliest instant, then Guard > Sprays > ClearOut; two contenders tied in
     // the best of them leave the Winner invalid (nobody wins).
@@ -189,6 +208,7 @@ private:
         bool bProtected = false;
         int64 ProtectedUntilMs = 0;
         bool bInside = false;
+        bool bCarrying = false;
     };
     static bool Transition(TMap<FGuid, FMember>& Members, const FLDCaptureEvent& Event, bool bTimeOrdered, FString& Error);
     bool Evaluate(const FLDCaptureEventTime& At, const FGuid& Interrupted, FString& Error);
@@ -197,6 +217,8 @@ private:
     bool Advance(int64 Limit, bool bInclusive, bool bCompleteInside, bool& bCompleted, FString& Error);
     bool CompleteSpray(FString& Error);
     bool Fade(FString& Error);
+    bool CompleteMint(FString& Error);
+    bool Reopen(FString& Error);
     bool Reduce(int64 AtMs, bool bCompleteInside, TOptional<FLDCaptureProposal>& Proposal, FString& Error);
     bool AccountGuard(int64 ThroughMs, FString& Error);
     bool CanSpray(const FGuid& Id) const;
@@ -248,6 +270,9 @@ private:
     TSet<FGuid> MustLeave;
     // Alternative and kill-filled wins reached in the boundary being reduced; the earliest instant wins, then priority.
     TArray<FLDCaptureProposal> Wins;
+    int64 MintCooldown = 0;
+    int64 CoolUntil = 0;
+    TArray<FLDCaptureMint> Mints;
 #if WITH_DEV_AUTOMATION_TESTS
     FLDCaptureDevTally DevCounts;
 #endif

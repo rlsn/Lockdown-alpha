@@ -140,6 +140,43 @@ bool FLDCaptureReducer::BeginPrivate(const FLDCaptureReducer& Main, const FGuid&
     return true;
 }
 
+bool FLDCaptureReducer::BeginSibling(const FLDCaptureReducer& Main, FString& Error)
+{
+    if (!Main.bActive || Main.bOpen)
+    {
+        Error = TEXT("A sibling turf starts from the active, unopened main roster.");
+        return false;
+    }
+    if (!Begin(Main.OpenAt, Main.Spray, Main.Guard, Error)) { return false; }
+    for (const auto& Pair : Main.Committed)
+    {
+        FMember Member = Pair.Value;
+        Member.bInside = false;
+        Committed.Add(Pair.Key, Member);
+        Reduced.Add(Pair.Key, Member);
+    }
+    ClosedThrough = Main.ClosedThrough;
+    LastReducedSeconds = Main.LastReducedSeconds;
+    SprayCheckpointsMs = Main.SprayCheckpointsMs;
+    GuardCheckpointsMs = Main.GuardCheckpointsMs;
+    BaseKillGuardMs = Main.BaseKillGuardMs;
+    MintCooldown = Main.MintCooldown;
+    Error.Reset();
+    return true;
+}
+
+bool FLDCaptureReducer::SetMintMode(int64 CooldownMs, FString& Error)
+{
+    if (!bActive || bOpen || CooldownMs <= 0)
+    {
+        Error = TEXT("Mint mode is fixed with a positive cooldown before the turf opens.");
+        return false;
+    }
+    MintCooldown = CooldownMs;
+    Error.Reset();
+    return true;
+}
+
 ELDDemoFinalModId FLDCaptureReducer::ModOf(const FGuid& ContenderId) const
 {
     const ELDDemoFinalModId* Mod = Rules.Mods.Find(ContenderId);
@@ -192,13 +229,15 @@ int64 FLDCaptureReducer::NextDueMs() const
     int64 Due = State == ELDCircleState::Solo ? DueAt : MAX_int64;
     if (IsGuardRunning()) { Due = FMath::Min(Due, GuardDue); }
     if (FadeAt > 0) { Due = FMath::Min(Due, FadeAt); }
+    if (CoolUntil > 0) { Due = FMath::Min(Due, CoolUntil); }
     return Due;
 }
 
 int64 FLDCaptureReducer::CompletionInsideMs(int64 AtMs) const
 {
     // Only a fact strictly inside the step can resume a paused or frozen guard that then finishes before the step's end.
-    if (!bActive || AtMs <= ClosedThrough
+    // A turf's mint never ends the match, so it completes inline and never cuts a step.
+    if (!bActive || IsMintMode() || AtMs <= ClosedThrough
         || !Pending.ContainsByPredicate([AtMs](const FLDCaptureEvent& Event) { return Event.Time.BucketMs < AtMs; }))
     { return MAX_int64; }
     FLDCaptureReducer Probe = *this;
@@ -398,6 +437,16 @@ bool FLDCaptureReducer::Transition(TMap<FGuid, FMember>& Members, const FLDCaptu
         }
         if (Event.Kind == ELDCaptureEventKind::Presence) { Member->bInside = Event.bInside; }
         return true;
+    case ELDCaptureEventKind::Carrying:
+        if (!Member || Member->Body != Event.Body || Member->Phase != ELDLifePhase::Alive)
+        {
+            // A carrier change reported for a life the real-time order already retired changes nothing.
+            if (bTimeOrdered && Member && Member->Body.Victim.Life >= Event.Body.Victim.Life) { return true; }
+            Error = TEXT("A carrier change must belong to the current committed living body.");
+            return false;
+        }
+        Member->bCarrying = Event.bInside;
+        return true;
     case ELDCaptureEventKind::Died:
         if (!Member || Member->Phase != ELDLifePhase::Alive || Member->Body != Event.Body)
         {
@@ -407,6 +456,7 @@ bool FLDCaptureReducer::Transition(TMap<FGuid, FMember>& Members, const FLDCaptu
         Member->Phase = ELDLifePhase::Dead;
         Member->bProtected = false;
         Member->bInside = false;
+        Member->bCarrying = false;
         return true;
     case ELDCaptureEventKind::Left:
         if (!Member || Member->Phase == ELDLifePhase::Left)
@@ -417,6 +467,7 @@ bool FLDCaptureReducer::Transition(TMap<FGuid, FMember>& Members, const FLDCaptu
         Member->Phase = ELDLifePhase::Left;
         Member->bProtected = false;
         Member->bInside = false;
+        Member->bCarrying = false;
         return true;
     default:
         Error = TEXT("Unknown spray fact.");
@@ -459,6 +510,8 @@ bool FLDCaptureReducer::Evaluate(const FLDCaptureEventTime& At, const FGuid& Int
         return false;
     }
     if (!AccountGuard(Now, Error)) { return false; }
+    // A cooling turf keeps its owner and progresses nothing until it reopens (Reopen re-evaluates).
+    if (CoolUntil > 0) { return true; }
     if (Occupier.IsValid())
     {
         UpdateSprayLatch(Occupier, State == ELDCircleState::Solo ? Now - SoloSince : Paused);
@@ -473,14 +526,20 @@ bool FLDCaptureReducer::Evaluate(const FLDCaptureEventTime& At, const FGuid& Int
     FGuid Only;
     int32 Count = 0;
     bool bHolderEffective = false;
+    bool bOnlyCarries = false;
     for (const auto& Pair : Reduced)
     {
         const FMember& Member = Pair.Value;
         if (Member.Phase != ELDLifePhase::Alive || Member.bProtected || !Member.bInside) { continue; }
-        if (++Count == 1) { Only = Pair.Key; }
-        bHolderEffective |= Pair.Key == Occupier;
+        if (++Count == 1)
+        {
+            Only = Pair.Key;
+            bOnlyCarries = Member.bCarrying;
+        }
+        // A carrier contests the zone but holds no progress of his own.
+        bHolderEffective |= Pair.Key == Occupier && !Member.bCarrying;
     }
-    const ELDCircleState Next = Count == 0 ? ELDCircleState::Empty
+    const ELDCircleState Next = Count == 0 || (Count == 1 && bOnlyCarries) ? ELDCircleState::Empty
         : Count == 1 ? (Only == NextOwner ? ELDCircleState::Guarded : CanSpray(Only) ? ELDCircleState::Solo : ELDCircleState::Contested)
         : ELDCircleState::Contested;
     // Exit, death, departure, protection or an interruption ends the holder's progress above its latched ratchet floor.
@@ -671,6 +730,49 @@ bool FLDCaptureReducer::Fade(FString& Error)
     return Evaluate(At, FGuid(), Error);
 }
 
+bool FLDCaptureReducer::CompleteMint(FString& Error)
+{
+    // The owner's full guard mints his emblem at its due instant; the turf keeps him as owner and cools.
+    const int64 At = GuardDue;
+    if (!AccountGuard(At, Error)) { return false; }
+    if (Epoch == MAX_uint64)
+    {
+        Error = TEXT("Spray epoch exhausted.");
+        return false;
+    }
+    if (!LDMatchLifecycle::AddDurationMs(At, MintCooldown, CoolUntil, Error)) { return false; }
+    ++Epoch;
+    Mints.Add({Owner, At});
+    if (FMember* Member = Reduced.Find(Owner)) { Member->bCarrying = true; }
+    State = ELDCircleState::Cooling;
+    Occupier.Invalidate();
+    SoloSince = 0;
+    DueAt = 0;
+    Paused = 0;
+    GuardDue = 0;
+    GuardKept = 0;
+    GuardLatchedMs = 0;
+    SprayLatchedMs.Reset();
+    GuardAccountedThroughMs = At;
+    return true;
+}
+
+bool FLDCaptureReducer::Reopen(FString& Error)
+{
+    if (Epoch == MAX_uint64)
+    {
+        Error = TEXT("Spray epoch exhausted.");
+        return false;
+    }
+    FLDCaptureEventTime At;
+    if (!FLDCaptureEventTime::FromMs(CoolUntil, At, Error)) { return false; }
+    ++Epoch;
+    CoolUntil = 0;
+    State = ELDCircleState::Empty;
+    GuardAccountedThroughMs = At.BucketMs;
+    return Evaluate(At, FGuid(), Error);
+}
+
 bool FLDCaptureReducer::Advance(int64 Limit, bool bInclusive, bool bCompleteInside, bool& bCompleted, FString& Error)
 {
     const auto Due = [Limit, bInclusive](int64 At) { return At < Limit || (bInclusive && At == Limit); };
@@ -678,12 +780,16 @@ bool FLDCaptureReducer::Advance(int64 Limit, bool bInclusive, bool bCompleteInsi
     {
         const int64 SprayDue = bOpen && State == ELDCircleState::Solo ? DueAt : MAX_int64;
         const int64 Faded = bOpen && FadeAt > 0 ? FadeAt : MAX_int64;
-        const int64 Next = FMath::Min(SprayDue, Faded);
+        const int64 Minted = bOpen && IsMintMode() && IsGuardRunning() ? GuardDue : MAX_int64;
+        const int64 Reopened = bOpen && CoolUntil > 0 ? CoolUntil : MAX_int64;
+        const int64 Next = FMath::Min(FMath::Min(SprayDue, Faded), FMath::Min(Minted, Reopened));
         // Nothing after a win of this boundary happens.
         if (Next == MAX_int64 || !Due(Next) || (!Wins.IsEmpty() && Next > Wins[0].DueAtMs)) { break; }
-        if (!(SprayDue <= Faded ? CompleteSpray(Error) : Fade(Error))) { return false; }
+        const bool bDone = Next == SprayDue ? CompleteSpray(Error) : Next == Faded ? Fade(Error)
+            : Next == Minted ? CompleteMint(Error) : Reopen(Error);
+        if (!bDone) { return false; }
     }
-    if (bOpen && IsGuardRunning() && GuardDue < Limit)
+    if (bOpen && !IsMintMode() && IsGuardRunning() && GuardDue < Limit)
     {
         if (!bCompleteInside)
         {
@@ -768,7 +874,7 @@ bool FLDCaptureReducer::Reduce(int64 AtMs, bool bCompleteInside, TOptional<FLDCa
             const FMember* Target = Event.Kind == ELDCaptureEventKind::Interrupted ? Reduced.Find(Event.Body.Victim.EntityId) : nullptr;
             // A retired life's late interruption touches nobody's progress.
             if (Target && Target->Body == Event.Body && Target->Phase == ELDLifePhase::Alive) { Interrupted = Event.Body.Victim.EntityId; }
-            if (Event.Kind == ELDCaptureEventKind::Died && !ApplyKill(Event, Error)) { return false; }
+            if (Event.Kind == ELDCaptureEventKind::Died && !IsMintMode() && !ApplyKill(Event, Error)) { return false; }
         }
         if (!Evaluate(Event.Time, Interrupted, Error)) { return false; }
         // Once every fact of this instant is in: a clear-out is judged, and a win whose contender died at this same
@@ -792,7 +898,7 @@ bool FLDCaptureReducer::Reduce(int64 AtMs, bool bCompleteInside, TOptional<FLDCa
         }
     }
     ClosedThrough = AtMs;
-    if (bCompleted || (IsGuardRunning() && GuardDue == ReducedThrough))
+    if (!IsMintMode() && (bCompleted || (IsGuardRunning() && GuardDue == ReducedThrough)))
     {
         Wins.Add(FLDCaptureProposal{Epoch, Owner, ELDCaptureWin::Guard, GuardDue - Guard, GuardDue});
     }
