@@ -1029,6 +1029,39 @@ namespace LDHUD
     // The element chip of a slot: a fixed skill's own element (SkillElement), a crafted skill's first installed element.
     LOCKDOWN_API uint8 SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId,
         ELDSkillBranch Branch);
+    // Delivery picker (SetDelivery): the four deliveries a Q/W/E slot may hold, in the order 投掷, 方向, 锁定, 自身.
+    // The delivery's short name ("投掷"); empty for a target form that is no delivery.
+    LOCKDOWN_API FString DeliveryName(ELDDemoTargetMode Mode);
+    struct FDeliveryOption
+    {
+        ELDDemoTargetMode Mode=ELDDemoTargetMode::Self;
+        // The slot's crafted row of this delivery (LDProgression::CraftedRow).
+        FName Row;
+        FString Name;
+        FString IconId;
+        bool bCurrent=false;
+        // Swapping to it: the installed build cards that move over and the ones that go back to the library (one definition
+        // id per copy), as ApplySetDelivery decides (LDSkillCraft::Fits on the new row; past the momentum bar the last
+        // movers go back first).
+        TArray<FName> Keep;
+        TArray<FName> Back;
+        // "当前", "保留 2 张", "保留 1 张 · 退回 烈焰 ×2".
+        LOCKDOWN_API FString Line(const FLDDemoContentDefinitions* Content) const;
+    };
+    struct FDeliveryPicker
+    {
+        uint8 Slot=0;
+        FString Key;
+        // False for a slot holding a fixed skill (no picker).
+        bool bShown=false;
+        // A slot the level has not unlocked (LDProgression::UnlockedSlots): no options, UnlockLevel the level that opens it
+        // (0 when unknown).
+        bool bLocked=false;
+        int32 UnlockLevel=0;
+        TArray<FDeliveryOption> Options;
+    };
+    LOCKDOWN_API FDeliveryPicker DeliveryPicker(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,uint8 Slot,
+        const FSlotKeys& Keys);
 
     // Match a consumed opportunity to the applied receipt of the exact request and life that submitted it.
     struct FOfferMotionTicket

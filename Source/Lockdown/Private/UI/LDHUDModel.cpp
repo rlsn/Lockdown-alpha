@@ -3119,6 +3119,79 @@ uint8 LDHUD::SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgr
     const FCraftNumbers Numbers=HudCraftNumbers(Terms,FCardStats());
     return Numbers.Elements.IsEmpty()?0:uint8(Numbers.Elements[0]);
 }
+FString LDHUD::DeliveryName(ELDDemoTargetMode Mode)
+{
+    switch(Mode)
+    {
+    case ELDDemoTargetMode::GroundPoint: return TEXT("投掷");
+    case ELDDemoTargetMode::DirectionProjectile: return TEXT("方向");
+    case ELDDemoTargetMode::Unit: return TEXT("锁定");
+    case ELDDemoTargetMode::Self: return TEXT("自身");
+    default: return FString();
+    }
+}
+FString LDHUD::FDeliveryOption::Line(const FLDDemoContentDefinitions* Content) const
+{
+    if(bCurrent){return TEXT("当前");}
+    FString Out=FString::Printf(TEXT("保留 %d 张"),Keep.Num());
+    if(Back.IsEmpty()){return Out;}
+    // Copies of one card stack into one name.
+    TArray<FString> Names;TArray<FName> Seen;
+    for(const FName Card:Back)
+    {
+        if(Seen.Contains(Card)){continue;}
+        Seen.Add(Card);
+        int32 Copies=0;for(const FName Each:Back){Copies+=Each==Card?1:0;}
+        const FString Name=ContentName(Content,Card.ToString());
+        Names.Add(Copies>1?FString::Printf(TEXT("%s ×%d"),*Name,Copies):Name);
+    }
+    return Out+TEXT(" · 退回 ")+FString::Join(Names,TEXT("、"));
+}
+LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,uint8 Slot,
+    const FSlotKeys& Keys)
+{
+    FDeliveryPicker Out;
+    Out.Slot=Slot;Out.Key=Keys.Of(Slot);
+    if(!Content||!Progression.bValid||Slot>2){return Out;}
+    const FName Current=ActiveInSlot(Progression,Slot);
+    const FLDDemoAbilityDefinition* Held=CraftedAbility(Content,Current);
+    if(!Current.IsNone()&&!Held){return Out;}
+    Out.bShown=true;
+    // An empty slot past the unlocked ones waits for its level; a held delivery can always be swapped.
+    if(Current.IsNone()&&Slot>=LDProgression::UnlockedSlots(*Content,LDProgression::BuildFromView(*Content,Progression)))
+    {
+        Out.bLocked=true;
+        TArray<int32> Levels=Content->Progression.ActiveOfferLevels;Levels.Sort();
+        Out.UnlockLevel=Levels.IsValidIndex(Slot-1)?Levels[Slot-1]:0;
+        return Out;
+    }
+    const TArray<FName> Installed=InstalledBuildCards(Progression,Current,Content);
+    for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self})
+    {
+        const FName Row=LDProgression::CraftedRow(*Content,Slot,Mode);
+        const FLDDemoAbilityDefinition* Ability=CraftedAbility(Content,Row);
+        if(!Ability){continue;}
+        FDeliveryOption& Option=Out.Options.AddDefaulted_GetRef();
+        Option.Mode=Mode;Option.Row=Row;Option.Name=DeliveryName(Mode);Option.IconId=ContentIconId(Content,Row.ToString());
+        Option.bCurrent=Row==Current;
+        if(Option.bCurrent){Option.Keep=Installed;continue;}
+        int64 CostP2=Ability->Values.MomentumCostP2;
+        for(const FName Card:Installed)
+        {
+            const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
+            if(Definition&&LDSkillCraft::Fits(Mode,*Definition)){Option.Keep.Add(Card);CostP2+=LDSkillCraft::MomentumCostP2(*Definition);}
+            else{Option.Back.Add(Card);}
+        }
+        // Past the momentum bar the last movers go back first.
+        while(!Option.Keep.IsEmpty()&&CostP2>Content->Parameters.Momentum.MaxP2)
+        {
+            const FName Last=Option.Keep.Pop();
+            if(const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Last)){CostP2-=LDSkillCraft::MomentumCostP2(*Definition);}
+            Option.Back.Insert(Last,0);
+        }
+    }
+    return Out;
+}
 bool LDHUD::FOfferMotionTicket::Matches(const FLDBuildReceipt& Receipt,uint32 CurrentMatch,uint32 CurrentLife) const
 {
     const bool bIdentity=Match!=0&&Request!=0&&Offer.IsValid()&&CurrentMatch==Match&&CurrentLife==Life

@@ -381,6 +381,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoWorld.AtomicAssetRoundTrip",
         "Lockdown.Rules.HUDLifeStatus",
         "Lockdown.Rules.HUDCraftDescription",
+        "Lockdown.Rules.HUDDeliveryPicker",
         "Lockdown.Rules.HUDChoicesFieldReplace",
         "Lockdown.Rules.HUDReadModelGate",
         "Lockdown.Rules.HUDActionView",
