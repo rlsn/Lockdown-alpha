@@ -36,12 +36,12 @@ enum class ELDBuildCommandKind : uint8
     SkipActiveOffer = 26,
     // One independent final rule rewrite; selection and the build lock commit together.
     FinalMod = 27,
-    // Spend one skill point on the next rank of a learned skill (issue #287 spec §4.5, SC-05).
+    // Retired with the skill points: always refused (SkillRanksRetired). Kept decodable so a stale client gets that reason.
     RankUpSkill = 28,
     // Spec §6.4: take one card of the current offer (installed in the same commit when a legal target was named and a slot
     // is free), skip the offer, reroll it; install or uninstall an owned card. 33 is retired.
     PickCard = 30, SkipCards = 31, RerollCards = 32, InstallCard = 34, UninstallCard = 35,
-    // Spec §3.13 rest shop (paid in stat points): buy shelf slot Slot (or a skill point, Slot ShopSkillPointSlot), refresh the
+    // Spec §3.13 rest shop (paid in stat points): buy shelf slot Slot (or a build-card offer, Slot ShopSkillPointSlot), refresh the
     // shelf. 38 (the card sale) and 39 (the pick ticket) are retired.
     ShopBuy = 36, ShopRefresh = 37,
     // Sell a pending blueprint (Blueprint) for GROWTH.BlueprintSellPoints unspent stat points.
@@ -66,7 +66,10 @@ enum class ELDCardOfferSource : uint8
 {
     None = 0, Opening = 1, LevelUp = 2, FieldReward = 3, MiniFlag = 4, Arena = 5, Locker = 6, Peddler = 7, CampFridge = 8, CampBonus = 9,
     // The bounty killer of a trending contender: REWARD.BountyCardOffer Rare/Legendary cards.
-    Bounty = 10, PvPKill = 11, LeaderBounty = 12, BossLegendary = 13, BossMedal = 14
+    Bounty = 10, PvPKill = 11, LeaderBounty = 12, BossLegendary = 13, BossMedal = 14,
+    // An offer drawn from the build-form cards a learned crafted skill can carry (the SKILL.PointLevels levels, the shop's
+    // build-card item and the audit affix); an ordinary offer when no build card has a host at draw time.
+    BuildCard = 15
 };
 
 USTRUCT()
@@ -89,11 +92,11 @@ enum class ELDFieldRewardResult : uint8 { None = 0, Blueprint = 1, BlueprintHeld
 // The build part a map event pays (server-internal). BuildDraw: the Boss/airdrop build reward (50% active blueprint / 50%
 // one card offer; no eligible active gives the card offer); Blueprint: the high-tier camp marker's active blueprint (an
 // empty pool holds it); CardOffer: the elite camp marker's card offer.
-// MiniFlagOffer..BonusOffer (P6): a card offer of that source's size.
+// MiniFlagOffer..BonusOffer (P6): a card offer of that source's size. BuildCardOffer: the audit affix's build-card offer.
 enum class ELDFieldRewardKind : uint8
 {
     None = 0, BuildDraw = 1, Blueprint = 2, CardOffer = 3, MiniFlagOffer = 4, ArenaOffer = 5, LockerOffer = 6, PeddlerOffer = 7,
-    FridgeOffer = 8, BonusOffer = 9, BountyOffer = 10, BossKill = 11
+    FridgeOffer = 8, BonusOffer = 9, BountyOffer = 10, BossKill = 11, BuildCardOffer = 12
 };
 
 // What an applied ActiveChoice or LearnBlueprint did with its active.
@@ -147,17 +150,18 @@ enum class ELDGrowthReason : uint16
     // final field entry), NoFinalMod (no open final mod of that id).
     FinalLocked = 170, NoFinalMod = 171,
     // Skill ranks (issue #287 spec §4.5): NoSkillPoint (no unspent skill point), BranchUnavailable (not the next rank of that
-    // skill's branch: A/B from rank 1, A1/A2 under A, B1/B2 under B; rank 3 has none).
-    NoSkillPoint = 180, BranchUnavailable = 181,
+    // skill's branch: A/B from rank 1, A1/A2 under A, B1/B2 under B; rank 3 has none), SkillRanksRetired (skill points and
+    // rank-ups no longer exist: RankUpSkill and the DEV skill point are refused).
+    NoSkillPoint = 180, BranchUnavailable = 181, SkillRanksRetired = 182,
     // Card offers (spec §6.4, allocated 190-199): NoCardOffer (no current offer of that id), NoReroll (no reroll left),
     // NotInOffer (the card is not one of the offer's).
     NoCardOffer = 190, NoReroll = 191, NotInOffer = 192,
     // Spec §3.13 the rest shop (allocated 200-209; a price the unspent stat points cannot pay is NotEnoughPoints): ShopSoldOut
     // (the slot was bought already or holds nothing), ShopStale (the shelf was restocked since the command saw it),
-    // SkillPointLimit (the match's bought skill points are all taken), NoShop (no shelf stocked yet: the opening rest has
+    // BuildCardLimit (the match's bought build-card offers are all taken), NoShop (no shelf stocked yet: the opening rest has
     // none), MedalLimit (the match's bought medals are all taken). 200 (the vouchers), 205 and 206 (the pick ticket) and 207
     // (the card sale) are retired.
-    ShopSoldOut = 201, ShopStale = 202, SkillPointLimit = 203, NoShop = 204, MedalLimit = 208
+    ShopSoldOut = 201, ShopStale = 202, BuildCardLimit = 203, NoShop = 204, MedalLimit = 208
 };
 
 // Fixed 64-byte UTF-8 definition identity shared with Combat: at most 63 content bytes, NUL terminated,
@@ -331,6 +335,7 @@ struct LOCKDOWN_API FLDShopView
     UPROPERTY() uint64 Revision = 0;
     UPROPERTY() TArray<FLDShopSlotView> Slots;
     UPROPERTY() int32 RefreshPrice = 0;
+    // The build-card offer item (ShopSkillPointSlot): its price, the ones bought this match and the match limit.
     UPROPERTY() int32 SkillPointPrice = 0;
     UPROPERTY() int32 SkillPointsBought = 0;
     UPROPERTY() int32 SkillPointsMax = 0;
@@ -383,10 +388,8 @@ struct LOCKDOWN_API FLDProgressionView
     UPROPERTY() TArray<FLDStatPointsView> StatPoints;
     // Learned Q/W/E actives, by slot.
     UPROPERTY() TArray<FLDActiveSlotView> Actives;
-    // Skill points earned at SKILL.PointLevels and not yet spent on a rank (LDProgression::SkillPoints).
+    // DEV preset rank points not held by a branch (LDProgression::SkillPoints); 0 in play, where nothing grants skill points.
     UPROPERTY() int32 SkillPoints = 0;
-    // Spec §11.2: the skill points the audit affix paid (part of SkillPoints' earned side).
-    UPROPERTY() int32 AffixSkillPoints = 0;
     // Chosen actives waiting to be learned (待学图纸), sorted by id.
     UPROPERTY() TArray<FName> PendingBlueprints;
     UPROPERTY() uint8 ActiveOpportunitiesEarned = 0;
@@ -443,7 +446,7 @@ struct LOCKDOWN_API FLDBuildCommand
     UPROPERTY() FLDDefinitionWire Option;
     // ActiveChoice: learn it in the same commit when the contender may learn now and a slot is empty, else store it.
     UPROPERTY() bool bLearnIfPossible = false;
-    // ShopBuy: the skill point instead of a shelf slot.
+    // ShopBuy: one build-card offer instead of a shelf slot.
     static constexpr uint8 ShopSkillPointSlot = 0xFE;
     // ShopBuy: the random element medal instead of a shelf slot.
     static constexpr uint8 ShopMedalSlot = 0xFD;

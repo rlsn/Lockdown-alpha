@@ -169,8 +169,8 @@ bool RestTestRunGates(FAutomationTestBase& Test)
     }
     const TPair<EReason, uint16> ReasonNumbers[] = {{EReason::ReplacementNotAllowed, 48}, {EReason::BuildLocked, 70},
         {EReason::OfferOutstanding, 72}, {EReason::NothingToRespec, 73}, {EReason::SlotEmpty, 74},
-        {EReason::NotRestWindow, 75},
-        {EReason::ShopSoldOut, 201}, {EReason::ShopStale, 202}, {EReason::SkillPointLimit, 203}, {EReason::NoShop, 204}, {EReason::MedalLimit, 208}};
+        {EReason::NotRestWindow, 75}, {EReason::SkillRanksRetired, 182},
+        {EReason::ShopSoldOut, 201}, {EReason::ShopStale, 202}, {EReason::BuildCardLimit, 203}, {EReason::NoShop, 204}, {EReason::MedalLimit, 208}};
     for (const TPair<EReason, uint16>& Row : ReasonNumbers)
     {
         const FString Name = LDGrowthWire::ReasonName(Row.Key);
@@ -389,6 +389,8 @@ bool RestTestRunForgetReclaim(FAutomationTestBase& Test)
         RestTestCard(3, Big, EKind::Skill, Zap), RestTestCard(4, Practice, EKind::Skill, BailOut), RestTestCard(5, Spiky, EKind::Body),
         RestTestCard(6, Breath, EKind::Body), RestTestCard(7, Practice)};
     Built.NextCardSerial = 8;
+    // A rank-3 branch is a DEV preset's: its two rank points are DEV points.
+    Built.DevSkillPoints = 2;
     LDProgression::NormalizeBuild(Built);
     if (!RestTestReason(Test, TEXT("The reclaim fixture build"), LDProgression::ValidateBuild(Content, Built), ELDGrowthReason::None))
     {

@@ -220,12 +220,13 @@ const TCHAR* LDGrowthWire::ReasonName(ELDGrowthReason Reason)
     case ELDGrowthReason::NoFinalMod: return TEXT("NoFinalMod");
     case ELDGrowthReason::NoSkillPoint: return TEXT("NoSkillPoint");
     case ELDGrowthReason::BranchUnavailable: return TEXT("BranchUnavailable");
+    case ELDGrowthReason::SkillRanksRetired: return TEXT("SkillRanksRetired");
     case ELDGrowthReason::NoCardOffer: return TEXT("NoCardOffer");
     case ELDGrowthReason::NoReroll: return TEXT("NoReroll");
     case ELDGrowthReason::NotInOffer: return TEXT("NotInOffer");
     case ELDGrowthReason::ShopSoldOut: return TEXT("ShopSoldOut");
     case ELDGrowthReason::ShopStale: return TEXT("ShopStale");
-    case ELDGrowthReason::SkillPointLimit: return TEXT("SkillPointLimit");
+    case ELDGrowthReason::BuildCardLimit: return TEXT("BuildCardLimit");
     case ELDGrowthReason::NoShop: return TEXT("NoShop");
     case ELDGrowthReason::MedalLimit: return TEXT("MedalLimit");
     }

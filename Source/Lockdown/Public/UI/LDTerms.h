@@ -238,7 +238,7 @@ inline FString ChainEndFloat(int32 Steps){return FString::Printf(TEXT("连锁 ×
 inline FString ShopToggle(int64 Points){return FString::Printf(TEXT("商店 · 点 %lld"),Points);}
 inline FString ShopRefresh(int32 Price){return Price>0?FString::Printf(TEXT("刷新 %d点"),Price):FString(TEXT("刷新 免费"));}
 inline FString ShopPrice(int32 Price){return FString::Printf(TEXT("%d点"),Price);}
-inline const TCHAR* const SkillPointBought=TEXT("买到 1 个技能点");
+inline const TCHAR* const BuildCardOfferBought=TEXT("买到一组构筑牌三选一");
 inline constexpr TCHAR FinalTaken[]=TEXT("已选定");
 inline constexpr TCHAR ForgetShort[]=TEXT("遗忘");
 inline FString WorksWith(const FString& Names){return FString::Printf(TEXT("联动：%s"),*Names);}

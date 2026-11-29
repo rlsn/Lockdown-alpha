@@ -119,8 +119,9 @@ struct FLDDemoCardParameters
 
 // Spec §3.13 rest shop: SkillSlots skills and CardSlots cards per stock (VocabCardSlots of the cards drawn with VocabWeight for a
 // candidate sharing the build's vocabulary, the rest uniformly), the prices in stat points, the refresh price (RefreshPrice may
-// be 0: the rest's first refresh is free) rising RefreshStep per refresh of one rest and a skill point (at most
-// SkillPointMaxPerMatch per match) and a random element medal (MedalPrice, at most MedalMaxPerMatch per match).
+// be 0: the rest's first refresh is free) rising RefreshStep per refresh of one rest, one build-card offer (SkillPointPrice, at
+// most SkillPointMaxPerMatch per match; the keys keep their former skill-point names) and a random element medal (MedalPrice,
+// at most MedalMaxPerMatch per match).
 USTRUCT()
 struct FLDDemoShopParameters
 {
@@ -203,6 +204,7 @@ struct FLDDemoAffixParameters
     UPROPERTY() int32 BonusCardOffer = 0;
     UPROPERTY() int64 LayoffAttackBp = 0;
     UPROPERTY() int64 AuditTelegraphCutBp = 0;
+    // The audit clear's build-card offers per contender and match (the key keeps its former skill-point name).
     UPROPERTY() int32 AuditSkillPointsMax = 0;
 };
 
@@ -348,7 +350,7 @@ struct FLDDemoGroundParameters
 };
 
 // Skill ranks 1..3 (SKILL.*): rank r scales the grown base amounts by RankBaseScaleBp[r - 1] and the AD/AP/max-HP
-// ratios by RankRatioScaleBp[r - 1]; each level of PointLevels grants one skill point.
+// ratios by RankRatioScaleBp[r - 1]; each level of PointLevels queues one build-card offer (LDProgression::LevelUpOfferSources).
 USTRUCT()
 struct FLDDemoSkillRankParameters
 {

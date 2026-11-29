@@ -123,6 +123,73 @@ bool FieldTestRunCardOffer(FAutomationTestBase& Test)
     }
     return bGood;
 }
+
+bool FieldTestAllBuild(const FLDDemoContentDefinitions& Content, const TArray<FName>& Options)
+{
+    return !Options.IsEmpty() && !Options.ContainsByPredicate([&Content](FName Id)
+    {
+        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
+        return !Card || Card->Form != ELDCardForm::Build;
+    });
+}
+
+// The former skill-point sources: SKILL.PointLevels queue a BuildCard offer after that level's ordinary one; the audit
+// affix's field reward is one; a BuildCard offer shows only build cards a learned crafted skill carries, fewer when fewer
+// can, and the ordinary draw when none can (never empty).
+bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(Test, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    using ESource = ELDCardOfferSource;
+    bool bGood = Test.TestTrue(TEXT("Levels 2 to 7 queue level 3's and level 6's ordinary offer, each followed by a build-card offer"),
+        LDProgression::LevelUpOfferSources(Content.Parameters, 2, 7)
+            == TArray<ESource>({ESource::LevelUp, ESource::BuildCard, ESource::LevelUp, ESource::BuildCard}));
+    const TArray<ESource> Whole = LDProgression::LevelUpOfferSources(Content.Parameters, 1, 16);
+    bGood &= Test.TestTrue(TEXT("A whole match of levels queues five ordinary and five build-card offers"),
+        Whole.Num() == 10 && Whole.FilterByPredicate([](ESource S) { return S == ESource::BuildCard; }).Num() == 5);
+    bGood &= Test.TestTrue(TEXT("A level outside both lists queues none"), LDProgression::LevelUpOfferSources(Content.Parameters, 3, 5).IsEmpty());
+
+    FLDGrowthBuild Plain = LDProgression::StartBuild(Content);
+    Plain.Level = 6;
+    Plain.Actives.Add({FName(TEXT("active_elbow")), 0});
+    FLDGrowthBuild Crafted = Plain;
+    Crafted.Actives.Add({FName(TEXT("craft_ground")), 1});
+    LDProgression::NormalizeBuild(Crafted);
+    const int32 Size = LDProgression::CardOfferSize(Content.Parameters, ESource::BuildCard);
+    for (uint64 Seed = 1; Seed <= 32; ++Seed)
+    {
+        TArray<FName> Options, Again, Fallback;
+        bGood &= FieldTestReason(Test, TEXT("A build-card offer draws"), LDProgression::DrawCardOfferForSource(Content, Crafted,
+            ESource::BuildCard, Seed, Options), ELDGrowthReason::None);
+        LDProgression::DrawCardOfferForSource(Content, Crafted, ESource::BuildCard, Seed, Again);
+        bGood &= Test.TestTrue(TEXT("With a crafted host it shows CARDS.OfferSize distinct build cards, fixed by its seed"),
+            Options.Num() == Size && TSet<FName>(Options).Num() == Size && FieldTestAllBuild(Content, Options) && Options == Again);
+        bGood &= FieldTestReason(Test, TEXT("A build-card offer without a crafted host draws"), LDProgression::DrawCardOfferForSource(Content,
+            Plain, ESource::BuildCard, Seed, Fallback), ELDGrowthReason::None);
+        bGood &= Test.TestTrue(TEXT("Without a crafted host it is an ordinary offer of the same size"),
+            Fallback.Num() == Size && !Fallback.ContainsByPredicate([&](FName Id) { return FieldTestAllBuild(Content, {Id}); }));
+    }
+    // Only two build cards in the catalog: the offer shows those two.
+    FLDDemoContentDefinitions Few = Content;
+    int32 Kept = 0;
+    Few.Cards.RemoveAll([&Kept](const FLDDemoCardDefinition& Row) { return Row.Form == ELDCardForm::Build && ++Kept > 2; });
+    TArray<FName> Two;
+    LDProgression::DrawCardOfferForSource(Few, Crafted, ESource::BuildCard, 5, Two);
+    bGood &= Test.TestTrue(TEXT("Fewer eligible build cards give fewer options, never an empty offer"),
+        Kept > 2 && Two.Num() == 2 && FieldTestAllBuild(Few, Two));
+
+    LDProgression::FFieldGrant Audit;
+    bGood &= FieldTestReason(Test, TEXT("The audit affix's reward draws"), LDProgression::DrawFieldReward(Content, Plain,
+        ELDFieldRewardKind::BuildCardOffer, 3, Audit), ELDGrowthReason::None);
+    FLDProgressionState Progression;
+    bGood &= FieldTestReason(Test, TEXT("The audit affix's reward installs"), LDProgression::ApplyFieldGrant(Content, Audit,
+        TEXT("ca_audit_camp"), 1, 0, Plain, Progression), ELDGrowthReason::None);
+    bGood &= Test.TestTrue(TEXT("It queues one build-card offer and no skill point"), Audit.Result == ELDFieldRewardResult::CardOffer
+        && Audit.OfferSource == ESource::BuildCard && Progression.CardQueue == TArray<ESource>({ESource::BuildCard})
+        && LDProgression::SkillPoints(Content, Plain) == 0);
+    return bGood;
+}
 }
 
 // §4.2: the Boss/airdrop build reward's 50/50 class roll and its fallback, the high-tier blueprint (held when the pool is
@@ -142,6 +209,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoFieldRewardCardOfferTest, "Lockdown.Rule
 bool FLDDemoFieldRewardCardOfferTest::RunTest(const FString& Parameters)
 {
     return FieldTestRunCardOffer(*this);
+}
+
+// The former skill-point sources (level nodes, audit affix) queue build-card offers that degrade to fewer options or an
+// ordinary offer, never an empty one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoFieldRewardBuildCardOfferTest, "Lockdown.Rules.DemoFieldReward.BuildCardOffer",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoFieldRewardBuildCardOfferTest::RunTest(const FString& Parameters)
+{
+    return FieldTestRunBuildCardOffer(*this);
 }
 
 #endif

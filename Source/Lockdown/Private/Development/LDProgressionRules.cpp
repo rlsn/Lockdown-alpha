@@ -341,10 +341,9 @@ ELDGrowthReason LDProgression::ValidateBuild(const FLDDemoContentDefinitions& Co
 {
     int64 Spent = 0;
     if (Content.Progression.ActiveSlots != 3 || Build.StatPoints.Num() != Content.Stats.Num() || !Build.SpentPoints(Spent)
-        || Build.BoughtSkillPoints < 0 || Build.BoughtSkillPoints > Content.Parameters.Shop.SkillPointMaxPerMatch
+        || Build.BoughtBuildCards < 0 || Build.BoughtBuildCards > Content.Parameters.Shop.SkillPointMaxPerMatch
         || Build.BoughtMedals < 0 || Build.BoughtMedals > Content.Parameters.Shop.MedalMaxPerMatch
-        || Build.AwardedPoints < 0 || Build.ShopSpentPoints < 0
-        || Build.AffixSkillPoints < 0 || Build.AffixSkillPoints > Content.Parameters.Affix.AuditSkillPointsMax
+        || Build.AwardedPoints < 0 || Build.ShopSpentPoints < 0 || Build.DevSkillPoints < 0
         || Build.Actives.Num() > Content.Progression.ActiveSlots)
     {
         return ELDGrowthReason::DataInvalid;
@@ -583,9 +582,10 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::RerollCards:
     case ELDBuildCommandKind::InstallCard:
     case ELDBuildCommandKind::UninstallCard:
-    // Issue #287 spec §4.5: a rank-up is open any time of a running match, in combat and in the death wait alike.
-    case ELDBuildCommandKind::RankUpSkill:
         return ELDGrowthReason::None;
+    // Skill points and rank-ups are retired.
+    case ELDBuildCommandKind::RankUpSkill:
+        return ELDGrowthReason::SkillRanksRetired;
     // The rest shop (spec §3.13) and the rest rebuilds (respec, replace, forget) keep the rest build window (the build and
     // payout steps) and a living body.
     case ELDBuildCommandKind::ShopBuy:
@@ -1039,11 +1039,7 @@ ELDGrowthReason LDProgression::ApplyFinalMod(const FLDDemoContentDefinitions& Co
 
 int32 LDProgression::SkillPoints(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build)
 {
-    int32 Points = Build.DevSkillPoints + Build.BoughtSkillPoints + Build.AffixSkillPoints;
-    for (const int64 Level : Content.Parameters.SkillRanks.PointLevels)
-    {
-        Points += Level <= int64(Build.Level) ? 1 : 0;
-    }
+    int32 Points = Build.DevSkillPoints;
     for (const FLDLearnedActive& Active : Build.Actives)
     {
         Points -= int32(LDSkillBranch::RankOf(Active.Branch)) - 1;
@@ -1051,63 +1047,11 @@ int32 LDProgression::SkillPoints(const FLDDemoContentDefinitions& Content, const
     return Points;
 }
 
-int32 LDProgression::SkillPointRoom(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build)
-{
-    int32 Earned = Build.DevSkillPoints + Build.BoughtSkillPoints + Build.AffixSkillPoints;
-    for (const int64 Level : Content.Parameters.SkillRanks.PointLevels)
-    {
-        Earned += Level <= int64(Build.Level) ? 1 : 0;
-    }
-    constexpr int32 RanksAboveFirst = 2;
-    return FMath::Max(0, Content.Progression.ActiveSlots * RanksAboveFirst - Earned);
-}
-
-int32 LDProgression::ShopSkillPointCap(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build)
-{
-    return FMath::Min(Content.Parameters.Shop.SkillPointMaxPerMatch, Build.BoughtSkillPoints + SkillPointRoom(Content, Build));
-}
-
 ELDGrowthReason LDProgression::ApplyRankUpSkill(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
     uint8 Slot, ELDSkillBranch Branch, const FBuildContext& Context, FLDGrowthBuild& Out)
 {
     Out = Current;
-    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    if (Slot >= 3)
-    {
-        return ELDGrowthReason::InvalidRequest;
-    }
-    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::RankUpSkill, Context); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    const int32 Index = Current.ActiveInSlot(Slot);
-    if (Index == INDEX_NONE)
-    {
-        return ELDGrowthReason::SlotEmpty;
-    }
-    const FLDDemoAbilityDefinition* Ability = ProgressionFindAbility(Content, Current.Actives[Index].Id);
-    if (!Ability || !LDSkillBranch::IsNext(Current.Actives[Index].Branch, Branch) || !Ability->FindBranch(Branch))
-    {
-        return ELDGrowthReason::BranchUnavailable;
-    }
-    if (SkillPoints(Content, Current) < 1)
-    {
-        return ELDGrowthReason::NoSkillPoint;
-    }
-    Out.Actives[Index].Branch = Branch;
-    // A branch may change the host's delivery (K07/K10 hit types); a card the ranked skill no longer takes returns to the library.
-    for (FLDCardInstance& Card : Out.Cards)
-    {
-        if (Card.Target.Kind == ELDCardTargetKind::Skill && Card.Target.Active == Out.Actives[Index].Id
-            && CardTargetReason(Content, Out, Card.Id, Card.Target) != ELDGrowthReason::None)
-        {
-            Card.Target = FLDCardTarget();
-        }
-    }
-    return ELDGrowthReason::None;
+    return ELDGrowthReason::SkillRanksRetired;
 }
 
 ELDGrowthReason LDProgression::ApplyForgetActive(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
@@ -1360,6 +1304,17 @@ int32 LDProgression::LevelUpCardOffers(const FLDDemoCardParameters& Cards, int32
     return After > Before ? After / Every - Before / Every : 0;
 }
 
+TArray<ELDCardOfferSource> LDProgression::LevelUpOfferSources(const FLDDemoContentParameters& Parameters, int32 Before, int32 After)
+{
+    TArray<ELDCardOfferSource> Out;
+    for (int32 Level = Before + 1; Level <= After; ++Level)
+    {
+        if (LevelUpCardOffers(Parameters.Cards, Level - 1, Level) > 0) { Out.Add(ELDCardOfferSource::LevelUp); }
+        if (Parameters.SkillRanks.PointLevels.Contains(int64(Level))) { Out.Add(ELDCardOfferSource::BuildCard); }
+    }
+    return Out;
+}
+
 LDProgression::ELDCardRarity LDProgression::CardRarityOf(int32 DropWeight)
 {
     return DropWeight <= 12 ? ELDCardRarity::Legendary : DropWeight <= 35 ? ELDCardRarity::Rare : ELDCardRarity::Common;
@@ -1426,8 +1381,9 @@ int64 LDProgression::CardDrawWeight(const FLDDemoContentDefinitions& Content, co
 
 namespace
 {
+// bBuildOnly: only build-form cards (each with a host, as every draw requires).
 ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
-    uint64 Seed, LDProgression::ELDCardRarity MinRarity, TArray<FName>& Out)
+    uint64 Seed, LDProgression::ELDCardRarity MinRarity, TArray<FName>& Out, bool bBuildOnly = false)
 {
     Out.Reset();
     const FLDDemoCardParameters& Parameters = Content.Parameters.Cards;
@@ -1441,7 +1397,7 @@ ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Co
         TArray<TPair<FName, int64>> Result;
         for (const FLDDemoCardDefinition& Card : Content.Cards)
         {
-            if (Card.Form == ELDCardForm::Medal) { continue; }
+            if (Card.Form == ELDCardForm::Medal || (bBuildOnly && Card.Form != ELDCardForm::Build)) { continue; }
             const FName Id(*Card.Id);
             if (uint8(LDProgression::CardRarityOf(Card.DropWeight)) < uint8(MinRarity)) { continue; }
             if (bEnforceHost && !LDProgression::HasValidSkillHost(Content, Build, Id)) { continue; }
@@ -1490,6 +1446,17 @@ ELDGrowthReason LDProgression::DrawCardOfferForSource(const FLDDemoContentDefini
             if (Card.Form == ELDCardForm::Medal) { Out.Add(FName(*Card.Id)); }
         }
         return Out.IsEmpty() ? ELDGrowthReason::DataInvalid : ELDGrowthReason::None;
+    }
+    if (Source == ELDCardOfferSource::BuildCard)
+    {
+        // Fewer options when fewer build cards have a host; the ordinary draw when none has, so the offer is never empty.
+        const int32 Size = CardOfferSize(Content.Parameters, Source);
+        if (const ELDGrowthReason Reason = ProgressionDrawCardsWeighted(Content, Build, Size, Seed, ELDCardRarity::Common, Out, true);
+            Reason != ELDGrowthReason::None || !Out.IsEmpty())
+        {
+            return Reason;
+        }
+        return ProgressionDrawCardsWeighted(Content, Build, Size, Seed, ELDCardRarity::Common, Out);
     }
     const ELDCardRarity MinRarity = Source == ELDCardOfferSource::BossLegendary ? ELDCardRarity::Legendary
         : (Source == ELDCardOfferSource::Bounty || Source == ELDCardOfferSource::LeaderBounty) ? ELDCardRarity::Rare
@@ -1960,7 +1927,7 @@ int32 LDProgression::ShopSlotPrice(const FLDDemoContentDefinitions& Content, con
         : ShopPrice(Content.Parameters, Slot.Kind, Shop);
 }
 
-int32 LDProgression::ShopSkillPointPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop)
+int32 LDProgression::ShopBuildCardPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop)
 {
     return LDPacing::SalePrice(Parameters, Parameters.Shop.SkillPointPrice, Shop.bSale);
 }
@@ -2016,13 +1983,21 @@ ELDGrowthReason LDProgression::ApplyShopBuy(const FLDDemoContentDefinitions& Con
     }
     if (Slot == FLDBuildCommand::ShopSkillPointSlot)
     {
-        if (Current.BoughtSkillPoints >= ShopSkillPointCap(Content, Current)) { return ELDGrowthReason::SkillPointLimit; }
-        const int32 PointPrice = ShopSkillPointPrice(Parameters, Shop);
-        if (Unspent < PointPrice) { return ELDGrowthReason::NotEnoughPoints; }
-        ++Out.BoughtSkillPoints;
-        Out.ShopSpentPoints += PointPrice;
+        if (Current.BoughtBuildCards >= Parameters.Shop.SkillPointMaxPerMatch) { return ELDGrowthReason::BuildCardLimit; }
+        const int32 OfferPrice = ShopBuildCardPrice(Parameters, Shop);
+        if (OfferPrice <= 0) { return ELDGrowthReason::DataInvalid; }
+        if (Unspent < OfferPrice) { return ELDGrowthReason::NotEnoughPoints; }
+        uint16 First = 0, Last = 0;
+        if (const ELDGrowthReason Reason = QueueCardOffers(OutProgression, ELDCardOfferSource::BuildCard, 1, First, Last);
+            Reason != ELDGrowthReason::None)
+        {
+            OutProgression = Progression;
+            return Reason;
+        }
+        ++Out.BoughtBuildCards;
+        Out.ShopSpentPoints += OfferPrice;
         ++OutProgression.Shop.Revision;
-        Outcome.PointsPaid = PointPrice;
+        Outcome.PointsPaid = OfferPrice;
         return ELDGrowthReason::None;
     }
     if (Slot == FLDBuildCommand::ShopMedalSlot)
@@ -2112,9 +2087,8 @@ FLDGrowthBuild LDProgression::BuildFromView(const FLDDemoContentDefinitions& Con
     FLDGrowthBuild Build = StartBuild(Content);
     Build.Level = FMath::Max<uint8>(View.Level, 1);
     Build.Revision = View.BuildRevision;
-    Build.BoughtSkillPoints = View.Shop.SkillPointsBought;
+    Build.BoughtBuildCards = View.Shop.SkillPointsBought;
     Build.BoughtMedals = View.Shop.MedalsBought;
-    Build.AffixSkillPoints = View.AffixSkillPoints;
     const TArray<const FLDDemoStatDefinition*> StatOrder = Content.StatsInDesignOrder();
     for (int32 Index = 0; Index < StatOrder.Num() && Index < Build.StatPoints.Num(); ++Index)
     {
@@ -2126,6 +2100,8 @@ FLDGrowthBuild LDProgression::BuildFromView(const FLDDemoContentDefinitions& Con
     {
         Build.Actives.Add({Active.DefinitionId, Active.Slot, Active.Branch});
     }
+    // The view's SkillPoints are the DEV points the branches leave over (DEV presets only).
+    Build.DevSkillPoints = FMath::Max(0, View.SkillPoints - SkillPoints(Content, Build));
     Build.PendingBlueprints = View.PendingBlueprints;
     for (const FLDCardInstanceView& Row : View.Cards)
     {
@@ -2237,6 +2213,10 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
         return ELDGrowthReason::None;
     case ELDFieldRewardKind::CardOffer:
         Out.Result = ELDFieldRewardResult::CardOffer;
+        return ELDGrowthReason::None;
+    case ELDFieldRewardKind::BuildCardOffer:
+        Out.Result = ELDFieldRewardResult::CardOffer;
+        Out.OfferSource = ELDCardOfferSource::BuildCard;
         return ELDGrowthReason::None;
     case ELDFieldRewardKind::MiniFlagOffer: case ELDFieldRewardKind::ArenaOffer: case ELDFieldRewardKind::LockerOffer:
     case ELDFieldRewardKind::PeddlerOffer: case ELDFieldRewardKind::FridgeOffer: case ELDFieldRewardKind::BonusOffer:

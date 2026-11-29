@@ -462,7 +462,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     ELDFieldRewardKind Kind, const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason)
 {
     Reason = ELDGrowthReason::None;
-    const bool bKnownKind = uint8(Kind) <= uint8(ELDFieldRewardKind::BossKill);
+    const bool bKnownKind = uint8(Kind) <= uint8(ELDFieldRewardKind::BuildCardOffer);
     if (!Recipient.IsValid() || Event.IsNone() || !Serial || XP < 0 || !bKnownKind || (Kind == ELDFieldRewardKind::None && XP == 0))
     {
         Reason = ELDGrowthReason::DataInvalid;
@@ -1257,8 +1257,9 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
             }
             break;
         case ELDDevTestOp::GrantSkillPoint:
-            Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase) ? M->Development->DevGrantSkillPoint(ContenderId, Permit, Detail)
-                : ELDGrowthReason::LifePhaseChanged;
+            // Skill points are retired; the op stays decodable and is refused.
+            Reason = ELDGrowthReason::SkillRanksRetired;
+            Detail = TEXT("Skill points are retired.");
             break;
         case ELDDevTestOp::SetMomentum:
             if (Life.Phase != ELDLifePhase::Alive) { Reason = ELDGrowthReason::Dead; }

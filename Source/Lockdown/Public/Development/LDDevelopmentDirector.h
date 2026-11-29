@@ -146,8 +146,6 @@ public:
     bool GrantRestRerolls(const FLDGameplayWritePermit& Permit, FString& Error);
     // Spec §3.13: every mid-match rest start restocks every contender's rest shop (and resets its refresh price).
     bool StockRestShops(const FLDGameplayWritePermit& Permit, FString& Error);
-    // Spec §11.2 audit affix: one more skill point (either world permit); false with Error when refused.
-    bool GrantSkillPoint(const FGuid& ContenderId, const TCHAR* Cause, const FLDGameplayWritePermit& Permit, FString& Error);
     // An element medal chance (either world permit): ChanceBp (MEDAL.*Chance) seeded by the match secret, the contender and
     // Key; on a hit one uniformly drawn medal joins the library. Not a contender of this match, or a miss, gives nothing and
     // succeeds; false with Error only when the commit is refused.
@@ -180,8 +178,6 @@ public:
         FString& Detail);
     ELDGrowthReason DevLearnActive(const FGuid& ContenderId, FName DefinitionId, uint8 Slot, const FLDGameplayWritePermit& Permit,
         FString& Detail);
-    // One more DEV skill point (DevSkillPoints), apart from the shop's and the audit affix's capped ones.
-    ELDGrowthReason DevGrantSkillPoint(const FGuid& ContenderId, const FLDGameplayWritePermit& Permit, FString& Detail);
     ELDGrowthReason DevAllocatePoints(const FGuid& ContenderId, FName StatId, int64 Amount, const FLDGameplayWritePermit& Permit,
         FString& Detail);
     // DEV test reset to the match start, prepared for ApplyPreparedGrowth inside one composite: level 1, zero XP, no

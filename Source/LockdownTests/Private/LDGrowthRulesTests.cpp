@@ -910,7 +910,7 @@ bool GrowthTestRunPrivacy(FAutomationTestBase& Test)
          TEXT("PendingBlueprints"), TEXT("ActiveOpportunitiesEarned"), TEXT("ActiveOpportunitiesConsumed"),
          TEXT("QueuedActiveOpportunities"), TEXT("bHasActiveOffer"), TEXT("ActiveOffer"), TEXT("Cards"), TEXT("CardCapacity"),
          TEXT("QueuedCardOffers"), TEXT("bHasCardOffer"), TEXT("CardOffer"), TEXT("CardRerolls"), TEXT("CatalogDigest"),
-         TEXT("Shop"), TEXT("AffixSkillPoints"), TEXT("HeldBlueprints"), TEXT("FieldRewards"),
+         TEXT("Shop"), TEXT("HeldBlueprints"), TEXT("FieldRewards"),
          TEXT("bFinalModPending"), TEXT("bExtraFinalModCard"), TEXT("FinalModOfferId"), TEXT("FinalModOptions"), TEXT("FinalModChosen"), TEXT("FinalMod"),
          TEXT("bBuildLocked")});
     bGood &= GrowthTestExactFields(Test, FLDActiveOfferView::StaticStruct(),
@@ -2240,20 +2240,17 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         Named(Gen, 21, ELDDevTestOp::AllocatePoints, TEXT("stat_brains"), 3), ELDGrowthReason::None))
     { return false; }
 
-    // ---- Skill points and momentum ----
+    // ---- Skill points (retired) and momentum ----
     const auto Points = [&]() { return LDProgression::SkillPoints(Catalog->Get(), GrowthBuild()); };
     const int32 PointsBefore = Points();
-    const int32 AffixBefore = GrowthBuild().AffixSkillPoints;
-    const FLDDevTestCommand FirstPoint = Command(Gen, 1, 22, ELDDevTestOp::GrantSkillPoint, 0);
-    if (!Commit(TEXT("Request 22: a DEV skill point"), FirstPoint, ELDGrowthReason::None)) { return false; }
-    if (!Commit(TEXT("Request 23: a second DEV skill point"), Command(Gen, 1, 23, ELDDevTestOp::GrantSkillPoint, 0),
-        ELDGrowthReason::None))
+    const uint64 RevisionBefore = GrowthBuild().Revision;
+    if (!Commit(TEXT("Request 22: a DEV skill point"), Command(Gen, 1, 22, ELDDevTestOp::GrantSkillPoint, 0),
+        ELDGrowthReason::SkillRanksRetired))
     { return false; }
-    TestTrue(TEXT("Both DEV points are DEV points; the audit affix's capped count is untouched"),
-        Points() == PointsBefore + 2 && GrowthBuild().DevSkillPoints >= 2 && GrowthBuild().AffixSkillPoints == AffixBefore);
-    Status(TEXT("A replay of request 32"), Growth->AdmitDevTest(Tester, FirstPoint), ELDAdmissionStatus::Final, ELDGrowthReason::None);
-    if (!RunTransactions()) { return false; }
-    TestEqual(TEXT("The replay grants no third point"), Points(), PointsBefore + 2);
+    if (!Commit(TEXT("Request 23: a second DEV skill point"), Command(Gen, 1, 23, ELDDevTestOp::GrantSkillPoint, 0),
+        ELDGrowthReason::SkillRanksRetired))
+    { return false; }
+    TestTrue(TEXT("The retired DEV skill point changes nothing"), Points() == PointsBefore && GrowthBuild().Revision == RevisionBefore);
     if (!Commit(TEXT("Request 24: set momentum while dead"), Command(Gen, 1, 24, ELDDevTestOp::SetMomentum, 50), ELDGrowthReason::Dead))
     { return false; }
 
@@ -2743,21 +2740,6 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A late final-field map reward cannot grant XP or components"),
         FieldOutcome == ELDRewardOutcome::PermanentlyRejected && FieldReason == ELDGrowthReason::PhaseClosed
         && TotalXP() == BeforeFinalDeath);
-    // #305: the audit affix's skill point is paid at a camp clear, inside DeathsAndRewards; it changes no Combat projection.
-    bool bPointGranted = false;
-    FString PointError;
-    ++StepAtMs;
-    if (Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, StepAtMs) != ELDCommitReject::None
-        || !Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
-        || !Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::DeathsAndRewards,
-            [&](const FLDGameplayWritePermit& Permit)
-            {
-                bPointGranted = Mode->Development->GrantSkillPoint(Killer, TEXT("ca_audit"), Permit, PointError);
-                return true;
-            }, Error)
-        || !Mode->FinishAuthorityStep(*Driver, Error))
-    { AddError(Error); return false; }
-    TestTrue(TEXT("A skill point reward commits in the death and reward phase: ") + PointError, bPointGranted);
     return true;
 }
 
