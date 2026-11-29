@@ -58,7 +58,7 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
     for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
     {
         const FName Id(*Ability.Id);
-        if (!Exhausted.FindActive(Id) && !Exhausted.HasBlueprint(Id)) { Exhausted.PendingBlueprints.Add(Id); }
+        if (!Ability.bCrafted && !Exhausted.FindActive(Id) && !Exhausted.HasBlueprint(Id)) { Exhausted.PendingBlueprints.Add(Id); }
     }
     LDProgression::NormalizeBuild(Exhausted);
     bool bOnlyCards = true;
@@ -150,30 +150,58 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
         Whole.Num() == 10 && Whole.FilterByPredicate([](ESource S) { return S == ESource::BuildCard; }).Num() == 5);
     bGood &= Test.TestTrue(TEXT("A level outside both lists queues none"), LDProgression::LevelUpOfferSources(Content.Parameters, 3, 5).IsEmpty());
 
+    // A crafted row is learnable only into its own slot (LDProgression::CraftedSlot); the ground delivery carries the most
+    // build cards (areas, bags and traps are ground or self only), the self delivery fewer.
     FLDGrowthBuild Plain = LDProgression::StartBuild(Content);
     Plain.Level = 6;
     Plain.Actives.Add({FName(TEXT("active_elbow")), 0});
+    const FName Ground = LDProgression::CraftedRow(Content, 1, ELDDemoTargetMode::GroundPoint);
+    const FName Self = LDProgression::CraftedRow(Content, 1, ELDDemoTargetMode::Self);
     FLDGrowthBuild Crafted = Plain;
-    Crafted.Actives.Add({FName(TEXT("craft_ground")), 1});
+    Crafted.Actives.Add({Ground, 1});
     LDProgression::NormalizeBuild(Crafted);
+    FLDGrowthBuild SelfOnly = Plain;
+    SelfOnly.Actives.Add({Self, 1});
+    LDProgression::NormalizeBuild(SelfOnly);
+    bGood &= Test.TestTrue(TEXT("The fixture builds are valid"), !Ground.IsNone() && !Self.IsNone()
+        && LDProgression::ValidateBuild(Content, Crafted) == ELDGrowthReason::None
+        && LDProgression::ValidateBuild(Content, SelfOnly) == ELDGrowthReason::None);
+    // Every option fits the named crafted host.
+    const auto FitsHost = [&Content](const FLDGrowthBuild& On, FName Host, const TArray<FName>& Options)
+    {
+        return !Options.ContainsByPredicate([&](FName Id)
+        {
+            FLDCardTarget Target;
+            Target.Kind = ELDCardTargetKind::Skill;
+            Target.Active = Host;
+            return LDProgression::CardTargetReason(Content, On, Id, Target) != ELDGrowthReason::None;
+        });
+    };
     const int32 Size = LDProgression::CardOfferSize(Content.Parameters, ESource::BuildCard);
     for (uint64 Seed = 1; Seed <= 32; ++Seed)
     {
-        TArray<FName> Options, Again, Fallback;
+        TArray<FName> Options, Again, Fallback, SelfOptions;
         bGood &= FieldTestReason(Test, TEXT("A build-card offer draws"), LDProgression::DrawCardOfferForSource(Content, Crafted,
             ESource::BuildCard, Seed, Options), ELDGrowthReason::None);
         LDProgression::DrawCardOfferForSource(Content, Crafted, ESource::BuildCard, Seed, Again);
         bGood &= Test.TestTrue(TEXT("With a crafted host it shows CARDS.OfferSize distinct build cards, fixed by its seed"),
-            Options.Num() == Size && TSet<FName>(Options).Num() == Size && FieldTestAllBuild(Content, Options) && Options == Again);
+            Options.Num() == Size && TSet<FName>(Options).Num() == Size && FieldTestAllBuild(Content, Options) && Options == Again
+            && FitsHost(Crafted, Ground, Options));
+        LDProgression::DrawCardOfferForSource(Content, SelfOnly, ESource::BuildCard, Seed, SelfOptions);
+        bGood &= Test.TestTrue(TEXT("A self host is offered only build cards its delivery carries"),
+            SelfOptions.Num() == Size && FieldTestAllBuild(Content, SelfOptions) && FitsHost(SelfOnly, Self, SelfOptions));
         bGood &= FieldTestReason(Test, TEXT("A build-card offer without a crafted host draws"), LDProgression::DrawCardOfferForSource(Content,
             Plain, ESource::BuildCard, Seed, Fallback), ELDGrowthReason::None);
         bGood &= Test.TestTrue(TEXT("Without a crafted host it is an ordinary offer of the same size"),
             Fallback.Num() == Size && !Fallback.ContainsByPredicate([&](FName Id) { return FieldTestAllBuild(Content, {Id}); }));
     }
-    // Only two build cards in the catalog: the offer shows those two.
+    // Only two build cards the host can carry: the offer shows those two.
     FLDDemoContentDefinitions Few = Content;
     int32 Kept = 0;
-    Few.Cards.RemoveAll([&Kept](const FLDDemoCardDefinition& Row) { return Row.Form == ELDCardForm::Build && ++Kept > 2; });
+    Few.Cards.RemoveAll([&](const FLDDemoCardDefinition& Row)
+    {
+        return Row.Form == ELDCardForm::Build && (!LDProgression::HasValidSkillHost(Content, Crafted, FName(*Row.Id)) || ++Kept > 2);
+    });
     TArray<FName> Two;
     LDProgression::DrawCardOfferForSource(Few, Crafted, ESource::BuildCard, 5, Two);
     bGood &= Test.TestTrue(TEXT("Fewer eligible build cards give fewer options, never an empty offer"),
