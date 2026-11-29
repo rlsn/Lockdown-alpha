@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Combat/LDCombatTypes.h"
+#include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDGrowthProtocol.h"
 #include "Development/LDProgressionRules.h"
 #include "Framework/LDCaptureTypes.h"
@@ -928,6 +929,112 @@ namespace LDHUD
     LOCKDOWN_API bool WorkshopFull(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
     // The where line of a stored card's popup: the columns it reaches, or that the workshop is full.
     LOCKDOWN_API FString StoredPlaceText(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
+
+    // Crafted skills (白板技能合成, docs/systems/COMBAT_AND_GROWTH.md): a crafted Q/W/E skill is its delivery blank
+    // (FLDDemoAbilityDefinition::bCrafted) plus the build cards installed on it. Nothing here names a crafted ability id: the
+    // blank's flag, its target mode and the installed cards decide.
+    // The catalog's crafted ability Active; null for a fixed or unknown active.
+    LOCKDOWN_API const FLDDemoAbilityDefinition* CraftedAbility(const FLDDemoContentDefinitions* Content,FName Active);
+    // The build cards installed on Active in the own view, one definition id per copy, in serial order.
+    LOCKDOWN_API TArray<FName> InstalledBuildCards(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content);
+    // A crafted skill's release terms for an owner at Level: the blank grown like its card text (G(L), rank 1), each card's
+    // level-grown payload and bound cost folded in by LDSkillCraft::AddCopy (the growth LDSkillCraft::Compose applies), and
+    // the cards' reshape area. Other card modifiers on the skill (cooldown_cost ...), haste and the cooldown floor stay with
+    // the server's entry view (FActionInput). bValid false with Error for an unknown card or one the delivery cannot carry.
+    struct FCraftTerms
+    {
+        bool bValid=false;
+        FString Error;
+        FLDDemoAbilityValues Values;
+        FLDDemoTargetDefinition Target;
+        int64 WindupMs=0;
+        int64 AreaBp=10000;
+    };
+    LOCKDOWN_API FCraftTerms CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
+        TConstArrayView<FName> Cards);
+    // One release of a crafted skill against the owner's stats (zero where it has none).
+    struct FCraftNumbers
+    {
+        // The hit's one damage package now (after FCardStats::DamageFactorBp) and its type; an adaptive package's type follows
+        // the owner's extra attack and power.
+        int64 DamageP2=0;
+        ELDDemoDamageType DamageType=ELDDemoDamageType::Physical;
+        bool bAdaptive=false;
+        // The elements the hit applies, in element order.
+        TArray<ELDDemoElement> Elements;
+        int32 Burn=0;
+        int32 Breach=0;
+        int64 SlowBp=0;
+        int64 SlowMs=0;
+        int64 StunMs=0;
+        double KnockbackCm=0.;
+        // The self area's or ground impact's radius after reshape; 0 without an area.
+        double RadiusCm=0.;
+        int64 ImpactDelayMs=0;
+        double RangeCm=0.;
+        int64 MomentumCostP2=0;
+        int64 CooldownMs=0;
+        int64 WindupMs=0;
+        // Payload this view has no number for (a newer op): its generic effect line (LDHUD::EffectLine), never dropped.
+        TArray<FString> Other;
+    };
+    // The generated description of a crafted skill: Delivery is its target line; Lines are at most three plain lines (the hit
+    // and its area; the elements, stacks, control and displacement riding on it; momentum, cooldown and windup); Cards the
+    // installed build cards one entry per definition ("烈焰 ×2"). bKnown false, with the reason as the only line, when the
+    // blank's display row or a card is missing.
+    struct FCraftDescription
+    {
+        bool bKnown=false;
+        FString Name;
+        FString IconId;
+        FString Delivery;
+        TArray<FString> Lines;
+        TArray<FString> Cards;
+        FCraftNumbers Numbers;
+        // The lines, then the installed cards (or that none is installed).
+        LOCKDOWN_API FString Body() const;
+    };
+    LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
+        const FCardStats& Stats,TConstArrayView<FName> Cards);
+    // Card preview: what one build card (an offer's or a library copy) would do on each learned Q/W/E slot, before the player
+    // tries. A slot that cannot take it says why, checked in this order: an empty slot, a fixed skill, a delivery that cannot
+    // carry its payload, growth's other target rules, a momentum cost past the bar, a full workshop. One that can lists the
+    // changes ("伤害 45 → 75", "冷却 6s → 7s", "前摇 +0.15s").
+    enum class ECraftFit : uint8 { Fits, Empty, Fixed, Delivery, Refused, Momentum, Full };
+    LOCKDOWN_API FString CraftFitText(ECraftFit Fit);
+    struct FCraftSlotPreview
+    {
+        uint8 Slot=0;
+        FString Key;
+        FName Active;
+        FString Name;
+        ECraftFit Fit=ECraftFit::Empty;
+        FString Reason;
+        TArray<FString> Changes;
+        // LDProgression::DefaultCardTarget's host: where a plain pick installs it.
+        bool bDefault=false;
+        // "Q 投掷：伤害 45 → 75 · 前摇 +0.15s", or "W 锁定：<reason>".
+        LOCKDOWN_API FString Line() const;
+    };
+    struct FCraftPreview
+    {
+        // False for a card that is no build card (nothing to preview).
+        bool bBuild=false;
+        TArray<FCraftSlotPreview> Slots;
+        // "构筑格 5/6 → 6/6", or "构筑格 6/6 已满".
+        FString Capacity;
+        // A line for each slot that takes it, then one line per refusal reason naming its slots ("W E：只能装在白板技能上");
+        // empty slots and the capacity are left out.
+        LOCKDOWN_API TArray<FString> Lines() const;
+    };
+    // Card: a definition id or a card key.
+    LOCKDOWN_API FCraftPreview CraftPreview(FName Card,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,
+        const FCardStats& Stats,const FSlotKeys& Keys);
+    // Whether a learned slot offers a rank-up now (a skill point left, rank under 3). A crafted skill has no ranks.
+    LOCKDOWN_API bool CanRankUp(const FLDActiveSlotView* Learned,int32 SkillPoints,const FLDDemoContentDefinitions* Content);
+    // The element chip of a slot: a fixed skill's own element (SkillElement), a crafted skill's first installed element.
+    LOCKDOWN_API uint8 SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId,
+        ELDSkillBranch Branch);
 
     // Match a consumed opportunity to the applied receipt of the exact request and life that submitted it.
     struct FOfferMotionTicket
