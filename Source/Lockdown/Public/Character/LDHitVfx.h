@@ -5,6 +5,8 @@
 #include "Math/Vector.h"
 
 namespace LDHitFeel { struct FTuning; }
+enum class ELDDemoTargetMode : uint8;
+enum class ELDDemoElement : uint8;
 
 // The designed effects of the combat presentation slice: the three basic swings and their hit tiers, the water line
 // (active_hose_down), the shock chain (active_zap), the conduct reaction and the electric ground field. Sources:
@@ -338,6 +340,11 @@ namespace LDHitVfx
     LOCKDOWN_API TConstArrayView<FSkillLook> SkillLooks();
     LOCKDOWN_API const FSkillLook* SkillLookOf(uint8 Ability);
     LOCKDOWN_API const FSkillLook* SkillLookOf(FName Id);
+    // A crafted skill (a delivery blank, no look of its own) borrows an existing active's look: its delivery picks the
+    // motion and burst (self: brace, unit: elbow, flight: snark bolt, ground: calculus drop); an aimed delivery (unit or
+    // flight) carrying an element takes that element's active instead (fire seethe, water hose down, electric zap, chill
+    // cola shake, rot stale takeout). Null for a target form that is no delivery.
+    LOCKDOWN_API const FSkillLook* CraftedLookOf(ELDDemoTargetMode Mode, ELDDemoElement Element);
 
     // A visible skill effect (ELDObservedProjectileLook): a ground zone's looping particles (NS_LDZone) sized to its
     // radius, a flight's ribbon trail (NS_LDSwingTrail), and the bursts it lands, launches and ends with.

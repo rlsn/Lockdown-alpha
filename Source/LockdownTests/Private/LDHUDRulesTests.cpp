@@ -23,6 +23,7 @@
 #include "Framework/LDDemoEntry.h"
 #include "PK/LDPKRules.h"
 #include "Character/LDHumanoidVisualComponent.h"
+#include "Character/LDHitVfx.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDTacticalRules.h"
@@ -2494,6 +2495,17 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
         TestEqual(TEXT("The fitting slot shows its change"),Lines[0],FString(TEXT("Q：伤害 45 → 75")));
         TestEqual(TEXT("Refusals share their reason"),Lines[1],FString(TEXT("W E："))+LDHUD::CraftFitText(LDHUD::ECraftFit::Fixed));
     }
+    // A crafted skill borrows an existing look from its delivery (and an aimed one from its element); a non-delivery has none.
+    for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::Self,ELDDemoTargetMode::Unit,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::GroundPoint})
+    {
+        const LDHitVfx::FSkillLook* Look=LDHitVfx::CraftedLookOf(Mode,ELDDemoElement::None);
+        TestTrue(FString::Printf(TEXT("Delivery %d has an existing look"),int32(Mode)),Look&&LDHitVfx::SkillLookOf(Look->Ability)==Look);
+    }
+    TestTrue(TEXT("A ground delivery keeps its slam with an element"),LDHitVfx::CraftedLookOf(ELDDemoTargetMode::GroundPoint,ELDDemoElement::Fire)
+        ==LDHitVfx::CraftedLookOf(ELDDemoTargetMode::GroundPoint,ELDDemoElement::None));
+    TestTrue(TEXT("An aimed delivery takes its element's look"),LDHitVfx::CraftedLookOf(ELDDemoTargetMode::Unit,ELDDemoElement::Water)
+        ==LDHitVfx::SkillLookOf(uint8(ELDDemoAbilityId::ActiveHoseDown)));
+    TestTrue(TEXT("A dash is no delivery"),LDHitVfx::CraftedLookOf(ELDDemoTargetMode::DirectionDash,ELDDemoElement::None)==nullptr);
     return true;
 }
 #endif
