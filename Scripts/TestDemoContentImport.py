@@ -956,6 +956,57 @@ class DemoContentImport(unittest.TestCase):
             with self.subTest(code=code):
                 self.assert_refused(lambda data, mutation=mutation: (self.add_craft_rows(data), mutation(data)), code)
 
+    @staticmethod
+    def library_effects():
+        """The effect library's shapes on one build card: an area with its slow, a centre pull, a heal and its cost."""
+        q = lambda unit, value: {"unit": unit, "value": value}
+        return [{"op": "zone", "radius": q("cm", 200), "duration": q("s", 2), "interval": q("s", 0.5), "delay": q("s", 0), "count": 4},
+                {"op": "zone_slow", "ratio": q("ratio", 0.3), "interval": q("s", 0.5), "duration": q("s", 0.5)},
+                {"op": "knockback", "distance": q("cm", 180), "duration": q("s", 0.25)},
+                {"op": "pull", "distance": q("cm", 180), "duration": q("s", 0.25), "min_distance": q("cm", 60), "center": True},
+                {"op": "heal", "base": q("hp", 50), "max_hp_ratio": q("ratio", 0.03)},
+                {"op": "craft_cost", "momentum": q("momentum", 12)}]
+
+    def test_build_card_library_shapes_import_and_refuse(self):
+        q = lambda unit, value: {"unit": unit, "value": value}
+
+        def library(data):
+            self.add_craft_rows(data)
+            blaze = next(item for item in data["cards"] if item["id"] == "build_blaze")
+            blaze["effects"] = self.library_effects()
+            next(row for row in data["display"] if row["id"] == "build_blaze").update(
+                description_text="TEST ONLY 合成说明 [zone.radius] [heal.amount]")
+            return blaze
+
+        self.edit(library)
+        effects = demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]
+        self.assertEqual([effect["op"] for effect in effects], ["zone", "zone_slow", "knockback", "pull", "heal", "craft_cost"])
+        self.assertTrue(effects[3]["center"])
+        self.assertEqual(effects[4]["opcode"], 280)
+        damage = {"op": "damage", "base": q("points", 4), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
+                  "max_hp_ratio": q("ratio", 0), "damage_type": "Physical"}
+        cost = {"op": "craft_cost", "cooldown": q("s", 1)}
+        for effects, code in (
+            # Riders ride a damaging hit the card carries; a pull turns a knockback it carries; a zone and its payload go together.
+            ([{"op": "momentum_gain", "momentum": q("momentum", 5)}, cost], "MissingHandler"),
+            ([{"op": "skill_lifesteal", "ratio": q("ratio", 0.2)}, cost], "MissingHandler"),
+            ([self.library_effects()[3], cost], "MissingHandler"),
+            ([self.library_effects()[0], cost], "MissingHandler"),
+            ([self.library_effects()[1], cost], "MissingHandler"),
+            # Only the plain forms the composer merges.
+            ([{**self.library_effects()[0], "delay": q("s", 0.5)}, self.library_effects()[1], cost], "ObjectShape"),
+            ([damage, {"op": "momentum_gain", "momentum": q("momentum", 5), "center": True}, cost], "ObjectShape"),
+            ([{"op": "contact_trap", "radius": q("cm", 180), "trigger_radius": q("cm", 100), "delay": q("s", 0.4),
+               "duration": q("s", 6), "wire_distance": q("cm", 300), "wire_base": q("points", 10)}, cost], "ObjectShape"),
+            # No root, silence, ground state or root cleanse on a build card.
+            ([{"op": "dispel_root"}, cost], "CardForm"),
+            ([{"op": "ground_state", "kind": "fire"}, cost], "CardForm"),
+            ([{"op": "root", "duration": q("s", 1)}, cost], "CardForm"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code, ops=[effect["op"] for effect in effects]):
+                self.assert_refused(lambda data, effects=effects: library(data).update(effects=deepcopy(effects)), code)
+
     def test_schema_keywords_revisions_and_quantity_storage_are_not_silent(self):
         original = (self.root / demo.SCHEMA_SOURCE).read_bytes()
         for mutation in (

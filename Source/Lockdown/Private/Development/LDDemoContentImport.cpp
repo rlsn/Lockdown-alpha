@@ -168,6 +168,19 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_soak", ELDDemoCardId, BuildSoak),
     DEMO_ID("cards", "build_snare", ELDDemoCardId, BuildSnare),
     DEMO_ID("cards", "build_spark", ELDDemoCardId, BuildSpark),
+    DEMO_ID("cards", "build_gravity", ELDDemoCardId, BuildGravity),
+    DEMO_ID("cards", "build_wall", ELDDemoCardId, BuildWall),
+    DEMO_ID("cards", "build_ground_fire", ELDDemoCardId, BuildGroundFire),
+    DEMO_ID("cards", "build_puddle", ELDDemoCardId, BuildPuddle),
+    DEMO_ID("cards", "build_guard", ELDDemoCardId, BuildGuard),
+    DEMO_ID("cards", "build_mend", ELDDemoCardId, BuildMend),
+    DEMO_ID("cards", "build_leech", ELDDemoCardId, BuildLeech),
+    DEMO_ID("cards", "build_mine", ELDDemoCardId, BuildMine),
+    DEMO_ID("cards", "build_hook", ELDDemoCardId, BuildHook),
+    DEMO_ID("cards", "build_drain", ELDDemoCardId, BuildDrain),
+    DEMO_ID("cards", "build_surge", ELDDemoCardId, BuildSurge),
+    DEMO_ID("cards", "build_blood_pact", ELDDemoCardId, BuildBloodPact),
+    DEMO_ID("cards", "build_recoil", ELDDemoCardId, BuildRecoil),
     DEMO_ID("monsters", "monster_scavenger", ELDDemoMonsterId, MonsterScavenger),
     DEMO_ID("monsters", "monster_guardian", ELDDemoMonsterId, MonsterGuardian),
     DEMO_ID("monsters", "monster_dean", ELDDemoMonsterId, MonsterDean),
@@ -358,6 +371,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "rogue_works", ELDDemoEffectOp, RogueWorks),
     DEMO_ID("effect_ops", "martial_scholar", ELDDemoEffectOp, MartialScholar),
     DEMO_ID("effect_ops", "craft_cost", ELDDemoEffectOp, CraftCost),
+    DEMO_ID("effect_ops", "heal", ELDDemoEffectOp, Heal),
 };
 #undef DEMO_ID
 
@@ -1559,12 +1573,18 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::Damage) | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) |
     OpBit(ELDDemoEffectOp::Wet) | OpBit(ELDDemoEffectOp::Electrify) | OpBit(ELDDemoEffectOp::Chill) | OpBit(ELDDemoEffectOp::Rot) |
     OpBit(ELDDemoEffectOp::Slow) | OpBit(ELDDemoEffectOp::Stun) | OpBit(ELDDemoEffectOp::Knockback) |
-    OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost) | OpBit(ELDDemoEffectOp::CraftCost),
+    OpBit(ELDDemoEffectOp::Pull) | OpBit(ELDDemoEffectOp::MomentumGain) | OpBit(ELDDemoEffectOp::MomentumSteal) |
+    OpBit(ELDDemoEffectOp::DashBack) | OpBit(ELDDemoEffectOp::Shield) | OpBit(ELDDemoEffectOp::Heal) |
+    OpBit(ELDDemoEffectOp::DispelSlow) | OpBit(ELDDemoEffectOp::Zone) |
+    OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow) | OpBit(ELDDemoEffectOp::ZoneBurn) |
+    OpBit(ELDDemoEffectOp::ZoneWet) | OpBit(ELDDemoEffectOp::Bag) | OpBit(ELDDemoEffectOp::ContactTrap) |
+    OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost) | OpBit(ELDDemoEffectOp::CraftCost) |
+    OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal),
 };
 static_assert(UE_ARRAY_COUNT(FormOps) == int32(ELDCardForm::Count));
 // The build card operations that take their card form; every other build operation is a payload in its active form.
 constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost)
-    | OpBit(ELDDemoEffectOp::CraftCost);
+    | OpBit(ELDDemoEffectOp::CraftCost) | OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal);
 // Workshop mod operations a skill branch may also give an active (DemoContent.BRANCH_MOD_OPS).
 constexpr FOpMask BranchModOps = OpBit(ELDDemoEffectOp::Pull) | OpBit(ELDDemoEffectOp::ProjectileReturn)
     | OpBit(ELDDemoEffectOp::ProjectilePierce) | OpBit(ELDDemoEffectOp::EchoImpact) | OpBit(ELDDemoEffectOp::ZoneTether)
@@ -1658,6 +1678,16 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     }
     case ELDDemoEffectOp::DispelRoot:
     case ELDDemoEffectOp::DispelSlow:
+        break;
+    case ELDDemoEffectOp::Heal:
+        // A build card's heal of its caster at release: BaseP2 + APRatioBp + MaxHPRatioBp (own max HP), through HealBody.
+        if (!F.Fixed(TEXT("base"), TEXT("hp"), TEXT("p2"), Out.BaseP2)
+            || !OptionalFixed(F, TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp)
+            || !OptionalFixed(F, TEXT("max_hp_ratio"), TEXT("ratio"), TEXT("bp"), Out.MaxHPRatioBp, 0, 10000)
+            || !Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.MaxHPRatioBp > 0, Path, TEXT("ineffective heal")))
+        {
+            return false;
+        }
         break;
     case ELDDemoEffectOp::Lifesteal:
         // hp_below + low_hp_multiplier: the lifesteal is multiplied against a target below that HP share (#147).
@@ -2048,7 +2078,9 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a pull needs a positive distance"))
             // Branch term: two pulled bodies that meet each take this physical damage.
             || !OptionalFixed(F, TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
-            || !OptionalFixed(F, TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)) { return false; }
+            || !OptionalFixed(F, TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
+            // A build card's pull gathers toward its impact, creation or self area instead of the caster.
+            || !OptionalFlag(F, TEXT("center"), Out.bCenterOnly)) { return false; }
         break;
     // Connectors C17-C21.
     case ELDDemoEffectOp::Vulnerable:
@@ -2876,6 +2908,65 @@ bool StatDefinition(const FValue& Value, FLDDemoStatDefinition& Out, FCheck& Che
     return Check.Require(StatMask(Out.PerPoint) == Expected, Path, TEXT("wrong stat bonuses"));
 }
 
+// Modular skill crafting (DemoContent._validate_build_card): a build card is a self-contained bundle. Its riders ride a
+// damaging hit it carries itself; its pull turns a knockback it carries; its zone carries a payload and pulses from its start
+// through its life, any burn beating with it; its creations and riders keep the plain forms the composer merges (no delayed or
+// centre-only momentum, no dynamite bag, no trap wire, no pull damage).
+bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& Check, const FString& Path)
+{
+    const auto Has = [&Mask](ELDDemoEffectOp Op) { return (Mask & OpBit(Op)).Any(); };
+    const FOpMask Riders = OpBit(ELDDemoEffectOp::MomentumGain) | OpBit(ELDDemoEffectOp::MomentumSteal)
+        | OpBit(ELDDemoEffectOp::DashBack) | OpBit(ELDDemoEffectOp::SkillLifesteal);
+    const FOpMask ZonePayloads = OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow)
+        | OpBit(ELDDemoEffectOp::ZoneBurn) | OpBit(ELDDemoEffectOp::ZoneWet);
+    if (!Check.Require(!(Mask & Riders).Any() || Has(ELDDemoEffectOp::Damage), Path,
+            TEXT("a build card's momentum, dash-back or lifesteal rides a damaging hit it carries"))
+        || !Check.Require(!Has(ELDDemoEffectOp::Pull) || Has(ELDDemoEffectOp::Knockback), Path,
+            TEXT("a build card's pull turns a knockback it carries"))
+        || !Check.Require(Has(ELDDemoEffectOp::Zone) == (Mask & ZonePayloads).Any(), Path,
+            TEXT("a build card's zone carries a payload and a zone payload its zone")))
+    {
+        return false;
+    }
+    const FLDDemoEffectDefinition* Zone = Card.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Row)
+        { return Row.GetOp() == ELDDemoEffectOp::Zone; });
+    for (const FLDDemoEffectDefinition& Effect : Card.Effects)
+    {
+        bool bPlain = true;
+        switch (Effect.GetOp())
+        {
+        case ELDDemoEffectOp::Zone:
+            bPlain = Effect.DelayMs == 0 && int64(Effect.Count) * Effect.IntervalMs == Effect.DurationMs;
+            break;
+        case ELDDemoEffectOp::ZoneBurn:
+            bPlain = Zone && Effect.IntervalMs == Zone->IntervalMs;
+            break;
+        case ELDDemoEffectOp::Pull:
+            bPlain = Effect.BaseP2 == 0 && Effect.ADRatioBp == 0;
+            break;
+        case ELDDemoEffectOp::MomentumGain:
+            bPlain = !Effect.bCenterOnly;
+            break;
+        case ELDDemoEffectOp::MomentumSteal:
+            bPlain = Effect.DelayMs == 0 && Effect.ExtraDurationMs == 0;
+            break;
+        case ELDDemoEffectOp::Bag:
+            bPlain = Effect.RatioBp == 0;
+            break;
+        case ELDDemoEffectOp::ContactTrap:
+            bPlain = Effect.ExtraDistanceCm.Numerator == 0;
+            break;
+        default:
+            break;
+        }
+        if (!Check.Require(bPlain, Path, TEXT("a build card's effect takes the plain form the composer merges")))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Spec §6-§7: one build card row (DemoContent._validate_cards refuses the same shapes).
 bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const FString& Path)
 {
@@ -2963,6 +3054,10 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
     {
         return false;
     }
+    if (bBuild && !BuildShape(Out, Mask, Check, Path))
+    {
+        return false;
+    }
     for (const FLDDemoEffectDefinition& Effect : Out.Effects)
     {
         // A build card's burn and breach are payloads in their active form (Effect checked their stacks).
@@ -2986,6 +3081,7 @@ bool Cards(const FValue& Value, TArray<FLDDemoCardDefinition>& Out, FCheck& Chec
     {
         return false;
     }
+    int64 BuildZoneIntervalMs = 0;
     for (int32 I = 0; I < Rows->Num(); ++I)
     {
         FLDDemoCardDefinition Row;
@@ -2995,6 +3091,16 @@ bool Cards(const FValue& Value, TArray<FLDDemoCardDefinition>& Out, FCheck& Chec
                 TEXT("cards are listed once each in ascending native ID order")))
         {
             return false;
+        }
+        // Modular skill crafting: every build card's zone pulses at one interval, so the composer lays copies back to back.
+        for (const FLDDemoEffectDefinition& Effect : Row.Effects)
+        {
+            if (Row.Form != ELDCardForm::Build || Effect.GetOp() != ELDDemoEffectOp::Zone) { continue; }
+            if (BuildZoneIntervalMs == 0) { BuildZoneIntervalMs = Effect.IntervalMs; }
+            if (!Check.Require(Effect.IntervalMs == BuildZoneIntervalMs, Path, TEXT("build card zones pulse at one interval")))
+            {
+                return false;
+            }
         }
         Out.Add(MoveTemp(Row));
     }

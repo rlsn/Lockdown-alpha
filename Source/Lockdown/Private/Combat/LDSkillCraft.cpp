@@ -13,6 +13,13 @@ namespace LDSkillCraftDetail
         return true;
     }
 
+    bool AddCount(int32& InOut, int32 Amount)
+    {
+        if (Amount<0 || InOut<0 || InOut>MAX_int32-Amount) { return false; }
+        InOut+=Amount;
+        return true;
+    }
+
     // A + B as an exact rational; both are nonnegative lengths in cm.
     bool AddCm(FLDDemoRational& InOut, const FLDDemoRational& Amount)
     {
@@ -26,6 +33,32 @@ namespace LDSkillCraftDetail
         return true;
     }
 
+    // The larger of two nonnegative lengths (an unset length is 0).
+    bool MaxCm(FLDDemoRational& InOut, const FLDDemoRational& Amount)
+    {
+        if (Amount.Denominator<=0) { return Amount.Numerator==0; }
+        if (Amount.Numerator<0) { return false; }
+        if (InOut.Denominator<=0) { InOut=Amount; return true; }
+        const int64 A=InOut.Numerator, B=InOut.Denominator, C=Amount.Numerator, D=Amount.Denominator;
+        if ((A>0 && D>MAX_int64/A) || (C>0 && B>MAX_int64/C)) { return false; }
+        if (C*B>A*D) { InOut=Amount; }
+        return true;
+    }
+
+    // Two packages of different types make a magical one, so the result never depends on which came first.
+    void MergeType(FLDDemoEffectDefinition& Into, const FLDDemoEffectDefinition& Effect, bool bAdded)
+    {
+        if (bAdded) { Into.DamageType=Effect.DamageType; }
+        else if (Into.DamageType!=Effect.DamageType) { Into.DamageType=ELDDemoDamageType::Magical; }
+    }
+
+    bool AddPackage(FLDDemoEffectDefinition& Into, const FLDDemoEffectDefinition& Effect)
+    {
+        return AddInto(Into.BaseP2,Effect.BaseP2) && AddInto(Into.ADRatioBp,Effect.ADRatioBp) && AddInto(Into.APRatioBp,Effect.APRatioBp)
+            && AddInto(Into.AdaptiveRatioBp,Effect.AdaptiveRatioBp) && AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp)
+            && AddInto(Into.ResistRatioBp,Effect.ResistRatioBp);
+    }
+
     FLDDemoEffectDefinition& FindOrAdd(FLDDemoAbilityValues& Values, ELDDemoEffectOp Op, bool& bAdded)
     {
         FLDDemoEffectDefinition* Found=Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==Op; });
@@ -35,6 +68,12 @@ namespace LDSkillCraftDetail
         Row.Opcode=static_cast<uint16>(Op);
         return Row;
     }
+
+    bool IsCasterDelivery(ELDDemoTargetMode Mode)
+    {
+        return Mode==ELDDemoTargetMode::Self || Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile
+            || Mode==ELDDemoTargetMode::GroundPoint;
+    }
 }
 
 bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
@@ -43,26 +82,50 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     {
     case ELDDemoEffectOp::Damage: case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Breach: case ELDDemoEffectOp::Wet:
     case ELDDemoEffectOp::Electrify: case ELDDemoEffectOp::Chill: case ELDDemoEffectOp::Rot: case ELDDemoEffectOp::Slow:
-    case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Knockback:
+    case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull:
+    case ELDDemoEffectOp::MomentumGain: case ELDDemoEffectOp::MomentumSteal: case ELDDemoEffectOp::DashBack:
+    case ELDDemoEffectOp::Shield: case ELDDemoEffectOp::Heal: case ELDDemoEffectOp::DispelSlow:
+    case ELDDemoEffectOp::Zone: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::ZoneSlow: case ELDDemoEffectOp::ZoneBurn:
+    case ELDDemoEffectOp::ZoneWet: case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap:
         return true;
     default:
         return false;
     }
 }
 
-// The four deliveries hand the release's one hit payload to the bodies they reach (a unit, a flight's contacts, a ground
-// impact, a self area), so each carries every payload operation; the other target forms are no delivery of a crafted skill.
+// What each delivery really does with the release (ReleaseAbility, BuildReleasePayload, DeliverReleasePayload,
+// StartSkillDelivery, ReleaseMechanics):
+//   - every delivery hands the one hit payload to the bodies it reaches (a unit, a flight's contacts, a ground impact or
+//     creation, a self area), so the per-hit riders and the pull toward the caster ride all four;
+//   - shields, heals and cleanses land on the caster at release, whatever the delivery;
+//   - a zone stands on the landed ground point, or around the caster's release foot for a self delivery; a unit or a flight
+//     has no point to leave it on;
+//   - a bag or trap stands on a ground point only.
 bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
 {
-    if (!IsPayloadOp(Op)) { return false; }
-    switch (Mode)
+    if (!IsPayloadOp(Op) || !LDSkillCraftDetail::IsCasterDelivery(Mode)) { return false; }
+    switch (Op)
     {
-    case ELDDemoTargetMode::Self: case ELDDemoTargetMode::Unit: case ELDDemoTargetMode::DirectionProjectile:
-    case ELDDemoTargetMode::GroundPoint:
-        return true;
+    case ELDDemoEffectOp::Zone: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::ZoneSlow: case ELDDemoEffectOp::ZoneBurn:
+    case ELDDemoEffectOp::ZoneWet:
+        return Mode==ELDDemoTargetMode::GroundPoint || Mode==ELDDemoTargetMode::Self;
+    case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap:
+        return Mode==ELDDemoTargetMode::GroundPoint;
     default:
-        return false;
+        return true;
     }
+}
+
+bool LDSkillCraft::DeliversEffect(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect)
+{
+    if (!Delivers(Mode,Effect.GetOp())) { return false; }
+    // A pull toward the centre gathers on the ground impact, creation or self area it lands with; a unit hit or a flight
+    // has no centre (its anchor would be the caster's release foot).
+    if (Effect.GetOp()==ELDDemoEffectOp::Pull && Effect.bCenterOnly)
+    {
+        return Mode==ELDDemoTargetMode::GroundPoint || Mode==ELDDemoTargetMode::Self;
+    }
+    return true;
 }
 
 bool LDSkillCraft::Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Card)
@@ -70,7 +133,7 @@ bool LDSkillCraft::Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Car
     if (Card.Form!=ELDCardForm::Build) { return false; }
     for (const FLDDemoEffectDefinition& Effect : Card.Effects)
     {
-        if (IsPayloadOp(Effect.GetOp()) && !Delivers(Mode,Effect.GetOp())) { return false; }
+        if (IsPayloadOp(Effect.GetOp()) && !DeliversEffect(Mode,Effect)) { return false; }
     }
     return true;
 }
@@ -89,6 +152,15 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
     int64& WindupMs, FString& Error)
 {
     using namespace LDSkillCraftDetail;
+    // Every payload of the copy must be deliverable before any of it is folded in: a refused card leaves the skill alone.
+    for (const FLDDemoEffectDefinition& Effect : Effects)
+    {
+        if (IsPayloadOp(Effect.GetOp()) && !DeliversEffect(Mode,Effect))
+        {
+            Error=FString::Printf(TEXT("A build card carries effect %d its host's delivery %d cannot deliver."),int32(Effect.GetOp()),int32(Mode));
+            return false;
+        }
+    }
     for (const FLDDemoEffectDefinition& Effect : Effects)
     {
         const ELDDemoEffectOp Op=Effect.GetOp();
@@ -102,29 +174,34 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             }
             continue;
         }
-        // Workshop modifiers (reshape, cooldown_cost ...) are read from the installed cards by their own handlers.
+        // Workshop modifiers (reshape, cooldown_cost, hp_cost, skill_lifesteal ...) are read from the installed cards by
+        // their own handlers.
         if (!IsPayloadOp(Op)) { continue; }
-        if (!Delivers(Mode,Op))
-        {
-            Error=FString::Printf(TEXT("A build card carries effect %d its host's delivery %d cannot deliver."),int32(Op),int32(Mode));
-            return false;
-        }
         bool bAdded=false;
         FLDDemoEffectDefinition& Into=FindOrAdd(Values,Op,bAdded);
         bool bFits=true;
         switch (Op)
         {
         case ELDDemoEffectOp::Damage:
-            bFits=AddInto(Into.BaseP2,Effect.BaseP2) && AddInto(Into.ADRatioBp,Effect.ADRatioBp) && AddInto(Into.APRatioBp,Effect.APRatioBp)
-                && AddInto(Into.AdaptiveRatioBp,Effect.AdaptiveRatioBp) && AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp)
-                && AddInto(Into.ResistRatioBp,Effect.ResistRatioBp);
-            // A hit carries one package: an adaptive host keeps choosing its type from the caster's attack and power; a
-            // host without damage of its own takes the type of the first package it is given.
-            if (bAdded) { Into.DamageType=Effect.DamageType; }
+        case ELDDemoEffectOp::ZoneDamage:
+            bFits=AddPackage(Into,Effect);
+            MergeType(Into,Effect,bAdded);
             break;
-        case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Breach:
-            if (Effect.Count<0 || Into.Count>MAX_int32-Effect.Count) { bFits=false; }
-            else { Into.Count+=Effect.Count; }
+        case ELDDemoEffectOp::Shield:
+            bFits=AddPackage(Into,Effect);
+            Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+            break;
+        case ELDDemoEffectOp::Heal:
+            bFits=AddPackage(Into,Effect);
+            break;
+        case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Breach: case ELDDemoEffectOp::ZoneBurn:
+            bFits=AddCount(Into.Count,Effect.Count);
+            // Every build card's burn zone beats at the one build-card zone interval (content validation).
+            if (Op==ELDDemoEffectOp::ZoneBurn)
+            {
+                if (bAdded) { Into.IntervalMs=Effect.IntervalMs; }
+                else if (Into.IntervalMs!=Effect.IntervalMs) { bFits=false; }
+            }
             break;
         case ELDDemoEffectOp::Slow:
             Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
@@ -138,18 +215,65 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             Into.ExtraDurationMs=FMath::Max(Into.ExtraDurationMs,Effect.ExtraDurationMs);
             break;
+        case ELDDemoEffectOp::Pull:
+            bFits=AddCm(Into.DistanceCm,Effect.DistanceCm) && MaxCm(Into.RadiusCm,Effect.RadiusCm);
+            Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+            Into.bCenterOnly=Into.bCenterOnly || Effect.bCenterOnly;
+            break;
+        case ELDDemoEffectOp::DashBack:
+            bFits=AddCm(Into.DistanceCm,Effect.DistanceCm);
+            Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+            Into.bAsDash=Into.bAsDash || Effect.bAsDash;
+            break;
+        case ELDDemoEffectOp::MomentumGain:
+            bFits=AddInto(Into.BaseP2,Effect.BaseP2);
+            break;
+        case ELDDemoEffectOp::MomentumSteal:
+            bFits=AddInto(Into.BaseP2,Effect.BaseP2);
+            Into.MultiplierBp=FMath::Max(Into.MultiplierBp,Effect.MultiplierBp);
+            break;
         case ELDDemoEffectOp::Rot:
             Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
             Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             break;
+        case ELDDemoEffectOp::Zone:
+            // One zone per release: the largest radius, the pulses of every copy back to back at the one interval.
+            bFits=MaxCm(Into.RadiusCm,Effect.RadiusCm) && AddInto(Into.DurationMs,Effect.DurationMs) && AddCount(Into.Count,Effect.Count);
+            Into.DelayMs=FMath::Max(Into.DelayMs,Effect.DelayMs);
+            if (bAdded) { Into.IntervalMs=Effect.IntervalMs; }
+            else if (Into.IntervalMs!=Effect.IntervalMs) { bFits=false; }
+            break;
+        case ELDDemoEffectOp::ZoneSlow:
+            Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
+            Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+            Into.IntervalMs=bAdded ? Effect.IntervalMs : FMath::Min(Into.IntervalMs,Effect.IntervalMs);
+            break;
+        case ELDDemoEffectOp::Bag:
+            bFits=AddInto(Into.DurationMs,Effect.DurationMs) && AddInto(Into.BaseP2,Effect.BaseP2) && AddInto(Into.LimitP2,Effect.LimitP2)
+                && MaxCm(Into.RadiusCm,Effect.RadiusCm) && MaxCm(Into.DistanceCm,Effect.DistanceCm)
+                && MaxCm(Into.ExtraDistanceCm,Effect.ExtraDistanceCm);
+            Into.Count=FMath::Max(Into.Count,Effect.Count);
+            Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
+            break;
+        case ELDDemoEffectOp::ContactTrap:
+            bFits=AddInto(Into.DurationMs,Effect.DurationMs) && MaxCm(Into.RadiusCm,Effect.RadiusCm)
+                && MaxCm(Into.DistanceCm,Effect.DistanceCm);
+            Into.DelayMs=FMath::Max(Into.DelayMs,Effect.DelayMs);
+            Into.Count=FMath::Max(Into.Count,Effect.Count);
+            break;
         default:
-            // wet, electrify, chill: present once.
+            // wet, electrify, chill, zone_wet, dispel_slow: present once.
             break;
         }
         if (!bFits)
         {
-            Error=FString::Printf(TEXT("A build card's effect %d overflows its host."),int32(Op));
+            Error=FString::Printf(TEXT("A build card's effect %d overflows or mismatches its host."),int32(Op));
             return false;
+        }
+        // A creation replaces the throw's own impact: the bag or trap carries the release's hit payload where it stands.
+        if (Op==ELDDemoEffectOp::Bag || Op==ELDDemoEffectOp::ContactTrap)
+        {
+            Values.Effects.RemoveAll([](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==ELDDemoEffectOp::GroundImpact; });
         }
     }
     return true;

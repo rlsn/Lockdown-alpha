@@ -271,4 +271,339 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     return true;
 }
 
+namespace LDSkillCraftLibraryTestDetail
+{
+    using LDSkillCraftTestDetail::Row;
+    using LDSkillCraftTestDetail::Find;
+
+    FLDDemoEffectDefinition Zone(int64 RadiusCm, int64 DurationMs, int32 Count)
+    {
+        FLDDemoEffectDefinition Out = Row(ELDDemoEffectOp::Zone);
+        Out.RadiusCm = {RadiusCm, 1};
+        Out.DurationMs = DurationMs;
+        Out.IntervalMs = 500;
+        Out.Count = Count;
+        return Out;
+    }
+
+    // A fire area: a zone, its damage and its burn.
+    TArray<FLDDemoEffectDefinition> FireArea()
+    {
+        FLDDemoEffectDefinition Damage = Row(ELDDemoEffectOp::ZoneDamage);
+        Damage.BaseP2 = 800;
+        Damage.APRatioBp = 600;
+        Damage.DamageType = ELDDemoDamageType::Magical;
+        FLDDemoEffectDefinition Burn = Row(ELDDemoEffectOp::ZoneBurn);
+        Burn.Count = 1;
+        Burn.IntervalMs = 500;
+        return {Zone(180, 3000, 6), Damage, Burn};
+    }
+
+    // A cutting area: a wider, shorter zone with physical damage and a slow.
+    TArray<FLDDemoEffectDefinition> CutArea()
+    {
+        FLDDemoEffectDefinition Damage = Row(ELDDemoEffectOp::ZoneDamage);
+        Damage.BaseP2 = 500;
+        Damage.ADRatioBp = 1000;
+        Damage.DamageType = ELDDemoDamageType::Physical;
+        FLDDemoEffectDefinition Slow = Row(ELDDemoEffectOp::ZoneSlow);
+        Slow.RatioBp = 2000;
+        Slow.IntervalMs = 500;
+        Slow.DurationMs = 600;
+        return {Zone(240, 1000, 2), Damage, Slow};
+    }
+
+    // A centre pull: a knockback turned toward the impact or area, and its momentum cost.
+    TArray<FLDDemoEffectDefinition> Gravity()
+    {
+        FLDDemoEffectDefinition Push = Row(ELDDemoEffectOp::Knockback);
+        Push.DistanceCm = {180, 1};
+        Push.DurationMs = 250;
+        FLDDemoEffectDefinition Pull = Row(ELDDemoEffectOp::Pull);
+        Pull.DistanceCm = {180, 1};
+        Pull.DurationMs = 250;
+        Pull.RadiusCm = {60, 1};
+        Pull.bCenterOnly = true;
+        FLDDemoEffectDefinition Cost = Row(ELDDemoEffectOp::CraftCost);
+        Cost.BaseP2 = 1200;
+        return {Push, Pull, Cost};
+    }
+
+    // Self effects: a shield, a heal and a cleanse.
+    TArray<FLDDemoEffectDefinition> Guard()
+    {
+        FLDDemoEffectDefinition Shield = Row(ELDDemoEffectOp::Shield);
+        Shield.BaseP2 = 7000;
+        Shield.APRatioBp = 2500;
+        Shield.DurationMs = 3000;
+        FLDDemoEffectDefinition Heal = Row(ELDDemoEffectOp::Heal);
+        Heal.BaseP2 = 5000;
+        Heal.MaxHPRatioBp = 300;
+        return {Shield, Heal, Row(ELDDemoEffectOp::DispelSlow)};
+    }
+
+    // Momentum riders on a damaging hit.
+    TArray<FLDDemoEffectDefinition> Drain()
+    {
+        FLDDemoEffectDefinition Damage = Row(ELDDemoEffectOp::Damage);
+        Damage.BaseP2 = 1000;
+        Damage.ADRatioBp = 1000;
+        FLDDemoEffectDefinition Gain = Row(ELDDemoEffectOp::MomentumGain);
+        Gain.BaseP2 = 600;
+        FLDDemoEffectDefinition Steal = Row(ELDDemoEffectOp::MomentumSteal);
+        Steal.BaseP2 = 800;
+        Steal.MultiplierBp = 10000;
+        return {Damage, Gain, Steal};
+    }
+
+    TArray<FLDDemoEffectDefinition> Bag()
+    {
+        FLDDemoEffectDefinition Out = Row(ELDDemoEffectOp::Bag);
+        Out.DurationMs = 5000;
+        Out.Count = 1;
+        Out.BaseP2 = 20000;
+        Out.LimitP2 = 2000;
+        Out.RadiusCm = {160, 1};
+        Out.DistanceCm = {60, 1};
+        return {Out};
+    }
+
+    TArray<FLDDemoEffectDefinition> Trap()
+    {
+        FLDDemoEffectDefinition Out = Row(ELDDemoEffectOp::ContactTrap);
+        Out.RadiusCm = {180, 1};
+        Out.DistanceCm = {100, 1};
+        Out.DelayMs = 400;
+        Out.DurationMs = 8000;
+        return {Out};
+    }
+
+    // A blank: its carrier (an impact, a self area, or none for a unit or flight) and an adaptive package.
+    FLDDemoAbilityValues Blank(ELDDemoEffectOp Carrier)
+    {
+        FLDDemoAbilityValues Values;
+        Values.MomentumCostP2 = 3000;
+        Values.CooldownMs = 6000;
+        if (Carrier != ELDDemoEffectOp::Damage)
+        {
+            FLDDemoEffectDefinition Shape = Row(Carrier);
+            Shape.RadiusCm = {200, 1};
+            Values.Effects.Add(Shape);
+        }
+        FLDDemoEffectDefinition Damage = Row(ELDDemoEffectOp::Damage);
+        Damage.BaseP2 = 4500;
+        Damage.AdaptiveRatioBp = 5000;
+        Values.Effects.Add(Damage);
+        return Values;
+    }
+
+    bool SameCm(const FLDDemoRational& A, const FLDDemoRational& B)
+    {
+        const int64 AD = A.Denominator > 0 ? A.Denominator : 1, BD = B.Denominator > 0 ? B.Denominator : 1;
+        return A.Numerator * BD == B.Numerator * AD;
+    }
+
+    // Every field a library merge writes, compared op by op.
+    bool Same(const FLDDemoAbilityValues& A, const FLDDemoAbilityValues& B)
+    {
+        if (A.MomentumCostP2 != B.MomentumCostP2 || A.CooldownMs != B.CooldownMs || A.Effects.Num() != B.Effects.Num()) { return false; }
+        for (const FLDDemoEffectDefinition& L : A.Effects)
+        {
+            const FLDDemoEffectDefinition* R = Find(B, L.GetOp());
+            if (!R || L.BaseP2 != R->BaseP2 || L.ADRatioBp != R->ADRatioBp || L.APRatioBp != R->APRatioBp
+                || L.AdaptiveRatioBp != R->AdaptiveRatioBp || L.MaxHPRatioBp != R->MaxHPRatioBp || L.LimitP2 != R->LimitP2
+                || L.Count != R->Count || L.RatioBp != R->RatioBp || L.MultiplierBp != R->MultiplierBp || L.DurationMs != R->DurationMs
+                || L.IntervalMs != R->IntervalMs || L.DelayMs != R->DelayMs || L.DamageType != R->DamageType
+                || L.bCenterOnly != R->bCenterOnly || !SameCm(L.DistanceCm, R->DistanceCm) || !SameCm(L.RadiusCm, R->RadiusCm)
+                || !SameCm(L.ExtraDistanceCm, R->ExtraDistanceCm))
+            { return false; }
+        }
+        return true;
+    }
+
+    // Folds the cards in order into a fresh blank; false when any is refused.
+    bool Build(ELDDemoTargetMode Mode, ELDDemoEffectOp Carrier, std::initializer_list<TArray<FLDDemoEffectDefinition>> Cards,
+        FLDDemoAbilityValues& Out, int64& WindupMs, FString& Error)
+    {
+        Out = Blank(Carrier);
+        WindupMs = 250;
+        for (const TArray<FLDDemoEffectDefinition>& Card : Cards)
+        {
+            if (!LDSkillCraft::AddCopy(Mode, Card, Out, WindupMs, Error)) { return false; }
+        }
+        return true;
+    }
+}
+
+// Modular skill crafting, the effect library: the ground area, survival, creation, displacement and momentum payloads merge
+// by commutative rules, and a delivery that cannot carry one refuses the whole card.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftLibraryMergeTest, "Lockdown.Rules.SkillCraft.LibraryMerge",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftLibraryMergeTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftLibraryTestDetail;
+    const ELDDemoTargetMode Ground = ELDDemoTargetMode::GroundPoint, Self = ELDDemoTargetMode::Self;
+    FString Error;
+    FLDDemoAbilityValues A, B;
+    int64 AWindup = 0, BWindup = 0;
+
+    // Ground areas: one zone per release, the largest radius, the pulses of every copy back to back.
+    if (!TestTrue(TEXT("Two areas compose on the ground blank"),
+        Build(Ground, ELDDemoEffectOp::GroundImpact, {FireArea(), CutArea(), FireArea()}, A, AWindup, Error)
+        && Build(Ground, ELDDemoEffectOp::GroundImpact, {CutArea(), FireArea(), FireArea()}, B, BWindup, Error)))
+    { AddError(Error); return false; }
+    TestTrue(TEXT("The install order never changes the area skill"), Same(A, B));
+    const FLDDemoEffectDefinition* Area = Find(A, ELDDemoEffectOp::Zone);
+    if (!TestNotNull(TEXT("One zone rides the release"), Area)) { return false; }
+    TestTrue(TEXT("The zone takes the largest radius"), SameCm(Area->RadiusCm, FLDDemoRational{240, 1}));
+    TestEqual(TEXT("The zone's lives add"), Area->DurationMs, int64(7000));
+    TestEqual(TEXT("The zone's pulses add"), int32(Area->Count), 14);
+    TestEqual(TEXT("Pulses still span the zone's life"), int64(Area->Count) * Area->IntervalMs, Area->DurationMs);
+    TestEqual(TEXT("Burn stacks add"), int32(Find(A, ELDDemoEffectOp::ZoneBurn)->Count), 2);
+    TestEqual(TEXT("Area damage adds"), Find(A, ELDDemoEffectOp::ZoneDamage)->BaseP2, int64(2100));
+    TestEqual(TEXT("Mixed area damage types make a magical package"), int32(Find(A, ELDDemoEffectOp::ZoneDamage)->DamageType),
+        int32(ELDDemoDamageType::Magical));
+    TestNotNull(TEXT("The impact still lands beside its area"), Find(A, ELDDemoEffectOp::GroundImpact));
+    TestTrue(TEXT("A self blank leaves the area around its caster"),
+        Build(Self, ELDDemoEffectOp::SelfArea, {FireArea()}, A, AWindup, Error));
+    FLDDemoAbilityValues Odd = Blank(ELDDemoEffectOp::GroundImpact);
+    int64 OddWindup = 0;
+    TArray<FLDDemoEffectDefinition> OtherRhythm = FireArea();
+    OtherRhythm[0].IntervalMs = 1000;
+    OtherRhythm[0].Count = 3;
+    OtherRhythm[2].IntervalMs = 1000;
+    TestTrue(TEXT("One area composes"), LDSkillCraft::AddCopy(Ground, FireArea(), Odd, OddWindup, Error));
+    TestFalse(TEXT("An area of another rhythm is refused"), LDSkillCraft::AddCopy(Ground, OtherRhythm, Odd, OddWindup, Error));
+
+    // Survival: shields and heals add, the shield keeps its longest life; a cleanse is present once.
+    TArray<FLDDemoEffectDefinition> LongGuard = Guard();
+    LongGuard[0].DurationMs = 5000;
+    TestTrue(TEXT("Guards compose"), Build(ELDDemoTargetMode::Unit, ELDDemoEffectOp::Damage, {Guard(), LongGuard}, A, AWindup, Error)
+        && Build(ELDDemoTargetMode::Unit, ELDDemoEffectOp::Damage, {LongGuard, Guard()}, B, BWindup, Error));
+    TestTrue(TEXT("The install order never changes the guard"), Same(A, B));
+    TestEqual(TEXT("Shields add"), Find(A, ELDDemoEffectOp::Shield)->BaseP2, int64(14000));
+    TestEqual(TEXT("The shield keeps its longest life"), Find(A, ELDDemoEffectOp::Shield)->DurationMs, int64(5000));
+    TestEqual(TEXT("Heals add their max-HP share"), Find(A, ELDDemoEffectOp::Heal)->MaxHPRatioBp, int64(600));
+    TestEqual(TEXT("One cleanse"), A.Effects.FilterByPredicate([](const FLDDemoEffectDefinition& E)
+        { return E.GetOp() == ELDDemoEffectOp::DispelSlow; }).Num(), 1);
+
+    // Displacement: a centre pull gathers on the impact; the push distances add.
+    TestTrue(TEXT("Two centre pulls compose on the ground blank"),
+        Build(Ground, ELDDemoEffectOp::GroundImpact, {Gravity(), Gravity()}, A, AWindup, Error));
+    TestTrue(TEXT("The pull gathers toward the centre"), Find(A, ELDDemoEffectOp::Pull) && Find(A, ELDDemoEffectOp::Pull)->bCenterOnly);
+    TestTrue(TEXT("The push distances add"), SameCm(Find(A, ELDDemoEffectOp::Knockback)->DistanceCm, FLDDemoRational{360, 1}));
+    TestEqual(TEXT("Both copies pay their momentum"), A.MomentumCostP2, int64(5400));
+    FLDDemoAbilityValues Unit = Blank(ELDDemoEffectOp::Damage);
+    int64 UnitWindup = 0;
+    TestFalse(TEXT("A unit hit has no centre to pull toward"),
+        LDSkillCraft::AddCopy(ELDDemoTargetMode::Unit, Gravity(), Unit, UnitWindup, Error));
+    TestEqual(TEXT("The refused pull leaves the skill alone"), Unit.Effects.Num(), Blank(ELDDemoEffectOp::Damage).Effects.Num());
+    TestEqual(TEXT("The refused pull pays nothing"), Unit.MomentumCostP2, int64(3000));
+    TArray<FLDDemoEffectDefinition> Hook = Gravity();
+    Hook[1].bCenterOnly = false;
+    TestTrue(TEXT("A pull toward the caster rides a unit hit"),
+        LDSkillCraft::AddCopy(ELDDemoTargetMode::Unit, Hook, Unit, UnitWindup, Error));
+    TestTrue(TEXT("Toward the centre wins whichever pull came first"),
+        Build(Ground, ELDDemoEffectOp::GroundImpact, {Hook, Gravity()}, A, AWindup, Error)
+        && Build(Ground, ELDDemoEffectOp::GroundImpact, {Gravity(), Hook}, B, BWindup, Error) && Same(A, B)
+        && Find(A, ELDDemoEffectOp::Pull)->bCenterOnly);
+
+    // Momentum riders add.
+    TestTrue(TEXT("Drains compose"), Build(ELDDemoTargetMode::DirectionProjectile, ELDDemoEffectOp::Damage, {Drain(), Drain()}, A, AWindup, Error));
+    TestEqual(TEXT("Momentum gains add"), Find(A, ELDDemoEffectOp::MomentumGain)->BaseP2, int64(1200));
+    TestEqual(TEXT("Momentum steals add"), Find(A, ELDDemoEffectOp::MomentumSteal)->BaseP2, int64(1600));
+
+    // Creations: a bag or trap replaces the impact and carries its hit; with both, the bag and the trap stand on the point.
+    TestTrue(TEXT("A bag and a trap compose in either order"),
+        Build(Ground, ELDDemoEffectOp::GroundImpact, {Bag(), Trap(), Bag()}, A, AWindup, Error)
+        && Build(Ground, ELDDemoEffectOp::GroundImpact, {Trap(), Bag(), Bag()}, B, BWindup, Error));
+    TestTrue(TEXT("The install order never changes the creations"), Same(A, B));
+    TestNull(TEXT("The creations replace the impact"), Find(A, ELDDemoEffectOp::GroundImpact));
+    TestNotNull(TEXT("The blank's package rides the creations"), Find(A, ELDDemoEffectOp::Damage));
+    TestEqual(TEXT("Bag lives add"), Find(A, ELDDemoEffectOp::Bag)->BaseP2, int64(40000));
+    TestEqual(TEXT("Bag durations add"), Find(A, ELDDemoEffectOp::Bag)->DurationMs, int64(10000));
+    TestEqual(TEXT("One live bag"), int32(Find(A, ELDDemoEffectOp::Bag)->Count), 1);
+    FLDDemoAbilityValues Bolt = Blank(ELDDemoEffectOp::Damage);
+    int64 BoltWindup = 0;
+    TestFalse(TEXT("A flight has no point to build on"), LDSkillCraft::AddCopy(ELDDemoTargetMode::DirectionProjectile, Bag(), Bolt, BoltWindup, Error));
+    TestFalse(TEXT("A self blank has no point to trap"), LDSkillCraft::AddCopy(Self, Trap(), Bolt, BoltWindup, Error));
+    TestFalse(TEXT("A flight leaves no area"), LDSkillCraft::AddCopy(ELDDemoTargetMode::DirectionProjectile, FireArea(), Bolt, BoltWindup, Error));
+    return true;
+}
+
+// The per-delivery table of every library payload (LDSkillCraft::Delivers), read against what the release code carries.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftLibraryFitsTest, "Lockdown.Rules.SkillCraft.LibraryFits",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftLibraryFitsTest::RunTest(const FString& Parameters)
+{
+    using EOp = ELDDemoEffectOp;
+    using EMode = ELDDemoTargetMode;
+    // Ground, projectile, unit, self.
+    struct FRow { EOp Op; bool bGround, bFlight, bUnit, bSelf; };
+    const FRow Rows[] = {
+        {EOp::Pull, true, true, true, true}, {EOp::MomentumGain, true, true, true, true}, {EOp::MomentumSteal, true, true, true, true},
+        {EOp::DashBack, true, true, true, true}, {EOp::Shield, true, true, true, true}, {EOp::Heal, true, true, true, true},
+        {EOp::DispelSlow, true, true, true, true},
+        {EOp::Zone, true, false, false, true}, {EOp::ZoneDamage, true, false, false, true}, {EOp::ZoneSlow, true, false, false, true},
+        {EOp::ZoneBurn, true, false, false, true}, {EOp::ZoneWet, true, false, false, true},
+        {EOp::Bag, true, false, false, false}, {EOp::ContactTrap, true, false, false, false},
+        {EOp::DispelRoot, false, false, false, false}, {EOp::GroundState, false, false, false, false}, {EOp::Root, false, false, false, false},
+        {EOp::Silence, false, false, false, false}, {EOp::Disarm, false, false, false, false}, {EOp::Taunt, false, false, false, false}};
+    for (const FRow& Row : Rows)
+    {
+        const FString Name = FString::Printf(TEXT("op %d"), int32(Row.Op));
+        TestTrue(Name + TEXT(" on the ground blank"), LDSkillCraft::Delivers(EMode::GroundPoint, Row.Op) == Row.bGround);
+        TestTrue(Name + TEXT(" on the projectile blank"), LDSkillCraft::Delivers(EMode::DirectionProjectile, Row.Op) == Row.bFlight);
+        TestTrue(Name + TEXT(" on the unit blank"), LDSkillCraft::Delivers(EMode::Unit, Row.Op) == Row.bUnit);
+        TestTrue(Name + TEXT(" on the self blank"), LDSkillCraft::Delivers(EMode::Self, Row.Op) == Row.bSelf);
+        TestFalse(Name + TEXT(" on a form that is no delivery"), LDSkillCraft::Delivers(EMode::DirectionCone, Row.Op));
+    }
+    FLDDemoEffectDefinition Centre = LDSkillCraftTestDetail::Row(EOp::Pull);
+    Centre.bCenterOnly = true;
+    TestTrue(TEXT("A centre pull lands with a ground impact"), LDSkillCraft::DeliversEffect(EMode::GroundPoint, Centre));
+    TestTrue(TEXT("A centre pull lands with a self area"), LDSkillCraft::DeliversEffect(EMode::Self, Centre));
+    TestFalse(TEXT("A flight has no centre"), LDSkillCraft::DeliversEffect(EMode::DirectionProjectile, Centre));
+    TestFalse(TEXT("A unit hit has no centre"), LDSkillCraft::DeliversEffect(EMode::Unit, Centre));
+    return true;
+}
+
+// The approved library cards: each fits exactly the deliveries its payloads can reach, and each binds a cost.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftLibraryCatalogTest, "Lockdown.Rules.SkillCraft.LibraryCatalog",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
+{
+    using EMode = ELDDemoTargetMode;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    // Ground, projectile, unit, self.
+    struct FRow { const TCHAR* Id; bool bGround, bFlight, bUnit, bSelf; };
+    const FRow Rows[] = {
+        {TEXT("build_gravity"), true, false, false, true}, {TEXT("build_wall"), true, false, false, false},
+        {TEXT("build_ground_fire"), true, false, false, true}, {TEXT("build_puddle"), true, false, false, true},
+        {TEXT("build_guard"), true, true, true, true}, {TEXT("build_mend"), true, true, true, true},
+        {TEXT("build_leech"), true, true, true, true}, {TEXT("build_mine"), true, false, false, false},
+        {TEXT("build_hook"), true, true, true, true}, {TEXT("build_drain"), true, true, true, true},
+        {TEXT("build_surge"), true, true, true, true}, {TEXT("build_blood_pact"), true, true, true, true},
+        {TEXT("build_recoil"), true, true, true, true}};
+    for (const FRow& Row : Rows)
+    {
+        const FString Id(Row.Id);
+        const FLDDemoCardDefinition* Card = nullptr;
+        FString Error;
+        if (!TestTrue(Id + TEXT(" is an approved build card"), Content->FindCardByName(FName(Row.Id), Card, Error) && Card
+            && Card->Form == ELDCardForm::Build))
+        { continue; }
+        TestTrue(Id + TEXT(" on the ground blank"), LDSkillCraft::Fits(EMode::GroundPoint, *Card) == Row.bGround);
+        TestTrue(Id + TEXT(" on the projectile blank"), LDSkillCraft::Fits(EMode::DirectionProjectile, *Card) == Row.bFlight);
+        TestTrue(Id + TEXT(" on the unit blank"), LDSkillCraft::Fits(EMode::Unit, *Card) == Row.bUnit);
+        TestTrue(Id + TEXT(" on the self blank"), LDSkillCraft::Fits(EMode::Self, *Card) == Row.bSelf);
+        TestTrue(Id + TEXT(" binds a cost"), Card->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+            { return Effect.GetOp() == ELDDemoEffectOp::CraftCost || Effect.GetOp() == ELDDemoEffectOp::HpCost; }));
+    }
+    return true;
+}
+
 #endif

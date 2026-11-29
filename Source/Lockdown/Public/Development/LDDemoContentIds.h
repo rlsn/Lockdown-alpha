@@ -49,7 +49,9 @@ enum class ELDDemoCardId : uint16
     CardRunawayTrain=295, CardSkateBlade=297, CardTonnageCrush=298, CardHulkingPresence=299,
     CardIronHedgehog=300, CardReactivePlating=301, CardDesperado=302, CardFuelTheFire=303, CardRogueWorks=304,
     CardMartialScholar=305,
-    BuildBlaze=306, BuildFrost=307, BuildHeavy=308, BuildSoak=309, BuildSnare=310, BuildSpark=311
+    BuildBlaze=306, BuildFrost=307, BuildHeavy=308, BuildSoak=309, BuildSnare=310, BuildSpark=311,
+    BuildGravity=312, BuildWall=313, BuildGroundFire=314, BuildPuddle=315, BuildGuard=316, BuildMend=317, BuildLeech=318,
+    BuildMine=319, BuildHook=320, BuildDrain=321, BuildSurge=322, BuildBloodPact=323, BuildRecoil=324
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
@@ -62,7 +64,7 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
     Wet=30, Electrified=31, Braced=32, CampEnraged=34, CampGuarding=35, Chilled=36, Rotten=37 };
 // Effect operations of the actives, their skill branches (170..195), the build cards (196..232; issue #287 spec §7),
 // the P4 element/ground-state/N1-N3 operations (233..242), the #292 P5 card operations (243..255) and the #345 skill/card
-// operations (256..278).
+// operations (256..278), the build card cost (279) and the build card heal (280).
 // Retired operation identities must never be reused (native_ids.json retired_ranges): 5..6, 9..11, 15..17, 19, 23,
 // 25..30, 32..36, 38..39, 41..49, 51, 53, 55..68, 72..76, 83..89, 96, 100, 102, 104, 120..129, 131..137, 139..145, 147..151,
 // 154, 159, 161, 165..169, 195, 235, 252, 254, 269.
@@ -93,5 +95,5 @@ enum class ELDDemoEffectOp : uint16
     BrainSpeed=263, SpellbladeEcho=264, HeavyMallet=265, ProjectileFlightAmp=266, EagleStance=267,
     RunawayTrain=268, SkateBlade=270, TonnageCrush=271, HulkingPresence=272,
     IronHedgehog=273, ReactivePlating=274, Desperado=275, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
-    CraftCost=279
+    CraftCost=279, Heal=280
 };

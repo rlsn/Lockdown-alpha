@@ -623,6 +623,7 @@
         },
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "dispel_root"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "dispel_slow"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "base"], "properties": {"op": {"const": "heal"}, "base": {"$ref": "#/$defs/hp"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "max_hp_ratio": {"$ref": "#/$defs/probability"}}},
         {
           "type": "object", "additionalProperties": false, "required": ["op", "duration"],
           "properties": {"op": {"const": "root"}, "duration": {"$ref": "#/$defs/positive_sec"}}
@@ -762,7 +763,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "radius_ratio"], "properties": {"op": {"const": "zone_tether"}, "radius_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "distance", "duration", "cost_ratio"], "properties": {"op": {"const": "final_knockback"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}, "cost_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "range", "damage_ratio"], "properties": {"op": {"const": "empower_reach"}, "range": {"$ref": "#/$defs/cm"}, "damage_ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "distance", "duration", "min_distance"], "properties": {"op": {"const": "pull"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}, "min_distance": {"$ref": "#/$defs/cm"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "distance", "duration", "min_distance"], "properties": {"op": {"const": "pull"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}, "min_distance": {"$ref": "#/$defs/cm"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "center": {"type": "boolean"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration", "scope"], "properties": {"op": {"const": "vulnerable"}, "ratio": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}, "scope": {"enum": ["all", "skill", "basic"]}, "own": {"type": "boolean"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration"], "properties": {"op": {"const": "next_basic_amp"}, "ratio": {"$ref": "#/$defs/multiplier"}, "duration": {"$ref": "#/$defs/positive_sec"}, "on_catch": {"type": "boolean"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "momentum"], "properties": {"op": {"const": "momentum_gain"}, "momentum": {"$ref": "#/$defs/momentum"}, "center": {"type": "boolean"}}},
@@ -940,7 +941,7 @@
         "host_control": {"const": true},
         "draw_weight": {"$ref": "#/$defs/probability"},
         "choose_element": {"type": "array", "minItems": 2, "maxItems": 5, "items": {"$ref": "#/$defs/element"}},
-        "effects": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"$ref": "#/$defs/effect"}}
+        "effects": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/effect"}}
       }
     },
     "vocab": {"enum": ["basic_hit", "combo3", "skill_hit", "skill_cast", "reaction", "element", "dash", "dash_contact",

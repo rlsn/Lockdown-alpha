@@ -14,12 +14,20 @@ class FLDDemoContentSnapshot;
 // Copies of one card are separate cards, so a second copy adds its payload and its costs again.
 namespace LDSkillCraft
 {
-    // The payload operations a build card adds to every hit of its host (the rest of a build card is a workshop modifier
-    // such as reshape or cooldown_cost, handled by the existing card handlers, or its craft_cost).
+    // The payload operations a build card adds to its host's release (the rest of a build card is a workshop modifier such
+    // as reshape, cooldown_cost, hp_cost or skill_lifesteal, handled by the existing card handlers, or its craft_cost):
+    //   hit riders   damage, burn, breach, wet, electrify, chill, rot, slow, stun, knockback, pull, momentum_gain,
+    //                momentum_steal, dash_back (the last three ride the release's native damaging hits);
+    //   self effects shield, heal, dispel_slow (on the caster at release);
+    //   creations    zone (+ zone_damage, zone_slow, zone_burn, zone_wet), bag, contact_trap.
     LOCKDOWN_API bool IsPayloadOp(ELDDemoEffectOp Op);
 
-    // Whether a host of this delivery can deliver Op to the bodies it hits.
+    // Whether a host of this delivery can deliver Op to what its release reaches (the general form of Op).
     LOCKDOWN_API bool Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op);
+
+    // Whether a host of this delivery can deliver this effect (Delivers, narrowed by the effect's own terms: a pull toward
+    // the centre needs a centre, a ground impact or a self area).
+    LOCKDOWN_API bool DeliversEffect(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect);
 
     // Whether every payload operation of Card can be delivered by a host of this delivery. A card that does not fit is
     // refused before it is installed; it is never installed to do nothing.
@@ -29,13 +37,23 @@ namespace LDSkillCraft
     LOCKDOWN_API int64 MomentumCostP2(const FLDDemoCardDefinition& Card);
 
     // Folds one installed copy's level-grown effects into the host's terms:
-    //   damage      base and every ratio add into the one package of the hit;
-    //   burn/breach stacks add;
-    //   slow        the strongest ratio, durations add;
-    //   stun        durations add (the shared control diminishing still applies when it lands);
-    //   knockback   distances add, the longest travel time;
-    //   wet/electrify/chill/rot  the element is present once however many copies name it (rot keeps its longest terms);
-    //   craft_cost  momentum, cooldown and windup add.
+    //   damage, zone_damage  base and every ratio add into the one package; differing types make it magical (an adaptive
+    //                        package still picks its type from the caster's attack and power);
+    //   burn/breach          stacks add;
+    //   slow                 the strongest ratio, durations add;
+    //   stun                 durations add (the shared control diminishing still applies when it lands);
+    //   knockback            distances add, the longest travel time;
+    //   pull                 distances add, the longest travel time and stop distance; toward the centre if any copy says so;
+    //   wet/electrify/chill/rot, zone_wet, dispel_slow  present once (rot keeps its longest terms);
+    //   shield, heal         base and ratios add (a shield keeps its longest duration);
+    //   momentum_gain/steal  amounts add (a steal keeps its largest share);
+    //   dash_back            distances add, the longest travel time;
+    //   zone                 the largest radius; durations and pulse counts add at the one build-card interval;
+    //   zone_slow            the strongest ratio, the longest duration, the shortest interval; zone_burn stacks add;
+    //   bag                  lives and durations add, the largest body, blast, wall and live count;
+    //   contact_trap         durations add, the largest radii, fuse and live count;
+    //   bag/contact_trap     replace the host's ground_impact: the creation carries the release's hit payload;
+    //   craft_cost           momentum, cooldown and windup add.
     // False (with Error) when a payload operation cannot be delivered by Mode or an amount overflows.
     LOCKDOWN_API bool AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects,
         FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error);
