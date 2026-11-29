@@ -3218,8 +3218,8 @@ FString LDHUD::FDeliveryOption::Line(const FLDDemoContentDefinitions* Content) c
         if(Seen.Contains(Card)){continue;}
         Seen.Add(Card);
         int32 Copies=0;for(const FName Each:Back){Copies+=Each==Card?1:0;}
-        const FString Name=ContentName(Content,Card.ToString());
-        Names.Add(Copies>1?FString::Printf(TEXT("%s ×%d"),*Name,Copies):Name);
+        const FString CardName=ContentName(Content,Card.ToString());
+        Names.Add(Copies>1?FString::Printf(TEXT("%s ×%d"),*CardName,Copies):CardName);
     }
     return Out+TEXT(" · 退回 ")+FString::Join(Names,TEXT("、"));
 }

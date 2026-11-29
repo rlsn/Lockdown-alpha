@@ -1082,7 +1082,7 @@ const LDHUD::FDeliveryPicker* ULDWorkshop::PickerOf(int32 HostIndex) const
     if(PickerMemo!=ModelSerial||Pickers.Num()!=3)
     {
         PickerMemo=ModelSerial;Pickers.Reset();
-        for(uint8 Slot=0;Slot<3;++Slot){Pickers.Add(LDHUD::DeliveryPicker(View0,Latest.Content,Slot,Latest.Keys));}
+        for(uint8 PickSlot=0;PickSlot<3;++PickSlot){Pickers.Add(LDHUD::DeliveryPicker(View0,Latest.Content,PickSlot,Latest.Keys));}
     }
     return &Pickers[HostIndex-1];
 }

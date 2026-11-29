@@ -170,14 +170,14 @@ bool ULDChoicesPanel::PickCardOfferOn(int32 Index,uint8 SlotIndex)
     LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
 }
-bool ULDChoicesPanel::SetDelivery(uint8 Slot,FName Row)
+bool ULDChoicesPanel::SetDelivery(uint8 SlotIndex,FName Row)
 {
-    if(!Usable()||Slot>2||Row.IsNone()){return false;}
+    if(!Usable()||SlotIndex>2||Row.IsNone()){return false;}
     if(PendingRequest){Tell(TEXT("上一个请求仍在处理中。"));return false;}
     if(!Gate.bCanLearn){Tell(TEXT("没有提交：")+Gate.LearnBlocked);return false;}
-    if(LDHUD::ActiveInSlot(Latest,Slot)==Row){return false;}
+    if(LDHUD::ActiveInSlot(Latest,SlotIndex)==Row){return false;}
     FLDBuildCommand Command;
-    Command.Kind=ELDBuildCommandKind::SetDelivery;Command.Slot=Slot;
+    Command.Kind=ELDBuildCommandKind::SetDelivery;Command.Slot=SlotIndex;
     if(!FLDDefinitionWire::Encode(Row,Command.Option)){Tell(TEXT("没有提交：投送方式的标识无效。"));return false;}
     LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
