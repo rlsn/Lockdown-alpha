@@ -557,6 +557,39 @@ void ALDGameMode::BeginLifeMotion(FLDLifeRecord& Life, const FLDCombatBodyRef& R
     Life.CompletedMotionStep = bAuthorityStepOpen ? AuthorityStep.StepSerial : 0;
 }
 
+bool ALDGameMode::RebaseBodyMotion(const FLDCombatBodyRef& Body, int64 AtMs, ELDCommitPhase Phase, FString& Error)
+{
+    FLDLifeRecord* Life = Lives.Find(Body.Victim.EntityId);
+    ALDCharacter* Actor = Life ? Life->Actor.Get() : nullptr;
+    UCharacterMovementComponent* Movement = Actor ? Actor->GetCharacterMovement() : nullptr;
+    if (!Life || Life->MotionBody != Body || !Movement)
+    {
+        Error = TEXT("A moved body has no live motion stream to continue.");
+        return false;
+    }
+    Movement->FindFloor(Actor->GetActorLocation(), Movement->CurrentFloor, false);
+    Movement->SetBaseFromFloor(Movement->CurrentFloor);
+    // The next native batch starts where the body now stands, with the support the capture will read there.
+    Life->MotionLastFoot = Movement->GetActorFeetLocation();
+    Life->MotionGrounded = Movement->IsMovingOnGround() && Movement->CurrentFloor.IsWalkableFloor();
+    Life->MotionFloor = Life->MotionGrounded ? Movement->CurrentFloor.HitResult.GetComponent() : nullptr;
+    // A teleport is a discontinuity: presence changes at this boundary, never along the gap.
+    const FGuid Contender = Body.Victim.EntityId;
+    if (Body.Victim.Kind == ELDVictimKind::Contender && CaptureTracks.Contains(Contender) && CaptureReducer.IsActive()
+        && CaptureReducer.IsCommittedAliveBody(Life->Body))
+    {
+        FLDCaptureEventTime At;
+        At.Seconds = AuthorityStep.EndServerSeconds;
+        At.BucketMs = AtMs;
+        if (!RejudgeCapturePresence(Contender, Life->Body, Life->MotionLastFoot, {Life->MotionGrounded, Life->MotionFloor}, At,
+            Phase, Error))
+        { return false; }
+    }
+    Actor->ForceNetUpdate();
+    Error.Reset();
+    return true;
+}
+
 bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife, const FLDGameplayWritePermit& Permit,
     FLDPlacedBody& Out, FString& Error, const FLDPlacementTarget& Target)
 {

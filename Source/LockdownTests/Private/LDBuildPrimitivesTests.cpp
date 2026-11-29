@@ -3338,6 +3338,147 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
         && FLDBuildPrimitivesAccess::Bodies(*Driver)[Body].Action->Entry == ELDCombatEntry::Basic);
 }
 
+// 乾坤大挪移 teleports both bodies outside their native motion: without a rebase the next native batch (which starts at the
+// new foot) is refused and faults the authority; RebaseBodyMotion continues the life's motion stream from there.
+bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test)
+{
+    using namespace LDBuildPrimitivesTests;
+    LDMatchProviders::FScopedTestTable Providers({});
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(Test, Catalog)) { return false; }
+    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
+    uint32 Instance = 640;
+    FString Short, PackageName;
+    do
+    {
+        Short = FString::Printf(TEXT("UEDPIE_%u_%s"), Instance++, *FPackageName::GetShortName(LDDemoEntry::WorldMap));
+        PackageName = FPackageName::GetLongPackagePath(LDDemoEntry::WorldMap) / Short;
+    }
+    while (FindPackage(nullptr, *PackageName));
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, FName(*Short), CreatePackage(*PackageName), true,
+        ERHIFeatureLevel::Num, &Values);
+    if (!Test.TestNotNull(TEXT("Swap-rebase world"), World)) { return false; }
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
+
+    auto* FloorActor = World->SpawnActor<AActor>();
+    auto* FloorBox = NewObject<UBoxComponent>(FloorActor);
+    FloorActor->SetRootComponent(FloorBox);
+    FloorActor->AddInstanceComponent(FloorBox);
+    FloorBox->SetWorldLocation(FVector(0., 0., -20.));
+    FloorBox->SetBoxExtent(FVector(2000., 2000., 20.));
+    FloorBox->SetMobility(EComponentMobility::Static);
+    FloorBox->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+    FloorBox->SetCollisionObjectType(ECC_WorldStatic);
+    FloorBox->SetCollisionResponseToAllChannels(ECR_Block);
+    FloorBox->SetCanEverAffectNavigation(false);
+    FloorBox->RegisterComponentWithWorld(World);
+    World->InitializeActorsForPlay(FURL(), false);
+
+    auto* Mode = World->SpawnActor<ALDGameMode>();
+    auto* Public = World->SpawnActor<ALDGameState>();
+    auto* Driver = World->SpawnActor<ALDCombatDirector>();
+    auto* Body = World->SpawnActor<ALDCharacter>();
+    if (!Mode || !Public || !Driver || !Body) { return false; }
+    FLDBuildPrimitivesAccess::Bind(*Mode, *Driver, Catalog);
+    Mode->GameState = Public;
+    World->CopyGameState(Mode, Public);
+    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
+    Mode->MatchPhase = ELDMatchPhase::Development;
+    Mode->MatchContext.Generation = 1;
+    Mode->MatchContext.LedgerMatch = FGuid::NewGuid();
+
+    const float HalfH = Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    Body->SetActorLocation(FVector(0., 0., HalfH + 2.));
+    auto* Move = Body->GetCharacterMovement();
+    Move->SetComponentTickEnabled(false);
+    Move->SetMovementMode(MOVE_Walking);
+    Move->FindFloor(Body->GetActorLocation(), Move->CurrentFloor, false);
+    Move->SetBaseFromFloor(Move->CurrentFloor);
+    const FLDCombatBodyRef Ref{{ELDVictimKind::CampMember, FGuid::NewGuid(), 1}, FGuid::NewGuid()};
+    auto& Life = Mode->Lives.FindOrAdd(Ref.Victim.EntityId);
+    Life.Kind = ELDVictimKind::CampMember;
+    Life.Phase = ELDLifePhase::Alive;
+    Life.Life = 1;
+    Life.Revision = 1;
+    Life.Body = Ref;
+    Life.Actor = Body;
+    Mode->BeginLifeMotion(Life, Ref, *Body);
+    FLDBodyCombatState& State = FLDBuildPrimitivesAccess::Bodies(*Driver).Add(Body);
+    State.Identity = Ref.BodyIdentity;
+    State.Victim = Ref.Victim;
+    Mode->AuthorityNowMs = 0;
+    Mode->AuthorityNowSeconds = 0.;
+    Mode->LastWorldClockSample = World->GetTimeSeconds();
+    Mode->AuthorityStep = {Mode->MatchContext, 1, 0., 0.};
+
+    // One authority step whose Motion phase sends a still batch from where the body stands (Out). With bRebase a refused
+    // batch is followed by the rebase and a second batch (Rebased) in the same phase, so the step still covers the body.
+    auto* Registry = World->GetSubsystem<ULDMapRegistry>();
+    int64 EndMs = 0;
+    FString StepErr, RebaseErr;
+    const auto StillBatch = [&]()
+    {
+        auto& Held = Mode->Lives[Ref.Victim.EntityId];
+        auto Batch = MakeShared<FLDNativeMotionBatch>();
+        Batch->Step = Mode->AuthorityStep;
+        Batch->Body = Ref;
+        Batch->StreamId = Held.MotionStreamId;
+        Batch->World = Registry->Revision();
+        Batch->PreviousSequence = Batch->ThroughSequence = Held.MotionThroughSequence;
+        Batch->StartFootCm = Batch->EndFootCm = Move->GetActorFeetLocation();
+        const bool bGrounded = Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor();
+        Batch->InitialSupport = Batch->FinalSupport = {bGrounded, bGrounded ? Move->CurrentFloor.HitResult.GetComponent() : nullptr};
+        return Batch;
+    };
+    const auto Step = [&](bool bRebase, ELDCommitReject& Out, ELDCommitReject& Rebased)
+    {
+        EndMs += 30;
+        World->Tick(LEVELTICK_TimeOnly, .035f);
+        const ELDCommitReject Begun = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, EndMs);
+        if (Begun != ELDCommitReject::None)
+        {
+            StepErr = FString::Printf(TEXT("BeginAuthorityStep reject=%d"), int32(Begun));
+            return false;
+        }
+        return Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [&](const FLDGameplayWritePermit& Permit)
+            {
+                Mode->Lives[Ref.Victim.EntityId].NativeMotion.Reset();
+                Out = Mode->CompleteNativeMotion(Mode->AuthorityStep, Ref, Permit, StillBatch());
+                if (bRebase && Out != ELDCommitReject::None)
+                {
+                    if (!Mode->RebaseBodyMotion(Ref, Mode->GetAuthorityNowMs(), ELDCommitPhase::Effects, RebaseErr)) { return false; }
+                    Rebased = Mode->CompleteNativeMotion(Mode->AuthorityStep, Ref, Permit, StillBatch());
+                }
+                return true;
+            }, StepErr)
+            && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Actions, [](const FLDGameplayWritePermit&) { return true; }, StepErr)
+            && Mode->FinishAuthorityStep(*Driver, StepErr);
+    };
+    ELDCommitReject Out = ELDCommitReject::GeometryUnavailable, Rebased = ELDCommitReject::GeometryUnavailable;
+    bool bGood = Test.TestTrue(TEXT("A standing body commits its still batch: ") + StepErr,
+        Step(false, Out, Rebased) && Out == ELDCommitReject::None);
+    Body->SetActorLocation(Body->GetActorLocation() + FVector(300., 0., 0.), false, nullptr, ETeleportType::TeleportPhysics);
+    bGood &= Test.TestTrue(TEXT("The swap's teleport, rebased, keeps the step whole: ") + StepErr + RebaseErr, Step(true, Out, Rebased));
+    bGood &= Test.TestEqual(TEXT("Without the rebase the batch from the new foot is refused"), int32(Out),
+        int32(ELDCommitReject::GeometryUnavailable));
+    bGood &= Test.TestEqual(TEXT("After the rebase it commits"), int32(Rebased), int32(ELDCommitReject::None));
+    bGood &= Test.TestTrue(TEXT("The stream continues at the new foot"),
+        Mode->Lives[Ref.Victim.EntityId].MotionLastFoot.Equals(Move->GetActorFeetLocation(), .001)
+        && Mode->Lives[Ref.Victim.EntityId].MotionGrounded);
+    Out = ELDCommitReject::GeometryUnavailable;
+    bGood &= Test.TestTrue(TEXT("The next step commits as usual: ") + StepErr, Step(false, Out, Rebased) && Out == ELDCommitReject::None);
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSwapMotionRebaseTest, "Lockdown.Rules.Combat.Swap.MotionRebase",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSwapMotionRebaseTest::RunTest(const FString& Parameters)
+{
+    return LDTestRunSwapMotionRebase(*this);
+}
+
 // ---- Issue #345: 16 cross-axis synergy unlock cards (U01..U16) + Batch 2/3 frameworks & reworked/new skills ----
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU02Test, "Lockdown.Rules.Combat.Cards.U02",

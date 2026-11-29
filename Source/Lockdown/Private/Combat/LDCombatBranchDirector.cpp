@@ -9,6 +9,7 @@
 #include "Combat/LDTacticalRules.h"
 #include "Core/LDLog.h"
 #include "Development/LDDemoContentCatalog.h"
+#include "Framework/LDGameMode.h"
 #include "Framework/LDLifeAuthority.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 
@@ -167,6 +168,13 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
             const FVector TargetTo=SourceFoot+(TargetActor->GetActorLocation()-TargetFoot);
             SourceActor->SetActorLocation(SourceTo,false,nullptr,ETeleportType::TeleportPhysics);
             TargetActor->SetActorLocation(TargetTo,false,nullptr,ETeleportType::TeleportPhysics);
+            // A teleport outside native motion: both lives' motion streams continue from their new feet.
+            if (ALDGameMode* Mode=Core())
+            {
+                if (!Mode->RebaseBodyMotion({Source.Victim,Source.Identity},NowMs,ELDCommitPhase::Effects,Error)
+                    || !Mode->RebaseBodyMotion(TargetRef,NowMs,ELDCommitPhase::Effects,Error))
+                { return false; }
+            }
             ++Source.StateRevision;
             ++Target.StateRevision;
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SWAP t=%lld src=%s target=%s"),NowMs,*LDLog::Id(Source.Victim.EntityId),

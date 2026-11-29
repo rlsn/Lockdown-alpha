@@ -529,6 +529,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Combat.Cards.A05",
         "Lockdown.Rules.Combat.Cards.A07",
         "Lockdown.Rules.Combat.Cards.A08",
+        "Lockdown.Rules.Combat.Swap.MotionRebase",
         "Lockdown.Rules.Combat.Cards.A13",
         "Lockdown.Rules.Combat.Cards.K07",
         "Lockdown.Rules.Combat.Cards.K10",

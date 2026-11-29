@@ -337,6 +337,11 @@ public:
     bool DevSetPeaceful(const FGuid& Contender, bool bEnabled, const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevSkipPreparation(const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevTeleport(const FGuid& Contender, const FVector& CameraPosition, const FLDGameplayWritePermit& Permit, FString& Error);
+#endif
+    // A body moved outside its native motion (a teleport such as a swap): its life's motion stream continues from the new
+    // foot and support, and a contender's capture presence is judged again there. A failure is an authority fault.
+    bool RebaseBodyMotion(const FLDCombatBodyRef& Body, int64 AtMs, ELDCommitPhase Phase, FString& Error);
+#if WITH_DEV_AUTOMATION_TESTS
     // DEV test session: queues the final rest/return under the next world permit; arena entry and unlock stay real.
     // bOutsideDevelopment when the match is in another phase; false with Detail when nothing changed.
     bool DevOpenCaptureNow(const FLDGameplayWritePermit& Permit, bool& bOutsideDevelopment, FString& Detail);
@@ -358,6 +363,7 @@ private:
     friend class FLDReconnectProtectionTest;
     friend class FLDControlFeelElevationAimAndClipTest;
     friend bool LDTestRunDashOrderRetention(class FAutomationTestBase&);
+    friend bool LDTestRunSwapMotionRebase(class FAutomationTestBase&);
     friend class FLDDemoCoreProbe;
     friend class FLDRewardSettlementTest;
     friend class FLDCaptureInsideStepTest;
