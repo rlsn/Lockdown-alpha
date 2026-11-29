@@ -22,7 +22,7 @@
 | 战斗与界面声音、音量分轨与设置 API、事件同步表、动作与打击感 | [音频、动画与打击感手册](systems/AUDIO_AND_FEEL.md) |
 | 地形、碰撞、世界查询、营地、SourceData、资产 | [世界与数据管线](systems/WORLD_AND_DATA_PIPELINE.md) |
 | 每个检查与场景覆盖什么、规则测试集合、里程碑清单、共用机器 | [验证手册](systems/VERIFICATION.md) |
-| 打包、产品版本、PR 检查、每日试玩包、自托管 runner | [CI 与发布](systems/CI_AND_RELEASE.md) |
+| 打包、产品版本、PR 检查、试玩打包、自托管 runner | [CI 与发布](systems/CI_AND_RELEASE.md) |
 | 构筑评估（DEV 实验编排、原生重放、合法成长与反事实报告） | [构筑评估 Harness](systems/BUILD_EVALUATION.md) |
 
 每个玩法域只有这里的一份手册，开头的表给出文件、入口函数、不变量与检查入口；跨域语义在[共享契约](demo/SHARED_CONTRACTS.md)，数值在[内容与数值](demo/CONTENT_AND_BALANCE.md)。
@@ -109,7 +109,7 @@ Python/工具环境、构建输出（如适用）及日志摘要一致；计划�
 改资产不使它失效；规则测试记录仍覆盖整个 `SourceData` 与 `Content`。
 本地静态输入指纹不证明外部引擎/SDK 安装未被修改，切换或维护外部工具后用 `-Force`，不能把本机缓存当作 CI 门禁。
 
-- 规则测试的门禁是 PR 的 CI（[CI 与发布](systems/CI_AND_RELEASE.md#pr-检查与每日试玩包)），本地不重复跑整套。
+- 规则测试的门禁是 PR 的 CI（[CI 与发布](systems/CI_AND_RELEASE.md#pr-检查与试玩打包)），本地不重复跑整套。
   只有新增或改了规则测试、或在排查失败用例时，才加 `-Filter`，且只写这些测试的全名（可给多个），
   不按 `Lockdown.Rules.Combat` 这类领域前缀成组跑；它是部分运行，不算门禁。只改产品代码、没改测试时不跑规则测试，交 CI。
   新增的原生测试同步登记到 `CheckRuleReport.py`，并在 PR 里写明测试名。
@@ -296,7 +296,7 @@ AI 满员场景实测：对局中房主日志约 150 KiB/分钟（每秒心跳�
 
 | 运行方式 | 日志 |
 | --- | --- |
-| 每日试玩包 / `OpenPackaged.ps1` | `<解压目录>\Archive\Windows\Lockdown\Saved\Logs\Lockdown.log` 是本次运行，更早的运行改名为 `Lockdown-backup-<时间>.log` |
+| 试玩打包 / `OpenPackaged.ps1` | `<解压目录>\Archive\Windows\Lockdown\Saved\Logs\Lockdown.log` 是本次运行，更早的运行改名为 `Lockdown-backup-<时间>.log` |
 | `OpenStandalone.ps1` / 编辑器 | 工作区 `Saved\Logs\Lockdown.log` |
 | `RunDemo*Check.ps1` | 输出目录里的 `Host.log`、`Client1.log`… |
 
