@@ -413,6 +413,7 @@ bool ReadOwnCombat(const FLDCombatOwnerView& Combat, int64 NowMs, FLDOpponentSel
             && LDCombatSourceRules::ChargesReady(Entry.ReadyAtMs, NowMs, Entry.Charges, Entry.CooldownMs) > 0
             && !(Entry.SourceKind == ELDCombatSourceKind::Learned && SilencedUntilMs > NowMs);
         Source.RangeCm = Entry.RangeCm;
+        Source.MomentumCostP2 = Entry.MomentumCostP2;
         Out.Sources.Add(MoveTemp(Source));
     }
     Error.Reset();

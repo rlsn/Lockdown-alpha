@@ -947,18 +947,18 @@ void LDEvaluationPolicy::Lead(const FLDOpponentDecisionFrame& Frame, const FLDDe
     const FLDOpponentSource* Source = Frame.Self.Sources.FindByPredicate([&Body](const FLDOpponentSource& Each) { return Each.Slot == Body.Source; });
     const FLDOpponentActive* Learned = Source ? Frame.Self.Actives.FindByPredicate([Source](const FLDOpponentActive& Active)
         { return Active.Slot == uint8(Source->Slot) && Active.DefinitionId == Source->DefinitionId; }) : nullptr;
-    const FLDDemoAbilityDefinition* Ability = nullptr;
+    // The skill as the own build makes it (a crafted skill's build cards lengthen its windup).
+    FLDOpponentActiveTerms Terms;
     FString Error;
-    if (!Learned || !Catalog.FindAbility(Learned->DefinitionId, Ability, Error) || !Ability) { return; }
-    const FLDDemoAbilityBranch* Branch = Ability->FindBranch(Learned->Branch);
-    const FLDDemoTargetDefinition& Target = Branch ? Branch->Target : Ability->Target;
+    if (!Learned || !LDOpponentPolicy::EffectiveActive(Frame.Self, *Learned, Catalog, Terms, Error)) { return; }
+    const FLDDemoTargetDefinition& Target = Terms.Target;
     const auto Ratio = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
     // The time from the decision to the landing: the windup, a ground effect's delay, then a projectile's flight.
-    int64 FixedMs = Branch ? Branch->WindupMs : Ability->WindupMs;
+    int64 FixedMs = Terms.WindupMs;
     if (bPoint)
     {
         int64 Delay = 0;
-        for (const FLDDemoEffectDefinition& Effect : (Branch ? Branch->Values : Ability->Values).Effects)
+        for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
         {
             const ELDDemoEffectOp Op = Effect.GetOp();
             if (Op == ELDDemoEffectOp::GroundImpact || Op == ELDDemoEffectOp::Zone || Op == ELDDemoEffectOp::ZoneDamage
