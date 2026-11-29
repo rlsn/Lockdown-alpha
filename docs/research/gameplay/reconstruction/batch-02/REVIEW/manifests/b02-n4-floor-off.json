@@ -1,0 +1,162 @@
+{
+ "schema": "build_evaluation.manifest",
+ "schema_version": 2,
+ "experiment": {
+  "id": "b02-n4-floor-off",
+  "hypothesis": "S3 H1 / S1 N4：冷却下限 关 下技能永动机对同预算裸构筑的击杀时间倍数（架构 C，Y16 按出手计）。"
+ },
+ "adapter": {
+  "module": "BuildEvaluationLockdown",
+  "id": "lockdown-demo"
+ },
+ "scenario": {
+  "kind": "duel_site",
+  "parameters": {
+   "site": "capture",
+   "duel_timeout_ms": 90000,
+   "supply_xp": {
+    "subject": 5340,
+    "opponent": 5340
+   },
+   "clear_camps": true,
+   "host_switches": [
+    "-LDProtoY16PerRelease"
+   ]
+  }
+ },
+ "sample_class": "diagnostic",
+ "assumptions": [
+  "双方由 DEV 奖励事务在第一野外入口获得 3000 XP，达到 L16（三个技能点都已获得）。",
+  "样板一方由 DEV 质变样板预设一次配齐技能、等级、分支、牌与属性点（技能永动机、攻速拉满、吸血永生、攒个大的、刺猬肉山、元素永动、冲刺鬼影、人头滚雪球、残血狂暴）；预设 ID 以 #289 落地的 DEV 预设为准。",
+  "对手是同级裸构筑：不装牌、属性点全部未分配、技能 1 级。",
+  "参照 arm bare_spent：样板一方换成同级裸构筑（不装牌、技能 1 级），但按计划花完全部合法属性点（力道 18、身手 18、体格/脸皮/脑力各 4，即攻速拉满与残血狂暴样板的分配），对手与其他 arm 相同；样板与它比较时双方预算相同。bare arm（双方都不加点）保留作旧基线。",
+  "评估夹具 clear_camps：初始营地站齐后全部离场且本段不再刷新，排除营地卷入（S2 T05-07）。",
+  "房主开关 -LDProtoY16PerRelease（EXPERIMENT）。"
+ ],
+ "design": {
+  "kind": "paired_arms",
+  "reference": "bare_spent",
+  "arms": [
+   {
+    "id": "bare_spent",
+    "plan": {
+     "subject": {
+      "choices": [
+       "ai_select",
+       "ai_select",
+       "ai_select",
+       "ai_select"
+      ],
+      "build": [
+       {
+        "step": "allocate_points",
+        "at": "opening_rest",
+        "points": {
+         "stat_strength": 3
+        }
+       },
+       {
+        "step": "allocate_points",
+        "at": "field",
+        "points": {
+         "stat_strength": 15,
+         "stat_agility": 18,
+         "stat_physique": 4,
+         "stat_thick_skin": 4,
+         "stat_brains": 4
+        }
+       }
+      ]
+     },
+     "opponent": {
+      "choices": [
+       "ai_select",
+       "ai_select",
+       "ai_select",
+       "ai_select"
+      ],
+      "keep_points_unspent": true,
+      "build": [
+       {
+        "step": "allocate_points",
+        "at": "opening_rest",
+        "points": {
+         "stat_strength": 1
+        }
+       },
+       {
+        "step": "respec",
+        "at": "opening_rest"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "skill_engine",
+    "plan": {
+     "subject": {
+      "choices": [
+       "ai_select",
+       "ai_select",
+       "ai_select",
+       "ai_select"
+      ],
+      "breakout_preset": "breakout_skill_engine"
+     },
+     "opponent": {
+      "choices": [
+       "ai_select",
+       "ai_select",
+       "ai_select",
+       "ai_select"
+      ],
+      "keep_points_unspent": true,
+      "build": [
+       {
+        "step": "allocate_points",
+        "at": "opening_rest",
+        "points": {
+         "stat_strength": 1
+        }
+       },
+       {
+        "step": "respec",
+        "at": "opening_rest"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ "blocks": {
+  "root_seed": "20261290",
+  "splits": {
+   "search": 0,
+   "confirm": 2
+  },
+  "sides": 2
+ },
+ "metrics": {
+  "primary": "engage_to_kill_ms",
+  "secondary": [
+   "duel_score",
+   "damage_dealt_hp",
+   "damage_taken_hp",
+   "subject_casts",
+   "opponent_casts",
+   "subject_hp_end_bp"
+  ],
+  "material_difference": null
+ },
+ "budget": {
+  "class": "standard",
+  "case_wall_timeout_s": 180,
+  "max_case_events": 200000,
+  "max_run_disk_bytes": 2147483648,
+  "max_root_disk_bytes": 6442450944,
+  "max_cases": 8,
+  "run_wall_timeout_s": 5400
+ }
+}
