@@ -254,6 +254,8 @@ private:
     bool IsHumanOwner() const;
     const FLDDemoContentSnapshot* DemoContent();
     bool QueryBodyGround(FLDLegalGround& Out, FCollisionShape& Capsule, ELDWorldQueryFailure& Failure, FString& Error) const;
+    bool PlanFromBody(const FVector& Goal, FName Surface, LDPathSteering::EGoal GoalKind, FLDCompletePath& Path,
+        FLDLegalGround& To, bool& bStartKnown, ELDWorldQueryFailure& Failure, FString& Error) const;
     // Route start for every planner: the body's registered ground through LDPathSteering::PlanStart.
     bool QueryPlanStart(FLDLegalGround& Out, FCollisionShape& Capsule, ELDWorldQueryFailure& Failure, FString& Error) const;
     // Route from this owner's body to Goal: a clicked ground point stays strict; a chased body's foot is planned as a
