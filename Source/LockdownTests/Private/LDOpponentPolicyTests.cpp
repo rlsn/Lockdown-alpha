@@ -1141,17 +1141,18 @@ bool RunProjections(FAutomationTestBase& Test)
         if (Seen.IsEmpty()) { Seen = Camp.AnchorId; }
         World.Anchors.Add(Anchor(*Camp.AnchorId, ELDDemoWorldAnchorKind::Camp, 300 * Index, -2000, int32(Definition->CountPerCamp)));
     }
-    const int32 Places = World.Anchors.Num() - 3;
     TArray<FLDOpponentPOI> POIs;
-    bool bGood = Test.TestTrue(TEXT("Approved anchors and the camp roster form the public places: ") + Error,
-        LDOpponentFrame::ReadPublicPOIs(World, C, POIs, Error) && POIs.Num() == Places);
+    const bool bReadPOIs = LDOpponentFrame::ReadPublicPOIs(World, C, POIs, Error);
+    bool bGood = Test.TestTrue(TEXT("Approved anchors and the camp roster form the public places: ") + Error, bReadPOIs);
+    bGood &= Test.TestEqual(TEXT("The public projection has the camps, flagpole, spawn and three drops"),
+        POIs.Num(), C.Get().Camps.Num() + 5);
     bGood &= Test.TestFalse(TEXT("Rest-only anchors never become field destinations"), POIs.ContainsByPredicate(
         [](const FLDOpponentPOI& P) { return P.Id == TEXT("rest_spawn_0") || P.Id == TEXT("rest_service_1"); }));
     const auto* DropPOI = POIs.FindByPredicate([](const FLDOpponentPOI& P) { return P.Id == TEXT("airdrop_s"); });
     bGood &= Test.TestTrue(TEXT("D26: each airdrop point is a public place"),
         DropPOI && DropPOI->Kind == ELDOpponentPOIKind::Airdrop && DropPOI->FootCm.Equals(FVector(0, -3300, 0)));
-    const auto* DormPOI = POIs.FindByPredicate([](const FLDOpponentPOI& P) { return P.Id == TEXT("dorm_se"); });
-    bGood &= Test.TestNull(TEXT("Retired dorms are omitted from the public recovery targets"), DormPOI);
+    bGood &= Test.TestFalse(TEXT("Both retired dorms are omitted from the public recovery targets"), POIs.ContainsByPredicate(
+        [](const FLDOpponentPOI& P) { return P.Id == TEXT("dorm_nw") || P.Id == TEXT("dorm_se"); }));
     const auto* High = POIs.FindByPredicate([&HighId](const FLDOpponentPOI& P) { return P.Id == FName(*HighId); });
     const auto* Low = POIs.FindByPredicate([&LowId](const FLDOpponentPOI& P) { return P.Id == FName(*LowId); });
     const auto* Elite = POIs.FindByPredicate([&EliteId](const FLDOpponentPOI& P) { return P.Id == FName(*EliteId); });
