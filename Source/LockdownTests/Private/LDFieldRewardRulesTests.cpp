@@ -25,8 +25,8 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Level = 5;
     LDProgression::NormalizeBuild(Build);
-    // The Boss/airdrop build draw, the high-tier camp marker and the elite marker each queue one card offer, for every seed.
-    for (const ELDFieldRewardKind Kind : {ELDFieldRewardKind::BuildDraw, ELDFieldRewardKind::HighMarker, ELDFieldRewardKind::CardOffer})
+    // The Boss/airdrop build draw and the elite marker each queue one card offer, for every seed.
+    for (const ELDFieldRewardKind Kind : {ELDFieldRewardKind::BuildDraw, ELDFieldRewardKind::CardOffer})
     {
         bool bCards = true;
         for (uint64 Seed = 1; Seed <= 16; ++Seed)
@@ -38,6 +38,10 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
         }
         bGood &= Test.TestTrue(FString::Printf(TEXT("Field reward kind %u is always one field card offer"), uint32(Kind)), bCards);
     }
+    LDProgression::FFieldGrant High;
+    LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::HighMarker, 7, High);
+    bGood &= Test.TestTrue(TEXT("The high-tier camp marker gives a build-card offer"),
+        High.Result == ELDFieldRewardResult::CardOffer && High.OfferSource == ELDCardOfferSource::BuildCard);
     LDProgression::FFieldGrant Boss;
     LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::BossKill, 7, Boss);
     bGood &= Test.TestTrue(TEXT("The Boss kill gives its legendary card offer"),
@@ -170,7 +174,8 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
 }
 }
 
-// §4.2: every map build reward (Boss/airdrop draw, high-tier and elite camp markers, the Boss kill) is one card offer.
+// §4.2: the Boss/airdrop draw and the elite camp marker give a card offer, the high-tier marker a build-card offer, the Boss kill
+// its legendary offer.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoFieldRewardDrawTest, "Lockdown.Rules.DemoFieldReward.Draw",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

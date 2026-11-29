@@ -1846,10 +1846,14 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
     }
     switch (Kind)
     {
-    // The Boss/airdrop build draw and the high-tier camp marker each queue one card offer.
+    // The Boss/airdrop build draw queues one card offer.
     case ELDFieldRewardKind::BuildDraw:
+        Out.Result = ELDFieldRewardResult::CardOffer;
+        return ELDGrowthReason::None;
+    // The high-tier camp marker (once a whole new skill) queues one build-card offer.
     case ELDFieldRewardKind::HighMarker:
         Out.Result = ELDFieldRewardResult::CardOffer;
+        Out.OfferSource = ELDCardOfferSource::BuildCard;
         return ELDGrowthReason::None;
     case ELDFieldRewardKind::BossKill:
         Out.Result = ELDFieldRewardResult::CardOffer;

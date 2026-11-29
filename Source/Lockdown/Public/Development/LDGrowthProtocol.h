@@ -88,8 +88,8 @@ struct LOCKDOWN_API FLDFinalModSelection
 UENUM()
 enum class ELDFieldRewardResult : uint8 { None = 0, CardOffer = 7 };
 
-// The build part a map event pays (server-internal). BuildDraw: the Boss/airdrop build reward; HighMarker: the high-tier camp
-// marker's; CardOffer: the elite camp marker's: one card offer each.
+// The build part a map event pays (server-internal). BuildDraw: the Boss/airdrop build reward and CardOffer: the elite camp
+// marker's, one card offer each; HighMarker: the high-tier camp marker's, one build-card offer.
 // MiniFlagOffer..BonusOffer (P6): a card offer of that source's size. BuildCardOffer: the audit affix's build-card offer.
 enum class ELDFieldRewardKind : uint8
 {
