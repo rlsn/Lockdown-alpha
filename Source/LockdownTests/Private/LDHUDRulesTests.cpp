@@ -1642,7 +1642,7 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
             FString(TEXT("没有生效："))+LDHUD::GrowthReasonText(ELDGrowthReason::ShopSoldOut));
         const ELDGrowthReason RestReasons[]={ELDGrowthReason::ReplacementNotAllowed,ELDGrowthReason::BuildLocked,
             ELDGrowthReason::OfferOutstanding,ELDGrowthReason::NothingToRespec,ELDGrowthReason::SlotEmpty,ELDGrowthReason::NotRestWindow,
-            ELDGrowthReason::ShopSoldOut,ELDGrowthReason::ShopStale,ELDGrowthReason::SkillPointLimit,ELDGrowthReason::NoShop};
+            ELDGrowthReason::ShopSoldOut,ELDGrowthReason::ShopStale,ELDGrowthReason::BuildCardLimit,ELDGrowthReason::NoShop};
         TSet<FString> Seen;
         for(const ELDGrowthReason Reason:RestReasons)
         {

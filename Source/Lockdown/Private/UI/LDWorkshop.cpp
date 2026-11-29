@@ -1429,7 +1429,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             if(Item.Kind==ELDShopItemKind::Card){CardInfo(Item.Id);}
             else if(Item.Kind==ELDShopItemKind::Skill){ActiveInfo(Item.Id,ELDSkillBranch::None,TEXT("主动技能 · 商店"));}
             else if(Item.Slot==FLDBuildCommand::ShopMedalSlot){Out.Name=Item.Name;Out.Meta=Item.Note;Out.Body=TEXT("五种元素勋章随机一枚，放进卡库。");}
-            else{Out.Name=TEXT("技能点");Out.Meta=Item.Note;Out.Body=TEXT("给已学的技能升一级。");}
+            else{Out.Name=TEXT("构筑牌三选一");Out.Meta=Item.Note;Out.Body=TEXT("一组构筑牌三选一；没有能装的白板技能时改为普通牌。");}
             Out.Meta+=FString::Printf(TEXT(" · %s"),*Diamonds(Item.Price));
         }
         break;
@@ -1794,8 +1794,8 @@ void ULDWorkshop::PaintShop(FPainter& P,const TArray<uint64>& Lit) const
         if(Item.Slot==FLDBuildCommand::ShopSkillPointSlot)
         {
             PaintTile(P,Tile,FString(),FString(),bHot?ETile::Hot:ETile::Plain);
-            P.Text(TEXT("技能"),Tile.GetCenter()-FVector2D(0.,9.f*S),Face(EFace::Heavy,18.f,S),LDBroadcast::White,FVector2D(.5,.5));
-            P.Text(TEXT("点"),Tile.GetCenter()+FVector2D(0.,10.f*S),Face(EFace::Heavy,18.f,S),LDBroadcast::White,FVector2D(.5,.5));
+            P.Text(TEXT("构筑"),Tile.GetCenter()-FVector2D(0.,9.f*S),Face(EFace::Heavy,18.f,S),LDBroadcast::White,FVector2D(.5,.5));
+            P.Text(TEXT("牌"),Tile.GetCenter()+FVector2D(0.,10.f*S),Face(EFace::Heavy,18.f,S),LDBroadcast::White,FVector2D(.5,.5));
         }
         else if(Item.Slot==FLDBuildCommand::ShopMedalSlot)
         {

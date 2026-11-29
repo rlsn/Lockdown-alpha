@@ -91,18 +91,18 @@ bool FLDGrowthShopStockTest::RunTest(const FString& Parameters)
     Stocked(*this, Content, Of, Again);
     bGood &= TestTrue(TEXT("The same seed draws the same shelf"), Algo::Compare(Again.Shop.Slots, Slots,
         [](const FLDShopSlot& A, const FLDShopSlot& B) { return A.Kind == B.Kind && A.Definition == B.Definition; }));
-    bGood &= TestEqual(TEXT("Prices: card, skill, skill point"), FString::Printf(TEXT("%d/%d/%d"),
+    bGood &= TestEqual(TEXT("Prices: card, skill, build-card offer"), FString::Printf(TEXT("%d/%d/%d"),
         LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Card, Progression.Shop),
         LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Skill, Progression.Shop),
-        LDProgression::ShopSkillPointPrice(Content.Parameters, Progression.Shop)), FString::Printf(TEXT("%d/%d/%d"), 2, 2, 3));
+        LDProgression::ShopBuildCardPrice(Content.Parameters, Progression.Shop)), FString::Printf(TEXT("%d/%d/%d"), 2, 2, 3));
     {
         // Spec §11.1 sale day: every price halves, rounded up; the free first refresh stays free.
         FLDShopState Sale = Progression.Shop;
         Sale.bSale = true;
-        bGood &= TestEqual(TEXT("Sale-day prices: card, skill, skill point, first refresh"), FString::Printf(TEXT("%d/%d/%d/%d"),
+        bGood &= TestEqual(TEXT("Sale-day prices: card, skill, build-card offer, first refresh"), FString::Printf(TEXT("%d/%d/%d/%d"),
             LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Card, Sale),
             LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Skill, Sale),
-            LDProgression::ShopSkillPointPrice(Content.Parameters, Sale), LDProgression::ShopRefreshPrice(Content.Parameters, Sale)),
+            LDProgression::ShopBuildCardPrice(Content.Parameters, Sale), LDProgression::ShopRefreshPrice(Content.Parameters, Sale)),
             FString::Printf(TEXT("%d/%d/%d/%d"), 1, 1, 2, 0));
     }
     // The vocabulary weighting favours cards sharing the build's keys in the weighted slots (statistically over many seeds).
@@ -183,28 +183,20 @@ bool FLDGrowthShopBuyTest::RunTest(const FString& Parameters)
         Out, OutProgression, Outcome), ELDGrowthReason::None);
     bGood &= TestTrue(TEXT("It is kept as a blueprint"), Outcome.Choice.Result == ELDBuildChoiceResult::StoredAsBlueprint
         && Out.HasBlueprint(FullShop.Shop.Slots[0].Definition));
-    // The skill point: at most SHOP.SkillPointMaxPerMatch per match.
+    // The build-card item: one BuildCard offer queued, at most SHOP.SkillPointMaxPerMatch per match; no skill point.
     const uint8 Point = FLDBuildCommand::ShopSkillPointSlot;
-    const int32 Before = LDProgression::SkillPoints(Content, Of);
-    bGood &= Reason(*this, TEXT("Buying a skill point"), LDProgression::ApplyShopBuy(Content, Of, Rich, Point, Rich.Shop.Revision, Rest, Out,
+    bGood &= Reason(*this, TEXT("Buying a build-card offer"), LDProgression::ApplyShopBuy(Content, Of, Rich, Point, Rich.Shop.Revision, Rest, Out,
         OutProgression, Outcome), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("The bought point is a skill point for its price"), Out.BoughtSkillPoints == 1
-        && LDProgression::SkillPoints(Content, Out) == Before + 1 && Unspent(Content, Out, OutProgression) == Points - Terms.SkillPointPrice);
+    bGood &= TestTrue(TEXT("It queues one build-card offer for its price and grants no skill point"), Out.BoughtBuildCards == 1
+        && OutProgression.CardQueue.Num() == Rich.CardQueue.Num() + 1 && OutProgression.CardQueue.Last() == ELDCardOfferSource::BuildCard
+        && OutProgression.CardOffersEarned == Rich.CardOffersEarned + 1 && LDProgression::SkillPoints(Content, Out) == 0
+        && Out.Cards.Num() == Of.Cards.Num() && Outcome.Definition.IsNone() && Outcome.PointsPaid == Terms.SkillPointPrice
+        && Unspent(Content, Out, OutProgression) == Points - Terms.SkillPointPrice && OutProgression.Shop.Revision == Rich.Shop.Revision + 1);
     FLDGrowthBuild Maxed = Of;
-    Maxed.BoughtSkillPoints = Terms.SkillPointMaxPerMatch;
-    bGood &= Reason(*this, TEXT("Past the match's skill points"), LDProgression::ApplyShopBuy(Content, Maxed, Rich, Point, Rich.Shop.Revision, Rest,
-        Out, OutProgression, Outcome), ELDGrowthReason::SkillPointLimit);
-    // A build that already earned every point its three skills can rank with buys no more, even under the match limit.
-    FLDGrowthBuild Saturated = Of;
-    Saturated.DevSkillPoints = Content.Progression.ActiveSlots * 2 - LDProgression::SkillPoints(Content, Of);
-    bGood &= TestTrue(TEXT("The saturated build has no room and a shop cap of what it bought"),
-        Saturated.DevSkillPoints >= 1 && LDProgression::SkillPointRoom(Content, Saturated) == 0
-        && LDProgression::ShopSkillPointCap(Content, Saturated) == 0);
-    bGood &= Reason(*this, TEXT("A skill point the build can no longer use"), LDProgression::ApplyShopBuy(Content, Saturated, Rich, Point,
-        Rich.Shop.Revision, Rest, Out, OutProgression, Outcome), ELDGrowthReason::SkillPointLimit);
-    --Saturated.DevSkillPoints;
-    bGood &= Reason(*this, TEXT("The last usable skill point"), LDProgression::ApplyShopBuy(Content, Saturated, Rich, Point,
-        Rich.Shop.Revision, Rest, Out, OutProgression, Outcome), ELDGrowthReason::None);
+    Maxed.BoughtBuildCards = Terms.SkillPointMaxPerMatch;
+    bGood &= Reason(*this, TEXT("Past the match's build-card offers"), LDProgression::ApplyShopBuy(Content, Maxed, Rich, Point, Rich.Shop.Revision,
+        Rest, Out, OutProgression, Outcome), ELDGrowthReason::BuildCardLimit);
+    bGood &= TestTrue(TEXT("A refused build-card purchase queues nothing"), OutProgression.CardQueue.Num() == Rich.CardQueue.Num());
     const FLDGrowthBuild Poor = Build(Content, ExpectedCardPrice - 1);
     bGood &= Reason(*this, TEXT("Short of the price"), LDProgression::ApplyShopBuy(Content, Poor, Rich, CardSlot, Rich.Shop.Revision, Rest, Out,
         OutProgression, Outcome), ELDGrowthReason::NotEnoughPoints);

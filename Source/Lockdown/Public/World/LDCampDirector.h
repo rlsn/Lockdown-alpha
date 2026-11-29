@@ -169,7 +169,7 @@ private:
     FGuid PeddlerEntity;
     FLDCombatBodyRef PeddlerBody;
     FName PeddlerSurface;
-    // Contenders already paid the audit affix's skill point this match (AFFIX.AuditSkillPointsMax each).
+    // Contenders already paid the audit affix's build-card offer this match (AFFIX.AuditSkillPointsMax each).
     TMap<FGuid, int32> AuditPointsPaid;
     bool bBossBlockedLogged = false;
     // The Boss's last refused walk (logged once until it changes or a plan succeeds) and when it may plan again.

@@ -362,7 +362,7 @@ bool ULDChoicesPanel::BuyShopSkillPoint()
     FLDBuildCommand Command;
     if(!ShopCommand(ELDBuildCommandKind::ShopBuy,Command)){return false;}
     const FLDShopView& Shop=Latest.Shop;
-    if(Shop.SkillPointsBought>=Shop.SkillPointsMax){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::SkillPointLimit));return false;}
+    if(Shop.SkillPointsBought>=Shop.SkillPointsMax){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::BuildCardLimit));return false;}
     if(Latest.UnspentPoints<Shop.SkillPointPrice){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NotEnoughPoints));return false;}
     Command.Slot=FLDBuildCommand::ShopSkillPointSlot;
     return Send(Command);

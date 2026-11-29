@@ -90,7 +90,7 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
             && Command.Slot == FLDBuildCommand::AnySlot && Command.Branch == ELDSkillBranch::None
             && (Command.PointCounts.IsEmpty() || (Command.PointCounts.Num() == StatCount && Total >= 1));
     }
-    // Spec §3.13: a shelf slot (or the skill point) of the stock revision OfferRevision; a refresh of that stock.
+    // Spec §3.13: a shelf slot (or the build-card offer, or the medal) of the stock revision OfferRevision; a refresh of that stock.
     case ELDBuildCommandKind::ShopBuy:
         return !Command.OfferId.IsValid() && Command.OfferRevision != 0 && Command.Option == FLDDefinitionWire()
             && Command.Blueprint == FLDDefinitionWire() && Command.PointCounts.IsEmpty() && !Command.bLearnIfPossible
@@ -511,10 +511,9 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
         Row.bSold = Slot.bSold;
     }
     View.Shop.RefreshPrice = LDProgression::ShopRefreshPrice(Definitions.Parameters, Progression.Shop);
-    View.Shop.SkillPointPrice = LDProgression::ShopSkillPointPrice(Definitions.Parameters, Progression.Shop);
-    View.Shop.SkillPointsBought = Build.BoughtSkillPoints;
-    View.AffixSkillPoints = Build.AffixSkillPoints;
-    View.Shop.SkillPointsMax = LDProgression::ShopSkillPointCap(Definitions, Build);
+    View.Shop.SkillPointPrice = LDProgression::ShopBuildCardPrice(Definitions.Parameters, Progression.Shop);
+    View.Shop.SkillPointsBought = Build.BoughtBuildCards;
+    View.Shop.SkillPointsMax = ShopTerms.SkillPointMaxPerMatch;
     View.Shop.MedalPrice = LDProgression::ShopMedalPrice(Definitions.Parameters, Progression.Shop);
     View.Shop.MedalsBought = Build.BoughtMedals;
     View.Shop.MedalsMax = ShopTerms.MedalMaxPerMatch;
@@ -902,15 +901,8 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         break;
     }
     case ELDBuildCommandKind::RankUpSkill:
-    {
-        const ELDGrowthReason RankReason = LDProgression::ApplyRankUpSkill(Definitions, Build, Command.Slot, Command.Branch, Context,
-            NewBuild);
-        if (RankReason != ELDGrowthReason::None)
-        {
-            return Reject(RankReason);
-        }
-        break;
-    }
+        // Skill points and rank-ups are retired; a stale client gets the reason.
+        return Reject(LDProgression::ApplyRankUpSkill(Definitions, Build, Command.Slot, Command.Branch, Context, NewBuild));
     case ELDBuildCommandKind::FinalMod:
     {
         Command.Option.Decode(Definition);
@@ -1019,13 +1011,6 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     {
         Receipt.DefinitionId = Placed;
     }
-    if (Command.Kind == ELDBuildCommandKind::RankUpSkill)
-    {
-        const int32 Ranked = Record->Build.ActiveInSlot(Command.Slot);
-        Receipt.DefinitionId = Ranked == INDEX_NONE ? NAME_None : Record->Build.Actives[Ranked].Id;
-        Receipt.LearnedSlot = Command.Slot;
-        Receipt.Branch = Command.Branch;
-    }
     Receipt.SkillPointsAfter = LDProgression::SkillPoints(Definitions, Record->Build);
     Receipt.PointsRefunded = Refunded;
     Receipt.PointsDelta = (Record->Build.AwardedPoints - AwardedBefore) - (Record->Build.ShopSpentPoints - ShopSpentBefore);
@@ -1071,7 +1056,7 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         const FLDShopState& Shop = Record->Progression.Shop;
         UE_LOG(LogLDGrowth, Log, TEXT("LD_SHOP t=%lld contender=%s kind=%s slot=%s item=%s serial=%u points=%+lld unspent=%lld refreshes=%d stock=%s"),
             GameMode->GetAuthorityNowMs(), *LDLog::Id(ContenderId), *LDLog::EnumName(Command.Kind),
-            Command.Kind == ELDBuildCommandKind::ShopBuy ? (Command.Slot == FLDBuildCommand::ShopSkillPointSlot ? TEXT("skill_point")
+            Command.Kind == ELDBuildCommandKind::ShopBuy ? (Command.Slot == FLDBuildCommand::ShopSkillPointSlot ? TEXT("build_card_offer")
                 : Command.Slot == FLDBuildCommand::ShopMedalSlot ? TEXT("medal")
                 : *FString::FromInt(Command.Slot)) : TEXT("-"),
             !Receipt.DefinitionId.IsNone() ? *Receipt.DefinitionId.ToString() : !Receipt.CardId.IsNone() ? *Receipt.CardId.ToString() : TEXT("-"),
@@ -1092,8 +1077,7 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     else
     {
         const bool bNamesSlot = Command.Kind == ELDBuildCommandKind::LearnBlueprint || Command.Kind == ELDBuildCommandKind::ReplaceActive
-            || Command.Kind == ELDBuildCommandKind::ForgetActive || Command.Kind == ELDBuildCommandKind::RankUpSkill
-            || Command.Kind == ELDBuildCommandKind::SetDelivery;
+            || Command.Kind == ELDBuildCommandKind::ForgetActive || Command.Kind == ELDBuildCommandKind::SetDelivery;
         UE_LOG(LogLDGrowth, Log, TEXT("LD_BUILD t=%lld contender=%s kind=%s card=%s slot=%s points=%s unspent=%lld level=%u forgot=%s refunded=%lld awarded=%+lld ordinal=%u reclaimed=%s"),
             GameMode->GetAuthorityNowMs(), *LDLog::Id(ContenderId), *LDLog::EnumName(Command.Kind),
             Receipt.DefinitionId.IsNone() ? TEXT("-") : *Receipt.DefinitionId.ToString(),
@@ -1101,12 +1085,6 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
             Command.Kind == ELDBuildCommandKind::AllocatePoints ? *DevelopmentPointsText(Command.PointCounts) : TEXT("-"),
             Unspent, uint32(Record->Build.Level), Forgotten.IsNone() ? TEXT("-") : *Forgotten.ToString(), Refunded,
             Receipt.PointsDelta, uint32(Ordinal), *DevelopmentSerialsText(Reclaimed));
-    }
-    if (Command.Kind == ELDBuildCommandKind::RankUpSkill)
-    {
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_SKILL_RANK t=%lld contender=%s skill=%s slot=%s branch=%s rank=%u skill_points=%d"),
-            GameMode->GetAuthorityNowMs(), *LDLog::Id(ContenderId), *Receipt.DefinitionId.ToString(), DevelopmentSlotName(Command.Slot),
-            LDSkillBranch::StepKey(Command.Branch), uint32(LDSkillBranch::RankOf(Command.Branch)), Receipt.SkillPointsAfter);
     }
     if (Command.Kind == ELDBuildCommandKind::FinalMod)
     {
@@ -1120,10 +1098,10 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     if(Command.Kind==ELDBuildCommandKind::ShopRefresh){Report.RefreshedShop+=Spent;}
     if(Command.Kind==ELDBuildCommandKind::ShopBuy)
     {
-        if(Committed){Report.BoughtCards+=Spent;}
+        if(Committed||Command.Slot==FLDBuildCommand::ShopSkillPointSlot){Report.BoughtCards+=Spent;}
         else{Report.BoughtSkills+=Spent;}
     }
-    if(Choice.Result==ELDBuildChoiceResult::Learned||Command.Kind==ELDBuildCommandKind::RankUpSkill)
+    if(Choice.Result==ELDBuildChoiceResult::Learned)
     {
         const int32 Learned=Record->Build.ActiveInSlot(Receipt.LearnedSlot);
         if(Record->Build.Actives.IsValidIndex(Learned))
@@ -1209,36 +1187,6 @@ bool ALDDevelopmentDirector::GrantExtraFinalModCard(const FGuid& ContenderId, co
     ++Progression.Revision;
     GameMode->Growth->MarkDirty(ContenderId);
     Error.Reset();
-    return true;
-}
-
-bool ALDDevelopmentDirector::GrantSkillPoint(const FGuid& ContenderId, const TCHAR* Cause, const FLDGameplayWritePermit& Permit,
-    FString& Error)
-{
-    ALDGameMode* GameMode = Mode();
-    FRecord* Record = Records.Find(ContenderId);
-    if (!GameMode || !GameMode->Growth || !Content.IsValid() || Permit.GetBoundary().Match != Match
-        || GameMode->ValidateWritePermit(Permit, Permit.GetPhase()) != ELDCommitReject::None || !Record)
-    {
-        Error = TEXT("A skill point grant needs a world permit and a contender's growth record.");
-        return false;
-    }
-    if (LDProgression::SkillPointRoom(Content->Get(), Record->Build) <= 0)
-    {
-        UE_LOG(LogLDGrowth, Display, TEXT("LD_SKILL_POINT contender=%s cause=%s skipped=NoRoom"), *LDLog::Id(ContenderId), Cause);
-        return true;
-    }
-    FLDGrowthBuild NewBuild = Record->Build;
-    ++NewBuild.AffixSkillPoints;
-    FLDProgressionState NewProgression = Record->Progression;
-    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
-    if (Reason != ELDGrowthReason::None)
-    {
-        Error = FString::Printf(TEXT("The %s skill point to %s was refused: %s."), Cause, *LDLog::Id(ContenderId), LDGrowthWire::ReasonName(Reason));
-        return false;
-    }
-    GameMode->Growth->MarkDirty(ContenderId);
-    UE_LOG(LogLDGrowth, Display, TEXT("LD_SKILL_POINT contender=%s cause=%s"), *LDLog::Id(ContenderId), Cause);
     return true;
 }
 
@@ -1469,7 +1417,7 @@ ELDGrowthReason ALDDevelopmentDirector::InstallBuild(const FGuid& ContenderId, F
         Projection.Emplace(MoveTemp(Prepared.Value.GetValue()));
     }
     // A build command commits in Transactions. A reward that only changes the record and never Combat's projection (the
-    // audit affix's skill point at a camp clear) lands in DeathsAndRewards like the other rewards of that kill.
+    // extra final-mod option) lands in DeathsAndRewards like the other rewards of that kill.
     if (GameMode->ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None
         && (Projection.IsSet() || GameMode->ValidateWritePermit(Permit, ELDCommitPhase::DeathsAndRewards) != ELDCommitReject::None))
     {
@@ -1584,14 +1532,21 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareExperience(const FGuid& Co
         }
         NewBuild.Level = Change.LevelAfter;
         ++NewBuild.Revision;
-        // Spec §6.4: each level crossed that CARDS.OfferEveryLevels divides queues one card offer in this same commit; the level is reached once per match, so no
-        // reward, death or reconnect ever queues it again.
-        const ELDGrowthReason QueueReason = LDProgression::QueueCardOffers(NewProgression, ELDCardOfferSource::LevelUp,
-            LDProgression::LevelUpCardOffers(Content->Get().Parameters.Cards, Change.LevelBefore, Change.LevelAfter),
-            Prepared.OfferFirst, Prepared.OfferLast);
-        if (QueueReason != ELDGrowthReason::None)
+        // Spec §6.4: each level crossed that CARDS.OfferEveryLevels divides queues one card offer, and each SKILL.PointLevels
+        // level one build-card offer after it, in this same commit; the level is reached once per match, so no reward, death or
+        // reconnect ever queues them again.
+        const TArray<ELDCardOfferSource> LevelOffers = LDProgression::LevelUpOfferSources(Content->Get().Parameters,
+            Change.LevelBefore, Change.LevelAfter);
+        for (int32 Index = 0; Index < LevelOffers.Num(); ++Index)
         {
-            return DevelopmentPrepareFailure(QueueReason, TEXT("The level-up card offers do not fit the queue."));
+            uint16 First = 1, Last = 0;
+            if (const ELDGrowthReason QueueReason = LDProgression::QueueCardOffers(NewProgression, LevelOffers[Index], 1, First, Last);
+                QueueReason != ELDGrowthReason::None)
+            {
+                return DevelopmentPrepareFailure(QueueReason, TEXT("The level-up card offers do not fit the queue."));
+            }
+            if (Index == 0) { Prepared.OfferFirst = First; }
+            Prepared.OfferLast = Last;
         }
         // A level that queues no card offer may drop an element medal (MEDAL.LevelChance), in this same commit.
         for (const int32 Level : LDProgression::MedalLevels(Content->Get().Parameters.Cards, Change.LevelBefore, Change.LevelAfter))
@@ -1633,17 +1588,22 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareEvaluationExperience(co
     FLDPrepareGrowthResult Result = PrepareExperience(ContenderId, GrantXP);
     if (!Result.IsSuccess()) { return Result; }
     FLDPreparedGrowthChange& Prepared = Result.Value.GetValue();
-    const int32 Crossed = Prepared.OfferLast >= Prepared.OfferFirst ? int32(Prepared.OfferLast) - int32(Prepared.OfferFirst) + 1 : 0;
+    const int32 Queued = Prepared.OfferLast >= Prepared.OfferFirst ? int32(Prepared.OfferLast) - int32(Prepared.OfferFirst) + 1 : 0;
+    FLDProgressionState& Progression = Prepared.NewProgression;
+    int32 Crossed = 0;
+    for (int32 Index = Progression.CardQueue.Num() - Queued; Index < Progression.CardQueue.Num(); ++Index)
+    {
+        Crossed += Progression.CardQueue[Index] == ELDCardOfferSource::LevelUp ? 1 : 0;
+    }
     if (LevelCards.Num() != Crossed)
     {
         return DevelopmentPrepareFailure(ELDGrowthReason::DataInvalid,
             *FString::Printf(TEXT("An evaluation preset names %d level cards for %d levels crossed."), LevelCards.Num(), Crossed));
     }
-    // The preset replaces exactly the level-up offers this change queued: each crossed level receives its named card instead,
-    // while keeping any bonus medals PrepareExperience rolled.
-    FLDProgressionState& Progression = Prepared.NewProgression;
-    Progression.CardQueue.SetNum(Progression.CardQueue.Num() - Crossed);
-    Progression.CardOffersEarned = uint16(Progression.CardOffersEarned - Crossed);
+    // The preset replaces exactly the level-up offers this change queued (the build-card offers of those levels included):
+    // each crossed card level receives its named card instead, while keeping any bonus medals PrepareExperience rolled.
+    Progression.CardQueue.SetNum(Progression.CardQueue.Num() - Queued);
+    Progression.CardOffersEarned = uint16(Progression.CardOffersEarned - Queued);
     for (int32 Index = 0; Index < Crossed; ++Index)
     {
         uint16 Serial = 0;
@@ -2091,31 +2051,6 @@ ELDGrowthReason ALDDevelopmentDirector::DevLearnActive(const FGuid& ContenderId,
         {
             Detail += FString::Printf(TEXT(", %s forgotten"), *Forgotten.ToString());
         }
-    }
-    return Reason;
-}
-
-ELDGrowthReason ALDDevelopmentDirector::DevGrantSkillPoint(const FGuid& ContenderId, const FLDGameplayWritePermit& Permit,
-    FString& Detail)
-{
-    Detail.Reset();
-    FRecord* Record = Records.Find(ContenderId);
-    if (!Record || !Content.IsValid())
-    {
-        Detail = TEXT("The contender has no growth record in this match.");
-        return ELDGrowthReason::NotContender;
-    }
-    FLDGrowthBuild NewBuild = Record->Build;
-    if (NewBuild.DevSkillPoints == MAX_int32)
-    {
-        return ELDGrowthReason::ArithmeticOverflow;
-    }
-    ++NewBuild.DevSkillPoints;
-    FLDProgressionState NewProgression = Record->Progression;
-    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
-    if (Reason == ELDGrowthReason::None)
-    {
-        Detail = FString::Printf(TEXT("%d unspent skill points"), LDProgression::SkillPoints(Content->Get(), Record->Build));
     }
     return Reason;
 }

@@ -2453,7 +2453,7 @@ FString LDHUD::BuildReceiptText(const FLDBuildReceipt& Receipt,const FLDDemoCont
         return Receipt.PointsDelta>0?LDTerms::PointsGained(Receipt.PointsDelta):Missing;
     case ELDBuildCommandKind::ShopBuy:
     {
-        if(Receipt.DefinitionId.IsNone()){return LDTerms::SkillPointBought;}
+        if(Receipt.DefinitionId.IsNone()){return LDTerms::BuildCardOfferBought;}
         const FString Name=ContentName(Content,Receipt.DefinitionId.ToString());
         if(Receipt.ChoiceResult==ELDBuildChoiceResult::Learned){return LDTerms::LearnedInto(Name,Keys.Of(Receipt.LearnedSlot));}
         if(Receipt.ChoiceResult==ELDBuildChoiceResult::StoredAsBlueprint){return LDTerms::StoredAsBlueprint(Name,BuildBlockedText(ELDGrowthReason::NoEmptySlot));}
@@ -3012,11 +3012,12 @@ FString LDHUD::GrowthReasonText(ELDGrowthReason Reason)
     case ELDGrowthReason::NotInOffer: return TEXT("这张牌不在这组里");
     case ELDGrowthReason::ShopSoldOut: return TEXT("这一格已经卖掉了");
     case ELDGrowthReason::ShopStale: return TEXT("货架已经换过了");
-    case ELDGrowthReason::SkillPointLimit: return TEXT("本局的技能点已经买满了");
+    case ELDGrowthReason::BuildCardLimit: return TEXT("本局的构筑牌已经买满了");
     case ELDGrowthReason::NoShop: return TEXT("商店还没开张");
     case ELDGrowthReason::MedalLimit: return TEXT("本局的元素勋章已经买过了");
     case ELDGrowthReason::NoSkillPoint: return LDTerms::NoSkillPointReason;
     case ELDGrowthReason::BranchUnavailable: return LDTerms::BranchUnavailableReason;
+    case ELDGrowthReason::SkillRanksRetired: return TEXT("技能升级已取消");
     case ELDGrowthReason::DataNotReady: return TEXT("数据尚未就绪");
     case ELDGrowthReason::StaleContext: return TEXT("状态已变化，请重新确认");
     case ELDGrowthReason::NumericUnderflow: return TEXT("数值越界，本次没有提交");
@@ -3319,7 +3320,7 @@ FString LDHUD::AffixDescription(ELDCampAffix Affix,const FLDDemoContentParameter
     case ELDCampAffix::Fridge: return FString::Printf(TEXT("攻击挂冻，脚下常驻冰面 · 清营得一组牌%d选一"),A.FridgeCardOffer);
     case ELDCampAffix::Bonus: return FString::Printf(TEXT("生命 +%s · 清营得一组牌%d选一"),*Pct(A.BonusHPBp),A.BonusCardOffer);
     case ELDCampAffix::Layoff: return FString::Printf(TEXT("同营倒下一个，其余攻击 +%s（可叠）"),*Pct(A.LayoffAttackBp));
-    case ELDCampAffix::Audit: return FString::Printf(TEXT("技能预警缩短 %s · 清营得一个技能点（每局最多 %d 个）"),*Pct(A.AuditTelegraphCutBp),A.AuditSkillPointsMax);
+    case ELDCampAffix::Audit: return FString::Printf(TEXT("技能预警缩短 %s · 清营得一组构筑牌三选一（每局最多 %d 组）"),*Pct(A.AuditTelegraphCutBp),A.AuditSkillPointsMax);
     default: return FString();
     }
 }

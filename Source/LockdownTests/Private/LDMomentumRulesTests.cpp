@@ -162,26 +162,23 @@ bool FLDSkillRankCardHostTest::RunTest(const FString& Parameters)
         { return LDProgression::CardTargetReason(Content, On, FName(Card), Target); };
     // S19 at rank 1 only slows; its 2B -> 3B2 replaces slow with root, unlocking K05/K11.
     TestEqual(TEXT("Rank-1 S19 refuses K05"), Reason(Build, TEXT("card_pin_amp"), OnTrap), ELDGrowthReason::InvalidTarget);
-    const LDProgression::FBuildContext Context = LDMomentumRulesTests::LiveContext();
-    FLDGrowthBuild Out;
-    TestEqual(TEXT("S19 ranks up to 2B"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::B, Context, Out), ELDGrowthReason::None);
-    Build = Out;
-    TestEqual(TEXT("S19 ranks up to 3B2"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::B2, Context, Out), ELDGrowthReason::None);
+    // Branches come only from DEV presets now (rank-ups are retired); the branch still decides the hosts.
+    FLDGrowthBuild Out = Build;
+    Out.Actives[0].Branch = B::B2;
     TestTrue(TEXT("3B2's root takes K05 and K11"), Reason(Out, TEXT("card_pin_amp"), OnTrap) == ELDGrowthReason::None
         && Reason(Out, TEXT("card_hold_longer"), OnTrap) == ELDGrowthReason::None);
     // S14 stays a self form; its 2B adds a hit around the caster, which K07 widens.
-    Build = Out;
-    TestEqual(TEXT("Rank-1 S14 only shields its caster and refuses K07"), Reason(Build, TEXT("card_crowd_hit"), OnLid),
+    TestEqual(TEXT("Rank-1 S14 only shields its caster and refuses K07"), Reason(Out, TEXT("card_crowd_hit"), OnLid),
         ELDGrowthReason::InvalidTarget);
-    TestEqual(TEXT("S14 ranks up to 2B"), LDProgression::ApplyRankUpSkill(Content, Build, 1, B::B, Context, Out), ELDGrowthReason::None);
+    Out.Actives[1].Branch = B::B;
     TestEqual(TEXT("2B's area around the caster takes K07"), Reason(Out, TEXT("card_crowd_hit"), OnLid), ELDGrowthReason::None);
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillRankBranchTest, "Lockdown.Rules.Growth.SkillRank.Branch",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillRankRetiredTest, "Lockdown.Rules.Growth.SkillRank.Retired",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FLDSkillRankBranchTest::RunTest(const FString& Parameters)
+bool FLDSkillRankRetiredTest::RunTest(const FString& Parameters)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDMomentumRulesTests::Approved(*this, Catalog)) { return false; }
@@ -191,34 +188,16 @@ bool FLDSkillRankBranchTest::RunTest(const FString& Parameters)
     Build.Actives.Add({FName(TEXT("active_elbow")), 0, B::None});
     const LDProgression::FBuildContext Context = LDMomentumRulesTests::LiveContext();
     FLDGrowthBuild Out;
-    TestEqual(TEXT("Level 1 has no skill point"), LDProgression::SkillPoints(Content, Build), 0);
-    TestEqual(TEXT("so a rank-up is refused"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A, Context, Out), ELDGrowthReason::NoSkillPoint);
-    Build.Level = 3;
-    TestEqual(TEXT("Level 3 gives the first point"), LDProgression::SkillPoints(Content, Build), 1);
-    TestEqual(TEXT("A rank-3 path cannot skip rank 2"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A1, Context, Out),
-        ELDGrowthReason::BranchUnavailable);
-    TestEqual(TEXT("An empty slot has nothing to raise"), LDProgression::ApplyRankUpSkill(Content, Build, 1, B::A, Context, Out),
-        ELDGrowthReason::SlotEmpty);
-    TestTrue(TEXT("Rank 2 takes A and spends the point"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A, Context, Out)
-        == ELDGrowthReason::None && Out.Actives[0].Branch == B::A && LDProgression::SkillPoints(Content, Out) == 0);
-    Build = Out;
-    Build.Level = 6;
-    TestEqual(TEXT("Under A, rank 3 is A1 or A2, never B1"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::B1, Context, Out),
-        ELDGrowthReason::BranchUnavailable);
-    TestTrue(TEXT("Level 6's point takes A2"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A2, Context, Out)
-        == ELDGrowthReason::None && Out.Actives[0].Branch == B::A2);
-    Build = Out;
-    Build.Level = 9;
-    TestEqual(TEXT("Rank 3 is the last"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A1, Context, Out),
-        ELDGrowthReason::BranchUnavailable);
-    TestEqual(TEXT("Level 9's point stays unspent"), LDProgression::SkillPoints(Content, Build), 1);
-    Build.Level = 15;
-    TestEqual(TEXT("Levels 3, 6, 9, 12 and 15 grant five points total (3 unspent after one rank-3 skill)"),
-        LDProgression::SkillPoints(Content, Build), 3);
-    LDProgression::FBuildContext Closed = Context;
-    Closed.Stage = LDProgression::EMatchStage::Closed;
-    TestEqual(TEXT("A closed match refuses it"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A1, Closed, Out),
-        ELDGrowthReason::PhaseClosed);
+    for (const uint8 Level : {uint8(1), uint8(3), uint8(9), uint8(15), uint8(16)})
+    {
+        Build.Level = Level;
+        TestEqual(FString::Printf(TEXT("Level %u grants no skill point"), uint32(Level)), LDProgression::SkillPoints(Content, Build), 0);
+    }
+    TestTrue(TEXT("A rank-up is refused as retired and changes nothing"),
+        LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A, Context, Out) == ELDGrowthReason::SkillRanksRetired
+        && Out.Actives[0].Branch == B::None);
+    TestEqual(TEXT("Its command gate refuses it too"), LDProgression::CommandGate(ELDBuildCommandKind::RankUpSkill, Context),
+        ELDGrowthReason::SkillRanksRetired);
     return true;
 }
 
@@ -234,7 +213,9 @@ bool FLDSkillRankRefundTest::RunTest(const FString& Parameters)
     Build.Level = 9;
     Build.Actives.Add({FName(TEXT("active_elbow")), 0, ELDSkillBranch::B2});
     Build.Actives.Add({FName(TEXT("active_pants_down")), 1, ELDSkillBranch::None});
-    TestEqual(TEXT("A rank-3 skill holds two of the three points at level 9"), LDProgression::SkillPoints(Content, Build), 1);
+    // A DEV preset's rank-3 branch with three DEV points.
+    Build.DevSkillPoints = 3;
+    TestEqual(TEXT("A rank-3 skill holds two of the three DEV points"), LDProgression::SkillPoints(Content, Build), 1);
     FLDProgressionState Progression;
     LDProgression::FBuildContext Rest;
     Rest.Stage = LDProgression::EMatchStage::Rest;
@@ -247,7 +228,7 @@ bool FLDSkillRankRefundTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Forgetting returns every point it spent"), LDProgression::SkillPoints(Content, Out), 3);
     TestTrue(TEXT("Its rank and branch are gone with it"), !Out.FindActive(FName(TEXT("active_elbow"))));
     TestEqual(TEXT("A build that spent more points than it earned is refused"),
-        LDProgression::SkillPoints(Content, [&]{ FLDGrowthBuild Bad = Build; Bad.Level = 3; return Bad; }()), -1);
+        LDProgression::SkillPoints(Content, [&]{ FLDGrowthBuild Bad = Build; Bad.DevSkillPoints = 1; return Bad; }()), -1);
     return true;
 }
 

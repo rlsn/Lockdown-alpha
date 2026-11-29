@@ -1622,7 +1622,7 @@ bool ALDCampDirector::PayAffixClear(ELDCampAffix Affix, ELDDemoCampTier Tier, FN
         int32& Paid = AuditPointsPaid.FindOrAdd(Clearer);
         if (Paid >= P.Affix.AuditSkillPointsMax) { return true; }
         ++Paid;
-        return Mode->Development->GrantSkillPoint(Clearer, TEXT("ca_audit"), Permit, Error);
+        return Mode->PayFieldReward(Clearer, Event, Serial, 0, ELDFieldRewardKind::BuildCardOffer, Permit, Error);
     }
     default:
         return true;

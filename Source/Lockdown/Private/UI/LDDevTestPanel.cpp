@@ -182,10 +182,6 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         }
         {
             UHorizontalBox* Line=Row();
-            AddButton(Line,LDDevTest::OpLabel(ELDDevTestOp::GrantSkillPoint),[this](){Send(ELDDevTestOp::GrantSkillPoint);},TEXT("DevTestSkillPoint"));
-        }
-        {
-            UHorizontalBox* Line=Row();
             const auto Momentum=MakeBox(LDTerms::Momentum,TEXT("DevTestMomentumAmount"));MomentumBox=Momentum.Key;Line->AddChildToHorizontalBox(Momentum.Value)->SetVerticalAlignment(VAlign_Center);
             AddButton(Line,LDDevTest::OpLabel(ELDDevTestOp::SetMomentum),[this]()
             {

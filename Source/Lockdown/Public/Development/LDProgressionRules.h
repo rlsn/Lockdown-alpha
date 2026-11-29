@@ -17,8 +17,8 @@ struct FLDLearnedActive
     FName Id;
     // 0 = Q, 1 = W, 2 = E.
     uint8 Slot = 0;
-    // The branch path chosen by RankUpSkill; its rank follows from it (None = rank 1). Forgetting or replacing the active
-    // drops the entry, so its spent skill points come back (LDProgression::SkillPoints).
+    // The branch path a DEV preset set (RankUpSkill is retired); its rank follows from it (None = rank 1). Forgetting or
+    // replacing the active drops the entry, so the DEV points it held come back (LDProgression::SkillPoints).
     ELDSkillBranch Branch = ELDSkillBranch::None;
 };
 
@@ -71,14 +71,12 @@ struct LOCKDOWN_API FLDGrowthBuild
     uint16 NextCardSerial = 1;
     // Independent of the ordinary workshop capacity, actives and pending blueprints.
     FLDFinalModSelection FinalMod;
-    // DEV only (breakout presets and the DEV test grant): extra skill points beyond the level's; 0 in play.
+    // DEV only (breakout presets): the rank points that let a preset's branches validate; 0 in play.
     int32 DevSkillPoints = 0;
-    // Spec §3.13: skill points bought in the rest shop (at most SHOP.SkillPointMaxPerMatch per match).
-    int32 BoughtSkillPoints = 0;
+    // Spec §3.13: build-card offers bought in the rest shop (at most SHOP.SkillPointMaxPerMatch per match).
+    int32 BoughtBuildCards = 0;
     // Random element medals bought in the rest shop (at most SHOP.MedalMaxPerMatch per match).
     int32 BoughtMedals = 0;
-    // Spec §11.2: skill points from clearing an audit-affix camp (at most AFFIX.AuditSkillPointsMax per match).
-    int32 AffixSkillPoints = 0;
     uint64 Revision = 1;
 
     const FLDLearnedActive* FindActive(FName Id) const;
@@ -374,16 +372,10 @@ namespace LDProgression
     // The active in Slot 0..2 forgotten and its attachments reclaimed in the same step (OutReclaimed); it is eligible for
     // later offers again. ReplacementNotAllowed outside a rest window, OfferOutstanding while an active offer is
     // outstanding, SlotEmpty.
-    // Skill points (issue #287 spec §4.5): one per SKILL.PointLevels entry the build's level reached plus the ones bought in the
-    // rest shop, minus one per rank above 1 of each learned skill. Forgetting or replacing a skill drops its ranks, so their points come back. Negative is a
-    // corrupt build (ValidateBuild refuses it).
+    // Skill points no longer exist in play: the DEV preset points (DevSkillPoints) minus one per rank above 1 of each learned
+    // skill, so 0 for every played build. Negative is a corrupt build (ValidateBuild refuses it).
     LOCKDOWN_API int32 SkillPoints(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build);
-    // The skill points the build could still turn into ranks: ranks 2 and 3 of every active slot, less every point it has
-    // earned (levels, shop, affix, development). Once it is 0 the shop sells no more and the affix grants none.
-    LOCKDOWN_API int32 SkillPointRoom(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build);
-    // The match's shop skill points this build may buy: SHOP.SkillPointMaxPerMatch, no more than it can still use.
-    LOCKDOWN_API int32 ShopSkillPointCap(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build);
-    // RankUpSkill: the skill in Slot takes Branch, its next rank, for one skill point; open like AllocatePoints.
+    // RankUpSkill is retired: always SkillRanksRetired, Out unchanged.
     LOCKDOWN_API ELDGrowthReason ApplyRankUpSkill(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         uint8 Slot, ELDSkillBranch Branch, const FBuildContext& Context, FLDGrowthBuild& Out);
     LOCKDOWN_API ELDGrowthReason ApplyForgetActive(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
@@ -438,6 +430,8 @@ namespace LDProgression
         const FLDDemoCardDefinition& Card, uint32 Vocab, int64 VocabWeightBp);
     LOCKDOWN_API ELDGrowthReason DrawCardOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
         uint64 Seed, TArray<FName>& Out);
+    // The offer of Source: BossMedal every medal; BuildCard up to its size of build-form cards a learned skill can carry (fewer
+    // when fewer can), the ordinary draw when none can; otherwise the weighted draw at the source's size and rarity floor.
     LOCKDOWN_API ELDGrowthReason DrawCardOfferForSource(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
         ELDCardOfferSource Source, uint64 Seed, TArray<FName>& Out);
     // Private random material of one card offer ordinal and its Reroll-th reroll.
@@ -511,11 +505,11 @@ namespace LDProgression
         FLDProgressionState& Progression, const FGuid& MatchSecret, const FGuid& Contender, bool bRestStart);
     // SHOP.RefreshPrice + SHOP.RefreshStep per refresh already made this rest (0 when free, also on a sale day).
     LOCKDOWN_API int32 ShopRefreshPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop);
-    // The price of a shelf item of Kind (and the skill point, ShopSkillPointPrice) in Shop (sale day halves it, rounded up).
+    // The price of a shelf item of Kind (and the build-card offer, ShopBuildCardPrice) in Shop (sale day halves it, rounded up).
     LOCKDOWN_API int32 ShopPrice(const FLDDemoContentParameters& Parameters, ELDShopItemKind Kind, const FLDShopState& Shop);
     LOCKDOWN_API int32 ShopCardPrice(const FLDDemoContentDefinitions& Content, FName CardId, const FLDShopState& Shop);
     LOCKDOWN_API int32 ShopSlotPrice(const FLDDemoContentDefinitions& Content, const FLDShopSlot& Slot, const FLDShopState& Shop);
-    LOCKDOWN_API int32 ShopSkillPointPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop);
+    LOCKDOWN_API int32 ShopBuildCardPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop);
     LOCKDOWN_API int32 ShopMedalPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop);
 
     // What a shop purchase gave.
@@ -527,10 +521,11 @@ namespace LDProgression
         uint16 CardSerial = 0;
         FChoiceOutcome Choice;
     };
-    // ShopBuy: Slot of the current stock (Revision), the skill point (FLDBuildCommand::ShopSkillPointSlot) or the random
-    // element medal (ShopMedalSlot: RollMedal at a certain chance on MedalSeed, into the library). A skill learns
-    // into the lowest empty Q/W/E slot or becomes a pending blueprint, a card goes to the library, a skill point adds one
-    // bought skill point. CommandGate(ShopBuy) reasons; NoShop before the first stock, ShopStale, ShopSoldOut, SkillPointLimit, MedalLimit,
+    // ShopBuy: Slot of the current stock (Revision), one build-card offer (FLDBuildCommand::ShopSkillPointSlot, at most
+    // SHOP.SkillPointMaxPerMatch per match) or the random element medal (ShopMedalSlot: RollMedal at a certain chance on
+    // MedalSeed, into the library). A skill learns into the lowest empty Q/W/E slot or becomes a pending blueprint, a card
+    // goes to the library, the build-card item queues one BuildCard offer (OutProgression). CommandGate(ShopBuy) reasons;
+    // NoShop before the first stock, ShopStale, ShopSoldOut, BuildCardLimit, MedalLimit,
     // InvalidOption (an active learned or pending since the stock), NotEnoughPoints (the unspent stat points pay).
     LOCKDOWN_API ELDGrowthReason ApplyShopBuy(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         const FLDProgressionState& Progression, uint8 Slot, uint64 Revision, const FBuildContext& Context, FLDGrowthBuild& Out,
@@ -543,8 +538,8 @@ namespace LDProgression
     // ---- Field rewards (spec §6.4, outer parameters §5) ----
 
     // The growth state an FLDProgressionView publishes, as a build (level, allocated stats, actives, blueprints and cards with
-    // their install targets), so a client or the AI evaluates installs with the server's own rules. Revision and the bought
-    // skill points are copied; nothing else is invented.
+    // their install targets), so a client or the AI evaluates installs with the server's own rules. Revision, the shop's bought
+    // counts and the DEV rank points (from SkillPoints and the branches) are copied; nothing else is invented.
     LOCKDOWN_API FLDGrowthBuild BuildFromView(const FLDDemoContentDefinitions& Content, const FLDProgressionView& View);
     // The complete Combat input for a growth build, including whether the selected final rule still has its source.
     LOCKDOWN_API FLDBuildProjectionInput CombatProjectionInput(const FLDDemoContentDefinitions* Content, const FLDGrowthBuild& Build);
@@ -561,6 +556,9 @@ namespace LDProgression
     // The number of cards an offer of Source shows: CARDS.OfferSize, or a P6 source's own size.
     // Card offers queued by levelling from Before to After: one per level crossed that CARDS.OfferEveryLevels divides.
     LOCKDOWN_API int32 LevelUpCardOffers(const FLDDemoCardParameters& Cards, int32 Before, int32 After);
+    // The sources of every offer levelling from Before to After queues, in order: per level crossed, its LevelUp offer
+    // (CARDS.OfferEveryLevels) and then its BuildCard offer (a SKILL.PointLevels level).
+    LOCKDOWN_API TArray<ELDCardOfferSource> LevelUpOfferSources(const FLDDemoContentParameters& Parameters, int32 Before, int32 After);
     LOCKDOWN_API int32 CardOfferSize(const FLDDemoContentParameters& Parameters, ELDCardOfferSource Source);
     // Kind's build part for Build, deterministic in Seed. BuildDraw: a fair roll between a uniform eligible active blueprint
     // and one card offer (the card offer when no active is eligible). Blueprint: one uniform eligible active, BlueprintHeld
