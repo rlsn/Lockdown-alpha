@@ -34,10 +34,18 @@
     "active_school_bag": 134,
     "active_flurry_rush": 135,
     "active_cordon_tape": 136,
-    "craft_ground": 137,
-    "craft_directional": 138,
-    "craft_targeted": 139,
-    "craft_self": 140
+    "craft_q_ground": 137,
+    "craft_q_directional": 138,
+    "craft_q_targeted": 139,
+    "craft_q_self": 140,
+    "craft_w_ground": 141,
+    "craft_w_directional": 142,
+    "craft_w_targeted": 143,
+    "craft_w_self": 144,
+    "craft_e_ground": 145,
+    "craft_e_directional": 146,
+    "craft_e_targeted": 147,
+    "craft_e_self": 148
   },
   "final_mods": {
     "final_hit_and_run": 25, "final_clear_out": 26, "final_kill_seconds": 27, "final_usurp": 28,

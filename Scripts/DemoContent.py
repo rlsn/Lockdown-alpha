@@ -1005,14 +1005,16 @@ ACTIVE_CONTRACTS = {
     "active_school_bag": ("GroundPoint", {"bag", "damage"}),
     "active_flurry_rush": ("Self", {"frenzy_waves"}),
     "active_cordon_tape": ("GroundPoint", {"cordon_line", "damage", "slow"}),
-    # Modular skill crafting: the delivery blanks the installed build cards compose into.
-    "craft_ground": ("GroundPoint", {"ground_impact", "damage"}),
-    "craft_directional": ("DirectionProjectile", {"damage"}),
-    "craft_targeted": ("Unit", {"damage"}),
-    "craft_self": ("Self", {"self_area", "damage"}),
 }
+# Modular skill crafting: the delivery blanks the installed build cards compose into, one row per Q/W/E slot and delivery
+# (craft_<slot>_<delivery>); a row is learnable only into its own slot, and a slot's rows share one cooldown family.
+CRAFT_DELIVERIES = {"ground": ("GroundPoint", {"ground_impact", "damage"}), "directional": ("DirectionProjectile", {"damage"}),
+                    "targeted": ("Unit", {"damage"}), "self": ("Self", {"self_area", "damage"})}
+CRAFT_SLOTS = ("q", "w", "e")
+ACTIVE_CONTRACTS.update({f"craft_{slot}_{delivery}": contract for slot in CRAFT_SLOTS
+                         for delivery, contract in CRAFT_DELIVERIES.items()})
 # Crafted deliveries have no rank steps and so no branches; every other active has all six.
-CRAFTED_ABILITIES = frozenset(("craft_ground", "craft_directional", "craft_targeted", "craft_self"))
+CRAFTED_ABILITIES = frozenset(f"craft_{slot}_{delivery}" for slot in CRAFT_SLOTS for delivery in CRAFT_DELIVERIES)
 TIMED_STATS = {"active_stare_down": {"ArmorFlat", "MagicResistFlat"}}
 # #198: the five point-bought stats and the bonuses one point of each adds (flat and additive percent terms).
 STAT_CONTRACTS = {
@@ -1061,12 +1063,16 @@ def validate_definitions(data, ids):
         if identity in TIMED_STATS:
             require(all(set(effect["stats"]) == TIMED_STATS[identity] for effect in ability["effects"]
                         if effect["op"] == "timed_stat_bonus"), "UnknownField", identity, "wrong timed stat")
-        family = "cd_" + identity.removeprefix("active_")
+        # A crafted row shares its slot's family (cd_craft_q|w|e), so changing the slot's delivery keeps its cooldown.
+        family = "cd_" + ("_".join(identity.split("_")[:2]) if identity in CRAFTED_ABILITIES
+                          else identity.removeprefix("active_"))
         require(ability["cooldown_family"] == family, "InvalidReference", identity, "wrong cooldown family")
         require(not _effect_set(ability["effects"], identity) & (BRANCH_OPS | BRANCH_MOD_OPS), "BranchOnlyEffect", identity,
                 "rank 1 carries no branch operation")
         crafted = ability.get("crafted", False)
         require(crafted == (identity in CRAFTED_ABILITIES), "BranchSet", identity, "only the crafted deliveries are crafted")
+        require(not (crafted and ability["opening"]), "OpeningPool", identity,
+                "a crafted delivery is placed by the player, never offered")
         require([branch["path"] for branch in ability["branches"]] == ([] if crafted else list(BRANCH_PATHS)), "BranchSet",
                 identity, "an active has exactly the six branch paths and a crafted delivery none")
         for branch in ability["branches"]:

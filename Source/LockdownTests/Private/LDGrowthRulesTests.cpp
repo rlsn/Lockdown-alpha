@@ -1164,9 +1164,16 @@ bool GrowthTestRunOpeningPool(FAutomationTestBase& Test)
         return false;
     }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
+    // The crafted delivery rows are placed by SetDelivery and never offered, so the pools hold only the fixed actives.
     TArray<FName> All, Opening;
+    int32 Crafted = 0;
     for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
     {
+        if (Ability.bCrafted)
+        {
+            ++Crafted;
+            continue;
+        }
         All.Add(FName(*Ability.Id));
         if (Ability.Opening)
         {
@@ -1177,8 +1184,8 @@ bool GrowthTestRunOpeningPool(FAutomationTestBase& Test)
         Brace(TEXT("active_brace")), DeskFan(TEXT("active_desk_fan")), SchoolBag(TEXT("active_school_bag")),
         CrotchGrab(TEXT("active_crotch_grab")), Unplug(TEXT("active_unplug")), StaleTakeout(TEXT("active_stale_takeout")),
         FlurryRush(TEXT("active_flurry_rush")), CordonTape(TEXT("active_cordon_tape"));
-    bool bGood = Test.TestTrue(TEXT("The approved catalog holds 28 actives (24 fixed, 4 crafted blanks), 19 of them in the opening pool"),
-        All.Num() == 28 && Opening.Num() == 19);
+    bool bGood = Test.TestTrue(TEXT("The approved catalog holds 24 fixed actives (15 in the opening pool) and 12 crafted delivery rows"),
+        All.Num() == 24 && Opening.Num() == 15 && Crafted == 12);
     bGood &= Test.TestTrue(TEXT("Nine specialized actives stay out of the opening pool while NotMad and SchoolBag join it"),
         Opening.Contains(NotMad) && Opening.Contains(SchoolBag)
         && !Opening.Contains(CrotchGrab) && !Opening.Contains(Unplug) && !Opening.Contains(StareDown)
@@ -1192,7 +1199,7 @@ bool GrowthTestRunOpeningPool(FAutomationTestBase& Test)
     TArray<FName> Eligible;
     bGood &= Test.TestTrue(TEXT("The opening opportunity draws from exactly the opening-flagged actives, in catalog order"),
         LDProgression::EligibleActives(Content, Fresh, 1, Eligible) == ELDGrowthReason::None && Eligible == Opening);
-    bGood &= Test.TestTrue(TEXT("Every later opportunity draws from every active"),
+    bGood &= Test.TestTrue(TEXT("Every later opportunity draws from every fixed active, never a crafted delivery"),
         LDProgression::EligibleActives(Content, Fresh, 2, Eligible) == ELDGrowthReason::None && Eligible == All
         && LDProgression::EligibleActives(Content, Fresh, 3, Eligible) == ELDGrowthReason::None && Eligible == All);
     bGood &= GrowthTestReason(Test, TEXT("Ordinal 0 names no opportunity"), LDProgression::EligibleActives(Content, Fresh, 0, Eligible),
@@ -3804,6 +3811,171 @@ bool FLDDevBreakoutPresetsTest::RunTest(const FString& Parameters)
     }
     bGood &= TestEqual(TEXT("Distinct sample ids"), Ids.Num(), All.Num());
     bGood &= TestNull(TEXT("An unknown sample is absent"), LDBreakoutPresets::Find(FName(TEXT("breakout_missing"))));
+    return bGood;
+}
+
+// Skill crafting: a slot holds one crafted delivery row of its own (the slot is the skill), placed and changed by SetDelivery.
+namespace GrowthDeliveryTests
+{
+const FName QTargeted(TEXT("craft_q_targeted")), QGround(TEXT("craft_q_ground")), QSelf(TEXT("craft_q_self")),
+    WGround(TEXT("craft_w_ground")), EDirectional(TEXT("craft_e_directional")), Blaze(TEXT("build_blaze")), Elbow(TEXT("active_elbow"));
+
+FLDGrowthBuild Holding(const FLDDemoContentDefinitions& Content, uint8 Level, std::initializer_list<TPair<FName, uint8>> Rows)
+{
+    FLDGrowthBuild Build = LDProgression::StartBuild(Content);
+    Build.Level = Level;
+    for (const TPair<FName, uint8>& Row : Rows) { Build.Actives.Add({Row.Key, Row.Value}); }
+    LDProgression::NormalizeBuild(Build);
+    return Build;
+}
+
+ELDGrowthReason Set(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, uint8 Slot, FName Delivery,
+    FLDGrowthBuild& Out, FName& Replaced, TArray<uint16>& Reclaimed)
+{
+    return LDProgression::ApplySetDelivery(Content, Build, Slot, Delivery, GrowthCardTests::Live(), Out, Replaced, Reclaimed);
+}
+
+bool SameActives(const FLDGrowthBuild& A, const FLDGrowthBuild& B)
+{
+    if (A.Actives.Num() != B.Actives.Num()) { return false; }
+    for (int32 Index = 0; Index < A.Actives.Num(); ++Index)
+    {
+        if (A.Actives[Index].Id != B.Actives[Index].Id || A.Actives[Index].Slot != B.Actives[Index].Slot) { return false; }
+    }
+    return true;
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthDeliverySlotsTest, "Lockdown.Rules.Growth.Delivery.Slots",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGrowthDeliverySlotsTest::RunTest(const FString& Parameters)
+{
+    using namespace GrowthDeliveryTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    FLDGrowthBuild Out;
+    FName Replaced;
+    TArray<uint16> Reclaimed;
+    // One slot unlocks per active opportunity the level has earned: Q at level 1, W at 2, E at 5.
+    bool bGood = TestTrue(TEXT("Slots unlock with the active opportunities (1 / 2 / 3 at levels 1 / 2 / 5)"),
+        LDProgression::UnlockedSlots(Content, Holding(Content, 1, {})) == 1 && LDProgression::UnlockedSlots(Content, Holding(Content, 2, {})) == 2
+        && LDProgression::UnlockedSlots(Content, Holding(Content, 4, {})) == 2 && LDProgression::UnlockedSlots(Content, Holding(Content, 5, {})) == 3
+        && LDProgression::UnlockedSlots(Content, Holding(Content, 12, {})) == 3);
+    // The same delivery sits in two slots as two skills, each its own row.
+    const FLDGrowthBuild Q = Holding(Content, 2, {{QGround, 0}});
+    bGood &= GrowthTestReason(*this, TEXT("Ground into the empty unlocked W while Q is ground"),
+        Set(Content, Q, 1, WGround, Out, Replaced, Reclaimed), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("Q and W both hold the ground delivery, each its own slot's row"),
+        Out.Actives.Num() == 2 && Out.Actives[0].Id == QGround && Out.Actives[0].Slot == 0 && Out.Actives[1].Id == WGround
+        && Out.Actives[1].Slot == 1 && Replaced.IsNone() && LDProgression::ValidateBuild(Content, Out) == ELDGrowthReason::None);
+    bGood &= GrowthTestReason(*this, TEXT("A stored row outside its own slot is invalid"),
+        LDProgression::ValidateBuild(Content, Holding(Content, 2, {{QGround, 1}})), ELDGrowthReason::DataInvalid);
+    // Refusals.
+    bGood &= GrowthTestReason(*this, TEXT("Another slot's row is refused"), Set(Content, Q, 1, QSelf, Out, Replaced, Reclaimed),
+        ELDGrowthReason::InvalidOption);
+    bGood &= GrowthTestReason(*this, TEXT("A fixed active is no delivery"), Set(Content, Q, 1, Elbow, Out, Replaced, Reclaimed),
+        ELDGrowthReason::InvalidOption);
+    bGood &= GrowthTestReason(*this, TEXT("The row already in the slot is refused"), Set(Content, Q, 0, QGround, Out, Replaced, Reclaimed),
+        ELDGrowthReason::InvalidOption);
+    bGood &= GrowthTestReason(*this, TEXT("A slot outside Q/W/E is refused"), Set(Content, Q, 3, WGround, Out, Replaced, Reclaimed),
+        ELDGrowthReason::InvalidRequest);
+    bGood &= GrowthTestReason(*this, TEXT("An empty slot the level has not unlocked is refused"),
+        Set(Content, Holding(Content, 4, {{QGround, 0}, {WGround, 1}}), 2, EDirectional, Out, Replaced, Reclaimed),
+        ELDGrowthReason::SlotLocked);
+    bGood &= GrowthTestReason(*this, TEXT("A slot holding a fixed active is refused"),
+        Set(Content, Holding(Content, 1, {{Elbow, 0}}), 0, QGround, Out, Replaced, Reclaimed), ELDGrowthReason::SlotOccupied);
+    LDProgression::FBuildContext Closed;
+    Closed.LifePhase = ELDLifePhase::Alive;
+    bGood &= GrowthTestReason(*this, TEXT("SetDelivery is closed when learning is"),
+        LDProgression::ApplySetDelivery(Content, Q, 1, WGround, Closed, Out, Replaced, Reclaimed), ELDGrowthReason::PhaseClosed);
+    bGood &= TestTrue(TEXT("A refusal leaves the build unchanged"), SameActives(Out, Q));
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthDeliverySwapTest, "Lockdown.Rules.Growth.Delivery.Swap",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGrowthDeliverySwapTest::RunTest(const FString& Parameters)
+{
+    using namespace GrowthDeliveryTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    FLDGrowthBuild Build = Holding(Content, 1, {{QTargeted, 0}});
+    uint16 Serial = 0;
+    FLDGrowthBuild Out;
+    FLDCardTarget OnQ;
+    OnQ.Kind = ELDCardTargetKind::Skill;
+    OnQ.Active = QTargeted;
+    bool bGood = GrowthTestReason(*this, TEXT("A build card goes into the library"), LDProgression::ReceiveCard(Content, Build, Blaze, 0, Serial),
+        ELDGrowthReason::None);
+    bGood &= GrowthTestReason(*this, TEXT("The build card installs on Q"),
+        LDProgression::ApplyInstallCard(Content, Build, Serial, OnQ, GrowthCardTests::Live(), Out), ELDGrowthReason::None);
+    Build = Out;
+    FName Replaced;
+    TArray<uint16> Reclaimed;
+    bGood &= GrowthTestReason(*this, TEXT("Q changes its delivery to ground"), Set(Content, Build, 0, QGround, Out, Replaced, Reclaimed),
+        ELDGrowthReason::None);
+    const FLDCardInstance* Card = Out.FindCard(Serial);
+    bGood &= TestTrue(TEXT("The slot keeps its skill under the new row and names the row it held"),
+        Out.Actives.Num() == 1 && Out.Actives[0].Id == QGround && Out.Actives[0].Slot == 0 && Replaced == QTargeted);
+    bGood &= TestTrue(TEXT("The fitting build card moves onto the new delivery"),
+        Card && Card->Target.Kind == ELDCardTargetKind::Skill && Card->Target.Active == QGround && Reclaimed.IsEmpty()
+        && LDProgression::ValidateBuild(Content, Out) == ELDGrowthReason::None);
+    // A pending blueprint or an offer never holds a crafted row.
+    FLDGrowthBuild Pending = Build;
+    Pending.PendingBlueprints.Add(WGround);
+    bGood &= GrowthTestReason(*this, TEXT("A crafted row is never a pending blueprint"), LDProgression::ValidateBuild(Content, Pending),
+        ELDGrowthReason::DataInvalid);
+    TArray<FName> Stock;
+    LDProgression::EligibleBlueprints(Content, Build, Stock);
+    TArray<FName> Offer;
+    LDProgression::EligibleActives(Content, Build, 2, Offer);
+    const auto Crafted = [&Content](const TArray<FName>& Ids)
+    {
+        return Ids.ContainsByPredicate([&Content](FName Id)
+        {
+            return Content.Abilities.ContainsByPredicate([Id](const FLDDemoAbilityDefinition& Row) { return Row.bCrafted && FName(*Row.Id) == Id; });
+        });
+    };
+    bGood &= TestTrue(TEXT("Crafted rows are never in an active offer or the shop's skill stock"),
+        !Stock.IsEmpty() && !Offer.IsEmpty() && !Crafted(Stock) && !Crafted(Offer));
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthDeliveryDefaultTest, "Lockdown.Rules.Growth.Delivery.DefaultLoadout",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGrowthDeliveryDefaultTest::RunTest(const FString& Parameters)
+{
+    using namespace GrowthDeliveryTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    bool bGood = TestTrue(TEXT("The default loadout is Q targeted, W ground, E directional"),
+        LDProgression::DefaultDelivery(Content, 0) == QTargeted && LDProgression::DefaultDelivery(Content, 1) == WGround
+        && LDProgression::DefaultDelivery(Content, 2) == EDirectional && LDProgression::DefaultDelivery(Content, 3).IsNone());
+    // A skipped opening offer still leaves a castable Q.
+    FLDGrowthBuild Out;
+    int64 Points = 0;
+    LDProgression::FChoiceOutcome Placed;
+    FName PlacedId;
+    bGood &= GrowthTestReason(*this, TEXT("The opening offer is skipped"), LDProgression::ApplySkipActiveOffer(Content,
+        LDProgression::StartBuild(Content), GrowthCardTests::Live(), Out, Points, &Placed, &PlacedId), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("The skip pays its points and places Q's default delivery"),
+        Points > 0 && Placed.Result == ELDBuildChoiceResult::Learned && Placed.Slot == 0 && PlacedId == QTargeted
+        && Out.Actives.Num() == 1 && Out.Actives[0].Id == QTargeted && Out.Actives[0].Slot == 0);
+    const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate(
+        [](const FLDDemoAbilityDefinition& Ability) { return FName(*Ability.Id) == QTargeted; });
+    bGood &= TestTrue(TEXT("The placed blank is castable bare: it carries its own damage and a cost the bar holds"),
+        Row && Row->bCrafted && !Row->Opening && Row->CooldownFamily == TEXT("cd_craft_q")
+        && Row->Values.MomentumCostP2 <= Content.Parameters.Momentum.MaxP2 && !Row->Values.Effects.IsEmpty());
+    // A skip at level 2 with Q held fills W; with every unlocked slot held it places nothing.
+    bGood &= GrowthTestReason(*this, TEXT("A level-2 skip"), LDProgression::ApplySkipActiveOffer(Content,
+        Holding(Content, 2, {{Elbow, 0}}), GrowthCardTests::Live(), Out, Points, &Placed, &PlacedId), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("W takes its default delivery"), Placed.Slot == 1 && PlacedId == WGround && Out.Actives.Num() == 2);
+    bGood &= GrowthTestReason(*this, TEXT("A skip with the unlocked slots held"), LDProgression::ApplySkipActiveOffer(Content,
+        Holding(Content, 1, {{Elbow, 0}}), GrowthCardTests::Live(), Out, Points, &Placed, &PlacedId), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("Nothing is placed"), Placed.Result == ELDBuildChoiceResult::None && PlacedId.IsNone() && Out.Actives.Num() == 1);
     return bGood;
 }
 

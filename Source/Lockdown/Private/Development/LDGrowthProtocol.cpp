@@ -112,6 +112,7 @@ bool LDGrowthWire::IsKnownBuildKind(ELDBuildCommandKind Kind)
     case ELDBuildCommandKind::ShopBuy:
     case ELDBuildCommandKind::ShopRefresh:
     case ELDBuildCommandKind::SellBlueprint:
+    case ELDBuildCommandKind::SetDelivery:
         return true;
     case ELDBuildCommandKind::None:
         break;
@@ -228,6 +229,7 @@ const TCHAR* LDGrowthWire::ReasonName(ELDGrowthReason Reason)
     case ELDGrowthReason::SkillPointLimit: return TEXT("SkillPointLimit");
     case ELDGrowthReason::NoShop: return TEXT("NoShop");
     case ELDGrowthReason::MedalLimit: return TEXT("MedalLimit");
+    case ELDGrowthReason::SlotLocked: return TEXT("SlotLocked");
     }
     return TEXT("Unknown");
 }

@@ -354,6 +354,7 @@ ELDGrowthReason LDProgression::ValidateBuild(const FLDDemoContentDefinitions& Co
         const FLDLearnedActive& Active = Build.Actives[Index];
         const FLDDemoAbilityDefinition* Ability = ProgressionFindAbility(Content, Active.Id);
         if (Active.Slot >= Content.Progression.ActiveSlots || !Ability
+            || (Ability->bCrafted && CraftedSlot(*Ability) != int32(Active.Slot))
             || (Active.Branch != ELDSkillBranch::None && !Ability->FindBranch(Active.Branch))
             || (Index > 0 && Build.Actives[Index - 1].Slot >= Active.Slot)
             || Build.Actives.ContainsByPredicate([&Active](const FLDLearnedActive& Other) { return &Other != &Active && Other.Id == Active.Id; }))
@@ -368,7 +369,8 @@ ELDGrowthReason LDProgression::ValidateBuild(const FLDDemoContentDefinitions& Co
     for (int32 Index = 0; Index < Build.PendingBlueprints.Num(); ++Index)
     {
         const FName Id = Build.PendingBlueprints[Index];
-        if (!ProgressionFindAbility(Content, Id) || Build.FindActive(Id)
+        const FLDDemoAbilityDefinition* Ability = ProgressionFindAbility(Content, Id);
+        if (!Ability || Ability->bCrafted || Build.FindActive(Id)
             || (Index > 0 && !ProgressionIdLess(Build.PendingBlueprints[Index - 1], Id)))
         {
             return ELDGrowthReason::DataInvalid;
@@ -424,7 +426,8 @@ ELDGrowthReason LDProgression::EligibleActives(const FLDDemoContentDefinitions& 
     for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
     {
         const FName Id(*Ability.Id);
-        if ((Ordinal == 1 && !Ability.Opening) || Build.FindActive(Id) || Build.HasBlueprint(Id))
+        // A crafted delivery is placed by SetDelivery, never offered.
+        if (Ability.bCrafted || (Ordinal == 1 && !Ability.Opening) || Build.FindActive(Id) || Build.HasBlueprint(Id))
         {
             continue;
         }
@@ -556,6 +559,7 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::ShopBuy:
     case ELDBuildCommandKind::ShopRefresh:
     case ELDBuildCommandKind::SellBlueprint:
+    case ELDBuildCommandKind::SetDelivery:
         break;
     default:
         return ELDGrowthReason::InvalidRequest;
@@ -577,6 +581,8 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     // A pending blueprint replaces a learned skill or is sold whenever it could be learned.
     case ELDBuildCommandKind::ReplaceActive:
     case ELDBuildCommandKind::SellBlueprint:
+    // A slot's crafted delivery is put or changed whenever a blueprint could be learned.
+    case ELDBuildCommandKind::SetDelivery:
     // Spec §6.1/§6.4: the card commands are open whenever the build is.
     case ELDBuildCommandKind::PickCard:
     case ELDBuildCommandKind::SkipCards:
@@ -760,10 +766,12 @@ ELDGrowthReason ProgressionAwardPoints(FLDGrowthBuild& Build, int64 Points)
 }
 
 ELDGrowthReason LDProgression::ApplySkipActiveOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
-    const FBuildContext& Context, FLDGrowthBuild& Out, int64& OutPoints)
+    const FBuildContext& Context, FLDGrowthBuild& Out, int64& OutPoints, FChoiceOutcome* OutPlaced, FName* OutPlacedId)
 {
     Out = Current;
     OutPoints = 0;
+    if (OutPlaced) { *OutPlaced = FChoiceOutcome(); }
+    if (OutPlacedId) { *OutPlacedId = NAME_None; }
     if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None) { return Reason; }
     if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::SkipActiveOffer, Context); Reason != ELDGrowthReason::None)
     { return Reason; }
@@ -774,7 +782,55 @@ ELDGrowthReason LDProgression::ApplySkipActiveOffer(const FLDDemoContentDefiniti
         return Reason;
     }
     OutPoints = Points;
+    // The skipped opportunity's slot still gets a skill: the lowest empty unlocked slot takes its default delivery.
+    for (uint8 Slot = 0; Slot < UnlockedSlots(Content, Current); ++Slot)
+    {
+        if (Current.ActiveInSlot(Slot) != INDEX_NONE) { continue; }
+        const FName Default = DefaultDelivery(Content, Slot);
+        if (Default.IsNone()) { Out = Current; OutPoints = 0; return ELDGrowthReason::DataInvalid; }
+        Out.Actives.Add({Default, Slot});
+        ProgressionSortBuild(Out);
+        if (OutPlaced) { OutPlaced->Result = ELDBuildChoiceResult::Learned; OutPlaced->Slot = Slot; }
+        if (OutPlacedId) { *OutPlacedId = Default; }
+        break;
+    }
     return ELDGrowthReason::None;
+}
+
+int32 LDProgression::CraftedSlot(const FLDDemoAbilityDefinition& Ability)
+{
+    if (!Ability.bCrafted) { return INDEX_NONE; }
+    switch (Ability.GetNativeId())
+    {
+    case ELDDemoAbilityId::CraftQGround: case ELDDemoAbilityId::CraftQDirectional:
+    case ELDDemoAbilityId::CraftQTargeted: case ELDDemoAbilityId::CraftQSelf: return 0;
+    case ELDDemoAbilityId::CraftWGround: case ELDDemoAbilityId::CraftWDirectional:
+    case ELDDemoAbilityId::CraftWTargeted: case ELDDemoAbilityId::CraftWSelf: return 1;
+    case ELDDemoAbilityId::CraftEGround: case ELDDemoAbilityId::CraftEDirectional:
+    case ELDDemoAbilityId::CraftETargeted: case ELDDemoAbilityId::CraftESelf: return 2;
+    default: return INDEX_NONE;
+    }
+}
+
+FName LDProgression::CraftedRow(const FLDDemoContentDefinitions& Content, uint8 Slot, ELDDemoTargetMode Mode)
+{
+    for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
+    {
+        if (Ability.bCrafted && CraftedSlot(Ability) == int32(Slot) && Ability.Target.Mode == Mode) { return FName(*Ability.Id); }
+    }
+    return NAME_None;
+}
+
+FName LDProgression::DefaultDelivery(const FLDDemoContentDefinitions& Content, uint8 Slot)
+{
+    static constexpr ELDDemoTargetMode Defaults[] = {ELDDemoTargetMode::Unit, ELDDemoTargetMode::GroundPoint,
+        ELDDemoTargetMode::DirectionProjectile};
+    return Slot < UE_ARRAY_COUNT(Defaults) ? CraftedRow(Content, Slot, Defaults[Slot]) : NAME_None;
+}
+
+uint8 LDProgression::UnlockedSlots(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build)
+{
+    return uint8(FMath::Min<int32>(ActiveOpportunitiesAt(Content.Progression, Build.Level), 3));
 }
 
 ELDGrowthReason LDProgression::ApplyLearnBlueprint(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
@@ -980,6 +1036,79 @@ ELDGrowthReason LDProgression::ApplyReplaceActive(const FLDDemoContentDefinition
     Out.Actives.Add({Blueprint, Slot});
     ProgressionSortBuild(Out);
     ProgressionTransferOrReclaimAttachments(Content, Out, OutForgotten, Blueprint, OutReclaimed);
+    return ELDGrowthReason::None;
+}
+
+ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+    uint8 Slot, FName Delivery, const FBuildContext& Context, FLDGrowthBuild& Out, FName& OutReplaced,
+    TArray<uint16>& OutReclaimed)
+{
+    Out = Current;
+    OutReplaced = NAME_None;
+    OutReclaimed.Reset();
+    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None)
+    {
+        return Reason;
+    }
+    if (Slot >= 3)
+    {
+        return ELDGrowthReason::InvalidRequest;
+    }
+    const FLDDemoAbilityDefinition* Row = ProgressionFindAbility(Content, Delivery);
+    if (!Row || CraftedSlot(*Row) != int32(Slot))
+    {
+        return ELDGrowthReason::InvalidOption;
+    }
+    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::SetDelivery, Context); Reason != ELDGrowthReason::None)
+    {
+        return Reason;
+    }
+    const int32 Index = Current.ActiveInSlot(Slot);
+    if (Index == INDEX_NONE)
+    {
+        if (Slot >= UnlockedSlots(Content, Current)) { return ELDGrowthReason::SlotLocked; }
+        Out.Actives.Add({Delivery, Slot});
+        ProgressionSortBuild(Out);
+        return ELDGrowthReason::None;
+    }
+    const FLDDemoAbilityDefinition* Held = ProgressionFindAbility(Content, Current.Actives[Index].Id);
+    if (!Held || !Held->bCrafted)
+    {
+        return ELDGrowthReason::SlotOccupied;
+    }
+    if (Current.Actives[Index].Id == Delivery)
+    {
+        return ELDGrowthReason::InvalidOption;
+    }
+    // The slot keeps its skill (and, in Combat, its cooldown family track); only the delivery changes. The cards the new
+    // delivery can carry move over; the others go back to the library.
+    OutReplaced = Current.Actives[Index].Id;
+    Out.Actives[Index].Id = Delivery;
+    Out.Actives[Index].Branch = ELDSkillBranch::None;
+    ProgressionTransferOrReclaimAttachments(Content, Out, OutReplaced, Delivery, OutReclaimed);
+    // Like an install, a move never leaves a skill that costs more momentum than the bar holds: the newest moved build cards
+    // go back to the library until it fits.
+    int64 CostP2 = Row->Values.MomentumCostP2;
+    TArray<int32> Moved;
+    for (int32 CardIndex = 0; CardIndex < Out.Cards.Num(); ++CardIndex)
+    {
+        const FLDCardInstance& Card = Out.Cards[CardIndex];
+        const FLDDemoCardDefinition* Definition = Card.Target.Kind == ELDCardTargetKind::Skill && Card.Target.Active == Delivery
+            ? ProgressionFindCard(Content, Card.Id) : nullptr;
+        if (Definition && Definition->Form == ELDCardForm::Build)
+        {
+            CostP2 += LDSkillCraft::MomentumCostP2(*Definition);
+            Moved.Add(CardIndex);
+        }
+    }
+    for (int32 Last = Moved.Num() - 1; Last >= 0 && CostP2 > Content.Parameters.Momentum.MaxP2; --Last)
+    {
+        FLDCardInstance& Card = Out.Cards[Moved[Last]];
+        CostP2 -= LDSkillCraft::MomentumCostP2(*ProgressionFindCard(Content, Card.Id));
+        Card.Target = FLDCardTarget();
+        OutReclaimed.Add(Card.Serial);
+    }
+    OutReclaimed.Sort();
     return ELDGrowthReason::None;
 }
 
@@ -2192,7 +2321,7 @@ void LDProgression::EligibleBlueprints(const FLDDemoContentDefinitions& Content,
     for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
     {
         const FName Id(*Ability.Id);
-        if (!Build.FindActive(Id) && !Build.HasBlueprint(Id))
+        if (!Ability.bCrafted && !Build.FindActive(Id) && !Build.HasBlueprint(Id))
         {
             Out.Add(Id);
         }

@@ -45,7 +45,9 @@ enum class ELDBuildCommandKind : uint8
     // shelf. 38 (the card sale) and 39 (the pick ticket) are retired.
     ShopBuy = 36, ShopRefresh = 37,
     // Sell a pending blueprint (Blueprint) for GROWTH.BlueprintSellPoints unspent stat points.
-    SellBlueprint = 29
+    SellBlueprint = 29,
+    // Put the crafted delivery row Option (craft_<slot>_<delivery>) into Slot 0..2 (LDProgression::ApplySetDelivery).
+    SetDelivery = 40
 };
 
 // What one rest shop slot holds (spec §3.13).
@@ -157,7 +159,10 @@ enum class ELDGrowthReason : uint16
     // SkillPointLimit (the match's bought skill points are all taken), NoShop (no shelf stocked yet: the opening rest has
     // none), MedalLimit (the match's bought medals are all taken). 200 (the vouchers), 205 and 206 (the pick ticket) and 207
     // (the card sale) are retired.
-    ShopSoldOut = 201, ShopStale = 202, SkillPointLimit = 203, NoShop = 204, MedalLimit = 208
+    ShopSoldOut = 201, ShopStale = 202, SkillPointLimit = 203, NoShop = 204, MedalLimit = 208,
+    // Skill crafting (allocated 210-219): SlotLocked (SetDelivery into an empty slot the level has not unlocked yet,
+    // LDProgression::UnlockedSlots).
+    SlotLocked = 210
 };
 
 // Fixed 64-byte UTF-8 definition identity shared with Combat: at most 63 content bytes, NUL terminated,
@@ -437,7 +442,7 @@ struct LOCKDOWN_API FLDBuildCommand
     UPROPERTY() uint64 ExpectedBuildRevision = 0;
     UPROPERTY() FLDDemoContentDigest CatalogDigest;
     UPROPERTY() ELDBuildCommandKind Kind = ELDBuildCommandKind::None;
-    // ActiveChoice: the offer and the chosen active of it.
+    // ActiveChoice: the offer and the chosen active of it. SetDelivery: Option alone names the crafted delivery row.
     UPROPERTY() FGuid OfferId;
     UPROPERTY() uint64 OfferRevision = 0;
     UPROPERTY() FLDDefinitionWire Option;
@@ -449,7 +454,7 @@ struct LOCKDOWN_API FLDBuildCommand
     static constexpr uint8 ShopMedalSlot = 0xFD;
 
     // ActiveChoice with bLearnIfPossible: the preferred slot 0..2 or AnySlot; LearnBlueprint: the empty slot 0..2;
-    // ReplaceActive, ForgetActive and RankUpSkill: the learned slot 0..2; ShopBuy: the shelf slot, ShopSkillPointSlot or ShopMedalSlot.
+    // ReplaceActive, ForgetActive and RankUpSkill: the learned slot 0..2; SetDelivery: the slot 0..2; ShopBuy: the shelf slot, ShopSkillPointSlot or ShopMedalSlot.
     // Respec and ShopRefresh leave it at AnySlot.
     UPROPERTY() uint8 Slot = AnySlot;
     // RankUpSkill: the next branch path of the skill in Slot (A|B at rank 1, A1|A2 under A, B1|B2 under B).
@@ -483,7 +488,8 @@ struct LOCKDOWN_API FLDBuildReceipt
     UPROPERTY() FGuid OfferId;
     UPROPERTY() uint8 OpportunityOrdinal = 0;
     // ActiveChoice: the chosen active; LearnBlueprint and ReplaceActive: the learned blueprint; ShopBuy: the skill or card
-    // received (a card also names CardSerial/CardId).
+    // received (a card also names CardSerial/CardId); SetDelivery: the delivery row now in LearnedSlot; SkipActiveOffer: the
+    // default delivery placed in LearnedSlot (ChoiceResult Learned), None when no slot was empty.
     UPROPERTY() FName DefinitionId;
     UPROPERTY() ELDBuildChoiceResult ChoiceResult = ELDBuildChoiceResult::None;
     // Learned: its slot (0 = Q, 1 = W, 2 = E).
@@ -504,7 +510,8 @@ struct LOCKDOWN_API FLDBuildReceipt
     UPROPERTY() int32 CardRerollsAfter = 0;
     UPROPERTY() bool bHasNextOffer = false;
     UPROPERTY() FGuid NextOfferId;
-    // ReplaceActive and ForgetActive: the forgotten active.
+    // ReplaceActive and ForgetActive: the forgotten active; SetDelivery: the crafted row the slot held before (None for an
+    // empty slot).
     UPROPERTY() FName ForgottenId;
     // RankUpSkill: the branch now held by the skill in LearnedSlot (DefinitionId).
     UPROPERTY() ELDSkillBranch Branch = ELDSkillBranch::None;

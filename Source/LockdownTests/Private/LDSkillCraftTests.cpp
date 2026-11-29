@@ -181,7 +181,7 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     using namespace LDSkillCraftTestDetail;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
-    const FName Ground(TEXT("craft_ground")), Bolt(TEXT("craft_directional")), Blaze(TEXT("build_blaze")), Frost(TEXT("build_frost")),
+    const FName Ground(TEXT("craft_q_ground")), Bolt(TEXT("craft_w_directional")), Blaze(TEXT("build_blaze")), Frost(TEXT("build_frost")),
         Snare(TEXT("build_snare")), Elbow(TEXT("active_elbow"));
     const FLDDemoAbilityDefinition* Host = nullptr;
     const FLDDemoCardDefinition* BlazeCard = nullptr;

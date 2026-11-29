@@ -55,10 +55,18 @@ const FNativeId NativeIds[] =
     DEMO_ID("abilities", "active_school_bag", ELDDemoAbilityId, ActiveSchoolBag),
     DEMO_ID("abilities", "active_flurry_rush", ELDDemoAbilityId, ActiveFlurryRush),
     DEMO_ID("abilities", "active_cordon_tape", ELDDemoAbilityId, ActiveCordonTape),
-    DEMO_ID("abilities", "craft_ground", ELDDemoAbilityId, CraftGround),
-    DEMO_ID("abilities", "craft_directional", ELDDemoAbilityId, CraftDirectional),
-    DEMO_ID("abilities", "craft_targeted", ELDDemoAbilityId, CraftTargeted),
-    DEMO_ID("abilities", "craft_self", ELDDemoAbilityId, CraftSelf),
+    DEMO_ID("abilities", "craft_q_ground", ELDDemoAbilityId, CraftQGround),
+    DEMO_ID("abilities", "craft_q_directional", ELDDemoAbilityId, CraftQDirectional),
+    DEMO_ID("abilities", "craft_q_targeted", ELDDemoAbilityId, CraftQTargeted),
+    DEMO_ID("abilities", "craft_q_self", ELDDemoAbilityId, CraftQSelf),
+    DEMO_ID("abilities", "craft_w_ground", ELDDemoAbilityId, CraftWGround),
+    DEMO_ID("abilities", "craft_w_directional", ELDDemoAbilityId, CraftWDirectional),
+    DEMO_ID("abilities", "craft_w_targeted", ELDDemoAbilityId, CraftWTargeted),
+    DEMO_ID("abilities", "craft_w_self", ELDDemoAbilityId, CraftWSelf),
+    DEMO_ID("abilities", "craft_e_ground", ELDDemoAbilityId, CraftEGround),
+    DEMO_ID("abilities", "craft_e_directional", ELDDemoAbilityId, CraftEDirectional),
+    DEMO_ID("abilities", "craft_e_targeted", ELDDemoAbilityId, CraftETargeted),
+    DEMO_ID("abilities", "craft_e_self", ELDDemoAbilityId, CraftESelf),
     DEMO_ID("stats", "stat_physique", ELDDemoStatId, StatPhysique),
     DEMO_ID("stats", "stat_thick_skin", ELDDemoStatId, StatThickSkin),
     DEMO_ID("stats", "stat_strength", ELDDemoStatId, StatStrength),
@@ -2802,13 +2810,14 @@ bool Ability(const FValue& Value, FLDDemoAbilityDefinition& Out, FCheck& Check, 
         Mode = ELDDemoTargetMode::GroundPoint;
         ExpectedOps = OpBit(EOp::CordonLine) | OpBit(EOp::Damage) | OpBit(EOp::Slow); break;
     // Modular skill crafting: the delivery blanks; they have no branches and LDSkillCraft composes their build cards.
-    case ELDDemoAbilityId::CraftGround:
+    // One row per Q/W/E slot and delivery (craft_<slot>_<delivery>); a slot's rows share the family cd_craft_<slot>.
+    case ELDDemoAbilityId::CraftQGround: case ELDDemoAbilityId::CraftWGround: case ELDDemoAbilityId::CraftEGround:
         bCraftedId = true; Mode = ELDDemoTargetMode::GroundPoint; ExpectedOps = OpBit(EOp::GroundImpact) | OpBit(EOp::Damage); break;
-    case ELDDemoAbilityId::CraftDirectional:
+    case ELDDemoAbilityId::CraftQDirectional: case ELDDemoAbilityId::CraftWDirectional: case ELDDemoAbilityId::CraftEDirectional:
         bCraftedId = true; Mode = ELDDemoTargetMode::DirectionProjectile; ExpectedOps = OpBit(EOp::Damage); break;
-    case ELDDemoAbilityId::CraftTargeted:
+    case ELDDemoAbilityId::CraftQTargeted: case ELDDemoAbilityId::CraftWTargeted: case ELDDemoAbilityId::CraftETargeted:
         bCraftedId = true; Mode = ELDDemoTargetMode::Unit; ExpectedOps = OpBit(EOp::Damage); break;
-    case ELDDemoAbilityId::CraftSelf:
+    case ELDDemoAbilityId::CraftQSelf: case ELDDemoAbilityId::CraftWSelf: case ELDDemoAbilityId::CraftESelf:
         bCraftedId = true; ExpectedOps = OpBit(EOp::SelfArea) | OpBit(EOp::Damage); break;
     default:
         return Check.Require(false, Path, TEXT("unimplemented ability projection"));
@@ -2823,8 +2832,9 @@ bool Ability(const FValue& Value, FLDDemoAbilityDefinition& Out, FCheck& Check, 
         || !Check.Require(Out.Target.Mode == Mode, Path, TEXT("wrong definition target"))
         || !F.Fixed(TEXT("windup"), TEXT("ms"), TEXT("ms"), Out.WindupMs)
         || !F.Identifier(TEXT("cooldown_family"), Out.CooldownFamily)
-        || !Check.Require(Out.CooldownFamily == TEXT("cd_")
-            + (Out.Id.StartsWith(TEXT("active_"), ESearchCase::CaseSensitive) ? Out.Id.Mid(7) : Out.Id), Path, TEXT("wrong cooldown family"))
+        || !Check.Require(Out.CooldownFamily == TEXT("cd_") + (bCraftedId ? Out.Id.Left(7)
+            : Out.Id.StartsWith(TEXT("active_"), ESearchCase::CaseSensitive) ? Out.Id.Mid(7) : Out.Id), Path, TEXT("wrong cooldown family"))
+        || !Check.Require(!(bCraftedId && Out.Opening), Path, TEXT("a crafted delivery is placed by the player, never offered"))
         || !SkillElementField(F, Out.Element, Check, Path) || !HitTypeField(F, Out.HitType, Check, Path)
         || !VocabField(F, Out.VocabMask, 0, Check, Path)
         || !Values(F, Out.Values, ExpectedOps, Check, Path)

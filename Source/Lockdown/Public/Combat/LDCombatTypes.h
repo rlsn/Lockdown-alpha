@@ -301,9 +301,11 @@ struct FLDCombatBindingPlan
 {
     ELDCombatEntry Entry=ELDCombatEntry::None;
     FLDCombatSourceRef Source;
-    FGuid IssuedCooldownId;      // persistent cooldown identity, one per learned definition
+    FGuid IssuedCooldownId;      // persistent cooldown identity, one per learned definition (per slot for crafted rows)
     int64 ReadyAtMs=0;           // inherited absolute end; <= now means ready
     bool bNewTrack=false;
+    // A crafted slot changed its delivery: its cooldown family's existing track now binds Source.DefinitionId.
+    bool bRebind=false;
 };
 
 // Opaque and move-only; only ALDCombatDirector::ApplyBuildChange consumes it inside the same permit scope.

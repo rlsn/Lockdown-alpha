@@ -309,15 +309,40 @@ namespace LDProgression
     // The slot a learn takes: Preferred when it is an empty slot 0..2, otherwise the lowest empty one; false when full.
     LOCKDOWN_API bool PickLearnSlot(const FLDGrowthBuild& Build, uint8 Preferred, uint8& OutSlot);
 
+    // ---- Crafted deliveries (COMBAT_AND_GROWTH 白板技能合成) ----
+    // A crafted delivery row craft_<q|w|e>_<delivery> belongs to one slot; the slot, not the delivery, is the skill. The rows
+    // of a slot share its cooldown family, so changing the slot's delivery keeps its cooldown.
+
+    // The slot 0..2 a crafted row belongs to; INDEX_NONE for a fixed active (or an unknown native id).
+    LOCKDOWN_API int32 CraftedSlot(const FLDDemoAbilityDefinition& Ability);
+    // The crafted row of Slot whose delivery is Mode (GroundPoint, DirectionProjectile, Unit or Self); None when there is none.
+    LOCKDOWN_API FName CraftedRow(const FLDDemoContentDefinitions& Content, uint8 Slot, ELDDemoTargetMode Mode);
+    // The delivery a slot holds by default: Q targeted, W ground, E directional.
+    LOCKDOWN_API FName DefaultDelivery(const FLDDemoContentDefinitions& Content, uint8 Slot);
+    // The slots a delivery may be put into: one per active opportunity the level has earned (the opening one, then one per
+    // progression.active_offer_levels entry reached), at most the three slots. Fixed actives still learn into any empty slot.
+    LOCKDOWN_API uint8 UnlockedSlots(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build);
+    // SetDelivery: the crafted row Delivery (which must belong to Slot) into Slot, open whenever LearnBlueprint is. The slot is
+    // empty and unlocked, or holds another crafted row: that row leaves (OutReplaced) and every card on it that the new
+    // delivery can carry moves over, the rest back to the library (OutReclaimed). InvalidRequest for a slot outside 0..2,
+    // InvalidOption for a fixed active, another slot's row or the row already there, SlotLocked for an empty locked slot,
+    // SlotOccupied for a slot holding a fixed active.
+    LOCKDOWN_API ELDGrowthReason ApplySetDelivery(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+        uint8 Slot, FName Delivery, const FBuildContext& Context, FLDGrowthBuild& Out, FName& OutReplaced,
+        TArray<uint16>& OutReclaimed);
+
     // An offered active becomes the contender's: learned in the same commit when bLearnIfPossible, LearnGate allows it and
     // a slot is empty, otherwise a pending blueprint. Option must be an active that is neither learned nor pending.
     // Revision is not changed here.
     LOCKDOWN_API ELDGrowthReason ApplyActiveChoice(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         FName Option, bool bLearnIfPossible, uint8 PreferredSlot, const FBuildContext& Context, FLDGrowthBuild& Out,
         FChoiceOutcome& Outcome, FName* OutForgotten = nullptr, TArray<uint16>* OutReclaimed = nullptr);
-    // SkipActiveOffer: GROWTH.ActiveSkipPoints awarded stat points (OutPoints) replace the chosen active.
+    // SkipActiveOffer: GROWTH.ActiveSkipPoints awarded stat points (OutPoints) replace the chosen active, and the lowest empty
+    // unlocked slot takes its DefaultDelivery in the same commit (OutPlaced; Result None when no slot is empty), so a skipped
+    // opening still leaves a castable skill.
     LOCKDOWN_API ELDGrowthReason ApplySkipActiveOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
-        const FBuildContext& Context, FLDGrowthBuild& Out, int64& OutPoints);
+        const FBuildContext& Context, FLDGrowthBuild& Out, int64& OutPoints, FChoiceOutcome* OutPlaced = nullptr,
+        FName* OutPlacedId = nullptr);
     // A pending blueprint learned into an empty slot: NoBlueprint, SlotOccupied (a full slot is replaced by
     // ApplyReplaceActive) or a LearnGate reason when refused.
     LOCKDOWN_API ELDGrowthReason ApplyLearnBlueprint(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
