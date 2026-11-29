@@ -765,12 +765,12 @@ namespace
             if (Expression && !Expression->GetParameterName().IsNone()) { Parameters.Add(Expression->GetParameterName()); }
         }
         TArray<FName> Expected{ULDArtCatalog::TintParameter, ULDArtCatalog::FlashParameter, ArtTextureParameter, TEXT("Roughness")};
-        if (bFade) { Expected.Append({ULDArtCatalog::FadeParameter, ULDArtCatalog::FadeStrengthParameter}); }
+        if (bFade) { Expected.Append({ULDArtCatalog::FadeParameter, ULDArtCatalog::FadeStrengthParameter, TEXT("LDFadeWindow")}); }
         if (bMasked) { Expected.Add(ArtAlphaCutoffParameter); }
         Parameters.Sort(FNameLexicalLess());
         Expected.Sort(FNameLexicalLess());
         const UMaterialEditorOnlyData* Inputs = Material.GetEditorOnlyData();
-        const bool bGraph = Inputs && Material.GetExpressions().Num() == (bFade ? 12 : bMasked ? 8 : 5) && Parameters == Expected
+        const bool bGraph = Inputs && Material.GetExpressions().Num() == (bFade ? 14 : bMasked ? 8 : 5) && Parameters == Expected
             && Inputs->BaseColor.IsConnected() && Inputs->Roughness.IsConnected() && Inputs->EmissiveColor.IsConnected()
             && Inputs->OpacityMask.IsConnected() == (bFade || bMasked) && Material.BlendMode == (bFade || bMasked ? BLEND_Masked : BLEND_Opaque) && Material.TwoSided;
         return bGraph || ArtFail(Error, FString::Printf(TEXT("%s does not hold the importer's graph (%d expressions, %d parameters); ")
