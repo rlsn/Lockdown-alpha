@@ -148,6 +148,22 @@ int64 LDSkillCraft::MomentumCostP2(const FLDDemoCardDefinition& Card)
     return Out;
 }
 
+void LDSkillCraft::SplitShortfall(int64 CostP2, int64 BarP2, int64 HPBpPerMomentum, int64 MaxHpP2, int64& OutMomentumP2,
+    int64& OutHealthP2)
+{
+    const int64 Cost=FMath::Max<int64>(CostP2,0);
+    OutMomentumP2=FMath::Clamp<int64>(BarP2,0,Cost);
+    const int64 Short=Cost-OutMomentumP2;
+    const int64 Rate=FMath::Max<int64>(HPBpPerMomentum,0), MaxHp=FMath::Max<int64>(MaxHpP2,0);
+    // The hp_cost formula (LDCombatActions ReleaseAbility) on the shortfall.
+    OutHealthP2=Short>0 ? MaxHp/10000*Rate*Short/100+MaxHp%10000*Rate/10000*Short/100 : 0;
+}
+
+int64 LDSkillCraft::RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2)
+{
+    return FMath::Clamp<int64>(FMath::Min(AmountP2,CapP2-RefundedP2),0,MAX_int64);
+}
+
 const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
     ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed)
 {

@@ -61,6 +61,9 @@ struct FLDCombatCastLedger
     TArray<FLDCombatBodyRef> MomentumStruck;
     bool bBrainsKeystoneRefunded=false;
     int64 PaidMomentumP2=0;
+    // The momentum the release's card and payload grants may still return (LDSkillCraft::RefundRoom): at most its compiled
+    // cost in all (GrantCastRefund), so no skill and passive set gains net momentum from its own release.
+    int64 RefundCapP2=0, RefundedP2=0;
     TArray<FLDDamageFactor> Factors;
     bool bAutoRecast=false;
     // Skill branch riders of this release (issue #287 spec §5.1, LDCombatBranchDirector.cpp): applied by every native
@@ -208,6 +211,9 @@ struct FLDCombatActiveTerms
     TOptional<FLDDemoEffectDefinition> FinalKnockbackTerms, PullTerms;
     // K12: the release pays HPCostBpPerMomentum of max HP per momentum of its cost instead of momentum (copies add).
     int64 HPCostBpPerMomentum=0;
+    // short_hp_cost (body cards): a learned release the bar cannot pay pays the bar and the shortfall in health at this
+    // share of max HP per momentum (copies add; LDSkillCraft::SplitShortfall).
+    int64 ShortHPCostBpPerMomentum=0;
     // K06: AutoRecasts repeats of this release, each AutoRecastDelayMs after the previous, at AutoRecastScaleBp.
     int32 AutoRecasts=0;
     int64 AutoRecastDelayMs=0, AutoRecastScaleBp=0;
@@ -1453,6 +1459,9 @@ private:
     // Momentum change of a contender body (a gain, a spend or a steal), clamped to the bar and booked under Kind; marks
     // the owner view. Camp members hold no momentum (CampMomentumPolicy) and ignore it. Returns the applied change.
     int64 GrantMomentum(FLDBodyCombatState& Body, int64 AmountP2, ELDMomentumBook Kind=ELDMomentumBook::Other);
+    // A card's or a payload's momentum grant caused by one release (Ledger; null outside a release grants in full): it
+    // takes only what is left of the release's refund cap and books what the bar took against it.
+    int64 GrantCastRefund(FLDBodyCombatState& Body, FLDCombatCastLedger* Ledger, int64 AmountP2, ELDMomentumBook Kind);
     // The bar over [FromMs, NowMs) of a contender body (LDMomentum::Settle with its brains rate), booked as combat/idle.
     bool SettleMomentum(FLDBodyCombatState& Body, const FLDDemoMomentumParameters& Momentum, int64 FromMs, int64 NowMs,
         int64& InOutP2, FString& Error);

@@ -309,8 +309,20 @@ bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
         const FLDCombatBag& Bag = Bags[Index];
         if (Bag.HpP2 > 0 && Bag.ExpiresAtMs > NowMs) { ++Index; continue; }
         // The blast is copied out before the bag goes: a blast may knock out a neighbour, which blows on the next pass.
-        const FLDCombatBag Blowing = Bag;
+        FLDCombatBag Blowing = Bag;
         RemoveBag(Index);
+        // bag_burst: a bag knocked out (not one that ran out) blasts harder for its owner's copies. The knock-out is the
+        // primary event; each bag goes once, so a chain of blasts reaches every live bag at most once.
+        const FLDCombatBodyRef OwnerRef = Blowing.Payload.SourceBody;
+        const FLDBodyCombatState* Owner = Blowing.HpP2 <= 0 ? FindBody(OwnerRef) : nullptr;
+        if (Owner && !Owner->bPendingDeath)
+        {
+            TArray<FLDPassiveEffectRef> Bursts;
+            if (!CollectPassiveEffects(Owner->AttributeProjection, ELDDemoEffectOp::BagBurst, Bursts, Error)) { return false; }
+            int64 BurstBp = 0;
+            for (const FLDPassiveEffectRef& Ref : Bursts) { BurstBp += Ref.Effect.RatioBp; }
+            if (BurstBp > 0) { Blowing.Payload.Factors.Add({Bursts[0].Key, BurstBp}); }
+        }
         if (!ExplodeBag(Blowing, NowMs, Error)) { return false; }
     }
     return true;

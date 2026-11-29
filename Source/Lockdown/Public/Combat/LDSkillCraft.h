@@ -45,6 +45,15 @@ namespace LDSkillCraft
     LOCKDOWN_API bool Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
         int64 MaxMomentumP2, int64& OutCostP2);
 
+    // short_hp_cost: a cost the bar holds only part of is paid with the whole bar and the shortfall in health, at
+    // HPBpPerMomentum of max HP per momentum (hp_cost's rate); a bar that covers the cost pays it all and no health.
+    LOCKDOWN_API void SplitShortfall(int64 CostP2, int64 BarP2, int64 HPBpPerMomentum, int64 MaxHpP2, int64& OutMomentumP2,
+        int64& OutHealthP2);
+
+    // The part of a release's momentum grant its refund cap still allows: grants of one release add up to at most CapP2
+    // (RefundedP2: what it already returned). Never negative.
+    LOCKDOWN_API int64 RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2);
+
     // The recipe naming a crafted skill: of the rows whose delivery is Delivery (or any) and whose every card is among
     // Installed at least its copies, the one asking the most copies in all, then a delivery-specific row over an any row,
     // then the earlier row. Installed: the id of every build card on the skill, copies repeated. Null without a match.
