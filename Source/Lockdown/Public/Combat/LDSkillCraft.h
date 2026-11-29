@@ -36,6 +36,15 @@ namespace LDSkillCraft
     // The flat momentum the copy's craft_cost adds to its host (0 without one).
     LOCKDOWN_API int64 MomentumCostP2(const FLDDemoCardDefinition& Card);
 
+    // Whether a crafted skill with these cards on it can still be released from a full bar (the install rule's question).
+    // Cards: the definition of every card installed on that skill, copies repeated. OutCostP2 is the momentum cost
+    // LDCombatSourceRules::CompileCardActive compiles: the blank's own cost plus every build card's craft_cost momentum,
+    // then the skill cards' cooldown_cost cost ratio (copies add their deltas, different cards multiply, rounded up to the
+    // next 0.01 momentum). A skill an hp_cost card pays in health is castable while that health stays below the caster's
+    // whole max HP; any other skill while its cost fits MaxMomentumP2. False on a negative or overflowing term.
+    LOCKDOWN_API bool Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
+        int64 MaxMomentumP2, int64& OutCostP2);
+
     // Folds one installed copy's level-grown effects into the host's terms:
     //   damage, zone_damage  base and every ratio add into the one package; differing types make it magical (an adaptive
     //                        package still picks its type from the caster's attack and power);

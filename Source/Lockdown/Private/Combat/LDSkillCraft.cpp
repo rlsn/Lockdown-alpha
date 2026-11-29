@@ -148,6 +148,58 @@ int64 LDSkillCraft::MomentumCostP2(const FLDDemoCardDefinition& Card)
     return Out;
 }
 
+bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
+    int64 MaxMomentumP2, int64& OutCostP2)
+{
+    using namespace LDSkillCraftDetail;
+    OutCostP2=Blank.MomentumCostP2;
+    if (OutCostP2<0) { return false; }
+    // cooldown_cost: per card id the copies add their deltas, then the ids multiply (LDCombatCards CardMultiplierBp).
+    TMap<FString,int64> CostDeltas;
+    int64 HPCostBp=0;
+    for (const FLDDemoCardDefinition* Card : Cards)
+    {
+        if (!Card) { return false; }
+        for (const FLDDemoEffectDefinition& Effect : Card->Effects)
+        {
+            switch (Effect.GetOp())
+            {
+            case ELDDemoEffectOp::CraftCost:
+                if (Card->Form!=ELDCardForm::Build || !AddInto(OutCostP2,Effect.BaseP2)) { return false; }
+                break;
+            case ELDDemoEffectOp::CooldownCost:
+                CostDeltas.FindOrAdd(Card->Id)+=Effect.CostRatioBp-10000;
+                break;
+            case ELDDemoEffectOp::HpCost:
+                if (!AddInto(HPCostBp,Effect.RatioBp)) { return false; }
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    if (!CostDeltas.IsEmpty())
+    {
+        int64 CostBp=10000;
+        for (const TPair<FString,int64>& Pair : CostDeltas)
+        {
+            const int64 Factor=FMath::Max<int64>(10000+Pair.Value,0);
+            if (Factor>0 && CostBp>MAX_int64/Factor) { return false; }
+            CostBp=CostBp*Factor/10000;
+        }
+        const int64 Cost=OutCostP2;
+        if (CostBp>0 && Cost/10000>MAX_int64/CostBp) { return false; }
+        OutCostP2=Cost/10000*CostBp+(Cost%10000*CostBp+9999)/10000;
+    }
+    // K12: the release pays MaxHp x HPCostBp x cost / 100 / 10000 health and is refused unless the body keeps some.
+    if (HPCostBp>0)
+    {
+        if (OutCostP2>0 && HPCostBp>MAX_int64/OutCostP2) { return false; }
+        return HPCostBp*OutCostP2/100<10000;
+    }
+    return OutCostP2<=MaxMomentumP2;
+}
+
 bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects, FLDDemoAbilityValues& Values,
     int64& WindupMs, FString& Error)
 {

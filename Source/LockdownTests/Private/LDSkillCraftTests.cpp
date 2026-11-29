@@ -606,4 +606,57 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// The install rule's castability answer: the compiled momentum cost of a crafted skill (blank + craft_cost, then the
+// cooldown_cost ratio as CompileCardActive applies it) against the bar, or the health an hp_cost skill pays.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftCastableTest, "Lockdown.Rules.SkillCraft.Castable",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftCastableTest::RunTest(const FString& Parameters)
+{
+    using LDSkillCraftTestDetail::Row;
+    const auto Card = [](const TCHAR* Id, ELDCardForm Form, const FLDDemoEffectDefinition& Effect)
+    {
+        FLDDemoCardDefinition Out;
+        Out.Id = Id;
+        Out.Form = Form;
+        Out.Effects.Add(Effect);
+        return Out;
+    };
+    FLDDemoEffectDefinition Craft = Row(ELDDemoEffectOp::CraftCost);
+    Craft.BaseP2 = 1000;
+    FLDDemoEffectDefinition Ratio = Row(ELDDemoEffectOp::CooldownCost);
+    Ratio.CostRatioBp = 15000;
+    Ratio.SecondaryRatioBp = 10000;
+    FLDDemoEffectDefinition Health = Row(ELDDemoEffectOp::HpCost);
+    Health.RatioBp = 40;
+    FLDDemoEffectDefinition Negative = Row(ELDDemoEffectOp::CraftCost);
+    Negative.BaseP2 = -500;
+    const FLDDemoCardDefinition Build = Card(TEXT("build_test"), ELDCardForm::Build, Craft);
+    const FLDDemoCardDefinition Dearer = Card(TEXT("card_test_cost"), ELDCardForm::Skill, Ratio);
+    const FLDDemoCardDefinition Steeper = Card(TEXT("card_test_cost_other"), ELDCardForm::Skill, Ratio);
+    const FLDDemoCardDefinition Blood = Card(TEXT("card_test_blood"), ELDCardForm::Skill, Health);
+    const FLDDemoCardDefinition Refund = Card(TEXT("build_test_refund"), ELDCardForm::Build, Negative);
+    FLDDemoAbilityValues Blank;
+    Blank.MomentumCostP2 = 3000;
+    int64 Cost = 0;
+
+    TestTrue(TEXT("The bare blank is castable"), LDSkillCraft::Castable(Blank, {}, 10000, Cost) && Cost == 3000);
+    TestTrue(TEXT("Every build copy adds its craft cost"), LDSkillCraft::Castable(Blank, {&Build, &Build}, 10000, Cost) && Cost == 5000);
+    TestTrue(TEXT("A cost ratio multiplies the summed cost"), LDSkillCraft::Castable(Blank, {&Build, &Build, &Dearer}, 10000, Cost)
+        && Cost == 7500);
+    TestTrue(TEXT("Copies of one ratio card add their deltas, and a cost equal to the bar is castable"),
+        LDSkillCraft::Castable(Blank, {&Build, &Dearer, &Build, &Dearer}, 10000, Cost) && Cost == 10000);
+    TestFalse(TEXT("A cost over the bar is not castable"), LDSkillCraft::Castable(Blank, {&Build, &Dearer, &Build, &Dearer}, 9999, Cost));
+    TestFalse(TEXT("Different ratio cards multiply"), LDSkillCraft::Castable(Blank, {&Build, &Build, &Dearer, &Steeper}, 10000, Cost));
+    TestEqual(TEXT("The multiplied cost"), Cost, int64(11250));
+    TestTrue(TEXT("A skill paid in health is castable over the bar while the health stays below max HP"),
+        LDSkillCraft::Castable(Blank, {&Build, &Build, &Dearer, &Steeper, &Blood}, 10000, Cost) && Cost == 11250);
+    FLDDemoAbilityValues Dear;
+    Dear.MomentumCostP2 = 30000;
+    TestFalse(TEXT("A health cost of the whole max HP is not castable"), LDSkillCraft::Castable(Dear, {&Blood}, 100000, Cost));
+    TestFalse(TEXT("A negative craft cost is refused"), LDSkillCraft::Castable(Blank, {&Refund}, 10000, Cost));
+    TestFalse(TEXT("A missing card is refused"), LDSkillCraft::Castable(Blank, {nullptr}, 10000, Cost));
+    return true;
+}
+
 #endif
