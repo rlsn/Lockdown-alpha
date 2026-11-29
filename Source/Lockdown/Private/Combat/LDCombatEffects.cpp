@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "LDPropHits.h"
 #include "Combat/LDCombatCues.h"
 #include "Core/LDLog.h"
 #include "Combat/LDTacticalRules.h"
@@ -14,7 +15,6 @@
 #include "Framework/LDGameMode.h"
 #include "Framework/LDLifeAuthority.h"
 #include "World/LDAirdrop.h"
-#include "World/LDDormZones.h"
 #include "Region/LDMapRegistry.h"
 #include "Vision/LDVisionDirector.h"
 #include "Engine/World.h"
@@ -1091,6 +1091,23 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                     StruckAt=Entry;
                 }
             }
+            double PropAt = 1.;
+            ALDBreakableProp* Prop=ALDBreakableProp::FirstOnSegment(*GetWorld(), SegmentFrom, Stop,
+                Projectile.RadiusCm, PropAt, false, &Projectile.PropsStruck);
+            if (Prop && (Struck==INDEX_NONE || PropAt<=StruckAt))
+            {
+                Projectile.PropsStruck.Add(Prop);
+                const bool bStops = Prop->StopsShots();
+                if (LDPropHits::CanDamage(Projectile.Payload)) { Prop->AcceptDamage(Projectile.FlightId); }
+                if (!bStops) { continue; }
+                const FVector Impact = FMath::Lerp(SegmentFrom, Stop, PropAt);
+                const FLDCombatProjectile FinishedCopy=Projectile;
+                if (FinishedCopy.ReturnScaleBp>0 && !FinishedCopy.bReturn
+                    && !LaunchReturn(FinishedCopy,Impact,FGuid(),Error)) { return false; }
+                if (!EndBranchProjectile(FinishedCopy,Impact,false,Error)) { return false; }
+                bEnded=true;
+                break;
+            }
             if (Struck==INDEX_NONE) { break; }
             // The first body ends the projectile unless M14 lets it go on; a protected body still stops it (or uses a
             // pierce) and evaluates to zero. The contact is the payload snapshotted at release; a pierced extra body takes
@@ -1427,17 +1444,7 @@ bool ALDCombatDirector::Regenerate(int64 NowMs, FString& Error)
     LDTactical::FOutOfCombatRecovery Recovery;
     Recovery.DelayMs=Parameters.OutOfCombatRegenDelayMs;
     Recovery.MaxHPBpPerSec=Parameters.OutOfCombatMaxHPRegenBp;
-    // D21 (#79): the dorm's fast recovery stacks on top for a contender standing in a dorm.
-    const ILDLifeAuthority* Mode=Authority();
-    if (!Mode || !Mode->GetDormZones().IsValid())
-    {
-        Error=TEXT("Regeneration requires the resolved dorms of this match.");
-        return false;
-    }
-    LDTactical::FOutOfCombatRecovery Dorm;
-    Dorm.DelayMs=Parameters.DormRegenDelayMs;
-    Dorm.MaxHPBpPerSec=Parameters.DormMaxHPRegenBp;
-    return RegenerateBodies(Recovery,NowMs,Error,&Dorm,&Mode->GetDormZones(),&Parameters.Momentum);
+    return RegenerateBodies(Recovery,NowMs,Error,&Parameters.Momentum);
 }
 
 void ALDCombatDirector::ReadLivingContenderFeet(TArray<LDAirdrop::FCandidate>& Out) const
@@ -1459,7 +1466,7 @@ void ALDCombatDirector::ReadLivingContenderFeet(TArray<LDAirdrop::FCandidate>& O
 }
 
 bool ALDCombatDirector::RegenerateBodies(const LDTactical::FOutOfCombatRecovery& Recovery, int64 NowMs, FString& Error,
-    const LDTactical::FOutOfCombatRecovery* DormRecovery, const FLDDormZones* Dorms, const FLDDemoMomentumParameters* MomentumTerms)
+    const FLDDemoMomentumParameters* MomentumTerms)
 {
     for (auto& Pair : Bodies)
     {
@@ -1486,18 +1493,9 @@ bool ALDCombatDirector::RegenerateBodies(const LDTactical::FOutOfCombatRecovery&
         Pools.HpMicroP2=Body.HpRegenMicroP2;
         // D21: every contender recovers out of combat; camp members heal only by their reset.
         const bool bContender=Body.Victim.Kind==ELDVictimKind::Contender;
-        // The foot at this settle decides the dorm term for the elapsed interval (at most one authority step late).
-        const ALDCharacter* Actor=Pair.Key.Get();
-        const bool bInDorm=bContender && DormRecovery && Dorms && Actor && Dorms->Find(FootOf(*Actor));
-        if (Body.bInDorm!=bInDorm)
-        {
-            Body.bInDorm=bInDorm;
-            MarkViewChanged(Body.Victim.EntityId);
-        }
         // The physique keystone: recovery starts sooner out of combat; heal-to-shield exclusively owns KeystonePhysiqueReadyAtMs.
         const bool bPhysique=bContender && Body.AttributeProjection.Keystones.bPhysique;
         LDTactical::FOutOfCombatRecovery BodyRecovery=Recovery;
-        LDTactical::FOutOfCombatRecovery BodyDorm=DormRecovery ? *DormRecovery : LDTactical::FOutOfCombatRecovery();
         if (bPhysique)
         {
             const FLDDemoContentSnapshot* Content=Catalog();
@@ -1505,10 +1503,9 @@ bool ALDCombatDirector::RegenerateBodies(const LDTactical::FOutOfCombatRecovery&
             const FLDDemoContentParameters& Parameters=Content->Get().Parameters;
             const int64 CutBp=Parameters.KeystonePhysiqueOutOfCombatCutBp;
             BodyRecovery.DelayMs-=BodyRecovery.DelayMs/10000*CutBp+BodyRecovery.DelayMs%10000*CutBp/10000;
-            BodyDorm.DelayMs-=BodyDorm.DelayMs/10000*CutBp+BodyDorm.DelayMs%10000*CutBp/10000;
         }
         if (!LDTactical::SettleRegen(Body.AttributeProjection,bContender ? &BodyRecovery : nullptr,Body.LastCombatAtMs,FromMs,NowMs,
-            Pools,Error,bInDorm && DormRecovery ? &BodyDorm : nullptr))
+            Pools,Error))
         {
             Error=FString::Printf(TEXT("Regeneration of %s failed: %s"),*Body.Victim.EntityId.ToString(),*Error);
             return false;

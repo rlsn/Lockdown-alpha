@@ -20,7 +20,6 @@
 #include "Vision/LDViewTypes.h"
 #include "LDCombatDirector.generated.h"
 
-struct FLDDormZones;
 namespace LDAirdrop { struct FCandidate; }
 
 struct FLDAirdropRewardFact
@@ -268,6 +267,8 @@ struct FLDCombatAction
     FLDCombatSourceRef Source;
     FLDCombatTarget Target;
     FLDCombatBodyRef TargetBody;
+    TWeakObjectPtr<class ALDBreakableProp> Breakable;
+    uint32 BreakableSerial = 0;
     FVector Direction=FVector::ZeroVector;
     FVector TargetPoint=FVector::ZeroVector;  // GroundPoint: the requested point (planar use only)
     int64 StartedAtMs=0;
@@ -366,7 +367,6 @@ struct FLDBodyCombatState
     int64 LastCombatAtMs=0;
     int64 RegenThroughMs=0;
     // D21 (#79): this contender's foot stood inside a dorm at the last regeneration settle.
-    bool bInDorm=false;
     // Sub-P2 remainders in 1e-6 P2; momentum's is signed (positive rising, negative falling, LDMomentum::Settle).
     int64 HpRegenMicroP2=0, MomentumMicroP2=0;
     // The last real combat event of this life for momentum (LastCombatAt without the spawn and rest starts); unset = idle.
@@ -861,6 +861,7 @@ struct FLDMonsterStrike
 
 struct FLDCombatProjectile
 {
+    TSet<TWeakObjectPtr<class ALDBreakableProp>> PropsStruck;
     // The combat effect this flight delivers.
     FGuid EffectId;
     // This flight's own identity, fixed when it is scheduled and distinct from every other flight; observers key on it.
@@ -1009,7 +1010,6 @@ public:
     FLDCombatActionReceipt QueryActionReceipt(const FLDCombatCaller& Caller, uint64 DirectSequence) const;
     FLDCombatEntryView QueryAvailability(const FLDCombatCaller& Caller, ELDCombatEntry Entry) const;
     // The body stands in a dorm and has been out of combat for DORM.RegenDelaySec (the dorm rest that allows a swap).
-    bool IsDormRested(const FLDCombatBodyRef& Body) const;
     bool BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatOwnerView& Out) const;
     // Spec §6.5: the chain ends Entity's owner receives (its recent ones) and every contender's 本局最离谱 row.
     void ReadOwnerChains(const FGuid& Entity, TArray<FLDChainEndView>& Out) const;
@@ -1021,7 +1021,7 @@ public:
     bool ReadCombatBody(const FLDCombatBodyRef& Body, FLDCombatBodyRead& Out) const;
     FLDCombatActionReceipt StartNavAttack(const FLDCombatCaller& Caller, const FLDCombatRequestKey& Key,
         const FLDCombatBodyRef& Target, const FGuid& Observed, uint32 ObservationEpoch,
-        const FLDGameplayWritePermit& Permit);
+        const FLDGameplayWritePermit& Permit, class ALDBreakableProp* Breakable = nullptr);
     // Navigation's approach-and-cast orders (unit, ground-point and projectile Q/W, 2026-11-06 decisions): judges the
     // owner's Direct request now, inside the Actions permit, exactly as a queued Direct request would be judged.
     // OutOfRange and Busy (and Blocked sight to a unit) leave the request unrecorded (bFinal false) so the order keeps
@@ -1255,7 +1255,6 @@ private:
     friend class FLDRewardSettlementTest;
     friend class FLDCombatOrderRulesTest;
     friend class FLDCombatRecoveryTest;
-    friend class FLDCombatDormRecoveryTest;
     friend class FLDDemoDevTestCommandsTest;
     friend class FLDDemoAssistSettlementTest;
     friend class FLDDemoGrowthBuildCommandsTest;
@@ -1367,11 +1366,9 @@ private:
     // Effective speed of one body: its projection with the current temporary terms.
     bool EffectiveMoveSpeed(const FLDBodyCombatState& Body, double& OutCmPerSec) const;
     bool Regenerate(int64 NowMs, FString& Error);
-    // Settles every living body through NowMs; only contender bodies receive the D21 Recovery, and a contender whose
-    // foot stands inside one of Dorms at this settle also receives DormRecovery for the interval (#79).
+    // Settles every living body through NowMs; out-of-combat recovery applies only to contenders.
     // Momentum (contenders) settles with the same interval when Momentum is given (the match's MOMENTUM.* terms).
     bool RegenerateBodies(const LDTactical::FOutOfCombatRecovery& Recovery, int64 NowMs, FString& Error,
-        const LDTactical::FOutOfCombatRecovery* DormRecovery = nullptr, const FLDDormZones* Dorms = nullptr,
         const FLDDemoMomentumParameters* Momentum = nullptr);
 
     bool LockDeath(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatHit& Hit, FString& Error);

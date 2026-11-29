@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "LDPropHits.h"
 #include "Combat/LDCombatBagBlocker.h"
 #include "Combat/LDCombatElements.h"
 #include "Core/LDLog.h"
@@ -332,6 +333,7 @@ bool ALDCombatDirector::ExplodeBag(const FLDCombatBag& Bag, int64 NowMs, FString
     }
     if (!HitBagsInCircle(Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload, NowMs, Error)) { return false; }
     HitFenceInCircle(Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload);
+    LDPropHits::Circle(*GetWorld(), Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload);
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_BLAST t=%lld owner=%s via=%s centre=%s knocked_out=%d targets=%d fire_ms=%lld"), NowMs,
         *LDLog::Id(Bag.Payload.SourceEntity), *LDLog::Source(Bag.Payload.Source), *Bag.CentreCm.ToCompactString(), Bag.HpP2 <= 0 ? 1 : 0,
         Targets.Num(), Bag.FireFieldMs);

@@ -37,6 +37,7 @@
 #include "Materials/MaterialExpressionOneMinus.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionScreenPosition.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionTextureSample.h"
@@ -704,10 +705,22 @@ namespace
             Dithered->OutputType = CMOT_Float1;
             Dithered->Description = TEXT("LDFadeDither");
             // Interleaved gradient noise on the pixel position: a pixel stays when the opacity exceeds its threshold.
-            Dithered->Code = TEXT("float2 P = Parameters.SvPosition.xy;\r\nfloat N = frac(52.9829189 * frac(dot(P, float2(0.06711056, 0.00583715))));\r\nreturn Opacity - N + 0.5;");
-            Dithered->Inputs.SetNum(1);
+            Dithered->Code = TEXT("float2 P = Parameters.SvPosition.xy;\n")
+                TEXT("float N = frac(52.9829189 * frac(dot(P, float2(0.06711056, 0.00583715))));\n")
+                TEXT("float Dist = length((ScreenUV.xy - Window.xy) / max(Window.zw, 0.0001));\n")
+                TEXT("float Inside = step(0.0001, Window.z) * (1.0 - smoothstep(0.55, 1.0, Dist));\n")
+                TEXT("return lerp(1.0, Opacity, Inside) - N + 0.5;");
+            Dithered->Inputs.SetNum(3);
             Dithered->Inputs[0].InputName = TEXT("Opacity");
             Dithered->Inputs[0].Input.Connect(0, Opacity);
+            auto* Screen = ArtAddExpression<UMaterialExpressionScreenPosition>(*Material);
+            auto* Window = ArtAddExpression<UMaterialExpressionVectorParameter>(*Material);
+            Window->ParameterName = TEXT("LDFadeWindow");
+            Window->DefaultValue = FLinearColor::Transparent;
+            Dithered->Inputs[1].InputName = TEXT("ScreenUV");
+            Dithered->Inputs[1].Input.Connect(0, Screen);
+            Dithered->Inputs[2].InputName = TEXT("Window");
+            Dithered->Inputs[2].Input.Connect(5, Window);
             Inputs->OpacityMask.Connect(0, Dithered);
         }
         if (Surface == EArtSurface::Masked)

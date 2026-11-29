@@ -11,7 +11,6 @@
 #include "World/LDCaptureCircle.h"
 #include "World/LDAirdrop.h"
 #include "World/LDFieldMarkers.h"
-#include "World/LDDormZones.h"
 #include "World/LDWorldQueryTypes.h"
 #include "World/LDLeaderNotice.h"
 #include "World/LDFieldPacing.h"
@@ -189,7 +188,6 @@ public:
     // Next integer boundary the authority driver must stop at; MAX_int64 when none.
     int64 NextCaptureDueMs() const;
     // D21 (#79): the public dorm disks of this match; empty outside a running match.
-    virtual const FLDDormZones& GetDormZones() const override { return DormZones; }
     // D26 (#79): the current airdrop of this match; inactive outside a running match.
     const FLDAirdropState& GetAirdrop() const { return Airdrop; }
     // RespawnsAndWorld: announces and lands the scheduled drop. False only on an authority fault.
@@ -567,7 +565,6 @@ private:
     // After Capture: moves the main zone with a final_carry_flag owner, sizes it for a final_double_yellow owner and
     // raises a final_cage fence on its holder's new graffiti.
     void UpdateCaptureGeometry(int64 AtMs);
-    FLDDormZones DormZones;
     FLDAirdropState Airdrop;
     TArray<FLDRecoveryOrbView> RecoveryOrbs;
     uint64 RecoveryOrbSerial = 0;

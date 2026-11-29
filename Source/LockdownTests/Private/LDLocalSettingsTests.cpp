@@ -2044,19 +2044,23 @@ bool FLDLocalSettingsCameraZoomTest::RunTest(const FString& Parameters)
     FLocalSettingsFixture Fixture(*this);
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     const auto* Character = GetDefault<ALDCharacter>();
-    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 25);
+    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 26);
     TestEqual(TEXT("A new player starts at the approved 2250 cm"), Applied->Zoom, 2250.f);
     TestEqual(TEXT("The native body uses the same default arm"), Character->CameraArm->TargetArmLength, Applied->Zoom);
     TestEqual(TEXT("The FOV remains 55 degrees"), Character->Camera->FieldOfView, 55.f);
     TestTrue(TEXT("The fixed camera direction is unchanged"),
-        Character->CameraArm->GetRelativeRotation().Equals(FRotator(-60.f, -90.f, 0.f)));
+        Character->CameraArm->GetRelativeRotation().Equals(FRotator(-62.f, -90.f, 0.f)));
     TestEqual(TEXT("One zoom step remains 80 cm"), ALDCharacter::ZoomedArmLength(2250.f, 1.f), 2170.f);
     TestEqual(TEXT("Zoom out clamps at 2400 cm"), ALDCharacter::ZoomedArmLength(2350.f, -1.f), 2400.f);
     TestEqual(TEXT("Zoom in clamps at 1300 cm"), ALDCharacter::ZoomedArmLength(1340.f, 1.f), 1300.f);
     const FVector Centre(200.f, -300.f, 0.f);
-    TestTrue(TEXT("The waiting camera pose uses the same arm geometry"),
-        ALDCharacter::DefaultArmCameraPose(Centre, 2250.f).GetLocation().Equals(
-            Centre + Character->CameraArm->TargetOffset - Character->CameraArm->GetRelativeRotation().Vector() * 2250.f));
+    const FVector Focus = Centre + Character->CameraArm->TargetOffset;
+    for (const float Zoom : {LDCamera::MinArmLength, LDCamera::DefaultArmLength, LDCamera::MaxArmLength})
+    {
+        const FVector OldOffset = -Character->CameraArm->GetRelativeRotation().Vector() * (Zoom * 1.2f);
+        const FVector NewOffset = ALDCharacter::DefaultArmCameraPose(Centre, Zoom).GetLocation() - Focus;
+        TestTrue(TEXT("Every zoom preserves its direction at 70% of the old height"), NewOffset.Equals(OldOffset * .7f, .001));
+    }
 
     FString Error;
     for (const float Zoom : { 1300.f, 2250.f, 2400.f })

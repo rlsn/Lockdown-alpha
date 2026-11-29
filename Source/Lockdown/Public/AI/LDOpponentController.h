@@ -30,8 +30,6 @@ struct FLDOpponentRequestTally
     // D19 evidence: innate dash activations among Actions, and those Combat finished (the body really moved).
     uint32 Dashes = 0;
     uint32 DashesLanded = 0;
-    // D21 evidence: times this adapter's living body stepped into a dorm, read from its own owner view.
-    uint32 DormEntries = 0;
     // D26 evidence: public airdrops this adapter's contender claimed, read from the public match view.
     uint32 AirdropClaims = 0;
     // Spec §13 path cost: ground walks sent to a detour waypoint around a visible enemy ground state.
@@ -206,7 +204,6 @@ private:
     // The breakout goal is logged once it is drawn; its progress, from the last decided frame, closes the match summary.
     bool bGoalReported = false;
     int32 GoalSkills = 0, GoalSkillsTotal = 0, GoalCards = 0, GoalCardsTotal = 0;
-    bool bWasInDorm = false;
     uint64 LastClaimedAirdrop = 0;
     // #198 D: the PK serial of this adapter's latest throw answer and when it may throw again in that PK.
     uint32 PKThrowSerial = 0;

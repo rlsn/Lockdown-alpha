@@ -35,7 +35,7 @@ bool ALDGameMode::AdvanceAirdrop(const FLDGameplayWritePermit& Permit, FString& 
     Error.Reset();
     if (Airdrop.Advance(NowMs, [&](uint64 Serial, const LDAirdrop::FPoint* Previous, LDAirdrop::FPoint& Out)
     {
-        return LDAirdrop::SampleFieldPoint(*Registry, *DemoContent, DormZones, Airdrop.Schedule, Serial, Previous, Out, Error);
+        return LDAirdrop::SampleFieldPoint(*Registry, *DemoContent, Airdrop.Schedule, Serial, Previous, Out, Error);
     }))
     {
         bPublicMatchDirty = true;

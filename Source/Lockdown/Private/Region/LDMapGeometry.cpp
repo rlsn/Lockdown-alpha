@@ -1204,11 +1204,10 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         default: return {};
         }
     };
-    int32 Dorms = 0, Airdrops = 0, Waypoints = 0, MiniFlags = 0, Lockers = 0;
+    int32 Airdrops = 0, Waypoints = 0, MiniFlags = 0, Lockers = 0;
     for (const auto& Zone : Out.Anchors)
     {
         Waypoints += Zone.Kind == ELDDemoWorldAnchorKind::BossWaypoint ? 1 : 0;
-        Dorms += Zone.Kind == ELDDemoWorldAnchorKind::Dorm ? 1 : 0;
         Airdrops += Zone.Kind == ELDDemoWorldAnchorKind::Airdrop ? 1 : 0;
         MiniFlags += Zone.Kind == ELDDemoWorldAnchorKind::MiniFlag ? 1 : 0;
         Lockers += Zone.Kind == ELDDemoWorldAnchorKind::Locker ? 1 : 0;
@@ -1229,10 +1228,10 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
             }
         }
     }
-    if (!Check.Require(Dorms >= 1 && Dorms <= LDDemoWorld::MaxDorms && Airdrops <= LDDemoWorld::MaxAirdrops
-        && Waypoints == LDDemoWorld::BossWaypoints && N.LT(N.Value(0), N.Value(Content.Parameters.DormRadiusCm))
+    if (!Check.Require(Airdrops <= LDDemoWorld::MaxAirdrops
+        && Waypoints == LDDemoWorld::BossWaypoints
         && N.LT(N.Value(0), N.Value(Content.Parameters.AirdropPickupRadiusCm)),
-        Root.Path, TEXT("dorms and four Boss waypoints are required; optional airdrop anchors must remain within their bounds")))
+        Root.Path, TEXT("four Boss waypoints are required; optional airdrop anchors must remain within their bounds")))
     {
         return false;
     }

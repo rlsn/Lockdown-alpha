@@ -543,6 +543,28 @@ const TCHAR* LDSliceVfx::SystemName(ESystem System)
 
 FString LDSliceVfx::SystemPackage(ESystem System) { return GeneratedPackage(SystemName(System)); }
 
+FString LDSliceVfx::EditableSystemPackage(ESystem System)
+{
+    switch (System)
+    {
+#define LD_EDITABLE_NIAGARA(Id, Label) case ESystem::Id: return FString(TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_")) + TEXT(#Label);
+#include "LDEditableNiagara.inl"
+#undef LD_EDITABLE_NIAGARA
+    default: return FString();
+    }
+}
+
+const TCHAR* LDSliceVfx::EditablePackPath(EPack Pack)
+{
+    switch (Pack)
+    {
+    case EPack::DustRing: return TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_场景_尘环.NS_场景_尘环");
+    case EPack::FireBlast: return TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_场景_火焰爆发.NS_场景_火焰爆发");
+    case EPack::LightningHit: return TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_元素_电命中.NS_元素_电命中");
+    default: return TEXT("");
+    }
+}
+
 const TCHAR* LDHitVfx::MaskId(EMask Mask)
 {
     switch (Mask)

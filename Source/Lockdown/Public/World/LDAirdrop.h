@@ -6,7 +6,6 @@
 
 class ULDMapRegistry;
 class FLDDemoContentSnapshot;
-struct FLDDormZones;
 
 // D26 (#79) 天降外卖 rules, #198 outer §5 schedule. Drop n (1-based) lands at field progress T = StartedAt +
 // AIRDROP.LandSec[n-1], is announced AIRDROP.AnnounceLeadSec earlier, and leaves unclaimed AIRDROP.ExpireSec after landing.
@@ -96,8 +95,7 @@ struct LOCKDOWN_API FLDAirdropState
 
 namespace LDAirdrop
 {
-    bool SampleFieldPoint(const ULDMapRegistry& Registry, const FLDDemoContentSnapshot& Content, const FLDDormZones& Dorms,
-        const FLDAirdropSchedule& Schedule, uint64 Serial, const FPoint* Previous, FPoint& Out, FString& Error);
+    bool SampleFieldPoint(const ULDMapRegistry& Registry, const FLDDemoContentSnapshot& Content, const FLDAirdropSchedule& Schedule, uint64 Serial, const FPoint* Previous, FPoint& Out, FString& Error);
 
     // Creates the schedule and the optional registered fallback point pool with a private match seed.
     LOCKDOWN_API bool Resolve(const ULDMapRegistry& Registry, const FLDDemoContentSnapshot& Content, int64 StartedAtMs,

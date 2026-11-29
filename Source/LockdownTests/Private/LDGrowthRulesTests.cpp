@@ -1355,14 +1355,12 @@ bool GrowthTestRunBuildRules(FAutomationTestBase& Test)
         ELDGrowthReason::ReplacementNotAllowed);
     bGood &= GrowthTestReason(Test, TEXT("Forgetting in the return step"), LDProgression::CommandGate(EKind::ForgetActive, RestLocked),
         ELDGrowthReason::BuildLocked);
-    // A blueprint replaces or sells whenever it could be learned.
-    for (const EKind Kind : {EKind::ReplaceActive, EKind::SellBlueprint})
-    {
-        bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Blueprint kind %d on the field"), int32(Kind)), LDProgression::CommandGate(Kind, Safe),
-            ELDGrowthReason::None);
-        bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Blueprint kind %d in the return step"), int32(Kind)),
-            LDProgression::CommandGate(Kind, RestLocked), ELDGrowthReason::None);
-    }
+    bGood &= GrowthTestReason(Test, TEXT("Blueprint replacement on the field"), LDProgression::CommandGate(EKind::ReplaceActive, Safe),
+        ELDGrowthReason::ReplacementNotAllowed);
+    bGood &= GrowthTestReason(Test, TEXT("Blueprint replacement during return"), LDProgression::CommandGate(EKind::ReplaceActive, RestLocked),
+        ELDGrowthReason::BuildLocked);
+    bGood &= GrowthTestReason(Test, TEXT("Selling a blueprint on the field"), LDProgression::CommandGate(EKind::SellBlueprint, Safe),
+        ELDGrowthReason::None);
     bGood &= GrowthTestReason(Test, TEXT("No command kind"), LDProgression::CommandGate(EKind::None, Safe), ELDGrowthReason::InvalidRequest);
     bGood &= GrowthTestReason(Test, TEXT("An unknown command kind is refused, not mapped to a neighbour"),
         LDProgression::CommandGate(static_cast<EKind>(4), Safe), ELDGrowthReason::InvalidRequest);

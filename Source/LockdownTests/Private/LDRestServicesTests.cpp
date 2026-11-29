@@ -123,15 +123,15 @@ bool RestTestRunGates(FAutomationTestBase& Test)
     const EReason Closed = EReason::PhaseClosed;
     const FRow Matrix[] = {
         {TEXT("field, alive (in combat or not)"), RestTestContext(ERestTestStage::Live, ELDLifePhase::Alive), false,
-            {EReason::None, EReason::None, EReason::None, NotRest, NotRest, EReason::None, NoReplace, NotRest}},
+            {EReason::None, EReason::None, EReason::None, NotRest, NotRest, NoReplace, NoReplace, NotRest}},
         {TEXT("field, dead"), RestTestContext(ERestTestStage::Live, ELDLifePhase::Dead), false,
-            {EReason::None, EReason::None, EReason::None, NotRest, NotRest, EReason::None, NoReplace, NotRest}},
+            {EReason::None, EReason::None, EReason::None, NotRest, NotRest, NoReplace, NoReplace, NotRest}},
         {TEXT("rest window, alive"), RestTestContext(ERestTestStage::Rest, ELDLifePhase::Alive), true,
             {EReason::None, EReason::None, EReason::None, EReason::None, EReason::None, EReason::None, EReason::None, EReason::None}},
         {TEXT("rest window, dead"), RestTestContext(ERestTestStage::Rest, ELDLifePhase::Dead), true,
-            {EReason::None, EReason::None, EReason::None, EReason::Dead, EReason::Dead, EReason::None, EReason::Dead, EReason::Dead}},
+            {EReason::None, EReason::None, EReason::None, EReason::Dead, EReason::Dead, EReason::Dead, EReason::Dead, EReason::Dead}},
         {TEXT("rest return step"), RestTestContext(ERestTestStage::RestLocked, ELDLifePhase::Alive), false,
-            {EReason::None, EReason::None, EReason::None, Locked, Locked, EReason::None, Locked, Locked}},
+            {EReason::None, EReason::None, EReason::None, Locked, Locked, Locked, Locked, Locked}},
         {TEXT("closed"), RestTestContext(ERestTestStage::Closed, ELDLifePhase::Alive), false,
             {Closed, Closed, Closed, Closed, Closed, Closed, Closed, Closed}},
         {TEXT("unspawned in the rest window"), RestTestContext(ERestTestStage::Rest, ELDLifePhase::Unspawned), true,
@@ -296,36 +296,12 @@ bool RestTestRunReplaceForget(FAutomationTestBase& Test)
         && LDProgression::ValidateBuild(Content, Out) == ELDGrowthReason::None);
     bGood &= Test.TestTrue(TEXT("The replaced active is eligible for later offers again"),
         LDProgression::EligibleActives(Content, Out, 2, Eligible) == ELDGrowthReason::None && Eligible.Contains(B) && !Eligible.Contains(D));
-    // A blueprint replaces whenever it could be learned: on the field, in combat, dead and in the locked return step.
-    for (const LDProgression::FBuildContext& Open : {Field, RestTestContext(ERestTestStage::Live, ELDLifePhase::Dead),
-        RestTestContext(ERestTestStage::Rest, ELDLifePhase::Dead), Locked})
-    {
-        FLDGrowthBuild OpenOut;
-        FName OpenForgotten;
-        TArray<uint16> OpenReclaimed;
-        bGood &= RestTestReason(Test, TEXT("Replacing outside the rest build window"),
-            LDProgression::ApplyReplaceActive(Content, Full, Settled, D, 1, Open, OpenOut, OpenForgotten, OpenReclaimed), ELDGrowthReason::None);
-        bGood &= Test.TestTrue(TEXT("It installs the blueprint in W"), OpenForgotten == B && OpenOut.ActiveInSlot(1) != INDEX_NONE
-            && OpenOut.Actives[OpenOut.ActiveInSlot(1)].Id == D);
-    }
-    {
-        LDProgression::FBuildContext DormField = Field;
-        DormField.bDormRested = true;
-        FLDGrowthBuild DormOut;
-        FName DormForgotten;
-        TArray<uint16> DormReclaimed;
-        int64 DormRefunded = 0;
-        bGood &= RestTestReason(Test, TEXT("Replacing in a field dorm after 3s out of combat"),
-            LDProgression::ApplyReplaceActive(Content, Full, Settled, D, 1, DormField, DormOut, DormForgotten, DormReclaimed),
-            ELDGrowthReason::None);
-        bGood &= Test.TestTrue(TEXT("Dorm swap installs the blueprint in W"),
-            DormForgotten == B && DormOut.ActiveInSlot(1) != INDEX_NONE && DormOut.Actives[DormOut.ActiveInSlot(1)].Id == D);
-        FLDGrowthBuild Allocated = Full;
-        Allocated.StatPoints[0] = 2;
-        bGood &= RestTestReason(Test, TEXT("Stat respec stays Rest-only even inside a field dorm"),
-            LDProgression::ApplyRespec(Content, Allocated, Settled.CumulativeXP, {1, 0, 0, 0, 0}, DormField, DormOut, DormRefunded),
-            ELDGrowthReason::NotRestWindow);
-    }
+    bGood &= Unchanged(TEXT("The field does not allow replacement"), Replace(Full, Settled, D, 1, Field),
+        ELDGrowthReason::ReplacementNotAllowed, Full);
+    bGood &= Unchanged(TEXT("The return countdown locks replacement"), Replace(Full, Settled, D, 1, Locked),
+        ELDGrowthReason::BuildLocked, Full);
+    bGood &= Unchanged(TEXT("Replacement requires a living contender"),
+        Replace(Full, Settled, D, 1, RestTestContext(ERestTestStage::Rest, ELDLifePhase::Dead)), ELDGrowthReason::Dead, Full);
     bGood &= Unchanged(TEXT("Replacing while an active offer is outstanding"), Replace(Full, Offered, D, 1, Rest),
         ELDGrowthReason::OfferOutstanding, Full);
     bGood &= Unchanged(TEXT("Replacing with an active that is no pending blueprint"), Replace(Full, Settled, E, 1, Rest),

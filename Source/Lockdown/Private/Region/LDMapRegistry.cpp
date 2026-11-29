@@ -897,15 +897,28 @@ bool ULDMapRegistry::IsTerrainFloor(const UPrimitiveComponent* Floor) const
 
 bool ULDMapRegistry::TraceGround(const FVector& Start, const FVector& End, FHitResult& Hit) const
 {
-    if (!Enabled() || !GroundState || !GetWorld()) { return false; }
-    FCollisionQueryParams Params = GroundState->FloorQuery;
-    for (int32 Pass = 0; Pass < 8; ++Pass)
+    const UWorld* World = GetWorld();
+    if (!Enabled() || !GroundState || !World) { return false; }
+    const double WalkableFloorZ = GetDefault<ALDCharacter>()->GetCharacterMovement()->GetWalkableFloorZ();
+    const auto IsWalkableFace = [&](const FHitResult& Contact)
     {
-        if (!LDNativeGround::Trace(*GetWorld(), Hit, Start, End, Params)) { return false; }
-        if (IsTerrainFloor(Hit.GetComponent())) { return true; }
-        Params.AddIgnoredComponent(Hit.GetComponent());
-    }
-    return false;
+        const UPrimitiveComponent* Component = Contact.GetComponent();
+        return !Contact.bStartPenetrating && Contact.ImpactNormal.Z >= WalkableFloorZ - 1e-4
+            && IsTerrainFloor(Component) && LDNativeGround::IsSupport(*Component);
+    };
+    const FCollisionQueryParams& Params = GroundState->FloorQuery;
+    FHitResult FirstHit;
+    if (!LDNativeGround::Trace(*World, FirstHit, Start, End, Params)) { return false; }
+    if (IsWalkableFace(FirstHit)) { Hit = FirstHit; return true; }
+
+    // The first hit can be a retaining wall face or a component added since the registry was built. An object query
+    // returns the remaining contacts in ray order, even when several buildings or props overlap the pointer.
+    TArray<FHitResult> Contacts;
+    World->LineTraceMultiByObjectType(Contacts, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+    const FHitResult* Ground = Contacts.FindByPredicate(IsWalkableFace);
+    if (!Ground) { return false; }
+    Hit = *Ground;
+    return true;
 }
 
 bool ULDMapRegistry::ResolveWalkableGround(const FVector2D& Point, FVector& OutSurface, FVector* OutNormal) const

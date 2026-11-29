@@ -97,14 +97,14 @@ void ULDChoicesPanel::TrackOffer(int32 Index)
     if(!bSkip){OfferTicket.Option=Latest.ActiveOffer.Options[Index];}
 }
 void ULDChoicesPanel::Present(const FLDProgressionView& View,uint32 Match,uint32 Life,ELDLifePhase LifePhase,LDProgression::EMatchStage Stage,
-    const FLDDemoContentDefinitions* Content,const LDHUD::FSlotKeys& Keys,bool bDormRested)
+    const FLDDemoContentDefinitions* Content,const LDHUD::FSlotKeys& Keys)
 {
     if(OfferTicket.Match!=0&&(OfferTicket.Match!=Match||OfferTicket.Life!=Life)){OfferTicket=LDHUD::FOfferMotionTicket();}
     if(ConfirmedOffer.IsValid()&&(ConfirmedMatch!=Match||ConfirmedLife!=Life))
     {ConfirmedOffer.Invalidate();ConfirmedMatch=ConfirmedLife=0;}
     SlotKeys=Keys;
     Latest=View;LatestMatch=Match;LatestLife=Life;LatestStage=Stage;LatestContent=Content;
-    Gate=Usable()?LDHUD::BuildGate(Stage,LifePhase,bDormRested):LDHUD::FBuildGateView();
+    Gate=Usable()?LDHUD::BuildGate(Stage,LifePhase):LDHUD::FBuildGateView();
     Refresh();
 }
 void ULDChoicesPanel::Refresh()
@@ -117,7 +117,7 @@ void ULDChoicesPanel::Refresh()
     ShownCardOffer=bCards?Latest.CardOffer.OfferId:FGuid();ShownCardRevision=bCards?Latest.CardOffer.OfferRevision:0;
     ShownCardOptions=bCards?Latest.CardOffer.Options:TArray<FName>();
     // A confirm line whose terms changed (another slot content, a used blueprint, the rest over) is withdrawn, never resent.
-    const bool bRest=Usable()&&(Gate.bInRest||Gate.bDormSwap);
+    const bool bRest=Usable()&&Gate.bInRest;
     if(RestConfirm.Kind!=ELDBuildCommandKind::None&&(!bRest||!RestConfirmHolds()))
     {
         RestConfirm=FRestConfirm();

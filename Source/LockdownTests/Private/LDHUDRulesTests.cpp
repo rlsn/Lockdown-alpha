@@ -1113,24 +1113,17 @@ bool FLDHUDCombatOwnerViewTest::RunTest(const FString& Parameters)
     const LDHUD::FSelfIconsView Missing=LDHUD::SelfIcons(nullptr,true,0,&Content);
     TestTrue(TEXT("A missing projection reads as syncing, never as none"),Missing.bSyncing&&Missing.Items.IsEmpty());
     Combat.Statuses.Reset();
-    // D21 recoveries are temporary squares while they heal, with no remaining-time ring.
-    Combat.bOutOfCombatRegenActive=true;Combat.bDormRegenActive=true;
+    Combat.bOutOfCombatRegenActive=true;
     Icons=LDHUD::SelfIcons(&Combat,true,10000,&Content);
-    TestEqualSensitive(TEXT("Active out-of-combat and dorm recoveries show"),Tips(Icons),
-        FString(LDTerms::OutOfCombatRegen)+TEXT(" | ")+LDTerms::DormRegenActive());
-    TestTrue(TEXT("Recoveries are untimed temporary squares"),Icons.Items.Num()==2&&Icons.Items[0].Kind==LDHUD::ESelfIconKind::Temporary
-        &&Icons.Items[0].ExpiresAtMs==0&&Icons.Items[1].Kind==LDHUD::ESelfIconKind::Temporary&&Icons.Items[1].ExpiresAtMs==0);
-    TestTrue(TEXT("Recoveries draw their own icons without a display row"),
-        Icons.Items[0].IconId==LDUIIcons::OutOfCombatRegen&&Icons.Items[1].IconId==LDUIIcons::DormRegen);
-    TestTrue(TEXT("Recoveries are positive"),Icons.Items.FilterByPredicate([](const LDHUD::FSelfIconView& Icon){return Icon.bPositive;}).Num()==2);
+    TestEqualSensitive(TEXT("Active out-of-combat recovery shows"),Tips(Icons),LDTerms::OutOfCombatRegen);
+    TestTrue(TEXT("Recovery is a positive, untimed temporary square"),
+        Icons.Items.Num()==1&&Icons.Items[0].Kind==LDHUD::ESelfIconKind::Temporary&&Icons.Items[0].ExpiresAtMs==0
+        &&Icons.Items[0].IconId==LDUIIcons::OutOfCombatRegen&&Icons.Items[0].bPositive);
     Content.Parameters.OutOfCombatRegenDelayMs=5000;Content.Parameters.OutOfCombatMaxHPRegenBp=150;
-    Content.Parameters.DormRegenDelayMs=3000;Content.Parameters.DormMaxHPRegenBp=1000;
     const LDHUD::FActionDetailView Slow=LDHUD::SelfIconDetail(Icons.Items[0],&Content);
     TestTrue(TEXT("The out-of-combat popup states the REGEN delay and share"),Slow.Name==LDTerms::OutOfCombatRegen&&Slow.Summary==TEXT("临时状态 · 正面")
         &&Slow.Body==TEXT("脱战 5s 后，每秒恢复 1.5% 生命上限\n出手、释放伤害技能或受到伤害立即停止"));
-    const LDHUD::FActionDetailView Dorm=LDHUD::SelfIconDetail(Icons.Items[1],&Content);
-    TestTrue(TEXT("The dorm popup states the DORM delay and share"),Dorm.Body.StartsWith(FString(TEXT("站在"))+LDTerms::Dorm+TEXT("内且脱战 3s 后，每秒恢复 10% 生命上限")));
-    Combat.bOutOfCombatRegenActive=false;Combat.bDormRegenActive=false;
+    Combat.bOutOfCombatRegenActive=false;
     Icons=LDHUD::SelfIcons(&Combat,true,10000,&Content);
     TestTrue(TEXT("A known projection without statuses or recoveries shows an empty strip"),Icons.Items.IsEmpty()&&!Icons.bSyncing);
     FLDCombatActionReceipt Receipt;Receipt.Origin=ELDCombatRequestOrigin::Direct;Receipt.Entry=ELDCombatEntry::W;
@@ -1534,7 +1527,7 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
         &&Gate.ChooseBlocked.IsEmpty()&&Gate.LearnBlocked.IsEmpty()&&Gate.AllocateBlocked.IsEmpty()&&Gate.ShopBlocked.IsEmpty());
     Gate=LDHUD::BuildGate(EStage::RestLocked,ELDLifePhase::Alive);
     TestTrue(TEXT("#222: the return step keeps the own build open and locks only the rest services"),Gate.bCanChoose&&Gate.bCanLearn&&Gate.bCanAllocate
-        &&Gate.bCanInstall&&!Gate.bCanShop&&!Gate.bCanRespec&&Gate.bCanReplace&&!Gate.bCanForget&&Gate.bInRest);
+        &&Gate.bCanInstall&&!Gate.bCanShop&&!Gate.bCanRespec&&!Gate.bCanReplace&&!Gate.bCanForget&&Gate.bInRest);
     TestEqualSensitive(TEXT("The locked reason names the lock"),Gate.ShopBlocked,LDHUD::GrowthReasonText(ELDGrowthReason::BuildLocked));
     Gate=LDHUD::BuildGate(EStage::Rest,ELDLifePhase::Dead);
     TestTrue(TEXT("#222: a dead contender in a rest chooses, learns, allocates and installs; the services wait for a living body"),
@@ -1542,8 +1535,8 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
     Gate=LDHUD::BuildGate(EStage::Live,ELDLifePhase::Alive);
     TestTrue(TEXT("#222: on the field every own build step is open, in combat too"),Gate.bCanChoose&&Gate.bCanLearn&&Gate.bCanAllocate&&Gate.bCanInstall
         &&Gate.LearnBlocked.IsEmpty()&&Gate.AllocateBlocked.IsEmpty());
-    TestTrue(TEXT("The field hides the rest services and names why they are refused"),!Gate.bInRest&&!Gate.bCanShop&&!Gate.bCanRespec&&Gate.bCanReplace&&!Gate.bCanForget
-        &&Gate.ShopBlocked==LDHUD::GrowthReasonText(ELDGrowthReason::NotRestWindow)&&Gate.ReplaceBlocked.IsEmpty());
+    TestTrue(TEXT("The field hides the rest services and names why they are refused"),!Gate.bInRest&&!Gate.bCanShop&&!Gate.bCanRespec&&!Gate.bCanReplace&&!Gate.bCanForget
+        &&Gate.ShopBlocked==LDHUD::GrowthReasonText(ELDGrowthReason::NotRestWindow)&&Gate.ReplaceBlocked==LDHUD::GrowthReasonText(ELDGrowthReason::ReplacementNotAllowed));
     Gate=LDHUD::BuildGate(EStage::Live,ELDLifePhase::Dead);
     TestTrue(TEXT("#222: a dead contender on the field builds as well"),Gate.bCanChoose&&Gate.bCanAllocate&&Gate.bCanLearn&&Gate.bCanInstall);
     Gate=LDHUD::BuildGate(EStage::Closed,ELDLifePhase::Alive);

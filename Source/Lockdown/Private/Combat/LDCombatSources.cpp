@@ -878,18 +878,6 @@ void ALDCombatDirector::ApplyBuildChange(FLDPreparedCombatProjection&& Prepared,
     MarkViewChanged(Prepared.Contender);
 }
 
-bool ALDCombatDirector::IsDormRested(const FLDCombatBodyRef& Ref) const
-{
-    const FLDBodyCombatState* Body=FindBody(Ref);
-    const auto* Mode=Core();
-    const FLDDemoContentSnapshot* Content=Catalog();
-    if (!Body || !Mode || !Content || !Body->bInDorm || Body->bPendingDeath) { return false; }
-    // The same wait the owner view shows: the physique keystone shortens it.
-    const int64 CutBp=Body->AttributeProjection.Keystones.bPhysique ? Content->Get().Parameters.KeystonePhysiqueOutOfCombatCutBp : 0;
-    const int64 DelayMs=Content->Get().Parameters.DormRegenDelayMs;
-    return LDTactical::OutOfCombatAt(Body->LastCombatAtMs,DelayMs-(DelayMs/10000*CutBp+DelayMs%10000*CutBp/10000),Mode->GetAuthorityNowMs());
-}
-
 FLDCombatEntryView ALDCombatDirector::QueryAvailability(const FLDCombatCaller& Caller, ELDCombatEntry Entry) const
 {
     FLDCombatEntryView Refused;
@@ -1145,15 +1133,10 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
             const auto Cut=[CutBp](int64 DelayMs) { return DelayMs-(DelayMs/10000*CutBp+DelayMs%10000*CutBp/10000); };
             const LDTactical::FOutOfCombatRecovery Recovery{Cut(Parameters.OutOfCombatRegenDelayMs),
                 Parameters.OutOfCombatMaxHPRegenBp};
-            // Inside a 躺平角 (D21) its term is part of the displayed rate, as it is of the settled one.
-            const LDTactical::FOutOfCombatRecovery Dorm{Cut(Parameters.DormRegenDelayMs),Parameters.DormMaxHPRegenBp};
-            const auto Regen=LDTactical::RegenRates(Projection,&Recovery,Out.MaxHPP2,Body->LastCombatAtMs,NowMs,
-                Body->bInDorm ? &Dorm : nullptr);
+            const auto Regen=LDTactical::RegenRates(Projection,&Recovery,Out.MaxHPP2,Body->LastCombatAtMs,NowMs);
             Out.HPRegenPerSec=Regen.HP;
             // The D21 contender recovery (this view is a contender's) is running.
             Out.bOutOfCombatRegenActive=LDTactical::OutOfCombatAt(Body->LastCombatAtMs,Recovery.DelayMs,NowMs);
-            Out.bInDorm=Body->bInDorm;
-            Out.bDormRegenActive=Body->bInDorm && LDTactical::OutOfCombatAt(Body->LastCombatAtMs,Dorm.DelayMs,NowMs);
         }
     }
     else

@@ -8,7 +8,7 @@ Unreal 5.8.4 C++ 项目，运行入口只有 Demo 一条流程。只读任务需
 | 改关卡、场景、生成、碰撞、导航、镜头、视野、材质 | [关卡创作自由与开发约束](docs/LEVEL_AUTHORING_CONTRACT.md)，再读对应系统手册 |
 | 改玩法规则 | [App Spec 任务导航](docs/APP_SPEC.md#按任务查规则)中的相关章节 |
 | 改界面 | [App Spec §7](docs/APP_SPEC.md#7-游戏界面与反馈)（零滚动、图标优先）与[视野与 UI](docs/systems/VISION_AND_UI.md) |
-| 改世界空间战斗特效 | [VFX 手册](docs/systems/VFX.md) |
+| 新增、修改或触发视觉特效 | [VFX 手册的 Niagara 强制规范](docs/systems/VFX.md#0-niagara-强制规范)及相关工作流 |
 | 改声音、动作节奏、打击感或音量设置 | [音频、动画与打击感手册](docs/systems/AUDIO_AND_FEEL.md) |
 | 改某个系统的实现 | [开发指南](docs/DEVELOPMENT.md#按任务读取系统手册)索引里对应的那一份系统手册 |
 | 改内容或数值 | [内容与数值](docs/demo/CONTENT_AND_BALANCE.md#按任务查内容)的相关章节，[数据修改](docs/DEVELOPMENT.md#数据修改) |

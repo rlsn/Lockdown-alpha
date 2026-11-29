@@ -195,7 +195,6 @@ void ALDOpponentController::ForgetBodyWork()
     Action = FActionTrack();
     // A charge belongs to the body that started it; a new life starts its own.
     Charge = FChargeTrack();
-    bWasInDorm = false;
 }
 
 void ALDOpponentController::HandleLifeCommitted(const FLDLifeNotice& Notice)
@@ -236,11 +235,11 @@ void ALDOpponentController::ReportTally()
     if (bTallyReported || !Binding.IsValid()) { return; }
     bTallyReported = true;
     UE_LOG(LogLDAI, Display, TEXT("LD_AI_SUMMARY contender=%s gen=%u orders=%u orders_refused=%u stops=%u actions=%u ")
-        TEXT("actions_refused=%u dashes=%u/%u dorm_entries=%u airdrops=%u leader_hunts=%u boss_avoids=%u builds=%u builds_refused=%u paused_holds=%u/%u/%u ")
+        TEXT("actions_refused=%u dashes=%u/%u airdrops=%u leader_hunts=%u boss_avoids=%u builds=%u builds_refused=%u paused_holds=%u/%u/%u ")
         TEXT("challenges=%u/%u/%u holder_attacks=%u owner_attacks=%u orders_rejected=%u objectives=%u pk=%u/%u/%u/%u ")
         TEXT("goal=%s goal_skills=%d/%d goal_cards=%d/%d"), *Binding.GetContender().ToString(),
         Binding.GetMatch().Generation, Tally.Orders, Tally.OrdersRefused, Tally.Stops, Tally.Actions, Tally.ActionsRefused,
-        Tally.Dashes, Tally.DashesLanded, Tally.DormEntries, Tally.AirdropClaims, Tally.LeaderHunts, Tally.BossAvoids, Tally.Builds, Tally.BuildsRefused, Tally.PausedHolds,
+        Tally.Dashes, Tally.DashesLanded, Tally.AirdropClaims, Tally.LeaderHunts, Tally.BossAvoids, Tally.Builds, Tally.BuildsRefused, Tally.PausedHolds,
         Tally.PausedHoldsKept, Tally.PausedHoldsReleased, Tally.Challenges, Tally.ChallengesKept, Tally.ChallengesReleased, Tally.HolderAttacks, Tally.OwnerAttacks,
         Tally.OrdersRejected, Tally.Objectives, Tally.PKSignUps, Tally.PKBets, Tally.PKThrows, Tally.PKRefused,
         *Policy.BreakoutGoal.ToString(), GoalSkills, GoalSkillsTotal, GoalCards, GoalCardsTotal);
@@ -329,8 +328,6 @@ void ALDOpponentController::Tick(float DeltaSeconds)
     {
         SettleOrders(Reads, Frame, NowMs, Problem);
         SettleDirectAction(*Mode, Reads, Frame.Self, NowMs, Problem);
-        Tally.DormEntries += Reads.Combat.bInDorm && !bWasInDorm ? 1 : 0;
-        bWasInDorm = Reads.Combat.bInDorm;
     }
     if (Reads.ClaimedAirdrop && Reads.ClaimedAirdrop != LastClaimedAirdrop)
     {
@@ -552,6 +549,19 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         { return Place.Kind == ELDOpponentPOIKind::Camp && View.WitnessedEmptyCamps.Contains(Place.Id); });
     if (const ALDCharacter* OwnBody = Cast<ALDCharacter>(GetPawn())) { Me.Seat = OwnBody->PresentationKey; }
     LDOpponentFrame::ReadGrounds(View, Me.Seat, Frame.Grounds);
+    if (const FLDOpponentPOI* Capture = Frame.POIs.FindByPredicate([](const FLDOpponentPOI& Place)
+        { return Place.Kind == ELDOpponentPOIKind::Capture; }); Capture && !Capture->SurfaceId.IsNone())
+    {
+        const FName Surface = Capture->SurfaceId;
+        for (const FLDObservedRecoveryOrb& Orb : View.RecoveryOrbs)
+        {
+            FLDOpponentPOI& Pack = Frame.POIs.AddDefaulted_GetRef();
+            Pack.Kind = ELDOpponentPOIKind::RecoveryPack;
+            Pack.Id = FName(*FString::Printf(TEXT("recovery_pack_%llu"), Orb.Serial));
+            Pack.SurfaceId = Surface;
+            Pack.FootCm = FVector(Orb.PositionCm);
+        }
+    }
 #if WITH_DEV_AUTOMATION_TESTS
     // Only annotate already authorized visible units; the policy never queries hidden contenders.
     for (auto& Unit : Frame.Units) { Unit.bProtected |= Mode.IsDevPeaceful(Unit.ContenderId); }

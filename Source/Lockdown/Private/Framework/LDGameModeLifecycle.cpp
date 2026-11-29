@@ -104,23 +104,20 @@ bool ALDGameMode::InitializeAuthorityCore(FString& Error)
         RetireMatchDomains();
         return false;
     }
-    // D21 (#79): the public dorm disks that Combat's recovery reads for this match.
-    const ULDMapRegistry* DormRegistry = GetWorld()->GetSubsystem<ULDMapRegistry>();
-    if (!DemoContent || !DormRegistry || !LDDormZones::Resolve(*DormRegistry, *DemoContent, DormZones, Error))
+    if (!Registry->GetGeometry())
     {
-        if (Error.IsEmpty()) { Error = TEXT("Dorm initialization requires the approved content and the Demo world registry."); }
+        Error = TEXT("Field events require the registered Demo world geometry.");
         RetireMatchDomains();
         return false;
     }
     // D26 (#79): the airdrop schedule in field progress T (#198: T starts at 0 in the first field and pauses in rests).
-    if (!LDAirdrop::Resolve(*DormRegistry, *DemoContent, 0, MatchContext.LedgerMatch, HasDaily(ELDDailyModifier::Delivery), Airdrop, Error))
+    if (!LDAirdrop::Resolve(*Registry, *DemoContent, 0, MatchContext.LedgerMatch, HasDaily(ELDDailyModifier::Delivery), Airdrop, Error))
     {
         RetireMatchDomains();
         return false;
     }
     // #198 outer §5: the camp markers of the timed field segments, drawn from a seed derived from the airdrop's.
-    if (!DormRegistry->GetGeometry()
-        || !LDFieldMarkers::Resolve(*DemoContent, *DormRegistry->GetGeometry(), 0, Airdrop.Schedule.Seed, FieldMarkers, Error))
+    if (!LDFieldMarkers::Resolve(*DemoContent, *Registry->GetGeometry(), 0, Airdrop.Schedule.Seed, FieldMarkers, Error))
     {
         if (Error.IsEmpty()) { Error = TEXT("Camp markers require the registered Demo world geometry."); }
         RetireMatchDomains();
@@ -164,7 +161,6 @@ void ALDGameMode::RetireMatchDomains()
 #if WITH_DEV_AUTOMATION_TESTS
     bDevShowdownEntryPending=false;
 #endif
-    DormZones={};
     Airdrop={};
     FieldMarkers={};
     OwedFieldRewards.Reset();

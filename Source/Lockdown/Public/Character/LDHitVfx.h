@@ -120,6 +120,8 @@ namespace LDSliceVfx
     // The emitters of a pack system that a project effect leaves out (by the emitter's name in the shipped system).
     LOCKDOWN_API TConstArrayView<const TCHAR*> PackMutedEmitters(EPack Pack);
     LOCKDOWN_API FString SystemPackage(ESystem System);
+    LOCKDOWN_API FString EditableSystemPackage(ESystem System);
+    LOCKDOWN_API const TCHAR* EditablePackPath(EPack Pack);
     // The shocked-body rim glow (LDHitVfx::FGhosts::bShell): an additive fresnel shell pushed 1.2 cm out along the normals.
     constexpr const TCHAR* BodyGlowMaterial = TEXT("/Game/Lockdown/Art/VFX/Niagara/Generated/M_LDChainBodyGlow");
     LOCKDOWN_API FString GeneratedPackage(const TCHAR* Name);
