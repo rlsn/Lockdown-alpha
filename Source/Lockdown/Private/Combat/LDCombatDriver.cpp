@@ -381,7 +381,6 @@ bool ALDCombatDirector::RunEffects(const FLDGameplayWritePermit& Permit, FString
     if (!LD_TRACED(LDEffects_Branches,AdvanceBranches(Now,Error))) { return false; }
     // Half-open statuses end before this boundary's hits; regeneration already settled in Actions.
     if (Proto.bAgency) { AdvanceAgency(Now); }
-    SampleAreaDwell(Now);
     { TRACE_CPUPROFILER_EVENT_SCOPE(LDEffects_ExpireStatuses); ExpireStatuses(Now); }
     // B12: voluntary dashes that completed by now (motion already ran to this boundary) arm their empowered packages.
     if (!LD_TRACED(LDEffects_Dashes,ResolveDashCompletions(Now,Error))) { return false; }

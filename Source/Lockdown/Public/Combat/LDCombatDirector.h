@@ -403,14 +403,6 @@ struct FLDBodyCombatState
     // When the current fight began: the first combat event after more than MOMENTUM.IdleDelaySec without one (0 = none yet).
     int64 FightStartedAtMs=0;
     LDMomentum::FLedger MomentumLedger;
-    // Diagnostics of the LD_MOMENTUM_SRC line: the momentum the life began with, its applied gains by source and the cooldown
-    // each source cut from its learned skills (ms). Nothing reads them back.
-    int64 MomentumEntryP2=0;
-    TMap<FName,int64> MomentumSources;
-    TMap<FName,int64> CooldownCutMs;
-    // Diagnostics of the LD_AREA_DWELL line (SampleAreaDwell): ms other contenders stood in this life's placed areas, and ms
-    // this life stood in other contenders' areas.
-    int64 AreaDwellDealtMs=0, AreaDwellTakenMs=0;
     // The combo step the last released basic of this life took (0 = none) and its AttackStart instant.
     uint8 ComboStep=0;
     int64 ComboStartMs=0;
@@ -565,9 +557,6 @@ struct FLDCombatTrack
     int64 ReadyAtMs=0;
     int64 LastDurationMs=0;
     FGuid LastEffectId;
-    // -LDProtoCooldownFloor (EXPERIMENT): the earliest ready moment of the last issued cooldown (release + floor x defined
-    // cooldown); 0 = none. Haste and every later cut stop there.
-    int64 FloorReadyAtMs=0;
 };
 
 struct FLDCombatDirectEntry
@@ -1062,9 +1051,6 @@ public:
     // older sequence changes nothing (true, already judged). Refused (false with Reason) while the experiment is off, for a
     // stale caller or for an entry that cannot host. The choice holds for the rest of the match.
     bool SubmitEmpowerHost(const FLDCombatCaller& Caller, uint64 Sequence, ELDCombatEntry Host, FString& Reason);
-    // Writes the LD_MOMENTUM_SRC lines of every live contender life now (open=1), for an evaluation Case that ends with
-    // bodies still alive. Changes nothing.
-    void LogOpenMomentumLedgers() const;
     // The match's EMPOWER terms while the experiment runs, else null.
     const FLDDemoEmpowerParameters* EmpowerTerms() const;
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1463,15 +1449,7 @@ private:
         FString& Error) const;
     // Momentum change of a contender body (a gain, a spend or a steal), clamped to the bar and booked under Kind; marks
     // the owner view. Camp members hold no momentum (CampMomentumPolicy) and ignore it. Returns the applied change.
-    // Source names the income for the LD_MOMENTUM_SRC diagnostics (None: the book's name).
-    int64 GrantMomentum(FLDBodyCombatState& Body, int64 AmountP2, ELDMomentumBook Kind=ELDMomentumBook::Other,
-        FName Source=NAME_None);
-    // Books BeforeMs-AfterMs of learned-skill cooldown cut by Source on Body (LD_MOMENTUM_SRC diagnostics only).
-    static void BookCooldownCut(FLDBodyCombatState& Body, FName Source, int64 BeforeMs, int64 AfterMs);
-    // -LDProtoCooldownFloor: holds a learned Track at its FloorReadyAtMs (booking the clipped ms on Body as floor_clipped).
-    void ApplyCooldownFloor(FLDCombatTrack& Track, FLDBodyCombatState* Body) const;
-    // The diagnostics source name of Prefix_Id (a card or a skill).
-    static FName MomentumTag(const TCHAR* Prefix, FName Id) { return FName(*FString::Printf(TEXT("%s_%s"),Prefix,*Id.ToString())); }
+    int64 GrantMomentum(FLDBodyCombatState& Body, int64 AmountP2, ELDMomentumBook Kind=ELDMomentumBook::Other);
     // The bar over [FromMs, NowMs) of a contender body (LDMomentum::Settle with its brains rate), booked as combat/idle.
     bool SettleMomentum(FLDBodyCombatState& Body, const FLDDemoMomentumParameters& Momentum, int64 FromMs, int64 NowMs,
         int64& InOutP2, FString& Error);
@@ -1479,15 +1457,8 @@ private:
     // direct hit on each body MOMENTUM.SkillHit.
     bool OnMomentumHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, const FLDBodyCombatState& Victim,
         bool bNativeDirect, FString& Error);
-    // One LD_MOMENTUM line of a contender life's momentum books (at the end of the life; a rest starts a new life) and its
-    // LD_MOMENTUM_SRC breakdown (open=1: a snapshot of a life still alive).
-    void LogMomentumLedger(const FLDBodyCombatState& Body, bool bOpen=false) const;
-    // Diagnostics (not a rule): every AreaDwellSampleMs, each living contender standing inside an area another contender placed
-    // (an observed zone, trap, fan, bag, wall, cordon or ground state; circles, capsules and sectors) adds the interval to the
-    // owner's dealt and its own taken dwell, once per owner. Reads only.
-    void SampleAreaDwell(int64 NowMs);
-    static constexpr int64 AreaDwellSampleMs=250;
-    int64 AreaDwellSampledAtMs=-1;
+    // One LD_MOMENTUM line of a contender life's momentum books (at the end of the life; a rest starts a new life).
+    void LogMomentumLedger(const FLDBodyCombatState& Body) const;
     // ---- Auto-empower (LDCombatEmpowerDirector.cpp, docs/systems/COMBAT_AND_GROWTH.md "自动强化实验").
     // The host Record's next empowered action takes: its choice, else -LDEmpowerHost, else the basic for a human and the
     // best-invested entry for an AI contender (LDAutoEmpower::AutoHost).
