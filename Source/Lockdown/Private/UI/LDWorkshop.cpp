@@ -406,6 +406,15 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
         L.Anchors.Add(AnchorKey(EHit::Host,HostIndex,INDEX_NONE),HostAt);
         if(Host.bSocket){Add(EHit::Gem,HostIndex,INDEX_NONE,Diamond(LDRingPaint::Polar(C,GemRadius*R,A),GemSize*.5f*R));}
     }
+    // The open delivery picker: its four tiles on the host's second card row, over the cards there.
+    if(const LDHUD::FDeliveryPicker* Picker=IsOpen()?PickerOf(PickerHost):nullptr;Picker&&Picker->bShown&&!Picker->bLocked)
+    {
+        for(int32 Index=0;Index<Picker->Options.Num();++Index)
+        {
+            const FVector2D Polar=SlotPolar(3+Index,AngleOf(PickerHost));
+            Add(EHit::Delivery,PickerHost,Index,RectOf(Square(LDRingPaint::Polar(C,float(Polar.X)*R,float(Polar.Y)),NodeSize*R)));
+        }
+    }
     // The build bar docks on the HUD band: points, capacity, library, then the commands.
     {
         const float BandTop=Band.bIsValid?float(Band.Min.Y):L.Size.Y-125.f*U;
@@ -1067,6 +1076,16 @@ const FCard* ULDWorkshop::SelectedCard() const
     }
     return nullptr;
 }
+const LDHUD::FDeliveryPicker* ULDWorkshop::PickerOf(int32 HostIndex) const
+{
+    if(HostIndex<1||HostIndex>3||!Latest.Content){return nullptr;}
+    if(PickerMemo!=ModelSerial||Pickers.Num()!=3)
+    {
+        PickerMemo=ModelSerial;Pickers.Reset();
+        for(uint8 Slot=0;Slot<3;++Slot){Pickers.Add(LDHUD::DeliveryPicker(View0,Latest.Content,Slot,Latest.Keys));}
+    }
+    return &Pickers[HostIndex-1];
+}
 ELDCardForm ULDWorkshop::HeldHostForm(uint8& OutSlots) const
 {
     OutSlots=0x7;
@@ -1205,6 +1224,9 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     ULDComponentStorage* Cards=Storage.Get();
     ULDChoicesPanel* Tray=Choices.Get();
     const FCard* Held=SelectedCard();
+    // The delivery picker stays open only for its own host and tiles.
+    const int32 OpenPicker=PickerHost;
+    if(Hit.Kind!=EHit::Delivery){PickerHost=INDEX_NONE;}
     const auto Install=[&](int32 HostIndex,FName OnKey)
     {
         if(!Held||!Cards||!Ring.Hosts.IsValidIndex(HostIndex)){return;}
@@ -1253,8 +1275,29 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
             if(Entry!=Latest.Combat->EmpowerHost){RequestEmpowerHost(Entry);LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);}
             return;
         }
+        // An empty-handed click on a crafted or empty unlocked Q/W/E host opens (or closes) its delivery picker.
+        if(!Held&&SelectedBlueprint==INDEX_NONE&&!bRight)
+        {
+            if(const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);Picker&&Picker->bShown)
+            {
+                if(Picker->bLocked){Tell(FString::Printf(TEXT("%d 级解锁这个技能槽"),Picker->UnlockLevel));return;}
+                PickerHost=OpenPicker==Hit.Host?INDEX_NONE:Hit.Host;
+                LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+                return;
+            }
+        }
         Install(Hit.Host,NAME_None);
         return;
+    case EHit::Delivery:
+    {
+        // One click picks the delivery; the held one does nothing.
+        PickerHost=INDEX_NONE;
+        const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);
+        if(!Tray||bRight||!Picker||!Picker->Options.IsValidIndex(Hit.Index)){return;}
+        const LDHUD::FDeliveryOption& Option=Picker->Options[Hit.Index];
+        if(!Option.bCurrent){Tray->SetDelivery(Picker->Slot,Option.Row);}
+        return;
+    }
     case EHit::Drop:
         if(SelectedBlueprint!=INDEX_NONE){Click(FHit{EHit::Host,Hit.Host,INDEX_NONE},false);return;}
         if(Held){Install(Hit.Host,NAME_None);}
@@ -1443,6 +1486,9 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             else if(!Host.Active.IsNone()){ActiveInfo(Host.Active,Host.Branch,FString::Printf(TEXT("主动技能 · %s"),*Host.Key));}
             else if(Host.Column==LDHUD::EStorageColumn::Body){Out.Name=TEXT("本体");Out.Meta=TEXT("角色本体 · 普攻");Out.Body=TEXT("本体牌装在这里；元素槽让第 2、3 段普攻带上元素。");Out.bBodyIcon=true;}
             else if(Host.Column==LDHUD::EStorageColumn::Dash){Out.Name=Host.Name;Out.IconId=Host.IconId;Out.Meta=FString::Printf(TEXT("冲刺 · %s"),*Host.Key);Out.Body=TEXT("冲刺牌装在这里。");}
+            else if(const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);Picker&&Picker->bLocked)
+            {Out.Name=TEXT("未解锁");Out.Meta=Host.Key;Out.Body=FString::Printf(TEXT("%d 级解锁。"),Picker->UnlockLevel);}
+            else if(Picker&&Picker->bShown){Out.Name=TEXT("空技能槽");Out.Meta=Host.Key;Out.Body=TEXT("点击选择投送方式。");}
             else{Out.Name=TEXT("空技能槽");Out.Meta=Host.Key;Out.Body=TEXT("学会一个主动技能后，技能牌才能装在这里。");}
             // Auto-empower: whether this host takes the empowered action, else how to choose it.
             if(Latest.Combat&&Latest.Combat->bEmpowerEnabled)
@@ -1501,12 +1547,48 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             Out.Meta+=FString::Printf(TEXT(" · %s"),*Diamonds(Item.Price));
         }
         break;
+    case EHit::Delivery:
+        if(const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);Picker&&Picker->Options.IsValidIndex(Hit.Index))
+        {
+            const LDHUD::FDeliveryOption& Option=Picker->Options[Hit.Index];
+            Out.Name=Option.Name;Out.IconId=Option.IconId;
+            Out.Meta=FString::Printf(TEXT("%s · 投送方式"),*Picker->Key);
+            Out.Body=Option.Line(Content);
+        }
+        break;
     default: break;
     }
     return Out;
 }
 
 // ---- paint ---------------------------------------------------------------------------------------------------------------
+
+void ULDWorkshop::PaintDelivery(FPainter& P) const
+{
+    // A locked Q/W/E host names the level that opens it under its glyph.
+    const FLayout& L=Layout;
+    const float R=L.R,F=L.F;
+    for(int32 HostIndex=1;HostIndex<=3&&HostIndex<Ring.Hosts.Num();++HostIndex)
+    {
+        const LDHUD::FDeliveryPicker* Picker=PickerOf(HostIndex);
+        if(!Picker||!Picker->bLocked||Picker->UnlockLevel<=0){continue;}
+        const FVector2D HostAt=LDRingPaint::Polar(L.Centre,HostRadius*R,AngleOf(HostIndex));
+        P.Text(FString::Printf(TEXT("%d级"),Picker->UnlockLevel),HostAt+FVector2D(0.,26.f*R),Face(EFace::Figure,18.f,F),LDBroadcast::Grey,FVector2D(.5,.5));
+    }
+    // The open picker: four tiles on the host's second row, each on an ink plate; the held delivery has a white rule.
+    const LDHUD::FDeliveryPicker* Picker=IsOpen()?PickerOf(PickerHost):nullptr;
+    if(!Picker||!Picker->bShown||Picker->bLocked){return;}
+    const FHit Shown=Focus();
+    for(int32 Index=0;Index<Picker->Options.Num();++Index)
+    {
+        const LDHUD::FDeliveryOption& Option=Picker->Options[Index];
+        const FVector2D Polar=SlotPolar(3+Index,AngleOf(PickerHost));
+        const FVector2D At=LDRingPaint::Polar(L.Centre,float(Polar.X)*R,float(Polar.Y));
+        const bool bHot=Shown.Kind==EHit::Delivery&&Shown.Host==PickerHost&&Shown.Index==Index;
+        P.Fill(RectOf(Square(At,(NodeSize+10.f)*R)),Option.bCurrent?LDBroadcast::White:LDBroadcast::Ink.CopyWithNewOpacity(.94f));
+        PaintTile(P,Square(At,NodeSize*R),Option.IconId,Option.Name,bHot?ETile::Hot:Option.bCurrent?ETile::Lit:ETile::Plain);
+    }
+}
 
 void ULDWorkshop::PaintTile(FPainter& P,const FBox2D& Box0,const FString& IconId,const FString& Name,ETile State,ERarity Rarity,float RuleAlpha,UTexture2D* Override) const
 {
@@ -2309,6 +2391,7 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
         if(!Shown.IsNone()){PaintLinks(P,Lit);}
         PaintSockets(P);
         PaintHosts(P,Lit,bDim);
+        PaintDelivery(P);
         PaintRadarChips(P);
         PaintShop(P,Lit);
         PaintRow(P,Lit);

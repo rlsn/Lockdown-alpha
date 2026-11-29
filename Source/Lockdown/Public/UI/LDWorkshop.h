@@ -90,7 +90,7 @@ public:
     void InterruptFinalFeedback();
     // Probes and tests: hover a part as if the pointer were over it (Kind INDEX_NONE releases it), select a hand card.
     enum class EHit : uint8 { None, Stat, Host, Gem, Installed, Drop, Hand, Offer, OfferPile, HandPile, Reroll, Skip, Shop, ShopRefresh,
-        Close, Matrix, Respec, Element, ConfirmYes, ConfirmNo, Entry, Reaction, ReactionCell, Sell };
+        Close, Matrix, Respec, Element, ConfirmYes, ConfirmNo, Entry, Reaction, ReactionCell, Sell, Delivery };
     void PinHover(EHit Kind,int32 Host,int32 Index);
     // Probes (WITH_DEV_AUTOMATION_TESTS; nothing otherwise): the click a pointer press on that part makes.
     void ProbeClick(EHit Kind,int32 Host,int32 Index);
@@ -204,6 +204,12 @@ private:
     mutable FName FitMemoCard;
     mutable uint32 FitMemoModel=0;
     mutable uint8 FitMemoSlots=0;
+    // The delivery picker of each Q/W/E host (LDHUD::DeliveryPicker, memoized on ModelSerial), and the host whose picker strip
+    // is open (INDEX_NONE for none): a plain click on a crafted or empty unlocked host opens it, a click on a delivery sends it.
+    const LDHUD::FDeliveryPicker* PickerOf(int32 HostIndex) const;
+    mutable TArray<LDHUD::FDeliveryPicker> Pickers;
+    mutable uint32 PickerMemo=0;
+    int32 PickerHost=INDEX_NONE;
     void BeginDrag();
     void DropAt(const FHit& Target);
     bool bShowHand=false;
@@ -326,6 +332,7 @@ private:
     void PaintLinks(LDRingPaint::FPainter& P,const TArray<uint64>& Lit) const;
     void PaintSockets(LDRingPaint::FPainter& P) const;
     void PaintHosts(LDRingPaint::FPainter& P,const TArray<uint64>& Lit,bool bDim) const;
+    void PaintDelivery(LDRingPaint::FPainter& P) const;
     void PaintRadarChips(LDRingPaint::FPainter& P) const;
     void PaintShop(LDRingPaint::FPainter& P,const TArray<uint64>& Lit) const;
     void PaintRow(LDRingPaint::FPainter& P,const TArray<uint64>& Lit) const;
