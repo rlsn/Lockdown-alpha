@@ -316,7 +316,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
     // The generic passives (body cards) read this learned release's composed delivery and effects, never its ability id:
     // delivery_amp on the skills of its delivery, effect_amp on every learned skill, short_hp_cost on every learned
     // release's payment. Copies and cards add their deltas into one multiplier per term (every term at most doubles per copy).
-    int64 ReachBp=0, FlightBp=0, LifeBp=0, PushBp=0, HoldBp=0, RestoreBp=0, ZoneBp=0;
+    FLDSkillPassiveTerms Passives;
     if (Source.Kind==ELDCombatSourceKind::Learned)
     {
         TArray<FLDPassiveEffectRef> DeliveryAmps, EffectAmps, Shortfalls;
@@ -324,23 +324,14 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             || !CollectCardEffects(Projection,ELDDemoEffectOp::EffectAmp,Content,EffectAmps,Error)
             || !CollectCardEffects(Projection,ELDDemoEffectOp::ShortHpCost,Content,Shortfalls,Error))
         { return false; }
-        const uint32 ModeBit=1u<<uint8(Terms.Target.Mode);
-        for (const FLDPassiveEffectRef& Ref : DeliveryAmps)
+        for (const TArray<FLDPassiveEffectRef>* Refs : {&DeliveryAmps,&EffectAmps})
         {
-            if (Ref.TargetKind!=ELDCardTargetKind::Body || (Ref.Effect.DeliveryMask & ModeBit)==0) { continue; }
-            AreaDeltaBp+=Ref.Effect.RatioBp;
-            ReachBp+=Ref.Effect.SecondaryRatioBp;
-            FlightBp+=Ref.Effect.MultiplierBp;
-            LifeBp+=Ref.Effect.CostRatioBp;
+            for (const FLDPassiveEffectRef& Ref : *Refs)
+            {
+                if (Ref.TargetKind==ELDCardTargetKind::Body) { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
+            }
         }
-        for (const FLDPassiveEffectRef& Ref : EffectAmps)
-        {
-            if (Ref.TargetKind!=ELDCardTargetKind::Body) { continue; }
-            PushBp+=Ref.Effect.RatioBp;
-            HoldBp+=Ref.Effect.SecondaryRatioBp;
-            RestoreBp+=Ref.Effect.MultiplierBp;
-            ZoneBp+=Ref.Effect.CostRatioBp;
-        }
+        AreaDeltaBp+=Passives.AreaBp;
         for (const FLDPassiveEffectRef& Ref : Shortfalls)
         {
             if (Ref.TargetKind==ELDCardTargetKind::Body) { Terms.ShortHPCostBpPerMomentum+=Ref.Effect.RatioBp; }
@@ -367,13 +358,9 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
         }
     }
-    // K10 reaches farther with a unit or a flight; delivery_amp also with a ground point.
-    const bool bAimed=Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile;
-    const int64 CastRangeBp=(bAimed ? RangeBp : 0)+(bAimed || Terms.Target.Mode==ELDDemoTargetMode::GroundPoint ? ReachBp : 0);
-    if (CastRangeBp>0) { Terms.Target.RangeCm=ScaleRational(Terms.Target.RangeCm,10000+CastRangeBp); }
-    if (FlightBp>0 && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && Terms.Target.ProjectileSpeedCmPerSec.Numerator>0)
+    if (RangeBp>0 && (Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile))
     {
-        Terms.Target.ProjectileSpeedCmPerSec=ScaleRational(Terms.Target.ProjectileSpeedCmPerSec,10000+FlightBp);
+        Terms.Target.RangeCm=ScaleRational(Terms.Target.RangeCm,10000+RangeBp);
     }
     if (ControlBp>0)
     {
@@ -384,42 +371,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             else if (int64* Composed=Effect.ComposedControlMs()) { *Composed=Share(*Composed,10000+ControlBp); }
         }
     }
-    // A creation lives longer; a zone keeps its pulse spacing, so the added time holds whole extra pulses.
-    const auto Lengthen=[](FLDDemoEffectDefinition& Effect, int64 Bp)
-    {
-        if (Bp<=0 || Effect.DurationMs<=0) { return; }
-        const int64 Longer=Share(Effect.DurationMs,10000+Bp);
-        if (Effect.GetOp()==ELDDemoEffectOp::Zone && Effect.IntervalMs>0 && Effect.Count>0)
-        { Effect.Count+=int32((Longer-Effect.DurationMs)/Effect.IntervalMs); }
-        Effect.DurationMs=Longer;
-    };
-    for (FLDDemoEffectDefinition& Effect : Values.Effects)
-    {
-        switch (Effect.GetOp())
-        {
-        case ELDDemoEffectOp::Zone: Lengthen(Effect,LifeBp+ZoneBp); break;
-        case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap: Lengthen(Effect,LifeBp); break;
-        case ELDDemoEffectOp::Knockback:
-            if (PushBp>0) { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,10000+PushBp); }
-            break;
-        case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::ZoneSlow:
-            if (HoldBp>0) { Effect.DurationMs=Share(Effect.DurationMs,10000+HoldBp); }
-            break;
-        case ELDDemoEffectOp::Shield: case ELDDemoEffectOp::Heal:
-            if (RestoreBp>0)
-            {
-                for (int64* Amount : {&Effect.BaseP2,&Effect.ADRatioBp,&Effect.APRatioBp,&Effect.MaxHPRatioBp,&Effect.ResistRatioBp})
-                { *Amount=Share(*Amount,10000+RestoreBp); }
-            }
-            break;
-        default: break;
-        }
-    }
-    // effect_amp's push also carries a pull's distance (the pull turns the knockback).
-    if (PushBp>0 && Terms.PullTerms.IsSet())
-    {
-        Terms.PullTerms->DistanceCm=ScaleRational(Terms.PullTerms->DistanceCm,10000+PushBp);
-    }
+    LDSkillCraft::ApplyPassives(Passives,Terms.Target,Values,Terms.PullTerms);
     if (Source.Kind==ELDCombatSourceKind::Innate && !Rams.IsEmpty())
     {
         int64 RamBp=0;

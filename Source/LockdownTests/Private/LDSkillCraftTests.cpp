@@ -738,4 +738,145 @@ bool FLDSkillCraftRecipeTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// The generic passives read a release's composed delivery and effects: delivery_amp only on its delivery, effect_amp on
+// every release; copies and cards add their deltas, so the result does not depend on their order.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftPassivesTest, "Lockdown.Rules.SkillCraft.Passives",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftPassivesTest::RunTest(const FString& Parameters)
+{
+    using LDSkillCraftTestDetail::Row;
+    using LDSkillCraftTestDetail::Find;
+    FLDDemoEffectDefinition Ground = Row(ELDDemoEffectOp::DeliveryAmp);
+    Ground.DeliveryMask = uint8(1u << uint8(ELDDemoTargetMode::GroundPoint));
+    Ground.SecondaryRatioBp = 2000;
+    Ground.CostRatioBp = 5000;
+    FLDDemoEffectDefinition Flight = Row(ELDDemoEffectOp::DeliveryAmp);
+    Flight.DeliveryMask = uint8(1u << uint8(ELDDemoTargetMode::DirectionProjectile));
+    Flight.MultiplierBp = 2500;
+    FLDDemoEffectDefinition Any = Row(ELDDemoEffectOp::DeliveryAmp);
+    Any.DeliveryMask = MAX_uint8;
+    Any.RatioBp = 1000;
+    FLDDemoEffectDefinition Amp = Row(ELDDemoEffectOp::EffectAmp);
+    Amp.RatioBp = 5000;
+    Amp.SecondaryRatioBp = 5000;
+    Amp.MultiplierBp = 10000;
+    Amp.CostRatioBp = 5000;
+
+    FLDSkillPassiveTerms Terms;
+    TestFalse(TEXT("A flight passive does not reach a ground skill"), LDSkillCraft::AddPassive(ELDDemoTargetMode::GroundPoint, Flight, Terms));
+    TestFalse(TEXT("Another operation is no passive"), LDSkillCraft::AddPassive(ELDDemoTargetMode::GroundPoint, Row(ELDDemoEffectOp::Reshape), Terms));
+    for (const FLDDemoEffectDefinition* Effect : {&Ground, &Any, &Amp, &Ground})
+    {
+        TestTrue(TEXT("The ground skill takes its passives"), LDSkillCraft::AddPassive(ELDDemoTargetMode::GroundPoint, *Effect, Terms));
+    }
+    FLDSkillPassiveTerms Reversed;
+    for (const FLDDemoEffectDefinition* Effect : {&Ground, &Amp, &Any, &Ground})
+    {
+        LDSkillCraft::AddPassive(ELDDemoTargetMode::GroundPoint, *Effect, Reversed);
+    }
+    TestTrue(TEXT("Copies add and the order does not matter"), Terms.AreaBp == 1000 && Terms.ReachBp == 4000 && Terms.LifeBp == 10000
+        && Terms.PushBp == 5000 && Reversed.AreaBp == Terms.AreaBp && Reversed.ReachBp == Terms.ReachBp && Reversed.LifeBp == Terms.LifeBp
+        && Reversed.ZoneBp == Terms.ZoneBp);
+
+    FLDDemoTargetDefinition Target;
+    Target.Mode = ELDDemoTargetMode::GroundPoint;
+    Target.RangeCm = {600, 1};
+    FLDDemoAbilityValues Values;
+    FLDDemoEffectDefinition Zone = Row(ELDDemoEffectOp::Zone);
+    Zone.DurationMs = 2000;
+    Zone.IntervalMs = 500;
+    Zone.Count = 4;
+    FLDDemoEffectDefinition Push = Row(ELDDemoEffectOp::Knockback);
+    Push.DistanceCm = {180, 1};
+    FLDDemoEffectDefinition Stun = Row(ELDDemoEffectOp::Stun);
+    Stun.DurationMs = 600;
+    FLDDemoEffectDefinition Shield = Row(ELDDemoEffectOp::Shield);
+    Shield.BaseP2 = 7000;
+    Shield.APRatioBp = 2500;
+    FLDDemoEffectDefinition Root = Row(ELDDemoEffectOp::Root);
+    Root.DurationMs = 1000;
+    Values.Effects = {Zone, Push, Stun, Shield, Root};
+    TOptional<FLDDemoEffectDefinition> Pull = Row(ELDDemoEffectOp::Pull);
+    Pull->DistanceCm = {220, 1};
+    LDSkillCraft::ApplyPassives(Terms, Target, Values, Pull);
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    TestEqual(TEXT("A ground skill casts farther"), Cm(Target.RangeCm), 840.);
+    const FLDDemoEffectDefinition* Lived = Find(Values, ELDDemoEffectOp::Zone);
+    TestTrue(TEXT("The zone lives longer (delivery and effect life add) and pulses at its own interval"),
+        Lived && Lived->DurationMs == 5000 && Lived->Count == 10 && Lived->IntervalMs == 500);
+    TestEqual(TEXT("The knockback travels farther"), Cm(Find(Values, ELDDemoEffectOp::Knockback)->DistanceCm), 270.);
+    TestEqual(TEXT("A pull turning it too"), Cm(Pull->DistanceCm), 330.);
+    TestEqual(TEXT("A stun lasts longer"), Find(Values, ELDDemoEffectOp::Stun)->DurationMs, int64(900));
+    TestTrue(TEXT("A shield's every coefficient grows"), Find(Values, ELDDemoEffectOp::Shield)->BaseP2 == 14000
+        && Find(Values, ELDDemoEffectOp::Shield)->APRatioBp == 5000);
+    TestEqual(TEXT("A root is no stun or slow"), Find(Values, ELDDemoEffectOp::Root)->DurationMs, int64(1000));
+
+    FLDSkillPassiveTerms Bolt;
+    TestTrue(TEXT("A flight passive reaches a flight"), LDSkillCraft::AddPassive(ELDDemoTargetMode::DirectionProjectile, Flight, Bolt));
+    FLDDemoTargetDefinition Flying;
+    Flying.Mode = ELDDemoTargetMode::DirectionProjectile;
+    Flying.ProjectileSpeedCmPerSec = {1600, 1};
+    FLDDemoAbilityValues None;
+    TOptional<FLDDemoEffectDefinition> NoPull;
+    LDSkillCraft::ApplyPassives(Bolt, Flying, None, NoPull);
+    TestEqual(TEXT("The flight is faster"), Cm(Flying.ProjectileSpeedCmPerSec), 2000.);
+    FLDDemoTargetDefinition Self;
+    Self.Mode = ELDDemoTargetMode::Self;
+    Self.RangeCm = {0, 1};
+    LDSkillCraft::ApplyPassives(Terms, Self, None, NoPull);
+    TestEqual(TEXT("A self skill has no cast range to grow"), Self.RangeCm.Numerator, int64(0));
+    return true;
+}
+
+// short_hp_cost: a bar short of the cost pays all it holds and the shortfall in health at hp_cost's rate.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftShortfallTest, "Lockdown.Rules.SkillCraft.Shortfall",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftShortfallTest::RunTest(const FString& Parameters)
+{
+    int64 Momentum = 0, Health = 0;
+    LDSkillCraft::SplitShortfall(3000, 5000, 40, 100000, Momentum, Health);
+    TestTrue(TEXT("A full enough bar pays it all in momentum"), Momentum == 3000 && Health == 0);
+    // 10 momentum short at 0.4% of 1000 HP per momentum: 40 HP.
+    LDSkillCraft::SplitShortfall(3000, 2000, 40, 100000, Momentum, Health);
+    TestTrue(TEXT("A short bar pays all it holds and the rest in health"), Momentum == 2000 && Health == 4000);
+    LDSkillCraft::SplitShortfall(3000, -100, 40, 100000, Momentum, Health);
+    TestTrue(TEXT("An empty bar pays nothing in momentum"), Momentum == 0 && Health == 12000);
+    return true;
+}
+
+// Event safety: the momentum a release's cards and payload return (momentum_gain and momentum_steal riders, skill hit
+// momentum, reaction momentum, haste momentum) adds up to at most its compiled cost, so a skill and passive set holding every
+// refund card nets no momentum from its own paid release, however many bodies, hits and reactions it reaches.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRefundBoundTest, "Lockdown.Rules.SkillCraft.RefundBound",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftRefundBoundTest::RunTest(const FString& Parameters)
+{
+    const int64 CostP2 = 3000;
+    // Per hit: momentum_gain 6, skill_hit_momentum 5, haste_momentum 3; per body: a steal of 8; per reaction: 4.
+    const int64 PerHit[] = {600, 500, 300};
+    for (const bool bPaid : {true, false})
+    {
+        int64 Refunded = 0;
+        for (int32 Body = 0; Body < 5; ++Body)
+        {
+            for (int32 Hit = 0; Hit < 6; ++Hit)
+            {
+                for (const int64 Grant : PerHit) { Refunded += LDSkillCraft::RefundRoom(CostP2, Refunded, Grant); }
+                Refunded += LDSkillCraft::RefundRoom(CostP2, Refunded, 400);
+            }
+            Refunded += LDSkillCraft::RefundRoom(CostP2, Refunded, 800);
+        }
+        const int64 Paid = bPaid ? CostP2 : 0;
+        TestTrue(TEXT("The refunds of one release stop at its cost"), Refunded == CostP2);
+        TestTrue(TEXT("A paid release nets no momentum; one paid in health at most its cost"), Refunded - Paid <= CostP2 - Paid);
+    }
+    TestEqual(TEXT("A spent cap grants nothing"), LDSkillCraft::RefundRoom(3000, 3000, 500), int64(0));
+    TestEqual(TEXT("No room is never negative"), LDSkillCraft::RefundRoom(3000, 3500, 500), int64(0));
+    TestEqual(TEXT("A negative grant is no refund"), LDSkillCraft::RefundRoom(3000, 0, -500), int64(0));
+    return true;
+}
+
 #endif
