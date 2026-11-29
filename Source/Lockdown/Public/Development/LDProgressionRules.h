@@ -75,8 +75,6 @@ struct LOCKDOWN_API FLDGrowthBuild
     int32 DevSkillPoints = 0;
     // Spec §3.13: build-card offers bought in the rest shop (at most SHOP.SkillPointMaxPerMatch per match).
     int32 BoughtBuildCards = 0;
-    // Random element medals bought in the rest shop (at most SHOP.MedalMaxPerMatch per match).
-    int32 BoughtMedals = 0;
     uint64 Revision = 1;
 
     const FLDLearnedActive* FindActive(FName Id) const;
@@ -430,8 +428,9 @@ namespace LDProgression
         const FLDDemoCardDefinition& Card, uint32 Vocab, int64 VocabWeightBp);
     LOCKDOWN_API ELDGrowthReason DrawCardOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
         uint64 Seed, TArray<FName>& Out);
-    // The offer of Source: BossMedal every medal; BuildCard up to its size of build-form cards a learned skill can carry (fewer
-    // when fewer can), the ordinary draw when none can; otherwise the weighted draw at the source's size and rarity floor.
+    // The offer of Source, from passive and build cards only: BuildCard and BossBuildCard up to their size of build cards a
+    // learned skill can carry (fewer when fewer can), the ordinary draw when none can; ElementCard the same over element build
+    // cards first; otherwise the weighted draw at the source's size and rarity floor.
     LOCKDOWN_API ELDGrowthReason DrawCardOfferForSource(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
         ELDCardOfferSource Source, uint64 Seed, TArray<FName>& Out);
     // Private random material of one card offer ordinal and its Reroll-th reroll.
@@ -488,17 +487,17 @@ namespace LDProgression
         TArray<FLDShopSlot>& Out);
     LOCKDOWN_API uint64 ShopSeed(const FGuid& MatchSecret, const FGuid& Contender, uint32 Stock);
 
-    // ---- Element medals: their own drops and the shop's random medal, never a card offer ----
+    // ---- Element drops: a chance (MEDAL.*Chance, the keys keep their former medal names) of one ElementCard offer ----
 
-    // The seed of one medal chance: the match secret, the contender and the event's own key (a level, a death, a reward).
-    LOCKDOWN_API uint64 MedalSeed(const FGuid& MatchSecret, const FGuid& Contender, uint64 Key);
-    // Whether a ChanceBp (0..10000) chance hits for Seed, and if so which medal (uniform over the catalog's medals).
-    LOCKDOWN_API bool RollMedal(const FLDDemoContentDefinitions& Content, uint64 Seed, int64 ChanceBp, FName& OutMedal);
-    // MEDAL.Camp*Chance for a camp tier (0 for the Boss tier: the Boss uses MEDAL.BossChance).
-    LOCKDOWN_API int64 CampMedalChanceBp(const FLDDemoMedalParameters& Medal, ELDDemoCampTier Tier);
+    // The seed of one element drop chance: the match secret, the contender and the event's own key (a level, a death, a reward).
+    LOCKDOWN_API uint64 ElementDropSeed(const FGuid& MatchSecret, const FGuid& Contender, uint64 Key);
+    // Whether a ChanceBp (0..10000) chance hits for Seed.
+    LOCKDOWN_API bool ElementDropHits(uint64 Seed, int64 ChanceBp);
+    // MEDAL.Camp*Chance for a camp tier (0 for the Boss tier: the Boss gives its BossBuildCard offer instead).
+    LOCKDOWN_API int64 CampElementDropChanceBp(const FLDDemoMedalParameters& Drops, ELDDemoCampTier Tier);
     // The levels in (Before, After] that queue no card offer (CARDS.OfferEveryLevels does not divide them): each rolls
     // MEDAL.LevelChance.
-    LOCKDOWN_API TArray<int32> MedalLevels(const FLDDemoCardParameters& Cards, int32 Before, int32 After);
+    LOCKDOWN_API TArray<int32> ElementDropLevels(const FLDDemoCardParameters& Cards, int32 Before, int32 After);
     // Draws the next stock into Progression.Shop; bRestStart resets the rest's refresh count (every
     // mid-match rest start).
     LOCKDOWN_API ELDGrowthReason StockShop(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
@@ -510,7 +509,6 @@ namespace LDProgression
     LOCKDOWN_API int32 ShopCardPrice(const FLDDemoContentDefinitions& Content, FName CardId, const FLDShopState& Shop);
     LOCKDOWN_API int32 ShopSlotPrice(const FLDDemoContentDefinitions& Content, const FLDShopSlot& Slot, const FLDShopState& Shop);
     LOCKDOWN_API int32 ShopBuildCardPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop);
-    LOCKDOWN_API int32 ShopMedalPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop);
 
     // What a shop purchase gave.
     struct FShopOutcome
@@ -521,15 +519,14 @@ namespace LDProgression
         uint16 CardSerial = 0;
         FChoiceOutcome Choice;
     };
-    // ShopBuy: Slot of the current stock (Revision), one build-card offer (FLDBuildCommand::ShopSkillPointSlot, at most
-    // SHOP.SkillPointMaxPerMatch per match) or the random element medal (ShopMedalSlot: RollMedal at a certain chance on
-    // MedalSeed, into the library). A skill learns into the lowest empty Q/W/E slot or becomes a pending blueprint, a card
-    // goes to the library, the build-card item queues one BuildCard offer (OutProgression). CommandGate(ShopBuy) reasons;
-    // NoShop before the first stock, ShopStale, ShopSoldOut, BuildCardLimit, MedalLimit,
+    // ShopBuy: Slot of the current stock (Revision) or one build-card offer (FLDBuildCommand::ShopSkillPointSlot, at most
+    // SHOP.SkillPointMaxPerMatch per match). A skill learns into the lowest empty Q/W/E slot or becomes a pending blueprint, a
+    // card goes to the library, the build-card item queues one BuildCard offer (OutProgression). CommandGate(ShopBuy) reasons;
+    // NoShop before the first stock, ShopStale, ShopSoldOut, BuildCardLimit,
     // InvalidOption (an active learned or pending since the stock), NotEnoughPoints (the unspent stat points pay).
     LOCKDOWN_API ELDGrowthReason ApplyShopBuy(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         const FLDProgressionState& Progression, uint8 Slot, uint64 Revision, const FBuildContext& Context, FLDGrowthBuild& Out,
-        FLDProgressionState& OutProgression, FShopOutcome& Outcome, uint64 MedalRollSeed = 0);
+        FLDProgressionState& OutProgression, FShopOutcome& Outcome);
     // ShopRefresh: pays ShopRefreshPrice stat points and draws a new stock. NoShop, ShopStale, NotEnoughPoints.
     LOCKDOWN_API ELDGrowthReason ApplyShopRefresh(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
         const FLDProgressionState& Progression, uint64 Revision, const FGuid& MatchSecret, const FGuid& Contender,

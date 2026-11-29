@@ -130,7 +130,7 @@ bool ALDGameMode::CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const 
         *Receipt.FieldDefinition.ToString(), GetFieldNowMs());
     // The reward's medal chance rolls with the committed reward, never ahead of a deferred one.
     return Reward.MedalChanceBp <= 0 || !Development
-        || Development->RollMedal(Reward.Recipient, Reward.MedalChanceBp, Reward.MedalKey, *Reward.Event.ToString(), Permit, Error);
+        || Development->RollElementDrop(Reward.Recipient, Reward.MedalChanceBp, Reward.MedalKey, *Reward.Event.ToString(), Permit, Error);
 }
 
 bool ALDGameMode::RetryFieldRewards(const FLDGameplayWritePermit& Permit, FString& Error)

@@ -83,19 +83,13 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "card_heated_up", ELDDemoCardId, CardHeatedUp),
     DEMO_ID("cards", "card_breach_fist", ELDDemoCardId, CardBreachFist),
     DEMO_ID("cards", "card_next_up", ELDDemoCardId, CardNextUp),
-    DEMO_ID("cards", "card_pay_back", ELDDemoCardId, CardPayBack),
     DEMO_ID("cards", "card_setup_line", ELDDemoCardId, CardSetupLine),
     DEMO_ID("cards", "card_encore", ELDDemoCardId, CardEncore),
     DEMO_ID("cards", "card_again_now", ELDDemoCardId, CardAgainNow),
     DEMO_ID("cards", "card_big_one", ELDDemoCardId, CardBigOne),
-    DEMO_ID("cards", "card_blood_price", ELDDemoCardId, CardBloodPrice),
-    DEMO_ID("cards", "card_lend_fist", ELDDemoCardId, CardLendFist),
-    DEMO_ID("cards", "card_hurt_heal", ELDDemoCardId, CardHurtHeal),
-    DEMO_ID("cards", "card_held_shot", ELDDemoCardId, CardHeldShot),
     DEMO_ID("cards", "card_practice", ELDDemoCardId, CardPractice),
     DEMO_ID("cards", "card_blast_reload", ELDDemoCardId, CardBlastReload),
     DEMO_ID("cards", "card_bump_reset", ELDDemoCardId, CardBumpReset),
-    DEMO_ID("cards", "card_bump_again", ELDDemoCardId, CardBumpAgain),
     DEMO_ID("cards", "card_dash_punch", ELDDemoCardId, CardDashPunch),
     DEMO_ID("cards", "card_double_dash", ELDDemoCardId, CardDoubleDash),
     DEMO_ID("cards", "card_pass_through", ELDDemoCardId, CardPassThrough),
@@ -130,24 +124,16 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "card_fist_skill", ELDDemoCardId, CardFistSkill),
     DEMO_ID("cards", "card_slow_craft", ELDDemoCardId, CardSlowCraft),
     DEMO_ID("cards", "card_muscle_memory", ELDDemoCardId, CardMuscleMemory),
-    DEMO_ID("cards", "card_quick_takedown", ELDDemoCardId, CardQuickTakedown),
     DEMO_ID("cards", "card_pin_amp", ELDDemoCardId, CardPinAmp),
     DEMO_ID("cards", "card_crowd_hit", ELDDemoCardId, CardCrowdHit),
     DEMO_ID("cards", "card_long_reach", ELDDemoCardId, CardLongReach),
-    DEMO_ID("cards", "card_hold_longer", ELDDemoCardId, CardHoldLonger),
     DEMO_ID("cards", "card_held_breath", ELDDemoCardId, CardHeldBreath),
     DEMO_ID("cards", "card_combo_chain", ELDDemoCardId, CardComboChain),
     DEMO_ID("cards", "card_head_down", ELDDemoCardId, CardHeadDown),
-    DEMO_ID("cards", "card_paid_dash", ELDDemoCardId, CardPaidDash),
     DEMO_ID("cards", "card_shell_burst", ELDDemoCardId, CardShellBurst),
     DEMO_ID("cards", "card_run_hit", ELDDemoCardId, CardRunHit),
     DEMO_ID("cards", "card_tally", ELDDemoCardId, CardTally),
     DEMO_ID("cards", "card_burn_guard", ELDDemoCardId, CardBurnGuard),
-    DEMO_ID("cards", "medal_fire", ELDDemoCardId, MedalFire),
-    DEMO_ID("cards", "medal_water", ELDDemoCardId, MedalWater),
-    DEMO_ID("cards", "medal_electric", ELDDemoCardId, MedalElectric),
-    DEMO_ID("cards", "medal_chill", ELDDemoCardId, MedalChill),
-    DEMO_ID("cards", "medal_rot", ELDDemoCardId, MedalRot),
     DEMO_ID("cards", "card_brain_speed", ELDDemoCardId, CardBrainSpeed),
     DEMO_ID("cards", "card_spellblade_echo", ELDDemoCardId, CardSpellbladeEcho),
     DEMO_ID("cards", "card_heavy_mallet", ELDDemoCardId, CardHeavyMallet),
@@ -426,7 +412,8 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredAbilities[] = {{0, 91}, {101, 101}, {104, 113}, {116, 116}, {118, 125}, {130, 130}};
     static const FRetiredRange RetiredStats[] = {{0, 26}};
     static const FRetiredRange RetiredStatuses[] = {{7, 8}, {11, 11}, {15, 19}, {21, 24}, {28, 29}, {33, 33}};
-    static const FRetiredRange RetiredCards[] = {{0, 199}, {214, 218}, {237, 242}, {247, 247}, {252, 252}, {255, 255}, {266, 266}, {296, 296}};
+    static const FRetiredRange RetiredCards[] = {{0, 199}, {214, 218}, {220, 221}, {229, 231}, {233, 234}, {237, 242}, {245, 245},
+        {247, 247}, {251, 252}, {255, 255}, {266, 266}, {285, 289}, {296, 296}};
     static const FRetiredRange RetiredFinalMods[] = {{2, 2}, {5, 5}, {11, 11}, {15, 15}, {21, 24}};
     static const FRetiredRange RetiredEffectOps[] = {{5, 6}, {9, 11}, {15, 17}, {19, 19}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 68}, {72, 76}, {83, 89}, {96, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 151}, {154, 154}, {159, 159}, {161, 161}, {165, 169}, {195, 195}, {235, 235}, {252, 252}, {254, 254}, {269, 269}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
@@ -1111,7 +1098,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("CARDS.SkipPoints"), &P.Cards.SkipPoints}, {TEXT("CARDS.OfferEveryLevels"), &P.Cards.OfferEveryLevels},
         {TEXT("SHOP.CardSlots"), &P.Shop.CardSlots}, {TEXT("SHOP.VocabCardSlots"), &P.Shop.VocabCardSlots},
         {TEXT("SHOP.SkillSlots"), &P.Shop.SkillSlots},
-        {TEXT("SHOP.SkillPointMaxPerMatch"), &P.Shop.SkillPointMaxPerMatch}, {TEXT("SHOP.MedalMaxPerMatch"), &P.Shop.MedalMaxPerMatch}})
+        {TEXT("SHOP.SkillPointMaxPerMatch"), &P.Shop.SkillPointMaxPerMatch}})
     {
         const bool bMayBeZero = FCString::Strcmp(Field.Key, TEXT("CARDS.FreeRerolls")) == 0
             || FCString::Strcmp(Field.Key, TEXT("CARDS.RerollsPerRest")) == 0;
@@ -1139,7 +1126,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
     for (const auto& Field : {
         TPair<const TCHAR*, int32*>(TEXT("SHOP.CardPrice"), &P.Shop.CardPrice), {TEXT("SHOP.SkillPrice"), &P.Shop.SkillPrice},
         {TEXT("SHOP.RefreshPrice"), &P.Shop.RefreshPrice}, {TEXT("SHOP.RefreshStep"), &P.Shop.RefreshStep},
-        {TEXT("SHOP.SkillPointPrice"), &P.Shop.SkillPointPrice}, {TEXT("SHOP.MedalPrice"), &P.Shop.MedalPrice}})
+        {TEXT("SHOP.SkillPointPrice"), &P.Shop.SkillPointPrice}})
     {
         const bool bMayBeZero = FCString::Strcmp(Field.Key, TEXT("SHOP.RefreshPrice")) == 0;
         if (!F.SmallInt(Field.Key, *Field.Value, bMayBeZero ? 0 : 1, 10000)) { return false; }
@@ -1542,21 +1529,23 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
-// The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired).
+// The build card operations that take their card form (DemoContent.BUILD_MODIFIER_OPS); every other build operation is a
+// payload in its active form.
+constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost)
+    | OpBit(ELDDemoEffectOp::CraftCost) | OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal)
+    | OpBit(ELDDemoEffectOp::HitHasteOther) | OpBit(ELDDemoEffectOp::SetupMark) | OpBit(ELDDemoEffectOp::ControlAmp)
+    | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::ShieldSpend)
+    | OpBit(ELDDemoEffectOp::SkillGrowth) | OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::ReactionHaste)
+    | OpBit(ELDDemoEffectOp::FuelTheFire);
+// The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
+// medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
     FOpMask(),
-    OpBit(ELDDemoEffectOp::HitHasteOther) | OpBit(ELDDemoEffectOp::SkillHitMomentum) |
-    OpBit(ELDDemoEffectOp::SetupMark) | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::CooldownCost) |
-    OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::HpCost) |
-    OpBit(ELDDemoEffectOp::SkillAdRider) | OpBit(ELDDemoEffectOp::SkillLifesteal) |
-    OpBit(ELDDemoEffectOp::IdleReadyAmp) | OpBit(ELDDemoEffectOp::SkillGrowth) |
-    OpBit(ELDDemoEffectOp::ReactionHaste) | OpBit(ELDDemoEffectOp::TakedownReset) |
-    OpBit(ELDDemoEffectOp::ControlAmp) | OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::ShieldSpend) |
-    OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::FuelTheFire),
-    OpBit(ELDDemoEffectOp::DashContactReset) | OpBit(ELDDemoEffectOp::HitHasteOther) |
-    OpBit(ELDDemoEffectOp::EmpowerBasic) | OpBit(ELDDemoEffectOp::DashSplit) | OpBit(ELDDemoEffectOp::DashPhase) |
-    OpBit(ELDDemoEffectOp::DashIce) | OpBit(ELDDemoEffectOp::GroundRelocate) |
-    OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::CooldownCost) | OpBit(ELDDemoEffectOp::RunawayTrain),
+    FOpMask(),
+    FOpMask(),
+    OpBit(ELDDemoEffectOp::DashContactReset) | OpBit(ELDDemoEffectOp::EmpowerBasic) | OpBit(ELDDemoEffectOp::DashSplit) |
+    OpBit(ELDDemoEffectOp::DashPhase) | OpBit(ELDDemoEffectOp::DashIce) | OpBit(ELDDemoEffectOp::GroundRelocate) |
+    OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::RunawayTrain) |
     OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::LastStand) |
     OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ReactionElement) |
     OpBit(ELDDemoEffectOp::TriggeredShield) | OpBit(ELDDemoEffectOp::KnockbackImpact) |
@@ -1588,7 +1577,7 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::ShortHpCost) |
     OpBit(ELDDemoEffectOp::ArmorToAd),
     // A medal names one element.
-    OpBit(ELDDemoEffectOp::SkillElement),
+    FOpMask(),
     // A build card (DemoContent.FORM_OPS["build"]): active-form payloads, then its modifiers and flat costs.
     OpBit(ELDDemoEffectOp::Damage) | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) |
     OpBit(ELDDemoEffectOp::Wet) | OpBit(ELDDemoEffectOp::Electrify) | OpBit(ELDDemoEffectOp::Chill) | OpBit(ELDDemoEffectOp::Rot) |
@@ -1598,13 +1587,9 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::DispelSlow) | OpBit(ELDDemoEffectOp::Zone) |
     OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow) | OpBit(ELDDemoEffectOp::ZoneBurn) |
     OpBit(ELDDemoEffectOp::ZoneWet) | OpBit(ELDDemoEffectOp::Bag) | OpBit(ELDDemoEffectOp::ContactTrap) |
-    OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost) | OpBit(ELDDemoEffectOp::CraftCost) |
-    OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal),
+    BuildModifierOps,
 };
 static_assert(UE_ARRAY_COUNT(FormOps) == int32(ELDCardForm::Count));
-// The build card operations that take their card form; every other build operation is a payload in its active form.
-constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost)
-    | OpBit(ELDDemoEffectOp::CraftCost) | OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal);
 // Workshop mod operations a skill branch may also give an active (DemoContent.BRANCH_MOD_OPS).
 constexpr FOpMask BranchModOps = OpBit(ELDDemoEffectOp::Pull) | OpBit(ELDDemoEffectOp::ProjectileReturn)
     | OpBit(ELDDemoEffectOp::ProjectilePierce) | OpBit(ELDDemoEffectOp::EchoImpact) | OpBit(ELDDemoEffectOp::ZoneTether)

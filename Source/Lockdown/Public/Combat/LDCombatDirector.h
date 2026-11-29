@@ -173,12 +173,28 @@ struct FLDPassiveEffectRef
     ELDDemoElement Element=ELDDemoElement::None;
     uint8 Tier=1;
 
-    // Whether this card sits on Exit: a learned skill, the innate D, or the body, which carries the primary basic.
+    // A passive (body) card's operations that act on the innate D dash (DemoContent.DASH_CARD_OPS).
+    static bool IsDashCardOp(ELDDemoEffectOp Op)
+    {
+        switch (Op)
+        {
+        case ELDDemoEffectOp::DashContactReset: case ELDDemoEffectOp::EmpowerBasic: case ELDDemoEffectOp::DashSplit:
+        case ELDDemoEffectOp::DashPhase: case ELDDemoEffectOp::DashIce: case ELDDemoEffectOp::GroundRelocate:
+        case ELDDemoEffectOp::DashRam: case ELDDemoEffectOp::RunawayTrain:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    // Whether this card sits on Exit: a learned skill, the innate D, or the body, which carries the primary basic and, for its
+    // dash operations, the innate D.
     bool Targets(const FLDCombatSourceRef& Exit) const
     {
         switch (TargetKind)
         {
-        case ELDCardTargetKind::Body: return Exit.Kind==ELDCombatSourceKind::Basic;
+        case ELDCardTargetKind::Body:
+            return Exit.Kind==ELDCombatSourceKind::Basic || (Exit.Kind==ELDCombatSourceKind::Innate && IsDashCardOp(Effect.GetOp()));
         case ELDCardTargetKind::Skill: return Exit.Kind==ELDCombatSourceKind::Learned && Exit.DefinitionId==Active;
         case ELDCardTargetKind::Dash: return Exit.Kind==ELDCombatSourceKind::Innate;
         default: return false;

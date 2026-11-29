@@ -641,11 +641,11 @@ namespace LDOpponentPolicy
     LOCKDOWN_API bool WantsRespec(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FString& Error,
         FName Goal = NAME_None);
     // Spec §13 rest shop: with at least the skill point's price in vouchers and points left to buy this match, the skill point
-    // (OutSlot FLDBuildCommand::ShopSkillPointSlot); then the random medal the same way (ShopMedalSlot); otherwise the
+    // (OutSlot FLDBuildCommand::ShopSkillPointSlot); otherwise the
     // affordable, unsold shelf card scoring highest like a card
     // pick (SelectCard's score). The AI never buys skills and never sells. False when nothing qualifies.
     LOCKDOWN_API bool SelectShopBuy(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, uint8& OutSlot);
-    // Rest shop funded by a respec (B02 A13): when the shop holds the skill point, the random medal or a shelf card sharing
+    // Rest shop funded by a respec (B02 A13): when the shop holds the skill point or a shelf card sharing
     // a vocabulary key with the build (or in the breakout goal), in SelectShopBuy's order, that the unspent points miss but
     // the spare allocated points cover, the single points back that close the gap (Out: one count per stat in design
     // order). Spare points never break a keystone: a stat keeps its threshold once it reaches it and the primary and

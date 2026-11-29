@@ -3447,7 +3447,6 @@ FString LDHUD::GrowthReasonText(ELDGrowthReason Reason)
     case ELDGrowthReason::ShopStale: return TEXT("货架已经换过了");
     case ELDGrowthReason::BuildCardLimit: return TEXT("本局的构筑牌已经买满了");
     case ELDGrowthReason::NoShop: return TEXT("商店还没开张");
-    case ELDGrowthReason::MedalLimit: return TEXT("本局的元素勋章已经买过了");
     case ELDGrowthReason::NoSkillPoint: return LDTerms::NoSkillPointReason;
     case ELDGrowthReason::BranchUnavailable: return LDTerms::BranchUnavailableReason;
     case ELDGrowthReason::SkillRanksRetired: return TEXT("技能升级已取消");

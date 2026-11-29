@@ -212,56 +212,6 @@ bool FLDGrowthShopBuyTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthShopMedalTest, "Lockdown.Rules.Growth.Shop.Medal",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDGrowthShopMedalTest::RunTest(const FString& Parameters)
-{
-    using namespace LDShopRulesTests;
-    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
-    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
-    const FLDDemoContentDefinitions& Content = Catalog->Get();
-    const FLDDemoShopParameters& Terms = Content.Parameters.Shop;
-    const FLDGrowthBuild Of = Build(Content);
-    const LDProgression::FBuildContext Rest = Context(EStage::Rest);
-    FLDProgressionState Rich;
-    if (!Stocked(*this, Content, Of, Rich)) { return false; }
-    const int64 Points = Unspent(Content, Of, Rich);
-    const uint8 Slot = FLDBuildCommand::ShopMedalSlot;
-    const uint64 Seed = LDProgression::MedalSeed(Secret, Contender, 1);
-    FLDGrowthBuild Out, Again;
-    FLDProgressionState OutProgression, AgainProgression;
-    LDProgression::FShopOutcome Outcome, AgainOutcome;
-    bool bGood = TestTrue(TEXT("The medal is priced and limited"), Terms.MedalPrice > 0 && Terms.MedalMaxPerMatch > 0);
-    bGood &= Reason(*this, TEXT("Buying the random medal"), LDProgression::ApplyShopBuy(Content, Of, Rich, Slot, Rich.Shop.Revision, Rest, Out,
-        OutProgression, Outcome, Seed), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("One medal joins the library for its price and the shelf revision advances"), Out.Cards.Num() == 1
-        && LDProgression::IsMedal(Content, Out.Cards[0].Id) && !Out.Cards[0].IsInstalled() && Outcome.Definition == Out.Cards[0].Id
-        && Out.BoughtMedals == 1 && Outcome.PointsPaid == Terms.MedalPrice && Unspent(Content, Out, OutProgression) == Points - Terms.MedalPrice
-        && OutProgression.Shop.Revision == Rich.Shop.Revision + 1);
-    LDProgression::ApplyShopBuy(Content, Of, Rich, Slot, Rich.Shop.Revision, Rest, Again, AgainProgression, AgainOutcome, Seed);
-    bGood &= TestTrue(TEXT("The seed decides the medal"), AgainOutcome.Definition == Outcome.Definition);
-    // Uniform over the five medals: every medal comes up across seeds.
-    TSet<FName> Drawn;
-    for (uint64 Key = 1; Key <= 200; ++Key)
-    {
-        if (LDProgression::ApplyShopBuy(Content, Of, Rich, Slot, Rich.Shop.Revision, Rest, Again, AgainProgression, AgainOutcome,
-            LDProgression::MedalSeed(Secret, Contender, Key)) == ELDGrowthReason::None) { Drawn.Add(AgainOutcome.Definition); }
-    }
-    const int32 Medals = Content.Cards.FilterByPredicate([](const FLDDemoCardDefinition& Card) { return Card.Form == ELDCardForm::Medal; }).Num();
-    bGood &= TestTrue(TEXT("Every medal can be bought"), Medals == 5 && Drawn.Num() == Medals);
-    bGood &= Reason(*this, TEXT("A second medal in the match"), LDProgression::ApplyShopBuy(Content, Out, OutProgression, Slot,
-        OutProgression.Shop.Revision, Rest, Again, AgainProgression, AgainOutcome, Seed), ELDGrowthReason::MedalLimit);
-    const FLDGrowthBuild Poor = Build(Content, Terms.MedalPrice - 1);
-    bGood &= Reason(*this, TEXT("Short of the medal's price"), LDProgression::ApplyShopBuy(Content, Poor, Rich, Slot, Rich.Shop.Revision, Rest,
-        Again, AgainProgression, AgainOutcome, Seed), ELDGrowthReason::NotEnoughPoints);
-    bGood &= TestTrue(TEXT("A refused medal spends and gives nothing"), Again.ShopSpentPoints == 0 && Again.Cards.IsEmpty() && Again.BoughtMedals == 0);
-    FLDProgressionState Sale = Rich;
-    Sale.Shop.bSale = true;
-    const int32 SalePrice = LDProgression::ShopMedalPrice(Content.Parameters, Sale.Shop);
-    bGood &= TestTrue(TEXT("A sale day cuts the medal's price"), SalePrice > 0 && SalePrice < Terms.MedalPrice);
-    return bGood;
-}
-
 // A pending blueprint sells for GROWTH.BlueprintSellPoints unspent stat points whenever it could be learned: on the field, in
 // combat, dead, in the locked return step and in the rest window; never one that is not pending, never after the match.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthBlueprintSellTest, "Lockdown.Rules.Growth.Blueprint.Sell",
@@ -384,45 +334,80 @@ bool FLDGrowthShopSkipPointsTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthMedalDropsTest, "Lockdown.Rules.Growth.Medals.Drops",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthElementDropsTest, "Lockdown.Rules.Growth.ElementDrops",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDGrowthMedalDropsTest::RunTest(const FString& Parameters)
+bool FLDGrowthElementDropsTest::RunTest(const FString& Parameters)
 {
     using namespace LDShopRulesTests;
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
-    const FLDGrowthBuild Of = Build(Content);
-    // Element medals never enter a card offer or a shelf.
-    bool bOfferMedal = false, bShelfMedal = false;
+    FLDGrowthBuild Of = Build(Content);
+    // A crafted ground host in slot 1 carries every element build card.
+    const FName Ground = LDProgression::CraftedRow(Content, 1, ELDDemoTargetMode::GroundPoint);
+    Of.Actives.Add({Ground, 1});
+    LDProgression::NormalizeBuild(Of);
+    bool bGood = TestTrue(TEXT("The fixture build is valid"), !Ground.IsNone()
+        && LDProgression::ValidateBuild(Content, Of) == ELDGrowthReason::None);
+    const auto FormOf = [&Content](FName Id)
+    {
+        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
+        return Card ? Card->Form : ELDCardForm::Count;
+    };
+    const auto TypeOf = [&Content](FName Id)
+    {
+        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
+        return Card ? Card->Type : ELDCardType::Count;
+    };
+    // Offers and shelves hold passive and build cards only; an element drop shows element build cards, the Boss five build cards.
+    bool bOfferForms = true, bShelfForms = true, bElement = true, bBoss = true;
+    const int32 Size = LDProgression::CardOfferSize(Content.Parameters, ELDCardOfferSource::ElementCard);
     for (uint32 Seed = 1; Seed <= 300; ++Seed)
     {
-        TArray<FName> Offer;
+        TArray<FName> Offer, Element, Boss;
         LDProgression::DrawCardOffer(Content, Of, 3, LDProgression::ShopSeed(Secret, Contender, Seed), Offer);
-        for (const FName& Card : Offer) { bOfferMedal |= LDProgression::IsMedal(Content, Card); }
+        for (const FName& Card : Offer) { bOfferForms &= FormOf(Card) == ELDCardForm::Body || FormOf(Card) == ELDCardForm::Build; }
         TArray<FLDShopSlot> Shelf;
         LDProgression::DrawShop(Content, Of, LDProgression::ShopSeed(Secret, Contender, Seed), Shelf);
-        for (const FLDShopSlot& Slot : Shelf) { bShelfMedal |= LDProgression::IsMedal(Content, Slot.Definition); }
+        for (const FLDShopSlot& Slot : Shelf)
+        {
+            bShelfForms &= Slot.Kind != ELDShopItemKind::Card || FormOf(Slot.Definition) == ELDCardForm::Body
+                || FormOf(Slot.Definition) == ELDCardForm::Build;
+        }
+        bElement &= LDProgression::DrawCardOfferForSource(Content, Of, ELDCardOfferSource::ElementCard, Seed, Element) == ELDGrowthReason::None
+            && Element.Num() == Size && Algo::AllOf(Element, [&](FName Id) { return FormOf(Id) == ELDCardForm::Build && TypeOf(Id) == ELDCardType::Element; });
+        bBoss &= LDProgression::DrawCardOfferForSource(Content, Of, ELDCardOfferSource::BossBuildCard, Seed, Boss) == ELDGrowthReason::None
+            && Boss.Num() == 5 && TSet<FName>(Boss).Num() == 5 && Algo::AllOf(Boss, [&](FName Id) { return FormOf(Id) == ELDCardForm::Build; });
     }
-    bool bGood = TestFalse(TEXT("No card offer holds a medal"), bOfferMedal);
-    bGood &= TestFalse(TEXT("No shelf holds a medal"), bShelfMedal);
-    // A chance of 0 never drops; 10000 always drops a medal; the same seed draws the same medal.
-    FName Medal, Again;
-    bGood &= TestFalse(TEXT("A zero chance drops nothing"), LDProgression::RollMedal(Content, 7, 0, Medal));
-    bGood &= TestTrue(TEXT("A certain chance drops a medal"), LDProgression::RollMedal(Content, 7, 10000, Medal)
-        && LDProgression::IsMedal(Content, Medal) && LDProgression::RollMedal(Content, 7, 10000, Again) && Again == Medal);
-    // Approved rates: 15% on a level without a card offer, the camp tiers 3/6/12/25%, the Boss always, events 50%.
+    bGood &= TestTrue(TEXT("Card offers hold passive and build cards only"), bOfferForms);
+    bGood &= TestTrue(TEXT("Shelves sell passive and build cards only"), bShelfForms);
+    bGood &= TestTrue(TEXT("An element drop offers element build cards"), bElement);
+    bGood &= TestTrue(TEXT("The Boss offers five distinct build cards"), bBoss);
+    // A chance of 0 never drops; 10000 always does; the same seed decides the same way.
+    bGood &= TestFalse(TEXT("A zero chance drops nothing"), LDProgression::ElementDropHits(7, 0));
+    bGood &= TestTrue(TEXT("A certain chance drops"), LDProgression::ElementDropHits(7, 10000));
+    // Approved rates: the level, camp tier, Boss and event chances (MEDAL.*Chance).
     const FLDDemoMedalParameters& M = Content.Parameters.Medal;
-    bGood &= TestEqual(TEXT("Medal chances"), FString::Printf(TEXT("%lld/%lld/%lld/%lld/%lld/%lld/%lld"), M.LevelChanceBp, M.CampLowChanceBp,
+    bGood &= TestEqual(TEXT("Element drop chances"), FString::Printf(TEXT("%lld/%lld/%lld/%lld/%lld/%lld/%lld"), M.LevelChanceBp, M.CampLowChanceBp,
         M.CampHighChanceBp, M.CampEliteChanceBp, M.CampAncientChanceBp, M.BossChanceBp, M.EventChanceBp),
         FString(TEXT("800/0/200/800/2000/10000/2500")));
-    bGood &= TestEqual(TEXT("Camp tiers map to their chance"), LDProgression::CampMedalChanceBp(M, ELDDemoCampTier::Ancient), M.CampAncientChanceBp);
-    // With a card offer every three levels (L3, L6), levels 2, 4 and 5 of 1 -> 6 roll for a medal.
-    bGood &= TestTrue(TEXT("Non-offer levels roll for a medal"), LDProgression::MedalLevels(Content.Parameters.Cards, 1, 6) == TArray<int32>({2, 4, 5}));
+    bGood &= TestEqual(TEXT("Camp tiers map to their chance"), LDProgression::CampElementDropChanceBp(M, ELDDemoCampTier::Ancient),
+        M.CampAncientChanceBp);
+    // With a card offer every three levels (L3, L6), levels 2, 4 and 5 of 1 -> 6 roll for an element drop.
+    bGood &= TestTrue(TEXT("Non-offer levels roll for an element drop"),
+        LDProgression::ElementDropLevels(Content.Parameters.Cards, 1, 6) == TArray<int32>({2, 4, 5}));
     // Over many seeds, roughly the chance hits.
     int32 Hits = 0;
-    for (uint32 Seed = 1; Seed <= 2000; ++Seed) { Hits += LDProgression::RollMedal(Content, LDProgression::MedalSeed(Secret, Contender, Seed), 1500, Medal) ? 1 : 0; }
+    for (uint32 Seed = 1; Seed <= 2000; ++Seed) { Hits += LDProgression::ElementDropHits(LDProgression::ElementDropSeed(Secret, Contender, Seed), 1500) ? 1 : 0; }
     bGood &= TestTrue(FString::Printf(TEXT("About 15%% of 2000 rolls hit (%d)"), Hits), Hits > 220 && Hits < 380);
+    // The retired medal slot (0xFD) is no shop item.
+    FLDProgressionState Rich;
+    if (!Stocked(*this, Content, Of, Rich)) { return false; }
+    FLDGrowthBuild Out;
+    FLDProgressionState OutProgression;
+    LDProgression::FShopOutcome Outcome;
+    bGood &= Reason(*this, TEXT("The retired medal slot"), LDProgression::ApplyShopBuy(Content, Of, Rich, 0xFD, Rich.Shop.Revision,
+        Context(EStage::Rest), Out, OutProgression, Outcome), ELDGrowthReason::InvalidRequest);
     return bGood;
 }
 

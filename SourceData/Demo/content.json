@@ -569,8 +569,6 @@
     "SHOP.RefreshStep": 1,
     "SHOP.SkillPointPrice": 3,
     "SHOP.SkillPointMaxPerMatch": 2,
-    "SHOP.MedalPrice": 4,
-    "SHOP.MedalMaxPerMatch": 1,
     "DAMAGE.FactorTechCap": {
       "unit": "ratio",
       "value": 1000
@@ -7401,7 +7399,7 @@
     },
     {
       "id": "card_next_up",
-      "form": "skill",
+      "form": "build",
       "type": "trigger",
       "vocab": [
         "skill_hit",
@@ -7418,39 +7416,8 @@
       ]
     },
     {
-      "id": "card_pay_back",
-      "form": "skill",
-      "type": "trigger",
-      "vocab": [
-        "skill_hit",
-        "momentum"
-      ],
-      "effects": [
-        {
-          "op": "skill_hit_momentum",
-          "momentum": {
-            "unit": "momentum",
-            "value": 6
-          }
-        }
-      ]
-    },
-    {
-      "id": "card_quick_takedown",
-      "form": "skill",
-      "type": "trigger",
-      "vocab": [
-        "kill"
-      ],
-      "effects": [
-        {
-          "op": "takedown_reset"
-        }
-      ]
-    },
-    {
       "id": "card_setup_line",
-      "form": "skill",
+      "form": "build",
       "type": "trigger",
       "vocab": [
         "skill_hit"
@@ -7471,12 +7438,11 @@
     },
     {
       "id": "card_pin_amp",
-      "form": "skill",
+      "form": "build",
       "type": "trigger",
       "vocab": [
         "control"
       ],
-      "host_control": true,
       "effects": [
         {
           "op": "control_amp",
@@ -7493,7 +7459,7 @@
     },
     {
       "id": "card_encore",
-      "form": "skill",
+      "form": "build",
       "type": "modify",
       "vocab": [
         "skill_cast"
@@ -7515,13 +7481,9 @@
     },
     {
       "id": "card_crowd_hit",
-      "form": "skill",
+      "form": "build",
       "type": "modify",
       "vocab": [
-        "area"
-      ],
-      "host_hit_types": [
-        "projectile",
         "area"
       ],
       "effects": [
@@ -7536,7 +7498,7 @@
     },
     {
       "id": "card_again_now",
-      "form": "skill",
+      "form": "build",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -7558,7 +7520,7 @@
     },
     {
       "id": "card_big_one",
-      "form": "skill",
+      "form": "build",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -7587,14 +7549,10 @@
     },
     {
       "id": "card_long_reach",
-      "form": "skill",
+      "form": "build",
       "type": "modify",
       "vocab": [
         "range"
-      ],
-      "host_hit_types": [
-        "targeted",
-        "projectile"
       ],
       "effects": [
         {
@@ -7615,82 +7573,8 @@
       ]
     },
     {
-      "id": "card_hold_longer",
-      "form": "skill",
-      "type": "modify",
-      "vocab": [
-        "control"
-      ],
-      "host_control": true,
-      "effects": [
-        {
-          "op": "reshape",
-          "control": {
-            "unit": "ratio",
-            "value": 0.4
-          }
-        },
-        {
-          "op": "cooldown_cost",
-          "cooldown_ratio": {
-            "unit": "ratio",
-            "value": 1.2
-          },
-          "cost_ratio": {
-            "unit": "ratio",
-            "value": 1
-          }
-        }
-      ]
-    },
-    {
-      "id": "card_blood_price",
-      "form": "skill",
-      "type": "convert",
-      "vocab": [
-        "low_hp",
-        "heal"
-      ],
-      "drop_weight": 22,
-      "effects": [
-        {
-          "op": "hp_cost",
-          "ratio": {
-            "unit": "ratio",
-            "value": 0.0025
-          }
-        },
-        {
-          "op": "skill_damage_factor",
-          "ratio": {
-            "unit": "ratio",
-            "value": 0.2
-          }
-        }
-      ]
-    },
-    {
-      "id": "card_lend_fist",
-      "form": "skill",
-      "type": "convert",
-      "vocab": [
-        "skill_hit"
-      ],
-      "drop_weight": 22,
-      "effects": [
-        {
-          "op": "skill_ad_rider",
-          "ad_ratio": {
-            "unit": "ratio",
-            "value": 0.6
-          },
-          "damage_type": "Physical"
-        }
-      ]
-    },
-    {
       "id": "card_held_breath",
-      "form": "skill",
+      "form": "build",
       "type": "convert",
       "vocab": [
         "shield"
@@ -7706,48 +7590,8 @@
       ]
     },
     {
-      "id": "card_hurt_heal",
-      "form": "skill",
-      "type": "convert",
-      "vocab": [
-        "heal",
-        "skill_hit"
-      ],
-      "effects": [
-        {
-          "op": "skill_lifesteal",
-          "ratio": {
-            "unit": "ratio",
-            "value": 0.25
-          }
-        }
-      ]
-    },
-    {
-      "id": "card_held_shot",
-      "form": "skill",
-      "type": "grow",
-      "vocab": [
-        "idle"
-      ],
-      "drop_weight": 6,
-      "effects": [
-        {
-          "op": "idle_ready_amp",
-          "interval": {
-            "unit": "s",
-            "value": 1
-          },
-          "ratio": {
-            "unit": "ratio",
-            "value": 0.15
-          }
-        }
-      ]
-    },
-    {
       "id": "card_practice",
-      "form": "skill",
+      "form": "build",
       "type": "grow",
       "vocab": [
         "skill_hit"
@@ -7765,7 +7609,7 @@
     },
     {
       "id": "card_combo_chain",
-      "form": "skill",
+      "form": "build",
       "type": "grow",
       "vocab": [
         "skill_cast"
@@ -7786,7 +7630,7 @@
     },
     {
       "id": "card_blast_reload",
-      "form": "skill",
+      "form": "build",
       "type": "element",
       "vocab": [
         "reaction"
@@ -7803,7 +7647,7 @@
     },
     {
       "id": "card_bump_reset",
-      "form": "dash",
+      "form": "body",
       "type": "trigger",
       "vocab": [
         "dash_contact"
@@ -7816,26 +7660,8 @@
       ]
     },
     {
-      "id": "card_bump_again",
-      "form": "dash",
-      "type": "trigger",
-      "vocab": [
-        "dash_contact",
-        "skill_cast"
-      ],
-      "effects": [
-        {
-          "op": "hit_haste_other",
-          "cooldown": {
-            "unit": "s",
-            "value": 1.5
-          }
-        }
-      ]
-    },
-    {
       "id": "card_dash_punch",
-      "form": "dash",
+      "form": "body",
       "type": "trigger",
       "vocab": [
         "dash",
@@ -7868,7 +7694,7 @@
     },
     {
       "id": "card_double_dash",
-      "form": "dash",
+      "form": "body",
       "type": "modify",
       "vocab": [
         "dash"
@@ -7890,7 +7716,7 @@
     },
     {
       "id": "card_pass_through",
-      "form": "dash",
+      "form": "body",
       "type": "modify",
       "vocab": [
         "dash_contact",
@@ -7904,7 +7730,7 @@
     },
     {
       "id": "card_head_down",
-      "form": "dash",
+      "form": "body",
       "type": "modify",
       "vocab": [
         "dash_contact",
@@ -7937,34 +7763,8 @@
       ]
     },
     {
-      "id": "card_paid_dash",
-      "form": "dash",
-      "type": "convert",
-      "vocab": [
-        "momentum",
-        "dash"
-      ],
-      "effects": [
-        {
-          "op": "cooldown_cost",
-          "cooldown_ratio": {
-            "unit": "ratio",
-            "value": 0.4
-          },
-          "cost_ratio": {
-            "unit": "ratio",
-            "value": 1
-          },
-          "momentum": {
-            "unit": "momentum",
-            "value": 15
-          }
-        }
-      ]
-    },
-    {
       "id": "card_ice_trail",
-      "form": "dash",
+      "form": "body",
       "type": "element",
       "vocab": [
         "ground"
@@ -7985,7 +7785,7 @@
     },
     {
       "id": "card_move_turf",
-      "form": "dash",
+      "form": "body",
       "type": "element",
       "vocab": [
         "ground"
@@ -8588,81 +8388,6 @@
       ]
     },
     {
-      "id": "medal_fire",
-      "form": "medal",
-      "type": "element",
-      "vocab": [
-        "element"
-      ],
-      "effects": [
-        {
-          "op": "skill_element",
-          "element": "fire",
-          "stacks": 2
-        }
-      ]
-    },
-    {
-      "id": "medal_water",
-      "form": "medal",
-      "type": "element",
-      "vocab": [
-        "element"
-      ],
-      "effects": [
-        {
-          "op": "skill_element",
-          "element": "water",
-          "stacks": 1
-        }
-      ]
-    },
-    {
-      "id": "medal_electric",
-      "form": "medal",
-      "type": "element",
-      "vocab": [
-        "element"
-      ],
-      "effects": [
-        {
-          "op": "skill_element",
-          "element": "electric",
-          "stacks": 1
-        }
-      ]
-    },
-    {
-      "id": "medal_chill",
-      "form": "medal",
-      "type": "element",
-      "vocab": [
-        "element"
-      ],
-      "effects": [
-        {
-          "op": "skill_element",
-          "element": "chill",
-          "stacks": 1
-        }
-      ]
-    },
-    {
-      "id": "medal_rot",
-      "form": "medal",
-      "type": "element",
-      "vocab": [
-        "element"
-      ],
-      "effects": [
-        {
-          "op": "skill_element",
-          "element": "rot",
-          "stacks": 1
-        }
-      ]
-    },
-    {
       "id": "card_brain_speed",
       "form": "body",
       "type": "convert",
@@ -8800,7 +8525,7 @@
     },
     {
       "id": "card_runaway_train",
-      "form": "dash",
+      "form": "body",
       "type": "convert",
       "drop_weight": 22,
       "vocab": [
@@ -8997,7 +8722,7 @@
     },
     {
       "id": "card_fuel_the_fire",
-      "form": "skill",
+      "form": "build",
       "type": "trigger",
       "vocab": [
         "element",
@@ -12056,24 +11781,6 @@
       "icon_id": "icon_card_next_up"
     },
     {
-      "id": "card_pay_back",
-      "namespace": "DemoContent",
-      "name_key": "card_pay_back.name",
-      "name_text": "一招回本",
-      "description_key": "card_pay_back.description",
-      "description_text": "这个技能每次命中回 [skill_hit_momentum.limit] 劲。",
-      "icon_id": "icon_card_pay_back"
-    },
-    {
-      "id": "card_quick_takedown",
-      "namespace": "DemoContent",
-      "name_key": "card_quick_takedown.name",
-      "name_text": "收人头不用等",
-      "description_key": "card_quick_takedown.description",
-      "description_text": "这个技能造成击杀或助攻时，它的冷却刷新。",
-      "icon_id": "icon_card_quick_takedown"
-    },
-    {
       "id": "card_setup_line",
       "namespace": "DemoContent",
       "name_key": "card_setup_line.name",
@@ -12137,33 +11844,6 @@
       "icon_id": "icon_card_long_reach"
     },
     {
-      "id": "card_hold_longer",
-      "namespace": "DemoContent",
-      "name_key": "card_hold_longer.name",
-      "name_text": "按住多揍一会",
-      "description_key": "card_hold_longer.description",
-      "description_text": "这个技能的控制时长 +[reshape.cost_ratio]%（仍计递减），冷却变为 [cooldown_cost.secondary_ratio]%。",
-      "icon_id": "icon_card_hold_longer"
-    },
-    {
-      "id": "card_blood_price",
-      "namespace": "DemoContent",
-      "name_key": "card_blood_price.name",
-      "name_text": "拿命换",
-      "description_key": "card_blood_price.description",
-      "description_text": "这个技能改用生命支付，每点劲换成 [hp_cost.ratio]% 生命上限，不再耗劲；伤害 +[skill_damage_factor.ratio]%；生命不够时放不出。",
-      "icon_id": "icon_card_blood_price"
-    },
-    {
-      "id": "card_lend_fist",
-      "namespace": "DemoContent",
-      "name_key": "card_lend_fist.name",
-      "name_text": "拳头借给技能",
-      "description_key": "card_lend_fist.description",
-      "description_text": "这个技能每次直接命中额外造成 [skill_ad_rider.amount] 物理伤害。",
-      "icon_id": "icon_card_lend_fist"
-    },
-    {
       "id": "card_held_breath",
       "namespace": "DemoContent",
       "name_key": "card_held_breath.name",
@@ -12171,24 +11851,6 @@
       "description_key": "card_held_breath.description",
       "description_text": "这个技能命中时消耗你身上护盾的 [shield_spend.ratio]%，变成同样类型的等量伤害。",
       "icon_id": "icon_card_held_breath"
-    },
-    {
-      "id": "card_hurt_heal",
-      "namespace": "DemoContent",
-      "name_key": "card_hurt_heal.name",
-      "name_text": "打疼了我回血",
-      "description_key": "card_hurt_heal.description",
-      "description_text": "这个技能实际造成的生命伤害的 [skill_lifesteal.ratio]% 治疗自己。",
-      "icon_id": "icon_card_hurt_heal"
-    },
-    {
-      "id": "card_held_shot",
-      "namespace": "DemoContent",
-      "name_key": "card_held_shot.name",
-      "name_text": "憋着一发狠的",
-      "description_key": "card_held_shot.description",
-      "description_text": "这个技能就绪后每闲置 [idle_ready_amp.interval] 秒，下一次伤害 +[idle_ready_amp.ratio]%，没有上限，放出后清零。",
-      "icon_id": "icon_card_held_shot"
     },
     {
       "id": "card_practice",
@@ -12227,15 +11889,6 @@
       "icon_id": "icon_card_bump_reset"
     },
     {
-      "id": "card_bump_again",
-      "namespace": "DemoContent",
-      "name_key": "card_bump_again.name",
-      "name_text": "撞着了再撞",
-      "description_key": "card_bump_again.description",
-      "description_text": "冲刺撞到敌人时，所有技能冷却减少 [hit_haste_other.refund] 秒。",
-      "icon_id": "icon_card_bump_again"
-    },
-    {
       "id": "card_dash_punch",
       "namespace": "DemoContent",
       "name_key": "card_dash_punch.name",
@@ -12270,15 +11923,6 @@
       "description_key": "card_head_down.description",
       "description_text": "冲刺距离 +[dash_ram.ratio]%；撞到的敌人受到 [dash_ram.amount] 物理伤害并被撞开 [dash_ram.distance] 厘米。",
       "icon_id": "icon_card_head_down"
-    },
-    {
-      "id": "card_paid_dash",
-      "namespace": "DemoContent",
-      "name_key": "card_paid_dash.name",
-      "name_text": "冲刺耗劲",
-      "description_key": "card_paid_dash.description",
-      "description_text": "冲刺消耗 [cooldown_cost.limit] 劲，冷却变为 [cooldown_cost.secondary_ratio]%。",
-      "icon_id": "icon_card_paid_dash"
     },
     {
       "id": "card_ice_trail",
@@ -12394,7 +12038,7 @@
       "name_key": "card_double_stall.name",
       "name_text": "双摊位",
       "description_key": "card_double_stall.description",
-      "description_text": "你的区域、陷阱和地面状态技能可以多留一份；风扇和书包可以多连放一个。",
+      "description_text": "你的区域、陷阱和障碍可以多留一份。",
       "icon_id": "icon_card_double_stall"
     },
     {
@@ -12549,51 +12193,6 @@
       "description_key": "card_burn_guard.description",
       "description_text": "你造成的灼烧伤害的 [overheal_shield.ratio]% 变成护盾，持续 [overheal_shield.duration] 秒；这张牌的护盾最多 [overheal_shield.secondary_ratio]% 生命上限。",
       "icon_id": "icon_card_burn_guard"
-    },
-    {
-      "id": "medal_fire",
-      "namespace": "DemoContent",
-      "name_key": "medal_fire.name",
-      "name_text": "烫勋章",
-      "description_key": "medal_fire.description",
-      "description_text": "装进技能或本体的元素槽，不占工坊格子：技能命中或本体第三段普攻命中时施加 [skill_element.count] 层灼烧。",
-      "icon_id": "icon_medal_fire"
-    },
-    {
-      "id": "medal_water",
-      "namespace": "DemoContent",
-      "name_key": "medal_water.name",
-      "name_text": "湿勋章",
-      "description_key": "medal_water.description",
-      "description_text": "装进技能或本体的元素槽，不占工坊格子：技能命中或本体第三段普攻命中时让目标湿。",
-      "icon_id": "icon_medal_water"
-    },
-    {
-      "id": "medal_electric",
-      "namespace": "DemoContent",
-      "name_key": "medal_electric.name",
-      "name_text": "麻勋章",
-      "description_key": "medal_electric.description",
-      "description_text": "装进技能或本体的元素槽，不占工坊格子：技能命中或本体第三段普攻命中时让目标麻。",
-      "icon_id": "icon_medal_electric"
-    },
-    {
-      "id": "medal_chill",
-      "namespace": "DemoContent",
-      "name_key": "medal_chill.name",
-      "name_text": "冻勋章",
-      "description_key": "medal_chill.description",
-      "description_text": "装进技能或本体的元素槽，不占工坊格子：技能命中或本体第三段普攻命中时让目标冻。",
-      "icon_id": "icon_medal_chill"
-    },
-    {
-      "id": "medal_rot",
-      "namespace": "DemoContent",
-      "name_key": "medal_rot.name",
-      "name_text": "馊勋章",
-      "description_key": "medal_rot.description",
-      "description_text": "装进技能或本体的元素槽，不占工坊格子：技能命中或本体第三段普攻命中时让目标馊。",
-      "icon_id": "icon_medal_rot"
     },
     {
       "id": "final_hit_and_run",

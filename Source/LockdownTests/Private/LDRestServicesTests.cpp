@@ -170,7 +170,7 @@ bool RestTestRunGates(FAutomationTestBase& Test)
     const TPair<EReason, uint16> ReasonNumbers[] = {{EReason::ReplacementNotAllowed, 48}, {EReason::BuildLocked, 70},
         {EReason::OfferOutstanding, 72}, {EReason::NothingToRespec, 73}, {EReason::SlotEmpty, 74},
         {EReason::NotRestWindow, 75}, {EReason::SkillRanksRetired, 182},
-        {EReason::ShopSoldOut, 201}, {EReason::ShopStale, 202}, {EReason::BuildCardLimit, 203}, {EReason::NoShop, 204}, {EReason::MedalLimit, 208}};
+        {EReason::ShopSoldOut, 201}, {EReason::ShopStale, 202}, {EReason::BuildCardLimit, 203}, {EReason::NoShop, 204}};
     for (const TPair<EReason, uint16>& Row : ReasonNumbers)
     {
         const FString Name = LDGrowthWire::ReasonName(Row.Key);
