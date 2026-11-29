@@ -1017,6 +1017,12 @@ namespace LDHUD
     };
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
         const FCardStats& Stats,TConstArrayView<FName> Cards);
+    // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
+    // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
+    // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.
+    // The one place a crafted skill is named, so a later named-recipe table overrides it here.
+    LOCKDOWN_API FString CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
+        TConstArrayView<FName> Cards);
     // Card preview: what one build card (an offer's or a library copy) would do on each learned Q/W/E slot, before the player
     // tries. A slot that cannot take it says why, checked in this order: an empty slot, a fixed skill, a delivery that cannot
     // carry its payload, growth's other target rules, a momentum cost past the bar, a full workshop. One that can lists the

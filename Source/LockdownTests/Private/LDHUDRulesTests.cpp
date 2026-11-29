@@ -2399,7 +2399,7 @@ namespace
 {
 // A self-contained crafted catalog: one ground blank (with a root the craft view has no number for) and one build card.
 const FName HudCraftTable(TEXT("LDHUDCraftFixture"));
-const TCHAR* const HudCraftIds[]={TEXT("test_craft_ground"),TEXT("test_build_fire")};
+const TCHAR* const HudCraftIds[]={TEXT("test_craft_ground"),TEXT("test_build_fire"),TEXT("test_build_frost")};
 FLDDemoEffectDefinition HudCraftEffect(ELDDemoEffectOp Op)
 {
     FLDDemoEffectDefinition Effect;Effect.Opcode=uint16(Op);return Effect;
@@ -2423,7 +2423,12 @@ FLDDemoContentDefinitions HudCraftContent()
     FLDDemoEffectDefinition Burn=HudCraftEffect(ELDDemoEffectOp::Burn);Burn.Count=2;
     FLDDemoEffectDefinition Cost=HudCraftEffect(ELDDemoEffectOp::CraftCost);Cost.BaseP2=500;Cost.AmountMs=1000;Cost.DelayMs=150;
     Fire.Effects={Extra,Burn,Cost};
+    Fire.NativeId=300;
     Content.Cards.Add(Fire);
+    // A second build card with a lower native id, for the name's tie rule.
+    FLDDemoCardDefinition Frost;Frost.Id=TEXT("test_build_frost");Frost.Form=ELDCardForm::Build;Frost.NativeId=200;
+    Frost.Effects={HudCraftEffect(ELDDemoEffectOp::Chill)};
+    Content.Cards.Add(Frost);
     for(const TCHAR* Id:HudCraftIds)
     {FLDDemoDisplayDefinition Display;Display.Id=Id;Display.Namespace=HudCraftTable.ToString();Display.NameKey=FString(Id)+TEXT(".name");Display.IconId=FString(TEXT("icon_"))+Id;Content.Display.Add(Display);}
     return Content;
@@ -2476,6 +2481,12 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     TestEqual(TEXT("Each copy's momentum adds"),Two.Numbers.MomentumCostP2,int64(2500));
     TestEqual(TEXT("Each copy's windup adds"),Two.Numbers.WindupMs,int64(600));
     TestTrue(TEXT("Copies stack into one entry with a count"),Two.Cards.Num()==1&&Two.Cards[0].EndsWith(TEXT(" ×2")));
+    // The name: the delivery, then the main build card (most copies, ties to the lowest native id).
+    const FName Frost(TEXT("test_build_frost"));
+    TestEqual(TEXT("No card names the delivery"),LDHUD::CraftedName(Content,Blank,{}),FString(TEXT("投掷")));
+    TestEqual(TEXT("The description carries the name"),Two.Name,FString(TEXT("投掷·test_build_fire_name")));
+    TestEqual(TEXT("A tie goes to the lowest native id"),LDHUD::CraftedName(Content,Blank,{Fire,Frost}),FString(TEXT("投掷·test_build_frost_name")));
+    TestEqual(TEXT("Most copies wins"),LDHUD::CraftedName(Content,Blank,{Frost,Fire,Fire}),FString(TEXT("投掷·test_build_fire_name")));
     AddExpectedMessage(TEXT("LD_HUD_CRAFT_INVALID"),EAutomationExpectedErrorFlags::Contains,1);
     const LDHUD::FCraftDescription Bad=LDHUD::CraftDescription(Content,Blank,Stats,{FName(TEXT("test_build_missing"))});
     TestTrue(TEXT("An unknown card gives one reason line, not numbers"),!Bad.bKnown&&Bad.Lines.Num()==1);

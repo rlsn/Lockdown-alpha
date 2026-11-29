@@ -215,7 +215,8 @@ FString LDHUD::CreatureName(const FLDDemoContentDefinitions* Content,uint8 Creat
 }
 FString LDHUD::AbilityName(const FLDDemoContentDefinitions* Content,uint8 AbilityId)
 {
-    if(Content){if(const auto* Ability=Content->Abilities.FindByPredicate([AbilityId](const FLDDemoAbilityDefinition& A){return A.NativeId==AbilityId;})){return ContentName(Content,Ability->Id);}}
+    if(Content){if(const auto* Ability=Content->Abilities.FindByPredicate([AbilityId](const FLDDemoAbilityDefinition& A){return A.NativeId==AbilityId;}))
+    {return Ability->bCrafted?CraftedName(*Content,*Ability,{}):ContentName(Content,Ability->Id);}}
     return FString::Printf(TEXT("未知技能 #%d"),AbilityId);
 }
 FString LDHUD::RosterName(const FLDLobbyView& Lobby,const FGuid& ContenderId)
@@ -1224,7 +1225,10 @@ FString LDHUD::DamageSourceName(const FLDDemoContentDefinitions* Content,const F
     case ELDCombatSourceKind::Basic: return Source.DefinitionId.IsNone()?FString(LDTerms::BasicAttack):ContentName(Content,Source.DefinitionId.ToString())+TEXT("技能");
     case ELDCombatSourceKind::Innate: return LDTerms::Dash;
     case ELDCombatSourceKind::Learned: case ELDCombatSourceKind::Card:
-        return Source.DefinitionId.IsNone()?FString(TEXT("其他来源")):ContentName(Content,Source.DefinitionId.ToString());
+        if(Source.DefinitionId.IsNone()){return TEXT("其他来源");}
+        // A crafted skill's installed cards are not part of the source: it reads as its delivery.
+        if(const FLDDemoAbilityDefinition* Crafted=CraftedAbility(Content,Source.DefinitionId)){return CraftedName(*Content,*Crafted,{});}
+        return ContentName(Content,Source.DefinitionId.ToString());
     default: return TEXT("其他来源");
     }
 }
@@ -3016,11 +3020,26 @@ FString LDHUD::FCraftDescription::Body() const
     if(bKnown){All.Add(Cards.IsEmpty()?FString(TEXT("构筑：未装牌")):FString(TEXT("构筑："))+FString::Join(Cards,TEXT(" · ")));}
     return FString::Join(All,TEXT("\n"));
 }
+FString LDHUD::CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,TConstArrayView<FName> Cards)
+{
+    const FString Base=DeliveryName(Delivery.Target.Mode);
+    const FString Head=Base.IsEmpty()?ContentName(&Content,Delivery.Id):Base;
+    const FLDDemoCardDefinition* Main=nullptr;
+    int32 MainCopies=0;
+    for(const FName Card:Cards)
+    {
+        const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Card);
+        if(!Definition||Definition->Form!=ELDCardForm::Build||Definition==Main){continue;}
+        int32 Copies=0;for(const FName Each:Cards){Copies+=Each==Card?1:0;}
+        if(Copies>MainCopies||(Copies==MainCopies&&Main&&Definition->NativeId<Main->NativeId)){Main=Definition;MainCopies=Copies;}
+    }
+    return Main?Head+TEXT("·")+ContentName(&Content,Main->Id):Head;
+}
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards)
 {
     FCraftDescription Out;
-    Out.Name=ContentName(&Content,Delivery.Id);
+    Out.Name=CraftedName(Content,Delivery,Cards);
     Out.IconId=ContentIconId(&Content,Delivery.Id);
     const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards);
     if(!Terms.bValid||!Content.FindDisplay(Delivery.Id))
@@ -3145,10 +3164,10 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         FCraftSlotPreview& Row=Out.Slots.AddDefaulted_GetRef();
         Row.Slot=Slot;Row.Key=Keys.Of(Slot);Row.Active=ActiveInSlot(Progression,Slot);
         if(Row.Active.IsNone()){Row.Fit=ECraftFit::Empty;Row.Reason=CraftFitText(Row.Fit);continue;}
-        Row.Name=ContentName(Content,Row.Active.ToString());
         Row.bDefault=bDefault&&Default.Active==Row.Active;
         const FLDDemoAbilityDefinition* Host=CraftedAbility(Content,Row.Active);
         const TArray<FName> Held=InstalledBuildCards(Progression,Row.Active,Content);
+        Row.Name=Host?CraftedName(*Content,*Host,Held):ContentName(Content,Row.Active.ToString());
         FLDCardTarget Target;Target.Kind=ELDCardTargetKind::Skill;Target.Active=Row.Active;
         int64 CostP2=Host?Host->Values.MomentumCostP2+LDSkillCraft::MomentumCostP2(*Definition):0;
         for(const FName Other:Held){if(const FLDDemoCardDefinition* Each=CardDefinitionOf(Content,Other)){CostP2+=LDSkillCraft::MomentumCostP2(*Each);}}
@@ -3820,6 +3839,7 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
         Head+=FString::Printf(TEXT(" · 冷却 %.1f秒"),double(CooldownMs)/1000.);
         if(CostP2>0){Head+=FString::Printf(TEXT(" · 耗劲 %lld"),HudWholePoints(CostP2,false));}
         Result.Detail.Summary=Head;
+        Result.Detail.Name=Craft.Name;
         TArray<FString> Lines;
         if(!Craft.Delivery.IsEmpty()){Lines.Add(Craft.Delivery);}
         Lines.Add(Craft.Body());
