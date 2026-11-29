@@ -6,7 +6,7 @@
 struct FLDAttributeProjection;
 class FLDDemoContentSnapshot;
 
-// Modular skill crafting: a crafted Q/W/E skill is one delivery blank (FLDDemoAbilityDefinition::bCrafted) plus the build
+// Modular skill crafting: a crafted Q/W/E skill is one delivery blank (an abilities row) plus the build
 // cards (ELDCardForm::Build) installed on it. Compose folds the cards' payload and bound costs into the blank's release
 // terms; the release, hit, element and area code then runs the result like any other active.
 //

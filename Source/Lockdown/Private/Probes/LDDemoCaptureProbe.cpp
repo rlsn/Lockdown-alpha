@@ -360,11 +360,6 @@ public:
         if (View.Phase == ELDMatchPhase::Rest && View.Timeline.RestIndex == 3) { bFinalRestSeen = true; }
         const auto* Growth = PC->ReadOwnProgression();
         ULDChoicesPanel* Panel = PC->HUDUI ? PC->HUDUI->ChoicesPanel.Get() : nullptr;
-        if (View.Phase == ELDMatchPhase::Rest && Growth && Growth->Generation == Generation && Growth->bHasActiveOffer
-            && bInput && Panel)
-        {
-            if (Panel->ChooseOffer(0)) { NextInputAt = Local + 1.; }
-        }
         if (View.Phase == ELDMatchPhase::Rest && View.Timeline.RestIndex == 3 && Growth && Growth->Generation == Generation
             && Growth->bFinalModPending && (Growth->FinalModOptions.Num() == 3 || Growth->FinalModOptions.Num() == 4))
         {
@@ -377,7 +372,7 @@ public:
             if (!Panel->IsTrayOpen()) { Panel->OpenPanel(); return true; }
             if (Panel && HoldForShot(TEXT("HostFinalOffer.png"), Panel)) { return true; }
             if (!bPassed) { return Finish(); }
-            if (!bFinalModSent && bInput && Panel && !Growth->bHasActiveOffer)
+            if (!bFinalModSent && bInput && Panel)
             {
                 bFinalModSent = Panel->ChooseFinalMod(0);
                 NextInputAt = Local + 1.;

@@ -149,7 +149,7 @@ namespace LDDevTest
     // The player-facing name of the op in the test-mode notices and panel.
     LOCKDOWN_API const TCHAR* OpLabel(ELDDevTestOp Op);
     // Request shape only: a known op, a non-zero request id and the op's domain: grants an amount > 0 and nothing else;
-    // GrantBlueprint a definition; LearnActive a definition and slot 0..3; AllocatePoints a definition and an amount > 0;
+    // AllocatePoints a definition and an amount > 0;
     // SetAttribute a permanent build stat and an amount >= 0; refill, reset and clear nothing.
     // Context (match, life, permit) is checked by admission and the commit.
     LOCKDOWN_API ELDGrowthReason ValidateShape(const FLDDevTestCommand& Command);

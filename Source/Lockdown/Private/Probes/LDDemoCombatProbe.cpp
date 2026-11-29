@@ -145,23 +145,24 @@ constexpr double CombatProbeFeelSettleSeconds = 0.5;
 // The Host's ground click for the marker capture lands this far beside its duel site.
 constexpr double CombatProbeBesideCm = 250.0;
 
-// The fixture's preset actives each role learns, in opportunity order (the opening offer first, then the first offer
-// level's); two other actives only fill each offer. Client1's not_mad shields and also dispels a root (#198). The Host's
-// only planned active, from its opening offer, is the snare.
+// The crafted deliveries each role puts in its slots, in slot order: the Host keeps Q's default targeted delivery; Client1
+// changes Q to its self delivery and, once the first slot level opens W, W to its directional delivery (SetDelivery).
 FName CombatProbeSnare()
 {
-    return FName(TEXT("active_pants_down"));
+    return FName(TEXT("craft_q_targeted"));
 }
 
 TArray<FName> CombatProbeSkillPlan(bool bHost)
 {
     return bHost ? TArray<FName>{CombatProbeSnare()}
-        : TArray<FName>{FName(TEXT("active_not_mad")), FName(TEXT("active_snark_bolt"))};
+        : TArray<FName>{FName(TEXT("craft_q_self")), FName(TEXT("craft_w_directional"))};
 }
 
-TArray<FName> CombatProbePreset(FName Active)
+// The slot a crafted delivery row belongs to (craft_<q|w|e>_<delivery>).
+uint8 CombatProbeSlotOf(FName Delivery)
 {
-    return {Active, FName(TEXT("active_elbow")), FName(TEXT("active_unplug"))};
+    const FString Id = Delivery.ToString();
+    return Id.StartsWith(TEXT("craft_q_")) ? 0 : Id.StartsWith(TEXT("craft_w_")) ? 1 : 2;
 }
 
 double CombatProbeRational(const FLDDemoRational& Value)
@@ -279,7 +280,7 @@ public:
     // Skills, both roles: the preset actives learned so far, whether a build command for the current one was sent and
     // whether it learns a blueprint the choice had to keep while the build safe window ran.
     int32 SkillsLearned = 0;
-    bool bBuildSent = false, bBuildLearnsBlueprint = false;
+    bool bBuildSent = false;
     // Client1: the skill site on the open duel line, the snare's root deadline and not_mad's shield.
     FVector SkillSite = FVector::ZeroVector;
     int64 RootUntilMs = 0;
@@ -592,14 +593,12 @@ public:
         if (Lobby.CanStart)
         {
             BlockedSince = 0;
-            // The opening offer is drawn when the match begins, so the presets are staged in the Lobby before Start.
             if (!bPresetsStaged)
             {
                 for (const FLDLobbyMember& LobbyMember : Lobby.Members)
                 {
                     (LobbyMember.Host ? HostId : ClientId) = LobbyMember.ContenderId;
                 }
-                if (!Mode || !QueuePresets(*Mode)) { return Finish(); }
                 bPresetsStaged = true;
             }
             if (Now >= NextCommandAt)
@@ -666,25 +665,6 @@ public:
         NavigateAttempts = 1;
         SetStage(EStage::ToSite);
         return true;
-    }
-
-    // Host, in the Lobby before Start: the fixture stages each role's first offers, the opening one included, one planned card per
-    // offer. The growth domain does not exist before Start, so the fixture holds them until BeginMatch.
-    bool QueuePresets(ALDGameMode& Mode)
-    {
-        FString QueueError;
-        const UWorld* LobbyWorld = Mode.GetWorld();
-        bool bQueued = LDDevGrowthFixture::IsSwitchPresent() && HostId.IsValid() && ClientId.IsValid();
-        for (const FName& Card : LDDemoCombatScenario::CombatProbeSkillPlan(true))
-        {
-            bQueued = bQueued && LDDevGrowthFixture::StageOffer(LobbyWorld, HostId, LDDemoCombatScenario::CombatProbePreset(Card), QueueError);
-        }
-        for (const FName& Card : LDDemoCombatScenario::CombatProbeSkillPlan(false))
-        {
-            bQueued = bQueued && LDDevGrowthFixture::StageOffer(LobbyWorld, ClientId, LDDemoCombatScenario::CombatProbePreset(Card), QueueError);
-        }
-        return Check(bQueued, TEXT("Skills"),
-            TEXT("The Host's DEV growth fixture (-LDDevGrowthFixture) stages both roles' opening and next offers in the Lobby"), QueueError);
     }
 
     bool ResolveRoster(const ALDPlayerController& PC, const FLDLobbyView& Lobby)
@@ -1465,7 +1445,7 @@ public:
             return true;
         }
         if (!Check(Sent != 0 && LocalReason == ELDGrowthReason::None, TEXT("Skills"),
-            TEXT("The owning connection submits the preset active through SubmitBuild"),
+            TEXT("The owning connection submits the planned delivery through SubmitBuild"),
             Wanted.ToString() + TEXT(" ") + LDGrowthWire::ReasonName(LocalReason)))
         {
             return Finish();
@@ -1482,53 +1462,33 @@ public:
         const FLDProgressionView* View = PC.ReadOwnProgression();
         const bool bLearned = View && View->Actives.ContainsByPredicate([&Wanted](const FLDActiveSlotView& Row)
             { return Row.DefinitionId == Wanted; });
-        const bool bBlueprint = View && View->PendingBlueprints.Contains(Wanted);
         if (bLearned)
         {
             bBuildSent = false;
-            bBuildLearnsBlueprint = false;
             StageAt = Now;
             if (++SkillsLearned < Plan.Num()) { return true; }
-            Check(true, TEXT("Skills"), TEXT("Every preset active was offered on its opportunity and learned through the ordinary build commands"),
+            Check(true, TEXT("Skills"), TEXT("Every planned delivery reached its slot through the ordinary build commands"),
                 FString::JoinBy(Plan, TEXT(","), [](const FName& Active) { return Active.ToString(); }));
             NavigateAttempts = 0;
             SetStage(IsHost() ? EStage::Return : EStage::ToSkillSite);
             return true;
         }
-        // #222: a choice is learned at once into an empty slot; a blueprint kept anyway is learned into the lowest empty slot.
-        if (bBlueprint && !bBuildLearnsBlueprint)
-        {
-            uint8 Slot = 0;
-            while (Slot < 3 && View->Actives.ContainsByPredicate([Slot](const FLDActiveSlotView& Row) { return Row.Slot == Slot; })) { ++Slot; }
-            if (!Check(Slot < 3, TEXT("Skills"), TEXT("A slot is empty for the preset active's blueprint"), Wanted.ToString())) { return Finish(); }
-            FLDBuildCommand Command;
-            Command.Kind = ELDBuildCommandKind::LearnBlueprint;
-            FLDDefinitionWire::Encode(Wanted, Command.Blueprint);
-            Command.Slot = Slot;
-            bBuildLearnsBlueprint = true;
-            return SendLearnCommand(Now, PC, *View, Command, Wanted);
-        }
-        if (bBuildSent || bBlueprint)
+        if (bBuildSent)
         {
             if (Now - StageAt <= LDDemoCombatScenario::CombatProbeStepSeconds) { return true; }
-            return Fail(TEXT("Skills"), TEXT("The chosen preset active never reached the owner's Q/W/E: ") + Wanted.ToString());
+            return Fail(TEXT("Skills"), TEXT("The planned delivery never reached the owner's Q/W/E: ") + Wanted.ToString());
         }
-        // The next head offer is drawn with the build that consumed the previous one, or after the fixture's grant.
-        if (!View || !View->bHasActiveOffer || !View->ActiveOffer.Options.Contains(Wanted))
+        // The slot opens with its default delivery (Q at the start, W at the first slot level); then SetDelivery changes it.
+        const uint8 Slot = LDDemoCombatScenario::CombatProbeSlotOf(Wanted);
+        if (!View || !View->Actives.ContainsByPredicate([Slot](const FLDActiveSlotView& Row) { return Row.Slot == Slot; }))
         {
             if (Now - StageAt <= LDDemoCombatScenario::CombatProbeStepSeconds) { return true; }
-            const FString Options = View && View->bHasActiveOffer
-                ? FString::JoinBy(View->ActiveOffer.Options, TEXT(" "), [](FName Option) { return Option.ToString(); }) : FString();
-            return Fail(TEXT("Skills"), FString::Printf(TEXT("No head offer carries the preset active %s (offer: %s)"),
-                *Wanted.ToString(), *Options));
+            return Fail(TEXT("Skills"), FString::Printf(TEXT("Slot %u never opened for %s"), uint32(Slot), *Wanted.ToString()));
         }
         FLDBuildCommand Command;
-        Command.Kind = ELDBuildCommandKind::ActiveChoice;
-        Command.OfferId = View->ActiveOffer.OfferId;
-        Command.OfferRevision = View->ActiveOffer.OfferRevision;
+        Command.Kind = ELDBuildCommandKind::SetDelivery;
         FLDDefinitionWire::Encode(Wanted, Command.Option);
-        Command.bLearnIfPossible = true;
-        Command.Slot = FLDBuildCommand::AnySlot;
+        Command.Slot = Slot;
         return SendLearnCommand(Now, PC, *View, Command, Wanted);
     }
 
@@ -2169,7 +2129,7 @@ public:
             const ALDPlayerController* Remote = Mode.FindContenderController(ClientId);
             const FLDProgressionView* Other = Remote ? Remote->ReadOwnProgression() : nullptr;
             const FLDDemoProgressionDefinition& Progression = Catalog->Get().Progression;
-            const int32 ClientLevel = Progression.ActiveOfferLevels.IsEmpty() ? 0 : Progression.ActiveOfferLevels[0];
+            const int32 ClientLevel = Progression.SlotLevels.IsEmpty() ? 0 : Progression.SlotLevels[0];
             const bool bPlan = LDDemoCombatScenario::CombatProbeSkillPlan(true).Num() == 1
                 && LDDemoCombatScenario::CombatProbeSkillPlan(false).Num() == 2;
             if (!bPlan || !Other || !Progression.XPThresholds.IsValidIndex(ClientLevel - 1)
