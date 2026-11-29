@@ -730,6 +730,9 @@ namespace LDOpponentPolicy
     constexpr double CloseInMarginCm = 40.;
     // B01 M-12: the longest a ready Q/W/E auto-empower host is kept for the threshold before it is cast unempowered.
     constexpr int64 EmpowerHoldMaxMs = 3000;
+    // EmpowerHoldMaxMs, or -LDProtoAIHoldMs=<0..10000> of this process (B02 E★ counter-review: an AI behaviour experiment, off
+    // by default; 0 = never keep the host). Read once; a malformed value logs LD_PROTO_INVALID and keeps the default.
+    LOCKDOWN_API int64 EmpowerHoldMaxMsInEffect();
     // A dodge clears the outline by this much, and passes no visible body's foot closer than this (two capsules).
     constexpr double DodgeClearanceCm = 90.;
     // True when FootCm stands in Warning's public outline (a disc, a line of half-width RadiusCm, or a cone of LengthCm);

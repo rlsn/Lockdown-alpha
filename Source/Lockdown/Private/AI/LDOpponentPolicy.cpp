@@ -7,6 +7,9 @@
 #include "Development/LDProgressionRules.h"
 #include "Development/LDBreakoutPresets.h"
 #include "Vision/LDVisionDirector.h"
+#include "Core/LDLog.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 // Unity builds merge translation units: every file-scope helper lives in this module-unique namespace.
 namespace LDOpponentPolicy::Detail
@@ -634,7 +637,8 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
         ? C.Self.Sources.FindByPredicate([&Host](const FLDOpponentSource& S) { return S.Slot == Host.GetValue(); }) : nullptr;
     if (!HostSource || !HostSource->bReady || bHostArmed) { C.State.EmpowerHoldSinceMs = -1; }
     else if (C.State.EmpowerHoldSinceMs < 0) { C.State.EmpowerHoldSinceMs = C.Now; }
-    const bool bHostKept = C.State.EmpowerHoldSinceMs >= 0 && C.Now - C.State.EmpowerHoldSinceMs < LDOpponentPolicy::EmpowerHoldMaxMs;
+    const int64 HoldMaxMs = LDOpponentPolicy::EmpowerHoldMaxMsInEffect();
+    const bool bHostKept = C.State.EmpowerHoldSinceMs >= 0 && C.Now - C.State.EmpowerHoldSinceMs < HoldMaxMs;
     if (bHostArmed)
     {
         int32 At = 0;
@@ -2259,6 +2263,24 @@ void FLDOpponentRetryLedger::RecordSuccess(const FLDOpponentRetryKey& Key)
 
 namespace LDOpponentPolicy
 {
+int64 EmpowerHoldMaxMsInEffect()
+{
+    static const int64 HoldMs = []
+    {
+        FString Text;
+        if (!FParse::Value(FCommandLine::Get(), TEXT("LDProtoAIHoldMs="), Text)) { return EmpowerHoldMaxMs; }
+        const int64 Ms = FCString::Atoi64(*Text);
+        if (!Text.IsNumeric() || Text.Contains(TEXT(".")) || Ms < 0 || Ms > 10000)
+        {
+            UE_LOG(LogLDAI, Error, TEXT("LD_PROTO_INVALID -LDProtoAIHoldMs= takes whole milliseconds in 0..10000. The AI keeps its default hold."));
+            return EmpowerHoldMaxMs;
+        }
+        UE_LOG(LogLDAI, Display, TEXT("LD_PROTO flags=AIHold params=ai_hold_ms=%lld"), Ms);
+        return Ms;
+    }();
+    return HoldMs;
+}
+
 int64 RetaliationHits(int64 RetaliateFromMs, int64 DeathMs, int64 IntervalMs, int64 WindupMs)
 {
     if (IntervalMs <= 0 || WindupMs < 0 || RetaliateFromMs > DeathMs || DeathMs - RetaliateFromMs < WindupMs) { return 0; }

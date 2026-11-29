@@ -21,6 +21,9 @@ Definitions (MOMENTUM.IdleDelaySec = 5 s, as B01 MOMENTUM_LEDGER §3.2/§3.3):
 - Income by source (income_by_source): LD_MOMENTUM_SRC lines (7a7ef7a3 and later) summed per build over the combat seconds
   (heartbeats in PvP/PvE state) of its bodies; entry = momentum a life began with; cd_* = learned cooldown cut (s per s).
   ALL = every build but the duel opponents.
+- Multi-player samples (multiplayer): a body is labelled by its LD_DEV_BOT_BREAKOUT preset (sample:<preset>) when the match
+  ran with -LDDevBotBreakout; per build the enemy dwell its placed areas held (LD_AREA_DWELL dealt_ms), the dwell it took,
+  its control hits on contenders (hard = stun/root/knockback/disarm/...), contender kills and deaths, and each per PvP minute.
 """
 from __future__ import annotations
 
@@ -42,7 +45,9 @@ MEDAL_ELEMENT = {"medal_fire": "fire", "medal_water": "water", "medal_electric":
                  "medal_rot": "rot"}
 BOOKS = ["basic", "combat", "skill", "reaction", "other", "idle", "spent", "blocked", "empower_spent"]
 TAGS = ("LD_HEARTBEAT ", "LD_HIT ", "LD_EMPOWER ", "LD_MOMENTUM ", "LD_MOMENTUM_SRC ", "LD_REACTION ", "LD_CARD ", "LD_CAST ",
-        "LD_EVAL_CASE_BEGIN ", "LD_RELEASE ", "LD_BUILD ", "LD_SHOP ", "LD_MATCH_SUMMARY_ROW ", "LD_AI_BREAKOUT_GOAL ")
+        "LD_EVAL_CASE_BEGIN ", "LD_RELEASE ", "LD_BUILD ", "LD_SHOP ", "LD_MATCH_SUMMARY_ROW ", "LD_AI_BREAKOUT_GOAL ",
+        "LD_AREA_DWELL ", "LD_DEV_BOT_BREAKOUT ", "LD_DEATH_RECEIPT ")
+HARD_CONTROLS = {"stun", "root", "knockback", "disarm", "silence", "taunt", "fear", "airborne"}
 CARD_ROW = re.compile(r"^\| ([A-Z]\d\d) \| `(card_\w+)`")
 
 
@@ -212,6 +217,10 @@ def analyse(rows) -> dict:
         if not label.get(key(r, "contender"), "ai:").startswith("ai:"):
             continue  # a BuildEvaluation side keeps its Case role
         label[key(r, "contender")] = "ai:" + r.get("goal", "-").replace("breakout_", "")
+    # A DEV multi-player sample (-LDDevBotBreakout): the seat's applied preset is its build.
+    for r in rows["LD_DEV_BOT_BREAKOUT"]:
+        if r.get("status") == "queued":
+            label[key(r, "contender")] = "sample:" + r.get("preset", "-").replace("breakout_", "")
     casts_of = defaultdict(list)
     for c in rows["LD_CAST"]:
         casts_of[key(c, "contender")] += [int(c["t"])] * int(c.get("added", 1))
@@ -392,6 +401,36 @@ def analyse(rows) -> dict:
                             "share_pct": pct(v, gross)} for s, v in sorted(gains.items(), key=lambda x: -x[1])},
             "cooldown_cut_s_per_combat_s": {s: round(v / 1000 / secs, 3) if secs else None
                                             for s, v in sorted(cd_tot[name].items(), key=lambda x: -x[1])}}
+    # Multi-player sample metrics (B02-S1 §11.9): enemy dwell in the build's placed areas (LD_AREA_DWELL, closed lives and
+    # open snapshots), control hits it lands on contenders (LD_HIT controls, hard = stun/root/knockback/...), and its
+    # contender kills and deaths, each also per PvP minute of the build's bodies.
+    mp = defaultdict(Counter)
+    for r in rows["LD_AREA_DWELL"]:
+        name = label.get(key(r, "entity"), "unlabelled")
+        mp[name]["dwell_dealt_s"] += int(r.get("dealt_ms", 0)) / 1000
+        mp[name]["dwell_taken_s"] += int(r.get("taken_ms", 0)) / 1000
+    for h in rows["LD_HIT"]:
+        if h.get("src_kind") != "contender" or h.get("victim_kind") != "contender" or h.get("controls", "-") in ("-", ""):
+            continue
+        name = label.get(key(h, "src"), "unlabelled")
+        kinds = set(h["controls"].split("+"))
+        mp[name]["control_hits"] += 1
+        mp[name]["hard_control_hits"] += bool(kinds & HARD_CONTROLS)
+    for d in rows["LD_DEATH_RECEIPT"]:
+        if d.get("cause") != "Contender":
+            continue
+        mp[label.get(key(d, "killer"), "unlabelled")]["kills"] += 1
+        mp[label.get(key(d, "contender"), "unlabelled")]["deaths"] += 1
+    multiplayer = {}
+    for name, c in sorted(mp.items()):
+        if name in ("unlabelled", "opponent"):
+            continue
+        pvp_min = len(builds[name]["pvp_seconds"]) / 60 if name in builds else 0
+        row = {k: round(v, 1) for k, v in c.items()}
+        row["pvp_minutes"] = round(pvp_min, 1)
+        for k in ("dwell_dealt_s", "control_hits", "hard_control_hits", "kills", "deaths"):
+            row[k + "_per_pvp_min"] = round(c[k] / pvp_min, 2) if pvp_min else None
+        multiplayer[name] = row
     by_build = {}
     for name, b in sorted(builds.items()):
         income = sum(sum(b["book_" + k]) for k in ("basic", "combat", "skill", "reaction", "other"))
@@ -474,7 +513,7 @@ def analyse(rows) -> dict:
     return {"applied": len(applied), "hosts": dict(Counter(e["host"] for e in applied)),
             "processors": dict(Counter(e["processor"] for e in applied)), "rhythm_by_host": rhythm,
             "ready_by_host_state": ready, "pvp_entry_momentum": entry_out, "ledger": ledger, "targets_by_host": target_out,
-            "by_build": by_build, "income_by_source": income_by_source}
+            "by_build": by_build, "income_by_source": income_by_source, "multiplayer": multiplayer}
 
 
 def main():

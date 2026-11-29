@@ -1,0 +1,2455 @@
+{
+ "off": {
+  "applied": 0,
+  "hosts": {},
+  "processors": {},
+  "rhythm_by_host": {},
+  "ready_by_host_state": {
+   "none": {
+    "idle": {
+     "seconds": 1164,
+     "ready_pct": 1.9,
+     "full_pct": 0.0,
+     "below_25_pct": 0.0,
+     "below_35_pct": 0.2
+    },
+    "pvp": {
+     "seconds": 144,
+     "ready_pct": 7.6,
+     "full_pct": 0.0,
+     "below_25_pct": 37.5,
+     "below_35_pct": 60.4
+    }
+   },
+   "all": {
+    "idle": {
+     "seconds": 1164,
+     "ready_pct": 1.9,
+     "full_pct": 0.0,
+     "below_25_pct": 0.0,
+     "below_35_pct": 0.2
+    },
+    "pvp": {
+     "seconds": 144,
+     "ready_pct": 7.6,
+     "full_pct": 0.0,
+     "below_25_pct": 37.5,
+     "below_35_pct": 60.4
+    }
+   }
+  },
+  "pvp_entry_momentum": {
+   "all": {
+    "n": 16,
+    "mean": 47.0,
+    "p25": 50.0,
+    "median": 50.0,
+    "p75": 50.0,
+    "ready_pct": 0.0,
+    "full_pct": 0.0,
+    "below_50_pct": 12.5
+   },
+   "none": {
+    "n": 16,
+    "mean": 47.0,
+    "p25": 50.0,
+    "median": 50.0,
+    "p75": 50.0,
+    "ready_pct": 0.0,
+    "full_pct": 0.0,
+    "below_50_pct": 12.5
+   }
+  },
+  "ledger": {
+   "lives": 144,
+   "books": {
+    "basic": 488.2,
+    "combat": 360.0,
+    "skill": 185.0,
+    "reaction": 70.0,
+    "other": 50.0,
+    "idle": -50.0,
+    "spent": 1240.0,
+    "blocked": 0.0,
+    "empower_spent": 0.0
+   },
+   "income_share_pct": {
+    "basic": 42.3,
+    "combat": 31.2,
+    "skill": 16.0,
+    "reaction": 6.1,
+    "other": 4.3
+   },
+   "armed_ms": 0,
+   "reaction_lines_by_source": {
+    "skill": 7
+   },
+   "reaction_income_estimate": {
+    "skill": 70.0
+   },
+   "reaction_income_estimate_total": 70.0
+  },
+  "targets_by_host": {},
+  "by_build": {
+   "opponent": {
+    "pvp_engagements": 8,
+    "pvp_engagement_s": {
+     "n": 8,
+     "mean": 8.9,
+     "p25": 4.0,
+     "median": 7.4,
+     "p75": 13.3
+    },
+    "casts_per_pvp_engagement": {
+     "n": 8,
+     "mean": 5.62,
+     "p25": 3,
+     "median": 5.0,
+     "p75": 8
+    },
+    "casts_per_pvp_minute": 37.8,
+    "pvp_seconds": 72,
+    "starved_pct": 36.1,
+    "starved_run_s": {
+     "n": 15,
+     "mean": 1.7,
+     "p25": 1,
+     "median": 2,
+     "p75": 2
+    },
+    "full_pct": 0.0,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 8,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "income_share_pct": {
+     "basic": 42.3,
+     "combat": 31.2,
+     "skill": 16.0,
+     "reaction": 6.1,
+     "other": 4.3
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 8,
+     "mean": 6.62,
+     "p25": 4,
+     "median": 6.0,
+     "p75": 9
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 8,
+     "mean": 5.62,
+     "p25": 3,
+     "median": 5.0,
+     "p75": 8
+    },
+    "release_kinds_in_pvp": {
+     "dash": 8,
+     "cast": 45
+    },
+    "releases_in_pvp_by_skill": {
+     "brace/cast_paid": 6,
+     "calculus_drop/cast_paid": 3,
+     "cola_shake/cast_paid": 4,
+     "elbow/cast_paid": 4,
+     "innate:innate_dash/dash": 8,
+     "not_mad/cast_paid": 4,
+     "open_mic/cast_paid": 3,
+     "pants_down/cast_paid": 8,
+     "quick_meeting/cast_paid": 4,
+     "stale_takeout/cast_paid": 4,
+     "zap/cast_paid": 5
+    },
+    "paid_release_interval_s": {
+     "n": 37,
+     "mean": 1.6,
+     "p25": 0.6,
+     "median": 1.1,
+     "p75": 2.5
+    },
+    "pvp_gross_income_per_s": {
+     "n": 72,
+     "mean": 14.5,
+     "p25": 11.8,
+     "median": 11.8,
+     "p75": 18.5
+    },
+    "skill_release_targets": {
+     "n": 45,
+     "mean": 0.76,
+     "p25": 1,
+     "median": 1,
+     "p75": 1
+    },
+    "skill_release_target_counts": {
+     "1": 34,
+     "0": 11
+    },
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   },
+   "subject:bare_spent": {
+    "pvp_engagements": 4,
+    "pvp_engagement_s": {
+     "n": 4,
+     "mean": 14.2,
+     "p25": 13.1,
+     "median": 13.2,
+     "p75": 19.5
+    },
+    "casts_per_pvp_engagement": {
+     "n": 4,
+     "mean": 7.25,
+     "p25": 6,
+     "median": 7.0,
+     "p75": 10
+    },
+    "casts_per_pvp_minute": 30.69,
+    "pvp_seconds": 57,
+    "starved_pct": 38.6,
+    "starved_run_s": {
+     "n": 13,
+     "mean": 1.7,
+     "p25": 1,
+     "median": 1,
+     "p75": 2
+    },
+    "full_pct": 0.0,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 4,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "income_share_pct": {
+     "basic": null,
+     "combat": null,
+     "skill": null,
+     "reaction": null,
+     "other": null
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 8.25,
+     "p25": 7,
+     "median": 8.0,
+     "p75": 11
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 7.25,
+     "p25": 6,
+     "median": 7.0,
+     "p75": 10
+    },
+    "release_kinds_in_pvp": {
+     "dash": 4,
+     "cast": 29
+    },
+    "releases_in_pvp_by_skill": {
+     "brace/cast_paid": 2,
+     "calculus_drop/cast_paid": 2,
+     "cordon_tape/cast_paid": 2,
+     "elbow/cast_paid": 9,
+     "innate:innate_dash/dash": 4,
+     "not_mad/cast_paid": 2,
+     "open_mic/cast_paid": 4,
+     "pants_down/cast_paid": 3,
+     "school_bag/cast_paid": 3,
+     "unplug/cast_paid": 2
+    },
+    "paid_release_interval_s": {
+     "n": 25,
+     "mean": 1.9,
+     "p25": 0.9,
+     "median": 1.4,
+     "p75": 2.8
+    },
+    "pvp_gross_income_per_s": {
+     "n": 57,
+     "mean": 12.8,
+     "p25": 10.5,
+     "median": 10.6,
+     "p75": 15.6
+    },
+    "skill_release_targets": {
+     "n": 29,
+     "mean": 0.69,
+     "p25": 0,
+     "median": 1,
+     "p75": 1
+    },
+    "skill_release_target_counts": {
+     "1": 20,
+     "0": 9
+    },
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   },
+   "subject:skill_engine": {
+    "pvp_engagements": 4,
+    "pvp_engagement_s": {
+     "n": 4,
+     "mean": 3.7,
+     "p25": 3.4,
+     "median": 3.7,
+     "p75": 4.1
+    },
+    "casts_per_pvp_engagement": {
+     "n": 4,
+     "mean": 6.25,
+     "p25": 6,
+     "median": 6.0,
+     "p75": 7
+    },
+    "casts_per_pvp_minute": 101.83,
+    "pvp_seconds": 15,
+    "starved_pct": 40.0,
+    "starved_run_s": {
+     "n": 5,
+     "mean": 1.2,
+     "p25": 1,
+     "median": 1,
+     "p75": 1
+    },
+    "full_pct": 0.0,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 4,
+     "mean": 37.9,
+     "p25": 26.6,
+     "median": 38.3,
+     "p75": 50.0
+    },
+    "income_share_pct": {
+     "basic": null,
+     "combat": null,
+     "skill": null,
+     "reaction": null,
+     "other": null
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 8.25,
+     "p25": 8,
+     "median": 8.0,
+     "p75": 9
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 6.25,
+     "p25": 6,
+     "median": 6.0,
+     "p75": 7
+    },
+    "release_kinds_in_pvp": {
+     "cast": 25,
+     "dash": 4,
+     "auto_recast": 4
+    },
+    "releases_in_pvp_by_skill": {
+     "calculus_drop/auto_recast": 4,
+     "calculus_drop/cast_paid": 4,
+     "innate:innate_dash/dash": 4,
+     "snark_bolt/cast_paid": 13,
+     "zap/cast_paid": 8
+    },
+    "paid_release_interval_s": {
+     "n": 21,
+     "mean": 0.7,
+     "p25": 0.6,
+     "median": 0.6,
+     "p75": 0.9
+    },
+    "pvp_gross_income_per_s": {
+     "n": 15,
+     "mean": 35.7,
+     "p25": 24.5,
+     "median": 38.1,
+     "p75": 49.1
+    },
+    "skill_release_targets": {
+     "n": 25,
+     "mean": 1,
+     "p25": 1,
+     "median": 1,
+     "p75": 1
+    },
+    "skill_release_target_counts": {
+     "1": 25
+    },
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   },
+   "unlabelled": {
+    "pvp_engagements": 0,
+    "pvp_engagement_s": {
+     "n": 0
+    },
+    "casts_per_pvp_engagement": {
+     "n": 0
+    },
+    "casts_per_pvp_minute": null,
+    "pvp_seconds": 0,
+    "starved_pct": null,
+    "starved_run_s": {
+     "n": 0
+    },
+    "full_pct": null,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 0
+    },
+    "income_share_pct": {
+     "basic": null,
+     "combat": null,
+     "skill": null,
+     "reaction": null,
+     "other": null
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 0
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 0
+    },
+    "release_kinds_in_pvp": {},
+    "releases_in_pvp_by_skill": {},
+    "paid_release_interval_s": {
+     "n": 0
+    },
+    "pvp_gross_income_per_s": {
+     "n": 0
+    },
+    "skill_release_targets": {
+     "n": 0
+    },
+    "skill_release_target_counts": {},
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   }
+  },
+  "income_by_source": {
+   "opponent": {
+    "lives": 16,
+    "combat_s": 72,
+    "pvp_s": 72,
+    "gross": 1153.2,
+    "gross_per_combat_s": 16.02,
+    "spent_per_combat_s": 17.22,
+    "entry_per_life": {
+     "n": 8,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 400.0,
+    "entry_per_combat_s": 5.56,
+    "blocked": 0.0,
+    "sources": {
+     "basic_pvp": {
+      "total": 488.2,
+      "per_combat_s": 6.78,
+      "share_pct": 42.3
+     },
+     "combat_base": {
+      "total": 360.0,
+      "per_combat_s": 5.0,
+      "share_pct": 31.2
+     },
+     "skill_hit_1_pvp": {
+      "total": 185.0,
+      "per_combat_s": 2.57,
+      "share_pct": 16.0
+     },
+     "recovery": {
+      "total": 50.0,
+      "per_combat_s": 0.69,
+      "share_pct": 4.3
+     },
+     "reaction_derived": {
+      "total": 40.0,
+      "per_combat_s": 0.56,
+      "share_pct": 3.5
+     },
+     "reaction_own_hit": {
+      "total": 30.0,
+      "per_combat_s": 0.42,
+      "share_pct": 2.6
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {}
+   },
+   "subject:bare_spent": {
+    "lives": 8,
+    "combat_s": 57,
+    "pvp_s": 57,
+    "gross": 785.4,
+    "gross_per_combat_s": 13.78,
+    "spent_per_combat_s": 13.33,
+    "entry_per_life": {
+     "n": 4,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 200.0,
+    "entry_per_combat_s": 3.51,
+    "blocked": 0.0,
+    "sources": {
+     "basic_pvp": {
+      "total": 351.4,
+      "per_combat_s": 6.16,
+      "share_pct": 44.7
+     },
+     "combat_base": {
+      "total": 299.0,
+      "per_combat_s": 5.25,
+      "share_pct": 38.1
+     },
+     "skill_hit_1_pvp": {
+      "total": 110.0,
+      "per_combat_s": 1.93,
+      "share_pct": 14.0
+     },
+     "recovery": {
+      "total": 25.0,
+      "per_combat_s": 0.44,
+      "share_pct": 3.2
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {
+     "parry_unused": 0.059
+    }
+   },
+   "subject:skill_engine": {
+    "lives": 8,
+    "combat_s": 15,
+    "pvp_s": 15,
+    "gross": 644.5,
+    "gross_per_combat_s": 42.96,
+    "spent_per_combat_s": 47.0,
+    "entry_per_life": {
+     "n": 4,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 200.0,
+    "entry_per_combat_s": 13.33,
+    "blocked": 0.0,
+    "sources": {
+     "card_quick_brain (Y16)": {
+      "total": 319.0,
+      "per_combat_s": 21.27,
+      "share_pct": 49.5
+     },
+     "skill_hit_1_pvp": {
+      "total": 125.0,
+      "per_combat_s": 8.33,
+      "share_pct": 19.4
+     },
+     "combat_base": {
+      "total": 85.4,
+      "per_combat_s": 5.69,
+      "share_pct": 13.3
+     },
+     "basic_pvp": {
+      "total": 81.0,
+      "per_combat_s": 5.4,
+      "share_pct": 12.6
+     },
+     "recovery": {
+      "total": 25.0,
+      "per_combat_s": 1.67,
+      "share_pct": 3.9
+     },
+     "combat_brains": {
+      "total": 9.1,
+      "per_combat_s": 0.61,
+      "share_pct": 1.4
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {
+     "card_next_up (K01)": 0.931,
+     "slipper_pickup": 0.532
+    }
+   },
+   "ALL": {
+    "lives": 16,
+    "combat_s": 72,
+    "pvp_s": 72,
+    "gross": 1429.9,
+    "gross_per_combat_s": 19.86,
+    "spent_per_combat_s": 20.35,
+    "entry_per_life": {
+     "n": 8,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 400.0,
+    "entry_per_combat_s": 5.56,
+    "blocked": 0.0,
+    "sources": {
+     "basic_pvp": {
+      "total": 432.4,
+      "per_combat_s": 6.01,
+      "share_pct": 30.2
+     },
+     "combat_base": {
+      "total": 384.4,
+      "per_combat_s": 5.34,
+      "share_pct": 26.9
+     },
+     "card_quick_brain (Y16)": {
+      "total": 319.0,
+      "per_combat_s": 4.43,
+      "share_pct": 22.3
+     },
+     "skill_hit_1_pvp": {
+      "total": 235.0,
+      "per_combat_s": 3.26,
+      "share_pct": 16.4
+     },
+     "recovery": {
+      "total": 50.0,
+      "per_combat_s": 0.69,
+      "share_pct": 3.5
+     },
+     "combat_brains": {
+      "total": 9.1,
+      "per_combat_s": 0.13,
+      "share_pct": 0.6
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {
+     "card_next_up (K01)": 0.194,
+     "slipper_pickup": 0.111,
+     "parry_unused": 0.047
+    }
+   }
+  },
+  "multiplayer": {
+   "subject:bare_spent": {
+    "dwell_dealt_s": 0.5,
+    "dwell_taken_s": 14.2,
+    "control_hits": 18,
+    "hard_control_hits": 18,
+    "kills": 4,
+    "pvp_minutes": 0.9,
+    "dwell_dealt_s_per_pvp_min": 0.53,
+    "control_hits_per_pvp_min": 18.95,
+    "hard_control_hits_per_pvp_min": 18.95,
+    "kills_per_pvp_min": 4.21,
+    "deaths_per_pvp_min": 0.0
+   },
+   "subject:skill_engine": {
+    "dwell_dealt_s": 1.0,
+    "dwell_taken_s": 3.8,
+    "control_hits": 11,
+    "hard_control_hits": 0,
+    "kills": 4,
+    "pvp_minutes": 0.2,
+    "dwell_dealt_s_per_pvp_min": 4.0,
+    "control_hits_per_pvp_min": 44.0,
+    "hard_control_hits_per_pvp_min": 0.0,
+    "kills_per_pvp_min": 16.0,
+    "deaths_per_pvp_min": 0.0
+   }
+  }
+ },
+ "f05": {
+  "applied": 0,
+  "hosts": {},
+  "processors": {},
+  "rhythm_by_host": {},
+  "ready_by_host_state": {
+   "none": {
+    "idle": {
+     "seconds": 1721,
+     "ready_pct": 2.4,
+     "full_pct": 0.0,
+     "below_25_pct": 0.0,
+     "below_35_pct": 0.2
+    },
+    "pvp": {
+     "seconds": 178,
+     "ready_pct": 6.2,
+     "full_pct": 0.0,
+     "below_25_pct": 37.6,
+     "below_35_pct": 57.3
+    }
+   },
+   "all": {
+    "idle": {
+     "seconds": 1721,
+     "ready_pct": 2.4,
+     "full_pct": 0.0,
+     "below_25_pct": 0.0,
+     "below_35_pct": 0.2
+    },
+    "pvp": {
+     "seconds": 178,
+     "ready_pct": 6.2,
+     "full_pct": 0.0,
+     "below_25_pct": 37.6,
+     "below_35_pct": 57.3
+    }
+   }
+  },
+  "pvp_entry_momentum": {
+   "all": {
+    "n": 24,
+    "mean": 46.0,
+    "p25": 50.0,
+    "median": 50.0,
+    "p75": 50.0,
+    "ready_pct": 0.0,
+    "full_pct": 0.0,
+    "below_50_pct": 16.7
+   },
+   "none": {
+    "n": 24,
+    "mean": 46.0,
+    "p25": 50.0,
+    "median": 50.0,
+    "p75": 50.0,
+    "ready_pct": 0.0,
+    "full_pct": 0.0,
+    "below_50_pct": 16.7
+   }
+  },
+  "ledger": {
+   "lives": 216,
+   "books": {
+    "basic": 637.3,
+    "combat": 453.9,
+    "skill": 245.0,
+    "reaction": 80.0,
+    "other": 75.0,
+    "idle": -75.0,
+    "spent": 1570.0,
+    "blocked": 0.0,
+    "empower_spent": 0.0
+   },
+   "income_share_pct": {
+    "basic": 42.7,
+    "combat": 30.4,
+    "skill": 16.4,
+    "reaction": 5.4,
+    "other": 5.0
+   },
+   "armed_ms": 0,
+   "reaction_lines_by_source": {
+    "skill": 8
+   },
+   "reaction_income_estimate": {
+    "skill": 80.0
+   },
+   "reaction_income_estimate_total": 80.0
+  },
+  "targets_by_host": {},
+  "by_build": {
+   "opponent": {
+    "pvp_engagements": 12,
+    "pvp_engagement_s": {
+     "n": 12,
+     "mean": 7.5,
+     "p25": 3.9,
+     "median": 4.5,
+     "p75": 13.1
+    },
+    "casts_per_pvp_engagement": {
+     "n": 12,
+     "mean": 4.75,
+     "p25": 3,
+     "median": 3.0,
+     "p75": 7
+    },
+    "casts_per_pvp_minute": 37.99,
+    "pvp_seconds": 89,
+    "starved_pct": 39.3,
+    "starved_run_s": {
+     "n": 19,
+     "mean": 1.8,
+     "p25": 1,
+     "median": 2,
+     "p75": 2
+    },
+    "full_pct": 0.0,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 12,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "income_share_pct": {
+     "basic": 42.7,
+     "combat": 30.4,
+     "skill": 16.4,
+     "reaction": 5.4,
+     "other": 5.0
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 12,
+     "mean": 5.75,
+     "p25": 4,
+     "median": 4.0,
+     "p75": 8
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 12,
+     "mean": 4.75,
+     "p25": 3,
+     "median": 3.0,
+     "p75": 7
+    },
+    "release_kinds_in_pvp": {
+     "dash": 12,
+     "cast": 57
+    },
+    "releases_in_pvp_by_skill": {
+     "brace/cast_paid": 8,
+     "calculus_drop/cast_paid": 4,
+     "cola_shake/cast_paid": 5,
+     "elbow/cast_paid": 5,
+     "innate:innate_dash/dash": 12,
+     "not_mad/cast_paid": 5,
+     "open_mic/cast_paid": 4,
+     "pants_down/cast_paid": 10,
+     "quick_meeting/cast_paid": 5,
+     "stale_takeout/cast_paid": 5,
+     "zap/cast_paid": 6
+    },
+    "paid_release_interval_s": {
+     "n": 45,
+     "mean": 1.5,
+     "p25": 0.5,
+     "median": 0.9,
+     "p75": 2.4
+    },
+    "pvp_gross_income_per_s": {
+     "n": 89,
+     "mean": 14.6,
+     "p25": 11.8,
+     "median": 11.8,
+     "p75": 18.5
+    },
+    "skill_release_targets": {
+     "n": 57,
+     "mean": 0.77,
+     "p25": 1,
+     "median": 1,
+     "p75": 1
+    },
+    "skill_release_target_counts": {
+     "1": 44,
+     "0": 13
+    },
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   },
+   "subject:bare_spent": {
+    "pvp_engagements": 4,
+    "pvp_engagement_s": {
+     "n": 4,
+     "mean": 14.2,
+     "p25": 13.1,
+     "median": 13.2,
+     "p75": 19.5
+    },
+    "casts_per_pvp_engagement": {
+     "n": 4,
+     "mean": 7.25,
+     "p25": 6,
+     "median": 7.0,
+     "p75": 10
+    },
+    "casts_per_pvp_minute": 30.69,
+    "pvp_seconds": 57,
+    "starved_pct": 38.6,
+    "starved_run_s": {
+     "n": 13,
+     "mean": 1.7,
+     "p25": 1,
+     "median": 1,
+     "p75": 2
+    },
+    "full_pct": 0.0,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 4,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "income_share_pct": {
+     "basic": null,
+     "combat": null,
+     "skill": null,
+     "reaction": null,
+     "other": null
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 8.25,
+     "p25": 7,
+     "median": 8.0,
+     "p75": 11
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 7.25,
+     "p25": 6,
+     "median": 7.0,
+     "p75": 10
+    },
+    "release_kinds_in_pvp": {
+     "dash": 4,
+     "cast": 29
+    },
+    "releases_in_pvp_by_skill": {
+     "brace/cast_paid": 2,
+     "calculus_drop/cast_paid": 2,
+     "cordon_tape/cast_paid": 2,
+     "elbow/cast_paid": 9,
+     "innate:innate_dash/dash": 4,
+     "not_mad/cast_paid": 2,
+     "open_mic/cast_paid": 4,
+     "pants_down/cast_paid": 3,
+     "school_bag/cast_paid": 3,
+     "unplug/cast_paid": 2
+    },
+    "paid_release_interval_s": {
+     "n": 25,
+     "mean": 1.9,
+     "p25": 0.9,
+     "median": 1.4,
+     "p75": 2.8
+    },
+    "pvp_gross_income_per_s": {
+     "n": 57,
+     "mean": 12.8,
+     "p25": 10.5,
+     "median": 10.6,
+     "p75": 15.6
+    },
+    "skill_release_targets": {
+     "n": 29,
+     "mean": 0.69,
+     "p25": 0,
+     "median": 1,
+     "p75": 1
+    },
+    "skill_release_target_counts": {
+     "1": 20,
+     "0": 9
+    },
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   },
+   "subject:skill_engine": {
+    "pvp_engagements": 4,
+    "pvp_engagement_s": {
+     "n": 4,
+     "mean": 4.2,
+     "p25": 3.9,
+     "median": 4.1,
+     "p75": 4.7
+    },
+    "casts_per_pvp_engagement": {
+     "n": 4,
+     "mean": 5.25,
+     "p25": 5,
+     "median": 5.0,
+     "p75": 6
+    },
+    "casts_per_pvp_minute": 75.64,
+    "pvp_seconds": 16,
+    "starved_pct": 31.2,
+    "starved_run_s": {
+     "n": 4,
+     "mean": 1.2,
+     "p25": 1,
+     "median": 1.0,
+     "p75": 2
+    },
+    "full_pct": 0.0,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 4,
+     "mean": 37.9,
+     "p25": 26.6,
+     "median": 38.3,
+     "p75": 50.0
+    },
+    "income_share_pct": {
+     "basic": null,
+     "combat": null,
+     "skill": null,
+     "reaction": null,
+     "other": null
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 7.25,
+     "p25": 7,
+     "median": 7.0,
+     "p75": 8
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 5.25,
+     "p25": 5,
+     "median": 5.0,
+     "p75": 6
+    },
+    "release_kinds_in_pvp": {
+     "cast": 21,
+     "dash": 4,
+     "auto_recast": 4
+    },
+    "releases_in_pvp_by_skill": {
+     "calculus_drop/auto_recast": 4,
+     "calculus_drop/cast_paid": 5,
+     "innate:innate_dash/dash": 4,
+     "snark_bolt/cast_paid": 8,
+     "zap/cast_paid": 8
+    },
+    "paid_release_interval_s": {
+     "n": 17,
+     "mean": 0.9,
+     "p25": 0.6,
+     "median": 0.8,
+     "p75": 1.1
+    },
+    "pvp_gross_income_per_s": {
+     "n": 16,
+     "mean": 33.0,
+     "p25": 26.8,
+     "median": 27.4,
+     "p75": 43.4
+    },
+    "skill_release_targets": {
+     "n": 21,
+     "mean": 1,
+     "p25": 1,
+     "median": 1,
+     "p75": 1
+    },
+    "skill_release_target_counts": {
+     "1": 21
+    },
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   },
+   "subject:skill_engine_no_k01": {
+    "pvp_engagements": 4,
+    "pvp_engagement_s": {
+     "n": 4,
+     "mean": 4.2,
+     "p25": 3.9,
+     "median": 4.1,
+     "p75": 4.7
+    },
+    "casts_per_pvp_engagement": {
+     "n": 4,
+     "mean": 5.25,
+     "p25": 5,
+     "median": 5.0,
+     "p75": 6
+    },
+    "casts_per_pvp_minute": 75.64,
+    "pvp_seconds": 16,
+    "starved_pct": 31.2,
+    "starved_run_s": {
+     "n": 4,
+     "mean": 1.2,
+     "p25": 1,
+     "median": 1.0,
+     "p75": 2
+    },
+    "full_pct": 0.0,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 4,
+     "mean": 37.9,
+     "p25": 26.6,
+     "median": 38.3,
+     "p75": 50.0
+    },
+    "income_share_pct": {
+     "basic": null,
+     "combat": null,
+     "skill": null,
+     "reaction": null,
+     "other": null
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 7.25,
+     "p25": 7,
+     "median": 7.0,
+     "p75": 8
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 5.25,
+     "p25": 5,
+     "median": 5.0,
+     "p75": 6
+    },
+    "release_kinds_in_pvp": {
+     "cast": 21,
+     "dash": 4,
+     "auto_recast": 4
+    },
+    "releases_in_pvp_by_skill": {
+     "calculus_drop/auto_recast": 4,
+     "calculus_drop/cast_paid": 5,
+     "innate:innate_dash/dash": 4,
+     "snark_bolt/cast_paid": 8,
+     "zap/cast_paid": 8
+    },
+    "paid_release_interval_s": {
+     "n": 17,
+     "mean": 0.9,
+     "p25": 0.6,
+     "median": 0.8,
+     "p75": 1.1
+    },
+    "pvp_gross_income_per_s": {
+     "n": 16,
+     "mean": 33.0,
+     "p25": 26.8,
+     "median": 27.4,
+     "p75": 43.4
+    },
+    "skill_release_targets": {
+     "n": 21,
+     "mean": 1,
+     "p25": 1,
+     "median": 1,
+     "p75": 1
+    },
+    "skill_release_target_counts": {
+     "1": 21
+    },
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   },
+   "unlabelled": {
+    "pvp_engagements": 0,
+    "pvp_engagement_s": {
+     "n": 0
+    },
+    "casts_per_pvp_engagement": {
+     "n": 0
+    },
+    "casts_per_pvp_minute": null,
+    "pvp_seconds": 0,
+    "starved_pct": null,
+    "starved_run_s": {
+     "n": 0
+    },
+    "full_pct": null,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 0
+    },
+    "income_share_pct": {
+     "basic": null,
+     "combat": null,
+     "skill": null,
+     "reaction": null,
+     "other": null
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 0
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 0
+    },
+    "release_kinds_in_pvp": {},
+    "releases_in_pvp_by_skill": {},
+    "paid_release_interval_s": {
+     "n": 0
+    },
+    "pvp_gross_income_per_s": {
+     "n": 0
+    },
+    "skill_release_targets": {
+     "n": 0
+    },
+    "skill_release_target_counts": {},
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   }
+  },
+  "income_by_source": {
+   "opponent": {
+    "lives": 24,
+    "combat_s": 89,
+    "pvp_s": 89,
+    "gross": 1491.2,
+    "gross_per_combat_s": 16.76,
+    "spent_per_combat_s": 17.64,
+    "entry_per_life": {
+     "n": 12,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 600.0,
+    "entry_per_combat_s": 6.74,
+    "blocked": 0.0,
+    "sources": {
+     "basic_pvp": {
+      "total": 637.3,
+      "per_combat_s": 7.16,
+      "share_pct": 42.7
+     },
+     "combat_base": {
+      "total": 453.9,
+      "per_combat_s": 5.1,
+      "share_pct": 30.4
+     },
+     "skill_hit_1_pvp": {
+      "total": 245.0,
+      "per_combat_s": 2.75,
+      "share_pct": 16.4
+     },
+     "recovery": {
+      "total": 75.0,
+      "per_combat_s": 0.84,
+      "share_pct": 5.0
+     },
+     "reaction_derived": {
+      "total": 40.0,
+      "per_combat_s": 0.45,
+      "share_pct": 2.7
+     },
+     "reaction_own_hit": {
+      "total": 40.0,
+      "per_combat_s": 0.45,
+      "share_pct": 2.7
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {}
+   },
+   "subject:bare_spent": {
+    "lives": 8,
+    "combat_s": 57,
+    "pvp_s": 57,
+    "gross": 785.4,
+    "gross_per_combat_s": 13.78,
+    "spent_per_combat_s": 13.33,
+    "entry_per_life": {
+     "n": 4,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 200.0,
+    "entry_per_combat_s": 3.51,
+    "blocked": 0.0,
+    "sources": {
+     "basic_pvp": {
+      "total": 351.4,
+      "per_combat_s": 6.16,
+      "share_pct": 44.7
+     },
+     "combat_base": {
+      "total": 299.0,
+      "per_combat_s": 5.25,
+      "share_pct": 38.1
+     },
+     "skill_hit_1_pvp": {
+      "total": 110.0,
+      "per_combat_s": 1.93,
+      "share_pct": 14.0
+     },
+     "recovery": {
+      "total": 25.0,
+      "per_combat_s": 0.44,
+      "share_pct": 3.2
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {
+     "parry_unused": 0.059
+    }
+   },
+   "subject:skill_engine": {
+    "lives": 8,
+    "combat_s": 16,
+    "pvp_s": 16,
+    "gross": 625.4,
+    "gross_per_combat_s": 39.09,
+    "spent_per_combat_s": 38.44,
+    "entry_per_life": {
+     "n": 4,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 200.0,
+    "entry_per_combat_s": 12.5,
+    "blocked": 0.0,
+    "sources": {
+     "card_quick_brain (Y16)": {
+      "total": 275.0,
+      "per_combat_s": 17.19,
+      "share_pct": 44.0
+     },
+     "basic_pvp": {
+      "total": 114.2,
+      "per_combat_s": 7.13,
+      "share_pct": 18.3
+     },
+     "skill_hit_1_pvp": {
+      "total": 105.0,
+      "per_combat_s": 6.56,
+      "share_pct": 16.8
+     },
+     "combat_base": {
+      "total": 96.0,
+      "per_combat_s": 6.0,
+      "share_pct": 15.3
+     },
+     "recovery": {
+      "total": 25.0,
+      "per_combat_s": 1.56,
+      "share_pct": 4.0
+     },
+     "combat_brains": {
+      "total": 10.3,
+      "per_combat_s": 0.64,
+      "share_pct": 1.6
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {
+     "floor_clipped": 1.973
+    }
+   },
+   "subject:skill_engine_no_k01": {
+    "lives": 8,
+    "combat_s": 16,
+    "pvp_s": 16,
+    "gross": 625.4,
+    "gross_per_combat_s": 39.09,
+    "spent_per_combat_s": 38.44,
+    "entry_per_life": {
+     "n": 4,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 200.0,
+    "entry_per_combat_s": 12.5,
+    "blocked": 0.0,
+    "sources": {
+     "card_quick_brain (Y16)": {
+      "total": 275.0,
+      "per_combat_s": 17.19,
+      "share_pct": 44.0
+     },
+     "basic_pvp": {
+      "total": 114.2,
+      "per_combat_s": 7.13,
+      "share_pct": 18.3
+     },
+     "skill_hit_1_pvp": {
+      "total": 105.0,
+      "per_combat_s": 6.56,
+      "share_pct": 16.8
+     },
+     "combat_base": {
+      "total": 96.0,
+      "per_combat_s": 6.0,
+      "share_pct": 15.3
+     },
+     "recovery": {
+      "total": 25.0,
+      "per_combat_s": 1.56,
+      "share_pct": 4.0
+     },
+     "combat_brains": {
+      "total": 10.3,
+      "per_combat_s": 0.64,
+      "share_pct": 1.6
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {
+     "floor_clipped": 0.637
+    }
+   },
+   "ALL": {
+    "lives": 24,
+    "combat_s": 89,
+    "pvp_s": 89,
+    "gross": 2036.2,
+    "gross_per_combat_s": 22.88,
+    "spent_per_combat_s": 22.36,
+    "entry_per_life": {
+     "n": 12,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 600.0,
+    "entry_per_combat_s": 6.74,
+    "blocked": 0.0,
+    "sources": {
+     "basic_pvp": {
+      "total": 579.7,
+      "per_combat_s": 6.51,
+      "share_pct": 28.5
+     },
+     "card_quick_brain (Y16)": {
+      "total": 550.0,
+      "per_combat_s": 6.18,
+      "share_pct": 27.0
+     },
+     "combat_base": {
+      "total": 491.0,
+      "per_combat_s": 5.52,
+      "share_pct": 24.1
+     },
+     "skill_hit_1_pvp": {
+      "total": 320.0,
+      "per_combat_s": 3.6,
+      "share_pct": 15.7
+     },
+     "recovery": {
+      "total": 75.0,
+      "per_combat_s": 0.84,
+      "share_pct": 3.7
+     },
+     "combat_brains": {
+      "total": 20.6,
+      "per_combat_s": 0.23,
+      "share_pct": 1.0
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {
+     "floor_clipped": 0.469,
+     "parry_unused": 0.038
+    }
+   }
+  },
+  "multiplayer": {
+   "subject:bare_spent": {
+    "dwell_dealt_s": 0.5,
+    "dwell_taken_s": 14.2,
+    "control_hits": 18,
+    "hard_control_hits": 18,
+    "kills": 4,
+    "pvp_minutes": 0.9,
+    "dwell_dealt_s_per_pvp_min": 0.53,
+    "control_hits_per_pvp_min": 18.95,
+    "hard_control_hits_per_pvp_min": 18.95,
+    "kills_per_pvp_min": 4.21,
+    "deaths_per_pvp_min": 0.0
+   },
+   "subject:skill_engine": {
+    "dwell_dealt_s": 2.0,
+    "dwell_taken_s": 4.2,
+    "control_hits": 8,
+    "hard_control_hits": 0,
+    "kills": 4,
+    "pvp_minutes": 0.3,
+    "dwell_dealt_s_per_pvp_min": 7.5,
+    "control_hits_per_pvp_min": 30.0,
+    "hard_control_hits_per_pvp_min": 0.0,
+    "kills_per_pvp_min": 15.0,
+    "deaths_per_pvp_min": 0.0
+   },
+   "subject:skill_engine_no_k01": {
+    "dwell_dealt_s": 2.0,
+    "dwell_taken_s": 4.2,
+    "control_hits": 8,
+    "hard_control_hits": 0,
+    "kills": 4,
+    "pvp_minutes": 0.3,
+    "dwell_dealt_s_per_pvp_min": 7.5,
+    "control_hits_per_pvp_min": 30.0,
+    "hard_control_hits_per_pvp_min": 0.0,
+    "kills_per_pvp_min": 15.0,
+    "deaths_per_pvp_min": 0.0
+   }
+  }
+ },
+ "f065": {
+  "applied": 0,
+  "hosts": {},
+  "processors": {},
+  "rhythm_by_host": {},
+  "ready_by_host_state": {
+   "none": {
+    "idle": {
+     "seconds": 1167,
+     "ready_pct": 1.9,
+     "full_pct": 0.0,
+     "below_25_pct": 0.0,
+     "below_35_pct": 0.2
+    },
+    "pvp": {
+     "seconds": 150,
+     "ready_pct": 8.7,
+     "full_pct": 0.0,
+     "below_25_pct": 35.3,
+     "below_35_pct": 58.0
+    }
+   },
+   "all": {
+    "idle": {
+     "seconds": 1167,
+     "ready_pct": 1.9,
+     "full_pct": 0.0,
+     "below_25_pct": 0.0,
+     "below_35_pct": 0.2
+    },
+    "pvp": {
+     "seconds": 150,
+     "ready_pct": 8.7,
+     "full_pct": 0.0,
+     "below_25_pct": 35.3,
+     "below_35_pct": 58.0
+    }
+   }
+  },
+  "pvp_entry_momentum": {
+   "all": {
+    "n": 16,
+    "mean": 47.0,
+    "p25": 50.0,
+    "median": 50.0,
+    "p75": 50.0,
+    "ready_pct": 0.0,
+    "full_pct": 0.0,
+    "below_50_pct": 12.5
+   },
+   "none": {
+    "n": 16,
+    "mean": 47.0,
+    "p25": 50.0,
+    "median": 50.0,
+    "p75": 50.0,
+    "ready_pct": 0.0,
+    "full_pct": 0.0,
+    "below_50_pct": 12.5
+   }
+  },
+  "ledger": {
+   "lives": 144,
+   "books": {
+    "basic": 508.5,
+    "combat": 377.4,
+    "skill": 195.0,
+    "reaction": 70.0,
+    "other": 50.0,
+    "idle": -50.0,
+    "spent": 1240.0,
+    "blocked": 0.0,
+    "empower_spent": 0.0
+   },
+   "income_share_pct": {
+    "basic": 42.3,
+    "combat": 31.4,
+    "skill": 16.2,
+    "reaction": 5.8,
+    "other": 4.2
+   },
+   "armed_ms": 0,
+   "reaction_lines_by_source": {
+    "skill": 7
+   },
+   "reaction_income_estimate": {
+    "skill": 70.0
+   },
+   "reaction_income_estimate_total": 70.0
+  },
+  "targets_by_host": {},
+  "by_build": {
+   "opponent": {
+    "pvp_engagements": 8,
+    "pvp_engagement_s": {
+     "n": 8,
+     "mean": 9.4,
+     "p25": 4.4,
+     "median": 8.1,
+     "p75": 13.3
+    },
+    "casts_per_pvp_engagement": {
+     "n": 8,
+     "mean": 5.62,
+     "p25": 3,
+     "median": 5.0,
+     "p75": 8
+    },
+    "casts_per_pvp_minute": 36.04,
+    "pvp_seconds": 75,
+    "starved_pct": 34.7,
+    "starved_run_s": {
+     "n": 15,
+     "mean": 1.7,
+     "p25": 1,
+     "median": 2,
+     "p75": 2
+    },
+    "full_pct": 0.0,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 8,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "income_share_pct": {
+     "basic": 42.3,
+     "combat": 31.4,
+     "skill": 16.2,
+     "reaction": 5.8,
+     "other": 4.2
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 8,
+     "mean": 6.62,
+     "p25": 4,
+     "median": 6.0,
+     "p75": 9
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 8,
+     "mean": 5.62,
+     "p25": 3,
+     "median": 5.0,
+     "p75": 8
+    },
+    "release_kinds_in_pvp": {
+     "dash": 8,
+     "cast": 45
+    },
+    "releases_in_pvp_by_skill": {
+     "brace/cast_paid": 6,
+     "calculus_drop/cast_paid": 3,
+     "cola_shake/cast_paid": 4,
+     "elbow/cast_paid": 4,
+     "innate:innate_dash/dash": 8,
+     "not_mad/cast_paid": 4,
+     "open_mic/cast_paid": 3,
+     "pants_down/cast_paid": 8,
+     "quick_meeting/cast_paid": 4,
+     "stale_takeout/cast_paid": 4,
+     "zap/cast_paid": 5
+    },
+    "paid_release_interval_s": {
+     "n": 37,
+     "mean": 1.6,
+     "p25": 0.6,
+     "median": 1.1,
+     "p75": 2.5
+    },
+    "pvp_gross_income_per_s": {
+     "n": 75,
+     "mean": 14.5,
+     "p25": 11.8,
+     "median": 11.8,
+     "p75": 18.5
+    },
+    "skill_release_targets": {
+     "n": 45,
+     "mean": 0.78,
+     "p25": 1,
+     "median": 1,
+     "p75": 1
+    },
+    "skill_release_target_counts": {
+     "1": 35,
+     "0": 10
+    },
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   },
+   "subject:bare_spent": {
+    "pvp_engagements": 4,
+    "pvp_engagement_s": {
+     "n": 4,
+     "mean": 14.2,
+     "p25": 13.1,
+     "median": 13.2,
+     "p75": 19.5
+    },
+    "casts_per_pvp_engagement": {
+     "n": 4,
+     "mean": 7.25,
+     "p25": 6,
+     "median": 7.0,
+     "p75": 10
+    },
+    "casts_per_pvp_minute": 30.69,
+    "pvp_seconds": 57,
+    "starved_pct": 38.6,
+    "starved_run_s": {
+     "n": 13,
+     "mean": 1.7,
+     "p25": 1,
+     "median": 1,
+     "p75": 2
+    },
+    "full_pct": 0.0,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 4,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "income_share_pct": {
+     "basic": null,
+     "combat": null,
+     "skill": null,
+     "reaction": null,
+     "other": null
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 8.25,
+     "p25": 7,
+     "median": 8.0,
+     "p75": 11
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 7.25,
+     "p25": 6,
+     "median": 7.0,
+     "p75": 10
+    },
+    "release_kinds_in_pvp": {
+     "dash": 4,
+     "cast": 29
+    },
+    "releases_in_pvp_by_skill": {
+     "brace/cast_paid": 2,
+     "calculus_drop/cast_paid": 2,
+     "cordon_tape/cast_paid": 2,
+     "elbow/cast_paid": 9,
+     "innate:innate_dash/dash": 4,
+     "not_mad/cast_paid": 2,
+     "open_mic/cast_paid": 4,
+     "pants_down/cast_paid": 3,
+     "school_bag/cast_paid": 3,
+     "unplug/cast_paid": 2
+    },
+    "paid_release_interval_s": {
+     "n": 25,
+     "mean": 1.9,
+     "p25": 0.9,
+     "median": 1.4,
+     "p75": 2.8
+    },
+    "pvp_gross_income_per_s": {
+     "n": 57,
+     "mean": 12.8,
+     "p25": 10.5,
+     "median": 10.6,
+     "p75": 15.6
+    },
+    "skill_release_targets": {
+     "n": 29,
+     "mean": 0.69,
+     "p25": 0,
+     "median": 1,
+     "p75": 1
+    },
+    "skill_release_target_counts": {
+     "1": 20,
+     "0": 9
+    },
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   },
+   "subject:skill_engine": {
+    "pvp_engagements": 4,
+    "pvp_engagement_s": {
+     "n": 4,
+     "mean": 4.6,
+     "p25": 4.2,
+     "median": 4.3,
+     "p75": 5.4
+    },
+    "casts_per_pvp_engagement": {
+     "n": 4,
+     "mean": 5.25,
+     "p25": 5,
+     "median": 5.0,
+     "p75": 6
+    },
+    "casts_per_pvp_minute": 69.19,
+    "pvp_seconds": 18,
+    "starved_pct": 27.8,
+    "starved_run_s": {
+     "n": 5,
+     "mean": 1,
+     "p25": 1,
+     "median": 1,
+     "p75": 1
+    },
+    "full_pct": 0.0,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 4,
+     "mean": 37.9,
+     "p25": 26.6,
+     "median": 38.3,
+     "p75": 50.0
+    },
+    "income_share_pct": {
+     "basic": null,
+     "combat": null,
+     "skill": null,
+     "reaction": null,
+     "other": null
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 7.25,
+     "p25": 7,
+     "median": 7.0,
+     "p75": 8
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 4,
+     "mean": 5.25,
+     "p25": 5,
+     "median": 5.0,
+     "p75": 6
+    },
+    "release_kinds_in_pvp": {
+     "cast": 21,
+     "dash": 4,
+     "auto_recast": 4
+    },
+    "releases_in_pvp_by_skill": {
+     "calculus_drop/auto_recast": 4,
+     "calculus_drop/cast_paid": 5,
+     "innate:innate_dash/dash": 4,
+     "snark_bolt/cast_paid": 8,
+     "zap/cast_paid": 8
+    },
+    "paid_release_interval_s": {
+     "n": 17,
+     "mean": 1.1,
+     "p25": 0.7,
+     "median": 1.1,
+     "p75": 1.4
+    },
+    "pvp_gross_income_per_s": {
+     "n": 18,
+     "mean": 29.1,
+     "p25": 24.5,
+     "median": 27.4,
+     "p75": 37.8
+    },
+    "skill_release_targets": {
+     "n": 21,
+     "mean": 1,
+     "p25": 1,
+     "median": 1,
+     "p75": 1
+    },
+    "skill_release_target_counts": {
+     "1": 21
+    },
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   },
+   "unlabelled": {
+    "pvp_engagements": 0,
+    "pvp_engagement_s": {
+     "n": 0
+    },
+    "casts_per_pvp_engagement": {
+     "n": 0
+    },
+    "casts_per_pvp_minute": null,
+    "pvp_seconds": 0,
+    "starved_pct": null,
+    "starved_run_s": {
+     "n": 0
+    },
+    "full_pct": null,
+    "full_run_s": {
+     "n": 0
+    },
+    "entry_momentum": {
+     "n": 0
+    },
+    "income_share_pct": {
+     "basic": null,
+     "combat": null,
+     "skill": null,
+     "reaction": null,
+     "other": null
+    },
+    "blocked": 0.0,
+    "releases_per_pvp_engagement": {
+     "n": 0
+    },
+    "paid_releases_per_pvp_engagement": {
+     "n": 0
+    },
+    "release_kinds_in_pvp": {},
+    "releases_in_pvp_by_skill": {},
+    "paid_release_interval_s": {
+     "n": 0
+    },
+    "pvp_gross_income_per_s": {
+     "n": 0
+    },
+    "skill_release_targets": {
+     "n": 0
+    },
+    "skill_release_target_counts": {},
+    "shop_buys_per_ai_match": {
+     "n": 0
+    },
+    "shop_card_buys_per_ai_match": {
+     "n": 0
+    },
+    "keystones_per_ai_match": {
+     "n": 0
+    },
+    "keystone1_s": {
+     "n": 0
+    },
+    "keystone1_level": {
+     "n": 0
+    },
+    "keystone2_s": {
+     "n": 0
+    },
+    "keystone2_level": {
+     "n": 0
+    }
+   }
+  },
+  "income_by_source": {
+   "opponent": {
+    "lives": 16,
+    "combat_s": 75,
+    "pvp_s": 75,
+    "gross": 1200.9,
+    "gross_per_combat_s": 16.01,
+    "spent_per_combat_s": 16.53,
+    "entry_per_life": {
+     "n": 8,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 400.0,
+    "entry_per_combat_s": 5.33,
+    "blocked": 0.0,
+    "sources": {
+     "basic_pvp": {
+      "total": 508.5,
+      "per_combat_s": 6.78,
+      "share_pct": 42.3
+     },
+     "combat_base": {
+      "total": 377.4,
+      "per_combat_s": 5.03,
+      "share_pct": 31.4
+     },
+     "skill_hit_1_pvp": {
+      "total": 195.0,
+      "per_combat_s": 2.6,
+      "share_pct": 16.2
+     },
+     "recovery": {
+      "total": 50.0,
+      "per_combat_s": 0.67,
+      "share_pct": 4.2
+     },
+     "reaction_derived": {
+      "total": 40.0,
+      "per_combat_s": 0.53,
+      "share_pct": 3.3
+     },
+     "reaction_own_hit": {
+      "total": 30.0,
+      "per_combat_s": 0.4,
+      "share_pct": 2.5
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {}
+   },
+   "subject:bare_spent": {
+    "lives": 8,
+    "combat_s": 57,
+    "pvp_s": 57,
+    "gross": 785.4,
+    "gross_per_combat_s": 13.78,
+    "spent_per_combat_s": 13.33,
+    "entry_per_life": {
+     "n": 4,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 200.0,
+    "entry_per_combat_s": 3.51,
+    "blocked": 0.0,
+    "sources": {
+     "basic_pvp": {
+      "total": 351.4,
+      "per_combat_s": 6.16,
+      "share_pct": 44.7
+     },
+     "combat_base": {
+      "total": 299.0,
+      "per_combat_s": 5.25,
+      "share_pct": 38.1
+     },
+     "skill_hit_1_pvp": {
+      "total": 110.0,
+      "per_combat_s": 1.93,
+      "share_pct": 14.0
+     },
+     "recovery": {
+      "total": 25.0,
+      "per_combat_s": 0.44,
+      "share_pct": 3.2
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {
+     "parry_unused": 0.059
+    }
+   },
+   "subject:skill_engine": {
+    "lives": 8,
+    "combat_s": 18,
+    "pvp_s": 18,
+    "gross": 644.9,
+    "gross_per_combat_s": 35.83,
+    "spent_per_combat_s": 34.17,
+    "entry_per_life": {
+     "n": 4,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 200.0,
+    "entry_per_combat_s": 11.11,
+    "blocked": 0.0,
+    "sources": {
+     "card_quick_brain (Y16)": {
+      "total": 275.0,
+      "per_combat_s": 15.28,
+      "share_pct": 42.6
+     },
+     "basic_pvp": {
+      "total": 124.2,
+      "per_combat_s": 6.9,
+      "share_pct": 19.3
+     },
+     "skill_hit_1_pvp": {
+      "total": 105.0,
+      "per_combat_s": 5.83,
+      "share_pct": 16.3
+     },
+     "combat_base": {
+      "total": 104.4,
+      "per_combat_s": 5.8,
+      "share_pct": 16.2
+     },
+     "recovery": {
+      "total": 25.0,
+      "per_combat_s": 1.39,
+      "share_pct": 3.9
+     },
+     "combat_brains": {
+      "total": 11.2,
+      "per_combat_s": 0.62,
+      "share_pct": 1.7
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {
+     "floor_clipped": 2.951
+    }
+   },
+   "ALL": {
+    "lives": 16,
+    "combat_s": 75,
+    "pvp_s": 75,
+    "gross": 1430.3,
+    "gross_per_combat_s": 19.07,
+    "spent_per_combat_s": 18.33,
+    "entry_per_life": {
+     "n": 8,
+     "mean": 50.0,
+     "p25": 50.0,
+     "median": 50.0,
+     "p75": 50.0
+    },
+    "entry_total": 400.0,
+    "entry_per_combat_s": 5.33,
+    "blocked": 0.0,
+    "sources": {
+     "basic_pvp": {
+      "total": 475.6,
+      "per_combat_s": 6.34,
+      "share_pct": 33.3
+     },
+     "combat_base": {
+      "total": 403.5,
+      "per_combat_s": 5.38,
+      "share_pct": 28.2
+     },
+     "card_quick_brain (Y16)": {
+      "total": 275.0,
+      "per_combat_s": 3.67,
+      "share_pct": 19.2
+     },
+     "skill_hit_1_pvp": {
+      "total": 215.0,
+      "per_combat_s": 2.87,
+      "share_pct": 15.0
+     },
+     "recovery": {
+      "total": 50.0,
+      "per_combat_s": 0.67,
+      "share_pct": 3.5
+     },
+     "combat_brains": {
+      "total": 11.2,
+      "per_combat_s": 0.15,
+      "share_pct": 0.8
+     }
+    },
+    "cooldown_cut_s_per_combat_s": {
+     "floor_clipped": 0.708,
+     "parry_unused": 0.045
+    }
+   }
+  },
+  "multiplayer": {
+   "subject:bare_spent": {
+    "dwell_dealt_s": 0.5,
+    "dwell_taken_s": 14.2,
+    "control_hits": 18,
+    "hard_control_hits": 18,
+    "kills": 4,
+    "pvp_minutes": 0.9,
+    "dwell_dealt_s_per_pvp_min": 0.53,
+    "control_hits_per_pvp_min": 18.95,
+    "hard_control_hits_per_pvp_min": 18.95,
+    "kills_per_pvp_min": 4.21,
+    "deaths_per_pvp_min": 0.0
+   },
+   "subject:skill_engine": {
+    "dwell_dealt_s": 1.0,
+    "dwell_taken_s": 4.8,
+    "control_hits": 8,
+    "hard_control_hits": 0,
+    "kills": 4,
+    "pvp_minutes": 0.3,
+    "dwell_dealt_s_per_pvp_min": 3.33,
+    "control_hits_per_pvp_min": 26.67,
+    "hard_control_hits_per_pvp_min": 0.0,
+    "kills_per_pvp_min": 13.33,
+    "deaths_per_pvp_min": 0.0
+   }
+  }
+ }
+}

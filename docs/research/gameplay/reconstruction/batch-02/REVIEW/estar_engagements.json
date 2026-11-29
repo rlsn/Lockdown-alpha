@@ -401,76 +401,66 @@
    "empower_before_first_kill_or_death_pct": 21.1
   }
  },
- "L4 E60": {
-  "ai:attack_speed": {
-   "pvp_engagements": 37,
-   "len_median": 3.2,
-   "with_empower_pct": 40.5,
-   "empowers_per_engagement": 0.81,
-   "first_empower_median_s": 2.7,
-   "decided_engagements": 21,
-   "decision_median_s": 4.7,
-   "empower_before_first_kill_or_death_pct": 52.4
+ "L3 EFIX": {
+  "subject:attack_speed": {
+   "pvp_engagements": 4,
+   "len_median": 6.9,
+   "with_empower_pct": 100.0,
+   "empowers_per_engagement": 1,
+   "first_empower_median_s": 1.7,
+   "decided_engagements": 4,
+   "decision_median_s": 6.9,
+   "empower_before_first_kill_or_death_pct": 100
   },
-  "ai:berserk": {
-   "pvp_engagements": 42,
-   "len_median": 5.2,
-   "with_empower_pct": 35.7,
-   "empowers_per_engagement": 0.83,
-   "first_empower_median_s": 2.6,
-   "decided_engagements": 20,
-   "decision_median_s": 4.0,
-   "empower_before_first_kill_or_death_pct": 25.0
-  },
-  "ai:big_one": {
-   "pvp_engagements": 38,
-   "len_median": 6.5,
-   "with_empower_pct": 36.8,
-   "empowers_per_engagement": 1.16,
-   "first_empower_median_s": 4.2,
-   "decided_engagements": 24,
-   "decision_median_s": 4.0,
-   "empower_before_first_kill_or_death_pct": 25.0
-  },
-  "ai:element_loop": {
-   "pvp_engagements": 34,
-   "len_median": 4.6,
-   "with_empower_pct": 32.4,
-   "empowers_per_engagement": 0.62,
-   "first_empower_median_s": 3.5,
-   "decided_engagements": 20,
-   "decision_median_s": 4.7,
-   "empower_before_first_kill_or_death_pct": 45.0
-  },
-  "ai:hedgehog": {
-   "pvp_engagements": 36,
-   "len_median": 3.9,
-   "with_empower_pct": 36.1,
-   "empowers_per_engagement": 0.83,
-   "first_empower_median_s": 3.0,
-   "decided_engagements": 12,
-   "decision_median_s": 5.1,
-   "empower_before_first_kill_or_death_pct": 50.0
-  },
-  "ai:lifesteal": {
-   "pvp_engagements": 41,
-   "len_median": 4.4,
-   "with_empower_pct": 41.5,
-   "empowers_per_engagement": 1.02,
+  "subject:dash_ghost": {
+   "pvp_engagements": 4,
+   "len_median": 14.1,
+   "with_empower_pct": 100.0,
+   "empowers_per_engagement": 4.25,
    "first_empower_median_s": 2.4,
-   "decided_engagements": 24,
-   "decision_median_s": 5.0,
-   "empower_before_first_kill_or_death_pct": 50.0
+   "decided_engagements": 4,
+   "decision_median_s": 14.1,
+   "empower_before_first_kill_or_death_pct": 100
   },
-  "ai:skill_engine": {
-   "pvp_engagements": 31,
-   "len_median": 3.1,
-   "with_empower_pct": 19.4,
-   "empowers_per_engagement": 0.19,
-   "first_empower_median_s": 3.1,
-   "decided_engagements": 15,
-   "decision_median_s": 4.4,
-   "empower_before_first_kill_or_death_pct": 26.7
+  "subject:element_loop": {
+   "pvp_engagements": 4,
+   "len_median": 5.9,
+   "with_empower_pct": 100.0,
+   "empowers_per_engagement": 2.5,
+   "first_empower_median_s": 2.2,
+   "decided_engagements": 4,
+   "decision_median_s": 5.9,
+   "empower_before_first_kill_or_death_pct": 100
+  },
+  "subject:hedgehog": {
+   "pvp_engagements": 4,
+   "len_median": 14.0,
+   "with_empower_pct": 100.0,
+   "empowers_per_engagement": 1.5,
+   "first_empower_median_s": 7.7,
+   "decided_engagements": 3,
+   "decision_median_s": 12.9,
+   "empower_before_first_kill_or_death_pct": 100
+  },
+  "subject:minefield": {
+   "pvp_engagements": 4,
+   "len_median": 16.6,
+   "with_empower_pct": 75.0,
+   "empowers_per_engagement": 0.75,
+   "first_empower_median_s": 3.5,
+   "decided_engagements": 4,
+   "decision_median_s": 16.6,
+   "empower_before_first_kill_or_death_pct": 75.0
+  },
+  "subject:skill_engine": {
+   "pvp_engagements": 4,
+   "len_median": 4.6,
+   "with_empower_pct": 100.0,
+   "empowers_per_engagement": 1,
+   "first_empower_median_s": 3.4,
+   "decided_engagements": 4,
+   "decision_median_s": 4.6,
+   "empower_before_first_kill_or_death_pct": 100
   }
  }
 }
