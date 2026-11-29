@@ -25,7 +25,7 @@ FString LDUIIcons::PackageFor(const FString& IconId)
 
 bool LDUIIcons::IsPendingArt(const FString& IconId)
 {
-    return IconId.StartsWith(TEXT("icon_craft_")) || IconId.StartsWith(TEXT("icon_build_"));
+    return IconId.StartsWith(TEXT("icon_craft_")) || IconId.StartsWith(TEXT("icon_build_")) || IconId.StartsWith(TEXT("icon_recipe_"));
 }
 
 UTexture2D* LDUIIcons::Find(const FString& IconId)

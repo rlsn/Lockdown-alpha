@@ -634,11 +634,15 @@ namespace LDHUD
         };
         TArray<FStatusChip> StatusChips;
         // A visible contender's Q/W/E actives (#112 §10, #198 single level): key, display name and icon; never cooldowns.
+        // A visible contender's Q/W/E: its delivery (name and icon) and the elements its build cards bring, never the cards.
+        // Element: the main one (ELDDemoElement; 0 = none) for the badge; Elements names every one for the tooltip.
         struct FActiveChip
         {
             FString Key;
             FString Name;
             FString IconId;
+            uint8 Element=0;
+            FString Elements;
             bool bEmpty=true;
         };
         bool bActives=false;
@@ -1025,6 +1029,18 @@ namespace LDHUD
         TConstArrayView<FName> Cards);
     // The own cast's public look (LDCastLook::Compose) from the own build, as Combat publishes it to observers; empty for a
     // skill that is no crafted skill or whose terms do not compose.
+    // A Q/W/E skill's icon composed from existing icons: the base (a named recipe's, else the delivery's or a fixed skill's
+    // own), the main build card's emblem on its corner (with its name's first character for a pending picture) and its main
+    // element's badge (ELDDemoElement; 0 = none). Pending art shows each part's stand-in (LDUIIcons::IsPendingArt).
+    struct FComposedIcon
+    {
+        FString BaseIconId;
+        FString EmblemIconId;
+        FString EmblemGlyph;
+        uint8 Element=0;
+    };
+    LOCKDOWN_API FComposedIcon ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId,
+        ELDSkillBranch Branch);
     LOCKDOWN_API FLDObservedCastView OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId);
     // Card preview: what one build card (an offer's or a library copy) would do on each learned Q/W/E slot, before the player
     // tries. A slot that cannot take it says why, checked in this order: an empty slot, a fixed skill, a delivery that cannot
