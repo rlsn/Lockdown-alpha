@@ -210,14 +210,12 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         if(Index>=1&&Index<=3)
         {
             const uint8 Slot=uint8(Index-1);
-            if(const FLDActiveSlotView* Learned=Progression->Actives.FindByPredicate([Slot](const FLDActiveSlotView& Row){return Row.Slot==Slot;}))
-            {Host.Branch=Learned->Branch;}
             Host.Key=In.Keys.Of(Slot);
             Host.Visual=In.Keys.Visual[Slot];
             Host.Form=ELDCardForm::Skill;
         }
         else if(Host.Column==LDHUD::EStorageColumn::Dash){Host.Key=In.DashKey.IsEmpty()?FString(TEXT("D")):In.DashKey;Host.Form=ELDCardForm::Dash;}
-        const LDWorkshop::FColumnHead Head=LDWorkshop::ColumnHead(Host.Column,Host.Active,Host.Branch,FString(),Content);
+        const LDWorkshop::FColumnHead Head=LDWorkshop::ColumnHead(Host.Column,Host.Active,FString(),Content);
         Host.Name=Head.Name;Host.IconId=Head.IconId;Host.bEmpty=Head.bEmpty;
         if(!Column){continue;}
         Host.bSocket=Column->bMedalSlot;
@@ -279,22 +277,13 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             else if(Attribute==uint8(ELDProjectedAttribute::AttackSpeed)){Derived.Value+=TEXT("/分");}
         }
     }
-    // The decision on top: the final mod, the active offer, the card offer, then the blueprints.
+    // The decision on top: the final mod, then the card offer.
     {
         const bool bFinal=Progression->bFinalModPending&&(Progression->FinalModOptions.Num()==3||Progression->FinalModOptions.Num()==4);
-        const bool bActive=Progression->bHasActiveOffer&&!Progression->ActiveOffer.Options.IsEmpty();
         const bool bCard=Progression->bHasCardOffer&&!Progression->CardOffer.Options.IsEmpty();
-        const bool bBlueprint=!Progression->PendingBlueprints.IsEmpty();
-        const int32 Total=(bFinal?1:0)+(bActive?FMath::Max<int32>(Progression->QueuedActiveOpportunities,1):0)
-            +(bCard?FMath::Max<int32>(Progression->QueuedCardOffers,1):0)+(bBlueprint?1:0);
+        const int32 Total=(bFinal?1:0)+(bCard?FMath::Max<int32>(Progression->QueuedCardOffers,1):0);
         FBatch& Batch=View.Batch;
         Batch.Queued=FMath::Max(0,Total-1);
-        const auto ActiveOption=[&](FName Id)
-        {
-            const LDHUD::FActiveCardView Face=LDHUD::ActiveCard(Id,Content,In.Stats);
-            FOption Option;Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Form=ELDCardForm::Skill;
-            return Option;
-        };
         if(bFinal)
         {
             Batch.Kind=EBatch::Final;Batch.Title=FString(TEXT("终局改装 · "))+RingChoiceCount(Progression->FinalModOptions.Num());
@@ -306,12 +295,6 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
                 Option.Rarity=ERarity::Legendary;
                 Batch.Options.Add(MoveTemp(Option));
             }
-        }
-        else if(bActive)
-        {
-            Batch.Kind=EBatch::Active;Batch.Title=FString(TEXT("新技能 · "))+RingChoiceCount(Progression->ActiveOffer.Options.Num());
-            Batch.SkipPoints=Progression->ActiveOffer.SkipPoints;
-            for(const FName Id:Progression->ActiveOffer.Options){Batch.Options.Add(ActiveOption(Id));}
         }
         else if(bCard)
         {
@@ -325,11 +308,6 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
                 Option.Rarity=RarityOf(Content,Id);Option.Form=Face.Form;
                 Batch.Options.Add(MoveTemp(Option));
             }
-        }
-        else if(bBlueprint)
-        {
-            Batch.Kind=EBatch::Blueprint;Batch.Title=FString(LDTerms::Blueprint)+TEXT(" · 学一个");
-            for(const FName Id:Progression->PendingBlueprints){Batch.Options.Add(ActiveOption(Id));}
         }
     }
     // The rest shop: the shelf, then the skill point and the random element medal.

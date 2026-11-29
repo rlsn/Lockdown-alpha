@@ -2381,13 +2381,6 @@ bool FLDCardRuleK01Test::RunTest(const FString& Parameters)
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_next_up"), ELDDemoEffectOp::HitHasteOther, ELDCardTargetKind::Skill});
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK02Test, "Lockdown.Rules.Combat.Cards.K02",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK02Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_pay_back"), ELDDemoEffectOp::SkillHitMomentum, ELDCardTargetKind::Skill});
-}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK04Test, "Lockdown.Rules.Combat.Cards.K04",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleK04Test::RunTest(const FString& Parameters)
@@ -2411,14 +2404,14 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
     }
 
     // Regression (CARD-05): a free K06 auto-recast deals its 60% scaled effect without granting unpaid once-per-cast
-    // momentum or cooldown refunds (card_pay_back, card_next_up, card_again_now track CD, or keystone_brains CD/momentum).
+    // momentum or cooldown refunds (card_next_up, card_again_now track CD, or keystone_brains CD/momentum).
     FFixture F;
     if (!F.Init(*this, true)) { return false; }
     const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 500000);
     const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 5000000);
     F.Place(Holder, 0., 0.);
     F.Place(Target, 260., 0.);
-    // Install the directional delivery on Q + the targeted one on W, with K06/K08/K02/K01 on Q + Y05 on Body + 18 Brains.
+    // Install the directional delivery on Q + the targeted one on W, with K06/K08/K01 on Q + Y05 on Body + 18 Brains.
     FAccess::SeedCritRandom(*F.Driver, 1337);
     const FName HoseId(TEXT("craft_q_directional")), ElbowId(TEXT("craft_q_targeted"));
     FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindOrAdd(Holder.Victim.EntityId);
@@ -2430,7 +2423,6 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
     Record.Build.Cards = {
         {FName(TEXT("card_encore")), 1, ELDCardTargetKind::Skill, HoseId},
         {FName(TEXT("card_again_now")), 2, ELDCardTargetKind::Skill, HoseId},
-        {FName(TEXT("card_pay_back")), 3, ELDCardTargetKind::Skill, HoseId},
         {FName(TEXT("card_next_up")), 4, ELDCardTargetKind::Skill, HoseId},
         {FName(TEXT("card_wave_after")), 5, ELDCardTargetKind::Body}
     };
@@ -2438,7 +2430,7 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
     BuildVals.Cards = Record.Build.Cards;
     FString Error;
     const auto Projected = LDAttributeProjection::Project(BuildVals, *F.Catalog);
-    if (!TestTrue(TEXT("K06 + K08 + K02 + K01 + 18 Brains build projects"), Projected.IsSuccess()))
+    if (!TestTrue(TEXT("K06 + K08 + K01 + 18 Brains build projects"), Projected.IsSuccess()))
     {
         return false;
     }
@@ -2580,39 +2572,6 @@ bool FLDCardRuleK09Test::RunTest(const FString& Parameters)
         && Algo::AllOf(Factors, [](const FLDPassiveEffectRef& Ref) { return Ref.Key == FName(TEXT("card_big_one")) && Ref.Effect.RatioBp == 8000; }));
 });
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK12Test, "Lockdown.Rules.Combat.Cards.K12",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK12Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_blood_price"), ELDDemoEffectOp::HpCost, ELDCardTargetKind::Skill}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-{
-    FLDCombatActiveTerms Terms;
-    return HostTerms(*this, F, Holder, Terms) && TestTrue(TEXT("K12: the skill pays 0.25% max HP per momentum instead"),
-        Terms.HPCostBpPerMomentum == 25 * Copies);
-});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK13Test, "Lockdown.Rules.Combat.Cards.K13",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK13Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_lend_fist"), ELDDemoEffectOp::SkillAdRider, ELDCardTargetKind::Skill});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK15Test, "Lockdown.Rules.Combat.Cards.K15",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK15Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_hurt_heal"), ELDDemoEffectOp::SkillLifesteal, ELDCardTargetKind::Skill});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK16Test, "Lockdown.Rules.Combat.Cards.K16",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK16Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_held_shot"), ELDDemoEffectOp::IdleReadyAmp, ELDCardTargetKind::Skill});
-}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK17Test, "Lockdown.Rules.Combat.Cards.K17",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleK17Test::RunTest(const FString& Parameters)
@@ -2634,35 +2593,28 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD01Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleD01Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_bump_reset"), ELDDemoEffectOp::DashContactReset, ELDCardTargetKind::Dash});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD02Test, "Lockdown.Rules.Combat.Cards.D02",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleD02Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_bump_again"), ELDDemoEffectOp::HitHasteOther, ELDCardTargetKind::Dash});
+    return RunCardRule(*this, {TEXT("card_bump_reset"), ELDDemoEffectOp::DashContactReset, ELDCardTargetKind::Body});
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD03Test, "Lockdown.Rules.Combat.Cards.D03",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleD03Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_dash_punch"), ELDDemoEffectOp::EmpowerBasic, ELDCardTargetKind::Dash});
+    return RunCardRule(*this, {TEXT("card_dash_punch"), ELDDemoEffectOp::EmpowerBasic, ELDCardTargetKind::Body});
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD05Test, "Lockdown.Rules.Combat.Cards.D05",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleD05Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_double_dash"), ELDDemoEffectOp::DashSplit, ELDCardTargetKind::Dash});
+    return RunCardRule(*this, {TEXT("card_double_dash"), ELDDemoEffectOp::DashSplit, ELDCardTargetKind::Body});
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD06Test, "Lockdown.Rules.Combat.Cards.D06",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleD06Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_pass_through"), ELDDemoEffectOp::DashPhase, ELDCardTargetKind::Dash});
+    return RunCardRule(*this, {TEXT("card_pass_through"), ELDDemoEffectOp::DashPhase, ELDCardTargetKind::Body});
 }
 // The body cards.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY01Test, "Lockdown.Rules.Combat.Cards.Y01",
@@ -3418,52 +3370,6 @@ bool HostHit(FAutomationTestBase& Test, FFixture& F, const FLDCombatBodyRef& Hol
 }
 }
 
-// The element medals: in a skill's element slot the host's hits carry the element; in the body's, the third basic step does.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleMedalSkillTest, "Lockdown.Rules.Combat.Cards.MedalSkill",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleMedalSkillTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    bool bGood = RunCardRule(*this, {TEXT("medal_chill"), ELDDemoEffectOp::SkillElement, ELDCardTargetKind::Skill},
-        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32)
-        {
-            FLDCombatBodyRef Target;
-            return HostHit(*this, F, Holder, Target) && TestTrue(TEXT("The host's hit chills"), F.Body(Target).ElementMark.Kind == ELDCombatElement::Chill);
-        });
-    bGood &= RunCardRule(*this, {TEXT("medal_fire"), ELDDemoEffectOp::SkillElement, ELDCardTargetKind::Skill},
-        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32)
-        {
-            FLDCombatBodyRef Target;
-            return HostHit(*this, F, Holder, Target) && TestTrue(TEXT("The host's hit burns"), F.Body(Target).Burn.Layers.Num() >= 2);
-        });
-    return bGood;
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleMedalBodyTest, "Lockdown.Rules.Combat.Cards.MedalBody",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleMedalBodyTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("medal_rot"), ELDDemoEffectOp::SkillElement, ELDCardTargetKind::Body},
-        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32)
-        {
-            const FLDCombatBodyRef Target = F.AddBody();
-            F.Place(Holder, 0, 0);
-            F.Place(Target, 150, 0);
-            FLDCombatHit Basic = FFixture::Hit(Holder, Target, 1000);
-            Basic.HitClass = ELDCombatHitClass::BasicPrimary;
-            Basic.DamageType = ELDDemoDamageType::Physical;
-            FString Error;
-            // The medal rides the last combo step only: the first step leaves the target unmarked.
-            Basic.ComboStep = 1;
-            const bool bEarly = F.Apply(Basic, Error) && F.Body(Target).ElementMark.Kind == ELDCombatElement::None;
-            Basic.HitId = FGuid::NewGuid();
-            Basic.ComboStep = 3;
-            const bool bApplied = F.Apply(Basic, Error);
-            return TestTrue(TEXT("A first-step basic applies no element"), bEarly) && TestTrue(TEXT("A primary basic lands: ") + Error, bApplied)
-                && TestTrue(TEXT("A third-step basic rots its target"), bApplied && F.Body(Target).ElementMark.Kind == ELDCombatElement::Rot
-                && F.Body(Target).ElementMark.Applier.Source.DefinitionId == FName(TEXT("medal_rot")));
-        });
-}
 namespace LDBuildPrimitivesTests
 {
 // Holder's D dash from 400 cm west of its foot completes now.
@@ -3485,7 +3391,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD10Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleD10Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_ice_trail"), ELDDemoEffectOp::DashIce, ELDCardTargetKind::Dash},
+    return RunCardRule(*this, {TEXT("card_ice_trail"), ELDDemoEffectOp::DashIce, ELDCardTargetKind::Body},
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
         {
             if (!CompleteDash(*this, F, Holder)) { return false; }
@@ -3503,7 +3409,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD11Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleD11Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_move_turf"), ELDDemoEffectOp::GroundRelocate, ELDCardTargetKind::Dash},
+    return RunCardRule(*this, {TEXT("card_move_turf"), ELDDemoEffectOp::GroundRelocate, ELDCardTargetKind::Body},
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32)
         {
             FString Error;
@@ -3525,7 +3431,7 @@ bool FLDCardD10D11OrderTest::RunTest(const FString& Parameters)
     FFixture F;
     if (!F.Init(*this)) { return false; }
     const FLDCombatBodyRef Holder = F.AddBody();
-    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_ice_trail"), ELDCardTargetKind::Dash}, {TEXT("card_move_turf"), ELDCardTargetKind::Dash}}))
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_ice_trail"), ELDCardTargetKind::Body}, {TEXT("card_move_turf"), ELDCardTargetKind::Body}}))
     { return false; }
     FString Error;
     const FVector Placed(2000, 0, 0);
@@ -3614,13 +3520,6 @@ bool FLDCardRuleA13Test::RunTest(const FString& Parameters)
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_muscle_memory"), ELDDemoEffectOp::HitGrowth, ELDCardTargetKind::Body});
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK03Test, "Lockdown.Rules.Combat.Cards.K03",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK03Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_quick_takedown"), ELDDemoEffectOp::TakedownReset, ELDCardTargetKind::Skill});
-}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK05Test, "Lockdown.Rules.Combat.Cards.K05",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleK05Test::RunTest(const FString& Parameters)
@@ -3634,13 +3533,6 @@ bool FLDCardRuleK07Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     return RunCardRule(*this, {TEXT("card_crowd_hit"), ELDDemoEffectOp::Reshape, ELDCardTargetKind::Skill});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK11Test, "Lockdown.Rules.Combat.Cards.K11",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK11Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_hold_longer"), ELDDemoEffectOp::Reshape, ELDCardTargetKind::Skill});
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK14Test, "Lockdown.Rules.Combat.Cards.K14",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -3737,7 +3629,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD07Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleD07Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_head_down"), ELDDemoEffectOp::DashRam, ELDCardTargetKind::Dash},
+    return RunCardRule(*this, {TEXT("card_head_down"), ELDDemoEffectOp::DashRam, ELDCardTargetKind::Body},
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
         {
             FLDCombatActiveTerms Terms;
@@ -3745,23 +3637,6 @@ bool FLDCardRuleD07Test::RunTest(const FString& Parameters)
             if (!TestTrue(TEXT("The D dash compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Holder).AttributeProjection,
                 SourceOf(ELDCombatSourceKind::Innate, TEXT("innate_dash")), Terms, Error))) { return false; }
             return TestEqual(FString::Printf(TEXT("D07 x%d: the dash runs +60%% per copy"), Copies), Terms.DashScaleBp, int64(10000 + 6000 * Copies));
-        });
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD08Test, "Lockdown.Rules.Combat.Cards.D08",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleD08Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_paid_dash"), ELDDemoEffectOp::CooldownCost, ELDCardTargetKind::Dash},
-        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-        {
-            FLDCombatActiveTerms Terms;
-            FString Error;
-            if (!TestTrue(TEXT("The D dash compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Holder).AttributeProjection,
-                SourceOf(ELDCombatSourceKind::Innate, TEXT("innate_dash")), Terms, Error))) { return false; }
-            // Copies add their momentum and their cooldown deltas (x(1 - 0.6 n), never below zero).
-            return TestTrue(FString::Printf(TEXT("D08 x%d: the D pays 15 momentum per copy, cooldown scale %lld"), Copies, Terms.CooldownScaleBp),
-                Terms.DashMomentumCostP2 == 1500 * Copies && Terms.CooldownScaleBp == FMath::Max<int64>(10000 - 6000 * Copies, 0));
         });
 }
 
@@ -4179,7 +4054,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU06Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleU06Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_runaway_train"), ELDDemoEffectOp::RunawayTrain, ELDCardTargetKind::Dash});
+    return RunCardRule(*this, {TEXT("card_runaway_train"), ELDDemoEffectOp::RunawayTrain, ELDCardTargetKind::Body});
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU08Test, "Lockdown.Rules.Combat.Cards.U08",
@@ -4275,56 +4150,6 @@ bool FLDCardRuleU16Test::RunTest(const FString& Parameters)
     return RunCardRule(*this, {TEXT("card_martial_scholar"), ELDDemoEffectOp::MartialScholar, ELDCardTargetKind::Body});
 }
 
-// A Ⅲ medal's hit attaches its primary element and then the fixed secondary of that primary (CONTENT_AND_BALANCE: fire,
-// water -> shock; shock, chill -> water; rot -> fire), so every hit of one medal triggers the same reaction.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatMedalTier3SecondaryTest, "Lockdown.Rules.Combat.Elements.MedalTier3Secondary",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCombatMedalTier3SecondaryTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    FFixture F;
-    if (!F.Init(*this, true)) { return false; }
-    struct FCase { const TCHAR* Medal; ELDCombatElement Primary; ELDCombatElement Secondary; };
-    const FCase Cases[] = {
-        {TEXT("medal_fire"), ELDCombatElement::Fire, ELDCombatElement::Shock},
-        {TEXT("medal_water"), ELDCombatElement::Water, ELDCombatElement::Shock},
-        {TEXT("medal_electric"), ELDCombatElement::Shock, ELDCombatElement::Water},
-        {TEXT("medal_chill"), ELDCombatElement::Chill, ELDCombatElement::Water},
-        {TEXT("medal_rot"), ELDCombatElement::Rot, ELDCombatElement::Fire}};
-    bool bGood = true;
-    for (const FCase& Case : Cases)
-    {
-        const FLDCombatBodyRef Holder = F.AddBody();
-        F.Place(Holder, -300, 0);
-        if (!InstallCards(*this, F, Holder, 6, {{Case.Medal, ELDCardTargetKind::Skill, FName(TEXT("craft_q_targeted")), ELDDemoElement::None, 3}}))
-        { return false; }
-        const ELDCombatReaction Expected = LDCombatElements::ReactionOf(Case.Primary, Case.Secondary);
-        for (int32 Trial = 0; Trial < 6; ++Trial)
-        {
-            // A fresh body on clean ground each time: what an earlier reaction left behind never joins this one.
-            FAccess::GroundStates(*F.Driver).Reset();
-            FAccess::Fogs(*F.Driver).Reset();
-            FAccess::Zones(*F.Driver).Reset();
-            FAccess::PendingHits(*F.Driver).Reset();
-            const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 10000000);
-            F.Place(Target, 0, 0);
-            FLDCombatHit Hit = FFixture::Hit(Holder, Target, 2000);
-            Hit.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_targeted"));
-            Hit.DamageType = ELDDemoDamageType::Physical;
-            Hit.bDirectAbilityDamage = true;
-            FAccess::Reactions(*F.Driver).Reset();
-            FString Error;
-            if (!TestTrue(FString::Printf(TEXT("%s hit resolves: %s"), Case.Medal, *Error), F.Apply(Hit, Error))) { return false; }
-            const FLDCombatReactionFact* Fact = FAccess::Reactions(*F.Driver).FindByPredicate([&Target](const FLDCombatReactionFact& Each)
-            { return Each.Primary == Target; });
-            bGood &= TestTrue(FString::Printf(TEXT("%s Ⅲ (trial %d) reacts with its fixed secondary"), Case.Medal, Trial),
-                Fact && Fact->Kind == Expected);
-            F.Body(Target).bPendingDeath = true;
-        }
-        F.Body(Holder).bPendingDeath = true;
-    }
-    return bGood;
-}
 
 // C-10 prototype on the single control path: off, nothing is recorded; on, a stun-locked contender triggers at 2 s of lost
 // agency, V-Cut ends the stun, the guard refuses the next hard control and turns a knockback into a roll; V-Next keeps it.
@@ -4669,7 +4494,7 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     F.Place(Holder, 0, 0);
     const FName Skill(TEXT("craft_q_targeted"));
     if (!InstallCards(*this, F, Holder, 9, {
-        {TEXT("card_held_shot"), ELDCardTargetKind::Skill, Skill}, {TEXT("card_practice"), ELDCardTargetKind::Skill, Skill},
+        {TEXT("card_practice"), ELDCardTargetKind::Skill, Skill},
         {TEXT("card_combo_chain"), ELDCardTargetKind::Skill, Skill}, {TEXT("card_charge_up"), ELDCardTargetKind::Body},
         {TEXT("card_turf_growth"), ELDCardTargetKind::Body}, {TEXT("card_tally"), ELDCardTargetKind::Body}}))
     { return false; }
@@ -4696,7 +4521,6 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
         const FLDCombatCardStackView* Row = Stacks.FindByPredicate([Card](const FLDCombatCardStackView& R) { return R.CardId == FName(Card); });
         return Row ? Row->Count : 0;
     };
-    TestEqual(TEXT("K16: 9 whole seconds ready and idle"), Count(TEXT("card_held_shot")), 9);
     TestEqual(TEXT("K17: 4 contender hits this match"), Count(TEXT("card_practice")), 4);
     TestEqual(TEXT("K18: 1 other skill inside 4 s"), Count(TEXT("card_combo_chain")), 1);
     TestEqual(TEXT("Y22: 6 whole seconds without damage"), Count(TEXT("card_charge_up")), 6);

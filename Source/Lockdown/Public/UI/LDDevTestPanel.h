@@ -15,22 +15,7 @@ struct FLDProgressionView;
 // Nothing here decides a result; every action is one DEV test command the authority admits or refuses.
 namespace LDDevPanel
 {
-    // What the own build holds of one catalog active (#198).
-    enum class EActiveHeld : uint8 { None, Blueprint, Learned };
-    struct FActiveRow
-    {
-        FName Id;
-        FString Name;
-        EActiveHeld Held=EActiveHeld::None;
-        // Learned: its slot, 0 = Q, 1 = W, 2 = E.
-        uint8 Slot=0;
-    };
-    // Every active of the catalog in catalog order, with what the own progression holds of it.
-    LOCKDOWN_API TArray<FActiveRow> ActiveRows(const FLDDemoContentDefinitions& Content,const FLDProgressionView* Progression);
-    // Q/W/E all hold an active, so a DEV learn names the slot whose active it forgets; the server checks it again.
-    LOCKDOWN_API bool AllActiveSlotsHeld(const FLDProgressionView* Progression);
-    LOCKDOWN_API FString HeldText(const FActiveRow& Row);
-    // Level, XP, unspent points and queued active opportunities; an unprojected view reads as syncing, never as 0.
+    // Level, XP and unspent points; an unprojected view reads as syncing, never as 0.
     LOCKDOWN_API FString StatusLine(const FLDProgressionView* Progression);
     // The stat's name in player terms with its entry unit.
     LOCKDOWN_API FString StatLabel(const LDDevTest::FStatField& Field);
@@ -79,18 +64,10 @@ private:
     // The hit-feel tunables (LDHitFeel::Fields): local client console variables, not DEV test commands.
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> FeelValues;
     void PresentFeel();
-    UPROPERTY() TObjectPtr<UTextBlock> LearnHint;
-    UPROPERTY() TObjectPtr<UVerticalBox> LearnList;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> LearnNames;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> LearnHeld;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> LearnGrant;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> LearnNow;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> LearnReplace;
     UPROPERTY() TObjectPtr<UVerticalBox> PointList;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> PointNames;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> PointHeld;
     UPROPERTY() TObjectPtr<UWidget> HostSection;
-    TArray<LDDevPanel::FActiveRow> ShownActives;
     TArray<FName> ShownStats;
     int64 ShownUnspent=0;
     bool bCatalogBuilt=false;

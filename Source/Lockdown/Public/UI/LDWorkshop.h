@@ -90,7 +90,7 @@ public:
     void InterruptFinalFeedback();
     // Probes and tests: hover a part as if the pointer were over it (Kind INDEX_NONE releases it), select a hand card.
     enum class EHit : uint8 { None, Stat, Host, Gem, Installed, Drop, Hand, Offer, OfferPile, HandPile, Reroll, Skip, Shop, ShopRefresh,
-        Close, Matrix, Respec, Element, ConfirmYes, ConfirmNo, Entry, Reaction, ReactionCell, Sell, Delivery };
+        Close, Matrix, Respec, Element, Entry, Reaction, ReactionCell, Delivery };
     void PinHover(EHit Kind,int32 Host,int32 Index);
     // Probes (WITH_DEV_AUTOMATION_TESTS; nothing otherwise): the click a pointer press on that part makes.
     void ProbeClick(EHit Kind,int32 Host,int32 Index);
@@ -184,11 +184,10 @@ private:
     TArray<FFace> OfferFaces;
     FHit Hovered;
     FHit Pinned;
-    // The selected hand card (its first copy's key), or a blueprint of the blueprint batch.
+    // The selected hand card (its first copy's key).
     FName Selected;
-    int32 SelectedBlueprint=INDEX_NONE;
-    // A left press on a card, a medal or a blueprint offer: a click when released in place, a drag once the pointer moves
-    // DragStartPx; while dragging the held thing is Selected / SelectedBlueprint, so the legal places light up.
+    // A left press on a card, a medal or a build card offer: a click when released in place, a drag once the pointer moves
+    // DragStartPx; while dragging the held thing is Selected (or DraggedOffer), so the legal places light up.
     FHit PressHit;
     FVector2D PressAt=FVector2D::ZeroVector;
     bool bPressing=false;
@@ -285,7 +284,6 @@ private:
     bool LiveOf(const LDBuildRing::FCard& Card,int32& Badge,FString& Line) const;
     mutable FString LiveScratch;
     // The sell target's text: 卖出 and the points a blueprint sells for.
-    FString SellText() const;
     // The build's reaction Index on the element track: its radius and the two socket angles (low, high).
     void ReactionPlace(int32 Index,float& Radius,float& Low,float& High) const;
     // The reaction table's sheet over the 反应表 command and its cells (Row/Column 0 are the element heads).

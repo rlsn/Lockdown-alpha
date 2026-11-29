@@ -223,7 +223,7 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
         bool bFound = false;
         for (const FLDDemoAbilityDefinition& Row : C.Get().Abilities)
         {
-            if (!Row.bCrafted || bFound) { continue; }
+            if (bFound) { continue; }
             const uint8 RowSlot = uint8(LDProgression::CraftedSlot(Row));
             for (const FLDDemoCardDefinition& Card : C.Get().Cards)
             {
@@ -339,7 +339,7 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
         // AdaptiveRatioBp recognition: an AdaptiveRatioBp crafted skill with AP preference pursues Brains keystone.
         const FLDDemoAbilityDefinition* AdaptiveAb = C.Get().Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& A)
         {
-            return A.bCrafted && A.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& E) { return E.AdaptiveRatioBp > 0 && E.APRatioBp == 0; });
+            return A.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& E) { return E.AdaptiveRatioBp > 0 && E.APRatioBp == 0; });
         });
         if (AdaptiveAb)
         {
@@ -1704,8 +1704,8 @@ bool RunRequests(FAutomationTestBase& Test)
     Submit.BuildReceipt.Header.Outcome = ELDReceiptOutcome::Rejected;
     Submit.BuildReceipt.Header.Reason = LDGrowthWire::Raw(ELDGrowthReason::BuildStale);
     bGood &= Test.TestTrue(TEXT("A stale guard is a bounded failure"), LDOpponentRequests::SettleSubmit(Submit) == ESettle::Failed);
-    Submit.BuildReceipt.Header.Reason = LDGrowthWire::Raw(ELDGrowthReason::OfferAlreadyCommitted);
-    bGood &= Test.TestTrue(TEXT("An already consumed offer is re-read, not retried"), LDOpponentRequests::SettleSubmit(Submit) == ESettle::Dropped);
+    Submit.BuildReceipt.Header.Reason = LDGrowthWire::Raw(ELDGrowthReason::NoCardOffer);
+    bGood &= Test.TestTrue(TEXT("An already resolved card offer is re-read, not retried"), LDOpponentRequests::SettleSubmit(Submit) == ESettle::Dropped);
     FLDBuildReceiptQueryResult BuildQuery;
     BuildQuery.Lookup = ELDReceiptLookup::Pending;
     bGood &= Test.TestTrue(TEXT("A pending lookup stays in flight"), LDOpponentRequests::SettleBuildQuery(BuildQuery) == ESettle::InFlight);
@@ -3334,7 +3334,7 @@ const FLDDemoAbilityDefinition* CraftedHost(const FLDDemoContentSnapshot& Catalo
     for (const ELDDemoTargetMode Mode : Modes)
     {
         const FLDDemoAbilityDefinition* Found = Catalog.Get().Abilities.FindByPredicate([Mode, Slot](const FLDDemoAbilityDefinition& Row)
-            { return Row.bCrafted && Row.Target.Mode == Mode && LDProgression::CraftedSlot(Row) == Slot; });
+            { return Row.Target.Mode == Mode && LDProgression::CraftedSlot(Row) == Slot; });
         if (Found) { return Found; }
     }
     return nullptr;
@@ -3395,7 +3395,6 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
     int32 Checked = 0;
     for (const FLDDemoAbilityDefinition& Host : C.Get().Abilities)
     {
-        if (!Host.bCrafted) { continue; }
         const FLDDemoCardDefinition* Card = FittingBuildCard(C, Host, [](const FLDDemoCardDefinition& Row)
             { return HasPayload(Row) && PureBuild(Row) && !Row.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
                 { return Effect.GetOp() == ELDDemoEffectOp::Pull; }); });
@@ -3408,7 +3407,7 @@ bool FLDDemoOpponentCraftedTermsTest::RunTest(const FString& Parameters)
         FString Error;
         if (!TestTrue(Host.Id + TEXT(": the bare blank resolves ") + Error, LDOpponentPolicy::EffectiveActive(Self, Self.Actives[0], C, Bare, Error)))
         { bGood = false; continue; }
-        const FLDDemoAbilityValues* Base = C.FindValues(Host, 1, ELDSkillBranch::None);
+        const FLDDemoAbilityValues* Base = C.FindValues(Host, 1);
         bGood &= TestTrue(Host.Id + TEXT(": a bare crafted slot is its blank"), Bare.bCrafted && Base && Bare.Values.Effects.Num() == Base->Effects.Num()
             && Bare.Values.MomentumCostP2 == Base->MomentumCostP2 && Bare.WindupMs == Host.WindupMs && Bare.Target.Mode == Host.Target.Mode);
         Self.Cards = {InstalledOn(1, Card->Id, Host.Id)};
@@ -3508,7 +3507,7 @@ bool FLDDemoOpponentCraftedCardsTest::RunTest(const FString& Parameters)
 
     // A build card with a momentum cost stops at a full bar.
     const FLDDemoCardDefinition* Costly = FittingBuildCard(C, *Host, [](const FLDDemoCardDefinition& Row) { return LDSkillCraft::MomentumCostP2(Row) > 0; });
-    const FLDDemoAbilityValues* Base = C.FindValues(*Host, 1, ELDSkillBranch::None);
+    const FLDDemoAbilityValues* Base = C.FindValues(*Host, 1);
     const int64 MaxP2 = C.Get().Parameters.Momentum.MaxP2;
     if (Costly && Base && Base->MomentumCostP2 <= MaxP2)
     {

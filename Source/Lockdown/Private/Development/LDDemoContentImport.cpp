@@ -2293,10 +2293,39 @@ bool HitTypeField(FFields& F, ELDDemoHitType& Out, FCheck& Check, const FString&
     return Check.Require(false, Path + TEXT(".hit_type"), TEXT("unknown hit type"));
 }
 
-bool VocabField(FFields& F, uint32& Out, int32 MinKeys, FCheck& Check, const FString& Path);
+// Spec §6.3: distinct vocabulary keys as ELDCardVocab bits (DemoContent.CARD_VOCAB order).
+bool VocabField(FFields& F, uint32& Out, int32 MinKeys, FCheck& Check, const FString& Path)
+{
+    static const TCHAR* const Names[] = {TEXT("basic_hit"), TEXT("combo3"), TEXT("skill_hit"), TEXT("skill_cast"), TEXT("reaction"), TEXT("element"), TEXT("dash"), TEXT("dash_contact"), TEXT("knockback"), TEXT("wall_impact"), TEXT("shield"), TEXT("shield_break"), TEXT("controlled"), TEXT("control"), TEXT("damaged"), TEXT("low_hp"), TEXT("kill"), TEXT("idle"), TEXT("ground"), TEXT("heal"), TEXT("momentum"), TEXT("attack_speed"), TEXT("move_speed"), TEXT("crit"), TEXT("armor"), TEXT("max_hp"), TEXT("area"), TEXT("range")};
+    static_assert(UE_ARRAY_COUNT(Names) == int32(ELDCardVocab::Count));
+    const TArray<FValue>* Rows;
+    if (!Array(F.Take(TEXT("vocab")), Rows, Check, Path + TEXT(".vocab"), MinKeys, 8))
+    {
+        return false;
+    }
+    Out = 0;
+    for (const FValue& Row : *Rows)
+    {
+        FString Name;
+        if (!String(Row, Name, Check, Path + TEXT(".vocab"), 1, 63))
+        {
+            return false;
+        }
+        int32 Found = INDEX_NONE;
+        for (int32 I = 0; I < UE_ARRAY_COUNT(Names); ++I)
+        {
+            if (Name.Equals(Names[I], ESearchCase::CaseSensitive)) { Found = I; }
+        }
+        if (!Check.Require(Found != INDEX_NONE && (Out & (1u << Found)) == 0, Path + TEXT(".vocab"), TEXT("unknown or repeated vocabulary key")))
+        {
+            return false;
+        }
+        Out |= 1u << Found;
+    }
+    return true;
+}
 
-// The six resolved branch variants of an active in path order A, B, A1, A2, B1, B2 (issue #287 spec §5.2). The content
-// compiler applied the registered patches and checked each variant's target form; the operations are any active form.
+// One crafted delivery row: its target form, windup, element, hit type, vocabulary and value set.
 bool Ability(const FValue& Value, FLDDemoAbilityDefinition& Out, FCheck& Check, const FString& Path)
 {
     FFields F(Check, Value, Path);

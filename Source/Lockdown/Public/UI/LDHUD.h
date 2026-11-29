@@ -599,7 +599,6 @@ private:
     UPROPERTY() TArray<TObjectPtr<UBorder>> LootQueueDots;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> LootQueueTexts;
     uint32 LootSeenMatch=0;
-    TSet<FName> LootKnownBlueprints;
     TSet<uint16> LootKnownCardSerials;
     void PushSlotRejectTip(const FString& Text,int32 ActionSlotIndex=INDEX_NONE);
     void PushLootNotice(const FString& Text,uint8 Kind);

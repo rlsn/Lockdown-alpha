@@ -8,8 +8,8 @@
 struct FLDDemoContentDefinitions;
 
 // The 构筑 command layer behind the build ring (ULDWorkshop draws every decision): the main panel the 构筑 key and the ring
-// open and close (ULDUIRoot's Choices panel), and the owner of the offer, card offer, final mod, blueprint, rest service and
-// rest shop commands. Every command carries the guards of the latest own view (offer ids and revisions, the build stage and
+// open and close (ULDUIRoot's Choices panel), and the owner of the card offer, delivery, final mod, respec and rest shop
+// commands. Every command carries the guards of the latest own view (offer ids and revisions, the build stage and
 // life phase), one request is in flight at a time, and every result and refusal reaches the HUD's toast (Notify). It draws
 // nothing and is never added to a canvas.
 UCLASS()
@@ -31,33 +31,13 @@ public:
         const FLDDemoContentDefinitions* Content,const LDHUD::FSlotKeys& Keys);
     void HandleSubmit(const FLDSubmitResult& Result);
     void HandleReceipt(const FLDBuildReceiptQueryResult& Result);
-    // In a rest's build window the open ring offers the rest rebuilds (respec, replace, forget); the owning authority still
-    // admits every command.
+    // In a rest's build window the open ring offers the rest services (respec, shop); the owning authority still admits
+    // every command.
     bool IsServiceShown() const;
-    // An offer option: chooses that active with bLearnIfPossible.
-    bool ChooseOffer(int32 Index);
-    bool SkipOffer();
     // A universal final option: commits at once.
     bool ChooseFinalMod(int32 Index);
-    // Learns the pending blueprint at Index into the lowest empty Q/W/E slot.
-    bool LearnBlueprintCard(int32 Index);
-    // Learns the pending blueprint at Index into the empty slot Key (0 = Q).
-    bool LearnBlueprint(int32 Index,uint8 Key);
-    // #198 rest services. Respec sends at once; AskReplace (the blueprint at Index into the occupied slot Key) and AskForget
-    // (the active in slot Key) open the confirm line, which ConfirmRestAction sends and CancelRestAction (or Back, or closing
-    // the panel) withdraws. Each refuses locally with the reason it toasts.
+    // #198 rest services: respec sends at once and refuses locally with the reason it toasts.
     bool Respec();
-    bool AskReplace(int32 Index,uint8 Key);
-    // The blueprint at Index replaces the skill in the occupied slot Key at once (the build ring's drag), with the same
-    // checks as AskReplace and its confirmation.
-    bool ReplaceBlueprint(int32 Index,uint8 Key);
-    // Sells the pending blueprint at Index for GROWTH.BlueprintSellPoints stat points (the build ring's sell target); the
-    // same gate as learning.
-    bool SellBlueprint(int32 Index);
-    bool AskForget(uint8 Key);
-    // The trainer's right click on the skill host in Column (LDHUD::SlotColumn): asks to forget that slot's active. False (the
-    // click is not taken) outside the rest services or on the body and dash columns.
-    bool ForgetAtColumn(int32 Column);
     // The card offer (spec §6.4): a pick takes the card (installed on its form's place in the same commit when one is free,
     // LDProgression::DefaultCardTarget), reroll redraws the offer, skip lets it go.
     bool PickCardOffer(int32 Index);
@@ -68,45 +48,23 @@ public:
     bool SetDelivery(uint8 Slot,FName Row);
     bool RerollCardOffer();
     bool SkipCardOffer();
-    bool ConfirmRestAction();
-    void CancelRestAction();
     // Spec §3.13 rest shop (a stocked shop in a rest while the ring is open): buying a slot, the skill point and a refresh send
     // at once, paid in unspent stat points. Each refuses locally with the reason it toasts.
     bool BuyShopSlot(int32 Index);
     bool BuyShopSkillPoint();
     bool RefreshShopShelf();
-    // The confirm line is a child confirmation for Back routing; it captures no input, so play goes on meanwhile.
-    virtual bool HasChildConfirmation() const override {return RestConfirm.Kind!=ELDBuildCommandKind::None;}
-    virtual bool CloseChildConfirmation() override;
-    virtual bool ChildConfirmationYields() const override {return true;}
     virtual bool IsPanelOpen() const override {return bOpen;}
     // The 构筑 panel (the open build ring) is open.
     bool IsTrayOpen() const {return bOpen;}
     virtual void OpenPanel() override;
     virtual bool ClosePanel() override;
     bool HasPendingRequest() const {return PendingRequest!=0;}
-    // The open rest confirm line (替换 / 遗忘), with the reason it would be refused now; empty without one.
-    FString ConfirmLine() const;
-    // The HUD opened the ring for the opening offer (D10): it folds after a few seconds unless the player engages with it
+    // The HUD opened the ring for the opening card offer (D10): it folds after a few seconds unless the player engages with it
     // (LDHUD::FChoicesFold).
     void MarkOpenedAutomatically();
     // Called on every HUD refresh with whether the own body was hit since the last one; folds an automatic opening when due.
     void UpdateFold(bool bOwnHit);
 private:
-    // A replace or forget waiting on the confirm line, with the terms it was asked under.
-    struct FRestConfirm
-    {
-        ELDBuildCommandKind Kind=ELDBuildCommandKind::None;
-        FName Blueprint;
-        uint8 Slot=0;
-        // The active the slot held when asked; another one there by confirm time withdraws the line instead.
-        FName Active;
-    };
-    FRestConfirm RestConfirm;
-    // The offer choice in flight, so its receipt can confirm the offer before the own view catches up.
-    LDHUD::FOfferMotionTicket OfferTicket;
-    FGuid ConfirmedOffer;
-    uint32 ConfirmedMatch=0,ConfirmedLife=0;
     FLDProgressionView Latest;
     uint32 LatestMatch=0,LatestLife=0;
     LDProgression::EMatchStage LatestStage=LDProgression::EMatchStage::Closed;
@@ -114,11 +72,9 @@ private:
     LDHUD::FSlotKeys SlotKeys;
     LDHUD::FBuildGateView Gate;
     // The decisions the commands act on, taken from the latest view.
-    FGuid ShownOffer;
     FGuid ShownFinalMod;
     FLDFinalModSelection SubmittedFinal;
     bool bFinalFeedbackAllowed=false;
-    TArray<FName> ShownBlueprints;
     FGuid ShownCardOffer;
     uint64 ShownCardRevision=0;
     TArray<FName> ShownCardOptions;
@@ -128,14 +84,9 @@ private:
     LDHUD::FChoicesFold Fold;
     double UiNow() const;
     bool Usable() const;
-    // A request in flight or a rest confirm line.
+    // A request in flight.
     bool IsEngaged() const;
-    // The lowest empty Q/W/E slot of the latest view, or 3 when all are full.
-    uint8 FirstEmptySlot() const;
-    bool ConfirmedOfferStillShown() const;
-    bool HasAvailableOffer() const;
     bool HasAvailableFinal() const;
-    void TrackOffer(int32 Index);
     // The guards every card offer command carries (the shown offer's id and revision), or false with the toast.
     bool CardOfferCommand(ELDBuildCommandKind Kind,FLDBuildCommand& Out);
     bool IsShopOffered() const;
@@ -143,13 +94,7 @@ private:
     // Why a rest service is refused now: the gate's reason, then the local checks (unspent points, an outstanding offer,
     // nothing allocated); empty when it may be sent.
     FString RespecRefusal() const;
-    FString ReplaceRefusal() const;
-    FString ForgetRefusal() const;
-    // The confirm line's terms still hold in the latest view (the blueprint is pending, the slot holds the same active).
-    bool RestConfirmHolds() const;
-    // Why the confirm line's command would be refused now (the service's own refusal); empty when it may be sent.
-    FString RestConfirmRefusal() const;
-    // Takes the decisions from the latest view and withdraws a confirm line whose terms changed.
+    // Takes the decisions from the latest view.
     void Refresh();
     bool Send(FLDBuildCommand Command);
     void ShowFinal(const FLDBuildReceipt& Receipt);

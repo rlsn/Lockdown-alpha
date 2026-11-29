@@ -396,12 +396,10 @@ ELDOpponentSettle SettleGrowthRejection(ELDGrowthReason Reason)
     case ELDGrowthReason::MatchClosed:
     case ELDGrowthReason::Dead:
     case ELDGrowthReason::StaleContext:
-    case ELDGrowthReason::OfferAlreadyCommitted:
     // #198: the phase or the offer moved on between the read and the commit; the next decision rereads them.
     case ELDGrowthReason::PhaseClosed:
     // The card offer was resolved or rerolled meanwhile.
-    case ELDGrowthReason::NoCardOffer:
-    case ELDGrowthReason::NoActiveOffer: return ELDOpponentSettle::Dropped;
+    case ELDGrowthReason::NoCardOffer: return ELDOpponentSettle::Dropped;
     // Stale guards, offers, slots, points and authority faults never loop unbounded.
     default: return ELDOpponentSettle::Failed;
     }

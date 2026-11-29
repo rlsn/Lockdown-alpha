@@ -124,7 +124,7 @@ namespace LDCombatSourceRules
 
     // Skill charges: a skill that keeps N live placed objects of its own (N4 bags: the bag count; N2 fans: one) holds N
     // charges, so it can place them back to back; Y12 adds one per copy to both. Every other skill holds one.
-    // A crafted skill (bCrafted) always holds one charge, whatever its build cards or passives say.
+    // A crafted skill (bCrafted: every learned Q/W/E skill) always holds one charge, whatever its build cards or passives say.
     LOCKDOWN_API int32 SkillCharges(const FLDDemoAbilityValues& Values, int32 DoubleStallCopies, bool bCrafted=false);
     // The charges ready now on a track full at ReadyAtMs whose charges recover over ChargeMs each (0..Charges).
     LOCKDOWN_API int32 ChargesReady(int64 ReadyAtMs, int64 NowMs, int32 Charges, int64 ChargeMs);

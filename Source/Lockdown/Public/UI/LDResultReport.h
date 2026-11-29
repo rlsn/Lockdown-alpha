@@ -41,7 +41,7 @@ protected:
 private:
     // A skill, card or final mod drawn as a tile: its icon and what the hover card reads it from.
     enum class EItem : uint8 { None, Card, Active, FinalMod };
-    struct FItem{FString IconId;FName Id;EItem Kind=EItem::None;ELDSkillBranch Branch=ELDSkillBranch::None;uint8 Level=1;int32 Seat=INDEX_NONE;};
+    struct FItem{FString IconId;FName Id;EItem Kind=EItem::None;uint8 Level=1;int32 Seat=INDEX_NONE;};
     struct FSeat
     {
         FGuid Id;

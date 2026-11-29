@@ -848,11 +848,6 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 const bool bStops = Prop->StopsShots();
                 if (LDPropHits::CanDamage(Projectile.Payload)) { Prop->AcceptDamage(Projectile.FlightId); }
                 if (!bStops) { continue; }
-                const FVector Impact = FMath::Lerp(SegmentFrom, Stop, PropAt);
-                const FLDCombatProjectile FinishedCopy=Projectile;
-                if (FinishedCopy.ReturnScaleBp>0 && !FinishedCopy.bReturn
-                    && !LaunchReturn(FinishedCopy,Impact,FGuid(),Error)) { return false; }
-                if (!EndBranchProjectile(FinishedCopy,Impact,false,Error)) { return false; }
                 bEnded=true;
                 break;
             }

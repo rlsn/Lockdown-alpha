@@ -640,10 +640,8 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
 bool ALDCombatDirector::SkillChargesOf(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoAbilityValues& Values,
     int32& Out, FString& Error) const
 {
-    const FLDDemoAbilityDefinition* Ability=nullptr;
-    FString LookupError;
-    const bool bCrafted=Source.Kind==ELDCombatSourceKind::Learned && Catalog()
-        && Catalog()->FindAbilityByName(Source.DefinitionId,Ability,LookupError) && Ability && Ability->bCrafted;
+    // Every learned Q/W/E skill is a crafted delivery.
+    const bool bCrafted=Source.Kind==ELDCombatSourceKind::Learned;
     TArray<FLDPassiveEffectRef> Stalls;
     if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Stalls, Error)) { return false; }
     Out=LDCombatSourceRules::SkillCharges(Values, Stalls.Num(), bCrafted);

@@ -190,7 +190,7 @@ Ready比较用原始时间或安全的floor当前毫秒，不能用ceil当前桶
 | `PK.RewardMultiplier`；`PK.ParticipationPoints` / `PK.WinnerPointsMax` / `PK.BettingPoolMaxPoints` | 比例；点 | 1.5；1 / 3 / 2 | PK 三个属性点奖池的基数与倍率 |
 | `THROW.CooldownSec` / `THROW.TelegraphSec` / `THROW.RadiusCm` / `THROW.RangeCm` | s；cm | 10 / 0.8 / 120 / 4000 | 观众投掷：冷却、落点预警、命中半径、射程 |
 | `THROW.SlowRatio` / `THROW.SlowSec` / `THROW.ExposeSec` | 比例；s | 0.2 / 1 / 2 | 投掷命中：减速与暴露位置 |
-| `REST.ReturnSec` | s/Sec | 3 | 返野外倒计时，锁移动、攻击、施法与冲刺输入（自己的构筑不锁；洗点、遗忘、替换与商店关闭） |
+| `REST.ReturnSec` | s/Sec | 3 | 返野外倒计时，锁移动、攻击、施法与冲刺输入（自己的构筑不锁；洗点与商店关闭） |
 | `REST.EntryReadyTimeoutSec` | s/Sec | 30 | 返回野外是全员一次性共同提交：有人放不下时入场冻结、时间线停在边界并每拍重试；超时为明确的权威故障 `LD_REST_RETURN_UNREADY` |
 | `LIFE.RespawnBaseSec` / `RespawnPerLevelSec` | s/Sec | 6 / 0.5 | 野外复活等待 = 6 + 0.5 × 死亡时等级（秒）；考试周另加 `DAILY.ExamRespawnBonusSec` |
 | `LIFE.SpawnChoiceCount` | Count | 3 | 死亡时从全部野外出生点不放回抽这么多个候选；不超过 4，也不超过出生点数 |

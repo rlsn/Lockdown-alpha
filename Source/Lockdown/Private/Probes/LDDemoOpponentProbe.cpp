@@ -153,9 +153,6 @@ struct FLDOpponentProbeTrack
     bool bHasFeet = false;
     int64 MaxLevel = 0;
     int64 MaxXP = 0;
-    int64 MaxConsumed = 0;
-    // Ms since the match start (R0) at the first sample that saw a consumed choice; the D10 opening pick resolves in R0.
-    int64 OpeningPickMs = -1;
     // #198: the field respawn wait fixed by the field progress T of the death being tracked (8/10/12/15 s by segment).
     int64 RespawnWaitMs = 0;
     // Development only: XP at the last sample before the circle opened, and sampled time spent dead or recovering
@@ -190,7 +187,6 @@ public:
     };
     TMap<FGuid, FRest0Foot> Rest0AIFeet;
     TSet<FGuid> Rest0Trainers;
-    TMap<FGuid, int64> Rest0Picks;
     double MaxRest0AIDriftCm = 0;
     int32 Rest0Samples = 0;
     uint32 FirstGeneration = 0;
@@ -404,7 +400,6 @@ void FLDDemoOpponentProbe::ReadGrowth(ALDGameMode& Mode, FLDOpponentProbeTrack& 
         {
             Track.MaxLevel = FMath::Max<int64>(Track.MaxLevel, Progression.Level);
             Track.MaxXP = FMath::Max<int64>(Track.MaxXP, Progression.CumulativeXP);
-            Track.MaxConsumed = FMath::Max<int64>(Track.MaxConsumed, Progression.ActiveOpportunitiesConsumed);
         }
     }
 }
@@ -682,7 +677,6 @@ void FLDDemoOpponentProbe::Sample(UWorld& World, ALDGameMode& Mode)
         }
         else { Track.bHasFeet = false; }
         ReadGrowth(Mode, Track);
-        if (Track.OpeningPickMs < 0 && Track.MaxConsumed >= 1) { Track.OpeningPickMs = Now - StartedAtMs; }
         if (bDevelopment)
         {
             Track.DevXP = Track.MaxXP;
@@ -1005,7 +999,7 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
     using namespace LDDemoOpponentProbeDetail;
     Check(RosterKept && ReadsKept && Tracks.Num() == OpponentCount, TEXT("No AI is added, replaced or lost during the match"));
     bool Moved = true, WinnerGrew = false, RespawnsOnTime = true, Acted = true, Bounded = true, QuietWhileDead = true;
-    bool OpeningPicks = true, DevGrowth = true;
+    bool DevGrowth = true;
     uint32 Respawns = 0, RespawnsChecked = 0, DeathsSeen = 0, DashesLanded = 0, AirdropClaims = 0, LeaderHunts = 0, BossAvoids = 0;
     uint32 PausedHolds = 0, PausedHoldsKept = 0, PausedHoldsBroken = 0, Challenges = 0, ChallengesKept = 0, ChallengesBroken = 0;
     TArray<TSharedPtr<FJsonValue>> Rows;
@@ -1030,7 +1024,7 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
         const FLDOpponentRequestTally& T = Track.Tally;
         Moved &= Track.TravelCm >= MinTravelCm;
         // An AI that loses an even opening fight may spend the match recovering; the winner shows the full growth loop.
-        if (Track.Contender == Result.Winner) { WinnerGrew = Track.MaxLevel >= 2 && Track.MaxConsumed >= 1; }
+        if (Track.Contender == Result.Winner) { WinnerGrew = Track.MaxLevel >= 2; }
         DashesLanded += T.DashesLanded;
         AirdropClaims += T.AirdropClaims;
         LeaderHunts += T.LeaderHunts;
@@ -1044,9 +1038,6 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
         // Refusals on receipt. Admission refusals are reported (orders_rejected), not bounded here: a body that navigation
         // finds standing on no registered support has every walk refused, a world fault the AI cannot loop on (#160, #163).
         Bounded &= Track.MaxWindowRequests <= MaxBodyRequestsPerWindow && T.OrdersRefused <= T.Orders / 10 + 3;
-        const int64* OpeningAt = Rest0Picks.Find(Track.Contender);
-        // The AI picks after its drawn delay into the R0 build step, never after the build step ends.
-        OpeningPicks &= OpeningAt && *OpeningAt >= 1000 && *OpeningAt < Content->Get().Parameters.RestOpeningBuildMs;
         // An early rival fight at level one can leave a body waiting on regeneration for most of development; that is
         // the approved pacing, not a stall. Without XP, at least half of development must have been dead or recovering.
         DevGrowth &= Track.DevXP > 0 || 2 * Track.DevRecoverOrDeadMs >= DevelopmentMs;
@@ -1063,8 +1054,6 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
         Value->SetBoolField(TEXT("winner"), Track.Contender == Result.Winner);
         Value->SetNumberField(TEXT("level"), double(Track.MaxLevel));
         Value->SetNumberField(TEXT("xp"), double(Track.MaxXP));
-        Value->SetNumberField(TEXT("choices"), double(Track.MaxConsumed));
-        Value->SetNumberField(TEXT("opening_pick_ms"), double(OpeningAt ? *OpeningAt : Track.OpeningPickMs));
         Value->SetNumberField(TEXT("dev_xp"), double(Track.DevXP));
         Value->SetNumberField(TEXT("dev_recover_or_dead_ms"), double(Track.DevRecoverOrDeadMs));
         Value->SetNumberField(TEXT("kills"), Row ? double(Row->Kills) : -1.);
@@ -1099,7 +1088,7 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
     }
     Summary->SetArrayField(TEXT("opponents"), Rows);
     Check(Moved, TEXT("Every AI moved through the map on its own orders"));
-    Check(WinnerGrew, TEXT("The winning AI levelled up and confirmed its active choices"));
+    Check(WinnerGrew, TEXT("The winning AI levelled up"));
     // Reported until multi-match runs show it holds (#117): a landed D19 dash.
     Record(DashesLanded > 0 ? ELDOpponentProbeCheck::Passed : ELDOpponentProbeCheck::NotExercised,
         TEXT("D19: at least one AI landed an innate dash"));
@@ -1124,7 +1113,6 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
         : Acted ? ELDOpponentProbeCheck::Passed : ELDOpponentProbeCheck::Failed,
         TEXT("Every respawned AI sent a new body request within ten seconds"));
     Check(Bounded, TEXT("AI requests stay bounded: no request loop and few refusals"));
-    Check(OpeningPicks, TEXT("Every AI chose its opening active in the opening rest R0's build step"));
     Check(DevGrowth, TEXT("Every AI gained experience before the circle opened, unless it spent at least half of development dead or recovering"));
     // D12: decisions are counted from each adapter's own frames; a released decision is a stop-loss exit.
     Record(!PausedHolds ? ELDOpponentProbeCheck::NotExercised
@@ -1288,11 +1276,6 @@ bool FLDDemoOpponentProbe::Tick()
                         }
                         else if (!Seen.bTrained) { MaxRest0AIDriftCm = FMath::Max(MaxRest0AIDriftCm, FVector::Dist2D(Seen.Foot, Foot)); }
                     }
-                }
-                const FLDProgressionView Growth = Mode->Development->ReadProgression(Id);
-                if (Growth.ActiveOpportunitiesConsumed == 1 && !Rest0Picks.Contains(Id))
-                {
-                    Rest0Picks.Add(Id, Mode->GetAuthorityNowMs() - Mode->ReadPublicMatch().StartedAtMs);
                 }
             }
             ++Rest0Samples;

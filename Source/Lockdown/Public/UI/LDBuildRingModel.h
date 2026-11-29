@@ -92,7 +92,6 @@ namespace LDBuildRing
     {
         LDHUD::EStorageColumn Column=LDHUD::EStorageColumn::Body;
         FName Active;
-        ELDSkillBranch Branch=ELDSkillBranch::None;
         FString Name;
         FString IconId;
         // The key the player presses (the body has none).
@@ -124,7 +123,7 @@ namespace LDBuildRing
         FString Value;
         int32 Source=INDEX_NONE;
     };
-    enum class EBatch : uint8 { None, Final, Active, Card, Blueprint };
+    enum class EBatch : uint8 { None, Final, Card };
     struct FOption
     {
         FName Id;

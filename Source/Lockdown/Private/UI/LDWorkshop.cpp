@@ -239,7 +239,7 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     if(Previous!=EMode::Open&&Mode==EMode::Open){OpenedAt=UiNow();ClosedAt=-1.;LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopOpen);}
     if(Previous==EMode::Open&&Mode!=EMode::Open)
     {
-        ClosedAt=UiNow();Selected=NAME_None;SelectedBlueprint=INDEX_NONE;bShowHand=false;bMatrix=false;
+        ClosedAt=UiNow();Selected=NAME_None;bShowHand=false;bMatrix=false;
         LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopClose);
     }
     Latest=Input;
@@ -296,10 +296,8 @@ void ULDWorkshop::Rebuild()
         ModelKey.StoredCards.Reset();ModelKey.StoredFresh.Reset();
         if(Library){for(const LDHUD::FStoredView& Each:Library->Stored){ModelKey.StoredCards.Add(Each.Card);ModelKey.StoredFresh.Add(Each.bFresh);}}
     }
-    // A selection the view no longer holds is dropped (taken, sold or consumed elsewhere).
+    // A selection the view no longer holds is dropped (taken or consumed elsewhere).
     if(!Selected.IsNone()&&!Ring.Hand.ContainsByPredicate([this](const FCard& Card){return Card.Key==Selected;})){Selected=NAME_None;}
-    if(Ring.Batch.Kind!=EBatch::Blueprint){SelectedBlueprint=INDEX_NONE;}
-    if(!Ring.Batch.Options.IsValidIndex(SelectedBlueprint)){SelectedBlueprint=INDEX_NONE;}
     // The reveal plays whenever another batch comes on top.
     uint32 Key=uint32(Ring.Batch.Kind);
     for(const FOption& Option:Ring.Batch.Options){Key=HashCombine(Key,GetTypeHash(Option.Id));}
@@ -506,12 +504,6 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             Add(EHit::Element,INDEX_NONE,Index,RectOf(FBox2D(At,At+FVector2D(W,32.f*F))));
         }
     }
-    if(Choices.IsValid()&&Choices->HasChildConfirmation())
-    {
-        const FVector2D At(float(C.X)+5.f*F,16.f*U+40.f*F);
-        Add(EHit::ConfirmYes,INDEX_NONE,INDEX_NONE,RectOf(FBox2D(At-FVector2D(96.f*F,0.f),At+FVector2D(-5.f*F,32.f*F))));
-        Add(EHit::ConfirmNo,INDEX_NONE,INDEX_NONE,RectOf(FBox2D(At+FVector2D(5.f*F,0.f),At+FVector2D(96.f*F,32.f*F))));
-    }
     // The reactions: the chips on the element track and, while the table is up, its cells (hover: what it does).
     {
         const FSlateFontInfo Font=Face(EFace::Bold,18.f,F);
@@ -688,11 +680,6 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
     else{return false;}
     return true;
 }
-FString ULDWorkshop::SellText() const
-{
-    const int64 Points=Latest.Content?Latest.Content->Parameters.BlueprintSellPoints:0;
-    return FString::Printf(TEXT("卖出 ◆%lld"),Points);
-}
 float ULDWorkshop::AngleOf(int32 Host) const
 {
     const int32 Visual=Ring.Hosts.IsValidIndex(Host)?Ring.Hosts[Host].Visual:INDEX_NONE;
@@ -811,9 +798,6 @@ void ULDWorkshop::LayoutRow()
             Right=RightChip(EHit::Skip,TEXT("跳过"),Right,HeadTop);
             RightChip(EHit::Reroll,FString::Printf(TEXT("重抽 ×%d"),Ring.Batch.Rerolls),Right,HeadTop);
         }
-        else if(Ring.Batch.Kind==EBatch::Active&&Ring.Batch.SkipPoints>0){RightChip(EHit::Skip,FString::Printf(TEXT("跳过 +%lld"),Ring.Batch.SkipPoints),Right,HeadTop);}
-        // A blueprint dragged here is sold for stat points.
-        else if(Ring.Batch.Kind==EBatch::Blueprint){RightChip(EHit::Sell,SellText(),Right,HeadTop);}
         return;
     }
     if(Ring.Hand.IsEmpty()&&!bShowHand){L.RowTop=Bottom;return;}
@@ -1048,7 +1032,7 @@ void ULDWorkshop::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
         if(Pointer.X>=0.&&Pointer.Y>=0.&&Pointer.X<=Layout.Size.X&&Pointer.Y<=Layout.Size.Y){Next=HitAt(Pointer);}
     }
     if(!(Next==Hovered)){Hovered=Next;LayoutCard();}
-    bTakesPointer=!Next.IsNone()||!Selected.IsNone()||SelectedBlueprint!=INDEX_NONE;
+    bTakesPointer=!Next.IsNone()||!Selected.IsNone();
     ApplyVisibility();
     // A hand card looked at loses its 新 mark.
     const FHit Shown=Focus();
@@ -1131,14 +1115,13 @@ FReply ULDWorkshop::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPoi
     if(Hit.IsNone())
     {
         // A click on the world puts a selected card back; the click itself still reaches the world.
-        if(!Selected.IsNone()||SelectedBlueprint!=INDEX_NONE){Selected=NAME_None;SelectedBlueprint=INDEX_NONE;}
+        if(!Selected.IsNone()){Selected=NAME_None;}
         return FReply::Unhandled();
     }
     if(Event.GetEffectingButton()!=EKeys::LeftMouseButton&&!bRight){return FReply::Unhandled();}
-    // A card, a medal or a blueprint offer may be dragged: the press waits for a move or a release.
+    // A card, a medal or a build card offer may be dragged: the press waits for a move or a release.
     const bool bDraggable=!bRight&&(Hit.Kind==EHit::Hand||Hit.Kind==EHit::Installed
         ||(Hit.Kind==EHit::Gem&&Ring.Hosts.IsValidIndex(Hit.Host)&&Ring.Hosts[Hit.Host].bHasMedal)
-        ||(Hit.Kind==EHit::Offer&&Ring.Batch.Kind==EBatch::Blueprint)
         ||(Hit.Kind==EHit::Offer&&Ring.Batch.Kind==EBatch::Card&&Ring.Batch.Options.IsValidIndex(Hit.Index)
             &&HostFormOf(Ring.Batch.Options[Hit.Index].Form)==ELDCardForm::Skill));
     if(bDraggable&&GetCachedWidget().IsValid())
@@ -1166,7 +1149,7 @@ FReply ULDWorkshop::NativeOnMouseButtonUp(const FGeometry& Geometry,const FPoint
 void ULDWorkshop::BeginDrag()
 {
     bDragging=true;bDragFromRing=false;
-    Selected=NAME_None;SelectedBlueprint=INDEX_NONE;DraggedOffer=INDEX_NONE;
+    Selected=NAME_None;DraggedOffer=INDEX_NONE;
     switch(PressHit.Kind)
     {
     case EHit::Hand: if(Ring.Hand.IsValidIndex(PressHit.Index)){Selected=Ring.Hand[PressHit.Index].Key;}break;
@@ -1177,10 +1160,10 @@ void ULDWorkshop::BeginDrag()
     case EHit::Gem:
         if(Ring.Hosts.IsValidIndex(PressHit.Host)&&Ring.Hosts[PressHit.Host].bHasMedal){Selected=Ring.Hosts[PressHit.Host].Medal.Keys.Last();bDragFromRing=true;}
         break;
-    case EHit::Offer: if(Ring.Batch.Kind==EBatch::Card){DraggedOffer=PressHit.Index;}else{SelectedBlueprint=PressHit.Index;}break;
+    case EHit::Offer: if(Ring.Batch.Kind==EBatch::Card){DraggedOffer=PressHit.Index;}break;
     default: break;
     }
-    if(Selected.IsNone()&&SelectedBlueprint==INDEX_NONE&&DraggedOffer==INDEX_NONE){bDragging=false;bPressing=false;return;}
+    if(Selected.IsNone()&&DraggedOffer==INDEX_NONE){bDragging=false;bPressing=false;return;}
     LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
 }
 void ULDWorkshop::DropAt(const FHit& Target)
@@ -1193,15 +1176,15 @@ void ULDWorkshop::DropAt(const FHit& Target)
         if(bSkillHost&&Choices.IsValid()){Choices->PickCardOfferOn(Offer,uint8(Target.Host-1));}
         return;
     }
-    const bool bOnRing=Target.Kind==EHit::Host||Target.Kind==EHit::Drop||Target.Kind==EHit::Installed||Target.Kind==EHit::Gem||Target.Kind==EHit::Sell;
+    const bool bOnRing=Target.Kind==EHit::Host||Target.Kind==EHit::Drop||Target.Kind==EHit::Installed||Target.Kind==EHit::Gem;
     if(bOnRing&&!(Target.Kind==EHit::Installed&&Selected!=NAME_None&&Ring.Hosts.IsValidIndex(Target.Host)
         &&Ring.Hosts[Target.Host].Cards.IsValidIndex(Target.Index)&&Ring.Hosts[Target.Host].Cards[Target.Index].Keys.Contains(Selected)))
     {
-        // On a skill's place a blueprint learns or replaces at once; a card or medal goes through the ring's own click path.
+        // A card or medal goes through the ring's own click path.
         Click(Target.Kind==EHit::Drop||Target.Kind==EHit::Installed?FHit{Target.Kind,Target.Host,Target.Index}:Target,false);
     }
     else if(!bOnRing&&bDragFromRing&&Storage.IsValid()){Storage->DropInStorage(Selected);}
-    Selected=NAME_None;SelectedBlueprint=INDEX_NONE;bDragFromRing=false;
+    Selected=NAME_None;bDragFromRing=false;
 }
 FReply ULDWorkshop::NativeOnMouseWheel(const FGeometry& Geometry,const FPointerEvent& Event)
 {
@@ -1255,28 +1238,16 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         if(bRight){StatBar->Refund(Hit.Index);}else{StatBar->Allocate(Hit.Index);}
         return;
     case EHit::Host:
-        if(bRight)
-        {
-            if(Tray&&Hit.Host>=1&&Hit.Host<=3&&!Tray->ForgetAtColumn(Hit.Host)){Tell(TEXT("休息时才能遗忘技能"));}
-            return;
-        }
-        if(SelectedBlueprint!=INDEX_NONE&&Tray&&Hit.Host>=1&&Hit.Host<=3)
-        {
-            const uint8 Key=uint8(Hit.Host-1);
-            // Dropping a blueprint on a learned skill replaces it at once; the drag itself is the decision.
-            if(Ring.Hosts[Hit.Host].bEmpty){Tray->LearnBlueprint(SelectedBlueprint,Key);}else{Tray->ReplaceBlueprint(SelectedBlueprint,Key);}
-            SelectedBlueprint=INDEX_NONE;
-            return;
-        }
+        if(bRight){return;}
         // Auto-empower: an empty-handed click chooses the host the empowered action takes.
-        if(!Held&&SelectedBlueprint==INDEX_NONE&&RequestEmpowerHost&&Latest.Combat&&Latest.Combat->bEmpowerEnabled&&Ring.Hosts.IsValidIndex(Hit.Host))
+        if(!Held&&RequestEmpowerHost&&Latest.Combat&&Latest.Combat->bEmpowerEnabled&&Ring.Hosts.IsValidIndex(Hit.Host))
         {
             const ELDCombatEntry Entry=EmpowerEntryOf(Ring.Hosts[Hit.Host].Column);
             if(Entry!=Latest.Combat->EmpowerHost){RequestEmpowerHost(Entry);LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);}
             return;
         }
         // An empty-handed click on a crafted or empty unlocked Q/W/E host opens (or closes) its delivery picker.
-        if(!Held&&SelectedBlueprint==INDEX_NONE&&!bRight)
+        if(!Held)
         {
             if(const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);Picker&&Picker->bShown)
             {
@@ -1299,14 +1270,12 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         return;
     }
     case EHit::Drop:
-        if(SelectedBlueprint!=INDEX_NONE){Click(FHit{EHit::Host,Hit.Host,INDEX_NONE},false);return;}
         if(Held){Install(Hit.Host,NAME_None);}
         return;
     case EHit::Installed:
     {
         if(!Ring.Hosts.IsValidIndex(Hit.Host)||!Ring.Hosts[Hit.Host].Cards.IsValidIndex(Hit.Index)||!Cards){return;}
         const FCard& Card=Ring.Hosts[Hit.Host].Cards[Hit.Index];
-        if(SelectedBlueprint!=INDEX_NONE){Click(FHit{EHit::Host,Hit.Host,INDEX_NONE},false);return;}
         if(Held&&!bRight){Install(Hit.Host,Card.Key);return;}
         // Without a card in hand a click takes one copy back to the library.
         Cards->DropInStorage(Card.Keys.Last());
@@ -1333,25 +1302,12 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         switch(Ring.Batch.Kind)
         {
         case EBatch::Final: Tray->ChooseFinalMod(Hit.Index);return;
-        case EBatch::Active: Tray->ChooseOffer(Hit.Index);return;
         case EBatch::Card: Tray->PickCardOffer(Hit.Index);return;
-        case EBatch::Blueprint:
-        {
-            bool bEmpty=false;
-            for(int32 Host=1;Host<=3;++Host){bEmpty|=Ring.Hosts.IsValidIndex(Host)&&Ring.Hosts[Host].bEmpty;}
-            if(bEmpty){Tray->LearnBlueprintCard(Hit.Index);return;}
-            // Every slot holds a skill: a blueprint replaces one only by being dragged onto it.
-            return;
-        }
         default: return;
         }
     case EHit::OfferPile: case EHit::HandPile: bShowHand=!bShowHand;PageAt=UiNow();return;
     case EHit::Reroll: if(Tray){Tray->RerollCardOffer();}return;
-    case EHit::Sell: if(Tray&&SelectedBlueprint!=INDEX_NONE){Tray->SellBlueprint(SelectedBlueprint);}return;
-    case EHit::Skip:
-        if(!Tray){return;}
-        if(Ring.Batch.Kind==EBatch::Card){Tray->SkipCardOffer();}else{Tray->SkipOffer();}
-        return;
+    case EHit::Skip: if(Tray&&Ring.Batch.Kind==EBatch::Card){Tray->SkipCardOffer();}return;
     case EHit::Shop:
         if(!Tray||!Ring.Shop.IsValidIndex(Hit.Index)){return;}
         if(Ring.Shop[Hit.Index].Slot==FLDBuildCommand::ShopSkillPointSlot){Tray->BuyShopSkillPoint();}
@@ -1363,8 +1319,6 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     case EHit::Matrix: bMatrix=!bMatrix;return;
     case EHit::Respec: if(Tray){Tray->Respec();}return;
     case EHit::Element: if(Cards){Cards->ChooseOption(Hit.Index);}return;
-    case EHit::ConfirmYes: if(Tray){Tray->ConfirmRestAction();}return;
-    case EHit::ConfirmNo: if(Tray){Tray->CancelRestAction();}return;
     default: return;
     }
 }
@@ -1383,12 +1337,10 @@ uint32 ULDWorkshop::VocabOf(const FHit& Hit) const
     case EHit::Offer:
         if(!Ring.Batch.Options.IsValidIndex(Hit.Index)){return 0;}
         if(Ring.Batch.Kind==EBatch::Card){return CardVocab(Content,Ring.Batch.Options[Hit.Index].Id);}
-        if(Ring.Batch.Kind==EBatch::Active||Ring.Batch.Kind==EBatch::Blueprint){return ActiveVocab(Content,Ring.Batch.Options[Hit.Index].Id);}
         return 0;
     case EHit::Shop:
         if(!Ring.Shop.IsValidIndex(Hit.Index)){return 0;}
-        return Ring.Shop[Hit.Index].Kind==ELDShopItemKind::Card?CardVocab(Content,Ring.Shop[Hit.Index].Id)
-            :Ring.Shop[Hit.Index].Kind==ELDShopItemKind::Skill?ActiveVocab(Content,Ring.Shop[Hit.Index].Id):0;
+        return Ring.Shop[Hit.Index].Kind==ELDShopItemKind::Card?CardVocab(Content,Ring.Shop[Hit.Index].Id):0;
     default: return 0;
     }
 }
@@ -1434,9 +1386,9 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         const TArray<FString> Lines=Preview.Lines();
         if(!Lines.IsEmpty()){Out.Body+=TEXT("\n")+FString::Join(Lines,TEXT("\n"));Out.BodyLines=4;}
     };
-    const auto ActiveInfo=[&](FName Id,ELDSkillBranch Branch,const FString& Where)
+    const auto ActiveInfo=[&](FName Id,const FString& Where)
     {
-        const LDHUD::FActiveCardView Face0=LDHUD::ActiveCard(Id,Content,Latest.Stats,Branch);
+        const LDHUD::FActiveCardView Face0=LDHUD::ActiveCard(Id,Content,Latest.Stats);
         Out.Name=Face0.Name;Out.IconId=Face0.IconId;Out.Body=Face0.SentencePlain;Out.Meta=Where;
         if(!Face0.Cost.IsEmpty()){Out.Meta+=TEXT(" · ")+Face0.Cost;}
     };
@@ -1482,7 +1434,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
                 Out.Name=Craft.Name;Out.IconId=Craft.IconId;Out.Body=Craft.Body();Out.BodyLines=5;
                 Out.Meta=FString::Printf(TEXT("%s · %s · 构筑格 %d/%d"),*Host.Key,*Craft.Delivery,Ring.Installed,Ring.Capacity);
             }
-            else if(!Host.Active.IsNone()){ActiveInfo(Host.Active,Host.Branch,FString::Printf(TEXT("主动技能 · %s"),*Host.Key));}
+            else if(!Host.Active.IsNone()){ActiveInfo(Host.Active,FString::Printf(TEXT("主动技能 · %s"),*Host.Key));}
             else if(Host.Column==LDHUD::EStorageColumn::Body){Out.Name=TEXT("本体");Out.Meta=TEXT("角色本体 · 普攻");Out.Body=TEXT("本体牌装在这里；元素槽让第 2、3 段普攻带上元素。");Out.bBodyIcon=true;}
             else if(Host.Column==LDHUD::EStorageColumn::Dash){Out.Name=Host.Name;Out.IconId=Host.IconId;Out.Meta=FString::Printf(TEXT("冲刺 · %s"),*Host.Key);Out.Body=TEXT("冲刺牌装在这里。");}
             else if(const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);Picker&&Picker->bLocked)
@@ -1532,7 +1484,6 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const FOption& Option=Ring.Batch.Options[Hit.Index];
             if(Ring.Batch.Kind==EBatch::Card){CardInfo(Option.Id);PreviewInfo(Option.Id);}
             else if(Ring.Batch.Kind==EBatch::Final){Out.Name=Option.Name;Out.IconId=Option.IconId;Out.Body=Option.Text;Out.Meta=TEXT("终局改装 · 选定后锁定构筑");}
-            else{ActiveInfo(Option.Id,ELDSkillBranch::None,Ring.Batch.Kind==EBatch::Blueprint?FString(LDTerms::Blueprint):FString(TEXT("主动技能")));}
         }
         break;
     case EHit::Shop:
@@ -1540,7 +1491,6 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             const FShopItem& Item=Ring.Shop[Hit.Index];
             if(Item.Kind==ELDShopItemKind::Card){CardInfo(Item.Id);}
-            else if(Item.Kind==ELDShopItemKind::Skill){ActiveInfo(Item.Id,ELDSkillBranch::None,TEXT("主动技能 · 商店"));}
             else{Out.Name=TEXT("构筑牌三选一");Out.Meta=Item.Note;Out.Body=TEXT("一组构筑牌三选一；没有能装的白板技能时改为普通牌。");}
             Out.Meta+=FString::Printf(TEXT(" · %s"),*Diamonds(Item.Price));
         }
@@ -1635,7 +1585,7 @@ void ULDWorkshop::PaintBand(FPainter& P) const
         // the held card: the same plate lit orange. Every plate has a shadow falling outside its rim, a bevel (a light
         // line inside the rim, a dark one inside the inner edge), dark seams on its two radial sides, and a faint grid.
         const bool bSlotTakes=HostIndex<1||HostIndex>3||(HeldSlots&(1u<<(HostIndex-1)))!=0;
-        const bool bTarget=(HeldForm==Host.Form&&!(Host.Form==ELDCardForm::Skill&&Host.bEmpty)&&bSlotTakes)||(SelectedBlueprint!=INDEX_NONE&&HostIndex>=1&&HostIndex<=3);
+        const bool bTarget=(HeldForm==Host.Form&&!(Host.Form==ELDCardForm::Skill&&Host.bEmpty)&&bSlotTakes);
         const float Plate=Host.bEmpty?.90f:1.f;
         const FLinearColor Rim=Host.bEmpty?LDBroadcast::Ink:LDBroadcast::Raised;
         const FLinearColor Accent=bTarget?LDBroadcast::Orange:Host.bHasMedal?ElementInk(Host.Medal.Element):LDBroadcast::White;
@@ -1975,17 +1925,8 @@ void ULDWorkshop::PaintRow(FPainter& P,const TArray<uint64>& Lit) const
     };
     for(const FShape& Box:L.Boxes)
     {
-        if(Box.Hit.Kind!=EHit::OfferPile&&Box.Hit.Kind!=EHit::Reroll&&Box.Hit.Kind!=EHit::Skip&&Box.Hit.Kind!=EHit::Sell){continue;}
+        if(Box.Hit.Kind!=EHit::OfferPile&&Box.Hit.Kind!=EHit::Reroll&&Box.Hit.Kind!=EHit::Skip){continue;}
         const FBox2D Chip=BoundsOf(Box.Shape);
-        if(Box.Hit.Kind==EHit::Sell)
-        {
-            // Lit orange while a blueprint is dragged: the one place it can be sold.
-            const bool bLive=bDragging&&SelectedBlueprint!=INDEX_NONE;
-            P.Fill(Box.Shape,bLive?LDBroadcast::Orange:LDBroadcast::Ink.CopyWithNewOpacity(.9f));
-            if(Shown==Box.Hit||bLive){Frame(P,Chip,2.f*F,LDBroadcast::White);}
-            P.Text(SellText(),Chip.GetCenter(),ChipFont,bLive?LDBroadcast::Ink:LDBroadcast::White,FVector2D(.5,.5));
-            continue;
-        }
         FString Text;
         if(Box.Hit.Kind==EHit::Reroll){Text=FString::Printf(TEXT("重抽 ×%d"),Ring.Batch.Rerolls);}
         else if(Box.Hit.Kind==EHit::Skip){Text=Ring.Batch.SkipPoints>0?FString::Printf(TEXT("跳过 +%lld"),Ring.Batch.SkipPoints):FString(TEXT("跳过"));}
@@ -2006,11 +1947,10 @@ void ULDWorkshop::PaintRow(FPainter& P,const TArray<uint64>& Lit) const
             const FBox2D Box=Shift(Face0.Box,FVector2D(0.,(1.f-Ease)*20.f*U));
             const float Saved=P.Opacity;P.Opacity*=Ease*(PageAt<0.?1.f:FMath::Clamp(float((Now-PageAt)/RingRevealTime),0.f,1.f));
             const bool bHot=Shown==Face0.Hit;
-            const bool bChosen=Ring.Batch.Kind==EBatch::Blueprint&&SelectedBlueprint==Face0.Hit.Index;
             const TArray<FVector2D> Shape=Lean(Box,12.f*U,12.f*U);
             P.Fill(Shape,LDBroadcast::Ink.CopyWithNewOpacity(.92f));
-            // Hover and the chosen blueprint: the thick white rule along the plate.
-            if(bHot||bChosen)
+            // Hover: the thick white rule along the plate.
+            if(bHot)
             {
                 P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X+12.f*U,Box.Min.Y),FVector2D(Box.Max.X,Box.Min.Y+4.f*U))),LDBroadcast::White);
                 P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Max.Y-4.f*U),FVector2D(Box.Max.X-12.f*U,Box.Max.Y))),LDBroadcast::White);
@@ -2032,7 +1972,6 @@ void ULDWorkshop::PaintRow(FPainter& P,const TArray<uint64>& Lit) const
                 Type=FString::Printf(TEXT("%s · %s"),LDTerms::CardTypeName(uint8(Face1.Type)),*FormShort(Face1.Form));
             }
             else if(Ring.Batch.Kind==EBatch::Final){Type=TEXT("终局改装");}
-            else{Type=Ring.Batch.Kind==EBatch::Blueprint?FString(LDTerms::Blueprint):FString(TEXT("主动技能"));}
             P.Text(OneLine(Type,Face(EFace::Regular,18.f,F),TextW),FVector2D(TextX,Box.GetCenter().Y+4.f*U),Face(EFace::Regular,18.f,F),LDBroadcast::Grey);
             P.Opacity=Saved;
         }
@@ -2390,12 +2329,11 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
         PaintBar(P);
         PaintMatrix(P);
         PaintSkillRules(P,Lit);
-        // The dragged card, medal or blueprint under the pointer.
+        // The dragged card, medal or card offer under the pointer.
         if(bDragging&&FSlateApplication::IsInitialized())
         {
             const FCard* Held=SelectedCard();
-            const int32 PlanIndex=SelectedBlueprint!=INDEX_NONE?SelectedBlueprint:DraggedOffer;
-            const FOption* Plan=Ring.Batch.Options.IsValidIndex(PlanIndex)?&Ring.Batch.Options[PlanIndex]:nullptr;
+            const FOption* Plan=Ring.Batch.Options.IsValidIndex(DraggedOffer)?&Ring.Batch.Options[DraggedOffer]:nullptr;
             if(Held||Plan)
             {
                 const float Z=NodeSize*Layout.R;
@@ -2403,7 +2341,7 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
                 PaintTile(P,BoxAt(At-FVector2D(Z*.5f,Z*.5f),FVector2D(Z,Z)),Held?Held->IconId:Plan->IconId,Held?Held->Name:Plan->Name,ETile::Hot);
             }
         }
-        // The element chooser and the rest confirm line, over the ring's top.
+        // The element chooser, over the ring's top.
         const float F=Layout.F;
         if(Storage.IsValid()&&Storage->IsChoosing())
         {
@@ -2417,24 +2355,6 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
                 P.Text(LDHUD::ElementName(Choices2[Box.Hit.Index]),Button.GetCenter(),Face(EFace::Heavy,20.f,F),LDBroadcast::Ink,FVector2D(.5,.5));
             }
             P.Text(TEXT("选一种元素"),FVector2D(Layout.Centre.X,48.f*Layout.U-6.f*Layout.U),Face(EFace::Heavy,20.f,F),LDBroadcast::White,FVector2D(.5,1.));
-        }
-        if(Choices.IsValid()&&Choices->HasChildConfirmation())
-        {
-            const FString Line=Choices->ConfirmLine();
-            const FSlateFontInfo Font=Face(EFace::Heavy,20.f,F);
-            const float W=WidthOf(Line,Font)+36.f*F;
-            const FBox2D Plate(FVector2D(Layout.Centre.X-W*.5f,16.f*Layout.U),FVector2D(Layout.Centre.X+W*.5f,16.f*Layout.U+34.f*F));
-            P.Fill(Lean(Plate,8.f*F,8.f*F),LDBroadcast::LiveRed);
-            P.Text(Line,Plate.GetCenter(),Font,LDBroadcast::White,FVector2D(.5,.5));
-            for(const FShape& Box:Layout.Boxes)
-            {
-                if(Box.Hit.Kind!=EHit::ConfirmYes&&Box.Hit.Kind!=EHit::ConfirmNo){continue;}
-                const FBox2D Button=BoundsOf(Box.Shape);
-                const bool bYes=Box.Hit.Kind==EHit::ConfirmYes;
-                P.Fill(Lean(Button,7.f*F,7.f*F),bYes?LDBroadcast::LiveRed:LDBroadcast::Ink.CopyWithNewOpacity(.92f));
-                if(Focus()==Box.Hit){Frame(P,Button,2.f*F,LDBroadcast::White);}
-                P.Text(bYes?TEXT("确认"):TEXT("取消"),Button.GetCenter(),Face(EFace::Bold,18.f,F),LDBroadcast::White,FVector2D(.5,.5));
-            }
         }
         PaintCard(P,Lit.Num());
     }

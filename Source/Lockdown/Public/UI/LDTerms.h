@@ -91,9 +91,7 @@ inline constexpr TCHAR OutOfCombatRegen[]=TEXT("脱战回复中");
 // 成长面板的入口按钮（#198：主动三选一、待学图纸与五维加点，APP_SPEC §4.2）。
 inline constexpr TCHAR Choice[]=TEXT("构筑");
 inline FString LevelUp(int32 Level){return FString::Printf(TEXT("涨粉了！Lv%d"),Level);}
-inline constexpr TCHAR Blueprint[]=TEXT("图纸");
 inline constexpr TCHAR StatPoints[]=TEXT("属性点");
-inline FString OfferChance(int32 Count){return Count>1?FString::Printf(TEXT("%d 次选技能机会"),Count):FString(TEXT("一次选技能机会"));}
 // 构筑牌（APP_SPEC §4）：形式（技能、冲刺、本体）× 类型（触发、改造、转化、成长、元素），另有元素勋章；三选一拿到的牌进
 // 牌库，在构筑环上装到对应的宿主。
 inline constexpr TCHAR Card[]=TEXT("牌");
@@ -135,22 +133,17 @@ inline FString CardStored(const FString& Name,const FString& Why)
 inline FString CardRemoved(const FString& Name){return FString::Printf(TEXT("已拆下：%s"),*Name);}
 inline constexpr TCHAR CardsSkipped[]=TEXT("已跳过这组牌");
 inline FString CardsRerolled(int32 Left){return FString::Printf(TEXT("已重抽，还剩 %d 次"),Left);}
-// 升级横幅的第二行：这次升级得到的属性点、主动机会与牌三选一。
-inline FString LevelUpGains(int64 Points,int32 Offers,int32 CardOffers)
+// 升级横幅的第二行：这次升级得到的属性点与牌三选一。
+inline FString LevelUpGains(int64 Points,int32 CardOffers)
 {
     TArray<FString> Parts;
     if(Points>0){Parts.Add(FString::Printf(TEXT("%lld %s"),Points,StatPoints));}
-    if(Offers>0){Parts.Add(OfferChance(Offers));}
     if(CardOffers>0){Parts.Add(CardOffers>1?FString::Printf(TEXT("%d 次选牌"),CardOffers):FString(TEXT("一次选牌")));}
     return Parts.IsEmpty()?FString():TEXT("获得 ")+FString::Join(Parts,TEXT(" · "));
 }
 inline FString LearnedInto(const FString& Name,const FString& Key){return FString::Printf(TEXT("已学到 %s：%s"),*Key,*Name);}
-inline FString StoredAsBlueprint(const FString& Name,const FString& Why)
-{return Why.IsEmpty()?FString::Printf(TEXT("已存为%s：%s"),Blueprint,*Name):FString::Printf(TEXT("已存为%s：%s（%s）"),Blueprint,*Name,*Why);}
 // 不能学习、加点或使用休息服务的原因（学习、加点与装牌随时可用，休息服务仍要活着、在配装窗口）。
 inline constexpr TCHAR DeadNoLearn[]=TEXT("阵亡中");
-inline constexpr TCHAR SlotsFull[]=TEXT("Q/W/E 已满");
-inline constexpr TCHAR ReplaceAtRest[]=TEXT("只有在休整开放时才能替换");
 inline FString UnspentPoints(int64 Count){return FString::Printf(TEXT("未分配点数 %lld"),Count);}
 // 牌库（HUD 右侧的牌堆）与展开后的安装列：Q/W/E、冲刺(D) 与本体（含普攻）各一列；元素勋章装在技能或本体的元素槽里。
 inline constexpr TCHAR Storage[]=TEXT("牌库");
@@ -167,10 +160,7 @@ inline constexpr TCHAR NoPlaceNow[]=TEXT("现在没有可装的位置");
 inline constexpr TCHAR WorkshopFullReason[]=TEXT("工坊已满");
 inline FString WorkshopFullHint(int32 Capacity){return FString::Printf(TEXT("工坊已满 %d/%d，拖到一张已装的牌上替换它"),Capacity,Capacity);}
 inline FString WorkshopFullNoPlace(int32 Capacity){return FString::Printf(TEXT("工坊已满 %d/%d，现在没有可替换的位置"),Capacity,Capacity);}
-inline constexpr TCHAR NoSkillPointReason[]=TEXT("没有技能点");
-inline constexpr TCHAR SkillRank[]=TEXT("等级");
 inline constexpr TCHAR Close[]=TEXT("关闭");
-inline constexpr TCHAR BranchUnavailableReason[]=TEXT("不能升到这个分支");
 inline constexpr TCHAR ReplaceAvailable[]=TEXT("拖到可替换的已装牌上");
 // 拖动牌时跟随的一行预览：放下会装到哪里、替换谁；联动行列出词汇相通的技能和牌。
 inline FString DropInstallsOn(const FString& Place){return FString::Printf(TEXT("装到 %s"),*Place);}
@@ -271,24 +261,12 @@ inline const TCHAR* HowToBody(int32 Index)
 inline FString PointsAdded(int64 Spent,int64 Left){return FString::Printf(TEXT("已加 %lld 点，还剩 %lld 点"),Spent,Left);}
 
 // 休息服务（#198，APP_SPEC §4.4/§5）：只在休息的配装窗口（配装与派奖）可用，服务器裁决每一条命令。
-inline constexpr TCHAR RestServices[]=TEXT("休息服务");
 inline constexpr TCHAR Respec[]=TEXT("洗点");
-inline FString ForgetSlot(const FString& Key,const FString& Name){return FString::Printf(TEXT("遗忘 %s：%s"),*Key,*Name);}
-inline FString ReplaceConfirm(const FString& NewName,const FString& Key,const FString& OldName)
-{return FString::Printf(TEXT("用 %s 替换 %s：%s？%s 会被遗忘，不退还"),*NewName,*Key,*OldName,*OldName);}
-inline FString ForgetConfirm(const FString& Key,const FString& Name)
-{return FString::Printf(TEXT("遗忘 %s：%s？不退还，之后还能再抽到"),*Key,*Name);}
-inline constexpr TCHAR CancelAction[]=TEXT("取消");
 inline FString Respecced(int64 Refunded,int64 Left){return FString::Printf(TEXT("已洗点：返还 %lld 点，现有 %lld 点未分配"),Refunded,Left);}
-inline FString Replaced(const FString& NewName,const FString& Key,const FString& OldName)
-{return FString::Printf(TEXT("已在 %s 用 %s 替换 %s"),*Key,*NewName,*OldName);}
-inline FString Forgotten(const FString& Name){return FString::Printf(TEXT("已遗忘：%s（之后还能再抽到）"),*Name);}
 // 野外奖励（天降外卖、画饼老板、高档/精英营地标记）的提示。
 inline constexpr TCHAR FieldRewardHighCamp[]=TEXT("高档营地标记");
 inline constexpr TCHAR FieldRewardEliteCamp[]=TEXT("精英营地标记");
-inline FString FieldRewardBlueprint(const FString& Name){return FString::Printf(TEXT("获得%s「%s」"),Blueprint,*Name);}
 inline FString FieldRewardCards(){return FString(TEXT("一组牌三选一已就绪，打开"))+Choice+TEXT("选择");}
-inline FString FieldRewardBlueprintHeld(){return FString(Blueprint)+TEXT("池已空，奖励保留，之后有能给的技能时补发");}
 
 // 阶段与旗杆（喷漆守护终局）
 // 对局流程（#198）：开局休息 R0，之后三段野外各接一次休息 R1–R3，最后一段野外开放旗杆。

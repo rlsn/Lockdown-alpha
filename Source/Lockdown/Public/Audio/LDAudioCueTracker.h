@@ -70,7 +70,6 @@ private:
     int64 PickupSeenAtMs = 0;       // the last own world pickup seen in this life; 0 when none was picked up
     uint32 GrowthMatch = 0;
     uint8 GrowthLevel = 0;
-    uint8 GrowthEarned = 0;
 
     uint32 CastMatch = 0;
     uint32 CastLife = 0;

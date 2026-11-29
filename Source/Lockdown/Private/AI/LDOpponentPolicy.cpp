@@ -52,34 +52,25 @@ void ClassifyEffect(const FLDDemoEffectDefinition& Effect, bool bSelfTarget, FLD
     switch (Effect.GetOp())
     {
     case ELDDemoEffectOp::Damage:
-    case ELDDemoEffectOp::Root:
     case ELDDemoEffectOp::Slow:
     case ELDDemoEffectOp::Knockback:
     case ELDDemoEffectOp::ZoneSlow:
     case ELDDemoEffectOp::ZoneDamage:
     // #147 build v7 keywords on enemies.
-    case ELDDemoEffectOp::Silence:
     case ELDDemoEffectOp::Breach:
     case ELDDemoEffectOp::Burn:
     case ELDDemoEffectOp::ZoneBurn:
-    case ELDDemoEffectOp::AttackSlow:
-    case ELDDemoEffectOp::ChannelCone:
     case ELDDemoEffectOp::GroundImpact:
     case ELDDemoEffectOp::ContactTrap:
-    case ELDDemoEffectOp::DashContact:
     // #198 elements and the element actives' riders on enemies.
     case ELDDemoEffectOp::Wet:
     case ELDDemoEffectOp::Electrify:
-    case ELDDemoEffectOp::ChainBounce:
     case ELDDemoEffectOp::ZoneWet:
     case ELDDemoEffectOp::Rot:
     case ELDDemoEffectOp::Chill:
-    case ELDDemoEffectOp::GroundState:
-    case ELDDemoEffectOp::Fan:
     case ELDDemoEffectOp::Bag:
         Usage.bEngage |= !bSelfTarget;
         break;
-    case ELDDemoEffectOp::Disarm:
     case ELDDemoEffectOp::Stun:
         Usage.bEngage |= !bSelfTarget;
         break;
@@ -87,15 +78,8 @@ void ClassifyEffect(const FLDDemoEffectDefinition& Effect, bool bSelfTarget, FLD
         Usage.bSelfProtect = true;
         break;
     case ELDDemoEffectOp::Shield:
-    case ELDDemoEffectOp::DispelRoot:
     case ELDDemoEffectOp::DispelSlow:
-    // #198 S16 & #345 S05: a damage cut that answers when hit or when it ends.
-    case ELDDemoEffectOp::Brace:
-    case ELDDemoEffectOp::ParryStance:
         Usage.bSelfProtect |= bSelfTarget;
-        break;
-    case ELDDemoEffectOp::FrenzyWaves:
-        Usage.bEngage = true;
         break;
     case ELDDemoEffectOp::Dash:
         Usage.bMobility = true;
@@ -165,30 +149,19 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
             Out.bTrap = true;
             Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm));
             break;
-        // N4: a bag blocks a way; #345 N6: a cordon is placed on the target like a trap.
+        // N4: a bag blocks a way.
         case ELDDemoEffectOp::Bag:
             Out.bObstacle = true;
             Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm));
             break;
-        case ELDDemoEffectOp::CordonLine: Out.ZoneRadiusCm = FMath::Max(Out.ZoneRadiusCm, ToDouble(Effect.RadiusCm)); break;
         case ELDDemoEffectOp::Heal: Out.bHeal = true; break;
         case ELDDemoEffectOp::Pull:
             Out.bPull = true;
             Out.bPullCentre |= Effect.bCenterOnly;
             break;
-        case ELDDemoEffectOp::EmpowerBasic:
-        case ELDDemoEffectOp::FrenzyWaves: Out.bEmpowerBasic = true; break;
-        case ELDDemoEffectOp::Root: Out.bRoot = true; break;
-        case ELDDemoEffectOp::Stun:
-        case ELDDemoEffectOp::Silence: Out.bStun = true; break;
-        case ELDDemoEffectOp::Taunt:
-            Out.bTaunt = true;
-            Out.TauntRadiusCm = FMath::Max(Out.TauntRadiusCm, ToDouble(Effect.RadiusCm));
-            break;
-        case ELDDemoEffectOp::Shield:
-        case ELDDemoEffectOp::Brace:
-        case ELDDemoEffectOp::ParryStance: Out.bShield = true; break;
-        case ELDDemoEffectOp::DispelRoot: Out.bDispelRoot = true; break;
+        case ELDDemoEffectOp::EmpowerBasic: Out.bEmpowerBasic = true; break;
+        case ELDDemoEffectOp::Stun: Out.bStun = true; break;
+        case ELDDemoEffectOp::Shield: Out.bShield = true; break;
         case ELDDemoEffectOp::Knockback: Out.bKnockback = true; break;
         case ELDDemoEffectOp::Slow: Out.bSlow = true; break;
         case ELDDemoEffectOp::Dash:
@@ -2006,7 +1979,7 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
             PhysiqueWeight += Effect.MaxHPRatioBp;
             SkinWeight += Effect.ArmorRatioBp;
             const ELDDemoEffectOp Op = Effect.GetOp();
-            if (Op == ELDDemoEffectOp::EmpowerBasic || Op == ELDDemoEffectOp::FollowBasic || Op == ELDDemoEffectOp::BasicRider)
+            if (Op == ELDDemoEffectOp::EmpowerBasic)
             {
                 AgilityWeight += 4500;
                 ADWeight += 2500;
@@ -2341,13 +2314,14 @@ bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Activ
     const FLDDemoAbilityDefinition* Ability = nullptr;
     if (!Catalog.FindAbility(Active.DefinitionId, Ability, Error) || !Ability) { return false; }
     // The release snapshot as Combat's ActiveOf starts it: the row's target and windup, the values grown for the own level.
-    const FLDDemoAbilityValues* Grown = Catalog.FindValues(*Ability, Self.Level, ELDSkillBranch::None);
+    const FLDDemoAbilityValues* Grown = Catalog.FindValues(*Ability, Self.Level);
     if (!Grown)
     {
         Error = FString::Printf(TEXT("Active %s has no values for level %u."), *Active.DefinitionId, uint32(Self.Level));
         return false;
     }
-    Out.bCrafted = Ability->bCrafted;
+    // Every learned Q/W/E skill is a crafted delivery.
+    Out.bCrafted = true;
     Out.Element = Ability->Element;
     Out.VocabMask = Ability->VocabMask;
     FLDCombatActiveTerms Terms;
@@ -2663,7 +2637,7 @@ double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
         const FLDOpponentActive& Active = Self.Actives[Index];
         const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Active](const FLDDemoAbilityDefinition& Each)
             { return Each.Id == Active.DefinitionId; });
-        if (!Row || !Row->bCrafted || Active.Slot > 2) { continue; }
+        if (!Row || Active.Slot > 2) { continue; }
         for (const ELDDemoTargetMode Mode : Modes)
         {
             const FName Other = LDProgression::CraftedRow(Content, Active.Slot, Mode);
@@ -2732,7 +2706,7 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
         if (Other.Slot == Slot) { continue; }
         const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Other](const FLDDemoAbilityDefinition& Each)
             { return Each.Id == Other.DefinitionId; });
-        if (Row && Row->bCrafted && Row->Target.Mode == Mode) { Score -= .25; }
+        if (Row && Row->Target.Mode == Mode) { Score -= .25; }
     }
     return Score;
 }
@@ -2785,7 +2759,7 @@ bool SelectDelivery(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
     {
         const FLDDemoAbilityDefinition* Row = Content.Abilities.FindByPredicate([&Active](const FLDDemoAbilityDefinition& Each)
             { return Each.Id == Active.DefinitionId; });
-        if (!Row || !Row->bCrafted || Active.Slot > 2) { continue; }
+        if (!Row || Active.Slot > 2) { continue; }
         FName Other;
         double Score = 0;
         if (Best(Active.Slot, TOptional<ELDDemoTargetMode>(Row->Target.Mode), Other, Score)

@@ -601,7 +601,7 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
 
     // ---- A delivery change and a respec go out as planned ----
     const FLDDemoAbilityDefinition* OtherQ = C.Get().Abilities.FindByPredicate([&HoseId](const FLDDemoAbilityDefinition& Row)
-        { return Row.bCrafted && LDProgression::CraftedSlot(Row) == 0 && Row.Id != HoseId; });
+        { return LDProgression::CraftedSlot(Row) == 0 && Row.Id != HoseId; });
     if (Test.TestNotNull(TEXT("The catalog has a second Q delivery"), OtherQ))
     {
         FLDEvaluationProfile Deliver = Plan;
@@ -749,8 +749,8 @@ bool RunInput(FAutomationTestBase& Test)
         return Test.TestTrue(Label + TEXT(": ") + Why, !ParseInput(Json, Ignored, Why) && Why.Contains(Field));
     };
     bGood &= Refuse(TEXT("Not JSON"), TEXT("{"), TEXT("input"));
-    bGood &= Refuse(TEXT("The retired schema version 5 (level components)"), Input(CaseJson(Subject, Opponent)).Replace(
-        TEXT("\"schema_version\":6"), TEXT("\"schema_version\":5")), TEXT("schema"));
+    bGood &= Refuse(TEXT("The retired schema version 6 (active choices)"), Input(CaseJson(Subject, Opponent)).Replace(
+        TEXT("\"schema_version\":7"), TEXT("\"schema_version\":6")), TEXT("schema"));
     bGood &= Refuse(TEXT("An unknown top-level field"), Input(CaseJson(Subject, Opponent), TEXT(",\"budget\":1")), TEXT("budget"));
     bGood &= Refuse(TEXT("An unknown Case field"), Input(CaseJson(Subject, Opponent, TEXT("\"1\""), TEXT(",\"strategy\":\"x\""))),
         TEXT("strategy"));

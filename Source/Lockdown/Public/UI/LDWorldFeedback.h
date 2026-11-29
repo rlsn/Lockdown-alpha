@@ -30,7 +30,6 @@ namespace LDWorldFeedback
         FGuid Handle;
         uint32 Epoch=0;
         int32 Level=0;             // LevelUp: the level reached
-        int32 Offers=0;            // LevelUp: active opportunities newly earned with it (#198)
         int32 CardOffers=0;        // LevelUp: card offers it queued
         FString Name;              // Kill: the victim's public roster name; UnitCast: the cast's display name; LevelUp: the
                                    // components it granted (#198 B), joined; empty when unknown or none
@@ -124,7 +123,6 @@ namespace LDWorldFeedback
         uint64 ChainSerial=0;      // the newest own chain end already told
         bool bGrowth=false;
         uint8 Level=0;
-        uint8 OffersEarned=0;
         // Earned stat points: the unspent plus the allocated ones, so an allocation in the same sample never hides a grant.
         int64 PointsEarned=0;
         int64 XP=0;
@@ -138,7 +136,7 @@ namespace LDWorldFeedback
     // "-37", "+12", then the LDTerms lines: shield gained/absorbed, experience, level-up and kill (an unlisted victim reads
     // LDTerms::UnknownVictim),
     LOCKDOWN_API FString Text(const FEvent& Event);
-    // Smaller second line of a level-up banner (LDTerms::LevelUpGains: the points, active opportunities and card offers it
+    // Smaller second line of a level-up banner (LDTerms::LevelUpGains: the points and card offers it
     // brought); empty for every other event.
     LOCKDOWN_API FString Subline(const FEvent& Event);
     // A visible unit's number waits for the relay's presentation clock to reach the frame that produced it, so it shows

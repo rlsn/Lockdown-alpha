@@ -65,9 +65,9 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     Keystone=Content&&Content->Parameters.KeystoneThresholdPoints>0?int32(Content->Parameters.KeystoneThresholdPoints):18;
     Catalog=Content;
     int32 SeatNow=INDEX_NONE;
-    const auto Icon=[this,Content,&SeatNow](FName Id,EItem Kind,ELDSkillBranch Branch,uint8 Level)
+    const auto Icon=[this,Content,&SeatNow](FName Id,EItem Kind,uint8 Level)
     {
-        FItem Item;Item.Id=Id;Item.Kind=Id.IsNone()?EItem::None:Kind;Item.Branch=Branch;Item.Level=FMath::Max<uint8>(1,Level);Item.Seat=SeatNow;
+        FItem Item;Item.Id=Id;Item.Kind=Id.IsNone()?EItem::None:Kind;Item.Level=FMath::Max<uint8>(1,Level);Item.Seat=SeatNow;
         Item.IconId=Id.IsNone()?FString():LDHUD::ContentIconId(Content,Id.ToString());
         Brush(Item.IconId,FString());
         return Item;
@@ -108,7 +108,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
             }
             Seat.bStats=true;
         }
-        for(const FLDResultBuildActive& Active:Row.Build.Actives){if(Active.Slot<3){Seat.HostActive[Active.Slot]=Icon(Active.DefinitionId,EItem::Active,Active.Branch,Row.FinalLevel);}}
+        for(const FLDResultBuildActive& Active:Row.Build.Actives){if(Active.Slot<3){Seat.HostActive[Active.Slot]=Icon(Active.DefinitionId,EItem::Active,Row.FinalLevel);}}
         for(const FLDResultBuildCard& Card:Row.Build.Cards)
         {
             int32 Host=4;
@@ -118,9 +118,9 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
                 const FLDResultBuildActive* On=Row.Build.Actives.FindByPredicate([&Card](const FLDResultBuildActive& A){return A.DefinitionId==Card.TargetId;});
                 Host=On&&On->Slot<3?On->Slot:4;
             }
-            Seat.HostCards[Host].Add(Icon(Card.DefinitionId,EItem::Card,ELDSkillBranch::None,Row.FinalLevel));
+            Seat.HostCards[Host].Add(Icon(Card.DefinitionId,EItem::Card,Row.FinalLevel));
         }
-        if(!Row.Build.FinalMod.IsNone()){Seat.Final=Icon(Row.Build.FinalMod,EItem::FinalMod,ELDSkillBranch::None,Row.FinalLevel);Seat.FinalName=LDHUD::ContentName(Content,Row.Build.FinalMod.ToString());}
+        if(!Row.Build.FinalMod.IsNone()){Seat.Final=Icon(Row.Build.FinalMod,EItem::FinalMod,Row.FinalLevel);Seat.FinalName=LDHUD::ContentName(Content,Row.Build.FinalMod.ToString());}
         Seat.Points=Row.Build.StatPoints;
         if(Seat.bWinner){WinnerSeat=Index;}
         if(Seat.bSelf)
@@ -132,9 +132,9 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
                 FPhase& Phase=Phases.AddDefaulted_GetRef();
                 // Opening and R1–R3 include the following field; the last entry is the final field.
                 Phase.Label=Beat==0?FString(TEXT("开局")):Beat>FLDTimelineParameters::TimedSegments?FString(TEXT("终局")):FString::Printf(TEXT("R%d"),Beat);
-                for(const FLDResultBuildActive& Skill:Growth.Skills){Phase.Icons.Add(Icon(Skill.DefinitionId,EItem::Active,Skill.Branch,Row.FinalLevel));}
-                for(FName Card:Growth.AcquiredCards){Phase.Icons.Add(Icon(Card,EItem::Card,ELDSkillBranch::None,Row.FinalLevel));}
-                if(!Growth.FinalMod.IsNone()){Phase.Icons.Add(Icon(Growth.FinalMod,EItem::FinalMod,ELDSkillBranch::None,Row.FinalLevel));}
+                for(const FLDResultBuildActive& Skill:Growth.Skills){Phase.Icons.Add(Icon(Skill.DefinitionId,EItem::Active,Row.FinalLevel));}
+                for(FName Card:Growth.AcquiredCards){Phase.Icons.Add(Icon(Card,EItem::Card,Row.FinalLevel));}
+                if(!Growth.FinalMod.IsNone()){Phase.Icons.Add(Icon(Growth.FinalMod,EItem::FinalMod,Row.FinalLevel));}
             }
         }
         Brush(FString::Printf(TEXT("seat_%d"),Index),LDUIBackgrounds::SeatAsset(Index));
@@ -420,7 +420,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         }
         else if(Item.Kind==EItem::Active)
         {
-            const LDHUD::FActiveCardView Face=LDHUD::ActiveCard(Item.Id,Catalog,Stats,Item.Branch);
+            const LDHUD::FActiveCardView Face=LDHUD::ActiveCard(Item.Id,Catalog,Stats);
             Name=Face.Name;Meta=Face.Cost.IsEmpty()?FString(TEXT("主动技能")):FString(TEXT("主动技能 · "))+Face.Cost;Body=Face.SentencePlain;
         }
         else

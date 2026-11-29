@@ -18,7 +18,7 @@ namespace LDSkillCraftCompatibilityDetail
     uint8 TopLevel(const FLDDemoContentSnapshot& Content, const FLDDemoAbilityDefinition& Blank)
     {
         uint8 Level = 1;
-        while (Level < MAX_uint8 && Content.FindValues(Blank, uint8(Level + 1), ELDSkillBranch::None)) { ++Level; }
+        while (Level < MAX_uint8 && Content.FindValues(Blank, uint8(Level + 1))) { ++Level; }
         return Level;
     }
 
@@ -70,7 +70,7 @@ bool FLDSkillCraftCompatibilityTest::RunTest(const FString& Parameters)
     const FLDDemoContentDefinitions& Content = C.Get();
     TArray<const FLDDemoAbilityDefinition*> Blanks;
     TArray<const FLDDemoCardDefinition*> Builds, Passives;
-    for (const FLDDemoAbilityDefinition& Row : Content.Abilities) { if (Row.bCrafted) { Blanks.Add(&Row); } }
+    for (const FLDDemoAbilityDefinition& Row : Content.Abilities) { Blanks.Add(&Row); }
     for (const FLDDemoCardDefinition& Card : Content.Cards) { (Card.Form == ELDCardForm::Build ? Builds : Passives).Add(&Card); }
     if (!TestTrue(TEXT("The approved catalog has crafted blanks and build cards"), !Blanks.IsEmpty() && !Builds.IsEmpty())) { return false; }
     bool bGood = true;

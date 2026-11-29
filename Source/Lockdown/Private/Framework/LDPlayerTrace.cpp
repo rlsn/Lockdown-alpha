@@ -297,8 +297,8 @@ void FLDPlaytestTrace::LogFeedback(const ALDPlayerController& PC, const TArray<L
             UE_LOG(LogLDGrowth, Log, TEXT("LD_SELF_REWARD t=%lld kind=xp amount=%lld"), NowMs, Event.Amount);
             break;
         case EKind::LevelUp:
-            UE_LOG(LogLDGrowth, Log, TEXT("LD_SELF_LEVEL t=%lld level=%d choices_earned=%d points_earned=%lld"), NowMs, Event.Level,
-                Event.Offers, Event.Amount);
+            UE_LOG(LogLDGrowth, Log, TEXT("LD_SELF_LEVEL t=%lld level=%d points_earned=%lld"), NowMs, Event.Level,
+                Event.Amount);
             break;
         case EKind::Kill:
             UE_LOG(LogLDMatch, Log, TEXT("LD_SELF_KILL t=%lld victim_name=%s"), NowMs, *LDLog::Quote(Event.Name));

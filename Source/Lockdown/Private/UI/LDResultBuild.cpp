@@ -114,7 +114,6 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
         FLDActiveSlotView& Row = Progression.Actives.AddDefaulted_GetRef();
         Row.DefinitionId = Active.DefinitionId;
         Row.Slot = Active.Slot;
-        Row.Branch = Active.Branch;
     }
     for (const FLDResultBuildCard& Card : Build.Cards)
     {

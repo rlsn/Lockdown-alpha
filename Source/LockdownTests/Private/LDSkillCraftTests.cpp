@@ -790,9 +790,7 @@ bool FLDSkillCraftPassivesTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Shield = Row(ELDDemoEffectOp::Shield);
     Shield.BaseP2 = 7000;
     Shield.APRatioBp = 2500;
-    FLDDemoEffectDefinition Root = Row(ELDDemoEffectOp::Root);
-    Root.DurationMs = 1000;
-    Values.Effects = {Zone, Push, Stun, Shield, Root};
+    Values.Effects = {Zone, Push, Stun, Shield};
     TOptional<FLDDemoEffectDefinition> Pull = Row(ELDDemoEffectOp::Pull);
     Pull->DistanceCm = {220, 1};
     LDSkillCraft::ApplyPassives(Terms, Target, Values, Pull);
@@ -806,7 +804,6 @@ bool FLDSkillCraftPassivesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A stun lasts longer"), Find(Values, ELDDemoEffectOp::Stun)->DurationMs, int64(900));
     TestTrue(TEXT("A shield's every coefficient grows"), Find(Values, ELDDemoEffectOp::Shield)->BaseP2 == 14000
         && Find(Values, ELDDemoEffectOp::Shield)->APRatioBp == 5000);
-    TestEqual(TEXT("A root is no stun or slow"), Find(Values, ELDDemoEffectOp::Root)->DurationMs, int64(1000));
 
     FLDSkillPassiveTerms Bolt;
     TestTrue(TEXT("A flight passive reaches a flight"), LDSkillCraft::AddPassive(ELDDemoTargetMode::DirectionProjectile, Flight, Bolt));

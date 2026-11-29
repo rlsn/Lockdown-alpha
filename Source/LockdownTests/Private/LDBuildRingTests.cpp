@@ -210,7 +210,7 @@ bool FLDBuildRingLayoutTest::RunTest(const FString& Parameters)
         const FString At=FString::Printf(TEXT("%s %.0fx%.0f text %.2f"),bRest?TEXT("rest"):TEXT("field"),Case.Pixels.X,Case.Pixels.Y,Case.Text);
         const TArray<FString> Problems=Ring->LayoutProblems();
         TestTrue(At+TEXT(": the layout has no faults ")+FString::Join(Problems,TEXT("; ")),Problems.IsEmpty());
-        if(bRest){TestEqual(At+TEXT(": the shop lists the shelf, the skill point and the medal"),Ring->View().Shop.Num(),9);}
+        if(bRest){TestEqual(At+TEXT(": the shop lists the shelf and the build-card offer"),Ring->View().Shop.Num(),8);}
         const auto& L=Ring->Layout;
         TestTrue(At+TEXT(": the ring has its parts"),Ring->View().bValid&&L.Boxes.Num()>20&&L.Segments.Num()==4);
         TestTrue(At+TEXT(": card icons are at least 36 physical pixels"),(LDBuildRing::NodeSize-4.f)*L.R*L.K>=35.9f);
@@ -269,8 +269,6 @@ bool FLDBuildRingLayoutTest::RunTest(const FString& Parameters)
         }
     }
     TestTrue(TEXT("The fixture installs two copies of one body card as one face"),Ring->View().Hosts[0].Cards.ContainsByPredicate([](const LDBuildRing::FCard& Card){return Card.Copies==2;}));
-    TestTrue(TEXT("The body socket holds the tier-2 medal"),Ring->View().Hosts[0].bHasMedal&&Ring->View().Hosts[0].Medal.Tier==2);
-    TestTrue(TEXT("The hand lists the stored cards with the medal last"),!Ring->View().Hand.IsEmpty()&&Ring->View().Hand.Last().Form==ELDCardForm::Medal);
     return true;
 }
 

@@ -169,19 +169,18 @@ void LDWorldFeedback::FTracker::ObserveGrowth(const FSample& Sample,TArray<FEven
         {
             FEvent& XPEvent=Out.AddDefaulted_GetRef();XPEvent.Kind=EKind::Experience;XPEvent.Amount=Progression->CumulativeXP-XP;
         }
-        // Several levels at once are one level-up naming the level reached and every point and opportunity earned with it.
+        // Several levels at once are one level-up naming the level reached and every point and card offer earned with it.
         if(Progression->Level>Level)
         {
             FEvent& LevelEvent=Out.AddDefaulted_GetRef();LevelEvent.Kind=EKind::LevelUp;LevelEvent.Level=Progression->Level;
             LevelEvent.Amount=FMath::Max<int64>(0,WorldFeedbackPointsEarned(*Progression)-PointsEarned);
-            LevelEvent.Offers=FMath::Max(0,int32(Progression->ActiveOpportunitiesEarned)-int32(OffersEarned));
             LevelEvent.CardOffers=int32(Progression->Level)/Sample.CardOfferEveryLevels-int32(Level)/Sample.CardOfferEveryLevels;
         }
     }
     bGrowth=bProgress;
     if(bProgress)
     {
-        Level=Progression->Level;OffersEarned=Progression->ActiveOpportunitiesEarned;
+        Level=Progression->Level;
         PointsEarned=WorldFeedbackPointsEarned(*Progression);XP=Progression->CumulativeXP;
     }
 }
@@ -305,7 +304,7 @@ FString LDWorldFeedback::Text(const FEvent& Event)
 
 FString LDWorldFeedback::Subline(const FEvent& Event)
 {
-    return Event.Kind==EKind::LevelUp?LDTerms::LevelUpGains(Event.Amount,Event.Offers,Event.CardOffers):FString();
+    return Event.Kind==EKind::LevelUp?LDTerms::LevelUpGains(Event.Amount,Event.CardOffers):FString();
 }
 
 LDWorldFeedback::EUnitHold LDWorldFeedback::UnitHold(bool bPresented,bool bPresentationClock,double PresentationAtServerSec,double SampledAtServerSec,double HeldSeconds)

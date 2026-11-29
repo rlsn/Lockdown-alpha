@@ -183,13 +183,9 @@ bool FLDAudioCueOwnTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A released own skill is left to the body presentation"),AudioSample(Tracker,Frame).IsEmpty());
     Combat.Revision=20;Combat.Cues.bReleasedBasic=true;Frame.LocalSeconds=11.5;
 
-    Growth.Level=2;Growth.ActiveOpportunitiesEarned=1;
+    Growth.Level=2;
     TestTrue(TEXT("A level up sounds once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::LevelUp}));
     TestTrue(TEXT("The same level stays silent"),AudioSample(Tracker,Frame).IsEmpty());
-    Growth.ActiveOpportunitiesEarned=2;
-    TestTrue(TEXT("A newly earned active opportunity sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::LevelUp}));
-    Growth.ActiveOpportunitiesConsumed=1;Growth.QueuedActiveOpportunities=1;
-    TestTrue(TEXT("Picking an active and showing the queued offer stays silent"),AudioSample(Tracker,Frame).IsEmpty());
 
     Combat.Revision=21;Combat.HPP2=0;Combat.AsOfMs=9100;Combat.Cues.LastHitAtMs=9100;
     Combat.Cues.LastHitFlags=LDObservation::ShieldAbsorbed|LDObservation::ShieldBroken;Frame.LocalSeconds=12;
@@ -205,7 +201,7 @@ bool FLDAudioCueOwnTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A release in the old life's view stays silent"),AudioSample(Tracker,Frame).IsEmpty());
     Combat.Life=2;Combat.Revision=2;Combat.Cues.ReleasedStartedAtMs=10700;Combat.Cues.ReleasedAtMs=11000;Combat.AsOfMs=11000;
     TestTrue(TEXT("The new life's own basic attack is left to the body presentation"),AudioSample(Tracker,Frame).IsEmpty());
-    Frame.OwnMatch=4;Frame.OwnLife=1;Combat.Generation=4;Combat.Life=1;Growth.Generation=4;Growth.Level=1;Growth.ActiveOpportunitiesEarned=0;
+    Frame.OwnMatch=4;Frame.OwnLife=1;Combat.Generation=4;Combat.Life=1;Growth.Generation=4;Growth.Level=1;
     TestTrue(TEXT("A new match never sounds a respawn or level"),AudioSample(Tracker,Frame).IsEmpty());
 
     TArray<ELDAudioCue> Out;

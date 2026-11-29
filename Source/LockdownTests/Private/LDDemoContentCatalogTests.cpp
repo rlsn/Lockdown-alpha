@@ -1003,14 +1003,14 @@ bool FLDDemoContentDisplayStringTableTest::RunTest(const FString& Parameters)
     const auto Count = [&Entries](const FString&, const FString&) { ++Entries; return true; };
     Table->EnumerateSourceStrings(TFunctionRef<bool(const FString&, const FString&)>(Count));
     TestEqual(TEXT("Every display row contributes exactly a name and a description"), Entries, Definitions.Display.Num() * 2);
-    // One row per definition (character, actives, stats, components, final mods, monsters) and per native status: statuses 1..6, 9, 10
+    // One row per definition (character, actives, stats, cards, final mods, monsters, recipes) and per native status: statuses 1..6, 9, 10
     // and 12..14 (7, 8 and 11 are retired), the #112 C2 knockback (a breach shows as exposed), the two #147 statuses
     // (silence, burn), attack_slowed (#198 retires cowering and contact_guard), the wet, electrified (shock) and braced states,
     // the P4 chilled and rotten, plus the two camp-only enrage and guarding states.
     const int32 Statuses = 6 + 5 + 1 + 2 + 1 + 3 + 2 + 2;
     TestEqual(TEXT("Every approved content and status identity is displayed"), Definitions.Display.Num(),
         1 + Definitions.Abilities.Num() + Definitions.Stats.Num() + Definitions.Cards.Num() + Definitions.FinalMods.Num() + Definitions.Monsters.Num()
-        + Statuses);
+        + Definitions.Recipes.Num() + Statuses);
     for (const FLDDemoDisplayDefinition& Row : Definitions.Display)
     {
         FString Name, Description;
@@ -1396,7 +1396,7 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
-    if (!TestEqual(TEXT("Eighty-five cards, five element medals and nineteen build cards"), Definitions.Cards.Num(), 109)) { return false; }
+    if (!TestEqual(TEXT("Sixty-three passive and thirty-three build cards"), Definitions.Cards.Num(), 96)) { return false; }
     int32 Forms[int32(ELDCardForm::Count)] = {};
     int32 Types[int32(ELDCardType::Count)] = {};
     uint16 Previous = 199;

@@ -2247,27 +2247,17 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(bChanged&&!LDChainCodex::Save(Codex)){UE_LOG(LogLDUI,Warning,TEXT("LD_UI_CHAIN_CODEX_SAVE_FAILED entries=%d"),Codex.Num());}
     }
 
-    // #328 §4.2 Channel B: observe newly gained blueprints and non-medal build cards into the loot queue (medals use MedalDropWatch below).
+    // #328 §4.2 Channel B: observe newly gained non-medal build cards into the loot queue (medals use MedalDropWatch below).
     if(Progression&&Progression->bValid&&Progression->Generation==O.Match)
     {
         if(LootSeenMatch!=O.Match)
         {
             LootSeenMatch=O.Match;
-            LootKnownBlueprints.Reset();
             LootKnownCardSerials.Reset();
-            for(const FName Bp:Progression->PendingBlueprints){LootKnownBlueprints.Add(Bp);}
             for(const FLDCardInstanceView& C:Progression->Cards){LootKnownCardSerials.Add(C.Serial);}
         }
         else
         {
-            for(const FName Bp:Progression->PendingBlueprints)
-            {
-                if(!LootKnownBlueprints.Contains(Bp))
-                {
-                    LootKnownBlueprints.Add(Bp);
-                    PushLootNotice(FString::Printf(TEXT("获得技能图纸 · %s"),*LDHUD::ContentName(Content,Bp.ToString())),0);
-                }
-            }
             for(const FLDCardInstanceView& C:Progression->Cards)
             {
                 if(!LootKnownCardSerials.Contains(C.Serial))
@@ -2381,11 +2371,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         for(const FLDFieldRewardView& Reward:FieldRewardWatch.Observe(Progression,O.Match))
         {
             const FString Line=LDHUD::FieldRewardNotice(Reward,Content);
-            if(!Line.IsEmpty())
-            {
-                const uint8 Kind=Reward.Result==ELDFieldRewardResult::Blueprint?0:1;
-                PushLootNotice(Line,Kind);
-            }
+            if(!Line.IsEmpty()){PushLootNotice(Line,1);}
         }
         for(const FString& MedalLine:MedalDropWatch.Observe(Progression,O.Match,Content))
         {
@@ -2538,9 +2524,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 if(const FLDDemoAbilityDefinition* Ability=Content->Abilities.FindByPredicate([&Input](const FLDDemoAbilityDefinition& Candidate)
                     {return FName(*Candidate.Id)==Input.DefinitionId;}))
                 {
-                    const FLDDemoAbilityBranch* Branched=Ability->FindBranch(Input.Branch);
-                    const FLDDemoAbilityValues& Values=Branched?Branched->Values:Ability->Values;
-                    if(Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Eff){return Eff.GetOp()==ELDDemoEffectOp::Dash;}))
+                    if(Ability->Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Eff){return Eff.GetOp()==ELDDemoEffectOp::Dash;}))
                     {
                         SlotControlMask|=uint8(ELDCombatControlBlock::Displacement);
                     }
@@ -2596,7 +2580,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         HudSetText(Entry.Key,View.Key);HudSetText(Entry.Glyph,View.Glyph);
         // The skill's composed icon: its base (a recipe's or the delivery's), its main card's emblem, its element's badge.
         const LDHUD::FComposedIcon Composed=Index<3&&Input.bHasSource
-            ?LDHUD::ComposedIcon(Content,Progression,Input.DefinitionId,Input.Branch):LDHUD::FComposedIcon();
+            ?LDHUD::ComposedIcon(Content,Progression,Input.DefinitionId):LDHUD::FComposedIcon();
         const FString& BaseIcon=Composed.BaseIconId.IsEmpty()?View.IconId:Composed.BaseIconId;
         {
             const int32 Tint=int32(HudIconTintOf(Look));
@@ -4188,9 +4172,6 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     {
         float RangeCm=0.f,ConeDegrees=0.f,HalfWidthCm=0.f;
         bool bDirection=false,bUnitTarget=false,bPoint=false,bCorridor=false;
-        // Vector-aimed shape (LDCombatSourceRules::VectorAimed): the cordon line or the fan rectangle.
-        bool bCordonShape=false,bFanShape=false;
-        double ShapeLengthCm=0.,ShapeHalfWidthCm=0.;
         ELDDemoSkillElement SkillElem=ELDDemoSkillElement::None;
         TArray<float,TInlineAllocator<4>> EndpointRadiiCm;
         const FLDCombatEntryView* Source=nullptr;
@@ -4213,15 +4194,8 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 {return Row.Id==Source->DefinitionId.ToString();});
                 if(Ability)
                 {
-                    ELDSkillBranch ActivePath=ELDSkillBranch::None;
-                    for(const FLDActiveSlotView& Learned:Own.Growth.Progression.Actives)
-                    {
-                        if(Learned.DefinitionId==Source->DefinitionId){ActivePath=Learned.Branch;break;}
-                    }
-                    const FLDDemoAbilityBranch* Branch=ActivePath!=ELDSkillBranch::None
-                        ?Ability->Branches.FindByPredicate([ActivePath](const FLDDemoAbilityBranch& B){return B.Path==ActivePath;}):nullptr;
-                    const FLDDemoTargetDefinition& TargetDef=Branch?Branch->Target:Ability->Target;
-                    SkillElem=(Branch&&Branch->Element!=ELDDemoSkillElement::None)?Branch->Element:Ability->Element;
+                    const FLDDemoTargetDefinition& TargetDef=Ability->Target;
+                    SkillElem=Ability->Element;
                     if(SkillElem==ELDDemoSkillElement::None)
                     {
                         for(const FLDCardInstanceView& Inst:Own.Growth.Progression.Cards)
@@ -4265,7 +4239,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                     {
                         HalfWidthCm=float(Self->GetCapsuleComponent()->GetScaledCapsuleRadius());
                     }
-                    const TArray<FLDDemoEffectDefinition>& Effects=Branch?Branch->Values.Effects:Ability->Values.Effects;
+                    const TArray<FLDDemoEffectDefinition>& Effects=Ability->Values.Effects;
                     auto PushRadius=[&EndpointRadiiCm](double R)
                     {
                         if(R>8.)
@@ -4279,30 +4253,6 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                     };
                     for(const FLDDemoEffectDefinition& Ef:Effects)
                     {
-                        if(Ef.GetOp()==ELDDemoEffectOp::CordonLine||Ef.GetOp()==ELDDemoEffectOp::Fan)
-                        {
-                            bCordonShape=Ef.GetOp()==ELDDemoEffectOp::CordonLine;
-                            bFanShape=!bCordonShape;
-                            ShapeLengthCm=RationalCm(Ef.RadiusCm);
-                            ShapeHalfWidthCm=bCordonShape?FMath::Max(25.,RationalCm(Ef.ExtraDistanceCm)*.5):RationalCm(Ef.ExtraDistanceCm)*.5;
-                            continue;
-                        }
-                        if(Ef.GroundKind!=0)
-                        {
-                            const FLDDemoGroundParameters& GP=Content.Parameters.Ground;
-                            double BaseR=0.;
-                            switch(Ef.GroundKind)
-                            {
-                            case 1: BaseR=RationalCm(GP.PuddleRadiusCm); break;
-                            case 2: BaseR=RationalCm(GP.IceRadiusCm); break;
-                            case 3: BaseR=RationalCm(GP.FireRadiusCm); break;
-                            case 4: BaseR=RationalCm(GP.MiasmaRadiusCm); break;
-                            case 5: BaseR=RationalCm(GP.FieldRadiusCm); break;
-                            default: break;
-                            }
-                            if(Ef.RatioBp>0){BaseR=BaseR*double(Ef.RatioBp)/10000.;}
-                            PushRadius(BaseR);
-                        }
                         const double DirectR=RationalCm(Ef.RadiusCm);
                         if(DirectR>0.&&(bPoint||TargetMode==ELDDemoTargetMode::DirectionProjectile||TargetMode==ELDDemoTargetMode::DirectionDash))
                         {
@@ -4363,43 +4313,6 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             else if(!bPoint)
             {
                 DrawWorldSegment(Start,End,Preview,2.6f);
-            }
-            if(bPoint&&(bCordonShape||bFanShape)&&ShapeLengthCm>0.&&ShapeHalfWidthCm>0.)
-            {
-                // The whole shape where it will stand: dragged from its start, else at the pointer with the default facing.
-                const auto InReach=[&](const FVector& At)
-                {
-                    const FVector Offset=FVector(At.X-AuthorityFeet.X,At.Y-AuthorityFeet.Y,0).GetClampedToMaxSize(double(RangeCm));
-                    return FVector(Feet.X+Offset.X,Feet.Y+Offset.Y,Feet.Z+4.f);
-                };
-                ELDCombatEntry VectorEntry=ELDCombatEntry::None;
-                FVector VectorStart=FVector::ZeroVector;
-                const bool bDrag=PC->ReadVectorAim(VectorEntry,VectorStart)
-                    &&FVector::Dist2D(AimWorldPoint,VectorStart)>=LDCombatSourceRules::VectorAimDeadzoneCm;
-                FVector A,B;
-                if(bDrag)
-                {
-                    const FVector Facing=FVector(AimWorldPoint.X-VectorStart.X,AimWorldPoint.Y-VectorStart.Y,0).GetSafeNormal();
-                    A=InReach(VectorStart);
-                    B=A+Facing*ShapeLengthCm;
-                }
-                else
-                {
-                    const FVector At=InReach(AimWorldPoint);
-                    FVector Cast=FVector(At.X-Feet.X,At.Y-Feet.Y,0).GetSafeNormal();
-                    if(Cast.IsNearlyZero()){Cast=Self->GetActorForwardVector().GetSafeNormal2D();}
-                    const FVector Axis=bCordonShape?FVector(-Cast.Y,Cast.X,0):Cast;
-                    A=bCordonShape?At-Axis*ShapeLengthCm*.5:At;
-                    B=A+Axis*ShapeLengthCm;
-                }
-                const FVector Along=(B-A).GetSafeNormal();
-                const FVector Side=FVector(-Along.Y,Along.X,0)*ShapeHalfWidthCm;
-                DrawWorldSegment(A+Side,B+Side,Preview,2.4f);
-                DrawWorldSegment(A-Side,B-Side,Preview,2.4f);
-                DrawWorldSegment(A+Side,A-Side,Preview,2.4f);
-                DrawWorldSegment(B+Side,B-Side,Preview,2.4f);
-                DrawWorldSegment(A,B,Preview.CopyWithNewOpacity(Preview.A*.42f),1.4f);
-                if(bDrag){RangeRing(A,18.f,Preview,2.2f);}
             }
             if(ConeDegrees>0.f&&RangeCm>0.f)
             {

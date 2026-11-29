@@ -53,7 +53,7 @@ LDWorkshop::FCardFacts LDWorkshop::CardFacts(FName Card,const FLDDemoContentDefi
     }
     return Facts;
 }
-LDWorkshop::FColumnHead LDWorkshop::ColumnHead(LDHUD::EStorageColumn Column,FName Active,ELDSkillBranch Branch,const FString& HolderName,
+LDWorkshop::FColumnHead LDWorkshop::ColumnHead(LDHUD::EStorageColumn Column,FName Active,const FString& HolderName,
     const FLDDemoContentDefinitions* Content)
 {
     FColumnHead Head;
@@ -79,8 +79,7 @@ LDWorkshop::FColumnHead LDWorkshop::ColumnHead(LDHUD::EStorageColumn Column,FNam
     Head.Glyph=LDHUD::IconGlyph(Head.Name);
     if(const FLDDemoAbilityDefinition* Ability=WorkshopAbility(Content,Active))
     {
-        const FLDDemoAbilityBranch* Variant=Ability->FindBranch(Branch);
-        const FLDDemoAbilityValues& Values=Variant?Variant->Values:Ability->Values;
+        const FLDDemoAbilityValues& Values=Ability->Values;
         Head.Momentum=WorkshopWhole(Values.MomentumCostP2);
         Head.Cooldown=WorkshopSeconds(Values.CooldownMs);
         for(const FLDDemoEffectDefinition& Effect:Values.Effects){WorkshopAddElement(Head.Elements,WorkshopEffectElement(Effect));}

@@ -2270,7 +2270,7 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
     bool bGood = GrowthTestReason(*this, TEXT("An offer draws"), LDProgression::DrawCardOffer(Content, Build, 3, 7, Options),
         ELDGrowthReason::None);
     LDProgression::DrawCardOffer(Content, Build, 3, 7, Again);
-    bGood &= TestTrue(TEXT("Three distinct cards, fixed by the seed"), Options.Num() == 3 && GrowthTestDistinct(Options) && Options == Again);
+    bGood &= TestTrue(TEXT("Three distinct cards, fixed by the seed"), Options.Num() == 3 && TSet<FName>(Options).Num() == 3 && Options == Again);
     const uint32 Vocab = LDProgression::BuildVocab(Content, Build);
     int32 Shared = 0, Total = 0;
     for (uint64 Seed = 1; Seed <= 400; ++Seed)
@@ -2401,10 +2401,10 @@ bool FLDGrowthCardsDuplicatesTest::RunTest(const FString& Parameters)
     // Spec §6.1: copies of one card are separate cards; each takes its own slot and any number may sit on one place.
     FLDGrowthBuild Build = Learned(Content, 6);
     uint16 A = 0, B = 0, C = 0;
-    bool bGood = GrowthTestReason(*this, TEXT("Receiving a copy"), LDProgression::ReceiveCard(Content, Build, TEXT("card_encore"), 2, A),
+    bool bGood = GrowthTestReason(*this, TEXT("Receiving a copy"), LDProgression::ReceiveCard(Content, Build, TEXT("build_blaze"), 2, A),
         ELDGrowthReason::None);
-    LDProgression::ReceiveCard(Content, Build, TEXT("card_encore"), 3, B);
-    LDProgression::ReceiveCard(Content, Build, TEXT("card_encore"), 4, C);
+    LDProgression::ReceiveCard(Content, Build, TEXT("build_blaze"), 3, B);
+    LDProgression::ReceiveCard(Content, Build, TEXT("build_blaze"), 4, C);
     bGood &= TestTrue(TEXT("Each copy has its own serial"), A == 1 && B == 2 && C == 3 && Build.Cards.Num() == 3);
     FLDCardTarget Elbow;
     Elbow.Kind = ELDCardTargetKind::Skill;
@@ -2432,45 +2432,6 @@ bool FLDGrowthCardsDuplicatesTest::RunTest(const FString& Parameters)
     bGood &= GrowthTestReason(*this, TEXT("A basic attack's card on the body beside the skill copies"), LDProgression::ApplyInstallCard(Content,
         Three, Basic, OnBody, Live(), Mixed), ELDGrowthReason::None);
     bGood &= GrowthTestReason(*this, TEXT("A body card on the dash is refused"), LDProgression::ApplyInstallCard(Content, Mixed, Body, OnDash,
-        Live(), Wrong), ELDGrowthReason::InvalidTarget);
-    // An element medal: no capacity, a skill's or the body's element slot, and a second medal swaps the first out.
-    uint16 Fire = 0, Rot = 0;
-    LDProgression::ReceiveCard(Content, Mixed, TEXT("medal_fire"), 7, Fire);
-    LDProgression::ReceiveCard(Content, Mixed, TEXT("medal_rot"), 8, Rot);
-    const int32 Before = LDProgression::InstalledCards(Content, Mixed);
-    FLDGrowthBuild WithFire, Swapped;
-    bGood &= GrowthTestReason(*this, TEXT("A medal goes into the body's element slot"), LDProgression::ApplyInstallCard(Content, Mixed, Fire, OnBody,
-        Live(), WithFire), ELDGrowthReason::None);
-    bGood &= TestEqual(TEXT("A medal takes no workshop capacity"), LDProgression::InstalledCards(Content, WithFire), Before);
-    TArray<uint16> Out;
-    bGood &= GrowthTestReason(*this, TEXT("A second medal into the same slot"), LDProgression::ApplyInstallCard(Content, WithFire, Rot, OnBody,
-        Live(), Swapped, 0, &Out), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("The second medal swaps the first back to the library"), Out == TArray<uint16>({Fire})
-        && !Swapped.FindCard(Fire)->IsInstalled() && Swapped.FindCard(Rot)->IsInstalled());
-    // Same-color medal fusion (Lv1 -> Lv2 -> Lv3) and reversible unpack back to library.
-    uint16 Fire2 = 0, Fire3 = 0, Fire4 = 0;
-    LDProgression::ReceiveCard(Content, WithFire, TEXT("medal_fire"), 9, Fire2);
-    LDProgression::ReceiveCard(Content, WithFire, TEXT("medal_fire"), 10, Fire3);
-    LDProgression::ReceiveCard(Content, WithFire, TEXT("medal_fire"), 11, Fire4);
-    FLDGrowthBuild Fused2, Fused3, Refused4, Unpacked;
-    bGood &= GrowthTestReason(*this, TEXT("Fusing second same-element medal to Tier 2"),
-        LDProgression::ApplyInstallCard(Content, WithFire, Fire2, OnBody, Live(), Fused2), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("Tier 2 merges the duplicate serial into the host medal"),
-        Fused2.FindCard(Fire) && Fused2.FindCard(Fire)->Tier == 2 && !Fused2.FindCard(Fire2));
-    bGood &= GrowthTestReason(*this, TEXT("Fusing third same-element medal to Tier 3"),
-        LDProgression::ApplyInstallCard(Content, Fused2, Fire3, OnBody, Live(), Fused3), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("Tier 3 reaches the cap"), Fused3.FindCard(Fire) && Fused3.FindCard(Fire)->Tier == 3 && !Fused3.FindCard(Fire3));
-    bGood &= GrowthTestReason(*this, TEXT("A fourth same-element medal past Tier 3 is refused"),
-        LDProgression::ApplyInstallCard(Content, Fused3, Fire4, OnBody, Live(), Refused4), ELDGrowthReason::InvalidTarget);
-    bGood &= GrowthTestReason(*this, TEXT("Uninstalling a Tier 3 medal unpacks all three copies back to library"),
-        LDProgression::ApplyUninstallCard(Content, Fused3, Fire, Live(), Unpacked), ELDGrowthReason::None);
-    int32 UnpackedFireCopies = 0;
-    for (const FLDCardInstance& Inst : Unpacked.Cards)
-    {
-        if (Inst.Id == TEXT("medal_fire") && !Inst.IsInstalled() && Inst.Tier == 1) { ++UnpackedFireCopies; }
-    }
-    bGood &= TestEqual(TEXT("Three library copies + the untouched fourth = 4 tier-1 copies"), UnpackedFireCopies, 4);
-    bGood &= GrowthTestReason(*this, TEXT("A medal on the dash is refused"), LDProgression::ApplyInstallCard(Content, WithFire, Rot, OnDash,
         Live(), Wrong), ELDGrowthReason::InvalidTarget);
     return bGood;
 }
