@@ -225,8 +225,6 @@
     "EMPOWER.WardFuseSec": {"unit": "s", "value": 0.15},
     "EMPOWER.GroundSec": {"unit": "s", "value": 3},
     "EMPOWER.WallStunSec": {"unit": "s", "value": 0.6},
-    "EMPOWER.CounterStunSec": {"unit": "s", "value": 0.5},
-    "EMPOWER.TouchStunSec": {"unit": "s", "value": 0.6},
     "EMPOWER.ConeAngleScale": {"unit": "ratio", "value": 2},
     "EMPOWER.ElementFireBurnStacks": 3,
     "EMPOWER.ElementWaterSlow": {"unit": "ratio", "value": 0.45},

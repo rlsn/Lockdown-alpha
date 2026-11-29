@@ -704,8 +704,6 @@ def _validate_build_card(row, ops, zone_interval):
             plain = "delay" not in effect and "free_cast" not in effect
         elif op == "bag":
             plain = "hp_ratio" not in effect
-        elif op == "contact_trap":
-            plain = "wire_distance" not in effect and "wire_base" not in effect and "wire_ap_ratio" not in effect
         require(plain, "ObjectShape", identity, "a build card's effect takes the plain form the composer merges")
     return zone_interval
 

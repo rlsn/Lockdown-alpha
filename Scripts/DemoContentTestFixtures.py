@@ -16,12 +16,6 @@ def q(unit, value):
 
 
 
-def simple_ranks(tag):
-    """Six rank steps that each lengthen the cooldown a little: the smallest valid ranks of a synthetic active."""
-    q = lambda unit, value: {"unit": unit, "value": value}
-    return {step: {"name": f"测试分支{tag}{step}", "text": "冷却变长。", "patches": [{"op": "cooldown", "add": q("s", 0.5)}]}
-            for step in ("2A", "3A1", "3A2", "2B", "3B1", "3B2")}
-
 def content_fixture():
     parameters = {}
     for stat, unit, base, per_level, minimum, maximum in (
@@ -50,8 +44,8 @@ def content_fixture():
         ("EMPOWER.FistConeRatio", "ratio", 0.5), ("EMPOWER.FistPushCm", "cm", 100), ("EMPOWER.QuakeRadiusCm", "cm", 150),
         ("EMPOWER.QuakeSlow", "ratio", 0.25), ("EMPOWER.QuakeSlowSec", "s", 1), ("EMPOWER.ShapeScale", "ratio", 1.25),
         ("EMPOWER.GuardBurstRatio", "ratio", 0.5), ("EMPOWER.GuardBurstRadiusCm", "cm", 250), ("EMPOWER.WardFuseSec", "s", 0.2),
-        ("EMPOWER.GroundSec", "s", 2.5), ("EMPOWER.WallStunSec", "s", 0.5), ("EMPOWER.CounterStunSec", "s", 0.4),
-        ("EMPOWER.TouchStunSec", "s", 0.5), ("EMPOWER.ConeAngleScale", "ratio", 1.75),
+        ("EMPOWER.GroundSec", "s", 2.5), ("EMPOWER.WallStunSec", "s", 0.5),
+        ("EMPOWER.ConeAngleScale", "ratio", 1.75),
         ("EMPOWER.ElementWaterSlow", "ratio", 0.4), ("EMPOWER.ElementWaterSlowSec", "s", 1.25),
         ("EMPOWER.ElementShockReactionRatio", "ratio", 0.5), ("EMPOWER.ElementRotDurationScale", "ratio", 2),
         ("EMPOWER.ElementChillRootSec", "s", 0.5),
@@ -197,8 +191,6 @@ def content_fixture():
         parameters[key] = q(unit, value)
     parameters["AIRDROP.LandSec"] = [q("s", 30), q("s", 90), q("s", 150)]
     parameters["DAILY.DeliveryLandSec"] = [q("s", value) for value in (10, 40, 70, 100, 130, 160, 190, 220)]
-    parameters["SKILL.RankBaseScale"] = [q("ratio", 1), q("ratio", 1.25), q("ratio", 1.75)]
-    parameters["SKILL.RankRatioScale"] = [q("ratio", 1), q("ratio", 1.125), q("ratio", 1.25)]
     parameters["SKILL.PointLevels"] = [3, 6, 9]
     parameters["COMBO.StepRatios"] = [q("ratio", 0.75), q("ratio", 1), q("ratio", 1.5)]
     parameters["SHOWDOWN.SprayRatchetSec"] = [q("s", 1), q("s", 2)]
@@ -221,11 +213,11 @@ def content_fixture():
         "DAILY.Count": 3, "DAILY.RainPuddles": 4, "DAILY.RumorLeaders": 2,
         "AFFIX.FridgeCardOffer": 4, "AFFIX.BonusCardOffer": 4, "AFFIX.AuditSkillPointsMax": 2,
         "EXPLORE.LockerCount": 5, "EXPLORE.LockerCardOffer": 4, "EXPLORE.PeddlerCardOffer": 4,
-        "GROWTH.KeystoneThresholdPoints": 18, "GROWTH.ActiveSkipPoints": 2, "GROWTH.BlueprintSellPoints": 2,
+        "GROWTH.KeystoneThresholdPoints": 18,
         "CARDS.CapacityBase": 5, "CARDS.LevelsPerSlot": 4, "CARDS.OfferSize": 3, "CARDS.FreeRerolls": 2,
         "CARDS.RerollsPerRest": 1, "CARDS.VocabWeight": q("ratio", 1.2), "CARDS.SkipPoints": 1, "CARDS.OfferEveryLevels": 1, "CARDS.IdleCarrySec": q("s", 4),
-        "SHOP.CardSlots": 3, "SHOP.VocabCardSlots": 1, "SHOP.VocabWeight": q("ratio", 1.8), "SHOP.SkillSlots": 1, "SHOP.CardPrice": 3,
-        "SHOP.SkillPrice": 3, "SHOP.RefreshPrice": 0, "SHOP.RefreshStep": 2, "SHOP.SkillPointPrice": 4,
+        "SHOP.CardSlots": 3, "SHOP.VocabCardSlots": 1, "SHOP.VocabWeight": q("ratio", 1.8), "SHOP.CardPrice": 3,
+        "SHOP.RefreshPrice": 0, "SHOP.RefreshStep": 2, "SHOP.SkillPointPrice": 4,
         "SHOP.SkillPointMaxPerMatch": 2, "SHOP.MedalPrice": 4, "SHOP.MedalMaxPerMatch": 1,
         "DAMAGE.FactorTechCap": q("ratio", 500), "CHAIN.MaxDepth": 8, "CHAIN.MaxEffectsPerStep": 64,
         "CHAIN.EndSec": q("s", 2), "CHAIN.MinKeySteps": 2,
@@ -252,46 +244,22 @@ def content_fixture():
         "CampGroupRetaliation": True, "CampReturningDamageable": True, "CampReturningControllable": True,
         "CampResetPolicy": "ReturnThenReset", "CampMomentumPolicy": "NotApplicable",
     }
-    # Synthetic #198-shaped single-level actives; only stare_down stays out of the opening pool.
-    abilities = [
-        {
-            "id": "active_snark_bolt", "opening": True, "cooldown_family": "cd_snark_bolt", "windup": q("s", 0.125),
-            "element": "none", "hit_type": "projectile",
-            "target": {"mode": "DirectionProjectile", "range": q("cm", 350), "projectile_radius": q("cm", 15), "projectile_speed": q("cm/s", 900)},
-            "momentum_cost": q("momentum", 6), "cooldown": q("s", 3),
-            "effects": [{"op": "damage", "base": q("points", 8), "ad_ratio": q("ratio", 0),
-                         "ap_ratio": q("ratio", 0.125), "max_hp_ratio": q("ratio", 0), "damage_type": "Magical"},
-                        {"op": "slow", "ratio": q("ratio", 0.25), "duration": q("s", 0.5)},
-                        {"op": "slipper_pickup", "duration": q("s", 3), "radius": q("cm", 100),
-                         "refund_ratio": q("ratio", 0.5), "stats": {"AttackSpeedBonusRatio": q("ratio", 0.1)}, "buff_duration": q("s", 2)}],
-        },
-        {
-            "id": "active_not_mad", "opening": True, "cooldown_family": "cd_not_mad",
-            "target": {"mode": "Self"}, "windup": q("s", 0), "momentum_cost": q("momentum", 4), "cooldown": q("s", 7),
-            "element": "none", "hit_type": "self",
-            "effects": [{"op": "shield", "base": q("hp", 20), "ap_ratio": q("ratio", 0.2), "duration": q("s", 1.25)},
-                        {"op": "dispel_slow"}, {"op": "dispel_root"}],
-        },
-        {
-            "id": "active_pants_down", "opening": True, "cooldown_family": "cd_pants_down",
-            "target": {"mode": "DirectionLine", "range": q("cm", 250), "half_width": q("cm", 45)}, "windup": q("s", 0.125), "momentum_cost": q("momentum", 7), "cooldown": q("s", 9),
-            "element": "none", "hit_type": "area",
-            "effects": [{"op": "damage", "base": q("points", 5), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0.1), "max_hp_ratio": q("ratio", 0), "damage_type": "Magical"},
-                        {"op": "root", "duration": q("s", 0.25)},
-                        {"op": "breach", "stacks": 2},
-                        {"op": "grab_line", "extra_duration": q("s", 0.25)}],
-        },
-        {
-            "id": "active_stare_down", "opening": False, "cooldown_family": "cd_stare_down",
-            "target": {"mode": "Self"}, "windup": q("s", 0.125), "momentum_cost": q("momentum", 5), "cooldown": q("s", 11),
-            "element": "none", "hit_type": "area",
-            "effects": [{"op": "taunt", "radius": q("cm", 150), "duration": q("s", 0.5)},
-                        {"op": "timed_stat_bonus", "stats": {"ArmorFlat": q("points", 3), "MagicResistFlat": q("points", 2)},
-                         "duration": q("s", 1.5)}],
-        },
-    ]
-    for index, ability in enumerate(abilities):
-        ability["ranks"] = simple_ranks(index)
+    # Synthetic crafted delivery rows: one per Q/W/E slot and delivery, sharing the slot's cooldown family.
+    damage = {"op": "damage", "base": q("points", 8), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
+              "adaptive_ratio": q("ratio", 0.25), "max_hp_ratio": q("ratio", 0), "damage_type": "Physical"}
+    deliveries = {
+        "ground": ("area", {"mode": "GroundPoint", "range": q("cm", 400)},
+                   [{"op": "ground_impact", "radius": q("cm", 150), "inner_radius": q("cm", 80), "outer_ratio": q("ratio", 0.5),
+                     "delay": q("s", 0.25)}, damage]),
+        "directional": ("projectile", {"mode": "DirectionProjectile", "range": q("cm", 350), "projectile_radius": q("cm", 15),
+                                       "projectile_speed": q("cm/s", 900)}, [damage]),
+        "targeted": ("targeted", {"mode": "Unit", "range": q("cm", 300)}, [damage]),
+        "self": ("area", {"mode": "Self"}, [{"op": "self_area", "radius": q("cm", 200)}, damage]),
+    }
+    abilities = [{"id": f"craft_{slot}_{delivery}", "cooldown_family": f"cd_craft_{slot}", "element": "none", "hit_type": hit_type,
+                  "target": deepcopy(target), "windup": q("s", 0.125), "momentum_cost": q("momentum", 6), "cooldown": q("s", 3),
+                  "effects": deepcopy(effects)}
+                 for slot in ("q", "w", "e") for delivery, (hit_type, target, effects) in deliveries.items()]
     stats = [
         {"id": "stat_physique", "per_point": {"MaxHPFlat": q("hp", 10), "HPRegenFlat": q("hp/s", 0.125)}},
         {"id": "stat_thick_skin", "per_point": {"ArmorFlat": q("points", 1), "MagicResistFlat": q("points", 1.5)}},
@@ -370,7 +338,7 @@ def content_fixture():
                 "icon_id": "icon_" + identity} for identity in identities]
     display[0]["portrait_icon_id"] = "portrait_character_demo"
     # Card templates: an active reads [op.field] of its effects, a stat [per_point.<Stat>] of one point.
-    next(row for row in display if row["id"] == "active_snark_bolt")["description_text"] += " [damage.amount] [slow.ratio] [slow.duration]"
+    next(row for row in display if row["id"] == "craft_q_directional")["description_text"] += " [damage.amount]"
     next(row for row in display if row["id"] == "stat_brains")["description_text"] += " [per_point.APFlat] [per_point.MomentumRegenFlat]"
     next(row for row in display if row["id"] == "card_breach_fist")["description_text"] += " [breach.basic_count]"
     return {
@@ -383,7 +351,7 @@ def content_fixture():
         "abilities": abilities, "stats": stats, "cards": cards, "final_mods": finals, "camps": camps, "boss": boss,
         "progression": {"max_level": 16, "active_slots": 3, "xp_start": 0,
                         "xp_thresholds": [0, 50, 110, 180, 260, 350, 450, 560, 680, 810, 950, 1100, 1260, 1430, 1610, 1800],
-                        "active_offer_levels": [4, 9]},
+                        "slot_levels": [4, 9]},
         "world": {"map_id": "demo_world", "spawn_ids": named["Spawn"], "camp_ids": named["Camp"], "capture_id": "capture",
                   "pk_spawn_ids": [f"pk_spawn_{n}" for n in range(8)], "pk_throw_id": "pk_throw"},
         "display": display,

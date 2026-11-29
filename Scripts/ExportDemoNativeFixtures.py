@@ -148,20 +148,19 @@ CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
 def effect(value):
     result = {
         "Opcode": value["opcode"], "BaseP2": 0, "ADRatioBp": 0, "APRatioBp": 0, "AdaptiveRatioBp": 0, "MaxHPRatioBp": 0,
-        "ResistRatioBp": 0, "HealMissingBp": 0, "DamageType": 0,
+        "ResistRatioBp": 0, "DamageType": 0,
         "DurationMs": 0, "DelayMs": 0, "RatioBp": 0,
         "DistanceCm": rational(), "RadiusCm": rational(), "Stats": [],
         "ArmorRatioBp": 0, "IntervalMs": 0, "CriticalMultiplierBp": 0,
         "Trigger": 0, "AmountMs": 0, "StepRate": rational(),
         "MultiplierBp": 0, "Count": 0, "BasicCount": 0, "SecondaryRatioBp": 0, "SecondaryDurationMs": 0,
-        "LimitP2": 0, "bEveryContact": False, "Element": 0, "AngleDegrees": rational(), "CostRatioBp": 0,
-        "ExtraDurationMs": 0, "ExtraDistanceCm": rational(), "Scope": 0, "RecastControl": 0,
-        "bOwnOnly": False, "bOnCatch": False, "bCenterOnly": False, "bAsDash": False, "bFreeDirection": False, "bAlwaysCrit": False,
-        "GroundKind": 0, "bCarryElement": False,
+        "LimitP2": 0, "Element": 0, "AngleDegrees": rational(), "CostRatioBp": 0,
+        "ExtraDurationMs": 0, "ExtraDistanceCm": rational(),
+        "bCenterOnly": False, "bAsDash": False, "bAlwaysCrit": False,
     }
     for source, dest in (
         ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("adaptive_ratio", "AdaptiveRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
-        ("resist_ratio", "ResistRatioBp"), ("heal_missing_ratio", "HealMissingBp"), ("monster_multiplier", "CostRatioBp"),
+        ("resist_ratio", "ResistRatioBp"), ("monster_multiplier", "CostRatioBp"),
         ("duration", "DurationMs"), ("delay", "DelayMs"), ("ratio", "RatioBp"), ("threshold", "RatioBp"),
         ("armor_ratio", "ArmorRatioBp"), ("interval", "IntervalMs"), ("critical_multiplier", "CriticalMultiplierBp"),
         ("cooldown", "AmountMs"), ("momentum", "BaseP2"),
@@ -211,18 +210,9 @@ def effect(value):
         result["Trigger"] = TRIGGERS.index(value["trigger"])
     if "element" in value:
         result["Element"] = ELEMENTS.index(value["element"])
-    if value.get("op") == "channel_cone":
-        result["DurationMs"] = result["IntervalMs"] * (result["Count"] - 1)
-        if "slow_waves" in value:
-            result["BasicCount"] = value["slow_waves"]
     branch_terms(value, result)
     card_terms(value, result)
     element_terms(value, result)
-    # #198 dash_contact: First touches one body (Count 1); Every touches each body once.
-    if value.get("targets") == "First":
-        result["Count"] = 1
-    elif value.get("targets") == "Every":
-        result["bEveryContact"] = True
     return result
 
 
@@ -327,25 +317,10 @@ def card_terms(value, result):
         result["RatioBp"] = scalar(value["skill_bonus"])
 
 
-GROUND_KINDS = ("none", "puddle", "ice", "fire", "miasma", "field", "blizzard")
-
-
 def element_terms(value, result):
     """Issue #287 spec §8 element and ground-state fields, into the slots the native importer reads them into."""
     op = value.get("op")
-    if op == "ground_state":
-        result["GroundKind"] = GROUND_KINDS.index(value["kind"])
-        result["RatioBp"] = scalar(value["radius_ratio"]) if "radius_ratio" in value else 0
-        result["SecondaryRatioBp"] = scalar(value["vulnerable"]) if "vulnerable" in value else 0
-        result["MultiplierBp"] = scalar(value["attack_slow"]) if "attack_slow" in value else 0
-    elif op == "fan":
-        result["RadiusCm"] = rational(value["length"])
-        result["ExtraDistanceCm"] = rational(value["width"])
-        result["AngleDegrees"] = rational(value["sweep"]) if "sweep" in value else rational()
-        result["ExtraDurationMs"] = scalar(value["stun_duration"]) if "stun_duration" in value else 0
-        result["SecondaryDurationMs"] = 0
-        result["bCarryElement"] = bool(value.get("carry_element", False))
-    elif op == "dash_ice":
+    if op == "dash_ice":
         result["RadiusCm"] = rational(value["width"])
     elif op == "bag":
         result["BaseP2"] = scalar(value["hp_base"])
@@ -353,63 +328,24 @@ def element_terms(value, result):
         result["RatioBp"] = scalar(value["hp_ratio"]) if "hp_ratio" in value else 0
         result["DistanceCm"] = rational(value["size"])
         result["ExtraDistanceCm"] = rational(value["wall_width"]) if "wall_width" in value else rational()
-    elif op == "channel_cone" and "final_root" in value:
-        result["ExtraDurationMs"] = scalar(value["final_root"])
-    elif op == "follow_up":
-        if "rot_duration" in value:
-            result["ExtraDurationMs"] = scalar(value["rot_duration"])
-            # The importer gives a rotting follow-up the rot element (electrify and wet take precedence).
-            if not value.get("electrify") and not value.get("wet"):
-                result["Element"] = ELEMENTS.index("rot")
-        if "momentum" in value:
-            result["LimitP2"] = scalar(value["momentum"])
-            result["BaseP2"] = scalar(value["base"]) if "base" in value else 0
-
-
 def branch_terms(value, result):
     """Skill branch fields (issue #287 spec §5.1), into the slots the native importer reads them into."""
     op = value.get("op")
     for source in ("wall_stun", "ghost", "last_stun", "center_stun", "same_target_stun", "free_cast"):
         if source in value:
             result["ExtraDurationMs"] = scalar(value[source])
-    for source, flag in (("own", "bOwnOnly"), ("on_catch", "bOnCatch"), ("center", "bCenterOnly"), ("as_dash", "bAsDash"),
-                         ("free_direction", "bFreeDirection"), ("crit", "bAlwaysCrit")):
+    for source, flag in (("center", "bCenterOnly"), ("as_dash", "bAsDash"), ("crit", "bAlwaysCrit")):
         if source in value:
             result[flag] = value[source]
     if "electrify" in value and value["electrify"]:
         result["Element"] = ELEMENTS.index("electric")
     if "wet" in value and value["wet"]:
         result["Element"] = ELEMENTS.index("water")
-    if op == "vulnerable":
-        result["Scope"] = ("all", "skill", "basic").index(value["scope"])
-    elif op == "next_basic_amp":
-        result["RatioBp"] = scalar(value["ratio"])
-    elif op == "momentum_steal":
+    if op == "momentum_steal":
         result["MultiplierBp"] = scalar(value["ratio"])
         result["RatioBp"] = 0
-    elif op == "follow_up":
-        if "attack_slow" in value:
-            result["RatioBp"] = scalar(value["attack_slow"])
-            result["DurationMs"] = scalar(value["attack_slow_duration"])
-    elif op == "recast":
-        result["DurationMs"] = scalar(value["window"])
-        result["MultiplierBp"] = scalar(value["damage_ratio"])
-        result["RecastControl"] = ("same", "root", "disarm").index(value["control"])
-        result["SecondaryDurationMs"] = scalar(value["control_duration"])
-    elif op == "self_buff" and "cut" in value:
-        result["RatioBp"] = scalar(value["cut"])
-    elif op == "burn_burst":
-        result["DamageType"] = 1
-    elif op == "pulse":
-        result["LimitP2"] = scalar(value["momentum"]) if "momentum" in value else 0
-        result["BaseP2"] = scalar(value["shield_base"]) if "shield_base" in value else 0
-        result["MaxHPRatioBp"] = scalar(value["shield_max_hp_ratio"]) if "shield_max_hp_ratio" in value else 0
     elif op == "shield_burst_break":
         result["DamageType"] = 1
-    elif op == "basic_rider" and "breach" in value:
-        result["Count"] = value["breach"]
-    elif op == "delayed_burst":
-        result["RatioBp"] = scalar(value["reaction_ratio"])
     elif op == "empower_basic":
         if "momentum" in value:
             result["LimitP2"] = scalar(value["momentum"])
@@ -418,76 +354,6 @@ def branch_terms(value, result):
             result["BasicCount"] = value["breach"]
         if "windup_scale" in value:
             result["MultiplierBp"] = scalar(value["windup_scale"])
-    elif op == "ground_impact" and "linger" in value:
-        result["SecondaryDurationMs"] = scalar(value["linger"])
-    elif op == "contact_trap":
-        if "max" in value:
-            result["Count"] = value["max"]
-        if "wire_distance" in value:
-            result["ExtraDistanceCm"] = rational(value["wire_distance"])
-            result["BaseP2"] = scalar(value["wire_base"]) if "wire_base" in value else 0
-            result["APRatioBp"] = scalar(value["wire_ap_ratio"]) if "wire_ap_ratio" in value else 0
-    elif op == "echo_impact" and "center_ratio" in value:
-        result["RatioBp"] = scalar(value["center_ratio"])
-    elif op == "grab_line":
-        result["ExtraDurationMs"] = scalar(value["extra_duration"])
-        result["RatioBp"] = scalar(value["miss_slow"]) if "miss_slow" in value else 0
-        result["DurationMs"] = scalar(value["miss_slow_duration"]) if "miss_slow_duration" in value else 0
-    elif op == "backstab_lunge":
-        result["DurationMs"] = scalar(value["stun_duration"])
-        result["SecondaryDurationMs"] = 0
-        result["SecondaryRatioBp"] = scalar(value["execute_threshold"]) if "execute_threshold" in value else 0
-        result["RatioBp"] = scalar(value["execute_ratio"]) if "execute_ratio" in value else 0
-        result["CostRatioBp"] = scalar(value["stun_refund"]) if "stun_refund" in value else 0
-        result["ExtraDurationMs"] = scalar(value["disarm_duration"]) if "disarm_duration" in value else 0
-        if "crit_shock_radius" in value:
-            result["RadiusCm"] = rational(value["crit_shock_radius"])
-    elif op == "parry_stance":
-        result["RatioBp"] = scalar(value["cut"])
-        result["SecondaryDurationMs"] = scalar(value["disarm_duration"])
-        result["Count"] = value["combo_charges"]
-        result["IntervalMs"] = scalar(value["buff_duration"])
-        result["CostRatioBp"] = scalar(value["miss_refund"])
-        result["LimitP2"] = scalar(value["step_momentum"]) if "step_momentum" in value else 0
-        result["MultiplierBp"] = scalar(value["reflect_ratio"]) if "reflect_ratio" in value else 0
-        result["MaxHPRatioBp"] = scalar(value["shield_max_hp_ratio"]) if "shield_max_hp_ratio" in value else 0
-        result["ExtraDurationMs"] = scalar(value["melee_stun"]) if "melee_stun" in value else 0
-        result["DamageType"] = 0
-    elif op == "warcry_ring":
-        result["RatioBp"] = scalar(value["shield_per_hit_ratio"])
-        result["LimitP2"] = scalar(value["hp_radius_step"]) if "hp_radius_step" in value else 0
-        result["SecondaryRatioBp"] = scalar(value["pulse_shield_ratio"]) if "pulse_shield_ratio" in value else 0
-        result["MultiplierBp"] = scalar(value["wall_vulnerable"]) if "wall_vulnerable" in value else 0
-        result["ExtraDurationMs"] = scalar(value["wall_vulnerable_duration"]) if "wall_vulnerable_duration" in value else 0
-        result["CostRatioBp"] = scalar(value["detonate_shield_ratio"]) if "detonate_shield_ratio" in value else 0
-        if "pulse_breach" in value:
-            result["Count"] = value["pulse_breach"]
-    elif op == "slipper_pickup":
-        result["RatioBp"] = scalar(value["refund_ratio"])
-        result["SecondaryDurationMs"] = scalar(value["buff_duration"])
-    elif op == "frenzy_waves":
-        result["ExtraDistanceCm"] = rational(value["speed"])
-        result["RatioBp"] = scalar(value["lifesteal"]) if "lifesteal" in value else 0
-        result["SecondaryRatioBp"] = 0
-        result["MultiplierBp"] = scalar(value["third_multiplier"]) if "third_multiplier" in value else 0
-        result["ExtraDurationMs"] = scalar(value["extend_on_kill"]) if "extend_on_kill" in value else 0
-        result["LimitP2"] = scalar(value["kill_momentum"]) if "kill_momentum" in value else 0
-        if "breach" in value:
-            result["Count"] = value["breach"]
-        result["DamageType"] = 0
-    elif op == "cordon_line":
-        result["RadiusCm"] = rational(value["length"])
-        result["ExtraDistanceCm"] = rational(value["width"])
-        result["RatioBp"] = scalar(value["ally_amp"])
-        result["SecondaryRatioBp"] = scalar(value["vulnerable_ratio"])
-        result["SecondaryDurationMs"] = scalar(value["vulnerable_duration"])
-        result["ExtraDurationMs"] = scalar(value["second_stun"]) if "second_stun" in value else 0
-        result["AmountMs"] = scalar(value["crossing_haste"]) if "crossing_haste" in value else 0
-        result["MultiplierBp"] = scalar(value["crossing_speed_ratio"]) if "crossing_speed_ratio" in value else 0
-        if "crossing_pierce" in value:
-            result["Count"] = value["crossing_pierce"]
-
-
 def values(value):
     return {
         "MomentumCostP2": scalar(value["momentum_cost"]) if "momentum_cost" in value else 0, "CooldownMs": scalar(value["cooldown"]),
@@ -650,7 +516,7 @@ def parameter_projection(parameters):
         ("PK.ParticipationPoints", "PKParticipationPoints"), ("PK.WinnerPointsMax", "PKWinnerPointsMax"),
         ("PK.BettingPoolMaxPoints", "PKBettingPoolMaxPoints"),
         ("LIFE.SpawnChoiceCount", "SpawnChoiceCount"),
-        ("GROWTH.KeystoneThresholdPoints", "KeystoneThresholdPoints"), ("GROWTH.ActiveSkipPoints", "ActiveSkipPoints"), ("GROWTH.BlueprintSellPoints", "BlueprintSellPoints"),
+        ("GROWTH.KeystoneThresholdPoints", "KeystoneThresholdPoints"),
         ("CHAIN.MaxDepth", "ChainMaxDepth"), ("CHAIN.MaxEffectsPerStep", "ChainMaxEffectsPerStep"),
         ("CHAIN.MinKeySteps", "ChainMinKeySteps"),
     ):
@@ -757,7 +623,7 @@ def parameter_projection(parameters):
         "LockerStayMs": scalar(x("LockerStaySec")),
     }
     result["Shop"] = {dest: parameters["SHOP." + dest] for dest in (
-        "CardSlots", "VocabCardSlots", "SkillSlots", "CardPrice", "SkillPrice", "RefreshPrice", "RefreshStep",
+        "CardSlots", "VocabCardSlots", "CardPrice", "RefreshPrice", "RefreshStep",
         "SkillPointPrice", "SkillPointMaxPerMatch", "MedalPrice", "MedalMaxPerMatch")}
     result["Shop"]["VocabWeightBp"] = scalar(parameters["SHOP.VocabWeight"])
     result["AI"] = {}
@@ -811,7 +677,6 @@ def parameter_projection(parameters):
         "GuardBurstRadiusCm": rational(parameters["EMPOWER.GuardBurstRadiusCm"]),
         "WardFuseMs": scalar(parameters["EMPOWER.WardFuseSec"]),
         "GroundLifeMs": scalar(parameters["EMPOWER.GroundSec"]), "WallStunMs": scalar(parameters["EMPOWER.WallStunSec"]),
-        "CounterStunMs": scalar(parameters["EMPOWER.CounterStunSec"]), "TouchStunMs": scalar(parameters["EMPOWER.TouchStunSec"]),
         "ConeAngleScaleBp": scalar(parameters["EMPOWER.ConeAngleScale"]),
         "FireBurnStacks": parameters["EMPOWER.ElementFireBurnStacks"],
         "WaterSlowBp": scalar(parameters["EMPOWER.ElementWaterSlow"]), "WaterSlowMs": scalar(parameters["EMPOWER.ElementWaterSlowSec"]),
@@ -820,8 +685,6 @@ def parameter_projection(parameters):
         "ChillRootMs": scalar(parameters["EMPOWER.ElementChillRootSec"]),
     }
     result["SkillRanks"] = {
-        "RankBaseScaleBp": [scalar(value) for value in parameters["SKILL.RankBaseScale"]],
-        "RankRatioScaleBp": [scalar(value) for value in parameters["SKILL.RankRatioScale"]],
         "PointLevels": list(parameters["SKILL.PointLevels"]),
         "CooldownFloorMs": scalar(parameters["SKILL.CooldownFloorSec"]),
     }
@@ -879,18 +742,10 @@ def expected_projection(compilation):
                       "BasicADRatioBp": scalar(character["basic_attack"]["ad_ratio"]),
                       "BasicIntervalMs": character["basic_attack"]["interval_ms"], "Dash": innate_dash},
         "Abilities": [{
-            "Id": row["id"], "NativeId": row["native_id"], "Opening": row["opening"], "bCrafted": row.get("crafted", False),
-            "Target": target(row["target"]),
+            "Id": row["id"], "NativeId": row["native_id"], "Target": target(row["target"]),
             "WindupMs": scalar(row["windup"]), "CooldownFamily": row["cooldown_family"],
             "Element": SKILL_ELEMENTS.index(row["element"]), "HitType": HIT_TYPES.index(row["hit_type"]),
             "VocabMask": vocab_mask(row.get("vocab", [])), "Values": values(row),
-            "Branches": [{
-                "Path": ("None", "A", "B", "A1", "A2", "B1", "B2").index(branch["path"]), "Target": target(branch["target"]),
-                "WindupMs": scalar(branch["windup"]), "Element": SKILL_ELEMENTS.index(branch["element"]),
-                "InterruptCooldownBp": scalar(branch["interrupt_cooldown"]) if "interrupt_cooldown" in branch else 0,
-                "HitType": HIT_TYPES.index(branch["hit_type"]), "VocabMask": vocab_mask(branch.get("vocab", [])),
-                "Values": values(branch),
-            } for branch in row["branches"]],
         } for row in data["abilities"]],
         "Stats": [{"Id": row["id"], "NativeId": row["native_id"], "PerPoint": stats(row["per_point"])} for row in data["stats"]],
         "Cards": [card(row) for row in data["cards"]],
@@ -904,7 +759,7 @@ def expected_projection(compilation):
         "Monsters": [], "Camps": [{"AnchorId": row["anchor_id"], "MonsterId": row["monster_id"]} for row in data["camps"]["placements"]],
         "Progression": {dest: data["progression"][source] for source, dest in (
             ("max_level", "MaxLevel"), ("active_slots", "ActiveSlots"), ("xp_start", "XPStart"),
-            ("xp_thresholds", "XPThresholds"), ("xp_to_next", "XPToNext"), ("active_offer_levels", "ActiveOfferLevels"),
+            ("xp_thresholds", "XPThresholds"), ("xp_to_next", "XPToNext"), ("slot_levels", "SlotLevels"),
         )},
         "World": {dest: data["world"][source] for source, dest in (
             ("map_id", "MapId"), ("spawn_ids", "SpawnIds"), ("camp_ids", "CampIds"), ("capture_id", "CaptureId"),
@@ -1270,14 +1125,14 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     bad_content("bool_integer", lambda d: d["parameters"].update({"AIRDROP.RewardXP": True}), "integer token")
     bad_content("string_integer", lambda d: d["parameters"].update({"AIRDROP.RewardXP": "10"}), "integer token")
     bad_content("retired_id", lambda d: d["abilities"][0].update({"native_id": 1}), "renumbered native ID")
-    bad_content("unknown_id", lambda d: d["abilities"][0].update({"id": "active_missing"}), "unknown")
-    bad_content("alias_id", lambda d: d["abilities"][0].update({"id": "Active_not_mad"}), "canonical lowercase")
+    bad_content("unknown_id", lambda d: d["abilities"][0].update({"id": "craft_missing"}), "unknown")
+    bad_content("alias_id", lambda d: d["abilities"][0].update({"id": "Craft_q_ground"}), "canonical lowercase")
     bad_content("long_id", lambda d: d["abilities"][0].update({"id": "a" * 64}), "string length")
     bad_content("duplicate_ability", lambda d: d["abilities"].__setitem__(1, deepcopy(d["abilities"][0])), "duplicate")
     bad_content("retired_rank_field", lambda d: d["abilities"][0].update({"ranks": []}), "unknown field")
-    # The bolt's first effect is damage and it does not target Self or GroundPoint (the payload sorts abilities by id).
-    bolt = lambda d: next(a for a in d["abilities"] if a["id"] == "active_snark_bolt")
-    bad_content("sock_shot_wrong_target",
+    # The directional Q's first effect is damage and it does not target Self or GroundPoint.
+    bolt = lambda d: next(a for a in d["abilities"] if a["id"] == "craft_q_directional")
+    bad_content("directional_wrong_target",
                 lambda d: bolt(d).update({"target": {"mode": "GroundPoint", "range": {"unit": "cm", "numerator": 500, "denominator": 1}}}),
                 "wrong definition target")
     bad_content("wrong_opcode", lambda d: d["abilities"][0]["effects"][0].update({"opcode": 255}), "opcode")
@@ -1307,11 +1162,9 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     bad_content("retired_stat_id", lambda d: stat(d, "stat_agility").update({"native_id": 26}), "renumbered native ID")
     bad_content("attribute_card_section", lambda d: d.update({"attributes": []}), "unknown field")
     bad_content("bad_xp_derived", lambda d: d["progression"]["xp_to_next"].__setitem__(0, 1), "XP formula")
-    bad_content("unreachable_active_offer_level", lambda d: d["progression"].update({"active_offer_levels": [1]}), "integer outside")
-    bad_content("unsorted_active_offer_levels", lambda d: d["progression"].update({"active_offer_levels": [6, 3]}),
-                "active offer levels")
+    bad_content("unreachable_slot_level", lambda d: d["progression"].update({"slot_levels": [1, 5]}), "integer outside")
+    bad_content("unsorted_slot_levels", lambda d: d["progression"].update({"slot_levels": [6, 3]}), "slot levels")
     bad_content("retired_reroll_levels", lambda d: d["progression"].update({"reroll_levels": [5]}), "unknown field")
-    bad_content("missing_opening", lambda d: d["abilities"][0].pop("opening"), "missing")
     # Spec §6: cards, their vocabulary, forms and Y25's element choices.
     piece = lambda d, identity: next(row for row in d["cards"] if row["id"] == identity)
     bad_content("card_unsorted", lambda d: d["cards"].reverse(), "ascending native ID")
@@ -1322,23 +1175,17 @@ def _export_cases(output, index, base, value_mutations, valid, written):
          "damage_ratio": {"unit": "ratio", "bp": 5000}}), "outside the card's form")
     bad_content("card_aura_without_elements", lambda d: piece(d, "card_live_wire").pop("choose_element"), "element aura")
     bad_content("card_active_burn", lambda d: piece(d, "card_breach_fist")["effects"][0].update({"stacks": 1}), "primary basic hit")
-    bad_content("small_opening_pool", lambda d: [row.update({"opening": False}) for row in d["abilities"][:2]], "opening pool")
     bad_content("zero_points_per_level", lambda d: d["parameters"].update({"GROWTH.PointsPerLevel": 0}), "integer outside")
     bad_content("zero_build_safe_window", lambda d: d["parameters"]["GROWTH.BuildSafeWindowSec"].update({"ms": 0}), "integer outside")
     bad_content("retired_choice_parameter", lambda d: d["parameters"].update(
         {"CHOICE.FirstSlotUpgradeChance": {"unit": "ratio", "bp": 7000}}), "unknown field")
     bad_content("inexact_recovery_ratio", lambda d: d["parameters"]["REGEN.OutOfCombatMaxHPRatioPerSec"].update({"bp": 155}), "recovery")
     bad_content("bad_interval", lambda d: d["character"]["basic_attack"].update({"interval_ms": 1}), "interval")
-    bad_content("bad_timed_stat", lambda d: next(row for row in d["abilities"] if row["id"] == "active_stare_down")["effects"][1]["stats"].update(
-        {"ADFlat": {"unit": "points", "p2": 100}}), "timed stat")
     slow = {"op": "slow", "opcode": ids_data["effect_ops"]["slow"], "ratio": {"unit": "ratio", "bp": 2500},
             "duration": {"unit": "ms", "ms": 1500}}
     bad_content("unexpected_slow", lambda d: d["abilities"][0]["effects"].append(deepcopy(slow)), "missing or extra effect")
     bad_content("full_slow", lambda d: d["abilities"][0]["effects"].append(
         {**deepcopy(slow), "ratio": {"unit": "ratio", "bp": 10000}}), "integer outside")
-    bad_content("timed_resource_bonus", lambda d: d["abilities"][0]["effects"].append(
-        {"op": "timed_stat_bonus", "opcode": ids_data["effect_ops"]["timed_stat_bonus"],
-         "stats": {"MaxHPFlat": {"unit": "hp", "p2": 100}}, "duration": {"unit": "ms", "ms": 1000}}), "resource maxima")
     bad_content("nonreduced_rational", lambda d: d["parameters"]["UNIT.MoveSpeedCmPerSec"].update({"numerator": 1000, "denominator": 2}), "not reduced")
     bad_content("zero_denominator", lambda d: d["parameters"]["UNIT.MoveSpeedCmPerSec"].update({"denominator": 0}), "integer outside")
     bad_content("wrong_monster", lambda d: d["camps"]["placements"][0].update({"monster_id": "monster_missing"}), "camp/monster")
@@ -1364,15 +1211,15 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     bad_content("display_description_wide_digit", lambda d: d["display"][1].update({"description_text": "\u9020\u6210\uff17\uff10"}), "contains digits")
     bad_content("duplicate_display_name", lambda d: d["display"][2].update({"name_text": d["display"][1]["name_text"]}), "duplicate display name")
     display = lambda d, identity: next(row for row in d["display"] if row["id"] == identity)
-    bad_content("advanced_display_line", lambda d: display(d, "active_snark_bolt").update(
-        {"advanced_key": "active_snark_bolt.advanced", "advanced_text": "\u8bf4\u660e"}), "unknown field")
+    bad_content("advanced_display_line", lambda d: display(d, "craft_q_directional").update(
+        {"advanced_key": "craft_q_directional.advanced", "advanced_text": "\u8bf4\u660e"}), "unknown field")
     bad_content("effect_line_on_final", lambda d: display(d, "final_cage").update(
         {"effect_key": "final_cage.effect", "effect_text": "说明"}), "unknown field")
-    bad_content("absent_card_effect", lambda d: display(d, "active_snark_bolt").update({"description_text": "[stun.duration]"}),
+    bad_content("absent_card_effect", lambda d: display(d, "craft_q_directional").update({"description_text": "[stun.duration]"}),
                 "card placeholder")
     bad_content("stat_card_absent_bonus", lambda d: display(d, "stat_brains").update({"description_text": "[per_point.ADFlat]"}),
                 "card placeholder")
-    bad_content("per_point_on_active", lambda d: display(d, "active_snark_bolt").update({"description_text": "[per_point.APFlat]"}),
+    bad_content("per_point_on_active", lambda d: display(d, "craft_q_directional").update({"description_text": "[per_point.APFlat]"}),
                 "card placeholder")
     bad_content("card_absent_effect", lambda d: display(d, "card_breach_fist").update({"description_text": "[root.duration]"}),
                 "card placeholder")
@@ -1386,7 +1233,7 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     bad_content("aliased_root_key", lambda d: d.update({"Parameters": d.pop("parameters")}), "missing")
     bad_content("aliased_parameter", lambda d: d["parameters"].update({"STAT.ad.Base": d["parameters"].pop("STAT.AD.Base")}), "missing")
     bad_content("aliased_target", lambda d: d["abilities"][0]["target"].update({"mode": "directionprojectile"}), "unsupported target")
-    bad_content("aliased_damage_type", lambda d: next(a for a in d["abilities"] if a["id"] == "active_snark_bolt")["effects"][0]
+    bad_content("aliased_damage_type", lambda d: bolt(d)["effects"][0]
         .update({"damage_type": "magical"}), "unknown damage type")
     bad_content("aliased_policy", lambda d: d["policies"].update({"DeadChoiceCommit": "allowed"}), "unsupported constant")
     bad_content("aliased_approval", lambda d: d["identity"]["approval"].update({"status": "APPROVED"}), "approval metadata")
@@ -1505,7 +1352,7 @@ def _export_cases(output, index, base, value_mutations, valid, written):
         invalid(name, bundle, digest, error)
 
     ids = deepcopy(ids_data)
-    ids["abilities"]["active_snark_bolt"] = 95
+    ids["abilities"]["craft_q_directional"] = 95
     bundle, digest = _tamper(base, ids=ids)
     invalid("renumbered_id_map", bundle, digest, "integer outside")
     for name, change, error in (

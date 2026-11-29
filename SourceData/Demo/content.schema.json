@@ -41,7 +41,7 @@
         "EMPOWER.FistConeAngleDeg", "EMPOWER.FistConeRatio", "EMPOWER.FistPushCm", "EMPOWER.DashContactCap",
         "EMPOWER.QuakeRadiusCm", "EMPOWER.QuakeSlow", "EMPOWER.QuakeSlowSec", "EMPOWER.ShapeScale", "EMPOWER.ExtraCount",
         "EMPOWER.GuardBurstRatio", "EMPOWER.GuardBurstRadiusCm", "EMPOWER.WardFuseSec", "EMPOWER.GroundSec",
-        "EMPOWER.WallStunSec", "EMPOWER.CounterStunSec", "EMPOWER.TouchStunSec", "EMPOWER.ConeAngleScale",
+        "EMPOWER.WallStunSec", "EMPOWER.ConeAngleScale",
         "EMPOWER.ElementFireBurnStacks",
         "EMPOWER.ElementWaterSlow", "EMPOWER.ElementWaterSlowSec", "EMPOWER.ElementShockReactionRatio",
         "EMPOWER.ElementRotDurationScale", "EMPOWER.ElementChillRootSec",
@@ -179,8 +179,6 @@
         "EMPOWER.WardFuseSec": {"$ref": "#/$defs/positive_sec"},
         "EMPOWER.GroundSec": {"$ref": "#/$defs/positive_sec"},
         "EMPOWER.WallStunSec": {"$ref": "#/$defs/positive_sec"},
-        "EMPOWER.CounterStunSec": {"$ref": "#/$defs/positive_sec"},
-        "EMPOWER.TouchStunSec": {"$ref": "#/$defs/positive_sec"},
         "EMPOWER.ConeAngleScale": {"$ref": "#/$defs/multiplier"},
         "EMPOWER.ElementFireBurnStacks": {"$ref": "#/$defs/positive_count"},
         "EMPOWER.ElementWaterSlow": {"$ref": "#/$defs/probability"},
@@ -677,11 +675,11 @@
         },
         {
           "type": "object", "additionalProperties": false, "required": ["op", "radius", "inner_radius", "outer_ratio", "delay"],
-          "properties": {"op": {"const": "ground_impact"}, "radius": {"$ref": "#/$defs/cm"}, "inner_radius": {"$ref": "#/$defs/cm"}, "outer_ratio": {"$ref": "#/$defs/probability"}, "delay": {"$ref": "#/$defs/sec"}, "center_stun": {"$ref": "#/$defs/positive_sec"}, "linger": {"$ref": "#/$defs/positive_sec"}}
+          "properties": {"op": {"const": "ground_impact"}, "radius": {"$ref": "#/$defs/cm"}, "inner_radius": {"$ref": "#/$defs/cm"}, "outer_ratio": {"$ref": "#/$defs/probability"}, "delay": {"$ref": "#/$defs/sec"}}
         },
         {
           "type": "object", "additionalProperties": false, "required": ["op", "radius", "trigger_radius", "delay", "duration"],
-          "properties": {"op": {"const": "contact_trap"}, "radius": {"$ref": "#/$defs/cm"}, "trigger_radius": {"$ref": "#/$defs/cm"}, "delay": {"$ref": "#/$defs/positive_sec"}, "duration": {"$ref": "#/$defs/positive_sec"}, "max": {"type": "integer", "minimum": 2, "maximum": 5}, "wire_distance": {"$ref": "#/$defs/cm"}, "wire_base": {"$ref": "#/$defs/points"}, "wire_ap_ratio": {"$ref": "#/$defs/multiplier"}}
+          "properties": {"op": {"const": "contact_trap"}, "radius": {"$ref": "#/$defs/cm"}, "trigger_radius": {"$ref": "#/$defs/cm"}, "delay": {"$ref": "#/$defs/positive_sec"}, "duration": {"$ref": "#/$defs/positive_sec"}}
         },
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "wet"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "electrify"}}},
