@@ -91,6 +91,18 @@
 
   自身范围与区域都按 `CollectAreaTargets` 排除施法者本人。卡面不能投送其中任一载荷的牌整张拒绝，不会只装上一部分。
 - **安装**（`LDProgression::CardTargetReason`、`ApplyInstallCard`）：构筑牌只能装在白板技能上，且该卡面必须能投送它的全部载荷（`LDSkillCraft::Fits`）；装上后技能放不出的拒绝：可释放性由 `LDSkillCraft::Castable` 按 `CompileCardActive` 的劲耗计算（卡面劲耗 + 各构筑牌 `craft_cost` 劲，再乘该技能上 `cooldown_cost` 的劲耗倍率），不超过 `MOMENTUM.Max` 才能装；装了 `hp_cost` 的技能改付生命，付出的生命低于生命上限即可。`craft_cost` 各项必须为正，两个导入器都拒绝零或负值。两种情况都回 `InvalidTarget`，不会出现装上却不生效的牌。没有可装宿主的构筑牌不进牌候选（`HasValidSkillHost`）。构筑牌与其他已装牌共用同一份工坊容量。
+- **通用被动**（身体牌，占同一份工坊容量；`LDCombatSourceRules::CompileCardActive` 读本次释放合成后的投送与效果，不认能力 id，只作用于学会的 Q/W/E）：
+  - `delivery_amp`（`delivery` 为一种白板投送或 `any`）：该投送技能的范围（并入 K07 的面积增量）、施放距离（单位、弹道、投掷；在 K10 之后相乘）、弹道飞行速度、造物寿命（区域、书包、陷阱）；
+  - `effect_amp`：击退与拉近距离、眩晕与减速（含区域减速）时长、护盾与治疗的全部系数、区域寿命；
+  - 区域变长时保持原间隔，多出的时间按整跳补跳数；同一项的各份与各牌增量相加（`LDSkillCraft::AddPassive`、`ApplyPassives`），结果与顺序无关；每份每项至多 +100%，这些被动不触发任何事件，没有循环。
+- **通用触发**（每个触发都写明主事件；派生结果不再触发同一张牌）：
+  - `bag_burst`：持有者的书包被打破（不是到期）时，爆炸带该比例的伤害加成；主事件是书包被打破，爆炸是派生，炸破的其他书包各自只爆一次；
+  - `reaction_momentum`（沿用）：持有者触发元素反应时得劲；
+  - `crit_heal`：暴击的直接伤害按比例治疗来源（附带伤害、跳伤、持续伤害不算）；治疗不是命中，不会再暴击或再治疗；
+  - `short_hp_cost`：学会技能的劲不够时，先付光劲条，差额按 `hp_cost` 的费率（每点劲占生命上限的比例，各份相加）付生命，付完会死则拒绝（`HealthShort`）；装了 `hp_cost` 的技能本来就全付生命，不走这条。
+- **属性转换** `armor_to_ad`：每点额外护甲（投影护甲减去基础与等级护甲，取上限之前）加该比例的攻击，进 Cards 项。投影中的转换只读护甲与法强、只写生命上限、攻击与攻速，没有转换写它读的属性，所以顺序固定、不会循环。
+- **单次释放的回劲上限**：一次释放的牌与载荷回劲（`momentum_gain`、`momentum_steal` 的所得、`skill_hit_momentum`、`reaction_momentum`、`haste_momentum`）合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`，`GrantCastRefund` 与 `LDSkillCraft::RefundRoom`）。所以付劲的释放从自身回劲上净得不到劲，付生命的释放最多净得一次劲耗。基础的命中得劲（`MOMENTUM.SkillHit`）与脑力天赋的返劲不计入此上限。
+- **配方命名**（`content.json` 的 `recipes`，按作者顺序）：每行写一种投送（或 `any`）和技能必须装有的构筑牌及最少份数，名称与图标在同 id 的显示行。`LDSkillCraft::MatchRecipe` 取总份数最多的匹配行，份数相同时指定投送的行优先于 `any`，再按行序。两个导入器都拒绝以下情况：非构筑牌、总份数少于 2、没有投送能装下全部牌、与前一行投送和牌组完全相同。
 - **换装与冷却**：一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，Combat 按冷却族找回该槽的轨道并改绑到新行（`PlanTrackBindings` 的 `bRebind`），所以换卡面、装卸构筑牌都不改 `ReadyAtMs`；固定技能仍是一个定义一条轨道。技能条款在起手和释放时各读一次，所以本人的技能前摇未结束时，凡是会改动这个技能的构筑变更（换它所在槽的卡面、在它上面装卸牌、替换或遗忘它）都回 `SkillWindingUp`（`ALDCombatDirector::BuildChangeTouchesWindup`，规则 `LDCombatSourceRules::TouchesSkill`），其余变更照常；已释放的弹道、落点和命中使用释放时的条款快照。
 
 ## 自动强化实验
