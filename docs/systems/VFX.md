@@ -62,7 +62,7 @@
 | 元素反应是独立的事件：玩家要明显感到发生了一种不同的元素组合。不用换色、套圈，也不把两个原有特效叠在一起 | APPROVED · 用户 |
 | 充分利用专业素材包，但以实际视觉质量为准，不照搬素材包默认的夸张表现（大火球、大爆炸不采用） | APPROVED · 用户 |
 | 普攻保持相对简洁，优先级低 | APPROVED · 用户 |
-| 半写实、精致、清晰、克制的方向已确认；`active_cola_shake`（`NS_LDColaBlast`）是最接近目标的范例 | APPROVED · 用户 |
+| 半写实、精致、清晰、克制的方向已确认；`NS_LDColaBlast`（冰可乐摇一摇的释放）是最接近目标的范例 | APPROVED · 用户 |
 | 范围前摇保留细线：战斗信息优先，不为美术复杂化而影响可读性 | APPROVED · 用户 |
 | 素材包不必整套使用，可以拆出其中质量好的材质、贴图、网格和 Niagara 模块 | APPROVED · 用户 |
 | 地面状态的种类只由各自的特效表明，不画玩法侧的几何种类图案 | APPROVED · 用户 |
@@ -142,7 +142,7 @@
 ### 2.1 闪电链（APPROVED · 用户，视觉回归基准）
 
 **技能与事件**
-- `active_zap`（电你个哆嗦）每次被匹配到的电命中，包括首击和每次弹跳。
+- 带电技能每次被匹配到的电命中（§7.2 的元素命中附着），包括首击和每次弹跳。
 - 起点是施法手或上一个受击者，终点是当前受击者胸口。
 - 导电反应等其他电效果不在本条目内。
 
@@ -291,7 +291,7 @@
 
 ## 7. 覆盖清单
 
-范围来自 `SourceData/Demo/content.json`（24 个主动技能、90 张卡与勋章、5 种元素、10 种反应、5 种地面状态、12 种野怪招式与院长）和客户端能看到的权威事件（`FLDObservedUnitView` 的动作提示、命中外观与标志、状态、反应，`FLDObservedProjectileView` 的 23 种外观，`FLDObservedGroundState`，阵亡通知）。特效只能挂在这些事件上；没有公开事件的效果不能凭空表现，记为 BLOCKED 并写明缺什么。
+范围来自 `SourceData/Demo/content.json`（4 种白板卡面、94 张牌、5 种元素、10 种反应、5 种地面状态、12 种野怪招式与院长）和客户端能看到的权威事件（`FLDObservedUnitView` 的动作提示、命中外观与标志、状态、反应，`FLDObservedProjectileView` 的 23 种外观，`FLDObservedGroundState`，阵亡通知）。特效只能挂在这些事件上；没有公开事件的效果不能凭空表现，记为 BLOCKED 并写明缺什么。
 
 状态：NOT STARTED / IN PROGRESS / IMPLEMENTED / LOCALLY VERIFIED / USER APPROVED / BLOCKED；“设计上不需要”表示该项没有独立特效，由所指的其他表现覆盖。“旧”指仍在运行、但属于 §1.1 禁用语言的表现（网格月牙、星爆、粗黑边、平涂几何体），要整体替换，不算覆盖。未标 USER APPROVED 的项都未经用户验收。
 
@@ -382,7 +382,7 @@
 | 击退 Knockback | 设计上不需要 | 没有独立特效：身体被推开的位移本身可见，造成击退的技能各有命中（如 `NS_LDElbowHit` 沿击退路径拖出的尘） | |
 | 架势 Braced | LOCALLY VERIFIED | `NS_LDBracedState`：腰间粗铜带 + 四个每 1.1 s 向内收紧一次的卡箍、脚下低亮铜色光 |  |
 | 强化普攻 Empowered | LOCALLY VERIFIED | `NS_LDEmpoweredState`（只有自己可见）：两只绕胸转的暖色拳光带拖尾 |  |
-| 属性增益 StatBoost | 设计上不需要 | 没有通用特效：来源众多且多数没有公开事件；`active_stare_down` 与 `active_flurry_rush` 的增益由各自释放后的光环按数据时长表现（见 §7.2） | |
+| 属性增益 StatBoost | 设计上不需要 | 没有通用特效：来源众多且多数没有公开事件 | |
 | 营地回位 CampReturning | LOCALLY VERIFIED | `NS_LDReturnState`（由提示位 Returning 驱动）：身上升起并散开的淡色雾丝、脚下一条缓慢转动的淡色细带；刻意不亮，回位中的野怪不是威胁。旧的背后牌子已删除 | 雾丝在亮地面上很淡，只在验证舞台的球员身体上看过 |
 | 野怪激怒 CampEnraged、守卫 CampGuarding | LOCALLY VERIFIED | 激怒沿用嘲讽的头顶红色火舌（`NS_LDTauntState`），守卫沿用架势的铜带（`NS_LDBracedState`）；在院长外观的身体上看过激怒 |  |
 
@@ -408,11 +408,10 @@
 
 | 卡牌 | 公开事件 | 状态 | 实现 | 已知问题 |
 | --- | --- | --- | --- | --- |
-| 疯狗乱拳 / 咒刃回响的拳风 | 投射物 FistWind | LOCALLY VERIFIED | `NS_LDFlightFist`：横在前进方向上的弓形压力波 + 两道回波 + 贴地拖起的尘；无本体方块 |  |
-| 反应装甲 | 投射物 ShardBurst | LOCALLY VERIFIED | `NS_LDShardBurst`：胸口一记冷光、护盾壳片向四周平飞并滑停、前面的亮丝；细线圈为伤害范围 |  |
+| 咒刃回响的拳风 | 投射物 FistWind | LOCALLY VERIFIED | `NS_LDFlightFist`：横在前进方向上的弓形压力波 + 两道回波 + 贴地拖起的尘；无本体方块 |  |
 | 一路结冰、挪地盘 | 地面状态（冰面 / 迁移） | LOCALLY VERIFIED | 两张卡只通过地面状态公开：冰面是 `NS_LDIceGround`，迁移后的地面状态在新位置重新出现 | 没有卡牌自己的事件 |
 | 元素勋章（火、水、电、冰、腐） | 命中外观与元素状态 | LOCALLY VERIFIED | 勋章只通过命中外观与元素状态公开：见 §7.3 的五种元素状态与 §7.10 的元素命中 | 没有勋章自己的事件 |
-| 其余 70 余张卡（触发、增长、换算） | 无公开事件 | BLOCKED | — | 观察协议只公开状态、命中外观与标志；新增事件要改网络，不在本阶段范围 |
+| 其余被动牌（触发、增长、换算） | 无公开事件 | BLOCKED | — | 观察协议只公开状态、命中外观与标志；新增事件要改网络，不在本阶段范围 |
 
 ### 7.10 全局事件
 
@@ -466,8 +465,8 @@
 
 | `EPack` | 素材系统 | 用在哪里 |
 | --- | --- | --- |
-| `DustRing` | Stylized Smoke `NS_SmokeRing`（一圈米色尘团 + 碎屑；公开 `ColorSmoke`、`ScaleDebris`、`ForceUpSmoke` 等参数） | 阵亡落地 0.45；`active_charged_ram` 命中 0.5、`active_elbow` 命中 0.32、`active_crotch_grab` 与 `active_pants_down` 命中 0.22；`active_brace` 结束反震 0.6 |
-| `FireBlast` | Mixed VFX `NS_ExplosionGroundSmall`（紧凑火球转黑烟；无公开参数；它的半透明红色冲击球发射器 `Empty` 在运行时关闭，见 `LDSliceVfx::PackMutedEmitters`） | 未使用：用在 `active_seethe` 上被用户判为太大、太浮夸 |
+| `DustRing` | Stylized Smoke `NS_SmokeRing`（一圈米色尘团 + 碎屑；公开 `ColorSmoke`、`ScaleDebris`、`ForceUpSmoke` 等参数） | 阵亡落地 0.45；冲刺起步 0.35；技能命中：重分量 0.5、锁定 0.32 |
+| `FireBlast` | Mixed VFX `NS_ExplosionGroundSmall`（紧凑火球转黑烟；无公开参数；它的半透明红色冲击球发射器 `Empty` 在运行时关闭，见 `LDSliceVfx::PackMutedEmitters`） | 未使用：用户判为太大、太浮夸 |
 | `LightningHit` | Mixed VFX `NS_LightningBolt_Hit`（青白电弧爆裂；无公开参数） | 尚未使用 |
 
 游戏镜头下的观感：Mixed VFX 的火焰序列帧有体积，明显好于自制火舌；爆炸原样过大过黑，缩到 0.35–0.45 才能用；斩击命中是彩色火花加闪光；Stylized Smoke 的烟环缩小后是合适的撞击扬尘；Free Niagara Particles 是很小的星点，适合升级与增益点缀。总览图在 `production/vfx/packs-survey/`。

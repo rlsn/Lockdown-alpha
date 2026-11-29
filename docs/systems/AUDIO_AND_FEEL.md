@@ -130,7 +130,7 @@ Kenney 的 Impact、Interface、RPG、Sci-Fi 全包（CC0）由用户决定采�
 - **打击感样板：普攻三连 + 电你个哆嗦（APPROVED · 用户）**：它是节奏与分量的参照基准：
   挥击风声峰值落在出手帧、命中在出手 +1 帧、终结更低更长、电链每跳瞬态在命中时刻并带 300 ms 余电、技能蓄能在出手时切断。
   证据：`Artifacts/Audits/PresentationOverhaul/production/feel/sample-combo-zap/`（`feel.mp4`、`timing.json`、`wav/`）。
-  涉及线索：`SwingLight`、`SwingFinisher`、`HitBasic`、`HitFinisher`、`HitElectric`、`CastCharge`、`SelfDealtImpact/Accent`、技能表 `active_zap`。
+  涉及线索：`SwingLight`、`SwingFinisher`、`HitBasic`、`HitFinisher`、`HitElectric`、`CastCharge`、`SelfDealtImpact/Accent`。
   后续改这些声音或时序要与此样板回归对比。其余声音仍是 PROVISIONAL。
 - **受击方不做受击动作（APPROVED · 用户）**：普通命中时受击方姿势、位置、朝向与节奏不变，只有闪白、特效、
   音效与飘字；身体位移只来自权威控制状态（击退、定身）。打击感放在攻击方：出手姿态、命中确认、停顿与推镜。

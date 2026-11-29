@@ -330,7 +330,7 @@ $$
 
 | 参数 | 值 | 作用 |
 | --- | --- | --- |
-| `SKILL.PointLevels` | 3、6、9、12、15 | 到这些等级各在普通牌组之后多得一组构筑牌三选一（键名沿用） |
+| `SKILL.PointLevels` | 3、6、9、12、15 | 到这些等级各在普通牌组之后多得一组构筑牌三选一 |
 | `SKILL.CooldownFloorSec` | 0.3s | 急速后的 Q/W/E 冷却下限（动画与网络的技术下限，不是玩法上限） |
 
 - **成长范围**：最终基础量 = 表内基础值 × G(L)。
@@ -386,6 +386,8 @@ Q/W/E 上只有白板技能：每个槽对四种卡面各有一行 `craft_<q|w|e
 | `AI.CardVocabScore`、`AI.BreakoutChance`、`AI.BreakoutCardScore` | 2、100%、5 | AI 选牌时每个共享词汇加分；开局抽质变目标的概率（每个 AI 都有目标，样板多于一套时同房按座位分到不同样板）；目标样板里的牌额外加分（[对手 AI](../systems/OPPONENT_AI.md)） |
 
 - **稀有度与抽取权重**：每张构筑牌按 `drop_weight` 分为普通 `100`、稀有 `22`、传说 `6`；悬赏、空投等高档来源设最低稀有度保底；叠加不设上限。
+- **被动牌只定义流派**：被动牌只改普攻、冲刺、身体，或写一条跨技能规则；范围、效果这类放大（`delivery_amp`、`effect_amp`）只出在构筑牌上、作用于宿主。
+- **份数**：同名牌份数不设统一上限，每份收益与代价都叠；语义上不能叠的牌用 `exclusive` 限 1（血契与梭哈共用 `pay`，一个技能只有一种支付方式）。
 
 **词汇**：`basic_hit`、`combo3`、`skill_hit`、`skill_cast`、`reaction`、`element`、`dash`、`dash_contact`、
 `knockback`、`wall_impact`、`shield`、`shield_break`、`controlled`、`control`、`damaged`、`low_hp`、`kill`、`idle`、`ground`、`heal`、
@@ -491,7 +493,7 @@ Boss 最后一击给一组传说三选一，再给一组**构筑牌五选一**�
 | `SHOP.CardSlots`、`SHOP.VocabCardSlots`、`SHOP.VocabWeight` | 4、2、1.8 | 牌位数；其中按词汇加权的位数与共享词汇的权重倍率（其余位均匀） |
 | `SHOP.CardPrice` | 2（普通 2 / 稀有 3 / 传说 4） | 牌按稀有度阶梯定价（2 / 3 / 4 属性点） |
 | `SHOP.RefreshPrice`、`SHOP.RefreshStep` | 0、1 | 第一次刷新的价格（免费，打折日也免费）；本次休息里每刷一次的涨价，下次休息重置 |
-| `SHOP.SkillPointPrice`、`SHOP.SkillPointMaxPerMatch` | 3、2 | 一组构筑牌三选一的价格（属性点）；每局最多买几组（键名沿用） |
+| `SHOP.SkillPointPrice`、`SHOP.SkillPointMaxPerMatch` | 3、2 | 一组构筑牌三选一的价格（属性点）；每局最多买几组 |
 
 #### 4.4.2 白板技能的构筑牌
 

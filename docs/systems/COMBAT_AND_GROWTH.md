@@ -97,7 +97,7 @@
   自身范围与区域都按 `CollectAreaTargets` 排除施法者本人。卡面不能投送其中任一载荷的牌整张拒绝，不会只装上一部分。构筑牌上的 `delivery_amp` 只作用于宿主，只能装在它写明的投送（或 `any`）上。
 - **安装**（`LDProgression::CardTargetReason`、`ApplyInstallCard`）：构筑牌只能装在白板技能上，且该卡面必须能投送它的全部载荷（`LDSkillCraft::Fits`）；装上后技能放不出的拒绝：可释放性由 `LDSkillCraft::Castable` 按 `CompileCardActive` 的劲耗计算（卡面劲耗 + 各构筑牌 `craft_cost` 劲，再乘该技能上 `cooldown_cost` 的劲耗倍率），不超过 `MOMENTUM.Max` 才能装；装了 `hp_cost` 的技能改付生命，付出的生命低于生命上限即可。`craft_cost` 各项必须为正，两个导入器都拒绝零或负值。两种情况都回 `InvalidTarget`，不会出现装上却不生效的牌。没有可装宿主的构筑牌不进牌候选（`HasValidSkillHost`）。构筑牌与其他已装牌共用同一份工坊容量。
 - **需求条款与互斥**（`requires`、`exclusive`，`LDSkillCraft::Clauses`、`Legal`，与可释放性在同一个安装关口检查）：`requires` 列出宿主必须有的条款（`damage`、`displace` 击退或拉近、`hard_control` 眩晕、`slow`、`element`、`zone`、`bag`、`trap`、`creation` 书包或陷阱、`projectile` 方向卡面、`shield`、`self_move` 冲刺或后撤），由卡面或该技能上任一张牌（含自己）提供；`exclusive` 相同的牌在一个技能上只能有一张（只有自己用这个键的牌即每技能限 1）。卸下一张牌后缺了条款的牌从最后装上的起退回牌库；换卡面时与可释放性一样从最后跟过去的牌退起。
-- **通用被动**（身体牌，占同一份工坊容量；`LDCombatSourceRules::CompileCardActive` 读本次释放合成后的投送与效果，不认能力 id，只作用于学会的 Q/W/E）：
+- **通用放大**（身体牌上作用于学会的全部 Q/W/E，构筑牌上只作用于宿主；`LDCombatSourceRules::CompileCardActive` 读本次释放合成后的投送与效果，不认能力 id）：
   - `delivery_amp`（`delivery` 为一种白板投送或 `any`）：该投送技能的范围（并入 K07 的面积增量）、施放距离（单位、弹道、投掷；在 K10 之后相乘）、弹道飞行速度、造物寿命（区域、书包、陷阱）；
   - `effect_amp`：击退与拉近距离、眩晕与减速（含区域减速）时长、护盾与治疗的全部系数、区域寿命；
   - 区域变长时保持原间隔，多出的时间按整跳补跳数；同一项的各份与各牌增量相加（`LDSkillCraft::AddPassive`、`ApplyPassives`），结果与顺序无关；每份每项至多 +100%，这些被动不触发任何事件，没有循环。
