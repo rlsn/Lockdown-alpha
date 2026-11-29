@@ -17,6 +17,7 @@
 #include "NavigationPath.h"
 #include "Navigation/LDPathSteering.h"
 #include "NavigationData.h"
+#include "NavMesh/RecastNavMesh.h"
 #include "Engine/World.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
@@ -1038,7 +1039,8 @@ bool ULDMapRegistry::QueryCompletePath(const FLDWorldRevision& Expected, const F
     }
     FLDCompletePath Candidate;
     Candidate.World = WorldRevision;
-    for (const FNavPathPoint& Point : Result.Path->GetPathPoints()) { Candidate.Points.Add(Point.Location); }
+    const auto& NativePoints = Result.Path->GetPathPoints();
+    for (const FNavPathPoint& Point : NativePoints) { Candidate.Points.Add(Point.Location); }
     Candidate.StartProjectionCm = Candidate.Points[0] - CurrentFrom.SurfaceCm;
     Candidate.EndProjectionCm = Candidate.Points.Last() - CurrentTo.SurfaceCm;
     const auto ConnectEndpoint=[&](const FLDLegalGround& Ground,const FVector& NavPoint)
@@ -1072,26 +1074,36 @@ bool ULDMapRegistry::QueryCompletePath(const FLDWorldRevision& Expected, const F
             *GetNameSafe(Hit.GetActor()),*Hit.ImpactNormal.ToString(),Hit.bStartPenetrating); }
         return bClear;
     };
-    if (Candidate.StartProjectionCm.SizeSquared2D() > UE_KINDA_SMALL_NUMBER
-        || FMath::Abs(Candidate.StartProjectionCm.Z) > StepHeight)
+    const auto NeedsApproach = [&](const FVector& Projection)
+    {
+        if (Projection.SizeSquared2D() > UE_KINDA_SMALL_NUMBER) { return true; }
+        const double Vertical = FMath::Abs(Projection.Z);
+        if (Vertical <= StepHeight) { return false; }
+
+        // A waypoint at the same XY can differ from the validated contact by a vertical Recast voxel.
+        // Horizontal approaches still have to meet the physical capsule and step-height rules.
+        const auto* Recast = Cast<ARecastNavMesh>(Data);
+        const double Voxel = Recast ? Recast->GetCellHeight(ENavigationDataResolution::Default) : 0.;
+        return Vertical > StepHeight + Voxel;
+    };
+    if (NeedsApproach(Candidate.StartProjectionCm))
     {
         if (ConnectEndpoint(CurrentFrom,Candidate.Points[0]))
         { Candidate.Points.Insert(CurrentFrom.SurfaceCm,0); }
         else
         {
-        const FString Detail = FString::Printf(TEXT("Unreachable: navigation adjusted the route start's XY position; start=%s navigation=%s approach=%s."),
+        const FString Detail = FString::Printf(TEXT("Unreachable: navigation start does not connect to the grounded pose; start=%s navigation=%s approach=%s."),
             *CurrentFrom.SurfaceCm.ToString(), *Candidate.Points[0].ToString(), *Error);
         return Reject(ELDWorldQueryFailure::Unreachable, *Detail, Failure, Error);
         }
     }
-    if (Candidate.EndProjectionCm.SizeSquared2D() > UE_KINDA_SMALL_NUMBER
-        || FMath::Abs(Candidate.EndProjectionCm.Z) > StepHeight)
+    if (NeedsApproach(Candidate.EndProjectionCm))
     {
         if (ConnectEndpoint(CurrentTo,Candidate.Points.Last()))
         { Candidate.Points.Add(CurrentTo.SurfaceCm); }
         else
         {
-        const FString Detail = FString::Printf(TEXT("Unreachable: navigation adjusted the destination's XY position; goal=%s navigation=%s approach=%s."),
+        const FString Detail = FString::Printf(TEXT("Unreachable: navigation end does not connect to the grounded pose; goal=%s navigation=%s approach=%s."),
             *CurrentTo.SurfaceCm.ToString(), *Candidate.Points.Last().ToString(), *Error);
         return Reject(ELDWorldQueryFailure::Unreachable, *Detail, Failure, Error);
         }
