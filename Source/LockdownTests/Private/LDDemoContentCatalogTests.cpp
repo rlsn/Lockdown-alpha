@@ -186,6 +186,11 @@ bool FlatProperty(const FProperty* Property, const void* Data, const FString& Pa
         Out.Add(Path, Bool->GetPropertyValue(Data) ? TEXT("true") : TEXT("false"));
         return true;
     }
+    if (const auto* Name = CastField<FNameProperty>(Property))
+    {
+        Out.Add(Path, Name->GetPropertyValue(Data).ToString());
+        return true;
+    }
     if (const auto* Text = CastField<FStrProperty>(Property))
     {
         Out.Add(Path, Text->GetPropertyValue(Data));
@@ -406,6 +411,13 @@ bool MutateProperty(FProperty* Property, void* Data, const FString& Path, FValid
         Text->SetPropertyValue(Data, Old + TEXT("_corrupt"));
         bRejected = !Validate(Error);
         Text->SetPropertyValue(Data, Old);
+    }
+    else if (auto* Name = CastField<FNameProperty>(Property))
+    {
+        const FName Old = Name->GetPropertyValue(Data);
+        Name->SetPropertyValue(Data, FName(Old.ToString() + TEXT("_corrupt")));
+        bRejected = !Validate(Error);
+        Name->SetPropertyValue(Data, Old);
     }
     else if (auto* Number = CastField<FNumericProperty>(Property); Number && Number->IsInteger())
     {

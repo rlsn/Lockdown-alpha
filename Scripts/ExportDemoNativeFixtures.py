@@ -323,6 +323,25 @@ def card_terms(value, result):
     elif op == "rogue_works":
         result["RatioBp"] = scalar(value["hp_share"])
         result["DamageType"] = 1
+    elif op == "self_buff" and "cut" in value:
+        result["RatioBp"] = scalar(value["cut"])
+    elif op == "bleed":
+        result["Count"] = value["ticks"]
+    elif op == "flight":
+        for source, dest in (("speed_ratio", "MultiplierBp"), ("radius_ratio", "RatioBp"), ("range_ratio", "SecondaryRatioBp")):
+            if source in value:
+                result[dest] = scalar(value[source])
+    elif op == "all_in":
+        result["MultiplierBp"] = scalar(value["max_ratio"])
+    elif op == "no_damage":
+        result["RatioBp"] = scalar(value["cost_ratio"])
+        result["CostRatioBp"] = 0
+        if "cooldown_cut" in value:
+            result["AmountMs"] = scalar(value["cooldown_cut"])
+    elif op == "control_rebound":
+        result["DurationMs"] = scalar(value["window"])
+        result["IntervalMs"] = scalar(value["cooldown"])
+        result["AmountMs"] = 0
     elif op == "martial_scholar":
         result["LimitP2"] = scalar(value["ad_threshold"])
         result["Count"] = value["ap_threshold"]
@@ -1241,7 +1260,7 @@ def _export_cases(output, index, base, value_mutations, valid, written):
                 "card placeholder")
     bad_content("per_point_on_active", lambda d: display(d, "craft_q_directional").update({"description_text": "[per_point.APFlat]"}),
                 "card placeholder")
-    bad_content("card_absent_effect", lambda d: display(d, "card_third_breath").update({"description_text": "[root.duration]"}),
+    bad_content("card_absent_effect", lambda d: display(d, "card_third_breath").update({"description_text": "[slow.duration]"}),
                 "card placeholder")
     bad_content("unapproved_metadata", lambda d: d["identity"]["approval"].update({"status": "candidate"}), "approval metadata")
     bad_content("bad_policy", lambda d: d["policies"].update({"MissingSourceCooldown": "Disallowed"}), "unsupported constant")
