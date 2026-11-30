@@ -62,28 +62,6 @@ bool ALDCombatDirector::HealBody(FLDBodyCombatState& Body, int64 AmountP2, const
     if (OutApplied) { *OutApplied=0; }
     if (OutError) { OutError->Reset(); }
     if (Body.bPendingDeath || Body.Resources.HpP2<=0 || AmountP2<=0) { return false; }
-    // card_desperado: while below hp_below, every missing_step of missing HP boosts incoming healing/lifesteal.
-    {
-        TArray<FLDPassiveEffectRef> Desp;
-        FString DespErr;
-        if (Body.Resources.MaxHpP2>0 && CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::Desperado,Desp,DespErr) && !Desp.IsEmpty())
-        {
-            int64 BonusBp=0;
-            for (const FLDPassiveEffectRef& Ref : Desp)
-            {
-                if (Body.Resources.HpP2*10000<Body.Resources.MaxHpP2*Ref.Effect.RatioBp && Ref.Effect.CostRatioBp>0)
-                {
-                    const int64 MissingBp=(Body.Resources.MaxHpP2-Body.Resources.HpP2)*10000/Body.Resources.MaxHpP2;
-                    BonusBp+=(MissingBp/Ref.Effect.CostRatioBp)*Ref.Effect.SecondaryRatioBp;
-                }
-            }
-            if (BonusBp>0)
-            {
-                AmountP2=AmountP2/10000*(10000+BonusBp)+AmountP2%10000*(10000+BonusBp)/10000;
-                LedgerCardTriggered(Body,Desp[0].Key);
-            }
-        }
-    }
     // Spec §8.1: a live rot cuts every new heal once, before it lands.
     if (const ILDLifeAuthority* Mode=Authority()) { AmountP2=LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,Mode->GetAuthorityNowMs()); }
     if (AmountP2<=0) { return false; }
@@ -93,7 +71,7 @@ bool ALDCombatDirector::HealBody(FLDBodyCombatState& Body, int64 AmountP2, const
     if (Pool.HpP2>=Pool.MaxHpP2) { Body.HpRegenMicroP2=0; }
     const int64 Healed=Pool.HpP2-Before;
     const int64 NowMs=Authority() ? Authority()->GetAuthorityNowMs() : 0;
-    // Y14: the overflow of this heal becomes a shield; Y19 counts what really healed.
+    // Y14: the overflow of this heal becomes a shield.
     {
         FString CardError;
         if (!OverhealShield(Body,AmountP2-Healed,NowMs,CardError))
@@ -104,19 +82,6 @@ bool ALDCombatDirector::HealBody(FLDBodyCombatState& Body, int64 AmountP2, const
     }
     if (Healed==0) { return false; }
     if (OutApplied) { *OutApplied=Healed; }
-    // Rest training (#406) grows nothing.
-    if (FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId); Record && Body.Victim.Kind==ELDVictimKind::Contender
-        && Body.IsolationGroup!=ALDGameMode::RestIsolationGroup())
-    {
-        TArray<FLDPassiveEffectRef> Fat;
-        FString CardError;
-        if (!CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::HealGrowth,Fat,CardError)
-            || (!Fat.IsEmpty() && (Record->CardGrowth.HealedP2+=Healed, !RefreshCardGrowth(Body.Victim.EntityId,NowMs,CardError))))
-        {
-            if (OutError) { *OutError=CardError; }
-            return false;
-        }
-    }
     ++Pool.Revision;
     MarkViewChanged(Body.Victim.EntityId);
     LedgerHealed(Body,Pool.HpP2-Before);
@@ -183,7 +148,6 @@ bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, 
     const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource)
 {
     if (Body.bPendingDeath) { return true; }
-    const bool bWasShielded=Body.Shield.IsSet() && Body.Shield->ExpiresAtMs>NowMs && Body.Resources.ShieldP2>0;
     // Spec §8.1: a live rot cuts the new shield before it enters the stack; existing shields are untouched.
     AmountP2=LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,NowMs);
     int64 Expires=0;
@@ -199,41 +163,6 @@ bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, 
     ++Body.StateRevision;
     MarkViewChanged(Body.Victim.EntityId);
     LedgerShieldGranted(Body,AmountP2,GrantSource);
-    // card_reactive_plating: gaining a new shield while already shielded blasts nearby enemies for a share of the new shield.
-    if (bWasShielded && AmountP2>0)
-    {
-        TArray<FLDPassiveEffectRef> Platings;
-        if (!CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::ReactivePlating,Platings,Error)) { return false; }
-        const ALDCharacter* HolderActor=ActorOf(Body);
-        if (!Platings.IsEmpty() && HolderActor)
-        {
-            int64 ShareBp=0;
-            for (const FLDPassiveEffectRef& Ref : Platings) { ShareBp+=Ref.Effect.RatioBp; }
-            const int64 ShardP2=AmountP2/10000*ShareBp+AmountP2%10000*ShareBp/10000;
-            const double Radius=LDCombatMechanicsDetail::Cm(Platings[0].Effect.RadiusCm)*HulkingAreaScaleOf(Body);
-            if (ShardP2>0 && Radius>0)
-            {
-                TArray<FLDCombatBodyRef> Around;
-                if (!CollectAreaTargets(FootOf(*HolderActor),Radius,&Body,Body.Victim.EntityId,Around,Error)) { return false; }
-                FLDCombatShardBurst& VisualBurst=ShardBursts.AddDefaulted_GetRef();
-                VisualBurst.Id=FGuid::NewGuid();
-                VisualBurst.OwnerEntity=Body.Victim.EntityId;
-                VisualBurst.FootCm=FootOf(*HolderActor);
-                VisualBurst.RadiusCm=Radius;
-                if (!LDMatchLifecycle::AddDurationMs(NowMs,250,VisualBurst.ExpiresAtMs,Error)) { return false; }
-                const FGuid BlastId=FGuid::NewGuid();
-                for (const FLDCombatBodyRef& Enemy : Around)
-                {
-                    FLDCombatHit Shard=LDCombatMechanicsDetail::MakeHit(Body,Platings[0].Source,Enemy,BlastId);
-                    Shard.BaseP2=ShardP2;
-                    Shard.DamageType=ELDDemoDamageType::Physical;
-                    Shard.bFromShieldTrigger=true;
-                    PendingHits.Add(MoveTemp(Shard));
-                }
-                if (!Around.IsEmpty()) { LedgerCardTriggered(Body,Platings[0].Key); }
-            }
-        }
-    }
     return true;
 }
 
@@ -324,6 +253,12 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     if (!Movement->StartDemoDash(Direction,PushCm,double(PushMs)/1000.,Error,true))
     { Error=TEXT("Knockback: ")+Error; return false; }
     if (!WatchKnockbackImpact(Target,Body,Hit,Direction,NowMs,Error)) { return false; }
+    // Slingshot: once the pull ends, the body is flung on (AdvanceRoutes).
+    if (Hit.bKnockbackPull && Hit.FlingCm>0)
+    {
+        Flings.RemoveAll([&Body](const FLDCombatFling& Row) { return Row.Body.Victim.EntityId==Body.Victim.EntityId; });
+        Flings.Add({{Body.Victim,Body.Identity},Hit,NowMs+PushMs});
+    }
     UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_KNOCKBACK victim=%s source=%s cm=%.0f ms=%lld pull=%d"),*Body.Victim.EntityId.ToString(),
         *Hit.SourceEntity.ToString(),Hit.KnockbackCm,Hit.KnockbackMs,Hit.bKnockbackPull ? 1 : 0);
     return true;
@@ -367,8 +302,10 @@ int64 ALDCombatDirector::NextMechanicsDueMs(int64 NowMs) const
         if (Zone.Pulsed<Zone.Count) { Consider(Zone.StartMs+Zone.DelayMs+Zone.IntervalMs*Zone.Pulsed); }
         if (Zone.bSlow) { Consider(Zone.NextSlowAtMs); }
         if (Zone.BurnStacks>0 && Zone.NextBurnAtMs<Zone.EndMs) { Consider(Zone.NextBurnAtMs); }
+        if (Zone.NextHomeAtMs>0 && Zone.NextHomeAtMs<Zone.EndMs) { Consider(Zone.NextHomeAtMs); }
         Consider(Zone.EndMs);
     }
+    for (const FLDCombatFling& Fling : Flings) { Consider(Fling.AtMs); }
     for (const auto& Ground : GroundEffects) { Consider(Ground.ReadyAtMs); if (Ground.bTrap) { Consider(Ground.ExpiresAtMs); } }
     Consider(NextElementsDueMs(NowMs));
     return Due;
@@ -420,13 +357,14 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
                     FLDBodyCombatState* BlownBody=FindBody(Ref,&BlownActor);
                     if (!BlownBody || !BlownActor || BlownBody->bPendingDeath) { continue; }
                     const FVector Out=FootOf(*BlownActor)-Zone.CentreCm;
-                    const FVector Way=FVector(Out.X,Out.Y,0.).GetSafeNormal();
-                    if (Way.IsNearlyZero() || FVector::DotProduct(Way,Zone.Facing)<CosHalf) { continue; }
-                    auto* BlownMove=Cast<ULDCharacterMovementComponent>(BlownActor->GetCharacterMovement());
-                    const double Keep=double(DisplacementKeepBp(*BlownBody,FootOf(*BlownActor),NowMs))/10000.;
-                    FString PushError;
-                    if (BlownMove && !BlownMove->StartDemoDash(Way,Zone.PushCm*Keep,double(FMath::Max<int64>(Zone.IntervalMs,50))/1000.,PushError,true))
-                    { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_FAN_PUSH_REFUSED victim=%s error=%s"),*LDLog::Id(Ref.Victim.EntityId),*PushError); }
+                    FVector Way=FVector(Out.X,Out.Y,0.).GetSafeNormal();
+                    // A body at the fan's centre is blown along its facing.
+                    if (Way.IsNearlyZero()) { Way=Zone.Facing; }
+                    if (FVector::DotProduct(Way,Zone.Facing)<CosHalf) { continue; }
+                    // The blow carries the release's push answers (crash, transfer, rebound, slide, impact damage).
+                    const FLDCombatHit Blow=RoutePush(Zone.CastLedger.Get(),Zone.EffectId,Ref,Zone.SourceBody,Zone.CreditOwner,Zone.Source,
+                        Zone.PushCm,FMath::Max<int64>(Zone.IntervalMs,50));
+                    if (!ForcedPush(*BlownActor,*BlownBody,Blow,Way,false,NowMs,Error)) { Error=TEXT("Zone push: ")+Error; return false; }
                 }
             }
         }
@@ -496,6 +434,10 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     if (!bLandingDelivery && !ReleaseLibrary(Body,Source,Terms,OriginFoot,TargetPoint,ReleaseDirection,EffectId,Now,Error)) { return false; }
     // A flight's zone waits for its landing (LandProjectile).
     if (FindOp(Values,ELDDemoEffectOp::Zone) && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !bLandingDelivery) { return true; }
+    TArray<FLDPassiveEffectRef> Stalls;
+    if (!HostedOn(Body.AttributeProjection,ELDDemoEffectOp::DoubleStall,Source,Stalls,Error)) { return false; }
+    const bool bStall=!Stalls.IsEmpty();
+    const ALDCharacter* CasterActor=ActorOf(Body);
     // Every ground layer is its own zone on the one centre: the delivery's own and each distinct zone card's (its radius,
     // pulses, life and payload; LDSkillCraft::AddCopy keeps them apart).
     for (const FLDDemoEffectDefinition& LayerRow : Values.Effects)
@@ -592,7 +534,19 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             const FVector Aim(ReleaseDirection.X,ReleaseDirection.Y,0.);
             Zone.Facing=Aim.IsNearlyZero() ? FVector::ForwardVector : Aim.GetSafeNormal();
         }
+        // zone_attach: the zone rides the first body the release strikes; home_yield pays while its owner stands inside.
+        Zone.bAttach=CastLedger && CastLedger->Route(ELDDemoEffectOp::ZoneAttach)!=nullptr;
+        if (CastLedger && CastLedger->Route(ELDDemoEffectOp::HomeYield)) { Zone.NextHomeAtMs=Now; }
         Zone.CreatedSerial=++NextAreaSerial;
+        // double_stall: the zone also stands at its caster's foot (a following or attached zone is already one of a kind).
+        if (bStall && !Zone.bFollow && !Zone.bAttach && CasterActor && FVector::Dist2D(Zone.CentreCm,FootOf(*CasterActor))>Zone.RadiusCm*.5)
+        {
+            FLDCombatZone AtFoot=Zone;
+            AtFoot.ObservedKey=FGuid::NewGuid();
+            AtFoot.CentreCm=FootOf(*CasterActor);
+            AtFoot.CreatedSerial=++NextAreaSerial;
+            Zones.Add(MoveTemp(AtFoot));
+        }
         Zones.Add(MoveTemp(Zone));
     }
     return true;

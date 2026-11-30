@@ -191,6 +191,11 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         if (!TryFlop(*Body,Hit,NowMs,bVoided,Error)) { return false; }
         if (bVoided) { return true; }
     }
+    // tab: a release's hit that runs a tab deals only its damage; the rest waits on the body for its caster's next basic.
+    if (Source && !bProtected && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && Hit.CastLedger
+        && Hit.CastLedger->Route(ELDDemoEffectOp::Tab)) { WithholdTab(Hit,*Body,NowMs); }
+    // A primary basic settles the tabs its body ran on this one.
+    if (Source && !bProtected && !Body->Tabs.IsEmpty()) { SettleTabs(Hit,*Body,NowMs); }
     // tally_double marks each struck body once per release; a tether ties the first one.
     if (Source && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && !bProtected)
     {
@@ -209,22 +214,14 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
-    // A primary basic crits, sampled once at its release; Y09 (and card_reactive_plating on shield-spending skills) lets a
-    // native skill hit sample its own (once per HitId).
+    // A primary basic crits, sampled once at its release; Y09 lets a native skill hit sample its own (once per HitId).
     if (!Hit.bCritical && Source && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId)
     {
-        TArray<FLDPassiveEffectRef> Crits, Spends, Platings;
-        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::SkillCrit,Crits,Error)
-            || !CardsOn(Source->AttributeProjection,ELDDemoEffectOp::ShieldSpend,Hit.Source,Spends,Error)
-            || (!Spends.IsEmpty() && !CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::ReactivePlating,Platings,Error)))
-        { return false; }
+        TArray<FLDPassiveEffectRef> Crits;
+        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::SkillCrit,Crits,Error)) { return false; }
         int64 ChanceBp=!Crits.IsEmpty() ? Source->AttributeProjection.Final.CritChanceBp : 0;
         for (const FLDPassiveEffectRef& Ref : Crits) { ChanceBp+=Ref.Effect.RatioBp; }
-        if (!Spends.IsEmpty())
-        {
-            for (const FLDPassiveEffectRef& Ref : Platings) { ChanceBp+=Ref.Effect.SecondaryRatioBp; }
-        }
-        Hit.bCritical=(!Crits.IsEmpty() || (!Spends.IsEmpty() && !Platings.IsEmpty())) && ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
+        Hit.bCritical=!Crits.IsEmpty() && ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
     }
     // hp_damage: a share of this body's own health joins the package (capped on a body that is not a contender).
     if (Hit.TargetMaxHPRatioBp>0 || Hit.TargetHPRatioBp>0)
@@ -707,6 +704,8 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             && !ApplyBranchRiders(Hit,*Source,*Body,NowMs,Error)) { return false; }
     }
     if (!bProtected && !OnBranchHitTaken(Hit,*Body,Damage.DamageP2,BrokenLayerIds,NowMs,Error)) { return false; }
+    // The re-routing cards on this committed hit (zone_attach, share_yield, return_yield).
+    if (!bProtected && !OnRouteHit(Hit,*Body,bNativeDirect,NowMs,Error)) { return false; }
     // Spec §6.5: the hit's damage joins its chain and its owner's strongest hit.
     if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId) { ChainDamage(Hit,*Body,Damage.DamageP2); }
     // Issue #292 P5 / #330 §5.2.8: Y06 bursts once for every layer this hit broke (a stacked shield bursts layer by layer).
@@ -1096,6 +1095,18 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
     }
     TArray<FLDCombatProjectile> Landed;
     for (const int32 Position : Finished) { if (Projectiles[Position].Landing) { Landed.Add(Projectiles[Position]); } }
+    // return_yield: a flight that ends brings home the yields of the bodies its release struck (each paid once).
+    for (const int32 Position : Finished)
+    {
+        const TSharedPtr<FLDCombatCastLedger> Ledger=Projectiles[Position].Payload.CastLedger;
+        const FLDDemoEffectDefinition* Errand=Ledger ? Ledger->Route(ELDDemoEffectOp::ReturnYield) : nullptr;
+        if (!Errand) { continue; }
+        Ledger->bFlightEnded=true;
+        if (Ledger->YieldHits<=Ledger->YieldPaid) { continue; }
+        const int32 Owed=Ledger->YieldHits-Ledger->YieldPaid;
+        Ledger->YieldPaid=Ledger->YieldHits;
+        if (!GrantYieldShare(Ledger,Errand->RatioBp*Owed,NowMs,Error)) { return false; }
+    }
     for (int32 Position=Finished.Num()-1; Position>=0; --Position) { Projectiles.RemoveAt(Finished[Position]); }
     for (const FLDCombatProjectile& Flight : Landed) { if (!LandProjectile(Flight,NowMs,Error)) { return false; } }
     return true;

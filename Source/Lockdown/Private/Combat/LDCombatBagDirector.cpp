@@ -271,6 +271,8 @@ bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
         }
         // An escort bag leaves without a blast.
         if (!Blowing.bEscort && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
+        // creation_burst: the ended bag throws its release's shards.
+        if (!Blowing.bEscort && !CreationEnded(Blowing.Payload, Blowing.CentreCm, Error)) { return false; }
     }
     return true;
 }

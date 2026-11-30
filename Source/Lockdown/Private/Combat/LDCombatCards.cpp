@@ -624,22 +624,6 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
         }
         if (FlightBp>0) { Out.Add({Flights[0].Key,FlightBp}); }
     }
-    // #345 card_desperado: while HP < hp_below, each missing_step of MaxHP adds +bonus_ratio to all damage dealt.
-    if (Source->Resources.MaxHpP2>0 && !Hit.bStaggerBleed)
-    {
-        TArray<FLDPassiveEffectRef> Desp;
-        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::Desperado,Desp,Error)) { return false; }
-        int64 DespBp=0;
-        for (const FLDPassiveEffectRef& Ref : Desp)
-        {
-            if (Source->Resources.HpP2*10000<Source->Resources.MaxHpP2*Ref.Effect.RatioBp && Ref.Effect.CostRatioBp>0)
-            {
-                const int64 MissingBp=(Source->Resources.MaxHpP2-Source->Resources.HpP2)*10000/Source->Resources.MaxHpP2;
-                DespBp+=(MissingBp/Ref.Effect.CostRatioBp)*Ref.Effect.SecondaryRatioBp;
-            }
-        }
-        if (DespBp>0) { Out.Add({Desp[0].Key,DespBp}); }
-    }
     return true;
 }
 
@@ -1761,18 +1745,12 @@ bool ALDCombatDirector::CardGrowthTerms(const FLDAttributeProjection& Projection
     TArray<FLDDemoStatBonus>& Growth, FString& Error) const
 {
     Growth.Reset();
-    TArray<FLDPassiveEffectRef> Fat, Streak, Tough, Counted;
-    if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::HealGrowth,Fat,Error)
-        || !CollectPassiveEffects(Projection,ELDDemoEffectOp::KillGrowth,Streak,Error)
+    TArray<FLDPassiveEffectRef> Streak, Tough, Counted;
+    if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::KillGrowth,Streak,Error)
         || !CollectPassiveEffects(Projection,ELDDemoEffectOp::ControlGrowth,Tough,Error)
         || !CollectPassiveEffects(Projection,ELDDemoEffectOp::HitGrowth,Counted,Error))
     { return false; }
     TMap<ELDDemoBonusStat,int64> Totals;
-    // Y19: every full heal threshold of the match adds its max HP (each copy).
-    for (const FLDPassiveEffectRef& Ref : Fat)
-    {
-        if (Ref.Effect.BaseP2>0) { Totals.FindOrAdd(ELDDemoBonusStat::MaxHPFlat)+=Counters.HealedP2/Ref.Effect.BaseP2*Ref.Effect.LimitP2; }
-    }
     // Y20: kills add the full stats, assists the card's share (each copy).
     for (const FLDPassiveEffectRef& Ref : Streak)
     {
@@ -1850,8 +1828,8 @@ bool ALDCombatDirector::InstallCardGrowth(const FGuid& Entity, TArray<FLDDemoSta
     Record->Build=MoveTemp(Input);
     Record->Projection=MoveTemp(Projection);
     MarkViewChanged(Entity);
-    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CARD_GROWTH t=%lld holder=%s healed=%s kills=%d assists=%d controls=%d"),NowMs,*LDLog::Id(Entity),
-        *LDLog::P2(Record->CardGrowth.HealedP2),Record->CardGrowth.Kills,Record->CardGrowth.Assists,Record->CardGrowth.ControlsTaken);
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CARD_GROWTH t=%lld holder=%s kills=%d assists=%d controls=%d"),NowMs,*LDLog::Id(Entity),
+        Record->CardGrowth.Kills,Record->CardGrowth.Assists,Record->CardGrowth.ControlsTaken);
     return true;
 }
 
