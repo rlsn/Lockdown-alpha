@@ -2383,11 +2383,15 @@ public:
             TEXT("The snare lands on Client1 and the Host's observation frame shows its slow with the server deadline"),
             FString::Printf(TEXT("hit_ms=%lld slow_until_ms=%lld"), Victim->Cues.LastHitAtMs, Slow->ExpiresAtServerMs));
         if (!Passed) { return Finish(); }
-        // A direction skill follows only an accepted attack (LDOrderRules::CastFollowUpTarget); the Host had none, so it
-        // stands. Client1's bolt covers the direction cast that continues an accepted attack.
-        if (!Check(PC.Controls && PC.Controls->GetAutoAttackAfterCast() && !bAttackActive && !Nav.CastFollowUp.Identity.Order,
-            TEXT("CastFollowUp"), TEXT("The Listen Host's line cast with no accepted attack starts no follow-up attack")))
+        // A unit skill follows up on its own target (LDOrderRules::CastFollowUpTarget): the snare's attack on Client1 is
+        // pending or already running. Client1's bolt covers the direction cast that continues an accepted attack. S then
+        // drops it, so the refused cast below starts from no accepted attack.
+        const bool bFollowUpPending = Nav.CastFollowUp.Identity == HostCastOrder && Target && Nav.CastFollowUp.Observed == Target->Handle;
+        if (!Check(PC.Controls && PC.Controls->GetAutoAttackAfterCast() && (bFollowUpPending || bAttackActive),
+            TEXT("CastFollowUp"), TEXT("The Listen Host's unit cast follows up with an attack on its own target"),
+            FString::Printf(TEXT("pending=%d active=%d"), bFollowUpPending ? 1 : 0, bAttackActive ? 1 : 0)))
         { return Finish(); }
+        Nav.Stop();
 
         const ELDCombatEntry Snare = EntryOf(PC, LDDemoCombatScenario::CombatProbeSnare());
         if (Snare == ELDCombatEntry::None)
