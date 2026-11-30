@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$EngineRoot,
-    [string]$Base='origin/main',
+    [string]$Base=$(if ($env:LD_WORKTREE_BASE_SHA) { $env:LD_WORKTREE_BASE_SHA } else { 'origin/main' }),
     [string[]]$Filter,
     [ValidateSet('None','Auto')][string]$Rules='None',
     [switch]$Plan,

@@ -30,6 +30,10 @@ __pycache__/
 !.vscode/mcp.json
 
 # Keep shared MCP configuration; exclude assistant session data
+.claude/*
+!.claude/settings.json
+!.claude/agents/
+!.claude/agents/**
 .codex/sessions/
 .codex/log/
 .codex/tmp/

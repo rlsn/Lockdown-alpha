@@ -26,8 +26,8 @@ DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放�
 ## PR 检查与试玩打包
 
 `.github/workflows/pr-check.yml` 在指向 `main` 的非草稿 PR 每次推送（以及转为 Ready for review）时运行，
-同一 PR 的新推送会取消未完成的旧运行。按整个 PR 相对 base 的差异分流：只改 `docs/**` 或 `*.md` 时，
-仅运行轻量 `scope`，`python` 与 `native` 都跳过；混有代码、数据或工作流改动时仍运行相应检查。它分三个任务：
+同一 PR 的新推送会取消未完成的旧运行。按整个 PR 相对 base 的差异分流：每个 PR 都在轻量 `scope` 任务内运行 `Scripts/CheckDocs.py`；
+只改 `docs/**` 或 `*.md` 时，`python` 与 `native` 都跳过；混有代码、数据或工作流改动时仍运行相应检查。它分三个任务：
 - `scope`（GitHub 托管）：`Scripts/CIChangeScope.py` 按 PR 合并提交相对 base 的改动选择 `docs|python|native` 门槛。
   改到 `Source`、`Config`、`SourceData`、`Content`、PowerShell 脚本或 `RunTests.ps1` 加载的 Python 脚本
   （及其在 `Scripts` 内的全部 import）时需要原生门槛；只改其他 `Scripts/*.py` 或工作流时不需要。

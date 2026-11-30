@@ -62,6 +62,8 @@ class ClassifyTest(unittest.TestCase):
     def test_workflow_only_still_runs_python(self):
         self.assertEqual(CIChangeScope.classify(
             ['README.md', '.github/workflows/pr-check.yml'], self.native), ('python', []))
+        self.assertEqual(CIChangeScope.classify(
+            ['.claude/settings.json'], self.native), ('python', []))
 
     def test_documentation_rename_to_code_needs_native(self):
         self.assertEqual(CIChangeScope.classify(

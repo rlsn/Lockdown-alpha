@@ -119,6 +119,12 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
 - **先定设计再派实现**：设计经用户批准定稿记入 Issue 后，才启动依赖它的实现会话。
 - **派发**：同时运行的代码会话不超过[共用机器](systems/VERIFICATION.md#多人共用一台机器)的编译名额，多出的排队或改派不占引擎的工作。
   启动提示链接 Issue 与规格章节，写明验证终点（构建、哪些测试全名、是否要场景）。
+- **共享契约先入基线**：并行任务依赖同一份正在变动的接口时，先由一人把已批准契约及其检查合入基线，再派发不争用文件的实现。
+- **工作区**：并行隔离用工具自带的 worktree（Claude Code `--worktree` / `isolation: worktree`，Copilot 应用 worktree 会话），创建与清理交给工具；
+  新 worktree 的 `.env` 由 `.worktreeinclude`（Claude Code）与 `.github/github-app.yml` 的 `session.create`（Copilot 应用）带入。
+  首次构建是冷构建（[成本](systems/VERIFICATION.md#verify-选择缓存与工作区成本)），串行任务在已构建的工作区切分支。
+- **只读角色**：`spec-reviewer` 审派单方给的 diff，`log-summarizer` 读指定运行的日志，`code-locator` 定位符号（`.claude/agents`、`.github/agents`）；只有读与搜索权限。
+- **钩子**（`Scripts/AgentHooks.py`）：`PreToolUse` 拒绝能识别的强推，其余只提醒；`Stop` / `SubagentStop` 提醒交回，不判定通过。它不是 Git 端权限控制。
 - **可恢复**：长任务用独立会话与分支，定期提交；随父进程结束而中断的后台子代理只做短的只读检索。
 - **按任务选模型与推理强度**：架构、集成与疑难排查用高配；文档整理、机械改动与按明确失败修测试用中低配。
 - **交回**：一条消息写明分支、提交、验证结果（通过 / 失败 / 未运行）与阻塞项。

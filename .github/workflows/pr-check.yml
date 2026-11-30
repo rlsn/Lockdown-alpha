@@ -3,7 +3,7 @@
 #   Config, SourceData, Content, PowerShell, or a Python script RunTests.ps1 loads) needs the native gate. It also
 #   decides whether the data-import rule tests (CheckRuleReport.IMPORT_TESTS) can be left out: only when nothing they
 #   read changed (SourceData, generated data, fixture exporter, importer source, runner or build configuration).
-#   Documentation-only PRs skip both test jobs.
+#   Documentation-only PRs run CheckDocs.py in scope and skip both test jobs.
 # - python (GitHub-hosted Windows): the Scripts Python tests, for every non-documentation PR. Needs no Unreal and no LFS content. They
 #   also check that the native registrations equal CheckRuleReport.REQUIRED_TESTS, which a narrowed native run relies on.
 # - native (the maintainer's self-hosted runner, only when scope says native and the branch is in this repository):
@@ -58,12 +58,15 @@ jobs:
           echo "$line" >> "$GITHUB_OUTPUT"
           echo "$imports" >> "$GITHUB_OUTPUT"
           if [ "$line" = scope=docs ]; then
-            echo 'Documentation-only change: Python tests, the native build and rule tests are skipped.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Documentation-only change: CheckDocs.py runs here; Python tests, the native build and rule tests are skipped.' >> "$GITHUB_STEP_SUMMARY"
           elif [ "$line" = scope=python ]; then
             echo 'Python-only change: the native build and rule tests are skipped.' >> "$GITHUB_STEP_SUMMARY"
           elif [ "$imports" = import_tests=skip ]; then
             echo 'No data-import input changed: the native rule tests leave out the data-import group.' >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Documentation check
+        run: python -B ./Scripts/CheckDocs.py
 
   python:
     needs: scope

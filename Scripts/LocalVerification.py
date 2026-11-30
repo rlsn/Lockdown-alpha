@@ -84,7 +84,7 @@ class Dependencies:
                             and parent.func.id == "Path")) and value(parent) is not None:
                     continue
                 text = text.replace("\\", "/").removeprefix("./").rstrip("/")
-                if text.split("/")[0] in ("SourceData", "Content", "Config", "Source", "Scripts"):
+                if text == ".claude/settings.json" or text.split("/")[0] in ("SourceData", "Content", "Config", "Source", "Scripts"):
                     if text != "Scripts" and ".." not in text.split("/") and not re.search(r"[*?{}<>]", text):
                         reads.add(text)
                 if re.fullmatch(r"[A-Za-z_]\w*(?:\.py|\.ps1)?", text):
@@ -153,23 +153,29 @@ class Dependencies:
 
 def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin/main"):
     changes = sorted({path.replace("\\", "/") for path in changes})
-    if not filters and all(path.startswith(("docs/", ".github/")) or path.endswith(".md") for path in changes):
-        return {"changes": changes, "steps": [], "suggested_rules": {}, "deferred": []}
-    graph = Dependencies(root)
-    python = graph.python_tests(changes)
-    native_changes = [p for p in changes if p.startswith("Source/") or p.endswith(".uproject")]
-    data_changes = [p for p in changes if p.startswith(DATA_ROOTS)]
-    affected = graph.rule_tests(native_changes)
+    doc_changes = [p for p in changes if p.startswith("docs/") or p.endswith(".md")]
     steps, deferred = [], []
     python_command = [sys.executable, "-B"]
-    pwsh = ["pwsh", "-NoProfile", "-File"]
-    engine_args = ["-EngineRoot", engine] if engine else []
     common_inputs = ["Scripts/LocalVerification.py", "Scripts/Verify.ps1", "Scripts/CIChangeScope.py",
                      "Scripts/CheckRuleReport.py"]
 
     def add(key, kind, command, inputs, reason, outputs=()):
         steps.append({"id": key, "kind": kind, "command": command, "inputs": sorted(set(inputs + common_inputs)),
                       "reason": sorted(set(reason)), "outputs": list(outputs)})
+
+    if doc_changes:
+        doc_inputs = ["Scripts/CheckDocs.py", "AGENTS.md", "CLAUDE.md", "README.md", "docs", *doc_changes]
+        add("docs", "docs", [*python_command, "Scripts/CheckDocs.py"], doc_inputs, doc_changes)
+
+    if not filters and all(path.startswith(("docs/", ".github/")) or path.endswith(".md") for path in changes):
+        return {"changes": changes, "steps": steps, "suggested_rules": {}, "deferred": []}
+    graph = Dependencies(root)
+    python = graph.python_tests(changes)
+    native_changes = [p for p in changes if p.startswith("Source/") or p.endswith(".uproject")]
+    data_changes = [p for p in changes if p.startswith(DATA_ROOTS)]
+    affected = graph.rule_tests(native_changes)
+    pwsh = ["pwsh", "-NoProfile", "-File"]
+    engine_args = ["-EngineRoot", engine] if engine else []
 
     if data_changes:
         for name in ("SyncDemoWorldData", "SyncDemoContentData"):
@@ -218,7 +224,7 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
         deferred.append("Rule suggestions are informational; use -Rules Auto or -Filter to run a bounded partial selection.")
     if native_changes and not affected:
         deferred.append("No registered rule reached by the include graph; report this coverage gap and use CI.")
-    unchecked = [p for p in changes if not (p.startswith(("docs/", ".github/", *DATA_ROOTS, "Source/"))
+    unchecked = [p for p in changes if not (p.startswith(("docs/", ".github/", ".claude/", *DATA_ROOTS, "Source/"))
                                             or p.endswith((".md", ".uproject"))
                                             or (p.startswith("Scripts/") and p.endswith(".py")))]
     if unchecked:
@@ -327,7 +333,7 @@ def run_step(root, step, force=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", default="origin/main")
+    parser.add_argument("--base", default=os.environ.get("LD_WORKTREE_BASE_SHA") or "origin/main")
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--path", action="append", help="simulate changed paths (plan only)")
@@ -354,7 +360,9 @@ def main():
         if args.plan:
             previous = None if args.force else cached_result(ROOT, step)
             if previous:
-                print(f"    cached pass {previous['passed_at']}; Log: {previous['log']}")
+                print(f"    cached pass {previous['passed_at']}; key={previous['key']}; Log: {previous['log']}")
+            else:
+                print("    No matching local pass.")
     if plan["suggested_rules"]:
         print("Affected rule names (used as -Filter prefixes):")
         for name, reasons in list(plan["suggested_rules"].items())[:12]:
@@ -365,7 +373,8 @@ def main():
         print(f"DEFERRED: {reason}")
     if not args.plan:
         for step in plan["steps"]:
-            run_step(ROOT, step, args.force)
+            result = run_step(ROOT, step, args.force)
+            print(f"  PASS {step['id']}; key={result['key']}; Log: {result['log']}")
         print("Selected local checks passed." if plan["steps"] else "Nothing to run locally for this change.")
         if plan["deferred"]:
             print("Coverage is incomplete; deferred checks above are NOT passes.")

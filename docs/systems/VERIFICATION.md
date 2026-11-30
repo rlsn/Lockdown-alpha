@@ -7,8 +7,8 @@
 
 | 变更域 | 最小本地验证入口 |
 | --- | --- |
-| `docs/**`、`*.md` | 无需构建；核对相对链接与代码事实一致 |
-| `Scripts/*.py` | `python -B .\Scripts\RunPythonTests.py`（失败后可用 `--failed` 定向重跑） |
+| `docs/**`、`*.md` | `.\Scripts\Verify.ps1`（`Scripts\CheckDocs.py`：核对相对链接、`#锚点`、无本机用户路径与 `AGENTS.md` 篇幅上限，不构建） |
+| `Scripts/*.py` | `.\Scripts\Verify.ps1`（反向导入闭包中的 `Test*.py`；全量 `python -B .\Scripts\RunPythonTests.py`，失败后可用 `--failed` 定向重跑） |
 | `SourceData/Demo/*` / `World/*` | `SyncDemoWorldData.py --check`、`SyncDemoContentData.py --check`、`Test*Import.py`；刷新资产用 `BootstrapAssets.ps1 -Mode RefreshDefinitions`（改几何用 `Regenerate`） |
 | `SourceData/Art` / `UI` / `Audio` | `ImportDemoArt.ps1 -Mode Validate`、`ImportDemoAudio.ps1 -Mode Validate` |
 | `Source/Lockdown*` C++ | `.\Scripts\Verify.ps1`（增量 `BuildEditor.ps1`）；新增原生 `Lockdown.Rules.*` 测试须同步登记到 `Scripts\CheckRuleReport.py` 的 `REQUIRED_TESTS` 并跑 `TestRuleReport.py` |
@@ -60,6 +60,13 @@
 ### 数据导入测试组
 
 `RunTests.ps1` 默认 `-ImportTests Auto`：由 `CIChangeScope.py --worktree` 检测 `SourceData`、导出脚本与导入器 `#include` 闭包，未改动时自动跳过 5 个重型导入测试（`DemoContent.TypedProjection/StrictRefusal/AtomicAssetRoundTrip`、`DemoWorld.TypedProjection/AtomicAssetRoundTrip`）并复用 `Artifacts\DemoContentFixtureCache` 的 `runtime` 夹具；改到导入链路时传 `-ImportTests Run` 跑完整变异/拒绝矩阵。完整套件必须显式传 `RunTests.ps1 -Full`。
+
+## Verify 选择、缓存与工作区成本
+
+- **静态依赖选择（`LocalVerification.py`）**：比较工作区（含未提交与未跟踪文件）与 `origin/main` 的合并基点，复用 `CIChangeScope.py` 提取 Python import、字面量脚本/数据路径与项目双引号 `#include`（`.cpp` 通过同名 `.h` 关联使用者，不导入运行测试代码）。超过 12 个 Python 测试模块或 80 项原生规则时，计划标为交 [CI](CI_AND_RELEASE.md#pr-检查与试玩打包)，不自动跑本地全量；显式 `-Filter` 也不能经 Verify 启动完整套件。可用 `.\Scripts\Verify.ps1 -Plan -Json` 或模拟路径 `-Plan -Paths <路径>` 预览选择结果，模拟路径不写缓存。`RunChain.ps1` 只是按序串联构建、`-Filter` 与 `-Scenario` 并在首错停止的便捷包装，不是门禁；`Verify.ps1`、`RunTests.ps1` 与 `Common.ps1` 自动将控制台和 Python 子进程设为 UTF-8。
+- **通过缓存与失效边界（`Artifacts\Verification`）**：命令、输入内容/目录成员、Python/工具环境、构建输出及日志摘要一致时复用通过记录。构建记录覆盖 `Source`、`Config`、`.env`、插件、`.uproject`、构建脚本及 `Lockdown.Build.cs` 列出的三份载荷，改普通资产不使构建记录失效；规则测试记录覆盖整个 `SourceData` 与 `Content`。删除证据、失败、运行中输入变化都不能写入缓存；切换或维护外部引擎/SDK 后加 `-Force`，本机缓存不替代 CI。
+- **场景 harness 与失败处置**：`Core`、`Combat`、`Camp`、`GrowthLink`、`Capture`、`Vision`、`Opponent`、`SessionFault` 共用 `DemoEntry.ps1` 进程与证据 harness，新增场景只维护探针参数与断言，不复制端口、身份、轮询与退出流程。失败先查本次 `Artifacts` 日志与断言，不原样重跑碰运气；修复后只重跑失败项（Python `--failed`，原生 `-Filter <失败全名>`），无关失败保留证据不扩大范围。合并冲突涉及生成文件（`Content/Lockdown/Data`、生成资产、`*Contract.h`）时沿 Sync 入口重新生成，不手工拼接。改了 `Source` 的 fork PR 不跑自托管 runner，须在本地用 `Verify.ps1 -Filter` 跑受影响规则前缀并在 PR 写明结果，合并前由维护者在本仓库分支补跑原生门禁。
+- **构建与 worktree 耗时**：新 worktree 不继承 `Binaries` 与 `Intermediate`（严禁跨工作区复制它们来承诺增量复用），首次先 `git lfs pull`，冷启动构建约 3–6 分钟（同机还有其他构建或场景在跑时可超过 10 分钟）；增量只改 `.cpp` 约 15–30 秒，改被广泛包含的头文件约 2.5 分钟，因此头文件改动尽量攒在同一批，串行任务优先复用已构建工作区。
 
 ## 合并前与里程碑检查
 
