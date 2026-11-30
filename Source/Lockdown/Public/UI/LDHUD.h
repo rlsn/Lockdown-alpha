@@ -513,8 +513,8 @@ public:
 private:
     // The final's goal, centred at the top while the flag is open: the holder's seat (INDEX_NONE: nobody), the holder's
     // name, the flag's state line (the circle head) and its bar.
-    struct FFlagBar{bool bShown=false;int32 Seat=INDEX_NONE;FString Holder,State;float Progress=0.f;bool bProgress=false;};
-    FFlagBar FlagBar;
+    // The final field's top-centre bar (LDHUD::TurfBar), painted by PaintMoments.
+    LDHUD::FTurfBarView TurfBarView;
     TArray<FStageDaily> StageDaily;
     float StageBeat=0.f,StagePreCover=0.f;
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).

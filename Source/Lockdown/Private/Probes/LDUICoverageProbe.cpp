@@ -221,14 +221,17 @@ public:
                 }});
         }
     }
-    // -LDUICoveragePages names only Match_Results pages: the result is injected instead of played for. The host starts
-    // the match alone with its AI, skips the opening rest, and the DEV DecideMatch op has the ordinary Close lock the
-    // result with the host as champion; the results pages then run as planned.
+    // -LDUICoveragePages names only Match_Final and Match_Results pages: the match is not played for. The host starts
+    // the match alone with its AI and skips the opening rest; the final pages then open the final field from the first
+    // field (DEV OpenCapture), and without them the DEV DecideMatch op has the ordinary Close lock the result with the
+    // host as champion; the results pages then run as planned.
     bool WantsOnlyResults() const
     {
-        for(const FString& Prefix:Wanted){if(!Prefix.StartsWith(TEXT("Match_Results"))){return false;}}
+        for(const FString& Prefix:Wanted){if(!Prefix.StartsWith(TEXT("Match_Results"))&&!Prefix.StartsWith(TEXT("Match_Final"))){return false;}}
         return !Wanted.IsEmpty();
     }
+    bool WantsFinal() const
+    {return Wanted.ContainsByPredicate([](const FString& Prefix){return Prefix.StartsWith(TEXT("Match_Final"));});}
     void PlanDirectResults()
     {
         TArray<FPage> Direct;
@@ -248,6 +251,7 @@ public:
                         if(HeldAt<0.){HeldAt=Now;Dev(PC,ELDDevTestOp::ApplyBreakoutPreset,0,TEXT("breakout_element_loop"));}
                         return Now-HeldAt>=2.;
                     },60.,false});
+                if(WantsFinal()){continue;}
                 Direct.Add({TEXT("Direct_Decide"),[this](ALDPlayerController& PC,double Now)
                     {
                         const bool bResults=InPhase(PC,ELDMatchPhase::Results);
@@ -255,7 +259,8 @@ public:
                         return bResults;
                     },30.,false});
             }
-            else if(Planned.Name==TEXT("Lobby_Solo")||Planned.Name.StartsWith(TEXT("Match_Results"))){Direct.Add(Planned);}
+            else if(Planned.Name==TEXT("Lobby_Solo")||Planned.Name.StartsWith(TEXT("Match_Results"))||Planned.Name.StartsWith(TEXT("Match_Final")))
+            {Direct.Add(Planned);}
         }
         Pages=MoveTemp(Direct);DealerPages.Reset();
     }

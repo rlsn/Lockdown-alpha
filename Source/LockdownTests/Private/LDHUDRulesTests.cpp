@@ -517,6 +517,74 @@ bool FLDHUDCircleColumnsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("An empty zone without a graffiti is the head alone"),Empty.Head==FString(LDTerms::CircleEmpty)&&Empty.Owner.IsEmpty()&&Empty.Aside.IsEmpty());
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDTurfBarTest,"Lockdown.Rules.HUDTurfBar",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
+{
+    // App Spec §2.2/§7: the final field's bar and feed are seats, pips, tiles and glyphs read from the public view alone.
+    const FGuid Self=FGuid::NewGuid(),Rival=FGuid::NewGuid(),Third=FGuid::NewGuid();
+    FLDLobbyView Lobby;
+    for(const FGuid& Id:{Self,Rival,Third}){FLDLobbyMember& Member=Lobby.Members.AddDefaulted_GetRef();Member.ContenderId=Id;Member.Name=TEXT("某人");}
+    const auto SeatOf=[&Lobby](const FGuid& Id){return LDHUD::SeatOf(Lobby,Id);};
+    const auto Scores=[&](int32 Own,int32 Second,int32 Last)
+    {
+        TArray<FLDTurfScoreView> Rows;
+        for(const TPair<FGuid,int32>& Row:{TPair<FGuid,int32>(Self,Own),TPair<FGuid,int32>(Rival,Second),TPair<FGuid,int32>(Third,Last)})
+        {FLDTurfScoreView& Score=Rows.AddDefaulted_GetRef();Score.Contender=Row.Key;Score.Score=Row.Value;}
+        return Rows;
+    };
+    FLDPublicMatchView Public;Public.Generation=7;Public.Phase=ELDMatchPhase::Development;
+    Public.Showdown.bStarted=true;Public.Showdown.SprayMs=2000;Public.Showdown.GuardMs=6000;Public.Showdown.DeliverMs=1500;Public.Showdown.WinScore=3;
+    TestFalse(TEXT("The bar waits for the turfs to open"),LDHUD::TurfBar(Public,Self,SeatOf,true,0).bShown);
+    Public.Phase=ELDMatchPhase::CaptureOpen;
+    Public.Scores=Scores(1,2,0);
+    FLDTurfView& A=Public.Turfs.AddDefaulted_GetRef();A.Index=0;A.CircleState=ELDCircleState::Solo;A.Occupier=Self;A.SoloSinceMs=1000;A.DueAtMs=3000;
+    FLDTurfView& B=Public.Turfs.AddDefaulted_GetRef();B.Index=1;B.CircleState=ELDCircleState::Guarded;B.Owner=Rival;B.GuardDueAtMs=6500;
+    FLDTurfView& C=Public.Turfs.AddDefaulted_GetRef();C.Index=2;C.CircleState=ELDCircleState::Cooling;C.Owner=Self;C.CoolUntilMs=4100;
+    FLDEmblemView& Carried=Public.Emblems.AddDefaulted_GetRef();Carried.Serial=1;Carried.Carrier=Third;
+    FLDEmblemView& Dropped=Public.Emblems.AddDefaulted_GetRef();Dropped.Serial=2;Dropped.ExpireAtMs=9000;
+    const LDHUD::FTurfBarView Bar=LDHUD::TurfBar(Public,Self,SeatOf,true,2000);
+    TestTrue(TEXT("Own seat and score against the win, the best other score as the leader"),Bar.bShown&&Bar.SelfSeat==0&&Bar.Score==1&&Bar.WinScore==3
+        &&Bar.LeaderSeat==1&&Bar.LeaderScore==2);
+    if(TestEqual(TEXT("One tile per turf"),Bar.Tiles.Num(),3))
+    {
+        TestTrue(TEXT("A sole spray is the sprayer's bar on a neutral tile"),Bar.Tiles[0].Letter==TEXT('A')&&Bar.Tiles[0].OwnerSeat==INDEX_NONE
+            &&Bar.Tiles[0].BarSeat==0&&FMath::IsNearlyEqual(Bar.Tiles[0].Progress,.5f));
+        TestTrue(TEXT("A running guard is the owner's bar in the owner's tile"),Bar.Tiles[1].OwnerSeat==1&&Bar.Tiles[1].BarSeat==1
+            &&FMath::IsNearlyEqual(Bar.Tiles[1].Progress,.25f)&&!Bar.Tiles[1].bOwn);
+        TestTrue(TEXT("A cooling turf keeps its owner and counts whole seconds up"),Bar.Tiles[2].OwnerSeat==0&&Bar.Tiles[2].bOwn
+            &&Bar.Tiles[2].CoolSeconds==3&&Bar.Tiles[2].Progress<0.f);
+    }
+    TestTrue(TEXT("The own spray is the bar's own progress; others' emblems are counted carried and dropped"),
+        FMath::IsNearlyEqual(Bar.OwnProgress,.5f)&&!Bar.bCarrying&&Bar.Carried==1&&Bar.Dropped==1);
+    FLDPublicMatchView Carrying=Public;Carrying.Emblems[0].Carrier=Self;Carrying.Emblems[0].DeliverDueAtMs=2750;
+    const LDHUD::FTurfBarView Own=LDHUD::TurfBar(Carrying,Self,SeatOf,true,2000);
+    TestTrue(TEXT("Carrying, the own delivery is the bar and the own emblem leaves the counts"),Own.bCarrying&&Own.bDelivering
+        &&FMath::IsNearlyEqual(Own.OwnProgress,.5f)&&Own.Carried==0&&Own.Dropped==1);
+    TestTrue(TEXT("Without the clock nothing timed is guessed"),LDHUD::TurfBar(Public,Self,SeatOf,false,2000).Tiles[0].Progress<0.f);
+
+    // The feed tells mint, pickup, drop and delivery as plate and glyph lines, each still carrying its words.
+    LDHUD::FEventFeed Feed;
+    LDHUD::FEventFeedInput In;In.Lobby=&Lobby;In.Self=Self;In.LocalSeconds=1.;
+    FLDPublicMatchView Before=Public;Before.Emblems.Reset();Before.Scores=Scores(0,2,0);
+    In.Public=&Before;Feed.Observe(In);
+    FLDPublicMatchView After=Before;
+    FLDEmblemView& Minted=After.Emblems.AddDefaulted_GetRef();Minted.Serial=5;Minted.SourceTurf=2;Minted.Carrier=Self;
+    After.Scores=Scores(1,2,0);
+    In.Public=&After;In.LocalSeconds=2.;Feed.Observe(In);
+    const LDHUD::FEventLine* Mint=Feed.Lines().FindByPredicate([](const LDHUD::FEventLine& Line){return Line.Emblem==LDHUD::FEventLine::EEmblem::Minted;});
+    const LDHUD::FEventLine* Scored=Feed.Lines().FindByPredicate([](const LDHUD::FEventLine& Line){return Line.Emblem==LDHUD::FEventLine::EEmblem::Delivered;});
+    TestTrue(TEXT("A mint names the owner's seat and the turf's letter"),Mint&&Mint->EmblemSeat==0&&Mint->EmblemTurf==TEXT('C')&&Mint->bSelf&&!Mint->Text.IsEmpty());
+    TestTrue(TEXT("A delivery carries the score against the win"),Scored&&Scored->EmblemSeat==0&&Scored->EmblemScore==1&&Scored->EmblemWin==3);
+    FLDPublicMatchView Fallen=After;Fallen.Emblems[0].Carrier.Invalidate();
+    In.Public=&Fallen;In.LocalSeconds=3.;Feed.Observe(In);
+    TestTrue(TEXT("A drop names the seat that dropped it"),Feed.Lines().ContainsByPredicate([](const LDHUD::FEventLine& Line)
+        {return Line.Emblem==LDHUD::FEventLine::EEmblem::Dropped&&Line.EmblemSeat==0;}));
+    FLDPublicMatchView Picked=Fallen;Picked.Emblems[0].Carrier=Rival;
+    In.Public=&Picked;In.LocalSeconds=4.;Feed.Observe(In);
+    TestTrue(TEXT("A pickup names the picker's seat"),Feed.Lines().ContainsByPredicate([](const LDHUD::FEventLine& Line)
+        {return Line.Emblem==LDHUD::FEventLine::EEmblem::Picked&&Line.EmblemSeat==1&&!Line.bSelf;}));
+    return true;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDPublicMatchTest,"Lockdown.Rules.HUDPublicMatch",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDPublicMatchTest::RunTest(const FString& Parameters)
 {

@@ -507,6 +507,39 @@ namespace LDHUD
     // guard. NameOf names a contender for the panel.
     LOCKDOWN_API FCircleView TurfCircle(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<FString(const FGuid&)> NameOf,
         bool bClock,int64 NowMs);
+    // One turf on the Turf Rush bar: its letter tile in the owner's seat ink (neutral while unowned), the spray (Solo, or a
+    // paused holder while Contested) or the owner's guard as a bar in the acting seat's ink, the cooldown's whole seconds.
+    struct FTurfTileView
+    {
+        TCHAR Letter=TEXT('A');
+        ELDCircleState State=ELDCircleState::NotOpen;
+        int32 OwnerSeat=INDEX_NONE;
+        // The seat the bar belongs to: the sprayer or paused holder, otherwise the owner; INDEX_NONE without a bar.
+        int32 BarSeat=INDEX_NONE;
+        float Progress=-1.f;   // in [0,1]; below zero no bar
+        int32 CoolSeconds=0;   // Cooling only, rounded up
+        bool bOwn=false;       // the player owns it
+    };
+    // Turf Rush (App Spec §2.2) top-centre bar, icon first and wordless: the own seat with WinScore pips (filled up to the
+    // own score), the leading other contender's seat and pips while he has scored, one tile per turf, the emblems: the own
+    // one (carried, with the delivery as a bar) or the others' carried and dropped counts. OwnProgress is the own delivery,
+    // spray or guard in [0,1] (below zero none). Shown only while the final field is open.
+    struct FTurfBarView
+    {
+        bool bShown=false;
+        int32 SelfSeat=INDEX_NONE;
+        int32 Score=0;
+        int32 WinScore=0;
+        int32 LeaderSeat=INDEX_NONE;
+        int32 LeaderScore=0;
+        TArray<FTurfTileView> Tiles;
+        bool bCarrying=false;
+        bool bDelivering=false;
+        int32 Carried=0;
+        int32 Dropped=0;
+        float OwnProgress=-1.f;
+    };
+    LOCKDOWN_API FTurfBarView TurfBar(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<int32(const FGuid&)> SeatOf,bool bClock,int64 NowMs);
 
     // The band's four slots: the Q/W/E actives and the D dash.
     enum class EActionSlot : uint8 { Q, W, E, Dash };
@@ -1272,6 +1305,16 @@ namespace LDHUD
         FString VictimName;
         int32 Assists=0;
         int32 DepartureSeat=INDEX_NONE;
+        // A Turf Rush emblem line, drawn as the actor's plate and name, then the event's glyphs: Minted the turf's letter
+        // into the emblem, Picked and Dropped the emblem (struck through when dropped), Delivered the emblem and the score
+        // pips against the win.
+        enum class EEmblem : uint8 { None, Minted, Picked, Dropped, Delivered };
+        EEmblem Emblem=EEmblem::None;
+        int32 EmblemSeat=INDEX_NONE;
+        FString EmblemName;
+        TCHAR EmblemTurf=0;
+        int32 EmblemScore=0;
+        int32 EmblemWin=0;
     };
     // Kills are told when their notice arrives, unless it was already older than StaleKillMs (a late join). Every other
     // event is a change between two observations of the same match: the first observation of a match only records the
