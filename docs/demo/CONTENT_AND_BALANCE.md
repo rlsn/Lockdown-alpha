@@ -878,6 +878,7 @@ F1、F2、F3 的营地成长阶段依次为 0、3、6。每组全段使用同一
 
 帧预算是开发机（RTX 3060 Ti，1920×1080，不锁帧、关 VSync）上的打包版验收线：
 低画质（Scalability 0）满员人群下 ≥ 120 FPS（帧 ≤ 8.33 ms），高画质（Scalability 2）满员人群下 ≥ 60 FPS（帧 ≤ 16.67 ms）。测量入口为 `RunPerfBudget.ps1 -Match`（[试玩问题排查](../DEVELOPMENT.md#试玩问题排查)）。
+低画质的特效档不模拟服装布料（`Config/DefaultScalability.ini` 的 `p.ClothPhysics`），披风与外套只随身体姿势。
 
 ## 10. 数据来源与提交契约
 
