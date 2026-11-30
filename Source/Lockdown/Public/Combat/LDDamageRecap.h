@@ -18,6 +18,9 @@ struct FLDDeathRecapView
     UPROPERTY() FName KillerMonsterId;
     UPROPERTY() TArray<FGuid> Assisters;
     UPROPERTY() TArray<FLDDamageLine> Lines;
+    // The fatal hit's crafted skill and its build cards (FLDCommittedDeath::FatalCards); empty for any other fatal hit.
+    UPROPERTY() FLDCombatSourceRef FatalSource;
+    UPROPERTY() TArray<FName> FatalCards;
 };
 
 // Owner-only reaction assist prompt: a reaction consumed an element this contender had applied (Consumed,
@@ -98,6 +101,8 @@ namespace LDDamageRecap
 {
     // Transport bound of one view; a list that would exceed it is not sent.
     inline constexpr int32 MaxLines = 96;
+    // The transport bound of a recap's fatal composition (FLDDeathRecapView::FatalCards).
+    inline constexpr int32 MaxFatalCards = 16;
 
     // Appends one hit taken at NowMs and drops samples older than WindowMs before it. A non-positive amount or window
     // records nothing. Returns true when the sample was added.

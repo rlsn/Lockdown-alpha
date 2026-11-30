@@ -175,6 +175,8 @@ Ready比较用原始时间或安全的floor当前毫秒，不能用ceil当前桶
 | `SHOWDOWN.RingDamageTickSec` | s/Sec | 0.25 | 圈外伤害每 250 ms 按真实圈外时间结算一次 |
 | `SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec` / `LateMaxHPRatioPerSec` | ratio/R4 | 0.05 / 0.12 | 封街前一半、后一半圈外每秒扣最大生命的比例，直扣生命，须大于 0 |
 | `SHOWDOWN.KillHealMaxHPRatio` / `SHOWDOWN.KillMomentum` | ratio/R4；momentum | 0.35 / 50 | 终局不给经验；击杀参赛者的人回复最大生命的 35% 并得到 50 劲 |
+| `PRESENTATION.ThreatHeavyDamageRatio` / `ThreatAreaDamageRatio` | ratio/R4 | 0.25 / 0.15 | 施法预警的重击档：一次释放对单个目标的合成伤害占施法者当前等级基础生命的比例达到 0.25，或覆盖面积达到大范围时达到 0.15；试玩起点值，未经平衡测试 |
+| `PRESENTATION.ThreatWideAreaRadiusCm` / `ThreatDisplaceCm` | cm/Cm | 357 / 150 | 大范围：覆盖面积等于这个半径的圆；推开或拉近至少 150 cm 记为位移并进重击档（交换总是位移） |
 | `MATCH.FieldSegmentSec` | s/Sec | 160 | 三段定时野外各 160 s；野外进度 T 只在野外推进，休息暂停 T；R3 返场十秒后开放终局旗杆 |
 | `REST.OpeningBuildSec` | s/Sec | 35 | 开局 R0 构筑/试招窗；所有真人准备后立即结束 |
 | `REST.BuildSec` / `REST.FinalBuildSec` | s/Sec | 65 / 65 | R1–R3 的构筑与试招窗，所有真人就绪后提前收束，R1、R2 保留 PK 报名窗 |

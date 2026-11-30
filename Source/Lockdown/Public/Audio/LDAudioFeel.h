@@ -32,10 +32,19 @@ namespace LDAudioFeel
     LOCKDOWN_API void CutCharge(UAudioComponent* Charge);
     // The recorded skill takes a cast's layers play (the audio catalog's keyed takes, by the number they were recorded under):
     // its delivery's release, its main element's release over it, and the hit of its weight (a heavy cast lands the heavy
-    // hit; a strike its delivery's; 0 = none, the look's family cue plays).
-    struct FCastVoice { ELDSkillVoice Delivery = ELDSkillVoice::None; ELDSkillVoice Element = ELDSkillVoice::None; ELDSkillVoice Hit = ELDSkillVoice::None; };
+    // hit; a strike its delivery's; 0 = none, the look's family cue plays). Module: one public module's existing cue under
+    // them (a dash's, a reflect's parry, a shield's), at ModuleGain; ELDAudioCue::None without one. Modules are public only
+    // from the release on, so every listener hears the same layers.
+    struct FCastVoice
+    {
+        ELDSkillVoice Delivery = ELDSkillVoice::None;
+        ELDSkillVoice Element = ELDSkillVoice::None;
+        ELDSkillVoice Hit = ELDSkillVoice::None;
+        ELDAudioCue Module = ELDAudioCue::None;
+    };
+    inline constexpr float ModuleGain = .5f;
     LOCKDOWN_API FCastVoice VoiceOf(const FLDObservedCastView& Cast);
-    // A cast released, in layers (VoiceOf): the delivery's release and, quieter over it, its main element's.
+    // A cast released, in layers (VoiceOf): the delivery's release and, quieter over it, its main element's and its module's.
     LOCKDOWN_API void Release(const UObject& Body, bool bOwnBody, const FLDObservedCastView& Cast, const FVector& At);
     // A resolved hit on another visible body (the own body's hurt sounds from the owner tracker): its look, its outcome
     // flags (LDObservation::EHitFlags), whether the strike it belongs to is a combo finisher, and the cast whose visible

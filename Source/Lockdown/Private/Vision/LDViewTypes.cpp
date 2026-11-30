@@ -174,7 +174,7 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
         << Unit.RecentReaction << Unit.RecentReactionAgePlusOneMs << Unit.RecentReactionElement << Unit.CueFlags;
     if (Unit.ActionAbility != 0)
     {
-        Ar << Unit.ActionCast.Delivery << Unit.ActionCast.Elements << Unit.ActionCast.Ops << Unit.ActionCast.Tier
+        Ar << Unit.ActionCast.Delivery << Unit.ActionCast.Elements << Unit.ActionCast.Ops << Unit.ActionCast.Threat << Unit.ActionCast.Tier
             << Unit.ActionCast.ReachCm << Unit.ActionCast.WidthCm;
     }
     if (Ar.IsLoading())
@@ -234,7 +234,7 @@ bool SerializeObservedProjectile(FArchive& Ar, UPackageMap* Map, FLDObservedProj
     Ar.SerializeBits(&Own,1);
     if(Ar.IsLoading()){Projectile.bOwn=Own!=0;}
     Ar << Projectile.Heading << Look << Projectile.RadiusCm << Projectile.InnerRadiusCm << Projectile.AngleDegrees << Projectile.LengthCm
-        << Projectile.WarningRemainingMs;
+        << Projectile.WarningRemainingMs << Projectile.Elements;
     if (Ar.IsLoading()) { Projectile.Look = static_cast<ELDObservedProjectileLook>(Look); }
     return bPosition && !Ar.IsError();
 }
@@ -528,6 +528,8 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
     case ELDObservedProjectileLook::AreaFire:
     case ELDObservedProjectileLook::AreaWater:
     case ELDObservedProjectileLook::AreaElectric:
+    case ELDObservedProjectileLook::AreaChill:
+    case ELDObservedProjectileLook::AreaRot:
     case ELDObservedProjectileLook::SlipperDrop:
     case ELDObservedProjectileLook::ShardBurst:
         if (Projectile.RadiusCm <= 0 || Projectile.InnerRadiusCm < 0 || Projectile.AngleDegrees != 0)

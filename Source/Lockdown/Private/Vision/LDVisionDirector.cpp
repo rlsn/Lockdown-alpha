@@ -1079,6 +1079,7 @@ bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjecti
         View.LengthCm=Fact->LengthCm;
         View.bOwn=ObserverEntity.IsValid()&&Fact->SourceEntity==ObserverEntity;
         View.WarningRemainingMs = Fact->WarningRemainingMs;
+        View.Elements = Fact->Elements;
         if (!LDObservation::ValidateProjectile(View, Error)) { return false; }
     }
     for (int32 Index = 0; Index < ProjectileBindings.Num();)

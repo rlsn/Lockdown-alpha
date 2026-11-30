@@ -135,6 +135,9 @@
 
 - **预算**（PROVISIONAL · Agent）：8 人同时出手时，每类 ΔGPU 约 +0.5 ms 以内。这是单类的目标，不代表全量混战叠加的预算；全量预算尚未定。
 - **实测**：只写在各批准条目里。单个特效的实测数据，不能证明全量多人特效叠加满足预算。
+- **混战预算**（`LDImpactFx`）：瞬时特效池 `MaxBursts` 48，命中、释放、前摇分别封顶 24、8、16；超出时先淘汰他人最旧的装饰，
+  再淘汰本人的，前摇的危险层（几何与威胁圈）从不淘汰。同一系统同一身体 0.1 s 内的重复合并成一个。
+  持续飞行物与区域的装饰（拖尾、内部）按离镜头远近保留：飞行物 12 个、区域 8 个且同一外观至多 4 个；本体、轮廓和预警始终显示。
 - **实测范围**：闪电链、电场与三个重场景（六个身体同放技能并受击、六种反应同时触发、PK 圈）在验证舞台上的帧时间增量为 +0.15～+0.28 ms，都在单类预算内；打包版与全量混战叠加未验证。
 
 ## 2. 批准目录
@@ -310,9 +313,18 @@
 
 ### 7.2 技能（白板技能的分层表现）
 
-技能没有按组合单独做的资产：表现像技能本身一样分层组合（`LDCastLook`），服务器按合成后的释放参数把投送方式、元素、
-效果模块、分量与范围随施法提示公开（`FLDObservedCastView`），本人按自己的构筑合成同一份；表现只按它取，不按技能 id。
+技能没有按组合、单张牌或配方单独做的资产：表现像技能本身一样分层组合（`LDCastLook`），服务器按合成后的释放参数把投送方式、
+元素、威胁标记、威胁档与范围随施法提示公开（`FLDObservedCastView`），效果模块（`Ops`）到权威释放时刻才对其他观察者公开
+（`LDCastLook::PublicAt`）；本人按自己的构筑合成同一份。表现只按它取，不按牌、配方或技能 id。
 只用已有的动作、特效与声音资产；大小取合成后的几何，不靠放大取胜。
+
+**威胁标记与威胁档**（`LDCastLook::Compose`，阈值是[内容参数](../demo/CONTENT_AND_BALANCE.md) `PRESENTATION.Threat*`）：
+
+- 位移标记：推开或拉近至少 `ThreatDisplaceCm`，或交换；控制标记：眩晕。冲撞只移动施法者，不算位移。
+- 伤害占比：一次释放对单个目标的合成伤害（伤害包、区域每跳 × 跳数、按生命比例的伤害到其上限、流血），除以施法者当前等级的基础生命，
+  未计抗性、暴击与倍率。覆盖范围按等面积圆的半径计（自身范围、落点、飞行带、留下的区域）。
+- 重 `Heavy`：有控制或位移标记，或伤害占比 ≥ `ThreatHeavyDamageRatio`，或覆盖半径 ≥ `ThreatWideAreaRadiusCm` 且伤害占比 ≥ `ThreatAreaDamageRatio`。
+- 打击 `Strike`：其余有伤害、减速、区域、书包、陷阱、未达阈值的推拉；无害 `None`：不伤害、不控制、不移动他人。
 
 | 层 | 取值 | 表现 · 资产 | 状态 |
 | --- | --- | --- | --- |
@@ -322,11 +334,16 @@
 | 投送 · 自身 | `Self` | 动作 `QN_Sword_Block`（架势族）；有自身范围时前摇 `NS_LDSeetheTell`、释放 `NS_LDSeetheBurst`，半径取合成范围；没有范围时前摇 `NS_LDCastBrace`、释放 `NS_LDBraceRelease` | IMPLEMENTED |
 | 元素 | 主元素 + 其余点缀 | 主元素给前摇、释放与冲刺拖尾上色（`LDHitVfx::CastLookOf`、`ElementInk`），瞄准类释放的爆发换成该元素的预设；第一个点缀元素在脚下加一圈 `NS_LDCastBrace` | IMPLEMENTED |
 | 元素命中附着 | 主元素 | 水：命中归到 `Hose` 击打，`NS_LDWaterHit`；电：归到 `Zap` 击打，`NS_LDChain` 从手或上一个被击者连过来；冰：`NS_LDChillHit`；火：`NS_LDFireHit`（按命中外观） | IMPLEMENTED |
-| 效果模块 | 区域、书包、陷阱、击退/拉近、眩晕/减速 | 区域、书包墙与陷阱是服务器公开的地面效果（§7.5、§7.8）；控制与位移状态见 §7.6 | IMPLEMENTED |
-| 分量 | `None` / `Strike` / `Heavy` | 重（眩晕、击退或拉近）：前摇加上提交前摇用的宽热圈（`NS_LDCastBrace` 150 cm），命中换成 `NS_LDRamHit` + 尘环 0.5 | IMPLEMENTED |
+| 效果模块 | 击退、拉近、眩晕、减速、区域、书包、陷阱、护盾、治疗、交换、反射、弹跳、回旋、穿透、冲撞、增益（`LDCastLook::EOp`） | 命中按模块取（`LDSliceVfx::SkillSystemsOf`）：推开 `NS_LDRamHit` + 尘环 0.5，拉近 `NS_LDGrabHit` + 尘环 0.32；交换的受击带命中标志 `Swapped`，落位处 `NS_LDKnockout` 一闪；治疗在释放时给施法者拾取光；区域、书包墙与陷阱是服务器公开的地面效果（§7.5、§7.8）；控制与位移状态见 §7.6 | IMPLEMENTED |
+| 威胁档 | `None` / `Strike` / `Heavy` | 重：脚下加一圈 150 cm `NS_LDCastBrace`，颜色按标记（控制金、位移红、纯伤害热橙），前摇边缘亮度 ×`HeavyEdgeGlow`；位移的自身范围再在半径处加 `NS_LDRingDanger` | IMPLEMENTED |
 
 - 多元素的配色、点缀圈和重击前摇是否够清楚，需要实机画面检查。
-- 飞行物本体不带元素色（观察协议的飞行物只有外观，没有元素）。
+- 白板飞行物随观察协议带上命中的元素（`FLDObservedProjectileView::Elements`），飞行表现按主元素上色；冰、腐的释放区域是
+  `AreaChill`、`AreaRot`，与同元素地面状态同一套表现（`NS_LDIceGround`、`NS_LDMiasmaGround`）。
+- 电元素经飞行物或落点命中时，电弧从被击者身前短跳上身，不从施法者手里拉过来；锁定与连锁仍从手或上一个被击者连。
+- 前摇与释放层由 `LDSliceVfx::CastLayers` 从公开外观合成：前摇至多 `MaxTelegraphLayers` 层，释放本人至多
+  `MaxReleaseLayersOwn`、他人至多 `MaxReleaseLayersOther` 层；他人看到的前摇与本人完全相同，只减装饰层。
+  新的前摇结束同一施法者上一次释放的残留层。
 
 ### 7.3 元素状态（附着在身上）
 

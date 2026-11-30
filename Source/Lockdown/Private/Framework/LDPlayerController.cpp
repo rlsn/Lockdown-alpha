@@ -151,7 +151,8 @@ void ALDPlayerController::ClientLifeReceipt_Implementation(const FLDOwnerState& 
 void ALDPlayerController::ClientDeathRecap_Implementation(const FLDDeathRecapView& Recap)
 {
     FString Error;
-    if (Recap.Match==0 || Recap.Life==0 || Recap.WindowMs<=0 || !LDDamageRecap::ValidateLines(Recap.Lines,Error))
+    if (Recap.FatalCards.Num()>LDDamageRecap::MaxFatalCards) { Error=TEXT("fatal composition above its bound"); }
+    if (!Error.IsEmpty() || Recap.Match==0 || Recap.Life==0 || Recap.WindowMs<=0 || !LDDamageRecap::ValidateLines(Recap.Lines,Error))
     {
         UE_LOG(LogLDMatch,Warning,TEXT("LD_DEATH_RECAP_REJECTED match=%u life=%u reason=%s"),Recap.Match,Recap.Life,
             Error.IsEmpty() ? TEXT("missing match, life or window") : *Error);

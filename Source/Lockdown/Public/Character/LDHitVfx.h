@@ -215,11 +215,45 @@ namespace LDSliceVfx
     // The world effects' element colours (ELDCombatElement), a token of their own: retuning one never changes a HUD
     // accent (LDBroadcast), and the HUD's element chips never change an effect. Shock keeps the approved chain's value.
     LOCKDOWN_API FLinearColor ElementInk(uint8 Element);
-    // A cast's release and hit systems by its delivery and tier (LDCastLook): a targeted strike releases the elbow's hook and
-    // lands its hit, a self cast releases the brace; a heavy cast (stun or displacement) lands the ram's hit. ESystem::Count
-    // where the carrier itself is the look (a flight, a landing). HitDust: the pack dust ring under the struck body (0 = none).
+    // A cast's release and hit systems by its delivery and modules (LDCastLook): a targeted strike releases the elbow's hook
+    // and lands its hit, a self cast releases the brace; a push lands the ram's hit, a pull the grab's. ESystem::Count where
+    // the carrier itself is the look (a flight, a landing) or the hit is the plain heavy hit. HitDust: the pack dust ring
+    // under the struck body (0 = none).
     struct FSkillSystems { ESystem Release = ESystem::Count; ESystem Hit = ESystem::Count; ESystem Aura = ESystem::Count; float HitDust = 0.f; };
     LOCKDOWN_API FSkillSystems SkillSystemsOf(const FLDObservedCastView& Cast);
+    // The layers one cast draws in a phase, composed from its public look alone (never a card, recipe or ability id):
+    // the windup's warning (its delivery's shape at the composed geometry, the accent element's ring, the heavy tier's
+    // ring and marks) and the release (the delivery's burst). Telegraph widths are danger geometry: callers never scale
+    // them by tuning. A decor layer is dropped for others' casts and goes first when the pool is full.
+    enum class ECastPhase : uint8 { Telegraph, Release };
+    enum class ECastAnchor : uint8 { Floor, Hand, Chest };
+    enum class ECastInk : uint8 { Main, Accent, Hot, Displace, Control };
+    struct FCastLayer
+    {
+        ESystem System = ESystem::Count;
+        ECastAnchor Anchor = ECastAnchor::Floor;
+        // End along the facing to the composed reach (else a short aim ahead of a hand, or the anchor itself).
+        bool bAlong = false;
+        bool bAim = false;
+        float Width = 0.f;
+        // The width is decoration sized by the layer tuning (a hand's charge), not danger geometry.
+        bool bSized = false;
+        ECastInk Ink = ECastInk::Main;
+        float Glow = 1.f;
+        // Seconds of a release layer as a share of the impact tuning's (telegraphs last their windup).
+        float Seconds = 0.f;
+        bool bDecor = false;
+        // An electric strike's spark at the hand (its arcs follow its hits), not a generated system.
+        bool bZapSpark = false;
+    };
+    constexpr int32 MaxTelegraphLayers = 4;
+    constexpr int32 MaxReleaseLayersOwn = 2;
+    constexpr int32 MaxReleaseLayersOther = 1;
+    // A heavy cast's warning edge is one step brighter.
+    constexpr float HeavyEdgeGlow = 1.35f;
+    LOCKDOWN_API TArray<FCastLayer, TInlineAllocator<4>> CastLayers(const FLDObservedCastView& Cast, ECastPhase Phase, bool bOwn);
+    // The colour of a layer's ink for this cast: its main element (else the strike's), its accent, or a tier mark's.
+    LOCKDOWN_API FLinearColor CastInkOf(ECastInk Ink, const FLDObservedCastView& Cast, const FLook& Look);
     // active_zap at its release: the contact spark at the casting hand (the arcs follow the hits it lands).
     LOCKDOWN_API FRecipe ZapRelease(const FVector& Hand, const FLook& Look);
     // One landed hit of a strike on a visible body, its slice layers: the skill burst at the chest along Dir for a skill

@@ -1239,7 +1239,10 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         ++Attacker.Num;Attacker.TotalP2+=Line.DamageP2;AllP2+=Line.DamageP2;
     }
     View.Heading=FString::Printf(TEXT("近 %s 秒承受伤害 %lld"),*Window,HudWholePoints(AllP2,true));
-    const int32 Shown=Attackers.Num()>DeathRecapAttackersMax?DeathRecapAttackersMax-1:Attackers.Num();
+    // The fatal cast's composition takes the last row, inside the same bound.
+    const bool bComposition=!Recap.FatalCards.IsEmpty()&&Recap.FatalSource.Kind!=ELDCombatSourceKind::None;
+    const int32 RowsMax=DeathRecapAttackersMax-(bComposition?1:0);
+    const int32 Shown=Attackers.Num()>RowsMax?RowsMax-1:Attackers.Num();
     for(int32 Index=0;Index<Shown;++Index)
     {
         const FAttacker& Attacker=Attackers[Index];
@@ -1283,6 +1286,23 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         for(int32 Index=Shown;Index<Attackers.Num();++Index){RestP2+=Attackers[Index].TotalP2;}
         View.Rows.Add(HudDamageEntry(FString::Printf(TEXT("其他 %d 个攻击者"),Attackers.Num()-Shown),RestP2));
         View.Chains.AddDefaulted_GetRef().Nodes.Add(HudRecapNode(ERecapNode::Rest,ERecapLink::None,View.Rows.Last()));
+    }
+    if(bComposition)
+    {
+        // 致命 · the skill · each build card (one per copy), icons first.
+        const FString Skill=DamageSourceName(Content,Recap.FatalSource);
+        TArray<FString> Parts={FString(TEXT("致命")),Skill};
+        TArray<FRecapNode>& Nodes=View.Chains.AddDefaulted_GetRef().Nodes;
+        Nodes.Add(HudRecapNode(ERecapNode::Tag,ERecapLink::None,TEXT("致命")));
+        Nodes.Add(HudRecapNode(ERecapNode::Source,ERecapLink::Gap,FString(),HudDamageSourceIcon(Content,Recap.FatalSource),Skill));
+        for(const FName Card:Recap.FatalCards)
+        {
+            FString Name=ContentName(Content,Card.ToString());
+            if(Name.IsEmpty()){Name=Card.ToString();}
+            Parts.Add(Name);
+            Nodes.Add(HudRecapNode(ERecapNode::Source,ERecapLink::Gap,FString(),ContentIconId(Content,Card.ToString()),Name));
+        }
+        View.Rows.Add(FString::Join(Parts,TEXT(" · ")));
     }
     return View;
 }
@@ -2941,9 +2961,22 @@ LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Conten
     if(const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Definitions))
     {Out.EmblemIconId=ContentIconId(Content,Main->Id);Out.EmblemGlyph=IconGlyph(ContentName(Content,Main->Id));}
     Out.Element=uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Definitions)));
+    if(LDUIIcons::IsPendingArt(Out.BaseIconId)){Out.BaseIconId=DeliveryPlaceholderIcon(Crafted->Target.Mode);}
     return Out;
 }
-FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId)
+FString LDHUD::DeliveryPlaceholderIcon(ELDDemoTargetMode Mode)
+{
+    switch(Mode)
+    {
+    case ELDDemoTargetMode::GroundPoint: return TEXT("icon_active_calculus_drop");
+    case ELDDemoTargetMode::DirectionProjectile: return TEXT("icon_active_snark_bolt");
+    case ELDDemoTargetMode::Unit: return TEXT("icon_active_elbow");
+    case ELDDemoTargetMode::Self: return TEXT("icon_active_brace");
+    default: return FString();
+    }
+}
+FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId,
+    const FCardStats& Stats)
 {
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(&Content,DefinitionId);
     if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
@@ -2952,7 +2985,9 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     if(!Terms.bValid){return FLDObservedCastView();}
     TArray<const FLDDemoCardDefinition*> Definitions;
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
-    return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions);
+    const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(Content.Parameters,Progression.Level,Stats.ADP2,Stats.APP2,
+        Stats.ArmorP2,Stats.MagicResistP2);
+    return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions,Threat);
 }
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards)

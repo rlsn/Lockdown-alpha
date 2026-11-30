@@ -575,6 +575,20 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
     NextMatch.Match = 4;
     TestFalse(TEXT("Another match's recap is never shown"), LDHUD::DeathRecap(Recap, NextMatch, Lobby, nullptr).bAvailable);
     TestFalse(TEXT("No recap delivered, nothing shown"), LDHUD::DeathRecap(FLDDeathRecapView(), Own, Lobby, nullptr).bAvailable);
+    {
+        // The fatal crafted skill's composition: the last row, one card per copy, within the row bound.
+        FLDDeathRecapView Composed = Recap;
+        Composed.FatalSource.Kind = ELDCombatSourceKind::Learned;
+        Composed.FatalSource.DefinitionId = TEXT("active_test_fatal");
+        Composed.FatalCards = {TEXT("card_test_a"), TEXT("card_test_a"), TEXT("card_test_b")};
+        const LDHUD::FDamageListView WithCast = LDHUD::DeathRecap(Composed, Own, Lobby, nullptr);
+        TestTrue(TEXT("The fatal composition is the last row with every card"), WithCast.Rows.Num() >= 1 && WithCast.Rows.Num() <= LDHUD::DeathRecapAttackersMax
+            && WithCast.Rows.Last().StartsWith(TEXT("致命 · ")) && WithCast.Rows.Last().EndsWith(TEXT("card_test_a · card_test_a · card_test_b"))
+            && WithCast.Chains.Num() == WithCast.Rows.Num() && WithCast.Chains.Last().Nodes.Num() == 5);
+        FLDDeathRecapView Plain = Recap;
+        Plain.FatalCards = {TEXT("card_test_a")};
+        TestFalse(TEXT("Cards without a fatal skill show no composition"), LDHUD::DeathRecap(Plain, Own, Lobby, nullptr).Rows.Last().StartsWith(TEXT("致命")));
+    }
 
     FLDDeathRecapView Quiet = Recap;
     Quiet.Lines.Reset();

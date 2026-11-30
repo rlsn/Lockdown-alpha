@@ -302,6 +302,22 @@
       "unit": "momentum",
       "value": 50
     },
+    "PRESENTATION.ThreatHeavyDamageRatio": {
+      "unit": "ratio",
+      "value": 0.25
+    },
+    "PRESENTATION.ThreatAreaDamageRatio": {
+      "unit": "ratio",
+      "value": 0.15
+    },
+    "PRESENTATION.ThreatWideAreaRadiusCm": {
+      "unit": "cm",
+      "value": 357
+    },
+    "PRESENTATION.ThreatDisplaceCm": {
+      "unit": "cm",
+      "value": 150
+    },
     "MATCH.FieldSegmentSec": {
       "unit": "s",
       "value": 160

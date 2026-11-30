@@ -17,8 +17,24 @@ namespace
         if (Hit.BurnStacks>0 || Hit.CardBurnStacks>0) { return ELDObservedProjectileLook::AreaFire; }
         if (Hit.CarriesElement(ELDCombatElement::Shock)) { return ELDObservedProjectileLook::AreaElectric; }
         if (Hit.CarriesElement(ELDCombatElement::Water)) { return ELDObservedProjectileLook::AreaWater; }
+        if (Hit.CarriesElement(ELDCombatElement::Chill)) { return ELDObservedProjectileLook::AreaChill; }
+        if (Hit.CarriesElement(ELDCombatElement::Rot)) { return ELDObservedProjectileLook::AreaRot; }
         return Hit.DamageType==ELDDemoDamageType::Magical
             ? ELDObservedProjectileLook::AreaMagic : ELDObservedProjectileLook::AreaPlain;
+    }
+    // The elements a flight's hit applies, packed as the cast look packs them (LDObservation::MainElementOf): the lowest is
+    // the main one, the others accent. The combat and the content elements share their numbers (1 fire .. 5 rot).
+    uint8 ElementsOfHit(const FLDCombatHit& Hit)
+    {
+        uint8 Packed=0;
+        for (uint8 Element=1; Element<=5; ++Element)
+        {
+            const bool bCarries=Hit.CarriesElement(static_cast<ELDCombatElement>(Element))
+                || (Element==uint8(ELDCombatElement::Fire) && (Hit.BurnStacks>0 || Hit.CardBurnStacks>0));
+            if (!bCarries) { continue; }
+            if (Packed==0) { Packed=Element; } else { Packed|=uint8(1<<(2+Element)); }
+        }
+        return Packed;
     }
 }
 
@@ -137,7 +153,15 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
         FString CastError;
         // A released skill the build has since dropped has no terms left: its cue still shows, without a composed look.
         if (CastContent->FindAbilityByName(CastSource.DefinitionId,CastAbility,CastError) && ActiveOf(*CastRecord,CastSource,CastAbility,CastTerms))
-        { InOut.ActionCast=LDCastLook::Compose(CastTerms.Target,CastTerms.Values,CastTerms.AreaBp,BuildCardsOn(CastSource.DefinitionId)); }
+        {
+            // Its threat tier weighs the release against the caster's own stats and level; every observer but the caster
+            // (who composes its own) reads the modules only from the authoritative release on.
+            const auto& Final=State->AttributeProjection.Final;
+            const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(CastContent->Get().Parameters,GrowthLevelOf(*State),
+                Final.ADP2,Final.APP2,Final.ArmorP2,Final.MagicResistP2);
+            InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,CastTerms.AreaBp,
+                BuildCardsOn(CastSource.DefinitionId),Threat),NowMs,Cue.ImpactAtMs);
+        }
         else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s %s"),*CastSource.DefinitionId.ToString(),*CastError); }
     }
     if (State->Cues.LastReaction!=0 && State->Cues.LastReactionAtMs>0 && NowMs>=State->Cues.LastReactionAtMs
@@ -265,6 +289,8 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.PositionCm=Projectile.OriginCm+FVector(Heading.X,Heading.Y,0)*Projectile.TravelledCm;
         Fact.Heading=Heading;
         Fact.Look=bSpellWave ? ELDObservedProjectileLook::FistWind : ELDObservedProjectileLook::Chalk;
+        // A crafted flight carries its hit's elements, so its body takes their ink.
+        if (!bSpellWave && !bMonster && !bFlyingBasic) { Fact.Elements=ElementsOfHit(Projectile.Payload); }
     }
     const auto* Mode=Authority();
     if (!Mode) { Error=TEXT("Observed skill effects require the current match."); return false; }

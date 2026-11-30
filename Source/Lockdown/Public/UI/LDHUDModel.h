@@ -1011,7 +1011,12 @@ namespace LDHUD
         uint8 Element=0;
     };
     LOCKDOWN_API FComposedIcon ComposedIcon(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
-    LOCKDOWN_API FLDObservedCastView OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId);
+    // A delivery's stand-in picture while the crafted skills' own art is pending: an existing skill icon of that delivery
+    // (a landing, a flight, a targeted strike, a self cast). Empty for any other mode.
+    LOCKDOWN_API FString DeliveryPlaceholderIcon(ELDDemoTargetMode Mode);
+    // Stats: the owner's projected attributes (its threat tier weighs the release against them, as Combat does).
+    LOCKDOWN_API FLDObservedCastView OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId,
+        const FCardStats& Stats);
     // Card preview: what one build card (an offer's or a library copy) would do on each learned Q/W/E slot, before the player
     // tries. A slot that cannot take it says why, checked in this order: an empty slot, a fixed skill, a delivery that cannot
     // carry its payload, growth's other target rules, a momentum cost past the bar, a full workshop. One that can lists the

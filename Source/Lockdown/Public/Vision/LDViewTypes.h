@@ -31,7 +31,7 @@ namespace LDObservation
     // 28 adds a unit's cue flags (C-09 commit tell, the C-10 prototype guard) and the observer's own prototype flags.
     // 29 adds the public auto-empower ready mark (EmpowerReady) to the momentum group.
     // 30 adds a Cast cue's public composition (ActionCast) and the elements of each visible Q/W/E.
-    constexpr uint32 Schema = 30;
+    constexpr uint32 Schema = 31;
     // A ground state's wire size (LDViewTypes.cpp SerializeObservedGround): SC-07 registers MaxGroundStates of them per frame.
     constexpr int32 GroundStateWireBytes = 16;
     // The public momentum bar of a visible contender: 0..MomentumBarFull (never the exact value).
@@ -41,8 +41,9 @@ namespace LDObservation
     constexpr uint16 RecentHitWindowMs = 300;
     // A visible reaction's name floats over its target while its cue is this young (spec §12).
     constexpr uint16 RecentReactionWindowMs = 1000;
-    enum EHitFlags : uint8 { Critical = 1, ShieldAbsorbed = 2, ShieldBroken = 4, Parried = 64 };
-    constexpr uint8 HitFlagsMask = Critical | ShieldAbsorbed | ShieldBroken | Parried;
+    // Swapped: the hit traded the struck body's place with its caster's (a swap module).
+    enum EHitFlags : uint8 { Critical = 1, ShieldAbsorbed = 2, ShieldBroken = 4, Parried = 64, Swapped = 128 };
+    constexpr uint8 HitFlagsMask = Critical | ShieldAbsorbed | ShieldBroken | Parried | Swapped;
     // Square display cells sampled over the native ground bounds with padding as needed. Low bit first.
     constexpr int32 CoverageWidth = 512;
     constexpr int32 CoverageHeight = 320;
@@ -105,7 +106,9 @@ UENUM() enum class ELDObservedProjectileLook : uint8
     // N4: a school bag (RadiusCm = its body) and the wall between two bags (LengthCm, RadiusCm = half width).
     Bag = 18, BagWall = 19,
     // #345: piercing fist-wind wave, collectible slipper drop, elastic cordon tape and shield shard burst (23 is retired).
-    FistWind = 20, SlipperDrop = 21, CordonTape = 22, ShardBurst = 24
+    FistWind = 20, SlipperDrop = 21, CordonTape = 22, ShardBurst = 24,
+    // A release area of a chilling or rotting hit.
+    AreaChill = 25, AreaRot = 26
 };
 // Spec §8.3 ground-state footprints: a circle, D10's band (ExtentCm = half length) or N1's sector (ExtentCm = angle).
 UENUM() enum class ELDObservedGroundShape : uint8 { Circle = 0, Band = 1, Sector = 2 };
@@ -147,13 +150,14 @@ struct FLDObservedCastView
     GENERATED_BODY()
     UPROPERTY() uint8 Delivery = 0;   // 1 + ELDDemoTargetMode of the release; 0 = no cast look (the innate dash, a camp)
     UPROPERTY() uint8 Elements = 0;   // LDObservation::MainElementOf packing
-    UPROPERTY() uint8 Ops = 0;        // LDCastLook::EOp bits of its payload
+    UPROPERTY() uint16 Ops = 0;       // LDCastLook::EOp bits of its payload; to other observers only from its release on
+    UPROPERTY() uint8 Threat = 0;     // LDCastLook::EThreat marks: what a hit does to the bodies it reaches, from the windup on
     UPROPERTY() uint8 Tier = 0;       // LDCastLook::ETier
     UPROPERTY() uint16 ReachCm = 0;   // an aimed release's range, a self release's area radius
     UPROPERTY() uint16 WidthCm = 0;   // a flight's radius, a line's half width, a landing's radius
     bool operator==(const FLDObservedCastView& Other) const
     {
-        return Delivery == Other.Delivery && Elements == Other.Elements && Ops == Other.Ops && Tier == Other.Tier
+        return Delivery == Other.Delivery && Elements == Other.Elements && Ops == Other.Ops && Threat == Other.Threat && Tier == Other.Tier
             && ReachCm == Other.ReachCm && WidthCm == Other.WidthCm;
     }
     bool operator!=(const FLDObservedCastView& Other) const { return !(*this == Other); }
@@ -254,6 +258,8 @@ struct FLDObservedProjectileView
     UPROPERTY() float LengthCm = 0;
     UPROPERTY() bool bOwn = false;
     UPROPERTY() uint32 WarningRemainingMs = 0; // time to the authoritative landing/first pulse; 0 when no warning is pending
+    // A crafted flight's elements (LDObservation::MainElementOf packing); 0 for every other look.
+    UPROPERTY() uint8 Elements = 0;
 };
 
 // Spec §8.3/§14: one public ground state in sight: its kind (ELDGroundStateKind 1..6), footprint, owner's seat and remaining
@@ -424,6 +430,7 @@ struct FLDObservedProjectileFact
     float AngleDegrees = 0;
     float LengthCm = 0;
     uint32 WarningRemainingMs = 0;
+    uint8 Elements = 0;
 };
 
 USTRUCT()

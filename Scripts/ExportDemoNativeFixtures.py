@@ -464,6 +464,7 @@ def parameter_projection(parameters):
         ("SHOWDOWN.RingPreviewSec", "ShowdownRingPreviewMs"), ("SHOWDOWN.RingDamageTickSec", "ShowdownRingTickMs"),
         ("SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec", "ShowdownRingEarlyDamageBp"),
         ("SHOWDOWN.RingDamageLateMaxHPRatioPerSec", "ShowdownRingLateDamageBp"), ("SHOWDOWN.KillHealMaxHPRatio", "ShowdownKillHealMaxHPBp"), ("SHOWDOWN.KillMomentum", "ShowdownKillMomentumP2"),
+        ("PRESENTATION.ThreatHeavyDamageRatio", "ThreatHeavyDamageBp"), ("PRESENTATION.ThreatAreaDamageRatio", "ThreatAreaDamageBp"),
         ("LIFE.RespawnBaseSec", "RespawnBaseMs"), ("LIFE.RespawnPerLevelSec", "RespawnPerLevelMs"),
         ("LIFE.SpawnChoiceSec", "SpawnChoiceMs"),
         ("LIFE.ProtectionSec", "ProtectionMs"),
@@ -531,6 +532,7 @@ def parameter_projection(parameters):
         ("PK.RingFinalRadiusCm", "PKRingFinalRadiusCm"),
         ("THROW.RadiusCm", "ThrowRadiusCm"), ("THROW.RangeCm", "ThrowRangeCm"),
         ("SHOWDOWN.RingRadiusCm", "ShowdownRingRadiusCm"), ("SHOWDOWN.RingFinalRadiusCm", "ShowdownRingFinalRadiusCm"),
+        ("PRESENTATION.ThreatWideAreaRadiusCm", "ThreatWideAreaRadiusCm"), ("PRESENTATION.ThreatDisplaceCm", "ThreatDisplaceCm"),
     ):
         result[dest] = rational(parameters[source])
     for source, dest in (
