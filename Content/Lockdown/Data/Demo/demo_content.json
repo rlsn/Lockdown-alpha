@@ -13,7 +13,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5000,
+            "bp": 9000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -21,7 +21,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 5000,
+            "p2": 9000,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -103,7 +103,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5000,
+            "bp": 9000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -111,7 +111,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 4500,
+            "p2": 8100,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -170,7 +170,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5000,
+            "bp": 9000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -178,7 +178,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 4500,
+            "p2": 8100,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -222,7 +222,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5500,
+            "bp": 10000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -230,7 +230,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 5500,
+            "p2": 9900,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -279,7 +279,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5000,
+            "bp": 9000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -287,7 +287,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 5000,
+            "p2": 9000,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -369,7 +369,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5000,
+            "bp": 9000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -377,7 +377,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 4500,
+            "p2": 8100,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -436,7 +436,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5000,
+            "bp": 9000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -444,7 +444,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 4500,
+            "p2": 8100,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -488,7 +488,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5500,
+            "bp": 10000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -496,7 +496,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 5500,
+            "p2": 9900,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -545,7 +545,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5000,
+            "bp": 9000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -553,7 +553,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 5000,
+            "p2": 9000,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -635,7 +635,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5000,
+            "bp": 9000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -643,7 +643,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 4500,
+            "p2": 8100,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -702,7 +702,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5000,
+            "bp": 9000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -710,7 +710,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 4500,
+            "p2": 8100,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -754,7 +754,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 5500,
+            "bp": 10000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -762,7 +762,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 5500,
+            "p2": 9900,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -9427,15 +9427,15 @@
     },
     "COMBO.StepRatios": [
       {
-        "bp": 9000,
+        "bp": 7500,
         "unit": "ratio"
       },
       {
-        "bp": 9000,
+        "bp": 7500,
         "unit": "ratio"
       },
       {
-        "bp": 13000,
+        "bp": 11000,
         "unit": "ratio"
       }
     ],

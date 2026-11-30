@@ -81,7 +81,7 @@
 | `MOMENTUM.IdleDelaySec` | 5s | 脱战多久后开始回落 |
 | `MOMENTUM.IdleReturnPerSec` | 10/秒 | 脱战时每秒向 `MOMENTUM.Start` 靠拢，到达后停住 |
 | `AIRDROP.Momentum` | 40 | 领取外卖获得 |
-| `COMBO.StepRatios` | 0.9、0.9、1.3 | 普攻三段的原始量倍率，先于暴击；第 3 段用暴击档的命中停顿 |
+| `COMBO.StepRatios` | 0.75、0.75、1.1 | 普攻三段的原始量倍率，先于暴击；第 3 段用暴击档的命中停顿 |
 | `COMBO.ResetSec` | 2.5s | 距上次成功普攻起手超过即回到第 1 段；前摇取消的普攻不推进 |
 | `AI.DodgeChance` | 0.5 | 对手 AI 看到将落在自己身上的敌方预警、D 就绪时闪出的概率 |
 | `AI.EnemyGroundPathCost` | 3 | 对手 AI 规划步行路线时，路线落在可见敌方地面状态里的长度乘此 |
