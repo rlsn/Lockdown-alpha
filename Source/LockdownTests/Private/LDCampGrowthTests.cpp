@@ -9,7 +9,7 @@ namespace LDCampGrowthTests
 FLDDemoContentParameters MakeParameters()
 {
     FLDDemoContentParameters P;
-    P.FieldSegmentMs = 160000;
+    P.FieldSegmentsMs = {160000, 200000, 240000};
     P.CampGrowthStagesPerSegment = 3;
     P.CampGrowthMaxStage = 10;
     P.CampGrowthHPPerStageBp = 1200;
@@ -44,10 +44,11 @@ bool FLDCampGrowthTest::RunTest(const FString& Parameters)
     const FLDDemoContentParameters P = MakeParameters();
     const FLDDemoMonsterDefinition Base = MakeMonster();
 
-    // 1. Each field uses a single growth stage, with three stages between field entries.
+    // 1. Each field uses a single growth stage, with three stages between field entries; segments end at their own lengths
+    // and the stage stops growing after the last timed segment.
     bool bGood = true;
     for (const auto& [SinceMs, Expected] : TArray<TTuple<int64, uint8>>{
-        {-5000, 0}, {0, 0}, {159999, 0}, {160000, 3}, {319999, 3}, {320000, 6}, {479999, 6}, {MAX_int64, 10}})
+        {-5000, 0}, {0, 0}, {159999, 0}, {160000, 3}, {359999, 3}, {360000, 6}, {599999, 6}, {600000, 9}, {MAX_int64, 9}})
     {
         bGood &= TestEqual(FString::Printf(TEXT("A life spawned %lld ms after T=0 takes stage %u"), SinceMs, Expected),
             LDCampGrowth::Stage(P, SinceMs), Expected);

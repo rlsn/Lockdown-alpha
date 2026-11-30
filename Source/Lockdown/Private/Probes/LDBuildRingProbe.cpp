@@ -20,6 +20,7 @@
 #include "UI/LDStatBar.h"
 #include "UI/LDUIRoot.h"
 #include "UI/LDWorkshop.h"
+#include "Combat/LDCombatElements.h"
 #include "UnrealClient.h"
 
 namespace LDDemoTests
@@ -100,23 +101,7 @@ public:
         if(bOpen&&!Panel->IsTrayOpen()){PC.RootUI->ShowMainPanel(ELDUIMainPanel::Choices);}
         if(!bOpen&&Panel->IsTrayOpen()){Panel->ClosePanel();}
     }
-    // The installed card with the most links (the hover shot's subject).
-    FIntPoint MostLinked(ULDWorkshop& Workshop) const
-    {
-        FIntPoint Best(INDEX_NONE,INDEX_NONE);int32 Most=-1;
-        const LDBuildRing::FView& View=Workshop.View();
-        for(int32 Host=0;Host<View.Hosts.Num();++Host)
-        {
-            for(int32 Index=0;Index<View.Hosts[Host].Cards.Num();++Index)
-            {
-                const int32 Links=Workshop.LinkCount(EHit::Installed,Host,Index);
-                if(Links>Most){Most=Links;Best=FIntPoint(Host,Index);}
-            }
-        }
-        return Best;
-    }
-
-    // The shots of one ring state: configure, settle, capture.
+    // The shots of one page state: configure, settle, capture.
     struct FShot
     {
         FString Name;
@@ -128,19 +113,23 @@ public:
     bool RunPlan(ALDPlayerController& PC,double Now)
     {
         ULDWorkshop* Workshop=Ring(PC);
-        if(!Workshop){Check(false,TEXT("The HUD has the build ring"));return false;}
+        if(!Workshop){Check(false,TEXT("The HUD has the build page"));return false;}
         if(Shot>=Plan.Num()){return false;}
         FShot& Next=Plan[Shot];
         if(Step==0)
         {
             Resize(PC,Next.Width,Next.Height);
             if(PC.Controls){PC.Controls->TextScale=Next.Text;}
-            Workshop->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);Workshop->SelectHand(INDEX_NONE);Workshop->ShowHand(false);
-            Workshop->FreezeMotion(-1.f,-1.f);
+            Workshop->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);Workshop->SelectHand(INDEX_NONE);
             if(Next.Setup){Next.Setup(PC,*Workshop);}
             Due=FMath::Max(Due,Now+.45);Step=1;return true;
         }
         if(Now<Due){return true;}
+        if(!bCapturing)
+        {
+            const TArray<FString> Problems=Workshop->LayoutProblems();
+            Check(Problems.IsEmpty(),Next.Name+TEXT(": the page lays out without faults"),FString::Join(Problems,TEXT("; ")));
+        }
         if(Capture(Next.Name)){return true;}
         Step=0;++Shot;
         return Shot<Plan.Num();
@@ -149,7 +138,7 @@ public:
     bool Tick(float)
     {
         const double Now=FPlatformTime::Seconds();
-        if(Now-Began>480.){Check(false,TEXT("The build ring capture finished in time"),FString::Printf(TEXT("stage %d step %d shot %d"),Stage,Step,Shot));return Finish();}
+        if(Now-Began>600.){Check(false,TEXT("The build page capture finished in time"),FString::Printf(TEXT("stage %d step %d shot %d"),Stage,Step,Shot));return Finish();}
         ALDPlayerController* PC=Owner.Get();
         UWorld* World=PC?PC->GetWorld():nullptr;
         ALDGameState* GS=World?World->GetGameState<ALDGameState>():nullptr;
@@ -173,10 +162,19 @@ public:
             if(!View||!PC->GetPawn()||PC->OwnerState.LifePhase!=ELDLifePhase::Alive||Now-At<1.5){return true;}
             // One DEV request at a time: peace first, the XP grant once it is answered.
             if(Step==0){Dev(*PC,ELDDevTestOp::SetPeaceful,1);Step=1;At=Now;return true;}
-            if(!Dev(*PC,ELDDevTestOp::GrantExperience,6000)){At=Now;return true;}
-            At=Now;Stage=4;Step=0;return true;
+            if(!Dev(*PC,ELDDevTestOp::GrantExperience,400)){At=Now;return true;}
+            At=Now;Due=Now+.8;Stage=4;Step=0;return true;
         case 4:
-            if(!View||View->Level<12){if(Now-At>15.){Check(false,TEXT("The DEV XP grant raises the level"),FString::Printf(TEXT("level %d"),View?View->Level:0));return Finish();}return true;}
+        {
+            // Grant in small steps until six batches are banked: the rest takes two, leaving the mock's four.
+            const int32 Batches=View?(View->bHasCardOffer?1:0)+View->BankedOffers.Num():0;
+            if(Batches<6)
+            {
+                if(Now-At>20.){Check(false,TEXT("The DEV XP grant banks six card batches"),FString::Printf(TEXT("level %d batches %d"),View?View->Level:0,Batches));return Finish();}
+                if(Now>Due&&Dev(*PC,ELDDevTestOp::GrantExperience,400)){Due=Now+.8;}
+                return true;
+            }
+        }
             Facts->SetNumberField(TEXT("level"),View->Level);
             At=Now;Stage=40;return true;
         case 40:
@@ -197,189 +195,121 @@ public:
             At=Now;Stage=5;Step=0;return true;
         case 5:
         {
-            // Take offers through the tray (the ring's own command owner) until two card offers wait.
-            if(Busy(*PC)||Now-At<.35){return true;}
-            ULDChoicesPanel* Panel=Tray(*PC);
-            if(!Panel){return true;}
-            int32 Empty=0;for(uint8 Key=0;Key<3;++Key){Empty+=LDHUD::ActiveInSlot(*View,Key).IsNone()?1:0;}
-            At=Now;
-            if(View->bHasActiveOffer&&Empty>0){Panel->ChooseOffer(0);return true;}
-            if(View->bHasActiveOffer&&View->ActiveOffer.SkipPoints>0){Panel->SkipOffer();return true;}
-            if(View->bHasCardOffer&&View->QueuedCardOffers>2){Panel->PickCardOffer(0);return true;}
-            Stage=6;Step=0;return true;
-        }
-        case 6:
-        {
-            // Points: the strength keystone and a few more, leaving some for the shop; medals into the body and Q sockets.
+            // The field HUD: the batches banked by the grant wait, some points are spent so others remain.
             if(Busy(*PC)||Now-At<.4){return true;}
             ULDStatBar* Bar=PC->HUDUI?PC->HUDUI->StatBar.Get():nullptr;
-            ULDComponentStorage* Storage=Cards(*PC);
-            if(!Bar||!Storage){return true;}
+            if(!Bar){return true;}
             At=Now;
-            if(Step==0){Bar->Allocate(2,18);Step=1;return true;}
-            if(Step==1){Bar->Allocate(4,8);Step=2;return true;}
-            if(Step==2){Bar->Allocate(0,5);Step=3;return true;}
-            if(Step==3||Step==4)
-            {
-                const LDHUD::EStorageColumn Column=Step==3?LDHUD::EStorageColumn::Body:LDHUD::EStorageColumn::SlotQ;
-                ++Step;
-                const LDHUD::FStorageView& Model=Storage->Model();
-                for(const LDHUD::FStoredView& Stored:Model.Stored)
-                {
-                    if(LDHUD::CardDefinition(Stored.Card).ToString().StartsWith(TEXT("medal_")))
-                    {
-                        // A different element than the one already set, so the two sockets react.
-                        const LDHUD::FStorageColumnView& Body=Model.Columns[0];
-                        if(Step==5&&Body.bHasMedal&&LDHUD::CardDefinition(Body.Medal.Card)==LDHUD::CardDefinition(Stored.Card)){continue;}
-                        Storage->DropOn(Stored.Card,Column,NAME_None);break;
-                    }
-                }
-                return true;
-            }
-            if(Step==5)
-            {
-                // One installed card back to the library, so the hand shows a card form beside the medals.
-                const LDHUD::FStorageView& Model=Storage->Model();
-                for(const LDHUD::FStorageColumnView& Column:Model.Columns)
-                {
-                    if(Column.Entries.Num()>=2){Storage->DropInStorage(Column.Entries.Last().Keys.Last());break;}
-                }
-                Step=6;return true;
-            }
-            Facts->SetNumberField(TEXT("owned_cards"),View->Cards.Num());
+            if(Step==0){Bar->Allocate(2,6);Step=1;return true;}
+            if(Step==1){Bar->Allocate(0,2);Step=2;return true;}
+            Facts->SetNumberField(TEXT("field_batches"),(View->bHasCardOffer?1:0)+View->BankedOffers.Num());
             Facts->SetNumberField(TEXT("unspent"),double(View->UnspentPoints));
-            Open(*PC,true);
-            Stage=7;Step=0;Shot=0;At=Now;Due=Now+1.;
-            BuildFieldPlan(*PC);
+            Check(View->bHasCardOffer&&View->BankedOffers.Num()>=2,TEXT("The grant banks several card batches, all drawn"),
+                FString::Printf(TEXT("head %d banked %d queued %d"),View->bHasCardOffer?1:0,View->BankedOffers.Num(),int32(View->QueuedCardOffers)));
+            Open(*PC,false);
+            Stage=6;Step=0;Shot=0;Due=Now+1.;
+            Plan.Reset();
+            {
+                FShot& Field=Plan.AddDefaulted_GetRef();Field.Name=TEXT("Page_Field_1920x1080.png");
+                Field.Setup=[](ALDPlayerController& Owner,ULDWorkshop&){if(Owner.HUDUI&&Owner.HUDUI->StatBar&&Owner.HUDUI->StatBar->ShowsAttributes()){Owner.HUDUI->ToggleAttributeView();}};
+                FShot& Rows=Plan.AddDefaulted_GetRef();Rows.Name=TEXT("Page_Field_Stats_1920x1080.png");
+                Rows.Setup=[](ALDPlayerController& Owner,ULDWorkshop&){if(Owner.HUDUI&&Owner.HUDUI->StatBar&&!Owner.HUDUI->StatBar->ShowsAttributes()){Owner.HUDUI->ToggleAttributeView();}};
+                FShot& Rows720=Plan.AddDefaulted_GetRef();Rows720.Name=TEXT("Page_Field_Stats_1280x720.png");Rows720.Width=1280;Rows720.Height=720;
+                FShot& Closed=Plan.AddDefaulted_GetRef();Closed.Name=TEXT("Page_Field_NoOpen_1920x1080.png");
+                // The Workshop key on the field opens nothing (a toast says why).
+                Closed.Setup=[](ALDPlayerController& Owner,ULDWorkshop&){if(Owner.HUDUI){Owner.HUDUI->ToggleAttributeView();Owner.HUDUI->ToggleWorkshop();}};
+            }
             return true;
         }
-        case 7:
+        case 6:
             if(RunPlan(*PC,Now)){return true;}
+            Check(!(Tray(*PC)&&Tray(*PC)->IsTrayOpen()),TEXT("The Workshop key opens no build page on the field"));
             if(!Error.IsEmpty()){return Finish();}
-            // A fuller late-game build (the DEV breakout sample: three skills, six cards, two copies of one): its links.
-            if(!Dev(*PC,ELDDevTestOp::ApplyBreakoutPreset,0,TEXT("breakout_lifesteal"))){return true;}
-            Stage=71;At=Now;return true;
-        case 71:
-            if(Now-At<2.5||Busy(*PC)){return true;}
-            Facts->SetNumberField(TEXT("preset_cards"),View?View->Cards.Num():0);
-            Open(*PC,true);
-            Stage=72;Step=0;Shot=0;Due=Now+1.;
-            BuildPresetPlan(*PC);
-            return true;
-        case 72:
-            if(RunPlan(*PC,Now)){return true;}
-            Open(*PC,false);
-            if(PC->Controls){PC->Controls->TextScale=1.f;}
             Resize(*PC,1920,1080);
-            Stage=8;At=Now;return true;
-        case 8:
-            // The first mid-match rest: its build step stocks the shop.
-            if(Match.Phase!=ELDMatchPhase::Rest||Match.Timeline.Step!=ELDRestStep::Build||!View||!View->Shop.bStocked){return true;}
-            if(Now-At<1.){return true;}
-            Open(*PC,true);
-            Stage=9;Step=0;Shot=0;Due=Now+1.;
-            BuildRestPlan(*PC);
+            Stage=7;Step=0;At=Now;return true;
+        case 7:
+        {
+            // A real death: DEV fire and miasma at the feet (peace off) until the body falls; the page opens by itself.
+            if(PC->OwnerState.LifePhase==ELDLifePhase::Dead)
+            {
+                if(Now-At<1.5){return true;}
+                Check(Tray(*PC)&&Tray(*PC)->IsTrayOpen(),TEXT("The death wait opens the build page"));
+                Stage=8;Step=0;Shot=0;Due=Now+.3;
+                Plan.Reset();
+                FShot& Death=Plan.AddDefaulted_GetRef();Death.Name=TEXT("Page_Death_1920x1080.png");
+                FShot& Shop=Plan.AddDefaulted_GetRef();Shop.Name=TEXT("Page_Death_Shop_1920x1080.png");
+                Shop.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowPage(ULDWorkshop::EPage::Stats);W.PinHover(EHit::Shop,INDEX_NONE,0);};
+                return true;
+            }
+            if(Now-At<2.){return true;}
+            At=Now;
+            if(Step==0){Dev(*PC,ELDDevTestOp::SetPeaceful,0);Step=1;return true;}
+            Dev(*PC,ELDDevTestOp::SpawnGroundState,(Step++)%2==0?int64(ELDGroundStateKind::Fire):int64(ELDGroundStateKind::Miasma));
+            // Stay "not dead" in the timer above: At moves with each spawn, the death resets it.
             return true;
+        }
+        case 8:
+            if(RunPlan(*PC,Now)){return true;}
+            if(ULDWorkshop* Page=Ring(*PC)){Page->ShowPage(ULDWorkshop::EPage::Cards);}
+            Stage=9;Step=0;At=Now;return true;
         case 9:
+            // Back alive, the field ends by DEV countdown skips; the first mid-match rest stocks the shop.
+            if(Match.Phase==ELDMatchPhase::Rest&&View&&View->Shop.bStocked)
+            {
+                if(Now-At<1.5){return true;}
+                // Like the mock: the first batch's card installed where it suggests, the next one kept in the library.
+                if(Step<2)
+                {
+                    ULDChoicesPanel* Panel=Tray(*PC);
+                    if(!Panel||Busy(*PC)||Now<Due){return true;}
+                    if(Step==0){Open(*PC,true);}
+                    if(View->bHasCardOffer){Panel->PickCard(View->CardOffer.OfferId,0,Step==0);}
+                    ++Step;Due=Now+.8;return true;
+                }
+                if(Busy(*PC)||Now<Due){return true;}
+                Stage=10;Step=0;Shot=0;Due=Now+1.;
+                BuildRestPlan();
+                return true;
+            }
+            if(Now-At<2.||PC->OwnerState.LifePhase!=ELDLifePhase::Alive){return true;}
+            At=Now;
+            if(Match.Phase==ELDMatchPhase::Development){Dev(*PC,ELDDevTestOp::AdvanceCountdown,60);}
+            return true;
+        case 10:
             if(RunPlan(*PC,Now)){return true;}
             return Finish();
         default: return Finish();
         }
     }
-    void BuildFieldPlan(ALDPlayerController& PC)
+    void BuildRestPlan()
     {
         Plan.Reset();
-        const auto Hover=[this](FShot& S){S.Setup=[this](ALDPlayerController&,ULDWorkshop& W){const FIntPoint Best=MostLinked(W);W.PinHover(EHit::Installed,Best.X,Best.Y);};};
-        for(const FIntVector& Case:{FIntVector(1920,1080,100),FIntVector(1920,1080,125),FIntVector(1280,720,100),FIntVector(1280,720,125)})
+        // The batches page: the first batch open, its middle option hovered (the row preview and the hover card).
+        for(const FIntVector& Case:{FIntVector(1920,1080,100),FIntVector(1280,720,100),FIntVector(1920,1080,125)})
         {
             const FString Suffix=FString::Printf(TEXT("%dx%d_%d"),Case.X,Case.Y,Case.Z);
-            FShot& Offer=Plan.AddDefaulted_GetRef();Offer.Name=TEXT("Ring_Field_Offer_")+Suffix+TEXT(".png");Offer.Width=Case.X;Offer.Height=Case.Y;Offer.Text=Case.Z/100.f;
-            FShot& Linked=Plan.AddDefaulted_GetRef();Linked.Name=TEXT("Ring_Field_Hover_")+Suffix+TEXT(".png");Linked.Width=Case.X;Linked.Height=Case.Y;Linked.Text=Case.Z/100.f;Hover(Linked);
-            FShot& Hand=Plan.AddDefaulted_GetRef();Hand.Name=TEXT("Ring_Field_Hand_")+Suffix+TEXT(".png");Hand.Width=Case.X;Hand.Height=Case.Y;Hand.Text=Case.Z/100.f;
-            Hand.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowHand(true);W.SelectHand(0);};
+            FShot& Rest=Plan.AddDefaulted_GetRef();Rest.Name=TEXT("Page_Rest_Batches_")+Suffix+TEXT(".png");Rest.Width=Case.X;Rest.Height=Case.Y;Rest.Text=Case.Z/100.f;
+            Rest.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowPage(ULDWorkshop::EPage::Cards);W.PinHover(EHit::Option,0,1);};
         }
-        FShot& Stat=Plan.AddDefaulted_GetRef();Stat.Name=TEXT("Ring_Field_Stat_1920x1080_100.png");
-        Stat.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.PinHover(EHit::Stat,INDEX_NONE,2);};
-        FShot& Medal=Plan.AddDefaulted_GetRef();Medal.Name=TEXT("Ring_Field_Medal_1920x1080_100.png");
-        Medal.Setup=[](ALDPlayerController&,ULDWorkshop& W)
+        // Two batches open to compare, the last one's first option hovered.
+        FShot& Two=Plan.AddDefaulted_GetRef();Two.Name=TEXT("Page_Rest_TwoOpen_1920x1080_100.png");
+        Two.Setup=[](ALDPlayerController&,ULDWorkshop& W)
         {
-            W.ShowHand(true);
-            const int32 Index=W.View().Hand.IndexOfByPredicate([](const LDBuildRing::FCard& Card){return Card.Form==ELDCardForm::Medal;});
-            W.SelectHand(Index==INDEX_NONE?0:Index);W.PinHover(EHit::Gem,0,INDEX_NONE);
+            W.ShowPage(ULDWorkshop::EPage::Cards);
+            const int32 Last=W.View().Batches.Num()-1;
+            W.ExpandBatch(Last,true);W.PinHover(EHit::Option,Last,0);
         };
-        // The reveal of the offer row and the ring's opening, as keyframes.
-        for(const float Age:{0.f,.04f,.08f,.12f,.2f})
+        // An option dragged onto the W row.
+        FShot& Drag=Plan.AddDefaulted_GetRef();Drag.Name=TEXT("Page_Rest_Drag_1920x1080_100.png");
+        Drag.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ExpandBatch(W.View().Batches.Num()-1,false);W.PinDrag(0,0,2);};
+        // The stats and shop page with the W row's delivery strip open and one delivery hovered.
+        FShot& Shop=Plan.AddDefaulted_GetRef();Shop.Name=TEXT("Page_Rest_Shop_1920x1080_100.png");
+        Shop.Setup=[](ALDPlayerController&,ULDWorkshop& W)
         {
-            FShot& Key=Plan.AddDefaulted_GetRef();Key.Name=FString::Printf(TEXT("seq-open_%03dms.png"),int32(Age*1000.f+.5f));
-            Key.Setup=[Age](ALDPlayerController&,ULDWorkshop& W){W.FreezeMotion(Age,Age);};
-        }
-        FShot& Closed=Plan.AddDefaulted_GetRef();Closed.Name=TEXT("Ring_Field_Closed_1920x1080_100.png");
-        Closed.Setup=[this](ALDPlayerController& PC,ULDWorkshop&){Open(PC,false);};
-        FShot& Closed720=Plan.AddDefaulted_GetRef();Closed720.Name=TEXT("Ring_Field_Closed_1280x720_100.png");Closed720.Width=1280;Closed720.Height=720;
-        Closed720.Setup=[this](ALDPlayerController& PC,ULDWorkshop&){Open(PC,false);};
-        // The field rank-up card over the closed ring, opened by its hotkey (Ctrl + the first skill key).
-        for(const FIntVector& Case:{FIntVector(1920,1080,100),FIntVector(1280,720,125)})
-        {
-            FShot& Rank=Plan.AddDefaulted_GetRef();Rank.Name=FString::Printf(TEXT("Rank_Field_%dx%d_%d.png"),Case.X,Case.Y,Case.Z);
-            Rank.Width=Case.X;Rank.Height=Case.Y;Rank.Text=Case.Z/100.f;
-            Rank.Setup=[this](ALDPlayerController& PC,ULDWorkshop&)
-            {
-                Open(PC,false);
-                if(PC.HUDUI&&!PC.HUDUI->IsRankUpOpen()){PC.HUDUI->HandleContextualKeyPress(EKeys::Q,false,true,false);}
-            };
-        }
-        FShot& Reopen=Plan.AddDefaulted_GetRef();Reopen.Name=TEXT("Ring_Field_Reopen_1920x1080_100.png");
-        Reopen.Setup=[this](ALDPlayerController& PC,ULDWorkshop&){if(PC.HUDUI){PC.HUDUI->CloseRankUp();}Open(PC,true);};
-    }
-    void BuildPresetPlan(ALDPlayerController&)
-    {
-        Plan.Reset();
-        for(const FIntVector& Case:{FIntVector(1920,1080,100),FIntVector(1280,720,100),FIntVector(1280,720,125)})
-        {
-            const FString Suffix=FString::Printf(TEXT("%dx%d_%d"),Case.X,Case.Y,Case.Z);
-            FShot& Plain=Plan.AddDefaulted_GetRef();Plain.Name=TEXT("Ring_Build_")+Suffix+TEXT(".png");Plain.Width=Case.X;Plain.Height=Case.Y;Plain.Text=Case.Z/100.f;
-            FShot& Linked=Plan.AddDefaulted_GetRef();Linked.Name=TEXT("Ring_Build_Hover_")+Suffix+TEXT(".png");Linked.Width=Case.X;Linked.Height=Case.Y;Linked.Text=Case.Z/100.f;
-            Linked.Setup=[this](ALDPlayerController&,ULDWorkshop& W){const FIntPoint Best=MostLinked(W);W.PinHover(EHit::Installed,Best.X,Best.Y);};
-        }
-    }
-    void BuildRestPlan(ALDPlayerController& PC)
-    {
-        Plan.Reset();
-        for(const FIntVector& Case:{FIntVector(1920,1080,100),FIntVector(1920,1080,125),FIntVector(1280,720,100),FIntVector(1280,720,125)})
-        {
-            const FString Suffix=FString::Printf(TEXT("%dx%d_%d"),Case.X,Case.Y,Case.Z);
-            FShot& Rest=Plan.AddDefaulted_GetRef();Rest.Name=TEXT("Ring_Rest_")+Suffix+TEXT(".png");Rest.Width=Case.X;Rest.Height=Case.Y;Rest.Text=Case.Z/100.f;
-        }
-        FShot& Shop=Plan.AddDefaulted_GetRef();Shop.Name=TEXT("Ring_Rest_Shop_1920x1080_100.png");
-        Shop.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.PinHover(EHit::Shop,INDEX_NONE,0);};
-        FShot& Stat=Plan.AddDefaulted_GetRef();Stat.Name=TEXT("Ring_Rest_Stat_1920x1080_100.png");
-        Stat.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.PinHover(EHit::Stat,INDEX_NONE,0);};
-        FShot& Hand=Plan.AddDefaulted_GetRef();Hand.Name=TEXT("Ring_Rest_Hand_1920x1080_100.png");
-        Hand.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowHand(true);};
-        // The random element medal: hovered, then bought through the tray, then sold out with the medal in the library.
-        const auto MedalRow=[](ULDWorkshop& W){return W.View().Shop.IndexOfByPredicate([](const LDBuildRing::FShopItem& Item){return Item.Slot==FLDBuildCommand::ShopMedalSlot;});};
-        FShot& Medal=Plan.AddDefaulted_GetRef();Medal.Name=TEXT("Ring_Rest_ShopMedal_1920x1080_100.png");
-        Medal.Setup=[this,MedalRow](ALDPlayerController& PC,ULDWorkshop& W)
-        {
-            const FLDProgressionView* View=PC.ReadOwnProgression();
-            Check(View&&View->Shop.MedalsMax>0&&View->Shop.MedalsBought==0&&View->UnspentPoints>=View->Shop.MedalPrice,TEXT("The rest shop offers an affordable random medal"));
-            Check(MedalRow(W)!=INDEX_NONE,TEXT("The shop wing shows the random medal"));
-            W.PinHover(EHit::Shop,INDEX_NONE,MedalRow(W));
+            W.PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);W.ShowPage(ULDWorkshop::EPage::Stats);
+            W.ProbeClick(EHit::Row,2,INDEX_NONE);W.PinHover(EHit::Delivery,2,1);
         };
-        FShot& Bought=Plan.AddDefaulted_GetRef();Bought.Name=TEXT("Ring_Rest_ShopMedalBought_1920x1080_100.png");
-        Bought.Setup=[this,MedalRow](ALDPlayerController& PC,ULDWorkshop& W)
-        {
-            Check(Tray(PC)&&Tray(PC)->BuyShopMedal(),TEXT("The tray sends the medal purchase"));
-            W.PinHover(EHit::Shop,INDEX_NONE,MedalRow(W));
-            Due=FPlatformTime::Seconds()+1.5;
-        };
-        FShot& Library=Plan.AddDefaulted_GetRef();Library.Name=TEXT("Ring_Rest_ShopMedalHand_1920x1080_100.png");
-        Library.Setup=[this](ALDPlayerController& PC,ULDWorkshop& W)
-        {
-            const FLDProgressionView* View=PC.ReadOwnProgression();
-            Check(View&&View->Shop.MedalsBought==1,TEXT("The medal purchase committed once"));
-            W.ShowHand(true);
-        };
+        FShot& Shop720=Plan.AddDefaulted_GetRef();Shop720.Name=TEXT("Page_Rest_Shop_1280x720_100.png");Shop720.Width=1280;Shop720.Height=720;
     }
 };
 

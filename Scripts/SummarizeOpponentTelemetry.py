@@ -3,8 +3,8 @@
 The Host writes Telemetry.json and one MatchNN.json per match (LDDemoOpponentTelemetry.cpp): the end reason and
 winner, the flagpole opening, the first kill, every kill with its assisters, every contender death with its killer and
 assist rewards, the spray/repaint/clear counts and the winning guard time, each contender's level and XP curves, spray
-attempts, and the #198 growth record (first active, the final Q/W/E actives, blueprints and stat points, unspent points,
-active choices and every active learn with its level). This aggregates them across matches.
+attempts, and the growth record (the first skill, the final Q/W/E deliveries and stat points, unspent points and every
+delivery placed with its level). This aggregates them across matches.
 The numbers describe how
 these matches went; they are not balance targets and the summary judges nothing.
 """
@@ -18,7 +18,7 @@ import statistics
 MATCH_SCHEMA = 5
 SUMMARY_SCHEMA = 5
 MAX_OPPONENTS = 7
-REASONS = ("GuardSucceeded", "HostEnded", "ObjectiveTimeout", "NoChampion", "SprayCount", "ClearOut", "None")
+REASONS = ("ScoreReached", "HostEnded", "ScoreTimeout", "NoChampion", "None")
 KINDS = ("Human", "OpponentAI")
 CAUSES = ("Contender", "CampLow", "CampHigh", "CampElite", "Unowned")
 OUTCOMES = ("Granted", "NoReward")
@@ -87,8 +87,8 @@ def check_match(match, index):
                  "graffiti_cleared_by_leave"):
         require(field(match, name, int) >= 0, f"{where}: negative {name}")
     guard = field(match, "guard_success_ms", int)
-    # The tally follows the shared flagpole: a guard won on a final mod's private pole has no guard time here (-1).
-    require(-1 <= guard <= duration and (guard < 0 or match["reason"] == "GuardSucceeded"),
+    # The tally follows turf 0, the main flagpole: a win scored on another turf has no guard time here (-1).
+    require(-1 <= guard <= duration and (guard < 0 or match["reason"] == "ScoreReached"),
             f"{where}: a guard time without a guard win")
     for kill in field(match, "kills", list):
         require(field(kill, "cause", str) in CAUSES, f"{where}: unknown kill cause")
@@ -131,7 +131,7 @@ def check_match(match, index):
         require(field(row, "winner", bool) == (contender == winner), f"{where}: winner flag disagrees with the result")
         require(field(row, "final_level", int) >= 1, f"{where}: final level below one")
         for name in ("kills", "deaths", "assists", "capture_attempts", "capture_resumes", "capture_paused", "capture_lost",
-                     "capture_sprays", "capture_interrupted", "unspent_points", "choices"):
+                     "capture_sprays", "capture_interrupted", "unspent_points"):
             require(field(row, name, int) >= 0, f"{where}: negative {name}")
         require(-1 <= field(row, "first_active_ms", int) <= duration, f"{where}: first active outside the match")
         actives = field(row, "actives", list)
@@ -140,10 +140,8 @@ def check_match(match, index):
             field(active, "id", str)
         require(all(0 <= slot <= 2 for slot in slots_held) and len(set(slots_held)) == len(slots_held),
                 f"{where}: an active outside Q/W/E or two actives in one slot")
-        blueprints = field(row, "blueprints", list)
-        require(all(isinstance(blueprint, str) for blueprint in blueprints), f"{where}: a blueprint is not an id")
         held = {active["id"] for active in actives}
-        require(len(held) == len(actives) and not held & set(blueprints), f"{where}: an active held twice")
+        require(len(held) == len(actives), f"{where}: an active held twice")
         for stat in field(row, "stat_points", list):
             field(stat, "id", str)
             require(field(stat, "points", int) >= 0, f"{where}: negative stat points")
@@ -218,7 +216,7 @@ def summarize(matches):
         ais.extend(match_ais)
         winner = next((row for row in rows if row["winner"]), None)
         winner_slot = winner["slot"] if winner else -1
-        if winner and winner["kind"] == "OpponentAI" and match["reason"] == "GuardSucceeded":
+        if winner and winner["kind"] == "OpponentAI" and match["reason"] == "ScoreReached":
             ai_capture_wins += 1
             wins_by_slot[str(winner_slot)] += 1
         per_match.append({
@@ -275,15 +273,13 @@ def summarize(matches):
             "killer_xp": stats(death["killer_xp"] for death in granted),
             "assist_xp": stats(part["xp"] for part in assist_parts),
         },
-        # AI growth (#198): active choices taken, actives learned (with the level of each learn), what each AI ended with,
-        # and where the allocated points went in total.
+        # AI growth: deliveries placed (with the level of each), what each AI ended with, and where the allocated points
+        # went in total.
         "growth": {
             "first_active_ms": optional_stats(ai["first_active_ms"] for ai in ais),
-            "choices": sum(ai["choices"] for ai in ais),
             "learns": len(learns),
             "learn_level": stats(learn["level"] for learn in learns),
             "final_actives": stats(len(ai["actives"]) for ai in ais),
-            "final_blueprints": stats(len(ai["blueprints"]) for ai in ais),
             "unspent_points": stats(ai["unspent_points"] for ai in ais),
             "stat_points": stat_totals,
         },
@@ -322,7 +318,7 @@ def describe(summary):
                  f"(median {seconds(duration['median'])}), kill feed gaps {summary['kill_feed_gaps']}")
     deaths, growth = summary["deaths"], summary["growth"]
     lines.append(f"Deaths {deaths['count']} ({deaths['granted']} rewarded, {deaths['kills_with_assist']} with assists); "
-                 f"AI active choices {growth['choices']}, learns {growth['learns']}, unspent points per AI "
+                 f"AI deliveries placed {growth['learns']}, unspent points per AI "
                  f"{growth['unspent_points'].get('max', 0)} at most, points by stat {growth['stat_points']}")
     return lines
 

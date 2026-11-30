@@ -269,7 +269,8 @@ ELDGrowthReason ALDCombatDirector::DevSetAttribute(const FGuid& Contender, bool 
     return ELDGrowthReason::None;
 }
 
-FLDCombatPrepareResult ALDCombatDirector::DevPrepareReset(const FGuid& Contender, uint64 ResultBuildRevision) const
+FLDCombatPrepareResult ALDCombatDirector::DevPrepareReset(const FGuid& Contender, const FLDBuildProjectionInput& Build,
+    uint64 ResultBuildRevision) const
 {
     const ALDGameMode* Mode = Core();
     const FLDDemoContentSnapshot* Content = Catalog();
@@ -287,8 +288,8 @@ FLDCombatPrepareResult ALDCombatDirector::DevPrepareReset(const FGuid& Contender
         Refused.Message = TEXT("InvalidInput: the reset must advance the build revision.");
         return Refused;
     }
-    FLDBuildProjectionInput Input;
-    Input.Level = 1;
+    FLDBuildProjectionInput Input = Build;
+    Input.DevBonuses.Reset();
     Input.ResultBuildRevision = ResultBuildRevision;
     return PrepareProjected(*Mode, *Content, *Record, Contender, Input, Record->Installed);
 }

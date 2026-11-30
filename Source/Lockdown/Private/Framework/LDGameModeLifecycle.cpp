@@ -148,15 +148,14 @@ void ALDGameMode::RetireMatchDomains()
     ALDGrowthDirector::RetireDomain(*this);
     CaptureReducer.Reset();
     CaptureCircle={};
-    PrivatePoles.Reset();
-    ShowdownMods.Reset();
-    CageSprays.Reset();
-    CageUntilMs=0;
+    ExtraTurfs.Reset();
+    TurfRush.Reset();
+    TurfLastFoot.Reset();
+    TurfMarkerCm.Reset();
+    TurfMarkerAtMs=0;
     RecoveryOrbs.Reset();
     RecoveryOrbSerial=0;
     Showdown={};
-    ShowdownRespawns.Reset();
-    ShowdownBurn.Reset();
     bShowdownClosePending=false;
 #if WITH_DEV_AUTOMATION_TESTS
     bDevShowdownEntryPending=false;
@@ -217,7 +216,6 @@ ELDCommitReject ALDGameMode::BeginAuthorityStep(ALDCombatDirector& Driver, const
     bAuthorityStepOpen = true;
     bAuthorityPhaseExecuted = false;
     bSettlementStep = false;
-    bCaptureCompletesInsideStep = false;
     return ELDCommitReject::None;
 }
 
@@ -236,7 +234,6 @@ ELDCommitReject ALDGameMode::BeginSettlementStep(ALDCombatDirector& Driver, cons
     bAuthorityStepOpen = true;
     bAuthorityPhaseExecuted = false;
     bSettlementStep = true;
-    bCaptureCompletesInsideStep = false;
     return ELDCommitReject::None;
 }
 
@@ -370,10 +367,8 @@ ELDCommitReject ALDGameMode::CompleteNativeMotion(const FLDAuthorityStep& Step, 
         || Support.Grounded!=Batch->FinalSupport.Grounded || Support.Floor!=Batch->FinalSupport.Floor)
     { return ELDCommitReject::GeometryUnavailable; }
     // Capture reads every accepted contender batch synchronously; the driver releases it next step. A rest life (#198
-    // shared rest space) and a PK life (#198 D: the PK runs no flagpole and its lives never join the spray roster) have
-    // no spray eligibility.
-    if (Body.Victim.Kind==ELDVictimKind::Contender && CaptureReducer.IsActive() && !RestLives.Contains(Body.Victim.EntityId)
-        && !PKLives.Contains(Body.Victim.EntityId) && !TrainingDummyIds.Contains(Body.Victim.EntityId))
+    // shared rest space) has no spray eligibility.
+    if (Body.Victim.Kind==ELDVictimKind::Contender && CaptureReducer.IsActive() && !RestLives.Contains(Body.Victim.EntityId))
     {
         const auto Captured=PublishCaptureMotion(Permit,*Batch);
         if (Captured!=ELDCommitReject::None) { return Captured; }

@@ -20,7 +20,6 @@
 #include "Probes/LDDemoSessionFaultProbe.h"
 #include "Probes/LDBuildEvaluationProbe.h"
 #include "Probes/LDBuildRingProbe.h"
-#include "Probes/LDVectorCastProbe.h"
 #include "Probes/LDUICoverageProbe.h"
 #include "Probes/LDGameRecorder.h"
 #include "UI/LDUIRoot.h"
@@ -76,7 +75,6 @@ void ALDPlayerController::BeginPlay()
     LDDemoTests::StartSessionFaultProbe(*this);
     LDDemoTests::StartBuildEvaluation(*this);
     LDDemoTests::StartBuildRingProbe(*this);
-    LDDemoTests::StartVectorCastProbe(*this);
     LDDemoTests::StartUICoverageProbe(*this);
     LDDemoTests::StartGameRecorder();
 #endif
@@ -153,7 +151,8 @@ void ALDPlayerController::ClientLifeReceipt_Implementation(const FLDOwnerState& 
 void ALDPlayerController::ClientDeathRecap_Implementation(const FLDDeathRecapView& Recap)
 {
     FString Error;
-    if (Recap.Match==0 || Recap.Life==0 || Recap.WindowMs<=0 || !LDDamageRecap::ValidateLines(Recap.Lines,Error))
+    if (Recap.FatalCards.Num()>LDDamageRecap::MaxFatalCards) { Error=TEXT("fatal composition above its bound"); }
+    if (!Error.IsEmpty() || Recap.Match==0 || Recap.Life==0 || Recap.WindowMs<=0 || !LDDamageRecap::ValidateLines(Recap.Lines,Error))
     {
         UE_LOG(LogLDMatch,Warning,TEXT("LD_DEATH_RECAP_REJECTED match=%u life=%u reason=%s"),Recap.Match,Recap.Life,
             Error.IsEmpty() ? TEXT("missing match, life or window") : *Error);
@@ -198,16 +197,6 @@ void ALDPlayerController::ClientBuildStats_Implementation(const FLDBuildStatsVie
     if (Stats.Match==0 || !LDDamageRecap::ValidateLines(Stats.Lines,Error) || Stats.Match<BuildStats.Match
         || (Stats.Match==BuildStats.Match && Stats.Serial<=BuildStats.Serial)) { return; }
     BuildStats=Stats;
-}
-
-void ALDPlayerController::ClientTrainingCombo_Implementation(const FLDTrainingComboView& Combo)
-{
-    FString Error;
-    const bool bLinesValid=Combo.Lines.IsEmpty() ? Combo.TotalP2==0 : LDDamageRecap::ValidateLines(Combo.Lines,Error);
-    if (Combo.Match==0 || !bLinesValid || Combo.TotalP2<0 || Combo.ElapsedMs<0 || Combo.PreviousTotalP2<0
-        || Combo.Match<TrainingCombo.Match || (Combo.Match==TrainingCombo.Match && Combo.Serial<=TrainingCombo.Serial))
-    { return; }
-    TrainingCombo=Combo;
 }
 
 void ALDPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -314,7 +303,6 @@ void ALDPlayerController::PlayerTick(float Delta)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDPlayerTick_Inputs);
         UpdateV05Inputs(Delta);
-        TickVectorAimRelease();
     }
     UpdateMusic();
     if (!GetLocalPlayer() || IsFrontend()) { return; }

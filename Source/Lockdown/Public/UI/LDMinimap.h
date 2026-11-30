@@ -63,9 +63,8 @@ namespace LDMinimap
     LOCKDOWN_API bool ExtractRampFromConvexVertices(TConstArrayView<FVector> WorldVertices,FRampOverlay& OutRamp);
     LOCKDOWN_API void CollectSceneRamps(const UWorld& World,TArray<FRampOverlay>& OutRamps);
     // The regions the map shows one at a time, as indices into FitRegions' anchors and output.
-    enum ERegion : int32 { FieldRegion, RestRegion, FinalRegion, RegionCount };
-    // The walls around a region's anchors lie within this reach of them (the final arena's ring reaches about 1300 cm past
-    // its spawns).
+    enum ERegion : int32 { FieldRegion, RestRegion, RegionCount };
+    // The walls around a region's anchors lie within this reach of them.
     constexpr double RegionReachCm=1500.;
     // Each region with anchors is its anchor box grown by the drawn areas (footprints) lying nearest those anchors and
     // within RegionReachCm of them, by each area's part inside that reach and the region's cell, kept to the ground. The

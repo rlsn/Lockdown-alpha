@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 from CatalogTools import encode
 import DemoContent as demo
-from DemoContentTestFixtures import simple_ranks, write_fixture, write_world, world_fixture
+from DemoContentTestFixtures import write_fixture, write_world, world_fixture
 import SyncDemoContentData as sync
 import DemoWorld
 import SyncDemoWorldData as world_sync
@@ -91,7 +91,7 @@ class ExactNumbers(unittest.TestCase):
             demo.fixed(parsed["x"], 2, "fixture")
 
     def test_wire_identity_and_digest_shapes(self):
-        for identity in ("active_snark_bolt", "x" * 63):
+        for identity in ("craft_q_directional", "x" * 63):
             wire = demo.definition_to_wire(identity)
             self.assertEqual(len(wire), 64)
             self.assertEqual(demo.definition_from_wire(wire), identity)
@@ -158,21 +158,20 @@ class DemoContentImport(unittest.TestCase):
                          (50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190))
         self.assertEqual(result.catalog.definition("monster_guardian")["attack_interval_ms"], 1334)
         self.assertEqual(result.catalog.definition("character_demo")["basic_attack"]["interval_ms"], 1000)
-        self.assertEqual(result.catalog.definition("active_snark_bolt")["native_id"], 94)
+        self.assertEqual(result.catalog.definition("craft_q_directional")["native_id"], 138)
         projected = demo.parse_json(result.outputs[demo.CONTENT_OUTPUT], "output")
         demo.validate_integer_tree(projected, "output")
         with self.assertRaises(TypeError):
             result.catalog.data["character"]["id"] = "mutated"
         with self.assertRaises(TypeError):
-            result.catalog.definition("active_snark_bolt")["effects"][0]["base"]["p2"] = 1
+            result.catalog.definition("craft_q_directional")["effects"][0]["base"]["p2"] = 1
         with self.assertRaisesRegex(demo.ContentError, "UnknownId"):
-            result.catalog.definition("snark_bolt")
+            result.catalog.definition("q_directional")
         with self.assertRaisesRegex(demo.ContentError, "UnknownParameter"):
             result.catalog.parameter("CAMP.Low.AggroRadiusCm")
 
     def assert_leaf_projection(self, result, author):
-        # Rank steps compile into branch definitions and display rows (test_rank_steps_compile_into_branches_and_display).
-        source_leaves = {key: value for key, value in leaves(author).items() if ".ranks." not in key}
+        source_leaves = leaves(author)
         target_leaves = leaves(json.loads(result.outputs[demo.CONTENT_OUTPUT]))
         fields = result.catalog.field_projection
         self.assertEqual(set(fields), set(source_leaves))
@@ -199,44 +198,28 @@ class DemoContentImport(unittest.TestCase):
     def test_every_author_leaf_has_exact_destination_after_row_sorting(self):
         self.assert_leaf_projection(self.baseline, self.author)
         fields = self.baseline.catalog.field_projection
-        self.assertEqual(fields["content.abilities[0].effects[0].base.value"],
-                         ("content.abilities[2].effects[0].base.p2",))
+        self.assertEqual(fields["content.abilities[0].effects[1].base.value"],
+                         ("content.abilities[5].effects[1].base.p2",))
         self.assertEqual(fields["content.stats[0].per_point.MaxHPFlat.value"],
                          ("content.stats[2].per_point.MaxHPFlat.p2",))
 
-    def test_rank_steps_compile_into_branches_and_display(self):
-        projected = json.loads(self.baseline.outputs[demo.CONTENT_OUTPUT])
-        display = {row["id"]: row for row in projected["display"]}
-        for source in self.author["abilities"]:
-            row = next(row for row in projected["abilities"] if row["id"] == source["id"])
-            with self.subTest(ability=source["id"]):
-                self.assertEqual([branch["path"] for branch in row["branches"]], list(demo.BRANCH_PATHS))
-                for step in demo.RANK_STEPS:
-                    shown = display[f"{source['id']}_{step.lower()}"]
-                    self.assertEqual(shown["name_text"], source["ranks"][step]["name"])
-                    self.assertEqual(shown["description_text"], source["ranks"][step]["text"])
-
     def test_single_value_set_projects_all_effects_costs_and_coefficients(self):
-        bolt = self.baseline.catalog.definition("active_snark_bolt")
-        guard = self.baseline.catalog.definition("active_not_mad")
-        snare = self.baseline.catalog.definition("active_pants_down")
-        stare = self.baseline.catalog.definition("active_stare_down")
-        # #198: one value set per active, no rank rows or kind.
-        for row in (bolt, guard, snare, stare):
-            self.assertFalse({"ranks", "kind", "draftable"} & set(row))
+        bolt = self.baseline.catalog.definition("craft_q_directional")
+        area = self.baseline.catalog.definition("craft_w_self")
+        impact = self.baseline.catalog.definition("craft_e_ground")
+        # One value set per crafted delivery, no ranks, branches or offer flags.
+        for row in (bolt, area, impact):
+            self.assertFalse({"ranks", "branches", "opening", "crafted", "kind", "draftable"} & set(row))
         self.assertEqual(bolt["effects"][0]["base"]["p2"], 800)
-        self.assertEqual(bolt["effects"][0]["ap_ratio"]["bp"], 1250)
-        self.assertEqual([effect["opcode"] for effect in bolt["effects"]], [1, 12, 260])
+        self.assertEqual(bolt["effects"][0]["adaptive_ratio"]["bp"], 2500)
+        self.assertEqual([effect["opcode"] for effect in bolt["effects"]], [1])
         self.assertEqual((bolt["momentum_cost"]["p2"], bolt["cooldown"]["ms"]), (600, 3000))
         self.assertEqual((bolt["element"], bolt["hit_type"]), ("none", "projectile"))
-        self.assertEqual(guard["effects"][0]["base"]["p2"], 2000)
-        self.assertEqual([effect["opcode"] for effect in guard["effects"]], [2, 37, 3])
-        self.assertEqual(snare["effects"][1]["duration"]["ms"], 250)
-        self.assertEqual({key: value["p2"] for key, value in stare["effects"][1]["stats"].items()},
-                         {"ArmorFlat": 300, "MagicResistFlat": 200})
-        self.assertEqual({row["id"]: row["opening"] for row in self.baseline.catalog.data["abilities"]},
-                         {"active_not_mad": True, "active_pants_down": True, "active_snark_bolt": True,
-                          "active_stare_down": False})
+        self.assertEqual([effect["opcode"] for effect in area["effects"]], [14, 1])
+        self.assertEqual([effect["opcode"] for effect in impact["effects"]], [79, 1])
+        self.assertEqual({row["id"]: row["cooldown_family"] for row in self.baseline.catalog.data["abilities"]},
+                         {f"craft_{slot}_{delivery}": f"cd_craft_{slot}" for slot in "qwe"
+                          for delivery in ("ground", "directional", "targeted", "self")})
 
     def test_stats_project_per_point_bonuses_and_growth_parameters(self):
         data = self.baseline.catalog.data
@@ -248,11 +231,10 @@ class DemoContentImport(unittest.TestCase):
         self.assertEqual((brains["APFlat"]["p2"], brains["CooldownHasteFlat"]["p2"]), (400, 200))
         self.assertEqual(brains["MomentumRegenFlat"], {"unit": "momentum/s", "numerator": 1, "denominator": 4})
         self.assertEqual(self.baseline.catalog.definition("stat_agility")["per_point"]["MoveSpeedBonusRatio"], {"unit": "ratio", "bp": 100})
-        self.assertEqual(data["progression"]["active_offer_levels"], (4, 9))
         self.assertFalse({"max_choices", "max_skill_rank", "opening_offer", "reroll_levels"} & set(data["progression"]))
         self.assertFalse({"attributes", "opening_cards"} & set(data))
         for key, expected in (("GROWTH.OpeningPoints", 2), ("GROWTH.PointsPerLevel", 4), ("GROWTH.MaxLevelPointsXP", 250),
-                              ("GROWTH.MaxLevelPoints", 1), ("GROWTH.ActiveSkipPoints", 2),
+                              ("GROWTH.MaxLevelPoints", 1),
                               ("GROWTH.BuildSafeWindowSec", {"unit": "ms", "ms": 2500})):
             self.assertEqual(self.baseline.catalog.parameter(key), expected)
         self.assertFalse([key for key in data["parameters"] if key.startswith("CHOICE.")])
@@ -272,7 +254,7 @@ class DemoContentImport(unittest.TestCase):
                     new = result.catalog.definition(identity)[field][output_field]
                     self.assertEqual(new - old, 100 if output_field == "p2" else 1000)
                     changes += 1
-        self.assertEqual(changes, 8)
+        self.assertEqual(changes, 24)
         self.assert_outputs_equal()
 
     def test_deterministic_bytes_do_not_depend_on_author_object_or_definition_order(self):
@@ -391,12 +373,11 @@ class DemoContentImport(unittest.TestCase):
             lambda data: data["identity"].update(schema_version=True),
             lambda data: data["parameters"].update({"AIRDROP.RewardXP": True}),
             lambda data: data["boss"].update(reward_xp=True),
-            lambda data: data["progression"].update(active_offer_levels=[True]),
             lambda data: data["camps"]["monsters"][0].update(count_per_camp=True),
             lambda data: data["progression"].update(max_level=True),
             lambda data: data["parameters"].update({"AIRDROP.RewardXP": 1.0}),
             lambda data: data["parameters"].update({"GROWTH.OpeningPoints": True}),
-            lambda data: data["abilities"][0].update(opening=1),
+            lambda data: data["abilities"][0].update(opening=True),
         )
         for mutation in mutations:
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
@@ -423,7 +404,7 @@ class DemoContentImport(unittest.TestCase):
             lambda data: data["parameters"]["STAT.CritChance.Base"].update(value=0.00001),
             lambda data: data["parameters"]["LIFE.RespawnPerLevelSec"].update(value=0.0001),
             lambda data: data["parameters"]["LIFE.SpawnChoiceSec"].update(value=0),
-            lambda data: data["parameters"]["MATCH.FieldSegmentSec"].update(value=0),
+            lambda data: data["parameters"]["MATCH.FieldSegmentSec"][0].update(value=0),
             lambda data: data["parameters"]["CAMP.ClearOrbRadiusCm"].update(unit="s"),
             lambda data: data["parameters"]["AI.DecisionIntervalSec"].update(value=-1),
             lambda data: data["parameters"]["STAT.BaseAttackSpeed"].update(value=0),
@@ -446,7 +427,7 @@ class DemoContentImport(unittest.TestCase):
             lambda data: data["parameters"]["AIRDROP.LandSec"].append({"unit": "s", "value": 260}),
             lambda data: data["boss"]["leave_at"].update(value=data["boss"]["appear_at"]["value"]),
             lambda data: data["boss"]["leave_at"].update(value=10000),
-            lambda data: data["parameters"]["CAMPMARK.RevealSec"].update(value=data["parameters"]["MATCH.FieldSegmentSec"]["value"]),
+            lambda data: data["parameters"]["CAMPMARK.RevealSec"].update(value=data["parameters"]["MATCH.FieldSegmentSec"][0]["value"]),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(mutation=mutation):
@@ -476,13 +457,13 @@ class DemoContentImport(unittest.TestCase):
     def test_unknown_duplicate_retired_ids_and_missing_handlers_refuse(self):
         for mutation in (
             lambda data: data["abilities"][0].update(id="unknown_ability"),
-            lambda data: data["abilities"][0].update(id="snark_bolt"),
+            lambda data: data["abilities"][0].update(id="q_ground"),
             lambda data: data["stats"][0].update(id="StatPhysique"),
             lambda data: data["stats"][0].update(id=data["stats"][1]["id"]),
-            # #198: retired passives, cower and attribute cards stay refused, and an active keeps its own contract.
+            # Retired passives, cower, fixed actives and attribute cards stay refused, and a delivery keeps its own contract.
             lambda data: data["abilities"][0].update(id="passive_lucky_star"),
             lambda data: data["abilities"][0].update(id="active_cower"),
-            lambda data: data["abilities"][0].update(id="active_sock_shot", cooldown_family="cd_sock_shot"),
+            lambda data: data["abilities"][0].update(id="active_snark_bolt", cooldown_family="cd_snark_bolt"),
             lambda data: data["stats"][0].update(id="attr_protein"),
             lambda data: data["abilities"][0]["effects"][0].update(op="legacy_damage"),
             lambda data: data["abilities"][0]["effects"].append({"op": "pierce"}),
@@ -496,15 +477,16 @@ class DemoContentImport(unittest.TestCase):
     def test_native_id_tampering_and_tombstone_reuse_refuse(self):
         original = (self.root / demo.IDS_SOURCE).read_bytes()
         for mutation in (
-            lambda data: data["abilities"].update(active_snark_bolt=True),
-            lambda data: data["abilities"].update(active_snark_bolt=91),
-            lambda data: data["abilities"].update(active_snark_bolt=95),
-            lambda data: data["abilities"].update(active_snark_bolt=200),
+            lambda data: data["abilities"].update(craft_q_directional=True),
+            lambda data: data["abilities"].update(craft_q_directional=91),
+            lambda data: data["abilities"].update(craft_q_directional=95),
+            lambda data: data["abilities"].update(craft_q_directional=200),
             # A retired identity and its retired number cannot return.
             lambda data: data["abilities"].update(active_arc_bolt=62),
             lambda data: data["retired_ranges"].update(abilities=[[0, 90]]),
-            # #198 retirements may be neither dropped nor reused.
+            # Retirements may be neither dropped nor reused (the fixed actives 92-136 included).
             lambda data: data["retired_ranges"].update(abilities=[[0, 91]]),
+            lambda data: data["abilities"].update(active_snark_bolt=94),
             lambda data: data["retired_ranges"].update(stats=[[0, 25]]),
             lambda data: data["retired_ranges"].update(stats=[0, 26]),
             lambda data: data["retired_ranges"].pop("stats"),
@@ -514,7 +496,7 @@ class DemoContentImport(unittest.TestCase):
             lambda data: data["abilities"].update(passive_pressed=104),
             lambda data: data["abilities"].update(active_cower=119),
             lambda data: data["abilities"].update(active_sock_shot=116),
-            lambda data: data["abilities"].pop("active_stale_takeout"),
+            lambda data: data["abilities"].pop("craft_e_self"),
             lambda data: data["stats"].update(stat_physique=15),
             lambda data: data.update(attributes={"attr_protein": 15}),
             lambda data: data["statuses"].update(cowering=28),
@@ -522,6 +504,7 @@ class DemoContentImport(unittest.TestCase):
             lambda data: data["effect_ops"].update(dot=42),
             lambda data: data["statuses"].update(enraged=7),
             lambda data: data["effect_ops"].pop("shield"),
+            lambda data: data["effect_ops"].update(recast=175),
         ):
             (self.root / demo.IDS_SOURCE).write_bytes(original)
             with self.subTest(mutation=mutation):
@@ -529,7 +512,7 @@ class DemoContentImport(unittest.TestCase):
         (self.root / demo.IDS_SOURCE).write_bytes(original)
         path = self.root / demo.NATIVE_IDS
         # An unused number: a renumbering, not a collision with another declared identity.
-        path.write_bytes(path.read_bytes().replace(b"ActiveSnarkBolt=94", b"ActiveSnarkBolt=200"))
+        path.write_bytes(path.read_bytes().replace(b"CraftQDirectional=138", b"CraftQDirectional=200"))
         with self.assertRaisesRegex(ValueError, "NativeId"):
             demo.compile_content(self.root)
 
@@ -556,7 +539,7 @@ class DemoContentImport(unittest.TestCase):
         for mutation in (
             lambda data: data["abilities"][0].update(target={"mode": "Self"}),
             lambda data: data["abilities"][0].update(cooldown_family="unknown_family"),
-            lambda data: data["abilities"][3]["effects"][1]["stats"].update(ADFlat={"unit": "points", "value": 1}),
+            lambda data: data["abilities"][3]["effects"][1].update(stats={"ADFlat": {"unit": "points", "value": 1}}),
             lambda data: data["character"].pop("dash"),
             lambda data: data["character"]["dash"].update(distance={"unit": "cm", "value": 0}),
             lambda data: data["character"]["dash"].update(duration=deepcopy(data["character"]["dash"]["cooldown"])),
@@ -566,69 +549,15 @@ class DemoContentImport(unittest.TestCase):
                 self.assert_refused(mutation)
 
     def test_element_actions_and_reaction_parameters_refuse_invalid_shapes(self):
-        # #198 session A: synthetic DirectionLine/brace/contact-dash/wet-zone actives join the fixture, then each
-        # invalid shape refuses with its own code.
-        q = lambda unit, value: {"unit": unit, "value": value}
-        damage = {"op": "damage", "base": q("points", 5), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0.5),
-                  "max_hp_ratio": q("ratio", 0), "damage_type": "Magical"}
-        added = [
-            {"id": "active_hose_down", "opening": False, "cooldown_family": "cd_hose_down", "windup": q("s", 0.25),
-             "target": {"mode": "DirectionLine", "range": q("cm", 300), "half_width": q("cm", 40)},
-             "element": "water", "hit_type": "area",
-             "momentum_cost": q("momentum", 5), "cooldown": q("s", 6),
-             "effects": [deepcopy(damage), {"op": "knockback", "distance": q("cm", 100), "duration": q("s", 0.125)}, {"op": "wet"}]},
-            {"id": "active_charged_ram", "opening": True, "cooldown_family": "cd_charged_ram", "windup": q("s", 0),
-             "target": {"mode": "DirectionDash"}, "element": "none", "hit_type": "dash", "momentum_cost": q("momentum", 5), "cooldown": q("s", 8),
-             "effects": [{"op": "dash", "distance": q("cm", 200), "duration": q("s", 0.25)},
-                         {"op": "shield", "base": q("hp", 10), "ap_ratio": q("ratio", 0), "duration": q("s", 1)},
-                         {"op": "dash_contact", "targets": "Every"}, deepcopy(damage),
-                         {"op": "knockback", "distance": q("cm", 100), "duration": q("s", 0.125)}]},
-            {"id": "active_brace", "opening": False, "cooldown_family": "cd_brace", "windup": q("s", 0),
-             "target": {"mode": "Self"}, "element": "none", "hit_type": "self", "momentum_cost": q("momentum", 5), "cooldown": q("s", 9),
-             "effects": [{"op": "brace", "duration": q("s", 2), "ratio": q("ratio", 0.25), "limit": q("points", 40),
-                          "radius": q("cm", 150), "base": q("points", 10), "record_ratio": q("ratio", 0.5)}]},
-            {"id": "active_quick_meeting", "opening": True, "cooldown_family": "cd_quick_meeting", "windup": q("s", 0.25),
-             "target": {"mode": "GroundPoint", "range": q("cm", 400)}, "element": "fire", "hit_type": "area", "momentum_cost": q("momentum", 5), "cooldown": q("s", 9),
-             "effects": [{"op": "zone", "radius": q("cm", 150), "duration": q("s", 2), "interval": q("s", 1),
-                          "delay": q("s", 0), "count": 2},
-                         {"op": "zone_damage", "base": q("points", 3), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0.1),
-                          "damage_type": "Magical"},
-                         {"op": "zone_slow", "ratio": q("ratio", 0.2), "duration": q("s", 0.5), "interval": q("s", 1)},
-                         {"op": "zone_burn", "stacks": 1, "interval": q("s", 1)}]},
-        ]
-        for index, row in enumerate(added):
-            row["ranks"] = simple_ranks(10 + index)
-        author = deepcopy(self.author)
-        author["abilities"].extend(added)
-        author["display"].extend({"id": row["id"], "namespace": "DemoContent", "name_key": row["id"] + ".name",
-                                  "name_text": "测试名称 " + row["id"], "description_key": row["id"] + ".description",
-                                  "description_text": "TEST ONLY 合成说明 " + row["id"], "icon_id": "icon_" + row["id"]}
-                                 for row in added)
-        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(author))
-        demo.compile_author(self.root)
-
         def ability(data, identity):
             return next(row for row in data["abilities"] if row["id"] == identity)
 
-        def first(data, identity, op):
-            return next(effect for effect in ability(data, identity)["effects"] if effect["op"] == op)
-
         for mutation, code in (
-            (lambda d: ability(d, "active_quick_meeting")["effects"].append({"op": "wet"}), "MissingHandler"),
-            (lambda d: ability(d, "active_quick_meeting")["effects"].pop(2), "MissingHandler"),
-            (lambda d: first(d, "active_quick_meeting", "zone_slow")["ratio"].update(value=1), "NumericDomain"),
-            (lambda d: first(d, "active_brace", "brace")["ratio"].update(value=1), "NumericDomain"),
-            (lambda d: first(d, "active_brace", "brace")["limit"].update(value=0), "IneffectiveEffect"),
-            (lambda d: first(d, "active_brace", "brace")["radius"].update(value=0), "InvalidGeometry"),
-            (lambda d: ability(d, "active_brace")["effects"].append({"op": "wet"}), "TargetEffectMismatch"),
-            (lambda d: ability(d, "active_hose_down")["target"].pop("half_width"), "SchemaVariant"),
-            (lambda d: ability(d, "active_hose_down")["target"]["half_width"].update(value=0), "NumericDomain"),
-            (lambda d: ability(d, "active_hose_down")["effects"].append({"op": "self_area", "radius": q("cm", 100)}),
-             "TargetEffectMismatch"),
-            (lambda d: first(d, "active_charged_ram", "dash_contact").update(targets="All"), "SchemaVariant"),
-            (lambda d: first(d, "active_charged_ram", "dash_contact").update(count=1), "SchemaVariant"),
-            (lambda d: first(d, "active_charged_ram", "dash_contact").pop("targets"), "SchemaVariant"),
-            (lambda d: ability(d, "active_charged_ram")["effects"].pop(2), "TargetEffectMismatch"),
+            # A crafted delivery carries exactly its own contract: no other active form.
+            (lambda d: ability(d, "craft_q_ground")["effects"].append({"op": "wet"}), "TargetEffectMismatch"),
+            (lambda d: ability(d, "craft_q_self")["effects"].pop(0), "TargetEffectMismatch"),
+            (lambda d: ability(d, "craft_q_targeted")["effects"].append({"op": "root", "duration": {"unit": "s", "value": 1}}),
+             "SchemaVariant"),
             (lambda d: d["parameters"]["COMBAT.FogIntervalSec"].update(value=3), "InvalidTiming"),
             (lambda d: d["parameters"]["COMBAT.ConductSlow"].update(value=1), "NumericDomain"),
             (lambda d: d["parameters"]["COMBAT.WetSlow"].update(value=0), "NumericDomain"),
@@ -637,7 +566,7 @@ class DemoContentImport(unittest.TestCase):
             (lambda d: d["parameters"].update({"COMBAT.OverloadBreachStacks": 11}), "NumericOverflow"),
             (lambda d: d["parameters"].pop("COMBAT.ReactionBase"), "MissingField"),
         ):
-            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(author))
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(mutation=mutation):
                 self.assert_refused(mutation, code)
 
@@ -674,20 +603,13 @@ class DemoContentImport(unittest.TestCase):
 
     def test_opening_pool_offer_levels_growth_and_recovery_refuse_invalid_inputs(self):
         for mutation, code in (
-            # #198: the opening opportunity draws three distinct actives from the opening pool.
-            (lambda data: [row.update(opening=False) for row in data["abilities"] if row["id"] == "active_snark_bolt"],
-             "OpeningPool"),
-            (lambda data: [row.update(opening=True) for row in data["abilities"]], None),
-            (lambda data: data["abilities"][0].pop("opening"), "MissingField"),
+            # Slots open in the rests; the slot levels, the offer pool and its levels are gone.
+            (lambda data: data["abilities"][0].update(opening=True), "UnknownField"),
+            (lambda data: data["abilities"][0].update(crafted=True), "UnknownField"),
             (lambda data: data["abilities"][0].update(draftable=True), "UnknownField"),
             (lambda data: data["abilities"][0].update(tags=["Mobility"]), "UnknownField"),
-            (lambda data: data["progression"].update(active_offer_levels=[9, 4]), "ActiveOfferLevels"),
-            (lambda data: data["progression"].update(active_offer_levels=[4, 4]), "ActiveOfferLevels"),
-            (lambda data: data["progression"].update(active_offer_levels=[17]), "NumericOverflow"),
-            (lambda data: data["progression"].update(active_offer_levels=[1]), "NumericDomain"),
-            (lambda data: data["progression"].pop("active_offer_levels"), "MissingField"),
-            (lambda data: data["progression"].update(active_offer_levels=[]), None),
-            (lambda data: data["progression"].update(active_offer_levels=[2, 16]), None),
+            (lambda data: data["progression"].update(slot_levels=[2, 5]), "UnknownField"),
+            (lambda data: data["progression"].update(active_offer_levels=[4, 9]), "UnknownField"),
             (lambda data: data["progression"].update(reroll_levels=[5, 11]), "UnknownField"),
             (lambda data: data["progression"].update(max_skill_rank=2), "UnknownField"),
             (lambda data: data["progression"].update(opening_offer={"matched_skill_weight": 3, "other_skill_weight": 2}),
@@ -713,12 +635,11 @@ class DemoContentImport(unittest.TestCase):
             (lambda data: data["parameters"].update({"MATCH.DevelopmentSec": {"unit": "s", "value": 180}}), "UnknownField"),
             (lambda data: data["parameters"].update({"MATCH.CountdownSec": {"unit": "s", "value": 5}}), "UnknownField"),
             (lambda data: data["parameters"].update({"LIFE.RespawnSec": {"unit": "s", "value": 15}}), "UnknownField"),
-            # Spec §10-§11 (P6): the showdown ring, objectives, hotspots and hidden things stay inside their bounds.
-            (lambda data: data["parameters"]["SHOWDOWN.RingFinalRadiusCm"].update(value=1500), "InvalidGeometry"),
-            (lambda data: data["parameters"]["SHOWDOWN.RingDamageLateMaxHPRatioPerSec"].update(value=0), "NumericDomain"),
+            # Spec §10-§11 (P6): turf rush, objectives, hotspots and hidden things stay inside their bounds.
+            (lambda data: data["parameters"]["TURF.DeliveryRadiusCm"].update(value=0), "InvalidGeometry"),
+            (lambda data: data["parameters"]["TURF.DropKeepSec"].update(value=1), "InvalidTiming"),
             (lambda data: data["parameters"]["OBJECTIVE.StartSec"].update(value=70), "InvalidTiming"),
             (lambda data: data["parameters"]["OBJECTIVE.FlagSpraySec"].update(value=25), "InvalidTiming"),
-            (lambda data: data["parameters"].update({"OBJECTIVE.ArenaCardOffer": 2}), "CardPool"),
             (lambda data: data["parameters"].update({"LIFE.SpawnChoiceCount": 5}), "InvalidPolicy"),
             (lambda data: data["parameters"].update({"DAILY.RumorLeaders": 3}), "InvalidPolicy"),
             (lambda data: data["parameters"]["DAILY.SalePriceScale"].update(value=1), "NumericDomain"),
@@ -811,14 +732,14 @@ class DemoContentImport(unittest.TestCase):
             return next(row for row in data["display"] if row["id"] == identity)
 
         for mutation, pattern in (
-            (lambda data: display(data, "active_snark_bolt").update(description_text="眩晕 [stun.duration] 秒"), "CardTemplate"),
-            (lambda data: display(data, "active_snark_bolt").update(description_text="多 [per_point.APFlat]"), "CardTemplate"),
-            (lambda data: display(data, "active_stare_down").update(description_text="攻 [timed_stat_bonus.ADFlat]"), "CardTemplate"),
+            (lambda data: display(data, "craft_q_directional").update(description_text="眩晕 [stun.duration] 秒"), "CardTemplate"),
+            (lambda data: display(data, "craft_q_directional").update(description_text="多 [per_point.APFlat]"), "CardTemplate"),
+            (lambda data: display(data, "craft_q_self").update(description_text="范围 [ground_impact.radius]"), "CardTemplate"),
             (lambda data: display(data, "stat_brains").update(description_text="每点 [per_point.ADFlat]"), "CardTemplate"),
             (lambda data: display(data, "stat_brains").update(description_text="每点 [damage.amount]"), "CardTemplate"),
             (lambda data: display(data, "stat_brains").update(description_text="每点 [per_point.APFlat"), "CardTemplate"),
-            (lambda data: display(data, "active_snark_bolt").update(advanced_key="active_snark_bolt.advanced",
-                                                                    advanced_text="高级"), "UnknownField"),
+            (lambda data: display(data, "craft_q_directional").update(advanced_key="craft_q_directional.advanced",
+                                                                      advanced_text="高级"), "UnknownField"),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(pattern=pattern, mutation=mutation):
@@ -834,8 +755,8 @@ class DemoContentImport(unittest.TestCase):
             return next(row for row in data["display"] if row["id"] == identity)
 
         for mutation, pattern in (
-            (lambda data: display(data, "final_cage").update(effect_key="final_cage.effect", effect_text="效果"), "UnknownField"),
-            (lambda data: display(data, "active_snark_bolt").update(notes_key="active_snark_bolt.notes"), "UnknownField"),
+            (lambda data: display(data, "monster_dean").update(effect_key="monster_dean.effect", effect_text="效果"), "UnknownField"),
+            (lambda data: display(data, "craft_q_directional").update(notes_key="craft_q_directional.notes"), "UnknownField"),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(pattern=pattern, mutation=mutation):
@@ -846,12 +767,12 @@ class DemoContentImport(unittest.TestCase):
         # element choices.
         data = self.baseline.catalog.data
         self.assertEqual([row["id"] for row in data["cards"]],
-                         ["card_breach_fist", "card_encore", "card_live_wire", "medal_electric"])
-        breach = self.baseline.catalog.definition("card_breach_fist")
+                         ["card_third_breath", "card_encore", "card_ice_trail", "card_live_wire"])
+        breach = self.baseline.catalog.definition("card_third_breath")
         self.assertEqual((breach["form"], breach["type"], breach["vocab"]), ("body", "grow", ("basic_hit", "armor")))
         self.assertEqual(breach["effects"], ({"op": "breach", "opcode": 70, "basic_stacks": 2},))
-        medal = self.baseline.catalog.definition("medal_electric")
-        self.assertEqual((medal["form"], medal["type"]), ("medal", "element"))
+        encore = self.baseline.catalog.definition("card_encore")
+        self.assertEqual((encore["form"], encore["type"]), ("build", "modify"))
         wire = self.baseline.catalog.definition("card_live_wire")
         self.assertEqual(wire["choose_element"], ("fire", "water"))
         self.assertNotIn("choose_element", self.baseline.catalog.definition("card_encore"))
@@ -863,31 +784,32 @@ class DemoContentImport(unittest.TestCase):
             return next(row for row in data["cards"] if row["id"] == identity)
 
         def bolt(data):
-            return next(row for row in data["abilities"] if row["id"] == "active_snark_bolt")
+            return next(row for row in data["abilities"] if row["id"] == "craft_q_directional")
 
         for mutation, code in (
             (lambda data: data["cards"].reverse(), "CardOrder"),
             (lambda data: data["cards"].append(deepcopy(data["cards"][0])), "DuplicateId"),
-            (lambda data: piece(data, "card_breach_fist").update(form="wing"), "UnknownEnum"),
-            (lambda data: piece(data, "card_breach_fist").update(type="rare"), "UnknownEnum"),
-            (lambda data: piece(data, "card_breach_fist")["vocab"].append("teleport"), "UnknownEnum"),
-            (lambda data: piece(data, "card_breach_fist")["vocab"].append("armor"), "InvalidReference"),
-            (lambda data: piece(data, "card_breach_fist").update(vocab=["armor", "basic_hit", "combo3", "dash", "kill"]),
+            (lambda data: piece(data, "card_third_breath").update(form="wing"), "UnknownEnum"),
+            (lambda data: piece(data, "card_third_breath").update(type="rare"), "UnknownEnum"),
+            (lambda data: piece(data, "card_third_breath")["vocab"].append("teleport"), "UnknownEnum"),
+            (lambda data: piece(data, "card_third_breath")["vocab"].append("armor"), "InvalidReference"),
+            (lambda data: piece(data, "card_third_breath").update(vocab=["armor", "basic_hit", "combo3", "dash", "kill"]),
              "ArrayLength"),
-            # A card's operations belong to its form; a medal carries only its element.
-            (lambda data: piece(data, "medal_electric").update(form="skill"), "CardForm"),
-            (lambda data: piece(data, "card_breach_fist")["effects"].append(
+            # A card's operations belong to its form; the retired skill, dash and medal forms carry nothing.
+            (lambda data: piece(data, "card_encore").update(form="skill"), "CardForm"),
+            (lambda data: piece(data, "card_third_breath").update(form="medal"), "CardForm"),
+            (lambda data: piece(data, "card_third_breath")["effects"].append(
                 {"op": "auto_recast", "delay": {"unit": "s", "value": 0.5}, "damage_ratio": {"unit": "ratio", "value": 0.5}}),
              "CardForm"),
-            (lambda data: piece(data, "card_breach_fist")["effects"][0].update(stacks=1), "ObjectShape"),
+            (lambda data: piece(data, "card_third_breath")["effects"][0].update(stacks=1), "ObjectShape"),
             # Y25 alone names its element choices, distinct.
             (lambda data: piece(data, "card_live_wire").pop("choose_element"), "CardElementChoice"),
-            (lambda data: piece(data, "card_breach_fist").update(choose_element=["fire", "water"]), "CardElementChoice"),
+            (lambda data: piece(data, "card_third_breath").update(choose_element=["fire", "water"]), "CardElementChoice"),
             (lambda data: piece(data, "card_live_wire")["choose_element"].append("fire"), "InvalidReference"),
             # A card operation never sits on an active.
             (lambda data: bolt(data)["effects"].append({"op": "auto_recast", "delay": {"unit": "s", "value": 0.5},
                                                         "damage_ratio": {"unit": "ratio", "value": 0.5}}), "CardOnlyEffect"),
-            (lambda data: next(row for row in data["display"] if row["id"] == "card_breach_fist").update(
+            (lambda data: next(row for row in data["display"] if row["id"] == "card_third_breath").update(
                 description_text="点火 [root.duration]"), "CardTemplate"),
             (lambda data: data["display"].remove(next(row for row in data["display"] if row["id"] == "card_encore")),
              "DisplayReference"),
@@ -895,6 +817,288 @@ class DemoContentImport(unittest.TestCase):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(code=code, mutation=mutation):
                 self.assert_refused(mutation, code)
+
+    @staticmethod
+    def add_craft_rows(data):
+        """Modular skill crafting: one build card, with its display row."""
+        q = lambda unit, value: {"unit": unit, "value": value}
+        damage = lambda kind, **ratios: {"op": "damage", "base": q("points", 4), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
+                                         **{key: q("ratio", value) for key, value in ratios.items()},
+                                         "max_hp_ratio": q("ratio", 0), "damage_type": kind}
+        data["cards"].append({"id": "build_blaze", "form": "build", "type": "element", "vocab": ["element"], "effects": [
+            {"op": "burn", "stacks": 2}, damage("Magical", ap_ratio=0.3),
+            {"op": "craft_cost", "windup": q("s", 0.15), "momentum": q("momentum", 2)}]})
+        for identity in ("build_blaze",):
+            data["display"].append({"id": identity, "namespace": "DemoContent", "name_key": identity + ".name",
+                                    "name_text": "测试名称 " + identity, "description_key": identity + ".description",
+                                    "description_text": "TEST ONLY 合成说明 [damage.amount]", "icon_id": "icon_" + identity})
+
+    def test_crafted_delivery_and_build_card_import(self):
+        self.edit(self.add_craft_rows)
+        catalog = demo.compile_content(self.root).catalog
+        craft = catalog.definition("craft_q_self")
+        self.assertFalse({"crafted", "branches", "opening"} & set(craft))
+        self.assertFalse(any(row["id"].startswith("craft_q_self_") for row in catalog.data["display"]))
+        blaze = catalog.definition("build_blaze")
+        self.assertEqual(blaze["form"], "build")
+        # The payload keeps its active form; craft_cost carries the flat costs.
+        self.assertEqual(blaze["effects"][0], {"op": "burn", "opcode": 71, "stacks": 2})
+        self.assertEqual(blaze["effects"][2], {"op": "craft_cost", "opcode": 279, "windup": {"unit": "ms", "ms": 150},
+                                               "momentum": {"unit": "momentum", "p2": 200}})
+
+    def test_build_cards_and_crafted_deliveries_refuse_invalid_inputs(self):
+        cost = {"op": "craft_cost", "cooldown": {"unit": "s", "value": 1}}
+
+        def row(section, identity):
+            return lambda data: next(item for item in data[section] if item["id"] == identity)
+
+        blaze, craft, breach = (row("cards", "build_blaze"), row("abilities", "craft_q_self"), row("cards", "card_third_breath"))
+        for mutation, code in (
+            # craft_cost alone does nothing; it belongs only on a build card and never on an active.
+            (lambda data: blaze(data).update(effects=[deepcopy(cost)]), "IneffectiveEffect"),
+            (lambda data: breach(data)["effects"].append(deepcopy(cost)), "CardForm"),
+            (lambda data: craft(data)["effects"].append(deepcopy(cost)), "CardOnlyEffect"),
+            # A build payload takes its active form, and only the approved payloads.
+            (lambda data: blaze(data)["effects"].__setitem__(0, {"op": "burn", "basic_stacks": 2}), "ObjectShape"),
+            (lambda data: blaze(data)["effects"].append({"op": "root", "duration": {"unit": "s", "value": 1}}), "SchemaVariant"),
+            (lambda data: blaze(data).update(host_control=True), "CardForm"),
+            # A crafted delivery has no rank steps and shares its slot's cooldown family.
+            (lambda data: craft(data).update(ranks={}), "UnknownField"),
+            (lambda data: craft(data).update(cooldown_family="cd_craft_q_self"), "InvalidReference"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code):
+                self.assert_refused(lambda data, mutation=mutation: (self.add_craft_rows(data), mutation(data)), code)
+
+    @staticmethod
+    def library_effects():
+        """The effect library's shapes on one build card: an area with its slow, a centre pull, a heal and its cost."""
+        q = lambda unit, value: {"unit": unit, "value": value}
+        return [{"op": "zone", "radius": q("cm", 200), "duration": q("s", 2), "interval": q("s", 0.5), "delay": q("s", 0), "count": 4},
+                {"op": "zone_slow", "ratio": q("ratio", 0.3), "interval": q("s", 0.5), "duration": q("s", 0.5)},
+                {"op": "knockback", "distance": q("cm", 180), "duration": q("s", 0.25)},
+                {"op": "pull", "distance": q("cm", 180), "duration": q("s", 0.25), "min_distance": q("cm", 60), "center": True},
+                {"op": "heal", "base": q("hp", 50), "max_hp_ratio": q("ratio", 0.03)},
+                {"op": "craft_cost", "momentum": q("momentum", 12)}]
+
+    def test_build_card_library_shapes_import_and_refuse(self):
+        q = lambda unit, value: {"unit": unit, "value": value}
+
+        def library(data):
+            self.add_craft_rows(data)
+            blaze = next(item for item in data["cards"] if item["id"] == "build_blaze")
+            blaze["effects"] = self.library_effects()
+            next(row for row in data["display"] if row["id"] == "build_blaze").update(
+                description_text="TEST ONLY 合成说明 [zone.radius] [heal.amount]")
+            return blaze
+
+        self.edit(library)
+        effects = demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]
+        self.assertEqual([effect["op"] for effect in effects], ["zone", "zone_slow", "knockback", "pull", "heal", "craft_cost"])
+        self.assertTrue(effects[3]["center"])
+        self.assertEqual(effects[4]["opcode"], 280)
+        damage = {"op": "damage", "base": q("points", 4), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
+                  "max_hp_ratio": q("ratio", 0), "damage_type": "Physical"}
+        cost = {"op": "craft_cost", "cooldown": q("s", 1)}
+        for effects, code in (
+            # Riders ride a damaging hit the card carries; a pull turns a knockback it carries; a zone and its payload go together.
+            ([{"op": "momentum_gain", "momentum": q("momentum", 5)}, cost], "MissingHandler"),
+            ([{"op": "skill_lifesteal", "ratio": q("ratio", 0.2)}, cost], "MissingHandler"),
+            ([self.library_effects()[3], cost], "MissingHandler"),
+            ([self.library_effects()[0], cost], "MissingHandler"),
+            ([self.library_effects()[1], cost], "MissingHandler"),
+            # Only the plain forms the composer merges.
+            ([{**self.library_effects()[0], "delay": q("s", 0.5)}, self.library_effects()[1], cost], "ObjectShape"),
+            ([damage, {"op": "momentum_gain", "momentum": q("momentum", 5), "center": True}, cost], "ObjectShape"),
+            # A retired operation is no operation at all.
+            ([{"op": "dispel_root"}, cost], "SchemaVariant"),
+            ([{"op": "root", "duration": q("s", 1)}, cost], "SchemaVariant"),
+            # A bound cost is never zero or negative (a negative one would let a card pay for others).
+            ([damage, {"op": "craft_cost", "momentum": q("momentum", 0)}], "IneffectiveEffect"),
+            ([damage, {"op": "craft_cost", "momentum": q("momentum", -5)}], "."),
+            ([damage, {"op": "craft_cost", "cooldown": q("s", -1)}], "."),
+            ([damage, {"op": "craft_cost", "windup": q("s", 0)}], "."),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code, ops=[effect["op"] for effect in effects]):
+                self.assert_refused(lambda data, effects=effects: library(data).update(effects=deepcopy(effects)), code)
+
+    def test_generic_passives_import_and_refuse(self):
+        r = lambda value: {"unit": "ratio", "value": value}
+        passives = [{"op": "delivery_amp", "delivery": "DirectionProjectile", "area_ratio": r(0.1), "range_ratio": r(0.2),
+                     "speed_ratio": r(0.25), "duration_ratio": r(0.5)},
+                    {"op": "effect_amp", "knockback_ratio": r(0.5), "control_ratio": r(0.3)},
+                    {"op": "bag_burst", "ratio": r(0.4)}, {"op": "crit_heal", "ratio": r(0.15)},
+                    {"op": "short_hp_cost", "ratio": r(0.004)}, {"op": "armor_to_ad", "ratio": r(0.5)}]
+
+        def body(effects):
+            def change(data):
+                row = next(row for row in data["cards"] if row["id"] == "card_live_wire")
+                row.pop("choose_element", None)
+                row["effects"] = deepcopy(effects)
+            return change
+
+        self.edit(body(passives))
+        effects = demo.compile_content(self.root).catalog.definition("card_live_wire")["effects"]
+        self.assertEqual([effect["opcode"] for effect in effects], [281, 282, 283, 284, 285, 286])
+        for effects, code in (
+            ([{"op": "delivery_amp", "delivery": "any"}], "IneffectiveEffect"),
+            ([{"op": "effect_amp"}], "IneffectiveEffect"),
+            ([{"op": "delivery_amp", "delivery": "GroundPoint", "speed_ratio": r(0.2)}], "IneffectiveEffect"),
+            ([{"op": "delivery_amp", "delivery": "Self", "range_ratio": r(0.2)}], "IneffectiveEffect"),
+            ([{"op": "crit_heal", "ratio": r(0)}], "IneffectiveEffect"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code, effects=effects):
+                self.assert_refused(body(effects), code)
+        # The passives are body cards: a skill card cannot carry them.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.assert_refused(lambda data: next(row for row in data["cards"] if row["id"] == "card_encore").update(
+            effects=[{"op": "crit_heal", "ratio": r(0.15)}]), "CardForm")
+
+    def test_build_card_atoms_import_and_refuse(self):
+        r = lambda value: {"unit": "ratio", "value": value}
+        cm = lambda value: {"unit": "cm", "value": value}
+        sec = lambda value: {"unit": "s", "value": value}
+        damage = {"op": "damage", "base": {"unit": "points", "value": 10}, "ad_ratio": r(0), "ap_ratio": r(0.1),
+                  "max_hp_ratio": r(0), "damage_type": "Magical"}
+
+        def build(effects):
+            def change(data):
+                self.add_craft_rows(data)
+                row = next(row for row in data["cards"] if row["id"] == "build_blaze")
+                row["effects"] = deepcopy(effects)
+                next(row for row in data["display"] if row["id"] == "build_blaze")["description_text"] = "TEST ONLY 合成说明"
+            return change
+
+        atoms = [damage, {"op": "swap"}, {"op": "cleanse"}, {"op": "dash", "distance": cm(300), "duration": sec(0.2)},
+                 {"op": "self_buff", "duration": sec(2), "cut": r(0.3)},
+                 {"op": "hp_damage", "max_hp_ratio": r(0.05), "limit": {"unit": "points", "value": 100}}]
+        self.edit(build(atoms))
+        catalog = demo.compile_content(self.root).catalog
+        self.assertEqual([effect["opcode"] for effect in catalog.definition("build_blaze")["effects"]], [1, 287, 288, 8, 177, 289])
+        self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"Unit", "DirectionProjectile"})
+        # A build card's own cooldown refund, host refresh, propagation, host-local amps and bound health and self slow.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([{"op": "hit_refund", "ratio": r(0.3)}, {"op": "takedown_reset"},
+                         {"op": "projectile_pierce", "count": 1, "damage_ratio": r(0.6)},
+                         {"op": "delivery_amp", "delivery": "DirectionProjectile", "speed_ratio": r(0.3)},
+                         {"op": "craft_cost", "hp": r(0.05), "slow": r(0.2), "slow_duration": sec(1)}]))
+        catalog = demo.compile_content(self.root).catalog
+        self.assertEqual([effect["opcode"] for effect in catalog.definition("build_blaze")["effects"]], [290, 215, 153, 281, 279])
+        # Stat scaling: any caster stat into one term of the host; a term the host may lack rides the same card.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "stat_scale", "stat": "AP", "term": "momentum", "ratio": r(0.01)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [1, 291])
+        self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
+        # A support card: no damage, a share of the momentum and a cooldown cut.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([{"op": "knockback", "distance": cm(200), "duration": sec(0.2)},
+                         {"op": "no_damage", "cost_ratio": r(0.6), "cooldown_cut": sec(1.5)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [40, 292])
+        # Flight shape, return and wall bounces ride a flight; resistance and reflection ride any face.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "flight", "speed_ratio": r(0.35), "radius_ratio": r(2.2)}, {"op": "projectile_return"},
+                         {"op": "wall_bounce", "count": 2}, {"op": "displace_resist", "ratio": r(0.4), "duration": sec(3)},
+                         {"op": "reflect_stance", "duration": sec(0.8)}]))
+        catalog = demo.compile_content(self.root).catalog
+        self.assertEqual([effect["opcode"] for effect in catalog.definition("build_blaze")["effects"]], [1, 293, 294, 295, 298, 296])
+        self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
+        # A bleed and a bound self vulnerability.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "bleed", "base": {"unit": "points", "value": 30}, "ad_ratio": r(0.2), "ticks": 4,
+                                  "interval": sec(1)},
+                         {"op": "craft_cost", "cooldown": sec(1), "vulnerable": r(0.15), "vulnerable_duration": sec(3)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [1, 300, 279])
+        # A control guard, an all-in payment, a slide and a lock break.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "control_guard", "ratio": r(0.5), "duration": sec(2), "count": 1},
+                         {"op": "all_in", "max_ratio": r(2)}, {"op": "slide_on", "distance": {"unit": "cm", "value": 150}},
+                         {"op": "lock_break", "unlockable": sec(1)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [1, 301, 303, 304, 305])
+        # The r2 library's hit, push and creation riders on one damaging build card.
+        cm = lambda value: {"unit": "cm", "value": value}
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "dual_damage"}, {"op": "impact_magic", "ap_ratio": r(0.4)}, {"op": "tally_double", "count": 6},
+                         {"op": "push_crash", "wall_stun": sec(0.6), "body_stun": sec(0.6), "base": {"unit": "points", "value": 30}},
+                         {"op": "push_transfer", "ratio": r(0.7)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [1, 306, 307, 308, 309, 310])
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.edit(build([damage, {"op": "push_rebound", "ratio": r(0.6), "count": 1},
+                         {"op": "demolish", "ratio": r(4)}, {"op": "flop", "duration": sec(1), "momentum": {"unit": "momentum", "value": 15},
+                                                             "stun": sec(0.6), "reach": cm(600)},
+                         {"op": "low_hp_amp", "ratio": r(0.06)}, {"op": "ground_ice", "radius": cm(200), "duration": sec(4)}]))
+        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
+                         [1, 311, 318, 321, 322, 323])
+        # A timed self buff may carry stats; host terms and an exclusive key on a build card.
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+
+        def terms(change_row):
+            def change(data):
+                build([{"op": "self_buff", "duration": sec(4), "stats": {"AttackSpeedBonusRatio": r(0.3)}}])(data)
+                change_row(next(row for row in data["cards"] if row["id"] == "build_blaze"))
+            return change
+        self.edit(terms(lambda row: row.update(requires=["damage", "displace"], exclusive="pay")))
+        self.assertEqual(demo.compile_content(self.root).catalog.definition("build_blaze")["effects"][0]["opcode"], 177)
+        for change_row, code in ((lambda row: row.update(requires=["damage", "damage"]), "InvalidReference"),
+                                 (lambda row: row.update(requires=["tether"]), "UnknownEnum")):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code):
+                self.assert_refused(terms(change_row), code)
+        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+        self.assert_refused(lambda data: next(row for row in data["cards"] if row["id"] == "card_live_wire").update(
+            requires=["damage"]), "CardForm")
+        for effects, code in (
+            ([{"op": "swap"}], "MissingHandler"),
+            ([{"op": "dash", "distance": cm(300), "duration": sec(0.2), "ghost": sec(0.1)}], "ObjectShape"),
+            ([{"op": "hp_damage", "limit": {"unit": "points", "value": 100}}], "IneffectiveEffect"),
+            ([{"op": "hit_refund", "ratio": r(1)}], "NumericDomain"),
+            ([{"op": "no_damage", "cost_ratio": r(1)}], "NumericDomain"),
+            ([{"op": "flight", "speed_ratio": r(1)}], "NumericDomain"),
+            ([{"op": "zone_steady", "ratio": r(1)}], "NumericDomain"),
+            ([{"op": "all_in", "max_ratio": r(1)}], "NumericDomain"),
+            ([{"op": "demolish", "ratio": r(1)}], "NumericDomain"),
+            ([{"op": "push_transfer", "ratio": r(1.5)}], "SchemaVariant"),
+            ([{"op": "tether", "duration": sec(2), "length": {"unit": "cm", "value": 900}, "break": {"unit": "cm", "value": 450}}],
+             "NumericDomain"),
+            ([{"op": "cleanse"}, {"op": "craft_cost", "slow": r(0.2)}], "ObjectShape"),
+            ([{"op": "stat_scale", "stat": "Armor", "term": "shield", "ratio": r(0.5)}], "ObjectShape"),
+            ([{"op": "stat_scale", "stat": "Speed", "term": "damage", "ratio": r(0.5)}], "SchemaVariant"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code, effects=effects):
+                self.assert_refused(build(effects), code)
+
+    def test_recipes_name_reachable_build_card_combinations(self):
+        def recipes(rows):
+            def change(data):
+                self.add_craft_rows(data)
+                data["recipes"] = rows
+                for row in rows:
+                    data["display"].append({"id": row["id"], "namespace": "DemoContent", "name_key": row["id"] + ".name",
+                                            "name_text": "测试名称 " + row["id"], "description_key": row["id"] + ".description",
+                                            "description_text": "TEST ONLY 合成说明", "icon_id": "icon_" + row["id"]})
+            return change
+
+        good = {"id": "recipe_test", "delivery": "Self", "cards": [{"card": "build_blaze", "copies": 2}]}
+        self.edit(recipes([good]))
+        imported = demo.compile_content(self.root).catalog.data["recipes"]
+        self.assertEqual([(row["id"], row["delivery"], row["cards"][0]["copies"]) for row in imported], [("recipe_test", "Self", 2)])
+        for rows, code in (
+            ([{**good, "id": "test_recipe"}], "DuplicateId"),
+            ([good, {**good, "id": "recipe_test_again"}], "DuplicateId"),
+            ([{**good, "cards": [{"card": "build_blaze", "copies": 1}]}], "NumericDomain"),
+            ([{**good, "cards": [{"card": "craft_q_self", "copies": 2}]}], "InvalidReference"),
+            ([{**good, "cards": [{"card": "build_blaze", "copies": 1}, {"card": "build_blaze", "copies": 1}]}], "InvalidReference"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code, rows=rows):
+                self.assert_refused(recipes(rows), code)
 
     def test_schema_keywords_revisions_and_quantity_storage_are_not_silent(self):
         original = (self.root / demo.SCHEMA_SOURCE).read_bytes()

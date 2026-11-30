@@ -199,10 +199,9 @@ namespace LDCombatElements
         return MarkActive(Mark,AtMs) ? Mark.Kind : ELDCombatElement::None;
     }
 
-    bool CountShockHit(FLDCombatElementMark& Mark, int32 EveryNth, bool bOvercharged, int64 AtMs)
+    bool CountShockHit(FLDCombatElementMark& Mark, int32 EveryNth, int64 AtMs)
     {
         if (Mark.Kind!=ELDCombatElement::Shock || !MarkActive(Mark,AtMs) || EveryNth<=0) { return false; }
-        if (bOvercharged) { return true; }
         Mark.ShockHits=FMath::Min(Mark.ShockHits+1,EveryNth);
         if (Mark.ShockHits<EveryNth) { return false; }
         Mark.ShockHits=0;
@@ -410,24 +409,6 @@ namespace LDCombatElements
             }
         }
         OutDescending.Sort([](int32 Left, int32 Right) { return Left>Right; });
-    }
-
-    int64 BraceRecordP2(int64 RecordedP2, int64 CutP2, int64 CapP2)
-    {
-        const int64 Recorded=FMath::Max<int64>(RecordedP2,0), Cut=FMath::Max<int64>(CutP2,0), Cap=FMath::Max<int64>(CapP2,0);
-        return Cut>=Cap-FMath::Min(Recorded,Cap) ? Cap : Recorded+Cut;
-    }
-
-    int64 BraceAnswerP2(const FLDCombatBrace& Brace)
-    {
-        const int64 Base=FMath::Max<int64>(Brace.BaseP2,0);
-        const int64 FromRecord=LDCombatElementsDetail::Share(LDCombatElementsDetail::Share(Brace.RecordedP2,Brace.ShareBp),Brace.RecordRatioBp);
-        return FromRecord>MAX_int64-Base ? MAX_int64 : Base+FromRecord;
-    }
-
-    bool BraceActive(const FLDCombatBrace& Brace, int64 AtMs)
-    {
-        return Brace.EffectId.IsValid() && AtMs<Brace.EndsAtMs;
     }
 
     ELDCombatHitCategory CategoryOf(const FLDCombatHit& Hit)

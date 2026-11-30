@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 规则 | [App Spec](../APP_SPEC.md) §1.1、§5；数值只在[内容与数值](../demo/CONTENT_AND_BALANCE.md)；关卡编辑约束见[关卡创作自由与开发约束](../LEVEL_AUTHORING_CONTRACT.md) |
+| 规则 | [App Spec](../APP_SPEC.md) §1、§5；数值只在 `SourceData/Demo/content.json`；关卡编辑约束见[关卡创作自由与开发约束](../LEVEL_AUTHORING_CONTRACT.md) |
 | 文件 | `SourceData\Demo\content.json`、`SourceData\World\demo_world.json`；`Scripts\SyncDemoContentData.py`、`SyncDemoWorldData`、`SyncDemoMap.ps1`、`ApplyDemoMapEdits.py`、`CatalogTools.py`、`DemoContent.py`、`BootstrapAssets.ps1`；`Region\LDMapRegistry`、`ULDMapDefinition`、`Navigation\LDDemoNavigationSystem`、`World\LDCampLifecycle`、`LDCampDecision`、`LDCampDirector`、`LDCaptureCircle`；`Source\LockdownEditor\...\LDDemoWorldBuilder.cpp` |
 | 入口函数 | `ULDMapRegistry::QueryGround` / `QueryCompletePath`、`FindApproach`、`TraceSight`、`QueryCircleMembership` / `ExtractCircleCrossings`、`QueryCombatContacts`；`ALDCampDirector::OnCombatHostileContact` / `AdvanceCamps` / `ResetForFieldSegment`、`LDFieldEcology::FGroundSampler`；`ULDDemoContentCatalog` 快照 |
 | 不变量 | 一张地图、一个旗杆；SourceData 是生成输入、Content 是游戏读取的载荷，docs 不是构建输入；载荷只经 Sync 生成，不手改哈希；查询不授予观察或交易权限；营地不另存身体、生命、战斗或奖励真值；出生锚点等概率有放回抽样 |
@@ -12,7 +12,7 @@
 
 ## 标准关卡编辑与同步
 
-正式关卡 `L_Demo` 在 UE 编辑器中直接编辑保存：普通静态网格体、装饰、材质和灯光保存即可 Play，碰撞、地面与视线直接读取当前关卡原生物理体。`Scripts\SyncDemoMap.ps1` 将保存地图中的 `LDSceneAnchor:<id>` 布局点投影进 `SourceData\World\demo_world.json`。
+正式关卡 `L_Demo` 在 UE 编辑器中直接编辑保存：普通静态网格体、装饰、材质和灯光保存即可 Play，碰撞、地面与视线直接读取当前关卡原生物理体。地图的美术就是作者自己的 Actor：美术目录 `DA_ArtCatalog` 的装饰索引只收带 `LDSceneVisual` 标签的可视网格体（`ImportDemoArt.ps1 -Mode Import` 从保存地图读取），当前地图没有这类网格体，索引为空。`Scripts\SyncDemoMap.ps1` 将保存地图中的 `LDSceneAnchor:<id>` 布局点投影进 `SourceData\World\demo_world.json`。
 
 | 位置 | 角色 |
 | --- | --- |
@@ -29,17 +29,17 @@
 `LDSceneAuthoringLibrary::GameplayTraversalAudit` 在编辑器中读取实际碰撞、原生导航和角色胶囊，检查出入口、通道宽度、碰撞外扩和合法脚点路径。保存地图的回归入口是 `Lockdown.Rules.StaticScene.MapTraversal`。单出口区域计入诊断。窄通道以实际角色胶囊跨过导航连接处的结果为准。营地成员须具备原生地面支撑和落点净空，通往营地中心与旗杆的路径及失败坐标由营地审计单独记录。旗杆与出生点的路径仍是开局必要条件。
 
 公共休息室、野外与终局战场共用唯一地面与连接：
-- **休息室与 PK 定位点**（不进入野外随机出生池）：`rest_spawn_0..7`、`rest_service_1..3`（休息室布局与可达路径参考，服务本身均在工坊台内提交）、`training_dummy_0..7`（每位参赛者生成真实共享假人，可复制额外通用假人；总观察单位上限 86）、`pk_signup_0..7`（八点均值即报名圈圆心）、`pk_spawn_0..7`（每 45° 一个，相邻至少 950 cm）、`pk_throw`。
-- **终局定位点**：`final_spawn_0..7`（同层等距 45° 分布，亦作为持有者 `final_private_pole` 的圆心锚点）与 `final_capture`。
+- **休息室定位点**（不进入野外随机出生池）：`rest_spawn_0..7`、`rest_service_1..3`（休息室布局与可达路径参考，服务本身均在工坊台内提交）。
+- **终局定位点**（摆在野外街道上）：入场口 `final_spawn_0..7`（每个座位一个）、地盘 `final_turf_0..2` 与投递口 `final_delivery_0..1`；路线检查见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)。
 - **两类可选锚点**（支持作者移动、复制与不低于下限的删除，复制 ID 为 `<原id>_copy_<8位hex>`）：`mini_flag_*`（3–16 个）与 `locker_*`（6–32 个），作用圆须落在合法地面且避开营地净空圈，仅在事件预告/出现期间显示在小地图上。
 
-改动世界几何与内容后依序执行：`SyncDemoWorldData.py` → `SyncDemoContentData.py` → `BuildEditor.ps1` → `BootstrapAssets.ps1 -Mode Regenerate`（纯数值/文案改动用 `-Mode RefreshDefinitions`；只补新增语义锚点用 `-Mode RefreshLayoutPoints`）。
+改动世界几何与内容后依序执行：`SyncDemoWorldData.py` → `SyncDemoContentData.py` → `BuildEditor.ps1` → `BootstrapAssets.ps1 -Mode Regenerate`（纯数值/文案改动用 `-Mode RefreshDefinitions`；只补新增语义锚点用 `-Mode RefreshLayoutPoints`）。`RefreshLayoutPoints` 只补新增的语义点并改写标签，从不移动或删除作者的 actor：挂在营地中心下的成员点身份是`<营地>_<槽位>`（`LDStaticScene::CampMemberId`，与运行时投影相同），复制营地后仍带原件标签的成员会被改写为这个身份并记下槽位（日志 `LD_LAYOUT_MEMBER_RETAGGED`）；作者删掉的已有营地、空投点、出生点与可选点保持删除，自定成员营地不补生成器成员；定义与投影都不用的点只报 `LD_LAYOUT_POINT_STALE`，由地图作者删除。
 
 | 边界 | 编译器（`DemoContent.py` / `DemoWorld.py`）行为 |
 | --- | --- |
 | 严格解析 | `Decimal` 词法读取，拒绝重复键、未知字段/op/ID、错量纲、bool 冒充整数、NaN/Inf 与超精度小数；大整数不经 JSON double 往返 |
 | 定点投影 | P2 → `{unit, p2}`；比例 → `{unit, bp}`；秒 → `{unit: "ms", ms}`；距离/速率 → 约分有理数 `{numerator, denominator}` |
-| 完整闭合 | 角色基值、24 项三级分支主动、五维属性与 18 点关键石、85 张构筑牌 + 5 枚勋章、8 项终局改装、四档 12 种野怪与 Boss、AI 参数及显示表全部进入不可变快照 |
+| 完整闭合 | 角色基值、12 行白板技能卡面、五维属性与 18 点关键石、全部构筑牌与被动牌、29 条配方、四档 12 种野怪与 Boss、AI 参数及显示表全部进入不可变快照 |
 | 产物核对 | 必须读取真实 `world.json` 与 `LDDemoWorldContract.h` 字节，输出 `demo_content.json`、`manifest.json` 与 `LDDemoContentContract.h` |
 
 `camps.placements.monster_id` 仅代表营地固定档位；运行时 `FLDCampSpec::Pools` 按档位聚合 3 种候选并在每次整组生成时独立抽样（`SpawnBlocked` 重试保留原抽签，提交后才切换种类）。

@@ -66,27 +66,24 @@ ELDCombatEntry ALDCombatDirector::EmpowerHostOf(const FLDCombatEntityRecord& Rec
 
 ELDCombatEntry ALDCombatDirector::AutoHostOf(const FLDCombatEntityRecord& Record) const
 {
-    // B01 M-12: the build's identity decides (LDAutoEmpower::HostScore). A learned active scores its ranks past the first and
-    // the cards on it, D the cards on it; every host also scores the body cards sharing its family vocabulary (its processor's,
-    // a learned active's own too), so a body card counts where it belongs, not always for the basic. Medals break ties.
+    // B01 M-12: the build's identity decides (LDAutoEmpower::HostScore). A slot's skill scores the cards on it, D the cards on it; every host also scores the body cards sharing its family vocabulary (its processor's,
+    // a learned active's own too), so a body card counts where it belongs, not always for the basic.
     const FLDDemoContentSnapshot* Content=Catalog();
     TArray<LDAutoEmpower::FHostCandidate> Candidates;
-    const auto Score=[this,&Record,Content](ELDCombatEntry Entry, ELDCardTargetKind OnKind, FName Active, int32 Base, uint32 OwnVocab)
+    const auto Score=[this,&Record,Content](ELDCombatEntry Entry, ELDCardTargetKind OnKind, FName Active, uint32 OwnVocab)
     {
         const uint32 Family=LDAutoEmpower::ProcessorVocab(EmpowerProcessorOf(Record,Entry))|OwnVocab;
-        int32 Invested=Base, Medals=0;
+        int32 Invested=0;
         for (const FLDInstalledCardValue& Card : Record.Build.Cards)
         {
             const FLDDemoCardDefinition* Definition=nullptr;
             FString Error;
             if (!Content || !Content->FindCardByName(Card.CardId,Definition,Error) || !Definition) { continue; }
-            const bool bMedal=LDProgression::IsMedal(Content->Get(),Card.CardId);
             const bool bOn=Card.TargetKind==OnKind && (OnKind!=ELDCardTargetKind::Skill || Card.Active==Active);
-            if (bOn && bMedal) { Medals+=FMath::Max<int32>(Card.Tier,1); }
-            else if (bOn && OnKind!=ELDCardTargetKind::Body) { ++Invested; }
-            else if (!bMedal && Card.TargetKind==ELDCardTargetKind::Body && (Definition->VocabMask&Family)!=0) { ++Invested; }
+            if (bOn && OnKind!=ELDCardTargetKind::Body) { ++Invested; }
+            else if (Card.TargetKind==ELDCardTargetKind::Body && (Definition->VocabMask&Family)!=0) { ++Invested; }
         }
-        return LDAutoEmpower::HostScore(Invested,OnKind==ELDCardTargetKind::Skill,Medals);
+        return LDAutoEmpower::HostScore(Invested,OnKind==ELDCardTargetKind::Skill);
     };
     for (const ELDCombatEntry Entry : {ELDCombatEntry::Q,ELDCombatEntry::W,ELDCombatEntry::E})
     {
@@ -98,17 +95,13 @@ ELDCombatEntry ALDCombatDirector::AutoHostOf(const FLDCombatEntityRecord& Record
             uint32 OwnVocab=0;
             const FLDDemoAbilityDefinition* Ability=nullptr;
             FString Error;
-            if (Content && Content->FindAbilityByName(Learned->AbilityId,Ability,Error) && Ability)
-            {
-                const FLDDemoAbilityBranch* Branch=Ability->FindBranch(Learned->Branch);
-                OwnVocab=Ability->VocabMask|(Branch ? Branch->VocabMask : 0u);
-            }
+            if (Content && Content->FindAbilityByName(Learned->AbilityId,Ability,Error) && Ability) { OwnVocab=Ability->VocabMask; }
             Row.bHeld=true;
-            Row.Score=Score(Entry,ELDCardTargetKind::Skill,Learned->AbilityId,LDSkillBranch::RankOf(Learned->Branch)-1,OwnVocab);
+            Row.Score=Score(Entry,ELDCardTargetKind::Skill,Learned->AbilityId,OwnVocab);
         }
     }
-    Candidates.Add({ELDCombatEntry::Basic,true,Score(ELDCombatEntry::Basic,ELDCardTargetKind::Body,NAME_None,0,0)});
-    Candidates.Add({ELDCombatEntry::Dash,true,Score(ELDCombatEntry::Dash,ELDCardTargetKind::Dash,NAME_None,0,0)});
+    Candidates.Add({ELDCombatEntry::Basic,true,Score(ELDCombatEntry::Basic,ELDCardTargetKind::Body,NAME_None,0)});
+    Candidates.Add({ELDCombatEntry::Dash,true,Score(ELDCombatEntry::Dash,ELDCardTargetKind::Dash,NAME_None,0)});
     return LDAutoEmpower::AutoHost(Candidates);
 }
 
@@ -134,9 +127,8 @@ bool ALDCombatDirector::EmpowerFoeNear(const FLDBodyCombatState& Body, bool bCam
         const FLDBodyCombatState& Other=Pair.Value;
         const ALDCharacter* OtherActor=Pair.Key.Get();
         if (!OtherActor || &Other==&Body || Other.bPendingDeath || Other.bSuspended || IsIsolated(Body.Victim.EntityId,Other)) { continue; }
-        const bool bContender=Other.Victim.Kind==ELDVictimKind::Contender && !Other.bTrainingDummy
-            && (Other.PKSide==0 || Other.PKSide!=Body.PKSide);
-        const bool bWanted=bCamp ? (Other.Victim.Kind==ELDVictimKind::CampMember || Other.bTrainingDummy) : bContender;
+        const bool bContender=Other.Victim.Kind==ELDVictimKind::Contender;
+        const bool bWanted=bCamp ? Other.Victim.Kind==ELDVictimKind::CampMember : bContender;
         if (bWanted && FVector::Dist2D(Foot,FootOf(*OtherActor))<=Radius) { return true; }
     }
     return false;
@@ -146,15 +138,15 @@ ELDEmpowerProcessor ALDCombatDirector::AdmitEmpower(const FLDBodyCombatState& Bo
     ELDCombatEntry Entry, const FLDCombatBodyRef* Target, int64 NowMs) const
 {
     const FLDDemoEmpowerParameters* P=EmpowerTerms();
-    if (!P || Body.Victim.Kind!=ELDVictimKind::Contender || Body.bTrainingDummy || Body.bPendingDeath
+    if (!P || Body.Victim.Kind!=ELDVictimKind::Contender || Body.bPendingDeath
         || EmpowerHostOf(Record)!=Entry || !LDAutoEmpower::Ready(*P,Body.Resources.MomentumP2))
     { return ELDEmpowerProcessor::None; }
     if (Entry==ELDCombatEntry::Basic)
     {
-        // A punch at a contender; at a camp member or a dummy only while no enemy contender is near (no waste on a camp).
+        // A punch at a contender; at a camp member only while no enemy contender is near (no waste on a camp).
         const FLDBodyCombatState* Struck=Target ? FindBody(*Target) : nullptr;
         if (!Struck) { return ELDEmpowerProcessor::None; }
-        const bool bContender=Struck->Victim.Kind==ELDVictimKind::Contender && !Struck->bTrainingDummy;
+        const bool bContender=Struck->Victim.Kind==ELDVictimKind::Contender;
         if (!bContender && EmpowerFoeNear(Body,false)) { return ELDEmpowerProcessor::None; }
     }
     else if (Entry==ELDCombatEntry::Dash)
@@ -165,10 +157,9 @@ ELDEmpowerProcessor ALDCombatDirector::AdmitEmpower(const FLDBodyCombatState& Bo
     }
     else
     {
-        // A branch's free second release is part of the first one.
         FLDCombatSourceRef Source;
         const FLDDemoAbilityDefinition* Ability=nullptr;
-        if (!ResolveEntry(Record,Entry,Source,Ability) || BranchRecastOpen(Body,Source,NowMs)) { return ELDEmpowerProcessor::None; }
+        if (!ResolveEntry(Record,Entry,Source,Ability)) { return ELDEmpowerProcessor::None; }
     }
     return EmpowerProcessorOf(Record,Entry);
 }
@@ -183,7 +174,6 @@ bool ALDCombatDirector::ApplyEmpowerTerms(const FLDBodyCombatState& Body, const 
     switch (Processor)
     {
     case ELDEmpowerProcessor::Strike: LDAutoEmpower::ApplyStrike(*P,Terms.Target,Terms.Values); break;
-    case ELDEmpowerProcessor::Guard: LDAutoEmpower::ApplyGuard(*P,Terms.Values); break;
     case ELDEmpowerProcessor::Ward: LDAutoEmpower::ApplyWard(*P,Terms.Values); break;
     case ELDEmpowerProcessor::Fist: LDAutoEmpower::ApplyFistSkill(*P,Terms.Values); break;
     default: break;
@@ -191,19 +181,14 @@ bool ALDCombatDirector::ApplyEmpowerTerms(const FLDBodyCombatState& Body, const 
     LDAutoEmpower::ApplyForms(*P,Processor,Ability ? Ability->Element : ELDDemoSkillElement::None,Terms.Target,Terms.Values,
         Terms.EmpowerShape);
     if (Processor!=ELDEmpowerProcessor::Strike && Processor!=ELDEmpowerProcessor::Ward) { return true; }
-    // The element layer: the active's element, else its learned branch's, else its slot medal's.
+    // The element layer: the active's element, else that of an element card on it.
     ELDDemoSkillElement Element=Ability ? Ability->Element : ELDDemoSkillElement::None;
     if (Element==ELDDemoSkillElement::None && Ability)
     {
-        if (const FLDDemoAbilityBranch* Branch=Ability->FindBranch(Terms.Branch); Branch && Branch->Element!=ELDDemoSkillElement::None)
-        { Element=Branch->Element; }
-    }
-    if (Element==ELDDemoSkillElement::None && Ability)
-    {
-        TArray<FLDPassiveEffectRef> Medals;
-        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillElement,{ELDCombatSourceKind::Learned,FName(*Ability->Id)},Medals,Error))
+        TArray<FLDPassiveEffectRef> Elements;
+        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillElement,{ELDCombatSourceKind::Learned,FName(*Ability->Id)},Elements,Error))
         { return false; }
-        for (const FLDPassiveEffectRef& Ref : Medals)
+        for (const FLDPassiveEffectRef& Ref : Elements)
         {
             if (const ELDDemoSkillElement Mapped=FromCardElement(Ref.Effect.Element); Mapped!=ELDDemoSkillElement::None) { Element=Mapped; break; }
         }
@@ -212,7 +197,7 @@ bool ALDCombatDirector::ApplyEmpowerTerms(const FLDBodyCombatState& Body, const 
     const auto Has=[&Terms](ELDDemoEffectOp Op)
     { return Terms.Values.Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==Op; }); };
     const bool bAreaMode=Terms.Target.Mode==ELDDemoTargetMode::Self || Terms.Target.Mode==ELDDemoTargetMode::DirectionDash;
-    const bool bCanDeliverHostile=!bAreaMode || Has(ELDDemoEffectOp::SelfArea) || Has(ELDDemoEffectOp::DashContact);
+    const bool bCanDeliverHostile=!bAreaMode || Has(ELDDemoEffectOp::SelfArea);
     int64 ReactionP2=0;
     if (Element==ELDDemoSkillElement::Shock)
     {
@@ -220,7 +205,8 @@ bool ALDCombatDirector::ApplyEmpowerTerms(const FLDBodyCombatState& Body, const 
         if (!ElementTerms(Reaction,Error)) { return false; }
         ReactionP2=LDCombatElements::ReactionDamageP2(Record.Build.Level,Body.AttributeProjection.Final.APP2,Reaction);
     }
-    LDAutoEmpower::ApplyElement(*P,Element,bCanDeliverHostile,ReactionP2,Content->Get().Parameters.Elements.RotMs,Terms.Values);
+    LDAutoEmpower::ApplyElement(*P,Element,bCanDeliverHostile,ReactionP2,Content->Get().Parameters.Elements.RotMs,Terms.Values,
+        Terms.EmpowerShape);
     Error.Reset();
     return true;
 }
@@ -279,11 +265,10 @@ bool ALDCombatDirector::EmpowerAfterRelease(FLDBodyCombatState& Body, ELDEmpower
         }
         break;
     case ELDEmpowerProcessor::Move:
-        // The quake where the dash ends (a branch's own end burst keeps its place).
+        // The quake where the dash ends.
         if (!Body.Branch.DashEndBurst.IsSet())
         {
             FLDDemoEffectDefinition Quake;
-            Quake.Opcode=uint16(ELDDemoEffectOp::DelayedBurst);
             Quake.RadiusCm=P->QuakeRadiusCm;
             Quake.SecondaryRatioBp=P->QuakeSlowBp;
             Quake.SecondaryDurationMs=P->QuakeSlowMs;
@@ -463,7 +448,7 @@ ELDEmpowerProcessor ALDCombatDirector::EmpowerReadyOf(const FLDBodyCombatState& 
 {
     const FLDDemoEmpowerParameters* P=EmpowerTerms();
     const FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId);
-    if (!P || !Record || Body.Victim.Kind!=ELDVictimKind::Contender || Body.bPendingDeath || Body.bTrainingDummy
+    if (!P || !Record || Body.Victim.Kind!=ELDVictimKind::Contender || Body.bPendingDeath
         || !LDAutoEmpower::Ready(*P,Body.Resources.MomentumP2))
     { return ELDEmpowerProcessor::None; }
     const ELDCombatEntry Host=EmpowerHostOf(*Record);

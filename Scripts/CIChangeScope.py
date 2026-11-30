@@ -88,7 +88,7 @@ def classify(paths: list[str], native_modules: set[str]) -> tuple[str, list[str]
         if path.startswith('docs/') or path.endswith('.md'):
             continue
         docs_only = False
-        if path.startswith('.github/'):
+        if path.startswith(('.github/', '.claude/')):
             continue
         parts = path.split('/')
         if len(parts) == 2 and parts[0] == 'Scripts' and parts[1].endswith('.py') and parts[1][:-3] not in native_modules:

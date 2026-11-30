@@ -23,8 +23,23 @@ class UTexture2D;
 
 namespace LDImpactFx
 {
-    // The most effects (and pending impacts of one body) kept at once; the oldest goes first.
-    constexpr int32 MaxBursts = 32;
+    // The most short effects (and pending impacts of one body) kept at once; the oldest decoration goes first.
+    constexpr int32 MaxBursts = 48;
+    // The short effects by kind, each under its own cap within MaxBursts: hits (and every untyped burst), releases, warnings.
+    enum class EBudget : uint8 { Hit, Release, Telegraph, Count };
+    constexpr int32 BudgetCap[int32(EBudget::Count)] = {24, 8, 16};
+    // One live short effect as the budget sees it, oldest first: a kept one (a warning's danger edge) never goes.
+    struct FBudgetEntry { EBudget Budget = EBudget::Hit; bool bOwn = false; bool bKept = false; };
+    // The entry to remove so the entries of Budget (EBudget::Count: all of them) fit Cap: another body's oldest unkept one,
+    // else the own oldest unkept one; INDEX_NONE when they fit or only kept ones are left.
+    LOCKDOWN_API int32 PickEviction(TConstArrayView<FBudgetEntry> Live, EBudget Budget, int32 Cap);
+    // Decoration of the observed effects, nearest the view first: at most MaxFlightDecor flights keep their wake and dust,
+    // at most MaxAreaDecor areas (MaxAreaDecorPerLook of one look) their interior; the rest keep their body and outline.
+    constexpr int32 MaxFlightDecor = 12;
+    constexpr int32 MaxAreaDecor = 8;
+    constexpr int32 MaxAreaDecorPerLook = 4;
+    struct FDecorCandidate { uint8 Look = 0; bool bFlight = false; double DistanceSq = 0.; };
+    LOCKDOWN_API TArray<bool> DecorShown(TConstArrayView<FDecorCandidate> Candidates);
 }
 
 // Local, observation-owned Niagara bursts. Hiding or removing the presented source immediately removes its effects.
@@ -81,9 +96,9 @@ public:
     LDSliceVfx::FLook SliceLook(ESliceTuning Kind, bool bOwn, bool bFocus) const;
     // A visible body's strike reached its release: hits that follow on visible bodies take its tier, direction and
     // owner (MatchHit). Only visible bodies note strikes, so a hit never reveals a hidden source.
-    // Ability: the visible cast's ELDDemoAbilityId for a skill strike (its hits then show that skill's hit), 0 otherwise.
+    // Cast: the visible cast's public composition for a skill strike (its hits then show that cast's hit), empty otherwise.
     void NoteStrike(const ULDHumanoidVisualComponent& Source, LDSliceVfx::EStrike Strike, const FVector& From, const FVector& Dir, bool bOwn,
-        uint8 Ability = 0);
+        const FLDObservedCastView& Cast = FLDObservedCastView());
     struct FStrikeMatch
     {
         LDSliceVfx::EStrike Strike = LDSliceVfx::EStrike::None;
@@ -91,7 +106,7 @@ public:
         FVector Dir = FVector::ZeroVector;
         bool bOwn = false;
         bool bChained = false;   // a later link of a chain: its arc starts at the previous body struck
-        uint8 Ability = 0;       // the matched skill strike's ability (ELDDemoAbilityId), 0 for others
+        FLDObservedCastView Cast;  // the matched skill strike's cast, empty for others
     };
     // The strike a hit HitAgeSeconds old on Victim's Chest belongs to: the nearest in time of the strikes whose kind
     // fits the hit's look, timing and reach; None when no visible strike fits.
@@ -113,8 +128,14 @@ public:
     // Look, 70 % for others' effects), cleared with Owner and stopped after Seconds; a telegraph also goes with
     // ClearTelegraphs. Width is the system's own measure (a band's half width, a radius), never scaled here. Null when it
     // cannot show.
+    // Budget: its kind's cap (a telegraph's is Telegraph); a decor layer goes first when the pool is full, a telegraph's
+    // danger layer never. The same system on the same owner within MergeSeconds is the one already shown.
     UNiagaraComponent* Play(LDSliceVfx::ESystem System, const ULDHumanoidVisualComponent& Owner, const FVector& Start, const FVector& End,
-        const FLinearColor& Tint, float Width, float Seconds, const LDSliceVfx::FLook& Look, float AgeSeconds, bool bTelegraph = false);
+        const FLinearColor& Tint, float Width, float Seconds, const LDSliceVfx::FLook& Look, float AgeSeconds, bool bTelegraph = false,
+        LDImpactFx::EBudget Budget = LDImpactFx::EBudget::Hit, bool bDecor = false);
+    static constexpr float MergeSeconds = .1f;
+    // A new windup on Source: the releases of its earlier cast end at once.
+    void EndReleases(const ULDHumanoidVisualComponent& Source);
     // A looping generated system owned by the caller (a ground state, a status on a body, a flight): made on Owner's actor
     // and attached to Owner, its user parameters (world space) set on every call. ESystem::Count, a missing asset or a
     // render-less process removes Existing and returns null. The caller keeps the result and destroys it with itself.
@@ -145,37 +166,19 @@ public:
     bool IsGround(const UNiagaraComponent* Effect) const;
     // The conduct reaction's splash field round Source's feet at the authoritative radius, for 0.8 s.
     void FieldPulse(const ULDHumanoidVisualComponent& Source, const FVector& Feet, float RadiusCm, const LDSliceVfx::FLook& Look, float AgeSeconds);
-    // The approved reach of a skill's level-1 target (its range and, for a direction line, the band's half width) and
-    // the conduct reaction's splash radius; 0 when the content is unavailable.
-    bool SkillReach(uint8 Ability, float& OutRangeCm, float& OutHalfWidthCm);
-    // Whether a skill's level-1 target is itself (a self-centred skill), from the approved content.
-    bool IsSelfSkill(uint8 Ability);
-    // The approved level-1 distance of a skill's own dash (cm); 0 when it has none.
-    float SkillDashCm(uint8 Ability);
-    // Whether a skill carries an element (its windup and hits then take the element's ink).
-    bool IsElementalSkill(uint8 Ability);
-    // Whether a skill's own damage is physical (its hits are observed with no look, like a basic hit's).
-    bool IsPhysicalSkill(uint8 Ability);
-    // The approved full angle of a skill's level-1 cone target (degrees); 0 when it has none.
-    float SkillConeDegrees(uint8 Ability);
+    // The conduct reaction's splash radius; 0 when the content is unavailable.
     float ConductRadiusCm();
     // The approved radius of a reaction's splash or zone (fog, overload, methane; cm) and the freeze's root time (s); 0 when the
     // reaction has none or the content is unavailable.
     float ReactionRadiusCm(uint8 Reaction);
     float FreezeRootSeconds();
-    // The approved level-1 radius of one of a skill's effects (its self area, zone, ground impact...); 0 when it has none
-    // or the content is unavailable.
-    float SkillEffectRadius(uint8 Ability, uint16 Opcode);
-    // A self skill's own radius (its first effect with one: a parry's counter, a taunt, a self area, a brace's shove); 0
-    // when it has none. Its hold: the longest stance, buff or frenzy it starts on the caster (s); 0 when it has none.
-    float SkillSelfRadius(uint8 Ability);
-    float SkillHoldSeconds(uint8 Ability);
     int32 LiveSliceCount() const { return LiveSlices.Num(); }
     // A visible skill effect's own particles: its flight trail or ground zone on Owner, and its appear burst.
     // (A look with its own designed system, LDSliceVfx::EffectSystemOf, shows that; MoveEffect then keeps it on the proxy.)
     void MoveEffect(UNiagaraComponent* Effect, const FVector& At, const FRotator& Heading) const;
+    // Elements: a crafted flight's (FLDObservedProjectileView::Elements); its main element inks the designed look.
     UNiagaraComponent* ShowEffect(USceneComponent& Owner, UNiagaraComponent* Existing, ELDObservedProjectileLook Look,
-        float RadiusCm, const FRotator& Heading);
+        float RadiusCm, const FRotator& Heading, uint8 Elements = 0);
     UNiagaraSystem* GetBurstSystem() const { return BurstSystem; }
     UNiagaraSystem* GetZoneSystem() const { return ZoneSystem; }
     void ClearFor(const ULDHumanoidVisualComponent& Source);
@@ -200,6 +203,11 @@ private:
         float StopAfter = -1, Age = 0;
         // An anticipation (a swing's telegraph), cleared with ClearTelegraphs.
         bool bTelegraph = false;
+        // Its budget kind, whether it is the local player's, decoration, and the generated system it plays (Count: other).
+        LDImpactFx::EBudget Budget = LDImpactFx::EBudget::Hit;
+        bool bOwn = false;
+        bool bDecor = false;
+        LDSliceVfx::ESystem System = LDSliceVfx::ESystem::Count;
         // A field: the next time (its age) its arcs reach for the bodies standing in it.
         float NextBite = 0;
         // A standing ground state's kind (ShowGround; 0 for every other effect) and what it last showed.
@@ -210,6 +218,9 @@ private:
     // Keeps the short effects under LDImpactFx::MaxBursts: the oldest goes. Standing ground states are outside the cap
     // (the observation protocol bounds them), so a full load of them never evicts one another.
     void MakeRoom();
+    // Removes what Live's entries of Budget exceed its cap by (after a new one joined it).
+    void EnforceBudget(LDImpactFx::EBudget Budget);
+    TArray<LDImpactFx::FBudgetEntry> BudgetEntries(TArray<int32>& OutIndex) const;
     struct FLiveLayer
     {
         TWeakObjectPtr<const ULDHumanoidVisualComponent> Source;
@@ -241,7 +252,7 @@ private:
         double At = 0;
         bool bOwn = false;
         int32 Hits = 0;
-        uint8 Ability = 0;
+        FLDObservedCastView Cast;
     };
     TArray<FStrike> Strikes;
     void Release(int32 Index);

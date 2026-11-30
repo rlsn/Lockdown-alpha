@@ -2,6 +2,7 @@
 
 #include "Development/LDDemoContentMath.h"
 #include "Framework/LDMatchTimeline.h"
+#include "Framework/LDPacingTypes.h"
 #include "../Region/LDMapGeometryJson.h"
 
 namespace LDDemoContent
@@ -36,57 +37,30 @@ bool BuildEnvelope(const FLDDemoContentDefinitions& D, FNumbers& N, FCheck& Chec
         int64 HP;
         return !bDamage || (N.Mul64(P.MaxHP.MaxP2, Effect.MaxHPRatioBp, HP, Path) && N.Add64(Sum, HP, Sum, Path));
     };
-    // G(L) = 1 + SKILL.GrowthPerLevel x (L - 1) at the top level; the top rank scales the grown amounts again (base and
-    // ratios alike), so the envelope checks their product.
-    int64 Growth = 0, Factor = 0, RankFactor = 0;
-    const auto& Ranks = P.SkillRanks;
-    if (Ranks.RankBaseScaleBp.Num() != 3 || Ranks.RankRatioScaleBp.Num() != 3
-        || !N.Mul64(FMath::Max(D.Progression.MaxLevel - 1, 0), P.SkillGrowthPerLevelBp, Growth, TEXT("SKILL.GrowthPerLevel"))
-        || !N.Add64(10000, Growth, Factor, TEXT("SKILL.GrowthPerLevel"))
-        || !N.Mul64(FMath::Max(Ranks.RankBaseScaleBp[2], Ranks.RankRatioScaleBp[2]), 10000, RankFactor,
-            TEXT("SKILL.RankBaseScale")))
+    // G(L) = 1 + SKILL.GrowthPerLevel x (L - 1) at the top level, so the envelope checks the top level's amounts.
+    int64 Growth = 0, Factor = 0;
+    if (!N.Mul64(FMath::Max(D.Progression.MaxLevel - 1, 0), P.SkillGrowthPerLevelBp, Growth, TEXT("SKILL.GrowthPerLevel"))
+        || !N.Add64(10000, Growth, Factor, TEXT("SKILL.GrowthPerLevel")))
     {
         return false;
     }
-    const auto Grow = [&N, Factor, RankFactor](int64 AmountP2, int64& Out, const FString& Path)
+    const auto Grow = [&N, Factor](int64 AmountP2, int64& Out, const FString& Path)
     {
-        int64 Product = 0, Scaled = 0;
-        if (!N.Mul64(AmountP2, Factor, Product, Path) || !N.Mul64(Product / 10000, RankFactor, Scaled, Path)) { return false; }
-        Out = Scaled / 100000000;
+        int64 Product = 0;
+        if (!N.Mul64(AmountP2, Factor, Product, Path)) { return false; }
+        Out = Product / 10000;
         return true;
     };
-    const auto CheckGrown = [&Grow, &CheckEffect, &N, RankFactor](const FLDDemoEffectDefinition& Effect, const FString& Path)
+    const auto CheckGrown = [&Grow, &CheckEffect](const FLDDemoEffectDefinition& Effect, const FString& Path)
     {
         FLDDemoEffectDefinition Grown = Effect;
-        if (!Grow(Effect.BaseP2, Grown.BaseP2, Path)) { return false; }
-        // Ratios scale with the top rank too.
-        for (int64* Ratio : {&Grown.ADRatioBp, &Grown.APRatioBp, &Grown.AdaptiveRatioBp, &Grown.MaxHPRatioBp})
-        {
-            int64 Scaled = 0;
-            if (!N.Mul64(*Ratio, RankFactor, Scaled, Path)) { return false; }
-            *Ratio = Scaled / 100000000;
-        }
-        if (Effect.GetOp() == ELDDemoEffectOp::TimedStatBonus)
-        {
-            for (FLDDemoStatBonus& Stat : Grown.Stats)
-            {
-                if (!Grow(Stat.Amount, Stat.Amount, Path)) { return false; }
-            }
-        }
-        return CheckEffect(Grown, Path);
+        return Grow(Effect.BaseP2, Grown.BaseP2, Path) && CheckEffect(Grown, Path);
     };
     for (const auto& Ability : D.Abilities)
     {
         for (const auto& Effect : Ability.Values.Effects)
         {
             if (!CheckGrown(Effect, Ability.Id)) { return false; }
-        }
-        for (const auto& Branch : Ability.Branches)
-        {
-            for (const auto& Effect : Branch.Values.Effects)
-            {
-                if (!CheckGrown(Effect, LDSkillBranch::DisplayId(Ability.Id, Branch.Path))) { return false; }
-            }
         }
     }
     // A card's fixed amounts grow with its holder's level like an active's.
@@ -187,8 +161,7 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     // unclaimed before the next announcement; the last one is gone before the final field, which has no build reward
     // target. Camp markers reveal inside their segment.
     {
-        const int64 TimedFieldMs = P.FieldSegmentMs > 0 && P.FieldSegmentMs <= MAX_int64 / FLDTimelineParameters::TimedSegments
-            ? P.FieldSegmentMs * FLDTimelineParameters::TimedSegments : 0;
+        const int64 TimedFieldMs = LDPacing::TimedFieldMs(P);
         bool bDrops = TimedFieldMs > 0 && !P.AirdropLandMs.IsEmpty() && P.AirdropLandMs.Num() <= 6 && P.AirdropAnnounceLeadMs > 0
             && P.AirdropExpireMs > 0 && P.AirdropAnnounceLeadMs <= P.AirdropLandMs[0];
         for (int32 Index = 0; bDrops && Index < P.AirdropLandMs.Num(); ++Index)
@@ -200,7 +173,7 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
         }
         if (!Check.Require(bDrops, TEXT("AIRDROP"),
                 TEXT("drops must be announced after T=0, leave before the next announcement and before the final field"))
-            || !Check.Require(P.CampMarkRevealMs > 0 && P.CampMarkRevealMs < P.FieldSegmentMs, TEXT("CAMPMARK.RevealSec"),
+            || !Check.Require(P.CampMarkRevealMs > 0 && P.CampMarkRevealMs < LDPacing::ShortestFieldSegmentMs(P), TEXT("CAMPMARK.RevealSec"),
                 TEXT("a camp marker must be revealed inside its field segment"))
             || !Check.Require(D.Boss.AppearAtMs > 0 && D.Boss.AppearAtMs < D.Boss.LeaveAtMs && D.Boss.LeaveAtMs <= TimedFieldMs,
                 TEXT("boss"), TEXT("the Boss must appear before it leaves, and leave before the final field")))
@@ -214,31 +187,11 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     {
         return false;
     }
-    // #198: PK sign-up is the last part of every PK rest build window (R1-R2); R0 and R3 use OpeningBuildSec / FinalBuildSec.
-    if (!Check.Require(P.RestSignupMs > 0 && P.RestSignupMs <= P.RestBuildMs && P.RestSignupMs <= P.RestOpeningBuildMs
-        && P.RestFinalBuildMs > 0 && P.RestFinalBuildMs <= P.RestBuildMs,
-        TEXT("REST.SignupSec"), TEXT("PK sign-up must fit inside every rest build window and R3 build stays within BuildSec")))
-    {
-        return false;
-    }
-    // The final showdown ring shrinks inside its start and hurts outside.
-    if (!Check.Require(N.LT(N.Value(0), N.Value(P.ShowdownRingFinalRadiusCm))
-            && N.LT(N.Value(P.ShowdownRingFinalRadiusCm), N.Value(P.ShowdownRingRadiusCm))
-            && P.ShowdownRingEarlyDamageBp > 0 && P.ShowdownRingLateDamageBp > 0 && P.ShowdownRingTickMs > 0,
-            TEXT("SHOWDOWN.RingFinalRadiusCm"), TEXT("the showdown ring must shrink and hurt outside")))
-    {
-        return false;
-    }
-    // #198 PK ring: the shrink steps are ordered and end before the PK cap, and every ring lies strictly inside the last.
-    if (!Check.Require(P.PKRingShrinkStartMs > 0 && P.PKRingShrinkStartMs < P.PKRingMidMs && P.PKRingMidMs < P.PKRingFinalMs
-            && P.PKRingFinalMs < P.RestPKMaxMs && P.PKRingPreviewMs > 0 && P.PKRingTickMs > 0,
-            TEXT("PK.RingFinalSec"), TEXT("ring shrink steps must be ordered and finish before the PK cap"))
-        || !Check.Require(N.LT(N.Value(0), N.Value(P.PKRingFinalRadiusCm))
-            && N.LT(N.Value(P.PKRingFinalRadiusCm), N.Value(P.PKRingMidRadiusCm))
-            && N.LT(N.Value(P.PKRingMidRadiusCm), N.Value(P.PKArenaRadiusCm)),
-            TEXT("PK.RingFinalRadiusCm"), TEXT("ring radii must shrink strictly inside the arena"))
-        || !Check.Require(N.LT(N.Value(0), N.Value(P.ThrowRadiusCm)) && N.LT(N.Value(0), N.Value(P.ThrowRangeCm)),
-            TEXT("THROW"), TEXT("throw radius and range must be positive")))
+    // Turf Rush: the delivery channel ends before a dropped emblem leaves, and both gate and pickup disks are positive.
+    if (!Check.Require(P.TurfDeliverMs < P.TurfDropKeepMs && P.TurfDropKeepMs < P.ShowdownDurationMs
+            && P.TurfCooldownMs < P.ShowdownDurationMs && P.TurfRespawnMs < P.ShowdownDurationMs
+            && N.LT(N.Value(0), N.Value(P.TurfDeliveryRadiusCm)) && N.LT(N.Value(0), N.Value(P.TurfPickupRadiusCm)),
+            TEXT("TURF"), TEXT("turf, delivery, drop and respawn clocks or radii are inconsistent")))
     {
         return false;
     }
@@ -246,7 +199,7 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     // patrol day's early Boss still appears before it leaves.
     {
         const auto& Daily = P.Daily;
-        const int64 TimedFieldMs = P.FieldSegmentMs * FLDTimelineParameters::TimedSegments;
+        const int64 TimedFieldMs = LDPacing::TimedFieldMs(P);
         bool bDrops = !Daily.DeliveryLandMs.IsEmpty() && Daily.DeliveryExpireMs > 0
             && P.AirdropAnnounceLeadMs <= Daily.DeliveryLandMs[0];
         for (int32 Index = 0; bDrops && Index < Daily.DeliveryLandMs.Num(); ++Index)
@@ -273,18 +226,7 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
             return false;
         }
     }
-    // #198: the opening opportunity draws three distinct actives from the opening pool.
-    int32 OpeningActives = 0;
-    for (const auto& Ability : D.Abilities)
-    {
-        OpeningActives += Ability.Opening ? 1 : 0;
-    }
-    if (!Check.Require(OpeningActives >= 3, TEXT("abilities"),
-        TEXT("the opening opportunity needs three distinct actives in the opening pool")))
-    {
-        return false;
-    }
-    // Spec §3.13: a shelf of distinct cards and skills.
+    // Spec §3.13: a shelf of distinct cards.
     if (!Check.Require(P.Shop.CardSlots <= D.Cards.Num(), TEXT("SHOP.CardSlots"), TEXT("a shelf shows distinct cards")))
     {
         return false;

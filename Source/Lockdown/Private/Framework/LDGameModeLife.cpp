@@ -402,24 +402,20 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     }
     int64 RespawnAt = 0;
     // #198: a rest life has no field eligibility; it stands up again at once at its shared-room seat.
-    // Spec §10.4: a field death waits 6 + 0.5 x level s; final lives use the bounded showdown queue.
-    // #198 session D: a PK death is an elimination, never a field death: the contender stands up again in its private
-    // rest space at once and watches the rest of the PK (no capture eligibility, K/D or respawn wait).
-    const bool bPKLife = PKLives.Contains(Fact.Key.Victim.EntityId);
-    const bool bRestLife = RestLives.Contains(Fact.Key.Victim.EntityId) || bPKLife;
+    // Spec §10.4: a field death waits 6 + 0.5 x level s; a final life waits TURF.RespawnSec, without limit (App Spec §2.2).
+    const bool bRestLife = RestLives.Contains(Fact.Key.Victim.EntityId);
     const FGuid Id = Fact.Key.Victim.EntityId;
     const bool bFinal = !bRestLife && Showdown.bStarted;
     const FLDGrowthBuild* DeadBuild = Development ? Development->FindBuild(Id) : nullptr;
     const int64 WaitMs = bRestLife ? 0 : bFinal
-        ? ShowdownRules.RespawnWaitMs(ShowdownRespawns.FindRef(Id), Fact.OccurredAtMs - Showdown.StartedAtMs)
+        ? ShowdownRules.RespawnMs
         : FieldRespawnWaitMs(DeadBuild ? DeadBuild->Level : 1);
-    if (Life->Revision == MAX_uint64 || (!bRestLife && !bFinal && WaitMs <= 0)
+    if (Life->Revision == MAX_uint64 || (!bRestLife && WaitMs <= 0)
         || !LDMatchLifecycle::AddDurationMs(AuthorityNowMs, WaitMs, RespawnAt, Error))
     {
         if (Error.IsEmpty()) { Error = TEXT("Life revision exhausted or no approved respawn wait at death."); }
         return false;
     }
-    if (bFinal && WaitMs == 0) { RespawnAt = 0; }
     FLDCaptureEligibilityEvent Died;
     Died.Body = Fact.VictimBody;
     Died.Change = ELDCaptureEligibilityChange::Died;
@@ -456,14 +452,11 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     Life->ProtectedUntilMs = 0;
     Life->RespawnAtMs = RespawnAt;
     Life->RespawnDurationMs = RespawnAt > 0 ? WaitMs : 0;
-    if (bFinal && RespawnAt > 0) { ++ShowdownRespawns.FindOrAdd(Id); }
-    if (bFinal && Fact.CreditOwner.IsValid() && Fact.CreditOwner != Id) { ++ShowdownKills.FindOrAdd(Fact.CreditOwner); }
     if (bRestLife) { PendingPhasePlacement.Add(Fact.Key.Victim.EntityId); }
     // Spec §10.4: a field death chooses its next spot among the drawn candidates on the death screen.
     if (!bRestLife && !bFinal && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs); }
     // Spec §10.4: a trending contender's death pays its killer and assisters the bounty (latched before LeaderDied clears LeaderNotice).
     if (bTrendingDeath) { BountyDeaths.Add(Fact.Key); }
-    PKLives.Remove(Fact.Key.Victim.EntityId);
     Life->Body = {};
     if (auto* Body = Life->Actor.Get())
     {
@@ -472,7 +465,7 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     }
     Life->Actor.Reset();
     if (Controller) { SyncOwner(Controller); }
-    // A rest or PK life stands up again at once and has no death banner, so it gets no recap.
+    // A rest life stands up again at once and has no death banner, so it gets no recap.
     if (!bRestLife) { SendDeathRecap(Fact); }
     NotifyLife(Fact.VictimBody, ELDLifeChange::Died, Life->Revision, Fact.OccurredAtMs);
     // Killer (credit owner), fatal source and assisters are appended after the original fields (docs/DEVELOPMENT.md).
@@ -555,6 +548,39 @@ void ALDGameMode::BeginLifeMotion(FLDLifeRecord& Life, const FLDCombatBodyRef& R
     Life.MotionFloor = Movement->CurrentFloor.HitResult.GetComponent();
     // A body committed inside a step did not exist during that step's Motion phase.
     Life.CompletedMotionStep = bAuthorityStepOpen ? AuthorityStep.StepSerial : 0;
+}
+
+bool ALDGameMode::RebaseBodyMotion(const FLDCombatBodyRef& Body, int64 AtMs, ELDCommitPhase Phase, FString& Error)
+{
+    FLDLifeRecord* Life = Lives.Find(Body.Victim.EntityId);
+    ALDCharacter* Actor = Life ? Life->Actor.Get() : nullptr;
+    UCharacterMovementComponent* Movement = Actor ? Actor->GetCharacterMovement() : nullptr;
+    if (!Life || Life->MotionBody != Body || !Movement)
+    {
+        Error = TEXT("A moved body has no live motion stream to continue.");
+        return false;
+    }
+    Movement->FindFloor(Actor->GetActorLocation(), Movement->CurrentFloor, false);
+    Movement->SetBaseFromFloor(Movement->CurrentFloor);
+    // The next native batch starts where the body now stands, with the support the capture will read there.
+    Life->MotionLastFoot = Movement->GetActorFeetLocation();
+    Life->MotionGrounded = Movement->IsMovingOnGround() && Movement->CurrentFloor.IsWalkableFloor();
+    Life->MotionFloor = Life->MotionGrounded ? Movement->CurrentFloor.HitResult.GetComponent() : nullptr;
+    // A teleport is a discontinuity: presence changes at this boundary, never along the gap.
+    const FGuid Contender = Body.Victim.EntityId;
+    if (Body.Victim.Kind == ELDVictimKind::Contender && CaptureTracks.Contains(Contender) && CaptureReducer.IsActive()
+        && CaptureReducer.IsCommittedAliveBody(Life->Body))
+    {
+        FLDCaptureEventTime At;
+        At.Seconds = AuthorityStep.EndServerSeconds;
+        At.BucketMs = AtMs;
+        if (!RejudgeCapturePresence(Contender, Life->Body, Life->MotionLastFoot, {Life->MotionGrounded, Life->MotionFloor}, At,
+            Phase, Error))
+        { return false; }
+    }
+    Actor->ForceNetUpdate();
+    Error.Reset();
+    return true;
 }
 
 bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife, const FLDGameplayWritePermit& Permit,
@@ -776,16 +802,18 @@ bool ALDGameMode::SpawnInitialContenders(const FLDGameplayWritePermit& Permit, F
             Error = TEXT("The initial roster contains a stale, already spawned or unbound contender.");
             return false;
         }
+    }
+    // The match opens with the rest R0 on the city map: every first life stands at a planned, spread field spawn.
+    TMap<FGuid, FLDLegalGround> Spots;
+    if (!PlanStandSpots(0, Order, Spots, Error)) { return false; }
+    for (const auto& Id : Order)
+    {
         auto& Entry = Prepared.Emplace_GetRef();
-        // #198: the match opens with the rest R0, so every first life stands at its shared-room seat.
+        const FLDLegalGround& Spot = Spots.FindChecked(Id);
         FLDPlacementTarget RestTarget;
-        RestTarget.Kind = FLDPlacementTarget::EKind::Anchor;
-        RestTarget.Anchor = RestAnchorFor(Id);
-        if (RestTarget.Anchor.IsNone())
-        {
-            Error = TEXT("A starting contender has no shared-room rest anchor.");
-            return false;
-        }
+        RestTarget.Kind = FLDPlacementTarget::EKind::Exact;
+        RestTarget.FootCm = Spot.FootCm;
+        RestTarget.Surface = Spot.SurfaceId;
         if (!PlaceContenderBody(Id, 1, Permit, Entry.Placed, Error, RestTarget)) { return false; }
         const FLDVictimKey Victim{ELDVictimKind::Contender, Id, 1};
         if (!Combat->PrepareContenderBody(*Entry.Placed.Body.Get(), Victim, Permit, Entry.CombatState, Error)) { return false; }
@@ -803,11 +831,6 @@ bool ALDGameMode::SpawnInitialContenders(const FLDGameplayWritePermit& Permit, F
             if (Error.IsEmpty()) { Error = TEXT("Prepared initial batch became stale before commit."); }
             return false;
         }
-    }
-    for (const auto& Entry : Prepared)
-    {
-        FLDLegalGround Ground;
-        if (!PrepareTrainingGround(Entry.Placed.Contender, Ground, Error)) { return false; }
     }
     CommitStarted = true;
     // The opening spawn grants no protection; only a respawn does.
@@ -830,12 +853,11 @@ bool ALDGameMode::SpawnInitialContenders(const FLDGameplayWritePermit& Permit, F
     // The capture roster is joined when R0 returns to the field (CommitFieldReturn); rest lives have no eligibility.
     for (const auto& Entry : Prepared)
     {
-        // Copies of the committed life: the training dummy's own record is added to Lives below, which may move every record.
         const FLDLifeRecord& Life = Lives.FindChecked(Entry.Placed.Contender);
         const FLDCombatBodyRef Body = Life.Body;
         const uint64 Revision = Life.Revision;
         RestLives.Add(Entry.Placed.Contender);
-        if (!Combat->SetRestIsolation(Body, true, Permit, Error) || !SpawnTrainingDummy(Entry.Placed.Contender, Permit, Error))
+        if (!Combat->SetRestIsolation(Body, true, Permit, Error))
         {
             FaultAuthority(Error);
             return false;

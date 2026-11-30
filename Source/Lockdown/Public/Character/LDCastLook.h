@@ -1,0 +1,82 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Vision/LDViewTypes.h"
+#include "Development/LDDemoContentDefinitions.h"
+
+// The public look of one cast, layered like the crafted skill (docs/systems/VFX.md, AUDIO_AND_FEEL.md): its delivery picks
+// the cast motion and the carrier, its elements tint it (the main element colours, the others accent), its payload adds the
+// effect modules and its threat tier the weight of its warning and impact. Combat fills it from the composed release terms
+// for every observer (FLDObservedCastView); the own client composes the same from its own build. Presentation keys on it,
+// never on a card, recipe or ability id.
+namespace LDCastLook
+{
+    // The payload modules of a release (FLDObservedCastView::Ops). Observers other than the caster get them only from the
+    // authoritative release on; before it they read the threat marks and the tier.
+    enum EOp : uint16
+    {
+        Knockback = 1 << 0, Pull = 1 << 1, Stun = 1 << 2, Slow = 1 << 3, Zone = 1 << 4, Obstacle = 1 << 5, Trap = 1 << 6,
+        Shield = 1 << 7, Heal = 1 << 8, Swap = 1 << 9, Reflect = 1 << 10, Bounce = 1 << 11, Return = 1 << 12, Pierce = 1 << 13,
+        Dash = 1 << 14, Buff = 1 << 15
+    };
+    // The counterplay marks public from the windup on (FLDObservedCastView::Threat): the release moves the bodies it hits at
+    // least the displacement threshold (a push, a pull or a swap, never which), or controls them (a stun).
+    enum EThreat : uint8 { Displace = 1, Control = 2 };
+    // The threat tier of a release: harmless, a strike, or a heavy one (docs/systems/VFX.md, threat tiers).
+    enum class ETier : uint8 { None, Strike, Heavy };
+
+    // The caster's side of the threat tier: its stats, its level's base max HP and the content's thresholds.
+    struct FThreatTerms
+    {
+        int64 ADP2 = 0;
+        int64 BonusADP2 = 0;
+        int64 APP2 = 0;
+        int64 ArmorP2 = 0;
+        int64 MagicResistP2 = 0;
+        // STAT.MaxHP.Base + STAT.MaxHP.PerLevel x (level - 1): the damage share's denominator; 0 leaves damage out of the tier.
+        int64 ReferenceHPP2 = 0;
+        int64 HeavyDamageBp = 0;
+        int64 AreaDamageBp = 0;
+        double WideAreaRadiusCm = 0.;
+        double DisplaceCm = 0.;
+    };
+    // The terms of a caster at Level with these total stats (content parameters PRESENTATION.Threat*).
+    LOCKDOWN_API FThreatTerms ThreatTermsOf(const FLDDemoContentParameters& Parameters, int32 Level, int64 ADP2, int64 APP2,
+        int64 ArmorP2, int64 MagicResistP2);
+    // One release's damage to a single target before resistances, crits and factors: its damage packages, its zone's pulses,
+    // its share-of-health damage (of the reference HP, to its cap) and its bleed ticks.
+    LOCKDOWN_API int64 ThreatDamageP2(const FLDDemoAbilityValues& Values, const FThreatTerms& Terms);
+
+    // The element an effect operation applies (None for every other operation).
+    LOCKDOWN_API ELDDemoElement ElementOf(ELDDemoEffectOp Op);
+    // The module an effect operation adds (0 for an operation without a world look).
+    LOCKDOWN_API uint16 ModuleOf(ELDDemoEffectOp Op);
+    // The main build card among a crafted skill's cards (one entry per copy): the most copies, ties to the lowest native id;
+    // null without a build card.
+    LOCKDOWN_API const FLDDemoCardDefinition* MainCard(TConstArrayView<const FLDDemoCardDefinition*> Cards);
+    // The public elements of a crafted skill (LDObservation::MainElementOf packing): every element its build cards apply;
+    // the main one is the main card's lowest element, else the lowest of them all.
+    LOCKDOWN_API uint8 ElementsOf(TConstArrayView<const FLDDemoCardDefinition*> Cards);
+    // Whether a packed elements byte carries Element (as main or accent).
+    LOCKDOWN_API bool Carries(uint8 Packed, ELDDemoElement Element);
+    // The accent elements of a packed byte, in element order.
+    LOCKDOWN_API TArray<ELDDemoElement, TInlineAllocator<5>> Accents(uint8 Packed);
+    inline ELDDemoElement MainElement(uint8 Packed) { return static_cast<ELDDemoElement>(LDObservation::MainElementOf(Packed)); }
+
+    // The look of one release from its composed terms (AreaBp: the reshapes' area multiplier), the build cards on it and the
+    // caster's threat terms.
+    LOCKDOWN_API FLDObservedCastView Compose(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, int64 AreaBp,
+        TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat);
+    // The look another observer may read at NowMs of a cast released at ReleaseAtMs: the modules wait for the release.
+    inline FLDObservedCastView PublicAt(FLDObservedCastView Cast, int64 NowMs, int64 ReleaseAtMs)
+    {
+        if (NowMs < ReleaseAtMs) { Cast.Ops = 0; }
+        return Cast;
+    }
+
+    inline bool IsCast(const FLDObservedCastView& Cast) { return Cast.Delivery != 0; }
+    inline ELDDemoTargetMode Delivery(const FLDObservedCastView& Cast) { return static_cast<ELDDemoTargetMode>(Cast.Delivery - 1); }
+    inline ETier TierOf(const FLDObservedCastView& Cast) { return static_cast<ETier>(Cast.Tier); }
+    inline bool Has(const FLDObservedCastView& Cast, EOp Op) { return (Cast.Ops & Op) != 0; }
+    inline bool Marks(const FLDObservedCastView& Cast, EThreat Mark) { return (Cast.Threat & Mark) != 0; }
+}

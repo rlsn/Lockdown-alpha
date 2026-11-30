@@ -41,12 +41,10 @@ const TCHAR* ReasonName(ELDMatchEndReason Reason)
 {
     switch (Reason)
     {
-    case ELDMatchEndReason::GuardSucceeded: return TEXT("GuardSucceeded");
+    case ELDMatchEndReason::ScoreReached: return TEXT("ScoreReached");
     case ELDMatchEndReason::HostEnded: return TEXT("HostEnded");
-    case ELDMatchEndReason::ObjectiveTimeout: return TEXT("ObjectiveTimeout");
+    case ELDMatchEndReason::ScoreTimeout: return TEXT("ScoreTimeout");
     case ELDMatchEndReason::NoChampion: return TEXT("NoChampion");
-    case ELDMatchEndReason::SprayCount: return TEXT("SprayCount");
-    case ELDMatchEndReason::ClearOut: return TEXT("ClearOut");
     default: return TEXT("None");
     }
 }
@@ -321,7 +319,7 @@ public:
         Match->SetNumberField(TEXT("graffiti_cleared_by_death"), Capture.ClearedByDeath);
         Match->SetNumberField(TEXT("graffiti_cleared_by_leave"), Capture.ClearedByLeave);
         // The winning graffiti's guard time: from its spray to the locked result; -1 without a guard win.
-        Match->SetNumberField(TEXT("guard_success_ms"), Result.Reason == ELDMatchEndReason::GuardSucceeded && Capture.GraffitiSinceMs >= 0
+        Match->SetNumberField(TEXT("guard_success_ms"), Result.Reason == ELDMatchEndReason::ScoreReached && Capture.GraffitiSinceMs >= 0
             ? double(Result.EndedAtMs - Capture.GraffitiSinceMs) : -1.);
         Match->SetArrayField(TEXT("deaths"), Deaths);
         TArray<TSharedPtr<FJsonValue>> Contenders;
@@ -343,8 +341,7 @@ public:
             Value->SetNumberField(TEXT("assists"), double(Final->Assists));
             Value->SetNumberField(TEXT("capture_sprays"), Hold ? Hold->Sprays : 0);
             Value->SetNumberField(TEXT("capture_interrupted"), Hold ? Hold->Interrupted : 0);
-            // #198 growth: first active, the final Q/W/E, blueprints and stat points, unspent points, active choices and every
-            // learn with its level.
+            // Growth: the first skill, the final Q/W/E, stat points, unspent points and every skill placed with its level.
             TArray<TSharedPtr<FJsonValue>> Actives;
             for (const FLDActiveSlotView& Active : Row.Final.Actives)
             {
@@ -353,8 +350,6 @@ public:
                 Learned->SetNumberField(TEXT("slot"), Active.Slot);
                 Actives.Add(MakeShared<FJsonValueObject>(Learned));
             }
-            TArray<TSharedPtr<FJsonValue>> Blueprints;
-            for (const FName& Blueprint : Row.Final.PendingBlueprints) { Blueprints.Add(MakeShared<FJsonValueString>(Blueprint.ToString())); }
             TArray<TSharedPtr<FJsonValue>> StatPoints;
             for (const FLDStatPointsView& Stat : Row.Final.StatPoints)
             {
@@ -365,11 +360,14 @@ public:
             }
             Value->SetNumberField(TEXT("first_active_ms"), double(Row.FirstActiveMs));
             Value->SetArrayField(TEXT("actives"), Actives);
-            Value->SetArrayField(TEXT("blueprints"), Blueprints);
             Value->SetArrayField(TEXT("stat_points"), StatPoints);
             Value->SetNumberField(TEXT("unspent_points"), double(Row.Final.UnspentPoints));
-            Value->SetNumberField(TEXT("choices"), Row.Final.ActiveOpportunitiesConsumed);
             Value->SetArrayField(TEXT("learns"), Row.Learns);
+            // Cards installed on a skill at the end: the default Q a contender starts with carries none, so only an
+            // accepted install command raises this.
+            int32 InstalledCards = 0;
+            for (const FLDCardInstanceView& Card : Row.Final.Cards) { InstalledCards += Card.Target.Kind == ELDCardTargetKind::Skill ? 1 : 0; }
+            Value->SetNumberField(TEXT("installed_cards"), InstalledCards);
             Value->SetNumberField(TEXT("capture_attempts"), Hold ? Hold->Attempts : 0);
             Value->SetNumberField(TEXT("capture_resumes"), Hold ? Hold->Resumes : 0);
             Value->SetNumberField(TEXT("capture_paused"), Hold ? Hold->Paused : 0);

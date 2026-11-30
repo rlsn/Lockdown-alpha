@@ -14,6 +14,8 @@
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameState.h"
 #include "Framework/LDShowdownSettings.h"
+#include "World/LDCaptureMarker.h"
+#include "Character/LDHumanoidVisualComponent.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Navigation/LDNavigationComponent.h"
@@ -70,14 +72,13 @@ struct FLDMinimapStatic
     bool bContentTried=false,bGroundLogged=false,bResolved=false,bValid=false;
     FLDWorldRevision World;
     // Areas are clipped to the registered ground. The map shows one region at a time, the one the owner is in: the field
-    // (Field), the #198 rest room (Rest) or the final arena (Final); Rest and Final are invalid when the world has none.
+    // (Field, where the final also runs) or the #198 rest room (Rest); Rest is invalid when the world has none.
     // Each is the box of its anchors grown by the drawn areas nearest them (see MinimapResolveStatic), kept to the ground.
     TArray<FArea> Areas;
     TArray<FRampChevron> RampChevrons;
     TArray<FSite> Sites;
     FBox2D Field=FBox2D(ForceInit);
     FBox2D Rest=FBox2D(ForceInit);
-    FBox2D Final=FBox2D(ForceInit);
     struct FMapImage
     {
         FBox2D Region;
@@ -381,7 +382,7 @@ bool LDMinimap::FitRegions(TConstArrayView<FBox2D> Anchors,TConstArrayView<FBox2
         const FVector2D Min(FMath::Max(A.Min.X,B.Min.X),FMath::Max(A.Min.Y,B.Min.Y)),Max(FMath::Min(A.Max.X,B.Max.X),FMath::Min(A.Max.Y,B.Max.Y));
         return A.bIsValid&&B.bIsValid&&Max.X>Min.X&&Max.Y>Min.Y?FBox2D(Min,Max):FBox2D(ForceInit);
     };
-    static const TCHAR* const Names[RegionCount]={TEXT("field"),TEXT("rest room"),TEXT("final arena")};
+    static const TCHAR* const Names[RegionCount]={TEXT("field"),TEXT("rest room")};
     FBox2D Cells[RegionCount],Boxes[RegionCount];
     for(int32 I=0;I<RegionCount;++I)
     {
@@ -472,17 +473,15 @@ double MinimapArea(const TArray<FVector2D>& Polygon)
 {double Twice=0;for(int32 I=0;I<Polygon.Num();++I){const FVector2D& From=Polygon[I];const FVector2D& To=Polygon[(I+1)%Polygon.Num()];Twice+=From.X*To.Y-To.X*From.Y;}return FMath::Abs(Twice)*.5;}
 // One registered world revision, in world cm. Any unresolved item fails the whole layer, because a partial map could pass
 // for the approved one. Spawn anchors are never drawn; they only keep the playable area inside the fit.
-// The rest room's and the final arena's anchors: everything else belongs to the field.
+// The rest room's anchors: everything else, the final's turfs, gates and entries included, belongs to the field.
 LDMinimap::ERegion MinimapRegionOf(ELDDemoWorldAnchorKind Kind)
 {
-    if(Kind==ELDDemoWorldAnchorKind::RestSpawn||Kind==ELDDemoWorldAnchorKind::RestService||Kind==ELDDemoWorldAnchorKind::TrainingDummy
-        ||Kind==ELDDemoWorldAnchorKind::PKSignup){return LDMinimap::RestRegion;}
-    if(Kind==ELDDemoWorldAnchorKind::FinalSpawn||Kind==ELDDemoWorldAnchorKind::FinalCapture){return LDMinimap::FinalRegion;}
+    if(Kind==ELDDemoWorldAnchorKind::RestSpawn||Kind==ELDDemoWorldAnchorKind::RestService){return LDMinimap::RestRegion;}
     return LDMinimap::FieldRegion;
 }
 bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDDemoWorldGeometry& Geometry,const FLDDemoContentDefinitions& Approved,const FBox2D& Ground,FString& Error)
 {
-    Cache.Areas.Reset();Cache.RampChevrons.Reset();Cache.Sites.Reset();Cache.Field=FBox2D(ForceInit);Cache.Rest=FBox2D(ForceInit);Cache.Final=FBox2D(ForceInit);
+    Cache.Areas.Reset();Cache.RampChevrons.Reset();Cache.Sites.Reset();Cache.Field=FBox2D(ForceInit);Cache.Rest=FBox2D(ForceInit);
     if(!Approved.World.MapId.Equals(Geometry.MapId,ESearchCase::CaseSensitive))
     {Error=FString::Printf(TEXT("Approved content names map %s but the registered world is %s."),*Approved.World.MapId,*Geometry.MapId);return false;}
     auto ToCm=[&Error](const FString& Id,const FLDDemoWorldPoint& Point,FVector2D& Result)
@@ -599,23 +598,12 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::BossWaypoint){Site.Kind=FLDMinimapStatic::ESite::BossWaypoint;}
         // P6 spec §11.3: lockers show only while out and mini flags only while live (public match view).
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::Locker||Anchor.Kind==ELDDemoWorldAnchorKind::MiniFlag){continue;}
-        // #198: PK and rest-space anchors are not field sites.
-        else if(Anchor.Kind==ELDDemoWorldAnchorKind::PKSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::PKThrow
-            ||Anchor.Kind==ELDDemoWorldAnchorKind::PKSignup||Anchor.Kind==ELDDemoWorldAnchorKind::RestSpawn
-            ||Anchor.Kind==ELDDemoWorldAnchorKind::RestService||Anchor.Kind==ELDDemoWorldAnchorKind::TrainingDummy
-            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::FinalCapture){continue;}
+        // #198: rest-space anchors are not field sites.
+        else if(Anchor.Kind==ELDDemoWorldAnchorKind::RestSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::RestService
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::FinalTurf
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalDelivery){continue;}
         else{Error=Anchor.Id+TEXT(": unsupported anchor kind.");return false;}
         Cache.Sites.Add(Site);
-    }
-    // The final arena is played inside the street ring, which starts wider than the arena spawns: the final region frames the
-    // whole starting ring, with a margin for the marks drawn on it.
-    if(const FLDDemoWorldAnchor* Final=Geometry.Anchors.FindByPredicate([](const FLDDemoWorldAnchor& Anchor){return Anchor.Kind==ELDDemoWorldAnchorKind::FinalCapture;}))
-    {
-        const FLDDemoRational& Ring=Approved.Parameters.ShowdownRingRadiusCm;
-        const double RingCm=Ring.Denominator>0?double(Ring.Numerator)/double(Ring.Denominator):0.;
-        FVector2D Centre=FVector2D::ZeroVector;
-        if(RingCm>0.&&FMath::IsFinite(RingCm)&&ToCm(Final->Id,Final->PositionCm,Centre))
-        {Anchors[LDMinimap::FinalRegion]+=FBox2D(Centre-FVector2D(RingCm+300.),Centre+FVector2D(RingCm+300.));}
     }
     TArray<FBox2D> Footprints,Regions;
     for(const FLDMinimapStatic::FArea& Area:Cache.Areas)
@@ -623,7 +611,7 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
         if(Area.Style!=FLDMinimapStatic::EArea::Ramp){Footprints.Add(FBox2D(Area.Cm));}
     }
     if(!LDMinimap::FitRegions(Anchors,Footprints,Ground,Regions,Error)){return false;}
-    Cache.Field=Regions[LDMinimap::FieldRegion];Cache.Rest=Regions[LDMinimap::RestRegion];Cache.Final=Regions[LDMinimap::FinalRegion];
+    Cache.Field=Regions[LDMinimap::FieldRegion];Cache.Rest=Regions[LDMinimap::RestRegion];
     return true;
 }
 class SLDMinimapRaster : public SLeafWidget
@@ -736,7 +724,7 @@ void MinimapResolveRevision(FLDMinimapStatic& Cache,const UWorld* World,const FB
     Cache.bValid=Cache.Content&&MinimapResolveStatic(Cache,World,*Geometry,Cache.Content->Get(),Ground,Error);
     if(!Cache.bValid)
     {
-        Cache.Areas.Reset();Cache.Sites.Reset();Cache.Field=FBox2D(ForceInit);Cache.Rest=FBox2D(ForceInit);Cache.Final=FBox2D(ForceInit);
+        Cache.Areas.Reset();Cache.Sites.Reset();Cache.Field=FBox2D(ForceInit);Cache.Rest=FBox2D(ForceInit);
         const FString Reason=Cache.Content?Error:TEXT("Approved Demo content unavailable: ")+Cache.ContentError;
         UE_LOG(LogLDUI,Warning,TEXT("LD_MINIMAP_STATIC_UNAVAILABLE %s %s"),*Cache.World.MapId.ToString(),*Reason);
     }
@@ -907,7 +895,7 @@ double MinimapOwnFootPlaneZ(const ALDPlayerController& PC)
 FBox2D MinimapRegion(const ALDPlayerController& PC,const FLDMinimapStatic& Cache,const UWorld* World,const FBox2D& Ground)
 {
     if(!MinimapStaticCurrent(Cache,World)){return Ground;}
-    if(!Cache.Rest.bIsValid&&!Cache.Final.bIsValid){return Cache.Field;}
+    if(!Cache.Rest.bIsValid){return Cache.Field;}
     FVector2D Where=FVector2D::ZeroVector;bool bWhere=false;
     if(const APawn* Body=PC.OwnerState.LifePhase==ELDLifePhase::Alive?PC.GetPawn():nullptr){Where=FVector2D(Body->GetActorLocation());bWhere=true;}
     else
@@ -917,8 +905,7 @@ FBox2D MinimapRegion(const ALDPlayerController& PC,const FLDMinimapStatic& Cache
             &&LDMinimap::IntersectCameraPlane(Origin,Direction,MinimapOwnFootPlaneZ(PC),Hit))
         {Where=FVector2D(Hit);bWhere=true;}
     }
-    if(bWhere&&Cache.Rest.bIsValid&&Cache.Rest.IsInsideOrOn(Where)){return Cache.Rest;}
-    return bWhere&&Cache.Final.bIsValid&&Cache.Final.IsInsideOrOn(Where)?Cache.Final:Cache.Field;
+    return bWhere&&Cache.Rest.IsInsideOrOn(Where)?Cache.Rest:Cache.Field;
 }
 // The owner's live view: the applied orientation over the shown region. Painting and gestures both use it, so a pointer
 // lands where the map shows.
@@ -1110,8 +1097,11 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             TRACE_CPUPROFILER_EVENT_SCOPE(LDMinimap_Sites);
             FSlateDrawElement::MakeBox(E,Base+3,Plane.ToPaintGeometry(Cache.RasterBrush.ImageSize,FSlateLayoutTransform(RegionAt-FVector2f(2.f))),
                 &Cache.RasterBrush,ESlateDrawEffect::PreMultipliedAlpha|ESlateDrawEffect::NoGamma);
-            // Capture: flag on the zone centre. Camps: small diamond or large bordered one.
-            for(const FLDMinimapStatic::FSite& Site:Cache.Sites)
+            // Capture: flag on the zone centre. Camps: small diamond or large bordered one. The final clears the field's
+            // camps, Boss and flagpole play; its turfs and gates are drawn from the public match below.
+            const ALDGameState* SitesPublic=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
+            const bool bFinalField=SitesPublic&&SitesPublic->PublicMatch.Showdown.bStarted;
+            for(const FLDMinimapStatic::FSite& Site:bFinalField?TArray<FLDMinimapStatic::FSite>():Cache.Sites)
             {
                 const FVector2f At=Spot(FVector(Site.Cm.X,Site.Cm.Y,0.));
                 if (Frame && !Site.CampId.IsNone() && Frame->WitnessedEmptyCamps.Contains(Site.CampId))
@@ -1200,19 +1190,33 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         Box(6,At+FVector2f(-.75f,-8.f),FVector2f(1.5f,8.5f),FLinearColor(.94f,.94f,.90f));Box(7,At+FVector2f(.75f,-8.f),FVector2f(5.f,3.5f),Gold);
                     }
                 }
-                // The final's street closure and its flag: the safe ring as it stands now (white, the closing preview red) and
-                // the flag on its centre, the same marks the field shows, so the minimap points at the final's goal.
-                const FLDShowdownView& Street=Public->PublicMatch.Showdown;
-                if(Street.bStarted&&Street.InitialRadiusCm>0.)
+                // Turf Rush (App Spec §2.2): each turf in its state colour with its owner's tint, the delivery gates as
+                // dashed white rings, and every emblem as a gold diamond (a carrier's at his last public position).
+                const FLDPublicMatchView& Match=Public->PublicMatch;
+                if(Match.Showdown.bStarted)
                 {
-                    int64 NowMs=0;const int64 At=PC->ReadDemoAuthorityTimeMs(NowMs)?NowMs:Public->PublicMatch.ServerNowMs;
-                    const double Radius=LDShowdown::StreetRadiusCm(Street,At);
-                    TArray<FVector2f> Ring;
-                    for(int32 Step=0;Step<=48;++Step){const double Angle=UE_DOUBLE_TWO_PI*Step/48.;Ring.Add(Spot(Street.CentreCm+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*Radius));}
-                    Lines(5,Ring,FLinearColor(.95f,.95f,.95f,.9f),2.f);
-                    const FVector2f At2=Spot(Street.CentreCm);
-                    Box(6,At2+FVector2f(-2.f,-19.f),FVector2f(4.f,21.f),Ink);Box(7,At2+FVector2f(-1.f,-18.f),FVector2f(2.f,19.f),FLinearColor(.94f,.94f,.90f));
-                    Box(7,At2+FVector2f(1.f,-18.f),FVector2f(12.f,8.f),Ink);Box(8,At2+FVector2f(1.f,-17.f),FVector2f(11.f,6.f),LDBroadcast::Orange);
+                    const auto Circle=[&](const FVector& Centre,double RadiusCm,int32 Steps)
+                    {
+                        TArray<FVector2f> Ring;
+                        for(int32 Step=0;Step<=Steps;++Step){const double Angle=UE_DOUBLE_TWO_PI*Step/Steps;Ring.Add(Spot(Centre+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*RadiusCm));}
+                        return Ring;
+                    };
+                    for(const FLDTurfView& Turf:Match.Turfs)
+                    {
+                        Lines(5,Circle(Turf.CentreCm,Turf.RadiusCm,32),ALDCaptureMarker::ColorFor(Turf.CircleState),3.f);
+                        if(Turf.Owner.IsValid()){Disc(6,Spot(Turf.CentreCm),12.f,Ink);Disc(7,Spot(Turf.CentreCm),9.f,ULDHumanoidVisualComponent::ContenderTint(Turf.OwnerPresentation));}
+                    }
+                    for(const FLDDeliveryGateView& Gate:Match.Gates)
+                    {
+                        FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),Circle(Gate.CentreCm,Gate.RadiusCm,24),ESlateDrawEffect::None,FLinearColor(.95f,.95f,.95f,.95f),2.f,4.f);
+                    }
+                    const FLinearColor Gold(1.f,.80f,.20f);
+                    for(const FLDEmblemView& Emblem:Match.Emblems)
+                    {
+                        const FVector2f At=Spot(Emblem.PositionCm);
+                        Box(8,At-FVector2f(6.f,6.f),FVector2f(12.f,12.f),Ink);Box(9,At-FVector2f(4.5f,4.5f),FVector2f(9.f,9.f),Gold);
+                        if(Emblem.Carrier.IsValid()){Lines(9,TArray<FVector2f>{At+FVector2f(0.f,-12.f),At+FVector2f(12.f,0.f),At+FVector2f(0.f,12.f),At+FVector2f(-12.f,0.f),At+FVector2f(0.f,-12.f)},Gold,2.f);}
+                    }
                 }
                 // P6 spec §11.3: the delivery lockers out now (public), a brown box with a pale lid while someone holds it.
                 for(const FLDLockerView& Locker:Public->PublicMatch.Lockers)
@@ -1250,19 +1254,12 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 FVector Presented=FVector::ZeroVector;const FVector2f At=Spot(Relay->ReadPresentedLocation(Unit.Handle,Unit.ObservationEpoch,Presented)?Presented:FVector(Unit.FeetCm));
                 if(Unit.Kind==ELDObservedUnitKind::Contender)
                 {
-                    // A seat plate (seat ink, jersey number); a PK teammate gets a white rule under it, a PK enemy a cross.
-                    const FString Relation=PublicState?LDHUD::PKRelationText(PublicState->PublicMatch,Own.ContenderId,Unit.ContenderId):FString();
+                    // A seat plate (seat ink, jersey number).
                     int32 Seat=PublicState?LDHUD::SeatOf(PublicState->DemoLobby,Unit.ContenderId):INDEX_NONE;
                     if(Seat==INDEX_NONE){Seat=Unit.Presentation;}
                     const FBox2D Plate(FVector2D(At)-FVector2D(9.,7.),FVector2D(At)+FVector2D(9.,7.));
                     LDBroadcastPaint::FillSlab(LDUIPaint::FContext(E,Base+8,G),Base+8,FBox2D(Plate.Min-FVector2D(1.5,1.5),Plate.Max+FVector2D(1.5,1.5)),Ink);
                     LDBroadcastPaint::SeatPlate(LDUIPaint::FContext(E,Base+9,G),Base+9,Plate,Seat,1.f,13.f);
-                    if(Relation==LDTerms::PKTeammate||Relation==LDTerms::PKOwnSide){Box(11,At+FVector2f(-9.f,8.f),FVector2f(18.f,2.f),FLinearColor::White);}
-                    else if(Relation==LDTerms::PKEnemy)
-                    {
-                        Lines(11,{At+FVector2f(-6.f,-6.f),At+FVector2f(6.f,6.f)},FLinearColor::White,1.5f);
-                        Lines(11,{At+FVector2f(-6.f,6.f),At+FVector2f(6.f,-6.f)},FLinearColor::White,1.5f);
-                    }
                 }
                 // P6 spec §11.3: the second-hand dealer, a green diamond with a pale core.
                 else if(Unit.Kind==ELDObservedUnitKind::CampMember&&Unit.bPeddler)

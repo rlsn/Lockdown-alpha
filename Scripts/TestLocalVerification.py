@@ -83,6 +83,18 @@ class LocalVerificationTests(unittest.TestCase):
         self.assertFalse(plan["steps"])
         self.assertTrue(any("No statically reachable" in reason for reason in plan["deferred"]))
 
+    def test_doc_changes_run_doc_check_while_workflow_only_stays_empty(self):
+        plan = verify.make_plan(self.root, ["docs/DEVELOPMENT.md", "AGENTS.md"])
+        self.assertEqual([step["id"] for step in plan["steps"]], ["docs"])
+        self.assertEqual(plan["steps"][0]["command"][-1], "Scripts/CheckDocs.py")
+        self.assertEqual(verify.make_plan(self.root, [".github/workflows/pr-check.yml"])["steps"], [])
+        self.write("Scripts/TestHooksCfg.py", 'from pathlib import Path\nCFG = ROOT / ".claude" / "settings.json"\n')
+        claude_plan = verify.make_plan(self.root, [".claude/settings.json"])
+        self.assertEqual([step["id"] for step in claude_plan["steps"]], ["TestHooksCfg.py"])
+        self.assertEqual(claude_plan["deferred"], [])
+        mixed = verify.make_plan(self.root, ["README.md", "Source/Game/Private/Combat.cpp"])
+        self.assertEqual([step["id"] for step in mixed["steps"]], ["docs", "editor"])
+
     def test_fingerprint_covers_membership_and_missing_inputs(self):
         path = self.write("SourceData/Demo/a.json", "one")
         first = verify.fingerprint(self.root, ["SourceData"])
@@ -93,6 +105,17 @@ class LocalVerificationTests(unittest.TestCase):
         self.assertEqual(first, verify.fingerprint(self.root, ["SourceData"]))
         path.unlink()
         self.assertNotEqual(first, verify.fingerprint(self.root, ["SourceData"]))
+
+    def test_hook_cache_ignores_nested_checkouts_but_not_settings(self):
+        self.write("Scripts/TestHooks.py", 'import Hooks\nCFG = ROOT / ".claude" / "settings.json"\n')
+        self.write("Scripts/Hooks.py", 'def legacy(root): return root / ".claude" / "worktrees"\n')
+        cfg = self.write(".claude/settings.json", "{}")
+        step, = verify.make_plan(self.root, [".claude/settings.json"])["steps"]
+        first = verify.cache_key(self.root, step)
+        self.write(".claude/worktrees/other/Binaries/editor.dll", "unrelated")
+        self.assertEqual(first, verify.cache_key(self.root, step))
+        cfg.write_text('{"hooks":{}}', encoding="utf-8")
+        self.assertNotEqual(first, verify.cache_key(self.root, step))
 
     def test_local_engine_binding_invalidates_native_check_cache(self):
         plan = verify.make_plan(self.root, ["Source/Game/Private/Combat.cpp"],

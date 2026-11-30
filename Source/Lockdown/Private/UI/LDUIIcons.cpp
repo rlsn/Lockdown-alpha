@@ -16,11 +16,46 @@ namespace
         }
         return true;
     }
+    FString CanonicalIconId(const FString& IconId)
+    {
+        for (const TCHAR* Slot : {TEXT("icon_craft_q_"), TEXT("icon_craft_w_"), TEXT("icon_craft_e_")})
+        {
+            const FString Prefix(Slot);
+            if (IconId.StartsWith(Prefix))
+            {
+                const FString Suffix = IconId.Mid(Prefix.Len());
+                if (Suffix == TEXT("ground") || Suffix == TEXT("directional") || Suffix == TEXT("targeted") || Suffix == TEXT("self"))
+                {
+                    return TEXT("icon_craft_") + Suffix;
+                }
+            }
+        }
+        return IconId;
+    }
 }
 
 FString LDUIIcons::PackageFor(const FString& IconId)
 {
-    return IconIdIsWellFormed(IconId) ? FString(Folder) / (TEXT("T_") + IconId) : FString();
+    return IconIdIsWellFormed(IconId) ? FString(Folder) / (TEXT("T_") + CanonicalIconId(IconId)) : FString();
+}
+
+FString LDUIIcons::ElementIcon(uint8 Element)
+{
+    switch (Element)
+    {
+    case 1: return TEXT("icon_element_fire");
+    case 2: return TEXT("icon_element_water");
+    case 3: return TEXT("icon_element_electric");
+    case 4: return TEXT("icon_element_ice");
+    case 5: return TEXT("icon_element_rot");
+    default: return FString();
+    }
+}
+
+bool LDUIIcons::IsPendingArt(const FString& IconId)
+{
+    (void)IconId;
+    return false;
 }
 
 UTexture2D* LDUIIcons::Find(const FString& IconId)
@@ -45,7 +80,13 @@ UTexture2D* LDUIIcons::Find(const FString& IconId)
         static TSet<FString> Reported;
         bool bReported = false;
         Reported.Add(IconId, &bReported);
-        if (!bReported)
+        // The crafted skills' delivery and build card icons have no art yet: they show the name's first character, warned once.
+        const bool bPending = IsPendingArt(IconId);
+        if (!bReported && bPending)
+        {
+            UE_LOG(LogLDUI, Warning, TEXT("LD_UI_ICON_PENDING '%s' has no art yet; the name's first character stands in."), *IconId);
+        }
+        else if (!bReported)
         {
             UE_LOG(LogLDUI, Error, TEXT("LD_UI_ICON_MISSING '%s' has no imported icon texture; run ImportDemoArt.ps1 -Mode ImportUI."), *IconId);
         }

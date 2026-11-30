@@ -109,6 +109,45 @@ namespace LDCombatControl
         return Result;
     }
 
+    int64 DiminishDisplacement(FLDDisplacementChain& Chain, int64 NowMs, int64 EndMs)
+    {
+        if (NowMs < Chain.SteadyUntilMs) { return 0; }
+        Chain.Count = NowMs < Chain.WindowEndMs ? Chain.Count + 1 : 1;
+        const int64 KeepBp = Chain.Count == 1 ? 10000 : Chain.Count == 2 ? 6500 : 3500;
+        const int64 End = FMath::Max(NowMs, EndMs);
+        Chain.WindowEndMs = End <= MAX_int64 - DisplacementWindowMs ? End + DisplacementWindowMs : MAX_int64;
+        if (Chain.Count >= 3)
+        {
+            Chain.SteadyUntilMs = End <= MAX_int64 - DisplacementSteadyMs ? End + DisplacementSteadyMs : MAX_int64;
+            Chain.Count = 0;
+            Chain.WindowEndMs = 0;
+        }
+        return KeepBp;
+    }
+
+    int64 BudgetHardControl(FLDHardControlBudget& Budget, int64 NowMs, int64 DurationMs)
+    {
+        if (DurationMs <= 0 || NowMs < Budget.ImmuneUntilMs) { return 0; }
+        Budget.Landed.RemoveAll([NowMs](const FLDHardControlBudget::FLanded& Row)
+        { return Row.StartMs + Row.DurationMs <= NowMs - HardControlBudgetWindowMs; });
+        // The control already taken inside the window that ends now (the part of each landed control after its start).
+        int64 UsedMs = 0;
+        for (const FLDHardControlBudget::FLanded& Row : Budget.Landed)
+        {
+            const int64 From = FMath::Max(Row.StartMs, NowMs - HardControlBudgetWindowMs);
+            UsedMs += FMath::Max<int64>(0, Row.StartMs + Row.DurationMs - From);
+        }
+        const int64 Room = FMath::Max<int64>(0, HardControlBudgetMs - UsedMs);
+        const int64 Allowed = FMath::Min(DurationMs, Room);
+        if (Allowed < DurationMs)
+        {
+            const int64 End = NowMs + Allowed;
+            Budget.ImmuneUntilMs = End <= MAX_int64 - HardControlImmuneMs ? End + HardControlImmuneMs : MAX_int64;
+        }
+        if (Allowed > 0) { Budget.Landed.Add({NowMs, Allowed}); }
+        return Allowed;
+    }
+
     int64 AgencyWeightBp(ELDControlKind Kind, const FLDAgencyParams& Params)
     {
         switch (Kind)

@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Audio/LDAudioTypes.h"
 #include "Vision/LDViewTypes.h"
 
 class UAudioComponent;
@@ -29,12 +30,27 @@ namespace LDAudioFeel
     // The start of a cast windup long enough to charge; the returned sound is cut at the release (null = none plays).
     LOCKDOWN_API UAudioComponent* Charge(const UObject& Body, bool bOwnBody, const FVector& At);
     LOCKDOWN_API void CutCharge(UAudioComponent* Charge);
-    // A skill (ELDDemoAbilityId) released.
-    LOCKDOWN_API void Release(const UObject& Body, bool bOwnBody, uint8 Ability, const FVector& At);
+    // The recorded skill takes a cast's layers play (the audio catalog's keyed takes, by the number they were recorded under):
+    // its delivery's release, its main element's release over it, and the hit of its weight (a heavy cast lands the heavy
+    // hit; a strike its delivery's; 0 = none, the look's family cue plays). Module: one public module's existing cue under
+    // them (a dash's, a reflect's parry, a shield's), at ModuleGain; ELDAudioCue::None without one. Modules are public only
+    // from the release on, so every listener hears the same layers.
+    struct FCastVoice
+    {
+        ELDSkillVoice Delivery = ELDSkillVoice::None;
+        ELDSkillVoice Element = ELDSkillVoice::None;
+        ELDSkillVoice Hit = ELDSkillVoice::None;
+        ELDAudioCue Module = ELDAudioCue::None;
+    };
+    inline constexpr float ModuleGain = .5f;
+    LOCKDOWN_API FCastVoice VoiceOf(const FLDObservedCastView& Cast);
+    // A cast released, in layers (VoiceOf): the delivery's release and, quieter over it, its main element's and its module's.
+    LOCKDOWN_API void Release(const UObject& Body, bool bOwnBody, const FLDObservedCastView& Cast, const FVector& At);
     // A resolved hit on another visible body (the own body's hurt sounds from the owner tracker): its look, its outcome
-    // flags (LDObservation::EHitFlags), whether the strike it belongs to is a combo finisher, and the skill (ELDDemoAbilityId)
-    // whose visible strike the effects matched it to (0 = none): a skill with its own hit sound plays that.
-    LOCKDOWN_API void Impact(const UObject& Body, ELDObservedHitLook Look, uint8 HitFlags, bool bFinisher, uint8 Ability, const FVector& At);
+    // flags (LDObservation::EHitFlags), whether the strike it belongs to is a combo finisher, and the cast whose visible
+    // strike the effects matched it to (empty = none): a plain hit of a cast plays the hit of its weight.
+    LOCKDOWN_API void Impact(const UObject& Body, ELDObservedHitLook Look, uint8 HitFlags, bool bFinisher, const FLDObservedCastView& Cast,
+        const FVector& At);
     // An element reaction (ELDCombatReaction) on a visible body, at its own time.
     LOCKDOWN_API void Reaction(const UObject& Body, bool bOwnBody, uint8 Reaction, const FVector& At);
     // An element state starting on a visible body: Index in burn, wet, electrified, chilled, rotten order.

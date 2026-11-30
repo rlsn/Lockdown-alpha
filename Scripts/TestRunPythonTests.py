@@ -81,6 +81,15 @@ class RunPythonTestsTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn('no failed tests recorded', out)
 
+    def test_repeated_patterns_form_a_union_and_empty_selection_fails(self):
+        (self.root / 'Scripts' / 'TestOther.py').write_text(FIXTURE, encoding='utf-8')
+        code, out = self.run_runner('--pattern', 'Test*.py', '--pattern', 'TestSample.py')
+        self.assertEqual(code, 0, out)
+        self.assertIn('Ran 4 of 4 tests', out)
+        code, out = self.run_runner('--pattern', 'NotThere.py', '--pattern', 'TestSample.py')
+        self.assertNotEqual(code, 0, out)
+        self.assertIn('NotThere.py', out)
+
     def test_failed_and_pattern_are_exclusive(self):
         done = subprocess.run([sys.executable, '-B', 'Scripts/RunPythonTests.py', '--failed', '--pattern', 'Test*.py'],
                               cwd=self.root, capture_output=True, text=True, timeout=60)

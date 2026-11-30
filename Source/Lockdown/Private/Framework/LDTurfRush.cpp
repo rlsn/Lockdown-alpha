@@ -1,0 +1,193 @@
+#include "Framework/LDTurfRush.h"
+
+bool FLDTurfRush::Begin(const FLDTurfRushParams& InParams, const TArray<FLDTurfGate>& InGates, FString& Error)
+{
+    Reset();
+    if (!InParams.IsValid() || InGates.IsEmpty()
+        || InGates.ContainsByPredicate([](const FLDTurfGate& Gate) { return Gate.Id.IsNone() || Gate.RadiusCm <= 0; }))
+    {
+        Error = TEXT("Turf Rush needs its approved score, delivery, drop and pickup terms and at least one delivery gate.");
+        return false;
+    }
+    Params = InParams;
+    Gates = InGates;
+    bActive = true;
+    Error.Reset();
+    return true;
+}
+
+const FLDEmblem* FLDTurfRush::FindCarried(const FGuid& Contender) const
+{
+    return Contender.IsValid() ? Emblems.FindByPredicate([&Contender](const FLDEmblem& Row) { return Row.Carrier == Contender; }) : nullptr;
+}
+
+FLDEmblem* FLDTurfRush::FindCarriedMutable(const FGuid& Contender)
+{
+    return Contender.IsValid() ? Emblems.FindByPredicate([&Contender](const FLDEmblem& Row) { return Row.Carrier == Contender; }) : nullptr;
+}
+
+void FLDTurfRush::Mint(const FGuid& Owner, uint8 Turf, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out)
+{
+    if (!bActive || !Owner.IsValid()) { return; }
+    FLDEmblem& Row = Emblems.AddDefaulted_GetRef();
+    Row.Serial = ++NextSerial;
+    Row.SourceTurf = Turf;
+    Row.PositionCm = FootCm;
+    Out.Add({ELDTurfEventKind::Minted, Owner, Row.Serial, Turf, FootCm, AtMs});
+    if (FindCarried(Owner))
+    {
+        // One emblem per carrier: a second full guard (another turf reduced before it learnt he carries) falls at his feet.
+        Row.ExpireAtMs = AtMs + Params.DropKeepMs;
+        Out.Add({ELDTurfEventKind::Dropped, Owner, Row.Serial, Turf, FootCm, AtMs});
+        return;
+    }
+    Row.Carrier = Owner;
+}
+
+void FLDTurfRush::Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out)
+{
+    FLDEmblem* Row = FindCarriedMutable(Contender);
+    Deliveries.Remove(Contender);
+    if (!Row) { return; }
+    Row->Carrier.Invalidate();
+    Row->PositionCm = FootCm;
+    Row->ExpireAtMs = AtMs + Params.DropKeepMs;
+    Out.Add({ELDTurfEventKind::Dropped, Contender, Row->Serial, Row->SourceTurf, FootCm, AtMs});
+}
+
+void FLDTurfRush::Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out)
+{
+    FLDTurfDelivery Channel;
+    if (!Deliveries.RemoveAndCopyValue(Contender, Channel)) { return; }
+    const FLDEmblem* Row = FindCarried(Contender);
+    FLDTurfEvent& Event = Out.Add_GetRef({ELDTurfEventKind::DeliveryBroken, Contender, Row ? Row->Serial : 0, 0,
+        FVector::ZeroVector, AtMs});
+    Event.Gate = Channel.Gate;
+}
+
+bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArray<FLDTurfEvent>& Out, TArray<FGuid>& Reached,
+    FString& Error)
+{
+    Reached.Reset();
+    if (!bActive)
+    {
+        Error = TEXT("Turf Rush is not active.");
+        return false;
+    }
+    // Expiries first: a drop lying out its whole keep time is gone before anyone reaches it at that instant.
+    for (int32 Index = Emblems.Num() - 1; Index >= 0; --Index)
+    {
+        const FLDEmblem& Row = Emblems[Index];
+        if (Row.IsCarried() || Row.ExpireAtMs > AtMs) { continue; }
+        Out.Add({ELDTurfEventKind::Expired, FGuid(), Row.Serial, Row.SourceTurf, Row.PositionCm, AtMs});
+        Emblems.RemoveAt(Index);
+    }
+    const auto Eligible = [](const FLDTurfBodySample& Body) { return Body.Contender.IsValid() && Body.bAlive && !Body.bProtected; };
+    // Pickups, oldest drop first: the nearest eligible non-carrier inside the pickup radius, then the lowest seat.
+    const double RadiusSq = Params.PickupRadiusCm * Params.PickupRadiusCm;
+    for (FLDEmblem& Row : Emblems)
+    {
+        if (Row.IsCarried()) { continue; }
+        const FLDTurfBodySample* Best = nullptr;
+        double BestSq = 0;
+        for (const FLDTurfBodySample& Body : Bodies)
+        {
+            if (!Eligible(Body) || IsCarrying(Body.Contender)) { continue; }
+            const double Sq = FVector2D::DistSquared(FVector2D(Body.FootCm), FVector2D(Row.PositionCm));
+            if (Sq > RadiusSq) { continue; }
+            if (!Best || Sq < BestSq || (Sq == BestSq && Body.Seat < Best->Seat))
+            {
+                Best = &Body;
+                BestSq = Sq;
+            }
+        }
+        if (!Best) { continue; }
+        Row.Carrier = Best->Contender;
+        Row.ExpireAtMs = 0;
+        Out.Add({ELDTurfEventKind::PickedUp, Best->Contender, Row.Serial, Row.SourceTurf, Row.PositionCm, AtMs});
+    }
+    // Delivery channels: a carrier inside a gate starts one; staying through DueAt scores.
+    for (const FLDTurfBodySample& Body : Bodies)
+    {
+        FLDEmblem* Row = FindCarriedMutable(Body.Contender);
+        if (!Row) { continue; }
+        const FLDTurfGate* Gate = Body.bAlive ? Gates.FindByPredicate([&Body](const FLDTurfGate& Each) { return Each.Contains(Body.FootCm); }) : nullptr;
+        FLDTurfDelivery* Channel = Deliveries.Find(Body.Contender);
+        if (Channel && (!Gate || Gate->Id != Channel->Gate))
+        {
+            FLDTurfEvent& Broken = Out.Add_GetRef({ELDTurfEventKind::DeliveryBroken, Body.Contender, Row->Serial, Row->SourceTurf, Body.FootCm, AtMs});
+            Broken.Gate = Channel->Gate;
+            Deliveries.Remove(Body.Contender);
+            Channel = nullptr;
+        }
+        if (!Gate) { continue; }
+        if (!Channel)
+        {
+            Channel = &Deliveries.Add(Body.Contender, {Gate->Id, AtMs, AtMs + Params.DeliverMs});
+            FLDTurfEvent& Started = Out.Add_GetRef({ELDTurfEventKind::DeliveryStarted, Body.Contender, Row->Serial, Row->SourceTurf, Body.FootCm, AtMs});
+            Started.Gate = Gate->Id;
+        }
+        if (Channel->DueAtMs > AtMs) { continue; }
+        FLDTurfScore& Score = Scores.FindOrAdd(Body.Contender);
+        if (Score.Score == MAX_int32)
+        {
+            Error = TEXT("Turf score overflowed.");
+            return false;
+        }
+        ++Score.Score;
+        Score.ReachedAtMs = AtMs;
+        FLDTurfEvent& Delivered = Out.Add_GetRef({ELDTurfEventKind::Delivered, Body.Contender, Row->Serial, Row->SourceTurf, Body.FootCm, AtMs, Score.Score});
+        Delivered.Gate = Gate->Id;
+        const uint64 Serial = Row->Serial;
+        Emblems.RemoveAll([Serial](const FLDEmblem& Each) { return Each.Serial == Serial; });
+        Deliveries.Remove(Body.Contender);
+        if (Score.Score >= Params.WinScore) { Reached.Add(Body.Contender); }
+    }
+    Error.Reset();
+    return true;
+}
+
+namespace
+{
+    // >0 when Left ranks above Right.
+    int32 CompareObjective(const FLDTurfStanding& Left, const FLDTurfStanding& Right)
+    {
+        if (Left.TurfsOwned != Right.TurfsOwned) { return Left.TurfsOwned > Right.TurfsOwned ? 1 : -1; }
+        if (Left.GuardMs != Right.GuardMs) { return Left.GuardMs > Right.GuardMs ? 1 : -1; }
+        return 0;
+    }
+
+    FGuid Best(const TArray<FLDTurfStanding>& Rows, TFunctionRef<int32(const FLDTurfStanding&, const FLDTurfStanding&)> Compare,
+        TFunctionRef<bool(const FLDTurfStanding&)> Qualifies)
+    {
+        const FLDTurfStanding* Top = nullptr;
+        bool bTied = false;
+        for (const FLDTurfStanding& Row : Rows)
+        {
+            if (!Row.Contender.IsValid() || !Qualifies(Row)) { continue; }
+            const int32 Order = Top ? Compare(Row, *Top) : 1;
+            if (Order > 0)
+            {
+                Top = &Row;
+                bTied = false;
+            }
+            else if (Order == 0) { bTied = true; }
+        }
+        return Top && !bTied ? Top->Contender : FGuid();
+    }
+}
+
+FGuid FLDTurfRush::ResolveSameInstant(const TArray<FLDTurfStanding>& Rows)
+{
+    return Best(Rows, CompareObjective, [](const FLDTurfStanding&) { return true; });
+}
+
+FGuid FLDTurfRush::ResolveTimeout(const TArray<FLDTurfStanding>& Rows)
+{
+    return Best(Rows, [](const FLDTurfStanding& Left, const FLDTurfStanding& Right)
+    {
+        if (Left.Score != Right.Score) { return Left.Score > Right.Score ? 1 : -1; }
+        if (Left.ReachedAtMs != Right.ReachedAtMs) { return Left.ReachedAtMs < Right.ReachedAtMs ? 1 : -1; }
+        return CompareObjective(Left, Right);
+    }, [](const FLDTurfStanding& Row) { return Row.Score > 0; });
+}

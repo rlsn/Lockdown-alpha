@@ -1,5 +1,6 @@
 #include "Combat/LDAttributeProjection.h"
 
+#include "Combat/LDSkillCraft.h"
 #include "Development/LDDemoContentMath.h"
 #include "Development/LDSkillGrowth.h"
 
@@ -249,15 +250,15 @@ private:
             {
                 return Refuse(EError::DuplicateSource, Field, TEXT("Installed cards need distinct ascending serials"));
             }
-            const bool bMedal = Definition->Form == ELDCardForm::Medal;
-            const ELDCardTargetKind Expected = Definition->Form == ELDCardForm::Skill ? ELDCardTargetKind::Skill
+            const ELDCardTargetKind Expected = Definition->Form == ELDCardForm::Skill || Definition->Form == ELDCardForm::Build ? ELDCardTargetKind::Skill
                 : Definition->Form == ELDCardForm::Dash ? ELDCardTargetKind::Dash : ELDCardTargetKind::Body;
             const bool bElement = Definition->ChooseElements.IsEmpty() ? Installed.Element == ELDDemoElement::None
                 : Definition->ChooseElements.Contains(Installed.Element);
-            // A medal sits in the element slot of a skill or the body.
-            const bool bPlace = bMedal ? Installed.TargetKind == ELDCardTargetKind::Skill || Installed.TargetKind == ELDCardTargetKind::Body
-                : Installed.TargetKind == Expected;
-            if (!bPlace || (Installed.TargetKind == ELDCardTargetKind::Skill) == Installed.Active.IsNone() || !bElement)
+            const bool bPlace = Installed.TargetKind == Expected;
+            // A skill card, and a body card releasing one skill (combo_cast), name their learned skill.
+            const bool bNamesSkill = Installed.TargetKind == ELDCardTargetKind::Skill
+                || (Installed.TargetKind == ELDCardTargetKind::Body && LDSkillCraft::PicksSkill(*Definition));
+            if (!bPlace || bNamesSkill == Installed.Active.IsNone() || !bElement)
             {
                 return Refuse(EError::InputDomain, Field, Definition->Id + TEXT(" sits outside its form's target"));
             }
@@ -306,12 +307,13 @@ private:
                 return false;
             }
         }
-        int64 HPPerArmorP2 = 0;
+        int64 HPPerArmorP2 = 0, ADPerBonusArmorBp = 0;
         for (const FResolvedCard& Row : Cards)
         {
             for (const FLDDemoEffectDefinition& Effect : Row.Effects)
             {
                 HPPerArmorP2 += Effect.GetOp() == ELDDemoEffectOp::ArmorToHp ? Effect.BaseP2 : 0;
+                ADPerBonusArmorBp += Effect.GetOp() == ELDDemoEffectOp::ArmorToAd ? Effect.RatioBp : 0;
                 if (Effect.GetOp() == ELDDemoEffectOp::SkillCrit)
                 {
                     for (const FLDDemoStatBonus& Bonus : Effect.Stats)
@@ -345,6 +347,19 @@ private:
             const FExact Value = Numbers.Mul(Numbers.Add(Armor.Base, Flat), Numbers.Add(One, Ratio));
             FTermSum& HP = Sums[int32(EAttribute::MaxHP)].Cards;
             HP.Flat = Numbers.Add(HP.Flat, Numbers.Mul(Value, Numbers.Value(HPPerArmorP2, 100)));
+        }
+        // armor_to_ad: every point of bonus armor (the projected armor above the base and level armor, before the clamp)
+        // adds its copies' share of a point to the AD Cards term. The conversions here read armor and AP, which no conversion
+        // writes, and write max HP, AD and attack speed, which none reads, so the order is fixed and no conversion loops.
+        if (ADPerBonusArmorBp > 0)
+        {
+            const FAttributeSum& Armor = Sums[int32(EAttribute::Armor)];
+            const FExact Own = Numbers.Add(Armor.Base, Armor.Level.Flat);
+            const FExact Bonus = Numbers.Add(Numbers.Add(Armor.Choices.Flat, Armor.Cards.Flat), Armor.Dev.Flat);
+            const FExact Ratio = Numbers.Add(Numbers.Add(Numbers.Add(Armor.Level.Ratio, Armor.Choices.Ratio), Armor.Cards.Ratio), Armor.Dev.Ratio);
+            const FExact BonusArmor = Numbers.Add(Numbers.Mul(Bonus, Numbers.Add(One, Ratio)), Numbers.Mul(Own, Ratio));
+            FTermSum& AD = Sums[int32(EAttribute::AD)].Cards;
+            AD.Flat = Numbers.Add(AD.Flat, Numbers.Mul(BonusArmor, Numbers.Value(ADPerBonusArmorBp, 10000)));
         }
         // card_brain_speed: every full ap_step of projected AP adds attack_speed_ratio to AttackSpeed Cards.Ratio.
         {
@@ -676,7 +691,6 @@ private:
             Term.Active = Installed.Active;
             Term.Element = Installed.Element;
             Term.Level = Build.Level;
-            Term.Tier = FMath::Max<uint8>(Installed.Tier, 1);
         }
         return true;
     }

@@ -64,10 +64,7 @@ bool LDArt::CheckPlacements(const ULDArtCatalog& Catalog, const FLDDemoWorldGeom
         // P6: a mini flag or locker point is a judgment disk its own marker draws; collision-free props there
         // neither block nor hide a body, like at a dorm.
         if (Anchor.Kind == ELDDemoWorldAnchorKind::Dorm || Anchor.Kind == ELDDemoWorldAnchorKind::BossWaypoint
-            || Anchor.Kind == ELDDemoWorldAnchorKind::MiniFlag || Anchor.Kind == ELDDemoWorldAnchorKind::Locker
-            // A PK spawn, the throw anchor or the sign-up disk is a placement or judgment target only.
-            || Anchor.Kind == ELDDemoWorldAnchorKind::PKSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::PKThrow
-            || Anchor.Kind == ELDDemoWorldAnchorKind::PKSignup) { continue; }
+            || Anchor.Kind == ELDDemoWorldAnchorKind::MiniFlag || Anchor.Kind == ELDDemoWorldAnchorKind::Locker) { continue; }
         FPlaceKeepOut& KeepOut = KeepOuts.AddDefaulted_GetRef();
         KeepOut.Id = Anchor.Id;
         KeepOut.Kind = Anchor.Kind;
@@ -81,11 +78,11 @@ bool LDArt::CheckPlacements(const ULDArtCatalog& Catalog, const FLDDemoWorldGeom
         // Ground cover keeps the authored decoration clearance (camp_clearance_cm) around a flagpole, not the gameplay
         // spray radius: low, flat dressing inside a wider spray zone neither blocks a body nor hides one.
         case ELDDemoWorldAnchorKind::Capture: KeepOut.Radius = CampClearance + Body; break;
-        case ELDDemoWorldAnchorKind::FinalCapture: KeepOut.Radius = CampClearance + Body; break;
+        case ELDDemoWorldAnchorKind::FinalTurf:
+        case ELDDemoWorldAnchorKind::FinalDelivery: KeepOut.Radius = CampClearance + Body; break;
         // The pickup and service disks stay clear so their occupants and approaching bodies read plainly.
         case ELDDemoWorldAnchorKind::Airdrop:
         case ELDDemoWorldAnchorKind::RestService: KeepOut.Radius = AirdropRadius + Body; break;
-        case ELDDemoWorldAnchorKind::TrainingDummy: KeepOut.Radius = SpawnRadius + Body; break;
         default: return PlaceFail(Error, TEXT("Unknown Demo world anchor kind: ") + Anchor.Id);
         }
     }
@@ -205,7 +202,7 @@ bool LDArt::CheckPlacements(const ULDArtCatalog& Catalog, const FLDDemoWorldGeom
             const FPlaceKeepOut* Anchor = nullptr;
             for (const FPlaceKeepOut& KeepOut : KeepOuts)
             {
-                if ((KeepOut.Kind == ELDDemoWorldAnchorKind::Capture || KeepOut.Kind == ELDDemoWorldAnchorKind::FinalCapture)
+                if (KeepOut.Kind == ELDDemoWorldAnchorKind::Capture
                     && (!Anchor || PlaceDistance2D(Box, KeepOut.Centre) < PlaceDistance2D(Box, Anchor->Centre)))
                 {
                     Anchor = &KeepOut;

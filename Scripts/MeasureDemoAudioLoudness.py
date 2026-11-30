@@ -91,7 +91,7 @@ def main():
         volume = round(max(volume, MIN_VOLUME), 3)
         cue["loudness_lufs"] = round(loudness, 2)
         cue["volume"] = volume
-        print(f"{cue.get('cue', cue.get('ability')):<20} {loudness:7.2f} LUFS  peak {peak:5.3f}  volume {volume:5.3f}")
+        print(f"{cue.get('cue', cue.get('voice')):<20} {loudness:7.2f} LUFS  peak {peak:5.3f}  volume {volume:5.3f}")
     if args.write:
         MANIFEST.write_bytes((json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
         print(f"wrote {MANIFEST}")

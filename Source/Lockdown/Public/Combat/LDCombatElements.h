@@ -124,8 +124,6 @@ struct FLDElementApplier
     // The release whose hit applied this element (K25 keys its once-per-release cut on it); unset otherwise.
     FGuid EffectId;
     TSharedPtr<FLDCombatCastLedger> CastLedger;
-    // Same-element medal fusion tier on the applier's host slot (1..3; 2+ boosts reaction damage by MEDAL.Tier2ReactionBonusRatio).
-    uint8 MedalTier = 1;
 };
 
 // The held mark of a target life (water, shock, chill or rot). Wet and chill hold their slow instances (SlowEffectId,
@@ -197,27 +195,6 @@ struct FLDGroundState
     uint64 CreatedSerial = 0;
 };
 
-// S16 顶着揍 (AI spec §9.1): for its duration hostile damage after resistance and percentage cuts is reduced by RatioBp;
-// the amount actually cut is recorded up to CapP2. At its natural end a living body answers every enemy within RadiusCm
-// with BaseP2 + RecordRatioBp of the record as magic damage. Death, leaving and a newer cast end it without an answer.
-struct FLDCombatBrace
-{
-    FGuid EffectId;
-    FLDCombatSourceRef Source;
-    uint64 Token = 0;
-    int64 EndsAtMs = 0;
-    int64 RatioBp = 0;
-    int64 CapP2 = 0;
-    int64 BaseP2 = 0;
-    int64 RecordRatioBp = 0;
-    double RadiusCm = 0;
-    int64 RecordedP2 = 0;
-    // The share of the record the answer, heal and shield use (an A08 combo cast's, summed over its copies; 10000 otherwise).
-    int64 ShareBp = 10000;
-    // The release's shared ledger: the answer is that release's native direct damage (B13-B16).
-    TSharedPtr<struct FLDCombatCastLedger> CastLedger;
-};
-
 // How one element application lands beyond the approved terms: a rot's own cut and duration.
 struct FLDElementExtras
 {
@@ -251,8 +228,8 @@ namespace LDCombatElements
     // The element a target life holds now: fire while any burn layer is live, otherwise its live mark.
     LOCKDOWN_API ELDCombatElement ElementOf(bool bBurning, const FLDCombatElementMark& Mark, int64 AtMs);
     // Shock: counts one more direct hit on a live shock mark; true when it is the ShockEveryNth-th since the mark landed (the
-    // count starts again). Overcharge (S10 B1) strikes on every hit and leaves the count alone.
-    LOCKDOWN_API bool CountShockHit(FLDCombatElementMark& Mark, int32 EveryNth, bool bOvercharged, int64 AtMs);
+    // count starts again).
+    LOCKDOWN_API bool CountShockHit(FLDCombatElementMark& Mark, int32 EveryNth, int64 AtMs);
     // Rot: one tick of (RotPerSec + RotAPRatioPerSec x AP) x RotTick / 1 s, floored to P2.
     LOCKDOWN_API int64 RotTickP2(int64 SourceAPP2, const FLDElementTerms& Terms);
     // A new heal or shield of AmountP2 under a live rot mark: floor(Amount x (1 - HealCut)).
@@ -278,11 +255,6 @@ namespace LDCombatElements
     // more fits. Returns the indices to remove (descending).
     LOCKDOWN_API void GroundEvictions(const TArray<FLDGroundState>& Live, const FGuid& Owner, int32 MaxPerOwner, int32 MaxTotal,
         TArray<int32>& OutDescending);
-    // The record after one cut: Recorded + Cut, at most Cap.
-    LOCKDOWN_API int64 BraceRecordP2(int64 RecordedP2, int64 CutP2, int64 CapP2);
-    // The answer's raw magic damage: Base + RecordRatio x Recorded, floored to P2.
-    LOCKDOWN_API int64 BraceAnswerP2(const FLDCombatBrace& Brace);
-    LOCKDOWN_API bool BraceActive(const FLDCombatBrace& Brace, int64 AtMs);
     // The AI spec §8 category of one hit.
     LOCKDOWN_API ELDCombatHitCategory CategoryOf(const FLDCombatHit& Hit);
     LOCKDOWN_API const TCHAR* ReactionName(ELDCombatReaction Reaction);

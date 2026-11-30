@@ -24,7 +24,7 @@ void ALDGameState::OnRep_DemoClock()
 {
     FString Error;
     const auto Result=LDMatchLifecycle::AcceptClockView(DemoClock,LatestDemoClock,Error);
-    if (Result==ELDClockProjectionResult::Accepted) { SyncCaptureFence(); return; }
+    if (Result==ELDClockProjectionResult::Accepted) { return; }
     DemoClock=LatestDemoClock;
     if (Result==ELDClockProjectionResult::Malformed)
     { UE_LOG(LogLDMatch,Warning,TEXT("LD_CLOCK_PROJECTION_REJECTED %s"),*Error); }
@@ -41,46 +41,14 @@ void ALDGameState::OnRep_PublicMatch()
         { UE_LOG(LogLDMatch,Warning,TEXT("LD_PUBLIC_MATCH_REJECTED %s"),*Error); }
     }
     SyncCaptureMarker();
-    SyncCaptureFence();
     SyncAirdropMarker();
 }
 
-TArray<const ALDCaptureMarker*> ALDGameState::GetPrivateMarkers() const
+TArray<const ALDCaptureMarker*> ALDGameState::GetTurfMarkers() const
 {
     TArray<const ALDCaptureMarker*> Out;
-    for (const TWeakObjectPtr<ALDCaptureMarker>& Marker : PrivateMarkers) { if (Marker.IsValid()) { Out.Add(Marker.Get()); } }
+    for (const TWeakObjectPtr<ALDCaptureMarker>& Marker : TurfMarkers) { if (Marker.IsValid()) { Out.Add(Marker.Get()); } }
     return Out;
-}
-
-void ALDGameState::SyncCaptureFence()
-{
-    UWorld* World=GetWorld();
-    ALDCaptureFence* Fence=CaptureFence.Get();
-    // The fence ends at its public instant by the synchronized authority clock, even before the cleared view arrives.
-    const bool bExpired=DemoClock.IsValid()&&DemoClock.Generation==PublicMatch.Generation&&DemoClock.NowMs>=PublicMatch.CageUntilMs;
-    const bool bStands=PublicMatch.CageUntilMs!=0&&!bExpired&&World&&!World->bIsTearingDown;
-    if (Fence&&(!bStands||Fence->GetUntilMs()!=PublicMatch.CageUntilMs))
-    {
-        Fence->Destroy();
-        Fence=nullptr;
-        CaptureFence.Reset();
-    }
-    if (Fence) { Fence->SetIntegrity(PublicMatch.CageIntegrityBp); }
-    if (!bStands||Fence) { return; }
-    FActorSpawnParameters Spawn;
-    Spawn.ObjectFlags|=RF_Transient;
-    Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    Fence=World->SpawnActor<ALDCaptureFence>(Spawn);
-    FString Error;
-    if (!Fence||!Fence->Build(PublicMatch.CageCentreCm,PublicMatch.CageRadiusCm,PublicMatch.CageUntilMs,Error))
-    {
-        if (Fence) { Fence->Destroy(); }
-        UE_LOG(LogLDMatch,Error,TEXT("LD_CAPTURE_FENCE_UNAVAILABLE generation=%u %s"),PublicMatch.Generation,
-            Error.IsEmpty()?TEXT("The cage fence actor could not be spawned."):*Error);
-        return;
-    }
-    Fence->SetIntegrity(PublicMatch.CageIntegrityBp);
-    CaptureFence=Fence;
 }
 
 bool ALDGameState::ShowsWorldEvents() const
@@ -149,37 +117,38 @@ void ALDGameState::SyncCaptureMarker()
         Marker=nullptr;
         CaptureMarker.Reset();
     }
-    const int32 PrivateCount=bShow&&PublicMatch.Showdown.bStarted?PublicMatch.PrivatePoles.Num():0;
-    for (int32 Index=PrivateMarkers.Num()-1;Index>=0;--Index)
+    // Turf Rush: turf 0 is the capture marker; turfs 1.. get their own, in the public order, each painted by its state.
+    const TArray<FLDTurfView>& Turfs=PublicMatch.Turfs;
+    const int32 ExtraCount=bShow&&PublicMatch.Showdown.bStarted?FMath::Max(Turfs.Num()-1,0):0;
+    for (int32 Index=TurfMarkers.Num()-1;Index>=0;--Index)
     {
-        ALDCaptureMarker* Private=PrivateMarkers[Index].Get();
-        if (Index<PrivateCount&&Private&&Private->GetGeneration()==PublicMatch.Generation) { continue; }
-        if (Private) { Private->Destroy(); }
-        PrivateMarkers.RemoveAt(Index);
+        ALDCaptureMarker* Turf=TurfMarkers[Index].Get();
+        if (Index<ExtraCount&&Turf&&Turf->GetGeneration()==PublicMatch.Generation) { continue; }
+        if (Turf) { Turf->Destroy(); }
+        TurfMarkers.RemoveAt(Index);
     }
     if (!bShow) { return; }
-    // Private flagpoles: built in the public order, each in its holder's tint.
-    for (int32 Index=0;Index<PrivateCount;++Index)
+    for (int32 Index=0;Index<ExtraCount;++Index)
     {
-        const FLDPrivatePoleView& Pole=PublicMatch.PrivatePoles[Index];
-        if (!PrivateMarkers.IsValidIndex(Index))
+        const FLDTurfView& View=Turfs[Index+1];
+        if (!TurfMarkers.IsValidIndex(Index))
         {
             FActorSpawnParameters Spawn;
             Spawn.ObjectFlags|=RF_Transient;
-            ALDCaptureMarker* Private=World->SpawnActor<ALDCaptureMarker>(Spawn);
+            ALDCaptureMarker* Turf=World->SpawnActor<ALDCaptureMarker>(Spawn);
             FString Error;
-            if (!Private||!Private->Build(Pole.CentreCm,Pole.RadiusCm,PublicMatch.Generation,Error))
+            if (!Turf||!Turf->Build(View.CentreCm,View.RadiusCm,PublicMatch.Generation,Error))
             {
-                if (Private) { Private->Destroy(); }
-                UE_LOG(LogLDMatch,Error,TEXT("LD_PRIVATE_POLE_MARKER_UNAVAILABLE generation=%u %s"),PublicMatch.Generation,*Error);
+                if (Turf) { Turf->Destroy(); }
+                UE_LOG(LogLDMatch,Error,TEXT("LD_TURF_MARKER_UNAVAILABLE generation=%u %s"),PublicMatch.Generation,*Error);
                 break;
             }
-            Private->ShowPole(true);
-            PrivateMarkers.Add(Private);
+            Turf->ShowPole(true);
+            TurfMarkers.Add(Turf);
         }
-        ALDCaptureMarker* Private=PrivateMarkers[Index].Get();
-        Private->ShowState(Pole.CircleState);
-        Private->ShowGraffiti(Pole.bGraffiti,Pole.Presentation);
+        ALDCaptureMarker* Turf=TurfMarkers[Index].Get();
+        Turf->ShowState(View.CircleState);
+        Turf->ShowGraffiti(View.Owner.IsValid(),View.OwnerPresentation);
     }
     if (!Marker)
     {
@@ -194,16 +163,14 @@ void ALDGameState::SyncCaptureMarker()
         {
             const FLDDemoRational& Radius=Content->Get().Parameters.CaptureRadiusCm;
             RadiusCm=Radius.Denominator>0?double(Radius.Numerator)/double(Radius.Denominator):0.;
-            Capture=Registry->Resolve(PublicMatch.Showdown.bStarted?FName(TEXT("final_capture")):FName(*Content->Get().World.CaptureId),Registry->Generation);
+            Capture=Registry->Resolve(FName(*Content->Get().World.CaptureId),Registry->Generation);
             if (!Capture) { Error=TEXT("The registered world has no capture anchor."); }
         }
         FActorSpawnParameters Spawn;
         Spawn.ObjectFlags|=RF_Transient;
         Marker=Capture?World->SpawnActor<ALDCaptureMarker>(Spawn):nullptr;
         if (Capture&&!Marker) { Error=TEXT("The flagpole boundary actor could not be spawned."); }
-        const bool bFinal=PublicMatch.Showdown.bStarted;
-        if (!Marker||!Marker->Build(bFinal?PublicMatch.PoleCentreCm:Capture->Position,bFinal?double(PublicMatch.PoleRadiusCm):RadiusCm,
-            PublicMatch.Generation,Error))
+        if (!Marker||!Marker->Build(Capture->Position,RadiusCm,PublicMatch.Generation,Error))
         {
             if (Marker) { Marker->Destroy(); }
             CaptureMarkerFailedGeneration=PublicMatch.Generation;
@@ -212,11 +179,11 @@ void ALDGameState::SyncCaptureMarker()
         }
         CaptureMarker=Marker;
     }
-    // The final field moves the zone with a carried flagpole and resizes it under final_double_yellow.
-    if (PublicMatch.Showdown.bStarted)
+    // The final field: the capture marker stands on turf 0 with its own pole.
+    if (PublicMatch.Showdown.bStarted&&!Turfs.IsEmpty())
     {
-        Marker->Place(PublicMatch.PoleCentreCm,PublicMatch.PoleRadiusCm);
-        Marker->ShowPole(!PublicMatch.PoleCentreCm.Equals(PublicMatch.Showdown.CentreCm,1.));
+        Marker->Place(Turfs[0].CentreCm,Turfs[0].RadiusCm);
+        Marker->ShowPole(true);
     }
     Marker->ShowState(PublicMatch.CircleState);
     Marker->ShowGraffiti(PublicMatch.GraffitiOwner.IsValid(),PublicMatch.GraffitiPresentation);

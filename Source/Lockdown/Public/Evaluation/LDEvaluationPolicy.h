@@ -11,36 +11,18 @@ class FLDDemoContentSnapshot;
 // DEV build evaluation strategy (docs/systems/BUILD_EVALUATION.md). One fixed, symmetric duel strategy for the two AI
 // contenders of an evaluation Case. It reads only the authorized decision frame the production policy reads and returns
 // intents the opponent adapter submits through the same domain entries and receipts. What it fixes is whom to fight, where
-// to meet and which offered active to take (always asking to learn it now); how to fight is the production engagement
-// (LDOpponentPolicy::EngageUnit).
-// Build ownership: a profile without planned build steps leaves every other build command (the opening base pick, learning
-// blueprints, installing components, allocating points and whatever else the production rule decides) to
-// LDOpponentPolicy::DecideFollowUpBuild. A profile with planned build steps owns every build command except the active
-// choices: it sends exactly its steps, in order, and the production follow-up rule never runs for it.
-
-enum class ELDEvaluationChoiceRule : uint8
-{
-    // The production active preference (LDOpponentPolicy::SelectActive).
-    AISelect,
-    // The option at Index (0..2) of the actual active offer.
-    OptionIndex,
-    // The actual active offer's option of DefinitionId.
-    Definition,
-};
-
-struct FLDEvaluationChoice
-{
-    ELDEvaluationChoiceRule Rule = ELDEvaluationChoiceRule::AISelect;
-    int32 Index = INDEX_NONE;
-    FString DefinitionId;
-};
+// to meet and how its build is planned; how to fight is the production engagement (LDOpponentPolicy::EngageUnit).
+// Build ownership: a profile without planned build steps leaves every build command (deliveries, card picks and installs,
+// points and whatever else the production rule decides) to LDOpponentPolicy::DecideFollowUpBuild. A profile with planned
+// build steps sends exactly its steps, in order; only an empty unlocked Q/W/E slot first takes the production delivery
+// (LDOpponentPolicy::SelectDelivery without changes), and a planned SetDelivery step changes it.
 
 // #198 workshop plan: the build window a planned step runs in.
 enum class ELDEvaluationStepWindow : uint8
 {
-    // The opening rest R0 while its build window is open, after the opening active choice (before the field supply).
+    // The opening rest R0 while its build window is open, once every unlocked slot holds a skill (before the field supply).
     OpeningRest,
-    // The field, once the supply's level is reached and every planned active choice is consumed.
+    // The field, once the supply's level is reached and every unlocked slot holds a skill.
     Field,
 };
 
@@ -48,7 +30,7 @@ enum class ELDEvaluationStepWindow : uint8
 // Every card offer is skipped before a planned step (a case's cards come from its level cards, never a random offer).
 enum class ELDEvaluationStepKind : uint8
 {
-    AllocatePoints, InstallCard, UninstallCard, LearnBlueprint, ReplaceActive, Respec
+    AllocatePoints, InstallCard, UninstallCard, SetDelivery, Respec
 };
 
 // Engagement stance. Every stance reads only the authorized frame (own state and sources, the visible rival's foot,
@@ -131,8 +113,8 @@ struct FLDEvaluationBuildStep
     ELDCardTargetKind TargetKind = ELDCardTargetKind::None;
     FString TargetId;
     ELDDemoElement Element = ELDDemoElement::None;
-    // LearnBlueprint / ReplaceActive: the pending blueprint and the slot 0..2 (Q/W/E).
-    FString Blueprint;
+    // SetDelivery: the crafted delivery row (craft_<slot>_<delivery>) and the slot 0..2 (Q/W/E) it goes into.
+    FString Delivery;
     uint8 Slot = 0;
     // AllocatePoints: exact points per stat id (each stat at most once, 1..255).
     TArray<FLDOpponentStatPoints> Points;
@@ -165,9 +147,6 @@ struct FLDEvaluationProfile
     FGuid Opponent;
     // The public place both duelists walk to.
     FName Site;
-    // One rule per active opportunity ordinal from 1 (the opening offer); the strategy fights once all of them are consumed
-    // and the build steps they unlocked are settled.
-    TArray<FLDEvaluationChoice> Choices;
     // #198 workshop plan, in order (empty: the production follow-up rule builds). A step runs only in its window, after the
     // previous step's effect is visible in the own build; the strategy fights once every step is committed.
     TArray<FLDEvaluationBuildStep> Build;
@@ -180,8 +159,7 @@ enum class ELDEvaluationPhase : uint8 { Waiting, Building, Approaching, Engaging
 struct FLDEvaluationProfileState
 {
     ELDEvaluationPhase Phase = ELDEvaluationPhase::Waiting;
-    // The first refusal of the plan (a planned active absent from the actual offer, an option index beyond it, an unknown
-    // site, a planned build step that cannot run or that growth refused). The strategy then stops; the Case is invalid,
+    // The first refusal of the plan (an unknown site, a planned build step that cannot run or that growth refused). The strategy then stops; the Case is invalid,
     // never completed with another active or build.
     FString Failure;
     // Planned build steps whose effect the own build shows, in order.
@@ -190,7 +168,7 @@ struct FLDEvaluationProfileState
     bool bStepIssued = false;
     // AllocatePoints: the own stat rows when the step was first sent.
     TArray<FLDOpponentStatPoints> StepBaseline;
-    // The opening choice and all R0 build work have settled; planned field work may remain.
+    // Every unlocked slot holds a skill and all R0 build work has settled; planned field work may remain.
     bool bOpeningReady = false;
     // Guard: retreating until health recovers above the threshold plus GuardRecoverBp.
     bool bGuardRetreat = false;
@@ -235,9 +213,6 @@ namespace LDEvaluationPolicy
 {
     // Arrival distance to the meeting place; inside it the body holds instead of ordering another walk.
     inline constexpr double SiteArrivalCm = 200.;
-    // The active of the current offer under Rule, or false with Error; never another active.
-    LOCKDOWN_API bool Choose(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FLDEvaluationChoice& Rule,
-        FString& OutOption, FString& Error);
     // The planned step's command name (the ELDBuildCommandKind it sends).
     LOCKDOWN_API const TCHAR* StepName(ELDEvaluationStepKind Kind);
     LOCKDOWN_API FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,

@@ -564,7 +564,7 @@ bool RunRefusals(FAutomationTestBase& Test)
     bGood &= Refused(TEXT("Level 255"), MakeBuild(255), EError::InputDomain, TEXT("Level"));
     bGood &= Refused(TEXT("Unknown stat"), MakeBuild(10, {Points(TEXT("stat_missing"), 1)}), EError::UnknownDefinition,
         TEXT("StatPoints[0]"));
-    bGood &= Refused(TEXT("An active is no stat"), MakeBuild(10, {Points(TEXT("active_snark_bolt"), 1)}), EError::UnknownDefinition,
+    bGood &= Refused(TEXT("An active is no stat"), MakeBuild(10, {Points(TEXT("craft_q_directional"), 1)}), EError::UnknownDefinition,
         TEXT("StatPoints[0]"));
     bGood &= Refused(TEXT("A stat listed twice"), MakeBuild(10, {Points(TEXT("stat_strength"), 1), Points(TEXT("stat_strength"), 2)}),
         EError::DuplicateSource, TEXT("StatPoints[1]"));

@@ -80,6 +80,5 @@ private:
     uint64 FeedSerial = 0;
     uint32 ResultMatch = 0;
     uint32 GrowthMatch = 0;
-    FGuid SeenOffer;
     uint64 SeenBuildRevision = 0;
 };

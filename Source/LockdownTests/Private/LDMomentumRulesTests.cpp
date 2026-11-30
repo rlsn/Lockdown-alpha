@@ -2,28 +2,18 @@
 #include "Combat/LDMomentum.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentJson.h"
-#include "Development/LDProgressionRules.h"
-#include "Development/LDSkillGrowth.h"
 #include "LDTestApprovedFixture.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-// Issue #287 spec §16 P1 rules on the pure momentum, combo and skill-rank functions and the approved catalog.
+// Issue #287 spec §16 P1 rules on the pure momentum and combo functions and the approved catalog.
 
 namespace LDMomentumRulesTests
 {
 bool Approved(FAutomationTestBase& Test, TSharedPtr<const FLDDemoContentSnapshot>& Out)
 {
     return LDTestApprovedFixture::Read(Test, Out) && Out.IsValid();
-}
-
-LDProgression::FBuildContext LiveContext()
-{
-    LDProgression::FBuildContext Context;
-    Context.Stage = LDProgression::EMatchStage::Live;
-    Context.LifePhase = ELDLifePhase::Alive;
-    return Context;
 }
 }
 
@@ -77,8 +67,8 @@ bool FLDMomentumSpendTest::RunTest(const FString& Parameters)
     for (const FLDDemoAbilityDefinition& Ability : Catalog->Get().Abilities)
     {
         TestTrue(FString::Printf(TEXT("%s costs momentum and the costs never grow with level"), *Ability.Id),
-            Ability.Values.MomentumCostP2 > 0 && Catalog->FindValues(Ability, 16, ELDSkillBranch::None)
-            && Catalog->FindValues(Ability, 16, ELDSkillBranch::None)->MomentumCostP2 == Ability.Values.MomentumCostP2);
+            Ability.Values.MomentumCostP2 > 0 && Catalog->FindValues(Ability, 16)
+            && Catalog->FindValues(Ability, 16)->MomentumCostP2 == Ability.Values.MomentumCostP2);
     }
     return true;
 }
@@ -124,8 +114,8 @@ bool FLDComboStepsTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDMomentumRulesTests::Approved(*this, Catalog)) { return false; }
     const FLDDemoComboParameters& P = Catalog->Get().Parameters.Combo;
-    TestTrue(TEXT("The approved steps are 0.9, 0.9, 1.3 and the reset 2.5 s"),
-        LDMomentum::ComboRatioBp(P, 1) == 9000 && LDMomentum::ComboRatioBp(P, 2) == 9000 && LDMomentum::ComboRatioBp(P, 3) == 13000
+    TestTrue(TEXT("The approved steps are 0.75, 0.75, 1.1 and the reset 2.5 s"),
+        LDMomentum::ComboRatioBp(P, 1) == 7500 && LDMomentum::ComboRatioBp(P, 2) == 7500 && LDMomentum::ComboRatioBp(P, 3) == 11000
         && LDMomentum::ComboRatioBp(P, 0) == 10000 && P.ResetMs == 2500);
     uint8 Step = LDMomentum::NextComboStep(0, 0, 1000, P.ResetMs);
     TestEqual(TEXT("The first swing is step 1"), int32(Step), 1);
@@ -137,196 +127,6 @@ bool FLDComboStepsTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("and around to 1"), int32(Step), 1);
     TestEqual(TEXT("At exactly the reset the combo goes on"), int32(LDMomentum::NextComboStep(2, 1000, 3500, P.ResetMs)), 3);
     TestEqual(TEXT("More than the reset after the previous start starts over"), int32(LDMomentum::NextComboStep(2, 1000, 3501, P.ResetMs)), 1);
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillRankCardHostTest, "Lockdown.Rules.Growth.SkillRank.CardHosts",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDSkillRankCardHostTest::RunTest(const FString& Parameters)
-{
-    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
-    if (!LDMomentumRulesTests::Approved(*this, Catalog)) { return false; }
-    const FLDDemoContentDefinitions& Content = Catalog->Get();
-    using B = ELDSkillBranch;
-    const FName Trap(TEXT("active_flyer_trap")), Lid(TEXT("active_not_mad"));
-    FLDGrowthBuild Build = LDProgression::StartBuild(Content);
-    Build.Level = 12;
-    Build.Actives.Add({Trap, 0, B::None});
-    Build.Actives.Add({Lid, 1, B::None});
-    FLDCardTarget OnTrap, OnLid;
-    OnTrap.Kind = OnLid.Kind = ELDCardTargetKind::Skill;
-    OnTrap.Active = Trap;
-    OnLid.Active = Lid;
-    const auto Reason = [&Content](const FLDGrowthBuild& On, const TCHAR* Card, const FLDCardTarget& Target)
-        { return LDProgression::CardTargetReason(Content, On, FName(Card), Target); };
-    // S19 at rank 1 only slows; its 2B -> 3B2 replaces slow with root, unlocking K05/K11.
-    TestEqual(TEXT("Rank-1 S19 refuses K05"), Reason(Build, TEXT("card_pin_amp"), OnTrap), ELDGrowthReason::InvalidTarget);
-    const LDProgression::FBuildContext Context = LDMomentumRulesTests::LiveContext();
-    FLDGrowthBuild Out;
-    TestEqual(TEXT("S19 ranks up to 2B"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::B, Context, Out), ELDGrowthReason::None);
-    Build = Out;
-    TestEqual(TEXT("S19 ranks up to 3B2"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::B2, Context, Out), ELDGrowthReason::None);
-    TestTrue(TEXT("3B2's root takes K05 and K11"), Reason(Out, TEXT("card_pin_amp"), OnTrap) == ELDGrowthReason::None
-        && Reason(Out, TEXT("card_hold_longer"), OnTrap) == ELDGrowthReason::None);
-    // S14 stays a self form; its 2B adds a hit around the caster, which K07 widens.
-    Build = Out;
-    TestEqual(TEXT("Rank-1 S14 only shields its caster and refuses K07"), Reason(Build, TEXT("card_crowd_hit"), OnLid),
-        ELDGrowthReason::InvalidTarget);
-    TestEqual(TEXT("S14 ranks up to 2B"), LDProgression::ApplyRankUpSkill(Content, Build, 1, B::B, Context, Out), ELDGrowthReason::None);
-    TestEqual(TEXT("2B's area around the caster takes K07"), Reason(Out, TEXT("card_crowd_hit"), OnLid), ELDGrowthReason::None);
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillRankBranchTest, "Lockdown.Rules.Growth.SkillRank.Branch",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDSkillRankBranchTest::RunTest(const FString& Parameters)
-{
-    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
-    if (!LDMomentumRulesTests::Approved(*this, Catalog)) { return false; }
-    const FLDDemoContentDefinitions& Content = Catalog->Get();
-    using B = ELDSkillBranch;
-    FLDGrowthBuild Build = LDProgression::StartBuild(Content);
-    Build.Actives.Add({FName(TEXT("active_elbow")), 0, B::None});
-    const LDProgression::FBuildContext Context = LDMomentumRulesTests::LiveContext();
-    FLDGrowthBuild Out;
-    TestEqual(TEXT("Level 1 has no skill point"), LDProgression::SkillPoints(Content, Build), 0);
-    TestEqual(TEXT("so a rank-up is refused"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A, Context, Out), ELDGrowthReason::NoSkillPoint);
-    Build.Level = 3;
-    TestEqual(TEXT("Level 3 gives the first point"), LDProgression::SkillPoints(Content, Build), 1);
-    TestEqual(TEXT("A rank-3 path cannot skip rank 2"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A1, Context, Out),
-        ELDGrowthReason::BranchUnavailable);
-    TestEqual(TEXT("An empty slot has nothing to raise"), LDProgression::ApplyRankUpSkill(Content, Build, 1, B::A, Context, Out),
-        ELDGrowthReason::SlotEmpty);
-    TestTrue(TEXT("Rank 2 takes A and spends the point"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A, Context, Out)
-        == ELDGrowthReason::None && Out.Actives[0].Branch == B::A && LDProgression::SkillPoints(Content, Out) == 0);
-    Build = Out;
-    Build.Level = 6;
-    TestEqual(TEXT("Under A, rank 3 is A1 or A2, never B1"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::B1, Context, Out),
-        ELDGrowthReason::BranchUnavailable);
-    TestTrue(TEXT("Level 6's point takes A2"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A2, Context, Out)
-        == ELDGrowthReason::None && Out.Actives[0].Branch == B::A2);
-    Build = Out;
-    Build.Level = 9;
-    TestEqual(TEXT("Rank 3 is the last"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A1, Context, Out),
-        ELDGrowthReason::BranchUnavailable);
-    TestEqual(TEXT("Level 9's point stays unspent"), LDProgression::SkillPoints(Content, Build), 1);
-    Build.Level = 15;
-    TestEqual(TEXT("Levels 3, 6, 9, 12 and 15 grant five points total (3 unspent after one rank-3 skill)"),
-        LDProgression::SkillPoints(Content, Build), 3);
-    LDProgression::FBuildContext Closed = Context;
-    Closed.Stage = LDProgression::EMatchStage::Closed;
-    TestEqual(TEXT("A closed match refuses it"), LDProgression::ApplyRankUpSkill(Content, Build, 0, B::A1, Closed, Out),
-        ELDGrowthReason::PhaseClosed);
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillRankRefundTest, "Lockdown.Rules.Growth.SkillRank.Refund",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDSkillRankRefundTest::RunTest(const FString& Parameters)
-{
-    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
-    if (!LDMomentumRulesTests::Approved(*this, Catalog)) { return false; }
-    const FLDDemoContentDefinitions& Content = Catalog->Get();
-    FLDGrowthBuild Build = LDProgression::StartBuild(Content);
-    Build.Level = 9;
-    Build.Actives.Add({FName(TEXT("active_elbow")), 0, ELDSkillBranch::B2});
-    Build.Actives.Add({FName(TEXT("active_pants_down")), 1, ELDSkillBranch::None});
-    TestEqual(TEXT("A rank-3 skill holds two of the three points at level 9"), LDProgression::SkillPoints(Content, Build), 1);
-    FLDProgressionState Progression;
-    LDProgression::FBuildContext Rest;
-    Rest.Stage = LDProgression::EMatchStage::Rest;
-    Rest.LifePhase = ELDLifePhase::Alive;
-    FLDGrowthBuild Out;
-    FName Forgotten;
-    TArray<uint16> Reclaimed;
-    if (!TestEqual(TEXT("The trainer forgets it"), LDProgression::ApplyForgetActive(Content, Build, Progression, 0, Rest, Out, Forgotten, Reclaimed),
-        ELDGrowthReason::None)) { return false; }
-    TestEqual(TEXT("Forgetting returns every point it spent"), LDProgression::SkillPoints(Content, Out), 3);
-    TestTrue(TEXT("Its rank and branch are gone with it"), !Out.FindActive(FName(TEXT("active_elbow"))));
-    TestEqual(TEXT("A build that spent more points than it earned is refused"),
-        LDProgression::SkillPoints(Content, [&]{ FLDGrowthBuild Bad = Build; Bad.Level = 3; return Bad; }()), -1);
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillRankPatchesTest, "Lockdown.Rules.Combat.SkillRank.Patches",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDSkillRankPatchesTest::RunTest(const FString& Parameters)
-{
-    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
-    if (!LDMomentumRulesTests::Approved(*this, Catalog)) { return false; }
-    const FLDDemoContentDefinitions& Content = Catalog->Get();
-    const FLDDemoSkillRankParameters& Ranks = Content.Parameters.SkillRanks;
-    const int64 Step = Content.Parameters.SkillGrowthPerLevelBp;
-    for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
-    {
-        TestEqual(FString::Printf(TEXT("%s has the six branch variants"), *Ability.Id), Ability.Branches.Num(), 6);
-        for (const FLDDemoAbilityBranch& Branch : Ability.Branches)
-        {
-            const uint8 Rank = LDSkillBranch::RankOf(Branch.Path);
-            const FString Label = FString::Printf(TEXT("%s %s"), *Ability.Id, LDSkillBranch::StepKey(Branch.Path));
-            // Every branch patch changes the level-1 definition, and a rank-3 variant keeps its rank-2 parent's changes.
-            TestFalse(Label + TEXT(" changes the level-1 definition"),
-                LDDemoContent::ExactStoredStruct(FLDDemoAbilityValues::StaticStruct(), &Branch.Values, &Ability.Values)
-                && LDDemoContent::ExactStoredStruct(FLDDemoTargetDefinition::StaticStruct(), &Branch.Target, &Ability.Target));
-            if (const FLDDemoAbilityBranch* Parent = Ability.FindBranch(LDSkillBranch::ParentOf(Branch.Path)))
-            {
-                TestTrue(Label + TEXT(" differs from its rank-2 parent"),
-                    !LDDemoContent::ExactStoredStruct(FLDDemoAbilityValues::StaticStruct(), &Branch.Values, &Parent->Values)
-                    || !LDDemoContent::ExactStoredStruct(FLDDemoTargetDefinition::StaticStruct(), &Branch.Target, &Parent->Target));
-            }
-            // The release snapshot of a branch is its variant grown by level and by its rank's scales.
-            for (const uint8 Level : {uint8(1), uint8(9), uint8(16)})
-            {
-                FLDDemoAbilityValues Expected;
-                const FLDDemoAbilityValues* Snapshot = Catalog->FindValues(Ability, Level, Branch.Path);
-                TestTrue(FString::Printf(TEXT("%s at level %u is the variant grown for rank %u"), *Label, Level, Rank),
-                    Snapshot && LDSkillGrowth::GrowValues(Branch.Values, Ranks, Step, Level, Rank, Expected)
-                    && LDDemoContent::ExactStoredStruct(FLDDemoAbilityValues::StaticStruct(), Snapshot, &Expected));
-            }
-        }
-    }
-    // A branch's momentum amount (momentum_gain, momentum_steal, zone_momentum) never grows with level or rank.
-    int32 MomentumEffects = 0;
-    for (const FLDDemoAbilityDefinition& Ability : Content.Abilities)
-    {
-        for (const FLDDemoAbilityBranch& Branch : Ability.Branches)
-        {
-            const FLDDemoAbilityValues* Grown = Catalog->FindValues(Ability, 16, Branch.Path);
-            for (int32 Index = 0; Grown && Index < Branch.Values.Effects.Num(); ++Index)
-            {
-                const ELDDemoEffectOp Op = Branch.Values.Effects[Index].GetOp();
-                if (Op != ELDDemoEffectOp::MomentumGain && Op != ELDDemoEffectOp::MomentumSteal && Op != ELDDemoEffectOp::ZoneMomentum) { continue; }
-                ++MomentumEffects;
-                TestTrue(FString::Printf(TEXT("%s %s keeps its authored momentum at level 16"), *Ability.Id,
-                    LDSkillBranch::StepKey(Branch.Path)), Grown->Effects[Index].BaseP2 == Branch.Values.Effects[Index].BaseP2);
-            }
-        }
-    }
-    TestTrue(TEXT("The approved branches carry momentum grants"), MomentumEffects > 0);
-    // Two concrete patches: S01 2B kicks 500 cm; S02 2A reaches 650 cm.
-    const FLDDemoAbilityDefinition* Elbow = nullptr;
-    const FLDDemoAbilityDefinition* Pants = nullptr;
-    FString Error;
-    if (!Catalog->FindAbility(TEXT("active_elbow"), Elbow, Error) || !Catalog->FindAbility(TEXT("active_pants_down"), Pants, Error))
-    { AddError(Error); return false; }
-    const FLDDemoAbilityBranch* Kick = Elbow->FindBranch(ELDSkillBranch::B);
-    const FLDDemoEffectDefinition* Push = Kick ? Kick->Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& E)
-        { return E.GetOp() == ELDDemoEffectOp::Knockback; }) : nullptr;
-    TestTrue(TEXT("S01 B kicks 500 cm"), Push && Push->DistanceCm.Numerator == 500 * Push->DistanceCm.Denominator);
-    const FLDDemoAbilityBranch* Belt = Pants->FindBranch(ELDSkillBranch::B);
-    TestTrue(TEXT("S02 B reaches 620 cm and keeps it under B1"), Belt && Belt->Target.RangeCm.Numerator == 620 * Belt->Target.RangeCm.Denominator
-        && Pants->FindBranch(ELDSkillBranch::B1)->Target.RangeCm.Numerator == Belt->Target.RangeCm.Numerator);
-    // Rank 3 at level 1: base x 1.7 and coefficients x 1.5 on S01 B1.
-    const FLDDemoAbilityValues* Rank3 = Catalog->FindValues(*Elbow, 1, ELDSkillBranch::B1);
-    const FLDDemoEffectDefinition* Damage = Rank3 ? Rank3->Effects.FindByPredicate([](const FLDDemoEffectDefinition& E)
-        { return E.GetOp() == ELDDemoEffectOp::Damage; }) : nullptr;
-    TestTrue(TEXT("S01 B1 at level 1: 65 x 1.7 + 0.85 x 1.5 AD"), Damage && Damage->BaseP2 == 11050 && Damage->ADRatioBp == 12750);
-    TestTrue(TEXT("No variant exists for None outside rank 1, nor a rank-2 path at rank 3"), !Elbow->FindBranch(ELDSkillBranch::None)
-        && Catalog->FindValues(*Elbow, 1, ELDSkillBranch::None) != nullptr);
     return true;
 }
 

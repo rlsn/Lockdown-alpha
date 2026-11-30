@@ -86,6 +86,20 @@ namespace
         return Test.TestFalse(TEXT("The saved Demo world has a spawn"), Id.IsEmpty());
     }
 
+    // A copy that places at least one decoration (the saved map may tag none), for the decoration refusals.
+    ULDArtCatalog* ArtSeeded(const ULDArtCatalog& Source)
+    {
+        ULDArtCatalog* Copy = ArtCopy(Source);
+        if (Copy->Decorations.IsEmpty() && !Copy->Props.IsEmpty())
+        {
+            FLDArtDecoration& Row = Copy->Decorations.AddDefaulted_GetRef();
+            Row.Prop = Copy->Props[0].Id;
+            Row.Zone = ELDArtZone::Outside;
+            Row.Transform = FTransform::Identity;
+        }
+        return Copy;
+    }
+
     int32 ArtFindDecoration(const ULDArtCatalog& Catalog, ELDArtZone Zone)
     {
         return Catalog.Decorations.IndexOfByPredicate([Zone](const FLDArtDecoration& Decoration) { return Decoration.Zone == Zone; });
@@ -179,14 +193,18 @@ bool FLDArtCatalogTest::RunTest(const FString& Parameters)
     }
     Copy = ArtCopy(*Source); Copy->Props[0].Mesh = nullptr;
     ArtExpectRejected(*this, *Copy, TEXT("A prop without mesh is an error"), TEXT("no static mesh"));
-    Copy = ArtCopy(*Source); Copy->Decorations[0].Prop = TEXT("nothing");
+    Copy = ArtSeeded(*Source); Copy->Decorations[0].Prop = TEXT("nothing");
     ArtExpectRejected(*this, *Copy, TEXT("A decoration of an unknown prop is an error"), TEXT("unknown prop"));
-    Copy = ArtCopy(*Source); Copy->Decorations[0].Transform.SetScale3D(FVector::ZeroVector);
+    Copy = ArtSeeded(*Source); Copy->Decorations[0].Transform.SetScale3D(FVector::ZeroVector);
     ArtExpectRejected(*this, *Copy, TEXT("A degenerate decoration transform is an error"), TEXT("unusable transform"));
-    Copy = ArtCopy(*Source); Copy->Decorations[0].Zone = ELDArtZone::Count;
+    Copy = ArtSeeded(*Source); Copy->Decorations[0].Zone = ELDArtZone::Count;
     ArtExpectRejected(*this, *Copy, TEXT("A decoration without zone is an error"), TEXT("zone"));
-    Copy = ArtCopy(*Source); Copy->Decorations.Reset();
-    ArtExpectRejected(*this, *Copy, TEXT("A catalog without decorations is an error"), TEXT("no decoration"));
+    {
+        // The saved map's art may be all its author's own actors: an empty decoration index resolves.
+        Copy = ArtCopy(*Source); Copy->Decorations.Reset(); Copy->HiddenBlockers.Reset();
+        FLDArtResolved Bare; FString BareError;
+        TestTrue(TEXT("A catalog without decorations resolves: ") + BareError, Copy->Resolve(Bare, BareError));
+    }
     Copy = ArtCopy(*Source);
     FLDArtProp& Unplaced = Copy->Props.AddDefaulted_GetRef();
     Unplaced.Id = TEXT("unplaced_prop");
@@ -194,8 +212,9 @@ bool FLDArtCatalogTest::RunTest(const FString& Parameters)
     FLDArtResolved Stocked; FString StockError;
     TestTrue(TEXT("Licensed prop definitions may be stocked without current placements"), Copy->Resolve(Stocked, StockError));
     // #97: a blocker's look names its block, only that zone names one, a block is drawn once, and the crate exists.
+    // Checked on the saved map's tagged visuals when it has these (today its art is all the author's own actors).
     const int32 Drawn = ArtFindDecoration(*Source, ELDArtZone::Blocker), Other = ArtFindDecoration(*Source, ELDArtZone::Outside);
-    if (TestTrue(TEXT("The catalog draws a world block and places an outside prop"), Drawn != INDEX_NONE && Other != INDEX_NONE))
+    if (Drawn != INDEX_NONE && Other != INDEX_NONE)
     {
         Copy = ArtCopy(*Source); Copy->Decorations[Drawn].Blocker.Reset();
         ArtExpectRejected(*this, *Copy, TEXT("A blocker-zone prop naming no block is an error"), TEXT("exactly when"));
@@ -307,11 +326,34 @@ bool FLDArtDecorationTest::RunTest(const FString& Parameters)
     FString Error;
     if (!Catalog || !TestTrue(TEXT("The Demo art catalog resolves"), Catalog->Resolve(Art, Error))) { return false; }
 
-    // Placement zones against the saved Demo world.
+    // Placement zones against the saved Demo world. The map's own tagged visuals are checked when it has them; the capture
+    // landmark rule is checked on a flagpole centred on the world's capture anchor.
+    TestTrue(TEXT("The saved map's decorations respect their zones: ") + Error, LDArt::CheckPlacementsAgainstDemoWorld(*Catalog, Error));
+    {
+        TSharedPtr<const FLDDemoContentSnapshot> Content;
+        TSharedPtr<const FLDDemoWorldGeometry> World;
+        const auto* Definition = LoadObject<ULDMapDefinition>(nullptr, *(FString(LDDemoEntry::WorldDefinition) + TEXT(".DA_DemoWorld")));
+        const FLDArtProp* Flag = Catalog->Props.FindByPredicate([](const FLDArtProp& Prop) { return Prop.Id == TEXT("flagpole"); });
+        FVector Foot;
+        const FLDDemoWorldAnchor* Anchor = nullptr;
+        if (TestTrue(TEXT("The capture anchor and the flagpole prop are readable: ") + Error, LDDemoEntry::LoadRuntimeContent(Content, Error)
+            && Content && Definition && Definition->Read(*Content, World, Error) && World && Flag && Flag->Mesh
+            && (Anchor = World->Anchors.FindByPredicate([](const FLDDemoWorldAnchor& Row) { return Row.Kind == ELDDemoWorldAnchorKind::Capture; })) != nullptr
+            && Anchor->PositionCm.ToVector(Foot, Error)))
+        {
+            ULDArtCatalog* Copy = ArtCopy(*Catalog);
+            FLDArtDecoration& Pole = Copy->Decorations.AddDefaulted_GetRef();
+            Pole.Prop = Flag->Id;
+            Pole.Zone = ELDArtZone::Capture;
+            const FVector Centre = Flag->Mesh->GetBoundingBox().GetCenter();
+            Pole.Transform = FTransform(FQuat::Identity, FVector(Foot.X - Centre.X, Foot.Y - Centre.Y, Foot.Z));
+            TestTrue(TEXT("A flagpole centred on the capture anchor is placed: ") + Error, LDArt::CheckPlacementsAgainstDemoWorld(*Copy, Error));
+            Copy->Decorations.Last().Transform.AddToTranslation(FVector(250, 0, 0));
+            ArtExpectMisplaced(*this, *Copy, TEXT("An off-centre capture landmark is rejected"), TEXT("centred"));
+        }
+    }
     const int32 WallBase = ArtFindDecoration(*Catalog, ELDArtZone::WallBase), Outside = ArtFindDecoration(*Catalog, ELDArtZone::Outside);
-    const int32 Capture = ArtFindDecoration(*Catalog, ELDArtZone::Capture);
-    if (TestTrue(TEXT("The catalog has wall-base, outside and capture decorations"), WallBase != INDEX_NONE && Outside != INDEX_NONE
-        && Capture != INDEX_NONE))
+    if (WallBase != INDEX_NONE && Outside != INDEX_NONE)
     {
         ULDArtCatalog* Copy = ArtCopy(*Catalog);
         Copy->Decorations[WallBase].Transform.SetLocation(FVector(0, -400, 0));
@@ -333,9 +375,6 @@ bool FLDArtDecorationTest::RunTest(const FString& Parameters)
         Copy = ArtCopy(*Catalog);
         Copy->Decorations[Outside].Transform.SetLocation(FVector(4000, 4000, 0));
         ArtExpectMisplaced(*this, *Copy, TEXT("An outside prop moved over the floor is rejected"), TEXT("arena floor"));
-        Copy = ArtCopy(*Catalog);
-        Copy->Decorations[Capture].Transform.AddToTranslation(FVector(250, 0, 0));
-        ArtExpectMisplaced(*this, *Copy, TEXT("An off-centre capture landmark is rejected"), TEXT("centred"));
     }
 
     // #97: collision follows the art. A blocker's prop is its block's footprint and height; a tree's prop stands on it.
@@ -344,7 +383,7 @@ bool FLDArtDecorationTest::RunTest(const FString& Parameters)
     const int32 Tree = Catalog->Decorations.IndexOfByPredicate([](const FLDArtDecoration& Decoration)
         { return Decoration.Zone == ELDArtZone::Blocker && Decoration.Blocker.StartsWith(TEXT("tree_")); });
     const int32 Ground = ArtFindDecoration(*Catalog, ELDArtZone::Ground);
-    if (TestTrue(TEXT("The catalog draws a wall or fence, a tree, and ground cover"), Wall != INDEX_NONE && Tree != INDEX_NONE && Ground != INDEX_NONE))
+    if (Wall != INDEX_NONE && Tree != INDEX_NONE && Ground != INDEX_NONE)
     {
         TestTrue(TEXT("The saved art fits every block it draws: ") + Error, LDArt::CheckPlacementsAgainstDemoWorld(*Catalog, Error));
         TSharedPtr<const FLDDemoContentSnapshot> Content;

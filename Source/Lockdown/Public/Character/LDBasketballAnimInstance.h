@@ -15,8 +15,8 @@ public:
     void Bind(ULDBasketballMotionSet* InMotion, UStaticMeshComponent* InBall, const FVector& InMeshForward);
     void Prepare(double Clock, float Speed, float FacingYaw, LDBodyMotion::EAction Action, float Age,
         float ImpactSeconds, double ActionIdentity, UAnimSequence* Override, float OverrideTime, bool bDash, bool bShowBall);
-    // The motion family of the next attack or cast (LDActionMotion): the shown basic's combo step and the cast's ability.
-    void SetActionStyle(uint8 InComboStep, uint8 InAbility) { StyleStep = InComboStep; StyleAbility = InAbility; }
+    // The motion family of the next attack or cast (LDActionMotion): the shown basic's combo step and the cast's delivery.
+    void SetActionStyle(uint8 InComboStep, uint8 InDelivery) { StyleStep = InComboStep; StyleDelivery = InDelivery; }
     // Presentation stills (lobby seat portraits, DEV captures): hold one clip of the motion set at one time, the ball
     // following the hand as in play unless bHideBall (a clip without a ball). A null clip returns to the live graph.
     void HoldPose(UAnimSequence* Clip, float Time, bool bHideBall = false) { HeldSequence = Clip; HeldTime = Time; bHeldHideBall = bHideBall; }
@@ -54,5 +54,5 @@ private:
     FVector ReleasePoint=FVector::ZeroVector,ReleaseForward=FVector::ForwardVector;
     FDelegateHandle BallPoseHandle;
     uint32 Variation=0,Turns=0;
-    uint8 StyleStep=0,StyleAbility=0;
+    uint8 StyleStep=0,StyleDelivery=0;
 };

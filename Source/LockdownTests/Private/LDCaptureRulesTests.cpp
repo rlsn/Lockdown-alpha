@@ -59,6 +59,9 @@ namespace
     FLDCaptureEvent CaptureInterrupt(const FLDCombatBodyRef& Body, int64 Ms)
     { return CaptureFact(ELDCaptureEventKind::Interrupted, Body, CaptureMs(Ms), ELDCommitPhase::Effects); }
 
+    // The turf cooldown after a mint; long enough that no fixture reopens a cooled turf by accident.
+    constexpr int64 CaptureCooldownMs = 60000;
+
     struct FCaptureReducerProbe
     {
         FAutomationTestBase& Test;
@@ -68,13 +71,16 @@ namespace
         bool Add(const FLDCaptureEvent& Event, const TCHAR* What)
         { return Test.TestTrue(What, Reducer.Enqueue(Event, Error)); }
 
-        bool Close(int64 AtMs, bool ExpectProposal, const TCHAR* What)
+        // Closes AtMs; Mints receives what it minted, which must be nonempty exactly when ExpectMint.
+        bool Close(int64 AtMs, bool ExpectMint, const TCHAR* What)
         {
-            TOptional<FLDCaptureProposal> Proposal;
-            const bool Closed = Reducer.CloseBoundary(AtMs, Proposal, Error);
-            if (!Closed) { Test.AddError(FString::Printf(TEXT("%s: %s"), What, *Error)); return false; }
-            return Test.TestEqual(What, Proposal.IsSet(), ExpectProposal);
+            if (!Reducer.CloseBoundary(AtMs, Error)) { Test.AddError(FString::Printf(TEXT("%s: %s"), What, *Error)); return false; }
+            Mints = Reducer.TakeMints();
+            return Test.TestEqual(What, !Mints.IsEmpty(), ExpectMint);
         }
+
+        bool MintedOnce(const FGuid& Owner, int64 AtMs) const { return Mints.Num() == 1 && Mints[0].Owner == Owner && Mints[0].AtMs == AtMs; }
+        TArray<FLDCaptureMint> Mints;
 
         void ExpectSolo(const FGuid& Occupier, int64 SoloSinceMs, int64 DueAtMs, const TCHAR* What)
         {
@@ -98,7 +104,7 @@ bool FLDCaptureSprayGuardTest::RunTest(const FString& Parameters)
     FCaptureReducerProbe Probe{*this};
     const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid(), C = FGuid::NewGuid();
     const FLDCombatBodyRef BodyA = CaptureTestBody(A, 1), BodyB = CaptureTestBody(B, 1), BodyC = CaptureTestBody(C, 1);
-    TestTrue(TEXT("Approved opening, spray and guard start the reducer"), Probe.Reducer.Begin(1000, 350, 2000, Probe.Error));
+    TestTrue(TEXT("Approved opening, spray and guard start the reducer"), Probe.Reducer.Begin(1000, 350, 2000, CaptureCooldownMs, Probe.Error));
     Probe.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
     Probe.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
     Probe.Add(CaptureJoined(BodyC, false), TEXT("C joins outside"));
@@ -109,9 +115,9 @@ bool FLDCaptureSprayGuardTest::RunTest(const FString& Parameters)
     Probe.ExpectSolo(A, 1000, 1350, TEXT("A sole effective contender who is not the owner sprays; presence before the opening is not credited"));
     TestFalse(TEXT("No graffiti yet"), Probe.Reducer.GetGraffitiOwner().IsValid() || Probe.Reducer.GetGuardDueAtMs() != 0);
 
-    Probe.Close(1350, false, TEXT("A spray is no win"));
+    Probe.Close(1350, false, TEXT("A spray mints nothing"));
     Probe.ExpectGuard(A, ELDCircleState::Guarded, 3350, 0, TEXT("The spray lands at its full duration and the guard starts from zero"));
-    TestTrue(TEXT("The owner no longer sprays and the driver stops at the guard win"),
+    TestTrue(TEXT("The owner no longer sprays and the driver stops at the mint"),
         !Probe.Reducer.GetOccupier().IsValid() && Probe.Reducer.NextDueMs() == 3350);
     {
         const FLDCaptureDevTally& Tally = Probe.Reducer.DevTally();
@@ -153,20 +159,20 @@ bool FLDCaptureSprayGuardTest::RunTest(const FString& Parameters)
 
     FCaptureReducerProbe Dies = Probe;
     Dies.Add(CaptureFact(ELDCaptureEventKind::Died, BodyB, CaptureMs(4350), ELDCommitPhase::DeathsAndRewards),
-        TEXT("The owner dies at the win instant"));
+        TEXT("The owner dies at the mint instant"));
     Dies.Close(4350, false, TEXT("A death at the same instant is settled before the guard"));
-    Dies.ExpectGuard(B, ELDCircleState::Empty, 0, 2000, TEXT("Death at completion pauses ownership without a win"));
+    Dies.ExpectGuard(B, ELDCircleState::Empty, 0, 2000, TEXT("Death at completion pauses ownership without a mint"));
     TestEqual(TEXT("Historical guard survives death"), Dies.Reducer.GetBankedGuardMs(B), int64(2000));
-    FCaptureReducerProbe Skipped = Probe;
-    TOptional<FLDCaptureProposal> Proposal;
-    TestFalse(TEXT("A driver that skips the guard win fails loudly"),
-        Skipped.Reducer.CloseBoundary(4351, Proposal, Skipped.Error) || Proposal.IsSet());
+    FCaptureReducerProbe Late = Probe;
+    Late.Close(4351, true, TEXT("A boundary past the full guard"));
+    TestTrue(TEXT("A boundary past the full guard mints at the guard's own instant"), Late.MintedOnce(B, 4350));
 
-    Probe.Close(4349, false, TEXT("Quiet boundary before the win"));
-    TestTrue(TEXT("The guard win boundary closes"), Probe.Reducer.CloseBoundary(4350, Proposal, Probe.Error));
-    TestTrue(TEXT("A guard that reached its full duration proposes its owner"),
-        Proposal.IsSet() && Proposal->Winner == B && Proposal->GuardSinceMs == 2350 && Proposal->DueAtMs == 4350
-        && Proposal->Epoch == Probe.Reducer.GetEpoch());
+    Probe.Close(4349, false, TEXT("Quiet boundary before the mint"));
+    Probe.Close(4350, true, TEXT("The full guard boundary"));
+    TestTrue(TEXT("A guard that reached its full duration mints one emblem for its owner and cools the turf"),
+        Probe.MintedOnce(B, 4350) && Probe.Reducer.GetState() == ELDCircleState::Cooling && Probe.Reducer.GetGraffitiOwner() == B
+        && Probe.Reducer.IsCarrying(B) && Probe.Reducer.GetCoolUntilMs() == 4350 + CaptureCooldownMs);
+    TestEqual(TEXT("The full guard is banked"), Probe.Reducer.GetBankedGuardMs(B), int64(2000));
     (void)BodyC;
     return true;
 }
@@ -179,7 +185,7 @@ bool FLDCaptureGuardFreezeTest::RunTest(const FString& Parameters)
     const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid(), C = FGuid::NewGuid();
     const FLDCombatBodyRef BodyA = CaptureTestBody(A, 1), BodyB = CaptureTestBody(B, 1), BodyC = CaptureTestBody(C, 1);
     FCaptureReducerProbe Probe{*this};
-    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 500, 2000, Probe.Error));
+    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 500, 2000, CaptureCooldownMs, Probe.Error));
     Probe.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
     Probe.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
     Probe.Add(CaptureJoined(BodyC, false), TEXT("C joins outside"));
@@ -263,17 +269,13 @@ bool FLDCaptureGuardFreezeTest::RunTest(const FString& Parameters)
     Shielded.ExpectGuard(A, ELDCircleState::Contested, 0, 600, TEXT("The challenger counts, and freezes the guard, once protection ends"));
 
     FCaptureReducerProbe Step = Probe;
-    Step.Close(2890, false, TEXT("Quiet boundary before the win"));
-    Step.Add(CapturePresence(BodyB, CaptureMs(2895), true), TEXT("B enters just before the win"));
+    Step.Close(2890, false, TEXT("Quiet boundary before the mint"));
+    Step.Add(CapturePresence(BodyB, CaptureMs(2895), true), TEXT("B enters just before the mint"));
     Step.Close(2895, false, TEXT("Frozen near the end"));
     Step.ExpectGuard(A, ELDCircleState::Contested, 0, 1995, TEXT("The guard freezes five milliseconds short"));
     Step.Add(CapturePresence(BodyB, CaptureSeconds(2.8965), false), TEXT("B leaves inside the step"));
-    TestEqual(TEXT("The unfrozen guard completes inside the step"), Step.Reducer.CompletionInsideMs(2950), int64(2902));
-    TOptional<FLDCaptureProposal> Proposal;
-    TestTrue(FString::Printf(TEXT("The step closes through the completion: %s"), *Step.Error),
-        Step.Reducer.CloseThroughCompletion(2950, Proposal, Step.Error));
-    TestTrue(TEXT("The owner wins at his exact unfrozen guard instant"),
-        Proposal.IsSet() && Proposal->Winner == A && Proposal->DueAtMs == 2902 && Proposal->GuardSinceMs == 902);
+    Step.Close(2950, true, TEXT("The step closes through the unfrozen guard"));
+    TestTrue(TEXT("The owner mints at his exact unfrozen guard instant inside the step"), Step.MintedOnce(A, 2902));
     return true;
 }
 
@@ -286,7 +288,7 @@ bool FLDCaptureGuardNeedsOwnerTest::RunTest(const FString& Parameters)
     const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
     const FLDCombatBodyRef BodyA = CaptureTestBody(A, 1), BodyB = CaptureTestBody(B, 1);
     FCaptureReducerProbe Probe{*this};
-    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 500, 2000, Probe.Error));
+    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 500, 2000, CaptureCooldownMs, Probe.Error));
     Probe.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
     Probe.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
     Probe.Close(0, false, TEXT("Open"));
@@ -297,7 +299,7 @@ bool FLDCaptureGuardNeedsOwnerTest::RunTest(const FString& Parameters)
     Probe.Close(800, false, TEXT("Owner away"));
     Probe.ExpectGuard(A, ELDCircleState::Empty, 0, 300, TEXT("The empty zone pauses the guard at its value"));
     TestEqual(TEXT("A paused guard adds no driver stop"), Probe.Reducer.NextDueMs(), MAX_int64);
-    Probe.Close(2600, false, TEXT("The old win instant passes with the owner away"));
+    Probe.Close(2600, false, TEXT("The old mint instant passes with the owner away"));
     Probe.ExpectGuard(A, ELDCircleState::Empty, 0, 300, TEXT("Nothing accrues while the zone is empty"));
 
     Probe.Add(CapturePresence(BodyB, CaptureMs(2700), true), TEXT("A challenger enters with the owner away"));
@@ -312,11 +314,11 @@ bool FLDCaptureGuardNeedsOwnerTest::RunTest(const FString& Parameters)
     Probe.Add(CapturePresence(BodyA, CaptureMs(3000), true), TEXT("The owner returns alone"));
     Probe.Close(3000, false, TEXT("Owner back"));
     Probe.ExpectGuard(A, ELDCircleState::Guarded, 4700, 0, TEXT("The owner back alone resumes from the kept value"));
-    TestEqual(TEXT("The driver stops at the resumed win"), Probe.Reducer.NextDueMs(), int64(4700));
-    Probe.Add(CapturePresence(BodyA, CaptureMs(4600), false), TEXT("The owner leaves just before the win"));
+    TestEqual(TEXT("The driver stops at the resumed mint"), Probe.Reducer.NextDueMs(), int64(4700));
+    Probe.Add(CapturePresence(BodyA, CaptureMs(4600), false), TEXT("The owner leaves just before the mint"));
     Probe.Close(4600, false, TEXT("Owner away near the end"));
-    Probe.ExpectGuard(A, ELDCircleState::Empty, 0, 1900, TEXT("Leaving near the end pauses short of the win"));
-    Probe.Close(4800, false, TEXT("No win while the owner is away"));
+    Probe.ExpectGuard(A, ELDCircleState::Empty, 0, 1900, TEXT("Leaving near the end pauses short of the mint"));
+    Probe.Close(4800, false, TEXT("No mint while the owner is away"));
     Probe.Add(CapturePresence(BodyA, CaptureMs(5000), true), TEXT("The owner returns again"));
     Probe.Close(5000, false, TEXT("Owner back again"));
     Probe.ExpectGuard(A, ELDCircleState::Guarded, 5100, 0, TEXT("Only the remaining guard is left to stand"));
@@ -325,13 +327,8 @@ bool FLDCaptureGuardNeedsOwnerTest::RunTest(const FString& Parameters)
     Probe.ExpectGuard(A, ELDCircleState::Empty, 0, 1950, TEXT("The guard pauses with fifty milliseconds left"));
 
     Probe.Add(CapturePresence(BodyA, CaptureSeconds(5.0605), true), TEXT("The owner steps back in inside a step"));
-    TestEqual(TEXT("The resumed guard completes inside the step after the full remaining time"),
-        Probe.Reducer.CompletionInsideMs(5150), int64(5111));
-    TOptional<FLDCaptureProposal> Proposal;
-    TestTrue(FString::Printf(TEXT("The step closes through the completion: %s"), *Probe.Error),
-        Probe.Reducer.CloseThroughCompletion(5150, Proposal, Probe.Error));
-    TestTrue(TEXT("The owner wins after standing alone in the zone for the whole remaining guard"),
-        Proposal.IsSet() && Proposal->Winner == A && Proposal->DueAtMs == 5111 && Proposal->GuardSinceMs == 3111);
+    Probe.Close(5150, true, TEXT("The step closes through the resumed guard"));
+    TestTrue(TEXT("The owner mints after standing alone in the zone for the whole remaining guard"), Probe.MintedOnce(A, 5111));
     TestEqual(TEXT("Pauses never count as resets"), Probe.Reducer.DevTally().GuardResets, uint32(0));
     return true;
 }
@@ -350,7 +347,7 @@ bool FLDCaptureContestPauseTest::RunTest(const FString& Parameters)
     };
 
     FCaptureReducerProbe Probe{*this};
-    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 500, 5000, Probe.Error));
+    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 500, 5000, CaptureCooldownMs, Probe.Error));
     Probe.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
     Probe.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
     Probe.Add(CaptureJoined(BodyC, false), TEXT("C joins outside"));
@@ -392,7 +389,7 @@ bool FLDCaptureContestPauseTest::RunTest(const FString& Parameters)
     Probe.ExpectSolo(C, 800, 1300, TEXT("An empty zone clears progress, even for the same contender"));
 
     FCaptureReducerProbe Same{*this};
-    TestTrue(TEXT("Reducer begins"), Same.Reducer.Begin(0, 500, 5000, Same.Error));
+    TestTrue(TEXT("Reducer begins"), Same.Reducer.Begin(0, 500, 5000, CaptureCooldownMs, Same.Error));
     Same.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
     Same.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
     Same.Close(0, false, TEXT("Open"));
@@ -402,7 +399,7 @@ bool FLDCaptureContestPauseTest::RunTest(const FString& Parameters)
     Same.ExpectSolo(B, 201, 701, TEXT("Facts of one boundary are reduced in order: the holder's exit hands nothing over"));
 
     FCaptureReducerProbe Cap{*this};
-    TestTrue(TEXT("Reducer begins"), Cap.Reducer.Begin(0, 500, 5000, Cap.Error));
+    TestTrue(TEXT("Reducer begins"), Cap.Reducer.Begin(0, 500, 5000, CaptureCooldownMs, Cap.Error));
     Cap.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
     Cap.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
     Cap.Close(0, false, TEXT("Open"));
@@ -412,7 +409,6 @@ bool FLDCaptureContestPauseTest::RunTest(const FString& Parameters)
     FCaptureReducerProbe Inside = Cap;
     Inside.Add(CapturePresence(BodyB, CaptureMs(460), false), TEXT("B leaves"));
     Inside.Add(CapturePresence(BodyB, CaptureMs(515), true), TEXT("B re-enters after the resumed spray"));
-    TestEqual(TEXT("A spray inside a step never ends the match"), Inside.Reducer.CompletionInsideMs(520), MAX_int64);
     Inside.Close(520, false, TEXT("The step closes through the resumed spray"));
     Inside.ExpectGuard(A, ELDCircleState::Contested, 0, 5,
         TEXT("The resumed spray lands at its real instant inside the step; the later entry meets the owner and freezes his guard"));
@@ -435,7 +431,7 @@ bool FLDCapturePausedContestStepsTest::RunTest(const FString& Parameters)
     const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
     const FLDCombatBodyRef BodyA = CaptureTestBody(A, 1), BodyB = CaptureTestBody(B, 1);
     FCaptureReducerProbe Probe{*this};
-    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, SprayMs, GuardMs, Probe.Error));
+    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, SprayMs, GuardMs, CaptureCooldownMs, Probe.Error));
     Probe.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
     Probe.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
     Probe.Close(0, false, TEXT("Open"));
@@ -458,11 +454,10 @@ bool FLDCapturePausedContestStepsTest::RunTest(const FString& Parameters)
     // The step in which the holder becomes sole again sprays at his exact resumed instant and goes on.
     const int64 End = Now + MaxStepMs;
     Probe.Add(CapturePresence(BodyB, CaptureSeconds((double(Now) + 6.5) / 1000.), false), TEXT("B leaves inside the step"));
-    TestEqual(TEXT("A resumed spray inside the step is no completion of the match"), Probe.Reducer.CompletionInsideMs(End), MAX_int64);
     Probe.Close(End, false, TEXT("The resumed step closes as an ordinary boundary"));
     Probe.ExpectGuard(A, ELDCircleState::Guarded, Now + 8 + GuardMs, 0,
         TEXT("The resumed spray lands one millisecond after the resume and the guard starts there"));
-    TestEqual(TEXT("The driver next stops at the guard win"), Probe.Reducer.NextDueMs(), Now + 8 + GuardMs);
+    TestEqual(TEXT("The driver next stops at the mint"), Probe.Reducer.NextDueMs(), Now + 8 + GuardMs);
     return true;
 }
 
@@ -475,7 +470,7 @@ bool FLDCaptureSprayInterruptTest::RunTest(const FString& Parameters)
     const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
     const FLDCombatBodyRef BodyA = CaptureTestBody(A, 1), BodyB = CaptureTestBody(B, 1);
     FCaptureReducerProbe Probe{*this};
-    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 500, 5000, Probe.Error));
+    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 500, 5000, CaptureCooldownMs, Probe.Error));
     Probe.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
     Probe.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
     Probe.Close(0, false, TEXT("Open"));
@@ -533,7 +528,7 @@ bool FLDCaptureGraffitiClearedTest::RunTest(const FString& Parameters)
     const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
     const FLDCombatBodyRef BodyA = CaptureTestBody(A, 1), BodyB = CaptureTestBody(B, 1);
     FCaptureReducerProbe Probe{*this};
-    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 100, 5000, Probe.Error));
+    TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 100, 5000, CaptureCooldownMs, Probe.Error));
     Probe.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
     Probe.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
     Probe.Close(0, false, TEXT("Open"));
@@ -550,7 +545,6 @@ bool FLDCaptureGraffitiClearedTest::RunTest(const FString& Parameters)
     Leave.Add(CaptureFact(ELDCaptureEventKind::Left, BodyA, CaptureMs(200), ELDCommitPhase::Session), TEXT("The owner leaves the match"));
     Leave.Close(200, false, TEXT("Owner departure"));
     Leave.ExpectGuard(A, ELDCircleState::Empty, 0, 100, TEXT("Departure cannot erase prior objective contribution"));
-    TestFalse(TEXT("A departed owner cannot win a timeout"), Leave.Reducer.TimeoutWinner().IsValid());
 
     Probe.Add(CapturePresence(BodyA, CaptureMs(150), false), TEXT("The owner walks away"));
     Probe.Add(CapturePresence(BodyB, CaptureMs(160), true), TEXT("B sprays alone"));
@@ -567,80 +561,6 @@ bool FLDCaptureGraffitiClearedTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCaptureBankedGuardTest, "Lockdown.Rules.DemoCapture.ShowdownContribution",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCaptureBankedGuardTest::RunTest(const FString& Parameters)
-{
-    const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
-    const FLDCombatBodyRef BodyA = CaptureTestBody(A, 1), BodyB = CaptureTestBody(B, 1);
-    FCaptureReducerProbe Probe{*this};
-    Probe.Reducer.Begin(0, 100, 2000, Probe.Error);
-    Probe.Add(CaptureJoined(BodyA, true), TEXT("A enters"));
-    Probe.Add(CaptureJoined(BodyB, false), TEXT("B waits"));
-    Probe.Close(0, false, TEXT("Unlock"));
-    TestFalse(TEXT("Standing alone without a completed objective is no timeout win"), Probe.Reducer.TimeoutWinner().IsValid());
-    Probe.Close(100, false, TEXT("A sprays"));
-    Probe.Add(CapturePresence(BodyB, CaptureMs(600), true), TEXT("B contests"));
-    Probe.Add(CapturePresence(BodyA, CaptureMs(600), false), TEXT("A is displaced"));
-    Probe.Close(600, false, TEXT("Simultaneous contest and displacement"));
-    TestEqual(TEXT("Only actual exclusive guarding is banked"), Probe.Reducer.GetBankedGuardMs(A), int64(500));
-    Probe.ExpectGuard(A, ELDCircleState::Solo, 0, 500, TEXT("Displacement pauses current guard"));
-    Probe.Close(700, false, TEXT("B completes repaint"));
-    TestEqual(TEXT("Repaint does not erase historical guard"), Probe.Reducer.GetBankedGuardMs(A), int64(500));
-    Probe.Add(CapturePresence(BodyB, CaptureMs(900), false), TEXT("B leaves"));
-    Probe.Close(900, false, TEXT("B banks exclusive guard"));
-    TestEqual(TEXT("Banked leader beats the current graffiti owner"), Probe.Reducer.TimeoutWinner(), A);
-    Probe.Add(CaptureFact(ELDCaptureEventKind::Died, BodyA, CaptureMs(1000), ELDCommitPhase::DeathsAndRewards), TEXT("A dies"));
-    Probe.Close(1000, false, TEXT("Death settles before timeout eligibility"));
-    TestEqual(TEXT("A dead contribution leader cannot be crowned"), Probe.Reducer.TimeoutWinner(), B);
-    const FLDCombatBodyRef NextA = CaptureTestBody(A, 2);
-    Probe.Add(CaptureFact(ELDCaptureEventKind::Respawned, NextA, CaptureMs(1100), ELDCommitPhase::RespawnsAndWorld, false, 1200),
-        TEXT("A returns protected"));
-    Probe.Close(1100, false, TEXT("Respawn"));
-    TestEqual(TEXT("Protection grants no objective eligibility"), Probe.Reducer.TimeoutWinner(), B);
-    Probe.Add(CaptureFact(ELDCaptureEventKind::ProtectionEnded, NextA, CaptureMs(1200), ELDCommitPhase::Session), TEXT("Protection ends"));
-    Probe.Close(1200, false, TEXT("Eligible again"));
-    TestEqual(TEXT("Historical contribution survives a new life"), Probe.Reducer.TimeoutWinner(), A);
-    Probe.Close(1500, false, TEXT("An empty zone never accrues more guard"));
-    TestEqual(TEXT("No phantom guard across death, repaint or respawn"), Probe.Reducer.GetBankedGuardMs(A), int64(500));
-
-    FCaptureReducerProbe Tie{*this};
-    Tie.Reducer.Begin(0, 100, 2000, Tie.Error);
-    Tie.Add(CaptureJoined(BodyA, true), TEXT("A enters tie fixture"));
-    Tie.Add(CaptureJoined(BodyB, false), TEXT("B waits in tie fixture"));
-    Tie.Close(0, false, TEXT("Unlock tie fixture"));
-    Tie.Close(100, false, TEXT("A sprays tie fixture"));
-    Tie.Add(CapturePresence(BodyA, CaptureMs(200), false), TEXT("A leaves after 100 ms"));
-    Tie.Add(CapturePresence(BodyB, CaptureMs(300), true), TEXT("B enters"));
-    Tie.Close(300, false, TEXT("Repaint starts"));
-    Tie.Close(400, false, TEXT("B sprays"));
-    Tie.Add(CapturePresence(BodyB, CaptureMs(500), false), TEXT("B leaves after 100 ms"));
-    Tie.Close(500, false, TEXT("Equal legal contribution"));
-    TestFalse(TEXT("No GUID, kills or map iteration order breaks an objective tie"), Tie.Reducer.TimeoutWinner().IsValid());
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDShowdownRespawnTest, "Lockdown.Rules.DemoCapture.ShowdownRespawnCutoff",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDShowdownRespawnTest::RunTest(const FString& Parameters)
-{
-    FLDDemoContentParameters Content;
-    Content.CaptureSprayMs=3500;Content.CaptureGuardMs=20000;
-    Content.ShowdownUnlockDelayMs=10000;Content.ShowdownDurationMs=240000;
-    Content.ShowdownRespawnLimit=2;Content.ShowdownFirstRespawnMs=18000;Content.ShowdownSecondRespawnMs=24000;
-    Content.ShowdownRespawnCutoffMs=150000;Content.ShowdownClosureStartsMs=120000;
-    FLDShowdownParameters Value;
-    const auto* Settings=&Value;
-    FString Error;
-    TestTrue(TEXT("Showdown is derived from the validated content"), FLDShowdownParameters::FromContent(Content,Value,Error));
-    TestEqual(TEXT("A first legal death queues the first wait"), Settings->RespawnWaitMs(0, Settings->RespawnCutoffMs - 1), int64(Settings->FirstRespawnMs));
-    TestEqual(TEXT("An already used return queues the second wait"), Settings->RespawnWaitMs(1, Settings->RespawnCutoffMs - 1), int64(Settings->SecondRespawnMs));
-    TestEqual(TEXT("The cutoff itself rejects a new queue"), Settings->RespawnWaitMs(0, Settings->RespawnCutoffMs), int64(0));
-    TestEqual(TEXT("Spent returns never create another life"), Settings->RespawnWaitMs(int32(Settings->RespawnLimit), 0), int64(0));
-    TestEqual(TEXT("A regressing clock is not a respawn admission"), Settings->RespawnWaitMs(0, -1), int64(0));
-    return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCaptureProtectionTest, "Lockdown.Rules.DemoCapture.ProtectionAndContracts",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCaptureProtectionTest::RunTest(const FString& Parameters)
@@ -649,7 +569,7 @@ bool FLDCaptureProtectionTest::RunTest(const FString& Parameters)
     const FLDCombatBodyRef BodyA = CaptureTestBody(A, 1), FirstB = CaptureTestBody(B, 1), SecondB = CaptureTestBody(B, 2);
     auto Prepare = [&](FCaptureReducerProbe& Probe, int64 ProtectedUntilMs)
     {
-        TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 500, 5000, Probe.Error));
+        TestTrue(TEXT("Reducer begins"), Probe.Reducer.Begin(0, 500, 5000, CaptureCooldownMs, Probe.Error));
         Probe.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
         Probe.Add(CaptureJoined(FirstB, false), TEXT("B joins outside"));
         Probe.Close(0, false, TEXT("Open"));
@@ -686,23 +606,23 @@ bool FLDCaptureProtectionTest::RunTest(const FString& Parameters)
 
     FCaptureReducerProbe Missing{*this};
     Prepare(Missing, 300);
-    TOptional<FLDCaptureProposal> Proposal;
     TestFalse(TEXT("A protection deadline without its life fact is an explicit contract failure"),
-        Missing.Reducer.CloseBoundary(300, Proposal, Missing.Error));
+        Missing.Reducer.CloseBoundary(300, Missing.Error));
     TestFalse(TEXT("Contract failure is explained"), Missing.Error.IsEmpty());
 
     FCaptureReducerProbe Skip{*this};
-    TestTrue(TEXT("Reducer begins"), Skip.Reducer.Begin(0, 100, 400, Skip.Error));
+    TestTrue(TEXT("Reducer begins"), Skip.Reducer.Begin(0, 100, 400, CaptureCooldownMs, Skip.Error));
     Skip.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
     Skip.Close(0, false, TEXT("Open"));
     Skip.Close(100, false, TEXT("Spray"));
-    TestFalse(TEXT("A driver that skips the guard win fails loudly"),
-        Skip.Reducer.CloseBoundary(501, Proposal, Skip.Error) || Proposal.IsSet());
+    Skip.Close(501, true, TEXT("A boundary past the guard"));
+    TestTrue(TEXT("A guard due inside a step mints at its own instant"), Skip.MintedOnce(A, 500));
 
     FCaptureReducerProbe Refuse{*this};
-    TestFalse(TEXT("A spray or guard without a positive duration is refused"),
-        Refuse.Reducer.Begin(1000, 0, 500, Refuse.Error) || Refuse.Reducer.Begin(1000, 500, 0, Refuse.Error));
-    TestTrue(TEXT("Reducer begins"), Refuse.Reducer.Begin(1000, 500, 5000, Refuse.Error));
+    TestFalse(TEXT("A spray, guard or cooldown without a positive duration is refused"),
+        Refuse.Reducer.Begin(1000, 0, 500, CaptureCooldownMs, Refuse.Error) || Refuse.Reducer.Begin(1000, 500, 0, CaptureCooldownMs, Refuse.Error)
+        || Refuse.Reducer.Begin(1000, 500, 500, 0, Refuse.Error));
+    TestTrue(TEXT("Reducer begins"), Refuse.Reducer.Begin(1000, 500, 5000, CaptureCooldownMs, Refuse.Error));
     Refuse.Add(CaptureJoined(BodyA, false), TEXT("A joins"));
     TestFalse(TEXT("A contender cannot join twice"), Refuse.Reducer.Enqueue(CaptureJoined(BodyA, false), Refuse.Error));
     TestFalse(TEXT("Presence must name the current body"),
@@ -856,32 +776,35 @@ bool FLDCaptureViewsTest::RunTest(const FString& Parameters)
     Malformed([](FLDPublicMatchView& View) { View.CircleState = ELDCircleState::Contested; },
         TEXT("A contest exposes no running segment"));
     Malformed([](FLDPublicMatchView& View) { View.PausedProgressMs = 1000; }, TEXT("A running segment has no paused progress"));
-    Malformed([](FLDPublicMatchView& View) { View.OwnerBankedGuardMs = -1; }, TEXT("Public guard contribution cannot be negative"));
     FLDPublicMatchView Final = Open;
     Final.Timeline.Generation=Final.Generation;Final.Timeline.Stage=ELDMatchStage::FinalField;
     Final.Showdown.bStarted=true;Final.Showdown.StartedAtMs=110000;Final.Showdown.EndsAtMs=350000;
-    Final.Showdown.RespawnsCloseAtMs=260000;Final.Showdown.ClosureAtMs=230000;
-    Final.Showdown.SprayMs=3500;Final.Showdown.GuardMs=20000;
-    Final.Showdown.CentreCm=FVector(13000,0,0);Final.Showdown.InitialRadiusCm=1800;Final.Showdown.FinalRadiusCm=600;
-    Final.PoleCentreCm=Final.Showdown.CentreCm;Final.PoleRadiusCm=300.f;
+    Final.Showdown.SprayMs=3500;Final.Showdown.GuardMs=20000;Final.Showdown.DeliverMs=1500;Final.Showdown.WinScore=3;
+    FLDTurfView& FinalTurf=Final.Turfs.AddDefaulted_GetRef();FinalTurf.CentreCm=FVector(13000,3500,0);FinalTurf.RadiusCm=400;
+    FLDDeliveryGateView& FinalGate=Final.Gates.AddDefaulted_GetRef();FinalGate.CentreCm=FVector(11500,2500,0);FinalGate.RadiusCm=250;
     TestTrue(TEXT("A coherent public final arena and its clocks are accepted"),LDCapture::ValidatePublicMatchView(Final,Error));
     {
         FLDPublicMatchView Bad=Final;
-        Bad.PoleRadiusCm=0.f;
-        TestFalse(TEXT("The final field publishes its flagpole zone"),LDCapture::ValidatePublicMatchView(Bad,Error));
+        FLDTurfScoreView& Score=Bad.Scores.AddDefaulted_GetRef();Score.Contender=FGuid::NewGuid();Score.Score=4;
+        TestFalse(TEXT("A turf score never passes the winning score"),LDCapture::ValidatePublicMatchView(Bad,Error));
         Bad=Final;
-        Bad.CageUntilMs=120000;
-        TestFalse(TEXT("A cage names its circle"),LDCapture::ValidatePublicMatchView(Bad,Error));
-        Bad.CageCentreCm=Final.PoleCentreCm;Bad.CageRadiusCm=300.f;
-        TestFalse(TEXT("A standing cage publishes its integrity"),LDCapture::ValidatePublicMatchView(Bad,Error));
-        Bad.CageIntegrityBp=10000;
-        TestTrue(TEXT("A standing cage is public"),LDCapture::ValidatePublicMatchView(Bad,Error));
+        FLDEmblemView& Emblem=Bad.Emblems.AddDefaulted_GetRef();Emblem.Serial=1;Emblem.PositionCm=FinalTurf.CentreCm;
+        TestFalse(TEXT("A dropped emblem publishes when it expires"),LDCapture::ValidatePublicMatchView(Bad,Error));
+        Bad.Emblems[0].ExpireAtMs=120000;
+        TestTrue(TEXT("A dropped emblem on the ground is public"),LDCapture::ValidatePublicMatchView(Bad,Error));
+        Bad.Emblems[0].SourceTurf=1;
+        TestFalse(TEXT("An emblem names a published turf"),LDCapture::ValidatePublicMatchView(Bad,Error));
+        Bad=Final;
+        Bad.Turfs[0].CircleState=ELDCircleState::Cooling;
+        TestFalse(TEXT("A cooling turf publishes when it reopens"),LDCapture::ValidatePublicMatchView(Bad,Error));
+        Bad.Turfs[0].CoolUntilMs=130000;
+        TestTrue(TEXT("A cooling turf is public"),LDCapture::ValidatePublicMatchView(Bad,Error));
         FLDPublicMatchView Field=Open;
-        Field.PoleRadiusCm=300.f;
-        TestFalse(TEXT("Only the final field publishes the flagpole zone"),LDCapture::ValidatePublicMatchView(Field,Error));
+        Field.Gates=Final.Gates;
+        TestFalse(TEXT("Only the final field publishes turfs and gates"),LDCapture::ValidatePublicMatchView(Field,Error));
     }
-    Final.Showdown.RespawnsCloseAtMs=Final.Showdown.EndsAtMs;
-    TestFalse(TEXT("Respawn admission must close before the terminal clock"),LDCapture::ValidatePublicMatchView(Final,Error));
+    Final.Showdown.WinScore=0;
+    TestFalse(TEXT("The final field publishes its winning score"),LDCapture::ValidatePublicMatchView(Final,Error));
     FLDPublicMatchView Paused = Open;
     ++Paused.PublicRevision;
     Paused.CircleState = ELDCircleState::Contested;
@@ -921,7 +844,7 @@ bool FLDCaptureViewsTest::RunTest(const FString& Parameters)
         FLDPublicMatchView Scratch = Latest;
         TestEqual(What, LDCapture::AcceptPublicMatchView(Candidate, Scratch, Error), ELDLobbyProjectionResult::Malformed);
     };
-    MalformedOwned(Owned, [](FLDPublicMatchView& View) { View.GuardDueAtMs = 140000; }, TEXT("A paused guard has no win instant"));
+    MalformedOwned(Owned, [](FLDPublicMatchView& View) { View.GuardDueAtMs = 140000; }, TEXT("A paused guard has no mint instant"));
     MalformedOwned(Owned, [](FLDPublicMatchView& View) { View.GuardKeptMs = -1; }, TEXT("Kept guard progress is not negative"));
     MalformedOwned(Owned, [](FLDPublicMatchView& View) { View.Occupier = View.GraffitiOwner; }, TEXT("The owner never sprays"));
     MalformedOwned(Owned, [](FLDPublicMatchView& View) { View.GraffitiPresentation = uint8(LDMatchLifecycle::MaxContenders); }, TEXT("The owner's tint is a roster slot"));
@@ -933,7 +856,7 @@ bool FLDCaptureViewsTest::RunTest(const FString& Parameters)
     FLDPublicMatchView GuardedLatest = Latest;
     TestEqual(TEXT("The owner alone in the zone shows his running guard"),
         LDCapture::AcceptPublicMatchView(Guarded, GuardedLatest, Error), ELDLobbyProjectionResult::Accepted);
-    MalformedOwned(Guarded, [](FLDPublicMatchView& View) { View.GuardDueAtMs = 0; }, TEXT("A running guard names its win instant"));
+    MalformedOwned(Guarded, [](FLDPublicMatchView& View) { View.GuardDueAtMs = 0; }, TEXT("A running guard names its mint instant"));
     MalformedOwned(Guarded, [](FLDPublicMatchView& View) { View.GraffitiOwner.Invalidate(); View.GraffitiPresentation = 0; View.GuardDueAtMs = 0; },
         TEXT("A guarded zone names its owner"));
     FLDPublicMatchView Frozen = Guarded;
@@ -964,7 +887,7 @@ bool FLDCaptureViewsTest::RunTest(const FString& Parameters)
     Result.Generation = 2;
     Result.ResultId = FGuid::NewGuid();
     Result.ResultSerial = 1;
-    Result.Reason = ELDMatchEndReason::GuardSucceeded;
+    Result.Reason = ELDMatchEndReason::ScoreReached;
     Result.Winner = Open.Occupier;
     Result.StartedAtMs = 0;
     Result.EndedAtMs = 150000;
@@ -989,10 +912,10 @@ bool FLDCaptureViewsTest::RunTest(const FString& Parameters)
     BadResult([](FLDResultView& View) { View.Reason = ELDMatchEndReason::NoChampion; }, TEXT("No-champion results never name a winner"));
     BadResult([](FLDResultView& View) { View.Rows[0].BankedGuardMs = -1; }, TEXT("Historical objective contribution is nonnegative"));
     FLDResultView Timeout=Result;
-    Timeout.Reason=ELDMatchEndReason::ObjectiveTimeout;Timeout.Rows[0].BankedGuardMs=5000;
-    TestTrue(TEXT("Objective timeout may crown a listed contribution winner"),LDCapture::ValidateResultView(Timeout,Error));
+    Timeout.Reason=ELDMatchEndReason::ScoreTimeout;Timeout.Rows[0].TurfScore=2;
+    TestTrue(TEXT("A score timeout crowns a listed leader"),LDCapture::ValidateResultView(Timeout,Error));
     Timeout.Winner.Invalidate();
-    TestTrue(TEXT("Objective timeout may end without a champion"),LDCapture::ValidateResultView(Timeout,Error));
+    TestFalse(TEXT("A score timeout always names its leader; a tie ends as no champion"),LDCapture::ValidateResultView(Timeout,Error));
     FLDResultView SixHumans=Result;
     SixHumans.Rows[2].Kind=ELDContenderKind::Human;
     for (int32 Index=3; Index<6; ++Index)
@@ -1265,7 +1188,7 @@ bool FLDCaptureSessionTest::RunTest(const FString& Parameters)
     { return false; }
     Mode->MatchPhase = ELDMatchPhase::Development;
     TestEqual(TEXT("No other build summary is read while the match is open"), BuildsRead, 0);
-    TestTrue(TEXT("The approved timing starts the reducer"), Mode->CaptureReducer.Begin(120000, 3500, 20000, Error));
+    TestTrue(TEXT("The approved timing starts the reducer"), Mode->CaptureReducer.Begin(120000, 3500, 20000, CaptureCooldownMs, Error));
     FLDSessionRequest Request;
     Request.Key = {Generation, 1};
     Request.Command = ELDSessionCommand::EndMatch;
@@ -1350,112 +1273,4 @@ bool FLDCaptureSessionTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDShowdownAntiStalemateTest, "Lockdown.Rules.DemoCapture.ShowdownAntiStalemate",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDShowdownAntiStalemateTest::RunTest(const FString& Parameters)
-{
-    const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid(), C = FGuid::NewGuid();
-    const FLDCombatBodyRef BodyA = CaptureTestBody(A, 1), BodyB = CaptureTestBody(B, 1);
-
-    // 1. 3-step spray ratchets (1.15s / 2.30s / 3.50s), 7s / 14s guard latches, and +4.0s Showdown kill advance.
-    FCaptureReducerProbe Probe{*this};
-    Probe.Reducer.Begin(0, 3500, 20000, Probe.Error);
-    Probe.Reducer.SetShowdownRatchets({1150, 2300}, {7000, 14000}, 4000);
-    Probe.Add(CaptureJoined(BodyA, true), TEXT("A enters"));
-    Probe.Add(CaptureJoined(BodyB, false), TEXT("B outside"));
-    Probe.Close(0, false, TEXT("Open"));
-    Probe.Add(CaptureInterrupt(BodyA, 800), TEXT("Interrupted before 1.15s"));
-    Probe.Close(800, false, TEXT("Sub-ratchet interrupt resets to 0"));
-    Probe.ExpectSolo(A, 800, 4300, TEXT("Sub-1.15s interrupt restarts from 0"));
-    Probe.Add(CaptureInterrupt(BodyA, 2100), TEXT("Interrupted at 1.3s progress (>= 1.15s)"));
-    Probe.Close(2100, false, TEXT("First ratchet holds 1.15s"));
-    Probe.ExpectSolo(A, 950, 4450, TEXT("Interrupted after 1.15s keeps the 1.15s floor (2.35s left)"));
-    Probe.Add(CaptureInterrupt(BodyA, 3400), TEXT("Interrupted at 2.45s progress (>= 2.30s)"));
-    Probe.Close(3400, false, TEXT("Second ratchet holds 2.30s"));
-    Probe.ExpectSolo(A, 1100, 4600, TEXT("Interrupted after 2.30s keeps the 2.30s floor (1.20s left)"));
-    Probe.Close(4600, false, TEXT("Spray completes at 4600ms"));
-    Probe.ExpectGuard(A, ELDCircleState::Guarded, 24600, 0, TEXT("A owns pole and begins 20s guard"));
-
-    // Guard reaches 7.5s (at 12100ms), then B steps inside to contest; guard pauses at 7500ms (>= 7000ms latch).
-    Probe.Add(CapturePresence(BodyB, CaptureMs(12100), true), TEXT("B contests at 7.5s guard"));
-    Probe.Close(12100, false, TEXT("Guard frozen"));
-    Probe.ExpectGuard(A, ELDCircleState::Contested, 0, 7500, TEXT("Guard freezes at 7.5s"));
-    // A kills B at 13000ms: +4.0s kill advance brings guard from 7.5s to 11.5s and resumes uncontested (8.5s remaining -> due 21500ms).
-    FLDCaptureEvent KillB = CaptureFact(ELDCaptureEventKind::Died, BodyB, CaptureMs(13000), ELDCommitPhase::DeathsAndRewards);
-    KillB.Killer = A;
-    Probe.Add(KillB, TEXT("A kills B in Showdown"));
-    Probe.Close(13000, false, TEXT("Showdown kill advances guard by +4.0s"));
-    Probe.ExpectGuard(A, ELDCircleState::Guarded, 21500, 0, TEXT("Guard advances to 11.5s, due at 21500ms"));
-    TestEqual(TEXT("Effective guard progress reflects live 11.5s progress for the current owner"),
-        Probe.Reducer.GetEffectiveGuardMs(A, 13000), int64(11500));
-    TestEqual(TEXT("Non-owner has 0 effective guard progress even if they had historical banked guard"),
-        Probe.Reducer.GetEffectiveGuardMs(B, 13000), int64(0));
-
-    // 2. Percentage-based Showdown timeout tiebreaker across main (20s) and private (28s) poles -> kills -> damage.
-    TArray<FLDShowdownTimeoutCandidate> Candidates = {
-        {A, true, 14000, 20000, 0, 0, 1}, // 70.0% on main pole
-        {B, true, 18000, 28000, 5, 99999, 1}, // 64.3% on private pole (more absolute ms, lower %)
-    };
-    TestEqual(TEXT("Higher guard completion percentage beats higher absolute guard seconds"),
-        FLDCaptureReducer::ResolveShowdownTimeoutWinner(Candidates), A);
-    Candidates = {
-        {A, true, 10000, 20000, 1, 50000, 1}, // 50%, 1 kill
-        {B, true, 14000, 28000, 2, 10000, 1}, // 50%, 2 kills
-    };
-    TestEqual(TEXT("Equal guard percentage breaks ties by Showdown kills"),
-        FLDCaptureReducer::ResolveShowdownTimeoutWinner(Candidates), B);
-    Candidates = {
-        {A, true, 0, 20000, 1, 25000, 0},
-        {B, true, 0, 20000, 1, 42000, 0},
-        {C, false, 19000, 20000, 9, 99999, 3}, // dead/ineligible
-    };
-    TestEqual(TEXT("Equal guard percentage and kills break ties by Showdown damage among living contenders"),
-        FLDCaptureReducer::ResolveShowdownTimeoutWinner(Candidates), B);
-    Candidates = {
-        {A, true, 0, 20000, 0, 0, 2}, // lost graffiti; completed sprays are an objective contribution
-        {B, true, 0, 20000, 0, 0, 0},
-    };
-    TestEqual(TEXT("Completed sprays make the only contributor the timeout winner"),
-        FLDCaptureReducer::ResolveShowdownTimeoutWinner(Candidates), A);
-    Candidates = {
-        {A, true, 10000, 20000, 1, 25000, 3},
-        {B, true, 14000, 28000, 1, 25000, 1},
-    };
-    TestEqual(TEXT("Non-zero three-tier tie ignores historical CompletedSprays and yields no winner"),
-        FLDCaptureReducer::ResolveShowdownTimeoutWinner(Candidates), FGuid());
-    return true;
-}
-// SHOWDOWN.GuardRatchetSec: an owner painted over past 7 s starts his next graffiti's guard from 7 s; the timeout reads the
-// guard he held over the whole showdown.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDShowdownGuardFloorTest, "Lockdown.Rules.DemoCapture.ShowdownGuardFloor",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDShowdownGuardFloorTest::RunTest(const FString& Parameters)
-{
-    const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
-    const FLDCombatBodyRef BodyA = CaptureTestBody(A, 1), BodyB = CaptureTestBody(B, 1);
-    FCaptureReducerProbe Probe{*this};
-    Probe.Reducer.Begin(0, 3500, 20000, Probe.Error);
-    Probe.Reducer.SetShowdownRatchets({1150, 2300}, {7000, 14000}, 4000);
-    Probe.Add(CaptureJoined(BodyA, true), TEXT("A enters"));
-    Probe.Add(CaptureJoined(BodyB, false), TEXT("B outside"));
-    Probe.Close(0, false, TEXT("Open"));
-    Probe.Close(3500, false, TEXT("A sprays"));
-    Probe.ExpectGuard(A, ELDCircleState::Guarded, 23500, 0, TEXT("A guards from 3.5 s"));
-    Probe.Add(CapturePresence(BodyA, CaptureMs(11000), false), TEXT("A leaves at 7.5 s guard"));
-    Probe.Add(CapturePresence(BodyB, CaptureMs(11000), true), TEXT("B enters alone"));
-    Probe.Close(11000, false, TEXT("B sprays over A's graffiti"));
-    Probe.Close(14500, false, TEXT("B's spray completes"));
-    Probe.ExpectGuard(B, ELDCircleState::Guarded, 34500, 0, TEXT("B guards from zero"));
-    TestEqual(TEXT("A keeps the 7 s floor he passed"), Probe.Reducer.GetGuardFloorMs(A), int64(7000));
-    Probe.Add(CapturePresence(BodyB, CaptureMs(15000), false), TEXT("B leaves at 0.5 s guard"));
-    Probe.Add(CapturePresence(BodyA, CaptureMs(15000), true), TEXT("A returns alone"));
-    Probe.Close(15000, false, TEXT("A sprays again"));
-    Probe.Close(18500, false, TEXT("A's spray completes"));
-    Probe.ExpectGuard(A, ELDCircleState::Guarded, 31500, 0, TEXT("A's new guard starts at his 7 s floor"));
-    TestEqual(TEXT("B passed no checkpoint"), Probe.Reducer.GetGuardFloorMs(B), int64(0));
-    TestEqual(TEXT("A's showdown guard is his 7.5 s first tenure plus the running 1.5 s"),
-        Probe.Reducer.GetHistoricalGuardMs(A, 20000), int64(9000));
-    TestEqual(TEXT("A's current guard counts from the floor"), Probe.Reducer.GetEffectiveGuardMs(A, 20000), int64(8500));
-    return true;
-}
 #endif

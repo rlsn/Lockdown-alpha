@@ -93,7 +93,7 @@ bool FLDPacingFlagTest::RunTest(const FString& Parameters)
     Idle.Begin(P, Flags, FVector(5000, 5000, 0), 9, Error);
     Idle.Advance(100000);
     bGood &= TestTrue(TEXT("A flag nobody sprayed expires at its close"), Idle.Advance(130000) && Idle.View.Phase == ELDObjectivePhase::Expired);
-    bGood &= TestTrue(TEXT("Segment 2 draws its own flag"), Idle.Advance(2 * P.FieldSegmentMs + 90000) && Idle.View.Serial == 3
+    bGood &= TestTrue(TEXT("Segment 2 draws its own flag"), Idle.Advance(LDPacing::FieldSegmentStartMs(P, 2) + 90000) && Idle.View.Serial == 3
         && Idle.View.Kind == ELDObjectiveKind::MiniFlag);
     FLDObjectiveState Bad;
     bGood &= TestFalse(TEXT("No mini flag point refuses the objectives"), Bad.Begin(P, {}, FVector::ZeroVector, 1, Error) || Error.IsEmpty());
@@ -108,15 +108,14 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Approved: a 40 s arena of 900 cm, its winner offered five cards"),
+    bool bGood = TestTrue(TEXT("Approved: a 40 s arena of 900 cm; its winner takes 2 points, the mini flag 1"),
         P.Objective.ArenaMs == 40000 && P.Objective.ArenaRadiusCm.Numerator == 900 * P.Objective.ArenaRadiusCm.Denominator
-        && LDProgression::CardOfferSize(P, ELDCardOfferSource::Arena) == 5
-        && LDProgression::CardOfferSize(P, ELDCardOfferSource::MiniFlag) == 3);
+        && P.Objective.ArenaPoints == 2 && P.Objective.FlagPoints == 1);
     FLDObjectiveState State;
     FString Error;
     const FVector Flagpole(4000, 2000, 0);
     if (!TestTrue(TEXT("The objectives begin"), State.Begin(P, Points(TEXT("mini_flag"), 3), Flagpole, 5, Error))) { return false; }
-    const int64 Open = P.FieldSegmentMs + P.Objective.StartMs;
+    const int64 Open = LDPacing::FieldSegmentStartMs(P, 1) + P.Objective.StartMs;
     State.Advance(Open);
     bGood &= TestTrue(TEXT("Segment 1 opens the arena around the flagpole"), State.View.Kind == ELDObjectiveKind::Arena
         && State.View.Phase == ELDObjectivePhase::Open && State.View.CentreCm.Equals(Flagpole) && State.View.ClosesAtT == Open + 40000);
@@ -152,8 +151,8 @@ bool FLDPacingObjectiveKeptTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The objectives begin"), State.Begin(P, Points(TEXT("mini_flag"), 3), Flagpole, 5, Error))) { return false; }
     bool bGood = true;
     int32 Changes = 0;
-    for (int64 T = 0; T <= P.FieldSegmentMs + P.Objective.StartMs + 1000; T += 50) { Changes += State.Advance(T) ? 1 : 0; }
-    const int64 Open = P.FieldSegmentMs + P.Objective.StartMs;
+    for (int64 T = 0; T <= LDPacing::FieldSegmentStartMs(P, 1) + P.Objective.StartMs + 1000; T += 50) { Changes += State.Advance(T) ? 1 : 0; }
+    const int64 Open = LDPacing::FieldSegmentStartMs(P, 1) + P.Objective.StartMs;
     // Segment 0: announced, opened, expired; segment 1: announced, opened.
     bGood &= TestEqual(TEXT("Each objective boundary changes the view once"), Changes, 5);
     bGood &= TestTrue(TEXT("The arena is open"), State.View.Serial == 2 && State.View.Phase == ELDObjectivePhase::Open);
@@ -163,7 +162,7 @@ bool FLDPacingObjectiveKeptTest::RunTest(const FString& Parameters)
         bGood &= TestFalse(TEXT("A later step of the arena changes nothing"), State.Advance(T));
     }
     bGood &= TestEqual(TEXT("The arena's damage is kept to its close"), State.ArenaWinner({At(1, Flagpole)}), At(1, Flagpole).Contender);
-    const int64 FlagOpen = 2 * P.FieldSegmentMs + P.Objective.StartMs;
+    const int64 FlagOpen = LDPacing::FieldSegmentStartMs(P, 2) + P.Objective.StartMs;
     State.Advance(FlagOpen);
     const FVector Centre = State.View.CentreCm;
     bool bChanged = false;
@@ -176,7 +175,7 @@ bool FLDPacingObjectiveKeptTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("A sole sprayer stepped every frame wins the flag"), bWon && State.View.Phase == ELDObjectivePhase::Won
         && State.View.Winner == At(2, Centre).Contender && State.View.Serial == 3);
     // A won objective stays won through every later step: its reward (once per serial) is never owed again.
-    for (int64 T = FlagOpen + P.Objective.FlagSprayMs + 50; T <= 3 * P.FieldSegmentMs; T += 50)
+    for (int64 T = FlagOpen + P.Objective.FlagSprayMs + 50; T <= LDPacing::TimedFieldMs(P); T += 50)
     {
         bGood &= TestFalse(TEXT("A later step after the win changes nothing"), State.Advance(T)
             || State.StepFlag(T, {At(2, Centre)}, bChanged));
@@ -192,7 +191,7 @@ bool FLDPacingObjectiveKeptTest::RunTest(const FString& Parameters)
     bGood &= TestFalse(TEXT("The arena does not settle before its close"), Arena.SettleArena(Close - 1, {At(1, Flagpole)}));
     bGood &= TestTrue(TEXT("Its close settles it won, reported once"), Arena.SettleArena(Close, {At(1, Flagpole)})
         && Arena.View.Phase == ELDObjectivePhase::Won && Arena.View.Winner == At(1, Flagpole).Contender);
-    for (int64 T = Close; T < 2 * P.FieldSegmentMs; T += 50)
+    for (int64 T = Close; T < LDPacing::FieldSegmentEndMs(P, 1); T += 50)
     {
         bGood &= TestFalse(TEXT("A later step after the arena's win changes nothing"), Arena.Advance(T)
             || Arena.SettleArena(T, {At(1, Flagpole)}));
@@ -321,7 +320,7 @@ bool FLDPacingDailyTest::RunTest(const FString& Parameters)
         && LDPacing::SalePrice(P, 6, true) == 3 && LDPacing::SalePrice(P, 1, true) == 1 && LDPacing::SalePrice(P, 25, false) == 25);
     bGood &= TestTrue(TEXT("Approved delivery day: twelve drops, each lying 15 s"),
         P.Daily.DeliveryLandMs.Num() == 12 && P.Daily.DeliveryExpireMs == 15000);
-    bGood &= TestTrue(TEXT("Approved patrol day: the Boss appears at 120 s"), P.Daily.PatrolBossAppearMs == 120000);
+    bGood &= TestTrue(TEXT("Approved patrol day: the Boss appears at 135 s"), P.Daily.PatrolBossAppearMs == 135000);
     return bGood;
 }
 
@@ -342,10 +341,8 @@ bool FLDPacingAffixTest::RunTest(const FString& Parameters)
         bGood &= TestEqual(*FString::Printf(TEXT("A roll under the chance takes affix %d"), Pick + 1),
             LDPacing::RollAffix(P, false, false, P.Affix.ChanceBp - 1, Pick), ELDCampAffix(Pick + 1));
     }
-    bGood &= TestTrue(TEXT("Approved affix rewards: fridge offers three, bonus five, audit at most one point"),
-        P.Affix.FridgeCardOffer == 3 && P.Affix.BonusCardOffer == 5 && P.Affix.AuditSkillPointsMax == 1
-        && LDProgression::CardOfferSize(P, ELDCardOfferSource::CampFridge) == 3
-        && LDProgression::CardOfferSize(P, ELDCardOfferSource::CampBonus) == 5);
+    bGood &= TestTrue(TEXT("Approved affix rewards: fridge 1 point, bonus 2, audit 1 point at most once"),
+        P.Affix.FridgePoints == 1 && P.Affix.BonusPoints == 2 && P.Affix.AuditPoints == 1 && P.Affix.AuditSkillPointsMax == 1);
     // Overtime scales an exact attack speed; one with a huge denominator must not overflow when the reduced result fits.
     FLDDemoMonsterDefinition Fast;
     Fast.AttackSpeed.Numerator = 1000000000000001;
@@ -373,10 +370,10 @@ bool FLDPacingLockerTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Approved: four lockers, 150 cm, a 3 s channel, a three-card offer, out 45 s within 30..420 s"),
-        P.Explore.LockerCount == 4 && P.Explore.LockerChannelMs == 3000 && P.Explore.LockerCardOffer == 3
+    bool bGood = TestTrue(TEXT("Approved: four lockers, 150 cm, a 3 s channel, 1 point, out 45 s within 34..608 s"),
+        P.Explore.LockerCount == 4 && P.Explore.LockerChannelMs == 3000 && P.Explore.LockerPoints == 1
         && P.Explore.LockerRadiusCm.Numerator == 150 * P.Explore.LockerRadiusCm.Denominator
-        && P.Explore.LockerEarliestMs == 30000 && P.Explore.LockerLatestMs == 420000 && P.Explore.LockerStayMs == 45000);
+        && P.Explore.LockerEarliestMs == 34000 && P.Explore.LockerLatestMs == 608000 && P.Explore.LockerStayMs == 45000);
     FLDLockerState State;
     FString Error;
     const TArray<LDFieldPacing::FPoint> All = Points(TEXT("locker"), 10);
@@ -436,9 +433,9 @@ bool FLDPacingPeddlerTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDPacingRulesTesting::Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Approved: appears between 120 s and 400 s, stays 60 s, offers five cards"),
-        P.Explore.PeddlerEarliestMs == 120000 && P.Explore.PeddlerLatestMs == 400000 && P.Explore.PeddlerStayMs == 60000
-        && LDProgression::CardOfferSize(P, ELDCardOfferSource::Peddler) == 5);
+    bool bGood = TestTrue(TEXT("Approved: appears between 135 s and 570 s, stays 60 s, pays 2 points"),
+        P.Explore.PeddlerEarliestMs == 135000 && P.Explore.PeddlerLatestMs == 570000 && P.Explore.PeddlerStayMs == 60000
+        && P.Explore.PeddlerPoints == 2);
     const TArray<FName> Camps = {TEXT("camp_a"), TEXT("camp_b"), TEXT("camp_c")};
     FString Error;
     TSet<FName> Where;

@@ -42,6 +42,13 @@ namespace LDPacing
 
     // Spec §10.4: a field respawn waits LIFE.RespawnBaseSec + LIFE.RespawnPerLevelSec x level, plus DAILY.ExamRespawnBonusSec
     // on exam week.
+    // MATCH.FieldSegmentSec: the field progress T at which timed segment Segment (0-based) starts and ends, the whole timed
+    // field and its shortest segment; 0 when the lengths are missing, nonpositive or Segment is outside the timed field.
+    LOCKDOWN_API int64 FieldSegmentStartMs(const FLDDemoContentParameters& Parameters, int32 Segment);
+    LOCKDOWN_API int64 FieldSegmentEndMs(const FLDDemoContentParameters& Parameters, int32 Segment);
+    LOCKDOWN_API int64 TimedFieldMs(const FLDDemoContentParameters& Parameters);
+    LOCKDOWN_API int64 ShortestFieldSegmentMs(const FLDDemoContentParameters& Parameters);
+
     LOCKDOWN_API int64 FieldRespawnWaitMs(const FLDDemoContentParameters& Parameters, int32 Level, bool bExamWeek);
 
     // Spec §11.2: the affix of a camp spawn: Overtime for every camp on overtime day; otherwise none for a Low camp and,

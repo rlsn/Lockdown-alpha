@@ -46,48 +46,11 @@ const TCHAR* DevPanelUnit(const LDDevTest::FStatField& Field)
 }
 }
 
-TArray<LDDevPanel::FActiveRow> LDDevPanel::ActiveRows(const FLDDemoContentDefinitions& Content,const FLDProgressionView* Progression)
-{
-    TArray<FActiveRow> Rows;
-    const bool bProjected=Progression&&Progression->bValid;
-    for(const FLDDemoAbilityDefinition& Ability:Content.Abilities)
-    {
-        FActiveRow& Row=Rows.AddDefaulted_GetRef();
-        Row.Id=FName(*Ability.Id);Row.Name=LDHUD::ContentName(&Content,Ability.Id);
-        if(!bProjected){continue;}
-        if(const FLDActiveSlotView* Learned=Progression->Actives.FindByPredicate([&Row](const FLDActiveSlotView& A){return A.DefinitionId==Row.Id;}))
-        {Row.Held=EActiveHeld::Learned;Row.Slot=Learned->Slot;}
-        else if(Progression->PendingBlueprints.Contains(Row.Id)){Row.Held=EActiveHeld::Blueprint;}
-    }
-    return Rows;
-}
-
-bool LDDevPanel::AllActiveSlotsHeld(const FLDProgressionView* Progression)
-{
-    if(!Progression||!Progression->bValid){return false;}
-    bool bSlots[3]={false,false,false};
-    for(const FLDActiveSlotView& Active:Progression->Actives)
-    {
-        if(Active.Slot<3){bSlots[Active.Slot]=true;}
-    }
-    return bSlots[0]&&bSlots[1]&&bSlots[2];
-}
-
-FString LDDevPanel::HeldText(const FActiveRow& Row)
-{
-    switch(Row.Held)
-    {
-    case EActiveHeld::Learned: return FString(TEXT("已学 "))+LDHUD::SlotKey(Row.Slot);
-    case EActiveHeld::Blueprint: return LDTerms::Blueprint;
-    default: return TEXT("未拥有");
-    }
-}
-
 FString LDDevPanel::StatusLine(const FLDProgressionView* Progression)
 {
-    return Progression&&Progression->bValid?FString::Printf(TEXT("等级 %d · %s %lld · %s · 待选技能 %d 次"),
-        int32(Progression->Level),LDTerms::Experience,Progression->CumulativeXP,*LDTerms::UnspentPoints(Progression->UnspentPoints),
-        int32(Progression->QueuedActiveOpportunities)):FString(TEXT("等级 同步中"));
+    return Progression&&Progression->bValid?FString::Printf(TEXT("等级 %d · %s %lld · %s"),
+        int32(Progression->Level),LDTerms::Experience,Progression->CumulativeXP,*LDTerms::UnspentPoints(Progression->UnspentPoints))
+        :FString(TEXT("等级 同步中"));
 }
 
 FString LDDevPanel::StatLabel(const LDDevTest::FStatField& Field)
@@ -182,10 +145,6 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         }
         {
             UHorizontalBox* Line=Row();
-            AddButton(Line,LDDevTest::OpLabel(ELDDevTestOp::GrantSkillPoint),[this](){Send(ELDDevTestOp::GrantSkillPoint);},TEXT("DevTestSkillPoint"));
-        }
-        {
-            UHorizontalBox* Line=Row();
             const auto Momentum=MakeBox(LDTerms::Momentum,TEXT("DevTestMomentumAmount"));MomentumBox=Momentum.Key;Line->AddChildToHorizontalBox(Momentum.Value)->SetVerticalAlignment(VAlign_Center);
             AddButton(Line,LDDevTest::OpLabel(ELDDevTestOp::SetMomentum),[this]()
             {
@@ -245,9 +204,6 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
             AddButton(Line,TEXT("清除全部测试属性"),[this](){Send(ELDDevTestOp::ClearAttributes);},TEXT("DevTestClearAttr"));
         }
 
-        Heading(TEXT("主动技能（不需要机会、图纸或安全窗）"));
-        LearnHint=MakeText(TEXT(""),LDHUDStyle::TypeCaption,DevPanelDim,true);Body->AddChildToVerticalBox(LearnHint)->SetPadding(FMargin(0,0,0,4));
-        LearnList=WidgetTree->ConstructWidget<UVerticalBox>();Body->AddChildToVerticalBox(LearnList);
         Heading(TEXT("五维加点（用自己的未分配点数，不需要安全窗）"));
         PointList=WidgetTree->ConstructWidget<UVerticalBox>();Body->AddChildToVerticalBox(PointList);
 
@@ -350,7 +306,7 @@ void ULDDevTestPanel::BuildCatalog(const FLDDemoContentDefinitions& Content)
 {
     // Rows are built once from the catalog this process plays. A hot reload changes numbers only, never the ids, so
     // later presents refresh the texts in place and every stable button name keeps naming one widget.
-    if(bCatalogBuilt||!LearnList){return;}
+    if(bCatalogBuilt||!PointList){return;}
     bCatalogBuilt=true;
     auto MakeText=[this](const FString& Value,int32 FontSize,const FLinearColor& TextColor)
     {
@@ -361,32 +317,6 @@ void ULDDevTestPanel::BuildCatalog(const FLDDemoContentDefinitions& Content)
         ULDCommandButton* Button=LDWidgets::Button(WidgetTree,Label,MoveTemp(Callback),false,FName(*Name));
         ScaleNewText(Cast<UTextBlock>(Button->GetContent()));return Button;
     };
-    ShownActives=LDDevPanel::ActiveRows(Content,nullptr);
-    for(int32 Index=0;Index<ShownActives.Num();++Index)
-    {
-        auto* Line=WidgetTree->ConstructWidget<UHorizontalBox>();LearnList->AddChildToVerticalBox(Line)->SetPadding(FMargin(0,0,0,3));
-        UTextBlock* Name=MakeText(TEXT(""),LDHUDStyle::TypeBody,DevPanelBright);Line->AddChildToHorizontalBox(Name)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        UTextBlock* Held=MakeText(TEXT(""),LDHUDStyle::TypeCaption,DevPanelDim);
-        UHorizontalBoxSlot* HeldSlot=Line->AddChildToHorizontalBox(Held);HeldSlot->SetPadding(FMargin(10,0,0,0));HeldSlot->SetVerticalAlignment(VAlign_Center);
-        const FName Id=ShownActives[Index].Id;
-        ULDCommandButton* Grant=MakeButton(LDDevTest::OpLabel(ELDDevTestOp::GrantBlueprint),[this,Id](){Send(ELDDevTestOp::GrantBlueprint,0,Id);},
-            FString::Printf(TEXT("DevTestBlueprint%d"),Index));
-        Line->AddChildToHorizontalBox(Grant)->SetPadding(FMargin(8,0,0,0));
-        // Slot 0: the lowest empty Q/W/E slot.
-        ULDCommandButton* Learn=MakeButton(TEXT("学习"),[this,Id](){Send(ELDDevTestOp::LearnActive,0,Id,0);},FString::Printf(TEXT("DevTestLearn%d"),Index));
-        Line->AddChildToHorizontalBox(Learn)->SetPadding(FMargin(6,0,0,0));
-        // Replacing names the slot whose active is forgotten; it is offered only while Q/W/E are all held.
-        auto* Replace=WidgetTree->ConstructWidget<UHorizontalBox>();
-        for(uint8 SlotIndex=0;SlotIndex<3;++SlotIndex)
-        {
-            const FString Key=LDHUD::SlotKey(SlotIndex);
-            Replace->AddChildToHorizontalBox(MakeButton(TEXT("替换 ")+Key,[this,Id,SlotIndex](){Send(ELDDevTestOp::LearnActive,0,Id,uint8(SlotIndex+1));},
-                FString::Printf(TEXT("DevTestLearn%s%d"),*Key,Index)))->SetPadding(FMargin(6,0,0,0));
-        }
-        Replace->SetVisibility(ESlateVisibility::Collapsed);
-        Line->AddChildToHorizontalBox(Replace);
-        LearnNames.Add(Name);LearnHeld.Add(Held);LearnGrant.Add(Grant);LearnNow.Add(Learn);LearnReplace.Add(Replace);
-    }
     for(const FLDDemoStatDefinition* StatRow:Content.StatsInDesignOrder())
     {
         const FLDDemoStatDefinition& Stat=*StatRow;
@@ -423,27 +353,12 @@ void ULDDevTestPanel::Present(const FLDProgressionView* Progression,const FLDCom
         DevPanelSetText(StatLines[Index],LDDevPanel::AttributeLine(Combat,Fields[Index].Attribute));
     }
     const bool bProjected=Progression&&Progression->bValid;
-    const bool bAllHeld=LDDevPanel::AllActiveSlotsHeld(Progression);
-    const TArray<LDDevPanel::FActiveRow> Now=Content?LDDevPanel::ActiveRows(*Content,Progression):TArray<LDDevPanel::FActiveRow>();
-    for(int32 Index=0;Index<Now.Num()&&Index<ShownActives.Num()&&Index<LearnHeld.Num();++Index)
-    {
-        if(Now[Index].Id!=ShownActives[Index].Id){continue;}
-        const LDDevPanel::FActiveRow& Row=Now[Index];
-        DevPanelSetText(LearnNames[Index],Row.Name);
-        DevPanelSetText(LearnHeld[Index],bProjected?LDDevPanel::HeldText(Row):FString(DevPanelSyncing));
-        const bool bLearned=Row.Held==LDDevPanel::EActiveHeld::Learned;
-        DevPanelShow(LearnGrant[Index],bProjected&&Row.Held==LDDevPanel::EActiveHeld::None,ESlateVisibility::Visible);
-        DevPanelShow(LearnNow[Index],bProjected&&!bLearned&&!bAllHeld,ESlateVisibility::Visible);
-        DevPanelShow(LearnReplace[Index],bProjected&&!bLearned&&bAllHeld,ESlateVisibility::SelfHitTestInvisible);
-    }
     ShownUnspent=bProjected?FMath::Max<int64>(0,Progression->UnspentPoints):0;
     for(int32 Index=0;Index<ShownStats.Num()&&Index<PointHeld.Num()&&Content;++Index)
     {
         DevPanelSetText(PointNames[Index],LDHUD::ContentName(Content,ShownStats[Index].ToString()));
         DevPanelSetText(PointHeld[Index],bProjected?FString::Printf(TEXT("%d 点"),LDHUD::StatPointsOf(*Progression,ShownStats[Index])):FString(DevPanelSyncing));
     }
-    DevPanelSetText(LearnHint,FString::Printf(TEXT("学习受真实规则约束：Q/W/E 三槽；Q/W/E 都满时用“替换”，被替换的技能遗忘。%s"),
-        bProjected?*LDTerms::UnspentPoints(ShownUnspent):TEXT("")));
     DevPanelShow(HostSection,bHost,ESlateVisibility::SelfHitTestInvisible);
 }
 

@@ -18,8 +18,8 @@ $wire = $harness.Wire
 # Each role reports exactly these stable check ids, once each and passed. A missing, extra or repeated id means
 # the probe and this runner drifted apart; T01/P01 only appear on failure paths and therefore always fail.
 $requiredChecks = @{
-    Host = @('C01','C02','C03','C04','C04F','C04P','C05','C06','C07','C08','C09','C10','C11','C12','C13','A01','A02','A03')
-    Client1 = @('C01','C02','C03','C04','C04F','C04P','C05','C06','C07','C08','C09','C10','C11','C12','C13')
+    Host = @('C01','C02','C03','C04','C05','C06','C07','C08','C09','C10','C11','C12','C13','A01','A02')
+    Client1 = @('C01','C02','C03','C04','C05','C06','C07','C08','C09','C10','C11','C12','C13')
 }
 $requiredChecks.Client2 = $requiredChecks.Client1
 $clientCount = if ($AllHuman) { 5 } else { 2 }

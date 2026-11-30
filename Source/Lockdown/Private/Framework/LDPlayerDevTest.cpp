@@ -316,7 +316,7 @@ FAutoConsoleCommandWithWorldArgsAndOutputDevice GLDDevTestXP(
 
 FAutoConsoleCommandWithWorldArgsAndOutputDevice GLDDevTestList(
     TEXT("ld.Dev.List"),
-    TEXT("DEV test session: list every active skill and stat id of the approved runtime catalog."),
+    TEXT("DEV test session: list every crafted delivery and stat id of the approved runtime catalog."),
     FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
         [](const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
         {
@@ -326,47 +326,15 @@ FAutoConsoleCommandWithWorldArgsAndOutputDevice GLDDevTestList(
                 return;
             }
             const FLDDemoContentDefinitions& Definitions = Catalog->Get();
-            Ar.Log(TEXT("LD_DEV_TEST_LIST learn with ld.Dev.Learn <active> [Q|W|E], blueprint with ld.Dev.Blueprint <active>, "
-                "allocate with ld.Dev.Points <stat> <amount>"));
+            Ar.Log(TEXT("LD_DEV_TEST_LIST allocate with ld.Dev.Points <stat> <amount>"));
             for (const FLDDemoAbilityDefinition& Ability : Definitions.Abilities)
             {
-                Ar.Logf(TEXT("  active %s %s%s"), *Ability.Id, *DevTestDisplayName(Definitions, Ability.Id),
-                    Ability.Opening ? TEXT(" (opening)") : TEXT(""));
+                Ar.Logf(TEXT("  active %s %s"), *Ability.Id, *DevTestDisplayName(Definitions, Ability.Id));
             }
             for (const FLDDemoStatDefinition* Stat : Definitions.StatsInDesignOrder())
             {
                 Ar.Logf(TEXT("  stat   %s %s"), *Stat->Id, *DevTestDisplayName(Definitions, Stat->Id));
             }
-        }));
-
-FAutoConsoleCommandWithWorldArgsAndOutputDevice GLDDevTestLearn(
-    TEXT("ld.Dev.Learn"),
-    TEXT("DEV test session: learn the active <id> now, in the lowest empty slot or replacing the active in [Q|W|E]."),
-    FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
-        [](const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
-        {
-            const FString SlotText = Args.Num() == 2 ? Args[1].TrimStartAndEnd().ToUpper() : FString();
-            const uint8 Slot = SlotText == TEXT("Q") ? 1 : SlotText == TEXT("W") ? 2 : SlotText == TEXT("E") ? 3 : 0;
-            if (Args.IsEmpty() || Args.Num() > 2 || (Args.Num() == 2 && Slot == 0))
-            {
-                Ar.Log(TEXT("LD_DEV_TEST_REFUSED usage: ld.Dev.Learn <active id> [Q|W|E]"));
-                return;
-            }
-            DevTestSend(World, ELDDevTestOp::LearnActive, 0, Ar, FName(*Args[0].TrimStartAndEnd()), Slot);
-        }));
-
-FAutoConsoleCommandWithWorldArgsAndOutputDevice GLDDevTestBlueprint(
-    TEXT("ld.Dev.Blueprint"),
-    TEXT("DEV test session: add the active <id> to your pending blueprints without an opportunity."),
-    FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
-        [](const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
-        {
-            if (Args.Num() != 1)
-            {
-                Ar.Log(TEXT("LD_DEV_TEST_REFUSED usage: ld.Dev.Blueprint <active id>"));
-                return;
-            }
-            DevTestSend(World, ELDDevTestOp::GrantBlueprint, 0, Ar, FName(*Args[0].TrimStartAndEnd()));
         }));
 
 FAutoConsoleCommandWithWorldArgsAndOutputDevice GLDDevTestPoints(

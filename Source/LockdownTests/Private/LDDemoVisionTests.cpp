@@ -62,9 +62,9 @@ FLDObservedUnitView ContenderUnit(uint32 Epoch = 1)
     Root.StatusId = uint8(ELDDemoStatusId::Root);
     Root.ExpiresAtServerMs = 12345;
     Unit.Statuses.Add(Root);
-    Unit.Actives.Abilities[0] = uint8(ELDDemoAbilityId::ActivePantsDown);
-    Unit.Actives.Abilities[1] = uint8(ELDDemoAbilityId::ActiveSnarkBolt);
-    Unit.Actives.Abilities[2] = uint8(ELDDemoAbilityId::ActiveNotMad);
+    Unit.Actives.Abilities[0] = uint8(ELDDemoAbilityId::CraftQTargeted);
+    Unit.Actives.Abilities[1] = uint8(ELDDemoAbilityId::CraftWGround);
+    Unit.Actives.Abilities[2] = uint8(ELDDemoAbilityId::CraftEDirectional);
     return Unit;
 }
 
@@ -124,7 +124,7 @@ FLDObservedCatalog TestCatalog()
     Catalog.Creatures.Add(uint8(ELDDemoMonsterId::MonsterScavenger));
     Catalog.Creatures.Add(uint8(ELDDemoMonsterId::MonsterGuardian));
     for (const ELDDemoAbilityId Id : {
-        ELDDemoAbilityId::ActivePantsDown, ELDDemoAbilityId::ActiveSnarkBolt, ELDDemoAbilityId::ActiveNotMad})
+        ELDDemoAbilityId::CraftQTargeted, ELDDemoAbilityId::CraftWGround, ELDDemoAbilityId::CraftEDirectional})
     {
         Catalog.Abilities.Add(uint8(Id));
     }
@@ -606,7 +606,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
         TestEqual(*FString::Printf(TEXT("%s schema complete"), *Struct->GetName()), Count, Allowed.Num());
     };
     Exact(FLDObservedUnitView::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("StateRevision"), TEXT("AuthorizedFieldMask"),
-        TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ContenderId"), TEXT("CreatureId"),
+        TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ActionCast"), TEXT("ContenderId"), TEXT("CreatureId"),
         TEXT("Level"), TEXT("Health"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
         TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"),
         TEXT("CueFlags"), TEXT("EmpowerReady")});
@@ -614,11 +614,13 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
         TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("HitId"), TEXT("OccurredAtMs"), TEXT("HitLook"), TEXT("HitFlags")});
     // A flight names no caster, effect, source or target: only its handle, ground point, heading and look.
     Exact(FLDObservedProjectileView::StaticStruct(), {TEXT("Handle"), TEXT("PositionCm"), TEXT("Heading"), TEXT("Look"),
-        TEXT("RadiusCm"), TEXT("InnerRadiusCm"), TEXT("AngleDegrees"), TEXT("LengthCm"), TEXT("bOwn"), TEXT("WarningRemainingMs")});
+        TEXT("RadiusCm"), TEXT("InnerRadiusCm"), TEXT("AngleDegrees"), TEXT("LengthCm"), TEXT("bOwn"), TEXT("WarningRemainingMs"), TEXT("Elements")});
     Exact(FLDObservedResource::StaticStruct(), {TEXT("CurrentP2"), TEXT("MaxP2")});
     Exact(FLDObservedStatus::StaticStruct(), {TEXT("StatusId"), TEXT("Stacks"), TEXT("ExpiresAtServerMs")});
     // #112 §10, #198: the Q/W/E active ids only; no rank, cooldown or momentum field.
-    Exact(FLDObservedActivesView::StaticStruct(), {TEXT("Abilities")});
+    Exact(FLDObservedActivesView::StaticStruct(), {TEXT("Abilities"), TEXT("Elements")});
+    // A cast shows its delivery, elements, payload kinds, weight and warned reach; never its cards or target.
+    Exact(FLDObservedCastView::StaticStruct(), {TEXT("Delivery"), TEXT("Elements"), TEXT("Ops"), TEXT("Threat"), TEXT("Tier"), TEXT("ReachCm"), TEXT("WidthCm")});
     Exact(FLDObservedUnitTermination::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("Generation"),
         TEXT("TerminationSequence"), TEXT("OccurredAtServerMs"), TEXT("Kind")});
     Exact(FLDObservedFootprint::StaticStruct(), {TEXT("SourceStatus"), TEXT("SourceFeetCm"), TEXT("RadiusCm"), TEXT("CurrentBits")});
@@ -1294,7 +1296,7 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("An unknown hit look is refused"), LDObservation::ValidateUnit(UnknownHitLook,Error));
     FLDObservedUnitView UnknownHitFlags = UnknownHitLook;
     UnknownHitFlags.HitLook = ELDObservedHitLook::None;
-    UnknownHitFlags.HitFlags = 0x80;
+    UnknownHitFlags.HitFlags = 0x08;
     TestFalse(TEXT("Unknown impact flags are refused"), LDObservation::ValidateUnit(UnknownHitFlags,Error));
     UnknownHitFlags.HitFlags = LDObservation::ShieldBroken;
     TestFalse(TEXT("A shield cannot break without absorbing this hit"), LDObservation::ValidateUnit(UnknownHitFlags,Error));
@@ -1415,7 +1417,8 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         ELDObservedProjectileLook::SockReturn, ELDObservedProjectileLook::BookShadow,
         ELDObservedProjectileLook::FlyerArming, ELDObservedProjectileLook::FlyerArmed, ELDObservedProjectileLook::SpeechCone,
         ELDObservedProjectileLook::AreaPlain, ELDObservedProjectileLook::AreaMagic, ELDObservedProjectileLook::AreaFire,
-        ELDObservedProjectileLook::AreaWater, ELDObservedProjectileLook::AreaElectric,ELDObservedProjectileLook::Road,
+        ELDObservedProjectileLook::AreaWater, ELDObservedProjectileLook::AreaElectric,ELDObservedProjectileLook::AreaChill,
+        ELDObservedProjectileLook::AreaRot,ELDObservedProjectileLook::Road,
         ELDObservedProjectileLook::ConeWarning,ELDObservedProjectileLook::LineWarning})
     {
         FLDWorldView Effects=ActiveFrame(7,3,42);
@@ -1423,7 +1426,8 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         Effect.Look=Look;
         const bool bArea=Look==ELDObservedProjectileLook::AreaPlain || Look==ELDObservedProjectileLook::AreaMagic
             || Look==ELDObservedProjectileLook::AreaFire || Look==ELDObservedProjectileLook::AreaWater
-            || Look==ELDObservedProjectileLook::AreaElectric;
+            || Look==ELDObservedProjectileLook::AreaElectric || Look==ELDObservedProjectileLook::AreaChill
+            || Look==ELDObservedProjectileLook::AreaRot;
         Effect.bOwn=true;
         if(Look==ELDObservedProjectileLook::ConeWarning)
         {Effect.RadiusCm=600.f;Effect.AngleDegrees=60.f;Effect.WarningRemainingMs=800;}
@@ -1492,28 +1496,18 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
     TArray<const FLDObservedProjectileFact*> Visible;
     const auto BySight = [](const FLDObservedProjectileFact&) { return ELDObservedFlightAccess::Sight; };
     TestTrue(TEXT("Only flights in sight are selected, nearest first (wall, range and ground edge exclude the rest)"),
-        LDObservation::SelectVisibleProjectiles(Sight, West, TArray<FVector>(), Facts, BySight, Visible, Error) && Visible.Num() == 2 && Visible[0] == &Facts[3] && Visible[1] == &Facts[0]);
+        LDObservation::SelectVisibleProjectiles(Sight, West, Facts, BySight, Visible, Error) && Visible.Num() == 2 && Visible[0] == &Facts[3] && Visible[1] == &Facts[0]);
     auto Incoming=Fact(West);Incoming.Look=ELDObservedProjectileLook::LineWarning;Incoming.RadiusCm=80;Incoming.LengthCm=1600;
     TestTrue(TEXT("An incoming line remains visible when its locked origin is in sight but its midpoint is behind the wall"),
         Sight.Trace(West,West+FVector(800,0,0))==ELDSightResult::Blocked
-        && LDObservation::SelectVisibleProjectiles(Sight,West, TArray<FVector>(),TArray<FLDObservedProjectileFact>{Incoming},BySight,Visible,Error)
+        && LDObservation::SelectVisibleProjectiles(Sight,West,TArray<FLDObservedProjectileFact>{Incoming},BySight,Visible,Error)
         && Visible.Num()==1);
-    // A spectator's granted flights need no sight line; a PK life adds what a living teammate's foot sees.
-    const auto ByGrant = [](const FLDObservedProjectileFact&) { return ELDObservedFlightAccess::Granted; };
-    TestTrue(TEXT("Granted flights are all selected, walls and range aside"),
-        LDObservation::SelectVisibleProjectiles(Sight, West, TArray<FVector>(), Facts, ByGrant, Visible, Error) && Visible.Num() == Facts.Num());
-    const auto ByTeam = [](const FLDObservedProjectileFact&) { return ELDObservedFlightAccess::SharedSight; };
-    TestTrue(TEXT("Shared sight without a teammate is the own sight"),
-        LDObservation::SelectVisibleProjectiles(Sight, West, TArray<FVector>(), Facts, ByTeam, Visible, Error) && Visible.Num() == 2);
-    TestTrue(TEXT("A teammate beyond the wall adds the flight it sees"),
-        LDObservation::SelectVisibleProjectiles(Sight, West, TArray<FVector>{FVector(350, 0, 2)}, Facts, ByTeam, Visible, Error)
-        && Visible.Contains(&Facts[1]) && Visible.Contains(&Facts[0]) && Visible.Contains(&Facts[3]));
     TArray<FLDObservedProjectileFact> Many;
     for (int32 Index = 0; Index < LDObservation::MaxProjectiles + 4; ++Index) { Many.Add(Fact(FVector(-600 + Index * 2, 100, 2))); }
-    TestTrue(TEXT("Selection keeps the nearest bounded set"), LDObservation::SelectVisibleProjectiles(Sight, West, TArray<FVector>(), Many, BySight, Visible, Error)
+    TestTrue(TEXT("Selection keeps the nearest bounded set"), LDObservation::SelectVisibleProjectiles(Sight, West, Many, BySight, Visible, Error)
         && Visible.Num() == LDObservation::MaxProjectiles && Visible[0] == &Many[0] && Visible.Last() == &Many[LDObservation::MaxProjectiles - 1]);
     const TArray<FLDObservedProjectileFact> Broken = {Fact(FVector(std::numeric_limits<double>::quiet_NaN(), 0, 2))};
-    TestFalse(TEXT("A non-finite flight is a fault, not a hidden one"), LDObservation::SelectVisibleProjectiles(Sight, West, TArray<FVector>(), Broken, BySight, Visible, Error));
+    TestFalse(TEXT("A non-finite flight is a fault, not a hidden one"), LDObservation::SelectVisibleProjectiles(Sight, West, Broken, BySight, Visible, Error));
 
     // Observer-local handles: fresh per visibility interval, never the flight key, dropped with the observer generation.
     FLDObserverLedger Ledger;
@@ -1577,14 +1571,14 @@ bool FLDDemoVisionEffectAccessTest::RunTest(const FString& Parameters)
     const FGuid Field, RestA = FGuid::NewGuid(), RestB = FGuid::NewGuid();
     using EAccess = ELDObservedFlightAccess;
     bool bGood = TestTrue(TEXT("Field effects keep the plain sight rule in the field"),
-        LDObservation::ClassifyFlight(true, Field, true, Field, FGuid(), false, false) == EAccess::Sight);
+        LDObservation::ClassifyFlight(true, Field, true, Field) == EAccess::Sight);
     bGood &= TestTrue(TEXT("A frozen world body's effect is hidden"),
-        LDObservation::ClassifyFlight(false, Field, true, Field, FGuid(), false, false) == EAccess::Hidden);
+        LDObservation::ClassifyFlight(false, Field, true, Field) == EAccess::Hidden);
     bGood &= TestTrue(TEXT("Another rest space's training effect is hidden, the own one follows sight"),
-        LDObservation::ClassifyFlight(true, RestB, true, RestA, FGuid(), false, false) == EAccess::Hidden
-        && LDObservation::ClassifyFlight(true, RestA, true, RestA, FGuid(), false, false) == EAccess::Sight);
+        LDObservation::ClassifyFlight(true, RestB, true, RestA) == EAccess::Hidden
+        && LDObservation::ClassifyFlight(true, RestA, true, RestA) == EAccess::Sight);
     bGood &= TestTrue(TEXT("An observer without a group sees no grouped effect"),
-        LDObservation::ClassifyFlight(true, RestA, false, FGuid(), FGuid(), false, false) == EAccess::Hidden);
+        LDObservation::ClassifyFlight(true, RestA, false, FGuid()) == EAccess::Hidden);
 
     FString Error;
     FLDSightGeometry Sight;
@@ -1607,7 +1601,7 @@ bool FLDDemoVisionEffectAccessTest::RunTest(const FString& Parameters)
     const auto Access = [&Rules](const FLDObservedProjectileFact& One) { return Rules.FindChecked(One.SourceEntity); };
     TArray<const FLDObservedProjectileFact*> Visible;
     bGood &= TestTrue(TEXT("Selection follows each effect's access and sight, nearest first"),
-        LDObservation::SelectVisibleProjectiles(Sight, West, TArray<FVector>(), Facts, Access, Visible, Error) && Visible.Num() == 2
+        LDObservation::SelectVisibleProjectiles(Sight, West, Facts, Access, Visible, Error) && Visible.Num() == 2
         && Visible[0] == &Facts[3] && Visible[1] == &Facts[2]);
     return bGood;
 }
@@ -1880,8 +1874,8 @@ bool FLDDemoVisionOpponentActivesTest::RunTest(const FString& Parameters)
     FLDWorldView Read;
     if (!TestTrue(TEXT("A frame with Q/W/E actives round-trips"), Wire(Frame, Read) && Read.Units.Num() == 2)) { return false; }
     const FLDObservedActivesView& Got = Read.Units[0].Actives;
-    TestTrue(TEXT("All three slots keep their ability"), Got.Abilities[0] == uint8(ELDDemoAbilityId::ActivePantsDown)
-        && Got.Abilities[1] == uint8(ELDDemoAbilityId::ActiveSnarkBolt) && Got.Abilities[2] == uint8(ELDDemoAbilityId::ActiveNotMad));
+    TestTrue(TEXT("All three slots keep their ability"), Got.Abilities[0] == uint8(ELDDemoAbilityId::CraftQTargeted)
+        && Got.Abilities[1] == uint8(ELDDemoAbilityId::CraftWGround) && Got.Abilities[2] == uint8(ELDDemoAbilityId::CraftEDirectional));
     TestTrue(TEXT("The camp member carries no actives"), Read.Units[1].Actives.Abilities[0] == 0 && Read.Units[1].Actives.Abilities[1] == 0
         && Read.Units[1].Actives.Abilities[2] == 0);
     auto Refused = [&](const TCHAR* What, TFunctionRef<void(FLDObservedUnitView&, FLDObservedUnitView&)> Change)
@@ -1894,7 +1888,7 @@ bool FLDDemoVisionOpponentActivesTest::RunTest(const FString& Parameters)
     };
     Refused(TEXT("The same ability in two slots is refused"), [](FLDObservedUnitView& C, FLDObservedUnitView&) { C.Actives.Abilities[1] = C.Actives.Abilities[0]; });
     Refused(TEXT("A camp member with actives is refused"), [](FLDObservedUnitView&, FLDObservedUnitView& M)
-    { M.Actives.Abilities[0] = uint8(ELDDemoAbilityId::ActiveSnarkBolt); });
+    { M.Actives.Abilities[0] = uint8(ELDDemoAbilityId::CraftWGround); });
     Refused(TEXT("A contender without the actives field is not complete"), [](FLDObservedUnitView& C, FLDObservedUnitView&)
     { C.AuthorizedFieldMask &= ~uint32(LDObservation::Actives); });
     FLDObservedUnitView Empty = ContenderUnit();
@@ -1905,7 +1899,7 @@ bool FLDDemoVisionOpponentActivesTest::RunTest(const FString& Parameters)
     const FLDObservedCatalog Catalog = TestCatalog();
     TestTrue(TEXT("Approved actives are accepted"), Catalog.Accepts(ContenderUnit(), Error));
     FLDObservedUnitView Unapproved = ContenderUnit();
-    Unapproved.Actives.Abilities[1] = uint8(ELDDemoAbilityId::ActiveStareDown);
+    Unapproved.Actives.Abilities[1] = uint8(ELDDemoAbilityId::CraftESelf);
     TestFalse(TEXT("An active outside the approved catalog is refused"), Catalog.Accepts(Unapproved, Error));
 
     const LDHUD::FObservedCard Card = LDHUD::ObservedCard(ContenderUnit(), TEXT("对手"), nullptr, 0.);

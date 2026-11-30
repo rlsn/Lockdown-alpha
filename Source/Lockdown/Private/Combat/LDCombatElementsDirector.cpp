@@ -124,7 +124,7 @@ bool ALDCombatDirector::ApplyElements(FLDBodyCombatState& Target, const FLDComba
     // reflections, added damage and shield answers carry none of the source's triggers.
     const bool bCardFire=bLivingSource && Hit.CardBurnStacks>0;
     const bool bCardElement=bCardFire || (bLivingSource && !Hit.CardElements.IsEmpty());
-    const auto SourceApplier=[this,Source,CastLedger=Hit.CastLedger](const FLDCombatSourceRef& Ref, uint8 MedalTier=1)
+    const auto SourceApplier=[this,Source,CastLedger=Hit.CastLedger](const FLDCombatSourceRef& Ref)
     {
         FLDElementApplier Applier;
         Applier.SourceEntity=Source->Victim.EntityId;
@@ -134,31 +134,14 @@ bool ALDCombatDirector::ApplyElements(FLDBodyCombatState& Target, const FLDComba
         Applier.Level=GrowthLevelOf(*Source);
         Applier.SourceAPP2=FMath::Max<int64>(Source->AttributeProjection.Final.APP2,0);
         Applier.CastLedger=CastLedger;
-        Applier.MedalTier=FMath::Max<uint8>(MedalTier,1);
         return Applier;
-    };
-    const auto MaybeApplyTier3Secondary=[&](ELDCombatElement Primary, const FLDCombatSourceRef& Ref, uint8 SelectedTier) -> bool
-    {
-        if (SelectedTier<3 || Target.bPendingDeath || Target.ReactionLockedUntilMs>NowMs) { return true; }
-        // The fixed secondary of each primary (CONTENT_AND_BALANCE Ⅲ 阶): fire, water -> shock; shock, chill -> water; rot -> fire.
-        ELDCombatElement Secondary=ELDCombatElement::None;
-        switch (Primary)
-        {
-        case ELDCombatElement::Fire: case ELDCombatElement::Water: Secondary=ELDCombatElement::Shock; break;
-        case ELDCombatElement::Shock: case ELDCombatElement::Chill: Secondary=ELDCombatElement::Water; break;
-        case ELDCombatElement::Rot: Secondary=ELDCombatElement::Fire; break;
-        default: return true;
-        }
-        return ApplyElement(Target,Secondary,SourceApplier(Ref,SelectedTier),Secondary==ELDCombatElement::Fire ? 1 : 0,Hit.HitId,NowMs,Error);
     };
     // A card's fire on this hit (K19, ApplyCardElement): one application of all its layers.
     if (bCardFire)
     {
-        if (!ApplyElement(Target,ELDCombatElement::Fire,SourceApplier(Hit.CardBurnSource,Hit.CardBurnTier),
+        if (!ApplyElement(Target,ELDCombatElement::Fire,SourceApplier(Hit.CardBurnSource),
             Hit.CardBurnStacks,Hit.HitId,NowMs,Error)) { return false; }
-        const bool bFirstApplied=bElementApplied;
-        if (bFirstApplied && !MaybeApplyTier3Secondary(ELDCombatElement::Fire,Hit.CardBurnSource,Hit.CardBurnTier)) { return false; }
-        if (OutCard) { OutCard->bApplied=bFirstApplied; OutCard->bFire=true; }
+        if (OutCard) { OutCard->bApplied=bElementApplied; OutCard->bFire=true; }
         return true;
     }
     // Fire is first in the fixed order, so A15 goes before the other card elements of the hit; without one, the hit's
@@ -201,10 +184,8 @@ bool ALDCombatDirector::ApplyElements(FLDBodyCombatState& Target, const FLDComba
             {
                 if (Card.Element!=Kind) { continue; }
                 const FLDElementExtras CardExtras=Kind==ELDCombatElement::Rot ? Extras : FLDElementExtras();
-                if (!ApplyElement(Target,Kind,SourceApplier(Card.Source,Card.Tier),0,Hit.HitId,NowMs,Error,CardExtras)) { return false; }
-                const bool bFirstApplied=bElementApplied;
-                if (bFirstApplied && !MaybeApplyTier3Secondary(Kind,Card.Source,Card.Tier)) { return false; }
-                if (OutCard) { OutCard->bApplied=bFirstApplied; OutCard->Source=Card.Source; }
+                if (!ApplyElement(Target,Kind,SourceApplier(Card.Source),0,Hit.HitId,NowMs,Error,CardExtras)) { return false; }
+                if (OutCard) { OutCard->bApplied=bElementApplied; OutCard->Source=Card.Source; }
                 return true;
             }
         }
@@ -236,8 +217,8 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     if (const FLDBodyCombatState* ApplierBody=FindBody(Applier.SourceBody); ApplierBody && !ApplierBody->bPendingDeath)
     {
         TArray<FLDPassiveEffectRef> Soaks, Caps;
-        if (!CollectPassiveEffects(ApplierBody->AttributeProjection,ELDDemoEffectOp::ElementDuration,Soaks,Error)
-            || !CollectPassiveEffects(ApplierBody->AttributeProjection,ELDDemoEffectOp::BurnCap,Caps,Error)) { return false; }
+        if (!HostedOn(ApplierBody->AttributeProjection,ELDDemoEffectOp::ElementDuration,Applier.Source,Soaks,Error)
+            || !HostedOn(ApplierBody->AttributeProjection,ELDDemoEffectOp::BurnCap,Applier.Source,Caps,Error)) { return false; }
         int64 DurationBp=10000;
         for (const FLDPassiveEffectRef& Ref : Soaks) { DurationBp+=Ref.Effect.MultiplierBp-10000; }
         if (DurationBp!=10000)
@@ -285,11 +266,6 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     RecordAssistContribution(Target,Applier.CreditOwner,NowMs);
     ++Target.StateRevision;
     MarkViewChanged(Target.Victim.EntityId);
-    // N2 A2 reads the last element its owner applied to someone else.
-    if (Applier.SourceEntity!=Target.Victim.EntityId)
-    {
-        if (FLDBodyCombatState* ApplierBody=FindBody(Applier.SourceBody)) { ApplierBody->LastAppliedElement=Kind; }
-    }
     const ELDCombatReaction Reaction=LDCombatElements::ReactionOf(Held,Kind);
     // MOMENTUM.Reaction: the contender who triggers a reaction gains it, once per reaction (under the auto-empower experiment
     // only a player's own hit does; a tick, pulse, ground or settle gains EMPOWER.DerivedReaction).
@@ -301,7 +277,7 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
         { GrantMomentum(*Trigger,ReactionP2,ELDMomentumBook::Reaction); }
     }
     // The brains keystone (#330 §4.4): a reaction its holder triggers refunds 30% of paid cast momentum (or grants reaction
-    // momentum on 0-cost medal triggers, once per cast) and cuts every cooling learned skill by 1.0 s. Free auto-recasts
+    // momentum on 0-cost card triggers, once per cast) and cuts every cooling learned skill by 1.0 s. Free auto-recasts
     // (K06 / A08) paid nothing and never grant unpaid once-per-cast momentum or cooldown refunds.
     const bool bFreeAutoRecast=Applier.CastLedger && Applier.CastLedger->bAutoRecast;
     if (Reaction!=ELDCombatReaction::None && !bFreeAutoRecast
@@ -398,11 +374,6 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     Target.ReactionLockedUntilMs=NowMs+Terms.ReactionLockMs;
     const FLDCombatBodyRef Primary{Target.Victim,Target.Identity};
     int64 R=LDCombatElements::ReactionDamageP2(Applier.Level,Applier.SourceAPP2,Terms);
-    if (Applier.MedalTier>=2 && Catalog())
-    {
-        const int64 BonusBp=Catalog()->Get().Parameters.Medal.Tier2ReactionBonusBp;
-        if (BonusBp>0) { R=LDCombatElements::ScaledP2(R,10000+BonusBp); }
-    }
     const FGuid ReactionId=FGuid::NewGuid();
     // Fog settles the fire at once: the held layers' remaining ticks, or the new layers' full budget, each attributed to its
     // own applier and source as fire damage. Any other reaction consuming fire ends it unsettled.
@@ -554,9 +525,7 @@ bool ALDCombatDirector::StrikeShock(const FLDBodyCombatState& Holder, const FLDE
         Terms.ShockRatioBp);
     const FGuid StrikeId=FGuid::NewGuid();
     const FLDCombatBodyRef Self{Holder.Victim,Holder.Identity};
-    FLDCombatHit OnHolder=SettleHit(Applier,Self,StrikeId,Strike);
-    OnHolder.bOverchargeDischarge=true;
-    PendingHits.Add(MoveTemp(OnHolder));
+    PendingHits.Add(SettleHit(Applier,Self,StrikeId,Strike));
     TArray<FLDCombatBodyRef> Around;
     if (!CollectAreaTargets(Foot,Terms.ShockSplashRadiusCm,FindBody(Applier.SourceBody),Applier.SourceEntity,Around,Error))
     { Error=TEXT("Shock: ")+Error; return false; }
@@ -564,9 +533,7 @@ bool ALDCombatDirector::StrikeShock(const FLDBodyCombatState& Holder, const FLDE
     for (const FLDCombatBodyRef& Ref : Around)
     {
         if (Ref==Self) { continue; }
-        FLDCombatHit Splash=SettleHit(Applier,Ref,StrikeId,Strike);
-        Splash.bOverchargeDischarge=true;
-        PendingHits.Add(MoveTemp(Splash));
+        PendingHits.Add(SettleHit(Applier,Ref,StrikeId,Strike));
         ++Splashed;
     }
     UE_LOG(LogLDCombat,Log,TEXT("LD_SHOCK t=%lld holder=%s applier=%s strike=%s splashed=%d"),NowMs,*LDLog::Id(Holder.Victim.EntityId),
@@ -576,11 +543,10 @@ bool ALDCombatDirector::StrikeShock(const FLDBodyCombatState& Holder, const FLDE
 
 bool ALDCombatDirector::CountShock(FLDBodyCombatState& Target, const FVector& TargetFoot, int64 NowMs, FString& Error)
 {
-    // S10 B1 strikes on every hit for the time it lasts (OnBranchHitTaken) and leaves the count alone.
-    if (Target.bPendingDeath || Target.Branch.OverchargeUntilMs>NowMs) { return true; }
+    if (Target.bPendingDeath) { return true; }
     FLDElementTerms Terms;
     if (!ElementTerms(Terms,Error)) { return false; }
-    if (!LDCombatElements::CountShockHit(Target.ElementMark,Terms.ShockEveryNth,false,NowMs)) { return true; }
+    if (!LDCombatElements::CountShockHit(Target.ElementMark,Terms.ShockEveryNth,NowMs)) { return true; }
     MarkViewChanged(Target.Victim.EntityId);
     return StrikeShock(Target,Target.ElementMark.Applier,TargetFoot,NowMs,Error);
 }
@@ -604,7 +570,7 @@ void ALDCombatDirector::OnReactionCompleted(const FLDCombatReactionFact& Fact)
     ReactionFacts.Add(Fact);
     const FLDCombatEntityRecord* Trigger=FindRecord(Fact.TriggerEntity);
     const FLDBodyCombatState* Primary=FindBody(Fact.Primary);
-    if(Trigger&&Trigger->Kind==ELDVictimKind::Contender&&Primary&&(!Primary->IsolationGroup.IsValid()||Primary->PKSide!=0))
+    if(Trigger&&Trigger->Kind==ELDVictimKind::Contender&&Primary&&!Primary->IsolationGroup.IsValid())
     {
         ++ReportCounters.FindOrAdd(Fact.TriggerEntity).Reactions;
     }
@@ -642,34 +608,6 @@ bool ALDCombatDirector::NotifyReactionAssists(const FLDCombatHit& Hit, FString& 
     return true;
 }
 
-bool ALDCombatDirector::ReleaseBrace(FLDBodyCombatState& Body, const FLDDemoEffectDefinition& Effect, const FLDCombatSourceRef& Source,
-    const FGuid& EffectId, uint64 Token, int64 NowMs, FString& Error, TSharedPtr<FLDCombatCastLedger> CastLedger, int64 ShareBp)
-{
-    FLDCombatBrace Brace;
-    // Several A08 copies add their shares (it may pass 100%).
-    Brace.ShareBp=FMath::Max<int64>(ShareBp,0);
-    Brace.EffectId=EffectId;
-    Brace.CastLedger=MoveTemp(CastLedger);
-    Brace.Source=Source;
-    Brace.Token=Token;
-    Brace.RatioBp=Effect.RatioBp;
-    Brace.CapP2=Effect.LimitP2;
-    Brace.BaseP2=Effect.BaseP2;
-    Brace.RecordRatioBp=Effect.SecondaryRatioBp;
-    Brace.RadiusCm=LDCombatElementsDirectorDetail::Cm(Effect.RadiusCm);
-    if (Brace.RatioBp<=0 || Brace.RatioBp>=10000 || Brace.CapP2<=0 || Brace.RadiusCm<=0
-        || !LDMatchLifecycle::AddDurationMs(NowMs,Effect.DurationMs,Brace.EndsAtMs,Error))
-    {
-        if (Error.IsEmpty()) { Error=TEXT("A brace needs a cut below one, a positive cap and a positive radius."); }
-        return false;
-    }
-    // A newer stance replaces the old record; the old one never answers.
-    Body.Brace=Brace;
-    ++Body.StateRevision;
-    MarkViewChanged(Body.Victim.EntityId);
-    return true;
-}
-
 bool ALDCombatDirector::StartChain(const FLDCombatHit& Payload, const FLDCombatBodyRef& First, const FVector& FirstFoot,
     const FLDDemoEffectDefinition& Bounce, int64 NowMs, FString& Error)
 {
@@ -688,30 +626,6 @@ bool ALDCombatDirector::StartChain(const FLDCombatHit& Payload, const FLDCombatB
     return LDMatchLifecycle::AddDurationMs(NowMs,Bounce.IntervalMs,Chain.NextAtMs,Error);
 }
 
-bool ALDCombatDirector::CollectLineTargets(const FVector& Origin, const FVector& Direction, double LengthCm, double HalfWidthCm,
-    const FLDBodyCombatState& Caster, TArray<TPair<FLDCombatBodyRef,FVector>>& Out, FString& Error) const
-{
-    Out.Reset();
-    const FVector Along=FVector(Direction.X,Direction.Y,0).GetSafeNormal();
-    if (Along.IsNearlyZero() || !FMath::IsFinite(LengthCm) || !FMath::IsFinite(HalfWidthCm) || LengthCm<=0 || HalfWidthCm<=0)
-    { Error=TEXT("A line needs a planar direction, a positive length and a positive half width."); return false; }
-    TArray<FLDCombatBodyRef> Near;
-    if (!CollectAreaTargets(Origin,FMath::Sqrt(LengthCm*LengthCm+HalfWidthCm*HalfWidthCm),&Caster,Caster.Victim.EntityId,Near,Error))
-    { return false; }
-    for (const FLDCombatBodyRef& Ref : Near)
-    {
-        ALDCharacter* Actor=nullptr;
-        if (!FindBody(Ref,&Actor) || !Actor) { continue; }
-        const FVector Foot=FootOf(*Actor);
-        const FVector Offset(Foot.X-Origin.X,Foot.Y-Origin.Y,0);
-        const double Forward=FVector::DotProduct(Offset,Along);
-        const double Side=FMath::Abs(Offset.X*Along.Y-Offset.Y*Along.X);
-        if (Forward<0 || Forward>LengthCm || Side>HalfWidthCm) { continue; }
-        Out.Emplace(Ref,Foot);
-    }
-    return true;
-}
-
 int64 ALDCombatDirector::NextElementsDueMs(int64 NowMs) const
 {
     int64 Due=MAX_int64;
@@ -724,10 +638,8 @@ int64 ALDCombatDirector::NextElementsDueMs(int64 NowMs) const
         if (Body.bPendingDeath) { continue; }
         if (Body.ElementMark.Kind!=ELDCombatElement::None) { Consider(Body.ElementMark.ExpiresAtMs); }
         if (Body.ElementMark.Kind==ELDCombatElement::Rot) { Consider(Body.ElementMark.NextTickMs); }
-        if (Body.Brace.EffectId.IsValid()) { Consider(Body.Brace.EndsAtMs); }
         if (Body.ShatterUntilMs>0) { Consider(Body.ShatterUntilMs); }
     }
-    for (const FLDCombatFan& Fan : Fans) { Consider(Fan.NextBlowMs); Consider(Fan.EndMs); }
     Consider(NextGroundDueMs(NowMs));
     return Due;
 }
@@ -749,8 +661,8 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
         }
         if (Fogs.IsValidIndex(Index) && Fogs[Index].EndMs<=NowMs) { Fogs.RemoveAt(Index); }
     }
-    // S10 bounces: the nearest not yet struck enemy around the last struck body; with nobody else near (spec §9, a duel) the
-    // bolt bounces back to its first target.
+    // chain_bounce: the nearest not yet struck enemy around the last struck body; with nobody else near (a duel) the bolt
+    // bounces back to its first target.
     for (int32 Index=Chains.Num()-1; Index>=0; --Index)
     {
         FLDCombatChain& Chain=Chains[Index];
@@ -806,7 +718,6 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
         FLDBodyCombatState* BodyPtr=Bodies.Find(Key);
         if (!BodyPtr) { continue; }
         FLDBodyCombatState& Body=*BodyPtr;
-        ALDCharacter* Actor=Key.Get();
         // Rot ticks due by now (through its end), credited to its latest applier at the applier's snapshot.
         FLDCombatElementMark& Mark=Body.ElementMark;
         while (!Body.bPendingDeath && Mark.Kind==ELDCombatElement::Rot && Mark.NextTickMs>0 && Mark.NextTickMs<=NowMs
@@ -821,61 +732,6 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
         // A lapsed mark ends (its slows end on the same deadline); a lapsed shatter is gone.
         if (Mark.Kind!=ELDCombatElement::None && Mark.ExpiresAtMs<=NowMs) { ClearMark(Body); }
         if (Body.ShatterUntilMs>0 && Body.ShatterUntilMs<=NowMs) { Body.ShatterBp=0; Body.ShatterUntilMs=0; }
-        // S16: a dying life never answers; a living one answers once at the natural end, at its foot then.
-        if (!Body.Brace.EffectId.IsValid()) { continue; }
-        if (Body.bPendingDeath || !Actor) { Body.Brace=FLDCombatBrace(); continue; }
-        if (Body.Brace.EndsAtMs>NowMs) { continue; }
-        const FLDCombatBrace Brace=Body.Brace;
-        Body.Brace=FLDCombatBrace();
-        // Skill branch terms of this brace (S16 A1/A2, B1/B2).
-        const FLDCombatBranchState& Branched=Body.Branch;
-        const bool bBranch=Branched.BraceEffectId==Brace.EffectId && Brace.EffectId.IsValid();
-        ++Body.StateRevision;
-        MarkViewChanged(Body.Victim.EntityId);
-        TArray<FLDCombatBodyRef> Around;
-        if (!CollectAreaTargets(FootOf(*Actor),Brace.RadiusCm,&Body,Body.Victim.EntityId,Around,Error))
-        { Error=TEXT("Brace answer: ")+Error; return false; }
-        const int64 Amount=LDCombatElements::BraceAnswerP2(Brace);
-        const FVector HolderFoot=FootOf(*Actor);
-        for (const FLDCombatBodyRef& Ref : Around)
-        {
-            FLDCombatHit& Hit=PendingHits.AddDefaulted_GetRef();
-            Hit.HitId=FGuid::NewGuid();
-            Hit.EffectId=Brace.EffectId;
-            Hit.Token=Brace.Token;
-            Hit.Target=Ref;
-            Hit.SourceBody={Body.Victim,Body.Identity};
-            Hit.SourceEntity=Body.Victim.EntityId;
-            Hit.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
-            Hit.Source=Brace.Source;
-            Hit.HitClass=ELDCombatHitClass::Ability;
-            Hit.BaseP2=Amount;
-            Hit.DamageType=ELDDemoDamageType::Magical;
-            Hit.bDirectAbilityDamage=true;
-            Hit.CastLedger=Brace.CastLedger;
-            if (bBranch && Branched.BraceShoveCm>0)
-            {
-                Hit.KnockbackCm=Branched.BraceShoveCm;
-                Hit.KnockbackMs=Branched.BraceShoveMs;
-                Hit.bKnockbackFromAnchor=true;
-                Hit.KnockbackAnchorCm=HolderFoot;
-                Hit.KnockbackSource=Brace.Source;
-            }
-            if (bBranch && Branched.BraceStunMs>0) { Hit.StunDurationMs=Branched.BraceStunMs; }
-            if (!StampSourceTerms(Body,Hit,Error) || !StampElementSnapshot(Body,Hit,Error)) { return false; }
-        }
-        // S16 A2 heals a share of the record; S16 B2 turns the record into a shield.
-        const int64 SharedRecordP2=Brace.RecordedP2/10000*Brace.ShareBp+Brace.RecordedP2%10000*Brace.ShareBp/10000;
-        if (bBranch && Branched.BraceHealBp>0 && SharedRecordP2>0)
-        {
-            const int64 Heal=SharedRecordP2/10000*Branched.BraceHealBp+SharedRecordP2%10000*Branched.BraceHealBp/10000;
-            if (Heal>0 && !HealBody(Body,Heal,Brace.Source,nullptr,FGuid(),&Error) && !Error.IsEmpty()) { return false; }
-        }
-        if (bBranch && Branched.BraceShieldMs>0 && SharedRecordP2>0
-            && !GrantShieldTo(Body,SharedRecordP2,Branched.BraceShieldMs,Brace.EffectId,Body.Victim.EntityId,NowMs,Error,Brace.Source))
-        { return false; }
-        UE_LOG(LogLDCombat,Log,TEXT("LD_BRACE_ANSWER t=%lld src=%s recorded=%s amount=%s targets=%d"),NowMs,
-            *LDLog::Id(Body.Victim.EntityId),*LDLog::P2(Brace.RecordedP2),*LDLog::P2(Amount),Around.Num());
     }
     return true;
 }
@@ -894,5 +750,4 @@ void ALDCombatDirector::AppendElementStatuses(const FLDBodyCombatState& Body, in
         }
         Out.Add({uint8(Id),1,Body.ElementMark.ExpiresAtMs});
     }
-    if (LDCombatElements::BraceActive(Body.Brace,NowMs)) { Out.Add({uint8(ELDDemoStatusId::Braced),1,Body.Brace.EndsAtMs}); }
 }

@@ -16,12 +16,6 @@ def q(unit, value):
 
 
 
-def simple_ranks(tag):
-    """Six rank steps that each lengthen the cooldown a little: the smallest valid ranks of a synthetic active."""
-    q = lambda unit, value: {"unit": unit, "value": value}
-    return {step: {"name": f"测试分支{tag}{step}", "text": "冷却变长。", "patches": [{"op": "cooldown", "add": q("s", 0.5)}]}
-            for step in ("2A", "3A1", "3A2", "2B", "3B1", "3B2")}
-
 def content_fixture():
     parameters = {}
     for stat, unit, base, per_level, minimum, maximum in (
@@ -50,8 +44,8 @@ def content_fixture():
         ("EMPOWER.FistConeRatio", "ratio", 0.5), ("EMPOWER.FistPushCm", "cm", 100), ("EMPOWER.QuakeRadiusCm", "cm", 150),
         ("EMPOWER.QuakeSlow", "ratio", 0.25), ("EMPOWER.QuakeSlowSec", "s", 1), ("EMPOWER.ShapeScale", "ratio", 1.25),
         ("EMPOWER.GuardBurstRatio", "ratio", 0.5), ("EMPOWER.GuardBurstRadiusCm", "cm", 250), ("EMPOWER.WardFuseSec", "s", 0.2),
-        ("EMPOWER.GroundSec", "s", 2.5), ("EMPOWER.WallStunSec", "s", 0.5), ("EMPOWER.CounterStunSec", "s", 0.4),
-        ("EMPOWER.TouchStunSec", "s", 0.5), ("EMPOWER.ConeAngleScale", "ratio", 1.75),
+        ("EMPOWER.GroundSec", "s", 2.5), ("EMPOWER.WallStunSec", "s", 0.5),
+        ("EMPOWER.ConeAngleScale", "ratio", 1.75),
         ("EMPOWER.ElementWaterSlow", "ratio", 0.4), ("EMPOWER.ElementWaterSlowSec", "s", 1.25),
         ("EMPOWER.ElementShockReactionRatio", "ratio", 0.5), ("EMPOWER.ElementRotDurationScale", "ratio", 2),
         ("EMPOWER.ElementChillRootSec", "s", 0.5),
@@ -63,28 +57,13 @@ def content_fixture():
         ("VISION.NeutralHeightCm", "cm", 35), ("VISION.FullHeightCm", "cm", 120),
         ("VISION.UphillRadiusScale", "ratio", 0.75), ("VISION.DownhillRadiusScale", "ratio", 1.25),
         ("CAPTURE.RadiusCm", "cm", 300),
-        ("CAPTURE.SpraySec", "s", 3), ("VISION.SightGraceSec", "s", 0.2), ("CAPTURE.GuardSec", "s", 20), ("CAPTURE.GuardCheckpointSec", "s", 10), ("CAPTURE.GuardResumeSec", "s", 8),
+        ("CAPTURE.SpraySec", "s", 3), ("VISION.SightGraceSec", "s", 0.2), ("CAPTURE.GuardSec", "s", 20),
         ("SHOWDOWN.UnlockDelaySec", "s", 10), ("SHOWDOWN.DurationSec", "s", 240),
-        ("SHOWDOWN.FirstRespawnSec", "s", 18),
-        ("SHOWDOWN.SecondRespawnSec", "s", 24), ("SHOWDOWN.RespawnCutoffSec", "s", 150),
-        ("SHOWDOWN.ClosureStartsSec", "s", 120), ("SHOWDOWN.KillGuardBonusSec", "s", 2),
-        ("MATCH.FieldSegmentSec", "s", 90),
-        ("REST.OpeningBuildSec", "s", 40), ("REST.BuildSec", "s", 20), ("REST.FinalBuildSec", "s", 20), ("REST.SignupSec", "s", 8),
-        ("REST.DrawSec", "s", 4), ("REST.BettingSec", "s", 6), ("REST.PKReadySec", "s", 2), ("REST.PKMaxSec", "s", 45),
-        ("REST.SettlementSec", "s", 2.5), ("REST.PayoutSec", "s", 9), ("REST.ReturnSec", "s", 4),
+        ("TURF.CooldownSec", "s", 12), ("TURF.DeliverSec", "s", 1.5), ("TURF.DropKeepSec", "s", 15), ("TURF.RespawnSec", "s", 8),
+        ("TURF.DeliveryRadiusCm", "cm", 250), ("TURF.PickupRadiusCm", "cm", 150),
+        ("REST.OpeningBuildSec", "s", 40), ("REST.BuildSec", "s", 20), ("REST.ReturnSec", "s", 4),
         ("REST.EntryReadyTimeoutSec", "s", 20),
-        ("PK.ArenaRadiusCm", "cm", 1500), ("PK.RingMidRadiusCm", "cm", 500), ("PK.RingFinalRadiusCm", "cm", 100),
-        ("PK.RingShrinkStartSec", "s", 8), ("PK.RingMidSec", "s", 30), ("PK.RingFinalSec", "s", 40),
-        ("PK.RingPreviewSec", "s", 8), ("PK.RingDamageTickSec", "s", 0.5),
-        ("PK.RingDamageEarlyMaxHPRatioPerSec", "ratio", 0.04), ("PK.RingDamageMidMaxHPRatioPerSec", "ratio", 0.1),
-        ("PK.RingDamageFinalMaxHPRatioPerSec", "ratio", 0.2), ("PK.TeamFormatRatio", "ratio", 0.25),
-        ("PK.RewardMultiplier", "ratio", 1.5),
-        ("THROW.CooldownSec", "s", 8), ("THROW.TelegraphSec", "s", 0.5), ("THROW.RadiusCm", "cm", 100),
-        ("THROW.RangeCm", "cm", 3000), ("THROW.SlowRatio", "ratio", 0.25), ("THROW.SlowSec", "s", 1.5),
-        ("THROW.ExposeSec", "s", 3),
-        ("SHOWDOWN.RingRadiusCm", "cm", 1500), ("SHOWDOWN.RingFinalRadiusCm", "cm", 500),
-        ("SHOWDOWN.RingPreviewSec", "s", 8), ("SHOWDOWN.RingDamageTickSec", "s", 0.5),
-        ("SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec", "ratio", 0.04), ("SHOWDOWN.RingDamageLateMaxHPRatioPerSec", "ratio", 0.1), ("SHOWDOWN.KillHealMaxHPRatio", "ratio", 0.3), ("SHOWDOWN.KillMomentum", "momentum", 40),
+        ("SHOWDOWN.KillHealMaxHPRatio", "ratio", 0.3), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", 0.25), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", 0.15), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", 357), ("PRESENTATION.ThreatDisplaceCm", "cm", 150), ("SHOWDOWN.KillMomentum", "momentum", 40),
         ("LIFE.RespawnBaseSec", "s", 5), ("LIFE.RespawnPerLevelSec", "s", 0.75), ("LIFE.SpawnChoiceSec", "s", 5),
         ("OBJECTIVE.StartSec", "s", 50), ("OBJECTIVE.AnnounceLeadSec", "s", 8), ("OBJECTIVE.FlagWindowSec", "s", 25),
         ("OBJECTIVE.FlagRadiusCm", "cm", 180), ("OBJECTIVE.FlagSpraySec", "s", 4), ("OBJECTIVE.ArenaSec", "s", 35),
@@ -96,7 +75,7 @@ def content_fixture():
         ("DAILY.DeliveryExpireSec", "s", 10), ("DAILY.PatrolBossAppearSec", "s", 100),
         ("DAILY.ExamMonsterXPScale", "ratio", 1.2), ("DAILY.ExamRespawnBonusSec", "s", 2),
         ("DAILY.GymDashCooldownCut", "ratio", 0.2),
-        ("AFFIX.Chance", "ratio", 0.25), ("MEDAL.LevelChance", "ratio", 0.15), ("MEDAL.CampLowChance", "ratio", 0.03), ("MEDAL.CampHighChance", "ratio", 0.06), ("MEDAL.CampEliteChance", "ratio", 0.12), ("MEDAL.CampAncientChance", "ratio", 0.25), ("MEDAL.BossChance", "ratio", 1), ("MEDAL.EventChance", "ratio", 0.5), ("MEDAL.Tier2ReactionBonusRatio", "ratio", 0.35), ("AFFIX.OvertimeAttackSpeed", "ratio", 0.2),
+        ("AFFIX.Chance", "ratio", 0.25), ("ELEMENT.LevelDropChance", "ratio", 0.15), ("AFFIX.OvertimeAttackSpeed", "ratio", 0.2),
         ("AFFIX.TeambuildXPScale", "ratio", 1.25), ("AFFIX.BonusHP", "ratio", 0.3), ("AFFIX.LayoffAttack", "ratio", 0.2),
         ("AFFIX.AuditTelegraphCut", "ratio", 0.25),
         ("EXPLORE.LockerRadiusCm", "cm", 120), ("EXPLORE.LockerChannelSec", "s", 2.5),
@@ -122,7 +101,7 @@ def content_fixture():
         ("AIRDROP.HealMaxHPRatio", "ratio", 0.15),
         ("AIRDROP.MoveSpeedRatio", "ratio", 0.1), ("AIRDROP.MoveSpeedSec", "s", 4),
         ("LEADER.RefreshSec", "s", 8), ("LEADER.SurvivalPointSec", "s", 24), ("LEADER.CircleRadiusCm", "cm", 1200), ("LEADER.CircleMaxOffsetCm", "cm", 800),
-        ("REWARD.AssistWindowSec", "s", 10), ("REWARD.AssistXPRatio", "ratio", 0.5), ("REWARD.LevelGapXPStep", "ratio", 0.1), ("REWARD.LevelGapXPMin", "ratio", 0.5), ("REWARD.LevelGapXPMax", "ratio", 1.5), ("REWARD.KillMedalChance", "ratio", 0.4), ("GROWTH.BuildSafeWindowSec", "s", 2.5),
+        ("REWARD.AssistWindowSec", "s", 10), ("REWARD.AssistXPRatio", "ratio", 0.5), ("REWARD.LevelGapXPStep", "ratio", 0.1), ("REWARD.LevelGapXPMin", "ratio", 0.5), ("REWARD.LevelGapXPMax", "ratio", 1.5), ("ELEMENT.KillDropChance", "ratio", 0.4), ("GROWTH.BuildSafeWindowSec", "s", 2.5),
         ("AI.RetreatHPRatio", "ratio", 0.2), ("AI.ResumeFarmHPRatio", "ratio", 0.6),
         ("AI.HighCampEntryHPRatio", "ratio", 0.85), ("AI.HighCampReserveHPRatio", "ratio", 0.3),
         ("AI.LowCampReserveHPRatio", "ratio", 0.1), ("AI.CaptureReactionBudgetSec", "s", 2),
@@ -196,37 +175,35 @@ def content_fixture():
     ):
         parameters[key] = q(unit, value)
     parameters["AIRDROP.LandSec"] = [q("s", 30), q("s", 90), q("s", 150)]
+    parameters["MATCH.FieldSegmentSec"] = [q("s", 90), q("s", 90), q("s", 90)]
     parameters["DAILY.DeliveryLandSec"] = [q("s", value) for value in (10, 40, 70, 100, 130, 160, 190, 220)]
-    parameters["SKILL.RankBaseScale"] = [q("ratio", 1), q("ratio", 1.25), q("ratio", 1.75)]
-    parameters["SKILL.RankRatioScale"] = [q("ratio", 1), q("ratio", 1.125), q("ratio", 1.25)]
     parameters["SKILL.PointLevels"] = [3, 6, 9]
     parameters["COMBO.StepRatios"] = [q("ratio", 0.75), q("ratio", 1), q("ratio", 1.5)]
     parameters["SHOWDOWN.SprayRatchetSec"] = [q("s", 1), q("s", 2)]
     parameters["SHOWDOWN.GuardRatchetSec"] = [q("s", 8), q("s", 14)]
     parameters.update({
         "XP.BaseToNext": 50, "XP.IncreasePerLevel": 10, "XP.SteepFromLevel": 5, "XP.SteepExtraPerLevel": 0,
-        "MEDAL.MaxTier": 3,
         "REWARD.PlayerXP.Base": 12, "REWARD.PlayerXP.PerLevel": 2, "REWARD.BountyXP": 20, "REWARD.BountyCardOffer": 4, "AI.RetryPolicy.MaxAttempts": 2,
-        "SHOWDOWN.RespawnLimit": 2,
+        "TURF.WinScore": 3,
         "EMPOWER.Enabled": 0, "EMPOWER.SkillHitTargets": 3, "EMPOWER.DashContactCap": 3, "EMPOWER.ExtraCount": 2,
         "EMPOWER.ElementFireBurnStacks": 2,
         "FIELD.SpawnPoolMin": 18, "FIELD.MapRecoveryCount": 10,
-        "CAMP.ReturnDeadEndPlans": 2, "CAMP.GrowthStagesPerSegment": 3, "CAMP.GrowthMaxStage": 4, "AIRDROP.RewardXP": 150,
+        "CAMP.ReturnDeadEndPlans": 2, "CAMP.GrowthStagesPerSegment": 3, "CAMP.GrowthMaxStage": 4, "AIRDROP.RewardXP": 150, "AIRDROP.RewardPoints": 2,
+        "CAMPMARK.HighPoints": 2, "CAMPMARK.ElitePoints": 3,
         "LEADER.MinLevel": 2,
         "COMBAT.BreachMaxStacks": 4, "COMBAT.BurnMaxStacks": 3, "COMBAT.OverloadBreachStacks": 3,
         "COMBAT.ShockEveryNthHit": 2, "COMBAT.MethaneBurnStacks": 1, "COMBAT.CorrodeBreachStacks": 2, "GROUND.FireBurnStacks": 2, "GROUND.MaxPerOwner": 4, "GROUND.MaxTotal": 24,
         "GROWTH.OpeningPoints": 2, "GROWTH.PointsPerLevel": 4, "GROWTH.MaxLevelPointsXP": 250, "GROWTH.MaxLevelPoints": 1,
-        "PK.ParticipationPoints": 2, "PK.WinnerPointsMax": 4, "PK.BettingPoolMaxPoints": 3,
-        "LIFE.SpawnChoiceCount": 3, "OBJECTIVE.FlagCardOffer": 4, "OBJECTIVE.ArenaCardOffer": 4,
+        "LIFE.SpawnChoiceCount": 3, "OBJECTIVE.FlagPoints": 4, "OBJECTIVE.ArenaPoints": 4,
         "DAILY.Count": 3, "DAILY.RainPuddles": 4, "DAILY.RumorLeaders": 2,
-        "AFFIX.FridgeCardOffer": 4, "AFFIX.BonusCardOffer": 4, "AFFIX.AuditSkillPointsMax": 2,
-        "EXPLORE.LockerCount": 5, "EXPLORE.LockerCardOffer": 4, "EXPLORE.PeddlerCardOffer": 4,
-        "GROWTH.KeystoneThresholdPoints": 18, "GROWTH.ActiveSkipPoints": 2, "GROWTH.BlueprintSellPoints": 2,
+        "AFFIX.FridgePoints": 4, "AFFIX.BonusPoints": 4, "AFFIX.AuditSkillPointsMax": 2, "AFFIX.AuditPoints": 2,
+        "EXPLORE.LockerCount": 5, "EXPLORE.LockerPoints": 4, "EXPLORE.PeddlerPoints": 4,
+        "GROWTH.KeystoneThresholdPoints": 18,
         "CARDS.CapacityBase": 5, "CARDS.LevelsPerSlot": 4, "CARDS.OfferSize": 3, "CARDS.FreeRerolls": 2,
         "CARDS.RerollsPerRest": 1, "CARDS.VocabWeight": q("ratio", 1.2), "CARDS.SkipPoints": 1, "CARDS.OfferEveryLevels": 1, "CARDS.IdleCarrySec": q("s", 4),
-        "SHOP.CardSlots": 3, "SHOP.VocabCardSlots": 1, "SHOP.VocabWeight": q("ratio", 1.8), "SHOP.SkillSlots": 1, "SHOP.CardPrice": 3,
-        "SHOP.SkillPrice": 3, "SHOP.RefreshPrice": 0, "SHOP.RefreshStep": 2, "SHOP.SkillPointPrice": 4,
-        "SHOP.SkillPointMaxPerMatch": 2, "SHOP.MedalPrice": 4, "SHOP.MedalMaxPerMatch": 1,
+        "SHOP.CardSlots": 3, "SHOP.VocabCardSlots": 1, "SHOP.VocabWeight": q("ratio", 1.8), "SHOP.CardPrice": 3,
+        "SHOP.RefreshPrice": 0, "SHOP.RefreshStep": 2, "SHOP.SkillPointPrice": 4,
+        "SHOP.SkillPointMaxPerMatch": 2,
         "DAMAGE.FactorTechCap": q("ratio", 500), "CHAIN.MaxDepth": 8, "CHAIN.MaxEffectsPerStep": 64,
         "CHAIN.EndSec": q("s", 2), "CHAIN.MinKeySteps": 2,
         "AI.CardVocabScore": 3, "AI.LeaderHuntMaxLevelGap": 1, "AI.BreakoutChance": q("ratio", 0.5), "AI.BreakoutCardScore": 4, "AI.CardSkipChance": q("ratio", 0.2),
@@ -252,46 +229,22 @@ def content_fixture():
         "CampGroupRetaliation": True, "CampReturningDamageable": True, "CampReturningControllable": True,
         "CampResetPolicy": "ReturnThenReset", "CampMomentumPolicy": "NotApplicable",
     }
-    # Synthetic #198-shaped single-level actives; only stare_down stays out of the opening pool.
-    abilities = [
-        {
-            "id": "active_snark_bolt", "opening": True, "cooldown_family": "cd_snark_bolt", "windup": q("s", 0.125),
-            "element": "none", "hit_type": "projectile",
-            "target": {"mode": "DirectionProjectile", "range": q("cm", 350), "projectile_radius": q("cm", 15), "projectile_speed": q("cm/s", 900)},
-            "momentum_cost": q("momentum", 6), "cooldown": q("s", 3),
-            "effects": [{"op": "damage", "base": q("points", 8), "ad_ratio": q("ratio", 0),
-                         "ap_ratio": q("ratio", 0.125), "max_hp_ratio": q("ratio", 0), "damage_type": "Magical"},
-                        {"op": "slow", "ratio": q("ratio", 0.25), "duration": q("s", 0.5)},
-                        {"op": "slipper_pickup", "duration": q("s", 3), "radius": q("cm", 100),
-                         "refund_ratio": q("ratio", 0.5), "stats": {"AttackSpeedBonusRatio": q("ratio", 0.1)}, "buff_duration": q("s", 2)}],
-        },
-        {
-            "id": "active_not_mad", "opening": True, "cooldown_family": "cd_not_mad",
-            "target": {"mode": "Self"}, "windup": q("s", 0), "momentum_cost": q("momentum", 4), "cooldown": q("s", 7),
-            "element": "none", "hit_type": "self",
-            "effects": [{"op": "shield", "base": q("hp", 20), "ap_ratio": q("ratio", 0.2), "duration": q("s", 1.25)},
-                        {"op": "dispel_slow"}, {"op": "dispel_root"}],
-        },
-        {
-            "id": "active_pants_down", "opening": True, "cooldown_family": "cd_pants_down",
-            "target": {"mode": "DirectionLine", "range": q("cm", 250), "half_width": q("cm", 45)}, "windup": q("s", 0.125), "momentum_cost": q("momentum", 7), "cooldown": q("s", 9),
-            "element": "none", "hit_type": "area",
-            "effects": [{"op": "damage", "base": q("points", 5), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0.1), "max_hp_ratio": q("ratio", 0), "damage_type": "Magical"},
-                        {"op": "root", "duration": q("s", 0.25)},
-                        {"op": "breach", "stacks": 2},
-                        {"op": "grab_line", "extra_duration": q("s", 0.25)}],
-        },
-        {
-            "id": "active_stare_down", "opening": False, "cooldown_family": "cd_stare_down",
-            "target": {"mode": "Self"}, "windup": q("s", 0.125), "momentum_cost": q("momentum", 5), "cooldown": q("s", 11),
-            "element": "none", "hit_type": "area",
-            "effects": [{"op": "taunt", "radius": q("cm", 150), "duration": q("s", 0.5)},
-                        {"op": "timed_stat_bonus", "stats": {"ArmorFlat": q("points", 3), "MagicResistFlat": q("points", 2)},
-                         "duration": q("s", 1.5)}],
-        },
-    ]
-    for index, ability in enumerate(abilities):
-        ability["ranks"] = simple_ranks(index)
+    # Synthetic crafted delivery rows: one per Q/W/E slot and delivery, sharing the slot's cooldown family.
+    damage = {"op": "damage", "base": q("points", 8), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
+              "adaptive_ratio": q("ratio", 0.25), "max_hp_ratio": q("ratio", 0), "damage_type": "Physical"}
+    deliveries = {
+        "ground": ("area", {"mode": "GroundPoint", "range": q("cm", 400)},
+                   [{"op": "ground_impact", "radius": q("cm", 150), "inner_radius": q("cm", 80), "outer_ratio": q("ratio", 0.5),
+                     "delay": q("s", 0.25)}, damage]),
+        "directional": ("projectile", {"mode": "DirectionProjectile", "range": q("cm", 350), "projectile_radius": q("cm", 15),
+                                       "projectile_speed": q("cm/s", 900)}, [damage]),
+        "targeted": ("targeted", {"mode": "Unit", "range": q("cm", 300)}, [damage]),
+        "self": ("area", {"mode": "Self"}, [{"op": "self_area", "radius": q("cm", 200)}, damage]),
+    }
+    abilities = [{"id": f"craft_{slot}_{delivery}", "cooldown_family": f"cd_craft_{slot}", "element": "none", "hit_type": hit_type,
+                  "target": deepcopy(target), "windup": q("s", 0.125), "momentum_cost": q("momentum", 6), "cooldown": q("s", 3),
+                  "effects": deepcopy(effects)}
+                 for slot in ("q", "w", "e") for delivery, (hit_type, target, effects) in deliveries.items()]
     stats = [
         {"id": "stat_physique", "per_point": {"MaxHPFlat": q("hp", 10), "HPRegenFlat": q("hp/s", 0.125)}},
         {"id": "stat_thick_skin", "per_point": {"ArmorFlat": q("points", 1), "MagicResistFlat": q("points", 1.5)}},
@@ -299,16 +252,17 @@ def content_fixture():
         {"id": "stat_brains", "per_point": {"APFlat": q("points", 4), "CooldownHasteFlat": q("points", 2), "MomentumRegenFlat": q("momentum/s", 0.25)}},
         {"id": "stat_agility", "per_point": {"AttackSpeedBonusRatio": q("ratio", 0.02), "MoveSpeedBonusRatio": q("ratio", 0.01)}},
     ]
-    # Synthetic cards in native ID order: a basic-hit breach on the body, a skill repeat, Y25's element choice and a medal.
+    # Synthetic cards in native ID order: a basic-hit breach on the body, a build-card repeat, a dash passive and Y25's
+    # element choice.
     cards = [
-        {"id": "card_breach_fist", "form": "body", "type": "grow", "vocab": ["basic_hit", "armor"],
+        {"id": "card_third_breath", "form": "body", "type": "grow", "vocab": ["basic_hit", "armor"],
          "effects": [{"op": "breach", "basic_stacks": 2}]},
-        {"id": "card_encore", "form": "skill", "type": "modify", "vocab": ["skill_cast"],
+        {"id": "card_encore", "form": "build", "type": "modify", "vocab": ["skill_cast"],
          "effects": [{"op": "auto_recast", "delay": q("s", 0.5), "damage_ratio": q("ratio", 0.5)}]},
+        {"id": "card_ice_trail", "form": "body", "type": "element", "vocab": ["ground"],
+         "effects": [{"op": "dash_ice", "width": q("cm", 160), "duration": q("s", 5)}]},
         {"id": "card_live_wire", "form": "body", "type": "element", "vocab": ["element", "damaged"],
          "choose_element": ["fire", "water"], "effects": [{"op": "element_aura", "radius": q("cm", 150)}]},
-        {"id": "medal_electric", "form": "medal", "type": "element", "vocab": ["element"],
-         "effects": [{"op": "skill_element", "element": "electric", "stacks": 1}]},
     ]
     monsters = []
     for identity, tier, count, hp, attack, armor, speed in (
@@ -350,41 +304,30 @@ def content_fixture():
             "attack_interval": q("s", 1.25), "attack_windup": q("s", 0.25), "attack_range": q("cm", 90), "move_speed": q("cm/s", 200),
             "collision_radius": q("cm", 20), "aggro_radius": q("cm", 150), "attacker_memory": q("s", 2), "appear_at": q("s", 20),
             "leave_at": q("s", 200), "reward_xp": 30}
-    finals = [
-        {"id": "final_hit_and_run", "sprays": 4, "fade": q("s", 4)},
-        {"id": "final_clear_out"},
-        {"id": "final_kill_seconds", "guard": q("s", 4)},
-        {"id": "final_usurp"},
-        {"id": "final_carry_flag"},
-        {"id": "final_cage", "duration": q("s", 5), "hp": q("hp", 500)},
-        {"id": "final_private_pole", "spray": q("s", 3.5), "guard": q("s", 30), "radius": q("cm", 200)},
-        {"id": "final_double_yellow", "radius": q("cm", 180)},
-    ]
     # Every native status needs one display row; read them so new statuses need no fixture edit.
     statuses = list(demo.parse_json((demo.ROOT / demo.IDS_SOURCE).read_bytes(), "test native ids")["statuses"])
     identities = ["character_demo", *statuses]
-    identities.extend(row["id"] for rows in (abilities, stats, cards, finals, monsters, [boss]) for row in rows)
+    identities.extend(row["id"] for rows in (abilities, stats, cards, monsters, [boss]) for row in rows)
     display = [{"id": identity, "namespace": "DemoContent", "name_key": identity + ".name",
                 "name_text": "测试名称 " + identity, "description_key": identity + ".description",
                 "description_text": "TEST ONLY 合成说明 " + "".join(c for c in identity if not c.isdigit()),
                 "icon_id": "icon_" + identity} for identity in identities]
     display[0]["portrait_icon_id"] = "portrait_character_demo"
     # Card templates: an active reads [op.field] of its effects, a stat [per_point.<Stat>] of one point.
-    next(row for row in display if row["id"] == "active_snark_bolt")["description_text"] += " [damage.amount] [slow.ratio] [slow.duration]"
+    next(row for row in display if row["id"] == "craft_q_directional")["description_text"] += " [damage.amount]"
     next(row for row in display if row["id"] == "stat_brains")["description_text"] += " [per_point.APFlat] [per_point.MomentumRegenFlat]"
-    next(row for row in display if row["id"] == "card_breach_fist")["description_text"] += " [breach.basic_count]"
+    next(row for row in display if row["id"] == "card_third_breath")["description_text"] += " [breach.basic_count]"
     return {
-        "identity": {"schema_version": 8, "handler_revision": 15, "projection_revision": 11,
+        "identity": {"schema_version": demo.SCHEMA_VERSION, "handler_revision": demo.HANDLER_REVISION,
+                     "projection_revision": demo.PROJECTION_REVISION,
                      "approval": {"status": "approved", "decision": "TEST ONLY: synthetic fixture, not product approval"}},
         "parameters": parameters, "formulas": formulas, "policies": policies,
         "character": {"id": "character_demo", "basic_attack": {"target_mode": "Unit", "damage_type": "Physical", "ad_ratio": q("ratio", 1)},
                       "dash": {"cooldown": q("s", 10), "distance": q("cm", 120), "duration": q("s", 0.125)}},
-        "abilities": abilities, "stats": stats, "cards": cards, "final_mods": finals, "camps": camps, "boss": boss,
+        "abilities": abilities, "stats": stats, "cards": cards, "recipes": [], "camps": camps, "boss": boss,
         "progression": {"max_level": 16, "active_slots": 3, "xp_start": 0,
-                        "xp_thresholds": [0, 50, 110, 180, 260, 350, 450, 560, 680, 810, 950, 1100, 1260, 1430, 1610, 1800],
-                        "active_offer_levels": [4, 9]},
-        "world": {"map_id": "demo_world", "spawn_ids": named["Spawn"], "camp_ids": named["Camp"], "capture_id": "capture",
-                  "pk_spawn_ids": [f"pk_spawn_{n}" for n in range(8)], "pk_throw_id": "pk_throw"},
+                        "xp_thresholds": [0, 50, 110, 180, 260, 350, 450, 560, 680, 810, 950, 1100, 1260, 1430, 1610, 1800]},
+        "world": {"map_id": "demo_world", "spawn_ids": named["Spawn"], "camp_ids": named["Camp"], "capture_id": "capture"},
         "display": display,
     }
 

@@ -42,7 +42,7 @@ int64 ALDCombatDirector::BonusMaxHpP2Of(const FLDBodyCombatState& Body) const
     return LDTactical::BonusMaxHPOf(Content->Get().Parameters, GrowthLevelOf(Body), Body.Resources.MaxHpP2);
 }
 
-double ALDCombatDirector::HulkingAreaScaleOf(const FLDBodyCombatState& Body, int64 AppliedAreaBp, int64 ExtraAreaBp) const
+double ALDCombatDirector::HulkingAreaScaleOf(const FLDBodyCombatState& Body, int64 AppliedAreaBp) const
 {
     TArray<FLDPassiveEffectRef> Hulks;
     FString Error;
@@ -58,14 +58,7 @@ double ALDCombatDirector::HulkingAreaScaleOf(const FLDBodyCombatState& Body, int
             }
         }
     }
-    return LDTactical::AreaScaleBeside(AppliedAreaBp, FMath::Min<int64>(BonusBp, 10000) + FMath::Max<int64>(ExtraAreaBp, 0));
-}
-
-int64 ALDCombatDirector::WarcryAreaBpOf(const FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values)
-{
-    const FLDDemoEffectDefinition* Warcry = Values.Effects.FindByPredicate(
-        [](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::WarcryRing; });
-    return Warcry && Warcry->LimitP2 > 0 && Body.Resources.MaxHpP2 > 0 ? Body.Resources.MaxHpP2 / Warcry->LimitP2 * 1000 : 0;
+    return LDTactical::AreaScaleBeside(AppliedAreaBp, FMath::Min<int64>(BonusBp, 10000));
 }
 
 int64 ALDCombatDirector::HulkingKnockbackKeepBp(const FLDBodyCombatState& Body) const
@@ -148,158 +141,6 @@ bool ALDCombatDirector::AdvanceStaggerBleeds(int64 NowMs, FString& Error)
     return true;
 }
 
-bool ALDCombatDirector::AdvanceSlipperDrops(int64 NowMs, FString& Error)
-{
-    using namespace LDCombatSynergyDetail;
-    for (int32 Idx = SlipperDrops.Num() - 1; Idx >= 0; --Idx)
-    {
-        const FLDCombatSlipperDrop Drop = SlipperDrops[Idx];
-        if (Drop.ExpiresAtMs <= NowMs)
-        {
-            SlipperDrops.RemoveAt(Idx);
-            continue;
-        }
-        ALDCharacter* HolderActor = nullptr;
-        FLDBodyCombatState* Holder = FindBody(Drop.OwnerBody, &HolderActor);
-        if (!Holder || !HolderActor || Holder->bPendingDeath)
-        {
-            SlipperDrops.RemoveAt(Idx);
-            continue;
-        }
-        if (FVector::Dist2D(FootOf(*HolderActor), Drop.FootCm) > Drop.RadiusCm) { continue; }
-        SlipperDrops.RemoveAt(Idx);
-        Holder->Cues.LastPickupAtMs = NowMs;
-        MarkViewChanged(Holder->Victim.EntityId);
-        // Refund refund_ratio of remaining cooldown on active_snark_bolt.
-        if (Drop.Terms.RatioBp > 0)
-        {
-            if (FLDCombatEntityRecord* Record = FindRecord(Holder->Victim.EntityId))
-            {
-                for (FLDCombatTrack& Track : Record->Tracks)
-                {
-                    if (Track.Kind == ELDCombatSourceKind::Learned && Track.DefinitionId == Drop.SkillId && Track.ReadyAtMs > NowMs)
-                    {
-                        const int64 Rem = Track.ReadyAtMs - NowMs;
-                        Track.ReadyAtMs = LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs, NowMs, Share(Rem, Drop.Terms.RatioBp));
-                    }
-                }
-            }
-        }
-        // Stackable AS/MS buff for buff_duration, plus 3B2 next_basic_amp if learned.
-        if (!Drop.Terms.Stats.IsEmpty() && Drop.Terms.SecondaryDurationMs > 0)
-        {
-            FLDCombatTimedBonus SlipperBuff;
-            SlipperBuff.EffectId = FGuid::NewGuid();
-            SlipperBuff.SourceDefinition = FName(TEXT("slipper_pickup_buff"));
-            SlipperBuff.Stats = Drop.Terms.Stats;
-            if (!LDMatchLifecycle::AddDurationMs(NowMs, Drop.Terms.SecondaryDurationMs, SlipperBuff.ExpiresAtMs, Error)) { return false; }
-            LDTactical::ApplyTimedBonus(Holder->TimedBonuses, SlipperBuff);
-            if (!RefreshTemporary(*Holder, HolderActor, NowMs, Error)) { return false; }
-        }
-        if (Catalog())
-        {
-            const FLDDemoAbilityDefinition* AbilDef = nullptr;
-            FString LookupErr;
-            if (Catalog()->FindAbilityByName(Drop.SkillId, AbilDef, LookupErr) && AbilDef)
-            {
-                if (const FLDCombatEntityRecord* Rec = FindRecord(Holder->Victim.EntityId))
-                {
-                    for (const FLDLearnedActiveValue& L : Rec->Build.Actives)
-                    {
-                        if (L.AbilityId == Drop.SkillId)
-                        {
-                            const FLDDemoAbilityValues& Val = AbilDef->FindBranch(L.Branch) ? AbilDef->FindBranch(L.Branch)->Values : AbilDef->Values;
-                            if (const FLDDemoEffectDefinition* CatchAmp = Val.Effects.FindByPredicate(
-                                [](const FLDDemoEffectDefinition& E) { return E.GetOp() == ELDDemoEffectOp::NextBasicAmp && E.bOnCatch; }))
-                            {
-                                Holder->Branch.NextBasicAmpBp = FMath::Max(Holder->Branch.NextBasicAmpBp, CatchAmp->RatioBp);
-                                if (!LDMatchLifecycle::AddDurationMs(NowMs, CatchAmp->DurationMs, Holder->Branch.NextBasicAmpUntilMs, Error))
-                                { return false; }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        MarkViewChanged(Holder->Victim.EntityId);
-    }
-    return true;
-}
-
-bool ALDCombatDirector::AdvanceCordons(int64 NowMs, FString& Error)
-{
-    using namespace LDCombatSynergyDetail;
-    FLDElementTerms PushTerms;
-    if (!Cordons.IsEmpty() && !ElementTerms(PushTerms, Error)) { return false; }
-    for (int32 Idx = Cordons.Num() - 1; Idx >= 0; --Idx)
-    {
-        if (Cordons[Idx].ExpiresAtMs <= NowMs)
-        {
-            Cordons.RemoveAt(Idx);
-            continue;
-        }
-        FLDCombatCordon& Cordon = Cordons[Idx];
-        // A released cordon is an independent ground effect: keep it across normal caster death/respawn, and end it only on
-        // expiry, replacement, phase closure, or match departure (Records no longer holds the contender).
-        if (Cordon.Payload.CreditOwner.IsValid() && !Records.Contains(Cordon.Payload.CreditOwner))
-        {
-            Cordons.RemoveAt(Idx);
-            continue;
-        }
-        const FLDBodyCombatState* CordonOwner = FindBody(Cordon.Payload.SourceBody);
-        const FVector SegA = Cordon.CentreCm - Cordon.Tangent * Cordon.HalfLengthCm;
-        const FVector SegB = Cordon.CentreCm + Cordon.Tangent * Cordon.HalfLengthCm;
-        const FVector Normal(-Cordon.Tangent.Y, Cordon.Tangent.X, 0);
-        for (auto& Pair : Bodies)
-        {
-            ALDCharacter* CandidateActor = Pair.Key.Get();
-            FLDBodyCombatState& Candidate = Pair.Value;
-            const bool bSameSide = Cordon.OwnerPKSide != 0 && Candidate.PKSide == Cordon.OwnerPKSide
-                && Candidate.Victim.Kind == ELDVictimKind::Contender;
-            const bool bIsolatedFromCordon = CordonOwner
-                ? IsIsolated(Cordon.Payload.SourceEntity, Candidate)
-                : (Candidate.IsolationGroup != Cordon.OwnerGroup || bSameSide);
-            if (!CandidateActor || Candidate.bPendingDeath || Candidate.Victim.EntityId == Cordon.Payload.SourceEntity
-                || bIsolatedFromCordon)
-            { continue; }
-            const int64* CooldownUntil = Cordon.EnemyCooldownUntilMs.Find(Candidate.Victim.EntityId);
-            if (CooldownUntil && *CooldownUntil > NowMs) { continue; }
-            const FVector Foot = FootOf(*CandidateActor);
-            const double Dist = FMath::PointDistToSegment(FVector(Foot.X, Foot.Y, Cordon.CentreCm.Z),
-                FVector(SegA.X, SegA.Y, Cordon.CentreCm.Z), FVector(SegB.X, SegB.Y, Cordon.CentreCm.Z));
-            if (Dist > Cordon.HalfWidthCm + 40.) { continue; }
-            Cordon.EnemyCooldownUntilMs.Add(Candidate.Victim.EntityId, NowMs + 650);
-            int32& Touches = Cordon.EnemyTouches.FindOrAdd(Candidate.Victim.EntityId);
-            ++Touches;
-            if (Cordon.Terms.SecondaryRatioBp > 0 && Cordon.Terms.SecondaryDurationMs > 0)
-            {
-                FLDCombatVulnerability& Vuln = Candidate.Branch.Vulnerabilities.AddDefaulted_GetRef();
-                Vuln.Scope = ELDDemoDamageScope::All;
-                Vuln.RatioBp = Cordon.Terms.SecondaryRatioBp;
-                if (!LDMatchLifecycle::AddDurationMs(NowMs, Cordon.Terms.SecondaryDurationMs, Vuln.ExpiresAtMs, Error)) { return false; }
-                ++Candidate.StateRevision;
-            }
-            FLDCombatHit Hit = Cordon.Payload;
-            Hit.HitId = FGuid::NewGuid();
-            Hit.Target = {Candidate.Victim, Candidate.Identity};
-            Hit.KnockbackCm = Cm(Cordon.Terms.DistanceCm);
-            Hit.KnockbackMs = FMath::Max<int64>(120, PushTerms.PushMs);
-            Hit.KnockbackSource = Cordon.Payload.Source;
-            Hit.bKnockbackFromAnchor = true;
-            const double Side = FVector::DotProduct(Foot - Cordon.CentreCm, Normal) >= 0. ? 1. : -1.;
-            Hit.KnockbackAnchorCm = Foot - Normal * (Side * 120.);
-            if (Cordon.Terms.ExtraDurationMs > 0 && (Touches >= 2 || Candidate.DashUntilMs > NowMs))
-            {
-                Hit.StunDurationMs = FMath::Max(Hit.StunDurationMs, Cordon.Terms.ExtraDurationMs);
-            }
-            // Auto-empower (N6): an empowered cordon stuns at the first touch.
-            if (Cordon.TouchStunMs > 0 && Touches == 1) { Hit.StunDurationMs = FMath::Max(Hit.StunDurationMs, Cordon.TouchStunMs); }
-            PendingHits.Add(MoveTemp(Hit));
-        }
-    }
-    return true;
-}
-
 bool ALDCombatDirector::AdvanceSynergyStates(int64 NowMs, FString& Error)
 {
     using namespace LDCombatSynergyDetail;
@@ -310,32 +151,6 @@ bool ALDCombatDirector::AdvanceSynergyStates(int64 NowMs, FString& Error)
         FLDBodyCombatState& Body = Pair.Value;
         if (!Actor || Body.bPendingDeath) { continue; }
         const FVector Foot = FootOf(*Actor);
-
-        // 1. active_unplug ParryStance expiry: if unparried, cleave lightly around self and refund miss_refund of cooldown.
-        if (Body.ActiveParry.IsSet() && NowMs >= Body.ParryUntilMs)
-        {
-            const FLDDemoEffectDefinition Parry = Body.ActiveParry.GetValue();
-            const FLDCombatSourceRef ParrySrc = Body.ParrySource;
-            const bool bWasTriggered = Body.bParryTriggered;
-            Body.ActiveParry.Reset();
-            Body.ParryUntilMs = 0;
-            Body.bParryTriggered = false;
-            if (!bWasTriggered && Parry.CostRatioBp > 0)
-            {
-                if (FLDCombatEntityRecord* Rec = FindRecord(Body.Victim.EntityId))
-                {
-                    for (FLDCombatTrack& Track : Rec->Tracks)
-                    {
-                        if (Track.Kind == ELDCombatSourceKind::Learned && Track.DefinitionId == ParrySrc.DefinitionId && Track.ReadyAtMs > NowMs)
-                        {
-                            const int64 Rem = Track.ReadyAtMs - NowMs;
-                            Track.ReadyAtMs = LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs, NowMs, Share(Rem, Parry.CostRatioBp));
-                        }
-                    }
-                    MarkViewChanged(Body.Victim.EntityId);
-                }
-            }
-        }
 
         // 2. card_eagle_stance: track standing-still duration and linger window.
         {

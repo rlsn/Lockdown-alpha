@@ -49,7 +49,7 @@ bool FLDBuildExpansionTimedBonusTest::RunTest(const FString& Parameters)
     using namespace LDTactical;
     using LDBuildExpansionRulesTestDetail::Bonus;
     TArray<FLDCombatTimedBonus> Bonuses;
-    const FName Combo(TEXT("active_triple_combo")), Frenzy(TEXT("passive_special_forces"));
+    const FName Combo(TEXT("craft_q_self")), Frenzy(TEXT("passive_special_forces"));
     ApplyTimedBonus(Bonuses, {FGuid::NewGuid(), Combo, {Bonus(ELDDemoBonusStat::AttackSpeedBonusRatio, 3000)}, 5000});
     ApplyTimedBonus(Bonuses, {FGuid::NewGuid(), Frenzy, {Bonus(ELDDemoBonusStat::MoveSpeedBonusRatio, 5000)}, 3000});
     ApplyTimedBonus(Bonuses, {FGuid::NewGuid(), Combo, {Bonus(ELDDemoBonusStat::AttackSpeedBonusRatio, 6000)}, 6000});

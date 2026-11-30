@@ -218,14 +218,19 @@ void ALDCharacter::Tick(float Delta)
     bShownPredicted=bPredicted;
     Body->SetElementStates(Statuses);
     if (const FLDProgressionView* Progression=PC->ReadOwnProgression(); Progression && Progression->bValid) { Body->SetLevel(Progression->Level); }
-    // The shown cast's own skill look (LDHitVfx::SkillLookOf): the authority's cue facts name the acting or released
-    // learned ability, so a release snapshot that already cleared the action slot keeps it.
-    uint8 CastAbility=0;
-    if (bCue && Selected.Cue==ELDObservedActionCue::Cast)
+    // The shown cast's public look, composed from the own build the way Combat publishes it to observers (LDCastLook): the
+    // authority's cue facts name the acting or released learned ability, so a release snapshot that already cleared the
+    // action slot keeps it.
+    FLDObservedCastView OwnCast;
+    if (bCue && Selected.Cue==ELDObservedActionCue::Cast && !Facts.CastDefinitionId.IsNone())
     {
-        if (const LDHitVfx::FSkillLook* Skill=LDHitVfx::SkillLookOf(Facts.CastDefinitionId)) { CastAbility=Skill->Ability; }
+        TSharedPtr<const FLDDemoContentSnapshot> Content;
+        FString ContentError;
+        const FLDProgressionView* Own=PC->ReadOwnProgression();
+        if (Own && Own->bValid && LDDemoEntry::LoadRuntimeContent(Content,ContentError) && Content.IsValid())
+        { OwnCast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId,LDHUD::CardStatsOf(Own->Level,View.Attributes)); }
     }
-    Body->SetCastAbility(CastAbility);
+    Body->SetCast(OwnCast);
     // The shown swing's combo step: the released basic's own, else the step the acting (or predicted) swing advances to
     // from the last released one (LDMomentum::NextComboStep, as the authority admits it).
     uint8 ComboStep=0;
@@ -333,16 +338,6 @@ void ALDCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     // The fixed, collision-free arm's tick may precede movement. Evaluate its pose at camera time, not last tick.
     FVector Origin=CameraArm->GetComponentLocation();
     float ArmLength=CameraArm->TargetArmLength;
-    // #198 PK spectators: while the own player watches a PK (LDHUD::IsSpectatingPK of the own match) the same fixed arm
-    // looks at the public arena centre from its longest zoom instead of at this body; the authority grants the view.
-    const auto* OwnPC=IsLocallyControlled()?Cast<ALDPlayerController>(GetController()):nullptr;
-    const auto* Public=OwnPC&&GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
-    if(Public&&Public->PublicMatch.Generation!=0&&Public->PublicMatch.Generation==OwnPC->OwnerState.Match
-        &&LDHUD::IsSpectatingPK(Public->PublicMatch,OwnPC->OwnerState.ContenderId)&&!Public->PublicMatch.PK.ArenaCentreCm.ContainsNaN())
-    {
-        Origin=Public->PublicMatch.PK.ArenaCentreCm;
-        ArmLength=LDCamera::MaxArmLength;
-    }
     const FTransform Pose=DefaultArmCameraPose(Origin,ArmLength);
     OutResult.Location=Pose.TransformPosition(Camera->GetRelativeLocation());
     OutResult.Rotation=Pose.Rotator();

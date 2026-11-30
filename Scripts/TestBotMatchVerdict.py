@@ -12,11 +12,11 @@ from TestOpponentTelemetry import match
 CLEAN_LOG = {"Telemetry.log": ["[2026.01.01-00.00.00:000][  1]LogLDTest: Display: LD_DEMO_OPPONENT_TELEMETRY match=1"]}
 
 
-def played(index, opponents=7, reason="ObjectiveTimeout"):
+def played(index, opponents=7, reason="ScoreTimeout"):
     """A full-room match as the telemetry writes it: every AI chose, learned and gained XP."""
     value = match(index, opponents=opponents, winner_slot=0)
     value["reason"] = reason
-    value["guard_success_ms"] = 20000 if reason == "GuardSucceeded" else -1
+    value["guard_success_ms"] = 20000 if reason == "ScoreReached" else -1
     for row in value["contenders"]:
         if row["kind"] == "OpponentAI":
             row["curve"]["xp"] = [10 * i for i in range(len(row["curve"]["t_ms"]))]
@@ -41,10 +41,10 @@ class VerdictTest(unittest.TestCase):
         self.assertTrue(any(fragment in failure for failure in result["failures"]), result["failures"])
 
     def test_full_room_matches_that_ran_to_a_locked_result_pass(self):
-        result = verdict([played(1), played(2, reason="GuardSucceeded"), played(3, reason="SprayCount")])
+        result = verdict([played(1), played(2, reason="ScoreReached"), played(3, reason="NoChampion")])
         self.assertTrue(result["passed"], result["failures"])
         self.assertEqual([row["ai"] for row in result["matches"]], [7, 7, 7])
-        self.assertEqual(result["matches"][1]["reason"], "GuardSucceeded")
+        self.assertEqual(result["matches"][1]["reason"], "ScoreReached")
         self.assertEqual(describe(result)[-1], "Bot match verdict: passed")
 
     def test_levels_kills_and_winner_are_not_judged(self):
@@ -83,7 +83,7 @@ class VerdictTest(unittest.TestCase):
             self.assert_fails(result, "Match01: the match file holds no match to judge")
         result = judge(report(2), [None, played(2)], CLEAN_LOG, 7, 1200)
         self.assert_fails(result, "Match01: the match file holds no match to judge")
-        self.assertEqual(result["matches"][1]["reason"], "ObjectiveTimeout")
+        self.assertEqual(result["matches"][1]["reason"], "ScoreTimeout")
 
     def test_a_leaver_without_a_usable_name_is_named_by_its_id(self):
         value = played(1)
@@ -99,7 +99,7 @@ class VerdictTest(unittest.TestCase):
     def test_a_runner_failure_fails_an_otherwise_clean_run(self):
         result = judge(report(), [played(1)], CLEAN_LOG, 7, 1200, ["The Host exited with code 3"])
         self.assert_fails(result, "The Host exited with code 3")
-        self.assertEqual(result["matches"][0]["reason"], "ObjectiveTimeout")
+        self.assertEqual(result["matches"][0]["reason"], "ScoreTimeout")
 
     def test_a_structural_surprise_in_a_match_file_fails_only_that_match(self):
         no_killer = played(1)
@@ -110,7 +110,7 @@ class VerdictTest(unittest.TestCase):
         self.assert_fails(result, "Malformed match file: Match01: KeyError")
         self.assert_fails(result, "Malformed match file: Match02")
         self.assert_fails(result, "1 error line(s) logged")
-        self.assertEqual(result["matches"][2]["reason"], "ObjectiveTimeout")
+        self.assertEqual(result["matches"][2]["reason"], "ScoreTimeout")
 
     def test_the_room_must_be_the_idle_host_and_the_requested_ai(self):
         self.assert_fails(verdict([played(1, opponents=3)]), "not the idle Host and 7 AI")
@@ -122,14 +122,18 @@ class VerdictTest(unittest.TestCase):
     def test_every_ai_must_have_played(self):
         value = played(1)
         value["contenders"][3]["curve"]["xp"] = [0] * len(value["contenders"][3]["curve"]["t_ms"])
-        value["contenders"][5]["choices"] = 0
         value["contenders"][5]["learns"] = []
         value["contenders"][5]["actives"] = []
         value["contenders"][5]["first_active_ms"] = -1
         result = verdict([value])
         self.assert_fails(result, "AI slot 2 (no XP gained)")
-        self.assert_fails(result, "AI slot 4 (no active choice, no active learned)")
-        # The idle human Host is not an AI: it never chooses, learns or gains XP and that is not a failure.
+        self.assert_fails(result, "AI slot 4 (no skill placed)")
+        # Only the default Q and XP, no build command: the AI never configured a skill.
+        default_only = played(1)
+        default_only["contenders"][2]["learns"] = default_only["contenders"][2]["learns"][:1]
+        default_only["contenders"][2]["installed_cards"] = 0
+        self.assert_fails(verdict([default_only]), "AI slot 1 (no card installed)")
+        # The idle human Host is not an AI: it never places a skill or gains XP and that is not a failure.
         self.assertEqual(played(1)["contenders"][0]["learns"], [])
 
     def test_a_malformed_match_file_fails_without_stopping_the_other_checks(self):
@@ -138,7 +142,7 @@ class VerdictTest(unittest.TestCase):
         result = verdict([broken, played(2)])
         self.assert_fails(result, "Malformed match file")
         self.assertEqual(result["matches"][0], {"match": 1, "wall_seconds": 300.0})
-        self.assertEqual(result["matches"][1]["reason"], "ObjectiveTimeout")
+        self.assertEqual(result["matches"][1]["reason"], "ScoreTimeout")
         self.assertIn("Match 1: malformed", describe(result))
 
     def test_error_lines_fail_and_map_warnings_are_only_reported(self):
@@ -201,7 +205,7 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
             self.assertIn("FAILED: Unreadable evidence file Match02.json", done.stdout)
             self.assertIn("FAILED: 1 error line(s) logged", done.stdout)
-            self.assertIn("Match 3: ObjectiveTimeout", done.stdout)
+            self.assertIn("Match 3: ScoreTimeout", done.stdout)
             saved = json.loads((directory / "Verdict.json").read_text(encoding="utf-8"))
             self.assertEqual([row["match"] for row in saved["matches"]], [1, 2, 3])
             self.assertNotIn("reason", saved["matches"][1])

@@ -1,96 +1,73 @@
 # 战斗与成长实现手册
 
-本页记录权威战斗结算、属性投影、冷却轨道、元素反应与地面状态、构筑牌/关键石触发链、野怪攻击几何及局末构筑蓝图台账（`LDCombatDirector`、`LDAttributeProjection`、`LDTacticalRules`、`LDCombatActions`、`LDCombatEffects`、`LDCombatCards`、`LDCombatElements*`、`LDCombatMonsters`、`LDBuildBlueprint*`）。完整参数与目录见 [内容与数值](../demo/CONTENT_AND_BALANCE.md)。
+权威战斗结算、属性投影、冷却、元素、白板技能合成与构筑蓝图（`LDCombatDirector`、`LDAttributeProjection`、`LDTacticalRules`、`LDCombatActions`、
+`LDCombatEffects`、`LDCombatCards`、`LDCombatElements*`、`LDCombatMonsters`、`LDSkillCraft`、`LDBuildBlueprint*`）。公式含义见[内容与数值](../demo/CONTENT_AND_BALANCE.md#公式与政策)。
 
-## 身份与接口
+## 所有权与不变量
 
-- **单一战斗状态所有者（`ALDCombatDirector`）**：拥有本局全部参赛者身体、野怪成员、Boss、训练假人与召唤物（如 `active_bag_wall` 书包实体）的实时生命/劲/护盾层（`ShieldLayers`）、冷却轨道（`FLDCombatTrack`）、控制与减益状态、飞行弹道、周期区域、地面状态、承伤回放窗口（`DamageRecap`）与助攻账本（`LDAssist`）。
-- **单一属性投影（`LDAttributeProjection`）**：从角色基值 + 等级成长 + 五维点数（体格/脸皮/力道/脑力/身手）+ 已装构筑牌静态项（含 `Y13` 护甲转生命、`CardGrowth` 叠加层、`AttackSpeedBonusRatio`）+ 限时增益/低血条件项一次算出 `Final` 属性，并钳制在目录上下限内（移速 `[150, 525]`、攻速 `[0.35, 2.5]`、暴击率 `[0, 1]`、抗性 `>= 0`）。
-- **成长牌读数（`FLDCombatOwnerView.CardStacks`，仅本人）**：`OwnerCardStacks` 按与结算相同的口径给出每张已装成长牌副本（`Serial`、`CardId`）的当前整数 `Count`——K16 就绪闲置整秒、Y22 未造成伤害整秒（均只算交战中及开打前带入）、K17 本局命中参赛者次数、K18 窗口内其他技能释放数、Y23 站在自己地面状态整秒、Y24 未兑现笔数；牌的单步加成乘 `Count` 即当前加成，计数为 0 不发行，每行最多每秒变化一次。A14 目标身上的破防层数走可见单位的 `Exposed` 状态层数（按视野下发）。
-- **冷却轨道解耦**：角色主动按 `(Match, Contender, AbilityId)` 建唯一轨道，保存绝对 `ReadyAtMs`；换槽、升级分支、死亡或遗忘再学均沿用原 `ReadyAtMs`，冷却急速仅在下次成功释放时计算 `ceil(1000 * BaseCD * 100 / (100 + H))`。通用冲刺 `character.dash` 独立持有单条 `Innate` 轨道。
+- `ALDCombatDirector` 拥有全部身体（参赛者、野怪、Boss、书包等造物）的生命、劲、护盾层（`ShieldLayers`）、冷却轨道、控制、弹道、区域、地面状态、承伤回放与助攻账本。
+- `LDAttributeProjection` 一次算出最终属性并夹到目录上下限；不逐来源取整或封顶。
+- **冷却轨道**：每个技能一条 `(Match, Contender, AbilityId)` 轨道，存绝对 `ReadyAtMs`；换槽、换卡面、死亡都沿用。一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，
+  换卡面或装卸牌时轨道改绑新行（`PlanTrackBindings`），不改 `ReadyAtMs`。D 冲刺单独一条 `Innate` 轨道。
+- 技能条款在起手与释放时各读一次；前摇中任何会改动该技能的构筑变更回 `SkillWindingUp`（`BuildChangeTouchesWindup` / `TouchesSkill`）。已释放的弹道、落点与命中用释放时快照。
+- 劲、冷却与代价只在成功 `Release` 时提交；前摇被打断不付任何代价。
 
-## 从意图到结果
+## 结算顺序
 
-1. **前闸与解保护**：校验拥有者、当前 `Generation/Life`、阶段写闸与请求去重；合法进攻意图（`AttackUnit`、`AttackMove` 及任意 `Q/W/E` 主动尝试，即使随后因缺劲或冷却被拒）立即解除本人复活保护。
-2. **起手与释放（`LDCombatActions`）**：
-   - **三段普攻连招**：`AttackStart` 通过射程与控制检查即提交攻击节拍，前摇 `ceil(180ms * 0.85 / AS)` 内若被打断退还节拍；到达释放时刻复查可见性与无高墙阻挡（不因目标拉远取消已挥出的一击），三段伤害依次 `×0.9 / ×0.9 / ×1.3`（`COMBO.StepRatios`），连招超时 `2.5 s` 归回第 1 段。
-   - **动作提示**：导航普攻出手后取消收招时清除收招的起手提示，保留出手时间供本人音效去重；不会将普攻投影成施法或重置已提交的普攻节拍。
-   - **主动技能与三级分支**：24 个主动技能按 `SKILL.GrowthPerLevel`（每角色等级 `+4%`）放大固定基础值，并叠加当前技能等级（1–3 级）及已选 2 级 A/B、3 级 A/B 分支补丁；仅在成功 `Release` 瞬间扣劲、写 `ReadyAtMs` 并快照源属性（包括双系数 `ADRatioBp + APRatioBp`、双抗系数 `ResistRatioBp` 与自适应系数 `AdaptiveRatioBp`：`BonusAD * 1.4 >= AP` 取额外 AD 并转物理伤害，否则取 AP 走魔法伤害）。
-   - **落点预警从前摇开始（C-12，`FLDCombatLandingPreview`）**：目标形式为地面点且当前形态含 `ground_impact` 的技能，准入时按释放时同一规则（`LDGroundLanding::Resolve`）锁定落点；整个前摇期间以地面效果将沿用的观察键发布 `BookShadow` 预警（剩余时间 = 前摇剩余 + 落地延迟），释放后砸在这个落点上；前摇被打断即不再发布。K06/A08 的重放从各自释放处重新计算落点。
-- **承诺分支被控制打断的部分冷却（C-11，`interrupt_cooldown`）**：带 `interrupt_cooldown` 的分支形态（S03 2A、S13 2B、S02 2B 及其 3 阶，`0.5`）在释放时刻之前被控制打断（`ControlBlocked`）时，技能进入按同一急速公式与下限计算的该比例冷却；多充能技能只花掉一格的这一部分。主动取消、分支二段与重放不受影响，不扣劲也不返劲，打断者不获任何收益。
-3. **伤害、乘区、护盾与吸血（`LDCombatEffects` / `LDTacticalRules`）**：
-   - **结算顺序**：基础与系数和 → 暴击（普攻 `×2`，技能仅装 `Y09` 或耗盾暴击牌时可暴击）→ 乘区连乘 `DamageFactorBp`（同名牌多份相加为一乘区，不同来源相乘，技术上限 `×1000`）→ 双抗减伤 `100 / (100 + max(0, Resist - Breach*3))` → 脸皮关键石平摊减免 → 护盾层吸收（按最早到期层优先扣减，每打空一层触发一次破盾事件如 `Y06`）→ 实扣生命 `HPLostP2`（激活脸皮 18 点关键石时，单次实扣超出 `35%` 最大生命的份额转入 `StaggerBleeds`，在 `2.0 s` 内每 `0.5 s` 延缓结算）。
-   - **吸血与反伤**：普攻吸血（`Y17`）与技能吸血（`K15`、`Y10`）均按实际扣血 `HPLostP2` 结算且无上限；`Y01` 反伤按直接受击总量（含打在护盾上的份额）反弹 `25%` 真实/对应伤害，反伤标记 `bReflect` 不暴击、不吸血、不再触发反伤。
-   - **治疗、重伤与溢出转盾**：所有治疗入口统一经 `HealBody`（受“馊”减疗削减，触发体格 18 点关键石周期护盾与 `Y14` 满血溢出转 `5 s` 护盾层；`Y14` 同源未到期护盾余额严格封顶于每份 `30%` 最大生命，溢出时刷新到期时间并仅补足差额，不影响其他来源护盾层独立叠加）。
-4. **五元素反应、地面状态与连锁护栏**：
-   - **元素附着、三阶勋章融合与 10 种双元素反应（`LDCombatElementsDirector`）**：技能原生元素、宿主元素勋章（技能槽每次直接命中生效；本体槽从普攻第 2 段起生效；同色勋章融合 `Ⅱ 阶` 使该宿主触发的反应伤害 `+35%`，`Ⅲ 阶` 命中挂主元素后额外附着确定性异种副元素自触发反应）及冰箱词条命中目标时，若目标无元素则挂单元素，若已有异种元素则立即消耗并触发 10 种反应之一（基准值 `R = 30 + 4*(L - 1) + 0.25*AP`）及地面状态转换。
-   - **地面状态上限与自免**：水洼、冰面（加减速惯性 `×0.5`、冲刺/击退距离 `×1.5`）、火场、毒雾、电场仅对非主人敌人生效；每人最多 6 片、全场最多 40 片，超出淘汰最早片。
-   - **连锁与免费重放护栏**：同一次施法链有深度与单步上限保护；`Y05`（余波再起）每条连锁提供一次同目标反应冷却豁免，豁免用尽后仅对未反应目标挂次生元素；`K06`（再来一下）与 `A08` 的免费自动重放（`bAutoRecast`）保留 `K09` 冷却惩罚但屏蔽免费回劲、减 CD 与脑力关键石刷钱循环；`A09` 由攻速换来的追加打击（`bAttackSpeedStrike`）不给 `A12` 叠层、不计 `A13` 进度，切断攻速自我放大。
-   - **服务器命中预算（技术保护，非玩法上限）**：`ALDCombatDirector::TechHitsPerStep`（4096）限制一个权威步结算的命中数，其余顺延到下一步；排队命中超过 `TechPendingHitsCap`（16384）时丢弃最新的部分，`A09` 一次出手的追加打击也不超过该上限。正常对局每步只有几十次命中，触发即异常，分别记 `LD_CHAIN_GUARD reason=Step`（Warning）与 `reason=Overflow`（Error）。
+1. **权威步**内顺序固定，不依赖 Actor Tick：回复积分 → 到期前摇、弹道、区域脉冲、跳伤、野怪延迟段 → 控制递减、护盾到期、位移完成 →
+   原子冻结本步全部致死事实并提交奖励 → 之后才由 GameMode 推进地盘、野外目标与胜负。
+2. **伤害**：一次命中的每个伤害分量（主包与 `ExtraDamage`，物理先于魔法）各按自己的类型与抗性结算，暴击只加倍自适应与物理分量；吸血与命中触发按整次合计。
+   脸皮关键石的大额伤害延缓（`StaggerBleeds`）在护盾之后、生命之前。
+3. **治疗**一律走 `HealBody`（受馊削减，触发体格关键石与溢出转盾）。
+4. **元素**：一次命中先挂灼烧层，再按湿、麻、冻、馊的固定顺序结算（`ApplyElements`），与装牌顺序无关。
+5. **护栏（技术，非玩法）**：一个权威步的命中数与排队命中有上限（`TechHitsPerStep`、`TechPendingHitsCap`），超出记 `LD_CHAIN_GUARD`；连锁有深度与单步上限。
+   免费自动重放不给回劲、减冷却或返劲，切断自我放大循环。
 
-## 权威时序
+## 白板技能合成
 
-同一权威模拟步内严格按确定性顺序推进，不依赖 Actor Tick 偶然先后：
-1. 积分上一步至当前时刻的自然生命/劲回复和脱战回复，保留亚 P2 余数。
-2. 推进到期前摇释放、飞行弹道碰撞、周期区域脉冲、灼烧/地面状态跳伤与野怪延迟段；
-3. 结算控制递减（2 s 窗口内硬控 `100% -> 60% -> 30%`，下限 `0.2 s`）、护盾层到期与击退/冲刺根运动完成；
-4. 原子冻结本步全部 `HP -> 0` 致死事实，提交 `CommitDeathReward` 并清理死者活体持续状态（已释放的独立弹道/区域/护盾按原期限继续；正式退房者立即取消全部未完效果）；
-5. 随后才由 `GameMode` 基于最新存活与受控状态推进旗杆喷漆/守护、野外目标与终局胜负裁决。
+白板技能 = 一行卡面（`abilities` 的 `craft_<槽>_<卡面>`，只能放进自己的槽，`LDProgression::CraftedSlot`）+ 装在上面的构筑牌。
+入口 `LDCombatSourceRules::CompileCardActive`：每次读取技能条款都从已装牌重新合成（`LDSkillCraft`），不为任何组合保存独立技能。
 
-## 权威身体与每步开销
-
-- **每步的移动**：每个注册身体每步走一次原生移动（`ULDCharacterMovementComponent::AdvanceAuthorityMovement`），并留下本步的移动记录，冲刺接触判定要读每个身体的这份记录（包括站着不动的）。
-- **静止的营地成员**：没有输入、站在静态地面上的营地成员走 `TryAdvanceStationaryMovement`，不跑原生物理，只查一次“有没有东西挤进来”（`LDStationaryPenetration`）。这次查询的耗时主要在查询本身的固定开销，实测让它跳过脚下的静态地面并不更快。
-- **营地成员身体**（`ALDCampMemberCharacter`）不带表现组件、镜头臂和镜头，也不运行 Actor Tick：它只通过观察代理显示，由营地在权威步内驱动。`ALDCharacter` 的这三个子对象是可选的，参赛者身体总是齐全。
-- **空闲的营地成员**在 Actions 阶段不读地面、视野和战斗状态，直接原地保持；只有已消费的敌对接触能让它进入交战（`LDCampDecision::Evaluate` 对 Idle 恒答 Hold）。
-- **内容查找**：`FLDDemoContentSnapshot` 对每张定义表建有按 id 的索引，技能、卡牌和怪物另有按名字（`FindAbilityByName`、`FindCardByName`、`FindMonsterByName`）、营地另有按锚点（`FindCampByAnchor`）的索引；界面取显示行走 `FLDDemoContentDefinitions::FindDisplay`。查不到时仍走完整路径给出原因。
-- **二手贩子落点被占**：偏移点和营地锚点都站不下时不算故障，`AdvanceFieldPacing` 每隔 1 s 再找一次，直到它的出现窗口结束。
-- **追踪区段**：`LDPhase_*`（阶段）、`LDStep_NextDue`、`LDStep_SortBodies`、`LDActions_*`、`LDEffects_*`、`LDVision*`、`LDAI_Frame*`；多段表达式里的一段用 `LD_TRACED`（`Core/LDTrace.h`）。按身体触发的代码不加区段，一局会多出上千万个事件。整局追踪见[开发指南](../DEVELOPMENT.md#试玩问题排查)的 `RunDemoOpponentCheck.ps1 -Trace`。
-
-## 野怪攻击模式
-
-四档 12 种野怪除小野 HR 外，每第 3 次成功释放以锁定几何预警技能替代普攻（扇形 `ConeWarning`、直线 `LineWarning`、圆形落点或短冲，由 `LDCombatMonsters.cpp` 与 `LDMonsterRules` 共用预警和命中判定）；回位开始即取消未释放预警，沿路径回锚点（或连续 3 次无路 / 6 s 停滞触发原地 `LD_CAMP_RETURN_DEAD_END` 重置）后满当前成长阶生命并清仇恨，已死同伴不复活、不重复发奖。
+- **卡面**：投掷 `GroundPoint` + `ground_impact`、方向 `DirectionProjectile`、锁定 `Unit`、自身 `Self` + `self_area`；自带一份自适应伤害，不装牌也能放。
+  槽一开放就放默认卡面（`DefaultDelivery`），所以三个槽永远有技能可放。
+- **唯一安装判定** `LDProgression::CheckInstall`：服务器安装、HUD 预览与拖放、AI、牌候选共用。顺序为目标 → 词条（`requires` / `exclusive`）→ 能投送全部载荷（`LDSkillCraft::Fits`）→
+  可释放（`Castable`：编译后劲耗不超过 `MOMENTUM.Max`，付生命的技能付出低于生命上限）→ 能合成（`Composes`）→ 容量。
+  不会出现装上却不生效的牌。卸下或换卡面后缺条款或放不出的牌，从最后跟过去的起退回牌库。
+- **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠。规则在 `LDSkillCraft::AddCopy`。
+  每张牌的区域按牌的原生编号各成一层，同层合并、异层并存。
+- **编译顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` → `cooldown_cost`、`reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
+  `craft_cost` 不随等级成长；重放与再放不付。
+- **只作用于宿主**：构筑牌上的 `delivery_amp`、`effect_amp`、`element_duration`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall`
+  只作用于宿主技能（`HostedOn`）；身体牌上的通用放大作用于全部 Q/W/E，且不认能力 id。放大各份相加，每份每项至多 +100%，不触发事件，没有循环。
+- **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲与脑力关键石返劲不计入。
+- **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。
+- **配方命名**：`LDSkillCraft::MatchRecipe` 取总份数最多的匹配行，同分时指定投送的行优先于 `any`，再按行序；导入器拒绝非构筑牌、少于 2 份、无投送能装下或与前一行重复的配方。
+- **混战保护**（只对他人施加的控制）：强制位移在共享窗口内递减并有站稳期；硬控在递减之后还受滚动预算约束（`LDCombatControl`）；
+  同一次释放对同一身体只结算一次眩晕与一次得劲。位移距离由体型、`displace_resist` 与 `zone_steady` 相乘，有下限、没有免疫。
+- **锁定落空**：锁定卡面的目标在前摇结束时超出距离余量或断开视线，释放落空，只付一半劲耗并进入短冷却。
+- **书写约束**（`DemoContent._validate_build_card` 与原生 `BuildShape` 一致）：构筑牌的控制只有减速与眩晕；拉近必须带 `knockback`；区域与区域载荷同时出现，从生效起每跳直到结束；
+  宿主可能没有的条款（护盾、书包、击退、伤害、控制）必须由同一张牌自带。
 
 ## 局末构筑蓝图
 
-对局正常锁定 `MatchResult` 时，每位真人拥有者收到本局完整 `FLDBuildBlueprint`（`schema=lockdown.build-blueprint`、`schema_version=5`），包含开局至终局每次构筑结构变更的版本时间段、Q/W/E 分支、五维分配、已装牌/勋章及宿主绑定参数、终局改装与归属伤害统计，并由 `LDBuildBlueprintStore` 原子写入 `Saved/Blueprints/match-<ResultId>.ldbuild.json`（自动保留最近 50 份且总计 `<= 100 MiB`）。
+结果正常锁定时，每位真人收到本局 `FLDBuildBlueprint`（构筑结构变更的时间段、卡面、五维、已装牌、伤害统计），由 `LDBuildBlueprintStore` 原子写入
+`Saved/Blueprints/`，自动保留数量与总大小有上限；`ULDBlueprintPanel` 只读查看与导入导出，不能一键套用。
 
 ## 自动强化实验
 
-默认关闭的隔离实验（决定 M-12），参数在 [内容与数值 §3.2.2](../demo/CONTENT_AND_BALANCE.md#322-自动强化实验参数默认关闭) 单点维护。
-`EMPOWER.Enabled=1`，或房主进程带 `-LDEmpower` 时开启；`-LDEmpowerHost=Basic|Q|W|E|D` 让没选过宿主的参赛者都用这个宿主（评测用）。
-关闭时以下规则全部不生效。纯规则在 `LDAutoEmpower`，身体与记录上的部分在 `LDCombatEmpowerDirector.cpp`。
+默认关闭的隔离实验（`EMPOWER.Enabled=1` 或房主带 `-LDEmpower`；`-LDEmpowerHost=Basic|Q|W|E|D` 指定宿主）。关闭时以下全部不生效。
+纯规则在 `LDAutoEmpower`，身体部分在 `LDCombatEmpowerDirector.cpp`。
 
-- **技能不耗劲**：开启时已学 Q/W/E 的劲耗记为 0，只受冷却限制；交战被动改用 `EMPOWER.CombatPerSec`（脑力加成照算）；一次释放最多 `EMPOWER.SkillHitTargets` 个目标给 `MOMENTUM.SkillHit`；持续伤害、区域、地面和结算引发的反应只给 `EMPOWER.DerivedReaction`；脑力关键石不再返还劲。
-- **宿主**：每人一个，存在战斗记录里、跨命保留。玩家在构筑环上空手点普攻/Q/W/E/D 的宿主格指定（`ServerSetEmpowerHost`，序号单调，重复或更旧的请求不生效，实验关闭时拒绝并提示）。没选过时，真人用普攻，AI 用构筑身份最重的格（`LDAutoEmpower::HostScore`）：已学技能按技能等级 − 1 加其上的牌数，D 按其上的牌数；每个格还加上与它的处理器（及已学技能自身）共享词汇的身上牌（`ProcessorVocab`：拳为普攻、连击、攻速、暴击，动为冲刺与移速，守为护盾、护甲、生命、受伤与受控，攻与阵为技能命中、施法、元素与反应等），身上牌不再一律算给普攻；同分时已学技能优先，再比该格勋章阶，再按 Q→W→E→普攻→D。
-- **起手判定**：宿主上的本人动作在起手时劲 ≥ `EMPOWER.Threshold` 即为强化动作（`FLDCombatAction::bEmpowered`）。普攻与 D 只在针对参赛者时（D：视野半径内有敌方参赛者）判定；视野半径内没有敌方参赛者时，打野怪、打假人也算。D05 后续段、分支再放窗口、K06/A08 重放都不判定。攻类强化起手加 `EMPOWER.StrikeExtraWindupSec`（与承诺起手相加；落点预警与锁定提示按合计释放时刻显示）。
-- **释放扣费**：强化动作释放时劲仍 ≥ `EMPOWER.Cost` 就扣费并生效，打空也扣；此时劲不够则按普通动作释放、不扣（`LD_EMPOWER outcome=short`）。前摇被取消或打断都不扣。
-- **处理器**：普攻为拳，D 为动；技能按自身效果分——强化普攻包或拳风为拳，冲刺为动，自身护盾/招架/顶住/嘲讽为守，放置区域/陷阱/风扇/书包/封条为阵，其余为攻。
-  - 拳：本拳按第 3 段结算（连击不推进也不重置），推开目标 `EMPOWER.FistPushCm`，前方扇形内其他敌人吃本拳 `EMPOWER.FistConeRatio` 的追加伤害。单包拳技（S11）释放后，下一拳就是不再扣费的强化拳；多包拳技多 `EMPOWER.ExtraCount` 包，拳风宽 `EMPOWER.ShapeScale` 倍。
-  - 攻：范围、直线长宽、弹道射程与半径、击退距离乘 `EMPOWER.ShapeScale`，扇形角度乘 `EMPOWER.ConeAngleScale`（射程不变），弹射多 `EMPOWER.ExtraCount` 次，伤害不乘；叠加元素层。
-  - 守：招架窗口、顶住的记录上限与反击半径、嘲讽半径乘 `EMPOWER.ShapeScale`（控制时长不变）；本次给的护盾被打破或到期时，向 `EMPOWER.GuardBurstRadiusCm` 内爆开本次护盾量的 `EMPOWER.GuardBurstRatio`。这层护盾的所有爆炸（自身、S13 A1 式、Y06 每层一次）都带本次强化序号。
-  - 形态变化（每条对应规格 §2.3 一行所复用的机制，`LDAutoEmpower::ApplyForms`）：攻的单体击退撞墙眩晕至少 `EMPOWER.WallStunSec`（S01）；抓扯拉住直线上所有身体（S02）；弹道穿过路上所有身体、每人吃全额（S06、N3）；技能自身元素留地面——火在脚下留火场（范围同本次区域，S07），水在直线终点留水洼（S09），冰在扇形上留冰面（复用 N1 2A，S 已有时取较长时长），各持续 `EMPOWER.GroundSec`；守的招架反震眩晕至少 `EMPOWER.CounterStunSec`（S05）；阵的封条首次触碰即眩晕 `EMPOWER.TouchStunSec`（N6）。拳宿主带 A05 飞行普攻时不打扇形，改为弹体穿透到射程尽头，后续每人吃 `EMPOWER.FistConeRatio` 的追加伤害。
-  - 动：穿过身体不被拦停，一次最多结算 `EMPOWER.DashContactCap` 个接触（多出的不算接触），冲刺技能每个接触都吃原生命中；不刷新、不改冲刺距离与冷却；落地在 `EMPOWER.QuakeRadiusCm` 内减速。
-  - 阵：区域（含跳数）、陷阱、风扇、书包（含生命）、封条持续与范围乘 `EMPOWER.ShapeScale`，陷阱引信最多 `EMPOWER.WardFuseSec`；叠加元素层。
-  - 元素层：技能元素，否则分支元素，否则该槽勋章元素——烫加层、湿减速、麻追加 R 的份额、馊延长、冻定身（计硬控递减）。
-- **防递归**：强化动作打开的连锁（`FChainTrack::bEmpowered`）与带强化序号的命中（`EmpowerSerial`）在结算中不给施法者任何劲（记 `blocked`），受害者的劲变化照常；重放与派生施放不判定、不继承载荷。
-- **表现**：本人劲条在门槛处有刻度，达到门槛变金，标签显示宿主（`劲·Q`）；宿主技能槽常驻细金边，就绪且可用时呼吸；构筑环宿主格带金色“劲”标。他人只看到公开的 `EmpowerReady`（达到门槛且宿主现在可用时的处理器类别）：头顶劲条变金，目标卡写“强化就绪（类别）”。
-- **遥测**：每次判定释放写 `LD_EMPOWER`（宿主、处理器、序号、扣费、前后劲、`applied|prepaid|short`）；改宿主写 `LD_EMPOWER_HOST`；`LD_HIT empower=<序号>`；`LD_MOMENTUM` 加 `empower=`、`empower_spent=`、`blocked=`、`armed_ms=`（劲 ≥ 门槛的时长）。
+- 开启时技能劲耗记为 0；宿主上的本人动作在起手时劲达门槛即为强化动作，释放时仍够就扣费生效（打空也扣），不够按普通动作释放。前摇被取消不扣。
+- 处理器按合成后的效果分：拳（普攻包）、动（冲刺）、守（自身护盾）、阵（区域 / 陷阱 / 书包）、攻（其余），形态变化在 `LDAutoEmpower::ApplyForms`。
+- 强化打开的连锁与带强化序号的命中不给施法者任何劲（记 `blocked`）；重放与派生施放不判定。
+- 遥测：`LD_EMPOWER`、`LD_EMPOWER_HOST`、`LD_HIT empower=`、`LD_MOMENTUM` 的 `empower*` 与 `armed_ms` 字段。
+
 ## 隔离原型
 
-服务器命令行开关（`LDProtoFlags`，每个进程只读一次）。开关不写入 `SourceData`，也不参与内容哈希；不带开关时，所有规则与正式版本一致。启用时写一行 `LD_PROTO flags=… params=…`；参数无效时写 `LD_PROTO_INVALID`，并且不启用任何原型。
+服务器命令行开关（`LDProtoFlags`，每进程读一次），不写入 `SourceData`，不参与内容哈希；不带开关时规则与正式版一致。
+启用时写 `LD_PROTO flags=… params=…`，参数无效写 `LD_PROTO_INVALID` 且不启用任何原型。
 
-- **急眼了（C-10，`-LDProtoAgency`）**：真人或 AI 选手每受到他人的控制，就按权重记录失去操作权的时段。权重：眩晕、击退与嘲讽 1.0（嘲讽可用 `-LDProtoAgencyTauntWeight=` 在 0–1 内调），定身 0.5，沉默与缴械 0.2，减速 0；同一时刻多个控制重叠时，只按其中最大的权重计算一次。
-  - 触发：滑动窗口 `-LDProtoAgencyWindow=`（默认 2.5 s）内的累计值达到 `-LDProtoAgencyThreshold=`（默认 1.4 s）时触发，触发时刻精确到毫秒（`AgencyDueMs`）。两次触发至少间隔 `-LDProtoAgencyCooldown=`（默认 6 s）。不带参数的开关即 C-16 选定的参数组合。
-  - 守护期：触发后进入 `-LDProtoAgencyGuard=`（默认 1 s）守护期，期间新的硬控不生效。
-  - 两种变体：`-LDProtoAgencyCut=Immediate`（V-Cut，默认）立即结束他人施加的眩晕、定身、缴械、沉默与嘲讽，击退的位移照常完成，但不再锁定输入；`NextControl`（V-Next）不结束当前控制，只防住下一次。
-  - 翻滚：同一连击链（距上一次击退结束不到 2 s）中，第 `-LDProtoAgencyRollFrom=`（默认 3）次及以后的击退，以及守护期内受到的击退，都照常推开身体，但不锁定动作、不打断前摇与移动指令，也不计入失去操作权的时长。
-  - 日志：`LD_PROTO_AGENCY trigger|guarded|roll`。守护期内所有看得见该选手的人（包括本人）在其头顶看到开发用文字“急眼了”（[视野与 UI](VISION_AND_UI.md)）。翻滚击退推开期间，位移仍由根运动接管。
-  - 判据探针：见下文“检查入口”。
-- **一锅端落地延迟（C-14，`-LDProtoPotDelay=<秒>`）**：只把 S08（`active_quick_meeting`）2B、3B1、3B2 的 `ground_impact` 延迟改为该值（0–5 s），落点预警也随之延长；3B1 的二次爆炸仍在首砸后按内容延迟发生。
-
-## 检查入口
-
-- 纯规则：`Lockdown.Rules.DemoCombat*`、`Lockdown.Rules.DemoAttributeProjection.*`、`Lockdown.Rules.DemoMechanics.*`、`Lockdown.Rules.DemoBuildPrimitives.*`、`Lockdown.Rules.Combat.*`、`Lockdown.Rules.DamageRecap.*`、`Lockdown.Rules.BuildBlueprint.*`。
-- 拥有连接场景：`Scripts/RunDemoCombatCheck.ps1`、`Scripts/RunDemoCampCheck.ps1`。
-- 急眼了原型判据探针：`.\Scripts\RunAgencyProbe.ps1 [-Switches '-LDProtoAgencyThreshold=2.2',…]`（`Lockdown.Probe.AgencyCriteria`）。它让 `control_chain_model.py` 中的脚本化攻击者经权威控制路径施加控制，不包含伤害、位移和真实墙体（撞墙眩晕按击退结束时刻施加）。每个场景分别以关闭、V-Cut、V-Next 运行，结果写入 `Artifacts/ProtoAgency/agency-probe-*.json`，并给出单人连招触发次数、三人围攻首轮保留率、墙边急速围攻首次可逃时刻这三项判据。
+- **急眼了**（`-LDProtoAgency`）：按控制类型加权记录失去操作权的时长，滑动窗口内达到阈值即触发守护期（期间新硬控不生效）；
+  变体 `-LDProtoAgencyCut=Immediate|NextControl`；参数见 `LDProtoFlags`。日志 `LD_PROTO_AGENCY`；守护期头顶显示开发用文字。
+  判据探针：`.\Scripts\RunAgencyProbe.ps1`（`Lockdown.Probe.AgencyCriteria`）。

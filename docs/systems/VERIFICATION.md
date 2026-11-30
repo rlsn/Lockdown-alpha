@@ -5,16 +5,14 @@
 
 ## 最小验证选择
 
-每批连贯改动后优先运行 `.\Scripts\Verify.ps1`（纯文档不构建；改了新增/修改的规则测试时传 `-Filter <测试全名>`，只改产品源码未改测试时不跑本地规则测试；可用 `-Plan` 预览选择理由、`-Rules Auto` 按 `#include` 闭包跑有界局部规则）。
-
 | 变更域 | 最小本地验证入口 |
 | --- | --- |
-| `docs/**`、`*.md` | 无需构建；核对相对链接与代码事实一致 |
-| `Scripts/*.py` | `python -B .\Scripts\RunPythonTests.py`（失败后可用 `--failed` 定向重跑） |
+| `docs/**`、`*.md` | `.\Scripts\Verify.ps1`（`Scripts\CheckDocs.py`：核对相对链接、`#锚点`、无本机用户路径与 `AGENTS.md` 篇幅上限，不构建） |
+| `Scripts/*.py` | `.\Scripts\Verify.ps1`（反向导入闭包中的 `Test*.py`；全量 `python -B .\Scripts\RunPythonTests.py`，失败后可用 `--failed` 定向重跑） |
 | `SourceData/Demo/*` / `World/*` | `SyncDemoWorldData.py --check`、`SyncDemoContentData.py --check`、`Test*Import.py`；刷新资产用 `BootstrapAssets.ps1 -Mode RefreshDefinitions`（改几何用 `Regenerate`） |
 | `SourceData/Art` / `UI` / `Audio` | `ImportDemoArt.ps1 -Mode Validate`、`ImportDemoAudio.ps1 -Mode Validate` |
 | `Source/Lockdown*` C++ | `.\Scripts\Verify.ps1`（增量 `BuildEditor.ps1`）；新增原生 `Lockdown.Rules.*` 测试须同步登记到 `Scripts\CheckRuleReport.py` 的 `REQUIRED_TESTS` 并跑 `TestRuleReport.py` |
-| 必须由真实拥有连接证明的联机/视野/阶段行为 | 按需选跑对应 `RunDemo*Check.ps1`：`Core`（初生/运动/返场）、`Combat`（寻路/施法/追击/离屏帧）、`GrowthLink`（成长指令的回执与视图同步、一次真实击杀）、`Camp`（反击、回位、段内清空和中场整图重置）、`Vision`（视野隔离/`-ReactionOnly`/`-IceOnly`）、`Capture`（三段野外+R3终局改装+断线恢复）、`Opponent`（满房 AI）、`SessionFault`（退房/拒入/房主离开） |
+| 必须由真实拥有连接证明的联机/视野/阶段行为 | 按需选跑对应 `RunDemo*Check.ps1`：`Core`（初生/运动/返场）、`Combat`（寻路/施法/追击/离屏帧）、`GrowthLink`（成长指令的回执与视图同步、一次真实击杀）、`Camp`（反击、回位、段内清空和中场整图重置）、`Vision`（视野隔离/`-ReactionOnly`/`-IceOnly`）、`Capture`（三段野外+终局抢地盘+断线恢复）、`Opponent`（满房 AI）、`SessionFault`（退房/拒入/房主离开） |
 | 整局能否跑完、有没有报错（AI、权威步、营地、结算一起跑） | `.\Scripts\RunDemoOpponentCheck.ps1 -BotMatch`（见[机器人对局](#机器人对局)） |
 
 ### 按问题性质选最便宜的入口
@@ -44,16 +42,7 @@
 | 真连接短场景 | 指令能到、回执能回、拥有者自己的视图与 HUD 跟上 | `.\Scripts\RunDemoGrowthLinkCheck.ps1` |
 | 机器人对局 | 整局跑完、没有报错、每个 AI 都在成长 | `.\Scripts\RunDemoOpponentCheck.ps1 -BotMatch` |
 
-`RunDemoGrowthLinkCheck.ps1`（探针 `LDDemoGrowthLinkProbe.cpp`）：一个渲染的 Listen Host（带 `-LDDevGrowthFixture`）加一个无头的真实客户端，零 AI，含启动约一分半到两分钟。
-状态用 DEV 测试命令经各自的拥有连接摆好：Host 跳过开局休息、暂停阶段倒计时、把自己传送到客户端身边当靶子；客户端 DEV 发经验。断言只写不变量：
-
-- 客户端的 DEV 经验发放回执为已应用，它自己的视图里经验、等级与主动机会都增加；
-- 客户端经 `SubmitBuild` 选主动、加一点，回执均为已应用，视图多出该主动、该属性点数增加，战斗投影带上该技能且生命上限变大；
-- 客户端自己的攻击指令以目标死亡结束，视图经验增加，且等于服务器对该选手的权威记录；Host 的生命确实结束，公开击杀播报指向客户端；
-- Host 渲染的 HUD 等级徽标与它自己的视图一致；
-- 自动强化：关闭时一次宿主请求被拒并带原因、视图不变；以 `-ExtraArguments '-LDEmpower'` 开启时，视图起始宿主为普攻并带门槛与价格，宿主请求的回执是视图在其序号下写出该宿主，重放旧序号不改变任何东西，非法宿主被拒并带原因；击杀改用普攻宿主，客户端视图见过劲达门槛、计到强化次数；Host 观察到的对手 `EmpowerReady` 只随视野授权的劲组出现；权威侧每次强化恰好扣一次 `EMPOWER.Cost`。
-
-它不重算任何期望数值，不断言未分配点数（热搜存活点随时到账）。休息跨段、死亡期间构筑、复活、营地奖励与换局隔离没有真连接场景覆盖；这些行为的精确断言属于前两层。
+`RunDemoGrowthLinkCheck.ps1`（探针 `LDDemoGrowthLinkProbe.cpp`）只断言不变量，不重算期望数值，也不断言未分配点数（热搜存活点随时到账）。
 
 ### 机器人对局
 
@@ -63,7 +52,7 @@
 - 每一局都以锁定的结果结束（有结果 ID，结束原因不是空也不是房主手动结束），且墙钟时间在 `-TimeoutSeconds` 之内；
 - 日志没有 Error、Fatal、断言失败或 `LD_DEMO_AUTHORITY_FAULT`；
 - 房间是一名闲置 Host 加指定数量的 AI，无人离开；
-- 每个 AI 都做过主动选择、学会过主动且经验有增长。
+- 每个 AI 都放过技能卡面且经验有增长。
 
 `LogLD*: Warning: LD_*` 一类的游戏告警（如营地回位受阻 `LD_CAMP_RETURN_DEAD_END`、Boss 寻路被拒 `LD_BOSS_PATH_REJECTED`）按标识计数并列出，不判失败。
 等级、击杀数、胜者与任何平衡数值都不判；它只有 Host 一个进程，没有远端连接，不能代替真实拥有连接的满房检查（不带 `-BotMatch` 的原入口）。
@@ -71,6 +60,13 @@
 ### 数据导入测试组
 
 `RunTests.ps1` 默认 `-ImportTests Auto`：由 `CIChangeScope.py --worktree` 检测 `SourceData`、导出脚本与导入器 `#include` 闭包，未改动时自动跳过 5 个重型导入测试（`DemoContent.TypedProjection/StrictRefusal/AtomicAssetRoundTrip`、`DemoWorld.TypedProjection/AtomicAssetRoundTrip`）并复用 `Artifacts\DemoContentFixtureCache` 的 `runtime` 夹具；改到导入链路时传 `-ImportTests Run` 跑完整变异/拒绝矩阵。完整套件必须显式传 `RunTests.ps1 -Full`。
+
+## Verify 选择、缓存与工作区成本
+
+- **静态依赖选择（`LocalVerification.py`）**：比较工作区（含未提交与未跟踪文件）与 `origin/main` 的合并基点，复用 `CIChangeScope.py` 提取 Python import、字面量脚本/数据路径与项目双引号 `#include`（`.cpp` 通过同名 `.h` 关联使用者，不导入运行测试代码）。超过 12 个 Python 测试模块或 80 项原生规则时，计划标为交 [CI](CI_AND_RELEASE.md#pr-检查与试玩打包)，不自动跑本地全量；显式 `-Filter` 也不能经 Verify 启动完整套件。可用 `.\Scripts\Verify.ps1 -Plan -Json` 或模拟路径 `-Plan -Paths <路径>` 预览选择结果，模拟路径不写缓存。`RunChain.ps1` 只是按序串联构建、`-Filter` 与 `-Scenario` 并在首错停止的便捷包装，不是门禁；`Verify.ps1`、`RunTests.ps1` 与 `Common.ps1` 自动将控制台和 Python 子进程设为 UTF-8。
+- **通过缓存与失效边界（`Artifacts\Verification`）**：命令、输入内容/目录成员、Python/工具环境、构建输出及日志摘要一致时复用通过记录。构建记录覆盖 `Source`、`Config`、`.env`、插件、`.uproject`、构建脚本及 `Lockdown.Build.cs` 列出的三份载荷，改普通资产不使构建记录失效；规则测试记录覆盖整个 `SourceData` 与 `Content`。删除证据、失败、运行中输入变化都不能写入缓存；切换或维护外部引擎/SDK 后加 `-Force`，本机缓存不替代 CI。
+- **场景 harness 与失败处置**：`Core`、`Combat`、`Camp`、`GrowthLink`、`Capture`、`Vision`、`Opponent`、`SessionFault` 共用 `DemoEntry.ps1` 进程与证据 harness，新增场景只维护探针参数与断言，不复制端口、身份、轮询与退出流程。失败先查本次 `Artifacts` 日志与断言，不原样重跑碰运气；修复后只重跑失败项（Python `--failed`，原生 `-Filter <失败全名>`），无关失败保留证据不扩大范围。合并冲突涉及生成文件（`Content/Lockdown/Data`、生成资产、`*Contract.h`）时沿 Sync 入口重新生成，不手工拼接。改了 `Source` 的 fork PR 不跑自托管 runner，须在本地用 `Verify.ps1 -Filter` 跑受影响规则前缀并在 PR 写明结果，合并前由维护者在本仓库分支补跑原生门禁。
+- **构建与 worktree 耗时**：新 worktree 不继承 `Binaries` 与 `Intermediate`（严禁跨工作区复制它们来承诺增量复用），首次先 `git lfs pull`，冷启动构建约 3–6 分钟（同机还有其他构建或场景在跑时可超过 10 分钟）；增量只改 `.cpp` 约 15–30 秒，改被广泛包含的头文件约 2.5 分钟，因此头文件改动尽量攒在同一批，串行任务优先复用已构建工作区。
 
 ## 合并前与里程碑检查
 
@@ -93,12 +89,9 @@ AI 多局遥测（诊断用，非门禁）：`.\Scripts\RunDemoOpponentCheck.ps1
 
 ## 编辑器进程的启动开销
 
-每次规则测试、每个编辑器版场景进程都要启动一个编辑器进程。脚本用三处设置压低这部分固定开销：
-
-- `Common.ps1` 设置 `UE-ZenLimitProcessLifetime=false`：引擎的本机 Zen 缓存服务不再随编辑器进程退出，下一次启动直接连上已在运行的 `zenserver.exe`。它会在脚本结束后继续留在后台，需要时可手动结束，下次启动会重新拉起。
-- `DemoEntry.ps1` 给编辑器版游戏进程加 `-AssetRegistryCacheRootFolder=<工作区>\Intermediate`：每次运行的 `-UserDir` 是新目录，引擎在那里找不到资产注册表缓存就会在启动时重读全部资产文件；指向工作区后直接读取编辑器与 commandlet 运行写下的缓存。
-- `RunTests.ps1` 显式启用 `GameFeatures` 插件：`-DisablePlugins=AllToolsets` 会连带不加载它，而 `DefaultGame.ini` 仍要扫描它的资产类型，否则每次启动都会触发一次引擎断言并发送错误报告。
-- `RunTests.ps1` 让编辑器以引擎空地图启动，不加载编辑器默认地图 `L_Demo`：规则测试自己搭建世界，或自行加载要读取的地图。
+- `Common.ps1` 设 `UE-ZenLimitProcessLifetime=false`：本机 `zenserver.exe` 在脚本结束后继续留在后台，下次启动直接连上；需要时可手动结束。
+- `DemoEntry.ps1` 给编辑器版游戏进程加 `-AssetRegistryCacheRootFolder=<工作区>\Intermediate`，否则每次新的 `-UserDir` 都会重读全部资产。
+- `RunTests.ps1` 显式启用 `GameFeatures`（`-DisablePlugins=AllToolsets` 会连带关掉它而触发引擎断言），并以空地图启动编辑器。
 
 ## 多人共用一台机器
 

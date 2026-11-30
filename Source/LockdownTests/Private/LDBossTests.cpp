@@ -6,6 +6,7 @@
 #include "Combat/LDTacticalRules.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDProgressionRules.h"
+#include "Framework/LDPacingTypes.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Framework/LDCaptureTypes.h"
@@ -188,7 +189,7 @@ bool FLDBossRulesTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A waypoint must be a number"), Invalid.IsActive());
     return true;
 }
-// #276: the approved Boss appears once at field T=295 s and leaves unkilled at T=480 s; its last hit keeps the
+// #276: the approved Boss appears once at field T=295 s and leaves unkilled at T=720 s; its last hit keeps the
 // monster_dean DeathReward (300 XP) and adds one build reward draw.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBossFieldLifecycleTest, "Lockdown.Rules.DemoBossFieldLifecycle",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -203,9 +204,8 @@ bool FLDBossFieldLifecycleTest::RunTest(const FString& Parameters)
         [&Rules](const FLDDemoMonsterDefinition& M) { return M.Id == Rules.Id; });
     bool bGood = TestTrue(TEXT("The Boss is the monster_dean row of the Boss tier"),
         Rules.Id == TEXT("monster_dean") && Row && Row->Tier == ELDDemoCampTier::Boss);
-    bGood &= TestTrue(TEXT("It appears at field T=210 s and leaves at T=480 s"),
-        Rules.AppearAtMs == 210000 && Rules.LeaveAtMs == 480000
-        && Rules.LeaveAtMs == D.Parameters.FieldSegmentMs * FLDTimelineParameters::TimedSegments);
+    bGood &= TestTrue(TEXT("It appears at field T=255 s and leaves at T=720 s"),
+        Rules.AppearAtMs == 255000 && Rules.LeaveAtMs == 720000 && Rules.LeaveAtMs <= LDPacing::TimedFieldMs(D.Parameters));
     bGood &= TestTrue(TEXT("Its combat values stay as approved (2800 HP, 210 attack)"),
         Row && Row->HPP2 == 280000 && Row->AttackP2 == 21000);
     LDProgression::FRewardAmounts Amounts;
@@ -226,26 +226,26 @@ bool FLDBossFieldLifecycleTest::RunTest(const FString& Parameters)
     State.Rules.LeaveAtMs = Rules.LeaveAtMs;
     if (!TestTrue(TEXT("The lifecycle rules are valid"), State.IsActive())) { return false; }
     const FLDCombatBodyRef Self = BossBody(State);
-    bGood &= TestTrue(TEXT("Pending, the next instant is its appearance at T=210 s"),
-        State.NextDueMs() == 210000 && !State.IsSpawnDue(209999) && State.IsSpawnDue(210000) && !State.IsLeaveDue(479999));
-    bGood &= TestTrue(TEXT("It appears at T=210 s"), State.Spawned(Self, 210000) && State.Phase == ELDBossPhase::Alive);
-    bGood &= TestTrue(TEXT("Alive, the next instant is its departure at T=480 s"),
-        State.NextDueMs() == 480000 && !State.IsLeaveDue(479999) && State.IsLeaveDue(480000));
+    bGood &= TestTrue(TEXT("Pending, the next instant is its appearance at T=255 s"),
+        State.NextDueMs() == 255000 && !State.IsSpawnDue(254999) && State.IsSpawnDue(255000) && !State.IsLeaveDue(719999));
+    bGood &= TestTrue(TEXT("It appears at T=255 s"), State.Spawned(Self, 255000) && State.Phase == ELDBossPhase::Alive);
+    bGood &= TestTrue(TEXT("Alive, the next instant is its departure at T=720 s"),
+        State.NextDueMs() == 720000 && !State.IsLeaveDue(719999) && State.IsLeaveDue(720000));
     FString Error;
     FLDPublicMatchView View = ViewAt(State, 300000);
     bGood &= TestTrue(TEXT("A living Boss publishes its leave instant: ") + Error,
-        LDCapture::ValidatePublicMatchView(View, Error) && View.Boss.LeaveAtMs == 480000);
-    bGood &= TestTrue(TEXT("It does not leave early"), !State.Leave(479999) && State.Phase == ELDBossPhase::Alive);
-    bGood &= TestTrue(TEXT("At T=480 s it leaves without a killer"), State.Leave(480000) && State.Phase == ELDBossPhase::Left
+        LDCapture::ValidatePublicMatchView(View, Error) && View.Boss.LeaveAtMs == 720000);
+    bGood &= TestTrue(TEXT("It does not leave early"), !State.Leave(719999) && State.Phase == ELDBossPhase::Alive);
+    bGood &= TestTrue(TEXT("At T=720 s it leaves without a killer"), State.Leave(720000) && State.Phase == ELDBossPhase::Left
         && !State.KilledBy.IsValid() && State.DownAtMs == 0 && !State.Body.IsValid());
     bGood &= TestTrue(TEXT("A Boss that left neither dies, respawns nor leaves again"),
-        !State.Died(Self, FGuid(1, 0, 0, 0), 480000) && !State.IsSpawnDue(600000) && !State.Spawned(Self, 600000)
-        && !State.Leave(600000) && State.NextDueMs() == MAX_int64);
-    View = ViewAt(State, 480000);
+        !State.Died(Self, FGuid(1, 0, 0, 0), 720000) && !State.IsSpawnDue(800000) && !State.Spawned(Self, 800000)
+        && !State.Leave(800000) && State.NextDueMs() == MAX_int64);
+    View = ViewAt(State, 720000);
     bGood &= TestTrue(TEXT("A Boss that left is a valid public view: ") + Error, LDCapture::ValidatePublicMatchView(View, Error));
-    View = ViewAt(State, 479999);
+    View = ViewAt(State, 719999);
     bGood &= TestFalse(TEXT("It cannot have left before its leave instant"), LDCapture::ValidatePublicMatchView(View, Error));
-    View = ViewAt(State, 480000);
+    View = ViewAt(State, 720000);
     View.Boss.KilledBy = FGuid(1, 0, 0, 0);
     bGood &= TestFalse(TEXT("A Boss that left names no killer"), LDCapture::ValidatePublicMatchView(View, Error));
 
@@ -254,9 +254,9 @@ bool FLDBossFieldLifecycleTest::RunTest(const FString& Parameters)
     Blocked.Rules.StartedAtMs = 0;
     Blocked.Rules.AppearAtMs = Rules.AppearAtMs;
     Blocked.Rules.LeaveAtMs = Rules.LeaveAtMs;
-    bGood &= TestTrue(TEXT("A Boss still pending at T=480 s cannot appear any more and leaves"),
-        !Blocked.IsSpawnDue(480000) && !Blocked.Spawned(BossBody(Blocked), 480000) && Blocked.IsLeaveDue(480000)
-        && Blocked.Leave(480000) && Blocked.Phase == ELDBossPhase::Left);
+    bGood &= TestTrue(TEXT("A Boss still pending at T=720 s cannot appear any more and leaves"),
+        !Blocked.IsSpawnDue(720000) && !Blocked.Spawned(BossBody(Blocked), 720000) && Blocked.IsLeaveDue(720000)
+        && Blocked.Leave(720000) && Blocked.Phase == ELDBossPhase::Left);
     // A Boss killed first keeps its death; it never leaves.
     FLDBossState Killed = MakeState();
     Killed.Rules.StartedAtMs = 0;

@@ -96,21 +96,17 @@ ELDEmpowerProcessor LDAutoEmpower::ProcessorOf(ELDCombatEntry Entry, const FLDDe
     if (Entry==ELDCombatEntry::Basic) { return ELDEmpowerProcessor::Fist; }
     if (Entry==ELDCombatEntry::Dash) { return ELDEmpowerProcessor::Move; }
     if (!IsHostEntry(Entry) || !Target || !Values) { return ELDEmpowerProcessor::None; }
-    if (Has(*Values,EOp::EmpowerBasic) || Has(*Values,EOp::FrenzyWaves)) { return ELDEmpowerProcessor::Fist; }
+    if (Has(*Values,EOp::EmpowerBasic)) { return ELDEmpowerProcessor::Fist; }
     if (Target->Mode==ELDDemoTargetMode::DirectionDash || Has(*Values,EOp::Dash)) { return ELDEmpowerProcessor::Move; }
-    if (Target->Mode==ELDDemoTargetMode::Self && (Has(*Values,EOp::Shield) || Has(*Values,EOp::ParryStance)
-        || Has(*Values,EOp::Brace) || Has(*Values,EOp::Taunt)))
-    { return ELDEmpowerProcessor::Guard; }
-    if (Has(*Values,EOp::Zone) || Has(*Values,EOp::ContactTrap) || Has(*Values,EOp::Fan) || Has(*Values,EOp::Bag)
-        || Has(*Values,EOp::CordonLine))
-    { return ELDEmpowerProcessor::Ward; }
+    if (Target->Mode==ELDDemoTargetMode::Self && Has(*Values,EOp::Shield)) { return ELDEmpowerProcessor::Guard; }
+    if (Has(*Values,EOp::Zone) || Has(*Values,EOp::ContactTrap) || Has(*Values,EOp::Bag)) { return ELDEmpowerProcessor::Ward; }
     return ELDEmpowerProcessor::Strike;
 }
 
-int32 LDAutoEmpower::HostScore(int32 Invested, bool bLearnedActive, int32 MedalTiers)
+int32 LDAutoEmpower::HostScore(int32 Invested, bool bLearnedActive)
 {
-    // The learned-active and medal terms stay below one point of investment, so they only ever break a tie.
-    return FMath::Max(Invested,0)*32+(bLearnedActive ? 16 : 0)+FMath::Clamp(MedalTiers,0,15);
+    // The learned-active term stays below one point of investment, so it only ever breaks a tie.
+    return FMath::Max(Invested,0)*32+(bLearnedActive ? 16 : 0);
 }
 
 uint32 LDAutoEmpower::ProcessorVocab(ELDEmpowerProcessor Processor)
@@ -190,12 +186,6 @@ void LDAutoEmpower::ApplyStrike(const FLDDemoEmpowerParameters& P, FLDDemoTarget
         case EOp::Knockback:
             Effect.DistanceCm=ScaleCm(Effect.DistanceCm,Bp);
             break;
-        case EOp::ChannelCone:
-            Effect.AngleDegrees=ScaleCm(Effect.AngleDegrees,P.ConeAngleScaleBp);
-            break;
-        case EOp::ChainBounce:
-            Effect.Count+=P.ExtraCount;
-            break;
         default:
             break;
         }
@@ -208,20 +198,9 @@ void LDAutoEmpower::ApplyForms(const FLDDemoEmpowerParameters& P, ELDEmpowerProc
     using namespace LDAutoEmpowerDetail;
     using EOp=ELDDemoEffectOp;
     Out=FLDEmpowerShape();
-    if (Processor==ELDEmpowerProcessor::Guard)
-    {
-        if (FLDDemoEffectDefinition* Parry=Find(Values,EOp::ParryStance)) { Parry->ExtraDurationMs=FMath::Max(Parry->ExtraDurationMs,P.CounterStunMs); }
-        return;
-    }
-    if (Processor==ELDEmpowerProcessor::Ward)
-    {
-        if (Has(Values,EOp::CordonLine)) { Out.TouchStunMs=P.TouchStunMs; }
-        return;
-    }
     if (Processor!=ELDEmpowerProcessor::Strike) { return; }
     if (FLDDemoEffectDefinition* Push=Find(Values,EOp::Knockback); Push && Target.Mode==ELDDemoTargetMode::Unit)
     { Push->ExtraDurationMs=FMath::Max(Push->ExtraDurationMs,P.WallStunMs); }
-    Out.bGrabAll=Has(Values,EOp::GrabLine);
     if (Target.Mode==ELDDemoTargetMode::DirectionProjectile)
     {
         // Every body on the way (each one once: a flight never strikes the same body twice).
@@ -237,49 +216,12 @@ void LDAutoEmpower::ApplyForms(const FLDDemoEmpowerParameters& P, ELDEmpowerProc
     default: break;
     }
     if (Kind==ELDGroundStateKind::None || P.GroundLifeMs<=0) { return; }
-    if (Has(Values,EOp::ChannelCone))
-    {
-        // The cone's own ground state (N1 2A's ice over the sector) lasts at least GroundLifeMs.
-        FLDDemoEffectDefinition* Ground=Find(Values,EOp::GroundState);
-        if (!Ground)
-        {
-            Ground=&Values.Effects.AddDefaulted_GetRef();
-            Ground->Opcode=uint16(EOp::GroundState);
-            Ground->GroundKind=uint8(Kind);
-        }
-        Ground->DurationMs=FMath::Max(Ground->DurationMs,P.GroundLifeMs);
-        return;
-    }
     const FLDDemoEffectDefinition* Area=Find(Values,EOp::SelfArea);
     if ((Target.Mode==ELDDemoTargetMode::Self && Area) || Target.Mode==ELDDemoTargetMode::DirectionLine)
     {
         Out.GroundKind=uint8(Kind);
         Out.GroundLifeMs=P.GroundLifeMs;
         if (Target.Mode==ELDDemoTargetMode::Self) { Out.GroundRadiusCm=Area->RadiusCm; }
-    }
-}
-
-void LDAutoEmpower::ApplyGuard(const FLDDemoEmpowerParameters& P, FLDDemoAbilityValues& Values)
-{
-    using EOp=ELDDemoEffectOp;
-    const int64 Bp=P.ShapeScaleBp;
-    for (FLDDemoEffectDefinition& Effect : Values.Effects)
-    {
-        switch (Effect.GetOp())
-        {
-        case EOp::ParryStance:
-            Effect.DurationMs=Share(Effect.DurationMs,Bp);
-            break;
-        case EOp::Brace:
-            Effect.LimitP2=Share(Effect.LimitP2,Bp);
-            Effect.RadiusCm=ScaleCm(Effect.RadiusCm,Bp);
-            break;
-        case EOp::Taunt:
-            Effect.RadiusCm=ScaleCm(Effect.RadiusCm,Bp);
-            break;
-        default:
-            break;
-        }
     }
 }
 
@@ -301,15 +243,9 @@ void LDAutoEmpower::ApplyWard(const FLDDemoEmpowerParameters& P, FLDDemoAbilityV
             Effect.RadiusCm=ScaleCm(Effect.RadiusCm,Bp);
             if (P.WardFuseMs>0) { Effect.DelayMs=FMath::Min(Effect.DelayMs,P.WardFuseMs); }
             break;
-        case EOp::Fan:
-            Effect.DurationMs=Share(Effect.DurationMs,Bp);
-            break;
         case EOp::Bag:
             Effect.BaseP2=Share(Effect.BaseP2,Bp);
             Effect.LimitP2=Share(Effect.LimitP2,Bp);
-            Effect.RadiusCm=ScaleCm(Effect.RadiusCm,Bp);
-            break;
-        case EOp::CordonLine:
             Effect.RadiusCm=ScaleCm(Effect.RadiusCm,Bp);
             break;
         default:
@@ -324,12 +260,11 @@ void LDAutoEmpower::ApplyFistSkill(const FLDDemoEmpowerParameters& P, FLDDemoAbi
     for (FLDDemoEffectDefinition& Effect : Values.Effects)
     {
         if (Effect.GetOp()==EOp::EmpowerBasic && Effect.Count>0) { Effect.Count+=P.ExtraCount; }
-        if (Effect.GetOp()==EOp::FrenzyWaves) { Effect.RadiusCm=ScaleCm(Effect.RadiusCm,P.ShapeScaleBp); }
     }
 }
 
 void LDAutoEmpower::ApplyElement(const FLDDemoEmpowerParameters& P, ELDDemoSkillElement Element, bool bCanDeliverHostile,
-    int64 ReactionP2, int64 ApprovedRotMs, FLDDemoAbilityValues& Values)
+    int64 ReactionP2, int64 ApprovedRotMs, FLDDemoAbilityValues& Values, FLDEmpowerShape& Shape)
 {
     using namespace LDAutoEmpowerDetail;
     using EOp=ELDDemoEffectOp;
@@ -386,8 +321,6 @@ void LDAutoEmpower::ApplyElement(const FLDDemoEmpowerParameters& P, ELDDemoSkill
         // over its pulses).
         FLDDemoEffectDefinition* Damage=Find(Values,EOp::Damage);
         if (!Damage) { Damage=Find(Values,EOp::GroundImpact); }
-        if (!Damage) { Damage=Find(Values,EOp::DashContact); }
-        if (!Damage) { Damage=Find(Values,EOp::ChannelCone); }
         int64 Pulses=1;
         if (!Damage)
         {
@@ -417,9 +350,7 @@ void LDAutoEmpower::ApplyElement(const FLDDemoEmpowerParameters& P, ELDDemoSkill
         // A root (hard control, diminishing returns).
         if (Has(Values,EOp::Chill) || bCanDeliverHostile)
         {
-            FLDDemoEffectDefinition* Root=Find(Values,EOp::Root);
-            if (!Root) { Root=&Values.Effects.AddDefaulted_GetRef(); Root->Opcode=uint16(EOp::Root); }
-            Root->DurationMs=FMath::Max(Root->DurationMs,P.ChillRootMs);
+            Shape.RootMs=FMath::Max(Shape.RootMs,P.ChillRootMs);
         }
         break;
     default:

@@ -220,9 +220,7 @@ bool ALDGameMode::PayPacingReward(const FGuid& Recipient, FName Event, uint64 Se
         Error = TEXT("A field pacing reward needs the development domain.");
         return false;
     }
-    // Every event reward may also drop an element medal (MEDAL.EventChance).
-    return PayFieldReward(Recipient, Event, Serial, 0, Offer, Permit, Error, DemoContent->Get().Parameters.Medal.EventChanceBp,
-        HashCombine(GetTypeHash(Event), GetTypeHash(Serial)));
+    return PayFieldReward(Recipient, Event, Serial, 0, Offer, Permit, Error);
 }
 
 bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -258,13 +256,12 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
             Permit, Error)) { return false; }
     }
     if (bChanged) { bPublicMatchDirty = true; }
-    // The arena winner: a five-card offer and one more final mod option.
+    // The arena winner: a five-card offer.
     if (bObjectiveRewardOwed)
     {
         bObjectiveRewardOwed = false;
         const FLDObjectiveView& View = Objective.View;
-        if (!PayPacingReward(View.Winner, TEXT("arena"), View.Serial, ELDFieldRewardKind::ArenaOffer, Permit, Error)
-            || !Development->GrantExtraFinalModCard(View.Winner, Permit, Error)) { return false; }
+        if (!PayPacingReward(View.Winner, TEXT("arena"), View.Serial, ELDFieldRewardKind::ArenaOffer, Permit, Error)) { return false; }
     }
     // Lockers: the public ones that are out, their channels and openings.
     TArray<TPair<int32, FGuid>> Opened;
@@ -286,12 +283,6 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
 
 void ALDGameMode::NoteContenderDamage(const FGuid& Attacker, const FGuid& Victim, int64 DamageP2)
 {
-    if (Showdown.bStarted && Attacker.IsValid() && Victim.IsValid()
-        && Attacker != Victim && DamageP2 > 0)
-    {
-        int64& Dealt = ShowdownDamageP2.FindOrAdd(Attacker);
-        Dealt = Dealt > MAX_int64 - DamageP2 ? MAX_int64 : Dealt + DamageP2;
-    }
     if (Objective.View.Kind != ELDObjectiveKind::Arena || Objective.View.Phase != ELDObjectivePhase::Open || !IsFieldRunning()) { return; }
     FLDCombatBodyRef AttackerBody, VictimBody;
     FVector AttackerFoot, VictimFoot;

@@ -1,6 +1,8 @@
 #include "World/LDFieldMarkers.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDCaptureTypes.h"
+#include "Framework/LDMatchTimeline.h"
+#include "Framework/LDPacingTypes.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
 
@@ -14,9 +16,11 @@ FLDFieldMarkerState MakeState(const FLDDemoContentParameters& P)
     FLDFieldMarkerState State;
     FLDFieldMarkerSchedule& S = State.Schedule;
     S.StartedAtMs = 0;
-    S.SegmentMs = P.FieldSegmentMs;
+    for (int32 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)
+    {
+        S.SegmentEndsMs.Add(LDPacing::FieldSegmentEndMs(P, Segment));
+    }
     S.RevealOffsetMs = P.CampMarkRevealMs;
-    S.Segments = FLDTimelineParameters::TimedSegments;
     S.Seed = 0x5EED5EEDull;
     S.CentreCm = FVector::ZeroVector;
     S.High = {{TEXT("h_ne"), FVector(1000, 1000, 0)}, {TEXT("h_nw"), FVector(-1000, 1000, 0)},
@@ -66,16 +70,16 @@ bool FLDFieldMarkersTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Markers are revealed 11 s into each 160 s field segment"),
-        P.CampMarkRevealMs == 11000 && P.FieldSegmentMs == 160000);
+    bool bGood = TestTrue(TEXT("Markers are revealed 11 s into each of the 180/240/300 s field segments"),
+        P.CampMarkRevealMs == 11000 && P.FieldSegmentsMs == TArray<int64>({180000, 240000, 300000}));
     FLDFieldMarkerState State = MakeState(P);
     if (!TestTrue(TEXT("The test schedule is valid"), State.IsActive())) { return false; }
     // Every instant below follows from the approved segment length and reveal offset.
-    const int64 Reveal = P.CampMarkRevealMs, Seg = P.FieldSegmentMs;
+    const int64 Reveal = P.CampMarkRevealMs, Seg = LDPacing::FieldSegmentEndMs(P, 0), Seg2 = LDPacing::FieldSegmentEndMs(P, 1);
     int64 At = 0;
-    bGood &= TestTrue(TEXT("Reveals at T=11/171/331 s, segment ends at 160/320/480 s, no fourth segment"),
-        State.Schedule.RevealAtMs(1, At) && At == 11000 && State.Schedule.RevealAtMs(2, At) && At == 171000
-        && State.Schedule.RevealAtMs(3, At) && At == 331000 && State.Schedule.EndAtMs(3, At) && At == 480000
+    bGood &= TestTrue(TEXT("Reveals at T=11/191/431 s, segment ends at 180/420/720 s, no fourth segment"),
+        State.Schedule.RevealAtMs(1, At) && At == 11000 && State.Schedule.RevealAtMs(2, At) && At == 191000
+        && State.Schedule.RevealAtMs(3, At) && At == 431000 && State.Schedule.EndAtMs(3, At) && At == 720000
         && !State.Schedule.RevealAtMs(4, At) && !State.Schedule.RevealAtMs(0, At));
 
     // Quadrants around the centre and the draws.
@@ -180,19 +184,19 @@ bool FLDFieldMarkersTest::RunTest(const FString& Parameters)
     const FName High2 = CampOf(State, State.High), Elite2 = CampOf(State, State.Elite);
     bGood &= TestTrue(TEXT("Segment 2 marks other camps than segment 1"), High2 != High1 && Elite2 != Elite1);
     State.EndSegment(Expired);
-    bGood &= TestTrue(TEXT("One offset into segment 3 it is revealed"), State.Advance(2 * Seg + Reveal, Revealed, Expired) && State.Segment == 3);
+    bGood &= TestTrue(TEXT("One offset into segment 3 it is revealed"), State.Advance(Seg2 + Reveal, Revealed, Expired) && State.Segment == 3);
     const FName High3 = CampOf(State, State.High), Elite3 = CampOf(State, State.Elite);
     bGood &= TestTrue(TEXT("Segment 3 marks other camps than segment 2"), High3 != High2 && Elite3 != Elite2);
     State.EndSegment(Expired);
     bGood &= TestTrue(TEXT("The final field has no marker: nothing more is due or revealed"),
-        State.NextDueMs(3 * Seg) == MAX_int64 && !State.Advance(900000, Revealed, Expired) && State.Segment == 3
+        State.NextDueMs(LDPacing::TimedFieldMs(P)) == MAX_int64 && !State.Advance(900000, Revealed, Expired) && State.Segment == 3
         && State.High.Phase == ELDFieldMarkerPhase::Expired && State.Elite.Phase == ELDFieldMarkerPhase::Expired);
 
     FLDFieldMarkerState Invalid = MakeState(P);
     Invalid.Schedule.Elite.SetNum(1);
     bGood &= TestFalse(TEXT("A tier with a single camp cannot avoid repeating it"), Invalid.IsActive());
     Invalid = MakeState(P);
-    Invalid.Schedule.RevealOffsetMs = Invalid.Schedule.SegmentMs;
+    Invalid.Schedule.RevealOffsetMs = Invalid.Schedule.SegmentEndsMs[0];
     bGood &= TestFalse(TEXT("A reveal outside its segment is not valid"), Invalid.IsActive());
     bGood &= TestTrue(TEXT("The reward events are the growth domain's marker events"),
         LDFieldMarkers::RewardEvent(ELDFieldMarkerKind::High) == FName(TEXT("camp_marker_high"))

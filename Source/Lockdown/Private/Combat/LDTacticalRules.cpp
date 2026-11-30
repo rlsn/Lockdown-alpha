@@ -186,9 +186,13 @@ namespace LDTactical
         }
         if (Input.DamageFactorBp <= 0 || Input.DeliveryScaleBp < 0 || Input.DeliveryScaleBp > 10000
             || Input.KeystoneGuardP2 < 0 || Input.KeystoneGuardCapBp < 0 || Input.KeystoneGuardCapBp >= 10000
-            || Input.PackageScaleBp <= 0 || Input.PackageScaleBp > 100000 || Input.BraceCutBp < 0 || Input.BraceCutBp >= 10000)
+            || Input.PackageScaleBp <= 0 || Input.PackageScaleBp > 100000)
         {
             return Fail(EError::Domain, TEXT("DamageFactorBp"), TEXT("A damage factor, delivery share or guard is outside its domain"));
+        }
+        if (Input.ExposedBp < 0)
+        {
+            return Fail(EError::Domain, TEXT("ExposedBp"), TEXT("A self vulnerability cannot be negative"));
         }
         if (Input.DamageFactorBp != 10000)
         {
@@ -206,16 +210,9 @@ namespace LDTactical
         {
             Damage = Numbers.Mul(Damage, Numbers.Value(Input.PackageScaleBp, 10000));
         }
-        // #198 S16 (AI spec §9.1): the stance cut follows every resistance and percentage term and precedes the flat guard.
-        int64 BraceCutP2 = 0;
-        if (Input.BraceCutBp > 0)
+        if (Input.ExposedBp > 0)
         {
-            const auto Cut = Numbers.Mul(Damage, Numbers.Value(Input.BraceCutBp, 10000));
-            if (!QuantizeEvaluation(Cut, false, BraceCutP2, Check, TEXT("BraceCutP2")))
-            {
-                return Fail(EError::Overflow, TEXT("BraceCutP2"), MathError);
-            }
-            Damage = Numbers.Sub(Damage, Numbers.Value(BraceCutP2));
+            Damage = Numbers.Mul(Damage, Numbers.Value(10000 + Input.ExposedBp, 10000));
         }
         int64 BeforeKeystoneGuardP2 = 0;
         const bool bKeystoneGuarded = Input.KeystoneGuardP2 > 0 || Input.KeystoneGuardCapBp > 0;
@@ -249,8 +246,7 @@ namespace LDTactical
         const int64 KeystoneGuardCutP2 = bKeystoneGuarded
             ? FMath::Max<int64>(0, BeforeKeystoneGuardP2 - Value.DamageP2) : 0;
         if (Input.bTargetProtected.GetValue())
-        { Value.DamageP2 = 0; BraceCutP2 = 0; }
-        Value.BraceCutP2 = BraceCutP2;
+        { Value.DamageP2 = 0; }
         Value.KeystoneGuardCutP2 = Input.bTargetProtected.GetValue() ? 0 : KeystoneGuardCutP2;
         Value.ShieldAbsorbedP2 = FMath::Min(Value.DamageP2, Input.TargetShieldP2.GetValue());
         const int64 AfterShieldP2 = Value.DamageP2 - Value.ShieldAbsorbedP2;

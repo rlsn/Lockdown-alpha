@@ -93,7 +93,6 @@ ELDGrowthReason GrowthNoRewardReason(ELDNoRewardReason Reason)
     case ELDNoRewardReason::NoOwner: return ELDGrowthReason::NoRewardNoOwner;
     case ELDNoRewardReason::SelfInflicted: return ELDGrowthReason::NoRewardSelf;
     case ELDNoRewardReason::OwnerLeft: return ELDGrowthReason::NoRewardOwnerLeft;
-    case ELDNoRewardReason::PKArena: return ELDGrowthReason::NoRewardPKArena;
     default: return ELDGrowthReason::DataInvalid;
     }
 }
@@ -373,7 +372,7 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
     }
 
     // Killer receives 100% XP + 1 card offer (up to 2 per field segment, else +2 stat points); each assister receives
-    // 50% XP + 1 stat point independently; shutting down a trending Leader grants extra BountyXP + 3 stat points + 1 Rare/Legendary offer.
+    // 50% XP + 1 stat point independently; shutting down a trending Leader grants extra BountyXP + 3 stat points + 1 card offer.
     FLDAssistRewardShares Split;
     if (bContenderVictim
         ? !LDAssist::ContenderKillShares(Amounts.XP, Death.Assisters.Num(), Content->Get().Parameters.AssistXPRatioBp, Split)
@@ -423,34 +422,21 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
     {
         return Finish(Outcome, Reason);
     }
-    // A contender kill may drop an element medal (REWARD.KillMedalChance); the bounty killer also picks one of
+    // A contender kill may drop an element build-card offer (ELEMENT.KillDropChance); the bounty killer also picks one of
     // REWARD.BountyCardOffer cards.
     if (bContenderVictim)
     {
         FString KillError;
         const uint64 DeathHash = HashCombine(GetTypeHash(Death.Key.Victim.EntityId), Death.Key.Victim.Life);
-        if (!M->Development->RollMedal(Recipient, Content->Get().Parameters.KillMedalChanceBp, 0x4B494C4C00000000ull ^ DeathHash,
+        if (!M->Development->RollElementDrop(Recipient, Content->Get().Parameters.ElementDrop.KillChanceBp, 0x4B494C4C00000000ull ^ DeathHash,
             TEXT("contender_kill"), Permit, KillError))
         {
-            UE_LOG(LogLDGrowth, Error, TEXT("LD_MEDAL_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
+            UE_LOG(LogLDGrowth, Error, TEXT("LD_ELEMENT_DROP_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
         }
         if (M->IsBountyDeath(Death.Key)
             && !M->PayFieldReward(Recipient, TEXT("bounty"), DeathHash | 1ull, 0, ELDFieldRewardKind::BountyOffer, Permit, KillError))
         {
             UE_LOG(LogLDGrowth, Error, TEXT("LD_BOUNTY_OFFER_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
-        }
-    }
-    // The last hit on a camp monster may drop an element medal by the camp's tier (MEDAL.Camp*Chance). The peddler keeps a
-    // camp definition but is an event: its own reward rolls MEDAL.EventChance once.
-    if (!bContenderVictim && !Basis.bPeddlerAtDeath)
-    {
-        const FLDDemoMonsterDefinition* Monster = Content->Get().Monsters.FindByPredicate(
-            [&Basis](const FLDDemoMonsterDefinition& Row) { return FName(*Row.Id) == Basis.RewardDefinitionId; });
-        FString MedalError;
-        if (Monster && !M->Development->RollMedal(Recipient, LDProgression::CampMedalChanceBp(Content->Get().Parameters.Medal, Monster->Tier),
-            HashCombine(GetTypeHash(Death.Key.Victim.EntityId), Death.Key.Victim.Life), TEXT("camp_kill"), Permit, MedalError))
-        {
-            UE_LOG(LogLDGrowth, Error, TEXT("LD_MEDAL_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *MedalError);
         }
     }
     Finish(ELDRewardOutcome::Granted, ELDGrowthReason::None);
@@ -462,7 +448,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     ELDFieldRewardKind Kind, const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason)
 {
     Reason = ELDGrowthReason::None;
-    const bool bKnownKind = uint8(Kind) <= uint8(ELDFieldRewardKind::BossKill);
+    const bool bKnownKind = uint8(Kind) <= uint8(ELDFieldRewardKind::BuildCardOffer);
     if (!Recipient.IsValid() || Event.IsNone() || !Serial || XP < 0 || !bKnownKind || (Kind == ELDFieldRewardKind::None && XP == 0))
     {
         Reason = ELDGrowthReason::DataInvalid;
@@ -487,9 +473,8 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     if (Outcome == ELDRewardOutcome::Granted)
     {
         PaidEvents.Add(Key);
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_FIELD_REWARD t=%lld contender=%s event=%s serial=%llu xp=%lld result=%s definition=%s"),
-            Permit.GetBoundary().AtMs, *LDLog::Id(Recipient), *Event.ToString(), Serial, XP, *LDLog::EnumName(Receipt.FieldResult),
-            Receipt.FieldDefinition.IsNone() ? TEXT("-") : *Receipt.FieldDefinition.ToString());
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_FIELD_REWARD t=%lld contender=%s event=%s serial=%llu xp=%lld result=%s"),
+            Permit.GetBoundary().AtMs, *LDLog::Id(Recipient), *Event.ToString(), Serial, XP, *LDLog::EnumName(Receipt.FieldResult));
     }
     return Outcome;
 }
@@ -601,19 +586,15 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
     {
         const FRewardShare& Share = Shares[Index];
         const FLDPreparedGrowthChange& GrowthPlan = GrowthPlans[Index].GetValue();
-        const FLDProgressionState* Progression = M->Development->FindProgression(Share.Recipient);
         if (Index == 0)
         {
             Receipt.Recipient = Share.Recipient;
             Receipt.XPDelta = Share.Amounts.XP;
             Receipt.LevelBefore = GrowthPlan.LevelBefore();
             Receipt.LevelAfter = GrowthPlan.Build().Level;
-            Receipt.OpportunityFirst = uint8(Progression->ActiveEarned + 1);
-            Receipt.OpportunityLast = GrowthPlan.Progression().ActiveEarned;
             Receipt.CardOfferFirst = GrowthPlan.CardOfferFirst();
             Receipt.CardOfferLast = GrowthPlan.CardOfferLast();
             Receipt.FieldResult = GrowthPlan.FieldGrant().Result;
-            Receipt.FieldDefinition = GrowthPlan.FieldGrant().Definition;
             Receipt.Revisions.bHasProgression = true;
             Receipt.Revisions.ProgressionRevision = GrowthPlan.Progression().Revision;
             Receipt.Revisions.bHasBuild = true;
@@ -625,8 +606,6 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
         Part.XPDelta = Share.Amounts.XP;
         Part.LevelBefore = GrowthPlan.LevelBefore();
         Part.LevelAfter = GrowthPlan.Build().Level;
-        Part.OpportunityFirst = uint8(Progression->ActiveEarned + 1);
-        Part.OpportunityLast = GrowthPlan.Progression().ActiveEarned;
         Part.CardOfferFirst = GrowthPlan.CardOfferFirst();
         Part.CardOfferLast = GrowthPlan.CardOfferLast();
     }
@@ -646,8 +625,6 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
         const FRewardShare& Share = Shares[Index];
         const uint8 Before = Index == 0 ? Receipt.LevelBefore : Receipt.Assists[Index - 1].LevelBefore;
         const uint8 After = Index == 0 ? Receipt.LevelAfter : Receipt.Assists[Index - 1].LevelAfter;
-        const uint8 First = Index == 0 ? Receipt.OpportunityFirst : Receipt.Assists[Index - 1].OpportunityFirst;
-        const uint8 Last = Index == 0 ? Receipt.OpportunityLast : Receipt.Assists[Index - 1].OpportunityLast;
         const FLDProgressionState* Progression = M->Development->FindProgression(Share.Recipient);
         UE_LOG(LogLDGrowth, Log, TEXT("LD_REWARD t=%lld contender=%s cause=%s role=%s xp=%lld xp_after=%lld level=%u->%u %s"),
             Permit.GetBoundary().AtMs, *LDLog::Id(Share.Recipient), Cause,
@@ -664,9 +641,8 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
             }
             const uint16 OfferFirst = Index == 0 ? Receipt.CardOfferFirst : Receipt.Assists[Index - 1].CardOfferFirst;
             const uint16 OfferLast = Index == 0 ? Receipt.CardOfferLast : Receipt.Assists[Index - 1].CardOfferLast;
-            UE_LOG(LogLDGrowth, Log, TEXT("LD_LEVEL_UP t=%lld contender=%s level=%u->%u choices_earned=%d unspent_points=%lld card_offers=%d"),
-                Permit.GetBoundary().AtMs, *LDLog::Id(Share.Recipient), uint32(Before), uint32(After),
-                Last >= First ? int32(Last) - int32(First) + 1 : 0, Unspent,
+            UE_LOG(LogLDGrowth, Log, TEXT("LD_LEVEL_UP t=%lld contender=%s level=%u->%u unspent_points=%lld card_offers=%d"),
+                Permit.GetBoundary().AtMs, *LDLog::Id(Share.Recipient), uint32(Before), uint32(After), Unspent,
                 OfferLast >= OfferFirst ? int32(OfferLast) - int32(OfferFirst) + 1 : 0);
         }
     }
@@ -872,7 +848,6 @@ bool ALDGrowthDirector::ReadResultBuild(const FGuid& ContenderId, FLDResultBuild
         FLDResultBuildActive& Row = View.Actives.AddDefaulted_GetRef();
         Row.DefinitionId = Active.Id;
         Row.Slot = Active.Slot;
-        Row.Branch = Active.Branch;
     }
     View.StatPoints = Build->StatPoints;
     for (const FLDCardInstance& Card : Build->Cards)
@@ -890,7 +865,6 @@ bool ALDGrowthDirector::ReadResultBuild(const FGuid& ContenderId, FLDResultBuild
         default: Error = TEXT("An installed card has an unknown target."); return false;
         }
     }
-    View.FinalMod = Build->FinalMod.DefinitionId;
     if (!LDCapture::ValidateResultBuild(View, Error)) { return false; }
     Out = MoveTemp(View);
     return true;
@@ -933,9 +907,10 @@ uint64 ALDGrowthDirector::DevGrantEvaluationReward(const FGuid& ContenderId, int
 {
     if (!LDDevGrowthFixture::Admit(GetWorld(), Error)) { return 0; }
     const FLDEvaluationSeeds* Seeds = LDEvaluationSeeds::Armed();
-    if (LevelCards.IsEmpty() || !GrowthEvaluationAI(Seeds, ContenderId))
+    if (LevelCards.IsEmpty()
+        || !LDDevGrowthFixture::AdmitsLevelCards(LDDevGrowthFixture::IsSwitchPresent(), Seeds != nullptr, GrowthEvaluationAI(Seeds, ContenderId)))
     {
-        Error = TEXT("A component preset needs a nonempty grant list and an armed evaluation AI slot.");
+        Error = TEXT("A component preset needs a nonempty grant list and an armed evaluation AI slot, or -LDDevGrowthFixture without an evaluation.");
         return 0;
     }
     const uint64 Ticket = DevGrantReward(ContenderId, XP, Error);
@@ -979,7 +954,8 @@ bool ALDGrowthDirector::CommitDevGrants(const FLDGameplayWritePermit& Permit, FS
         else
         {
             const FLDEvaluationSeeds* Seeds = LDEvaluationSeeds::Armed();
-            if (!GrowthEvaluationAI(Seeds, Grant.Contender))
+            if (!LDDevGrowthFixture::AdmitsLevelCards(LDDevGrowthFixture::IsSwitchPresent(), Seeds != nullptr,
+                GrowthEvaluationAI(Seeds, Grant.Contender)))
             {
                 Grant.Status = ELDDevGrantStatus::Rejected;
                 Grant.Detail = TEXT("The armed evaluation AI slot no longer matches the component preset.");
@@ -1005,9 +981,8 @@ bool ALDGrowthDirector::CommitDevGrants(const FLDGameplayWritePermit& Permit, FS
         if (Outcome == ELDRewardOutcome::Granted)
         {
             Grant.Status = ELDDevGrantStatus::Granted;
-            Grant.Detail = FString::Printf(TEXT("level %u->%u, opportunities %u..%u, xp +%lld"),
-                uint32(Receipt.LevelBefore), uint32(Receipt.LevelAfter), uint32(Receipt.OpportunityFirst),
-                uint32(Receipt.OpportunityLast), Receipt.XPDelta);
+            Grant.Detail = FString::Printf(TEXT("level %u->%u, xp +%lld"),
+                uint32(Receipt.LevelBefore), uint32(Receipt.LevelAfter), Receipt.XPDelta);
         }
         else
         {
@@ -1192,26 +1167,11 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
                 Reason = ELDGrowthReason::DataInvalid;
             }
             break;
-        case ELDDevTestOp::GrantBlueprint:
-        case ELDDevTestOp::LearnActive:
         case ELDDevTestOp::AllocatePoints:
-            // Like a build command: Alive or Dead, without the build safe window.
-            if (!LDGrowthWire::IsBuildLifePhase(Life.Phase))
-            {
-                Reason = ELDGrowthReason::LifePhaseChanged;
-            }
-            else if (Command.Op == ELDDevTestOp::GrantBlueprint)
-            {
-                Reason = M->Development->DevGrantBlueprint(ContenderId, Definition, Permit, Detail);
-            }
-            else if (Command.Op == ELDDevTestOp::LearnActive)
-            {
-                Reason = M->Development->DevLearnActive(ContenderId, Definition, Command.Slot, Permit, Detail);
-            }
-            else
-            {
-                Reason = M->Development->DevAllocatePoints(ContenderId, Definition, Command.Amount, Permit, Detail);
-            }
+            // Like a build command: Alive or Dead.
+            Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
+                ? M->Development->DevAllocatePoints(ContenderId, Definition, Command.Amount, Permit, Detail)
+                : ELDGrowthReason::LifePhaseChanged;
             break;
         case ELDDevTestOp::ResetToMatchStart:
             // Like a build command: Alive or Dead; before the first life there is nothing to reset in Combat.
@@ -1255,10 +1215,6 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
                 }
                 if (Reason != ELDGrowthReason::None) { Detail = AttributeDetail; }
             }
-            break;
-        case ELDDevTestOp::GrantSkillPoint:
-            Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase) ? M->Development->DevGrantSkillPoint(ContenderId, Permit, Detail)
-                : ELDGrowthReason::LifePhaseChanged;
             break;
         case ELDDevTestOp::SetMomentum:
             if (Life.Phase != ELDLifePhase::Alive) { Reason = ELDGrowthReason::Dead; }
@@ -1365,7 +1321,8 @@ ELDGrowthReason ALDGrowthDirector::CommitDevReset(const FGuid& ContenderId, cons
         return Growth.Reason != ELDGrowthReason::None ? Growth.Reason : ELDGrowthReason::PrepareUnavailable;
     }
     const uint64 ResultBuildRevision = Growth.Value->Build().Revision;
-    FLDCombatPrepareResult Combat = M->Combat->DevPrepareReset(ContenderId, ResultBuildRevision);
+    FLDCombatPrepareResult Combat = M->Combat->DevPrepareReset(ContenderId,
+        LDProgression::CombatProjectionInput(&Content->Get(), Growth.Value->Build()), ResultBuildRevision);
     if (!Combat.IsSuccess())
     {
         Detail = Combat.Message;

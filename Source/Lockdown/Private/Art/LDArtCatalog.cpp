@@ -247,7 +247,8 @@ bool ULDArtCatalog::Resolve(FLDArtResolved& Out, FString& Error) const
         if (!Prop.Mesh) { return ArtFail(Error, TEXT("Prop has no static mesh: ") + Prop.Id); }
         PropsById.Add(Prop.Id, &Prop);
     }
-    if (Decorations.IsEmpty()) { return ArtFail(Error, TEXT("The catalog places no decoration.")); }
+    // Decorations index the saved map's tagged visuals (LDStaticScene::Read); a map whose art is all its author's own
+    // actors has none.
     for (int32 Index = 0; Index < Decorations.Num(); ++Index)
     {
         const FLDArtDecoration& Decoration = Decorations[Index];
@@ -277,9 +278,6 @@ bool ULDArtCatalog::Resolve(FLDArtResolved& Out, FString& Error) const
     if (!Out.AirdropCrate || !ArtUsableTransform(AirdropTransform))
     { return ArtFail(Error, TEXT("The airdrop crate needs a catalog prop and a usable transform, found '") + AirdropProp + TEXT("'.")); }
     Out.AirdropTransform = AirdropTransform;
-    Out.CageFence = PropsById.FindRef(CageFenceProp);
-    if (!Out.CageFence || !Out.CageFence->Mesh)
-    { return ArtFail(Error, TEXT("The cage fence needs an imported catalog prop, found '") + CageFenceProp + TEXT("'.")); }
     Error.Reset();
     return true;
 }

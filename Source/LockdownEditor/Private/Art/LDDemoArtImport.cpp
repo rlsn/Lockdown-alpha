@@ -135,7 +135,6 @@ namespace
         TArray<FArtPropSpec> Props;
         TSet<FString> Files, Packs;
         FString AirdropProp;
-        FString CageFenceProp;
     };
 
     // Colour and base-colour image of one source material, read from the glTF itself: its alpha mode and cutoff, and
@@ -478,10 +477,6 @@ namespace
         {
             return ArtFail(Error, TEXT("art_assets.json dressing needs the airdrop_prop of a declared prop."));
         }
-        if (!(*Dressing)->TryGetStringField(TEXT("cage_fence_prop"), Out.CageFenceProp) || !KnownProp(Out.CageFenceProp))
-        {
-            return ArtFail(Error, TEXT("art_assets.json dressing needs the cage_fence_prop of a declared prop."));
-        }
         if ((*Dressing)->HasField(TEXT("tree_props")) || (*Dressing)->HasField(TEXT("hidden_blockers")))
         { return ArtFail(Error, TEXT("Tree looks and hidden boundaries belong to the saved Demo map, not procedural dressing input.")); }
         return true;
@@ -765,12 +760,12 @@ namespace
             if (Expression && !Expression->GetParameterName().IsNone()) { Parameters.Add(Expression->GetParameterName()); }
         }
         TArray<FName> Expected{ULDArtCatalog::TintParameter, ULDArtCatalog::FlashParameter, ArtTextureParameter, TEXT("Roughness")};
-        if (bFade) { Expected.Append({ULDArtCatalog::FadeParameter, ULDArtCatalog::FadeStrengthParameter}); }
+        if (bFade) { Expected.Append({ULDArtCatalog::FadeParameter, ULDArtCatalog::FadeStrengthParameter, TEXT("LDFadeWindow")}); }
         if (bMasked) { Expected.Add(ArtAlphaCutoffParameter); }
         Parameters.Sort(FNameLexicalLess());
         Expected.Sort(FNameLexicalLess());
         const UMaterialEditorOnlyData* Inputs = Material.GetEditorOnlyData();
-        const bool bGraph = Inputs && Material.GetExpressions().Num() == (bFade ? 12 : bMasked ? 8 : 5) && Parameters == Expected
+        const bool bGraph = Inputs && Material.GetExpressions().Num() == (bFade ? 14 : bMasked ? 8 : 5) && Parameters == Expected
             && Inputs->BaseColor.IsConnected() && Inputs->Roughness.IsConnected() && Inputs->EmissiveColor.IsConnected()
             && Inputs->OpacityMask.IsConnected() == (bFade || bMasked) && Material.BlendMode == (bFade || bMasked ? BLEND_Masked : BLEND_Opaque) && Material.TwoSided;
         return bGraph || ArtFail(Error, FString::Printf(TEXT("%s does not hold the importer's graph (%d expressions, %d parameters); ")
@@ -1535,7 +1530,6 @@ bool LDDemoArtImport::Import(FString& Error, bool bPropsOnly)
     }
     if (!bPropsOnly && !ArtReadSavedScene(*Catalog, Catalog->Decorations, Catalog->HiddenBlockers, Error)) { return false; }
     Catalog->AirdropProp = Manifest.AirdropProp;
-    Catalog->CageFenceProp = Manifest.CageFenceProp;
     if (!ArtAirdropTransform(Manifest, *Catalog, Catalog->AirdropTransform, Error)) { return false; }
     FLDArtResolved Resolved;
     if (!Catalog->Resolve(Resolved, Error)) { return ArtFail(Error, TEXT("Imported art catalog is invalid: ") + Error); }
@@ -1568,7 +1562,6 @@ bool LDDemoArtImport::Validate(FString& Error)
     }
     FTransform Crate;
     if (Catalog->Characters.Num() != Manifest.Characters.Num() || Catalog->AirdropProp != Manifest.AirdropProp
-        || Catalog->CageFenceProp != Manifest.CageFenceProp
         || !ArtAirdropTransform(Manifest, *Catalog, Crate, Error) || !Crate.Equals(Catalog->AirdropTransform, 1e-2))
     {
         return ArtFail(Error, TEXT("Art catalog entries differ from art_assets.json; run ImportDemoArt.ps1 -Mode Import."));

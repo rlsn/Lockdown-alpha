@@ -17,8 +17,7 @@
 #include "Framework/LDPacingTypes.h"
 #include "Vision/LDViewTypes.h"
 #include "Core/LDLog.h"
-#include "Framework/LDShowdownRing.h"
-#include "PK/LDPKRules.h"
+#include "Framework/LDTurfRush.h"
 #include "LDGameMode.generated.h"
 
 class ALDVisionDirector;
@@ -89,9 +88,7 @@ public:
     // ---- #198 rest phases and field clock (Framework/LDGameModeRest.cpp) ----
     // A rest of the current match is running (any step); the world (camps, Boss, airdrop, leader) is frozen.
     bool IsRestPhase(const FLDMatchContext& Context) const;
-    // The rest return countdown: build and every input (orders, attacks, casts, dash) are locked.
-    // #198 session D: the PK ready countdown locks every input too, and while the PK runs only PK lives act (spectators
-    // and the eliminated watch). Contender: the acting contender (invalid: judged as a non-PK life).
+    // The rest return countdown: every input (orders, attacks, casts, dash) is locked.
     virtual bool IsInputLocked(const FLDMatchContext& Context, const FGuid& Contender = FGuid()) const override;
     // Build-command stage for the growth domain: Live in the field, Rest in the open rest steps (build/training and the
     // payout), RestLocked in every other rest step, Closed otherwise.
@@ -101,7 +98,6 @@ public:
     bool IsFieldRunning() const;
     virtual bool IsShowdown() const override { return Timeline.GetStage() == ELDMatchStage::FinalField; }
     int64 NextShowdownDueMs() const;
-    bool AdvanceShowdownEffects(const FLDGameplayWritePermit& Permit, FString& Error);
     // The authority ms at which T reaches FieldAtMs inside the running segment; MAX_int64 when the field is not running,
     // it is already reached, or it lies after this segment's end. For driver step planning.
     int64 FieldDueAuthorityMs(int64 FieldAtMs) const;
@@ -113,43 +109,18 @@ public:
     // RespawnsAndWorld: settles every timeline transition due at this boundary except the build lock, which waits for
     // the same boundary's Transactions so operations committed at the deadline count. False only on an authority fault.
     bool AdvanceTimeline(const FLDGameplayWritePermit& Permit, FString& Error);
-    // Transactions (after the growth commands of the boundary): locks the build and the PK entrants when due.
+    // Transactions (after the growth commands of the boundary): opens the rest's skill slot and locks the build when due.
     bool LockTimelineBuild(const FLDGameplayWritePermit& Permit, FString& Error);
     // The field world pauses at a field -> rest boundary and resumes at rest -> field (RespawnsAndWorld permit). Other
     // world owners (charms, ...) add their own rest entry/exit here.
     bool EnterRestWorld(const FLDGameplayWritePermit& Permit, FString& Error);
     bool ExitRestWorld(const FLDGameplayWritePermit& Permit, FString& Error);
-    // The shared PK sign-up disk in the rest room; false when the world or the contender's slot is unavailable.
-    bool SignupDiskFor(const FGuid& Contender, FVector& OutCentreCm, double& OutRadiusCm) const;
-    // The locked PK entrants of the current rest (sorted); empty before the lock or when PK was skipped.
-    const TArray<FGuid>& GetLockedEntrants() const { return LockedEntrants; }
-    // Session D: a running PK ended early at this boundary (a side won or a draw was decided).
-    bool FinishRestPK(const FLDGameplayWritePermit& Permit, FString& Error);
-    // Whether a contender currently has a shared-room rest life, not a field or PK life.
+    // Whether a contender currently has a rest life (combat-free, on the city map), not a field life.
     virtual bool IsInRestSpace(const FGuid& Contender) const override;
     static FGuid RestIsolationGroup() { return FGuid(0x198, 0x52455354, 0x4c4f554e, 0x47450001); }
     bool IsRestReady(const FGuid& Contender) const { return RestReady.Contains(Contender); }
     bool CanRestReady(const FGuid& Contender) const;
     ELDRestReadyResult SubmitRestReady(ALDPlayerController& Controller, uint32 Generation, uint8 RestIndex, int64 StartedAtMs, bool bReady);
-    // ---- #198 session D: PK lives (Framework/LDGameModePK.cpp). A PK life is a rest-phase life in the arena: no capture
-    // eligibility, no protection, no field respawn; its death returns the contender to its rest space at once. ----
-    struct FLDPKPlacement
-    {
-        FGuid Contender;
-        FName Anchor;
-        FGuid Group;
-        uint8 Side = 0;
-    };
-    // RespawnsAndWorld: each listed contender's rest life retires, then a PK life is prepared for every entrant at its
-    // anchor in Group with Side (full resources, every cooldown ready). The bodies stand only together (bPlaced); while
-    // any anchor is blocked nobody stands and the entry waits, tried again every boundary (approved outer parameters §1:
-    // entry freezes while the scene is not ready). False only on an authority fault.
-    bool EnterPKLives(const TArray<FLDPKPlacement>& Placements, const FLDGameplayWritePermit& Permit, bool& bPlaced, FString& Error);
-    // RespawnsAndWorld: every living PK life retires and stands again in its rest space (blocked: pending placement).
-    bool ReturnPKLivesToRest(const FLDGameplayWritePermit& Permit, FString& Error);
-    virtual bool IsPKLife(const FGuid& Contender) const override { return PKLives.Contains(Contender); }
-    // Whether a PK entry still waits for its bodies.
-    bool IsPKEntryWaiting() const { return !PendingPKEntry.IsEmpty(); }
     // The current living body of a contender and its committed foot; false when it has none.
     virtual bool ReadLivingBody(const FGuid& Contender, FLDCombatBodyRef& OutBody, FVector& OutFootCm) const override;
     // Inside an authority step, after Motion: the native motion the contender's living body completed in this step;
@@ -157,13 +128,6 @@ public:
     const FLDNativeMotionBatch* ReadStepMotion(const FGuid& Contender) const;
     virtual bool IsContenderPresent(const FGuid& Contender) const override { return IsMemberPresent(Contender); }
     const TArray<FGuid>& GetRosterOrder() const { return RosterOrder; }
-    // Shared training dummies keep each slot's generation-time level chassis and no build; they grant nothing.
-    virtual bool IsTrainingDummy(const FGuid& Entity) const override { return TrainingDummyIds.Contains(Entity); }
-    // Motion: the dummy integrates zero input (only forced motion such as a knockback moves it).
-    bool AdvanceTrainingDummyMotion(const FLDCombatBodyRef& Body, const FLDGameplayWritePermit& Permit, FString& Error);
-    // Owner-only: queues a reset of the owner's training (owner and dummy refilled, every cooldown ready, every training
-    // effect and status cleared) for the next boundary.
-    ELDTrainingResetResult SubmitTrainingReset(ALDPlayerController& Controller, uint32 Generation, uint32 Life, uint8 RestIndex, int64 StartedAtMs);
     virtual const FLDAuthorityStep& GetAuthorityStep() const override { return AuthorityStep; }
     virtual double GetAuthorityNowSeconds() const override { return AuthorityNowSeconds; }
     virtual int64 GetAuthorityNowMs() const override { return AuthorityNowMs; }
@@ -215,10 +179,8 @@ public:
     bool ConsumeCampClear(FName CampId, const FGuid& ClearOwner, int64 FieldMs, const FLDGameplayWritePermit& Permit, FString& Error);
     // DeathsAndRewards or Transactions: pays one map event reward (#198 G) through the growth composite. A retryable
     // refusal stays owed and is retried at each later Transactions boundary; any other refusal is an authority fault.
-    // MedalChanceBp > 0 adds an element medal chance (seeded by MedalKey) that rolls only once the reward commits, so a
-    // deferred reward keeps its medal owed with it.
     bool PayFieldReward(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP, ELDFieldRewardKind Kind,
-        const FLDGameplayWritePermit& Permit, FString& Error, int64 MedalChanceBp = 0, uint64 MedalKey = 0);
+        const FLDGameplayWritePermit& Permit, FString& Error);
     // Transactions: retries every owed map event reward once.
     bool RetryFieldRewards(const FLDGameplayWritePermit& Permit, FString& Error);
     // RespawnsAndWorld: retires a living camp body (the Boss leaving the field) without a death: no kill credit, reward
@@ -254,16 +216,8 @@ public:
     ELDSpawnChoiceResult ChooseSpawnForAI(const FGuid& Contender);
     // Spec §10.4: whether a committed death was a trending contender's (its killer and assisters take the bounty).
     bool IsBountyDeath(const FLDDeathKey& Key) const { return BountyDeaths.Contains(Key); }
-    // final_cage: the standing fence's ring and holder; false when none stands.
-    bool ReadCageFence(FVector2D& OutCentreCm, double& OutRadiusCm, FGuid& OutHolder) const;
-    // final_cage: a hit by Source (anyone but the holder) that crossed the fence wears AmountP2 off its durability.
-    void DamageCageFence(const FGuid& Source, int64 AmountP2);
     // A world owner (the camp director's Boss) changed what the public match view shows.
     void MarkPublicMatchDirty() { bPublicMatchDirty = true; }
-    // Right after Motion: whether this step's motion completes a guard strictly before the step's end (a guard a
-    // sole sprayer paused resumes). If so the driver skips the later gameplay phases of the step, retries owed
-    // rewards, and Capture/Close lock the result at that earlier instant.
-    bool CaptureCompletesInsideStep();
     // Driver phase entries, called in order after Transactions with the matching permit.
     bool ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FString& Error);
     // Locks the unique result and closes the write gate before any cleanup or publication.
@@ -319,8 +273,6 @@ public:
     bool ResetCombatMatch(const FLDMatchReset& Reset, FString& Error);
     // Camps: spawned and destroyed by the Camps match provider (World/LDCampDirector.cpp).
     UPROPERTY() TObjectPtr<class ALDCampDirector> Camps;
-    // #198 session D: the optional PK provider's director of this match (PK/LDPKDirector.h); null without the provider.
-    UPROPERTY() TObjectPtr<class ALDPKDirector> PKDirector;
     // DEV panel: the daily modifiers the next match uses instead of its draw (empty: draw).
     TArray<ELDDailyModifier> DevDailyPreset;
 #if WITH_DEV_AUTOMATION_TESTS
@@ -337,6 +289,11 @@ public:
     bool DevSetPeaceful(const FGuid& Contender, bool bEnabled, const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevSkipPreparation(const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevTeleport(const FGuid& Contender, const FVector& CameraPosition, const FLDGameplayWritePermit& Permit, FString& Error);
+#endif
+    // A body moved outside its native motion (a teleport such as a swap): its life's motion stream continues from the new
+    // foot and support, and a contender's capture presence is judged again there. A failure is an authority fault.
+    bool RebaseBodyMotion(const FLDCombatBodyRef& Body, int64 AtMs, ELDCommitPhase Phase, FString& Error);
+#if WITH_DEV_AUTOMATION_TESTS
     // DEV test session: queues the final rest/return under the next world permit; arena entry and unlock stay real.
     // bOutsideDevelopment when the match is in another phase; false with Detail when nothing changed.
     bool DevOpenCaptureNow(const FLDGameplayWritePermit& Permit, bool& bOutsideDevelopment, FString& Detail);
@@ -358,6 +315,7 @@ private:
     friend class FLDReconnectProtectionTest;
     friend class FLDControlFeelElevationAimAndClipTest;
     friend bool LDTestRunDashOrderRetention(class FAutomationTestBase&);
+    friend bool LDTestRunSwapMotionRebase(class FAutomationTestBase&, bool);
     friend class FLDDemoCoreProbe;
     friend class FLDRewardSettlementTest;
     friend class FLDCaptureInsideStepTest;
@@ -370,6 +328,7 @@ private:
     friend class FLDDemoGrowthBuildCommandsTest;
     friend struct FLDBuildPrimitivesAccess;
     friend class FLDRestPhaseTest;
+    friend class FLDRestCampTrainingTest;
     friend class FLDDevSceneToolsTest;
     friend class FLDDemoOpponentProbe;
     friend class ALDCombatDirector;
@@ -421,8 +380,6 @@ private:
     bool bAuthorityPhaseExecuted = false;
     // A settlement boundary repeats the instant of a held capture completion: DeathsAndRewards retries, then Close.
     bool bSettlementStep = false;
-    // This step's motion completes the capture before the step's end; set after Motion, reset per step.
-    bool bCaptureCompletesInsideStep = false;
     ELDCommitPhase LastAuthorityPhase = ELDCommitPhase::Session;
     bool InitializeAuthorityCore(FString& Error);
     bool AvailableAuthorityTime(int64& ThroughMs, FString& Error);
@@ -526,35 +483,34 @@ private:
     };
     FLDCaptureReducer CaptureReducer;
     FLDCaptureCircle CaptureCircle;
-    // A private flagpole (final_private_pole) beside its holder's arena entrance: its own reducer and per-contender presence.
-    struct FLDPrivatePole
+    // Turf Rush (App Spec §2.2): turf 0 is CaptureCircle/CaptureReducer (the roster of record); turfs 1.. have their own
+    // reducer and per-contender presence.
+    struct FLDExtraTurf
     {
-        FGuid Holder;
         FLDCaptureReducer Reducer;
         FLDCaptureCircle Circle;
         TMap<FGuid, bool> Inside;
-        // Its guard was credited to the main flagpole's timeout ranking (once).
-        bool bCredited = false;
     };
-    TArray<FLDPrivatePole> PrivatePoles;
-    // The final field's main flagpole: its arena anchor, approved radius and the final mods that move or shrink it.
-    FVector2D CaptureAnchorCm = FVector2D::ZeroVector;
-    // The main flagpole's current foot point (the anchor, or where its carrier stands or fell).
-    FVector CapturePoleCm = FVector::ZeroVector;
+    TArray<FLDExtraTurf> ExtraTurfs;
     double CaptureBaseRadiusCm = 0;
-    double DoubleYellowRadiusCm = 0;
     uint64 CaptureCircleSerial = 0;
-    // final_cage: the fence's approved duration and the standing fence (CageUntilMs 0: none).
-    int64 CageDurationMs = 0;
-    int64 CageUntilMs = 0;
-    // The standing fence's durability (final_cage `hp`) and what hostile hits across it left of it.
-    int64 CageHPP2 = 0;
-    int64 CageDurabilityP2 = 0;
-    FGuid CageHolder;
-    FVector2D CageCentreCm = FVector2D::ZeroVector;
-    double CageRadiusCm = 0;
-    TMap<FGuid, uint32> CageSprays;
-    TArray<FLDFinalModHolderView> ShowdownMods;
+    FLDTurfRush TurfRush;
+    // The registered floor height of each turf and delivery gate (their public 3D centres).
+    TArray<double> TurfFloorZ;
+    TArray<double> GateFloorZ;
+    // Each contender's last living foot: where a carried emblem falls when he dies or leaves.
+    TMap<FGuid, FVector> TurfLastFoot;
+    // The public carrier markers (emblem serial -> foot), refreshed every LDTurfRush::MarkerRefreshMs.
+    TMap<uint64, FVector> TurfMarkerCm;
+    int64 TurfMarkerAtMs = 0;
+    int32 TurfCount() const { return CaptureReducer.IsActive() && TurfRush.IsActive() ? 1 + ExtraTurfs.Num() : 0; }
+    const FLDCaptureReducer& TurfReducer(int32 Index) const { return Index == 0 ? CaptureReducer : ExtraTurfs[Index - 1].Reducer; }
+    const FLDCaptureCircle& TurfCircle(int32 Index) const { return Index == 0 ? CaptureCircle : ExtraTurfs[Index - 1].Circle; }
+    // After every turf closed this boundary: mints, drops, pickups and deliveries; a winning score proposes the result.
+    bool StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool& bOutChanged, FString& Error);
+    void LogTurfEvents(const TArray<FLDTurfEvent>& Events) const;
+    // The objective standing of every present contender (score, turfs owned, banked guard).
+    void FillTurfStandings(TArray<FLDTurfStanding>& Rows) const;
     // Every eligibility, interruption and leave fact reaches the main flagpole and every private one; Joined and
     // Respawned carry their initial presence in each zone.
     bool EnqueueCaptureFact(const FLDCaptureEvent& Fact, const FVector* InitialFootCm,
@@ -562,9 +518,6 @@ private:
     // A discontinuous foot (DEV teleport) judged against every zone at one instant.
     bool RejudgeCapturePresence(const FGuid& Contender, const FLDCombatBodyRef& Body, const FVector& FootCm,
         const FLDNativeSupportSample& Support, const FLDCaptureEventTime& Time, ELDCommitPhase Phase, FString& Error);
-    // After Capture: moves the main zone with a final_carry_flag owner, sizes it for a final_double_yellow owner and
-    // raises a final_cage fence on its holder's new graffiti.
-    void UpdateCaptureGeometry(int64 AtMs);
     FLDAirdropState Airdrop;
     TArray<FLDRecoveryOrbView> RecoveryOrbs;
     uint64 RecoveryOrbSerial = 0;
@@ -578,8 +531,6 @@ private:
         uint64 Serial = 0;
         int64 XP = 0;
         ELDFieldRewardKind Kind = ELDFieldRewardKind::None;
-        int64 MedalChanceBp = 0;
-        uint64 MedalKey = 0;
     };
     TArray<FLDOwedFieldReward> OwedFieldRewards;
     bool CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const FLDGameplayWritePermit& Permit, FString& Error);
@@ -614,8 +565,8 @@ private:
     bool PayPacingReward(const FGuid& Recipient, FName Event, uint64 Serial, ELDFieldRewardKind Offer,
         const FLDGameplayWritePermit& Permit, FString& Error);
     TMap<FGuid, FLDCaptureTrack> CaptureTracks;
-    TOptional<FLDCaptureProposal> PendingCapture;
-    // The boundary whose Capture decided PendingCapture (its win may lie earlier in the step).
+    TOptional<FLDTurfWin> PendingCapture;
+    // The boundary whose Capture decided PendingCapture.
     int64 PendingCaptureAtMs = 0;
     TSet<FLDDeathKey> CountedDeaths;
     TArray<FLDKillNotice> KillNotices;
@@ -631,45 +582,29 @@ private:
     // Field-progress timers (camp growth/refresh, Boss, airdrop, leader notice, field respawn waits) use T instead.
     int64 MatchStartedAtMs = 0;
     FLDShowdownView Showdown;
-    FLDShowdownRing ShowdownRing;
     FLDShowdownParameters ShowdownRules;
-    TMap<FGuid, int32> ShowdownRespawns;
-    TMap<FGuid, int32> ShowdownKills;
-    TMap<FGuid, int64> ShowdownDamageP2;
-    struct FLDShowdownBurn
-    {
-        uint32 Life = 0;
-        int64 AccumulatorE7 = 0;
-    };
-    TMap<FGuid, FLDShowdownBurn> ShowdownBurn;
-    int64 ShowdownRingSettledThroughMs = 0;
-    int64 ShowdownRingTickAtMs = 0;
     bool bShowdownClosePending = false;
     bool BeginShowdown(const FLDGameplayWritePermit& Permit, FString& Error);
-    // The locked final mods: public holders, the main flagpole's rules and each private flagpole.
-    bool BeginFinalMods(const class ULDMapRegistry& Registry, FString& Error);
     bool CloseShowdownIfDue(const FLDGameplayWritePermit& Permit, FString& Error);
     // ---- #198 rest phases (Framework/LDGameModeRest.cpp) ----
     FLDMatchTimeline Timeline;
     uint64 TimelineRevision = 0;
-    // PK sign-ups of the current build step (the rest lives standing in their sign-up disks while the window is open) and
-    // the entrants locked from them.
-    TSet<FGuid> RestSignups;
     TSet<FGuid> RestReady;
-    TWeakObjectPtr<class ALDTrainingRoomDisplay> TrainingRoomDisplay;
-    void ClearRestRoomDisplay();
-    // RespawnsAndWorld and the lock: RestSignups from the committed feet (empty outside the window). False on a fault.
-    bool RefreshRestSignups(FString& Error);
-    TArray<FGuid> LockedEntrants;
     TMap<FGuid, FVector> PreviousFieldSpawns;
     TMap<FGuid, FLDLegalGround> PendingFieldSpawns;
+    // Rests happen on the city map: each contender's rest life (and the next field life) stands where the contender
+    // stood, at the nearest legal ground; a contender without a body or legal ground nearby takes a planned field spawn.
+    // Blocked rest placements keep their spot here until they stand.
+    TMap<FGuid, FLDLegalGround> PendingRestSpots;
+    bool PlanStandSpots(uint8 Segment, TConstArrayView<FGuid> Order, TMap<FGuid, FLDLegalGround>& Out, FString& Error) const;
+    // The nearest legal stand spot to FootCm (the foot first, then the registered spawn offsets) clear of the Taken feet;
+    // bAvoidPawns also skips a spot a body stands on now (a camp member that stood up on a planned field point).
+    bool StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> Taken, FLDLegalGround& Out, bool bAvoidPawns = false) const;
     TArray<FVector> PendingMapRecoveryPacks;
     bool PlanFieldSpawns(uint8 Segment, TConstArrayView<FGuid> Order, TMap<FGuid, FLDLegalGround>& Out, FString& Error) const;
     bool PlanMapRecoveryPacks(uint8 Segment, TArray<FVector>& Out, FString& Error) const;
     // Contenders whose current life is a rest life (private rest space, no capture eligibility).
     TSet<FGuid> RestLives;
-    // #198 session D: contenders whose current life is a PK life in the arena.
-    TSet<FGuid> PKLives;
     // Contenders still waiting for a rest placement that was blocked at its boundary (retried every boundary of the rest).
     TSet<FGuid> PendingPhasePlacement;
     // A phase body prepared but not committed: approved §8 joint allocation verifies every body of an entry before any
@@ -703,49 +638,18 @@ private:
     // bodies prepared jointly at the boundary that enters the field and committed there together.
     bool bFieldReturnStarted = false;
     TArray<FLDPhasePrepared> PreparedFieldReturn;
-    // #198 session D: the PK entrants whose arena bodies wait to stand together (the PK cannot start before they do).
-    TArray<FLDPKPlacement> PendingPKEntry;
-    bool bPKEntryLogged = false;
-    // RespawnsAndWorld, before the timeline advances: tries a waiting PK entry again, and for a due entry (PK start or
-    // field) reports whether its bodies stand ready. A field return still unready REST.EntryReadyTimeoutSec after its
-    // boundary is an explicit fault; a PK entry still waiting then ends as NoContest (approved outer parameters §1).
+    // RespawnsAndWorld, before the timeline advances: for a due field entry, reports whether its bodies stand ready. A
+    // field return still unready REST.EntryReadyTimeoutSec after its boundary is an explicit fault.
     bool PrepareEntry(const FLDGameplayWritePermit& Permit, bool& bBodiesReady, FString& Error);
     bool PrepareFieldReturn(const FLDGameplayWritePermit& Permit, bool& bReady, FString& Error);
     bool CommitFieldReturn(bool bFinalField, const FLDGameplayWritePermit& Permit, FString& Error);
-    bool TryPKEntry(const FLDGameplayWritePermit& Permit, bool& bPlaced, FString& Error);
-    bool AbandonPKEntry(const FLDGameplayWritePermit& Permit, FString& Error);
-    struct FLDTrainingDummy
-    {
-        FGuid Entity;
-        FLDCombatBodyRef Body;
-        TWeakObjectPtr<ALDCharacter> Actor;
-    };
-    // By roster slot contender; the association fixes the chassis, not access or attack attribution.
-    TMap<FGuid, FLDTrainingDummy> TrainingDummies;
-    TMap<FName, FLDTrainingDummy> SharedTrainingDummies;
-    TSet<FName> PendingSharedTrainingPlacements;
-    TSet<FGuid> TrainingDummyIds;
-    struct FLDTrainingResetWindow { uint32 Life = 0; uint8 RestIndex = 0; int64 StartedAtMs = 0; };
-    TMap<FGuid, FLDTrainingResetWindow> PendingTrainingResets;
-    bool PrepareTrainingGround(const FGuid& Owner, struct FLDLegalGround& Out, FString& Error) const;
-    bool PrepareTrainingGroundAt(FName AnchorId, struct FLDLegalGround& Out, FString& Error) const;
-    bool SpawnTrainingBody(FName AnchorId, uint8 Level, uint8 PresentationSlot,
-        const FLDGameplayWritePermit& Permit, FLDTrainingDummy& Out, FString& Error);
-    bool SpawnSharedTrainingDummies(const FLDGameplayWritePermit& Permit, FString& Error);
-    void RetireSharedTrainingDummies();
-    void RetireTrainingBody(const FLDTrainingDummy& Dummy);
-    // RespawnsAndWorld: shared target at its approved slot, using the existing legal offsets when temporarily occupied.
-    bool SpawnTrainingDummy(const FGuid& Owner, const FLDGameplayWritePermit& Permit, FString& Error);
-    void RetireTrainingDummy(const FGuid& Owner);
-    bool ProcessTrainingResets(const FLDGameplayWritePermit& Permit, FString& Error);
     bool ApplyTimelineEvents(const TArray<FLDTimelineEvent>& Events, const FLDGameplayWritePermit& Permit, FString& Error);
     bool MoveContendersToRest(const FLDGameplayWritePermit& Permit, FString& Error);
     // Ends a living contender life without a death (phase boundary): no K/D, kill feed, reward or respawn wait.
     bool RetireLifeForPhase(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Error);
-    // Places the next life and its shared training target only after both placements are available.
+    // Places the next life at the contender's PendingRestSpots spot.
     bool PlaceRestLife(const FGuid& Contender, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error);
     bool RetryPhasePlacements(const FLDGameplayWritePermit& Permit, FString& Error);
-    FName RestAnchorFor(const FGuid& Contender) const;
     void PublishTimeline();
     bool InitializeTimeline(FString& Error);
     TArray<FGuid> LockedAISlots;
@@ -777,9 +681,6 @@ private:
     // Every present human gets its own build statistics so far (damage per source, triggers per card); called when a rest
     // begins, so the workshop shows what each installed card did.
     void SendBuildStats();
-    // A human's training combo on a dummy is summarised to it once it stopped hitting for TrainingComboQuietMs.
-    void SendTrainingCombos();
-    static constexpr int64 TrainingComboQuietMs = 2000;
     uint32 BuildStatsSerial = 0;
     void PublishPublicMatch();
     void QueueLeaveFact(const FGuid& ContenderId);

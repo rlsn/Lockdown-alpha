@@ -1,0 +1,163 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Development/LDDemoContentDefinitions.h"
+
+struct FLDAttributeProjection;
+struct FLDProjectedAttributes;
+class FLDDemoContentSnapshot;
+
+// Modular skill crafting: a crafted Q/W/E skill is one delivery blank (an abilities row) plus the build
+// cards (ELDCardForm::Build) installed on it. Compose folds the cards' payload and bound costs into the blank's release
+// terms; the release, hit, element and area code then runs the result like any other active.
+//
+// The result never depends on the order the cards were installed or received in: every merge rule is commutative.
+// Copies of one card are separate cards, so a second copy adds its payload and its costs again.
+// The summed deltas (basis points over x1) the generic passives (delivery_amp, effect_amp) put into one learned release.
+struct FLDSkillPassiveTerms
+{
+    int64 AreaBp=0, ReachBp=0, FlightBp=0, LifeBp=0, PushBp=0, HoldBp=0, RestoreBp=0, ZoneBp=0;
+};
+
+namespace LDSkillCraft
+{
+    // The payload operations a build card adds to its host's release (the rest of a build card is a workshop modifier such
+    // as reshape, cooldown_cost, hp_cost or skill_lifesteal, handled by the existing card handlers, or its craft_cost):
+    //   hit riders   damage, hp_damage, burn, breach, wet, electrify, chill, rot, slow, stun, knockback, pull,
+    //                momentum_gain, momentum_steal, dash_back, swap (the last four ride the release's native damaging hits);
+    //   propagation  chain_bounce (a unit), projectile_pierce (a flight);
+    //   self effects shield, heal, dispel_slow, cleanse, self_buff (a timed damage cut), dash (toward the aim), on the
+    //                caster at release;
+    //   creations    zone (+ zone_damage, zone_slow, zone_burn, zone_wet), bag, contact_trap.
+    LOCKDOWN_API bool IsPayloadOp(ELDDemoEffectOp Op);
+
+    // Whether a host of this delivery can deliver Op to what its release reaches (the general form of Op).
+    LOCKDOWN_API bool Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op);
+
+    // Whether a host of this delivery can deliver this effect (Delivers, narrowed by the effect's own terms: a pull toward
+    // the centre needs a centre, a ground impact or a self area).
+    LOCKDOWN_API bool DeliversEffect(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect);
+
+    // Whether a reshape modifier changes a host of this delivery in at least one of its terms (area, cast range, far bonus,
+    // control time).
+    LOCKDOWN_API bool ReshapeActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect);
+
+    // Whether every payload operation of Card can be delivered by a host of this delivery, and each reshape acts on it. A
+    // card that does not fit is refused before it is installed; it is never installed to do nothing.
+    LOCKDOWN_API bool Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Card);
+
+    // no_damage (a support card) on composed Values: every damage component and health share is zeroed (the hits still land
+    // with their other effects), the momentum is scaled by its share (rounded up) and the cooldown cut (not below 0).
+    LOCKDOWN_API void ApplySupport(FLDDemoAbilityValues& Values);
+
+    // A body card that names one Q/W/E skill when it is installed (combo_cast: the third basic step releases that skill).
+    LOCKDOWN_API bool PicksSkill(const FLDDemoCardDefinition& Card);
+
+    // The host terms (one bit per ELDSkillClause) a skill of this delivery provides with these effects (its blank's and
+    // every installed card's).
+    LOCKDOWN_API uint16 Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects);
+
+    // The host terms a skill of Blank (Mode) with these cards on it provides: Clauses over the blank's and every card's
+    // effects, without Damage when a card makes it a support skill (no_damage).
+    LOCKDOWN_API uint16 Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+        TConstArrayView<const FLDDemoCardDefinition*> Cards);
+
+    // Whether this card set is legal on a skill of Blank (Mode): every card's required terms are provided by the blank or
+    // some card on it (itself included), and no two cards share an exclusive key. OutCard: the newest (last) offending
+    // card's index in Cards, INDEX_NONE when legal.
+    LOCKDOWN_API bool Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+        TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard);
+
+    // The flat momentum the copy's craft_cost adds to its host (0 without one).
+    LOCKDOWN_API int64 MomentumCostP2(const FLDDemoCardDefinition& Card);
+
+    // Whether a crafted skill with these cards on it can still be released from a full bar (the install rule's question).
+    // Cards: the definition of every card installed on that skill, copies repeated. OutCostP2 is the momentum cost
+    // LDCombatSourceRules::CompileCardActive compiles: the blank's own cost plus every build card's craft_cost momentum,
+    // then the skill cards' cooldown_cost cost ratio (copies add their deltas, different cards multiply, rounded up to the
+    // next 0.01 momentum). A skill an hp_cost card pays in health is castable while that health stays below the caster's
+    // whole max HP; any other skill while its cost fits MaxMomentumP2. False on a negative or overflowing term, or when the
+    // craft_cost health the cards bind reaches the whole max HP.
+    LOCKDOWN_API bool Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
+        int64 MaxMomentumP2, int64& OutCostP2);
+
+    // Whether the composer folds these build cards (copies repeated) onto the blank of Mode: the install rule refuses a set
+    // AddCopy refuses (a flight factor multiplied past its bounds, a merged term past its domain), so no installed skill
+    // fails to compile.
+    LOCKDOWN_API bool Composes(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards);
+
+    // Adds one copy of a generic passive to the terms of a release of Mode: delivery_amp when its delivery mask holds Mode
+    // (area, cast range, flight speed, creation life), effect_amp always (knockback and pull distance, stun and slow time,
+    // shield and heal amounts, zone life). Copies and cards add their deltas, so the result is order-free. False when
+    // Effect is neither op or a delivery_amp of another delivery.
+    LOCKDOWN_API bool AddPassive(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect, FLDSkillPassiveTerms& Terms);
+
+    // Applies Terms (all but AreaBp, which CompileCardActive adds to the reshape area) to a learned release: cast range with
+    // a unit, a flight or a ground point, flight speed with a flight; a zone's life (with whole extra pulses at its own
+    // interval), a bag's and a trap's; knockback and pull distances; stun, slow and zone slow durations; every shield and
+    // heal coefficient. Each term is x(1 + delta).
+    LOCKDOWN_API void ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTargetDefinition& Target, FLDDemoAbilityValues& Values,
+        TOptional<FLDDemoEffectDefinition>& PullTerms);
+
+    // short_hp_cost: a cost the bar holds only part of is paid with the whole bar and the shortfall in health, at
+    // HPBpPerMomentum of max HP per momentum (hp_cost's rate); a bar that covers the cost pays it all and no health.
+    LOCKDOWN_API void SplitShortfall(int64 CostP2, int64 BarP2, int64 HPBpPerMomentum, int64 MaxHpP2, int64& OutMomentumP2,
+        int64& OutHealthP2);
+
+    // The part of a release's momentum grant its refund cap still allows: grants of one release add up to at most CapP2
+    // (RefundedP2: what it already returned). Never negative.
+    LOCKDOWN_API int64 RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2);
+    // Bp of Amount (both nonnegative; 0 otherwise), rounded down.
+    LOCKDOWN_API int64 ShareP2(int64 AmountP2, int64 Bp);
+    // hp_damage: MaxHPBp of the struck body's max HP plus HPBp of its current HP; a body that is not a contender takes at
+    // most CapP2 of it.
+    LOCKDOWN_API int64 PercentHealthP2(int64 MaxHpP2, int64 HpP2, int64 MaxHPBp, int64 HPBp, bool bContender, int64 CapP2);
+    // stat_scale: the caster stat in points x 100 (move speed 1 cm/s = 1 point, crit chance 1% = 1 point); 0 for no stat.
+    LOCKDOWN_API int64 ScaleStatP2(const FLDProjectedAttributes& Final, ELDSkillScaleStat Stat);
+    // stat_scale's ratio terms (area, control): StatP2 points x RatioBp, at most +100% per copy.
+    LOCKDOWN_API int64 ScaleDeltaBp(int64 StatP2, int64 RatioBp);
+
+    // The recipe naming a crafted skill: of the rows whose delivery is Delivery (or any) and whose every card is among
+    // Installed at least its copies, the one asking the most copies in all, then a delivery-specific row over an any row,
+    // then the earlier row. Installed: the id of every build card on the skill, copies repeated. Null without a match.
+    LOCKDOWN_API const FLDDemoRecipeDefinition* MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
+        ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed);
+
+    // Folds one installed copy's level-grown effects into the host's terms:
+    //   damage               one component per kind, each resolved on its own: the face's adaptive package (cards with
+    //                        an adaptive ratio join it), one physical and one magical component (base and ratios add);
+    //   zone_damage          base and every ratio add into the one package; differing types make it magical;
+    //   burn/breach          stacks add;
+    //   slow                 the strongest ratio, durations add;
+    //   stun                 durations add (the shared control diminishing still applies when it lands);
+    //   knockback            distances add, the longest travel time;
+    //   pull                 distances add, the longest travel time and stop distance; toward the centre if any copy says so;
+    //   wet/electrify/chill/rot, zone_wet, dispel_slow  present once (rot keeps its longest terms);
+    //   shield, heal         base and ratios add (a shield keeps its longest duration);
+    //   momentum_gain/steal  amounts add (a steal keeps its largest share);
+    //   dash_back, dash      distances add, the longest travel time;
+    //   self_buff            the strongest damage cut, durations add;
+    //   hp_damage            both shares and the monster cap add;
+    //   chain_bounce         bounces add, the largest radius and share, the shortest interval;
+    //   projectile_pierce    extra bodies add, the largest share;
+    //   swap, cleanse        present once;
+    //   zone                 the largest radius; durations and pulse counts add at the one build-card interval;
+    //   zone_slow            the strongest ratio, the longest duration, the shortest interval; zone_burn stacks add;
+    //   bag                  lives and durations add, the largest body, blast, wall and live count;
+    //   contact_trap         durations add, the largest radii, fuse and live count;
+    //   bag/contact_trap     replace the host's ground_impact: the creation carries the release's hit payload;
+    //   craft_cost           momentum, cooldown and windup add into the host; its health and self slow fold into one
+    //                        craft_cost row of the host (health shares add, the strongest slow, slow durations add).
+    // False (with Error) when a payload operation cannot be delivered by Mode or an amount overflows.
+    // Layer: the copy's card (its native id); the zone rows of different cards stay separate ground layers (each its own
+    // radius, pulses and payload), copies of one card merge into one layer.
+    LOCKDOWN_API bool AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects,
+        FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error, uint16 Layer = 0);
+
+    // Whether Op is a zone row (zone or one of its payloads), kept per ground layer.
+    LOCKDOWN_API bool IsZoneOp(ELDDemoEffectOp Op);
+
+    // Folds every build card installed on Active (FLDAttributeProjection::InstalledCards) into the host's terms.
+    LOCKDOWN_API bool Compose(const FLDAttributeProjection& Projection, FName Active, const FLDDemoContentSnapshot& Content,
+        ELDDemoTargetMode Mode, FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error);
+}

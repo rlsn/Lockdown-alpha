@@ -54,7 +54,7 @@ bool LDProto::Parse(const TCHAR* CommandLine, FLDProtoSettings& Out, FString& Er
         if (RollFrom < 1 || RollFrom > 16) { Error = TEXT("-LDProtoAgencyRollFrom= takes 1..16."); return false; }
         Agency.RollFrom = RollFrom;
     }
-    return LDProtoDetail::Seconds(CommandLine, TEXT("LDProtoPotDelay="), 0., 5., Out.PotDelayMs, Error);
+    return true;
 }
 
 const FLDProtoSettings& LDProto::Settings()
@@ -85,16 +85,5 @@ FString LDProto::Describe(const FLDProtoSettings& Settings)
             A.bCut ? TEXT("Immediate") : TEXT("NextControl"), A.WindowMs, A.ThresholdMs, A.GuardMs, A.CooldownMs, A.RollFrom,
             A.TauntWeightBp));
     }
-    if (Settings.PotDelayMs >= 0)
-    {
-        Flags.Add(TEXT("PotDelay"));
-        Params.Add(FString::Printf(TEXT("pot_delay_ms=%lld"), Settings.PotDelayMs));
-    }
     return FString::Printf(TEXT("flags=%s params=%s"), *FString::Join(Flags, TEXT(",")), *FString::Join(Params, TEXT(" ")));
-}
-
-FName LDProto::PotSkillId()
-{
-    static const FName Id(TEXT("active_quick_meeting"));
-    return Id;
 }

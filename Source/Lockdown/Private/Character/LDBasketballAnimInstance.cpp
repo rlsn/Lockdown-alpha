@@ -170,10 +170,10 @@ void ULDBasketballAnimInstance::Prepare(double Clock,float Speed,float FacingYaw
     }
     else if(Action!=LDBodyMotion::EAction::None)
     {
-        const LDActionMotion::EFamily Family=LDActionMotion::FamilyOf(Action==LDBodyMotion::EAction::Attack,StyleStep,StyleAbility);
+        const LDActionMotion::EFamily Family=LDActionMotion::FamilyOf(Action==LDBodyMotion::EAction::Attack,StyleStep,StyleDelivery);
         // A skill with a motion of its own plays its clip on the whole body, warped onto the release like the family clips;
         // the clip carries no ball, so the ball is hidden until the action ends.
-        const LDActionMotion::FOwnMotion* Own=Action==LDBodyMotion::EAction::Cast?LDActionMotion::OwnMotionOf(StyleAbility):nullptr;
+        const LDActionMotion::FOwnMotion* Own=Action==LDBodyMotion::EAction::Cast?LDActionMotion::OwnMotionOf(StyleDelivery):nullptr;
         UAnimSequence* OwnClip=Own?OwnClipOf(Own->Clip):nullptr;
         if(OwnClip&&(Action!=LastAction||FMath::Abs(Identity-LastActionIdentity)>LDBodyMotion::SameInstanceSeconds))
         {

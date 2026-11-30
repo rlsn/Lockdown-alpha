@@ -4,25 +4,24 @@
 
 **对外标题：谁是雾港最强淫人王**（“淫”是雾港黑话，只指把人揍趴下）。技术项目名为 Lockdown。
 
-雾港大学城后街的自由混战游戏，采用 MOBA 点击操作与固定俯视斜角镜头。最多 8 名参赛者（真人与最多 7 名对手 AI）从零打野与对抗，用属性点、主动技能（Q/W/E 三级分支）、构筑牌与元素勋章建立优势，最终在旗杆喷上涂鸦并守满时长获胜。
+雾港大学城后街的自由混战游戏，MOBA 点击操作、固定俯视斜角镜头。最多 8 名参赛者（真人与最多 7 名对手 AI）从零打野与对抗，
+用属性点、白板技能（Q/W/E 各选一种投送）、构筑牌与被动牌组装流派，最终在城区街道上抢地盘、运送徽章决出冠军。
 
-## 当前流程
+## 流程
 
-前端建房或加入 → Lobby（房主设 0–7 名 AI，房主免准备）→ 开局休息 R0 → 野外 1 → 休息 R1（含 PK）→ 野外 2 → 休息 R2（含 PK）→ 野外 3 → 休息 R3（选终局改装）→ 最终野外（封街争旗）→ 结算 → 房主带房间回 Lobby 开新局。
+前端建房或加入 → Lobby → 开局休息 R0 → 野外 1 → 休息 R1 → 野外 2 → 休息 R2 → 野外 3 → 休息 R3 → 终局抢地盘 → 结算 → 带房间回 Lobby。
+休息就在城区地图上进行。
 
-- 运行入口只有前端 `L_Frontend` 与唯一正式关卡 `L_Demo`。
-- 内容与数值为试玩输入，未经平衡测试；联机自动化仅覆盖同机回环连接，验收矩阵见[就绪评估](docs/demo/READINESS.md)。
-- 待办与排期见 [Issue](https://github.com/rlsn/Lockdown-alpha/issues) 与[看板](https://github.com/users/sinmentis/projects/4)。产品规则以 [App Spec](docs/APP_SPEC.md) 为准。
+- 运行入口只有前端 `L_Frontend` 与正式关卡 `L_Demo`。
+- 内容与数值是试玩输入，未经平衡测试；验收状态见[就绪评估](docs/demo/READINESS.md)。
+- 待办见 [Issue](https://github.com/rlsn/Lockdown-alpha/issues) 与[看板](https://github.com/users/sinmentis/projects/4)；产品规则以 [App Spec](docs/APP_SPEC.md) 为准。
 
 ## 快速开始
 
-环境与首次构建命令见[开发指南：环境与首次启动](docs/DEVELOPMENT.md#环境与首次启动)。日常用 `.\Scripts\OpenStandalone.ps1` 打开前端（同机多开加 `-Windowed`），`.\Scripts\OpenEditor.ps1` 打开编辑器；画面模式、分辨率与帧率上限可在局内设置页调整。
+环境与首次构建见[开发指南](docs/DEVELOPMENT.md#环境与首次启动)。日常用 `.\Scripts\OpenStandalone.ps1` 打开前端（同机多开加 `-Windowed`），
+`.\Scripts\OpenEditor.ps1` 打开编辑器。按任务读什么见 [AGENTS](AGENTS.md)。
 
-## 文档入口
+## 素材
 
-按任务读什么见 [AGENTS](AGENTS.md)；各系统手册的索引见[开发指南](docs/DEVELOPMENT.md#按任务读取系统手册)。
-
-## 数据与素材边界
-
-`docs` 供人与 AI 阅读；`SourceData` 为生成器输入；游戏只读 `Content` 载荷与原生资产。运行输出写入忽略的 `Artifacts`。
-音效与 3D 美术为 CC0 素材，背景音乐与标题/房间背景图为项目方提供；来源与哈希见 `SourceData\Audio\audio_cues.json`、`SourceData\Art\art_assets.json`、`SourceData\UI\ui_icons.json` 与 `ui_images.json`。
+音效与 3D 美术为 CC0 素材，背景音乐与标题 / 房间背景图由项目方提供；来源与哈希见 `SourceData\Audio\audio_cues.json`、
+`SourceData\Art\art_assets.json`、`SourceData\UI\ui_icons.json` 与 `ui_images.json`，第三方素材规则见[第三方素材](docs/systems/THIRD_PARTY_ASSETS.md)。

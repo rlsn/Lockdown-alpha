@@ -66,8 +66,8 @@ private:
     uint32 KnownMatch=0;
     uint32 LatestMatch=0;
     TSet<FName> SeenComponents;
-    // The install in flight merges an element medal into a copy already in place (its cue).
-    bool bPendingMedalFuse=false;
+    // The install in flight stacks a copy onto one already in place (it plays the stacking cue, UIMedalFuse).
+    bool bPendingCopyStack=false;
     FChooser Chooser;
     FFollowUp Follow;
     uint64 PendingRequest=0;

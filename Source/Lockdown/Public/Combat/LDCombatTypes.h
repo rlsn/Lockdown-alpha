@@ -201,8 +201,7 @@ struct FLDProtectionReceipt
 // ---------------------------------------------------------------- death facts (Combat -> Life / Growth / Camps / Capture)
 
 UENUM()
-// PKArena (#198 session D): the victim was a PK life; PK pays only its own settlement points.
-enum class ELDNoRewardReason : uint8 { None, NoOwner, SelfInflicted, OwnerLeft, PKArena };
+enum class ELDNoRewardReason : uint8 { None, NoOwner, SelfInflicted, OwnerLeft };
 
 UENUM()
 enum class ELDDeathCause : uint8 { Damage };
@@ -237,6 +236,10 @@ struct FLDCommittedDeath
     // before the fatal hit (LDDamageRecap::Summarize); the camp member definition of a fatal camp hit names that killer.
     TArray<FLDDamageLine> Recap;
     int64 RecapWindowMs=0;
+    // Contender victims killed by another contender's crafted skill only: that skill and the build cards installed on it
+    // at the fatal hit (one per copy), the composition the public cast look never shows.
+    FLDCombatSourceRef FatalSource;
+    TArray<FName> FatalCards;
     FName KillerMonsterId;
     ELDDeathCause Cause=ELDDeathCause::Damage;
     double OccurredAtSeconds=0;           // raw authority time of the fatal hit
@@ -255,13 +258,11 @@ struct FLDCombatHostileContact
 
 // ---------------------------------------------------------------- build change (Growth compound commits -> Combat)
 
-// #198: a learned active has one level; its values grow with the owner's level (LDSkillGrowth).
+// A slot's crafted delivery; its values grow with the owner's level (LDSkillGrowth).
 struct FLDLearnedActiveValue
 {
     FName AbilityId;
     ELDCombatEntry Entry=ELDCombatEntry::None;   // Q, W or E
-    // The skill's branch path; its rank follows from it (None = rank 1).
-    ELDSkillBranch Branch=ELDSkillBranch::None;
 };
 
 // Complete post-change build. Empty arrays mean "none held"; nothing is merged with the previous build.
@@ -273,8 +274,6 @@ struct FLDBuildProjectionInput
     TArray<FLDLearnedActiveValue> Actives;
     // Installed cards (FLDAttributeBuildValues::Cards), sorted by serial.
     TArray<FLDInstalledCardValue> Cards;
-    // The taken final mod, recorded for the build blueprint only: combat reads nothing from it.
-    FLDFinalModSelection FinalMod;
     // DEV test layer (FLDAttributeBuildValues::DevBonuses). Combat owns it: a Growth build change never names it and
     // keeps the installed one; only ALDCombatDirector::DevSetAttribute changes it, without a build revision.
     TArray<FLDDemoStatBonus> DevBonuses;
@@ -301,9 +300,11 @@ struct FLDCombatBindingPlan
 {
     ELDCombatEntry Entry=ELDCombatEntry::None;
     FLDCombatSourceRef Source;
-    FGuid IssuedCooldownId;      // persistent cooldown identity, one per learned definition
+    FGuid IssuedCooldownId;      // persistent cooldown identity, one per learned definition (per slot for crafted rows)
     int64 ReadyAtMs=0;           // inherited absolute end; <= now means ready
     bool bNewTrack=false;
+    // A crafted slot changed its delivery: its cooldown family's existing track now binds Source.DefinitionId.
+    bool bRebind=false;
 };
 
 // Opaque and move-only; only ALDCombatDirector::ApplyBuildChange consumes it inside the same permit scope.
@@ -408,9 +409,6 @@ struct FLDCombatEntryView
     UPROPERTY() uint8 TargetMode=0;                  // ELDDemoTargetMode
     UPROPERTY() int32 RangeCm=0;
     UPROPERTY() int64 MomentumCostP2=0;
-    // Skill rank 1..3 and branch path of a learned Q/W/E (ELDSkillBranch); 0/None for the innate dash or an empty slot.
-    UPROPERTY() uint8 Rank=0;
-    UPROPERTY() uint8 Branch=0;
     // A learned Q/W/E as it would release now: the product of its card damage factors (K09/K12/K16/K17/K18 and an armed
     // K05; 10000 = none) and the cooldown its next release would issue after haste and cards (0 when unknown).
     UPROPERTY() int64 DamageFactorBp=10000;

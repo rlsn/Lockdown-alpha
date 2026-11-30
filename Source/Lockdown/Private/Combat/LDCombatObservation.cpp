@@ -2,6 +2,7 @@
 #include "Core/LDLog.h"
 #include "Combat/LDCombatCues.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDCastLook.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
@@ -16,8 +17,24 @@ namespace
         if (Hit.BurnStacks>0 || Hit.CardBurnStacks>0) { return ELDObservedProjectileLook::AreaFire; }
         if (Hit.CarriesElement(ELDCombatElement::Shock)) { return ELDObservedProjectileLook::AreaElectric; }
         if (Hit.CarriesElement(ELDCombatElement::Water)) { return ELDObservedProjectileLook::AreaWater; }
+        if (Hit.CarriesElement(ELDCombatElement::Chill)) { return ELDObservedProjectileLook::AreaChill; }
+        if (Hit.CarriesElement(ELDCombatElement::Rot)) { return ELDObservedProjectileLook::AreaRot; }
         return Hit.DamageType==ELDDemoDamageType::Magical
             ? ELDObservedProjectileLook::AreaMagic : ELDObservedProjectileLook::AreaPlain;
+    }
+    // The elements a flight's hit applies, packed as the cast look packs them (LDObservation::MainElementOf): the lowest is
+    // the main one, the others accent. The combat and the content elements share their numbers (1 fire .. 5 rot).
+    uint8 ElementsOfHit(const FLDCombatHit& Hit)
+    {
+        uint8 Packed=0;
+        for (uint8 Element=1; Element<=5; ++Element)
+        {
+            const bool bCarries=Hit.CarriesElement(static_cast<ELDCombatElement>(Element))
+                || (Element==uint8(ELDCombatElement::Fire) && (Hit.BurnStacks>0 || Hit.CardBurnStacks>0));
+            if (!bCarries) { continue; }
+            if (Packed==0) { Packed=Element; } else { Packed|=uint8(1<<(2+Element)); }
+        }
+        return Packed;
     }
 }
 
@@ -30,13 +47,6 @@ FLDCombatCueFacts ALDCombatDirector::CueFactsOf(const FLDBodyCombatState& Body)
         Facts.bActingBasic=Body.Action->Kind==ELDCombatActionKind::Basic && !Body.Action->bMonsterSpecial;
         Facts.ActingStartedAtMs=Body.Action->StartedAtMs;
         Facts.ActingReleaseAtMs=Body.Action->ReleaseAtMs;
-    }
-    else if (Body.ChannelEffectId.IsValid())
-    {
-        Facts.bActing=true;
-        Facts.bActingBasic=false;
-        Facts.ActingStartedAtMs=Body.ChannelStartedAtMs;
-        Facts.ActingReleaseAtMs=Body.ChannelStartedAtMs;
     }
     Facts.DashUntilMs=Body.DashUntilMs;
     // The cast these describe: the acting Q/W/E, else the last released one (a basic that started inside the released
@@ -57,6 +67,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     InOut.HitLook=ELDObservedHitLook::None;
     InOut.HitFlags=0;
     InOut.ActionAbility=0;
+    InOut.ActionCast=FLDObservedCastView();
     InOut.ActionComboStep=0;
     InOut.MomentumBar=0;
     InOut.EmpowerReady=0;
@@ -109,6 +120,50 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
         InOut.HitFlags=State->Cues.LastHitFlags;
     }
     InOut.ActionAbility=Ability;
+    // The public composition of the shown cast and of each visible Q/W/E: its delivery, elements, payload and reach, from the
+    // composed release terms and the build cards on it (never the cards themselves).
+    const FLDDemoContentSnapshot* CastContent=Catalog();
+    const FLDCombatEntityRecord* CastRecord=State->Victim.Kind==ELDVictimKind::Contender ? FindRecord(State->Victim.EntityId) : nullptr;
+    const auto BuildCardsOn=[CastContent,CastRecord](FName Active)
+    {
+        TArray<const FLDDemoCardDefinition*> Cards;
+        for (const FLDInstalledCardValue& Installed : CastRecord->Build.Cards)
+        {
+            const FLDDemoCardDefinition* Card=nullptr;
+            FString CardError;
+            if (Installed.TargetKind==ELDCardTargetKind::Skill && Installed.Active==Active
+                && CastContent->FindCardByName(Installed.CardId,Card,CardError) && Card->Form==ELDCardForm::Build) { Cards.Add(Card); }
+        }
+        return Cards;
+    };
+    if (CastContent && CastRecord)
+    {
+        for (const FLDLearnedActiveValue& Active : CastRecord->Build.Actives)
+        {
+            const int32 SlotIndex=Active.Entry==ELDCombatEntry::Q ? 0 : Active.Entry==ELDCombatEntry::W ? 1 : Active.Entry==ELDCombatEntry::E ? 2 : INDEX_NONE;
+            if (SlotIndex!=INDEX_NONE && InOut.Actives.Abilities[SlotIndex]!=0) { InOut.Actives.Elements[SlotIndex]=LDCastLook::ElementsOf(BuildCardsOn(Active.AbilityId)); }
+        }
+    }
+    if (Ability!=0 && CastContent && CastRecord)
+    {
+        const bool bActingCast=State->Action.IsSet() && State->Action->Kind!=ELDCombatActionKind::Basic && State->Action->StartedAtMs==Cue.AtMs;
+        const FLDCombatSourceRef& CastSource=bActingCast ? State->Action->Source : State->ReleasedSource;
+        const FLDDemoAbilityDefinition* CastAbility=nullptr;
+        FLDCombatActiveTerms CastTerms;
+        FString CastError;
+        // A released skill the build has since dropped has no terms left: its cue still shows, without a composed look.
+        if (CastContent->FindAbilityByName(CastSource.DefinitionId,CastAbility,CastError) && ActiveOf(*CastRecord,CastSource,CastAbility,CastTerms))
+        {
+            // Its threat tier weighs the release against the caster's own stats and level; every observer but the caster
+            // (who composes its own) reads the modules only from the authoritative release on.
+            const auto& Final=State->AttributeProjection.Final;
+            const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(CastContent->Get().Parameters,GrowthLevelOf(*State),
+                Final.ADP2,Final.APP2,Final.ArmorP2,Final.MagicResistP2);
+            InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,CastTerms.AreaBp,
+                BuildCardsOn(CastSource.DefinitionId),Threat),NowMs,Cue.ImpactAtMs);
+        }
+        else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s %s"),*CastSource.DefinitionId.ToString(),*CastError); }
+    }
     if (State->Cues.LastReaction!=0 && State->Cues.LastReactionAtMs>0 && NowMs>=State->Cues.LastReactionAtMs
         && NowMs-State->Cues.LastReactionAtMs<LDObservation::RecentReactionWindowMs)
     {
@@ -218,10 +273,8 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         const bool bMonster=!bFlyingBasic && Projectile.Source.Kind==ELDCombatSourceKind::Basic
             && Content->FindMonsterByName(Projectile.Source.DefinitionId,Monster,LookupError)
             && Monster->Skill.Pattern==ELDMonsterPattern::Projectile;
-        if ((!bFlyingBasic && !bSpellWave && !bMonster && (!Content->FindAbilityByName(Projectile.Source.DefinitionId,Ability,LookupError)
-            || (Ability->NativeId!=uint8(ELDDemoAbilityId::ActiveSnarkBolt)
-                && Ability->NativeId!=uint8(ELDDemoAbilityId::ActiveStaleTakeout)
-                && Ability->NativeId!=uint8(ELDDemoAbilityId::ActiveFlurryRush))))
+        // A crafted directional skill flies with the plain projectile look (its element shows on the hit).
+        if ((!bFlyingBasic && !bSpellWave && !bMonster && !Content->FindAbilityByName(Projectile.Source.DefinitionId,Ability,LookupError))
             || Heading.IsNearlyZero())
         {
             Out.Reset();
@@ -235,12 +288,9 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.SourceEntity=Projectile.SourceEntity;
         Fact.PositionCm=Projectile.OriginCm+FVector(Heading.X,Heading.Y,0)*Projectile.TravelledCm;
         Fact.Heading=Heading;
-        const bool bSock=Ability && Ability->NativeId==uint8(ELDDemoAbilityId::ActiveStaleTakeout);
-        const bool bFistWind=bSpellWave || (Ability && Ability->NativeId==uint8(ELDDemoAbilityId::ActiveFlurryRush));
-        Fact.Look=bFistWind ? ELDObservedProjectileLook::FistWind
-            : Projectile.bReturn
-                ? (bSock ? ELDObservedProjectileLook::SockReturn : ELDObservedProjectileLook::ChalkReturn)
-                : (bSock ? ELDObservedProjectileLook::Sock : ELDObservedProjectileLook::Chalk);
+        Fact.Look=bSpellWave ? ELDObservedProjectileLook::FistWind : ELDObservedProjectileLook::Chalk;
+        // A crafted flight carries its hit's elements, so its body takes their ink.
+        if (!bSpellWave && !bMonster && !bFlyingBasic) { Fact.Elements=ElementsOfHit(Projectile.Payload); }
     }
     const auto* Mode=Authority();
     if (!Mode) { Error=TEXT("Observed skill effects require the current match."); return false; }
@@ -254,9 +304,7 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.Heading=FVector2D(1,0);
         Fact.Look=Ground.bTrap
             ? (Ground.bTriggered && NowMs<Ground.ReadyAtMs ? ELDObservedProjectileLook::FlyerArming : ELDObservedProjectileLook::FlyerArmed)
-            : (Ground.Origin==ELDCombatGroundOrigin::Impact
-                || (Ground.Origin==ELDCombatGroundOrigin::Echo
-                    && Ground.Payload.Source.DefinitionId==FName(TEXT("active_calculus_drop"))))
+            : Ground.Origin==ELDCombatGroundOrigin::Impact
                 ? ELDObservedProjectileLook::BookShadow : AreaLookOf(Ground.Payload);
         Fact.RadiusCm=float(Ground.RadiusCm);
         Fact.InnerRadiusCm=float(Ground.InnerRadiusCm);
@@ -302,20 +350,6 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.WarningRemainingMs=FirstPulseAtMs>NowMs
             ? uint32(FMath::Min<int64>(FirstPulseAtMs-NowMs,MAX_uint32)) : 0;
     }
-    // N2: a fan shows the rectangle of its next blow.
-    for (const FLDCombatFan& Fan : Fans)
-    {
-        if (Fan.EndMs<=NowMs) { continue; }
-        const FVector Heading=Fan.HeadingAt(NowMs).GetSafeNormal2D();
-        FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=Fan.ObservedKey;
-        Fact.SourceEntity=Fan.Payload.SourceEntity;
-        Fact.PositionCm=Fan.OriginCm+Heading*(Fan.LengthCm*.5);
-        Fact.Heading=FVector2D(Heading.X,Heading.Y);
-        Fact.Look=ELDObservedProjectileLook::Wind;
-        Fact.LengthCm=float(Fan.LengthCm);
-        Fact.RadiusCm=float(Fan.HalfWidthCm);
-    }
     // N4: a bag and the wall to its partner are public obstacles.
     for (const FLDCombatBag& Bag : Bags)
     {
@@ -339,45 +373,7 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Wall.LengthCm=float(Span.Size2D());
         Wall.RadiusCm=float(Bag.WallHalfWidthCm);
     }
-    for (const auto& Channel : Channels)
-    {
-        ALDCharacter* Actor=nullptr;
-        const auto* Body=FindBody(Channel.Payload.SourceBody,&Actor);
-        if (!Body || !Actor || Body->bPendingDeath || Body->ChannelEffectId!=Channel.Payload.EffectId) { continue; }
-        FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=Channel.Payload.EffectId;
-        Fact.SourceEntity=Channel.Payload.SourceEntity;
-        Fact.PositionCm=FootOf(*Actor);
-        Fact.Heading=FVector2D(Channel.Direction.X,Channel.Direction.Y);
-        Fact.Look=ELDObservedProjectileLook::SpeechCone;
-        Fact.RadiusCm=float(Channel.RangeCm);
-        Fact.AngleDegrees=float(Channel.AngleDegrees);
-    }
-    // #345 tactical world entities: slipper pickups, cordon tapes, phantom decoys, and shield shard bursts.
-    for (const FLDCombatSlipperDrop& Drop : SlipperDrops)
-    {
-        if (Drop.ExpiresAtMs<=NowMs) { continue; }
-        FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=Drop.Id;
-        Fact.SourceEntity=Drop.OwnerEntity;
-        Fact.PositionCm=Drop.FootCm;
-        Fact.Heading=FVector2D(1,0);
-        Fact.Look=ELDObservedProjectileLook::SlipperDrop;
-        Fact.RadiusCm=float(FMath::Max(Drop.RadiusCm,45.));
-    }
-    for (const FLDCombatCordon& Cordon : Cordons)
-    {
-        if (Cordon.ExpiresAtMs<=NowMs) { continue; }
-        FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
-        Fact.Key=Cordon.Id;
-        Fact.SourceEntity=Cordon.Payload.SourceEntity;
-        Fact.PositionCm=Cordon.CentreCm;
-        Fact.Heading=FVector2D(Cordon.Tangent.X,Cordon.Tangent.Y).GetSafeNormal();
-        if (Fact.Heading.IsNearlyZero()) { Fact.Heading=FVector2D(0,1); }
-        Fact.Look=ELDObservedProjectileLook::CordonTape;
-        Fact.LengthCm=float(FMath::Max(Cordon.HalfLengthCm*2.,60.));
-        Fact.RadiusCm=float(FMath::Max(Cordon.HalfWidthCm,30.));
-    }
+    // Shield shard bursts.
     for (const FLDCombatShardBurst& Burst : ShardBursts)
     {
         if (Burst.ExpiresAtMs<=NowMs) { continue; }

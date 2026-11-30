@@ -18,6 +18,9 @@ struct FLDDeathRecapView
     UPROPERTY() FName KillerMonsterId;
     UPROPERTY() TArray<FGuid> Assisters;
     UPROPERTY() TArray<FLDDamageLine> Lines;
+    // The fatal hit's crafted skill and its build cards (FLDCommittedDeath::FatalCards); empty for any other fatal hit.
+    UPROPERTY() FLDCombatSourceRef FatalSource;
+    UPROPERTY() TArray<FName> FatalCards;
 };
 
 // Owner-only reaction assist prompt: a reaction consumed an element this contender had applied (Consumed,
@@ -70,22 +73,6 @@ struct FLDBuildStatsView
     UPROPERTY() TArray<FLDCardTriggerRow> Triggers;
 };
 
-// Owner-only summary of one training combo on a dummy (ALDGameMode::SendTrainingCombos): live combo total, DPS window,
-// delta vs previous combo and per-source breakdown (#331). Serial grows with every send.
-USTRUCT()
-struct FLDTrainingComboView
-{
-    GENERATED_BODY()
-    UPROPERTY() uint32 Match = 0;
-    UPROPERTY() uint32 Serial = 0;
-    UPROPERTY() FGuid DummyId;
-    UPROPERTY() int64 TotalP2 = 0;
-    UPROPERTY() int64 ElapsedMs = 0;
-    UPROPERTY() int64 PreviousTotalP2 = 0;
-    UPROPERTY() bool bFinished = false;
-    UPROPERTY() TArray<FLDDamageLine> Lines;
-};
-
 // One committed hit on a victim life, kept only while it can still fall inside the recap window.
 struct FLDDamageSample
 {
@@ -98,6 +85,8 @@ namespace LDDamageRecap
 {
     // Transport bound of one view; a list that would exceed it is not sent.
     inline constexpr int32 MaxLines = 96;
+    // The transport bound of a recap's fatal composition (FLDDeathRecapView::FatalCards).
+    inline constexpr int32 MaxFatalCards = 16;
 
     // Appends one hit taken at NowMs and drops samples older than WindowMs before it. A non-positive amount or window
     // records nothing. Returns true when the sample was added.

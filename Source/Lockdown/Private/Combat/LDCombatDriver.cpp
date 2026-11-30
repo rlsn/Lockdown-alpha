@@ -1,6 +1,5 @@
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatPreInput.h"
-#include "PK/LDPKDirector.h"
 #include "Core/LDLog.h"
 #include "Core/LDTrace.h"
 #include "Character/LDCharacter.h"
@@ -60,8 +59,6 @@ int64 ALDCombatDirector::NextDueMs(int64 NowMs) const
         if (Body.Shield.IsSet()) { Consider(Body.Shield->ExpiresAtMs); }
         for (const FLDBodyCombatState::FShieldLayer& Layer : Body.ShieldLayers) { Consider(Layer.ExpiresAtMs); }
         for (const FLDBodyCombatState::FStaggerBleed& Bleed : Body.StaggerBleeds) { Consider(Bleed.NextTickMs); }
-        Consider(Body.ParryUntilMs);
-        Consider(Body.FrenzyUntilMs);
         Consider(Body.EagleLingerUntilMs);
         if (Body.Taunt.IsSet()) { Consider(Body.Taunt->ExpiresAtMs); }
         Consider(Body.DashUntilMs);
@@ -73,14 +70,10 @@ int64 ALDCombatDirector::NextDueMs(int64 NowMs) const
         { Consider(Body.LastCombatAtMs+RecoveryDelayMs); }
         // Temporary terms end exactly on their deadlines so the next motion uses the restored speed.
         for (const auto& Slow : Body.Slows) { Consider(Slow.ExpiresAtMs); }
-        // #198 session D: a throw's Exposed ends on its exact boundary.
-        Consider(Body.ExposedUntilMs);
         for (const auto& Bonus : Body.TimedBonuses) { Consider(Bonus.ExpiresAtMs); }
     }
     // #112 mechanics: zone pulses and their records' ends.
     for(const auto& Strike:MonsterStrikes){Consider(Strike.AtMs);}
-    for(const auto& Drop:SlipperDrops){Consider(Drop.ExpiresAtMs);}
-    for(const auto& Cordon:Cordons){Consider(Cordon.ExpiresAtMs);}
     for(const auto& Burst:ShardBursts){Consider(Burst.ExpiresAtMs);}
     Consider(NextMechanicsDueMs(NowMs));
     Consider(NextCardsDueMs(NowMs));
@@ -98,10 +91,8 @@ int64 ALDCombatDirector::NextDueMs(int64 NowMs) const
         Consider(Mode->NextShowdownDueMs());
         // P6: mid-field objective, daily modifier, locker and dealer instants (field progress T).
         Consider(Mode->NextPacingDueMs());
-        // #198 session D: PK ring ticks and throw landings.
-        if (Mode->PKDirector) { Consider(Mode->PKDirector->NextDueMs()); }
-        // Opening time and the Solo completion must each be an exact step boundary; a resume inside a paused
-        // contest is closed at its own instant by CaptureCompletesInsideStep, so it adds no stop here.
+        // Opening time, the Solo completion, the mint and the reopening are each an exact step boundary; a resume
+        // inside a paused contest completes at its own instant when the step's Capture reduces it.
         Consider(Mode->NextCaptureDueMs());
         // A cleared camp refreshes exactly at its integer deadline, not on the following boundary.
         if (Mode->Camps) { Consider(Mode->Camps->NextRefreshDueMs()); }
@@ -179,12 +170,6 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
                     if (!Mode->Camps->AdvanceMemberMotion(Mode->GetAuthorityStep(),Ref,Permit,Error)) { return false; }
                     continue;
                 }
-                // #198: a personal training dummy has no controller; it stands still (only forced motion moves it).
-                if (Mode->IsTrainingDummy(Ref.Victim.EntityId))
-                {
-                    if (!Mode->AdvanceTrainingDummyMotion(Ref,Permit,Error)) { return false; }
-                    continue;
-                }
                 auto* PC=Cast<ALDPlayerController>(Body->GetController());
                 if (!PC) { Error=TEXT("A registered contender body has no motion owner."); return false; }
                 if (!PC->Navigation->AdvanceAuthorityMotion(Mode->GetAuthorityStep(),Ref,Permit,Error)) { return false; }
@@ -192,30 +177,14 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
             return true;
         },Error))
         { return false; }
-        // A paused holder who becomes sole again during this motion and is due before the step's end wins at that
-        // instant: the step's later boundary instant must not act, so only owed rewards settle before Capture.
-        const bool bCaptureInside=Mode->CaptureCompletesInsideStep();
-        const bool bWorldRan=bCaptureInside
-            ? Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::DeathsAndRewards,[&](const FLDGameplayWritePermit& Permit)
-            {
-                if (!Mode->Growth) { Error=TEXT("Death rewards require the growth domain of this match."); return false; }
-                return RunRewardRetries(Permit,Error);
-            },Error)
-            : (Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::Session,[&](const FLDGameplayWritePermit& Permit)
+        const bool bWorldRan=Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::Session,[&](const FLDGameplayWritePermit& Permit)
             { return Mode->ExpireProtections(Permit,Error); },Error)
             && Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::Actions,[&](const FLDGameplayWritePermit& Permit)
             { return RunActions(Permit,Error); },Error)
             && Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::Effects,[&](const FLDGameplayWritePermit& Permit)
-            {
-                // #198 session D: throws land and the PK ring burns after this boundary's ordinary effects.
-                return RunEffects(Permit,Error) && (!Mode->PKDirector || Mode->PKDirector->AdvanceEffects(Permit,Error))
-                    && Mode->AdvanceShowdownEffects(Permit,Error);
-            },Error)
+            { return RunEffects(Permit,Error); },Error)
             && Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::DeathsAndRewards,[&](const FLDGameplayWritePermit& Permit)
-            {
-                // #198 session D: the PK is judged after every death of the boundary (a decided PK ends here).
-                return RunDeaths(Permit,Error) && (!Mode->PKDirector || Mode->PKDirector->JudgeAfterDeaths(Permit,Error));
-            },Error)
+            { return RunDeaths(Permit,Error); },Error)
             && Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::RespawnsAndWorld,[&](const FLDGameplayWritePermit& Permit)
             {
                 if (!Mode->Camps) { Error=TEXT("Camp lifecycles require the camp owner of this match."); return false; }
@@ -223,6 +192,8 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
                 // advances while a field segment runs.
                 if (!LD_TRACED(LDWorld_Timeline,Mode->AdvanceTimeline(Permit,Error)) || !LD_TRACED(LDWorld_Respawns,Mode->RespawnDueContenders(Permit,Error))
                     || !LD_TRACED(LDWorld_InitialCamps,Mode->Camps->SpawnPendingInitialCamps(Permit,Error))) { return false; }
+                // #406: in a rest only the training camps' home returns advance.
+                if (Mode->IsRestPhase(Mode->GetMatchContext())) { return Mode->Camps->AdvanceRestTraining(Permit,Error); }
                 if (!Mode->IsFieldRunning() || Mode->IsShowdown()) { return true; }
                 return Mode->Camps->AdvanceCamps(Permit,Error)
                     && Mode->AdvanceAirdrop(Permit,Error) && Mode->AdvanceFieldMarkers(Permit,Error)
@@ -236,10 +207,8 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
                         && Mode->ClaimFieldPacing(Permit,Error)
                         && Mode->RetryFieldRewards(Permit,Error)))
                     && Mode->Growth->ProcessTransactions(Permit,Error)
-                    && Mode->LockTimelineBuild(Permit,Error)
-                    // #198 session D: a settled PK pays its frozen awards once.
-                    && (!Mode->PKDirector || Mode->PKDirector->ProcessTransactions(Permit,Error));
-            },Error));
+                    && Mode->LockTimelineBuild(Permit,Error);
+            },Error);
         if (!bWorldRan
             || !Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::Capture,[&](const FLDGameplayWritePermit& Permit)
             { return Mode->ExecuteCapturePhase(Permit,Error); },Error)
@@ -315,8 +284,8 @@ bool ALDCombatDirector::RunActions(const FLDGameplayWritePermit& Permit, FString
     if (!LD_TRACED(LDActions_AutoRecasts,RunAutoRecasts(Mode->GetAuthorityNowMs(),Error))) { return false; }
     // Camp members submit their basic attacks through the same entry first, so they are admitted below.
     if (!Mode->Camps) { Error=TEXT("Camp intents require the camp owner of this match."); return false; }
-    // #198: camps stay idle (no aggro, chase or attack) while a rest freezes the world.
-    if (!Mode->IsRestPhase(Mode->GetMatchContext()) && !LD_TRACED(LDActions_CampIntents,Mode->Camps->ProcessAuthorityIntents(Permit,Error))) { return false; }
+    // #406: in a mid rest the camps train with the rest lives (aggro, chase and attack); the frozen Boss and dealer wait.
+    if (!LD_TRACED(LDActions_CampIntents,Mode->Camps->ProcessAuthorityIntents(Permit,Error))) { return false; }
     // Direct intents first: an ability may interrupt a basic windup before Navigation starts the next one.
     TArray<FGuid> Entities;
     Records.GetKeys(Entities);

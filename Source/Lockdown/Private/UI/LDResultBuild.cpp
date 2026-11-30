@@ -114,7 +114,6 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
         FLDActiveSlotView& Row = Progression.Actives.AddDefaulted_GetRef();
         Row.DefinitionId = Active.DefinitionId;
         Row.Slot = Active.Slot;
-        Row.Branch = Active.Branch;
     }
     for (const FLDResultBuildCard& Card : Build.Cards)
     {
@@ -126,8 +125,6 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
         Row.Target.Element = Card.Element;
     }
     LDHUD::FStorageView Board = LDHUD::CardStorage(Progression, Content);
-    // The result board lists a column's element medal first, with its cards.
-    for (LDHUD::FStorageColumnView& Column : Board.Columns) { if (Column.bHasMedal) { Column.Entries.Insert(Column.Medal, 0); } }
     int32 Most = 0;
     for (const LDHUD::FStorageColumnView& Column : Board.Columns) { Most = FMath::Max(Most, Column.Entries.Num()); }
     const float ColumnWidth = Width / float(LDHUD::StorageColumnCount);
@@ -140,8 +137,6 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
     const float TileSize = bExpanded ? 54.f
         : FMath::Clamp(FMath::Min((ColumnWidth - 4.f) / 2.f, (BoardHeight - Header - 4.f) / Rows - 1.f), 4.f, Header * .72f);
 
-    // A final mod binds no source: it sits on the body column.
-    const int32 FinalColumn = Build.FinalMod.IsNone() ? INDEX_NONE : int32(LDHUD::EStorageColumn::Body);
     auto* Outer = Tree->ConstructWidget<UVerticalBox>();
     auto* Columns = Tree->ConstructWidget<UHorizontalBox>();
     Outer->AddChildToVerticalBox(Columns);
@@ -173,29 +168,9 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
                 { return A.DefinitionId == Column.Active; });
                 if (FoundActive)
                 {
-                    const uint8 Rank = LDSkillBranch::RankOf(FoundActive->Branch);
-                    FString Tip = LDHUD::ContentName(Content, Column.Active.ToString()) + FString::Printf(TEXT(" · %s %u"), LDTerms::SkillRank, uint32(Rank));
-                    if (FoundActive->Branch != ELDSkillBranch::None)
-                    {
-                        const LDHUD::FBranchCardView BranchView = LDHUD::BranchCard(Content, Column.Active, FoundActive->Branch, LDHUD::FCardStats());
-                        if (!BranchView.Name.IsEmpty()) { Tip += TEXT("（") + BranchView.Name + TEXT("）"); }
-                    }
-                    Icon->SetToolTipText(FText::FromString(Tip));
-                    if (bExpanded)
-                    {
-                        UTextBlock* Dots = BoardText(Tree, LDHUD::RankDots(Rank), FMath::Max(8, FMath::RoundToInt(9 * TextScale)));
-                        Dots->SetColorAndOpacity(Rank >= 3 ? LDBroadcast::Gold : LDBroadcast::White);
-                        auto* DotsSlot = Head->AddChildToHorizontalBox(Dots);
-                        DotsSlot->SetVerticalAlignment(VAlign_Bottom);
-                        DotsSlot->SetPadding(FMargin(2, 0, 0, 0));
-                    }
+                    Icon->SetToolTipText(FText::FromString(LDHUD::ContentName(Content, Column.Active.ToString())));
                 }
             }
-        }
-        if (FinalColumn == Index)
-        {
-            UWidget* Final = BoardIcon(Tree, Content, Build.FinalMod, bExpanded ? 54.f : Header * .65f, false);
-            Head->AddChildToHorizontalBox(Final)->SetPadding(FMargin(2, 0, 0, 0));
         }
         auto* Grid = Tree->ConstructWidget<UWrapBox>();
         Grid->SetExplicitWrapSize(true);

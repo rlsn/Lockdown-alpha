@@ -9,7 +9,8 @@ class UTexture2D;
 // /Game/Lockdown/Art/UI/Icons/T_<IconId>, which is always cooked. A content display row names its icon by IconId
 // (icon_<contentId>); the dash and the two recoveries have no display row and use the ids below.
 // An id without an imported texture is logged once as LD_UI_ICON_MISSING; the widget then shows the name's first character
-// on a plain square, so a missing import is visible instead of a blank slot.
+// on a plain square, so a missing import is visible instead of a blank slot. The crafted skills' icon_craft_* and
+// icon_build_* have no art yet and take the same stand-in with a warning (LD_UI_ICON_PENDING) instead of the error.
 namespace LDUIIcons
 {
     inline constexpr TCHAR Folder[] = TEXT("/Game/Lockdown/Art/UI/Icons");
@@ -19,8 +20,12 @@ namespace LDUIIcons
 
     // The texture package of an icon id ("" for an id that is not a lower-case identifier).
     LOCKDOWN_API FString PackageFor(const FString& IconId);
+    // The element corner badge icon id (ELDCombatElement / ELDDemoElement 1..5: fire, water, electric, ice, rot; "" otherwise).
+    LOCKDOWN_API FString ElementIcon(uint8 Element);
     // The imported texture of IconId; null (logged once per id) when the id is malformed or the texture is not imported.
     LOCKDOWN_API UTexture2D* Find(const FString& IconId);
+    // Whether IconId belongs to a category whose art is still pending (none once all crafted skill icons are imported).
+    LOCKDOWN_API bool IsPendingArt(const FString& IconId);
     // Shows IconId's texture on Image with rounded corners and returns true; collapses Image and returns false for an
     // empty id or a missing texture. Tint multiplies the picture (greys a blocked slot).
     LOCKDOWN_API bool Apply(UImage* Image, const FString& IconId, float CornerRadius, const FLinearColor& Tint = FLinearColor::White);

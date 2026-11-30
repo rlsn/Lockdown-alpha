@@ -252,16 +252,16 @@ bool ULDCharacterMovementComponent::TryAdvanceStationaryMovement(float DeltaSeco
         || StationaryCapsuleSize!=FVector(Capsule->GetScaledCapsuleRadius(),Capsule->GetScaledCapsuleHalfHeight(),0)
         || !FMath::IsFinite(FloorDistance) || FloorDistance<MIN_FLOOR_DIST || FloorDistance>MAX_FLOOR_DIST)
     { return false; }
-    // Another body can finish a dash inside this capsule without setting this CMC's floor/teleport flags.
+    // Another body can finish a dash inside this capsule without setting this CMC's floor/teleport flags. Only movable
+    // things can arrive: static collision exists only in the registered world, whose revision already wakes the body,
+    // so the test skips the static scene (most of its cost for ~150 idle camp members a step).
     FCollisionQueryParams Query(SCENE_QUERY_STAT(LDStationaryPenetration),false,CharacterOwner);
+    Query.MobilityType=EQueryMobilityType::Dynamic;
     FCollisionResponseParams Response;
     UpdatedPrimitive->InitSweepCollisionParams(Query,Response);
-    {
-        TRACE_CPUPROFILER_EVENT_SCOPE(LDStationaryPenetration);
-        if (GetWorld()->OverlapBlockingTestByChannel(LastUpdateLocation,LastUpdateRotation,
-            UpdatedPrimitive->GetCollisionObjectType(),UpdatedPrimitive->GetCollisionShape(),Query,Response))
-        { return false; }
-    }
+    if (GetWorld()->OverlapBlockingTestByChannel(LastUpdateLocation,LastUpdateRotation,
+        UpdatedPrimitive->GetCollisionObjectType(),UpdatedPrimitive->GetCollisionShape(),Query,Response))
+    { return false; }
     // ControlledCharacterMove already processed jump/input. Stable static support needs no physics or floor sweep.
     bTeleportedSinceLastUpdate=false;
     CharacterOwner->ClearJumpInput(DeltaSeconds);
@@ -578,12 +578,22 @@ bool ULDCharacterMovementComponent::AdvanceAuthorityMovement(const FLDAuthorityS
     if (!Input.IsNearlyZero()) { CharacterOwner->SetActorRotation(FRotator(0,Input.Rotation().Yaw,0)); }
     FGuid Stream;
     const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
-    if (!Registry || !Mode->ReadBodyMotionStream(Step.Match,Body,Stream,Error)
-        || !BeginNativeMotionCapture(Step,Body,Stream,Registry->Revision(),Error))
-    { return false; }
-    ControlledCharacterMove(Input,float(Delta));
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Begin);
+        if (!Registry || !Mode->ReadBodyMotionStream(Step.Match,Body,Stream,Error)
+            || !BeginNativeMotionCapture(Step,Body,Stream,Registry->Revision(),Error))
+        { return false; }
+    }
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Move);
+        ControlledCharacterMove(Input,float(Delta));
+    }
     TSharedPtr<const FLDNativeMotionBatch> Batch;
-    if (!FinishNativeMotionCapture(Batch,Error)) { return false; }
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Finish);
+        if (!FinishNativeMotionCapture(Batch,Error)) { return false; }
+    }
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Commit);
     if (AuthorityIntegrationCount!=Before+1 || CharacterOwner->GetActorLocation().ContainsNaN()
         || Mode->CompleteNativeMotion(Step,Body,Permit,MoveTemp(Batch))!=ELDCommitReject::None)
     {

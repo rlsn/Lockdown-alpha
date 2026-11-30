@@ -14,7 +14,6 @@ namespace LDHUDStyle
     inline const FLinearColor TextSecondary(.70f,.78f,.84f);
     inline const FLinearColor TextAccent(1.f,.82f,.40f);
     inline const FLinearColor TextWarning(1.f,.70f,.45f);
-    inline const FLinearColor TextDanger(1.f,.47f,.42f);
     // Own status squares: what helps the bearer is edged green, what hurts it red (LDHUD::FSelfIconView::bPositive).
     inline const FLinearColor StatusPositive(.45f,.95f,.50f);
     inline const FLinearColor StatusNegative(1.f,.47f,.42f);
@@ -26,7 +25,7 @@ namespace LDHUDStyle
     inline const FLinearColor EnemyHealth(.70f,.07f,.05f);
     // Red-green colorblind friendly Okabe-Ito palette (#331): own crisp sky-blue, hostile vivid orange-vermilion.
     inline const FLinearColor EnemyHealthColorblind(.90f,.32f,.02f);
-    // A contender who cannot be attacked right now (anyone in a rest outside the PK, a PK teammate): never the hostile red.
+    // A contender who cannot be attacked right now (anyone in a rest): never the hostile red.
     inline const FLinearColor PeacefulHealth(.16f,.42f,.78f);
     inline const FLinearColor CampHealth(.85f,.32f,.03f);
     // A camp member's tier (ELDDemoCampTier as uint8): Low white, High blue, Elite violet, Ancient gold, the Boss red. The world
@@ -72,10 +71,6 @@ namespace LDHUDStyle
     inline const FLinearColor CardConvert=FLinearColor(FColor(0xB5,0x8C,0xFF));
     inline const FLinearColor CardGrow=FLinearColor(FColor(0x7E,0xE0,0x81));
     inline const FLinearColor CardElement=FLinearColor(FColor(0x10,0xB9,0x81));
-    // #328 §2 3-way reward rims: Active Skill #F59E0B, Build Card #3B82F6, Element Stone #10B981.
-    inline const FLinearColor RewardActiveRim=FLinearColor(FColor(0xF5,0x9E,0x0B));
-    inline const FLinearColor RewardCardRim=FLinearColor(FColor(0x3B,0x82,0xF6));
-    inline const FLinearColor RewardStoneRim=FLinearColor(FColor(0x10,0xB9,0x81));
 
     // Type scale calibrated for FontDPI=96 (1 pt = 4/3 px at 1080p; the UI scales by 2/3 at 720p): the smallest step is 14pt
     // (18.7px at 1080p, 12.4px at 720p), so no text drops under 12 px at 720p; key labels and numbers 14-15pt.
@@ -90,11 +85,9 @@ namespace LDHUDStyle
     constexpr int32 TypeLead=15;
     constexpr int32 TypeHeading=16;
     constexpr int32 TypeTitle=17;
-    constexpr int32 TypeSection=18;
     constexpr int32 TypePage=23;
     constexpr int32 TypeBanner=25;
     constexpr int32 TypeDisplay=26;
-    constexpr int32 TypeGiant=72;
     // Title role: the heavy face leans right by 8 degrees.
     constexpr float TitleSkew=.1405f;
 
@@ -103,30 +96,15 @@ namespace LDHUDStyle
     constexpr double BannerSeconds=2.4;
     constexpr double ReadyFlashSeconds=.45;
     constexpr double NoticeSeconds=2.;
-    constexpr double PulseSeconds=6.;
     // An event-feed line fades out over its last half second.
     constexpr double FeedFadeSeconds=.5;
 
     // Interface motion. Motion is presentation only: it never delays input or a submission, and the reduced combat-effects
     // setting does not change it.
     constexpr double MotionHover=.08;
-    constexpr double MotionPickup=.12;
     constexpr double MotionSnap=.10;
     constexpr double MotionInstallLand=.16;
-    constexpr double MotionInstallSettle=.30;
-    constexpr double MotionReject=.18;
-    constexpr double MotionRejectNotice=2.;
-    constexpr double MotionWorkshopOpen=.24;
-    constexpr double MotionWorkshopClose=.16;
-    constexpr double MotionOfferCards=.32;
-    constexpr double MotionOfferStagger=.06;
-    constexpr double MotionChoose=.40;
-    constexpr double MotionGain=.45;
-    constexpr double MotionAddPoint=.12;
-    constexpr double MotionHoldConfirm=.60;
-    constexpr double MotionFinalLock=.40;
     constexpr float HoverScale=1.04f;
-    constexpr float PickupScale=1.20f;
     constexpr float PressScale=.97f;
     constexpr float ReadyPopScale=1.08f;
 }

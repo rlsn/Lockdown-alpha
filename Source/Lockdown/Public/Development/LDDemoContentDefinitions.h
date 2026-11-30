@@ -119,8 +119,8 @@ struct FLDDemoCardParameters
 
 // Spec §3.13 rest shop: SkillSlots skills and CardSlots cards per stock (VocabCardSlots of the cards drawn with VocabWeight for a
 // candidate sharing the build's vocabulary, the rest uniformly), the prices in stat points, the refresh price (RefreshPrice may
-// be 0: the rest's first refresh is free) rising RefreshStep per refresh of one rest and a skill point (at most
-// SkillPointMaxPerMatch per match) and a random element medal (MedalPrice, at most MedalMaxPerMatch per match).
+// be 0: the rest's first refresh is free) rising RefreshStep per refresh of one rest, one build-card offer (SkillPointPrice, at
+// most SkillPointMaxPerMatch per match; the keys keep their former skill-point names).
 USTRUCT()
 struct FLDDemoShopParameters
 {
@@ -129,21 +129,17 @@ struct FLDDemoShopParameters
     UPROPERTY() int32 CardSlots = 0;
     UPROPERTY() int32 VocabCardSlots = 0;
     UPROPERTY() int64 VocabWeightBp = 0;
-    UPROPERTY() int32 SkillSlots = 0;
     UPROPERTY() int32 CardPrice = 0;
-    UPROPERTY() int32 SkillPrice = 0;
     UPROPERTY() int32 RefreshPrice = 0;
     UPROPERTY() int32 RefreshStep = 0;
     UPROPERTY() int32 SkillPointPrice = 0;
     UPROPERTY() int32 SkillPointMaxPerMatch = 0;
-    UPROPERTY() int32 MedalPrice = 0;
-    UPROPERTY() int32 MedalMaxPerMatch = 0;
 };
 
 // Spec §10.3 (P6) mid-field objectives: StartMs of segment-local field time after each timed segment starts, announced
 // AnnounceLeadMs earlier. Segments 1 and 3 hold a spray mini flag (FlagRadiusCm disk, FlagSprayMs of solo spray inside
-// FlagWindowMs); segment 2 holds the arena (ArenaRadiusCm around the flagpole for ArenaMs). The winners take a card offer of
-// FlagCardOffer / ArenaCardOffer cards.
+// FlagWindowMs); segment 2 holds the arena (ArenaRadiusCm around the flagpole for ArenaMs). The winners take FlagPoints /
+// ArenaPoints attribute points.
 USTRUCT()
 struct FLDDemoObjectiveParameters
 {
@@ -154,10 +150,10 @@ struct FLDDemoObjectiveParameters
     UPROPERTY() int64 FlagWindowMs = 0;
     UPROPERTY() FLDDemoRational FlagRadiusCm;
     UPROPERTY() int64 FlagSprayMs = 0;
-    UPROPERTY() int32 FlagCardOffer = 0;
+    UPROPERTY() int32 FlagPoints = 0;
     UPROPERTY() int64 ArenaMs = 0;
     UPROPERTY() FLDDemoRational ArenaRadiusCm;
-    UPROPERTY() int32 ArenaCardOffer = 0;
+    UPROPERTY() int32 ArenaPoints = 0;
 };
 
 // Spec §11.1 (P6) daily modifiers (今日热点): Count of the twelve are drawn each match; these are their numbers.
@@ -198,31 +194,25 @@ struct FLDDemoAffixParameters
     UPROPERTY() int64 ChanceBp = 0;
     UPROPERTY() int64 OvertimeAttackSpeedBp = 0;
     UPROPERTY() int64 TeambuildXPScaleBp = 0;
-    UPROPERTY() int32 FridgeCardOffer = 0;
+    UPROPERTY() int32 FridgePoints = 0;
     UPROPERTY() int64 BonusHPBp = 0;
-    UPROPERTY() int32 BonusCardOffer = 0;
+    UPROPERTY() int32 BonusPoints = 0;
     UPROPERTY() int64 LayoffAttackBp = 0;
     UPROPERTY() int64 AuditTelegraphCutBp = 0;
+    // The audit clears that pay per contender and match (the key keeps its former skill-point name), each AuditPoints points.
     UPROPERTY() int32 AuditSkillPointsMax = 0;
+    UPROPERTY() int32 AuditPoints = 0;
 };
 
-// Element medals drop on their own, never from a card offer or the shop: a level-up that queues no card offer, the last hit
-// on a camp monster by its tier, the Boss's last hit, and each event reward (airdrop, locker, mini flag, arena, peddler).
-// Each is a chance in basis points (MEDAL.*Chance) to receive one uniformly drawn medal.
+// Element drops: a level-up that queues no card offer and a contender kill outside the final field. Each is a chance in
+// basis points (ELEMENT.*DropChance) of one ElementCard offer. Camps and field events drop none.
 USTRUCT()
-struct FLDDemoMedalParameters
+struct FLDDemoElementDropParameters
 {
     GENERATED_BODY()
 
     UPROPERTY() int64 LevelChanceBp = 0;
-    UPROPERTY() int64 CampLowChanceBp = 0;
-    UPROPERTY() int64 CampHighChanceBp = 0;
-    UPROPERTY() int64 CampEliteChanceBp = 0;
-    UPROPERTY() int64 CampAncientChanceBp = 0;
-    UPROPERTY() int64 BossChanceBp = 0;
-    UPROPERTY() int64 EventChanceBp = 0;
-    UPROPERTY() int32 MaxTier = 3;
-    UPROPERTY() int64 Tier2ReactionBonusBp = 0;
+    UPROPERTY() int64 KillChanceBp = 0;
 };
 
 // Spec §11.3 (P6) delivery lockers and the second-hand dealer.
@@ -234,7 +224,7 @@ struct FLDDemoExploreParameters
     UPROPERTY() int32 LockerCount = 0;
     UPROPERTY() FLDDemoRational LockerRadiusCm;
     UPROPERTY() int64 LockerChannelMs = 0;
-    UPROPERTY() int32 LockerCardOffer = 0;
+    UPROPERTY() int32 LockerPoints = 0;
     UPROPERTY() int64 LockerEarliestMs = 0;
     UPROPERTY() int64 LockerLatestMs = 0;
     UPROPERTY() int64 LockerStayMs = 0;
@@ -244,7 +234,7 @@ struct FLDDemoExploreParameters
     UPROPERTY() int64 PeddlerHPP2 = 0;
     UPROPERTY() FLDDemoRational PeddlerMoveSpeedCmPerSec;
     UPROPERTY() int64 PeddlerStayMs = 0;
-    UPROPERTY() int32 PeddlerCardOffer = 0;
+    UPROPERTY() int32 PeddlerPoints = 0;
 };
 
 // Momentum (劲), the one skill resource of a contender (CONTENT_AND_BALANCE §3.3, LDMomentum). Camp members hold none.
@@ -347,15 +337,12 @@ struct FLDDemoGroundParameters
     UPROPERTY() int64 MaxTotal = 0;
 };
 
-// Skill ranks 1..3 (SKILL.*): rank r scales the grown base amounts by RankBaseScaleBp[r - 1] and the AD/AP/max-HP
-// ratios by RankRatioScaleBp[r - 1]; each level of PointLevels grants one skill point.
+// SKILL.*: each level of PointLevels queues one build-card offer (LDProgression::LevelUpOfferSources).
 USTRUCT()
 struct FLDDemoSkillRankParameters
 {
     GENERATED_BODY()
 
-    UPROPERTY() TArray<int64> RankBaseScaleBp;
-    UPROPERTY() TArray<int64> RankRatioScaleBp;
     UPROPERTY() TArray<int64> PointLevels;
     // The technical floor of a Q/W/E cooldown after haste (not a gameplay cap).
     UPROPERTY() int64 CooldownFloorMs = 0;
@@ -420,12 +407,10 @@ struct FLDDemoEmpowerParameters
     // Ward: an empowered trap's fuse.
     UPROPERTY() int64 WardFuseMs = 0;
     // Form changes (AUTO_EMPOWER_SPEC §2.3): a strike's native element leaves its ground state for GroundLifeMs; a push
-    // strike stuns on a wall, a parry stuns its attacker and a cordon stuns at the first touch; a cone opens ConeAngleScaleBp
+    // strike stuns on a wall; a cone opens ConeAngleScaleBp
     // wider.
     UPROPERTY() int64 GroundLifeMs = 0;
     UPROPERTY() int64 WallStunMs = 0;
-    UPROPERTY() int64 CounterStunMs = 0;
-    UPROPERTY() int64 TouchStunMs = 0;
     UPROPERTY() int64 ConeAngleScaleBp = 0;
     // The element layer (fire burn layers, water slow, shock discharge share of R, rot duration scale, chill root).
     UPROPERTY() int64 FireBurnStacks = 0;
@@ -469,86 +454,41 @@ struct FLDDemoContentParameters
     // VISION.SightGraceSec: a unit an obstacle just hid stays observed this long (not across range, isolation or a teleport).
     UPROPERTY() int64 VisionSightGraceMs = 0;
     UPROPERTY() int64 CaptureGuardMs = 0;
-    // CAPTURE.GuardCheckpointSec: an owner whose guard passed this far and is painted over keeps a checkpoint for its next graffiti.
-    UPROPERTY() int64 CaptureGuardCheckpointMs = 0;
-    // CAPTURE.GuardResumeSec: the guard the next own graffiti of that owner starts from.
-    UPROPERTY() int64 CaptureGuardResumeMs = 0;
     UPROPERTY() int64 ShowdownUnlockDelayMs = 0;
     UPROPERTY() int64 ShowdownDurationMs = 0;
-    UPROPERTY() int64 ShowdownRespawnLimit = 0;
-    UPROPERTY() int64 ShowdownFirstRespawnMs = 0;
-    UPROPERTY() int64 ShowdownSecondRespawnMs = 0;
-    UPROPERTY() int64 ShowdownRespawnCutoffMs = 0;
-    UPROPERTY() int64 ShowdownClosureStartsMs = 0;
+    // The turf progress floors (App Spec §2.2): a spray or guard past a floor never falls back below it.
     UPROPERTY() TArray<int64> ShowdownSprayRatchetMs;
     UPROPERTY() TArray<int64> ShowdownGuardRatchetMs;
-    UPROPERTY() int64 ShowdownKillGuardBonusMs = 0;
-    // #198: each of the three field segments; the field progress T only advances in the field.
-    UPROPERTY() int64 FieldSegmentMs = 0;
-    // #198 rest phases: R0 and R1-R3 build windows whose last RestSignupMs double as PK sign-up, then draw, betting,
-    // PK ready lock, PK cap, settlement, payout and the return-to-field countdown.
+    // Turf Rush (App Spec §2.2): the cooldown after a mint, the winning score, the delivery channel, how long a dropped
+    // emblem lies, the final field's respawn wait, the delivery gate and pickup radii.
+    UPROPERTY() int64 TurfCooldownMs = 0;
+    UPROPERTY() int64 TurfWinScore = 0;
+    UPROPERTY() int64 TurfDeliverMs = 0;
+    UPROPERTY() int64 TurfDropKeepMs = 0;
+    UPROPERTY() int64 TurfRespawnMs = 0;
+    UPROPERTY() FLDDemoRational TurfDeliveryRadiusCm;
+    UPROPERTY() FLDDemoRational TurfPickupRadiusCm;
+    // MATCH.FieldSegmentSec: the length of each of the three timed field segments, in order; the field progress T only
+    // advances in the field. Read the segment bounds through LDPacing::FieldSegmentStartMs/EndMs.
+    UPROPERTY() TArray<int64> FieldSegmentsMs;
+    // #198 rest phases: the R0 and R1-R3 build windows, then the return-to-field countdown.
     UPROPERTY() int64 RestOpeningBuildMs = 0;
     UPROPERTY() int64 RestBuildMs = 0;
-    UPROPERTY() int64 RestFinalBuildMs = 0;
-    UPROPERTY() int64 RestSignupMs = 0;
-    UPROPERTY() int64 RestDrawMs = 0;
-    UPROPERTY() int64 RestBettingMs = 0;
-    UPROPERTY() int64 RestPKReadyMs = 0;
-    UPROPERTY() int64 RestPKMaxMs = 0;
-    UPROPERTY() int64 RestSettlementMs = 0;
-    UPROPERTY() int64 RestPayoutMs = 0;
     UPROPERTY() int64 RestReturnMs = 0;
-    // #198 approved outer parameters §1: a PK start or field return whose bodies cannot all stand waits at most this long
-    // after its boundary (then the PK is NoContest and an unready field return is an explicit fault).
+    // #198 approved outer parameters §1: a field return whose bodies cannot all stand waits at most this long after its
+    // boundary (then it is an explicit fault).
     UPROPERTY() int64 RestEntryReadyTimeoutMs = 0;
-    // #198: an occupied pre-rest foot point is replaced by a free spot on the same reachable surface within this radius.
-    // #198 PK ring centred on the capture anchor: PKArenaRadiusCm until PKRingShrinkStartMs, linear to PKRingMidRadiusCm
-    // at PKRingMidMs, linear to PKRingFinalRadiusCm at PKRingFinalMs, then held until RestPKMaxMs. The next ring is
-    // shown PKRingPreviewMs ahead. Ring damage is the start-of-PK max HP times the early/mid/final share per second of
-    // real outside time ([0, Mid), [Mid, Final), [Final, Max)), settled every PKRingTickMs.
-    UPROPERTY() FLDDemoRational PKArenaRadiusCm;
-    UPROPERTY() FLDDemoRational PKRingMidRadiusCm;
-    UPROPERTY() FLDDemoRational PKRingFinalRadiusCm;
-    UPROPERTY() int64 PKRingShrinkStartMs = 0;
-    UPROPERTY() int64 PKRingMidMs = 0;
-    UPROPERTY() int64 PKRingFinalMs = 0;
-    UPROPERTY() int64 PKRingPreviewMs = 0;
-    UPROPERTY() int64 PKRingTickMs = 0;
-    UPROPERTY() int64 PKRingEarlyDamageBp = 0;
-    UPROPERTY() int64 PKRingMidDamageBp = 0;
-    UPROPERTY() int64 PKRingFinalDamageBp = 0;
-    // #198/#225 PK format and points: the three base award pools are multiplied by PKRewardMultiplierBp, rounded up,
-    // then split with serial rotation; participation is based on eligible entrants, wins use ceil(N/2) capped at
-    // PKWinnerPointsMax, and betting uses min(PKBettingPoolMaxPoints, eligible spectators).
-    UPROPERTY() int64 PKTeamFormatBp = 0;
-    UPROPERTY() int64 PKRewardMultiplierBp = 0;
-    UPROPERTY() int64 PKParticipationPoints = 0;
-    UPROPERTY() int64 PKWinnerPointsMax = 0;
-    UPROPERTY() int64 PKBettingPoolMaxPoints = 0;
-    // #198 spectator throw from the fixed off-arena throw anchor: ThrowCooldownMs from a successful throw,
-    // ThrowTelegraphMs warning, ThrowRadiusCm impact within ThrowRangeCm, ThrowSlowBp slow for ThrowSlowMs and
-    // Exposed for ThrowExposeMs.
-    UPROPERTY() int64 ThrowCooldownMs = 0;
-    UPROPERTY() int64 ThrowTelegraphMs = 0;
-    UPROPERTY() FLDDemoRational ThrowRadiusCm;
-    UPROPERTY() FLDDemoRational ThrowRangeCm;
-    UPROPERTY() int64 ThrowSlowBp = 0;
-    UPROPERTY() int64 ThrowSlowMs = 0;
-    UPROPERTY() int64 ThrowExposeMs = 0;
-    // The final showdown ring: ShowdownRingRadiusCm at the closure start, shrinking linearly to ShowdownRingFinalRadiusCm at
-    // the end; outside it a contender loses the early share of its max HP per second in the first half of the closure and
-    // the late share in the second, settled every ShowdownRingTickMs.
-    UPROPERTY() FLDDemoRational ShowdownRingRadiusCm;
-    UPROPERTY() FLDDemoRational ShowdownRingFinalRadiusCm;
-    // The shrink is previewed ShowdownRingPreviewMs before the closure starts.
-    UPROPERTY() int64 ShowdownRingPreviewMs = 0;
-    UPROPERTY() int64 ShowdownRingTickMs = 0;
-    UPROPERTY() int64 ShowdownRingEarlyDamageBp = 0;
-    UPROPERTY() int64 ShowdownRingLateDamageBp = 0;
     // SHOWDOWN.KillHealMaxHPRatio: a contender kill in the final field heals the killer this share of its maximum HP.
     UPROPERTY() int64 ShowdownKillHealMaxHPBp = 0;
     // SHOWDOWN.KillMomentum: and gives this much momentum.
     UPROPERTY() int64 ShowdownKillMomentumP2 = 0;
+    // PRESENTATION.Threat*: a cast's threat tier (LDCastLook::Compose) is heavy at a damage share of the caster level's base
+    // max HP of ThreatHeavyDamageBp, or ThreatAreaDamageBp over ground covering a circle of ThreatWideAreaRadiusCm, and when it
+    // pushes or pulls at least ThreatDisplaceCm.
+    UPROPERTY() int64 ThreatHeavyDamageBp = 0;
+    UPROPERTY() int64 ThreatAreaDamageBp = 0;
+    UPROPERTY() FLDDemoRational ThreatWideAreaRadiusCm;
+    UPROPERTY() FLDDemoRational ThreatDisplaceCm;
     // Spec §10.4 (P6): a field respawn waits RespawnBaseMs + RespawnPerLevelMs x level; the dead contender chooses among
     // SpawnChoiceCount distinct spawn anchors within SpawnChoiceMs (else the first).
     UPROPERTY() int64 RespawnBaseMs = 0;
@@ -600,6 +540,8 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 AirdropAnnounceLeadMs = 0;
     UPROPERTY() FLDDemoRational AirdropPickupRadiusCm;
     UPROPERTY() int64 AirdropRewardXP = 0;
+    // The attribute points a claimed airdrop adds to its XP (AIRDROP.RewardPoints).
+    UPROPERTY() int64 AirdropRewardPoints = 0;
     UPROPERTY() int64 AirdropHealMaxHPBp = 0;
     // The momentum a claimed airdrop adds (AIRDROP.Momentum).
     UPROPERTY() int64 AirdropMomentumP2 = 0;
@@ -608,6 +550,9 @@ struct FLDDemoContentParameters
     // #198 outer §5 camp markers: in each timed field segment a High and an Elite camp are marked CampMarkRevealMs of
     // field progress after the segment starts (World/LDFieldMarkers.h).
     UPROPERTY() int64 CampMarkRevealMs = 0;
+    // The attribute points the first clear of a marked High / Elite camp pays (CAMPMARK.HighPoints / ElitePoints).
+    UPROPERTY() int64 CampMarkHighPoints = 0;
+    UPROPERTY() int64 CampMarkElitePoints = 0;
     // D27 (#79) 上热搜: the leader is named every LeaderRefreshMs; see World/LDLeaderNotice.h.
     UPROPERTY() int64 LeaderMinLevel = 0;
     UPROPERTY() int64 LeaderRefreshMs = 0;
@@ -693,8 +638,6 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 LevelGapXPStepBp = 0;
     UPROPERTY() int64 LevelGapXPMinBp = 0;
     UPROPERTY() int64 LevelGapXPMaxBp = 0;
-    // REWARD.KillMedalChance: the chance a contender kill outside the final field drops an element medal for the killer.
-    UPROPERTY() int64 KillMedalChanceBp = 0;
     // #198 points: OpeningPoints at BeginMatch, PointsPerLevel for every level crossed up to the cap, then MaxLevelPoints
     // for every full MaxLevelPointsXP past the top threshold. A build change commits only BuildSafeWindowMs after the
     // contender's last combat action (GROWTH.BuildSafeWindowSec).
@@ -704,10 +647,6 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 MaxLevelPoints = 0;
     UPROPERTY() int64 KeystoneThresholdPoints = 0;
     UPROPERTY() int64 BuildSafeWindowMs = 0;
-    // Stat points for skipping one active offer (GROWTH.ActiveSkipPoints).
-    UPROPERTY() int64 ActiveSkipPoints = 0;
-    // Stat points for selling one pending blueprint (GROWTH.BlueprintSellPoints).
-    UPROPERTY() int64 BlueprintSellPoints = 0;
     UPROPERTY() FLDDemoAIParameters AI;
     UPROPERTY() FLDDemoCardParameters Cards;
     UPROPERTY() FLDDemoShopParameters Shop;
@@ -715,7 +654,7 @@ struct FLDDemoContentParameters
     UPROPERTY() FLDDemoDailyParameters Daily;
     UPROPERTY() FLDDemoAffixParameters Affix;
     UPROPERTY() FLDDemoExploreParameters Explore;
-    UPROPERTY() FLDDemoMedalParameters Medal;
+    UPROPERTY() FLDDemoElementDropParameters ElementDrop;
     UPROPERTY() FLDDemoElementParameters Elements;
     UPROPERTY() FLDDemoGroundParameters Ground;
     // Spec §3.7: the product of a hit's damage factors stops at DamageFactorTechCapBp (DAMAGE.FactorTechCap, a technical
@@ -807,6 +746,14 @@ struct FLDDemoPolicies
 UENUM()
 enum class ELDDemoTargetMode : uint8 { Self, Unit, DirectionProjectile, DirectionDash, GroundPoint, DirectionCone, DirectionLine };
 
+// stat_scale: the caster stat a build card scales its host by (content order) and the term it grows.
+enum class ELDSkillScaleStat : uint8 { MaxHP, Armor, MagicResist, MoveSpeed, AD, AP, CritChance, CooldownHaste, AttackSpeed, Count };
+enum class ELDSkillScaleTerm : uint8 { Damage, Shield, CreationHP, ImpactDamage, Momentum, Area, Control, Knockback, Count };
+// The host terms a build card may require (content "requires", SKILL_CLAUSES order): damage, a push or pull, a hard control
+// (stun), a slow, an element, a zone, a bag, a trap, a creation (bag or trap), a flight, a shield, a move of the caster.
+enum class ELDSkillClause : uint8 { Damage, Displace, HardControl, Slow, Element, Zone, Bag, Trap, Creation, Projectile, Shield,
+    SelfMove, Count };
+
 // When a triggered effect fires: cooldown_refund on a landed primary basic (BasicHit), triggered_shield on an ability hit
 // (AbilityHit) or when the holder took positive damage (Damaged).
 // #198 B: DashComplete arms an empower_basic of a component when a voluntary dash (D or an active dash) completes with
@@ -828,23 +775,12 @@ enum class ELDDemoSkillElement : uint8 { None = 0, Fire = 1, Water = 2, Shock = 
 UENUM()
 enum class ELDDemoHitType : uint8 { Targeted = 0, Projectile = 1, Area = 2, Dash = 3, Self = 4 };
 
-// A skill's branch path (issue #287 spec §3.6): rank 2 is A or B, rank 3 is A1/A2 under A or B1/B2 under B; rank 1 has none.
-UENUM()
-enum class ELDSkillBranch : uint8 { None = 0, A = 1, B = 2, A1 = 3, A2 = 4, B1 = 5, B2 = 6 };
-
-// Which hits a vulnerable target takes more from: every hit, skill hits only or basic hits only.
-UENUM()
-enum class ELDDemoDamageScope : uint8 { All = 0, Skill = 1, Basic = 2 };
-
-// The control a recast lands: the first release's own control, a root or a disarm.
-UENUM()
-enum class ELDDemoRecastControl : uint8 { Same = 0, Root = 1, Disarm = 2 };
-
 // Spec §6.1 card forms: where a card installs (one learned Q/W/E skill, the D dash or the body, which also carries the basic
-// attack). A medal is an element medal: it sits in the element slot of a learned skill or of the body, outside the workshop's
-// capacity, one per slot. 0 (the former basic form) is retired.
+// attack). 0 (the former basic form) is retired, and so are the skill, dash and medal forms: no card has them.
 UENUM()
-enum class ELDCardForm : uint8 { Skill = 1, Dash = 2, Body = 3, Medal = 4, Count UMETA(Hidden) };
+// Build (modular skill crafting): a build card installs on one crafted Q/W/E skill and
+// its effects compose into that skill's release terms (LDSkillCraft); it takes one slot of the shared capacity.
+enum class ELDCardForm : uint8 { Skill = 1, Dash = 2, Body = 3, Medal = 4, Build = 5, Count UMETA(Hidden) };
 
 // Spec §6.2 card types; the interface draws each as its own shape.
 UENUM()
@@ -952,7 +888,7 @@ struct FLDDemoEffectDefinition
     GENERATED_BODY()
 
     // Opcode is checked against ELDDemoEffectOp; reservations are not battle handlers.
-    // Field use per op: Slow RatioBp+DurationMs; TimedStatBonus Stats+DurationMs; SelfArea RadiusCm;
+    // Field use per op: Slow RatioBp+DurationMs; SelfArea RadiusCm;
     // LowHpStatBonus RatioBp (HP threshold)+Stats; ControlDamageAmp RatioBp.
     UPROPERTY() uint16 Opcode = 0;
     UPROPERTY() int64 BaseP2 = 0;
@@ -963,8 +899,6 @@ struct FLDDemoEffectDefinition
     UPROPERTY() int64 MaxHPRatioBp = 0;
     // Coefficient of (Armor + MagicResist) on heavy shields, slams and parries (#345).
     UPROPERTY() int64 ResistRatioBp = 0;
-    // Parry missing-HP heal share (#345).
-    UPROPERTY() int64 HealMissingBp = 0;
     UPROPERTY() ELDDemoDamageType DamageType = ELDDemoDamageType::Physical;
     UPROPERTY() int64 DurationMs = 0;
     UPROPERTY() int64 DelayMs = 0;
@@ -993,8 +927,6 @@ struct FLDDemoEffectDefinition
     UPROPERTY() int64 SecondaryDurationMs = 0;
     // dash_contact_refund caps actual momentum grants; this cap never grows with level. brace: the record cap (grows with G).
     UPROPERTY() int64 LimitP2 = 0;
-    // dash_contact: every body the dash actually touches takes the native hit once (otherwise only the first Count).
-    UPROPERTY() bool bEveryContact = false;
     // overcap_extra_hit (A09): every StepRate attacks per second past the attack-speed maximum adds RatioBp extra-hit chance.
     UPROPERTY() FLDDemoRational StepRate;
     // #198 B basic_element: the element a primary basic applies (Water/Electric/Fire); None for every other operation.
@@ -1002,23 +934,20 @@ struct FLDDemoEffectDefinition
     // #198 F workshop terms: a cone angle (spread_unit, compress_cone) and a momentum-cost multiplier (cooldown_cost).
     UPROPERTY() FLDDemoRational AngleDegrees;
     UPROPERTY() int64 CostRatioBp = 0;
-    // Skill branch terms (issue #287 spec §5.1; field use per op in docs/systems/COMBAT_AND_GROWTH.md): a third duration
-    // (wall/center/recast stun, last-charge stun, dash ghost, free cast window), a second distance (trap wire), the scope and
-    // caster-only flag of a vulnerability, a recast's control and the remaining branch switches.
+    // Optional terms of some operations (field use per op in docs/systems/COMBAT_AND_GROWTH.md): a third duration (a
+    // wall or centre stun, a last-charge stun), a second distance (a trap's wire) and the remaining switches.
     UPROPERTY() int64 ExtraDurationMs = 0;
     UPROPERTY() FLDDemoRational ExtraDistanceCm;
-    UPROPERTY() ELDDemoDamageScope Scope = ELDDemoDamageScope::All;
-    UPROPERTY() ELDDemoRecastControl RecastControl = ELDDemoRecastControl::Same;
-    UPROPERTY() bool bOwnOnly = false;
-    UPROPERTY() bool bOnCatch = false;
     UPROPERTY() bool bCenterOnly = false;
+    // dash: against the aim (a backward dash).
+    UPROPERTY() bool bReverse = false;
     UPROPERTY() bool bAsDash = false;
-    UPROPERTY() bool bFreeDirection = false;
     UPROPERTY() bool bAlwaysCrit = false;
-    // Issue #287 P4: the ground state a ground_state effect leaves (ELDGroundStateKind; 0 = none) and whether N2's fan carries
-    // its owner's last applied element (3A2).
-    UPROPERTY() uint8 GroundKind = 0;
-    UPROPERTY() bool bCarryElement = false;
+    // delivery_amp: one bit per ELDDemoTargetMode its learned skills use (all bits = any delivery).
+    UPROPERTY() uint8 DeliveryMask = 0;
+    // stat_scale: ELDSkillScaleStat and ELDSkillScaleTerm; the ratio is RatioBp.
+    UPROPERTY() uint8 ScaleStat = 0;
+    UPROPERTY() uint8 ScaleTerm = 0;
     // #198 F workshop field use (content.json key -> field): damage_ratio MultiplierBp (a damage multiplier of the target's
     // package), ratio RatioBp (a geometry/time multiplier or a share), cooldown_ratio SecondaryRatioBp, cost_ratio CostRatioBp,
     // angle AngleDegrees, range_cap and radius RadiusCm, distance DistanceCm, stun_duration/root_duration SecondaryDurationMs,
@@ -1070,48 +999,32 @@ struct FLDDemoEffectDefinition
     // bonus of the next different active release) + DurationMs (token window after the host's hard control);
     // zone_detonate RatioBp (share of the zone's remaining damage pulses paid at once).
     // Issue #287 P4 (docs/systems/COMBAT_AND_GROWTH.md): rot RatioBp (heal and shield cut) + DurationMs, 0 = COMBAT.Rot*;
-    // chill no fields; ground_state GroundKind + DurationMs (0 = GROUND.*Sec)
-    // + RatioBp (radius multiplier, 0 = GROUND.*RadiusCm) + SecondaryRatioBp (the owner's damage factor on enemies standing
-    // on it) + MultiplierBp (attack slow of enemies inside); fan DurationMs + IntervalMs (blows) + RadiusCm (rectangle
-    // length) + ExtraDistanceCm (rectangle width) + DistanceCm (push) + AngleDegrees (sweep per second either way) +
-    // ExtraDurationMs (stun when a blow pushes into a wall) + bCarryElement + BaseP2 (momentum per blow that touches an
-    // enemy); channel_cone ExtraDurationMs (a root on the last wave); dash_ice RadiusCm (path width) + DurationMs;
+    // chill no fields; dash_ice RadiusCm (path width) + DurationMs;
     // ground_relocate and double_stall no fields; ground_growth RatioBp (factor per interval) + IntervalMs.
+
+    // Composed only (never authored): the ground layer a zone row belongs to, the native id of the build card that laid it
+    // (0 for the delivery's own). Each distinct zone card of a skill is its own zone (LDSkillCraft::AddCopy).
+    uint16 Layer = 0;
 
     ELDDemoEffectOp GetOp() const { return static_cast<ELDDemoEffectOp>(Opcode); }
 
-    // A hard control this effect is itself (root, stun, silence, disarm, taunt).
-    bool IsControl() const
-    {
-        const ELDDemoEffectOp Op = GetOp();
-        return Op == ELDDemoEffectOp::Root || Op == ELDDemoEffectOp::Stun || Op == ELDDemoEffectOp::Silence
-            || Op == ELDDemoEffectOp::Disarm || Op == ELDDemoEffectOp::Taunt;
-    }
-    // The duration of a control another delivery carries (a wall stun, a final-wave root, a centre stun, a last-hit stun,
-    // a blow's stun, a recast's same-target stun or replaced control, a brace answer's stun); null when it carries none.
-    // K05/K11 count these.
+    // A hard control this effect is itself (a stun).
+    bool IsControl() const { return GetOp() == ELDDemoEffectOp::Stun; }
+    // The duration of a control another delivery carries (a wall stun, a centre stun, a last-charge stun); null when it
+    // carries none. K05/K11 count these.
     int64* ComposedControlMs()
     {
         switch (GetOp())
         {
-        case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::ChannelCone: case ELDDemoEffectOp::GroundImpact:
-        case ELDDemoEffectOp::EmpowerBasic: case ELDDemoEffectOp::Fan: case ELDDemoEffectOp::CordonLine:
+        case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::GroundImpact: case ELDDemoEffectOp::EmpowerBasic:
             return ExtraDurationMs > 0 ? &ExtraDurationMs : nullptr;
-        case ELDDemoEffectOp::Recast:
-            return ExtraDurationMs > 0 ? &ExtraDurationMs
-                : RecastControl != ELDDemoRecastControl::Same && SecondaryDurationMs > 0 ? &SecondaryDurationMs : nullptr;
-        // S16 3A1: the brace answer stuns; backstab lunge stuns from rear/controlled; parry stance disarms on block.
-        case ELDDemoEffectOp::BraceStun: case ELDDemoEffectOp::BackstabLunge:
-            return DurationMs > 0 ? &DurationMs : nullptr;
-        case ELDDemoEffectOp::ParryStance:
-            return ExtraDurationMs > 0 ? &ExtraDurationMs : SecondaryDurationMs > 0 ? &SecondaryDurationMs : nullptr;
         default: return nullptr;
         }
     }
     bool HasControl() const { return IsControl() || const_cast<FLDDemoEffectDefinition*>(this)->ComposedControlMs() != nullptr; }
 };
 
-// #198: the one value set of an active (no ranks); its fixed amounts grow with the owner's level (LDSkillGrowth).
+// The one value set of an active; its fixed amounts grow with the owner's level (LDSkillGrowth).
 USTRUCT()
 struct FLDDemoAbilityValues
 {
@@ -1122,59 +1035,8 @@ struct FLDDemoAbilityValues
     UPROPERTY() TArray<FLDDemoEffectDefinition> Effects;
 };
 
-// Branch path helpers: the rank a path belongs to, its rank step key (2a, 2b, 3a1, 3a2, 3b1, 3b2) and its display row id.
-namespace LDSkillBranch
-{
-    inline uint8 RankOf(ELDSkillBranch Path)
-    {
-        return Path == ELDSkillBranch::None ? 1 : (Path == ELDSkillBranch::A || Path == ELDSkillBranch::B) ? 2 : 3;
-    }
-    inline const TCHAR* StepKey(ELDSkillBranch Path)
-    {
-        switch (Path)
-        {
-        case ELDSkillBranch::A: return TEXT("2a");
-        case ELDSkillBranch::B: return TEXT("2b");
-        case ELDSkillBranch::A1: return TEXT("3a1");
-        case ELDSkillBranch::A2: return TEXT("3a2");
-        case ELDSkillBranch::B1: return TEXT("3b1");
-        case ELDSkillBranch::B2: return TEXT("3b2");
-        default: return TEXT("");
-        }
-    }
-    inline FString DisplayId(const FString& AbilityId, ELDSkillBranch Path) { return AbilityId + TEXT("_") + StepKey(Path); }
-    // The rank-2 parent of a rank-3 path (A1/A2 -> A, B1/B2 -> B); None for any other path.
-    inline ELDSkillBranch ParentOf(ELDSkillBranch Path)
-    {
-        return (Path == ELDSkillBranch::A1 || Path == ELDSkillBranch::A2) ? ELDSkillBranch::A
-            : (Path == ELDSkillBranch::B1 || Path == ELDSkillBranch::B2) ? ELDSkillBranch::B : ELDSkillBranch::None;
-    }
-    // Whether Next is a legal rank-up from Current: None -> A|B, A -> A1|A2, B -> B1|B2.
-    inline bool IsNext(ELDSkillBranch Current, ELDSkillBranch Next)
-    {
-        return Current == ELDSkillBranch::None ? (Next == ELDSkillBranch::A || Next == ELDSkillBranch::B) : ParentOf(Next) == Current && Next != ELDSkillBranch::None;
-    }
-}
-
-// One branch variant of an active: its own target, windup, element, hit type and value set.
-USTRUCT()
-struct FLDDemoAbilityBranch
-{
-    GENERATED_BODY()
-
-    UPROPERTY() ELDSkillBranch Path = ELDSkillBranch::None;
-    UPROPERTY() FLDDemoTargetDefinition Target;
-    UPROPERTY() int64 WindupMs = 0;
-    // C-11: the share of its cooldown a committing form takes when control stops it before its release (0 = none).
-    UPROPERTY() int64 InterruptCooldownBp = 0;
-    UPROPERTY() ELDDemoSkillElement Element = ELDDemoSkillElement::None;
-    UPROPERTY() ELDDemoHitType HitType = ELDDemoHitType::Targeted;
-    // Spec §6.3: the vocabulary the compiler derives from element, delivery, control, displacement and shield (ELDCardVocab bits).
-    UPROPERTY() uint32 VocabMask = 0;
-    UPROPERTY() FLDDemoAbilityValues Values;
-};
-
-// #198: every ability is a single-level active learned into Q/W/E.
+// Modular skill crafting: every ability is a delivery blank (ground / directional / targeted / self) of one Q/W/E slot; the
+// build cards installed on it compose into its release terms (LDSkillCraft::Compose).
 USTRUCT()
 struct FLDDemoAbilityDefinition
 {
@@ -1182,26 +1044,16 @@ struct FLDDemoAbilityDefinition
 
     UPROPERTY() FString Id;
     UPROPERTY() uint8 NativeId = 0;
-    // True puts the active in the opening opportunity's pool; every active may be drawn by a later opportunity.
-    UPROPERTY() bool Opening = false;
     UPROPERTY() FLDDemoTargetDefinition Target;
     UPROPERTY() int64 WindupMs = 0;
     UPROPERTY() FString CooldownFamily;
     UPROPERTY() ELDDemoSkillElement Element = ELDDemoSkillElement::None;
     UPROPERTY() ELDDemoHitType HitType = ELDDemoHitType::Targeted;
-    // Spec §6.3: the level-1 vocabulary (ELDCardVocab bits); a learned branch carries its own.
+    // Spec §6.3: the vocabulary (ELDCardVocab bits).
     UPROPERTY() uint32 VocabMask = 0;
     UPROPERTY() FLDDemoAbilityValues Values;
-    // The six branch variants in path order A, B, A1, A2, B1, B2: each is the level-1 definition with its rank steps'
-    // patches applied (the content compiler resolves them); level growth and the rank scales apply on top.
-    UPROPERTY() TArray<FLDDemoAbilityBranch> Branches;
 
     ELDDemoAbilityId GetNativeId() const { return static_cast<ELDDemoAbilityId>(NativeId); }
-    // The variant a branch path names; null for None or a missing path.
-    const FLDDemoAbilityBranch* FindBranch(ELDSkillBranch Path) const
-    {
-        return Branches.FindByPredicate([Path](const FLDDemoAbilityBranch& Row) { return Row.Path == Path && Path != ELDSkillBranch::None; });
-    }
 };
 
 // #198: one of the five point-bought stats; each allocated point adds PerPoint (flat and additive percent terms).
@@ -1236,39 +1088,41 @@ struct FLDDemoCardDefinition
     // that controls (root, stun, silence, disarm or taunt in its level-1 value set).
     UPROPERTY() uint8 HostHitTypes = 0;
     UPROPERTY() bool bHostControl = false;
-    UPROPERTY() int32 DropWeight = 100;
-    // Its relative chance in a card draw (basis points of a plain card); the rare jackpot cards draw less often.
-    UPROPERTY() int64 DrawWeightBp = 10000;
+    // A build card's host terms (one bit per ELDSkillClause) that its skill must provide (its blank or any installed card,
+    // itself included), and the key no second card on that skill may share (a card with a key of its own is one per skill).
+    UPROPERTY() uint16 RequiresMask = 0;
+    UPROPERTY() FName ExclusiveKey;
     // Fixed amounts grow with the holder's level (LDSkillGrowth) like an active's.
     UPROPERTY() TArray<FLDDemoEffectDefinition> Effects;
 
     ELDDemoCardId GetNativeId() const { return static_cast<ELDDemoCardId>(NativeId); }
 };
 
-// One universal final mod: a public rule rewrite of the showdown win or its flagpole (content §4.7). Each card reads only
-// its own terms; the others stay zero.
+// One build card a recipe asks for, at least Copies times.
 USTRUCT()
-struct FLDDemoFinalModDefinition
+struct FLDDemoRecipeCard
+{
+    GENERATED_BODY()
+
+    FLDDemoRecipeCard() = default;
+    FLDDemoRecipeCard(FName InCard, int32 InCopies) : Card(InCard), Copies(InCopies) {}
+
+    UPROPERTY() FName Card;
+    UPROPERTY() int32 Copies = 1;
+};
+
+// A recipe names a crafted skill that holds a signature combination of build cards (LDSkillCraft::MatchRecipe); its name
+// and icon are the display row of its id.
+USTRUCT()
+struct FLDDemoRecipeDefinition
 {
     GENERATED_BODY()
 
     UPROPERTY() FString Id;
-    UPROPERTY() uint8 NativeId = 0;
-    // final_hit_and_run: completed sprays that win.
-    UPROPERTY() int32 Sprays = 0;
-    // final_hit_and_run: how long its graffiti stands before it fades.
-    UPROPERTY() int64 FadeMs = 0;
-    // final_kill_seconds: guard per kill; final_private_pole: the private guard to win.
-    UPROPERTY() int64 GuardMs = 0;
-    // final_private_pole: its spray duration.
-    UPROPERTY() int64 SprayMs = 0;
-    // final_cage: how long the fence stands, and how much damage its holder takes from contenders before it breaks.
-    UPROPERTY() int64 DurationMs = 0;
-    UPROPERTY() int64 HPP2 = 0;
-    // final_private_pole: its spray zone; final_double_yellow: the main zone while the holder owns it.
-    UPROPERTY() FLDDemoRational RadiusCm;
-
-    ELDDemoFinalModId GetNativeId() const { return static_cast<ELDDemoFinalModId>(NativeId); }
+    // Any crafted delivery, or only Delivery.
+    UPROPERTY() bool bAnyDelivery = true;
+    UPROPERTY() ELDDemoTargetMode Delivery = ELDDemoTargetMode::Self;
+    UPROPERTY() TArray<FLDDemoRecipeCard> Cards;
 };
 
 USTRUCT()
@@ -1368,8 +1222,6 @@ struct FLDDemoProgressionDefinition
     UPROPERTY() int64 XPStart = 0;
     UPROPERTY() TArray<int64> XPThresholds;
     UPROPERTY() TArray<int64> XPToNext;
-    // #198: reaching each of these levels enqueues one more active opportunity (after the opening one), distinct and ascending.
-    UPROPERTY() TArray<int32> ActiveOfferLevels;
 };
 
 USTRUCT()
@@ -1381,10 +1233,6 @@ struct FLDDemoWorldReferences
     UPROPERTY() TArray<FString> SpawnIds;
     UPROPERTY() TArray<FString> CampIds;
     UPROPERTY() FString CaptureId;
-    // #198 PK on the original map: the eight ring spawns pk_spawn_0..7 in index order and the fixed off-arena
-    // spectator throw anchor; both resolve through ULDMapRegistry::Resolve like the other anchors.
-    UPROPERTY() TArray<FString> PKSpawnIds;
-    UPROPERTY() FString PKThrowId;
 };
 
 USTRUCT()
@@ -1439,7 +1287,8 @@ struct LOCKDOWN_API FLDDemoContentDefinitions
     UPROPERTY() TArray<FLDDemoStatDefinition> Stats;
     // Spec §7: the build cards, in native id order.
     UPROPERTY() TArray<FLDDemoCardDefinition> Cards;
-    UPROPERTY() TArray<FLDDemoFinalModDefinition> FinalMods;
+    // The crafted skill names, in author order (an earlier row wins a specificity tie).
+    UPROPERTY() TArray<FLDDemoRecipeDefinition> Recipes;
     UPROPERTY() TArray<FLDDemoMonsterDefinition> Monsters;
     UPROPERTY() TArray<FLDDemoCampPlacement> Camps;
     UPROPERTY() FLDDemoBossDefinition Boss;

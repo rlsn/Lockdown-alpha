@@ -30,8 +30,6 @@ struct FLDControlApplication
     int64 RatioBp = 0;
     // #198 F: the exit that applies it (an active, a component such as C02/C06), for C05/C07 bindings.
     FLDCombatSourceRef Source;
-    // #198: a PK spectator's throw (no source body). It reaches arena bodies but never a rest-room player.
-    bool bSpectatorThrow = false;
 };
 
 // Hard-control diminishing returns of one body (#112 cross-session contract 6): a hard control landing while a previous one is active
@@ -41,6 +39,26 @@ struct FLDHardControlChain
 {
     int32 Count = 0;
     int64 WindowEndMs = 0;
+};
+
+// Forced-displacement diminishing of one body (knockbacks, pulls, swaps): inside a shared window the pushes keep 100%,
+// 65%, then 35% of their distance; after the third the body stands steady (immune to forced displacement, not to damage)
+// until SteadyUntilMs. The window ends DisplacementWindowMs after the latest push.
+struct FLDDisplacementChain
+{
+    int32 Count = 0;
+    int64 WindowEndMs = 0;
+    int64 SteadyUntilMs = 0;
+};
+
+// The hard-control budget of one body: inside any rolling HardControlBudgetWindowMs it takes at most HardControlBudgetMs of
+// hard control (after diminishing); the control that crosses it is cut short and the body is immune to hard control for
+// HardControlImmuneMs after it ends.
+struct FLDHardControlBudget
+{
+    struct FLanded { int64 StartMs = 0; int64 DurationMs = 0; };
+    TArray<FLanded> Landed;
+    int64 ImmuneUntilMs = 0;
 };
 
 // C-10 prototype "急眼了" (-LDProtoAgency, docs/systems/COMBAT_AND_GROWTH.md): a contender's weighted loss of agency over
@@ -173,4 +191,17 @@ namespace LDCombatControl
     LOCKDOWN_API bool AgencyKnockbackRolls(FLDAgencyMeter& Meter, int64 NowMs, int64 EndMs, const FLDAgencyParams& Params);
     // The hard-control chain window (DiminishHardControl), which also links knockbacks into one chain.
     constexpr int64 HardControlChainWindowMs = 2000;
+
+    constexpr int64 DisplacementWindowMs = 2000;
+    constexpr int64 DisplacementSteadyMs = 1000;
+    // The share (basis points) a forced displacement at NowMs that travels until EndMs keeps, advancing Chain: 0 while the
+    // body stands steady (the push does not land and the chain is untouched). The third push of a window makes the body
+    // steady from EndMs for DisplacementSteadyMs and starts a new window.
+    LOCKDOWN_API int64 DiminishDisplacement(FLDDisplacementChain& Chain, int64 NowMs, int64 EndMs);
+
+    constexpr int64 HardControlBudgetWindowMs = 5000;
+    constexpr int64 HardControlBudgetMs = 2500;
+    constexpr int64 HardControlImmuneMs = 1500;
+    // The part of a (diminished) hard control landing at NowMs that the budget allows, recording it: 0 while immune.
+    LOCKDOWN_API int64 BudgetHardControl(FLDHardControlBudget& Budget, int64 NowMs, int64 DurationMs);
 }

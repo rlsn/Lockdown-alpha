@@ -86,7 +86,7 @@ bool LDStaticScene::Read(const UWorld& World, const ULDArtCatalog& Assets,
         }
     }
     Hidden.Sort();
-    if (Placements.IsEmpty()) { return Fail(TEXT("The saved Demo map contains no editable scene visuals.")); }
+    // A map whose art is all its author's own (untagged) actors has no scene visuals; the index is then empty.
     Error.Reset(); return true;
 }
 
@@ -116,6 +116,45 @@ FString LDStaticScene::OptionalCopyId(const FString& Id, const FString& ObjectNa
     return Id.Left(63 - Suffix.Len()) + Suffix;
 }
 
+bool LDStaticScene::CampMemberId(const AActor& Actor, const FLDDemoWorldGeometry& Base, FString& OutId, int32& OutSlot, FString& Error)
+{
+    OutId = Value(Actor, TEXT("LDSceneMember:"));
+    OutSlot = INDEX_NONE;
+    const AActor* Parent = Actor.GetAttachParentActor();
+    if (OutId.IsEmpty() || !Parent) { return true; }
+    const FString PrototypeId = Value(*Parent,TEXT("LDScenePrototypeAnchor:"));
+    const auto* Prototype = Base.Anchors.FindByPredicate([&](const auto& A) { return A.Id == PrototypeId; });
+    int32 Slot = INDEX_NONE;
+    const auto* Centre = Cast<ALDLayoutPoint>(Parent);
+    const bool bAuthored = Centre && Centre->bUseAuthoredCampMembers;
+    if (bAuthored)
+    {
+        const FString Text=Value(Actor,TEXT("LDSceneMemberSlot:"));
+        Slot=FCString::Atoi(*Text);
+        if (Slot<0 || FString::FromInt(Slot)!=Text)
+        {
+            Error = TEXT("Authored camp member needs a nonnegative integer slot: ")+Actor.GetPathName();
+            return false;
+        }
+    }
+    else if (Prototype)
+    {
+        Slot = Prototype->Members.IndexOfByPredicate([&](const auto& M) { return M.Id == OutId; });
+        if (Slot==INDEX_NONE)
+        {
+            // The saved slot survives renumbering and copying a complete group.
+            const FString Text=Value(Actor,TEXT("LDSceneMemberSlot:"));
+            if (Text.IsNumeric()) { Slot=FCString::Atoi(*Text); }
+        }
+    }
+    if (Prototype && Prototype->Kind == ELDDemoWorldAnchorKind::Camp && (bAuthored ? Slot>=0 : Prototype->Members.IsValidIndex(Slot)))
+    {
+        OutId=FString::Printf(TEXT("%s_%d"),*Value(*Parent,TEXT("LDSceneAnchor:")),Slot);
+        OutSlot=Slot;
+    }
+    return true;
+}
+
 bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeometry& Base,
     FLDDemoWorldGeometry& Out, FString& Error, bool bForPlay)
 {
@@ -126,27 +165,19 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
     TMap<FString, FString> Prototypes;
     TMap<FString, const AActor*> Points;
     TArray<FString> FieldStartIds;
-    TMap<FString, const ALDLayoutPoint*> SharedTraining;
     auto Fail = [&](const FString& Why) { Error = Why; return false; };
     for (const AActor* Actor : World.PersistentLevel->Actors)
     {
         if (!Actor || Actor->IsEditorOnly()) { continue; }
         if (Actor == World.GetDefaultBrush()) { continue; }
         if (bForPlay && (!Value(*Actor,TEXT("LDSceneAnchor:")).IsEmpty()
-            || !Value(*Actor,TEXT("LDSceneMember:")).IsEmpty()
-            || (Cast<ALDLayoutPoint>(Actor) && CastChecked<ALDLayoutPoint>(Actor)->bSharedTrainingDummy)))
+            || !Value(*Actor,TEXT("LDSceneMember:")).IsEmpty()))
         {
             for (const AActor* Parent=Actor->GetAttachParentActor();Parent;Parent=Parent->GetAttachParentActor())
             {
                 if (Parent->IsEditorOnly())
                 { return Fail(TEXT("Runtime layout point has an editor-only attachment ancestor that cook would strip: ")+Actor->GetPathName()+TEXT(" -> ")+Parent->GetPathName()); }
             }
-        }
-        if (const auto* Layout = Cast<ALDLayoutPoint>(Actor); Layout && Layout->bSharedTrainingDummy)
-        {
-            if (!bForPlay) { return Fail(TEXT("Shared training points are authored in the saved level; the source snapshot exporter does not support them.")); }
-            SharedTraining.Add(Layout->SharedTrainingId(), Layout);
-            continue;
         }
         if (!bForPlay && !Actor->ActorHasTag(LDDemoWorld::StaticGeometryTag))
         {
@@ -177,33 +208,8 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
         }
         const FString Anchor = Value(*Actor, TEXT("LDSceneAnchor:"));
         FString Member = Value(*Actor, TEXT("LDSceneMember:"));
-        if (bForPlay && !Member.IsEmpty() && Actor->GetAttachParentActor())
-        {
-            const AActor* Parent = Actor->GetAttachParentActor();
-            const FString PrototypeId = Value(*Parent,TEXT("LDScenePrototypeAnchor:"));
-            const auto* Prototype = Base.Anchors.FindByPredicate([&](const auto& A) { return A.Id == PrototypeId; });
-            int32 Slot = INDEX_NONE;
-            const auto* Centre = Cast<ALDLayoutPoint>(Parent);
-            const bool bAuthored = Centre && Centre->bUseAuthoredCampMembers;
-            if (bAuthored)
-            {
-                const FString Text=Value(*Actor,TEXT("LDSceneMemberSlot:"));
-                Slot=FCString::Atoi(*Text);
-                if (Slot<0 || FString::FromInt(Slot)!=Text) { return Fail(TEXT("Authored camp member needs a nonnegative integer slot: ")+Actor->GetPathName()); }
-            }
-            else if (Prototype)
-            {
-                Slot = Prototype->Members.IndexOfByPredicate([&](const auto& M) { return M.Id == Member; });
-                if (Slot==INDEX_NONE)
-                {
-                    // The saved slot survives renumbering and copying a complete group.
-                    const FString Text=Value(*Actor,TEXT("LDSceneMemberSlot:"));
-                    if (Text.IsNumeric()) { Slot=FCString::Atoi(*Text); }
-                }
-            }
-            if (Prototype && Prototype->Kind == ELDDemoWorldAnchorKind::Camp && (bAuthored ? Slot>=0 : Prototype->Members.IsValidIndex(Slot)))
-            { Member=FString::Printf(TEXT("%s_%d"),*Value(*Parent,TEXT("LDSceneAnchor:")),Slot); }
-        }
+        int32 MemberSlot = INDEX_NONE;
+        if (bForPlay && !CampMemberId(*Actor, Base, Member, MemberSlot, Error)) { return false; }
         const auto* Start = Cast<APlayerStart>(Actor);
         FString Id = Start ? Start->PlayerStartTag.ToString() : !Anchor.IsEmpty() ? Anchor : Member;
         if (bForPlay && Start)
@@ -517,37 +523,27 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
             Member.PositionCm = Point(Home->GetActorLocation());
         }
     }
-    TArray<FString> SharedIds;
-    SharedTraining.GetKeys(SharedIds);
-    SharedIds.Sort();
-    for (const FString& Id : SharedIds)
-    {
-        auto& Anchor = Out.Anchors.AddDefaulted_GetRef();
-        Anchor.Id = Id;
-        Anchor.Kind = ELDDemoWorldAnchorKind::TrainingDummy;
-        Anchor.SurfaceId = Base.Surfaces[0].Id;
-        Anchor.PositionCm = Point(SharedTraining[Id]->GetActorLocation());
-    }
     bool HasFinalPoint = false;
     for (int32 Slot = 0; Slot < LDDemoWorld::FinalSpawns; ++Slot)
     {
         HasFinalPoint |= Points.Contains(LDDemoWorld::FinalSpawnId(Slot));
     }
-    HasFinalPoint |= Points.Contains(LDDemoWorld::FinalCaptureId());
+    for (int32 Index = 0; Index < LDDemoWorld::FinalTurfCount; ++Index) { HasFinalPoint |= Points.Contains(LDDemoWorld::FinalTurfId(Index)); }
+    for (int32 Index = 0; Index < LDDemoWorld::FinalDeliveryCount; ++Index) { HasFinalPoint |= Points.Contains(LDDemoWorld::FinalDeliveryId(Index)); }
     const bool HasFinalAnchor = Out.Anchors.ContainsByPredicate([](const FLDDemoWorldAnchor& Anchor)
     {
-        return Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture;
+        return Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf || Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery;
     });
     if (HasFinalPoint || HasFinalAnchor)
     {
         const auto AddFinalAnchor = [&](const FString& Id, ELDDemoWorldAnchorKind Kind)
         {
             const AActor* Actor = Points.FindRef(Id);
-            if (!Actor) { return Fail(TEXT("Missing saved final-arena anchor: ") + Id); }
+            if (!Actor) { return Fail(TEXT("Missing saved final-field anchor: ") + Id); }
             auto* Existing = Out.Anchors.FindByPredicate([&](const FLDDemoWorldAnchor& Anchor) { return Anchor.Id == Id; });
             if (Existing)
             {
-                if (Existing->Kind != Kind) { return Fail(TEXT("Final-arena anchor kind changed: ") + Id); }
+                if (Existing->Kind != Kind) { return Fail(TEXT("Final-field anchor kind changed: ") + Id); }
                 return true;
             }
             auto& Anchor = Out.Anchors.AddDefaulted_GetRef();
@@ -561,7 +557,14 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
         {
             if (!AddFinalAnchor(LDDemoWorld::FinalSpawnId(Slot), ELDDemoWorldAnchorKind::FinalSpawn)) { return false; }
         }
-        if (!AddFinalAnchor(LDDemoWorld::FinalCaptureId(), ELDDemoWorldAnchorKind::FinalCapture)) { return false; }
+        for (int32 Index = 0; Index < LDDemoWorld::FinalTurfCount; ++Index)
+        {
+            if (!AddFinalAnchor(LDDemoWorld::FinalTurfId(Index), ELDDemoWorldAnchorKind::FinalTurf)) { return false; }
+        }
+        for (int32 Index = 0; Index < LDDemoWorld::FinalDeliveryCount; ++Index)
+        {
+            if (!AddFinalAnchor(LDDemoWorld::FinalDeliveryId(Index), ELDDemoWorldAnchorKind::FinalDelivery)) { return false; }
+        }
     }
     Error.Reset(); return true;
 }

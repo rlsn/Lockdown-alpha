@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Framework/LDGameMode.h"
 #include "LDPropHits.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatMechanics.h"
@@ -103,7 +104,9 @@ bool ALDCombatDirector::HealBody(FLDBodyCombatState& Body, int64 AmountP2, const
     }
     if (Healed==0) { return false; }
     if (OutApplied) { *OutApplied=Healed; }
-    if (FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId); Record && Body.Victim.Kind==ELDVictimKind::Contender)
+    // Rest training (#406) grows nothing.
+    if (FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId); Record && Body.Victim.Kind==ELDVictimKind::Contender
+        && Body.IsolationGroup!=ALDGameMode::RestIsolationGroup())
     {
         TArray<FLDPassiveEffectRef> Fat;
         FString CardError;
@@ -260,6 +263,24 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     }
     auto* Movement=Cast<ULDCharacterMovementComponent>(Target.GetCharacterMovement());
     if (!Movement) { Error=TEXT("Knockback requires the Demo character movement."); return false; }
+    // Crowd protection: another body's pushes and pulls diminish in a shared window and miss a steady body.
+    FLDDisplacementChain Displacement=Body.Displacement;
+    if (Hit.SourceEntity!=Body.Victim.EntityId)
+    {
+        const int64 KeepBp=LDCombatControl::DiminishDisplacement(Displacement,NowMs,NowMs+FMath::Max<int64>(Hit.KnockbackMs,0));
+        if (KeepBp<=0) { return true; }
+        if (KeepBp<10000)
+        {
+            Hit.KnockbackCm*=double(KeepBp)/10000.;
+            Hit.KnockbackMs=FMath::Max<int64>(1,Hit.KnockbackMs*KeepBp/10000);
+        }
+    }
+    // flop: a flopping body voids another body's push.
+    {
+        bool bVoided=false;
+        if (!TryFlop(Body,Hit,NowMs,bVoided,Error)) { return false; }
+        if (bVoided) { return true; }
+    }
     // The control itself (window, interruptions, order drop, spray, assists) commits through the single control path.
     FLDControlApplication App;
     App.Kind=ELDControlKind::Knockback;
@@ -271,6 +292,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     App.DurationMs=Hit.KnockbackMs;
     if (!CommitControl(Body,App,NowMs,bApplied,Error)) { return false; }
     if (!bApplied) { return true; }
+    Body.Displacement=Displacement;
     Body.DashContact.Reset();
     // B12: a knocked-back dash is cancelled, never completed.
     Body.VoluntaryDash.Reset();
@@ -279,10 +301,19 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     // A push is blocked by bodies as well as static geometry (#198 F: C02 reads its first real block).
     // Spec §8.3: a body on an enemy's ice slides GROUND.IceDisplacementScale as far.
     double PushCm=Hit.KnockbackCm;
-    if (!Hit.bKnockbackPull)
+    // Displacement resistance (size, a resisting window, a steadying zone): another body's pushes and pulls travel the kept
+    // share, never below DisplacementKeepFloorBp.
+    // slide_on: the body slides on along the push after it (at the push's speed, kept like the push).
+    int64 PushMs=Hit.KnockbackMs;
+    if (Hit.KnockbackSlideCm>0 && Hit.KnockbackCm>0)
     {
-        const int64 KeepBp=HulkingKnockbackKeepBp(Body);
-        if (KeepBp>0 && KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
+        PushMs+=int64(double(Hit.KnockbackMs)*Hit.KnockbackSlideCm/Hit.KnockbackCm);
+        PushCm+=Hit.KnockbackSlideCm;
+    }
+    if (Hit.SourceEntity!=Body.Victim.EntityId)
+    {
+        const int64 KeepBp=DisplacementKeepBp(Body,FootOf(Target),NowMs);
+        if (KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
     }
     if (Body.bOnEnemyIce)
     {
@@ -290,12 +321,25 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         if (!GroundTerms(Ground,Error)) { return false; }
         PushCm*=double(Ground.IceDisplacementScaleBp)/10000.;
     }
-    if (!Movement->StartDemoDash(Direction,PushCm,double(Hit.KnockbackMs)/1000.,Error,true))
+    if (!Movement->StartDemoDash(Direction,PushCm,double(PushMs)/1000.,Error,true))
     { Error=TEXT("Knockback: ")+Error; return false; }
     if (!WatchKnockbackImpact(Target,Body,Hit,Direction,NowMs,Error)) { return false; }
     UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_KNOCKBACK victim=%s source=%s cm=%.0f ms=%lld pull=%d"),*Body.Victim.EntityId.ToString(),
         *Hit.SourceEntity.ToString(),Hit.KnockbackCm,Hit.KnockbackMs,Hit.bKnockbackPull ? 1 : 0);
     return true;
+}
+
+int64 ALDCombatDirector::DisplacementKeepBp(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const
+{
+    int64 KeepBp=FMath::Clamp<int64>(HulkingKnockbackKeepBp(Body),0,10000);
+    if (Body.ResistUntilMs>NowMs) { KeepBp=KeepBp*FMath::Clamp<int64>(Body.ResistKeepBp,0,10000)/10000; }
+    for (const FLDCombatZone& Zone : Zones)
+    {
+        if (Zone.SourceEntity==Body.Victim.EntityId && Zone.SteadyKeepBp<10000 && Zone.EndMs>NowMs && NowMs>=Zone.StartMs
+            && FVector::DistSquared2D(Foot,Zone.CentreCm)<=Zone.RadiusCm*Zone.RadiusCm)
+        { KeepBp=KeepBp*FMath::Max<int64>(Zone.SteadyKeepBp,0)/10000; }
+    }
+    return FMath::Max(KeepBp,DisplacementKeepFloorBp);
 }
 
 bool ALDCombatDirector::ExpireMechanics(FLDBodyCombatState& Body, int64 NowMs)
@@ -325,7 +369,6 @@ int64 ALDCombatDirector::NextMechanicsDueMs(int64 NowMs) const
         if (Zone.BurnStacks>0 && Zone.NextBurnAtMs<Zone.EndMs) { Consider(Zone.NextBurnAtMs); }
         Consider(Zone.EndMs);
     }
-    for (const auto& Channel : Channels) { Consider(Channel.NextPulseMs); }
     for (const auto& Ground : GroundEffects) { Consider(Ground.ReadyAtMs); if (Ground.bTrap) { Consider(Ground.ExpiresAtMs); } }
     Consider(NextElementsDueMs(NowMs));
     return Due;
@@ -339,8 +382,6 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
         FLDCombatZone& Zone=Zones[Index];
         ALDCharacter* HolderActor=nullptr;
         FLDBodyCombatState* Holder=FindBody(Zone.SourceBody,&HolderActor);
-        // M16: a tethered zone follows its living caster before any check; a dead one leaves it where it was.
-        if (Zone.bTether && Holder && HolderActor && !Holder->bPendingDeath) { Zone.CentreCm=FootOf(*HolderActor); }
         const auto Inside=[this,&Zone,Holder](TArray<FLDCombatBodyRef>& Out, FString& InError)
         { return CollectAreaTargets(Zone.CentreCm,Zone.RadiusCm,Holder,Zone.SourceEntity,Out,InError); };
         const auto Emit=[this,&Zone](const FLDCombatBodyRef& Target)->FLDCombatHit&
@@ -366,10 +407,28 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
             {
                 if (!EmitZonePulse(Zone,Error)) { Error=TEXT("Zone pulse: ")+Error; return false; }
             }
-            // S20 A2: the owner standing inside gains momentum every pulse.
-            if (Zone.MomentumP2>0 && Holder && HolderActor && !Holder->bPendingDeath
-                && FVector::Dist2D(Zone.CentreCm,FootOf(*HolderActor))<=Zone.RadiusCm)
-            { GrantMomentum(*Holder,Zone.MomentumP2,ELDMomentumBook::Skill); }
+            // zone_push: the enemies inside the fan's cone are blown outward for one pulse (a push of the movement, kept by
+            // their displacement resistance, not a control).
+            if (Zone.PushCm>0)
+            {
+                TArray<FLDCombatBodyRef> Blown;
+                if (!Inside(Blown,Error)) { Error=TEXT("Zone push: ")+Error; return false; }
+                const double CosHalf=FMath::Cos(FMath::DegreesToRadians(Zone.PushAngleDeg*.5));
+                for (const FLDCombatBodyRef& Ref : Blown)
+                {
+                    ALDCharacter* BlownActor=nullptr;
+                    FLDBodyCombatState* BlownBody=FindBody(Ref,&BlownActor);
+                    if (!BlownBody || !BlownActor || BlownBody->bPendingDeath) { continue; }
+                    const FVector Out=FootOf(*BlownActor)-Zone.CentreCm;
+                    const FVector Way=FVector(Out.X,Out.Y,0.).GetSafeNormal();
+                    if (Way.IsNearlyZero() || FVector::DotProduct(Way,Zone.Facing)<CosHalf) { continue; }
+                    auto* BlownMove=Cast<ULDCharacterMovementComponent>(BlownActor->GetCharacterMovement());
+                    const double Keep=double(DisplacementKeepBp(*BlownBody,FootOf(*BlownActor),NowMs))/10000.;
+                    FString PushError;
+                    if (BlownMove && !BlownMove->StartDemoDash(Way,Zone.PushCm*Keep,double(FMath::Max<int64>(Zone.IntervalMs,50))/1000.,PushError,true))
+                    { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_FAN_PUSH_REFUSED victim=%s error=%s"),*LDLog::Id(Ref.Victim.EntityId),*PushError); }
+                }
+            }
         }
         while (Zone.bSlow && Zone.NextSlowAtMs>0 && Zone.NextSlowAtMs<=NowMs && Zone.NextSlowAtMs<Zone.EndMs)
         {
@@ -404,51 +463,12 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
             }
             Zone.NextBurnAtMs+=Zone.BurnIntervalMs;
         }
-        // #198 zone_haste: the owner's move speed while its foot stands inside.
-        if (Zone.HasteBp>0) { UpdateZoneHaste(Zone,NowMs); }
         if (Zone.EndMs<=NowMs)
         {
             Zones.RemoveAt(Index);
         }
     }
-    return true;
-}
-
-void ALDCombatDirector::UpdateZoneHaste(const FLDCombatZone& Zone, int64 NowMs)
-{
-    for (auto& Pair : Bodies)
-    {
-        FLDBodyCombatState& Body=Pair.Value;
-        const ALDCharacter* Actor=Pair.Key.Get();
-        // Spec §9 S20: its owner and the owner's current-match teammates (the PK group and side it was released in); never
-        // an enemy.
-        const bool bOwner=Body.Victim.EntityId==Zone.SourceEntity;
-        const bool bMate=!bOwner && Zone.OwnerPKSide!=0 && Body.PKSide==Zone.OwnerPKSide
-            && Body.IsolationGroup==Zone.OwnerGroup && Body.Victim.Kind==ELDVictimKind::Contender;
-        const bool bHeld=Body.TimedBonuses.ContainsByPredicate([&Zone](const FLDCombatTimedBonus& Row)
-        { return Row.EffectId==Zone.EffectId; });
-        if (!bOwner && !bMate && !bHeld) { continue; }
-        const bool bInside=(bOwner || bMate) && Actor && !Body.bPendingDeath && !Body.bSuspended && NowMs<Zone.EndMs
-            && FVector::DistSquared2D(Zone.CentreCm,FootOf(*Actor))<=Zone.RadiusCm*Zone.RadiusCm;
-        if (bInside && !bHeld)
-        {
-            FLDCombatTimedBonus Bonus;
-            Bonus.EffectId=Zone.EffectId;
-            Bonus.SourceDefinition=Zone.Source.DefinitionId;
-            FLDDemoStatBonus& Speed=Bonus.Stats.AddDefaulted_GetRef();
-            Speed.Stat=ELDDemoBonusStat::MoveSpeedBonusRatio;
-            Speed.Amount=Zone.HasteBp;
-            Bonus.ExpiresAtMs=Zone.EndMs;
-            LDTactical::ApplyTimedBonus(Body.TimedBonuses,Bonus);
-        }
-        else if (!bInside && bHeld)
-        {
-            Body.TimedBonuses.RemoveAll([&Zone](const FLDCombatTimedBonus& Row) { return Row.EffectId==Zone.EffectId; });
-        }
-        else { continue; }
-        ++Body.StateRevision;
-        MarkViewChanged(Body.Victim.EntityId);
-    }
+    return AdvanceLibrary(NowMs,Error);
 }
 
 void ALDCombatDirector::FillMechanicsTemplate(const FLDDemoAbilityValues& Values, const FVector& OriginFoot, FLDCombatHit& Template) const
@@ -462,8 +482,6 @@ void ALDCombatDirector::FillMechanicsTemplate(const FLDDemoAbilityValues& Values
         Template.bKnockbackFromAnchor=true;
         Template.KnockbackAnchorCm=OriginFoot;
     }
-    if (const auto* Slow=FindOp(Values,ELDDemoEffectOp::AttackSlow))
-    { Template.AttackSlowBp=Slow->RatioBp; Template.AttackSlowMs=Slow->DurationMs; }
 }
 
 bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
@@ -475,26 +493,39 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     if (!Mode) { Error=TEXT("Release mechanics require the current core."); return false; }
     const int64 Now=Mode->GetAuthorityNowMs();
     const FLDDemoAbilityValues& Values=Terms.Values;
-    const FLDDemoEffectDefinition* ZoneDef=FindOp(Values,ELDDemoEffectOp::Zone);
-    if (ZoneDef)
+    if (!bLandingDelivery && !ReleaseLibrary(Body,Source,Terms,OriginFoot,TargetPoint,ReleaseDirection,EffectId,Now,Error)) { return false; }
+    // A flight's zone waits for its landing (LandProjectile).
+    if (FindOp(Values,ELDDemoEffectOp::Zone) && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !bLandingDelivery) { return true; }
+    // Every ground layer is its own zone on the one centre: the delivery's own and each distinct zone card's (its radius,
+    // pulses, life and payload; LDSkillCraft::AddCopy keeps them apart).
+    for (const FLDDemoEffectDefinition& LayerRow : Values.Effects)
     {
+        if (LayerRow.GetOp()!=ELDDemoEffectOp::Zone) { continue; }
+        const FLDDemoEffectDefinition* ZoneDef=&LayerRow;
+        const auto InLayer=[&Values,ZoneDef](ELDDemoEffectOp Op)
+        {
+            return Values.Effects.FindByPredicate([Op,ZoneDef](const FLDDemoEffectDefinition& Row)
+            { return Row.GetOp()==Op && Row.Layer==ZoneDef->Layer; });
+        };
         FLDCombatZone Zone;
         Zone.EffectId=EffectId;
-        Zone.CastLedger=MoveTemp(CastLedger);
+        // Its own observed key: a crafted release may leave an impact or a trap under the same effect id.
+        Zone.ObservedKey=FGuid::NewGuid();
+        Zone.CastLedger=CastLedger;
         Zone.SourceBody={Body.Victim,Body.Identity};
         Zone.SourceEntity=Body.Victim.EntityId;
         Zone.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
         Zone.Source=Source;
         // A ground point zone sits at the requested point (its height taken from the caster's foot); a dash leaves
-        // its zone at the start foot.
-        Zone.CentreCm=FindOp(Values,ELDDemoEffectOp::Dash) ? OriginFoot : FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
+        // its zone at the start foot and a self cast whose hits name a self area (a crafted skill's zone) around the caster's
+        // release foot. The self area is part of the test: no fixed active leaves a zone from a self area, so fixed releases
+        // keep the point they always used.
+        const bool bSelfAreaZone=Terms.Target.Mode==ELDDemoTargetMode::Self && FindOp(Values,ELDDemoEffectOp::SelfArea);
+        // A ground point zone stays on its point even when the release also dashes its caster (a crafted forward dash).
+        const bool bDashZone=FindOp(Values,ELDDemoEffectOp::Dash) && Terms.Target.Mode!=ELDDemoTargetMode::GroundPoint;
+        Zone.CentreCm=bDashZone || bSelfAreaZone
+            ? OriginFoot : FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
         Zone.RadiusCm=Cm(ZoneDef->RadiusCm);
-        // A branch tether: the zone rides on the caster's foot (its radius already scaled by CompileActive).
-        if (Terms.ZoneTether.IsSet())
-        {
-            Zone.bTether=true;
-            Zone.CentreCm=OriginFoot;
-        }
         Zone.StartMs=Now;
         Zone.DelayMs=ZoneDef->DelayMs;
         Zone.IntervalMs=ZoneDef->IntervalMs;
@@ -503,7 +534,7 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.SourceADP2=Body.AttributeProjection.Final.ADP2;
         Zone.SourceAPP2=Body.AttributeProjection.Final.APP2;
         // #198: every interval from the zone's start, each enemy inside is slowed for DurationMs.
-        if (const FLDDemoEffectDefinition* Slow=FindOp(Values,ELDDemoEffectOp::ZoneSlow))
+        if (const FLDDemoEffectDefinition* Slow=InLayer(ELDDemoEffectOp::ZoneSlow))
         {
             if (Slow->IntervalMs<=0 || Slow->DurationMs<=0 || Slow->RatioBp<=0)
             {
@@ -521,9 +552,9 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.ElementAPP2=FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0);
         // #147: burn layers on the enemies inside. #198 S08: a damaging zone's burn beats with its pulses and rides on them
         // (one element batch per pulse); a burn of another rhythm is no approved zone shape.
-        if (const FLDDemoEffectDefinition* Burn=FindOp(Values,ELDDemoEffectOp::ZoneBurn))
+        if (const FLDDemoEffectDefinition* Burn=InLayer(ELDDemoEffectOp::ZoneBurn))
         {
-            if (FindOp(Values,ELDDemoEffectOp::ZoneDamage))
+            if (InLayer(ELDDemoEffectOp::ZoneDamage))
             {
                 if (Burn->IntervalMs!=ZoneDef->IntervalMs || ZoneDef->DelayMs!=0
                     || int64(ZoneDef->Count)*ZoneDef->IntervalMs!=ZoneDef->DurationMs)
@@ -541,23 +572,25 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             }
         }
         // #198: wet on every pulse, and the owner's (and its current-match teammates') move speed inside.
-        Zone.bWet=FindOp(Values,ELDDemoEffectOp::ZoneWet)!=nullptr;
-        // Skill branches: the owner's cut and momentum inside (S08 A2, S20 A2).
-        if (const FLDDemoEffectDefinition* Guard=FindOp(Values,ELDDemoEffectOp::ZoneGuard)) { Zone.GuardBp=Guard->RatioBp; }
-        if (const FLDDemoEffectDefinition* Gain=FindOp(Values,ELDDemoEffectOp::ZoneMomentum)) { Zone.MomentumP2=Gain->BaseP2; }
-        if (const FLDDemoEffectDefinition* Haste=FindOp(Values,ELDDemoEffectOp::ZoneHaste))
-        {
-            Zone.HasteBp=Haste->RatioBp;
-            Zone.OwnerGroup=Body.IsolationGroup;
-            Zone.OwnerPKSide=Body.PKSide;
-        }
-        if (const FLDDemoEffectDefinition* Damage=FindOp(Values,ELDDemoEffectOp::ZoneDamage))
+        Zone.bWet=InLayer(ELDDemoEffectOp::ZoneWet)!=nullptr;
+        if (const FLDDemoEffectDefinition* Damage=InLayer(ELDDemoEffectOp::ZoneDamage))
         {
             Zone.bDamage=true;
             Zone.BaseP2=Damage->BaseP2;
             Zone.ADRatioBp=Damage->ADRatioBp;
             Zone.APRatioBp=Damage->APRatioBp;
             Zone.DamageType=Damage->DamageType;
+        }
+        // zone_steady (any card of the skill): its owner resists displacement inside every zone of the release.
+        if (const FLDDemoEffectDefinition* Steady=FindOp(Values,ELDDemoEffectOp::ZoneSteady)) { Zone.SteadyKeepBp=Steady->RatioBp; }
+        // zone_follow: a self zone stands on its owner; zone_push (its own layer): every pulse blows the cone of the cast.
+        Zone.bFollow=Terms.Target.Mode==ELDDemoTargetMode::Self && FindOp(Values,ELDDemoEffectOp::ZoneFollow)!=nullptr;
+        if (const FLDDemoEffectDefinition* Push=InLayer(ELDDemoEffectOp::ZonePush))
+        {
+            Zone.PushCm=Cm(Push->DistanceCm);
+            Zone.PushAngleDeg=Cm(Push->AngleDegrees);
+            const FVector Aim(ReleaseDirection.X,ReleaseDirection.Y,0.);
+            Zone.Facing=Aim.IsNearlyZero() ? FVector::ForwardVector : Aim.GetSafeNormal();
         }
         Zone.CreatedSerial=++NextAreaSerial;
         Zones.Add(MoveTemp(Zone));

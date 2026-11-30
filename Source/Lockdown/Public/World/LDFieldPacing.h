@@ -92,7 +92,9 @@ namespace LDFieldPacing
 // The match's mid-field objective (one at a time).
 struct LOCKDOWN_API FLDObjectiveState
 {
-    int64 SegmentMs = 0, StartMs = 0, AnnounceLeadMs = 0, FlagWindowMs = 0, FlagSprayMs = 0, ArenaMs = 0;
+    // Field progress T at which each timed segment starts (MATCH.FieldSegmentSec).
+    TArray<int64> SegmentStartsMs;
+    int64 StartMs = 0, AnnounceLeadMs = 0, FlagWindowMs = 0, FlagSprayMs = 0, ArenaMs = 0;
     double FlagRadiusCm = 0, ArenaRadiusCm = 0;
     TArray<LDFieldPacing::FPoint> MiniFlags;
     FVector ArenaCentreCm = FVector::ZeroVector;
@@ -104,7 +106,7 @@ struct LOCKDOWN_API FLDObjectiveState
     TMap<FGuid, int64> ArenaDamageP2;
     TMap<FGuid, int64> ArenaLastHitT;
 
-    bool IsActive() const { return SegmentMs > 0 && Seed != 0; }
+    bool IsActive() const { return !SegmentStartsMs.IsEmpty() && Seed != 0; }
     bool Begin(const FLDDemoContentParameters& Parameters, TConstArrayView<LDFieldPacing::FPoint> Flags, const FVector& Arena,
         uint64 InSeed, FString& Error);
     // Field progress T of the next announce, open or close of a timed segment's objective, MAX_int64 when none is left.

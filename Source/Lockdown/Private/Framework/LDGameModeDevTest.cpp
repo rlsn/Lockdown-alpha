@@ -52,10 +52,6 @@ bool ALDGameMode::DevSetCountdownPaused(bool bPaused, const FLDGameplayWritePerm
     {
         Showdown.StartedAtMs += Shift;
         Showdown.EndsAtMs += Shift;
-        Showdown.ClosureAtMs += Shift;
-        Showdown.RespawnsCloseAtMs += Shift;
-        ShowdownRingSettledThroughMs += Shift;
-        ShowdownRingTickAtMs += Shift;
     }
     PublishTimeline();
     bPublicMatchDirty = true;
@@ -81,10 +77,6 @@ bool ALDGameMode::DevAdvanceCountdown(int64 SkipMs, const FLDGameplayWritePermit
         {
             Showdown.StartedAtMs -= Skip;
             Showdown.EndsAtMs -= Skip;
-            Showdown.ClosureAtMs -= Skip;
-            Showdown.RespawnsCloseAtMs -= Skip;
-            ShowdownRingSettledThroughMs -= Skip;
-            ShowdownRingTickAtMs -= Skip;
         }
         PublishTimeline();
         bPublicMatchDirty = true;
@@ -113,8 +105,6 @@ bool ALDGameMode::DevSkipPreparation(const FLDGameplayWritePermit& Permit, FStri
     { if (Error.IsEmpty()) { Error = TEXT("入场检查失败：地图未就绪，角色保留在原处"); } return false; }
     TArray<FLDTimelineEvent> Events;
     if (!Timeline.DevFinishPreparation(Permit.GetBoundary().AtMs, Events, Error)) { return false; }
-    RestSignups.Reset();
-    LockedEntrants.Reset();
     if (!ApplyTimelineEvents(Events, Permit, Error)) { return false; }
     PublishTimeline();
     Error = TEXT("准备已跳过，正在进入场景");
@@ -157,25 +147,10 @@ bool ALDGameMode::DevTeleport(const FGuid& Contender, const FVector& CameraPosit
     }
     Movement->StopMovementImmediately();
     Movement->SetMovementMode(MOVE_Walking);
-    Movement->FindFloor(Origin, Movement->CurrentFloor, false);
-    Movement->SetBaseFromFloor(Movement->CurrentFloor);
-    // Keep the current life's native sequence and retained acknowledgements. Only the discontinuity's pose changes.
-    Life->MotionLastFoot = Movement->GetActorFeetLocation();
-    Life->MotionGrounded = Movement->CurrentFloor.IsWalkableFloor();
-    Life->MotionFloor = Movement->CurrentFloor.HitResult.GetComponent();
-    // Teleport is a discontinuity: update presence at this boundary, never sweep through intermediate circles.
-    // A rest body is no longer on the spray roster (its field life retired at the boundary): like the motion path,
-    // it has no presence to rejudge.
-    if (CaptureTracks.Contains(Contender) && CaptureReducer.IsActive() && CaptureReducer.IsCommittedAliveBody(Life->Body))
-    {
-        FLDCaptureEventTime At;
-        At.Seconds = AuthorityStep.EndServerSeconds;
-        At.BucketMs = Permit.GetBoundary().AtMs;
-        if (!RejudgeCapturePresence(Contender, Life->Body, Life->MotionLastFoot, {Life->MotionGrounded, Life->MotionFloor}, At,
-            ELDCommitPhase::Transactions, Error))
-        { FaultAuthority(Error); return false; }
-    }
-    Body->ForceNetUpdate();
+    // Keep the current life's native sequence and retained acknowledgements. Only the discontinuity's pose changes; a rest
+    // body is no longer on the spray roster, so it has no presence to rejudge.
+    if (!RebaseBodyMotion(Life->Body, Permit.GetBoundary().AtMs, ELDCommitPhase::Transactions, Error))
+    { FaultAuthority(Error); return false; }
     SyncOwner(FindContenderController(Contender));
     Error = TEXT("已传送到镜头下方的静态表面");
     return true;

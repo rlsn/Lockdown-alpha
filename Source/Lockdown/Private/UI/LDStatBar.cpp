@@ -65,7 +65,8 @@ int32 StatAbsSum(const TArray<int32>& Counts){int32 Total=0;for(const int32 Coun
 
 TSharedRef<SWidget> ULDStatBar::RebuildWidget()
 {
-    SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    // The HUD keeps the bar collapsed (the build page draws allocation): only a default-visible bar becomes hit-through.
+    if(GetVisibility()==ESlateVisibility::Visible){SetVisibility(ESlateVisibility::SelfHitTestInvisible);}
     if(!Row)
     {
         auto* Root=WidgetTree->ConstructWidget<UVerticalBox>();Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);WidgetTree->RootWidget=Root;

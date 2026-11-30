@@ -13,8 +13,8 @@
 // Admission reuses the growth request stream (TLDGrowthRequestStream: monotonic RequestId, one pending request,
 // 64-receipt replay window). The pending command commits in the Transactions phase in server arrival order together
 // with build commands; XP goes through the reward composite like a reward without a death. Retired op numbers (2 GrantGold,
-// 6 BuyItem, 7 SellItem, removed with equipment and gold in #144; 5 LearnOption, removed with the three-card offer in #198)
-// are never reused.
+// 6 BuyItem, 7 SellItem, removed with equipment and gold in #144; 5 LearnOption, removed with the three-card offer in #198;
+// 13 GrantBlueprint, 14 LearnActive and 24 GrantSkillPoint, removed with the fixed actives) are never reused.
 
 UENUM()
 enum class ELDDevTestOp : uint8
@@ -31,9 +31,8 @@ enum class ELDDevTestOp : uint8
     SetAttribute = 8,
     // Amount == 0, Stat 0: removes every DEV attribute term; base, growth and allocated points stay.
     ClearAttributes = 9,
-    // Nothing named: the caller back to the match start. Level 1, zero XP, no actives, blueprints, allocated points or DEV
-    // attribute terms, the opening opportunity with a fresh opening offer, every cooldown ready, the build safe window
-    // passed and a living body full. Alive or Dead.
+    // Nothing named: the caller back to the match start. Level 1 with Q's default delivery, zero XP, no cards, allocated
+    // points or DEV attribute terms, a fresh opening card offer, every cooldown ready and a living body full. Alive or Dead.
     ResetToMatchStart = 10,
     // Match-wide, Listen Host connection only, nothing named: every cleared camp waiting for its refresh respawns at the
     // next boundary through the ordinary whole-group refresh; living camps are untouched.
@@ -41,18 +40,13 @@ enum class ELDDevTestOp : uint8
     // Match-wide, Listen Host connection only, nothing named, Development only: the capture circle opens at this
     // boundary instead of after the full development time; the hold and every capture rule stay.
     OpenCapture = 12,
-    // #198, Definition = an active id the caller neither holds nor keeps: a pending blueprint without an opportunity.
-    GrantBlueprint = 13,
-    // #198, Definition = an active id the caller has not learned, Slot 1..3 = Q/W/E (the active there is forgotten) or 0 =
-    // the lowest empty slot: learned now, without an opportunity, a blueprint or the build safe window. Alive or Dead.
-    LearnActive = 14,
     // #198, Definition = a stat id, Amount > 0: that many unspent points allocated to it, without the build safe window.
     AllocatePoints = 15,
     SkipPreparation = 16,
     SetPeaceful = 17,
     TeleportToCamera = 18,
     // Definition = a breakout preset id (LDBreakoutPresets): the caller back to the match start, then that sample's max-level
-    // build (skills with branches, attribute points, installed cards) and its DEV cooldown haste; a living body full.
+    // build (crafted deliveries, attribute points, installed cards) and its DEV cooldown haste; a living body full.
     ApplyBreakoutPreset = 19,
     // Spec §12 DEV ground states: Amount = an ELDGroundStateKind (1..6): one ownerless state of that kind at the caller's
     // living foot (it acts on every body, the caller included, so its standing effects and conversions can be tried).
@@ -63,8 +57,6 @@ enum class ELDDevTestOp : uint8
     // 22 (the DEV vouchers) is retired.
     // Spec §12 DEV momentum: Amount = whole momentum points, 0..MOMENTUM.Max, on the current Alive body.
     SetMomentum = 23,
-    // Spec §12 DEV skill points: Amount == 0: one more unspent skill point for the caller. Alive or Dead.
-    GrantSkillPoint = 24,
     SetInvulnerable = 25,
     SetCountdownPaused = 26,
     // Match-wide, Listen Host connection only: Amount > 0 = seconds of the running stage's countdown to skip. The phase
@@ -157,7 +149,7 @@ namespace LDDevTest
     // The player-facing name of the op in the test-mode notices and panel.
     LOCKDOWN_API const TCHAR* OpLabel(ELDDevTestOp Op);
     // Request shape only: a known op, a non-zero request id and the op's domain: grants an amount > 0 and nothing else;
-    // GrantBlueprint a definition; LearnActive a definition and slot 0..3; AllocatePoints a definition and an amount > 0;
+    // AllocatePoints a definition and an amount > 0;
     // SetAttribute a permanent build stat and an amount >= 0; refill, reset and clear nothing.
     // Context (match, life, permit) is checked by admission and the commit.
     LOCKDOWN_API ELDGrowthReason ValidateShape(const FLDDevTestCommand& Command);

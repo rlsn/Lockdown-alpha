@@ -24,42 +24,26 @@ PARAMETER_REFS = (
 # D21 (#79): a Dorm is a public recovery disk of DORM.RadiusCm; D26 (#79): an Airdrop is a public drop point whose
 # pickup disk is AIRDROP.PickupRadiusCm. Neither adds collision, navigation or sight blocking.
 # D26 (#79): a BossWaypoint is one of the four public points the 画饼老板 Boss patrols in id order; a point only.
-# #198 (approved PK rules, issue comment 6752601175 §2): PKSpawn anchors pk_spawn_0..7 are one ring around the capture
-# anchor for the PK on the original map; PKThrow pk_throw is the fixed off-arena spectator throw origin. Points only.
-# #198 PK sign-up (user decision A on issue #198: stand in the circle, reusing the existing 150 cm stand-in-disk radius
-# AIRDROP.PickupRadiusCm, no new number): PKSignup pk_signup_0..7 is the sign-up disk of the private rest space of roster
-# slot 0..7, PK_SIGNUP_DISTANCE_CM from that slot's rest anchor on its level.
 # Spec §10.3/§11.3/§11.4 (P6): MiniFlag (mini_flag_*) is a candidate spot for a field-segment spray flag, Locker (locker_*)
 # a candidate delivery locker. They are optional, copyable layout points: the saved
 # level holds as many as the author wants, each id carries its kind prefix, and fewer than the minimum is an error.
 OPTIONAL_KINDS = {"MiniFlag": "mini_flag_", "Locker": "locker_"}
 ANCHOR_KINDS = ("Spawn", "Camp", "Capture", "Dorm", "Airdrop", "BossWaypoint", *OPTIONAL_KINDS, "RestSpawn", "RestService",
-                "TrainingDummy", "FinalSpawn", "FinalCapture", "PKSpawn", "PKThrow", "PKSignup")
+                "FinalSpawn", "FinalTurf", "FinalDelivery")
 # #97: anchor counts follow the authored world within these bounds. At least one spawn per match seat; one capture;
 # the Boss patrols exactly four waypoints.
 MAX_ANCHORS = 128
 # #97: forests of body-sized trunks need well over a thousand blockers.
 MAX_BLOCKERS = 2048
 ANCHOR_COUNTS = {"Spawn": (8, 32), "Camp": (1, 48), "Capture": (1, 1), "Dorm": (0, 8),
-                 "PKSpawn": (8, 8), "PKThrow": (1, 1), "PKSignup": (8, 8),
                  "Airdrop": (0, 16), "BossWaypoint": (4, 4), "MiniFlag": (3, 16), "Locker": (6, 32),
-                 "RestSpawn": (8, 8), "RestService": (3, 3), "TrainingDummy": (8, 8),
-                 "FinalSpawn": (8, 8), "FinalCapture": (1, 1)}
-# #198 approved PK geometry: spawns 1000..1400 cm from the ring centre, enemy spawns at least 950 cm apart, eight at
-# 45 degree steps counterclockwise in id order (+-1 degree after integer rounding); the throw anchor stands outside the
-# 1800 cm arena and its 4000 cm range covers the whole arena.
-PK_SPAWNS = 8
-PK_SPAWN_RING_CM = (1000, 1400)
-PK_SPAWN_SPACING_CM = 950
-PK_SPAWN_STEP_DEGREES = (44, 46)
-PK_ARENA_RADIUS_CM = 1800
-PK_THROW_RANGE_CM = 4000
-# Each roster slot has a standing position within the shared sign-up disk.
-PK_SIGNUPS = 8
-PK_SIGNUP_WALK_STEP_CM = 10
-# The shared rest room seats the eight roster slots; the final arena has one entrance per slot.
+                 "RestSpawn": (8, 8), "RestService": (3, 3),
+                 "FinalSpawn": (8, 8), "FinalTurf": (3, 3), "FinalDelivery": (2, 2)}
+# Turf Rush (App Spec §2.2): final_turf_0..2 are the three turfs and final_delivery_0..1 the two delivery gates of the final,
+# laid out on the field streets of the saved map; their routes are the native map traversal check.
+FINAL_TURFS, FINAL_DELIVERIES = 3, 2
+# The shared rest room seats the eight roster slots; the final has one entry per slot.
 ROSTER_SLOTS = 8
-FINAL_SPAWN_STEP_DEGREES = (44, 46)
 # A blocker is a convex polygon prism (walls, stalls) or an upright cylinder (trees); each carries its own height and
 # movement/sight classification.
 BLOCKER_SHAPES = ("polygon", "cylinder")
@@ -795,70 +779,13 @@ def validate_bindings(world, data):
     for identity in waypoints:
         require(geometry.legal(point(anchors[identity]["position_cm"], identity), radius), "InvalidGeometry", identity,
                 "Boss waypoint lacks legal capsule support")
-    # #198 PK anchors: one ring of eight spawns around the capture and one off-arena throw origin, each on legal standing
-    # ground for one capsule at the capture's level and outside every camp clearing. Only static footprints are checked
-    # here; the walkable paths between spawns, rings and the final circle are proven by the native navigation.
-    pk_ids = [f"pk_spawn_{n}" for n in range(PK_SPAWNS)]
-    require(sorted(identity for identity, row in anchors.items() if row["kind"] == "PKSpawn") == pk_ids,
-            "WorldAnchors", "pk_spawn", "the PK spawns must be pk_spawn_0 to pk_spawn_7")
-    require([identity for identity, row in anchors.items() if row["kind"] == "PKThrow"] == ["pk_throw"],
-            "WorldAnchors", "pk_throw", "the PK throw anchor must be pk_throw")
-    camp_centres = [point(row["position_cm"], identity) for identity, row in anchors.items() if row["kind"] == "Camp"]
-
-    def pk_anchor(identity):
-        location = point(anchors[identity]["position_cm"], identity)
-        require(location[2] == capture[2] and geometry.legal(location, radius), "InvalidGeometry", identity,
-                "PK anchor lacks legal capsule support at the capture's level")
-        require(all(squared_distance(location, camp) > bounded((camp_clearance + radius) ** 2) for camp in camp_centres),
-                "InvalidGeometry", identity, "PK anchor stands in a camp clearing")
-        return location
-
-    ring = [pk_anchor(identity) for identity in pk_ids]
-    for index, location in enumerate(ring):
-        require(PK_SPAWN_RING_CM[0] ** 2 <= squared_distance(location, capture) <= PK_SPAWN_RING_CM[1] ** 2,
-                "InvalidGeometry", pk_ids[index], "PK spawn lies outside the 1000..1400 cm ring around the capture")
-        for other in ring[:index]:
-            require(squared_distance(location, other) >= PK_SPAWN_SPACING_CM ** 2,
-                    "InvalidGeometry", pk_ids[index], "PK spawns stand closer than the approved enemy spacing")
-    angles = [math.degrees(math.atan2(float(p[1] - capture[1]), float(p[0] - capture[0]))) for p in ring]
-    for index, angle in enumerate(angles):
-        step = (angles[(index + 1) % PK_SPAWNS] - angle) % 360
-        require(PK_SPAWN_STEP_DEGREES[0] <= step <= PK_SPAWN_STEP_DEGREES[1], "InvalidGeometry", pk_ids[index],
-                "PK spawns must step 45 degrees counterclockwise in id order")
-    reach = squared_distance(pk_anchor("pk_throw"), capture)
-    require(PK_ARENA_RADIUS_CM ** 2 < reach <= (PK_THROW_RANGE_CM - PK_ARENA_RADIUS_CM) ** 2, "InvalidGeometry", "pk_throw",
-            "PK throw anchor must stand outside the arena with the whole arena within throw range")
-    # Eight separated standing positions share one disk; no rest spawn offset starts inside it.
     final_spawn_ids = [f"final_spawn_{n}" for n in range(ROSTER_SLOTS)]
     require(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalSpawn") == final_spawn_ids,
-            "WorldAnchors", "final_spawn", "the final arena spawns must be final_spawn_0 to final_spawn_7")
-    require([identity for identity, row in anchors.items() if row["kind"] == "FinalCapture"] == ["final_capture"],
-            "WorldAnchors", "final_capture", "the final arena needs one final_capture anchor")
-    final_centre = point(anchors["final_capture"]["position_cm"], "final_capture")
-    final_capture_radius = capture_radius
-    require(geometry.legal(final_centre, radius + final_capture_radius), "InvalidGeometry", "final_capture",
-            "final capture disk lacks legal capsule support")
-    final_ring = []
-    for identity in final_spawn_ids:
-        location = point(anchors[identity]["position_cm"], identity)
-        require(location[2] == final_centre[2] and geometry.legal(location, radius), "InvalidGeometry", identity,
-                "final spawn lacks legal capsule support on the capture level")
-        final_ring.append(location)
-    final_distances = [math.sqrt(float(squared_distance(location, final_centre))) for location in final_ring]
-    require(max(final_distances) - min(final_distances) <= 5, "InvalidGeometry", "final_spawn",
-            "final spawns must be equally distant from final_capture")
-    final_angles = [math.degrees(math.atan2(float(location[1] - final_centre[1]),
-                                             float(location[0] - final_centre[0])) % (2 * math.pi))
-                    for location in final_ring]
-    for index, angle in enumerate(final_angles):
-        step = (final_angles[(index + 1) % len(final_ring)] - angle) % 360
-        require(FINAL_SPAWN_STEP_DEGREES[0] <= step <= FINAL_SPAWN_STEP_DEGREES[1], "InvalidGeometry", final_spawn_ids[index],
-                "final spawns must step 45 degrees counterclockwise in id order")
-    signup_ids = [f"pk_signup_{n}" for n in range(PK_SIGNUPS)]
-    require(sorted(identity for identity, row in anchors.items() if row["kind"] == "PKSignup") == signup_ids,
-            "WorldAnchors", "pk_signup", "the PK sign-up positions must be pk_signup_0 to pk_signup_7")
-    signup_radius = p("AIRDROP.PickupRadiusCm")
-    rest_ids = [f"rest_spawn_{n}" for n in range(PK_SIGNUPS)]
+            "WorldAnchors", "final_spawn", "the final entries must be final_spawn_0 to final_spawn_7")
+    for kind, ids in (("FinalTurf", [f"final_turf_{n}" for n in range(FINAL_TURFS)]),
+                      ("FinalDelivery", [f"final_delivery_{n}" for n in range(FINAL_DELIVERIES)])):
+        require(sorted(identity for identity, row in anchors.items() if row["kind"] == kind) == ids,
+                "WorldAnchors", ids[0], "the final needs exactly " + ", ".join(ids))
     service_radius = p("AIRDROP.PickupRadiusCm")
     rest_ids = [f"rest_spawn_{n}" for n in range(ROSTER_SLOTS)]
     require(sorted(identity for identity, row in anchors.items() if row["kind"] == "RestSpawn") == rest_ids,
@@ -866,44 +793,9 @@ def validate_bindings(world, data):
     service_ids = [f"rest_service_{n}" for n in range(1, 4)]
     require(sorted(identity for identity, row in anchors.items() if row["kind"] == "RestService") == service_ids,
             "WorldAnchors", "rest_service", "the shared room needs three distinct service NPCs")
-    dummy_ids = [f"training_dummy_{n}" for n in range(ROSTER_SLOTS)]
-    require(sorted(identity for identity, row in anchors.items() if row["kind"] == "TrainingDummy") == dummy_ids,
-            "WorldAnchors", "training_dummy", "the shared room needs eight canonical training dummy anchors")
-    for slot, identity in enumerate(dummy_ids):
-        dummy = point(anchors[identity]["position_cm"], identity)
-        expected = (6450 + 300 * slot, 700, 0)
-        require(dummy == expected, "InvalidGeometry", identity,
-                f"training dummy anchor must match the approved rest-room slot {expected}")
-        require(geometry.legal(dummy, radius), "InvalidGeometry", identity,
-                "training dummy anchor lacks legal capsule support")
     for identity in service_ids:
         require(geometry.legal(point(anchors[identity]["position_cm"], identity), radius + service_radius),
                 "InvalidGeometry", identity, "service interaction disk lacks legal capsule support")
-    signups = [point(anchors[identity]["position_cm"], identity) for identity in signup_ids]
-    centre = tuple(sum(position[axis] for position in signups) / PK_SIGNUPS for axis in range(3))
-    require(signup_radius > radius and geometry.legal(centre, radius + signup_radius),
-            "InvalidGeometry", "pk_signup", "the shared PK sign-up disk lacks legal capsule support")
-    require(all(squared_distance(centre, camp) > bounded((camp_clearance + signup_radius + radius) ** 2)
-                for camp in camp_centres), "InvalidGeometry", "pk_signup",
-            "the shared PK sign-up disk overlaps a camp clearing")
-    rest_offsets = [point(value, "spawn offset") for value in world["placement"]["spawn_offsets_cm"]]
-    for slot, identity in enumerate(signup_ids):
-        position = signups[slot]
-        rest_id = rest_ids[slot]
-        rest = point(anchors[rest_id]["position_cm"], rest_id)
-        require(position[2] == centre[2] == rest[2] and
-                squared_distance(position, centre) <= bounded((signup_radius - radius) ** 2), "InvalidGeometry",
-                identity, f"PK sign-up position must fit inside the shared disk on the level of {rest_id}")
-        require(all(squared_distance(position, other) >= bounded((2 * radius) ** 2) for other in signups[:slot]),
-                "InvalidGeometry", identity, "PK sign-up positions overlap character capsules")
-        require(all(squared_distance(tuple(bounded(a + b) for a, b in zip(rest, offset)), centre) > bounded(signup_radius ** 2)
-                    for offset in rest_offsets), "InvalidGeometry", identity,
-                "a rest life would stand up inside the shared PK sign-up disk")
-        steps = max(1, math.ceil(math.sqrt(float(squared_distance(rest, position))) / PK_SIGNUP_WALK_STEP_CM))
-        for step in range(steps + 1):
-            walk = tuple(bounded(a + (b - a) * step / steps) for a, b in zip(rest, position))
-            require(geometry.legal(walk, radius), "InvalidGeometry", identity,
-                    f"the walk from {rest_id} to its PK sign-up position crosses illegal ground")
     # Spec §11.4: mini flags and lockers are event disks too (flag spray disk and locker pickup disk), so they never overlap
     # the circle, a camp clearing, a dorm or an airdrop pickup disk.
     for kind, prefix in OPTIONAL_KINDS.items():

@@ -132,6 +132,7 @@ namespace LDObservedPresentation
         uint16 CueAgeMs = 0;
         uint16 CueImpactDelayMs = 0;
         uint8 ActionAbility = 0;  // the Cast cue's ability, 0 otherwise
+        FLDObservedCastView ActionCast;  // the Cast cue's public composition
         uint8 ActionComboStep = 0;  // the Attack cue's combo step, 0 otherwise
         uint8 RecentReaction = 0, RecentReactionElement = 0;
         uint16 RecentReactionAgePlusOneMs = 0;
@@ -291,6 +292,10 @@ public:
     void PlayBurst(bool bEnd);
     FGuid ObservedHandle;
     const ULDFlightTrailComponent* GetTrail() const { return Trail; }
+    // Its decoration under the relay's budget (LDImpactFx::DecorShown): a flight's wake and dust, an area's interior. False
+    // without any (its body, outline and warning always show).
+    bool HasDecor(uint8& OutLook, bool& bOutFlight) const;
+    void ShowDecor(bool bShow);
 private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Chalk;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Accent;
@@ -315,6 +320,7 @@ private:
     float ShownRadius=-1, ShownInnerRadius=-1, ShownAngle=-1;
     float ShownLength=-1;
     bool bShownOwn=false;
+    uint8 ShownElements=0;
     FLinearColor ShownColor=FLinearColor::White;
     double WarningAtServerSec=-1;
     TArray<LDObservedPresentation::FPoint, TInlineAllocator<8>> Points;

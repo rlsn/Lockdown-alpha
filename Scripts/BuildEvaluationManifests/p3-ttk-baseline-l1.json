@@ -36,9 +36,6 @@
         "id": "bare",
         "plan": {
           "subject": {
-            "choices": [
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -55,9 +52,6 @@
             ]
           },
           "opponent": {
-            "choices": [
-              "ai_select"
-            ],
             "keep_points_unspent": true,
             "build": [
               {
@@ -78,16 +72,8 @@
       {
         "id": "production",
         "plan": {
-          "subject": {
-            "choices": [
-              "ai_select"
-            ]
-          },
-          "opponent": {
-            "choices": [
-              "ai_select"
-            ]
-          }
+          "subject": {},
+          "opponent": {}
         }
       }
     ]

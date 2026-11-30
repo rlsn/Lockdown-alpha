@@ -46,14 +46,14 @@ public:
     bool Play(ELDAudioCue Cue, float VolumeMultiplier = 1.f, float Pitch = 1.f);
     // A take of Cue at a world location with the body attenuation (only for bodies the local player sees).
     bool PlayAt(ELDAudioCue Cue, const FVector& Location, float VolumeMultiplier = 1.f, float Pitch = 1.f);
-    // The release of an active skill (ELDDemoAbilityId), 2D (bSpatial false) or at Location; a skill without its own
-    // sound releases with CastRelease.
-    bool PlaySkillRelease(uint8 Ability, bool bSpatial, const FVector& Location, float VolumeMultiplier = 1.f);
+    // A skill voice's release (ELDSkillVoice), 2D (bSpatial false) or at Location; a voice without its own sound releases
+    // with CastRelease.
+    bool PlaySkillRelease(ELDSkillVoice Voice, bool bSpatial, const FVector& Location, float VolumeMultiplier = 1.f);
     // A cue that its caller may cut short (a cast charge): the playing component, or null when nothing plays.
     UAudioComponent* Start(ELDAudioCue Cue, bool bSpatial, const FVector& Location, float VolumeMultiplier = 1.f);
-    bool HasOwnSkillRelease(uint8 Ability) const;
-    // A skill's own hit at a visible body's location; false (nothing played) when the skill has no hit of its own.
-    bool PlaySkillHit(uint8 Ability, const FVector& Location, float VolumeMultiplier = 1.f);
+    bool HasOwnSkillRelease(ELDSkillVoice Voice) const;
+    // A skill voice's hit at a visible body's location; false (nothing played) when the voice has no hit of its own.
+    bool PlaySkillHit(ELDSkillVoice Voice, const FVector& Location, float VolumeMultiplier = 1.f);
     // A shown public ground state's loop (LDAudio::GroundLoopCue) at its centre while Ground (its client proxy) shows it;
     // a new kind replaces the previous loop. Each kind keeps at most GroundVoices of the nearest loops.
     void StartGroundLoop(const AActor& Ground, uint8 Kind, const FVector& Centre);

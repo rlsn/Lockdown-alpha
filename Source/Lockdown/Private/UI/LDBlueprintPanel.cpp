@@ -76,18 +76,15 @@ FString BlueprintStructure(const FLDBlueprintStructure& Structure,const FLDDemoC
     for(const TCHAR* Slot:{TEXT("Q"),TEXT("W"),TEXT("E")})
     {
         const FLDBlueprintActive* Active=Structure.Actives.FindByPredicate([Slot](const FLDBlueprintActive& Row){return Row.Slot==Slot;});
-        // #305: the branch path taken follows the skill's name.
-        const FString Branch=Active&&!Active->Branch.IsEmpty()?TEXT(" ")+Active->Branch:FString();
-        Slots.Add(FString::Printf(TEXT("%s %s%s"),Slot,Active?*BlueprintName(Definitions,Active->Ability):TEXT("—"),*Branch));
+        Slots.Add(FString::Printf(TEXT("%s %s"),Slot,Active?*BlueprintName(Definitions,Active->Ability):TEXT("—")));
     }
     TArray<FString> Stats;
     for(const FLDBlueprintStat& Stat:Structure.Stats){Stats.Add(FString::Printf(TEXT("%s %d"),*BlueprintName(Definitions,Stat.Stat),Stat.Points));}
     TArray<FString> Rows;
     for(const FLDBlueprintCard& Card:Structure.Cards){Rows.Add(BlueprintName(Definitions,Card.Card)+TEXT(" → ")+BlueprintPlace(Card,Definitions));}
     const FString Cards=Rows.IsEmpty()?FString(TEXT("无")):FString::Join(Rows,TEXT(" · "));
-    const FString Final=Structure.FinalMod.IsEmpty()?TEXT("无"):BlueprintName(Definitions,Structure.FinalMod.DefinitionId.ToString());
-    return FString::Printf(TEXT("  主动：%s\n  %s：%s\n  牌：%s\n  终局改装：%s"),*FString::Join(Slots,TEXT(" · ")),LDTerms::StatPoints,
-        Stats.IsEmpty()?TEXT("无"):*FString::Join(Stats,TEXT(" · ")),*Cards,*Final);
+    return FString::Printf(TEXT("  主动：%s\n  %s：%s\n  牌：%s"),*FString::Join(Slots,TEXT(" · ")),LDTerms::StatPoints,
+        Stats.IsEmpty()?TEXT("无"):*FString::Join(Stats,TEXT(" · ")),*Cards);
 }
 FString BlueprintFacts(const FLDBlueprintVersion& Version)
 {
@@ -282,8 +279,8 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
         const FString KeyName=LDHUD::SlotKey(Key);
         const FLDBlueprintActive* Active=Record.FinalBuild.Actives.FindByPredicate([&KeyName](const FLDBlueprintActive& Row){return Row.Slot==KeyName;});
         const FString Id=Active?Active->Ability:FString();
-        const FString Name=Active?BlueprintName(Local,Id)+(Active->Branch.IsEmpty()?FString():TEXT(" ")+Active->Branch):FString(TEXT("空槽"));
-        const bool bHeld=Own&&(LDHUD::ActiveInSlot(*Own,Key)==FName(*Id)||Own->PendingBlueprints.Contains(FName(*Id))
+        const FString Name=Active?BlueprintName(Local,Id):FString(TEXT("空槽"));
+        const bool bHeld=Own&&(LDHUD::ActiveInSlot(*Own,Key)==FName(*Id)
             ||Own->Actives.ContainsByPredicate([&Id](const FLDActiveSlotView& Row){return Row.DefinitionId==FName(*Id);}));
         FString Description;
         if(Active)

@@ -13,7 +13,6 @@
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
 #include "Navigation/LDNavigationComponent.h"
-#include "PK/LDPKDirector.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
 #include "Vision/LDVisionDirector.h"
@@ -22,6 +21,12 @@
 namespace LDOpponentControllerDetail
 {
 constexpr int32 MaxOpponentsPerRoom = LDMatchLifecycle::MaxOpponents;
+
+// Two detour waypoints a walk would end at alike: within Navigation's 40 cm goal acceptance.
+bool SameDetour(const FVector& A, const FVector& B)
+{
+    return FVector::Dist2D(A, B) <= 40.;
+}
 
 // Lifecycle delivery to this provider's own adapters only; never a perception input.
 template <typename TVisit>
@@ -148,30 +153,11 @@ bool ALDOpponentController::BindRegisteredSelf(const FLDAIContenderBinding& InBi
         Error = TEXT("The approved AI decision interval is not positive.");
         return false;
     }
-    // Each contender approaches a separate standing position inside the shared sign-up disk.
-    FVector SignupCentre;
-    double SignupRadius = 0;
-    const FLDMapBinding* SignupAnchor = nullptr;
-    if (Mode->SignupDiskFor(InBinding.GetContender(), SignupCentre, SignupRadius))
-    {
-        const int32 Slot = Mode->GetRosterOrder().IndexOfByKey(InBinding.GetContender());
-        SignupAnchor = Registry->Resolve(FName(*LDDemoWorld::PKSignupId(Slot)), Registry->Generation);
-    }
-    if (!SignupAnchor)
-    {
-        Error = TEXT("The opponent's roster slot has no registered PK sign-up position.");
-        return false;
-    }
     int32 OpeningSeed = 0;
     if (!Mode->DrawOpponentOpeningPlan(InBinding, OpeningPickAfterMs, OpeningSeed, Error)) { return false; }
     Binding = InBinding;
     Content = MoveTemp(Snapshot);
     POIs = MoveTemp(Places);
-    SignupPOI = FLDOpponentPOI();
-    SignupPOI.Id = SignupAnchor->Id;
-    SignupPOI.Kind = ELDOpponentPOIKind::PKSignup;
-    SignupPOI.SurfaceId = SignupAnchor->Surface;
-    SignupPOI.FootCm = SignupAnchor->Position;
 #if WITH_DEV_AUTOMATION_TESTS
     Evaluation = LDEvaluationProfiles::Find(Binding.GetContender());
     if (Evaluation)
@@ -182,9 +168,9 @@ bool ALDOpponentController::BindRegisteredSelf(const FLDAIContenderBinding& InBi
             ? Evaluation->Profile.EmpowerHost : LDAutoEmpower::SwitchHost();
         const TCHAR* Empower = !(Mode->Combat && Mode->Combat->EmpowerTerms()) ? TEXT("off")
             : EmpowerHost == ELDCombatEntry::None ? TEXT("auto") : LDAutoEmpower::EntryName(EmpowerHost);
-        UE_LOG(LogLDAI, Display, TEXT("LD_EVAL_PROFILE contender=%s rival=%s site=%s choices=%d reaction_ms=%d aim_error_cm=%d skip_bp=%d warning_react_ms=%d lead_aim=%d reserve_dash=%d empower=%s"),
+        UE_LOG(LogLDAI, Display, TEXT("LD_EVAL_PROFILE contender=%s rival=%s site=%s reaction_ms=%d aim_error_cm=%d skip_bp=%d warning_react_ms=%d lead_aim=%d reserve_dash=%d empower=%s"),
             *Binding.GetContender().ToString(), *Evaluation->Profile.Opponent.ToString(), *Evaluation->Profile.Site.ToString(),
-            Evaluation->Profile.Choices.Num(), Evaluation->Profile.ReactionMs, Evaluation->Profile.AimErrorCm, Evaluation->Profile.SkipBp,
+            Evaluation->Profile.ReactionMs, Evaluation->Profile.AimErrorCm, Evaluation->Profile.SkipBp,
             Evaluation->Profile.WarningReactMs, Evaluation->Profile.bLeadAim ? 1 : 0, Evaluation->Profile.bReserveDash ? 1 : 0, Empower);
     }
 #endif
@@ -200,6 +186,7 @@ void ALDOpponentController::ForgetBodyWork()
     StopTrack = FStopTrack();
     Action = FActionTrack();
     Walled = FWalled();
+    SpentDetourCm.Reset();
 }
 
 void ALDOpponentController::HandleLifeCommitted(const FLDLifeNotice& Notice)
@@ -241,13 +228,13 @@ void ALDOpponentController::ReportTally()
     bTallyReported = true;
     UE_LOG(LogLDAI, Display, TEXT("LD_AI_SUMMARY contender=%s gen=%u orders=%u orders_refused=%u stops=%u actions=%u ")
         TEXT("actions_refused=%u dashes=%u/%u airdrops=%u leader_hunts=%u boss_avoids=%u builds=%u builds_refused=%u paused_holds=%u/%u/%u ")
-        TEXT("challenges=%u/%u/%u holder_attacks=%u owner_attacks=%u orders_rejected=%u objectives=%u pk=%u/%u/%u/%u ")
-        TEXT("goal=%s goal_skills=%d/%d goal_cards=%d/%d"), *Binding.GetContender().ToString(),
+        TEXT("challenges=%u/%u/%u holder_attacks=%u owner_attacks=%u orders_rejected=%u objectives=%u ")
+        TEXT("goal=%s goal_cards=%d/%d"), *Binding.GetContender().ToString(),
         Binding.GetMatch().Generation, Tally.Orders, Tally.OrdersRefused, Tally.Stops, Tally.Actions, Tally.ActionsRefused,
         Tally.Dashes, Tally.DashesLanded, Tally.AirdropClaims, Tally.LeaderHunts, Tally.BossAvoids, Tally.Builds, Tally.BuildsRefused, Tally.PausedHolds,
         Tally.PausedHoldsKept, Tally.PausedHoldsReleased, Tally.Challenges, Tally.ChallengesKept, Tally.ChallengesReleased, Tally.HolderAttacks, Tally.OwnerAttacks,
-        Tally.OrdersRejected, Tally.Objectives, Tally.PKSignUps, Tally.PKBets, Tally.PKThrows, Tally.PKRefused,
-        *Policy.BreakoutGoal.ToString(), GoalSkills, GoalSkillsTotal, GoalCards, GoalCardsTotal);
+        Tally.OrdersRejected, Tally.Objectives,
+        *Policy.BreakoutGoal.ToString(), GoalCards, GoalCardsTotal);
 }
 
 void ALDOpponentController::NoteContest(const FLDOpponentDecisionFrame& Frame, const FLDOpponentDecision& Decision)
@@ -465,10 +452,9 @@ void ALDOpponentController::Tick(float DeltaSeconds)
         UE_LOG(LogLDAI, Display, TEXT("LD_AI_BREAKOUT_GOAL contender=%s gen=%u goal=%s"), *Binding.GetContender().ToString(),
             Binding.GetMatch().Generation, *Policy.BreakoutGoal.ToString());
     }
-    LDOpponentPolicy::BreakoutProgress(Frame.Self, Policy.BreakoutGoal, GoalSkills, GoalSkillsTotal, GoalCards, GoalCardsTotal);
+    LDOpponentPolicy::BreakoutProgress(Frame.Self, Policy.BreakoutGoal, GoalCards, GoalCardsTotal);
     DispatchBody(*Mode, Reads, Frame, Decision.Body, NowMs, Problem);
     DispatchBuild(*Mode, Reads, Frame, Decision.Build, NowMs, Problem);
-    DispatchPK(*Mode, Frame, Decision.PK, NowMs, Problem);
     Report(Frame, Decision, Problem);
 }
 
@@ -519,28 +505,15 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     if (Public.Showdown.bStarted)
     {
         Frame.POIs.RemoveAll([](const FLDOpponentPOI& Place) { return Place.Kind != ELDOpponentPOIKind::Capture; });
-        // The flagpole stands where the public view says (final_carry_flag moves it with its owner).
+        // Turf Rush: the capture place is turf 0 (the main reducer's), the rest read from the public view.
         for (auto& Place : Frame.POIs)
         {
-            Place.Id = TEXT("final_capture");
-            Place.FootCm = Public.PoleCentreCm;
+            Place.Id = TEXT("final_turf_0");
+            if (!Public.Turfs.IsEmpty()) { Place.FootCm = Public.Turfs[0].CentreCm; }
         }
-        Frame.Public.FinalMods = Public.FinalMods;
-        Frame.Public.PoleRadiusCm = Public.PoleRadiusCm;
-        Frame.Public.FadeAtMs = Public.FadeAtMs;
-        Frame.Public.CageUntilMs = Public.CageUntilMs;
-        Frame.Public.CageCentreCm = Public.CageCentreCm;
-        Frame.Public.CageRadiusCm = Public.CageRadiusCm;
-        Frame.Public.PrivatePoles = Public.PrivatePoles;
-        Frame.Public.ArenaCentreCm = Public.Showdown.CentreCm;
-        Frame.Public.SafeRadiusCm = float(Public.Showdown.FinalRadiusCm);
-        // B01 T04-03: the street ring as it stands now (the public closure every HUD draws), not only its last radius.
-        Frame.Public.StreetRadiusCm = float(LDShowdown::StreetRadiusCm(Public.Showdown, NowMs));
-        Frame.Public.ClosureAtMs = Public.Showdown.ClosureAtMs;
-    }
-    if (Public.Phase == ELDMatchPhase::Rest)
-    {
-        Frame.SignupPOI = SignupPOI;
+        Frame.Public.Turfs = Public.Turfs;
+        Frame.Public.Gates = Public.Gates;
+        Frame.Public.Emblems = Public.Emblems;
     }
     Frame.Public.Phase = Public.Phase;
     Frame.Public.NowMs = NowMs;
@@ -557,8 +530,6 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     Frame.Public.Leader = Public.Leader.Leader;
     Frame.Public.LeaderLevel = Public.Leader.LeaderLevel;
     Frame.Public.LeaderCircleCentreCm = Public.Leader.CircleCentreCm;
-    // #198 D: the public PK (entrants, sides, bettors, bets, arena centre, fight start), as every participant reads it.
-    Frame.Public.PK = Public.PK;
     // P6 spec §10.3: the public mid-field objective, as every participant reads it.
     Frame.Public.Objective = Public.Objective;
     // The own claim comes from the owner view; the public view never names the claimer.
@@ -645,19 +616,6 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         return false;
     }
     if (!LD_TRACED(LDAI_FrameUnits, LDOpponentFrame::ReadObservedUnits(View, Generation, *Content, Frame.Units, Error))) { return false; }
-    // #198 D: in the PK arena a PK life also sees through its teammates and exposures; mark what its own orders can target.
-    if (Mode.PKDirector && Mode.PKDirector->IsArenaActive() && Mode.IsPKLife(Own.ContenderId))
-    {
-        for (auto& Unit : Frame.Units)
-        {
-            FLDAuthorityTargetSample Sample;
-            FString Diagnostic;
-            const ELDObservedResolve Resolved = Mode.Vision->ResolveObservedUnit(*this, Unit.Handle, Unit.Epoch,
-                ELDObservationPurpose::NewAttackOrder, Sample, &Diagnostic);
-            if (Resolved == ELDObservedResolve::AuthorityFault) { Error = Diagnostic; return false; }
-            Unit.bTargetable = Resolved == ELDObservedResolve::Resolved;
-        }
-    }
     LDOpponentFrame::ReadWarnings(View, Frame.Warnings);
     LDOpponentFrame::ReadCastWarnings(View, Own.ContenderId, *Content, Frame.Warnings);
     // A camp this seat saw empty stays empty for the segment; the view forgets it when the next one begins.
@@ -683,6 +641,28 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         // An unanswered path stays unknown; the policy then treats the public deadline conservatively.
         if (ReadCapturePath(Me.FootCm, PathCm, PathError)) { Frame.CapturePathCm = PathCm; }
     }
+    if (Public.Showdown.bStarted)
+    {
+        // Turf Rush on the field streets: the walk to each turf and gate, not the straight line, picks where to go.
+        if (TurfPathGeneration != Generation || NowMs - TurfPathAtMs >= TurfPathRefreshMs
+            || TurfPathCache.Num() != Public.Turfs.Num() || GatePathCache.Num() != Public.Gates.Num())
+        {
+            const auto Measure = [&](const FVector& Goal)
+            {
+                double PathCm = -1.;
+                FString PathError;
+                return ReadPathTo(Me.FootCm, Goal, PathCm, PathError) ? PathCm : -1.;
+            };
+            TurfPathCache.Reset();
+            GatePathCache.Reset();
+            for (const FLDTurfView& Turf : Public.Turfs) { TurfPathCache.Add(Measure(Turf.CentreCm)); }
+            for (const FLDDeliveryGateView& Gate : Public.Gates) { GatePathCache.Add(Measure(Gate.CentreCm)); }
+            TurfPathAtMs = NowMs;
+            TurfPathGeneration = Generation;
+        }
+        Frame.TurfPathCm = TurfPathCache;
+        Frame.GatePathCm = GatePathCache;
+    }
     // Retreat ranking scales sight by the support heights the sight query itself uses.
     for (auto& Unit : Frame.Units) { Unit.SightGroundZ = Mode.Vision->SightGroundZ(Unit.FootCm); }
     for (auto& Place : Frame.POIs) { Place.SightGroundZ = Mode.Vision->SightGroundZ(Place.FootCm); }
@@ -691,13 +671,25 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
 
 bool ALDOpponentController::ReadCapturePath(const FVector& FootCm, double& OutCm, FString& Error) const
 {
-    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_ReadCapturePath);
+    const FLDOpponentPOI* Capture = POIs.FindByPredicate([](const FLDOpponentPOI& POI) { return POI.Kind == ELDOpponentPOIKind::Capture; });
+    if (!Capture)
+    {
+        Error = TEXT("The public capture path cannot be queried.");
+        return false;
+    }
+    // To the public centre: never shorter than the path to the circle edge, so the estimate stays conservative.
+    return ReadPathTo(FootCm, Capture->FootCm, OutCm, Error);
+}
+
+bool ALDOpponentController::ReadPathTo(const FVector& FootCm, const FVector& GoalCm, double& OutCm, FString& Error) const
+{
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_ReadPathTo);
     const ULDMapRegistry* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     const FLDOpponentPOI* Capture = POIs.FindByPredicate([](const FLDOpponentPOI& POI) { return POI.Kind == ELDOpponentPOIKind::Capture; });
     FCollisionShape Capsule;
     if (!Registry || !Registry->Enabled() || !Capture || !ULDMapRegistry::ContentCapsule(*Content, Capsule, Error))
     {
-        if (Error.IsEmpty()) { Error = TEXT("The public capture path cannot be queried."); }
+        if (Error.IsEmpty()) { Error = TEXT("A public path cannot be queried."); }
         return false;
     }
     FLDLegalGround From, To;
@@ -705,12 +697,11 @@ bool ALDOpponentController::ReadCapturePath(const FVector& FootCm, double& OutCm
     From.FootCm = FootCm;
     // One registered ground (D02); the registry still re-checks the body's real support for this hint.
     From.SurfaceId = Capture->SurfaceId;
-    To.FootCm = Capture->FootCm;
+    To.FootCm = GoalCm;
     To.SurfaceId = Capture->SurfaceId;
     FLDCompletePath Path;
     ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
     if (!Registry->QueryCompletePath(Registry->Revision(), From, To, Capsule, Path, Failure, Error)) { return false; }
-    // To the public centre: never shorter than the path to the circle edge, so the estimate stays conservative.
     OutCm = Path.LengthCm;
     return true;
 }
@@ -801,7 +792,12 @@ void ALDOpponentController::SettleOrders(const FReads& Reads, const FLDOpponentD
             FLDSpatialOrderRequest Final = Incumbent.Request;
             Final.GroundCm = Incumbent.FinalGroundCm;
             FVector Waypoint;
-            const bool bAgain = RouteAroundGrounds(Frame, Self.FootCm, Final, Waypoint);
+            bool bAgain = RouteAroundGrounds(Frame, Self.FootCm, Final, Waypoint);
+            if (bAgain && LDOpponentControllerDetail::SameDetour(Waypoint, Incumbent.Request.GroundCm))
+            {
+                SpentDetourCm = Waypoint;
+                bAgain = false;
+            }
             const FLDOpponentBodyIntent Intent = Incumbent.Intent;
             const FVector FinalCm = Incumbent.FinalGroundCm;
             Incumbent.bDetour = false;
@@ -945,6 +941,7 @@ void ALDOpponentController::KeepWalkClearOfBodies(const FReads& Reads, const FLD
         }
         return;
     }
+    if (SpentDetourCm.IsSet() && LDOpponentControllerDetail::SameDetour(Waypoint, SpentDetourCm.GetValue())) { return; }
     FLDSpatialOrderRequest Leg = Incumbent.Request;
     const FVector FinalCm = Incumbent.Request.GroundCm;
     const FLDOpponentBodyIntent Intent = Incumbent.Intent;
@@ -1080,7 +1077,6 @@ void ALDOpponentController::ComposeFrame(FLDOpponentDecisionFrame& Frame) const
         Frame.WallingHandle = Walled.Handle;
         Frame.WallingEpoch = Walled.Epoch;
     }
-    Frame.PKThrowReadyAtMs = PKThrowSerial != 0 && PKThrowSerial == Frame.Public.PK.Serial ? PKThrowReadyAtMs : 0;
 }
 
 void ALDOpponentController::DispatchBody(ALDGameMode& Mode, const FReads& Reads, const FLDOpponentDecisionFrame& Frame,
@@ -1160,22 +1156,17 @@ void ALDOpponentController::DispatchBody(ALDGameMode& Mode, const FReads& Reads,
     FLDMoveIdentity Identity;
     FLDSpatialOrderRequest Request;
     FString Error;
-    // A rest walk is admitted only to the own sign-up disk.
-    const bool bSignupWalk = Frame.SignupPOI.IsSet() && Intent.Kind == ELDOpponentBodyKind::MoveGround && Intent.POI == SignupPOI.Id;
-    const TArray<FLDOpponentPOI> SignupPlaces = bSignupWalk ? TArray<FLDOpponentPOI>{SignupPOI} : TArray<FLDOpponentPOI>();
-    const TArray<FLDOpponentPOI>& Places = bSignupWalk ? SignupPlaces : Frame.POIs;
     if (!LDOpponentRequests::NextMoveIdentity(LastIdentity, Generation, Life, false, Identity)
-        || !LDOpponentRequests::BuildOrder(Intent, Places, Identity, Request, Error))
+        || !LDOpponentRequests::BuildOrder(Intent, Frame.POIs, Identity, Request, Error))
     {
         Problem = Error.IsEmpty() ? FString(TEXT("The order identity space of this life is exhausted.")) : Error;
         Learn(Intent.Key, ELDOpponentSettle::Failed, Self, NowMs);
         return;
     }
-    Tally.PKSignUps += bSignupWalk ? 1 : 0;
-    // Spec §13: a field walk goes around a visible enemy ground state when that is cheaper by AI.EnemyGroundPathCost.
-    // Rest walks stay on their registered anchors. A newer submission replaces a still-queued candidate in Navigation.
+    // Spec §13: a walk goes around a visible enemy ground state when that is cheaper by AI.EnemyGroundPathCost. A newer
+    // submission replaces a still-queued candidate in Navigation.
     FVector Waypoint;
-    const bool bDetour = !bSignupWalk && RouteAroundGrounds(Frame, Self.FootCm, Request, Waypoint);
+    const bool bDetour = RouteAroundGrounds(Frame, Self.FootCm, Request, Waypoint);
     const FVector FinalCm = Request.GroundCm;
     if (bDetour) { Request.GroundCm = Waypoint; }
     SubmitWalk(Reads, Intent, Request, bDetour, FinalCm, Self, NowMs, Problem);
@@ -1218,51 +1209,6 @@ void ALDOpponentController::DispatchBuild(ALDGameMode& Mode, const FReads& Reads
         Problem = FString::Printf(TEXT("build request refused status=%u reason=%u"), uint8(Result.Status), uint32(Result.Reason));
     }
     Learn(Intent.Key, Settle, Self, NowMs);
-}
-
-void ALDOpponentController::DispatchPK(ALDGameMode& Mode, const FLDOpponentDecisionFrame& Frame,
-    const FLDOpponentPKIntent& Intent, int64 NowMs, FString& Problem)
-{
-    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_DispatchPK);
-    if (Intent.Kind == ELDOpponentPKKind::None) { return; }
-    const uint32 Generation = Binding.GetMatch().Generation;
-    const FString Contender = Binding.GetContender().ToString();
-    if (!Mode.PKDirector)
-    {
-        // A bet or throw names a public PK, so its director must exist; a missing one is an explicit stop of this request.
-        ++Tally.PKRefused;
-        Problem = TEXT("A PK request arrived without the match's PK director.");
-        return;
-    }
-    if (Intent.Kind == ELDOpponentPKKind::Bet)
-    {
-        ++Tally.PKBets;
-        const ELDPKBetResult Result = Mode.PKDirector->SubmitBet(Binding.GetContender(), Generation, Intent.Serial, Intent.Side);
-        UE_LOG(LogLDAI, Display, TEXT("LD_AI_PK_BET contender=%s gen=%u pk=%u side=%u result=%u"), *Contender, Generation,
-            Intent.Serial, uint32(Intent.Side), uint32(Result));
-        if (Result != ELDPKBetResult::Placed)
-        {
-            ++Tally.PKRefused;
-            Problem = FString::Printf(TEXT("PK bet refused result=%u"), uint32(Result));
-        }
-        return;
-    }
-    ++Tally.PKThrows;
-    int64 ReadyAtMs = 0;
-    const ELDPKThrowResult Result = Mode.PKDirector->SubmitThrow(Binding.GetContender(), Generation, Intent.Serial,
-        Intent.TargetCm, ReadyAtMs);
-    PKThrowSerial = Intent.Serial;
-    // A thrown or cooling-down answer names the own ready time; any other refusal waits one approved throw cooldown before
-    // the next attempt, so a refused target is never re-sent on every decision.
-    PKThrowReadyAtMs = Result == ELDPKThrowResult::Thrown || Result == ELDPKThrowResult::CoolingDown
-        ? ReadyAtMs : FMath::Max(ReadyAtMs, NowMs + Content->Get().Parameters.ThrowCooldownMs);
-    UE_LOG(LogLDAI, Display, TEXT("LD_AI_PK_THROW contender=%s gen=%u pk=%u result=%u ready_ms=%lld"), *Contender, Generation,
-        Intent.Serial, uint32(Result), PKThrowReadyAtMs);
-    if (Result != ELDPKThrowResult::Thrown)
-    {
-        ++Tally.PKRefused;
-        Problem = FString::Printf(TEXT("PK throw refused result=%u"), uint32(Result));
-    }
 }
 
 void ALDOpponentController::Report(const FLDOpponentDecisionFrame& Frame, const FLDOpponentDecision& Decision,

@@ -281,26 +281,29 @@ bool ULDAudioSubsystem::PlayAt(ELDAudioCue Cue, const FVector& Location, float V
     return Emit(LDAudio::CueId(Cue), Take, true, Location, VolumeMultiplier, Pitch, false);
 }
 
-bool ULDAudioSubsystem::HasOwnSkillRelease(uint8 Ability) const
+bool ULDAudioSubsystem::HasOwnSkillRelease(ELDSkillVoice Voice) const
 {
-    return SkillTakes.IsValidIndex(Ability) && !SkillTakes[Ability].IsEmpty();
+    const int32 Key = int32(Voice);
+    return Voice != ELDSkillVoice::None && SkillTakes.IsValidIndex(Key) && !SkillTakes[Key].IsEmpty();
 }
 
-bool ULDAudioSubsystem::PlaySkillRelease(uint8 Ability, bool bSpatial, const FVector& Location, float VolumeMultiplier)
+bool ULDAudioSubsystem::PlaySkillRelease(ELDSkillVoice Voice, bool bSpatial, const FVector& Location, float VolumeMultiplier)
 {
-    if (!HasOwnSkillRelease(Ability))
+    if (!HasOwnSkillRelease(Voice))
     {
         return bSpatial ? PlayAt(ELDAudioCue::CastRelease, Location, VolumeMultiplier) : Play(ELDAudioCue::CastRelease, VolumeMultiplier);
     }
-    const int32 Take = PickTake(SkillTakes[Ability], LastSkillTake[Ability]);
-    return Emit(FString::Printf(TEXT("Skill%d"), Ability), Take, bSpatial, Location, VolumeMultiplier, 1.f, false);
+    const int32 Key = int32(Voice);
+    const int32 Take = PickTake(SkillTakes[Key], LastSkillTake[Key]);
+    return Emit(TEXT("Skill") + LDAudio::SkillVoiceId(Voice), Take, bSpatial, Location, VolumeMultiplier, 1.f, false);
 }
 
-bool ULDAudioSubsystem::PlaySkillHit(uint8 Ability, const FVector& Location, float VolumeMultiplier)
+bool ULDAudioSubsystem::PlaySkillHit(ELDSkillVoice Voice, const FVector& Location, float VolumeMultiplier)
 {
-    if (!SkillHitTakes.IsValidIndex(Ability) || SkillHitTakes[Ability].IsEmpty()) { return false; }
-    const int32 Take = PickTake(SkillHitTakes[Ability], LastSkillHitTake[Ability]);
-    Emit(FString::Printf(TEXT("SkillHit%d"), Ability), Take, true, Location, VolumeMultiplier, 1.f, false);
+    const int32 Key = int32(Voice);
+    if (Voice == ELDSkillVoice::None || !SkillHitTakes.IsValidIndex(Key) || SkillHitTakes[Key].IsEmpty()) { return false; }
+    const int32 Take = PickTake(SkillHitTakes[Key], LastSkillHitTake[Key]);
+    Emit(TEXT("SkillHit") + LDAudio::SkillVoiceId(Voice), Take, true, Location, VolumeMultiplier, 1.f, false);
     return true;
 }
 
@@ -367,18 +370,19 @@ bool ULDAudioSubsystem::SetMusic(const FLDMusicRequest& Request)
     const ELDMusicTrack Previous = MusicTrack;
     MusicTrack = Request.Track;
     USoundWave* Sound = Request.Track == ELDMusicTrack::None ? nullptr : MusicSounds[Index].Get();
-    // A one-shot track joined past its end has nothing left to play (for example a late entry after the farm track).
+    // A one-shot track joined past its end has nothing left to play; a looping one joins at the same point of its loop.
     const bool bPastEnd = Sound && !Sound->bLooping && Request.StartSec >= Sound->Duration;
+    const float StartSec = Sound && Sound->bLooping && Sound->Duration > 0.f ? FMath::Fmod(Request.StartSec, Sound->Duration) : Request.StartSec;
     if (Sound && !bPastEnd)
     {
         // Persisting across level transitions lets the menu loop carry on from the main menu into the lobby and back.
-        MusicComponent = UGameplayStatics::CreateSound2D(World, Sound, 1.f, 1.f, Request.StartSec, nullptr, true, false);
+        MusicComponent = UGameplayStatics::CreateSound2D(World, Sound, 1.f, 1.f, StartSec, nullptr, true, false);
         if (!MusicComponent)
         {
             UE_LOG(LogLDContent, Warning, TEXT("LD_AUDIO_MUSIC_UNAVAILABLE %s could not start."), *LDAudio::MusicTrackId(Request.Track));
             return false;
         }
-        MusicComponent->Play(Request.StartSec);
+        MusicComponent->Play(StartSec);
     }
     UE_LOG(LogLDContent, Display, TEXT("LD_AUDIO_MUSIC from=%s to=%s start=%.2f%s"), *LDAudio::MusicTrackId(Previous),
         *LDAudio::MusicTrackId(Request.Track), Request.StartSec, bPastEnd ? TEXT(" past-end") : TEXT(""));

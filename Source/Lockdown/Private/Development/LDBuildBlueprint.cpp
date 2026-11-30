@@ -97,7 +97,6 @@ TSharedRef<FJsonObject> WriteStructure(const FLDBlueprintStructure& Structure, c
         const TSharedRef<FJsonObject> Row = MakeShared<FJsonObject>();
         Row->SetField(TEXT("slot"), JsonStr(Active.Slot));
         Row->SetField(TEXT("ability"), JsonStr(Active.Ability));
-        Row->SetField(TEXT("branch"), JsonStr(Active.Branch));
         Actives.Add(JsonObj(Row));
     }
     TArray<FValue> Cards;
@@ -113,14 +112,6 @@ TSharedRef<FJsonObject> WriteStructure(const FLDBlueprintStructure& Structure, c
     Into->SetField(TEXT("stat_points"), JsonArr(Stats));
     Into->SetField(TEXT("actives"), JsonArr(Actives));
     Into->SetField(TEXT("cards"), JsonArr(Cards));
-    if(Structure.FinalMod.IsEmpty()){Into->SetField(TEXT("final_mod"),JsonNull());}
-    else
-    {
-        const auto& Selected=Structure.FinalMod;
-        const TSharedRef<FJsonObject> Final=MakeShared<FJsonObject>();
-        Final->SetField(TEXT("definition"),JsonStr(Selected.DefinitionId.ToString()));
-        Into->SetField(TEXT("final_mod"),JsonObj(Final));
-    }
     return Into;
 }
 
@@ -159,10 +150,7 @@ bool ReadStructure(FFields& Fields, FLDBlueprintStructure& Out)
     {
         FFields Row(Check, (*Actives)[Index], FString::Printf(TEXT("%s.actives[%d]"), *Path, Index));
         FLDBlueprintActive Active;
-        ELDSkillBranch Branch = ELDSkillBranch::None;
-        if (!Row.Text(TEXT("slot"), Active.Slot, 1, 1) || !Row.Identifier(TEXT("ability"), Active.Ability)
-            || !Row.Text(TEXT("branch"), Active.Branch, 0, 3) || !Row.Done()
-            || !Check.Require(LDBuildBlueprint::ParseBranch(Active.Branch, Branch), Row.Path, TEXT("branch must be a skill branch path"))
+        if (!Row.Text(TEXT("slot"), Active.Slot, 1, 1) || !Row.Identifier(TEXT("ability"), Active.Ability) || !Row.Done()
             || !Check.Require(SlotOrder(Active.Slot) != INDEX_NONE, Row.Path, TEXT("slot must be Q, W or E"))
             || !Check.Require(Out.Actives.IsEmpty() || SlotOrder(Out.Actives.Last().Slot) < SlotOrder(Active.Slot), Row.Path,
                 TEXT("actives must be unique and sorted by slot"))
@@ -172,15 +160,6 @@ bool ReadStructure(FFields& Fields, FLDBlueprintStructure& Out)
             return false;
         }
         Out.Actives.Add(MoveTemp(Active));
-    }
-    const FValue Final=Fields.Take(TEXT("final_mod"));
-    if(!Check.Good){return false;}
-    if(Final&&Final->Type!=EJson::Null)
-    {
-        FFields Row(Check,Final,Path+TEXT(".final_mod"));
-        FString Id;
-        if(!Row.Identifier(TEXT("definition"),Id)||!Row.Done()){return false;}
-        Out.FinalMod.DefinitionId=FName(*Id);
     }
     const TArray<FValue>* Rows = nullptr;
     if (!LDDemoContent::Array(Fields.Take(TEXT("cards")), Rows, Check, Path + TEXT(".cards"), 0, 32))
@@ -287,8 +266,8 @@ const TCHAR* LDBuildBlueprint::FactKey(ELDBlueprintFact Fact)
 namespace
 {
     // Indexed by the ELDMatchEndReason wire value; None (0) has no key.
-    const TCHAR* const BlueprintEndReasons[] = {nullptr, TEXT("guard_succeeded"), TEXT("host_ended"), TEXT("objective_timeout"),
-        TEXT("no_champion"), TEXT("spray_count"), TEXT("clear_out")};
+    const TCHAR* const BlueprintEndReasons[] = {nullptr, TEXT("score_reached"), TEXT("host_ended"), TEXT("score_timeout"),
+        TEXT("no_champion")};
 }
 
 const TCHAR* LDBuildBlueprint::EndReasonKey(uint8 Reason)
@@ -326,13 +305,12 @@ FLDBlueprintStructure FLDBuildLedger::StructureOf(const FLDBuildProjectionInput&
     for (const FLDLearnedActiveValue& Active : Build.Actives)
     {
         const TCHAR* Slot = LDBuildBlueprintDetail::SlotOf(Active.Entry);
-        if (Slot) { Out.Actives.Add({Slot, Active.AbilityId.ToString(), LDBuildBlueprint::BranchText(Active.Branch)}); }
+        if (Slot) { Out.Actives.Add({Slot, Active.AbilityId.ToString()}); }
     }
     Out.Actives.Sort([](const FLDBlueprintActive& A, const FLDBlueprintActive& B)
     { return LDBuildBlueprintDetail::SlotOrder(A.Slot) < LDBuildBlueprintDetail::SlotOrder(B.Slot); });
     // The installed cards and their targets are structure: changing only an install or its target is a new version, so its
     // contribution is never merged into the old one.
-    Out.FinalMod=Build.FinalMod;
     for (const FLDInstalledCardValue& Installed : Build.Cards)
     {
         const TCHAR* Target = LDBuildBlueprintDetail::CardTargetKey(Installed.TargetKind);
@@ -759,9 +737,6 @@ void LDBuildBlueprint::Notices(const FLDBlueprintRecord& Record, const FLDDemoCo
     TSet<FString> Missing;
     const auto CheckStructure = [Local, &Missing](const FLDBlueprintStructure& Structure)
     {
-        if(!Structure.FinalMod.IsEmpty()&&!Local->FinalMods.ContainsByPredicate([&Structure](const FLDDemoFinalModDefinition& Row)
-            {return FName(*Row.Id)==Structure.FinalMod.DefinitionId;}))
-        {Missing.Add(Structure.FinalMod.DefinitionId.ToString());}
         for (const FLDBlueprintStat& Stat : Structure.Stats)
         {
             if (!Local->Stats.ContainsByPredicate([&Stat](const FLDDemoStatDefinition& Row) { return Row.Id == Stat.Stat; }))
@@ -789,28 +764,4 @@ void LDBuildBlueprint::Notices(const FLDBlueprintRecord& Record, const FLDDemoCo
     {
         Out.Add(FString::Printf(TEXT("失效安装：本机目录没有 %s，只显示原始编号。"), *Id));
     }
-}
-
-FString LDBuildBlueprint::BranchText(ELDSkillBranch Branch)
-{
-    switch (Branch)
-    {
-    case ELDSkillBranch::A: return TEXT("2A");
-    case ELDSkillBranch::B: return TEXT("2B");
-    case ELDSkillBranch::A1: return TEXT("3A1");
-    case ELDSkillBranch::A2: return TEXT("3A2");
-    case ELDSkillBranch::B1: return TEXT("3B1");
-    case ELDSkillBranch::B2: return TEXT("3B2");
-    default: return FString();
-    }
-}
-
-bool LDBuildBlueprint::ParseBranch(const FString& Text, ELDSkillBranch& Out)
-{
-    for (const ELDSkillBranch Branch : {ELDSkillBranch::None, ELDSkillBranch::A, ELDSkillBranch::B, ELDSkillBranch::A1,
-        ELDSkillBranch::A2, ELDSkillBranch::B1, ELDSkillBranch::B2})
-    {
-        if (BranchText(Branch).Equals(Text, ESearchCase::CaseSensitive)) { Out = Branch; return true; }
-    }
-    return false;
 }

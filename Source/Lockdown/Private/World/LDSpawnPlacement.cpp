@@ -117,7 +117,8 @@ bool ULDMapRegistry::ValidateFieldSpawnPaths(bool bFinalField, FString& Error) c
         for (int32 Slot=0;Slot<LDDemoWorld::FinalSpawns;++Slot) { Anchors.Add(FName(*LDDemoWorld::FinalSpawnId(Slot))); }
     }
     else { Anchors = FieldSpawnAnchors(); }
-    return ValidateSpawnPaths(Anchors,bFinalField?FName(*LDDemoWorld::FinalCaptureId()):FName(*Content->Get().World.CaptureId),Error);
+    // The final entries stand on the field streets and route to the field capture like the field spawns.
+    return ValidateSpawnPaths(Anchors,FName(*Content->Get().World.CaptureId),Error);
 }
 
 bool ULDMapRegistry::ValidateSpawnPaths(const TArray<FName>& Anchors,FName ReferenceId,FString& Error) const
@@ -287,12 +288,10 @@ bool ULDMapRegistry::SelectSpawnAnchor(const FLDSpawnRequestKey& Request, FName 
         Out=MoveTemp(Replay);
         return true;
     }
-    // The current map supplies field, rest and final anchors; PK retains its fixed ring identities.
-    const auto& Refs=Content->Get().World;
+    // The current map supplies field, rest and final anchors.
     const FString AnchorId=Anchor.ToString();
-    if (!FieldSpawnAnchors().Contains(Anchor) && !Refs.PKSpawnIds.Contains(AnchorId)
-        && !IsRestSpawn(Geometry.Get(),Anchor) && !IsFinalSpawn(Geometry.Get(),Anchor))
-    { Error=FString::Printf(TEXT("%s is not an approved field, rest, PK, or final spawn anchor."),*AnchorId); return false; }
+    if (!FieldSpawnAnchors().Contains(Anchor) && !IsRestSpawn(Geometry.Get(),Anchor) && !IsFinalSpawn(Geometry.Get(),Anchor))
+    { Error=FString::Printf(TEXT("%s is not an approved field, rest or final spawn anchor."),*AnchorId); return false; }
     Out=RecordSpawnSelection(Request,Anchor);
     Error.Reset();
     return true;
@@ -371,11 +370,9 @@ bool ULDMapRegistry::ReserveSpawnPlacement(const TSharedPtr<const FLDSpawnSelect
         || Capsule.GetCapsuleHalfHeight()!=Required.GetCapsuleHalfHeight())
     { Error=TEXT("Spawn reservation requires the exact approved native capsule."); return false; }
     const auto* Anchor=Resolve(Selection->Anchor,Generation);
-    // Each isolated area routes to its own reachable reference, not the field capture point.
+    // The isolated rest room routes to its own reachable reference; field and final spawns to the field capture.
     const FName ReferenceId=IsRestSpawn(Geometry.Get(),Selection->Anchor)
-        ? FName(*LDDemoWorld::RestServiceId(1))
-        : IsFinalSpawn(Geometry.Get(),Selection->Anchor)
-            ? FName(*LDDemoWorld::FinalCaptureId()) : FName(*Content->Get().World.CaptureId);
+        ? FName(*LDDemoWorld::RestServiceId(1)) : FName(*Content->Get().World.CaptureId);
     const auto* Reference=Resolve(ReferenceId,Generation);
     if (!Anchor || !Reference || Geometry->SpawnOffsetsCm.Num()!=7)
     { Error=TEXT("Compiled spawn anchor, local offsets or reference path endpoint is missing."); return false; }

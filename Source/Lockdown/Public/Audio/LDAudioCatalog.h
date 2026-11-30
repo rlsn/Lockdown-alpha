@@ -19,7 +19,7 @@ struct LOCKDOWN_API FLDAudioCueEntry
     UPROPERTY(VisibleAnywhere) TArray<TObjectPtr<USoundWave>> Variants;
 };
 
-// A sound keyed by a content number instead of a cue: the release of one active skill (ELDDemoAbilityId).
+// A sound keyed by a skill voice (ELDSkillVoice) instead of a cue: one layer of a crafted skill's release or hit.
 USTRUCT()
 struct LOCKDOWN_API FLDAudioKeyedEntry
 {
@@ -61,14 +61,14 @@ public:
     UPROPERTY(VisibleAnywhere) TArray<FLDAudioCueEntry> Cues;
     // Exactly one entry per music track, in enum order.
     UPROPERTY(VisibleAnywhere) TArray<FLDMusicTrackEntry> Music;
-    // Skill releases by ability number, ascending; a skill without an entry releases with the CastRelease cue.
+    // Skill releases by voice (ELDSkillVoice), ascending; a delivery without an entry releases with the CastRelease cue.
     UPROPERTY(VisibleAnywhere) TArray<FLDAudioKeyedEntry> SkillReleases;
-    // Skill hits by ability number, ascending: the body sound of a hit the effects matched to that skill's visible strike.
-    // A skill without an entry hits with its look's family cue (HitElectric, HitFire, ...).
+    // Skill hits by voice, ascending: the body sound of a hit the effects matched to a cast's visible strike (its delivery's
+    // or the heavy hit). A cast without one hits with its look's family cue (HitElectric, HitFire, ...).
     UPROPERTY(VisibleAnywhere) TArray<FLDAudioKeyedEntry> SkillHits;
 
     // What Resolve hands to the player: every take of every cue (indexed by cue value), music by track value, skill takes by
-    // ability number (empty = none of its own) and each class by bus.
+    // voice (empty = none of its own) and each class by bus.
     struct FResolved
     {
         TArray<TArray<USoundWave*>> Cues;

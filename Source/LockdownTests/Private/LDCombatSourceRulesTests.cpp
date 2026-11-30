@@ -1,4 +1,5 @@
 #include "Combat/LDCombatSourceRules.h"
+#include "Development/LDDemoContentDefinitions.h"
 #include "Combat/LDCombatControlRules.h"
 #include "Combat/LDControlRules.h"
 #include "Combat/LDCombatDirector.h"
@@ -12,7 +13,7 @@
 
 namespace LDCombatSourceRulesTestDetail
 {
-    const FName Bolt(TEXT("active_snark_bolt"));
+    const FName Bolt(TEXT("craft_q_directional"));
     constexpr int64 NowMs = 60000;
 
     bool Plan(const FLDCombatEntityRecord& Record, const FLDBuildProjectionInput& Input, const FLDDemoContentSnapshot& Content,
@@ -73,6 +74,107 @@ bool FLDCombatSourceTracksTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Skill crafting: the crafted rows of one slot share their cooldown family's track, so changing the slot's delivery keeps
+// the track and its ReadyAtMs; another slot holding the same delivery has a track of its own.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatSourceCraftedTracksTest, "Lockdown.Rules.DemoCombatSources.CraftedSlotTracks",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDCombatSourceCraftedTracksTest::RunTest(const FString& Parameters)
+{
+    using namespace LDCombatSourceRulesTestDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FName QTargeted(TEXT("craft_q_targeted")), QGround(TEXT("craft_q_ground")), WGround(TEXT("craft_w_ground"));
+    TArray<FLDCombatBindingPlan> Out;
+    ELDCombatPrepareError Code = ELDCombatPrepareError::None;
+
+    FLDCombatTrack Q;
+    Q.IssuedCooldownId = FGuid::NewGuid();
+    Q.Kind = ELDCombatSourceKind::Learned;
+    Q.DefinitionId = QTargeted;
+    Q.ReadyAtMs = NowMs + 5000;
+    FLDCombatEntityRecord Record;
+    Record.Tracks.Add(Q);
+    const auto Input = [](std::initializer_list<TPair<FName, ELDCombatEntry>> Rows)
+    {
+        FLDBuildProjectionInput Value;
+        for (const TPair<FName, ELDCombatEntry>& Row : Rows)
+        {
+            FLDLearnedActiveValue Skill;
+            Skill.AbilityId = Row.Key;
+            Skill.Entry = Row.Value;
+            Value.Actives.Add(Skill);
+        }
+        return Value;
+    };
+    TestTrue(TEXT("Q changing its delivery rebinds Q's track and keeps its ReadyAtMs"),
+        Plan(Record, Input({{QGround, ELDCombatEntry::Q}}), *Content, Out, Code) && Out.Num() == 1 && Out[0].bRebind
+        && !Out[0].bNewTrack && Out[0].IssuedCooldownId == Q.IssuedCooldownId && Out[0].ReadyAtMs == NowMs + 5000
+        && Out[0].Source.DefinitionId == QGround);
+    TestTrue(TEXT("The row already on its track binds it without a rebind"),
+        Plan(Record, Input({{QTargeted, ELDCombatEntry::Q}}), *Content, Out, Code) && Out.Num() == 1 && !Out[0].bRebind
+        && Out[0].IssuedCooldownId == Q.IssuedCooldownId);
+    TestTrue(TEXT("The same delivery in W is another slot's skill with a ready track of its own"),
+        Plan(Record, Input({{QGround, ELDCombatEntry::Q}, {WGround, ELDCombatEntry::W}}), *Content, Out, Code) && Out.Num() == 2
+        && Out[0].IssuedCooldownId == Q.IssuedCooldownId && Out[0].bRebind
+        && Out[1].bNewTrack && !Out[1].bRebind && Out[1].ReadyAtMs == 0 && Out[1].IssuedCooldownId != Q.IssuedCooldownId);
+    return true;
+}
+
+// A skill's terms are read at cast start and at release: a build change that swaps the entry's active or changes the cards on
+// the winding skill touches it; changes elsewhere do not.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatSourceWindupGuardTest, "Lockdown.Rules.DemoCombatSources.WindupBuildGuard",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDCombatSourceWindupGuardTest::RunTest(const FString& Parameters)
+{
+    const FName QGround(TEXT("craft_q_ground")), QTargeted(TEXT("craft_q_targeted")), WGround(TEXT("craft_w_ground"));
+    FLDBuildProjectionInput Before;
+    for (const TPair<FName, ELDCombatEntry>& Row : {TPair<FName, ELDCombatEntry>(QGround, ELDCombatEntry::Q),
+        TPair<FName, ELDCombatEntry>(WGround, ELDCombatEntry::W)})
+    {
+        FLDLearnedActiveValue Skill;
+        Skill.AbilityId = Row.Key;
+        Skill.Entry = Row.Value;
+        Before.Actives.Add(Skill);
+    }
+    const auto Card = [](uint16 Serial, ELDCardTargetKind Kind, FName Active)
+    {
+        FLDInstalledCardValue Value;
+        Value.CardId = FName(TEXT("build_heavy"));
+        Value.Serial = Serial;
+        Value.TargetKind = Kind;
+        Value.Active = Active;
+        return Value;
+    };
+    Before.Cards.Add(Card(1, ELDCardTargetKind::Skill, QGround));
+    const auto Touches = [&Before, &QGround](const FLDBuildProjectionInput& After)
+    { return LDCombatSourceRules::TouchesSkill(Before, After, ELDCombatEntry::Q, QGround); };
+
+    FLDBuildProjectionInput Same = Before;
+    Same.Level = 4;
+    TestFalse(TEXT("A change that leaves Q's active and its cards alone does not touch Q"), Touches(Same));
+    FLDBuildProjectionInput OnW = Before;
+    OnW.Cards.Add(Card(2, ELDCardTargetKind::Skill, WGround));
+    OnW.Cards.Add(Card(3, ELDCardTargetKind::Body, NAME_None));
+    TestFalse(TEXT("Cards installed on W or the body do not touch Q"), Touches(OnW));
+    FLDBuildProjectionInput Installed = Before;
+    Installed.Cards.Add(Card(4, ELDCardTargetKind::Skill, QGround));
+    TestTrue(TEXT("Installing a card on the winding skill touches it"), Touches(Installed));
+    FLDBuildProjectionInput Uninstalled = Before;
+    Uninstalled.Cards.Reset();
+    TestTrue(TEXT("Uninstalling a card from the winding skill touches it"), Touches(Uninstalled));
+    FLDBuildProjectionInput Swapped = Before;
+    Swapped.Actives[0].AbilityId = QTargeted;
+    Swapped.Cards[0].Active = QTargeted;
+    TestTrue(TEXT("Changing the winding slot's delivery touches it"), Touches(Swapped));
+    FLDBuildProjectionInput Forgotten = Before;
+    Forgotten.Actives.RemoveAt(0);
+    Forgotten.Cards.Reset();
+    TestTrue(TEXT("Forgetting the winding skill touches it"), Touches(Forgotten));
+    return true;
+}
+
 // D19: the innate dash terms come from the approved character; the shared gate refuses a cooling, unaffordable or rooted
 // dash; build changes never plan or rebind the innate track.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatInnateDashTest, "Lockdown.Rules.DemoCombatSources.InnateDash",
@@ -96,13 +198,13 @@ bool FLDCombatInnateDashTest::RunTest(const FString& Parameters)
         && Base.CooldownMs == Dash.Values.CooldownMs && Base.DurationMs == Move.DurationMs && Dash.Values.MomentumCostP2 == 0
         && Base.DistanceCm.Numerator * Move.DistanceCm.Denominator == Move.DistanceCm.Numerator * Base.DistanceCm.Denominator);
     AddInfo(Error);
-    const FLDDemoAbilityDefinition* LungeSkill = nullptr;
     const FLDDemoAbilityDefinition* BoltSkill = nullptr;
-    if (TestTrue(TEXT("Bail out and the bolt are approved"), Content->FindAbility(TEXT("active_bail_out"), LungeSkill, Error) && LungeSkill
-        && Content->FindAbility(Bolt.ToString(), BoltSkill, Error) && BoltSkill))
+    FLDDemoAbilityValues Lunge;
+    Lunge.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::Dash);
+    if (TestTrue(TEXT("The directional delivery is approved"), Content->FindAbility(Bolt.ToString(), BoltSkill, Error) && BoltSkill))
     {
-        TestTrue(TEXT("Bail out displaces its caster; a bolt does not"),
-            LDCombatSourceRules::DisplacesCaster(LungeSkill->Values) && !LDCombatSourceRules::DisplacesCaster(BoltSkill->Values));
+        TestTrue(TEXT("A dash displaces its caster; a bolt does not"),
+            LDCombatSourceRules::DisplacesCaster(Lunge) && !LDCombatSourceRules::DisplacesCaster(BoltSkill->Values));
     }
 
     const FLDDemoPolicies& Policies = Content->Get().Policies;
@@ -417,25 +519,26 @@ bool FLDCombatSkillChargesTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
     FString Error;
-    const FLDDemoAbilityDefinition* BagSkill = nullptr;
-    const FLDDemoAbilityDefinition* FanSkill = nullptr;
     const FLDDemoAbilityDefinition* BoltSkill = nullptr;
-    if (!TestTrue(TEXT("The bag, the fan and the bolt are approved"), Content->FindAbility(TEXT("active_school_bag"), BagSkill, Error)
-        && BagSkill && Content->FindAbility(TEXT("active_desk_fan"), FanSkill, Error) && FanSkill
-        && Content->FindAbility(Bolt.ToString(), BoltSkill, Error) && BoltSkill))
-    { return false; }
-    TestEqual(TEXT("A rank-1 bag keeps one bag: one charge"), SkillCharges(BagSkill->Values, 0), 1);
-    TestEqual(TEXT("Y12 adds a charge to the bag"), SkillCharges(BagSkill->Values, 1), 2);
-    FLDDemoAbilityValues TwoBags = BagSkill->Values;
+    if (!TestTrue(TEXT("The bolt is approved"), Content->FindAbility(Bolt.ToString(), BoltSkill, Error) && BoltSkill)) { return false; }
+    // A skill carrying one bag (a build card's bag on a ground delivery).
+    FLDDemoAbilityValues OneBag;
+    FLDDemoEffectDefinition& Placed = OneBag.Effects.AddDefaulted_GetRef();
+    Placed.Opcode = uint16(ELDDemoEffectOp::Bag);
+    Placed.Count = 1;
+    TestEqual(TEXT("One bag: one charge"), SkillCharges(OneBag, 0), 1);
+    TestEqual(TEXT("Y12 adds a charge to the bag"), SkillCharges(OneBag, 1), 2);
+    FLDDemoAbilityValues TwoBags = OneBag;
     FLDDemoEffectDefinition* Bag = TwoBags.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
         { return Effect.GetOp() == ELDDemoEffectOp::Bag; });
     if (!TestNotNull(TEXT("The bag skill places a bag"), Bag)) { return false; }
     Bag->Count = 2;
-    TestEqual(TEXT("2A two bags: two charges"), SkillCharges(TwoBags, 0), 2);
-    TestEqual(TEXT("2A with a Y12 copy: three charges"), SkillCharges(TwoBags, 1), 3);
-    TestEqual(TEXT("A fan holds one charge"), SkillCharges(FanSkill->Values, 0), 1);
-    TestEqual(TEXT("Y12 adds a charge to the fan"), SkillCharges(FanSkill->Values, 2), 3);
+    TestEqual(TEXT("Two bags: two charges"), SkillCharges(TwoBags, 0), 2);
+    TestEqual(TEXT("Two bags with a Y12 copy: three charges"), SkillCharges(TwoBags, 1), 3);
     TestEqual(TEXT("A bolt holds one charge whatever Y12 says"), SkillCharges(BoltSkill->Values, 3), 1);
+    // A crafted skill keeps one charge whatever its build cards (a bag's count) and passives add: an install during the
+    // cooldown never opens an extra release.
+    TestEqual(TEXT("A crafted skill with two bags and a Y12 copy holds one charge"), SkillCharges(TwoBags, 1, true), 1);
 
     // The timeline: full at ReadyAt, one charge recovering per ChargeMs.
     constexpr int64 Cd = 7700;
@@ -473,3 +576,24 @@ bool FLDCombatSkillChargesTest::RunTest(const FString& Parameters)
 }
 
 #endif
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatCraftDashHeadingTest, "Lockdown.Rules.Combat.CraftDashHeading",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatCraftDashHeadingTest::RunTest(const FString& Parameters)
+{
+    using LDCombatSourceRules::CraftDashHeading;
+    const FVector Foot(100, 100, 50), Facing(0, 1, 0);
+    TestTrue(TEXT("A direction delivery dashes along its aim"),
+        CraftDashHeading(FVector(1, 0, 0), ELDDemoTargetMode::DirectionProjectile, Foot, FVector::ZeroVector, FVector::ZeroVector, Facing)
+            .Equals(FVector(1, 0, 0)));
+    TestTrue(TEXT("A ground delivery carries no aim and dashes toward its ground point, on the plane"),
+        CraftDashHeading(FVector::ZeroVector, ELDDemoTargetMode::GroundPoint, Foot, FVector(100, 400, 300), FVector::ZeroVector, Facing)
+            .Equals(FVector(0, 1, 0)));
+    TestTrue(TEXT("A locked delivery dashes toward its target"),
+        CraftDashHeading(FVector::ZeroVector, ELDDemoTargetMode::Unit, Foot, FVector::ZeroVector, FVector(-200, 100, 50), Facing)
+            .Equals(FVector(-1, 0, 0)));
+    TestTrue(TEXT("A self delivery, or a ground point under the feet, dashes along the facing"),
+        CraftDashHeading(FVector::ZeroVector, ELDDemoTargetMode::Self, Foot, FVector::ZeroVector, FVector::ZeroVector, Facing).Equals(Facing)
+        && CraftDashHeading(FVector::ZeroVector, ELDDemoTargetMode::GroundPoint, Foot, Foot, FVector::ZeroVector, Facing).Equals(Facing));
+    return true;
+}

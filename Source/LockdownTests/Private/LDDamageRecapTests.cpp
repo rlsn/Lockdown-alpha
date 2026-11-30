@@ -44,7 +44,7 @@ bool FLDDamageRecapWindowTest::RunTest(const FString& Parameters)
 {
     const FLDCombatSourceRef Basic = Source(ELDCombatSourceKind::Basic);
     const FLDCombatSourceRef Bolt = Source(ELDCombatSourceKind::Learned, TEXT("ability_bolt"));
-    const FLDCombatSourceRef Thorns = Source(ELDCombatSourceKind::Card, TEXT("card_spiky_hide"));
+    const FLDCombatSourceRef Thorns = Source(ELDCombatSourceKind::Card, TEXT("card_hang_on"));
     TArray<FLDDamageSample> Log;
     TestFalse(TEXT("A hit without positive damage is not a sample"), LDDamageRecap::Record(Log, Line(Killer, Basic, 0), 1000, 15000));
     TestFalse(TEXT("No window, no sample"), LDDamageRecap::Record(Log, Line(Killer, Basic, 500), 1000, 0));
@@ -531,7 +531,7 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
     const FLDCombatSourceRef Dash = Source(ELDCombatSourceKind::Innate, TEXT("innate_dash"));
     const FLDCombatSourceRef Bolt = Source(ELDCombatSourceKind::Learned, TEXT("ability_bolt"));
     const FLDCombatSourceRef Wave = Source(ELDCombatSourceKind::Learned, TEXT("ability_wave"));
-    const FLDCombatSourceRef Thorns = Source(ELDCombatSourceKind::Card, TEXT("card_spiky_hide"));
+    const FLDCombatSourceRef Thorns = Source(ELDCombatSourceKind::Card, TEXT("card_hang_on"));
     TestEqual(TEXT("A basic reads the basic attack term"), LDHUD::DamageSourceName(nullptr, Basic), FString(LDTerms::BasicAttack));
     TestEqual(TEXT("The innate dash reads the dash term"), LDHUD::DamageSourceName(nullptr, Dash), FString(LDTerms::Dash));
     TestEqual(TEXT("Without display text an ability reads its id, never another name"), LDHUD::DamageSourceName(nullptr, Bolt), FString(TEXT("ability_bolt")));
@@ -575,6 +575,20 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
     NextMatch.Match = 4;
     TestFalse(TEXT("Another match's recap is never shown"), LDHUD::DeathRecap(Recap, NextMatch, Lobby, nullptr).bAvailable);
     TestFalse(TEXT("No recap delivered, nothing shown"), LDHUD::DeathRecap(FLDDeathRecapView(), Own, Lobby, nullptr).bAvailable);
+    {
+        // The fatal crafted skill's composition: the last row, one card per copy, within the row bound.
+        FLDDeathRecapView Composed = Recap;
+        Composed.FatalSource.Kind = ELDCombatSourceKind::Learned;
+        Composed.FatalSource.DefinitionId = TEXT("active_test_fatal");
+        Composed.FatalCards = {TEXT("card_test_a"), TEXT("card_test_a"), TEXT("card_test_b")};
+        const LDHUD::FDamageListView WithCast = LDHUD::DeathRecap(Composed, Own, Lobby, nullptr);
+        TestTrue(TEXT("The fatal composition is the last row with every card"), WithCast.Rows.Num() >= 1 && WithCast.Rows.Num() <= LDHUD::DeathRecapAttackersMax
+            && WithCast.Rows.Last().StartsWith(TEXT("致命 · ")) && WithCast.Rows.Last().EndsWith(TEXT("card_test_a · card_test_a · card_test_b"))
+            && WithCast.Chains.Num() == WithCast.Rows.Num() && WithCast.Chains.Last().Nodes.Num() == 5);
+        FLDDeathRecapView Plain = Recap;
+        Plain.FatalCards = {TEXT("card_test_a")};
+        TestFalse(TEXT("Cards without a fatal skill show no composition"), LDHUD::DeathRecap(Plain, Own, Lobby, nullptr).Rows.Last().StartsWith(TEXT("致命")));
+    }
 
     FLDDeathRecapView Quiet = Recap;
     Quiet.Lines.Reset();

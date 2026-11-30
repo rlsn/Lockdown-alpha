@@ -8,7 +8,6 @@
 #include "UI/LDWorldFeedback.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDUIPaint.h"
-#include "PK/LDPKRules.h"
 #include "Framework/LDPacingTypes.h"
 #include "LDHUD.generated.h"
 class UBorder;
@@ -27,7 +26,7 @@ class ULDChoicesPanel;
 class ULDComponentStorage;
 class ULDStatBar;
 class ULDWorkshop;
-class ULDBuildRingGround;
+class ULDWorkshopGround;
 class UVerticalBox;
 class ULDDevTestPanel;
 struct FLDDevTestResult;
@@ -85,9 +84,17 @@ struct FLDHUDActionSlot
     // The key band under the face: orange while the entry can act, ink otherwise, live red on a refused press.
     UPROPERTY() TObjectPtr<UBorder> KeyBand;
     UPROPERTY() TObjectPtr<UTextBlock> Key;
-    // The element the bound active applies (LDHUD::SkillElement) as a square chip in its element ink on the face's corner.
+    // The element the bound active applies (LDHUD::SkillElement) as a corner badge (T_icon_element_*, glyph fallback).
     UPROPERTY() TObjectPtr<UBorder> ElementChip;
+    UPROPERTY() TObjectPtr<UImage> ElementPicture;
     UPROPERTY() TObjectPtr<UTextBlock> ElementGlyph;
+    uint8 AppliedElement=255;
+    // A crafted skill's main build card as an emblem on the face's lower left corner (LDHUD::ComposedIcon): its picture, or
+    // its name's first character while the picture is pending.
+    UPROPERTY() TObjectPtr<UBorder> EmblemChip;
+    UPROPERTY() TObjectPtr<UImage> EmblemPicture;
+    UPROPERTY() TObjectPtr<UTextBlock> EmblemGlyph;
+    FString AppliedEmblem;
     // A charged skill's ready charges, a figure in the face's top right corner.
     UPROPERTY() TObjectPtr<UBorder> ChargeChip;
     UPROPERTY() TObjectPtr<UTextBlock> ChargeCount;
@@ -101,10 +108,7 @@ struct FLDHUDActionSlot
     UPROPERTY() TObjectPtr<UProgressBar> Cooldown;
     UPROPERTY() TObjectPtr<UTextBlock> Countdown;
     UPROPERTY() TObjectPtr<UBorder> Flash;
-    // Skill ranks and momentum (issue #287 spec §12): the rank dots on the lower edge, the "+" on the corner while a skill
-    // point can raise this skill and the missing momentum over a dimmed face.
-    UPROPERTY() TObjectPtr<UTextBlock> Ranks;
-    UPROPERTY() TObjectPtr<ULDCommandButton> Plus;
+    // The missing momentum over a dimmed face.
     UPROPERTY() TObjectPtr<UTextBlock> Gap;
     // Local presentation only (real time): the applied look, the ready flash and the last rejected press of this slot.
     int32 AppliedLook=-1;
@@ -155,8 +159,8 @@ public:
     UPROPERTY() TObjectPtr<ULDComponentStorage> Storage;
     // The build workshop (APP_SPEC §7 构筑): the full view of the 构筑 tray, open while the tray is open (ULDWorkshop).
     UPROPERTY() TObjectPtr<ULDWorkshop> Workshop;
-    // The open build ring's ground darkening, under every HUD surface (ULDBuildRingGround).
-    UPROPERTY() TObjectPtr<ULDBuildRingGround> WorkshopGround;
+    // The open build page's side scrims, under every HUD surface (ULDWorkshopGround).
+    UPROPERTY() TObjectPtr<ULDWorkshopGround> WorkshopGround;
     // The own point-bought stats under the name in the band's identity block: hover a stat for its "+", one click commits
     // one point (ULDStatBar). The 属性 entry and the Attributes key swap it for the attribute view and back.
     UPROPERTY() TObjectPtr<ULDStatBar> StatBar;
@@ -165,8 +169,6 @@ public:
     void ToggleWorkshop();
     // Back: closes the storage's element chooser (V05Back, after an armed preview).
     bool CancelStorage();
-    bool CloseRankUp();
-    bool IsRankUpOpen() const { return RankSlot != INDEX_NONE; }
     // Selects spawn candidate Index (0-based) and pans the death camera there (#331).
     bool SelectSpawnCandidate(int32 Index);
     // Contextual shortcuts routed from ALDPlayerController / ULDUIRoot (#331).
@@ -243,7 +245,6 @@ private:
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> TargetStatusStacks;
     // #328 §4.3: 2.5s 55%-alpha lost-vision snapshot on TargetCard, seamlessly resuming if the contender re-enters sight.
     LDHUD::FObservedCard LastTargetCard;
-    FString LastTargetRelation;
     FGuid LastTargetHandle,LastTargetContenderId;
     uint8 LastTargetCreatureId=0,LastTargetPresentation=0;
     bool bLastTargetContender=false,bHasTargetSnapshot=false;
@@ -255,6 +256,9 @@ private:
     UPROPERTY() TArray<TObjectPtr<UBorder>> TargetActiveTiles;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> TargetActiveNames;
     UPROPERTY() TArray<TObjectPtr<UImage>> TargetActiveIcons;
+    // Each tile's main element badge (FActiveChip::Element) on its upper left corner.
+    UPROPERTY() TArray<TObjectPtr<UBorder>> TargetActiveElements;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> TargetActiveElementGlyphs;
     UPROPERTY() TObjectPtr<UBorder> PhaseBanner;
     // The top-centre stack (the banner and the rest actions); the full workshop moves it to the top-right corner.
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> TopCentreSlot;
@@ -266,103 +270,29 @@ private:
     bool bWasAutoWorkshopPhase=false;
     // The open workshop was opened by its moment, not by the player: it closes again when the moment ends.
     bool bWorkshopAutoOpened=false;
-    // The rest actions panel's own brush, restored when it leaves the full workshop's top bar.
-    FSlateBrush RestPanelBrush;
-    bool bRestPanelBrushKept=false;
-    // #198: the outer timeline over the capture line (LDHUD::TimelineBanner): the rest and its step, or the field segment;
-    // then the rest's PK sign-up and lock detail.
+    // The build page may open now: a rest or the own death wait (the field has no build affordance).
+    bool bBuildPageOpenable=false;
+    // #198: the outer timeline over the capture line (LDHUD::TimelineBanner): the rest and its step, or the field segment.
     UPROPERTY() TObjectPtr<UTextBlock> TimelineText;
     UPROPERTY() TObjectPtr<UTextBlock> TimelineDetailText;
-    // Under the banner while the own contender is in a rest: "重置训练" (ALDPlayerController::SubmitTrainingReset), an owner
-    // intent the server decides; the last answer in this rest shows beside it and as a toast. The PK sign-up has no button:
-    // standing in the own sign-up disk is the sign-up (the banner detail and ALDSignupMarker show it).
+    // Under the banner during a rest's build step: the ready button; the last answer in this rest shows beside it and as a
+    // toast.
     UPROPERTY() TObjectPtr<UBorder> RestActionsPanel;
-    UPROPERTY() TObjectPtr<ULDCommandButton> TrainingResetButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> RestReadyButton;
     // The ready button's caption (inside its painted block) and whether the own contender is ready (its block turns from
     // orange to a white-ruled panel).
     UPROPERTY() TObjectPtr<UTextBlock> RestReadyCaption;
     bool bRestReadyShown=false;
     UPROPERTY() TObjectPtr<UTextBlock> RestAnswerText;
-    // A reset is waiting for its answer (a Listen Host answers inside the call); its button stays disabled meanwhile.
-    bool bTrainingResetInFlight=false;
+    // A ready answer is pending (a Listen Host answers inside the call); its button stays disabled meanwhile.
     bool bRestReadyInFlight=false;
     // The last answer to a rest action and the rest it belongs to; another rest or match never shows it.
     FString RestAnswer;
     uint32 RestAnswerMatch=0;
     uint8 RestAnswerRest=0;
-    // #198 站圈报名: the own sign-up disk (ALDSignupMarker) during a rest's build step, from the own body's roster slot
-    // (its public PresentationKey) and the local world and content; never replicated, rebuilt per match and slot.
-    TWeakObjectPtr<class ALDSignupMarker> SignupMarker;
-    uint32 SignupMarkerFailedMatch=0;
-    void SyncSignupMarker(const FLDPublicMatchView& Public,uint32 OwnMatch,bool bShow,bool bWindowOpen,bool bSignedUp);
-    void HandleTrainingReset(ELDTrainingResetResult Result);
     void HandleRestReady(ELDRestReadyResult Result);
     void SubmitRestReady();
-    void SubmitTrainingReset();
     void ShowRestAnswer(const FString& Text);
-    // #198 session D: the PK panel under the rest actions (LDHUD::PKPanel), from the draw to the payout step: format and
-    // sides with their 出局/离场 marks, the PKReady/PK countdown and ring, one bet button per side for an eligible bettor in
-    // the betting step, the throw button for an eligible bettor while the fight runs, then the frozen result and awards.
-    // Bets and throws are owner intents the server decides (ALDPlayerController::SubmitPKBet/SubmitPKThrow); their answers
-    // show in the panel and as a toast. Hit-tested, so its buttons take clicks.
-    UPROPERTY() TObjectPtr<UBorder> PKPanelBorder;
-    // The PK board (top right): a painted head (the PK, its countdown figure, the ring), one painted row per side that
-    // is also its bet button while betting is open, the own role, the throw, the painted result bar and award rows.
-    // The painters read PKPaint, the view of the last refresh.
-    LDHUD::FPKPanelView PKPaint;
-    UPROPERTY() TObjectPtr<UWidget> PKHead;
-    UPROPERTY() TObjectPtr<UTextBlock> PKRoleText;
-    UPROPERTY() TObjectPtr<UWidget> PKRoleRow;
-    UPROPERTY() TObjectPtr<UTextBlock> PKThrowCaption;
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> PKBetButtons;
-    UPROPERTY() TObjectPtr<ULDCommandButton> PKThrowButton;
-    UPROPERTY() TObjectPtr<UWidget> PKResultBar;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> PKAwardRows;
-    UPROPERTY() TObjectPtr<UTextBlock> PKAnswerText;
-    // #331: compact PK matchup + betting strip kept visible at the top while Workshop is open during Draw / Betting.
-    UPROPERTY() TObjectPtr<UBorder> PKCompactBar;
-    UPROPERTY() TArray<TObjectPtr<USizeBox>> PKCompactChips;
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> PKCompactBetButtons;
-
-    // Local PK state, kept for one PK (match generation and serial) only: a bet or throw waiting for its answer, the armed
-    // throw aim, the last throw answer's ReadyAtMs and the last answer line.
-    bool bPKBetInFlight=false;
-    bool bPKThrowArmed=false;
-    bool bPKThrowInFlight=false;
-
-    int64 PKThrowReadyAtMs=0;
-    uint32 PKStateMatch=0;
-    uint32 PKStateSerial=0;
-    FString PKAnswer;
-    void RefreshPK(class ALDPlayerController& PC,const FLDPublicMatchView& Public,const FLDLobbyView& Lobby,bool bClock,int64 NowMs);
-    LDHUD::FPKPanelInput PKInput(const class ALDPlayerController& PC,bool bClock,int64 NowMs);
-    void SubmitPKBet(int32 SideIndex);
-    void HandlePKBet(ELDPKBetResult Result);
-    void HandlePKThrow(ELDPKThrowResult Result,int64 ReadyAtMs);
-    void ShowPKAnswer(const FString& Text);
-    // The local arena rings (ALDPKRingMarker) during the PKReady and PK steps of the own match's PK; rebuilt per PK, never
-    // replicated. The approved ring parameters come from the same content snapshot as the display labels.
-    TWeakObjectPtr<class ALDPKRingMarker> PKRing;
-    uint32 PKRingFailedMatch=0;
-    uint32 PKRingFailedSerial=0;
-    FLDPKParameters PKParams;
-    const FLDDemoContentDefinitions* PKParamsSource=nullptr;
-    bool bPKParamsValid=false;
-    const FLDPKParameters* PKParameters();
-    void SyncPKRing(const FLDPublicMatchView& Public,bool bOwnMatch,bool bClock,int64 NowMs);
-public:
-    // Where the armed throw would land (the authority's distance rule, with the parameters PKParameters last read);
-    // Thrown where it may, None without a PK view.
-    ELDPKThrowResult PKThrowSpot(const FVector& TargetCm) const;
-    // While the throw aim is armed the next world left click throws at the ground under the pointer (ThrowPKAtPointer) and a
-    // right click or Back only cancels it (CancelPKThrowAim); neither issues a move, attack or inspect (LDPlayerInput.cpp).
-    bool IsPKThrowArmed() const {return bPKThrowArmed;}
-    // The throw button: arms the aim when a throw is ready, else cancels an armed one.
-    void TogglePKThrowAim();
-    void ThrowPKAtPointer();
-    bool CancelPKThrowAim();
-private:
     // P6 spec §10.4: the death screen's spawn choice under the rest actions, one button per candidate (the chosen one lit)
     // and the seconds left; an owner intent the server decides (ALDPlayerController::SubmitSpawnChoice).
     UPROPERTY() TObjectPtr<UBorder> SpawnChoicePanel;
@@ -376,11 +306,12 @@ private:
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyBadgeGlyphs;
     TArray<ELDDailyModifier> ShownDaily;
     // Local world rings, never replicated: the final showdown's street closure and the mid-field objective's circle.
-    TWeakObjectPtr<class ALDShowdownRingMarker> ShowdownRing;
+    // Turf Rush: one painted ring per delivery gate.
+    TArray<TWeakObjectPtr<class ALDShowdownRingMarker>> GateRings;
     TWeakObjectPtr<class ALDShowdownRingMarker> ObjectiveRing;
     uint32 RingFailedMatch=0;
     uint32 RingFailedKey=0;
-    void SyncShowdownRing(const FLDPublicMatchView& Public,bool bOwnMatch,bool bClock,int64 NowMs);
+    void SyncGateRings(const FLDPublicMatchView& Public,bool bOwnMatch);
     void SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch);
     // Keeps Ring built for (generation, key, centre) or destroys it; false when no ring can be shown.
     bool KeepRing(TWeakObjectPtr<class ALDShowdownRingMarker>& Ring,bool bShow,const FLDPublicMatchView& Public,uint32 Key,const FVector& Centre,const FLinearColor& Tint);
@@ -479,8 +410,6 @@ private:
     // strip's low ink, so the warning is where the eye already is.
     bool bOwnLowHealth=false;
     FLinearColor OwnLowHealthInk=FLinearColor::Transparent;
-    // The rest step of the last sample: entering the betting step folds the build ring so the PK board has the middle.
-    ELDRestStep SeenRestStep=ELDRestStep::None;
     int32 KillMomentVictimSeat=INDEX_NONE;
     double LevelFlipAt=-1.;
     int32 LevelFlipLevel=0;
@@ -508,8 +437,8 @@ public:
 private:
     // The final's goal, centred at the top while the flag is open: the holder's seat (INDEX_NONE: nobody), the holder's
     // name, the flag's state line (the circle head) and its bar.
-    struct FFlagBar{bool bShown=false;int32 Seat=INDEX_NONE;FString Holder,State;float Progress=0.f;bool bProgress=false;};
-    FFlagBar FlagBar;
+    // The final field's top-centre bar (LDHUD::TurfBar), painted by PaintMoments.
+    LDHUD::FTurfBarView TurfBarView;
     TArray<FStageDaily> StageDaily;
     float StageBeat=0.f,StagePreCover=0.f;
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).
@@ -539,8 +468,6 @@ public:
     bool HasStageCount() const {return !StageCount.IsEmpty();}
     bool HasMomentLevelUp() const {return LevelFlipAt>=0.;}
 private:
-    // The own stat attribute view (ULDStatBar) as a flyout above the strip, shown while the Attributes key holds it open.
-    UPROPERTY() TObjectPtr<UWidget> StatFlyout;
     // Spec §12: the own life line (protection, death) above the seat block; plain alive shows none.
     UPROPERTY() TObjectPtr<UTextBlock> LifeText;
     // The own statuses (LDHUD::SelfIcons) are painted by ULDWorldLabels above the own overhead bars, as LoL-style icons
@@ -564,33 +491,6 @@ private:
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> ToastSlot;
     // The seat block's box: the storage's body column follows it.
     UPROPERTY() TObjectPtr<USizeBox> BodySlot;
-    // The rank-up card over the action bar: the skill's branch tree (ranks taken, the two next ranks as cards, and while
-    // picking rank 2 the rank-3 forms each leads to); a click on a card or 1/2 submits RankUpSkill.
-    UPROPERTY() TObjectPtr<UBorder> RankPage;
-    UPROPERTY() TObjectPtr<UTextBlock> RankTitle;
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> RankCards;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> RankCardNames;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> RankCardLines;
-    UPROPERTY() TArray<TObjectPtr<UImage>> RankCardIcons;
-    UPROPERTY() TArray<TObjectPtr<UWidget>> RankSubRows;
-    UPROPERTY() TArray<TObjectPtr<UBorder>> RankSubChips;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> RankSubNames;
-    UPROPERTY() TArray<TObjectPtr<UImage>> RankSubIcons;
-    // The ranks taken (rank 1, and the rank-2 branch while rank 3 is picked) and the close button naming its key.
-    UPROPERTY() TObjectPtr<UWidget> RankRootNode;
-    UPROPERTY() TObjectPtr<UWidget> RankChosenNode;
-    UPROPERTY() TObjectPtr<UTextBlock> RankRootName;
-    UPROPERTY() TObjectPtr<UTextBlock> RankChosenName;
-    UPROPERTY() TObjectPtr<UImage> RankRootIcon;
-    UPROPERTY() TObjectPtr<UImage> RankChosenIcon;
-    UPROPERTY() TObjectPtr<ULDCommandButton> RankClose;
-    void PaintRankLinks(const LDUIPaint::FContext& P) const;
-    int32 RankSlot=INDEX_NONE;
-    TArray<ELDSkillBranch> RankOptions;
-    FName RankAbility;
-    void OpenRankUp(int32 ProgressionSlot);
-    void SubmitRankUp(int32 Card);
-    void RefreshRankUp(const FLDProgressionView* Progression,const FLDDemoContentDefinitions* Content,const LDHUD::FCardStats& Stats);
     UPROPERTY() TArray<FLDHUDActionSlot> ActionSlots;
     // The hovered slot's full description (#328 §3 live skill tooltip + Alt/C expandable formula breakdown).
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> ActionDetailSlot;
@@ -601,7 +501,7 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> ActionFormulaText;
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailFooter;
     UPROPERTY() TMap<FName,TObjectPtr<ULDCommandButton>> Commands;
-    // The bottom-right key plates (属性, and 测试 in a DEV test room); the build entry is the ring's closed state (ULDWorkshop).
+    // The bottom-right key plate (测试 in a DEV test room); the stat rows and the batches' count are the build page's field chip.
     UPROPERTY() TObjectPtr<UBorder> PromptFrame;
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> PromptSlot;
     // #328 §4.2: 3-channel non-clobbering notifications (Channel A: 0.9s slot/cursor reject micro-tip; Channel B: right-side
@@ -625,13 +525,10 @@ private:
     UPROPERTY() TArray<TObjectPtr<UBorder>> LootQueueDots;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> LootQueueTexts;
     uint32 LootSeenMatch=0;
-    TSet<FName> LootKnownBlueprints;
     TSet<uint16> LootKnownCardSerials;
     void PushSlotRejectTip(const FString& Text,int32 ActionSlotIndex=INDEX_NONE);
     void PushLootNotice(const FString& Text,uint8 Kind);
 
-    // The own training combo (ALDPlayerController::TrainingCombo) already shown beside the rest actions.
-    uint32 SeenTrainingCombo=0;
     // ALDPlayerController::GetArmedCancelSerial already shown as a slot flash.
     uint32 SeenArmedCancel=0;
     UPROPERTY() TObjectPtr<UBorder> ToastPanel;
@@ -653,7 +550,6 @@ private:
     double AutoOpenSince=-1;
     // #198 G: each new field reward of the own view is toasted once (LDHUD::FieldRewardNotice).
     LDHUD::FFieldRewardWatch FieldRewardWatch;
-    LDHUD::FMedalDropWatch MedalDropWatch;
     // Own-body hits (the same health and shield losses the world feedback floats), which fold the growth panel.
     LDWorldFeedback::FTracker OwnHitWatch;
     void HandleGrowthSubmit(const FLDSubmitResult& Result);

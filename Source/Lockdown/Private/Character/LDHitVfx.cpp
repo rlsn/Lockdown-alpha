@@ -1,7 +1,9 @@
 #include "Character/LDHitVfx.h"
 #include "Character/LDHitFeel.h"
+#include "Character/LDCastLook.h"
 #include "Combat/LDCombatCues.h"
 #include "Combat/LDCombatElements.h"
+#include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
 #include "UI/LDBroadcastStyle.h"
 
@@ -302,6 +304,8 @@ LDSliceVfx::ESystem LDSliceVfx::EffectSystemOf(uint8 ProjectileLook, FLinearColo
     case ELDObservedProjectileLook::AreaFire: OutTint = ElementInk(uint8(ELDCombatElement::Fire)); return ESystem::FireGround;
     case ELDObservedProjectileLook::AreaWater: OutTint = ElementInk(uint8(ELDCombatElement::Water)); return ESystem::PuddleGround;
     case ELDObservedProjectileLook::AreaElectric: OutTint = ElementInk(uint8(ELDCombatElement::Shock)); return ESystem::Field;
+    case ELDObservedProjectileLook::AreaChill: OutTint = ElementInk(uint8(ELDCombatElement::Chill)); return ESystem::IceGround;
+    case ELDObservedProjectileLook::AreaRot: OutTint = ElementInk(uint8(ELDCombatElement::Rot)); return ESystem::MiasmaGround;
     default: return ESystem::Count;
     }
 }
@@ -325,26 +329,96 @@ TConstArrayView<const TCHAR*> LDSliceVfx::PackMutedEmitters(EPack Pack)
     return {};
 }
 
-LDSliceVfx::FSkillSystems LDSliceVfx::SkillSystemsOf(uint8 Ability)
+LDSliceVfx::FSkillSystems LDSliceVfx::SkillSystemsOf(const FLDObservedCastView& Cast)
 {
     FSkillSystems Out;
-    switch (static_cast<ELDDemoAbilityId>(Ability))
+    if (!LDCastLook::IsCast(Cast)) { return Out; }
+    switch (LDCastLook::Delivery(Cast))
     {
-    case ELDDemoAbilityId::ActiveElbow: Out.Release = ESystem::ElbowRelease; Out.Hit = ESystem::ElbowHit; Out.HitDust = .32f; break;
-    case ELDDemoAbilityId::ActivePantsDown: Out.Release = ESystem::PantsRelease; Out.Hit = ESystem::PantsHit; Out.HitDust = .22f; break;
-    case ELDDemoAbilityId::ActiveCrotchGrab: Out.Release = ESystem::GrabRelease; Out.Hit = ESystem::GrabHit; Out.HitDust = .22f; break;
-    case ELDDemoAbilityId::ActiveBailOut: Out.Release = ESystem::BailRelease; break;
-    case ELDDemoAbilityId::ActiveChargedRam: Out.Release = ESystem::RamRelease; Out.Hit = ESystem::RamHit; Out.HitDust = .5f; break;
-    case ELDDemoAbilityId::ActiveUnplug: Out.Release = ESystem::UnplugRelease; Out.Hit = ESystem::UnplugHit; break;
-    case ELDDemoAbilityId::ActiveNotMad: Out.Release = ESystem::NotMadRelease; break;
-    case ELDDemoAbilityId::ActiveStareDown: Out.Release = ESystem::StareDownRelease; Out.Aura = ESystem::StareDownAura; break;
-    case ELDDemoAbilityId::ActiveBrace: Out.Release = ESystem::BraceRelease; break;
-    case ELDDemoAbilityId::ActiveTripleCombo: Out.Release = ESystem::TripleRelease; break;
-    case ELDDemoAbilityId::ActiveOpenMic: Out.Release = ESystem::OpenMicRelease; Out.Hit = ESystem::OpenMicHit; break;
-    case ELDDemoAbilityId::ActiveFlurryRush: Out.Release = ESystem::FlurryRelease; Out.Aura = ESystem::FlurryAura; break;
+    case ELDDemoTargetMode::Unit: Out.Release = ESystem::ElbowRelease; Out.Hit = ESystem::ElbowHit; Out.HitDust = .32f; break;
+    case ELDDemoTargetMode::Self: Out.Release = ESystem::BraceRelease; break;
     default: break;
     }
+    if (LDCastLook::Has(Cast, LDCastLook::Pull)) { Out.Hit = ESystem::GrabHit; Out.HitDust = .32f; }
+    if (LDCastLook::Has(Cast, LDCastLook::Knockback)) { Out.Hit = ESystem::RamHit; Out.HitDust = .5f; }
     return Out;
+}
+
+TArray<LDSliceVfx::FCastLayer, TInlineAllocator<4>> LDSliceVfx::CastLayers(const FLDObservedCastView& Cast, ECastPhase Phase, bool bOwn)
+{
+    TArray<FCastLayer, TInlineAllocator<4>> Out;
+    if (!LDCastLook::IsCast(Cast)) { return Out; }
+    const ELDDemoTargetMode Mode = LDCastLook::Delivery(Cast);
+    const ELDDemoElement Main = LDCastLook::MainElement(Cast.Elements);
+    const float Reach = float(Cast.ReachCm);
+    const bool bHeavy = LDCastLook::TierOf(Cast) == LDCastLook::ETier::Heavy;
+    if (Phase == ECastPhase::Telegraph)
+    {
+        // The delivery's warning: a flight's band to its range (a thin flight still shows a band), a self area's ring at
+        // its radius (a brace at the feet without one), an electric strike's charge at the hand, any other aimed cast's aim
+        // along the facing (a targeted cast's target is never public; Combat shows a landing itself).
+        FCastLayer Tell;
+        Tell.Glow = bHeavy ? HeavyEdgeGlow : 1.f;
+        const bool bLine = Mode == ELDDemoTargetMode::DirectionProjectile || Mode == ELDDemoTargetMode::DirectionLine;
+        if (bLine && Reach > 0.f) { Tell.System = ESystem::HoseTell; Tell.bAlong = true; Tell.Width = FMath::Max(float(Cast.WidthCm), 30.f); }
+        else if (Mode == ELDDemoTargetMode::Self) { Tell.System = Reach > 0.f ? ESystem::SeetheTell : ESystem::CastBrace; Tell.Width = Reach > 0.f ? Reach : 95.f; }
+        else if (Mode == ELDDemoTargetMode::Unit && Main == ELDDemoElement::Electric)
+        { Tell.System = ESystem::ZapCharge; Tell.Anchor = ECastAnchor::Hand; Tell.Width = 40.f; Tell.bSized = true; }
+        else { Tell.System = ESystem::CastAim; Tell.Anchor = ECastAnchor::Hand; Tell.bAim = true; Tell.Width = 40.f; }
+        Out.Add(Tell);
+        // The accent element rings the feet in its own ink.
+        if (!LDCastLook::Accents(Cast.Elements).IsEmpty())
+        {
+            FCastLayer Ring;
+            Ring.System = ESystem::CastBrace;
+            Ring.Width = 70.f;
+            Ring.Ink = ECastInk::Accent;
+            Out.Add(Ring);
+        }
+        // A heavy cast commits with the wide hot ring, in the ink of its mark: control, displacement, or plain weight. A
+        // self area that displaces also draws the danger ring's sliding filaments over its own radius.
+        if (bHeavy)
+        {
+            FCastLayer Hot;
+            Hot.System = ESystem::CastBrace;
+            Hot.Width = 150.f;
+            Hot.Ink = LDCastLook::Marks(Cast, LDCastLook::Control) ? ECastInk::Control
+                : LDCastLook::Marks(Cast, LDCastLook::Displace) ? ECastInk::Displace : ECastInk::Hot;
+            Out.Add(Hot);
+            if (Mode == ELDDemoTargetMode::Self && Reach > 0.f && LDCastLook::Marks(Cast, LDCastLook::Displace))
+            {
+                FCastLayer Pull;
+                Pull.System = ESystem::RingDanger;
+                Pull.Width = Reach;
+                Pull.Ink = ECastInk::Displace;
+                Out.Add(Pull);
+            }
+        }
+        return Out;
+    }
+    // The release: a self area's burst out to its radius, an electric strike's spark, or the delivery's own release
+    // reaching out along the facing (a flight and a landing are their carriers, drawn from Combat's observed effects).
+    FCastLayer Burst;
+    if (Mode == ELDDemoTargetMode::Self && Reach > 0.f) { Burst.System = ESystem::SeetheBurst; Burst.Width = Reach; Burst.Seconds = 1.8f; }
+    else if (Mode == ELDDemoTargetMode::Unit && Main == ELDDemoElement::Electric) { Burst.bZapSpark = true; Burst.Anchor = ECastAnchor::Hand; }
+    else if (const ESystem Release = SkillSystemsOf(Cast).Release; Release != ESystem::Count)
+    { Burst.System = Release; Burst.Anchor = ECastAnchor::Chest; Burst.bAlong = true; Burst.Width = 70.f; Burst.bSized = true; Burst.Seconds = .9f; }
+    if (Burst.System != ESystem::Count || Burst.bZapSpark) { Out.Add(Burst); }
+    if (!bOwn) { Out.SetNum(FMath::Min(Out.Num(), MaxReleaseLayersOther)); }
+    return Out;
+}
+
+FLinearColor LDSliceVfx::CastInkOf(ECastInk Ink, const FLDObservedCastView& Cast, const FLook& Look)
+{
+    const LDHitVfx::FSkillLook Skill = LDHitVfx::CastLookOf(Cast);
+    switch (Ink)
+    {
+    case ECastInk::Accent: return Skill.Accent;
+    case ECastInk::Hot: return FLinearColor(1.f, .38f, .04f);
+    case ECastInk::Displace: return FLinearColor(1.f, .2f, .06f);
+    case ECastInk::Control: return FLinearColor(1.f, .84f, .42f);
+    default: return Skill.bElement ? Skill.Tint : StrikeTint(Look);
+    }
 }
 
 FLinearColor LDSliceVfx::ElementInk(uint8 Element)
@@ -534,6 +608,8 @@ const TCHAR* LDSliceVfx::SystemName(ESystem System)
     case ESystem::RingNext: return TEXT("NS_LDRingNext");
     case ESystem::CritBurst: return TEXT("NS_LDCritBurst");
     case ESystem::ReturnState: return TEXT("NS_LDReturnState");
+    case ESystem::RotHit: return TEXT("NS_LDRotHit");
+    case ESystem::SwapArrive: return TEXT("NS_LDSwapArrive");
     default: return TEXT("");
     }
 }
@@ -732,49 +808,28 @@ LDHitVfx::FBurst LDHitVfx::BurstOf(EBurst Kind, const FLinearColor& Tint, float 
     return B;
 }
 
-TConstArrayView<LDHitVfx::FSkillLook> LDHitVfx::SkillLooks()
+LDHitVfx::FSkillLook LDHitVfx::CastLookOf(const FLDObservedCastView& Cast)
 {
-    using A = ELDDemoAbilityId;
-    static const FSkillLook Table[] = {
-        {uint8(A::ActiveElbow), TEXT("active_elbow"), FLinearColor(1.f, .55f, .2f), EBurst::Strike},
-        {uint8(A::ActivePantsDown), TEXT("active_pants_down"), FLinearColor(1.f, .45f, .65f), EBurst::Strike},
-        {uint8(A::ActiveCrotchGrab), TEXT("active_crotch_grab"), FLinearColor(1.f, .85f, .25f), EBurst::Strike},
-        {uint8(A::ActiveUnplug), TEXT("active_unplug"), FLinearColor(.55f, .92f, 1.f), EBurst::Aura},
-        {uint8(A::ActiveSnarkBolt), TEXT("active_snark_bolt"), FLinearColor(.95f, .95f, .9f), EBurst::Muzzle},
-        {uint8(A::ActiveSeethe), TEXT("active_seethe"), FLinearColor(1.f, .3f, .05f), EBurst::Flame},
-        {uint8(A::ActiveQuickMeeting), TEXT("active_quick_meeting"), FLinearColor(1.f, .4f, .08f), EBurst::Flame},
-        {uint8(A::ActiveBailOut), TEXT("active_bail_out"), FLinearColor(.6f, .85f, 1.f), EBurst::Dash},
-        {uint8(A::ActiveNotMad), TEXT("active_not_mad"), FLinearColor(.2f, .85f, 1.f), EBurst::Aura},
-        {uint8(A::ActiveStareDown), TEXT("active_stare_down"), FLinearColor(1.f, .15f, .1f), EBurst::Aura},
-        {uint8(A::ActiveTripleCombo), TEXT("active_triple_combo"), FLinearColor(1.f, .7f, .1f), EBurst::Aura},
-        {uint8(A::ActiveCalculusDrop), TEXT("active_calculus_drop"), FLinearColor(.95f, .95f, .85f), EBurst::Slam},
-        {uint8(A::ActiveFlyerTrap), TEXT("active_flyer_trap"), FLinearColor(1.f, .62f, .2f), EBurst::Muzzle},
-        {uint8(A::ActiveOpenMic), TEXT("active_open_mic"), FLinearColor(1.f, .45f, .75f), EBurst::Gust},
-        {uint8(A::ActiveHoseDown), TEXT("active_hose_down"), FLinearColor(.2f, .65f, 1.f), EBurst::Splash},
-        {uint8(A::ActiveZap), TEXT("active_zap"), FLinearColor(1.f, .9f, .3f), EBurst::Zap},
-        {uint8(A::ActiveChargedRam), TEXT("active_charged_ram"), FLinearColor(.95f, .62f, .22f), EBurst::Slam},
-        {uint8(A::ActiveBrace), TEXT("active_brace"), FLinearColor(.75f, .8f, .9f), EBurst::Aura},
-        {uint8(A::ActiveColaShake), TEXT("active_cola_shake"), FLinearColor(.65f, .9f, 1.f), EBurst::Frost},
-        {uint8(A::ActiveDeskFan), TEXT("active_desk_fan"), FLinearColor(.8f, .9f, .95f), EBurst::Gust},
-        {uint8(A::ActiveStaleTakeout), TEXT("active_stale_takeout"), FLinearColor(.5f, .7f, .15f), EBurst::Rot},
-        {uint8(A::ActiveSchoolBag), TEXT("active_school_bag"), FLinearColor(.7f, .45f, .2f), EBurst::Slam},
-        {uint8(A::ActiveFlurryRush), TEXT("active_flurry_rush"), FLinearColor(1.f, .38f, .18f), EBurst::Gust},
-        {uint8(A::ActiveCordonTape), TEXT("active_cordon_tape"), FLinearColor(1.f, .86f, .12f), EBurst::Zap},
-    };
-    return Table;
-}
-
-const LDHitVfx::FSkillLook* LDHitVfx::SkillLookOf(uint8 Ability)
-{
-    for (const FSkillLook& Look : SkillLooks()) { if (Look.Ability == Ability) { return &Look; } }
-    return nullptr;
-}
-
-const LDHitVfx::FSkillLook* LDHitVfx::SkillLookOf(FName Id)
-{
-    if (Id.IsNone()) { return nullptr; }
-    for (const FSkillLook& Look : SkillLooks()) { if (Id == FName(Look.Id)) { return &Look; } }
-    return nullptr;
+    FSkillLook Out;
+    switch (LDCastLook::IsCast(Cast) ? LDCastLook::Delivery(Cast) : ELDDemoTargetMode::DirectionDash)
+    {
+    case ELDDemoTargetMode::Self: Out.Tint = FLinearColor(.75f, .8f, .9f); Out.Release = EBurst::Aura; break;
+    case ELDDemoTargetMode::Unit: Out.Tint = FLinearColor(1.f, .55f, .2f); Out.Release = EBurst::Strike; break;
+    case ELDDemoTargetMode::DirectionProjectile: Out.Tint = FLinearColor(.95f, .95f, .9f); Out.Release = EBurst::Muzzle; break;
+    case ELDDemoTargetMode::GroundPoint: Out.Tint = FLinearColor(.95f, .95f, .85f); Out.Release = EBurst::Slam; break;
+    default: Out.Tint = FLinearColor(.48f, .90f, 1.f); Out.Release = EBurst::Dash; break;
+    }
+    // ELDDemoElement and the combat element share their numbers (1 fire .. 5 rot).
+    if (const uint8 Main = LDObservation::MainElementOf(Cast.Elements); Main != 0)
+    {
+        Out.bElement = true;
+        Out.Tint = ElementTint(Main);
+        // A self cast keeps its aura burst at the chest; an aimed one bursts its element.
+        if (Out.Release != EBurst::Aura) { Out.Release = ElementBurst(Main); }
+    }
+    const TArray<ELDDemoElement, TInlineAllocator<5>> Others = LDCastLook::Accents(Cast.Elements);
+    if (!Others.IsEmpty()) { Out.Accent = ElementTint(uint8(Others[0])); }
+    return Out;
 }
 
 LDHitVfx::FZone LDHitVfx::ZoneOf(ELDObservedProjectileLook Look, float RadiusCm, float EffectScale)
@@ -855,6 +910,8 @@ bool LDHitVfx::AppearBurstOf(ELDObservedProjectileLook Look, EBurst& Out, FLinea
     case ELDObservedProjectileLook::AreaFire: Out = EBurst::Flame; Tint = FLinearColor(1.f, .3f, .05f); return true;
     case ELDObservedProjectileLook::AreaWater: Out = EBurst::Splash; Tint = FLinearColor(.25f, .7f, 1.f); return true;
     case ELDObservedProjectileLook::AreaElectric: Out = EBurst::Zap; Tint = FLinearColor(1.f, .9f, .3f); return true;
+    case ELDObservedProjectileLook::AreaChill: Out = EBurst::Slam; Tint = FLinearColor(.6f, .88f, 1.f); return true;
+    case ELDObservedProjectileLook::AreaRot: Out = EBurst::Rot; Tint = FLinearColor(.55f, .8f, .25f); return true;
     case ELDObservedProjectileLook::AreaMagic: Out = EBurst::Arcane; Tint = FLinearColor(.7f, .3f, 1.f); return true;
     case ELDObservedProjectileLook::AreaPlain: Out = EBurst::Slam; Tint = FLinearColor(1.f, .6f, .25f); return true;
     case ELDObservedProjectileLook::Bag:

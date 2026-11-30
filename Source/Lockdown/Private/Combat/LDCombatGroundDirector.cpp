@@ -74,7 +74,7 @@ bool ALDCombatDirector::SpawnGround(ELDGroundStateKind Kind, const FLDElementApp
         if (const FLDBodyCombatState* Body=FindBody(GroundOwner.SourceBody); Body && !Body->bPendingDeath)
         {
             TArray<FLDPassiveEffectRef> Stalls;
-            if (!CollectPassiveEffects(Body->AttributeProjection,ELDDemoEffectOp::DoubleStall,Stalls,Error)) { return false; }
+            if (!HostedOn(Body->AttributeProjection,ELDDemoEffectOp::DoubleStall,GroundOwner.Source,Stalls,Error)) { return false; }
             Allowed+=Stalls.Num();
         }
         TArray<int32> Same;
@@ -365,7 +365,7 @@ bool ALDCombatDirector::RelocateNewestGround(const FLDBodyCombatState& GroundOwn
     }
     for (FLDCombatZone& Row : Zones)
     {
-        if (Row.SourceEntity==GroundOwner.Victim.EntityId && !Row.bRelocated && !Row.bTether && Row.EndMs>NowMs && Row.CreatedSerial>Newest)
+        if (Row.SourceEntity==GroundOwner.Victim.EntityId && !Row.bRelocated && Row.EndMs>NowMs && Row.CreatedSerial>Newest)
         { Newest=Row.CreatedSerial; Zone=&Row; Ground=nullptr; Trap=nullptr; }
     }
     for (FLDCombatGroundEffect& Row : GroundEffects)

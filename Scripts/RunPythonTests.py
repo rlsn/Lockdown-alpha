@@ -70,13 +70,19 @@ def has_shared_fixture(case_type) -> bool:
             or (module is not None and (hasattr(module, 'setUpModule') or hasattr(module, 'tearDownModule'))))
 
 
-def plan_units(pattern: str | None = None, ids: list[str] | None = None) -> tuple[list[list[str]], int]:
+def plan_units(patterns: list[str] | None = None, ids: list[str] | None = None) -> tuple[list[list[str]], int]:
     """Return units of test ids, shared-fixture classes first, and the total test count."""
     if ids is None:
-        suite = unittest.defaultTestLoader.discover(str(SCRIPTS), pattern=pattern, top_level_dir=str(SCRIPTS))
+        selected = {}
+        for pattern in patterns or ["Test*.py"]:
+            suite = unittest.defaultTestLoader.discover(str(SCRIPTS), pattern=pattern, top_level_dir=str(SCRIPTS))
+            matches = {test.id(): test for test in iter_tests(suite)}
+            if not matches:
+                raise ValueError(f"No tests matched {pattern!r}.")
+            selected.update(matches)
+        tests = list(selected.values())
     else:
-        suite = unittest.defaultTestLoader.loadTestsFromNames(ids)
-    tests = list(iter_tests(suite))
+        tests = list(iter_tests(unittest.defaultTestLoader.loadTestsFromNames(ids)))
     broken = [t.id() for t in tests if type(t).__name__ in ('_FailedTest', 'ModuleImportFailure')]
     if broken:
         raise RuntimeError(f'Test modules failed to import: {", ".join(broken)}')
@@ -235,7 +241,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--jobs', type=int, default=min(4, os.cpu_count() or 1), help='worker processes (default: up to 4)')
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument('--pattern', default='Test*.py')
+    selection.add_argument('--pattern', action='append', help='repeat to run the union of matching test modules')
     selection.add_argument('--failed', action='store_true',
                            help='rerun only the tests that failed in the previous run (partial, not a gate)')
     args = parser.parse_args()

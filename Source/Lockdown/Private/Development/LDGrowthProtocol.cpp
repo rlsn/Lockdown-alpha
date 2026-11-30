@@ -80,8 +80,8 @@ bool FLDBuildCommand::SameTerms(const FLDBuildCommand& Other) const
     return Generation == Other.Generation && Life == Other.Life && ExpectedLifePhase == Other.ExpectedLifePhase
         && RequestId == Other.RequestId && ExpectedBuildRevision == Other.ExpectedBuildRevision
         && GrowthWireSameDigest(CatalogDigest, Other.CatalogDigest) && Kind == Other.Kind && OfferId == Other.OfferId
-        && OfferRevision == Other.OfferRevision && Option == Other.Option && bLearnIfPossible == Other.bLearnIfPossible
-        && Slot == Other.Slot && Branch == Other.Branch && Blueprint == Other.Blueprint && PointCounts == Other.PointCounts
+        && OfferRevision == Other.OfferRevision && Option == Other.Option
+        && Slot == Other.Slot && PointCounts == Other.PointCounts
         && bInstallIfPossible == Other.bInstallIfPossible && CardSerial == Other.CardSerial && CardTarget == Other.CardTarget
         && TargetDefinition == Other.TargetDefinition && Element == Other.Element && ReplacingSerial == Other.ReplacingSerial;
 }
@@ -112,11 +112,30 @@ bool LDGrowthWire::IsKnownBuildKind(ELDBuildCommandKind Kind)
     case ELDBuildCommandKind::ShopBuy:
     case ELDBuildCommandKind::ShopRefresh:
     case ELDBuildCommandKind::SellBlueprint:
+    case ELDBuildCommandKind::SetDelivery:
         return true;
     case ELDBuildCommandKind::None:
         break;
     }
     return false;
+}
+
+bool LDGrowthWire::IsRetiredBuildKind(ELDBuildCommandKind Kind)
+{
+    switch (Kind)
+    {
+    case ELDBuildCommandKind::ActiveChoice:
+    case ELDBuildCommandKind::LearnBlueprint:
+    case ELDBuildCommandKind::ReplaceActive:
+    case ELDBuildCommandKind::ForgetActive:
+    case ELDBuildCommandKind::SkipActiveOffer:
+    case ELDBuildCommandKind::RankUpSkill:
+    case ELDBuildCommandKind::SellBlueprint:
+    case ELDBuildCommandKind::FinalMod:
+        return true;
+    default:
+        return false;
+    }
 }
 
 bool LDGrowthWire::IsKnownCardTarget(ELDCardTargetKind Kind)
@@ -177,28 +196,20 @@ const TCHAR* LDGrowthWire::ReasonName(ELDGrowthReason Reason)
     case ELDGrowthReason::OutOfOrder: return TEXT("OutOfOrder");
     case ELDGrowthReason::ReceiptExpired: return TEXT("ReceiptExpired");
     case ELDGrowthReason::RequestInFlight: return TEXT("RequestInFlight");
-    case ELDGrowthReason::UnknownOffer: return TEXT("UnknownOffer");
     case ELDGrowthReason::InvalidOption: return TEXT("InvalidOption");
-    case ELDGrowthReason::OfferAlreadyCommitted: return TEXT("OfferAlreadyCommitted");
     case ELDGrowthReason::OfferGuardStale: return TEXT("OfferGuardStale");
     case ELDGrowthReason::BuildStale: return TEXT("BuildStale");
-    case ELDGrowthReason::NoEmptySlot: return TEXT("NoEmptySlot");
-    case ELDGrowthReason::SlotOccupied: return TEXT("SlotOccupied");
-    case ELDGrowthReason::NoBlueprint: return TEXT("NoBlueprint");
     case ELDGrowthReason::NotEnoughPoints: return TEXT("NotEnoughPoints");
-    case ELDGrowthReason::NoActiveOffer: return TEXT("NoActiveOffer");
     case ELDGrowthReason::PhaseClosed: return TEXT("PhaseClosed");
     case ELDGrowthReason::NotOwned: return TEXT("NotOwned");
     case ELDGrowthReason::AlreadyInstalled: return TEXT("AlreadyInstalled");
     case ELDGrowthReason::NotInstalled: return TEXT("NotInstalled");
     case ELDGrowthReason::InvalidTarget: return TEXT("InvalidTarget");
     case ELDGrowthReason::WorkshopFull: return TEXT("WorkshopFull");
-    case ELDGrowthReason::ReplacementNotAllowed: return TEXT("ReplacementNotAllowed");
     case ELDGrowthReason::BuildLocked: return TEXT("BuildLocked");
-    case ELDGrowthReason::OfferOutstanding: return TEXT("OfferOutstanding");
     case ELDGrowthReason::NothingToRespec: return TEXT("NothingToRespec");
-    case ELDGrowthReason::SlotEmpty: return TEXT("SlotEmpty");
     case ELDGrowthReason::NotRestWindow: return TEXT("NotRestWindow");
+    case ELDGrowthReason::FieldBuild: return TEXT("FieldBuild");
     case ELDGrowthReason::DataNotReady: return TEXT("DataNotReady");
     case ELDGrowthReason::StaleContext: return TEXT("StaleContext");
     case ELDGrowthReason::NumericUnderflow: return TEXT("NumericUnderflow");
@@ -213,21 +224,18 @@ const TCHAR* LDGrowthWire::ReasonName(ELDGrowthReason Reason)
     case ELDGrowthReason::NoRewardOwnerLeft: return TEXT("NoRewardOwnerLeft");
     case ELDGrowthReason::DeathConflict: return TEXT("DeathConflict");
     case ELDGrowthReason::StaleDeath: return TEXT("StaleDeath");
-    case ELDGrowthReason::NoRewardPKArena: return TEXT("NoRewardPKArena");
-    case ELDGrowthReason::PKAwardDuplicate: return TEXT("PKAwardDuplicate");
+    case ELDGrowthReason::AwardDuplicate: return TEXT("AwardDuplicate");
     case ELDGrowthReason::FieldRewardDuplicate: return TEXT("FieldRewardDuplicate");
-    case ELDGrowthReason::FinalLocked: return TEXT("FinalLocked");
-    case ELDGrowthReason::NoFinalMod: return TEXT("NoFinalMod");
-    case ELDGrowthReason::NoSkillPoint: return TEXT("NoSkillPoint");
-    case ELDGrowthReason::BranchUnavailable: return TEXT("BranchUnavailable");
     case ELDGrowthReason::NoCardOffer: return TEXT("NoCardOffer");
     case ELDGrowthReason::NoReroll: return TEXT("NoReroll");
     case ELDGrowthReason::NotInOffer: return TEXT("NotInOffer");
     case ELDGrowthReason::ShopSoldOut: return TEXT("ShopSoldOut");
     case ELDGrowthReason::ShopStale: return TEXT("ShopStale");
-    case ELDGrowthReason::SkillPointLimit: return TEXT("SkillPointLimit");
+    case ELDGrowthReason::BuildCardLimit: return TEXT("BuildCardLimit");
     case ELDGrowthReason::NoShop: return TEXT("NoShop");
-    case ELDGrowthReason::MedalLimit: return TEXT("MedalLimit");
+    case ELDGrowthReason::SlotLocked: return TEXT("SlotLocked");
+    case ELDGrowthReason::SkillWindingUp: return TEXT("SkillWindingUp");
+    case ELDGrowthReason::CommandRetired: return TEXT("CommandRetired");
     }
     return TEXT("Unknown");
 }

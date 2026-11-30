@@ -227,8 +227,6 @@ void ALDPlayerController::V05Back()
     if (RootUI->YieldingConfirmation() && CancelArmedCombat()) { return; }
     if (RootUI->CloseTopModal()) { return; }
     if (CancelArmedCombat()) { return; }
-    if (HUDUI && HUDUI->CancelPKThrowAim()) { return; }
-    if (HUDUI && HUDUI->CloseRankUp()) { return; }
     if (HUDUI && HUDUI->CancelStorage()) { return; }
     if (RootUI->CloseTopPanel()) { return; }
     if (!StaleKeys.Contains(BindingKey(TEXT("Back")))) { RootUI->ToggleMainPanel(ELDUIMainPanel::Menu); }
@@ -268,15 +266,6 @@ void ALDPlayerController::V05Pressed(FName Action)
         if (auto* Instance=Cast<ULDGameInstance>(GetGameInstance())) { Instance->RequestLocalSettingsFlush(); }
         return;
     }
-    // #198 PK spectators: an armed throw aim owns the next world click; the left button throws at the ground under the
-    // pointer, the right button only cancels, and neither becomes an inspect, move or attack order.
-    if ((Action==TEXT("Select") || Action==TEXT("Navigate")) && HUDUI && HUDUI->IsPKThrowArmed())
-    {
-        if (RootUI && RootUI->PointerOverUI()) { return; }
-        if (Action==TEXT("Select")) { HUDUI->ThrowPKAtPointer(); }
-        else { HUDUI->CancelPKThrowAim(); }
-        return;
-    }
     if (!CanWorldCommand()) { return; }
     if (Action==TEXT("Select"))
     {
@@ -286,9 +275,6 @@ void ALDPlayerController::V05Pressed(FName Action)
             { UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT dropped action=Select reason=over-ui armed=%u"),uint32(ArmedEntry)); }
             return;
         }
-        // An armed vector-aimed skill (no key held): the left press starts its drag and the release casts it.
-        if (ArmedEntry!=ELDCombatEntry::None && VectorAimEntry!=ArmedEntry && !IsQuickCastHolding(ArmedEntry)
-            && BeginVectorAim(ArmedEntry,true)) { return; }
         if (ConfirmArmedCombat()) { return; }
         FGuid Handle;
         uint32 ObservationEpoch=0;

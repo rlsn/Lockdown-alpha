@@ -34,65 +34,6 @@ int64 ALDCombatDirector::RawBagDamageP2(const FLDCombatHit& Hit)
     return ScaleTerm(ScaleTerm(FMath::Max<int64>(Raw, 0), Scale), Package);
 }
 
-bool ALDCombatDirector::FenceCrosses(const FVector& From, const FVector& To) const
-{
-    const auto* Mode = Core();
-    FVector2D Centre;
-    double Radius = 0;
-    FGuid Holder;
-    if (!Mode || !Mode->ReadCageFence(Centre, Radius, Holder)) { return false; }
-    // The segment crosses the ring when its ends lie on either side, or when both lie outside and it dips inside on the way.
-    const FVector2D A(From), B(To);
-    const bool bInA = FVector2D::Distance(A, Centre) <= Radius, bInB = FVector2D::Distance(B, Centre) <= Radius;
-    if (bInA != bInB) { return true; }
-    if (bInA) { return false; }
-    const FVector2D Path = B - A;
-    const double Length2 = Path.SizeSquared();
-    const double T = Length2 > 0 ? FMath::Clamp(FVector2D::DotProduct(Centre - A, Path) / Length2, 0., 1.) : 0.;
-    return FVector2D::Distance(A + Path * T, Centre) < Radius;
-}
-
-void ALDCombatDirector::HitFenceInCone(const FVector& Origin, const FVector& Direction, double RangeCm, double AngleDegrees,
-    const FLDCombatHit& Payload)
-{
-    const auto* Mode = Core();
-    FVector2D Ring;
-    double Radius = 0;
-    FGuid Holder;
-    if (!Mode || RangeCm <= 0 || !Mode->ReadCageFence(Ring, Radius, Holder)) { return; }
-    // The cone touches the fence when any of the ring's panel points lies inside it (one wear per wave).
-    const FVector2D From(Origin), Facing = FVector2D(Direction).GetSafeNormal();
-    const double CosHalf = FMath::Cos(FMath::DegreesToRadians(AngleDegrees * .5));
-    constexpr int32 Samples = 96;
-    for (int32 Index = 0; Index < Samples; ++Index)
-    {
-        const double Angle = UE_DOUBLE_TWO_PI * Index / Samples;
-        const FVector2D Point = Ring + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius;
-        const FVector2D Offset = Point - From;
-        const double Distance = Offset.Size();
-        if (Distance <= RangeCm && (Distance <= KINDA_SMALL_NUMBER || FVector2D::DotProduct(Offset / Distance, Facing) >= CosHalf))
-        {
-            HitFence(Payload);
-            return;
-        }
-    }
-}
-
-void ALDCombatDirector::HitFence(const FLDCombatHit& Payload)
-{
-    if (auto* Mode = Core()) { Mode->DamageCageFence(Payload.SourceEntity, RawBagDamageP2(Payload)); }
-}
-
-void ALDCombatDirector::HitFenceInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload)
-{
-    const auto* Mode = Core();
-    FVector2D Ring;
-    double Radius = 0;
-    FGuid Holder;
-    if (!Mode || RadiusCm <= 0 || !Mode->ReadCageFence(Ring, Radius, Holder)) { return; }
-    if (FMath::Abs(FVector2D::Distance(FVector2D(Centre), Ring) - Radius) <= RadiusCm) { HitFence(Payload); }
-}
-
 bool ALDCombatDirector::BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Source) const
 {
     if (!Source.IsValid() || Source == Bag.Payload.SourceEntity) { return false; }
@@ -102,7 +43,7 @@ bool ALDCombatDirector::BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Sourc
 }
 
 bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
-    const FLDDemoEffectDefinition* Fire, const FVector& Centre, int64 NowMs, FString& Error)
+    const FVector& Centre, int64 NowMs, FString& Error)
 {
     UWorld* World = GetWorld();
     if (!World) { Error = TEXT("A bag needs the authority world."); return false; }
@@ -114,7 +55,6 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     Bag.BodyRadiusCm = Cm(Effect.DistanceCm);
     Bag.BlastRadiusCm = Cm(Effect.RadiusCm);
     Bag.WallHalfWidthCm = Cm(Effect.ExtraDistanceCm) * .5;
-    Bag.FireFieldMs = Fire && Fire->GroundKind == uint8(ELDGroundStateKind::Fire) ? Fire->DurationMs : 0;
     Bag.CreatedSerial = ++NextAreaSerial;
     // Life: base + per level above the first, at the caster's level now; a dynamite bag (B) keeps RatioBp of it.
     const int64 Level = FMath::Max(GrowthLevelOf(Body), 1);
@@ -140,7 +80,7 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     // One skill keeps Count live bags (A: two), Y12 one more per copy; the oldest goes quietly.
     int32 Allowed = FMath::Max(Effect.Count, 1);
     TArray<FLDPassiveEffectRef> Stalls;
-    if (!CollectPassiveEffects(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Stalls, Error)) { return false; }
+    if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Payload.Source, Stalls, Error)) { return false; }
     Allowed += Stalls.Num();
     TArray<int32> Owned;
     for (int32 Index = 0; Index < Bags.Num(); ++Index)
@@ -212,7 +152,10 @@ void ALDCombatDirector::RemoveBags(TFunctionRef<bool(const FLDCombatBag&)> Which
 void ALDCombatDirector::DamageBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs)
 {
     if (Bag.HpP2 <= 0) { return; }
-    const int64 Raw = RawBagDamageP2(Hit);
+    // demolish: the hit tears bags DemolishBp as hard.
+    int64 Raw = RawBagDamageP2(Hit);
+    if (Hit.DemolishBp > 10000) { Raw = Raw / 10000 * Hit.DemolishBp + Raw % 10000 * Hit.DemolishBp / 10000; }
+    SlideBag(Bag, Hit);
     Bag.HpP2 -= FMath::Min(Raw, Bag.HpP2);
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_HIT t=%lld owner=%s by=%s via=%s damage=%lld hp=%lld"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
         *LDLog::Id(Hit.SourceEntity), *LDLog::Source(Hit.Source), Raw, Bag.HpP2);
@@ -248,6 +191,8 @@ bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, 
         if (!AreaSees(Centre, Bag.CentreCm, bSees, Error)) { return false; }
         if (bSees) { DamageBag(Bag, Payload, NowMs); }
     }
+    // demolish: the area also ends the enemy traps and zones it reaches.
+    if (Payload.DemolishBp > 0) { DemolishInCircle(Centre, RadiusCm, Payload, NowMs); }
     return true;
 }
 
@@ -310,9 +255,22 @@ bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
         const FLDCombatBag& Bag = Bags[Index];
         if (Bag.HpP2 > 0 && Bag.ExpiresAtMs > NowMs) { ++Index; continue; }
         // The blast is copied out before the bag goes: a blast may knock out a neighbour, which blows on the next pass.
-        const FLDCombatBag Blowing = Bag;
+        FLDCombatBag Blowing = Bag;
         RemoveBag(Index);
-        if (!ExplodeBag(Blowing, NowMs, Error)) { return false; }
+        // bag_burst: a bag knocked out (not one that ran out) blasts harder for its owner's copies. The knock-out is the
+        // primary event; each bag goes once, so a chain of blasts reaches every live bag at most once.
+        const FLDCombatBodyRef OwnerRef = Blowing.Payload.SourceBody;
+        const FLDBodyCombatState* BagOwner = Blowing.HpP2 <= 0 ? FindBody(OwnerRef) : nullptr;
+        if (BagOwner && !BagOwner->bPendingDeath)
+        {
+            TArray<FLDPassiveEffectRef> Bursts;
+            if (!CollectPassiveEffects(BagOwner->AttributeProjection, ELDDemoEffectOp::BagBurst, Bursts, Error)) { return false; }
+            int64 BurstBp = 0;
+            for (const FLDPassiveEffectRef& Ref : Bursts) { BurstBp += Ref.Effect.RatioBp; }
+            if (BurstBp > 0) { Blowing.Payload.Factors.Add({Bursts[0].Key, BurstBp}); }
+        }
+        // An escort bag leaves without a blast.
+        if (!Blowing.bEscort && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
     }
     return true;
 }
@@ -327,28 +285,15 @@ bool ALDCombatDirector::ExplodeBag(const FLDCombatBag& Bag, int64 NowMs, FString
         FLDCombatHit Hit = Bag.Payload;
         Hit.HitId = FGuid::NewGuid();
         Hit.Target = Ref;
-        // The blast pushes away from the bag (B1).
-        if (Hit.KnockbackCm > 0 && !Hit.bKnockbackPull) { Hit.bKnockbackFromAnchor = true; Hit.KnockbackAnchorCm = Bag.CentreCm; }
+        // The blast pushes away from the bag (B1); a centre pull (an anchored pull) gathers toward it.
+        if (Hit.KnockbackCm > 0 && (!Hit.bKnockbackPull || Hit.bKnockbackFromAnchor))
+        { Hit.bKnockbackFromAnchor = true; Hit.KnockbackAnchorCm = Bag.CentreCm; }
         PendingHits.Add(MoveTemp(Hit));
     }
     if (!HitBagsInCircle(Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload, NowMs, Error)) { return false; }
-    HitFenceInCircle(Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload);
     LDPropHits::Circle(*GetWorld(), Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload);
-    UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_BLAST t=%lld owner=%s via=%s centre=%s knocked_out=%d targets=%d fire_ms=%lld"), NowMs,
+    UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_BLAST t=%lld owner=%s via=%s centre=%s knocked_out=%d targets=%d"), NowMs,
         *LDLog::Id(Bag.Payload.SourceEntity), *LDLog::Source(Bag.Payload.Source), *Bag.CentreCm.ToCompactString(), Bag.HpP2 <= 0 ? 1 : 0,
-        Targets.Num(), Bag.FireFieldMs);
-    // B2: a fire field where it blew, owned by the bag's owner.
-    if (Bag.FireFieldMs > 0)
-    {
-        FLDElementApplier FieldOwner;
-        FieldOwner.SourceEntity = Bag.Payload.SourceEntity;
-        FieldOwner.SourceBody = Bag.Payload.SourceBody;
-        FieldOwner.CreditOwner = Bag.Payload.CreditOwner;
-        FieldOwner.Source = Bag.Payload.Source;
-        FieldOwner.Level = FMath::Max(Bag.Payload.ElementLevel, 1);
-        FieldOwner.SourceAPP2 = Bag.Payload.ElementAPP2;
-        FieldOwner.EffectId = Bag.Payload.EffectId;
-        if (!SpawnGround(ELDGroundStateKind::Fire, FieldOwner, Bag.CentreCm, NowMs, Error, 0, Bag.FireFieldMs)) { return false; }
-    }
+        Targets.Num());
     return true;
 }

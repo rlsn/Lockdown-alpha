@@ -32,16 +32,15 @@ $harness = New-LDDemoHarness -Launch $launch -TimeoutSeconds ($TimeoutSeconds + 
 # Every role must report the checks it owns, so a skipped stage cannot pass silently.
 $requiredChecks = @{
     Host = @(
-        'The grant''s XP, level and active opportunity appear in the owner''s own view',
+        'The grant''s XP and level appear in the owner''s own view, and no level opens a slot',
         'The Host''s rendered HUD level badge shows the level of its own view',
         'The Host''s own life ended under the client''s attack',
         'The client''s own view XP after the kill equals the authority''s record for that contender')
     Client1 = @(
         'The DEV XP grant reaches the server and its receipt returns Applied',
-        'The grant''s XP, level and active opportunity appear in the owner''s own view',
-        'The client''s SubmitBuild active choice returns an Applied receipt',
-        'The chosen active appears among the learned actives of the client''s own view',
-        'The client''s combat projection carries the chosen active as an entry',
+        'The grant''s XP and level appear in the owner''s own view, and no level opens a slot',
+        'A living field body''s delivery change returns a FieldBuild refusal',
+        'The refused delivery never appears in the client''s own view',
         'The client''s SubmitBuild point allocation returns an Applied receipt',
         'The allocated stat''s points rise in the client''s own view',
         'The client''s combat projection follows the allocation with a larger maximum HP',
@@ -89,9 +88,8 @@ try {
     if ($errors.Count) { throw "Growth link scenario logged an error, including after its success reports: $($errors[0].Line). Evidence: $output" }
     $client = $reports['Client1'].facts
     Write-Host ("DEV-only short owned-connection growth scenario passed in $([int]$watch.Elapsed.TotalSeconds) s of wall time including start-up: " +
-        "a rendered Listen Host (-LDDevGrowthFixture) and one headless owning client, no AI. The client's DEV XP grant, active choice " +
-        "($($client.chosen_active)) and point allocation each returned an Applied receipt and showed in its own view and combat " +
-        "projection; its own attack order killed the Host ($($client.attack_orders) order(s), $([math]::Round($client.kill_seconds, 1)) s) " +
+        "a rendered Listen Host (-LDDevGrowthFixture) and one headless owning client, no AI. The client's DEV XP grant and point allocation each returned an Applied receipt and showed in its own view and combat " +
+        "projection; its field delivery change ($($client.refused_active)) was refused as FieldBuild and never showed; its own attack order killed the Host ($($client.attack_orders) order(s), $([math]::Round($client.kill_seconds, 1)) s) " +
         "and its view XP after the kill ($($client.xp_after_kill)) equals the authority's record; the Host's rendered HUD level badge " +
         "matches its own view. Invariants only: no expected number is recomputed. Not rests, respawn, camps, a second match, AI or " +
         "capture. Evidence: $output")

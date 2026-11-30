@@ -30,5 +30,10 @@ namespace LDStaticScene
     // The definition id of a copied mini flag or locker point (its tag repeats the original id), derived from the
     // saved object name; the projection and the layout-point refresh both use it.
     LOCKDOWN_API FString OptionalCopyId(const FString& Id, const FString& ObjectName);
+    // The identity of a camp member home: "<camp>_<slot>" of the camp centre it is attached to, so a copied camp's
+    // members never repeat the original's ids whatever their saved LDSceneMember tag says; the saved tag otherwise.
+    // OutSlot is the slot when the id derives from the camp, INDEX_NONE otherwise. False only for an authored camp
+    // member without a nonnegative integer slot. The projection and the layout-point refresh both use it.
+    LOCKDOWN_API bool CampMemberId(const AActor& Member, const FLDDemoWorldGeometry& Base, FString& OutId, int32& OutSlot, FString& Error);
     LOCKDOWN_API bool ValidateGeometry(const UWorld& World, const FLDDemoWorldGeometry& Base, FString& Error);
 }

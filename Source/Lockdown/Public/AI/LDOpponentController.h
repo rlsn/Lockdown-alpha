@@ -53,12 +53,6 @@ struct FLDOpponentRequestTally
     uint32 ChallengesReleased = 0;
     uint32 HolderAttacks = 0;
     uint32 OwnerAttacks = 0;
-    // #198 D: PK actions sent through the player's entries (walks into the own sign-up disk, bets, throws) and the bets
-    // and throws the authority refused.
-    uint32 PKSignUps = 0;
-    uint32 PKBets = 0;
-    uint32 PKThrows = 0;
-    uint32 PKRefused = 0;
     // P6 spec §10.3: decisions that turned to a live mini flag or the arena.
     uint32 Objectives = 0;
     uint32 BodyRequests() const { return Orders + Stops + Actions; }
@@ -142,6 +136,13 @@ private:
 
     bool BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& Reads, FLDOpponentDecisionFrame& Frame, FString& Error) const;
     bool ReadCapturePath(const FVector& FootCm, double& OutCm, FString& Error) const;
+    bool ReadPathTo(const FVector& FootCm, const FVector& GoalCm, double& OutCm, FString& Error) const;
+    // Turf Rush path lengths (FLDOpponentDecisionFrame::TurfPathCm/GatePathCm), reused for TurfPathRefreshMs.
+    static constexpr int64 TurfPathRefreshMs = 1000;
+    mutable TArray<double> TurfPathCache;
+    mutable TArray<double> GatePathCache;
+    mutable int64 TurfPathAtMs = MIN_int64;
+    mutable uint32 TurfPathGeneration = 0;
     void SettleOrders(const FReads& Reads, const FLDOpponentDecisionFrame& Frame, int64 NowMs, FString& Problem);
     // Spec §13 path cost: the cheapest of the direct walk and one detour around each enemy ground state in the way, by
     // GroundWeightedCm over real registry paths. A direct walk that runs into a visible camp member within
@@ -163,9 +164,6 @@ private:
         const FLDOpponentBodyIntent& Intent, int64 NowMs, FString& Problem);
     void DispatchBuild(ALDGameMode& Mode, const FReads& Reads, const FLDOpponentDecisionFrame& Frame,
         const FLDOpponentBuildIntent& Intent, int64 NowMs, FString& Problem);
-    // #198 D: one PK request through the same server entries a player's controller reaches; every refusal is reported.
-    void DispatchPK(ALDGameMode& Mode, const FLDOpponentDecisionFrame& Frame, const FLDOpponentPKIntent& Intent, int64 NowMs,
-        FString& Problem);
     void Learn(const FLDOpponentRetryKey& Key, ELDOpponentSettle Settle, const FLDOpponentSelf& Self, int64 NowMs);
     FLDOrderCaller OrderCaller(const FReads& Reads);
     void ForgetBodyWork();
@@ -179,8 +177,6 @@ private:
     FLDAIContenderBinding Binding;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     TArray<FLDOpponentPOI> POIs;
-    // #198 站圈报名: the own PK sign-up disk (this contender's roster slot); only rest frames carry it.
-    FLDOpponentPOI SignupPOI;
     FLDOpponentPolicyState Policy;
     FOrderTrack Incumbent;
     FOrderTrack Candidate;
@@ -196,6 +192,9 @@ private:
     uint64 BuildRequestId = 1;
     int64 NextDecisionAtMs = 0;
     int64 NextBodyRouteAtMs = 0;
+    // A detour waypoint whose leg completed and that routing round the same body picks again: that leg completes at once,
+    // so the walk goes on to its goal instead of detouring there again every order query.
+    TOptional<FVector> SpentDetourCm;
     // B01 T03-02: the camp member last found walling off the kept walk, published to the policy until UntilMs.
     struct FWalled
     {
@@ -221,11 +220,8 @@ private:
     bool bTallyReported = false;
     // The breakout goal is logged once it is drawn; its progress, from the last decided frame, closes the match summary.
     bool bGoalReported = false;
-    int32 GoalSkills = 0, GoalSkillsTotal = 0, GoalCards = 0, GoalCardsTotal = 0;
+    int32 GoalCards = 0, GoalCardsTotal = 0;
     uint64 LastClaimedAirdrop = 0;
-    // #198 D: the PK serial of this adapter's latest throw answer and when it may throw again in that PK.
-    uint32 PKThrowSerial = 0;
-    int64 PKThrowReadyAtMs = 0;
     // #153: drawn once per match from the core's server random stream: the moment after the countdown began from which
     // this adapter makes its countdown build decisions (1-4 s).
     int64 OpeningPickAfterMs = 0;

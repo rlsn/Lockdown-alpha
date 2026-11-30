@@ -18,7 +18,6 @@
 #include "Vision/LDViewTypes.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Navigation/LDNavigationComponent.h"
-#include "World/LDTrainingRoomDisplay.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PrimitiveComponent.h"
 #include "EngineUtils.h"
@@ -535,29 +534,16 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     {
         for (const auto& Effect : Frame->Projectiles)
         {
-            const TCHAR* Id=Effect.Look==ELDObservedProjectileLook::SpeechCone ? TEXT("active_open_mic")
-                : Effect.Look==ELDObservedProjectileLook::BookShadow ? TEXT("active_calculus_drop")
-                : Effect.Look==ELDObservedProjectileLook::FlyerArmed || Effect.Look==ELDObservedProjectileLook::FlyerArming
-                    ? TEXT("active_flyer_trap") : nullptr;
-            if (!Id) { continue; }
-            const auto* Display=Content->FindDisplay(Id);
-            if (!Display) { continue; }
-            FVector Point=FVector(Effect.PositionCm)+FVector(0,0,35);
-            const bool Speech=Effect.Look==ELDObservedProjectileLook::SpeechCone;
-            if (Speech)
-            {
-                const double Angle=double(Effect.Heading)/65536.*2.*PI;
-                Point+=FVector(FMath::Cos(Angle),FMath::Sin(Angle),0)*Effect.RadiusCm*.5;
-                Point.Z+=70;
-            }
+            // A laid trap is named over its plate (its look alone reads as floor decoration); a landing's ring and a zone
+            // are their own warning.
+            if (Effect.Look!=ELDObservedProjectileLook::FlyerArmed && Effect.Look!=ELDObservedProjectileLook::FlyerArming) { continue; }
+            const FVector Point=FVector(Effect.PositionCm)+FVector(0,0,35);
             FVector2D Screen;
             if (!Projector.Project(Point,Screen)) { continue; }
             const float X=float(Screen.X)*ToLocalX;
             float Bottom=float(Screen.Y)*ToLocalY;
             if (Culled(X,Bottom)) { continue; }
-            Line(Speech ? Display->NameText.Right(2)+TEXT("！") : Display->NameText,
-                WorldLabelFont(TEXT("Bold"),Speech ? 20 : LDHUDStyle::TypeText,TextScale),
-                FLinearColor(1.f,.72f,.28f),X,Bottom);
+            Line(TEXT("陷阱"),WorldLabelFont(TEXT("Bold"),LDHUDStyle::TypeText,TextScale),FLinearColor(1.f,.72f,.28f),X,Bottom);
         }
     }
     TArray<FSlateRect> Placed;
@@ -880,8 +866,6 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         bool bPublicService=false;
         // The current target (inspected) or the unit under the pointer: its name shows and a contender's bar turns live red.
         bool bFocused=false;
-        FString DummyBoard;
-        FLinearColor DummyBoardInk=FLinearColor::White;
     };
     TArray<FPending> Pending;
     {
@@ -899,8 +883,6 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             Entry.TextWidth=Extent.X;Entry.Height=Extent.Y;
             Pending.Add(MoveTemp(Entry));
         };
-        for(TActorIterator<ALDTrainingRoomDisplay> It(World);It;++It)
-        {PublicLabel(It->GetActorLocation()+FVector(7500,950,40),TEXT("训练区 · 共享假人"));}
     }
     if(Frame)
     {
@@ -910,8 +892,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             if(!Relay->ReadPresentedLocation(Unit.Handle,Unit.ObservationEpoch,Centre)){continue;}
             const bool bContender=Unit.Kind==ELDObservedUnitKind::Contender;
             FPending Entry;
-            Entry.Label=LDWorldLabels::Build(Unit,bContender?LDHUD::ObservedContenderName(Public->DemoLobby,Unit.ContenderId,
-                Public->PublicMatch.Phase==ELDMatchPhase::Rest):FString(),Content,Frame->SampledAtServerSec);
+            Entry.Label=LDWorldLabels::Build(Unit,bContender?LDHUD::ObservedContenderName(Public->DemoLobby,Unit.ContenderId)
+                :FString(),Content,Frame->SampledAtServerSec);
             Entry.CurrentHPP2=Unit.Health.CurrentP2;
             Entry.MaxHPP2=Unit.Health.MaxP2;
             Entry.ShieldP2=Entry.MaxHPP2>0?FMath::RoundToInt64(double(Entry.Label.ShieldFraction)*double(Entry.MaxHPP2)):0;
@@ -948,53 +930,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             }
             if(bContender)
             {
-                const FString Relation=LDHUD::PKRelationText(Public->PublicMatch,Own.ContenderId,Unit.ContenderId);
-                if(!Entry.Label.Name.IsEmpty()&&!Relation.IsEmpty()){Entry.Label.Name+=TEXT(" · ")+Relation;}
-                // Nobody can be attacked in a rest outside the PK itself, and a PK teammate never can; the shared training
-                // dummies stay attackable.
-                const ELDRestStep Step=Public->PublicMatch.Timeline.Step;
-                const bool bFighting=Step==ELDRestStep::PKReady||Step==ELDRestStep::PK;
-                const bool bDummy=Entry.Label.Name.StartsWith(LDTerms::TrainingDummy);
-                Entry.Label.bPeaceful=!bDummy&&((Public->PublicMatch.Phase==ELDMatchPhase::Rest&&!bFighting)||Relation==LDTerms::PKTeammate);
-                if(bDummy&&Public->PublicMatch.Phase==ELDMatchPhase::Rest)
-                {
-                    const FLDTrainingComboView& Combo=PC->TrainingCombo;
-                    const bool bThisDummy=Combo.Match==Own.Match&&(!Combo.DummyId.IsValid()||Combo.DummyId==Unit.ContenderId);
-                    if(bThisDummy&&(Combo.TotalP2>0||Combo.PreviousTotalP2>0))
-                    {
-                        const int64 Total=(Combo.TotalP2+99)/100;
-                        const double Sec=Combo.ElapsedMs>0?FMath::Max(1.,double(Combo.ElapsedMs)/1000.):1.;
-                        const int64 Dps=Combo.TotalP2>0?FMath::RoundToInt64(double(Total)/Sec):0;
-                        FString Board=FString::Printf(TEXT("本轮总伤 %lld · 实时秒伤 %lld/s"),Total,Dps);
-                        Entry.DummyBoardInk=LDHUDStyle::UIAction;
-                        if(Combo.PreviousTotalP2>0&&Combo.TotalP2>0)
-                        {
-                            const double Pct=(double(Combo.TotalP2-Combo.PreviousTotalP2)/double(Combo.PreviousTotalP2))*100.;
-                            if(Pct>=.05)
-                            {
-                                Board+=FString::Printf(TEXT(" · 较上轮 +%.1f%% ▲"),Pct);
-                                Entry.DummyBoardInk=bColorblind?FLinearColor(.30f,.75f,1.f):LDHUDStyle::UILegal;
-                            }
-                            else if(Pct<=-.05)
-                            {
-                                Board+=FString::Printf(TEXT(" · 较上轮 %.1f%% ▼"),Pct);
-                                Entry.DummyBoardInk=LDHUDStyle::UIReplace;
-                            }
-                            else{Board+=TEXT(" · 较上轮 ±0.0%");}
-                        }
-                        else if(Combo.PreviousTotalP2>0&&Combo.TotalP2==0)
-                        {
-                            Board+=FString::Printf(TEXT(" · 上轮基准 %lld"),(Combo.PreviousTotalP2+99)/100);
-                            Entry.DummyBoardInk=LDHUDStyle::TextSecondary;
-                        }
-                        Entry.DummyBoard=MoveTemp(Board);
-                    }
-                }
+                // Nobody can be attacked in a rest.
+                Entry.Label.bPeaceful=Public->PublicMatch.Phase==ELDMatchPhase::Rest;
             }
             Entry.bFocused=(bHasHovered&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)||(bHasInspected&&Unit.Handle==Inspected.Handle);
             // A camp member keeps its tier in its bar's size and accent; the Boss keeps its name.
             const bool bBossLabel=Entry.Label.CampTier==int8(ELDDemoCampTier::Boss)||Entry.Label.CreatureId==uint8(ELDDemoMonsterId::MonsterDean);
-            if(!Entry.bFocused&&!bBossLabel&&!Unit.bPeddler&&!Entry.Label.Name.StartsWith(LDTerms::TrainingDummy)){Entry.Label.Name.Reset();}
+            if(!Entry.bFocused&&!bBossLabel&&!Unit.bPeddler){Entry.Label.Name.Reset();}
             const LDWorldLabels::FLabel& Label=Entry.Label;
             {
                 const FVector UnitFeet=Centre-FVector(0.,0.,88.);
@@ -1046,11 +988,6 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const int32 Rows=(Count+OwnStatusPerRow-1)/OwnStatusPerRow;
                 Entry.TextWidth=FMath::Max(Entry.TextWidth,float(FMath::Min(Count,OwnStatusPerRow))*(Side+OwnStatusGap));
                 Lines+=float(Rows)*(Side+OwnStatusGap)+2.f;
-            }
-            if(!Entry.DummyBoard.IsEmpty())
-            {
-                const FVector2f BoardExt=FontMeasure->Measure(Entry.DummyBoard,ContenderFont)+FVector2f(16.f,8.f);
-                Entry.TextWidth=FMath::Max(Entry.TextWidth,BoardExt.X);Lines+=BoardExt.Y+4.f;
             }
             Entry.Height=Entry.Row+(Entry.Row>0.f&&Lines>0.f?WorldRowGap:0.f)+Lines;
             Pending.Add(MoveTemp(Entry));
@@ -1129,7 +1066,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
 
             float UpperY=BarTop-2.f;
             // A training dummy is nobody's seat: it keeps its name and bar only.
-            if(Label.bContender&&!Label.Name.StartsWith(LDTerms::TrainingDummy)){DrawSeatPlate(BarLeft,BarTop,TotalInnerH,Label.Presentation);UpperY=FMath::Min(UpperY,BarTop-3.f);}
+            if(Label.bContender){DrawSeatPlate(BarLeft,BarTop,TotalInnerH,Label.Presentation);UpperY=FMath::Min(UpperY,BarTop-3.f);}
             if(!Entry.ElemDiscs.IsEmpty())
             {
                 float ElemRight=BarLeft+Dim.X;
@@ -1207,18 +1144,6 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 Top=FMath::Min(Top,Square.Top-1.f);
             }
             Bottom=Top;
-        }
-        if(!Entry.DummyBoard.IsEmpty())
-        {
-            const FVector2f TextExt=FontMeasure->Measure(Entry.DummyBoard,ContenderFont);
-            const FVector2f PlateExt=TextExt+FVector2f(16.f,8.f);
-            const float PlateLeft=RowLeft(CentreX,PlateExt.X);
-            const float PlateTop=Bottom-PlateExt.Y-3.f;
-            Box(1,FVector2f(PlateLeft-1.f,PlateTop-1.f),PlateExt+FVector2f(2.f,2.f),Entry.DummyBoardInk.CopyWithNewOpacity(.85f));
-            Box(2,FVector2f(PlateLeft,PlateTop),PlateExt,FLinearColor(.02f,.035f,.055f,.92f));
-            FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(TextExt,FSlateLayoutTransform(FVector2f(PlateLeft+8.f,PlateTop+4.f))),
-                Entry.DummyBoard,ContenderFont,ESlateDrawEffect::None,Entry.DummyBoardInk);
-            Bottom=PlateTop-1.f;
         }
     }
     // Field sites (the airdrop, the mid-field objective, the delivery lockers out now): one plate over each, so a ring on
@@ -1335,11 +1260,55 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             }
             for(const FLDLockerView& Locker:Match.Lockers)
             {Plate(Locker.PositionCm,TEXT("柜"),LDTerms::Locker,LDBroadcast::Orange,Locker.ClosesAtT-T,Locker.bChanneling?2.f:-1.f,LDBroadcast::Orange);}
-            // The final's flag, in the holder's seat ink (white while nobody holds it).
-            if(Match.Phase==ELDMatchPhase::CaptureOpen&&Match.Showdown.bStarted&&!OnScreen(Match.Showdown.CentreCm))
+            // Turf Rush (App Spec §2.2): each turf's letter block in its owner's seat ink (white while unowned) with the spray or
+            // guard bar of LDHUD::TurfBar (live red while contested) and the cooldown's seconds; each gate's block, orange
+            // while the player carries (an edge arrow then points to the nearest gate off screen); every emblem out as a gold
+            // diamond at its public position, ringed in its carrier's seat ink, or struck with its seconds left on the ground.
+            const LDHUD::FTurfBarView Turf=LDHUD::TurfBar(Match,Own.ContenderId,[&](const FGuid& Id){return LDHUD::SeatOf(Public->DemoLobby,Id);},true,NowMs);
+            if(Turf.bShown)
             {
-                const int32 Holder=Match.GraffitiOwner.IsValid()?LDHUD::SeatOf(Public->DemoLobby,Match.GraffitiOwner):INDEX_NONE;
-                EdgeMark(Match.Showdown.CentreCm,TEXT("旗"),Holder>=0?LDBroadcast::SeatInk(uint8(Holder)):LDBroadcast::White,0);
+                static const TCHAR* const Letters[]={TEXT("A"),TEXT("B"),TEXT("C"),TEXT("D")};
+                for(int32 Index=0;Index<Turf.Tiles.Num()&&Index<Match.Turfs.Num()&&Index<UE_ARRAY_COUNT(Letters);++Index)
+                {
+                    const LDHUD::FTurfTileView& Tile=Turf.Tiles[Index];
+                    const FLinearColor Ink=Tile.OwnerSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(Tile.OwnerSeat)):LDBroadcast::White;
+                    const FLinearColor BarInk=Tile.State==ELDCircleState::Contested?LDBroadcast::LiveRed
+                        :Tile.BarSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(Tile.BarSeat)):LDBroadcast::White;
+                    Plate(Match.Turfs[Index].CentreCm,Letters[Index],TEXT(""),Ink,Tile.CoolSeconds*1000,Tile.Progress,BarInk);
+                }
+                const FLDDeliveryGateView* Nearest=nullptr;
+                for(const FLDDeliveryGateView& Gate:Match.Gates)
+                {
+                    Plate(Gate.CentreCm,TEXT("交"),TEXT(""),Turf.bCarrying?LDBroadcast::Orange:LDBroadcast::White,0,-1.f,LDBroadcast::White);
+                    if(!Nearest||FVector::DistSquared2D(OwnAt,Gate.CentreCm)<FVector::DistSquared2D(OwnAt,Nearest->CentreCm)){Nearest=&Gate;}
+                }
+                if(Turf.bCarrying&&Nearest&&!OnScreen(Nearest->CentreCm)){EdgeMark(Nearest->CentreCm,TEXT("交"),LDBroadcast::Orange,0);}
+                for(const FLDEmblemView& Emblem:Match.Emblems)
+                {
+                    if(Emblem.Carrier.IsValid()&&Emblem.Carrier==Own.ContenderId){continue;}
+                    FVector2D Screen;
+                    if(!Projector.Project(Emblem.PositionCm+FVector(0.,0.,Emblem.Carrier.IsValid()?300.:60.),Screen)){continue;}
+                    const FVector2D Spot(Screen.X*ToLocalX,Screen.Y*ToLocalY);
+                    if(Culled(float(Spot.X),float(Spot.Y))){continue;}
+                    const int32 CarrierSeat=Emblem.Carrier.IsValid()?LDHUD::SeatOf(Public->DemoLobby,Emblem.Carrier):INDEX_NONE;
+                    const float Radius=FMath::RoundToFloat(14.f*TextScale);
+                    const auto Rhomb=[&](float Rim,int32 Layer,const FLinearColor& Color)
+                    {
+                        LDUIPaint::Polygon(E,Base+Layer,G,{Spot+FVector2D(0.,-Rim),Spot+FVector2D(Rim,0.),Spot+FVector2D(0.,Rim),Spot+FVector2D(-Rim,0.)},LDUIPaint::FFill::Solid(Color));
+                    };
+                    Rhomb(Radius+2.f,1,WorldOuterRim);
+                    Rhomb(Radius,2,CarrierSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(CarrierSeat)):LDBroadcast::Ink);
+                    Rhomb(Radius-4.f,3,LDBroadcast::Gold);
+                    if(!Emblem.Carrier.IsValid())
+                    {
+                        FSlateDrawElement::MakeLines(E,Base+4,G.ToPaintGeometry(),{FVector2f(Spot+FVector2D(-Radius*.6,Radius*.6)),FVector2f(Spot+FVector2D(Radius*.6,-Radius*.6))},
+                            ESlateDrawEffect::None,LDBroadcast::LiveRed,true,3.f);
+                        const FString Seconds=FString::Printf(TEXT("%lld"),FMath::Max<int64>(0,(Emblem.ExpireAtMs-NowMs+999)/1000));
+                        const FVector2f Ext=FontMeasure->Measure(Seconds,FigureFont);
+                        FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Ext,FSlateLayoutTransform(FVector2f(float(Spot.X)+Radius+6.f,float(Spot.Y)-Ext.Y*.5f))),Seconds,FigureFont,
+                            ESlateDrawEffect::None,LDBroadcast::Gold);
+                    }
+                }
             }
         }
     }

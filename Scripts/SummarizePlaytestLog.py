@@ -39,8 +39,7 @@ ID = re.compile(r"\b[0-9A-F]{32}\b")
 # Authority lines only the Host writes; a client log must never contain them.
 HOST_ONLY_TAGS = frozenset(
     {
-        "LD_HIT", "LD_HEARTBEAT", "LD_REWARD", "LD_LEVEL_UP", "LD_OFFER", "LD_OFFER_WAITING", "LD_CHOICE", "LD_BUILD",
-        "LD_CARD", "LD_CARD_OFFER", "LD_DEATH_RECEIPT", "LD_CAMP_DEATH", "LD_MATCH_STARTING", "LD_MATCH_HEADER", "LD_MATCH_ROSTER",
+        "LD_HIT", "LD_HEARTBEAT", "LD_REWARD", "LD_LEVEL_UP", "LD_BUILD", "LD_CARD", "LD_CARD_OFFER", "LD_DEATH_RECEIPT", "LD_CAMP_DEATH", "LD_MATCH_STARTING", "LD_MATCH_HEADER", "LD_MATCH_ROSTER",
         "LD_MATCH_SUMMARY", "LD_MATCH_SUMMARY_ROW", "LD_MATCH_STARTED", "LD_MATCH_RESULT", "LD_AI_DECISION",
         "LD_AI_SUMMARY", "LD_MEMBER_LEFT", "LD_PLAYER_MARK_REJECTED", "LD_CAST", "LD_MOMENTUM", "LD_EMPOWER",
     }
@@ -52,8 +51,8 @@ PERIODIC_TAGS = frozenset({"LD_HEARTBEAT", "LD_SELF_STATE", "LD_PERF", "LD_NET",
 ROUTINE_TAGS = frozenset({"LD_AI_DECISION", "LD_NAV_ACCEPT", "LD_NAV_END", "LD_CAMP_ATTACK", "LD_CAMP_CHASE_PATH_REJECTED",
                           "LD_EMPOWER"})
 GROWTH_TAGS = (
-    "LD_REWARD", "LD_LEVEL_UP", "LD_OFFER", "LD_OFFER_WAITING", "LD_CHOICE", "LD_BUILD", "LD_CARD_OFFER", "LD_CARD",
-    "LD_SELF_REWARD", "LD_SELF_LEVEL", "LD_SELF_OFFER", "LD_SELF_BUILD",
+    "LD_REWARD", "LD_LEVEL_UP", "LD_BUILD", "LD_CARD_OFFER", "LD_CARD",
+    "LD_SELF_REWARD", "LD_SELF_LEVEL", "LD_SELF_BUILD",
 )
 
 
@@ -292,7 +291,7 @@ class Report:
             if row.get("contender") in seen:
                 continue
             seen.add(row.get("contender"))
-            build = (f" skills {row.get('skills')} blueprints {row.get('blueprints')} points {row.get('points')}"
+            build = (f" skills {row.get('skills')} points {row.get('points')}"
                  if row.get("skills") else "")
             self.out(f"- {self.names(row.get('contender'))}: K/D/A {row.get('kills')}/{row.get('deaths')}/{row.get('assists')} "
                      f"level {row.get('level')}{build}")
@@ -354,14 +353,7 @@ class Report:
                 text = (f"+{event.get('xp')} xp ({event.get('cause')} {event.get('role')}{of}) "
                         f"xp {event.get('xp_after')} level {event.get('level')}")
             elif event.tag in ("LD_LEVEL_UP", "LD_SELF_LEVEL"):
-                text = f"level {event.get('level')} (+{event.get('choices_earned')} active offers)"
-            elif event.tag in ("LD_OFFER", "LD_SELF_OFFER"):
-                text = f"offer #{event.get('ordinal')}: {event.get('cards')}"
-            elif event.tag == "LD_OFFER_WAITING":
-                text = f"offer #{event.get('ordinal')} waits for an eligible active"
-            elif event.tag == "LD_CHOICE":
-                text = (f"chose {event.get('card')} ({event.get('result')}, slot {event.get('slot')}, "
-                        f"stored {event.get('stored')})")
+                text = f"level {event.get('level')} (+{event.get('card_offers')} card offers)"
             elif event.tag == "LD_BUILD":
                 text = (f"{event.get('kind')} {event.get('card')} slot {event.get('slot')} points {event.get('points')} "
                         f"unspent {event.get('unspent')}")
@@ -373,7 +365,7 @@ class Report:
             elif event.tag == "LD_SELF_REWARD":
                 text = f"+{event.get('amount')} {event.get('kind')}"
             else:
-                text = (f"build level {event.get('level')}: skills {event.get('skills')} blueprints {event.get('blueprints')} "
+                text = (f"build level {event.get('level')}: skills {event.get('skills')} "
                         f"points {event.get('points')} unspent {event.get('unspent')}")
             self.out(f"- {clock(event, start)} {who}: {text}")
         self.out()
@@ -854,17 +846,15 @@ def match_metrics(events, baseline):
                 row["phases"].append(event.get("phase"))
     out["objectives"] = objectives
 
-    # Offers and picks: an LD_OFFER (actives) or LD_CARD_OFFER (cards) lists the offered ids; LD_CHOICE and an LD_CARD
-    # PickCard is a pick; an LD_CARD with installed=1 is an installation. Actives are active_*; every other id is a card.
+    # Offers and picks: an LD_CARD_OFFER lists the offered cards; an LD_CARD PickCard is a pick; an LD_CARD with installed=1
+    # is an installation.
     offered, picked, installed = defaultdict(int), defaultdict(int), defaultdict(set)
     for event in events:
         card = event.get("card", "-")
-        if event.tag in ("LD_OFFER", "LD_CARD_OFFER"):
+        if event.tag == "LD_CARD_OFFER":
             for offer in event.get("cards", "").split(","):
                 if offer and offer != "-":
                     offered[offer] += 1
-        elif event.tag == "LD_CHOICE" and card not in ("", "-"):
-            picked[card] += 1
         elif event.tag == "LD_CARD" and card not in ("", "-"):
             if event.get("kind") == "PickCard":
                 picked[card] += 1
@@ -1088,7 +1078,7 @@ def metric_lines(metrics, names, baseline_source):
     kinds = metrics["reaction_kinds"]
     lines.append(f"- Reaction kinds: {len(kinds)}" + (f" ({', '.join(kinds)})" if kinds else ""))
     lines.append(f"- Field objectives: {objective_text(metrics['objectives'])}")
-    cards = sum(count for card, count in metrics["offered"].items() if not card.startswith("active_"))
+    cards = sum(metrics["offered"].values())
     lines.append(f"- Cards offered: {cards}" if cards else f"- Cards offered: {NO_DATA} (no card offer)")
     lines.append(share_line_text)
     return lines
@@ -1105,20 +1095,18 @@ def pick_lines(all_metrics):
         for card, holders in metrics["installed"].items():
             installed[card] += len(holders)
     lines = []
-    for title, keep in (("Actives", lambda card: card.startswith("active_")),
-                        ("Cards", lambda card: not card.startswith("active_"))):
-        ids = sorted((card for card in offered if keep(card)), key=lambda card: (-picked[card] / offered[card], card))
-        if not ids:
-            lines.append(f"- {title} pick rate: {NO_DATA} (none offered)")
-            continue
+    ids = sorted(offered, key=lambda card: (-picked[card] / offered[card], card))
+    if not ids:
+        lines.append(f"- Cards pick rate: {NO_DATA} (none offered)")
+    else:
         low = sum(1 for card in ids if picked[card] / offered[card] < LOW_PICK_RATE)
-        lines.append(f"- {title} pick rate (picked / offered), {len(ids)} ids, {low} below {LOW_PICK_RATE:.0%}:")
+        lines.append(f"- Cards pick rate (picked / offered), {len(ids)} ids, {low} below {LOW_PICK_RATE:.0%}:")
         lines.append("")
         lines.append("  | id | offered | picked | pick rate |")
         lines.append("  | --- | --- | --- | --- |")
         lines += [f"  | {card} | {offered[card]} | {picked[card]} | {100 * picked[card] / offered[card]:.1f}% |" for card in ids]
         lines.append("")
-    held = sorted((card for card in installed if not card.startswith("active_")), key=lambda card: (-installed[card], card))
+    held = sorted(installed, key=lambda card: (-installed[card], card))
     if held and entries:
         lines.append(f"- Installed (share of {entries} contender-matches): "
                      + ", ".join(f"{card} {100 * installed[card] / entries:.0f}%" for card in held))

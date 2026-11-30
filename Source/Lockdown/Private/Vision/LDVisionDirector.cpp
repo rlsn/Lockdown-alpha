@@ -4,7 +4,6 @@
 #include "Components/PrimitiveComponent.h"
 #include "World/LDNativeGround.h"
 #include "PhysicsEngine/BodyInstance.h"
-#include "PK/LDPKDirector.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDPlayerController.h"
@@ -47,52 +46,15 @@ namespace
 constexpr double SightCoordinateLimitCm = 1000000.0;
 constexpr double SightSurfaceOffsetCm = 0.1;
 
-void PKTeammateFeet(const ALDGameMode& Mode, const ALDPKDirector* PK, const FGuid& Observer, TArray<FVector>& Out)
+ELDObservedResolve PresentationSight(const ALDCombatDirector* Combat, const FGuid& Observer, const FVector& Foot,
+    const FLDCombatBodyRef& Target, const FVector& TargetFoot, const FLDSightGeometry& Sight, FString& Error)
 {
-    Out.Reset();
-    if (!PK || !PK->IsArenaActive() || !Mode.IsPKLife(Observer)) { return; }
-    TArray<FGuid> Mates;
-    PK->LivingTeammates(Observer, Mates);
-    for (const FGuid& Mate : Mates)
-    {
-        FLDCombatBodyRef Body;
-        FVector Foot;
-        if (Mode.ReadLivingBody(Mate, Body, Foot)) { Out.Add(Foot); }
-    }
-}
-
-ELDObservedResolve PresentationSight(const ALDGameMode& Mode, const ALDCombatDirector* Combat, const ALDPKDirector* PK,
-    const FGuid& Observer, bool bArena, bool bSpectating, bool bPKObserver, const FVector& Foot,
-    const TArray<FVector>& Teammates, const FLDCombatBodyRef& Target, const FVector& TargetFoot,
-    const FLDSightGeometry& Sight, FString& Error)
-{
-    const bool bArenaBody = bArena && Target.Victim.Kind == ELDVictimKind::Contender
-        && PK->SideOf(Target.Victim.EntityId) != 0 && Mode.IsPKLife(Target.Victim.EntityId);
-    if (bSpectating && bArenaBody) { return ELDObservedResolve::Resolved; }
     if (Combat && Combat->IsHiddenFrom(Observer, Target)) { return ELDObservedResolve::TargetUnavailable; }
-    if (Mode.IsInRestSpace(Observer)
-        && (Mode.IsInRestSpace(Target.Victim.EntityId) || Mode.IsTrainingDummy(Target.Victim.EntityId)))
-    { return ELDObservedResolve::Resolved; }
-    const auto Trace = [&](const FVector& From)
-    {
-        const ELDSightResult Result = Sight.Trace(From, TargetFoot);
-        const ELDObservedResolve Outcome = LDObservation::ResolveFromSight(Result);
-        if (Outcome == ELDObservedResolve::AuthorityFault)
-        { Error = FString::Printf(TEXT("Observation sight failed at this authority moment (%u)."), uint32(Result)); }
-        return Outcome;
-    };
-    ELDObservedResolve Outcome = Trace(Foot);
-    if (Outcome != ELDObservedResolve::TargetUnavailable) { return Outcome; }
-    if (bPKObserver && bArenaBody)
-    {
-        if (Combat && Combat->IsExposed(Target, Mode.GetAuthorityNowMs())) { return ELDObservedResolve::Resolved; }
-        for (const FVector& MateFoot : Teammates)
-        {
-            Outcome = Trace(MateFoot);
-            if (Outcome != ELDObservedResolve::TargetUnavailable) { return Outcome; }
-        }
-    }
-    return ELDObservedResolve::TargetUnavailable;
+    const ELDSightResult Result = Sight.Trace(Foot, TargetFoot);
+    const ELDObservedResolve Outcome = LDObservation::ResolveFromSight(Result);
+    if (Outcome == ELDObservedResolve::AuthorityFault)
+    { Error = FString::Printf(TEXT("Observation sight failed at this authority moment (%u)."), uint32(Result)); }
+    return Outcome;
 }
 
 bool SightRationalValue(const FLDDemoRational& Value, double& Out)
@@ -134,7 +96,8 @@ bool SameObservedStatuses(const TArray<FLDObservedStatus>& A, const TArray<FLDOb
 bool SameObservedPresentation(const FLDObservedUnitView& A, const FLDObservedUnitView& B)
 {
     return A.AuthorizedFieldMask == B.AuthorizedFieldMask && A.Kind == B.Kind && A.Presentation == B.Presentation
-        && A.ActionCue == B.ActionCue && A.ActionAbility == B.ActionAbility && A.HitLook == B.HitLook && A.HitFlags == B.HitFlags
+        && A.ActionCue == B.ActionCue && A.ActionAbility == B.ActionAbility && A.ActionCast == B.ActionCast
+        && A.HitLook == B.HitLook && A.HitFlags == B.HitFlags
         && (A.RecentHitAgePlusOneMs != 0) == (B.RecentHitAgePlusOneMs != 0) && A.RecentReaction == B.RecentReaction
         && A.RecentHitId == B.RecentHitId && A.CueFlags == B.CueFlags
         && A.ContenderId == B.ContenderId && A.CreatureId == B.CreatureId && A.Level == B.Level
@@ -142,7 +105,8 @@ bool SameObservedPresentation(const FLDObservedUnitView& A, const FLDObservedUni
         && A.MomentumBar == B.MomentumBar && A.EmpowerReady == B.EmpowerReady
         && A.ActionComboStep == B.ActionComboStep
         && A.Actives.Abilities[0] == B.Actives.Abilities[0] && A.Actives.Abilities[1] == B.Actives.Abilities[1]
-        && A.Actives.Abilities[2] == B.Actives.Abilities[2]
+        && A.Actives.Abilities[2] == B.Actives.Abilities[2] && A.Actives.Elements[0] == B.Actives.Elements[0]
+        && A.Actives.Elements[1] == B.Actives.Elements[1] && A.Actives.Elements[2] == B.Actives.Elements[2]
         && SameObservedStatuses(A.Statuses, B.Statuses);
 }
 }
@@ -1077,6 +1041,7 @@ bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjecti
         View.LengthCm=Fact->LengthCm;
         View.bOwn=ObserverEntity.IsValid()&&Fact->SourceEntity==ObserverEntity;
         View.WarningRemainingMs = Fact->WarningRemainingMs;
+        View.Elements = Fact->Elements;
         if (!LDObservation::ValidateProjectile(View, Error)) { return false; }
     }
     for (int32 Index = 0; Index < ProjectileBindings.Num();)
@@ -1100,21 +1065,16 @@ bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjecti
 }
 
 ELDObservedFlightAccess LDObservation::ClassifyFlight(bool bSourceActs, const FGuid& SourceGroup, bool bObserverGroup,
-    const FGuid& ObserverGroup, const FGuid& ArenaGroup, bool bSpectating, bool bPKObserver)
+    const FGuid& ObserverGroup)
 {
-    // A suspended (frozen) world body's effect is never shown, like the body itself.
-    if (!bSourceActs) { return ELDObservedFlightAccess::Hidden; }
-    const bool bArenaFlight = ArenaGroup.IsValid() && SourceGroup == ArenaGroup;
-    // Spectators watch the whole arena: its effects need no sight line, like its bodies.
-    if (bSpectating && bArenaFlight) { return ELDObservedFlightAccess::Granted; }
-    // Another isolation group (another rest space, the arena for a non-spectator) stays hidden, like its bodies.
-    if (!bObserverGroup || SourceGroup != ObserverGroup) { return ELDObservedFlightAccess::Hidden; }
-    // A PK life sees what its living teammates legally see.
-    return bPKObserver && bArenaFlight ? ELDObservedFlightAccess::SharedSight : ELDObservedFlightAccess::Sight;
+    // A suspended (frozen) world body's effect is never shown, like the body itself; another isolation group (the rest
+    // space) stays hidden, like its bodies.
+    if (!bSourceActs || !bObserverGroup || SourceGroup != ObserverGroup) { return ELDObservedFlightAccess::Hidden; }
+    return ELDObservedFlightAccess::Sight;
 }
 
 bool LDObservation::SelectVisibleProjectiles(const FLDSightGeometry& Sight, const FVector& SourceFootCm,
-    const TArray<FVector>& SharedFeetCm, const TArray<FLDObservedProjectileFact>& Facts,
+    const TArray<FLDObservedProjectileFact>& Facts,
     TFunctionRef<ELDObservedFlightAccess(const FLDObservedProjectileFact&)> Access,
     TArray<const FLDObservedProjectileFact*>& Out, FString& Error)
 {
@@ -1138,16 +1098,8 @@ bool LDObservation::SelectVisibleProjectiles(const FLDSightGeometry& Sight, cons
             Error = TEXT("A Combat flight has no key or no finite position.");
             return false;
         }
-        const ELDObservedFlightAccess Rule = Access(Fact);
-        bool bVisible = Rule == ELDObservedFlightAccess::Granted;
-        if (Rule == ELDObservedFlightAccess::Sight || Rule == ELDObservedFlightAccess::SharedSight)
-        {
-            if (!Seen(SourceFootCm, Fact, bVisible)) { return false; }
-            for (int32 Index = 0; !bVisible && Rule == ELDObservedFlightAccess::SharedSight && Index < SharedFeetCm.Num(); ++Index)
-            {
-                if (!Seen(SharedFeetCm[Index], Fact, bVisible)) { return false; }
-            }
-        }
+        bool bVisible = false;
+        if (Access(Fact) == ELDObservedFlightAccess::Sight && !Seen(SourceFootCm, Fact, bVisible)) { return false; }
         if (bVisible)
         { InSight.Emplace(FVector2D::DistSquared(FVector2D(SourceFootCm.X, SourceFootCm.Y), FVector2D(Fact.PositionCm.X, Fact.PositionCm.Y)), &Fact); }
     }
@@ -1371,17 +1323,6 @@ bool ALDVisionDirector::BeginMatch(const FLDMatchContext& InMatch, FString& Erro
             Contenders, CampMembers, LDObservation::MaxUnits);
         return false;
     }
-    const int64 SharedTargets = Registry->GetGeometry()->Anchors.FilterByPredicate([](const FLDDemoWorldAnchor& Anchor)
-    {
-        return Anchor.Kind == ELDDemoWorldAnchorKind::TrainingDummy && Anchor.Id.StartsWith(TEXT("training_shared_"));
-    }).Num();
-    const int64 RestUnits = 2 * Contenders - 1 + SharedTargets;
-    if (RestUnits > LDObservation::MaxUnits)
-    {
-        Error = FString::Printf(TEXT("CapacityExceeded: this roster supports at most %lld additional shared training targets; the level has %lld."),
-            LDObservation::MaxUnits - (2 * Contenders - 1), SharedTargets);
-        return false;
-    }
     ActiveMatch = InMatch;
     Sight = MoveTemp(Prepared);
     Content = Loaded;
@@ -1545,6 +1486,7 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
         }
         Unit.ActionCue = Facts.ActionCue;
         Unit.ActionAbility = Facts.ActionAbility;
+        Unit.ActionCast = Facts.ActionAbility != 0 ? Facts.ActionCast : FLDObservedCastView();
         Unit.ActionComboStep = Facts.ActionCue == ELDObservedActionCue::Attack ? Facts.ActionComboStep : 0;
         Unit.HitLook = Facts.HitLook;
         Unit.HitFlags = Facts.HitFlags;
@@ -1626,7 +1568,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     if (!ReadObserver(Observer, Life, Foot, Error)) { return false; }
     bool bReset = false;
     if (!Observer.Ledger.Bind(Life.Phase, Life.Life, bReset, Error)) { return false; }
-    if (bReset) { Observer.Coverage.Reset(); Observer.MateCoverage.Reset(); Observer.LastSeen.Reset(); }
+    if (bReset) { Observer.Coverage.Reset(); Observer.LastSeen.Reset(); }
     ALDWorldViewRelay* Relay = Observer.Relay.Get();
     if (bReset && Relay)
     {
@@ -1641,21 +1583,12 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     // #198 rest vision filter: contenders share the rest group, while the frozen field stays hidden.
     const ALDGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ALDGameMode>() : nullptr;
     const ALDCombatDirector* Combat = Mode ? Mode->Combat.Get() : nullptr;
-    // #198 session D (approved §3/§6): spectators (and the eliminated) are explicitly allowed to watch every arena body;
-    // a PK life additionally sees what its living teammates legally see, and an Exposed entrant for the exposure.
-    const ALDPKDirector* PK = Mode ? Mode->PKDirector.Get() : nullptr;
-    const bool bArena = PK && PK->IsArenaActive();
-    const bool bSpectating = bAlive && bArena && PK->CanSpectate(Observer.ContenderId);
-    const bool bPKObserver = bAlive && bArena && Mode->IsPKLife(Observer.ContenderId);
-    TArray<FVector> TeammateFeet;
-    if (bPKObserver) { PKTeammateFeet(*Mode, PK, Observer.ContenderId, TeammateFeet); }
     if (bAlive)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionObserverTargets);
-        // Most of the map is out of sight of any one observer. Where neither the arena nor the shared rest space grants
-        // sight, a target beyond the longest sight is unavailable whatever else is read for it: PresentationSight would
-        // answer the same from Sight.Trace's range test, after its group and rest lookups.
-        const bool bSightOnly = !bArena && Sight.IsValid() && Sight.InBounds(Foot) && !Mode->IsInRestSpace(Observer.ContenderId);
+        // Most of the map is out of sight of any one observer: a target beyond the longest sight is unavailable whatever
+        // else is read for it (PresentationSight would answer the same from the range test, after its group lookups).
+        const bool bSightOnly = Sight.IsValid() && Sight.InBounds(Foot);
         const double ReachSquared = FMath::Square(Sight.MaximumRadius());
         for (const FLDObservedTarget& Target : Targets)
         {
@@ -1663,35 +1596,33 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
             const bool bBeyondReach = bSightOnly && FVector::DistSquared2D(Foot, Target.FootCm) > ReachSquared
                 && Sight.InBounds(Target.FootCm);
             const ELDObservedResolve Seen = bBeyondReach ? ELDObservedResolve::TargetUnavailable
-                : PresentationSight(*Mode, Combat, PK, Observer.ContenderId, bArena,
-                    bSpectating, bPKObserver, Foot, TeammateFeet, Target.Body, Target.FootCm, Sight, Error);
+                : PresentationSight(Combat, Observer.ContenderId, Foot, Target.Body, Target.FootCm, Sight, Error);
             if (Seen == ELDObservedResolve::AuthorityFault) { return false; }
             if (Seen == ELDObservedResolve::Resolved)
             {
                 Visible.Add(&Target);
-                if (!bArena) { Observer.LastSeen.Add(Target.Body.Victim.EntityId, {Target.Body.Victim.Life, Mode->GetAuthorityNowSeconds(), Target.FootCm}); }
+                Observer.LastSeen.Add(Target.Body.Victim.EntityId, {Target.Body.Victim.Life, Mode->GetAuthorityNowSeconds(), Target.FootCm});
             }
             // A thin obstacle that hides it for a moment keeps it in sight (and its lock and windup) for the grace.
-            else if (!bArena && InSightGrace(Observer, Target.Body, Foot, Target.FootCm)) { Visible.Add(&Target); }
+            else if (InSightGrace(Observer, Target.Body, Foot, Target.FootCm)) { Visible.Add(&Target); }
         }
     }
     TArray<FGuid> Removed;
     TArray<FLDObservedUnitView> Units;
     if (!LD_TRACED(LDVisionObserverLedger, Observer.Ledger.Sample(Visible, Removed, Units, Error))) { return false; }
-    // #198 R15: a skill effect has its source's body permissions: hidden across isolation groups, the whole arena for a
-    // spectator, the living teammates' sight for a PK life; a flight that left sight or ended is concealed with the units.
+    // #198 R15: a skill effect has its source's body permissions: hidden across isolation groups; a flight that left sight
+    // or ended is concealed with the units.
     FGuid ObserverGroup;
     const bool bObserverGroup = Combat && Combat->ActingGroup(Observer.ContenderId, ObserverGroup);
-    const FGuid ArenaGroup = bArena ? PK->GetGroup() : FGuid();
     const auto FlightAccess = [&](const FLDObservedProjectileFact& Fact)
     {
         if (!Combat) { return ELDObservedFlightAccess::Sight; }
         FGuid Group;
         const bool bSourceActs = Combat->ActingGroup(Fact.SourceEntity, Group);
-        return LDObservation::ClassifyFlight(bSourceActs, Group, bObserverGroup, ObserverGroup, ArenaGroup, bSpectating, bPKObserver);
+        return LDObservation::ClassifyFlight(bSourceActs, Group, bObserverGroup, ObserverGroup);
     };
     TArray<const FLDObservedProjectileFact*> VisibleFlights;
-    if (bAlive && !LDObservation::SelectVisibleProjectiles(Sight, Foot, TeammateFeet, Flights, FlightAccess, VisibleFlights, Error))
+    if (bAlive && !LDObservation::SelectVisibleProjectiles(Sight, Foot, Flights, FlightAccess, VisibleFlights, Error))
     {
         return false;
     }
@@ -1732,23 +1663,6 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
             TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionObserverCoverage);
             Observer.Coverage.Sample(Sight, Foot, View.SampledAtServerSec, bPublish, Relay != nullptr, View.Footprint.CurrentBits, &CoverageMoveBudget);
         }
-        // #198 session D: a spectator's authorized coverage includes the whole arena; a PK life's includes its teammates'.
-        // A teammate joining or leaving rescans every teammate at once rather than reuse a departed one's coverage.
-        if (Observer.MateCoverage.Num() != TeammateFeet.Num()) { Observer.MateCoverage.Reset(); Observer.MateCoverage.SetNum(TeammateFeet.Num()); }
-        if (bPublish && Relay && (bSpectating || !TeammateFeet.IsEmpty()))
-        {
-            TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionMateCoverage);
-            if (bSpectating) { Sight.AddDisk(PK->GetView().ArenaCentreCm, PK->GetParameters().ArenaRadiusCm, View.Footprint.CurrentBits); }
-            for (int32 Mate = 0; Mate < TeammateFeet.Num(); ++Mate)
-            {
-                TArray<uint8> MateBits;
-                Observer.MateCoverage[Mate].Sample(Sight, TeammateFeet[Mate], View.SampledAtServerSec, true, true, MateBits, &CoverageMoveBudget);
-                for (int32 Index = 0; Index < MateBits.Num() && Index < View.Footprint.CurrentBits.Num(); ++Index)
-                {
-                    View.Footprint.CurrentBits[Index] |= MateBits[Index];
-                }
-            }
-        }
         View.Units = MoveTemp(Units);
         View.Projectiles = MoveTemp(Projectiles);
         // C-12: unit skills in their windup that lock this observer, only from casters this frame already shows.
@@ -1778,19 +1692,12 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
             Probe.SourceEntity = Fact.OwnerEntity;
             // An ownerless (DEV) ground state belongs to no isolation group: plain sight decides.
             const ELDObservedFlightAccess Rule = Fact.OwnerEntity.IsValid() ? FlightAccess(Probe) : ELDObservedFlightAccess::Sight;
-            bool bVisible = Rule == ELDObservedFlightAccess::Granted || (Fact.OwnerEntity.IsValid() && Fact.OwnerEntity == Observer.ContenderId);
-            if (!bVisible && (Rule == ELDObservedFlightAccess::Sight || Rule == ELDObservedFlightAccess::SharedSight))
+            bool bVisible = Fact.OwnerEntity.IsValid() && Fact.OwnerEntity == Observer.ContenderId;
+            if (!bVisible && Rule == ELDObservedFlightAccess::Sight)
             {
-                // A PK life sees what its living teammates see too, as for flights and coverage.
-                TArray<FVector, TInlineAllocator<4>> Eyes;
-                Eyes.Add(Foot);
-                if (Rule == ELDObservedFlightAccess::SharedSight) { Eyes.Append(TeammateFeet); }
-                for (const FVector& Eye : Eyes)
-                {
-                    const ELDSightResult Result = Sight.Trace(Eye, Fact.CentreCm);
-                    if (Result == ELDSightResult::StaleWorld) { Error = TEXT("StaleWorld: ground-state sight has no current world."); return false; }
-                    if (Result == ELDSightResult::Visible) { bVisible = true; break; }
-                }
+                const ELDSightResult Result = Sight.Trace(Foot, Fact.CentreCm);
+                if (Result == ELDSightResult::StaleWorld) { Error = TEXT("StaleWorld: ground-state sight has no current world."); return false; }
+                bVisible = Result == ELDSightResult::Visible;
             }
             if (bVisible)
             {
@@ -1802,7 +1709,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
         for (int32 Index = 0; Index < SeenGround.Num() && Index < LDObservation::MaxGroundStates; ++Index)
         { View.GroundStates.Add(LDObservation::GroundView(*SeenGround[Index].Value)); }
         // Camp-clear recovery orbs are strictly fog-of-war authorized: only a field observer with line-of-sight sees them.
-        if (Mode && Mode->IsFieldRunning() && !Mode->IsShowdown() && !Mode->IsInRestSpace(Observer.ContenderId) && !bArena)
+        if (Mode && Mode->IsFieldRunning() && !Mode->IsShowdown() && !Mode->IsInRestSpace(Observer.ContenderId))
         {
             const uint8 Segment = Mode->GetTimeline().GetFieldSegment();
             if (Observer.EmptyCampSegment != Segment)
@@ -2004,8 +1911,7 @@ ELDObservedResolve ALDVisionDirector::ResolveObservedUnit(const ALDPlayerControl
     const ELDObservedResolve Outcome = LDObservation::ResolveFromSight(Sighted);
     if (Outcome == ELDObservedResolve::AuthorityFault)
     { return Refuse(Outcome, FString::Printf(TEXT("Observation sight failed at this authority moment (%u)."), uint32(Sighted))); }
-    const bool bArena = Core->PKDirector.Get() && Core->PKDirector->IsArenaActive();
-    if (Outcome != ELDObservedResolve::Resolved && (bArena || !InSightGrace(*Observer, Target, Foot, TargetFoot)))
+    if (Outcome != ELDObservedResolve::Resolved && !InSightGrace(*Observer, Target, Foot, TargetFoot))
     { return Refuse(Outcome, TEXT("The target is not visible at this authority moment.")); }
     Out.Target = Target;
     Out.FootCm = TargetFoot;
@@ -2041,15 +1947,8 @@ ELDObservedResolve ALDVisionDirector::ResolvePresentedUnit(const ALDPlayerContro
     const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     if (!Registry || !Sight.IsValid() || Registry->Revision() != Sight.Revision())
     { return Refuse(ELDObservedResolve::AuthorityFault, TEXT("The registered world changed under observation.")); }
-    const ALDPKDirector* PK = Core->PKDirector.Get();
-    const bool bArena = PK && PK->IsArenaActive();
-    const bool bSpectating = bArena && PK->CanSpectate(Observer->ContenderId);
-    const bool bPKObserver = bArena && Core->IsPKLife(Observer->ContenderId);
-    TArray<FVector> Teammates;
-    PKTeammateFeet(*Core, PK, Observer->ContenderId, Teammates);
     const FVector TargetFoot = FootOf(*TargetBody);
-    const ELDObservedResolve Outcome = PresentationSight(*Core, Core->Combat.Get(), PK, Observer->ContenderId,
-        bArena, bSpectating, bPKObserver, Foot, Teammates, Target, TargetFoot, Sight, Error);
+    const ELDObservedResolve Outcome = PresentationSight(Core->Combat.Get(), Observer->ContenderId, Foot, Target, TargetFoot, Sight, Error);
     if (Outcome != ELDObservedResolve::Resolved)
     { return Refuse(Outcome, Outcome == ELDObservedResolve::AuthorityFault ? Error : TEXT("The target is not currently presentable.")); }
     Out.Target = Target;
@@ -2171,7 +2070,7 @@ ELDSightResult ALDVisionDirector::TraceObservation(const FVector& SourceFootCm, 
 bool ALDVisionDirector::InSightGrace(const FObserver& Observer, const FLDCombatBodyRef& Target, const FVector& ObserverFootCm,
     const FVector& TargetFootCm) const
 {
-    // A body that moves farther than this between two samples was placed (respawn, rest, arena), not hidden.
+    // A body that moves farther than this between two samples was placed (respawn, rest), not hidden.
     constexpr double TeleportCm = 400.;
     const FObserver::FSeen* Seen = Observer.LastSeen.Find(Target.Victim.EntityId);
     const ALDGameMode* Core = AuthorityMode();

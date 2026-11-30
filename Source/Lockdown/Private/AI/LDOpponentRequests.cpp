@@ -196,53 +196,16 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
     }
     switch (Intent.Kind)
     {
-    case ELDOpponentBuildKind::ChooseActive:
+    case ELDOpponentBuildKind::SetDelivery:
     {
-        const FLDActiveOfferView& Offer = Progression.ActiveOffer;
-        const FName Option(*Intent.Option);
-        if (!Progression.bHasActiveOffer || Offer.OfferId != Intent.OfferId || Offer.OfferRevision != Intent.OfferRevision)
-        {
-            return Fail(Error, TEXT("The chosen offer is no longer the current active offer."));
-        }
-        if (!Offer.Options.Contains(Option) || !FLDDefinitionWire::Encode(Option, Out.Option))
+        const FName Row(*Intent.Option);
+        if (Intent.Slot > 2 || Row.IsNone() || !FLDDefinitionWire::Encode(Row, Out.Option))
         {
             Out = FLDBuildCommand();
-            return Fail(Error, TEXT("The chosen active is not an option of the current offer."));
+            return Fail(Error, TEXT("The delivery names no slot or crafted row."));
         }
-        Out.Kind = ELDBuildCommandKind::ActiveChoice;
-        Out.OfferId = Intent.OfferId;
-        Out.OfferRevision = Intent.OfferRevision;
-        // Like a player's click: learn it now when the growth domain allows it, otherwise it is kept as a blueprint.
-        Out.bLearnIfPossible = true;
-        Out.Slot = FLDBuildCommand::AnySlot;
-        break;
-    }
-    case ELDOpponentBuildKind::LearnBlueprint:
-    {
-        const FName Blueprint(*Intent.Blueprint);
-        if (Intent.Slot > 2 || !Progression.PendingBlueprints.Contains(Blueprint)
-            || Progression.Actives.ContainsByPredicate([&Intent](const FLDActiveSlotView& Active) { return Active.Slot == Intent.Slot; })
-            || !FLDDefinitionWire::Encode(Blueprint, Out.Blueprint))
-        {
-            Out = FLDBuildCommand();
-            return Fail(Error, TEXT("The blueprint is no longer pending or its slot is no longer empty."));
-        }
-        Out.Kind = ELDBuildCommandKind::LearnBlueprint;
+        Out.Kind = ELDBuildCommandKind::SetDelivery;
         Out.Slot = Intent.Slot;
-        break;
-    }
-    case ELDOpponentBuildKind::RankUpSkill:
-    {
-        const FLDActiveSlotView* Learned = Progression.Actives.FindByPredicate([&Intent](const FLDActiveSlotView& Row)
-        { return Row.Slot == Intent.Slot; });
-        if (!Learned || Progression.SkillPoints <= 0 || Intent.Branch == ELDSkillBranch::None
-            || !LDSkillBranch::IsNext(Learned->Branch, Intent.Branch))
-        {
-            return Fail(Error, TEXT("The rank-up names no learned skill, point or next branch."));
-        }
-        Out.Kind = ELDBuildCommandKind::RankUpSkill;
-        Out.Slot = Intent.Slot;
-        Out.Branch = Intent.Branch;
         break;
     }
     case ELDOpponentBuildKind::AllocatePoints:
@@ -330,45 +293,6 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
         Out.Kind = ELDBuildCommandKind::Respec;
         Out.PointCounts = Intent.PointCounts;
         break;
-    case ELDOpponentBuildKind::ReplaceActive:
-    {
-        const FName Blueprint(*Intent.Blueprint);
-        if (Intent.Slot > 2 || !Progression.PendingBlueprints.Contains(Blueprint)
-            || !Progression.Actives.ContainsByPredicate([&Intent](const FLDActiveSlotView& Active) { return Active.Slot == Intent.Slot; })
-            || !FLDDefinitionWire::Encode(Blueprint, Out.Blueprint))
-        {
-            Out = FLDBuildCommand();
-            return Fail(Error, TEXT("The blueprint is no longer pending or its slot no longer holds an active."));
-        }
-        Out.Kind = ELDBuildCommandKind::ReplaceActive;
-        Out.Slot = Intent.Slot;
-        break;
-    }
-    case ELDOpponentBuildKind::SellBlueprint:
-    {
-        const FName Blueprint(*Intent.Blueprint);
-        if (!Progression.PendingBlueprints.Contains(Blueprint) || !FLDDefinitionWire::Encode(Blueprint, Out.Blueprint))
-        {
-            Out = FLDBuildCommand();
-            return Fail(Error, TEXT("The blueprint is no longer pending."));
-        }
-        Out.Kind = ELDBuildCommandKind::SellBlueprint;
-        break;
-    }
-    case ELDOpponentBuildKind::FinalMod:
-    {
-        const FName Option(*Intent.Option);
-        if (!Progression.bFinalModPending || Progression.FinalModOfferId != Intent.OfferId
-            || !Progression.FinalModOptions.Contains(Option) || !FLDDefinitionWire::Encode(Option, Out.Option))
-        {
-            Out = FLDBuildCommand();
-            return Fail(Error, TEXT("The final mod is no longer open or the option is not one of it."));
-        }
-        Out.Kind = ELDBuildCommandKind::FinalMod;
-        Out.OfferId = Intent.OfferId;
-        Out.Slot = FLDBuildCommand::AnySlot;
-        break;
-    }
     default:
         return Fail(Error, TEXT("The build intent has an unknown kind."));
     }
@@ -458,12 +382,10 @@ ELDOpponentSettle SettleGrowthRejection(ELDGrowthReason Reason)
     case ELDGrowthReason::MatchClosed:
     case ELDGrowthReason::Dead:
     case ELDGrowthReason::StaleContext:
-    case ELDGrowthReason::OfferAlreadyCommitted:
     // #198: the phase or the offer moved on between the read and the commit; the next decision rereads them.
     case ELDGrowthReason::PhaseClosed:
     // The card offer was resolved or rerolled meanwhile.
-    case ELDGrowthReason::NoCardOffer:
-    case ELDGrowthReason::NoActiveOffer: return ELDOpponentSettle::Dropped;
+    case ELDGrowthReason::NoCardOffer: return ELDOpponentSettle::Dropped;
     // Stale guards, offers, slots, points and authority faults never loop unbounded.
     default: return ELDOpponentSettle::Failed;
     }

@@ -1,6 +1,11 @@
 #include "Framework/LDShowdownSettings.h"
 #include "Development/LDDemoContentDefinitions.h"
 
+namespace
+{
+    double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
+}
+
 bool FLDShowdownParameters::FromContent(const FLDDemoContentParameters& Content, FLDShowdownParameters& Out, FString& Error)
 {
     FLDShowdownParameters Value;
@@ -8,11 +13,13 @@ bool FLDShowdownParameters::FromContent(const FLDDemoContentParameters& Content,
     Value.SprayMs = Content.CaptureSprayMs;
     Value.GuardMs = Content.CaptureGuardMs;
     Value.DurationMs = Content.ShowdownDurationMs;
-    Value.RespawnLimit = Content.ShowdownRespawnLimit;
-    Value.FirstRespawnMs = Content.ShowdownFirstRespawnMs;
-    Value.SecondRespawnMs = Content.ShowdownSecondRespawnMs;
-    Value.RespawnCutoffMs = Content.ShowdownRespawnCutoffMs;
-    Value.ClosureStartsMs = Content.ShowdownClosureStartsMs;
+    Value.CooldownMs = Content.TurfCooldownMs;
+    Value.RespawnMs = Content.TurfRespawnMs;
+    Value.DeliverMs = Content.TurfDeliverMs;
+    Value.DropKeepMs = Content.TurfDropKeepMs;
+    Value.WinScore = int32(FMath::Clamp<int64>(Content.TurfWinScore, 0, 9));
+    Value.DeliveryRadiusCm = Cm(Content.TurfDeliveryRadiusCm);
+    Value.PickupRadiusCm = Cm(Content.TurfPickupRadiusCm);
     if (!Value.Validate(Error)) { return false; }
     Out = Value;
     return true;
@@ -21,20 +28,12 @@ bool FLDShowdownParameters::FromContent(const FLDDemoContentParameters& Content,
 bool FLDShowdownParameters::Validate(FString& Error) const
 {
     if (UnlockDelayMs < 0 || SprayMs <= 0 || GuardMs <= 0 || DurationMs <= UnlockDelayMs || DurationMs > MAX_int32
-        || SprayMs > DurationMs || GuardMs > DurationMs || UnlockDelayMs + SprayMs + GuardMs > DurationMs
-        || RespawnLimit < 0 || RespawnLimit > 2 || FirstRespawnMs <= 0 || SecondRespawnMs <= 0
-        || RespawnCutoffMs <= 0 || RespawnCutoffMs >= DurationMs
-        || ClosureStartsMs < UnlockDelayMs || ClosureStartsMs >= DurationMs)
+        || UnlockDelayMs + SprayMs + GuardMs > DurationMs || CooldownMs <= 0 || RespawnMs <= 0 || DeliverMs <= 0
+        || DropKeepMs <= DeliverMs || WinScore <= 0 || !(DeliveryRadiusCm > 0) || !(PickupRadiusCm > 0))
     {
-        Error = TEXT("Invalid final-showdown objective, respawn or street-closure configuration.");
+        Error = TEXT("Invalid Turf Rush turf, delivery, drop, respawn or score configuration.");
         return false;
     }
     Error.Reset();
     return true;
-}
-
-int64 FLDShowdownParameters::RespawnWaitMs(int32 QueuedCount, int64 ElapsedMs) const
-{
-    if (ElapsedMs < 0 || ElapsedMs >= RespawnCutoffMs || QueuedCount < 0 || QueuedCount >= RespawnLimit) { return 0; }
-    return QueuedCount == 0 ? FirstRespawnMs : SecondRespawnMs;
 }

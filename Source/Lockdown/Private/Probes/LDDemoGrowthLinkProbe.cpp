@@ -35,7 +35,8 @@
 #include "Vision/LDWorldViewRelay.h"
 
 // Short owned-connection growth scenario (docs/systems/VERIFICATION.md). Two roles, each driving only its own owning
-// connection: Client1 sends a DEV XP grant, two production build commands and one attack order; the Host skips the
+// connection: Client1 sends a DEV XP grant, a field delivery change the server refuses, a point allocation it applies and
+// one attack order; the Host skips the
 // opening rest, stands next to the client as the target and compares the authority's record with what the client saw.
 // Every check is an invariant ("arrived", "rose", "equal on both ends"). No expected number is recomputed here: exact
 // values belong to the rule tests. Named, not anonymous: unity builds merge files.
@@ -180,9 +181,8 @@ public:
 
     static FString ViewText(const FLDProgressionView& View)
     {
-        return FString::Printf(TEXT("level=%u xp=%lld opportunities=%u/%u offer=%d unspent=%lld actives=%d"), uint32(View.Level),
-            View.CumulativeXP, uint32(View.ActiveOpportunitiesConsumed), uint32(View.ActiveOpportunitiesEarned),
-            View.bHasActiveOffer ? 1 : 0, View.UnspentPoints, View.Actives.Num());
+        return FString::Printf(TEXT("level=%u xp=%lld card_offers=%u unspent=%lld actives=%d"), uint32(View.Level),
+            View.CumulativeXP, uint32(View.QueuedCardOffers), View.UnspentPoints, View.Actives.Num());
     }
 
     void Bind(ALDPlayerController& Subject)
@@ -299,20 +299,11 @@ public:
         return Now - CallAt <= LDDemoGrowthLink::RequestSeconds ? EWait::Waiting : EWait::Failed;
     }
 
-    // The DEV XP amount that reaches the first level paying an active opportunity: a setup amount read from the approved
-    // thresholds, so the scenario follows content changes. It is never an expected value of a check.
-    int64 OfferLevelGrant(const FLDProgressionView& View) const
+    // The DEV XP amount that reaches the next level: a setup amount read from the own view, so the scenario follows content
+    // changes. It is never an expected value of a check.
+    int64 LevelGrant(const FLDProgressionView& View) const
     {
-        const auto& Progression = Catalog->Get().Progression;
-        int64 Target = View.bHasNextThreshold ? View.NextThresholdXP : View.CumulativeXP + 1;
-        for (const int32 Level : Progression.ActiveOfferLevels)
-        {
-            if (Level > int32(View.Level) && Progression.XPThresholds.IsValidIndex(Level - 1))
-            {
-                Target = Progression.XPThresholds[Level - 1];
-                break;
-            }
-        }
+        const int64 Target = View.bHasNextThreshold ? View.NextThresholdXP : View.CumulativeXP + 1;
         return FMath::Max<int64>(1, Target - View.CumulativeXP);
     }
 
@@ -481,7 +472,7 @@ public:
     }
 
     // Both roles: a DEV XP grant through the own connection (Client1 remote, the Host as Listen Host) answers Applied and
-    // the owner's own view rises: more XP, a higher level and one more active opportunity.
+    // the owner's own view rises: more XP and a higher level. No level opens a slot (only the rests do).
     bool TickGrant(double Now, ALDPlayerController& PC)
     {
         const FLDProgressionView* View = PC.ReadOwnProgression();
@@ -489,19 +480,19 @@ public:
         if (!bSent)
         {
             Before = *View;
-            GrantXP = OfferLevelGrant(*View);
+            GrantXP = LevelGrant(*View);
             return SendDev(PC, TEXT("A DEV XP grant"), ELDDevTestOp::GrantExperience, GrantXP) ? true : Finish();
         }
         bool bApplied = false;
         FString Detail;
         const EWait Wait = AwaitDev(Now, bApplied, Detail);
         const bool bShown = View->CumulativeXP > Before.CumulativeXP && View->Level > Before.Level
-            && View->ActiveOpportunitiesEarned > Before.ActiveOpportunitiesEarned;
+            && View->Actives.Num() == Before.Actives.Num();
         if (Wait == EWait::Waiting || (Wait == EWait::Ready && bApplied && !bShown && Now - CallAt <= LDDemoGrowthLink::RequestSeconds))
         { return true; }
         Detail += FString::Printf(TEXT("; granted %lld; before [%s] after [%s]"), GrantXP, *ViewText(Before), *ViewText(*View));
         Check(Wait == EWait::Ready && bApplied, TEXT("The DEV XP grant reaches the server and its receipt returns Applied"), Detail);
-        Check(bShown, TEXT("The grant's XP, level and active opportunity appear in the owner's own view"), Detail);
+        Check(bShown, TEXT("The grant's XP and level appear in the owner's own view, and no level opens a slot"), Detail);
         Facts->SetNumberField(TEXT("grant_xp"), double(GrantXP));
         Facts->SetNumberField(TEXT("level_after_grant"), View->Level);
         if (!Passed) { return Finish(); }
@@ -667,36 +658,37 @@ public:
         if (!View) { return Fail(TEXT("The owner's growth view vanished in the field")); }
         if (!bSent)
         {
-            if (!View->bHasActiveOffer || View->ActiveOffer.Options.IsEmpty())
-            {
-                return Now - StageAt <= LDDemoGrowthLink::RequestSeconds ? true
-                    : Fail(TEXT("The owner's view never offered an active to choose"), ViewText(*View));
-            }
-            Option = View->ActiveOffer.Options[0];
+            // A living field body asks Q for another of its own delivery rows: the server keeps building for the rests.
+            const FLDActiveSlotView* Q = View->Actives.FindByPredicate([](const FLDActiveSlotView& Row) { return Row.Slot == 0; });
+            const FLDDemoAbilityDefinition* Next = Q ? Catalog->Get().Abilities.FindByPredicate([Q](const FLDDemoAbilityDefinition& Row)
+                { return Row.Id.StartsWith(TEXT("craft_q_")) && FName(*Row.Id) != Q->DefinitionId; }) : nullptr;
+            if (!Next) { return Fail(TEXT("The owner's view has no Q slot with another delivery to ask for"), ViewText(*View)); }
+            Option = FName(*Next->Id);
             FLDBuildCommand Command;
-            Command.Kind = ELDBuildCommandKind::ActiveChoice;
-            Command.OfferId = View->ActiveOffer.OfferId;
-            Command.OfferRevision = View->ActiveOffer.OfferRevision;
+            Command.Kind = ELDBuildCommandKind::SetDelivery;
             FLDDefinitionWire::Encode(Option, Command.Option);
-            Command.bLearnIfPossible = true;
-            Command.Slot = FLDBuildCommand::AnySlot;
-            return SendBuild(PC, TEXT("The active choice"), Command) ? true : Finish();
+            Command.Slot = 0;
+            return SendBuild(PC, TEXT("The Q delivery change in the field"), Command) ? true : Finish();
         }
         const FLDBuildReceipt* Final = nullptr;
         FString Detail;
         const EWait Wait = AwaitBuild(Now, Final, Detail);
+        if (Wait == EWait::Waiting) { return true; }
         const FName Chosen = Option;
-        const bool bApplied = Final && Final->Header.Outcome == ELDReceiptOutcome::Applied && Final->Kind == ELDBuildCommandKind::ActiveChoice;
-        const bool bView = View->Actives.Num() > Before.Actives.Num()
-            && View->Actives.ContainsByPredicate([Chosen](const FLDActiveSlotView& Row) { return Row.DefinitionId == Chosen; });
-        const bool bCombat = PC.CombatView.Generation == PC.OwnerState.Match
-            && PC.CombatView.Entries.ContainsByPredicate([Chosen](const FLDCombatEntryView& Row) { return Row.DefinitionId == Chosen; });
-        if (Wait == EWait::Waiting || (bApplied && !(bView && bCombat) && Now - CallAt <= LDDemoGrowthLink::RequestSeconds)) { return true; }
-        Detail += FString::Printf(TEXT("; chose %s; before [%s] after [%s]"), *Chosen.ToString(), *ViewText(Before), *ViewText(*View));
-        Check(bApplied, TEXT("The client's SubmitBuild active choice returns an Applied receipt"), Detail);
-        Check(bView, TEXT("The chosen active appears among the learned actives of the client's own view"), Detail);
-        Check(bCombat, TEXT("The client's combat projection carries the chosen active as an entry"), Detail);
-        Facts->SetStringField(TEXT("chosen_active"), Chosen.ToString());
+        // The refusal may come at admission or as the final receipt.
+        bool bRefused = Final && Final->Header.Outcome != ELDReceiptOutcome::Applied && Final->Kind == ELDBuildCommandKind::SetDelivery
+            && LDGrowthWire::Reason(Final->Header.Reason) == ELDGrowthReason::FieldBuild;
+        for (int32 Index = CallMark; Index < Submits.Num(); ++Index)
+        {
+            const FLDSubmitResult& Answer = Submits[Index];
+            bRefused |= Answer.Family == ELDGrowthFamily::Build && Answer.Generation == CallGeneration && Answer.RequestId == CallRequest
+                && Answer.Status == ELDAdmissionStatus::AdmissionRejected && LDGrowthWire::Reason(Answer.Reason) == ELDGrowthReason::FieldBuild;
+        }
+        const bool bUnchanged = !View->Actives.ContainsByPredicate([Chosen](const FLDActiveSlotView& Row) { return Row.DefinitionId == Chosen; });
+        Detail += FString::Printf(TEXT("; asked %s; before [%s] after [%s]"), *Chosen.ToString(), *ViewText(Before), *ViewText(*View));
+        Check(bRefused, TEXT("A living field body's delivery change returns a FieldBuild refusal"), Detail);
+        Check(bUnchanged, TEXT("The refused delivery never appears in the client's own view"), Detail);
+        Facts->SetStringField(TEXT("refused_active"), Chosen.ToString());
         if (!Passed) { return Finish(); }
         SetStage(EStage::ClientPoints);
         return true;
@@ -928,7 +920,7 @@ public:
         Report->SetBoolField(TEXT("growth_fixture"), LDDevGrowthFixture::IsSwitchPresent());
         Report->SetStringField(TEXT("scope"), IsHost()
             ? TEXT("DEV-only short owned-connection growth scenario, Listen Host role: skips the opening rest and pauses the stage countdown with its own DEV commands, takes its own DEV XP grant and reads its rendered HUD level badge, teleports next to the client as the target of one real kill, and compares the authority's XP record of the client with what the client saw. Invariants only; no expected number is recomputed.")
-            : TEXT("DEV-only short owned-connection growth scenario, owning client role: a DEV XP grant, an active choice and a point allocation through its own connection, each with its Applied receipt and the own view and combat projection following, then one real kill of the Host by its own attack order. Invariants only; no expected number is recomputed."));
+            : TEXT("DEV-only short owned-connection growth scenario, owning client role: a DEV XP grant, a W delivery change and a point allocation through its own connection, each with its Applied receipt and the own view and combat projection following, then one real kill of the Host by its own attack order. Invariants only; no expected number is recomputed."));
         Report->SetArrayField(TEXT("checks"), Checks);
         Report->SetObjectField(TEXT("facts"), Facts);
         if (const ALDPlayerController* PC = Controller.Get())

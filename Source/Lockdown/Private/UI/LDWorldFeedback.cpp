@@ -13,6 +13,7 @@
 #include "Combat/LDCombatTypes.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
+#include "Development/LDProgressionRules.h"
 #include "Framework/LDDemoEntry.h"
 #include "Vision/LDWorldViewRelay.h"
 
@@ -169,19 +170,18 @@ void LDWorldFeedback::FTracker::ObserveGrowth(const FSample& Sample,TArray<FEven
         {
             FEvent& XPEvent=Out.AddDefaulted_GetRef();XPEvent.Kind=EKind::Experience;XPEvent.Amount=Progression->CumulativeXP-XP;
         }
-        // Several levels at once are one level-up naming the level reached and every point and opportunity earned with it.
+        // Several levels at once are one level-up naming the level reached and every point and card offer earned with it.
         if(Progression->Level>Level)
         {
             FEvent& LevelEvent=Out.AddDefaulted_GetRef();LevelEvent.Kind=EKind::LevelUp;LevelEvent.Level=Progression->Level;
             LevelEvent.Amount=FMath::Max<int64>(0,WorldFeedbackPointsEarned(*Progression)-PointsEarned);
-            LevelEvent.Offers=FMath::Max(0,int32(Progression->ActiveOpportunitiesEarned)-int32(OffersEarned));
-            LevelEvent.CardOffers=int32(Progression->Level)/Sample.CardOfferEveryLevels-int32(Level)/Sample.CardOfferEveryLevels;
+            LevelEvent.CardOffers=Sample.Parameters?LDProgression::LevelUpOfferSources(*Sample.Parameters,int32(Level),int32(Progression->Level)).Num():0;
         }
     }
     bGrowth=bProgress;
     if(bProgress)
     {
-        Level=Progression->Level;OffersEarned=Progression->ActiveOpportunitiesEarned;
+        Level=Progression->Level;
         PointsEarned=WorldFeedbackPointsEarned(*Progression);XP=Progression->CumulativeXP;
     }
 }
@@ -305,7 +305,7 @@ FString LDWorldFeedback::Text(const FEvent& Event)
 
 FString LDWorldFeedback::Subline(const FEvent& Event)
 {
-    return Event.Kind==EKind::LevelUp?LDTerms::LevelUpGains(Event.Amount,Event.Offers,Event.CardOffers):FString();
+    return Event.Kind==EKind::LevelUp?LDTerms::LevelUpGains(Event.Amount,Event.CardOffers):FString();
 }
 
 LDWorldFeedback::EUnitHold LDWorldFeedback::UnitHold(bool bPresented,bool bPresentationClock,double PresentationAtServerSec,double SampledAtServerSec,double HeldSeconds)
@@ -527,7 +527,7 @@ void LDWorldFeedback::MakeSample(const ALDPlayerController& PC,const ALDGameStat
     Out.Match=Own.Match;Out.Life=Own.Life;Out.LifePhase=Own.LifePhase;Out.Self=Own.ContenderId;
     Out.OwnCombat=Own.Life!=0&&Combat.bHasBody&&Combat.Generation==Own.Match&&Combat.Life==Own.Life?&Combat:nullptr;
     Out.Progression=PC.ReadOwnProgression();
-    if(Content){Out.CardOfferEveryLevels=FMath::Max(1,Content->Parameters.Cards.OfferEveryLevels);}
+    if(Content){Out.Parameters=&Content->Parameters;}
     Out.KillFeed=&Public.KillFeed;Out.PublicGeneration=Public.PublicMatch.Generation;
     Out.bClock=PC.ReadDemoAuthorityTimeMs(Out.NowMs);
     Out.Frame=Read.Frame&&Read.Status==ELDObservedViewStatus::Current&&Read.Frame->MatchGeneration==Own.Match&&Read.Frame->ObserverLife==Own.Life?Read.Frame:nullptr;

@@ -10,11 +10,10 @@
 
 namespace LDCombatBlueprintLedgerDetail
 {
-// §16.3: a rest life and its own training dummy share their owner's isolation group without a PK side; training results
-// are owner-only rehearsal, never match facts of the build.
-bool IsTraining(const FLDBodyCombatState& Body)
+// §16.3: a rest life is in the rest isolation group; what it does there is never a match fact of the build.
+bool IsRestLife(const FLDBodyCombatState& Body)
 {
-    return Body.IsolationGroup.IsValid() && Body.PKSide==0;
+    return Body.IsolationGroup.IsValid();
 }
 
 // The refusals a player reads as "this build could not do that now"; protocol, staleness and phase refusals are not facts.
@@ -60,7 +59,7 @@ void ALDCombatDirector::LedgerBuildInstalled(const FGuid& Contender, const FLDBu
 
 void ALDCombatDirector::LedgerEffectReleased(const FLDBodyCombatState& Body, const FGuid& EffectId, ELDBlueprintFact Counted)
 {
-    if (Body.Victim.Kind!=ELDVictimKind::Contender || LDCombatBlueprintLedgerDetail::IsTraining(Body)) { return; }
+    if (Body.Victim.Kind!=ELDVictimKind::Contender || LDCombatBlueprintLedgerDetail::IsRestLife(Body)) { return; }
     const FGuid& Contender=Body.Victim.EntityId;
     const int32 Version=LedgerVersion(Contender);
     if (Version==INDEX_NONE) { return; }
@@ -70,15 +69,8 @@ void ALDCombatDirector::LedgerEffectReleased(const FLDBodyCombatState& Body, con
 
 void ALDCombatDirector::LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBodyCombatState& Victim, const FLDDamageEvaluation& Damage,ELDDemoDamageType EffectiveType)
 {
-    // Training never meets the field: isolation keeps both sides of a training hit inside the owner's group.
-    if (LDCombatBlueprintLedgerDetail::IsTraining(Victim)) { return; }
-    // The victim's own cuts count even when they leave nothing to apply.
-    const int64 CutP2=Damage.BraceCutP2;
-    if (Victim.Victim.Kind==ELDVictimKind::Contender && CutP2>0 && Hit.SourceEntity!=Victim.Victim.EntityId)
-    {
-        const int32 Version=LedgerVersion(Victim.Victim.EntityId);
-        if (Version!=INDEX_NONE) { BuildLedger.Add(Victim.Victim.EntityId,Version,ELDBlueprintFact::DamageReduced,CutP2); }
-    }
+    // A rest life never meets the field: isolation keeps both sides of a rest hit inside the rest group.
+    if (LDCombatBlueprintLedgerDetail::IsRestLife(Victim)) { return; }
     // Protection, a miss and a zero result commit no damage; a self-inflicted hit is neither dealt nor taken.
     if (Damage.DamageP2<=0 || Hit.SourceEntity==Victim.Victim.EntityId) { return; }
     if (Hit.CreditOwner.IsValid() && Hit.CreditOwner!=Victim.Victim.EntityId)
@@ -126,14 +118,14 @@ void ALDCombatDirector::LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBod
 
 void ALDCombatDirector::LedgerHealed(const FLDBodyCombatState& Body, int64 HealedP2)
 {
-    if (Body.Victim.Kind!=ELDVictimKind::Contender || HealedP2<=0 || LDCombatBlueprintLedgerDetail::IsTraining(Body)) { return; }
+    if (Body.Victim.Kind!=ELDVictimKind::Contender || HealedP2<=0 || LDCombatBlueprintLedgerDetail::IsRestLife(Body)) { return; }
     const int32 Version=LedgerVersion(Body.Victim.EntityId);
     if (Version!=INDEX_NONE) { BuildLedger.Add(Body.Victim.EntityId,Version,ELDBlueprintFact::Healing,HealedP2); }
 }
 
 void ALDCombatDirector::LedgerShieldGranted(const FLDBodyCombatState& Body, int64 AmountP2,const FLDCombatSourceRef& Source)
 {
-    if (Body.Victim.Kind!=ELDVictimKind::Contender || AmountP2<=0 || LDCombatBlueprintLedgerDetail::IsTraining(Body)) { return; }
+    if (Body.Victim.Kind!=ELDVictimKind::Contender || AmountP2<=0 || LDCombatBlueprintLedgerDetail::IsRestLife(Body)) { return; }
     const int32 Version=LedgerVersion(Body.Victim.EntityId);
     if (Version!=INDEX_NONE) { BuildLedger.Add(Body.Victim.EntityId,Version,ELDBlueprintFact::ShieldGranted,AmountP2); }
     if(Source.Kind==ELDCombatSourceKind::Card&&!Source.DefinitionId.IsNone())
@@ -144,7 +136,7 @@ void ALDCombatDirector::LedgerShieldGranted(const FLDBodyCombatState& Body, int6
 
 void ALDCombatDirector::LedgerRegenerated(const FLDBodyCombatState& Body, int64 RestoredP2)
 {
-    if (Body.Victim.Kind!=ELDVictimKind::Contender || RestoredP2<=0 || LDCombatBlueprintLedgerDetail::IsTraining(Body)) { return; }
+    if (Body.Victim.Kind!=ELDVictimKind::Contender || RestoredP2<=0 || LDCombatBlueprintLedgerDetail::IsRestLife(Body)) { return; }
     const int32 Version=LedgerVersion(Body.Victim.EntityId);
     if (Version!=INDEX_NONE) { BuildLedger.Add(Body.Victim.EntityId,Version,ELDBlueprintFact::Regeneration,RestoredP2); }
 }
@@ -153,7 +145,7 @@ void ALDCombatDirector::LedgerCardTriggered(const FLDBodyCombatState& Holder, FN
 {
     // Spec §6.5: a card trigger is one step of the chain it fired in.
     if (const ILDLifeAuthority* Mode=Authority()) { ChainStep(Holder.Victim.EntityId,Card,Mode->GetAuthorityNowMs()); }
-    if (Holder.Victim.Kind!=ELDVictimKind::Contender || Card.IsNone() || LDCombatBlueprintLedgerDetail::IsTraining(Holder))
+    if (Holder.Victim.Kind!=ELDVictimKind::Contender || Card.IsNone() || LDCombatBlueprintLedgerDetail::IsRestLife(Holder))
     {
         return;
     }
@@ -166,7 +158,7 @@ void ALDCombatDirector::LedgerActionRefused(const FGuid& Entity, ELDCombatReject
 {
     if (!LDCombatBlueprintLedgerDetail::IsGameplayRefusal(Reason)) { return; }
     const FLDBodyCombatState* Body=FindEntityBody(Entity);
-    if (Body && LDCombatBlueprintLedgerDetail::IsTraining(*Body)) { return; }
+    if (Body && LDCombatBlueprintLedgerDetail::IsRestLife(*Body)) { return; }
     const int32 Version=LedgerVersion(Entity);
     if (Version!=INDEX_NONE) { BuildLedger.Add(Entity,Version,ELDBlueprintFact::Rejections,1); }
 }
@@ -175,30 +167,7 @@ void ALDCombatDirector::LedgerActionRefused(const FGuid& Entity, ELDCombatReject
 // another body, shield-absorbed part included, never private training.
 void ALDCombatDirector::RecapHitCommitted(const FLDCombatHit& Hit, FLDBodyCombatState& Victim, const FLDDamageEvaluation& Damage, int64 NowMs)
 {
-    // A contender's hit on a training dummy feeds only its own training combo.
-    if (Damage.DamageP2>0 && Victim.bTrainingDummy && Hit.CreditOwner.IsValid())
-    {
-        const FLDCombatEntityRecord* Trainee=FindRecord(Hit.CreditOwner);
-        if (Trainee && Trainee->Kind==ELDVictimKind::Contender)
-        {
-            FTrainingCombo& Combo=TrainingCombos.FindOrAdd(Hit.CreditOwner);
-            if (Combo.TotalP2>0 && Combo.LastAtMs>0 && NowMs-Combo.LastAtMs>=ALDGameMode::TrainingComboQuietMs)
-            {
-                Combo.PreviousTotalP2=Combo.TotalP2;
-                Combo.Lines.Reset();
-                Combo.TotalP2=0;
-                Combo.FirstAtMs=NowMs;
-            }
-            if (Combo.TotalP2==0) { Combo.FirstAtMs=NowMs; }
-            Combo.DummyId=Victim.Victim.EntityId;
-            Combo.TotalP2+=Damage.DamageP2;
-            LDDamageRecap::AddTotal(Combo.Lines,Hit.Source,Damage.DamageP2);
-            Combo.LastAtMs=NowMs;
-            Combo.bLiveDirty=true;
-            Combo.bFinishPending=true;
-        }
-    }
-    if (Damage.DamageP2<=0 || Hit.SourceEntity==Victim.Victim.EntityId || LDCombatBlueprintLedgerDetail::IsTraining(Victim)) { return; }
+    if (Damage.DamageP2<=0 || Hit.SourceEntity==Victim.Victim.EntityId || LDCombatBlueprintLedgerDetail::IsRestLife(Victim)) { return; }
     const FLDCombatEntityRecord* Credited=Hit.CreditOwner.IsValid() && Hit.CreditOwner!=Victim.Victim.EntityId ? FindRecord(Hit.CreditOwner) : nullptr;
     const bool bContenderOwner=Credited && Credited->Kind==ELDVictimKind::Contender;
     if (bContenderOwner) { LDDamageRecap::AddTotal(DamageTotals.FindOrAdd(Hit.CreditOwner),Hit.Source,Damage.DamageP2); }
@@ -243,27 +212,6 @@ bool ALDCombatDirector::CardTriggersOf(const FGuid& Contender, TArray<FLDCardTri
     }
     Out.Sort([](const FLDCardTriggerRow& A, const FLDCardTriggerRow& B) { return A.Card.LexicalLess(B.Card); });
     return true;
-}
-
-void ALDCombatDirector::TakeFinishedTrainingCombos(int64 NowMs, int64 QuietMs, TMap<FGuid,FLDTrainingComboView>& Out)
-{
-    for (TPair<FGuid,FTrainingCombo>& Pair : TrainingCombos)
-    {
-        FTrainingCombo& Combo=Pair.Value;
-        const bool bQuietFinished=Combo.bFinishPending && Combo.TotalP2>0 && NowMs-Combo.LastAtMs>=QuietMs;
-        if (!Combo.bLiveDirty && !bQuietFinished) { continue; }
-        LDDamageRecap::SortTotals(Combo.Lines);
-        FLDTrainingComboView View;
-        View.DummyId=Combo.DummyId;
-        View.TotalP2=Combo.TotalP2;
-        View.ElapsedMs=Combo.TotalP2>0 && Combo.LastAtMs>=Combo.FirstAtMs ? FMath::Max<int64>(1000,Combo.LastAtMs-Combo.FirstAtMs) : 0;
-        View.PreviousTotalP2=Combo.PreviousTotalP2;
-        View.bFinished=bQuietFinished;
-        View.Lines=Combo.Lines;
-        Combo.bLiveDirty=false;
-        if (bQuietFinished) { Combo.bFinishPending=false; }
-        Out.Add(Pair.Key,MoveTemp(View));
-    }
 }
 
 bool ALDCombatDirector::DamageTotalsOf(const FGuid& Contender, TArray<FLDDamageLine>& Out) const

@@ -539,7 +539,7 @@ namespace
         return Save(*Material, Error) ? Material : nullptr;
     }
 
-    // The chain (active_zap): warm-white core, soft pale-gold energy layer, no outline, no disc, with a hit that
+    // The chain (an electric strike): warm-white core, soft pale-gold energy layer, no outline, no disc, with a hit that
     // says "this body got shocked". Per hop, scaled by the link (a bounce's 56 cm link is 80 % of the first hop's 70):
     //   Bolt      the trunk: 55 cm segments, discrete kinks re-drawn at 25 Hz, width breathing with every redraw, bright
     //             surges running source -> target; full for 130 ms, one dim afterimage frame, gone at 165 ms
@@ -945,7 +945,7 @@ namespace
         return Tell;
     }
 
-    // ------------------------------------------------------------------ water (active_hose_down) and the zap's charge
+    // ------------------------------------------------------------------ water (a water flight) and the electric charge
     // Water: a cohesive see-through stream that breaks into beads with gravity, a cool white glint for its core, mist where
     // it strikes, a dark soaked floor where it lands. Never a flat blue fill, never an outline.
 
@@ -975,7 +975,7 @@ namespace
             .Set(TEXT("Particles.SpriteAlignment"), Along);
     }
 
-    // active_hose_down's windup on the floor (User.Duration, 0.2 s): the band it will soak at its approved reach and half
+    // A flight's windup on the floor (User.Duration, 0.2 s): the band it will soak at its approved reach and half
     // width (User.Width). Two thin cool rails and the far edge draw out within the first third, so the danger area is
     // whole early; inside them a faint flowing water sheet and a bright front fill from the caster to the far edge as the
     // windup runs out, so the front says when it fires. Others' bands keep the same rails and front (danger information
@@ -1033,7 +1033,7 @@ namespace
         return Tell;
     }
 
-    // active_hose_down's release over its band: the stream leaves the hand (about 95 cm over the floor, 30 cm ahead) and arcs
+    // A water flight's release over its band: the stream leaves the hand (about 95 cm over the floor, 30 cm ahead) and arcs
     // down to 25 cm at the far edge, its head reaching the edge in 90 ms; it holds to 0.24 s and its tail runs out to the
     // edge by 0.42 s. Its surface flows (water_flow scrolling) round a cool white pressure core; beads spray off its length
     // and fall, a crown of drops bursts where its head lands, mist hangs over it, and the floor under it darkens as soaked
@@ -1252,7 +1252,7 @@ namespace
         return Hit;
     }
 
-    // active_zap's windup at the casting hand (User.Start, User.Duration 0.25 s): the same warm-white and pale-gold energy as
+    // An electric strike's windup at the casting hand (User.Start, User.Duration 0.25 s): the same warm-white and pale-gold energy as
     // the approved chain (§2.1), gathering: three tiny kinked arcs crawl over a sphere that grows from 8 to 22 cm, redrawn at
     // 25 Hz, motes stream into the hand, and a soft warm glow builds. No star, no disc. The release glow (ZapRelease) and
     // the chain take over at the release.
@@ -1328,7 +1328,7 @@ namespace
         return Charge;
     }
 
-    // ------------------------------------------------------------------ fire (active_seethe; fire hits)
+    // ------------------------------------------------------------------ fire (a fire self area; fire hits)
     // Fire: soft volumetric tongues that rise, lean and thin into wisps (fire_tongue), embers drifting up, dark smoke, a
     // scorched floor with glowing cracks (fire_char). Its hue lives in its palette (deep red edge, orange body, pale gold
     // core), so the parts pass a neutral brightness instead of User.Tint. Never a flat orange disc or a cartoon flame.
@@ -1359,7 +1359,7 @@ namespace
             Own, Points - 1, Own, Points - 1, *Radius, Lift);
     }
 
-    // active_seethe's windup (User.Duration, 0.25 s) round the floor under the caster (User.Start) at its radius (User.Width):
+    // A self area's windup (User.Duration, 0.25 s) round the floor under the caster (User.Start) at its radius (User.Width):
     // a thin ember-orange boundary drawn round within the first third (danger information, same for others' casts), a front
     // ring that grows from the body to the boundary as the windup runs out, and heat gathering at the feet: small tongues
     // licking up round the ankles, taller as the release nears.
@@ -1409,7 +1409,7 @@ namespace
         return Tell;
     }
 
-    // active_seethe's release round the floor under the caster (User.Start) at its radius (User.Width): a wall of flame
+    // A fire self area's release round the floor under the caster (User.Start) at its radius (User.Width): a wall of flame
     // tongues races out from the body to the edge in 0.2 s and collapses, a column of tall tongues bursts up round the body,
     // embers and a little dark smoke climb, a short warm light flashes, and the floor inside the radius is left scorched
     // with glowing cracks that cool over a second and a half. Others' bursts: half the tongues, embers and smoke.
@@ -1577,7 +1577,7 @@ namespace
         return Hit;
     }
 
-    // ------------------------------------------------------------------ chill (active_cola_shake)
+    // ------------------------------------------------------------------ chill (a chill cone)
     // Chill: a shaken-can blast of icy fizz. Fast white-cyan fizz beads that slow in the air, faceted shards tumbling and
     // falling, cold mist that billows and sinks, a frosted floor of branching needles. Hard facets and sinking cold, where
     // water is soft and fire rises.
@@ -1593,7 +1593,7 @@ namespace
             BandDir, *A, BandSide, *A);
     }
 
-    // active_cola_shake's windup (User.Duration, 0.15 s): the cone it will blast at its approved reach and angle, both edges
+    // A chill cone's windup (User.Duration, 0.15 s): the cone it will blast at its approved reach and angle, both edges
     // and the far arc drawn at once in a cold white (danger information, the same for others' casts), and a front arc that
     // runs out to the far arc as the windup ends; a few frost needles creep from the caster's feet.
     FSystemParts ColaTellParts(UMaterial& Material, FString& Error)
@@ -1629,7 +1629,7 @@ namespace
         return Tell;
     }
 
-    // active_cola_shake's release from the hand along the cone (User.Start the floor under the caster, User.End the floor at
+    // A chill cone's release from the hand along the cone (User.Start the floor under the caster, User.End the floor at
     // its reach, User.Width its half angle): a cold flash at the nozzle, a spray of fizz beads that leave fast and slow in
     // the air (drag), faceted shards tumbling out and falling, cold mist billowing through the cone and sinking, and the
     // floor of the cone frosted with needles that melt away over a second. Others' blasts: half the beads, no mist.
@@ -2413,7 +2413,7 @@ namespace
             .Set(TEXT("Particles.Color"), FString::Printf(TEXT("float4(1.0, 0.75, 0.45, 1.0) * float4(6.0, 6.0, 6.0, 1.0) * %s * (1.0 - Particles.NormalizedAge)"), Bright));
     }
 
-    // ------------------------------------------------------------------ active_elbow (a close shove that knocks back 300 cm)
+    // ------------------------------------------------------------------ targeted strike (a close shove)
     // Physical, no element: weight comes from shape and motion in the strike's ink, not colour. Release: a curved pressure
     // sheet shoved out in front of the body with two thinner echoes behind it and dust kicked from the planted foot. Hit: a
     // compressed shock ring at the chest facing the push, a dust plume dragged along the knock-back path as the body slides
@@ -4175,6 +4175,113 @@ namespace
         return React;
     }
 
+    // A rot hit (a crafted skill whose main element is rot): a wet slap, not a blast. A dull sour splat at the struck chest
+    // (End) from Start's side, acid droplets spat on along the strike and falling to the floor, a few blisters bursting on
+    // the torso and a low murk sinking off it. Drawn from the corrode reaction's parts, smaller and quicker.
+    FSystemParts RotHitParts(UMaterial& Material, UMaterial& Top, FString& Error)
+    {
+        UMaterialInstanceConstant* Splat = ChainPaint(TEXT("MI_LDRotHit_Splat"), Top, SliceTexture(LDSliceVfx::ETex::RotMurk), nullptr, 0.f, RotPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Acid = ChainPaint(TEXT("MI_LDRotHit_Acid"), Top, SliceTexture(LDSliceVfx::ETex::WaterDrop), nullptr, 0.f, AcidPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Bubble = ChainPaint(TEXT("MI_LDRotHit_Bubble"), Top, SliceTexture(LDSliceVfx::ETex::RotBubble), nullptr, 0.f, AcidPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Murk = ChainPaint(TEXT("MI_LDRotHit_Murk"), Material, SliceTexture(LDSliceVfx::ETex::SoftPuff), nullptr, 0.f, MurkPalette, 1.f, 0.f, Error);
+        FSystemParts Hit;
+        Hit.System = LDSliceVfx::ESystem::RotHit;
+        if (!Splat || !Acid || !Bubble || !Murk) { return Hit; }
+        const FString Scale = FString::Printf(TEXT("(%s * lerp(0.8, 1.0, User.Focus))"), LinkScale);
+        const FString Dir = FTrunk::Dir();
+        FPart& Slap = Hit.Parts.AddDefaulted_GetRef();
+        Slap.Name = TEXT("Slap");
+        Slap.Kind = FPart::Sprite;
+        Slap.Lifetime = TEXT("0.32");
+        Slap.Paint = Splat;
+        Slap.Set(TEXT("Particles.Position"), FString::Printf(TEXT("User.End - %s * 10.0"), *Dir))
+            .Set(TEXT("Particles.SpriteSize"), FString::Printf(TEXT("float2(1.0, 1.0) * 74.0 * %s * (0.6 + 0.4 * saturate(Particles.Age / 0.06))"), *Scale))
+            .Set(TEXT("Particles.SpriteRotation"), FString::Printf(TEXT("%s * 360.0"), *Random(1201.f)))
+            .Set(TEXT("Particles.Color"), Glowing(1.5f, TEXT("(1.0 - saturate((Particles.Age - 0.08) / 0.24))")));
+        FPart& Spit = Hit.Parts.AddDefaulted_GetRef();
+        Spit.Name = TEXT("Spit");
+        Spit.Kind = FPart::Sprite;
+        Spit.Count = TEXT("int(lerp(6.0, 11.0, User.Focus) + 0.5)");
+        Spit.Lifetime = FString::Printf(TEXT("0.5 + 0.3 * %s"), *Random(1211.f));
+        Spit.Paint = Acid;
+        Spit.Align = ENiagaraSpriteAlignment::VelocityAligned;
+        {
+            const FString V = FString::Printf(TEXT("(%s * (150.0 + 210.0 * %s) * %s)"), *SparkDirection(1.4f, .5f), *Random(1212.f), *Scale);
+            Spit.Set(TEXT("Particles.Velocity"), FString::Printf(TEXT("%s + float3(0.0, 0.0, -980.0) * Particles.Age"), *V))
+                .Set(TEXT("Particles.Position"), FString::Printf(TEXT("max(User.End + %s * Particles.Age + float3(0.0, 0.0, -490.0) * Particles.Age * Particles.Age, float3(-1.0e7, -1.0e7, User.End.z - 96.0))"), *V))
+                .Set(TEXT("Particles.SpriteSize"), FString::Printf(TEXT("float2(20.0, 9.0) * (0.7 + 0.5 * %s) * %s"), *Random(1213.f), *Scale))
+                .Set(TEXT("Particles.SpriteRotation"), Quarter)
+                .Set(TEXT("Particles.Color"), Glowing(1.6f, TEXT("(1.0 - pow(Particles.NormalizedAge, 3.0))")));
+        }
+        FPart& Blister = Hit.Parts.AddDefaulted_GetRef();
+        Blister.Name = TEXT("Blisters");
+        Blister.Kind = FPart::Sprite;
+        Blister.Count = TEXT("int(lerp(3.0, 6.0, User.Focus) + 0.5)");
+        Blister.Lifetime = FString::Printf(TEXT("0.3 + 0.25 * %s"), *Random(1221.f));
+        Blister.Paint = Bubble;
+        Blister.Set(TEXT("Particles.Position"), FString::Printf(TEXT("User.End - %s * 12.0 + float3((%s * 2.0 - 1.0) * 22.0, (%s * 2.0 - 1.0) * 22.0, (%s * 2.0 - 1.0) * 34.0) * %s"),
+                *Dir, *Random(1222.f), *Random(1223.f), *Random(1224.f), *Scale))
+            .Set(TEXT("Particles.SpriteSize"), FString::Printf(TEXT("float2(1.0, 1.0) * (16.0 + 14.0 * %s) * %s * sin(Particles.NormalizedAge * 3.1416)"), *Random(1225.f), *Scale))
+            .Set(TEXT("Particles.Color"), Glowing(1.4f, TEXT("1.0")));
+        FPart& Sink = Hit.Parts.AddDefaulted_GetRef();
+        Sink.Name = TEXT("Murk");
+        Sink.Kind = FPart::Sprite;
+        Sink.Count = TEXT("int(lerp(3.0, 5.0, User.Focus) + 0.5)");
+        Sink.Lifetime = TEXT("0.9");
+        Sink.Paint = Murk;
+        {
+            const FString A = FString::Printf(TEXT("(%s * 6.2832)"), *Random(1231.f));
+            Sink.Set(TEXT("Particles.Position"), FString::Printf(TEXT("User.End + float3(cos(%s), sin(%s), 0.0) * 26.0 * %s - float3(0.0, 0.0, 50.0) * (1.0 - exp(-3.0 * Particles.Age))"), *A, *A, *Scale))
+                .Set(TEXT("Particles.SpriteSize"), FString::Printf(TEXT("float2(1.0, 1.0) * 46.0 * %s * (0.6 + 0.7 * sqrt(Particles.NormalizedAge))"), *Scale))
+                .Set(TEXT("Particles.SpriteRotation"), FString::Printf(TEXT("%s * 360.0"), *Random(1232.f)))
+                .Set(TEXT("Particles.Color"), Glowing(.9f, TEXT("0.5 * saturate(Particles.Age / 0.06) * (1.0 - Particles.NormalizedAge)")));
+        }
+        return Hit;
+    }
+
+    // A swap's landing on the body that was moved: User.Start the floor under it, User.End its chest. A cool upright flash
+    // through the body that is gone in a tenth of a second, a thin ring drawing in on the floor where it arrived, and the
+    // fall's dark scuff fading over User.Duration. Displacement, so it reads at once but stays small.
+    FSystemParts SwapArriveParts(UMaterial& Material, UMaterial& Top, FString& Error)
+    {
+        const FPalette ShiftPalette{FLinearColor(.95f, .98f, 1.f), FLinearColor(.62f, .8f, 1.f), FLinearColor(.12f, .2f, .34f), 2.4f, 1.2f};
+        UMaterialInstanceConstant* Flash = ChainPaint(TEXT("MI_LDSwapArrive_Flash"), Top, SliceTexture(LDSliceVfx::ETex::ChainAFlash), nullptr, 0.f, ShiftPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Streak = ChainPaint(TEXT("MI_LDSwapArrive_Streak"), Top, SliceTexture(LDSliceVfx::ETex::ChainASparkStreak), nullptr, 0.f, ShiftPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Ring = ChainPaint(TEXT("MI_LDSwapArrive_Ring"), Top, SliceTexture(LDSliceVfx::ETex::ChainAGroundGlow), nullptr, 0.f, ShiftPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Scuff = ChainPaint(TEXT("MI_LDSwapArrive_Scuff"), Material, SliceTexture(LDSliceVfx::ETex::WaterWet), SliceTexture(LDSliceVfx::ETex::DissolveNoise), 2.f, ScuffPalette, 1.f, 0.f, Error);
+        FSystemParts Swap;
+        Swap.System = LDSliceVfx::ESystem::SwapArrive;
+        if (!Flash || !Streak || !Ring || !Scuff) { return Swap; }
+        Pop(Swap, TEXT("Flash"), Flash, TEXT("User.End"), 70.f, .03f, .12f, 2.2f);
+        FPart& Column = Swap.Parts.AddDefaulted_GetRef();
+        Column.Name = TEXT("Column");
+        Column.Kind = FPart::Sprite;
+        Column.Count = TEXT("3");
+        Column.Lifetime = TEXT("0.14");
+        Column.Paint = Streak;
+        Column.Set(TEXT("Particles.Position"), FString::Printf(TEXT("lerp(User.Start, User.End, 0.5) + float3((%s * 2.0 - 1.0) * 14.0, (%s * 2.0 - 1.0) * 14.0, 20.0)"), *Random(1241.f), *Random(1242.f)))
+            .Set(TEXT("Particles.SpriteSize"), FString::Printf(TEXT("float2(150.0 + 50.0 * %s, 14.0) * (1.0 - 0.5 * Particles.NormalizedAge)"), *Random(1243.f)))
+            .Set(TEXT("Particles.SpriteRotation"), TEXT("90.0"))
+            .Set(TEXT("Particles.Color"), Glowing(2.f, TEXT("(1.0 - Particles.NormalizedAge)")));
+        FPart& Arrive = Swap.Parts.AddDefaulted_GetRef();
+        Arrive.Name = TEXT("Arrive");
+        Arrive.Lifetime = TEXT("0.3");
+        Arrive.Paint = Ring;
+        Floor(Arrive, TEXT("float3(1.0, 0.0, 0.0)"));
+        Arrive.Set(TEXT("Particles.Position"), TEXT("User.Start + float3(0.0, 0.0, 2.0)"))
+            .Set(TEXT("Particles.SpriteSize"), TEXT("float2(1.0, 1.0) * lerp(190.0, 90.0, 1.0 - exp(-6.0 * Particles.Age))"))
+            .Set(TEXT("Particles.Color"), Glowing(1.6f, TEXT("0.8 * (1.0 - Particles.NormalizedAge)")));
+        FPart& Mark = Swap.Parts.AddDefaulted_GetRef();
+        Mark.Name = TEXT("Scuff");
+        Mark.Lifetime = TEXT("User.Duration");
+        Mark.Paint = Scuff;
+        Floor(Mark, TEXT("float3(1.0, 0.0, 0.0)"));
+        Mark.Set(TEXT("Particles.Position"), TEXT("User.Start + float3(0.0, 0.0, 1.5)"))
+            .Set(TEXT("Particles.SpriteSize"), TEXT("float2(1.0, 1.0) * 130.0"))
+            .Set(TEXT("Particles.Color"), Glowing(1.f, TEXT("0.45 * saturate(Particles.Age / 0.06) * (1.0 - saturate((Particles.Age - 0.4) / max(User.Duration - 0.45, 0.1)))")));
+        return Swap;
+    }
+
     // Frostbite (chill + rot): the cold gets into the rot and the limbs go dead. A dull grey-violet rime creeps up the body,
     // blunt ice needles set on it and slowly drop, and a heavy cold murk sinks off it. Slow and sluggish, never bright.
     FSystemParts FrostbiteReactParts(UMaterial& Material, UMaterial& Top, FString& Error)
@@ -4241,7 +4348,7 @@ namespace
             .Set(TEXT("Particles.Color"), FString::Printf(TEXT("float4(1.0, 1.0, 1.0, %.2f * (1.0 - %s) * saturate(%s / 0.08))"), Alpha, *T, *T));
     }
 
-    // active_snark_bolt and the long arm's chalk: a piece of chalk thrown hard. A bright chalk-white streak at the body, a
+    // A flight and the long arm's chalk: a piece of chalk thrown hard. A bright chalk-white streak at the body, a
     // tail of chalk dust that swells and hangs behind it, and flecks breaking off sideways.
     FSystemParts FlightChalkParts(UMaterial& Material, UMaterial& Top, FString& Error)
     {
@@ -4279,7 +4386,7 @@ namespace
         return Flight;
     }
 
-    // active_stale_takeout: a box of old food in the air. Grease slops off behind it and drops to the floor, a sour haze
+    // A rot flight: a box of old food in the air. Grease slops off behind it and drops to the floor, a sour haze
     // trails it, and the box itself is wrapped in a dull yellow glint.
     FSystemParts FlightSockParts(UMaterial& Material, UMaterial& Top, FString& Error)
     {
@@ -4315,7 +4422,7 @@ namespace
         return Flight;
     }
 
-    // The fist wind of active_flurry_rush: a wall of pushed air. A bowed pressure front across the heading at its radius, two
+    // The fist wind of a spellblade card: a wall of pushed air. A bowed pressure front across the heading at its radius, two
     // fainter echoes trailing it, and dust dragged along the floor under it. No colour of its own: air and dust.
     FSystemParts FlightFistParts(UMaterial& Material, FString& Error)
     {
@@ -5372,6 +5479,8 @@ bool LDDemoVfxNiagara::Build(FString& Error)
         [&]() { return ShatterReactParts(*Chain, *Top, Error); },
         [&]() { return CorrodeReactParts(*Chain, *Top, Error); },
         [&]() { return FrostbiteReactParts(*Chain, *Top, Error); },
+        [&]() { return RotHitParts(*Chain, *Top, Error); },
+        [&]() { return SwapArriveParts(*Chain, *Top, Error); },
         [&]() { return FlightChalkParts(*Chain, *Top, Error); },
         [&]() { return FlightSockParts(*Chain, *Top, Error); },
         [&]() { return FlightFistParts(*Chain, Error); },
