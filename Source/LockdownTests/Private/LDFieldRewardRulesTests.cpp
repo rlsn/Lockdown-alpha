@@ -4,6 +4,7 @@
 
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDGrowthProtocol.h"
+#include "Combat/LDSkillCraft.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
 
@@ -182,6 +183,76 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
 
     return bGood;
 }
+
+// Offer slots: the first option a synergy card (sharing a clause, required or provided, or a vocabulary key with what its
+// host provides), the second an explore card (adding a clause no learned skill provides or a key the build lacks), every
+// option a card a learned skill takes; a slot without a candidate takes another legal card, never an unusable one.
+bool FieldTestRunBuildCardOfferSlots(FAutomationTestBase& Test)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(Test, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    FLDGrowthBuild Crafted = LDProgression::StartBuild(Content);
+    Crafted.Level = 6;
+    Crafted.SlotCount = 3;
+    Crafted.Actives.Reset();
+    const FName Ground = LDProgression::CraftedRow(Content, 1, ELDDemoTargetMode::GroundPoint);
+    Crafted.Actives.Add({Ground, 1});
+    LDProgression::NormalizeBuild(Crafted);
+    const FLDDemoAbilityDefinition* Host = Content.Abilities.FindByPredicate([Ground](const FLDDemoAbilityDefinition& Row) { return FName(*Row.Id) == Ground; });
+    if (!Test.TestTrue(TEXT("The fixture build is valid"), Host && LDProgression::ValidateBuild(Content, Crafted) == ELDGrowthReason::None))
+    {
+        return false;
+    }
+    // No card is installed yet: the host provides its blank's clauses, and the build's vocabulary is the blank's.
+    const uint32 Provided = LDSkillCraft::Provided(Host->Target.Mode, Host->Values, TArray<const FLDDemoCardDefinition*>());
+    const uint32 Vocab = LDProgression::BuildVocab(Content, Crafted);
+    const auto Produces = [](const FLDDemoCardDefinition& Card) { return uint32(LDSkillCraft::Clauses(ELDDemoTargetMode::Self, Card.Effects)); };
+    const auto ClauseSynergy = [&](const FLDDemoCardDefinition& Card) { return ((uint32(Card.RequiresMask) | Produces(Card)) & Provided) != 0; };
+    const auto Synergy = [&](const FLDDemoCardDefinition& Card) { return ClauseSynergy(Card) || (Card.VocabMask & Host->VocabMask) != 0; };
+    const auto Explore = [&](const FLDDemoCardDefinition& Card) { return (Produces(Card) & ~Provided) != 0 || (Card.VocabMask & ~Vocab) != 0; };
+    TMap<FName, const FLDDemoCardDefinition*> Legal;
+    for (const FLDDemoCardDefinition& Row : Content.Cards)
+    {
+        if (Row.Form == ELDCardForm::Build && LDProgression::HasValidSkillHost(Content, Crafted, FName(*Row.Id))) { Legal.Add(FName(*Row.Id), &Row); }
+    }
+    bool bAnySynergy = false;
+    for (const TPair<FName, const FLDDemoCardDefinition*>& Each : Legal) { bAnySynergy |= Synergy(*Each.Value); }
+    bool bGood = Test.TestTrue(TEXT("A ground host has legal synergy build cards"), bAnySynergy);
+    int32 Wrong = 0;
+    for (uint64 Seed = 1; Seed <= 32; ++Seed)
+    {
+        TArray<FName> Options, Again;
+        LDProgression::DrawCardOfferForSource(Content, Crafted, ELDCardOfferSource::BuildCard, Seed, Options);
+        LDProgression::DrawCardOfferForSource(Content, Crafted, ELDCardOfferSource::BuildCard, Seed, Again);
+        const bool bUsable = Options.Num() == 3 && Options == Again && TSet<FName>(Options).Num() == 3
+            && !Options.ContainsByPredicate([&Legal](FName Id) { return !Legal.Contains(Id); });
+        if (!bUsable) { ++Wrong; continue; }
+        // The explore slot falls back only when the synergy pick took the last explore candidate.
+        bool bExploreLeft = false;
+        for (const TPair<FName, const FLDDemoCardDefinition*>& Each : Legal) { bExploreLeft |= Each.Key != Options[0] && Explore(*Each.Value); }
+        Wrong += !Synergy(*Legal.FindChecked(Options[0])) || (bExploreLeft && !Explore(*Legal.FindChecked(Options[1])));
+    }
+    bGood &= Test.TestTrue(FString::Printf(TEXT("Each offer is three distinct usable cards, fixed by its seed: synergy, explore, random (%d of 32 wrong)"),
+        Wrong), Wrong == 0);
+    // Without a synergy candidate the first slot takes another legal card: the only legal cards are offered, all of them.
+    FLDDemoContentDefinitions Plain = Content;
+    for (FLDDemoCardDefinition& Row : Plain.Cards) { if (Row.Form == ELDCardForm::Build) { Row.VocabMask = 0; } }
+    TSet<FName> Kept;
+    Plain.Cards.RemoveAll([&](const FLDDemoCardDefinition& Row)
+    {
+        if (Row.Form != ELDCardForm::Build) { return false; }
+        const FName Id(*Row.Id);
+        if (!Legal.Contains(Id) || ClauseSynergy(Row) || Kept.Num() >= 3) { return true; }
+        Kept.Add(Id);
+        return false;
+    });
+    TArray<FName> Fallback;
+    LDProgression::DrawCardOfferForSource(Plain, Crafted, ELDCardOfferSource::BuildCard, 9, Fallback);
+    bGood &= Test.TestTrue(FString::Printf(TEXT("With no synergy card the offer still shows every legal card (%d kept, %d shown)"), Kept.Num(), Fallback.Num()),
+        !Kept.IsEmpty() && Fallback.Num() == Kept.Num() && TSet<FName>(Fallback).Difference(Kept).IsEmpty());
+    return bGood;
+}
 }
 
 // Field rewards pay attribute points (the Boss its stat bonus); only the bounty kill queues an offer.
@@ -210,6 +281,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoFieldRewardBuildCardOfferTest, "Lockdown
 bool FLDDemoFieldRewardBuildCardOfferTest::RunTest(const FString& Parameters)
 {
     return FieldTestRunBuildCardOffer(*this);
+}
+
+// Build-card offers fill a synergy, an explore and a random slot with usable cards, a missing candidate from the rest.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoFieldRewardBuildCardOfferSlotsTest, "Lockdown.Rules.DemoFieldReward.BuildCardOfferSlots",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoFieldRewardBuildCardOfferSlotsTest::RunTest(const FString& Parameters)
+{
+    return FieldTestRunBuildCardOfferSlots(*this);
 }
 
 #endif

@@ -2884,19 +2884,41 @@ LDHUD::ECraftFit LDHUD::CraftFitOf(const LDProgression::FInstallCheck& Check)
     default: return ECraftFit::Refused;
     }
 }
+namespace
+{
+    // One name per ELDSkillClause bit of Mask, joined with 、.
+    FString HudClauseNames(uint32 Mask)
+    {
+        static const TCHAR* const Terms[]={TEXT("伤害"),TEXT("位移"),TEXT("硬控"),TEXT("减速"),TEXT("元素"),TEXT("区域"),TEXT("书包"),
+            TEXT("陷阱"),TEXT("造物"),TEXT("投射物"),TEXT("护盾"),TEXT("自身位移"),
+            TEXT("灼烧"),TEXT("自身收益")};
+        static_assert(UE_ARRAY_COUNT(Terms)==int32(ELDSkillClause::Count),"One name per ELDSkillClause");
+        TArray<FString> Names;
+        for(int32 Bit=0;Bit<int32(ELDSkillClause::Count);++Bit){if(Mask&(1u<<Bit)){Names.Add(Terms[Bit]);}}
+        return FString::Join(Names,TEXT("、"));
+    }
+}
+FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card)
+{
+    const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
+    if(!Definition||Definition->Form!=ELDCardForm::Build){return FString();}
+    // The card's own clauses: a flight host's projectile is the host's.
+    const FString Gives=HudClauseNames(LDSkillCraft::Clauses(ELDDemoTargetMode::Self,Definition->Effects));
+    const FString Needs=HudClauseNames(Definition->RequiresMask);
+    TArray<FString> Parts;
+    if(!Gives.IsEmpty()){Parts.Add(TEXT("提供 ")+Gives);}
+    if(!Needs.IsEmpty()){Parts.Add(TEXT("需要 ")+Needs);}
+    return FString::Join(Parts,TEXT(" · "));
+}
 FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,int32 Installed,int32 Capacity)
 {
-    static const TCHAR* const Terms[]={TEXT("伤害"),TEXT("位移"),TEXT("硬控"),TEXT("减速"),TEXT("元素"),TEXT("区域"),TEXT("书包"),
-        TEXT("陷阱"),TEXT("造物"),TEXT("投射物"),TEXT("护盾"),TEXT("自身位移")};
-    static_assert(UE_ARRAY_COUNT(Terms)==int32(ELDSkillClause::Count),"One name per ELDSkillClause");
     switch(Check.Fit)
     {
     case LDProgression::EInstallFit::MissingTerms:
     {
-        TArray<FString> Names;
-        for(int32 Bit=0;Bit<int32(ELDSkillClause::Count);++Bit){if(Check.MissingTerms&(1u<<Bit)){Names.Add(Terms[Bit]);}}
+        const FString Names=HudClauseNames(Check.MissingTerms);
         if(Names.IsEmpty()){break;}
-        const FString Lacks=TEXT("缺少")+FString::Join(Names,TEXT("、"));
+        const FString Lacks=TEXT("缺少")+Names;
         // Another card on the skill that the new one leaves without its terms (a support card takes the damage away).
         return Check.Broken.IsNone()?Lacks:FString::Printf(TEXT("%s（%s）"),*Lacks,*ContentName(&Content,Check.Broken.ToString()));
     }

@@ -1011,6 +1011,8 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         TArray<FString> Parts;
         Card.SentencePlain.ParseIntoArray(Parts,TEXT("；"),true);
         for(FString& Part:Parts){Part.TrimStartAndEndInline();Part.RemoveFromEnd(TEXT("。"));if(!Part.IsEmpty()){Out.Gains.Add(Part);}}
+        // A build card's clauses: what it provides its skill and what it needs there.
+        Out.Body=LDHUD::CardTermsLine(Content,Definition);
         const LDHUD::FCraftSlotPreview* Row=PreviewOn(Definition,TargetHost);
         if(Row&&Row->Fit==LDHUD::ECraftFit::Fits)
         {

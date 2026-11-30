@@ -1048,6 +1048,30 @@ bool ProgressionInPool(const FLDDemoCardDefinition& Card, EProgressionDrawPool P
     return false;
 }
 
+// One card a draw may offer: its draw weight (the vocabulary factor of CardDrawWeight); its synergy, the most clauses
+// (required or produced) and vocabulary keys it shares with what one learned skill that takes it already provides; its
+// novelty, the clauses no learned skill provides yet and the vocabulary keys the build lacks that it adds. A passive has
+// neither.
+struct FProgressionOfferCandidate
+{
+    FName Id;
+    int64 Weight = 0;
+    int64 Synergy = 0;
+    int64 Explore = 0;
+};
+
+// What one learned skill provides now: the clauses of its blank and installed cards (LDSkillCraft::Provided) and their
+// vocabulary.
+struct FProgressionHostTerms
+{
+    FName Active;
+    uint16 Provided = 0;
+    uint32 Vocab = 0;
+};
+
+// Offer slots: the first a synergy card, the second an explore card, the rest any card, each a weighted draw without
+// replacement from one seeded stream. Only a build card a learned skill takes (LDProgression::CheckInstall, the capacity
+// aside) is a synergy or explore candidate; a slot with none takes any card left, so a passive appears only there.
 ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
     uint64 Seed, TArray<FName>& Out, EProgressionDrawPool Kind = EProgressionDrawPool::Any)
 {
@@ -1058,31 +1082,85 @@ ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Co
         return ELDGrowthReason::DataInvalid;
     }
     const uint32 Vocab = LDProgression::BuildVocab(Content, Build);
-    auto BuildPool = [&]()
+    TArray<FProgressionHostTerms> Hosts;
+    uint16 AllProvided = 0;
+    for (const FLDLearnedActive& Active : Build.Actives)
     {
-        TArray<TPair<FName, int64>> Result;
-        for (const FLDDemoCardDefinition& Card : Content.Cards)
+        const FLDDemoAbilityDefinition* Ability = ProgressionFindAbility(Content, Active.Id);
+        if (!Ability) { continue; }
+        FProgressionHostTerms& Host = Hosts.AddDefaulted_GetRef();
+        Host.Active = Active.Id;
+        Host.Vocab = Ability->VocabMask;
+        TArray<const FLDDemoCardDefinition*> Installed;
+        for (const FLDCardInstance& Card : Build.Cards)
         {
-            if (!ProgressionInPool(Card, Kind)) { continue; }
-            const FName Id(*Card.Id);
-            if (!LDProgression::HasValidSkillHost(Content, Build, Id)) { continue; }
-            const int32 Shared = FMath::CountBits(Card.VocabMask & Vocab);
-            const int64 FactorBp = Parameters.VocabWeightBp <= 10000 ? 10000
-                : Shared >= 2 ? (Parameters.VocabWeightBp * 3) / 2 : Shared == 1 ? Parameters.VocabWeightBp : 10000;
-            Result.Emplace(Id, FactorBp);
+            if (Card.Target.Kind != ELDCardTargetKind::Skill || Card.Target.Active != Active.Id) { continue; }
+            if (const FLDDemoCardDefinition* Held = ProgressionFindCard(Content, Card.Id))
+            {
+                Installed.Add(Held);
+                Host.Vocab |= Held->VocabMask;
+            }
         }
-        return Result;
-    };
-    TArray<TPair<FName, int64>> Pool = BuildPool();
+        Host.Provided = LDSkillCraft::Provided(Ability->Target.Mode, Ability->Values, Installed);
+        AllProvided |= Host.Provided;
+    }
+    TArray<FProgressionOfferCandidate> Pool;
+    for (const FLDDemoCardDefinition& Card : Content.Cards)
+    {
+        if (!ProgressionInPool(Card, Kind)) { continue; }
+        FProgressionOfferCandidate Entry;
+        Entry.Id = FName(*Card.Id);
+        if (Card.Form == ELDCardForm::Build)
+        {
+            // The card's own clauses (a flight host's Projectile is the host's, not the card's).
+            const uint32 Produces = LDSkillCraft::Clauses(ELDDemoTargetMode::Self, Card.Effects);
+            bool bHosted = false;
+            for (const FProgressionHostTerms& Host : Hosts)
+            {
+                FLDCardTarget Target;
+                Target.Kind = ELDCardTargetKind::Skill;
+                Target.Active = Host.Active;
+                Target.Element = Card.ChooseElements.IsEmpty() ? ELDDemoElement::None : Card.ChooseElements[0];
+                // HasValidSkillHost's rule: a full workshop still takes it by a replace.
+                const LDProgression::EInstallFit Fit = LDProgression::CheckInstall(Content, Build, Entry.Id, Target).Fit;
+                if (Fit != LDProgression::EInstallFit::Fits && Fit != LDProgression::EInstallFit::Full) { continue; }
+                bHosted = true;
+                Entry.Synergy = FMath::Max<int64>(Entry.Synergy,
+                    FMath::CountBits((uint32(Card.RequiresMask) | Produces) & Host.Provided) + FMath::CountBits(Card.VocabMask & Host.Vocab));
+            }
+            if (!bHosted) { continue; }
+            Entry.Explore = FMath::CountBits(Produces & ~uint32(AllProvided)) + FMath::CountBits(Card.VocabMask & ~Vocab);
+        }
+        else if (!LDProgression::HasValidSkillHost(Content, Build, Entry.Id)) { continue; }
+        const int32 Shared = FMath::CountBits(Card.VocabMask & Vocab);
+        Entry.Weight = Parameters.VocabWeightBp <= 10000 ? 10000
+            : Shared >= 2 ? (Parameters.VocabWeightBp * 3) / 2 : Shared == 1 ? Parameters.VocabWeightBp : 10000;
+        Pool.Add(Entry);
+    }
     uint64 State = Seed;
     while (Out.Num() < Size && !Pool.IsEmpty())
     {
+        const auto SlotWeight = [Taken = Out.Num()](const FProgressionOfferCandidate& Entry)
+        {
+            return Taken == 0 ? Entry.Synergy : Taken == 1 ? Entry.Explore : Entry.Weight;
+        };
         int64 Total = 0;
-        for (const TPair<FName, int64>& Entry : Pool) { Total += Entry.Value; }
+        for (const FProgressionOfferCandidate& Entry : Pool) { Total += SlotWeight(Entry); }
+        // No candidate for this slot: any card left.
+        const bool bSlot = Total > 0;
+        if (!bSlot)
+        {
+            for (const FProgressionOfferCandidate& Entry : Pool) { Total += Entry.Weight; }
+        }
         int64 Roll = int64(ProgressionSplitMix64(State) % uint64(Total));
         int32 Index = 0;
-        while (Roll >= Pool[Index].Value) { Roll -= Pool[Index].Value; ++Index; }
-        Out.Add(Pool[Index].Key);
+        for (;; ++Index)
+        {
+            const int64 Weight = bSlot ? SlotWeight(Pool[Index]) : Pool[Index].Weight;
+            if (Roll < Weight) { break; }
+            Roll -= Weight;
+        }
+        Out.Add(Pool[Index].Id);
         Pool.RemoveAt(Index);
     }
     return ELDGrowthReason::None;

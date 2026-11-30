@@ -934,6 +934,9 @@ namespace LDHUD
     LOCKDOWN_API ECraftFit CraftFitOf(const LDProgression::FInstallCheck& Check);
     LOCKDOWN_API FString InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,
         int32 Installed,int32 Capacity);
+    // A build card's clause line: the host terms its own effects provide and the ones it requires ("提供 伤害、区域 · 需要 元素");
+    // empty for any other card or one with neither.
+    LOCKDOWN_API FString CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card);
     struct FCraftSlotPreview
     {
         uint8 Slot=0;
