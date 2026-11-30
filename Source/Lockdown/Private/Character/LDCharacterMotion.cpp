@@ -183,7 +183,10 @@ bool ULDCharacterMovementComponent::BeginNativeMotionCapture(const FLDAuthorityS
     Capture.Batch.World=World;
     Capture.Batch.PreviousSequence=NativeRecordSequence;
     Capture.Batch.StartFootCm=Capture.LastFoot=GetActorFeetLocation();
-    Capture.BodyName=GetNameSafe(GetOwner());
+#if !UE_BUILD_SHIPPING
+    // Only the DEV foot trace prints it; building the name for every body every step costs an allocation each.
+    if (TraceRecordedFoot) { Capture.BodyName=GetNameSafe(GetOwner()); }
+#endif
     Capture.HalfHeight=CharacterOwner && CharacterOwner->GetCapsuleComponent()
         ? CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 0.f;
     Capture.TraceFoot(TEXT("begin"),UpdatedComponent->GetComponentLocation());

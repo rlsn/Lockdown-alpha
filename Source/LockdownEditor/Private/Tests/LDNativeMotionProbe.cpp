@@ -266,7 +266,7 @@ namespace
                 GEngine->DestroyWorldContext(World);
             }
         }
-        UBoxComponent* Box(FVector Centre, FVector Extent, bool Walkable=true)
+        UBoxComponent* Box(FVector Centre, FVector Extent, bool Walkable=true, bool Movable=false)
         {
             auto* Actor=World->SpawnActor<AActor>();
             if (!Actor) { return nullptr; }
@@ -275,7 +275,7 @@ namespace
             Actor->AddInstanceComponent(Shape);
             Shape->SetWorldLocation(Centre);
             Shape->SetBoxExtent(Extent);
-            Shape->SetMobility(EComponentMobility::Static);
+            Shape->SetMobility(Movable?EComponentMobility::Movable:EComponentMobility::Static);
             Shape->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
             Shape->SetCollisionObjectType(ECC_WorldStatic);
             Shape->SetCollisionResponseToAllChannels(ECR_Block);
@@ -460,7 +460,8 @@ bool FLDNativeStationarySupportProbe::RunTest(const FString& Parameters)
     Move->TraceWalking(FVector::ZeroVector,.05f);
     TestTrue(TEXT("Static walkable slope can sleep"),Move->TraceStationary());
     const FVector Position=Move->UpdatedComponent->GetComponentLocation();
-    auto* Intruder=Fixture.Box(Position+FVector(35,0,0),{10,10,10},false);
+    // A body or prop that ends inside the sleeper is movable; static collision only changes with the registered world.
+    auto* Intruder=Fixture.Box(Position+FVector(35,0,0),{10,10,10},false,true);
     if (!TestNotNull(TEXT("New blocking penetration"),Intruder)) { return false; }
     TestFalse(TEXT("Actual penetration wakes CMC even with cached clean floor flags"),Move->TraceStationary());
     Intruder->SetCollisionEnabled(ECollisionEnabled::NoCollision);
