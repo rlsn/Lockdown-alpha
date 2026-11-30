@@ -293,6 +293,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoRest.Timeline",
         "Lockdown.Rules.DemoRest.ReadyEarly",
         "Lockdown.Rules.DemoRest.PhasePolicy",
+        "Lockdown.Rules.DemoRest.CampTraining",
         "Lockdown.Rules.DemoRest.EntryHold",
         "Lockdown.Rules.DemoRest.SpawnIdentity",
         "Lockdown.Rules.DemoRest.Objective.Flag",

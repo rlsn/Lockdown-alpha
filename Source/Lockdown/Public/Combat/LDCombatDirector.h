@@ -1244,8 +1244,11 @@ public:
     // Rest vision filter: whether Observer must not see Target (another rest group, or the frozen world). False for a
     // body Combat does not hold.
     bool IsHiddenFrom(const FGuid& Observer, const FLDCombatBodyRef& Target) const;
-    // A rest life joins the shared rest group (bRest) or returns to the field group. RespawnsAndWorld permit.
+    // A rest life, or a camp member training in a mid rest, joins the shared rest group (bRest) or returns to the field
+    // group. RespawnsAndWorld permit.
     bool SetRestIsolation(const FLDCombatBodyRef& Body, bool bRest, const FLDGameplayWritePermit& Permit, FString& Error);
+    // #406 rest training: nobody in the rest group drops below this HP (1 HP), so a rest has no death and no reward.
+    static constexpr int64 RestHPFloorP2=100;
     // Freezes or thaws a world body (camp member, Boss) for a rest; its HP stays as it is. RespawnsAndWorld permit.
     bool SetBodySuspended(const FLDCombatBodyRef& Body, bool bSuspended, const FLDGameplayWritePermit& Permit, FString& Error);
     // Phase boundary cleanup (approved §8): every in-flight effect is cancelled (CancelledByPhase, no damage, break or
@@ -1290,6 +1293,7 @@ public:
 private:
     friend class ALDGameMode;
     friend class FLDRestPhaseTest;
+    friend class FLDRestCampTrainingTest;
     friend class FLDDevSceneToolsTest;
     friend class FLDGroundBossBodyTest;
     friend class FLDDemoCoreTest;

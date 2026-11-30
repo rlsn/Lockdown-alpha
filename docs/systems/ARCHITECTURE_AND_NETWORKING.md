@@ -39,8 +39,11 @@
 - **休息在城区地图上**（`LDGameModeRest`）：野外进入休息时 `PlanStandSpots` 先读每人当前脚点，再退休全部野外生命（无死亡、击杀或奖励），
   在原处放下满血满劲、冷却就绪的休息生命；死亡等待中的参赛者改用 `PlanFieldSpawns` 的分散点。脚点不是合法地面（`QueryGround` 失败或胶囊撞上
   静态物）时按 `SpawnOffsetsCm` 由近到远找最近合法点，仍没有则用分散点；被占住的休息放置留在 `PendingRestSpots` 逐拍重试。
-- **休息无战斗**：休息生命共用 `ALDGameMode::RestIsolationGroup()`，`ALDCombatDirector::IsIsolated` 让它们互不伤害、互不控制；
-  `FreezeForRest` 把野怪与 Boss 挂起（`bSuspended`），挂起的身体不受击、不行动但仍按迷雾可见（`IsHiddenFrom` 不隐藏挂起身体）。
+- **休息无 PvP，营地是训练假人**：休息生命共用 `ALDGameMode::RestIsolationGroup()`，`ALDCombatDirector::IsIsolated` 让休息生命之间
+  互不伤害、互不控制，只有营地成员的效果能打到休息生命。`FreezeForRest(bTraining)` 在 R1–R3 把营地成员也放进休息组（`RestTrainees`，
+  照常决策、追击、还手，`AdvanceRestTraining` 处理回家重置），R0 与 Boss、二手贩子挂起（`bSuspended`），挂起的身体不受击、不行动但仍按
+  迷雾可见。伤害提交里休息组的身体生命不低于 `ALDCombatDirector::RestHPFloorP2`（1 点），因此没有死亡、击杀奖励或掉落，
+  休息组的命中也不记战斗事实、不长卡牌成长。下一段野外入场的营地重置撤下这些身体，以满血新生命站回原位。
   休息生命按普通迷雾视野观察，不再全员互见。
 - **返场站在休息结束处**：返场倒计时期间营地按帧提前重置并避开站着的身体；倒计时结束时 `PrepareFieldReturn` 以同一规则
   （`PlanStandSpots`）为每人取休息生命的当前脚点，全部身体共同准备、一起站立并带 `LIFE.ProtectionSec` 保护；任何一具放不下时入场冻结、

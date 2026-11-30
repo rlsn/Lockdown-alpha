@@ -119,25 +119,45 @@ int64 ALDCampDirector::NextRefreshDueMs() const
     return DueT == MAX_int64 ? MAX_int64 : Mode->FieldDueAuthorityMs(DueT);
 }
 
-bool ALDCampDirector::FreezeForRest(const FLDGameplayWritePermit& Permit, FString& Error)
+bool ALDCampDirector::FreezeForRest(bool bTraining, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
     ALDGameMode* Mode = AuthorityMode();
     // #198 outer §5: the rest that reaches the Boss's leave instant (R3 at T=540) ends its stay before anything freezes.
     if (!LeaveBossIfDue(Permit, Error)) { return false; }
-    int32 Frozen = 0;
-    // Every living camp member and the Boss (all registered world bodies of this director).
+    // The field's aggro never carries into the rest.
+    State.ForgetTargetsForRest(Mode->GetAuthorityNowSeconds());
+    Returns.Reset();
+    RestTrainees.Reset();
+    if (bTraining)
+    {
+        for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
+        {
+            for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
+            {
+                if (Member.bAlive) { RestTrainees.Add(Member.EntityId); }
+            }
+        }
+    }
+    int32 Frozen = 0, Training = 0;
+    // Every registered world body of this director: a training camp member joins the rest group, the rest freeze.
     for (const auto& Pair : Bodies)
     {
         FLDCombatBodyRef Ref;
         const ALDCampMemberCharacter* Body = Pair.Value.Get();
         if (!Body || !Mode->ReadBodyRef(*Body, Ref)) { continue; }
         StopMotion(Pair.Key);
+        if (RestTrainees.Contains(Pair.Key))
+        {
+            if (!Mode->Combat->SetRestIsolation(Ref, true, Permit, Error)) { return false; }
+            ++Training;
+            continue;
+        }
         if (!Mode->Combat->SetBodySuspended(Ref, true, Permit, Error)) { return false; }
         ++Frozen;
     }
     bRestFrozen = true;
-    UE_LOG(LogLDWorld, Display, TEXT("LD_WORLD_FROZEN bodies=%d field_t_ms=%lld"), Frozen, Mode->GetFieldNowMs());
+    UE_LOG(LogLDWorld, Display, TEXT("LD_WORLD_FROZEN bodies=%d training=%d field_t_ms=%lld"), Frozen, Training, Mode->GetFieldNowMs());
     Error.Reset();
     return true;
 }
@@ -225,6 +245,7 @@ bool ALDCampDirector::RetireCampForReset(int32 Camp, const FLDGameplayWritePermi
         Returns.Remove(Member.EntityId);
         Stranded.Remove(Member.EntityId);
         MemberAffixes.Remove(Member.EntityId);
+        RestTrainees.Remove(Member.EntityId);
     }
     State.QueueFieldReset(Camp);
     return true;
@@ -295,10 +316,32 @@ bool ALDCampDirector::ThawAfterRest(const FLDGameplayWritePermit& Permit, FStrin
         const ALDCampMemberCharacter* Body = Pair.Value.Get();
         if (!Body || !Mode->ReadBodyRef(*Body, Ref)) { continue; }
         StopMotion(Pair.Key);
+        // A training member the field reset did not replace leaves the rest group with the rest.
+        if (RestTrainees.Contains(Pair.Key) && !Mode->Combat->SetRestIsolation(Ref, false, Permit, Error)) { return false; }
         if (!Mode->Combat->SetBodySuspended(Ref, false, Permit, Error)) { return false; }
         ++Thawed;
     }
+    RestTrainees.Reset();
     UE_LOG(LogLDWorld, Display, TEXT("LD_WORLD_THAWED bodies=%d field_t_ms=%lld"), Thawed, Mode->GetFieldNowMs());
+    Error.Reset();
+    return true;
+}
+
+bool ALDCampDirector::AdvanceRestTraining(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
+    {
+        for (int32 Slot = 0; Slot < State.FindCamp(Camp)->Members.Num(); ++Slot)
+        {
+            const FLDCampMemberState& Member = State.FindCamp(Camp)->Members[Slot];
+            if (Member.bAlive && RestTrainees.Contains(Member.EntityId) && Member.Brain.Phase == ELDCampBrainPhase::Returning
+                && !TryReset(Camp, Slot, Permit, Error))
+            {
+                return false;
+            }
+        }
+    }
     Error.Reset();
     return true;
 }
@@ -610,6 +653,8 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
             if (!Member.bAlive) { continue; }
             const FLDCombatBodyRef Ref = Member.Body;
             const FGuid Entity = Ref.Victim.EntityId;
+            // #406: in a rest only the training members decide; a frozen one or a group the return stood up waits.
+            if (bRestFrozen && !RestTrainees.Contains(Entity)) { continue; }
             // Spec §11.2 fridge affix: the member keeps one ice of its own under its feet.
             if (MemberAffixes.FindRef(Entity) == ELDCampAffix::Fridge
                 && !Mode->Combat->EnsureAffixIce(Ref, Mode->GetAuthorityNowMs(), Error))
@@ -765,6 +810,8 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
             }
         }
     }
+    // The Boss and the dealer stay frozen through a rest.
+    if (bRestFrozen) { Error.Reset(); return true; }
     return ProcessBoss(Permit, Error) && ProcessPeddler(Permit, Error);
 }
 

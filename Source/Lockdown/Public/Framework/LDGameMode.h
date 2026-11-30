@@ -328,6 +328,7 @@ private:
     friend class FLDDemoGrowthBuildCommandsTest;
     friend struct FLDBuildPrimitivesAccess;
     friend class FLDRestPhaseTest;
+    friend class FLDRestCampTrainingTest;
     friend class FLDDevSceneToolsTest;
     friend class FLDDemoOpponentProbe;
     friend class ALDCombatDirector;

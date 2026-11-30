@@ -17,8 +17,11 @@ bool ALDCombatDirector::IsIsolated(const FGuid& SourceEntity, const FLDBodyComba
         && SourceEntity != Target.Victim.EntityId) { return true; }
 #endif
     if (IsOutOfGroup(SourceEntity,Target)) { return true; }
-    // Sharing visibility is not permission to damage/control another rest life (or oneself through a released effect).
-    return Target.IsolationGroup == ALDGameMode::RestIsolationGroup();
+    // #406 rest training: the camps of a rest are training targets and fight back, but PvP stays off: a rest life is
+    // reached only by a camp member's effect (never another rest life's, nor its own released effect).
+    if (Target.IsolationGroup != ALDGameMode::RestIsolationGroup() || Target.Victim.Kind != ELDVictimKind::Contender) { return false; }
+    const FLDCombatEntityRecord* Source=FindRecord(SourceEntity);
+    return !Source || Source->Kind != ELDVictimKind::CampMember;
 }
 
 bool ALDCombatDirector::ActingGroup(const FGuid& Entity, FGuid& OutGroup) const
@@ -56,9 +59,9 @@ bool ALDCombatDirector::SetRestIsolation(const FLDCombatBodyRef& Ref, bool bRest
     const ALDGameMode* Mode=Core();
     FLDBodyCombatState* Body=FindBody(Ref);
     if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None
-        || !Body || Body->bPendingDeath || Ref.Victim.Kind!=ELDVictimKind::Contender)
+        || !Body || Body->bPendingDeath || (Ref.Victim.Kind!=ELDVictimKind::Contender && Ref.Victim.Kind!=ELDVictimKind::CampMember))
     {
-        Error=TEXT("Rest isolation needs a living contender body and the current RespawnsAndWorld permit.");
+        Error=TEXT("Rest isolation needs a living contender or camp body and the current RespawnsAndWorld permit.");
         return false;
     }
     const FGuid Group=bRest ? ALDGameMode::RestIsolationGroup() : FGuid();

@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Framework/LDGameMode.h"
 #include "Combat/LDSkillCraft.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
@@ -1514,8 +1515,8 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
             }
         }
         // A13: primary basic hits grant 2 progress on contenders and 1 progress on monsters toward match growth (an A09
-        // strike is not a new attack of that growth).
-        if (!Hit.bAttackSpeedStrike
+        // strike is not a new attack of that growth). Rest training (#406) grows nothing.
+        if (!Hit.bAttackSpeedStrike && Target.IsolationGroup!=ALDGameMode::RestIsolationGroup()
             && (Hit.Target.Victim.Kind==ELDVictimKind::Contender || Hit.Target.Victim.Kind==ELDVictimKind::CampMember))
         {
             TArray<FLDPassiveEffectRef> Practice;
@@ -1742,8 +1743,10 @@ bool ALDCombatDirector::OnHardControl(FLDBodyCombatState& Victim, const FLDContr
             }
         }
     }
-    // Y21: a hard control from another body that actually landed on a contender grows its resistances for the match.
-    if (Victim.Victim.Kind!=ELDVictimKind::Contender || App.SourceBody.Victim.EntityId==Victim.Victim.EntityId) { return true; }
+    // Y21: a hard control from another body that actually landed on a contender grows its resistances for the match; rest
+    // training (#406) grows nothing.
+    if (Victim.Victim.Kind!=ELDVictimKind::Contender || App.SourceBody.Victim.EntityId==Victim.Victim.EntityId
+        || Victim.IsolationGroup==ALDGameMode::RestIsolationGroup()) { return true; }
     FLDCombatEntityRecord* Record=FindRecord(Victim.Victim.EntityId);
     if (!Record) { return true; }
     TArray<FLDPassiveEffectRef> Tough;

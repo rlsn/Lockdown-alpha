@@ -378,7 +378,8 @@ bool ALDGameMode::EnterRestWorld(const FLDGameplayWritePermit& Permit, FString& 
     }
     // #198 outer §5: the segment's unclaimed camp markers expire with it.
     if (!EndFieldMarkersForRest(Permit, Error)) { return false; }
-    return Camps->FreezeForRest(Permit, Error);
+    // #406: camps train in the mid rests R1-R3; the opening rest freezes them while they stand up.
+    return Camps->FreezeForRest(Timeline.GetRestIndex() > 0, Permit, Error);
 }
 
 bool ALDGameMode::ExitRestWorld(const FLDGameplayWritePermit& Permit, FString& Error)

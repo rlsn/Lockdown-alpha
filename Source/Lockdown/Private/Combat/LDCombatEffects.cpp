@@ -447,6 +447,16 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     {
         if (!ApplyCardElement(Hit,ELDDemoElement::Chill,0,FLDCombatSourceRef(),Error)) { return false; }
     }
+    // #406 rest training: a body in the rest group never drops below RestHPFloorP2 (players and camp members alike), so a
+    // rest hit locks no death and pays no kill, assist or drop.
+    if (Body->IsolationGroup==ALDGameMode::RestIsolationGroup() && Damage.RemainingHPP2<RestHPFloorP2)
+    {
+        const int64 FloorP2=FMath::Min<int64>(RestHPFloorP2,Body->Resources.HpP2);
+        const int64 SparedP2=FloorP2-Damage.RemainingHPP2;
+        Damage.HPLostP2=FMath::Max<int64>(0,Damage.HPLostP2-SparedP2);
+        Damage.OverkillP2=0;
+        Damage.RemainingHPP2=FloorP2;
+    }
     // Vamp of this hit: on-hit lifesteal (Y17, already at its on-hit coefficient) on the HP actually lost, only the hit's
     // own share of it (merged empowered packages never feed it), never the shield's share. Every source adds up; no cap.
     int64 VampBp=0;

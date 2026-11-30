@@ -192,6 +192,8 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
                 // advances while a field segment runs.
                 if (!LD_TRACED(LDWorld_Timeline,Mode->AdvanceTimeline(Permit,Error)) || !LD_TRACED(LDWorld_Respawns,Mode->RespawnDueContenders(Permit,Error))
                     || !LD_TRACED(LDWorld_InitialCamps,Mode->Camps->SpawnPendingInitialCamps(Permit,Error))) { return false; }
+                // #406: in a rest only the training camps' home returns advance.
+                if (Mode->IsRestPhase(Mode->GetMatchContext())) { return Mode->Camps->AdvanceRestTraining(Permit,Error); }
                 if (!Mode->IsFieldRunning() || Mode->IsShowdown()) { return true; }
                 return Mode->Camps->AdvanceCamps(Permit,Error)
                     && Mode->AdvanceAirdrop(Permit,Error) && Mode->AdvanceFieldMarkers(Permit,Error)
@@ -282,8 +284,8 @@ bool ALDCombatDirector::RunActions(const FLDGameplayWritePermit& Permit, FString
     if (!LD_TRACED(LDActions_AutoRecasts,RunAutoRecasts(Mode->GetAuthorityNowMs(),Error))) { return false; }
     // Camp members submit their basic attacks through the same entry first, so they are admitted below.
     if (!Mode->Camps) { Error=TEXT("Camp intents require the camp owner of this match."); return false; }
-    // #198: camps stay idle (no aggro, chase or attack) while a rest freezes the world.
-    if (!Mode->IsRestPhase(Mode->GetMatchContext()) && !LD_TRACED(LDActions_CampIntents,Mode->Camps->ProcessAuthorityIntents(Permit,Error))) { return false; }
+    // #406: in a mid rest the camps train with the rest lives (aggro, chase and attack); the frozen Boss and dealer wait.
+    if (!LD_TRACED(LDActions_CampIntents,Mode->Camps->ProcessAuthorityIntents(Permit,Error))) { return false; }
     // Direct intents first: an ability may interrupt a basic windup before Navigation starts the next one.
     TArray<FGuid> Entities;
     Records.GetKeys(Entities);
