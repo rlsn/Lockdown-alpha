@@ -56,6 +56,9 @@ def idle_ais(match):
         missing = []
         if not row["learns"]:
             missing.append("no skill placed")
+        # The default Q is placed without any build command, so a placed skill alone does not show configuration.
+        if row["installed_cards"] < 1:
+            missing.append("no card installed")
         if max(row["curve"]["xp"]) <= 0:
             missing.append("no XP gained")
         if missing:

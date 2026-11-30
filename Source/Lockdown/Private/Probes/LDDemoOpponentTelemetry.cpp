@@ -363,6 +363,11 @@ public:
             Value->SetArrayField(TEXT("stat_points"), StatPoints);
             Value->SetNumberField(TEXT("unspent_points"), double(Row.Final.UnspentPoints));
             Value->SetArrayField(TEXT("learns"), Row.Learns);
+            // Cards installed on a skill at the end: the default Q a contender starts with carries none, so only an
+            // accepted install command raises this.
+            int32 InstalledCards = 0;
+            for (const FLDCardInstanceView& Card : Row.Final.Cards) { InstalledCards += Card.Target.Kind == ELDCardTargetKind::Skill ? 1 : 0; }
+            Value->SetNumberField(TEXT("installed_cards"), InstalledCards);
             Value->SetNumberField(TEXT("capture_attempts"), Hold ? Hold->Attempts : 0);
             Value->SetNumberField(TEXT("capture_resumes"), Hold ? Hold->Resumes : 0);
             Value->SetNumberField(TEXT("capture_paused"), Hold ? Hold->Paused : 0);

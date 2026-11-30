@@ -128,6 +128,11 @@ class VerdictTest(unittest.TestCase):
         result = verdict([value])
         self.assert_fails(result, "AI slot 2 (no XP gained)")
         self.assert_fails(result, "AI slot 4 (no skill placed)")
+        # Only the default Q and XP, no build command: the AI never configured a skill.
+        default_only = played(1)
+        default_only["contenders"][2]["learns"] = default_only["contenders"][2]["learns"][:1]
+        default_only["contenders"][2]["installed_cards"] = 0
+        self.assert_fails(verdict([default_only]), "AI slot 1 (no card installed)")
         # The idle human Host is not an AI: it never places a skill or gains XP and that is not a failure.
         self.assertEqual(played(1)["contenders"][0]["learns"], [])
 

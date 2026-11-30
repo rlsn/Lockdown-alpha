@@ -23,6 +23,7 @@ def contender(kind, slot, ident, level_curve, final_level, winner=False, attempt
             "stat_points": [{"id": "stat_physique", "points": 6 if kind == "OpponentAI" else 0},
                             {"id": "stat_thick_skin", "points": 3 if kind == "OpponentAI" else 0}],
             "unspent_points": 0 if kind == "OpponentAI" else 3,
+            "installed_cards": 2 if kind == "OpponentAI" else 0,
             "learns": [{"t_ms": 2000, "level": 1, "id": "craft_q_targeted", "slot": 0},
                        {"t_ms": 50000, "level": 3, "id": "craft_w_ground", "slot": 1}] if kind == "OpponentAI" else [],
             "curve": {"t_ms": times, "level": level_curve, "xp": [0] * len(times)}}
