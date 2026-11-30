@@ -90,9 +90,27 @@ void LDSkillCraft::ApplySupport(FLDDemoAbilityValues& Values)
     if (Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==ELDDemoEffectOp::DualDamage; }))
     {
         int64 ShareBp=0;
-        for (FLDDemoEffectDefinition& Row : Values.Effects)
+        const auto Typed=[&Values](ELDDemoDamageType Type, int32 Skip) -> int32
         {
-            if (Row.GetOp()==ELDDemoEffectOp::Damage && Row.AdaptiveRatioBp>0) { ShareBp+=Row.AdaptiveRatioBp; Row.AdaptiveRatioBp=0; }
+            return Values.Effects.IndexOfByPredicate([&Values, Type, Skip](const FLDDemoEffectDefinition& Row)
+                { return &Row!=&Values.Effects[Skip] && Row.GetOp()==ELDDemoEffectOp::Damage && Row.AdaptiveRatioBp==0
+                    && Row.DamageType==Type; });
+        };
+        for (int32 Index=Values.Effects.Num()-1; Index>=0; --Index)
+        {
+            FLDDemoEffectDefinition& Row=Values.Effects[Index];
+            if (Row.GetOp()!=ELDDemoEffectOp::Damage || Row.AdaptiveRatioBp<=0) { continue; }
+            ShareBp+=Row.AdaptiveRatioBp;
+            Row.AdaptiveRatioBp=0;
+            // The emptied adaptive row joins the component of its type, so each type keeps one row whatever the card order.
+            const int32 Into=Typed(Row.DamageType,Index);
+            if (Into!=INDEX_NONE)
+            {
+                FLDDemoEffectDefinition& Held=Values.Effects[Into];
+                Held.BaseP2+=Row.BaseP2;Held.ADRatioBp+=Row.ADRatioBp;Held.APRatioBp+=Row.APRatioBp;
+                Held.MaxHPRatioBp+=Row.MaxHPRatioBp;Held.ResistRatioBp+=Row.ResistRatioBp;
+                Values.Effects.RemoveAt(Index);
+            }
         }
         const auto Component=[&Values](ELDDemoDamageType Type) -> FLDDemoEffectDefinition&
         {

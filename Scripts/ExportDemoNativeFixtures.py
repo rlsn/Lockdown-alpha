@@ -251,6 +251,8 @@ def card_terms(value, result):
     elif op == "craft_cost":
         result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
         result["RatioBp"] = scalar(value["hp"]) if "hp" in value else 0
+        result["MultiplierBp"] = scalar(value["vulnerable"]) if "vulnerable" in value else 0
+        result["ExtraDurationMs"] = scalar(value["vulnerable_duration"]) if "vulnerable_duration" in value else 0
     elif op == "kill_growth" and "assist_ratio" in value:
         result["RatioBp"] = scalar(value["assist_ratio"])
     # Issue #292 P5 cards.
@@ -343,6 +345,34 @@ def card_terms(value, result):
         result["DurationMs"] = scalar(value["window"])
         result["IntervalMs"] = scalar(value["cooldown"])
         result["AmountMs"] = 0
+    elif op == "push_crash":
+        result["DurationMs"] = scalar(value["body_stun"])
+        result["SecondaryDurationMs"] = scalar(value["wall_stun"])
+        result["ExtraDurationMs"] = 0
+    elif op == "tether":
+        result["DistanceCm"] = rational(value["length"])
+        result["RadiusCm"] = rational(value["break"])
+    elif op == "projectile_fan":
+        result["BasicCount"] = value["extra"]
+    elif op == "tape":
+        result["DistanceCm"] = rational(value["length"])
+        result["SecondaryDurationMs"] = scalar(value["stun"])
+        result["RatioBp"] = scalar(value["slow"])
+        result["SecondaryRatioBp"] = 0
+        result["ExtraDurationMs"] = scalar(value["slow_duration"])
+    elif op == "bag_slide":
+        result["ExtraDistanceCm"] = rational(value["push"])
+    elif op == "demolish":
+        result["MultiplierBp"] = scalar(value["ratio"])
+        result["RatioBp"] = 0
+    elif op == "escort_bag":
+        result["BaseP2"] = scalar(value["hp"])
+        result["DistanceCm"] = rational(value["offset"])
+    elif op == "lock_break":
+        result["DurationMs"] = scalar(value["unlockable"])
+    elif op == "flop":
+        result["DistanceCm"] = rational(value["reach"])
+        result["SecondaryDurationMs"] = scalar(value["stun"])
     elif op == "martial_scholar":
         result["LimitP2"] = scalar(value["ad_threshold"])
         result["Count"] = value["ap_threshold"]

@@ -622,6 +622,12 @@
       "height": 128
     },
     {
+      "id": "icon_card_smear",
+      "sha256": "04329ec322c02bfd55a30c3aa772669f7328d68d859236a2a21e75fc08a0f129",
+      "width": 128,
+      "height": 128
+    },
+    {
       "id": "icon_card_solid_punch",
       "sha256": "bc01257fe2828e6248fd8c70045c91e581b022efde870db80c66922abd624980",
       "width": 128,

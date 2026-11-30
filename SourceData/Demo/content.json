@@ -8900,7 +8900,7 @@
       "name_key": "build_ap_push.name",
       "name_text": "隔山打牛",
       "description_key": "build_ap_push.description",
-      "description_text": "位移距离随法强变长，撞击改为魔法伤害并另加法强的 [impact_magic.ratio]%；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "位移距离随法强变长，撞击改为魔法伤害并按法强加成；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_ap_push"
     },
     {

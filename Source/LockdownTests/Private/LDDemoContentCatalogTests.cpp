@@ -1408,14 +1408,14 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
-    if (!TestEqual(TEXT("Twenty-four passive and seventy build cards"), Definitions.Cards.Num(), 94)) { return false; }
+    if (!TestEqual(TEXT("Twenty-six passive and ninety-one build cards"), Definitions.Cards.Num(), 117)) { return false; }
     int32 Forms[int32(ELDCardForm::Count)] = {};
     int32 Types[int32(ELDCardType::Count)] = {};
     uint16 Previous = 199;
     for (const FLDDemoCardDefinition& Row : Definitions.Cards)
     {
-        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-370"), *Row.Id),
-            Row.NativeId > Previous && Row.NativeId <= 370);
+        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-399"), *Row.Id),
+            Row.NativeId > Previous && Row.NativeId <= 399);
         Previous = Row.NativeId;
         ++Forms[int32(Row.Form)];
         ++Types[int32(Row.Type)];

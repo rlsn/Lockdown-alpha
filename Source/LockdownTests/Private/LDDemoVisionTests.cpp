@@ -1296,7 +1296,7 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("An unknown hit look is refused"), LDObservation::ValidateUnit(UnknownHitLook,Error));
     FLDObservedUnitView UnknownHitFlags = UnknownHitLook;
     UnknownHitFlags.HitLook = ELDObservedHitLook::None;
-    UnknownHitFlags.HitFlags = 0x80;
+    UnknownHitFlags.HitFlags = 0x08;
     TestFalse(TEXT("Unknown impact flags are refused"), LDObservation::ValidateUnit(UnknownHitFlags,Error));
     UnknownHitFlags.HitFlags = LDObservation::ShieldBroken;
     TestFalse(TEXT("A shield cannot break without absorbing this hit"), LDObservation::ValidateUnit(UnknownHitFlags,Error));
