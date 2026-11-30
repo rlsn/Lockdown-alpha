@@ -274,9 +274,10 @@ namespace LDProgression
     // blank provides; Broken: a card already there that this one leaves without its terms, None when it is this card) or Exclusive
     // (the card shares its exclusive key with ExclusiveWith) when LDSkillCraft::Legal refuses the
     // set; Uncastable when LDSkillCraft::Castable does (the composed momentum cost CostP2 past a full bar, or a health cost
-    // reaching the whole max HP). Full past the shared capacity. Serial (an owned copy) leaves its place first, so a move or
+    // reaching the whole max HP); Overstacked when the composer cannot fold the set (LDSkillCraft::Composes: a flight
+    // factor multiplied past its bounds). Full past the shared capacity. Serial (an owned copy) leaves its place first, so a move or
     // a re-target counts only once. Reason: what the server returns (None when it Fits).
-    enum class EInstallFit : uint8 { Fits, Target, Delivery, MissingTerms, Exclusive, Uncastable, Full };
+    enum class EInstallFit : uint8 { Fits, Target, Delivery, MissingTerms, Exclusive, Uncastable, Overstacked, Full };
     struct FInstallCheck
     {
         EInstallFit Fit = EInstallFit::Fits;

@@ -559,6 +559,19 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
     return OutCostP2<=MaxMomentumP2;
 }
 
+bool LDSkillCraft::Composes(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards)
+{
+    FLDDemoAbilityValues Values=Blank;
+    int64 WindupMs=0;
+    FString Error;
+    for (const FLDDemoCardDefinition* Card : Cards)
+    {
+        if (!Card) { return false; }
+        if (Card->Form==ELDCardForm::Build && !AddCopy(Mode,Card->Effects,Values,WindupMs,Error,Card->NativeId)) { return false; }
+    }
+    return true;
+}
+
 bool LDSkillCraft::IsZoneOp(ELDDemoEffectOp Op)
 {
     return Op==ELDDemoEffectOp::Zone || Op==ELDDemoEffectOp::ZoneDamage || Op==ELDDemoEffectOp::ZoneSlow

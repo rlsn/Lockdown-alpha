@@ -93,6 +93,7 @@ bool ProgressionCraftedCastable(const FLDDemoContentDefinitions& Content, const 
     // Every card's required host terms are present and no exclusive key repeats (LDSkillCraft::Legal).
     int32 Offending = INDEX_NONE;
     return LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, CostP2)
+        && LDSkillCraft::Composes(Host->Target.Mode, Host->Values, Cards)
         && LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending);
 }
 
@@ -869,6 +870,11 @@ LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDef
         if (!LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, Out.CostP2))
         {
             return Refuse(EInstallFit::Uncastable, ELDGrowthReason::InvalidTarget);
+        }
+        // A set the composer refuses never compiles: the skill would never release.
+        if (!LDSkillCraft::Composes(Host->Target.Mode, Host->Values, Cards))
+        {
+            return Refuse(EInstallFit::Overstacked, ELDGrowthReason::InvalidTarget);
         }
     }
     if (InstalledCards(Content, Trial) >= CardCapacity(Content.Parameters, Trial.Level))

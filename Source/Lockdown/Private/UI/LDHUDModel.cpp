@@ -3100,6 +3100,7 @@ LDHUD::ECraftFit LDHUD::CraftFitOf(const LDProgression::FInstallCheck& Check)
     case LDProgression::EInstallFit::MissingTerms: return ECraftFit::Terms;
     case LDProgression::EInstallFit::Exclusive: return ECraftFit::Exclusive;
     case LDProgression::EInstallFit::Uncastable: return ECraftFit::Momentum;
+    case LDProgression::EInstallFit::Overstacked: return ECraftFit::Refused;
     case LDProgression::EInstallFit::Full: return ECraftFit::Full;
     default: return ECraftFit::Refused;
     }
@@ -3129,6 +3130,7 @@ FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const 
                 *HudPoints(Content.Parameters.Momentum.MaxP2));
         }
         return TEXT("装上后耗血达到生命上限，放不出来");
+    case LDProgression::EInstallFit::Overstacked: return TEXT("叠加过多，装上后技能无法合成");
     case LDProgression::EInstallFit::Full: return FString::Printf(TEXT("构筑格已满 %d/%d"),Installed,Capacity);
     default: break;
     }
