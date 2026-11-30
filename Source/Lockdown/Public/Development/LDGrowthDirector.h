@@ -59,7 +59,8 @@ public:
     // reward composite without a death fact. Returns a ticket for DevGrantStatus, or 0 with Error when the fixture,
     // match, contender or amount refuse it.
     uint64 DevGrantReward(const FGuid& ContenderId, int64 XP, FString& Error);
-    // Only the armed evaluation's AI slots may replace their earned level-up draws; installation still uses build commands.
+    // Named cards replace the earned level-up draws of the levels XP crosses (who may: LDDevGrowthFixture::AdmitsLevelCards);
+    // installation still uses build commands.
     uint64 DevGrantEvaluationReward(const FGuid& ContenderId, int64 XP, const TArray<FName>& LevelCards, FString& Error);
     ELDDevGrantStatus DevGrantStatus(uint64 Ticket, FString& Detail) const;
     // DEV test command (LDDevTestProtocol.h) of ContenderId's own owning connection: refused unless the fixture admits

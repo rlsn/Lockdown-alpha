@@ -923,9 +923,10 @@ uint64 ALDGrowthDirector::DevGrantEvaluationReward(const FGuid& ContenderId, int
 {
     if (!LDDevGrowthFixture::Admit(GetWorld(), Error)) { return 0; }
     const FLDEvaluationSeeds* Seeds = LDEvaluationSeeds::Armed();
-    if (LevelCards.IsEmpty() || !GrowthEvaluationAI(Seeds, ContenderId))
+    if (LevelCards.IsEmpty()
+        || !LDDevGrowthFixture::AdmitsLevelCards(LDDevGrowthFixture::IsSwitchPresent(), Seeds != nullptr, GrowthEvaluationAI(Seeds, ContenderId)))
     {
-        Error = TEXT("A component preset needs a nonempty grant list and an armed evaluation AI slot.");
+        Error = TEXT("A component preset needs a nonempty grant list and an armed evaluation AI slot, or -LDDevGrowthFixture without an evaluation.");
         return 0;
     }
     const uint64 Ticket = DevGrantReward(ContenderId, XP, Error);
@@ -969,7 +970,8 @@ bool ALDGrowthDirector::CommitDevGrants(const FLDGameplayWritePermit& Permit, FS
         else
         {
             const FLDEvaluationSeeds* Seeds = LDEvaluationSeeds::Armed();
-            if (!GrowthEvaluationAI(Seeds, Grant.Contender))
+            if (!LDDevGrowthFixture::AdmitsLevelCards(LDDevGrowthFixture::IsSwitchPresent(), Seeds != nullptr,
+                GrowthEvaluationAI(Seeds, Grant.Contender)))
             {
                 Grant.Status = ELDDevGrantStatus::Rejected;
                 Grant.Detail = TEXT("The armed evaluation AI slot no longer matches the component preset.");

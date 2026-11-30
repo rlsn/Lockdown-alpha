@@ -30,4 +30,9 @@ bool LDDevGrowthFixture::Admit(const UWorld* World, FString& Error)
     return true;
 }
 
+bool LDDevGrowthFixture::AdmitsLevelCards(bool bSwitchPresent, bool bEvaluationArmed, bool bEvaluationAI)
+{
+    return bEvaluationArmed ? bEvaluationAI : bSwitchPresent;
+}
+
 #endif

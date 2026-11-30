@@ -705,6 +705,12 @@ bool GrowthTestRunDevFixture(FAutomationTestBase& Test)
     bool bGood = Test.TestFalse(TEXT("The rules run carries no -LDDevGrowthFixture switch"), LDDevGrowthFixture::IsSwitchPresent());
     bGood &= Test.TestTrue(TEXT("Without the switch the fixture admits no caller and says why"),
         !LDDevGrowthFixture::Admit(nullptr, Error) && Error.Contains(TEXT("-LDDevGrowthFixture")));
+    // Named level cards: an armed evaluation keeps them to its AI slots; without one only the switch admits any contender, so
+    // the in-game test menu (Admit without the switch) never hands a human a chosen card.
+    bGood &= Test.TestTrue(TEXT("Level cards reach any contender only under the switch, and only AI slots while an evaluation is armed"),
+        !LDDevGrowthFixture::AdmitsLevelCards(false, false, false) && LDDevGrowthFixture::AdmitsLevelCards(true, false, false)
+        && !LDDevGrowthFixture::AdmitsLevelCards(true, true, false) && !LDDevGrowthFixture::AdmitsLevelCards(false, true, false)
+        && LDDevGrowthFixture::AdmitsLevelCards(false, true, true) && LDDevGrowthFixture::AdmitsLevelCards(true, true, true));
     {
         const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
             .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);

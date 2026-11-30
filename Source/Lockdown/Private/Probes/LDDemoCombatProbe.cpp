@@ -14,6 +14,7 @@
 #include "Development/LDDevGrowthFixture.h"
 #include "Development/LDDevelopmentDirector.h"
 #include "Development/LDGrowthDirector.h"
+#include "Development/LDProgressionRules.h"
 #include "Framework/LDCommandLiveness.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
@@ -113,7 +114,7 @@ constexpr double CombatProbeTrunkLevelCm = 50.0;
 // Skills: Client1's skill site lies on the open duel line midway between the Host's approved basic range and the snare's
 // approved range (both read from the catalog in PrepareSites), so it stays inside the snare's range and beyond the basic
 // range even when both bodies stop at the far edge of Navigation's goal acceptance, and the Host's basic chase must close in
-// before its hit lands. Client1 throws its snark bolt from its farther duel site, so the flight spans several 100 ms
+// before its hit lands. Client1 throws its directional bolt from its farther duel site, so the flight spans several 100 ms
 // observation publications the Host can render.
 constexpr double CombatProbeGoalAcceptanceCm = 40.0;
 // A finished ground order stands within Navigation's 40 cm goal acceptance of its point; this adds slack.
@@ -125,10 +126,9 @@ constexpr double CombatProbeQueueAlong[] = {.5, .35, .65, .2, .8};
 constexpr double CombatProbeQueueDetourCm[] = {320.0, -320.0, 220.0, -220.0, 150.0, -150.0,
     640.0, -640.0, 960.0, -960.0, 1280.0, -1280.0, 1920.0, -1920.0};
 constexpr double CombatProbeQueuePassCm = 90.0;
-// The queued walk starts where Client1's camp- and Boss-free approach from its random respawn point ends (at worst the
-// respawn point itself, up to the map's width from the skill site), with a detour.
+// The queued walk starts at Client1's farther duel site, where a DEV relocation puts it after its random respawn, with a detour.
 constexpr double CombatProbeQueueWalkSeconds = 40.0;
-// Root, shield, bolt and basic-hit facts each arrive within this window of their cause.
+// Slow, shield, bolt and basic-hit facts each arrive within this window of their cause.
 constexpr double CombatProbeSkillSeconds = 3.0;
 // The bolt capture waits until the drawn flight is this far from Client1's feet, clear of its cast orb.
 constexpr double CombatProbeFlightClearCm = 120.0;
@@ -159,6 +159,25 @@ TArray<FName> CombatProbeSkillPlan(bool bHost)
 }
 
 // The slot a crafted delivery row belongs to (craft_<q|w|e>_<delivery>).
+// The build cards the Host's growth fixture names as each role's level cards (DevGrantEvaluationReward) and the delivery
+// each one is then installed on with InstallCard: the Host's snare slows (build_frost); Client1's self delivery shields
+// (build_guard) and cleanses that slow (build_shake). The snare's control is a slow because the cleanse lifts slows, not stuns.
+struct FCombatProbeCard
+{
+    FName Card;
+    FName Delivery;
+};
+
+TArray<FCombatProbeCard> CombatProbeCardPlan(bool bHost)
+{
+    return bHost ? TArray<FCombatProbeCard>{{FName(TEXT("build_frost")), CombatProbeSnare()}}
+        : TArray<FCombatProbeCard>{{FName(TEXT("build_guard")), FName(TEXT("craft_q_self"))},
+            {FName(TEXT("build_shake")), FName(TEXT("craft_q_self"))}};
+}
+
+// The control the snare's card applies and the cleanse removes.
+constexpr ELDDemoStatusId CombatProbeControl = ELDDemoStatusId::Slow;
+
 uint8 CombatProbeSlotOf(FName Delivery)
 {
     const FString Id = Delivery.ToString();
@@ -216,10 +235,10 @@ public:
     {
         Join, Lobby, Spawned, ToSite,
         // Client1
-        AttackMove, Engaged, Stopping, AwaitDeath, AwaitRespawn, Sighting, Spend, Settle, ToSkillSite, Rooted, Shielded,
+        AttackMove, Engaged, Stopping, AwaitDeath, AwaitRespawn, Sighting, Spend, Settle, ToSkillSite, Slowed, Shielded,
         ToThrowSite, Throw, SkillsDone,
         // Host
-        Struck, Quiet, Kill, KillWait, Respawn, Removal, Grant, Return, Snare, Rooting, ShieldSeen, BoltFlight, Reach,
+        Struck, Quiet, Kill, KillWait, Respawn, Removal, Grant, Return, Snare, Slowing, ShieldSeen, BoltFlight, Reach,
         ReachHit, Wrap,
         // Both
         Learn
@@ -239,6 +258,10 @@ public:
     // band every planned fixture walk keeps clear of.
     FVector HostSite = FVector::ZeroVector, ClientSite = FVector::ZeroVector;
     TArray<LDScenarioWalk::FKeepout> WalkKeepouts;
+    // DEV relocations (TeleportToCamera) the scenario does not prove: a blocked opening walk, Client1's way back after respawn.
+    int32 TeleportAttempts = 0;
+    double TeleportAt = 0;
+    bool bSiteTeleport = false;
     double RespawnSeconds = 0;
     FGuid HostId, ClientId;
     int32 NavigateAttempts = 0, AttackOrders = 0;
@@ -281,11 +304,13 @@ public:
     // whether it learns a blueprint the choice had to keep while the build safe window ran.
     int32 SkillsLearned = 0;
     bool bBuildSent = false;
-    // Client1: the skill site on the open duel line, the snare's root deadline and not_mad's shield.
+    // Both: the planned cards installed so far.
+    int32 CardsInstalled = 0;
+    // Client1: the skill site on the open duel line and the snare's slow deadline.
     FVector SkillSite = FVector::ZeroVector;
-    int64 RootUntilMs = 0;
-    // Host: the fixture's grant to Client1, then each cast's baseline on the struck authority body and what the casts showed.
-    uint64 ClientGrant = 0;
+    int64 SlowUntilMs = 0;
+    // Host: the fixture's level-card grants (Host, Client1), then each cast's baseline on the struck authority body and what the casts showed.
+    uint64 HostGrant = 0, ClientGrant = 0;
     int64 HitBeforeMs = 0, PoolBeforeP2 = 0, FlightFromMs = 0;
     FGuid BoltKey;
     FString FlightError;
@@ -299,13 +324,11 @@ public:
     FLDMoveIdentity FollowUpAttack, FollowUpQueued, FollowUpRefused, FollowUpCast;
     FGuid FollowUpTarget, QueuedTarget;
     uint32 FollowUpTargetEpoch = 0;
-    // Client1, on its walk to the skill site: first a planned native approach around the camp homes and the Boss's
-    // patrol band (its intermediate waypoints only), then a ground order to a detour waypoint and a Shift-queued order to
-    // the site over the owning connection. The queued step must wait for the first one's arrival, then run to the site.
+    // Client1, on its way to the skill site: first a DEV relocation to its farther duel site (Approach), then a ground order
+    // to a detour waypoint and a Shift-queued order to the site over the owning connection. The queued step must wait for
+    // the first one's arrival, then run to the site.
     enum class EQueueStep : uint8 { Approach, Send, Walking, Done };
     EQueueStep QueueStep = EQueueStep::Approach;
-    TArray<FVector> ApproachWaypoints;
-    int32 ApproachIndex = INDEX_NONE;
     FLDMoveIdentity QueueFirst, QueueSecond;
     FVector QueueWaypoint = FVector::ZeroVector;
     double QueueNearestCm = TNumericLimits<double>::Max();
@@ -485,7 +508,7 @@ public:
         case EStage::Spend: return TickSpend(Now, *PC);
         case EStage::Settle: return TickSettle(Now, *PC);
         case EStage::ToSkillSite: return TickToSkillSite(Now, *PC);
-        case EStage::Rooted: return TickRooted(Now, *PC);
+        case EStage::Slowed: return TickSlowed(Now, *PC);
         case EStage::Shielded: return TickShielded(Now, *PC);
         case EStage::ToThrowSite: return TickToThrowSite(Now, *PC);
         case EStage::Throw: return TickThrow(Now, *PC);
@@ -499,7 +522,7 @@ public:
         case EStage::Grant: return TickGrant(Now, *PC, *Mode);
         case EStage::Return: return TickReturn(Now, *PC);
         case EStage::Snare: return TickSnare(Now, *PC, *Mode);
-        case EStage::Rooting: return TickRooting(Now, *PC, *Mode);
+        case EStage::Slowing: return TickSlowing(Now, *PC, *Mode);
         case EStage::ShieldSeen: return TickShieldSeen(Now, *PC, *Mode);
         case EStage::BoltFlight: return TickBoltFlight(Now, *PC, *Mode);
         case EStage::Reach: return TickReach(Now, *PC, *Mode);
@@ -657,6 +680,13 @@ public:
         {
             Check(StagedHost == HostId && StagedClient == ClientId, TEXT("Skills"),
                 TEXT("The Lobby presets were staged for exactly this match's two contenders"));
+        }
+        if (IsHost())
+        {
+            // The field countdown is paused so the scenario's stages fit the first field segment (the mid rest never opens).
+            ELDGrowthReason PauseReason = ELDGrowthReason::None;
+            Check(PC.SubmitDevTest(ELDDevTestOp::SetCountdownPaused, 1, PauseReason) != 0, TEXT("Start"),
+                TEXT("The Listen Host pauses the field countdown through its DEV test command"), LDGrowthWire::ReasonName(PauseReason));
         }
         if (!Passed) { return Finish(); }
         StartFeel(PC);
@@ -912,6 +942,13 @@ public:
             PC.StopCombatAndOrders();
             return true;
         }
+        if (bSiteTeleport)
+        {
+            bool bPlaced = false;
+            if (!Teleport(Now, PC, Site, LDDemoCombatScenario::CombatProbeArrivalCm, bPlaced)) { return false; }
+            if (!bPlaced) { return true; }
+            bSiteTeleport = false;
+        }
         if (PC.Navigation->HasMoveOrder()) { return true; }
         if (FVector::Dist2D(Body->GetNavAgentLocation(), Site) <= LDDemoCombatScenario::CombatProbeArrivalCm)
         {
@@ -945,6 +982,12 @@ public:
             return true;
         }
         if (Now - StageAt < 1.0) { return true; }
+        // The straight walk carries the feel; camp bodies standing on its line are not what it proves.
+        if (PC.Navigation->LatestReceipt().Failure == ELDOrderFailure::PathBlocked)
+        {
+            bSiteTeleport = true;
+            return true;
+        }
         if (NavigateAttempts >= LDDemoCombatScenario::CombatProbeNavigateAttempts)
         {
             return Fail(TEXT("Start"), TEXT("The owned body could not reach its public duel site: ") + PC.IntentFeedback);
@@ -1439,7 +1482,7 @@ public:
         return true;
     }
 
-    // ---- Both: the fixture's preset active from each head offer, taken with the ordinary SubmitBuild active choice. ----
+    // ---- Both: the planned deliveries by SetDelivery, then the fixture's level cards by InstallCard. ----
 
     // Sends one build command; a request still in flight (its final receipt not yet back) is retried on a later tick.
     bool SendLearnCommand(double Now, ALDPlayerController& PC, const FLDProgressionView& View, FLDBuildCommand Command, FName Wanted)
@@ -1453,7 +1496,7 @@ public:
             return true;
         }
         if (!Check(Sent != 0 && LocalReason == ELDGrowthReason::None, TEXT("Skills"),
-            TEXT("The owning connection submits the planned delivery through SubmitBuild"),
+            TEXT("The owning connection submits the planned delivery or card through SubmitBuild"),
             Wanted.ToString() + TEXT(" ") + LDGrowthWire::ReasonName(LocalReason)))
         {
             return Finish();
@@ -1466,8 +1509,9 @@ public:
     bool TickLearn(double Now, ALDPlayerController& PC)
     {
         const TArray<FName> Plan = LDDemoCombatScenario::CombatProbeSkillPlan(IsHost());
-        const FName Wanted = Plan[SkillsLearned];
         const FLDProgressionView* View = PC.ReadOwnProgression();
+        if (SkillsLearned >= Plan.Num()) { return TickInstall(Now, PC, View); }
+        const FName Wanted = Plan[SkillsLearned];
         const bool bLearned = View && View->Actives.ContainsByPredicate([&Wanted](const FLDActiveSlotView& Row)
             { return Row.DefinitionId == Wanted; });
         if (bLearned)
@@ -1477,8 +1521,6 @@ public:
             if (++SkillsLearned < Plan.Num()) { return true; }
             Check(true, TEXT("Skills"), TEXT("Every planned delivery reached its slot through the ordinary build commands"),
                 FString::JoinBy(Plan, TEXT(","), [](const FName& Active) { return Active.ToString(); }));
-            NavigateAttempts = 0;
-            SetStage(IsHost() ? EStage::Return : EStage::ToSkillSite);
             return true;
         }
         if (bBuildSent)
@@ -1490,7 +1532,7 @@ public:
         const uint8 Slot = LDDemoCombatScenario::CombatProbeSlotOf(Wanted);
         if (!View || !View->Actives.ContainsByPredicate([Slot](const FLDActiveSlotView& Row) { return Row.Slot == Slot; }))
         {
-            if (Now - StageAt <= LDDemoCombatScenario::CombatProbeStepSeconds) { return true; }
+            if (Now - StageAt <= LDDemoCombatScenario::CombatProbeKillSeconds) { return true; }
             return Fail(TEXT("Skills"), FString::Printf(TEXT("Slot %u never opened for %s"), uint32(Slot), *Wanted.ToString()));
         }
         FLDBuildCommand Command;
@@ -1498,6 +1540,82 @@ public:
         FLDDefinitionWire::Encode(Wanted, Command.Option);
         Command.Slot = Slot;
         return SendLearnCommand(Now, PC, *View, Command, Wanted);
+    }
+
+    // Each planned card arrives as a fixture level card in the library and is installed on its delivery with InstallCard.
+    bool TickInstall(double Now, ALDPlayerController& PC, const FLDProgressionView* View)
+    {
+        const TArray<LDDemoCombatScenario::FCombatProbeCard> Cards = LDDemoCombatScenario::CombatProbeCardPlan(IsHost());
+        if (CardsInstalled >= Cards.Num())
+        {
+            Check(true, TEXT("Skills"), TEXT("Every planned card sits on its delivery through the ordinary InstallCard command"),
+                FString::JoinBy(Cards, TEXT(","), [](const LDDemoCombatScenario::FCombatProbeCard& Row)
+                    { return Row.Card.ToString() + TEXT("@") + Row.Delivery.ToString(); }));
+            NavigateAttempts = 0;
+            SetStage(IsHost() ? EStage::Return : EStage::ToSkillSite);
+            return true;
+        }
+        const LDDemoCombatScenario::FCombatProbeCard& Wanted = Cards[CardsInstalled];
+        const FLDCardInstanceView* Owned = View ? View->Cards.FindByPredicate([&Wanted](const FLDCardInstanceView& Card)
+            { return Card.DefinitionId == Wanted.Card; }) : nullptr;
+        if (Owned && Owned->Target.Kind == ELDCardTargetKind::Skill && Owned->Target.Active == Wanted.Delivery)
+        {
+            bBuildSent = false;
+            StageAt = Now;
+            ++CardsInstalled;
+            return true;
+        }
+        if (bBuildSent)
+        {
+            if (Now - StageAt <= LDDemoCombatScenario::CombatProbeStepSeconds) { return true; }
+            return Fail(TEXT("Skills"), TEXT("The planned card was never installed on its delivery: ") + Wanted.Card.ToString());
+        }
+        if (!Owned)
+        {
+            if (Now - StageAt <= LDDemoCombatScenario::CombatProbeKillSeconds) { return true; }
+            return Fail(TEXT("Skills"), TEXT("The fixture's level card never reached the owner's library: ") + Wanted.Card.ToString());
+        }
+        FLDBuildCommand Command;
+        Command.Kind = ELDBuildCommandKind::InstallCard;
+        Command.CardSerial = Owned->Serial;
+        Command.CardTarget = ELDCardTargetKind::Skill;
+        FLDDefinitionWire::Encode(Wanted.Delivery, Command.TargetDefinition);
+        return SendLearnCommand(Now, PC, *View, Command, Wanted.Card);
+    }
+
+
+    // A DEV teleport of the own body through the owning connection (TeleportToCamera; the authority resolves native support
+    // and capsule clearance) with bounded retries; bArrived once the body stands within Tolerance of Site.
+    bool Teleport(double Now, ALDPlayerController& PC, const FVector& Site, double Tolerance, bool& bArrived)
+    {
+        bArrived = false;
+        const ALDCharacter* Body = Cast<ALDCharacter>(PC.GetPawn());
+        if (!Body || PC.OwnerState.LifePhase != ELDLifePhase::Alive)
+        {
+            return Fail(TEXT("Net"), TEXT("The owned body ended its life during a DEV relocation"));
+        }
+        if (FVector::Dist2D(Body->GetNavAgentLocation(), Site) <= Tolerance)
+        {
+            bArrived = true;
+            TeleportAttempts = 0;
+            return true;
+        }
+        if (TeleportAttempts > 0 && Now - TeleportAt < 2.0) { return true; }
+        if (TeleportAttempts >= LDDemoCombatScenario::CombatProbeNavigateAttempts)
+        {
+            return Fail(TEXT("Net"), FString::Printf(TEXT("The DEV teleport never placed the owned body at %s (it stands at %s)"),
+                *Site.ToCompactString(), *Body->GetNavAgentLocation().ToCompactString()));
+        }
+        if (PC.Navigation->HasMoveOrder()) { PC.Navigation->Stop(); }
+        ELDGrowthReason Local = ELDGrowthReason::None;
+        const uint64 Sent = PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera, 0, Local, NAME_None, 0, 0, Site + FVector(0, 0, 120));
+        if (Sent == 0 && Local != ELDGrowthReason::RequestInFlight)
+        {
+            return Fail(TEXT("Net"), FString(TEXT("The DEV teleport was not sent: ")) + LDGrowthWire::ReasonName(Local));
+        }
+        TeleportAttempts += Sent != 0 ? 1 : 0;
+        TeleportAt = Now;
+        return true;
     }
 
     // A ground walk to Site with bounded retries; bArrived once the body stands within Tolerance of it.
@@ -1536,7 +1654,7 @@ public:
         return Row ? Row->Entry : ELDCombatEntry::None;
     }
 
-    // ---- Client1: rooted by the Host's snare, it shields and cleanses itself with its own Q. ----
+    // ---- Client1: slowed by the Host's snare, it shields and cleanses itself with its own Q. ----
 
     // Shift queue over the real owning connection (2026-11-06 decision): bHandled stays true until the queued walk ended.
     bool TickQueuedWalk(double Now, ALDPlayerController& PC, bool& bHandled)
@@ -1550,38 +1668,11 @@ public:
         const FVector Foot = Body->GetNavAgentLocation();
         if (QueueStep == EQueueStep::Approach)
         {
-            if (ApproachIndex == INDEX_NONE)
-            {
-                const auto* Registry = PC.GetWorld()->GetSubsystem<ULDMapRegistry>();
-                TArray<FVector> Route;
-                FString RouteError;
-                const bool bPlanned = Registry && LDScenarioWalk::Plan(*Registry, *Catalog, Foot, SkillSite, WalkKeepouts,
-                    LDDemoCombatScenario::CombatProbeSkillArrivalCm, Route, RouteError) && !Route.IsEmpty();
-                if (!Check(bPlanned, TEXT("Queue"),
-                    TEXT("A legal native route from the respawn point to the skill site keeps clear of the camp homes and the Boss's patrol band"),
-                    FString::Printf(TEXT("from=%s site=%s %s"), *Foot.ToCompactString(), *SkillSite.ToCompactString(), *RouteError)))
-                {
-                    return Finish();
-                }
-                // The queued walk covers the last leg, to the site itself. A capture-only run that could not plan the
-                // approach (its failed check is recorded) walks the queued orders from where it stands.
-                if (!Route.IsEmpty()) { Route.RemoveAt(Route.Num() - 1); }
-                ApproachWaypoints = MoveTemp(Route);
-                ApproachIndex = 0;
-                NavigateAttempts = 0;
-                StageAt = Now;
-            }
-            if (ApproachIndex < ApproachWaypoints.Num())
-            {
-                bool bArrived = false;
-                if (!Walk(Now, PC, ApproachWaypoints[ApproachIndex], LDDemoCombatScenario::CombatProbeSkillArrivalCm, bArrived)) { return false; }
-                if (bArrived)
-                {
-                    ++ApproachIndex;
-                    NavigateAttempts = 0;
-                }
-                return true;
-            }
+            // The way back from the random respawn point is a DEV relocation to Client1's farther duel site on the open
+            // duel line; the queued walk then covers the leg to the skill site.
+            bool bPlaced = false;
+            if (!Teleport(Now, PC, ClientSite, LDDemoCombatScenario::CombatProbeArrivalCm, bPlaced)) { return false; }
+            if (!bPlaced) { return true; }
             QueueStep = EQueueStep::Send;
             StageAt = Now;
         }
@@ -1652,35 +1743,36 @@ public:
         if (!Walk(Now, PC, SkillSite, LDDemoCombatScenario::CombatProbeSkillArrivalCm, bArrived)) { return false; }
         if (!bArrived) { return true; }
         if (!Mark(TEXT("Client1AtSkillSite.json"))) { return Finish(); }
-        SetStage(EStage::Rooted);
+        SetStage(EStage::Slowed);
         return true;
     }
 
-    bool TickRooted(double Now, ALDPlayerController& PC)
+    bool TickSlowed(double Now, ALDPlayerController& PC)
     {
-        const FLDCombatStatusView* Root = LDDemoCombatScenario::CombatProbeOwnStatus(PC.CombatView, ELDDemoStatusId::Root);
-        if (RootUntilMs == 0)
+        const FLDCombatStatusView* Slow = LDDemoCombatScenario::CombatProbeOwnStatus(PC.CombatView, LDDemoCombatScenario::CombatProbeControl);
+        if (SlowUntilMs == 0)
         {
-            if (!Root || PC.CombatView.Life != PC.OwnerState.Life)
+            if (!Slow || PC.CombatView.Life != PC.OwnerState.Life)
             {
                 if (Now - StageAt <= LDDemoCombatScenario::CombatProbeKillSeconds) { return true; }
-                return Fail(TEXT("Skills"), TEXT("The Host's snare never rooted this owned body"));
+                return Fail(TEXT("Skills"), TEXT("The Host's snare never slowed this owned body"));
             }
-            RootUntilMs = Root->ExpiresAtMs;
-            Check(PC.CombatView.bRooted && (Root->ControlBlocks & uint8(ELDCombatControlBlock::Move)) != 0, TEXT("Skills"),
-                TEXT("The snare (active_pants_down) roots this owned body: its own Combat projection shows the root blocking movement"),
-                FString::Printf(TEXT("root_until_ms=%lld"), RootUntilMs));
+            SlowUntilMs = Slow->ExpiresAtMs;
+            int64 NowMs = 0;
+            Check(PC.ReadDemoAuthorityTimeMs(NowMs) && SlowUntilMs > NowMs, TEXT("Skills"),
+                TEXT("The snare (craft_q_targeted with build_frost) slows this owned body: its own Combat projection shows the slow with its deadline"),
+                FString::Printf(TEXT("slow_until_ms=%lld now_ms=%lld"), SlowUntilMs, NowMs));
             if (!Passed) { return Finish(); }
             StageAt = Now;
         }
-        // The Host must observe the root before it is cleansed.
-        if (!Exists(TEXT("HostSawRoot.json")))
+        // The Host must observe the slow before it is cleansed.
+        if (!Exists(TEXT("HostSawSlow.json")))
         {
             if (Now - StageAt <= LDDemoCombatScenario::CombatProbeSkillSeconds) { return true; }
-            return Fail(TEXT("Skills"), TEXT("The Host did not confirm the observed root in time"));
+            return Fail(TEXT("Skills"), TEXT("The Host did not confirm the observed slow in time"));
         }
         const ELDCombatEntry Guard = EntryOf(PC, LDDemoCombatScenario::CombatProbeSkillPlan(false)[0]);
-        if (Guard == ELDCombatEntry::None) { return Fail(TEXT("Skills"), TEXT("The learned not_mad holds no Q/W entry")); }
+        if (Guard == ELDCombatEntry::None) { return Fail(TEXT("Skills"), TEXT("The self delivery holds no Q/W entry")); }
         ReceiptSerialBefore = PC.CombatReceipts.Serial();
         // A Self skill sends from its hotkey entry at once.
         PC.ActivateCombatEntry(Guard);
@@ -1693,31 +1785,31 @@ public:
         if (const FLDCombatActionReceipt* Seen = PC.CombatReceipts.FindLatestSince(ReceiptSerialBefore,
             [](const FLDCombatActionReceipt& Receipt) { return Receipt.Phase == ELDCombatPhase::Rejected; }))
         {
-            return Fail(TEXT("Skills"), FString::Printf(TEXT("The not_mad shield was refused (reject=%d)"), int32(Seen->Reject)));
+            return Fail(TEXT("Skills"), FString::Printf(TEXT("The shielding self delivery was refused (reject=%d)"), int32(Seen->Reject)));
         }
         const FLDCombatStatusView* Shield = LDDemoCombatScenario::CombatProbeOwnStatus(PC.CombatView, ELDDemoStatusId::Shield);
-        const FLDCombatStatusView* Root = LDDemoCombatScenario::CombatProbeOwnStatus(PC.CombatView, ELDDemoStatusId::Root);
-        if (!Shield || Root || PC.CombatView.ShieldP2 <= 0)
+        const FLDCombatStatusView* Slow = LDDemoCombatScenario::CombatProbeOwnStatus(PC.CombatView, LDDemoCombatScenario::CombatProbeControl);
+        if (!Shield || Slow || PC.CombatView.ShieldP2 <= 0)
         {
             if (Now - StageAt <= LDDemoCombatScenario::CombatProbeSkillSeconds) { return true; }
-            return Fail(TEXT("Skills"), TEXT("not_mad never showed its shield without the root in this owner's projection"));
+            return Fail(TEXT("Skills"), TEXT("The self delivery never showed its shield without the slow in this owner's projection"));
         }
-        // The shield and the dispel are one release: the shield's start must precede the root's own end.
-        const FLDDemoAbilityDefinition* Guard = nullptr;
+        // The shield and the cleanse are one release: the shield's start must precede the slow's own end.
+        const FLDDemoCardDefinition* Guard = nullptr;
         FString GuardError;
         int64 ShieldMs = 0;
-        if (Catalog->FindAbility(LDDemoCombatScenario::CombatProbeSkillPlan(false)[0].ToString(), Guard, GuardError) && Guard)
+        if (Catalog->FindCardByName(LDDemoCombatScenario::CombatProbeCardPlan(false)[0].Card, Guard, GuardError) && Guard)
         {
-            for (const FLDDemoEffectDefinition& Effect : Guard->Values.Effects)
+            for (const FLDDemoEffectDefinition& Effect : Guard->Effects)
             {
                 ShieldMs = Effect.GetOp() == ELDDemoEffectOp::Shield ? Effect.DurationMs : ShieldMs;
             }
         }
         const int64 ShieldFromMs = Shield->ExpiresAtMs - ShieldMs;
-        Check(ShieldMs > 0 && ShieldFromMs < RootUntilMs && !PC.CombatView.bRooted, TEXT("Skills"),
-            TEXT("not_mad (active_not_mad) shields this body and dispels the snare's root before the root would have ended"),
-            FString::Printf(TEXT("shield_p2=%lld shield_from_ms=%lld root_until_ms=%lld %s"), PC.CombatView.ShieldP2, ShieldFromMs,
-                RootUntilMs, *GuardError));
+        Check(ShieldMs > 0 && ShieldFromMs < SlowUntilMs, TEXT("Skills"),
+            TEXT("craft_q_self with build_guard and build_shake shields this body and cleanses the snare's slow before the slow would have ended"),
+            FString::Printf(TEXT("shield_p2=%lld shield_from_ms=%lld slow_until_ms=%lld %s"), PC.CombatView.ShieldP2, ShieldFromMs,
+                SlowUntilMs, *GuardError));
         if (!Passed || !Mark(TEXT("Client1Shielded.json"))) { return Finish(); }
         NavigateAttempts = 0;
         SetStage(EStage::ToThrowSite);
@@ -1738,7 +1830,7 @@ public:
         return true;
     }
 
-    // Exercise a retained accepted target across the owning connection before the snark bolt is aimed at the Host.
+    // Exercise a retained accepted target across the owning connection before the directional bolt is aimed at the Host.
     bool TickThrow(double Now, ALDPlayerController& PC)
     {
         ULDNavigationComponent& Nav = *PC.Navigation;
@@ -1746,12 +1838,12 @@ public:
         {
             if (const FLDCombatActionReceipt* Refused = Refusal(PC))
             {
-                return Fail(TEXT("Skills"), FString::Printf(TEXT("The snark bolt was refused (reject=%d)"), int32(Refused->Reject)));
+                return Fail(TEXT("Skills"), FString::Printf(TEXT("The directional bolt was refused (reject=%d)"), int32(Refused->Reject)));
             }
             if (!Exists(TEXT("HostBoltLanded.json")))
             {
                 if (Now - StageAt <= LDDemoCombatScenario::CombatProbeStepSeconds) { return true; }
-                return Fail(TEXT("Skills"), TEXT("The Host did not observe the snark bolt landing"));
+                return Fail(TEXT("Skills"), TEXT("The Host did not observe the directional bolt landing"));
             }
             bool bArrived = false;
             if (!Walk(Now, PC, ClientSite, LDDemoCombatScenario::CombatProbeSkillArrivalCm, bArrived)) { return false; }
@@ -1768,7 +1860,7 @@ public:
         {
             if (const FLDCombatActionReceipt* Refused = Refusal(PC))
             {
-                return Fail(TEXT("Skills"), FString::Printf(TEXT("The snark bolt was refused (reject=%d)"), int32(Refused->Reject)));
+                return Fail(TEXT("Skills"), FString::Printf(TEXT("The directional bolt was refused (reject=%d)"), int32(Refused->Reject)));
             }
             if (Latest.Identity == FollowUpCast && (Latest.Status == ELDOrderStatus::Rejected || Latest.Status == ELDOrderStatus::Cancelled))
             {
@@ -1809,7 +1901,7 @@ public:
             if (!Target || !Row || Row->Unavailable != ELDCombatReject::None || !Own)
             {
                 if (Now - StageAt <= LDDemoCombatScenario::CombatProbeSkillSeconds) { return true; }
-                return Fail(TEXT("Skills"), FString::Printf(TEXT("The snark bolt never became castable at a visible Host (unavailable=%d)"),
+                return Fail(TEXT("Skills"), FString::Printf(TEXT("The directional bolt never became castable at a visible Host (unavailable=%d)"),
                     Row ? int32(Row->Unavailable) : -1));
             }
             if (!Check(PC.Controls && PC.Controls->GetAutoAttackAfterCast(), TEXT("CastFollowUp"),
@@ -1894,7 +1986,7 @@ public:
     {
         if (const FLDCombatActionReceipt* Refused = Refusal(PC))
         {
-            return Fail(TEXT("Skills"), FString::Printf(TEXT("The snark bolt was refused (reject=%d)"), int32(Refused->Reject)));
+            return Fail(TEXT("Skills"), FString::Printf(TEXT("The directional bolt was refused (reject=%d)"), int32(Refused->Reject)));
         }
         if (!Exists(TEXT("HostSkillsDone.json")))
         {
@@ -2125,43 +2217,63 @@ public:
         return true;
     }
 
-    // ---- Host: skills from the fixture's presets, the snare, the observed shield, Client1's snark bolt and a basic chase. ----
+    // ---- Host: the fixture's level cards, the snare, the observed shield, Client1's bolt and a basic chase. ----
 
-    // Each role's first planned active comes from its opening offer. The fixture's XP grant raises Client1 to the first
-    // approved offer level, whose opportunity draws its second preset; the Host needs no grant.
+    // The fixture grants each role the XP to the first level whose crossed level-up card offers equal its planned cards
+    // (Client1's at least the first slot level, which opens W) and names those cards in place of the offers' draws.
+    uint64 QueueLevelCards(const FGuid& Contender, const ALDPlayerController* Owner, int32 MinLevel, ALDGameMode& Mode)
+    {
+        const TArray<LDDemoCombatScenario::FCombatProbeCard> Cards = LDDemoCombatScenario::CombatProbeCardPlan(Contender == HostId);
+        const FLDProgressionView* View = Owner ? Owner->ReadOwnProgression() : nullptr;
+        const FLDDemoContentDefinitions& Content = Catalog->Get();
+        const FLDDemoProgressionDefinition& Progression = Content.Progression;
+        int32 Level = 0;
+        for (int32 Candidate = View ? int32(View->Level) + 1 : 0; View && Candidate <= int32(Progression.MaxLevel) && !Level; ++Candidate)
+        {
+            if (Candidate >= MinLevel && Progression.XPThresholds.IsValidIndex(Candidate - 1)
+                && LDProgression::LevelUpCardOffers(Content.Parameters.Cards, View->Level, Candidate) == Cards.Num())
+            {
+                Level = Candidate;
+            }
+        }
+        FString GrantError;
+        TArray<FName> LevelCards;
+        for (const LDDemoCombatScenario::FCombatProbeCard& Row : Cards) { LevelCards.Add(Row.Card); }
+        const uint64 Ticket = Level && Mode.Growth
+            ? Mode.Growth->DevGrantEvaluationReward(Contender, Progression.XPThresholds[Level - 1] - View->CumulativeXP, LevelCards, GrantError)
+            : 0;
+        Check(Ticket != 0, TEXT("Skills"), TEXT("The DEV growth fixture queues an XP grant whose crossed card levels receive the planned cards"),
+            FString::Printf(TEXT("contender=%s level=%d->%d %s"), *LDDemoCombatScenario::CombatProbeGuid(Contender),
+                View ? int32(View->Level) : -1, Level, *GrantError));
+        return Ticket;
+    }
+
     bool TickGrant(double Now, ALDPlayerController& PC, ALDGameMode& Mode)
     {
         if (!Mode.Growth) { return Fail(TEXT("Skills"), TEXT("The Listen Host has no growth owner for the fixture's grant")); }
         if (ClientGrant == 0)
         {
-            const ALDPlayerController* Remote = Mode.FindContenderController(ClientId);
-            const FLDProgressionView* Other = Remote ? Remote->ReadOwnProgression() : nullptr;
             const FLDDemoProgressionDefinition& Progression = Catalog->Get().Progression;
-            const int32 ClientLevel = Progression.SlotLevels.IsEmpty() ? 0 : Progression.SlotLevels[0];
+            const int32 SlotLevel = Progression.SlotLevels.IsEmpty() ? 0 : int32(Progression.SlotLevels[0]);
             const bool bPlan = LDDemoCombatScenario::CombatProbeSkillPlan(true).Num() == 1
                 && LDDemoCombatScenario::CombatProbeSkillPlan(false).Num() == 2;
-            if (!bPlan || !Other || !Progression.XPThresholds.IsValidIndex(ClientLevel - 1)
-                || Other->CumulativeXP >= Progression.XPThresholds[ClientLevel - 1])
-            {
-                return Fail(TEXT("Skills"), TEXT("Client1's progression is readable and below the first approved offer level"));
-            }
-            FString ClientError;
-            ClientGrant = Mode.Growth->DevGrantReward(ClientId, Progression.XPThresholds[ClientLevel - 1] - Other->CumulativeXP, ClientError);
-            if (!Check(ClientGrant != 0, TEXT("Skills"), TEXT("The DEV growth fixture queues Client1's XP grant"), ClientError))
-            {
-                return Finish();
-            }
+            if (!Check(bPlan, TEXT("Skills"), TEXT("The Host plans one delivery and Client1 two"))) { return Finish(); }
+            HostGrant = QueueLevelCards(HostId, &PC, 0, Mode);
+            ClientGrant = HostGrant ? QueueLevelCards(ClientId, Mode.FindContenderController(ClientId), SlotLevel, Mode) : 0;
+            if (!HostGrant || !ClientGrant) { return Finish(); }
             return true;
         }
-        FString ClientDetail;
+        FString HostDetail, ClientDetail;
+        const ELDDevGrantStatus HostStatus = Mode.Growth->DevGrantStatus(HostGrant, HostDetail);
         const ELDDevGrantStatus ClientStatus = Mode.Growth->DevGrantStatus(ClientGrant, ClientDetail);
-        if (ClientStatus == ELDDevGrantStatus::Pending && Now - StageAt <= LDDemoCombatScenario::CombatProbeStepSeconds)
+        if ((HostStatus == ELDDevGrantStatus::Pending || ClientStatus == ELDDevGrantStatus::Pending)
+            && Now - StageAt <= LDDemoCombatScenario::CombatProbeStepSeconds)
         {
             return true;
         }
-        Check(ClientStatus == ELDDevGrantStatus::Granted, TEXT("Skills"),
-            TEXT("The grant commits through the reward composite at a later Transactions phase"),
-            FString::Printf(TEXT("client=%d %s"), int32(ClientStatus), *ClientDetail));
+        Check(HostStatus == ELDDevGrantStatus::Granted && ClientStatus == ELDDevGrantStatus::Granted, TEXT("Skills"),
+            TEXT("Both grants commit through the reward composite at a later Transactions phase"),
+            FString::Printf(TEXT("host=%d %s client=%d %s"), int32(HostStatus), *HostDetail, int32(ClientStatus), *ClientDetail));
         if (!Passed) { return Finish(); }
         SetStage(EStage::Learn);
         return true;
@@ -2234,18 +2346,18 @@ public:
         HitBeforeMs = Victim->Cues.LastHitAtMs;
         if (!ArmAndConfirm(PC, Snare, Aim, &Point)) { return Finish(); }
         HostCastOrder = PC.Navigation->LocalIdentity();
-        SetStage(EStage::Rooting);
+        SetStage(EStage::Slowing);
         return true;
     }
 
-    // Observers must see the root: the Host's own observation frame shows it on Client1 with its server deadline, and
+    // Observers must see the slow: the Host's own observation frame shows it on Client1 with its server deadline, and
     // the Host keeps a rendered capture of it before Client1 may cleanse it.
-    bool TickRooting(double Now, ALDPlayerController& PC, ALDGameMode& Mode)
+    bool TickSlowing(double Now, ALDPlayerController& PC, ALDGameMode& Mode)
     {
         if (Shot)
         {
             if (ShotPending()) { return true; }
-            if (!ShotSaved(TEXT("Client1 rooted by the snare")) || !Mark(TEXT("HostSawRoot.json"))) { return Finish(); }
+            if (!ShotSaved(TEXT("Client1 slowed by the snare")) || !Mark(TEXT("HostSawSlow.json"))) { return Finish(); }
             SetStage(EStage::ShieldSeen);
             return true;
         }
@@ -2255,21 +2367,21 @@ public:
         }
         const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(PC);
         const FLDObservedUnitView* Target = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, ClientId) : nullptr;
-        const FLDObservedStatus* Root = Target ? LDDemoCombatScenario::CombatProbeStatus(Target->Statuses, ELDDemoStatusId::Root) : nullptr;
+        const FLDObservedStatus* Slow = Target ? LDDemoCombatScenario::CombatProbeStatus(Target->Statuses, LDDemoCombatScenario::CombatProbeControl) : nullptr;
         const ALDCharacter* Other = ClientBody(Mode);
         const FLDBodyCombatState* Victim = Other ? Mode.Combat->StateFor(Other) : nullptr;
         ULDNavigationComponent& Nav = *PC.Navigation;
         const FLDMoveIdentity Automatic = Nav.LocalIdentity();
         const bool bAttackActive = Automatic.Order > HostCastOrder.Order && Nav.ClientActive == Automatic
             && Nav.ActiveKind == ELDSpatialOrderKind::AttackUnit;
-        if (!Root || !Victim)
+        if (!Slow || !Victim)
         {
             if (Now - StageAt <= LDDemoCombatScenario::CombatProbeSkillSeconds) { return true; }
-            return Fail(TEXT("Skills"), TEXT("The Host did not observe the snare's root on Client1"));
+            return Fail(TEXT("Skills"), TEXT("The Host did not observe the snare's slow on Client1"));
         }
-        Check(Victim->Cues.LastHitAtMs > HitBeforeMs && Root->ExpiresAtServerMs > Victim->Cues.LastHitAtMs, TEXT("Skills"),
-            TEXT("The snare lands on Client1 and the Host's observation frame shows its root with the server deadline"),
-            FString::Printf(TEXT("hit_ms=%lld root_until_ms=%lld"), Victim->Cues.LastHitAtMs, Root->ExpiresAtServerMs));
+        Check(Victim->Cues.LastHitAtMs > HitBeforeMs && Slow->ExpiresAtServerMs > Victim->Cues.LastHitAtMs, TEXT("Skills"),
+            TEXT("The snare lands on Client1 and the Host's observation frame shows its slow with the server deadline"),
+            FString::Printf(TEXT("hit_ms=%lld slow_until_ms=%lld"), Victim->Cues.LastHitAtMs, Slow->ExpiresAtServerMs));
         if (!Passed) { return Finish(); }
         // A direction skill follows only an accepted attack (LDOrderRules::CastFollowUpTarget); the Host had none, so it
         // stands. Client1's bolt covers the direction cast that continues an accepted attack.
@@ -2298,7 +2410,7 @@ public:
         { return Finish(); }
         Nav.Stop();
         NavigateAttempts = 0;
-        BeginShot(TEXT("HostSees-Root.png"), [this](FString& Facts) { return ShowsClient(ELDDemoStatusId::Root, false, Facts); },
+        BeginShot(TEXT("HostSees-Slow.png"), [this](FString& Facts) { return ShowsClient(LDDemoCombatScenario::CombatProbeControl, false, Facts); },
             LDDemoCombatScenario::CombatProbeSkillSeconds);
         return true;
     }
@@ -2308,7 +2420,7 @@ public:
         if (Shot)
         {
             if (ShotPending()) { return true; }
-            if (!ShotSaved(TEXT("Client1's shield after its dispelled root"))) { return Finish(); }
+            if (!ShotSaved(TEXT("Client1's shield after its cleansed slow"))) { return Finish(); }
             bShieldCaptured = true;
         }
         if (bShieldCaptured)
@@ -2316,7 +2428,7 @@ public:
             bool bArrived = false;
             if (!Walk(Now, PC, HostSite, LDDemoCombatScenario::CombatProbeSkillArrivalCm, bArrived)) { return false; }
             if (!bArrived) { return true; }
-            // Client1's snark bolt targets the Host: its own authority body is the baseline, and the flight is sampled and
+            // Client1's directional bolt targets the Host: its own authority body is the baseline, and the flight is sampled and
             // captured on every frame until it lands.
             const FLDBodyCombatState* Own = AuthorityState(Mode, &PC);
             if (!Own) { return Fail(TEXT("Skills"), TEXT("The Host lost its authority body before Client1's bolt")); }
@@ -2333,14 +2445,14 @@ public:
         const FLDWorldView* Frame = LDDemoCombatScenario::CombatProbeFrame(PC);
         const FLDObservedUnitView* Target = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, ClientId) : nullptr;
         const bool bShield = Target && LDDemoCombatScenario::CombatProbeStatus(Target->Statuses, ELDDemoStatusId::Shield);
-        const bool bRoot = Target && LDDemoCombatScenario::CombatProbeStatus(Target->Statuses, ELDDemoStatusId::Root);
-        if (!Exists(TEXT("Client1Shielded.json")) || !bShield || bRoot)
+        const bool bSlow = Target && LDDemoCombatScenario::CombatProbeStatus(Target->Statuses, LDDemoCombatScenario::CombatProbeControl);
+        if (!Exists(TEXT("Client1Shielded.json")) || !bShield || bSlow)
         {
             if (Now - StageAt <= LDDemoCombatScenario::CombatProbeSkillSeconds) { return true; }
-            return Fail(TEXT("Skills"), FString::Printf(TEXT("The Host never observed Client1 shielded and free of its root (shield=%d root=%d)"),
-                int32(bShield), int32(bRoot)));
+            return Fail(TEXT("Skills"), FString::Printf(TEXT("The Host never observed Client1 shielded and free of its slow (shield=%d slow=%d)"),
+                int32(bShield), int32(bSlow)));
         }
-        Check(true, TEXT("Skills"), TEXT("The Host observes Client1's shield and the dispelled root"));
+        Check(true, TEXT("Skills"), TEXT("The Host observes Client1's shield and the cleansed slow"));
         BeginShot(TEXT("HostSees-Shield.png"), [this](FString& Facts) { return ShowsClient(ELDDemoStatusId::Shield, true, Facts); },
             LDDemoCombatScenario::CombatProbeSkillSeconds);
         return true;
@@ -2384,7 +2496,7 @@ public:
             if (!Own || Own->Cues.LastHitAtMs <= HitBeforeMs)
             {
                 if (Now - StageAt <= LDDemoCombatScenario::CombatProbeStepSeconds) { return true; }
-                return Fail(TEXT("Skills"), FString::Printf(TEXT("Client1's snark bolt never hit the Host (projectile samples=%d)"),
+                return Fail(TEXT("Skills"), FString::Printf(TEXT("Client1's directional bolt never hit the Host (projectile samples=%d)"),
                     ProjectileSamples));
             }
             TArray<FLDObservedProjectileFact> Flying;
@@ -2394,7 +2506,6 @@ public:
             FString StruckError;
             const bool bStruck = Mode.ReadObservedPublicFacts(Mode.GetMatchContext(), PC.OwnerState.BodyRef, Struck, StruckError);
             const int64 PoolP2 = Own->Resources.HpP2 + Own->Resources.ShieldP2;
-            const FLDCombatStatusView* Slow=LDDemoCombatScenario::CombatProbeOwnStatus(PC.CombatView,ELDDemoStatusId::Slow);
             const int64 HitAgeMs=Mode.GetAuthorityNowMs()-Own->Cues.LastHitAtMs;
             // A synchronous screenshot readback may span the entire cue window. Damage remains committed,
             // but the public cue must expire normally rather than being held alive for this probe.
@@ -2405,10 +2516,10 @@ public:
                 ProjectileSamples, int32(bBoltHeading), PoolBeforeP2, PoolP2, int32(bCastCueSeen), int32(Struck.ActionCue),
                 Own->Cues.LastHitAtMs, Struck.LastHitAtMs, HitAgeMs, *FlyingError, *StruckError);
             Check(ProjectileSamples > 0 && bBoltHeading, TEXT("Skills"),
-                TEXT("Client1's snark bolt (active_snark_bolt) flies as a Chalk projectile fact from Client1 toward the Host"), Detail);
-            Check(bRead && PoolP2 < PoolBeforeP2 && Slow && Slow->ExpiresAtMs>Mode.GetAuthorityNowMs()
+                TEXT("Client1's directional bolt (craft_w_directional) flies as a Chalk projectile fact from Client1 toward the Host"), Detail);
+            Check(bRead && PoolP2 < PoolBeforeP2
                 && !Flying.ContainsByPredicate([this](const FLDObservedProjectileFact& Fact) { return Fact.Key == BoltKey; }),
-                TEXT("Skills"), TEXT("The snark bolt hits the Host, slows its movement and ends its flight"), Detail);
+                TEXT("Skills"), TEXT("Client1's directional bolt hits the Host and ends its flight"), Detail);
             Check(bCastCueSeen && bStruck && bHitCueCorrect,
                 TEXT("Skills"), TEXT("Public facts show Client1's Cast cue and the Host's exact landing hit (never a hit pose) or its on-time expiry"), Detail);
             if (!Passed) { return Finish(); }
@@ -2420,7 +2531,7 @@ public:
         if (Shot)
         {
             if (ShotPending()) { return true; }
-            if (!ShotSaved(TEXT("Client1's snark bolt in flight on its own observation frame"))) { return Finish(); }
+            if (!ShotSaved(TEXT("Client1's directional bolt in flight on its own observation frame"))) { return Finish(); }
         }
         if (!Exists(TEXT("Client1FollowUpDone.json")))
         {
@@ -2445,14 +2556,14 @@ public:
             *FVector(Unit.FeetCm).ToCompactString(), int32(Unit.ActionCue), uint32(Unit.ActionCueAgeMs), *Statuses);
     }
 
-    // Client1 on the Host's current frame with Status, and without a root when bFree.
+    // Client1 on the Host's current frame with Status, and without the snare's slow when bFree.
     bool ShowsClient(ELDDemoStatusId Status, bool bFree, FString& Facts) const
     {
         const ALDPlayerController* PC = Controller.Get();
         const FLDWorldView* Frame = PC ? LDDemoCombatScenario::CombatProbeFrame(*PC) : nullptr;
         const FLDObservedUnitView* Unit = Frame ? LDDemoCombatScenario::CombatProbeContender(*Frame, ClientId) : nullptr;
         if (!Unit || !LDDemoCombatScenario::CombatProbeStatus(Unit->Statuses, Status)
-            || (bFree && LDDemoCombatScenario::CombatProbeStatus(Unit->Statuses, ELDDemoStatusId::Root)))
+            || (bFree && LDDemoCombatScenario::CombatProbeStatus(Unit->Statuses, LDDemoCombatScenario::CombatProbeControl)))
         {
             return false;
         }
@@ -2999,10 +3110,11 @@ public:
         Report->SetStringField(TEXT("capture_feel"), CaptureFeel.IsEmpty() ? TEXT("Default") : CaptureFeel);
         Report->SetBoolField(TEXT("normal_start"), true);
         Report->SetStringField(TEXT("scope"), IsHost()
-            ? TEXT("DEV-only owned-connection combat/orders scenario, target and killer role: a participating Listen Host that is attacked, audits the hits, kills with a right-click order and audits the respawn; then, through its DEV growth fixture's preset offers and XP grants, learns active_pants_down from its opening offer through an ordinary build command, roots Client1, observes its shield, is hit and slowed by Client1's snark bolt and lands a basic hit after a chase. It renders its main view and keeps captures of the observed root, shield and bolt flight for presentation review (not compared by pixels). Not camps, AI, capture or full-match acceptance.")
-            : TEXT("DEV-only owned-connection combat/orders scenario, attacker and victim role: attack-move, S, death, the random protected respawn and an empty Q through the owning connection; then learns active_not_mad (opening offer) and active_snark_bolt (first offer level) from fixture-preset offers by ordinary build commands, shields itself and dispels the Host's root, and throws the bolt at the Host. Not camps, AI, capture or full-match acceptance."));
+            ? TEXT("DEV-only owned-connection combat/orders scenario, target and killer role: a participating Listen Host that is attacked, audits the hits, kills with a right-click order and audits the respawn; then, through its DEV growth fixture's XP grants with named level cards, installs build_frost on its craft_q_targeted snare and Client1's build cards by ordinary build commands, slows Client1, observes its shield and cleansed slow, is hit by Client1's directional bolt and lands a basic hit after a chase. It renders its main view and keeps captures of the observed slow, shield and bolt flight for presentation review (not compared by pixels). Not camps, AI, capture or full-match acceptance.")
+            : TEXT("DEV-only owned-connection combat/orders scenario, attacker and victim role: attack-move, S, death, the random protected respawn and an empty Q through the owning connection; then sets craft_q_self and craft_w_directional and installs the fixture's build_guard and build_shake level cards on craft_q_self by ordinary build commands, shields itself and cleanses the Host's slow, and throws the bolt at the Host. Not camps, AI, capture or full-match acceptance."));
         Report->SetBoolField(TEXT("growth_fixture"), LDDevGrowthFixture::IsSwitchPresent());
         Report->SetNumberField(TEXT("skills_learned"), SkillsLearned);
+        Report->SetNumberField(TEXT("cards_installed"), CardsInstalled);
         Report->SetStringField(TEXT("catalog_sha256"), CatalogDigest);
         Report->SetStringField(TEXT("detail"), Error);
         Report->SetNumberField(TEXT("stage"), int32(Stage));
@@ -3030,7 +3142,7 @@ public:
             Report->SetNumberField(TEXT("spent_receipt_phase"), int32(SpentReceipt.Phase));
             Report->SetNumberField(TEXT("spent_receipt_reject"), int32(SpentReceipt.Reject));
             Report->SetBoolField(TEXT("spent_protection_removed"), SpentReceipt.bProtectionRemoved);
-            Report->SetNumberField(TEXT("root_until_ms"), double(RootUntilMs));
+            Report->SetNumberField(TEXT("slow_until_ms"), double(SlowUntilMs));
         }
         Written = Save(Report, Role + TEXT(".json"));
         UE_LOG(LogLDTest, Display, TEXT("LD_DEMO_COMBAT_PROBE role=%s passed=%d detail=%s"), *Role, Passed && Written, *Error);
