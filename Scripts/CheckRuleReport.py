@@ -229,6 +229,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.SkillCraft.InvariantCopies",
         "Lockdown.Rules.SkillCraft.InvariantCostFloor",
         "Lockdown.Rules.SkillCraft.InvariantDomains",
+        "Lockdown.Rules.SkillCraft.ReleaseMatrix",
         "Lockdown.Rules.SkillCraft.Compatibility",
         "Lockdown.Rules.SkillCraft.CrowdProtection",
         "Lockdown.Rules.SkillCraft.Requires",

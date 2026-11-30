@@ -81,6 +81,11 @@ namespace LDSkillCraft
     LOCKDOWN_API bool Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
         int64 MaxMomentumP2, int64& OutCostP2);
 
+    // Whether the composer folds these build cards (copies repeated) onto the blank of Mode: the install rule refuses a set
+    // AddCopy refuses (a flight factor multiplied past its bounds, a merged term past its domain), so no installed skill
+    // fails to compile.
+    LOCKDOWN_API bool Composes(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards);
+
     // Adds one copy of a generic passive to the terms of a release of Mode: delivery_amp when its delivery mask holds Mode
     // (area, cast range, flight speed, creation life), effect_amp always (knockback and pull distance, stun and slow time,
     // shield and heal amounts, zone life). Copies and cards add their deltas, so the result is order-free. False when

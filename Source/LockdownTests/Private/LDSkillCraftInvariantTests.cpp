@@ -86,12 +86,33 @@ namespace LDSkillCraftInvariantDetail
         return A.Numerator * B.Denominator == B.Numerator * A.Denominator;
     }
 
+    // Timed stats of a self buff, one row per stat in any order.
+    bool SameStats(const TArray<FLDDemoStatBonus>& A, const TArray<FLDDemoStatBonus>& B)
+    {
+        if (A.Num() != B.Num()) { return false; }
+        for (const FLDDemoStatBonus& Left : A)
+        {
+            const FLDDemoStatBonus* Right = B.FindByPredicate([&Left](const FLDDemoStatBonus& Row) { return Row.Stat == Left.Stat; });
+            if (!Right || Right->Amount != Left.Amount || !SameCm(Right->Cm, Left.Cm)) { return false; }
+        }
+        return true;
+    }
+
+    // Every field of the row: AddCopy merges most of them per op, and the first copy of a card-row op (dual_damage ... charge)
+    // takes the whole authored row, so any field can carry an order dependence.
     bool SameRow(const FLDDemoEffectDefinition& A, const FLDDemoEffectDefinition& B)
     {
         return A.GetOp() == B.GetOp() && A.BaseP2 == B.BaseP2 && A.ADRatioBp == B.ADRatioBp && A.APRatioBp == B.APRatioBp
             && A.AdaptiveRatioBp == B.AdaptiveRatioBp && A.MaxHPRatioBp == B.MaxHPRatioBp && A.ResistRatioBp == B.ResistRatioBp
-            && A.Count == B.Count && A.RatioBp == B.RatioBp && A.DurationMs == B.DurationMs && A.ExtraDurationMs == B.ExtraDurationMs
-            && A.DamageType == B.DamageType && SameCm(A.DistanceCm, B.DistanceCm);
+            && A.DamageType == B.DamageType && A.DurationMs == B.DurationMs && A.DelayMs == B.DelayMs && A.RatioBp == B.RatioBp
+            && SameCm(A.DistanceCm, B.DistanceCm) && SameCm(A.RadiusCm, B.RadiusCm) && SameStats(A.Stats, B.Stats)
+            && A.ArmorRatioBp == B.ArmorRatioBp && A.IntervalMs == B.IntervalMs && A.CriticalMultiplierBp == B.CriticalMultiplierBp
+            && A.Trigger == B.Trigger && A.AmountMs == B.AmountMs && A.MultiplierBp == B.MultiplierBp && A.Count == B.Count
+            && A.BasicCount == B.BasicCount && A.SecondaryRatioBp == B.SecondaryRatioBp && A.SecondaryDurationMs == B.SecondaryDurationMs
+            && A.LimitP2 == B.LimitP2 && SameCm(A.StepRate, B.StepRate) && A.Element == B.Element && SameCm(A.AngleDegrees, B.AngleDegrees)
+            && A.CostRatioBp == B.CostRatioBp && A.ExtraDurationMs == B.ExtraDurationMs && SameCm(A.ExtraDistanceCm, B.ExtraDistanceCm)
+            && A.bCenterOnly == B.bCenterOnly && A.bReverse == B.bReverse && A.bAsDash == B.bAsDash && A.bAlwaysCrit == B.bAlwaysCrit
+            && A.DeliveryMask == B.DeliveryMask && A.ScaleStat == B.ScaleStat && A.ScaleTerm == B.ScaleTerm && A.Layer == B.Layer;
     }
 
     // Identical terms regardless of row order (the composer keeps one row per payload operation, one per damage component).
