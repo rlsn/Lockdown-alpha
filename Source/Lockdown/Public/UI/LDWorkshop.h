@@ -193,7 +193,7 @@ private:
     };
     TArray<FFly> Flies;
     uint32 FlyMatch=0;
-    int64 LastUnspent=-1;
+    int64 LastEarned=-1;
     // The stat wedge under a local point (INDEX_NONE: off the ring).
     int32 RingStatAt(FVector2D Local) const;
     // A left press on a card or an option: a click when released in place, a drag once the pointer moves 8 px; while

@@ -19,6 +19,7 @@
 #include "UI/LDUIFonts.h"
 #include "UI/LDUIIcons.h"
 #include "UI/LDWidgets.h"
+#include "UI/LDWorldFeedback.h"
 #include "UI/LDWorkshopModel.h"
 #include "Vision/LDWorldViewRelay.h"
 
@@ -286,15 +287,15 @@ void ULDWorkshop::AllocationApplied(const FLDBuildReceipt&){LDWidgets::PlayCue(t
 void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
 {
     const EMode Previous=Mode;
-    // Points that arrive on the field fly from the own character to the chip (a refund or a sale opens no flight: the page
-    // is open then).
-    const int64 Unspent=Input.Progression&&Input.Progression->bValid?Input.Progression->UnspentPoints:-1;
+    // Points that arrive on the field fly from the own character to the chip: the earned total's rise, so an allocation in
+    // the same view never hides a grant (a sale opens no flight: the page is open then).
+    const int64 Earned=Input.Progression&&Input.Progression->bValid?LDWorldFeedback::PointsEarned(*Input.Progression):-1;
     if(Input.Match!=FlyMatch){FlyMatch=Input.Match;Flies.Reset();}
-    else if(LastUnspent>=0&&Unspent>LastUnspent&&Input.bShown&&Input.Mode==EMode::Closed)
+    else if(LastEarned>=0&&Earned>LastEarned&&Input.bShown&&Input.Mode==EMode::Closed)
     {
-        Flies.Add({Unspent-LastUnspent,UiNow(),Input.OwnScreen});
+        Flies.Add({Earned-LastEarned,UiNow(),Input.OwnScreen});
     }
-    LastUnspent=Unspent;
+    LastEarned=Earned;
     Mode=Input.bShown?Input.Mode:EMode::Closed;
     if(Previous!=EMode::Open&&Mode==EMode::Open)
     {
