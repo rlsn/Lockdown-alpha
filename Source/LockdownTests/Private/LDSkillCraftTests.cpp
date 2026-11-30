@@ -1173,14 +1173,27 @@ bool FLDSkillCraftCrowdProtectionTest::RunTest(const FString& Parameters)
 
     // One release is one link: its extra projectiles, rebounds and transfers keep the first push's share.
     FLDDisplacementChain Cast;
-    const int32 ReleaseA = 0, ReleaseB = 0;
+    const TSharedPtr<FLDCombatCastLedger> ReleaseA = MakeShared<FLDCombatCastLedger>(), ReleaseB = MakeShared<FLDCombatCastLedger>();
     for (int64 At : {0, 100, 200, 300, 400})
     {
         TestEqual(TEXT("Every push of one release keeps the full share"),
-            LDCombatControl::DiminishDisplacement(Cast, At, At + 200, &ReleaseA), int64(10000));
+            LDCombatControl::DiminishDisplacement(Cast, At, At + 200, ReleaseA), int64(10000));
     }
     TestEqual(TEXT("One release never steadies its own target"), Cast.SteadyUntilMs, int64(0));
-    TestEqual(TEXT("A second release is the second link"), LDCombatControl::DiminishDisplacement(Cast, 700, 900, &ReleaseB), int64(6500));
+    TestEqual(TEXT("A second release is the second link"), LDCombatControl::DiminishDisplacement(Cast, 700, 900, ReleaseB), int64(6500));
+    // Interleaved releases: A, B, then A again is still two links.
+    FLDDisplacementChain Mixed;
+    TestEqual(TEXT("A's first push is the first link"), LDCombatControl::DiminishDisplacement(Mixed, 0, 200, ReleaseA), int64(10000));
+    TestEqual(TEXT("B's push is the second link"), LDCombatControl::DiminishDisplacement(Mixed, 100, 300, ReleaseB), int64(6500));
+    TestEqual(TEXT("A's next projectile keeps A's share"), LDCombatControl::DiminishDisplacement(Mixed, 200, 400, ReleaseA), int64(10000));
+    TestEqual(TEXT("Two releases never steady the target"), Mixed.SteadyUntilMs, int64(0));
+    // A freed ledger never matches a later release.
+    FLDDisplacementChain Freed;
+    {
+        const TSharedPtr<FLDCombatCastLedger> Gone = MakeShared<FLDCombatCastLedger>();
+        LDCombatControl::DiminishDisplacement(Freed, 0, 200, Gone);
+    }
+    TestTrue(TEXT("A freed release is forgotten"), Freed.Releases.Num() == 1 && !Freed.Releases[0].Ledger.IsValid());
 
     FLDHardControlBudget Budget;
     TestEqual(TEXT("A control inside the budget lands whole"), LDCombatControl::BudgetHardControl(Budget, 0, 2000), int64(2000));

@@ -357,7 +357,7 @@ void ULDWorkshop::Rebuild()
     }
     // A selection the view no longer holds is dropped (taken or consumed elsewhere).
     if(!Selected.IsNone()&&!Ring.Hand.ContainsByPredicate([this](const FCard& Card){return Card.Key==Selected;})){Selected=NAME_None;}
-    Marked.RemoveAll([this](FName Key){return !Ring.Hand.ContainsByPredicate([Key](const FCard& Card){return Card.Key==Key;});});
+    Marked.RemoveAll([this](FName Key){return !Ring.Hand.ContainsByPredicate([Key](const FCard& Card){return Card.Keys.Contains(Key);});});
     // The shown order: the queue's order, then the stashed batches in the order they were stashed. A batch that left forgets
     // its stash and its fold.
     Stashed.RemoveAll([this](const FGuid& Id){return !Ring.Batches.ContainsByPredicate([&Id](const FBatch& Batch){return Batch.Offer==Id;});});
@@ -1053,14 +1053,19 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     case EHit::Stat:
         if(!StatBar.IsValid()){return;}
         // The field's ring: a left click adds one point, a right click a burst; the page's rows take a point back on the right.
-        if(!IsOpen()){StatBar->Allocate(Hit.Index,bRight?RingBurst:0);}
+        if(!IsOpen()){StatBar->Allocate(Hit.Index,bRight?RingBurst:1);}
         else if(bRight){StatBar->Refund(Hit.Index);}else{StatBar->Allocate(Hit.Index);}
         return;
     case EHit::Mark:
+    {
+        // Each click marks one more copy of the row; past the last copy the row clears.
         if(!Ring.Hand.IsValidIndex(Hit.Index)){return;}
-        if(Marked.Remove(Ring.Hand[Hit.Index].Key)==0){Marked.Add(Ring.Hand[Hit.Index].Key);}
+        const FCard& Card=Ring.Hand[Hit.Index];
+        if(const FName* Next=Card.Keys.FindByPredicate([this](FName Key){return !Marked.Contains(Key);})){Marked.Add(*Next);}
+        else{Marked.RemoveAll([&Card](FName Key){return Card.Keys.Contains(Key);});}
         LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
         return;
+    }
     case EHit::Sell:
         if(Marked.IsEmpty()){Tell(TEXT("先勾选要卖的牌"));return;}
         if(Cards){Cards->SellCards(Marked);}
@@ -1628,8 +1633,15 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
     {
         if(Each.Hit.Kind==EHit::Mark&&Ring.Hand.IsValidIndex(Each.Hit.Index))
         {
-            const bool bMarked=Marked.Contains(Ring.Hand[Each.Hit.Index].Key);
-            if(bMarked){P.Fill(RectOf(Each.Box),LDBroadcast::Orange);PaintCheck(P,Each.Box.Min+FVector2D(5.f,5.f)*U,20.f*U,true,LDBroadcast::Ink);}
+            const FCard& Card=Ring.Hand[Each.Hit.Index];
+            int32 Count=0;for(const FName Key:Card.Keys){Count+=Marked.Contains(Key)?1:0;}
+            // A row of copies shows how many are marked; a single card shows a check.
+            if(Count>0)
+            {
+                P.Fill(RectOf(Each.Box),LDBroadcast::Orange);
+                if(Card.Keys.Num()>1){P.Text(FString::FromInt(Count),Each.Box.GetCenter(),Face(EFace::Figure,20.f,F),LDBroadcast::Ink,FVector2D(.5,.5));}
+                else{PaintCheck(P,Each.Box.Min+FVector2D(5.f,5.f)*U,20.f*U,true,LDBroadcast::Ink);}
+            }
             else{P.Stroke(RectOf(Each.Box),2.f*U,LDBroadcast::White.CopyWithNewOpacity(Shown0==Each.Hit?.9f:.4f),true);}
             continue;
         }

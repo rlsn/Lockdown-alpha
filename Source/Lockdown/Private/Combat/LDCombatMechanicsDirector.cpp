@@ -268,7 +268,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     if (Hit.SourceEntity!=Body.Victim.EntityId)
     {
         const int64 KeepBp=LDCombatControl::DiminishDisplacement(Displacement,NowMs,NowMs+FMath::Max<int64>(Hit.KnockbackMs,0),
-            Hit.CastLedger.Get());
+            Hit.CastLedger);
         if (KeepBp<=0)
         {
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_STEADY t=%lld body=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
@@ -329,6 +329,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     }
     if (!Movement->StartDemoDash(Direction,PushCm,double(PushMs)/1000.,Error,true))
     { Error=TEXT("Knockback: ")+Error; return false; }
+    Body.PushedUntilMs=FMath::Max(Body.PushedUntilMs,NowMs+PushMs);
     if (!WatchKnockbackImpact(Target,Body,Hit,Direction,NowMs,Error)) { return false; }
     UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_KNOCKBACK victim=%s source=%s cm=%.0f ms=%lld pull=%d"),*Body.Victim.EntityId.ToString(),
         *Hit.SourceEntity.ToString(),Hit.KnockbackCm,Hit.KnockbackMs,Hit.bKnockbackPull ? 1 : 0);
@@ -432,8 +433,8 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
                     FVector Way=FVector(Out.X,Out.Y,0.).GetSafeNormal();
                     if (Way.IsNearlyZero()) { Way=Zone.Facing; }
                     if (FVector::DotProduct(Way,Zone.Facing)<CosHalf) { continue; }
-                    // A real knockback in flight is not cut short by the breeze.
-                    if (LDTactical::ActiveRootUntilMs(BlownBody->Knockbacks,NowMs)>0) { continue; }
+                    // A real knockback in flight (its push and its slide) is not cut short by the breeze.
+                    if (BlownBody->PushedUntilMs>NowMs) { continue; }
                     auto* BlownMove=Cast<ULDCharacterMovementComponent>(BlownActor->GetCharacterMovement());
                     const double Keep=double(DisplacementKeepBp(*BlownBody,FootOf(*BlownActor),NowMs))/10000.;
                     FString PushError;

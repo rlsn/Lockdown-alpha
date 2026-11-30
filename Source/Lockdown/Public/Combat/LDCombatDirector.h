@@ -364,6 +364,8 @@ struct FLDBodyCombatState
     // Crowd protection: the forced-displacement diminishing and steady window, and the rolling hard-control budget.
     FLDDisplacementChain Displacement;
     FLDHardControlBudget ControlBudget;
+    // The end of the latest knockback's motion (push and slide): the fan's breeze leaves the body alone until then.
+    int64 PushedUntilMs=0;
     // reflect_stance: enemy flights reaching this body before ReflectUntilMs turn back as its own (ReflectFlight).
     int64 ReflectUntilMs=0;
     // displace_resist: until ResistUntilMs this body keeps ResistKeepBp of the forced displacement it takes.

@@ -182,7 +182,7 @@ private:
     bool bLibraryFits=true;
     // The selected library card (its first copy's key).
     FName Selected;
-    // The library cards marked for the outlet (each row's first copy's key).
+    // The library copies marked for the outlet (copy keys; a row of copies marks one more per click).
     TArray<FName> Marked;
     // Points that arrived on the field, flying to the chip: the gain, when it left and from where (viewport pixels).
     struct FFly
