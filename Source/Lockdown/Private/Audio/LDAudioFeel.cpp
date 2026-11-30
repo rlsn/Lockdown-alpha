@@ -76,6 +76,9 @@ LDAudioFeel::FCastVoice LDAudioFeel::VoiceOf(const FLDObservedCastView& Cast)
     }
     if (LDCastLook::TierOf(Cast) == LDCastLook::ETier::Heavy) { Out.Hit = EVoice::Heavy; }
     if (LDCastLook::TierOf(Cast) == LDCastLook::ETier::None) { Out.Hit = EVoice::None; }
+    Out.Module = LDCastLook::Has(Cast, LDCastLook::Dash) ? ELDAudioCue::SelfDash
+        : LDCastLook::Has(Cast, LDCastLook::Reflect) ? ELDAudioCue::SelfParry
+        : LDCastLook::Has(Cast, LDCastLook::Shield) ? ELDAudioCue::SelfShieldHit : ELDAudioCue::None;
     return Out;
 }
 
@@ -87,6 +90,7 @@ void LDAudioFeel::Release(const UObject& BodyContext, bool bOwnBody, const FLDOb
     const float Gain = bOwnBody ? 1.f : OtherDangerGain;
     Audio->PlaySkillRelease(Voice.Delivery, !bOwnBody, At, Gain);
     if (Voice.Element != ELDSkillVoice::None && Audio->HasOwnSkillRelease(Voice.Element)) { Audio->PlaySkillRelease(Voice.Element, !bOwnBody, At, .6f * Gain); }
+    if (Voice.Module != ELDAudioCue::None) { Audio->PlayAt(Voice.Module, At, ModuleGain * Gain); }
 }
 
 void LDAudioFeel::Impact(const UObject& BodyContext, ELDObservedHitLook Look, uint8 HitFlags, bool bFinisher, const FLDObservedCastView& Cast,

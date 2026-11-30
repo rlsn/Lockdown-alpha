@@ -67,25 +67,23 @@ ELDCombatEntry ALDCombatDirector::EmpowerHostOf(const FLDCombatEntityRecord& Rec
 ELDCombatEntry ALDCombatDirector::AutoHostOf(const FLDCombatEntityRecord& Record) const
 {
     // B01 M-12: the build's identity decides (LDAutoEmpower::HostScore). A slot's skill scores the cards on it, D the cards on it; every host also scores the body cards sharing its family vocabulary (its processor's,
-    // a learned active's own too), so a body card counts where it belongs, not always for the basic. Medals break ties.
+    // a learned active's own too), so a body card counts where it belongs, not always for the basic.
     const FLDDemoContentSnapshot* Content=Catalog();
     TArray<LDAutoEmpower::FHostCandidate> Candidates;
     const auto Score=[this,&Record,Content](ELDCombatEntry Entry, ELDCardTargetKind OnKind, FName Active, uint32 OwnVocab)
     {
         const uint32 Family=LDAutoEmpower::ProcessorVocab(EmpowerProcessorOf(Record,Entry))|OwnVocab;
-        int32 Invested=0, Medals=0;
+        int32 Invested=0;
         for (const FLDInstalledCardValue& Card : Record.Build.Cards)
         {
             const FLDDemoCardDefinition* Definition=nullptr;
             FString Error;
             if (!Content || !Content->FindCardByName(Card.CardId,Definition,Error) || !Definition) { continue; }
-            const bool bMedal=LDProgression::IsMedal(Content->Get(),Card.CardId);
             const bool bOn=Card.TargetKind==OnKind && (OnKind!=ELDCardTargetKind::Skill || Card.Active==Active);
-            if (bOn && bMedal) { Medals+=FMath::Max<int32>(Card.Tier,1); }
-            else if (bOn && OnKind!=ELDCardTargetKind::Body) { ++Invested; }
-            else if (!bMedal && Card.TargetKind==ELDCardTargetKind::Body && (Definition->VocabMask&Family)!=0) { ++Invested; }
+            if (bOn && OnKind!=ELDCardTargetKind::Body) { ++Invested; }
+            else if (Card.TargetKind==ELDCardTargetKind::Body && (Definition->VocabMask&Family)!=0) { ++Invested; }
         }
-        return LDAutoEmpower::HostScore(Invested,OnKind==ELDCardTargetKind::Skill,Medals);
+        return LDAutoEmpower::HostScore(Invested,OnKind==ELDCardTargetKind::Skill);
     };
     for (const ELDCombatEntry Entry : {ELDCombatEntry::Q,ELDCombatEntry::W,ELDCombatEntry::E})
     {
@@ -184,14 +182,14 @@ bool ALDCombatDirector::ApplyEmpowerTerms(const FLDBodyCombatState& Body, const 
     LDAutoEmpower::ApplyForms(*P,Processor,Ability ? Ability->Element : ELDDemoSkillElement::None,Terms.Target,Terms.Values,
         Terms.EmpowerShape);
     if (Processor!=ELDEmpowerProcessor::Strike && Processor!=ELDEmpowerProcessor::Ward) { return true; }
-    // The element layer: the active's element, else its slot medal's.
+    // The element layer: the active's element, else that of an element card on it.
     ELDDemoSkillElement Element=Ability ? Ability->Element : ELDDemoSkillElement::None;
     if (Element==ELDDemoSkillElement::None && Ability)
     {
-        TArray<FLDPassiveEffectRef> Medals;
-        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillElement,{ELDCombatSourceKind::Learned,FName(*Ability->Id)},Medals,Error))
+        TArray<FLDPassiveEffectRef> Elements;
+        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillElement,{ELDCombatSourceKind::Learned,FName(*Ability->Id)},Elements,Error))
         { return false; }
-        for (const FLDPassiveEffectRef& Ref : Medals)
+        for (const FLDPassiveEffectRef& Ref : Elements)
         {
             if (const ELDDemoSkillElement Mapped=FromCardElement(Ref.Effect.Element); Mapped!=ELDDemoSkillElement::None) { Element=Mapped; break; }
         }

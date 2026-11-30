@@ -135,6 +135,30 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_no_hit", ELDDemoCardId, BuildNoHit),
     DEMO_ID("cards", "card_fist_skill", ELDDemoCardId, CardFistSkill),
     DEMO_ID("cards", "card_tough_skin", ELDDemoCardId, CardToughSkin),
+    DEMO_ID("cards", "build_ice", ELDDemoCardId, BuildIce),
+    DEMO_ID("cards", "build_wave", ELDDemoCardId, BuildWave),
+    DEMO_ID("cards", "build_burn_guard", ELDDemoCardId, BuildBurnGuard),
+    DEMO_ID("cards", "build_martial", ELDDemoCardId, BuildMartial),
+    DEMO_ID("cards", "build_ap_push", ELDDemoCardId, BuildApPush),
+    DEMO_ID("cards", "build_tally", ELDDemoCardId, BuildTally),
+    DEMO_ID("cards", "build_ball_kick", ELDDemoCardId, BuildBallKick),
+    DEMO_ID("cards", "build_bowling", ELDDemoCardId, BuildBowling),
+    DEMO_ID("cards", "build_pinball", ELDDemoCardId, BuildPinball),
+    DEMO_ID("cards", "build_leash", ELDDemoCardId, BuildLeash),
+    DEMO_ID("cards", "build_fan_shot", ELDDemoCardId, BuildFanShot),
+    DEMO_ID("cards", "build_desk_fan", ELDDemoCardId, BuildDeskFan),
+    DEMO_ID("cards", "build_tape", ELDDemoCardId, BuildTape),
+    DEMO_ID("cards", "build_slide_bag", ELDDemoCardId, BuildSlideBag),
+    DEMO_ID("cards", "build_follow", ELDDemoCardId, BuildFollow),
+    DEMO_ID("cards", "build_demolish", ELDDemoCardId, BuildDemolish),
+    DEMO_ID("cards", "build_escort", ELDDemoCardId, BuildEscort),
+    DEMO_ID("cards", "build_leap", ELDDemoCardId, BuildLeap),
+    DEMO_ID("cards", "build_vanish", ELDDemoCardId, BuildVanish),
+    DEMO_ID("cards", "build_flop", ELDDemoCardId, BuildFlop),
+    DEMO_ID("cards", "build_desperado", ELDDemoCardId, BuildDesperado),
+    DEMO_ID("cards", "card_smear", ELDDemoCardId, CardSmear),
+    DEMO_ID("cards", "card_pin_amp", ELDDemoCardId, CardPinAmp),
+    DEMO_ID("cards", "build_charge", ELDDemoCardId, BuildCharge),
     DEMO_ID("monsters", "monster_scavenger", ELDDemoMonsterId, MonsterScavenger),
     DEMO_ID("monsters", "monster_guardian", ELDDemoMonsterId, MonsterGuardian),
     DEMO_ID("monsters", "monster_dean", ELDDemoMonsterId, MonsterDean),
@@ -306,6 +330,25 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "all_in", ELDDemoEffectOp, AllIn),
     DEMO_ID("effect_ops", "slide_on", ELDDemoEffectOp, SlideOn),
     DEMO_ID("effect_ops", "lock_break", ELDDemoEffectOp, LockBreak),
+    DEMO_ID("effect_ops", "dual_damage", ELDDemoEffectOp, DualDamage),
+    DEMO_ID("effect_ops", "impact_magic", ELDDemoEffectOp, ImpactMagic),
+    DEMO_ID("effect_ops", "tally_double", ELDDemoEffectOp, TallyDouble),
+    DEMO_ID("effect_ops", "push_crash", ELDDemoEffectOp, PushCrash),
+    DEMO_ID("effect_ops", "push_transfer", ELDDemoEffectOp, PushTransfer),
+    DEMO_ID("effect_ops", "push_rebound", ELDDemoEffectOp, PushRebound),
+    DEMO_ID("effect_ops", "tether", ELDDemoEffectOp, Tether),
+    DEMO_ID("effect_ops", "projectile_fan", ELDDemoEffectOp, ProjectileFan),
+    DEMO_ID("effect_ops", "zone_push", ELDDemoEffectOp, ZonePush),
+    DEMO_ID("effect_ops", "tape", ELDDemoEffectOp, Tape),
+    DEMO_ID("effect_ops", "bag_slide", ELDDemoEffectOp, BagSlide),
+    DEMO_ID("effect_ops", "zone_follow", ELDDemoEffectOp, ZoneFollow),
+    DEMO_ID("effect_ops", "demolish", ELDDemoEffectOp, Demolish),
+    DEMO_ID("effect_ops", "escort_bag", ELDDemoEffectOp, EscortBag),
+    DEMO_ID("effect_ops", "leap", ELDDemoEffectOp, Leap),
+    DEMO_ID("effect_ops", "flop", ELDDemoEffectOp, Flop),
+    DEMO_ID("effect_ops", "low_hp_amp", ELDDemoEffectOp, LowHpAmp),
+    DEMO_ID("effect_ops", "ground_ice", ELDDemoEffectOp, GroundIce),
+    DEMO_ID("effect_ops", "charge", ELDDemoEffectOp, Charge),
 };
 #undef DEMO_ID
 
@@ -678,7 +721,7 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     FLDDemoDailyParameters& D = P.Daily;
     FLDDemoAffixParameters& A = P.Affix;
     FLDDemoExploreParameters& X = P.Explore;
-    FLDDemoMedalParameters& M = P.Medal;
+    FLDDemoElementDropParameters& M = P.ElementDrop;
     struct FFixedField { const TCHAR* Key; const TCHAR* Unit; const TCHAR* Storage; int64* Out; int64 Min; int64 Max; };
     const FFixedField Fixed[] =
     {
@@ -706,14 +749,13 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("DAILY.ExamRespawnBonusSec"), TEXT("ms"), TEXT("ms"), &D.ExamRespawnBonusMs, 1, MAX_int32},
         {TEXT("DAILY.GymDashCooldownCut"), TEXT("ratio"), TEXT("bp"), &D.GymDashCooldownCutBp, 1, 9999},
         {TEXT("AFFIX.Chance"), TEXT("ratio"), TEXT("bp"), &A.ChanceBp, 0, 10000},
-        {TEXT("MEDAL.LevelChance"), TEXT("ratio"), TEXT("bp"), &M.LevelChanceBp, 0, 10000},
-        {TEXT("MEDAL.CampLowChance"), TEXT("ratio"), TEXT("bp"), &M.CampLowChanceBp, 0, 10000},
-        {TEXT("MEDAL.CampHighChance"), TEXT("ratio"), TEXT("bp"), &M.CampHighChanceBp, 0, 10000},
-        {TEXT("MEDAL.CampEliteChance"), TEXT("ratio"), TEXT("bp"), &M.CampEliteChanceBp, 0, 10000},
-        {TEXT("MEDAL.CampAncientChance"), TEXT("ratio"), TEXT("bp"), &M.CampAncientChanceBp, 0, 10000},
-        {TEXT("MEDAL.BossChance"), TEXT("ratio"), TEXT("bp"), &M.BossChanceBp, 0, 10000},
-        {TEXT("MEDAL.EventChance"), TEXT("ratio"), TEXT("bp"), &M.EventChanceBp, 0, 10000},
-        {TEXT("MEDAL.Tier2ReactionBonusRatio"), TEXT("ratio"), TEXT("bp"), &M.Tier2ReactionBonusBp, 1, 100000},
+        {TEXT("ELEMENT.LevelDropChance"), TEXT("ratio"), TEXT("bp"), &M.LevelChanceBp, 0, 10000},
+        {TEXT("ELEMENT.CampLowDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampLowChanceBp, 0, 10000},
+        {TEXT("ELEMENT.CampHighDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampHighChanceBp, 0, 10000},
+        {TEXT("ELEMENT.CampEliteDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampEliteChanceBp, 0, 10000},
+        {TEXT("ELEMENT.CampAncientDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampAncientChanceBp, 0, 10000},
+        {TEXT("ELEMENT.EventDropChance"), TEXT("ratio"), TEXT("bp"), &M.EventChanceBp, 0, 10000},
+        {TEXT("ELEMENT.KillDropChance"), TEXT("ratio"), TEXT("bp"), &M.KillChanceBp, 0, 10000},
         {TEXT("AFFIX.OvertimeAttackSpeed"), TEXT("ratio"), TEXT("bp"), &A.OvertimeAttackSpeedBp, 1, 10000},
         {TEXT("AFFIX.TeambuildXPScale"), TEXT("ratio"), TEXT("bp"), &A.TeambuildXPScaleBp, 10000, 100000},
         {TEXT("AFFIX.BonusHP"), TEXT("ratio"), TEXT("bp"), &A.BonusHPBp, 1, 10000},
@@ -747,12 +789,10 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("DAILY.RumorLeaders"), &D.RumorLeaders}, {TEXT("AFFIX.FridgeCardOffer"), &A.FridgeCardOffer},
         {TEXT("AFFIX.BonusCardOffer"), &A.BonusCardOffer},
         {TEXT("AFFIX.AuditSkillPointsMax"), &A.AuditSkillPointsMax}, {TEXT("EXPLORE.LockerCount"), &X.LockerCount},
-        {TEXT("EXPLORE.LockerCardOffer"), &X.LockerCardOffer}, {TEXT("EXPLORE.PeddlerCardOffer"), &X.PeddlerCardOffer},
-        {TEXT("MEDAL.MaxTier"), &M.MaxTier}})
+        {TEXT("EXPLORE.LockerCardOffer"), &X.LockerCardOffer}, {TEXT("EXPLORE.PeddlerCardOffer"), &X.PeddlerCardOffer}})
     {
         if (!F.SmallInt(Field.Key, *Field.Value, 1, 64)) { return false; }
     }
-    if (!Check.Require(M.MaxTier >= 1 && M.MaxTier <= 3, F.Path, TEXT("MEDAL.MaxTier must lie in 1..3"))) { return false; }
     if (!MsArray(F, TEXT("DAILY.DeliveryLandSec"), 12, D.DeliveryLandMs, Check)) { return false; }
     const auto OfferFits = [&P](int32 Size) { return Size >= P.Cards.OfferSize && Size <= LDPacing::MaxCardOfferSize; };
     return Check.Require(O.StartMs >= O.AnnounceLeadMs && O.StartMs + FMath::Max(O.FlagWindowMs, O.ArenaMs) <= P.FieldSegmentMs
@@ -848,6 +888,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("LIFE.ProtectionSec"), TEXT("ms"), TEXT("ms"), &P.ProtectionMs, 0, MAX_int64},
         {TEXT("SHOWDOWN.KillHealMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.ShowdownKillHealMaxHPBp, 1, 10000},
         {TEXT("SHOWDOWN.KillMomentum"), TEXT("momentum"), TEXT("p2"), &P.ShowdownKillMomentumP2, 1, MAX_int64},
+        {TEXT("PRESENTATION.ThreatHeavyDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.ThreatHeavyDamageBp, 1, 10000},
+        {TEXT("PRESENTATION.ThreatAreaDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.ThreatAreaDamageBp, 1, 10000},
         {TEXT("REGEN.OutOfCombatDelaySec"), TEXT("ms"), TEXT("ms"), &P.OutOfCombatRegenDelayMs, 1, MAX_int64},
         {TEXT("REGEN.OutOfCombatMaxHPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &P.OutOfCombatMaxHPRegenBp, 0, 10000},
         {TEXT("DORM.OutOfCombatDelaySec"), TEXT("ms"), TEXT("ms"), &P.DormRegenDelayMs, 1, MAX_int64},
@@ -874,7 +916,6 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("REWARD.LevelGapXPStep"), TEXT("ratio"), TEXT("bp"), &P.LevelGapXPStepBp, 0, 10000},
         {TEXT("REWARD.LevelGapXPMin"), TEXT("ratio"), TEXT("bp"), &P.LevelGapXPMinBp, 1, 10000},
         {TEXT("REWARD.LevelGapXPMax"), TEXT("ratio"), TEXT("bp"), &P.LevelGapXPMaxBp, 10000, MAX_int64},
-        {TEXT("REWARD.KillMedalChance"), TEXT("ratio"), TEXT("bp"), &P.KillMedalChanceBp, 0, 10000},
         {TEXT("GROWTH.BuildSafeWindowSec"), TEXT("ms"), TEXT("ms"), &P.BuildSafeWindowMs, 1, MAX_int64},
         {TEXT("AI.RetreatHPRatio"), TEXT("ratio"), TEXT("bp"), &P.AI.RetreatHPBp, 0, 10000},
         {TEXT("AI.ResumeFarmHPRatio"), TEXT("ratio"), TEXT("bp"), &P.AI.ResumeFarmHPBp, 0, 10000},
@@ -973,6 +1014,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("PK.ArenaRadiusCm"), &P.PKArenaRadiusCm}, {TEXT("PK.RingMidRadiusCm"), &P.PKRingMidRadiusCm},
         {TEXT("PK.RingFinalRadiusCm"), &P.PKRingFinalRadiusCm},
         {TEXT("THROW.RadiusCm"), &P.ThrowRadiusCm}, {TEXT("THROW.RangeCm"), &P.ThrowRangeCm},
+        {TEXT("PRESENTATION.ThreatWideAreaRadiusCm"), &P.ThreatWideAreaRadiusCm}, {TEXT("PRESENTATION.ThreatDisplaceCm"), &P.ThreatDisplaceCm},
         {TEXT("TURF.DeliveryRadiusCm"), &P.TurfDeliveryRadiusCm}, {TEXT("TURF.PickupRadiusCm"), &P.TurfPickupRadiusCm}})
     {
         if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Out, true))
@@ -1454,7 +1496,9 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce) | OpBit(ELDDemoEffectOp::ReflectStance) |
     OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::ZoneSteady) |
     OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::ControlRebound) | OpBit(ELDDemoEffectOp::AllIn) |
-    OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak);
+    OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak) |
+    // r2 card library atoms.
+    OpBit(ELDDemoEffectOp::DualDamage) | OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::BagSlide) | OpBit(ELDDemoEffectOp::ZoneFollow) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1477,7 +1521,14 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::ZoneSteady)
     // A build card's bleed; a control guard, an all-in payment, a slide after displacement and a lock break.
     | OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn)
-    | OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak);
+    | OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak)
+    // A build card's wave and burn guard on its own skill; the r2 atoms.
+    | OpBit(ELDDemoEffectOp::ReactionElement) | OpBit(ELDDemoEffectOp::OverhealShield)
+    | OpBit(ELDDemoEffectOp::DualDamage) | OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash)
+    | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan)
+    | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::BagSlide) | OpBit(ELDDemoEffectOp::ZoneFollow)
+    | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop)
+    | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
 // medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
@@ -1486,7 +1537,8 @@ constexpr FOpMask FormOps[] = {
     FOpMask(),
     OpBit(ELDDemoEffectOp::DashContactReset) | OpBit(ELDDemoEffectOp::EmpowerBasic) | OpBit(ELDDemoEffectOp::DashSplit) |
     OpBit(ELDDemoEffectOp::DashPhase) | OpBit(ELDDemoEffectOp::DashIce) | OpBit(ELDDemoEffectOp::GroundRelocate) |
-    OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::RunawayTrain) |
+    OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::RunawayTrain) | OpBit(ELDDemoEffectOp::DashContactElement) |
+    OpBit(ELDDemoEffectOp::ControlAmp) |
     OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::LastStand) |
     OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ReactionElement) |
     OpBit(ELDDemoEffectOp::TriggeredShield) | OpBit(ELDDemoEffectOp::KnockbackImpact) |
@@ -1663,6 +1715,8 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
             || !OptionalFixed(F, TEXT("ghost"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
             || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a dash needs a positive distance"))) { return false; }
+        // A backward dash goes against the aim.
+        if (!OptionalFlag(F, TEXT("backward"), Out.bReverse)) { return false; }
         break;
     case ELDDemoEffectOp::ChainBounce:
         if (!IntInto(F, TEXT("count"), Out.Count, 1, 16)
@@ -1899,7 +1953,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
                 TEXT("a craft cost's self vulnerability names its ratio and duration"))
             || !Check.Require(Out.BaseP2 > 0 || Out.AmountMs > 0 || Out.DelayMs > 0 || Out.RatioBp > 0 || Out.SecondaryRatioBp > 0
                 || Out.MultiplierBp > 0, Path,
-                TEXT("a craft cost names at least one positive momentum, cooldown, windup, health or self slow"))) { return false; }
+                TEXT("a craft cost names at least one positive momentum, cooldown, windup, health, self slow or self vulnerability"))) { return false; }
         break;
     case ELDDemoEffectOp::KnockbackImpact:
         if (!DamageTerms(F, Out, Check, Path)
@@ -2022,6 +2076,107 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
             || !Check.Require(Out.BaseP2 > 0 || Out.ADRatioBp > 0, Path, TEXT("a bleed deals some damage"))) { return false; }
         break;
+    case ELDDemoEffectOp::DualDamage:
+    case ELDDemoEffectOp::ZoneFollow:
+        break;
+    case ELDDemoEffectOp::ImpactMagic:
+        // The skill's pushes travel further on AP (a stat_scale knockback beside it) and their impact damage turns magical,
+        // growing APRatioBp of the caster's AP.
+        if (!F.Fixed(TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp, 1, 100000)) { return false; }
+        break;
+    case ELDDemoEffectOp::TallyDouble:
+        // Each release marks each body it strikes once; at Count marks the next release doubles its package (copies lower the
+        // threshold by one, at least three).
+        if (!IntInto(F, TEXT("count"), Out.Count, 3, 20)) { return false; }
+        break;
+    case ELDDemoEffectOp::PushCrash:
+        // A pushed body that hits a wall is stunned SecondaryDurationMs; one that hits a body: both take the impact damage
+        // (BaseP2 + ADRatioBp of the caster's AD, physical) and DurationMs of stun.
+        if (!F.Fixed(TEXT("wall_stun"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)
+            || !F.Fixed(TEXT("body_stun"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
+            || !OptionalFixed(F, TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp, 1, 100000)) { return false; }
+        break;
+    case ELDDemoEffectOp::PushTransfer:
+        // A pushed body that hits another hands RatioBp of its remaining push on along the same direction.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::PushRebound:
+        // A pushed body that hits a wall rebounds along the wall's normal for RatioBp of its remaining push, Count times.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !IntInto(F, TEXT("count"), Out.Count, 1, 4)) { return false; }
+        break;
+    case ELDDemoEffectOp::Tether:
+        // The first body struck is tied to the caster for DurationMs: past DistanceCm both are dragged back (by weight); the
+        // tie breaks past RadiusCm, on the caster's hard control or on a death.
+        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !F.Fraction(TEXT("length"), TEXT("cm"), Out.DistanceCm, true)
+            || !F.Fraction(TEXT("break"), TEXT("cm"), Out.RadiusCm, true)
+            || !Check.Require(Out.DistanceCm.Numerator > 0 && Out.RadiusCm.Numerator * Out.DistanceCm.Denominator
+                > Out.DistanceCm.Numerator * Out.RadiusCm.Denominator, Path, TEXT("a tether breaks beyond its length"))) { return false; }
+        break;
+    case ELDDemoEffectOp::ProjectileFan:
+        // The flight leaves as Count flights over AngleDegrees (each extra copy adds BasicCount), each with the whole payload.
+        if (!IntInto(F, TEXT("count"), Out.Count, 2, 9)
+            || !IntInto(F, TEXT("extra"), Out.BasicCount, 1, 4)
+            || !F.Fraction(TEXT("angle"), TEXT("degrees"), Out.AngleDegrees, true)) { return false; }
+        break;
+    case ELDDemoEffectOp::ZonePush:
+        // Every pulse of the zone pushes the enemies inside its AngleDegrees cone (around the cast direction) DistanceCm out.
+        if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
+            || !F.Fraction(TEXT("angle"), TEXT("degrees"), Out.AngleDegrees, true)
+            || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a zone push needs a distance"))) { return false; }
+        break;
+    case ELDDemoEffectOp::Tape:
+        // A DistanceCm tape across the landing point for DurationMs: an enemy that crosses it is stunned SecondaryDurationMs
+        // and slowed RatioBp for ExtraDurationMs, once per tape.
+        if (!F.Fraction(TEXT("length"), TEXT("cm"), Out.DistanceCm, true)
+            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !F.Fixed(TEXT("stun"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)
+            || !F.Fixed(TEXT("slow"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
+            || !F.Fixed(TEXT("slow_duration"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)
+            || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a tape needs a length"))) { return false; }
+        break;
+    case ELDDemoEffectOp::BagSlide:
+        // A knockback hit slides the bag DistanceCm away from its source; the bodies it runs into are pushed ExtraDistanceCm.
+        if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
+            || !F.Fraction(TEXT("push"), TEXT("cm"), Out.ExtraDistanceCm, true)
+            || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a sliding bag needs a distance"))) { return false; }
+        break;
+    case ELDDemoEffectOp::Demolish:
+        // Bags and breakables take MultiplierBp of the hit; enemy traps and zones the release's area reaches end.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 10001, 100000)) { return false; }
+        break;
+    case ELDDemoEffectOp::EscortBag:
+        // A small bag of BaseP2 life and RadiusCm follows DistanceCm behind the caster for DurationMs, stopping flights.
+        if (!F.Fixed(TEXT("hp"), TEXT("hp"), TEXT("p2"), Out.BaseP2, 1)
+            || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
+            || !F.Fraction(TEXT("offset"), TEXT("cm"), Out.DistanceCm, true)
+            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !Check.Require(Out.RadiusCm.Numerator > 0, Path, TEXT("an escort bag needs a radius"))) { return false; }
+        break;
+    case ELDDemoEffectOp::Leap:
+        // The caster arcs to the ground point over DurationMs, over bodies, bags and low walls.
+        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::Flop:
+        // For DurationMs the next direct hit or forced displacement from another body is void: BaseP2 momentum back and, the
+        // attacker within DistanceCm, SecondaryDurationMs of stun on it.
+        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !F.Fixed(TEXT("momentum"), TEXT("momentum"), TEXT("p2"), Out.BaseP2)
+            || !F.Fixed(TEXT("stun"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)
+            || !F.Fraction(TEXT("reach"), TEXT("cm"), Out.DistanceCm, true)) { return false; }
+        break;
+    case ELDDemoEffectOp::LowHpAmp:
+        // The release's package and hard controls grow RatioBp for every tenth of the caster's missing health.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::GroundIce:
+        // Ice under the release (its landing, its caster, its target, along its flight) of RadiusCm for DurationMs.
+        if (!F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
+            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !Check.Require(Out.RadiusCm.Numerator > 0, Path, TEXT("ice needs a radius"))) { return false; }
+        break;
     case ELDDemoEffectOp::ControlGuard:
         // The caster keeps RatioBp of the hard controls it takes for DurationMs after the release (the next Count of them,
         // every one without a count).
@@ -2035,6 +2190,12 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
             || !F.Fixed(TEXT("window"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
             || !F.Fixed(TEXT("cooldown"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::Charge:
+        // The release's windup (its craft_cost windup) is a charge: its cast range, areas, knockback and pull distance and
+        // damage package grow RatioBp, and its caster moves SecondaryRatioBp slower until it releases.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !F.Fixed(TEXT("slow"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 9999)) { return false; }
         break;
     case ELDDemoEffectOp::AllIn:
         // The release pays the whole momentum bar and its package grows by the paid share of its cost, at most MultiplierBp.
@@ -2170,8 +2331,10 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::DashContactElement:
     {
         FString Element;
+        // A dash shock may name "recent": the element of the holder's latest skill (no element of its own).
         if (!F.Text(TEXT("element"), Element)
-            || !Check.Require(ElementField(Element, Out.Element), Path + TEXT(".element"), TEXT("unknown element"))
+            || !Check.Require((Out.GetOp() == ELDDemoEffectOp::DashContactElement && Element == TEXT("recent"))
+                || ElementField(Element, Out.Element), Path + TEXT(".element"), TEXT("unknown element"))
             || (Out.GetOp() == ELDDemoEffectOp::SkillElement && !IntInto(F, TEXT("stacks"), Out.Count, 1, 10)))
         { return false; }
         break;
@@ -2571,7 +2734,7 @@ bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& 
     const FOpMask Riders = OpBit(ELDDemoEffectOp::MomentumGain) | OpBit(ELDDemoEffectOp::MomentumSteal)
         | OpBit(ELDDemoEffectOp::DashBack) | OpBit(ELDDemoEffectOp::SkillLifesteal) | OpBit(ELDDemoEffectOp::Swap);
     const FOpMask ZonePayloads = OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow)
-        | OpBit(ELDDemoEffectOp::ZoneBurn) | OpBit(ELDDemoEffectOp::ZoneWet);
+        | OpBit(ELDDemoEffectOp::ZoneBurn) | OpBit(ELDDemoEffectOp::ZoneWet) | OpBit(ELDDemoEffectOp::ZonePush);
     if (!Check.Require(!(Mask & Riders).Any() || Has(ELDDemoEffectOp::Damage), Path,
             TEXT("a build card's momentum, dash-back, lifesteal or swap rides a damaging hit it carries"))
         || !Check.Require(!Has(ELDDemoEffectOp::Pull) || Has(ELDDemoEffectOp::Knockback), Path,
@@ -2613,12 +2776,15 @@ bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& 
             bPlain = Effect.ExtraDurationMs == 0;
             break;
         case ELDDemoEffectOp::StatScale:
-            // A scaled term the host may lack is carried by the same card: its shield, bag, knockback, damage or control.
+            // A scaled term the host may lack is carried by the same card (its shield, bag, knockback, damage or control), or a
+            // displacement the card requires of its host.
             switch (ELDSkillScaleTerm(Effect.ScaleTerm))
             {
             case ELDSkillScaleTerm::Shield: bPlain = Has(ELDDemoEffectOp::Shield); break;
             case ELDSkillScaleTerm::CreationHP: bPlain = Has(ELDDemoEffectOp::Bag); break;
-            case ELDSkillScaleTerm::ImpactDamage: case ELDSkillScaleTerm::Knockback: bPlain = Has(ELDDemoEffectOp::Knockback); break;
+            case ELDSkillScaleTerm::ImpactDamage: case ELDSkillScaleTerm::Knockback:
+                bPlain = Has(ELDDemoEffectOp::Knockback) || (Card.RequiresMask & (1u << uint32(ELDSkillClause::Displace))) != 0;
+                break;
             case ELDSkillScaleTerm::Momentum: bPlain = Has(ELDDemoEffectOp::Damage); break;
             case ELDSkillScaleTerm::Control:
                 bPlain = Has(ELDDemoEffectOp::Stun) || Has(ELDDemoEffectOp::Slow) || Has(ELDDemoEffectOp::Knockback);
@@ -2725,23 +2891,11 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
     }
     if (!Check.Require(Out.Form == ELDCardForm::Build || (Out.RequiresMask == 0 && Out.ExclusiveKey.IsNone()), Path,
         TEXT("only a build card requires host terms or excludes other cards"))) { return false; }
-    if (!OptionalFlag(F, TEXT("host_control"), Out.bHostControl)
-        || !OptionalFixed(F, TEXT("draw_weight"), TEXT("ratio"), TEXT("bp"), Out.DrawWeightBp, 1, 10000)) { return false; }
+    if (!OptionalFlag(F, TEXT("host_control"), Out.bHostControl)) { return false; }
     if (!Check.Require(Out.Form == ELDCardForm::Skill || (Out.HostHitTypes == 0 && !Out.bHostControl), Path,
         TEXT("only a skill card limits its host")))
     {
         return false;
-    }
-    Out.DropWeight = 100;
-    if (F.Has(TEXT("drop_weight")))
-    {
-        int64 Weight = 0;
-        if (!F.Int(TEXT("drop_weight"), Weight, 1, 1000)
-            || !Check.Require(Out.Form != ELDCardForm::Medal, Path, TEXT("medals have no drop_weight")))
-        {
-            return false;
-        }
-        Out.DropWeight = static_cast<int32>(Weight);
     }
     FOpMask Mask;
     const bool bBuild = Out.Form == ELDCardForm::Build;

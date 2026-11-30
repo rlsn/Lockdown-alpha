@@ -113,7 +113,28 @@ BUILD_FRAMES = {
     "build_double_stall": ("双摊位", "build", "modify"),
     "build_hit_back": ("打回去", "build", "modify"),
     "build_all_in": ("梭哈", "build", "modify"),
-    "build_no_hit": ("不打人", "build", "modify")}
+    "build_no_hit": ("不打人", "build", "modify"),
+    "build_ice": ("结冰", "build", "element"),
+    "build_wave": ("一波接一波", "build", "element"),
+    "build_burn_guard": ("烤火取暖", "build", "convert"),
+    "build_martial": ("文武双全", "build", "convert"),
+    "build_ap_push": ("隔山打牛", "build", "convert"),
+    "build_tally": ("揍一下记一笔", "build", "grow"),
+    "build_ball_kick": ("拿你当球踢", "build", "trigger"),
+    "build_bowling": ("人肉保龄球", "build", "trigger"),
+    "build_pinball": ("弹球台", "build", "trigger"),
+    "build_leash": ("拴狗绳", "build", "modify"),
+    "build_fan_shot": ("天女散花", "build", "modify"),
+    "build_desk_fan": ("电风扇", "build", "modify"),
+    "build_tape": ("警戒封条", "build", "modify"),
+    "build_slide_bag": ("弹开书包", "build", "modify"),
+    "build_follow": ("跟屁虫", "build", "modify"),
+    "build_demolish": ("拆迁队", "build", "modify"),
+    "build_escort": ("随身挡板", "build", "modify"),
+    "build_leap": ("空降", "build", "modify"),
+    "build_vanish": ("金蝉脱壳", "build", "modify"),
+    "build_flop": ("碰瓷", "build", "trigger"),
+    "build_desperado": ("亡命之徒", "build", "convert")}
 # The recipe names of signature build card combinations, in author order.
 RECIPE_NAMES = {
     "recipe_event_horizon": "奇点",
@@ -215,6 +236,9 @@ CARD_FRAMES = {
     "card_overdraw": ("透支", "body", "convert"),
     "card_fist_skill": ("拳里带招", "body", "modify"),
     "card_tough_skin": ("越挨越硬", "body", "trigger"),
+    "card_smear": ("蹭一身", "body", "element"),
+    "card_pin_amp": ("按住了就放大", "body", "trigger"),
+    "build_charge": ("蓄力", "build", "modify"),
 }
 
 
@@ -343,7 +367,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("THROW.RangeCm", "cm", "4000"), ("THROW.SlowRatio", "ratio", ".2"), ("THROW.SlowSec", "ms", "1"),
             ("THROW.ExposeSec", "ms", "2"),
             # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
-            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", ".35"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
+            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", ".35"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
             ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.5"), ("LIFE.SpawnChoiceSec", "ms", "6"),
             ("OBJECTIVE.StartSec", "ms", "100"), ("OBJECTIVE.AnnounceLeadSec", "ms", "10"), ("OBJECTIVE.FlagWindowSec", "ms", "30"),
             ("OBJECTIVE.FlagRadiusCm", "cm", "200"), ("OBJECTIVE.FlagSpraySec", "ms", "3"), ("OBJECTIVE.ArenaSec", "ms", "40"),
@@ -352,7 +376,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("DAILY.BlackoutVisionCut", "ratio", "0.25"), ("DAILY.BlackoutShockScale", "ratio", "2"), ("DAILY.TyphoonIntervalSec", "ms", "30"),
             ("DAILY.TyphoonPushCm", "cm", "150"), ("DAILY.HeatBurnTickScale", "ratio", "1.3"), ("DAILY.SalePriceScale", "ratio", "0.5"),
             ("DAILY.DeliveryExpireSec", "ms", "15"), ("DAILY.PatrolBossAppearSec", "ms", "120"), ("DAILY.ExamMonsterXPScale", "ratio", "1.3"),
-            ("DAILY.ExamRespawnBonusSec", "ms", "3"), ("DAILY.GymDashCooldownCut", "ratio", "0.3"), ("AFFIX.Chance", "ratio", "0.3"), ("MEDAL.LevelChance", "ratio", "0.08"), ("MEDAL.CampLowChance", "ratio", "0"), ("MEDAL.CampHighChance", "ratio", "0.02"), ("MEDAL.CampEliteChance", "ratio", "0.08"), ("MEDAL.CampAncientChance", "ratio", "0.20"), ("MEDAL.BossChance", "ratio", "1"), ("MEDAL.EventChance", "ratio", "0.25"), ("MEDAL.Tier2ReactionBonusRatio", "ratio", "0.35"),
+            ("DAILY.ExamRespawnBonusSec", "ms", "3"), ("DAILY.GymDashCooldownCut", "ratio", "0.3"), ("AFFIX.Chance", "ratio", "0.3"), ("ELEMENT.LevelDropChance", "ratio", "0.08"), ("ELEMENT.CampLowDropChance", "ratio", "0"), ("ELEMENT.CampHighDropChance", "ratio", "0.02"), ("ELEMENT.CampEliteDropChance", "ratio", "0.08"), ("ELEMENT.CampAncientDropChance", "ratio", "0.20"), ("ELEMENT.EventDropChance", "ratio", "0.25"), 
             ("AFFIX.OvertimeAttackSpeed", "ratio", "0.3"), ("AFFIX.TeambuildXPScale", "ratio", "1.5"),
             ("AFFIX.BonusHP", "ratio", "0.4"), ("AFFIX.LayoffAttack", "ratio", "0.3"), ("AFFIX.AuditTelegraphCut", "ratio", "0.3"),
             ("EXPLORE.LockerRadiusCm", "cm", "150"), ("EXPLORE.LockerChannelSec", "ms", "3"),
@@ -381,7 +405,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("AIRDROP.MoveSpeedRatio", "ratio", ".20"), ("AIRDROP.MoveSpeedSec", "ms", "6"),
             ("LEADER.RefreshSec", "ms", "10"), ("LEADER.SurvivalPointSec", "ms", "60"), ("LEADER.CircleRadiusCm", "cm", "1500"),
             ("LEADER.CircleMaxOffsetCm", "cm", "1000"),
-            ("REWARD.AssistWindowSec", "ms", "15"), ("REWARD.AssistXPRatio", "ratio", ".5"), ("REWARD.LevelGapXPStep", "ratio", ".12"), ("REWARD.LevelGapXPMin", "ratio", ".4"), ("REWARD.LevelGapXPMax", "ratio", "1.6"), ("REWARD.KillMedalChance", "ratio", ".25"), ("GROWTH.BuildSafeWindowSec", "ms", "4"),
+            ("REWARD.AssistWindowSec", "ms", "15"), ("REWARD.AssistXPRatio", "ratio", ".5"), ("REWARD.LevelGapXPStep", "ratio", ".12"), ("REWARD.LevelGapXPMin", "ratio", ".4"), ("REWARD.LevelGapXPMax", "ratio", "1.6"), ("ELEMENT.KillDropChance", "ratio", ".25"), ("GROWTH.BuildSafeWindowSec", "ms", "4"),
             ("AI.RetreatHPRatio", "ratio", ".25"), ("AI.ResumeFarmHPRatio", "ratio", ".45"),
             ("AI.HighCampEntryHPRatio", "ratio", ".80"), ("AI.HighCampReserveHPRatio", "ratio", ".35"),
             ("AI.LowCampReserveHPRatio", "ratio", ".15"), ("AI.CaptureReactionBudgetSec", "ms", "2"),
@@ -461,7 +485,6 @@ class ApprovedDemoData(unittest.TestCase):
             expected[key] = (unit, value)
         for key, value in (
             ("XP.BaseToNext", 60), ("XP.IncreasePerLevel", 20), ("XP.SteepFromLevel", 5), ("XP.SteepExtraPerLevel", 30),
-            ("MEDAL.MaxTier", 3),
             ("TURF.WinScore", 3),
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
@@ -648,12 +671,12 @@ class ApprovedDemoData(unittest.TestCase):
         for identity, (_, form, kind) in CARD_FRAMES.items():
             with self.subTest(identity=identity):
                 row = self.catalog.definition(identity)
-                self.assertTrue(previous < row["native_id"] <= 370)
+                self.assertTrue(previous < row["native_id"] <= 394)
                 previous = row["native_id"]
                 self.assertEqual((row["form"], row["type"]), (form, kind))
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
-        self.assertEqual(len(CARD_FRAMES), 33)
+        self.assertEqual(len(CARD_FRAMES), 36)
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")

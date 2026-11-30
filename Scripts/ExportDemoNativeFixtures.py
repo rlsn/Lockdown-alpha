@@ -157,7 +157,7 @@ def effect(value):
         "MultiplierBp": 0, "Count": 0, "BasicCount": 0, "SecondaryRatioBp": 0, "SecondaryDurationMs": 0,
         "LimitP2": 0, "Element": 0, "AngleDegrees": rational(), "CostRatioBp": 0,
         "ExtraDurationMs": 0, "ExtraDistanceCm": rational(),
-        "bCenterOnly": False, "bAsDash": False, "bAlwaysCrit": False, "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
+        "bCenterOnly": False, "bReverse": False, "bAsDash": False, "bAlwaysCrit": False, "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
     }
     for source, dest in (
         ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("adaptive_ratio", "AdaptiveRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
@@ -210,7 +210,8 @@ def effect(value):
     if "trigger" in value and value.get("op") != "thorns":
         result["Trigger"] = TRIGGERS.index(value["trigger"])
     if "element" in value:
-        result["Element"] = ELEMENTS.index(value["element"])
+        # A dash's "recent" element names none: it borrows the caster's latest skill element at contact.
+        result["Element"] = 0 if value["element"] == "recent" else ELEMENTS.index(value["element"])
     branch_terms(value, result)
     card_terms(value, result)
     element_terms(value, result)
@@ -251,6 +252,8 @@ def card_terms(value, result):
     elif op == "craft_cost":
         result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
         result["RatioBp"] = scalar(value["hp"]) if "hp" in value else 0
+        result["MultiplierBp"] = scalar(value["vulnerable"]) if "vulnerable" in value else 0
+        result["ExtraDurationMs"] = scalar(value["vulnerable_duration"]) if "vulnerable_duration" in value else 0
     elif op == "kill_growth" and "assist_ratio" in value:
         result["RatioBp"] = scalar(value["assist_ratio"])
     # Issue #292 P5 cards.
@@ -324,6 +327,53 @@ def card_terms(value, result):
     elif op == "rogue_works":
         result["RatioBp"] = scalar(value["hp_share"])
         result["DamageType"] = 1
+    elif op == "self_buff" and "cut" in value:
+        result["RatioBp"] = scalar(value["cut"])
+    elif op == "bleed":
+        result["Count"] = value["ticks"]
+    elif op == "flight":
+        for source, dest in (("speed_ratio", "MultiplierBp"), ("radius_ratio", "RatioBp"), ("range_ratio", "SecondaryRatioBp")):
+            if source in value:
+                result[dest] = scalar(value[source])
+    elif op == "all_in":
+        result["MultiplierBp"] = scalar(value["max_ratio"])
+    elif op == "no_damage":
+        result["RatioBp"] = scalar(value["cost_ratio"])
+        result["CostRatioBp"] = 0
+        if "cooldown_cut" in value:
+            result["AmountMs"] = scalar(value["cooldown_cut"])
+    elif op == "control_rebound":
+        result["DurationMs"] = scalar(value["window"])
+        result["IntervalMs"] = scalar(value["cooldown"])
+        result["AmountMs"] = 0
+    elif op == "push_crash":
+        result["DurationMs"] = scalar(value["body_stun"])
+        result["SecondaryDurationMs"] = scalar(value["wall_stun"])
+        result["ExtraDurationMs"] = 0
+    elif op == "tether":
+        result["DistanceCm"] = rational(value["length"])
+        result["RadiusCm"] = rational(value["break"])
+    elif op == "projectile_fan":
+        result["BasicCount"] = value["extra"]
+    elif op == "tape":
+        result["DistanceCm"] = rational(value["length"])
+        result["SecondaryDurationMs"] = scalar(value["stun"])
+        result["RatioBp"] = scalar(value["slow"])
+        result["SecondaryRatioBp"] = 0
+        result["ExtraDurationMs"] = scalar(value["slow_duration"])
+    elif op == "bag_slide":
+        result["ExtraDistanceCm"] = rational(value["push"])
+    elif op == "demolish":
+        result["MultiplierBp"] = scalar(value["ratio"])
+        result["RatioBp"] = 0
+    elif op == "escort_bag":
+        result["BaseP2"] = scalar(value["hp"])
+        result["DistanceCm"] = rational(value["offset"])
+    elif op == "lock_break":
+        result["DurationMs"] = scalar(value["unlockable"])
+    elif op == "flop":
+        result["DistanceCm"] = rational(value["reach"])
+        result["SecondaryDurationMs"] = scalar(value["stun"])
     elif op == "martial_scholar":
         result["LimitP2"] = scalar(value["ad_threshold"])
         result["Count"] = value["ap_threshold"]
@@ -348,7 +398,7 @@ def branch_terms(value, result):
     for source in ("wall_stun", "ghost", "last_stun", "center_stun", "same_target_stun", "free_cast"):
         if source in value:
             result["ExtraDurationMs"] = scalar(value[source])
-    for source, flag in (("center", "bCenterOnly"), ("as_dash", "bAsDash"), ("crit", "bAlwaysCrit")):
+    for source, flag in (("center", "bCenterOnly"), ("backward", "bReverse"), ("as_dash", "bAsDash"), ("crit", "bAlwaysCrit")):
         if source in value:
             result[flag] = value[source]
     if "electrify" in value and value["electrify"]:
@@ -387,8 +437,6 @@ def card(row):
         "bHostControl": bool(row.get("host_control", False)),
         "RequiresMask": sum(1 << demo.SKILL_CLAUSES.index(key) for key in row.get("requires", [])),
         "ExclusiveKey": row.get("exclusive", "None"),
-        "DropWeight": row.get("drop_weight", 100),
-        "DrawWeightBp": scalar(row["draw_weight"]) if "draw_weight" in row else 10000,
         "Effects": [effect(value) for value in row["effects"]],
     }
 
@@ -444,10 +492,11 @@ def parameter_projection(parameters):
         ("THROW.CooldownSec", "ThrowCooldownMs"), ("THROW.TelegraphSec", "ThrowTelegraphMs"),
         ("THROW.SlowRatio", "ThrowSlowBp"), ("THROW.SlowSec", "ThrowSlowMs"), ("THROW.ExposeSec", "ThrowExposeMs"),
         ("SHOWDOWN.KillHealMaxHPRatio", "ShowdownKillHealMaxHPBp"), ("SHOWDOWN.KillMomentum", "ShowdownKillMomentumP2"),
+        ("PRESENTATION.ThreatHeavyDamageRatio", "ThreatHeavyDamageBp"), ("PRESENTATION.ThreatAreaDamageRatio", "ThreatAreaDamageBp"),
         ("LIFE.RespawnBaseSec", "RespawnBaseMs"), ("LIFE.RespawnPerLevelSec", "RespawnPerLevelMs"),
         ("LIFE.SpawnChoiceSec", "SpawnChoiceMs"),
         ("LIFE.ProtectionSec", "ProtectionMs"),
-        ("REGEN.OutOfCombatDelaySec", "OutOfCombatRegenDelayMs"), ("REWARD.AssistWindowSec", "AssistWindowMs"), ("REWARD.AssistXPRatio", "AssistXPRatioBp"), ("REWARD.LevelGapXPStep", "LevelGapXPStepBp"), ("REWARD.LevelGapXPMin", "LevelGapXPMinBp"), ("REWARD.LevelGapXPMax", "LevelGapXPMaxBp"), ("REWARD.KillMedalChance", "KillMedalChanceBp"),
+        ("REGEN.OutOfCombatDelaySec", "OutOfCombatRegenDelayMs"), ("REWARD.AssistWindowSec", "AssistWindowMs"), ("REWARD.AssistXPRatio", "AssistXPRatioBp"), ("REWARD.LevelGapXPStep", "LevelGapXPStepBp"), ("REWARD.LevelGapXPMin", "LevelGapXPMinBp"), ("REWARD.LevelGapXPMax", "LevelGapXPMaxBp"), 
         ("GROWTH.BuildSafeWindowSec", "BuildSafeWindowMs"),
         ("REGEN.OutOfCombatMaxHPRatioPerSec", "OutOfCombatMaxHPRegenBp"),
         ("DORM.OutOfCombatDelaySec", "DormRegenDelayMs"),
@@ -510,6 +559,7 @@ def parameter_projection(parameters):
         ("PK.ArenaRadiusCm", "PKArenaRadiusCm"), ("PK.RingMidRadiusCm", "PKRingMidRadiusCm"),
         ("PK.RingFinalRadiusCm", "PKRingFinalRadiusCm"),
         ("THROW.RadiusCm", "ThrowRadiusCm"), ("THROW.RangeCm", "ThrowRangeCm"),
+        ("PRESENTATION.ThreatWideAreaRadiusCm", "ThreatWideAreaRadiusCm"), ("PRESENTATION.ThreatDisplaceCm", "ThreatDisplaceCm"),
         ("TURF.DeliveryRadiusCm", "TurfDeliveryRadiusCm"), ("TURF.PickupRadiusCm", "TurfPickupRadiusCm"),
     ):
         result[dest] = rational(parameters[source])
@@ -623,8 +673,7 @@ def parameter_projection(parameters):
         "AuditTelegraphCutBp": scalar(a("AuditTelegraphCut")), "AuditSkillPointsMax": a("AuditSkillPointsMax"),
     }
     x = lambda key: parameters["EXPLORE." + key]
-    result["Medal"] = {field: scalar(parameters[key]) for key, field in (("MEDAL.LevelChance", "LevelChanceBp"), ("MEDAL.CampLowChance", "CampLowChanceBp"), ("MEDAL.CampHighChance", "CampHighChanceBp"), ("MEDAL.CampEliteChance", "CampEliteChanceBp"), ("MEDAL.CampAncientChance", "CampAncientChanceBp"), ("MEDAL.BossChance", "BossChanceBp"), ("MEDAL.EventChance", "EventChanceBp"), ("MEDAL.Tier2ReactionBonusRatio", "Tier2ReactionBonusBp"))}
-    result["Medal"]["MaxTier"] = parameters["MEDAL.MaxTier"]
+    result["ElementDrop"] = {field: scalar(parameters[key]) for key, field in (("ELEMENT.LevelDropChance", "LevelChanceBp"), ("ELEMENT.CampLowDropChance", "CampLowChanceBp"), ("ELEMENT.CampHighDropChance", "CampHighChanceBp"), ("ELEMENT.CampEliteDropChance", "CampEliteChanceBp"), ("ELEMENT.CampAncientDropChance", "CampAncientChanceBp"), ("ELEMENT.EventDropChance", "EventChanceBp"), ("ELEMENT.KillDropChance", "KillChanceBp"))}
     result["Explore"] = {
         "LockerCount": x("LockerCount"), "LockerRadiusCm": rational(x("LockerRadiusCm")),
         "LockerChannelMs": scalar(x("LockerChannelSec")),
@@ -1232,7 +1281,7 @@ def _export_cases(output, index, base, value_mutations, valid, written):
                 "card placeholder")
     bad_content("per_point_on_active", lambda d: display(d, "craft_q_directional").update({"description_text": "[per_point.APFlat]"}),
                 "card placeholder")
-    bad_content("card_absent_effect", lambda d: display(d, "card_third_breath").update({"description_text": "[root.duration]"}),
+    bad_content("card_absent_effect", lambda d: display(d, "card_third_breath").update({"description_text": "[slow.duration]"}),
                 "card placeholder")
     bad_content("unapproved_metadata", lambda d: d["identity"]["approval"].update({"status": "candidate"}), "approval metadata")
     bad_content("bad_policy", lambda d: d["policies"].update({"MissingSourceCooldown": "Disallowed"}), "unsupported constant")

@@ -103,11 +103,10 @@ bool ULDComponentStorage::DropOn(FName Component,LDHUD::EStorageColumn Column,FN
     if(Owned->IsInstalled()&&(Host.IsNone()||Host==Component)&&LatestModel.Columns.IsValidIndex(int32(Column)))
     {
         const LDHUD::FStorageColumnView& Place=LatestModel.Columns[int32(Column)];
-        const bool bThere=(Place.bHasMedal&&Place.Medal.Keys.Contains(Component))
-            ||Place.Entries.ContainsByPredicate([Component](const LDHUD::FEquippedView& Entry){return Entry.Keys.Contains(Component);});
+        const bool bThere=Place.Entries.ContainsByPredicate([Component](const LDHUD::FEquippedView& Entry){return Entry.Keys.Contains(Component);});
         if(bThere){return false;}
     }
-    // The shared capacity is the only limit (CardDrops applies it); an element medal takes none of it.
+    // The shared capacity is the only limit (CardDrops applies it).
     const TArray<LDHUD::FCardDrop> Drops=LDHUD::CardDrops(Component,Latest,LatestContent);
     // An installed card of the same column is the column itself unless it is a replace drop.
     const LDHUD::FCardDrop* Drop=LDHUD::FindDrop(Drops,Column,NAME_None);
@@ -130,7 +129,10 @@ bool ULDComponentStorage::DropOn(FName Component,LDHUD::EStorageColumn Column,FN
     }
     if(!Drop)
     {
-        if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：")+LDTerms::CannotGoThere(ComponentName(Component),PlaceName(Column,Host)));}
+        // The install rule's own reason when it is a learned skill that refuses the card.
+        const FString Why=LDHUD::InstallRefusal(Component,Column,Latest,LatestContent);
+        if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：")+LDTerms::CannotGoThere(ComponentName(Component),PlaceName(Column,Host))
+            +(Why.IsEmpty()?FString():TEXT("：")+Why));}
         return false;
     }
     // Y25 asks for its element, unless there is only one.
@@ -165,11 +167,11 @@ bool ULDComponentStorage::Commit(FName Component,const LDHUD::FCardDrop& Drop,EL
     {
         const FLDCardInstanceView* Replaced=LDHUD::FindCard(Latest,Drop.Replacing);
         if(Owned->IsInstalled()||!Replaced){return Refuse(TEXT("被替换的牌已经不在了。"));}
-        bPendingMedalFuse=(Owned->DefinitionId==Replaced->DefinitionId);
+        bPendingCopyStack=(Owned->DefinitionId==Replaced->DefinitionId);
         Install.ReplacingSerial=Replaced->Serial;
         return Send(Install);
     }
-    bPendingMedalFuse=Latest.Cards.ContainsByPredicate([&](const FLDCardInstanceView& C)
+    bPendingCopyStack=Latest.Cards.ContainsByPredicate([&](const FLDCardInstanceView& C)
     {
         return C.IsInstalled() && C.DefinitionId==Owned->DefinitionId && C.Target.Kind==Drop.Kind
             && (Drop.Kind!=ELDCardTargetKind::Skill || C.Target.Active==Drop.TargetId);
@@ -209,10 +211,10 @@ bool ULDComponentStorage::Send(FLDBuildCommand Command)
 void ULDComponentStorage::FinishRequest(const FString& Text,bool bRefused)
 {
     PendingRequest=0;
-    const bool bFused=bPendingMedalFuse;
-    bPendingMedalFuse=false;
+    const bool bStacked=bPendingCopyStack;
+    bPendingCopyStack=false;
     if(bRefused){LDWidgets::PlayCue(this,ELDAudioCue::UIReject);}
-    else if(!Text.IsEmpty()){LDWidgets::PlayCue(this,bFused?ELDAudioCue::UIMedalFuse:ELDAudioCue::UIInstall);}
+    else if(!Text.IsEmpty()){LDWidgets::PlayCue(this,bStacked?ELDAudioCue::UIMedalFuse:ELDAudioCue::UIInstall);}
     if(!Text.IsEmpty()&&Notify){Notify(FString(LDTerms::Storage)+TEXT("：")+Text);}
 }
 void ULDComponentStorage::ShowFinal(const FLDBuildReceipt& Receipt)

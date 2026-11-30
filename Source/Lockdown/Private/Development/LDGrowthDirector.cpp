@@ -373,7 +373,7 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
     }
 
     // Killer receives 100% XP + 1 card offer (up to 2 per field segment, else +2 stat points); each assister receives
-    // 50% XP + 1 stat point independently; shutting down a trending Leader grants extra BountyXP + 3 stat points + 1 Rare/Legendary offer.
+    // 50% XP + 1 stat point independently; shutting down a trending Leader grants extra BountyXP + 3 stat points + 1 card offer.
     FLDAssistRewardShares Split;
     if (bContenderVictim
         ? !LDAssist::ContenderKillShares(Amounts.XP, Death.Assisters.Num(), Content->Get().Parameters.AssistXPRatioBp, Split)
@@ -423,13 +423,13 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
     {
         return Finish(Outcome, Reason);
     }
-    // A contender kill may drop an element build-card offer (REWARD.KillMedalChance); the bounty killer also picks one of
+    // A contender kill may drop an element build-card offer (ELEMENT.KillDropChance); the bounty killer also picks one of
     // REWARD.BountyCardOffer cards.
     if (bContenderVictim)
     {
         FString KillError;
         const uint64 DeathHash = HashCombine(GetTypeHash(Death.Key.Victim.EntityId), Death.Key.Victim.Life);
-        if (!M->Development->RollElementDrop(Recipient, Content->Get().Parameters.KillMedalChanceBp, 0x4B494C4C00000000ull ^ DeathHash,
+        if (!M->Development->RollElementDrop(Recipient, Content->Get().Parameters.ElementDrop.KillChanceBp, 0x4B494C4C00000000ull ^ DeathHash,
             TEXT("contender_kill"), Permit, KillError))
         {
             UE_LOG(LogLDGrowth, Error, TEXT("LD_ELEMENT_DROP_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
@@ -440,15 +440,15 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
             UE_LOG(LogLDGrowth, Error, TEXT("LD_BOUNTY_OFFER_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
         }
     }
-    // The last hit on a camp monster may drop an element build-card offer by the camp's tier (MEDAL.Camp*Chance). The peddler keeps a
-    // camp definition but is an event: its own reward rolls MEDAL.EventChance once.
+    // The last hit on a camp monster may drop an element build-card offer by the camp's tier (ELEMENT.Camp*DropChance). The peddler keeps a
+    // camp definition but is an event: its own reward rolls ELEMENT.EventDropChance once.
     if (!bContenderVictim && !Basis.bPeddlerAtDeath)
     {
         const FLDDemoMonsterDefinition* Monster = Content->Get().Monsters.FindByPredicate(
             [&Basis](const FLDDemoMonsterDefinition& Row) { return FName(*Row.Id) == Basis.RewardDefinitionId; });
         FString DropError;
         if (Monster && !M->Development->RollElementDrop(Recipient,
-            LDProgression::CampElementDropChanceBp(Content->Get().Parameters.Medal, Monster->Tier),
+            LDProgression::CampElementDropChanceBp(Content->Get().Parameters.ElementDrop, Monster->Tier),
             HashCombine(GetTypeHash(Death.Key.Victim.EntityId), Death.Key.Victim.Life), TEXT("camp_kill"), Permit, DropError))
         {
             UE_LOG(LogLDGrowth, Error, TEXT("LD_ELEMENT_DROP_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *DropError);

@@ -9,6 +9,7 @@ struct FLDProgressionView;
 struct FLDKillFeedView;
 struct FLDWorldView;
 struct FLDDemoContentDefinitions;
+struct FLDDemoContentParameters;
 class FLDDemoContentSnapshot;
 class ALDPlayerController;
 class ALDGameState;
@@ -53,8 +54,8 @@ namespace LDWorldFeedback
         FGuid Self;
         const FLDCombatOwnerView* OwnCombat=nullptr;
         const FLDProgressionView* Progression=nullptr;
-        // CARDS.OfferEveryLevels: a level-up brings a card offer only at levels this divides.
-        int32 CardOfferEveryLevels=1;
+        // Content parameters: a level-up counts its card offers with the growth rule (LDProgression::LevelUpOfferSources).
+        const FLDDemoContentParameters* Parameters=nullptr;
         const FLDKillFeedView* KillFeed=nullptr;
         uint32 PublicGeneration=0;
         // Authority clock sample, used only for the kill-feed freshness rule.

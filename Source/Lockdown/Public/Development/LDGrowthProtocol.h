@@ -63,13 +63,13 @@ UENUM()
 enum class ELDCardOfferSource : uint8
 {
     None = 0, Opening = 1, LevelUp = 2, FieldReward = 3, MiniFlag = 4, Arena = 5, Locker = 6, Peddler = 7, CampFridge = 8, CampBonus = 9,
-    // The bounty killer of a trending contender: REWARD.BountyCardOffer Rare/Legendary cards.
-    // The Boss kill: a Legendary offer, then a five-option build-card offer (BossBuildCard).
-    Bounty = 10, PvPKill = 11, LeaderBounty = 12, BossLegendary = 13, BossBuildCard = 14,
+    // The bounty killer of a trending contender: a REWARD.BountyCardOffer offer.
+    // The Boss kill: an ordinary offer, then a five-option build-card offer (BossBuildCard).
+    Bounty = 10, PvPKill = 11, LeaderBounty = 12, BossKill = 13, BossBuildCard = 14,
     // An offer drawn from the build-form cards a learned crafted skill can carry (the SKILL.PointLevels levels, the shop's
     // build-card item and the audit affix); an ordinary offer when no build card has a host at draw time.
     BuildCard = 15,
-    // An element drop (MEDAL.*Chance and REWARD.KillMedalChance): a build-card offer of element cards only, any build card
+    // An element drop (ELEMENT.*DropChance): a build-card offer of element cards only, any build card
     // when no element card has a host, an ordinary offer when no build card has.
     ElementCard = 16
 };
@@ -257,8 +257,6 @@ struct LOCKDOWN_API FLDCardInstanceView
     UPROPERTY() uint16 OfferOrdinal = 0;
     // Kind None = in the library.
     UPROPERTY() FLDCardTargetView Target;
-    // Same-element medal fusion tier (1..3 when installed; 1 otherwise).
-    UPROPERTY() uint8 Tier = 1;
 
     bool IsInstalled() const { return Target.Kind != ELDCardTargetKind::None; }
 };

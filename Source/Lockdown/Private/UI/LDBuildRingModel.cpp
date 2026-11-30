@@ -47,7 +47,7 @@ FString RingCardOfferTitle(ELDCardOfferSource Source)
     case ELDCardOfferSource::LevelUp: return TEXT("升级奖励");
     case ELDCardOfferSource::BuildCard: return TEXT("构筑牌");
     case ELDCardOfferSource::PvPKill: case ELDCardOfferSource::Bounty: case ELDCardOfferSource::LeaderBounty: return TEXT("击杀奖励");
-    case ELDCardOfferSource::BossLegendary: case ELDCardOfferSource::BossBuildCard: return TEXT("Boss 奖励");
+    case ELDCardOfferSource::BossKill: case ELDCardOfferSource::BossBuildCard: return TEXT("Boss 奖励");
     case ELDCardOfferSource::ElementCard: return TEXT("元素构筑牌");
     case ELDCardOfferSource::Locker: return TEXT("外卖柜");
     case ELDCardOfferSource::Peddler: return TEXT("货郎");
@@ -61,15 +61,9 @@ LDBuildRing::FCard RingCard(const FLDDemoContentDefinitions* Content,FName Key,c
     LDBuildRing::FCard Card;
     Card.Key=Key;Card.Keys=Keys;Card.Copies=FMath::Max(1,Copies);
     Card.Definition=LDHUD::CardDefinition(Key);
-    Card.Rarity=LDBuildRing::RarityOf(Content,Card.Definition);
     if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card.Definition)){Card.Form=Definition->Form;}
     Card.Name=LDHUD::ContentName(Content,Card.Definition.ToString());
     Card.IconId=LDHUD::ContentIconId(Content,Card.Definition.ToString());
-    if(Card.Form==ELDCardForm::Medal)
-    {
-        const TArray<ELDDemoElement> Elements=LDWorkshop::CardElements(Card.Definition,Content);
-        Card.Element=Elements.IsEmpty()?ELDDemoElement::None:Elements[0];
-    }
     return Card;
 }
 }
@@ -111,20 +105,6 @@ LDBuildRing::FScale LDBuildRing::ScaleFor(float PixelHeight,float TextScale)
     Out.Text=FMath::Max(Out.Layout,2.f/3.f)*FMath::Clamp(TextScale,.5f,2.f);
     return Out;
 }
-LDBuildRing::ERarity LDBuildRing::RarityOf(const FLDDemoContentDefinitions* Content,FName Definition)
-{
-    if(!Content){return ERarity::Common;}
-    switch(LDProgression::CardRarity(*Content,Definition))
-    {
-    case LDProgression::ELDCardRarity::Legendary: return ERarity::Legendary;
-    case LDProgression::ELDCardRarity::Rare: return ERarity::Rare;
-    default: return ERarity::Common;
-    }
-}
-FString LDBuildRing::RarityName(ERarity Rarity)
-{
-    return Rarity==ERarity::Legendary?TEXT("传说"):Rarity==ERarity::Rare?TEXT("稀有"):TEXT("普通");
-}
 uint32 LDBuildRing::CardVocab(const FLDDemoContentDefinitions* Content,FName Definition)
 {
     const FLDDemoCardDefinition* Card=LDHUD::CardDefinitionOf(Content,Definition);
@@ -158,7 +138,6 @@ FString LDBuildRing::FormTag(ELDCardForm Form)
     case ELDCardForm::Skill: return TEXT("技");
     case ELDCardForm::Build: return TEXT("构");
     case ELDCardForm::Dash: return TEXT("冲");
-    case ELDCardForm::Medal: return TEXT("元");
     default: return TEXT("体");
     }
 }
@@ -169,7 +148,6 @@ FString LDBuildRing::FormPlace(ELDCardForm Form)
     case ELDCardForm::Skill: return TEXT("装在技能上");
     case ELDCardForm::Build: return TEXT("装在白板技能上");
     case ELDCardForm::Dash: return TEXT("装在冲刺上");
-    case ELDCardForm::Medal: return TEXT("镶进元素槽");
     default: return TEXT("装在本体上");
     }
 }
@@ -179,7 +157,6 @@ int32 LDBuildRing::HandGroup(ELDCardForm Form)
     {
     case ELDCardForm::Skill: case ELDCardForm::Build: return 0;
     case ELDCardForm::Dash: return 1;
-    case ELDCardForm::Medal: return 3;
     default: return 2;
     }
 }
@@ -200,7 +177,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
     View.Keystone=int32(Content->Parameters.KeystoneThresholdPoints);
     View.Fresh=Storage.Fresh;
 
-    // The hosts, each with its installed cards in serial order and its medal.
+    // The hosts, each with its installed cards in serial order.
     for(int32 Index=0;Index<HostCount;++Index)
     {
         FHost& Host=View.Hosts.AddDefaulted_GetRef();
@@ -218,28 +195,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         const LDWorkshop::FColumnHead Head=LDWorkshop::ColumnHead(Host.Column,Host.Active,FString(),Content);
         Host.Name=Head.Name;Host.IconId=Head.IconId;Host.bEmpty=Head.bEmpty;
         if(!Column){continue;}
-        Host.bSocket=Column->bMedalSlot;
-        Host.bHasMedal=Column->bHasMedal;
-        if(Host.bHasMedal)
-        {
-            Host.Medal=RingCard(Content,Column->Medal.Card,Column->Medal.Keys,1);
-            Host.Medal.Tier=Column->Medal.MedalTier;
-        }
         for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,Entry.Card,Entry.Keys,Entry.Copies));}
-    }
-    // Reactions between socketed hosts holding different elements (the dash has no socket).
-    for(int32 A=0;A<HostCount;++A)
-    {
-        for(int32 B=A+1;B<HostCount;++B)
-        {
-            const FHost& First=View.Hosts[A];const FHost& Second=View.Hosts[B];
-            if(!First.bHasMedal||!Second.bHasMedal||First.Medal.Element==ELDDemoElement::None||Second.Medal.Element==ELDDemoElement::None
-                ||First.Medal.Element==Second.Medal.Element){continue;}
-            const FString Name=LDWorkshop::ReactionName(First.Medal.Element,Second.Medal.Element);
-            if(Name.IsEmpty()){continue;}
-            FReaction& Reaction=View.Reactions.AddDefaulted_GetRef();
-            Reaction.A=A;Reaction.B=B;Reaction.First=First.Medal.Element;Reaction.Second=Second.Medal.Element;Reaction.Name=Name;
-        }
     }
     // The hand: every stored definition once, grouped by form in the hand's order, the storage's order within a group.
     for(const LDHUD::FStoredView& Stored:Storage.Stored)
@@ -292,12 +248,12 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             {
                 const LDHUD::FCardFaceView Face=LDHUD::CardFace(Id,Content,In.Stats);
                 FOption Option;Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;
-                Option.Rarity=RarityOf(Content,Id);Option.Form=Face.Form;
+                Option.Form=Face.Form;
                 Batch.Options.Add(MoveTemp(Option));
             }
         }
     }
-    // The rest shop: the shelf, then the skill point and the random element medal.
+    // The rest shop: the shelf, then the skill point.
     View.bShop=In.bRestShop&&Progression->Shop.bStocked;
     if(View.bShop)
     {
@@ -311,8 +267,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             Item.Slot=Slot;Item.Kind=Row.Kind;Item.Id=Row.DefinitionId;Item.Price=Row.Price;Item.bSold=Row.bSold;
             Item.Name=LDHUD::ContentName(Content,Row.DefinitionId.ToString());
             Item.IconId=LDHUD::ContentIconId(Content,Row.DefinitionId.ToString());
-            if(Row.Kind==ELDShopItemKind::Card){Item.Rarity=RarityOf(Content,Row.DefinitionId);}
-            else{Item.Note=TEXT("新技能");}
+            if(Row.Kind!=ELDShopItemKind::Card){Item.Note=TEXT("新技能");}
         }
         FShopItem& Point=View.Shop.AddDefaulted_GetRef();
         Point.Slot=FLDBuildCommand::ShopSkillPointSlot;Point.Name=TEXT("构筑牌三选一");Point.Price=Shop.SkillPointPrice;

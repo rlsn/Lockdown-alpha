@@ -19,8 +19,7 @@ class FLDDemoContentSnapshot;
 
 // The build ring (构筑气场环, APP_SPEC §7 构筑; approved radial-HUD design Artifacts/Audits/PresentationOverhaul/build-redesign/A).
 // Open (B), it grows around the own character without pausing or locking play, as one broadcast instrument: the five-stat
-// radar lies on the ground under the character (ALDBuildRadarDecal) with the + chips at its corners, the element sockets and
-// their reactions run on the inner track, the five skill hosts (本体, Q, W, E, 冲刺) carry their installed cards in fixed
+// radar lies on the ground under the character (ALDBuildRadarDecal) with the + chips at its corners, the five skill hosts (本体, Q, W, E, 冲刺) carry their installed cards in fixed
 // 3 + 4 + 5 places on a flat ink band with a white dial rule, the left table reads each stat's attributes, the right column is
 // the rest shop, and the build bar docks above the HUD band with the offer on top (keys 1/2/3) or the library over it.
 // Hovering anything shows its card above the ring and draws one white stroke through the cards and skills sharing a
@@ -88,8 +87,8 @@ public:
     void AllocationApplied(const FLDBuildReceipt& Receipt);
     void InterruptFinalFeedback();
     // Probes and tests: hover a part as if the pointer were over it (Kind INDEX_NONE releases it), select a hand card.
-    enum class EHit : uint8 { None, Stat, Host, Gem, Installed, Drop, Hand, Offer, OfferPile, HandPile, Reroll, Skip, Shop, ShopRefresh,
-        Close, Matrix, Respec, Element, Entry, Reaction, ReactionCell, Delivery };
+    enum class EHit : uint8 { None, Stat, Host, Installed, Drop, Hand, Offer, OfferPile, HandPile, Reroll, Skip, Shop, ShopRefresh,
+        Close, Matrix, Respec, Element, Entry, ReactionCell, Delivery };
     void PinHover(EHit Kind,int32 Host,int32 Index);
     // Probes (WITH_DEV_AUTOMATION_TESTS; nothing otherwise): the click a pointer press on that part makes.
     void ProbeClick(EHit Kind,int32 Host,int32 Index);
@@ -185,13 +184,13 @@ private:
     FHit Pinned;
     // The selected hand card (its first copy's key).
     FName Selected;
-    // A left press on a card, a medal or a build card offer: a click when released in place, a drag once the pointer moves
+    // A left press on a card or a build card offer: a click when released in place, a drag once the pointer moves
     // DragStartPx; while dragging the held thing is Selected (or DraggedOffer), so the legal places light up.
     FHit PressHit;
     FVector2D PressAt=FVector2D::ZeroVector;
     bool bPressing=false;
     bool bDragging=false;
-    // Where the dragged thing came from: a card or medal taken off the ring goes back to the library when dropped off it.
+    // Where the dragged thing came from: a card taken off the ring goes back to the library when dropped off it.
     bool bDragFromRing=false;
     // A card offer option being dragged: dropped on a Q/W/E host it is picked and installed there in one command
     // (ULDChoicesPanel::PickCardOfferOn).
@@ -283,8 +282,6 @@ private:
     bool LiveOf(const LDBuildRing::FCard& Card,int32& Badge,FString& Line) const;
     mutable FString LiveScratch;
     // The sell target's text: 卖出 and the points a blueprint sells for.
-    // The build's reaction Index on the element track: its radius and the two socket angles (low, high).
-    void ReactionPlace(int32 Index,float& Radius,float& Low,float& High) const;
     // The reaction table's sheet over the 反应表 command and its cells (Row/Column 0 are the element heads).
     FBox2D MatrixSheet() const;
     FBox2D MatrixCell(int32 Row,int32 Column) const;
@@ -327,7 +324,6 @@ private:
     // Painting, one layer of the instrument each.
     void PaintBand(LDRingPaint::FPainter& P) const;
     void PaintLinks(LDRingPaint::FPainter& P,const TArray<uint64>& Lit) const;
-    void PaintSockets(LDRingPaint::FPainter& P) const;
     void PaintHosts(LDRingPaint::FPainter& P,const TArray<uint64>& Lit,bool bDim) const;
     void PaintDelivery(LDRingPaint::FPainter& P) const;
     void PaintRadarChips(LDRingPaint::FPainter& P) const;
@@ -342,7 +338,7 @@ private:
     // lit (3 px) or dimmed state.
     enum class ETile : uint8 { Plain, Lit, Hot, Dim };
     void PaintTile(LDRingPaint::FPainter& P,const FBox2D& Box,const FString& IconId,const FString& Name,ETile State,
-        LDBuildRing::ERarity Rarity=LDBuildRing::ERarity::Common,float RuleAlpha=.34f,UTexture2D* Override=nullptr) const;
+        float RuleAlpha=.34f,UTexture2D* Override=nullptr) const;
 };
 
 // The ground layer of the open build ring: the HUD places it under its band, minimap and chrome, so the darkening never

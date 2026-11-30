@@ -298,6 +298,101 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 蓄力 (build_charge): a timed windup that grows the release. Its craft_cost adds the charge time and the cooldown; the
+// compiled host reaches, spreads and pushes RatioBp further; the card fits all four blanks and holds one copy per skill.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftChargeTest, "Lockdown.Rules.SkillCraft.Charge",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftChargeTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FName ChargeId(TEXT("build_charge")), Heavy(TEXT("build_heavy"));
+    const FLDDemoCardDefinition* Card = nullptr;
+    FString Error;
+    if (!TestTrue(TEXT("The catalog holds the charge build card"), Content->FindCardByName(ChargeId, Card, Error) && Card
+        && Card->Form == ELDCardForm::Build))
+    { return false; }
+    const FLDDemoEffectDefinition* Charge = Card->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::Charge; });
+    const FLDDemoEffectDefinition* Cost = Card->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::CraftCost; });
+    if (!TestTrue(TEXT("The card carries a charge and its cost"), Charge && Cost)) { return false; }
+    TestTrue(TEXT("The charge grows the release and slows its caster"), Charge->RatioBp > 0 && Charge->SecondaryRatioBp > 0
+        && Charge->SecondaryRatioBp < 10000);
+    TestTrue(TEXT("The charge time is the card's windup"), Cost->DelayMs > 0 && Cost->AmountMs > 0);
+    for (const ELDDemoTargetMode Mode : {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile,
+        ELDDemoTargetMode::Unit, ELDDemoTargetMode::Self})
+    { TestTrue(FString::Printf(TEXT("The charge fits delivery %u"), uint32(Mode)), LDSkillCraft::Fits(Mode, *Card)); }
+
+    const uint8 Level = 1;
+    const auto Compile = [&](FName Active, std::initializer_list<FName> Cards, FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoAbilityDefinition* Host = nullptr;
+        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
+        if (!Base) { return false; }
+        FLDAttributeProjection Projection;
+        uint16 Serial = 1;
+        for (const FName Id : Cards)
+        {
+            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = Id;
+            Term.Serial = Serial++;
+            Term.TargetKind = ELDCardTargetKind::Skill;
+            Term.Active = Active;
+            Term.Level = Level;
+        }
+        Terms = FLDCombatActiveTerms();
+        Terms.Target = Host->Target;
+        Terms.WindupMs = Host->WindupMs;
+        Terms.Values = *Base;
+        FLDCombatSourceRef Source;
+        Source.Kind = ELDCombatSourceKind::Learned;
+        Source.DefinitionId = Active;
+        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
+    };
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
+    const double Grow = 1. + Charge->RatioBp / 10000.;
+
+    // A ground blank: the windup and cooldown grow by the card's cost, the cast range and the impact area by the charge.
+    const FName Ground(TEXT("craft_q_ground")), Bolt(TEXT("craft_w_directional"));
+    FLDCombatActiveTerms Bare, Charged;
+    if (!TestTrue(TEXT("The bare and charged ground skills compile"), Compile(Ground, {}, Bare) && Compile(Ground, {ChargeId}, Charged)))
+    { AddError(Error); return false; }
+    TestTrue(TEXT("The charge is at least the card's windup"), Charged.WindupMs >= Bare.WindupMs + Cost->DelayMs);
+    TestTrue(TEXT("The charge pays its cooldown"), Charged.Values.CooldownMs >= Bare.Values.CooldownMs + Cost->AmountMs);
+    TestNotNull(TEXT("The charge row reaches the release"), Find(Charged.Values, ELDDemoEffectOp::Charge));
+    TestTrue(TEXT("A charged ground skill reaches further"), FMath::IsNearlyEqual(Cm(Charged.Target.RangeCm), Cm(Bare.Target.RangeCm) * Grow, 0.01));
+    const FLDDemoEffectDefinition* BareImpact = Find(Bare.Values, ELDDemoEffectOp::GroundImpact);
+    const FLDDemoEffectDefinition* ChargedImpact = Find(Charged.Values, ELDDemoEffectOp::GroundImpact);
+    TestTrue(TEXT("A charged ground impact is wider"), BareImpact && ChargedImpact
+        && FMath::IsNearlyEqual(Cm(ChargedImpact->RadiusCm), Cm(BareImpact->RadiusCm) * Grow, 0.01));
+
+    // A flight: its reach grows; with a knockback card the push grows by the same share.
+    FLDCombatActiveTerms Pushed, ChargedPush;
+    if (!TestTrue(TEXT("The pushing flights compile"), Compile(Bolt, {Heavy}, Pushed) && Compile(Bolt, {Heavy, ChargeId}, ChargedPush)))
+    { AddError(Error); return false; }
+    TestTrue(TEXT("A charged flight reaches further"), FMath::IsNearlyEqual(Cm(ChargedPush.Target.RangeCm), Cm(Pushed.Target.RangeCm) * Grow, 0.01));
+    const FLDDemoEffectDefinition* Push = Find(Pushed.Values, ELDDemoEffectOp::Knockback);
+    const FLDDemoEffectDefinition* ChargedKnock = Find(ChargedPush.Values, ELDDemoEffectOp::Knockback);
+    TestTrue(TEXT("A charged knockback pushes further"), Push && ChargedKnock
+        && FMath::IsNearlyEqual(Cm(ChargedKnock->DistanceCm), Cm(Push->DistanceCm) * Grow, 0.01));
+
+    // 限 1: a second copy on the same skill is refused (the charge key is exclusive).
+    const FLDDemoAbilityDefinition* GroundHost = nullptr;
+    if (Content->FindAbilityByName(Ground, GroundHost, Error) && GroundHost)
+    {
+        int32 Offending = INDEX_NONE;
+        const FLDDemoAbilityValues* Base = Content->FindValues(*GroundHost, Level);
+        TestTrue(TEXT("One charge is legal"), Base && LDSkillCraft::Legal(GroundHost->Target.Mode, *Base, {Card}, Offending));
+        TestTrue(TEXT("A second charge is refused"), Base && !LDSkillCraft::Legal(GroundHost->Target.Mode, *Base, {Card, Card}, Offending)
+            && Offending == 1);
+    }
+    return true;
+}
+
 namespace LDSkillCraftLibraryTestDetail
 {
     using LDSkillCraftTestDetail::Row;
@@ -1322,6 +1417,69 @@ bool FLDSkillCraftGuardTermsTest::RunTest(const FString& Parameters)
     const FLDDemoEffectDefinition* Break = Find(Values, ELDDemoEffectOp::LockBreak);
     TestTrue(TEXT("The longest unlockable window"), Break && Break->DurationMs == 1500);
     return true;
+}
+
+// The r2 library's terms: where each delivers, how copies stack, and dual_damage splitting the adaptive share.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftLibraryTermsTest, "Lockdown.Rules.SkillCraft.LibraryTerms",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftLibraryTermsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    const ELDDemoTargetMode Flight = ELDDemoTargetMode::DirectionProjectile;
+    bool bGood = TestTrue(TEXT("A tape needs a ground point"), LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::Tape)
+        && !LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::Tape));
+    bGood &= TestTrue(TEXT("A fan splits a flight only"), LDSkillCraft::Delivers(Flight, ELDDemoEffectOp::ProjectileFan)
+        && !LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::ProjectileFan));
+    bGood &= TestTrue(TEXT("A following zone needs its caster"), LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::ZoneFollow)
+        && !LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::ZoneFollow));
+    FLDDemoEffectDefinition Fan = Row(ELDDemoEffectOp::ProjectileFan);
+    Fan.Count = 3;
+    Fan.BasicCount = 2;
+    FLDDemoEffectDefinition Tally = Row(ELDDemoEffectOp::TallyDouble);
+    Tally.Count = 6;
+    FLDDemoEffectDefinition Demolish = Row(ELDDemoEffectOp::Demolish);
+    Demolish.MultiplierBp = 40000;
+    FLDDemoEffectDefinition Transfer = Row(ELDDemoEffectOp::PushTransfer);
+    Transfer.RatioBp = 7000;
+    FLDDemoEffectDefinition Rebound = Row(ELDDemoEffectOp::PushRebound);
+    Rebound.RatioBp = 6000;
+    Rebound.Count = 1;
+    FLDDemoAbilityValues Values;
+    int64 WindupMs = 0;
+    FString Error;
+    for (const FLDDemoEffectDefinition& Effect : {Fan, Fan, Tally, Tally, Demolish, Demolish, Transfer, Transfer, Rebound, Rebound})
+    {
+        if (!TestTrue(TEXT("The terms compose: ") + Error, LDSkillCraft::AddCopy(Flight, {Effect}, Values, WindupMs, Error))) { return false; }
+    }
+    const FLDDemoEffectDefinition* Fans = Find(Values, ELDDemoEffectOp::ProjectileFan);
+    bGood &= TestTrue(TEXT("Each further fan adds its extra flights"), Fans && Fans->Count == 5);
+    const FLDDemoEffectDefinition* Tallies = Find(Values, ELDDemoEffectOp::TallyDouble);
+    bGood &= TestTrue(TEXT("Each further tally lowers the threshold by one"), Tallies && Tallies->Count == 5);
+    const FLDDemoEffectDefinition* Demolishes = Find(Values, ELDDemoEffectOp::Demolish);
+    bGood &= TestTrue(TEXT("Demolition copies add their extra multiplier"), Demolishes && Demolishes->MultiplierBp == 70000);
+    const FLDDemoEffectDefinition* Transfers = Find(Values, ELDDemoEffectOp::PushTransfer);
+    bGood &= TestTrue(TEXT("Transfers add up to the whole push"), Transfers && Transfers->RatioBp == 10000);
+    const FLDDemoEffectDefinition* Rebounds = Find(Values, ELDDemoEffectOp::PushRebound);
+    bGood &= TestTrue(TEXT("Rebounds keep the best share and add bounces"), Rebounds && Rebounds->RatioBp == 6000 && Rebounds->Count == 2);
+
+    FLDDemoAbilityValues Dual;
+    FLDDemoEffectDefinition& Adaptive = Dual.Effects.Add_GetRef(Row(ELDDemoEffectOp::Damage));
+    Adaptive.AdaptiveRatioBp = 5000;
+    Dual.Effects.Add(Row(ELDDemoEffectOp::DualDamage));
+    LDSkillCraft::ApplySupport(Dual);
+    const auto Component = [&Dual](ELDDemoDamageType Type)
+    {
+        return Dual.Effects.FindByPredicate([Type](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::Damage && Effect.AdaptiveRatioBp == 0 && Effect.DamageType == Type; });
+    };
+    const FLDDemoEffectDefinition* Physical = Component(ELDDemoDamageType::Physical);
+    const FLDDemoEffectDefinition* Magical = Component(ELDDemoDamageType::Magical);
+    bGood &= TestTrue(TEXT("dual_damage reads the adaptive share on AD and on AP"), Physical && Magical && Physical->ADRatioBp == 5000
+        && Magical->APRatioBp == 5000);
+    bGood &= TestFalse(TEXT("and leaves no adaptive share"), Dual.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::Damage && Effect.AdaptiveRatioBp > 0; }));
+    return bGood;
 }
 
 #endif

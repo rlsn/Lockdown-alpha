@@ -129,6 +129,10 @@ struct FLDBuildPrimitivesAccess
     static int64 NextGroundDueMs(const ALDCombatDirector& Driver, int64 NowMs) { return Driver.NextGroundDueMs(NowMs); }
     // Spec §5 N4 bags.
     static TArray<FLDCombatBag>& Bags(ALDCombatDirector& Driver) { return Driver.Bags; }
+    // The r2 card library's runtime pieces.
+    static TArray<FLDCombatTape>& Tapes(ALDCombatDirector& Driver) { return Driver.Tapes; }
+    static TArray<FLDCombatTether>& Tethers(ALDCombatDirector& Driver) { return Driver.Tethers; }
+    static bool AdvanceLibrary(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceLibrary(NowMs, Error); }
     static bool OwnerCardStacks(ALDCombatDirector& Driver, const FLDCombatEntityRecord& Record, const FLDBodyCombatState* Body,
         const FLDAttributeProjection& Projection, int64 NowMs, TArray<FLDCombatCardStackView>& Out)
     { return Driver.OwnerCardStacks(Record, Body, Projection, NowMs, Out); }
@@ -203,7 +207,7 @@ struct FLDBuildPrimitivesAccess
     { return Driver.DeliverReleasePayload(Actor, Body, Terms, Action, Template, Unit, UnitFoot, Foot, {}, NowMs, Error); }
     static bool ApplyPendingHits(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.ApplyPendingHits(NowMs, Error); }
     static bool BurnDealt(ALDCombatDirector& Driver, FLDBodyCombatState& Source, int64 BurnP2, int64 NowMs, FString& Error)
-    { return Driver.OnBurnDealtCards(Source, BurnP2, NowMs, Error); }
+    { return Driver.OnBurnDealtCards(Source, BurnP2, FLDCombatSourceRef(), NowMs, Error); }
     static bool AdvanceMechanics(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceMechanics(NowMs, Error); }
     static bool MakeEmpower(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDDemoEffectDefinition& Effect, int64 NowMs, FLDCombatEmpower& Out, FString& Error)
@@ -1470,7 +1474,6 @@ struct FCard
     ELDCardTargetKind Target = ELDCardTargetKind::Body;
     FName Active;
     ELDDemoElement Element = ELDDemoElement::None;
-    uint8 Tier = 1;
 };
 
 FLDAttributeProjectionResult ProjectCards(const FLDDemoContentSnapshot& Catalog, uint8 Level, const TArray<FCard>& Rows)
@@ -1485,7 +1488,6 @@ FLDAttributeProjectionResult ProjectCards(const FLDDemoContentSnapshot& Catalog,
         Installed.TargetKind = Row.Target;
         Installed.Active = Row.Active;
         Installed.Element = Row.Element;
-        Installed.Tier = Row.Tier;
     }
     return LDAttributeProjection::Project(Values, Catalog);
 }
@@ -3983,17 +3985,14 @@ bool FLDEmpowerProcessorsTest::RunTest(const FString& Parameters)
         FRow{ELDCombatEntry::Basic, true, 2}, FRow{ELDCombatEntry::Dash, true, 2}})), int32(ELDCombatEntry::E));
     TestEqual(TEXT("An empty slot never hosts"), int32(LDAutoEmpower::AutoHost({FRow{ELDCombatEntry::Q, false, 9},
         FRow{ELDCombatEntry::Basic, true, 0}, FRow{ELDCombatEntry::Dash, true, 0}})), int32(ELDCombatEntry::Basic));
-    // B01 M-12: investment decides; a tie goes to a learned active, then to the medal tiers: a bare rank-1 Q outscores a basic
-    // carrying a tier-3 medal, two cards in the basic's family outscore it, and between equal skills the medal decides.
-    TestEqual(TEXT("A learned Q outweighs a medal on the basic"), int32(LDAutoEmpower::AutoHost({
-        FRow{ELDCombatEntry::Q, true, LDAutoEmpower::HostScore(0, true, 0)}, FRow{ELDCombatEntry::Basic, true, LDAutoEmpower::HostScore(0, false, 3)}})),
+    // B01 M-12: investment decides; a tie goes to a learned active: a bare rank-1 Q outscores a bare basic, and two cards in
+    // the basic's family outscore it.
+    TestEqual(TEXT("A learned Q outweighs a bare basic"), int32(LDAutoEmpower::AutoHost({
+        FRow{ELDCombatEntry::Q, true, LDAutoEmpower::HostScore(0, true)}, FRow{ELDCombatEntry::Basic, true, LDAutoEmpower::HostScore(0, false)}})),
         int32(ELDCombatEntry::Q));
     TestEqual(TEXT("Two cards for the basic outweigh a bare Q"), int32(LDAutoEmpower::AutoHost({
-        FRow{ELDCombatEntry::Q, true, LDAutoEmpower::HostScore(0, true, 0)}, FRow{ELDCombatEntry::Basic, true, LDAutoEmpower::HostScore(2, false, 0)}})),
+        FRow{ELDCombatEntry::Q, true, LDAutoEmpower::HostScore(0, true)}, FRow{ELDCombatEntry::Basic, true, LDAutoEmpower::HostScore(2, false)}})),
         int32(ELDCombatEntry::Basic));
-    TestEqual(TEXT("A medal breaks a tie of investment"), int32(LDAutoEmpower::AutoHost({
-        FRow{ELDCombatEntry::Q, true, LDAutoEmpower::HostScore(2, true, 0)}, FRow{ELDCombatEntry::W, true, LDAutoEmpower::HostScore(2, true, 1)}})),
-        int32(ELDCombatEntry::W));
     // The approved terms keep the experiment off and its price under its threshold.
     const FLDDemoEmpowerParameters& P = F.Catalog->Get().Parameters.Empower;
     TestTrue(TEXT("The approved content leaves the experiment off"), !P.bEnabled && P.CostP2 > 0 && P.CostP2 <= P.ThresholdP2);
@@ -4046,7 +4045,7 @@ bool FLDEmpowerThresholdAndCostTest::RunTest(const FString& Parameters)
 }
 
 // B01 M-12: an AI's automatic host follows its build's identity. Every sample's skills and cards on a record: the blood bull
-// (three cards on its self Q) hosts on Q; a lone learned Q outweighs a medal on the basic. Each sample's pick is reported.
+// (three cards on its self Q) hosts on Q; a lone learned Q outweighs a bare basic. Each sample's pick is reported.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerAutoHostTest, "Lockdown.Rules.Combat.Empower.AutoHost",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -4084,15 +4083,11 @@ bool FLDEmpowerAutoHostTest::RunTest(const FString& Parameters)
     }
     const auto* Bull = Picks.Find(TEXT("breakout_blood_bull"));
     TestTrue(TEXT("The blood bull (three cards on its self Q) hosts on Q"), Bull && Bull->Key == ELDCombatEntry::Q);
-    // A level-1 elbow with a fire medal on the body: the learned Q, not the medal, decides.
+    // A level-1 elbow with no cards: the learned Q decides.
     Record.Build.Actives.Reset();
     Record.Build.Cards.Reset();
     Record.Build.Actives.Add({FName(TEXT("craft_q_targeted")), ELDCombatEntry::Q});
-    FLDInstalledCardValue& Medal = Record.Build.Cards.AddDefaulted_GetRef();
-    Medal.CardId = FName(TEXT("medal_fire"));
-    Medal.Serial = 1;
-    Medal.TargetKind = ELDCardTargetKind::Body;
-    TestEqual(TEXT("A learned Q outweighs a medal on the basic"), int32(FAccess::AutoHostOf(*F.Driver, Record)), int32(ELDCombatEntry::Q));
+    TestEqual(TEXT("A learned Q outweighs a bare basic"), int32(FAccess::AutoHostOf(*F.Driver, Record)), int32(ELDCombatEntry::Q));
     return true;
 }
 
@@ -4632,6 +4627,108 @@ bool FLDCombatDashTargetRefreshTest::RunTest(const FString& Parameters)
     bGood &= TestFalse(TEXT("not again inside the window"), Contact(First, 4999));
     bGood &= TestTrue(TEXT("another body's can"), Contact(Second, 4999));
     bGood &= TestTrue(TEXT("and the first again after it"), Contact(First, 5000));
+    return bGood;
+}
+
+// flop: a flopping body voids the next direct hit of another body, regains its momentum and stuns the attacker when near;
+// the window then closes and the next hit lands.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryFlopTest, "Lockdown.Rules.Combat.Library.Flop",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryFlopTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Attacker = F.AddBody(), Flopper = F.AddBody();
+    F.Place(Attacker, 0, 0);
+    F.Place(Flopper, 200, 0);
+    FLDBodyCombatState& Body = F.Body(Flopper);
+    Body.FlopUntilMs = 5000;
+    Body.FlopMomentumP2 = 1500;
+    Body.FlopStunMs = 600;
+    Body.FlopReachCm = 600;
+    Body.Resources.MomentumP2 = 0;
+    FLDCombatHit Strike = FFixture::Hit(Attacker, Flopper, 5000);
+    Strike.bDirectAbilityDamage = true;
+    Strike.Source.Kind = ELDCombatSourceKind::Learned;
+    Strike.Source.DefinitionId = FName(TEXT("craft_q_targeted"));
+    const int64 HpBefore = Body.Resources.HpP2;
+    FString Error;
+    if (!TestTrue(TEXT("The hit settles: ") + Error, F.Apply(Strike, Error))) { return false; }
+    bool bGood = TestEqual(TEXT("The flop voids the hit"), Body.Resources.HpP2, HpBefore);
+    bGood &= TestTrue(TEXT("regains its momentum and closes its window"), Body.Resources.MomentumP2 > 0 && Body.FlopUntilMs == 0);
+    if (!TestTrue(TEXT("The penalty settles: ") + Error, F.Flush(Error))) { return false; }
+    bGood &= TestFalse(TEXT("A near attacker stands stunned"), F.Body(Attacker).Stuns.IsEmpty());
+    if (!TestTrue(TEXT("The next hit settles: ") + Error, F.Apply(Strike, Error))) { return false; }
+    bGood &= TestTrue(TEXT("and the next hit lands"), Body.Resources.HpP2 < HpBefore);
+    return bGood;
+}
+
+// tape: an enemy whose foot crosses the line is stunned and slowed once; crossing back does not trip it again.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryTapeTest, "Lockdown.Rules.Combat.Library.Tape",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryTapeTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody(), Walker = F.AddBody();
+    F.Place(Owner, -900, 0);
+    F.Place(Walker, 0, 0);
+    FLDCombatTape& Line = FAccess::Tapes(*F.Driver).AddDefaulted_GetRef();
+    Line.EffectId = FGuid::NewGuid();
+    Line.SourceBody = Owner;
+    Line.SourceEntity = Line.CreditOwner = Owner.Victim.EntityId;
+    Line.Source.Kind = ELDCombatSourceKind::Learned;
+    Line.Source.DefinitionId = FName(TEXT("craft_q_ground"));
+    Line.A = F.Foot(Walker) + FVector(-250, 300, 0);
+    Line.B = F.Foot(Walker) + FVector(250, 300, 0);
+    Line.EndMs = 10000;
+    Line.StunMs = 400;
+    Line.SlowBp = 3000;
+    Line.SlowMs = 1500;
+    FString Error;
+    const auto Step = [&F, &Error](int64 NowMs) { F.Now(NowMs); return FAccess::AdvanceLibrary(*F.Driver, NowMs, Error) && F.Flush(Error); };
+    if (!TestTrue(TEXT("The tape watches: ") + Error, Step(1000))) { return false; }
+    bool bGood = TestTrue(TEXT("Standing short of the tape trips nothing"), F.Body(Walker).Stuns.IsEmpty());
+    F.Place(Walker, 0, 600);
+    if (!TestTrue(TEXT("The crossing settles: ") + Error, Step(1100))) { return false; }
+    bGood &= TestFalse(TEXT("Crossing the tape stuns"), F.Body(Walker).Stuns.IsEmpty());
+    bGood &= TestFalse(TEXT("and slows"), F.Body(Walker).Slows.IsEmpty());
+    F.Body(Walker).Stuns.Reset();
+    F.Place(Walker, 0, 0);
+    if (!TestTrue(TEXT("The return settles: ") + Error, Step(1200))) { return false; }
+    bGood &= TestTrue(TEXT("Each body trips a tape once"), F.Body(Walker).Stuns.IsEmpty());
+    return bGood;
+}
+
+// tether: a direct hit carrying it ties its target to the caster; pulling apart past the break length cuts it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryTetherTest, "Lockdown.Rules.Combat.Library.Tether",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryTetherTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Target = F.AddBody();
+    F.Place(Caster, 0, 0);
+    F.Place(Target, 300, 0);
+    FLDCombatHit Strike = FFixture::Hit(Caster, Target, 1000);
+    Strike.bDirectAbilityDamage = true;
+    Strike.Source.Kind = ELDCombatSourceKind::Learned;
+    Strike.Source.DefinitionId = FName(TEXT("craft_q_targeted"));
+    Strike.TetherMs = 2500;
+    Strike.TetherLengthCm = 450;
+    Strike.TetherBreakCm = 900;
+    FString Error;
+    if (!TestTrue(TEXT("The hit settles: ") + Error, F.Apply(Strike, Error))) { return false; }
+    TArray<FLDCombatTether>& Ties = FAccess::Tethers(*F.Driver);
+    bool bGood = TestTrue(TEXT("The hit ties its target"), Ties.Num() == 1 && Ties[0].Target == Target && Ties[0].EndMs == 1000 + 2500);
+    if (!TestTrue(TEXT("The tie advances: ") + Error, FAccess::AdvanceLibrary(*F.Driver, 1100, Error))) { return false; }
+    bGood &= TestEqual(TEXT("and holds within its length"), Ties.Num(), 1);
+    F.Place(Target, 1200, 0);
+    if (!TestTrue(TEXT("The break settles: ") + Error, FAccess::AdvanceLibrary(*F.Driver, 1200, Error))) { return false; }
+    bGood &= TestEqual(TEXT("Past its break length the tie is cut"), Ties.Num(), 0);
     return bGood;
 }
 

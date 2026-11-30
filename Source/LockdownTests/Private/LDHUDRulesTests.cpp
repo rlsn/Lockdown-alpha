@@ -24,6 +24,7 @@
 #include "PK/LDPKRules.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDHitVfx.h"
+#include "Character/LDImpactFx.h"
 #include "Character/LDCastLook.h"
 #include "Audio/LDAudioFeel.h"
 #include "Character/LDActionMotion.h"
@@ -2134,9 +2135,6 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
     FLDCardInstanceView StoredCard;StoredCard.Serial=4;StoredCard.DefinitionId=TEXT("card_practice");
     Build.Cards={C1,C2,StoredCard};
 
-    // #328 §2: a stored card counts as pending; installed cards do not.
-    const LDHUD::FPendingCategoryCounts Cats=LDHUD::PendingCategoryCounts(&Build,1,&Content);
-    TestTrue(TEXT("PendingCategoryCounts counts the stored card only (#328)"),Cats.CardCount==1&&Cats.StoneCount==0);
 
     // Combat owner attributes: AD = 100, AP = 120, MaxHP = 1500, Armor = 40, CooldownHaste = 25.
     FLDCombatOwnerView OwnCombat;OwnCombat.Generation=1;OwnCombat.Life=1;OwnCombat.bHasBody=true;
@@ -2324,21 +2322,24 @@ bool FLDHUDCastLookTest::RunTest(const FString& Parameters)
     // The composed look: a flight's reach and radius, a self area's radius scaled by the reshapes, a landing's radius.
     FLDDemoTargetDefinition Flight;Flight.Mode=ELDDemoTargetMode::DirectionProjectile;Flight.RangeCm.Numerator=900;Flight.ProjectileRadiusCm.Numerator=45;
     FLDDemoAbilityValues Values;Values.Effects={HudCraftEffect(ELDDemoEffectOp::Damage),HudCraftEffect(ELDDemoEffectOp::Burn),HudCraftEffect(ELDDemoEffectOp::Chill)};
-    const FLDObservedCastView Bolt=LDCastLook::Compose(Flight,Values,10000,FireMain);
+    const LDCastLook::FThreatTerms NoThreat;
+    const FLDObservedCastView Bolt=LDCastLook::Compose(Flight,Values,10000,FireMain,NoThreat);
     TestTrue(TEXT("A damaging flight is a strike at its range and radius"),Bolt.Delivery==uint8(ELDDemoTargetMode::DirectionProjectile)+1
         &&Bolt.ReachCm==900&&Bolt.WidthCm==45&&LDCastLook::TierOf(Bolt)==LDCastLook::ETier::Strike&&Bolt.Ops==0&&Bolt.Elements==Packed);
     FLDDemoTargetDefinition Self;Self.Mode=ELDDemoTargetMode::Self;
     FLDDemoEffectDefinition Area=HudCraftEffect(ELDDemoEffectOp::SelfArea);Area.RadiusCm.Numerator=300;
-    FLDDemoAbilityValues Heavy;Heavy.Effects={Area,HudCraftEffect(ELDDemoEffectOp::Knockback),HudCraftEffect(ELDDemoEffectOp::Shield)};
-    const FLDObservedCastView Burst=LDCastLook::Compose(Self,Heavy,15000,{&Shove});
+    FLDDemoEffectDefinition Push=HudCraftEffect(ELDDemoEffectOp::Knockback);Push.DistanceCm.Numerator=200;
+    FLDDemoAbilityValues Heavy;Heavy.Effects={Area,Push,HudCraftEffect(ELDDemoEffectOp::Shield)};
+    const FLDObservedCastView Burst=LDCastLook::Compose(Self,Heavy,15000,{&Shove},NoThreat);
     TestTrue(TEXT("A self area that knocks back is heavy at its scaled radius"),Burst.ReachCm==450&&LDCastLook::TierOf(Burst)==LDCastLook::ETier::Heavy
-        &&LDCastLook::Has(Burst,LDCastLook::Knockback)&&LDCastLook::Has(Burst,LDCastLook::Guard)&&!LDCastLook::Has(Burst,LDCastLook::Stun));
+        &&LDCastLook::Has(Burst,LDCastLook::Knockback)&&LDCastLook::Has(Burst,LDCastLook::Shield)&&!LDCastLook::Has(Burst,LDCastLook::Stun)
+        &&LDCastLook::Marks(Burst,LDCastLook::Displace)&&!LDCastLook::Marks(Burst,LDCastLook::Control));
     FLDDemoTargetDefinition Ground;Ground.Mode=ELDDemoTargetMode::GroundPoint;Ground.RangeCm.Numerator=600;
     FLDDemoEffectDefinition Impact=HudCraftEffect(ELDDemoEffectOp::GroundImpact);Impact.RadiusCm.Numerator=200;
     FLDDemoAbilityValues Landing;Landing.Effects={Impact,HudCraftEffect(ELDDemoEffectOp::Zone),HudCraftEffect(ELDDemoEffectOp::Bag)};
-    const FLDObservedCastView Drop=LDCastLook::Compose(Ground,Landing,10000,{});
+    const FLDObservedCastView Drop=LDCastLook::Compose(Ground,Landing,10000,{},NoThreat);
     TestTrue(TEXT("A landing without damage warns at its radius and shows its creations"),Drop.WidthCm==200&&Drop.ReachCm==600
-        &&LDCastLook::TierOf(Drop)==LDCastLook::ETier::None&&LDCastLook::Has(Drop,LDCastLook::Zone)&&LDCastLook::Has(Drop,LDCastLook::Obstacle)
+        &&LDCastLook::TierOf(Drop)==LDCastLook::ETier::Strike&&LDCastLook::Has(Drop,LDCastLook::Zone)&&LDCastLook::Has(Drop,LDCastLook::Obstacle)
         &&Drop.Elements==0);
     // The layered presentation: the delivery's look and motion, the main element's ink and burst, the accent.
     const LDHitVfx::FSkillLook BoltLook=LDHitVfx::CastLookOf(Bolt);
@@ -2348,7 +2349,7 @@ bool FLDHUDCastLookTest::RunTest(const FString& Parameters)
         &&!LDHitVfx::CastLookOf(Plain).bElement&&LDHitVfx::CastLookOf(Plain).Release==LDHitVfx::EBurst::Muzzle&&LDHitVfx::CastLookOf(Plain).Accent.A==0.f);
     TestTrue(TEXT("A self cast keeps its aura burst with an element"),LDHitVfx::CastLookOf(Burst).Release==LDHitVfx::EBurst::Aura
         &&LDHitVfx::CastLookOf(Burst).bElement);
-    TestTrue(TEXT("A heavy cast lands the heavy hit; a targeted strike its own"),LDSliceVfx::SkillSystemsOf(Burst).Hit==LDSliceVfx::ESystem::RamHit
+    TestTrue(TEXT("A push lands the ram's hit; a targeted strike its own"),LDSliceVfx::SkillSystemsOf(Burst).Hit==LDSliceVfx::ESystem::RamHit
         &&[]{FLDObservedCastView Strike;Strike.Delivery=uint8(ELDDemoTargetMode::Unit)+1;Strike.Tier=uint8(LDCastLook::ETier::Strike);
             return LDSliceVfx::SkillSystemsOf(Strike).Hit==LDSliceVfx::ESystem::ElbowHit&&LDSliceVfx::SkillSystemsOf(Strike).Release==LDSliceVfx::ESystem::ElbowRelease;}()
         &&LDSliceVfx::SkillSystemsOf(FLDObservedCastView()).Release==LDSliceVfx::ESystem::Count);
@@ -2356,11 +2357,226 @@ bool FLDHUDCastLookTest::RunTest(const FString& Parameters)
         &&LDActionMotion::FamilyOf(false,0,Drop.Delivery)==LDActionMotion::EFamily::HeavySlam&&LDActionMotion::FamilyOf(false,0,Burst.Delivery)==LDActionMotion::EFamily::Ready);
     const LDAudioFeel::FCastVoice BoltVoice=LDAudioFeel::VoiceOf(Bolt),BurstVoice=LDAudioFeel::VoiceOf(Burst),DropVoice=LDAudioFeel::VoiceOf(Drop);
     TestTrue(TEXT("Audio layers delivery, element and weight"),BoltVoice.Delivery!=ELDSkillVoice::None&&BoltVoice.Element!=ELDSkillVoice::None&&BoltVoice.Hit==BoltVoice.Delivery
-        &&BurstVoice.Hit!=ELDSkillVoice::None&&BurstVoice.Hit!=BoltVoice.Hit&&DropVoice.Hit==ELDSkillVoice::None&&DropVoice.Element==ELDSkillVoice::None
+        &&BurstVoice.Hit!=ELDSkillVoice::None&&BurstVoice.Hit!=BoltVoice.Hit&&DropVoice.Hit==DropVoice.Delivery&&DropVoice.Element==ELDSkillVoice::None
         &&LDAudioFeel::VoiceOf(FLDObservedCastView()).Delivery==ELDSkillVoice::None);
+    TestTrue(TEXT("A module adds its cue under the release; none without one"),BurstVoice.Module==ELDAudioCue::SelfShieldHit
+        &&BoltVoice.Module==ELDAudioCue::None&&DropVoice.Module==ELDAudioCue::None
+        &&[&]{FLDObservedCastView Dash=Burst;Dash.Ops|=LDCastLook::Dash;return LDAudioFeel::VoiceOf(Dash).Module==ELDAudioCue::SelfDash;}());
     // The observed elements byte refuses a main element that is also an accent and an accent without a main.
     TestFalse(TEXT("A main element is never its own accent"),LDObservation::IsElementsByte(uint8(1|(1<<3))));
     TestFalse(TEXT("No accent without a main element"),LDObservation::IsElementsByte(uint8(1<<4)));
+    // Every effect operation with a world look adds exactly its module; the numbers-only ones add none.
+    const struct {ELDDemoEffectOp Op;uint16 Module;} Modules[]={
+        {ELDDemoEffectOp::Swap,LDCastLook::Swap},{ELDDemoEffectOp::ReflectStance,LDCastLook::Reflect},{ELDDemoEffectOp::BagReflect,LDCastLook::Reflect},
+        {ELDDemoEffectOp::ChainBounce,LDCastLook::Bounce},{ELDDemoEffectOp::WallBounce,LDCastLook::Bounce},{ELDDemoEffectOp::ProjectileReturn,LDCastLook::Return},
+        {ELDDemoEffectOp::ProjectilePierce,LDCastLook::Pierce},{ELDDemoEffectOp::Flight,LDCastLook::Pierce},{ELDDemoEffectOp::Dash,LDCastLook::Dash},
+        {ELDDemoEffectOp::DashBack,LDCastLook::Dash},{ELDDemoEffectOp::SelfBuff,LDCastLook::Buff},{ELDDemoEffectOp::Cleanse,LDCastLook::Buff},
+        {ELDDemoEffectOp::Heal,LDCastLook::Heal},{ELDDemoEffectOp::Shield,LDCastLook::Shield},{ELDDemoEffectOp::Bag,LDCastLook::Obstacle},
+        {ELDDemoEffectOp::ContactTrap,LDCastLook::Trap},{ELDDemoEffectOp::CraftCost,0},{ELDDemoEffectOp::StatScale,0},{ELDDemoEffectOp::Bleed,0}};
+    for(const auto& Row:Modules)
+    {
+        TestEqual(FString::Printf(TEXT("Module of op %d"),int32(Row.Op)),LDCastLook::ModuleOf(Row.Op),Row.Module);
+    }
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCastThreatTierTest,"Lockdown.Rules.CastThreatTier",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDCastThreatTierTest::RunTest(const FString&)
+{
+    // The caster's level sets the damage share's denominator; the thresholds come from the content parameters.
+    FLDDemoContentParameters Parameters;
+    Parameters.MaxHP.BaseP2=86000;Parameters.MaxHP.PerLevelP2=12500;
+    Parameters.ThreatHeavyDamageBp=2500;Parameters.ThreatAreaDamageBp=1500;
+    Parameters.ThreatWideAreaRadiusCm.Numerator=357;Parameters.ThreatDisplaceCm.Numerator=150;
+    const LDCastLook::FThreatTerms Terms=LDCastLook::ThreatTermsOf(Parameters,3,0,0,0,0);
+    TestEqual(TEXT("The reference is the caster level's base max HP"),Terms.ReferenceHPP2,int64(111000));
+    TestTrue(TEXT("The thresholds are the parameters"),Terms.HeavyDamageBp==2500&&Terms.AreaDamageBp==1500
+        &&FMath::IsNearlyEqual(Terms.WideAreaRadiusCm,357.)&&FMath::IsNearlyEqual(Terms.DisplaceCm,150.));
+    const auto Hit=[](int64 BaseP2){FLDDemoEffectDefinition E=HudCraftEffect(ELDDemoEffectOp::Damage);E.BaseP2=BaseP2;return E;};
+    const auto TierOf=[&Terms](const FLDDemoTargetDefinition& Target,TArray<FLDDemoEffectDefinition> Effects,const LDCastLook::FThreatTerms* With=nullptr)
+    {
+        FLDDemoAbilityValues Values;Values.Effects=MoveTemp(Effects);
+        return LDCastLook::Compose(Target,Values,10000,{},With?*With:Terms);
+    };
+    FLDDemoTargetDefinition Flight;Flight.Mode=ELDDemoTargetMode::DirectionProjectile;Flight.RangeCm.Numerator=900;Flight.ProjectileRadiusCm.Numerator=45;
+    FLDDemoTargetDefinition Self;Self.Mode=ELDDemoTargetMode::Self;
+    // Damage alone: a devastating flight is heavy, an ordinary one a strike.
+    const FLDObservedCastView Big=TierOf(Flight,{Hit(30000)});
+    TestTrue(TEXT("A damage-only flight past the heavy share is heavy, with no marks"),LDCastLook::TierOf(Big)==LDCastLook::ETier::Heavy&&Big.Threat==0);
+    TestTrue(TEXT("An ordinary damage-only flight is a strike"),LDCastLook::TierOf(TierOf(Flight,{Hit(5000)}))==LDCastLook::ETier::Strike);
+    // A wide area lowers the bar.
+    const auto Area=[](int32 Cm){FLDDemoEffectDefinition E=HudCraftEffect(ELDDemoEffectOp::SelfArea);E.RadiusCm.Numerator=Cm;return E;};
+    TestTrue(TEXT("A wide self area at the area share is heavy"),LDCastLook::TierOf(TierOf(Self,{Area(400),Hit(20000)}))==LDCastLook::ETier::Heavy);
+    TestTrue(TEXT("The same share over a small area is a strike"),LDCastLook::TierOf(TierOf(Self,{Area(300),Hit(20000)}))==LDCastLook::ETier::Strike);
+    // A dash only moves the caster.
+    const FLDObservedCastView Dash=TierOf(Self,{HudCraftEffect(ELDDemoEffectOp::Dash)});
+    TestTrue(TEXT("A dash without damage is harmless and shows its module"),LDCastLook::TierOf(Dash)==LDCastLook::ETier::None
+        &&Dash.Threat==0&&LDCastLook::Has(Dash,LDCastLook::Dash));
+    TestTrue(TEXT("A dash with ordinary contact damage is a strike"),LDCastLook::TierOf(TierOf(Self,{HudCraftEffect(ELDDemoEffectOp::Dash),Hit(5000)}))==LDCastLook::ETier::Strike);
+    // Displacement and control.
+    const auto Push=[](ELDDemoEffectOp Op,int32 Cm){FLDDemoEffectDefinition E=HudCraftEffect(Op);E.DistanceCm.Numerator=Cm;return E;};
+    const FLDObservedCastView Nudge=TierOf(Flight,{Hit(3000),Push(ELDDemoEffectOp::Knockback,100)});
+    TestTrue(TEXT("A short push is a strike without the displacement mark"),LDCastLook::TierOf(Nudge)==LDCastLook::ETier::Strike&&Nudge.Threat==0);
+    const FLDObservedCastView Shove=TierOf(Flight,{Hit(3000),Push(ELDDemoEffectOp::Pull,200)});
+    TestTrue(TEXT("A long pull is heavy and marks displacement"),LDCastLook::TierOf(Shove)==LDCastLook::ETier::Heavy
+        &&LDCastLook::Marks(Shove,LDCastLook::Displace)&&!LDCastLook::Marks(Shove,LDCastLook::Control));
+    const FLDObservedCastView Trade=TierOf(Flight,{Hit(1000),HudCraftEffect(ELDDemoEffectOp::Swap)});
+    TestTrue(TEXT("A swap always displaces"),LDCastLook::TierOf(Trade)==LDCastLook::ETier::Heavy&&LDCastLook::Marks(Trade,LDCastLook::Displace));
+    const FLDObservedCastView Stun=TierOf(Flight,{HudCraftEffect(ELDDemoEffectOp::Stun)});
+    TestTrue(TEXT("A stun is heavy and marks control"),LDCastLook::TierOf(Stun)==LDCastLook::ETier::Heavy&&LDCastLook::Marks(Stun,LDCastLook::Control));
+    // The parameters govern: a higher heavy share turns the same flight into a strike.
+    LDCastLook::FThreatTerms Strict=Terms;Strict.HeavyDamageBp=4000;
+    TestTrue(TEXT("Raising the heavy share demotes the flight"),LDCastLook::TierOf(TierOf(Flight,{Hit(30000)},&Strict))==LDCastLook::ETier::Strike);
+    // The damage counts zone pulses and the share-of-health damage to its cap.
+    FLDDemoEffectDefinition Zone=HudCraftEffect(ELDDemoEffectOp::Zone);Zone.Count=4;
+    FLDDemoEffectDefinition Pulse=HudCraftEffect(ELDDemoEffectOp::ZoneDamage);Pulse.BaseP2=1000;
+    FLDDemoEffectDefinition Share=HudCraftEffect(ELDDemoEffectOp::HpDamage);Share.MaxHPRatioBp=1000;Share.LimitP2=5000;
+    FLDDemoAbilityValues Sum;Sum.Effects={Hit(2000),Zone,Pulse,Share};
+    TestEqual(TEXT("Damage adds packages, zone pulses and the capped health share"),LDCastLook::ThreatDamageP2(Sum,Terms),int64(2000+4*1000+5000));
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDDeliveryPlaceholderTest,"Lockdown.Rules.HUDDeliveryPlaceholder",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDDeliveryPlaceholderTest::RunTest(const FString&)
+{
+    // Each delivery stands in with an existing, imported skill picture while its own is pending; the stand-ins differ.
+    const ELDDemoTargetMode Modes[]={ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self};
+    TSet<FString> Seen;
+    for(const ELDDemoTargetMode Mode:Modes)
+    {
+        const FString Icon=LDHUD::DeliveryPlaceholderIcon(Mode);
+        TestTrue(FString::Printf(TEXT("Delivery %d has a stand-in that is not pending art"),int32(Mode)),!Icon.IsEmpty()&&!LDUIIcons::IsPendingArt(Icon)
+            &&!LDUIIcons::PackageFor(Icon).IsEmpty());
+        Seen.Add(Icon);
+    }
+    TestEqual(TEXT("Every delivery has its own stand-in"),Seen.Num(),4);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCastLayersTest,"Lockdown.Rules.CastLayers",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDCastLayersTest::RunTest(const FString&)
+{
+    // Every delivery x element state x tier x mark composes valid layers within the budget, its warning at the composed
+    // geometry, from the public look alone.
+    const ELDDemoTargetMode Modes[]={ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self};
+    const uint8 ElementStates[]={0,1,2,3,4,5,uint8(1|(1<<4))};
+    bool bValid=true,bBudget=true,bGeometry=true,bOthers=true;
+    for(const ELDDemoTargetMode Mode:Modes)
+    for(const uint8 Elements:ElementStates)
+    for(uint8 Tier=0;Tier<=2;++Tier)
+    for(uint8 Threat=0;Threat<=3;++Threat)
+    {
+        FLDObservedCastView Cast;Cast.Delivery=uint8(Mode)+1;Cast.Elements=Elements;Cast.Tier=Tier;Cast.Threat=Tier==2?Threat:0;
+        Cast.ReachCm=Mode==ELDDemoTargetMode::Self?320:900;Cast.WidthCm=Mode==ELDDemoTargetMode::DirectionProjectile?45:Mode==ELDDemoTargetMode::GroundPoint?220:0;
+        for(const bool bOwn:{true,false})
+        {
+            const auto Tell=LDSliceVfx::CastLayers(Cast,LDSliceVfx::ECastPhase::Telegraph,bOwn);
+            const auto Release=LDSliceVfx::CastLayers(Cast,LDSliceVfx::ECastPhase::Release,bOwn);
+            bBudget&=!Tell.IsEmpty()&&Tell.Num()<=LDSliceVfx::MaxTelegraphLayers
+                &&Release.Num()<=(bOwn?LDSliceVfx::MaxReleaseLayersOwn:LDSliceVfx::MaxReleaseLayersOther);
+            for(const auto& Layer:Tell){bValid&=Layer.System!=LDSliceVfx::ESystem::Count&&Layer.Width>0.f;}
+            for(const auto& Layer:Release){bValid&=Layer.bZapSpark||(Layer.System!=LDSliceVfx::ESystem::Count&&Layer.Width>0.f&&Layer.Seconds>0.f);}
+            const LDSliceVfx::FCastLayer& Shape=Tell[0];
+            if(Mode==ELDDemoTargetMode::DirectionProjectile){bGeometry&=Shape.System==LDSliceVfx::ESystem::HoseTell&&Shape.bAlong&&Shape.Width==45.f&&!Shape.bSized;}
+            if(Mode==ELDDemoTargetMode::Self){bGeometry&=Shape.System==LDSliceVfx::ESystem::SeetheTell&&Shape.Width==320.f&&!Shape.bSized;}
+            // Others' warnings are the same layers as the caster's own: danger information never degrades.
+            if(!bOwn)
+            {
+                const auto Own=LDSliceVfx::CastLayers(Cast,LDSliceVfx::ECastPhase::Telegraph,true);
+                bOthers&=Own.Num()==Tell.Num();
+                for(int32 I=0;I<Own.Num()&&I<Tell.Num();++I){bOthers&=Own[I].System==Tell[I].System&&Own[I].Width==Tell[I].Width&&Own[I].Ink==Tell[I].Ink;}
+            }
+        }
+    }
+    TestTrue(TEXT("Every layer names a system and a width"),bValid);
+    TestTrue(TEXT("Every cast stays within its layer budget"),bBudget);
+    TestTrue(TEXT("The warning takes the composed geometry, unscaled"),bGeometry);
+    TestTrue(TEXT("Others' warnings equal the caster's own"),bOthers);
+    // The heavy tier's ring carries its mark's ink; a displacing self area adds the danger ring at its radius.
+    FLDObservedCastView Heavy;Heavy.Delivery=uint8(ELDDemoTargetMode::Self)+1;Heavy.Tier=uint8(LDCastLook::ETier::Heavy);Heavy.ReachCm=320;
+    Heavy.Threat=LDCastLook::Displace;
+    const auto Marked=LDSliceVfx::CastLayers(Heavy,LDSliceVfx::ECastPhase::Telegraph,false);
+    TestTrue(TEXT("A displacing self area rings its radius with the danger ring"),Marked.ContainsByPredicate([](const LDSliceVfx::FCastLayer& L)
+        {return L.System==LDSliceVfx::ESystem::RingDanger&&L.Width==320.f&&L.Ink==LDSliceVfx::ECastInk::Displace;})
+        &&Marked.ContainsByPredicate([](const LDSliceVfx::FCastLayer& L){return L.System==LDSliceVfx::ESystem::CastBrace&&L.Width==150.f;})
+        &&Marked[0].Glow==LDSliceVfx::HeavyEdgeGlow);
+    Heavy.Threat=LDCastLook::Control;
+    TestTrue(TEXT("A controlling cast's ring is in the control ink"),LDSliceVfx::CastLayers(Heavy,LDSliceVfx::ECastPhase::Telegraph,false)
+        .ContainsByPredicate([](const LDSliceVfx::FCastLayer& L){return L.Width==150.f&&L.Ink==LDSliceVfx::ECastInk::Control;}));
+    FLDObservedCastView Light=Heavy;Light.Tier=uint8(LDCastLook::ETier::Strike);Light.Threat=0;
+    TestFalse(TEXT("A strike has no heavy ring"),LDSliceVfx::CastLayers(Light,LDSliceVfx::ECastPhase::Telegraph,true)
+        .ContainsByPredicate([](const LDSliceVfx::FCastLayer& L){return L.Width==150.f;}));
+    TestTrue(TEXT("No cast, no layers"),LDSliceVfx::CastLayers(FLDObservedCastView(),LDSliceVfx::ECastPhase::Telegraph,true).IsEmpty());
+    // Hits by module: a push the ram's, a pull the grab's, a heavy damage-only flight no module hit of its own.
+    FLDObservedCastView Flight;Flight.Delivery=uint8(ELDDemoTargetMode::DirectionProjectile)+1;Flight.Tier=uint8(LDCastLook::ETier::Heavy);
+    TestEqual(TEXT("A damage-only heavy flight has no module hit"),LDSliceVfx::SkillSystemsOf(Flight).Hit,LDSliceVfx::ESystem::Count);
+    Flight.Ops=LDCastLook::Pull;
+    TestEqual(TEXT("A pull lands the grab's hit"),LDSliceVfx::SkillSystemsOf(Flight).Hit,LDSliceVfx::ESystem::GrabHit);
+    Flight.Ops|=LDCastLook::Knockback;
+    TestEqual(TEXT("A push lands the ram's hit"),LDSliceVfx::SkillSystemsOf(Flight).Hit,LDSliceVfx::ESystem::RamHit);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCastLayerBudgetTest,"Lockdown.Rules.CastLayerBudget",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDCastLayerBudgetTest::RunTest(const FString&)
+{
+    using namespace LDImpactFx;
+    // Eight bodies each warning (one kept danger layer and one decor layer) and releasing twice: the pool sheds others'
+    // oldest decoration first, then the own, and never a kept danger layer.
+    TArray<FBudgetEntry> Live;
+    for(int32 Body=0;Body<8;++Body)
+    {
+        const bool bOwn=Body==0;
+        Live.Add({EBudget::Telegraph,bOwn,true});
+        Live.Add({EBudget::Telegraph,bOwn,false});
+        Live.Add({EBudget::Release,bOwn,false});
+        Live.Add({EBudget::Release,bOwn,false});
+        for(int32 Hit=0;Hit<4;++Hit){Live.Add({EBudget::Hit,bOwn,false});}
+    }
+    bool bKeptStays=true,bOthersFirst=true;
+    for(const EBudget Budget:{EBudget::Telegraph,EBudget::Release,EBudget::Hit})
+    {
+        TArray<FBudgetEntry> Pool=Live;
+        for(;;)
+        {
+            const int32 Pick=PickEviction(Pool,Budget,BudgetCap[int32(Budget)]);
+            if(Pick==INDEX_NONE){break;}
+            bKeptStays&=!Pool[Pick].bKept;
+            if(Pool[Pick].bOwn){bOthersFirst&=!Pool.ContainsByPredicate([Budget](const FBudgetEntry& E){return E.Budget==Budget&&!E.bOwn&&!E.bKept;});}
+            Pool.RemoveAt(Pick);
+        }
+        int32 Count=0;for(const FBudgetEntry& E:Pool){Count+=E.Budget==Budget?1:0;}
+        TestTrue(FString::Printf(TEXT("Budget %d fits its cap or keeps only danger layers"),int32(Budget)),Count<=BudgetCap[int32(Budget)]
+            ||!Pool.ContainsByPredicate([Budget](const FBudgetEntry& E){return E.Budget==Budget&&!E.bKept;}));
+    }
+    TestTrue(TEXT("A kept danger layer is never evicted"),bKeptStays);
+    TestTrue(TEXT("Others' decoration goes before the own"),bOthersFirst);
+    TArray<FBudgetEntry> Danger;for(int32 I=0;I<20;++I){Danger.Add({EBudget::Telegraph,false,true});}
+    TestEqual(TEXT("Only danger layers left: nothing goes"),PickEviction(Danger,EBudget::Telegraph,BudgetCap[int32(EBudget::Telegraph)]),int32(INDEX_NONE));
+    TestTrue(TEXT("The caps fit the pool"),BudgetCap[0]+BudgetCap[1]+BudgetCap[2]<=MaxBursts);
+    // 24 flights and 12 areas (six of one look): the nearest keep their decoration within the caps.
+    TArray<FDecorCandidate> Candidates;
+    for(int32 I=0;I<24;++I){Candidates.Add({uint8(ELDObservedProjectileLook::Chalk),true,double(I)});}
+    for(int32 I=0;I<12;++I){Candidates.Add({I<6?uint8(ELDObservedProjectileLook::AreaFire):uint8(uint8(ELDObservedProjectileLook::AreaWater)+I%3),false,double(I)});}
+    const TArray<bool> Shown=DecorShown(Candidates);
+    int32 Flights=0,Areas=0,Fire=0;
+    for(int32 I=0;I<Candidates.Num();++I)
+    {
+        if(!Shown[I]){continue;}
+        if(Candidates[I].bFlight){++Flights;bOthersFirst&=I<MaxFlightDecor;}else{++Areas;Fire+=Candidates[I].Look==uint8(ELDObservedProjectileLook::AreaFire)?1:0;}
+    }
+    TestTrue(TEXT("The nearest flights keep their wake within the cap"),Flights==MaxFlightDecor&&Shown[0]&&!Shown[MaxFlightDecor]);
+    TestTrue(TEXT("Areas keep their interior within the cap and per look"),Areas==MaxAreaDecor&&Fire==MaxAreaDecorPerLook);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCastLookPreReleaseTest,"Lockdown.Rules.CastLookPreRelease",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDCastLookPreReleaseTest::RunTest(const FString&)
+{
+    FLDObservedCastView Cast;
+    Cast.Delivery=uint8(ELDDemoTargetMode::DirectionProjectile)+1;Cast.Elements=1;Cast.Ops=LDCastLook::Pull|LDCastLook::Bounce;
+    Cast.Threat=LDCastLook::Displace;Cast.Tier=uint8(LDCastLook::ETier::Heavy);Cast.ReachCm=900;Cast.WidthCm=45;
+    const FLDObservedCastView Windup=LDCastLook::PublicAt(Cast,1000,1300);
+    TestTrue(TEXT("Before its release others read no modules"),Windup.Ops==0);
+    TestTrue(TEXT("Before its release the delivery, elements, marks, tier and geometry are public"),Windup.Delivery==Cast.Delivery
+        &&Windup.Elements==Cast.Elements&&Windup.Threat==Cast.Threat&&Windup.Tier==Cast.Tier&&Windup.ReachCm==900&&Windup.WidthCm==45);
+    TestTrue(TEXT("From its release the modules are public"),LDCastLook::PublicAt(Cast,1300,1300)==Cast&&LDCastLook::PublicAt(Cast,1500,1300)==Cast);
+    TestTrue(TEXT("An immediate cast shows its modules"),LDCastLook::PublicAt(Cast,1000,0)==Cast);
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDDeliveryPickerTest,"Lockdown.Rules.HUDDeliveryPicker",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)

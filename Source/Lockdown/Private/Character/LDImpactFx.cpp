@@ -177,16 +177,85 @@ UNiagaraComponent* ULDImpactFxSubsystem::SpawnKit(const FVector& At, const LDHit
     return Effect;
 }
 
-void ULDImpactFxSubsystem::MakeRoom()
+int32 LDImpactFx::PickEviction(TConstArrayView<FBudgetEntry> Live, EBudget Budget, int32 Cap)
 {
-    int32 Short = 0, Oldest = INDEX_NONE;
+    int32 Count = 0;
+    for (const FBudgetEntry& Entry : Live) { Count += Budget == EBudget::Count || Entry.Budget == Budget ? 1 : 0; }
+    if (Count <= Cap) { return INDEX_NONE; }
+    for (const bool bOwnPass : {false, true})
+    {
+        for (int32 Index = 0; Index < Live.Num(); ++Index)
+        {
+            const FBudgetEntry& Entry = Live[Index];
+            if ((Budget == EBudget::Count || Entry.Budget == Budget) && !Entry.bKept && Entry.bOwn == bOwnPass) { return Index; }
+        }
+    }
+    return INDEX_NONE;
+}
+
+TArray<bool> LDImpactFx::DecorShown(TConstArrayView<FDecorCandidate> Candidates)
+{
+    TArray<int32> Order;
+    for (int32 Index = 0; Index < Candidates.Num(); ++Index) { Order.Add(Index); }
+    Order.StableSort([&Candidates](int32 A, int32 B) { return Candidates[A].DistanceSq < Candidates[B].DistanceSq; });
+    TArray<bool> Out;
+    Out.Init(false, Candidates.Num());
+    int32 Flights = 0, Areas = 0;
+    TMap<uint8, int32> PerLook;
+    for (const int32 Index : Order)
+    {
+        const FDecorCandidate& Candidate = Candidates[Index];
+        if (Candidate.bFlight) { Out[Index] = Flights++ < MaxFlightDecor; continue; }
+        int32& OfLook = PerLook.FindOrAdd(Candidate.Look);
+        if (Areas < MaxAreaDecor && OfLook < MaxAreaDecorPerLook) { Out[Index] = true; ++Areas; ++OfLook; }
+    }
+    return Out;
+}
+
+TArray<LDImpactFx::FBudgetEntry> ULDImpactFxSubsystem::BudgetEntries(TArray<int32>& OutIndex) const
+{
+    TArray<LDImpactFx::FBudgetEntry> Entries;
+    OutIndex.Reset();
     for (int32 Index = 0; Index < Live.Num(); ++Index)
     {
         if (Live[Index].Ground != 0) { continue; }
-        if (Oldest == INDEX_NONE) { Oldest = Index; }
-        ++Short;
+        LDImpactFx::FBudgetEntry& Entry = Entries.AddDefaulted_GetRef();
+        Entry.Budget = Live[Index].bTelegraph ? LDImpactFx::EBudget::Telegraph : Live[Index].Budget;
+        Entry.bOwn = Live[Index].bOwn;
+        // A warning's danger layer stays however full the pool is (standing ground states are outside the cap anyway).
+        Entry.bKept = Live[Index].bTelegraph && !Live[Index].bDecor;
+        OutIndex.Add(Index);
     }
-    if (Short >= LDImpactFx::MaxBursts) { Release(Oldest); }
+    return Entries;
+}
+
+void ULDImpactFxSubsystem::MakeRoom()
+{
+    // Room for one more short effect under the whole pool's cap.
+    TArray<int32> Index;
+    const TArray<LDImpactFx::FBudgetEntry> Entries = BudgetEntries(Index);
+    if (const int32 Pick = LDImpactFx::PickEviction(Entries, LDImpactFx::EBudget::Count, LDImpactFx::MaxBursts - 1); Pick != INDEX_NONE)
+    { Release(Index[Pick]); }
+}
+
+void ULDImpactFxSubsystem::EnforceBudget(LDImpactFx::EBudget Budget)
+{
+    for (;;)
+    {
+        TArray<int32> Index;
+        const TArray<LDImpactFx::FBudgetEntry> Entries = BudgetEntries(Index);
+        const int32 Pick = LDImpactFx::PickEviction(Entries, Budget, LDImpactFx::BudgetCap[int32(Budget)]);
+        if (Pick == INDEX_NONE) { return; }
+        Release(Index[Pick]);
+    }
+}
+
+void ULDImpactFxSubsystem::EndReleases(const ULDHumanoidVisualComponent& Source)
+{
+    for (int32 Index = Live.Num() - 1; Index >= 0; --Index)
+    {
+        if (Live[Index].Budget == LDImpactFx::EBudget::Release && !Live[Index].bTelegraph && Live[Index].Source.Get() == &Source) { Release(Index); }
+    }
 }
 
 void ULDImpactFxSubsystem::Release(int32 Index)
@@ -656,13 +725,14 @@ float ULDImpactFxSubsystem::LocalEffectScale() const
 }
 
 UNiagaraComponent* ULDImpactFxSubsystem::ShowEffect(USceneComponent& Owner, UNiagaraComponent* Existing,
-    ELDObservedProjectileLook Look, float RadiusCm, const FRotator& Heading)
+    ELDObservedProjectileLook Look, float RadiusCm, const FRotator& Heading, uint8 Elements)
 {
     if (!FApp::CanEverRender()) { return Existing; }
     const float Thin = LocalEffectScale();
     FLinearColor Ink;
     if (const LDSliceVfx::ESystem Designed = LDSliceVfx::EffectSystemOf(uint8(Look), Ink); Designed != LDSliceVfx::ESystem::Count)
     {
+        if (const uint8 Main = LDObservation::MainElementOf(Elements); Main != 0) { Ink = LDSliceVfx::ElementInk(Main); }
         // The look's own looping system at the proxy (an area on the floor under it), following it through MoveEffect.
         if (Thin <= 0.f)
         {
@@ -1332,19 +1402,33 @@ void ULDImpactFxSubsystem::Hit(const ULDHumanoidVisualComponent& Victim, const F
 }
 
 UNiagaraComponent* ULDImpactFxSubsystem::Play(LDSliceVfx::ESystem System, const ULDHumanoidVisualComponent& Owner, const FVector& Start,
-    const FVector& End, const FLinearColor& Tint, float Width, float Seconds, const LDSliceVfx::FLook& Look, float AgeSeconds, bool bTelegraph)
+    const FVector& End, const FLinearColor& Tint, float Width, float Seconds, const LDSliceVfx::FLook& Look, float AgeSeconds, bool bTelegraph,
+    LDImpactFx::EBudget Budget, bool bDecor)
 {
     if (!FApp::CanEverRender() || !Owner.CanShowImpact() || Start.ContainsNaN() || End.ContainsNaN() || !FMath::IsFinite(AgeSeconds)
         || !FMath::IsFinite(Seconds) || Seconds <= 0.f || AgeSeconds >= Seconds || Look.Size <= 0.f || Look.Seconds <= 0.f || Look.Glow <= 0.f
         || Look.EffectScale <= 0.f) { return nullptr; }
+    // A repeat of the same layer on the same owner within the merge window is the one already showing.
+    for (const FLive& Shown : Live)
+    {
+        if (Shown.System == System && Shown.Source.Get() == &Owner && Shown.bTelegraph == bTelegraph && Shown.Ground == 0
+            && Shown.InitialAge + Shown.Age < MergeSeconds && Shown.Effect.IsValid()) { return Shown.Effect.Get(); }
+    }
     const float Thin = FMath::Clamp(Look.EffectScale, 0.f, 1.f);
     UNiagaraComponent* Effect = SpawnGenerated(System, Start, End, Tint, Width, 2.2f * Look.Glow * (Look.bFocus ? 1.f : .7f) * (.55f + .45f * Thin),
         Seconds, Look.bFocus);
     if (!Effect) { return nullptr; }
     Track(Effect, &Owner, AgeSeconds);
-    Live.Last().bTelegraph = bTelegraph;
-    Live.Last().StopAfter = Seconds;
-    return Effect;
+    FLive& Added = Live.Last();
+    Added.bTelegraph = bTelegraph;
+    Added.StopAfter = Seconds;
+    Added.System = System;
+    Added.Budget = bTelegraph ? LDImpactFx::EBudget::Telegraph : Budget;
+    Added.bOwn = Look.bOwn;
+    Added.bDecor = bDecor;
+    EnforceBudget(Added.Budget);
+    // Over a full budget the new decoration itself may be the one that went.
+    return Live.ContainsByPredicate([Effect](const FLive& Shown) { return Shown.Effect.Get() == Effect; }) ? Effect : nullptr;
 }
 
 UNiagaraComponent* ULDImpactFxSubsystem::ShowLoop(USceneComponent& Owner, UNiagaraComponent* Existing, LDSliceVfx::ESystem System,

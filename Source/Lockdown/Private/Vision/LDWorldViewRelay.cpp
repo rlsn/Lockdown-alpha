@@ -27,6 +27,7 @@
 #include "Vision/LDVisionDirector.h"
 #include "Region/LDMapGeometry.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
@@ -82,7 +83,8 @@ bool IsObservedArea(ELDObservedProjectileLook Look)
 {
     return Look==ELDObservedProjectileLook::AreaPlain || Look==ELDObservedProjectileLook::AreaMagic
         || Look==ELDObservedProjectileLook::AreaFire || Look==ELDObservedProjectileLook::AreaWater
-        || Look==ELDObservedProjectileLook::AreaElectric || Look==ELDObservedProjectileLook::SlipperDrop
+        || Look==ELDObservedProjectileLook::AreaElectric || Look==ELDObservedProjectileLook::AreaChill
+        || Look==ELDObservedProjectileLook::AreaRot || Look==ELDObservedProjectileLook::SlipperDrop
         || Look==ELDObservedProjectileLook::ShardBurst;
 }
 
@@ -102,6 +104,8 @@ FLinearColor ObservedEffectColor(ELDObservedProjectileLook Look)
     case ELDObservedProjectileLook::AreaFire: return FLinearColor(1.f,.18f,.015f);
     case ELDObservedProjectileLook::AreaWater: return FLinearColor(.02f,.62f,1.f);
     case ELDObservedProjectileLook::AreaElectric: return FLinearColor(1.f,.78f,.02f);
+    case ELDObservedProjectileLook::AreaChill: return FLinearColor(.55f,.85f,1.f);
+    case ELDObservedProjectileLook::AreaRot: return FLinearColor(.55f,.75f,.2f);
     case ELDObservedProjectileLook::AreaPlain: return FLinearColor(.95f,.48f,.12f);
     case ELDObservedProjectileLook::Road: return FLinearColor(1.f,.68f,.08f);
     case ELDObservedProjectileLook::Wind: return FLinearColor(.72f,.78f,.82f);
@@ -886,7 +890,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         : ObservedEffectColor(Effect.Look);
     ShownLook=Effect.Look;
     ShownRadius=Effect.RadiusCm; ShownInnerRadius=Effect.InnerRadiusCm; ShownAngle=Effect.AngleDegrees;
-    ShownLength=Effect.LengthCm;bShownOwn=Effect.bOwn;
+    ShownLength=Effect.LengthCm;bShownOwn=Effect.bOwn;ShownElements=Effect.Elements;
     ShownColor=Color;
     ShownHeading=FRotator(0,float(Effect.Heading)/65536.f*360.f,0);
     ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
@@ -894,7 +898,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     {
         USceneComponent* Anchor=bFlight ? static_cast<USceneComponent*>(Trail) : RootComponent.Get();
         ParticleScale=Impacts->LocalEffectScale();
-        Particles=Impacts->ShowEffect(*Anchor,Particles,Effect.Look,Effect.RadiusCm,ShownHeading);
+        Particles=Impacts->ShowEffect(*Anchor,Particles,Effect.Look,Effect.RadiusCm,ShownHeading,Effect.Elements);
     }
     if (EffectTint) { EffectTint->SetVectorParameterValue(TEXT("Tint"),Color); }
     if (AccentTint) { AccentTint->SetVectorParameterValue(TEXT("Tint"),Color); }
@@ -1110,7 +1114,7 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
         ? SampledAtServerSec+double(Projectile.WarningRemainingMs)/1000. : -1.;
     if (ShownRadius<0 || ShownLook!=Projectile.Look || ShownRadius!=Projectile.RadiusCm
         || ShownInnerRadius!=Projectile.InnerRadiusCm || ShownAngle!=Projectile.AngleDegrees
-        || ShownLength!=Projectile.LengthCm || bShownOwn!=Projectile.bOwn) { ApplyLook(Projectile); }
+        || ShownLength!=Projectile.LengthCm || bShownOwn!=Projectile.bOwn || ShownElements!=Projectile.Elements) { ApplyLook(Projectile); }
     ObservedHandle = Projectile.Handle;
     EndedAt = -1;
     Point.bSnap = Points.IsEmpty();
@@ -1127,7 +1131,7 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
     {
         USceneComponent* Anchor=IsObservedFlight(ShownLook) ? static_cast<USceneComponent*>(Trail) : RootComponent.Get();
         ParticleScale=Impacts->LocalEffectScale();
-        Particles=Impacts->ShowEffect(*Anchor,Particles,ShownLook,ShownRadius,ShownHeading);
+        Particles=Impacts->ShowEffect(*Anchor,Particles,ShownLook,ShownRadius,ShownHeading,ShownElements);
     }
     const LDObservedPresentation::FPose Pose = LDObservedPresentation::Sample(Points, AtServerSec);
     SetActorLocationAndRotation(Pose.Location, FRotator(0, Pose.Yaw, 0));
@@ -1160,6 +1164,19 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
         Chalk->SetRelativeRotation(FRotator(Left*140.,Left*90.,0));
     }
     if (Pose.Reached > 0) { Points.RemoveAt(0, Pose.Reached); }
+}
+
+bool ALDObservedProjectileProxy::HasDecor(uint8& OutLook, bool& bOutFlight) const
+{
+    OutLook = uint8(ShownLook);
+    bOutFlight = IsObservedFlight(ShownLook);
+    FLinearColor Ink;
+    return IsValid(Particles) && (bOutFlight || LDSliceVfx::EffectSystemOf(uint8(ShownLook), Ink) != LDSliceVfx::ESystem::Count);
+}
+
+void ALDObservedProjectileProxy::ShowDecor(bool bShow)
+{
+    if (IsValid(Particles) && Particles->IsVisible() != bShow) { Particles->SetVisibility(bShow); }
 }
 
 void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
@@ -1655,6 +1672,22 @@ void ALDWorldViewRelay::PresentProxies(float Delta)
         if (IsValid(Flight)) { Flight->PlayBurst(true); Flight->Destroy(); }
         It.RemoveCurrent();
     }
+    // Decoration under the mixed-fight budget, nearest the view first (LDImpactFx::DecorShown).
+    const auto* Viewer = Cast<ALDPlayerController>(GetOwner());
+    const FVector View = Viewer && Viewer->PlayerCameraManager ? Viewer->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+    TArray<ALDObservedProjectileProxy*, TInlineAllocator<48>> Decorated;
+    TArray<LDImpactFx::FDecorCandidate, TInlineAllocator<48>> Candidates;
+    for (const auto& Pair : ProjectileProxies)
+    {
+        ALDObservedProjectileProxy* Effect = Pair.Value;
+        LDImpactFx::FDecorCandidate Candidate;
+        if (!IsValid(Effect) || !Effect->HasDecor(Candidate.Look, Candidate.bFlight)) { continue; }
+        Candidate.DistanceSq = FVector::DistSquared(View, Effect->GetActorLocation());
+        Decorated.Add(Effect);
+        Candidates.Add(Candidate);
+    }
+    const TArray<bool> Shown = LDImpactFx::DecorShown(Candidates);
+    for (int32 Index = 0; Index < Decorated.Num(); ++Index) { Decorated[Index]->ShowDecor(Shown[Index]); }
 }
 void ALDWorldViewRelay::AttachFog()
 {

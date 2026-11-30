@@ -23,8 +23,23 @@ class UTexture2D;
 
 namespace LDImpactFx
 {
-    // The most effects (and pending impacts of one body) kept at once; the oldest goes first.
-    constexpr int32 MaxBursts = 32;
+    // The most short effects (and pending impacts of one body) kept at once; the oldest decoration goes first.
+    constexpr int32 MaxBursts = 48;
+    // The short effects by kind, each under its own cap within MaxBursts: hits (and every untyped burst), releases, warnings.
+    enum class EBudget : uint8 { Hit, Release, Telegraph, Count };
+    constexpr int32 BudgetCap[int32(EBudget::Count)] = {24, 8, 16};
+    // One live short effect as the budget sees it, oldest first: a kept one (a warning's danger edge) never goes.
+    struct FBudgetEntry { EBudget Budget = EBudget::Hit; bool bOwn = false; bool bKept = false; };
+    // The entry to remove so the entries of Budget (EBudget::Count: all of them) fit Cap: another body's oldest unkept one,
+    // else the own oldest unkept one; INDEX_NONE when they fit or only kept ones are left.
+    LOCKDOWN_API int32 PickEviction(TConstArrayView<FBudgetEntry> Live, EBudget Budget, int32 Cap);
+    // Decoration of the observed effects, nearest the view first: at most MaxFlightDecor flights keep their wake and dust,
+    // at most MaxAreaDecor areas (MaxAreaDecorPerLook of one look) their interior; the rest keep their body and outline.
+    constexpr int32 MaxFlightDecor = 12;
+    constexpr int32 MaxAreaDecor = 8;
+    constexpr int32 MaxAreaDecorPerLook = 4;
+    struct FDecorCandidate { uint8 Look = 0; bool bFlight = false; double DistanceSq = 0.; };
+    LOCKDOWN_API TArray<bool> DecorShown(TConstArrayView<FDecorCandidate> Candidates);
 }
 
 // Local, observation-owned Niagara bursts. Hiding or removing the presented source immediately removes its effects.
@@ -113,8 +128,14 @@ public:
     // Look, 70 % for others' effects), cleared with Owner and stopped after Seconds; a telegraph also goes with
     // ClearTelegraphs. Width is the system's own measure (a band's half width, a radius), never scaled here. Null when it
     // cannot show.
+    // Budget: its kind's cap (a telegraph's is Telegraph); a decor layer goes first when the pool is full, a telegraph's
+    // danger layer never. The same system on the same owner within MergeSeconds is the one already shown.
     UNiagaraComponent* Play(LDSliceVfx::ESystem System, const ULDHumanoidVisualComponent& Owner, const FVector& Start, const FVector& End,
-        const FLinearColor& Tint, float Width, float Seconds, const LDSliceVfx::FLook& Look, float AgeSeconds, bool bTelegraph = false);
+        const FLinearColor& Tint, float Width, float Seconds, const LDSliceVfx::FLook& Look, float AgeSeconds, bool bTelegraph = false,
+        LDImpactFx::EBudget Budget = LDImpactFx::EBudget::Hit, bool bDecor = false);
+    static constexpr float MergeSeconds = .1f;
+    // A new windup on Source: the releases of its earlier cast end at once.
+    void EndReleases(const ULDHumanoidVisualComponent& Source);
     // A looping generated system owned by the caller (a ground state, a status on a body, a flight): made on Owner's actor
     // and attached to Owner, its user parameters (world space) set on every call. ESystem::Count, a missing asset or a
     // render-less process removes Existing and returns null. The caller keeps the result and destroys it with itself.
@@ -155,8 +176,9 @@ public:
     // A visible skill effect's own particles: its flight trail or ground zone on Owner, and its appear burst.
     // (A look with its own designed system, LDSliceVfx::EffectSystemOf, shows that; MoveEffect then keeps it on the proxy.)
     void MoveEffect(UNiagaraComponent* Effect, const FVector& At, const FRotator& Heading) const;
+    // Elements: a crafted flight's (FLDObservedProjectileView::Elements); its main element inks the designed look.
     UNiagaraComponent* ShowEffect(USceneComponent& Owner, UNiagaraComponent* Existing, ELDObservedProjectileLook Look,
-        float RadiusCm, const FRotator& Heading);
+        float RadiusCm, const FRotator& Heading, uint8 Elements = 0);
     UNiagaraSystem* GetBurstSystem() const { return BurstSystem; }
     UNiagaraSystem* GetZoneSystem() const { return ZoneSystem; }
     void ClearFor(const ULDHumanoidVisualComponent& Source);
@@ -181,6 +203,11 @@ private:
         float StopAfter = -1, Age = 0;
         // An anticipation (a swing's telegraph), cleared with ClearTelegraphs.
         bool bTelegraph = false;
+        // Its budget kind, whether it is the local player's, decoration, and the generated system it plays (Count: other).
+        LDImpactFx::EBudget Budget = LDImpactFx::EBudget::Hit;
+        bool bOwn = false;
+        bool bDecor = false;
+        LDSliceVfx::ESystem System = LDSliceVfx::ESystem::Count;
         // A field: the next time (its age) its arcs reach for the bodies standing in it.
         float NextBite = 0;
         // A standing ground state's kind (ShowGround; 0 for every other effect) and what it last showed.
@@ -191,6 +218,9 @@ private:
     // Keeps the short effects under LDImpactFx::MaxBursts: the oldest goes. Standing ground states are outside the cap
     // (the observation protocol bounds them), so a full load of them never evicts one another.
     void MakeRoom();
+    // Removes what Live's entries of Budget exceed its cap by (after a new one joined it).
+    void EnforceBudget(LDImpactFx::EBudget Budget);
+    TArray<LDImpactFx::FBudgetEntry> BudgetEntries(TArray<int32>& OutIndex) const;
     struct FLiveLayer
     {
         TWeakObjectPtr<const ULDHumanoidVisualComponent> Source;

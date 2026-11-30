@@ -86,6 +86,48 @@ namespace LDSkillCraftDetail
 // with their other effects), its momentum is scaled and its cooldown cut.
 void LDSkillCraft::ApplySupport(FLDDemoAbilityValues& Values)
 {
+    // dual_damage: the face's adaptive share is read twice, on AD into the physical component and on AP into the magical one.
+    if (Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==ELDDemoEffectOp::DualDamage; }))
+    {
+        int64 ShareBp=0;
+        const auto Typed=[&Values](ELDDemoDamageType Type, int32 Skip) -> int32
+        {
+            return Values.Effects.IndexOfByPredicate([&Values, Type, Skip](const FLDDemoEffectDefinition& Row)
+                { return &Row!=&Values.Effects[Skip] && Row.GetOp()==ELDDemoEffectOp::Damage && Row.AdaptiveRatioBp==0
+                    && Row.DamageType==Type; });
+        };
+        for (int32 Index=Values.Effects.Num()-1; Index>=0; --Index)
+        {
+            FLDDemoEffectDefinition& Row=Values.Effects[Index];
+            if (Row.GetOp()!=ELDDemoEffectOp::Damage || Row.AdaptiveRatioBp<=0) { continue; }
+            ShareBp+=Row.AdaptiveRatioBp;
+            Row.AdaptiveRatioBp=0;
+            // The emptied adaptive row joins the component of its type, so each type keeps one row whatever the card order.
+            const int32 Into=Typed(Row.DamageType,Index);
+            if (Into!=INDEX_NONE)
+            {
+                FLDDemoEffectDefinition& Held=Values.Effects[Into];
+                Held.BaseP2+=Row.BaseP2;Held.ADRatioBp+=Row.ADRatioBp;Held.APRatioBp+=Row.APRatioBp;
+                Held.MaxHPRatioBp+=Row.MaxHPRatioBp;Held.ResistRatioBp+=Row.ResistRatioBp;
+                Values.Effects.RemoveAt(Index);
+            }
+        }
+        const auto Component=[&Values](ELDDemoDamageType Type) -> FLDDemoEffectDefinition&
+        {
+            if (FLDDemoEffectDefinition* Held=Values.Effects.FindByPredicate([Type](const FLDDemoEffectDefinition& Row)
+                { return Row.GetOp()==ELDDemoEffectOp::Damage && Row.AdaptiveRatioBp==0 && Row.DamageType==Type; }))
+            { return *Held; }
+            FLDDemoEffectDefinition& Added=Values.Effects.AddDefaulted_GetRef();
+            Added.Opcode=static_cast<uint16>(ELDDemoEffectOp::Damage);
+            Added.DamageType=Type;
+            return Added;
+        };
+        if (ShareBp>0)
+        {
+            Component(ELDDemoDamageType::Physical).ADRatioBp+=ShareBp;
+            Component(ELDDemoDamageType::Magical).APRatioBp+=ShareBp;
+        }
+    }
     const FLDDemoEffectDefinition* Support=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Row)
     { return Row.GetOp()==ELDDemoEffectOp::NoDamage; });
     if (!Support) { return; }
@@ -122,6 +164,13 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::DisplaceResist:
     case ELDDemoEffectOp::ZoneSteady: case ELDDemoEffectOp::Bleed: case ELDDemoEffectOp::ControlGuard:
     case ELDDemoEffectOp::AllIn: case ELDDemoEffectOp::SlideOn: case ELDDemoEffectOp::LockBreak:
+    case ELDDemoEffectOp::DualDamage: case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
+    case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
+    case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
+    case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide: case ELDDemoEffectOp::ZoneFollow:
+    case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
+    case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
+    case ELDDemoEffectOp::Charge:
         return true;
     default:
         return false;
@@ -157,9 +206,21 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
     case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileReturn:
     case ELDDemoEffectOp::WallBounce:
         return Mode==ELDDemoTargetMode::DirectionProjectile;
-    // A reflecting bag stands where a bag does.
-    case ELDDemoEffectOp::BagReflect:
+    // A reflecting or sliding bag stands where a bag does.
+    case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::BagSlide:
         return Mode!=ELDDemoTargetMode::Unit;
+    // A tether ties the one body a unit or a flight strikes first; a fan splits a flight.
+    case ELDDemoEffectOp::Tether:
+        return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
+    case ELDDemoEffectOp::ProjectileFan:
+        return Mode==ELDDemoTargetMode::DirectionProjectile;
+    // A fan blows from a placed or carried zone; a tape and a leap need the ground point; a following zone needs its caster.
+    case ELDDemoEffectOp::ZonePush:
+        return Mode==ELDDemoTargetMode::GroundPoint || Mode==ELDDemoTargetMode::Self;
+    case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::Leap:
+        return Mode==ELDDemoTargetMode::GroundPoint;
+    case ELDDemoEffectOp::ZoneFollow:
+        return Mode==ELDDemoTargetMode::Self;
     // A swap trades places with the one body a unit or a flight strikes first; an area has no single body.
     case ELDDemoEffectOp::Swap:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
@@ -239,21 +300,28 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
     return Out;
 }
 
-bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
-    TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard)
+uint16 LDSkillCraft::Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+    TConstArrayView<const FLDDemoCardDefinition*> Cards)
 {
-    OutCard=INDEX_NONE;
-    uint16 Provided=Clauses(Mode,Blank.Effects);
+    uint16 Out=Clauses(Mode,Blank.Effects);
     bool bSupport=false;
     for (const FLDDemoCardDefinition* Card : Cards)
     {
         if (!Card) { continue; }
-        Provided|=Clauses(Mode,Card->Effects);
+        Out|=Clauses(Mode,Card->Effects);
         bSupport=bSupport || Card->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
         { return Effect.GetOp()==ELDDemoEffectOp::NoDamage; });
     }
     // A support skill (no_damage) deals no damage: a card requiring damage cannot share it.
-    if (bSupport) { Provided&=~uint16(1u<<uint8(ELDSkillClause::Damage)); }
+    if (bSupport) { Out&=~uint16(1u<<uint8(ELDSkillClause::Damage)); }
+    return Out;
+}
+
+bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard)
+{
+    OutCard=INDEX_NONE;
+    const uint16 Provided=LDSkillCraft::Provided(Mode,Blank,Cards);
     TSet<FName> Keys;
     for (int32 Index=0; Index<Cards.Num(); ++Index)
     {
@@ -494,7 +562,7 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
 bool LDSkillCraft::IsZoneOp(ELDDemoEffectOp Op)
 {
     return Op==ELDDemoEffectOp::Zone || Op==ELDDemoEffectOp::ZoneDamage || Op==ELDDemoEffectOp::ZoneSlow
-        || Op==ELDDemoEffectOp::ZoneBurn || Op==ELDDemoEffectOp::ZoneWet;
+        || Op==ELDDemoEffectOp::ZoneBurn || Op==ELDDemoEffectOp::ZoneWet || Op==ELDDemoEffectOp::ZonePush;
 }
 
 bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects, FLDDemoAbilityValues& Values,
@@ -638,6 +706,8 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         case ELDDemoEffectOp::Dash:
             bFits=AddCm(Into.DistanceCm,Effect.DistanceCm);
             Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+            // A backward dash card turns the skill's dash backward.
+            Into.bReverse=Into.bReverse || Effect.bReverse;
             break;
         case ELDDemoEffectOp::SelfBuff:
         {
@@ -735,6 +805,77 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             break;
         case ELDDemoEffectOp::LockBreak:
             Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+            break;
+        case ELDDemoEffectOp::DualDamage: case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::ZoneFollow:
+        case ELDDemoEffectOp::TallyDouble: case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer:
+        case ELDDemoEffectOp::PushRebound: case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan:
+        case ELDDemoEffectOp::ZonePush: case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide:
+        case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
+        case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
+        case ELDDemoEffectOp::Charge:
+            // The first copy is the card's own row; further copies merge by the op's stacking rule.
+            if (bAdded)
+            {
+                const uint16 KeptLayer=Into.Layer;
+                Into=Effect;
+                Into.Layer=KeptLayer;
+                break;
+            }
+            switch (Op)
+            {
+            case ELDDemoEffectOp::TallyDouble:
+                // Each further copy lowers the threshold by one, at least three.
+                Into.Count=FMath::Max(3,Into.Count-1);
+                break;
+            case ELDDemoEffectOp::PushCrash:
+                Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+                Into.SecondaryDurationMs=FMath::Max(Into.SecondaryDurationMs,Effect.SecondaryDurationMs);
+                bFits=AddInto(Into.BaseP2,Effect.BaseP2) && AddInto(Into.ADRatioBp,Effect.ADRatioBp);
+                break;
+            case ELDDemoEffectOp::PushTransfer:
+                Into.RatioBp=FMath::Min<int64>(10000,Into.RatioBp+Effect.RatioBp);
+                break;
+            case ELDDemoEffectOp::PushRebound:
+                Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
+                bFits=AddCount(Into.Count,Effect.Count);
+                break;
+            case ELDDemoEffectOp::ProjectileFan:
+                // Every further copy adds its extra flights.
+                bFits=AddCount(Into.Count,Effect.BasicCount);
+                break;
+            case ELDDemoEffectOp::ZonePush:
+                bFits=AddCm(Into.DistanceCm,Effect.DistanceCm) && MaxCm(Into.AngleDegrees,Effect.AngleDegrees);
+                break;
+            case ELDDemoEffectOp::Tape:
+                // Copies lengthen the tape.
+                bFits=AddCm(Into.DistanceCm,Effect.DistanceCm);
+                break;
+            case ELDDemoEffectOp::BagSlide:
+                bFits=AddCm(Into.DistanceCm,Effect.DistanceCm) && MaxCm(Into.ExtraDistanceCm,Effect.ExtraDistanceCm);
+                break;
+            case ELDDemoEffectOp::Demolish:
+                // Copies add their extra multiplier.
+                bFits=AddInto(Into.MultiplierBp,Effect.MultiplierBp-10000);
+                break;
+            case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Flop:
+                bFits=AddInto(Into.DurationMs,Effect.DurationMs);
+                break;
+            case ELDDemoEffectOp::LowHpAmp:
+                bFits=AddInto(Into.RatioBp,Effect.RatioBp);
+                break;
+            case ELDDemoEffectOp::ImpactMagic:
+                bFits=AddInto(Into.APRatioBp,Effect.APRatioBp);
+                break;
+            case ELDDemoEffectOp::GroundIce:
+                bFits=AddInto(Into.DurationMs,Effect.DurationMs) && MaxCm(Into.RadiusCm,Effect.RadiusCm);
+                break;
+            case ELDDemoEffectOp::Leap: case ELDDemoEffectOp::Tether:
+                Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+                break;
+            default:
+                // dual_damage, zone_follow, charge (its exclusive key keeps it to one copy): present once.
+                break;
+            }
             break;
         case ELDDemoEffectOp::Bleed:
             // Copies add their damage; the first copy's rhythm.

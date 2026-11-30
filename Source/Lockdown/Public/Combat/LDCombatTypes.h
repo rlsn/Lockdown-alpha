@@ -237,6 +237,10 @@ struct FLDCommittedDeath
     // before the fatal hit (LDDamageRecap::Summarize); the camp member definition of a fatal camp hit names that killer.
     TArray<FLDDamageLine> Recap;
     int64 RecapWindowMs=0;
+    // Contender victims killed by another contender's crafted skill only: that skill and the build cards installed on it
+    // at the fatal hit (one per copy), the composition the public cast look never shows.
+    FLDCombatSourceRef FatalSource;
+    TArray<FName> FatalCards;
     FName KillerMonsterId;
     ELDDeathCause Cause=ELDDeathCause::Damage;
     double OccurredAtSeconds=0;           // raw authority time of the fatal hit

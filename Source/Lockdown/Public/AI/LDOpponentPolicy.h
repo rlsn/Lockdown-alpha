@@ -536,9 +536,9 @@ namespace LDOpponentPolicy
     // compiler refuses.
     LOCKDOWN_API bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active,
         const FLDDemoContentSnapshot& Catalog, FLDOpponentActiveTerms& Out, FString& Error);
-    // What one more copy of build card Card adds to the best learned crafted skill it may go on: the hosts are those
-    // LDProgression::CardTargetReason accepts (crafted, LDSkillCraft::Fits) whose composed momentum cost with the card stays
-    // within MOMENTUM.Max (ApplyInstallCard's rule). OutScore is AI.CardVocabScore x (the payload operations the card
+    // What one more copy of build card Card adds to the best learned crafted skill it may go on: the hosts are those the
+    // player's install rule accepts (LDProgression::CheckInstall: a legal target, the host terms the card requires, no
+    // exclusive clash, castable after the install), a full workshop included. OutScore is AI.CardVocabScore x (the payload operations the card
     // brings that the host lacks, an area, bag, trap, shield or heal counting two, plus one when it strengthens one the host already has) less AI.CardVocabScore x its bound
     // cost's share (added momentum over MOMENTUM.Max, added cooldown and windup over the host's composed cooldown); the
     // highest score wins, Q/W/E order on ties. IgnoreSerial (an installed copy) is taken off the own build first, so an

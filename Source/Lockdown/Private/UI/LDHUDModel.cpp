@@ -1298,7 +1298,10 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         ++Attacker.Num;Attacker.TotalP2+=Line.DamageP2;AllP2+=Line.DamageP2;
     }
     View.Heading=FString::Printf(TEXT("近 %s 秒承受伤害 %lld"),*Window,HudWholePoints(AllP2,true));
-    const int32 Shown=Attackers.Num()>DeathRecapAttackersMax?DeathRecapAttackersMax-1:Attackers.Num();
+    // The fatal cast's composition takes the last row, inside the same bound.
+    const bool bComposition=!Recap.FatalCards.IsEmpty()&&Recap.FatalSource.Kind!=ELDCombatSourceKind::None;
+    const int32 RowsMax=DeathRecapAttackersMax-(bComposition?1:0);
+    const int32 Shown=Attackers.Num()>RowsMax?RowsMax-1:Attackers.Num();
     for(int32 Index=0;Index<Shown;++Index)
     {
         const FAttacker& Attacker=Attackers[Index];
@@ -1342,6 +1345,23 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         for(int32 Index=Shown;Index<Attackers.Num();++Index){RestP2+=Attackers[Index].TotalP2;}
         View.Rows.Add(HudDamageEntry(FString::Printf(TEXT("其他 %d 个攻击者"),Attackers.Num()-Shown),RestP2));
         View.Chains.AddDefaulted_GetRef().Nodes.Add(HudRecapNode(ERecapNode::Rest,ERecapLink::None,View.Rows.Last()));
+    }
+    if(bComposition)
+    {
+        // 致命 · the skill · each build card (one per copy), icons first.
+        const FString Skill=DamageSourceName(Content,Recap.FatalSource);
+        TArray<FString> Parts={FString(TEXT("致命")),Skill};
+        TArray<FRecapNode>& Nodes=View.Chains.AddDefaulted_GetRef().Nodes;
+        Nodes.Add(HudRecapNode(ERecapNode::Tag,ERecapLink::None,TEXT("致命")));
+        Nodes.Add(HudRecapNode(ERecapNode::Source,ERecapLink::Gap,FString(),HudDamageSourceIcon(Content,Recap.FatalSource),Skill));
+        for(const FName Card:Recap.FatalCards)
+        {
+            FString Name=ContentName(Content,Card.ToString());
+            if(Name.IsEmpty()){Name=Card.ToString();}
+            Parts.Add(Name);
+            Nodes.Add(HudRecapNode(ERecapNode::Source,ERecapLink::Gap,FString(),ContentIconId(Content,Card.ToString()),Name));
+        }
+        View.Rows.Add(FString::Join(Parts,TEXT(" · ")));
     }
     return View;
 }
@@ -2463,11 +2483,10 @@ LDHUD::FCardFaceView LDHUD::CardFace(FName DefinitionId,const FLDDemoContentDefi
 }
 namespace
 {
-    // Installed cards that take workshop capacity (an element medal does not).
-    int32 HudInstalledCards(const FLDProgressionView& Progression,const FLDDemoContentDefinitions& Content)
+    // Installed cards: each takes one place of the shared workshop capacity.
+    int32 HudInstalledCards(const FLDProgressionView& Progression)
     {
-        return Progression.Cards.FilterByPredicate([&Content](const FLDCardInstanceView& Card)
-            {return Card.IsInstalled()&&!LDProgression::IsMedal(Content,Card.DefinitionId);}).Num();
+        return Progression.Cards.FilterByPredicate([](const FLDCardInstanceView& Card){return Card.IsInstalled();}).Num();
     }
     // A card's place as growth names it (LDProgression::FLDCardTarget) from its view.
     FLDCardTarget HudTarget(ELDCardTargetKind Kind,FName Active,ELDDemoElement Element)
@@ -2529,7 +2548,6 @@ LDHUD::FStorageView LDHUD::CardStorage(const FLDProgressionView& Progression,con
         if(Index>=1&&Index<=3){Column.Active=ActiveInSlot(Progression,uint8(Index-1));}
         Column.Title=Column.Column==EStorageColumn::Body?FString(LDTerms::ColumnBody):Column.Column==EStorageColumn::Dash?FString(LDTerms::Dash)
             :Column.Active.IsNone()?FString(LDTerms::ColumnEmptySlot):FString();
-        Column.bMedalSlot=Progression.bValid&&(Column.Column==EStorageColumn::Body||(Index>=1&&Index<=3&&!Column.Active.IsNone()));
     }
     if(!Progression.bValid){return View;}
     View.Capacity=Progression.CardCapacity;
@@ -2546,20 +2564,10 @@ LDHUD::FStorageView LDHUD::CardStorage(const FLDProgressionView& Progression,con
             if(!Seen||!Seen->Contains(Key)){Group->bFresh=true;}
             continue;
         }
-        if(!Content||!LDProgression::IsMedal(*Content,Owned.DefinitionId)){++View.Installed;}
+        ++View.Installed;
         EStorageColumn Column=EStorageColumn::Body;
         if(!CardColumn(Progression,Owned.Target.Kind,Owned.Target.Active,Column)){continue;}
         const FString Note=Owned.Target.Element==ELDDemoElement::None?FString():ElementName(Owned.Target.Element);
-        // An element medal sits in its host's element slot, not among the column's cards.
-        if(Content&&LDProgression::IsMedal(*Content,Owned.DefinitionId))
-        {
-            const uint8 Tier=FMath::Clamp<uint8>(Owned.Tier,1,3);
-            FStorageColumnView& Host=View.Columns[int32(Column)];
-            Host.bHasMedal=true;Host.Medal.Card=Key;Host.Medal.Keys={Key};Host.Medal.Copies=1;
-            Host.Medal.MedalTier=Tier;
-            Host.Medal.Note=Tier>=3?TEXT("Ⅲ"):Tier==2?TEXT("Ⅱ"):TEXT("Ⅰ");
-            continue;
-        }
         TArray<FEquippedView>& Entries=View.Columns[int32(Column)].Entries;
         FEquippedView* Group=Entries.FindByPredicate([&Owned,&Note](const FEquippedView& Row)
             {return CardDefinition(Row.Card)==Owned.DefinitionId&&Row.Note==Note;});
@@ -2575,24 +2583,15 @@ TArray<LDHUD::FCardDrop> LDHUD::CardDrops(FName Key,const FLDProgressionView& Pr
     TArray<FCardDrop> Out;
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Key);
     const FLDCardInstanceView* Owned=FindCard(Progression,Key);
-    // The server refuses a new install past the capacity (WorkshopFull); a move frees its own slot first; a medal takes none.
-    const bool bMedal=Definition&&Definition->Form==ELDCardForm::Medal;
-    if(!Definition||!Owned||!Progression.bValid||(!bMedal&&!Owned->IsInstalled()&&WorkshopFull(Progression,Content))){return Out;}
+    // The server refuses a new install past the capacity (WorkshopFull); a move frees its own slot first.
+    if(!Definition||!Owned||!Progression.bValid||(!Owned->IsInstalled()&&WorkshopFull(Progression,Content))){return Out;}
     const FLDGrowthBuild Build=LDProgression::BuildFromView(*Content,Progression);
     const ELDDemoElement Element=Definition->ChooseElements.IsEmpty()?ELDDemoElement::None:Definition->ChooseElements[0];
     const auto Try=[&](ELDCardTargetKind Kind,FName Active)
     {
-        // Growth's own target rule decides the place (any listed element stands for Y25's choice).
+        // Growth's install rule decides the place (any listed element stands for Y25's choice); a move leaves its place first.
         const FLDCardTarget Target=HudTarget(Kind,Active,Element);
-        if(LDProgression::CardTargetReason(*Content,Build,Owned->DefinitionId,Target)!=ELDGrowthReason::None){return;}
-        if(bMedal)
-        {
-            if(const FLDCardInstance* Held=LDProgression::MedalOn(*Content,Build,Target,Owned->Serial))
-            {
-                const uint8 MaxTier=uint8(FMath::Clamp(Content->Parameters.Medal.MaxTier,1,3));
-                if(Held->Id==Owned->DefinitionId&&Held->Tier>=MaxTier){return;}
-            }
-        }
+        if(LDProgression::CheckInstall(*Content,Build,Owned->DefinitionId,Target,Owned->Serial).Reason!=ELDGrowthReason::None){return;}
         FCardDrop Drop;Drop.Kind=Kind;Drop.TargetId=Active;Drop.Elements=Definition->ChooseElements;
         if(!CardColumn(Progression,Kind,Active,Drop.Column)){return;}
         // Moving a card onto the place it already holds is no drop.
@@ -2612,14 +2611,11 @@ TArray<LDHUD::FCardDrop> LDHUD::CardDrops(FName Key,const FLDProgressionView& Pr
         break;
     case ELDCardForm::Skill:
     case ELDCardForm::Build:
-    case ELDCardForm::Medal:
-        // A medal goes into the element slot of a learned skill or of the body (it swaps out the one there).
         for(uint8 Slot=0;Slot<3;++Slot)
         {
             const FName Held=ActiveInSlot(Progression,Slot);
             if(!Held.IsNone()){Try(ELDCardTargetKind::Skill,Held);}
         }
-        if(bMedal){Try(ELDCardTargetKind::Body,NAME_None);}
         break;
     default: break;
     }
@@ -2637,8 +2633,7 @@ TArray<LDHUD::FCardDrop> LDHUD::ReplaceDrops(FName Key,const FLDProgressionView&
 {
     TArray<FCardDrop> Out;
     const FLDCardInstanceView* Self=FindCard(Progression,Key);
-    if(!Self||Self->IsInstalled()||!CardDefinitionOf(Content,Key)||!WorkshopFull(Progression,Content)
-        ||CardDefinitionOf(Content,Key)->Form==ELDCardForm::Medal){return Out;}
+    if(!Self||Self->IsInstalled()||!CardDefinitionOf(Content,Key)||!WorkshopFull(Progression,Content)){return Out;}
     // The same card with one slot free: every place it takes stands on the tile of each installed card in that column.
     FLDProgressionView Freed=Progression;
     for(const FLDCardInstanceView& Replaced:Progression.Cards)
@@ -2666,7 +2661,7 @@ TArray<LDHUD::FCardDrop> LDHUD::ColumnReplaceDrops(FName Key,EStorageColumn Colu
     TArray<FCardDrop> Out;
     const FLDCardInstanceView* Self=FindCard(Progression,Key);
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Key);
-    if(!Self||Self->IsInstalled()||!Definition||Definition->Form==ELDCardForm::Medal||!Progression.bValid||!Content){return Out;}
+    if(!Self||Self->IsInstalled()||!Definition||!Progression.bValid||!Content){return Out;}
     FLDProgressionView Freed=Progression;
     Freed.CardCapacity=FMath::Max(Progression.CardCapacity,Progression.Cards.Num()+1);
     const TArray<FCardDrop> FreeTargets=CardDrops(Key,Freed,Content);
@@ -2674,7 +2669,7 @@ TArray<LDHUD::FCardDrop> LDHUD::ColumnReplaceDrops(FName Key,EStorageColumn Colu
     if(!Landing){return Out;}
     for(const FLDCardInstanceView& Replaced:Progression.Cards)
     {
-        if(!Replaced.IsInstalled()||LDProgression::IsMedal(*Content,Replaced.DefinitionId)){continue;}
+        if(!Replaced.IsInstalled()){continue;}
         EStorageColumn ReplacedCol=EStorageColumn::Body;
         if(!CardColumn(Progression,Replaced.Target.Kind,Replaced.Target.Active,ReplacedCol)||ReplacedCol!=Column){continue;}
         FCardDrop Drop=*Landing;
@@ -2717,14 +2712,30 @@ FString LDHUD::DropColumnsText(const TArray<FCardDrop>& Drops)
 bool LDHUD::WorkshopFull(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content)
 {
     if(!Content||!Progression.bValid){return false;}
-    return HudInstalledCards(Progression,*Content)>=Progression.CardCapacity;
+    return HudInstalledCards(Progression)>=Progression.CardCapacity;
+}
+FString LDHUD::InstallRefusal(FName Key,EStorageColumn Column,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content)
+{
+    const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Key);
+    const FLDCardInstanceView* Owned=FindCard(Progression,Key);
+    if(!Definition||!Owned||!Progression.bValid){return FString();}
+    const FLDGrowthBuild Build=LDProgression::BuildFromView(*Content,Progression);
+    const ELDDemoElement Element=Definition->ChooseElements.IsEmpty()?ELDDemoElement::None:Definition->ChooseElements[0];
+    for(uint8 Slot=0;Slot<3;++Slot)
+    {
+        const FName Held=ActiveInSlot(Progression,Slot);
+        EStorageColumn Place{};
+        if(Held.IsNone()||!CardColumn(Progression,ELDCardTargetKind::Skill,Held,Place)||Place!=Column){continue;}
+        const LDProgression::FInstallCheck Check=LDProgression::CheckInstall(*Content,Build,Owned->DefinitionId,
+            HudTarget(ELDCardTargetKind::Skill,Held,Element),Owned->Serial);
+        return Check.Reason==ELDGrowthReason::None?FString():InstallFitReason(Check,*Content,HudInstalledCards(Progression),Progression.CardCapacity);
+    }
+    return FString();
 }
 FString LDHUD::StoredPlaceText(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content)
 {
-    // A medal takes no capacity slot: a full workshop is never why it has no place.
     const TArray<FCardDrop> Drops=CardDrops(Key,Progression,Content);
-    const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Key);
-    if(Drops.IsEmpty()&&WorkshopFull(Progression,Content)&&!(Definition&&Definition->Form==ELDCardForm::Medal))
+    if(Drops.IsEmpty()&&WorkshopFull(Progression,Content))
     {
         return ReplaceDrops(Key,Progression,Content).IsEmpty()?LDTerms::WorkshopFullNoPlace(Progression.CardCapacity)
             :LDTerms::WorkshopFullHint(Progression.CardCapacity);
@@ -2964,9 +2975,22 @@ LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Conten
     if(const FLDDemoCardDefinition* Main=LDCastLook::MainCard(Definitions))
     {Out.EmblemIconId=ContentIconId(Content,Main->Id);Out.EmblemGlyph=IconGlyph(ContentName(Content,Main->Id));}
     Out.Element=uint8(LDCastLook::MainElement(LDCastLook::ElementsOf(Definitions)));
+    if(LDUIIcons::IsPendingArt(Out.BaseIconId)){Out.BaseIconId=DeliveryPlaceholderIcon(Crafted->Target.Mode);}
     return Out;
 }
-FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId)
+FString LDHUD::DeliveryPlaceholderIcon(ELDDemoTargetMode Mode)
+{
+    switch(Mode)
+    {
+    case ELDDemoTargetMode::GroundPoint: return TEXT("icon_active_calculus_drop");
+    case ELDDemoTargetMode::DirectionProjectile: return TEXT("icon_active_snark_bolt");
+    case ELDDemoTargetMode::Unit: return TEXT("icon_active_elbow");
+    case ELDDemoTargetMode::Self: return TEXT("icon_active_brace");
+    default: return FString();
+    }
+}
+FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId,
+    const FCardStats& Stats)
 {
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(&Content,DefinitionId);
     if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
@@ -2975,7 +2999,9 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     if(!Terms.bValid){return FLDObservedCastView();}
     TArray<const FLDDemoCardDefinition*> Definitions;
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
-    return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions);
+    const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(Content.Parameters,Progression.Level,Stats.ADP2,Stats.APP2,
+        Stats.ArmorP2,Stats.MagicResistP2);
+    return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions,Threat);
 }
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards)
@@ -3057,17 +3083,62 @@ FString LDHUD::CraftFitText(ECraftFit Fit)
     case ECraftFit::Empty: return TEXT("空槽");
     case ECraftFit::Fixed: return TEXT("只能装在白板技能上");
     case ECraftFit::Delivery: return TEXT("这种投送带不了这张牌");
+    case ECraftFit::Terms: return TEXT("这个技能缺少这张牌要的词条");
+    case ECraftFit::Exclusive: return TEXT("同类牌只能装一张");
     case ECraftFit::Momentum: return TEXT("装上后劲耗超过劲条上限");
     case ECraftFit::Full: return TEXT("构筑格已满");
     case ECraftFit::Refused: return TEXT("这里装不了");
     default: return FString();
     }
 }
+LDHUD::ECraftFit LDHUD::CraftFitOf(const LDProgression::FInstallCheck& Check)
+{
+    switch(Check.Fit)
+    {
+    case LDProgression::EInstallFit::Fits: return ECraftFit::Fits;
+    case LDProgression::EInstallFit::Delivery: return ECraftFit::Delivery;
+    case LDProgression::EInstallFit::MissingTerms: return ECraftFit::Terms;
+    case LDProgression::EInstallFit::Exclusive: return ECraftFit::Exclusive;
+    case LDProgression::EInstallFit::Uncastable: return ECraftFit::Momentum;
+    case LDProgression::EInstallFit::Full: return ECraftFit::Full;
+    default: return ECraftFit::Refused;
+    }
+}
+FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,int32 Installed,int32 Capacity)
+{
+    static const TCHAR* const Terms[]={TEXT("伤害"),TEXT("位移"),TEXT("硬控"),TEXT("减速"),TEXT("元素"),TEXT("区域"),TEXT("书包"),
+        TEXT("陷阱"),TEXT("造物"),TEXT("投射物"),TEXT("护盾"),TEXT("自身位移")};
+    static_assert(UE_ARRAY_COUNT(Terms)==int32(ELDSkillClause::Count),"One name per ELDSkillClause");
+    switch(Check.Fit)
+    {
+    case LDProgression::EInstallFit::MissingTerms:
+    {
+        TArray<FString> Names;
+        for(int32 Bit=0;Bit<int32(ELDSkillClause::Count);++Bit){if(Check.MissingTerms&(1u<<Bit)){Names.Add(Terms[Bit]);}}
+        if(Names.IsEmpty()){break;}
+        const FString Lacks=TEXT("缺少")+FString::Join(Names,TEXT("、"));
+        // Another card on the skill that the new one leaves without its terms (a support card takes the damage away).
+        return Check.Broken.IsNone()?Lacks:FString::Printf(TEXT("%s（%s）"),*Lacks,*ContentName(&Content,Check.Broken.ToString()));
+    }
+    case LDProgression::EInstallFit::Exclusive:
+        return FString::Printf(TEXT("已装「%s」，同类只能装一张"),*ContentName(&Content,Check.ExclusiveWith.ToString()));
+    case LDProgression::EInstallFit::Uncastable:
+        if(Check.CostP2>Content.Parameters.Momentum.MaxP2)
+        {
+            return FString::Printf(TEXT("装上后%s耗 %s，超过%s条 %s"),LDTerms::Momentum,*HudPoints(Check.CostP2),LDTerms::Momentum,
+                *HudPoints(Content.Parameters.Momentum.MaxP2));
+        }
+        return TEXT("装上后耗血达到生命上限，放不出来");
+    case LDProgression::EInstallFit::Full: return FString::Printf(TEXT("构筑格已满 %d/%d"),Installed,Capacity);
+    default: break;
+    }
+    return CraftFitText(CraftFitOf(Check));
+}
 FString LDHUD::FCraftSlotPreview::Line() const
 {
     const FString Head=Name.IsEmpty()?Key:Key+TEXT(" ")+Name;
     const FString What=Fit!=ECraftFit::Fits?Reason:Changes.IsEmpty()?FString(LDTerms::WorkshopPreviewNoChange):FString::Join(Changes,TEXT(" · "));
-    return Head+TEXT("：")+What;
+    return Head+TEXT("：")+What+(Fit==ECraftFit::Fits&&!After.IsEmpty()?TEXT("（")+After+TEXT("）"):FString());
 }
 TArray<FString> LDHUD::FCraftPreview::Lines() const
 {
@@ -3094,7 +3165,7 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
     if(!Definition||Definition->Form!=ELDCardForm::Build||!Content||!Progression.bValid){return Out;}
     Out.bBuild=true;
     const FName Id=CardDefinition(Card);
-    const int32 Installed=HudInstalledCards(Progression,*Content);
+    const int32 Installed=HudInstalledCards(Progression);
     const bool bFull=Installed>=Progression.CardCapacity;
     Out.Capacity=bFull?FString::Printf(TEXT("构筑格 %d/%d 已满"),Installed,Progression.CardCapacity)
         :FString::Printf(TEXT("构筑格 %d/%d → %d/%d"),Installed,Progression.CardCapacity,Installed+1,Progression.CardCapacity);
@@ -3110,26 +3181,19 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         const FLDDemoAbilityDefinition* Host=CraftedAbility(Content,Row.Active);
         const TArray<FName> Held=InstalledBuildCards(Progression,Row.Active,Content);
         Row.Name=Host?CraftedName(*Content,*Host,Held):ContentName(Content,Row.Active.ToString());
-        FLDCardTarget Target;Target.Kind=ELDCardTargetKind::Skill;Target.Active=Row.Active;
-        // The server's castability rule over every card on the skill (any form: cooldown_cost and hp_cost count too) plus this copy.
-        TArray<const FLDDemoCardDefinition*> OnSkill;OnSkill.Add(Definition);
-        for(const FLDCardInstance& Owned:Build.Cards)
-        {
-            if(Owned.Target.Kind!=ELDCardTargetKind::Skill||Owned.Target.Active!=Row.Active){continue;}
-            if(const FLDDemoCardDefinition* Each=CardDefinitionOf(Content,Owned.Id)){OnSkill.Add(Each);}
-        }
-        int64 CostP2=0;
-        const bool bCastable=Host&&LDSkillCraft::Castable(Host->Values,OnSkill,Content->Parameters.Momentum.MaxP2,CostP2);
-        // The install rules' order (LDProgression::CardTargetReason, then ApplyInstallCard's cost and capacity checks).
-        Row.Fit=!Host?ECraftFit::Fixed:!LDSkillCraft::Fits(Host->Target.Mode,*Definition)?ECraftFit::Delivery
-            :LDProgression::CardTargetReason(*Content,Build,Id,Target)!=ELDGrowthReason::None?ECraftFit::Refused
-            :!bCastable?ECraftFit::Momentum:bFull?ECraftFit::Full:ECraftFit::Fits;
-        if(Row.Fit!=ECraftFit::Fits){Row.Reason=CraftFitText(Row.Fit);continue;}
+        if(!Host){Row.Fit=ECraftFit::Fixed;Row.Reason=CraftFitText(Row.Fit);continue;}
+        // The server's install rule (ApplyInstallCard), reason and all.
+        const FLDCardTarget Target=HudTarget(ELDCardTargetKind::Skill,Row.Active,ELDDemoElement::None);
+        const LDProgression::FInstallCheck Check=LDProgression::CheckInstall(*Content,Build,Id,Target);
+        Row.Fit=CraftFitOf(Check);
+        if(Row.Fit!=ECraftFit::Fits){Row.Reason=InstallFitReason(Check,*Content,Installed,Progression.CardCapacity);continue;}
         TArray<FName> With=Held;With.Add(Id);
         const FCraftDescription Before=CraftDescription(*Content,*Host,Stats,Held);
         const FCraftDescription After=CraftDescription(*Content,*Host,Stats,With);
         if(!Before.bKnown||!After.bKnown){Row.Fit=ECraftFit::Refused;Row.Reason=CraftFitText(Row.Fit);continue;}
         Row.Changes=HudCraftChanges(Before.Numbers,After.Numbers);
+        Row.After=FString::Printf(TEXT("装上后 %s %s · 冷却 %s · 前摇 %s"),LDTerms::Momentum,*HudPoints(After.Numbers.MomentumCostP2),
+            *HudSeconds(After.Numbers.CooldownMs),*HudSeconds(After.Numbers.WindupMs));
     }
     return Out;
 }
@@ -3257,21 +3321,6 @@ TArray<FLDFieldRewardView> LDHUD::FFieldRewardWatch::Observe(const FLDProgressio
     Known=Progression->FieldRewards.Num();
     return Out;
 }
-TArray<FString> LDHUD::FMedalDropWatch::Observe(const FLDProgressionView* Progression,uint32 Match,const FLDDemoContentDefinitions* Content)
-{
-    TArray<FString> Out;
-    if(!Progression||!Progression->bValid||Match==0||Progression->Generation!=Match||!Content){return Out;}
-    uint16 Highest=0;
-    for(const FLDCardInstanceView& Card:Progression->Cards){Highest=FMath::Max(Highest,Card.Serial);}
-    if(SeenMatch!=Match){SeenMatch=Match;HighestSerial=Highest;return Out;}
-    for(const FLDCardInstanceView& Card:Progression->Cards)
-    {
-        if(Card.Serial>HighestSerial&&LDProgression::IsMedal(*Content,Card.DefinitionId))
-        {Out.Add(FString::Printf(TEXT("获得【%s】"),*ContentName(Content,Card.DefinitionId.ToString())));}
-    }
-    HighestSerial=FMath::Max(HighestSerial,Highest);
-    return Out;
-}
 LDHUD::FAttributeRowView LDHUD::AttributeRow(const FLDCombatAttributeRowView& Row)
 {
     static const FString Names[]={LDTerms::MaxHealth(),LDTerms::AttackDamage,LDTerms::AbilityPower,LDTerms::Armor,LDTerms::MagicResist,
@@ -3373,6 +3422,9 @@ FString LDHUD::GrowthReasonText(ELDGrowthReason Reason)
     case ELDGrowthReason::AuthorityFault: return TEXT("服务器故障，本次没有提交");
     case ELDGrowthReason::CapacityExceeded: return TEXT("服务器容量已满");
     case ELDGrowthReason::FieldRewardDuplicate: return TEXT("这份野外奖励已经领过了");
+    case ELDGrowthReason::SlotLocked: return TEXT("这一格还没解锁");
+    case ELDGrowthReason::SkillWindingUp: return TEXT("技能正在前摇，放出去后再改");
+    case ELDGrowthReason::CommandRetired: return TEXT("这个操作已经停用");
     default: return FString::Printf(TEXT("未知原因 #%d"),int32(Reason));
     }
 }
@@ -3689,35 +3741,6 @@ FString LDHUD::SpawnChoiceText(ELDSpawnChoiceResult Result)
     }
 }
 
-LDHUD::FPendingCategoryCounts LDHUD::PendingCategoryCounts(const FLDProgressionView* Progression,uint32 Match,const FLDDemoContentDefinitions* Content)
-{
-    FPendingCategoryCounts Out;
-    if(!Progression||!Progression->bValid||Match==0||Progression->Generation!=Match){return Out;}
-    if(Progression->bHasCardOffer)
-    {
-        bool bAnyStone=false,bAnyCard=false;
-        for(const FName Opt:Progression->CardOffer.Options)
-        {
-            const bool bStone=(Content&&LDProgression::IsMedal(*Content,Opt))||Opt.ToString().StartsWith(TEXT("medal_"));
-            bAnyStone|=bStone;
-            bAnyCard|=!bStone;
-        }
-        if(bAnyStone&&!bAnyCard){Out.StoneCount+=FMath::Max(1,int32(Progression->QueuedCardOffers));}
-        else{Out.CardCount+=FMath::Max(1,int32(Progression->QueuedCardOffers));if(bAnyStone){++Out.StoneCount;}}
-    }
-    else if(Progression->QueuedCardOffers>0)
-    {
-        Out.CardCount+=int32(Progression->QueuedCardOffers);
-    }
-    for(const FLDCardInstanceView& Owned:Progression->Cards)
-    {
-        if(Owned.IsInstalled()){continue;}
-        const bool bStone=(Content&&LDProgression::IsMedal(*Content,Owned.DefinitionId))||Owned.DefinitionId.ToString().StartsWith(TEXT("medal_"));
-        if(bStone){++Out.StoneCount;}
-        else{++Out.CardCount;}
-    }
-    return Out;
-}
 
 LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View,const FActionInput& Input,
     const FActionContext& Context,const FLDProgressionView* Build,const FLDCombatOwnerView* OwnCombat,

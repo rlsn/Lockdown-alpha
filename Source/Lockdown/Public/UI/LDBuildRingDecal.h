@@ -7,7 +7,7 @@
 
 class UWidgetComponent;
 
-// What the ground radar shows: the five stats against the keystone line, and (closed) the capacity ticks and the medal dots.
+// What the ground radar shows: the five stats against the keystone line, and (closed) the capacity ticks.
 struct FLDBuildRadarState
 {
     TArray<int32> Points;
@@ -16,8 +16,6 @@ struct FLDBuildRadarState
     int32 Installed=0;
     int32 Capacity=0;
     int32 MaxCapacity=0;
-    // The socketed hosts' element colours at their ring angles (degrees), for the closed dots.
-    TArray<TPair<float,FLinearColor>> Medals;
     float Opacity=1.f;
     bool operator==(const FLDBuildRadarState& Other) const=default;
 };

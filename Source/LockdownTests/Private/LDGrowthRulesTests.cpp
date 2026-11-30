@@ -17,6 +17,9 @@
 #include "Development/LDGrowthProtocol.h"
 #include "Development/LDGrowthRequests.h"
 #include "Development/LDSkillGrowth.h"
+#include "AI/LDOpponentPolicy.h"
+#include "Combat/LDSkillCraft.h"
+#include "UI/LDHUDModel.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Framework/LDGameMode.h"
@@ -830,7 +833,7 @@ bool GrowthTestRunPrivacy(FAutomationTestBase& Test)
     bGood &= GrowthTestExactFields(Test, FLDActiveSlotView::StaticStruct(), {TEXT("DefinitionId"), TEXT("Slot")});
     bGood &= GrowthTestExactFields(Test, FLDStatPointsView::StaticStruct(), {TEXT("StatId"), TEXT("Points")});
     bGood &= GrowthTestExactFields(Test, FLDCardInstanceView::StaticStruct(),
-        {TEXT("Serial"), TEXT("DefinitionId"), TEXT("OfferOrdinal"), TEXT("Target"), TEXT("Tier")});
+        {TEXT("Serial"), TEXT("DefinitionId"), TEXT("OfferOrdinal"), TEXT("Target")});
     bGood &= GrowthTestExactFields(Test, FLDCardTargetView::StaticStruct(), {TEXT("Kind"), TEXT("Active"), TEXT("Element")});
     bGood &= GrowthTestExactFields(Test, FLDCardOfferView::StaticStruct(),
         {TEXT("OfferId"), TEXT("Ordinal"), TEXT("OfferRevision"), TEXT("Source"), TEXT("Options")});
@@ -2253,6 +2256,161 @@ FLDGrowthBuild Learned(const FLDDemoContentDefinitions& Content, uint8 Level)
 const FGuid Secret(0x289, 1, 2, 3), Contender(0x289, 4, 5, 6);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthCardsInstallCheckTest, "Lockdown.Rules.Growth.Cards.InstallCheck",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
+{
+    using namespace GrowthCardTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    // The rule fixture registers no display text: the HUD names the cards by their stable ids (and reports that once per id).
+    AddExpectedMessage(TEXT("LD_HUD_DISPLAY_TEXT_MISSING"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0, false);
+    // The HUD reports each id once per process, so an earlier test may already have reported the card ids: an id no
+    // other test reads makes the expected report occur whatever the test order.
+    FString ProbeText;
+    LDHUD::ContentText(&Content, TEXT("growth_install_check_probe"), false, ProbeText);
+    const FLDGrowthBuild Start = Learned(Content, 10);
+    const FLDLearnedActive* Q = Start.Actives.FindByPredicate([](const FLDLearnedActive& Active) { return Active.Slot == 0; });
+    if (!TestNotNull(TEXT("Q holds its default crafted blank"), Q)) { return false; }
+    const FLDDemoAbilityDefinition* Host = Content.Abilities.FindByPredicate([Q](const FLDDemoAbilityDefinition& Row) { return FName(*Row.Id) == Q->Id; });
+    if (!TestNotNull(TEXT("Q's blank row"), Host)) { return false; }
+    const ELDDemoTargetMode Mode = Host->Target.Mode;
+    FLDCardTarget OnQ;
+    OnQ.Kind = ELDCardTargetKind::Skill;
+    OnQ.Active = Q->Id;
+    const auto Fits = [Mode](const FLDDemoCardDefinition& Row) { return Row.Form == ELDCardForm::Build && LDSkillCraft::Fits(Mode, Row) && Row.ChooseElements.IsEmpty(); };
+    const auto Lacks = [&](const FLDDemoCardDefinition& Row)
+    {
+        const FLDDemoCardDefinition* One[] = {&Row};
+        return (Row.RequiresMask & ~LDSkillCraft::Provided(Mode, Host->Values, One)) != 0;
+    };
+    // The server's answer is the check's: ApplyInstallCard returns CheckInstall's reason for a received copy.
+    const auto Try = [&](const FLDGrowthBuild& Before, FName Id, LDProgression::FInstallCheck& Check, FLDGrowthBuild& After)
+    {
+        FLDGrowthBuild With = Before;
+        uint16 Serial = 0;
+        LDProgression::ReceiveCard(Content, With, Id, 0, Serial);
+        Check = LDProgression::CheckInstall(Content, With, Id, OnQ, Serial);
+        return LDProgression::ApplyInstallCard(Content, With, Serial, OnQ, Live(), After);
+    };
+    // The HUD reads the published view of the same build.
+    const auto View = [&Content](const FLDGrowthBuild& Build)
+    {
+        FLDProgressionView Out;
+        Out.bValid = true;
+        Out.Level = Build.Level;
+        Out.CardCapacity = LDProgression::CardCapacity(Content.Parameters, Build.Level);
+        for (const FLDLearnedActive& Active : Build.Actives)
+        {
+            FLDActiveSlotView& Slot = Out.Actives.AddDefaulted_GetRef();
+            Slot.DefinitionId = Active.Id;
+            Slot.Slot = Active.Slot;
+        }
+        for (const FLDCardInstance& Card : Build.Cards)
+        {
+            FLDCardInstanceView& Shown = Out.Cards.AddDefaulted_GetRef();
+            Shown.Serial = Card.Serial;
+            Shown.DefinitionId = Card.Id;
+            Shown.Target.Kind = Card.Target.Kind;
+            Shown.Target.Active = Card.Target.Active;
+            Shown.Target.Element = Card.Target.Element;
+        }
+        return Out;
+    };
+    const auto QRow = [](const LDHUD::FCraftPreview& Preview) { return Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Row) { return Row.Slot == 0; }); };
+    FLDOpponentSelf Self;
+    Self.Level = Start.Level;
+    Self.CardCapacity = LDProgression::CardCapacity(Content.Parameters, Start.Level);
+    FLDOpponentActive& SelfQ = Self.Actives.AddDefaulted_GetRef();
+    SelfQ.DefinitionId = Q->Id.ToString();
+    SelfQ.Slot = 0;
+    bool bGood = true;
+
+    // A plain card fits: the preview lists the skill's cost once it is on, and the AI takes it.
+    const FLDDemoCardDefinition* Plain = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row)
+        { return Fits(Row) && Row.ExclusiveKey.IsNone() && !Lacks(Row); });
+    if (TestNotNull(TEXT("A plain build card fits Q"), Plain))
+    {
+        LDProgression::FInstallCheck Check;
+        FLDGrowthBuild After;
+        bGood &= GrowthTestReason(*this, TEXT("The plain card installs"), Try(Start, FName(*Plain->Id), Check, After), ELDGrowthReason::None);
+        bGood &= TestTrue(TEXT("and the check says it fits, with its composed cost"), Check.Fit == LDProgression::EInstallFit::Fits && Check.CostP2 > 0);
+        const LDHUD::FCraftPreview Preview = LDHUD::CraftPreview(FName(*Plain->Id), View(Start), &Content, LDHUD::FCardStats(), LDHUD::FSlotKeys());
+        const LDHUD::FCraftSlotPreview* Row = QRow(Preview);
+        bGood &= TestTrue(TEXT("The preview shows Q's cost after the install"), Row && Row->Fit == LDHUD::ECraftFit::Fits && !Row->After.IsEmpty()
+            && Row->Line().Contains(Row->After));
+        FLDCardTarget AIHost;
+        double Gain = 0;
+        bGood &= TestTrue(TEXT("The AI may put it on Q"), LDOpponentPolicy::BuildCardGain(Self, *Catalog, Plain->Id, AIHost, Gain) && AIHost.Active == Q->Id);
+    }
+
+    // A card whose required host terms the skill lacks: refused with the missing terms, by the server, the HUD and the AI.
+    const FLDDemoCardDefinition* Needy = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row) { return Fits(Row) && Row.ExclusiveKey.IsNone() && Lacks(Row); });
+    if (TestNotNull(TEXT("A build card requires a term Q's blank lacks"), Needy))
+    {
+        LDProgression::FInstallCheck Check;
+        FLDGrowthBuild After;
+        bGood &= GrowthTestReason(*this, TEXT("The server refuses it"), Try(Start, FName(*Needy->Id), Check, After), ELDGrowthReason::InvalidTarget);
+        const FLDDemoCardDefinition* Self1[] = {Needy};
+        bGood &= TestTrue(TEXT("for the terms it requires"), Check.Fit == LDProgression::EInstallFit::MissingTerms
+            && Check.MissingTerms == (Needy->RequiresMask & ~LDSkillCraft::Provided(Mode, Host->Values, Self1)) && Check.Broken.IsNone());
+        const LDHUD::FCraftPreview Preview = LDHUD::CraftPreview(FName(*Needy->Id), View(Start), &Content, LDHUD::FCardStats(), LDHUD::FSlotKeys());
+        const LDHUD::FCraftSlotPreview* Row = QRow(Preview);
+        bGood &= TestTrue(TEXT("The preview names the missing terms"), Row && Row->Fit == LDHUD::ECraftFit::Terms && Row->Reason.StartsWith(TEXT("缺少")));
+        FLDCardTarget AIHost;
+        double Gain = 0;
+        bGood &= TestFalse(TEXT("The AI does not put it on Q"), LDOpponentPolicy::BuildCardGain(Self, *Catalog, Needy->Id, AIHost, Gain));
+    }
+
+    // Two cards of one exclusive key: the second is refused, naming the first.
+    const FLDDemoCardDefinition* First = nullptr;
+    const FLDDemoCardDefinition* Second = nullptr;
+    for (const FLDDemoCardDefinition& Row : Content.Cards)
+    {
+        if (!Fits(Row) || Row.ExclusiveKey.IsNone() || Lacks(Row)) { continue; }
+        const FLDDemoCardDefinition* Pair = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Other)
+            { return &Other != &Row && Fits(Other) && Other.ExclusiveKey == Row.ExclusiveKey && !Lacks(Other); });
+        if (Pair) { First = &Row; Second = Pair; break; }
+    }
+    if (TestTrue(TEXT("Two build cards share an exclusive key"), First && Second))
+    {
+        LDProgression::FInstallCheck Check;
+        FLDGrowthBuild WithFirst, After;
+        bGood &= GrowthTestReason(*this, TEXT("The first installs"), Try(Start, FName(*First->Id), Check, WithFirst), ELDGrowthReason::None);
+        bGood &= GrowthTestReason(*this, TEXT("The second is refused"), Try(WithFirst, FName(*Second->Id), Check, After), ELDGrowthReason::InvalidTarget);
+        bGood &= TestTrue(TEXT("as exclusive with the first"), Check.Fit == LDProgression::EInstallFit::Exclusive && Check.ExclusiveWith == FName(*First->Id));
+        const LDHUD::FCraftPreview Preview = LDHUD::CraftPreview(FName(*Second->Id), View(WithFirst), &Content, LDHUD::FCardStats(), LDHUD::FSlotKeys());
+        const LDHUD::FCraftSlotPreview* Row = QRow(Preview);
+        bGood &= TestTrue(TEXT("The preview names the card already there"), Row && Row->Fit == LDHUD::ECraftFit::Exclusive
+            && Row->Reason.Contains(LDHUD::ContentName(&Content, First->Id)));
+    }
+
+    // A skill winding up refuses the change (BuildChangeTouchesWindup): the player is told so, not an unknown reason.
+    bGood &= TestFalse(TEXT("SkillWindingUp has its own line"), LDHUD::GrowthReasonText(ELDGrowthReason::SkillWindingUp).StartsWith(TEXT("未知原因")));
+
+    // Copies of a momentum-cost card stack until the skill costs more than a full bar: that copy is refused as uncastable.
+    const FLDDemoCardDefinition* Costly = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row)
+        { return Fits(Row) && Row.ExclusiveKey.IsNone() && !Lacks(Row) && LDSkillCraft::MomentumCostP2(Row) > 0; });
+    if (TestNotNull(TEXT("A build card costs momentum"), Costly))
+    {
+        FLDGrowthBuild Stack = Start;
+        LDProgression::FInstallCheck Check;
+        for (int32 Copy = 0; Copy < 64; ++Copy)
+        {
+            uint16 Serial = 0;
+            LDProgression::ReceiveCard(Content, Stack, FName(*Costly->Id), 0, Serial);
+            Check = LDProgression::CheckInstall(Content, Stack, FName(*Costly->Id), OnQ, Serial);
+            if (Check.Fit != LDProgression::EInstallFit::Fits && Check.Fit != LDProgression::EInstallFit::Full) { break; }
+            // Past the capacity too: only the cost decides here.
+            Stack.FindCard(Serial)->Target = OnQ;
+        }
+        bGood &= TestTrue(TEXT("A copy past the bar is uncastable"), Check.Fit == LDProgression::EInstallFit::Uncastable
+            && Check.CostP2 > Content.Parameters.Momentum.MaxP2 && Check.Reason == ELDGrowthReason::InvalidTarget);
+    }
+    return bGood;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthCardsOfferTest, "Lockdown.Rules.Growth.Cards.Offer",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
@@ -2268,38 +2426,21 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
         ELDGrowthReason::None);
     LDProgression::DrawCardOffer(Content, Build, 3, 7, Again);
     bGood &= TestTrue(TEXT("Three distinct cards, fixed by the seed"), Options.Num() == 3 && TSet<FName>(Options).Num() == 3 && Options == Again);
+    // No rarity: every card draws at the same base weight, x VocabWeight for one shared vocabulary key, x1.5 that for two.
     const uint32 Vocab = LDProgression::BuildVocab(Content, Build);
-    int32 Shared = 0, Total = 0;
-    for (uint64 Seed = 1; Seed <= 400; ++Seed)
-    {
-        LDProgression::DrawCardOffer(Content, Build, 3, Seed, Options);
-        const FName First = Options[0];
-        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([First](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == First; });
-        Shared += Card && (Card->VocabMask & Vocab) != 0;
-        ++Total;
-    }
-    double WeightedBaseSum = 0., PlainBaseSum = 0., SharedPlainSum = 0.;
+    const int64 VocabBp = Content.Parameters.Cards.VocabWeightBp;
+    int32 Checked = 0, Wrong = 0, SharedCards = 0;
     for (const FLDDemoCardDefinition& Row : Content.Cards)
     {
         if (!LDProgression::HasValidSkillHost(Content, Build, FName(*Row.Id))) { continue; }
-        const double Base = double(FMath::Max(1, Row.DropWeight));
-        PlainBaseSum += Base;
         const int32 Overlap = FMath::CountBits(Row.VocabMask & Vocab);
-        if (Overlap > 0)
-        {
-            SharedPlainSum += Base;
-            const double Mult = Overlap >= 2 ? 1.8 : 1.2;
-            WeightedBaseSum += Base * Mult;
-        }
-        else
-        {
-            WeightedBaseSum += Base;
-        }
+        const int64 Expected = Overlap >= 2 ? VocabBp * 3 / 2 : Overlap == 1 ? VocabBp : 10000;
+        Wrong += LDProgression::CardDrawWeight(Content, Build, Row, Vocab, VocabBp) != Expected;
+        SharedCards += Overlap > 0;
+        ++Checked;
     }
-    const double Weighted = (WeightedBaseSum - (PlainBaseSum - SharedPlainSum)) / WeightedBaseSum;
-    const double Plain = SharedPlainSum / PlainBaseSum;
-    bGood &= TestTrue(FString::Printf(TEXT("Vocabulary-sharing cards are weighted 1.2x/1.8x over rarity weights (%d of %d; weighted %.2f, plain %.2f)"),
-        Shared, Total, Weighted, Plain), Vocab != 0 && double(Shared) / Total > Plain);
+    bGood &= TestTrue(FString::Printf(TEXT("Each card's draw weight is its vocabulary weight alone (%d of %d wrong, %d sharing)"),
+        Wrong, Checked, SharedCards), Vocab != 0 && VocabBp > 10000 && SharedCards > 0 && Checked > SharedCards && Wrong == 0);
     // A build whose only skill is the targeted delivery never draws a build card that delivery cannot carry (a bag).
     {
         // Q's default is the single-target delivery.

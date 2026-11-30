@@ -15,7 +15,7 @@
   - `BeginMatch`：授予 `GROWTH.OpeningPoints`（3）属性点，Q 槽装入默认卡面，并派生一次**开局构筑牌三选一**。
   - 每升 1 级：授予 `GROWTH.PointsPerLevel`（3）属性点。
   - 达到 `progression.slot_levels`（`[2, 5]` 级）：W、E 槽依次解锁并装入该槽默认卡面（Q 指向、W 地面、E 方向；`LDProgression::OpenSlots`），不出选组。
-  - 每升 3 级（`CARDS.OfferEveryLevels=3`，即 3/6/9/12/15 级）：各授予一次牌三选一（按普通 100 / 稀有 22 / 传说 6 `drop_weight` 与词汇加权 `1.2× / 1.8×` 无放回抽取，词汇并入已学技能的 `VocabMask`；牌组只出被动牌与构筑牌）；`SKILL.PointLevels`（同为 3/6/9/12/15 级）的每一级在同一提交里于该级普通牌组之后再排一组**构筑牌三选一**（来源 `ELDCardOfferSource::BuildCard`=15，`LDProgression::LevelUpOfferSources`）。其余升级等级不发牌选组，按 `MEDAL.LevelChance`（8%）独立判一次元素掉落（见下文元素掉落）。野外交战中（`bInCombat`）新入队的非开局三选一在 HUD 默认折叠为 `待选 ×N [B]` 徽章，脱战、按开合键或进入休息室时展开。
+  - 每升 3 级（`CARDS.OfferEveryLevels=3`，即 3/6/9/12/15 级）：各授予一次牌三选一（每张牌基础权重相同，按词汇加权 `1.2× / 1.8×` 无放回抽取，词汇并入已学技能的 `VocabMask`；牌组只出被动牌与构筑牌）；`SKILL.PointLevels`（同为 3/6/9/12/15 级）的每一级在同一提交里于该级普通牌组之后再排一组**构筑牌三选一**（来源 `ELDCardOfferSource::BuildCard`=15，`LDProgression::LevelUpOfferSources`）。没有技能点：等级、商店与审计营地都不再发技能点。其余升级等级不发牌选组，按 `ELEMENT.LevelDropChance`（8%）独立判一次元素掉落（见下文元素掉落）。野外交战中（`bInCombat`）新入队的非开局三选一在 HUD 默认折叠为 `待选 ×N [B]` 徽章，脱战、按开合键或进入休息室时展开。
 - **不阻塞队列**：牌候选独立排队，不阻塞其他指令。
 
 ## 构筑命令（`ELDBuildCommandKind`）与时机准入
@@ -33,17 +33,17 @@
 | `Respec` | **仅休息室规划窗** | 支持全退或按五维单退指定点数（客户端 `ULDStatBar` 支持混合退点+加点批处理，并对 >255 点拆批发送）；跌破 18 点即失去对应关键石 |
 | `ShopBuy` / `ShopRefresh` | **仅休息室规划窗**（R0 不开商店；R1–R3 开放） | 消耗未分配属性点（打折日 `ceil(price * 0.5)` 且 ≥1；首刷 0 点免费，同次休息每刷 +1 点）；货架只卖牌，无可用宿主的牌也会入库并在 UI 提示宿主缺失；构筑牌项（`ShopSkillPointSlot`，价格 `SHOP.SkillPointPrice`）在同一提交里排一组 `BuildCard` 三选一，整局 `SHOP.SkillPointMaxPerMatch` 次后拒绝为 `BuildCardLimit`（203） |
 
-**构筑牌三选一**（`DrawCardOfferForSource(BuildCard)`）：只抽已学白板技能能装上、且装上后该技能仍放得出的构筑牌（`HasValidSkillHost`，与安装同一条可释放性判定），按 `CARDS.OfferSize` 抽；可装的不足时少给几张，一张都没有时按普通牌组抽，所以不会出现空组。重抽与普通牌组同规则，抽牌时再次判断。
+**构筑牌三选一**（`DrawCardOfferForSource(BuildCard)`）：只抽已学白板技能能装上、且装上后该技能仍放得出的构筑牌（`HasValidSkillHost`，与安装同一个 `CheckInstall`，不计容量），按 `CARDS.OfferSize` 抽；可装的不足时少给几张，一张都没有时按普通牌组抽，所以不会出现空组。重抽与普通牌组同规则，抽牌时再次判断。
 
 会改动正在前摇的本人技能的构筑变更先回 `SkillWindingUp`（211，见[白板技能合成](COMBAT_AND_GROWTH.md#白板技能合成)）。每次改变构筑的操作均先调用 `ALDCombatDirector::PrepareBuildChange` 计算单次最终属性投影与最大生命同比换算 `floor(oldCurrent * newMax / oldMax)`（活体正血缩至 0 时返回 `NumericUnderflow` 整笔拒绝，不制造无主死亡），成功后再与成长账本原子提交。
 
 ## 死亡奖励与野外事件奖励原子性
 
 - **唯一致死结算（`ALDGrowthDirector::CommitDeathReward`）**：以 `(Match, VictimIdentity, VictimLife)` 为唯一 `DeathKey` 去重。
-  - **野怪与 Boss**：XP 全额归最后一击的在局参赛者，**无助攻分摊**；按营地档位独立判定一次元素掉落（`MEDAL.Camp*Chance`，见下）；Boss 改给传说三选一加构筑牌五选一。
-  - **参赛者击杀**：同一事务内同时 Prepare 击杀者与全部 `REWARD.AssistWindowSec`（15 s）内有效助攻者。击杀者获全额 `floor((70 + 20*(L_victim - 1)) * 等级差系数)` XP（系数为 `1 - 0.12*(L_killer - L_victim)`，夹在 0.4–1.6，由 `LDProgression::LevelGapXP` 计算）、本野外段前 2 次击杀各获牌三选一（第 3 至第 5 次各改为 +1 属性点，之后不再有）、非终局按 `REWARD.KillMedalChance` 判定一次元素掉落；若受害者正上热搜，额外获 `REWARD.BountyXP`（150）、+3 属性点与稀有/传说牌三选一。每名助攻者独立获得 `floor(0.5 * PlayerXP)` 与 +1 属性点，不稀释击杀者。
-- **元素掉落（`ALDDevelopmentDirector::RollElementDrop`）**：没有元素勋章。非发牌升级（`MEDAL.LevelChance`，与升级同一提交）、野怪最后一击、参赛者击杀与事件奖励各按几率（`LDProgression::ElementDropHits`，种子 `ElementDropSeed`）排一组 `ELDCardOfferSource::ElementCard`（16）三选一：只抽能装上（且装上仍放得出）的元素类构筑牌，不足少给，一张没有时改抽任意构筑牌，再不行按普通牌组抽。Boss 击杀在传说三选一之后排一组 `BossBuildCard`（14）构筑牌五选一（同样回落、可重抽）并给每项五维 +2 点。
-- **野外事件奖励（`PayFieldReward` / `CommitOwedFieldReward`）**：空投、Boss 构筑奖、标记营地、小迷你旗、擂台、外卖柜、二手贩子、热搜存活点、审计营地构筑牌组（`ELDFieldRewardKind::BuildCardOffer`=12，每人每局 `AFFIX.AuditSkillPointsMax` 次）与中场 PK 奖池均按 `(EventKind, Serial)`（PK 按个人键）幂等记账（事件奖励另各判定一次 `MEDAL.EventChance` 元素掉落）；暂态锁定期间进入待付队列，由权威步重试兑现，终局冻结后停止重试。
+  - **野怪与 Boss**：XP 全额归最后一击的在局参赛者，**无助攻分摊**；按营地档位独立判定一次元素掉落（`ELEMENT.Camp*DropChance`，见下）；Boss 改给牌三选一加构筑牌五选一。
+  - **参赛者击杀**：同一事务内同时 Prepare 击杀者与全部 `REWARD.AssistWindowSec`（15 s）内有效助攻者。击杀者获全额 `floor((70 + 20*(L_victim - 1)) * 等级差系数)` XP（系数为 `1 - 0.12*(L_killer - L_victim)`，夹在 0.4–1.6，由 `LDProgression::LevelGapXP` 计算）、本野外段前 2 次击杀各获牌三选一（第 3 至第 5 次各改为 +1 属性点，之后不再有）、非终局按 `ELEMENT.KillDropChance` 判定一次元素掉落；若受害者正上热搜，额外获 `REWARD.BountyXP`（150）、+3 属性点与牌三选一。每名助攻者独立获得 `floor(0.5 * PlayerXP)` 与 +1 属性点，不稀释击杀者。
+- **元素掉落（`ALDDevelopmentDirector::RollElementDrop`）**：非发牌升级（`ELEMENT.LevelDropChance`，与升级同一提交）、野怪最后一击、参赛者击杀与事件奖励各按几率（`LDProgression::ElementDropHits`，种子 `ElementDropSeed`）排一组 `ELDCardOfferSource::ElementCard`（16）三选一：只抽能装上（且装上仍放得出）的元素类构筑牌，不足少给，一张没有时改抽任意构筑牌，再不行按普通牌组抽。Boss 击杀在牌三选一（`BossKill`=13）之后排一组 `BossBuildCard`（14）构筑牌五选一（同样回落、可重抽）并给每项五维 +2 点。
+- **野外事件奖励（`PayFieldReward` / `CommitOwedFieldReward`）**：空投、Boss 构筑奖、标记营地、小迷你旗、擂台、外卖柜、二手贩子、热搜存活点、审计营地构筑牌组（`ELDFieldRewardKind::BuildCardOffer`=12，每人每局 `AFFIX.AuditSkillPointsMax` 次）与中场 PK 奖池均按 `(EventKind, Serial)`（PK 按个人键）幂等记账（事件奖励另各判定一次 `ELEMENT.EventDropChance` 元素掉落）；暂态锁定期间进入待付队列，由权威步重试兑现，终局冻结后停止重试。
 - **DEV 破格构筑预设（`LDDevelopmentDirector`）**：仅显式开启 `-LDDevTestMode` 时开放，包含 10 套一键预设（含 `Y05` 元素连锁、`K06` 双发核弹、`D10/D11` 冰道风筝、`Y17` 狂战吸血、`Y01/Y06` 反甲破盾、召唤物海及四套五维关键石流派），重置并装入对应等级、点数、各槽卡面与多份同名牌供实战手感验证。
 
 ## 检查入口

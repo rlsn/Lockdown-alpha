@@ -316,11 +316,11 @@ bool FLDGrowthElementDropsTest::RunTest(const FString& Parameters)
     // A chance of 0 never drops; 10000 always does; the same seed decides the same way.
     bGood &= TestFalse(TEXT("A zero chance drops nothing"), LDProgression::ElementDropHits(7, 0));
     bGood &= TestTrue(TEXT("A certain chance drops"), LDProgression::ElementDropHits(7, 10000));
-    // Approved rates: the level, camp tier, Boss and event chances (MEDAL.*Chance).
-    const FLDDemoMedalParameters& M = Content.Parameters.Medal;
+    // Approved rates: the level, camp tier, event and kill chances (ELEMENT.*DropChance).
+    const FLDDemoElementDropParameters& M = Content.Parameters.ElementDrop;
     bGood &= TestEqual(TEXT("Element drop chances"), FString::Printf(TEXT("%lld/%lld/%lld/%lld/%lld/%lld/%lld"), M.LevelChanceBp, M.CampLowChanceBp,
-        M.CampHighChanceBp, M.CampEliteChanceBp, M.CampAncientChanceBp, M.BossChanceBp, M.EventChanceBp),
-        FString(TEXT("800/0/200/800/2000/10000/2500")));
+        M.CampHighChanceBp, M.CampEliteChanceBp, M.CampAncientChanceBp, M.EventChanceBp, M.KillChanceBp),
+        FString(TEXT("800/0/200/800/2000/2500/2500")));
     bGood &= TestEqual(TEXT("Camp tiers map to their chance"), LDProgression::CampElementDropChanceBp(M, ELDDemoCampTier::Ancient),
         M.CampAncientChanceBp);
     // With a card offer every three levels (L3, L6), levels 2, 4 and 5 of 1 -> 6 roll for an element drop.

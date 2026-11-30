@@ -48,7 +48,7 @@ enum class ELDAudioCue : uint8
     // Two local layers of the owner's confirmed hit, not the sound of the owner's body being hit.
     SelfDealtImpact = 34,
     SelfDealtAccent,
-    // #345 tactical combat & workshop audio cues: parry counter-shock, world pickup, and medal tier fusion.
+    // #345 tactical combat & workshop audio cues: parry counter-shock, world pickup, and a card copy stacked onto one in place.
     // 36 (the own perfect dodge) is retired.
     SelfParry = 37,
     SelfPickup,

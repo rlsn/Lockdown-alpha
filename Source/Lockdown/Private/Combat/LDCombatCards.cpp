@@ -130,7 +130,6 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
             Ref.TargetKind=Term.TargetKind;
             Ref.Active=Term.Active;
             Ref.Element=Term.Element;
-            Ref.Tier=Term.Tier;
             if (Factor<=0 || !LDSkillGrowth::GrowEffect(Authored,Factor,Ref.Effect))
             {
                 Out.Reset();
@@ -338,6 +337,17 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
                 if (Ref.TargetKind==ELDCardTargetKind::Body || (Ref.TargetKind==ELDCardTargetKind::Skill && Ref.Targets(Source)))
                 { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
             }
+        }
+        // charge (a build card, its own host only): the charged release reaches, spreads and pushes RatioBp further (its
+        // package grows at release, ReleaseAbility).
+        TArray<FLDPassiveEffectRef> Charges;
+        if (!CollectCardEffects(Projection,ELDDemoEffectOp::Charge,Content,Charges,Error)) { return false; }
+        for (const FLDPassiveEffectRef& Ref : Charges)
+        {
+            if (Ref.TargetKind!=ELDCardTargetKind::Skill || !Ref.Targets(Source)) { continue; }
+            Passives.AreaBp+=Ref.Effect.RatioBp;
+            Passives.ReachBp+=Ref.Effect.RatioBp;
+            Passives.PushBp+=Ref.Effect.RatioBp;
         }
         AreaDeltaBp+=Passives.AreaBp;
         for (const FLDPassiveEffectRef& Ref : Shortfalls)
@@ -901,22 +911,19 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
 }
 
 bool ALDCombatDirector::ApplyCardElement(FLDCombatHit& Hit, ELDDemoElement Element, int32 FireStacks, const FLDCombatSourceRef& Card,
-    FString& Error, uint8 MedalTier) const
+    FString& Error) const
 {
-    const uint8 NormalizedTier=FMath::Max<uint8>(MedalTier,1);
     switch (Element)
     {
     case ELDDemoElement::Fire:
         if (Hit.CardBurnStacks>0 && Hit.CardBurnSource!=Card)
         {
-            // Fire of a second card joins the first's layers (one applier of the hit's fire); keep the highest fire medal tier.
+            // Fire of a second card joins the first's layers (one applier of the hit's fire).
             Hit.CardBurnStacks+=FMath::Max(FireStacks,1);
-            Hit.CardBurnTier=FMath::Max<uint8>(Hit.CardBurnTier,NormalizedTier);
             return true;
         }
         Hit.CardBurnStacks+=FMath::Max(FireStacks,1);
         Hit.CardBurnSource=Card;
-        Hit.CardBurnTier=NormalizedTier;
         return true;
     case ELDDemoElement::Water:
     case ELDDemoElement::Electric:
@@ -926,7 +933,7 @@ bool ALDCombatDirector::ApplyCardElement(FLDCombatHit& Hit, ELDDemoElement Eleme
         const ELDCombatElement Kind=LDCombatCardsDetail::CombatElement(Element);
         if (!Hit.CardElements.ContainsByPredicate([Kind](const FLDCombatHit::FCardElementEntry& Row) { return Row.Element==Kind; }))
         {
-            Hit.CardElements.Add({Kind,Card,NormalizedTier});
+            Hit.CardElements.Add({Kind,Card});
         }
         return true;
     }
@@ -1570,7 +1577,7 @@ bool ALDCombatDirector::OnCardReaction(const FLDCombatReactionFact& Fact, int64 
     // Y04: the trigger gains momentum (each copy).
     TArray<FLDPassiveEffectRef> Refunds, Waves, Reloads;
     if (!HostedOn(Trigger->AttributeProjection,ELDDemoEffectOp::ReactionMomentum,Fact.TriggerSource,Refunds,Error)
-        || !CollectPassiveEffects(Trigger->AttributeProjection,ELDDemoEffectOp::ReactionElement,Waves,Error)
+        || !HostedOn(Trigger->AttributeProjection,ELDDemoEffectOp::ReactionElement,Fact.TriggerSource,Waves,Error)
         || !CardsOn(Trigger->AttributeProjection,ELDDemoEffectOp::ReactionHaste,Fact.TriggerSource,Reloads,Error))
     { return false; }
     for (const FLDPassiveEffectRef& Ref : Refunds)
@@ -2050,11 +2057,13 @@ bool ALDCombatDirector::OnShieldBrokenCards(FLDBodyCombatState& Holder, int64 No
     return true;
 }
 
-bool ALDCombatDirector::OnBurnDealtCards(FLDBodyCombatState& Source, int64 BurnDamageP2, int64 NowMs, FString& Error)
+bool ALDCombatDirector::OnBurnDealtCards(FLDBodyCombatState& Source, int64 BurnDamageP2, const FLDCombatSourceRef& BurnSource,
+    int64 NowMs, FString& Error)
 {
     if (BurnDamageP2<=0 || Source.bPendingDeath) { return true; }
+    // A build card's burn guard answers its own skill's burns only.
     TArray<FLDPassiveEffectRef> Guards;
-    if (!CollectPassiveEffects(Source.AttributeProjection,ELDDemoEffectOp::OverhealShield,Guards,Error)) { return false; }
+    if (!HostedOn(Source.AttributeProjection,ELDDemoEffectOp::OverhealShield,BurnSource,Guards,Error)) { return false; }
     Guards.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.Effect.RatioBp<=0; });
     if (Guards.IsEmpty()) { return true; }
     // Y29: copies add their share; the live shield of this card stays within its balance cap (copies add their cap).
@@ -2238,7 +2247,8 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     if (!CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::KnockbackImpact,Impacts,Error)
         || !CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error))
     { return false; }
-    if (Impacts.IsEmpty() && Trains.IsEmpty() && Hit.KnockbackWallStunMs<=0 && Hit.KnockbackImpactP2<=0) { return true; }
+    const bool bLibrary=Hit.KnockbackBodyStunMs>0 || Hit.KnockbackTransferBp>0 || Hit.KnockbackRebounds>0;
+    if (Impacts.IsEmpty() && Trains.IsEmpty() && Hit.KnockbackWallStunMs<=0 && Hit.KnockbackImpactP2<=0 && !bLibrary) { return true; }
     FLDCombatKnockbackImpact& Impact=Body.PendingImpact.Emplace();
     Impact.WallStunMs=Hit.KnockbackWallStunMs;
     Impact.ImpactP2=Hit.KnockbackImpactP2;
@@ -2251,6 +2261,13 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     Impact.PushSource=Hit.KnockbackSource;
     Impact.HolderADP2=Holder->AttributeProjection.Final.ADP2;
     Impact.HolderAPP2=Holder->AttributeProjection.Final.APP2;
+    Impact.bLibrary=bLibrary;
+    if (bLibrary)
+    {
+        Impact.Push=MakeShared<const FLDCombatHit>(Hit);
+        Impact.StartMs=NowMs;
+        Impact.PushCm=Hit.KnockbackCm;
+    }
     if (!LDMatchLifecycle::AddDurationMs(NowMs,Hit.KnockbackMs,Impact.EndMs,Error)) { return false; }
     Movement->WatchKnockbackBlock();
     return true;
@@ -2341,6 +2358,7 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
             {
                 const ALDCharacter* Blocker=Cast<ALDCharacter>(Block->Blocker.Get());
                 if (Impact.bCardImpact && !ResolveKnockbackImpact(Body,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
+                if (Impact.bLibrary && !AnswerPushBlock(Body,*Actor,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
                 if (!Block->bBody)
                 {
                     if (FLDBodyCombatState* Holder=FindBody(Impact.Holder); Holder && !Holder->bPendingDeath)
@@ -2383,7 +2401,7 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                     Crash.Source=Impact.PushSource;
                     Crash.HitClass=ELDCombatHitClass::Ability;
                     Crash.BaseP2=Impact.ImpactP2;
-                    Crash.DamageType=ELDDemoDamageType::Physical;
+                    Crash.DamageType=Impact.bLibrary && Impact.Push && Impact.Push->bImpactMagic ? ELDDemoDamageType::Magical : ELDDemoDamageType::Physical;
                     Crash.bAddedDamage=true;
                     PendingHits.Add(MoveTemp(Crash));
                 }

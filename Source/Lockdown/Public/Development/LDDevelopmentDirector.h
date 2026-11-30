@@ -134,7 +134,7 @@ public:
     bool GrantRestRerolls(const FLDGameplayWritePermit& Permit, FString& Error);
     // Spec §3.13: every mid-match rest start restocks every contender's rest shop (and resets its refresh price).
     bool StockRestShops(const FLDGameplayWritePermit& Permit, FString& Error);
-    // An element drop chance (either world permit): ChanceBp (MEDAL.*Chance) seeded by the match secret, the contender and
+    // An element drop chance (either world permit): ChanceBp (ELEMENT.*DropChance) seeded by the match secret, the contender and
     // Key; on a hit one ElementCard offer joins the card queue. Not a contender of this match, or a miss, gives nothing and
     // succeeds; false with Error only when the commit is refused.
     bool RollElementDrop(const FGuid& ContenderId, int64 ChanceBp, uint64 Key, const TCHAR* Cause, const FLDGameplayWritePermit& Permit,
@@ -193,9 +193,8 @@ private:
     // The current result-report phase (rest index, or the final field after the last timed segment) of Record, sized on use.
     FLDResultGrowthPhase& ReportPhase(FRecord& Record) const;
     // Every delivery a slot took since Before joins the current report phase's skills, and every card definition whose owned
-    // count (fusion tiers included) the committed build raised over Before its acquired cards, whichever path committed it:
-    // a pick, a shop buy, an element medal or a level reward. Unpacking a fused medal re-serials copies already owned and
-    // adds nothing.
+    // count the committed build raised over Before its acquired cards, whichever path committed it: a pick, a shop buy, an
+    // element drop or a level reward.
     void NoteAcquired(FRecord& Record, const FLDGrowthBuild& Before) const;
     // The match stage (ALDGameMode::ReadBuildStage) and life phase of ContenderId now; false
     // (StaleContext) without a life read.

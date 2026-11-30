@@ -154,8 +154,8 @@ Kenney 的 Impact、Interface、RPG、Sci-Fi 全包（CC0）由用户决定采�
 | 水、魔法命中 | TEMPORARY | `HitWater`、`HitMagic` 各 ×3（分层：水击 + 闷响 + 水花；金属魔法冲击 + 轻拳 + 闪光尾） | 未听感验收（批次 2 试听卷） |
 | 冰、腐（毒）命中 | TEMPORARY | 施法者可见时，命中按 VFX 的击打匹配归到技能（冰可乐 → 冰裂命中，过期外卖 → 湿拍腐烂命中） | 施法者不可见时只剩 Magic 外观，落回 `HitMagic`；彻底区分需要命中投影带元素（网络改动，非本流） |
 | 技能前摇蓄能 | USER APPROVED | `CastCharge` ×3（分层：吟唱蓄能 + 上扬），出手 30 ms 切断 | 批次 2 试听后用户选定新版 |
-| 技能释放（分层） | TEMPORARY | `LDAudioFeel::VoiceOf` 按施法的公开组合取音频目录里已有的录音：投送层（`Self`/`Unit`/`Flight`/`Landing`），其上 0.6 倍音量的主元素层（`Fire`/`Water`/`Electric`/`Chill`/`Rot`）；每层沿用一份原有的分层录音；没有该声层录音的投送用 `CastRelease` | 未听感验收 |
-| 技能命中（分量层） | TEMPORARY | 无元素与魔法外观的命中按施法分量取 `skill_hits` 录音：重（眩晕、击退、拉近）=`Heavy`，打击=投送层的命中录音（`Unit`/`Flight`/`Landing`，自身无），无伤害不播；元素外观的命中仍用 `HitFire`/`HitWater`/`HitElectric`；按 VFX 击打匹配（`FStrikeMatch::Cast`）选用 | 未听感验收 |
+| 技能释放（分层） | TEMPORARY | `LDAudioFeel::VoiceOf` 按施法的公开组合取音频目录里已有的录音：投送层（`Self`/`Unit`/`Flight`/`Landing`），其上 0.6 倍音量的主元素层（`Fire`/`Water`/`Electric`/`Chill`/`Rot`），再下 `ModuleGain` 0.5 倍的一个模块层（冲撞 `SelfDash`、反射 `SelfParry`、护盾 `SelfShieldHit`，按这个优先序取一个；模块到释放时刻才公开，所有人听到的层相同）；每层沿用一份原有的分层录音；没有该声层录音的投送用 `CastRelease` | 未听感验收 |
+| 技能命中（分量层） | TEMPORARY | 无元素与魔法外观的命中按施法分量取 `skill_hits` 录音：重（威胁档 `Heavy`：控制、位移或伤害达到阈值）=`Heavy`，打击=投送层的命中录音（`Unit`/`Flight`/`Landing`，自身无），无伤害不播；元素外观的命中仍用 `HitFire`/`HitWater`/`HitElectric`；按 VFX 击打匹配（`FStrikeMatch::Cast`）选用 | 未听感验收 |
 | 元素反应（10 种） | TEMPORARY | `Reaction*` 线索，挂在 `SetReaction` 钩子，与特效强度无关；全部改为分层，每种 ×3，由两种元素各自的录音层组成（雾=水柱嘶声+渐入、导电=多重闪电+水、超载=碎石爆+闪电+低频、融化=火+水、沼气=火球+黏液+低频、冻结=冻风+冰晶、发酵=毒+黏液、冰碎=冰晶+玻璃+低频碎裂、腐蚀=毒+金属、冻伤=冰晶+轻拳） | 冰碎经 A/B 第一轮选定；其余未听感验收（批次 2 试听卷） |
 | 地面状态循环（水洼、冰、火、瘴气、电场） | TEMPORARY | `GroundPuddle`/`GroundIce`/`GroundFire`/`GroundMiasma`/`GroundField`：每处显示中的地面状态在中心放一条安静循环（分层，接缝交叉淡化），由 `ALDObservedGroundProxy` 显示时开始、离开视野或到期时 0.3 s 淡出（`ULDAudioSubsystem::StartGroundLoop`/`StopGroundLoop`）；每种最多 2 条，离得最远的让位 | 规则测试 `AudioCatalog` 覆盖循环归属；未实机采集、未听感验收 |
 | 投射物飞行与落点 | 本阶段不做 | 飞行物没有专属飞行声，落点用命中声 | 音效按临时方案收尾，后续替换时补 |
@@ -166,7 +166,7 @@ Kenney 的 Impact、Interface、RPG、Sci-Fi 全包（CC0）由用户决定采�
 | 他人被击倒 | TEMPORARY | `BodyFall` ×3（分层：重摔 + 皮革落地 + 低频 + 尘），挂在倒地尘环（`NS_LDKnockout`）同一钩子，按威胁级 0.9 播放；本人死亡仍是 `SelfDeath` | 未听感验收 |
 | 击杀播报、开旗、占领、争夺 | TEMPORARY | 开旗（铁钟一击与上扬）、开始喷漆（喷漆罐摇珠与喷气，对应喷漆占点）、争夺（两下闷敲与断续喷气）改为原创；击杀播报沿用 Kenney 乐句；本人击杀另有 `SelfDealtKill` 重音 | 未听感验收 |
 | 开局、胜、负、无胜者 | TEMPORARY | `MatchStart`（开局休息后的第一段场地，中途加入不补放）；胜负为既有 Kenney 乐句 | 规则测试 `AudioFeelSync` 覆盖开局判定 |
-| 界面：悬停、点击、拒绝、构筑工坊全套 | TEMPORARY | 悬停与点击保留 Kenney Interface 单音（高频操作，不加层）；其余改为分层，各 ×3：拿起=撕贴纸、安装=卡扣、拒绝=低沉错误音、工坊开合=卷帘、三选一=发三张牌、获得=入袋、加点=短促上扬加闪光、按住确认=蓄能上扬、终局锁定=重闩加鸣响、融合=两下金属碰响加微光；选定（`UIChoose`）经 A/B 第一轮选定 | 选定已由用户选定；其余未听感验收（下一卷试听） |
+| 界面：悬停、点击、拒绝、构筑工坊全套 | TEMPORARY | 悬停与点击保留 Kenney Interface 单音（高频操作，不加层）；其余改为分层，各 ×3：拿起=撕贴纸、安装=卡扣、拒绝=低沉错误音、工坊开合=卷帘、三选一=发三张牌、获得=入袋、加点=短促上扬加闪光、按住确认=蓄能上扬、终局锁定=重闩加鸣响、叠一张同名牌（`UIMedalFuse`）=两下金属碰响加微光；选定（`UIChoose`）经 A/B 第一轮选定 | 选定已由用户选定；其余未听感验收（下一卷试听） |
 | 菜单、大厅、设置、赛后 | TEMPORARY | 点击、悬停共用单个 Kenney 声；构筑界面 11 个分层声；音乐已有 | 音效按临时方案收尾 |
 | 环境氛围 | 本阶段不做 | — | 音效按临时方案收尾，后续替换时补 |
 | 音乐 | IMPLEMENTED | 用户提供的三首 | — |

@@ -132,7 +132,7 @@ inline FString CannotGoThere(const FString& Name,const FString& Where){return FS
 // 牌的悬停弹层：库里的牌现在能装到哪些列，没有就直说。
 inline FString CanGoOn(const FString& Columns){return FString::Printf(TEXT("可装：%s"),*Columns);}
 inline constexpr TCHAR NoPlaceNow[]=TEXT("现在没有可装的位置");
-// 每张装上的牌占一格容量（元素勋章不占）；等级决定格数。
+// 每张装上的牌占一格容量；等级决定格数。
 inline constexpr TCHAR WorkshopFullReason[]=TEXT("工坊已满");
 inline FString WorkshopFullHint(int32 Capacity){return FString::Printf(TEXT("工坊已满 %d/%d，拖到一张已装的牌上替换它"),Capacity,Capacity);}
 inline FString WorkshopFullNoPlace(int32 Capacity){return FString::Printf(TEXT("工坊已满 %d/%d，现在没有可替换的位置"),Capacity,Capacity);}

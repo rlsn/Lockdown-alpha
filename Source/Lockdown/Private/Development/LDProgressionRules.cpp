@@ -387,14 +387,11 @@ ELDGrowthReason LDProgression::ValidateBuild(const FLDDemoContentDefinitions& Co
         }
     }
     // Spec §6.1: distinct serials below NextCardSerial in ascending order, known definitions, legal installs within capacity.
-    const uint8 MaxMedalTier = uint8(FMath::Clamp(Content.Parameters.Medal.MaxTier, 1, 3));
     for (int32 Index = 0; Index < Build.Cards.Num(); ++Index)
     {
         const FLDCardInstance& Card = Build.Cards[Index];
-        const bool bInstalledMedal = Card.IsInstalled() && IsMedal(Content, Card.Id);
         if (Card.Serial == 0 || Card.Serial >= Build.NextCardSerial || (Index > 0 && Build.Cards[Index - 1].Serial >= Card.Serial)
             || !ProgressionFindCard(Content, Card.Id)
-            || Card.Tier < 1 || (bInstalledMedal ? Card.Tier > MaxMedalTier : Card.Tier != 1)
             || (Card.IsInstalled() && CardTargetReason(Content, Build, Card.Id, Card.Target) != ELDGrowthReason::None)
             || (!Card.IsInstalled() && !Card.Target.IsEmpty()))
         {
@@ -404,14 +401,6 @@ ELDGrowthReason LDProgression::ValidateBuild(const FLDDemoContentDefinitions& Co
     if (InstalledCards(Content, Build) > CardCapacity(Content.Parameters, Build.Level))
     {
         return ELDGrowthReason::DataInvalid;
-    }
-    // One medal per element slot.
-    for (const FLDCardInstance& Card : Build.Cards)
-    {
-        if (Card.IsInstalled() && IsMedal(Content, Card.Id) && MedalOn(Content, Build, Card.Target, Card.Serial))
-        {
-            return ELDGrowthReason::DataInvalid;
-        }
     }
     // Every crafted skill stays castable.
     for (const FLDLearnedActive& Active : Build.Actives)
@@ -513,32 +502,6 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
 
 namespace
 {
-ELDGrowthReason ProgressionUnpackFusedMedal(FLDGrowthBuild& Build, int32 CardIndex, TArray<uint16>* OutReturned)
-{
-    if (!Build.Cards.IsValidIndex(CardIndex) || Build.Cards[CardIndex].Tier <= 1)
-    {
-        return ELDGrowthReason::None;
-    }
-    const uint8 ExtraCopies = Build.Cards[CardIndex].Tier - 1;
-    const FName MedalId = Build.Cards[CardIndex].Id;
-    const uint16 OfferOrdinal = Build.Cards[CardIndex].OfferOrdinal;
-    if (int32(Build.NextCardSerial) + int32(ExtraCopies) > MAX_uint16)
-    {
-        return ELDGrowthReason::CapacityExceeded;
-    }
-    Build.Cards[CardIndex].Tier = 1;
-    for (uint8 Copy = 0; Copy < ExtraCopies; ++Copy)
-    {
-        FLDCardInstance& Restored = Build.Cards.AddDefaulted_GetRef();
-        Restored.Serial = Build.NextCardSerial++;
-        Restored.Id = MedalId;
-        Restored.OfferOrdinal = OfferOrdinal;
-        Restored.Tier = 1;
-        if (OutReturned) { OutReturned->Add(Restored.Serial); }
-    }
-    return ELDGrowthReason::None;
-}
-
 void ProgressionTransferOrReclaimAttachments(const FLDDemoContentDefinitions& Content, FLDGrowthBuild& Build,
     FName OldActive, FName NewActive, TArray<uint16>& OutReclaimed)
 {
@@ -557,8 +520,7 @@ void ProgressionTransferOrReclaimAttachments(const FLDDemoContentDefinitions& Co
         {
             FLDCardTarget Candidate = Card.Target;
             Candidate.Active = NewActive;
-            if (LDProgression::CardTargetReason(Content, Build, Card.Id, Candidate) == ELDGrowthReason::None
-                && (!LDProgression::IsMedal(Content, Card.Id) || !LDProgression::MedalOn(Content, Build, Candidate, Card.Serial)))
+            if (LDProgression::CardTargetReason(Content, Build, Card.Id, Candidate) == ELDGrowthReason::None)
             {
                 Card.Target = Candidate;
             }
@@ -566,7 +528,6 @@ void ProgressionTransferOrReclaimAttachments(const FLDDemoContentDefinitions& Co
             {
                 Card.Target = FLDCardTarget();
                 OutReclaimed.Add(Card.Serial);
-                ProgressionUnpackFusedMedal(Build, Index, &OutReclaimed);
             }
         }
     }
@@ -835,34 +796,14 @@ int32 LDProgression::CardCapacity(const FLDDemoContentParameters& Parameters, ui
     return Cards.CapacityBase + (int32(Level) - 1) / Cards.LevelsPerSlot;
 }
 
-bool LDProgression::IsMedal(const FLDDemoContentDefinitions& Content, FName Id)
-{
-    const FLDDemoCardDefinition* Definition = ProgressionFindCard(Content, Id);
-    return Definition && Definition->Form == ELDCardForm::Medal;
-}
-
 int32 LDProgression::InstalledCards(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build)
 {
     int32 Count = 0;
     for (const FLDCardInstance& Card : Build.Cards)
     {
-        Count += Card.IsInstalled() && !IsMedal(Content, Card.Id) ? 1 : 0;
+        Count += Card.IsInstalled() ? 1 : 0;
     }
     return Count;
-}
-
-const FLDCardInstance* LDProgression::MedalOn(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
-    const FLDCardTarget& Host, uint16 Except)
-{
-    for (const FLDCardInstance& Card : Build.Cards)
-    {
-        if (Card.Serial != Except && Card.IsInstalled() && Card.Target.Kind == Host.Kind && Card.Target.Active == Host.Active
-            && IsMedal(Content, Card.Id))
-        {
-            return &Card;
-        }
-    }
-    return nullptr;
 }
 
 uint32 LDProgression::BuildVocab(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build)
@@ -883,6 +824,60 @@ uint32 LDProgression::BuildVocab(const FLDDemoContentDefinitions& Content, const
     return Vocab;
 }
 
+LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
+    FName Id, const FLDCardTarget& Target, uint16 Serial)
+{
+    FInstallCheck Out;
+    const auto Refuse = [&Out](EInstallFit Fit, ELDGrowthReason Reason) { Out.Fit = Fit; Out.Reason = Reason; return Out; };
+    FLDGrowthBuild Trial = Build;
+    if (FLDCardInstance* Moved = Serial != 0 ? Trial.FindCard(Serial) : nullptr) { Moved->Target = FLDCardTarget(); }
+    const FLDDemoCardDefinition* Definition = ProgressionFindCard(Content, Id);
+    const FLDDemoAbilityDefinition* Host = Target.Kind == ELDCardTargetKind::Skill ? ProgressionFindAbility(Content, Target.Active) : nullptr;
+    if (const ELDGrowthReason Reason = CardTargetReason(Content, Trial, Id, Target); Reason != ELDGrowthReason::None)
+    {
+        const bool bDelivery = Definition && Host && Definition->Form == ELDCardForm::Build && !LDSkillCraft::Fits(Host->Target.Mode, *Definition);
+        return Refuse(bDelivery ? EInstallFit::Delivery : EInstallFit::Target, Reason);
+    }
+    if (Host && Definition)
+    {
+        TArray<const FLDDemoCardDefinition*> Cards;
+        for (const FLDCardInstance& Card : Trial.Cards)
+        {
+            if (Card.Target.Kind != ELDCardTargetKind::Skill || Card.Target.Active != Target.Active) { continue; }
+            const FLDDemoCardDefinition* Held = ProgressionFindCard(Content, Card.Id);
+            if (!Held) { return Refuse(EInstallFit::Target, ELDGrowthReason::DataInvalid); }
+            Cards.Add(Held);
+        }
+        Cards.Add(Definition);
+        int32 Offending = INDEX_NONE;
+        if (!LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending))
+        {
+            const FLDDemoCardDefinition* Bad = Cards.IsValidIndex(Offending) ? Cards[Offending] : Definition;
+            if (Offending != Cards.Num() - 1 && Cards.IsValidIndex(Offending)) { Out.Broken = FName(*Bad->Id); }
+            if (!Bad->ExclusiveKey.IsNone())
+            {
+                for (int32 Index = 0; Index < Cards.Num(); ++Index)
+                {
+                    if (Index == Offending || Cards[Index]->ExclusiveKey != Bad->ExclusiveKey) { continue; }
+                    Out.ExclusiveWith = FName(*Cards[Index]->Id);
+                    return Refuse(EInstallFit::Exclusive, ELDGrowthReason::InvalidTarget);
+                }
+            }
+            Out.MissingTerms = Bad->RequiresMask & ~LDSkillCraft::Provided(Host->Target.Mode, Host->Values, Cards);
+            return Refuse(EInstallFit::MissingTerms, ELDGrowthReason::InvalidTarget);
+        }
+        if (!LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, Out.CostP2))
+        {
+            return Refuse(EInstallFit::Uncastable, ELDGrowthReason::InvalidTarget);
+        }
+    }
+    if (InstalledCards(Content, Trial) >= CardCapacity(Content.Parameters, Trial.Level))
+    {
+        return Refuse(EInstallFit::Full, ELDGrowthReason::WorkshopFull);
+    }
+    return Out;
+}
+
 ELDGrowthReason LDProgression::CardTargetReason(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
     const FLDCardTarget& Target)
 {
@@ -896,10 +891,7 @@ ELDGrowthReason LDProgression::CardTargetReason(const FLDDemoContentDefinitions&
     const bool bNamesSkill = bSkill || (Target.Kind == ELDCardTargetKind::Body && LDSkillCraft::PicksSkill(*Definition));
     const bool bElement = Definition->ChooseElements.IsEmpty() ? Target.Element == ELDDemoElement::None
         : Definition->ChooseElements.Contains(Target.Element);
-    // A medal sits in the element slot of a learned skill or of the body.
-    const bool bPlace = Definition->Form == ELDCardForm::Medal
-        ? Target.Kind == ELDCardTargetKind::Skill || Target.Kind == ELDCardTargetKind::Body
-        : Target.Kind == ProgressionFormTarget(Definition->Form);
+    const bool bPlace = Target.Kind == ProgressionFormTarget(Definition->Form);
     if (!bPlace || bNamesSkill != !Target.Active.IsNone()
         || (bNamesSkill && !Build.FindActive(Target.Active)) || !bElement)
     {
@@ -941,19 +933,7 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
     }
     Out.Kind = ProgressionFormTarget(Definition->Form);
     Out.Element = Definition->ChooseElements.IsEmpty() ? ELDDemoElement::None : Definition->ChooseElements[0];
-    if (Definition->Form == ELDCardForm::Medal)
-    {
-        // A medal takes the first empty element slot: Q/W/E, then the body; with every slot taken, the body's (swapped).
-        Out.Kind = ELDCardTargetKind::Body;
-        for (const FLDLearnedActive& Active : Build.Actives)
-        {
-            FLDCardTarget Host;
-            Host.Kind = ELDCardTargetKind::Skill;
-            Host.Active = Active.Id;
-            if (!MedalOn(Content, Build, Host, 0)) { Out = Host; break; }
-        }
-    }
-    else if (Out.Kind == ELDCardTargetKind::Skill)
+    if (Out.Kind == ELDCardTargetKind::Skill)
     {
         // The learned skill sharing the most vocabulary keys with the card; Q/W/E order on ties.
         int32 Best = -1;
@@ -1000,17 +980,6 @@ TArray<ELDCardOfferSource> LDProgression::LevelUpOfferSources(const FLDDemoConte
     return Out;
 }
 
-LDProgression::ELDCardRarity LDProgression::CardRarityOf(int32 DropWeight)
-{
-    return DropWeight <= 12 ? ELDCardRarity::Legendary : DropWeight <= 35 ? ELDCardRarity::Rare : ELDCardRarity::Common;
-}
-
-LDProgression::ELDCardRarity LDProgression::CardRarity(const FLDDemoContentDefinitions& Content, FName Id)
-{
-    const FLDDemoCardDefinition* Definition = ProgressionFindCard(Content, Id);
-    return Definition ? CardRarityOf(Definition->DropWeight) : ELDCardRarity::Common;
-}
-
 bool LDProgression::HasValidSkillHost(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id)
 {
     const FLDDemoCardDefinition* Definition = ProgressionFindCard(Content, Id);
@@ -1025,23 +994,12 @@ bool LDProgression::HasValidSkillHost(const FLDDemoContentDefinitions& Content, 
         Target.Kind = ELDCardTargetKind::Skill;
         Target.Active = Active.Id;
         Target.Element = Element;
-        if (CardTargetReason(Content, Build, Id, Target) != ELDGrowthReason::None)
+        // The install rule (CheckInstall) without the capacity, which a replace frees.
+        const EInstallFit Fit = CheckInstall(Content, Build, Id, Target).Fit;
+        if (Fit == EInstallFit::Fits || Fit == EInstallFit::Full)
         {
-            continue;
+            return true;
         }
-        // A build card must also leave its host castable once it is added (the install rule, ProgressionCraftedCastable).
-        if (Definition->Form == ELDCardForm::Build)
-        {
-            FLDGrowthBuild With = Build;
-            FLDCardInstance& Copy = With.Cards.AddDefaulted_GetRef();
-            Copy.Id = Id;
-            Copy.Target = Target;
-            if (!ProgressionCraftedCastable(Content, With, Active.Id))
-            {
-                continue;
-            }
-        }
-        return true;
     }
     return false;
 }
@@ -1073,8 +1031,7 @@ int64 LDProgression::CardDrawWeight(const FLDDemoContentDefinitions& Content, co
     const int64 EffectiveBp = VocabWeightBp >= 10000 ? VocabWeightBp : FMath::Max<int64>(1, VocabWeightBp) * 10000;
     const int32 Shared = FMath::CountBits(Card.VocabMask & Vocab);
     const int64 FactorBp = EffectiveBp <= 10000 ? 10000 : Shared >= 2 ? (EffectiveBp * 3) / 2 : Shared == 1 ? EffectiveBp : 10000;
-    const int64 Base = FMath::Max<int64>(1, int64(FMath::Max(Card.DropWeight, 1)) * FMath::Max<int64>(Card.DrawWeightBp, 1) / 10000);
-    return Base * FactorBp;
+    return FactorBp;
 }
 
 namespace
@@ -1095,7 +1052,7 @@ bool ProgressionInPool(const FLDDemoCardDefinition& Card, EProgressionDrawPool P
 }
 
 ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
-    uint64 Seed, LDProgression::ELDCardRarity MinRarity, TArray<FName>& Out, EProgressionDrawPool Kind = EProgressionDrawPool::Any)
+    uint64 Seed, TArray<FName>& Out, EProgressionDrawPool Kind = EProgressionDrawPool::Any)
 {
     Out.Reset();
     const FLDDemoCardParameters& Parameters = Content.Parameters.Cards;
@@ -1104,28 +1061,22 @@ ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Co
         return ELDGrowthReason::DataInvalid;
     }
     const uint32 Vocab = LDProgression::BuildVocab(Content, Build);
-    auto BuildPool = [&](bool bEnforceHost)
+    auto BuildPool = [&]()
     {
         TArray<TPair<FName, int64>> Result;
         for (const FLDDemoCardDefinition& Card : Content.Cards)
         {
             if (!ProgressionInPool(Card, Kind)) { continue; }
             const FName Id(*Card.Id);
-            if (uint8(LDProgression::CardRarityOf(Card.DropWeight)) < uint8(MinRarity)) { continue; }
-            if (bEnforceHost && !LDProgression::HasValidSkillHost(Content, Build, Id)) { continue; }
+            if (!LDProgression::HasValidSkillHost(Content, Build, Id)) { continue; }
             const int32 Shared = FMath::CountBits(Card.VocabMask & Vocab);
             const int64 FactorBp = Parameters.VocabWeightBp <= 10000 ? 10000
                 : Shared >= 2 ? (Parameters.VocabWeightBp * 3) / 2 : Shared == 1 ? Parameters.VocabWeightBp : 10000;
-            const int64 BaseWeight = FMath::Max<int64>(1, int64(FMath::Max(Card.DropWeight, 1)) * FMath::Max<int64>(Card.DrawWeightBp, 1) / 10000);
-            Result.Emplace(Id, BaseWeight * FactorBp);
+            Result.Emplace(Id, FactorBp);
         }
         return Result;
     };
-    TArray<TPair<FName, int64>> Pool = BuildPool(true);
-    if (Pool.Num() < Size && MinRarity != LDProgression::ELDCardRarity::Common)
-    {
-        Pool = BuildPool(false);
-    }
+    TArray<TPair<FName, int64>> Pool = BuildPool();
     uint64 State = Seed;
     while (Out.Num() < Size && !Pool.IsEmpty())
     {
@@ -1144,7 +1095,7 @@ ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Co
 ELDGrowthReason LDProgression::DrawCardOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
     uint64 Seed, TArray<FName>& Out)
 {
-    return ProgressionDrawCardsWeighted(Content, Build, Size, Seed, ELDCardRarity::Common, Out);
+    return ProgressionDrawCardsWeighted(Content, Build, Size, Seed, Out);
 }
 
 ELDGrowthReason LDProgression::DrawCardOfferForSource(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
@@ -1160,7 +1111,7 @@ ELDGrowthReason LDProgression::DrawCardOfferForSource(const FLDDemoContentDefini
         for (const EProgressionDrawPool Kind : {EProgressionDrawPool::ElementBuild, EProgressionDrawPool::Build, EProgressionDrawPool::Any})
         {
             if (Kind == EProgressionDrawPool::ElementBuild && Source != ELDCardOfferSource::ElementCard) { continue; }
-            if (const ELDGrowthReason Reason = ProgressionDrawCardsWeighted(Content, Build, Size, Seed, ELDCardRarity::Common, Out, Kind);
+            if (const ELDGrowthReason Reason = ProgressionDrawCardsWeighted(Content, Build, Size, Seed, Out, Kind);
                 Reason != ELDGrowthReason::None || !Out.IsEmpty())
             {
                 return Reason;
@@ -1168,10 +1119,7 @@ ELDGrowthReason LDProgression::DrawCardOfferForSource(const FLDDemoContentDefini
         }
         return ELDGrowthReason::None;
     }
-    const ELDCardRarity MinRarity = Source == ELDCardOfferSource::BossLegendary ? ELDCardRarity::Legendary
-        : (Source == ELDCardOfferSource::Bounty || Source == ELDCardOfferSource::LeaderBounty) ? ELDCardRarity::Rare
-        : ELDCardRarity::Common;
-    return ProgressionDrawCardsWeighted(Content, Build, CardOfferSize(Content.Parameters, Source), Seed, MinRarity, Out);
+    return ProgressionDrawCardsWeighted(Content, Build, CardOfferSize(Content.Parameters, Source), Seed, Out);
 }
 
 uint64 LDProgression::CardOfferSeed(const FGuid& MatchSecret, const FGuid& Contender, uint16 Ordinal, uint32 Reroll)
@@ -1379,31 +1327,6 @@ ELDGrowthReason LDProgression::ApplyInstallCard(const FLDDemoContentDefinitions&
     {
         return ELDGrowthReason::AlreadyInstalled;
     }
-    // Same-color element medal fusion (Lv1 -> Lv2 -> Lv3): installing an identical medal onto an occupied slot upgrades
-    // the installed medal's tier in place and consumes the incoming library copy; a different-color medal swaps out the
-    // existing one and returns all fused copies to the library.
-    const bool bMedal = IsMedal(Content, Card->Id);
-    const uint8 MaxMedalTier = uint8(FMath::Clamp(Content.Parameters.Medal.MaxTier, 1, 3));
-    if (bMedal)
-    {
-        if (const FLDCardInstance* Held = MedalOn(Content, Out, Target, Serial))
-        {
-            if (Held->Id == Card->Id)
-            {
-                if (Replacing != 0 && Replacing != Held->Serial) { return ELDGrowthReason::InvalidTarget; }
-                if (Held->Tier >= MaxMedalTier) { return ELDGrowthReason::InvalidTarget; }
-                if (const ELDGrowthReason Reason = CardTargetReason(Content, Out, Card->Id, Target); Reason != ELDGrowthReason::None)
-                {
-                    return Reason;
-                }
-                const uint16 HeldSerial = Held->Serial;
-                Out.FindCard(HeldSerial)->Tier = uint8(Held->Tier + 1);
-                Out.Cards.RemoveAll([Serial](const FLDCardInstance& Owned) { return Owned.Serial == Serial; });
-                return ELDGrowthReason::None;
-            }
-            if (Replacing == 0) { Replacing = Held->Serial; }
-        }
-    }
     if (Replacing != 0)
     {
         FLDCardInstance* Replaced = Out.FindCard(Replacing);
@@ -1417,32 +1340,11 @@ ELDGrowthReason LDProgression::ApplyInstallCard(const FLDDemoContentDefinitions&
         }
         Replaced->Target = FLDCardTarget();
         if (OutUninstalled) { OutUninstalled->Add(Replacing); }
-        const int32 ReplacedIndex = Out.Cards.IndexOfByPredicate([Replacing](const FLDCardInstance& Owned) { return Owned.Serial == Replacing; });
-        if (const ELDGrowthReason UnpackReason = ProgressionUnpackFusedMedal(Out, ReplacedIndex, OutUninstalled);
-            UnpackReason != ELDGrowthReason::None)
-        {
-            return UnpackReason;
-        }
     }
-    if (const ELDGrowthReason Reason = CardTargetReason(Content, Out, Card->Id, Target); Reason != ELDGrowthReason::None)
+    // The one install rule (CheckInstall): a legal target, a legal and castable crafted skill, then the capacity.
+    if (const FInstallCheck Check = CheckInstall(Content, Out, Card->Id, Target, Serial); Check.Reason != ELDGrowthReason::None)
     {
-        return Reason;
-    }
-    // Modular skill crafting: any card installed on a crafted skill leaves it castable (ProgressionCraftedCastable), so a card
-    // is never installed into a skill that can no longer be released.
-    if (Target.Kind == ELDCardTargetKind::Skill && !bMedal)
-    {
-        FLDGrowthBuild Trial = Out;
-        Trial.FindCard(Serial)->Target = Target;
-        if (!ProgressionCraftedCastable(Content, Trial, Target.Active)) { return ELDGrowthReason::InvalidTarget; }
-    }
-    if (!bMedal && InstalledCards(Content, Out) >= CardCapacity(Content.Parameters, Out.Level))
-    {
-        return ELDGrowthReason::WorkshopFull;
-    }
-    if (bMedal && MedalOn(Content, Out, Target, Serial))
-    {
-        return ELDGrowthReason::InvalidTarget;
+        return Check.Reason;
     }
     Out.FindCard(Serial)->Target = Target;
     return ELDGrowthReason::None;
@@ -1473,8 +1375,7 @@ ELDGrowthReason LDProgression::ApplyUninstallCard(const FLDDemoContentDefinition
     Card->Target = FLDCardTarget();
     // Cards that needed a host term only this card gave go back with it.
     if (Left.Kind == ELDCardTargetKind::Skill) { ProgressionReclaimDependents(Content, Out, Left.Active, nullptr); }
-    const int32 CardIndex = Out.Cards.IndexOfByPredicate([Serial](const FLDCardInstance& Owned) { return Owned.Serial == Serial; });
-    return ProgressionUnpackFusedMedal(Out, CardIndex, nullptr);
+    return ELDGrowthReason::None;
 }
 
 // ---------------------------------------------------------------- vouchers, the rest shop and pick tickets (spec §3.13, §11.3)
@@ -1502,7 +1403,7 @@ bool LDProgression::ElementDropHits(uint64 Seed, int64 ChanceBp)
     return int64(ProgressionSplitMix64(State) % 10000) < ChanceBp;
 }
 
-int64 LDProgression::CampElementDropChanceBp(const FLDDemoMedalParameters& Drops, ELDDemoCampTier Tier)
+int64 LDProgression::CampElementDropChanceBp(const FLDDemoElementDropParameters& Drops, ELDDemoCampTier Tier)
 {
     switch (Tier)
     {
@@ -1536,23 +1437,22 @@ ELDGrowthReason LDProgression::DrawShop(const FLDDemoContentDefinitions& Content
         return ELDGrowthReason::DataInvalid;
     }
     uint64 State = Seed;
-    // Cards: the first VocabCardSlots weighted by the build's vocabulary over drop_weight, the rest by drop_weight, all distinct.
+    // Cards: the first VocabCardSlots weighted by the build's vocabulary, the rest uniform, all distinct.
     const uint32 Vocab = BuildVocab(Content, Build);
-    struct FShopCardEntry { FName Id; int64 BaseWeight = 100; bool bSharesVocab = false; };
+    struct FShopCardEntry { FName Id; bool bSharesVocab = false; };
     TArray<FShopCardEntry> Pool;
     for (const FLDDemoCardDefinition& Card : Content.Cards)
     {
         // The shelf sells passive and build cards; a build card stays on it before its host is learned (#330 §5.1).
         if (Card.Form != ELDCardForm::Body && Card.Form != ELDCardForm::Build) { continue; }
-        const int64 BaseWeight = FMath::Max<int64>(1, int64(FMath::Max(Card.DropWeight, 1)) * FMath::Max<int64>(Card.DrawWeightBp, 1) / 10000);
-        Pool.Add({FName(*Card.Id), BaseWeight, (Card.VocabMask & Vocab) != 0});
+        Pool.Add({FName(*Card.Id), (Card.VocabMask & Vocab) != 0});
     }
     for (int32 Index = 0; Index < Shop.CardSlots && !Pool.IsEmpty(); ++Index)
     {
         const bool bWeighted = Index < Shop.VocabCardSlots;
         const auto WeightOf = [&](const FShopCardEntry& Entry)
         {
-            return Entry.BaseWeight * (bWeighted && Entry.bSharesVocab ? Shop.VocabWeightBp : 10000);
+            return int64(bWeighted && Entry.bSharesVocab ? Shop.VocabWeightBp : 10000);
         };
         int64 Total = 0;
         for (const FShopCardEntry& Entry : Pool) { Total += WeightOf(Entry); }
@@ -1600,11 +1500,7 @@ int32 LDProgression::ShopPrice(const FLDDemoContentParameters& Parameters, ELDSh
 
 int32 LDProgression::ShopCardPrice(const FLDDemoContentDefinitions& Content, FName CardId, const FLDShopState& Shop)
 {
-    const ELDCardRarity Rarity = CardRarity(Content, CardId);
-    const int32 BasePrice = Rarity == ELDCardRarity::Legendary ? 4
-        : Rarity == ELDCardRarity::Rare ? 3
-        : Content.Parameters.Shop.CardPrice;
-    return LDPacing::SalePrice(Content.Parameters, BasePrice, Shop.bSale);
+    return ShopPrice(Content.Parameters, ELDShopItemKind::Card, Shop);
 }
 
 int32 LDProgression::ShopSlotPrice(const FLDDemoContentDefinitions& Content, const FLDShopSlot& Slot, const FLDShopState& Shop)
@@ -1737,7 +1633,6 @@ FLDGrowthBuild LDProgression::BuildFromView(const FLDDemoContentDefinitions& Con
         Card.Target.Kind = Row.Target.Kind;
         Card.Target.Active = Row.Target.Active;
         Card.Target.Element = Row.Target.Element;
-        Card.Tier = Card.IsInstalled() && IsMedal(Content, Card.Id) ? FMath::Clamp<uint8>(Row.Tier, 1, 3) : 1;
         Build.NextCardSerial = FMath::Max<uint16>(Build.NextCardSerial, uint16(FMath::Min<int32>(int32(Row.Serial) + 1, MAX_uint16)));
     }
     ProgressionSortBuild(Build);
@@ -1778,7 +1673,6 @@ FLDBuildProjectionInput LDProgression::CombatProjectionInput(const FLDDemoConten
             Value.TargetKind = Card.Target.Kind;
             Value.Active = Card.Target.Active;
             Value.Element = Card.Target.Element;
-            Value.Tier = FMath::Max<uint8>(Card.Tier, 1);
         }
     }
     Input.ResultBuildRevision = Build.Revision;
@@ -1806,7 +1700,7 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
         return ELDGrowthReason::None;
     case ELDFieldRewardKind::BossKill:
         Out.Result = ELDFieldRewardResult::CardOffer;
-        Out.OfferSource = ELDCardOfferSource::BossLegendary;
+        Out.OfferSource = ELDCardOfferSource::BossKill;
         return ELDGrowthReason::None;
     case ELDFieldRewardKind::CardOffer:
         Out.Result = ELDFieldRewardResult::CardOffer;
@@ -1854,7 +1748,7 @@ ELDGrowthReason LDProgression::ApplyFieldGrant(const FLDDemoContentDefinitions& 
         {
             return Reason;
         }
-        if (Grant.OfferSource == ELDCardOfferSource::BossLegendary)
+        if (Grant.OfferSource == ELDCardOfferSource::BossKill)
         {
             if (const ELDGrowthReason BuildReason = QueueCardOffers(Progression, ELDCardOfferSource::BossBuildCard, 1, First, Last);
                 BuildReason != ELDGrowthReason::None)

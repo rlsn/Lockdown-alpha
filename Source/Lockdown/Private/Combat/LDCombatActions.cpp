@@ -165,6 +165,9 @@ void ALDCombatDirector::FinishAction(FLDBodyCombatState& Body, ELDCombatReject R
         if (auto* Record=FindRecord(Body.Victim.EntityId); Record && Record->Kind==ELDVictimKind::Contender)
         { Record->NextAttackAtMs=FMath::Min(Record->NextAttackAtMs,Body.Action->StartedAtMs); }
     }
+    // charge: the charging slow ends with its windup (the next temporary refresh drops it from the move speed).
+    if (const FGuid ChargeSlow=Body.Action->ChargeSlowId; ChargeSlow.IsValid())
+    { Body.Slows.RemoveAll([&ChargeSlow](const FLDCombatSlow& Row) { return Row.EffectId==ChargeSlow; }); }
     Body.Action.Reset();
     ++Body.StateRevision;
     MarkViewChanged(Body.Victim.EntityId);
@@ -1123,6 +1126,17 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     // A new ability interrupts an unreleased basic windup; FinishAction gives its committed cadence back.
     if (Body->Action.IsSet()) { AbandonAction(*Body,ELDCombatReject::Cancelled); }
     Body->Action=Action;
+    // charge: the windup is the charge; its caster moves SecondaryRatioBp slower until it releases. A stun or a knockback
+    // in it abandons the action unpaid (CommitControl), which ends the slow too (FinishAction).
+    if (const FLDDemoEffectDefinition* Charge=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Charge); Charge && Action.ReleaseAtMs>Now)
+    {
+        FLDCombatSlow Slow;
+        Slow.EffectId=FGuid::NewGuid();
+        Slow.SourceEntity=Record.Entity;
+        Slow.RatioBp=Charge->SecondaryRatioBp;
+        Slow.ExpiresAtMs=Action.ReleaseAtMs;
+        if (LDTactical::ApplySlow(Body->Slows,Slow,Now)) { Body->Action->ChargeSlowId=Slow.EffectId; }
+    }
     if (TargetDef->Mode==ELDDemoTargetMode::Unit || TargetDef->Mode==ELDDemoTargetMode::GroundPoint) { LDCA::FaceToward(*Actor,Action.TargetPoint); }
     else { LDCA::FaceAlong(*Actor,Action.Direction); }
     ++Body->StateRevision;
@@ -1739,6 +1753,41 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ALL_IN t=%lld src=%s active=%s paid=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),GrowBp);
     }
+    // charge: the charged release's package grows RatioBp (its range, areas and pushes grew when its terms compiled).
+    if (const FLDDemoEffectDefinition* Charge=bInnate || bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Charge))
+    {
+        const int64 GrowBp=10000+Charge->RatioBp;
+        Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
+    }
+    // low_hp_amp: every tenth of missing health grows the package and the hard controls; tally_double: the marks of this skill
+    // reached their threshold, so this release doubles them and starts over.
+    {
+        int64 GrowBp=10000;
+        if (const FLDDemoEffectDefinition* Low=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::LowHpAmp); Low && Body.Resources.MaxHpP2>0)
+        {
+            const int64 MissingTenths=FMath::Clamp<int64>((Body.Resources.MaxHpP2-Body.Resources.HpP2)*10/Body.Resources.MaxHpP2,0,10);
+            GrowBp+=MissingTenths*Low->RatioBp;
+        }
+        if (const FLDDemoEffectDefinition* Tally=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::TallyDouble); Tally && !bRecast)
+        {
+            int32& Marks=Body.TallyDoubleMarks.FindOrAdd(Source.DefinitionId);
+            if (Marks>=Tally->Count)
+            {
+                Marks=0;
+                GrowBp=GrowBp*2;
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TALLY_DOUBLE t=%lld src=%s active=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
+                    *Source.DefinitionId.ToString());
+            }
+        }
+        if (GrowBp!=10000)
+        {
+            Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
+            for (FLDDemoEffectDefinition& Row : Terms.Values.Effects)
+            {
+                if (Row.GetOp()==ELDDemoEffectOp::Stun) { Row.DurationMs=Row.DurationMs/10000*GrowBp+Row.DurationMs%10000*GrowBp/10000; }
+            }
+        }
+    }
     GrantMomentum(Body,-PaidP2,ELDMomentumBook::Spent);
     const int32 EmpowerSerial=bEmpowerAsked ? PayEmpower(Body,Action,bEmpowered,Now) : 0;
     if (bHealthCost)
@@ -1779,7 +1828,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         Body.RecentCasts.Emplace(Source.DefinitionId,Now);
         // card_martial_scholar: casting a skill consumes any pending scholar skill bonus.
         Body.ScholarSkillUntilMs=0;
-        // card_spellblade_echo: casting a learned skill arms Spellblade charges and snapshots the skill's element/medal element.
+        // card_spellblade_echo: casting a learned skill arms Spellblade charges and snapshots the skill's own element, else that of an element card on it.
         TArray<FLDPassiveEffectRef> Echoes;
         if (!CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::SpellbladeEcho,Echoes,Error)) { return false; }
         if (!Echoes.IsEmpty())
@@ -1802,9 +1851,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             }
             if (Elem==ELDCombatElement::None)
             {
-                TArray<FLDPassiveEffectRef> Medals;
-                if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillElement,Source,Medals,Error)) { return false; }
-                if (!Medals.IsEmpty()) { Elem=LDCombatElements::FromDemo(Medals[0].Effect.Element); }
+                TArray<FLDPassiveEffectRef> Elements;
+                if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillElement,Source,Elements,Error)) { return false; }
+                if (!Elements.IsEmpty()) { Elem=LDCombatElements::FromDemo(Elements[0].Effect.Element); }
             }
             Body.SpellbladeElement=Elem;
         }
@@ -1941,7 +1990,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (!bClampedZeroStop)
             {
                 const double Seconds=double(DashDurationMs)/1000.;
-                if (!Movement->StartDemoDash(DeliveryAction.Direction,Distance,Seconds,Error)) { return false; }
+                // A backward dash card turns the dash against the aim.
+                const FVector DashDirection=!bInnate && Effect.bReverse ? -DeliveryAction.Direction : DeliveryAction.Direction;
+                if (!Movement->StartDemoDash(DashDirection,Distance,Seconds,Error)) { return false; }
             }
             if (!LDMatchLifecycle::AddDurationMs(Now,DashDurationMs,Body.DashUntilMs,Error)) { return false; }
             Body.DashContact.Reset();
@@ -2067,6 +2118,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::Bleed:
         case ELDDemoEffectOp::AllIn:
         case ELDDemoEffectOp::SlideOn:
+        case ELDDemoEffectOp::DualDamage: case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
+        case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
+        case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
+        case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide: case ELDDemoEffectOp::ZoneFollow:
+        case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
+        case ELDDemoEffectOp::Charge:
         case ELDDemoEffectOp::Flight:
         case ELDDemoEffectOp::ProjectileReturn:
         case ELDDemoEffectOp::WallBounce:
@@ -2085,6 +2142,21 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             Body.LockBrokenAtMs=Now;
             Body.UnlockableUntilMs=FMath::Max(Body.UnlockableUntilMs,Now+Effect.DurationMs);
             ++Body.StateRevision;
+            break;
+        case ELDDemoEffectOp::Flop:
+            // The next direct hit or forced displacement from another body inside the window is void (TryFlop).
+            Body.FlopUntilMs=Now+Effect.DurationMs;
+            Body.FlopMomentumP2=Effect.BaseP2;
+            Body.FlopStunMs=Effect.SecondaryDurationMs;
+            Body.FlopReachCm=LDCA::ToDouble(Effect.DistanceCm);
+            ++Body.StateRevision;
+            break;
+        case ELDDemoEffectOp::EscortBag:
+            if (!PlaceEscortBag(Body,Source,Effect,EffectId,Now,Error)) { return false; }
+            break;
+        case ELDDemoEffectOp::Leap:
+            // The caster arcs to the landed ground point (its impact lands there, around it).
+            if (LandedPoint.IsSet() && !StartLeap(Body,Actor,*LandedPoint,Effect.DurationMs,Now,Error)) { return false; }
             break;
         case ELDDemoEffectOp::ControlGuard:
             // The caster keeps a share of the hard controls it takes in the window (CommitControl).
@@ -2188,6 +2260,34 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     { return A.DamageType==ELDDemoDamageType::Physical && B.DamageType!=ELDDemoDamageType::Physical; });
     Template.AdaptiveRatioBp=DamageEffect ? DamageEffect->AdaptiveRatioBp : 0;
     if (const FLDDemoEffectDefinition* Slide=LDCA::FindEffect(Values,ELDDemoEffectOp::SlideOn)) { Template.KnockbackSlideCm=LDCA::ToDouble(Slide->DistanceCm); }
+    // The r2 push answers and the rest of the release's riders.
+    if (const FLDDemoEffectDefinition* Crash=LDCA::FindEffect(Values,ELDDemoEffectOp::PushCrash))
+    {
+        Template.KnockbackWallStunMs=FMath::Max(Template.KnockbackWallStunMs,Crash->SecondaryDurationMs);
+        Template.KnockbackBodyStunMs=Crash->DurationMs;
+        Template.KnockbackImpactP2+=Crash->BaseP2+FMath::Max<int64>(Body.AttributeProjection.Final.ADP2,0)/10000*Crash->ADRatioBp
+            +FMath::Max<int64>(Body.AttributeProjection.Final.ADP2,0)%10000*Crash->ADRatioBp/10000;
+    }
+    if (const FLDDemoEffectDefinition* Magic=LDCA::FindEffect(Values,ELDDemoEffectOp::ImpactMagic))
+    {
+        Template.bImpactMagic=true;
+        Template.KnockbackImpactP2+=FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0)/10000*Magic->APRatioBp
+            +FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0)%10000*Magic->APRatioBp/10000;
+    }
+    if (const FLDDemoEffectDefinition* Transfer=LDCA::FindEffect(Values,ELDDemoEffectOp::PushTransfer)) { Template.KnockbackTransferBp=Transfer->RatioBp; }
+    if (const FLDDemoEffectDefinition* Rebound=LDCA::FindEffect(Values,ELDDemoEffectOp::PushRebound))
+    {
+        Template.KnockbackReboundBp=Rebound->RatioBp;
+        Template.KnockbackRebounds=Rebound->Count;
+    }
+    if (const FLDDemoEffectDefinition* Demolish=LDCA::FindEffect(Values,ELDDemoEffectOp::Demolish)) { Template.DemolishBp=Demolish->MultiplierBp; }
+    if (const FLDDemoEffectDefinition* Tie=LDCA::FindEffect(Values,ELDDemoEffectOp::Tether))
+    {
+        Template.TetherMs=Tie->DurationMs;
+        Template.TetherLengthCm=LDCA::ToDouble(Tie->DistanceCm);
+        Template.TetherBreakCm=LDCA::ToDouble(Tie->RadiusCm);
+    }
+    Template.bTallyDouble=LDCA::FindEffect(Values,ELDDemoEffectOp::TallyDouble)!=nullptr;
     if (const FLDDemoEffectDefinition* Bleed=LDCA::FindEffect(Values,ELDDemoEffectOp::Bleed); Bleed && (Bleed->BaseP2>0 || Bleed->ADRatioBp>0))
     {
         Template.BleedBaseP2=Bleed->BaseP2;
@@ -2321,7 +2421,21 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             || LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ContactTrap))
         { Projectile.Landing=MakeShared<FLDCombatActiveTerms>(Terms); }
         if (const FLDDemoEffectDefinition* Bounce=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ChainBounce)) { Projectile.Bounce=*Bounce; }
-        Projectiles.Add(Projectile);
+        // projectile_fan: Count flights spread evenly over the fan's angle, each with the whole payload (one release ledger).
+        const FLDDemoEffectDefinition* Fan=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileFan);
+        const int32 Flights=Fan ? FMath::Max(Fan->Count,1) : 1;
+        const double SpreadDeg=Fan ? LDCA::ToDouble(Fan->AngleDegrees) : 0.;
+        for (int32 Shot=0; Shot<Flights; ++Shot)
+        {
+            FLDCombatProjectile Copy=Projectile;
+            if (Flights>1)
+            {
+                Copy.FlightId=FGuid::NewGuid();
+                const double Yaw=-SpreadDeg*.5+SpreadDeg*double(Shot)/double(Flights-1);
+                Copy.Direction=Projectile.Direction.RotateAngleAxis(Yaw,FVector::UpVector).GetSafeNormal2D();
+            }
+            Projectiles.Add(MoveTemp(Copy));
+        }
     }
     else if (TargetDef.Mode==ELDDemoTargetMode::Unit)
     {

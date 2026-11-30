@@ -21,7 +21,7 @@ struct FLDLearnedActive
 };
 
 // Spec §6.1: where an installed card sits (Kind None = in the library): one learned skill (by id), the D dash or the body
-// (which carries the basic attack); a medal sits in the element slot of a skill or the body. Element is the chosen element of
+// (which carries the basic attack). Element is the chosen element of
 // a card that offers element choices (Y25).
 struct FLDCardTarget
 {
@@ -44,8 +44,6 @@ struct FLDCardInstance
     // The offer ordinal that gave it; 0 for a DEV fixture card.
     uint16 OfferOrdinal = 0;
     FLDCardTarget Target;
-    // Same-element medal fusion tier (1..3 when installed as a medal; always 1 in the library and on ordinary cards).
-    uint8 Tier = 1;
 
     bool IsInstalled() const { return Target.Kind != ELDCardTargetKind::None; }
 };
@@ -167,9 +165,6 @@ namespace LDProgression
         ELDLifePhase LifePhase = ELDLifePhase::Unspawned;
     };
 
-    enum class ELDCardRarity : uint8 { Common = 0, Rare = 1, Legendary = 2 };
-    LOCKDOWN_API ELDCardRarity CardRarityOf(int32 DropWeight);
-    LOCKDOWN_API ELDCardRarity CardRarity(const FLDDemoContentDefinitions& Content, FName Id);
     // True unless Id is a skill card and none of Build's currently learned skills can host it.
     LOCKDOWN_API bool HasValidSkillHost(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id);
 
@@ -263,13 +258,8 @@ namespace LDProgression
 
     // Workshop capacity at Level: CARDS.CapacityBase + floor((Level - 1) / CARDS.LevelsPerSlot); 0 for a broken table.
     LOCKDOWN_API int32 CardCapacity(const FLDDemoContentParameters& Parameters, uint8 Level);
-    // Installed cards that take workshop capacity (element medals do not).
+    // Installed cards: each takes one place of the shared workshop capacity.
     LOCKDOWN_API int32 InstalledCards(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build);
-    // Whether the card definition Id is an element medal.
-    LOCKDOWN_API bool IsMedal(const FLDDemoContentDefinitions& Content, FName Id);
-    // The medal in Host's element slot (a learned skill or the body), other than the card Except; nullptr when the slot is empty.
-    LOCKDOWN_API const FLDCardInstance* MedalOn(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
-        const FLDCardTarget& Host, uint16 Except);
     // The ELDCardVocab bits of the build: its installed cards and learned skills.
     LOCKDOWN_API uint32 BuildVocab(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build);
     // Whether Target is a legal install of the card Id on Build: its form's target kind, a learned skill for a skill card (of a
@@ -277,6 +267,28 @@ namespace LDProgression
     // offers them (InvalidTarget otherwise).
     LOCKDOWN_API ELDGrowthReason CardTargetReason(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         const FLDCardTarget& Target);
+    // The one install rule the server (ApplyInstallCard), the HUD preview and drops, and the AI share: why an install of
+    // card Id on Target would be refused, in this order. Target: CardTargetReason refuses it (Delivery when it is a build card
+    // whose crafted host's delivery cannot carry its payload, LDSkillCraft::Fits). On a crafted skill, with every card on it
+    // plus this one: MissingTerms (MissingTerms: the ELDSkillClause bits the offending card requires that no card or the
+    // blank provides; Broken: a card already there that this one leaves without its terms, None when it is this card) or Exclusive
+    // (the card shares its exclusive key with ExclusiveWith) when LDSkillCraft::Legal refuses the
+    // set; Uncastable when LDSkillCraft::Castable does (the composed momentum cost CostP2 past a full bar, or a health cost
+    // reaching the whole max HP). Full past the shared capacity. Serial (an owned copy) leaves its place first, so a move or
+    // a re-target counts only once. Reason: what the server returns (None when it Fits).
+    enum class EInstallFit : uint8 { Fits, Target, Delivery, MissingTerms, Exclusive, Uncastable, Full };
+    struct FInstallCheck
+    {
+        EInstallFit Fit = EInstallFit::Fits;
+        ELDGrowthReason Reason = ELDGrowthReason::None;
+        uint16 MissingTerms = 0;
+        FName Broken;
+        FName ExclusiveWith;
+        // The composed momentum cost with the card on the skill (0 off a skill, or before the cost is reached).
+        int64 CostP2 = 0;
+    };
+    LOCKDOWN_API FInstallCheck CheckInstall(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
+        const FLDCardTarget& Target, uint16 Serial = 0);
     // The place a picked card goes when the picker names none: its form's only place, or for a skill card the learned skill
     // sharing the most vocabulary keys with it (Q/W/E order on ties); a Y25 card takes its first element. False when no legal
     // place exists now (a skill card without a learned skill).
@@ -285,8 +297,8 @@ namespace LDProgression
     // Up to CARDS.OfferSize distinct cards: a weighted draw without replacement over every
     // definition (CARDS.VocabWeight when it shares a vocabulary key with BuildVocab, else 1), deterministic in Seed.
     // Size distinct cards (CardOfferSize of the offer's source).
-    // A card's weight in a draw for Build: 0 for a host-limited skill card no learned skill takes; else its DrawWeightBp in
-    // hundredths times VocabWeight for one shared vocabulary key, twice that for two or more.
+    // A card's weight in a draw for Build: 0 for a card no learned skill can host; else 10000 (every card draws alike),
+    // VocabWeight for one shared vocabulary key, 1.5x that for two or more.
     LOCKDOWN_API int64 CardDrawWeight(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
         const FLDDemoCardDefinition& Card, uint32 Vocab, int64 VocabWeightBp);
     LOCKDOWN_API ELDGrowthReason DrawCardOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
@@ -332,8 +344,7 @@ namespace LDProgression
         const FLDProgressionState& Progression, const FGuid& OfferId, const FGuid& MatchSecret, const FGuid& Contender,
         const FBuildContext& Context, FLDProgressionState& OutProgression);
     // InstallCard: the owned card Serial onto Target. NotOwned, AlreadyInstalled, InvalidTarget, WorkshopFull. A non-zero
-    // Replacing (another installed card) goes back to the library in the same commit and frees its slot (OutUninstalled). A
-    // medal takes no capacity and swaps out the medal already in that element slot.
+    // Replacing (another installed card) goes back to the library in the same commit and frees its slot (OutUninstalled).
     LOCKDOWN_API ELDGrowthReason ApplyInstallCard(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         uint16 Serial, const FLDCardTarget& Target, const FBuildContext& Context, FLDGrowthBuild& Out, uint16 Replacing = 0,
         TArray<uint16>* OutUninstalled = nullptr);
@@ -349,16 +360,16 @@ namespace LDProgression
         TArray<FLDShopSlot>& Out);
     LOCKDOWN_API uint64 ShopSeed(const FGuid& MatchSecret, const FGuid& Contender, uint32 Stock);
 
-    // ---- Element drops: a chance (MEDAL.*Chance, the keys keep their former medal names) of one ElementCard offer ----
+    // ---- Element drops: a chance (ELEMENT.*DropChance) of one ElementCard offer ----
 
     // The seed of one element drop chance: the match secret, the contender and the event's own key (a level, a death, a reward).
     LOCKDOWN_API uint64 ElementDropSeed(const FGuid& MatchSecret, const FGuid& Contender, uint64 Key);
     // Whether a ChanceBp (0..10000) chance hits for Seed.
     LOCKDOWN_API bool ElementDropHits(uint64 Seed, int64 ChanceBp);
-    // MEDAL.Camp*Chance for a camp tier (0 for the Boss tier: the Boss gives its BossBuildCard offer instead).
-    LOCKDOWN_API int64 CampElementDropChanceBp(const FLDDemoMedalParameters& Drops, ELDDemoCampTier Tier);
+    // ELEMENT.Camp*DropChance for a camp tier (0 for the Boss tier: the Boss gives its BossBuildCard offer instead).
+    LOCKDOWN_API int64 CampElementDropChanceBp(const FLDDemoElementDropParameters& Drops, ELDDemoCampTier Tier);
     // The levels in (Before, After] that queue no card offer (CARDS.OfferEveryLevels does not divide them): each rolls
-    // MEDAL.LevelChance.
+    // ELEMENT.LevelDropChance.
     LOCKDOWN_API TArray<int32> ElementDropLevels(const FLDDemoCardParameters& Cards, int32 Before, int32 After);
     // Draws the next stock into Progression.Shop; bRestStart resets the rest's refresh count (every
     // mid-match rest start).

@@ -57,6 +57,11 @@ namespace LDSkillCraft
     // every installed card's).
     LOCKDOWN_API uint16 Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects);
 
+    // The host terms a skill of Blank (Mode) with these cards on it provides: Clauses over the blank's and every card's
+    // effects, without Damage when a card makes it a support skill (no_damage).
+    LOCKDOWN_API uint16 Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+        TConstArrayView<const FLDDemoCardDefinition*> Cards);
+
     // Whether this card set is legal on a skill of Blank (Mode): every card's required terms are provided by the blank or
     // some card on it (itself included), and no two cards share an exclusive key. OutCard: the newest (last) offending
     // card's index in Cards, INDEX_NONE when legal.

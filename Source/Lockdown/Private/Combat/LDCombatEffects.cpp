@@ -185,6 +185,27 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     FLDBodyCombatState* Source=FindBody(Hit.SourceBody,&SourceActor);
     if (Source && (Source==Body || Source->bPendingDeath)) { Source=nullptr; SourceActor=nullptr; }
     if (Hit.bDashContactHit && !Source) { return true; }
+    // flop: a flopping body voids another body's direct hit.
+    {
+        bool bVoided=false;
+        if (!TryFlop(*Body,Hit,NowMs,bVoided,Error)) { return false; }
+        if (bVoided) { return true; }
+    }
+    // tally_double marks each struck body once per release; a tether ties the first one.
+    if (Source && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && !bProtected)
+    {
+        if (Hit.bTallyDouble && Hit.Source.Kind==ELDCombatSourceKind::Learned
+            && (!Hit.CastLedger || !Hit.CastLedger->TallyStruck.Contains(Body->Victim.EntityId)))
+        {
+            if (Hit.CastLedger) { Hit.CastLedger->TallyStruck.Add(Body->Victim.EntityId); }
+            ++Source->TallyDoubleMarks.FindOrAdd(Hit.Source.DefinitionId);
+        }
+        if (Hit.TetherMs>0 && (!Hit.CastLedger || !Hit.CastLedger->bTethered))
+        {
+            if (Hit.CastLedger) { Hit.CastLedger->bTethered=true; }
+            StartTether(Hit,NowMs);
+        }
+    }
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
@@ -399,14 +420,14 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     {
         if (Hit.HitClass==ELDCombatHitClass::BasicPrimary)
         {
-            // A body medal rides every basic from the second combo step on.
+            // A body card's element rides every basic from the second combo step on.
             TArray<FLDPassiveEffectRef> Elements;
             if (int32(Hit.ComboStep)>=2
                 && !CardsOn(Source->AttributeProjection,ELDDemoEffectOp::SkillElement,{ELDCombatSourceKind::Basic,NAME_None},Elements,Error))
             { return false; }
             for (const FLDPassiveEffectRef& Ref : Elements)
             {
-                if (!ApplyCardElement(Hit,Ref.Effect.Element,Ref.Effect.Count,Ref.Source,Error,Ref.Tier)) { return false; }
+                if (!ApplyCardElement(Hit,Ref.Effect.Element,Ref.Effect.Count,Ref.Source,Error)) { return false; }
                 ElementTriggers.Add({Ref.Key,Ref.Source,Ref.Effect.Element==ELDDemoElement::Fire});
             }
         }
@@ -416,7 +437,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::SkillElement,Hit.Source,Mixed,Error)) { return false; }
             for (const FLDPassiveEffectRef& Ref : Mixed)
             {
-                if (!ApplyCardElement(Hit,Ref.Effect.Element,Ref.Effect.Count,Ref.Source,Error,Ref.Tier)) { return false; }
+                if (!ApplyCardElement(Hit,Ref.Effect.Element,Ref.Effect.Count,Ref.Source,Error)) { return false; }
                 ElementTriggers.Add({Ref.Key,Ref.Source,Ref.Effect.Element==ELDDemoElement::Fire});
             }
         }
@@ -691,7 +712,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         }
     }
     if (!bProtected && Source && Hit.bBurnTick && Hit.SourceEntity!=Body->Victim.EntityId
-        && !OnBurnDealtCards(*Source,Damage.HPLostP2,NowMs,Error)) { return false; }
+        && !OnBurnDealtCards(*Source,Damage.HPLostP2,Hit.Source,NowMs,Error)) { return false; }
     if (!bProtected && bNativeDirect && Damage.DamageP2>0 && Body->Victim.Kind==ELDVictimKind::Contender && Hit.CreditOwner.IsValid()
         && Hit.CreditOwner!=Body->Victim.EntityId)
     {
@@ -1486,6 +1507,23 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
         TArray<FLDDamageSample> Readable=Body.DamageLog;
         LDDamageRecap::HideUnreadableSetters(Readable,Mode->GetAuthorityNowMs(),Death.RecapWindowMs,Body.Victim.EntityId,Death.Assisters);
         LDDamageRecap::Summarize(Readable,Mode->GetAuthorityNowMs(),Death.RecapWindowMs,Death.Recap);
+        // The fatal cast's composition, for the dead player alone: the killer's crafted skill and its installed build cards.
+        if (Hit.Source.Kind==ELDCombatSourceKind::Learned && Hit.SourceBody.Victim.Kind==ELDVictimKind::Contender
+            && Hit.CreditOwner.IsValid() && Hit.CreditOwner!=Death.VictimContender)
+        {
+            if (const FLDCombatEntityRecord* Killer=FindRecord(Hit.SourceBody.Victim.EntityId))
+            {
+                for (const FLDInstalledCardValue& Installed : Killer->Build.Cards)
+                {
+                    const FLDDemoCardDefinition* Card=nullptr;
+                    FString CardError;
+                    if (Installed.TargetKind==ELDCardTargetKind::Skill && Installed.Active==Hit.Source.DefinitionId
+                        && Content->FindCardByName(Installed.CardId,Card,CardError) && Card->Form==ELDCardForm::Build)
+                    { Death.FatalCards.Add(Installed.CardId); }
+                }
+                if (!Death.FatalCards.IsEmpty()) { Death.FatalSource=Hit.Source; }
+            }
+        }
         if (!Hit.CreditOwner.IsValid() && Hit.SourceBody.Victim.Kind==ELDVictimKind::CampMember)
         {
             if (const FLDCombatEntityRecord* Monster=FindRecord(Hit.SourceBody.Victim.EntityId)) { Death.KillerMonsterId=Monster->MonsterAtLife(Hit.SourceBody.Victim.Life); }

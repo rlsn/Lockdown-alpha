@@ -103,10 +103,10 @@ ELDEmpowerProcessor LDAutoEmpower::ProcessorOf(ELDCombatEntry Entry, const FLDDe
     return ELDEmpowerProcessor::Strike;
 }
 
-int32 LDAutoEmpower::HostScore(int32 Invested, bool bLearnedActive, int32 MedalTiers)
+int32 LDAutoEmpower::HostScore(int32 Invested, bool bLearnedActive)
 {
-    // The learned-active and medal terms stay below one point of investment, so they only ever break a tie.
-    return FMath::Max(Invested,0)*32+(bLearnedActive ? 16 : 0)+FMath::Clamp(MedalTiers,0,15);
+    // The learned-active term stays below one point of investment, so it only ever breaks a tie.
+    return FMath::Max(Invested,0)*32+(bLearnedActive ? 16 : 0);
 }
 
 uint32 LDAutoEmpower::ProcessorVocab(ELDEmpowerProcessor Processor)

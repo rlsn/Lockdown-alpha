@@ -4175,6 +4175,113 @@ namespace
         return React;
     }
 
+    // A rot hit (a crafted skill whose main element is rot): a wet slap, not a blast. A dull sour splat at the struck chest
+    // (End) from Start's side, acid droplets spat on along the strike and falling to the floor, a few blisters bursting on
+    // the torso and a low murk sinking off it. Drawn from the corrode reaction's parts, smaller and quicker.
+    FSystemParts RotHitParts(UMaterial& Material, UMaterial& Top, FString& Error)
+    {
+        UMaterialInstanceConstant* Splat = ChainPaint(TEXT("MI_LDRotHit_Splat"), Top, SliceTexture(LDSliceVfx::ETex::RotMurk), nullptr, 0.f, RotPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Acid = ChainPaint(TEXT("MI_LDRotHit_Acid"), Top, SliceTexture(LDSliceVfx::ETex::WaterDrop), nullptr, 0.f, AcidPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Bubble = ChainPaint(TEXT("MI_LDRotHit_Bubble"), Top, SliceTexture(LDSliceVfx::ETex::RotBubble), nullptr, 0.f, AcidPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Murk = ChainPaint(TEXT("MI_LDRotHit_Murk"), Material, SliceTexture(LDSliceVfx::ETex::SoftPuff), nullptr, 0.f, MurkPalette, 1.f, 0.f, Error);
+        FSystemParts Hit;
+        Hit.System = LDSliceVfx::ESystem::RotHit;
+        if (!Splat || !Acid || !Bubble || !Murk) { return Hit; }
+        const FString Scale = FString::Printf(TEXT("(%s * lerp(0.8, 1.0, User.Focus))"), LinkScale);
+        const FString Dir = FTrunk::Dir();
+        FPart& Slap = Hit.Parts.AddDefaulted_GetRef();
+        Slap.Name = TEXT("Slap");
+        Slap.Kind = FPart::Sprite;
+        Slap.Lifetime = TEXT("0.32");
+        Slap.Paint = Splat;
+        Slap.Set(TEXT("Particles.Position"), FString::Printf(TEXT("User.End - %s * 10.0"), *Dir))
+            .Set(TEXT("Particles.SpriteSize"), FString::Printf(TEXT("float2(1.0, 1.0) * 74.0 * %s * (0.6 + 0.4 * saturate(Particles.Age / 0.06))"), *Scale))
+            .Set(TEXT("Particles.SpriteRotation"), FString::Printf(TEXT("%s * 360.0"), *Random(1201.f)))
+            .Set(TEXT("Particles.Color"), Glowing(1.5f, TEXT("(1.0 - saturate((Particles.Age - 0.08) / 0.24))")));
+        FPart& Spit = Hit.Parts.AddDefaulted_GetRef();
+        Spit.Name = TEXT("Spit");
+        Spit.Kind = FPart::Sprite;
+        Spit.Count = TEXT("int(lerp(6.0, 11.0, User.Focus) + 0.5)");
+        Spit.Lifetime = FString::Printf(TEXT("0.5 + 0.3 * %s"), *Random(1211.f));
+        Spit.Paint = Acid;
+        Spit.Align = ENiagaraSpriteAlignment::VelocityAligned;
+        {
+            const FString V = FString::Printf(TEXT("(%s * (150.0 + 210.0 * %s) * %s)"), *SparkDirection(1.4f, .5f), *Random(1212.f), *Scale);
+            Spit.Set(TEXT("Particles.Velocity"), FString::Printf(TEXT("%s + float3(0.0, 0.0, -980.0) * Particles.Age"), *V))
+                .Set(TEXT("Particles.Position"), FString::Printf(TEXT("max(User.End + %s * Particles.Age + float3(0.0, 0.0, -490.0) * Particles.Age * Particles.Age, float3(-1.0e7, -1.0e7, User.End.z - 96.0))"), *V))
+                .Set(TEXT("Particles.SpriteSize"), FString::Printf(TEXT("float2(20.0, 9.0) * (0.7 + 0.5 * %s) * %s"), *Random(1213.f), *Scale))
+                .Set(TEXT("Particles.SpriteRotation"), Quarter)
+                .Set(TEXT("Particles.Color"), Glowing(1.6f, TEXT("(1.0 - pow(Particles.NormalizedAge, 3.0))")));
+        }
+        FPart& Blister = Hit.Parts.AddDefaulted_GetRef();
+        Blister.Name = TEXT("Blisters");
+        Blister.Kind = FPart::Sprite;
+        Blister.Count = TEXT("int(lerp(3.0, 6.0, User.Focus) + 0.5)");
+        Blister.Lifetime = FString::Printf(TEXT("0.3 + 0.25 * %s"), *Random(1221.f));
+        Blister.Paint = Bubble;
+        Blister.Set(TEXT("Particles.Position"), FString::Printf(TEXT("User.End - %s * 12.0 + float3((%s * 2.0 - 1.0) * 22.0, (%s * 2.0 - 1.0) * 22.0, (%s * 2.0 - 1.0) * 34.0) * %s"),
+                *Dir, *Random(1222.f), *Random(1223.f), *Random(1224.f), *Scale))
+            .Set(TEXT("Particles.SpriteSize"), FString::Printf(TEXT("float2(1.0, 1.0) * (16.0 + 14.0 * %s) * %s * sin(Particles.NormalizedAge * 3.1416)"), *Random(1225.f), *Scale))
+            .Set(TEXT("Particles.Color"), Glowing(1.4f, TEXT("1.0")));
+        FPart& Sink = Hit.Parts.AddDefaulted_GetRef();
+        Sink.Name = TEXT("Murk");
+        Sink.Kind = FPart::Sprite;
+        Sink.Count = TEXT("int(lerp(3.0, 5.0, User.Focus) + 0.5)");
+        Sink.Lifetime = TEXT("0.9");
+        Sink.Paint = Murk;
+        {
+            const FString A = FString::Printf(TEXT("(%s * 6.2832)"), *Random(1231.f));
+            Sink.Set(TEXT("Particles.Position"), FString::Printf(TEXT("User.End + float3(cos(%s), sin(%s), 0.0) * 26.0 * %s - float3(0.0, 0.0, 50.0) * (1.0 - exp(-3.0 * Particles.Age))"), *A, *A, *Scale))
+                .Set(TEXT("Particles.SpriteSize"), FString::Printf(TEXT("float2(1.0, 1.0) * 46.0 * %s * (0.6 + 0.7 * sqrt(Particles.NormalizedAge))"), *Scale))
+                .Set(TEXT("Particles.SpriteRotation"), FString::Printf(TEXT("%s * 360.0"), *Random(1232.f)))
+                .Set(TEXT("Particles.Color"), Glowing(.9f, TEXT("0.5 * saturate(Particles.Age / 0.06) * (1.0 - Particles.NormalizedAge)")));
+        }
+        return Hit;
+    }
+
+    // A swap's landing on the body that was moved: User.Start the floor under it, User.End its chest. A cool upright flash
+    // through the body that is gone in a tenth of a second, a thin ring drawing in on the floor where it arrived, and the
+    // fall's dark scuff fading over User.Duration. Displacement, so it reads at once but stays small.
+    FSystemParts SwapArriveParts(UMaterial& Material, UMaterial& Top, FString& Error)
+    {
+        const FPalette ShiftPalette{FLinearColor(.95f, .98f, 1.f), FLinearColor(.62f, .8f, 1.f), FLinearColor(.12f, .2f, .34f), 2.4f, 1.2f};
+        UMaterialInstanceConstant* Flash = ChainPaint(TEXT("MI_LDSwapArrive_Flash"), Top, SliceTexture(LDSliceVfx::ETex::ChainAFlash), nullptr, 0.f, ShiftPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Streak = ChainPaint(TEXT("MI_LDSwapArrive_Streak"), Top, SliceTexture(LDSliceVfx::ETex::ChainASparkStreak), nullptr, 0.f, ShiftPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Ring = ChainPaint(TEXT("MI_LDSwapArrive_Ring"), Top, SliceTexture(LDSliceVfx::ETex::ChainAGroundGlow), nullptr, 0.f, ShiftPalette, 1.f, 0.f, Error);
+        UMaterialInstanceConstant* Scuff = ChainPaint(TEXT("MI_LDSwapArrive_Scuff"), Material, SliceTexture(LDSliceVfx::ETex::WaterWet), SliceTexture(LDSliceVfx::ETex::DissolveNoise), 2.f, ScuffPalette, 1.f, 0.f, Error);
+        FSystemParts Swap;
+        Swap.System = LDSliceVfx::ESystem::SwapArrive;
+        if (!Flash || !Streak || !Ring || !Scuff) { return Swap; }
+        Pop(Swap, TEXT("Flash"), Flash, TEXT("User.End"), 70.f, .03f, .12f, 2.2f);
+        FPart& Column = Swap.Parts.AddDefaulted_GetRef();
+        Column.Name = TEXT("Column");
+        Column.Kind = FPart::Sprite;
+        Column.Count = TEXT("3");
+        Column.Lifetime = TEXT("0.14");
+        Column.Paint = Streak;
+        Column.Set(TEXT("Particles.Position"), FString::Printf(TEXT("lerp(User.Start, User.End, 0.5) + float3((%s * 2.0 - 1.0) * 14.0, (%s * 2.0 - 1.0) * 14.0, 20.0)"), *Random(1241.f), *Random(1242.f)))
+            .Set(TEXT("Particles.SpriteSize"), FString::Printf(TEXT("float2(150.0 + 50.0 * %s, 14.0) * (1.0 - 0.5 * Particles.NormalizedAge)"), *Random(1243.f)))
+            .Set(TEXT("Particles.SpriteRotation"), TEXT("90.0"))
+            .Set(TEXT("Particles.Color"), Glowing(2.f, TEXT("(1.0 - Particles.NormalizedAge)")));
+        FPart& Arrive = Swap.Parts.AddDefaulted_GetRef();
+        Arrive.Name = TEXT("Arrive");
+        Arrive.Lifetime = TEXT("0.3");
+        Arrive.Paint = Ring;
+        Floor(Arrive, TEXT("float3(1.0, 0.0, 0.0)"));
+        Arrive.Set(TEXT("Particles.Position"), TEXT("User.Start + float3(0.0, 0.0, 2.0)"))
+            .Set(TEXT("Particles.SpriteSize"), TEXT("float2(1.0, 1.0) * lerp(190.0, 90.0, 1.0 - exp(-6.0 * Particles.Age))"))
+            .Set(TEXT("Particles.Color"), Glowing(1.6f, TEXT("0.8 * (1.0 - Particles.NormalizedAge)")));
+        FPart& Mark = Swap.Parts.AddDefaulted_GetRef();
+        Mark.Name = TEXT("Scuff");
+        Mark.Lifetime = TEXT("User.Duration");
+        Mark.Paint = Scuff;
+        Floor(Mark, TEXT("float3(1.0, 0.0, 0.0)"));
+        Mark.Set(TEXT("Particles.Position"), TEXT("User.Start + float3(0.0, 0.0, 1.5)"))
+            .Set(TEXT("Particles.SpriteSize"), TEXT("float2(1.0, 1.0) * 130.0"))
+            .Set(TEXT("Particles.Color"), Glowing(1.f, TEXT("0.45 * saturate(Particles.Age / 0.06) * (1.0 - saturate((Particles.Age - 0.4) / max(User.Duration - 0.45, 0.1)))")));
+        return Swap;
+    }
+
     // Frostbite (chill + rot): the cold gets into the rot and the limbs go dead. A dull grey-violet rime creeps up the body,
     // blunt ice needles set on it and slowly drop, and a heavy cold murk sinks off it. Slow and sluggish, never bright.
     FSystemParts FrostbiteReactParts(UMaterial& Material, UMaterial& Top, FString& Error)
@@ -5372,6 +5479,8 @@ bool LDDemoVfxNiagara::Build(FString& Error)
         [&]() { return ShatterReactParts(*Chain, *Top, Error); },
         [&]() { return CorrodeReactParts(*Chain, *Top, Error); },
         [&]() { return FrostbiteReactParts(*Chain, *Top, Error); },
+        [&]() { return RotHitParts(*Chain, *Top, Error); },
+        [&]() { return SwapArriveParts(*Chain, *Top, Error); },
         [&]() { return FlightChalkParts(*Chain, *Top, Error); },
         [&]() { return FlightSockParts(*Chain, *Top, Error); },
         [&]() { return FlightFistParts(*Chain, Error); },

@@ -36,7 +36,31 @@ enum class ELDDemoCardId : uint16
     BuildLongSoak=352, BuildLouderBlast=353, BuildReactionRefund=354, BuildBleed=355, BuildSoftHard=356, BuildSkid=357,
     BuildTurf=358, BuildStance=359, BuildBoomerang=360, BuildBulldozer=361, BuildBouncy=362, BuildLetFly=363,
     BuildDeflector=364, BuildDoubleStall=365, BuildHitBack=366, BuildAllIn=367, BuildNoHit=368, CardFistSkill=369,
-    CardToughSkin=370
+    CardToughSkin=370,
+    BuildIce=371,
+    BuildWave=372,
+    BuildBurnGuard=373,
+    BuildMartial=374,
+    BuildApPush=375,
+    BuildTally=376,
+    BuildBallKick=377,
+    BuildBowling=378,
+    BuildPinball=379,
+    BuildLeash=380,
+    BuildFanShot=381,
+    BuildDeskFan=382,
+    BuildTape=383,
+    BuildSlideBag=384,
+    BuildFollow=385,
+    BuildDemolish=386,
+    BuildEscort=387,
+    BuildLeap=388,
+    BuildVanish=389,
+    BuildFlop=390,
+    BuildDesperado=391,
+    CardSmear=392,
+    CardPinAmp=393,
+    BuildCharge=394
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
@@ -82,5 +106,8 @@ enum class ELDDemoEffectOp : uint16
     DeliveryAmp=281, EffectAmp=282, BagBurst=283, CritHeal=284, ShortHpCost=285, ArmorToAd=286,
     Swap=287, Cleanse=288, HpDamage=289, HitRefund=290, StatScale=291, NoDamage=292,
     Flight=293, ProjectileReturn=294, WallBounce=295, ReflectStance=296, BagReflect=297, DisplaceResist=298, ZoneSteady=299, Bleed=300,
-    ControlGuard=301, ControlRebound=302, AllIn=303, SlideOn=304, LockBreak=305
+    ControlGuard=301, ControlRebound=302, AllIn=303, SlideOn=304, LockBreak=305,
+    DualDamage=306, ImpactMagic=307, TallyDouble=308, PushCrash=309, PushTransfer=310, PushRebound=311,
+    Tether=312, ProjectileFan=313, ZonePush=314, Tape=315, BagSlide=316, ZoneFollow=317,
+    Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundIce=323, Charge=324
 };

@@ -614,13 +614,13 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
         TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("HitId"), TEXT("OccurredAtMs"), TEXT("HitLook"), TEXT("HitFlags")});
     // A flight names no caster, effect, source or target: only its handle, ground point, heading and look.
     Exact(FLDObservedProjectileView::StaticStruct(), {TEXT("Handle"), TEXT("PositionCm"), TEXT("Heading"), TEXT("Look"),
-        TEXT("RadiusCm"), TEXT("InnerRadiusCm"), TEXT("AngleDegrees"), TEXT("LengthCm"), TEXT("bOwn"), TEXT("WarningRemainingMs")});
+        TEXT("RadiusCm"), TEXT("InnerRadiusCm"), TEXT("AngleDegrees"), TEXT("LengthCm"), TEXT("bOwn"), TEXT("WarningRemainingMs"), TEXT("Elements")});
     Exact(FLDObservedResource::StaticStruct(), {TEXT("CurrentP2"), TEXT("MaxP2")});
     Exact(FLDObservedStatus::StaticStruct(), {TEXT("StatusId"), TEXT("Stacks"), TEXT("ExpiresAtServerMs")});
     // #112 §10, #198: the Q/W/E active ids only; no rank, cooldown or momentum field.
     Exact(FLDObservedActivesView::StaticStruct(), {TEXT("Abilities"), TEXT("Elements")});
     // A cast shows its delivery, elements, payload kinds, weight and warned reach; never its cards or target.
-    Exact(FLDObservedCastView::StaticStruct(), {TEXT("Delivery"), TEXT("Elements"), TEXT("Ops"), TEXT("Tier"), TEXT("ReachCm"), TEXT("WidthCm")});
+    Exact(FLDObservedCastView::StaticStruct(), {TEXT("Delivery"), TEXT("Elements"), TEXT("Ops"), TEXT("Threat"), TEXT("Tier"), TEXT("ReachCm"), TEXT("WidthCm")});
     Exact(FLDObservedUnitTermination::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("Generation"),
         TEXT("TerminationSequence"), TEXT("OccurredAtServerMs"), TEXT("Kind")});
     Exact(FLDObservedFootprint::StaticStruct(), {TEXT("SourceStatus"), TEXT("SourceFeetCm"), TEXT("RadiusCm"), TEXT("CurrentBits")});
@@ -1296,7 +1296,7 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("An unknown hit look is refused"), LDObservation::ValidateUnit(UnknownHitLook,Error));
     FLDObservedUnitView UnknownHitFlags = UnknownHitLook;
     UnknownHitFlags.HitLook = ELDObservedHitLook::None;
-    UnknownHitFlags.HitFlags = 0x80;
+    UnknownHitFlags.HitFlags = 0x08;
     TestFalse(TEXT("Unknown impact flags are refused"), LDObservation::ValidateUnit(UnknownHitFlags,Error));
     UnknownHitFlags.HitFlags = LDObservation::ShieldBroken;
     TestFalse(TEXT("A shield cannot break without absorbing this hit"), LDObservation::ValidateUnit(UnknownHitFlags,Error));
@@ -1417,7 +1417,8 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         ELDObservedProjectileLook::SockReturn, ELDObservedProjectileLook::BookShadow,
         ELDObservedProjectileLook::FlyerArming, ELDObservedProjectileLook::FlyerArmed, ELDObservedProjectileLook::SpeechCone,
         ELDObservedProjectileLook::AreaPlain, ELDObservedProjectileLook::AreaMagic, ELDObservedProjectileLook::AreaFire,
-        ELDObservedProjectileLook::AreaWater, ELDObservedProjectileLook::AreaElectric,ELDObservedProjectileLook::Road,
+        ELDObservedProjectileLook::AreaWater, ELDObservedProjectileLook::AreaElectric,ELDObservedProjectileLook::AreaChill,
+        ELDObservedProjectileLook::AreaRot,ELDObservedProjectileLook::Road,
         ELDObservedProjectileLook::ConeWarning,ELDObservedProjectileLook::LineWarning})
     {
         FLDWorldView Effects=ActiveFrame(7,3,42);
@@ -1425,7 +1426,8 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         Effect.Look=Look;
         const bool bArea=Look==ELDObservedProjectileLook::AreaPlain || Look==ELDObservedProjectileLook::AreaMagic
             || Look==ELDObservedProjectileLook::AreaFire || Look==ELDObservedProjectileLook::AreaWater
-            || Look==ELDObservedProjectileLook::AreaElectric;
+            || Look==ELDObservedProjectileLook::AreaElectric || Look==ELDObservedProjectileLook::AreaChill
+            || Look==ELDObservedProjectileLook::AreaRot;
         Effect.bOwn=true;
         if(Look==ELDObservedProjectileLook::ConeWarning)
         {Effect.RadiusCm=600.f;Effect.AngleDegrees=60.f;Effect.WarningRemainingMs=800;}

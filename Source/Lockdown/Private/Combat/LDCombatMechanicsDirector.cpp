@@ -272,6 +272,12 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
             Hit.KnockbackMs=FMath::Max<int64>(1,Hit.KnockbackMs*KeepBp/10000);
         }
     }
+    // flop: a flopping body voids another body's push.
+    {
+        bool bVoided=false;
+        if (!TryFlop(Body,Hit,NowMs,bVoided,Error)) { return false; }
+        if (bVoided) { return true; }
+    }
     // The control itself (window, interruptions, order drop, spray, assists) commits through the single control path.
     FLDControlApplication App;
     App.Kind=ELDControlKind::Knockback;
@@ -398,6 +404,28 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
             {
                 if (!EmitZonePulse(Zone,Error)) { Error=TEXT("Zone pulse: ")+Error; return false; }
             }
+            // zone_push: the enemies inside the fan's cone are blown outward for one pulse (a push of the movement, kept by
+            // their displacement resistance, not a control).
+            if (Zone.PushCm>0)
+            {
+                TArray<FLDCombatBodyRef> Blown;
+                if (!Inside(Blown,Error)) { Error=TEXT("Zone push: ")+Error; return false; }
+                const double CosHalf=FMath::Cos(FMath::DegreesToRadians(Zone.PushAngleDeg*.5));
+                for (const FLDCombatBodyRef& Ref : Blown)
+                {
+                    ALDCharacter* BlownActor=nullptr;
+                    FLDBodyCombatState* BlownBody=FindBody(Ref,&BlownActor);
+                    if (!BlownBody || !BlownActor || BlownBody->bPendingDeath) { continue; }
+                    const FVector Out=FootOf(*BlownActor)-Zone.CentreCm;
+                    const FVector Way=FVector(Out.X,Out.Y,0.).GetSafeNormal();
+                    if (Way.IsNearlyZero() || FVector::DotProduct(Way,Zone.Facing)<CosHalf) { continue; }
+                    auto* BlownMove=Cast<ULDCharacterMovementComponent>(BlownActor->GetCharacterMovement());
+                    const double Keep=double(DisplacementKeepBp(*BlownBody,FootOf(*BlownActor),NowMs))/10000.;
+                    FString PushError;
+                    if (BlownMove && !BlownMove->StartDemoDash(Way,Zone.PushCm*Keep,double(FMath::Max<int64>(Zone.IntervalMs,50))/1000.,PushError,true))
+                    { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_FAN_PUSH_REFUSED victim=%s error=%s"),*LDLog::Id(Ref.Victim.EntityId),*PushError); }
+                }
+            }
         }
         while (Zone.bSlow && Zone.NextSlowAtMs>0 && Zone.NextSlowAtMs<=NowMs && Zone.NextSlowAtMs<Zone.EndMs)
         {
@@ -437,7 +465,7 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
             Zones.RemoveAt(Index);
         }
     }
-    return true;
+    return AdvanceLibrary(NowMs,Error);
 }
 
 void ALDCombatDirector::FillMechanicsTemplate(const FLDDemoAbilityValues& Values, const FVector& OriginFoot, FLDCombatHit& Template) const
@@ -462,6 +490,7 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     if (!Mode) { Error=TEXT("Release mechanics require the current core."); return false; }
     const int64 Now=Mode->GetAuthorityNowMs();
     const FLDDemoAbilityValues& Values=Terms.Values;
+    if (!bLandingDelivery && !ReleaseLibrary(Body,Source,Terms,OriginFoot,TargetPoint,ReleaseDirection,EffectId,Now,Error)) { return false; }
     // A flight's zone waits for its landing (LandProjectile).
     if (FindOp(Values,ELDDemoEffectOp::Zone) && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !bLandingDelivery) { return true; }
     // Every ground layer is its own zone on the one centre: the delivery's own and each distinct zone card's (its radius,
@@ -551,6 +580,15 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         }
         // zone_steady (any card of the skill): its owner resists displacement inside every zone of the release.
         if (const FLDDemoEffectDefinition* Steady=FindOp(Values,ELDDemoEffectOp::ZoneSteady)) { Zone.SteadyKeepBp=Steady->RatioBp; }
+        // zone_follow: a self zone stands on its owner; zone_push (its own layer): every pulse blows the cone of the cast.
+        Zone.bFollow=Terms.Target.Mode==ELDDemoTargetMode::Self && FindOp(Values,ELDDemoEffectOp::ZoneFollow)!=nullptr;
+        if (const FLDDemoEffectDefinition* Push=InLayer(ELDDemoEffectOp::ZonePush))
+        {
+            Zone.PushCm=Cm(Push->DistanceCm);
+            Zone.PushAngleDeg=Cm(Push->AngleDegrees);
+            const FVector Aim(ReleaseDirection.X,ReleaseDirection.Y,0.);
+            Zone.Facing=Aim.IsNearlyZero() ? FVector::ForwardVector : Aim.GetSafeNormal();
+        }
         Zone.CreatedSerial=++NextAreaSerial;
         Zones.Add(MoveTemp(Zone));
     }

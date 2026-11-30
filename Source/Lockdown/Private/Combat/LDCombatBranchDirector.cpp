@@ -3,6 +3,7 @@
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
 #include "Combat/LDCombatControlRules.h"
+#include "Combat/LDCombatCues.h"
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDMomentum.h"
@@ -175,6 +176,15 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
                     || !Mode->RebaseBodyMotion(TargetRef,NowMs,ELDCommitPhase::Effects,Error))
                 { return false; }
             }
+            // The struck body's visible hit says it was swapped, so both ends of the trade can show it.
+            if (Target.Cues.LastHitAtMs!=NowMs || Target.Cues.LastHitId!=Hit.HitId)
+            {
+                Target.Cues.LastHitAtMs=NowMs;
+                Target.Cues.LastHitId=Hit.HitId;
+                Target.Cues.LastHitLook=uint8(LDCombatCues::ClassifyHit(Hit));
+                Target.Cues.LastHitFlags=0;
+            }
+            Target.Cues.LastHitFlags|=LDObservation::Swapped;
             ++Source.StateRevision;
             ++Target.StateRevision;
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SWAP t=%lld src=%s target=%s"),NowMs,*LDLog::Id(Source.Victim.EntityId),

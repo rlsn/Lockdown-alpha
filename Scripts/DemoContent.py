@@ -88,12 +88,14 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            # Modular skill crafting: a build card's own cooldown refund on hit and its stat scaling.
                            "hit_refund", "stat_scale", "no_damage", "flight", "projectile_return", "wall_bounce",
                            "reflect_stance", "bag_reflect", "displace_resist", "zone_steady", "bleed",
-                           "control_guard", "control_rebound", "all_in", "slide_on", "lock_break"))
+                           "control_guard", "control_rebound", "all_in", "slide_on", "lock_break",
+                           # The r2 card library atoms.
+                           "dual_damage", "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash
 # (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
 DASH_CARD_OPS = frozenset(("dash_contact_reset", "empower_basic", "dash_split", "dash_phase", "dash_ice", "ground_relocate",
-                           "dash_ram", "runaway_train"))
+                           "dash_ram", "runaway_train", "dash_contact_element"))
 FORM_OPS = {
     "skill": frozenset(),
     "dash": frozenset(),
@@ -107,7 +109,8 @@ FORM_OPS = {
                        "combo_cast", "hit_growth", "brain_speed", "spellblade_echo", "heavy_mallet",
                        "projectile_flight_amp", "eagle_stance", "skate_blade", "tonnage_crush", "hulking_presence",
                        "iron_hedgehog", "reactive_plating", "desperado", "rogue_works", "martial_scholar",
-                       "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad")),
+                       "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad",
+                       "control_amp")),
     "medal": frozenset(),
 }
 # A build card installs on a crafted delivery: its payload operations are authored in their active form (LDSkillCraft folds
@@ -128,7 +131,8 @@ BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_co
                                 # Flight shape and paths, reflection, displacement resistance.
                                 "flight", "projectile_return", "wall_bounce", "reflect_stance", "bag_reflect",
                                 "displace_resist", "zone_steady", "bleed", "control_guard", "all_in", "slide_on",
-                                "lock_break"))
+                                "lock_break", "reaction_element", "overheal_shield",
+                                "dual_damage", "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
 # A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
 BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal", "swap"))
@@ -153,7 +157,7 @@ ELEMENT_OPS = frozenset(("wet", "electrify", "chill", "rot"))
 # Effects a self area delivers to the bodies it names.
 AREA_HIT_OPS = frozenset((*HOSTILE_OPS, "stun", "knockback", "breach", "burn", *ELEMENT_OPS))
 # The payloads that give a zone a reason to exist.
-ZONE_PAYLOAD_OPS = frozenset(("zone_slow", "zone_damage", "zone_burn", "zone_wet"))
+ZONE_PAYLOAD_OPS = frozenset(("zone_slow", "zone_damage", "zone_burn", "zone_wet", "zone_push"))
 # Temporary and conditional bonuses never change resource maxima, so no current-resource conversion is needed.
 # Every bonus stat name; a card placeholder may read one stat of its effect.
 STAT_FIELDS = frozenset(("ADFlat", "APFlat", "MaxHPFlat", "ArmorFlat", "MagicResistFlat", "CooldownHasteFlat",
@@ -727,8 +731,9 @@ def _validate_build_card(row, ops, zone_interval):
         elif op == "dash":
             plain = "ghost" not in effect
         elif op == "stat_scale":
-            # A scaled term the host may lack is carried by the same card.
-            plain = {"shield": "shield" in ops, "creation_hp": "bag" in ops, "impact_damage": "knockback" in ops, "knockback": "knockback" in ops,
+            # A scaled term the host may lack is carried by the same card, or a displacement the card requires of its host.
+            displaces = "knockback" in ops or "displace" in row.get("requires", ())
+            plain = {"shield": "shield" in ops, "creation_hp": "bag" in ops, "impact_damage": displaces, "knockback": displaces,
                      "momentum": "damage" in ops, "control": bool(ops & {"stun", "slow", "knockback"})}.get(effect["term"], True)
         elif op == "contact_trap":
             plain = "wire_distance" not in effect and "wire_base" not in effect and "wire_ap_ratio" not in effect
@@ -774,13 +779,10 @@ def _validate_cards(data):
                 "a build card carries a payload or a modifier beside its costs")
         if build:
             build_zone_interval = _validate_build_card(row, ops, build_zone_interval)
-        require(("control_amp" in ops) <= (build or "host_control" in row), "CardHost", identity,
+        require(("control_amp" in ops) <= (build or row["form"] == "body" or "host_control" in row), "CardHost", identity,
                 "a control card fits a host that controls")
         require(("choose_element" in row) == ("element_aura" in ops), "CardElementChoice", identity,
                 "an element aura names its element choices and nothing else does")
-        if "drop_weight" in row:
-            require(1 <= row["drop_weight"] <= 1000 and row["form"] != "medal", "CardDomain", identity,
-                    "drop_weight belongs on non-medal cards in 1..1000")
         if "choose_element" in row:
             require(len(set(row["choose_element"])) == len(row["choose_element"]), "InvalidReference", identity,
                     "element choices are distinct")
@@ -807,9 +809,9 @@ def _validate_cards(data):
                 require("basic_stacks" in effect and "stacks" not in effect, "ObjectShape", identity,
                         "a card applies its stacks with each primary basic hit")
             if effect["op"] == "craft_cost":
-                terms = [key for key in ("momentum", "cooldown", "windup", "hp", "slow") if key in effect]
+                terms = [key for key in ("momentum", "cooldown", "windup", "hp", "slow", "vulnerable") if key in effect]
                 require(terms and all(quantity(effect[key]) > 0 for key in terms), "IneffectiveEffect", identity,
-                        "a craft cost names at least one positive momentum, cooldown, windup, health or self slow")
+                        "a craft cost names at least one positive momentum, cooldown, windup, health, self slow or self vulnerability")
                 require(("slow" in effect) == ("slow_duration" in effect), "ObjectShape", identity,
                         "a craft cost's self slow names its ratio and duration")
                 require("slow" not in effect or quantity(effect["slow"]) < 1, "NumericDomain", identity,
@@ -824,8 +826,21 @@ def _validate_cards(data):
                 factors = [quantity(effect[key]) for key in ("speed_ratio", "radius_ratio", "range_ratio") if key in effect]
                 require(factors and all(0.1 <= factor <= 10 and factor != 1 for factor in factors), "NumericDomain", identity,
                         "a flight shape changes a term by a factor between 0.1 and 10")
+            if effect["op"] == "charge":
+                require(0 < quantity(effect["ratio"]) <= 1 and 0 < quantity(effect["slow"]) < 1, "NumericDomain", identity,
+                        "a charge grows its release by a positive part at most once more and leaves some move speed")
             if effect["op"] == "all_in":
                 require(1 < quantity(effect["max_ratio"]) <= 10, "NumericDomain", identity, "an all-in grows its release up to a cap")
+            if effect["op"] == "demolish":
+                require(1 < quantity(effect["ratio"]) <= 10, "NumericDomain", identity, "a demolition multiplies what bags take")
+            if effect["op"] == "tether":
+                require(0 < quantity(effect["length"]) < quantity(effect["break"]), "NumericDomain", identity,
+                        "a tether breaks beyond its length")
+            if effect["op"] in ("push_transfer", "push_rebound", "low_hp_amp"):
+                require(0 < quantity(effect["ratio"]) <= 1, "NumericDomain", identity, "a push share is a positive part")
+            if effect["op"] == "tape":
+                require(0 < quantity(effect["slow"]) < 1 and quantity(effect["length"]) > 0, "NumericDomain", identity,
+                        "a tape has a length and slows by part")
             if effect["op"] in ("control_guard", "control_rebound"):
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a control guard keeps part of the control")
             if effect["op"] in ("displace_resist", "zone_steady"):
@@ -911,10 +926,18 @@ def build_card_deliveries(card):
             modes &= {"Unit", "DirectionProjectile"}
         elif op in ("projectile_pierce", "flight", "projectile_return", "wall_bounce"):
             modes &= {"DirectionProjectile"}
-        elif op == "bag_reflect":
+        elif op in ("bag_reflect", "bag_slide"):
             modes &= {"GroundPoint", "Self", "DirectionProjectile"}
-        elif op == "swap":
+        elif op in ("swap", "tether"):
             modes &= {"Unit", "DirectionProjectile"}
+        elif op == "projectile_fan":
+            modes &= {"DirectionProjectile"}
+        elif op == "zone_push":
+            modes &= {"GroundPoint", "Self"}
+        elif op in ("tape", "leap"):
+            modes &= {"GroundPoint"}
+        elif op == "zone_follow":
+            modes &= {"Self"}
         elif op == "delivery_amp" and effect["delivery"] != "any":
             modes &= {effect["delivery"]}
     return modes
@@ -1136,8 +1159,11 @@ def validate_numbers(data):
                 "OBJECTIVE.FlagRadiusCm", "OBJECTIVE.ArenaRadiusCm", "EXPLORE.LockerRadiusCm", "EXPLORE.PeddlerOffsetCm",
                 "DAILY.TyphoonPushCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
                 "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm",
-                "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm"):
+                "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm",
+                "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm"):
         require(p(key) > 0, "InvalidGeometry", key, "distance must be positive")
+    require(0 < params["PRESENTATION.ThreatAreaDamageRatio"]["bp"] <= params["PRESENTATION.ThreatHeavyDamageRatio"]["bp"],
+            "NumericDomain", "PRESENTATION.ThreatAreaDamageRatio", "the wide-area damage bar must be positive and not above the heavy one")
     for key in ("FIELD.SpawnPoolMin", "FIELD.MapRecoveryCount"):
         require(1 <= params[key] <= 48, "NumericDomain", key, "count must fit the 48 sampled candidates and view orbs")
     for name in ("ResistanceScale", "HasteScale"):
@@ -1219,8 +1245,6 @@ def validate_numbers(data):
     require(0 < p("COMBAT.KeystoneThickSkinBleedThresholdRatio") < 1
             and 0 < p("COMBAT.KeystoneThickSkinBleedTickSec") <= p("COMBAT.KeystoneThickSkinBleedSec"),
             "InvalidTiming", "COMBAT.KeystoneThickSkinBleedSec", "thick-skin stagger bleed must tick inside its window")
-    require(1 <= params["MEDAL.MaxTier"] <= 3 and p("MEDAL.Tier2ReactionBonusRatio") > 0,
-            "NumericDomain", "MEDAL.MaxTier", "medal fusion tier cap must be 1..3 with positive tier-2 bonus")
     # #198 PK ring: the shrink steps are ordered and end before the PK cap, and every ring lies strictly inside the last.
     require(0 < p("PK.RingShrinkStartSec") < p("PK.RingMidSec") < p("PK.RingFinalSec") < p("REST.PKMaxSec"),
             "InvalidTiming", "PK.RingFinalSec", "ring shrink steps must be ordered and finish before the PK cap")
