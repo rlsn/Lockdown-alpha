@@ -637,10 +637,12 @@ bool ALDGameMode::StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> 
     auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
     FCollisionShape Capsule;
     FString Error;
-    if (!DemoContent || !Registry || !Registry->GetGeometry() || !ULDMapRegistry::ContentCapsule(*DemoContent, Capsule, Error))
+    if (!DemoContent || !Registry || !Registry->GetGeometry() || Registry->GetGeometry()->Surfaces.IsEmpty()
+        || !ULDMapRegistry::ContentCapsule(*DemoContent, Capsule, Error))
     {
         return false;
     }
+    const FName Surface(*Registry->GetGeometry()->Surfaces[0].Id);
     // The own foot first, then the registered spawn offsets around it, nearest first.
     TArray<FVector> Offsets;
     Offsets.Add(FVector::ZeroVector);
@@ -660,7 +662,7 @@ bool ALDGameMode::StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> 
         }
         FLDLegalGround Candidate;
         ELDWorldQueryFailure Failure;
-        if (!Registry->QueryGround(Registry->Revision(), Foot, Capsule, NAME_None, Candidate, Failure, Error)
+        if (!Registry->QueryGround(Registry->Revision(), Foot, Capsule, Surface, Candidate, Failure, Error)
             || LDSpawnPlacement::OverlapsStatic(*GetWorld(), LDSpawnPlacement::StandingOrigin(Candidate), Capsule))
         {
             continue;
