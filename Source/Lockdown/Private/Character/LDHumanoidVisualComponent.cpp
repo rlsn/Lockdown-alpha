@@ -228,6 +228,8 @@ void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
     if (TelegraphOnset != ActionOnset)
     {
         TelegraphOnset = ActionOnset;
+        // A new windup ends the releases of the cast before it (repeated casts never stack their bursts).
+        Impacts->EndReleases(*this);
         // Anticipation of what is coming, from the windup's start to its release (a swing's arc on the floor, the hose's
         // band, the zap's charge at the hand); a windup first seen after its release shows none.
         if (Age < ActionImpactSeconds)
@@ -240,42 +242,30 @@ void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
             }
             else if (Mesh)
             {
-                // A cast's windup by its delivery, at its composed reach (danger information: never scaled by tuning), in its
-                // main element's ink or, without one, the strike's: a flight's band to its range (a thin flight still shows
-                // a band), a self area's ring at its radius (a brace at the feet without one), an electric strike's charge at
-                // the hand, any other aimed cast's aim along the facing (a targeted cast's target is never public; Combat
-                // shows a landing itself). An accent element rings the feet in its own ink.
-                const LDHitVfx::FSkillLook Skill = LDHitVfx::CastLookOf(ShownCast);
-                const FLinearColor Tint = Skill.bElement ? Skill.Tint : LDSliceVfx::StrikeTint(Look);
+                // A cast's windup: the layers its public look composes (LDSliceVfx::CastLayers), at its composed geometry
+                // (danger information: never scaled by tuning) in the ink each layer names.
                 const FVector Floor = Impacts->FloorUnder(Feet);
                 const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
                 const FVector Hand = Mesh->GetSocketLocation(Art->HandBone);
-                const ELDDemoTargetMode Mode = LDCastLook::Delivery(ShownCast);
                 const float Reach = float(ShownCast.ReachCm);
-                const bool bLine = Mode == ELDDemoTargetMode::DirectionProjectile || Mode == ELDDemoTargetMode::DirectionLine;
-                const UNiagaraComponent* Tell = bLine && Reach > 0.f && !Ahead.IsNearlyZero()
-                    ? Impacts->Play(LDSliceVfx::ESystem::HoseTell, *this, Floor, Floor + Ahead * Reach, Tint, FMath::Max(float(ShownCast.WidthCm), 30.f),
-                        ActionImpactSeconds, Look, Age, true)
-                    : Mode == ELDDemoTargetMode::Self
-                        ? Impacts->Play(Reach > 0.f ? LDSliceVfx::ESystem::SeetheTell : LDSliceVfx::ESystem::CastBrace, *this, Floor, Floor, Tint,
-                            Reach > 0.f ? Reach : 95.f, ActionImpactSeconds, Look, Age, true)
-                    : Mode == ELDDemoTargetMode::Unit && LDCastLook::MainElement(ShownCast.Elements) == ELDDemoElement::Electric
-                        ? Impacts->Play(LDSliceVfx::ESystem::ZapCharge, *this, Hand, Hand, Tint, 40.f * Look.Size, ActionImpactSeconds, Look, Age, true)
-                    : Impacts->Play(LDSliceVfx::ESystem::CastAim, *this, Hand, Floor + Ahead * 40.f, Tint, 40.f, ActionImpactSeconds, Look, Age, true);
-                bTelegraphShown |= Tell != nullptr;
-                if (Skill.Accent.A > 0.f)
+                for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(ShownCast, LDSliceVfx::ECastPhase::Telegraph, bOwnBody))
                 {
-                    bTelegraphShown |= Impacts->Play(LDSliceVfx::ESystem::CastBrace, *this, Floor, Floor, Skill.Accent, 70.f, ActionImpactSeconds,
-                        Look, Age, true) != nullptr;
+                    if (Layer.bAlong && Ahead.IsNearlyZero()) { continue; }
+                    const FVector Start = Layer.Anchor == LDSliceVfx::ECastAnchor::Hand ? Hand : Floor;
+                    const FVector End = Layer.bAlong ? Floor + Ahead * Reach : Layer.bAim ? Floor + Ahead * 40.f : Start;
+                    LDSliceVfx::FLook Lit = Look;
+                    Lit.Glow *= Layer.Glow;
+                    bTelegraphShown |= Impacts->Play(Layer.System, *this, Start, End, LDSliceVfx::CastInkOf(Layer.Ink, ShownCast, Look),
+                        Layer.bSized ? Layer.Width * Look.Size : Layer.Width, ActionImpactSeconds, Lit, Age, true,
+                        LDImpactFx::EBudget::Telegraph, Layer.bDecor) != nullptr;
                 }
             }
         }
     }
-    // C-09 commit tell (minimal, until the visual team's own): a committing windup, and the windup of a heavy cast (it stuns,
-    // knocks back or pulls), adds a wide hot ring at the feet over its usual telegraph, from when the tell is first seen to
-    // its release.
+    // C-09 commit tell (minimal, until the visual team's own): a committing windup adds a wide hot ring at the feet over its
+    // usual telegraph, from when the tell is first seen to its release (a heavy cast's ring is one of its own layers).
     const bool bHeavyCast = bSkill && LDCastLook::TierOf(ShownCast) == LDCastLook::ETier::Heavy;
-    if ((bCommitTell || bHeavyCast) && CommitTellOnset != ActionOnset && Age < ActionImpactSeconds)
+    if (bCommitTell && !bHeavyCast && CommitTellOnset != ActionOnset && Age < ActionImpactSeconds)
     {
         CommitTellOnset = ActionOnset;
         const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Telegraph, bOwnBody, bOwnBody);
@@ -432,31 +422,28 @@ void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
     const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
     const float Late = FMath::Max(ShownAge() - ActionImpactSeconds, 0.f);
     const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, bOwnBody, bOwnBody);
-    const FLinearColor Tint = Skill.bElement ? Skill.Tint : LDSliceVfx::StrikeTint(Look);
-    const ELDDemoTargetMode Mode = LDCastLook::Delivery(ShownCast);
     const ELDDemoElement Main = LDCastLook::MainElement(ShownCast.Elements);
     const float Reach = float(ShownCast.ReachCm);
     // Its hits take the main element's attachment: a water cast's splash, an electric cast's arc, any other a skill hit.
     const LDSliceVfx::EStrike Strike = Main == ELDDemoElement::Water ? LDSliceVfx::EStrike::Hose
         : Main == ELDDemoElement::Electric ? LDSliceVfx::EStrike::Zap : LDSliceVfx::EStrike::Skill;
-    if (Mode == ELDDemoTargetMode::Self && Reach > 0.f)
+    // The release layers its public look composes (LDSliceVfx::CastLayers): a self area's burst at its radius, an electric
+    // strike's spark (each hit it lands draws its arc from here or the previous body struck), the delivery's own release out
+    // along the facing to its composed reach (a flight and a landing are their carriers, drawn from Combat's observed effects).
+    const FVector Floor = Impacts->FloorUnder(Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, -HalfHeight)));
+    const FVector Chest = Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, .55f * HeightCm - HalfHeight));
+    for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(ShownCast, LDSliceVfx::ECastPhase::Release, bOwnBody))
     {
-        // A self area: the burst out to its radius and its marked floor, in its ink.
-        const FVector Floor = Impacts->FloorUnder(Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, -HalfHeight)));
-        Impacts->Play(LDSliceVfx::ESystem::SeetheBurst, *this, Floor, Floor, Tint, Reach, 1.8f * Look.Seconds, Look, Late);
+        if (Layer.bZapSpark) { Impacts->PlayZapRelease(At, Look, Late); continue; }
+        if (Layer.bAlong && Ahead.IsNearlyZero()) { continue; }
+        const FVector Start = Layer.Anchor == LDSliceVfx::ECastAnchor::Chest ? Chest : Layer.Anchor == LDSliceVfx::ECastAnchor::Hand ? At : Floor;
+        const FVector End = Layer.bAlong ? Start + Ahead * (Reach > 0.f ? Reach : 200.f) : Start;
+        Impacts->Play(Layer.System, *this, Start, End, LDSliceVfx::CastInkOf(Layer.Ink, ShownCast, Look),
+            Layer.bSized ? Layer.Width * Look.Size : Layer.Width, Layer.Seconds * Look.Seconds, Look, Late, false, LDImpactFx::EBudget::Release,
+            Layer.bDecor);
     }
-    else if (Mode == ELDDemoTargetMode::Unit && Main == ELDDemoElement::Electric)
-    {
-        // An electric strike: the spark at the hand; each hit it lands draws its arc from here or the previous body struck.
-        Impacts->PlayZapRelease(At, Look, Late);
-    }
-    else if (const LDSliceVfx::FSkillSystems Systems = LDSliceVfx::SkillSystemsOf(ShownCast); Systems.Release != LDSliceVfx::ESystem::Count && !Ahead.IsNearlyZero())
-    {
-        // The delivery's own release reaching out along the facing to its composed reach (a flight and a landing are their
-        // carriers, drawn from Combat's observed effects).
-        const FVector Chest = Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, .55f * HeightCm - HalfHeight));
-        Impacts->Play(Systems.Release, *this, Chest, Chest + Ahead * (Reach > 0.f ? Reach : 200.f), Tint, 70.f * Look.Size, .9f * Look.Seconds, Look, Late);
-    }
+    if (LDCastLook::Has(ShownCast, LDCastLook::Heal) && Late < .2f)
+    { Impacts->PlayPickup(Floor, Chest, Look.EffectScale < 1.f || !bOwnBody); }
     Impacts->NoteStrike(*this, Strike, At, Facing, bOwnBody, ShownCast);
 }
 
@@ -1003,7 +990,9 @@ bool ULDHumanoidVisualComponent::ShowSliceImpact(const FPendingImpact& Impact, c
     // contact sparks show (a short link straight down onto the body).
     if (Strike == LDSliceVfx::EStrike::Zap)
     {
-        Impacts->Chain(*this, Match.From.ContainsNaN() ? Chest + FVector(0, 0, 60.f) : Match.From, Chest, Match.bChained, Look, Age);
+        const bool bCarried = LDCastLook::IsCast(Match.Cast) && LDCastLook::Delivery(Match.Cast) != ELDDemoTargetMode::Unit && !Match.bChained;
+        const FVector Arc = Match.From.ContainsNaN() ? Chest + FVector(0, 0, 60.f) : bCarried ? Chest - Dir * 120.f + FVector(0, 0, 40.f) : Match.From;
+        Impacts->Chain(*this, Arc, Chest, Match.bChained, Look, Age);
         // The struck body lights a warm rim shell, only in the local player's own fights (others' targets get none); a
         // bounce target (smaller link) a little less.
         if (Look.bFocus && Mesh && Age < .15f && Look.EffectScale > 0.f)
@@ -1236,6 +1225,12 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                     Flare.Seconds = (Impact.Flags & LDObservation::Parried) ? .35f : .25f;
                     Flare.Glow = FLinearColor(.45f, .95f, 1.f) * 1.3f * FMath::Clamp(EffectScale, .45f, 1.f);
                     Impacts->Ghost(*Mesh, Flare, *this);
+                }
+                if (bImpactOn && Age < .3f && (Impact.Flags & LDObservation::Swapped))
+                {
+                    // A swap: the struck body arrives with a short light at the chest and a dark scuff where it lands.
+                    Impacts->Play(LDSliceVfx::ESystem::Knockout, *this, Impacts->FloorUnder(At), At, FLinearColor(.85f, .9f, 1.f), 60.f, 1.f,
+                        Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, false, bOwnBody), Age);
                 }
                 if (bImpactOn && Age < .3f && (Impact.Flags & LDObservation::ShieldBroken))
                 {

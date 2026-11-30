@@ -339,8 +339,86 @@ LDSliceVfx::FSkillSystems LDSliceVfx::SkillSystemsOf(const FLDObservedCastView& 
     case ELDDemoTargetMode::Self: Out.Release = ESystem::BraceRelease; break;
     default: break;
     }
-    if (LDCastLook::TierOf(Cast) == LDCastLook::ETier::Heavy) { Out.Hit = ESystem::RamHit; Out.HitDust = .5f; }
+    if (LDCastLook::Has(Cast, LDCastLook::Pull)) { Out.Hit = ESystem::GrabHit; Out.HitDust = .32f; }
+    if (LDCastLook::Has(Cast, LDCastLook::Knockback)) { Out.Hit = ESystem::RamHit; Out.HitDust = .5f; }
     return Out;
+}
+
+TArray<LDSliceVfx::FCastLayer, TInlineAllocator<4>> LDSliceVfx::CastLayers(const FLDObservedCastView& Cast, ECastPhase Phase, bool bOwn)
+{
+    TArray<FCastLayer, TInlineAllocator<4>> Out;
+    if (!LDCastLook::IsCast(Cast)) { return Out; }
+    const ELDDemoTargetMode Mode = LDCastLook::Delivery(Cast);
+    const ELDDemoElement Main = LDCastLook::MainElement(Cast.Elements);
+    const float Reach = float(Cast.ReachCm);
+    const bool bHeavy = LDCastLook::TierOf(Cast) == LDCastLook::ETier::Heavy;
+    if (Phase == ECastPhase::Telegraph)
+    {
+        // The delivery's warning: a flight's band to its range (a thin flight still shows a band), a self area's ring at
+        // its radius (a brace at the feet without one), an electric strike's charge at the hand, any other aimed cast's aim
+        // along the facing (a targeted cast's target is never public; Combat shows a landing itself).
+        FCastLayer Tell;
+        Tell.Glow = bHeavy ? HeavyEdgeGlow : 1.f;
+        const bool bLine = Mode == ELDDemoTargetMode::DirectionProjectile || Mode == ELDDemoTargetMode::DirectionLine;
+        if (bLine && Reach > 0.f) { Tell.System = ESystem::HoseTell; Tell.bAlong = true; Tell.Width = FMath::Max(float(Cast.WidthCm), 30.f); }
+        else if (Mode == ELDDemoTargetMode::Self) { Tell.System = Reach > 0.f ? ESystem::SeetheTell : ESystem::CastBrace; Tell.Width = Reach > 0.f ? Reach : 95.f; }
+        else if (Mode == ELDDemoTargetMode::Unit && Main == ELDDemoElement::Electric)
+        { Tell.System = ESystem::ZapCharge; Tell.Anchor = ECastAnchor::Hand; Tell.Width = 40.f; Tell.bSized = true; }
+        else { Tell.System = ESystem::CastAim; Tell.Anchor = ECastAnchor::Hand; Tell.bAim = true; Tell.Width = 40.f; }
+        Out.Add(Tell);
+        // The accent element rings the feet in its own ink.
+        if (!LDCastLook::Accents(Cast.Elements).IsEmpty())
+        {
+            FCastLayer Ring;
+            Ring.System = ESystem::CastBrace;
+            Ring.Width = 70.f;
+            Ring.Ink = ECastInk::Accent;
+            Out.Add(Ring);
+        }
+        // A heavy cast commits with the wide hot ring, in the ink of its mark: control, displacement, or plain weight. A
+        // self area that displaces also draws the danger ring's sliding filaments over its own radius.
+        if (bHeavy)
+        {
+            FCastLayer Hot;
+            Hot.System = ESystem::CastBrace;
+            Hot.Width = 150.f;
+            Hot.Ink = LDCastLook::Marks(Cast, LDCastLook::Control) ? ECastInk::Control
+                : LDCastLook::Marks(Cast, LDCastLook::Displace) ? ECastInk::Displace : ECastInk::Hot;
+            Out.Add(Hot);
+            if (Mode == ELDDemoTargetMode::Self && Reach > 0.f && LDCastLook::Marks(Cast, LDCastLook::Displace))
+            {
+                FCastLayer Pull;
+                Pull.System = ESystem::RingDanger;
+                Pull.Width = Reach;
+                Pull.Ink = ECastInk::Displace;
+                Out.Add(Pull);
+            }
+        }
+        return Out;
+    }
+    // The release: a self area's burst out to its radius, an electric strike's spark, or the delivery's own release
+    // reaching out along the facing (a flight and a landing are their carriers, drawn from Combat's observed effects).
+    FCastLayer Burst;
+    if (Mode == ELDDemoTargetMode::Self && Reach > 0.f) { Burst.System = ESystem::SeetheBurst; Burst.Width = Reach; Burst.Seconds = 1.8f; }
+    else if (Mode == ELDDemoTargetMode::Unit && Main == ELDDemoElement::Electric) { Burst.bZapSpark = true; Burst.Anchor = ECastAnchor::Hand; }
+    else if (const ESystem Release = SkillSystemsOf(Cast).Release; Release != ESystem::Count)
+    { Burst.System = Release; Burst.Anchor = ECastAnchor::Chest; Burst.bAlong = true; Burst.Width = 70.f; Burst.bSized = true; Burst.Seconds = .9f; }
+    if (Burst.System != ESystem::Count || Burst.bZapSpark) { Out.Add(Burst); }
+    if (!bOwn) { Out.SetNum(FMath::Min(Out.Num(), MaxReleaseLayersOther)); }
+    return Out;
+}
+
+FLinearColor LDSliceVfx::CastInkOf(ECastInk Ink, const FLDObservedCastView& Cast, const FLook& Look)
+{
+    const LDHitVfx::FSkillLook Skill = LDHitVfx::CastLookOf(Cast);
+    switch (Ink)
+    {
+    case ECastInk::Accent: return Skill.Accent;
+    case ECastInk::Hot: return FLinearColor(1.f, .38f, .04f);
+    case ECastInk::Displace: return FLinearColor(1.f, .2f, .06f);
+    case ECastInk::Control: return FLinearColor(1.f, .84f, .42f);
+    default: return Skill.bElement ? Skill.Tint : StrikeTint(Look);
+    }
 }
 
 FLinearColor LDSliceVfx::ElementInk(uint8 Element)
