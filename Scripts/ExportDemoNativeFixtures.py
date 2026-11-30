@@ -100,7 +100,7 @@ def expected_world_projection(compilation):
         "Anchors": [{
             "Id": row["id"], "Kind": ("Spawn", "Camp", "Capture", "Dorm", "Airdrop", "BossWaypoint", "MiniFlag",
                                       "Locker", "RestSpawn", "RestService", "TrainingDummy", "FinalSpawn",
-                                      "FinalCapture", "PKSpawn", "PKThrow", "PKSignup", "FinalTurf",
+                                      "PKSpawn", "PKThrow", "PKSignup", "FinalTurf",
                                       "FinalDelivery").index(row["kind"]),
             "SurfaceId": row["surface_id"], "PositionCm": point(row["position_cm"]), "PrototypeId": "",
             "Members": [{"Id": member["id"], "PositionCm": point(member["position_cm"]), "PrototypeId": ""}

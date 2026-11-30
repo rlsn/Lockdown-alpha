@@ -852,7 +852,6 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         else if (Kind.Equals(TEXT("RestService"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::RestService; }
         else if (Kind.Equals(TEXT("TrainingDummy"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::TrainingDummy; }
         else if (Kind.Equals(TEXT("FinalSpawn"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalSpawn; }
-        else if (Kind.Equals(TEXT("FinalCapture"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalCapture; }
         else if (Kind.Equals(TEXT("FinalTurf"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalTurf; }
         else if (Kind.Equals(TEXT("FinalDelivery"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalDelivery; }
         else { return Check.Require(false, Anchor.Id, TEXT("unknown anchor kind")); }
@@ -884,10 +883,6 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         else if (Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn)
         {
             for (int32 I = 0; I < LDDemoWorld::FinalSpawns; ++I) { KnownId |= Anchor.Id.Equals(LDDemoWorld::FinalSpawnId(I), ESearchCase::CaseSensitive); }
-        }
-        else if (Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture)
-        {
-            KnownId = Anchor.Id.Equals(LDDemoWorld::FinalCaptureId(), ESearchCase::CaseSensitive);
         }
         else if (Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf)
         {
@@ -932,7 +927,7 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         if (!Row.Done()) { return false; }
         {
             const FExact Clearance = Anchor.Kind == ELDDemoWorldAnchorKind::Camp ? N.Value(Out.CampClearanceCm)
-                : Anchor.Kind == ELDDemoWorldAnchorKind::Capture || Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture
+                : Anchor.Kind == ELDDemoWorldAnchorKind::Capture
                     ? N.Value(Content.Parameters.CaptureRadiusCm)
                 : Anchor.Kind == ELDDemoWorldAnchorKind::Dorm ? N.Add(Radius, N.Value(Content.Parameters.DormRadiusCm))
                 : Anchor.Kind == ELDDemoWorldAnchorKind::Airdrop || Anchor.Kind == ELDDemoWorldAnchorKind::RestService
@@ -941,7 +936,7 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
                 : Anchor.Kind == ELDDemoWorldAnchorKind::Locker ? N.Add(Radius, N.Value(Content.Parameters.Explore.LockerRadiusCm)) : Radius;
             const double Body = Approx(Content.Parameters.CollisionRadiusCm);
             const double Reach = Anchor.Kind == ELDDemoWorldAnchorKind::Camp ? Approx(Out.CampClearanceCm)
-                : Anchor.Kind == ELDDemoWorldAnchorKind::Capture || Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture
+                : Anchor.Kind == ELDDemoWorldAnchorKind::Capture
                     ? Approx(Content.Parameters.CaptureRadiusCm)
                 : Anchor.Kind == ELDDemoWorldAnchorKind::Dorm ? Body + Approx(Content.Parameters.DormRadiusCm)
                 : Anchor.Kind == ELDDemoWorldAnchorKind::Airdrop || Anchor.Kind == ELDDemoWorldAnchorKind::RestService
@@ -992,70 +987,20 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         return false;
     }
 #if LD_DEMO_WORLD_SCHEMA_VERSION >= 4
-    int32 FinalSpawnCount = 0, FinalCaptureCount = 0, FinalTurfs = 0, FinalGates = 0;
+    int32 FinalSpawnCount = 0, FinalTurfs = 0, FinalGates = 0;
     for (const auto& Anchor : Out.Anchors)
     {
         FinalSpawnCount += Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn ? 1 : 0;
-        FinalCaptureCount += Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture ? 1 : 0;
         FinalTurfs += Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf ? 1 : 0;
         FinalGates += Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery ? 1 : 0;
     }
-    if (!Check.Require(FinalTurfs == LDDemoWorld::FinalTurfCount && FinalGates == LDDemoWorld::FinalDeliveryCount, Root.Path,
-        TEXT("the final field needs three final_turf and two final_delivery anchors")))
+    // The final runs on the field streets: its points are laid out freely, and their walkable routes are the saved map's
+    // native navigation check (LDSceneAuthoringLibrary::GameplayTraversalAudit).
+    if (!Check.Require(FinalSpawnCount == LDDemoWorld::FinalSpawns && FinalTurfs == LDDemoWorld::FinalTurfCount
+        && FinalGates == LDDemoWorld::FinalDeliveryCount, Root.Path,
+        TEXT("the final field needs eight final_spawn, three final_turf and two final_delivery anchors")))
     {
         return false;
-    }
-    const auto FindFinalAnchor = [&Out](const FString& Id) { return Out.Anchors.FindByPredicate([&Id](const auto& A) { return A.Id == Id; }); };
-    const FLDDemoWorldAnchor* FinalCapture = FindFinalAnchor(LDDemoWorld::FinalCaptureId());
-    if (!Check.Require(FinalSpawnCount == LDDemoWorld::FinalSpawns && FinalCaptureCount == 1
-        && FinalCapture && FinalCapture->Kind == ELDDemoWorldAnchorKind::FinalCapture,
-        Root.Path, TEXT("the final field needs eight final spawns and one final_capture anchor")))
-    {
-        return false;
-    }
-    FVector FinalCentre3D;
-    if (!FinalCapture->PositionCm.ToVector(FinalCentre3D, Check.Error)) { return false; }
-    const FVector2D FinalCentre(FinalCentre3D.X, FinalCentre3D.Y);
-    TArray<FVector2D> FinalRing;
-    for (int32 Slot = 0; Slot < LDDemoWorld::FinalSpawns; ++Slot)
-    {
-        const FString Id = LDDemoWorld::FinalSpawnId(Slot);
-        const FLDDemoWorldAnchor* Spawn = FindFinalAnchor(Id);
-        FVector Position = FVector::ZeroVector;
-        if (!Check.Require(Spawn && Spawn->Kind == ELDDemoWorldAnchorKind::FinalSpawn, Id,
-            TEXT("missing canonical final spawn anchor")) || !Spawn->PositionCm.ToVector(Position, Check.Error))
-        {
-            return false;
-        }
-        if (!Check.Require(N.EQ(N.Value(Spawn->PositionCm.Z), N.Value(FinalCapture->PositionCm.Z)), Id,
-            TEXT("final spawn is not on final_capture's level")))
-        {
-            return false;
-        }
-        FinalRing.Add(FVector2D(Position.X, Position.Y));
-    }
-    const auto FinalRadius = [&FinalCentre](const FVector2D& Position) { return FVector2D::Distance(FinalCentre, Position); };
-    const double ReferenceRadius = FinalRadius(FinalRing[0]);
-    TArray<double> FinalAngles;
-    for (int32 Slot = 0; Slot < FinalRing.Num(); ++Slot)
-    {
-        if (!Check.Require(FMath::Abs(FinalRadius(FinalRing[Slot]) - ReferenceRadius) <= 5.,
-            LDDemoWorld::FinalSpawnId(Slot), TEXT("final spawns are not equally distant from final_capture")))
-        {
-            return false;
-        }
-        const FVector2D Delta = FinalRing[Slot] - FinalCentre;
-        FinalAngles.Add(FMath::Atan2(Delta.Y, Delta.X) * 180. / UE_PI);
-    }
-    for (int32 Slot = 0; Slot < FinalAngles.Num(); ++Slot)
-    {
-        const double Step = FMath::Fmod(FinalAngles[(Slot + 1) % FinalAngles.Num()] - FinalAngles[Slot] + 360., 360.);
-        const double Even = 360. / LDDemoWorld::FinalSpawns;
-        if (!Check.Require(Step >= Even - 1. && Step <= Even + 1., LDDemoWorld::FinalSpawnId(Slot),
-            TEXT("final spawns must step 45 degrees counterclockwise in id order")))
-        {
-            return false;
-        }
     }
 #endif
     // #198 approved PK geometry around the capture anchor, at its level: the ring of eight spawns in id order and the

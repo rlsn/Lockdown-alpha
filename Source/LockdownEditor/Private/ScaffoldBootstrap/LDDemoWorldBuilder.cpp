@@ -866,10 +866,12 @@ bool LDDemoWorldBuilder::Validate(UWorld& World, const ULDMapDefinition& Definit
         FLDLegalGround RestServiceGround;
         const bool HasRestService = Check(RestService != nullptr, TEXT("The shared rest room has its reference service"))
             && GroundAt(RestService->Position, LDDemoWorld::RestServiceId(1), RestServiceGround);
-        const auto* FinalCapture = Registry->Resolve(FName(*LDDemoWorld::FinalCaptureId()), Registry->Generation);
-        FLDLegalGround FinalCaptureGround;
-        const bool HasFinalCapture = Check(FinalCapture != nullptr, TEXT("The final arena has its capture anchor"))
-            && GroundAt(FinalCapture->Position, LDDemoWorld::FinalCaptureId(), FinalCaptureGround);
+        // The final field runs on the field streets: its turfs, gates and entries route to the field capture.
+        const FString FieldCaptureId = Content.Get().World.CaptureId;
+        const auto* FieldCapture = Registry->Resolve(FName(*FieldCaptureId), Registry->Generation);
+        FLDLegalGround FieldCaptureGround;
+        const bool HasFieldCapture = Check(FieldCapture != nullptr, TEXT("The field has its capture anchor"))
+            && GroundAt(FieldCapture->Position, FieldCaptureId, FieldCaptureGround);
         FVector Standing = FVector::ZeroVector;
         for (const auto& Anchor : Live->Anchors)
         {
@@ -879,14 +881,14 @@ bool LDDemoWorldBuilder::Validate(UWorld& World, const ULDMapDefinition& Definit
                 TEXT("Saved navigation bounds cover the layout point: ") + Anchor.Id + TEXT(" at ") + Foot.ToString());
             FLDLegalGround Legal;
             if (GroundAt(Foot, Anchor.Id, Legal)) { Standing = Foot; }
-            // Turf Rush: every turf and delivery gate stands on ground a body walks to from the arena centre.
-            if (HasFinalCapture && (Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf || Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery))
+            // Turf Rush: every turf and delivery gate stands on ground a body walks to from the field capture.
+            if (HasFieldCapture && (Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf || Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery))
             {
                 FLDLegalGround Point;
                 FLDCompletePath Path;
                 FString Why;
-                Check(GroundAt(Foot, Anchor.Id, Point) && Registry->QueryCompletePath(Revision, FinalCaptureGround, Point, Capsule, Path, Failure, Why),
-                    TEXT("A final turf or delivery gate is reachable from final_capture: ") + Anchor.Id + TEXT(" ") + Why);
+                Check(GroundAt(Foot, Anchor.Id, Point) && Registry->QueryCompletePath(Revision, FieldCaptureGround, Point, Capsule, Path, Failure, Why),
+                    TEXT("A final turf or delivery gate is reachable from the field capture: ") + Anchor.Id + TEXT(" ") + Why);
             }
             if (Anchor.Kind == ELDDemoWorldAnchorKind::Spawn || Anchor.Kind == ELDDemoWorldAnchorKind::RestSpawn
                 || Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn)
@@ -908,12 +910,12 @@ bool LDDemoWorldBuilder::Validate(UWorld& World, const ULDMapDefinition& Definit
                         const bool Reachable = Registry->QueryCompletePath(Revision, Legal, RestServiceGround, Capsule, Path, Failure, Why);
                         Check(Reachable, TEXT("A rest placement can reach the shared-room service: ") + Anchor.Id + TEXT(" ") + Why);
                     }
-                    if (Grounded && HasFinalCapture && Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn)
+                    if (Grounded && HasFieldCapture && Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn)
                     {
                         FLDCompletePath Path;
                         FString Why;
-                        const bool Reachable = Registry->QueryCompletePath(Revision, Legal, FinalCaptureGround, Capsule, Path, Failure, Why);
-                        Check(Reachable, TEXT("A final spawn placement can reach final_capture: ") + Anchor.Id + TEXT(" ") + Why);
+                        const bool Reachable = Registry->QueryCompletePath(Revision, Legal, FieldCaptureGround, Capsule, Path, Failure, Why);
+                        Check(Reachable, TEXT("A final spawn placement can reach the field capture: ") + Anchor.Id + TEXT(" ") + Why);
                     }
                     ++PlacementChecks;
                 }

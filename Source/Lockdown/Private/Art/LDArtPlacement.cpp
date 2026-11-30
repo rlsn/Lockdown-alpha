@@ -81,7 +81,6 @@ bool LDArt::CheckPlacements(const ULDArtCatalog& Catalog, const FLDDemoWorldGeom
         // Ground cover keeps the authored decoration clearance (camp_clearance_cm) around a flagpole, not the gameplay
         // spray radius: low, flat dressing inside a wider spray zone neither blocks a body nor hides one.
         case ELDDemoWorldAnchorKind::Capture: KeepOut.Radius = CampClearance + Body; break;
-        case ELDDemoWorldAnchorKind::FinalCapture:
         case ELDDemoWorldAnchorKind::FinalTurf:
         case ELDDemoWorldAnchorKind::FinalDelivery: KeepOut.Radius = CampClearance + Body; break;
         // The pickup and service disks stay clear so their occupants and approaching bodies read plainly.
@@ -207,7 +206,7 @@ bool LDArt::CheckPlacements(const ULDArtCatalog& Catalog, const FLDDemoWorldGeom
             const FPlaceKeepOut* Anchor = nullptr;
             for (const FPlaceKeepOut& KeepOut : KeepOuts)
             {
-                if ((KeepOut.Kind == ELDDemoWorldAnchorKind::Capture || KeepOut.Kind == ELDDemoWorldAnchorKind::FinalCapture)
+                if (KeepOut.Kind == ELDDemoWorldAnchorKind::Capture
                     && (!Anchor || PlaceDistance2D(Box, KeepOut.Centre) < PlaceDistance2D(Box, Anchor->Centre)))
                 {
                     Anchor = &KeepOut;

@@ -362,25 +362,6 @@
       "surface_id": "demo_ground"
     },
     {
-      "id": "final_capture",
-      "kind": "FinalCapture",
-      "position_cm": {
-        "x": {
-          "denominator": 1,
-          "numerator": 13000
-        },
-        "y": {
-          "denominator": 1,
-          "numerator": 0
-        },
-        "z": {
-          "denominator": 1,
-          "numerator": 0
-        }
-      },
-      "surface_id": "demo_ground"
-    },
-    {
       "id": "final_delivery_0",
       "kind": "FinalDelivery",
       "position_cm": {
@@ -3732,7 +3713,7 @@
     "decision": "Approved world decisions: D01, D03, D17-D24, CB 15.4/15.7-15.9, #79, #97, #112 and #198. #219 approved public rest services and six training anchors. Rest-service locations and shared sign-up positions are defined by the anchors below. A playtest baseline, not a balance check.; #238 approved 18/10/4/2 tiers, HR x3, trainer x2 and h09/h11 ancient camps; original anchor transforms retained.",
     "status": "approved"
   },
-  "author_schema_sha256": "1f1e00203095ad7b8f06b2cbe91bdd8018212ee0e545297e29bb7f683c5caa03",
+  "author_schema_sha256": "715644202ef2ac3069239c9ab44a7b0145fb27ed45e746f19410d4d762f347d3",
   "geometry": {
     "blockers": [
       {
@@ -39067,5 +39048,5 @@
   },
   "projection_revision": 5,
   "schema_version": 5,
-  "source_sha256": "b928205a1ad7396e2d4b6c9b845963292a6e122906cb04a33317eedc83abc115"
+  "source_sha256": "65b1aac1a9640fa29ec7a9cecc7c8099a4ae4a4144f8089889fe1f710580981d"
 }

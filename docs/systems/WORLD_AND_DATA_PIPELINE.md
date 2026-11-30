@@ -30,7 +30,7 @@
 
 公共休息室、野外与终局战场共用唯一地面与连接：
 - **休息室与 PK 定位点**（不进入野外随机出生池）：`rest_spawn_0..7`、`rest_service_1..3`（休息室布局与可达路径参考，服务本身均在工坊台内提交）、`training_dummy_0..7`（每位参赛者生成真实共享假人，可复制额外通用假人；总观察单位上限 86）、`pk_signup_0..7`（八点均值即报名圈圆心）、`pk_spawn_0..7`（每 45° 一个，相邻至少 950 cm）、`pk_throw`。
-- **终局定位点**：`final_spawn_0..7`（同层等距 45° 分布）、终局区中心 `final_capture`、地盘 `final_turf_0..2` 与投递口 `final_delivery_0..1`。
+- **终局定位点**（摆在野外街道上）：入场口 `final_spawn_0..7`（每个座位一个）、地盘 `final_turf_0..2` 与投递口 `final_delivery_0..1`；路线检查见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)。
 - **两类可选锚点**（支持作者移动、复制与不低于下限的删除，复制 ID 为 `<原id>_copy_<8位hex>`）：`mini_flag_*`（3–16 个）与 `locker_*`（6–32 个），作用圆须落在合法地面且避开营地净空圈，仅在事件预告/出现期间显示在小地图上。
 
 改动世界几何与内容后依序执行：`SyncDemoWorldData.py` → `SyncDemoContentData.py` → `BuildEditor.ps1` → `BootstrapAssets.ps1 -Mode Regenerate`（纯数值/文案改动用 `-Mode RefreshDefinitions`；只补新增语义锚点用 `-Mode RefreshLayoutPoints`）。`RefreshLayoutPoints` 只补新增的语义点并改写标签，从不移动或删除作者的 actor：挂在营地中心下的成员点身份是`<营地>_<槽位>`（`LDStaticScene::CampMemberId`，与运行时投影相同），复制营地后仍带原件标签的成员会被改写为这个身份并记下槽位（日志 `LD_LAYOUT_MEMBER_RETAGGED`）；作者删掉的已有营地、空投点、出生点与可选点保持删除，自定成员营地不补生成器成员；定义与投影都不用的点只报 `LD_LAYOUT_POINT_STALE`，由地图作者删除。

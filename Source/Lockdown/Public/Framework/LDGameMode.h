@@ -533,6 +533,9 @@ private:
     double CaptureBaseRadiusCm = 0;
     uint64 CaptureCircleSerial = 0;
     FLDTurfRush TurfRush;
+    // The registered floor height of each turf and delivery gate (their public 3D centres).
+    TArray<double> TurfFloorZ;
+    TArray<double> GateFloorZ;
     // Each contender's last living foot: where a carried emblem falls when he dies or leaves.
     TMap<FGuid, FVector> TurfLastFoot;
     // The public carrier markers (emblem serial -> foot), refreshed every LDTurfRush::MarkerRefreshMs.

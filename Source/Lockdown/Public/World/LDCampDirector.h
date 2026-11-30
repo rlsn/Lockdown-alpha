@@ -61,6 +61,9 @@ public:
     // the rest entry reached leaves first (#198 outer §5: never into the final field).
     bool FreezeForRest(const FLDGameplayWritePermit& Permit, FString& Error);
     bool ThawAfterRest(const FLDGameplayWritePermit& Permit, FString& Error);
+    // The final field runs on the field streets with none of the field's monsters (App Spec §2.2): at its entry
+    // (RespawnsAndWorld) every camp body, the Boss and the dealer leave, and no camp stands again this match.
+    bool ClearForFinal(const FLDGameplayWritePermit& Permit, FString& Error);
     // The field entry (RespawnsAndWorld): retires every camp body of the ending segment, then stands each group of
     // SegmentIndex up suspended. bReady stays false while a group is blocked; the entry holds until every group stands.
     bool ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplayWritePermit& Permit, bool& bReady, FString& Error);
@@ -180,6 +183,8 @@ private:
     int32 NextInitialCamp = MAX_int32;
     // Between FreezeForRest and ThawAfterRest.
     bool bRestFrozen = false;
+    // Set by ClearForFinal: no camp refreshes and no Boss step for the rest of the match.
+    bool bFinalCleared = false;
     // The field segment whose reset began, and how many camps (roster order) of it have retired their old bodies.
     uint8 PreparedFieldSegment = 0;
     int32 RetiredForFieldReset = 0;

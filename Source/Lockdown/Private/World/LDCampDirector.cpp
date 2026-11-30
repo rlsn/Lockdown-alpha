@@ -114,7 +114,7 @@ bool ALDCampDirector::DevRefreshCleared(const FLDGameplayWritePermit& Permit, in
 int64 ALDCampDirector::NextRefreshDueMs() const
 {
     const ALDGameMode* Mode = AuthorityMode();
-    if (!Mode || !Mode->IsFieldRunning()) { return MAX_int64; }
+    if (!Mode || !Mode->IsFieldRunning() || bFinalCleared) { return MAX_int64; }
     const int64 DueT = FMath::Min(State.NextRespawnDueMs(), Boss.NextDueMs());
     return DueT == MAX_int64 ? MAX_int64 : Mode->FieldDueAuthorityMs(DueT);
 }
@@ -249,6 +249,31 @@ bool ALDCampDirector::StandResetGroup(int32 Camp, const FLDGameplayWritePermit& 
     {
         if (Member.bAlive && !AuthorityMode()->Combat->SetBodySuspended(Member.Body, true, Permit, Error)) { return false; }
     }
+    return true;
+}
+
+bool ALDCampDirector::ClearForFinal(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    ALDGameMode* Mode = AuthorityMode();
+    const int32 Before = Bodies.Num();
+    for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
+    {
+        if (!RetireCampForReset(Camp, Permit, Error)) { return false; }
+    }
+    // The Boss's leave instant lies before the final (T = 480 s), so it leaves here at the latest.
+    if (!LeaveBossIfDue(Permit, Error)) { return false; }
+    if (Boss.Phase == ELDBossPhase::Alive)
+    {
+        Error = TEXT("The Boss is still on the field at the final entry.");
+        return false;
+    }
+    if (!RetirePeddler(Permit, Error)) { return false; }
+    bRestFrozen = false;
+    bFinalCleared = true;
+    Mode->MarkPublicMatchDirty();
+    UE_LOG(LogLDWorld, Display, TEXT("LD_WORLD_CLEARED_FOR_FINAL bodies=%d"), Before - Bodies.Num());
+    Error.Reset();
     return true;
 }
 
@@ -1027,6 +1052,7 @@ bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePer
 bool ALDCampDirector::AdvanceCamps(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    if (bFinalCleared) { Error.Reset(); return true; }
     ALDGameMode* Mode = AuthorityMode();
     if (!LeaveBossIfDue(Permit, Error)) { return false; }
 #if WITH_DEV_AUTOMATION_TESTS

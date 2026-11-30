@@ -164,7 +164,7 @@ Ready比较用原始时间或安全的floor当前毫秒，不能用ceil当前桶
 | `CAPTURE.SpraySec` | s/Sec | 2 | 地盘内独自累积满即易主；多人在圈内暂停保留，离圈/死亡/离局/硬控退回已越过的喷漆下限 |
 | `CAPTURE.GuardSec` | s/Sec | 6 | 主人独自在圈内累计满即产出 1 枚徽章；离圈、死亡、他人进圈暂停保留，只有对手喷成才清零 |
 | `SHOWDOWN.SprayRatchetSec` / `SHOWDOWN.GuardRatchetSec` | s/Sec | [1, 1.5] / [3, 4.5] | 喷漆与守护的回退下限；守护下限归前主人，他下次夺回后从已越过的下限起算 |
-| `SHOWDOWN.UnlockDelaySec` | s/Sec | 10 | R3 返场至隔离终局区后开始计时，到期解锁地盘；投递口常开 |
+| `SHOWDOWN.UnlockDelaySec` | s/Sec | 10 | R3 返场至终局街道后开始计时，到期解锁地盘；投递口常开 |
 | `SHOWDOWN.DurationSec` | s/Sec | 300 | 从终局开始计（含 10 s 解锁等待）；到期按分数 → 更早到该分 → 当前持有地盘数 → 累计守护时长排序，仍并列或全员 0 分则无人胜 |
 | `TURF.WinScore` | count/int | 3 | 最先交付这么多枚徽章者立即获胜；已交付分数永久保留 |
 | `TURF.CooldownSec` | s/Sec | 12 | 产出徽章后地盘冷却；冷却中仍归原主、不能喷漆，结束后主人再守 `CAPTURE.GuardSec` 即再产出 |
@@ -699,7 +699,7 @@ Boss 最后一击给一组牌三选一，再给一组**构筑牌五选一**（`E
 ### 4.7 终局抢地盘
 
 终局没有改装目录，也没有终局专属卡牌或按键；规则见 App Spec §2.2，数值见上表 `CAPTURE.*`、`SHOWDOWN.*`、`TURF.*`。
-场地是 3 块地盘（`final_turf_0..2`）与 2 个投递口（`final_delivery_0..1`），复用终局区现有墙体与掩体灰盒。
+场地是野外城区街道上的 3 块地盘（`final_turf_0..2`）、2 个投递口（`final_delivery_0..1`）与 8 个入场口，路线要求见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)。
 击杀回血与回劲、`takedown_reset` 的刷新连锁、得分间隔、地盘僵局时长、运输成功率与拦截地点、各主构筑胜率是平衡观察项，未经平衡验证。
 
 ## 6. 经验、营地和发育供给

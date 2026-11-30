@@ -149,7 +149,6 @@ bool LDStaticSceneEditor::Export(const FString& Filename, FString& Error)
         case ELDDemoWorldAnchorKind::RestService: Kind = TEXT("RestService"); break;
         case ELDDemoWorldAnchorKind::TrainingDummy: Kind = TEXT("TrainingDummy"); break;
         case ELDDemoWorldAnchorKind::FinalSpawn: Kind = TEXT("FinalSpawn"); break;
-        case ELDDemoWorldAnchorKind::FinalCapture: Kind = TEXT("FinalCapture"); break;
         case ELDDemoWorldAnchorKind::FinalTurf: Kind = TEXT("FinalTurf"); break;
         case ELDDemoWorldAnchorKind::FinalDelivery: Kind = TEXT("FinalDelivery"); break;
         }
