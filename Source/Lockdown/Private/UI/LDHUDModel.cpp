@@ -942,18 +942,34 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             if(bNewOwner&&!Public.Showdown.bStarted){Add(LDTerms::GraffitiSprayed(Owner),bOwnGraffiti);}
             // Turf Rush: an emblem minted, picked up, dropped or delivered (App Spec §2.2).
             const auto Who=[&](const FGuid& Id){const FString N=In.Self.IsValid()&&Id==In.Self?FString(TEXT("你")):Name(Id);return N.IsEmpty()?FString(TEXT("未列名参赛者")):N;};
-            for(const FLDEmblemView& Emblem:Public.Emblems)
+            // Each line keeps its words (the line's text) and is drawn as the actor's plate and the event's glyphs.
+            const auto Emblem=[&](FEventLine::EEmblem Kind,const FGuid& Actor)
             {
-                const FGuid* Before=EmblemCarriers.Find(Emblem.Serial);
-                const bool bOwn=In.Self.IsValid()&&Emblem.Carrier==In.Self;
-                if(!Before&&Emblem.Carrier.IsValid()){Add(LDTerms::EmblemMinted(Who(Emblem.Carrier),TCHAR('A'+Emblem.SourceTurf)),bOwn);}
-                else if(Before&&!Before->IsValid()&&Emblem.Carrier.IsValid()){Add(LDTerms::EmblemPicked(Who(Emblem.Carrier)),bOwn);}
-                else if(Before&&Before->IsValid()&&!Emblem.Carrier.IsValid()){Add(LDTerms::EmblemDropped(Who(*Before)),In.Self.IsValid()&&*Before==In.Self);}
+                if(Shown.IsEmpty()){return (FEventLine*)nullptr;}
+                FEventLine& Line=Shown.Last();
+                Line.Emblem=Kind;Line.EmblemSeat=In.Lobby?SeatOf(*In.Lobby,Actor):INDEX_NONE;Line.EmblemName=Who(Actor);
+                return &Line;
+            };
+            for(const FLDEmblemView& Row:Public.Emblems)
+            {
+                const FGuid* Before=EmblemCarriers.Find(Row.Serial);
+                const bool bOwn=In.Self.IsValid()&&Row.Carrier==In.Self;
+                if(!Before&&Row.Carrier.IsValid())
+                {
+                    Add(LDTerms::EmblemMinted(Who(Row.Carrier),TCHAR('A'+Row.SourceTurf)),bOwn);
+                    if(FEventLine* Line=Emblem(FEventLine::EEmblem::Minted,Row.Carrier)){Line->EmblemTurf=TCHAR('A'+Row.SourceTurf);}
+                }
+                else if(Before&&!Before->IsValid()&&Row.Carrier.IsValid()){Add(LDTerms::EmblemPicked(Who(Row.Carrier)),bOwn);Emblem(FEventLine::EEmblem::Picked,Row.Carrier);}
+                else if(Before&&Before->IsValid()&&!Row.Carrier.IsValid())
+                {Add(LDTerms::EmblemDropped(Who(*Before)),In.Self.IsValid()&&*Before==In.Self);Emblem(FEventLine::EEmblem::Dropped,*Before);}
             }
             for(const FLDTurfScoreView& Row:Public.Scores)
             {
                 if(Row.Score>TurfScores.FindRef(Row.Contender))
-                {Add(LDTerms::EmblemDelivered(Who(Row.Contender),Row.Score,Public.Showdown.WinScore),In.Self.IsValid()&&Row.Contender==In.Self);}
+                {
+                    Add(LDTerms::EmblemDelivered(Who(Row.Contender),Row.Score,Public.Showdown.WinScore),In.Self.IsValid()&&Row.Contender==In.Self);
+                    if(FEventLine* Line=Emblem(FEventLine::EEmblem::Delivered,Row.Contender)){Line->EmblemScore=Row.Score;Line->EmblemWin=Public.Showdown.WinScore;}
+                }
             }
         }
         bPrimed=true;Phase=Public.Phase;AirdropSerial=Public.Airdrop.Serial;AirdropPhase=Public.Airdrop.Phase;BossPhase=Public.Boss.Phase;
@@ -1157,6 +1173,66 @@ LDHUD::FCircleView LDHUD::TurfCircle(const FLDPublicMatchView& Public,const FGui
         }
     }
     View.Line=View.Head+TEXT(" · ")+View.Owner+(View.Aside.IsEmpty()?FString():FString(TEXT(" · "))+View.Aside);
+    return View;
+}
+LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<int32(const FGuid&)> SeatOf,bool bClock,int64 NowMs)
+{
+    FTurfBarView View;
+    const FLDShowdownView& Final=Public.Showdown;
+    if(!Final.bStarted||Public.Phase!=ELDMatchPhase::CaptureOpen){return View;}
+    View.bShown=true;
+    View.WinScore=Final.WinScore;
+    View.SelfSeat=Self.IsValid()?SeatOf(Self):INDEX_NONE;
+    for(const FLDTurfScoreView& Row:Public.Scores)
+    {
+        if(Self.IsValid()&&Row.Contender==Self){View.Score=Row.Score;continue;}
+        if(Row.Score>View.LeaderScore){View.LeaderScore=Row.Score;View.LeaderSeat=SeatOf(Row.Contender);}
+    }
+    const auto Fraction=[](double Done,double Whole){return Whole>0.?float(FMath::Clamp(Done/Whole,0.,1.)):-1.f;};
+    for(const FLDTurfView& Turf:Public.Turfs)
+    {
+        FTurfTileView& Tile=View.Tiles.AddDefaulted_GetRef();
+        Tile.Letter=TCHAR('A'+Turf.Index);
+        Tile.State=Turf.CircleState;
+        Tile.OwnerSeat=Turf.Owner.IsValid()?SeatOf(Turf.Owner):INDEX_NONE;
+        Tile.bOwn=Self.IsValid()&&Turf.Owner==Self;
+        switch(Turf.CircleState)
+        {
+        case ELDCircleState::Solo:
+            Tile.BarSeat=SeatOf(Turf.Occupier);
+            if(bClock){Tile.Progress=Fraction(double(NowMs-Turf.SoloSinceMs),double(Turf.DueAtMs-Turf.SoloSinceMs));}
+            break;
+        case ELDCircleState::Contested:
+            if(Turf.Occupier.IsValid()){Tile.BarSeat=SeatOf(Turf.Occupier);Tile.Progress=Fraction(double(Turf.PausedProgressMs),double(Final.SprayMs));}
+            break;
+        case ELDCircleState::Guarded:
+            Tile.BarSeat=Tile.OwnerSeat;
+            if(bClock){Tile.Progress=Fraction(double(Final.GuardMs-(Turf.GuardDueAtMs-NowMs)),double(Final.GuardMs));}
+            break;
+        case ELDCircleState::Empty:
+            if(Turf.Owner.IsValid()&&Turf.GuardKeptMs>0){Tile.BarSeat=Tile.OwnerSeat;Tile.Progress=Fraction(double(Turf.GuardKeptMs),double(Final.GuardMs));}
+            break;
+        case ELDCircleState::Cooling:
+            if(bClock){Tile.CoolSeconds=int32(FMath::Max<int64>(0,(Turf.CoolUntilMs-NowMs+999)/1000));}
+            break;
+        default: break;
+        }
+        // The own spray or guard is the bar's own progress.
+        if(Self.IsValid()&&View.OwnProgress<0.f&&Tile.Progress>=0.f
+            &&((Turf.CircleState==ELDCircleState::Solo&&Turf.Occupier==Self)||(Turf.CircleState==ELDCircleState::Guarded&&Tile.bOwn)))
+        {View.OwnProgress=Tile.Progress;}
+    }
+    for(const FLDEmblemView& Row:Public.Emblems)
+    {
+        if(Self.IsValid()&&Row.Carrier==Self)
+        {
+            View.bCarrying=true;
+            View.bDelivering=Row.DeliverDueAtMs>0;
+            View.OwnProgress=View.bDelivering&&bClock?Fraction(double(Final.DeliverMs-(Row.DeliverDueAtMs-NowMs)),double(Final.DeliverMs)):-1.f;
+            continue;
+        }
+        ++(Row.Carrier.IsValid()?View.Carried:View.Dropped);
+    }
     return View;
 }
 LDHUD::FResultRowView LDHUD::ResultRow(const FLDResultRow& Row,const FGuid& Winner,const FGuid& Self)

@@ -28,9 +28,9 @@ namespace
         // Spray 2 s with a 1 s floor, guard 6 s with a 3 s floor, 12 s cooldown: the approved Turf Rush terms.
         bool Begin(int64 OpenAtMs)
         {
-            if (!Reducer.Begin(OpenAtMs, 2000, 6000, Error)) { return false; }
+            if (!Reducer.Begin(OpenAtMs, 2000, 6000, 12000, Error)) { return false; }
             Reducer.SetShowdownRatchets({1000}, {3000});
-            return Reducer.SetMintMode(12000, Error);
+            return true;
         }
         void Join(const FLDCombatBodyRef& Body, bool bInside)
         { Test.TestTrue(TEXT("Join"), Reducer.Enqueue(TurfFact(ELDCaptureEventKind::Joined, Body, 0, ELDCommitPhase::RespawnsAndWorld, bInside), Error)); }
@@ -44,9 +44,7 @@ namespace
         { Test.TestTrue(TEXT("Died"), Reducer.Enqueue(TurfFact(ELDCaptureEventKind::Died, Body, Ms, ELDCommitPhase::DeathsAndRewards), Error)); }
         TArray<FLDCaptureMint> Close(int64 AtMs, const TCHAR* What)
         {
-            TOptional<FLDCaptureProposal> Proposal;
-            if (!Reducer.CloseBoundary(AtMs, Proposal, Error)) { Test.AddError(FString::Printf(TEXT("%s: %s"), What, *Error)); }
-            Test.TestFalse(FString::Printf(TEXT("%s: a turf never proposes a win"), What), Proposal.IsSet());
+            if (!Reducer.CloseBoundary(AtMs, Error)) { Test.AddError(FString::Printf(TEXT("%s: %s"), What, *Error)); }
             return Reducer.TakeMints();
         }
     };
@@ -59,7 +57,7 @@ bool FLDTurfMintCycleTest::RunTest(const FString& Parameters)
     FTurfProbe Probe{*this};
     const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
     const FLDCombatBodyRef BodyA = TurfBody(A, 1), BodyB = TurfBody(B, 1);
-    TestTrue(TEXT("Mint mode starts before the opening"), Probe.Begin(1000));
+    TestTrue(TEXT("The turf starts before the opening"), Probe.Begin(1000));
     Probe.Join(BodyA, true);
     Probe.Join(BodyB, false);
     Probe.Close(1000, TEXT("Open"));

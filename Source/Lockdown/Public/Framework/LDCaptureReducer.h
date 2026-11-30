@@ -53,61 +53,36 @@ struct FLDCaptureDevTally
 };
 #endif
 
-// How a win was reached: a full guard (outside mint mode).
-enum class ELDCaptureWin : uint8 { Guard };
-
-// A win the reduced facts reached: a running guard that reached its full duration (Winner's graffiti stood since
-// GuardSinceMs, the resume instant minus the kept guard progress). DueAtMs is the instant it was reached.
-struct FLDCaptureProposal
-{
-    uint64 Epoch = 0;
-    FGuid Winner;
-    ELDCaptureWin Kind = ELDCaptureWin::Guard;
-    int64 GuardSinceMs = 0;
-    int64 DueAtMs = 0;
-};
-
-// Turf Rush: a full guard on a turf mints one emblem for its owner at AtMs instead of winning.
+// A full guard on a turf mints one emblem for its owner at AtMs.
 struct FLDCaptureMint
 {
     FGuid Owner;
     int64 AtMs = 0;
 };
 
-// Real-time facts settle before completions at the same instant. Only an uncontested living owner guards.
+// One Turf Rush turf (App Spec §2.2). Real-time facts settle before completions at the same instant. Only an uncontested
+// living owner guards; a full guard mints an emblem (TakeMints) and the turf cools for the cooldown, keeping its owner,
+// who then only guards again. A turf never decides the match.
 // Leaving, control and death pause that guard; only a completed repaint resets its current progress.
 // Historical guard contribution survives repaints and lives, but never confers eligibility on a dead contender.
 class LOCKDOWN_API FLDCaptureReducer
 {
 public:
-    bool Begin(int64 OpenAtMs, int64 SprayMs, int64 GuardMs, FString& Error);
+    bool Begin(int64 OpenAtMs, int64 SprayMs, int64 GuardMs, int64 CooldownMs, FString& Error);
     void Reset();
     // The progress floors: a spray or guard past a floor never falls back below it (App Spec §2.2).
     void SetShowdownRatchets(const TArray<int64>& InSprayCheckpointsMs, const TArray<int64>& InGuardCheckpointsMs);
-    // Turf Rush, before the opening: a turf beside Main with the same roster and ratchets (anyone sprays).
+    // Before the opening: a turf beside Main with the same roster, ratchets and cooldown (anyone sprays).
     bool BeginSibling(const FLDCaptureReducer& Main, FString& Error);
-    // Turf Rush, before the opening: a full guard mints an emblem (TakeMints) and the turf cools for CooldownMs, keeping
-    // its owner, who then only guards again; it never proposes a win.
-    bool SetMintMode(int64 CooldownMs, FString& Error);
-    bool IsMintMode() const { return MintCooldown > 0; }
     // Mints reduced since the last call, in instant order.
     TArray<FLDCaptureMint> TakeMints() { TArray<FLDCaptureMint> Out = MoveTemp(Mints); Mints.Reset(); return Out; }
     // Cooling only: the instant the turf reopens; 0 otherwise.
     int64 GetCoolUntilMs() const { return CoolUntil; }
     bool IsCarrying(const FGuid& ContenderId) const { const FMember* Member = Reduced.Find(ContenderId); return Member && Member->bCarrying; }
-    // The decision among wins reached at once: the earliest instant; two contenders tied at it leave the Winner invalid.
-    static TOptional<FLDCaptureProposal> Settle(const TArray<FLDCaptureProposal>& Candidates);
     bool IsActive() const { return bActive; }
     bool Enqueue(const FLDCaptureEvent& Event, FString& Error);
-    bool CloseBoundary(int64 AtMs, TOptional<FLDCaptureProposal>& Proposal, FString& Error);
-    // Closes a step whose only work after Motion is this capture (see CompletionInsideMs): a guard due strictly
-    // inside it completes at its due instant and the facts after that instant are discarded.
-    bool CloseThroughCompletion(int64 AtMs, TOptional<FLDCaptureProposal>& Proposal, FString& Error);
-    // The instant strictly before AtMs at which the facts enqueued so far complete a guard (a paused or frozen guard
-    // resumes when the owner is left alone in the zone inside the step); MAX_int64 when they do not. Facts that
-    // can still arrive in this step are stamped AtMs, so they can neither cause nor cancel an earlier completion. A
-    // spray that completes inside a step does not end the match; CloseBoundary reduces it at its own instant.
-    int64 CompletionInsideMs(int64 AtMs) const;
+    // Reduces every fact up to AtMs; sprays, mints and reopenings due inside land at their own instants.
+    bool CloseBoundary(int64 AtMs, FString& Error);
 
     bool IsOpen() const { return bOpen; }
     ELDCircleState GetState() const { return State; }
@@ -132,9 +107,9 @@ public:
     ELDLifePhase GetReducedPhase(const FGuid& ContenderId) const;
     int64 GetOpenAtMs() const { return OpenAt; }
     int64 GetClosedThroughMs() const { return ClosedThrough; }
-    // Next integer boundary the authority driver must stop at: the opening while closed, the spray while a sole
-    // sprayer accumulates and the guard win while the guard runs. Otherwise MAX_int64: a paused contest or a paused or
-    // frozen guard adds no stop, because a resume can only come from motion inside a step (CompletionInsideMs, CloseBoundary).
+    // Next integer boundary the authority driver stops at: the opening while closed, the spray while a sole sprayer
+    // accumulates, the mint while the guard runs and the reopening while cooling. Otherwise MAX_int64: a paused contest
+    // or a paused or frozen guard adds no stop; a resume inside a step completes at its own instant in CloseBoundary.
     int64 NextDueMs() const;
     // Commit-order view used to validate motion evidence before its boundary closes.
     bool IsCommittedAliveBody(const FLDCombatBodyRef& Body) const;
@@ -168,13 +143,11 @@ private:
     };
     static bool Transition(TMap<FGuid, FMember>& Members, const FLDCaptureEvent& Event, bool bTimeOrdered, FString& Error);
     bool Evaluate(const FLDCaptureEventTime& At, const FGuid& Interrupted, FString& Error);
-    // Applies the sprays due before Limit (at it too when bInclusive). A running guard due strictly before Limit
-    // completes there when bCompleteInside and is a driver contract failure otherwise.
-    bool Advance(int64 Limit, bool bInclusive, bool bCompleteInside, bool& bCompleted, FString& Error);
+    // Applies the sprays, mints and reopenings due before Limit (at it too when bInclusive).
+    bool Advance(int64 Limit, bool bInclusive, FString& Error);
     bool CompleteSpray(FString& Error);
     bool CompleteMint(FString& Error);
     bool Reopen(FString& Error);
-    bool Reduce(int64 AtMs, bool bCompleteInside, TOptional<FLDCaptureProposal>& Proposal, FString& Error);
     bool AccountGuard(int64 ThroughMs, FString& Error);
 
 
@@ -210,8 +183,6 @@ private:
     void UpdateGuardLatch(int64 ProgressMs);
     TMap<FGuid, int64> GuardFloors;
     void KeepGuardFloor(const FGuid& ContenderId, int64 ProgressMs);
-    // Wins reached in the boundary being reduced; the earliest instant wins.
-    TArray<FLDCaptureProposal> Wins;
     int64 MintCooldown = 0;
     int64 CoolUntil = 0;
     TArray<FLDCaptureMint> Mints;

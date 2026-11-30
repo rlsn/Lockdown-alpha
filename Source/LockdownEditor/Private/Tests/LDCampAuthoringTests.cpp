@@ -59,6 +59,11 @@ bool FLDCampAuthoringTest::RunTest(const FString& Parameters)
     auto* CopyMember=World->SpawnActor<ALDLayoutPoint>();
     CopyMember->Tags=Member->Tags;
     CopyMember->AttachToActor(Copy,FAttachmentTransformRules::KeepWorldTransform);
+    FString CopyId;
+    int32 CopySlot=INDEX_NONE;
+    TestTrue(TEXT("A copied member keeps the original's tag but takes its id from the copied camp"),
+        LDStaticScene::CampMemberId(*CopyMember,Base,CopyId,CopySlot,Error)
+        && CopyId==LDStaticScene::Value(*Copy,TEXT("LDSceneAnchor:"))+TEXT("_0") && CopySlot==0);
     TestTrue(TEXT("Child slots follow the duplicated semantic parent"),LDStaticScene::ProjectRuntimeGeometry(*World,Base,Out,Error));
     TestEqual(TEXT("Both instances are real geometry anchors"),Out.Anchors.Num(),2);
     CopyMember->Destroy();

@@ -5,18 +5,19 @@ namespace
     constexpr int32 MaxPendingCaptureFacts = 4096;
 }
 
-bool FLDCaptureReducer::Begin(int64 OpenAtMs, int64 SprayMs, int64 GuardMs, FString& Error)
+bool FLDCaptureReducer::Begin(int64 OpenAtMs, int64 SprayMs, int64 GuardMs, int64 CooldownMs, FString& Error)
 {
     Reset();
-    if (OpenAtMs < 0 || SprayMs <= 0 || GuardMs <= 0)
+    if (OpenAtMs < 0 || SprayMs <= 0 || GuardMs <= 0 || CooldownMs <= 0)
     {
-        Error = TEXT("Spray timing requires a nonnegative opening and positive approved spray and guard durations.");
+        Error = TEXT("Turf timing requires a nonnegative opening and positive approved spray, guard and cooldown durations.");
         return false;
     }
     bActive = true;
     OpenAt = OpenAtMs;
     Spray = SprayMs;
     Guard = GuardMs;
+    MintCooldown = CooldownMs;
     Error.Reset();
     return true;
 }
@@ -97,7 +98,7 @@ bool FLDCaptureReducer::BeginSibling(const FLDCaptureReducer& Main, FString& Err
         Error = TEXT("A sibling turf starts from the active, unopened main roster.");
         return false;
     }
-    if (!Begin(Main.OpenAt, Main.Spray, Main.Guard, Error)) { return false; }
+    if (!Begin(Main.OpenAt, Main.Spray, Main.Guard, Main.MintCooldown, Error)) { return false; }
     for (const auto& Pair : Main.Committed)
     {
         FMember Member = Pair.Value;
@@ -109,19 +110,6 @@ bool FLDCaptureReducer::BeginSibling(const FLDCaptureReducer& Main, FString& Err
     LastReducedSeconds = Main.LastReducedSeconds;
     SprayCheckpointsMs = Main.SprayCheckpointsMs;
     GuardCheckpointsMs = Main.GuardCheckpointsMs;
-    MintCooldown = Main.MintCooldown;
-    Error.Reset();
-    return true;
-}
-
-bool FLDCaptureReducer::SetMintMode(int64 CooldownMs, FString& Error)
-{
-    if (!bActive || bOpen || CooldownMs <= 0)
-    {
-        Error = TEXT("Mint mode is fixed with a positive cooldown before the turf opens.");
-        return false;
-    }
-    MintCooldown = CooldownMs;
     Error.Reset();
     return true;
 }
@@ -132,24 +120,6 @@ ELDLifePhase FLDCaptureReducer::GetReducedPhase(const FGuid& ContenderId) const
     return Member ? Member->Phase : ELDLifePhase::Unspawned;
 }
 
-TOptional<FLDCaptureProposal> FLDCaptureReducer::Settle(const TArray<FLDCaptureProposal>& Candidates)
-{
-    TOptional<FLDCaptureProposal> Best;
-    bool bTied = false;
-    for (const FLDCaptureProposal& Row : Candidates)
-    {
-        if (!Best || Row.DueAtMs < Best->DueAtMs)
-        {
-            Best = Row;
-            bTied = false;
-        }
-        else if (Row.DueAtMs == Best->DueAtMs && Row.Winner != Best->Winner) { bTied = true; }
-    }
-    // Two different contenders reaching the same condition at the same instant: nobody wins.
-    if (Best && bTied) { Best->Winner.Invalidate(); }
-    return Best;
-}
-
 int64 FLDCaptureReducer::NextDueMs() const
 {
     if (!bActive) { return MAX_int64; }
@@ -158,19 +128,6 @@ int64 FLDCaptureReducer::NextDueMs() const
     if (IsGuardRunning()) { Due = FMath::Min(Due, GuardDue); }
     if (CoolUntil > 0) { Due = FMath::Min(Due, CoolUntil); }
     return Due;
-}
-
-int64 FLDCaptureReducer::CompletionInsideMs(int64 AtMs) const
-{
-    // Only a fact strictly inside the step can resume a paused or frozen guard that then finishes before the step's end.
-    // A turf's mint never ends the match, so it completes inline and never cuts a step.
-    if (!bActive || IsMintMode() || AtMs <= ClosedThrough
-        || !Pending.ContainsByPredicate([AtMs](const FLDCaptureEvent& Event) { return Event.Time.BucketMs < AtMs; }))
-    { return MAX_int64; }
-    FLDCaptureReducer Probe = *this;
-    TOptional<FLDCaptureProposal> Proposal;
-    FString Ignored;
-    return Probe.Reduce(AtMs, true, Proposal, Ignored) && Proposal && Proposal->DueAtMs < AtMs ? Proposal->DueAtMs : MAX_int64;
 }
 
 bool FLDCaptureReducer::IsCommittedAliveBody(const FLDCombatBodyRef& Body) const
@@ -572,53 +529,23 @@ bool FLDCaptureReducer::Reopen(FString& Error)
     return Evaluate(At, FGuid(), Error);
 }
 
-bool FLDCaptureReducer::Advance(int64 Limit, bool bInclusive, bool bCompleteInside, bool& bCompleted, FString& Error)
+bool FLDCaptureReducer::Advance(int64 Limit, bool bInclusive, FString& Error)
 {
     const auto Due = [Limit, bInclusive](int64 At) { return At < Limit || (bInclusive && At == Limit); };
     for (;;)
     {
         const int64 SprayDue = bOpen && State == ELDCircleState::Solo ? DueAt : MAX_int64;
-        const int64 Minted = bOpen && IsMintMode() && IsGuardRunning() ? GuardDue : MAX_int64;
+        const int64 Minted = bOpen && IsGuardRunning() ? GuardDue : MAX_int64;
         const int64 Reopened = bOpen && CoolUntil > 0 ? CoolUntil : MAX_int64;
         const int64 Next = FMath::Min(SprayDue, FMath::Min(Minted, Reopened));
-        // Nothing after a win of this boundary happens.
-        if (Next == MAX_int64 || !Due(Next) || (!Wins.IsEmpty() && Next > Wins[0].DueAtMs)) { break; }
+        if (Next == MAX_int64 || !Due(Next)) { return true; }
         const bool bDone = Next == SprayDue ? CompleteSpray(Error) : Next == Minted ? CompleteMint(Error) : Reopen(Error);
         if (!bDone) { return false; }
     }
-    if (bOpen && !IsMintMode() && IsGuardRunning() && GuardDue < Limit)
-    {
-        if (!bCompleteInside)
-        {
-            Error = TEXT("The authority driver skipped the guard completion boundary.");
-            return false;
-        }
-        bCompleted = true;
-    }
-    return true;
 }
 
-bool FLDCaptureReducer::CloseBoundary(int64 AtMs, TOptional<FLDCaptureProposal>& Proposal, FString& Error)
+bool FLDCaptureReducer::CloseBoundary(int64 AtMs, FString& Error)
 {
-    return Reduce(AtMs, false, Proposal, Error);
-}
-
-bool FLDCaptureReducer::CloseThroughCompletion(int64 AtMs, TOptional<FLDCaptureProposal>& Proposal, FString& Error)
-{
-    if (!Reduce(AtMs, true, Proposal, Error)) { return false; }
-    if (!Proposal || Proposal->DueAtMs >= AtMs)
-    {
-        Proposal.Reset();
-        Error = TEXT("The guard completion planned inside this step changed after its motion prefix.");
-        return false;
-    }
-    return true;
-}
-
-bool FLDCaptureReducer::Reduce(int64 AtMs, bool bCompleteInside, TOptional<FLDCaptureProposal>& Proposal, FString& Error)
-{
-    Proposal.Reset();
-    Wins.Reset();
     if (!bActive || AtMs <= ClosedThrough)
     {
         Error = TEXT("Spray boundary is inactive, repeated or regressing.");
@@ -647,16 +574,11 @@ bool FLDCaptureReducer::Reduce(int64 AtMs, bool bCompleteInside, TOptional<FLDCa
         if (Left.Phase != Right.Phase) { return uint8(Left.Phase) < uint8(Right.Phase); }
         return Left.Ordinal < Right.Ordinal;
     });
-    bool bCompleted = false;
-    for (int32 Index = 0; Index < Batch.Num(); ++Index)
+    for (const FLDCaptureEvent& Event : Batch)
     {
-        const FLDCaptureEvent& Event = Batch[Index];
-        // A win decided this boundary at its instant: only facts of that same instant still count.
-        if (!Wins.IsEmpty() && Event.Time.BucketMs > Wins[0].DueAtMs) { break; }
-        // A spray or guard due before this fact happened at its due instant; facts at that very instant (deaths,
-        // departures, controls, exits) are reduced first, so nothing later can rewrite it.
-        if (!Advance(Event.Time.BucketMs, false, bCompleteInside, bCompleted, Error)) { return false; }
-        if (bCompleted || (!Wins.IsEmpty() && Event.Time.BucketMs > Wins[0].DueAtMs)) { break; }
+        // A spray, mint or reopening due before this fact happened at its due instant; facts at that very instant
+        // (deaths, departures, controls, exits) are reduced first, so nothing later can rewrite it.
+        if (!Advance(Event.Time.BucketMs, false, Error)) { return false; }
         if (Event.Time.Seconds < LastReducedSeconds)
         {
             Error = TEXT("Spray fact regresses before an instant that was already reduced.");
@@ -673,32 +595,17 @@ bool FLDCaptureReducer::Reduce(int64 AtMs, bool bCompleteInside, TOptional<FLDCa
             if (Target && Target->Body == Event.Body && Target->Phase == ELDLifePhase::Alive) { Interrupted = Event.Body.Victim.EntityId; }
         }
         if (!Evaluate(Event.Time, Interrupted, Error)) { return false; }
-        // Once every fact of this instant is in: a win whose contender died at this same instant is withdrawn.
-        if (bOpen && (Index + 1 == Batch.Num() || Batch[Index + 1].Time.Seconds != Event.Time.Seconds))
-        {
-            Wins.RemoveAll([this](const FLDCaptureProposal& Row) { return GetReducedPhase(Row.Winner) != ELDLifePhase::Alive; });
-        }
     }
-    const int64 Through = Wins.IsEmpty() ? AtMs : FMath::Min(AtMs, Wins[0].DueAtMs);
-    if (!bCompleted && !Advance(Through, true, bCompleteInside, bCompleted, Error)) { return false; }
-    const int64 ReducedThrough = bCompleted ? GuardDue : Through;
-    if (!AccountGuard(ReducedThrough, Error)) { return false; }
+    if (!Advance(AtMs, true, Error) || !AccountGuard(AtMs, Error)) { return false; }
     for (const auto& Pair : Reduced)
     {
-        if (Pair.Value.Phase == ELDLifePhase::Alive && Pair.Value.bProtected && Pair.Value.ProtectedUntilMs <= ReducedThrough)
+        if (Pair.Value.Phase == ELDLifePhase::Alive && Pair.Value.bProtected && Pair.Value.ProtectedUntilMs <= AtMs)
         {
             Error = TEXT("Protection reached its deadline without a published ProtectionEnded fact.");
             return false;
         }
     }
     ClosedThrough = AtMs;
-    if (!IsMintMode() && (bCompleted || (IsGuardRunning() && GuardDue == ReducedThrough)))
-    {
-        Wins.Add(FLDCaptureProposal{Epoch, Owner, ELDCaptureWin::Guard, GuardDue - Guard, GuardDue});
-    }
-    for (FLDCaptureProposal& Row : Wins) { Row.Epoch = Epoch; }
-    Proposal = Settle(Wins);
-    Wins.Reset();
     Error.Reset();
     return true;
 }

@@ -39,7 +39,7 @@
 
 - **常规与终局喷漆/守护**：单名存活非保护参赛者在喷漆区内独占满 `3.5 s` 上色成为涂鸦主人；硬控施加、离圈、死亡清零未完成喷漆（普通受击、减速、缴械不打断），多人进圈暂停保留。涂鸦主人独占累积守护满 `20 s` 立即获胜；**主人离圈、死亡或他人进圈仅暂停/冻结当前守护，绝不清零**，仅当对手喷漆成功易主时才清零前主人的当前守护（常规有 `10 s -> 8 s` 过半恢复档）。
 - **终局抗僵局棘轮（`BeginShowdown` 注入）**：主旗杆喷漆在 `1.15 s / 2.30 s` 设回退存档点，守护在 `7.0 s / 14.0 s` 设棘轮下限（按人记录：主人被喷掉时已过的最高下限保留，他下次喷成后守护从这里起算，与改装的恢复档取高），且终局每次击杀参赛者基础推进 `+4.0 s` 守护（与 `final_kill_seconds` 的 `+3.0 s` 叠加）。
-- **终局地盘与徽章（`FLDCaptureReducer` 产出模式 + `FLDTurfRush`）**：地盘 0 是 `CaptureReducer`（记录名册的那一个），地盘 1–2 是 `ExtraTurfs` 中的兄弟实例，三者都在 `SetMintMode` 下守满产出徽章并冷却、主人保留。`FLDTurfRush` 是纯规则：徽章产出、掉落与拾取、交付读条、分数、同刻（`ResolveSameInstant`）与超时（`ResolveTimeout`）裁决只读目标数据。携带状态在 `AtMs+1` 同步到每个地盘的 `Carrying` 事实，携带者占圈只造成暂停。`StepTurfRush` 在 Capture 阶段采样存活身体、收取产出、为死去的携带者掉落、推进徽章并在有人到分时提出唯一胜者；`CloseShowdownIfDue` 在到期时以 `ScoreTimeout` 或 `NoChampion` 结束。日志 `LD_TURF_MINT/DROP/PICKUP/EXPIRE/DELIVER_START/DELIVER_BREAK/DELIVER/END`。
+- **终局地盘与徽章（`FLDCaptureReducer` + `FLDTurfRush`）**：地盘 0 是 `CaptureReducer`（记录名册的那一个），地盘 1–2 是 `ExtraTurfs` 中的兄弟实例，三者守满都产出徽章并冷却、主人保留（`Begin` 带冷却时长），地盘从不裁决胜负。`FLDTurfRush` 是纯规则：徽章产出、掉落与拾取、交付读条、分数、同刻（`ResolveSameInstant`）与超时（`ResolveTimeout`）裁决只读目标数据。携带状态在 `AtMs+1` 同步到每个地盘的 `Carrying` 事实，携带者占圈只造成暂停。`StepTurfRush` 在 Capture 阶段采样存活身体、收取产出、为死去的携带者掉落、推进徽章并在有人到分时提出唯一胜者；`CloseShowdownIfDue` 在到期时以 `ScoreTimeout` 或 `NoChampion` 结束。日志 `LD_TURF_MINT/DROP/PICKUP/EXPIRE/DELIVER_START/DELIVER_BREAK/DELIVER/END`。
 - **公共状态同步（`ALDGameState::PublicMatch`）**：复制阶段计时、今日热点、地盘、投递口、徽章（携带者位置每 `0.5 s` 刷新的公开标记）与比分、热搜模糊圆、空投/外卖柜/小迷你旗/擂台/标记营地公开状态、清营回复球坐标列表（`RecoveryOrbs`）以及终局锁定的 `FLDMatchResult`。
 
 ## 运行日志与试玩记录

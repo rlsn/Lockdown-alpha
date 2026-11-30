@@ -1322,11 +1322,55 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             }
             for(const FLDLockerView& Locker:Match.Lockers)
             {Plate(Locker.PositionCm,TEXT("柜"),LDTerms::Locker,LDBroadcast::Orange,Locker.ClosesAtT-T,Locker.bChanneling?2.f:-1.f,LDBroadcast::Orange);}
-            // The final's flag, in the holder's seat ink (white while nobody holds it).
-            if(Match.Phase==ELDMatchPhase::CaptureOpen&&Match.Showdown.bStarted&&!OnScreen(Match.Showdown.CentreCm))
+            // Turf Rush (App Spec §2.2): each turf's letter block in its owner's seat ink (white while unowned) with the spray or
+            // guard bar of LDHUD::TurfBar (live red while contested) and the cooldown's seconds; each gate's block, orange
+            // while the player carries (an edge arrow then points to the nearest gate off screen); every emblem out as a gold
+            // diamond at its public position, ringed in its carrier's seat ink, or struck with its seconds left on the ground.
+            const LDHUD::FTurfBarView Turf=LDHUD::TurfBar(Match,Own.ContenderId,[&](const FGuid& Id){return LDHUD::SeatOf(Public->DemoLobby,Id);},true,NowMs);
+            if(Turf.bShown)
             {
-                const int32 Holder=Match.GraffitiOwner.IsValid()?LDHUD::SeatOf(Public->DemoLobby,Match.GraffitiOwner):INDEX_NONE;
-                EdgeMark(Match.Showdown.CentreCm,TEXT("旗"),Holder>=0?LDBroadcast::SeatInk(uint8(Holder)):LDBroadcast::White,0);
+                static const TCHAR* const Letters[]={TEXT("A"),TEXT("B"),TEXT("C"),TEXT("D")};
+                for(int32 Index=0;Index<Turf.Tiles.Num()&&Index<Match.Turfs.Num()&&Index<UE_ARRAY_COUNT(Letters);++Index)
+                {
+                    const LDHUD::FTurfTileView& Tile=Turf.Tiles[Index];
+                    const FLinearColor Ink=Tile.OwnerSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(Tile.OwnerSeat)):LDBroadcast::White;
+                    const FLinearColor BarInk=Tile.State==ELDCircleState::Contested?LDBroadcast::LiveRed
+                        :Tile.BarSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(Tile.BarSeat)):LDBroadcast::White;
+                    Plate(Match.Turfs[Index].CentreCm,Letters[Index],TEXT(""),Ink,Tile.CoolSeconds*1000,Tile.Progress,BarInk);
+                }
+                const FLDDeliveryGateView* Nearest=nullptr;
+                for(const FLDDeliveryGateView& Gate:Match.Gates)
+                {
+                    Plate(Gate.CentreCm,TEXT("交"),TEXT(""),Turf.bCarrying?LDBroadcast::Orange:LDBroadcast::White,0,-1.f,LDBroadcast::White);
+                    if(!Nearest||FVector::DistSquared2D(OwnAt,Gate.CentreCm)<FVector::DistSquared2D(OwnAt,Nearest->CentreCm)){Nearest=&Gate;}
+                }
+                if(Turf.bCarrying&&Nearest&&!OnScreen(Nearest->CentreCm)){EdgeMark(Nearest->CentreCm,TEXT("交"),LDBroadcast::Orange,0);}
+                for(const FLDEmblemView& Emblem:Match.Emblems)
+                {
+                    if(Emblem.Carrier.IsValid()&&Emblem.Carrier==Own.ContenderId){continue;}
+                    FVector2D Screen;
+                    if(!Projector.Project(Emblem.PositionCm+FVector(0.,0.,Emblem.Carrier.IsValid()?300.:60.),Screen)){continue;}
+                    const FVector2D Spot(Screen.X*ToLocalX,Screen.Y*ToLocalY);
+                    if(Culled(float(Spot.X),float(Spot.Y))){continue;}
+                    const int32 CarrierSeat=Emblem.Carrier.IsValid()?LDHUD::SeatOf(Public->DemoLobby,Emblem.Carrier):INDEX_NONE;
+                    const float Radius=FMath::RoundToFloat(14.f*TextScale);
+                    const auto Rhomb=[&](float Rim,int32 Layer,const FLinearColor& Color)
+                    {
+                        LDUIPaint::Polygon(E,Base+Layer,G,{Spot+FVector2D(0.,-Rim),Spot+FVector2D(Rim,0.),Spot+FVector2D(0.,Rim),Spot+FVector2D(-Rim,0.)},LDUIPaint::FFill::Solid(Color));
+                    };
+                    Rhomb(Radius+2.f,1,WorldOuterRim);
+                    Rhomb(Radius,2,CarrierSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(CarrierSeat)):LDBroadcast::Ink);
+                    Rhomb(Radius-4.f,3,LDBroadcast::Gold);
+                    if(!Emblem.Carrier.IsValid())
+                    {
+                        FSlateDrawElement::MakeLines(E,Base+4,G.ToPaintGeometry(),{FVector2f(Spot+FVector2D(-Radius*.6,Radius*.6)),FVector2f(Spot+FVector2D(Radius*.6,-Radius*.6))},
+                            ESlateDrawEffect::None,LDBroadcast::LiveRed,true,3.f);
+                        const FString Seconds=FString::Printf(TEXT("%lld"),FMath::Max<int64>(0,(Emblem.ExpireAtMs-NowMs+999)/1000));
+                        const FVector2f Ext=FontMeasure->Measure(Seconds,FigureFont);
+                        FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Ext,FSlateLayoutTransform(FVector2f(float(Spot.X)+Radius+6.f,float(Spot.Y)-Ext.Y*.5f))),Seconds,FigureFont,
+                            ESlateDrawEffect::None,LDBroadcast::Gold);
+                    }
+                }
             }
         }
     }

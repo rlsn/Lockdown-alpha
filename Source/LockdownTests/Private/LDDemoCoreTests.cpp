@@ -370,7 +370,7 @@ bool FLDReconnectProtectionTest::RunTest(const FString& Parameters)
         Joined.Phase=ELDCommitPhase::RespawnsAndWorld;
         Joined.ProtectedUntilMs=Life.ProtectedUntilMs;
         if (!TestTrue(Context+TEXT("protected life joins capture"),
-            Mode->CaptureReducer.Begin(10000,100,100,Error)
+            Mode->CaptureReducer.Begin(10000,100,100,100,Error)
             && Mode->CaptureReducer.Enqueue(Joined,Error))) { AddError(Error); return false; }
         Mode->CaptureTracks.Add(Ref.Victim.EntityId,{Ref,false,Mode->AuthorityStep.StepSerial,0});
         const auto* Registry=World->GetSubsystem<ULDMapRegistry>();
@@ -469,7 +469,7 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
     };
     TArray<UWorld*> Worlds;
     ON_SCOPE_EXIT { for (UWorld* World : Worlds) { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); } };
-    // An open match whose sole contender holds the circle from 1 ms; the hold completes at exactly 11 ms.
+    // An open match whose sole contender is named the winner (DEV DecideMatch) at exactly 11 ms.
     const auto Open=[&](FMatch& Out)
     {
         const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
@@ -509,8 +509,7 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
         Joined.Body={{ELDVictimKind::Contender,Out.Winner,1},FGuid::NewGuid()};
         Joined.Phase=ELDCommitPhase::RespawnsAndWorld;
         Joined.bInside=true;
-        // Sole from 1 ms: the 4 ms spray lands at 5 ms and the 6 ms guard wins at 11 ms.
-        if (!Mode->CaptureReducer.Begin(0,4,6,Error) || !FLDCaptureEventTime::FromMs(1,Joined.Time,Error)
+        if (!Mode->CaptureReducer.Begin(0,4,6,12,Error) || !FLDCaptureEventTime::FromMs(1,Joined.Time,Error)
             || !Mode->CaptureReducer.Enqueue(Joined,Error))
         {
             AddError(Error);
@@ -526,12 +525,13 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
         Fact.CreditOwner=Match.Winner;
         return Fact;
     };
-    // Boundary 11: a kill's reward is refused as retryable, then the guard completes at the same instant.
+    // Boundary 11: a kill's reward is refused as retryable, then the win is decided at the same instant.
     const auto RunCaptureBoundary=[&](FMatch& Match)
     {
         FString Error;
         auto* Mode=Match.Mode;
         auto* Driver=Match.Driver;
+        Mode->DevDecidedWinner=Match.Winner;
         const bool Ran=Mode->BeginAuthorityStep(*Driver,Mode->MatchContext,11)==ELDCommitReject::None
             && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Motion,[](const auto&) { return true; },Error)
             && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::DeathsAndRewards,
@@ -566,10 +566,9 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Capture fixture opens"),Open(Captured))) { return false; }
     Mode=Captured.Mode;
     if (!RunCaptureBoundary(Captured)) { return false; }
-    TestTrue(TEXT("The completed guard waits for the pending reward instead of locking over it"),
+    TestTrue(TEXT("The decided win waits for the pending reward instead of locking over it"),
         !Mode->bResultLocked && Mode->IsGameplayWriteOpen(Mode->MatchContext) && Mode->PendingCapture.IsSet()
-        && Mode->PendingCapture->Winner==Captured.Winner && Mode->PendingCapture->DueAtMs==11
-        && Mode->PendingCapture->GuardSinceMs==5);
+        && Mode->PendingCapture->Winner==Captured.Winner && Mode->PendingCapture->DueAtMs==11);
     auto* Driver=Captured.Driver;
     TestTrue(TEXT("A held completion admits no later instant"),
         Mode->IsCloseAwaitingSettlement() && Mode->BeginAuthorityStep(*Driver,Mode->MatchContext,12)==ELDCommitReject::WrongPhase);
@@ -653,7 +652,7 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCaptureInsideStepTest, "Lockdown.Rules.DemoCore.CaptureCompletesInsideStep",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCaptureInsideStepTest, "Lockdown.Rules.DemoCore.CaptureInsideStep",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCaptureInsideStepTest::RunTest(const FString& Parameters)
 {
@@ -703,7 +702,7 @@ bool FLDCaptureInsideStepTest::RunTest(const FString& Parameters)
         return FLDCaptureEventTime::FromSeconds(Seconds,Event.Time,Error) && Mode->CaptureReducer.Enqueue(Event,Error);
     };
     // Open at 0 with a 2 ms spray and a 3 ms guard; the holder is sole from 1 ms and sprays at 3 ms.
-    if (!Mode->CaptureReducer.Begin(0,2,3,Error)
+    if (!Mode->CaptureReducer.Begin(0,2,3,12,Error)
         || !Fact(ELDCaptureEventKind::Joined,HolderBody,.001,ELDCommitPhase::RespawnsAndWorld,true)
         || !Fact(ELDCaptureEventKind::Joined,RivalBody,.001,ELDCommitPhase::RespawnsAndWorld,false))
     { AddError(Error); return false; }
@@ -727,13 +726,11 @@ bool FLDCaptureInsideStepTest::RunTest(const FString& Parameters)
     // Step to 5 ms: the spray lands inside the step at 3 ms without ending the match; the owner walks out at 3.5 ms,
     // pausing his guard at 1 of 3 ms, and the rival entering at 4 ms sprays alone, keeping it frozen there.
     const bool Sprayed=Mode->BeginAuthorityStep(*Driver,Mode->MatchContext,5)==ELDCommitReject::None
-        && !Mode->CaptureCompletesInsideStep()
         && Phase(ELDCommitPhase::Motion,[&]
         {
             return Fact(ELDCaptureEventKind::Presence,HolderBody,.0035,ELDCommitPhase::Motion,false)
                 && Fact(ELDCaptureEventKind::Presence,RivalBody,.004,ELDCommitPhase::Motion,true);
         })
-        && !Mode->CaptureCompletesInsideStep()
         && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Actions,[&](const FLDGameplayWritePermit& Permit)
             { StaleInterrupt=Mode->PublishCaptureInterrupt(Permit,{{ELDVictimKind::Contender,Rival,2},RivalBody.BodyIdentity}); return true; },Error)
         // A control committed on the rival at 5 ms (the Effects boundary) restarts his spray from zero.
@@ -749,23 +746,21 @@ bool FLDCaptureInsideStepTest::RunTest(const FString& Parameters)
         && Mode->CaptureReducer.GetGuardKeptMs()==1 && Mode->NextCaptureDueMs()==7);
 
     // Step to 10 ms: the rival walks out at 5.5 ms, just before his spray, and the owner steps back in at 5.6 ms, so the
-    // guard resumes and wins at 8 ms, inside the step; the rival's re-entry at 8.5 ms cannot undo it. The later boundary
-    // instant's gameplay phases do not run.
+    // guard resumes and mints at 8 ms, inside the step; the rival's re-entry at 8.5 ms cannot undo it. A mint never ends
+    // the match: the step runs every phase and the turf cools.
     const bool Stepped=Mode->BeginAuthorityStep(*Driver,Mode->MatchContext,10)==ELDCommitReject::None
         && Phase(ELDCommitPhase::Motion,[&]
         {
             return Fact(ELDCaptureEventKind::Presence,RivalBody,.0055,ELDCommitPhase::Motion,false)
                 && Fact(ELDCaptureEventKind::Presence,HolderBody,.0056,ELDCommitPhase::Motion,true)
                 && Fact(ELDCaptureEventKind::Presence,RivalBody,.0085,ELDCommitPhase::Motion,true);
-        });
-    if (!TestTrue(FString::Printf(TEXT("Resume step motion: %s"),*Error),Stepped)) { return false; }
-    TestTrue(TEXT("The motion prefix closes the guard inside the step"),Mode->CaptureCompletesInsideStep());
-    TestTrue(FString::Printf(TEXT("Owed rewards, Capture and Close finish the step: %s"),*Error),
-        Phase(ELDCommitPhase::DeathsAndRewards,[] { return true; }) && Capture());
-    TestTrue(TEXT("The owner wins at his exact resumed guard instant, before the step's boundary"),
-        Mode->bResultLocked && !Mode->IsGameplayWriteOpen(Mode->MatchContext) && !Mode->PendingCapture.IsSet()
-        && Mode->ResultView.Reason==ELDMatchEndReason::ScoreReached && Mode->ResultView.Winner==Holder
-        && Mode->ResultView.EndedAtMs==8 && Mode->GetAuthorityNowMs()==10);
+        })
+        && Capture();
+    if (!TestTrue(FString::Printf(TEXT("Resume step: %s"),*Error),Stepped)) { return false; }
+    TestTrue(TEXT("The owner mints at his exact resumed guard instant and the match goes on"),
+        !Mode->bResultLocked && Mode->IsGameplayWriteOpen(Mode->MatchContext) && !Mode->PendingCapture.IsSet()
+        && Mode->CaptureReducer.GetState()==ELDCircleState::Cooling && Mode->CaptureReducer.GetGraffitiOwner()==Holder
+        && Mode->CaptureReducer.GetCoolUntilMs()==20 && Mode->GetAuthorityNowMs()==10);
     return true;
 }
 #endif
