@@ -129,18 +129,26 @@ void ProgressionSortBuild(FLDGrowthBuild& Build)
     Build.Cards.Sort([](const FLDCardInstance& A, const FLDCardInstance& B) { return A.Serial < B.Serial; });
 }
 
-// The current offer, when OfferId names it.
-const FLDCardOfferState* ProgressionCurrentCardOffer(const FLDProgressionState& Progression, const FGuid& OfferId)
+// The offer OfferId resolves and its queue entry is consumed; when it was the head, the first banked offer moves up.
+void ProgressionResolveCardOffer(FLDProgressionState& Progression, const FGuid& OfferId)
 {
-    return Progression.CardOffer.IsSet() && Progression.CardOffer->OfferId == OfferId && OfferId.IsValid()
-        ? &Progression.CardOffer.GetValue() : nullptr;
-}
-
-// The current offer resolves: the queue head is consumed.
-void ProgressionResolveCardOffer(FLDProgressionState& Progression)
-{
-    Progression.CardOffer.Reset();
-    Progression.CardQueue.RemoveAt(0);
+    if (Progression.CardOffer.IsSet() && Progression.CardOffer->OfferId == OfferId)
+    {
+        Progression.CardOffer.Reset();
+        Progression.CardQueue.RemoveAt(0);
+        if (!Progression.BankedOffers.IsEmpty())
+        {
+            Progression.CardOffer = MoveTemp(Progression.BankedOffers[0]);
+            Progression.BankedOffers.RemoveAt(0);
+        }
+        return;
+    }
+    const int32 Banked = Progression.BankedOffers.IndexOfByPredicate([&OfferId](const FLDCardOfferState& Offer) { return Offer.OfferId == OfferId; });
+    if (Banked != INDEX_NONE)
+    {
+        Progression.BankedOffers.RemoveAt(Banked);
+        Progression.CardQueue.RemoveAt(Banked + 1);
+    }
 }
 
 }
@@ -1167,23 +1175,58 @@ ELDGrowthReason LDProgression::RefreshCardOffer(const FLDDemoContentDefinitions&
     FLDProgressionState& Progression, const FGuid& MatchSecret, const FGuid& Contender, bool& bOutDrawn)
 {
     bOutDrawn = false;
-    if (Progression.CardOffer.IsSet() || Progression.CardQueue.IsEmpty())
+    if (!Progression.CardOffer.IsSet() && !Progression.BankedOffers.IsEmpty())
     {
+        Progression.CardOffer = MoveTemp(Progression.BankedOffers[0]);
+        Progression.BankedOffers.RemoveAt(0);
+    }
+    // Queue entry Index takes its ordinal when it is drawn: the entries not drawn yet are the queue's tail, the newest last.
+    const auto Draw = [&](int32 Index, FLDCardOfferState& Offer)
+    {
+        Offer.Ordinal = uint16(Progression.CardOffersEarned - (Progression.CardQueue.Num() - 1 - Index));
+        Offer.Source = Progression.CardQueue[Index];
+        if (const ELDGrowthReason Reason = DrawCardOfferForSource(Content, Build, Offer.Source,
+            CardOfferSeed(MatchSecret, Contender, Offer.Ordinal, 0), Offer.Options); Reason != ELDGrowthReason::None)
+        {
+            return Reason;
+        }
+        Offer.OfferId = FGuid::NewGuid();
+        Offer.Revision = ++Progression.LastCardOfferRevision;
+        bOutDrawn = true;
         return ELDGrowthReason::None;
-    }
-    FLDCardOfferState Offer;
-    Offer.Ordinal = uint16(Progression.CardOffersEarned - Progression.CardQueue.Num() + 1);
-    Offer.Source = Progression.CardQueue[0];
-    if (const ELDGrowthReason Reason = DrawCardOfferForSource(Content, Build, Offer.Source,
-        CardOfferSeed(MatchSecret, Contender, Offer.Ordinal, 0), Offer.Options); Reason != ELDGrowthReason::None)
+    };
+    if (!Progression.CardOffer.IsSet() && !Progression.CardQueue.IsEmpty())
     {
-        return Reason;
+        FLDCardOfferState Offer;
+        if (const ELDGrowthReason Reason = Draw(0, Offer); Reason != ELDGrowthReason::None)
+        {
+            return Reason;
+        }
+        Progression.CardOffer = MoveTemp(Offer);
     }
-    Offer.OfferId = FGuid::NewGuid();
-    Offer.Revision = ++Progression.LastCardOfferRevision;
-    Progression.CardOffer = MoveTemp(Offer);
-    bOutDrawn = true;
+    while (Progression.CardOffer.IsSet() && Progression.BankedOffers.Num() + 1 < Progression.CardQueue.Num())
+    {
+        FLDCardOfferState Offer;
+        if (const ELDGrowthReason Reason = Draw(Progression.BankedOffers.Num() + 1, Offer); Reason != ELDGrowthReason::None)
+        {
+            return Reason;
+        }
+        Progression.BankedOffers.Add(MoveTemp(Offer));
+    }
     return ELDGrowthReason::None;
+}
+
+const FLDCardOfferState* LDProgression::FindCardOffer(const FLDProgressionState& Progression, const FGuid& OfferId)
+{
+    if (!OfferId.IsValid())
+    {
+        return nullptr;
+    }
+    if (Progression.CardOffer.IsSet() && Progression.CardOffer->OfferId == OfferId)
+    {
+        return &Progression.CardOffer.GetValue();
+    }
+    return Progression.BankedOffers.FindByPredicate([&OfferId](const FLDCardOfferState& Offer) { return Offer.OfferId == OfferId; });
 }
 
 int32 LDProgression::CardRerollsLeft(const FLDProgressionState& Progression)
@@ -1227,7 +1270,7 @@ ELDGrowthReason LDProgression::ApplyPickCard(const FLDDemoContentDefinitions& Co
     {
         return Reason;
     }
-    const FLDCardOfferState* Offer = ProgressionCurrentCardOffer(Progression, OfferId);
+    const FLDCardOfferState* Offer = FindCardOffer(Progression, OfferId);
     if (!Offer)
     {
         return ELDGrowthReason::NoCardOffer;
@@ -1240,7 +1283,7 @@ ELDGrowthReason LDProgression::ApplyPickCard(const FLDDemoContentDefinitions& Co
     {
         return Reason;
     }
-    ProgressionResolveCardOffer(OutProgression);
+    ProgressionResolveCardOffer(OutProgression, OfferId);
     if (bInstallIfPossible)
     {
         FLDGrowthBuild Installed;
@@ -1264,7 +1307,7 @@ ELDGrowthReason LDProgression::ApplySkipCards(const FLDDemoContentDefinitions& C
     {
         return Reason;
     }
-    if (!ProgressionCurrentCardOffer(Progression, OfferId))
+    if (!FindCardOffer(Progression, OfferId))
     {
         return ELDGrowthReason::NoCardOffer;
     }
@@ -1274,7 +1317,7 @@ ELDGrowthReason LDProgression::ApplySkipCards(const FLDDemoContentDefinitions& C
         OutBuild = Build;
         return Reason;
     }
-    ProgressionResolveCardOffer(OutProgression);
+    ProgressionResolveCardOffer(OutProgression, OfferId);
     return ELDGrowthReason::None;
 }
 
@@ -1287,7 +1330,7 @@ ELDGrowthReason LDProgression::ApplyRerollCards(const FLDDemoContentDefinitions&
     {
         return Reason;
     }
-    const FLDCardOfferState* Offer = ProgressionCurrentCardOffer(Progression, OfferId);
+    const FLDCardOfferState* Offer = FindCardOffer(Progression, OfferId);
     if (!Offer)
     {
         return ELDGrowthReason::NoCardOffer;
@@ -1305,7 +1348,15 @@ ELDGrowthReason LDProgression::ApplyRerollCards(const FLDDemoContentDefinitions&
     }
     Redrawn.OfferId = FGuid::NewGuid();
     Redrawn.Revision = ++OutProgression.LastCardOfferRevision;
-    OutProgression.CardOffer = MoveTemp(Redrawn);
+    // The redrawn offer keeps its place: the head or its banked slot.
+    if (OutProgression.CardOffer.IsSet() && OutProgression.CardOffer->OfferId == OfferId)
+    {
+        OutProgression.CardOffer = MoveTemp(Redrawn);
+    }
+    else if (FLDCardOfferState* Banked = OutProgression.BankedOffers.FindByPredicate([&OfferId](const FLDCardOfferState& Each) { return Each.OfferId == OfferId; }))
+    {
+        *Banked = MoveTemp(Redrawn);
+    }
     ++OutProgression.CardRerollsUsed;
     return ELDGrowthReason::None;
 }

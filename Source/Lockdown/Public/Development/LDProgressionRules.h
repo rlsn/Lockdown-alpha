@@ -119,6 +119,9 @@ struct FLDProgressionState
     TArray<ELDCardOfferSource> CardQueue;
     uint16 CardOffersEarned = 0;
     TOptional<FLDCardOfferState> CardOffer;
+    // The banked offers behind the head, drawn when they are queued so every batch shows at once: BankedOffers[i] is
+    // CardQueue[i + 1]. Any of them can be picked, skipped or rerolled like the head; one resolving leaves the others in order.
+    TArray<FLDCardOfferState> BankedOffers;
     uint64 LastCardOfferRevision = 0;
     // CARDS.FreeRerolls at match start plus CARDS.RerollsPerRest at each mid-match rest, and the ones used.
     int32 CardRerollsGranted = 0;
@@ -314,10 +317,12 @@ namespace LDProgression
     // Count more offers of Source join the queue; OutFirst..OutLast are their ordinals. CapacityExceeded past the uint16 range.
     LOCKDOWN_API ELDGrowthReason QueueCardOffers(FLDProgressionState& Progression, ELDCardOfferSource Source, int32 Count,
         uint16& OutFirst, uint16& OutLast);
-    // Draws the head offer when none is current, one is queued and the opening opportunity is resolved (bOutDrawn); the revision is
-    // the next card offer revision.
+    // Draws every queued offer not drawn yet: the head when none is current (the first banked one moves up instead when there
+    // is one), then each banked offer behind it (bOutDrawn when any was); each takes the next card offer revision.
     LOCKDOWN_API ELDGrowthReason RefreshCardOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
         FLDProgressionState& Progression, const FGuid& MatchSecret, const FGuid& Contender, bool& bOutDrawn);
+    // The drawn offer OfferId names (the head or a banked one); null for none.
+    LOCKDOWN_API const FLDCardOfferState* FindCardOffer(const FLDProgressionState& Progression, const FGuid& OfferId);
     LOCKDOWN_API int32 CardRerollsLeft(const FLDProgressionState& Progression);
     // A new card of definition Id in the library (OfferOrdinal 0 for DEV); OutSerial is its serial.
     LOCKDOWN_API ELDGrowthReason ReceiveCard(const FLDDemoContentDefinitions& Content, FLDGrowthBuild& Build, FName Id,

@@ -831,7 +831,7 @@ bool GrowthTestRunPrivacy(FAutomationTestBase& Test)
          TEXT("CumulativeXP"), TEXT("LevelThresholdXP"), TEXT("bHasNextThreshold"), TEXT("NextThresholdXP"),
          TEXT("ProgressionRevision"), TEXT("BuildRevision"), TEXT("CombatInstalledRevision"), TEXT("UnspentPoints"), TEXT("ShopSpentPoints"),
          TEXT("StatPoints"), TEXT("Actives"), TEXT("Cards"), TEXT("CardCapacity"),
-         TEXT("QueuedCardOffers"), TEXT("bHasCardOffer"), TEXT("CardOffer"), TEXT("CardRerolls"), TEXT("CatalogDigest"),
+         TEXT("QueuedCardOffers"), TEXT("bHasCardOffer"), TEXT("CardOffer"), TEXT("BankedOffers"), TEXT("CardRerolls"), TEXT("CatalogDigest"),
          TEXT("Shop"), TEXT("FieldRewards")});
     bGood &= GrowthTestExactFields(Test, FLDShopView::StaticStruct(), {TEXT("bStocked"), TEXT("Revision"), TEXT("Slots"),
         TEXT("RefreshPrice"), TEXT("SkillPointPrice"), TEXT("SkillPointsBought"), TEXT("SkillPointsMax")});
@@ -2466,7 +2466,8 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
     const FGuid FirstOffer = Ready.CardOffer.IsSet() ? Ready.CardOffer->OfferId : FGuid();
     LDProgression::RefreshCardOffer(Content, Build, Ready, Secret, Contender, bDrawn);
     bGood &= TestTrue(TEXT("The head is drawn once; a current offer is never redrawn"), !bDrawn && Ready.CardOffer.IsSet()
-        && Ready.CardOffer->OfferId == FirstOffer && Ready.CardOffer->Ordinal == 1 && Ready.CardQueue.Num() == 2);
+        && Ready.CardOffer->OfferId == FirstOffer && Ready.CardOffer->Ordinal == 1 && Ready.CardQueue.Num() == 2
+        && Ready.BankedOffers.Num() == 1 && Ready.BankedOffers[0].Ordinal == 2);
     // Taking a card resolves the head; the next offer follows.
     FLDGrowthBuild Out;
     FLDProgressionState After;
@@ -2474,10 +2475,11 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
     const FName Taken = Ready.CardOffer->Options[0];
     bGood &= GrowthTestReason(*this, TEXT("Taking a card"), LDProgression::ApplyPickCard(Content, Build, Ready, FirstOffer, Taken, false,
         FLDCardTarget(), Live(), Out, After, Outcome), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("The card goes to the library and the offer resolves"), Out.Cards.Num() == 1 && Out.Cards[0].Id == Taken
-        && !Out.Cards[0].IsInstalled() && !After.CardOffer.IsSet() && After.CardQueue.Num() == 1 && Outcome.Serial == 1);
+    bGood &= TestTrue(TEXT("The card goes to the library, the offer resolves and the banked one moves up"), Out.Cards.Num() == 1
+        && Out.Cards[0].Id == Taken && !Out.Cards[0].IsInstalled() && After.CardOffer.IsSet() && After.CardOffer->Ordinal == 2
+        && After.BankedOffers.IsEmpty() && After.CardQueue.Num() == 1 && Outcome.Serial == 1);
     LDProgression::RefreshCardOffer(Content, Out, After, Secret, Contender, bDrawn);
-    bGood &= TestTrue(TEXT("The next queued offer is drawn"), bDrawn && After.CardOffer.IsSet() && After.CardOffer->Ordinal == 2);
+    bGood &= TestTrue(TEXT("Nothing is left to draw"), !bDrawn && After.CardOffer.IsSet() && After.CardOffer->Ordinal == 2);
     // Skipping resolves the offer and awards CARDS.SkipPoints stat points.
     FLDProgressionState Skipped;
     FLDGrowthBuild SkippedBuild;
@@ -2491,6 +2493,67 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
         ELDGrowthReason::NotInOffer);
     bGood &= GrowthTestReason(*this, TEXT("Taking from a resolved offer"), LDProgression::ApplyPickCard(Content, Build, Ready, FGuid(9, 9, 9, 9),
         Taken, false, FLDCardTarget(), Live(), Out, Skipped, Outcome), ELDGrowthReason::NoCardOffer);
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthCardsBankedTest, "Lockdown.Rules.Growth.Cards.Banked",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGrowthCardsBankedTest::RunTest(const FString& Parameters)
+{
+    // Every banked offer is drawn when it is queued, so all batches show at once; any of them can be taken or rerolled,
+    // and one resolving leaves the others (and their ordinals and options) in queue order.
+    using namespace GrowthCardTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    const FLDGrowthBuild Build = Learned(Content, 3);
+    FLDProgressionState Bank = Queued(Content, 4);
+    bool bDrawn = false;
+    LDProgression::RefreshCardOffer(Content, Build, Bank, Secret, Contender, bDrawn);
+    bool bGood = TestTrue(TEXT("All four batches are drawn: the head and three banked"), bDrawn && Bank.CardOffer.IsSet()
+        && Bank.BankedOffers.Num() == 3 && Bank.CardQueue.Num() == 4);
+    if (!bGood) { return false; }
+    TSet<FGuid> Ids{Bank.CardOffer->OfferId};
+    for (int32 Index = 0; Index < Bank.BankedOffers.Num(); ++Index)
+    {
+        bGood &= TestEqual(FString::Printf(TEXT("Banked %d keeps its ordinal"), Index), int32(Bank.BankedOffers[Index].Ordinal), Index + 2);
+        bGood &= TestEqual(FString::Printf(TEXT("Banked %d has three options"), Index), Bank.BankedOffers[Index].Options.Num(), 3);
+        Ids.Add(Bank.BankedOffers[Index].OfferId);
+    }
+    bGood &= TestEqual(TEXT("Each batch has its own id"), Ids.Num(), 4);
+    // Taking from the third batch leaves the head and the others.
+    const FLDCardOfferState Third = Bank.BankedOffers[1];
+    FLDGrowthBuild Out;
+    FLDProgressionState After;
+    LDProgression::FCardPickOutcome Outcome;
+    bGood &= GrowthTestReason(*this, TEXT("Taking from a banked batch"), LDProgression::ApplyPickCard(Content, Build, Bank, Third.OfferId,
+        Third.Options[0], false, FLDCardTarget(), Live(), Out, After, Outcome), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("Only that batch resolves"), After.CardOffer->OfferId == Bank.CardOffer->OfferId && After.BankedOffers.Num() == 2
+        && After.BankedOffers[0].Ordinal == 2 && After.BankedOffers[1].Ordinal == 4 && After.CardQueue.Num() == 3
+        && Out.Cards.Num() == 1 && Out.Cards[0].OfferOrdinal == 3);
+    LDProgression::RefreshCardOffer(Content, Out, After, Secret, Contender, bDrawn);
+    bGood &= TestFalse(TEXT("Nothing is redrawn"), bDrawn);
+    // A banked batch rerolls in its own place.
+    FLDProgressionState Rerolled;
+    const FGuid Last = After.BankedOffers[1].OfferId;
+    bGood &= GrowthTestReason(*this, TEXT("Rerolling a banked batch"), LDProgression::ApplyRerollCards(Content, Out, After, Last, Secret,
+        Contender, Live(), Rerolled), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("The reroll replaces that batch only"), Rerolled.CardOffer->OfferId == After.CardOffer->OfferId
+        && Rerolled.BankedOffers[0].OfferId == After.BankedOffers[0].OfferId && Rerolled.BankedOffers[1].OfferId != Last
+        && Rerolled.BankedOffers[1].Ordinal == 4 && LDProgression::CardRerollsLeft(Rerolled) == LDProgression::CardRerollsLeft(After) - 1);
+    // A newly queued offer is drawn at the end.
+    uint16 First = 0, LastOrdinal = 0;
+    LDProgression::QueueCardOffers(Rerolled, ELDCardOfferSource::PvPKill, 1, First, LastOrdinal);
+    LDProgression::RefreshCardOffer(Content, Out, Rerolled, Secret, Contender, bDrawn);
+    bGood &= TestTrue(TEXT("A new batch is drawn at the end with the next ordinal"), bDrawn && Rerolled.BankedOffers.Num() == 3
+        && Rerolled.BankedOffers.Last().Ordinal == LastOrdinal && Rerolled.BankedOffers.Last().Source == ELDCardOfferSource::PvPKill);
+    // Taking the head moves the first banked batch up.
+    FLDProgressionState Headless;
+    FLDGrowthBuild HeadBuild;
+    bGood &= GrowthTestReason(*this, TEXT("Taking the head"), LDProgression::ApplyPickCard(Content, Out, Rerolled, Rerolled.CardOffer->OfferId,
+        Rerolled.CardOffer->Options[0], false, FLDCardTarget(), Live(), HeadBuild, Headless, Outcome), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("The first banked batch becomes the head"), Headless.CardOffer.IsSet()
+        && Headless.CardOffer->OfferId == Rerolled.BankedOffers[0].OfferId && Headless.BankedOffers.Num() == 2);
     return bGood;
 }
 

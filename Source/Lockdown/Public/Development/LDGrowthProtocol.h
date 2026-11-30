@@ -352,6 +352,8 @@ struct LOCKDOWN_API FLDProgressionView
     UPROPERTY() uint16 QueuedCardOffers = 0;
     UPROPERTY() bool bHasCardOffer = false;
     UPROPERTY() FLDCardOfferView CardOffer;
+    // The drawn offers behind it, in queue order: every banked batch shows at once and any of them can be picked or rerolled.
+    UPROPERTY() TArray<FLDCardOfferView> BankedOffers;
     UPROPERTY() int32 CardRerolls = 0;
     UPROPERTY() FLDDemoContentDigest CatalogDigest;
     // Spec §3.13 the rest shop.

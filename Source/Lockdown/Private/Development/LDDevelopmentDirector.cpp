@@ -434,6 +434,15 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
         View.CardOffer.Source = Offer.Source;
         View.CardOffer.Options = Offer.Options;
     }
+    for (const FLDCardOfferState& Offer : Progression.BankedOffers)
+    {
+        FLDCardOfferView& Row = View.BankedOffers.AddDefaulted_GetRef();
+        Row.OfferId = Offer.OfferId;
+        Row.Ordinal = Offer.Ordinal;
+        Row.OfferRevision = Offer.Revision;
+        Row.Source = Offer.Source;
+        Row.Options = Offer.Options;
+    }
     View.CardRerolls = LDProgression::CardRerollsLeft(Progression);
     View.CatalogDigest = Definitions.Identity.Root;
     const FLDDemoShopParameters& ShopTerms = Definitions.Parameters.Shop;
@@ -734,12 +743,13 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     case ELDBuildCommandKind::SkipCards:
     case ELDBuildCommandKind::RerollCards:
     {
-        // The offer guards: the current offer by id, then its revision.
-        if (!Progression.CardOffer.IsSet() || Progression.CardOffer->OfferId != Command.OfferId)
+        // The offer guards: a drawn offer (the head or a banked one) by id, then its revision.
+        const FLDCardOfferState* Named = LDProgression::FindCardOffer(Progression, Command.OfferId);
+        if (!Named)
         {
             return Reject(ELDGrowthReason::NoCardOffer);
         }
-        if (Command.OfferRevision != Progression.CardOffer->Revision)
+        if (Command.OfferRevision != Named->Revision)
         {
             return Reject(ELDGrowthReason::OfferGuardStale);
         }
@@ -1489,8 +1499,9 @@ void ALDDevelopmentDirector::DrawCardHead(const FGuid& ContenderId, FRecord& Rec
     }
     if (bDrawn)
     {
-        const FLDCardOfferState& Offer = Record.Progression.CardOffer.GetValue();
-        // Host playtest record of the cards shown.
+        // Host playtest record of the cards shown: the newest drawn offer (the last banked one, else the head).
+        const FLDCardOfferState& Offer = Record.Progression.BankedOffers.IsEmpty() ? Record.Progression.CardOffer.GetValue()
+            : Record.Progression.BankedOffers.Last();
         UE_LOG(LogLDGrowth, Log, TEXT("LD_CARD_OFFER t=%lld contender=%s ordinal=%u source=%s level=%u cards=%s queued=%d"), NowMs,
             *LDLog::Id(ContenderId), uint32(Offer.Ordinal), *LDLog::EnumName(Offer.Source), uint32(Record.Build.Level),
             *FString::JoinBy(Offer.Options, TEXT(","), [](FName Id) { return Id.ToString(); }), Record.Progression.CardQueue.Num());
@@ -1627,6 +1638,7 @@ ELDGrowthReason ALDDevelopmentDirector::DevApplyBreakoutPreset(const FGuid& Cont
     NewProgression.CumulativeXP = XP;
     NewProgression.CardQueue.Reset();
     NewProgression.CardOffer.Reset();
+    NewProgression.BankedOffers.Reset();
     const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), true, Permit);
     if (Reason == ELDGrowthReason::None)
     {
