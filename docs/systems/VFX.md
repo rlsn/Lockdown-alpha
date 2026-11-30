@@ -329,16 +329,15 @@
 
 | 层 | 取值 | 表现 · 资产 | 状态 |
 | --- | --- | --- | --- |
-| 投送 · 锁定 | `Unit` | 动作 `QN_Melee_Hook`（单手投掷族）；前摇 `NS_LDCastAim`（带电时 `NS_LDZapCharge` 手部蓄电）；释放 `NS_LDElbowRelease` 伸到合成射程；命中 `NS_LDElbowHit` + 尘环 0.32 | IMPLEMENTED |
-| 投送 · 方向 | `DirectionProjectile` | 动作 `QN_OverhandThrow`；前摇 `NS_LDHoseTell` 地面带，长度为射程、半宽为飞行半径（至少 30 cm）；载体为服务器的飞行物（`Chalk`/`ChalkReturn`，`NS_LDFlightChalk`） | IMPLEMENTED |
-| 投送 · 投掷 | `GroundPoint` | 重砸族（无专属动作）；前摇 `NS_LDCastAim`；落点由服务器的落点预告画出（`BookShadow`，落点半径） | IMPLEMENTED |
-| 投送 · 自身 | `Self` | 动作 `QN_Sword_Block`（架势族）；有自身范围时前摇 `NS_LDSeetheTell`、释放 `NS_LDSeetheBurst`，半径取合成范围；没有范围时前摇 `NS_LDCastBrace`、释放 `NS_LDBraceRelease` | IMPLEMENTED |
-| 元素 | 主元素 + 其余点缀 | 主元素给前摇、释放与冲刺拖尾上色（`LDHitVfx::CastLookOf`、`ElementInk`），瞄准类释放的爆发换成该元素的预设；第一个点缀元素在脚下加一圈 `NS_LDCastBrace` | IMPLEMENTED |
-| 元素命中附着 | 主元素 | 水：命中归到 `Hose` 击打，`NS_LDWaterHit`；电：归到 `Zap` 击打，`NS_LDChain` 从手或上一个被击者连过来；冰：`NS_LDChillHit`；火：`NS_LDFireHit`（按命中外观）；腐：`NS_元素_腐命中`（湿拍、酸液沿击打方向迸溅落地、躯干上几个水泡、下沉的浊雾），没有模块命中时代替通用重击命中 | IMPLEMENTED |
-| 效果模块 | 击退、拉近、眩晕、减速、区域、书包、陷阱、护盾、治疗、交换、反射、弹跳、回旋、穿透、冲撞、增益（`LDCastLook::EOp`） | 命中按模块取（`LDSliceVfx::SkillSystemsOf`）：推开 `NS_LDRamHit` + 尘环 0.5，拉近 `NS_LDGrabHit` + 尘环 0.32；交换的受击带命中标志 `Swapped`，被移动的身体落位处播 `NS_技能_交换落位`（一道冷光穿身、地面收拢细圈、暗擦痕；施法者一端没有公开的落点，不画）；治疗在释放时给施法者拾取光；区域、书包墙与陷阱是服务器公开的地面效果（§7.5、§7.8）；控制与位移状态见 §7.6 | IMPLEMENTED |
-| 威胁档 | `None` / `Strike` / `Heavy` | 重：脚下加一圈 150 cm `NS_LDCastBrace`，颜色按标记（控制金、位移红、纯伤害热橙），前摇边缘亮度 ×`HeavyEdgeGlow`；位移的自身范围再在半径处加 `NS_LDRingDanger` | IMPLEMENTED |
+| 投送 · 锁定 | `Unit` | 动作 `QN_Melee_Hook`（单手投掷族）；前摇 `NS_LDCastAim`（带电时 `NS_LDZapCharge` 手部蓄电）；释放 `NS_LDElbowRelease` 伸到合成射程；命中 `NS_LDElbowHit` + 尘环 0.32 | USER APPROVED |
+| 投送 · 方向 | `DirectionProjectile` | 动作 `QN_OverhandThrow`；前摇 `NS_LDHoseTell` 地面带，长度为射程、半宽为飞行半径（至少 30 cm）；载体为服务器的飞行物（`Chalk`/`ChalkReturn`，`NS_LDFlightChalk`） | USER APPROVED |
+| 投送 · 投掷 | `GroundPoint` | 重砸族（无专属动作）；前摇 `NS_LDCastAim`；落点由服务器的落点预告画出（`BookShadow`，落点半径） | USER APPROVED |
+| 投送 · 自身 | `Self` | 动作 `QN_Sword_Block`（架势族）；有自身范围时前摇 `NS_LDSeetheTell`、释放 `NS_LDSeetheBurst`，半径取合成范围；没有范围时前摇 `NS_LDCastBrace`、释放 `NS_LDBraceRelease` | USER APPROVED |
+| 元素 | 主元素 + 其余点缀 | 主元素给前摇、释放与冲刺拖尾上色（`LDHitVfx::CastLookOf`、`ElementInk`），瞄准类释放的爆发换成该元素的预设；第一个点缀元素在脚下加一圈 `NS_LDCastBrace` | USER APPROVED |
+| 元素命中附着 | 主元素 | 水：命中归到 `Hose` 击打，`NS_LDWaterHit`；电：归到 `Zap` 击打，`NS_LDChain` 从手或上一个被击者连过来；冰：`NS_LDChillHit`；火：`NS_LDFireHit`（按命中外观）；腐：`NS_元素_腐命中`（湿拍、酸液沿击打方向迸溅落地、躯干上几个水泡、下沉的浊雾），没有模块命中时代替通用重击命中 | USER APPROVED |
+| 效果模块 | 击退、拉近、眩晕、减速、区域、书包、陷阱、护盾、治疗、交换、反射、弹跳、回旋、穿透、冲撞、增益（`LDCastLook::EOp`） | 命中按模块取（`LDSliceVfx::SkillSystemsOf`）：推开 `NS_LDRamHit` + 尘环 0.5，拉近 `NS_LDGrabHit` + 尘环 0.32；交换的受击带命中标志 `Swapped`，被移动的身体落位处播 `NS_技能_交换落位`（一道冷光穿身、地面收拢细圈、暗擦痕；施法者一端没有公开的落点，不画）；治疗在释放时给施法者拾取光；区域、书包墙与陷阱是服务器公开的地面效果（§7.5、§7.8）；控制与位移状态见 §7.6 | USER APPROVED |
+| 威胁档 | `None` / `Strike` / `Heavy` | 重：脚下加一圈 150 cm `NS_LDCastBrace`，颜色按标记（控制金、位移红、纯伤害热橙），前摇边缘亮度 ×`HeavyEdgeGlow`；位移的自身范围再在半径处加 `NS_LDRingDanger` | USER APPROVED |
 
-- 多元素的配色、点缀圈和重击前摇是否够清楚，需要实机画面检查。
 - 白板飞行物随观察协议带上命中的元素（`FLDObservedProjectileView::Elements`），飞行表现按主元素上色；冰、腐的释放区域是
   `AreaChill`、`AreaRot`，与同元素地面状态同一套表现（`NS_LDIceGround`、`NS_LDMiasmaGround`）。
 - 电元素经飞行物或落点命中时，电弧从被击者身前短跳上身，不从施法者手里拉过来；锁定与连锁仍从手或上一个被击者连。
