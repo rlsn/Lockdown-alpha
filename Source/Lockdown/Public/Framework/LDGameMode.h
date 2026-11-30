@@ -354,7 +354,7 @@ private:
     friend class FLDReconnectProtectionTest;
     friend class FLDControlFeelElevationAimAndClipTest;
     friend bool LDTestRunDashOrderRetention(class FAutomationTestBase&);
-    friend bool LDTestRunSwapMotionRebase(class FAutomationTestBase&);
+    friend bool LDTestRunSwapMotionRebase(class FAutomationTestBase&, bool);
     friend class FLDDemoCoreProbe;
     friend class FLDRewardSettlementTest;
     friend class FLDCaptureInsideStepTest;
