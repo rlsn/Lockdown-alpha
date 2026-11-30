@@ -98,10 +98,10 @@ def expected_world_projection(compilation):
         "SpawnValidationRadiusCm": rational(world["placement"]["spawn_validation_radius_cm"]),
         "ParameterRefs": world["parameter_refs"],
         "Anchors": [{
-            "Id": row["id"], "Kind": ("Spawn", "Camp", "Capture", "Dorm", "Airdrop", "BossWaypoint", "MiniFlag",
-                                      "Locker", "RestSpawn", "RestService", "TrainingDummy", "FinalSpawn",
-                                      "PKSpawn", "PKThrow", "PKSignup", "FinalTurf",
-                                      "FinalDelivery").index(row["kind"]),
+            # ELDDemoWorldAnchorKind numbers (10 and 12-14 are retired).
+            "Id": row["id"], "Kind": {"Spawn": 0, "Camp": 1, "Capture": 2, "Dorm": 3, "Airdrop": 4, "BossWaypoint": 5,
+                                      "MiniFlag": 6, "Locker": 7, "RestSpawn": 8, "RestService": 9, "FinalSpawn": 11,
+                                      "FinalTurf": 15, "FinalDelivery": 16}[row["kind"]],
             "SurfaceId": row["surface_id"], "PositionCm": point(row["position_cm"]), "PrototypeId": "",
             "Members": [{"Id": member["id"], "PositionCm": point(member["position_cm"]), "PrototypeId": ""}
                         for member in row.get("members", [])],
@@ -810,7 +810,6 @@ def expected_projection(compilation):
         )},
         "World": {dest: data["world"][source] for source, dest in (
             ("map_id", "MapId"), ("spawn_ids", "SpawnIds"), ("camp_ids", "CampIds"), ("capture_id", "CaptureId"),
-            ("pk_spawn_ids", "PKSpawnIds"), ("pk_throw_id", "PKThrowId"),
         )},
         "Display": [{
             "Id": row["id"], "Namespace": row["namespace"], "NameKey": row["name_key"], "NameText": row["name_text"],

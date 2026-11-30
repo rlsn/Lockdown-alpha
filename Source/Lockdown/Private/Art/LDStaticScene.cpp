@@ -86,7 +86,7 @@ bool LDStaticScene::Read(const UWorld& World, const ULDArtCatalog& Assets,
         }
     }
     Hidden.Sort();
-    if (Placements.IsEmpty()) { return Fail(TEXT("The saved Demo map contains no editable scene visuals.")); }
+    // A map whose art is all its author's own (untagged) actors has no scene visuals; the index is then empty.
     Error.Reset(); return true;
 }
 
@@ -165,27 +165,19 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
     TMap<FString, FString> Prototypes;
     TMap<FString, const AActor*> Points;
     TArray<FString> FieldStartIds;
-    TMap<FString, const ALDLayoutPoint*> SharedTraining;
     auto Fail = [&](const FString& Why) { Error = Why; return false; };
     for (const AActor* Actor : World.PersistentLevel->Actors)
     {
         if (!Actor || Actor->IsEditorOnly()) { continue; }
         if (Actor == World.GetDefaultBrush()) { continue; }
         if (bForPlay && (!Value(*Actor,TEXT("LDSceneAnchor:")).IsEmpty()
-            || !Value(*Actor,TEXT("LDSceneMember:")).IsEmpty()
-            || (Cast<ALDLayoutPoint>(Actor) && CastChecked<ALDLayoutPoint>(Actor)->bSharedTrainingDummy)))
+            || !Value(*Actor,TEXT("LDSceneMember:")).IsEmpty()))
         {
             for (const AActor* Parent=Actor->GetAttachParentActor();Parent;Parent=Parent->GetAttachParentActor())
             {
                 if (Parent->IsEditorOnly())
                 { return Fail(TEXT("Runtime layout point has an editor-only attachment ancestor that cook would strip: ")+Actor->GetPathName()+TEXT(" -> ")+Parent->GetPathName()); }
             }
-        }
-        if (const auto* Layout = Cast<ALDLayoutPoint>(Actor); Layout && Layout->bSharedTrainingDummy)
-        {
-            if (!bForPlay) { return Fail(TEXT("Shared training points are authored in the saved level; the source snapshot exporter does not support them.")); }
-            SharedTraining.Add(Layout->SharedTrainingId(), Layout);
-            continue;
         }
         if (!bForPlay && !Actor->ActorHasTag(LDDemoWorld::StaticGeometryTag))
         {
@@ -530,17 +522,6 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
             if (!Home) { return Fail(TEXT("Missing camp member home point: ") + Member.Id); }
             Member.PositionCm = Point(Home->GetActorLocation());
         }
-    }
-    TArray<FString> SharedIds;
-    SharedTraining.GetKeys(SharedIds);
-    SharedIds.Sort();
-    for (const FString& Id : SharedIds)
-    {
-        auto& Anchor = Out.Anchors.AddDefaulted_GetRef();
-        Anchor.Id = Id;
-        Anchor.Kind = ELDDemoWorldAnchorKind::TrainingDummy;
-        Anchor.SurfaceId = Base.Surfaces[0].Id;
-        Anchor.PositionCm = Point(SharedTraining[Id]->GetActorLocation());
     }
     bool HasFinalPoint = false;
     for (int32 Slot = 0; Slot < LDDemoWorld::FinalSpawns; ++Slot)

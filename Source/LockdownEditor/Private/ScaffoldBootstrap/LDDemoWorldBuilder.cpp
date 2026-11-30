@@ -595,13 +595,12 @@ bool LDDemoWorldBuilder::RefreshLayoutPoints(UWorld& World,const FLDDemoWorldGeo
     }
     // Every other layout point by its semantic id: player starts by their start tag, the rest by LDSceneAnchor tags.
     // A point is live when the definition declares it or the play projection instances it from the level: a point whose
-    // LDScenePrototypeAnchor names a declared camp or airdrop, or a shared training dummy (LDStaticScene). The rest is
+    // LDScenePrototypeAnchor names a declared camp or airdrop (LDStaticScene). The rest is
     // stale; the layout belongs to its author, so a stale point is reported for him to delete, never destroyed here.
     TSet<FString> Declared;
     for(const auto& Anchor:Geometry->Anchors){Declared.Add(Anchor.Id);}
     const auto Instanced=[&](const AActor& Actor)
     {
-        if(const auto* Layout=Cast<ALDLayoutPoint>(&Actor);Layout&&Layout->bSharedTrainingDummy){return true;}
         const FString PrototypeId=LDStaticScene::Value(Actor,TEXT("LDScenePrototypeAnchor:"));
         return !PrototypeId.IsEmpty()&&Geometry->Anchors.ContainsByPredicate([&](const auto& A)
         {return A.Id==PrototypeId&&(A.Kind==ELDDemoWorldAnchorKind::Camp||A.Kind==ELDDemoWorldAnchorKind::Airdrop);});

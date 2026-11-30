@@ -476,8 +476,7 @@ double MinimapArea(const TArray<FVector2D>& Polygon)
 // The rest room's anchors: everything else, the final's turfs, gates and entries included, belongs to the field.
 LDMinimap::ERegion MinimapRegionOf(ELDDemoWorldAnchorKind Kind)
 {
-    if(Kind==ELDDemoWorldAnchorKind::RestSpawn||Kind==ELDDemoWorldAnchorKind::RestService||Kind==ELDDemoWorldAnchorKind::TrainingDummy
-        ||Kind==ELDDemoWorldAnchorKind::PKSignup){return LDMinimap::RestRegion;}
+    if(Kind==ELDDemoWorldAnchorKind::RestSpawn||Kind==ELDDemoWorldAnchorKind::RestService){return LDMinimap::RestRegion;}
     return LDMinimap::FieldRegion;
 }
 bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDDemoWorldGeometry& Geometry,const FLDDemoContentDefinitions& Approved,const FBox2D& Ground,FString& Error)
@@ -599,10 +598,8 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::BossWaypoint){Site.Kind=FLDMinimapStatic::ESite::BossWaypoint;}
         // P6 spec §11.3: lockers show only while out and mini flags only while live (public match view).
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::Locker||Anchor.Kind==ELDDemoWorldAnchorKind::MiniFlag){continue;}
-        // #198: rest-space anchors (and the unused PK ones) are not field sites.
-        else if(Anchor.Kind==ELDDemoWorldAnchorKind::PKSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::PKThrow
-            ||Anchor.Kind==ELDDemoWorldAnchorKind::PKSignup||Anchor.Kind==ELDDemoWorldAnchorKind::RestSpawn
-            ||Anchor.Kind==ELDDemoWorldAnchorKind::RestService||Anchor.Kind==ELDDemoWorldAnchorKind::TrainingDummy
+        // #198: rest-space anchors are not field sites.
+        else if(Anchor.Kind==ELDDemoWorldAnchorKind::RestSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::RestService
             ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::FinalTurf
             ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalDelivery){continue;}
         else{Error=Anchor.Id+TEXT(": unsupported anchor kind.");return false;}

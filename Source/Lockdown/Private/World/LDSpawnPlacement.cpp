@@ -288,12 +288,10 @@ bool ULDMapRegistry::SelectSpawnAnchor(const FLDSpawnRequestKey& Request, FName 
         Out=MoveTemp(Replay);
         return true;
     }
-    // The current map supplies field, rest and final anchors; PK retains its fixed ring identities.
-    const auto& Refs=Content->Get().World;
+    // The current map supplies field, rest and final anchors.
     const FString AnchorId=Anchor.ToString();
-    if (!FieldSpawnAnchors().Contains(Anchor) && !Refs.PKSpawnIds.Contains(AnchorId)
-        && !IsRestSpawn(Geometry.Get(),Anchor) && !IsFinalSpawn(Geometry.Get(),Anchor))
-    { Error=FString::Printf(TEXT("%s is not an approved field, rest, PK, or final spawn anchor."),*AnchorId); return false; }
+    if (!FieldSpawnAnchors().Contains(Anchor) && !IsRestSpawn(Geometry.Get(),Anchor) && !IsFinalSpawn(Geometry.Get(),Anchor))
+    { Error=FString::Printf(TEXT("%s is not an approved field, rest or final spawn anchor."),*AnchorId); return false; }
     Out=RecordSpawnSelection(Request,Anchor);
     Error.Reset();
     return true;

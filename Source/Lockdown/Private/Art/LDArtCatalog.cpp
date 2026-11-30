@@ -247,7 +247,8 @@ bool ULDArtCatalog::Resolve(FLDArtResolved& Out, FString& Error) const
         if (!Prop.Mesh) { return ArtFail(Error, TEXT("Prop has no static mesh: ") + Prop.Id); }
         PropsById.Add(Prop.Id, &Prop);
     }
-    if (Decorations.IsEmpty()) { return ArtFail(Error, TEXT("The catalog places no decoration.")); }
+    // Decorations index the saved map's tagged visuals (LDStaticScene::Read); a map whose art is all its author's own
+    // actors has none.
     for (int32 Index = 0; Index < Decorations.Num(); ++Index)
     {
         const FLDArtDecoration& Decoration = Decorations[Index];

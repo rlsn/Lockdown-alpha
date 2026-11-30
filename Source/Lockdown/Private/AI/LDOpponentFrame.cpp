@@ -72,9 +72,7 @@ bool ReadPublicPOIs(const FLDDemoWorldGeometry& World, const FLDDemoContentSnaps
         // P6 spec §11.3: a locker is a place only while it is out (the public match view).
         if (Anchor.Kind == ELDDemoWorldAnchorKind::Locker) { continue; }
         // Rest-only places are supplied separately and never considered by field decisions.
-        if (Anchor.Kind == ELDDemoWorldAnchorKind::PKSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::PKThrow
-            || Anchor.Kind == ELDDemoWorldAnchorKind::PKSignup || Anchor.Kind == ELDDemoWorldAnchorKind::RestSpawn
-            || Anchor.Kind == ELDDemoWorldAnchorKind::RestService || Anchor.Kind == ELDDemoWorldAnchorKind::TrainingDummy
+        if (Anchor.Kind == ELDDemoWorldAnchorKind::RestSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::RestService
             || Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf || Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery) { continue; }
         FLDOpponentPOI POI;
         POI.Id = FName(*Anchor.Id);

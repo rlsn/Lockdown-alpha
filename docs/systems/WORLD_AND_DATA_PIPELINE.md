@@ -12,7 +12,7 @@
 
 ## 标准关卡编辑与同步
 
-正式关卡 `L_Demo` 在 UE 编辑器中直接编辑保存：普通静态网格体、装饰、材质和灯光保存即可 Play，碰撞、地面与视线直接读取当前关卡原生物理体。`Scripts\SyncDemoMap.ps1` 将保存地图中的 `LDSceneAnchor:<id>` 布局点投影进 `SourceData\World\demo_world.json`。
+正式关卡 `L_Demo` 在 UE 编辑器中直接编辑保存：普通静态网格体、装饰、材质和灯光保存即可 Play，碰撞、地面与视线直接读取当前关卡原生物理体。地图的美术就是作者自己的 Actor：美术目录 `DA_ArtCatalog` 的装饰索引只收带 `LDSceneVisual` 标签的可视网格体（`ImportDemoArt.ps1 -Mode Import` 从保存地图读取），当前地图没有这类网格体，索引为空。`Scripts\SyncDemoMap.ps1` 将保存地图中的 `LDSceneAnchor:<id>` 布局点投影进 `SourceData\World\demo_world.json`。
 
 | 位置 | 角色 |
 | --- | --- |
@@ -29,7 +29,7 @@
 `LDSceneAuthoringLibrary::GameplayTraversalAudit` 在编辑器中读取实际碰撞、原生导航和角色胶囊，检查出入口、通道宽度、碰撞外扩和合法脚点路径。保存地图的回归入口是 `Lockdown.Rules.StaticScene.MapTraversal`。单出口区域计入诊断。窄通道以实际角色胶囊跨过导航连接处的结果为准。营地成员须具备原生地面支撑和落点净空，通往营地中心与旗杆的路径及失败坐标由营地审计单独记录。旗杆与出生点的路径仍是开局必要条件。
 
 公共休息室、野外与终局战场共用唯一地面与连接：
-- **休息室与旧 PK 定位点**（不进入野外随机出生池）：`rest_spawn_0..7`、`rest_service_1..3`（休息室布局与可达路径参考，服务本身均在工坊台内提交）、`training_dummy_0..7`、`pk_signup_0..7`、`pk_spawn_0..7`（每 45° 一个，相邻至少 950 cm）、`pk_throw`。假人与 PK 点仍是地图数据并照常校验，玩法不再生成假人或举行 PK。
+- **休息室定位点**（不进入野外随机出生池）：`rest_spawn_0..7`、`rest_service_1..3`（休息室布局与可达路径参考，服务本身均在工坊台内提交）。
 - **终局定位点**（摆在野外街道上）：入场口 `final_spawn_0..7`（每个座位一个）、地盘 `final_turf_0..2` 与投递口 `final_delivery_0..1`；路线检查见[关卡创作约束](../LEVEL_AUTHORING_CONTRACT.md)。
 - **两类可选锚点**（支持作者移动、复制与不低于下限的删除，复制 ID 为 `<原id>_copy_<8位hex>`）：`mini_flag_*`（3–16 个）与 `locker_*`（6–32 个），作用圆须落在合法地面且避开营地净空圈，仅在事件预告/出现期间显示在小地图上。
 

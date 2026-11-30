@@ -83,14 +83,9 @@ void ALDLayoutPoint::OnConstruction(const FTransform& Transform)
 }
 
 #if WITH_EDITOR
-void ALDLayoutPoint::ConfigureTrainingCopy()
+void ALDLayoutPoint::ConfigureCopy()
 {
     if (!GetWorld() || GetWorld()->IsGameWorld()) { return; }
-    for (FName Tag : Tags)
-    {
-        if (Tag.ToString().StartsWith(TEXT("LDSceneAnchor:training_dummy_")))
-        { bSharedTrainingDummy = true; break; }
-    }
     // Copies of explicitly typed camp/drop instances keep their template but get a distinct saved identity.
     const bool bInstanced = Tags.ContainsByPredicate([](FName Tag)
     { return Tag.ToString().StartsWith(TEXT("LDScenePrototypeAnchor:")); });
@@ -112,12 +107,12 @@ void ALDLayoutPoint::ConfigureTrainingCopy()
 void ALDLayoutPoint::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
     Super::PostDuplicate(DuplicateMode);
-    if (DuplicateMode == EDuplicateMode::Normal) { ConfigureTrainingCopy(); }
+    if (DuplicateMode == EDuplicateMode::Normal) { ConfigureCopy(); }
 }
 
 void ALDLayoutPoint::PostEditImport()
 {
     Super::PostEditImport();
-    ConfigureTrainingCopy();
+    ConfigureCopy();
 }
 #endif
