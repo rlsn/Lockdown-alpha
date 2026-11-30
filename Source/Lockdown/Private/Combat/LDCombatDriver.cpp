@@ -96,8 +96,8 @@ int64 ALDCombatDirector::NextDueMs(int64 NowMs) const
         Consider(Mode->NextPacingDueMs());
         // #198 session D: PK ring ticks and throw landings.
         if (Mode->PKDirector) { Consider(Mode->PKDirector->NextDueMs()); }
-        // Opening time and the Solo completion must each be an exact step boundary; a resume inside a paused
-        // contest is closed at its own instant by CaptureCompletesInsideStep, so it adds no stop here.
+        // Opening time, the Solo completion, the mint and the reopening are each an exact step boundary; a resume
+        // inside a paused contest completes at its own instant when the step's Capture reduces it.
         Consider(Mode->NextCaptureDueMs());
         // A cleared camp refreshes exactly at its integer deadline, not on the following boundary.
         if (Mode->Camps) { Consider(Mode->Camps->NextRefreshDueMs()); }
@@ -188,16 +188,7 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
             return true;
         },Error))
         { return false; }
-        // A paused holder who becomes sole again during this motion and is due before the step's end wins at that
-        // instant: the step's later boundary instant must not act, so only owed rewards settle before Capture.
-        const bool bCaptureInside=Mode->CaptureCompletesInsideStep();
-        const bool bWorldRan=bCaptureInside
-            ? Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::DeathsAndRewards,[&](const FLDGameplayWritePermit& Permit)
-            {
-                if (!Mode->Growth) { Error=TEXT("Death rewards require the growth domain of this match."); return false; }
-                return RunRewardRetries(Permit,Error);
-            },Error)
-            : (Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::Session,[&](const FLDGameplayWritePermit& Permit)
+        const bool bWorldRan=Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::Session,[&](const FLDGameplayWritePermit& Permit)
             { return Mode->ExpireProtections(Permit,Error); },Error)
             && Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::Actions,[&](const FLDGameplayWritePermit& Permit)
             { return RunActions(Permit,Error); },Error)
@@ -234,7 +225,7 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
                     && Mode->LockTimelineBuild(Permit,Error)
                     // #198 session D: a settled PK pays its frozen awards once.
                     && (!Mode->PKDirector || Mode->PKDirector->ProcessTransactions(Permit,Error));
-            },Error));
+            },Error);
         if (!bWorldRan
             || !Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::Capture,[&](const FLDGameplayWritePermit& Permit)
             { return Mode->ExecuteCapturePhase(Permit,Error); },Error)

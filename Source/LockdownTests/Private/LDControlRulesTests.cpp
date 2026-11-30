@@ -221,7 +221,7 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
         return FLDCaptureEventTime::FromSeconds(Seconds, Event.Time, Error) && Mode->CaptureReducer.Enqueue(Event, Error);
     };
     // Open at 0 with a 100 ms spray; the rival sprays alone from 1 ms, the others stay outside.
-    if (!Mode->CaptureReducer.Begin(0, 100, 5000, Error)
+    if (!Mode->CaptureReducer.Begin(0, 100, 5000, 12000, Error)
         || !Fact(ELDCaptureEventKind::Joined, RivalBody, .001, ELDCommitPhase::RespawnsAndWorld, true)
         || !Fact(ELDCaptureEventKind::Joined, AttackerBody, .001, ELDCommitPhase::RespawnsAndWorld, false)
         || !Fact(ELDCaptureEventKind::Joined, ControllerBody, .001, ELDCommitPhase::RespawnsAndWorld, false))

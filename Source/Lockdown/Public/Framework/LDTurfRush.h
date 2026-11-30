@@ -3,7 +3,15 @@
 #include "CoreMinimal.h"
 
 // Turf Rush (App Spec §2.2): emblems minted by the turfs, carried to a delivery gate and delivered for one point each.
-// Pure rules sampled at authority boundaries; the turfs themselves are FLDCaptureReducer instances in mint mode.
+// Pure rules sampled at authority boundaries; the turfs themselves are FLDCaptureReducer instances.
+
+// The match result a Capture phase decided at DueAtMs (a winning delivered score); Close locks it. An invalid Winner
+// is a same-instant tie that nobody wins.
+struct FLDTurfWin
+{
+    FGuid Winner;
+    int64 DueAtMs = 0;
+};
 
 struct FLDTurfRushParams
 {

@@ -56,7 +56,7 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
     CaptureCircle = Circles[0];
     ++CaptureCircleSerial;
     CaptureReducer.SetShowdownRatchets(ContentParams.ShowdownSprayRatchetMs, ContentParams.ShowdownGuardRatchetMs);
-    if (!CaptureReducer.SetMintMode(Settings.CooldownMs, Error) || !TurfRush.Begin(Rush, Gates, Error)) { return false; }
+    if (!TurfRush.Begin(Rush, Gates, Error)) { return false; }
     ExtraTurfs.Reset();
     for (int32 Index = 1; Index < Circles.Num(); ++Index)
     {
@@ -140,7 +140,7 @@ void ALDGameMode::LogTurfEvents(const TArray<FLDTurfEvent>& Events) const
     }
 }
 
-bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDCaptureProposal>& Proposal, bool& bOutChanged, FString& Error)
+bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool& bOutChanged, FString& Error)
 {
     bOutChanged = false;
     if (!TurfRush.IsActive()) { return true; }
@@ -219,11 +219,7 @@ bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDCaptureProposal>& Propos
         TArray<FLDTurfStanding> Rows;
         FillTurfStandings(Rows);
         Rows.RemoveAll([&](const FLDTurfStanding& Row) { return !Reached.Contains(Row.Contender); });
-        FLDCaptureProposal Win;
-        Win.Epoch = CaptureReducer.GetEpoch();
-        Win.Winner = FLDTurfRush::ResolveSameInstant(Rows);
-        Win.DueAtMs = AtMs;
-        Proposal = Win;
+        Proposal = FLDTurfWin{FLDTurfRush::ResolveSameInstant(Rows), AtMs};
     }
     return true;
 }

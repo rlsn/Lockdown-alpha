@@ -255,10 +255,6 @@ public:
     bool IsBountyDeath(const FLDDeathKey& Key) const { return BountyDeaths.Contains(Key); }
     // A world owner (the camp director's Boss) changed what the public match view shows.
     void MarkPublicMatchDirty() { bPublicMatchDirty = true; }
-    // Right after Motion: whether this step's motion completes a guard strictly before the step's end (a guard a
-    // sole sprayer paused resumes). If so the driver skips the later gameplay phases of the step, retries owed
-    // rewards, and Capture/Close lock the result at that earlier instant.
-    bool CaptureCompletesInsideStep();
     // Driver phase entries, called in order after Transactions with the matching permit.
     bool ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FString& Error);
     // Locks the unique result and closes the write gate before any cleanup or publication.
@@ -422,8 +418,6 @@ private:
     bool bAuthorityPhaseExecuted = false;
     // A settlement boundary repeats the instant of a held capture completion: DeathsAndRewards retries, then Close.
     bool bSettlementStep = false;
-    // This step's motion completes the capture before the step's end; set after Motion, reset per step.
-    bool bCaptureCompletesInsideStep = false;
     ELDCommitPhase LastAuthorityPhase = ELDCommitPhase::Session;
     bool InitializeAuthorityCore(FString& Error);
     bool AvailableAuthorityTime(int64& ThroughMs, FString& Error);
@@ -548,7 +542,7 @@ private:
     const FLDCaptureReducer& TurfReducer(int32 Index) const { return Index == 0 ? CaptureReducer : ExtraTurfs[Index - 1].Reducer; }
     const FLDCaptureCircle& TurfCircle(int32 Index) const { return Index == 0 ? CaptureCircle : ExtraTurfs[Index - 1].Circle; }
     // After every turf closed this boundary: mints, drops, pickups and deliveries; a winning score proposes the result.
-    bool StepTurfRush(int64 AtMs, TOptional<FLDCaptureProposal>& Proposal, bool& bOutChanged, FString& Error);
+    bool StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool& bOutChanged, FString& Error);
     void LogTurfEvents(const TArray<FLDTurfEvent>& Events) const;
     // The objective standing of every present contender (score, turfs owned, banked guard).
     void FillTurfStandings(TArray<FLDTurfStanding>& Rows) const;
@@ -608,8 +602,8 @@ private:
     bool PayPacingReward(const FGuid& Recipient, FName Event, uint64 Serial, ELDFieldRewardKind Offer,
         const FLDGameplayWritePermit& Permit, FString& Error);
     TMap<FGuid, FLDCaptureTrack> CaptureTracks;
-    TOptional<FLDCaptureProposal> PendingCapture;
-    // The boundary whose Capture decided PendingCapture (its win may lie earlier in the step).
+    TOptional<FLDTurfWin> PendingCapture;
+    // The boundary whose Capture decided PendingCapture.
     int64 PendingCaptureAtMs = 0;
     TSet<FLDDeathKey> CountedDeaths;
     TArray<FLDKillNotice> KillNotices;

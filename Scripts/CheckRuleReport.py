@@ -156,7 +156,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Combat.Events.HitBudget",
         "Lockdown.Rules.Combat.Events.ProjectileCounterplay",
         "Lockdown.Rules.DemoCore.BodyIdentity",
-        "Lockdown.Rules.DemoCore.CaptureCompletesInsideStep",
+        "Lockdown.Rules.DemoCore.CaptureInsideStep",
         "Lockdown.Rules.DemoCore.CheckedTime",
         "Lockdown.Rules.DemoCore.ClockProjection",
         "Lockdown.Rules.DemoCore.RewardSettlementBeforeClose",

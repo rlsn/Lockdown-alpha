@@ -23,20 +23,6 @@ int64 ALDGameMode::NextCaptureDueMs() const
     return Due;
 }
 
-bool ALDGameMode::CaptureCompletesInsideStep()
-{
-    // Only between Motion and every later phase: afterwards the boundary instant already has side effects.
-    bCaptureCompletesInsideStep = false;
-    if (!bAuthorityStepOpen || bSettlementStep || ActiveWritePermit || !bAuthorityPhaseExecuted
-        || LastAuthorityPhase != ELDCommitPhase::Motion || !IsGameplayWriteOpen(MatchContext) || !CaptureReducer.IsActive())
-    { return false; }
-    const int64 AtMs = AuthorityBoundary.AtMs;
-    int64 Earliest = CaptureReducer.CompletionInsideMs(AtMs);
-    for (const FLDExtraTurf& Turf : ExtraTurfs) { Earliest = FMath::Min(Earliest, Turf.Reducer.CompletionInsideMs(AtMs)); }
-    bCaptureCompletesInsideStep = Earliest < AtMs;
-    return bCaptureCompletesInsideStep;
-}
-
 bool ALDGameMode::EnqueueCaptureFact(const FLDCaptureEvent& Fact, const FVector* InitialFootCm,
     const FLDNativeSupportSample* InitialSupport, FString& Error)
 {
@@ -97,9 +83,9 @@ bool ALDGameMode::InitializeCaptureMatch(FString& Error)
     // the timeline schedules (FLDCaptureReducer::ScheduleOpen), so the reducer starts unscheduled.
     MatchStartedAtMs = AuthorityNowMs;
     if (!FLDShowdownParameters::FromContent(DemoContent->Get().Parameters, ShowdownRules, Error) || !InitializeTimeline(Error)
-        || !CaptureReducer.Begin(MAX_int64, ShowdownRules.SprayMs, ShowdownRules.GuardMs, Error))
+        || !CaptureReducer.Begin(MAX_int64, ShowdownRules.SprayMs, ShowdownRules.GuardMs, ShowdownRules.CooldownMs, Error))
     {
-        if (Error.IsEmpty()) { Error = TEXT("The approved timeline, spray or guard duration is invalid."); }
+        if (Error.IsEmpty()) { Error = TEXT("The approved timeline, spray, guard or cooldown duration is invalid."); }
         MatchStartedAtMs = 0;
         Timeline.Reset();
         CaptureCircle = {};
@@ -427,43 +413,24 @@ bool ALDGameMode::ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FStr
     const uint64 EpochBefore = CaptureReducer.GetEpoch();
     const bool WasOpen = CaptureReducer.IsOpen();
     const int64 AtMs = Permit.GetBoundary().AtMs;
-    TArray<FLDCaptureProposal> Candidates;
-    // In a step cut at an inside completion, every flagpole that completes inside it closes through its own completion
-    // (the earliest wins in Settle, a tie at that instant ties); the others reduce their facts normally.
-    const auto Close = [&](FLDCaptureReducer& Reducer)
-    {
-        const bool bInside = bCaptureCompletesInsideStep && Reducer.CompletionInsideMs(AtMs) < AtMs;
-        TOptional<FLDCaptureProposal> Proposal;
-        if (!(bInside ? Reducer.CloseThroughCompletion(AtMs, Proposal, Error) : Reducer.CloseBoundary(AtMs, Proposal, Error)))
-        { return false; }
-        if (Proposal) { Candidates.Add(Proposal.GetValue()); }
-        return true;
-    };
-    if (!Close(CaptureReducer)) { return false; }
+    if (!CaptureReducer.CloseBoundary(AtMs, Error)) { return false; }
     bool bTurfChanged = false;
-    for (int32 Index = 0; Index < ExtraTurfs.Num(); ++Index)
+    for (FLDExtraTurf& Turf : ExtraTurfs)
     {
-        const uint64 Before = ExtraTurfs[Index].Reducer.GetEpoch();
-        if (!Close(ExtraTurfs[Index].Reducer)) { return false; }
-        bTurfChanged |= Before != ExtraTurfs[Index].Reducer.GetEpoch();
+        const uint64 Before = Turf.Reducer.GetEpoch();
+        if (!Turf.Reducer.CloseBoundary(AtMs, Error)) { return false; }
+        bTurfChanged |= Before != Turf.Reducer.GetEpoch();
     }
-    TOptional<FLDCaptureProposal> Proposal = FLDCaptureReducer::Settle(Candidates);
-    // Turf Rush: the turfs mint instead of winning; a delivered winning score proposes the result.
+    // The turfs mint; a delivered winning score proposes the result.
+    TOptional<FLDTurfWin> Proposal;
     bool bRushChanged = false;
-    if (!Proposal && !StepTurfRush(AtMs, Proposal, bRushChanged, Error)) { return false; }
+    if (!StepTurfRush(AtMs, Proposal, bRushChanged, Error)) { return false; }
     bTurfChanged |= bRushChanged;
 #if WITH_DEV_AUTOMATION_TESTS
     if (DevDecidedWinner.IsSet())
     {
-        // DEV DecideMatch: a guard win for the named champion, due at this boundary; a real win reached now keeps precedence.
-        if (!Proposal)
-        {
-            FLDCaptureProposal Decided;
-            Decided.Epoch = CaptureReducer.GetEpoch();
-            Decided.Winner = DevDecidedWinner.GetValue();
-            Decided.DueAtMs = bCaptureCompletesInsideStep ? AtMs - 1 : AtMs;
-            Proposal = Decided;
-        }
+        // DEV DecideMatch: a win for the named champion, due at this boundary; a real win reached now keeps precedence.
+        if (!Proposal) { Proposal = FLDTurfWin{DevDecidedWinner.GetValue(), AtMs}; }
         DevDecidedWinner.Reset();
     }
 #endif
@@ -478,8 +445,8 @@ bool ALDGameMode::ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FStr
     PendingCaptureAtMs = AtMs;
     if (Proposal)
     {
-        UE_LOG(LogLDMatch, Display, TEXT("LD_CAPTURE_DECIDED generation=%u kind=%u winner=%s at_ms=%lld"), MatchContext.Generation,
-            uint8(Proposal->Kind), *LDLog::Id(Proposal->Winner), Proposal->DueAtMs);
+        UE_LOG(LogLDMatch, Display, TEXT("LD_CAPTURE_DECIDED generation=%u winner=%s at_ms=%lld"), MatchContext.Generation,
+            *LDLog::Id(Proposal->Winner), Proposal->DueAtMs);
     }
     return true;
 }
@@ -492,10 +459,9 @@ bool ALDGameMode::ExecuteClosePhase(const FLDGameplayWritePermit& Permit, FStrin
         return false;
     }
     if (!PendingCapture) { return CloseShowdownIfDue(Permit, Error); }
-    const FLDCaptureProposal Proposal = PendingCapture.GetValue();
-    // A win planned inside this step happened before its boundary; any other one was reached by this boundary.
+    const FLDTurfWin Proposal = PendingCapture.GetValue();
     const int64 AtMs = Permit.GetBoundary().AtMs;
-    if (PendingCaptureAtMs != AtMs || (bCaptureCompletesInsideStep ? Proposal.DueAtMs >= AtMs : Proposal.DueAtMs > AtMs))
+    if (PendingCaptureAtMs != AtMs || Proposal.DueAtMs != AtMs)
     {
         PendingCapture.Reset();
         Error = TEXT("The decided capture win no longer matches this boundary.");
@@ -503,13 +469,13 @@ bool ALDGameMode::ExecuteClosePhase(const FLDGameplayWritePermit& Permit, FStrin
     }
     if (HasPendingRewardRetries())
     {
-        if (bSettlementStep || bCaptureCompletesInsideStep)
+        if (bSettlementStep)
         {
             PendingCapture.Reset();
-            Error = TEXT("The settlement boundary still owes a reward; the guard win cannot lock over it.");
+            Error = TEXT("The settlement boundary still owes a reward; the win cannot lock over it.");
             return false;
         }
-        // The guard is complete at this instant, but a reward of a death up to it is still owed. The proposal
+        // The win is reached at this instant, but a reward of a death up to it is still owed. The proposal
         // waits for a settlement boundary at the same instant: its single retry first, then this Close.
         UE_LOG(LogLDMatch, Display, TEXT("LD_CAPTURE_CLOSE_AWAITS_REWARD generation=%u due_ms=%lld"),
             MatchContext.Generation, Proposal.DueAtMs);
