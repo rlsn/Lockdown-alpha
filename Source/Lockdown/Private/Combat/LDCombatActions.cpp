@@ -1660,9 +1660,13 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     auto* Movement=Cast<ULDCharacterMovementComponent>(Actor.GetCharacterMovement());
     const auto* DashEffect=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Dash);
-    if (DashEffect && (!Movement || !Movement->CanStartDash(Action.Direction,LDCA::DashProbeCm)))
+    // A ground, locked or self delivery has no aim of its own: its dash card heads for the point, the target or the facing.
+    const FVector DashHeading=DashEffect ? LDCombatSourceRules::CraftDashHeading(Action.Direction,TargetDef.Mode,FootOf(Actor),
+        FVector(Action.TargetPoint),TargetFoot,Actor.GetActorForwardVector()) : FVector::ZeroVector;
+    if (DashEffect && (!Movement || !Movement->CanStartDash(DashHeading,LDCA::DashProbeCm)))
     { Reject=ELDCombatReject::Blocked; return true; }
     FLDCombatAction DeliveryAction=Action;
+    if (DashEffect) { DeliveryAction.Direction=DashHeading; }
     // Every ground-point skill lands on legal ground (LDGroundLanding): a wall, a roof or ground off the walk lands short,
     // back along the cast. An impact or trap with nowhere to land refuses; a zone without a registered map, or with no
     // landing, keeps its clamped point.

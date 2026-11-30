@@ -1,4 +1,5 @@
 #include "Combat/LDCombatSourceRules.h"
+#include "Development/LDDemoContentDefinitions.h"
 #include "Combat/LDCombatControlRules.h"
 #include "Combat/LDControlRules.h"
 #include "Combat/LDCombatDirector.h"
@@ -575,3 +576,24 @@ bool FLDCombatSkillChargesTest::RunTest(const FString& Parameters)
 }
 
 #endif
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatCraftDashHeadingTest, "Lockdown.Rules.Combat.CraftDashHeading",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatCraftDashHeadingTest::RunTest(const FString& Parameters)
+{
+    using LDCombatSourceRules::CraftDashHeading;
+    const FVector Foot(100, 100, 50), Facing(0, 1, 0);
+    TestTrue(TEXT("A direction delivery dashes along its aim"),
+        CraftDashHeading(FVector(1, 0, 0), ELDDemoTargetMode::DirectionProjectile, Foot, FVector::ZeroVector, FVector::ZeroVector, Facing)
+            .Equals(FVector(1, 0, 0)));
+    TestTrue(TEXT("A ground delivery carries no aim and dashes toward its ground point, on the plane"),
+        CraftDashHeading(FVector::ZeroVector, ELDDemoTargetMode::GroundPoint, Foot, FVector(100, 400, 300), FVector::ZeroVector, Facing)
+            .Equals(FVector(0, 1, 0)));
+    TestTrue(TEXT("A locked delivery dashes toward its target"),
+        CraftDashHeading(FVector::ZeroVector, ELDDemoTargetMode::Unit, Foot, FVector::ZeroVector, FVector(-200, 100, 50), Facing)
+            .Equals(FVector(-1, 0, 0)));
+    TestTrue(TEXT("A self delivery, or a ground point under the feet, dashes along the facing"),
+        CraftDashHeading(FVector::ZeroVector, ELDDemoTargetMode::Self, Foot, FVector::ZeroVector, FVector::ZeroVector, Facing).Equals(Facing)
+        && CraftDashHeading(FVector::ZeroVector, ELDDemoTargetMode::GroundPoint, Foot, Foot, FVector::ZeroVector, Facing).Equals(Facing));
+    return true;
+}

@@ -349,6 +349,16 @@ int64 LDCombatSourceRules::ReduceReadyAt(int64 ReadyAtMs, int64 NowMs, int64 Amo
     return AmountMs>=ReadyAtMs-NowMs ? NowMs : ReadyAtMs-AmountMs;
 }
 
+FVector LDCombatSourceRules::CraftDashHeading(const FVector& AimDirection, ELDDemoTargetMode Mode, const FVector& Foot,
+    const FVector& TargetPoint, const FVector& TargetFoot, const FVector& Facing)
+{
+    const FVector Aim=AimDirection.GetSafeNormal2D();
+    if (!Aim.IsNearlyZero()) { return Aim; }
+    const FVector Toward=Mode==ELDDemoTargetMode::GroundPoint ? (TargetPoint-Foot).GetSafeNormal2D()
+        : Mode==ELDDemoTargetMode::Unit ? (TargetFoot-Foot).GetSafeNormal2D() : FVector::ZeroVector;
+    return Toward.IsNearlyZero() ? Facing.GetSafeNormal2D() : Toward;
+}
+
 bool LDCombatSourceRules::DisplacesCaster(const FLDDemoAbilityValues& Values)
 {
     return Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
