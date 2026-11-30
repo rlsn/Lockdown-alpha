@@ -2716,6 +2716,14 @@ double PassiveGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     const FLDDemoContentDefinitions& Content = Catalog.Get();
     const FLDDemoCardDefinition* Card = FindCardRow(Content, Id);
     if (!Card || Card->Form == ELDCardForm::Build) { return -1.; }
+    // A card left out is gone from the whole build: its keys on a skill and its terms too, so a swap weighs the stored card
+    // against exactly the workshop the install step will then see (otherwise the swapped-off card wins its place back).
+    if (IgnoreSerial != 0)
+    {
+        FLDOpponentSelf Without = Self;
+        Without.Cards.RemoveAll([IgnoreSerial](const FLDOpponentCard& Owned) { return Owned.Serial == IgnoreSerial; });
+        return PassiveGain(Without, Catalog, Id, 0);
+    }
     FLDCardTarget Place;
     if (!LDProgression::DefaultCardTarget(Content, OpponentBuild(Self, Content), FName(*Id), Place)) { return -1.; }
     const auto Bit = [](ELDCardVocab Key) { return 1u << uint32(Key); };

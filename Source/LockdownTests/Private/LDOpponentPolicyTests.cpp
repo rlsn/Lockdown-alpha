@@ -3970,4 +3970,75 @@ bool FLDDemoOpponentPassiveScoreTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// A full workshop's swap weighs the stored card against the workshop the install step then sees, so the card it took off
+// never wins its place straight back: install and swap settle within a few steps for every build card and passive pair
+// (one bot once took a build card off and put it back 667 times because the passive was scored with the card's keys kept).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentSwapSettlesTest, "Lockdown.Rules.DemoOpponentPolicy.SwapSettles",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentSwapSettlesTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoAbilityDefinition* Host = CraftedHost(C, {ELDDemoTargetMode::Unit, ELDDemoTargetMode::DirectionProjectile,
+        ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::Self}, 0);
+    if (!TestNotNull(TEXT("The catalog has a crafted Q blank"), Host)) { return false; }
+    bool bGood = true;
+    int32 Pairs = 0, Swaps = 0;
+    for (const FLDDemoCardDefinition& Build : C.Get().Cards)
+    {
+        if (Build.Form != ELDCardForm::Build || !LDSkillCraft::Fits(Host->Target.Mode, Build)) { continue; }
+        FLDOpponentSelf Probe;
+        Probe.Level = 10;
+        Probe.CardCapacity = 1;
+        Probe.Actives = {Active(*Host->Id, 0)};
+        Probe.Cards = {Stored(1, Build.Id)};
+        FLDCardTarget Place;
+        if (!LDOpponentPolicy::CardTarget(Probe, C, Build.Id, Place)) { continue; }
+        for (const FLDDemoCardDefinition& Passive : C.Get().Cards)
+        {
+            if (Passive.Form == ELDCardForm::Build) { continue; }
+            FLDOpponentSelf Self = Probe;
+            Self.Cards = {InstalledOn(1, Build.Id, Host->Id), Stored(2, Passive.Id)};
+            ++Pairs;
+            uint16 TakenOff = 0;
+            bool bSettled = false;
+            for (int32 Step = 0; Step < 6 && !bSettled; ++Step)
+            {
+                uint16 Serial = 0;
+                FLDCardTarget Target;
+                if (LDOpponentPolicy::SelectCardInstall(Self, C, Serial, Target))
+                {
+                    if (Serial == TakenOff)
+                    {
+                        bGood &= TestTrue(FString::Printf(TEXT("%s is not put back right after a swap took it off for %s"),
+                            Serial == 1 ? *Build.Id : *Passive.Id, Serial == 1 ? *Passive.Id : *Build.Id), false);
+                        break;
+                    }
+                    FLDOpponentCard* Owned = Self.Cards.FindByPredicate([Serial](const FLDOpponentCard& Row) { return Row.Serial == Serial; });
+                    Owned->TargetKind = Target.Kind;
+                    Owned->TargetActive = Target.Active.IsNone() ? FString() : Target.Active.ToString();
+                    continue;
+                }
+                if (LDOpponentPolicy::SelectCardSwap(Self, C, NAME_None, Serial))
+                {
+                    ++Swaps;
+                    TakenOff = Serial;
+                    FLDOpponentCard* Owned = Self.Cards.FindByPredicate([Serial](const FLDOpponentCard& Row) { return Row.Serial == Serial; });
+                    Owned->TargetKind = ELDCardTargetKind::None;
+                    Owned->TargetActive.Reset();
+                    continue;
+                }
+                bSettled = true;
+            }
+            bGood &= bSettled || TestTrue(FString::Printf(TEXT("%s and %s settle"), *Build.Id, *Passive.Id), false);
+        }
+    }
+    bGood &= TestTrue(FString::Printf(TEXT("The sweep covers build card and passive pairs and real swaps (%d pairs, %d swaps)"), Pairs, Swaps),
+        Pairs > 0 && Swaps > 0);
+    return bGood;
+}
+
 #endif
