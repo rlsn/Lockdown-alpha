@@ -2161,9 +2161,6 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
     FLDCardInstanceView StoredCard;StoredCard.Serial=4;StoredCard.DefinitionId=TEXT("card_practice");
     Build.Cards={C1,C2,StoredCard};
 
-    // #328 §2: a stored card counts as pending; installed cards do not.
-    const LDHUD::FPendingCategoryCounts Cats=LDHUD::PendingCategoryCounts(&Build,1,&Content);
-    TestTrue(TEXT("PendingCategoryCounts counts the stored card only (#328)"),Cats.CardCount==1&&Cats.StoneCount==0);
 
     // Combat owner attributes: AD = 100, AP = 120, MaxHP = 1500, Armor = 40, CooldownHaste = 25.
     FLDCombatOwnerView OwnCombat;OwnCombat.Generation=1;OwnCombat.Life=1;OwnCombat.bHasBody=true;

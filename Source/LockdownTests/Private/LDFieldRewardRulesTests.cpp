@@ -44,8 +44,8 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
         High.Result == ELDFieldRewardResult::CardOffer && High.OfferSource == ELDCardOfferSource::BuildCard);
     LDProgression::FFieldGrant Boss;
     LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::BossKill, 7, Boss);
-    bGood &= Test.TestTrue(TEXT("The Boss kill gives its legendary card offer"),
-        Boss.Result == ELDFieldRewardResult::CardOffer && Boss.OfferSource == ELDCardOfferSource::BossLegendary);
+    bGood &= Test.TestTrue(TEXT("The Boss kill gives its card offer"),
+        Boss.Result == ELDFieldRewardResult::CardOffer && Boss.OfferSource == ELDCardOfferSource::BossKill);
     return bGood;
 }
 

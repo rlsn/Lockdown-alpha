@@ -299,7 +299,7 @@ T3 反应（看到后正常走开可躲）、T4 高威胁 / 承诺（高收益�
 | 体格 | 脱战回复与躺平角回复的起效等待缩短 50%（`COMBAT.KeystonePhysiqueOutOfCombatCut`）；有效治疗（技能治疗与吸血，不含自然/脱战回复）的 50%（`COMBAT.KeystonePhysiqueHealToShieldRatio`）转化为护盾，上限为最大生命的 12%（`COMBAT.KeystonePhysiqueShieldMaxHPRatio`），持续 4 秒，内置冷却 4 秒 |
 | 脸皮 | 每 5 秒至多一次（`COMBAT.KeystoneThickSkinIntervalSec`），受到单次抗性后至少 30 点的敌方直接伤害时，在护盾前减免 `Max(45, 伤害 × 22%)`（`COMBAT.KeystoneThickSkinGuardPoints`、`COMBAT.KeystoneThickSkinGuardCapRatio`）并回复 10 劲；触发后 1.5 秒内（`COMBAT.KeystoneThickSkinSteadySec`）不吃减速，被击退的距离只剩一半（`COMBAT.KeystoneThickSkinKnockbackRatio`）。此外，单次折后实际扣血超过最大生命的 35%（`COMBAT.KeystoneThickSkinBleedThresholdRatio`）时，超出部分不立即扣除，转为 2.0 秒内每 0.5 秒结算一次的延缓流血（期间可开盾或吸血抵消，不重复触发命中或反伤） |
 | 力道 | 对已减速、被减攻速、正被击退或受硬控的目标额外造成 14% 伤害（`COMBAT.KeystoneStrengthDamageRatio`）；主普攻暴击或第 3 段命中参赛者时额外造成目标当前生命 4% 的物理伤害（每目标 1.5 秒冷却） |
-| 脑力 | 自己触发元素反应时返还本次施法实际已付劲耗的 30%（`COMBAT.KeystoneBrainsMomentumRefundRatio`；零耗劲勋章触发给 15 劲 `COMBAT.KeystoneBrainsReactionMomentum`，免费自动重放不触发），并让所有仍在冷却的已学技能冷却减少 1 秒（`COMBAT.KeystoneBrainsCooldownCutSec`）；同一释放最多一次 |
+| 脑力 | 自己触发元素反应时返还本次施法实际已付劲耗的 30%（`COMBAT.KeystoneBrainsMomentumRefundRatio`；零耗劲触发给 15 劲 `COMBAT.KeystoneBrainsReactionMomentum`，免费自动重放不触发），并让所有仍在冷却的已学技能冷却减少 1 秒（`COMBAT.KeystoneBrainsCooldownCutSec`）；同一释放最多一次 |
 | 身手 | D 键冲刺冷却缩短 40%（`COMBAT.KeystoneAgilityDashCooldownCut`）；自愿冲刺起步获得 25% 移速加成持续 1.5 秒，自愿冲刺完成后 3 秒内（`COMBAT.KeystoneAgilityEmpowerDurationSec`）下一次普攻额外造成 `35 点 + 0.45 × 攻击力`（`COMBAT.KeystoneAgilityDamageBase`、`COMBAT.KeystoneAgilityADRatio`），同一窗口内保持移速 +25%（`COMBAT.KeystoneAgilityMoveSpeedRatio`） |
 
 数值是首轮实现/试玩输入，不表示 TTK、胜率或抗压目标已达成。与构筑牌同时生效时，各效果独立叠加；护盾沿用 `ShieldPolicy=StackToLatestExpiry`。
@@ -366,7 +366,7 @@ Q/W/E 上只有白板技能：每个槽对四种卡面各有一行 `craft_<q|w|e
 
 ### 4.4 构筑牌与参数
 
-`content.json` 的 `cards` 共 94 项，是最终卡牌库（[Issue #402](https://github.com/rlsn/Lockdown-alpha/issues/402)）里机制已实现的部分，只有两种：**被动牌**（`form: body`，24 张，装在本体上；D 编号的作用于 D 冲刺）与**构筑牌**（`form: build`，70 张，装在白板技能上，见 [§4.4.2](#442-白板技能的构筑牌)）。没有技能牌、冲刺牌与元素勋章。数值都是试玩占位，没有做过平衡测试。规则见 [App Spec §4.4](../APP_SPEC.md#44-构筑牌)。
+`content.json` 的 `cards` 共 94 项，是最终卡牌库（[Issue #402](https://github.com/rlsn/Lockdown-alpha/issues/402)）里机制已实现的部分，只有两种：**被动牌**（`form: body`，24 张，装在本体上；D 编号的作用于 D 冲刺）与**构筑牌**（`form: build`，70 张，装在白板技能上，见 [§4.4.2](#442-白板技能的构筑牌)）。没有技能牌与冲刺牌。数值都是试玩占位，没有做过平衡测试。规则见 [App Spec §4.4](../APP_SPEC.md#44-构筑牌)。
 
 **参数**（运行中）：
 
@@ -376,7 +376,7 @@ Q/W/E 上只有白板技能：每个槽对四种卡面各有一行 `craft_<q|w|e
 | `CARDS.IdleCarrySec` | 5 s | 闲置类成长只在交战中累计；开打前最多带入这么多秒（当前没有牌读取） |
 | `CARDS.OfferSize` | 3 | 每组牌三选一的张数（不重复） |
 | `CARDS.OfferEveryLevels` | 3 | 升到能被它整除的等级时给一次牌三选一（3、6、9、12、15 级，共 5 组）；属性点仍每级给 |
-| `CARDS.VocabWeight` | 1.2 | 与已装牌或已学技能共享 1 个词汇的牌权重 ×1.2，共享 2 个及以上封顶 ×1.8；基础权重为牌的 `drop_weight` × `draw_weight`；当前没有任何已学白板技能能装（且装上仍放得出）的构筑牌不出现；牌组与商店货架只出被动牌与构筑牌 |
+| `CARDS.VocabWeight` | 1.2 | 与已装牌或已学技能共享 1 个词汇的牌权重 ×1.2，共享 2 个及以上封顶 ×1.8；每张牌基础权重相同；当前没有任何已学白板技能能装（且装上仍放得出）的构筑牌不出现；牌组与商店货架只出被动牌与构筑牌 |
 | `CARDS.FreeRerolls`、`CARDS.RerollsPerRest` | 3、1 | 开局重抽次数；R1–R3 每次休息再给的次数 |
 | `CARDS.SkipPoints` | 1 | 跳过一组牌三选一得到的属性点 |
 | `DAMAGE.FactorTechCap` | ×1000 | 一次伤害乘区之积的技术上限（只防溢出，`LD_DAMAGE_FACTOR_CAPPED`） |
@@ -385,7 +385,7 @@ Q/W/E 上只有白板技能：每个槽对四种卡面各有一行 `craft_<q|w|e
 | `AI.CardSkipChance` | 30% | 一组牌里没有一张和构筑共享词汇时 AI 跳过换属性点的概率 |
 | `AI.CardVocabScore`、`AI.BreakoutChance`、`AI.BreakoutCardScore` | 2、100%、5 | AI 选牌时每个共享词汇加分；开局抽质变目标的概率（每个 AI 都有目标，样板多于一套时同房按座位分到不同样板）；目标样板里的牌额外加分（[对手 AI](../systems/OPPONENT_AI.md)） |
 
-- **稀有度与抽取权重**：每张构筑牌按 `drop_weight` 分为普通 `100`、稀有 `22`、传说 `6`；悬赏、空投等高档来源设最低稀有度保底；叠加不设上限。
+- **没有稀有度**：每张牌强度预算相同，抽取只按词汇加权；叠加不设上限。
 - **被动牌只定义流派**：被动牌只改普攻、冲刺、身体，或写一条跨技能规则；范围、效果这类放大（`delivery_amp`、`effect_amp`）只出在构筑牌上、作用于宿主。
 - **份数**：同名牌份数不设统一上限，每份收益与代价都叠；语义上不能叠的牌用 `exclusive` 限 1（血契与梭哈共用 `pay`，一个技能只有一种支付方式）。
 
@@ -426,15 +426,15 @@ Q/W/E 上只有白板技能：每个槽对四种卡面各有一行 `craft_<q|w|e
 | A08 | `card_fist_skill` | 拳里带招 | 改造 | 安装时选 Q、W 或 E；第 3 段命中真正释放该技能，照付劲和生命并进入它的冷却（`combo_cast`） | combo3, skill_cast |
 | Y21 | `card_tough_skin` | 越挨越硬 | 触发 | 一次硬控结束后 2 s 内，下一次硬控 ×0.5；每 6 s 至多一次（`control_rebound`） | controlled |
 
-**元素掉落**：没有元素勋章。下表各来源按几率给一组**元素构筑牌三选一**（来源 `ELDCardOfferSource::ElementCard`，只出已学白板技能装得上的元素类构筑牌；不足时少给，一张都装不上时改为任意构筑牌，再不行改为普通牌组；键名沿用 `MEDAL.*`）：
+**元素掉落**：下表各来源按几率给一组**元素构筑牌三选一**（来源 `ELDCardOfferSource::ElementCard`，只出已学白板技能装得上的元素类构筑牌；不足时少给，一张都装不上时改为任意构筑牌，再不行改为普通牌组）：
 
 | 参数 | 值 | 来源 |
 | --- | --- | --- |
-| `MEDAL.LevelChance` | 0.08 | 每次不给牌三选一的升级（`CARDS.OfferEveryLevels` 不整除的等级） |
-| `MEDAL.CampLowChance`、`CampHighChance`、`CampEliteChance`、`CampAncientChance` | 0、0.02、0.08、0.20 | 野怪最后一击，按营地档位 |
-| `MEDAL.EventChance` | 0.25 | 空投、外卖柜、小迷你旗、擂台、二手贩子的奖励，各自判定一次 |
+| `ELEMENT.LevelDropChance` | 0.08 | 每次不给牌三选一的升级（`CARDS.OfferEveryLevels` 不整除的等级） |
+| `ELEMENT.CampLowDropChance`、`CampHighDropChance`、`CampEliteDropChance`、`CampAncientDropChance` | 0、0.02、0.08、0.20 | 野怪最后一击，按营地档位 |
+| `ELEMENT.EventDropChance` | 0.25 | 空投、外卖柜、小迷你旗、擂台、二手贩子的奖励，各自判定一次 |
 
-Boss 最后一击给一组传说三选一，再给一组**构筑牌五选一**（`ELDCardOfferSource::BossBuildCard`，可重抽）与每项五维 +2 点。
+Boss 最后一击给一组牌三选一，再给一组**构筑牌五选一**（`ELDCardOfferSource::BossBuildCard`，可重抽）与每项五维 +2 点。
 
 **元素、反应与地面状态**（运行中，规格 §3.10、§8）：
 
@@ -491,7 +491,7 @@ Boss 最后一击给一组传说三选一，再给一组**构筑牌五选一**�
 | 参数 | 值 | 作用 |
 | --- | --- | --- |
 | `SHOP.CardSlots`、`SHOP.VocabCardSlots`、`SHOP.VocabWeight` | 4、2、1.8 | 牌位数；其中按词汇加权的位数与共享词汇的权重倍率（其余位均匀） |
-| `SHOP.CardPrice` | 2（普通 2 / 稀有 3 / 传说 4） | 牌按稀有度阶梯定价（2 / 3 / 4 属性点） |
+| `SHOP.CardPrice` | 2 | 每张牌的属性点价格 |
 | `SHOP.RefreshPrice`、`SHOP.RefreshStep` | 0、1 | 第一次刷新的价格（免费，打折日也免费）；本次休息里每刷一次的涨价，下次休息重置 |
 | `SHOP.SkillPointPrice`、`SHOP.SkillPointMaxPerMatch` | 3、2 | 一组构筑牌三选一的价格（属性点）；每局最多买几组 |
 
@@ -735,8 +735,8 @@ XP 保留为累计整数；没有“当前级经验归零后丢掉溢出”的�
 野怪奖励全部归最后一击，表中“每人平均”只能用于供给估计，不是实现经验分摊。
 参赛者之间的击杀按 App Spec §4.1 的助攻规则（参考 LoL）在同一笔死亡奖励中结算：
 击杀经验先按 `REWARD.PlayerXP` 取受害者等级的基础值，再乘等级差系数（`REWARD.LevelGapXP`，下表）。击杀者拿全额折后经验（本野外段前 2 次击杀各得一组牌三选一，第 3 至第 5 次各改为 +1 属性点，第 6 次起不再有这项额外奖励），每名助攻者另得其 `REWARD.AssistXPRatio`（向下取整）与 1 个属性点，不稀释击杀者。
-击杀时受害者正“上热搜”的，击杀者再得 `REWARD.BountyXP`、3 个属性点，并得到一组 `REWARD.BountyCardOffer` 张的稀有/传说三选一。
-终局之外每次击杀参赛者，击杀者按 `REWARD.KillMedalChance` 得一组元素构筑牌三选一。
+击杀时受害者正“上热搜”的，击杀者再得 `REWARD.BountyXP`、3 个属性点，并得到一组 `REWARD.BountyCardOffer` 张的牌三选一。
+终局之外每次击杀参赛者，击杀者按 `ELEMENT.KillDropChance` 得一组元素构筑牌三选一。
 例：Lv1 击杀者与两名助攻者击杀 Lv1，击杀者得 70 XP，每名助攻者各得 35 XP 与 1 个属性点。资格窗口为 `REWARD.AssistWindowSec`。
 
 | 奖励参数/公式 ID | 已批准值，整数 | 样例与归属 |
@@ -745,8 +745,8 @@ XP 保留为累计整数；没有“当前级经验归零后丢掉溢出”的�
 | `REWARD.LevelGapXPStep` / `LevelGapXPMin` / `LevelGapXPMax` | 0.12 / 0.4 / 1.6 | 等级差系数 = $1-0.12(L_{killer}-L_{victim})$，夹在 0.4–1.6，乘基础值后向下取整；击杀者等级取结算时的当前等级。12 级杀 5 级得 60XP，5 级杀 12 级得 464XP；助攻者按折后经验取比例，悬赏经验不乘 |
 | `REWARD.AssistXPRatio` | 0.5 | 参赛者击杀中每名助攻者得到的击杀经验比例（另固定 +1 属性点） |
 | `REWARD.BountyXP` | 150 | 击杀正“上热搜”的参赛者时击杀者额外得到的经验（另得 3 属性点） |
-| `REWARD.BountyCardOffer` | 3 | 悬赏击杀另给的稀有/传说选牌张数（选一张） |
-| `REWARD.KillMedalChance` | .25 | 击杀参赛者得一组元素构筑牌三选一的概率（键名沿用） |
+| `REWARD.BountyCardOffer` | 3 | 悬赏击杀另给的选牌张数（选一张） |
+| `ELEMENT.KillDropChance` | .25 | 击杀参赛者得一组元素构筑牌三选一的概率 |
 | `REWARD.AssistWindowSec` | 15s | 受害者死亡前15s内（含）有过正伤害（含被护盾吸收）或任一控制/减益的其他在局参赛者算助攻，每次新贡献重新计时；死亡界面的承伤列表用同一窗口 |
 | `CAMP.Low.RewardXP`（怪物 `reward_xp`） | 每只15XP | 小野整组45XP |
 | `CAMP.High.RewardXP` | 每只44XP | 中野两只，整组88XP |

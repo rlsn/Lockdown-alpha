@@ -2247,7 +2247,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(bChanged&&!LDChainCodex::Save(Codex)){UE_LOG(LogLDUI,Warning,TEXT("LD_UI_CHAIN_CODEX_SAVE_FAILED entries=%d"),Codex.Num());}
     }
 
-    // #328 §4.2 Channel B: observe newly gained non-medal build cards into the loot queue (medals use MedalDropWatch below).
+    // #328 §4.2 Channel B: observe newly gained cards into the loot queue.
     if(Progression&&Progression->bValid&&Progression->Generation==O.Match)
     {
         if(LootSeenMatch!=O.Match)
@@ -2263,11 +2263,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 if(!LootKnownCardSerials.Contains(C.Serial))
                 {
                     LootKnownCardSerials.Add(C.Serial);
-                    const bool bStone=(Content&&LDProgression::IsMedal(*Content,C.DefinitionId))||C.DefinitionId.ToString().StartsWith(TEXT("medal_"));
-                    if(!bStone)
-                    {
-                        PushLootNotice(FString::Printf(TEXT("获得构筑卡牌 · %s"),*LDHUD::ContentName(Content,C.DefinitionId.ToString())),1);
-                    }
+                    PushLootNotice(FString::Printf(TEXT("获得构筑卡牌 · %s"),*LDHUD::ContentName(Content,C.DefinitionId.ToString())),1);
                 }
             }
         }
@@ -2367,15 +2363,11 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(bNewAutoOpen&&!bFieldPhase){AutoOpenSince=GetWorld()->GetRealTimeSeconds();}
     }
     {
-        // #198 G: field rewards and element medal drops enter Channel B loot queue (#328 §4.2) so they never clobber broadcasts.
+        // #198 G: field rewards enter Channel B loot queue (#328 §4.2) so they never clobber broadcasts.
         for(const FLDFieldRewardView& Reward:FieldRewardWatch.Observe(Progression,O.Match))
         {
             const FString Line=LDHUD::FieldRewardNotice(Reward,Content);
             if(!Line.IsEmpty()){PushLootNotice(Line,1);}
-        }
-        for(const FString& MedalLine:MedalDropWatch.Observe(Progression,O.Match,Content))
-        {
-            if(!MedalLine.IsEmpty()){PushLootNotice(TEXT("◆ ")+MedalLine,2);}
         }
     }
     if(ChoicesPanel&&PC->RootUI&&AutoOpenSince>=0)
@@ -4220,10 +4212,10 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                         for(const FLDCardInstanceView& Inst:Own.Growth.Progression.Cards)
                         {
                             if(!Inst.IsInstalled()||Inst.Target.Kind!=ELDCardTargetKind::Skill||Inst.Target.Active!=Source->DefinitionId){continue;}
-                            const FLDDemoCardDefinition* MedalDef=Content.Cards.FindByPredicate([&Inst](const FLDDemoCardDefinition& C)
+                            const FLDDemoCardDefinition* ElementDef=Content.Cards.FindByPredicate([&Inst](const FLDDemoCardDefinition& C)
                                 {return FName(*C.Id)==Inst.DefinitionId;});
-                            if(!MedalDef){continue;}
-                            for(const FLDDemoEffectDefinition& Ef:MedalDef->Effects)
+                            if(!ElementDef){continue;}
+                            for(const FLDDemoEffectDefinition& Ef:ElementDef->Effects)
                             {
                                 if(Ef.GetOp()!=ELDDemoEffectOp::SkillElement){continue;}
                                 switch(Ef.Element)

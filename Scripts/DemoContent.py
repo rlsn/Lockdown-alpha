@@ -780,9 +780,6 @@ def _validate_cards(data):
                 "a control card fits a host that controls")
         require(("choose_element" in row) == ("element_aura" in ops), "CardElementChoice", identity,
                 "an element aura names its element choices and nothing else does")
-        if "drop_weight" in row:
-            require(1 <= row["drop_weight"] <= 1000 and row["form"] != "medal", "CardDomain", identity,
-                    "drop_weight belongs on non-medal cards in 1..1000")
         if "choose_element" in row:
             require(len(set(row["choose_element"])) == len(row["choose_element"]), "InvalidReference", identity,
                     "element choices are distinct")
@@ -1248,8 +1245,6 @@ def validate_numbers(data):
     require(0 < p("COMBAT.KeystoneThickSkinBleedThresholdRatio") < 1
             and 0 < p("COMBAT.KeystoneThickSkinBleedTickSec") <= p("COMBAT.KeystoneThickSkinBleedSec"),
             "InvalidTiming", "COMBAT.KeystoneThickSkinBleedSec", "thick-skin stagger bleed must tick inside its window")
-    require(1 <= params["MEDAL.MaxTier"] <= 3 and p("MEDAL.Tier2ReactionBonusRatio") > 0,
-            "NumericDomain", "MEDAL.MaxTier", "medal fusion tier cap must be 1..3 with positive tier-2 bonus")
     # #198 PK ring: the shrink steps are ordered and end before the PK cap, and every ring lies strictly inside the last.
     require(0 < p("PK.RingShrinkStartSec") < p("PK.RingMidSec") < p("PK.RingFinalSec") < p("REST.PKMaxSec"),
             "InvalidTiming", "PK.RingFinalSec", "ring shrink steps must be ordered and finish before the PK cap")

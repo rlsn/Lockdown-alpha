@@ -807,9 +807,8 @@ namespace LDHUD
     LOCKDOWN_API FCardFaceView CardFace(FName DefinitionId,const FLDDemoContentDefinitions* Content,const FCardStats& Stats);
 
     // The card storage (APP_SPEC §7): the owned cards not installed, and the equipped columns Q, W and E by server slot,
-    // 冲刺(D) and 本体 (which carries the basic attack); each installed card sits in the column of its target, an element medal
-    // in the column of the skill or body whose element slot holds it. Copies of one card in one place show as one face with a
-    // ×n badge. Local presentation over the own progression view only; the server decides every command.
+    // 冲刺(D) and 本体 (which carries the basic attack); each installed card sits in the column of its target. Copies of one
+    // card in one place show as one face with a ×n badge. Local presentation over the own progression view only; the server decides every command.
     enum class EStorageColumn : uint8 { Body=0, SlotQ=1, SlotW=2, SlotE=3, Dash=4 };
     constexpr int32 StorageColumnCount=5;
     // The board's left-to-right order: Q, W, E, 冲刺, 本体.
@@ -829,9 +828,8 @@ namespace LDHUD
         FName Card;
         TArray<FName> Keys;
         int32 Copies=1;
-        // Y25's chosen element ("火") or medal tier ("Ⅰ/Ⅱ/Ⅲ"); empty otherwise.
+        // Y25's chosen element ("火"); empty otherwise.
         FString Note;
-        uint8 MedalTier=0;
     };
     struct FStorageColumnView
     {
@@ -841,10 +839,6 @@ namespace LDHUD
         // A slot column: its learned active; None for an empty slot (which takes nothing), the basic, the body and the dash.
         FName Active;
         TArray<FEquippedView> Entries;
-        // The element slot (a learned skill's or the body's): whether the column has one, and the medal in it.
-        bool bMedalSlot=false;
-        bool bHasMedal=false;
-        FEquippedView Medal;
     };
     struct FStoredView
     {
@@ -1103,16 +1097,6 @@ namespace LDHUD
     private:
         uint32 SeenMatch=0;
         int32 Known=0;
-    };
-    // Tells each element medal that drops once ("获得【…】"): the first valid view of a match primes, later views name the
-    // medals whose serial is past the highest one seen. Local presentation only.
-    class LOCKDOWN_API FMedalDropWatch
-    {
-    public:
-        TArray<FString> Observe(const FLDProgressionView* Progression,uint32 Match,const FLDDemoContentDefinitions* Content);
-    private:
-        uint32 SeenMatch=0;
-        uint16 HighestSerial=0;
     };
     struct FAttributeRowView
     {
@@ -1377,13 +1361,6 @@ namespace LDHUD
     LOCKDOWN_API TArray<FSeatPlateView> SeatPlates(const FLDLobbyView& Lobby,const FLDPublicMatchView& Public,const FLDKillFeedView& Kills,
         const FGuid& Self,bool bClock,int64 NowMs);
 
-    // #328 §2: separate bottom-right micro-badge counts for Build Cards and Element Stones (medal_*).
-    struct FPendingCategoryCounts
-    {
-        int32 CardCount=0;
-        int32 StoneCount=0;
-    };
-    LOCKDOWN_API FPendingCategoryCounts PendingCategoryCounts(const FLDProgressionView* Progression,uint32 Match,const FLDDemoContentDefinitions* Content);
 
     // #328 §3: live skill tooltip incorporating real-time AD/AP/MaxHP/Armor/CooldownHaste, installed build
     // cards (SkillDamageFactor, IdleReadyAmp, SkillGrowth, SkillAdRider, CooldownCost), 18-point keystones, and Alt/C breakdown.

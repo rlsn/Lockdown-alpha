@@ -405,8 +405,6 @@ def card(row):
         "bHostControl": bool(row.get("host_control", False)),
         "RequiresMask": sum(1 << demo.SKILL_CLAUSES.index(key) for key in row.get("requires", [])),
         "ExclusiveKey": row.get("exclusive", "None"),
-        "DropWeight": row.get("drop_weight", 100),
-        "DrawWeightBp": scalar(row["draw_weight"]) if "draw_weight" in row else 10000,
         "Effects": [effect(value) for value in row["effects"]],
     }
 
@@ -468,7 +466,7 @@ def parameter_projection(parameters):
         ("LIFE.RespawnBaseSec", "RespawnBaseMs"), ("LIFE.RespawnPerLevelSec", "RespawnPerLevelMs"),
         ("LIFE.SpawnChoiceSec", "SpawnChoiceMs"),
         ("LIFE.ProtectionSec", "ProtectionMs"),
-        ("REGEN.OutOfCombatDelaySec", "OutOfCombatRegenDelayMs"), ("REWARD.AssistWindowSec", "AssistWindowMs"), ("REWARD.AssistXPRatio", "AssistXPRatioBp"), ("REWARD.LevelGapXPStep", "LevelGapXPStepBp"), ("REWARD.LevelGapXPMin", "LevelGapXPMinBp"), ("REWARD.LevelGapXPMax", "LevelGapXPMaxBp"), ("REWARD.KillMedalChance", "KillMedalChanceBp"),
+        ("REGEN.OutOfCombatDelaySec", "OutOfCombatRegenDelayMs"), ("REWARD.AssistWindowSec", "AssistWindowMs"), ("REWARD.AssistXPRatio", "AssistXPRatioBp"), ("REWARD.LevelGapXPStep", "LevelGapXPStepBp"), ("REWARD.LevelGapXPMin", "LevelGapXPMinBp"), ("REWARD.LevelGapXPMax", "LevelGapXPMaxBp"), 
         ("GROWTH.BuildSafeWindowSec", "BuildSafeWindowMs"),
         ("REGEN.OutOfCombatMaxHPRatioPerSec", "OutOfCombatMaxHPRegenBp"),
         ("DORM.OutOfCombatDelaySec", "DormRegenDelayMs"),
@@ -644,8 +642,7 @@ def parameter_projection(parameters):
         "AuditTelegraphCutBp": scalar(a("AuditTelegraphCut")), "AuditSkillPointsMax": a("AuditSkillPointsMax"),
     }
     x = lambda key: parameters["EXPLORE." + key]
-    result["Medal"] = {field: scalar(parameters[key]) for key, field in (("MEDAL.LevelChance", "LevelChanceBp"), ("MEDAL.CampLowChance", "CampLowChanceBp"), ("MEDAL.CampHighChance", "CampHighChanceBp"), ("MEDAL.CampEliteChance", "CampEliteChanceBp"), ("MEDAL.CampAncientChance", "CampAncientChanceBp"), ("MEDAL.BossChance", "BossChanceBp"), ("MEDAL.EventChance", "EventChanceBp"), ("MEDAL.Tier2ReactionBonusRatio", "Tier2ReactionBonusBp"))}
-    result["Medal"]["MaxTier"] = parameters["MEDAL.MaxTier"]
+    result["ElementDrop"] = {field: scalar(parameters[key]) for key, field in (("ELEMENT.LevelDropChance", "LevelChanceBp"), ("ELEMENT.CampLowDropChance", "CampLowChanceBp"), ("ELEMENT.CampHighDropChance", "CampHighChanceBp"), ("ELEMENT.CampEliteDropChance", "CampEliteChanceBp"), ("ELEMENT.CampAncientDropChance", "CampAncientChanceBp"), ("ELEMENT.EventDropChance", "EventChanceBp"), ("ELEMENT.KillDropChance", "KillChanceBp"))}
     result["Explore"] = {
         "LockerCount": x("LockerCount"), "LockerRadiusCm": rational(x("LockerRadiusCm")),
         "LockerChannelMs": scalar(x("LockerChannelSec")),

@@ -130,7 +130,6 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
             Ref.TargetKind=Term.TargetKind;
             Ref.Active=Term.Active;
             Ref.Element=Term.Element;
-            Ref.Tier=Term.Tier;
             if (Factor<=0 || !LDSkillGrowth::GrowEffect(Authored,Factor,Ref.Effect))
             {
                 Out.Reset();
@@ -901,22 +900,19 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
 }
 
 bool ALDCombatDirector::ApplyCardElement(FLDCombatHit& Hit, ELDDemoElement Element, int32 FireStacks, const FLDCombatSourceRef& Card,
-    FString& Error, uint8 MedalTier) const
+    FString& Error) const
 {
-    const uint8 NormalizedTier=FMath::Max<uint8>(MedalTier,1);
     switch (Element)
     {
     case ELDDemoElement::Fire:
         if (Hit.CardBurnStacks>0 && Hit.CardBurnSource!=Card)
         {
-            // Fire of a second card joins the first's layers (one applier of the hit's fire); keep the highest fire medal tier.
+            // Fire of a second card joins the first's layers (one applier of the hit's fire).
             Hit.CardBurnStacks+=FMath::Max(FireStacks,1);
-            Hit.CardBurnTier=FMath::Max<uint8>(Hit.CardBurnTier,NormalizedTier);
             return true;
         }
         Hit.CardBurnStacks+=FMath::Max(FireStacks,1);
         Hit.CardBurnSource=Card;
-        Hit.CardBurnTier=NormalizedTier;
         return true;
     case ELDDemoElement::Water:
     case ELDDemoElement::Electric:
@@ -926,7 +922,7 @@ bool ALDCombatDirector::ApplyCardElement(FLDCombatHit& Hit, ELDDemoElement Eleme
         const ELDCombatElement Kind=LDCombatCardsDetail::CombatElement(Element);
         if (!Hit.CardElements.ContainsByPredicate([Kind](const FLDCombatHit::FCardElementEntry& Row) { return Row.Element==Kind; }))
         {
-            Hit.CardElements.Add({Kind,Card,NormalizedTier});
+            Hit.CardElements.Add({Kind,Card});
         }
         return true;
     }

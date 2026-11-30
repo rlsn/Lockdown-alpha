@@ -215,7 +215,7 @@ bool DevelopmentChangesCombat(const FLDGrowthBuild& Old, const FLDGrowthBuild& N
     for (int32 Index = 0; Index < OldInstalled.Num(); ++Index)
     {
         if (OldInstalled[Index]->Serial != NewInstalled[Index]->Serial || OldInstalled[Index]->Id != NewInstalled[Index]->Id
-            || !(OldInstalled[Index]->Target == NewInstalled[Index]->Target) || OldInstalled[Index]->Tier != NewInstalled[Index]->Tier)
+            || !(OldInstalled[Index]->Target == NewInstalled[Index]->Target))
         {
             return true;
         }
@@ -232,7 +232,6 @@ FLDCardInstanceView DevelopmentCardView(const FLDCardInstance& Card)
     View.Target.Kind = Card.Target.Kind;
     View.Target.Active = Card.Target.Active;
     View.Target.Element = Card.Target.Element;
-    View.Tier = FMath::Max<uint8>(Card.Tier, 1);
     return View;
 }
 
@@ -1269,7 +1268,7 @@ void ALDDevelopmentDirector::NoteAcquired(FRecord& Record, const FLDGrowthBuild&
     const auto Owned = [](const TArray<FLDCardInstance>& Cards)
     {
         TMap<FName, int32> Counts;
-        for (const FLDCardInstance& Card : Cards) { Counts.FindOrAdd(Card.Id) += FMath::Max<int32>(1, Card.Tier); }
+        for (const FLDCardInstance& Card : Cards) { ++Counts.FindOrAdd(Card.Id); }
         return Counts;
     };
     const TMap<FName, int32> Was = Owned(Before.Cards);
@@ -1363,11 +1362,11 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareExperience(const FGuid& Co
             if (Index == 0) { Prepared.OfferFirst = First; }
             Prepared.OfferLast = Last;
         }
-        // A level that queues no card offer may drop an element build-card offer (MEDAL.LevelChance), in this same commit.
+        // A level that queues no card offer may drop an element build-card offer (ELEMENT.LevelDropChance), in this same commit.
         for (const int32 Level : LDProgression::ElementDropLevels(Content->Get().Parameters.Cards, Change.LevelBefore, Change.LevelAfter))
         {
             if (!LDProgression::ElementDropHits(LDProgression::ElementDropSeed(MatchSecret, ContenderId, 0x4c56000000ull + uint64(Level)),
-                Content->Get().Parameters.Medal.LevelChanceBp)) { continue; }
+                Content->Get().Parameters.ElementDrop.LevelChanceBp)) { continue; }
             uint16 First = 1, Last = 0;
             if (const ELDGrowthReason QueueReason = LDProgression::QueueCardOffers(NewProgression, ELDCardOfferSource::ElementCard, 1,
                 First, Last); QueueReason != ELDGrowthReason::None)

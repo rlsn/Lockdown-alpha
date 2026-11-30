@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([string]$EngineRoot,[string]$PackageRoot,[ValidateRange(120,900)][int]$TimeoutSeconds=600)
 # Rendered review captures of the build ring (构筑气场环) in a solo DEV room: the open ring in the field (offer row, hover
-# links, hand selection, stat preview, medal socket), the closed state, the opening keyframes and, in the first
+# links, hand selection, stat preview), the closed state, the opening keyframes and, in the first
 # mid-match rest, the shop wing, at 1920x1080 and 1280x720 with 100% and 125% text. Presentation evidence only; the
 # images are for a person to look at, the report only proves the run reached every shot.
 . (Join-Path $PSScriptRoot 'Common.ps1')

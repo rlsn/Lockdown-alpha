@@ -32,8 +32,6 @@ namespace LDBuildRing
     // stat chip) sits under the own character.
     inline constexpr float RadarTurn=36.f;
     inline constexpr float ChipRadius=112.f;
-    inline constexpr float GemRadius=168.f;
-    inline constexpr float GemSize=64.f;
     inline constexpr float SectorInner=210.f;
     inline constexpr float HostRadius=262.f;
     inline constexpr float HostSize=88.f;
@@ -70,22 +68,17 @@ namespace LDBuildRing
     };
     LOCKDOWN_API FScale ScaleFor(float PixelHeight,float TextScale);
 
-    enum class ERarity : uint8 { Common, Rare, Legendary };
-    // One face: an installed group of copies, a stored group of copies (the hand) or a medal.
+    // One face: an installed group of copies or a stored group of copies (the hand).
     struct FCard
     {
         FName Key;
         TArray<FName> Keys;
         FName Definition;
         int32 Copies=1;
-        ERarity Rarity=ERarity::Common;
         ELDCardForm Form=ELDCardForm::Body;
         FString Name;
         FString IconId;
         bool bFresh=false;
-        // A medal's element and fusion tier.
-        ELDDemoElement Element=ELDDemoElement::None;
-        uint8 Tier=0;
     };
     // One skill host (a sector): 本体, the Q/W/E slot of that server slot, or 冲刺.
     struct FHost
@@ -100,10 +93,6 @@ namespace LDBuildRing
         // action bar swaps the sectors too (INDEX_NONE: the body and the dash keep their own place).
         int32 Visual=INDEX_NONE;
         bool bEmpty=false;
-        // The element socket (a learned skill's or the body's) and the medal in it.
-        bool bSocket=false;
-        bool bHasMedal=false;
-        FCard Medal;
         TArray<FCard> Cards;
         ELDCardForm Form=ELDCardForm::Body;
     };
@@ -130,7 +119,6 @@ namespace LDBuildRing
         FString Name;
         FString IconId;
         FString Text;
-        ERarity Rarity=ERarity::Common;
         ELDCardForm Form=ELDCardForm::Body;
     };
     // The decision on top of the queue (one batch), and how many more wait behind it.
@@ -154,26 +142,15 @@ namespace LDBuildRing
         FString Note;
         int32 Price=0;
         bool bSold=false;
-        ERarity Rarity=ERarity::Common;
-    };
-    // Two socketed hosts whose medals react; adjacent hosts meet on the element ring, others on the inner track.
-    struct FReaction
-    {
-        int32 A=0;
-        int32 B=0;
-        ELDDemoElement First=ELDDemoElement::None;
-        ELDDemoElement Second=ELDDemoElement::None;
-        FString Name;
     };
     struct FView
     {
         bool bValid=false;
         TArray<FHost> Hosts;
-        // The stored cards in their hand groups: skill, dash, body cards, then medals.
+        // The stored cards in their hand groups: skill and build, dash, then body cards.
         TArray<FCard> Hand;
         TArray<FStat> Stats;
         TArray<FDerived> Derived;
-        TArray<FReaction> Reactions;
         FBatch Batch;
         bool bShop=false;
         TArray<FShopItem> Shop;
@@ -202,8 +179,6 @@ namespace LDBuildRing
         bool bRestShop=false;
     };
     LOCKDOWN_API FView Build(const FInputs& In);
-    LOCKDOWN_API ERarity RarityOf(const FLDDemoContentDefinitions* Content,FName Definition);
-    LOCKDOWN_API FString RarityName(ERarity Rarity);
     // The vocabulary keys of a card or an active (0 when the catalog has none).
     LOCKDOWN_API uint32 CardVocab(const FLDDemoContentDefinitions* Content,FName Definition);
     LOCKDOWN_API uint32 ActiveVocab(const FLDDemoContentDefinitions* Content,FName Active);
@@ -211,9 +186,9 @@ namespace LDBuildRing
     // (stat in design order, ELDProjectedAttribute) pair a point of that stat raises, stat by stat in per-point order, each
     // attribute once.
     LOCKDOWN_API TArray<FIntPoint> StatAttributes(const FLDDemoContentDefinitions* Content);
-    // The one-character form tag of a card (技, 冲, 体, 元) and the place it is installed on (装在本体上 …).
+    // The one-character form tag of a card (技, 构, 冲, 体) and the place it is installed on (装在本体上 …).
     LOCKDOWN_API FString FormTag(ELDCardForm Form);
     LOCKDOWN_API FString FormPlace(ELDCardForm Form);
-    // The hand's left-to-right group of a form (skill, dash, body, medal).
+    // The hand's left-to-right group of a form (skill and build, dash, body).
     LOCKDOWN_API int32 HandGroup(ELDCardForm Form);
 }

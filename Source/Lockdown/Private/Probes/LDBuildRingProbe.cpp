@@ -207,7 +207,7 @@ public:
         }
         case 6:
         {
-            // Points: the strength keystone and a few more, leaving some for the shop; medals into the body and Q sockets.
+            // Points: the strength keystone and a few more, leaving some for the shop.
             if(Busy(*PC)||Now-At<.4){return true;}
             ULDStatBar* Bar=PC->HUDUI?PC->HUDUI->StatBar.Get():nullptr;
             ULDComponentStorage* Storage=Cards(*PC);
@@ -215,27 +215,10 @@ public:
             At=Now;
             if(Step==0){Bar->Allocate(2,18);Step=1;return true;}
             if(Step==1){Bar->Allocate(4,8);Step=2;return true;}
-            if(Step==2){Bar->Allocate(0,5);Step=3;return true;}
-            if(Step==3||Step==4)
-            {
-                const LDHUD::EStorageColumn Column=Step==3?LDHUD::EStorageColumn::Body:LDHUD::EStorageColumn::SlotQ;
-                ++Step;
-                const LDHUD::FStorageView& Model=Storage->Model();
-                for(const LDHUD::FStoredView& Stored:Model.Stored)
-                {
-                    if(LDHUD::CardDefinition(Stored.Card).ToString().StartsWith(TEXT("medal_")))
-                    {
-                        // A different element than the one already set, so the two sockets react.
-                        const LDHUD::FStorageColumnView& Body=Model.Columns[0];
-                        if(Step==5&&Body.bHasMedal&&LDHUD::CardDefinition(Body.Medal.Card)==LDHUD::CardDefinition(Stored.Card)){continue;}
-                        Storage->DropOn(Stored.Card,Column,NAME_None);break;
-                    }
-                }
-                return true;
-            }
+            if(Step==2){Bar->Allocate(0,5);Step=5;return true;}
             if(Step==5)
             {
-                // One installed card back to the library, so the hand shows a card form beside the medals.
+                // One installed card back to the library, so the hand shows a card.
                 const LDHUD::FStorageView& Model=Storage->Model();
                 for(const LDHUD::FStorageColumnView& Column:Model.Columns)
                 {
@@ -297,13 +280,6 @@ public:
         }
         FShot& Stat=Plan.AddDefaulted_GetRef();Stat.Name=TEXT("Ring_Field_Stat_1920x1080_100.png");
         Stat.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.PinHover(EHit::Stat,INDEX_NONE,2);};
-        FShot& Medal=Plan.AddDefaulted_GetRef();Medal.Name=TEXT("Ring_Field_Medal_1920x1080_100.png");
-        Medal.Setup=[](ALDPlayerController&,ULDWorkshop& W)
-        {
-            W.ShowHand(true);
-            const int32 Index=W.View().Hand.IndexOfByPredicate([](const LDBuildRing::FCard& Card){return Card.Form==ELDCardForm::Medal;});
-            W.SelectHand(Index==INDEX_NONE?0:Index);W.PinHover(EHit::Gem,0,INDEX_NONE);
-        };
         // The reveal of the offer row and the ring's opening, as keyframes.
         for(const float Age:{0.f,.04f,.08f,.12f,.2f})
         {

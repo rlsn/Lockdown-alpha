@@ -50,7 +50,7 @@ bool RingRegisterNames(FAutomationTestBase& Test,const FLDDemoContentDefinitions
     return true;
 }
 // A level-16 own view over the approved catalog: three learned skills, body cards installed (one twice), a few stored
-// cards and two element medals, one of them in the body socket.
+// cards.
 FLDProgressionView RingFixtureView(const FLDDemoContentDefinitions& Content)
 {
     FLDProgressionView View;View.bValid=true;View.Generation=1;View.Life=1;View.LifePhase=ELDLifePhase::Alive;
@@ -63,16 +63,9 @@ FLDProgressionView RingFixtureView(const FLDDemoContentDefinitions& Content)
         if(Learned==3){break;}
         FLDActiveSlotView& Active=View.Actives.AddDefaulted_GetRef();Active.DefinitionId=FName(*Ability.Id);Active.Slot=uint8(Learned++);
     }
-    uint16 Serial=1;int32 Body=0,Stored=0,Medals=0;
+    uint16 Serial=1;int32 Body=0,Stored=0;
     for(const FLDDemoCardDefinition& Card:Content.Cards)
     {
-        const bool bMedal=Card.Form==ELDCardForm::Medal;
-        if(bMedal&&Medals<2)
-        {
-            FLDCardInstanceView& Owned=View.Cards.AddDefaulted_GetRef();Owned.Serial=Serial++;Owned.DefinitionId=FName(*Card.Id);
-            if(Medals==0){Owned.Target.Kind=ELDCardTargetKind::Body;Owned.Tier=2;}
-            ++Medals;continue;
-        }
         if(Card.Form==ELDCardForm::Body&&Body<4)
         {
             for(int32 Copy=0;Copy<(Body==0?2:1);++Copy)
@@ -82,7 +75,7 @@ FLDProgressionView RingFixtureView(const FLDDemoContentDefinitions& Content)
             }
             ++Body;continue;
         }
-        if(!bMedal&&Card.Form!=ELDCardForm::Skill&&Stored<5)
+        if(Card.Form!=ELDCardForm::Skill&&Stored<5)
         {
             FLDCardInstanceView& Owned=View.Cards.AddDefaulted_GetRef();Owned.Serial=Serial++;Owned.DefinitionId=FName(*Card.Id);
             ++Stored;

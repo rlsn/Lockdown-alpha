@@ -687,7 +687,7 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     FLDDemoDailyParameters& D = P.Daily;
     FLDDemoAffixParameters& A = P.Affix;
     FLDDemoExploreParameters& X = P.Explore;
-    FLDDemoMedalParameters& M = P.Medal;
+    FLDDemoElementDropParameters& M = P.ElementDrop;
     struct FFixedField { const TCHAR* Key; const TCHAR* Unit; const TCHAR* Storage; int64* Out; int64 Min; int64 Max; };
     const FFixedField Fixed[] =
     {
@@ -715,14 +715,13 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("DAILY.ExamRespawnBonusSec"), TEXT("ms"), TEXT("ms"), &D.ExamRespawnBonusMs, 1, MAX_int32},
         {TEXT("DAILY.GymDashCooldownCut"), TEXT("ratio"), TEXT("bp"), &D.GymDashCooldownCutBp, 1, 9999},
         {TEXT("AFFIX.Chance"), TEXT("ratio"), TEXT("bp"), &A.ChanceBp, 0, 10000},
-        {TEXT("MEDAL.LevelChance"), TEXT("ratio"), TEXT("bp"), &M.LevelChanceBp, 0, 10000},
-        {TEXT("MEDAL.CampLowChance"), TEXT("ratio"), TEXT("bp"), &M.CampLowChanceBp, 0, 10000},
-        {TEXT("MEDAL.CampHighChance"), TEXT("ratio"), TEXT("bp"), &M.CampHighChanceBp, 0, 10000},
-        {TEXT("MEDAL.CampEliteChance"), TEXT("ratio"), TEXT("bp"), &M.CampEliteChanceBp, 0, 10000},
-        {TEXT("MEDAL.CampAncientChance"), TEXT("ratio"), TEXT("bp"), &M.CampAncientChanceBp, 0, 10000},
-        {TEXT("MEDAL.BossChance"), TEXT("ratio"), TEXT("bp"), &M.BossChanceBp, 0, 10000},
-        {TEXT("MEDAL.EventChance"), TEXT("ratio"), TEXT("bp"), &M.EventChanceBp, 0, 10000},
-        {TEXT("MEDAL.Tier2ReactionBonusRatio"), TEXT("ratio"), TEXT("bp"), &M.Tier2ReactionBonusBp, 1, 100000},
+        {TEXT("ELEMENT.LevelDropChance"), TEXT("ratio"), TEXT("bp"), &M.LevelChanceBp, 0, 10000},
+        {TEXT("ELEMENT.CampLowDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampLowChanceBp, 0, 10000},
+        {TEXT("ELEMENT.CampHighDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampHighChanceBp, 0, 10000},
+        {TEXT("ELEMENT.CampEliteDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampEliteChanceBp, 0, 10000},
+        {TEXT("ELEMENT.CampAncientDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampAncientChanceBp, 0, 10000},
+        {TEXT("ELEMENT.EventDropChance"), TEXT("ratio"), TEXT("bp"), &M.EventChanceBp, 0, 10000},
+        {TEXT("ELEMENT.KillDropChance"), TEXT("ratio"), TEXT("bp"), &M.KillChanceBp, 0, 10000},
         {TEXT("AFFIX.OvertimeAttackSpeed"), TEXT("ratio"), TEXT("bp"), &A.OvertimeAttackSpeedBp, 1, 10000},
         {TEXT("AFFIX.TeambuildXPScale"), TEXT("ratio"), TEXT("bp"), &A.TeambuildXPScaleBp, 10000, 100000},
         {TEXT("AFFIX.BonusHP"), TEXT("ratio"), TEXT("bp"), &A.BonusHPBp, 1, 10000},
@@ -756,12 +755,10 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("DAILY.RumorLeaders"), &D.RumorLeaders}, {TEXT("AFFIX.FridgeCardOffer"), &A.FridgeCardOffer},
         {TEXT("AFFIX.BonusCardOffer"), &A.BonusCardOffer},
         {TEXT("AFFIX.AuditSkillPointsMax"), &A.AuditSkillPointsMax}, {TEXT("EXPLORE.LockerCount"), &X.LockerCount},
-        {TEXT("EXPLORE.LockerCardOffer"), &X.LockerCardOffer}, {TEXT("EXPLORE.PeddlerCardOffer"), &X.PeddlerCardOffer},
-        {TEXT("MEDAL.MaxTier"), &M.MaxTier}})
+        {TEXT("EXPLORE.LockerCardOffer"), &X.LockerCardOffer}, {TEXT("EXPLORE.PeddlerCardOffer"), &X.PeddlerCardOffer}})
     {
         if (!F.SmallInt(Field.Key, *Field.Value, 1, 64)) { return false; }
     }
-    if (!Check.Require(M.MaxTier >= 1 && M.MaxTier <= 3, F.Path, TEXT("MEDAL.MaxTier must lie in 1..3"))) { return false; }
     if (!MsArray(F, TEXT("DAILY.DeliveryLandSec"), 12, D.DeliveryLandMs, Check)) { return false; }
     const auto OfferFits = [&P](int32 Size) { return Size >= P.Cards.OfferSize && Size <= LDPacing::MaxCardOfferSize; };
     return Check.Require(O.StartMs >= O.AnnounceLeadMs && O.StartMs + FMath::Max(O.FlagWindowMs, O.ArenaMs) <= P.FieldSegmentMs
@@ -891,7 +888,6 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("REWARD.LevelGapXPStep"), TEXT("ratio"), TEXT("bp"), &P.LevelGapXPStepBp, 0, 10000},
         {TEXT("REWARD.LevelGapXPMin"), TEXT("ratio"), TEXT("bp"), &P.LevelGapXPMinBp, 1, 10000},
         {TEXT("REWARD.LevelGapXPMax"), TEXT("ratio"), TEXT("bp"), &P.LevelGapXPMaxBp, 10000, MAX_int64},
-        {TEXT("REWARD.KillMedalChance"), TEXT("ratio"), TEXT("bp"), &P.KillMedalChanceBp, 0, 10000},
         {TEXT("GROWTH.BuildSafeWindowSec"), TEXT("ms"), TEXT("ms"), &P.BuildSafeWindowMs, 1, MAX_int64},
         {TEXT("AI.RetreatHPRatio"), TEXT("ratio"), TEXT("bp"), &P.AI.RetreatHPBp, 0, 10000},
         {TEXT("AI.ResumeFarmHPRatio"), TEXT("ratio"), TEXT("bp"), &P.AI.ResumeFarmHPBp, 0, 10000},
@@ -2743,23 +2739,11 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
     }
     if (!Check.Require(Out.Form == ELDCardForm::Build || (Out.RequiresMask == 0 && Out.ExclusiveKey.IsNone()), Path,
         TEXT("only a build card requires host terms or excludes other cards"))) { return false; }
-    if (!OptionalFlag(F, TEXT("host_control"), Out.bHostControl)
-        || !OptionalFixed(F, TEXT("draw_weight"), TEXT("ratio"), TEXT("bp"), Out.DrawWeightBp, 1, 10000)) { return false; }
+    if (!OptionalFlag(F, TEXT("host_control"), Out.bHostControl)) { return false; }
     if (!Check.Require(Out.Form == ELDCardForm::Skill || (Out.HostHitTypes == 0 && !Out.bHostControl), Path,
         TEXT("only a skill card limits its host")))
     {
         return false;
-    }
-    Out.DropWeight = 100;
-    if (F.Has(TEXT("drop_weight")))
-    {
-        int64 Weight = 0;
-        if (!F.Int(TEXT("drop_weight"), Weight, 1, 1000)
-            || !Check.Require(Out.Form != ELDCardForm::Medal, Path, TEXT("medals have no drop_weight")))
-        {
-            return false;
-        }
-        Out.DropWeight = static_cast<int32>(Weight);
     }
     FOpMask Mask;
     const bool bBuild = Out.Form == ELDCardForm::Build;

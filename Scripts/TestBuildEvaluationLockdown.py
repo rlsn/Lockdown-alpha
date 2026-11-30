@@ -356,13 +356,9 @@ class PlanTest(AdapterCase):
         other = ("LD_DEV_BREAKOUT_PRESET", {"contender": ids["opponent"], "preset": "breakout_lifesteal", "level": "16", "cards": "5"}, 0)
         rows["subject"]["level"] = 16
         self.assertTrue(lockdown.breakout_problems([applied, other], ids, plan, rows))
-        # The deciding kill's own element medal is that kill's reward, exempt like its XP; any other extra card is not.
-        rows["subject"]["cards"] = [{}] * 5 + [{"id": "medal_fire", "serial": 6}]
-        medal = ("LD_MEDAL", {"contender": ids["subject"], "cause": "contender_kill", "medal": "medal_fire", "serial": "6"}, 0)
-        kill = {"kind": "kill", "killer": "subject", "victim": "opponent"}
-        self.assertEqual(lockdown.breakout_problems([applied, medal], ids, plan, rows, kill), [])
-        self.assertTrue(lockdown.breakout_problems([applied, medal], ids, plan, rows, {"kind": "timeout"}))
-        self.assertTrue(lockdown.breakout_problems([applied], ids, plan, rows, kill), "a medal without its kill drop counts")
+        # An extra card counts against the sample.
+        rows["subject"]["cards"] = [{}] * 6
+        self.assertTrue(lockdown.breakout_problems([applied], ids, plan, rows))
 
     def test_known_illegal_plans_are_refused_before_any_run(self):
         def deliver(row, slot, at="field"):
@@ -615,15 +611,6 @@ class PlanTest(AdapterCase):
             with self.subTest(stance=invalid), self.assertRaises(ValueError):
                 plan = manifest(subject={"stance": invalid}, sample="diagnostic")
                 lockdown.native_input("run-1", plan, self.caps, case)
-
-
-class MedalSlotTest(unittest.TestCase):
-    def test_a_second_medal_swaps_the_first_out_of_its_element_slot(self):
-        install = lambda card: {"step": "install", "at": "field", "card": card, "target": "body"}
-        cards = lockdown.planned_cards([install("medal_fire"), install("medal_water")])
-        self.assertEqual(cards, {("medal_water", "Body", "", "None"): 1})
-        cards = lockdown.planned_cards([install("medal_fire"), install("medal_water"), install("medal_fire")])
-        self.assertEqual(cards, {("medal_fire", "Body", "", "None"): 1})
 
 
 class EvidenceTest(AdapterCase):

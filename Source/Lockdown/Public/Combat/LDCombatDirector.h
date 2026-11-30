@@ -133,7 +133,6 @@ struct FLDPassiveEffectRef
     // Skill: the learned active it sits on; Y25: the chosen element.
     FName Active;
     ELDDemoElement Element=ELDDemoElement::None;
-    uint8 Tier=1;
 
     // A passive (body) card's operations that act on the innate D dash (DemoContent.DASH_CARD_OPS).
     static bool IsDashCardOp(ELDDemoEffectOp Op)
@@ -708,11 +707,9 @@ struct FLDCombatHit
     {
         ELDCombatElement Element=ELDCombatElement::None;
         FLDCombatSourceRef Source;
-        uint8 Tier=1;
     };
     int32 CardBurnStacks=0;
     FLDCombatSourceRef CardBurnSource;
-    uint8 CardBurnTier=1;
     TArray<FCardElementEntry> CardElements;
     // #345: monster damage scale, projectile flight distance and stagger bleed terms.
     int64 MonsterMultiplierBp=0;
@@ -1469,8 +1466,7 @@ private:
     bool OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Primary, TArray<FLDCombatHit>& OutExtra, FString& Error);
     // One card's element on Hit (A16-A19, K19-K24, D12). Fire adds burn layers credited to Card; the others name Card in the
     // hit's CardElements for ApplyElements.
-    bool ApplyCardElement(FLDCombatHit& Hit, ELDDemoElement Element, int32 FireStacks, const FLDCombatSourceRef& Card, FString& Error,
-        uint8 MedalTier=1) const;
+    bool ApplyCardElement(FLDCombatHit& Hit, ELDDemoElement Element, int32 FireStacks, const FLDCombatSourceRef& Card, FString& Error) const;
     // Voluntary dashes that ended by NowMs; one that completed with a real displacement arms every held DashComplete
     // empower_basic (D03, values snapshotted now).
     bool ResolveDashCompletions(int64 NowMs, FString& Error);
