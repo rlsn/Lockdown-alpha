@@ -750,9 +750,9 @@ enum class ELDSkillScaleStat : uint8 { MaxHP, Armor, MagicResist, MoveSpeed, AD,
 enum class ELDSkillScaleTerm : uint8 { Damage, Shield, CreationHP, ImpactDamage, Momentum, Area, Control, Knockback, Count };
 // The host terms a build card may require (content "requires", SKILL_CLAUSES order): damage, a push or pull, a hard control
 // (stun), a slow, an element, a zone, a bag, a trap, a creation (bag or trap), a flight, a shield, a move of the caster,
-// a burn (fire layers) and a self gain (shield, heal or self buff).
+// a burn (fire layers), a self gain (shield, heal or self buff) and an anchor (a bag, trap or zone left on the field).
 enum class ELDSkillClause : uint8 { Damage, Displace, HardControl, Slow, Element, Zone, Bag, Trap, Creation, Projectile, Shield,
-    SelfMove, Burn, SelfGain, Count };
+    SelfMove, Burn, SelfGain, Anchor, Count };
 
 // When a triggered effect fires: cooldown_refund on a landed primary basic (BasicHit), triggered_shield on an ability hit
 // (AbilityHit) or when the holder took positive damage (Damaged).

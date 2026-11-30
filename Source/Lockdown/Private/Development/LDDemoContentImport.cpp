@@ -2871,7 +2871,7 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
     {
         static const TCHAR* const Clauses[] = {TEXT("damage"), TEXT("displace"), TEXT("hard_control"), TEXT("slow"), TEXT("element"),
             TEXT("zone"), TEXT("bag"), TEXT("trap"), TEXT("creation"), TEXT("projectile"), TEXT("shield"), TEXT("self_move"),
-            TEXT("burn"), TEXT("self_gain")};
+            TEXT("burn"), TEXT("self_gain"), TEXT("anchor")};
         static_assert(UE_ARRAY_COUNT(Clauses) == int32(ELDSkillClause::Count), "one name per host term");
         const TArray<FValue>* Rows;
         if (!Array(F.Take(TEXT("requires")), Rows, Check, Path + TEXT(".requires"), 1, 4)) { return false; }

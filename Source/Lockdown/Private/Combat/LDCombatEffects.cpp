@@ -915,6 +915,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         // M14: a pierced body does not end the flight; the search goes on past it in the same step.
         FVector SegmentFrom=From;
         bool bEnded=false;
+        FVector EndAt=Stop;
         // A reflection, a wall bounce or the return turned the flight: it flies on from its new origin next step.
         bool bTurned=false;
         while (true)
@@ -947,6 +948,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 const bool bStops = Prop->StopsShots();
                 if (LDPropHits::CanDamage(Projectile.Payload)) { Prop->AcceptDamage(Projectile.FlightId); }
                 if (!bStops) { continue; }
+                EndAt=FMath::Lerp(SegmentFrom,Stop,PropAt);
                 bEnded=true;
                 break;
             }
@@ -1016,12 +1018,34 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 SegmentFrom=At;
                 continue;
             }
+            EndAt=At;
             bEnded=true;
             break;
         }
         if (bTurned) { Projectile.AdvancedThroughMs=NowMs; continue; }
         if (bEnded)
         {
+            // return_yield: what stops the flight on its way out turns it home; its yields are paid when it arrives.
+            const TSharedPtr<FLDCombatCastLedger>& Errand=Projectile.Payload.CastLedger;
+            if (!Projectile.bReturned && Errand && Errand->Route(ELDDemoEffectOp::ReturnYield))
+            {
+                ALDCharacter* Thrower=nullptr;
+                const FLDBodyCombatState* ThrowerState=FindBody(Projectile.SourceBody,&Thrower);
+                const FVector Home=ThrowerState && Thrower && !ThrowerState->bPendingDeath ? FootOf(*Thrower) : EndAt;
+                const FVector Back(Home.X-EndAt.X,Home.Y-EndAt.Y,0.);
+                if (Back.Size2D()>1.)
+                {
+                    const double Z=Origin.Z;
+                    Projectile.bReturned=true;
+                    Projectile.PriorTravelCm+=Projectile.TravelledCm+FVector::Dist2D(From,EndAt);
+                    Projectile.OriginCm=FVector(EndAt.X,EndAt.Y,Z);
+                    Projectile.Direction=Back.GetSafeNormal2D();
+                    Projectile.TravelledCm=0;
+                    Projectile.RangeCm=Back.Size2D();
+                    Projectile.AdvancedThroughMs=NowMs;
+                    continue;
+                }
+            }
             Finished.Add(Index);
             continue;
         }

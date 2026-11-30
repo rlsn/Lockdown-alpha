@@ -144,7 +144,7 @@ CARD_FORMS = ("skill", "dash", "body", "medal", "build")
 # The terms a build card may require of its host (ELDSkillClause bit order); a host has one when its delivery blank or any
 # installed card provides it (LDSkillCraft::Clauses).
 SKILL_CLAUSES = ("damage", "displace", "hard_control", "slow", "element", "zone", "bag", "trap", "creation", "projectile",
-                 "shield", "self_move", "burn", "self_gain")
+                 "shield", "self_move", "burn", "self_gain", "anchor")
 CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
 # Spec §6.3 vocabulary keys in bit order (ELDCardVocab).
 CARD_VOCAB = ("basic_hit", "combo3", "skill_hit", "skill_cast", "reaction", "element", "dash", "dash_contact",

@@ -1283,7 +1283,9 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     const int32 Charges=FMath::Max(Input.Charges,1);
     const int32 ChargesReady=Context.bClock?LDCombatSourceRules::ChargesReady(Input.ReadyAtMs,Context.NowMs,Charges,Input.CooldownMs):0;
     if(bActive&&Charges>1&&Context.bClock){View.Charges=FString::FromInt(ChargesReady);}
-    if(bActive&&Input.ReadyAtMs>0)
+    // blink_back: inside the window the cooling key dashes back for free, so it reads ready.
+    const bool bBlink=bActive&&Context.bClock&&Input.BlinkUntilMs>Context.NowMs;
+    if(bActive&&Input.ReadyAtMs>0&&!bBlink)
     {
         if(!Context.bClock){Block(ActionUnsynced,TEXT("冷却时间同步中"));}
         else if(Input.ReadyAtMs>Context.NowMs&&ChargesReady<=0)
@@ -1298,7 +1300,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
         Block(ActionControlled,Input.ControlLabel.IsEmpty()?FString(TEXT("受控制无法使用")):FString::Printf(TEXT("%s无法使用"),*Input.ControlLabel));
         View.LockBadge=Input.ControlLabel.IsEmpty()?(Input.Slot==EActionSlot::Dash?FString(TEXT("定身")):FString(TEXT("禁"))):Input.ControlLabel;
     }
-    if(bActive&&Context.bMomentumKnown&&Input.MomentumCostP2>Context.MomentumP2)
+    if(bActive&&!bBlink&&Context.bMomentumKnown&&Input.MomentumCostP2>Context.MomentumP2)
     {
         Block(ActionMomentum,LDTerms::MomentumShort());
         // The gap rounds up, so a slot never reads one point closer than it is.
@@ -1313,7 +1315,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     {
         View.LockBadge=TEXT("禁");
     }
-    View.State=State.IsEmpty()?FString(TEXT("就绪")):State;
+    View.State=State.IsEmpty()?FString(bBlink?TEXT("可冲回"):TEXT("就绪")):State;
     View.Countdown=CooldownText(View.CooldownRemainingMs);
     if(bActive&&Input.MomentumCostP2>0){View.Cost=FString::Printf(TEXT("%lld"),HudWholePoints(Input.MomentumCostP2,false));}
     if(Input.bHasSource&&!Input.Name.IsEmpty()){View.Glyph=Input.Name.Left(1);}
@@ -2893,7 +2895,7 @@ namespace
     {
         static const TCHAR* const Terms[]={TEXT("伤害"),TEXT("位移"),TEXT("硬控"),TEXT("减速"),TEXT("元素"),TEXT("区域"),TEXT("书包"),
             TEXT("陷阱"),TEXT("造物"),TEXT("投射物"),TEXT("护盾"),TEXT("自身位移"),
-            TEXT("灼烧"),TEXT("自身收益")};
+            TEXT("灼烧"),TEXT("自身收益"),TEXT("场上留物")};
         static_assert(UE_ARRAY_COUNT(Terms)==int32(ELDSkillClause::Count),"One name per ELDSkillClause");
         TArray<FString> Names;
         for(int32 Bit=0;Bit<int32(ELDSkillClause::Count);++Bit){if(Mask&(1u<<Bit)){Names.Add(Terms[Bit]);}}
@@ -3281,7 +3283,7 @@ LDHUD::FActionInput LDHUD::ActionInput(const FLDCombatEntryView& Entry,EActionSl
     Input.DamageFactorBp=Entry.DamageFactorBp;
     Input.NextCooldownMs=Entry.NextCooldownMs;
     Input.MomentumCostP2=Entry.MomentumCostP2;
-    Input.ReadyAtMs=Entry.ReadyAtMs;Input.CooldownMs=Entry.CooldownMs;Input.Charges=Entry.Charges;
+    Input.ReadyAtMs=Entry.ReadyAtMs;Input.CooldownMs=Entry.CooldownMs;Input.Charges=Entry.Charges;Input.BlinkUntilMs=Entry.BlinkUntilMs;
     Input.ServerReject=Entry.Unavailable;
     Input.ServerBlock=CombatRejectText(Entry.Unavailable);
     return Input;

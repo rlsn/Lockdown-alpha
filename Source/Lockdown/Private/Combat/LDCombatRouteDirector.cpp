@@ -24,7 +24,11 @@ namespace LDCombatRouteDetail
         const auto Side=[](const FVector& From, const FVector& To, const FVector& At)
         { return (To.X-From.X)*(At.Y-From.Y)-(To.Y-From.Y)*(At.X-From.X); };
         const double D1=Side(A,B,P), D2=Side(A,B,Q), D3=Side(P,Q,A), D4=Side(P,Q,B);
-        return ((D1>0 && D2<0) || (D1<0 && D2>0)) && ((D3>0 && D4<0) || (D3<0 && D4>0));
+        // The step leaves one side and reaches the line or beyond (a foot sampled on the line counts on that step, not the
+        // next); the line's ends count as on it.
+        const bool bLeaves=(D1<0 && D2>=0) || (D1>0 && D2<=0);
+        const bool bWithin=(D3<=0 && D4>=0) || (D3>=0 && D4<=0);
+        return bLeaves && bWithin && !(D3==0 && D4==0);
     }
 }
 
@@ -137,7 +141,7 @@ bool ALDCombatDirector::GrantYieldShare(const TSharedPtr<FLDCombatCastLedger>& L
         const FGuid LayerId=FGuid::NewGuid();
         if (!GrantShieldTo(*Body,Shield,Ledger.YieldShieldMs,LayerId,Body->Victim.EntityId,NowMs,Error,Ledger.Exit)) { return false; }
         // shield_store composes after a yield: every yielded layer holds the release's payload.
-        if (Ledger.Route(ELDDemoEffectOp::ShieldStore)) { StoreInShield(*Body,LayerId,LedgerPtr,Shield); }
+        if (Ledger.Route(ELDDemoEffectOp::ShieldStore)) { StoreInShield(*Body,LayerId,LedgerPtr); }
     }
     if (const int64 Heal=Share(Ledger.YieldHealP2,ShareBp); Heal>0)
     {
@@ -181,15 +185,15 @@ bool ALDCombatDirector::GrantYieldShare(const TSharedPtr<FLDCombatCastLedger>& L
     return true;
 }
 
-void ALDCombatDirector::StoreInShield(FLDBodyCombatState& Body, const FGuid& LayerId, const TSharedPtr<FLDCombatCastLedger>& Ledger,
-    int64 AmountP2)
+void ALDCombatDirector::StoreInShield(FLDBodyCombatState& Body, const FGuid& LayerId, const TSharedPtr<FLDCombatCastLedger>& Ledger)
 {
-    if (!Ledger || AmountP2<=0) { return; }
-    if (!Body.ShieldLayers.ContainsByPredicate([&LayerId](const FLDBodyCombatState::FShieldLayer& Layer) { return Layer.EffectId==LayerId; }))
-    { return; }
+    // The layer as granted (after rot), so what it absorbs is measured against what it really held.
+    const FLDBodyCombatState::FShieldLayer* Layer=Body.ShieldLayers.FindByPredicate([&LayerId](const FLDBodyCombatState::FShieldLayer& Row)
+    { return Row.EffectId==LayerId; });
+    if (!Ledger || !Layer || Layer->AmountP2<=0) { return; }
     FLDCombatBranchState::FShieldBranch& Row=Body.Branch.ShieldBranchFor(LayerId);
     Row.Stored=Ledger;
-    Row.StoredP2=AmountP2;
+    Row.StoredP2=Layer->AmountP2;
     Row.Exit=Ledger->Exit;
 }
 
@@ -346,7 +350,14 @@ bool ALDCombatDirector::OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& 
             if (Ledger.YieldHits<FMath::Max(Shared->Count,1))
             {
                 ++Ledger.YieldHits;
-                if (!GrantYieldShare(Hit.CastLedger,Shared->RatioBp,NowMs,Error)) { return false; }
+                // A zone pulse that finds a body first pays only the pulse share, within the pulse cap.
+                int64 Bp=Shared->RatioBp;
+                if (Hit.bPeriodic)
+                {
+                    Bp=FMath::Max<int64>(0,FMath::Min(Shared->SecondaryRatioBp,FLDCombatCastLedger::YieldPulseCapBp-Ledger.YieldPulseBp));
+                    Ledger.YieldPulseBp+=Bp;
+                }
+                if (Bp>0 && !GrantYieldShare(Hit.CastLedger,Bp,NowMs,Error)) { return false; }
             }
         }
         else if (Hit.bPeriodic && Shared->SecondaryRatioBp>0 && Ledger.YieldPulseBp<FLDCombatCastLedger::YieldPulseCapBp)
@@ -403,12 +414,13 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
             const FLDBodyCombatState* Rider=FindBody(Zone.CastLedger->AttachTo,&RiderActor);
             if (Rider && RiderActor && !Rider->bPendingDeath) { Zone.CentreCm=FootOf(*RiderActor); }
         }
-        // home_yield: every interval its owner stands inside pays the share.
+        // home_yield: every pulse of the zone its owner stands inside pays the share.
         const FLDDemoEffectDefinition* Home=Zone.CastLedger->Route(ELDDemoEffectOp::HomeYield);
         if (!Home || Zone.NextHomeAtMs<=0) { continue; }
+        const int64 Every=Zone.IntervalMs>0 ? Zone.IntervalMs : FLDCombatZone::HomeIntervalMs;
         while (Zone.NextHomeAtMs<=NowMs && Zone.NextHomeAtMs<Zone.EndMs)
         {
-            Zone.NextHomeAtMs+=FLDCombatZone::HomeIntervalMs;
+            Zone.NextHomeAtMs+=Every;
             ALDCharacter* HolderActor=nullptr;
             const FLDBodyCombatState* Holder=FindBody(Zone.SourceBody,&HolderActor);
             if (!Holder || !HolderActor || Holder->bPendingDeath

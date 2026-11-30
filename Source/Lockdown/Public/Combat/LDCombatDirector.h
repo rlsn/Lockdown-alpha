@@ -1510,7 +1510,7 @@ private:
     FLDCombatHit RoutePush(const FLDCombatCastLedger* Ledger, const FGuid& EffectId, const FLDCombatBodyRef& Target,
         const FLDCombatBodyRef& From, const FGuid& Credit, const FLDCombatSourceRef& Source, double PushCm, int64 PushMs) const;
     // shield_store: LayerId (AmountP2) holds Ledger's payload until it breaks or runs out (BurstStoredShield).
-    void StoreInShield(FLDBodyCombatState& Body, const FGuid& LayerId, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 AmountP2);
+    void StoreInShield(FLDBodyCombatState& Body, const FGuid& LayerId, const TSharedPtr<FLDCombatCastLedger>& Ledger);
     bool BurstStoredShield(FLDBodyCombatState& Body, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 StoredP2, int64 AbsorbedBp,
         const FLDCombatSourceRef& Exit, FString& Error);
     // creation_burst: a bag or trap carrying Payload ended at Centre.

@@ -821,7 +821,7 @@
         "vocab": {"type": "array", "minItems": 0, "maxItems": 4, "items": {"$ref": "#/$defs/vocab"}},
         "host_hit_types": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"enum": ["targeted", "projectile", "area", "dash", "self"]}},
         "host_control": {"const": true},
-        "requires": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"enum": ["damage", "displace", "hard_control", "slow", "element", "zone", "bag", "trap", "creation", "projectile", "shield", "self_move", "burn", "self_gain"]}},
+        "requires": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"enum": ["damage", "displace", "hard_control", "slow", "element", "zone", "bag", "trap", "creation", "projectile", "shield", "self_move", "burn", "self_gain", "anchor"]}},
         "exclusive": {"$ref": "#/$defs/id"},
         "choose_element": {"type": "array", "minItems": 2, "maxItems": 5, "items": {"$ref": "#/$defs/element"}},
         "effects": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/effect"}}

@@ -122,9 +122,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         if (bStall) { Spots.Add(bSelf ? Front : Behind); }
         for (const FVector& Spot : Spots)
         {
-            const int32 BagsBefore = Bags.Num();
+            // PlaceBag appends the new bag (after dropping the oldest at the cap) or fails.
             if (!PlaceBag(Body, Payload, *Bag, Spot, NowMs, Error)) { return false; }
-            if (Bags.Num() <= BagsBefore) { continue; }
             FLDCombatBag& Placed=Bags.Last();
             // bag_reflect: the skill's bag turns enemy flights back.
             if (Op(Values, ELDDemoEffectOp::BagReflect)) { Placed.bReflect = true; }

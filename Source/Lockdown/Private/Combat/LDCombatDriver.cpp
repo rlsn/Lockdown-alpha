@@ -471,7 +471,8 @@ bool ALDCombatDirector::PublishOwnerViews(FString& Error)
         {
             const FLDCombatEntryView& New=View.Entries[Index];
             const FLDCombatEntryView& Old=PC->CombatView.Entries[Index];
-            bEntryTermsChanged=New.DamageFactorBp!=Old.DamageFactorBp || New.NextCooldownMs!=Old.NextCooldownMs;
+            bEntryTermsChanged=New.DamageFactorBp!=Old.DamageFactorBp || New.NextCooldownMs!=Old.NextCooldownMs
+                || New.BlinkUntilMs!=Old.BlinkUntilMs;
         }
         if (bEntryTermsChanged || View.HPRegenPerSec!=PC->CombatView.HPRegenPerSec
             || View.bPreviewLiving!=PC->CombatView.bPreviewLiving || View.bPreviewFinalField!=PC->CombatView.bPreviewFinalField

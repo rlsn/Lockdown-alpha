@@ -7278,7 +7278,7 @@
       "id": "build_on_my_way",
       "native_id": 403,
       "requires": [
-        "creation"
+        "anchor"
       ],
       "type": "modify",
       "vocab": [

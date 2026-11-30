@@ -299,9 +299,10 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
         case ELDDemoEffectOp::Wet: case ELDDemoEffectOp::Electrify: case ELDDemoEffectOp::Chill:
         case ELDDemoEffectOp::Rot: case ELDDemoEffectOp::ZoneWet:
             Out|=Bit(ELDSkillClause::Element); break;
-        case ELDDemoEffectOp::Zone: Out|=Bit(ELDSkillClause::Zone); break;
-        case ELDDemoEffectOp::Bag: Out|=Bit(ELDSkillClause::Bag)|Bit(ELDSkillClause::Creation); break;
-        case ELDDemoEffectOp::ContactTrap: Out|=Bit(ELDSkillClause::Trap)|Bit(ELDSkillClause::Creation); break;
+        case ELDDemoEffectOp::Zone: Out|=Bit(ELDSkillClause::Zone)|Bit(ELDSkillClause::Anchor); break;
+        case ELDDemoEffectOp::Bag: Out|=Bit(ELDSkillClause::Bag)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
+        case ELDDemoEffectOp::ContactTrap:
+            Out|=Bit(ELDSkillClause::Trap)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
         case ELDDemoEffectOp::Shield: Out|=Bit(ELDSkillClause::Shield)|Bit(ELDSkillClause::SelfGain); break;
         case ELDDemoEffectOp::Heal: case ELDDemoEffectOp::SelfBuff: Out|=Bit(ELDSkillClause::SelfGain); break;
         case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::DashBack: Out|=Bit(ELDSkillClause::SelfMove); break;

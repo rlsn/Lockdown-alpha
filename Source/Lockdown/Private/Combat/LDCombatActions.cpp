@@ -1952,7 +1952,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (CastLedger->Route(ELDDemoEffectOp::ShieldStore)
                 && Body.ShieldLayers.ContainsByPredicate([&EffectId](const FLDBodyCombatState::FShieldLayer& Layer) { return Layer.EffectId==EffectId; }))
             {
-                StoreInShield(Body,EffectId,CastLedger,Amount);
+                StoreInShield(Body,EffectId,CastLedger);
                 CastLedger->bStored=true;
             }
             break;

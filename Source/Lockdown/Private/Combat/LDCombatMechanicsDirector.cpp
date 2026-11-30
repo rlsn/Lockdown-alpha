@@ -183,7 +183,16 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         // M20: toward the origin, stopping KnockbackStopCm short of it; the time shrinks with a clamped distance.
         Direction=-Direction;
         const double Room=FVector::Dist2D(From,FootOf(Target))-Hit.KnockbackStopCm;
-        if (Room<=1.) { return true; }
+        if (Room<=1.)
+        {
+            // Slingshot: a body already at the pull's stop is flung at once.
+            if (Hit.FlingCm>0)
+            {
+                Flings.RemoveAll([&Body](const FLDCombatFling& Row) { return Row.Body.Victim.EntityId==Body.Victim.EntityId; });
+                Flings.Add({{Body.Victim,Body.Identity},Hit,NowMs});
+            }
+            return true;
+        }
         if (Room<Hit.KnockbackCm)
         {
             Hit.KnockbackMs=FMath::Max<int64>(1,int64(double(Hit.KnockbackMs)*Room/Hit.KnockbackCm));
@@ -548,6 +557,9 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         // zone_attach: the zone rides the first body the release strikes; home_yield pays while its owner stands inside.
         Zone.bAttach=CastLedger && CastLedger->Route(ELDDemoEffectOp::ZoneAttach)!=nullptr;
         if (CastLedger && CastLedger->Route(ELDDemoEffectOp::HomeYield)) { Zone.NextHomeAtMs=Now; }
+        // shield_store: a release whose payload waits in its shield leaves no hostile zone; the burst delivers the payload.
+        if (CastLedger && CastLedger->bStored
+            && (Zone.bDamage || Zone.bSlow || Zone.bWet || Zone.BurnStacks>0 || Zone.PulseBurnStacks>0 || Zone.PushCm>0)) { continue; }
         Zone.CreatedSerial=++NextAreaSerial;
         // double_stall: the zone also stands at its caster's foot (a following or attached zone is already one of a kind).
         if (bStall && !Zone.bFollow && !Zone.bAttach && CasterActor && FVector::Dist2D(Zone.CentreCm,FootOf(*CasterActor))>Zone.RadiusCm*.5)

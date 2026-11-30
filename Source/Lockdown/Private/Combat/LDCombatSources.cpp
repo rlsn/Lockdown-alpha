@@ -606,6 +606,13 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         View.ReadyAtMs=Track->ReadyAtMs;
         View.CooldownMs=Track->LastDurationMs;
     }
+    if (Body && Source.Kind==ELDCombatSourceKind::Learned)
+    {
+        for (const FLDBodyCombatState::FBlinkBack& Row : Body->BlinkBacks)
+        {
+            if (Row.Skill==Source.DefinitionId && Row.UntilMs>NowMs) { View.BlinkUntilMs=FMath::Max(View.BlinkUntilMs,Row.UntilMs); }
+        }
+    }
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Body || Body->bPendingDeath || !Content) { View.Unavailable=ELDCombatReject::Dead; return View; }
     // The cost the release would take now (ReleaseAbility): D08 on the innate dash unless a D05 segment is open; nothing for
