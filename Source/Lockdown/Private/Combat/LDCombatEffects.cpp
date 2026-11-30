@@ -282,11 +282,10 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         const int64 Keep=10000-Body->Branch.GuardBp;
         Evaluation.DeliveryScaleBp=Evaluation.DeliveryScaleBp/10000*Keep+Evaluation.DeliveryScaleBp%10000*Keep/10000;
     }
-    // A build card's bound self vulnerability on hits from other bodies.
+    // A build card's bound self vulnerability on hits from other bodies: its own multiplier, so the delivery share stays a share.
     if (Hit.SourceEntity!=Body->Victim.EntityId && Body->Branch.ExposedUntilMs>NowMs && Body->Branch.ExposedBp>0)
     {
-        const int64 More=10000+Body->Branch.ExposedBp;
-        Evaluation.DeliveryScaleBp=Evaluation.DeliveryScaleBp/10000*More+Evaluation.DeliveryScaleBp%10000*More/10000;
+        Evaluation.ExposedBp=Body->Branch.ExposedBp;
     }
     if(Body->MonsterGuardUntilMs>NowMs && SourceActor
         && FVector::DotProduct(Actor->GetActorForwardVector(),(FootOf(*SourceActor)-FootOf(*Actor)).GetSafeNormal2D())>0)

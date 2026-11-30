@@ -751,6 +751,33 @@ bool FLDBuildSharedBreachBurnTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// A bound self vulnerability multiplies a full-share hit from another body on its own; the delivery share stays within 0..1.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildSelfVulnerabilityFullShareTest, "Lockdown.Rules.DemoBuildPrimitives.SelfVulnerabilityFullShare",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDBuildSelfVulnerabilityFullShareTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef A = F.AddBody(), Target = F.AddBody();
+    FLDBodyCombatState& Body = F.Body(Target);
+    Body.Branch.ExposedBp = 1500;
+    Body.Branch.ExposedUntilMs = 3000;
+    FString Error;
+    FLDCombatHit Strike = FFixture::Hit(A, Target, 10000);
+    Strike.DamageType = ELDDemoDamageType::Physical;
+    if (!TestTrue(FString::Printf(TEXT("A full-share hit on an exposed body is accepted: %s"), *Error), F.Apply(Strike, Error))) { return false; }
+    TestEqual(TEXT("It deals 1.15 times the damage"), Body.Resources.HpP2, int64(100000 - 11500));
+    FLDCombatHit Ring = FFixture::Hit(A, Target, 10000);
+    Ring.DamageType = ELDDemoDamageType::Physical;
+    Ring.DeliveryScaleBp = 6000;
+    TestTrue(TEXT("An outer-ring share is scaled too"), F.Apply(Ring, Error) && Body.Resources.HpP2 == 100000 - 11500 - 6900);
+    F.Now(3000);
+    TestTrue(TEXT("Once it ends a hit deals its plain amount"), F.Apply(Strike, Error) && Body.Resources.HpP2 == 100000 - 11500 - 6900 - 10000);
+    return true;
+}
+
 // #198: S02 roots, it never turns into a stun on a slowed body (the retired slowed-stun).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildRootOnSlowedTest, "Lockdown.Rules.DemoBuildPrimitives.RootOnSlowed",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

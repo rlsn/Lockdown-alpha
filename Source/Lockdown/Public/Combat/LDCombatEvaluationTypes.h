@@ -64,6 +64,9 @@ struct FLDDamageEvaluationInput
     int64 DeliveryScaleBp = 10000;
     // A package multiplier of the raw amount (a skill branch's share), applied with the delivery share; 1..100000.
     int64 PackageScaleBp = 10000;
+    // A bound self vulnerability on the target (hits from other bodies deal this much more); its own multiplier after the
+    // delivery share and package scale, 0 = none.
+    int64 ExposedBp = 0;
     // The activated thick-skin keystone cuts Max(KeystoneGuardP2, Damage * KeystoneGuardCapBp) on hits >= 30 (or pure ratio when KeystoneGuardP2 == 0).
     int64 KeystoneGuardP2 = 0;
     int64 KeystoneGuardCapBp = 0;

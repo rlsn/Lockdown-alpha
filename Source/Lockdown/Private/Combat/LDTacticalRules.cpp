@@ -190,6 +190,10 @@ namespace LDTactical
         {
             return Fail(EError::Domain, TEXT("DamageFactorBp"), TEXT("A damage factor, delivery share or guard is outside its domain"));
         }
+        if (Input.ExposedBp < 0)
+        {
+            return Fail(EError::Domain, TEXT("ExposedBp"), TEXT("A self vulnerability cannot be negative"));
+        }
         if (Input.DamageFactorBp != 10000)
         {
             Damage = Numbers.Mul(Damage, Numbers.Value(Input.DamageFactorBp, 10000));
@@ -205,6 +209,10 @@ namespace LDTactical
         if (Input.PackageScaleBp != 10000)
         {
             Damage = Numbers.Mul(Damage, Numbers.Value(Input.PackageScaleBp, 10000));
+        }
+        if (Input.ExposedBp > 0)
+        {
+            Damage = Numbers.Mul(Damage, Numbers.Value(10000 + Input.ExposedBp, 10000));
         }
         int64 BeforeKeystoneGuardP2 = 0;
         const bool bKeystoneGuarded = Input.KeystoneGuardP2 > 0 || Input.KeystoneGuardCapBp > 0;

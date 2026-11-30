@@ -129,6 +129,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoSkillExpansion.CatalogGrowthBounds",
         "Lockdown.Rules.DemoBuildPrimitives.KeywordRules",
         "Lockdown.Rules.DemoBuildPrimitives.SharedBreachAndBurn",
+        "Lockdown.Rules.DemoBuildPrimitives.SelfVulnerabilityFullShare",
         "Lockdown.Rules.DemoBuildPrimitives.RootOnSlowed",
         "Lockdown.Rules.DemoBuildPrimitives.BuildSafeWindow",
         "Lockdown.Rules.DemoBuildPrimitives.BasicWindupCancelRefund",
