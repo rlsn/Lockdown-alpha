@@ -129,7 +129,10 @@ bool ULDComponentStorage::DropOn(FName Component,LDHUD::EStorageColumn Column,FN
     }
     if(!Drop)
     {
-        if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：")+LDTerms::CannotGoThere(ComponentName(Component),PlaceName(Column,Host)));}
+        // The install rule's own reason when it is a learned skill that refuses the card.
+        const FString Why=LDHUD::InstallRefusal(Component,Column,Latest,LatestContent);
+        if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：")+LDTerms::CannotGoThere(ComponentName(Component),PlaceName(Column,Host))
+            +(Why.IsEmpty()?FString():TEXT("：")+Why));}
         return false;
     }
     // Y25 asks for its element, unless there is only one.

@@ -2593,9 +2593,9 @@ TArray<LDHUD::FCardDrop> LDHUD::CardDrops(FName Key,const FLDProgressionView& Pr
     const ELDDemoElement Element=Definition->ChooseElements.IsEmpty()?ELDDemoElement::None:Definition->ChooseElements[0];
     const auto Try=[&](ELDCardTargetKind Kind,FName Active)
     {
-        // Growth's own target rule decides the place (any listed element stands for Y25's choice).
+        // Growth's install rule decides the place (any listed element stands for Y25's choice); a move leaves its place first.
         const FLDCardTarget Target=HudTarget(Kind,Active,Element);
-        if(LDProgression::CardTargetReason(*Content,Build,Owned->DefinitionId,Target)!=ELDGrowthReason::None){return;}
+        if(LDProgression::CheckInstall(*Content,Build,Owned->DefinitionId,Target,Owned->Serial).Reason!=ELDGrowthReason::None){return;}
         FCardDrop Drop;Drop.Kind=Kind;Drop.TargetId=Active;Drop.Elements=Definition->ChooseElements;
         if(!CardColumn(Progression,Kind,Active,Drop.Column)){return;}
         // Moving a card onto the place it already holds is no drop.
@@ -2717,6 +2717,24 @@ bool LDHUD::WorkshopFull(const FLDProgressionView& Progression,const FLDDemoCont
 {
     if(!Content||!Progression.bValid){return false;}
     return HudInstalledCards(Progression)>=Progression.CardCapacity;
+}
+FString LDHUD::InstallRefusal(FName Key,EStorageColumn Column,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content)
+{
+    const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Key);
+    const FLDCardInstanceView* Owned=FindCard(Progression,Key);
+    if(!Definition||!Owned||!Progression.bValid){return FString();}
+    const FLDGrowthBuild Build=LDProgression::BuildFromView(*Content,Progression);
+    const ELDDemoElement Element=Definition->ChooseElements.IsEmpty()?ELDDemoElement::None:Definition->ChooseElements[0];
+    for(uint8 Slot=0;Slot<3;++Slot)
+    {
+        const FName Held=ActiveInSlot(Progression,Slot);
+        EStorageColumn Place{};
+        if(Held.IsNone()||!CardColumn(Progression,ELDCardTargetKind::Skill,Held,Place)||Place!=Column){continue;}
+        const LDProgression::FInstallCheck Check=LDProgression::CheckInstall(*Content,Build,Owned->DefinitionId,
+            HudTarget(ELDCardTargetKind::Skill,Held,Element),Owned->Serial);
+        return Check.Reason==ELDGrowthReason::None?FString():InstallFitReason(Check,*Content,HudInstalledCards(Progression),Progression.CardCapacity);
+    }
+    return FString();
 }
 FString LDHUD::StoredPlaceText(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content)
 {
@@ -3069,17 +3087,62 @@ FString LDHUD::CraftFitText(ECraftFit Fit)
     case ECraftFit::Empty: return TEXT("空槽");
     case ECraftFit::Fixed: return TEXT("只能装在白板技能上");
     case ECraftFit::Delivery: return TEXT("这种投送带不了这张牌");
+    case ECraftFit::Terms: return TEXT("这个技能缺少这张牌要的词条");
+    case ECraftFit::Exclusive: return TEXT("同类牌只能装一张");
     case ECraftFit::Momentum: return TEXT("装上后劲耗超过劲条上限");
     case ECraftFit::Full: return TEXT("构筑格已满");
     case ECraftFit::Refused: return TEXT("这里装不了");
     default: return FString();
     }
 }
+LDHUD::ECraftFit LDHUD::CraftFitOf(const LDProgression::FInstallCheck& Check)
+{
+    switch(Check.Fit)
+    {
+    case LDProgression::EInstallFit::Fits: return ECraftFit::Fits;
+    case LDProgression::EInstallFit::Delivery: return ECraftFit::Delivery;
+    case LDProgression::EInstallFit::MissingTerms: return ECraftFit::Terms;
+    case LDProgression::EInstallFit::Exclusive: return ECraftFit::Exclusive;
+    case LDProgression::EInstallFit::Uncastable: return ECraftFit::Momentum;
+    case LDProgression::EInstallFit::Full: return ECraftFit::Full;
+    default: return ECraftFit::Refused;
+    }
+}
+FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,int32 Installed,int32 Capacity)
+{
+    static const TCHAR* const Terms[]={TEXT("伤害"),TEXT("位移"),TEXT("硬控"),TEXT("减速"),TEXT("元素"),TEXT("区域"),TEXT("书包"),
+        TEXT("陷阱"),TEXT("造物"),TEXT("投射物"),TEXT("护盾"),TEXT("自身位移")};
+    static_assert(UE_ARRAY_COUNT(Terms)==int32(ELDSkillClause::Count),"One name per ELDSkillClause");
+    switch(Check.Fit)
+    {
+    case LDProgression::EInstallFit::MissingTerms:
+    {
+        TArray<FString> Names;
+        for(int32 Bit=0;Bit<int32(ELDSkillClause::Count);++Bit){if(Check.MissingTerms&(1u<<Bit)){Names.Add(Terms[Bit]);}}
+        if(Names.IsEmpty()){break;}
+        const FString Lacks=TEXT("缺少")+FString::Join(Names,TEXT("、"));
+        // Another card on the skill that the new one leaves without its terms (a support card takes the damage away).
+        return Check.Broken.IsNone()?Lacks:FString::Printf(TEXT("%s（%s）"),*Lacks,*ContentName(&Content,Check.Broken.ToString()));
+    }
+    case LDProgression::EInstallFit::Exclusive:
+        return FString::Printf(TEXT("已装「%s」，同类只能装一张"),*ContentName(&Content,Check.ExclusiveWith.ToString()));
+    case LDProgression::EInstallFit::Uncastable:
+        if(Check.CostP2>Content.Parameters.Momentum.MaxP2)
+        {
+            return FString::Printf(TEXT("装上后%s耗 %s，超过%s条 %s"),LDTerms::Momentum,*HudPoints(Check.CostP2),LDTerms::Momentum,
+                *HudPoints(Content.Parameters.Momentum.MaxP2));
+        }
+        return TEXT("装上后耗血达到生命上限，放不出来");
+    case LDProgression::EInstallFit::Full: return FString::Printf(TEXT("构筑格已满 %d/%d"),Installed,Capacity);
+    default: break;
+    }
+    return CraftFitText(CraftFitOf(Check));
+}
 FString LDHUD::FCraftSlotPreview::Line() const
 {
     const FString Head=Name.IsEmpty()?Key:Key+TEXT(" ")+Name;
     const FString What=Fit!=ECraftFit::Fits?Reason:Changes.IsEmpty()?FString(LDTerms::WorkshopPreviewNoChange):FString::Join(Changes,TEXT(" · "));
-    return Head+TEXT("：")+What;
+    return Head+TEXT("：")+What+(Fit==ECraftFit::Fits&&!After.IsEmpty()?TEXT("（")+After+TEXT("）"):FString());
 }
 TArray<FString> LDHUD::FCraftPreview::Lines() const
 {
@@ -3122,26 +3185,19 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         const FLDDemoAbilityDefinition* Host=CraftedAbility(Content,Row.Active);
         const TArray<FName> Held=InstalledBuildCards(Progression,Row.Active,Content);
         Row.Name=Host?CraftedName(*Content,*Host,Held):ContentName(Content,Row.Active.ToString());
-        FLDCardTarget Target;Target.Kind=ELDCardTargetKind::Skill;Target.Active=Row.Active;
-        // The server's castability rule over every card on the skill (any form: cooldown_cost and hp_cost count too) plus this copy.
-        TArray<const FLDDemoCardDefinition*> OnSkill;OnSkill.Add(Definition);
-        for(const FLDCardInstance& Owned:Build.Cards)
-        {
-            if(Owned.Target.Kind!=ELDCardTargetKind::Skill||Owned.Target.Active!=Row.Active){continue;}
-            if(const FLDDemoCardDefinition* Each=CardDefinitionOf(Content,Owned.Id)){OnSkill.Add(Each);}
-        }
-        int64 CostP2=0;
-        const bool bCastable=Host&&LDSkillCraft::Castable(Host->Values,OnSkill,Content->Parameters.Momentum.MaxP2,CostP2);
-        // The install rules' order (LDProgression::CardTargetReason, then ApplyInstallCard's cost and capacity checks).
-        Row.Fit=!Host?ECraftFit::Fixed:!LDSkillCraft::Fits(Host->Target.Mode,*Definition)?ECraftFit::Delivery
-            :LDProgression::CardTargetReason(*Content,Build,Id,Target)!=ELDGrowthReason::None?ECraftFit::Refused
-            :!bCastable?ECraftFit::Momentum:bFull?ECraftFit::Full:ECraftFit::Fits;
-        if(Row.Fit!=ECraftFit::Fits){Row.Reason=CraftFitText(Row.Fit);continue;}
+        if(!Host){Row.Fit=ECraftFit::Fixed;Row.Reason=CraftFitText(Row.Fit);continue;}
+        // The server's install rule (ApplyInstallCard), reason and all.
+        const FLDCardTarget Target=HudTarget(ELDCardTargetKind::Skill,Row.Active,ELDDemoElement::None);
+        const LDProgression::FInstallCheck Check=LDProgression::CheckInstall(*Content,Build,Id,Target);
+        Row.Fit=CraftFitOf(Check);
+        if(Row.Fit!=ECraftFit::Fits){Row.Reason=InstallFitReason(Check,*Content,Installed,Progression.CardCapacity);continue;}
         TArray<FName> With=Held;With.Add(Id);
         const FCraftDescription Before=CraftDescription(*Content,*Host,Stats,Held);
         const FCraftDescription After=CraftDescription(*Content,*Host,Stats,With);
         if(!Before.bKnown||!After.bKnown){Row.Fit=ECraftFit::Refused;Row.Reason=CraftFitText(Row.Fit);continue;}
         Row.Changes=HudCraftChanges(Before.Numbers,After.Numbers);
+        Row.After=FString::Printf(TEXT("装上后 %s %s · 冷却 %s · 前摇 %s"),LDTerms::Momentum,*HudPoints(After.Numbers.MomentumCostP2),
+            *HudSeconds(After.Numbers.CooldownMs),*HudSeconds(After.Numbers.WindupMs));
     }
     return Out;
 }
@@ -3372,6 +3428,9 @@ FString LDHUD::GrowthReasonText(ELDGrowthReason Reason)
     case ELDGrowthReason::FieldRewardDuplicate: return TEXT("这份野外奖励已经领过了");
     case ELDGrowthReason::FinalLocked: return TEXT("终局改装已选定");
     case ELDGrowthReason::NoFinalMod: return TEXT("没有可选的终局改装");
+    case ELDGrowthReason::SlotLocked: return TEXT("这一格还没解锁");
+    case ELDGrowthReason::SkillWindingUp: return TEXT("技能正在前摇，放出去后再改");
+    case ELDGrowthReason::CommandRetired: return TEXT("这个操作已经停用");
     default: return FString::Printf(TEXT("未知原因 #%d"),int32(Reason));
     }
 }

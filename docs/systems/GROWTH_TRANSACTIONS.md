@@ -33,7 +33,7 @@
 | `Respec` | **仅休息室规划窗** | 支持全退或按五维单退指定点数（客户端 `ULDStatBar` 支持混合退点+加点批处理，并对 >255 点拆批发送）；跌破 18 点即失去对应关键石 |
 | `ShopBuy` / `ShopRefresh` | **仅休息室规划窗**（R0 不开商店；R1–R3 开放） | 消耗未分配属性点（打折日 `ceil(price * 0.5)` 且 ≥1；首刷 0 点免费，同次休息每刷 +1 点）；货架只卖牌，无可用宿主的牌也会入库并在 UI 提示宿主缺失；构筑牌项（`ShopSkillPointSlot`，价格 `SHOP.SkillPointPrice`）在同一提交里排一组 `BuildCard` 三选一，整局 `SHOP.SkillPointMaxPerMatch` 次后拒绝为 `BuildCardLimit`（203） |
 
-**构筑牌三选一**（`DrawCardOfferForSource(BuildCard)`）：只抽已学白板技能能装上、且装上后该技能仍放得出的构筑牌（`HasValidSkillHost`，与安装同一条可释放性判定），按 `CARDS.OfferSize` 抽；可装的不足时少给几张，一张都没有时按普通牌组抽，所以不会出现空组。重抽与普通牌组同规则，抽牌时再次判断。
+**构筑牌三选一**（`DrawCardOfferForSource(BuildCard)`）：只抽已学白板技能能装上、且装上后该技能仍放得出的构筑牌（`HasValidSkillHost`，与安装同一个 `CheckInstall`，不计容量），按 `CARDS.OfferSize` 抽；可装的不足时少给几张，一张都没有时按普通牌组抽，所以不会出现空组。重抽与普通牌组同规则，抽牌时再次判断。
 
 会改动正在前摇的本人技能的构筑变更先回 `SkillWindingUp`（211，见[白板技能合成](COMBAT_AND_GROWTH.md#白板技能合成)）。每次改变构筑的操作均先调用 `ALDCombatDirector::PrepareBuildChange` 计算单次最终属性投影与最大生命同比换算 `floor(oldCurrent * newMax / oldMax)`（活体正血缩至 0 时返回 `NumericUnderflow` 整笔拒绝，不制造无主死亡），成功后再与成长账本原子提交。
 

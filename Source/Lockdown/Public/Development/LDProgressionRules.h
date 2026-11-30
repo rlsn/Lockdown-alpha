@@ -292,6 +292,28 @@ namespace LDProgression
     // offers them (InvalidTarget otherwise).
     LOCKDOWN_API ELDGrowthReason CardTargetReason(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         const FLDCardTarget& Target);
+    // The one install rule the server (ApplyInstallCard), the HUD preview and drops, and the AI share: why an install of
+    // card Id on Target would be refused, in this order. Target: CardTargetReason refuses it (Delivery when it is a build card
+    // whose crafted host's delivery cannot carry its payload, LDSkillCraft::Fits). On a crafted skill, with every card on it
+    // plus this one: MissingTerms (MissingTerms: the ELDSkillClause bits the offending card requires that no card or the
+    // blank provides; Broken: a card already there that this one leaves without its terms, None when it is this card) or Exclusive
+    // (the card shares its exclusive key with ExclusiveWith) when LDSkillCraft::Legal refuses the
+    // set; Uncastable when LDSkillCraft::Castable does (the composed momentum cost CostP2 past a full bar, or a health cost
+    // reaching the whole max HP). Full past the shared capacity. Serial (an owned copy) leaves its place first, so a move or
+    // a re-target counts only once. Reason: what the server returns (None when it Fits).
+    enum class EInstallFit : uint8 { Fits, Target, Delivery, MissingTerms, Exclusive, Uncastable, Full };
+    struct FInstallCheck
+    {
+        EInstallFit Fit = EInstallFit::Fits;
+        ELDGrowthReason Reason = ELDGrowthReason::None;
+        uint16 MissingTerms = 0;
+        FName Broken;
+        FName ExclusiveWith;
+        // The composed momentum cost with the card on the skill (0 off a skill, or before the cost is reached).
+        int64 CostP2 = 0;
+    };
+    LOCKDOWN_API FInstallCheck CheckInstall(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
+        const FLDCardTarget& Target, uint16 Serial = 0);
     // The place a picked card goes when the picker names none: its form's only place, or for a skill card the learned skill
     // sharing the most vocabulary keys with it (Q/W/E order on ties); a Y25 card takes its first element. False when no legal
     // place exists now (a skill card without a learned skill).
