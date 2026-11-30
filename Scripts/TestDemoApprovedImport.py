@@ -374,13 +374,13 @@ class ApprovedDemoData(unittest.TestCase):
             ("DAILY.RainWetBonusSec", "ms", "2"), ("DAILY.ColdFreezeSec", "ms", "20"), ("DAILY.ColdChillBonusSec", "ms", "2"),
             ("DAILY.BlackoutVisionCut", "ratio", "0.25"), ("DAILY.BlackoutShockScale", "ratio", "2"), ("DAILY.TyphoonIntervalSec", "ms", "30"),
             ("DAILY.TyphoonPushCm", "cm", "150"), ("DAILY.HeatBurnTickScale", "ratio", "1.3"), ("DAILY.SalePriceScale", "ratio", "0.5"),
-            ("DAILY.DeliveryExpireSec", "ms", "15"), ("DAILY.PatrolBossAppearSec", "ms", "120"), ("DAILY.ExamMonsterXPScale", "ratio", "1.3"),
+            ("DAILY.DeliveryExpireSec", "ms", "15"), ("DAILY.PatrolBossAppearSec", "ms", "135"), ("DAILY.ExamMonsterXPScale", "ratio", "1.3"),
             ("DAILY.ExamRespawnBonusSec", "ms", "3"), ("DAILY.GymDashCooldownCut", "ratio", "0.3"), ("AFFIX.Chance", "ratio", "0.3"), ("ELEMENT.LevelDropChance", "ratio", "0.08"), 
             ("AFFIX.OvertimeAttackSpeed", "ratio", "0.3"), ("AFFIX.TeambuildXPScale", "ratio", "1.5"),
             ("AFFIX.BonusHP", "ratio", "0.4"), ("AFFIX.LayoffAttack", "ratio", "0.3"), ("AFFIX.AuditTelegraphCut", "ratio", "0.3"),
             ("EXPLORE.LockerRadiusCm", "cm", "150"), ("EXPLORE.LockerChannelSec", "ms", "3"),
-            ("EXPLORE.LockerEarliestSec", "ms", "30"), ("EXPLORE.LockerLatestSec", "ms", "420"), ("EXPLORE.LockerStaySec", "ms", "45"),
-            ("EXPLORE.PeddlerEarliestSec", "ms", "120"), ("EXPLORE.PeddlerLatestSec", "ms", "400"), ("EXPLORE.PeddlerOffsetCm", "cm", "600"),
+            ("EXPLORE.LockerEarliestSec", "ms", "34"), ("EXPLORE.LockerLatestSec", "ms", "608"), ("EXPLORE.LockerStaySec", "ms", "45"),
+            ("EXPLORE.PeddlerEarliestSec", "ms", "135"), ("EXPLORE.PeddlerLatestSec", "ms", "570"), ("EXPLORE.PeddlerOffsetCm", "cm", "600"),
             ("EXPLORE.PeddlerHP", "hp", "1800"), ("EXPLORE.PeddlerMoveSpeed", "cm/s", "224"), ("EXPLORE.PeddlerStaySec", "ms", "60"),
             ("AI.ObjectiveEntryHPRatio", "ratio", "0.6"), ("AI.ObjectiveReachCm", "cm", "2500"),
             ("LIFE.ProtectionSec", "ms", "3"),
@@ -512,9 +512,9 @@ class ApprovedDemoData(unittest.TestCase):
             expected[key] = (None, value)
         expected["SKILL.PointLevels"] = (None, (3, 6, 9, 12, 15))
         expected["COMBO.StepRatios"] = ("ratio", (".9", ".9", "1.3"))
-        expected["AIRDROP.LandSec"] = ("ms", ("40", "110", "200", "270", "360", "430"))
+        expected["AIRDROP.LandSec"] = ("ms", ("45", "124", "240", "345", "495", "626"))
         expected["MATCH.FieldSegmentSec"] = ("ms", ("180", "240", "300"))
-        expected["DAILY.DeliveryLandSec"] = ("ms", ("40", "75", "110", "155", "200", "235", "270", "315", "360", "395", "430", "460"))
+        expected["DAILY.DeliveryLandSec"] = ("ms", ("45", "84", "124", "174", "240", "292", "345", "412", "495", "561", "626", "682"))
         expected["SHOWDOWN.SprayRatchetSec"] = ("ms", ("1", "1.5"))
         expected["SHOWDOWN.GuardRatchetSec"] = ("ms", ("3", "4.5"))
         self.assertEqual(set(self.data["parameters"]), set(expected))
@@ -869,7 +869,7 @@ class ApprovedDemoData(unittest.TestCase):
                               ("move_speed", 180), ("collision_radius", 40), ("aggro_radius", 400)):
             self.assertEqual(amount(boss[key]), expected, key)
         self.assertEqual((boss["attack_interval"]["ms"], boss["attack_windup"]["ms"], boss["attacker_memory"]["ms"],
-                          boss["appear_at"]["ms"], boss["leave_at"]["ms"], boss["reward_xp"]), (1500, 500, 5000, 210000, 480000, 320))
+                          boss["appear_at"]["ms"], boss["leave_at"]["ms"], boss["reward_xp"]), (1500, 500, 5000, 255000, 720000, 320))
         self.assertNotIn("approval", boss)
 
     def test_world_identity_and_shared_values(self):

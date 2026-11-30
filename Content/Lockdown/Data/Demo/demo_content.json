@@ -806,7 +806,7 @@
       "unit": "cm"
     },
     "appear_at": {
-      "ms": 210000,
+      "ms": 255000,
       "unit": "ms"
     },
     "armor": {
@@ -845,7 +845,7 @@
     },
     "id": "monster_dean",
     "leave_at": {
-      "ms": 480000,
+      "ms": 720000,
       "unit": "ms"
     },
     "magic_resist": {
@@ -9017,27 +9017,27 @@
     },
     "AIRDROP.LandSec": [
       {
-        "ms": 40000,
+        "ms": 45000,
         "unit": "ms"
       },
       {
-        "ms": 110000,
+        "ms": 124000,
         "unit": "ms"
       },
       {
-        "ms": 200000,
+        "ms": 240000,
         "unit": "ms"
       },
       {
-        "ms": 270000,
+        "ms": 345000,
         "unit": "ms"
       },
       {
-        "ms": 360000,
+        "ms": 495000,
         "unit": "ms"
       },
       {
-        "ms": 430000,
+        "ms": 626000,
         "unit": "ms"
       }
     ],
@@ -9466,51 +9466,51 @@
     },
     "DAILY.DeliveryLandSec": [
       {
-        "ms": 40000,
+        "ms": 45000,
         "unit": "ms"
       },
       {
-        "ms": 75000,
+        "ms": 84000,
         "unit": "ms"
       },
       {
-        "ms": 110000,
+        "ms": 124000,
         "unit": "ms"
       },
       {
-        "ms": 155000,
+        "ms": 174000,
         "unit": "ms"
       },
       {
-        "ms": 200000,
+        "ms": 240000,
         "unit": "ms"
       },
       {
-        "ms": 235000,
+        "ms": 292000,
         "unit": "ms"
       },
       {
-        "ms": 270000,
+        "ms": 345000,
         "unit": "ms"
       },
       {
-        "ms": 315000,
+        "ms": 412000,
         "unit": "ms"
       },
       {
-        "ms": 360000,
+        "ms": 495000,
         "unit": "ms"
       },
       {
-        "ms": 395000,
+        "ms": 561000,
         "unit": "ms"
       },
       {
-        "ms": 430000,
+        "ms": 626000,
         "unit": "ms"
       },
       {
-        "ms": 460000,
+        "ms": 682000,
         "unit": "ms"
       }
     ],
@@ -9531,7 +9531,7 @@
       "unit": "ratio"
     },
     "DAILY.PatrolBossAppearSec": {
-      "ms": 120000,
+      "ms": 135000,
       "unit": "ms"
     },
     "DAILY.RainIntervalSec": {
@@ -9703,11 +9703,11 @@
     },
     "EXPLORE.LockerCount": 4,
     "EXPLORE.LockerEarliestSec": {
-      "ms": 30000,
+      "ms": 34000,
       "unit": "ms"
     },
     "EXPLORE.LockerLatestSec": {
-      "ms": 420000,
+      "ms": 608000,
       "unit": "ms"
     },
     "EXPLORE.LockerPoints": 1,
@@ -9721,7 +9721,7 @@
       "unit": "ms"
     },
     "EXPLORE.PeddlerEarliestSec": {
-      "ms": 120000,
+      "ms": 135000,
       "unit": "ms"
     },
     "EXPLORE.PeddlerHP": {
@@ -9729,7 +9729,7 @@
       "unit": "hp"
     },
     "EXPLORE.PeddlerLatestSec": {
-      "ms": 400000,
+      "ms": 570000,
       "unit": "ms"
     },
     "EXPLORE.PeddlerMoveSpeed": {

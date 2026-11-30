@@ -320,7 +320,7 @@ bool FLDPacingDailyTest::RunTest(const FString& Parameters)
         && LDPacing::SalePrice(P, 6, true) == 3 && LDPacing::SalePrice(P, 1, true) == 1 && LDPacing::SalePrice(P, 25, false) == 25);
     bGood &= TestTrue(TEXT("Approved delivery day: twelve drops, each lying 15 s"),
         P.Daily.DeliveryLandMs.Num() == 12 && P.Daily.DeliveryExpireMs == 15000);
-    bGood &= TestTrue(TEXT("Approved patrol day: the Boss appears at 120 s"), P.Daily.PatrolBossAppearMs == 120000);
+    bGood &= TestTrue(TEXT("Approved patrol day: the Boss appears at 135 s"), P.Daily.PatrolBossAppearMs == 135000);
     return bGood;
 }
 
@@ -370,10 +370,10 @@ bool FLDPacingLockerTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Approved: four lockers, 150 cm, a 3 s channel, 1 point, out 45 s within 30..420 s"),
+    bool bGood = TestTrue(TEXT("Approved: four lockers, 150 cm, a 3 s channel, 1 point, out 45 s within 34..608 s"),
         P.Explore.LockerCount == 4 && P.Explore.LockerChannelMs == 3000 && P.Explore.LockerPoints == 1
         && P.Explore.LockerRadiusCm.Numerator == 150 * P.Explore.LockerRadiusCm.Denominator
-        && P.Explore.LockerEarliestMs == 30000 && P.Explore.LockerLatestMs == 420000 && P.Explore.LockerStayMs == 45000);
+        && P.Explore.LockerEarliestMs == 34000 && P.Explore.LockerLatestMs == 608000 && P.Explore.LockerStayMs == 45000);
     FLDLockerState State;
     FString Error;
     const TArray<LDFieldPacing::FPoint> All = Points(TEXT("locker"), 10);
@@ -433,8 +433,8 @@ bool FLDPacingPeddlerTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDPacingRulesTesting::Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Approved: appears between 120 s and 400 s, stays 60 s, pays 2 points"),
-        P.Explore.PeddlerEarliestMs == 120000 && P.Explore.PeddlerLatestMs == 400000 && P.Explore.PeddlerStayMs == 60000
+    bool bGood = TestTrue(TEXT("Approved: appears between 135 s and 570 s, stays 60 s, pays 2 points"),
+        P.Explore.PeddlerEarliestMs == 135000 && P.Explore.PeddlerLatestMs == 570000 && P.Explore.PeddlerStayMs == 60000
         && P.Explore.PeddlerPoints == 2);
     const TArray<FName> Camps = {TEXT("camp_a"), TEXT("camp_b"), TEXT("camp_c")};
     FString Error;

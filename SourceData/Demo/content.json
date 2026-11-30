@@ -616,27 +616,27 @@
     "AIRDROP.LandSec": [
       {
         "unit": "s",
-        "value": 40
+        "value": 45
       },
       {
         "unit": "s",
-        "value": 110
+        "value": 124
       },
       {
         "unit": "s",
-        "value": 200
+        "value": 240
       },
       {
         "unit": "s",
-        "value": 270
+        "value": 345
       },
       {
         "unit": "s",
-        "value": 360
+        "value": 495
       },
       {
         "unit": "s",
-        "value": 430
+        "value": 626
       }
     ],
     "AIRDROP.ExpireSec": {
@@ -741,51 +741,51 @@
     "DAILY.DeliveryLandSec": [
       {
         "unit": "s",
-        "value": 40
+        "value": 45
       },
       {
         "unit": "s",
-        "value": 75
+        "value": 84
       },
       {
         "unit": "s",
-        "value": 110
+        "value": 124
       },
       {
         "unit": "s",
-        "value": 155
+        "value": 174
       },
       {
         "unit": "s",
-        "value": 200
+        "value": 240
       },
       {
         "unit": "s",
-        "value": 235
+        "value": 292
       },
       {
         "unit": "s",
-        "value": 270
+        "value": 345
       },
       {
         "unit": "s",
-        "value": 315
+        "value": 412
       },
       {
         "unit": "s",
-        "value": 360
+        "value": 495
       },
       {
         "unit": "s",
-        "value": 395
+        "value": 561
       },
       {
         "unit": "s",
-        "value": 430
+        "value": 626
       },
       {
         "unit": "s",
-        "value": 460
+        "value": 682
       }
     ],
     "DAILY.DeliveryExpireSec": {
@@ -794,7 +794,7 @@
     },
     "DAILY.PatrolBossAppearSec": {
       "unit": "s",
-      "value": 120
+      "value": 135
     },
     "DAILY.ExamMonsterXPScale": {
       "unit": "ratio",
@@ -853,11 +853,11 @@
     "EXPLORE.LockerPoints": 1,
     "EXPLORE.LockerEarliestSec": {
       "unit": "s",
-      "value": 30
+      "value": 34
     },
     "EXPLORE.LockerLatestSec": {
       "unit": "s",
-      "value": 420
+      "value": 608
     },
     "EXPLORE.LockerStaySec": {
       "unit": "s",
@@ -865,11 +865,11 @@
     },
     "EXPLORE.PeddlerEarliestSec": {
       "unit": "s",
-      "value": 120
+      "value": 135
     },
     "EXPLORE.PeddlerLatestSec": {
       "unit": "s",
-      "value": 400
+      "value": 570
     },
     "EXPLORE.PeddlerOffsetCm": {
       "unit": "cm",
@@ -7837,11 +7837,11 @@
     },
     "appear_at": {
       "unit": "s",
-      "value": 210
+      "value": 255
     },
     "leave_at": {
       "unit": "s",
-      "value": 480
+      "value": 720
     },
     "reward_xp": 320
   },
