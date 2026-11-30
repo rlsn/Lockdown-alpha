@@ -2343,7 +2343,6 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         const double AroundRadius=Around ? LDCA::ToDouble(Around->RadiusCm)*HulkingAreaScaleOf(Body,Terms.AreaBp) : 0.;
         for (const FLDCombatBodyRef& Target : AreaTargets) { Deliver(Target); }
         if (Around && !HitBagsInCircle(ReleaseFoot, AroundRadius, Template, NowMs, Error)) { return false; }
-        if (Around) { HitFenceInCircle(ReleaseFoot, AroundRadius, Template); }
         if (Around) { LDPropHits::Circle(*GetWorld(), ReleaseFoot, AroundRadius, Template); }
     }
     return true;

@@ -65,8 +65,6 @@ struct LOCKDOWN_API FLDGrowthBuild
     // Owned cards sorted by serial; NextCardSerial is the serial of the next card received (never reused in a match).
     TArray<FLDCardInstance> Cards;
     uint16 NextCardSerial = 1;
-    // Independent of the ordinary workshop capacity and the actives.
-    FLDFinalModSelection FinalMod;
     // Spec §3.13: build-card offers bought in the rest shop (at most SHOP.SkillPointMaxPerMatch per match).
     int32 BoughtBuildCards = 0;
     uint64 Revision = 1;
@@ -114,16 +112,6 @@ struct FLDShopState
     uint32 Stocks = 0;
 };
 
-// One immutable final-rest offer; the selected rule and its binding live in FLDGrowthBuild.
-struct FLDFinalModState
-{
-    FGuid OfferId;
-    TArray<FName> Options;
-    bool bLocked = false;
-
-    bool IsPending() const { return OfferId.IsValid() && !bLocked; }
-};
-
 struct FLDProgressionState
 {
     int64 CumulativeXP = 0;
@@ -139,9 +127,6 @@ struct FLDProgressionState
     int32 CardRerollsUsed = 0;
     // #198 G: every field reward received, oldest first.
     TArray<FLDFieldRewardView> FieldRewards;
-    // The final mod offer and the build lock it ends in.
-    FLDFinalModState FinalMod;
-    bool bExtraFinalModCard = false;
     // Spec §3.13 the rest shop.
     FLDShopState Shop;
     // Issue #330 §6.1: PvP kill card offers granted per field segment (cap 2 per segment; overflow grants +2 stat points).
@@ -270,16 +255,6 @@ namespace LDProgression
     // InvalidRequest for a malformed count list.
     LOCKDOWN_API ELDGrowthReason ApplyRespec(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current, int64 XP,
         const TArray<uint8>& PointCounts, const FBuildContext& Context, FLDGrowthBuild& Out, int64& OutRefunded);
-    // Three or four distinct final mods drawn uniformly without replacement from the whole universal pool, deterministic in Seed.
-    LOCKDOWN_API ELDGrowthReason DrawFinalModOptions(const FLDDemoContentDefinitions& Content, uint64 Seed, TArray<FName>& Out,
-        int32 Count = 3);
-    LOCKDOWN_API uint64 FinalModSeed(const FGuid& MatchSecret, const FGuid& Contender);
-    // Takes the final mod option Option; OutProgression records the choice and closes the final offer (the card is taken
-    // once; the rest of the build stays adjustable). Refused with nothing changed: CommandGate(FinalMod) reasons, NoFinalMod
-    // without an open final mod of OfferId, FinalLocked once it is taken or closed, InvalidOption for an option outside it.
-    LOCKDOWN_API ELDGrowthReason ApplyFinalMod(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
-        const FLDProgressionState& Progression, const FGuid& OfferId, FName Option, const FBuildContext& Context,
-        FLDGrowthBuild& Out, FLDProgressionState& OutProgression);
 
     // ---- Cards (spec §6) ----
 

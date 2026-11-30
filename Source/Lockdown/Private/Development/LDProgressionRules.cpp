@@ -418,11 +418,6 @@ ELDGrowthReason LDProgression::ValidateBuild(const FLDDemoContentDefinitions& Co
     {
         if (!ProgressionCraftedCastable(Content, Build, Active.Id)) { return ELDGrowthReason::DataInvalid; }
     }
-    if (!Build.FinalMod.IsEmpty() && !Content.FinalMods.ContainsByPredicate(
-        [&Build](const FLDDemoFinalModDefinition& Row) { return FName(*Row.Id) == Build.FinalMod.DefinitionId; }))
-    {
-        return ELDGrowthReason::DataInvalid;
-    }
     return ELDGrowthReason::None;
 }
 
@@ -469,10 +464,10 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::SkipActiveOffer:
     case ELDBuildCommandKind::RankUpSkill:
     case ELDBuildCommandKind::SellBlueprint:
+    case ELDBuildCommandKind::FinalMod:
         return ELDGrowthReason::CommandRetired;
     case ELDBuildCommandKind::AllocatePoints:
     case ELDBuildCommandKind::Respec:
-    case ELDBuildCommandKind::FinalMod:
     case ELDBuildCommandKind::PickCard:
     case ELDBuildCommandKind::SkipCards:
     case ELDBuildCommandKind::RerollCards:
@@ -509,10 +504,6 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::ShopBuy:
     case ELDBuildCommandKind::ShopRefresh:
     case ELDBuildCommandKind::Respec:
-        return Context.Stage == EMatchStage::RestLocked ? ELDGrowthReason::BuildLocked
-            : !bRest ? ELDGrowthReason::NotRestWindow : bDead ? ELDGrowthReason::Dead : ELDGrowthReason::None;
-    // Phase 9: the final mod is taken in the final rest's build window (or its payout), with a living body.
-    case ELDBuildCommandKind::FinalMod:
         return Context.Stage == EMatchStage::RestLocked ? ELDGrowthReason::BuildLocked
             : !bRest ? ELDGrowthReason::NotRestWindow : bDead ? ELDGrowthReason::Dead : ELDGrowthReason::None;
     default:
@@ -809,60 +800,6 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
     }
     if (!ProgressionCraftedCastable(Content, Out, Delivery)) { return ELDGrowthReason::InvalidOption; }
     OutReclaimed.Sort();
-    return ELDGrowthReason::None;
-}
-
-ELDGrowthReason LDProgression::DrawFinalModOptions(const FLDDemoContentDefinitions& Content, uint64 Seed, TArray<FName>& Out,
-    int32 Count)
-{
-    Out.Reset();
-    if (Count != 3 && Count != 4) { return ELDGrowthReason::DataInvalid; }
-    TArray<FName> Pool;
-    for (const FLDDemoFinalModDefinition& Card : Content.FinalMods) { Pool.AddUnique(FName(*Card.Id)); }
-    if (Pool.Num() < Count) { return ELDGrowthReason::DataInvalid; }
-    uint64 State = Seed;
-    while (Out.Num() < Count)
-    {
-        Out.Add(Pool[int32(ProgressionSplitMix64(State) % uint64(Pool.Num()))]);
-        Pool.Remove(Out.Last());
-    }
-    return ELDGrowthReason::None;
-}
-
-uint64 LDProgression::FinalModSeed(const FGuid& MatchSecret, const FGuid& Contender)
-{
-    // A distinct tag keeps this draw apart from the other seeds.
-    uint32 Words[10] = {MatchSecret.A, MatchSecret.B, MatchSecret.C, MatchSecret.D,
-        Contender.A, Contender.B, Contender.C, Contender.D, 0x46494eu, 1u};
-    return CityHash64(reinterpret_cast<const char*>(Words), sizeof(Words));
-}
-
-ELDGrowthReason LDProgression::ApplyFinalMod(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
-    const FLDProgressionState& Progression, const FGuid& OfferId, FName Option, const FBuildContext& Context,
-    FLDGrowthBuild& Out, FLDProgressionState& OutProgression)
-{
-    Out = Current;
-    OutProgression = Progression;
-    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::FinalMod, Context); Reason != ELDGrowthReason::None)
-    {
-        return Reason;
-    }
-    const FLDFinalModState& FinalMod = Progression.FinalMod;
-    if (!FinalMod.IsPending() || FinalMod.OfferId != OfferId)
-    {
-        return FinalMod.bLocked ? ELDGrowthReason::FinalLocked : ELDGrowthReason::NoFinalMod;
-    }
-    if (!FinalMod.Options.Contains(Option) || !Content.FinalMods.ContainsByPredicate(
-        [Option](const FLDDemoFinalModDefinition& Row) { return FName(*Row.Id) == Option; }))
-    {
-        return ELDGrowthReason::InvalidOption;
-    }
-    Out.FinalMod.DefinitionId = Option;
-    OutProgression.FinalMod.bLocked = true;
     return ELDGrowthReason::None;
 }
 
@@ -1845,7 +1782,6 @@ FLDBuildProjectionInput LDProgression::CombatProjectionInput(const FLDDemoConten
         }
     }
     Input.ResultBuildRevision = Build.Revision;
-    Input.FinalMod = Build.FinalMod;
     return Input;
 }
 

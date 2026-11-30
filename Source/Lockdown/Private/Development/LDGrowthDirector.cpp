@@ -880,7 +880,6 @@ bool ALDGrowthDirector::ReadResultBuild(const FGuid& ContenderId, FLDResultBuild
         default: Error = TEXT("An installed card has an unknown target."); return false;
         }
     }
-    View.FinalMod = Build->FinalMod.DefinitionId;
     if (!LDCapture::ValidateResultBuild(View, Error)) { return false; }
     Out = MoveTemp(View);
     return true;

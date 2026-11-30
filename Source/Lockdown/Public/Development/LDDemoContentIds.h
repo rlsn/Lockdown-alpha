@@ -17,11 +17,6 @@ enum class ELDDemoStatId : uint8
 {
     StatPhysique=27, StatThickSkin=28, StatStrength=29, StatBrains=30, StatAgility=31
 };
-enum class ELDDemoFinalModId : uint8
-{
-    FinalHitAndRun=25, FinalClearOut=26, FinalKillSeconds=27, FinalUsurp=28,
-    FinalCarryFlag=29, FinalCage=30, FinalPrivatePole=31, FinalDoubleYellow=32
-};
 // The card library (r2, issue #402): passives and build cards keep their numbers from 200; the r2 additions take 326 on. Every
 // number of a deleted card is retired (native_ids.json retired_ranges) and never reused.
 enum class ELDDemoCardId : uint16

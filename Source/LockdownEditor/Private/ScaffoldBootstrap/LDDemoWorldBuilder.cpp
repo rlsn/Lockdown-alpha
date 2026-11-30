@@ -826,6 +826,15 @@ bool LDDemoWorldBuilder::Validate(UWorld& World, const ULDMapDefinition& Definit
                 TEXT("Saved navigation bounds cover the layout point: ") + Anchor.Id + TEXT(" at ") + Foot.ToString());
             FLDLegalGround Legal;
             if (GroundAt(Foot, Anchor.Id, Legal)) { Standing = Foot; }
+            // Turf Rush: every turf and delivery gate stands on ground a body walks to from the arena centre.
+            if (HasFinalCapture && (Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf || Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery))
+            {
+                FLDLegalGround Point;
+                FLDCompletePath Path;
+                FString Why;
+                Check(GroundAt(Foot, Anchor.Id, Point) && Registry->QueryCompletePath(Revision, FinalCaptureGround, Point, Capsule, Path, Failure, Why),
+                    TEXT("A final turf or delivery gate is reachable from final_capture: ") + Anchor.Id + TEXT(" ") + Why);
+            }
             if (Anchor.Kind == ELDDemoWorldAnchorKind::Spawn || Anchor.Kind == ELDDemoWorldAnchorKind::RestSpawn
                 || Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn)
             {

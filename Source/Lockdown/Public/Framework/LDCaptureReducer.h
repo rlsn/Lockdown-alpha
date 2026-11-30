@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "Framework/LDCaptureTypes.h"
-#include "Development/LDDemoContentIds.h"
 
 // Carrying (Turf Rush): bInside says whether the body now carries an emblem; a carrier contests but never sprays or guards.
 enum class ELDCaptureEventKind : uint8 { Open, Joined, Respawned, ProtectionEnded, Presence, Died, Left, Interrupted, Carrying };
@@ -54,12 +53,11 @@ struct FLDCaptureDevTally
 };
 #endif
 
-// How a win was reached, in settlement priority (App Spec §2.2): a full guard beats a spray count, which beats a clear-out.
-enum class ELDCaptureWin : uint8 { Guard, Sprays, ClearOut };
+// How a win was reached: a full guard (outside mint mode).
+enum class ELDCaptureWin : uint8 { Guard };
 
-// A win the reduced facts reached. Guard: a running guard that reached its full duration (Winner's graffiti stood since
-// GuardSinceMs, the resume instant minus the kept guard progress), or a guard a kill filled. Sprays and ClearOut: a final
-// mod's alternative condition. DueAtMs is the instant it was reached.
+// A win the reduced facts reached: a running guard that reached its full duration (Winner's graffiti stood since
+// GuardSinceMs, the resume instant minus the kept guard progress). DueAtMs is the instant it was reached.
 struct FLDCaptureProposal
 {
     uint64 Epoch = 0;
@@ -69,37 +67,11 @@ struct FLDCaptureProposal
     int64 DueAtMs = 0;
 };
 
-// The final mods this reducer judges (content §4.7), fixed before the flagpole opens. Mods names every holder's public card.
-struct FLDCaptureFinalRules
-{
-    TMap<FGuid, ELDDemoFinalModId> Mods;
-    // final_hit_and_run: completed sprays that win and how long its guardless graffiti stands.
-    int32 HitAndRunSprays = 0;
-    int64 HitAndRunFadeMs = 0;
-    // final_kill_seconds: guard granted per contender kill.
-    int64 KillGuardMs = 0;
-    // The guard checkpoint: an owner painted over after guarding at least GuardCheckpointMs starts its next own graffiti
-    // at GuardResumeMs instead of zero (once). 0 = none.
-    int64 GuardCheckpointMs = 0;
-    int64 GuardResumeMs = 0;
-};
-
 // Turf Rush: a full guard on a turf mints one emblem for its owner at AtMs instead of winning.
 struct FLDCaptureMint
 {
     FGuid Owner;
     int64 AtMs = 0;
-};
-
-struct FLDShowdownTimeoutCandidate
-{
-    FGuid Contender;
-    bool bEligible = false;
-    int64 GuardProgressMs = 0;
-    int64 GuardTargetMs = 1;
-    int32 ShowdownKills = 0;
-    int64 ShowdownDamageP2 = 0;
-    uint32 CompletedSprays = 0;
 };
 
 // Real-time facts settle before completions at the same instant. Only an uncontested living owner guards.
@@ -110,14 +82,8 @@ class LOCKDOWN_API FLDCaptureReducer
 public:
     bool Begin(int64 OpenAtMs, int64 SprayMs, int64 GuardMs, FString& Error);
     void Reset();
-    // Before the opening only: the final mods of the main flagpole. Refused for incomplete terms.
-    bool SetFinalRules(const FLDCaptureFinalRules& Rules, FString& Error);
-    void SetShowdownRatchets(const TArray<int64>& InSprayCheckpointsMs, const TArray<int64>& InGuardCheckpointsMs,
-        int64 InBaseKillGuardMs);
-    // A private flagpole (final_private_pole): only Holder sprays; anyone else inside freezes his guard. It starts from the
-    // committed roster of Main (every member outside), so it takes the same eligibility facts from then on.
-    bool BeginPrivate(const FLDCaptureReducer& Main, const FGuid& Holder, int64 SprayMs, int64 GuardMs, FString& Error);
-    const FGuid& GetExclusiveSprayer() const { return OnlySprayer; }
+    // The progress floors: a spray or guard past a floor never falls back below it (App Spec §2.2).
+    void SetShowdownRatchets(const TArray<int64>& InSprayCheckpointsMs, const TArray<int64>& InGuardCheckpointsMs);
     // Turf Rush, before the opening: a turf beside Main with the same roster and ratchets (anyone sprays).
     bool BeginSibling(const FLDCaptureReducer& Main, FString& Error);
     // Turf Rush, before the opening: a full guard mints an emblem (TakeMints) and the turf cools for CooldownMs, keeping
@@ -129,9 +95,7 @@ public:
     // Cooling only: the instant the turf reopens; 0 otherwise.
     int64 GetCoolUntilMs() const { return CoolUntil; }
     bool IsCarrying(const FGuid& ContenderId) const { const FMember* Member = Reduced.Find(ContenderId); return Member && Member->bCarrying; }
-    ELDDemoFinalModId ModOf(const FGuid& ContenderId) const;
-    // The decision among wins reached at once: the earliest instant, then Guard > Sprays > ClearOut; two contenders tied in
-    // the best of them leave the Winner invalid (nobody wins).
+    // The decision among wins reached at once: the earliest instant; two contenders tied at it leave the Winner invalid.
     static TOptional<FLDCaptureProposal> Settle(const TArray<FLDCaptureProposal>& Candidates);
     bool IsActive() const { return bActive; }
     bool Enqueue(const FLDCaptureEvent& Event, FString& Error);
@@ -157,15 +121,12 @@ public:
     int64 GetPausedProgressMs() const { return State == ELDCircleState::Contested ? Paused : 0; }
     const FGuid& GetGraffitiOwner() const { return Owner; }
     ELDGraffitiCause GetGraffitiCause() const { return Owner.IsValid() ? Cause : ELDGraffitiCause::None; }
-    // The guard needs its owner alone in the zone: Empty pauses it, Solo and Contested freeze it. A fading graffiti
-    // (final_hit_and_run) has no guard at all.
+    // The guard needs its owner alone in the zone: Empty pauses it, Solo and Contested freeze it.
     static bool GuardRunsIn(ELDCircleState Circle) { return Circle == ELDCircleState::Guarded; }
-    bool IsGuardRunning() const { return Owner.IsValid() && FadeAt == 0 && GuardRunsIn(State); }
+    bool IsGuardRunning() const { return Owner.IsValid() && GuardRunsIn(State); }
     int64 GetGuardDueAtMs() const { return IsGuardRunning() ? GuardDue : 0; }
     // The owner's absence paused, or a challenger in the zone froze, his guard at this progress, in [0, guard].
-    int64 GetGuardKeptMs() const { return Owner.IsValid() && FadeAt == 0 && !GuardRunsIn(State) ? GuardKept : 0; }
-    // final_hit_and_run: the instant the current graffiti fades and leaves the flagpole bare; 0 otherwise.
-    int64 GetFadeAtMs() const { return FadeAt; }
+    int64 GetGuardKeptMs() const { return Owner.IsValid() && !GuardRunsIn(State) ? GuardKept : 0; }
     int64 GetGuardMs() const { return Guard; }
     // The member's current life phase in reduced order (Unspawned for a stranger).
     ELDLifePhase GetReducedPhase(const FGuid& ContenderId) const;
@@ -182,16 +143,11 @@ public:
     bool IsCommittedMember(const FGuid& ContenderId) const;
     int64 GetBankedGuardMs(const FGuid& ContenderId) const { return BankedGuard.FindRef(ContenderId); }
     int64 GetEffectiveGuardMs(const FGuid& ContenderId, int64 AtMs) const;
-    // Every guard the contender held through AtMs (BankedGuard plus the running guard not yet accounted), with credits.
+    // Every guard the contender held through AtMs (BankedGuard plus the running guard not yet accounted).
     int64 GetHistoricalGuardMs(const FGuid& ContenderId, int64 AtMs) const;
     // SHOWDOWN.GuardRatchetSec: the highest checkpoint a contender's own guard passed, the start of his next graffiti's guard.
     int64 GetGuardFloorMs(const FGuid& ContenderId) const { return GuardFloors.FindRef(ContenderId); }
-    // final_private_pole: guard held elsewhere that counts toward the timeout ranking (its share, added once at the end).
-    bool CreditGuard(const FGuid& ContenderId, int64 GuardMs, FString& Error);
     uint32 GetCompletedSprays(const FGuid& ContenderId) const { return CompletedSprays.FindRef(ContenderId); }
-    // A strict objective-contribution leader among living, unprotected members; a complete tie has no winner.
-    FGuid TimeoutWinner() const;
-    static FGuid ResolveShowdownTimeoutWinner(const TArray<FLDShowdownTimeoutCandidate>& Candidates);
     // #198: the zone opens when the final field begins, an instant only the timeline knows. Begin with OpenAtMs =
     // MAX_int64 ("not scheduled") and move the opening forward to AtMs, a boundary that is not closed yet, so the next
     // CloseBoundary opens it. Refused when inactive, already open, or not earlier than the current schedule.
@@ -216,17 +172,11 @@ private:
     // completes there when bCompleteInside and is a driver contract failure otherwise.
     bool Advance(int64 Limit, bool bInclusive, bool bCompleteInside, bool& bCompleted, FString& Error);
     bool CompleteSpray(FString& Error);
-    bool Fade(FString& Error);
     bool CompleteMint(FString& Error);
     bool Reopen(FString& Error);
     bool Reduce(int64 AtMs, bool bCompleteInside, TOptional<FLDCaptureProposal>& Proposal, FString& Error);
     bool AccountGuard(int64 ThroughMs, FString& Error);
-    bool CanSpray(const FGuid& Id) const;
-    // A contender kill under final_kill_seconds or final_usurp, after the death was reduced.
-    bool ApplyKill(const FLDCaptureEvent& Event, FString& Error);
-    // final_clear_out: a living holder whose every other present member is dead wins at this instant.
-    void CheckClearOut(int64 AtMs);
-    void Win(ELDCaptureWin Kind, const FGuid& Winner, int64 AtMs);
+
 
     TMap<FGuid, FMember> Committed;
     TMap<FGuid, FMember> Reduced;
@@ -249,26 +199,18 @@ private:
     FGuid Occupier;
     FGuid Owner;
     TMap<FGuid, int64> BankedGuard;
-    // Owners painted over past the checkpoint, and the guard their next own graffiti starts from.
-    TMap<FGuid, int64> GuardCheckpoints;
     TMap<FGuid, uint32> CompletedSprays;
     int64 GuardAccountedThroughMs = 0;
-    FLDCaptureFinalRules Rules;
-    FGuid OnlySprayer;
-    int64 FadeAt = 0;
     ELDGraffitiCause Cause = ELDGraffitiCause::None;
     TArray<int64> SprayCheckpointsMs;
     TArray<int64> GuardCheckpointsMs;
-    int64 BaseKillGuardMs = 0;
     TMap<FGuid, int64> SprayLatchedMs;
     int64 GuardLatchedMs = 0;
     void UpdateSprayLatch(const FGuid& ContenderId, int64 ProgressMs);
     void UpdateGuardLatch(int64 ProgressMs);
     TMap<FGuid, int64> GuardFloors;
     void KeepGuardFloor(const FGuid& ContenderId, int64 ProgressMs);
-    // final_hit_and_run holders who sprayed and have not left the zone since.
-    TSet<FGuid> MustLeave;
-    // Alternative and kill-filled wins reached in the boundary being reduced; the earliest instant wins, then priority.
+    // Wins reached in the boundary being reduced; the earliest instant wins.
     TArray<FLDCaptureProposal> Wins;
     int64 MintCooldown = 0;
     int64 CoolUntil = 0;

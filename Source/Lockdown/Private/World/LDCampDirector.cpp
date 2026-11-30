@@ -1145,7 +1145,6 @@ bool ALDCampDirector::RewardBossKill(const FGuid& Killer, const FLDGameplayWrite
         Error = TEXT("The boss final-mod reward requires the development domain.");
         return false;
     }
-    if (!Mode->Development->GrantExtraFinalModCard(Killer, Permit, Error)) { return false; }
     return Mode->PayFieldReward(Killer, TEXT("boss"), 1, 0, ELDFieldRewardKind::BossKill, Permit, Error);
 }
 

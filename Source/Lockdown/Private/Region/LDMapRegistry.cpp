@@ -499,7 +499,7 @@ bool ULDMapRegistry::Rebuild(FString& Error)
         AdmitPointSupport(AnchorPos);
         if (Anchor.Kind == ELDDemoWorldAnchorKind::Capture
             || Anchor.Kind == ELDDemoWorldAnchorKind::RestService
-            || Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture
+            || Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture || Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf
             || (ReferenceSeeds.IsEmpty() && Anchor.Kind == ELDDemoWorldAnchorKind::Spawn))
         {
             ReferenceSeeds.Add(AnchorPos);

@@ -187,18 +187,17 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     {
         return false;
     }
-    // #198: PK sign-up is the last part of every PK rest build window (R1-R2); R0 and R3 use OpeningBuildSec / FinalBuildSec.
-    if (!Check.Require(P.RestSignupMs > 0 && P.RestSignupMs <= P.RestBuildMs && P.RestSignupMs <= P.RestOpeningBuildMs
-        && P.RestFinalBuildMs > 0 && P.RestFinalBuildMs <= P.RestBuildMs,
-        TEXT("REST.SignupSec"), TEXT("PK sign-up must fit inside every rest build window and R3 build stays within BuildSec")))
+    // #198: PK sign-up is the last part of every PK rest build window (R1-R2).
+    if (!Check.Require(P.RestSignupMs > 0 && P.RestSignupMs <= P.RestBuildMs && P.RestSignupMs <= P.RestOpeningBuildMs,
+        TEXT("REST.SignupSec"), TEXT("PK sign-up must fit inside every rest build window")))
     {
         return false;
     }
-    // The final showdown ring shrinks inside its start and hurts outside.
-    if (!Check.Require(N.LT(N.Value(0), N.Value(P.ShowdownRingFinalRadiusCm))
-            && N.LT(N.Value(P.ShowdownRingFinalRadiusCm), N.Value(P.ShowdownRingRadiusCm))
-            && P.ShowdownRingEarlyDamageBp > 0 && P.ShowdownRingLateDamageBp > 0 && P.ShowdownRingTickMs > 0,
-            TEXT("SHOWDOWN.RingFinalRadiusCm"), TEXT("the showdown ring must shrink and hurt outside")))
+    // Turf Rush: the delivery channel ends before a dropped emblem leaves, and both gate and pickup disks are positive.
+    if (!Check.Require(P.TurfDeliverMs < P.TurfDropKeepMs && P.TurfDropKeepMs < P.ShowdownDurationMs
+            && P.TurfCooldownMs < P.ShowdownDurationMs && P.TurfRespawnMs < P.ShowdownDurationMs
+            && N.LT(N.Value(0), N.Value(P.TurfDeliveryRadiusCm)) && N.LT(N.Value(0), N.Value(P.TurfPickupRadiusCm)),
+            TEXT("TURF"), TEXT("turf, delivery, drop and respawn clocks or radii are inconsistent")))
     {
         return false;
     }

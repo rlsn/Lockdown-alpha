@@ -83,6 +83,12 @@ struct FLDTurfStanding
     int64 GuardMs = 0;
 };
 
+namespace LDTurfRush
+{
+    // A carrier's public marker refreshes at this cadence (App Spec §2.2); it never reveals or targets the body.
+    constexpr int64 MarkerRefreshMs = 500;
+}
+
 class LOCKDOWN_API FLDTurfRush
 {
 public:

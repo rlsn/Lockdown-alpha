@@ -13,7 +13,7 @@ namespace LDBuildBlueprint
 {
     inline constexpr TCHAR Schema[] = TEXT("lockdown.build-blueprint");
     // 6: an active is its slot's crafted delivery and carries no branch path.
-    inline constexpr int32 SchemaVersion = 6;
+    inline constexpr int32 SchemaVersion = 7;
     // The recorded end reason of an ELDMatchEndReason value (its wire number); nullptr for None or an unknown value.
     LOCKDOWN_API const TCHAR* EndReasonKey(uint8 Reason);
     LOCKDOWN_API bool IsEndReasonKey(const FString& Key);
@@ -97,10 +97,9 @@ struct FLDBlueprintStructure
     TArray<FLDBlueprintStat> Stats;
     TArray<FLDBlueprintActive> Actives;
     TArray<FLDBlueprintCard> Cards;
-    FLDFinalModSelection FinalMod;
     bool operator==(const FLDBlueprintStructure& Other) const
     {
-        return Stats == Other.Stats && Actives == Other.Actives && Cards == Other.Cards && FinalMod == Other.FinalMod;
+        return Stats == Other.Stats && Actives == Other.Actives && Cards == Other.Cards;
     }
     bool operator!=(const FLDBlueprintStructure& Other) const { return !(*this == Other); }
 };
@@ -149,8 +148,8 @@ struct FLDBlueprintRecord
     // The public result id of the match (32 hex digits); never an account, address or ledger secret.
     FString MatchId;
     FString Mode;
-    // One of LDBuildBlueprint::EndReasonKey ("guard_succeeded", "host_ended", "objective_timeout", "no_champion", "spray_count",
-    // "clear_out"); Outcome "won", "lost" or "no_winner".
+    // One of LDBuildBlueprint::EndReasonKey ("score_reached", "host_ended", "score_timeout", "no_champion"); Outcome "won",
+    // "lost" or "no_winner".
     FString EndReason;
     FString Outcome;
     // The owning machine's UTC time when it received the record; retention orders automatic records by it.

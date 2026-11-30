@@ -402,7 +402,7 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     }
     int64 RespawnAt = 0;
     // #198: a rest life has no field eligibility; it stands up again at once at its shared-room seat.
-    // Spec §10.4: a field death waits 6 + 0.5 x level s; final lives use the bounded showdown queue.
+    // Spec §10.4: a field death waits 6 + 0.5 x level s; a final life waits TURF.RespawnSec, without limit (App Spec §2.2).
     // #198 session D: a PK death is an elimination, never a field death: the contender stands up again in its private
     // rest space at once and watches the rest of the PK (no capture eligibility, K/D or respawn wait).
     const bool bPKLife = PKLives.Contains(Fact.Key.Victim.EntityId);
@@ -411,15 +411,14 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     const bool bFinal = !bRestLife && Showdown.bStarted;
     const FLDGrowthBuild* DeadBuild = Development ? Development->FindBuild(Id) : nullptr;
     const int64 WaitMs = bRestLife ? 0 : bFinal
-        ? ShowdownRules.RespawnWaitMs(ShowdownRespawns.FindRef(Id), Fact.OccurredAtMs - Showdown.StartedAtMs)
+        ? ShowdownRules.RespawnMs
         : FieldRespawnWaitMs(DeadBuild ? DeadBuild->Level : 1);
-    if (Life->Revision == MAX_uint64 || (!bRestLife && !bFinal && WaitMs <= 0)
+    if (Life->Revision == MAX_uint64 || (!bRestLife && WaitMs <= 0)
         || !LDMatchLifecycle::AddDurationMs(AuthorityNowMs, WaitMs, RespawnAt, Error))
     {
         if (Error.IsEmpty()) { Error = TEXT("Life revision exhausted or no approved respawn wait at death."); }
         return false;
     }
-    if (bFinal && WaitMs == 0) { RespawnAt = 0; }
     FLDCaptureEligibilityEvent Died;
     Died.Body = Fact.VictimBody;
     Died.Change = ELDCaptureEligibilityChange::Died;
@@ -456,8 +455,6 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     Life->ProtectedUntilMs = 0;
     Life->RespawnAtMs = RespawnAt;
     Life->RespawnDurationMs = RespawnAt > 0 ? WaitMs : 0;
-    if (bFinal && RespawnAt > 0) { ++ShowdownRespawns.FindOrAdd(Id); }
-    if (bFinal && Fact.CreditOwner.IsValid() && Fact.CreditOwner != Id) { ++ShowdownKills.FindOrAdd(Fact.CreditOwner); }
     if (bRestLife) { PendingPhasePlacement.Add(Fact.Key.Victim.EntityId); }
     // Spec §10.4: a field death chooses its next spot among the drawn candidates on the death screen.
     if (!bRestLife && !bFinal && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs); }

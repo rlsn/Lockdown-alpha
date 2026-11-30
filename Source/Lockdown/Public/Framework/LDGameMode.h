@@ -17,7 +17,7 @@
 #include "Framework/LDPacingTypes.h"
 #include "Vision/LDViewTypes.h"
 #include "Core/LDLog.h"
-#include "Framework/LDShowdownRing.h"
+#include "Framework/LDTurfRush.h"
 #include "PK/LDPKRules.h"
 #include "LDGameMode.generated.h"
 
@@ -101,7 +101,6 @@ public:
     bool IsFieldRunning() const;
     virtual bool IsShowdown() const override { return Timeline.GetStage() == ELDMatchStage::FinalField; }
     int64 NextShowdownDueMs() const;
-    bool AdvanceShowdownEffects(const FLDGameplayWritePermit& Permit, FString& Error);
     // The authority ms at which T reaches FieldAtMs inside the running segment; MAX_int64 when the field is not running,
     // it is already reached, or it lies after this segment's end. For driver step planning.
     int64 FieldDueAuthorityMs(int64 FieldAtMs) const;
@@ -254,10 +253,6 @@ public:
     ELDSpawnChoiceResult ChooseSpawnForAI(const FGuid& Contender);
     // Spec §10.4: whether a committed death was a trending contender's (its killer and assisters take the bounty).
     bool IsBountyDeath(const FLDDeathKey& Key) const { return BountyDeaths.Contains(Key); }
-    // final_cage: the standing fence's ring and holder; false when none stands.
-    bool ReadCageFence(FVector2D& OutCentreCm, double& OutRadiusCm, FGuid& OutHolder) const;
-    // final_cage: a hit by Source (anyone but the holder) that crossed the fence wears AmountP2 off its durability.
-    void DamageCageFence(const FGuid& Source, int64 AmountP2);
     // A world owner (the camp director's Boss) changed what the public match view shows.
     void MarkPublicMatchDirty() { bPublicMatchDirty = true; }
     // Right after Motion: whether this step's motion completes a guard strictly before the step's end (a guard a
@@ -532,35 +527,31 @@ private:
     };
     FLDCaptureReducer CaptureReducer;
     FLDCaptureCircle CaptureCircle;
-    // A private flagpole (final_private_pole) beside its holder's arena entrance: its own reducer and per-contender presence.
-    struct FLDPrivatePole
+    // Turf Rush (App Spec §2.2): turf 0 is CaptureCircle/CaptureReducer (the roster of record); turfs 1.. have their own
+    // reducer and per-contender presence.
+    struct FLDExtraTurf
     {
-        FGuid Holder;
         FLDCaptureReducer Reducer;
         FLDCaptureCircle Circle;
         TMap<FGuid, bool> Inside;
-        // Its guard was credited to the main flagpole's timeout ranking (once).
-        bool bCredited = false;
     };
-    TArray<FLDPrivatePole> PrivatePoles;
-    // The final field's main flagpole: its arena anchor, approved radius and the final mods that move or shrink it.
-    FVector2D CaptureAnchorCm = FVector2D::ZeroVector;
-    // The main flagpole's current foot point (the anchor, or where its carrier stands or fell).
-    FVector CapturePoleCm = FVector::ZeroVector;
+    TArray<FLDExtraTurf> ExtraTurfs;
     double CaptureBaseRadiusCm = 0;
-    double DoubleYellowRadiusCm = 0;
     uint64 CaptureCircleSerial = 0;
-    // final_cage: the fence's approved duration and the standing fence (CageUntilMs 0: none).
-    int64 CageDurationMs = 0;
-    int64 CageUntilMs = 0;
-    // The standing fence's durability (final_cage `hp`) and what hostile hits across it left of it.
-    int64 CageHPP2 = 0;
-    int64 CageDurabilityP2 = 0;
-    FGuid CageHolder;
-    FVector2D CageCentreCm = FVector2D::ZeroVector;
-    double CageRadiusCm = 0;
-    TMap<FGuid, uint32> CageSprays;
-    TArray<FLDFinalModHolderView> ShowdownMods;
+    FLDTurfRush TurfRush;
+    // Each contender's last living foot: where a carried emblem falls when he dies or leaves.
+    TMap<FGuid, FVector> TurfLastFoot;
+    // The public carrier markers (emblem serial -> foot), refreshed every LDTurfRush::MarkerRefreshMs.
+    TMap<uint64, FVector> TurfMarkerCm;
+    int64 TurfMarkerAtMs = 0;
+    int32 TurfCount() const { return CaptureReducer.IsActive() && TurfRush.IsActive() ? 1 + ExtraTurfs.Num() : 0; }
+    const FLDCaptureReducer& TurfReducer(int32 Index) const { return Index == 0 ? CaptureReducer : ExtraTurfs[Index - 1].Reducer; }
+    const FLDCaptureCircle& TurfCircle(int32 Index) const { return Index == 0 ? CaptureCircle : ExtraTurfs[Index - 1].Circle; }
+    // After every turf closed this boundary: mints, drops, pickups and deliveries; a winning score proposes the result.
+    bool StepTurfRush(int64 AtMs, TOptional<FLDCaptureProposal>& Proposal, bool& bOutChanged, FString& Error);
+    void LogTurfEvents(const TArray<FLDTurfEvent>& Events) const;
+    // The objective standing of every present contender (score, turfs owned, banked guard).
+    void FillTurfStandings(TArray<FLDTurfStanding>& Rows) const;
     // Every eligibility, interruption and leave fact reaches the main flagpole and every private one; Joined and
     // Respawned carry their initial presence in each zone.
     bool EnqueueCaptureFact(const FLDCaptureEvent& Fact, const FVector* InitialFootCm,
@@ -568,9 +559,6 @@ private:
     // A discontinuous foot (DEV teleport) judged against every zone at one instant.
     bool RejudgeCapturePresence(const FGuid& Contender, const FLDCombatBodyRef& Body, const FVector& FootCm,
         const FLDNativeSupportSample& Support, const FLDCaptureEventTime& Time, ELDCommitPhase Phase, FString& Error);
-    // After Capture: moves the main zone with a final_carry_flag owner, sizes it for a final_double_yellow owner and
-    // raises a final_cage fence on its holder's new graffiti.
-    void UpdateCaptureGeometry(int64 AtMs);
     FLDAirdropState Airdrop;
     TArray<FLDRecoveryOrbView> RecoveryOrbs;
     uint64 RecoveryOrbSerial = 0;
@@ -637,23 +625,9 @@ private:
     // Field-progress timers (camp growth/refresh, Boss, airdrop, leader notice, field respawn waits) use T instead.
     int64 MatchStartedAtMs = 0;
     FLDShowdownView Showdown;
-    FLDShowdownRing ShowdownRing;
     FLDShowdownParameters ShowdownRules;
-    TMap<FGuid, int32> ShowdownRespawns;
-    TMap<FGuid, int32> ShowdownKills;
-    TMap<FGuid, int64> ShowdownDamageP2;
-    struct FLDShowdownBurn
-    {
-        uint32 Life = 0;
-        int64 AccumulatorE7 = 0;
-    };
-    TMap<FGuid, FLDShowdownBurn> ShowdownBurn;
-    int64 ShowdownRingSettledThroughMs = 0;
-    int64 ShowdownRingTickAtMs = 0;
     bool bShowdownClosePending = false;
     bool BeginShowdown(const FLDGameplayWritePermit& Permit, FString& Error);
-    // The locked final mods: public holders, the main flagpole's rules and each private flagpole.
-    bool BeginFinalMods(const class ULDMapRegistry& Registry, FString& Error);
     bool CloseShowdownIfDue(const FLDGameplayWritePermit& Permit, FString& Error);
     // ---- #198 rest phases (Framework/LDGameModeRest.cpp) ----
     FLDMatchTimeline Timeline;

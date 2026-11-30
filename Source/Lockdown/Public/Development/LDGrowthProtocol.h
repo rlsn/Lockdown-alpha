@@ -31,10 +31,9 @@ enum class ELDBuildCommandKind : uint8
     // 10-13, 24 and 25 (the #198 component commands) and 20 (the skill merchant's BuyNpcOffer) are retired and never reused.
     None = 0, AllocatePoints = 3,
     Respec = 21,
-    // One independent final rule rewrite; selection and the build lock commit together.
+    // Retired with the fixed actives (their offers, blueprints and ranks) and the final mods (FinalMod): always refused
+    // (CommandRetired), never reused. Kept decodable so a stale client gets that reason.
     FinalMod = 27,
-    // Retired with the fixed actives (their offers, blueprints and ranks): always refused (CommandRetired), never reused. Kept
-    // decodable so a stale client gets that reason.
     ActiveChoice = 1, LearnBlueprint = 2, ReplaceActive = 22, ForgetActive = 23, SkipActiveOffer = 26, RankUpSkill = 28,
     SellBlueprint = 29,
     // Spec §6.4: take one card of the current offer (installed in the same commit when a legal target was named and a slot
@@ -73,18 +72,6 @@ enum class ELDCardOfferSource : uint8
     // An element drop (MEDAL.*Chance and REWARD.KillMedalChance): a build-card offer of element cards only, any build card
     // when no element card has a host, an ordinary offer when no build card has.
     ElementCard = 16
-};
-
-USTRUCT()
-struct LOCKDOWN_API FLDFinalModSelection
-{
-    GENERATED_BODY()
-
-    UPROPERTY() FName DefinitionId;
-
-    bool operator==(const FLDFinalModSelection& Other) const { return DefinitionId == Other.DefinitionId; }
-    bool operator!=(const FLDFinalModSelection& Other) const { return !(*this == Other); }
-    bool IsEmpty() const { return *this == FLDFinalModSelection(); }
 };
 
 // What a field reward's build part gave (spec §6.4): a card offer queued for the recipient. 1 and 6 (an active blueprint
@@ -141,9 +128,7 @@ enum class ELDGrowthReason : uint16
     NoRewardPKArena = 140, PKAwardDuplicate = 141,
     // FieldRewardDuplicate: a map event paid twice.
     FieldRewardDuplicate = 167,
-    // Phase 9 final mod (allocated 170-179; 172 is retired): FinalLocked (the build was locked by the final mod choice or the
-    // final field entry), NoFinalMod (no open final mod of that id).
-    FinalLocked = 170, NoFinalMod = 171,
+    // 170-179 (the final mods) are retired and never reused.
     // Card offers (spec §6.4, allocated 190-199): NoCardOffer (no current offer of that id), NoReroll (no reroll left),
     // NotInOffer (the card is not one of the offer's).
     NoCardOffer = 190, NoReroll = 191, NotInOffer = 192,
@@ -375,14 +360,6 @@ struct LOCKDOWN_API FLDProgressionView
     UPROPERTY() FLDShopView Shop;
     // #198 G: every field reward received, oldest first.
     UPROPERTY() TArray<FLDFieldRewardView> FieldRewards;
-    // Immutable once-revealed candidates.
-    UPROPERTY() bool bFinalModPending = false;
-    UPROPERTY() bool bExtraFinalModCard = false;
-    UPROPERTY() FGuid FinalModOfferId;
-    UPROPERTY() TArray<FName> FinalModOptions;
-    UPROPERTY() FName FinalModChosen;
-    UPROPERTY() FLDFinalModSelection FinalMod;
-    UPROPERTY() bool bBuildLocked = false;
 };
 
 USTRUCT()

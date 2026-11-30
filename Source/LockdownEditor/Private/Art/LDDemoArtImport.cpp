@@ -135,7 +135,6 @@ namespace
         TArray<FArtPropSpec> Props;
         TSet<FString> Files, Packs;
         FString AirdropProp;
-        FString CageFenceProp;
     };
 
     // Colour and base-colour image of one source material, read from the glTF itself: its alpha mode and cutoff, and
@@ -477,10 +476,6 @@ namespace
         if (!Json->TryGetObjectField(TEXT("dressing"), Dressing) || !(*Dressing)->TryGetStringField(TEXT("airdrop_prop"), Out.AirdropProp) || !KnownProp(Out.AirdropProp))
         {
             return ArtFail(Error, TEXT("art_assets.json dressing needs the airdrop_prop of a declared prop."));
-        }
-        if (!(*Dressing)->TryGetStringField(TEXT("cage_fence_prop"), Out.CageFenceProp) || !KnownProp(Out.CageFenceProp))
-        {
-            return ArtFail(Error, TEXT("art_assets.json dressing needs the cage_fence_prop of a declared prop."));
         }
         if ((*Dressing)->HasField(TEXT("tree_props")) || (*Dressing)->HasField(TEXT("hidden_blockers")))
         { return ArtFail(Error, TEXT("Tree looks and hidden boundaries belong to the saved Demo map, not procedural dressing input.")); }
@@ -1535,7 +1530,6 @@ bool LDDemoArtImport::Import(FString& Error, bool bPropsOnly)
     }
     if (!bPropsOnly && !ArtReadSavedScene(*Catalog, Catalog->Decorations, Catalog->HiddenBlockers, Error)) { return false; }
     Catalog->AirdropProp = Manifest.AirdropProp;
-    Catalog->CageFenceProp = Manifest.CageFenceProp;
     if (!ArtAirdropTransform(Manifest, *Catalog, Catalog->AirdropTransform, Error)) { return false; }
     FLDArtResolved Resolved;
     if (!Catalog->Resolve(Resolved, Error)) { return ArtFail(Error, TEXT("Imported art catalog is invalid: ") + Error); }
@@ -1568,7 +1562,6 @@ bool LDDemoArtImport::Validate(FString& Error)
     }
     FTransform Crate;
     if (Catalog->Characters.Num() != Manifest.Characters.Num() || Catalog->AirdropProp != Manifest.AirdropProp
-        || Catalog->CageFenceProp != Manifest.CageFenceProp
         || !ArtAirdropTransform(Manifest, *Catalog, Crate, Error) || !Crate.Equals(Catalog->AirdropTransform, 1e-2))
     {
         return ArtFail(Error, TEXT("Art catalog entries differ from art_assets.json; run ImportDemoArt.ps1 -Mode Import."));

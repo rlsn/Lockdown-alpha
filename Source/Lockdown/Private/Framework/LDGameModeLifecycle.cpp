@@ -148,15 +148,14 @@ void ALDGameMode::RetireMatchDomains()
     ALDGrowthDirector::RetireDomain(*this);
     CaptureReducer.Reset();
     CaptureCircle={};
-    PrivatePoles.Reset();
-    ShowdownMods.Reset();
-    CageSprays.Reset();
-    CageUntilMs=0;
+    ExtraTurfs.Reset();
+    TurfRush.Reset();
+    TurfLastFoot.Reset();
+    TurfMarkerCm.Reset();
+    TurfMarkerAtMs=0;
     RecoveryOrbs.Reset();
     RecoveryOrbSerial=0;
     Showdown={};
-    ShowdownRespawns.Reset();
-    ShowdownBurn.Reset();
     bShowdownClosePending=false;
 #if WITH_DEV_AUTOMATION_TESTS
     bDevShowdownEntryPending=false;
