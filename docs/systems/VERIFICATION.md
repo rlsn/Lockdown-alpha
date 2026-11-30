@@ -5,8 +5,6 @@
 
 ## 最小验证选择
 
-每批连贯改动后优先运行 `.\Scripts\Verify.ps1`（纯文档不构建；改了新增/修改的规则测试时传 `-Filter <测试全名>`，只改产品源码未改测试时不跑本地规则测试；可用 `-Plan` 预览选择理由、`-Rules Auto` 按 `#include` 闭包跑有界局部规则）。
-
 | 变更域 | 最小本地验证入口 |
 | --- | --- |
 | `docs/**`、`*.md` | 无需构建；核对相对链接与代码事实一致 |
@@ -44,16 +42,7 @@
 | 真连接短场景 | 指令能到、回执能回、拥有者自己的视图与 HUD 跟上 | `.\Scripts\RunDemoGrowthLinkCheck.ps1` |
 | 机器人对局 | 整局跑完、没有报错、每个 AI 都在成长 | `.\Scripts\RunDemoOpponentCheck.ps1 -BotMatch` |
 
-`RunDemoGrowthLinkCheck.ps1`（探针 `LDDemoGrowthLinkProbe.cpp`）：一个渲染的 Listen Host（带 `-LDDevGrowthFixture`）加一个无头的真实客户端，零 AI，含启动约一分半到两分钟。
-状态用 DEV 测试命令经各自的拥有连接摆好：Host 跳过开局休息、暂停阶段倒计时、把自己传送到客户端身边当靶子；客户端 DEV 发经验。断言只写不变量：
-
-- 客户端的 DEV 经验发放回执为已应用，它自己的视图里经验与等级都增加；
-- 客户端经 `SubmitBuild` 选主动、加一点，回执均为已应用，视图多出该主动、该属性点数增加，战斗投影带上该技能且生命上限变大；
-- 客户端自己的攻击指令以目标死亡结束，视图经验增加，且等于服务器对该选手的权威记录；Host 的生命确实结束，公开击杀播报指向客户端；
-- Host 渲染的 HUD 等级徽标与它自己的视图一致；
-- 自动强化：关闭时一次宿主请求被拒并带原因、视图不变；以 `-ExtraArguments '-LDEmpower'` 开启时，视图起始宿主为普攻并带门槛与价格，宿主请求的回执是视图在其序号下写出该宿主，重放旧序号不改变任何东西，非法宿主被拒并带原因；击杀改用普攻宿主，客户端视图见过劲达门槛、计到强化次数；Host 观察到的对手 `EmpowerReady` 只随视野授权的劲组出现；权威侧每次强化恰好扣一次 `EMPOWER.Cost`。
-
-它不重算任何期望数值，不断言未分配点数（热搜存活点随时到账）。休息跨段、死亡期间构筑、复活、营地奖励与换局隔离没有真连接场景覆盖；这些行为的精确断言属于前两层。
+`RunDemoGrowthLinkCheck.ps1`（探针 `LDDemoGrowthLinkProbe.cpp`）只断言不变量，不重算期望数值，也不断言未分配点数（热搜存活点随时到账）。
 
 ### 机器人对局
 
@@ -93,12 +82,9 @@ AI 多局遥测（诊断用，非门禁）：`.\Scripts\RunDemoOpponentCheck.ps1
 
 ## 编辑器进程的启动开销
 
-每次规则测试、每个编辑器版场景进程都要启动一个编辑器进程。脚本用三处设置压低这部分固定开销：
-
-- `Common.ps1` 设置 `UE-ZenLimitProcessLifetime=false`：引擎的本机 Zen 缓存服务不再随编辑器进程退出，下一次启动直接连上已在运行的 `zenserver.exe`。它会在脚本结束后继续留在后台，需要时可手动结束，下次启动会重新拉起。
-- `DemoEntry.ps1` 给编辑器版游戏进程加 `-AssetRegistryCacheRootFolder=<工作区>\Intermediate`：每次运行的 `-UserDir` 是新目录，引擎在那里找不到资产注册表缓存就会在启动时重读全部资产文件；指向工作区后直接读取编辑器与 commandlet 运行写下的缓存。
-- `RunTests.ps1` 显式启用 `GameFeatures` 插件：`-DisablePlugins=AllToolsets` 会连带不加载它，而 `DefaultGame.ini` 仍要扫描它的资产类型，否则每次启动都会触发一次引擎断言并发送错误报告。
-- `RunTests.ps1` 让编辑器以引擎空地图启动，不加载编辑器默认地图 `L_Demo`：规则测试自己搭建世界，或自行加载要读取的地图。
+- `Common.ps1` 设 `UE-ZenLimitProcessLifetime=false`：本机 `zenserver.exe` 在脚本结束后继续留在后台，下次启动直接连上；需要时可手动结束。
+- `DemoEntry.ps1` 给编辑器版游戏进程加 `-AssetRegistryCacheRootFolder=<工作区>\Intermediate`，否则每次新的 `-UserDir` 都会重读全部资产。
+- `RunTests.ps1` 显式启用 `GameFeatures`（`-DisablePlugins=AllToolsets` 会连带关掉它而触发引擎断言），并以空地图启动编辑器。
 
 ## 多人共用一台机器
 

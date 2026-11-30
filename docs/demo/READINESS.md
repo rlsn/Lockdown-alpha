@@ -1,28 +1,19 @@
-# Demo 实施就绪评估
+# Demo 就绪评估
 
-本页记录当前代码基线的验证覆盖与未验收边界。产品规则以 [App Spec](../APP_SPEC.md) 为准，组件接口以[系统手册](../DEVELOPMENT.md#按任务读取系统手册)和源码为准，待办与排期见 [Issue](https://github.com/rlsn/Lockdown-alpha/issues) 与 [Project 看板](https://github.com/users/sinmentis/projects/4)。
+v0.14.2 Demo 主流程已接通；多人打包版的实机总验收尚未完成。内容与数值是试玩输入，未经平衡测试。
+自动化门禁是 `RunTests.ps1` 的 `REQUIRED_TESTS`（PR CI 全量）与 Python 测试；场景是 `RunDemo*Check.ps1`，只在同机回环连接上运行（入口见[验证手册](../systems/VERIFICATION.md#最小验证选择)）。
 
-## 结论
+下表只列**没有被自动化证明**的部分；表外的行为以对应规则测试与场景为准。
 
-**v0.14.2 Demo 主流程已完整接通，里程碑多人打包版实机总验收尚未完成。**
-运行流程：前端建房/加入 → Lobby（房主设 0–7 名 AI，房主免准备）→ 开局休息 R0 → 野外 1 → 休息 R1 → 野外 2 → 休息 R2 → 野外 3 → 休息 R3 → 终局抢地盘 → 唯一结果 → 房主带在线房间回 Lobby 开新局。
-
-- 当前运行输入（`SourceData\Demo\content.json` 与 `L_Demo`）为获批试玩输入，未经平衡测试。
-- 自动化门禁覆盖 `370` 项 Python 测试与 `543` 项原生 `Lockdown.Rules` 测试；联机场景均在同机回环连接上验证。
-
-## 完成标准与验证矩阵
-
-“规则”指 `RunTests.ps1` 的 `REQUIRED_TESTS`（CI `native` 全量执行）；“场景”指 `RunDemo*Check.ps1` 拥有连接场景（详见[验证手册](../systems/VERIFICATION.md#最小验证选择)）。
-
-| 完成标准 | 已核验覆盖（源码 + 自动化） | 未运行或现存限制 |
-| --- | --- | --- |
-| 入口与启动 | `LDDemoEntry`、`ULDUIRoot`；规则 `DemoEntry*`、`DemoLobby*`；场景 Entry / WorldRoom / SessionFault | 前端鼠标实机手点完整交互待人工验收 |
-| 八席联机与断线 | `LDGameModeSession`（8 席容量、房主免准备、调 AI 数保留真人准备、房主离开 `PreLoadMapWithContext` 通知清退、意外断线 `ParkDisconnectedMember` 同进程重连）；场景 Opponent / Capture / SessionFault | 跨机器局域网与公网直连未跑；意外断线保留身体供同进程重连与旧“断线即清身体”设计存在偏移；房主进程被强杀时客户端约 60s 超时 |
-| 地图、寻路与坡道 | Bootstrap Validate、`DemoWorld.*`、`StaticScene.*`、`DemoControlFeel.ElevationAimAndClip`（50° 可走坡度、35cm 台阶、坡口 3D 高差 28cm/35cm 防切角）；场景 Core / Combat | 动态改图与多层重叠桥面未支持 |
-| 野外生态与续航 | 保存关卡中的全部已注册四档营地按野外段抽种并满编入场，清空后等到下一段。全图分散入场、动态空投与每段散落的恢复球走导航校验，清营掉落共用拾取规则。规则入口为 `DemoCamp.*`、`CampDecision`、`FieldEcology.*`，真连接入口为 Camp | 12 种野怪体感平衡与远古专属模型待试玩打磨 |
-| 成长、加点与换招 | 1–16 级、Q 起手与 W/E 在 `[2, 5]` 级开放（默认卡面）、`[3, 6, 9, 12, 15]` 级构筑牌三选一、五维 18 点关键石、休息室洗点/商店、随时换卡面（迁移兼容构筑牌）；规则 `DemoGrowth*`、`Growth.*`、`Combat.AdaptiveAndKeystones`；场景 GrowthLink（真连接上 DEV 经验、换卡面、加点的回执与视图同步，一次真实击杀的经验两端一致，Host HUD 等级）；机器人对局 `-BotMatch`（满房 AI 整局成长无报错） | 连升多级与满级溢出给点仅在规则层验证；休息跨段、死亡期间构筑、复活、营地奖励与换局隔离没有真连接场景覆盖；GrowthLink 与 `-BotMatch` 未在打包版运行 |
-| 战斗、元素与构筑牌 | 劲/三段连击、白板技能合成、最终卡牌库中机制已实现的 70 张构筑牌 + 24 张被动牌（`100/22/6` 权重）、五元素十反应、多源独立 `ShieldLayers` 护盾栈、全形态 2 步 `450ms` 预输入、默认 `0.18s` 快速施法；规则 `Combat.*`、`DemoCombat*`、`DemoBuildPrimitives.*`、`DemoControlFeel.*`；场景 Combat | 卡面与构筑牌的组合与多牌极端连锁未逐一跑拥有连接场景 |
-| 喷漆、守护与终局 | 三块地盘产出徽章、运输交付、掉落拾取、同刻与超时只按目标数据裁决；规则 `DemoCapture.*`、`TurfRush.*`、`DemoOpponentPolicy.TurfRush`；场景 Capture / Opponent | 平衡数值未验证；终局 HUD 已图标优先，徽章与投递口专用图标待美术 |
-| 视野与小地图 | 服务器稀疏 `FLDWorldView` 白名单、客户端距离场迷雾、单次静态底图 + 矮墙虚线/实时坡道箭头语义层 + 高地 `OwnFootZ` 视口框、`VISION.SightGraceSec`；规则 `DemoVision.*`、`ViewPrivacySchema`、`Minimap.*`；场景 Vision | 坡顶水平平台边缘整数层阶视野规则待独立工单收口 |
-| 界面、设置与复盘 | 96 DPI 字阶、LoL 百血/千血分格缓冲头顶条、墙后 25% 剪影、三态奖励分流与交战自动折叠、技能实时总伤与 `Alt` 公式展开、工坊第 0 帧收敛、全员战术 Tab 板、赛后全员构筑切换与伤害占比条、Schema 25 本地设置（含窗口模式/分辨率/帧率上限/色弱模式）；规则 `HUD*`、`WorldLabels.*`、`LocalSettings*`、`LocalDisplay*`；场景 Frontend | 新版工坊、三态牌面与音效混音尚待打包版全屏人工审阅 |
-| 对手 AI 与评估 | `ALDOpponentController` + `LDOpponentPolicy`（打野、选牌、加点、双关键石聚焦、目标争夺、争旗回防）与 `BuildEvaluation` Harness；规则 `DemoOpponentPolicy.*`、`BuildEvaluation*`；场景 Opponent | 满员打包版全流程待里程碑复跑 |
+| 领域 | 未运行或现存限制 |
+| --- | --- |
+| 入口与启动 | 前端鼠标完整交互未人工验收 |
+| 联机与断线 | 跨机器局域网与公网直连未跑；房主进程被强杀时客户端约 60 s 后超时 |
+| 地图与寻路 | 不支持动态改图与多层重叠桥面 |
+| 野外生态 | 野怪体感平衡与远古专属模型待试玩 |
+| 成长与构筑 | 连升多级与满级溢出给点只在规则层验证；休息跨段、阵亡构筑、复活、营地奖励与换局隔离没有真连接场景；GrowthLink 与 `-BotMatch` 未在打包版运行 |
+| 战斗与构筑牌 | 卡面与构筑牌的组合、多牌极端连锁未逐一跑拥有连接场景 |
+| 终局抢地盘 | 数值未平衡；徽章、投递口与喷漆用几何形状占位，待美术图标 |
+| 视野 | 坡顶水平平台边缘的整数层阶视野规则未收口 |
+| 界面 | 构筑页、牌面与混音未在打包版全屏人工审阅 |
+| 对手 AI | 满员打包版全流程待复跑 |

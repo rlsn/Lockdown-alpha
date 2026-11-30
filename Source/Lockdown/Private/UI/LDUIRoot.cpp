@@ -526,7 +526,7 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
             for(int32 Beat=0;Beat<8;++Beat){LDBroadcastPaint::Block(Paint,Paint.Layer,FBox2D(FVector2D(Beat*Step,0.),FVector2D(Beat*Step+Step-4.f,Size.Y)),LDBroadcast::White.CopyWithNewOpacity(.85f));}
         }));
         Top->AddChildToHorizontalBox(Beats)->SetVerticalAlignment(VAlign_Center);
-        for(const TCHAR* Rule:{TEXT("终局旗杆"),TEXT("喷漆 3.5 秒"),TEXT("守满 20 秒")})
+        for(const TCHAR* Rule:{TEXT("终局抢地盘"),TEXT("守地盘拿徽章"),TEXT("送到投递口得分")})
         {
             UTextBlock* Chip=Words(Rule,22.f,LDBroadcast::White);
             UHorizontalBoxSlot* ChipSlot=Top->AddChildToHorizontalBox(Painted(WidgetTree,Chip,FMargin(12,6,12,4),[WholeBox](const LDUIPaint::FContext& Paint)
