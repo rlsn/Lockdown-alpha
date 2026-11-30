@@ -58,6 +58,8 @@ namespace
     constexpr uint32 PreDefaultQuickCastSchema = 24;
     // Schema 25 predates the SFX and interface volumes (both start at 100 %).
     constexpr uint32 BuslessSchema = 25;
+    // Schema 26 has the current layout; its key list still holds the retired P stat toggle (Attributes).
+    constexpr uint32 AttributeKeySchema = 26;
     constexpr float LegacyMinZoom = 1100.f;
     constexpr float LegacyMaxZoom = 1700.f;
     constexpr float NearZoomMax = 1900.f;
@@ -68,6 +70,7 @@ namespace
     const FName DetailsAction(TEXT("Details"));
     const FName WorkshopAction(TEXT("Workshop"));
     const FName RetiredItemActions[] = {FName(TEXT("Item1")), FName(TEXT("Item2"))};
+    const FName RetiredAttributesAction(TEXT("Attributes"));
     constexpr int64 MaxSettingsBytes = 65536;
     constexpr int32 MaxBindingCount = 64;
 
@@ -220,8 +223,7 @@ const TArray<FLDControlBinding>& ULDControlSettings::Definitions()
         {TEXT("SkillE"),TEXT("角色主动 E"),EKeys::E},
         {TEXT("Dash"),FString(LDTerms::Dash)+TEXT("（立即朝指针）"),EKeys::D},
         {TEXT("Stop"),TEXT("停止"),EKeys::S},
-        {TEXT("Attributes"),TEXT("属性/加点切换"),EKeys::P},
-        {TEXT("Details"),TEXT("按住显示构筑与加点"),EKeys::C},
+        {TEXT("Details"),TEXT("按住打开加点环"),EKeys::C},
         {TEXT("Workshop"),TEXT("打开/收起构筑"),EKeys::B},
         {TEXT("Scoreboard"),FString(TEXT("按住显示"))+LDTerms::Scoreboard,EKeys::Tab},
         {TEXT("Mark"),TEXT("标记此刻（写入试玩日志）"),EKeys::F9},
@@ -623,7 +625,8 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
             || SavedSchema == DiagnosticslessSchema || SavedSchema == MarklessSchema || SavedSchema == ItemKeysSchema
             || SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
-            || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema);
+            || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
+            || SavedSchema == AttributeKeySchema);
     if (Magic == LegacySaveGameMagic || (Magic == LocalSettingsMagic && SavedSchema != CurrentSchema && !RetiredRegistry && !Migrating))
     { return { ELDLocalSettingsLoadStatus::UnsupportedSchema, nullptr, nullptr, TEXT("不支持此本地设置格式。请在设置中使用恢复操作明确替换。") }; }
     if (Magic != LocalSettingsMagic || Checksum != FCrc::MemCrc32(Bytes.GetData() + 12, Bytes.Num() - 12))
@@ -718,6 +721,8 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         for (const FName& Retired : RetiredItemActions) { Dropped += Settings->Bindings.Remove(Retired); }
         if (Dropped > 0) { MigrationNotes += TEXT("装备不再有主动，已移除装备主动 1/2 的按键。"); }
     }
+    if (Migrating && SavedSchema <= AttributeKeySchema && Settings->Bindings.Remove(RetiredAttributesAction) > 0)
+    { MigrationNotes += TEXT("属性切换键已移除：按住加点环键加点。"); }
     // Missing actions use an unclaimed default; hold-details and the workshop key can also use an unclaimed fallback.
     struct FAddedAction { FName Action; uint32 LastWithout; const TCHAR* Name; };
     for (const FAddedAction& Added : { FAddedAction{DashAction, DashlessSchema, LDTerms::Dash},
@@ -768,7 +773,8 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         if (SavedSchema <= BuslessSchema) { MigrationNotes += TEXT("音效与界面音量使用默认值 100%。"); }
         if (SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
-            || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema)
+            || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
+            || SavedSchema == AttributeKeySchema)
         {
             const FString Preserved = SavedSchema >= WorkshoplessSchema
                 ? TEXT("已从旧版本设置迁移：全部偏好与按键已保留，下次保存时写入新格式。")

@@ -1104,8 +1104,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         {
             auto* WorkshopSlot=Canvas->AddChildToCanvas(Workshop);WorkshopSlot->SetAnchors(FAnchors(0,0,1,1));WorkshopSlot->SetOffsets(FMargin(0));WorkshopSlot->SetZOrder(8);
             Workshop->Notify=[this](const FString& Notice){ShowToast(Notice);};
-            // The field chip opens and folds the stat rows like the stat key.
-            Workshop->RequestStatRows=[this](){ToggleAttributeView();};
             // The page's side scrims lie under the band, the minimap and the rest of the HUD chrome.
             WorkshopGround=CreateWidget<ULDWorkshopGround>(PC);
             if(WorkshopGround)
@@ -1222,17 +1220,12 @@ TArray<ULDPanel*,TInlineAllocator<4>> ULDHUD::MainPanels() const
     for(ULDPanel* Panel:{static_cast<ULDPanel*>(ChoicesPanel.Get()),static_cast<ULDPanel*>(DevTestPanel.Get())}){if(Panel){Result.Add(Panel);}}
     return Result;
 }
-void ULDHUD::ToggleAttributeView()
-{
-    MarkReadModelDirty();
-    if(StatBar){StatBar->ToggleView();}
-}
 void ULDHUD::ToggleWorkshop()
 {
     MarkReadModelDirty();
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC||!PC->RootUI||!ChoicesPanel){return;}
-    // The build page opens in a rest and in the death wait; on the field only the stat rows open (the stat key).
+    // The build page opens in a rest and in the death wait; on the field only the stat ring opens (held, the ring key).
     const bool bOpen=ChoicesPanel->IsTrayOpen();
     const bool bReady=Workshop&&Workshop->IsVisible()&&bBuildPageOpenable;
     if(bOpen||bReady){PC->RootUI->ToggleMainPanel(ELDUIMainPanel::Choices);}
@@ -1599,7 +1592,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     SyncObjectiveRing(Public,bOwnMatch);
     if(!bShow)
     {
-        if(StatBar){StatBar->SetDetailsHeld(false);}
         if(Workshop){Workshop->Present(ULDWorkshop::FInput());}
         if(Storage){Storage->Present(nullptr,O.Match,LDProgression::EMatchStage::Closed,O.LifePhase,nullptr,false);}
         for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(DeathBanner.Get()),static_cast<UWidget*>(ToastPanel.Get()),static_cast<UWidget*>(EventFeedPanel.Get()),
@@ -1997,7 +1989,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     const bool bInputSuppressed=PC->IsWorldInputSuppressed();
     const FKey DetailsKey=PC->BindingKey(TEXT("Details"));
     const bool bDetailsHeld=bOwnMatch&&Playing&&DetailsKey.IsValid()&&PC->IsInputKeyDown(DetailsKey)&&!PC->IsWorldInputCaptured();
-    if(StatBar){StatBar->SetDetailsHeld(bDetailsHeld);}
 
     const LDProgression::EMatchStage BuildStage=bOwnMatch?LDProgression::StageForPublic(Public.Phase,Public.Timeline):LDProgression::EMatchStage::Closed;
     if(ChoicesPanel)
@@ -2028,10 +2019,16 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         In.bShown=bOwnMatch&&Progression!=nullptr;
         In.Progression=Progression;In.Match=O.Match;In.Content=Content;In.Combat=OwnCombat;
         In.Stage=BuildStage;In.Stats=ChoiceStats;In.Keys=HudSlotKeys(*PC);
-        In.DashKey=PC->BindingLabel(TEXT("Dash"));In.StatKey=PC->BindingLabel(TEXT("Attributes"));
+        In.DashKey=PC->BindingLabel(TEXT("Dash"));In.StatKey=PC->BindingLabel(TEXT("Details"));
         In.Attributes=OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>();
         In.RestIndex=bRestPhase?int32(Public.Timeline.RestIndex):INDEX_NONE;In.bDead=bDeathWait;
-        In.bStatRows=StatBar&&StatBar->ShowsAttributes();
+        // Holding the ring key shows the stat ring; arriving points fly from the own character.
+        In.bStatRing=bDetailsHeld;
+        if(const APawn* Own=PC->GetPawn())
+        {
+            FVector2D Screen;
+            if(PC->ProjectWorldLocationToScreen(Own->GetActorLocation(),Screen,true)){In.OwnScreen=Screen;}
+        }
         In.Band=Band&&Band->IsVisible()?Band->GetCachedGeometry().GetLayoutBoundingRect():FSlateRect();
         Workshop->Present(In,&GetCachedGeometry());
     }

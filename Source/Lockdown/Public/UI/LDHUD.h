@@ -162,9 +162,8 @@ public:
     // The open build page's side scrims, under every HUD surface (ULDWorkshopGround).
     UPROPERTY() TObjectPtr<ULDWorkshopGround> WorkshopGround;
     // The own point-bought stats under the name in the band's identity block: hover a stat for its "+", one click commits
-    // one point (ULDStatBar). The 属性 entry and the Attributes key swap it for the attribute view and back.
+    // one point (ULDStatBar).
     UPROPERTY() TObjectPtr<ULDStatBar> StatBar;
-    void ToggleAttributeView();
     // The Workshop key: the same toggle as the 构筑 button, only while that button would accept a click or the workshop is open.
     void ToggleWorkshop();
     // Back: closes the storage's element chooser (V05Back, after an armed preview).

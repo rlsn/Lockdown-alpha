@@ -352,6 +352,45 @@ FAutoConsoleCommandWithWorldArgsAndOutputDevice GLDDevTestPoints(
             DevTestSend(World, ELDDevTestOp::AllocatePoints, Amount, Ar, FName(*Args[0].TrimStartAndEnd()));
         }));
 
+FAutoConsoleCommandWithWorldArgsAndOutputDevice GLDDevTestCard(
+    TEXT("ld.Dev.Card"),
+    TEXT("DEV test session: put <count> copies (default 1, at most 20) of the build or passive card <id> into your library; "
+        "install them on the build page (it opens in a rest or while dead). ld.Dev.Cards lists the ids."),
+    FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
+        [](const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
+        {
+            int64 Count = 1;
+            if (Args.IsEmpty() || Args.Num() > 2 || (Args.Num() == 2 && !LDDevTest::ParseAmount(Args[1], Count)))
+            {
+                Ar.Log(TEXT("LD_DEV_TEST_REFUSED usage: ld.Dev.Card <card id> [count 1..20]"));
+                return;
+            }
+            DevTestSend(World, ELDDevTestOp::GrantCard, Count, Ar, FName(*Args[0].TrimStartAndEnd()));
+        }));
+
+FAutoConsoleCommandWithWorldArgsAndOutputDevice GLDDevTestCards(
+    TEXT("ld.Dev.Cards"),
+    TEXT("DEV test session: list every build and passive card id with its display name; an optional filter matches either."),
+    FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
+        [](const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
+        {
+            const TSharedPtr<const FLDDemoContentSnapshot> Catalog = DevTestCatalog(Ar);
+            if (!Catalog)
+            {
+                return;
+            }
+            const FLDDemoContentDefinitions& Definitions = Catalog->Get();
+            const FString Filter = Args.IsEmpty() ? FString() : Args[0].TrimStartAndEnd();
+            for (const FLDDemoCardDefinition& Card : Definitions.Cards)
+            {
+                const FString Name = DevTestDisplayName(Definitions, Card.Id);
+                if (Filter.IsEmpty() || Card.Id.Contains(Filter) || Name.Contains(Filter))
+                {
+                    Ar.Logf(TEXT("  card %s %s"), *Card.Id, *Name);
+                }
+            }
+        }));
+
 FAutoConsoleCommandWithWorldArgsAndOutputDevice GLDDevTestAttr(
     TEXT("ld.Dev.Attr"),
     TEXT("DEV test session: set your DEV attribute term <MaxHP|AD|AP|Armor|MR|Haste|Range|AttackSpeed|MoveSpeed|Crit> "

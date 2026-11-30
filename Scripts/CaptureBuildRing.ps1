@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param([string]$EngineRoot,[string]$PackageRoot,[ValidateRange(120,900)][int]$TimeoutSeconds=600)
 # Rendered review captures of the build page (构筑页, the approved two-wing table) in a solo DEV room: the field chip and stat
-# rows, the death wait's page and, in the first mid-match rest, the batches page and the stats and shop page, at 1920x1080 and
-# 1280x720. Every shot checks the page's layout faults; the images are for a person to compare with the approved mock.
+# ring, the death wait's page and, in the first mid-match rest, the batches page, the library with marked cards and the stats
+# and shop page, at 1920x1080 and 1280x720. Every shot checks the page's layout faults; the images are for a person to compare with the approved mock.
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'DemoEntry.ps1')
 Assert-LDDemoInputs

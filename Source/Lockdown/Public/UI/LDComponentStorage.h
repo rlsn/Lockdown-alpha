@@ -32,6 +32,9 @@ public:
     // command was sent or the chooser opened.
     bool DropOn(FName Component,LDHUD::EStorageColumn Column,FName Host);
     bool DropInStorage(FName Component);
+    // The outlet for unused cards: the library cards sell for points, or three of them trade for one build-card batch.
+    bool SellCards(const TArray<FName>& Components);
+    bool TradeCards(const TArray<FName>& Components);
     // The open chooser's option at Index (an element of Y25), which sends the command.
     bool ChooseOption(int32 Index);
     bool IsChoosing() const {return Chooser.bOpen;}
@@ -80,6 +83,7 @@ private:
     void CloseChooser();
     bool Commit(FName Component,const LDHUD::FCardDrop& Drop,ELDDemoElement Element);
     bool Send(FLDBuildCommand Command);
+    bool GiveUp(ELDBuildCommandKind Kind,const TArray<FName>& Components);
     void ShowFinal(const FLDBuildReceipt& Receipt);
     void FinishRequest(const FString& Text,bool bRefused=false);
 };

@@ -319,7 +319,7 @@ bool FLDWorldFeedbackRewardsAndLevelTest::RunTest(const FString& Parameters)
     LDWorldFeedback::FTracker Tracker;
     FLDProgressionView Growth;Growth.bValid=true;Growth.Generation=3;Growth.Level=1;Growth.MaxLevel=10;Growth.UnspentPoints=3;
     LDWorldFeedback::FSample Sample=WorldFeedbackTestSample(3,1,FGuid::NewGuid());Sample.Progression=&Growth;
-    FLDDemoContentParameters Rules;Rules.Cards.OfferEveryLevels=3;Rules.SkillRanks.PointLevels={3};Sample.Parameters=&Rules;
+    FLDDemoContentParameters Rules;Rules.Cards.OfferEveryLevels=3;Sample.Parameters=&Rules;
     TestTrue(TEXT("The first growth sample only primes: the opening points float nothing"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
     Growth.CumulativeXP=60;
     const FWorldFeedbackTestEvents Reward=WorldFeedbackTestObserve(Tracker,Sample);
@@ -342,7 +342,7 @@ bool FLDWorldFeedbackRewardsAndLevelTest::RunTest(const FString& Parameters)
     const FWorldFeedbackTestEvents Multi=WorldFeedbackTestObserve(Tracker,Sample);
     TestTrue(TEXT("Several levels at once are one level-up naming the level reached and every point earned"),
         WorldFeedbackTestIs(Multi,{{EKind::Experience,500},{EKind::LevelUp,6}})&&Multi[1].Level==4);
-    TestEqual(TEXT("Crossing level 3 counts its card offer and its build-card offer"),Multi[1].CardOffers,2);
+    TestEqual(TEXT("Crossing levels 3 and 4 counts the one card offer of level 4"),Multi[1].CardOffers,1);
     Growth.CumulativeXP=9000;Growth.Level=10;
     // Four of the 18 new points are allocated in the same publication: the level-up still names all of them.
     Growth.StatPoints[0].Points=10;Growth.UnspentPoints=20;

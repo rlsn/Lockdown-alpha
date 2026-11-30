@@ -16,8 +16,6 @@
 #include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
-#include "Components/UniformGridPanel.h"
-#include "Components/UniformGridSlot.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Framework/Application/SlateApplication.h"
@@ -29,9 +27,6 @@ namespace
 constexpr float StatIconSize=44.f;
 constexpr float StatGap=8.f;
 constexpr float StatPlusHeight=24.f;
-// The attribute view (#331): compact two-column list expanded ABOVE the permanently visible 5-stat row.
-constexpr int32 AttrColumns=2;
-constexpr float AttrGlyphSize=20.f;
 constexpr double StatCoalesceSeconds=.12;
 // An applied allocation that never shows in the own view stops holding the next one back after this long.
 constexpr double StatAwaitTimeout=5.;
@@ -70,35 +65,6 @@ TSharedRef<SWidget> ULDStatBar::RebuildWidget()
     if(!Row)
     {
         auto* Root=WidgetTree->ConstructWidget<UVerticalBox>();Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);WidgetTree->RootWidget=Root;
-        // Secondary combat attributes expand ABOVE the primary 5-stat row when P is toggled (#331), never hiding the + buttons.
-        AttrGrid=WidgetTree->ConstructWidget<UUniformGridPanel>();AttrGrid->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-        AttrGrid->SetSlotPadding(FMargin(0,2,10,2));
-        const TArray<uint8> Order=LDHUD::AttributeViewOrder();
-        for(int32 Index=0;Index<Order.Num();++Index)
-        {
-            FLDCombatAttributeRowView Probe;Probe.Attribute=Order[Index];
-            const LDHUD::FAttributeRowView Face=LDHUD::AttributeRow(Probe);
-            FAttrCell& Cell=AttrCells.AddDefaulted_GetRef();Cell.Attribute=Order[Index];
-            auto* Glyph=LDWidgets::Text(WidgetTree,Face.Glyph,LDHUDStyle::TypeTiny);Glyph->SetAutoWrapText(false);Glyph->SetJustification(ETextJustify::Center);StatBold(Glyph,1);
-            auto* Icon=WidgetTree->ConstructWidget<UBorder>();Icon->SetBrush(StatRound(4.f,StatEdge,1.f));Icon->SetBrushColor(StatFill);
-            Icon->SetPadding(FMargin(0));Icon->SetHorizontalAlignment(HAlign_Center);Icon->SetVerticalAlignment(VAlign_Center);Icon->SetContent(Glyph);
-            auto* IconBox=WidgetTree->ConstructWidget<USizeBox>();IconBox->SetWidthOverride(AttrGlyphSize);IconBox->SetHeightOverride(AttrGlyphSize);IconBox->SetContent(Icon);
-            Cell.Value=LDWidgets::Text(WidgetTree,TEXT(""),LDHUDStyle::TypeSmall);Cell.Value->SetAutoWrapText(false);StatBold(Cell.Value,1);
-            Cell.Value->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
-            auto* Entry=WidgetTree->ConstructWidget<UHorizontalBox>();Entry->SetVisibility(ESlateVisibility::Visible);
-            Entry->AddChildToHorizontalBox(IconBox)->SetVerticalAlignment(VAlign_Center);
-            UHorizontalBoxSlot* ValueSlot=Entry->AddChildToHorizontalBox(Cell.Value);ValueSlot->SetPadding(FMargin(5,0,0,0));ValueSlot->SetVerticalAlignment(VAlign_Center);
-            ValueSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-            Cell.Box=Entry;
-            Built.Append({Glyph,Icon,IconBox,Cell.Value,Entry});
-            UUniformGridSlot* GridSlot=AttrGrid->AddChildToUniformGrid(Entry,Index/AttrColumns,Index%AttrColumns);
-            GridSlot->SetHorizontalAlignment(HAlign_Fill);GridSlot->SetVerticalAlignment(VAlign_Center);
-        }
-        auto* AttrPanel=LDWidgets::Panel(WidgetTree,AttrGrid,FMargin(8,6));
-        AttrPanel->SetBrushColor(LDHUDStyle::PanelFill.CopyWithNewOpacity(.90f));
-        AttrPanel->SetVisibility(ESlateVisibility::Collapsed);
-        AttrFrame=AttrPanel;
-        Root->AddChildToVerticalBox(AttrPanel)->SetPadding(FMargin(0,0,0,6));
         Row=WidgetTree->ConstructWidget<UHorizontalBox>();Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
         Root->AddChildToVerticalBox(Row);
         // Until the catalog and the own view arrive the block says so instead of showing empty stats.
@@ -189,7 +155,7 @@ void ULDStatBar::Present(const FLDProgressionView* View,uint32 Match,uint32 Life
         &&ContentSnapshot==LatestSnapshot&&Combat==LatestCombat&&bShown==bShownNow&&bLatestView==(View!=nullptr)&&!Cells.IsEmpty()
         &&(!View||LDHUD::SameProgression(Latest,*View))&&LDHUD::SameAttributes(LatestAttributes,Attributes);
     if(bSame&&PendingRequest==0&&AwaitRevision==0&&StatAbsSum(Queued)==0){return;}
-    if(Match!=LatestMatch){PendingRequest=0;AwaitRevision=0;LastBatchSentAt=-1.;Queued.Reset();InFlight.Reset();bAttributes=false;}
+    if(Match!=LatestMatch){PendingRequest=0;AwaitRevision=0;LastBatchSentAt=-1.;Queued.Reset();InFlight.Reset();}
     LatestMatch=Match;LatestLife=Life;
     if(!bSame)
     {
@@ -213,38 +179,11 @@ void ULDStatBar::Present(const FLDProgressionView* View,uint32 Match,uint32 Life
     Flush(bJustAcknowledged);
     Refresh();
 }
-void ULDStatBar::ToggleView()
-{
-    bAttributes=!bAttributes;AttrHovered=INDEX_NONE;
-    Refresh();
-}
-void ULDStatBar::SetDetailsHeld(bool bHeld)
-{
-    if(bDetailsHeld==bHeld){return;}
-    bDetailsHeld=bHeld;AttrHovered=INDEX_NONE;
-    Refresh();
-}
-const FLDCombatAttributeRowView* ULDStatBar::AttributeOf(uint8 Attribute) const
-{
-    return LatestAttributes.FindByPredicate([Attribute](const FLDCombatAttributeRowView& Row){return Row.Attribute==Attribute;});
-}
-void ULDStatBar::RefreshAttributes()
-{
-    // The projection's own rows, never a recomputed value; an attribute it does not publish reads as a dash.
-    for(const FAttrCell& Cell:AttrCells)
-    {
-        const FLDCombatAttributeRowView* Published=AttributeOf(Cell.Attribute);
-        StatText(Cell.Value,Published?LDHUD::AttributeRow(*Published).Value:FString(TEXT("—")));
-    }
-}
 void ULDStatBar::Refresh()
 {
     const bool bStats=Usable();
-    const bool bAttrs=bAttributes&&!LatestAttributes.IsEmpty();
-    StatShown(Syncing,!bStats&&!bAttrs,ESlateVisibility::HitTestInvisible);
+    StatShown(Syncing,!bStats,ESlateVisibility::HitTestInvisible);
     StatShown(Row,bStats,ESlateVisibility::SelfHitTestInvisible);
-    StatShown(AttrFrame,bAttrs,ESlateVisibility::SelfHitTestInvisible);
-    if(bAttrs){RefreshAttributes();}
     if(!bStats){return;}
     const TArray<const FLDDemoStatDefinition*> StatOrder=LatestContent->StatsInDesignOrder();
     const bool bCanSpend=Available()>0;
@@ -263,7 +202,7 @@ void ULDStatBar::Refresh()
         StatText(Cell.Points,FString::FromInt(Optimistic));
         Cell.Points->SetColorAndOpacity(Pending!=0?LDHUDStyle::TextAccent:Optimistic>=int32(LatestContent->Parameters.KeystoneThresholdPoints)?LDHUDStyle::UIAction:LDHUDStyle::TextPrimary);
         // The "+" stays accessible on the permanently visible 5-stat row (#331).
-        const bool bPlus=bShownNow&&bCanSpend&&(Index==HoveredIndex||bAttributes);
+        const bool bPlus=bShownNow&&bCanSpend&&Index==HoveredIndex;
         StatShown(Cell.Plus,bPlus,ESlateVisibility::Visible,ESlateVisibility::Hidden);
         if(Cell.Plus->GetIsEnabled()!=Gate.bCanAllocate){Cell.Plus->SetIsEnabled(Gate.bCanAllocate);}
         const bool bHover=Index==HoveredIndex;
@@ -279,15 +218,9 @@ void ULDStatBar::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     Super::NativeTick(Geometry,DeltaSeconds);
     Flush();
     int32 Next=INDEX_NONE;
-    AttrHovered=INDEX_NONE;
     if(bShownNow&&FSlateApplication::IsInitialized())
     {
         const FVector2D Pointer=FSlateApplication::Get().GetCursorPos();
-        if(bAttributes&&AttrFrame&&AttrFrame->IsVisible())
-        {
-            for(int32 Index=0;Index<AttrCells.Num();++Index)
-            {if(AttrCells[Index].Box->GetCachedGeometry().IsUnderLocation(Pointer)){AttrHovered=Index;break;}}
-        }
         for(int32 Index=0;Index<Cells.Num();++Index)
         {if(Cells[Index].Box&&Cells[Index].Box->IsVisible()&&Cells[Index].Box->GetCachedGeometry().IsUnderLocation(Pointer)){Next=Index;break;}}
         if(Next==INDEX_NONE&&Cells.IsValidIndex(PinnedHover)){Next=PinnedHover;}
@@ -296,15 +229,6 @@ void ULDStatBar::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
 }
 const UWidget* ULDStatBar::Hovered(LDHUD::FActionDetailView& Out) const
 {
-    if(bShownNow&&bAttributes&&AttrCells.IsValidIndex(AttrHovered)&&HoveredIndex==INDEX_NONE)
-    {
-        const FAttrCell& Cell=AttrCells[AttrHovered];
-        const FLDCombatAttributeRowView* Published=AttributeOf(Cell.Attribute);
-        if(!Published){return nullptr;}
-        const LDHUD::FAttributeRowView View=LDHUD::AttributeRow(*Published);
-        Out.Name=View.Name;Out.Summary=View.Final;Out.Body=View.Breakdown;
-        return Cell.Box;
-    }
     if(!bShownNow||!Usable()||!Cells.IsValidIndex(HoveredIndex)){return nullptr;}
     const TArray<const FLDDemoStatDefinition*> StatOrder=LatestContent->StatsInDesignOrder();
     if(!StatOrder.IsValidIndex(HoveredIndex)){return nullptr;}

@@ -167,6 +167,9 @@ public:
     // like a build command, no card offer pending.
     ELDGrowthReason DevApplyBreakoutPreset(const FGuid& ContenderId, FName PresetId, const FLDGameplayWritePermit& Permit,
         FString& Detail);
+    // DEV free build: Count copies of a build or passive card into the library, committed like a build command.
+    ELDGrowthReason DevGrantCard(const FGuid& ContenderId, FName CardId, int64 Count, const FLDGameplayWritePermit& Permit,
+        FString& Detail);
 #endif
 
 private:

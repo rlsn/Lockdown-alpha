@@ -109,6 +109,7 @@ inline FString CardStored(const FString& Name,const FString& Why)
 {return Why.IsEmpty()?CardTaken(Name):FString::Printf(TEXT("已拿到牌：%s，先放牌库（%s）"),*Name,*Why);}
 inline FString CardRemoved(const FString& Name){return FString::Printf(TEXT("已拆下：%s"),*Name);}
 inline constexpr TCHAR CardsSkipped[]=TEXT("已跳过这组牌");
+inline constexpr TCHAR CardsTraded[]=TEXT("三张换来一组构筑牌");
 inline FString CardsRerolled(int32 Left){return FString::Printf(TEXT("已重抽，还剩 %d 次"),Left);}
 // 升级横幅的第二行：这次升级得到的属性点与牌三选一。
 inline FString LevelUpGains(int64 Points,int32 CardOffers)

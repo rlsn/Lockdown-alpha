@@ -2189,6 +2189,8 @@ FString LDHUD::BuildReceiptText(const FLDBuildReceipt& Receipt,const FLDDemoCont
         return LDTerms::CardRemoved(ContentName(Content,Receipt.CardId.ToString()));
     case ELDBuildCommandKind::SkipCards: return Receipt.PointsDelta>0?LDTerms::PointsGained(Receipt.PointsDelta):FString(LDTerms::CardsSkipped);
     case ELDBuildCommandKind::RerollCards: return LDTerms::CardsRerolled(Receipt.CardRerollsAfter);
+    case ELDBuildCommandKind::SellCard: return Receipt.PointsDelta>0?LDTerms::PointsGained(Receipt.PointsDelta):Missing;
+    case ELDBuildCommandKind::TradeCards: return FString(LDTerms::CardsTraded);
     default: return Missing;
     }
 }

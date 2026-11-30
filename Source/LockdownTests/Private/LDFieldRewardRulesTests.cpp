@@ -105,8 +105,8 @@ bool FieldTestAllBuild(const FLDDemoContentDefinitions& Content, const TArray<FN
     });
 }
 
-// The former skill-point sources: SKILL.PointLevels queue a BuildCard offer after that level's ordinary one; the audit
-// affix's field reward is one; a BuildCard offer shows only build cards a learned crafted skill carries, fewer when fewer
+// Level-ups queue one ordinary offer every CARDS.OfferEveryLevels levels and no BuildCard offer; the audit affix's field
+// reward is one; a BuildCard offer shows only build cards a learned crafted skill carries, fewer when fewer
 // can, and the ordinary draw when none can (never empty).
 bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
 {
@@ -114,13 +114,12 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
     if (!LDTestApprovedFixture::Read(Test, Catalog)) { return false; }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
     using ESource = ELDCardOfferSource;
-    bool bGood = Test.TestTrue(TEXT("Levels 2 to 7 queue level 3's and level 6's ordinary offer, each followed by a build-card offer"),
-        LDProgression::LevelUpOfferSources(Content.Parameters, 2, 7)
-            == TArray<ESource>({ESource::LevelUp, ESource::BuildCard, ESource::LevelUp, ESource::BuildCard}));
+    bool bGood = Test.TestTrue(TEXT("Levels 2 to 7 queue level 4's and level 6's ordinary offer"),
+        LDProgression::LevelUpOfferSources(Content.Parameters, 2, 7) == TArray<ESource>({ESource::LevelUp, ESource::LevelUp}));
     const TArray<ESource> Whole = LDProgression::LevelUpOfferSources(Content.Parameters, 1, 16);
-    bGood &= Test.TestTrue(TEXT("A whole match of levels queues five ordinary and five build-card offers"),
-        Whole.Num() == 10 && Whole.FilterByPredicate([](ESource S) { return S == ESource::BuildCard; }).Num() == 5);
-    bGood &= Test.TestTrue(TEXT("A level outside both lists queues none"), LDProgression::LevelUpOfferSources(Content.Parameters, 3, 5).IsEmpty());
+    bGood &= Test.TestTrue(TEXT("A whole match of levels queues eight ordinary offers and no build-card offer"),
+        Whole.Num() == 8 && !Whole.Contains(ESource::BuildCard));
+    bGood &= Test.TestTrue(TEXT("An odd level queues none"), LDProgression::LevelUpOfferSources(Content.Parameters, 4, 5).IsEmpty());
 
     // A crafted row is learnable only into its own slot (LDProgression::CraftedSlot); the ground delivery carries the most
     // build cards (areas, bags and traps are ground or self only), the self delivery fewer.

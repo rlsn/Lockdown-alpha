@@ -9,7 +9,6 @@ class UBorder;
 class UHorizontalBox;
 class UImage;
 class USizeBox;
-class UUniformGridPanel;
 class UTextBlock;
 class ULDCommandButton;
 class FLDDemoContentSnapshot;
@@ -25,8 +24,6 @@ struct FLDCombatOwnerView;
 // Respec); on the field points only go in. The
 // server decides every point; a refusal drops the waiting points and says why. The hovered stat's popup (the HUD's slot
 // popup, Hovered) lists each attribute the stat raises with its current value and the gain of one point.
-// The HUD's 属性 entry turns the block into the attribute view and back (ToggleView): one icon and the final value per
-// attribute of LDHUD::AttributeViewOrder, in a grid of the stat row's height; the hovered one's popup names it with its sources.
 UCLASS()
 class LOCKDOWN_API ULDStatBar : public UUserWidget
 {
@@ -51,10 +48,6 @@ public:
     // Sends queued points once their batching window allows (what each tick does): the HUD pumps it while the bar is not
     // on screen, so allocations from the workshop's "+" still leave (the bar sits in a flyout that is usually closed).
     void Pump(){Flush();}
-    // Stat icons <-> attribute view; each match starts on the stat icons.
-    void ToggleView();
-    void SetDetailsHeld(bool bHeld);
-    bool ShowsAttributes() const {return bAttributes;}
     // The hovered stat's cell (its "+" and icon) with its popup lines, or null.
     const UWidget* Hovered(LDHUD::FActionDetailView& Out) const;
     void HandleSubmit(const FLDSubmitResult& Result);
@@ -91,23 +84,11 @@ private:
         FString AppliedIcon;
         int32 AppliedHover=-1;
     };
-    struct FAttrCell
-    {
-        uint8 Attribute=0;
-        UWidget* Box=nullptr;
-        UTextBlock* Value=nullptr;
-    };
     UPROPERTY() TObjectPtr<UHorizontalBox> Row;
     UPROPERTY() TObjectPtr<UTextBlock> Syncing;
-    UPROPERTY() TObjectPtr<UWidget> AttrFrame;
-    UPROPERTY() TObjectPtr<UUniformGridPanel> AttrGrid;
     // Every widget built for the cells, kept alive with the tree.
     UPROPERTY() TArray<TObjectPtr<UWidget>> Built;
     TArray<FCell> Cells;
-    TArray<FAttrCell> AttrCells;
-    bool bAttributes=false;
-    bool bDetailsHeld=false;
-    int32 AttrHovered=INDEX_NONE;
     FLDProgressionView Latest;
     uint32 LatestMatch=0,LatestLife=0;
     const FLDDemoContentDefinitions* LatestContent=nullptr;
@@ -138,8 +119,6 @@ private:
     int64 Available() const;
     void BuildCells();
     void Refresh();
-    void RefreshAttributes();
-    const FLDCombatAttributeRowView* AttributeOf(uint8 Attribute) const;
     void Flush(bool bIgnoreWindow=false);
     void DropWaiting();
     bool Send(FLDBuildCommand Command);

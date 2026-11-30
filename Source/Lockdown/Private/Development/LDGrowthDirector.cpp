@@ -1173,6 +1173,11 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
                 ? M->Development->DevAllocatePoints(ContenderId, Definition, Command.Amount, Permit, Detail)
                 : ELDGrowthReason::LifePhaseChanged;
             break;
+        case ELDDevTestOp::GrantCard:
+            Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
+                ? M->Development->DevGrantCard(ContenderId, Definition, Command.Amount, Permit, Detail)
+                : ELDGrowthReason::LifePhaseChanged;
+            break;
         case ELDDevTestOp::ResetToMatchStart:
             // Like a build command: Alive or Dead; before the first life there is nothing to reset in Combat.
             Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)

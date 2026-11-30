@@ -322,9 +322,9 @@ bool FLDGrowthElementDropsTest::RunTest(const FString& Parameters)
     const FLDDemoElementDropParameters& M = Content.Parameters.ElementDrop;
     bGood &= TestEqual(TEXT("Element drop chances"), FString::Printf(TEXT("%lld/%lld"), M.LevelChanceBp, M.KillChanceBp),
         FString(TEXT("800/2500")));
-    // With a card offer every three levels (L3, L6), levels 2, 4 and 5 of 1 -> 6 roll for an element drop.
+    // With a card offer every two levels (L2, L4, L6), levels 3 and 5 of 1 -> 6 roll for an element drop.
     bGood &= TestTrue(TEXT("Non-offer levels roll for an element drop"),
-        LDProgression::ElementDropLevels(Content.Parameters.Cards, 1, 6) == TArray<int32>({2, 4, 5}));
+        LDProgression::ElementDropLevels(Content.Parameters.Cards, 1, 6) == TArray<int32>({3, 5}));
     // Over many seeds, roughly the chance hits.
     int32 Hits = 0;
     for (uint32 Seed = 1; Seed <= 2000; ++Seed) { Hits += LDProgression::ElementDropHits(LDProgression::ElementDropSeed(Secret, Contender, Seed), 1500) ? 1 : 0; }

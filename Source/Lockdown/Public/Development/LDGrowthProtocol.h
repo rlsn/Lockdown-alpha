@@ -43,7 +43,11 @@ enum class ELDBuildCommandKind : uint8
     // shelf. 38 (the card sale) and 39 (the pick ticket) are retired.
     ShopBuy = 36, ShopRefresh = 37,
     // Put the crafted delivery row Option (craft_<slot>_<delivery>) into Slot 0..2 (LDProgression::ApplySetDelivery).
-    SetDelivery = 40
+    SetDelivery = 40,
+    // The outlet for unused cards, where cards are installed: sell the library cards Serials for
+    // LDProgression::CardSellPoints stat points each; trade LDProgression::CardTradeCount library cards (Serials) for one
+    // build-card offer.
+    SellCard = 41, TradeCards = 42
 };
 
 // What one rest shop slot holds (spec §3.13). 1 (a skill) is retired.
@@ -66,8 +70,7 @@ enum class ELDCardOfferSource : uint8
     // The bounty killer of a trending contender: a REWARD.BountyCardOffer offer.
     // The Boss kill: an ordinary offer, then a five-option build-card offer (BossBuildCard).
     Bounty = 10, PvPKill = 11, LeaderBounty = 12, BossKill = 13, BossBuildCard = 14,
-    // An offer drawn from the build-form cards a learned crafted skill can carry (the SKILL.PointLevels levels, the shop's
-    // build-card item and the audit affix); an ordinary offer when no build card has a host at draw time.
+    // An offer drawn from the build-form cards a learned crafted skill can carry (the shop's build-card item and the audit affix); an ordinary offer when no build card has a host at draw time.
     BuildCard = 15,
     // An element drop (ELEMENT.*DropChance): a build-card offer of element cards only, any build card
     // when no element card has a host, an ordinary offer when no build card has.
@@ -406,6 +409,8 @@ struct LOCKDOWN_API FLDBuildCommand
     UPROPERTY() ELDDemoElement Element = ELDDemoElement::None;
     // InstallCard only: an installed card taken off in the same commit to make room; 0 = a plain install.
     UPROPERTY() uint16 ReplacingSerial = 0;
+    // SellCard and TradeCards: the distinct library cards given up; empty for every other kind.
+    UPROPERTY() TArray<uint16> Serials;
 
     bool SameTerms(const FLDBuildCommand& Other) const;
 };

@@ -20,8 +20,12 @@ struct FLDDemoContentDefinitions;
 // the right wing has two pages: the banked card batches (each folds open on its own, with its own reroll and stash) over
 // the library, and the five stats over the rest shop (shown disabled in the death wait). A click on an option picks it and
 // installs it on its suggested skill (the corner tag); a drag installs it elsewhere; a right click only collects it.
-// Closed (the field), it draws only the stat chip beside the HUD band (unspent points with the stat key, and the banked
-// batches' count) and, on that key, the five stat rows above it; there is no build affordance on the field.
+// The library lists its cards by group (元素牌, 构筑牌, 被动牌); a skill row shows its element cards, a rule, then its other
+// build cards. A library card's mark selects it for the outlet bar under the library: sell the marked cards, or trade three.
+// Closed (the field), it draws only the stat chip beside the HUD band (unspent points with the ring key, and the banked
+// batches' count), the "+N" that flies from the own character to the chip when points arrive and, while the ring key is
+// held, the stat ring at the centre (a wedge per stat over the radar of the points: left click +1, right click +5); there is
+// no build affordance on the field.
 // Presentation only: a click is an intent sent through the existing command owners (the card storage for installs, the 构筑
 // tray for offers, the shop and rest services, the stat bar for points); the server decides and every refusal reads as one
 // line.
@@ -46,14 +50,16 @@ public:
         LDHUD::FCardStats Stats;
         LDHUD::FSlotKeys Keys;
         FString DashKey;
-        // The stat key (the field's stat rows open on it).
+        // The ring key (held, the field's stat ring shows).
         FString StatKey;
         TArray<FLDCombatAttributeRowView> Attributes;
         // The rest's index (R0..R3) in a rest, else INDEX_NONE; the death wait.
         int32 RestIndex=INDEX_NONE;
         bool bDead=false;
-        // The field's stat rows are open (the stat key's toggle, ULDStatBar::ShowsAttributes).
-        bool bStatRows=false;
+        // The ring key is held: the field's stat ring shows.
+        bool bStatRing=false;
+        // The own character's place on the screen (viewport pixels; negative: unknown), where arriving points start.
+        FVector2D OwnScreen=FVector2D(-1.,-1.);
         // The HUD band (absolute; empty when hidden): the field chip stands right of it, the stat rows above it.
         FSlateRect Band;
     };
@@ -70,17 +76,17 @@ public:
     TWeakObjectPtr<ULDChoicesPanel> Choices;
     // A local refusal line (the HUD's toast).
     TFunction<void(const FString&)> Notify;
-    // The field chip's click: the stat rows open or fold (the stat key's toggle).
-    TFunction<void()> RequestStatRows;
     void ApplyTextScale(float Scale);
     void AllocationApplied(const FLDBuildReceipt& Receipt);
     // The pointer's parts. Host is a row (LDHUD::EStorageColumn) or a batch's place in the shown order; Index a card, option,
     // delivery, stat or shop item.
     enum class EHit : uint8 { None, Tab, Batch, Option, Reroll, Stash, Library, Hand, Row, Delivery, Installed, Stat, Respec, Shop,
-        ShopRefresh, Chip };
+        ShopRefresh, Chip, Mark, Sell, Trade };
     // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, turn a
     // page and fold a batch open or shut.
     void PinHover(EHit Kind,int32 Host,int32 Index);
+    // Probes: hold the stat ring open as if the ring key were held (false releases it).
+    void PinRing(bool bHeld){bPinnedRing=bHeld;}
     // Probes (WITH_DEV_AUTOMATION_TESTS; nothing otherwise): the click a pointer press on that part makes.
     void ProbeClick(EHit Kind,int32 Host,int32 Index,bool bRight=false);
     bool SelectHand(int32 Index);
@@ -135,9 +141,21 @@ private:
         TArray<FBox2D> Rows;
         TArray<FBox2D> Batches;
         FBox2D LibraryHead=FBox2D(ForceInit);
-        // The field chip and the field's stat rows.
+        // The field chip, and the stat ring (RingOuter 0: not shown) around its centre.
         FBox2D Chip=FBox2D(ForceInit);
-        FBox2D StatRows=FBox2D(ForceInit);
+        FVector2D RingCentre=FVector2D::ZeroVector;
+        float RingInner=0.f;
+        float RingOuter=0.f;
+        // The rule between a skill row's element cards and its other cards; the library's group headings; the outlet bar.
+        TArray<FBox2D> Rules;
+        struct FGroupHead
+        {
+            FBox2D Box;
+            LDBuildRing::ECardGroup Group=LDBuildRing::ECardGroup::Body;
+            int32 Count=0;
+        };
+        TArray<FGroupHead> Groups;
+        FBox2D Outlet=FBox2D(ForceInit);
         // The hover card (empty while nothing is hovered).
         FBox2D Card=FBox2D(ForceInit);
         FBox2D Band=FBox2D(ForceInit);
@@ -152,6 +170,7 @@ private:
     FLayout Layout;
     FHit Hovered;
     FHit Pinned;
+    bool bPinnedRing=false;
     // The batches in the order shown: the queue's order, the stashed ones after it in the order they were stashed.
     TArray<int32> Shown;
     TArray<FGuid> Stashed;
@@ -163,6 +182,20 @@ private:
     bool bLibraryFits=true;
     // The selected library card (its first copy's key).
     FName Selected;
+    // The library copies marked for the outlet (copy keys; a row of copies marks one more per click).
+    TArray<FName> Marked;
+    // Points that arrived on the field, flying to the chip: the gain, when it left and from where (viewport pixels).
+    struct FFly
+    {
+        int64 Gain=0;
+        double At=0.;
+        FVector2D From=FVector2D(-1.,-1.);
+    };
+    TArray<FFly> Flies;
+    uint32 FlyMatch=0;
+    int64 LastEarned=-1;
+    // The stat wedge under a local point (INDEX_NONE: off the ring).
+    int32 RingStatAt(FVector2D Local) const;
     // A left press on a card or an option: a click when released in place, a drag once the pointer moves 8 px; while
     // dragging the held thing is Selected (or the dragged option), so the rows that take it light up.
     FHit PressHit;
@@ -261,7 +294,9 @@ private:
     void PaintShop(LDRingPaint::FPainter& P) const;
     void PaintCard(LDRingPaint::FPainter& P) const;
     void PaintClosed(LDRingPaint::FPainter& P) const;
-    void PaintStatRow(LDRingPaint::FPainter& P,const FBox2D& Row,int32 Stat,bool bPanel) const;
+    void PaintStatRow(LDRingPaint::FPainter& P,const FBox2D& Row,int32 Stat) const;
+    void PaintRing(LDRingPaint::FPainter& P) const;
+    void PaintFlies(LDRingPaint::FPainter& P) const;
     // A card face: its icon (or the name's first character), the element strip, the 2 px rule (3 px white when held or
     // hovered), the body card's cut corner and the suggested place's tag.
     enum class ETile : uint8 { Plain, Hot, Dim, Ghost };

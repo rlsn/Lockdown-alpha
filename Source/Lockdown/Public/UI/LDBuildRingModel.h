@@ -34,6 +34,10 @@ namespace LDBuildRing
     };
     LOCKDOWN_API FScale ScaleFor(float PixelHeight,float TextScale);
 
+    // A card's group on the page: element cards, the other build cards, and the body (passive) cards.
+    enum class ECardGroup : uint8 { Element, Build, Body };
+    // The library's group heading (元素牌, 构筑牌, 被动牌).
+    LOCKDOWN_API FString GroupTitle(ECardGroup Group);
     // One face: an installed group of copies or a stored group of copies (the library).
     struct FCard
     {
@@ -42,6 +46,7 @@ namespace LDBuildRing
         FName Definition;
         int32 Copies=1;
         ELDCardForm Form=ELDCardForm::Body;
+        ECardGroup Group=ECardGroup::Body;
         FString Name;
         FString IconId;
         // The card's effect sentence (one line on the library row).
@@ -128,7 +133,7 @@ namespace LDBuildRing
         bool bValid=false;
         // 本体, Q, W, E, 冲刺 (LDHUD::EStorageColumn order).
         TArray<FHost> Hosts;
-        // The stored cards: build cards, then body cards.
+        // The stored cards by group: element cards, the other build cards, then body cards.
         TArray<FCard> Hand;
         TArray<FStat> Stats;
         TArray<FDerived> Derived;
