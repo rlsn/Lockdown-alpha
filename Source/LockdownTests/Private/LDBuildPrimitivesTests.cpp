@@ -69,6 +69,9 @@ struct FLDBuildPrimitivesAccess
     static bool StartLeap(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs,
         int64 NowMs, FString& Error) { return Driver.StartLeap(Body, Actor, To, DurationMs, NowMs, Error); }
     static TArray<FLDCombatHit>& PendingHits(ALDCombatDirector& Driver) { return Driver.PendingHits; }
+    static auto& Flings(ALDCombatDirector& Driver) { return Driver.Flings; }
+    static bool TryBlinkBack(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
+        int64 NowMs, bool& bBlinked, FString& Error) { return Driver.TryBlinkBack(Body, Actor, Source, NowMs, bBlinked, Error); }
     static bool AdvanceBranches(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBranches(NowMs, Error); }
     static auto& MonsterStrikes(ALDCombatDirector& Driver){return Driver.MonsterStrikes;}
     static bool MonsterRelease(ALDCombatDirector& D,ALDCharacter& A,FLDBodyCombatState& B,const FLDCombatAction& Action,ELDCombatReject& Reject,FString& Error)
@@ -5000,6 +5003,8 @@ int32 CopyGroup(const FLDDemoEffectDefinition& Effect)
     case EOp::PushTransfer: case EOp::PushRebound: case EOp::Tether: case EOp::ProjectileFan: case EOp::ZonePush: case EOp::Tape:
     case EOp::BagSlide: case EOp::Demolish: case EOp::EscortBag: case EOp::Leap: case EOp::Flop: case EOp::LowHpAmp:
     case EOp::GroundIce: case EOp::Charge:
+    case EOp::ShieldStore: case EOp::ZoneAttach: case EOp::CreationBurst: case EOp::ReturnYield: case EOp::ShareYield:
+    case EOp::HomeYield: case EOp::LinkLine: case EOp::Tab: case EOp::BlinkBack:
         return 31;
     case EOp::Bleed: return 32;
     case EOp::ReflectStance: return 33;
@@ -5259,8 +5264,9 @@ struct FRun
     // One real release of Cards on Blank from a full bar at full health. Expected None: it must release, pay its Castable
     // cost, start its cooldown and leave an observable result, and the effects it starts must run without a fault. Otherwise
     // the release must refuse with exactly Expected.
+    // Probe (optional) reads the world after the release (step -1) and after each effect step's advances, before its hits apply.
     void Release(const FLDDemoAbilityDefinition& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards, const FString& Kind,
-        ELDCombatReject Expected = ELDCombatReject::None)
+        ELDCombatReject Expected = ELDCombatReject::None, TFunction<void(int32)> Probe = nullptr)
     {
         const FString Label = FString::Printf(TEXT("[%s] %s on %s"), *Kind, *Names(Cards), *Blank.Id);
         NowMs += 20000;
@@ -5346,6 +5352,7 @@ struct FRun
         bool bSeen = HitsTarget() || FAccess::Placed(*F.Driver) > 0 || Changed(CasterBefore, SelfOf(Caster)) || Displaced(Caster)
             || Displaced(Target);
         FAccess::FinishAction(*F.Driver, Body, ELDCombatReject::None, true);
+        if (Probe) { Probe(-1); }
         // The effects it started run for 2.4 s of authority steps.
         for (int32 Step = 0; Step < 12; ++Step)
         {
@@ -5357,6 +5364,7 @@ struct FRun
                 && FAccess::AdvanceGround(*F.Driver, NowMs, Error) && FAccess::AdvanceBurns(*F.Driver, NowMs, Error)
                 && FAccess::AdvanceProjectiles(*F.Driver, Error);
             bSeen = bSeen || HitsTarget();
+            if (bStep && Probe) { Probe(Step); }
             if (!bStep || !FAccess::ApplyPendingHits(*F.Driver, NowMs, Error))
             {
                 Fail(Label, FString::Printf(TEXT("effect step %d faults: %s"), Step, *Error));
@@ -5526,6 +5534,191 @@ bool FLDSkillCraftReleaseMatrixTest::RunTest(const FString& Parameters)
     for (int32 Index = 0; Index < Run.Failures.Num() && Index < 2000; ++Index) { AddError(Run.Failures[Index]); }
     if (Run.Failures.Num() > 2000) { AddError(FString::Printf(TEXT("... and %d more"), Run.Failures.Num() - 2000)); }
     return Run.Failures.IsEmpty() && TestTrue(TEXT("Every delivery released"), Run.Releases > 0);
+}
+
+// ---- The re-routing cards through the real release (docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算): each card's own rule, and
+// combinations no preset build names (two linked creations per release that burst when they end, a fire zone riding its
+// victim, a pull card on a push skill flinging its victim, a blink back to the release's bag).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRerouteTest, "Lockdown.Rules.SkillCraft.Reroute",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    Run.Level = uint8(FMath::Clamp(Defs.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    Run.Capacity = LDProgression::CardCapacity(Defs.Parameters, Run.Level);
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller)) { return false; }
+    bool bGood = true;
+    const auto Derived = [&F](const FLDCombatBodyRef& To)
+    {
+        return FAccess::PendingHits(*F.Driver).ContainsByPredicate([&To](const FLDCombatHit& Hit) { return Hit.bDerived && Hit.Target == To; });
+    };
+    // One release of Ids on Delivery, installed through the install rule as a player builds it.
+    const auto Cast = [&](const TCHAR* Delivery, const TArray<const TCHAR*>& Ids, TFunction<void(int32)> Probe)
+    {
+        const FLDDemoAbilityDefinition* On = nullptr;
+        FString Error;
+        if (!TestTrue(FString(TEXT("Delivery ")) + Delivery, F.Catalog->FindAbility(Delivery, On, Error) && On)) { bGood = false; return; }
+        FLDGrowthBuild Build = Run.StartFor(*On);
+        TArray<const FLDDemoCardDefinition*> Cards;
+        for (const TCHAR* Id : Ids)
+        {
+            const FLDDemoCardDefinition* Card = Defs.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; });
+            if (!TestNotNull(FString(TEXT("Card ")) + Id, Card)) { bGood = false; return; }
+            const LDProgression::FInstallCheck Check = Run.Install(Build, *On, *Card);
+            if (!TestTrue(FString::Printf(TEXT("%s installs on %s (%s)"), Id, Delivery, FRun::FitName(Check.Fit)),
+                Check.Fit == LDProgression::EInstallFit::Fits)) { bGood = false; return; }
+            Cards.Add(Card);
+        }
+        const int32 FailuresBefore = Run.Failures.Num();
+        Run.Release(*On, Cards, TEXT("reroute"), ELDCombatReject::None, MoveTemp(Probe));
+        for (int32 Index = FailuresBefore; Index < Run.Failures.Num(); ++Index) { AddError(Run.Failures[Index]); bGood = false; }
+    };
+
+    // tab: the hit deals only its damage; its stun waits on the body until the caster's next primary basic there.
+    {
+        bool bTabbed = false, bHeld = false, bQueued = false, bStunned = false;
+        Cast(TEXT("craft_q_targeted"), {TEXT("build_snare"), TEXT("build_tab")}, [&](int32 Step)
+        {
+            FLDBodyCombatState& Struck = F.Body(Run.Target);
+            if (Step == 1)
+            {
+                bTabbed = Struck.Tabs.Num() == 1;
+                bHeld = Struck.Stuns.IsEmpty();
+                FLDCombatHit Basic = FFixture::Hit(Run.Caster, Run.Target, 100);
+                Basic.HitClass = ELDCombatHitClass::BasicPrimary;
+                Basic.Source = SourceOf(ELDCombatSourceKind::Basic, TEXT(""));
+                Basic.DamageType = ELDDemoDamageType::Physical;
+                FString Error;
+                if (!F.Apply(Basic, Error)) { AddError(TEXT("tab: the basic faults: ") + Error); }
+                bQueued = Struck.Tabs.IsEmpty() && Derived(Run.Target);
+            }
+            if (Step == 2) { bStunned = !Struck.Stuns.IsEmpty(); }
+        });
+        bGood &= TestTrue(TEXT("tab: the release's hit leaves its tab"), bTabbed);
+        bGood &= TestTrue(TEXT("tab: and withholds its stun"), bHeld);
+        bGood &= TestTrue(TEXT("tab: the caster's basic settles it"), bQueued);
+        bGood &= TestTrue(TEXT("tab: with the stun it withheld"), bStunned);
+    }
+    // shield_store: the payload goes into the shield; breaking the shield bursts it on the bodies around.
+    {
+        bool bStored = false, bHeld = false, bBurst = false;
+        Cast(TEXT("craft_q_self"), {TEXT("build_guard"), TEXT("build_shield_store")}, [&](int32 Step)
+        {
+            FLDBodyCombatState& Holder = F.Body(Run.Caster);
+            if (Step == -1)
+            {
+                bStored = Holder.Branch.ShieldBranches.ContainsByPredicate([](const FLDCombatBranchState::FShieldBranch& Row) { return Row.Stored.IsValid(); });
+                bHeld = !Run.HitsTarget();
+            }
+            if (Step == 0)
+            {
+                FString Error;
+                bBurst = F.Apply(FFixture::Hit(Run.Target, Run.Caster, Holder.Resources.ShieldP2 * 4 + 100000), Error) && Derived(Run.Target);
+            }
+        });
+        bGood &= TestTrue(TEXT("shield_store: the shield holds the payload"), bStored);
+        bGood &= TestTrue(TEXT("shield_store: which is not delivered at release"), bHeld);
+        bGood &= TestTrue(TEXT("shield_store: a broken shield bursts it on the target"), bBurst);
+    }
+    // The self yields: deferred at release, paid by their own rule (a hit on a body, a flight's end, standing in the zone).
+    struct FYieldCase { const TCHAR* Key; TArray<const TCHAR*> Value; };
+    const FYieldCase YieldCases[] = {
+        {TEXT("craft_q_ground"), {TEXT("build_guard"), TEXT("build_share")}},
+        {TEXT("craft_q_directional"), {TEXT("build_guard"), TEXT("build_errand")}},
+        {TEXT("craft_q_self"), {TEXT("build_ground_fire"), TEXT("build_guard"), TEXT("build_home")}}};
+    for (const FYieldCase& Yield : YieldCases)
+    {
+        bool bDeferred = false;
+        int64 Shield = 0;
+        Cast(Yield.Key, Yield.Value, [&](int32 Step)
+        {
+            if (Step == -1) { bDeferred = F.Body(Run.Caster).Resources.ShieldP2 == 0; }
+            Shield = FMath::Max(Shield, F.Body(Run.Caster).Resources.ShieldP2);
+        });
+        const FString Name = FString(Yield.Value.Last()) + TEXT(" on ") + Yield.Key;
+        bGood &= TestTrue(Name + TEXT(": the release's shield waits"), bDeferred);
+        bGood &= TestTrue(Name + TEXT(": and is paid by its rule"), Shield > 0);
+    }
+    // Creations that double, link and burst (no preset build): a bag beside the impact and one behind the caster, a line between
+    // them that a crossing body pays, and each bag's end throwing the release's shards.
+    {
+        int32 Placed = 0;
+        bool bLinked = false, bBurst = false;
+        Cast(TEXT("craft_q_ground"), {TEXT("build_wall"), TEXT("build_double_stall"), TEXT("build_gang"), TEXT("build_unpack")}, [&](int32 Step)
+        {
+            if (Step == -1) { Placed = FAccess::Bags(*F.Driver).Num(); }
+            if (Step == 0) { F.Place(Run.Target, 120, -160); }
+            if (Step == 1) { F.Place(Run.Target, 120, 160); }
+            if (Step == 2) { bLinked = Derived(Run.Target); }
+            if (Step == 3) { for (FLDCombatBag& Bag : FAccess::Bags(*F.Driver)) { Bag.ExpiresAtMs = Run.NowMs; } }
+            if (Step == 4) { bBurst = Derived(Run.Target); }
+        });
+        bGood &= TestEqual(TEXT("double_stall: the release leaves its bag at the point and at the caster"), Placed, 2);
+        bGood &= TestTrue(TEXT("link_line: a body crossing the line between them pays the payload"), bLinked);
+        bGood &= TestTrue(TEXT("creation_burst: the ended bags throw the release's shards"), bBurst);
+    }
+    // zone_attach on a burning zone: it rides the first body the release struck.
+    {
+        bool bRides = false;
+        Cast(TEXT("craft_q_ground"), {TEXT("build_ground_fire"), TEXT("build_gift")}, [&](int32 Step)
+        {
+            if (Step == 2) { F.Place(Run.Target, 500, 300); }
+            if (Step == 3)
+            {
+                bRides = FAccess::Zones(*F.Driver).ContainsByPredicate([&](const FLDCombatZone& Zone)
+                { return Zone.bAttach && FVector::Dist2D(Zone.CentreCm, F.Foot(Run.Target)) < 1.; });
+            }
+        });
+        bGood &= TestTrue(TEXT("zone_attach: the zone follows its struck body"), bRides);
+    }
+    // Slingshot: a pull card on a pushing skill pulls by its own distance, then flings by the push.
+    {
+        bool bSplit = false, bQueued = false, bFlung = false;
+        Cast(TEXT("craft_q_targeted"), {TEXT("build_heavy"), TEXT("build_hook")}, [&](int32 Step)
+        {
+            if (Step == -1)
+            {
+                bSplit = FAccess::PendingHits(*F.Driver).ContainsByPredicate([&](const FLDCombatHit& Hit)
+                { return Hit.Target == Run.Target && Hit.bKnockbackPull && Hit.FlingCm > 0; });
+            }
+            // The pull lands in step 0's hits and its fling fires within the next 200 ms step: apply step 0's hits here.
+            if (Step == 0)
+            {
+                FString Error;
+                if (!F.Flush(Error)) { AddError(TEXT("slingshot: the pull faults: ") + Error); }
+                bQueued = FAccess::Flings(*F.Driver).Num() == 1;
+            }
+            if (Step == 6) { bFlung = FAccess::Flings(*F.Driver).IsEmpty(); }
+        });
+        bGood &= TestTrue(TEXT("slingshot: the pull keeps the push apart"), bSplit);
+        bGood &= TestTrue(TEXT("slingshot: the pulled body waits for its fling"), bQueued);
+        bGood &= TestTrue(TEXT("slingshot: and is flung"), bFlung);
+    }
+    // blink_back: the release opens its window; the cooling key dashes the caster to the release's bag.
+    {
+        bool bWindow = false, bBlinked = false;
+        Cast(TEXT("craft_q_ground"), {TEXT("build_wall"), TEXT("build_on_my_way")}, [&](int32 Step)
+        {
+            FLDBodyCombatState& Body = F.Body(Run.Caster);
+            if (Step == -1) { bWindow = Body.BlinkBacks.Num() == 1; }
+            if (Step == 0)
+            {
+                FString Error;
+                bool bDone = false;
+                bBlinked = FAccess::TryBlinkBack(*F.Driver, Body, F.Actor(Run.Caster), SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground")),
+                    Run.NowMs, bDone, Error) && bDone && Body.BlinkBacks.IsEmpty() && Body.DashUntilMs > Run.NowMs;
+            }
+        });
+        bGood &= TestTrue(TEXT("blink_back: the release opens its window"), bWindow);
+        bGood &= TestTrue(TEXT("blink_back: the second press dashes to the bag"), bBlinked);
+    }
+    return bGood;
 }
 
 #endif
