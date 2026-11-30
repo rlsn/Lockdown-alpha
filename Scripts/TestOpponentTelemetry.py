@@ -37,7 +37,7 @@ def match(index, duration_ms=125000, winner_slot=1, first_kill=30000, opponents=
         rows.append(contender("OpponentAI", slot, ai_id(slot), level, level[-1], ai_id(slot) == winner, attempts=2))
     return {"schema": 5, "match": index, "generation": index, "result_id": f"{index:032x}",
             "content_root": "ab" * 32, "dev_content_reload": False,
-            "reason": "GuardSucceeded" if winner else "HostEnded", "winner": winner, "duration_ms": duration_ms,
+            "reason": "ScoreReached" if winner else "HostEnded", "winner": winner, "duration_ms": duration_ms,
             "capture_open_ms": 60000, "first_kill_ms": first_kill, "first_death_ms": 20000, "kill_feed_gaps": 0,
             "kills": [{"t_ms": first_kill, "victim": HUMAN, "killer": ai_id(0), "cause": "Contender",
                        "assisters": [ai_id(1)]}] if first_kill >= 0 else [],
@@ -54,7 +54,7 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(summary["matches"], 2)
         self.assertEqual(summary["content_roots"], ["ab" * 32])
         self.assertFalse(summary["dev_content_reload"])
-        self.assertEqual(summary["reasons"]["GuardSucceeded"], 2)
+        self.assertEqual(summary["reasons"]["ScoreReached"], 2)
         self.assertEqual(summary["ai_capture_wins"], 2)
         self.assertEqual(summary["wins_by_slot"], {"0": 1, "1": 1, "2": 0})
         self.assertEqual(summary["duration_ms"]["min"], 125000)
@@ -102,13 +102,13 @@ class SummaryTest(unittest.TestCase):
 
     def test_names_every_locked_end_reason(self):
         timed_out = match(1)
-        timed_out["reason"] = "ObjectiveTimeout"
+        timed_out["reason"] = "ScoreTimeout"
         timed_out["guard_success_ms"] = -1
         summary = summarize([timed_out])
-        self.assertEqual(summary["reasons"]["ObjectiveTimeout"], 1)
+        self.assertEqual(summary["reasons"]["ScoreTimeout"], 1)
         self.assertEqual(summary["ai_capture_wins"], 0)
 
-    def test_guard_win_on_a_private_pole_has_no_shared_guard_time(self):
+    def test_score_win_on_another_turf_has_no_shared_guard_time(self):
         private = match(1)
         private["guard_success_ms"] = -1
         summary = summarize([private])

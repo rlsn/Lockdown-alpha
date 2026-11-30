@@ -29,7 +29,7 @@ namespace
         bool Begin(int64 OpenAtMs)
         {
             if (!Reducer.Begin(OpenAtMs, 2000, 6000, Error)) { return false; }
-            Reducer.SetShowdownRatchets({1000}, {3000}, 0);
+            Reducer.SetShowdownRatchets({1000}, {3000});
             return Reducer.SetMintMode(12000, Error);
         }
         void Join(const FLDCombatBodyRef& Body, bool bInside)

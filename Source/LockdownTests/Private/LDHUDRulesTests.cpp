@@ -408,16 +408,10 @@ bool FLDHUDRestTimelineTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The go line leaves after its moment"),LDHUD::RestReturnCountdown(Public,true,200000+LDHUD::CountdownGoShowMs).IsEmpty());
     Public.Phase=ELDMatchPhase::CaptureOpen;Timeline.Stage=ELDMatchStage::FinalField;Timeline.FieldSegment=3;Timeline.FieldBaseMs=540000;Timeline.FieldEndT=-1;
     TestEqualSensitive(TEXT("The final field names the open flagpole"),LDHUD::TimelineBanner(Public,Self,true,250000).Headline,FString(LDTerms::FinalField));
-    Public.Showdown.bStarted=true;Public.Showdown.EndsAtMs=440000;Public.Showdown.ClosureAtMs=320000;Public.Showdown.RespawnsCloseAtMs=350000;
+    Public.Showdown.bStarted=true;Public.Showdown.EndsAtMs=440000;
     View=LDHUD::TimelineBanner(Public,Self,true,310000);
-    TestTrue(TEXT("The final field visibly warns before closure"),View.Detail==TEXT("封街倒计时 10 秒")
-        &&LDHUD::TimelineDetailVisible(Public,View,false));
-    View=LDHUD::TimelineBanner(Public,Self,true,320000);
-    TestTrue(TEXT("The final field visibly reports active closure"),View.Detail.Contains(TEXT("封街收缩中"))
-        &&LDHUD::TimelineDetailVisible(Public,View,false));
-    View=LDHUD::TimelineBanner(Public,Self,true,350000);
-    TestTrue(TEXT("The final field visibly reports the respawn cutoff"),View.Detail.Contains(TEXT("不再接受新复活"))
-        &&LDHUD::TimelineDetailVisible(Public,View,false));
+    TestTrue(TEXT("The final field names turf rush and its terminal clock without a warning"),
+        View.Headline.StartsWith(TEXT("抢地盘 · "))&&View.Detail.IsEmpty());
     View=LDHUD::TimelineBanner(Public,Self,true,430000);
     TestTrue(TEXT("The final field visibly warns of the last ten seconds"),View.Detail.Contains(TEXT("最后十秒"))
         &&LDHUD::TimelineDetailVisible(Public,View,false));
@@ -588,11 +582,11 @@ bool FLDHUDPublicMatchTest::RunTest(const FString& Parameters)
     Notice.Cause=ELDKillCause::Boss;
     TestEqualSensitive(TEXT("A Boss death names the 画饼老板"),LDHUD::KillLine(Notice,TEXT("乙"),TEXT("甲"),LDTerms::CampLow,LDTerms::CampHigh,LDTerms::CampElite,LDTerms::Boss),
         LDTerms::KilledByLine(TEXT("乙"),LDTerms::Boss));
-    FLDResultView Result;Result.Reason=ELDMatchEndReason::GuardSucceeded;Result.Winner=FGuid::NewGuid();
-    TestEqualSensitive(TEXT("A guard win names its end reason and crowns the one winner"),LDHUD::ResultHeadline(Result,TEXT("甲")),FString(TEXT("守护成功 · "))+LDTerms::Crowned(TEXT("甲")));
+    FLDResultView Result;Result.Reason=ELDMatchEndReason::ScoreReached;Result.Winner=FGuid::NewGuid();
+    TestEqualSensitive(TEXT("A score win crowns the one winner"),LDHUD::ResultHeadline(Result,TEXT("甲")),LDTerms::Crowned(TEXT("甲")));
     TestTrue(TEXT("The crowning names the winner and says no more than the result"),LDTerms::Crowned(TEXT("甲")).StartsWith(TEXT("甲 "))&&!LDTerms::Crowned(TEXT("甲")).Contains(TEXT("恭喜")));
-    Result.Winner.Invalidate();
-    TestEqualSensitive(TEXT("A capture result without a winner says so"),LDHUD::ResultHeadline(Result,FString()),FString(LDTerms::NoWinner));
+    Result.Reason=ELDMatchEndReason::NoChampion;Result.Winner.Invalidate();
+    TestEqualSensitive(TEXT("A tied turf rush says there is no single winner"),LDHUD::ResultHeadline(Result,FString()),FString(TEXT("抢地盘结束 · 没有唯一的胜者")));
     Result.Reason=ELDMatchEndReason::HostEnded;
     TestEqualSensitive(TEXT("A Host-ended match has no winner"),LDHUD::ResultHeadline(Result,FString()),FString(TEXT("房主结束了本局 · "))+LDTerms::NoCapture);
     FLDResultRow Row;Row.ContenderId=FGuid::NewGuid();Row.Name=TEXT("机器人");Row.Kind=ELDContenderKind::OpponentAI;Row.bLeft=true;Row.Kills=3;Row.Deaths=1;Row.FinalLevel=7;
@@ -972,7 +966,6 @@ bool FLDHUDCardFacesTest::RunTest(const FString& Parameters)
         {Summary.Cards.Add({FName(*Row.Id),ELDResultBuildTarget::Body,NAME_None,ELDDemoElement::None});}
     }
     if(!TestEqual(TEXT("The summary fixture has seven approved body cards"),Summary.Cards.Num(),7)){return false;}
-    if(!Content.FinalMods.IsEmpty()){Summary.FinalMod=FName(*Content.FinalMods[0].Id);}
     for(const FVector2D Size:{FVector2D(520,90),FVector2D(218,66),FVector2D(760,184)})
     {
         UWidgetTree* Tree=NewObject<UWidgetTree>();
@@ -1561,26 +1554,6 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("An incomplete allocation cannot show success feedback"),LDHUD::AppliedStatFeedback(Receipt,3,2,7,4));
     Receipt.Header.Revisions.bHasBuild=false;
     TestFalse(TEXT("Feedback waits for a committed build revision"),LDHUD::AppliedStatFeedback(Receipt,3,2,7,5));
-    Receipt.Kind=ELDBuildCommandKind::FinalMod;Receipt.DefinitionId=TEXT("final_test");
-    Receipt.Header.Revisions.bHasBuild=true;
-    TestTrue(TEXT("A matching applied final-mod receipt may start feedback"),LDHUD::AppliedFinalFeedback(Receipt,3,2,7,TEXT("final_test")));
-    TestFalse(TEXT("Another life cannot replay final-mod feedback"),LDHUD::AppliedFinalFeedback(Receipt,3,3,7,TEXT("final_test")));
-    TestFalse(TEXT("Another request cannot start final-mod feedback"),LDHUD::AppliedFinalFeedback(Receipt,3,2,8,TEXT("final_test")));
-    TestFalse(TEXT("Another final mod cannot start feedback"),LDHUD::AppliedFinalFeedback(Receipt,3,2,7,TEXT("final_other")));
-    Receipt.Header.Outcome=ELDReceiptOutcome::Rejected;
-    TestFalse(TEXT("A refused final mod cannot start feedback"),LDHUD::AppliedFinalFeedback(Receipt,3,2,7,TEXT("final_test")));
-    Receipt.Header.Outcome=ELDReceiptOutcome::Applied;Receipt.Header.Revisions.bHasBuild=false;
-    TestFalse(TEXT("A final-mod receipt without a build revision cannot start feedback"),LDHUD::AppliedFinalFeedback(Receipt,3,2,7,TEXT("final_test")));
-    FLDProgressionView FinalView;FinalView.bValid=true;FinalView.BuildRevision=8;
-    FLDFinalModSelection Final;Final.DefinitionId=TEXT("final_test");
-    FinalView.FinalMod=Final;
-    TestFalse(TEXT("A final stamp waits for the confirmed revision"),LDHUD::FinalStampReady(FinalView,9,Final,true));
-    FinalView.BuildRevision=9;
-    TestFalse(TEXT("A final stamp waits for the board"),LDHUD::FinalStampReady(FinalView,9,Final,false));
-    TestTrue(TEXT("The confirmed selection stamps when its board and revision are ready"),LDHUD::FinalStampReady(FinalView,9,Final,true));
-    FinalView.FinalMod.DefinitionId=TEXT("final_other");
-    TestFalse(TEXT("Another card cannot replay the previous stamp"),LDHUD::FinalStampReady(FinalView,9,Final,true));
-    TestFalse(TEXT("A view alone cannot start a stamp"),LDHUD::FinalStampReady(FinalView,0,Final,true));
     Receipt.Kind=ELDBuildCommandKind::SkipCards;Receipt.PointsDelta=1;
     TestEqualSensitive(TEXT("A skipped card offer names the stat points paid"),LDHUD::BuildReceiptText(Receipt,nullptr),LDTerms::PointsGained(1));
     Receipt.Header.Outcome=ELDReceiptOutcome::Rejected;Receipt.Header.Reason=uint16(ELDGrowthReason::NotEnoughPoints);

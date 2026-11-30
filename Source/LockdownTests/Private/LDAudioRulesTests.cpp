@@ -75,7 +75,7 @@ bool FLDAudioCuePublicTest::RunTest(const FString& Parameters)
     Frame.KillFeed=&Feed;
 
     Public.Phase=ELDMatchPhase::Results;Public.ResultId=FGuid::NewGuid();Public.CaptureEpoch=9;
-    Result.Generation=7;Result.ResultId=Public.ResultId;Result.ResultSerial=1;Result.Reason=ELDMatchEndReason::GuardSucceeded;Result.Winner=Self;Result.EndedAtMs=Frame.NowMs;
+    Result.Generation=7;Result.ResultId=Public.ResultId;Result.ResultSerial=1;Result.Reason=ELDMatchEndReason::ScoreReached;Result.Winner=Self;Result.EndedAtMs=Frame.NowMs;
     TestTrue(TEXT("The own capture win sounds victory once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::MatchVictory}));
     TestTrue(TEXT("The frozen result does not repeat"),AudioSample(Tracker,Frame).IsEmpty());
 
@@ -98,15 +98,11 @@ bool FLDAudioCuePublicTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A result that is not the public match result never sounds"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.KillFeed=nullptr;Frame.Result=nullptr;
     Public.Generation=11;Public.Phase=ELDMatchPhase::CaptureOpen;Public.CircleState=ELDCircleState::Empty;
-    Public.Showdown.bStarted=true;Public.Showdown.ClosureAtMs=120000;
-    Public.Showdown.RespawnsCloseAtMs=150000;Public.Showdown.EndsAtMs=240000;
+    Public.Showdown.bStarted=true;Public.Showdown.EndsAtMs=240000;
     Frame.NowMs=119999;
     TestTrue(TEXT("A first final sample never replays old warnings"),AudioSample(Tracker,Frame).IsEmpty());
-    Frame.NowMs=120000;
-    TestTrue(TEXT("Street closure warns at its actual authority boundary"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureContested}));
-    TestTrue(TEXT("A closure warning sounds only once"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.NowMs=150000;
-    TestTrue(TEXT("The new-respawn cutoff warns once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureContested}));
+    TestTrue(TEXT("The middle of the final field has no clock warning"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.NowMs=230000;
     TestTrue(TEXT("The final ten seconds warn independently of replication changes"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureContested}));
     Public.Phase=ELDMatchPhase::Results;Frame.NowMs=240000;

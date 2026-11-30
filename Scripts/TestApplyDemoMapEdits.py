@@ -37,9 +37,7 @@ class SavedSceneExportTests(unittest.TestCase):
         source = copy.deepcopy(self.source)
         source['schema_version'] = 3
         source['projection_revision'] = 3
-        source['anchors'] = [row for row in source['anchors'] if row['id'] not in {
-            *(f'final_spawn_{slot}' for slot in range(8)), 'final_capture'
-        }]
+        source['anchors'] = [row for row in source['anchors'] if not row['id'].startswith('final_')]
         return b'\r\n' + self.raw(source) + b'\r\n'
 
     def test_unchanged_export_preserves_every_byte(self):

@@ -205,7 +205,7 @@ bool GrowthTestRunWire(FAutomationTestBase& Test)
     // The fixed actives' commands stay decodable and are refused as retired; the others are live.
     for (const ELDBuildCommandKind Kind : {ELDBuildCommandKind::ActiveChoice, ELDBuildCommandKind::LearnBlueprint,
         ELDBuildCommandKind::ReplaceActive, ELDBuildCommandKind::ForgetActive, ELDBuildCommandKind::SkipActiveOffer,
-        ELDBuildCommandKind::RankUpSkill, ELDBuildCommandKind::SellBlueprint})
+        ELDBuildCommandKind::RankUpSkill, ELDBuildCommandKind::SellBlueprint, ELDBuildCommandKind::FinalMod})
     {
         bGood &= Test.TestTrue(FString::Printf(TEXT("Build kind %u is retired"), uint32(Kind)), LDGrowthWire::IsRetiredBuildKind(Kind));
     }
@@ -823,9 +823,7 @@ bool GrowthTestRunPrivacy(FAutomationTestBase& Test)
          TEXT("ProgressionRevision"), TEXT("BuildRevision"), TEXT("CombatInstalledRevision"), TEXT("UnspentPoints"), TEXT("ShopSpentPoints"),
          TEXT("StatPoints"), TEXT("Actives"), TEXT("Cards"), TEXT("CardCapacity"),
          TEXT("QueuedCardOffers"), TEXT("bHasCardOffer"), TEXT("CardOffer"), TEXT("CardRerolls"), TEXT("CatalogDigest"),
-         TEXT("Shop"), TEXT("FieldRewards"),
-         TEXT("bFinalModPending"), TEXT("bExtraFinalModCard"), TEXT("FinalModOfferId"), TEXT("FinalModOptions"), TEXT("FinalModChosen"), TEXT("FinalMod"),
-         TEXT("bBuildLocked")});
+         TEXT("Shop"), TEXT("FieldRewards")});
     bGood &= GrowthTestExactFields(Test, FLDShopView::StaticStruct(), {TEXT("bStocked"), TEXT("Revision"), TEXT("Slots"),
         TEXT("RefreshPrice"), TEXT("SkillPointPrice"), TEXT("SkillPointsBought"), TEXT("SkillPointsMax")});
     bGood &= GrowthTestExactFields(Test, FLDShopSlotView::StaticStruct(), {TEXT("Kind"), TEXT("DefinitionId"), TEXT("Price"), TEXT("bSold")});
@@ -838,14 +836,13 @@ bool GrowthTestRunPrivacy(FAutomationTestBase& Test)
         {TEXT("OfferId"), TEXT("Ordinal"), TEXT("OfferRevision"), TEXT("Source"), TEXT("Options")});
     bGood &= GrowthTestExactFields(Test, FLDFieldRewardView::StaticStruct(),
         {TEXT("Event"), TEXT("Serial"), TEXT("XP"), TEXT("Result")});
-    bGood &= GrowthTestExactFields(Test, FLDFinalModSelection::StaticStruct(), {TEXT("DefinitionId")});
     bGood &= Test.TestFalse(TEXT("The owner growth view carries no object, delegate or unordered container"),
         GrowthTestCarriesReference(FLDGrowthOwnerView::StaticStruct()));
 
     const TSet<const UScriptStruct*> GrowthPrivateViews = {FLDGrowthOwnerView::StaticStruct(), FLDProgressionView::StaticStruct(),
         FLDActiveSlotView::StaticStruct(), FLDStatPointsView::StaticStruct(),
         FLDCardInstanceView::StaticStruct(), FLDCardTargetView::StaticStruct(), FLDCardOfferView::StaticStruct(),
-        FLDFieldRewardView::StaticStruct(), FLDFinalModSelection::StaticStruct(),
+        FLDFieldRewardView::StaticStruct(),
         FLDShopView::StaticStruct(), FLDShopSlotView::StaticStruct()};
     TSet<const UScriptStruct*> Nested;
     for (TFieldIterator<FProperty> It(FLDGrowthOwnerView::StaticStruct()); It; ++It)
@@ -1726,7 +1723,7 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     if (!Commit(TEXT("Request 22: points into a card id"), Named(Gen, 22, ELDDevTestOp::AllocatePoints, TEXT("card_third_breath"), 1),
         ELDGrowthReason::InvalidOption))
     { return false; }
-    if (!Commit(TEXT("Request 23: points into a final mod id"), Named(Gen, 23, ELDDevTestOp::AllocatePoints, TEXT("final_cage"), 1),
+    if (!Commit(TEXT("Request 23: points into an unknown id"), Named(Gen, 23, ELDDevTestOp::AllocatePoints, TEXT("final_unknown"), 1),
         ELDGrowthReason::InvalidOption))
     { return false; }
     TestTrue(TEXT("Refused allocations change nothing"), GrowthBuild().Revision == RevisionBefore);

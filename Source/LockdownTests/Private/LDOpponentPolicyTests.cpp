@@ -2695,33 +2695,6 @@ bool RunRestRebuilds(FAutomationTestBase& Test)
     FLDOpponentDecision Decision = Decide(Frame);
     bool bGood = Test.TestTrue(TEXT("In the rest build window the respec is sent at once, without a walk"),
         Decision.Build.Kind == EBuild::Respec && Decision.Body.Kind != EBody::MoveGround);
-    // R3 may close as soon as the humans ready up: the one-time final rule goes before any other rebuild.
-    auto Final = Frame;
-    Final.Public.Timeline.RestIndex = 3;
-    Final.Self.FinalModOfferId = FGuid(0xF1, 0, 0, 1);
-    Final.Self.FinalModOptions = {TEXT("final_cage"), TEXT("final_usurp"), TEXT("final_clear_out")};
-    Decision = Decide(Final);
-    bGood &= Test.TestTrue(TEXT("The pending final choice precedes a respec and takes one of its options"),
-        Decision.Build.Kind == EBuild::FinalMod && Decision.Body.Kind == EBody::None
-        && Decision.Build.OfferId == Final.Self.FinalModOfferId && Final.Self.FinalModOptions.Contains(Decision.Build.Option)
-        && Decision.Build.TargetId.IsEmpty());
-    // The pick is uniform over the offer: different server-random offers land on every option.
-    TSet<FString> Picked;
-    for (uint32 Offer = 1; Offer <= 64; ++Offer)
-    {
-        auto Draw = Final;
-        Draw.Self.FinalModOfferId = FGuid(0xF1, Offer, 0, 1);
-        Picked.Add(Decide(Draw).Build.Option);
-    }
-    bGood &= Test.TestEqual(TEXT("Random offers reach every final option"), Picked.Num(), Final.Self.FinalModOptions.Num());
-    auto FinalInFlight = Final;
-    FinalInFlight.bBuildChangeInFlight = true;
-    bGood &= Test.TestTrue(TEXT("An outstanding build still prevents a duplicate final choice"),
-        Decide(FinalInFlight).Build.Kind == EBuild::None);
-    auto FinalLocked = Final;
-    FinalLocked.Public.Timeline.Step = ELDRestStep::Return;
-    bGood &= Test.TestTrue(TEXT("The final choice is never submitted after the rest build window closes"),
-        Decide(FinalLocked).Build.Kind != EBuild::FinalMod);
     return bGood;
 }
 // In the rest build window, once nothing is left to build, the body tries its build on its private target (a
@@ -3197,11 +3170,12 @@ bool FLDDemoOpponentDodgeWayTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// B01 T04-03: once the final street closure runs, a body outside the current ring walks back inside it before anything else.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentStreetRingTest, "Lockdown.Rules.DemoOpponentPolicy.StreetRing",
+// Turf Rush: a carrier walks to the nearest delivery gate, a body near a dropped emblem walks onto it, and otherwise it works
+// one of the turfs.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentTurfRushTest, "Lockdown.Rules.DemoOpponentPolicy.TurfRush",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FLDDemoOpponentStreetRingTest::RunTest(const FString& Parameters)
+bool FLDDemoOpponentTurfRushTest::RunTest(const FString& Parameters)
 {
     using namespace LDOpponentPolicyTests;
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
@@ -3210,23 +3184,43 @@ bool FLDDemoOpponentStreetRingTest::RunTest(const FString& Parameters)
     if (!BaseFrame(*this, *Catalog, Frame)) { return false; }
     Frame.Public.Phase = ELDMatchPhase::CaptureOpen;
     Frame.Public.Timeline.Stage = ELDMatchStage::FinalField;
-    Frame.Public.ArenaCentreCm = FVector(0, 0, 0);
-    Frame.Public.StreetRadiusCm = 2000;
-    Frame.Public.ClosureAtMs = Frame.Public.NowMs - 1;
+    for (int32 Index = 0; Index < 3; ++Index)
+    {
+        FLDTurfView& Turf = Frame.Public.Turfs.AddDefaulted_GetRef();
+        Turf.Index = uint8(Index);
+        Turf.CentreCm = FVector(9000, (Index - 1) * 3500., 0);
+        Turf.RadiusCm = 400;
+    }
+    FLDDeliveryGateView Near, Far;
+    Near.CentreCm = FVector(5000, 0, 0);
+    Near.RadiusCm = 250;
+    Far.CentreCm = FVector(-5000, 0, 0);
+    Far.RadiusCm = 250;
+    Frame.Public.Gates = {Far, Near};
     Frame.Self.FootCm = FVector(4000, 0, 0);
-    const FVector Inside(2000. - 2. * LDOpponentPolicy::StreetRingMarginCm, 0, 0);
-    const auto WalksIn = [&Inside](const FLDOpponentDecision& Decision)
-    { return Decision.Body.Kind == ELDOpponentBodyKind::MoveGround && Decision.Body.Point.Equals(Inside, 1.e-3); };
-    FLDOpponentPolicyState Outside;
-    TestTrue(TEXT("A body outside the running closure walks back inside the ring"), WalksIn(LDOpponentPolicy::Decide(Frame, *Catalog, Outside)));
-    Frame.Self.FootCm = FVector(2000. - .5 * LDOpponentPolicy::StreetRingMarginCm, 0, 0);
-    FLDOpponentPolicyState Edge;
-    TestTrue(TEXT("and so does one the shrinking ring is about to pass"), WalksIn(LDOpponentPolicy::Decide(Frame, *Catalog, Edge)));
-    Frame.Self.FootCm = FVector(4000, 0, 0);
-    Frame.Public.ClosureAtMs = Frame.Public.NowMs + 1000;
-    FLDOpponentPolicyState Early;
-    TestFalse(TEXT("Before the closure starts the ring costs nothing"), WalksIn(LDOpponentPolicy::Decide(Frame, *Catalog, Early)));
-    return true;
+    const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input)
+    {
+        FLDOpponentPolicyState State;
+        return LDOpponentPolicy::Decide(Input, *Catalog, State);
+    };
+    const auto WalksTo = [](const FLDOpponentDecision& Decision, const FVector& Point)
+    { return Decision.Body.Kind == ELDOpponentBodyKind::MoveGround && Decision.Body.Point.Equals(Point, 1.e-3); };
+    auto Carrier = Frame;
+    FLDEmblemView& Carried = Carrier.Public.Emblems.AddDefaulted_GetRef();
+    Carried.Serial = 1;
+    Carried.Carrier = Frame.Self.ContenderId;
+    Carried.PositionCm = Frame.Self.FootCm;
+    bool bGood = TestTrue(TEXT("A carrier walks to the nearest delivery gate"), WalksTo(Decide(Carrier), Near.CentreCm));
+    auto Dropped = Frame;
+    FLDEmblemView& Ground = Dropped.Public.Emblems.AddDefaulted_GetRef();
+    Ground.Serial = 2;
+    Ground.PositionCm = FVector(4300, 200, 0);
+    Ground.ExpireAtMs = Frame.Public.NowMs + 10000;
+    bGood &= TestTrue(TEXT("A body near a dropped emblem walks onto it"), WalksTo(Decide(Dropped), Ground.PositionCm));
+    const FLDOpponentDecision Work = Decide(Frame);
+    bGood &= TestTrue(TEXT("Otherwise the body walks to one of the turfs"), Work.Body.Kind == ELDOpponentBodyKind::MoveGround
+        && Frame.Public.Turfs.ContainsByPredicate([&Work](const FLDTurfView& Turf) { return Work.Body.Point.Equals(Turf.CentreCm, 1.e-3); }));
+    return bGood;
 }
 
 // B01 T04-03: a camp-clear recovery orb in sight is a place the AI walks onto when it misses health or momentum.

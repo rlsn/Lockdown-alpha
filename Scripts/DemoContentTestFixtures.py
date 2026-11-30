@@ -57,13 +57,12 @@ def content_fixture():
         ("VISION.NeutralHeightCm", "cm", 35), ("VISION.FullHeightCm", "cm", 120),
         ("VISION.UphillRadiusScale", "ratio", 0.75), ("VISION.DownhillRadiusScale", "ratio", 1.25),
         ("CAPTURE.RadiusCm", "cm", 300),
-        ("CAPTURE.SpraySec", "s", 3), ("VISION.SightGraceSec", "s", 0.2), ("CAPTURE.GuardSec", "s", 20), ("CAPTURE.GuardCheckpointSec", "s", 10), ("CAPTURE.GuardResumeSec", "s", 8),
+        ("CAPTURE.SpraySec", "s", 3), ("VISION.SightGraceSec", "s", 0.2), ("CAPTURE.GuardSec", "s", 20),
         ("SHOWDOWN.UnlockDelaySec", "s", 10), ("SHOWDOWN.DurationSec", "s", 240),
-        ("SHOWDOWN.FirstRespawnSec", "s", 18),
-        ("SHOWDOWN.SecondRespawnSec", "s", 24), ("SHOWDOWN.RespawnCutoffSec", "s", 150),
-        ("SHOWDOWN.ClosureStartsSec", "s", 120), ("SHOWDOWN.KillGuardBonusSec", "s", 2),
+        ("TURF.CooldownSec", "s", 12), ("TURF.DeliverSec", "s", 1.5), ("TURF.DropKeepSec", "s", 15), ("TURF.RespawnSec", "s", 8),
+        ("TURF.DeliveryRadiusCm", "cm", 250), ("TURF.PickupRadiusCm", "cm", 150),
         ("MATCH.FieldSegmentSec", "s", 90),
-        ("REST.OpeningBuildSec", "s", 40), ("REST.BuildSec", "s", 20), ("REST.FinalBuildSec", "s", 20), ("REST.SignupSec", "s", 8),
+        ("REST.OpeningBuildSec", "s", 40), ("REST.BuildSec", "s", 20), ("REST.SignupSec", "s", 8),
         ("REST.DrawSec", "s", 4), ("REST.BettingSec", "s", 6), ("REST.PKReadySec", "s", 2), ("REST.PKMaxSec", "s", 45),
         ("REST.SettlementSec", "s", 2.5), ("REST.PayoutSec", "s", 9), ("REST.ReturnSec", "s", 4),
         ("REST.EntryReadyTimeoutSec", "s", 20),
@@ -76,9 +75,7 @@ def content_fixture():
         ("THROW.CooldownSec", "s", 8), ("THROW.TelegraphSec", "s", 0.5), ("THROW.RadiusCm", "cm", 100),
         ("THROW.RangeCm", "cm", 3000), ("THROW.SlowRatio", "ratio", 0.25), ("THROW.SlowSec", "s", 1.5),
         ("THROW.ExposeSec", "s", 3),
-        ("SHOWDOWN.RingRadiusCm", "cm", 1500), ("SHOWDOWN.RingFinalRadiusCm", "cm", 500),
-        ("SHOWDOWN.RingPreviewSec", "s", 8), ("SHOWDOWN.RingDamageTickSec", "s", 0.5),
-        ("SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec", "ratio", 0.04), ("SHOWDOWN.RingDamageLateMaxHPRatioPerSec", "ratio", 0.1), ("SHOWDOWN.KillHealMaxHPRatio", "ratio", 0.3), ("SHOWDOWN.KillMomentum", "momentum", 40),
+        ("SHOWDOWN.KillHealMaxHPRatio", "ratio", 0.3), ("SHOWDOWN.KillMomentum", "momentum", 40),
         ("LIFE.RespawnBaseSec", "s", 5), ("LIFE.RespawnPerLevelSec", "s", 0.75), ("LIFE.SpawnChoiceSec", "s", 5),
         ("OBJECTIVE.StartSec", "s", 50), ("OBJECTIVE.AnnounceLeadSec", "s", 8), ("OBJECTIVE.FlagWindowSec", "s", 25),
         ("OBJECTIVE.FlagRadiusCm", "cm", 180), ("OBJECTIVE.FlagSpraySec", "s", 4), ("OBJECTIVE.ArenaSec", "s", 35),
@@ -199,7 +196,7 @@ def content_fixture():
         "XP.BaseToNext": 50, "XP.IncreasePerLevel": 10, "XP.SteepFromLevel": 5, "XP.SteepExtraPerLevel": 0,
         "MEDAL.MaxTier": 3,
         "REWARD.PlayerXP.Base": 12, "REWARD.PlayerXP.PerLevel": 2, "REWARD.BountyXP": 20, "REWARD.BountyCardOffer": 4, "AI.RetryPolicy.MaxAttempts": 2,
-        "SHOWDOWN.RespawnLimit": 2,
+        "TURF.WinScore": 3,
         "EMPOWER.Enabled": 0, "EMPOWER.SkillHitTargets": 3, "EMPOWER.DashContactCap": 3, "EMPOWER.ExtraCount": 2,
         "EMPOWER.ElementFireBurnStacks": 2,
         "FIELD.SpawnPoolMin": 18, "FIELD.MapRecoveryCount": 10,
@@ -319,20 +316,10 @@ def content_fixture():
             "attack_interval": q("s", 1.25), "attack_windup": q("s", 0.25), "attack_range": q("cm", 90), "move_speed": q("cm/s", 200),
             "collision_radius": q("cm", 20), "aggro_radius": q("cm", 150), "attacker_memory": q("s", 2), "appear_at": q("s", 20),
             "leave_at": q("s", 200), "reward_xp": 30}
-    finals = [
-        {"id": "final_hit_and_run", "sprays": 4, "fade": q("s", 4)},
-        {"id": "final_clear_out"},
-        {"id": "final_kill_seconds", "guard": q("s", 4)},
-        {"id": "final_usurp"},
-        {"id": "final_carry_flag"},
-        {"id": "final_cage", "duration": q("s", 5), "hp": q("hp", 500)},
-        {"id": "final_private_pole", "spray": q("s", 3.5), "guard": q("s", 30), "radius": q("cm", 200)},
-        {"id": "final_double_yellow", "radius": q("cm", 180)},
-    ]
     # Every native status needs one display row; read them so new statuses need no fixture edit.
     statuses = list(demo.parse_json((demo.ROOT / demo.IDS_SOURCE).read_bytes(), "test native ids")["statuses"])
     identities = ["character_demo", *statuses]
-    identities.extend(row["id"] for rows in (abilities, stats, cards, finals, monsters, [boss]) for row in rows)
+    identities.extend(row["id"] for rows in (abilities, stats, cards, monsters, [boss]) for row in rows)
     display = [{"id": identity, "namespace": "DemoContent", "name_key": identity + ".name",
                 "name_text": "测试名称 " + identity, "description_key": identity + ".description",
                 "description_text": "TEST ONLY 合成说明 " + "".join(c for c in identity if not c.isdigit()),
@@ -349,7 +336,7 @@ def content_fixture():
         "parameters": parameters, "formulas": formulas, "policies": policies,
         "character": {"id": "character_demo", "basic_attack": {"target_mode": "Unit", "damage_type": "Physical", "ad_ratio": q("ratio", 1)},
                       "dash": {"cooldown": q("s", 10), "distance": q("cm", 120), "duration": q("s", 0.125)}},
-        "abilities": abilities, "stats": stats, "cards": cards, "recipes": [], "final_mods": finals, "camps": camps, "boss": boss,
+        "abilities": abilities, "stats": stats, "cards": cards, "recipes": [], "camps": camps, "boss": boss,
         "progression": {"max_level": 16, "active_slots": 3, "xp_start": 0,
                         "xp_thresholds": [0, 50, 110, 180, 260, 350, 450, 560, 680, 810, 950, 1100, 1260, 1430, 1610, 1800],
                         "slot_levels": [4, 9]},
