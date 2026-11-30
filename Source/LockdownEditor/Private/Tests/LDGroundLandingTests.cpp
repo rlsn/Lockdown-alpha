@@ -11,6 +11,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "AssetCompilingManager.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
 #include "Misc/AutomationTest.h"
@@ -114,8 +115,41 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
         TArray<FVector> Route{Caster, Requested};
         int32 Index = 1;
         TestTrue(TEXT("A narrow prop on the route produces a swept detour toward the original goal"),
-            LDPathSteering::TryStaticDetour(Route, Index, *Body) && Route.Num() > 2 && Route.Last() == Requested
+            LDPathSteering::TryBlockerDetour(Route, Index, *Body) && Route.Num() > 2 && Route.Last() == Requested
             && !LDPathSteering::Steering(Route, Index, *Body).IsNearlyZero());
+    }
+    {
+        FLDLegalGround Start;
+        ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
+        if (!TestTrue(TEXT("The body detour starts on legal ground"),
+            Registry->QueryGround(Registry->Revision(), Caster, Capsule, Surface, Start, Failure, Error))) { return false; }
+        // An idle camp member standing on the route: the navmesh path runs through it, so the walker stalls against it.
+        FActorSpawnParameters Spawn;
+        Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        auto* Body = World->SpawnActor<ALDCharacter>(LDSpawnPlacement::StandingOrigin(Start), FRotator::ZeroRotator, Spawn);
+        FLDLegalGround Middle;
+        // Just ahead of the walker, where it stalls against it.
+        const FVector Ahead = Caster + (Requested - Caster).GetSafeNormal2D() * (Capsule.GetCapsuleRadius() * 2.5);
+        const bool bMiddle = Registry->QueryGround(Registry->Revision(), Ahead, Capsule, Surface,
+            Middle, Failure, Error);
+        auto* Stander = bMiddle ? World->SpawnActor<ALDCharacter>(LDSpawnPlacement::StandingOrigin(Middle), FRotator::ZeroRotator, Spawn) : nullptr;
+        ON_SCOPE_EXIT { if (Body) { Body->Destroy(); } if (Stander) { Stander->Destroy(); } };
+        if (!TestNotNull(TEXT("Walker and standing body for the body detour"), Stander)
+            || !TestTrue(TEXT("Walker uses the approved capsule: ") + Error, Body && Body->ConfigureDemoMovement(*Content, Error))
+            || !TestTrue(TEXT("Standing body uses the approved capsule: ") + Error, Stander->ConfigureDemoMovement(*Content, Error))) { return false; }
+        Body->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+        TArray<FVector> Route{Caster, Requested};
+        int32 Index = 1;
+        const bool bDetour = LDPathSteering::TryBlockerDetour(Route, Index, *Body);
+        double Clearance = TNumericLimits<double>::Max();
+        for (int32 Point = 1; Point < Route.Num(); ++Point)
+        {
+            Clearance = FMath::Min(Clearance, FMath::PointDistToSegment(Stander->GetNavAgentLocation() * FVector(1, 1, 0),
+                Route[Point - 1] * FVector(1, 1, 0), Route[Point] * FVector(1, 1, 0)));
+        }
+        TestTrue(TEXT("A body standing on the route produces a detour around it toward the original goal"),
+            bDetour && Route.Num() > 2 && Route.Last() == Requested
+            && Clearance >= Capsule.GetCapsuleRadius() + Stander->GetCapsuleComponent()->GetScaledCapsuleRadius() - 1.);
     }
     {
         // A broad lamp foot or a tree root can physically support the capsule inside the native step height,

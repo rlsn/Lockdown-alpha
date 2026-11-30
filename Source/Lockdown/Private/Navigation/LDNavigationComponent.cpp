@@ -870,7 +870,7 @@ void ULDNavigationComponent::TickComponent(float Delta, ELevelTick TickType, FAc
             bReplanned=true;
             ++Replans;
             LastProgress=Now;
-            if (LDPathSteering::TryStaticDetour(Points, PointIndex, *Body))
+            if (LDPathSteering::TryBlockerDetour(Points, PointIndex, *Body))
             {
                 BestProgress=LDPathSteering::AlongPath(Points, Body->GetNavAgentLocation());
                 return;
