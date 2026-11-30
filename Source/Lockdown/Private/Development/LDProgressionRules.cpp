@@ -887,6 +887,60 @@ uint32 LDProgression::BuildVocab(const FLDDemoContentDefinitions& Content, const
     return Vocab;
 }
 
+LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
+    FName Id, const FLDCardTarget& Target, uint16 Serial)
+{
+    FInstallCheck Out;
+    const auto Refuse = [&Out](EInstallFit Fit, ELDGrowthReason Reason) { Out.Fit = Fit; Out.Reason = Reason; return Out; };
+    FLDGrowthBuild Trial = Build;
+    if (FLDCardInstance* Moved = Serial != 0 ? Trial.FindCard(Serial) : nullptr) { Moved->Target = FLDCardTarget(); }
+    const FLDDemoCardDefinition* Definition = ProgressionFindCard(Content, Id);
+    const FLDDemoAbilityDefinition* Host = Target.Kind == ELDCardTargetKind::Skill ? ProgressionFindAbility(Content, Target.Active) : nullptr;
+    if (const ELDGrowthReason Reason = CardTargetReason(Content, Trial, Id, Target); Reason != ELDGrowthReason::None)
+    {
+        const bool bDelivery = Definition && Host && Definition->Form == ELDCardForm::Build && !LDSkillCraft::Fits(Host->Target.Mode, *Definition);
+        return Refuse(bDelivery ? EInstallFit::Delivery : EInstallFit::Target, Reason);
+    }
+    if (Host && Definition)
+    {
+        TArray<const FLDDemoCardDefinition*> Cards;
+        for (const FLDCardInstance& Card : Trial.Cards)
+        {
+            if (Card.Target.Kind != ELDCardTargetKind::Skill || Card.Target.Active != Target.Active) { continue; }
+            const FLDDemoCardDefinition* Held = ProgressionFindCard(Content, Card.Id);
+            if (!Held) { return Refuse(EInstallFit::Target, ELDGrowthReason::DataInvalid); }
+            Cards.Add(Held);
+        }
+        Cards.Add(Definition);
+        int32 Offending = INDEX_NONE;
+        if (!LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending))
+        {
+            const FLDDemoCardDefinition* Bad = Cards.IsValidIndex(Offending) ? Cards[Offending] : Definition;
+            if (Offending != Cards.Num() - 1 && Cards.IsValidIndex(Offending)) { Out.Broken = FName(*Bad->Id); }
+            if (!Bad->ExclusiveKey.IsNone())
+            {
+                for (int32 Index = 0; Index < Cards.Num(); ++Index)
+                {
+                    if (Index == Offending || Cards[Index]->ExclusiveKey != Bad->ExclusiveKey) { continue; }
+                    Out.ExclusiveWith = FName(*Cards[Index]->Id);
+                    return Refuse(EInstallFit::Exclusive, ELDGrowthReason::InvalidTarget);
+                }
+            }
+            Out.MissingTerms = Bad->RequiresMask & ~LDSkillCraft::Provided(Host->Target.Mode, Host->Values, Cards);
+            return Refuse(EInstallFit::MissingTerms, ELDGrowthReason::InvalidTarget);
+        }
+        if (!LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, Out.CostP2))
+        {
+            return Refuse(EInstallFit::Uncastable, ELDGrowthReason::InvalidTarget);
+        }
+    }
+    if (InstalledCards(Content, Trial) >= CardCapacity(Content.Parameters, Trial.Level))
+    {
+        return Refuse(EInstallFit::Full, ELDGrowthReason::WorkshopFull);
+    }
+    return Out;
+}
+
 ELDGrowthReason LDProgression::CardTargetReason(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
     const FLDCardTarget& Target)
 {
@@ -1003,23 +1057,12 @@ bool LDProgression::HasValidSkillHost(const FLDDemoContentDefinitions& Content, 
         Target.Kind = ELDCardTargetKind::Skill;
         Target.Active = Active.Id;
         Target.Element = Element;
-        if (CardTargetReason(Content, Build, Id, Target) != ELDGrowthReason::None)
+        // The install rule (CheckInstall) without the capacity, which a replace frees.
+        const EInstallFit Fit = CheckInstall(Content, Build, Id, Target).Fit;
+        if (Fit == EInstallFit::Fits || Fit == EInstallFit::Full)
         {
-            continue;
+            return true;
         }
-        // A build card must also leave its host castable once it is added (the install rule, ProgressionCraftedCastable).
-        if (Definition->Form == ELDCardForm::Build)
-        {
-            FLDGrowthBuild With = Build;
-            FLDCardInstance& Copy = With.Cards.AddDefaulted_GetRef();
-            Copy.Id = Id;
-            Copy.Target = Target;
-            if (!ProgressionCraftedCastable(Content, With, Active.Id))
-            {
-                continue;
-            }
-        }
-        return true;
     }
     return false;
 }
@@ -1361,21 +1404,10 @@ ELDGrowthReason LDProgression::ApplyInstallCard(const FLDDemoContentDefinitions&
         Replaced->Target = FLDCardTarget();
         if (OutUninstalled) { OutUninstalled->Add(Replacing); }
     }
-    if (const ELDGrowthReason Reason = CardTargetReason(Content, Out, Card->Id, Target); Reason != ELDGrowthReason::None)
+    // The one install rule (CheckInstall): a legal target, a legal and castable crafted skill, then the capacity.
+    if (const FInstallCheck Check = CheckInstall(Content, Out, Card->Id, Target, Serial); Check.Reason != ELDGrowthReason::None)
     {
-        return Reason;
-    }
-    // Modular skill crafting: any card installed on a crafted skill leaves it castable (ProgressionCraftedCastable), so a card
-    // is never installed into a skill that can no longer be released.
-    if (Target.Kind == ELDCardTargetKind::Skill)
-    {
-        FLDGrowthBuild Trial = Out;
-        Trial.FindCard(Serial)->Target = Target;
-        if (!ProgressionCraftedCastable(Content, Trial, Target.Active)) { return ELDGrowthReason::InvalidTarget; }
-    }
-    if (InstalledCards(Content, Out) >= CardCapacity(Content.Parameters, Out.Level))
-    {
-        return ELDGrowthReason::WorkshopFull;
+        return Check.Reason;
     }
     Out.FindCard(Serial)->Target = Target;
     return ELDGrowthReason::None;

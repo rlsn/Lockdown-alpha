@@ -572,6 +572,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Growth.Delivery.Swap",
         "Lockdown.Rules.Growth.Delivery.DefaultLoadout",
         "Lockdown.Rules.Growth.Cards.Duplicates",
+        "Lockdown.Rules.Growth.Cards.InstallCheck",
         "Lockdown.Rules.Growth.Cards.Offer",
         "Lockdown.Rules.Growth.Cards.Reroll",
     }

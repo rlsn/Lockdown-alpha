@@ -875,8 +875,8 @@ namespace LDHUD
         FName Replacing;
     };
     // Every place the card Key may be dropped now (its form's columns: the basic, each learned skill, the dash or the body),
-    // judged by growth's own target rule (LDProgression::CardTargetReason); none past the capacity for a stored card (a move
-    // frees its own slot). Empty for an unknown card. A hint only.
+    // judged by growth's install rule (LDProgression::CheckInstall, the server's); none past the capacity for a stored card (a
+    // move frees its own slot). Empty for an unknown card.
     LOCKDOWN_API TArray<FCardDrop> CardDrops(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
     // The atomic replace drops of a stored card on a full workshop (the server's InstallCard with ReplacingSerial): one on the
     // tile of each installed card in a column the card takes.
@@ -898,6 +898,10 @@ namespace LDHUD
     LOCKDOWN_API FString DropColumnsText(const TArray<FCardDrop>& Drops);
     // Whether every capacity slot holds an installed card.
     LOCKDOWN_API bool WorkshopFull(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
+    // Why the card Key cannot go on the learned skill shown in Column (InstallFitReason); empty when it can, or when Column
+    // holds no learned skill.
+    LOCKDOWN_API FString InstallRefusal(FName Key,EStorageColumn Column,const FLDProgressionView& Progression,
+        const FLDDemoContentDefinitions* Content);
     // The where line of a stored card's popup: the columns it reaches, or that the workshop is full.
     LOCKDOWN_API FString StoredPlaceText(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
 
@@ -1018,11 +1022,17 @@ namespace LDHUD
     LOCKDOWN_API FLDObservedCastView OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId,
         const FCardStats& Stats);
     // Card preview: what one build card (an offer's or a library copy) would do on each learned Q/W/E slot, before the player
-    // tries. A slot that cannot take it says why, checked in this order: an empty slot, a fixed skill, a delivery that cannot
-    // carry its payload, growth's other target rules, a momentum cost past the bar, a full workshop. One that can lists the
-    // changes ("伤害 45 → 75", "冷却 6s → 7s", "前摇 +0.15s").
-    enum class ECraftFit : uint8 { Fits, Empty, Fixed, Delivery, Refused, Momentum, Full };
+    // tries. A slot that cannot take it says why: an empty slot, a fixed skill, then the server's install rule
+    // (LDProgression::CheckInstall: a delivery that cannot carry its payload, the other target rules, host terms the card
+    // requires and the skill lacks, an exclusive card already there, a cost past the bar, a full workshop). One that can lists
+    // the changes ("伤害 45 → 75", "冷却 6s → 7s", "前摇 +0.15s") and the skill's cost once it is on.
+    enum class ECraftFit : uint8 { Fits, Empty, Fixed, Delivery, Refused, Terms, Exclusive, Momentum, Full };
     LOCKDOWN_API FString CraftFitText(ECraftFit Fit);
+    // The slot fit of an install check, and its reason line: the missing terms ("缺少元素、位移"), the exclusive card held
+    // ("已装「血契」，同类只能装一张"), the cost past the bar ("装上后劲耗 120，超过劲条 100"), the capacity ("构筑格已满 6/6").
+    LOCKDOWN_API ECraftFit CraftFitOf(const LDProgression::FInstallCheck& Check);
+    LOCKDOWN_API FString InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,
+        int32 Installed,int32 Capacity);
     struct FCraftSlotPreview
     {
         uint8 Slot=0;
@@ -1032,9 +1042,11 @@ namespace LDHUD
         ECraftFit Fit=ECraftFit::Empty;
         FString Reason;
         TArray<FString> Changes;
+        // The skill's cost once the card is on ("装上后 劲 30 · 冷却 6s · 前摇 0.3s"); empty for a slot that cannot take it.
+        FString After;
         // LDProgression::DefaultCardTarget's host: where a plain pick installs it.
         bool bDefault=false;
-        // "Q 投掷：伤害 45 → 75 · 前摇 +0.15s", or "W 锁定：<reason>".
+        // "Q 投掷：伤害 45 → 75 · 前摇 +0.15s（装上后 劲 30 · 冷却 6s · 前摇 0.3s）", or "W 锁定：<reason>".
         LOCKDOWN_API FString Line() const;
     };
     struct FCraftPreview

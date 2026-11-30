@@ -281,21 +281,28 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
     return Out;
 }
 
-bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
-    TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard)
+uint16 LDSkillCraft::Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+    TConstArrayView<const FLDDemoCardDefinition*> Cards)
 {
-    OutCard=INDEX_NONE;
-    uint16 Provided=Clauses(Mode,Blank.Effects);
+    uint16 Out=Clauses(Mode,Blank.Effects);
     bool bSupport=false;
     for (const FLDDemoCardDefinition* Card : Cards)
     {
         if (!Card) { continue; }
-        Provided|=Clauses(Mode,Card->Effects);
+        Out|=Clauses(Mode,Card->Effects);
         bSupport=bSupport || Card->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
         { return Effect.GetOp()==ELDDemoEffectOp::NoDamage; });
     }
     // A support skill (no_damage) deals no damage: a card requiring damage cannot share it.
-    if (bSupport) { Provided&=~uint16(1u<<uint8(ELDSkillClause::Damage)); }
+    if (bSupport) { Out&=~uint16(1u<<uint8(ELDSkillClause::Damage)); }
+    return Out;
+}
+
+bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard)
+{
+    OutCard=INDEX_NONE;
+    const uint16 Provided=LDSkillCraft::Provided(Mode,Blank,Cards);
     TSet<FName> Keys;
     for (int32 Index=0; Index<Cards.Num(); ++Index)
     {

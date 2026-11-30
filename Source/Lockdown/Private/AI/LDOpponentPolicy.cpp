@@ -2505,6 +2505,17 @@ FLDGrowthBuild OpponentBuild(const FLDOpponentSelf& Self, const FLDDemoContentDe
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Level = Self.Level;
     for (const FLDOpponentActive& Active : Self.Actives) { Build.Actives.Add({FName(*Active.DefinitionId), Active.Slot}); }
+    // The owned cards too: the install rule (LDProgression::CheckInstall) reads the cards already on a skill.
+    for (const FLDOpponentCard& Owned : Self.Cards)
+    {
+        FLDCardInstance& Card = Build.Cards.AddDefaulted_GetRef();
+        Card.Serial = Owned.Serial;
+        Card.Id = FName(*Owned.DefinitionId);
+        Card.Target.Kind = Owned.TargetKind;
+        Card.Target.Active = Owned.TargetActive.IsEmpty() ? NAME_None : FName(*Owned.TargetActive);
+        Card.Target.Element = Owned.Element;
+        Build.NextCardSerial = FMath::Max<uint16>(Build.NextCardSerial, uint16(FMath::Min<int32>(int32(Owned.Serial) + 1, MAX_uint16)));
+    }
     LDProgression::NormalizeBuild(Build);
     return Build;
 }
@@ -2584,7 +2595,9 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         FLDCardTarget Target;
         Target.Kind = ELDCardTargetKind::Skill;
         Target.Active = FName(*Active->DefinitionId);
-        if (LDProgression::CardTargetReason(Content, Build, FName(*Card), Target) != ELDGrowthReason::None) { continue; }
+        // The player's install rule (LDProgression::CheckInstall); a full workshop still scores, a replace frees the place.
+        const LDProgression::EInstallFit Fit = LDProgression::CheckInstall(Content, Build, FName(*Card), Target, IgnoreSerial).Fit;
+        if (Fit != LDProgression::EInstallFit::Fits && Fit != LDProgression::EInstallFit::Full) { continue; }
         FLDOpponentActiveTerms Before, After;
         if (!EffectiveActive(Without, *Active, Catalog, Before, Error)) { continue; }
         FLDOpponentSelf With = Without;
@@ -2593,8 +2606,7 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         Copy.DefinitionId = Card;
         Copy.TargetKind = ELDCardTargetKind::Skill;
         Copy.TargetActive = Active->DefinitionId;
-        // ApplyInstallCard refuses a card that leaves the skill costing more than a full bar.
-        if (!EffectiveActive(With, *Active, Catalog, After, Error) || After.Values.MomentumCostP2 > MaxP2) { continue; }
+        if (!EffectiveActive(With, *Active, Catalog, After, Error)) { continue; }
         int32 Added = 0;
         bool bStronger = false;
         for (const FLDDemoEffectDefinition& Effect : After.Values.Effects)
