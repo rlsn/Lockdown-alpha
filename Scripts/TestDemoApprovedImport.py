@@ -168,7 +168,7 @@ RECIPE_NAMES = {
     "recipe_blood_bull": "放血枪"}
 # Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s); every slot holds the same four.
 CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 30, 6), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),
-                "targeted": ("Unit", 420, r(".15"), 25, 5), "self": ("Self", None, r(".2"), 30, 7)}
+                "targeted": ("Unit", 420, r(".15"), 25, 5), "self": ("Self", None, r(".2"), 30, 6)}
 
 
 def magical(base, ap, hp=0, ad=0, **extra):
@@ -186,10 +186,10 @@ def physical(base, ad, ap=0, hp=0, **extra):
 # Every delivery's effects in authored order and author units; "base" grows with the owner's level at runtime.
 CRAFT_EFFECTS = {
     "ground": [("ground_impact", {"delay": r(".35"), "inner_radius": 220, "outer_ratio": r(".6"), "radius": 220}),
-               adaptive(45, ".5", "Physical")],
-    "directional": [adaptive(50, ".5", "Physical")],
-    "targeted": [adaptive(55, ".55", "Physical")],
-    "self": [("self_area", {"radius": 300}), adaptive(40, ".4", "Physical")],
+               adaptive(81, ".9", "Physical")],
+    "directional": [adaptive(90, ".9", "Physical")],
+    "targeted": [adaptive(99, "1", "Physical")],
+    "self": [("self_area", {"radius": 300}), adaptive(81, ".9", "Physical")],
 }
 # #198 five point-bought stats: native id and the bonuses of one point.
 STAT_POINTS = {
@@ -511,7 +511,7 @@ class ApprovedDemoData(unittest.TestCase):
         ):
             expected[key] = (None, value)
         expected["SKILL.PointLevels"] = (None, (3, 6, 9, 12, 15))
-        expected["COMBO.StepRatios"] = ("ratio", (".9", ".9", "1.3"))
+        expected["COMBO.StepRatios"] = ("ratio", (".75", ".75", "1.1"))
         expected["AIRDROP.LandSec"] = ("ms", ("40", "110", "200", "270", "360", "430"))
         expected["DAILY.DeliveryLandSec"] = ("ms", ("40", "75", "110", "155", "200", "235", "270", "315", "360", "395", "430", "460"))
         expected["SHOWDOWN.SprayRatchetSec"] = ("ms", ("1", "1.5"))
