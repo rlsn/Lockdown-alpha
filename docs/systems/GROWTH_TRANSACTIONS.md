@@ -1,52 +1,38 @@
 # 成长与奖励事务
 
-本页记录经验、等级、槽位开放、五维点数、被动牌与构筑牌、元素掉落、休息商店与死亡/野外奖励的权威契约（`LDProgressionRules`、`LDDevelopmentDirector`、`LDGrowthDirector`、`LDGrowthProtocol`）。数值以 [内容与数值](../demo/CONTENT_AND_BALANCE.md) 与 `SourceData/Demo/content.json` 为准。
+经验、点数、牌候选、构筑命令、商店与奖励的权威契约（`LDProgressionRules`、`LDDevelopmentDirector`、`LDGrowthDirector`、`LDGrowthProtocol`）。
+规则见 [App Spec §4](../APP_SPEC.md#4-经验与成长)，数值在 `content.json`。
 
-## 单一所有者与权威边界
+## 所有者与边界
 
-- `ALDDevelopmentDirector` 是每名参赛者本局成长状态（`FLDGrowthBuild`、XP、未分配属性点、待处理候选队列、牌库与已装牌、`BuildRevision`、回执表）的唯一权威所有者。
-- `ALDPlayerController` 只持有已接受的本人只读投影 `OwnerState.Progression`（`ReadOwnProgression()` const 访问器）与单在途请求跟踪；AI 经 `LDOpponentGateway` 读取自身投影并提交同一套 `FLDBuildCommand`。
-- 公开通道只包含名册、等级、K/D/A、目标贡献与可见对手当前 Q/W/E 的基础定义 ID（不含冷却、属性点、牌或候选）。局末 `MatchResult` 公布全员最终等级、Q/W/E 定义、和已分配五维点数数组（`TArray<int32>`）。
+- `ALDDevelopmentDirector` 是每人本局成长状态（`FLDGrowthBuild`、XP、点数、候选队列、牌库与已装牌、`BuildRevision`、回执表）的唯一所有者。
+- `ALDPlayerController` 只持有本人只读投影 `OwnerState.Progression` 与单在途请求；AI 经 `LDOpponentGateway` 提交同一套 `FLDBuildCommand`。
+- 公开通道只有名册、等级、K/D/A、目标贡献与可见对手 Q/W/E 的投送；不含冷却、点数、牌或候选。
 
-## 经验、升级、点数与候选生成
+## 候选生成
 
-- **累计 XP 与等级**：开局 L1、`XP=0`，阈值 `progression.xp_thresholds`（L1..L16 累计 `0..5340 XP`，分段曲线 L5 起每级额外 +30 斜率）。L16 封顶后继续累计合法 XP，每满 `GROWTH.MaxLevelPointsXP`（400）授予 `GROWTH.MaxLevelPoints`（2）属性点，不再升级或触发升级候选。
-- **开局与升级授予**：
-  - `BeginMatch`：授予 `GROWTH.OpeningPoints`（3）属性点，Q 槽装入默认卡面，并派生一次**开局构筑牌三选一**。
-  - 每升 1 级：授予 `GROWTH.PointsPerLevel`（3）属性点。
-  - 等级不开放技能槽：W、E 在 R1、R2 休息开放（`OpenRestSlots`）。
-  - 每升 3 级（`CARDS.OfferEveryLevels=3`，即 3/6/9/12/15 级）：各授予一次牌三选一（每张牌基础权重相同，按词汇加权 `1.2× / 1.8×` 无放回抽取，词汇并入已学技能的 `VocabMask`；牌组只出被动牌与构筑牌）；`SKILL.PointLevels`（同为 3/6/9/12/15 级）的每一级在同一提交里于该级普通牌组之后再排一组**构筑牌三选一**（来源 `ELDCardOfferSource::BuildCard`=15，`LDProgression::LevelUpOfferSources`）。没有技能点：等级、商店与审计营地都不再发技能点。其余升级等级不发牌选组，按 `ELEMENT.LevelDropChance`（8%）独立判一次元素掉落（见下文元素掉落）。野外存活时选牌、装卸牌与换卡面被拒绝（`FieldBuild`），新入队的三选一攒到休息或阵亡等待处理。
-- **不阻塞队列**：牌候选独立排队，不阻塞其他指令。
+- `BeginMatch` 授予开局点数、Q 槽默认卡面与一组开局构筑牌三选一。等级不开放技能槽（见[架构与网络](ARCHITECTURE_AND_NETWORKING.md#时间线与休息)）。
+- 升到 `CARDS.OfferEveryLevels` 整除的等级：一组牌三选一，`SKILL.PointLevels` 的等级在同一提交里再排一组构筑牌三选一（`ELDCardOfferSource::BuildCard`，`LDProgression::LevelUpOfferSources`）；
+  其他等级按 `ELEMENT.LevelDropChance` 判一次元素掉落。
+- **构筑牌三选一**只抽当前有合法宿主且装上仍放得出的构筑牌（`HasValidSkillHost`，与安装同一个 `CheckInstall`，不计容量）；不足少给，一张没有时改普通牌组，所以不会出现空组。
+- 候选独立排队，不阻塞其他指令；野外存活时新候选攒到休息或阵亡处理。
 
-## 构筑命令（`ELDBuildCommandKind`）与时机准入
+## 构筑命令
 
-所有构筑命令均验证 `FLDMatchContext`、`ContenderId`、`RequestId`（幂等回执重放）、`CatalogDigest`（32 字节 SHA-256）与 `ExpectedBuildRevision`：
+所有命令校验 `FLDMatchContext`、`ContenderId`、`RequestId`（幂等重放）、`CatalogDigest` 与 `ExpectedBuildRevision`。
+已退役的命令编号永不复用，入队即拒绝为 `CommandRetired`；命令清单见 `ELDBuildCommandKind`。
 
-| 命令 | 准入时机（含死亡等待与交战中） | 关键提交行为与回滚边界 |
-| --- | --- | --- |
-| `ChooseCardOffer` / `ChooseFinalMod` | 对局进行中随时（`ChooseFinalMod` 限 R3 候选存在时） | 构筑牌进入牌库 |
-| 已退役：`ActiveChoice`（1）、`LearnBlueprint`（2）、`ReplaceActive`（22）、`ForgetActive`（23）、`SkipActiveOffer`（26）、`RankUpSkill`（28）、`SellBlueprint`（29） | 编号永不复用 | 入队即拒绝为 `CommandRetired`（212） |
-| `AllocatePoints` | 对局进行中随时 | 按五维（体格/脸皮/力道/脑力/身手）非负增量一次校验并扣除未分配属性点；单项首次满 18 点自动激活对应关键石 |
-| `InstallCard` / `RemoveCard` / `SwapCard` | 对局进行中随时 | 构筑牌受总容量 `6 + floor((L-1)/3)`（L16 为 11 格）与宿主形态/控制/命中类型约束；`Y25` 绑定元素 |
-| `SwapSlots` | 对局进行中随时 | 互换两个 Q/W/E 槽位上的技能及其附着构筑牌，不重置或串槽冷却轨道 |
-| `SetDelivery`（40） | 对局进行中随时 | 把本槽的白板卡面行（`Option`，`craft_<槽>_<卡面>`）放进 `Slot`：未解锁的槽回 `SlotLocked`，已有卡面则换掉（回执 `ForgottenId`），能装在新卡面上的牌留在原槽，其余退回牌库（`UninstalledCards`）；其他槽的行或同一行回 `InvalidOption`。规则见 [白板技能合成](COMBAT_AND_GROWTH.md#白板技能合成) |
-| `Respec` | **仅休息室规划窗** | 支持全退或按五维单退指定点数（客户端 `ULDStatBar` 支持混合退点+加点批处理，并对 >255 点拆批发送）；跌破 18 点即失去对应关键石 |
-| `ShopBuy` / `ShopRefresh` | **仅休息室规划窗**（R0 不开商店；R1–R3 开放） | 消耗未分配属性点（打折日 `ceil(price * 0.5)` 且 ≥1；首刷 0 点免费，同次休息每刷 +1 点）；货架只卖牌，无可用宿主的牌也会入库并在 UI 提示宿主缺失；构筑牌项（`ShopSkillPointSlot`，价格 `SHOP.SkillPointPrice`）在同一提交里排一组 `BuildCard` 三选一，整局 `SHOP.SkillPointMaxPerMatch` 次后拒绝为 `BuildCardLimit`（203） |
+- `Respec`、`ShopBuy`、`ShopRefresh` 只在休息规划窗（R0 不开商店）；其余构筑命令在休息与阵亡等待开放，加点任何时候开放。
+- `SetDelivery` 把本槽的白板卡面行放进槽：未解锁回 `SlotLocked`，能装在新卡面上的牌留下，其余退回牌库。
+- 商店的构筑牌三选一项（`ShopSkillPointSlot`）整局超过 `SHOP.SkillPointMaxPerMatch` 次后拒绝为 `BuildCardLimit`。
+- 会改动正在前摇的本人技能的变更回 `SkillWindingUp`。每次改变构筑先调 `ALDCombatDirector::PrepareBuildChange` 算单次属性投影与生命同比换算
+  （活体缩到 0 时 `NumericUnderflow` 整笔拒绝），成功后再与成长账本原子提交。
 
-**构筑牌三选一**（`DrawCardOfferForSource(BuildCard)`）：只抽已学白板技能能装上、且装上后该技能仍放得出的构筑牌（`HasValidSkillHost`，与安装同一个 `CheckInstall`，不计容量），按 `CARDS.OfferSize` 抽；可装的不足时少给几张，一张都没有时按普通牌组抽，所以不会出现空组。重抽与普通牌组同规则，抽牌时再次判断。
+## 死亡与野外奖励
 
-会改动正在前摇的本人技能的构筑变更先回 `SkillWindingUp`（211，见[白板技能合成](COMBAT_AND_GROWTH.md#白板技能合成)）。每次改变构筑的操作均先调用 `ALDCombatDirector::PrepareBuildChange` 计算单次最终属性投影与最大生命同比换算 `floor(oldCurrent * newMax / oldMax)`（活体正血缩至 0 时返回 `NumericUnderflow` 整笔拒绝，不制造无主死亡），成功后再与成长账本原子提交。
-
-## 死亡奖励与野外事件奖励原子性
-
-- **唯一致死结算（`ALDGrowthDirector::CommitDeathReward`）**：以 `(Match, VictimIdentity, VictimLife)` 为唯一 `DeathKey` 去重。
-  - **野怪与 Boss**：XP 全额归最后一击的在局参赛者，**无助攻分摊**；不掉元素牌；Boss 改给五维各 +2 点（`ELDFieldRewardResult::StatBonus`）。
-  - **参赛者击杀**：同一事务内同时 Prepare 击杀者与全部 `REWARD.AssistWindowSec`（15 s）内有效助攻者。击杀者获全额 `floor((70 + 20*(L_victim - 1)) * 等级差系数)` XP（系数为 `1 - 0.12*(L_killer - L_victim)`，夹在 0.4–1.6，由 `LDProgression::LevelGapXP` 计算）、本野外段前 2 次击杀各获牌三选一（第 3 至第 5 次各改为 +1 属性点，之后不再有）、非终局按 `ELEMENT.KillDropChance` 判定一次元素掉落；若受害者正上热搜，额外获 `REWARD.BountyXP`（150）、+3 属性点与牌三选一。每名助攻者独立获得 `floor(0.5 * PlayerXP)` 与 +1 属性点，不稀释击杀者。
-- **元素掉落（`ALDDevelopmentDirector::RollElementDrop`）**：非发牌升级（`ELEMENT.LevelDropChance`，与升级同一提交）与终局之外的参赛者击杀（`ELEMENT.KillDropChance`）各按几率（`LDProgression::ElementDropHits`，种子 `ElementDropSeed`）排一组 `ELDCardOfferSource::ElementCard`（16）三选一：只抽能装上（且装上仍放得出）的元素类构筑牌，不足少给，一张没有时改抽任意构筑牌，再不行按普通牌组抽。野怪最后一击、Boss 与事件奖励不掉元素牌。
-- **野外事件奖励（`PayFieldReward` / `CommitOwedFieldReward`）**：空投、Boss 构筑奖、标记营地、小迷你旗、擂台、外卖柜、二手贩子、热搜存活点、审计营地构筑牌组（`ELDFieldRewardKind::BuildCardOffer`=12，每人每局 `AFFIX.AuditSkillPointsMax` 次）均按 `(EventKind, Serial)` 幂等记账；除悬赏击杀仍排一组牌三选一外，事件奖励都给属性点（`ELDFieldRewardResult::Points`，数额记在 `FLDFieldRewardView::Points`），不发牌、不掉元素牌；暂态锁定期间进入待付队列，由权威步重试兑现，终局冻结后停止重试。
-- **DEV 破格构筑预设（`LDDevelopmentDirector`）**：仅显式开启 `-LDDevTestMode` 时开放，包含 10 套一键预设（含 `Y05` 元素连锁、`K06` 双发核弹、`D10/D11` 冰道风筝、`Y17` 狂战吸血、`Y01/Y06` 反甲破盾、召唤物海及四套五维关键石流派），重置并装入对应等级、点数、各槽卡面与多份同名牌供实战手感验证。
-
-## 检查入口
-
-- 纯规则与目录：`Lockdown.Rules.DemoGrowth*`、`Lockdown.Rules.DemoAssist.*`、`Lockdown.Rules.HUDFlowSmoothness`、`Scripts/TestDemoContentImport.py`、`Scripts/TestBuildEvaluation.py`。
-- 拥有连接场景：`Scripts/RunDemoGrowthLinkCheck.ps1`（回执与视图同步、一次真实击杀）、`Scripts/RunDemoCampCheck.ps1`；分层与边界见[验证手册](VERIFICATION.md#成长的四层验证)。
+- **唯一致死结算**（`ALDGrowthDirector::CommitDeathReward`）：以 `DeathKey` 去重。
+  - 野怪与 Boss：XP 全归最后一击，没有助攻分摊，不掉元素牌；Boss 改给五维加点（`ELDFieldRewardResult::StatBonus`）。
+  - 参赛者击杀：同一事务内 Prepare 击杀者与窗口内全部助攻者。等级差系数由 `LDProgression::LevelGapXP` 计算；悬赏、每段击杀额外奖励与元素掉落在同一提交。助攻者不稀释击杀者。
+- **元素掉落**（`RollElementDrop`，种子 `ElementDropSeed`）：排一组 `ELDCardOfferSource::ElementCard` 三选一，只抽装得上的元素类构筑牌，不足少给，再退到任意构筑牌，再退到普通牌组。
+- **野外事件奖励**（`PayFieldReward` / `CommitOwedFieldReward`）按 `(EventKind, Serial)` 幂等记账，都给属性点（悬赏击杀仍排一组牌）；暂态锁定时进入待付队列由权威步重试，终局冻结后停止。
+- **DEV 质变预设**（`LDBreakoutPresets`）只在 DEV 测试会话开放，重置并装入对应等级、点数、卡面与牌，供手感验证。
