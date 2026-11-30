@@ -115,7 +115,7 @@ bool LDAudio::ParseSkillVoiceId(const FString& Id, ELDSkillVoice& Out)
 
 bool LDAudio::MusicTrackLoops(ELDMusicTrack Track)
 {
-    return Track == ELDMusicTrack::Menu || Track == ELDMusicTrack::Escalation;
+    return Track == ELDMusicTrack::Menu || Track == ELDMusicTrack::Farm || Track == ELDMusicTrack::Escalation;
 }
 
 bool LDAudio::CueLoops(ELDAudioCue Cue)

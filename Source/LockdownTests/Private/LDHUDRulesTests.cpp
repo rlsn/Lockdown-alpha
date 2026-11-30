@@ -1933,6 +1933,10 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
+    // The rule fixture registers no display text: the stat hover names stats by their stable ids and reports each id once
+    // per process. A probe id no other test reads makes the report occur whatever the test order.
+    AddExpectedMessage(TEXT("LD_HUD_DISPLAY_TEXT_MISSING"),ELogVerbosity::Error,EAutomationExpectedMessageFlags::Contains,0,false);
+    {FString ProbeText;LDHUD::ContentText(&Content,TEXT("hud_flow_smoothness_probe"),false,ProbeText);}
 
     // 1) Minimap spawn badge hit-testing (#331 §1.3), OwnFootZ camera frustum plane (#329 §2.4), and semantic blocker overlay (#329 §2.2).
     {
@@ -2208,7 +2212,8 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
     FLDPublicMatchView Public;Public.Generation=1;Public.Phase=ELDMatchPhase::CaptureOpen;
     const FGuid SelfId(1,0,0,1),RivalId(2,0,0,2);
     Public.Leader.Leader=RivalId;Public.Leader.LeaderLevel=8;
-    Public.GraffitiOwner=RivalId;Public.CircleState=ELDCircleState::Guarded;Public.GuardDueAtMs=14000;
+    // A quarter of the guard left at NowMs = 8000 (held 3/4).
+    Public.GraffitiOwner=RivalId;Public.CircleState=ELDCircleState::Guarded;Public.GuardDueAtMs=8000+Content.Parameters.CaptureGuardMs/4;
     FLDLobbyView Lobby;Lobby.Members={{SelfId,TEXT("我方"),ELDContenderKind::Human,true,true},{RivalId,TEXT("敌王"),ELDContenderKind::Human,false,true}};
     FLDKillFeedView Feed;
     TMap<FGuid,LDHUD::FTacticalSighting> Sightings;

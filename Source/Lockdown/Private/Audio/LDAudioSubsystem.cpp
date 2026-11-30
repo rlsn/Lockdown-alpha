@@ -370,18 +370,19 @@ bool ULDAudioSubsystem::SetMusic(const FLDMusicRequest& Request)
     const ELDMusicTrack Previous = MusicTrack;
     MusicTrack = Request.Track;
     USoundWave* Sound = Request.Track == ELDMusicTrack::None ? nullptr : MusicSounds[Index].Get();
-    // A one-shot track joined past its end has nothing left to play (for example a late entry after the farm track).
+    // A one-shot track joined past its end has nothing left to play; a looping one joins at the same point of its loop.
     const bool bPastEnd = Sound && !Sound->bLooping && Request.StartSec >= Sound->Duration;
+    const float StartSec = Sound && Sound->bLooping && Sound->Duration > 0.f ? FMath::Fmod(Request.StartSec, Sound->Duration) : Request.StartSec;
     if (Sound && !bPastEnd)
     {
         // Persisting across level transitions lets the menu loop carry on from the main menu into the lobby and back.
-        MusicComponent = UGameplayStatics::CreateSound2D(World, Sound, 1.f, 1.f, Request.StartSec, nullptr, true, false);
+        MusicComponent = UGameplayStatics::CreateSound2D(World, Sound, 1.f, 1.f, StartSec, nullptr, true, false);
         if (!MusicComponent)
         {
             UE_LOG(LogLDContent, Warning, TEXT("LD_AUDIO_MUSIC_UNAVAILABLE %s could not start."), *LDAudio::MusicTrackId(Request.Track));
             return false;
         }
-        MusicComponent->Play(Request.StartSec);
+        MusicComponent->Play(StartSec);
     }
     UE_LOG(LogLDContent, Display, TEXT("LD_AUDIO_MUSIC from=%s to=%s start=%.2f%s"), *LDAudio::MusicTrackId(Previous),
         *LDAudio::MusicTrackId(Request.Track), Request.StartSec, bPastEnd ? TEXT(" past-end") : TEXT(""));

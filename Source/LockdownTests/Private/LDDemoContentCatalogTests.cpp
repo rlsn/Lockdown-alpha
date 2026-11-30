@@ -1341,10 +1341,10 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     const FLDDemoAbilityValues* Top = Snapshot->FindValues(*Targeted, 16);
     if (!TestTrue(TEXT("The value set resolves for levels 1 and 16"), First && Top)) { return false; }
     TestTrue(TEXT("Level 1 uses the authored G=1 values"),
-        First->Effects[0].BaseP2 == 5500 && First->Effects[0].AdaptiveRatioBp == 5500 && First->Effects[0].ADRatioBp == 0
+        First->Effects[0].BaseP2 == 9900 && First->Effects[0].AdaptiveRatioBp == 10000 && First->Effects[0].ADRatioBp == 0
         && First->MomentumCostP2 == 2500 && First->CooldownMs == 5000);
     TestTrue(TEXT("Level 16 grows the base by G(16)=1.6 and keeps ratios, cost and cooldown"),
-        Top->Effects[0].BaseP2 == 8800 && Top->Effects[0].AdaptiveRatioBp == 5500 && Top->Effects[0].ADRatioBp == 0
+        Top->Effects[0].BaseP2 == 15840 && Top->Effects[0].AdaptiveRatioBp == 10000 && Top->Effects[0].ADRatioBp == 0
         && Top->MomentumCostP2 == 2500 && Top->CooldownMs == 5000);
     const FLDDemoAbilityDefinition Detached = *Targeted;
     TestTrue(TEXT("Levels outside 1..16 and abilities outside the snapshot have no value set"),

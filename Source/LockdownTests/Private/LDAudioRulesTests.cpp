@@ -372,8 +372,8 @@ bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
     }
     ELDMusicTrack ParsedTrack=ELDMusicTrack::None;
     TestFalse(TEXT("Music ids are case-sensitive and None is not a track"),LDAudio::ParseMusicTrackId(TEXT("menu"),ParsedTrack)||LDAudio::ParseMusicTrackId(TEXT("None"),ParsedTrack));
-    TestTrue(TEXT("Menu and Escalation loop, Farm plays once"),LDAudio::MusicTrackLoops(ELDMusicTrack::Menu)&&LDAudio::MusicTrackLoops(ELDMusicTrack::Escalation)
-        &&!LDAudio::MusicTrackLoops(ELDMusicTrack::Farm)&&!LDAudio::MusicTrackLoops(ELDMusicTrack::None));
+    TestTrue(TEXT("Menu, Farm and Escalation loop"),LDAudio::MusicTrackLoops(ELDMusicTrack::Menu)&&LDAudio::MusicTrackLoops(ELDMusicTrack::Escalation)
+        &&LDAudio::MusicTrackLoops(ELDMusicTrack::Farm)&&!LDAudio::MusicTrackLoops(ELDMusicTrack::None));
     auto* Master=NewObject<USoundClass>();auto* MusicClass=NewObject<USoundClass>();auto* Mix=NewObject<USoundMix>();auto* Catalog=NewObject<ULDAudioCatalog>();
     auto* SfxClass=NewObject<USoundClass>();auto* UIClass=NewObject<USoundClass>();
     auto Fill=[&]()
@@ -446,7 +446,7 @@ bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
     Fill();Catalog->Music[1].Sound=nullptr;TestFalse(TEXT("A music track without sound is an error"),Catalog->Resolve(Out,Error));
     Fill();Catalog->Music[0].Sound->SoundClassObject=Master;TestFalse(TEXT("Music routed straight to the master class is an error"),Catalog->Resolve(Out,Error));
     Fill();Catalog->Music[0].Sound->bLooping=false;TestFalse(TEXT("A menu track that does not loop is an error"),Catalog->Resolve(Out,Error));
-    Fill();Catalog->Music[1].Sound->bLooping=true;TestFalse(TEXT("A looping farm track is an error"),Catalog->Resolve(Out,Error));
+    Fill();Catalog->Music[1].Sound->bLooping=false;TestFalse(TEXT("A farm track that does not loop is an error"),Catalog->Resolve(Out,Error));
     Fill();Catalog->Music[2].Sound->Duration=0.f;TestFalse(TEXT("A music track without audio is an error"),Catalog->Resolve(Out,Error));
     return true;
 }
@@ -499,16 +499,8 @@ bool FLDAudioCatalogAssetTest::RunTest(const FString& Parameters)
         &&Catalog->MusicClass->GetPathName()==ULDAudioCatalog::MusicClassPath&&Catalog->SfxClass&&Catalog->UIClass
         &&Catalog->SfxClass->GetPathName()==ULDAudioCatalog::SfxClassPath&&Catalog->UIClass->GetPathName()==ULDAudioCatalog::UIClassPath);
     if(!bResolved){return false;}
-    // The farm track restarts with every field segment and the rest that follows fades it out, so a longer track is cut
-    // cleanly while a shorter one would leave the end of the segment silent.
-    TSharedPtr<const FLDDemoContentSnapshot> Content;
-    if(!LDTestApprovedFixture::Read(*this,Content)){return false;}
-    int64 LongestMs=0;
-    for(const int64 Ms:Content->Get().Parameters.FieldSegmentsMs){LongestMs=FMath::Max(LongestMs,Ms);}
-    const float SegmentSec=float(LongestMs)/1000.f;
-    const float FarmSec=Out.Music[int32(ELDMusicTrack::Farm)]->Duration;
-    TestTrue(FString::Printf(TEXT("The farm track (%.2f s) covers the longest field segment (%.0f s)"),FarmSec,SegmentSec),
-        FarmSec>=SegmentSec);
+    // The farm track restarts with every field segment and loops until the rest that follows fades it out.
+    TestTrue(TEXT("The imported farm track loops"),Out.Music[int32(ELDMusicTrack::Farm)]->bLooping);
     return true;
 }
 #endif
