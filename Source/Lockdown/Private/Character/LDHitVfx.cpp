@@ -608,6 +608,8 @@ const TCHAR* LDSliceVfx::SystemName(ESystem System)
     case ESystem::RingNext: return TEXT("NS_LDRingNext");
     case ESystem::CritBurst: return TEXT("NS_LDCritBurst");
     case ESystem::ReturnState: return TEXT("NS_LDReturnState");
+    case ESystem::RotHit: return TEXT("NS_LDRotHit");
+    case ESystem::SwapArrive: return TEXT("NS_LDSwapArrive");
     default: return TEXT("");
     }
 }

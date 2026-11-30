@@ -927,6 +927,12 @@ bool ULDHumanoidVisualComponent::ShowSkillHit(const FPendingImpact& Impact, cons
             1.2f * Look.Seconds, Look, Age);
         return true;
     }
+    if (LDCastLook::MainElement(Match.Cast.Elements) == ELDDemoElement::Rot)
+    {
+        Impacts->Play(LDSliceVfx::ESystem::RotHit, *this, From, Chest, LDSliceVfx::ElementInk(uint8(ELDCombatElement::Rot)), 70.f * Look.Size,
+            Look.Seconds, Look, Age);
+        return true;
+    }
     // Every other plain magic hit: the heavier Niagara hit in the strike's ink until its skill has a hit of its own (the old
     // magenta star and sigil layers are retired).
     Impacts->Hit(*this, Chest - Dir * 100.f, Chest, true, Look, Age);
@@ -962,6 +968,13 @@ bool ULDHumanoidVisualComponent::ShowSliceImpact(const FPendingImpact& Impact, c
     {
         Impacts->Play(Systems.Hit, *this, Chest - Dir * 100.f, Chest, LDSliceVfx::StrikeTint(Look), 70.f * Look.Size, 1.2f * Look.Seconds, Look, Age);
         if (Systems.HitDust > 0.f && Age < .2f) { Impacts->PlayPack(LDSliceVfx::EPack::DustRing, Impacts->FloorUnder(Feet) + FVector(0, 0, 4.f), Systems.HitDust * Look.Size); }
+        return false;
+    }
+    // A rot cast's plain hit without a module hit of its own: the rot hit in place of the heavier generic one.
+    if (Match.Strike == LDSliceVfx::EStrike::Skill && Impact.Look == ELDObservedHitLook::None && LDCastLook::MainElement(Match.Cast.Elements) == ELDDemoElement::Rot)
+    {
+        Impacts->Play(LDSliceVfx::ESystem::RotHit, *this, Chest - Dir * 100.f, Chest, LDSliceVfx::ElementInk(uint8(ELDCombatElement::Rot)), 70.f * Look.Size,
+            Look.Seconds, Look, Age);
         return false;
     }
     const LDSliceVfx::EStrike Visual = Strike == LDSliceVfx::EStrike::Skill && Impact.Look == ELDObservedHitLook::None ? LDSliceVfx::EStrike::Finisher : Strike;
@@ -1228,8 +1241,8 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 }
                 if (bImpactOn && Age < .3f && (Impact.Flags & LDObservation::Swapped))
                 {
-                    // A swap: the struck body arrives with a short light at the chest and a dark scuff where it lands.
-                    Impacts->Play(LDSliceVfx::ESystem::Knockout, *this, Impacts->FloorUnder(At), At, FLinearColor(.85f, .9f, 1.f), 60.f, 1.f,
+                    // A swap: the moved body lands with a cool flash through it, a ring drawing in and a dark scuff where it lands.
+                    Impacts->Play(LDSliceVfx::ESystem::SwapArrive, *this, Impacts->FloorUnder(At), At, FLinearColor(.85f, .9f, 1.f), 60.f, 1.f,
                         Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, false, bOwnBody), Age);
                 }
                 if (bImpactOn && Age < .3f && (Impact.Flags & LDObservation::ShieldBroken))

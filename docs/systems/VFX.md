@@ -277,6 +277,7 @@
 5. **运行时**：战斗的 `LDSliceVfx`（配方）和 `LDImpactFx`（池化与生成）消费实际事件，按 [§0](#0-niagara-强制规范) 接到对应 Niagara 资产或特效蓝图。
 6. **实机验证**：
    - 采集：`.\Scripts\CaptureDemoArt.ps1 -Width 1920 -Height 1080 -CombatVfx -VfxProof chain,hit,swing,field -ProofLabel <名字>`，场景固定，包括多人同时出手和日照地面。
+     白板技能的分层外观用 `-VfxProof cast`：四种投送各自的打击、位移重击与控制重击前摇，五种主元素的命中，推开、拉近、交换三种模块命中，以及一个他人的重击。
    - 证据：`python Scripts/MakeVfxProofEvidence.py` 生成对比图、30 fps 实时 mp4 和慢放版。
    - 性能：每种跑 3 次，记录变化范围。
    - 以正常速度、游戏尺度判断。同一台机器同一时间只跑一个渲染采集。
@@ -333,8 +334,8 @@
 | 投送 · 投掷 | `GroundPoint` | 重砸族（无专属动作）；前摇 `NS_LDCastAim`；落点由服务器的落点预告画出（`BookShadow`，落点半径） | IMPLEMENTED |
 | 投送 · 自身 | `Self` | 动作 `QN_Sword_Block`（架势族）；有自身范围时前摇 `NS_LDSeetheTell`、释放 `NS_LDSeetheBurst`，半径取合成范围；没有范围时前摇 `NS_LDCastBrace`、释放 `NS_LDBraceRelease` | IMPLEMENTED |
 | 元素 | 主元素 + 其余点缀 | 主元素给前摇、释放与冲刺拖尾上色（`LDHitVfx::CastLookOf`、`ElementInk`），瞄准类释放的爆发换成该元素的预设；第一个点缀元素在脚下加一圈 `NS_LDCastBrace` | IMPLEMENTED |
-| 元素命中附着 | 主元素 | 水：命中归到 `Hose` 击打，`NS_LDWaterHit`；电：归到 `Zap` 击打，`NS_LDChain` 从手或上一个被击者连过来；冰：`NS_LDChillHit`；火：`NS_LDFireHit`（按命中外观） | IMPLEMENTED |
-| 效果模块 | 击退、拉近、眩晕、减速、区域、书包、陷阱、护盾、治疗、交换、反射、弹跳、回旋、穿透、冲撞、增益（`LDCastLook::EOp`） | 命中按模块取（`LDSliceVfx::SkillSystemsOf`）：推开 `NS_LDRamHit` + 尘环 0.5，拉近 `NS_LDGrabHit` + 尘环 0.32；交换的受击带命中标志 `Swapped`，落位处 `NS_LDKnockout` 一闪；治疗在释放时给施法者拾取光；区域、书包墙与陷阱是服务器公开的地面效果（§7.5、§7.8）；控制与位移状态见 §7.6 | IMPLEMENTED |
+| 元素命中附着 | 主元素 | 水：命中归到 `Hose` 击打，`NS_LDWaterHit`；电：归到 `Zap` 击打，`NS_LDChain` 从手或上一个被击者连过来；冰：`NS_LDChillHit`；火：`NS_LDFireHit`（按命中外观）；腐：`NS_元素_腐命中`（湿拍、酸液沿击打方向迸溅落地、躯干上几个水泡、下沉的浊雾），没有模块命中时代替通用重击命中 | IMPLEMENTED |
+| 效果模块 | 击退、拉近、眩晕、减速、区域、书包、陷阱、护盾、治疗、交换、反射、弹跳、回旋、穿透、冲撞、增益（`LDCastLook::EOp`） | 命中按模块取（`LDSliceVfx::SkillSystemsOf`）：推开 `NS_LDRamHit` + 尘环 0.5，拉近 `NS_LDGrabHit` + 尘环 0.32；交换的受击带命中标志 `Swapped`，被移动的身体落位处播 `NS_技能_交换落位`（一道冷光穿身、地面收拢细圈、暗擦痕；施法者一端没有公开的落点，不画）；治疗在释放时给施法者拾取光；区域、书包墙与陷阱是服务器公开的地面效果（§7.5、§7.8）；控制与位移状态见 §7.6 | IMPLEMENTED |
 | 威胁档 | `None` / `Strike` / `Heavy` | 重：脚下加一圈 150 cm `NS_LDCastBrace`，颜色按标记（控制金、位移红、纯伤害热橙），前摇边缘亮度 ×`HeavyEdgeGlow`；位移的自身范围再在半径处加 `NS_LDRingDanger` | IMPLEMENTED |
 
 - 多元素的配色、点缀圈和重击前摇是否够清楚，需要实机画面检查。
