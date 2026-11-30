@@ -2,6 +2,7 @@
 #include "LDEditorLog.h"
 #include "LDSceneAuthoringLibrary.h"
 #include "Art/LDStaticScene.h"
+#include "World/LDLayoutPoint.h"
 
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDDemoEntry.h"
@@ -514,9 +515,28 @@ bool LDDemoWorldBuilder::RefreshLayoutPoints(UWorld& World,const FLDDemoWorldGeo
     for(const auto& Camp:Previous.Anchors)
     {if(Camp.Kind==ELDDemoWorldAnchorKind::Camp){for(const auto& Home:Camp.Members){CampHomes.Add(FName(*Home.Id));}}}
     TMap<FName,AActor*> Homes,Anchors;
+    // A member home attached to a camp centre is that camp's "<camp>_<slot>" (LDStaticScene::CampMemberId). A copied
+    // camp's members still carry the original's saved tag; the refresh rewrites it to the derived id and records its slot.
+    int32 Retagged=0;
     for(AActor* Actor:World.PersistentLevel->Actors)
     {
-        if(!Actor){continue;}
+        if(!Actor||Actor->IsEditorOnly()){continue;}
+        FString Derived;int32 Slot=INDEX_NONE;
+        if(!LDStaticScene::CampMemberId(*Actor,*Geometry,Derived,Slot,Error)){return false;}
+        const FString Saved=LDStaticScene::Value(*Actor,TEXT("LDSceneMember:"));
+        if(Saved.IsEmpty()||Derived==Saved){continue;}
+        for(FName& Tag:Actor->Tags)
+        {if(Tag.ToString().StartsWith(TEXT("LDSceneMember:"))){Tag=FName(*(FString(TEXT("LDSceneMember:"))+Derived));}}
+        if(LDStaticScene::Value(*Actor,TEXT("LDSceneMemberSlot:")).IsEmpty()){Actor->Tags.Add(FName(*FString::Printf(TEXT("LDSceneMemberSlot:%d"),Slot)));}
+        Actor->Modify();
+        UE_LOG(LogLDEditor,Display,TEXT("LD_LAYOUT_MEMBER_RETAGGED actor=%s label=%s camp=%s old=%s new=%s"),*Actor->GetName(),
+            *Actor->GetActorLabel(),*LDStaticScene::Value(*Actor->GetAttachParentActor(),TEXT("LDSceneAnchor:")),*Saved,*Derived);
+        ++Retagged;
+    }
+    for(AActor* Actor:World.PersistentLevel->Actors)
+    {
+        // Editor-only reference copies are stripped at cook and never projected; they hold no live identity.
+        if(!Actor||Actor->IsEditorOnly()){continue;}
         for(const FName Tag:Actor->Tags)
         {
             const FString Text=Tag.ToString();
@@ -526,9 +546,18 @@ bool LDDemoWorldBuilder::RefreshLayoutPoints(UWorld& World,const FLDDemoWorldGeo
             {const FName Id(*Text.Mid(14));if(CampAnchors.Contains(Id)){if(Anchors.Contains(Id)){return Fail(Error,TEXT("Duplicate camp anchor: ")+Id.ToString());}Anchors.Add(Id,Actor);}}
         }
     }
-    // A deleted existing point is an authoring error, not permission to recreate it at a generator coordinate.
+    // A deleted existing point is an authoring error, not permission to recreate it at a generator coordinate. A deleted
+    // existing camp (its centre gone from the level, e.g. an original kept only as its copies' prototype) is dropped as
+    // the projection drops it, members and all.
+    const auto Deleted=[&](const FString& CampId)
+    {return !Anchors.Contains(FName(*CampId))&&Previous.Anchors.ContainsByPredicate([&](const auto& Old){return Old.Id==CampId&&Old.Kind==ELDDemoWorldAnchorKind::Camp;});};
+    // An authored camp's members are the homes attached to it (LDStaticScene projection); the refresh neither requires
+    // nor adds generator homes there.
+    const auto Authored=[&](const FString& CampId)
+    {const auto* Centre=Cast<ALDLayoutPoint>(Anchors.FindRef(FName(*CampId)));return Centre&&Centre->bUseAuthoredCampMembers;};
     for(const auto& Camp:Previous.Anchors)
     {
+        if(Camp.Kind!=ELDDemoWorldAnchorKind::Camp||Deleted(Camp.Id)||Authored(Camp.Id)){continue;}
         for(const auto& Home:Camp.Members)
         {if(!Homes.Contains(FName(*Home.Id))){return Fail(Error,TEXT("Missing existing camp member home: ")+Home.Id);}}
     }
@@ -536,6 +565,7 @@ bool LDDemoWorldBuilder::RefreshLayoutPoints(UWorld& World,const FLDDemoWorldGeo
     for(const auto& Camp:Geometry->Anchors)
     {
         if(Camp.Kind!=ELDDemoWorldAnchorKind::Camp){continue;}
+        if(Deleted(Camp.Id)||Authored(Camp.Id)){continue;}
         const auto* Anchor=Anchors.FindRef(FName(*Camp.Id));
         if(!Anchor){return Fail(Error,TEXT("Missing saved semantic camp anchor: ")+Camp.Id);}
         FVector Baseline;if(!Camp.PositionCm.ToVector(Baseline,Error)){return false;}
@@ -564,13 +594,23 @@ bool LDDemoWorldBuilder::RefreshLayoutPoints(UWorld& World,const FLDDemoWorldGeo
         Point->SetActorLocation(Addition.Position);Point->SetActorLabel(Addition.Id.ToString());
     }
     // Every other layout point by its semantic id: player starts by their start tag, the rest by LDSceneAnchor tags.
+    // A point is live when the definition declares it or the play projection instances it from the level: a point whose
+    // LDScenePrototypeAnchor names a declared camp or airdrop, or a shared training dummy (LDStaticScene). The rest is
+    // stale; the layout belongs to its author, so a stale point is reported for him to delete, never destroyed here.
     TSet<FString> Declared;
     for(const auto& Anchor:Geometry->Anchors){Declared.Add(Anchor.Id);}
+    const auto Instanced=[&](const AActor& Actor)
+    {
+        if(const auto* Layout=Cast<ALDLayoutPoint>(&Actor);Layout&&Layout->bSharedTrainingDummy){return true;}
+        const FString PrototypeId=LDStaticScene::Value(Actor,TEXT("LDScenePrototypeAnchor:"));
+        return !PrototypeId.IsEmpty()&&Geometry->Anchors.ContainsByPredicate([&](const auto& A)
+        {return A.Id==PrototypeId&&(A.Kind==ELDDemoWorldAnchorKind::Camp||A.Kind==ELDDemoWorldAnchorKind::Airdrop);});
+    };
     TSet<FString> Saved;
-    TArray<AActor*> Retired;
+    TArray<AActor*> Stale;
     for(AActor* Actor:World.PersistentLevel->Actors)
     {
-        if(!Actor){continue;}
+        if(!Actor||Actor->IsEditorOnly()){continue;}
         if(const auto* Start=Cast<APlayerStart>(Actor)){Saved.Add(Start->PlayerStartTag.ToString());continue;}
         for(const FName Tag:Actor->Tags)
         {
@@ -581,22 +621,31 @@ bool LDDemoWorldBuilder::RefreshLayoutPoints(UWorld& World,const FLDDemoWorldGeo
             // A copied optional point repeats its original's tag; it stands for the same derived id the projection gives
             // it (LDStaticScene::OptionalCopyId, same actor order), so the refresh never adds a second point there.
             if(Saved.Contains(Id)&&LDDemoWorld::OptionalKindOf(Id,Optional)){Id=LDStaticScene::OptionalCopyId(Id,Actor->GetName());}
-            if(!Declared.Contains(Id)&&!LDDemoWorld::OptionalKindOf(Id,Optional)){Retired.Add(Actor);}
+            if(!Declared.Contains(Id)&&!LDDemoWorld::OptionalKindOf(Id,Optional)&&!Instanced(*Actor)){Stale.Add(Actor);}
             Saved.Add(Id);
         }
     }
+    // Only a new identity is added. A deleted existing required point is an authoring error, never recreated at a stale
+    // coordinate; every one is named before anything is added. What the projection takes from the saved level stays
+    // deleted: optional points and airdrop points (dropped, optional minimum enforced) and field spawns (the saved
+    // PlayerStarts are the roster, its size enforced). Camps are handled above; dorms are no layout points.
+    const auto Skipped=[&](const FLDDemoWorldAnchor& Anchor)
+    {return Anchor.Kind==ELDDemoWorldAnchorKind::Camp||Anchor.Kind==ELDDemoWorldAnchorKind::Dorm||Saved.Contains(Anchor.Id);};
+    const auto Existing=[&](const FLDDemoWorldAnchor& Anchor)
+    {return Previous.Anchors.ContainsByPredicate([&](const auto& Old){return Old.Id==Anchor.Id;});};
+    TArray<FString> Missing;
+    for(const auto& Anchor:Geometry->Anchors)
+    {
+        ELDDemoWorldAnchorKind Optional;
+        if(Skipped(Anchor)||!Existing(Anchor)||LDDemoWorld::OptionalKindOf(Anchor.Id,Optional)
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::Airdrop||Anchor.Kind==ELDDemoWorldAnchorKind::Spawn){continue;}
+        Missing.Add(Anchor.Id);
+    }
+    if(!Missing.IsEmpty()){return Fail(Error,TEXT("Missing existing layout points: ")+FString::Join(Missing,TEXT(", ")));}
     int32 Added=0;
     for(const auto& Anchor:Geometry->Anchors)
     {
-        if(Anchor.Kind==ELDDemoWorldAnchorKind::Camp||Saved.Contains(Anchor.Id)){continue;}
-        // Only a new identity is added. A deleted existing required point is an authoring error, never recreated at a
-        // stale coordinate; a deleted existing optional point stays deleted (the projection enforces its minimum).
-        if(Previous.Anchors.ContainsByPredicate([&](const auto& Old){return Old.Id==Anchor.Id;}))
-        {
-            ELDDemoWorldAnchorKind Optional;
-            if(LDDemoWorld::OptionalKindOf(Anchor.Id,Optional)){continue;}
-            return Fail(Error,TEXT("Missing existing layout point: ")+Anchor.Id);
-        }
+        if(Skipped(Anchor)||Existing(Anchor)){continue;}
         FVector Position;if(!Anchor.PositionCm.ToVector(Position,Error)){return false;}
         if(Anchor.Kind==ELDDemoWorldAnchorKind::Spawn)
         {
@@ -614,11 +663,15 @@ bool LDDemoWorldBuilder::RefreshLayoutPoints(UWorld& World,const FLDDemoWorldGeo
         Point->SetActorLocation(Position);Point->SetActorLabel(Anchor.Id);
         ++Added;
     }
-    for(AActor* Actor:Retired){World.EditorDestroyActor(Actor,true);}
-    if((!Additions.IsEmpty()||Added>0||!Retired.IsEmpty()) && !UEditorLoadingAndSavingUtils::SaveMap(&World,LDDemoEntry::WorldMap))
+    for(const AActor* Actor:Stale)
+    {
+        UE_LOG(LogLDEditor,Warning,TEXT("LD_LAYOUT_POINT_STALE actor=%s label=%s anchor=%s (no definition or projection uses it; delete it in the editor)"),
+            *Actor->GetName(),*Actor->GetActorLabel(),*LDStaticScene::Value(*Actor,TEXT("LDSceneAnchor:")));
+    }
+    if((!Additions.IsEmpty()||Added>0||Retagged>0) && !UEditorLoadingAndSavingUtils::SaveMap(&World,LDDemoEntry::WorldMap))
     {return Fail(Error,TEXT("Could not save the layout point changes."));}
-    UE_LOG(LogLDEditor,Display,TEXT("LD_LAYOUT_POINTS_REFRESHED member_homes_added=%d points_added=%d points_removed=%d scope=semantic_layout_points_only"),
-        Additions.Num(),Added,Retired.Num());
+    UE_LOG(LogLDEditor,Display,TEXT("LD_LAYOUT_POINTS_REFRESHED member_homes_added=%d member_homes_retagged=%d points_added=%d points_stale=%d scope=semantic_layout_points_only"),
+        Additions.Num(),Retagged,Added,Stale.Num());
     return true;
 }
 

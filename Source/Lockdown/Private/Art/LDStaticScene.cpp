@@ -116,6 +116,45 @@ FString LDStaticScene::OptionalCopyId(const FString& Id, const FString& ObjectNa
     return Id.Left(63 - Suffix.Len()) + Suffix;
 }
 
+bool LDStaticScene::CampMemberId(const AActor& Actor, const FLDDemoWorldGeometry& Base, FString& OutId, int32& OutSlot, FString& Error)
+{
+    OutId = Value(Actor, TEXT("LDSceneMember:"));
+    OutSlot = INDEX_NONE;
+    const AActor* Parent = Actor.GetAttachParentActor();
+    if (OutId.IsEmpty() || !Parent) { return true; }
+    const FString PrototypeId = Value(*Parent,TEXT("LDScenePrototypeAnchor:"));
+    const auto* Prototype = Base.Anchors.FindByPredicate([&](const auto& A) { return A.Id == PrototypeId; });
+    int32 Slot = INDEX_NONE;
+    const auto* Centre = Cast<ALDLayoutPoint>(Parent);
+    const bool bAuthored = Centre && Centre->bUseAuthoredCampMembers;
+    if (bAuthored)
+    {
+        const FString Text=Value(Actor,TEXT("LDSceneMemberSlot:"));
+        Slot=FCString::Atoi(*Text);
+        if (Slot<0 || FString::FromInt(Slot)!=Text)
+        {
+            Error = TEXT("Authored camp member needs a nonnegative integer slot: ")+Actor.GetPathName();
+            return false;
+        }
+    }
+    else if (Prototype)
+    {
+        Slot = Prototype->Members.IndexOfByPredicate([&](const auto& M) { return M.Id == OutId; });
+        if (Slot==INDEX_NONE)
+        {
+            // The saved slot survives renumbering and copying a complete group.
+            const FString Text=Value(Actor,TEXT("LDSceneMemberSlot:"));
+            if (Text.IsNumeric()) { Slot=FCString::Atoi(*Text); }
+        }
+    }
+    if (Prototype && Prototype->Kind == ELDDemoWorldAnchorKind::Camp && (bAuthored ? Slot>=0 : Prototype->Members.IsValidIndex(Slot)))
+    {
+        OutId=FString::Printf(TEXT("%s_%d"),*Value(*Parent,TEXT("LDSceneAnchor:")),Slot);
+        OutSlot=Slot;
+    }
+    return true;
+}
+
 bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeometry& Base,
     FLDDemoWorldGeometry& Out, FString& Error, bool bForPlay)
 {
@@ -177,33 +216,8 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
         }
         const FString Anchor = Value(*Actor, TEXT("LDSceneAnchor:"));
         FString Member = Value(*Actor, TEXT("LDSceneMember:"));
-        if (bForPlay && !Member.IsEmpty() && Actor->GetAttachParentActor())
-        {
-            const AActor* Parent = Actor->GetAttachParentActor();
-            const FString PrototypeId = Value(*Parent,TEXT("LDScenePrototypeAnchor:"));
-            const auto* Prototype = Base.Anchors.FindByPredicate([&](const auto& A) { return A.Id == PrototypeId; });
-            int32 Slot = INDEX_NONE;
-            const auto* Centre = Cast<ALDLayoutPoint>(Parent);
-            const bool bAuthored = Centre && Centre->bUseAuthoredCampMembers;
-            if (bAuthored)
-            {
-                const FString Text=Value(*Actor,TEXT("LDSceneMemberSlot:"));
-                Slot=FCString::Atoi(*Text);
-                if (Slot<0 || FString::FromInt(Slot)!=Text) { return Fail(TEXT("Authored camp member needs a nonnegative integer slot: ")+Actor->GetPathName()); }
-            }
-            else if (Prototype)
-            {
-                Slot = Prototype->Members.IndexOfByPredicate([&](const auto& M) { return M.Id == Member; });
-                if (Slot==INDEX_NONE)
-                {
-                    // The saved slot survives renumbering and copying a complete group.
-                    const FString Text=Value(*Actor,TEXT("LDSceneMemberSlot:"));
-                    if (Text.IsNumeric()) { Slot=FCString::Atoi(*Text); }
-                }
-            }
-            if (Prototype && Prototype->Kind == ELDDemoWorldAnchorKind::Camp && (bAuthored ? Slot>=0 : Prototype->Members.IsValidIndex(Slot)))
-            { Member=FString::Printf(TEXT("%s_%d"),*Value(*Parent,TEXT("LDSceneAnchor:")),Slot); }
-        }
+        int32 MemberSlot = INDEX_NONE;
+        if (bForPlay && !CampMemberId(*Actor, Base, Member, MemberSlot, Error)) { return false; }
         const auto* Start = Cast<APlayerStart>(Actor);
         FString Id = Start ? Start->PlayerStartTag.ToString() : !Anchor.IsEmpty() ? Anchor : Member;
         if (bForPlay && Start)

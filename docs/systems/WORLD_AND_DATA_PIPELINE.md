@@ -33,7 +33,7 @@
 - **终局定位点**：`final_spawn_0..7`（同层等距 45° 分布，亦作为持有者 `final_private_pole` 的圆心锚点）与 `final_capture`。
 - **两类可选锚点**（支持作者移动、复制与不低于下限的删除，复制 ID 为 `<原id>_copy_<8位hex>`）：`mini_flag_*`（3–16 个）与 `locker_*`（6–32 个），作用圆须落在合法地面且避开营地净空圈，仅在事件预告/出现期间显示在小地图上。
 
-改动世界几何与内容后依序执行：`SyncDemoWorldData.py` → `SyncDemoContentData.py` → `BuildEditor.ps1` → `BootstrapAssets.ps1 -Mode Regenerate`（纯数值/文案改动用 `-Mode RefreshDefinitions`；只补新增语义锚点用 `-Mode RefreshLayoutPoints`）。
+改动世界几何与内容后依序执行：`SyncDemoWorldData.py` → `SyncDemoContentData.py` → `BuildEditor.ps1` → `BootstrapAssets.ps1 -Mode Regenerate`（纯数值/文案改动用 `-Mode RefreshDefinitions`；只补新增语义锚点用 `-Mode RefreshLayoutPoints`）。`RefreshLayoutPoints` 只补新增的语义点并改写标签，从不移动或删除作者的 actor：挂在营地中心下的成员点身份是`<营地>_<槽位>`（`LDStaticScene::CampMemberId`，与运行时投影相同），复制营地后仍带原件标签的成员会被改写为这个身份并记下槽位（日志 `LD_LAYOUT_MEMBER_RETAGGED`）；作者删掉的已有营地、空投点、出生点与可选点保持删除，自定成员营地不补生成器成员；定义与投影都不用的点只报 `LD_LAYOUT_POINT_STALE`，由地图作者删除。
 
 | 边界 | 编译器（`DemoContent.py` / `DemoWorld.py`）行为 |
 | --- | --- |
