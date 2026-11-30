@@ -2579,8 +2579,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         FString LockedRest;
         {
             const int32 ServerSlot=Wanted==ELDCombatEntry::Q?0:Wanted==ELDCombatEntry::W?1:Wanted==ELDCombatEntry::E?2:INDEX_NONE;
-            if(ServerSlot!=INDEX_NONE&&(View.ExecutionBlocks&LDHUD::ActionEmpty)&&Progression&&Content
-                &&ServerSlot>=LDProgression::UnlockedSlots(*Content,LDProgression::BuildFromView(*Content,*Progression)))
+            // Every open slot holds a delivery (LDProgression::OpenSlots): an empty one is not open yet.
+            if(ServerSlot!=INDEX_NONE&&(View.ExecutionBlocks&LDHUD::ActionEmpty)&&Progression&&LDHUD::ActiveInSlot(*Progression,uint8(ServerSlot)).IsNone())
             {LockedRest=FString::Printf(TEXT("R%d"),ServerSlot);}
         }
         HudSetText(Entry.Countdown,bCooling?View.Countdown:LockedRest);HudSetShown(Entry.Countdown,bCooling||!LockedRest.IsEmpty(),ESlateVisibility::HitTestInvisible);

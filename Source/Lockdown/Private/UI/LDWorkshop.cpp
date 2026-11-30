@@ -28,7 +28,7 @@ using LDRingPaint::FPainter;
 namespace
 {
 // The approved comp's measures (design px at 1080p, Artifacts/Audits/LowLoadUI/_src/b2.html).
-constexpr float Edge=36.f;            // the wings' outer margin
+constexpr float WingEdge=36.f;            // the wings' outer margin
 constexpr float WingWidth=600.f;
 constexpr float HeadTop=134.f;        // the left wing's 构筑 header
 constexpr float TableTop=186.f;       // the first table row
@@ -412,7 +412,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     // The bottom the wings stop at: above the HUD band.
     const float Floor=(L.Band.bIsValid?float(L.Band.Min.Y):float(L.Size.Y)-150.f*U)-12.f*U;
     // The left wing: the table.
-    const float LX=Edge*U,LW=WingWidth*U;
+    const float LX=WingEdge*U,LW=WingWidth*U;
     {
         float Y=TableTop*U;
         L.Rows.Init(FBox2D(ForceInit),Ring.Hosts.Num());
@@ -471,7 +471,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
         L.Left=FBox2D(FVector2D(LX,HeadTop*U),FVector2D(LX+LW,Y));
     }
     // The right wing.
-    const float RX=float(L.Size.X)-(Edge+WingWidth)*U,RW=WingWidth*U;
+    const float RX=float(L.Size.X)-(WingEdge+WingWidth)*U,RW=WingWidth*U;
     {
         const FSlateFontInfo TabFont=Face(EFace::Figure,24.f,F);
         const float Tab0=36.f*F+22.f*F+WidthOf(FString::FromInt(Ring.Batches.Num()),TabFont);

@@ -147,11 +147,8 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             const uint8 Slot=uint8(Index-1);
             Host.Key=In.Keys.Of(Slot);
             Host.Form=ELDCardForm::Skill;
-            if(Host.Active.IsNone())
-            {
-                Host.bLocked=Slot>=LDProgression::UnlockedSlots(*Content,Build);
-                Host.UnlockRest=Slot;
-            }
+            // Every open slot holds a delivery (LDProgression::OpenSlots), so an empty one waits for the rest that opens it.
+            if(Host.Active.IsNone()){Host.bLocked=true;Host.UnlockRest=Slot;}
             // The slot a rest opens (R1 W, R2 E; R0 Q) is new through that rest.
             Host.bFresh=!Host.Active.IsNone()&&In.RestIndex==int32(Slot);
         }
