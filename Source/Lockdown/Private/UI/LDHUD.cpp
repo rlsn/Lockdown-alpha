@@ -1188,17 +1188,14 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         Band->SetContent(Painted(StripRow,[this](const LDUIPaint::FContext& P){PaintStrip(P);},FMargin(0,0,HudStripPadR,0)));
         HitPanels.Add(Band);
 
-        // Above the strip: the own stat attribute view (a flyout the Attributes key opens) and the life line. The stack grows
-        // upward from the strip, so a larger text scale never overlaps it.
+        // Above the strip: the life line. The stack grows upward from the strip, so a larger text scale never overlaps it. The
+        // stat bar is the points' commit queue (its stat cells keep the design order); the build page draws the stat rows.
         auto* BandStack=WidgetTree->ConstructWidget<UVerticalBox>();BandStack->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
         StatBar=CreateWidget<ULDStatBar>(PC);
         if(StatBar)
         {
-            auto* Flyout=WidgetTree->ConstructWidget<UBorder>();Flyout->SetBrush(HudRound(0.f,LDBroadcast::Rule,LDBroadcast::RuleWidth));
-            Flyout->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.92f));Flyout->SetPadding(FMargin(12,8));Flyout->SetContent(StatBar);
-            Flyout->SetVisibility(ESlateVisibility::Collapsed);StatFlyout=Flyout;HitPanels.Add(Flyout);
-            BandStack->AddChildToVerticalBox(Flyout)->SetPadding(FMargin(HudSeatW,0,0,8));
-            if(auto* FlyoutSlot=Cast<UVerticalBoxSlot>(Flyout->Slot)){FlyoutSlot->SetHorizontalAlignment(HAlign_Left);}
+            BandStack->AddChildToVerticalBox(StatBar);
+            StatBar->SetVisibility(ESlateVisibility::Collapsed);
         }
         else{UE_LOG(LogLDUI,Error,TEXT("LD_HUD_STAT_BAR_CREATION_FAILED"));}
         LifeText=Words(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::White,true);LifeText->SetVisibility(ESlateVisibility::Collapsed);
@@ -1268,11 +1265,11 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             SlotRejectSlot->SetAlignment(FVector2D(.5f,1.f));SlotRejectSlot->SetZOrder(22);
         }
 
-        // Bottom-right corner: the attribute view and, in a DEV test room, the test panel as key plates. The build entry is the
-        // ring's own closed state beside the strip (ULDWorkshop); the HUD draws no second one.
+        // Bottom-right corner: in a DEV test room, the test panel as a key plate. The stat rows and the banked batches' count are
+        // the build page's field chip beside the strip (ULDWorkshop); the HUD draws no second one.
         auto* CornerRow=WidgetTree->ConstructWidget<UHorizontalBox>();
         {
-            // The attribute view (ULDStatBar's grid, a flyout over the strip) and, in a DEV test room only, the test panel.
+            // In a DEV test room only, the test panel.
             auto KeyPlate=[&](const FString& Word,FName Name,TFunction<void()> Callback)
             {
                 ULDCommandButton* Button=LDWidgets::Button(WidgetTree,TEXT(""),MoveTemp(Callback),true,Name);
@@ -1287,10 +1284,9 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 if(auto* PlateSlot=Cast<UHorizontalBoxSlot>(Button->Slot)){PlateSlot->SetVerticalAlignment(VAlign_Bottom);}
                 return Button;
             };
-            ULDCommandButton* Sheet=KeyPlate(TEXT("属性"),TEXT("HUDAttributes"),[this](){ToggleAttributeView();});
             ULDCommandButton* Dev=KeyPlate(TEXT("测试"),TEXT("HUDDevTest"),[PC](){if(PC->RootUI){PC->RootUI->ToggleMainPanel(ELDUIMainPanel::DevTest);}});
             Dev->SetVisibility(ESlateVisibility::Collapsed);
-            Commands.Add(TEXT("Attributes"),Sheet);Commands.Add(TEXT("DevTest"),Dev);
+            Commands.Add(TEXT("DevTest"),Dev);
         }
         PromptFrame=WidgetTree->ConstructWidget<UBorder>();PromptFrame->SetBrush(FSlateNoResource());PromptFrame->SetPadding(FMargin(0));PromptFrame->SetContent(CornerRow);
         HitPanels.Add(PromptFrame);
@@ -1338,28 +1334,19 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             DragGhostSlot=Canvas->AddChildToCanvas(GhostBox);DragGhostSlot->SetAutoSize(true);DragGhostSlot->SetAlignment(FVector2D(.5f,.5f));DragGhostSlot->SetZOrder(30);
         }
 
-        // The build ring (ULDWorkshop) draws every build decision; the 构筑 panel and the card storage below hold its commands.
+        // The build page (ULDWorkshop) draws every build decision; the 构筑 panel and the card storage below hold its commands.
         Workshop=CreateWidget<ULDWorkshop>(PC);
         if(Workshop)
         {
             auto* WorkshopSlot=Canvas->AddChildToCanvas(Workshop);WorkshopSlot->SetAnchors(FAnchors(0,0,1,1));WorkshopSlot->SetOffsets(FMargin(0));WorkshopSlot->SetZOrder(8);
-            Workshop->RequestClose=[this]()
-            {
-                auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer());
-                if(Owner&&Owner->RootUI&&ChoicesPanel&&ChoicesPanel->IsTrayOpen()){Owner->RootUI->ToggleMainPanel(ELDUIMainPanel::Choices);}
-            };
-            Workshop->RequestOpen=[this](){if(ChoicesPanel&&!ChoicesPanel->IsTrayOpen()){ToggleWorkshop();}};
             Workshop->Notify=[this](const FString& Notice){ShowToast(Notice);};
-            // Auto-empower: a click on an empty-handed host chooses it as the empowered host (the server judges it).
-            Workshop->RequestEmpowerHost=[this](ELDCombatEntry Host)
-            {
-                if(auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer())){Owner->RequestEmpowerHost(Host);}
-            };
-            // The ring's ground darkening lies under the band, the minimap and the rest of the HUD chrome.
-            WorkshopGround=CreateWidget<ULDBuildRingGround>(PC);
+            // The field chip opens and folds the stat rows like the stat key.
+            Workshop->RequestStatRows=[this](){ToggleAttributeView();};
+            // The page's side scrims lie under the band, the minimap and the rest of the HUD chrome.
+            WorkshopGround=CreateWidget<ULDWorkshopGround>(PC);
             if(WorkshopGround)
             {
-                WorkshopGround->Ring=Workshop;
+                WorkshopGround->Page=Workshop;
                 auto* GroundSlot=Canvas->AddChildToCanvas(WorkshopGround);GroundSlot->SetAnchors(FAnchors(0,0,1,1));GroundSlot->SetOffsets(FMargin(0));GroundSlot->SetZOrder(-1);
             }
         }
@@ -1485,10 +1472,11 @@ void ULDHUD::ToggleWorkshop()
     MarkReadModelDirty();
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC||!PC->RootUI||!ChoicesPanel){return;}
-    // The build ring opens whenever the own match's HUD shows: the hand and the build are there to tend, not only offers.
+    // The build page opens in a rest and in the death wait; on the field only the stat rows open (the stat key).
     const bool bOpen=ChoicesPanel->IsTrayOpen();
-    const bool bReady=Workshop&&Workshop->IsVisible();
+    const bool bReady=Workshop&&Workshop->IsVisible()&&bBuildPageOpenable;
     if(bOpen||bReady){PC->RootUI->ToggleMainPanel(ELDUIMainPanel::Choices);}
+    else if(Workshop&&Workshop->IsVisible()){ShowToast(TEXT("野外只能加点，构筑等休息或阵亡时"));}
 }
 void ULDHUD::HandleDevTestResult(const FLDDevTestResult& Result)
 {
@@ -1839,6 +1827,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     const bool bDeathWait=bOwnMatch&&Death.bWaiting;
     const bool bRestPhase=bOwnMatch&&Public.Phase==ELDMatchPhase::Rest;
     const bool bAutoWorkshopPhase=LDWorkshop::FullScreen(bRestPhase,Public.Timeline.Step,bDeathWait);
+    bBuildPageOpenable=bRestPhase||bDeathWait;
     const bool bWorkshopOpen=bShow&&ChoicesPanel&&ChoicesPanel->IsTrayOpen();
     // The build ring grows around the character: the strip, the minimap and the score bug stay in play while it is open.
     HudSetShown(Band,bShow,ESlateVisibility::Visible);
@@ -1860,7 +1849,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(Storage){Storage->Present(nullptr,O.Match,LDProgression::EMatchStage::Closed,O.LifePhase,nullptr,false);}
         for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(DeathBanner.Get()),static_cast<UWidget*>(ToastPanel.Get()),static_cast<UWidget*>(EventFeedPanel.Get()),
             static_cast<UWidget*>(RestActionsPanel.Get()),static_cast<UWidget*>(PKPanelBorder.Get()),static_cast<UWidget*>(PKCompactBar.Get()),
-            static_cast<UWidget*>(SpawnChoicePanel.Get()),static_cast<UWidget*>(StatFlyout.Get()),static_cast<UWidget*>(SlotRejectPanel.Get()),static_cast<UWidget*>(LootQueueBox.Get()),
+            static_cast<UWidget*>(SpawnChoicePanel.Get()),static_cast<UWidget*>(SlotRejectPanel.Get()),static_cast<UWidget*>(LootQueueBox.Get()),
             static_cast<UWidget*>(ScorePanel.Get()),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
         // The result enters row by row until AnimateResult settles it, and the showdown ring shrinks: both move with time.
         bReadModelLive=(bResults&&!Overlay&&ResultShownAt>=0.)||!GateRings.IsEmpty();
@@ -2066,7 +2055,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     }
     HudSetText(MatchTimerText,LDHUD::MatchTimer(Public,bClock,NowMs));
     HudSetShown(MatchTimerText,!MatchTimerText->GetText().IsEmpty(),ESlateVisibility::HitTestInvisible);
-    HudSetShown(DeathBanner,Death.bVisible&&!(bWorkshopOpen),ESlateVisibility::SelfHitTestInvisible);
+    HudSetShown(DeathBanner,Death.bVisible,ESlateVisibility::SelfHitTestInvisible);
     // Moving with time: the arena ring, the flagpole bar and the death countdown with its ring.
     bReadModelLive|=!GateRings.IsEmpty()||PKRing.IsValid()||Circle.bProgress||Death.bVisible;
     if(Death.bVisible)
@@ -2298,36 +2287,25 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(Workshop)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_WorkshopPresent);
-        // The build ring: open while the 构筑 tray is open; otherwise its closed state under the character and by the band.
+        // The build page: open while the 构筑 tray is open (a rest or the death wait); otherwise the field chip by the band.
         ULDWorkshop::FInput In;
         In.Mode=bWorkshopOpen?ULDWorkshop::EMode::Open:ULDWorkshop::EMode::Closed;
         In.bShown=bOwnMatch&&Progression!=nullptr;
-        In.Progression=Progression;In.Match=O.Match;In.Content=Content;In.ContentSnapshot=DisplayContent.Get();In.Combat=OwnCombat;
+        In.Progression=Progression;In.Match=O.Match;In.Content=Content;In.Combat=OwnCombat;
         In.Stage=BuildStage;In.Stats=ChoiceStats;In.Keys=HudSlotKeys(*PC);
-        In.DashKey=PC->BindingLabel(TEXT("Dash"));In.OpenKey=PC->BindingLabel(TEXT("Workshop"));
+        In.DashKey=PC->BindingLabel(TEXT("Dash"));In.StatKey=PC->BindingLabel(TEXT("Attributes"));
         In.Attributes=OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>();
-        In.bRest=bRestPhase;In.bDead=bDeathWait;
-        const auto RingRect=[](const UWidget* Widget){return Widget&&Widget->IsVisible()?Widget->GetCachedGeometry().GetLayoutBoundingRect():FSlateRect();};
-        // The top HUD block (the banner, and in a rest its actions): the ring's dim and shop wing keep clear of it.
-        In.Band=RingRect(Band);In.Map=RingRect(MapColumn);In.Banner=RingRect(TopCentreSlot?TopCentreSlot->Content.Get():PhaseBanner.Get());
-        // The day plates on the top edge: the ring's hover card keeps clear of them.
-        if(!StageDaily.IsEmpty()&&DayPlates.bIsValid)
-        {
-            const FVector2D Min=GetCachedGeometry().LocalToAbsolute(DayPlates.Min),Max=GetCachedGeometry().LocalToAbsolute(DayPlates.Max);
-            In.Banner=FSlateRect(Min.X,Min.Y,Max.X,Max.Y);
-        }
-        // The Q, W, E and D faces: a linked skill's face takes the ring's link rule.
-        for(const FLDHUDActionSlot& Entry:ActionSlots){In.Skills.Add(RingRect(Entry.Icon.Get()));}
-        In.Toast=RingRect(ToastPanel);
-        if(RestActionsPanel&&RestActionsPanel->IsVisible()&&TopCentreSlot&&TopCentreSlot->Content){In.Actions=TopCentreSlot->Content->GetDesiredSize();}
+        In.RestIndex=bRestPhase?int32(Public.Timeline.RestIndex):INDEX_NONE;In.bDead=bDeathWait;
+        In.bStatRows=StatBar&&StatBar->ShowsAttributes();
+        In.Band=Band&&Band->IsVisible()?Band->GetCachedGeometry().GetLayoutBoundingRect():FSlateRect();
         Workshop->Present(In,&GetCachedGeometry());
     }
     if(ChoicesPanel&&PC->RootUI&&bOwnMatch)
     {
-        // #331: field death never auto-opens the full-screen Workshop (so SpawnChoice + minimap stay unobstructed); if the
-        // player manually opens Workshop during death, respawn closes it immediately. Entering R1-R3 Build auto-opens the
-        // full-screen Workshop with Rest Shop side-by-side.
+        // The death wait opens the build page once (the rest's page with the shop closed; the centre stays on the map and the
+        // spawn choice); the respawn folds it. Entering a rest's build window opens it too.
         const bool bFieldDead=bDeathWait&&!bRestPhase;
+        if(bFieldDead&&!bWorkshopSeenDead&&!ChoicesPanel->IsPanelOpen()){AutoOpenSince=GetWorld()->GetRealTimeSeconds();}
         if(bFieldDead&&ChoicesPanel->IsTrayOpen()){bWorkshopOpenedDuringDeath=true;}
         if(!ChoicesPanel->IsTrayOpen()){bWorkshopAutoOpened=false;bWorkshopOpenedDuringDeath=false;}
         const bool bRespawnedFromDeath=bWorkshopSeenDead&&!bFieldDead;
@@ -2394,27 +2372,13 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // #222: only an automatic opening folds on an own hit; a panel the player opened stays through combat.
         ChoicesPanel->UpdateFold(bOwnHit);
     }
-    if(bOwnHit&&Workshop){Workshop->InterruptFinalFeedback();}
     // The workspace entry stays above the band's left block; workspace layout is viewport-bounded.
     const float BandTop=HudSafeBottom+float(Band->GetDesiredSize().Y);
     if(TopCentreSlot)
     {
-        // The open build ring keeps the rest actions in the bottom-right corner beside the HUD band, under its shop.
-        // Only the rest's actions leave the top centre (they would meet the ring's top arc); the banner alone stays.
-        const bool bCorner=bWorkshopOpen&&Workshop&&RestActionsPanel&&RestActionsPanel->IsVisible();
-        // In the full workshop the actions stand bare on the top bar, as buttons of their own; elsewhere they sit on a panel.
-        if(RestActionsPanel)
-        {
-            if(!bRestPanelBrushKept){RestPanelBrush=RestActionsPanel->Background;bRestPanelBrushKept=true;}
-            const bool bBare=RestActionsPanel->Background.DrawAs==ESlateBrushDrawType::NoDrawType;
-            if(bBare!=bCorner)
-            {
-                if(bCorner){RestActionsPanel->SetBrush(FSlateNoResource());}else{RestActionsPanel->SetBrush(RestPanelBrush);}
-                RestActionsPanel->SetPadding(bCorner?FMargin(0):FMargin(12,8));
-            }
-        }
-        const FAnchors Anchor=bCorner?FAnchors(1,1):FAnchors(.5f,0);const FVector2D Align=bCorner?FVector2D(1,1):FVector2D(.5f,0);
-        const FVector2D Where=bCorner?Workshop->ActionsAnchor()-GetCachedGeometry().GetLocalSize():FVector2D(0,HudTopCentreY);
+        // The rest actions stand under the banner at the top centre, between the build page's wings.
+        const FAnchors Anchor(.5f,0);const FVector2D Align(.5f,0);
+        const FVector2D Where(0,HudTopCentreY);
         if(!(TopCentreSlot->GetAnchors()==Anchor)){TopCentreSlot->SetAnchors(Anchor);}
         if(!TopCentreSlot->GetAlignment().Equals(Align)){TopCentreSlot->SetAlignment(Align);}
         if(!TopCentreSlot->GetPosition().Equals(Where,.5f)){TopCentreSlot->SetPosition(Where);}
@@ -2423,7 +2387,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         // Covered by the workshop: the corner widgets it replaces.
         HudSetShown(EventFeedPanel,false,ESlateVisibility::HitTestInvisible);HudSetShown(TargetCard,false,ESlateVisibility::Visible);
-        HudSetShown(DeathBanner,false,ESlateVisibility::HitTestInvisible);
     }
     if(DevTestPanel)
     {
@@ -2435,13 +2398,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         }
     }
     if(ULDCommandButton* Dev=Commands.FindRef(TEXT("DevTest"))){HudSetShown(Dev,Lobby.DevTestSession,ESlateVisibility::Visible);}
-    if(ULDCommandButton* Sheet=Commands.FindRef(TEXT("Attributes")))
-    {
-        // The entry names its key; the flyout over the strip shows the own final attributes while it is open.
-        const FString Tip=FString(StatBar&&StatBar->ShowsAttributes()?TEXT("收起属性"):TEXT("属性"))+TEXT(" [")+PC->BindingLabel(TEXT("Attributes"))+TEXT("]");
-        if(Sheet->GetToolTipText().ToString()!=Tip){Sheet->SetToolTipText(FText::FromString(Tip));}
-    }
-    HudSetShown(StatFlyout,StatBar&&StatBar->ShowsAttributes()&&Band->IsVisible(),ESlateVisibility::Visible);
 
     ELDCombatEntry ArmedEntry=ELDCombatEntry::None;const bool bArmed=PC->ReadArmedCombatEntry(ArmedEntry);
     // An armed aim cancelled since the last sample flashes its slot once.
@@ -2619,7 +2575,15 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         bReadModelLive|=!View.Charges.IsEmpty()&&Input.ReadyAtMs>NowMs;
         HudSetText(Entry.Gap,View.Gap);HudSetShown(Entry.Gap,!View.Gap.IsEmpty()&&!bCooling,ESlateVisibility::HitTestInvisible);
         Entry.Cooldown->SetPercent(View.CooldownFraction);HudSetShown(Entry.Cooldown,bCooling,ESlateVisibility::HitTestInvisible);
-        HudSetText(Entry.Countdown,View.Countdown);HudSetShown(Entry.Countdown,bCooling,ESlateVisibility::HitTestInvisible);
+        // A Q/W/E slot not open yet names the rest that opens it (R1 W, R2 E) where its countdown would be.
+        FString LockedRest;
+        {
+            const int32 ServerSlot=Wanted==ELDCombatEntry::Q?0:Wanted==ELDCombatEntry::W?1:Wanted==ELDCombatEntry::E?2:INDEX_NONE;
+            if(ServerSlot!=INDEX_NONE&&(View.ExecutionBlocks&LDHUD::ActionEmpty)&&Progression&&Content
+                &&ServerSlot>=LDProgression::UnlockedSlots(*Content,LDProgression::BuildFromView(*Content,*Progression)))
+            {LockedRest=FString::Printf(TEXT("R%d"),ServerSlot);}
+        }
+        HudSetText(Entry.Countdown,bCooling?View.Countdown:LockedRest);HudSetShown(Entry.Countdown,bCooling||!LockedRest.IsEmpty(),ESlateVisibility::HitTestInvisible);
         // An empty slot fades as a whole; the ready flash pops the slot and fades out.
         const float Opacity=Look==LDHUD::EActionLook::Empty?.75f:1.f;
         if(Entry.AppliedOpacity!=Opacity){Entry.AppliedOpacity=Opacity;Entry.Box->SetRenderOpacity(Opacity);}
@@ -3133,7 +3097,7 @@ bool ULDHUD::HandleContextualKeyPress(const FKey& Key,bool bAlt,bool bCtrl,bool 
     if(PC->RootUI&&PC->RootUI->IsMenuOpen()){return false;}
 
     // 1) Alt + 1 / 2 / 3: 3-choice offer quick-pick (works both expanded and combat-folded).
-    if(bAlt&&!bCtrl&&Workshop&&Workshop->HandleKey(Key))
+    if(bAlt&&!bCtrl&&Workshop&&Workshop->HandleKey(Key,true))
     {
         MarkReadModelDirty();
         return true;
@@ -3148,8 +3112,8 @@ bool ULDHUD::HandleContextualKeyPress(const FKey& Key,bool bAlt,bool bCtrl,bool 
             return true;
         }
     }
-    // 3) The build ring: [1] / [2] / [3] take an option of the offer on top, open or closed.
-    if(!bCtrl&&!bShift&&Workshop&&Workshop->HandleKey(Key))
+    // 3) The open build page: [1] / [2] / [3] take an option of the first open batch.
+    if(!bCtrl&&!bShift&&Workshop&&Workshop->HandleKey(Key,false))
     {
         MarkReadModelDirty();
         return true;

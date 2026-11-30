@@ -585,36 +585,6 @@ public:
                 }
                 return Settled(Now,1.5);
             },10.,false});
-        // The build ring with a real build on it (the DEV preset's skills and cards): equipped hosts, then a hand
-        // card held so the hosts that can take it light up. The next page puts the ring away again.
-        Pages.Add({TEXT("Match_RingEquipped"),[this](ALDPlayerController& PC,double Now)
-            {
-                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
-                if(!Ring){return false;}
-                if(!Ring->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
-                return Ring->IsOpen()&&Settled(Now,2.);
-            },20.});
-        Pages.Add({TEXT("Match_RingHeld"),[this](ALDPlayerController& PC,double Now)
-            {
-                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
-                if(!Ring||!Ring->IsOpen()){return false;}
-                // The kill before this page left a reward offer: each option is taken in turn until one lands in the hand
-                // (a card with a free host installs itself), and is then held.
-                for(int32 Take=0;Take<3;++Take)
-                {
-                    if(Ring->View().Hand.IsEmpty()&&Once(Now,10+Take,.3+Take*1.6)){Ring->HandleKey(Take==0?EKeys::One:Take==1?EKeys::Two:EKeys::Three);}
-                }
-                if(Ring->View().Hand.IsEmpty()){return Settled(Now,7.);}
-                if(Once(Now,1)){Ring->ShowHand(true);HeldAt=Now;}
-                if(Now-HeldAt>=.5&&Once(Now,2)){for(int32 Index=0;Index<12&&!Ring->SelectHand(Index);++Index){}}
-                return Now-HeldAt>=1.5;
-            },25.});
-        Pages.Add({TEXT("Match_RingEnd"),[this](ALDPlayerController& PC,double Now)
-            {
-                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
-                if(Ring&&Once(Now,0)){Ring->SelectHand(INDEX_NONE);Ring->ShowHand(false);if(Ring->IsOpen()){PC.HUDUI->ToggleWorkshop();}}
-                return Settled(Now,1.);
-            },10.,false});
         // The first mid rest as it really runs (the rivals sign up for the PK by themselves; the host watches and may
         // bet): each step is waited for, then the stage clock is held (DEV pause; bodies and the fight go on) while its
         // sizes are shot, and let go by the next page.

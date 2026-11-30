@@ -6,11 +6,12 @@ class ALDPlayerController;
 #if WITH_DEV_AUTOMATION_TESTS
 namespace LDDemoTests
 {
-    // DEV-only rendered capture of the build ring (构筑气场环) in a solo Listen Host room: the opening rest is skipped, a DEV
-    // XP grant brings the queued offers, the probe takes some of them through the ring's own command owners, then shoots
-    // the open ring (offer row, hover links, hand selection, stat preview), the closed state, the reveal keyframes and,
-    // in the first mid-match rest, the shop wing, at 1920x1080 and 1280x720 with 100% and 125% text. Inert unless
-    // -LDBuildRingProbe is present; -LDBuildRingOutput names the evidence folder.
+    // DEV-only rendered capture of the build page (构筑页, the approved two-wing table) in a solo Listen Host room: the opening
+    // rest is skipped, a DEV XP grant banks card batches and points, then the probe shoots the field HUD (the chip, then the
+    // stat rows), the death wait's page (DEV fire and miasma at the feet until the body falls) and, in the first mid-match rest
+    // (reached by DEV countdown skips), the batches page with a hovered option and the stats and shop page with an open
+    // delivery strip, at 1920x1080 and 1280x720. Every shot checks the page's layout faults. Inert unless -LDBuildRingProbe is
+    // present; -LDBuildRingOutput names the evidence folder.
     void StartBuildRingProbe(ALDPlayerController& Controller);
 }
 #endif

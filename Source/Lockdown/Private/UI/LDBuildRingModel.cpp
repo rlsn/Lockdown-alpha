@@ -1,18 +1,13 @@
 #include "UI/LDBuildRingModel.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatTypes.h"
+#include "Combat/LDSkillCraft.h"
 #include "Development/LDProgressionRules.h"
 #include "UI/LDTerms.h"
 #include "UI/LDWorkshopModel.h"
 
 namespace
 {
-const FLDDemoAbilityDefinition* RingAbility(const FLDDemoContentDefinitions* Content,FName Id)
-{
-    if(!Content||Id.IsNone()){return nullptr;}
-    const FString Text=Id.ToString();
-    return Content->Abilities.FindByPredicate([&Text](const FLDDemoAbilityDefinition& Row){return Row.Id==Text;});
-}
 // The projected attribute a per-point bonus adds to.
 uint8 RingBonusAttribute(ELDDemoBonusStat Bonus)
 {
@@ -34,36 +29,28 @@ uint8 RingBonusAttribute(ELDDemoBonusStat Bonus)
     }
     return uint8(A::Count);
 }
-FString RingChoiceCount(int32 Count)
+// The suggested place of a card (LDProgression::DefaultCardTarget): its tag (Q/W/E by the key the player presses, or 体) and
+// the host index; empty when no place takes it now.
+void RingTarget(const FLDDemoContentDefinitions& Content,const FLDGrowthBuild& Build,const FLDProgressionView& Progression,
+    const LDHUD::FSlotKeys& Keys,FName Definition,FString& OutTag,int32& OutHost)
 {
-    static const TCHAR* Digits[]={TEXT("一"),TEXT("二"),TEXT("三"),TEXT("四"),TEXT("五")};
-    return FString::Printf(TEXT("%s选一"),Count>=1&&Count<=5?Digits[Count-1]:TEXT(""));
-}
-FString RingCardOfferTitle(ELDCardOfferSource Source)
-{
-    switch(Source)
+    OutTag.Reset();OutHost=INDEX_NONE;
+    FLDCardTarget Target;
+    if(!LDProgression::DefaultCardTarget(Content,Build,Definition,Target)){return;}
+    if(Target.Kind==ELDCardTargetKind::Body){OutTag=TEXT("体");OutHost=int32(LDHUD::EStorageColumn::Body);return;}
+    if(Target.Kind!=ELDCardTargetKind::Skill){return;}
+    for(const FLDActiveSlotView& Active:Progression.Actives)
     {
-    case ELDCardOfferSource::Opening: return TEXT("开局奖励");
-    case ELDCardOfferSource::LevelUp: return TEXT("升级奖励");
-    case ELDCardOfferSource::BuildCard: return TEXT("构筑牌");
-    case ELDCardOfferSource::PvPKill: case ELDCardOfferSource::Bounty: case ELDCardOfferSource::LeaderBounty: return TEXT("击杀奖励");
-    case ELDCardOfferSource::BossKill: case ELDCardOfferSource::BossBuildCard: return TEXT("Boss 奖励");
-    case ELDCardOfferSource::ElementCard: return TEXT("元素构筑牌");
-    case ELDCardOfferSource::Locker: return TEXT("外卖柜");
-    case ELDCardOfferSource::Peddler: return TEXT("货郎");
-    case ELDCardOfferSource::Arena: return TEXT("擂台奖励");
-    case ELDCardOfferSource::MiniFlag: return TEXT("小旗奖励");
-    default: return TEXT("野外奖励");
+        if(Active.DefinitionId==Target.Active&&Active.Slot<3){OutTag=Keys.Of(Active.Slot);OutHost=int32(Active.Slot)+1;return;}
     }
 }
-LDBuildRing::FCard RingCard(const FLDDemoContentDefinitions* Content,FName Key,const TArray<FName>& Keys,int32 Copies)
+LDBuildRing::FCard RingCard(const FLDDemoContentDefinitions* Content,const LDHUD::FCardStats& Stats,FName Key,const TArray<FName>& Keys,int32 Copies)
 {
     LDBuildRing::FCard Card;
     Card.Key=Key;Card.Keys=Keys;Card.Copies=FMath::Max(1,Copies);
     Card.Definition=LDHUD::CardDefinition(Key);
-    if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card.Definition)){Card.Form=Definition->Form;}
-    Card.Name=LDHUD::ContentName(Content,Card.Definition.ToString());
-    Card.IconId=LDHUD::ContentIconId(Content,Card.Definition.ToString());
+    const LDHUD::FCardFaceView Face=LDHUD::CardFace(Card.Definition,Content,Stats);
+    Card.Form=Face.Form;Card.Name=Face.Name;Card.IconId=Face.IconId;Card.Text=Face.SentencePlain;
     return Card;
 }
 }
@@ -73,47 +60,12 @@ FString LDBuildRing::ArtPackage(const FString& Id)
     for(const FArt& Entry:Art){if(Id==Entry.Id){return Entry.Package;}}
     return FString();
 }
-FVector2D LDBuildRing::SlotPolar(int32 Index,float HostAngleDegrees)
-{
-    static const int32 Order3[]={1,0,2},Order4[]={1,2,0,3},Order5[]={2,1,3,0,4};
-    int32 Row=0,Within=FMath::Max(0,Index);
-    while(Row<RowCount-1&&Within>=RowSlots[Row]){Within-=RowSlots[Row];++Row;}
-    // Past the fourth row the last row repeats outwards (never reached: 3 + 4 + 5 + 5 places hold every capacity).
-    const int32 Extra=Row==RowCount-1?Within/RowSlots[Row]:0;
-    Within%=RowSlots[Row];
-    const int32 Count=RowSlots[Row];
-    const int32 Column=Count==3?Order3[Within]:Count==4?Order4[Within]:Order5[Within];
-    const float Radius=RowRadius[Row]+Extra*70.f;
-    return FVector2D(Radius,HostAngleDegrees+(Column-(Count-1)*.5f)*RowPitch[Row]*RowRadius[Row]/Radius);
-}
-int32 LDBuildRing::RowsFor(int32 Count)
-{
-    int32 Rows=0,Left=FMath::Max(1,Count);
-    while(Left>0){Left-=RowSlots[FMath::Min(Rows,RowCount-1)];++Rows;}
-    return Rows;
-}
-float LDBuildRing::OuterFor(int32 Count)
-{
-    const int32 Rows=RowsFor(Count);
-    return Rows<=2?BandOuter:RowRadius[FMath::Min(Rows,RowCount)-1]+NodeSize*.5f+11.f+(Rows>RowCount?(Rows-RowCount)*70.f:0.f);
-}
 LDBuildRing::FScale LDBuildRing::ScaleFor(float PixelHeight,float TextScale)
 {
     FScale Out;
     Out.Layout=FMath::Max(.01f,PixelHeight/1080.f);
-    Out.Ring=FMath::Max(Out.Layout,2.f/3.f);
     Out.Text=FMath::Max(Out.Layout,2.f/3.f)*FMath::Clamp(TextScale,.5f,2.f);
     return Out;
-}
-uint32 LDBuildRing::CardVocab(const FLDDemoContentDefinitions* Content,FName Definition)
-{
-    const FLDDemoCardDefinition* Card=LDHUD::CardDefinitionOf(Content,Definition);
-    return Card?Card->VocabMask:0;
-}
-uint32 LDBuildRing::ActiveVocab(const FLDDemoContentDefinitions* Content,FName Active)
-{
-    const FLDDemoAbilityDefinition* Ability=RingAbility(Content,Active);
-    return Ability?Ability->VocabMask:0;
 }
 TArray<FIntPoint> LDBuildRing::StatAttributes(const FLDDemoContentDefinitions* Content)
 {
@@ -131,16 +83,6 @@ TArray<FIntPoint> LDBuildRing::StatAttributes(const FLDDemoContentDefinitions* C
     }
     return Out;
 }
-FString LDBuildRing::FormTag(ELDCardForm Form)
-{
-    switch(Form)
-    {
-    case ELDCardForm::Skill: return TEXT("技");
-    case ELDCardForm::Build: return TEXT("构");
-    case ELDCardForm::Dash: return TEXT("冲");
-    default: return TEXT("体");
-    }
-}
 FString LDBuildRing::FormPlace(ELDCardForm Form)
 {
     switch(Form)
@@ -151,13 +93,28 @@ FString LDBuildRing::FormPlace(ELDCardForm Form)
     default: return TEXT("装在本体上");
     }
 }
-int32 LDBuildRing::HandGroup(ELDCardForm Form)
+FString LDBuildRing::BatchSource(const FLDCardOfferView& Offer)
 {
-    switch(Form)
+    switch(Offer.Source)
     {
-    case ELDCardForm::Skill: case ELDCardForm::Build: return 0;
-    case ELDCardForm::Dash: return 1;
-    default: return 2;
+    case ELDCardOfferSource::LevelUp: case ELDCardOfferSource::BuildCard: case ELDCardOfferSource::ElementCard:
+        return Offer.Level>0?FString::Printf(TEXT("Lv%d"),int32(Offer.Level)):FString(TEXT("升级"));
+    case ELDCardOfferSource::Opening: return TEXT("开局");
+    case ELDCardOfferSource::PvPKill: case ELDCardOfferSource::Bounty: case ELDCardOfferSource::LeaderBounty: return TEXT("击杀");
+    case ELDCardOfferSource::BossKill: case ELDCardOfferSource::BossBuildCard: return TEXT("Boss");
+    case ELDCardOfferSource::Locker: return TEXT("外卖柜");
+    case ELDCardOfferSource::Peddler: return TEXT("货郎");
+    case ELDCardOfferSource::Arena: return TEXT("擂台");
+    case ELDCardOfferSource::MiniFlag: return TEXT("小旗");
+    default: return TEXT("野外");
+    }
+}
+FString LDBuildRing::BatchKind(ELDCardOfferSource Source)
+{
+    switch(Source)
+    {
+    case ELDCardOfferSource::BuildCard: case ELDCardOfferSource::BossBuildCard: case ELDCardOfferSource::ElementCard: return TEXT("构筑牌");
+    default: return TEXT("牌");
     }
 }
 
@@ -169,16 +126,17 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
     if(!Progression||!Progression->bValid||!In.Storage||!Content){return View;}
     View.bValid=true;
     const LDHUD::FStorageView& Storage=*In.Storage;
+    const FLDGrowthBuild Build=LDProgression::BuildFromView(*Content,*Progression);
     View.Level=Progression->Level;
     View.Installed=Storage.Installed;
     View.Capacity=Storage.Capacity;
-    View.MaxCapacity=FMath::Max(View.Capacity,LDProgression::CardCapacity(Content->Parameters,FMath::Max<uint8>(Progression->MaxLevel,Progression->Level)));
     View.Unspent=In.Unspent;
     View.Keystone=int32(Content->Parameters.KeystoneThresholdPoints);
     View.Fresh=Storage.Fresh;
+    View.Rerolls=Progression->CardRerolls;
 
-    // The hosts, each with its installed cards in serial order.
-    for(int32 Index=0;Index<HostCount;++Index)
+    // The rows, each with its installed cards in serial order.
+    for(int32 Index=0;Index<LDHUD::StorageColumnCount;++Index)
     {
         FHost& Host=View.Hosts.AddDefaulted_GetRef();
         Host.Column=static_cast<LDHUD::EStorageColumn>(Index);
@@ -188,28 +146,45 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         {
             const uint8 Slot=uint8(Index-1);
             Host.Key=In.Keys.Of(Slot);
-            Host.Visual=In.Keys.Visual[Slot];
             Host.Form=ELDCardForm::Skill;
+            if(Host.Active.IsNone())
+            {
+                Host.bLocked=Slot>=LDProgression::UnlockedSlots(*Content,Build);
+                Host.UnlockRest=Slot;
+            }
+            // The slot a rest opens (R1 W, R2 E; R0 Q) is new through that rest.
+            Host.bFresh=!Host.Active.IsNone()&&In.RestIndex==int32(Slot);
         }
         else if(Host.Column==LDHUD::EStorageColumn::Dash){Host.Key=In.DashKey.IsEmpty()?FString(TEXT("D")):In.DashKey;Host.Form=ELDCardForm::Dash;}
         const LDWorkshop::FColumnHead Head=LDWorkshop::ColumnHead(Host.Column,Host.Active,FString(),Content);
         Host.Name=Head.Name;Host.IconId=Head.IconId;Host.bEmpty=Head.bEmpty;
-        if(Index>=1&&Index<=3&&!Host.Active.IsNone())
+        if(const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Host.Active))
         {
+            // A crafted skill: its name, its delivery's icon and the numbers it casts with now.
+            const TArray<FName> Held=LDHUD::InstalledBuildCards(*Progression,Host.Active,Content);
+            Host.Name=LDHUD::CraftedName(*Content,*Crafted,Held);
+            Host.Mode=Crafted->Target.Mode;
             const LDHUD::FComposedIcon Composed=LDHUD::ComposedIcon(Content,Progression,Host.Active);
             if(!Composed.BaseIconId.IsEmpty()){Host.IconId=Composed.BaseIconId;}
+            const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held);
+            Host.CostP2=Craft.Numbers.MomentumCostP2;Host.CooldownMs=Craft.Numbers.CooldownMs;
+            TArray<const FLDDemoCardDefinition*> Cards;
+            for(const FName Card:Held){if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card)){Cards.Add(Definition);}}
+            int64 CostP2=0;
+            Host.bCastable=LDSkillCraft::Castable(Crafted->Values,Cards,Content->Parameters.Momentum.MaxP2,CostP2);
         }
         if(!Column){continue;}
-        for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,Entry.Card,Entry.Keys,Entry.Copies));}
+        for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,In.Stats,Entry.Card,Entry.Keys,Entry.Copies));}
     }
-    // The hand: every stored definition once, grouped by form in the hand's order, the storage's order within a group.
+    // The library: every stored definition once, build cards before body cards, the storage's order within each.
     for(const LDHUD::FStoredView& Stored:Storage.Stored)
     {
-        FCard Card=RingCard(Content,Stored.Card,Stored.Keys,Stored.Copies);
+        FCard Card=RingCard(Content,In.Stats,Stored.Card,Stored.Keys,Stored.Copies);
         Card.bFresh=Stored.bFresh;
+        RingTarget(*Content,Build,*Progression,In.Keys,Card.Definition,Card.Target,Card.TargetHost);
         View.Hand.Add(MoveTemp(Card));
     }
-    View.Hand.StableSort([](const FCard& A,const FCard& B){return HandGroup(A.Form)<HandGroup(B.Form);});
+    View.Hand.StableSort([](const FCard& A,const FCard& B){return (A.Form==ELDCardForm::Body)<(B.Form==ELDCardForm::Body);});
     // The five stats in design order.
     const TArray<const FLDDemoStatDefinition*> Stats=Content->StatsInDesignOrder();
     for(int32 Index=0;Index<Stats.Num();++Index)
@@ -221,8 +196,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         Stat.Id=Id;Stat.Name=Row.Name;Stat.IconId=Row.IconId;Stat.Points=Points;
         Stat.bKeystone=View.Keystone>0&&Points>=View.Keystone;
     }
-    // The five-stat table: each stat's attributes with the own projection's final values (an attribute the projection
-    // lacks is left out).
+    // Each stat's attributes with the own projection's final values (an attribute the projection lacks is left out).
     if(In.Attributes)
     {
         for(const FIntPoint& Pair:StatAttributes(Content))
@@ -238,28 +212,25 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             else if(Attribute==uint8(ELDProjectedAttribute::AttackSpeed)){Derived.Value+=TEXT("/分");}
         }
     }
-    // The decision on top: the card offer.
+    // The banked batches: the head, then the banked ones in queue order.
+    const auto AddBatch=[&](const FLDCardOfferView& Offer)
     {
-        const bool bCard=Progression->bHasCardOffer&&!Progression->CardOffer.Options.IsEmpty();
-        const int32 Total=bCard?FMath::Max<int32>(Progression->QueuedCardOffers,1):0;
-        FBatch& Batch=View.Batch;
-        Batch.Queued=FMath::Max(0,Total-1);
-        if(bCard)
+        if(Offer.Options.IsEmpty()){return;}
+        FBatch& Batch=View.Batches.AddDefaulted_GetRef();
+        Batch.Offer=Offer.OfferId;Batch.Source=BatchSource(Offer);Batch.Kind=BatchKind(Offer.Source);
+        for(const FName Id:Offer.Options)
         {
-            Batch.Kind=EBatch::Card;
-            Batch.Title=RingCardOfferTitle(Progression->CardOffer.Source)+TEXT(" · ")+RingChoiceCount(Progression->CardOffer.Options.Num());
-            Batch.Rerolls=Progression->CardRerolls;
-            for(const FName Id:Progression->CardOffer.Options)
-            {
-                const LDHUD::FCardFaceView Face=LDHUD::CardFace(Id,Content,In.Stats);
-                FOption Option;Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;
-                Option.Form=Face.Form;
-                Batch.Options.Add(MoveTemp(Option));
-            }
+            const LDHUD::FCardFaceView Face=LDHUD::CardFace(Id,Content,In.Stats);
+            FOption& Option=Batch.Options.AddDefaulted_GetRef();
+            Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Form=Face.Form;
+            RingTarget(*Content,Build,*Progression,In.Keys,Id,Option.Target,Option.TargetHost);
         }
-    }
-    // The rest shop: the shelf, then the skill point.
-    View.bShop=In.bRestShop&&Progression->Shop.bStocked;
+    };
+    if(Progression->bHasCardOffer){AddBatch(Progression->CardOffer);}
+    for(const FLDCardOfferView& Offer:Progression->BankedOffers){AddBatch(Offer);}
+    // The shop: the shelf, then the build-card offer; usable only in a rest.
+    View.bShop=Progression->Shop.bStocked;
+    View.bShopOpen=View.bShop&&In.RestIndex!=INDEX_NONE;
     if(View.bShop)
     {
         const FLDShopView& Shop=Progression->Shop;
@@ -270,14 +241,15 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             if(Row.Kind==ELDShopItemKind::None){continue;}
             FShopItem& Item=View.Shop.AddDefaulted_GetRef();
             Item.Slot=Slot;Item.Kind=Row.Kind;Item.Id=Row.DefinitionId;Item.Price=Row.Price;Item.bSold=Row.bSold;
-            Item.Name=LDHUD::ContentName(Content,Row.DefinitionId.ToString());
-            Item.IconId=LDHUD::ContentIconId(Content,Row.DefinitionId.ToString());
-            if(Row.Kind!=ELDShopItemKind::Card){Item.Note=TEXT("新技能");}
+            const LDHUD::FCardFaceView Face=LDHUD::CardFace(Row.DefinitionId,Content,In.Stats);
+            Item.Name=Face.bKnown?Face.Name:LDHUD::ContentName(Content,Row.DefinitionId.ToString());
+            Item.IconId=Face.bKnown?Face.IconId:LDHUD::ContentIconId(Content,Row.DefinitionId.ToString());
+            Item.Note=Face.SentencePlain;
         }
         FShopItem& Point=View.Shop.AddDefaulted_GetRef();
         Point.Slot=FLDBuildCommand::ShopSkillPointSlot;Point.Name=TEXT("构筑牌三选一");Point.Price=Shop.SkillPointPrice;
         Point.bSold=Shop.SkillPointsBought>=Shop.SkillPointsMax;
-        Point.Note=FString::Printf(TEXT("限购 %d"),FMath::Max(0,Shop.SkillPointsMax-Shop.SkillPointsBought));
+        Point.Note=FString::Printf(TEXT("整局限购 %d"),FMath::Max(0,Shop.SkillPointsMax-Shop.SkillPointsBought));
     }
     return View;
 }

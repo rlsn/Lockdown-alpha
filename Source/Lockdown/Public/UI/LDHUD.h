@@ -27,7 +27,7 @@ class ULDChoicesPanel;
 class ULDComponentStorage;
 class ULDStatBar;
 class ULDWorkshop;
-class ULDBuildRingGround;
+class ULDWorkshopGround;
 class UVerticalBox;
 class ULDDevTestPanel;
 struct FLDDevTestResult;
@@ -160,8 +160,8 @@ public:
     UPROPERTY() TObjectPtr<ULDComponentStorage> Storage;
     // The build workshop (APP_SPEC §7 构筑): the full view of the 构筑 tray, open while the tray is open (ULDWorkshop).
     UPROPERTY() TObjectPtr<ULDWorkshop> Workshop;
-    // The open build ring's ground darkening, under every HUD surface (ULDBuildRingGround).
-    UPROPERTY() TObjectPtr<ULDBuildRingGround> WorkshopGround;
+    // The open build page's side scrims, under every HUD surface (ULDWorkshopGround).
+    UPROPERTY() TObjectPtr<ULDWorkshopGround> WorkshopGround;
     // The own point-bought stats under the name in the band's identity block: hover a stat for its "+", one click commits
     // one point (ULDStatBar). The 属性 entry and the Attributes key swap it for the attribute view and back.
     UPROPERTY() TObjectPtr<ULDStatBar> StatBar;
@@ -272,9 +272,8 @@ private:
     bool bWasAutoWorkshopPhase=false;
     // The open workshop was opened by its moment, not by the player: it closes again when the moment ends.
     bool bWorkshopAutoOpened=false;
-    // The rest actions panel's own brush, restored when it leaves the full workshop's top bar.
-    FSlateBrush RestPanelBrush;
-    bool bRestPanelBrushKept=false;
+    // The build page may open now: a rest or the own death wait (the field has no build affordance).
+    bool bBuildPageOpenable=false;
     // #198: the outer timeline over the capture line (LDHUD::TimelineBanner): the rest and its step, or the field segment;
     // then the rest's PK sign-up and lock detail.
     UPROPERTY() TObjectPtr<UTextBlock> TimelineText;
@@ -546,8 +545,6 @@ public:
     bool HasStageCount() const {return !StageCount.IsEmpty();}
     bool HasMomentLevelUp() const {return LevelFlipAt>=0.;}
 private:
-    // The own stat attribute view (ULDStatBar) as a flyout above the strip, shown while the Attributes key holds it open.
-    UPROPERTY() TObjectPtr<UWidget> StatFlyout;
     // Spec §12: the own life line (protection, death) above the seat block; plain alive shows none.
     UPROPERTY() TObjectPtr<UTextBlock> LifeText;
     // The own statuses (LDHUD::SelfIcons) are painted by ULDWorldLabels above the own overhead bars, as LoL-style icons
@@ -581,7 +578,7 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> ActionFormulaText;
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailFooter;
     UPROPERTY() TMap<FName,TObjectPtr<ULDCommandButton>> Commands;
-    // The bottom-right key plates (属性, and 测试 in a DEV test room); the build entry is the ring's closed state (ULDWorkshop).
+    // The bottom-right key plate (测试 in a DEV test room); the stat rows and the batches' count are the build page's field chip.
     UPROPERTY() TObjectPtr<UBorder> PromptFrame;
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> PromptSlot;
     // #328 §4.2: 3-channel non-clobbering notifications (Channel A: 0.9s slot/cursor reject micro-tip; Channel B: right-side

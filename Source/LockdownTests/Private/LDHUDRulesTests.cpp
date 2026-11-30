@@ -874,8 +874,8 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDStatWheelTest,"Lockdown.Rules.HUDStatWheel",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
 {
-    // The wheel over a stat: up adds a point, down takes one back (rest only). It targets the stat chip of the open build
-    // ring or the band cell under the wheel event itself, and a closed ring takes nothing.
+    // The wheel over a stat: up adds a point, down takes one back (rest only). It targets the stat row of the open build
+    // page's stats page or the band cell under the wheel event itself, and a closed page takes nothing.
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
@@ -902,7 +902,8 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     Bar->PeekRequestId=[](){return uint64(1);};
     Workshop->StatBar=Bar;
     ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Open;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
-    Input.bRest=true;Input.Stage=LDProgression::EMatchStage::Rest;Input.Stats=L1;
+    Input.RestIndex=1;Input.Stage=LDProgression::EMatchStage::Rest;Input.Stats=L1;
+    Workshop->ShowPage(ULDWorkshop::EPage::Stats);
     // Laid out far off any desktop, so the real cursor is never over a part and only the wheel events aim.
     const FVector2D Origin(-1000000.,-1000000.);
     const FGeometry Geometry=FGeometry::MakeRoot(FVector2D(1920,1080),FSlateLayoutTransform(1.f,Origin));
@@ -919,8 +920,11 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     const auto CentreOf=[](const UWidget* Widget){const FGeometry& G=Widget->GetCachedGeometry();return G.GetAbsolutePosition()+G.GetAbsoluteSize()*.5f;};
     const auto Chip=[&](int32 Index)
     {
-        const FVector2D* At=Workshop->Layout.Anchors.Find(ULDWorkshop::AnchorKey(ULDWorkshop::EHit::Stat,INDEX_NONE,Index));
-        return At?Workshop->GetCachedGeometry().LocalToAbsolute(*At):FVector2D(-1.,-1.);
+        for(const auto& Each:Workshop->Layout.Boxes)
+        {
+            if(Each.Hit.Kind==ULDWorkshop::EHit::Stat&&Each.Hit.Index==Index){return FVector2D(Workshop->GetCachedGeometry().LocalToAbsolute(Each.Box.GetCenter()));}
+        }
+        return FVector2D(-1.,-1.);
     };
     const auto Wheel=[&](UUserWidget* Target,FVector2D At,float Delta)
     {
@@ -934,18 +938,18 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
         return Command.PointCounts.IsValidIndex(Index);
     };
     for(int32 Tick=0;Tick<10;++Tick){Frame();}
-    if(!TestTrue(TEXT("The ring shows its stat chips and the band its cells"),Workshop->View().Stats.Num()>=3&&Bar->CellBox(0)&&Chip(1).X>Origin.X)){return false;}
-    // Ring chips: up over chip 1 allocates stat 1, down over chip 2 refunds stat 2.
+    if(!TestTrue(TEXT("The page shows its stat rows and the band its cells"),Workshop->View().Stats.Num()>=3&&Bar->CellBox(0)&&Chip(1).X>Origin.X)){return false;}
+    // Page rows: up over row 1 allocates stat 1, down over row 2 refunds stat 2.
     const FVector2D Row1=Chip(1),Row2=Chip(2);
     Wheel(Workshop,Row1,1.f);
-    TestTrue(TEXT("Wheel up over a ring stat chip allocates that stat"),Sent.Num()==1&&Only(Sent.Last(),ELDBuildCommandKind::AllocatePoints,1));
+    TestTrue(TEXT("Wheel up over a page stat row allocates that stat"),Sent.Num()==1&&Only(Sent.Last(),ELDBuildCommandKind::AllocatePoints,1));
     Wheel(Workshop,Row2,-1.f);
-    TestTrue(TEXT("Wheel down over a ring stat chip refunds that stat"),Sent.Num()==2&&Only(Sent.Last(),ELDBuildCommandKind::Respec,2));
-    // The closed ring ignores a wheel over its previous chips.
+    TestTrue(TEXT("Wheel down over a page stat row refunds that stat"),Sent.Num()==2&&Only(Sent.Last(),ELDBuildCommandKind::Respec,2));
+    // The closed page (its stat rows folded) ignores a wheel over its previous rows.
     Input.Mode=ULDWorkshop::EMode::Closed;
     for(int32 Tick=0;Tick<5;++Tick){Frame();}
     Wheel(Workshop,Row1,1.f);Wheel(Workshop,Row2,-1.f);
-    TestEqual(TEXT("A closed ring sends nothing"),Sent.Num(),2);
+    TestEqual(TEXT("A closed page sends nothing"),Sent.Num(),2);
     // The band uses the cell beneath the wheel event.
     Bar->PinHover(2);Frame();
     TestEqual(TEXT("The pinned cell is the band's current hover"),Bar->HoverIndex(),2);
