@@ -24,5 +24,5 @@
 | 战斗、元素与构筑牌 | 劲/三段连击、白板技能合成、最终卡牌库中机制已实现的 70 张构筑牌 + 24 张被动牌（`100/22/6` 权重）、五元素十反应、多源独立 `ShieldLayers` 护盾栈、全形态 2 步 `450ms` 预输入、默认 `0.18s` 快速施法；规则 `Combat.*`、`DemoCombat*`、`DemoBuildPrimitives.*`、`DemoControlFeel.*`；场景 Combat | 卡面与构筑牌的组合与多牌极端连锁未逐一跑拥有连接场景 |
 | 喷漆、守护与终局 | 三块地盘产出徽章、运输交付、掉落拾取、同刻与超时只按目标数据裁决；规则 `DemoCapture.*`、`TurfRush.*`、`DemoOpponentPolicy.TurfRush`；场景 Capture / Opponent | 平衡数值未验证；终局 HUD 已图标优先，徽章与投递口专用图标待美术 |
 | 视野与小地图 | 服务器稀疏 `FLDWorldView` 白名单、客户端距离场迷雾、单次静态底图 + 矮墙虚线/实时坡道箭头语义层 + 高地 `OwnFootZ` 视口框、`VISION.SightGraceSec`；规则 `DemoVision.*`、`ViewPrivacySchema`、`Minimap.*`；场景 Vision | 坡顶水平平台边缘整数层阶视野规则待独立工单收口 |
-| 界面、设置与复盘 | 96 DPI 字阶、LoL 百血/千血分格缓冲头顶条、墙后 25% 剪影、三态奖励分流与交战自动折叠、技能实时总伤与 `Alt` 公式展开、工坊第 0 帧收敛、全员战术 Tab 板、赛后全员构筑切换与伤害占比条、Schema 25 本地设置（含窗口模式/分辨率/帧率上限/色弱模式）；规则 `HUD*`、`WorldLabels.*`、`LocalSettings*`、`LocalDisplay*`；场景 Frontend | 新版工坊、三态牌面与音效混音尚待打包版全屏人工审阅 |
+| 界面、设置与复盘 | 96 DPI 字阶、LoL 百血/千血分格缓冲头顶条、墙后 25% 剪影、选牌批次攒到休息后一次展示、技能实时总伤与 `Alt` 公式展开、构筑页第 0 帧收敛、全员战术 Tab 板、赛后全员构筑切换与伤害占比条、Schema 25 本地设置（含窗口模式/分辨率/帧率上限/色弱模式）；规则 `HUD*`、`WorldLabels.*`、`LocalSettings*`、`LocalDisplay*`；场景 Frontend | 新版构筑页、三态牌面与音效混音尚待打包版全屏人工审阅 |
 | 对手 AI 与评估 | `ALDOpponentController` + `LDOpponentPolicy`（打野、选牌、加点、双关键石聚焦、目标争夺、争旗回防）与 `BuildEvaluation` Harness；规则 `DemoOpponentPolicy.*`、`BuildEvaluation*`；场景 Opponent | 满员打包版全流程待里程碑复跑 |

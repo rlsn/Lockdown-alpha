@@ -42,8 +42,8 @@
 - **唯一致死结算（`ALDGrowthDirector::CommitDeathReward`）**：以 `(Match, VictimIdentity, VictimLife)` 为唯一 `DeathKey` 去重。
   - **野怪与 Boss**：XP 全额归最后一击的在局参赛者，**无助攻分摊**；不掉元素牌；Boss 改给五维各 +2 点（`ELDFieldRewardResult::StatBonus`）。
   - **参赛者击杀**：同一事务内同时 Prepare 击杀者与全部 `REWARD.AssistWindowSec`（15 s）内有效助攻者。击杀者获全额 `floor((70 + 20*(L_victim - 1)) * 等级差系数)` XP（系数为 `1 - 0.12*(L_killer - L_victim)`，夹在 0.4–1.6，由 `LDProgression::LevelGapXP` 计算）、本野外段前 2 次击杀各获牌三选一（第 3 至第 5 次各改为 +1 属性点，之后不再有）、非终局按 `ELEMENT.KillDropChance` 判定一次元素掉落；若受害者正上热搜，额外获 `REWARD.BountyXP`（150）、+3 属性点与牌三选一。每名助攻者独立获得 `floor(0.5 * PlayerXP)` 与 +1 属性点，不稀释击杀者。
-- **元素掉落（`ALDDevelopmentDirector::RollElementDrop`）**：非发牌升级（`ELEMENT.LevelDropChance`，与升级同一提交）、野怪最后一击、参赛者击杀与事件奖励各按几率（`LDProgression::ElementDropHits`，种子 `ElementDropSeed`）排一组 `ELDCardOfferSource::ElementCard`（16）三选一：只抽能装上（且装上仍放得出）的元素类构筑牌，不足少给，一张没有时改抽任意构筑牌，再不行按普通牌组抽。Boss 击杀在牌三选一（`BossKill`=13）之后排一组 `BossBuildCard`（14）构筑牌五选一（同样回落、可重抽）并给每项五维 +2 点。
-- **野外事件奖励（`PayFieldReward` / `CommitOwedFieldReward`）**：空投、Boss 构筑奖、标记营地、小迷你旗、擂台、外卖柜、二手贩子、热搜存活点、审计营地构筑牌组（`ELDFieldRewardKind::BuildCardOffer`=12，每人每局 `AFFIX.AuditSkillPointsMax` 次）与中场 PK 奖池均按 `(EventKind, Serial)`（PK 按个人键）幂等记账；除悬赏击杀仍排一组牌三选一外，事件奖励都给属性点（`ELDFieldRewardResult::Points`，数额记在 `FLDFieldRewardView::Points`），不发牌、不掉元素牌；暂态锁定期间进入待付队列，由权威步重试兑现，终局冻结后停止重试。
+- **元素掉落（`ALDDevelopmentDirector::RollElementDrop`）**：非发牌升级（`ELEMENT.LevelDropChance`，与升级同一提交）与终局之外的参赛者击杀（`ELEMENT.KillDropChance`）各按几率（`LDProgression::ElementDropHits`，种子 `ElementDropSeed`）排一组 `ELDCardOfferSource::ElementCard`（16）三选一：只抽能装上（且装上仍放得出）的元素类构筑牌，不足少给，一张没有时改抽任意构筑牌，再不行按普通牌组抽。野怪最后一击、Boss 与事件奖励不掉元素牌。
+- **野外事件奖励（`PayFieldReward` / `CommitOwedFieldReward`）**：空投、Boss 构筑奖、标记营地、小迷你旗、擂台、外卖柜、二手贩子、热搜存活点、审计营地构筑牌组（`ELDFieldRewardKind::BuildCardOffer`=12，每人每局 `AFFIX.AuditSkillPointsMax` 次）均按 `(EventKind, Serial)` 幂等记账；除悬赏击杀仍排一组牌三选一外，事件奖励都给属性点（`ELDFieldRewardResult::Points`，数额记在 `FLDFieldRewardView::Points`），不发牌、不掉元素牌；暂态锁定期间进入待付队列，由权威步重试兑现，终局冻结后停止重试。
 - **DEV 破格构筑预设（`LDDevelopmentDirector`）**：仅显式开启 `-LDDevTestMode` 时开放，包含 10 套一键预设（含 `Y05` 元素连锁、`K06` 双发核弹、`D10/D11` 冰道风筝、`Y17` 狂战吸血、`Y01/Y06` 反甲破盾、召唤物海及四套五维关键石流派），重置并装入对应等级、点数、各槽卡面与多份同名牌供实战手感验证。
 
 ## 检查入口
