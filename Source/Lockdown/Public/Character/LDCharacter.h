@@ -18,7 +18,6 @@ class LOCKDOWN_API ALDCharacter : public ACharacter
 public:
     explicit ALDCharacter(const FObjectInitializer& ObjectInitializer);
     virtual void BeginPlay() override;
-    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float Delta) override;
     virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
     bool ConfigureDemoMovement(const FLDDemoContentSnapshot& Content, FString& Error);
@@ -51,8 +50,7 @@ public:
 protected:
     UFUNCTION() void OnRep_Presentation();
 private:
-    // The local owner and life this body was last shown for: its removal after that life's death leaves a fall.
-    TWeakObjectPtr<class ALDPlayerController> ShownOwner;
+    // The life last presented by the owner, for resetting swing prediction across respawns.
     uint32 ShownLife = 0;
     // The presentation key the body's look (model, worn parts and their cloth) was built for, or -1 before the body is
     // first shown. Only the local owner ever shows this body; every other authority body (camp members, the Boss, AI and

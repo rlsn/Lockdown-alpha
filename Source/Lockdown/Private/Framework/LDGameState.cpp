@@ -1,4 +1,5 @@
 #include "Framework/LDGameState.h"
+#include "Character/LDPlayerDeathFx.h"
 #include "Core/LDLog.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDDemoEntry.h"
@@ -8,6 +9,11 @@
 #include "Net/UnrealNetwork.h"
 
 ALDPlayerState::ALDPlayerState() { bOnlyRelevantToOwner=true; bAlwaysRelevant=false; }
+
+void ALDGameState::MulticastPlayerDeathFx_Implementation(FVector_NetQuantize Floor, FVector_NetQuantizeNormal Normal, FVector_NetQuantizeNormal Away)
+{
+    if (UWorld* World = GetWorld()) { ALDPlayerDeathFx::Play(*World, Floor, Normal, Away); }
+}
 
 void ALDGameState::OnRep_DemoLobby()
 {

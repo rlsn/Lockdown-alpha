@@ -1,7 +1,6 @@
 #include "Character/LDCharacter.h"
 #include "Core/LDLog.h"
 #include "Character/LDCameraSettings.h"
-#include "Character/LDBodyPuppet.h"
 #include "Character/LDCharacterMovementComponent.h"
 #include "Character/LDHitFeel.h"
 #include "Character/LDHumanoidVisualComponent.h"
@@ -149,7 +148,6 @@ void ALDCharacter::Tick(float Delta)
     // Only on a change: a propagated SetVisibility rebuilds the render state of every part under the body, even unchanged.
     if (Body->GetVisibleFlag()!=OwnBody) { Body->SetVisibility(OwnBody,true); }
     if (!OwnBody) { return; }
-    ShownOwner=PC;
     ShownLife=PC->OwnerState.Life;
     // The own body shows the cue and markers others see, from its own Combat projection at the public clock.
     const FLDCombatOwnerView& View=PC->CombatView;
@@ -294,18 +292,6 @@ void ALDCharacter::Tick(float Delta)
 bool ALDCharacter::PresentationOwnerView(const FLDCombatOwnerView& View, const FLDOwnerState& Owner, bool bHasClock)
 {
     return bHasClock && View.bHasBody && View.Generation==Owner.Match && View.Life==Owner.Life;
-}
-
-void ALDCharacter::EndPlay(const EEndPlayReason::Type Reason)
-{
-    // The authority removes a dead contender's body at once; its owner sees it fall where it stood. A removal that is
-    // not that life's death (a match end or a departure) leaves nothing once the owner's projection disagrees.
-    const ALDPlayerController* ShownTo=ShownOwner.Get();
-    if (Reason==EEndPlayReason::Destroyed && ShownTo && GetWorld() && !GetWorld()->bIsTearingDown)
-    {
-        ALDBodyPuppet::SpawnOwnFall(*Body,*ShownTo,ShownLife);
-    }
-    Super::EndPlay(Reason);
 }
 
 uint8 ALDCharacter::PresentationCue(ELDObservedActionCue Cue, const TArray<FLDObservedStatus>& Statuses)

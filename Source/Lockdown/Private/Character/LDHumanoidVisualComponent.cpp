@@ -108,6 +108,7 @@ ULDHumanoidVisualComponent::ULDHumanoidVisualComponent()
     Pivot->SetupAttachment(this);
     Mesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ArtBody"));
     Mesh->SetupAttachment(Pivot);
+    Mesh->SetReceivesDecals(false);
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Mesh->SetGenerateOverlapEvents(false);
     Mesh->SetCanEverAffectNavigation(false);
@@ -119,6 +120,7 @@ ULDHumanoidVisualComponent::ULDHumanoidVisualComponent()
     Mesh->bAutoActivate = false;
     Mesh->PrimaryComponentTick.bStartWithTickEnabled = false;
     Basketball = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Basketball"));
+    Basketball->SetReceivesDecals(false);
     Basketball->SetupAttachment(Mesh);
     Basketball->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Basketball->SetGenerateOverlapEvents(false);
@@ -552,6 +554,7 @@ void ULDHumanoidVisualComponent::WearParts(const FLinearColor& Identity, const F
         Part->SetGenerateOverlapEvents(false);
         Part->SetCanEverAffectNavigation(false);
         Part->bIsEditorOnly = IsEditorOnly();
+        Part->SetReceivesDecals(false);
         // A part worn later follows the body's own visibility, which its owner sets once per change for the whole tree.
         Part->SetVisibility(GetVisibleFlag());
         if (IsRegistered()) { Part->RegisterComponent(); }

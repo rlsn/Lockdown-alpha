@@ -1,8 +1,6 @@
 #include "Character/LDBodyPuppet.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Engine/World.h"
-#include "Framework/LDPlayerController.h"
-#include "HAL/PlatformTime.h"
 
 ALDBodyPuppet::ALDBodyPuppet()
 {
@@ -28,44 +26,13 @@ ALDBodyPuppet* ALDBodyPuppet::Spawn(const ULDHumanoidVisualComponent& Source)
 ALDBodyPuppet* ALDBodyPuppet::SpawnFall(const ULDHumanoidVisualComponent& Source)
 {
     ALDBodyPuppet* Puppet = Spawn(Source);
-    if (Puppet) { Puppet->Fall(); }
+    if (Puppet) { Puppet->Body->PlayFall(); }
     return Puppet;
-}
-
-ALDBodyPuppet* ALDBodyPuppet::SpawnOwnFall(const ULDHumanoidVisualComponent& Source, const ALDPlayerController& Viewer, uint32 Life)
-{
-    ALDBodyPuppet* Puppet = Spawn(Source);
-    if (!Puppet) { return nullptr; }
-    Puppet->Watched = &Viewer;
-    Puppet->WatchedLife = Life;
-    Puppet->ConfirmUntil = FPlatformTime::Seconds() + ConfirmSeconds;
-    Puppet->SetActorHiddenInGame(true);
-    return Puppet;
-}
-
-void ALDBodyPuppet::Fall()
-{
-    bFalling = true;
-    SetActorHiddenInGame(false);
-    Body->PlayFall();
 }
 
 void ALDBodyPuppet::Tick(float Delta)
 {
     Super::Tick(Delta);
-    if (!bFalling)
-    {
-        const ALDPlayerController* Viewer = Watched.Get();
-        if (Viewer && Viewer->OwnerState.Life == WatchedLife && Viewer->OwnerState.LifePhase == ELDLifePhase::Dead)
-        {
-            Fall();
-        }
-        else
-        {
-            if (!Viewer || FPlatformTime::Seconds() > ConfirmUntil) { Destroy(); }
-            return;
-        }
-    }
     Body->Animate(FVector::ZeroVector, Delta);
     if (Body->IsFallen()) { Destroy(); }
 }
