@@ -194,7 +194,7 @@ inline constexpr TCHAR HowTo[]=TEXT("怎么玩");
 inline constexpr int32 HowToCards=6;
 inline const TCHAR* HowToTitle(int32 Index)
 {
-    static const TCHAR* const Titles[HowToCards]={TEXT("右键走，右键打"),TEXT("放技能要劲"),TEXT("升级做三件事"),TEXT("休息时配装"),TEXT("两种元素一碰"),TEXT("最后抢旗杆")};
+    static const TCHAR* const Titles[HowToCards]={TEXT("右键走，右键打"),TEXT("放技能要劲"),TEXT("自己拼技能"),TEXT("升级和休息"),TEXT("两种元素一碰"),TEXT("终局抢地盘")};
     return Index>=0&&Index<HowToCards?Titles[Index]:TEXT("");
 }
 inline const TCHAR* HowToBody(int32 Index)
@@ -202,10 +202,10 @@ inline const TCHAR* HowToBody(int32 Index)
     static const TCHAR* const Bodies[HowToCards]={
         TEXT("右键地面移动，按住就跟着鼠标走；右键敌人或野怪就一直普攻。"),
         TEXT("技能键加左键确认。打人、连击、躲招都回劲。"),
-        TEXT("加属性点，选一张牌，技能格发光时点它升技能。"),
-        TEXT("每段野外之后回休息室：逛商店、装牌、打假人试招；站进报名圈参加 PK。"),
+        TEXT("按 B：给 Q/W/E 选投送方式，再装构筑牌；牌越多越强，消耗也越大。"),
+        TEXT("升级加属性点、选一张牌；每段野外后回休息室逛商店、打假人试招。"),
         TEXT("目标身上挂着一种元素时，再打上另一种就会反应。"),
-        TEXT("终局站进旗杆圈喷漆，喷完守住就赢。")};
+        TEXT("占住地盘产出徽记，把徽记送进投递口得分；送到的分永远算数。")};
     return Index>=0&&Index<HowToCards?Bodies[Index]:TEXT("");
 }
 inline FString PointsAdded(int64 Spent,int64 Left){return FString::Printf(TEXT("已加 %lld 点，还剩 %lld 点"),Spent,Left);}
