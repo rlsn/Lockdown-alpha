@@ -1147,7 +1147,7 @@ const FLDOpponentUnit* SelectEngageTarget(const FContext& C);
 // Turf Rush (App Spec §2.2), read only from the public view and the own sight. A carrier walks to the nearest delivery gate
 // and channels there, hitting only what is in attack range; otherwise the body picks up a dropped emblem near it, chases a
 // visible carrier, waits at the gate nearest an unseen carrier's public marker, or works a turf: its own first, then the
-// nearest that is not cooling, spread across the room by a per-body preference. False leaves the ordinary flagpole play.
+// nearest that is not cooling or crowded, spread across the room by a per-body preference. False leaves the ordinary flagpole play.
 FLDOpponentBodyIntent WalkToTurfPoint(const FContext& C, const FVector& Point)
 {
     const auto& Order = C.Frame.Order;
@@ -1224,6 +1224,13 @@ bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out)
         double Cost = FVector::Dist2D(Foot, Turf.CentreCm) + double((GetTypeHash(Me) + 7919u * Turf.Index) % 1200u);
         if (Turf.Owner == Me) { Cost -= 2000.; }
         if (Turf.CircleState == ELDCircleState::Cooling) { Cost += double(FMath::Max<int64>(0, Turf.CoolUntilMs - C.Now)) * .4; }
+        // A turf crowded by seen rivals stays contested and mints nothing, so the room spreads to the others; the one
+        // already stood on keeps a small preference so a body does not turn back and forth.
+        for (const FLDOpponentUnit* Enemy : C.Enemies)
+        {
+            if (Enemy->ContenderId.IsValid() && FVector::Dist2D(Enemy->FootCm, Turf.CentreCm) <= Turf.RadiusCm + 300.) { Cost += 1500.; }
+        }
+        if (FVector::Dist2D(Foot, Turf.CentreCm) <= Turf.RadiusCm) { Cost -= 800.; }
         if (!Best || Cost < BestCost) { Best = &Turf; BestCost = Cost; }
     }
     if (FVector::Dist2D(Foot, Best->CentreCm) > Best->RadiusCm * .5) { ForgetTarget(C.State); Out = WalkToTurfPoint(C, Best->CentreCm); return true; }
