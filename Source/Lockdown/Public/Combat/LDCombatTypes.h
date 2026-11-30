@@ -201,8 +201,7 @@ struct FLDProtectionReceipt
 // ---------------------------------------------------------------- death facts (Combat -> Life / Growth / Camps / Capture)
 
 UENUM()
-// PKArena (#198 session D): the victim was a PK life; PK pays only its own settlement points.
-enum class ELDNoRewardReason : uint8 { None, NoOwner, SelfInflicted, OwnerLeft, PKArena };
+enum class ELDNoRewardReason : uint8 { None, NoOwner, SelfInflicted, OwnerLeft };
 
 UENUM()
 enum class ELDDeathCause : uint8 { Damage };

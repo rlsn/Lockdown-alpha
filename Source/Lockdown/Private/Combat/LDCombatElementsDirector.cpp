@@ -570,7 +570,7 @@ void ALDCombatDirector::OnReactionCompleted(const FLDCombatReactionFact& Fact)
     ReactionFacts.Add(Fact);
     const FLDCombatEntityRecord* Trigger=FindRecord(Fact.TriggerEntity);
     const FLDBodyCombatState* Primary=FindBody(Fact.Primary);
-    if(Trigger&&Trigger->Kind==ELDVictimKind::Contender&&Primary&&(!Primary->IsolationGroup.IsValid()||Primary->PKSide!=0))
+    if(Trigger&&Trigger->Kind==ELDVictimKind::Contender&&Primary&&!Primary->IsolationGroup.IsValid())
     {
         ++ReportCounters.FindOrAdd(Fact.TriggerEntity).Reactions;
     }

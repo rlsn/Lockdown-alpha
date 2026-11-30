@@ -8,7 +8,6 @@
 #include "Framework/LDCombatReceiptLog.h"
 #include "Development/LDDevTestProtocol.h"
 #include "Framework/LDPacingTypes.h"
-#include "PK/LDPKTypes.h"
 #include "Templates/PimplPtr.h"
 class FLDDemoContentSnapshot;
 #include "LDPlayerController.generated.h"
@@ -85,11 +84,9 @@ public:
     UFUNCTION(Client,Reliable) void ClientDamageSummary(const FLDDamageSummaryView& Summary);
     FLDDeathRecapView DeathRecap;
     FLDDamageSummaryView DamageSummary;
-    // Owner-only build statistics and the last training combo (Combat/LDDamageRecap.h); an older match's view is dropped.
+    // Owner-only build statistics (Combat/LDDamageRecap.h); an older match's view is dropped.
     UFUNCTION(Client,Reliable) void ClientBuildStats(const FLDBuildStatsView& Stats);
-    UFUNCTION(Client,Reliable) void ClientTrainingCombo(const FLDTrainingComboView& Combo);
     FLDBuildStatsView BuildStats;
-    FLDTrainingComboView TrainingCombo;
     // Owner-only reaction assist prompts (Combat/LDDamageRecap.h), newest last, each stamped with a client-local Serial;
     // the HUD tells each once (a toast and an event feed line). A malformed prompt is dropped.
     UFUNCTION(Client,Reliable) void ClientReactionAssist(const FLDReactionAssistView& View);
@@ -114,18 +111,12 @@ public:
     UFUNCTION(Client,Reliable) void ClientGrowthSubmit(const FLDSubmitResult& Result);
     UFUNCTION(Client,Reliable) void ClientBuildReceipt(const FLDBuildReceiptQueryResult& Result);
     // ---- end Growth ----
-    // ---- #198 rest training (Framework/LDPlayerRest.cpp); the PK sign-up is standing in the own sign-up disk ----
-    // Resets the own training in the rest space (owner and dummy refilled, cooldowns ready); OnTrainingReset answers.
-    void SubmitTrainingReset();
+    // ---- #198 rest (Framework/LDPlayerRest.cpp) ----
     void SubmitRestReady(bool bReady);
     DECLARE_MULTICAST_DELEGATE_OneParam(FLDOnRestReady, ELDRestReadyResult);
     FLDOnRestReady OnRestReady;
     UFUNCTION(Server,Reliable) void ServerRestReady(uint32 Generation, uint8 RestIndex, int64 StartedAtMs, bool bReady);
     UFUNCTION(Client,Reliable) void ClientRestReady(ELDRestReadyResult Result);
-    DECLARE_MULTICAST_DELEGATE_OneParam(FLDOnTrainingReset, ELDTrainingResetResult);
-    FLDOnTrainingReset OnTrainingReset;
-    UFUNCTION(Server,Reliable) void ServerTrainingReset(uint32 Generation, uint32 Life, uint8 RestIndex, int64 StartedAtMs);
-    UFUNCTION(Client,Reliable) void ClientTrainingReset(ELDTrainingResetResult Result);
     // ---- P6 (Framework/LDPlayerPacing.cpp): the death screen's spawn choice (spec §10.4). Results arrive as
     // OnSpawnChoice (a Listen Host inside the call). ----
     // Chooses candidate Index (0-based) of the own dead field life for its next life.
@@ -134,20 +125,6 @@ public:
     FLDOnSpawnChoice OnSpawnChoice;
     UFUNCTION(Server,Reliable) void ServerChooseSpawn(uint32 Generation, uint32 Life, uint8 Index);
     UFUNCTION(Client,Reliable) void ClientChooseSpawn(ELDSpawnChoiceResult Result);
-    // ---- #198 PK spectators (PK/LDPlayerPK.cpp): an eligible spectator bets on one side of the current PK (Side
-    // 1..SideCount, changeable until the betting step ends) and throws at a ground point of the arena while the PK runs.
-    // Results arrive as OnPKBet / OnPKThrow (a Listen Host inside the call); the authority decides in ALDPKDirector.
-    void SubmitPKBet(uint8 Side);
-    void SubmitPKThrow(const FVector& TargetCm);
-    DECLARE_MULTICAST_DELEGATE_OneParam(FLDOnPKBet, ELDPKBetResult);
-    FLDOnPKBet OnPKBet;
-    // ReadyAtMs: authority ms from which this spectator may throw again (on Thrown and CoolingDown; 0 otherwise).
-    DECLARE_MULTICAST_DELEGATE_TwoParams(FLDOnPKThrow, ELDPKThrowResult, int64);
-    FLDOnPKThrow OnPKThrow;
-    UFUNCTION(Server,Reliable) void ServerPKBet(uint32 Generation,uint32 Serial,uint8 Side);
-    UFUNCTION(Client,Reliable) void ClientPKBet(ELDPKBetResult Result);
-    UFUNCTION(Server,Reliable) void ServerPKThrow(uint32 Generation,uint32 Serial,FVector_NetQuantize TargetCm);
-    UFUNCTION(Client,Reliable) void ClientPKThrow(ELDPKThrowResult Result,int64 ReadyAtMs);
     // ---- end rest ----
     // ---- DEV test commands (#78; LDDevTestProtocol.h, implementation and console commands in LDPlayerDevTest.cpp) ----
     // Fills Generation, Life and the RequestId from the accepted OwnerState like SubmitBuild; one command in flight.

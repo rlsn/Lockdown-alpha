@@ -12,9 +12,9 @@ struct FLDDemoContentParameters;
 UENUM()
 enum class ELDMatchStage : uint8 { None = 0, Rest = 1, Field = 2, FinalField = 3 };
 
-// The sub-steps of one rest: Build, then Return. Draw..Payout are the PK steps, which no rest schedules.
+// The sub-steps of one rest: Build, then Return. 2-7 (the retired PK steps) are reserved.
 UENUM()
-enum class ELDRestStep : uint8 { None = 0, Build = 1, Draw = 2, Betting = 3, PKReady = 4, PK = 5, Settlement = 6, Payout = 7, Return = 8 };
+enum class ELDRestStep : uint8 { None = 0, Build = 1, Return = 8 };
 
 UENUM()
 enum class ELDRestReadyResult : uint8 { None = 0, Accepted = 1, NotContender = 2, StaleMatch = 3, StaleWindow = 4, NotOpen = 5, Withdrawn = 6 };
@@ -33,7 +33,7 @@ struct LOCKDOWN_API FLDTimelineView
     UPROPERTY() uint8 FieldSegment = 0;
     UPROPERTY() ELDRestStep Step = ELDRestStep::None;
     UPROPERTY() int64 StepStartedAtMs = 0;
-    // Rest steps: the scheduled end (PK: its latest end). Field: the authority ms at which T reaches FieldEndT; final
+    // Rest steps: the scheduled end. Field: the authority ms at which T reaches FieldEndT; final
     // field: MAX_int64.
     UPROPERTY() int64 StepEndsAtMs = 0;
     // T at FieldStartedAtMs while a field runs; the frozen T otherwise.
@@ -41,18 +41,11 @@ struct LOCKDOWN_API FLDTimelineView
     UPROPERTY() int64 FieldStartedAtMs = 0;
     // T at which the current/next timed segment ends; -1 for the final field.
     UPROPERTY() int64 FieldEndT = 0;
-    // Public: standing in the sign-up disk is a visible act. Sorted contender ids; filled by GameMode, not the reducer.
-    UPROPERTY() TArray<FGuid> Signups;
     UPROPERTY() bool bCountdownPaused = false;
     UPROPERTY() int64 CountdownPausedAtMs = 0;
     // Sorted ids of the humans that pressed ready in this build step; filled by GameMode, not the reducer.
     UPROPERTY() TArray<FGuid> ReadyContenders;
 };
-
-// Owner-sent training reset result (ALDPlayerController::ServerTrainingReset -> ClientTrainingReset). Queued commits at
-// the next authority boundary.
-UENUM()
-enum class ELDTrainingResetResult : uint8 { None = 0, Queued = 1, NotInRest = 2, NotContender = 3, StaleMatch = 4, NoDummy = 5 };
 
 struct LOCKDOWN_API FLDTimelineParameters
 {
@@ -126,8 +119,6 @@ public:
     { return !bCountdownPaused && Stage == ELDMatchStage::Rest && Step == ELDRestStep::Return && StepEndsAtMs <= AtMs; }
     // Whether a due entry is currently held for its bodies.
     bool IsEntryHeld() const { return bEntryHeld; }
-    // PK ended early: only inside a running PK step, which no rest schedules.
-    bool FinishPK(int64 AtMs, FString& Error);
     // All humans are ready: the build step ends at AtMs; never later than scheduled.
     bool FinishBuildEarly(int64 AtMs, bool& bChanged, FString& Error);
 #if WITH_DEV_AUTOMATION_TESTS

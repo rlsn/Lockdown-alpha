@@ -95,6 +95,6 @@ FString LDWorkshop::ReactionName(ELDDemoElement First,ELDDemoElement Second)
 }
 bool LDWorkshop::FullScreen(bool bRest,ELDRestStep Step,bool bDeadWait)
 {
-    if(bRest){return Step==ELDRestStep::Build||Step==ELDRestStep::Settlement||Step==ELDRestStep::Payout||Step==ELDRestStep::Return;}
+    if(bRest){return Step==ELDRestStep::Build||Step==ELDRestStep::Return;}
     return bDeadWait;
 }

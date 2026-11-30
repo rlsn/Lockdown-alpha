@@ -80,9 +80,7 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
     if (const auto* Mode = Core(); Mode && Mode->IsDevPeaceful(Victim.Victim.EntityId)
         && App.SourceEntity != Victim.Victim.EntityId) { return true; }
 #endif
-    const bool bIsolated = App.bSpectatorThrow
-        ? Victim.IsolationGroup == ALDGameMode::RestIsolationGroup() && !Victim.bTrainingDummy
-        : IsIsolated(App.SourceEntity,Victim);
+    const bool bIsolated = IsIsolated(App.SourceEntity,Victim);
     if (App.DurationMs<=0 || Victim.bPendingDeath || bIsolated) { return true; }
     const bool bHard=LDCombatControl::IsHardControl(App.Kind);
     // C-10 prototype: inside a contender's guard no new hard control lands, and a knockback from the chain's roll on (or in

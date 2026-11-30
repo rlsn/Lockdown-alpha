@@ -671,6 +671,9 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     FLDGrowthBuild Unsorted = GrowthTestBuild(Approved, 3, {{WGround, 1}, {QTargeted, 0}});
     bGood &= Test.TestTrue(TEXT("NormalizeBuild orders actives by slot"), Unsorted.Actives[0].Id == QTargeted && Unsorted.Actives[1].Id == WGround);
     Unsorted.Actives.Swap(0, 1);
+    // Only Q is open before R1 (ALDDevelopmentDirector::OpenRestSlots).
+    FLDGrowthBuild Unopened = GrowthTestBuild(Approved, 3, {{WGround, 1}});
+    Unopened.SlotCount = 1;
     const TPair<const TCHAR*, FLDGrowthBuild> BadBuilds[] = {
         {TEXT("actives out of slot order"), Unsorted},
         {TEXT("one row twice"), GrowthTestBuild(Approved, 3, {{QTargeted, 0}, {QTargeted, 1}})},
@@ -678,7 +681,7 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
         {TEXT("a slot past E"), GrowthTestBuild(Approved, 5, {{EDirectional, 3}})},
         {TEXT("an unknown active"), GrowthTestBuild(Approved, 3, {{FName(TEXT("craft_unknown")), 0}})},
         {TEXT("a row in another slot"), GrowthTestBuild(Approved, 3, {{QGround, 1}})},
-        {TEXT("a slot the level has not opened"), GrowthTestBuild(Approved, 1, {{WGround, 1}})},
+        {TEXT("a slot no rest has opened yet"), Unopened},
         {TEXT("a missing point row"), GrowthTestBuild(Approved, 3, {}, {0, 0, 0, 0})}};
     for (const TPair<const TCHAR*, FLDGrowthBuild>& Bad : BadBuilds)
     {
@@ -837,7 +840,7 @@ bool GrowthTestRunPrivacy(FAutomationTestBase& Test)
     bGood &= GrowthTestExactFields(Test, FLDCardOfferView::StaticStruct(),
         {TEXT("OfferId"), TEXT("Ordinal"), TEXT("OfferRevision"), TEXT("Source"), TEXT("Level"), TEXT("Options")});
     bGood &= GrowthTestExactFields(Test, FLDFieldRewardView::StaticStruct(),
-        {TEXT("Event"), TEXT("Serial"), TEXT("XP"), TEXT("Result")});
+        {TEXT("Event"), TEXT("Serial"), TEXT("XP"), TEXT("Points"), TEXT("Result")});
     bGood &= Test.TestFalse(TEXT("The owner growth view carries no object, delegate or unordered container"),
         GrowthTestCarriesReference(FLDGrowthOwnerView::StaticStruct()));
 

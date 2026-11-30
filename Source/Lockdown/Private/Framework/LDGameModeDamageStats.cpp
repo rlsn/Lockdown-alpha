@@ -103,22 +103,6 @@ void ALDGameMode::SendBuildStats()
     }
 }
 
-void ALDGameMode::SendTrainingCombos()
-{
-    if (!HasAuthority() || !Combat) { return; }
-    TMap<FGuid, FLDTrainingComboView> Updates;
-    Combat->TakeFinishedTrainingCombos(GetAuthorityNowMs(), TrainingComboQuietMs, Updates);
-    for (TPair<FGuid, FLDTrainingComboView>& Pair : Updates)
-    {
-        ALDPlayerController* Controller = FindContenderController(Pair.Key);
-        if (!Controller || Pair.Value.Lines.Num() > LDDamageRecap::MaxLines) { continue; }
-        FLDTrainingComboView View = MoveTemp(Pair.Value);
-        View.Match = MatchContext.Generation;
-        View.Serial = ++BuildStatsSerial;
-        Controller->ClientTrainingCombo(View);
-    }
-}
-
 void ALDGameMode::PublishDamageSummaries()
 {
     if (!HasAuthority() || !bResultLocked || !ResultView.ResultId.IsValid() || !Combat) { return; }

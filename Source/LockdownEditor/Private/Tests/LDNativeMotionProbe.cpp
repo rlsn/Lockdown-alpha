@@ -101,6 +101,17 @@ void ULDNativeMotionProbeMovement::TraceFalling(const FVector& InVelocity, const
     EndTrace(Index,true);
 }
 
+void ULDNativeMotionProbeMovement::TraceFlying(const FVector& InVelocity, const FVector& InAcceleration, float Seconds)
+{
+    Trace.Reset();
+    SetMovementMode(MOVE_Flying);
+    Velocity=InVelocity;
+    Acceleration=InAcceleration;
+    if (!BeginIsolatedNativeMotionProbe(Seconds,CaptureError)) { return; }
+    PerformMovement(Seconds);
+    EndIsolatedNativeMotionProbe(Captured,CaptureError);
+}
+
 void ULDNativeMotionProbeMovement::TraceUnrecordedMove()
 {
     Captured.Reset();
@@ -255,7 +266,7 @@ namespace
                 GEngine->DestroyWorldContext(World);
             }
         }
-        UBoxComponent* Box(FVector Centre, FVector Extent, bool Walkable=true)
+        UBoxComponent* Box(FVector Centre, FVector Extent, bool Walkable=true, bool Movable=false)
         {
             auto* Actor=World->SpawnActor<AActor>();
             if (!Actor) { return nullptr; }
@@ -264,7 +275,7 @@ namespace
             Actor->AddInstanceComponent(Shape);
             Shape->SetWorldLocation(Centre);
             Shape->SetBoxExtent(Extent);
-            Shape->SetMobility(EComponentMobility::Static);
+            Shape->SetMobility(Movable?EComponentMobility::Movable:EComponentMobility::Static);
             Shape->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
             Shape->SetCollisionObjectType(ECC_WorldStatic);
             Shape->SetCollisionResponseToAllChannels(ECR_Block);
@@ -449,7 +460,8 @@ bool FLDNativeStationarySupportProbe::RunTest(const FString& Parameters)
     Move->TraceWalking(FVector::ZeroVector,.05f);
     TestTrue(TEXT("Static walkable slope can sleep"),Move->TraceStationary());
     const FVector Position=Move->UpdatedComponent->GetComponentLocation();
-    auto* Intruder=Fixture.Box(Position+FVector(35,0,0),{10,10,10},false);
+    // A body or prop that ends inside the sleeper is movable; static collision only changes with the registered world.
+    auto* Intruder=Fixture.Box(Position+FVector(35,0,0),{10,10,10},false,true);
     if (!TestNotNull(TEXT("New blocking penetration"),Intruder)) { return false; }
     TestFalse(TEXT("Actual penetration wakes CMC even with cached clean floor flags"),Move->TraceStationary());
     Intruder->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -953,6 +965,27 @@ bool FLDNativeUnrecordedMoveProbe::RunTest(const FString& Parameters)
         || Move->CaptureError.Contains(TEXT("final pose"),ESearchCase::IgnoreCase));
     return true;
 }
+// A combat leap holds the body in MOVE_Flying while the director places it on its arc; a body still steering (a bot's move
+// order, a held direction) must not sweep there, since a flying move has no witnessed time-bearing scope.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDNativeLeapFlyingProbe, "Lockdown.Rules.DemoMotionProbe.LeapFlyingHoldsStill",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDNativeLeapFlyingProbe::RunTest(const FString& Parameters)
+{
+    FNativeWorld Fixture;
+    if (!TestNotNull(TEXT("Native physics world"),Fixture.World)) { return false; }
+    auto* Body=Fixture.Body({0,0,300});
+    if (!TestNotNull(TEXT("Native transient character"),Body)) { return false; }
+    auto* Move=CastChecked<ULDNativeMotionProbeMovement>(Body->GetCharacterMovement());
+    const FVector Foot=Move->GetActorFeetLocation();
+    Move->TraceFlying({400,0,0},{2000,0,0},.1f);
+    bool Passed=TestTrue(TEXT("A steering flying body is not an authority fault: ")+Move->CaptureError,Move->CaptureError.IsEmpty());
+    Passed&=TestTrue(TEXT("The step completes with no movement record and the body where the leap put it"),
+        Move->Captured && Move->Captured->Records.IsEmpty() && Move->GetActorFeetLocation().Equals(Foot,.001)
+        && Move->Captured->EndFootCm.Equals(Foot,.001));
+    Passed&=TestTrue(TEXT("Flying keeps no velocity for the landing"),Move->Velocity.IsZero() && Move->IsFlying());
+    return Passed;
+}
+
 // Every displacement on the saved Demo map: from each wall-side spot (a 300 cm grid of legal ground, eight headings, head-on
 // and 30 degrees off) a dash (450 cm / 0.18 s) and a push (180 cm / 0.16 s) clamped by the production LandedDashDistance
 // and integrated by the native movement over the map's own collision never leave the body where it cannot walk out.

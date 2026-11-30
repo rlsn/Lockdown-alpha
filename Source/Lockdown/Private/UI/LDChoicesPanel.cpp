@@ -37,7 +37,7 @@ void ULDChoicesPanel::MarkOpenedAutomatically()
 }
 void ULDChoicesPanel::UpdateFold(bool bOwnHit)
 {
-    // #222: only an automatic opening folds by itself; a ring the player opened stays, in combat and in a PK too.
+    // #222: only an automatic opening folds by itself; a ring the player opened stays, in combat too.
     if(bOpen&&Fold.ShouldFold(UiNow(),IsEngaged(),bOwnHit))
     {
         UE_LOG(LogLDUI,Log,TEXT("LD_HUD_CHOICES_FOLDED %s"),bOwnHit?TEXT("own hit"):TEXT("automatic open timed out"));

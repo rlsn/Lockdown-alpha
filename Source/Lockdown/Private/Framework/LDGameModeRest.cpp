@@ -44,17 +44,13 @@ bool ALDGameMode::InitializeTimeline(FString& Error)
         return false;
     }
     TimelineRevision = 1;
-    RestSignups.Reset();
     RestReady.Reset();
-    LockedEntrants.Reset();
     PreviousFieldSpawns.Reset();
     PendingFieldSpawns.Reset();
     PendingRestSpots.Reset();
     PendingMapRecoveryPacks.Reset();
     RestLives.Reset();
-    PKLives.Reset();
     PendingPhasePlacement.Reset();
-    PendingPKEntry.Reset();
     bFieldReturnStarted = false;
     ReleasePhasePrepared(PreparedFieldReturn);
     UE_LOG(LogLDMatch, Display, TEXT("LD_TIMELINE_BEGIN generation=%u at_ms=%lld rest=0 build_ends_at_ms=%lld"),
@@ -70,14 +66,7 @@ bool ALDGameMode::IsRestPhase(const FLDMatchContext& Context) const
 
 bool ALDGameMode::IsInputLocked(const FLDMatchContext& Context, const FGuid& Contender) const
 {
-    if (!IsRestPhase(Context)) { return false; }
-    switch (Timeline.GetStep())
-    {
-    case ELDRestStep::Return:
-    case ELDRestStep::PKReady: return true;
-    case ELDRestStep::PK: return !PKLives.Contains(Contender);
-    default: return false;
-    }
+    return IsRestPhase(Context) && Timeline.GetStep() == ELDRestStep::Return;
 }
 
 LDProgression::EMatchStage ALDGameMode::ReadBuildStage(const FLDMatchContext& Match) const
@@ -174,18 +163,6 @@ void ALDGameMode::PublishTimeline()
     ++TimelineRevision;
     bPublicMatchDirty = true;
     bLobbyDirty = true;
-}
-
-bool ALDGameMode::FinishRestPK(const FLDGameplayWritePermit& Permit, FString& Error)
-{
-    if (ValidateWritePermit(Permit, Permit.GetPhase()) != ELDCommitReject::None || !IsRestPhase(MatchContext)
-        || !Timeline.FinishPK(Permit.GetBoundary().AtMs, Error))
-    {
-        if (Error.IsEmpty()) { Error = TEXT("Only a running PK ends early, under the current permit."); }
-        return false;
-    }
-    PublishTimeline();
-    return true;
 }
 
 bool ALDGameMode::AdvanceTimeline(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -304,7 +281,6 @@ bool ALDGameMode::LockTimelineBuild(const FLDGameplayWritePermit& Permit, FStrin
 
 bool ALDGameMode::ApplyTimelineEvents(const TArray<FLDTimelineEvent>& Events, const FLDGameplayWritePermit& Permit, FString& Error)
 {
-    const FLDMatchProviderHooks* PK = LDMatchProviders::Find(ELDMatchProvider::PK);
     for (const FLDTimelineEvent& Event : Events)
     {
         switch (Event.Kind)
@@ -330,12 +306,7 @@ bool ALDGameMode::ApplyTimelineEvents(const TArray<FLDTimelineEvent>& Events, co
         case ELDTimelineEventKind::EnterStep:
             UE_LOG(LogLDMatch, Display, TEXT("LD_REST_STEP generation=%u rest=%u step=%s at_ms=%lld"),
                 MatchContext.Generation, Event.RestIndex, LDMatchTimeline::StepName(Event.Step), Event.AtMs);
-            if (Event.Step == ELDRestStep::Build)
-            {
-                RestSignups.Reset();
-                RestReady.Reset();
-                LockedEntrants.Reset();
-            }
+            if (Event.Step == ELDRestStep::Build) { RestReady.Reset(); }
             break;
         case ELDTimelineEventKind::LockBuild:
             UE_LOG(LogLDMatch, Display, TEXT("LD_REST_LOCK generation=%u rest=%u at_ms=%lld"), MatchContext.Generation, Event.RestIndex,
@@ -375,22 +346,6 @@ bool ALDGameMode::ApplyTimelineEvents(const TArray<FLDTimelineEvent>& Events, co
             break;
         }
         }
-        // Session D's PK hears every step entry and the lock; without it the rest simply skips its PK.
-        if (PK && PK->RestStep && (Event.Kind == ELDTimelineEventKind::EnterStep || Event.Kind == ELDTimelineEventKind::LockBuild))
-        {
-            FLDRestStepNotice Notice;
-            Notice.Match = MatchContext;
-            Notice.RestIndex = Event.RestIndex;
-            Notice.Step = Event.Step;
-            Notice.bBuildLocked = Event.Kind == ELDTimelineEventKind::LockBuild;
-            Notice.AtMs = Event.AtMs;
-            Notice.Entrants = LockedEntrants;
-            if (!PK->RestStep(*this, Notice, Permit, Error))
-            {
-                if (Error.IsEmpty()) { Error = TEXT("The PK provider refused a rest step."); }
-                return false;
-            }
-        }
     }
     Error.Reset();
     return true;
@@ -423,7 +378,8 @@ bool ALDGameMode::EnterRestWorld(const FLDGameplayWritePermit& Permit, FString& 
     }
     // #198 outer §5: the segment's unclaimed camp markers expire with it.
     if (!EndFieldMarkersForRest(Permit, Error)) { return false; }
-    return Camps->FreezeForRest(Permit, Error);
+    // #406: camps train in the mid rests R1-R3; the opening rest freezes them while they stand up.
+    return Camps->FreezeForRest(Timeline.GetRestIndex() > 0, Permit, Error);
 }
 
 bool ALDGameMode::ExitRestWorld(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -433,7 +389,7 @@ bool ALDGameMode::ExitRestWorld(const FLDGameplayWritePermit& Permit, FString& E
         Error = TEXT("The field world needs the current RespawnsAndWorld permit, Combat and the camp owner.");
         return false;
     }
-    // Training effects never reach the field.
+    // Rest effects never reach the field.
     if (Combat->CancelAllForPhase(Permit) == INDEX_NONE)
     {
         Error = TEXT("Combat could not end the rest's effects at the field boundary.");
@@ -459,8 +415,8 @@ bool ALDGameMode::RetireLifeForPhase(const FGuid& Contender, const FLDGameplayWr
         return false;
     }
     const FLDCombatBodyRef Body = Life->Body;
-    // #198 session D: a PK life (like a rest life) never joined the spray roster.
-    if (!RestLives.Contains(Contender) && !PKLives.Contains(Contender))
+    // A rest life never joined the spray roster.
+    if (!RestLives.Contains(Contender))
     {
         // A field life leaves the spray roster without a kill, a death count or a reward.
         FLDCaptureEligibilityEvent Retired;
@@ -496,7 +452,6 @@ bool ALDGameMode::RetireLifeForPhase(const FGuid& Contender, const FLDGameplayWr
         Life->NativeMotion.Reset();
     }
     RestLives.Remove(Contender);
-    PKLives.Remove(Contender);
     if (Controller) { SyncOwner(Controller); }
     NotifyLife(Body, ELDLifeChange::PhaseRetired, Life->Revision, AuthorityNowMs);
     Error.Reset();
@@ -632,15 +587,17 @@ bool ALDGameMode::PrepareJointPhase(const TArray<FLDPhaseTarget>& Targets, const
     return true;
 }
 
-bool ALDGameMode::StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> Taken, FLDLegalGround& Out) const
+bool ALDGameMode::StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> Taken, FLDLegalGround& Out, bool bAvoidPawns) const
 {
     auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
     FCollisionShape Capsule;
     FString Error;
-    if (!DemoContent || !Registry || !Registry->GetGeometry() || !ULDMapRegistry::ContentCapsule(*DemoContent, Capsule, Error))
+    if (!DemoContent || !Registry || !Registry->GetGeometry() || Registry->GetGeometry()->Surfaces.IsEmpty()
+        || !ULDMapRegistry::ContentCapsule(*DemoContent, Capsule, Error))
     {
         return false;
     }
+    const FName Surface(*Registry->GetGeometry()->Surfaces[0].Id);
     // The own foot first, then the registered spawn offsets around it, nearest first.
     TArray<FVector> Offsets;
     Offsets.Add(FVector::ZeroVector);
@@ -660,8 +617,10 @@ bool ALDGameMode::StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> 
         }
         FLDLegalGround Candidate;
         ELDWorldQueryFailure Failure;
-        if (!Registry->QueryGround(Registry->Revision(), Foot, Capsule, NAME_None, Candidate, Failure, Error)
-            || LDSpawnPlacement::OverlapsStatic(*GetWorld(), LDSpawnPlacement::StandingOrigin(Candidate), Capsule))
+        if (!Registry->QueryGround(Registry->Revision(), Foot, Capsule, Surface, Candidate, Failure, Error)
+            || LDSpawnPlacement::OverlapsStatic(*GetWorld(), LDSpawnPlacement::StandingOrigin(Candidate), Capsule)
+            || (bAvoidPawns && GetWorld()->OverlapAnyTestByObjectType(LDSpawnPlacement::StandingOrigin(Candidate), FQuat::Identity,
+                FCollisionObjectQueryParams(ECC_Pawn), Capsule, FCollisionQueryParams(SCENE_QUERY_STAT(LDStandSpot)))))
         {
             continue;
         }
@@ -848,6 +807,26 @@ bool ALDGameMode::PrepareFieldReturn(const FLDGameplayWritePermit& Permit, bool&
         UE_LOG(LogLDMatch, Warning, TEXT("LD_REST_RETURN_HELD generation=%u rest=%u at_ms=%lld %s"), MatchContext.Generation,
             Timeline.GetRestIndex(), Permit.GetBoundary().AtMs, *Reason);
     }
+    if (bBlocked && !bFinal)
+    {
+        // A camp member that stood up on a planned field point keeps it: that contender takes the nearest spot no body
+        // holds, and the next boundary tries the joint return again.
+        TArray<FVector> Taken;
+        for (const FGuid& Id : Order) { Taken.Add(PendingFieldSpawns.FindChecked(Id).FootCm); }
+        for (const FGuid& Id : Order)
+        {
+            FLDLegalGround& Ground = PendingFieldSpawns.FindChecked(Id);
+            FLDLegalGround Free;
+            Taken.RemoveSingle(Ground.FootCm);
+            if (StandSpotNear(Ground.FootCm, Taken, Free, true) && !Free.FootCm.Equals(Ground.FootCm, 1.))
+            {
+                UE_LOG(LogLDMatch, Display, TEXT("LD_STAND_SPOT contender=%s segment=%u from=%s to=%s moved=1 occupied=1"),
+                    *LDLog::Id(Id), uint32(Segment), *LDLog::Cm(Ground.FootCm), *LDLog::Cm(Free.FootCm));
+                Ground = MoveTemp(Free);
+            }
+            Taken.Add(Ground.FootCm);
+        }
+    }
     bReady = !bBlocked;
     Error.Reset();
     return true;
@@ -921,257 +900,6 @@ bool ALDGameMode::RetryPhasePlacements(const FLDGameplayWritePermit& Permit, FSt
         }
         bool bBlocked = false;
         if (!PlaceRestLife(Id, Permit, bBlocked, Error)) { return false; }
-    }
-    Error.Reset();
-    return true;
-}
-
-// ---- #198 shared training dummies ----
-
-bool ALDGameMode::PrepareTrainingGround(const FGuid& OwnerId, FLDLegalGround& Out, FString& Error) const
-{
-    const FLDLifeRecord* Life = Lives.Find(OwnerId);
-    return PrepareTrainingGroundAt(Life ? FName(*LDDemoWorld::TrainingDummyId(Life->PresentationSlot)) : NAME_None, Out, Error);
-}
-
-bool ALDGameMode::PrepareTrainingGroundAt(FName AnchorId, FLDLegalGround& Out, FString& Error) const
-{
-    auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
-    const FLDMapBinding* Anchor = Registry ? Registry->Resolve(AnchorId, Registry->Generation) : nullptr;
-    FCollisionShape Capsule;
-    if (!DemoContent || !Anchor || !Registry->GetGeometry()
-        || !ULDMapRegistry::ContentCapsule(*DemoContent, Capsule, Error))
-    {
-        if (Error.IsEmpty()) { Error = TEXT("Training placement needs a registered slot and capsule."); }
-        return false;
-    }
-    for (const auto& Value : Registry->GetGeometry()->SpawnOffsetsCm)
-    {
-        FVector Offset;
-        if (!Value.ToVector(Offset, Error)) { return false; }
-        FLDLegalGround Candidate;
-        ELDWorldQueryFailure Failure;
-        if (!Registry->QueryGround(Registry->Revision(), Anchor->Position + Offset, Capsule, Anchor->Surface,
-            Candidate, Failure, Error)) { continue; }
-        const FVector Origin = LDSpawnPlacement::StandingOrigin(Candidate);
-        if (LDSpawnPlacement::OverlapsStatic(*GetWorld(), Origin, Capsule)
-            || GetWorld()->OverlapAnyTestByObjectType(Origin, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
-                Capsule, FCollisionQueryParams(SCENE_QUERY_STAT(TrainingPlacement))))
-        { continue; }
-        Out = MoveTemp(Candidate);
-        Error.Reset();
-        return true;
-    }
-    Error = TEXT("SpawnBlocked: all legal offsets of the approved training slot are temporarily occupied.");
-    return false;
-}
-
-bool ALDGameMode::SpawnTrainingDummy(const FGuid& OwnerId, const FLDGameplayWritePermit& Permit, FString& Error)
-{
-    if (TrainingDummies.Contains(OwnerId)) { Error.Reset(); return true; }
-    auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
-    const FLDGrowthBuild* Build = Development ? Development->FindBuild(OwnerId) : nullptr;
-    // Only a copy of the owner's slot is kept: the dummy's own life record is added to Lives below, which may move every
-    // record of the map.
-    bool bOwnerLife = false;
-    uint8 OwnerSlot = MAX_uint8;
-    if (const FLDLifeRecord* OwnerLife = Lives.Find(OwnerId))
-    {
-        bOwnerLife = true;
-        OwnerSlot = OwnerLife->PresentationSlot;
-    }
-    const FLDMapBinding* Anchor = Registry && OwnerSlot < LDDemoWorld::TrainingDummies
-        ? Registry->Resolve(FName(*LDDemoWorld::TrainingDummyId(OwnerSlot)), Registry->Generation) : nullptr;
-    FCollisionShape Capsule;
-    if (ValidateWritePermit(Permit, ELDCommitPhase::RespawnsAndWorld) != ELDCommitReject::None || !Combat || !DemoContent
-        || !bOwnerLife || !Build || !Anchor || !Registry->GetGeometry() || !ULDMapRegistry::ContentCapsule(*DemoContent, Capsule, Error))
-    {
-        if (Error.IsEmpty()) { Error = TEXT("A training dummy needs its owner's public training slot, growth record and the RespawnsAndWorld permit."); }
-        return false;
-    }
-    FLDTrainingDummy Dummy;
-    if (!SpawnTrainingBody(Anchor->Id, Build->Level, OwnerSlot, Permit, Dummy, Error)) { return false; }
-    TrainingDummies.Add(OwnerId, Dummy);
-    UE_LOG(LogLDMatch, Display, TEXT("LD_TRAINING_DUMMY_SPAWN owner=%s dummy=%s level=%u slot=%u"),
-        *LDLog::Id(OwnerId), *LDLog::Id(Dummy.Entity), uint32(Build->Level), uint32(OwnerSlot));
-    Error.Reset();
-    return true;
-}
-
-bool ALDGameMode::SpawnTrainingBody(FName AnchorId, uint8 Level, uint8 PresentationSlot,
-    const FLDGameplayWritePermit& Permit, FLDTrainingDummy& Out, FString& Error)
-{
-    FLDLegalGround Ground;
-    if (!PrepareTrainingGroundAt(AnchorId, Ground, Error)) { return false; }
-    const FVector Origin = LDSpawnPlacement::StandingOrigin(Ground);
-    const FTransform Transform(FRotator::ZeroRotator, Origin);
-    ALDCharacter* Body = GetWorld()->SpawnActorDeferred<ALDCharacter>(ALDCharacter::StaticClass(), Transform, nullptr, nullptr,
-        ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-    if (!Body)
-    {
-        Error = TEXT("The training dummy body could not be allocated.");
-        return false;
-    }
-    Body->SetReplicates(false);
-    // The authority body is presented through each authorized observation proxy, including on the listen server.
-    Body->SetActorHiddenInGame(true);
-    Body->SetActorTickEnabled(false);
-    Body->PresentationKey = PresentationSlot;
-    if (!Body->ConfigureDemoMovement(*DemoContent, Error))
-    {
-        Body->Destroy();
-        return false;
-    }
-    Body->FinishSpawning(Transform);
-    auto* Movement = IsValid(Body) ? Body->GetCharacterMovement() : nullptr;
-    if (!Movement)
-    {
-        Error = TEXT("The training dummy failed native construction.");
-        return false;
-    }
-    Movement->SetComponentTickEnabled(false);
-    Movement->SetMovementMode(MOVE_Walking);
-    Movement->FindFloor(Body->GetActorLocation(), Movement->CurrentFloor, false, nullptr);
-    Movement->SetBaseFromFloor(Movement->CurrentFloor);
-    const FGuid Entity = FGuid::NewGuid();
-    FLDBodyCombatState State;
-    FLDCombatBodyRef Ref;
-    if (!Movement->CurrentFloor.IsWalkableFloor()
-        || Movement->CurrentFloor.HitResult.GetComponent() != Ground.Floor.Get()
-        || !Body->GetActorLocation().Equals(Origin, .000001)
-        || !Combat->PrepareTrainingDummy(*Body, {ELDVictimKind::Contender, Entity, 1}, Level, Permit, State, Error)
-        || !Combat->InstallCombatBody(*Body, MoveTemp(State), Permit, Ref, Error))
-    {
-        if (Error.IsEmpty()) { Error = TEXT("The training dummy does not stand on its registered placement."); }
-        Body->Destroy();
-        return false;
-    }
-    FLDLifeRecord& Life = Lives.Add(Entity);
-    Life.Kind = ELDVictimKind::Contender;
-    Life.Phase = ELDLifePhase::Alive;
-    Life.Life = 1;
-    Life.Revision = 1;
-    Life.Body = Ref;
-    Life.Actor = Body;
-    Life.PresentationSlot = PresentationSlot;
-    BeginLifeMotion(Life, Ref, *Body);
-    Body->SetActorTickEnabled(true);
-    Out = {Entity, Ref, Body};
-    TrainingDummyIds.Add(Entity);
-    Error.Reset();
-    return true;
-}
-
-void ALDGameMode::RetireTrainingDummy(const FGuid& OwnerId)
-{
-    FLDTrainingDummy Dummy;
-    if (!TrainingDummies.RemoveAndCopyValue(OwnerId, Dummy)) { return; }
-    PendingTrainingResets.Remove(OwnerId);
-    RetireTrainingBody(Dummy);
-    UE_LOG(LogLDMatch, Display, TEXT("LD_TRAINING_DUMMY_RETIRE owner=%s dummy=%s"), *LDLog::Id(OwnerId), *LDLog::Id(Dummy.Entity));
-}
-
-void ALDGameMode::RetireTrainingBody(const FLDTrainingDummy& Dummy)
-{
-    TrainingDummyIds.Remove(Dummy.Entity);
-    if (Combat && Dummy.Body.IsValid()) { Combat->RetireTrainingEntity(Dummy.Body); }
-    if (ALDCharacter* Actor = Dummy.Actor.Get()) { Actor->Destroy(); }
-    Lives.Remove(Dummy.Entity);
-}
-
-bool ALDGameMode::SpawnSharedTrainingDummies(const FLDGameplayWritePermit& Permit, FString& Error)
-{
-    auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
-    uint8 Level = 0;
-    if (!Registry || !Registry->GetGeometry() || !DemoContent || !Combat
-        || ValidateWritePermit(Permit, ELDCommitPhase::RespawnsAndWorld) != ELDCommitReject::None
-        || LDProgression::LevelForXP(DemoContent->Get().Progression, DemoContent->Get().Progression.XPStart, Level) != ELDGrowthReason::None)
-    { Error = TEXT("Shared training targets need current world bindings, starting chassis and world-write permit."); return false; }
-    for (const auto& Anchor : Registry->GetGeometry()->Anchors)
-    {
-        if (Anchor.Kind != ELDDemoWorldAnchorKind::TrainingDummy || !Anchor.Id.StartsWith(TEXT("training_shared_"))) { continue; }
-        const FName Id(*Anchor.Id);
-        if (SharedTrainingDummies.Contains(Id)) { continue; }
-        FLDTrainingDummy Dummy;
-        if (!SpawnTrainingBody(Id, Level, 0, Permit, Dummy, Error))
-        {
-            if (!Error.StartsWith(TEXT("SpawnBlocked:"))) { Error = Anchor.Id + TEXT(": ") + Error; return false; }
-            if (!PendingSharedTrainingPlacements.Contains(Id))
-            {
-                UE_LOG(LogLDMatch, Display, TEXT("LD_SHARED_TRAINING_PENDING anchor=%s %s"), *Anchor.Id, *Error);
-                PendingSharedTrainingPlacements.Add(Id);
-            }
-            Error.Reset();
-            continue;
-        }
-        PendingSharedTrainingPlacements.Remove(Id);
-        SharedTrainingDummies.Add(Id, Dummy);
-        UE_LOG(LogLDMatch, Display, TEXT("LD_SHARED_TRAINING_SPAWN anchor=%s dummy=%s level=%u"),
-            *Anchor.Id, *LDLog::Id(Dummy.Entity), uint32(Level));
-    }
-    Error.Reset();
-    return true;
-}
-
-void ALDGameMode::RetireSharedTrainingDummies()
-{
-    for (const auto& Pair : SharedTrainingDummies) { RetireTrainingBody(Pair.Value); }
-    SharedTrainingDummies.Reset();
-    PendingSharedTrainingPlacements.Reset();
-}
-
-bool ALDGameMode::AdvanceTrainingDummyMotion(const FLDCombatBodyRef& Body, const FLDGameplayWritePermit& Permit, FString& Error)
-{
-    ALDCharacter* Actor = nullptr;
-    if (!TrainingDummyIds.Contains(Body.Victim.EntityId) || ResolveBody(MatchContext, Body, Actor) != ELDCommitReject::None || !Actor)
-    {
-        Error = TEXT("Training dummy motion was issued for a stale or unregistered dummy.");
-        return false;
-    }
-    auto* Movement = CastChecked<ULDCharacterMovementComponent>(Actor->GetCharacterMovement());
-    return Movement->AdvanceAuthorityMovement(AuthorityStep, Body, FVector::ZeroVector, Permit, Error);
-}
-
-ELDTrainingResetResult ALDGameMode::SubmitTrainingReset(ALDPlayerController& Controller, uint32 Generation, uint32 LifeNumber,
-    uint8 RestIndex, int64 StartedAtMs)
-{
-    const FGuid Id = ContenderId(&Controller);
-    if (!Id.IsValid() || !IsMemberPresent(Id)) { return ELDTrainingResetResult::NotContender; }
-    if (Generation != MatchContext.Generation) { return ELDTrainingResetResult::StaleMatch; }
-    const FLDTimelineView View = Timeline.MakeView(Generation, TimelineRevision);
-    const FLDLifeRecord* Life = Lives.Find(Id);
-    if (!IsRestPhase(MatchContext) || !Timeline.IsRestBuildOpen() || !RestLives.Contains(Id) || !Life
-        || Life->Life != LifeNumber || Life->Phase != ELDLifePhase::Alive || View.RestIndex != RestIndex
-        || View.StepStartedAtMs != StartedAtMs) { return ELDTrainingResetResult::NotInRest; }
-    if (!TrainingDummies.Contains(Id)) { return ELDTrainingResetResult::NoDummy; }
-    PendingTrainingResets.Add(Id, {LifeNumber, RestIndex, StartedAtMs});
-    return ELDTrainingResetResult::Queued;
-}
-
-bool ALDGameMode::ProcessTrainingResets(const FLDGameplayWritePermit& Permit, FString& Error)
-{
-    if (PendingTrainingResets.IsEmpty()) { return true; }
-    TMap<FGuid, FLDTrainingResetWindow> Pending = MoveTemp(PendingTrainingResets);
-    PendingTrainingResets.Reset();
-    TArray<FGuid> Owners;
-    Pending.GetKeys(Owners);
-    Owners.Sort();
-    for (const FGuid& OwnerId : Owners)
-    {
-        const FLDTrainingDummy* Dummy = TrainingDummies.Find(OwnerId);
-        // A request that outlived its rest space or dummy has nothing left to reset.
-        const auto& Window = Pending.FindChecked(OwnerId);
-        const FLDTimelineView View = Timeline.MakeView(MatchContext.Generation, TimelineRevision);
-        const FLDLifeRecord* Life = Lives.Find(OwnerId);
-        if (!Dummy || !RestLives.Contains(OwnerId) || !Life || Life->Phase != ELDLifePhase::Alive
-            || Life->Life != Window.Life || !Timeline.IsRestBuildOpen() || View.RestIndex != Window.RestIndex
-            || View.StepStartedAtMs != Window.StartedAtMs)
-        {
-            UE_LOG(LogLDMatch, Display, TEXT("LD_TRAINING_RESET_EXPIRED contender=%s"), *LDLog::Id(OwnerId));
-            continue;
-        }
-        if (!Combat->ResetTraining(OwnerId, Dummy->Entity, Permit, Error)) { return false; }
-        UE_LOG(LogLDMatch, Display, TEXT("LD_TRAINING_RESET owner=%s dummy=%s"), *LDLog::Id(OwnerId), *LDLog::Id(Dummy->Entity));
     }
     Error.Reset();
     return true;

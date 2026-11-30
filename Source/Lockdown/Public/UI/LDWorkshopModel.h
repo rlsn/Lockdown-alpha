@@ -34,7 +34,7 @@ namespace LDWorkshop
         const FLDDemoContentDefinitions* Content);
     // The reaction name of two elements, empty when they do not react.
     LOCKDOWN_API FString ReactionName(ELDDemoElement First,ELDDemoElement Second);
-    // Whether the workshop opens full screen now: a rest's build, payout and return steps, and the own death wait outside a
-    // PK. Every other moment (the field, the PK steps) keeps it to the bottom of the screen.
+    // Whether the workshop opens full screen now: a rest's build and return steps, and the own death wait. Every
+    // other moment (the field) keeps it to the bottom of the screen.
     LOCKDOWN_API bool FullScreen(bool bRest,ELDRestStep Step,bool bDeadWait);
 }

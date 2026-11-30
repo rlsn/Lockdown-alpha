@@ -9,7 +9,7 @@
 
 FGuid ALDCombatDirector::OpenChain(const FLDBodyCombatState& Body, const FGuid& EffectId, const FGuid& Inherit, int64 NowMs)
 {
-    if (Body.Victim.Kind!=ELDVictimKind::Contender || Body.bTrainingDummy || !EffectId.IsValid()) { return FGuid(); }
+    if (Body.Victim.Kind!=ELDVictimKind::Contender || !EffectId.IsValid()) { return FGuid(); }
     // A free repeat (K06, A08) stays in the chain of the action that queued it while that chain is open.
     if (Inherit.IsValid())
     {
@@ -47,7 +47,7 @@ void ALDCombatDirector::ChainStep(const FGuid& Entity, FName Kind, int64 NowMs)
 
 void ALDCombatDirector::ChainDamage(const FLDCombatHit& Hit, const FLDBodyCombatState& Victim, int64 DamageP2)
 {
-    if (DamageP2<=0 || !Hit.CreditOwner.IsValid() || Hit.CreditOwner==Victim.Victim.EntityId || Victim.bTrainingDummy) { return; }
+    if (DamageP2<=0 || !Hit.CreditOwner.IsValid() || Hit.CreditOwner==Victim.Victim.EntityId) { return; }
     const FGuid Chain=ChainOfHit(Hit);
     if (FChainTrack* Track=Chain.IsValid() ? OpenChains.Find(Chain) : nullptr; Track && Track->Owner==Hit.CreditOwner)
     {

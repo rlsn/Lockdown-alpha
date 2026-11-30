@@ -32,9 +32,6 @@
 #include "Framework/LDBuildBlueprintComponent.h"
 #include "Framework/LDGameState.h"
 #include "Framework/LDDemoEntry.h"
-#include "PK/LDPKRules.h"
-#include "World/LDPKRingMarker.h"
-#include "World/LDSignupMarker.h"
 #include "World/LDShowdownRingMarker.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
@@ -253,8 +250,6 @@ constexpr float HudDetailWidth=300.f;
 // The corner build entry and the loot queue above it.
 constexpr float HudCornerH=46.f;
 constexpr float HudLootBottom=HudSafeBottom+HudCornerH+20.f;
-// The PK side panel wraps at this width: the longest fixed line (the PK time limit) stays on one line at 100% text.
-constexpr float HudPKWrap=440.f;
 const FLinearColor HudPromptFill(FColor(0xFF,0xC8,0x3D));
 struct FHudLookStyle
 {
@@ -569,7 +564,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             ScorePlateSpot->SetVisibility(ESlateVisibility::Visible);
             CircleBox->AddChildToVerticalBox(ScorePlateSpot)->SetPadding(FMargin(4,6,0,0));
         }
-        // #198: the rest step or the final field's closure under the bug, with its detail line (PK sign-up and lock).
+        // #198: the rest step or the final field's closure under the bug, with its detail line.
         TimelineText=Words(TEXT(""),LDBroadcast::TypeBody,LDBroadcast::White,true);
         TimelineText->SetVisibility(ESlateVisibility::Collapsed);
         CircleBox->AddChildToVerticalBox(TimelineText)->SetPadding(FMargin(6,8,0,0));
@@ -606,18 +601,12 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         Place(PhaseBanner,FAnchors(0,0),FVector2D(0,0),FVector2D(HudSafeSide,HudSafeTop));
         {
             // The rest actions sit in their own hit panel right under the click-through banner, shown only in a rest (the
-            // training reset and the ready button); the stack grows downward from the top
-            // edge, so a taller banner never covers it.
+            // ready button); the stack grows downward from the top edge, so a taller banner never covers it.
             auto* RestLine=WidgetTree->ConstructWidget<UHorizontalBox>();
-            TrainingResetButton=LDWidgets::Button(WidgetTree,LDTerms::TrainingReset,[this](){SubmitTrainingReset();},true,TEXT("HUDTrainingReset"));
-            RestLine->AddChildToHorizontalBox(TrainingResetButton)->SetVerticalAlignment(VAlign_Center);
-            // Rests happen on the city map without training dummies: the reset has nothing to act on.
-            TrainingResetButton->SetVisibility(ESlateVisibility::Collapsed);
             RestReadyButton=LDWidgets::Button(WidgetTree,TEXT("准备完毕"),[this](){SubmitRestReady();},true,TEXT("HUDRestReady"));
-            // On air: parallelogram blocks. 准备完毕 is the orange actionable block (a panel with a white rule once ready, when
-            // it cancels); 重置训练 is a panel block with a white rule. The buttons keep flat transparent brushes of their own, so
-            // no rounded face is painted under the slabs.
-            for(ULDCommandButton* Action:{TrainingResetButton.Get(),RestReadyButton.Get()})
+            // On air: a parallelogram block. 准备完毕 is the orange actionable block (a panel with a white rule once ready, when
+            // it cancels). The button keeps a flat transparent brush of its own, so no rounded face is painted under the slab.
+            for(ULDCommandButton* Action:{RestReadyButton.Get()})
             {
                 UTextBlock* Caption=Cast<UTextBlock>(Action->GetContent());
                 if(!Caption){continue;}
@@ -641,177 +630,11 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 },FMargin(30,10,30,10)));
                 Caption->SetColorAndOpacity(bReady?LDBroadcast::Ink:LDBroadcast::White);
             }
-            RestLine->AddChildToHorizontalBox(RestReadyButton)->SetPadding(FMargin(20,0,0,0));
+            RestLine->AddChildToHorizontalBox(RestReadyButton);
             RestAnswerText=OneLine(TEXT(""),LDHUDStyle::TypeSmall,420);RestAnswerText->SetColorAndOpacity(LDBroadcast::Grey);RestAnswerText->SetVisibility(ESlateVisibility::Collapsed);
             auto* ResultSlot=RestLine->AddChildToHorizontalBox(RestAnswerText);ResultSlot->SetVerticalAlignment(VAlign_Center);ResultSlot->SetPadding(FMargin(10,0,0,0));
             // On air the rest actions stand bare under the target card, without a rounded panel behind them.
             RestActionsPanel=Panel(RestLine,true);RestActionsPanel->SetBrush(FSlateNoResource());RestActionsPanel->SetVisibility(ESlateVisibility::Collapsed);
-            {
-                // PK actions and public sides stay off the arena centre. No scroll view: when every side, bet and award row
-                // shows at a large text scale the panel scales down to its height cap.
-                auto* PKBox=WidgetTree->ConstructWidget<UVerticalBox>();
-                auto Centred=[PKBox](UWidget* Child,float Top){auto* S=PKBox->AddChildToVerticalBox(Child);S->SetHorizontalAlignment(HAlign_Center);S->SetPadding(FMargin(0,Top,0,0));};
-                const auto Row=[this,PKBox](TFunction<void(const LDUIPaint::FContext&)> Painter,float Height,float Top)->USizeBox*
-                {
-                    auto* Layer=WidgetTree->ConstructWidget<ULDPaintLayer>();Layer->Painter=MoveTemp(Painter);Layer->SetVisibility(ESlateVisibility::HitTestInvisible);
-                    // A painted row has no desired size of its own: the board's width is set here.
-                    auto* Box=WidgetTree->ConstructWidget<USizeBox>();Box->SetHeightOverride(Height);Box->SetWidthOverride(HudPKWrap);Box->SetContent(Layer);
-                    return Box;
-                };
-                const auto Fill=[PKBox](UWidget* Child,float Top){auto* S=PKBox->AddChildToVerticalBox(Child);S->SetHorizontalAlignment(HAlign_Fill);S->SetPadding(FMargin(0,Top,0,0));};
-                // Head: the red PK tag, the PK's title and ring line, the countdown figure with its caption; a white rule under.
-                PKHead=Row([this,Whole](const LDUIPaint::FContext& P)
-                {
-                    const FBox2D Box=Whole(P);
-                    const float H=float(Box.GetSize().Y),W=float(Box.GetSize().X);
-                    LDBroadcastPaint::FillSlab(P,P.Layer,FBox2D(FVector2D(0.,6.),FVector2D(64.,H-14.)),LDBroadcast::LiveRed);
-                    LDBroadcastPaint::Text(P,P.Layer+1,TEXT("PK"),LDBroadcastPaint::FigureFont(30.f),FVector2D(32.,(H-8.)*.5),LDBroadcast::White,FVector2D(.5,.5));
-                    const bool bRing=!PKPaint.Ring.IsEmpty();
-                    LDBroadcastPaint::Text(P,P.Layer+1,PKPaint.Title,LDBroadcastPaint::LabelFont(22.f,true),FVector2D(80.,bRing?H*.5-22.:H*.5-4.),LDBroadcast::White,FVector2D(0.,.5));
-                    if(bRing){LDBroadcastPaint::Text(P,P.Layer+1,PKPaint.Ring,LDBroadcastPaint::LabelFont(16.f,false),FVector2D(80.,H*.5+6.),ALDPKRingMarker::SafeColor(),FVector2D(0.,.5));}
-                    if(PKPaint.SecondsLeft>=0)
-                    {
-                        const FBox2D Figure=LDBroadcastPaint::Text(P,P.Layer+1,FString::Printf(TEXT("%lld"),PKPaint.SecondsLeft),LDBroadcastPaint::FigureFont(52.f),
-                            FVector2D(W-4.,(H-8.)*.5),PKPaint.bMatchupReveal?LDBroadcast::Gold:LDBroadcast::Orange,FVector2D(1.,.5));
-                        LDBroadcastPaint::Text(P,P.Layer+1,PKPaint.CountLabel,LDBroadcastPaint::LabelFont(16.f,true),FVector2D(Figure.Min.X-8.,(H-8.)*.5+10.),LDBroadcast::Grey,FVector2D(1.,.5));
-                    }
-                    else if(!PKPaint.Countdown.IsEmpty())
-                    {LDBroadcastPaint::Text(P,P.Layer+1,PKPaint.Countdown,LDBroadcastPaint::LabelFont(16.f,true),FVector2D(W-4.,(H-8.)*.5),LDBroadcast::Orange,FVector2D(1.,.5));}
-                    LDBroadcastPaint::Rule(P,P.Layer+1,FVector2D(0.,H-3.),FVector2D(W,H-3.),LDBroadcast::White,2.f);
-                },78.f,0.f);
-                Fill(PKHead,0);
-                // One row per side: its entrants' seat plates (a red bar under one that is out), the name and level of a lone
-                // entrant, the public bets as pips, the payout per share. While betting is open the row is the bet button: a
-                // white 押 block that turns into the orange 已押 block on the own bet. The winner's row is gold.
-                for(int32 Index=0;Index<LDPKRules::SpawnAnchors;++Index)
-                {
-                    ULDCommandButton* Bet=LDWidgets::Button(WidgetTree,TEXT(""),[this,Index](){SubmitPKBet(Index);},true,FName(*FString::Printf(TEXT("HUDPKBet%d"),Index+1)));
-                    auto Style=Bet->GetStyle();
-                    Style.Normal=FSlateColorBrush(FLinearColor::Transparent);Style.Hovered=Style.Normal;Style.Pressed=Style.Normal;Style.Disabled=Style.Normal;
-                    Style.NormalPadding=FMargin(0);Style.PressedPadding=FMargin(0);Bet->SetStyle(Style);
-                    TWeakObjectPtr<ULDCommandButton> Weak(Bet);
-                    Bet->SetContent(Row([this,Index,Weak,Whole](const LDUIPaint::FContext& In)
-                    {
-                        if(!PKPaint.Sides.IsValidIndex(Index)){return;}
-                        const LDHUD::FPKSideView& Side=PKPaint.Sides[Index];
-                        const LDUIPaint::FContext P=In.WithOpacity(Side.bOut&&!Side.bWinner?.5f:1.f);
-                        const FBox2D Box=Whole(P);
-                        const float H=float(Box.GetSize().Y),W=float(Box.GetSize().X);
-                        const bool bHot=PKPaint.bCanBet&&Weak.IsValid()&&Weak->IsHovered()&&Weak->GetIsEnabled();
-                        LDBroadcastPaint::FillSlab(P,P.Layer,Box,Side.bWinner?LDBroadcast::Gold:bHot?LDBroadcast::Raised:LDBroadcast::Panel,true,true);
-                        if(Side.bOwnSide){LDBroadcastPaint::Block(P,P.Layer+1,FBox2D(FVector2D(0.,0.),FVector2D(5.,H)),LDBroadcast::Orange);}
-                        const FLinearColor Ink=Side.bWinner?LDBroadcast::Ink:LDBroadcast::White;
-                        float X=14.f;
-                        for(const LDHUD::FPKMemberView& Member:Side.Members)
-                        {
-                            const FBox2D Plate(FVector2D(X,(H-34.)*.5),FVector2D(X+42.,(H+34.)*.5));
-                            // A winner's plate is whole whatever became of the body once the fight ended.
-                            const bool bOut=Member.bOut&&!Side.bWinner;
-                            LDBroadcastPaint::SeatPlate(P.WithOpacity(bOut?.45f:1.f),P.Layer+1,Plate,Member.Seat);
-                            if(bOut){LDBroadcastPaint::Block(P,P.Layer+2,FBox2D(FVector2D(Plate.Min.X,Plate.Max.Y+1.),FVector2D(Plate.Max.X,Plate.Max.Y+4.)),LDBroadcast::LiveRed);}
-                            X+=48.f;
-                        }
-                        if(Side.Members.Num()==1)
-                        {
-                            const LDHUD::FPKMemberView& Lone=Side.Members[0];
-                            const FBox2D Name=LDBroadcastPaint::Text(P,P.Layer+1,Lone.Name,LDBroadcastPaint::LabelFont(20.f,true),FVector2D(X+6.,H*.5),Ink,FVector2D(0.,.5));
-                            if(Lone.Level>0)
-                            {LDBroadcastPaint::Text(P,P.Layer+1,FString::Printf(TEXT("LV %d"),int32(Lone.Level)),LDBroadcastPaint::FigureFont(18.f),FVector2D(Name.Max.X+10.,H*.5+1.),Side.bWinner?LDBroadcast::Ink:LDBroadcast::Grey,FVector2D(0.,.5));}
-                        }
-                        // Right to left: the bet block or the winner's mark, the payout, the bet pips.
-                        float Right=W-10.f;
-                        if(Side.bWinner)
-                        {Right=float(LDBroadcastPaint::Text(P,P.Layer+1,TEXT("胜"),LDBroadcastPaint::LabelFont(24.f,true),FVector2D(Right-6.,H*.5),LDBroadcast::Ink,FVector2D(1.,.5)).Min.X)-12.f;}
-                        else if(PKPaint.bCanBet||Side.bOwnBet)
-                        {
-                            const FString Word=Side.bOwnBet?FString(LDTerms::PKOwnBet):FString(TEXT("押"));
-                            const FSlateFontInfo Font=LDBroadcastPaint::LabelFont(18.f,true);
-                            const float WordW=float(LDBroadcastPaint::Measure(Word,Font).X)+26.f;
-                            const FBox2D Chip(FVector2D(Right-WordW,(H-32.)*.5),FVector2D(Right,(H+32.)*.5));
-                            LDBroadcastPaint::FillSlab(P,P.Layer+1,Chip,Side.bOwnBet?LDBroadcast::Orange:LDBroadcast::White);
-                            LDBroadcastPaint::Text(P,P.Layer+2,Word,Font,Chip.GetCenter(),LDBroadcast::Ink,FVector2D(.5,.5));
-                            Right=float(Chip.Min.X)-12.f;
-                        }
-                        if(Side.Odds>0.)
-                        {Right=float(LDBroadcastPaint::Text(P,P.Layer+1,FString::Printf(TEXT("1:%.1f"),Side.Odds),LDBroadcastPaint::FigureFont(24.f),FVector2D(Right,H*.5+1.),Ink,FVector2D(1.,.5)).Min.X)-12.f;}
-                        for(int32 Pip=0;Pip<FMath::Min(Side.Bets,8);++Pip)
-                        {LDBroadcastPaint::FillSlab(P,P.Layer+1,FBox2D(FVector2D(Right-10.-Pip*13.,H*.5-7.),FVector2D(Right-Pip*13.,H*.5+7.)),Side.bWinner?LDBroadcast::Ink:LDBroadcast::Orange);}
-                    },50.f,0.f));
-                    Bet->SetVisibility(ESlateVisibility::Collapsed);Fill(Bet,Index?4.f:8.f);PKBetButtons.Add(Bet);
-                }
-                // The own role: a row like the sides', an orange block at its left edge and the role in white.
-                PKRoleText=OneLine(TEXT(""),LDHUDStyle::TypeSmall,HudPKWrap-40.f);PKRoleText->SetColorAndOpacity(LDBroadcast::White);
-                PKRoleText->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Strong,LDBroadcastPaint::PointsOf(18.f)));
-                PKRoleRow=Painted(PKRoleText,[Whole](const LDUIPaint::FContext& P)
-                {
-                    const FBox2D Box=Whole(P);
-                    LDBroadcastPaint::FillSlab(P,P.Layer,Box,LDBroadcast::Panel,true,true);
-                    LDBroadcastPaint::Block(P,P.Layer+1,FBox2D(FVector2D(0.,0.),FVector2D(5.,Box.GetSize().Y)),LDBroadcast::Orange);
-                },FMargin(18,9,14,9));
-                PKRoleRow->SetVisibility(ESlateVisibility::Collapsed);Fill(PKRoleRow,8);
-                // The throw: the board's one action during the fight, a white block as wide as a row (orange while aiming).
-                PKThrowButton=LDWidgets::Button(WidgetTree,LDTerms::PKThrow,[this](){TogglePKThrowAim();},true,TEXT("HUDPKThrow"));
-                {
-                    auto Style=PKThrowButton->GetStyle();
-                    Style.Normal=FSlateColorBrush(FLinearColor::Transparent);Style.Hovered=Style.Normal;Style.Pressed=Style.Normal;Style.Disabled=Style.Normal;
-                    Style.NormalPadding=FMargin(0);Style.PressedPadding=FMargin(0);PKThrowButton->SetStyle(Style);
-                    UTextBlock* Caption=CastChecked<UTextBlock>(PKThrowButton->GetContent());
-                    Caption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Strong,LDBroadcastPaint::PointsOf(20.f)));Caption->SetColorAndOpacity(LDBroadcast::Ink);
-                    Caption->SetJustification(ETextJustify::Center);Caption->RemoveFromParent();
-                    PKThrowCaption=Caption;
-                    TWeakObjectPtr<ULDCommandButton> Weak(PKThrowButton);
-                    auto* Face=Painted(Caption,[this,Weak,Whole](const LDUIPaint::FContext& P)
-                    {
-                        const bool bOn=Weak.IsValid()&&Weak->GetIsEnabled();
-                        const bool bHot=bOn&&Weak->IsHovered();
-                        LDBroadcastPaint::FillSlab(P,P.Layer,Whole(P),(bPKThrowArmed||bHot?LDBroadcast::Orange:LDBroadcast::White).CopyWithNewOpacity(bOn?1.f:.45f));
-                    },FMargin(18,10,18,10));
-                    auto* Wide=WidgetTree->ConstructWidget<USizeBox>();Wide->SetWidthOverride(HudPKWrap);Wide->SetContent(Face);
-                    PKThrowButton->SetContent(Wide);
-                }
-                PKThrowButton->SetVisibility(ESlateVisibility::Collapsed);Fill(PKThrowButton,6);
-                PKThrowButton->SetToolTipText(FText::FromString(LDTerms::PKThrowEffect));
-                // The result: one gold bar with the outcome; under it one row per award (seat plate, name, the parts, the total).
-                PKResultBar=Row([this,Whole](const LDUIPaint::FContext& P)
-                {
-                    const FBox2D Box=Whole(P);
-                    LDBroadcastPaint::FillSlab(P,P.Layer,Box,LDBroadcast::Gold);
-                    // The own win says only that (the winner's gold row above already names the winner), so the line fits the bar.
-                    LDBroadcastPaint::Text(P,P.Layer+1,PKPaint.bOwnWin?FString(LDTerms::PKWonSelf):PKPaint.Result,LDBroadcastPaint::LabelFont(24.f,true),
-                        Box.GetCenter(),LDBroadcast::Ink,FVector2D(.5,.5));
-                },50.f,0.f);
-                PKResultBar->SetVisibility(ESlateVisibility::Collapsed);Fill(PKResultBar,10);
-                for(int32 Index=0;Index<LDPKRules::SpawnAnchors;++Index)
-                {
-                    USizeBox* Award=Row([this,Index,Whole](const LDUIPaint::FContext& P)
-                    {
-                        if(!PKPaint.Awards.IsValidIndex(Index)){return;}
-                        const LDHUD::FPKAwardRow& Award=PKPaint.Awards[Index];
-                        const FBox2D Box=Whole(P);
-                        const float H=float(Box.GetSize().Y),W=float(Box.GetSize().X);
-                        if(Award.bSelf){LDBroadcastPaint::FillSlab(P,P.Layer,Box,LDBroadcast::Raised,true,true);}
-                        LDBroadcastPaint::SeatPlate(P,P.Layer+1,FBox2D(FVector2D(14.,(H-32.)*.5),FVector2D(54.,(H+32.)*.5)),Award.Seat);
-                        LDBroadcastPaint::Text(P,P.Layer+1,Award.Name,LDBroadcastPaint::LabelFont(20.f,true),FVector2D(66.,H*.5),LDBroadcast::White,FVector2D(0.,.5));
-                        float Right=float(LDBroadcastPaint::Text(P,P.Layer+1,FString::Printf(TEXT("+%lld"),Award.Total),LDBroadcastPaint::FigureFont(26.f),FVector2D(W-12.,H*.5+1.),
-                            Award.bSelf?LDBroadcast::Orange:LDBroadcast::White,FVector2D(1.,.5)).Min.X)-14.f;
-                        // The parts, right to left: bet, winner, participation.
-                        const TPair<const TCHAR*,int32> Parts[]={{LDTerms::PKAwardBet,Award.Bet},{LDTerms::PKAwardWinner,Award.Winner},{LDTerms::PKAwardParticipation,Award.Participation}};
-                        for(const TPair<const TCHAR*,int32>& Part:Parts)
-                        {
-                            if(Part.Value<=0){continue;}
-                            Right=float(LDBroadcastPaint::Text(P,P.Layer+1,FString::Printf(TEXT("%s +%d"),Part.Key,Part.Value),LDBroadcastPaint::LabelFont(16.f,false),FVector2D(Right,H*.5),
-                                LDBroadcast::Grey,FVector2D(1.,.5)).Min.X)-12.f;
-                        }
-                    },42.f,0.f);
-                    Award->SetVisibility(ESlateVisibility::Collapsed);Fill(Award,2);PKAwardRows.Add(Award);
-                }
-                PKAnswerText=OneLine(TEXT(""),LDHUDStyle::TypeSmall,HudPKWrap);PKAnswerText->SetJustification(ETextJustify::Center);PKAnswerText->SetColorAndOpacity(LDBroadcast::Grey);Centred(PKAnswerText,6);
-                PKAnswerText->SetVisibility(ESlateVisibility::Collapsed);
-                auto* PKFit=WidgetTree->ConstructWidget<UScaleBox>();PKFit->SetStretch(EStretch::ScaleToFit);PKFit->SetStretchDirection(EStretchDirection::DownOnly);
-                PKFit->SetContent(PKBox);
-                auto* PKWidth=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("HUDPKSidePanel"));PKWidth->SetWidthOverride(HudPKWrap+24.f);PKWidth->SetMaxDesiredHeight(600);PKWidth->SetContent(PKFit);
-                PKPanelBorder=Panel(PKWidth,true);PKPanelBorder->SetVisibility(ESlateVisibility::Collapsed);
-            }
             auto* TopCentre=WidgetTree->ConstructWidget<UVerticalBox>();TopCentre->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             auto* RestSlot=TopCentre->AddChildToVerticalBox(RestActionsPanel);RestSlot->SetHorizontalAlignment(HAlign_Center);RestSlot->SetPadding(FMargin(0,6,0,0));
             {
@@ -836,65 +659,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             Place(TopCentre,FAnchors(.5f,0),FVector2D(.5f,0),FVector2D(0,HudTopCentreY));
             // Above the workshop (its rest actions stay usable in the full view), below the tray and the storage.
             TopCentreSlot=Cast<UCanvasPanelSlot>(TopCentre->Slot);if(TopCentreSlot){TopCentreSlot->SetZOrder(9);}
-            {
-                // #331: compact top PK matchup + betting bar shown over the open Workshop during Draw / Betting.
-                // The same language as the board, in one line: the red PK tag with the countdown figure, then one bet block
-                // per side (its seat plates and the payout), white to bet and orange on the own bet.
-                auto* CompactLine=WidgetTree->ConstructWidget<UHorizontalBox>();
-                {
-                    auto* Layer=WidgetTree->ConstructWidget<ULDPaintLayer>();Layer->SetVisibility(ESlateVisibility::HitTestInvisible);
-                    Layer->Painter=[this,Whole](const LDUIPaint::FContext& P)
-                    {
-                        const FBox2D Box=Whole(P);
-                        const float H=float(Box.GetSize().Y);
-                        LDBroadcastPaint::FillSlab(P,P.Layer,FBox2D(FVector2D(0.,3.),FVector2D(58.,H-3.)),LDBroadcast::LiveRed);
-                        LDBroadcastPaint::Text(P,P.Layer+1,TEXT("PK"),LDBroadcastPaint::FigureFont(26.f),FVector2D(29.,H*.5),LDBroadcast::White,FVector2D(.5,.5));
-                        if(PKPaint.SecondsLeft>=0)
-                        {
-                            const FBox2D Label=LDBroadcastPaint::Text(P,P.Layer+1,PKPaint.CountLabel,LDBroadcastPaint::LabelFont(18.f,true),FVector2D(72.,H*.5),LDBroadcast::White,FVector2D(0.,.5));
-                            LDBroadcastPaint::Text(P,P.Layer+1,FString::Printf(TEXT("%lld"),PKPaint.SecondsLeft),LDBroadcastPaint::FigureFont(36.f),FVector2D(Label.Max.X+10.,H*.5),
-                                PKPaint.bMatchupReveal?LDBroadcast::Gold:LDBroadcast::Orange,FVector2D(0.,.5));
-                        }
-                    };
-                    auto* Head=WidgetTree->ConstructWidget<USizeBox>();Head->SetWidthOverride(170.f);Head->SetHeightOverride(46.f);Head->SetContent(Layer);
-                    CompactLine->AddChildToHorizontalBox(Head)->SetVerticalAlignment(VAlign_Center);
-                }
-                PKCompactBetButtons.Reset();PKCompactChips.Reset();
-                for(int32 Index=0;Index<LDPKRules::SpawnAnchors;++Index)
-                {
-                    ULDCommandButton* Bet=LDWidgets::Button(WidgetTree,TEXT(""),[this,Index](){SubmitPKBet(Index);},true,FName(*FString::Printf(TEXT("HUDPKCompactBet%d"),Index+1)));
-                    auto Style=Bet->GetStyle();
-                    Style.Normal=FSlateColorBrush(FLinearColor::Transparent);Style.Hovered=Style.Normal;Style.Pressed=Style.Normal;Style.Disabled=Style.Normal;
-                    Style.NormalPadding=FMargin(0);Style.PressedPadding=FMargin(0);Bet->SetStyle(Style);
-                    TWeakObjectPtr<ULDCommandButton> Weak(Bet);
-                    auto* Layer=WidgetTree->ConstructWidget<ULDPaintLayer>();Layer->SetVisibility(ESlateVisibility::HitTestInvisible);
-                    Layer->Painter=[this,Index,Weak,Whole](const LDUIPaint::FContext& P)
-                    {
-                        if(!PKPaint.Sides.IsValidIndex(Index)){return;}
-                        const LDHUD::FPKSideView& Side=PKPaint.Sides[Index];
-                        const FBox2D Box=Whole(P);
-                        const float H=float(Box.GetSize().Y),W=float(Box.GetSize().X);
-                        const bool bHot=Weak.IsValid()&&Weak->IsHovered()&&Weak->GetIsEnabled();
-                        LDBroadcastPaint::FillSlab(P,P.Layer,Box,Side.bOwnBet||bHot?LDBroadcast::Orange:LDBroadcast::White);
-                        float X=14.f;
-                        for(const LDHUD::FPKMemberView& Member:Side.Members)
-                        {
-                            LDBroadcastPaint::SeatPlate(P,P.Layer+1,FBox2D(FVector2D(X,(H-30.)*.5),FVector2D(X+36.,(H+30.)*.5)),Member.Seat);
-                            X+=40.f;
-                        }
-                        if(Side.Odds>0.)
-                        {LDBroadcastPaint::Text(P,P.Layer+1,FString::Printf(TEXT("1:%.1f"),Side.Odds),LDBroadcastPaint::FigureFont(22.f),FVector2D(W-14.,H*.5+1.),LDBroadcast::Ink,FVector2D(1.,.5));}
-                    };
-                    auto* Chip=WidgetTree->ConstructWidget<USizeBox>();Chip->SetHeightOverride(42.f);Chip->SetWidthOverride(120.f);Chip->SetContent(Layer);
-                    Bet->SetContent(Chip);PKCompactChips.Add(Chip);
-                    Bet->SetVisibility(ESlateVisibility::Collapsed);
-                    auto* ChipSlot=CompactLine->AddChildToHorizontalBox(Bet);ChipSlot->SetPadding(FMargin(8,0,0,0));ChipSlot->SetVerticalAlignment(VAlign_Center);
-                    PKCompactBetButtons.Add(Bet);
-                }
-                PKCompactBar=Panel(CompactLine,true);PKCompactBar->SetVisibility(ESlateVisibility::Collapsed);
-                Place(PKCompactBar,FAnchors(.5f,0),FVector2D(.5f,0),FVector2D(0,66));
-                if(auto* CompactSlot=Cast<UCanvasPanelSlot>(PKCompactBar->Slot)){CompactSlot->SetZOrder(12);}
-            }
         }
         auto* DeathBox=WidgetTree->ConstructWidget<UVerticalBox>();
         DeathTitle=Words(TEXT(""),LDBroadcast::TypeHeadline,LDBroadcast::LiveRed,true);DeathTitle->SetColorAndOpacity(LDBroadcast::LiveRed);
@@ -999,9 +763,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         TopRight->AddChildToVerticalBox(DevMarkerText)->SetHorizontalAlignment(HAlign_Right);
         TopRight->AddChildToVerticalBox(NetSpikePanel)->SetHorizontalAlignment(HAlign_Right);
         TopRight->AddChildToVerticalBox(DiagnosticsPanel)->SetHorizontalAlignment(HAlign_Right);
-        // The PK side panel follows the corner stack, so a longer feed never covers it.
-        TopRight->AddChildToVerticalBox(PKPanelBorder)->SetHorizontalAlignment(HAlign_Right);
-        for(UWidget* Below:{static_cast<UWidget*>(DevMarkerText.Get()),static_cast<UWidget*>(NetSpikePanel.Get()),static_cast<UWidget*>(DiagnosticsPanel.Get()),static_cast<UWidget*>(PKPanelBorder.Get())})
+        for(UWidget* Below:{static_cast<UWidget*>(DevMarkerText.Get()),static_cast<UWidget*>(NetSpikePanel.Get()),static_cast<UWidget*>(DiagnosticsPanel.Get())})
         {if(auto* BelowSlot=Cast<UVerticalBoxSlot>(Below->Slot)){BelowSlot->SetPadding(FMargin(0,6,0,0));}}
         Place(TopRight,FAnchors(1,0),FVector2D(1,0),FVector2D(-HudSafeSide,HudSafeTop));
         // Settings open from the Back menu (its 设置 entry); the HUD has no separate settings button.
@@ -1403,10 +1165,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         }
         PC->OnGrowthSubmit.AddUObject(this,&ULDHUD::HandleGrowthSubmit);
         PC->OnBuildReceipt.AddUObject(this,&ULDHUD::HandleBuildReceipt);
-        PC->OnTrainingReset.AddUObject(this,&ULDHUD::HandleTrainingReset);
         PC->OnRestReady.AddUObject(this,&ULDHUD::HandleRestReady);
-        PC->OnPKBet.AddUObject(this,&ULDHUD::HandlePKBet);
-        PC->OnPKThrow.AddUObject(this,&ULDHUD::HandlePKThrow);
         PC->OnSpawnChoice.AddUObject(this,&ULDHUD::HandleSpawnChoice);
         if(DevTestPanel)
         {
@@ -1439,7 +1198,6 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
     Add(MapColumn);
     Add(PhaseBanner);
     Add(RestActionsPanel);
-    Add(PKPanelBorder);
     Add(SpawnChoicePanel);
     Add(DeathBanner);
     Add(EventFeedPanel);
@@ -1563,7 +1321,6 @@ const FLDDemoContentDefinitions* ULDHUD::DisplayDefinitions()
 void ULDHUD::FreezeForWorldTeardown()
 {
     bFrozenForTeardown=true;
-    bPKThrowArmed=false;
     bDragging=false;
     DragFrom=INDEX_NONE;
     if(Minimap){Minimap->FreezeForWorldTeardown();Minimap->SetVisibility(ESlateVisibility::Collapsed);}
@@ -1786,7 +1543,7 @@ LDHUD::FReadModelKey ULDHUD::ReadModelKey(ALDPlayerController& PC,const ALDGameS
         Put(PC.Controls&&PC.Controls->bColorblindMode,1);
         int64 NowMs=0;Put(PC.ReadDemoAuthorityTimeMs(NowMs),1);
         // Owner statistics that arrive by RPC (the low bits of their serials are enough to notice a new one).
-        Put(PC.BuildStats.Serial,3);Put(PC.TrainingCombo.Serial,4);
+        Put(PC.BuildStats.Serial,3);
         check(Shift<=64);
         Key.Flags=Flags;
     }
@@ -1837,20 +1594,16 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     HudSetShown(PhaseBanner,bShow,ESlateVisibility::SelfHitTestInvisible);
     HudSetShown(ResultPanel,bResults&&!Overlay,ESlateVisibility::Visible);
     if(bResults&&!Overlay){RefreshResult(*PC,*GS);}
-    // The arena rings are world presentation: they follow the PK even while a menu covers the HUD.
-    SyncPKRing(Public,bOwnMatch,bClock,NowMs);
     // The rings are world presentation: they follow the match even while a menu covers the HUD.
     SyncGateRings(Public,bOwnMatch);
     SyncObjectiveRing(Public,bOwnMatch);
     if(!bShow)
     {
-        // A covered HUD keeps no armed throw: the next world click must not throw blind.
-        bPKThrowArmed=false;
         if(StatBar){StatBar->SetDetailsHeld(false);}
         if(Workshop){Workshop->Present(ULDWorkshop::FInput());}
         if(Storage){Storage->Present(nullptr,O.Match,LDProgression::EMatchStage::Closed,O.LifePhase,nullptr,false);}
         for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(DeathBanner.Get()),static_cast<UWidget*>(ToastPanel.Get()),static_cast<UWidget*>(EventFeedPanel.Get()),
-            static_cast<UWidget*>(RestActionsPanel.Get()),static_cast<UWidget*>(PKPanelBorder.Get()),static_cast<UWidget*>(PKCompactBar.Get()),
+            static_cast<UWidget*>(RestActionsPanel.Get()),
             static_cast<UWidget*>(SpawnChoicePanel.Get()),static_cast<UWidget*>(SlotRejectPanel.Get()),static_cast<UWidget*>(LootQueueBox.Get()),
             static_cast<UWidget*>(ScorePanel.Get()),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
         // The result enters row by row until AnimateResult settles it, and the showdown ring shrinks: both move with time.
@@ -1926,21 +1679,15 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // The open build page owns the top-left column (its title sits where these lines would): the page itself says the step.
         const bool bPageOpen=Workshop&&Workshop->IsOpen();
         HudSetText(TimelineText,StepLine);HudSetShown(TimelineText,!StepLine.IsEmpty()&&!bPageOpen,ESlateVisibility::HitTestInvisible);
-        {
-            // The detail states facts only: the sign-up instruction (stand in the disk) is left to the disk itself.
-            FString Detail=Timeline.Detail;
-            Detail.ReplaceInline(*(FString(TEXT(" · "))+LDTerms::NotSignedUpSelf),TEXT(""));
-            HudSetText(TimelineDetailText,Detail);
-        }
+        HudSetText(TimelineDetailText,Timeline.Detail);
         HudSetShown(TimelineDetailText,!bPageOpen&&LDHUD::TimelineDetailVisible(Public,Timeline,bChoicesRestOpen),ESlateVisibility::HitTestInvisible);
-        // The reset exists only in a rest's open steps (build and settlement/payout); leaving them drops a wait the server will still answer.
-        const bool bRestActions=bRestPlanning||(Public.Phase==ELDMatchPhase::Rest&&(Public.Timeline.Step==ELDRestStep::Settlement||Public.Timeline.Step==ELDRestStep::Payout));
-        if(!bRestActions){bTrainingResetInFlight=false;bRestReadyInFlight=false;}
+        // The rest actions exist only in a rest's build step; leaving it drops a wait the server will still answer.
+        const bool bRestActions=bRestPlanning;
+        if(!bRestActions){bRestReadyInFlight=false;}
         HudSetShown(RestActionsPanel,bRestActions,ESlateVisibility::Visible);
         const FString ReadyLabel=bRestReadyInFlight?TEXT("提交中…"):O.bRestReady?FString(LDTerms::RestReadyCancel):FString(LDTerms::RestReadyCommit);
         if(bRestActions)
         {
-            if(TrainingResetButton->GetIsEnabled()==bTrainingResetInFlight){TrainingResetButton->SetIsEnabled(!bTrainingResetInFlight);}
             // Orange while it can mark the player ready; a white-ruled panel once ready (the press then cancels).
             HudSetText(RestReadyCaption,ReadyLabel);
             RestReadyButton->SetIsEnabled(O.bCanRestReady&&!bRestReadyInFlight);
@@ -1951,26 +1698,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             HudSetText(RestAnswerText,bThisRest?RestAnswer:FString());
             HudSetShown(RestAnswerText,bThisRest&&!RestAnswer.IsEmpty(),ESlateVisibility::HitTestInvisible);
         }
-        SyncSignupMarker(Public,O.Match,bRestActions&&Timeline.bSignupStep,Timeline.bSignupOpen,Timeline.bSignedUp);
-        // A finished training combo on the dummy: each source and its damage, largest first, beside the rest actions.
-        // Live per-hit updates (!bFinished) drive ULDWorldLabels' overhead dummy board without spamming HUD toasts (#331).
-        if(const FLDTrainingComboView& Combo=PC->TrainingCombo;Combo.Match==O.Match&&Combo.Serial!=SeenTrainingCombo)
-        {
-            SeenTrainingCombo=Combo.Serial;
-            if(Combo.bFinished)
-            {
-                int64 TotalP2=0;
-                TArray<FString> Parts;
-                for(const FLDDamageLine& Line:Combo.Lines)
-                {
-                    TotalP2+=Line.DamageP2;
-                    if(Parts.Num()<5){Parts.Add(FString::Printf(TEXT("%s %lld"),*LDHUD::DamageSourceName(Content,Line.Source),Line.DamageP2/100));}
-                }
-                if(TotalP2>0){ShowRestAnswer(FString::Printf(TEXT("%lld：%s"),TotalP2/100,*FString::Join(Parts,TEXT(" · "))));}
-            }
-        }
     }
-    {TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_PK);RefreshPK(*PC,Public,Lobby,bClock,NowMs);}
     {
         // P6: the death screen's spawn choice (own owner projection only).
         const LDHUD::FSpawnChoiceView Choice=bOwnMatch?LDHUD::SpawnChoice(O,bClock,NowMs):LDHUD::FSpawnChoiceView();
@@ -2060,8 +1788,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     HudSetText(MatchTimerText,LDHUD::MatchTimer(Public,bClock,NowMs));
     HudSetShown(MatchTimerText,!MatchTimerText->GetText().IsEmpty(),ESlateVisibility::HitTestInvisible);
     HudSetShown(DeathBanner,Death.bVisible,ESlateVisibility::SelfHitTestInvisible);
-    // Moving with time: the arena ring, the flagpole bar and the death countdown with its ring.
-    bReadModelLive|=!GateRings.IsEmpty()||PKRing.IsValid()||Circle.bProgress||Death.bVisible;
+    // Moving with time: the gate rings, the flagpole bar and the death countdown with its ring.
+    bReadModelLive|=!GateRings.IsEmpty()||Circle.bProgress||Death.bVisible;
     if(Death.bVisible)
     {
         HudSetText(DeathTitle,Death.Title);HudSetText(DeathCountdown,Death.Countdown);HudSetText(DeathNote,Death.Note);
@@ -2316,11 +2044,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(bFieldDead&&ChoicesPanel->IsTrayOpen()){bWorkshopOpenedDuringDeath=true;}
         if(!ChoicesPanel->IsTrayOpen()){bWorkshopAutoOpened=false;bWorkshopOpenedDuringDeath=false;}
         const bool bRespawnedFromDeath=bWorkshopSeenDead&&!bFieldDead;
-        // The betting step takes the middle of the screen for the PK board: the ring folds as it begins, however it was opened.
-        const bool bBettingBegan=bRestPhase&&Public.Timeline.Step==ELDRestStep::Betting&&SeenRestStep!=ELDRestStep::Betting;
-        SeenRestStep=bRestPhase?Public.Timeline.Step:ELDRestStep::None;
         if((bRespawnedFromDeath&&(bWorkshopAutoOpened||bWorkshopOpenedDuringDeath))
-            ||(bWasAutoWorkshopPhase&&!bAutoWorkshopPhase&&bWorkshopAutoOpened)||bBettingBegan)
+            ||(bWasAutoWorkshopPhase&&!bAutoWorkshopPhase&&bWorkshopAutoOpened))
         {
             if(ChoicesPanel->IsTrayOpen()&&!ChoicesPanel->HasPendingRequest()&&!(Storage&&Storage->HasPendingRequest()))
             {
@@ -2786,9 +2511,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     }
     if(bSelected)
     {
-        const FString SubjectName=Subject.Kind==ELDObservedUnitKind::Contender?LDHUD::ObservedContenderName(Lobby,Subject.ContenderId,Public.Phase==ELDMatchPhase::Rest):FString();
+        const FString SubjectName=Subject.Kind==ELDObservedUnitKind::Contender?LDHUD::ObservedContenderName(Lobby,Subject.ContenderId):FString();
         LastTargetCard=LDHUD::ObservedCard(Subject,SubjectName,Content,Frame.Frame?Frame.Frame->SampledAtServerSec:0.);
-        LastTargetRelation=Subject.Kind==ELDObservedUnitKind::Contender?LDHUD::PKRelationText(Public,O.ContenderId,Subject.ContenderId):FString();
         LastTargetHandle=Subject.Handle;
         LastTargetContenderId=Subject.Kind==ELDObservedUnitKind::Contender?Subject.ContenderId:FGuid();
         LastTargetCreatureId=Subject.CreatureId;
@@ -2806,9 +2530,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         TargetCard->SetRenderOpacity(bLostVisionGhost?.55f:1.f);
         const LDHUD::FObservedCard& Card=LastTargetCard;
-        // The name (with the PK relation and the lost-vision mark), the public level and the health figure; the plate, bar
-        // and momentum are painted from TargetPaint.
-        FString NameLine=LastTargetRelation.IsEmpty()?Card.Name:Card.Name+TEXT(" · ")+LastTargetRelation;
+        // The name (with the lost-vision mark), the public level and the health figure; the plate, bar and momentum are
+        // painted from TargetPaint.
+        FString NameLine=Card.Name;
         if(bLostVisionGhost){NameLine+=TEXT(" · 视野丢失");}
         HudSetText(TargetTitle,NameLine);
         if(TargetTitle->GetToolTipText().ToString()!=Card.Title){TargetTitle->SetToolTipText(FText::FromString(Card.Title));}
@@ -2968,7 +2692,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(ToastSlot)
     {
         const FAnchors Anchor(.5f,0.f);const FVector2D Align(.5f,0.f);
-        // Stacked under the top-centre block (the target card, then the rest actions, spawn choice and PK lines): the toast
+        // Stacked under the top-centre block (the target card, then the rest actions and spawn choice): the toast
         // never draws over them, whatever is shown (last frame's layout; the block does not depend on the toast).
         float Top=HudTopCentreY;
         if(const UWidget* Block=TopCentreSlot?TopCentreSlot->Content.Get():nullptr;Block&&Block->IsVisible())
@@ -3049,16 +2773,6 @@ void ULDHUD::HandleBuildReceipt(const FLDBuildReceiptQueryResult& Result)
     if(StatBar){StatBar->HandleReceipt(Result);}
 }
 bool ULDHUD::CancelStorage(){MarkReadModelDirty();return Storage&&Storage->CancelInteraction();}
-void ULDHUD::SubmitTrainingReset()
-{
-    MarkReadModelDirty();
-    auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
-    const auto* GS=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
-    if(!PC||!GS||bTrainingResetInFlight||GS->PublicMatch.Generation==0||GS->PublicMatch.Generation!=PC->OwnerState.Match
-        ||GS->PublicMatch.Phase!=ELDMatchPhase::Rest){return;}
-    bTrainingResetInFlight=true;
-    PC->SubmitTrainingReset();
-}
 void ULDHUD::SubmitRestReady()
 {
     MarkReadModelDirty();
@@ -3074,13 +2788,6 @@ void ULDHUD::HandleRestReady(ELDRestReadyResult Result)
     MarkReadModelDirty();
     bRestReadyInFlight=false;
     ShowRestAnswer(LDHUD::RestReadyText(Result));
-}
-void ULDHUD::HandleTrainingReset(ELDTrainingResetResult Result)
-{
-    MarkReadModelDirty();
-    bTrainingResetInFlight=false;
-    UE_LOG(LogLDUI,Log,TEXT("LD_HUD_TRAINING_RESET_RESULT %d"),int32(Result));
-    ShowRestAnswer(LDHUD::TrainingResetText(Result));
 }
 void ULDHUD::ShowRestAnswer(const FString& Text)
 {
@@ -3217,275 +2924,8 @@ void ULDHUD::SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch)
     const bool bOpen=Objective.Phase==ELDObjectivePhase::Open;
     ObjectiveRing->Show(bOpen?Objective.RadiusCm:0.,!bOpen,Objective.RadiusCm);
 }
-void ULDHUD::SyncSignupMarker(const FLDPublicMatchView& Public,uint32 OwnMatch,bool bShow,bool bWindowOpen,bool bSignedUp)
-{
-    ALDSignupMarker* Marker=SignupMarker.Get();
-    const auto* Body=Cast<ALDCharacter>(GetOwningPlayerPawn());
-    const int32 OwnSlot=Body?int32(Body->PresentationKey):INDEX_NONE;
-    UWorld* World=GetWorld();
-    if(!bShow||!World||!Body||Public.Generation==0||Public.Generation!=OwnMatch)
-    {
-        if(Marker){Marker->Destroy();SignupMarker.Reset();}
-        return;
-    }
-    if(Marker&&(Marker->GetGeneration()!=Public.Generation||Marker->GetSlot()!=OwnSlot)){Marker->Destroy();SignupMarker.Reset();Marker=nullptr;}
-    if(!Marker)
-    {
-        // A failed build is reported once per match, never retried every frame or replaced by a guessed disk.
-        if(SignupMarkerFailedMatch==Public.Generation){return;}
-        const ULDMapRegistry* Registry=World->GetSubsystem<ULDMapRegistry>();
-        FVector Centre=FVector::ZeroVector;
-        const bool bDisk=Registry&&OwnSlot>=0&&OwnSlot<LDDemoWorld::PKSignups&&Registry->SharedSignupCentre(Centre);
-        TSharedPtr<const FLDDemoContentSnapshot> Content;
-        FString Error;
-        const bool bContent=LDDemoEntry::LoadRuntimeContent(Content,Error)&&Content;
-        const FLDDemoRational Radius=bContent?Content->Get().Parameters.AirdropPickupRadiusCm:FLDDemoRational();
-        FActorSpawnParameters Spawn;
-        Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-        Marker=bDisk&&bContent&&Radius.Denominator>0&&Radius.Numerator>0?World->SpawnActor<ALDSignupMarker>(Spawn):nullptr;
-        if(!Marker||!Marker->Build(Centre,double(Radius.Numerator)/double(Radius.Denominator),Public.Generation,OwnSlot,Error))
-        {
-            if(Marker){Marker->Destroy();}
-            SignupMarkerFailedMatch=Public.Generation;
-            UE_LOG(LogLDUI,Error,TEXT("LD_HUD_SIGNUP_DISK_UNAVAILABLE slot=%d %s"),OwnSlot,
-                Error.IsEmpty()?TEXT("the shared sign-up disk is not in the registered world or content"):*Error);
-            return;
-        }
-        SignupMarker=Marker;
-    }
-    Marker->Show(bWindowOpen,bSignedUp);
-}
-LDHUD::FPKPanelInput ULDHUD::PKInput(const ALDPlayerController& PC,bool bClock,int64 NowMs)
-{
-    LDHUD::FPKPanelInput Input;
-    Input.Self=PC.OwnerState.ContenderId;Input.bClock=bClock;Input.NowMs=NowMs;
-    Input.ThrowReadyAtMs=PKThrowReadyAtMs;Input.bThrowArmed=bPKThrowArmed;Input.bThrowInFlight=bPKThrowInFlight;
-    Input.Params=PKParameters();
-    return Input;
-}
-void ULDHUD::RefreshPK(ALDPlayerController& PC,const FLDPublicMatchView& Public,const FLDLobbyView& Lobby,bool bClock,int64 NowMs)
-{
-    // Every local PK state belongs to one PK; another match or PK starts clean.
-    if(PKStateMatch!=Public.Generation||PKStateSerial!=Public.PK.Serial)
-    {
-        PKStateMatch=Public.Generation;PKStateSerial=Public.PK.Serial;
-        PKAnswer.Reset();PKThrowReadyAtMs=0;bPKThrowArmed=false;bPKBetInFlight=false;bPKThrowInFlight=false;
-    }
-    const bool bOwnMatch=Public.Generation!=0&&Public.Generation==PC.OwnerState.Match;
-    const LDHUD::FPKPanelView View=bOwnMatch?LDHUD::PKPanel(Public,Lobby,PKInput(PC,bClock,NowMs)):LDHUD::FPKPanelView();
-    // Each button exists only while it applies; leaving that drops a wait the server will still answer.
-    if(!View.bCanBet){bPKBetInFlight=false;}
-    if(!View.bCanThrow){bPKThrowArmed=false;bPKThrowInFlight=false;}
-    const bool bWorkspaceOpen=ChoicesPanel&&ChoicesPanel->IsPanelOpen();
-    if(bWorkspaceOpen){bPKThrowArmed=false;}
-    const bool bShowCompact=View.bVisible&&bWorkspaceOpen
-        &&(Public.Timeline.Step==ELDRestStep::Draw||Public.Timeline.Step==ELDRestStep::Betting);
-    if(PKCompactBar)
-    {
-        HudSetShown(PKCompactBar,bShowCompact,ESlateVisibility::Visible);
-        if(bShowCompact)
-        {
-            PKPaint=View;
-            for(int32 Index=0;Index<PKCompactBetButtons.Num();++Index)
-            {
-                ULDCommandButton* Bet=PKCompactBetButtons[Index];
-                // A side's block shows through the draw and the betting; it takes clicks while the own bet can be placed.
-                const bool bShown=View.Sides.IsValidIndex(Index);
-                HudSetShown(Bet,bShown,View.bCanBet?ESlateVisibility::Visible:ESlateVisibility::HitTestInvisible);
-                if(!bShown){continue;}
-                const LDHUD::FPKSideView& Side=View.Sides[Index];
-                const float Width=28.f+40.f*Side.Members.Num()+(Side.Odds>0.?66.f:0.f);
-                if(PKCompactChips.IsValidIndex(Index)&&PKCompactChips[Index]->GetWidthOverride()!=Width){PKCompactChips[Index]->SetWidthOverride(Width);}
-                if(Bet->GetIsEnabled()==bPKBetInFlight){Bet->SetIsEnabled(!bPKBetInFlight);}
-            }
-        }
-    }
-    HudSetShown(PKPanelBorder,View.bVisible&&!bWorkspaceOpen,ESlateVisibility::Visible);
-    // The PK countdowns, the ring line and the throw cooldown move with time.
-    bReadModelLive|=View.bVisible;
-    if(!View.bVisible||bWorkspaceOpen){return;}
-    const auto Line=[](UTextBlock* Text,const FString& Value){HudSetText(Text,Value);HudSetShown(Text,!Value.IsEmpty(),ESlateVisibility::HitTestInvisible);};
-    PKPaint=View;
-    // While the bet blocks show, they say what the role line would; the settlement shows the awards instead.
-    const FString Role=View.bCanBet||View.bResult?FString():View.Role;
-    HudSetText(PKRoleText,Role);
-    HudSetShown(PKRoleRow,!Role.IsEmpty(),ESlateVisibility::HitTestInvisible);
-    for(int32 Index=0;Index<PKBetButtons.Num();++Index)
-    {
-        ULDCommandButton* Bet=PKBetButtons[Index];
-        // Every side has its row; it takes clicks only while the own bet can be placed or changed. Once a PK is won the
-        // winner's row stands alone over the awards, which name everyone.
-        const bool bWon=View.bResult&&View.Sides.ContainsByPredicate([](const LDHUD::FPKSideView& Side){return Side.bWinner;});
-        const bool bShown=View.Sides.IsValidIndex(Index)&&(!bWon||View.Sides[Index].bWinner);
-        HudSetShown(Bet,bShown,View.bCanBet?ESlateVisibility::Visible:ESlateVisibility::HitTestInvisible);
-        if(bShown&&Bet->GetIsEnabled()==bPKBetInFlight){Bet->SetIsEnabled(!bPKBetInFlight);}
-    }
-    HudSetShown(PKThrowButton,View.bCanThrow,ESlateVisibility::Visible);
-    if(View.bCanThrow)
-    {
-        HudSetText(PKThrowCaption,View.ThrowAction);
-        // While armed the button stays pressable so a second press cancels the aim.
-        const bool bEnabled=View.bThrowReady||bPKThrowArmed;
-        if(PKThrowButton->GetIsEnabled()!=bEnabled){PKThrowButton->SetIsEnabled(bEnabled);}
-    }
-    // A won PK is told by the winner's gold row; the bar speaks for a draw or a void PK, and for the own win.
-    const bool bWinnerRow=View.Sides.ContainsByPredicate([](const LDHUD::FPKSideView& Side){return Side.bWinner;});
-    HudSetShown(PKResultBar,View.bResult&&(!bWinnerRow||View.bOwnWin),ESlateVisibility::HitTestInvisible);
-    for(int32 Index=0;Index<PKAwardRows.Num();++Index)
-    {HudSetShown(PKAwardRows[Index],View.bResult&&View.Awards.IsValidIndex(Index),ESlateVisibility::HitTestInvisible);}
-    Line(PKAnswerText,PKAnswer);
-}
-void ULDHUD::SubmitPKBet(int32 SideIndex)
-{
-    MarkReadModelDirty();
-    auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
-    const auto* GS=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
-    if(!PC||!GS||bPKBetInFlight||GS->PublicMatch.Generation==0||GS->PublicMatch.Generation!=PC->OwnerState.Match){return;}
-    int64 NowMs=0;const bool bClock=PC->ReadDemoAuthorityTimeMs(NowMs);
-    // The button reads the same public view it shows; the server answers with the authoritative result.
-    const LDHUD::FPKPanelView View=LDHUD::PKPanel(GS->PublicMatch,GS->DemoLobby,PKInput(*PC,bClock,NowMs));
-    if(!View.bCanBet||!View.Sides.IsValidIndex(SideIndex)){return;}
-    bPKBetInFlight=true;
-    PC->SubmitPKBet(View.Sides[SideIndex].Side);
-}
-void ULDHUD::TogglePKThrowAim()
-{
-    MarkReadModelDirty();
-    if(CancelPKThrowAim()){return;}
-    auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
-    const auto* GS=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
-    if(!PC||!GS||bPKThrowInFlight||GS->PublicMatch.Generation==0||GS->PublicMatch.Generation!=PC->OwnerState.Match){return;}
-    int64 NowMs=0;const bool bClock=PC->ReadDemoAuthorityTimeMs(NowMs);
-    const LDHUD::FPKPanelView View=LDHUD::PKPanel(GS->PublicMatch,GS->DemoLobby,PKInput(*PC,bClock,NowMs));
-    if(!View.bCanThrow||!View.bThrowReady){return;}
-    bPKThrowArmed=true;
-}
-bool ULDHUD::CancelPKThrowAim()
-{
-    MarkReadModelDirty();
-    if(!bPKThrowArmed){return false;}
-    bPKThrowArmed=false;
-    return true;
-}
-void ULDHUD::ThrowPKAtPointer()
-{
-    MarkReadModelDirty();
-    auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
-    const auto* GS=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
-    if(!bPKThrowArmed||!PC||!GS){bPKThrowArmed=false;return;}
-    int64 NowMs=0;const bool bClock=PC->ReadDemoAuthorityTimeMs(NowMs);
-    const LDHUD::FPKPanelView View=GS->PublicMatch.Generation!=0&&GS->PublicMatch.Generation==PC->OwnerState.Match
-        ?LDHUD::PKPanel(GS->PublicMatch,GS->DemoLobby,PKInput(*PC,bClock,NowMs)):LDHUD::FPKPanelView();
-    if(!View.bCanThrow||!View.bThrowReady){bPKThrowArmed=false;return;}
-    // The same cursor-ground trace a move order uses; a miss keeps the aim so the next click can try again.
-    FHitResult Ground;
-    if(!PC->Navigation||!PC->Navigation->GroundUnderPointer(Ground)){ShowPKAnswer(LDTerms::PKThrowNoGround);return;}
-    // A spot the throw cannot reach keeps the aim: the reason in one line, nothing sent.
-    // A steep face (a wall's side) is never floor.
-    const ELDPKThrowResult Spot=Ground.ImpactNormal.Z>.7f?PKThrowSpot(FVector(Ground.ImpactPoint)):ELDPKThrowResult::NotGround;
-    if(Spot!=ELDPKThrowResult::Thrown){ShowPKAnswer(LDHUD::PKThrowText(Spot));return;}
-    bPKThrowArmed=false;
-    bPKThrowInFlight=true;
-    PC->SubmitPKThrow(FVector(Ground.ImpactPoint));
-}
-void ULDHUD::HandlePKBet(ELDPKBetResult Result)
-{
-    MarkReadModelDirty();
-    bPKBetInFlight=false;
-    UE_LOG(LogLDUI,Log,TEXT("LD_HUD_PK_BET_RESULT %d"),int32(Result));
-    ShowPKAnswer(LDHUD::PKBetText(Result));
-}
-void ULDHUD::HandlePKThrow(ELDPKThrowResult Result,int64 ReadyAtMs)
-{
-    MarkReadModelDirty();
-    bPKThrowInFlight=false;
-    // Thrown and CoolingDown carry when the next throw is allowed; other answers leave the known cooldown as it is.
-    if(ReadyAtMs>0){PKThrowReadyAtMs=ReadyAtMs;}
-    UE_LOG(LogLDUI,Log,TEXT("LD_HUD_PK_THROW_RESULT %d ready_at=%lld"),int32(Result),ReadyAtMs);
-    // A spot the authority refused (a wall or a tree the aim cannot tell from the floor) aims again: the next click tries
-    // another spot without pressing the throw button first.
-    if(Result==ELDPKThrowResult::NotGround||Result==ELDPKThrowResult::OutsideArena||Result==ELDPKThrowResult::OutOfRange){bPKThrowArmed=true;}
-    ShowPKAnswer(LDHUD::PKThrowText(Result));
-}
-void ULDHUD::ShowPKAnswer(const FString& Text)
-{
-    MarkReadModelDirty();
-    PKAnswer=Text;
-    ShowToast(Text);
-}
-ELDPKThrowResult ULDHUD::PKThrowSpot(const FVector& TargetCm) const
-{
-    const auto* GS=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
-    if(!GS||!bPKParamsValid||GS->PublicMatch.PK.Serial==0){return ELDPKThrowResult::None;}
-    return LDPKRules::ThrowSpot(PKParams,GS->PublicMatch.PK.ArenaCentreCm,GS->PublicMatch.PK.ThrowAnchorCm,TargetCm);
-}
-const FLDPKParameters* ULDHUD::PKParameters()
-{
-    const FLDDemoContentDefinitions* Content=DisplayDefinitions();
-    if(Content!=PKParamsSource)
-    {
-        PKParamsSource=Content;
-        bPKParamsValid=false;
-        FString Error;
-        if(Content)
-        {
-            bPKParamsValid=FLDPKParameters::FromContent(Content->Parameters,PKParams,Error);
-            if(!bPKParamsValid){UE_LOG(LogLDUI,Error,TEXT("LD_HUD_PK_PARAMETERS_INVALID %s"),*Error);}
-        }
-    }
-    return bPKParamsValid?&PKParams:nullptr;
-}
-void ULDHUD::SyncPKRing(const FLDPublicMatchView& Public,bool bOwnMatch,bool bClock,int64 NowMs)
-{
-    UWorld* World=GetWorld();
-    const FLDPKView& PK=Public.PK;
-    const ELDRestStep Step=Public.Timeline.Step;
-    const FVector Centre=PK.ArenaCentreCm;
-    const uint32 Serial=PK.Serial;
-    // Demo world presentation of the own match's arena during the PKReady and PK steps; fixture worlds draw none.
-    const bool bShow=bOwnMatch&&World&&!World->bIsTearingDown
-        &&LDHUD::HasPK(Public)&&(Step==ELDRestStep::PKReady||Step==ELDRestStep::PK)&&PK.Outcome!=ELDPKOutcome::NoContest
-        &&LDDemoEntry::IsWorldMap(World);
-    ALDPKRingMarker* Ring=PKRing.Get();
-    if(Ring&&(!bShow||Ring->GetGeneration()!=Public.Generation||Ring->GetSerial()!=Serial||!Ring->GetCentre().Equals(Centre,1.)))
-    {
-        Ring->Destroy();
-        PKRing.Reset();
-        Ring=nullptr;
-    }
-    const FLDPKParameters* Params=bShow?PKParameters():nullptr;
-    if(!Params){return;}
-    if(!Ring)
-    {
-        if(PKRingFailedMatch==Public.Generation&&PKRingFailedSerial==Serial){return;}
-        FString Error;
-        FActorSpawnParameters Spawn;
-        Spawn.ObjectFlags|=RF_Transient;
-        Ring=World->SpawnActor<ALDPKRingMarker>(Spawn);
-        if(!Ring||!Ring->Build(Centre,Public.Generation,Serial,Error))
-        {
-            if(Ring){Ring->Destroy();}
-            if(Error.IsEmpty()){Error=TEXT("The PK ring marker actor could not be spawned.");}
-            PKRingFailedMatch=Public.Generation;PKRingFailedSerial=Serial;
-            UE_LOG(LogLDUI,Error,TEXT("LD_PK_RING_MARKER_UNAVAILABLE generation=%u serial=%u %s"),Public.Generation,Serial,*Error);
-            return;
-        }
-        PKRing=Ring;
-    }
-    const int64 ElapsedMs=LDHUD::PKRingElapsedMs(PK,bClock,NowMs);
-    double PreviewCm=0;int64 PreviewAtMs=0;
-    const bool bPreview=LDPKRules::RingPreview(*Params,ElapsedMs,PreviewCm,PreviewAtMs);
-    // Each telegraph stays until its landing instant; without the authority clock every listed throw is shown.
-    TArray<FVector> Throws;
-    if(Step==ELDRestStep::PK){for(const FLDPKThrowView& Throw:PK.Throws){if(!bClock||Throw.LandsAtMs>NowMs){Throws.Add(Throw.TargetCm);}}}
-    Ring->Show(LDPKRules::RingRadiusCm(*Params,ElapsedMs),bPreview,PreviewCm,Throws,Params->ThrowRadiusCm);
-}
 void ULDHUD::NativeDestruct()
 {
-    if(ALDPKRingMarker* Ring=PKRing.Get()){Ring->Destroy();}
-    PKRing.Reset();
-    if(ALDSignupMarker* Marker=SignupMarker.Get()){Marker->Destroy();}
-    SignupMarker.Reset();
     for(TWeakObjectPtr<ALDShowdownRingMarker>& Gate:GateRings){if(ALDShowdownRingMarker* Ring=Gate.Get()){Ring->Destroy();}}
     GateRings.Reset();
     for(TWeakObjectPtr<ALDShowdownRingMarker>* Weak:{&ObjectiveRing})
@@ -4260,34 +3700,6 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     {
         return R.Denominator>0?double(R.Denominator?double(R.Numerator)/double(R.Denominator):0.):0.;
     };
-    // PK spectator throw aim: a dashed circle of the hit radius and a centre cross at the cursor's ground hit, in the landing
-    // telegraph's colour where the throw may land; grey with a large cross where it cannot (outside the arena or range).
-    if(bPKThrowArmed&&!PC->IsWorldInputSuppressed()&&PC->Navigation)
-    {
-        FHitResult ThrowGround;
-        if(PC->Navigation->GroundUnderPointer(ThrowGround))
-        {
-            const float ThrowRadiusCm=bPKParamsValid&&PKParams.ThrowRadiusCm>0.f?float(PKParams.ThrowRadiusCm):120.f;
-            const bool bLands=PKThrowSpot(FVector(ThrowGround.ImpactPoint))==ELDPKThrowResult::Thrown&&ThrowGround.ImpactNormal.Z>.7f;
-            const FLinearColor ThrowColor=bLands?ALDPKRingMarker::ThrowColor().CopyWithNewOpacity(.95f):FLinearColor(.55f,.55f,.58f,.8f);
-            if(!bLands)
-            {
-                const float Arm=ThrowRadiusCm*.55f;
-                DrawWorldSegment(ThrowGround.ImpactPoint+FVector(-Arm,-Arm,4.f),ThrowGround.ImpactPoint+FVector(Arm,Arm,4.f),ThrowColor,2.5f);
-                DrawWorldSegment(ThrowGround.ImpactPoint+FVector(-Arm,Arm,4.f),ThrowGround.ImpactPoint+FVector(Arm,-Arm,4.f),ThrowColor,2.5f);
-            }
-            constexpr int32 DashCount=24;
-            for(int32 Dash=0;Dash<DashCount;++Dash)
-            {
-                const float A0=2.f*PI*(float(Dash)/float(DashCount));
-                const float A1=2.f*PI*((float(Dash)+.62f)/float(DashCount));
-                DrawWorldSegment(ThrowGround.ImpactPoint+FVector(FMath::Cos(A0)*ThrowRadiusCm,FMath::Sin(A0)*ThrowRadiusCm,4.f),
-                    ThrowGround.ImpactPoint+FVector(FMath::Cos(A1)*ThrowRadiusCm,FMath::Sin(A1)*ThrowRadiusCm,4.f),ThrowColor,2.5f);
-            }
-            DrawWorldSegment(ThrowGround.ImpactPoint+FVector(-18.f,0,4.f),ThrowGround.ImpactPoint+FVector(18.f,0,4.f),ThrowColor,2.f);
-            DrawWorldSegment(ThrowGround.ImpactPoint+FVector(0,-18.f,4.f),ThrowGround.ImpactPoint+FVector(0,18.f,4.f),ThrowColor,2.f);
-        }
-    }
     if(!PC->CanWorldCommand()){return;}
     ELDCombatEntry Armed=ELDCombatEntry::None;
     const bool bArmedEntry=PC->ReadArmedCombatEntry(Armed)&&PC->ShouldShowArmedPreview();

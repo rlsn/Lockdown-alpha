@@ -183,7 +183,10 @@ bool ULDCharacterMovementComponent::BeginNativeMotionCapture(const FLDAuthorityS
     Capture.Batch.World=World;
     Capture.Batch.PreviousSequence=NativeRecordSequence;
     Capture.Batch.StartFootCm=Capture.LastFoot=GetActorFeetLocation();
-    Capture.BodyName=GetNameSafe(GetOwner());
+#if !UE_BUILD_SHIPPING
+    // Only the DEV foot trace prints it; building the name for every body every step costs an allocation each.
+    if (TraceRecordedFoot) { Capture.BodyName=GetNameSafe(GetOwner()); }
+#endif
     Capture.HalfHeight=CharacterOwner && CharacterOwner->GetCapsuleComponent()
         ? CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 0.f;
     Capture.TraceFoot(TEXT("begin"),UpdatedComponent->GetComponentLocation());
@@ -471,6 +474,15 @@ void ULDCharacterMovementComponent::PhysFalling(float DeltaSeconds, int32 Iterat
     Super::PhysFalling(DeltaSeconds,Iterations);
     Capture.Cursor=Capture.Batch.Step.EndServerSeconds;
     CaptureNativeSupport();
+}
+
+void ULDCharacterMovementComponent::PhysFlying(float DeltaSeconds, int32 Iterations)
+{
+    if (!NativeCapture) { Super::PhysFlying(DeltaSeconds,Iterations); return; }
+    // The leap arc is the director's teleport between steps; the step itself holds the body still.
+    Velocity=FVector::ZeroVector;
+    Acceleration=FVector::ZeroVector;
+    NativeCapture->Cursor=NativeCapture->Batch.Step.EndServerSeconds;
 }
 
 void ULDCharacterMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)

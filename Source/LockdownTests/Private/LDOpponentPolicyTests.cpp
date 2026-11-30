@@ -3166,6 +3166,75 @@ bool FLDDemoOpponentRecoveryOrbTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// A healthy body between a recovery orb and an airdrop keeps the pickup it chose: an orb that drops out of sight under its
+// ledge keeps the live walk there instead of turning to the drop, and a drop point whose walk already ended short of the
+// pickup radius is not ordered again (both looped a body request at every decision in a full-room match).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentPickupCommitTest, "Lockdown.Rules.DemoOpponentPolicy.PickupCommit",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentPickupCommitTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    Base.POIs.Add(POI(TEXT("airdrop_s"), ELDOpponentPOIKind::Airdrop, 0, -3300));
+    Base.Public.AirdropPOI = TEXT("airdrop_s");
+    Base.Self.MomentumP2 = Base.Self.MaxMomentumP2 / 2;
+    FLDWorldView View;
+    FLDObservedRecoveryOrb Orb;
+    Orb.Serial = 22;
+    Orb.PositionCm = FVector(800, 0, 0);
+    View.RecoveryOrbs = {Orb};
+    auto Seen = Base;
+    LDOpponentFrame::ReadRecoveryOrbs(View, TEXT("demo_ground"), Seen.POIs);
+    const FName OrbId = Seen.POIs.Last().Id;
+
+    FLDOpponentPolicyState State;
+    const auto First = LDOpponentPolicy::Decide(Seen, C, State);
+    bool bGood = TestTrue(TEXT("A body short of momentum walks to the orb in sight first"),
+        First.Body.Kind == EBody::MoveGround && First.Body.POI == OrbId && First.Reason == ELDOpponentReason::Recover);
+    // Under the orb's ledge the orb is out of sight while the walk to it is still live.
+    auto Hidden = Base;
+    Hidden.Order.Kind = ELDOpponentOrderKind::MoveGround;
+    Hidden.Order.Status = ELDOpponentOrderStatus::Active;
+    Hidden.Order.POI = OrbId;
+    const auto Under = LDOpponentPolicy::Decide(Hidden, C, State);
+    bGood &= TestTrue(TEXT("The live walk to an orb out of sight is kept, not turned to the airdrop"),
+        Under.Body.Kind == EBody::Keep && Under.Reason == ELDOpponentReason::Recover);
+    Seen.Order = Hidden.Order;
+    const auto Back = LDOpponentPolicy::Decide(Seen, C, State);
+    bGood &= TestTrue(TEXT("and with the orb back in sight the same walk goes on"),
+        Back.Body.Kind == EBody::Keep && Back.Body.POI == OrbId);
+    // The walk ended: no orb in sight and nothing live, so the body takes the next errand.
+    auto Ended = Base;
+    Ended.Order = Hidden.Order;
+    Ended.Order.Status = ELDOpponentOrderStatus::Completed;
+    const auto Next = LDOpponentPolicy::Decide(Ended, C, State);
+    bGood &= TestTrue(TEXT("Once that walk ended with the orb gone, the airdrop is next"),
+        Next.Reason == ELDOpponentReason::ContestAirdrop && Next.Body.POI == FName(TEXT("airdrop_s")));
+
+    // The drop point lies off the navmesh: its walk completed where the body stands, just outside the pickup radius.
+    const double Radius = C.Get().Parameters.AirdropPickupRadiusCm.Numerator / double(C.Get().Parameters.AirdropPickupRadiusCm.Denominator);
+    auto Short = Base;
+    Short.Self.MomentumP2 = Short.Self.MaxMomentumP2;
+    Short.Self.FootCm = FVector(Radius * 1.1, -3300, 0);
+    Short.Order.Kind = ELDOpponentOrderKind::MoveGround;
+    Short.Order.Status = ELDOpponentOrderStatus::Completed;
+    Short.Order.POI = TEXT("airdrop_s");
+    FLDOpponentPolicyState Waiting;
+    const auto Wait = LDOpponentPolicy::Decide(Short, C, Waiting);
+    bGood &= TestTrue(TEXT("A drop walk that ended short is not ordered again"),
+        Wait.Reason == ELDOpponentReason::ContestAirdrop && Wait.Body.Kind == EBody::None);
+    Short.Self.FootCm = FVector(Radius * 3., -3300, 0);
+    bGood &= TestTrue(TEXT("A body pushed well away walks back"),
+        LDOpponentPolicy::Decide(Short, C, Waiting).Body.Kind == EBody::MoveGround);
+    return bGood;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentBreakoutGoalTest, "Lockdown.Rules.DemoOpponentPolicy.BreakoutGoal",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -3878,6 +3947,77 @@ bool FLDDemoOpponentPassiveScoreTest::RunTest(const FString& Parameters)
         }
         bGood &= TestFalse(TEXT("An offer of cards that add something is not skipped"), LDOpponentPolicy::WantsCardSkip(Picker, C));
     }
+    return bGood;
+}
+
+// A full workshop's swap weighs the stored card against the workshop the install step then sees, so the card it took off
+// never wins its place straight back: install and swap settle within a few steps for every build card and passive pair
+// (one bot once took a build card off and put it back 667 times because the passive was scored with the card's keys kept).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentSwapSettlesTest, "Lockdown.Rules.DemoOpponentPolicy.SwapSettles",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentSwapSettlesTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoAbilityDefinition* Host = CraftedHost(C, {ELDDemoTargetMode::Unit, ELDDemoTargetMode::DirectionProjectile,
+        ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::Self}, 0);
+    if (!TestNotNull(TEXT("The catalog has a crafted Q blank"), Host)) { return false; }
+    bool bGood = true;
+    int32 Pairs = 0, Swaps = 0;
+    for (const FLDDemoCardDefinition& Build : C.Get().Cards)
+    {
+        if (Build.Form != ELDCardForm::Build || !LDSkillCraft::Fits(Host->Target.Mode, Build)) { continue; }
+        FLDOpponentSelf Probe;
+        Probe.Level = 10;
+        Probe.CardCapacity = 1;
+        Probe.Actives = {Active(*Host->Id, 0)};
+        Probe.Cards = {Stored(1, Build.Id)};
+        FLDCardTarget Place;
+        if (!LDOpponentPolicy::CardTarget(Probe, C, Build.Id, Place)) { continue; }
+        for (const FLDDemoCardDefinition& Passive : C.Get().Cards)
+        {
+            if (Passive.Form == ELDCardForm::Build) { continue; }
+            FLDOpponentSelf Self = Probe;
+            Self.Cards = {InstalledOn(1, Build.Id, Host->Id), Stored(2, Passive.Id)};
+            ++Pairs;
+            uint16 TakenOff = 0;
+            bool bSettled = false;
+            for (int32 Step = 0; Step < 6 && !bSettled; ++Step)
+            {
+                uint16 Serial = 0;
+                FLDCardTarget Target;
+                if (LDOpponentPolicy::SelectCardInstall(Self, C, Serial, Target))
+                {
+                    if (Serial == TakenOff)
+                    {
+                        bGood &= TestTrue(FString::Printf(TEXT("%s is not put back right after a swap took it off for %s"),
+                            Serial == 1 ? *Build.Id : *Passive.Id, Serial == 1 ? *Passive.Id : *Build.Id), false);
+                        break;
+                    }
+                    FLDOpponentCard* Owned = Self.Cards.FindByPredicate([Serial](const FLDOpponentCard& Row) { return Row.Serial == Serial; });
+                    Owned->TargetKind = Target.Kind;
+                    Owned->TargetActive = Target.Active.IsNone() ? FString() : Target.Active.ToString();
+                    continue;
+                }
+                if (LDOpponentPolicy::SelectCardSwap(Self, C, NAME_None, Serial))
+                {
+                    ++Swaps;
+                    TakenOff = Serial;
+                    FLDOpponentCard* Owned = Self.Cards.FindByPredicate([Serial](const FLDOpponentCard& Row) { return Row.Serial == Serial; });
+                    Owned->TargetKind = ELDCardTargetKind::None;
+                    Owned->TargetActive.Reset();
+                    continue;
+                }
+                bSettled = true;
+            }
+            bGood &= bSettled || TestTrue(FString::Printf(TEXT("%s and %s settle"), *Build.Id, *Passive.Id), false);
+        }
+    }
+    bGood &= TestTrue(FString::Printf(TEXT("The sweep covers build card and passive pairs and real swaps (%d pairs, %d swaps)"), Pairs, Swaps),
+        Pairs > 0 && Swaps > 0);
     return bGood;
 }
 

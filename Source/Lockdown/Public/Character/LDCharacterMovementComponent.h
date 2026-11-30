@@ -147,6 +147,9 @@ public:
     virtual void StartFalling(int32 Iterations, float RemainingTime, float TimeTick, const FVector& Delta, const FVector& SubLocation) override;
     virtual void PhysWalking(float DeltaSeconds, int32 Iterations) override;
     virtual void PhysFalling(float DeltaSeconds, int32 Iterations) override;
+    // MOVE_Flying is only the combat leap (ALDCombatDirector::StartLeap), whose arc the director places every tick; under
+    // native capture the flying physics never integrates input or velocity, so a steering body cannot sweep unwitnessed.
+    virtual void PhysFlying(float DeltaSeconds, int32 Iterations) override;
     virtual FVector NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const override;
     virtual void MoveAlongFloor(const FVector& InVelocity, float DeltaSeconds, FStepDownResult* OutStepDownResult) override;
     virtual bool StepUp(const FVector& GravityDirection, const FVector& Delta, const FHitResult& Hit, FStepDownResult* OutStepDownResult) override;

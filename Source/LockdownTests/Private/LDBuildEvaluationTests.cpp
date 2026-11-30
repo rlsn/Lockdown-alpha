@@ -232,8 +232,15 @@ bool RunPolicy(FAutomationTestBase& Test)
     bGood &= Test.TestTrue(TEXT("Building: the unspent points are allocated before the body moves"),
         Decision.Build.Kind == ELDOpponentBuildKind::AllocatePoints && Decision.Body.Kind == ELDOpponentBodyKind::None
         && State.Phase == ELDEvaluationPhase::Building);
-    // A slot emptied before the first fight takes its delivery first; once placed the duel starts.
-    auto Emptied = Engage;
+    // A slot emptied in the opening rest takes its delivery first (deliveries change only in a rest); once placed the
+    // duel starts.
+    auto OpeningRest = Engage;
+    OpeningRest.Public.Phase = ELDMatchPhase::Rest;
+    OpeningRest.Public.Timeline.Stage = ELDMatchStage::Rest;
+    OpeningRest.Public.Timeline.RestIndex = 0;
+    OpeningRest.Public.Timeline.Step = ELDRestStep::Build;
+    OpeningRest.Self.Level = FMath::Max(OpeningRest.Self.Level, Profile.SupplyLevel);
+    auto Emptied = OpeningRest;
     Emptied.Self.Actives.Reset();
     State = {};
     Decision = Decide(Emptied, Profile, State);
@@ -288,12 +295,12 @@ bool RunPolicy(FAutomationTestBase& Test)
     FLDEvaluationProfile Misplanned = Profile;
     FLDEvaluationBuildStep BadSlot;
     BadSlot.Kind = ELDEvaluationStepKind::SetDelivery;
-    BadSlot.Window = ELDEvaluationStepWindow::Field;
+    BadSlot.Window = ELDEvaluationStepWindow::OpeningRest;
     BadSlot.Delivery = Base.Self.Actives[0].DefinitionId;
     BadSlot.Slot = 3;
     Misplanned.Build = {BadSlot};
     State = {};
-    Decision = Decide(Engage, Misplanned, State);
+    Decision = Decide(OpeningRest, Misplanned, State);
     bGood &= Test.TestTrue(TEXT("A planned delivery outside Q/W/E fails the plan at its step"), State.Phase == ELDEvaluationPhase::Failed
         && State.Failure.Contains(TEXT("Q, W or E")) && Decision.Build.Kind == ELDOpponentBuildKind::None);
 
@@ -474,8 +481,10 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
     Field.Self.Actives = {Active(Hose, 0), Active(*LDProgression::DefaultDelivery(C.Get(), 1).ToString(), 1),
         Active(*LDProgression::DefaultDelivery(C.Get(), 2).ToString(), 2)};
     Field.Units = {Rival(8, Opponent, 150, 0)};
-    // The opening rest R0 build window: the level card stored and the three opening points unspent.
+    // The opening rest R0 build window after the supply: its level, the level card stored and the three opening points
+    // unspent.
     auto Rest = Field;
+    Rest.Self.Level = 3;
     Rest.Public.Phase = ELDMatchPhase::Rest;
     Rest.Public.Timeline.Stage = ELDMatchStage::Rest;
     Rest.Public.Timeline.RestIndex = 0;
@@ -491,7 +500,7 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
     Hide.TargetKind = ELDCardTargetKind::Body;
     FLDEvaluationBuildStep Points = Step(EKind::AllocatePoints, EWindow::OpeningRest);
     Points.Points = {{TEXT("stat_strength"), 2}, {TEXT("stat_physique"), 1}};
-    FLDEvaluationBuildStep Repeat = Step(EKind::InstallCard, EWindow::Field, Encore);
+    FLDEvaluationBuildStep Repeat = Step(EKind::InstallCard, EWindow::OpeningRest, Encore);
     Repeat.TargetKind = ELDCardTargetKind::Skill;
     Repeat.TargetId = Hose;
     Plan.Build = {Hide, Points, Step(EKind::UninstallCard, EWindow::OpeningRest, Spiky), Hide, Repeat};
@@ -532,32 +541,35 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
         && Decision.Build.Kind == EBuild::InstallCard && Decision.Build.CardSerial == 1);
     auto Back = Off;
     Back.Self.BuildRevision = 5;
-    Back.Self.Cards = {Card(1, Spiky, ELDCardTargetKind::Body)};
+    Back.Self.Cards = {Card(1, Spiky, ELDCardTargetKind::Body), Card(2, Encore)};
     Decision = LDEvaluationPolicy::Decide(Back, C, Plan, Policy, State);
-    bGood &= Test.TestTrue(TEXT("The field step waits through the rest"), State.StepsCommitted == 4 && Decision.Build.Kind == EBuild::None
-        && Decision.Body.Kind == ELDOpponentBodyKind::None && State.Phase == ELDEvaluationPhase::Building);
-    // On the field below the supply's level: the planned side still holds, and the production rule never spends its points.
-    auto Early = Field;
-    Early.Self.BuildRevision = 6;
-    Early.Self.Level = 2;
-    Early.Self.UnspentPoints = 3;
-    Early.Self.StatPoints = Spent.Self.StatPoints;
-    Early.Self.Cards = Back.Self.Cards;
-    Decision = LDEvaluationPolicy::Decide(Early, C, Plan, Policy, State);
-    bGood &= Test.TestTrue(TEXT("Below the supply level: no build of the production rule, no body intent"),
-        Decision.Build.Kind == EBuild::None && Decision.Body.Kind == ELDOpponentBodyKind::None && State.Phase == ELDEvaluationPhase::Building);
-    auto Received = Early;
-    Received.Self.Level = 3;
-    Received.Self.Cards.Add(Card(2, Encore));
-    Decision = LDEvaluationPolicy::Decide(Received, C, Plan, Policy, State);
-    bGood &= Test.TestTrue(TEXT("The received level card goes onto the planned skill"), Decision.Build.Kind == EBuild::InstallCard
-        && Decision.Build.CardSerial == 2 && Decision.Build.CardTarget == ELDCardTargetKind::Skill && Decision.Build.TargetId == Hose);
-    auto Done = Received;
-    Done.Self.BuildRevision = 7;
+    bGood &= Test.TestTrue(TEXT("The supplied card goes onto the planned skill in the same rest"), State.StepsCommitted == 4
+        && Decision.Build.Kind == EBuild::InstallCard && Decision.Build.CardSerial == 2
+        && Decision.Build.CardTarget == ELDCardTargetKind::Skill && Decision.Build.TargetId == Hose);
+    auto Done = Back;
+    Done.Self.BuildRevision = 6;
     Done.Self.Cards[1] = Card(2, Encore, ELDCardTargetKind::Skill, Hose);
     Decision = LDEvaluationPolicy::Decide(Done, C, Plan, Policy, State);
-    bGood &= Test.TestTrue(TEXT("Every step committed: the duel starts, the unplanned points stay unspent"), State.StepsCommitted == 5
-        && Decision.Build.Kind == EBuild::None && State.Phase == ELDEvaluationPhase::Engaging && Decision.Mode == ELDOpponentMode::Engage);
+    bGood &= Test.TestTrue(TEXT("Every step committed in the opening rest: nothing more to build"), State.StepsCommitted == 5
+        && Decision.Build.Kind == EBuild::None && Decision.Body.Kind == ELDOpponentBodyKind::None);
+    auto Fight = Field;
+    Fight.Self.Level = 3;
+    Fight.Self.BuildRevision = 6;
+    Fight.Self.StatPoints = Spent.Self.StatPoints;
+    Fight.Self.Cards = Done.Self.Cards;
+    Fight.Self.UnspentPoints = 2;
+    Decision = LDEvaluationPolicy::Decide(Fight, C, Plan, Policy, State);
+    bGood &= Test.TestTrue(TEXT("On the field the duel starts, the unplanned points stay unspent"), Decision.Build.Kind == EBuild::None
+        && State.Phase == ELDEvaluationPhase::Engaging && Decision.Mode == ELDOpponentMode::Engage);
+    // In the opening rest below the supply's level: the plan waits for the supply, and the production rule never builds.
+    auto Early = Rest;
+    Early.Self.Level = 2;
+    FLDOpponentPolicyState EarlyPolicy;
+    FLDEvaluationProfileState EarlyState;
+    Decision = LDEvaluationPolicy::Decide(Early, C, Plan, EarlyPolicy, EarlyState);
+    bGood &= Test.TestTrue(TEXT("Below the supply level: no build of the production rule, no body intent"),
+        Decision.Build.Kind == EBuild::None && Decision.Body.Kind == ELDOpponentBodyKind::None && EarlyState.StepsCommitted == 0
+        && EarlyState.Phase == ELDEvaluationPhase::Building);
 
     // ---- A plan that cannot run as written fails with its reason and never sends another command ----
     const auto Fails = [&](const FString& Label, const FLDOpponentDecisionFrame& At, const FLDEvaluationProfile& With,
@@ -570,16 +582,24 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
     };
     FLDEvaluationProfileState AtRepeat;
     AtRepeat.StepsCommitted = 4;
-    auto Unreceived = Early;
-    Unreceived.Self.Level = 3;
-    bGood &= Fails(TEXT("The seeded level cards did not grant the planned card"), Unreceived, Plan, AtRepeat, TEXT("no stored copy"));
-    bGood &= Fails(TEXT("An opening-rest step still open on the field"), Early, Plan, FLDEvaluationProfileState(), TEXT("opening rest ended"));
+    auto Unreceived = Back;
+    Unreceived.Self.Cards = {Card(1, Spiky, ELDCardTargetKind::Body)};
+    bGood &= Fails(TEXT("The supply did not grant the planned card"), Unreceived, Plan, AtRepeat, TEXT("no stored copy"));
+    bGood &= Fails(TEXT("An opening-rest step still open on the field"), Fight, Plan, FLDEvaluationProfileState(), TEXT("opening rest ended"));
     FLDEvaluationProfile Unlearned = Plan;
     Unlearned.Build = {Repeat};
     Unlearned.Build[0].TargetId = TEXT("craft_not_held");
-    auto Stored = Received;
+    auto Stored = Rest;
     Stored.Self.Cards = {Card(2, Encore)};
     bGood &= Fails(TEXT("A skill place the build has not learned"), Stored, Unlearned, FLDEvaluationProfileState(), TEXT("is not learned"));
+    // Cards and deliveries change only in a rest: a planned field card step fails the plan (FieldBuild).
+    FLDEvaluationProfile FieldCard = Plan;
+    FieldCard.Build = {Step(EKind::InstallCard, EWindow::Field, Encore)};
+    FieldCard.Build[0].TargetKind = ELDCardTargetKind::Skill;
+    FieldCard.Build[0].TargetId = Hose;
+    auto FieldStored = Fight;
+    FieldStored.Self.Cards = {Card(2, Encore)};
+    bGood &= Fails(TEXT("A field card step"), FieldStored, FieldCard, FLDEvaluationProfileState(), TEXT("FieldBuild"));
     // A refused step backs off on its own key, and fails the plan once the retry policy gives up.
     FLDOpponentPolicyState Refusing;
     FLDEvaluationProfileState Refused;
@@ -606,16 +626,16 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
     {
         FLDEvaluationProfile Deliver = Plan;
         Deliver.SupplyLevel = 1;
-        FLDEvaluationBuildStep DeliverStep = Step(EKind::SetDelivery, EWindow::Field);
+        FLDEvaluationBuildStep DeliverStep = Step(EKind::SetDelivery, EWindow::OpeningRest);
         DeliverStep.Delivery = OtherQ->Id;
         DeliverStep.Slot = 0;
         Deliver.Build = {DeliverStep};
         FLDEvaluationProfileState Fresh;
         FLDOpponentPolicyState FreshPolicy;
-        Decision = LDEvaluationPolicy::Decide(Field, C, Deliver, FreshPolicy, Fresh);
+        Decision = LDEvaluationPolicy::Decide(Rest, C, Deliver, FreshPolicy, Fresh);
         bGood &= Test.TestTrue(TEXT("A planned delivery change of Q goes out as planned"), Decision.Build.Kind == EBuild::SetDelivery
             && Decision.Build.Option == OtherQ->Id && Decision.Build.Slot == 0);
-        auto Changed = Field;
+        auto Changed = Rest;
         Changed.Self.BuildRevision = 2;
         Changed.Self.Actives[0].DefinitionId = OtherQ->Id;
         Decision = LDEvaluationPolicy::Decide(Changed, C, Deliver, FreshPolicy, Fresh);

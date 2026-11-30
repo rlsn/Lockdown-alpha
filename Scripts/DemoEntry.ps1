@@ -148,7 +148,8 @@ function Wait-LDDemoEvidence {
 
 function Read-LDDemoReport {
     param([Parameter(Mandatory)]$Harness, [Parameter(Mandatory)][string]$Name)
-    Get-Content -LiteralPath (Join-Path $Harness.Launch.ProbeOutput $Name) -Raw | ConvertFrom-Json
+    # The probes write UTF-8 without a BOM; Windows PowerShell would read it in the ANSI code page.
+    Get-Content -LiteralPath (Join-Path $Harness.Launch.ProbeOutput $Name) -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
 function Stop-LDDemoClients {

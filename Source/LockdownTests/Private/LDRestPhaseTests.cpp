@@ -136,7 +136,7 @@ bool FLDRestTimelineTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("A mid rest is its build window and the return, without any PK step"),
         Line.Advance(Rest1 + P.BuildMs, true, true, Events, Error) && Line.GetStep() == ELDRestStep::Return
         && Line.NextDueMs() == Rest1 + P.BuildMs + P.ReturnMs
-        && !Events.ContainsByPredicate([](const FLDTimelineEvent& Event) { return Event.Step == ELDRestStep::Betting || Event.Step == ELDRestStep::PK; }));
+        && !Events.ContainsByPredicate([](const FLDTimelineEvent& Event) { return uint8(Event.Step) > uint8(ELDRestStep::Build) && Event.Step != ELDRestStep::Return; }));
     while (Line.GetStage() == ELDMatchStage::Rest) { Line.Advance(Line.NextDueMs(), true, true, Events, Error); }
     const int64 Field2 = Rest1 + P.BuildMs + P.ReturnMs;
     bGood &= TestTrue(TEXT("Field 2 resumes at the T where segment 1 ended and lasts its own length"), Line.GetFieldSegment() == 1
@@ -214,10 +214,9 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
     auto* Public = World->SpawnActor<ALDGameState>();
     auto* Driver = World->SpawnActor<ALDCombatDirector>();
     ALDCharacter* OwnerA = World->SpawnActor<ALDCharacter>();
-    ALDCharacter* DummyA = World->SpawnActor<ALDCharacter>();
     ALDCharacter* OwnerB = World->SpawnActor<ALDCharacter>();
     ALDCharacter* Monster = World->SpawnActor<ALDCharacter>();
-    if (!Mode || !Public || !Driver || !OwnerA || !DummyA || !OwnerB || !Monster) { AddError(TEXT("Fixture actors failed to spawn")); return false; }
+    if (!Mode || !Public || !Driver || !OwnerA || !OwnerB || !Monster) { AddError(TEXT("Fixture actors failed to spawn")); return false; }
     Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
     Mode->GameState = Public;
     World->CopyGameState(Mode, Public);
@@ -226,7 +225,7 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
     Mode->Combat = Driver;
     Mode->DemoContent = Catalog;
     Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
-    const FGuid A(0x198C, 1, 0, 1), Dummy(0x198C, 1, 0, 2), B(0x198C, 1, 0, 3), Camp(0x198C, 1, 0, 4);
+    const FGuid A(0x198C, 1, 0, 1), B(0x198C, 1, 0, 3), Camp(0x198C, 1, 0, 4);
     const auto State = [](ELDVictimKind Kind, const FGuid& Id, const FGuid& Group)
     {
         FLDBodyCombatState S;
@@ -239,12 +238,9 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
         return S;
     };
     Driver->Bodies.Add(OwnerA, State(ELDVictimKind::Contender, A, ALDGameMode::RestIsolationGroup()));
-    Driver->Bodies.Add(DummyA, State(ELDVictimKind::Contender, Dummy, ALDGameMode::RestIsolationGroup()));
-    Driver->Bodies.FindChecked(DummyA).bTrainingDummy = true;
     Driver->Bodies.Add(OwnerB, State(ELDVictimKind::Contender, B, ALDGameMode::RestIsolationGroup()));
     Driver->Bodies.Add(Monster, State(ELDVictimKind::CampMember, Camp, FGuid()));
     FLDBodyCombatState& SA = Driver->Bodies.FindChecked(OwnerA);
-    FLDBodyCombatState& SD = Driver->Bodies.FindChecked(DummyA);
     FLDBodyCombatState& SB = Driver->Bodies.FindChecked(OwnerB);
     FLDBodyCombatState& SM = Driver->Bodies.FindChecked(Monster);
     {
@@ -279,9 +275,7 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Turning peaceful mode off restores hostile targeting"), Driver->IsIsolated(B, SA));
         SA.IsolationGroup = SB.IsolationGroup = ALDGameMode::RestIsolationGroup();
     }
-    bool bGood = TestTrue(TEXT("Rest isolation admits the training-dummy target, not other rest players"),
-        !Driver->IsIsolated(A, SD) && !Driver->IsIsolated(B, SD));
-    bGood &= TestTrue(TEXT("Rest players are visible, but cannot damage or control one another"),
+    bool bGood = TestTrue(TEXT("Rest players are visible, but cannot damage or control one another"),
         Driver->IsIsolated(A, SB) && Driver->IsIsolated(B, SA)
         && !Driver->IsHiddenFrom(A, {SB.Victim, SB.Identity}) && !Driver->IsHiddenFrom(B, {SA.Victim, SA.Identity}));
     {
@@ -299,7 +293,7 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
     SM.bSuspended = true;
     bGood &= TestTrue(TEXT("A frozen world body stays in sight of a rest body on the city map"),
         !Driver->IsHiddenFrom(A, {SM.Victim, SM.Identity}) && Driver->IsIsolated(A, SM));
-    SA.IsolationGroup = SD.IsolationGroup = FGuid();
+    SA.IsolationGroup = FGuid();
     bGood &= TestTrue(TEXT("A frozen world body is out of reach even from the field, and reaches nobody"),
         Driver->IsIsolated(A, SM) && Driver->IsIsolated(Camp, SA));
     // Frozen bodies consume their interval without recovery.
@@ -341,21 +335,6 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
     int32 Cancelled = INDEX_NONE;
     bool bReady = false;
     int64 HpAfterCleanup = -1;
-    bool bReset = false;
-    // A's second body becomes its personal training dummy: a fatal hit refills it instead of locking a death.
-    SD.bTrainingDummy = true;
-    SD.Resources.MaxHpP2 = 100000;
-    SD.Resources.HpP2 = 0;
-    {
-        FLDCombatHit Fatal;
-        Fatal.SourceEntity = A;
-        bGood &= TestTrue(TEXT("A training dummy never dies: a fatal commit refills it"),
-            Driver->LockDeath(*DummyA, SD, Fatal, Error) && !SD.bPendingDeath && SD.Resources.HpP2 == SD.Resources.MaxHpP2
-            && Driver->PendingDeaths.IsEmpty());
-    }
-    SD.Resources.HpP2 = 1234;
-    SD.Stuns.AddDefaulted();
-    SD.Stuns[0].ExpiresAtMs = 99999;
     const bool bRan = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, 6000) == ELDCommitReject::None
         && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
         && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::RespawnsAndWorld, [&](const FLDGameplayWritePermit& Permit)
@@ -363,11 +342,7 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
             Cancelled = Driver->CancelAllForPhase(Permit);
             bReady = Driver->ReadyAllForPhase(A, Permit, Error);
             HpAfterCleanup = SA.Resources.HpP2;
-            // The owner's training reset refills both training bodies and clears their statuses.
-            SD.Stuns.AddDefaulted();
-            SD.Stuns[0].ExpiresAtMs = 99999;
-            bReset = Driver->ResetTraining(A, Dummy, Permit, Error);
-            return Cancelled != INDEX_NONE && bReady && bReset;
+            return Cancelled != INDEX_NONE && bReady;
         }, Error)
         && Mode->FinishAuthorityStep(*Driver, Error);
     if (!TestTrue(TEXT("The phase boundary step runs: ") + Error, bRan)) { return false; }
@@ -376,11 +351,136 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("Controls, shields and burns end on every body"),
         SA.Roots.IsEmpty() && !SA.Shield.IsSet() && SA.ShieldLayers.IsEmpty() && SA.Resources.ShieldP2 == 0 && SA.Burn.Layers.IsEmpty());
     bGood &= TestTrue(TEXT("The phase leaves HP alone (new lives start full by construction)"), HpAfterCleanup == HpBeforePhase);
-    bGood &= TestTrue(TEXT("A training reset refills the owner and its dummy and clears the dummy's statuses"),
-        SA.Resources.HpP2 == SA.Resources.MaxHpP2 && SD.Resources.HpP2 == SD.Resources.MaxHpP2 && SD.Stuns.IsEmpty());
     bGood &= TestTrue(TEXT("Every cooldown, the forgotten active's held track included, and the basic cadence are ready"),
         Record.Tracks[0].ReadyAtMs == 6000 && Record.Tracks[1].ReadyAtMs == 6000 && Record.NextAttackAtMs == 6000
         && Record.Tracks[1].IssuedCooldownId == Forgotten.IssuedCooldownId);
+    return bGood;
+}
+
+// #406 rest training: in a mid rest the camps are the training targets. A rest life hits a camp and the camp hits back,
+// PvP stays off, nobody in the rest group drops below 1 HP (no death, so no XP, drop or offer, and no match fact), and
+// the next field stands the camp's new life at full HP outside the rest group.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDRestCampTrainingTest, "Lockdown.Rules.DemoRest.CampTraining",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDRestCampTrainingTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoMonsterDefinition* Monster = Catalog->Get().Monsters.FindByPredicate(
+        [](const FLDDemoMonsterDefinition& Row) { return Row.Tier != ELDDemoCampTier::Boss; });
+    if (!TestNotNull(TEXT("The catalog has a camp monster"), Monster)) { return false; }
+    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    if (!TestNotNull(TEXT("An isolated rest world"), World)) { return false; }
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
+    auto* Mode = World->SpawnActor<ALDGameMode>();
+    auto* Public = World->SpawnActor<ALDGameState>();
+    auto* Driver = World->SpawnActor<ALDCombatDirector>();
+    ALDCharacter* PlayerA = World->SpawnActor<ALDCharacter>();
+    ALDCharacter* PlayerB = World->SpawnActor<ALDCharacter>();
+    ALDCharacter* CampActor = World->SpawnActor<ALDCharacter>();
+    ALDCharacter* NextCampActor = World->SpawnActor<ALDCharacter>();
+    if (!Mode || !Public || !Driver || !PlayerA || !PlayerB || !CampActor || !NextCampActor) { AddError(TEXT("Fixture actors failed to spawn")); return false; }
+    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
+    Mode->GameState = Public;
+    World->CopyGameState(Mode, Public);
+    Mode->MatchContext = {11, FGuid::NewGuid()};
+    Mode->MatchPhase = ELDMatchPhase::Rest;
+    Mode->Combat = Driver;
+    Mode->DemoContent = Catalog;
+    Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
+    const FGuid A(0x406C, 1, 0, 1), B(0x406C, 1, 0, 2), Camp(0x406C, 1, 0, 3);
+    for (const TPair<ALDCharacter*, FGuid>& Player : {TPair<ALDCharacter*, FGuid>(PlayerA, A), TPair<ALDCharacter*, FGuid>(PlayerB, B)})
+    {
+        FLDBodyCombatState S;
+        S.Identity = FGuid::NewGuid();
+        S.Victim = {ELDVictimKind::Contender, Player.Value, 1};
+        S.Resources.HpP2 = S.Resources.MaxHpP2 = 100000;
+        S.Resources.Revision = 1;
+        S.IsolationGroup = ALDGameMode::RestIsolationGroup();
+        Driver->Bodies.Add(Player.Key, MoveTemp(S));
+        FLDCombatEntityRecord& Record = Driver->Records.Add(Player.Value);
+        Record.Kind = ELDVictimKind::Contender;
+        Record.Entity = Player.Value;
+    }
+    FLDCombatEntityRecord& CampRecord = Driver->Records.Add(Camp);
+    CampRecord.Kind = ELDVictimKind::CampMember;
+    CampRecord.Entity = Camp;
+    const FName MonsterId(*Monster->Id);
+    FString Error;
+    // A camp member's real body, then its training: it joins the rest group like a rest life.
+    FLDCombatBodyRef CampRef;
+    // The authority clock runs on the world's time, like the phase policy test's.
+    for (int32 Tick = 0; Tick < 30; ++Tick) { World->Tick(LEVELTICK_TimeOnly, .1f); }
+    const ELDCommitReject Began = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, 1000);
+    if (!TestTrue(FString::Printf(TEXT("The first authority step begins (%d)"), int32(Began)), Began == ELDCommitReject::None)) { return false; }
+    bool bPrepared = Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
+        && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::RespawnsAndWorld, [&](const FLDGameplayWritePermit& Permit)
+        {
+            FLDBodyCombatState S;
+            if (!Driver->PrepareCampMemberBody(*CampActor, {ELDVictimKind::CampMember, Camp, 1}, MonsterId, 0, ELDCampAffix::None,
+                false, Permit, S, Error)) { return false; }
+            CampRef = {S.Victim, S.Identity};
+            Driver->Bodies.Add(CampActor, MoveTemp(S));
+            return Driver->SetRestIsolation(CampRef, true, Permit, Error);
+        }, Error)
+        && Mode->FinishAuthorityStep(*Driver, Error);
+    if (!TestTrue(TEXT("The camp member stands and joins the rest group: ") + Error, bPrepared)) { return false; }
+    FLDBodyCombatState& SA = Driver->Bodies.FindChecked(PlayerA);
+    FLDBodyCombatState& SC = Driver->Bodies.FindChecked(CampActor);
+    const FLDCombatBodyRef ARef{SA.Victim, SA.Identity};
+
+    bool bGood = TestTrue(TEXT("A rest life reaches a training camp and the camp reaches it back"),
+        !Driver->IsIsolated(A, SC) && !Driver->IsIsolated(Camp, SA));
+    bGood &= TestTrue(TEXT("PvP stays off: one rest life never reaches another"), Driver->IsIsolated(B, SA));
+
+    const auto Strike = [&](const FGuid& Source, const FLDCombatBodyRef& SourceBody, const FLDCombatBodyRef& Target)
+    {
+        FLDCombatHit Hit;
+        Hit.HitId = Hit.EffectId = FGuid::NewGuid();
+        Hit.Target = Target;
+        Hit.SourceBody = SourceBody;
+        Hit.SourceEntity = Hit.CreditOwner = Source;
+        Hit.HitClass = ELDCombatHitClass::Ability;
+        Hit.BaseP2 = 100000000;
+        FString HitError;
+        const bool bApplied = Driver->ApplyHit(Hit, HitError);
+        if (!bApplied) { AddError(TEXT("The hit failed: ") + HitError); }
+        return bApplied;
+    };
+    bGood &= TestTrue(TEXT("A lethal hit on a training camp leaves it at 1 HP and locks no death"),
+        Strike(A, ARef, CampRef) && SC.Resources.HpP2 == ALDCombatDirector::RestHPFloorP2 && !SC.bPendingDeath
+        && Driver->PendingDeaths.IsEmpty());
+    bGood &= TestTrue(TEXT("Hitting a camp at the floor keeps it there"),
+        Strike(A, ARef, CampRef) && SC.Resources.HpP2 == ALDCombatDirector::RestHPFloorP2 && !SC.bPendingDeath);
+    bGood &= TestTrue(TEXT("A camp's lethal hit leaves the rest life at 1 HP and locks no death"),
+        Strike(Camp, CampRef, ARef) && SA.Resources.HpP2 == ALDCombatDirector::RestHPFloorP2 && !SA.bPendingDeath
+        && Driver->PendingDeaths.IsEmpty());
+    const FLDCombatBodyRef BRef{Driver->Bodies.FindChecked(PlayerB).Victim, Driver->Bodies.FindChecked(PlayerB).Identity};
+    SA.Resources.HpP2 = 50000;
+    bGood &= TestTrue(TEXT("Another rest life's hit changes nothing"), Strike(B, BRef, ARef) && SA.Resources.HpP2 == 50000);
+    // No death means no kill reward, drop or offer; the hits are no match facts of the build either.
+    TArray<FLDDamageLine> Totals;
+    bGood &= TestTrue(TEXT("Rest training records no damage facts and grows no card"),
+        Driver->DamageTotalsOf(A, Totals) && Totals.IsEmpty() && Driver->Records.FindChecked(A).CardGrowth.BasicHits == 0);
+
+    // The next field: the trained life leaves and the member's next life stands at full HP outside the rest group.
+    FLDBodyCombatState Fresh;
+    bool bReset = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, 2000) == ELDCommitReject::None
+        && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
+        && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::RespawnsAndWorld, [&](const FLDGameplayWritePermit& Permit)
+        {
+            Driver->RetireBodyForPhase(CampRef);
+            return Driver->PrepareCampMemberBody(*NextCampActor, {ELDVictimKind::CampMember, Camp, 2}, MonsterId, 0,
+                ELDCampAffix::None, false, Permit, Fresh, Error);
+        }, Error)
+        && Mode->FinishAuthorityStep(*Driver, Error);
+    bGood &= TestTrue(TEXT("The field reset stands the camp's next life full and out of the rest group: ") + Error,
+        bReset && Fresh.Resources.HpP2 == Fresh.Resources.MaxHpP2 && Fresh.Resources.HpP2 > ALDCombatDirector::RestHPFloorP2
+        && !Fresh.IsolationGroup.IsValid() && !Fresh.bSuspended);
     return bGood;
 }
 

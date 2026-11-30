@@ -4,7 +4,6 @@
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Framework/LDMatchTimeline.h"
 #include "Framework/LDShowdownSettings.h"
-#include "PK/LDPKTypes.h"
 #include "Character/LDNativeMotionTypes.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "World/LDFieldPacing.h"
@@ -211,8 +210,6 @@ struct FLDPublicMatchView
     UPROPERTY() TArray<FLDFieldMarkerView> Markers;
     // #198: the outer timeline (rest steps, field segment and T).
     UPROPERTY() FLDTimelineView Timeline;
-    // #198 session D: the current rest's PK (Serial 0: none); public like the sign-ups.
-    UPROPERTY() FLDPKView PK;
     UPROPERTY() FLDShowdownView Showdown;
     // Turf Rush, final field only: the turfs, the delivery gates, the emblems out and every contender's score.
     UPROPERTY() TArray<FLDTurfView> Turfs;

@@ -110,10 +110,10 @@ def trace(*extra, drop=()):
         ("field", "LD_FIELD_ENTER generation=2 segment=0 at_ms=5000 field_t_ms=0 final=0"),
         ("s_spawn", f"LD_EVAL_FIELD_SPAWN t=5000 generation=2 contender={S} life=2 pos=100,0,0"),
         ("o_spawn", f"LD_EVAL_FIELD_SPAWN t=5000 generation=2 contender={O} life=2 pos=-100,5,0"),
-        ("s_reward", f"LD_REWARD t=5016 contender={S} cause=dev_fixture role=recipient xp=1140 xp_after=1140 level=1->8 "),
-        ("s_level", f"LD_LEVEL_UP t=5016 contender={S} level=1->8 choices_earned=2 unspent_points=5"),
-        ("o_reward", f"LD_REWARD t=5016 contender={O} cause=dev_fixture role=recipient xp=1140 xp_after=1140 level=1->8 "),
-        ("o_level", f"LD_LEVEL_UP t=5016 contender={O} level=1->8 choices_earned=2 unspent_points=5"),
+        ("s_reward", f"LD_REWARD t=60 contender={S} cause=dev_fixture role=recipient xp=1140 xp_after=1140 level=1->8 "),
+        ("s_level", f"LD_LEVEL_UP t=60 contender={S} level=1->8 choices_earned=2 unspent_points=5"),
+        ("o_reward", f"LD_REWARD t=60 contender={O} cause=dev_fixture role=recipient xp=1140 xp_after=1140 level=1->8 "),
+        ("o_level", f"LD_LEVEL_UP t=60 contender={O} level=1->8 choices_earned=2 unspent_points=5"),
         ("s_fill_w", delivery(5033, S, "W", DEFAULTS["W"], level=8)),
         ("o_fill_w", delivery(5033, O, "W", DEFAULTS["W"], level=8)),
         ("s_fill_e", delivery(5283, S, "E", DEFAULTS["E"], level=8)),
@@ -138,23 +138,23 @@ def trace(*extra, drop=()):
 NO_CASTS = ("s_cast", "o_cast")
 
 
-# Workshop: the subject owns its build. Q changes to the ground delivery and three opening points go to strength in the
-# opening rest; on the field the level cards arrive with the supply, build_blaze goes onto Q, comes off, Y25 goes onto the
-# body with fire, build_blaze goes back onto Q, and the 21 level points go to physique: every one of the 24 points 1140 XP
+# Workshop: the subject owns its build. The level cards arrive with the supply in the opening rest, where Q changes to the
+# ground delivery, three points go to strength, build_blaze goes onto Q, comes off, Y25 goes onto the body with fire and
+# build_blaze goes back onto Q; on the field (points only) the other 21 go to physique: every one of the 24 points 1140 XP
 # earns.
 WORKSHOP = {
     "level_cards": list(LEVEL8_CARDS),
     "build": [
         {"step": "deliver", "at": "opening_rest", "delivery": "craft_q_ground", "slot": "Q"},
         {"step": "allocate_points", "at": "opening_rest", "points": {"stat_strength": 3}},
-        {"step": "install", "at": "field", "card": "build_blaze", "target": "craft_q_ground"},
-        {"step": "uninstall", "at": "field", "card": "build_blaze"},
-        {"step": "install", "at": "field", "card": "card_live_wire", "target": "body", "element": "fire"},
-        {"step": "install", "at": "field", "card": "build_blaze", "target": "craft_q_ground"},
+        {"step": "install", "at": "opening_rest", "card": "build_blaze", "target": "craft_q_ground"},
+        {"step": "uninstall", "at": "opening_rest", "card": "build_blaze"},
+        {"step": "install", "at": "opening_rest", "card": "card_live_wire", "target": "body", "element": "fire"},
+        {"step": "install", "at": "opening_rest", "card": "build_blaze", "target": "craft_q_ground"},
         {"step": "allocate_points", "at": "field", "points": {"stat_physique": 21}},
     ],
 }
-REWARD_LINE = f"LD_REWARD t=5016 contender={S} cause=dev_fixture role=recipient xp=1140 xp_after=1140 level=1->8 "
+REWARD_LINE = f"LD_REWARD t=60 contender={S} cause=dev_fixture role=recipient xp=1140 xp_after=1140 level=1->8 "
 PRESET_LINE = f"LD_EVAL_CARD_PRESET t=10 contender={S} ticket=1 cards={','.join(LEVEL8_CARDS)}"
 
 
@@ -173,11 +173,11 @@ WORKSHOP_LINES = {
     "w_deliver": delivery(100, S, "Q", "craft_q_ground", forgot=DEFAULTS["Q"]),
     "w_points": build_line(200, "AllocatePoints", points="0,0,3,0,0"),
     "w_skip": card_line(40, "SkipCards"),
-    "w_level": f"LD_LEVEL_UP t=5016 contender={S} level=1->8 choices_earned=2 unspent_points=21 card_offers=0",
-    "w_encore_1": card_line(5400, "InstallCard", "build_blaze", 1, "1", "Skill:craft_q_ground"),
-    "w_off": card_line(5410, "UninstallCard", "build_blaze", 1, "0"),
-    "w_wire": card_line(5420, "InstallCard", "card_live_wire", 2, "1", "Body:Fire"),
-    "w_encore": card_line(5430, "InstallCard", "build_blaze", 1, "1", "Skill:craft_q_ground"),
+    "w_level": f"LD_LEVEL_UP t=60 contender={S} level=1->8 choices_earned=2 unspent_points=21 card_offers=0",
+    "w_encore_1": card_line(400, "InstallCard", "build_blaze", 1, "1", "Skill:craft_q_ground"),
+    "w_off": card_line(410, "UninstallCard", "build_blaze", 1, "0"),
+    "w_wire": card_line(420, "InstallCard", "card_live_wire", 2, "1", "Body:Fire"),
+    "w_encore": card_line(430, "InstallCard", "build_blaze", 1, "1", "Skill:craft_q_ground"),
     "w_body": build_line(5500, "AllocatePoints", points="21,0,0,0,0", level=8),
 }
 
@@ -361,7 +361,7 @@ class PlanTest(AdapterCase):
         self.assertTrue(lockdown.breakout_problems([applied], ids, plan, rows))
 
     def test_known_illegal_plans_are_refused_before_any_run(self):
-        def deliver(row, slot, at="field"):
+        def deliver(row, slot, at="opening_rest"):
             return {"step": "deliver", "at": at, "delivery": row, "slot": slot}
 
         points = [{"step": "allocate_points", "at": "opening_rest", "points": {"stat_strength": 3}},
@@ -369,7 +369,7 @@ class PlanTest(AdapterCase):
         variants = {
             "craft_w_ground is not a crafted delivery of slot Q": [deliver("craft_w_ground", "Q"), *points],
             "stat_strength is not a crafted delivery of slot Q": [deliver("stat_strength", "Q"), *points],
-            "slot W is not unlocked in the opening rest": [deliver("craft_w_self", "W", "opening_rest"), *points],
+            "slot W is not unlocked: the opening rest opens only Q": [deliver("craft_w_self", "W", "opening_rest"), *points],
             "slot Q already holds craft_q_ground": [deliver("craft_q_ground", "Q", "opening_rest"),
                                                     deliver("craft_q_ground", "Q", "opening_rest"), *points],
         }
@@ -381,10 +381,10 @@ class PlanTest(AdapterCase):
                                               deliver("craft_e_self", "E"),
                                               {"step": "allocate_points", "at": "field", "points": {"stat_physique": 3}}]},
                                    supply=140)["problems"]
-        self.assertTrue(any("slot E is not unlocked in the first field" in item for item in locked), locked)
-        # W and E open in the rests R1 and R2, never by level: the first field keeps only Q.
-        problems = self.requirements({"build": [points[0], deliver("craft_e_self", "E"), points[1]]})["problems"]
-        self.assertTrue(any("slot E is not unlocked in the first field" in item for item in problems), problems)
+        self.assertTrue(any("slot E is not unlocked: the opening rest opens only Q" in item for item in locked), locked)
+        # W and E open in the rests R1 and R2, never by level, and a living field body changes no delivery.
+        problems = self.requirements({"build": [points[0], deliver("craft_q_ground", "Q", "field"), points[1]]})["problems"]
+        self.assertTrue(any("change only in a rest (FieldBuild)" in item for item in problems), problems)
         for retired in ({"choices": ["ai_select"]}, {"opening_preset": []}, {"presets": [["craft_q_ground"]]}, {"rerolls": 1}):
             with self.subTest(plan=retired), self.assertRaises(ValueError):
                 self.requirements(retired)
@@ -425,7 +425,7 @@ class PlanTest(AdapterCase):
         cases, native_written = self.plan_cases(WORKSHOP, sample="diagnostic")
         self.assertEqual({case["status"] for case in cases}, {"NotRun"})
         self.assertTrue(native_written)
-        cases, _ = self.plan_cases({**WORKSHOP, "build": [{"step": "install", "at": "field", "card": "card_unknown",
+        cases, _ = self.plan_cases({**WORKSHOP, "build": [{"step": "install", "at": "opening_rest", "card": "card_unknown",
                                                             "target": "body"}, *WORKSHOP["build"]]}, sample="diagnostic")
         self.assertIn("UnsupportedMechanic: card_unknown is not in the adapter's runtime catalog",
                       {case["arm"]: case["reason"] for case in cases}["t"])
@@ -457,24 +457,23 @@ class PlanTest(AdapterCase):
         deliver, opening, blaze, off, wire, points = build[0], build[1], build[2], build[3], build[4], build[6]
         variants = {
             "allocates 17 of the 24 points": plan([*build[:6], {**points, "points": {"stat_physique": 14}}]),
-            "the opening rest holds 3": plan([deliver, {**opening, "points": {"stat_strength": 4}},
-                                              {**points, "points": {"stat_physique": 20}}]),
-            "the level cards arrive with the field supply": plan([deliver, {**blaze, "at": "opening_rest"}, opening, *build[3:]]),
-            "no stored copy of build_frost": plan([*build[:5], {"step": "install", "at": "field", "card": "build_frost",
+            "the supply earns 24": plan([*build[:6], {**points, "points": {"stat_physique": 22}}]),
+            "change only in a rest (FieldBuild)": plan([deliver, opening, {**blaze, "at": "field"}, *build[3:]]),
+            "no stored copy of build_frost": plan([*build[:5], {"step": "install", "at": "opening_rest", "card": "build_frost",
                                                                  "target": "craft_q_ground"}, points]),
             "no stored copy of build_blaze": plan([*build[:6], blaze, points]),
             "a body card goes on the body": plan([*build[:4], {**wire, "target": "dash"}, *build[5:]]),
             "a build card names a crafted skill, not body": plan([deliver, opening, {**blaze, "target": "body"}, *build[3:]]),
             "cannot prove craft_q_directional is held here": plan([deliver, opening, {**blaze, "target": "craft_q_directional"},
                                                                     *build[3:]]),
-            "chooses one of": plan([*build[:4], {"step": "install", "at": "field", "card": "card_live_wire", "target": "body"},
+            "chooses one of": plan([*build[:4], {"step": "install", "at": "opening_rest", "card": "card_live_wire", "target": "body"},
                                     *build[5:]]),
             "takes no element": plan([deliver, opening, {**blaze, "element": "fire"}, *build[3:]]),
-            "no copy of card_live_wire is installed": plan([*build[:3], {"step": "uninstall", "at": "field",
+            "no copy of card_live_wire is installed": plan([*build[:3], {"step": "uninstall", "at": "opening_rest",
                                                                           "card": "card_live_wire"}, *build[4:]]),
             "no point is allocated by an earlier step": plan([deliver, {"step": "respec", "at": "opening_rest"}, *build[1:]]),
             "a rest-window command": plan([*build[:6], {"step": "respec", "at": "field"}, points]),
-            "the opening rest comes before the field": plan([deliver, *build[2:6], opening, points]),
+            "the opening rest comes before the field": plan([deliver, points, opening, *build[2:6]]),
         }
         for expected, subject in variants.items():
             with self.subTest(expected=expected):
@@ -482,12 +481,12 @@ class PlanTest(AdapterCase):
                 self.assertTrue(any(expected in item and item.startswith("IllegalDecision") for item in problems), problems)
 
     def test_workshop_step_shapes_are_strict(self):
-        base = {"step": "install", "at": "field", "card": "build_blaze", "target": "craft_q_ground"}
+        base = {"step": "install", "at": "opening_rest", "card": "build_blaze", "target": "craft_q_ground"}
         shapes = (
             {**base, "slot": "Q"}, {**base, "at": "rest_1"}, {**base, "card": "Build-Blaze"}, {**base, "target": "Wing-Slot"},
             {**base, "target": {"kind": "delivery", "id": "craft_q_ground"}}, {**base, "element": "ice"},
-            {"step": "install", "at": "field", "card": "build_blaze"},
-            {"step": "uninstall", "at": "field", "card": "build_blaze", "target": "body"},
+            {"step": "install", "at": "opening_rest", "card": "build_blaze"},
+            {"step": "uninstall", "at": "opening_rest", "card": "build_blaze", "target": "body"},
             {"step": "allocate_points", "at": "field", "points": {"stat_strength": 0}},
             {"step": "allocate_points", "at": "field", "points": {"stat_strength": True}},
             {"step": "allocate_points", "at": "field", "points": {}},
@@ -668,8 +667,8 @@ class EvidenceTest(AdapterCase):
         value = result()
         value["contenders"][0]["cards"] = [card(name, serial) for serial, name in enumerate(LEVEL8_CARDS, 1)]
         joined = ",".join(LEVEL8_CARDS)
-        stage = f"LD_EVAL_CARD_PRESET t=5005 contender={S} ticket=1 cards={joined}"
-        old_grant = f"LD_LEVEL_UP t=5016 contender={S} level=1->8 choices_earned=2 unspent_points=5"
+        stage = f"LD_EVAL_CARD_PRESET t=55 contender={S} ticket=1 cards={joined}"
+        old_grant = f"LD_LEVEL_UP t=60 contender={S} level=1->8 choices_earned=2 unspent_points=5"
         grant = old_grant + " card_offers=0"
         text = trace().replace(REWARD_LINE, stage + "\n" + REWARD_LINE).replace(old_grant, grant)
         out = self.evidence(value, text, plan)
@@ -679,7 +678,7 @@ class EvidenceTest(AdapterCase):
             text.replace(stage + "\n", ""),
             text.replace(stage, stage + "\n" + stage),
             text.replace(stage + "\n", "").replace(grant, grant + "\n" + stage),
-            text.replace("t=5005 contender=" + S, "t=6000 contender=" + S),
+            text.replace("t=55 contender=" + S, "t=6000 contender=" + S),
             text.replace(grant, old_grant + " card_offers=7"),
             text.replace(stage, stage.replace(joined, ",".join(reversed(LEVEL8_CARDS)))),
         ]
@@ -1087,7 +1086,8 @@ class WorkshopEvidenceTest(AdapterCase):
                 {"w_encore_1": WORKSHOP_LINES["w_encore_1"].replace("card=build_blaze", "card=build_frost")},
             "committed installed=0, planned 1": {"w_encore_1": WORKSHOP_LINES["w_encore_1"].replace("installed=1", "installed=0")},
             "committed after the opening rest": {"w_points": WORKSHOP_LINES["w_points"].replace("t=200", "t=5200")},
-            "committed before the field supply": {"w_encore_1": WORKSHOP_LINES["w_encore_1"].replace("t=5400", "t=5012")},
+            "committed after the opening rest": {"w_encore_1": WORKSHOP_LINES["w_encore_1"].replace("t=400", "t=5012")},
+            "committed before the field": {"w_body": WORKSHOP_LINES["w_body"].replace("t=5500", "t=4900")},
             "has no authority time in order before the outcome": {"w_body": WORKSHOP_LINES["w_body"].replace("t=5500", "t=20001")},
         }
         for expected, replace in variants.items():
@@ -1155,7 +1155,7 @@ class WorkshopEvidenceTest(AdapterCase):
         self.assertEqual(fire["prefix"], other["prefix"], "the same history up to the element choice")
         prefix = json.loads(fire["prefix"])
         self.assertEqual(prefix["branch"], {"position": 4})
-        self.assertEqual([step["kind"] for step in prefix["builds"]], ["SetDelivery"] * 4 + ["AllocatePoints", "InstallCard", "UninstallCard"],
+        self.assertEqual([step["kind"] for step in prefix["builds"]], ["SetDelivery"] * 2 + ["AllocatePoints", "InstallCard", "UninstallCard"],
                          "the production deliveries and the planned steps before the element choice")
 
 

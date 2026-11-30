@@ -251,6 +251,11 @@ public:
     EStage Stage = EStage::Join;
     bool Passed = true, Written = false, bJoined = false, bLobbyConfigured = false, bStartIssued = false, bSitesReady = false;
     bool bPresetsStaged = false;
+    // The R1 learning: this role marked its arrival at Learn, and has learned and now leaves the rest.
+    bool bLearnMarked = false, bLearnLeaving = false;
+    double LearnWaitAt = 0;
+    // The life the roles stand in after the R1 learning (the second field).
+    uint32 DuelLife = LDDemoCombatScenario::CombatProbeFieldLife + 1;
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     TArray<TSharedPtr<FJsonValue>> Checks;
 
@@ -478,8 +483,9 @@ public:
         {
             return Fail(TEXT("Net"), TEXT("The Listen Host lost its authoritative game mode or Combat owner"));
         }
-        // #198: the whole duel runs inside the first field segment; a mid rest retires every field life, so its start is a
-        // failure of its own rather than of whichever stage it interrupts.
+        // #198: the duel runs inside the first field segment, then the roles learn in the R1 rest (the Learn stage reaches
+        // it on purpose) and finish in the second; any other mid rest retires every field life, so its start is a failure
+        // of its own rather than of whichever stage it interrupts.
         // A capture-only A/B of the camera feedback (-LDDemoCombatFeel=NoShake or Reduced): the Host's own preference, as
         // the settings page would set it; a normal check always runs the defaults.
         if (bCaptureOnly && IsHost() && !CaptureFeel.IsEmpty() && PC->Controls)
@@ -488,9 +494,10 @@ public:
             PC->Controls->bReduceCombatEffects = CaptureFeel == TEXT("Reduced");
         }
         const FLDTimelineView& Timeline = Public->PublicMatch.Timeline;
-        if (Stage > EStage::Spawned && Timeline.Stage == ELDMatchStage::Rest && Timeline.RestIndex > 0)
+        const bool bLearnRest = Stage == EStage::Learn && Timeline.RestIndex == 1;
+        if (Stage > EStage::Spawned && Timeline.Stage == ELDMatchStage::Rest && Timeline.RestIndex > 0 && !bLearnRest)
         {
-            return Fail(TEXT("Net"), FString::Printf(TEXT("The mid rest R%u opened before the scenario finished inside the first field segment (stage %d, field_t_ms=%lld)"),
+            return Fail(TEXT("Net"), FString::Printf(TEXT("The mid rest R%u opened outside the R1 learning before the scenario finished (stage %d, field_t_ms=%lld)"),
                 uint32(Timeline.RestIndex), int32(Stage), Timeline.FieldBaseMs));
         }
         switch (Stage)
@@ -1506,8 +1513,83 @@ public:
         return true;
     }
 
+    // Cards and deliveries change only in a rest (FieldBuild), and W opens in R1: both roles meet in R1, which the Listen
+    // Host reaches by resuming and advancing the paused field countdown (DEV time control, not a build exception), learn
+    // there through the ordinary build commands, mark ready and go on in the second field.
+    bool TickLearnRest(double Now, ALDPlayerController& PC, bool& bInRest)
+    {
+        bInRest = false;
+        const ALDGameState* Public = PC.GetWorld() ? PC.GetWorld()->GetGameState<ALDGameState>() : nullptr;
+        if (!Public) { return true; }
+        const FLDPublicMatchView& Match = Public->PublicMatch;
+        if (!bLearnMarked)
+        {
+            if (!Mark(Role + TEXT("AtLearn.json"))) { return Finish(); }
+            bLearnMarked = true;
+            LearnWaitAt = Now;
+        }
+        if (Match.Phase == ELDMatchPhase::Rest && Match.Timeline.RestIndex == 1 && Match.Timeline.Step == ELDRestStep::Build
+            && PC.OwnerState.LifePhase == ELDLifePhase::Alive && PC.CanWorldCommand())
+        {
+            bInRest = true;
+            return true;
+        }
+        if (IsHost() && Exists(TEXT("HostAtLearn.json")) && Exists(TEXT("Client1AtLearn.json")) && Match.Phase == ELDMatchPhase::Development
+            && Now >= NextCommandAt)
+        {
+            ELDGrowthReason Reason = ELDGrowthReason::None;
+            if (Match.Timeline.bCountdownPaused) { PC.SubmitDevTest(ELDDevTestOp::SetCountdownPaused, 0, Reason); }
+            else { PC.SubmitDevTest(ELDDevTestOp::AdvanceCountdown, 3600, Reason); }
+            NextCommandAt = Now + 1;
+        }
+        if (Now - LearnWaitAt <= 4 * LDDemoCombatScenario::CombatProbeKillSeconds) { return true; }
+        return Fail(TEXT("Skills"), TEXT("The roles never met in the R1 rest to learn their skills"));
+    }
+
+    // After the R1 learning: ready, then the second field; the Listen Host pauses its countdown again.
+    bool TickLearnLeave(double Now, ALDPlayerController& PC)
+    {
+        const ALDGameState* Public = PC.GetWorld() ? PC.GetWorld()->GetGameState<ALDGameState>() : nullptr;
+        if (!Public) { return true; }
+        const FLDPublicMatchView& Match = Public->PublicMatch;
+        if (Match.Phase == ELDMatchPhase::Rest)
+        {
+            if (PC.OwnerState.bCanRestReady && !PC.OwnerState.bRestReady && Now >= NextReadyAt)
+            {
+                PC.SubmitRestReady(true);
+                NextReadyAt = Now + 1;
+            }
+        }
+        else if (Match.Phase == ELDMatchPhase::Development && Match.Timeline.FieldSegment == 1 && Cast<ALDCharacter>(PC.GetPawn())
+            && PC.OwnerState.LifePhase == ELDLifePhase::Alive && PC.CanWorldCommand())
+        {
+            if (IsHost() && !Match.Timeline.bCountdownPaused)
+            {
+                if (Now >= NextCommandAt)
+                {
+                    ELDGrowthReason Reason = ELDGrowthReason::None;
+                    PC.SubmitDevTest(ELDDevTestOp::SetCountdownPaused, 1, Reason);
+                    NextCommandAt = Now + 1;
+                }
+                return true;
+            }
+            Check(true, TEXT("Skills"), TEXT("The roles learned in R1 and went on in the second field"));
+            // The R1 rest and the second field each began a new life.
+            DuelLife = PC.OwnerState.Life;
+            NavigateAttempts = 0;
+            SetStage(IsHost() ? EStage::Return : EStage::ToSkillSite);
+            return true;
+        }
+        if (Now - StageAt <= 4 * LDDemoCombatScenario::CombatProbeKillSeconds) { return true; }
+        return Fail(TEXT("Skills"), TEXT("The second field never started after the R1 learning"));
+    }
+
     bool TickLearn(double Now, ALDPlayerController& PC)
     {
+        if (bLearnLeaving) { return TickLearnLeave(Now, PC); }
+        bool bInRest = false;
+        const bool bGoOn = TickLearnRest(Now, PC, bInRest);
+        if (!bInRest) { return bGoOn; }
         const TArray<FName> Plan = LDDemoCombatScenario::CombatProbeSkillPlan(IsHost());
         const FLDProgressionView* View = PC.ReadOwnProgression();
         if (SkillsLearned >= Plan.Num()) { return TickInstall(Now, PC, View); }
@@ -1528,7 +1610,7 @@ public:
             if (Now - StageAt <= LDDemoCombatScenario::CombatProbeStepSeconds) { return true; }
             return Fail(TEXT("Skills"), TEXT("The planned delivery never reached the owner's Q/W/E: ") + Wanted.ToString());
         }
-        // The slot opens with its default delivery (Q at the start, W at the first slot level); then SetDelivery changes it.
+        // The slot opens with its default delivery (Q in R0, W in R1); then SetDelivery changes it.
         const uint8 Slot = LDDemoCombatScenario::CombatProbeSlotOf(Wanted);
         if (!View || !View->Actives.ContainsByPredicate([Slot](const FLDActiveSlotView& Row) { return Row.Slot == Slot; }))
         {
@@ -1551,8 +1633,8 @@ public:
             Check(true, TEXT("Skills"), TEXT("Every planned card sits on its delivery through the ordinary InstallCard command"),
                 FString::JoinBy(Cards, TEXT(","), [](const LDDemoCombatScenario::FCombatProbeCard& Row)
                     { return Row.Card.ToString() + TEXT("@") + Row.Delivery.ToString(); }));
-            NavigateAttempts = 0;
-            SetStage(IsHost() ? EStage::Return : EStage::ToSkillSite);
+            bLearnLeaving = true;
+            StageAt = Now;
             return true;
         }
         const LDDemoCombatScenario::FCombatProbeCard& Wanted = Cards[CardsInstalled];
@@ -1990,7 +2072,7 @@ public:
         }
         if (!Exists(TEXT("HostSkillsDone.json")))
         {
-            if (PC.OwnerState.Life == LDDemoCombatScenario::CombatProbeFieldLife + 1 && PC.OwnerState.LifePhase == ELDLifePhase::Alive
+            if (PC.OwnerState.Life == DuelLife && PC.OwnerState.LifePhase == ELDLifePhase::Alive
                 && Now - StageAt <= LDDemoCombatScenario::CombatProbeKillSeconds)
             {
                 return true;
@@ -2381,11 +2463,15 @@ public:
             TEXT("The snare lands on Client1 and the Host's observation frame shows its slow with the server deadline"),
             FString::Printf(TEXT("hit_ms=%lld slow_until_ms=%lld"), Victim->Cues.LastHitAtMs, Slow->ExpiresAtServerMs));
         if (!Passed) { return Finish(); }
-        // A direction skill follows only an accepted attack (LDOrderRules::CastFollowUpTarget); the Host had none, so it
-        // stands. Client1's bolt covers the direction cast that continues an accepted attack.
-        if (!Check(PC.Controls && PC.Controls->GetAutoAttackAfterCast() && !bAttackActive && !Nav.CastFollowUp.Identity.Order,
-            TEXT("CastFollowUp"), TEXT("The Listen Host's line cast with no accepted attack starts no follow-up attack")))
+        // A unit skill follows up on its own target (LDOrderRules::CastFollowUpTarget): the snare's attack on Client1 is
+        // pending or already running. Client1's bolt covers the direction cast that continues an accepted attack. S then
+        // drops it, so the refused cast below starts from no accepted attack.
+        const bool bFollowUpPending = Nav.CastFollowUp.Identity == HostCastOrder && Target && Nav.CastFollowUp.Observed == Target->Handle;
+        if (!Check(PC.Controls && PC.Controls->GetAutoAttackAfterCast() && (bFollowUpPending || bAttackActive),
+            TEXT("CastFollowUp"), TEXT("The Listen Host's unit cast follows up with an attack on its own target"),
+            FString::Printf(TEXT("pending=%d active=%d"), bFollowUpPending ? 1 : 0, bAttackActive ? 1 : 0)))
         { return Finish(); }
+        Nav.Stop();
 
         const ELDCombatEntry Snare = EntryOf(PC, LDDemoCombatScenario::CombatProbeSnare());
         if (Snare == ELDCombatEntry::None)

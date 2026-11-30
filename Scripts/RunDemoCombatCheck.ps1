@@ -89,9 +89,10 @@ try {
         $reports[$role] = $report
     }
     $hostReport = $reports['Host']
-    # #198: life 1 is the R0 rest body, life 2 the first field life the Host kills; Client1 finishes on life 3.
-    if ($reports['Client1'].generation -ne $hostReport.generation -or $reports['Client1'].life -ne 3) {
-        throw "Roles observed different matches or Client1 did not finish on its respawned field life (life 3): $output"
+    # #198: life 1 is the R0 rest body, life 2 the first field life the Host kills, life 3 its respawn; the roles learn
+    # in the R1 rest (life 4) and Client1 finishes on its second field life 5.
+    if ($reports['Client1'].generation -ne $hostReport.generation -or $reports['Client1'].life -ne 5) {
+        throw "Roles observed different matches or Client1 did not finish on its second field life (life 5): $output"
     }
     if ($hostReport.growth_fixture -ne $true -or $reports['Client1'].growth_fixture -ne $false) {
         throw "Only the Host may run with the DEV growth fixture: $output"

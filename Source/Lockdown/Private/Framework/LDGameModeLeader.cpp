@@ -84,12 +84,12 @@ bool ALDGameMode::PayTrendingPoints(const FLDGameplayWritePermit& Permit, FStrin
     for (int32 Index = 0; Index < TrendingPointsOwed.Num();)
     {
         const FTrendingPoint Point = TrendingPointsOwed[Index];
-        const ELDGrowthReason Reason = Development->GrantPKPoints(Point.Contender, 1, Point.AwardId, Permit);
+        const ELDGrowthReason Reason = Development->GrantAwardPoints(Point.Contender, 1, Point.AwardId, Permit);
         UE_LOG(LogLDWorld, Display, TEXT("LD_LEADER_SURVIVAL_POINT contender=%s award=%s reason=%d"), *LDLog::Id(Point.Contender),
             *Point.AwardId.ToString(), int32(Reason));
         // Granted (or already granted) points are done; a contender who left never gets one; anything else waits for the
         // next Transactions phase.
-        if (Reason == ELDGrowthReason::None || Reason == ELDGrowthReason::PKAwardDuplicate || Reason == ELDGrowthReason::LeftMatch
+        if (Reason == ELDGrowthReason::None || Reason == ELDGrowthReason::AwardDuplicate || Reason == ELDGrowthReason::LeftMatch
             || Reason == ELDGrowthReason::OldMatch || Reason == ELDGrowthReason::MatchClosed)
         { TrendingPointsOwed.RemoveAt(Index); continue; }
         ++Index;

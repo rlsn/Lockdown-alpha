@@ -186,10 +186,10 @@ def physical(base, ad, ap=0, hp=0, **extra):
 # Every delivery's effects in authored order and author units; "base" grows with the owner's level at runtime.
 CRAFT_EFFECTS = {
     "ground": [("ground_impact", {"delay": r(".35"), "inner_radius": 220, "outer_ratio": r(".6"), "radius": 220}),
-               adaptive(45, ".5", "Physical")],
-    "directional": [adaptive(50, ".5", "Physical")],
-    "targeted": [adaptive(55, ".55", "Physical")],
-    "self": [("self_area", {"radius": 300}), adaptive(45, ".5", "Physical")],
+               adaptive(81, ".9", "Physical")],
+    "directional": [adaptive(90, ".9", "Physical")],
+    "targeted": [adaptive(99, "1", "Physical")],
+    "self": [("self_area", {"radius": 300}), adaptive(81, ".9", "Physical")],
 }
 # #198 five point-bought stats: native id and the bonuses of one point.
 STAT_POINTS = {
@@ -353,18 +353,6 @@ class ApprovedDemoData(unittest.TestCase):
             ("REST.ReturnSec", "ms", "3"),
             ("REST.EntryReadyTimeoutSec", "ms", "30"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
-            ("REST.SignupSec", "ms", "10"), ("REST.DrawSec", "ms", "0"), ("REST.BettingSec", "ms", "10"),
-            ("REST.PKReadySec", "ms", "3"), ("REST.PKMaxSec", "ms", "45"), ("REST.SettlementSec", "ms", "3"),
-            ("REST.PayoutSec", "ms", "0"),
-            ("PK.ArenaRadiusCm", "cm", "1800"), ("PK.RingMidRadiusCm", "cm", "600"), ("PK.RingFinalRadiusCm", "cm", "150"),
-            ("PK.RingShrinkStartSec", "ms", "5"), ("PK.RingMidSec", "ms", "25"), ("PK.RingFinalSec", "ms", "38"),
-            ("PK.RingPreviewSec", "ms", "5"), ("PK.RingDamageTickSec", "ms", ".25"),
-            ("PK.RingDamageEarlyMaxHPRatioPerSec", "ratio", ".05"), ("PK.RingDamageMidMaxHPRatioPerSec", "ratio", ".12"),
-            ("PK.RingDamageFinalMaxHPRatioPerSec", "ratio", ".25"), ("PK.TeamFormatRatio", "ratio", ".5"),
-            ("PK.RewardMultiplier", "ratio", "1.5"),
-            ("THROW.CooldownSec", "ms", "10"), ("THROW.TelegraphSec", "ms", ".8"), ("THROW.RadiusCm", "cm", "120"),
-            ("THROW.RangeCm", "cm", "4000"), ("THROW.SlowRatio", "ratio", ".2"), ("THROW.SlowSec", "ms", "1"),
-            ("THROW.ExposeSec", "ms", "2"),
             # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
             ("SHOWDOWN.KillHealMaxHPRatio", "ratio", ".35"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
             ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.5"), ("LIFE.SpawnChoiceSec", "ms", "6"),
@@ -374,13 +362,13 @@ class ApprovedDemoData(unittest.TestCase):
             ("DAILY.RainWetBonusSec", "ms", "2"), ("DAILY.ColdFreezeSec", "ms", "20"), ("DAILY.ColdChillBonusSec", "ms", "2"),
             ("DAILY.BlackoutVisionCut", "ratio", "0.25"), ("DAILY.BlackoutShockScale", "ratio", "2"), ("DAILY.TyphoonIntervalSec", "ms", "30"),
             ("DAILY.TyphoonPushCm", "cm", "150"), ("DAILY.HeatBurnTickScale", "ratio", "1.3"), ("DAILY.SalePriceScale", "ratio", "0.5"),
-            ("DAILY.DeliveryExpireSec", "ms", "15"), ("DAILY.PatrolBossAppearSec", "ms", "120"), ("DAILY.ExamMonsterXPScale", "ratio", "1.3"),
+            ("DAILY.DeliveryExpireSec", "ms", "15"), ("DAILY.PatrolBossAppearSec", "ms", "135"), ("DAILY.ExamMonsterXPScale", "ratio", "1.3"),
             ("DAILY.ExamRespawnBonusSec", "ms", "3"), ("DAILY.GymDashCooldownCut", "ratio", "0.3"), ("AFFIX.Chance", "ratio", "0.3"), ("ELEMENT.LevelDropChance", "ratio", "0.08"), 
             ("AFFIX.OvertimeAttackSpeed", "ratio", "0.3"), ("AFFIX.TeambuildXPScale", "ratio", "1.5"),
             ("AFFIX.BonusHP", "ratio", "0.4"), ("AFFIX.LayoffAttack", "ratio", "0.3"), ("AFFIX.AuditTelegraphCut", "ratio", "0.3"),
             ("EXPLORE.LockerRadiusCm", "cm", "150"), ("EXPLORE.LockerChannelSec", "ms", "3"),
-            ("EXPLORE.LockerEarliestSec", "ms", "30"), ("EXPLORE.LockerLatestSec", "ms", "420"), ("EXPLORE.LockerStaySec", "ms", "45"),
-            ("EXPLORE.PeddlerEarliestSec", "ms", "120"), ("EXPLORE.PeddlerLatestSec", "ms", "400"), ("EXPLORE.PeddlerOffsetCm", "cm", "600"),
+            ("EXPLORE.LockerEarliestSec", "ms", "34"), ("EXPLORE.LockerLatestSec", "ms", "608"), ("EXPLORE.LockerStaySec", "ms", "45"),
+            ("EXPLORE.PeddlerEarliestSec", "ms", "135"), ("EXPLORE.PeddlerLatestSec", "ms", "570"), ("EXPLORE.PeddlerOffsetCm", "cm", "600"),
             ("EXPLORE.PeddlerHP", "hp", "1800"), ("EXPLORE.PeddlerMoveSpeed", "cm/s", "224"), ("EXPLORE.PeddlerStaySec", "ms", "60"),
             ("AI.ObjectiveEntryHPRatio", "ratio", "0.6"), ("AI.ObjectiveReachCm", "cm", "2500"),
             ("LIFE.ProtectionSec", "ms", "3"),
@@ -495,7 +483,6 @@ class ApprovedDemoData(unittest.TestCase):
             ("COMBAT.BreachMaxStacks", 5), ("COMBAT.BurnMaxStacks", 5), ("COMBAT.OverloadBreachStacks", 2),
             ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 5), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40),
             ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 400), ("GROWTH.MaxLevelPoints", 2),
-            ("PK.ParticipationPoints", 1), ("PK.WinnerPointsMax", 3), ("PK.BettingPoolMaxPoints", 2),
             # Issue #287 spec §10-§11 (P6) counts.
             ("LIFE.SpawnChoiceCount", 3), ("OBJECTIVE.FlagPoints", 1), ("OBJECTIVE.ArenaPoints", 2),
             ("DAILY.Count", 2), ("DAILY.RainPuddles", 6), ("DAILY.RumorLeaders", 2), ("AFFIX.FridgePoints", 1),
@@ -511,10 +498,10 @@ class ApprovedDemoData(unittest.TestCase):
         ):
             expected[key] = (None, value)
         expected["SKILL.PointLevels"] = (None, (3, 6, 9, 12, 15))
-        expected["COMBO.StepRatios"] = ("ratio", (".9", ".9", "1.3"))
-        expected["AIRDROP.LandSec"] = ("ms", ("40", "110", "200", "270", "360", "430"))
+        expected["COMBO.StepRatios"] = ("ratio", (".75", ".75", "1.1"))
+        expected["AIRDROP.LandSec"] = ("ms", ("45", "124", "240", "345", "495", "626"))
         expected["MATCH.FieldSegmentSec"] = ("ms", ("180", "240", "300"))
-        expected["DAILY.DeliveryLandSec"] = ("ms", ("40", "75", "110", "155", "200", "235", "270", "315", "360", "395", "430", "460"))
+        expected["DAILY.DeliveryLandSec"] = ("ms", ("45", "84", "124", "174", "240", "292", "345", "412", "495", "561", "626", "682"))
         expected["SHOWDOWN.SprayRatchetSec"] = ("ms", ("1", "1.5"))
         expected["SHOWDOWN.GuardRatchetSec"] = ("ms", ("3", "4.5"))
         self.assertEqual(set(self.data["parameters"]), set(expected))
@@ -869,7 +856,7 @@ class ApprovedDemoData(unittest.TestCase):
                               ("move_speed", 180), ("collision_radius", 40), ("aggro_radius", 400)):
             self.assertEqual(amount(boss[key]), expected, key)
         self.assertEqual((boss["attack_interval"]["ms"], boss["attack_windup"]["ms"], boss["attacker_memory"]["ms"],
-                          boss["appear_at"]["ms"], boss["leave_at"]["ms"], boss["reward_xp"]), (1500, 500, 5000, 210000, 480000, 320))
+                          boss["appear_at"]["ms"], boss["leave_at"]["ms"], boss["reward_xp"]), (1500, 500, 5000, 255000, 720000, 320))
         self.assertNotIn("approval", boss)
 
     def test_world_identity_and_shared_values(self):

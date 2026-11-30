@@ -585,9 +585,8 @@ public:
                 }
                 return Settled(Now,1.5);
             },10.,false});
-        // The first mid rest as it really runs (the rivals sign up for the PK by themselves; the host watches and may
-        // bet): each step is waited for, then the stage clock is held (DEV pause; bodies and the fight go on) while its
-        // sizes are shot, and let go by the next page.
+        // The first mid rest as it really runs: each step is waited for, then the stage clock is held (DEV pause; bodies
+        // go on) while its sizes are shot, and let go by the next page.
         const auto RestStep=[this](const TCHAR* Name,ELDRestStep Step,double Hold,double Timeout)
         {
             Pages.Add({Name,[this,Step,Hold](ALDPlayerController& PC,double Now)

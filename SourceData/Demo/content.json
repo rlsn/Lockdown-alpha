@@ -187,15 +187,15 @@
     "COMBO.StepRatios": [
       {
         "unit": "ratio",
-        "value": 0.9
+        "value": 0.75
       },
       {
         "unit": "ratio",
-        "value": 0.9
+        "value": 0.75
       },
       {
         "unit": "ratio",
-        "value": 1.3
+        "value": 1.1
       }
     ],
     "COMBO.ResetSec": {
@@ -304,34 +304,6 @@
       "unit": "s",
       "value": 87
     },
-    "REST.SignupSec": {
-      "unit": "s",
-      "value": 10
-    },
-    "REST.DrawSec": {
-      "unit": "s",
-      "value": 0
-    },
-    "REST.BettingSec": {
-      "unit": "s",
-      "value": 10
-    },
-    "REST.PKReadySec": {
-      "unit": "s",
-      "value": 3
-    },
-    "REST.PKMaxSec": {
-      "unit": "s",
-      "value": 45
-    },
-    "REST.SettlementSec": {
-      "unit": "s",
-      "value": 3
-    },
-    "REST.PayoutSec": {
-      "unit": "s",
-      "value": 0
-    },
     "REST.ReturnSec": {
       "unit": "s",
       "value": 3
@@ -339,89 +311,6 @@
     "REST.EntryReadyTimeoutSec": {
       "unit": "s",
       "value": 30
-    },
-    "PK.ArenaRadiusCm": {
-      "unit": "cm",
-      "value": 1800
-    },
-    "PK.RingMidRadiusCm": {
-      "unit": "cm",
-      "value": 600
-    },
-    "PK.RingFinalRadiusCm": {
-      "unit": "cm",
-      "value": 150
-    },
-    "PK.RingShrinkStartSec": {
-      "unit": "s",
-      "value": 5
-    },
-    "PK.RingMidSec": {
-      "unit": "s",
-      "value": 25
-    },
-    "PK.RingFinalSec": {
-      "unit": "s",
-      "value": 38
-    },
-    "PK.RingPreviewSec": {
-      "unit": "s",
-      "value": 5
-    },
-    "PK.RingDamageTickSec": {
-      "unit": "s",
-      "value": 0.25
-    },
-    "PK.RingDamageEarlyMaxHPRatioPerSec": {
-      "unit": "ratio",
-      "value": 0.05
-    },
-    "PK.RingDamageMidMaxHPRatioPerSec": {
-      "unit": "ratio",
-      "value": 0.12
-    },
-    "PK.RingDamageFinalMaxHPRatioPerSec": {
-      "unit": "ratio",
-      "value": 0.25
-    },
-    "PK.TeamFormatRatio": {
-      "unit": "ratio",
-      "value": 0.5
-    },
-    "PK.RewardMultiplier": {
-      "unit": "ratio",
-      "value": 1.5
-    },
-    "PK.ParticipationPoints": 1,
-    "PK.WinnerPointsMax": 3,
-    "PK.BettingPoolMaxPoints": 2,
-    "THROW.CooldownSec": {
-      "unit": "s",
-      "value": 10
-    },
-    "THROW.TelegraphSec": {
-      "unit": "s",
-      "value": 0.8
-    },
-    "THROW.RadiusCm": {
-      "unit": "cm",
-      "value": 120
-    },
-    "THROW.RangeCm": {
-      "unit": "cm",
-      "value": 4000
-    },
-    "THROW.SlowRatio": {
-      "unit": "ratio",
-      "value": 0.2
-    },
-    "THROW.SlowSec": {
-      "unit": "s",
-      "value": 1
-    },
-    "THROW.ExposeSec": {
-      "unit": "s",
-      "value": 2
     },
     "LIFE.ProtectionSec": {
       "unit": "s",
@@ -616,27 +505,27 @@
     "AIRDROP.LandSec": [
       {
         "unit": "s",
-        "value": 40
+        "value": 45
       },
       {
         "unit": "s",
-        "value": 110
+        "value": 124
       },
       {
         "unit": "s",
-        "value": 200
+        "value": 240
       },
       {
         "unit": "s",
-        "value": 270
+        "value": 345
       },
       {
         "unit": "s",
-        "value": 360
+        "value": 495
       },
       {
         "unit": "s",
-        "value": 430
+        "value": 626
       }
     ],
     "AIRDROP.ExpireSec": {
@@ -741,51 +630,51 @@
     "DAILY.DeliveryLandSec": [
       {
         "unit": "s",
-        "value": 40
+        "value": 45
       },
       {
         "unit": "s",
-        "value": 75
+        "value": 84
       },
       {
         "unit": "s",
-        "value": 110
+        "value": 124
       },
       {
         "unit": "s",
-        "value": 155
+        "value": 174
       },
       {
         "unit": "s",
-        "value": 200
+        "value": 240
       },
       {
         "unit": "s",
-        "value": 235
+        "value": 292
       },
       {
         "unit": "s",
-        "value": 270
+        "value": 345
       },
       {
         "unit": "s",
-        "value": 315
+        "value": 412
       },
       {
         "unit": "s",
-        "value": 360
+        "value": 495
       },
       {
         "unit": "s",
-        "value": 395
+        "value": 561
       },
       {
         "unit": "s",
-        "value": 430
+        "value": 626
       },
       {
         "unit": "s",
-        "value": 460
+        "value": 682
       }
     ],
     "DAILY.DeliveryExpireSec": {
@@ -794,7 +683,7 @@
     },
     "DAILY.PatrolBossAppearSec": {
       "unit": "s",
-      "value": 120
+      "value": 135
     },
     "DAILY.ExamMonsterXPScale": {
       "unit": "ratio",
@@ -853,11 +742,11 @@
     "EXPLORE.LockerPoints": 1,
     "EXPLORE.LockerEarliestSec": {
       "unit": "s",
-      "value": 30
+      "value": 34
     },
     "EXPLORE.LockerLatestSec": {
       "unit": "s",
-      "value": 420
+      "value": 608
     },
     "EXPLORE.LockerStaySec": {
       "unit": "s",
@@ -865,11 +754,11 @@
     },
     "EXPLORE.PeddlerEarliestSec": {
       "unit": "s",
-      "value": 120
+      "value": 135
     },
     "EXPLORE.PeddlerLatestSec": {
       "unit": "s",
-      "value": 400
+      "value": 570
     },
     "EXPLORE.PeddlerOffsetCm": {
       "unit": "cm",
@@ -1477,7 +1366,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 45
+            "value": 81
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1489,7 +1378,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.5
+            "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1536,7 +1425,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 50
+            "value": 90
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1548,7 +1437,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.5
+            "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1587,7 +1476,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 55
+            "value": 99
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1599,7 +1488,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.55
+            "value": 1.0
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1641,7 +1530,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 45
+            "value": 81
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1653,7 +1542,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.5
+            "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1711,7 +1600,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 45
+            "value": 81
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1723,7 +1612,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.5
+            "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1770,7 +1659,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 50
+            "value": 90
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1782,7 +1671,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.5
+            "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1821,7 +1710,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 55
+            "value": 99
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1833,7 +1722,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.55
+            "value": 1.0
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1875,7 +1764,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 45
+            "value": 81
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1887,7 +1776,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.5
+            "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1945,7 +1834,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 45
+            "value": 81
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1957,7 +1846,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.5
+            "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -2004,7 +1893,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 50
+            "value": 90
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -2016,7 +1905,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.5
+            "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -2055,7 +1944,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 55
+            "value": 99
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -2067,7 +1956,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.55
+            "value": 1.0
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -2109,7 +1998,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 45
+            "value": 81
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -2121,7 +2010,7 @@
           },
           "adaptive_ratio": {
             "unit": "ratio",
-            "value": 0.5
+            "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -7837,11 +7726,11 @@
     },
     "appear_at": {
       "unit": "s",
-      "value": 210
+      "value": 255
     },
     "leave_at": {
       "unit": "s",
-      "value": 480
+      "value": 720
     },
     "reward_xp": 320
   },

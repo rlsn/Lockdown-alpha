@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Framework/LDGameMode.h"
 #include "LDPropHits.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatMechanics.h"
@@ -103,7 +104,9 @@ bool ALDCombatDirector::HealBody(FLDBodyCombatState& Body, int64 AmountP2, const
     }
     if (Healed==0) { return false; }
     if (OutApplied) { *OutApplied=Healed; }
-    if (FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId); Record && Body.Victim.Kind==ELDVictimKind::Contender)
+    // Rest training (#406) grows nothing.
+    if (FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId); Record && Body.Victim.Kind==ELDVictimKind::Contender
+        && Body.IsolationGroup!=ALDGameMode::RestIsolationGroup())
     {
         TArray<FLDPassiveEffectRef> Fat;
         FString CardError;

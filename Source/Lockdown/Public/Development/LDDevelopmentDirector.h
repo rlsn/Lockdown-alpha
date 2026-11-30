@@ -126,10 +126,10 @@ public:
     FLDBuildProjectionInput MakeProjectionInput(const FLDGrowthBuild& Build) const;
     FLDCombatCaller MakeCaller(const FGuid& ContenderId) const;
     bool ReadCombatInstalled(const FGuid& ContenderId, FLDExpectedBuildVersions& Out) const;
-    // #198 session D: a PK settlement pays Points (>= 1) unspent attribute points to ContenderId under the business identity
-    // AwardId (one per PK and recipient). Transactions permit; spends no regular choice, never touches XP or level.
-    // PKAwardDuplicate when AwardId was already paid (nothing changes); AuthorityFault means the boundary must fault.
-    ELDGrowthReason GrantPKPoints(const FGuid& ContenderId, int64 Points, const FGuid& AwardId, const FLDGameplayWritePermit& Permit);
+    // Pays Points (>= 1) unspent attribute points to ContenderId under the business identity AwardId (one per award and
+    // recipient; the trending survival point). Transactions permit; spends no regular choice, never touches XP or level.
+    // AwardDuplicate when AwardId was already paid (nothing changes); AuthorityFault means the boundary must fault.
+    ELDGrowthReason GrantAwardPoints(const FGuid& ContenderId, int64 Points, const FGuid& AwardId, const FLDGameplayWritePermit& Permit);
     // Spec §6.4: every mid-match rest adds CARDS.RerollsPerRest card rerolls to every contender (either world permit).
     bool GrantRestRerolls(const FLDGameplayWritePermit& Permit, FString& Error);
     // Transactions in rest RestIndex: every build holds at least RestIndex + 1 open skill slots (R0 Q, R1 W, R2 E), each
@@ -208,6 +208,6 @@ private:
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     FGuid MatchSecret;
     TMap<FGuid, FRecord> Records;
-    // #198 session D: PK award identities already paid in this match.
-    TSet<FGuid> PaidPKAwards;
+    // Award identities already paid in this match.
+    TSet<FGuid> PaidAwards;
 };

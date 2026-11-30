@@ -1016,33 +1016,8 @@ public:
             EndCase(Mode, World, TEXT("Faulted"), FString::Printf(TEXT("the match left play (phase %u)"), uint8(View.Phase)));
             return true;
         }
-        if (View.Phase == ELDMatchPhase::Rest)
-        {
-            if (StartedAtMs >= 0)
-            {
-                EndCase(Mode, World, TEXT("Invalid"), TEXT("the duel crossed the first field boundary"));
-                return true;
-            }
-            if (View.Timeline.RestIndex == 0 && View.Timeline.Step == ELDRestStep::Build
-                && Sides[0].Run && Sides[0].Run->State.bOpeningReady
-                && Sides[1].Run && Sides[1].Run->State.bOpeningReady
-                && !Mode.IsRestReady(PC.OwnerState.ContenderId) && Mode.CanRestReady(PC.OwnerState.ContenderId) && Resend(.5))
-            {
-                PC.SubmitRestReady(true);
-            }
-            return true;
-        }
-        if (View.Timeline.Stage != ELDMatchStage::Field || View.Timeline.FieldSegment != 0
-            || View.Timeline.FieldBaseMs != 0 || View.Timeline.FieldStartedAtMs < 0
-            || View.Timeline.StepEndsAtMs <= View.Timeline.FieldStartedAtMs
-            || Row.DuelTimeoutMs >= View.Timeline.StepEndsAtMs - View.Timeline.FieldStartedAtMs
-            || (StartedAtMs >= 0 && StartedAtMs != View.Timeline.FieldStartedAtMs))
-        {
-            EndCase(Mode, World, TEXT("Invalid"), TEXT("the duel must stay within the first field"));
-            return true;
-        }
-        if (StartedAtMs < 0) { StartedAtMs = View.Timeline.FieldStartedAtMs; }
-        if (!bSupplySent)
+        // The supply arrives in the opening rest: cards and deliveries change only in a rest (FieldBuild).
+        if (!bSupplySent && View.Phase == ELDMatchPhase::Rest && View.Timeline.RestIndex == 0)
         {
             bSupplySent = true;
             if (Row.bClearCamps)
@@ -1097,6 +1072,32 @@ public:
                 }
             }
         }
+        if (View.Phase == ELDMatchPhase::Rest)
+        {
+            if (StartedAtMs >= 0)
+            {
+                EndCase(Mode, World, TEXT("Invalid"), TEXT("the duel crossed the first field boundary"));
+                return true;
+            }
+            if (View.Timeline.RestIndex == 0 && View.Timeline.Step == ELDRestStep::Build
+                && Sides[0].Run && Sides[0].Run->State.bOpeningReady
+                && Sides[1].Run && Sides[1].Run->State.bOpeningReady
+                && !Mode.IsRestReady(PC.OwnerState.ContenderId) && Mode.CanRestReady(PC.OwnerState.ContenderId) && Resend(.5))
+            {
+                PC.SubmitRestReady(true);
+            }
+            return true;
+        }
+        if (View.Timeline.Stage != ELDMatchStage::Field || View.Timeline.FieldSegment != 0
+            || View.Timeline.FieldBaseMs != 0 || View.Timeline.FieldStartedAtMs < 0
+            || View.Timeline.StepEndsAtMs <= View.Timeline.FieldStartedAtMs
+            || Row.DuelTimeoutMs >= View.Timeline.StepEndsAtMs - View.Timeline.FieldStartedAtMs
+            || (StartedAtMs >= 0 && StartedAtMs != View.Timeline.FieldStartedAtMs))
+        {
+            EndCase(Mode, World, TEXT("Invalid"), TEXT("the duel must stay within the first field"));
+            return true;
+        }
+        if (StartedAtMs < 0) { StartedAtMs = View.Timeline.FieldStartedAtMs; }
         for (int32 Index = 0; Index < LDBuildEvaluation::DuelAISlots; ++Index)
         {
             FString Detail;

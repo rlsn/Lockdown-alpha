@@ -81,7 +81,7 @@
 | `MOMENTUM.IdleDelaySec` | 5s | 脱战多久后开始回落 |
 | `MOMENTUM.IdleReturnPerSec` | 10/秒 | 脱战时每秒向 `MOMENTUM.Start` 靠拢，到达后停住 |
 | `AIRDROP.Momentum` | 40 | 领取外卖获得 |
-| `COMBO.StepRatios` | 0.9、0.9、1.3 | 普攻三段的原始量倍率，先于暴击；第 3 段用暴击档的命中停顿 |
+| `COMBO.StepRatios` | 0.75、0.75、1.1 | 普攻三段的原始量倍率，先于暴击；第 3 段用暴击档的命中停顿 |
 | `COMBO.ResetSec` | 2.5s | 距上次成功普攻起手超过即回到第 1 段；前摇取消的普攻不推进 |
 | `AI.DodgeChance` | 0.5 | 对手 AI 看到将落在自己身上的敌方预警、D 就绪时闪出的概率 |
 | `AI.EnemyGroundPathCost` | 3 | 对手 AI 规划步行路线时，路线落在可见敌方地面状态里的长度乘此 |
@@ -178,18 +178,6 @@ Ready比较用原始时间或安全的floor当前毫秒，不能用ceil当前桶
 | `REST.OpeningBuildSec` | s/Sec | 57 | R0 规划窗；加 3 s 返场共 60 s；所有真人准备后立即结束 |
 | `REST.BuildSec` | s/Sec | 87 | R1–R3 规划窗；加 3 s 返场共 90 s；所有真人准备后立即结束 |
 | 时间线 | — | R0 60 → F1 180 → R1 90 → F2 240 → R2 90 → F3 300 → R3 90 → 终局 300（s） | 全局约 22.5 分钟（1350 s，终局打满时）；休息全在城区地图上、不设 PK |
-| `REST.SignupSec` | s/Sec | 10 | 不使用：休息不设 PK（参数与下列 `REST.Draw…Payout`、`PK.*`、`THROW.*` 一起等 PK 代码删除时去掉） |
-| `REST.DrawSec` / `REST.BettingSec` / `REST.PKReadySec` | s/Sec | 0 / 10 / 3 | PK 公布赛制与押注合并为 10 s 押注步骤，随后 3 s 准备（锁输入） |
-| `REST.PKMaxSec` | s/Sec | 45 | PK 对打上限；提前分出胜负即结束 |
-| `REST.SettlementSec` / `REST.PayoutSec` | s/Sec | 3 / 0 | PK 结算与派奖合并为 3 s 结算步骤；单次 PK 最多 57 s |
-| `PK.ArenaRadiusCm` / `PK.RingMidRadiusCm` / `PK.RingFinalRadiusCm` | cm | 1800 / 600 / 150 | PK 圈：开打后 `PK.RingShrinkStartSec` 起缩，`PK.RingMidSec` 到中圈，`PK.RingFinalSec` 到终圈 |
-| `PK.RingShrinkStartSec` / `PK.RingMidSec` / `PK.RingFinalSec` / `PK.RingPreviewSec` | s/Sec | 5 / 25 / 38 / 5 | 缩圈时间点与下一圈的预告提前量 |
-| `PK.RingDamageTickSec`；`PK.RingDamage{Early,Mid,Final}MaxHPRatioPerSec` | s；比例 | 0.25；0.05 / 0.12 / 0.25 | 圈外每秒损失开打时最大生命的比例，按三个阶段 |
-| `PK.TeamFormatRatio` | 比例 | 0.5 | 4、6 或 8 人时抽到两队对抗的概率；3、5、7 人固定自由混战，2 人单挑 |
-| PK 出生环 | cm | 1000–1400 / 950 | 8 个 `pk_spawn_*` 绕主旗杆每 45° 一个，离旗杆 1000–1400 cm，相邻至少 950 cm |
-| `PK.RewardMultiplier`；`PK.ParticipationPoints` / `PK.WinnerPointsMax` / `PK.BettingPoolMaxPoints` | 比例；点 | 1.5；1 / 3 / 2 | PK 三个属性点奖池的基数与倍率 |
-| `THROW.CooldownSec` / `THROW.TelegraphSec` / `THROW.RadiusCm` / `THROW.RangeCm` | s；cm | 10 / 0.8 / 120 / 4000 | 观众投掷：冷却、落点预警、命中半径、射程 |
-| `THROW.SlowRatio` / `THROW.SlowSec` / `THROW.ExposeSec` | 比例；s | 0.2 / 1 / 2 | 投掷命中：减速与暴露位置 |
 | `REST.ReturnSec` | s/Sec | 3 | 返野外倒计时，锁移动、攻击、施法与冲刺输入（自己的构筑不锁；洗点与商店关闭） |
 | `REST.EntryReadyTimeoutSec` | s/Sec | 30 | 返回野外是全员一次性共同提交：有人放不下时入场冻结、时间线停在边界并每拍重试；超时为明确的权威故障 `LD_REST_RETURN_UNREADY` |
 | `LIFE.RespawnBaseSec` / `RespawnPerLevelSec` | s/Sec | 6 / 0.5 | 野外复活等待 = 6 + 0.5 × 死亡时等级（秒）；考试周另加 `DAILY.ExamRespawnBonusSec` |
@@ -225,8 +213,8 @@ Ready比较用原始时间或安全的floor当前毫秒，不能用ceil当前桶
 | 台风 | `DAILY.TyphoonIntervalSec` 30、`TyphoonPushCm` 150 | 每 30 s 全图向同一随机方向吹 150 cm，人和地面状态一起吹 |
 | 高温 | `DAILY.HeatBurnTickScale` 1.3 | 灼烧每跳 ×1.3；起雾不生成雾区 |
 | 打折 | `DAILY.SalePriceScale` 0.5 | 商店技能、牌、构筑牌组与刷新价 ×0.5，向上取整，不低于 1 |
-| 外卖日 | `DAILY.DeliveryLandSec`（12 个时刻）、`DeliveryExpireSec` 15 | 天降外卖改用这 12 个落地时刻，每份 15 s 后消失 |
-| 巡查 | `DAILY.PatrolBossAppearSec` 120 | 画饼老板在 T=120 s 出场 |
+| 外卖日 | `DAILY.DeliveryLandSec`（12 个时刻，占位）、`DeliveryExpireSec` 15 | 天降外卖改用这 12 个落地时刻，每份 15 s 后消失 |
+| 巡查 | `DAILY.PatrolBossAppearSec` 135（占位） | 画饼老板在 T=135 s 出场 |
 | 考试周 | `DAILY.ExamMonsterXPScale` 1.3、`ExamRespawnBonusSec` 3 | 野怪经验 ×1.3；野外复活等待 +3 s |
 | 健身 | `DAILY.GymDashCooldownCut` 0.3 | 冲刺冷却 −30% |
 | 加班 | — | 所有营地刷新都带“加班”词条 |
@@ -247,8 +235,8 @@ Ready比较用原始时间或安全的floor当前毫秒，不能用ceil当前桶
 
 | 对象 | 参数 | 规则 |
 | --- | --- | --- |
-| 外卖柜 | `EXPLORE.LockerCount` 4、`LockerEarliestSec` 30、`LockerLatestSec` 420、`LockerStaySec` 45、`LockerRadiusCm` 150、`LockerChannelSec` 3、`LockerPoints` 1（占位） | 每局从 `locker_*` 中抽 4 个，各在 T ∈ [30, 420] s 的随机时刻出现，45 s 后没人打开就消失，出现期间公开在小地图上；柜旁 150 cm 内连续 3 s 打开（受伤或硬控打断），必得 1 属性点 |
-| 二手贩子 | `EXPLORE.PeddlerEarliestSec` 120、`PeddlerLatestSec` 400、`PeddlerOffsetCm` 600、`PeddlerHP` 1800、`PeddlerMoveSpeed` 224、`PeddlerStaySec` 60、`PeddlerPoints` 2（占位） | 每局一次，T 在 [120, 400] s 内随机出现在随机营地旁 600 cm，不攻击、被打就逃，60 s 后离开；击杀得 2 属性点 |
+| 外卖柜 | `EXPLORE.LockerCount` 4、`LockerEarliestSec` 34、`LockerLatestSec` 608（占位）、`LockerStaySec` 45、`LockerRadiusCm` 150、`LockerChannelSec` 3、`LockerPoints` 1（占位） | 每局从 `locker_*` 中抽 4 个，各在 T ∈ [34, 608] s 的随机时刻出现，45 s 后没人打开就消失，出现期间公开在小地图上；柜旁 150 cm 内连续 3 s 打开（受伤或硬控打断），必得 1 属性点 |
+| 二手贩子 | `EXPLORE.PeddlerEarliestSec` 135、`PeddlerLatestSec` 570（占位）、`PeddlerOffsetCm` 600、`PeddlerHP` 1800、`PeddlerMoveSpeed` 224、`PeddlerStaySec` 60、`PeddlerPoints` 2（占位） | 每局一次，T 在 [135, 570] s 内随机出现在随机营地旁 600 cm，不攻击、被打就逃，60 s 后离开；击杀得 2 属性点 |
 
 AI 读取 `AI.ObjectiveReachCm`（2500）与 `AI.ObjectiveEntryHPRatio`（0.6）：生命不低于 60% 且离目标点不超过 2500 cm 时前往开放或预告中的野外目标。
 
@@ -659,7 +647,7 @@ Boss 最后一击给每项五维 +2 点，不发牌。
 数量在 1..8 之间，标识不再固定。同样要求比例是 0.001 的整数倍。数值是首轮试玩值，未经平衡验证。
 
 **天降外卖（技术标识 airdrop）**：所有时刻都用野外进度 T（只在野外推进，休息暂停，不因休息补算或重发）。
-第 n 份外卖在 T = `AIRDROP.LandSec[n]` 落地，表为 40、110、200、270、360、430 s，共 6 份、全房最多 6 份，之后不再有第七份；
+第 n 份外卖在 T = `AIRDROP.LandSec[n]` 落地，表为 45、124、240、345、495、626 s（占位），共 6 份、全房最多 6 份，之后不再有第七份；
 提前 `AIRDROP.AnnounceLeadSec=15` 秒公开落点和倒计时。落地后第一个脚点进入
 `AIRDROP.PickupRadiusCm=150` 圆内、且不在复活保护中的存活参赛者获得 `AIRDROP.RewardXP=200` 流量
 加 `AIRDROP.RewardPoints=1`（占位）属性点，两者使用业务键事件 `airdrop` 与序号、只结算一次；
@@ -669,7 +657,7 @@ Boss 最后一击给每项五维 +2 点，不发牌。
 地图有四处落点：西北、东南两座坡地的坡顶，以及东、西两路上的开阔处（`SourceData/World/demo_world.json` 的
 `Airdrop` 锚点 `airdrop_e/nw/se/w`）。每份外卖由只在服务器的随机种子从上一份以外的落点中选一处，公告时才公开，所以后续落点无法提前推知。
 公开视图只说“已被领走”，不公开领取者和领取时间；领取者从本人视图得知。世界生成器要求拾取圆是合法站立地面，且不与占领圈、
-营地净空区和躺平角重叠；内容校验要求落地表严格递增、首次公告不早于 T=0、每份在下一份公告前消失，且最后一份在三段定时野外结束前消失。空投与下文 Boss、二手贩子、外卖柜的 T 时刻沿用原三段 160 s 野外的排布，未随新时长重排（平衡观察项）。恢复走统一 `HealBody`/`GrantMomentum`。
+营地净空区和躺平角重叠；内容校验要求落地表严格递增、首次公告不早于 T=0、每份在下一份公告前消失，且最后一份在三段定时野外结束前消失。空投、外卖日、Boss、二手贩子与外卖柜的 T 时刻按原三段 160 s 野外里所在段的同一比例换算到 180/240/300 s 并取整秒（占位，未经平衡测试）。恢复走统一 `HealBody`/`GrantMomentum`。
 
 **上热搜**：从开局起每 `LEADER.RefreshSec=10` 秒刷新。仍在对局中、等级不低于 `LEADER.MinLevel=3` 的参赛者里
 等级唯一最高者上热搜，等级相同按击杀数，仍相同则无人上热搜；此刻已死亡也不上热搜。公开圆半径 `LEADER.CircleRadiusCm=1500`，
@@ -677,18 +665,18 @@ Boss 最后一击给每项五维 +2 点，不发牌。
 随机流只由对局身份和刷新序号决定。击杀上热搜者另得 `REWARD.BountyXP`；同一人连续当选上热搜且未死亡，每满 `LEADER.SurvivalPointSec=60` 秒得到 1 个属性点（在刷新时结算，换人或死亡后重新计时）。
 上热搜者死亡结束本次上热搜。是首轮试玩值，未经平衡验证。
 
-**画饼老板 Boss**：`content.json` 的 `boss` 块（`monster_dean`，显示名“画饼老板”）。野外进度 T=`appear_at=210` 秒
+**画饼老板 Boss**：`content.json` 的 `boss` 块（`monster_dean`，显示名“画饼老板”）。野外进度 T=`appear_at=255` 秒（占位）
 出现在 `boss_patrol_1`（原巡逻入口），整局仅一只，以 `move_speed=180` cm/s 沿 `boss_patrol_1..4` 循环巡逻；地图把四个巡逻点放在旗杆盆地内、
 围着旗杆一圈（用户：“boss patrols around the flag pole in the center”），是 `SourceData/World/demo_world.json` 的
 `BossWaypoint` 锚点。生命 `hp=2800`，护甲/魔抗 30，每 `attack_interval=1.5` 秒一次
 `attack=210` 物理伤害（前摇 `attack_windup=0.5` 秒，与中野相同），攻击距离 `attack_range=250` cm，
 碰撞半径与参赛者相同（40 cm）。目标：`attacker_memory=5` 秒内打过它的参赛者（取最近者），否则 `aggro_radius=400` cm
-内最近的可见参赛者；距离相同按参赛者编号。每局一次，不复活；既有数值不因新时刻自动增加。T=`leave_at=480` 秒（第三段定时野外中途）
+内最近的可见参赛者；距离相同按参赛者编号。每局一次，不复活；既有数值不因新时刻自动增加。T=`leave_at=720` 秒（第三段定时野外结束）
 仍未被击杀则退场：没有死亡、击杀、经验或奖励，永远不进入最终野外；到那时仍未能出现也不再出现。最后一击的参赛者得 `reward_xp=320` 流量（走 `DeathReward` 结算），此时仍存活的再得五维各 +2 点（业务键 `boss`/1）。内容校验要求碰撞半径等于参赛者、攻击距离覆盖两者半径、
 索敌半径大于攻击距离、前摇短于攻击间隔、移速在移速上下限内、出现早于退场且退场不晚于最终野外。
 
 **标记营地（技术标识 camp marker）**：前三个野外段（段 s=1..3）各在 T = (s−1)×`MATCH.FieldSegmentSec` +
-`CAMPMARK.RevealSec=11` 秒（T=11/171/331）同时公开标记一处中野营地（h01–h08、h10、h12）和一处大野营地（e01–e04），
+`CAMPMARK.RevealSec=11` 秒（T=11/191/431）同时公开标记一处中野营地（h01–h08、h10、h12）和一处大野营地（e01–e04），
 绑定营地本身的生命与清场。远古不在构筑标记候选池中。中野营地在本档营地中均匀抽取，不连续选上一段的同一处；大野营地优先在与该中野营地
 相对的公开地图象限（以旗杆 `capture` 为中心，X、Y 符号都翻转）中、排除上一段大野营地均匀抽取，该象限没有合法候选时在全部大野营地中
 排除上一段那处均匀抽取。抽取用只在服务器的随机种子（由外卖种子派生），公开后固定，不重开面板重抽。本段第一次完成该营地清理（使营地
@@ -880,6 +868,7 @@ F1、F2、F3 的营地成长阶段依次为 0、3、6。每组全段使用同一
 
 帧预算是开发机（RTX 3060 Ti，1920×1080，不锁帧、关 VSync）上的打包版验收线：
 低画质（Scalability 0）满员人群下 ≥ 120 FPS（帧 ≤ 8.33 ms），高画质（Scalability 2）满员人群下 ≥ 60 FPS（帧 ≤ 16.67 ms）。测量入口为 `RunPerfBudget.ps1 -Match`（[试玩问题排查](../DEVELOPMENT.md#试玩问题排查)）。
+低画质的特效档不模拟服装布料（`Config/DefaultScalability.ini` 的 `p.ClothPhysics`），披风与外套只随身体姿势。
 
 ## 10. 数据来源与提交契约
 

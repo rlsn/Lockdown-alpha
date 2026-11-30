@@ -870,7 +870,7 @@ void ULDNavigationComponent::TickComponent(float Delta, ELevelTick TickType, FAc
             bReplanned=true;
             ++Replans;
             LastProgress=Now;
-            if (LDPathSteering::TryStaticDetour(Points, PointIndex, *Body))
+            if (LDPathSteering::TryBlockerDetour(Points, PointIndex, *Body))
             {
                 BestProgress=LDPathSteering::AlongPath(Points, Body->GetNavAgentLocation());
                 return;
@@ -1095,11 +1095,7 @@ void ULDNavigationComponent::TickPointer()
     EMouseCursor::Type Cursor=EMouseCursor::Default;
     ELDCombatEntry Armed=ELDCombatEntry::None;
     const bool bOverUI=PC->RootUI && PC->RootUI->PointerOverUI();
-    if (!bOverUI && PC->HUDUI && PC->HUDUI->IsPKThrowArmed())
-    {
-        Cursor=LDCursor::CastAim;
-    }
-    else if (PC->CanWorldCommand() && !bOverUI)
+    if (PC->CanWorldCommand() && !bOverUI)
     {
         FGuid Candidate;
         uint32 CandidateEpoch=0;

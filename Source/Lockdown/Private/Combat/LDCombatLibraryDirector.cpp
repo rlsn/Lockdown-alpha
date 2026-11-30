@@ -6,6 +6,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Core/LDLog.h"
 #include "Engine/World.h"
+#include "Framework/LDGameMode.h"
 #include "Framework/LDLifeAuthority.h"
 
 // The r2 card library's runtime pieces: tapes, tethers, leaps, sliding and escort bags, following zones, flop, demolition and
@@ -189,6 +190,9 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         const double Half=JumperActor->GetCapsuleComponent() ? JumperActor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.;
         const FVector Foot=FMath::Lerp(Arc.From,Arc.To,Phase)+FVector(0,0,4.*LeapApexCm*Phase*(1.-Phase));
         JumperActor->SetActorLocation(Foot+FVector(0,0,Half),false,nullptr,ETeleportType::TeleportPhysics);
+        // A teleport outside native motion (as a swap): the life's motion stream continues from the arc's foot.
+        if (ALDGameMode* Mode=Core(); Mode && !Mode->RebaseBodyMotion(Arc.Body,NowMs,ELDCommitPhase::Effects,Error))
+        { Error=TEXT("Leap: ")+Error; return false; }
         if (Phase>=1.)
         {
             Move->SetMovementMode(MOVE_Walking);

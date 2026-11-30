@@ -358,7 +358,8 @@ EStepResult AdvanceBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoCon
             const bool bPassed = bField || (Public.Phase == ELDMatchPhase::Rest && Public.Timeline.Stage == ELDMatchStage::Rest
                 && Public.Timeline.RestIndex > 0);
             if (bPassed) { return Fail(What + TEXT(": the opening rest ended before it was committed")); }
-            if (!bOpeningRest) { return EStepResult::Wait; }
+            // The supply arrives in the opening rest; its cards and points are there once its level is.
+            if (!bOpeningRest || Self.Level < Profile.SupplyLevel) { return EStepResult::Wait; }
         }
         else if (!bField || Self.Level < Profile.SupplyLevel)
         {
@@ -372,8 +373,10 @@ EStepResult AdvanceBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoCon
             : LDProgression::CommandGate(CommandKind(Step.Kind), Context);
         if (Gate != ELDGrowthReason::None)
         {
-            // Spec §4.4: the NPC services (respecs) never open on the field.
-            if (Context.Stage == LDProgression::EMatchStage::Live && Gate == ELDGrowthReason::NotRestWindow)
+            // Spec §4.4: the NPC services (respecs) never open on the field, and a living body never changes its cards or
+            // deliveries there (FieldBuild).
+            if (Context.Stage == LDProgression::EMatchStage::Live
+                && (Gate == ELDGrowthReason::NotRestWindow || (Gate == ELDGrowthReason::FieldBuild && Self.Phase == ELDLifePhase::Alive)))
             {
                 return Fail(FString::Printf(TEXT("%s: %s on the field"), *What, LDGrowthWire::ReasonName(Gate)));
             }

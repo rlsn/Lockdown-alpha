@@ -57,8 +57,8 @@ struct LOCKDOWN_API FLDGrowthBuild
     TArray<FLDLearnedActive> Actives;
     // Open Q/W/E slots: Q from the start, then one more in each of the rests R1 and R2 (ALDDevelopmentDirector::OpenRestSlots).
     uint8 SlotCount = 1;
-    // #198 session D: points paid by PK settlements (participation, winner share, betting pool) and for skipping a card
-    // offer. Unspent until allocated.
+    // Points paid by awards (the trending survival point, field rewards) and for skipping a card offer. Unspent until
+    // allocated.
     int64 AwardedPoints = 0;
     // Spec §3.13: stat points paid in the rest shop. They leave the unspent points for good; a respec never returns them.
     int64 ShopSpentPoints = 0;

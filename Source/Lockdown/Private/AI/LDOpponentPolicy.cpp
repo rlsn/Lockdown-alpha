@@ -493,6 +493,7 @@ void ForgetBody(FLDOpponentPolicyState& State)
     State.RetreatPOI = NAME_None;
     State.bEscapingBoss = false;
     State.bRecovering = false;
+    State.PickupPOI = NAME_None;
 }
 
 bool UnitBefore(const FContext& C, const FLDOpponentUnit& A, const FLDOpponentUnit& B)
@@ -552,9 +553,13 @@ FLDOpponentBodyIntent ApproachPickup(const FContext& C, const FLDOpponentPOI& Dr
 {
     const double Distance = C.Distance(Drop.FootCm);
     if (Distance * 2. <= RadiusCm) { return Halt(C); }
-    if (Distance > RadiusCm) { return MoveTo(C, Drop); }
-    // Whether walking is held or not, only a live walk to this drop is kept.
     const auto& Order = C.Frame.Order;
+    // A walk to this point that already completed got as near as navigation gets (a point off the navmesh, or kept
+    // clear): ordering it again completes at once, every decision. Only a body pushed well away walks back.
+    const bool bArrivedShort = Order.Kind == ELDOpponentOrderKind::MoveGround && Order.Status == ELDOpponentOrderStatus::Completed
+        && Order.POI == Drop.Id && Distance <= RadiusCm * 2.;
+    if (Distance > RadiusCm && !bArrivedShort) { return MoveTo(C, Drop); }
+    // Whether walking is held or not, only a live walk to this drop is kept.
     if (!(Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI == Drop.Id)) { return Halt(C); }
     FLDOpponentBodyIntent Keep;
     Keep.Kind = EBody::Keep;
@@ -643,7 +648,7 @@ FVector GroundAim(const FContext& C, const FSourceShape& Shape, const FLDOpponen
     int32 Count = 1;
     for (const FLDOpponentUnit& Unit : C.Frame.Units)
     {
-        if (Unit.Handle == Target.Handle || Unit.Kind != Target.Kind || !Unit.bTargetable
+        if (Unit.Handle == Target.Handle || Unit.Kind != Target.Kind
             || FVector::Dist2D(Unit.FootCm, Target.FootCm) > Shape.ZoneRadiusCm) { continue; }
         Sum += Unit.FootCm;
         ++Count;
@@ -1997,83 +2002,6 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     }
     return true;
 }
-
-enum class EPKFight : uint8 { Ring, Fight };
-
-// #198 D: a living entrant's PK life fights only the visible living entrants of other sides; teammates, camp members and
-// anything else in its frame are neither a target nor a threat. The ring comes first: outside the safe or previewed radius
-// the body walks to the public place nearest the arena centre (the capture anchor) through the ordinary order path.
-// Without a visible enemy it walks there until inside the approved final ring radius, then keeps what it has.
-EPKFight PKFightBody(FContext& C, const FLDPKParameters& Params, FLDOpponentBodyIntent& Out)
-{
-    const FLDPKView& PK = C.Frame.Public.PK;
-    const FGuid& Me = C.Self.ContenderId;
-    C.Enemies.RemoveAll([&PK, &Me](const FLDOpponentUnit* Unit)
-    {
-        const FLDPKEntrantView* Entrant = Unit->Kind == ELDOpponentUnitKind::Contender && Unit->ContenderId != Me
-            ? PK.FindEntrant(Unit->ContenderId) : nullptr;
-        return !Entrant || !Entrant->bAlive || LDOpponentPolicy::IsPKTeammate(PK, Me, Unit->ContenderId);
-    });
-    C.Threats = C.Enemies;
-    C.Boss = nullptr;
-    const FLDOpponentPOI* Centre = nullptr;
-    for (const auto& POI : C.Frame.POIs)
-    {
-        const double Distance = FVector::Dist2D(POI.FootCm, PK.ArenaCentreCm);
-        const double BestDistance = Centre ? FVector::Dist2D(Centre->FootCm, PK.ArenaCentreCm) : 0.;
-        if (!Centre || Distance < BestDistance || (Distance == BestDistance && POI.Id.Compare(Centre->Id) < 0)) { Centre = &POI; }
-    }
-    const auto WalkToCentre = [&C, Centre]()
-    {
-        return Centre && C.CanAttempt(FContext::PathKey(Centre->Id)) ? MoveTo(C, *Centre) : Hold(C);
-    };
-    if (LDOpponentPolicy::PKRingRetreat(Params, PK, C.Self.FootCm, C.Now))
-    {
-        ForgetTarget(C.State);
-        Out = WalkToCentre();
-        return EPKFight::Ring;
-    }
-    // An enemy seen only through a teammate or an exposure cannot be attacked yet: an attack on it would be refused as
-    // unavailable and, while it stays in view, never be tried again. Walk at it instead until the own sight takes it.
-    const FLDOpponentUnit* Target = nullptr;
-    const FLDOpponentUnit* Seen = nullptr;
-    // In the arena an enemy stays in view, so its handle never renews: a handle suppressed after one unavailable answer
-    // (sight lost between the decision and the order) would stay out of the fight for good. The authority resolving it for
-    // an attack in this very frame outweighs that memory.
-    for (const auto* Unit : C.Enemies)
-    {
-        if (Unit->bProtected) { continue; }
-        const double Distance = C.Distance(Unit->FootCm);
-        const FLDOpponentUnit*& Best = Unit->bTargetable ? Target : Seen;
-        if (!Best || Distance < C.Distance(Best->FootCm)
-            || (Distance == C.Distance(Best->FootCm) && Unit->Handle < Best->Handle)) { Best = Unit; }
-    }
-    if (Target)
-    {
-        if (HandleSuppressed(C, *Target)) { C.State.Failures.RecordSuccess(FContext::EngagementKey(NAME_None, Target->Handle)); }
-        Out = EngageBody(C, *Target);
-        return EPKFight::Fight;
-    }
-    ForgetTarget(C.State);
-    if (Seen && Centre)
-    {
-        const auto& Order = C.Frame.Order;
-        const FLDOpponentRetryKey Key = FContext::PathKey(TEXT("pk_approach"));
-        if (Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI.IsNone()) { Out = Hold(C); }
-        else if (!C.CanWalk() || !C.CanAttempt(Key)) { Out = Hold(C); }
-        else
-        {
-            Out = FLDOpponentBodyIntent();
-            Out.Kind = EBody::MoveGround;
-            Out.Point = Seen->FootCm;
-            Out.Surface = Centre->SurfaceId;
-            Out.Key = Key;
-        }
-        return EPKFight::Fight;
-    }
-    Out = C.Distance(PK.ArenaCentreCm) > Params.FinalRadiusCm ? WalkToCentre() : Hold(C);
-    return EPKFight::Fight;
-}
 }
 
 const FLDOpponentRetryLedger::FEntry* FLDOpponentRetryLedger::Find(const FLDOpponentRetryKey& Key) const
@@ -2739,6 +2667,14 @@ double PassiveGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     const FLDDemoContentDefinitions& Content = Catalog.Get();
     const FLDDemoCardDefinition* Card = FindCardRow(Content, Id);
     if (!Card || Card->Form == ELDCardForm::Build) { return -1.; }
+    // A card left out is gone from the whole build: its keys on a skill and its terms too, so a swap weighs the stored card
+    // against exactly the workshop the install step will then see (otherwise the swapped-off card wins its place back).
+    if (IgnoreSerial != 0)
+    {
+        FLDOpponentSelf Without = Self;
+        Without.Cards.RemoveAll([IgnoreSerial](const FLDOpponentCard& Owned) { return Owned.Serial == IgnoreSerial; });
+        return PassiveGain(Without, Catalog, Id, 0);
+    }
     FLDCardTarget Place;
     if (!LDProgression::DefaultCardTarget(Content, OpponentBuild(Self, Content), FName(*Id), Place)) { return -1.; }
     const auto Bit = [](ELDCardVocab Key) { return 1u << uint32(Key); };
@@ -3082,59 +3018,6 @@ bool InsideCircle(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSna
     return Capture && FVector::Dist2D(Frame.Self.FootCm, Capture->FootCm) <= Detail::ToDouble(Catalog.Get().Parameters.CaptureRadiusCm);
 }
 
-uint8 PKOwnBetSide(const FLDPKView& PK, const FGuid& Self)
-{
-    const FLDPKBetView* Bet = PK.Bets.FindByPredicate([&Self](const FLDPKBetView& B) { return B.Spectator == Self; });
-    return Bet ? Bet->Side : 0;
-}
-
-uint8 PKBetSide(const FLDOpponentPublicMatch& Public, const FGuid& Self)
-{
-    const FLDPKView& PK = Public.PK;
-    if (Public.Phase != ELDMatchPhase::Rest || Public.Timeline.Step != ELDRestStep::Betting || PK.Serial == 0
-        || !Self.IsValid() || !PK.IsBettor(Self) || PKOwnBetSide(PK, Self) != 0 || PK.Entrants.IsEmpty())
-    {
-        return 0;
-    }
-    return PK.Entrants[0].Side;
-}
-
-const FLDOpponentUnit* PKThrowTarget(const FLDPKView& PK, uint8 BetSide, const TArray<FLDOpponentUnit>& Units,
-    double ThrowRangeCm)
-{
-    if (BetSide == 0) { return nullptr; }
-    for (const FLDPKEntrantView& Entrant : PK.Entrants)
-    {
-        if (!Entrant.bAlive || Entrant.Side == 0 || Entrant.Side == BetSide) { continue; }
-        const FLDOpponentUnit* Seen = Units.FindByPredicate([&Entrant, &PK, ThrowRangeCm](const FLDOpponentUnit& Unit)
-        {
-            return Unit.Kind == ELDOpponentUnitKind::Contender && Unit.ContenderId == Entrant.Contender
-                && FVector::Dist2D(Unit.FootCm, PK.ThrowAnchorCm) <= ThrowRangeCm;
-        });
-        if (Seen) { return Seen; }
-    }
-    return nullptr;
-}
-
-bool IsPKTeammate(const FLDPKView& PK, const FGuid& Self, const FGuid& Other)
-{
-    if (Self == Other) { return false; }
-    const FLDPKEntrantView* Mine = PK.FindEntrant(Self);
-    const FLDPKEntrantView* Theirs = PK.FindEntrant(Other);
-    return Mine && Theirs && Mine->Side != 0 && Mine->Side == Theirs->Side;
-}
-
-bool PKRingRetreat(const FLDPKParameters& Params, const FLDPKView& PK, const FVector& FootCm, int64 NowMs)
-{
-    if (PK.FightStartedAtMs <= 0 || NowMs < PK.FightStartedAtMs) { return false; }
-    const int64 ElapsedMs = NowMs - PK.FightStartedAtMs;
-    const double DistanceCm = FVector::Dist2D(FootCm, PK.ArenaCentreCm);
-    if (DistanceCm > LDPKRules::RingRadiusCm(Params, ElapsedMs)) { return true; }
-    double PreviewCm = 0;
-    int64 PreviewAtMs = 0;
-    return LDPKRules::RingPreview(Params, ElapsedMs, PreviewCm, PreviewAtMs) && DistanceCm > PreviewCm;
-}
-
 FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,
     FLDOpponentPolicyState& State)
 {
@@ -3402,15 +3285,41 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     // It stays below defending, holding and an active contest of the circle, and does not leave a camp fight it began.
     // On the point it waits for the landing instead of re-ordering the same walk.
     // B01 T04-03: a recovery orb in sight is picked up first by a body missing health or momentum, out of a camp fight.
+    // The pickup already chosen holds while it is still wanted, and its live walk holds while the point is out of sight
+    // (an orb above a ledge drops out of sight as the body walks under it); otherwise the body turned back to the other
+    // pickup at every decision and stood still between the two.
+    if (!State.PickupPOI.IsNone() && State.VisitEngagedAtMs == 0)
+    {
+        const FLDOpponentPOI* Kept = C.FindPOI(State.PickupPOI);
+        const bool bOrb = Kept && Kept->Kind == ELDOpponentPOIKind::RecoveryOrb
+            && (C.Self.HpP2 < C.Self.MaxHpP2 || C.Self.MomentumP2 < C.Self.MaxMomentumP2) && C.CanAttempt(FContext::PathKey(Kept->Id));
+        const bool bDrop = Kept && Kept->Kind == ELDOpponentPOIKind::Airdrop && C.AirdropTarget() == Kept;
+        if (bOrb || bDrop)
+        {
+            EndVisit(State, false);
+            Body(ApproachPickup(C, *Kept, bOrb ? C.RecoveryRadiusCm : C.AirdropRadiusCm));
+            return bOrb ? Finish(EMode::Disengage, EReason::Recover) : Finish(EMode::Airdrop, EReason::ContestAirdrop);
+        }
+        const auto& Order = Frame.Order;
+        if (!Kept && Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI == State.PickupPOI)
+        {
+            EndVisit(State, false);
+            Body(Hold(C));
+            return Finish(EMode::Disengage, EReason::Recover);
+        }
+        State.PickupPOI = NAME_None;
+    }
     if (const FLDOpponentPOI* Orb = State.VisitEngagedAtMs == 0 ? C.RecoveryOrbTarget() : nullptr)
     {
         EndVisit(State, false);
+        State.PickupPOI = Orb->Id;
         Body(ApproachPickup(C, *Orb, C.RecoveryRadiusCm));
         return Finish(EMode::Disengage, EReason::Recover);
     }
     if (const FLDOpponentPOI* Drop = State.VisitEngagedAtMs == 0 ? C.AirdropTarget() : nullptr)
     {
         EndVisit(State, false);
+        State.PickupPOI = Drop->Id;
         Body(ApproachPickup(C, *Drop, C.AirdropRadiusCm));
         return Finish(EMode::Airdrop, EReason::ContestAirdrop);
     }

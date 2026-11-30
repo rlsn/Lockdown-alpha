@@ -187,30 +187,11 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     {
         return false;
     }
-    // #198: PK sign-up is the last part of every PK rest build window (R1-R2).
-    if (!Check.Require(P.RestSignupMs > 0 && P.RestSignupMs <= P.RestBuildMs && P.RestSignupMs <= P.RestOpeningBuildMs,
-        TEXT("REST.SignupSec"), TEXT("PK sign-up must fit inside every rest build window")))
-    {
-        return false;
-    }
     // Turf Rush: the delivery channel ends before a dropped emblem leaves, and both gate and pickup disks are positive.
     if (!Check.Require(P.TurfDeliverMs < P.TurfDropKeepMs && P.TurfDropKeepMs < P.ShowdownDurationMs
             && P.TurfCooldownMs < P.ShowdownDurationMs && P.TurfRespawnMs < P.ShowdownDurationMs
             && N.LT(N.Value(0), N.Value(P.TurfDeliveryRadiusCm)) && N.LT(N.Value(0), N.Value(P.TurfPickupRadiusCm)),
             TEXT("TURF"), TEXT("turf, delivery, drop and respawn clocks or radii are inconsistent")))
-    {
-        return false;
-    }
-    // #198 PK ring: the shrink steps are ordered and end before the PK cap, and every ring lies strictly inside the last.
-    if (!Check.Require(P.PKRingShrinkStartMs > 0 && P.PKRingShrinkStartMs < P.PKRingMidMs && P.PKRingMidMs < P.PKRingFinalMs
-            && P.PKRingFinalMs < P.RestPKMaxMs && P.PKRingPreviewMs > 0 && P.PKRingTickMs > 0,
-            TEXT("PK.RingFinalSec"), TEXT("ring shrink steps must be ordered and finish before the PK cap"))
-        || !Check.Require(N.LT(N.Value(0), N.Value(P.PKRingFinalRadiusCm))
-            && N.LT(N.Value(P.PKRingFinalRadiusCm), N.Value(P.PKRingMidRadiusCm))
-            && N.LT(N.Value(P.PKRingMidRadiusCm), N.Value(P.PKArenaRadiusCm)),
-            TEXT("PK.RingFinalRadiusCm"), TEXT("ring radii must shrink strictly inside the arena"))
-        || !Check.Require(N.LT(N.Value(0), N.Value(P.ThrowRadiusCm)) && N.LT(N.Value(0), N.Value(P.ThrowRangeCm)),
-            TEXT("THROW"), TEXT("throw radius and range must be positive")))
     {
         return false;
     }

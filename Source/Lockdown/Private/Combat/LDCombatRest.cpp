@@ -4,7 +4,6 @@
 #include "Combat/LDAttributeProjection.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDGameMode.h"
-#include "PK/LDPKDirector.h"
 
 // Rest phases: the Combat side of the phase-boundary resource policy and of the combat-free rest on the city map. Field
 // bodies have no isolation group; rest lives share one group and never affect one another or the frozen world. A frozen
@@ -18,17 +17,11 @@ bool ALDCombatDirector::IsIsolated(const FGuid& SourceEntity, const FLDBodyComba
         && SourceEntity != Target.Victim.EntityId) { return true; }
 #endif
     if (IsOutOfGroup(SourceEntity,Target)) { return true; }
-    // Sharing visibility is not permission to damage/control another trainee (or oneself through a released effect).
-    if (Target.IsolationGroup == ALDGameMode::RestIsolationGroup() && !Target.bTrainingDummy) { return true; }
-    // #198 session D: PK friendly fire is off; a body still affects itself.
-    if (Target.PKSide==0 || SourceEntity==Target.Victim.EntityId) { return false; }
-    uint8 SourceSide=0;
-    if (const FLDBodyCombatState* Source=FindEntityBody(SourceEntity)) { SourceSide=Source->PKSide; }
-    else if (const ALDGameMode* Mode=Core(); Mode && Mode->PKDirector && Mode->PKDirector->IsArenaActive())
-    {
-        SourceSide=Mode->PKDirector->SideOf(SourceEntity);
-    }
-    return SourceSide!=0 && SourceSide==Target.PKSide;
+    // #406 rest training: the camps of a rest are training targets and fight back, but PvP stays off: a rest life is
+    // reached only by a camp member's effect (never another rest life's, nor its own released effect).
+    if (Target.IsolationGroup != ALDGameMode::RestIsolationGroup() || Target.Victim.Kind != ELDVictimKind::Contender) { return false; }
+    const FLDCombatEntityRecord* Source=FindRecord(SourceEntity);
+    return !Source || Source->Kind != ELDVictimKind::CampMember;
 }
 
 bool ALDCombatDirector::ActingGroup(const FGuid& Entity, FGuid& OutGroup) const
@@ -45,11 +38,6 @@ bool ALDCombatDirector::ActingGroup(const FGuid& Entity, FGuid& OutGroup) const
         // A contender between lives keeps the group of the space it is in: its released effects never cross it.
         const ALDGameMode* Mode=Core();
         if (Mode && Mode->IsInRestSpace(Entity)) { OutGroup=ALDGameMode::RestIsolationGroup(); }
-        // #198 session D: an entrant between lives during the PK keeps the PK group.
-        else if (Mode && Mode->PKDirector && Mode->PKDirector->IsArenaActive() && Mode->PKDirector->SideOf(Entity)!=0)
-        {
-            OutGroup=Mode->PKDirector->GetGroup();
-        }
     }
     return true;
 }
@@ -71,9 +59,9 @@ bool ALDCombatDirector::SetRestIsolation(const FLDCombatBodyRef& Ref, bool bRest
     const ALDGameMode* Mode=Core();
     FLDBodyCombatState* Body=FindBody(Ref);
     if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None
-        || !Body || Body->bPendingDeath || Ref.Victim.Kind!=ELDVictimKind::Contender)
+        || !Body || Body->bPendingDeath || (Ref.Victim.Kind!=ELDVictimKind::Contender && Ref.Victim.Kind!=ELDVictimKind::CampMember))
     {
-        Error=TEXT("Rest isolation needs a living contender body and the current RespawnsAndWorld permit.");
+        Error=TEXT("Rest isolation needs a living contender or camp body and the current RespawnsAndWorld permit.");
         return false;
     }
     const FGuid Group=bRest ? ALDGameMode::RestIsolationGroup() : FGuid();
@@ -241,79 +229,4 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
     ++Body.StateRevision;
     MarkViewChanged(Body.Victim.EntityId);
     return RefreshTemporary(Body,Actor,NowMs,Error);
-}
-
-bool ALDCombatDirector::PrepareTrainingDummy(ALDCharacter& Body, const FLDVictimKey& Victim, uint8 Level,
-    const FLDGameplayWritePermit& Permit, FLDBodyCombatState& Out, FString& Error) const
-{
-    const FLDDemoContentSnapshot* Content=Catalog();
-    if (!Content || Level==0 || Victim.Life!=1 || FindRecord(Victim.EntityId))
-    {
-        Error=TEXT("A training dummy is a fresh entity of a known chassis level.");
-        return false;
-    }
-    if (!PrepareContenderBody(Body,Victim,Permit,Out,Error)) { return false; }
-    // The existing contender chassis at the owner's current level, without any build (coordinator decision).
-    const auto Projected=LDAttributeProjection::Project(FLDAttributeBuildValues(Level,{}),*Content);
-    if (!Projected.IsSuccess())
-    {
-        Error=TEXT("The training dummy's chassis is invalid: ")+Projected.Error.Field+TEXT(": ")+Projected.Error.Message;
-        return false;
-    }
-    const FLDAttributeProjection& Chassis=Projected.Value.GetValue();
-    Out.BuildProjection=Chassis;
-    Out.AttributeProjection=Chassis;
-    Out.Resources.HpP2=Out.Resources.MaxHpP2=Chassis.Final.MaxHPP2;
-    Out.Resources.MomentumP2=Content->Get().Parameters.Momentum.StartP2;
-    if (Out.PublicFacts.IsSet()) { Out.PublicFacts->Level=Level; }
-    Out.IsolationGroup=ALDGameMode::RestIsolationGroup();
-    Out.bTrainingDummy=true;
-    Error.Reset();
-    return true;
-}
-
-bool ALDCombatDirector::ResetTraining(const FGuid& OwnerId, const FGuid& Dummy, const FLDGameplayWritePermit& Permit, FString& Error)
-{
-    const ALDGameMode* Mode=Core();
-    if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None)
-    {
-        Error=TEXT("A training reset needs the current RespawnsAndWorld permit.");
-        return false;
-    }
-    const int64 NowMs=Mode->GetAuthorityNowMs();
-    for (const FGuid& Entity : {OwnerId,Dummy})
-    {
-        CancelEntityEffects(Entity);
-        ALDCharacter* Actor=nullptr;
-        FLDBodyCombatState* Body=FindEntityBody(Entity,&Actor);
-        if (!Body || Body->bPendingDeath)
-        {
-            Error=TEXT("A training reset needs the owner's rest body and its dummy.");
-            return false;
-        }
-        if (!ClearBodyForPhase(*Body,Actor,NowMs,Error)) { return false; }
-        Body->Resources.HpP2=Body->Resources.MaxHpP2;
-        Body->Resources.MomentumP2=Catalog()->Get().Parameters.Momentum.StartP2;
-        Body->MomentumMicroP2=0;
-        Body->MomentumEngagedAtMs.Reset();
-        Body->FightStartedAtMs=0;
-        Body->ComboStep=0;
-        ++Body->Resources.Revision;
-    }
-    FTrainingCombo& Combo=TrainingCombos.FindOrAdd(OwnerId);
-    if (Combo.TotalP2>0) { Combo.PreviousTotalP2=Combo.TotalP2; }
-    Combo.DummyId=Dummy;
-    Combo.Lines.Reset();
-    Combo.TotalP2=0;
-    Combo.FirstAtMs=0;
-    Combo.LastAtMs=0;
-    Combo.bLiveDirty=true;
-    Combo.bFinishPending=false;
-    return ReadyAllForPhase(OwnerId,Permit,Error);
-}
-
-void ALDCombatDirector::RetireTrainingEntity(const FLDCombatBodyRef& Body)
-{
-    RetireBodyForPhase(Body);
-    Records.Remove(Body.Victim.EntityId);
 }

@@ -56,11 +56,16 @@ public:
     // Driver step planning: the earliest pending refresh, Boss appearance or Boss departure, converted from field progress
     // T to authority ms (#198); MAX_int64 when none or while a rest pauses the field.
     int64 NextRefreshDueMs() const;
-    // #198 rest: freezes every living member (Combat suspends it; no motion, intent or contact) and, at the return, drops
-    // targets and paths so members choose again with their kept HP. RespawnsAndWorld permit. A Boss whose leave instant
-    // the rest entry reached leaves first (#198 outer §5: never into the final field).
-    bool FreezeForRest(const FLDGameplayWritePermit& Permit, FString& Error);
+    // #198 rest: freezes the world (Combat suspends a body; no motion, intent or contact) and, at the return, drops
+    // targets and paths so members choose again. RespawnsAndWorld permit. A Boss whose leave instant the rest entry
+    // reached leaves first (#198 outer §5: never into the final field). #406 rest training: in a mid rest (bTraining)
+    // the camp members are not frozen but join the rest group: they can be hit and fight back, never below 1 HP and
+    // without rewards; the Boss and the dealer stay frozen. The next field's reset stands every group anew (full, at
+    // home). The opening rest freezes everything: its camps are still standing up and no field reset follows it.
+    bool FreezeForRest(bool bTraining, const FLDGameplayWritePermit& Permit, FString& Error);
     bool ThawAfterRest(const FLDGameplayWritePermit& Permit, FString& Error);
+    // RespawnsAndWorld in a rest: a training member that walked home resets there, as in the field.
+    bool AdvanceRestTraining(const FLDGameplayWritePermit& Permit, FString& Error);
     // The final field runs on the field streets with none of the field's monsters (App Spec §2.2): at its entry
     // (RespawnsAndWorld) every camp body, the Boss and the dealer leave, and no camp stands again this match.
     bool ClearForFinal(const FLDGameplayWritePermit& Permit, FString& Error);
@@ -183,6 +188,8 @@ private:
     int32 NextInitialCamp = MAX_int32;
     // Between FreezeForRest and ThawAfterRest.
     bool bRestFrozen = false;
+    // #406: the camp members training in the current rest (only they decide and act until the thaw).
+    TSet<FGuid> RestTrainees;
     // Set by ClearForFinal: no camp refreshes and no Boss step for the rest of the match.
     bool bFinalCleared = false;
     // The field segment whose reset began, and how many camps (roster order) of it have retired their old bodies.

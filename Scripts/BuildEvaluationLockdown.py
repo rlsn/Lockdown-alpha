@@ -58,8 +58,8 @@ GUID = re.compile(r"\b[0-9A-F]{32}\b")
 DEFINITION = re.compile(r"^[a-z][a-z0-9_]*$")
 P2 = re.compile(r"^-?\d+\.\d{2}$")
 SLOTS = ("Q", "W", "E")
-# Build windows of duel_site: the opening rest R0 (once every unlocked slot holds a delivery, before the field supply) and
-# the field (once the supply's level is reached and every unlocked slot holds a delivery).
+# Build windows of duel_site: the opening rest R0 (after the supply, which arrives there; cards, deliveries and points) and
+# the field (points only: the server refuses cards and deliveries to a living field body).
 WINDOWS = ("opening_rest", "field")
 # Y25's element choices and their authority log names (LDLog::EnumName of ELDDemoElement).
 ELEMENTS = {"fire": "Fire", "water": "Water", "electric": "Electric"}
@@ -80,6 +80,8 @@ REQUIRED_FIELDS = {"install": ("card", "target"), "uninstall": ("card",), "alloc
                    "deliver": ("delivery", "slot")}
 # Spec §5: these never open on the field.
 REST_ONLY = ("respec",)
+# Build steps a living field body may not take (the server's FieldBuild refusal).
+FIELD_CLOSED = ("install", "uninstall", "deliver")
 # Decisions a plan may name that the current runtime does not carry out as planned, with the reason; the plan is refused
 # as UnsupportedDecision. Build steps by their step name.
 UNPLANNABLE = {
@@ -403,7 +405,9 @@ def _side_build(plan, role):
 
 def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
     """What a planned build needs, and what duel_site provably cannot give it. Cards come only from the plan's level cards,
-    received on the field with the supply; a skill a card names is one an earlier deliver step placed.
+    received with the supply at the start of the opening rest; a skill a card names is one an earlier deliver step placed.
+    Cards and deliveries change only in a rest (the server refuses them to a living field body), and the opening rest
+    opens only Q; the field may only allocate points.
     keep_unspent: the plan leaves every earned point unspent (a bare build), so its point steps must net to zero."""
     params = caps["scenarios"]["duel_site"]["parameters"]
     rows = caps["mechanics"]
@@ -445,12 +449,13 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
             problem(f"{card} is a {row.get('kind')}, not a card")
             continue
         if kind in REST_ONLY and at != "opening_rest":
-            problem("a rest-window command (spec §5); duel_site has no rest window after the supply")
+            problem("a rest-window command (spec §5); duel_site has no rest window after the opening one")
+            continue
+        if kind in FIELD_CLOSED and at == "field":
+            problem("cards and deliveries change only in a rest (FieldBuild); duel_site's only rest is the opening one")
             continue
         if kind == "install":
-            if at == "opening_rest":
-                problem("no card is owned in the opening rest: the level cards arrive with the field supply")
-            if at != "opening_rest" and installed.get(card, 0) >= received.get(card, 0):
+            if installed.get(card, 0) >= received.get(card, 0):
                 problem(f"no stored copy of {card}: the level cards give {received.get(card, 0)}")
             if sum(installed.values()) >= capacity:
                 problem(f"the workshop of level {level} holds {capacity} cards")
@@ -477,9 +482,8 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
             if wrong:
                 problem(f"{wrong} are not stats")
             allocated += sum(step["points"].values())
-            budget = params["opening_points"] if at == "opening_rest" else earned
-            if allocated > budget:
-                problem(f"{allocated} points allocated by here; {'the opening rest holds' if at == 'opening_rest' else 'the supply earns'} {budget}")
+            if allocated > earned:
+                problem(f"{allocated} points allocated by here; the supply earns {earned}")
         elif kind == "respec":
             if not allocated:
                 problem("no point is allocated by an earlier step")
@@ -490,7 +494,7 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
             if delivery.get("kind") != "delivery" or delivery.get("slot") != step["slot"]:
                 problem(f"{step['delivery']} is not a crafted delivery of slot {step['slot']}")
             elif slot_index >= unlocked:
-                problem(f"slot {step['slot']} is not unlocked {'in the first field' if at == 'field' else 'in the opening rest'}")
+                problem(f"slot {step['slot']} is not unlocked: the opening rest opens only Q")
             elif placed.get(step["slot"]) == step["delivery"]:
                 problem(f"slot {step['slot']} already holds {step['delivery']}")
             else:
@@ -782,7 +786,8 @@ def build_problems(events, ids, plan, contenders, t_out, caps):
                             "(a planned build sends nothing else)")
         supplied = [int(fields["t"]) for tag, fields in own if tag == "LD_REWARD" and fields.get("cause") == "dev_fixture"
                     and fields.get("t", "").isdigit()]
-        field_from = max([field_at or 0] + supplied)
+        if field_at is not None and any(at >= field_at for at in supplied):
+            problems.append(f"PlanNotReached: the {role} supply arrived after the opening rest")
         previous = -1
         for index, (step, fields) in enumerate(zip(steps, builds)):
             label = f"the {role} build step {index + 1} ({step['step']})"
@@ -793,8 +798,8 @@ def build_problems(events, ids, plan, contenders, t_out, caps):
             previous = int(t)
             if field_at is not None and step["at"] == "opening_rest" and previous >= field_at:
                 problems.append(f"PlanNotReached: {label} committed after the opening rest")
-            if field_at is not None and step["at"] == "field" and previous < field_from:
-                problems.append(f"PlanNotReached: {label} committed before the field supply")
+            if field_at is not None and step["at"] == "field" and previous < field_at:
+                problems.append(f"PlanNotReached: {label} committed before the field")
             for key, value in expected_build(step, caps).items():
                 if fields.get(key) != value:
                     problems.append(f"PlanNotReached: {label} committed {key}={fields.get(key)}, planned {value}")

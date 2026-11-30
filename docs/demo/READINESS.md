@@ -5,7 +5,7 @@
 ## 结论
 
 **v0.14.2 Demo 主流程已完整接通，里程碑多人打包版实机总验收尚未完成。**
-运行流程：前端建房/加入 → Lobby（房主设 0–7 名 AI，房主免准备）→ 开局休息 R0 → 野外 1 → 休息 R1（含 PK）→ 野外 2 → 休息 R2（含 PK）→ 野外 3 → 休息 R3 → 终局抢地盘 → 唯一结果 → 房主带在线房间回 Lobby 开新局。
+运行流程：前端建房/加入 → Lobby（房主设 0–7 名 AI，房主免准备）→ 开局休息 R0 → 野外 1 → 休息 R1 → 野外 2 → 休息 R2 → 野外 3 → 休息 R3 → 终局抢地盘 → 唯一结果 → 房主带在线房间回 Lobby 开新局。
 
 - 当前运行输入（`SourceData\Demo\content.json` 与 `L_Demo`）为获批试玩输入，未经平衡测试。
 - 自动化门禁覆盖 `370` 项 Python 测试与 `543` 项原生 `Lockdown.Rules` 测试；联机场景均在同机回环连接上验证。
@@ -25,4 +25,4 @@
 | 喷漆、守护与终局 | 三块地盘产出徽章、运输交付、掉落拾取、同刻与超时只按目标数据裁决；规则 `DemoCapture.*`、`TurfRush.*`、`DemoOpponentPolicy.TurfRush`；场景 Capture / Opponent | 平衡数值未验证；终局 HUD 已图标优先，徽章与投递口专用图标待美术 |
 | 视野与小地图 | 服务器稀疏 `FLDWorldView` 白名单、客户端距离场迷雾、单次静态底图 + 矮墙虚线/实时坡道箭头语义层 + 高地 `OwnFootZ` 视口框、`VISION.SightGraceSec`；规则 `DemoVision.*`、`ViewPrivacySchema`、`Minimap.*`；场景 Vision | 坡顶水平平台边缘整数层阶视野规则待独立工单收口 |
 | 界面、设置与复盘 | 96 DPI 字阶、LoL 百血/千血分格缓冲头顶条、墙后 25% 剪影、三态奖励分流与交战自动折叠、技能实时总伤与 `Alt` 公式展开、工坊第 0 帧收敛、全员战术 Tab 板、赛后全员构筑切换与伤害占比条、Schema 25 本地设置（含窗口模式/分辨率/帧率上限/色弱模式）；规则 `HUD*`、`WorldLabels.*`、`LocalSettings*`、`LocalDisplay*`；场景 Frontend | 新版工坊、三态牌面与音效混音尚待打包版全屏人工审阅 |
-| 对手 AI 与评估 | `ALDOpponentController` + `LDOpponentPolicy`（打野、PK、选牌、加点、双关键石聚焦、目标争夺、争旗回防）与 `BuildEvaluation` Harness；规则 `DemoOpponentPolicy.*`、`BuildEvaluation*`；场景 Opponent | 满员打包版全流程（含 R1/R2 PK）待里程碑复跑 |
+| 对手 AI 与评估 | `ALDOpponentController` + `LDOpponentPolicy`（打野、选牌、加点、双关键石聚焦、目标争夺、争旗回防）与 `BuildEvaluation` Harness；规则 `DemoOpponentPolicy.*`、`BuildEvaluation*`；场景 Opponent | 满员打包版全流程待里程碑复跑 |
