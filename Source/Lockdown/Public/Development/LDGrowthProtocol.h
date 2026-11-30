@@ -271,6 +271,8 @@ struct LOCKDOWN_API FLDCardOfferView
     UPROPERTY() uint16 Ordinal = 0;
     UPROPERTY() uint64 OfferRevision = 0;
     UPROPERTY() ELDCardOfferSource Source = ELDCardOfferSource::None;
+    // The level the offer was drawn at.
+    UPROPERTY() uint8 Level = 0;
     UPROPERTY() TArray<FName> Options;
 };
 

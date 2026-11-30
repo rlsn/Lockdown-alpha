@@ -35,16 +35,16 @@ public:
     bool IsServiceShown() const;
     // #198 rest services: respec sends at once and refuses locally with the reason it toasts.
     bool Respec();
-    // The card offer (spec §6.4): a pick takes the card (installed on its form's place in the same commit when one is free,
-    // LDProgression::DefaultCardTarget), reroll redraws the offer, skip lets it go.
-    bool PickCardOffer(int32 Index);
-    // The build ring's drag: the card at Index is picked and installed in the same commit on the skill in server slot Slot.
+    // The card offers (spec §6.4), each named by its id (the head or a banked batch): a pick takes the card, installed in the
+    // same commit on its suggested place (LDProgression::DefaultCardTarget) when bInstall and one is free, else kept in the
+    // library; a reroll redraws that batch.
+    bool PickCard(const FGuid& Offer,int32 Index,bool bInstall);
+    // The page's drag: the card at Index is picked and installed in the same commit on the skill in server slot Slot.
     // A build card the slot cannot take (LDHUD::CraftPreview) is refused locally with the reason it toasts.
-    bool PickCardOfferOn(int32 Index,uint8 Slot);
-    // The build ring's delivery picker: puts the crafted row Row into server slot Slot (SetDelivery), open whenever learning is.
+    bool PickCardOn(const FGuid& Offer,int32 Index,uint8 Slot);
+    // The skill row's delivery strip: puts the crafted row Row into server slot Slot (SetDelivery), open whenever learning is.
     bool SetDelivery(uint8 Slot,FName Row);
-    bool RerollCardOffer();
-    bool SkipCardOffer();
+    bool RerollCards(const FGuid& Offer);
     // Spec §3.13 rest shop (a stocked shop in a rest while the ring is open): buying a slot, the skill point and a refresh send
     // at once, paid in unspent stat points. Each refuses locally with the reason it toasts.
     bool BuyShopSlot(int32 Index);
@@ -68,10 +68,6 @@ private:
     const FLDDemoContentDefinitions* LatestContent=nullptr;
     LDHUD::FSlotKeys SlotKeys;
     LDHUD::FBuildGateView Gate;
-    // The decisions the commands act on, taken from the latest view.
-    FGuid ShownCardOffer;
-    uint64 ShownCardRevision=0;
-    TArray<FName> ShownCardOptions;
     uint64 PendingRequest=0;
     uint32 Answers=0;
     bool bOpen=false;
@@ -80,15 +76,15 @@ private:
     bool Usable() const;
     // A request in flight.
     bool IsEngaged() const;
-    // The guards every card offer command carries (the shown offer's id and revision), or false with the toast.
-    bool CardOfferCommand(ELDBuildCommandKind Kind,FLDBuildCommand& Out);
+    // The drawn offer Offer names in the latest view (the head or a banked batch).
+    const FLDCardOfferView* OfferOf(const FGuid& Offer) const;
+    // The guards every card offer command carries (the named batch's id and revision), or false with the toast.
+    bool CardOfferCommand(ELDBuildCommandKind Kind,const FGuid& Offer,FLDBuildCommand& Out);
     bool IsShopOffered() const;
     bool ShopCommand(ELDBuildCommandKind Kind,FLDBuildCommand& Out);
     // Why a rest service is refused now: the gate's reason, then the local checks (unspent points, an outstanding offer,
     // nothing allocated); empty when it may be sent.
     FString RespecRefusal() const;
-    // Takes the decisions from the latest view.
-    void Refresh();
     bool Send(FLDBuildCommand Command);
     void ShowFinal(const FLDBuildReceipt& Receipt);
     void FinishRequest();

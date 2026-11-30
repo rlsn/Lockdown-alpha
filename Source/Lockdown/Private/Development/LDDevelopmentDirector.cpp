@@ -432,6 +432,7 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
         View.CardOffer.Ordinal = Offer.Ordinal;
         View.CardOffer.OfferRevision = Offer.Revision;
         View.CardOffer.Source = Offer.Source;
+        View.CardOffer.Level = Offer.Level;
         View.CardOffer.Options = Offer.Options;
     }
     for (const FLDCardOfferState& Offer : Progression.BankedOffers)
@@ -441,6 +442,7 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
         Row.Ordinal = Offer.Ordinal;
         Row.OfferRevision = Offer.Revision;
         Row.Source = Offer.Source;
+        Row.Level = Offer.Level;
         Row.Options = Offer.Options;
     }
     View.CardRerolls = LDProgression::CardRerollsLeft(Progression);

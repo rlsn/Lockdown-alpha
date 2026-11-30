@@ -82,6 +82,8 @@ struct FLDCardOfferState
 {
     FGuid OfferId;
     uint16 Ordinal = 0;
+    // The contender's level when the offer was drawn (the page names a level-up batch by it).
+    uint8 Level = 0;
     ELDCardOfferSource Source = ELDCardOfferSource::None;
     TArray<FName> Options;
     uint64 Revision = 0;

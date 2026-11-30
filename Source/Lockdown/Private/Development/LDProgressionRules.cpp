@@ -1185,6 +1185,7 @@ ELDGrowthReason LDProgression::RefreshCardOffer(const FLDDemoContentDefinitions&
     {
         Offer.Ordinal = uint16(Progression.CardOffersEarned - (Progression.CardQueue.Num() - 1 - Index));
         Offer.Source = Progression.CardQueue[Index];
+        Offer.Level = Build.Level;
         if (const ELDGrowthReason Reason = DrawCardOfferForSource(Content, Build, Offer.Source,
             CardOfferSeed(MatchSecret, Contender, Offer.Ordinal, 0), Offer.Options); Reason != ELDGrowthReason::None)
         {

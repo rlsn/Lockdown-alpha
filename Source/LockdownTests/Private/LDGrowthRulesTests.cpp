@@ -842,7 +842,7 @@ bool GrowthTestRunPrivacy(FAutomationTestBase& Test)
         {TEXT("Serial"), TEXT("DefinitionId"), TEXT("OfferOrdinal"), TEXT("Target")});
     bGood &= GrowthTestExactFields(Test, FLDCardTargetView::StaticStruct(), {TEXT("Kind"), TEXT("Active"), TEXT("Element")});
     bGood &= GrowthTestExactFields(Test, FLDCardOfferView::StaticStruct(),
-        {TEXT("OfferId"), TEXT("Ordinal"), TEXT("OfferRevision"), TEXT("Source"), TEXT("Options")});
+        {TEXT("OfferId"), TEXT("Ordinal"), TEXT("OfferRevision"), TEXT("Source"), TEXT("Level"), TEXT("Options")});
     bGood &= GrowthTestExactFields(Test, FLDFieldRewardView::StaticStruct(),
         {TEXT("Event"), TEXT("Serial"), TEXT("XP"), TEXT("Result")});
     bGood &= Test.TestFalse(TEXT("The owner growth view carries no object, delegate or unordered container"),
@@ -2518,6 +2518,7 @@ bool FLDGrowthCardsBankedTest::RunTest(const FString& Parameters)
     {
         bGood &= TestEqual(FString::Printf(TEXT("Banked %d keeps its ordinal"), Index), int32(Bank.BankedOffers[Index].Ordinal), Index + 2);
         bGood &= TestEqual(FString::Printf(TEXT("Banked %d has three options"), Index), Bank.BankedOffers[Index].Options.Num(), 3);
+        bGood &= TestEqual(FString::Printf(TEXT("Banked %d names the level it was drawn at"), Index), int32(Bank.BankedOffers[Index].Level), int32(Build.Level));
         Ids.Add(Bank.BankedOffers[Index].OfferId);
     }
     bGood &= TestEqual(TEXT("Each batch has its own id"), Ids.Num(), 4);

@@ -21,7 +21,7 @@ bool ULDChoicesPanel::ClosePanel()
 {
     // Closing only closes the ring: the offers and any submitted request keep their state.
     bOpen=false;
-    Fold.Closed();Refresh();return true;
+    Fold.Closed();return true;
 }
 bool ULDChoicesPanel::IsServiceShown() const
 {
@@ -58,33 +58,35 @@ void ULDChoicesPanel::Present(const FLDProgressionView& View,uint32 Match,uint32
     SlotKeys=Keys;
     Latest=View;LatestMatch=Match;LatestLife=Life;LatestStage=Stage;LatestContent=Content;
     Gate=Usable()?LDHUD::BuildGate(Stage,LifePhase):LDHUD::FBuildGateView();
-    Refresh();
 }
-void ULDChoicesPanel::Refresh()
+const FLDCardOfferView* ULDChoicesPanel::OfferOf(const FGuid& Offer) const
 {
-    // The ring shows exactly the current view: the guards every command carries follow it.
-    const bool bCards=Usable()&&Latest.bHasCardOffer&&!Latest.CardOffer.Options.IsEmpty();
-    ShownCardOffer=bCards?Latest.CardOffer.OfferId:FGuid();ShownCardRevision=bCards?Latest.CardOffer.OfferRevision:0;
-    ShownCardOptions=bCards?Latest.CardOffer.Options:TArray<FName>();
+    if(!Offer.IsValid()){return nullptr;}
+    if(Latest.bHasCardOffer&&Latest.CardOffer.OfferId==Offer){return &Latest.CardOffer;}
+    return Latest.BankedOffers.FindByPredicate([&Offer](const FLDCardOfferView& Each){return Each.OfferId==Offer;});
 }
-bool ULDChoicesPanel::CardOfferCommand(ELDBuildCommandKind Kind,FLDBuildCommand& Out)
+bool ULDChoicesPanel::CardOfferCommand(ELDBuildCommandKind Kind,const FGuid& Offer,FLDBuildCommand& Out)
 {
-    if(!Usable()||!Latest.bHasCardOffer||Latest.CardOffer.OfferId!=ShownCardOffer){return false;}
+    // The page shows exactly the current view: the guards every command carries are the named batch's id and revision.
+    const FLDCardOfferView* Shown=Usable()?OfferOf(Offer):nullptr;
+    if(!Shown||Shown->Options.IsEmpty()){return false;}
     if(PendingRequest){Tell(TEXT("上一个请求仍在处理中。"));return false;}
     if(!Gate.bCanCardOffer){Tell(TEXT("没有提交：")+Gate.CardOfferBlocked);return false;}
     Out=FLDBuildCommand();
-    Out.Kind=Kind;Out.OfferId=ShownCardOffer;Out.OfferRevision=ShownCardRevision;
+    Out.Kind=Kind;Out.OfferId=Shown->OfferId;Out.OfferRevision=Shown->OfferRevision;
     return true;
 }
-bool ULDChoicesPanel::PickCardOffer(int32 Index)
+bool ULDChoicesPanel::PickCard(const FGuid& Offer,int32 Index,bool bInstall)
 {
     FLDBuildCommand Command;
-    if(!ShownCardOptions.IsValidIndex(Index)||!CardOfferCommand(ELDBuildCommandKind::PickCard,Command)){return false;}
-    const FName Id=ShownCardOptions[Index];
+    if(!CardOfferCommand(ELDBuildCommandKind::PickCard,Offer,Command)){return false;}
+    const TArray<FName>& Options=OfferOf(Offer)->Options;
+    if(!Options.IsValidIndex(Index)){return false;}
+    const FName Id=Options[Index];
     if(!FLDDefinitionWire::Encode(Id,Command.Option)){Tell(TEXT("没有提交：这张牌的标识无效。"));return false;}
-    // Installed in the same commit on its form's place when there is one and a slot is free; the library keeps it otherwise.
+    // Installed in the same commit on its suggested place when there is one and a slot is free; the library keeps it otherwise.
     FLDCardTarget Target;
-    if(LatestContent&&!LDHUD::WorkshopFull(Latest,LatestContent)
+    if(bInstall&&LatestContent&&!LDHUD::WorkshopFull(Latest,LatestContent)
         &&LDProgression::DefaultCardTarget(*LatestContent,LDProgression::BuildFromView(*LatestContent,Latest),Id,Target))
     {
         Command.bInstallIfPossible=true;Command.CardTarget=Target.Kind;Command.Element=Target.Element;
@@ -93,11 +95,13 @@ bool ULDChoicesPanel::PickCardOffer(int32 Index)
     LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
 }
-bool ULDChoicesPanel::PickCardOfferOn(int32 Index,uint8 SlotIndex)
+bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex)
 {
     FLDBuildCommand Command;
-    if(!ShownCardOptions.IsValidIndex(Index)||!CardOfferCommand(ELDBuildCommandKind::PickCard,Command)){return false;}
-    const FName Id=ShownCardOptions[Index];
+    if(!CardOfferCommand(ELDBuildCommandKind::PickCard,Offer,Command)){return false;}
+    const TArray<FName>& Options=OfferOf(Offer)->Options;
+    if(!Options.IsValidIndex(Index)){return false;}
+    const FName Id=Options[Index];
     const FName Active=LDHUD::ActiveInSlot(Latest,SlotIndex);
     if(Active.IsNone()){Tell(TEXT("没有提交：这个技能槽还没有技能。"));return false;}
     if(LatestContent)
@@ -124,17 +128,12 @@ bool ULDChoicesPanel::SetDelivery(uint8 SlotIndex,FName Row)
     LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
 }
-bool ULDChoicesPanel::RerollCardOffer()
+bool ULDChoicesPanel::RerollCards(const FGuid& Offer)
 {
     FLDBuildCommand Command;
-    if(!CardOfferCommand(ELDBuildCommandKind::RerollCards,Command)){return false;}
+    if(!CardOfferCommand(ELDBuildCommandKind::RerollCards,Offer,Command)){return false;}
     if(Latest.CardRerolls<=0){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NoReroll));return false;}
     return Send(Command);
-}
-bool ULDChoicesPanel::SkipCardOffer()
-{
-    FLDBuildCommand Command;
-    return CardOfferCommand(ELDBuildCommandKind::SkipCards,Command)&&Send(Command);
 }
 FString ULDChoicesPanel::RespecRefusal() const
 {
@@ -210,17 +209,14 @@ bool ULDChoicesPanel::Send(FLDBuildCommand Command)
         if(PendingRequest==Expected){PendingRequest=0;}
         const FString Why=LDHUD::GrowthReasonText(Reason);
         Tell(TEXT("没有提交：")+(Why.IsEmpty()?FString(TEXT("原因未知")):Why));
-        Refresh();
         return false;
     }
     if(Answers==Before){PendingRequest=Request;}
-    Refresh();
     return true;
 }
 void ULDChoicesPanel::FinishRequest()
 {
     PendingRequest=0;
-    Refresh();
     // Every result reaches the player as a toast, whether the ring is open or not.
     Tell(ResultLine);ResultLine.Reset();
 }
