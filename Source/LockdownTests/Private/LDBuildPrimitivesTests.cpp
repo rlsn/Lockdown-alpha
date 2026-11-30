@@ -12,6 +12,9 @@
 #include "Combat/LDTacticalRules.h"
 #include "Combat/LDDashContactRules.h"
 #include "Combat/LDCombatSourceRules.h"
+#include "Combat/LDSkillCraft.h"
+#include "Combat/LDAttributeProjection.h"
+#include "Development/LDProgressionRules.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
 #include "Character/LDFlightTrailComponent.h"
@@ -23,6 +26,9 @@
 #include "Region/LDMapDefinition.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
+#include "Combat/LDGroundLanding.h"
+#include "World/LDWorldQueryTypes.h"
+#include "World/LDSpawnPlacement.h"
 #include "Vision/LDVisionDirector.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Components/CapsuleComponent.h"
@@ -33,6 +39,8 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Engine/Engine.h"
+#include "UnrealEngine.h"
+#include "AssetCompilingManager.h"
 #include "Engine/World.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -241,7 +249,7 @@ struct FLDBuildPrimitivesAccess
     }
     static const FLDSightGeometry& Sight(const ALDVisionDirector& Vision) { return Vision.Sight; }
     static bool BindReactionObserver(ALDGameMode& Mode, ALDPlayerController& Controller,
-        const TArray<TPair<FLDCombatBodyRef, ALDCharacter*>>& Bodies, FString& Error)
+        const TArray<TPair<FLDCombatBodyRef, ALDCharacter*>>& Bodies, FString& Error, TArray<FLDObservedUnitView>* OutUnits = nullptr)
     {
         Mode.MatchContext.Generation = 1;
         Mode.MatchContext.LedgerMatch = FGuid::NewGuid();
@@ -254,6 +262,8 @@ struct FLDBuildPrimitivesAccess
             Life.Life = Entry.Key.Victim.Life;
             Life.Body = Entry.Key;
             Life.Actor = Entry.Value;
+            Life.MotionBody = Entry.Key;
+            Life.MotionStreamId = FGuid::NewGuid();
         }
         ALDVisionDirector& Vision = *Mode.Vision;
         Vision.ActiveMatch = Mode.MatchContext;
@@ -279,7 +289,45 @@ struct FLDBuildPrimitivesAccess
         for (const FLDObservedTarget& Target : Targets) { Visible.Add(&Target); }
         TArray<FGuid> Removed;
         TArray<FLDObservedUnitView> Units;
-        return Observer.Ledger.Sample(Visible, Removed, Units, Error);
+        const bool bSampled = Observer.Ledger.Sample(Visible, Removed, Units, Error);
+        if (OutUnits) { *OutUnits = Units; }
+        return bSampled;
+    }
+    // Drops every contender, life and observer a previous BindReactionObserver registered.
+    static void ResetObservation(ALDGameMode& Mode)
+    {
+        Mode.Contenders.Reset();
+        Mode.Lives.Reset();
+        if (Mode.Vision) { Mode.Vision->Observers.Reset(); }
+    }
+    // Retires a registered body and everything the world still holds from earlier releases (one world, many casts).
+    static void ClearWorld(ALDCombatDirector& Driver)
+    {
+        // A bag stands as a native blocker (and a wall to its partner) until it is removed.
+        for (const FLDCombatBag& Bag : Driver.Bags)
+        {
+            if (AActor* Blocker = Bag.Blocker.Get()) { Blocker->Destroy(); }
+            if (AActor* Wall = Bag.WallBlocker.Get()) { Wall->Destroy(); }
+        }
+        Driver.PendingHits.Reset(); Driver.Projectiles.Reset(); Driver.Zones.Reset(); Driver.ContactMotion.Reset();
+        Driver.Bags.Reset(); Driver.Tapes.Reset(); Driver.Tethers.Reset(); Driver.Leaps.Reset(); Driver.GroundEffects.Reset();
+        Driver.ShardBursts.Reset(); Driver.AutoRecasts.Reset(); Driver.Fogs.Reset(); Driver.Chains.Reset();
+        Driver.GroundStates.Reset(); Driver.ReactionFacts.Reset(); Driver.PendingDeaths.Reset(); Driver.PendingContacts.Reset();
+        Driver.MonsterStrikes.Reset();
+    }
+    // What a release left in the world: flights, zones and traps, bags, tapes, ties, leaps, ground effects and states.
+    static int32 Placed(const ALDCombatDirector& Driver)
+    {
+        return Driver.Projectiles.Num() + Driver.Zones.Num() + Driver.Bags.Num() + Driver.Tapes.Num() + Driver.Tethers.Num()
+            + Driver.Leaps.Num() + Driver.GroundEffects.Num() + Driver.GroundStates.Num() + Driver.Fogs.Num() + Driver.ShardBursts.Num();
+    }
+    static void ObservedStatuses(const ALDCombatDirector& Driver, const ALDCharacter& Actor, const FLDBodyCombatState& Body, int64 NowMs,
+        TArray<FLDObservedStatus>& Out)
+    {
+        Driver.AppendObservedStatuses(Actor, NowMs, Out);
+        Driver.AppendKeywordStatuses(Body, NowMs, Out);
+        Driver.AppendMechanicsStatuses(Body, NowMs, Out);
+        Driver.AppendElementStatuses(Body, NowMs, Out);
     }
     static ELDReactionAssistDelivery SendReaction(ALDGameMode& Mode, const FLDCombatBodyRef& Setter, const FLDCombatBodyRef& Target,
         const FLDCombatBodyRef& Trigger, FLDReactionAssistView& Sent, FString& Error, FGuid Credit = FGuid())
@@ -339,11 +387,66 @@ struct FFixture
         }
     }
 
+    // The saved Demo world copied for play as Play in Editor copies it: its native collision, navigation and the map registry
+    // bound to them, so ground landings, dash probes and sweeps run as in a match.
+    UWorld* PlayDemoWorld(FAutomationTestBase& Test)
+    {
+        UPackage* Saved = LoadPackage(nullptr, LDDemoEntry::WorldMap, LOAD_None);
+        UWorld* Source = Saved ? UWorld::FindWorldInPackage(Saved) : nullptr;
+        if (!Source) { Test.AddError(TEXT("The saved Demo world does not load")); return nullptr; }
+        FlushAsyncLoading();
+        FAssetCompilingManager::Get().FinishAllCompilation();
+        int32 Instance = 100;
+        FString Name;
+        do { Name = UWorld::ConvertToPIEPackageName(LDDemoEntry::WorldMap, Instance++); } while (FindPackage(nullptr, *Name));
+        --Instance;
+        UWorld* Play = nullptr;
+        {
+            TGuardValue<bool> PlayWorld(GIsPlayInEditorWorld, true);
+            const FName PlayName(*Name);
+            UWorld::WorldTypePreLoadMap.FindOrAdd(PlayName) = EWorldType::Game;
+            UPackage* Package = CreatePackage(*Name);
+            Package->SetPackageFlags(PKG_PlayInEditor | PKG_NewlyCreated);
+            Package->SetPIEInstanceID(Instance);
+            Package->SetLoadedPath(Saved->GetLoadedPath());
+            Package->MarkAsFullyLoaded();
+            FSoftObjectPath::AddPIEPackageName(PlayName);
+            Play = UWorld::GetDuplicatedWorldForPIE(Source, Package, Instance);
+            UWorld::WorldTypePreLoadMap.Remove(PlayName);
+        }
+        if (!Play) { Test.AddError(TEXT("The Demo world does not copy for play")); return nullptr; }
+        Play->WorldType = EWorldType::Game;
+        Play->ClearFlags(RF_Standalone);
+        FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+        Context.PIEInstance = Instance;
+        Context.SetCurrentWorld(Play);
+        Play->InitWorld(UWorld::InitializationValues().AllowAudioPlayback(false).CreateAISystem(false).CreateFXSystem(false));
+        Play->InitializeActorsForPlay(FURL());
+        // One physics step builds the scene's query structure, as the first frame of play does.
+        Play->Tick(LEVELTICK_All, 1.f / 60.f);
+        return Play;
+    }
+
     // bSight: the world is bound as the Demo world (its map registry exists) with the registered sight of the approved
-    // geometry, so area, line, fog and projectile queries run as in a match; bodies are placed with Place.
-    bool Init(FAutomationTestBase& Test, bool bSight = false)
+    // geometry, so area, line, fog and projectile queries run as in a match; bodies are placed with Place. bDemoMap: the
+    // world is the saved Demo world itself (PlayDemoWorld) with its registered ground.
+    bool Init(FAutomationTestBase& Test, bool bSight = false, bool bDemoMap = false)
     {
         if (!LDTestApprovedFixture::Read(Test, Catalog)) { return false; }
+        if (bDemoMap)
+        {
+            World = PlayDemoWorld(Test);
+            FString Error;
+            ULDMapRegistry* Registry = World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
+            if (!Registry || !Registry->Rebuild(Error)) { Test.AddError(TEXT("The Demo world's registry: ") + Error); return false; }
+            Mode = World->SpawnActor<ALDGameMode>();
+            Driver = World->SpawnActor<ALDCombatDirector>();
+            if (!Mode || !Driver) { Test.AddError(TEXT("Fixture actors")); return false; }
+            FAccess::Bind(*Mode, *Driver, Catalog);
+            World->CopyGameState(Mode, nullptr);
+            Now(1000);
+            return InitSight(Test);
+        }
         const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
             .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
         UPackage* Package = nullptr;
@@ -400,6 +503,14 @@ struct FFixture
         const ALDVisionDirector& Vision = *Mode->Vision;
         // The first 13.5 x 13.5 m patch of one tier in the approved world, every sampled pair within 7 m in clear sight.
         int32 MixedTiers = 0, Blocked = 0, Other = 0;
+        const ULDMapRegistry* Native = World->GetSubsystem<ULDMapRegistry>();
+        FCollisionShape Capsule;
+        FName Surface;
+        if (Native && Native->Enabled())
+        {
+            if (!ULDMapRegistry::ContentCapsule(*Catalog, Capsule, Error)) { Test.AddError(TEXT("Approved capsule: ") + Error); return false; }
+            Surface = FName(*Native->GetGeometry()->Surfaces[0].Id);
+        }
         const auto Open = [&](const FVector2D& At, double& OutZ)
         {
             TArray<FVector> Feet;
@@ -413,6 +524,19 @@ struct FFixture
                     double Z = 0;
                     Terrain.Ground(Point, Z, Normal);
                     if (Terrain.Tier(Point) != Terrain.Tier(At)) { ++MixedTiers; return false; }
+                    // The saved Demo world (bDemoMap): every sample stands on legal native ground, clear of props.
+                    if (Native && Native->Enabled())
+                    {
+                        FLDLegalGround Legal;
+                        ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
+                        FString QueryError;
+                        FVector Floor;
+                        if (!Native->ResolveWalkableGround(Point, Floor)) { ++Other; return false; }
+                        Z = Floor.Z;
+                        if (!Native->QueryGround(Native->Revision(), FVector(Point.X, Point.Y, Z), Capsule, Surface, Legal, Failure, QueryError))
+                        { ++Other; return false; }
+                        Z = Legal.FootCm.Z;
+                    }
                     Feet.Emplace(Point.X, Point.Y, Z);
                 }
             }
@@ -449,6 +573,22 @@ struct FFixture
         double Z = Origin.Z;
         FVector Normal;
         if (Terrain.IsValid()) { Terrain.Ground(At, Z, Normal); }
+        // The saved Demo world: the legal standing pose on the native floor under the point, as a spawn places a body.
+        FVector Surface;
+        const ULDMapRegistry* Native = World->GetSubsystem<ULDMapRegistry>();
+        if (Native && Native->Enabled() && Native->ResolveWalkableGround(At, Surface))
+        {
+            FLDLegalGround Legal;
+            ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
+            FString Error;
+            if (Native->QueryGround(Native->Revision(), Surface, Body.GetCapsuleComponent()->GetCollisionShape(),
+                FName(*Native->GetGeometry()->Surfaces[0].Id), Legal, Failure, Error))
+            {
+                Body.SetActorLocation(LDSpawnPlacement::StandingOrigin(Legal));
+                return;
+            }
+            Z = Surface.Z;
+        }
         Body.SetActorLocation(FVector(At.X, At.Y, Z + Body.GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
     }
 
@@ -4757,6 +4897,582 @@ bool FLDCombatLibraryTetherTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The break settles: ") + Error, FAccess::AdvanceLibrary(*F.Driver, 1200, Error))) { return false; }
     bGood &= TestEqual(TEXT("Past its break length the tie is cut"), Ties.Num(), 0);
     return bGood;
+}
+
+// ---- The skill-combination release matrix: every crafted Q delivery with every build card the install rule lets it hold (one
+// copy and stacked to the workshop capacity), the pairs that share composed or released state, and a pairwise covering set
+// of the rest, each through the real ReleaseAbility in an open field with a legal target in reach.
+namespace LDBuildPrimitivesTests
+{
+namespace ReleaseMatrix
+{
+// The AddCopy case group a payload op merges in (one id per case of its switch), or -1 when AddCopy skips it.
+int32 CopyGroup(const FLDDemoEffectDefinition& Effect)
+{
+    using EOp = ELDDemoEffectOp;
+    switch (Effect.GetOp())
+    {
+    // A craft_cost row merges into the host's one bound row only when it binds health or a self slow.
+    case EOp::CraftCost: return Effect.RatioBp > 0 || Effect.SecondaryRatioBp > 0 || Effect.MultiplierBp > 0 ? 1 : -1;
+    case EOp::NoDamage: return 2;
+    case EOp::Damage: return 3;
+    case EOp::ZoneDamage: return 4;
+    case EOp::Shield: return 5;
+    case EOp::Heal: return 6;
+    case EOp::Burn: case EOp::Breach: case EOp::ZoneBurn: return 7;
+    case EOp::Slow: return 8;
+    case EOp::Stun: return 9;
+    case EOp::Knockback: return 10;
+    case EOp::Pull: return 11;
+    case EOp::DashBack: return 12;
+    case EOp::Dash: return 13;
+    case EOp::SelfBuff: return 14;
+    case EOp::HpDamage: return 15;
+    case EOp::ChainBounce: return 16;
+    case EOp::ProjectilePierce: return 17;
+    case EOp::MomentumGain: return 18;
+    case EOp::MomentumSteal: return 19;
+    case EOp::Rot: return 20;
+    case EOp::Zone: return 21;
+    case EOp::ZoneSlow: return 22;
+    case EOp::Bag: return 23;
+    case EOp::ContactTrap: return 24;
+    case EOp::Flight: return 25;
+    case EOp::WallBounce: return 26;
+    case EOp::ControlGuard: return 27;
+    case EOp::AllIn: return 28;
+    case EOp::SlideOn: return 29;
+    case EOp::LockBreak: return 30;
+    case EOp::DualDamage: case EOp::ImpactMagic: case EOp::ZoneFollow: case EOp::TallyDouble: case EOp::PushCrash:
+    case EOp::PushTransfer: case EOp::PushRebound: case EOp::Tether: case EOp::ProjectileFan: case EOp::ZonePush: case EOp::Tape:
+    case EOp::BagSlide: case EOp::Demolish: case EOp::EscortBag: case EOp::Leap: case EOp::Flop: case EOp::LowHpAmp:
+    case EOp::GroundIce: case EOp::Charge:
+        return 31;
+    case EOp::Bleed: return 32;
+    case EOp::ReflectStance: return 33;
+    case EOp::DisplaceResist: return 34;
+    case EOp::ZoneSteady: return 35;
+    default: return LDSkillCraft::IsPayloadOp(Effect.GetOp()) ? 36 : -1;
+    }
+}
+
+// The release branches ReleaseAbility and StartSkillDelivery take for an op (several cards on one branch share its state).
+void ReleaseBranches(ELDDemoEffectOp Op, TArray<int32>& Out)
+{
+    using EOp = ELDDemoEffectOp;
+    switch (Op)
+    {
+    case EOp::Dash: case EOp::DashBack: Out.AddUnique(101); break;
+    case EOp::Leap: Out.AddUnique(102); break;
+    case EOp::Swap: Out.AddUnique(103); break;
+    case EOp::Bag: Out.AddUnique(104); Out.AddUnique(106); break;
+    case EOp::BagReflect: case EOp::BagSlide: case EOp::EscortBag: Out.AddUnique(104); break;
+    case EOp::ContactTrap: Out.AddUnique(105); Out.AddUnique(106); break;
+    case EOp::ImpactMagic: case EOp::Demolish: Out.AddUnique(106); break;
+    case EOp::Flight: case EOp::ProjectilePierce: case EOp::ProjectileReturn: case EOp::WallBounce: case EOp::ProjectileFan:
+        Out.AddUnique(107); break;
+    case EOp::Damage: case EOp::DualDamage: Out.AddUnique(108); break;
+    default: break;
+    }
+}
+
+TArray<int32> SharedState(const FLDDemoCardDefinition& Card)
+{
+    TArray<int32> Out;
+    for (const FLDDemoEffectDefinition& Effect : Card.Effects)
+    {
+        if (const int32 Group = CopyGroup(Effect); Group >= 0) { Out.AddUnique(Group); }
+        ReleaseBranches(Effect.GetOp(), Out);
+    }
+    return Out;
+}
+
+bool HasOp(TConstArrayView<const FLDDemoCardDefinition*> Cards, ELDDemoEffectOp Op)
+{
+    for (const FLDDemoCardDefinition* Card : Cards)
+    {
+        if (Card->Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op; })) { return true; }
+    }
+    return false;
+}
+
+FString Names(TConstArrayView<const FLDDemoCardDefinition*> Cards)
+{
+    FString Out;
+    for (const FLDDemoCardDefinition* Card : Cards) { Out += (Out.IsEmpty() ? TEXT("") : TEXT(" + ")) + Card->Id; }
+    return Out.IsEmpty() ? FString(TEXT("(no card)")) : Out;
+}
+
+struct FRun
+{
+    FFixture& F;
+    ALDPlayerController* Controller = nullptr;
+    const FLDDemoContentDefinitions& Defs;
+    uint8 Level = 1;
+    int32 Capacity = 0;
+    FLDCombatBodyRef Caster, Target;
+    int64 NowMs = 100000;
+    int32 Releases = 0, ExpectedRefusals = 0;
+    TArray<FString> Failures;
+    // Install refusals the rules require (Exclusive, MissingTerms, Uncastable, Full), by reason.
+    TMap<FString, int32> InstallRefusals;
+
+    FRun(FFixture& InF, const FLDDemoContentDefinitions& InDefs) : F(InF), Defs(InDefs) {}
+
+    void Fail(const FString& Label, const FString& What) { Failures.Add(Label + TEXT(": ") + What); }
+
+    FLDGrowthBuild StartFor(const FLDDemoAbilityDefinition& Blank) const
+    {
+        FLDGrowthBuild Build = LDProgression::StartBuild(Defs);
+        Build.Level = Level;
+        Build.Actives = {{FName(*Blank.Id), uint8(FMath::Max(LDProgression::CraftedSlot(Blank), 0))}};
+        return Build;
+    }
+
+    // The install rule on Build with Card added on Blank; the card joins Build when it fits.
+    LDProgression::FInstallCheck Install(FLDGrowthBuild& Build, const FLDDemoAbilityDefinition& Blank, const FLDDemoCardDefinition& Card)
+    {
+        FLDCardInstance& Owned = Build.Cards.AddDefaulted_GetRef();
+        Owned.Serial = Build.NextCardSerial++;
+        Owned.Id = FName(*Card.Id);
+        FLDCardTarget On;
+        On.Kind = ELDCardTargetKind::Skill;
+        On.Active = FName(*Blank.Id);
+        const LDProgression::FInstallCheck Check = LDProgression::CheckInstall(Defs, Build, Owned.Id, On, Owned.Serial);
+        if (Check.Fit == LDProgression::EInstallFit::Fits) { Owned.Target = On; }
+        else { Build.Cards.Pop(); --Build.NextCardSerial; }
+        return Check;
+    }
+
+    static const TCHAR* FitName(LDProgression::EInstallFit Fit)
+    {
+        using E = LDProgression::EInstallFit;
+        switch (Fit)
+        {
+        case E::Fits: return TEXT("Fits");
+        case E::Target: return TEXT("Target");
+        case E::Delivery: return TEXT("Delivery");
+        case E::MissingTerms: return TEXT("MissingTerms");
+        case E::Exclusive: return TEXT("Exclusive");
+        case E::Uncastable: return TEXT("Uncastable");
+        case E::Overstacked: return TEXT("Overstacked");
+        case E::Full: return TEXT("Full");
+        default: return TEXT("?");
+        }
+    }
+
+    void Refused(LDProgression::EInstallFit Fit) { ++InstallRefusals.FindOrAdd(FitName(Fit)); }
+
+    // The basic timing a registered body gets from its projected attack speed (RegisterBody).
+    bool Time(const FString& Label, FLDBodyCombatState& Body, const FLDDemoRational& AttackSpeed)
+    {
+        FLDBasicTimingInput Input;
+        Input.BaseAttackSpeed = Defs.Parameters.AttackSpeed.Base;
+        Input.CurrentAttackSpeed = AttackSpeed;
+        Input.BaseWindupMs = Defs.Parameters.BasicAttackWindupMs;
+        const FLDBasicTimingResult Timing = LDTactical::EvaluateBasicTiming(Input, *F.Catalog);
+        if (!Timing.IsSuccess()) { Fail(Label, TEXT("no basic timing: ") + Timing.Error.Message); return false; }
+        Body.BasicTiming = Timing.Value.GetValue();
+        return true;
+    }
+
+    // A fresh caster and target in the open patch: the target 1.5 m along +X, inside every crafted delivery's reach, and
+    // observed by the caster as a match's observation binding gives it.
+    bool Bodies(const FString& Label, FGuid& OutHandle, uint32& OutEpoch)
+    {
+        for (const FLDCombatBodyRef& Old : {Caster, Target})
+        {
+            if (ALDCharacter** Actor = F.Actors.Find(Old.Victim.EntityId))
+            {
+                FAccess::Bodies(*F.Driver).Remove(*Actor);
+                FAccess::Records(*F.Driver).Remove(Old.Victim.EntityId);
+                (*Actor)->Destroy();
+                F.Actors.Remove(Old.Victim.EntityId);
+            }
+        }
+        FAccess::ClearWorld(*F.Driver);
+        FAccess::ResetObservation(*F.Mode);
+        Caster = F.AddBody();
+        Target = F.AddBody(ELDVictimKind::Contender, 1000000000);
+        FString Error;
+        // The approved capsule, walking on the field's floor, as a spawned contender stands.
+        for (const FLDCombatBodyRef& Ref : {Caster, Target})
+        {
+            if (!F.Actor(Ref).ConfigureDemoMovement(*F.Catalog, Error)) { Fail(Label, TEXT("the body takes no approved capsule: ") + Error); return false; }
+        }
+        F.Place(Caster, 0, 0);
+        F.Place(Target, 150, 0);
+        for (const FLDCombatBodyRef& Ref : {Caster, Target})
+        {
+            UCharacterMovementComponent* Move = F.Actor(Ref).GetCharacterMovement();
+            Move->SetComponentTickEnabled(false);
+            Move->FindFloor(F.Actor(Ref).GetActorLocation(), Move->CurrentFloor, false);
+            Move->SetMovementMode(MOVE_Walking);
+            Move->SetBaseFromFloor(Move->CurrentFloor);
+        }
+        TArray<FLDObservedUnitView> Units;
+        if (!FAccess::BindReactionObserver(*F.Mode, *Controller, {{Caster, &F.Actor(Caster)}, {Target, &F.Actor(Target)}}, Error, &Units)
+            || Units.Num() != 1)
+        {
+            Fail(Label, TEXT("the caster does not observe its target: ") + Error);
+            return false;
+        }
+        OutHandle = Units[0].Handle;
+        OutEpoch = Units[0].ObservationEpoch;
+        return true;
+    }
+
+    // The action the accept path (ProcessDirect) builds for Blank's target mode toward the target.
+    FLDCombatAction ActionFor(const FLDDemoAbilityDefinition& Blank, const FGuid& Handle, uint32 Epoch, uint64 Token)
+    {
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Entry = ELDCombatEntry::Q;
+        Action.Source = SourceOf(ELDCombatSourceKind::Learned, *Blank.Id);
+        Action.Token = Token;
+        Action.StartedAtMs = Action.ReleaseAtMs = NowMs;
+        const FVector TargetFoot = F.Foot(Target);
+        switch (Blank.Target.Mode)
+        {
+        case ELDDemoTargetMode::Self:
+            Action.Target.Kind = ELDCombatTargetKind::Self;
+            Action.TargetBody = Caster;
+            break;
+        case ELDDemoTargetMode::Unit:
+            Action.Target.Kind = ELDCombatTargetKind::Unit;
+            Action.Target.Observed = Handle;
+            Action.Target.ObservationEpoch = Epoch;
+            Action.TargetBody = Target;
+            Action.TargetPoint = TargetFoot;
+            break;
+        case ELDDemoTargetMode::GroundPoint:
+            // A ground point carries no direction.
+            Action.Target.Kind = ELDCombatTargetKind::Point;
+            Action.Target.Point = TargetFoot;
+            Action.TargetPoint = TargetFoot;
+            break;
+        default:
+            Action.Target.Kind = ELDCombatTargetKind::Direction;
+            Action.Target.Direction = (TargetFoot - F.Foot(Caster)).GetSafeNormal2D();
+            Action.Direction = FVector(Action.Target.Direction).GetSafeNormal2D();
+            break;
+        }
+        return Action;
+    }
+
+    struct FSelf
+    {
+        int32 Statuses = 0;
+        int64 ShieldP2 = 0;
+        int32 Bonuses = 0, Empowers = 0;
+        int64 Until = 0;
+        FVector Foot = FVector::ZeroVector;
+    };
+
+    FSelf SelfOf(const FLDCombatBodyRef& Ref)
+    {
+        const FLDBodyCombatState& Body = F.Body(Ref);
+        TArray<FLDObservedStatus> Statuses;
+        FAccess::ObservedStatuses(*F.Driver, F.Actor(Ref), Body, NowMs, Statuses);
+        FSelf Out;
+        Out.Statuses = Statuses.Num();
+        Out.ShieldP2 = Body.Resources.ShieldP2;
+        Out.Bonuses = Body.TimedBonuses.Num();
+        Out.Empowers = Body.Empowers.Num();
+        Out.Until = Body.ReflectUntilMs + Body.ResistUntilMs + Body.GuardUntilMs + Body.FlopUntilMs + Body.DashUntilMs
+            + Body.UnlockableUntilMs + (Body.VoluntaryDash.IsSet() ? 1 : 0) + Body.Knockbacks.Num() + Body.Roots.Num() + Body.Slows.Num()
+            + Body.Stuns.Num();
+        Out.Foot = F.Foot(Ref);
+        return Out;
+    }
+
+    static bool Changed(const FSelf& A, const FSelf& B)
+    {
+        return A.Statuses != B.Statuses || A.ShieldP2 != B.ShieldP2 || A.Bonuses != B.Bonuses || A.Empowers != B.Empowers
+            || A.Until != B.Until || FVector::Dist2D(A.Foot, B.Foot) > 1.;
+    }
+
+    bool HitsTarget() const
+    {
+        return FAccess::PendingHits(*F.Driver).ContainsByPredicate([this](const FLDCombatHit& Hit) { return Hit.Target == Target; });
+    }
+
+    bool Displaced(const FLDCombatBodyRef& Ref)
+    {
+        FVector Push;
+        return PushOf(F, Ref, Push);
+    }
+
+    // One real release of Cards on Blank from a full bar at full health. Expected None: it must release, pay its Castable
+    // cost, start its cooldown and leave an observable result, and the effects it starts must run without a fault. Otherwise
+    // the release must refuse with exactly Expected.
+    void Release(const FLDDemoAbilityDefinition& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards, const FString& Kind,
+        ELDCombatReject Expected = ELDCombatReject::None)
+    {
+        const FString Label = FString::Printf(TEXT("[%s] %s on %s"), *Kind, *Names(Cards), *Blank.Id);
+        NowMs += 20000;
+        F.Now(NowMs);
+        FGuid Handle;
+        uint32 Epoch = 0;
+        if (!Bodies(Label, Handle, Epoch)) { return; }
+        FLDAttributeBuildValues Values(Level, {});
+        uint16 Serial = 0;
+        for (const FLDDemoCardDefinition* Card : Cards)
+        {
+            FLDInstalledCardValue& Installed = Values.Cards.AddDefaulted_GetRef();
+            Installed.CardId = FName(*Card->Id);
+            Installed.Serial = ++Serial;
+            Installed.TargetKind = ELDCardTargetKind::Skill;
+            Installed.Active = FName(*Blank.Id);
+        }
+        const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(Values, *F.Catalog);
+        if (!Projected.IsSuccess())
+        {
+            if (Expected == ELDCombatReject::None) { Fail(Label, TEXT("the projection refuses an installable build: ") + Projected.Error.Message); }
+            return;
+        }
+        FLDBodyCombatState& Body = F.Body(Caster);
+        Body.BuildProjection = Body.AttributeProjection = Projected.Value.GetValue();
+        FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Caster.Victim.EntityId);
+        // The target is a bare contender of the same level, projected as a registered body is.
+        const FLDAttributeProjectionResult Bare = LDAttributeProjection::Project(FLDAttributeBuildValues(Level, {}), *F.Catalog);
+        if (!Bare.IsSuccess()) { Fail(Label, TEXT("the bare target does not project: ") + Bare.Error.Message); return; }
+        FLDBodyCombatState& Struck = F.Body(Target);
+        Struck.BuildProjection = Struck.AttributeProjection = Bare.Value.GetValue();
+        if (!Time(Label, Body, Body.AttributeProjection.Final.AttackSpeed)
+            || !Time(Label, Struck, Struck.AttributeProjection.Final.AttackSpeed)) { return; }
+        Record.Build.Level = Level;
+        Record.Projection = Body.AttributeProjection;
+        Record.Build.Actives.Reset();
+        Record.Build.Actives.Add({FName(*Blank.Id), ELDCombatEntry::Q});
+        FLDCombatTrack& Track = TrackOf(F, Caster, *Blank.Id, 0);
+        const int64 BarP2 = Defs.Parameters.Momentum.MaxP2;
+        Body.Resources.MomentumP2 = BarP2;
+        const int64 HpBefore = Body.Resources.HpP2;
+        const FLDCombatAction Action = ActionFor(Blank, Handle, Epoch, uint64(Releases + ExpectedRefusals + 1));
+        Body.Action = Action;
+        const FSelf CasterBefore = SelfOf(Caster), TargetBefore = SelfOf(Target);
+        ELDCombatReject Reject = ELDCombatReject::None;
+        FString Error;
+        const bool bOk = FAccess::ReleaseAbility(*F.Driver, F.Actor(Caster), Body, Action, Reject, Error);
+        if (!bOk) { Fail(Label, TEXT("authority fault: ") + Error); return; }
+        if (Reject != Expected)
+        {
+            Fail(Label, FString::Printf(TEXT("released with reject %d, the rules require %d %s"), int32(Reject), int32(Expected), *Error));
+            FAccess::FinishAction(*F.Driver, Body, Reject, false);
+            return;
+        }
+        if (Expected != ELDCombatReject::None)
+        {
+            ++ExpectedRefusals;
+            FAccess::FinishAction(*F.Driver, Body, Reject, false);
+            return;
+        }
+        ++Releases;
+        if (!Error.IsEmpty()) { Fail(Label, TEXT("a released action reports an error: ") + Error); }
+        if (Track.ReadyAtMs <= NowMs) { Fail(Label, TEXT("no cooldown started")); }
+        // The cost the install rule priced: momentum, or the health a hp_cost pays instead; all_in pays the whole bar.
+        const FLDDemoAbilityValues* LevelValues = F.Catalog->FindValues(Blank, Level);
+        int64 CostP2 = 0;
+        if (!LevelValues || !LDSkillCraft::Castable(*LevelValues, Cards, BarP2, CostP2)) { Fail(Label, TEXT("the installed set is not castable")); }
+        const int64 PaidP2 = BarP2 - Body.Resources.MomentumP2;
+        if (HasOp(Cards, ELDDemoEffectOp::HpCost))
+        {
+            // A heal of the same release can refill the health it paid.
+            if (PaidP2 != 0 || (CostP2 > 0 && Body.Resources.HpP2 >= HpBefore && !HasOp(Cards, ELDDemoEffectOp::Heal)))
+            { Fail(Label, FString::Printf(TEXT("a health-paid release took %lld momentum and %lld health"), PaidP2, HpBefore - Body.Resources.HpP2)); }
+        }
+        else if (HasOp(Cards, ELDDemoEffectOp::AllIn) && CostP2 > 0)
+        {
+            if (PaidP2 != BarP2) { Fail(Label, FString::Printf(TEXT("all_in paid %lld of a %lld bar"), PaidP2, BarP2)); }
+        }
+        else if (PaidP2 != CostP2)
+        {
+            Fail(Label, FString::Printf(TEXT("paid %lld momentum, the install rule priced %lld"), PaidP2, CostP2));
+        }
+        bool bSeen = HitsTarget() || FAccess::Placed(*F.Driver) > 0 || Changed(CasterBefore, SelfOf(Caster)) || Displaced(Caster)
+            || Displaced(Target);
+        FAccess::FinishAction(*F.Driver, Body, ELDCombatReject::None, true);
+        // The effects it started run for 2.4 s of authority steps.
+        for (int32 Step = 0; Step < 12; ++Step)
+        {
+            NowMs += 200;
+            F.Now(NowMs);
+            FAccess::ExpireStatuses(*F.Driver, NowMs);
+            const bool bStep = FAccess::AdvanceBranches(*F.Driver, NowMs, Error) && FAccess::AdvanceSkillContent(*F.Driver, NowMs, Error)
+                && FAccess::AdvanceMechanics(*F.Driver, NowMs, Error) && FAccess::AdvanceElements(*F.Driver, NowMs, Error)
+                && FAccess::AdvanceGround(*F.Driver, NowMs, Error) && FAccess::AdvanceBurns(*F.Driver, NowMs, Error)
+                && FAccess::AdvanceProjectiles(*F.Driver, Error);
+            bSeen = bSeen || HitsTarget();
+            if (!bStep || !FAccess::ApplyPendingHits(*F.Driver, NowMs, Error))
+            {
+                Fail(Label, FString::Printf(TEXT("effect step %d faults: %s"), Step, *Error));
+                break;
+            }
+        }
+        bSeen = bSeen || !F.Body(Target).DamageLog.IsEmpty() || Changed(TargetBefore, SelfOf(Target));
+        if (!bSeen) { Fail(Label, TEXT("the release has no observable result")); }
+    }
+
+    // A set the install rule refused as Uncastable is forced onto the skill: the release must refuse it the same way (health
+    // for a hp_cost, momentum otherwise). A bound health of the whole body, or any set the composer refuses, never
+    // compiles, so it is not forced.
+    void ForceUncastable(const FLDDemoAbilityDefinition& Blank, const TArray<const FLDDemoCardDefinition*>& Cards, const FString& Kind)
+    {
+        int64 BoundBp = 0;
+        for (const FLDDemoCardDefinition* Card : Cards)
+        {
+            for (const FLDDemoEffectDefinition& Effect : Card->Effects)
+            { if (Effect.GetOp() == ELDDemoEffectOp::CraftCost) { BoundBp += Effect.RatioBp; } }
+        }
+        const FLDDemoAbilityValues* LevelValues = F.Catalog->FindValues(Blank, Level);
+        if (BoundBp >= 10000 || !LevelValues || !LDSkillCraft::Composes(Blank.Target.Mode, *LevelValues, Cards)) { return; }
+        Release(Blank, Cards, Kind + TEXT(" forced"),
+            HasOp(Cards, ELDDemoEffectOp::HpCost) ? ELDCombatReject::HealthShort : ELDCombatReject::MomentumShort);
+    }
+};
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftReleaseMatrixTest, "Lockdown.Rules.SkillCraft.ReleaseMatrix",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftReleaseMatrixTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    using EFit = LDProgression::EInstallFit;
+    const double StartedAt = FPlatformTime::Seconds();
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    Run.Level = uint8(FMath::Clamp(Defs.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    Run.Capacity = LDProgression::CardCapacity(Defs.Parameters, Run.Level);
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller) || !TestTrue(TEXT("The top-level workshop holds cards"), Run.Capacity > 1))
+    { return false; }
+    TArray<const FLDDemoCardDefinition*> BuildCards;
+    for (const FLDDemoCardDefinition& Card : Defs.Cards) { if (Card.Form == ELDCardForm::Build) { BuildCards.Add(&Card); } }
+    int32 Singles = 0, Stacks = 0, Shared = 0, Covering = 0, Uncovered = 0;
+    for (const TCHAR* Delivery : {TEXT("craft_q_ground"), TEXT("craft_q_directional"), TEXT("craft_q_targeted"), TEXT("craft_q_self")})
+    {
+        const FLDDemoAbilityDefinition* Blank = nullptr;
+        FString Error;
+        if (!TestTrue(FString(TEXT("Delivery ")) + Delivery, F.Catalog->FindAbility(Delivery, Blank, Error) && Blank)) { return false; }
+        // The bare delivery releases too.
+        Run.Release(*Blank, TArray<const FLDDemoCardDefinition*>(), TEXT("bare"));
+        // Singles: every card the delivery fits, one copy, then stacked to the capacity (or to the first refusal the rules give).
+        TArray<const FLDDemoCardDefinition*> Alone;
+        for (const FLDDemoCardDefinition* Card : BuildCards)
+        {
+            if (!LDSkillCraft::Fits(Blank->Target.Mode, *Card)) { continue; }
+            FLDGrowthBuild Build = Run.StartFor(*Blank);
+            TArray<const FLDDemoCardDefinition*> Copies;
+            while (Copies.Num() < Run.Capacity)
+            {
+                const LDProgression::FInstallCheck Check = Run.Install(Build, *Blank, *Card);
+                if (Check.Fit != EFit::Fits)
+                {
+                    Run.Refused(Check.Fit);
+                    if (Check.Fit == EFit::Delivery || Check.Fit == EFit::Target)
+                    {
+                        Run.Fail(Card->Id + TEXT(" on ") + Blank->Id,
+                            FString::Printf(TEXT("Fits allows it, the install rule refuses it (%s)"), FRun::FitName(Check.Fit)));
+                    }
+                    if (Check.Fit == EFit::Uncastable)
+                    {
+                        TArray<const FLDDemoCardDefinition*> Forced = Copies;
+                        Forced.Add(Card);
+                        Run.ForceUncastable(*Blank, Forced, TEXT("stack"));
+                        if (Copies.IsEmpty()) { Run.Fail(Card->Id + TEXT(" on ") + Blank->Id, TEXT("Fits allows it, but one copy can never be cast")); }
+                    }
+                    break;
+                }
+                Copies.Add(Card);
+                if (Copies.Num() == 1) { Run.Release(*Blank, Copies, TEXT("single")); ++Singles; }
+            }
+            if (Copies.Num() > 1) { Run.Release(*Blank, Copies, FString::Printf(TEXT("x%d"), Copies.Num())); ++Stacks; }
+            if (!Copies.IsEmpty()) { Alone.Add(Card); }
+        }
+        // Pairs that share composed or released state.
+        TSet<TPair<int32, int32>> Done, Impossible;
+        const auto Key = [](int32 I, int32 J) { return TPair<int32, int32>(FMath::Min(I, J), FMath::Max(I, J)); };
+        TArray<TArray<int32>> States;
+        for (const FLDDemoCardDefinition* Card : Alone) { States.Add(SharedState(*Card)); }
+        for (int32 I = 0; I < Alone.Num(); ++I)
+        for (int32 J = I + 1; J < Alone.Num(); ++J)
+        {
+            if (!States[I].ContainsByPredicate([&States, J](int32 Tag) { return States[J].Contains(Tag); })) { continue; }
+            FLDGrowthBuild Build = Run.StartFor(*Blank);
+            const LDProgression::FInstallCheck First = Run.Install(Build, *Blank, *Alone[I]);
+            const LDProgression::FInstallCheck Second = First.Fit == EFit::Fits ? Run.Install(Build, *Blank, *Alone[J]) : First;
+            if (Second.Fit != EFit::Fits)
+            {
+                Run.Refused(Second.Fit);
+                if (Second.Fit == EFit::Uncastable) { Run.ForceUncastable(*Blank, {Alone[I], Alone[J]}, TEXT("shared")); }
+                Impossible.Add(Key(I, J));
+                continue;
+            }
+            Run.Release(*Blank, {Alone[I], Alone[J]}, TEXT("shared"));
+            Done.Add(Key(I, J));
+            ++Shared;
+        }
+        // Every other pair through a greedy covering set of full workshops: each set adds the card that covers the most pairs
+        // not yet released together, as long as the install rule takes it.
+        const auto Open = [&](int32 I, int32 J) { return !Done.Contains(Key(I, J)) && !Impossible.Contains(Key(I, J)); };
+        for (int32 Guard = 0; Guard < 10000; ++Guard)
+        {
+            FLDGrowthBuild Build = Run.StartFor(*Blank);
+            TArray<int32> Set;
+            TSet<int32> Tried;
+            int32 Gain = 0;
+            while (Set.Num() < Run.Capacity)
+            {
+                int32 Best = INDEX_NONE, BestGain = 0;
+                for (int32 C = 0; C < Alone.Num(); ++C)
+                {
+                    if (Set.Contains(C) || Tried.Contains(C)) { continue; }
+                    int32 Count = 0;
+                    if (Set.IsEmpty()) { for (int32 K = 0; K < Alone.Num(); ++K) { Count += K != C && Open(C, K) ? 1 : 0; } }
+                    else { for (int32 S : Set) { Count += Open(C, S) ? 1 : 0; } }
+                    if (Count > BestGain) { Best = C; BestGain = Count; }
+                }
+                if (Best == INDEX_NONE) { break; }
+                const LDProgression::FInstallCheck Check = Run.Install(Build, *Blank, *Alone[Best]);
+                Tried.Add(Best);
+                if (Check.Fit != EFit::Fits)
+                {
+                    // A refusal beside one card is that pair's own refusal; beside more it may fit another set.
+                    if (Set.Num() == 1) { Impossible.Add(Key(Set[0], Best)); Run.Refused(Check.Fit); }
+                    continue;
+                }
+                if (!Set.IsEmpty()) { Gain += BestGain; }
+                Set.Add(Best);
+            }
+            if (Set.Num() == 1)
+            {
+                // Its first card has no partner left: every open pair with it was refused beside it.
+                for (int32 K = 0; K < Alone.Num(); ++K) { if (K != Set[0] && Open(Set[0], K)) { Impossible.Add(Key(Set[0], K)); } }
+                continue;
+            }
+            if (Gain == 0) { break; }
+            TArray<const FLDDemoCardDefinition*> Cards;
+            for (int32 S : Set) { Cards.Add(Alone[S]); }
+            for (int32 A = 0; A < Set.Num(); ++A) { for (int32 B = A + 1; B < Set.Num(); ++B) { Done.Add(Key(Set[A], Set[B])); } }
+            Run.Release(*Blank, Cards, TEXT("cover"));
+            ++Covering;
+        }
+        for (int32 I = 0; I < Alone.Num(); ++I) { for (int32 J = I + 1; J < Alone.Num(); ++J) { Uncovered += Done.Contains(Key(I, J)) ? 0 : 1; } }
+    }
+    const double Seconds = FPlatformTime::Seconds() - StartedAt;
+    FString Refusals;
+    for (const TPair<FString, int32>& Pair : Run.InstallRefusals) { Refusals += FString::Printf(TEXT(" %s=%d"), *Pair.Key, Pair.Value); }
+    AddInfo(FString::Printf(TEXT("Release matrix: %d releases (%d singles, %d stacks, %d shared pairs, %d covering sets), %d expected release refusals, %d pairs never installable together; install refusals:%s; %.1f s"),
+        Run.Releases, Singles, Stacks, Shared, Covering, Run.ExpectedRefusals, Uncovered, *Refusals, Seconds));
+    for (int32 Index = 0; Index < Run.Failures.Num() && Index < 2000; ++Index) { AddError(Run.Failures[Index]); }
+    if (Run.Failures.Num() > 2000) { AddError(FString::Printf(TEXT("... and %d more"), Run.Failures.Num() - 2000)); }
+    return Run.Failures.IsEmpty() && TestTrue(TEXT("Every delivery released"), Run.Releases > 0);
 }
 
 #endif
