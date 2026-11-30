@@ -22,6 +22,7 @@
 #include "EngineUtils.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDPacingTypes.h"
 #include "Framework/LDPlayerController.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/TextBlock.h"
@@ -178,16 +179,8 @@ public:
     // #198: each AI's current life in the shared opening rest room, that life's foot at its first
     // sample, whether it has decided to train on its target, the largest drift before training, and the ms since match
     // start at which each AI's opening choice was first seen.
-    struct FRest0Foot
-    {
-        uint32 Life = 0;
-        FVector Foot = FVector::ZeroVector;
-        bool bTrained = false;
-        bool bLocked = false;
-    };
-    TMap<FGuid, FRest0Foot> Rest0AIFeet;
-    TSet<FGuid> Rest0Trainers;
-    double MaxRest0AIDriftCm = 0;
+    // R0 on the city map: the AI seen walking toward a camp once its build was done (RestRoam), and the samples taken.
+    TSet<FGuid> Rest0Roamers;
     int32 Rest0Samples = 0;
     uint32 FirstGeneration = 0;
     // Development: the three timed field segments before the flagpole opens at the final field.
@@ -348,8 +341,6 @@ public:
     void ReadGrowth(ALDGameMode& Mode, FLDOpponentProbeTrack& Track) const;
     // #198 R01/R02/R14 fixtures (Host; PhaseFixtures below).
     TArray<TWeakObjectPtr<APawn>> Occupants;
-    bool bGrowthArmed = false, bGrowthChecked = false;
-    SIZE_T GrowthArmedBytes = 0;
     bool bReturnBlocked = false, bReturnHeldSeen = false, bNobodyStood = true, bReturnChecked = false;
     bool bReturnCommitSeen = false, bReturnCommitTogether = false;
     int64 ReturnDueMs = 0, ReturnFrozenFieldMs = 0, ReturnCommitAtMs = 0;
@@ -413,11 +404,9 @@ void FLDDemoOpponentProbe::CountRequests(FLDOpponentProbeTrack& Track, int64 Now
     Track.MaxWindowRequests = FMath::Max(Track.MaxWindowRequests, Body - Track.Requests[0].Value);
 }
 
-// #198 R01/R14 fixtures (issue #198 review: a normal unobstructed match does not prove them). R01: the life ledger is
-// compacted to its exact size right before R1's rest entry, so adding the training dummies there grows it; every dummy
-// must still carry its owner's slot. R14: at R2's return the last survivor in placement order loses its old
-// foot and every free spot near it, and every normal spawn offset is occupied, for a moment past the boundary; nobody may
-// stand, T and the field wait, and then everybody stands together with one protection.
+// R14 fixture (a normal unobstructed match does not prove it): at R2's return the spot where the last survivor in
+// placement order stands is occupied for a moment past the boundary; nobody may stand, T and the field wait, and then
+// everybody stands together with one protection.
 bool FLDDemoOpponentProbe::PlaceOccupant(UWorld& World, const FCollisionShape& Capsule, const FVector& FootCm)
 {
     const double Gap = (UCharacterMovementComponent::MIN_FLOOR_DIST + UCharacterMovementComponent::MAX_FLOOR_DIST) * .5;
@@ -478,41 +467,7 @@ void FLDDemoOpponentProbe::PhaseFixtures(UWorld& World, ALDGameMode& Mode)
     FCollisionShape Capsule;
     FString QueryError;
     if (!Content || !Registry || !Geometry || !ULDMapRegistry::ContentCapsule(*Content, Capsule, QueryError)) { return; }
-    const FLDDemoContentParameters& P = Content->Get().Parameters;
-    // R01: the dummies are added to the life ledger at R1's rest entry.
-    if (!bGrowthChecked)
-    {
-        if (Mode.IsFieldRunning() && Line.GetFieldSegment() == 0 && Mode.GetFieldNowMs() >= P.FieldSegmentMs - 1000)
-        {
-            Mode.Lives.Compact();
-            Mode.Lives.Shrink();
-            GrowthArmedBytes = Mode.Lives.GetAllocatedSize();
-            bGrowthArmed = true;
-        }
-        if (bGrowthArmed && Line.IsRest() && Line.GetRestIndex() == 1 && Line.GetStep() == ELDRestStep::Build
-            && !Mode.TrainingDummies.IsEmpty())
-        {
-            bool bSlots = true;
-            for (const auto& Pair : Mode.TrainingDummies)
-            {
-                const auto* Owner = Mode.Lives.Find(Pair.Key);
-                const auto* Dummy = Mode.Lives.Find(Pair.Value.Entity);
-                const ALDCharacter* Body = Pair.Value.Actor.Get();
-                bSlots &= Owner && Dummy && Body && Dummy->PresentationSlot == Owner->PresentationSlot
-                    && Body->PresentationKey == Owner->PresentationSlot && Dummy->Body == Pair.Value.Body
-                    && Owner->Phase == ELDLifePhase::Alive && Mode.IsInRestSpace(Pair.Key);
-            }
-            Summary->SetNumberField(TEXT("r01_ledger_bytes_before"), double(GrowthArmedBytes));
-            Summary->SetNumberField(TEXT("r01_ledger_bytes_after"), double(Mode.Lives.GetAllocatedSize()));
-            Check(bSlots, TEXT("R01: every R1 training dummy keeps its owner's slot"));
-            const bool bGrew = Mode.Lives.GetAllocatedSize() > GrowthArmedBytes;
-            Record(!bGrew ? ELDOpponentProbeCheck::NotExercised
-                : bSlots ? ELDOpponentProbeCheck::Passed : ELDOpponentProbeCheck::Failed,
-                TEXT("R01: the life ledger grew while the R1 training dummies were added"));
-            bGrowthChecked = true;
-        }
-    }
-    // R14: R2's return with its last survivor and every normal spawn blocked for a moment.
+    // R14: R2's return with the spot of its last survivor blocked for a moment.
     if (!bReturnChecked && Line.IsRest() && Line.GetRestIndex() == 2 && Line.GetStep() == ELDRestStep::Return)
     {
         if (!bReturnBlocked && Now >= Line.GetStepEndsAtMs() - 1000)
@@ -521,7 +476,7 @@ void FLDDemoOpponentProbe::PhaseFixtures(UWorld& World, ALDGameMode& Mode)
             Participants.RemoveAll([&Mode](const FGuid& Id) { return !Mode.IsContenderPresent(Id); });
             Participants.Sort();
             TMap<FGuid, FLDLegalGround> Plan;
-            if (Participants.Num() >= 2 && Mode.PlanFieldSpawns(Line.GetRestIndex(), Participants, Plan, QueryError)
+            if (Participants.Num() >= 2 && Mode.PlanStandSpots(Line.GetRestIndex(), Participants, Plan, QueryError)
                 && PlaceOccupant(World, Capsule, Plan.FindChecked(Participants.Last()).SurfaceCm))
             {
                 ReturnDueMs = Line.GetStepEndsAtMs();
@@ -571,7 +526,6 @@ void FLDDemoOpponentProbe::PhaseFixtures(UWorld& World, ALDGameMode& Mode)
 void FLDDemoOpponentProbe::FinishPhaseFixtures()
 {
     ClearOccupants();
-    if (!bGrowthChecked) { Check(false, TEXT("R01: the forced life-ledger growth at R1's rest entry was reached")); }
     if (!bReturnChecked) { Check(false, TEXT("R14: the blocked R2 return was reached")); }
 }
 
@@ -1152,13 +1106,13 @@ bool FLDDemoOpponentProbe::Tick()
     if (!PC || !World || !Public) { return true; }
     if (!Content)
     {
-        if (!LDDemoEntry::LoadRuntimeContent(Content, Error) || !Content || Content->Get().Parameters.FieldSegmentMs <= 0
+        if (!LDDemoEntry::LoadRuntimeContent(Content, Error) || !Content || LDPacing::TimedFieldMs(Content->Get().Parameters) <= 0
             || Content->Get().Parameters.RestOpeningBuildMs <= 0 || Content->Get().Parameters.RespawnBaseMs <= 0)
         {
             Check(false, TEXT("Approved content with positive field, opening rest and respawn durations loads"));
             return Finish();
         }
-        DevelopmentMs = int64(FLDTimelineParameters::TimedSegments) * Content->Get().Parameters.FieldSegmentMs;
+        DevelopmentMs = LDPacing::TimedFieldMs(Content->Get().Parameters);
     }
     const bool bHost = Role == TEXT("Host");
     if (bHost && !Mode) { return true; }
@@ -1221,8 +1175,7 @@ bool FLDDemoOpponentProbe::Tick()
             Error = TEXT("The start aborted: ") + PC->IntentFeedback;
             return Finish();
         }
-        // #198: through R0 an opponent AI moves in the shared room only to train on its private target once nothing is left
-        // to build (OPPONENT_AI.md §6.4); each picks its opening active in the R0 build step after its drawn delay.
+        // R0 on the city map: an opponent AI builds after its drawn delay, then walks toward the camp it would farm first.
         if (bHost && Mode && View.Generation == Lobby.Generation && Mode->IsRestPhase(Mode->GetMatchContext())
             && Mode->GetTimeline().GetRestIndex() == 0)
         {
@@ -1240,43 +1193,7 @@ bool FLDDemoOpponentProbe::Tick()
             }
             for (TActorIterator<ALDOpponentController> It(World); It; ++It)
             {
-                const FGuid Id = Mode->ContenderId(*It);
-                const bool bTraining = It->GetReportedReason() == ELDOpponentReason::Train;
-                if (bTraining) { Rest0Trainers.Add(Id); }
-                const APawn* Pawn = It->GetPawn();
-                FLDContenderLifeRead Life;
-                FString ReadError;
-                if (Pawn && Mode->IsInRestSpace(Id) && Mode->ReadContenderLife(Mode->GetMatchContext(), Id, Life, ReadError)
-                    && Life.Phase == ELDLifePhase::Alive)
-                {
-                    const FVector Foot = Pawn->GetActorLocation();
-                    FRest0Foot& Seen = Rest0AIFeet.FindOrAdd(Id);
-                    if (Seen.Life != Life.Life)
-                    {
-                        Seen.Life = Life.Life;
-                        Seen.Foot = Foot;
-                        Seen.bTrained = false;
-                        Seen.bLocked = false;
-                    }
-                    // The training order may outlive the decision that sent it, so a life that trained is not measured again.
-                    Seen.bTrained |= bTraining;
-                    if (bBeforeWindow)
-                    {
-                        if (!Seen.bTrained) { MaxRest0AIDriftCm = FMath::Max(MaxRest0AIDriftCm, FVector::Dist2D(Seen.Foot, Foot)); }
-                    }
-                    else
-                    {
-                        // After the build step the body stands where it was and moves only to train, measured from its
-                        // first sample after the step.
-                        if (!Seen.bLocked)
-                        {
-                            Seen.bLocked = true;
-                            Seen.Foot = Foot;
-                            Seen.bTrained = bTraining;
-                        }
-                        else if (!Seen.bTrained) { MaxRest0AIDriftCm = FMath::Max(MaxRest0AIDriftCm, FVector::Dist2D(Seen.Foot, Foot)); }
-                    }
-                }
+                if (It->GetReportedReason() == ELDOpponentReason::RestRoam) { Rest0Roamers.Add(Mode->ContenderId(*It)); }
             }
             ++Rest0Samples;
             if (bRestChoicesShot && FApp::CanEverRender())
@@ -1305,11 +1222,10 @@ bool FLDDemoOpponentProbe::Tick()
             TEXT("The room plays with three humans and three AI on the locked roster"));
         if (bHost)
         {
-            Check(Rest0Samples > 0 && Rest0AIFeet.Num() == OpponentCount && MaxRest0AIDriftCm < 1.,
-                TEXT("Before training an R0 AI stays at its initial foot"));
+            Check(Rest0Samples > 0 && Rest0Roamers.Num() > 0,
+                TEXT("In R0 on the city map the AI walk toward a camp once their build is done"));
             Summary->SetNumberField(TEXT("rest0_samples"), Rest0Samples);
-            Summary->SetNumberField(TEXT("rest0_ai_drift_cm"), MaxRest0AIDriftCm);
-            Summary->SetNumberField(TEXT("rest0_trainers"), Rest0Trainers.Num());
+            Summary->SetNumberField(TEXT("rest0_roamers"), Rest0Roamers.Num());
         }
         if (bHost && !BindOpponents(*World, *Mode, Lobby)) { return Finish(); }
         if (!Passed) { return Finish(); }

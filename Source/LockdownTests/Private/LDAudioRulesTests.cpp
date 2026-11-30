@@ -503,9 +503,11 @@ bool FLDAudioCatalogAssetTest::RunTest(const FString& Parameters)
     // cleanly while a shorter one would leave the end of the segment silent.
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if(!LDTestApprovedFixture::Read(*this,Content)){return false;}
-    const float SegmentSec=float(Content->Get().Parameters.FieldSegmentMs)/1000.f;
+    int64 LongestMs=0;
+    for(const int64 Ms:Content->Get().Parameters.FieldSegmentsMs){LongestMs=FMath::Max(LongestMs,Ms);}
+    const float SegmentSec=float(LongestMs)/1000.f;
     const float FarmSec=Out.Music[int32(ELDMusicTrack::Farm)]->Duration;
-    TestTrue(FString::Printf(TEXT("The farm track (%.2f s) covers a field segment (%.0f s)"),FarmSec,SegmentSec),
+    TestTrue(FString::Printf(TEXT("The farm track (%.2f s) covers the longest field segment (%.0f s)"),FarmSec,SegmentSec),
         FarmSec>=SegmentSec);
     return true;
 }

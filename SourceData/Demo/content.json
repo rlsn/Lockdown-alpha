@@ -282,17 +282,27 @@
       "unit": "cm",
       "value": 150
     },
-    "MATCH.FieldSegmentSec": {
-      "unit": "s",
-      "value": 160
-    },
+    "MATCH.FieldSegmentSec": [
+      {
+        "unit": "s",
+        "value": 180
+      },
+      {
+        "unit": "s",
+        "value": 240
+      },
+      {
+        "unit": "s",
+        "value": 300
+      }
+    ],
     "REST.OpeningBuildSec": {
       "unit": "s",
-      "value": 35
+      "value": 57
     },
     "REST.BuildSec": {
       "unit": "s",
-      "value": 65
+      "value": 87
     },
     "REST.SignupSec": {
       "unit": "s",
@@ -450,7 +460,7 @@
       "unit": "s",
       "value": 3
     },
-    "OBJECTIVE.FlagCardOffer": 3,
+    "OBJECTIVE.FlagPoints": 1,
     "OBJECTIVE.ArenaSec": {
       "unit": "s",
       "value": 40
@@ -459,7 +469,7 @@
       "unit": "cm",
       "value": 900
     },
-    "OBJECTIVE.ArenaCardOffer": 5,
+    "OBJECTIVE.ArenaPoints": 2,
     "REGEN.OutOfCombatDelaySec": {
       "unit": "s",
       "value": 5
@@ -642,6 +652,7 @@
       "value": 150
     },
     "AIRDROP.RewardXP": 200,
+    "AIRDROP.RewardPoints": 1,
     "AIRDROP.HealMaxHPRatio": {
       "unit": "ratio",
       "value": 0.2
@@ -662,6 +673,8 @@
       "unit": "s",
       "value": 11
     },
+    "CAMPMARK.HighPoints": 1,
+    "CAMPMARK.ElitePoints": 1,
     "LEADER.MinLevel": 3,
     "LEADER.RefreshSec": {
       "unit": "s",
@@ -808,12 +821,12 @@
       "unit": "ratio",
       "value": 1.5
     },
-    "AFFIX.FridgeCardOffer": 3,
+    "AFFIX.FridgePoints": 1,
     "AFFIX.BonusHP": {
       "unit": "ratio",
       "value": 0.4
     },
-    "AFFIX.BonusCardOffer": 5,
+    "AFFIX.BonusPoints": 2,
     "AFFIX.LayoffAttack": {
       "unit": "ratio",
       "value": 0.3
@@ -823,29 +836,10 @@
       "value": 0.3
     },
     "AFFIX.AuditSkillPointsMax": 1,
+    "AFFIX.AuditPoints": 1,
     "ELEMENT.LevelDropChance": {
       "unit": "ratio",
       "value": 0.08
-    },
-    "ELEMENT.CampLowDropChance": {
-      "unit": "ratio",
-      "value": 0
-    },
-    "ELEMENT.CampHighDropChance": {
-      "unit": "ratio",
-      "value": 0.02
-    },
-    "ELEMENT.CampEliteDropChance": {
-      "unit": "ratio",
-      "value": 0.08
-    },
-    "ELEMENT.CampAncientDropChance": {
-      "unit": "ratio",
-      "value": 0.2
-    },
-    "ELEMENT.EventDropChance": {
-      "unit": "ratio",
-      "value": 0.25
     },
     "EXPLORE.LockerCount": 4,
     "EXPLORE.LockerRadiusCm": {
@@ -856,7 +850,7 @@
       "unit": "s",
       "value": 3
     },
-    "EXPLORE.LockerCardOffer": 3,
+    "EXPLORE.LockerPoints": 1,
     "EXPLORE.LockerEarliestSec": {
       "unit": "s",
       "value": 30
@@ -893,7 +887,7 @@
       "unit": "s",
       "value": 60
     },
-    "EXPLORE.PeddlerCardOffer": 5,
+    "EXPLORE.PeddlerPoints": 2,
     "XP.BaseToNext": 60,
     "XP.IncreasePerLevel": 20,
     "REWARD.PlayerXP.Base": 70,
@@ -7872,10 +7866,6 @@
       3990,
       4640,
       5340
-    ],
-    "slot_levels": [
-      2,
-      5
     ]
   },
   "world": {

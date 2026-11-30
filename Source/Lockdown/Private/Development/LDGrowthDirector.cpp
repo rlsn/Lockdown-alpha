@@ -440,20 +440,6 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
             UE_LOG(LogLDGrowth, Error, TEXT("LD_BOUNTY_OFFER_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
         }
     }
-    // The last hit on a camp monster may drop an element build-card offer by the camp's tier (ELEMENT.Camp*DropChance). The peddler keeps a
-    // camp definition but is an event: its own reward rolls ELEMENT.EventDropChance once.
-    if (!bContenderVictim && !Basis.bPeddlerAtDeath)
-    {
-        const FLDDemoMonsterDefinition* Monster = Content->Get().Monsters.FindByPredicate(
-            [&Basis](const FLDDemoMonsterDefinition& Row) { return FName(*Row.Id) == Basis.RewardDefinitionId; });
-        FString DropError;
-        if (Monster && !M->Development->RollElementDrop(Recipient,
-            LDProgression::CampElementDropChanceBp(Content->Get().Parameters.ElementDrop, Monster->Tier),
-            HashCombine(GetTypeHash(Death.Key.Victim.EntityId), Death.Key.Victim.Life), TEXT("camp_kill"), Permit, DropError))
-        {
-            UE_LOG(LogLDGrowth, Error, TEXT("LD_ELEMENT_DROP_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *DropError);
-        }
-    }
     Finish(ELDRewardOutcome::Granted, ELDGrowthReason::None);
     RecordReward(Receipt);
     return Receipt;

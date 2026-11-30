@@ -2448,7 +2448,12 @@ FLDGrowthBuild OpponentBuild(const FLDOpponentSelf& Self, const FLDDemoContentDe
 {
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Level = Self.Level;
-    for (const FLDOpponentActive& Active : Self.Actives) { Build.Actives.Add({FName(*Active.DefinitionId), Active.Slot}); }
+    // Every open slot holds a delivery (the rests fill them), so the highest held slot gives the open count.
+    for (const FLDOpponentActive& Active : Self.Actives)
+    {
+        Build.Actives.Add({FName(*Active.DefinitionId), Active.Slot});
+        Build.SlotCount = FMath::Max<uint8>(Build.SlotCount, uint8(FMath::Min<int32>(Active.Slot + 1, 3)));
+    }
     // The owned cards too: the install rule (LDProgression::CheckInstall) reads the cards already on a skill.
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
@@ -3077,18 +3082,6 @@ bool InsideCircle(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSna
     return Capture && FVector::Dist2D(Frame.Self.FootCm, Capture->FootCm) <= Detail::ToDouble(Catalog.Get().Parameters.CaptureRadiusCm);
 }
 
-bool SignupWindowOpen(const FLDOpponentPublicMatch& Public)
-{
-    const FLDTimelineView& Timeline = Public.Timeline;
-    return Public.Phase == ELDMatchPhase::Rest && Timeline.Stage == ELDMatchStage::Rest && Timeline.Step == ELDRestStep::Build
-        && Timeline.SignupOpensAtMs > 0 && Public.NowMs >= Timeline.SignupOpensAtMs && Public.NowMs < Timeline.StepEndsAtMs;
-}
-
-bool WantsPKSignUp(const FLDOpponentPublicMatch& Public, const FGuid& Self)
-{
-    return SignupWindowOpen(Public) && Self.IsValid() && !Public.Timeline.Signups.Contains(Self);
-}
-
 uint8 PKOwnBetSide(const FLDPKView& PK, const FGuid& Self)
 {
     const FLDPKBetView* Bet = PK.Bets.FindByPredicate([&Self](const FLDPKBetView& B) { return B.Spectator == Self; });
@@ -3142,24 +3135,6 @@ bool PKRingRetreat(const FLDPKParameters& Params, const FLDPKView& PK, const FVe
     return LDPKRules::RingPreview(Params, ElapsedMs, PreviewCm, PreviewAtMs) && DistanceCm > PreviewCm;
 }
 
-const FLDOpponentUnit* TrainingDummy(const FLDOpponentDecisionFrame& Frame)
-{
-    const TArray<FGuid>& Roster = Frame.Public.Roster;
-    if (Frame.Public.Phase != ELDMatchPhase::Rest || !Frame.Self.ContenderId.IsValid() || !Roster.Contains(Frame.Self.ContenderId))
-    {
-        return nullptr;
-    }
-    const FLDOpponentUnit* Out = nullptr;
-    for (const FLDOpponentUnit& Unit : Frame.Units)
-    {
-        if (Unit.Kind != ELDOpponentUnitKind::Contender || !Unit.ContenderId.IsValid() || Roster.Contains(Unit.ContenderId)) { continue; }
-        if (!Out || Unit.Handle < Out->Handle) { Out = &Unit; }
-    }
-    return Out;
-}
-
-
-
 FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,
     FLDOpponentPolicyState& State)
 {
@@ -3194,108 +3169,37 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     }
     if (bRest)
     {
-        const FLDTimelineView& Timeline = Frame.Public.Timeline;
-        const FLDPKView& PK = Frame.Public.PK;
-        const bool bFightRunning = Timeline.Step == ELDRestStep::PK && PK.Serial != 0 && PK.Outcome == ELDPKOutcome::Running;
-        // #198 D: a living entrant's PK life fights in the arena while the PK step runs (its inputs are open only then).
-        const FLDPKEntrantView* Entrant = PK.Serial != 0 ? PK.FindEntrant(Self.ContenderId) : nullptr;
-        if (bFightRunning && Entrant && Entrant->bAlive && Self.Phase == ELDLifePhase::Alive)
-        {
-            FLDPKParameters Ring;
-            FString RingError;
-            FContext C(Frame, Catalog, State);
-            if (!FLDPKParameters::FromContent(Catalog.Get().Parameters, Ring, RingError) || !C.Initialize())
-            {
-                ForgetBody(State);
-                return Finish(EMode::Stopped, EReason::ProviderUnavailable);
-            }
-            const EPKFight Fight = PKFightBody(C, Ring, Out.Body);
-            if (Self.bChanneling || (Frame.Order.IsLive() && Frame.Order.Kind == ELDOpponentOrderKind::Action))
-            {
-                Out.Body = FLDOpponentBodyIntent();
-                Out.Body.Kind = EBody::Keep;
-            }
-            return Finish(EMode::PK, Fight == EPKFight::Ring ? EReason::PKRing : EReason::PKFight);
-        }
-        // Everyone else stays in the shared rest room; spectating sends no order while the arena runs.
-        ForgetBody(State);
-        // #198 D: at most one PK request per decision (a bet once per PK); throws wait for the own cooldown from the latest
-        // throw answer. Standing in the shared disk is the sign-up the authority judges from the committed foot,
-        // so while the window is open the body walks into it and then stays there (no training) until the lock; an accepted
-        // action or a channel finishes first.
-        EReason PKReason = EReason::None;
-        if (SignupWindowOpen(Frame.Public) && Frame.SignupPOI.IsSet() && Self.Phase == ELDLifePhase::Alive)
-        {
-            const FLDOpponentPOI& Disk = Frame.SignupPOI.GetValue();
-            const auto& Order = Frame.Order;
-            const bool bWalking = Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI == Disk.Id;
-            const bool bActing = Self.bChanneling || (Order.IsLive() && Order.Kind == ELDOpponentOrderKind::Action);
-            if (bWalking || bActing) { Out.Body.Kind = EBody::Keep; }
-            else if (Frame.Public.Timeline.Signups.Contains(Self.ContenderId))
-            {
-                Out.Body.Kind = Order.IsLive() ? EBody::Stop : EBody::Keep;
-            }
-            else
-            {
-                Out.Body.POI = Disk.Id;
-                Out.Body.Key = FContext::PathKey(Disk.Id);
-                Out.Body.Kind = EBody::MoveGround;
-            }
-            PKReason = EReason::PKSignUp;
-        }
-        else if (const uint8 Side = PKBetSide(Frame.Public, Self.ContenderId); Side != 0 && State.PKBetSerial != PK.Serial)
-        {
-            State.PKBetSerial = PK.Serial;
-            Out.PK.Kind = ELDOpponentPKKind::Bet;
-            Out.PK.Serial = PK.Serial;
-            Out.PK.Side = Side;
-            PKReason = EReason::PKBet;
-        }
-        else if (bFightRunning && PK.IsBettor(Self.ContenderId) && Frame.Public.NowMs >= Frame.PKThrowReadyAtMs)
-        {
-            if (const FLDOpponentUnit* Target = PKThrowTarget(PK, PKOwnBetSide(PK, Self.ContenderId), Frame.Units,
-                ToDouble(Catalog.Get().Parameters.ThrowRangeCm)))
-            {
-                Out.PK.Kind = ELDOpponentPKKind::Throw;
-                Out.PK.Serial = PK.Serial;
-                Out.PK.TargetCm = Target->FootCm;
-                PKReason = EReason::PKThrow;
-            }
-        }
+        // A rest is combat-free on the city map: the body builds in the open window (after the own drawn moment) and then
+        // walks toward the camp it would farm first, where its next field life stands. Nothing is ever engaged here.
         const bool bBuildWindow = Frame.Public.BuildStage() == LDProgression::EMatchStage::Rest;
         const bool bBuildsNow = bBuildWindow && Frame.Public.NowMs >= Self.OpeningPickAtMs;
         if (bBuildsNow && DecideBuild(Frame, Catalog, State, Out.Build))
         {
+            ForgetBody(State);
             return Finish(EMode::Choose, EReason::ChooseOffer);
         }
-        // Once nothing is left to build and nothing is in flight, a living body tries its build on its training target with
-        // the production engagement (§6.3 activations, then the basic attack), the only unit it ever
-        // engages here; the dummy is known only by the HUD's roster rule. A decision sending a PK request sends no body
-        // intent (a running training order goes on); training resumes at the next decision.
-        if (bBuildsNow && PKReason == EReason::None && !Frame.bBuildChangeInFlight && Self.Phase == ELDLifePhase::Alive)
+        const bool bActionLive = Self.bChanneling || (Frame.Order.IsLive() && Frame.Order.Kind == ELDOpponentOrderKind::Action);
+        if (bBuildsNow && !Frame.bBuildChangeInFlight && Self.Phase == ELDLifePhase::Alive && !bActionLive)
         {
-            if (const FLDOpponentUnit* Dummy = TrainingDummy(Frame))
+            FContext C(Frame, Catalog, State);
+            if (!C.Initialize())
             {
-                FContext C(Frame, Catalog, State);
-                if (!C.Initialize()) { return Finish(EMode::Stopped, EReason::ProviderUnavailable); }
-                if (!Dummy->bProtected && !HandleSuppressed(C, *Dummy))
-                {
-                    Out.Body = EngageBody(C, *Dummy);
-                    if (Self.bChanneling || (Frame.Order.IsLive() && Frame.Order.Kind == ELDOpponentOrderKind::Action))
-                    {
-                        Out.Body = FLDOpponentBodyIntent();
-                        Out.Body.Kind = EBody::Keep;
-                    }
-                    return Finish(EMode::Engage, EReason::Train);
-                }
+                ForgetBody(State);
+                return Finish(EMode::Stopped, EReason::ProviderUnavailable);
+            }
+            ForgetTarget(State);
+            if (const FLDOpponentPOI* Camp = SelectCamp(C))
+            {
+                Out.Body = ReachedPOI(C, Camp->Id) ? Halt(C) : MoveTo(C, *Camp);
+                return Finish(EMode::Explore, EReason::RestRoam);
             }
         }
-        // Once the build window closes, a training order still running stops; an accepted action finishes first.
+        ForgetBody(State);
+        // Once the build window closes, a walk still running stops; an accepted action finishes first.
         if (!bBuildWindow && Frame.Order.IsLive() && Frame.Order.Kind != ELDOpponentOrderKind::Action)
         {
             Out.Body.Kind = EBody::Stop;
         }
-        if (PKReason != EReason::None) { return Finish(EMode::PK, PKReason); }
         return Finish(EMode::Stopped, EReason::Stopped);
     }
     FContext C(Frame, Catalog, State);

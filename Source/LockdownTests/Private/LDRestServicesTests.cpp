@@ -47,6 +47,8 @@ FLDGrowthBuild RestTestBuild(const FLDDemoContentDefinitions& Content, uint8 Lev
 {
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Level = Level;
+    // A build after R2: Q, W and E are open.
+    Build.SlotCount = 3;
     Build.Actives = MoveTemp(Actives);
     if (!Points.IsEmpty())
     {
@@ -87,7 +89,8 @@ bool RestTestRunGates(FAutomationTestBase& Test)
 {
     using EKind = ELDBuildCommandKind;
     using EReason = ELDGrowthReason;
-    // Spec §3.13: the shop keeps the rest window like the respec; points and deliveries change whenever the build does.
+    // Spec §3.13: the shop keeps the rest window like the respec; points change whenever the build does, deliveries never
+    // by a living field body.
     const EKind Kinds[] = {EKind::AllocatePoints, EKind::ShopBuy, EKind::Respec, EKind::ShopRefresh, EKind::SetDelivery};
     struct FRow
     {
@@ -102,7 +105,7 @@ bool RestTestRunGates(FAutomationTestBase& Test)
     const EReason Phase = EReason::LifePhaseChanged;
     const FRow Matrix[] = {
         {TEXT("field, alive (in combat or not)"), RestTestContext(ERestTestStage::Live, ELDLifePhase::Alive), false,
-            {EReason::None, NotRest, NotRest, NotRest, EReason::None}},
+            {EReason::None, NotRest, NotRest, NotRest, EReason::FieldBuild}},
         {TEXT("field, dead"), RestTestContext(ERestTestStage::Live, ELDLifePhase::Dead), false,
             {EReason::None, NotRest, NotRest, NotRest, EReason::None}},
         {TEXT("rest window, alive"), RestTestContext(ERestTestStage::Rest, ELDLifePhase::Alive), true,

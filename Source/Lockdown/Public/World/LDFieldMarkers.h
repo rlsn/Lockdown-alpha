@@ -42,9 +42,9 @@ struct LOCKDOWN_API FLDFieldMarkerSchedule
 {
     // Field progress T origin of the first timed segment.
     int64 StartedAtMs = 0;
-    int64 SegmentMs = 0;
+    // Field progress T at which each timed segment ends (MATCH.FieldSegmentSec, cumulative), one per segment.
+    TArray<int64> SegmentEndsMs;
     int64 RevealOffsetMs = 0;
-    uint8 Segments = 0;
     // Server-only, never published.
     uint64 Seed = 0;
     FVector CentreCm = FVector::ZeroVector;
@@ -52,7 +52,8 @@ struct LOCKDOWN_API FLDFieldMarkerSchedule
     TArray<LDFieldMarkers::FCandidate> Elite;
 
     bool IsValid() const;
-    // Overflow-checked instants of segment Segment (1-based); false outside 1..Segments.
+    uint8 Segments() const { return uint8(SegmentEndsMs.Num()); }
+    // Overflow-checked instants of segment Segment (1-based); false outside 1..Segments().
     bool RevealAtMs(uint8 Segment, int64& Out) const;
     bool EndAtMs(uint8 Segment, int64& Out) const;
 };

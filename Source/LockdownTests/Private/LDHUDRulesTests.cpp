@@ -387,7 +387,7 @@ bool FLDHUDRestTimelineTest::RunTest(const FString& Parameters)
     LDHUD::FTimelineView View=LDHUD::TimelineBanner(Public,Self,true,105000);
     TestEqualSensitive(TEXT("A rest names its index, step and whole seconds left"),View.Headline,
         LDTerms::RestLabel(1)+TEXT(" · ")+LDTerms::RestBuild+TEXT(" · 剩 20 秒"));
-    TestFalse(TEXT("A PK rest's build step carries the sign-up line"),View.Detail.IsEmpty());
+    TestTrue(TEXT("A rest build step carries no PK sign-up line"),View.Detail.IsEmpty());
     View=LDHUD::TimelineBanner(Public,Self,false,0);
     TestTrue(TEXT("Without the authority clock nothing is guessed"),View.Headline.EndsWith(TEXT("时间同步中")));
     TestTrue(TEXT("No return countdown outside the return step"),LDHUD::RestReturnCountdown(Public,true,110000).IsEmpty());
@@ -1574,8 +1574,9 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("#222: a dead contender in a rest delivers, allocates and installs; the services wait for a living body"),
         Gate.bCanDeliver&&Gate.bCanAllocate&&Gate.bCanInstall&&!Gate.bCanShop);
     Gate=LDHUD::BuildGate(EStage::Live,ELDLifePhase::Alive);
-    TestTrue(TEXT("#222: on the field every own build step is open, in combat too"),Gate.bCanDeliver&&Gate.bCanAllocate&&Gate.bCanInstall
-        &&Gate.DeliverBlocked.IsEmpty()&&Gate.AllocateBlocked.IsEmpty());
+    TestTrue(TEXT("A living body on the field only allocates; delivery, cards and installs wait for a rest or the death wait"),
+        Gate.bCanAllocate&&Gate.AllocateBlocked.IsEmpty()&&!Gate.bCanDeliver&&!Gate.bCanInstall&&!Gate.bCanCardOffer
+        &&Gate.DeliverBlocked==LDHUD::BuildBlockedText(ELDGrowthReason::FieldBuild));
     TestTrue(TEXT("The field hides the rest services and names why they are refused"),!Gate.bInRest&&!Gate.bCanShop&&!Gate.bCanRespec
         &&Gate.ShopBlocked==LDHUD::GrowthReasonText(ELDGrowthReason::NotRestWindow));
     Gate=LDHUD::BuildGate(EStage::Live,ELDLifePhase::Dead);
@@ -1680,13 +1681,13 @@ bool FLDHUDFieldRewardNoticesTest::RunTest(const FString& Parameters)
     const auto Reward=[](const TCHAR* Event,uint64 Serial,int64 XP,ELDFieldRewardResult Result)
     {FLDFieldRewardView View;View.Event=Event;View.Serial=Serial;View.XP=XP;View.Result=Result;return View;};
     const FString XP=FString::Printf(TEXT("+200 %s"),LDTerms::Experience);
-    TestEqualSensitive(TEXT("An airdrop card offer names the event, the XP and the three-choice"),
-        LDHUD::FieldRewardNotice(Reward(TEXT("airdrop"),1,200,ELDFieldRewardResult::CardOffer),nullptr),
-        FString(LDTerms::Airdrop)+TEXT("：")+XP+TEXT("，")+LDTerms::FieldRewardCards());
-    TestEqualSensitive(TEXT("A Boss card offer without XP readies its three-choice"),
-        LDHUD::FieldRewardNotice(Reward(TEXT("boss"),1,0,ELDFieldRewardResult::CardOffer),nullptr),
-        FString(LDTerms::Boss)+TEXT("：")+LDTerms::FieldRewardCards());
-    TestEqualSensitive(TEXT("An elite camp marker readies its card three-choice"),
+    FLDFieldRewardView Airdrop=Reward(TEXT("airdrop"),1,200,ELDFieldRewardResult::Points);Airdrop.Points=1;
+    TestEqualSensitive(TEXT("An airdrop names the event, the XP and its points"),LDHUD::FieldRewardNotice(Airdrop,nullptr),
+        FString(LDTerms::Airdrop)+TEXT("：")+XP+TEXT("，+1 属性点"));
+    TestEqualSensitive(TEXT("A Boss kill names its stat bonus"),
+        LDHUD::FieldRewardNotice(Reward(TEXT("boss"),1,0,ELDFieldRewardResult::StatBonus),nullptr),
+        FString(LDTerms::Boss)+TEXT("：五维各 +2"));
+    TestEqualSensitive(TEXT("A bounty offer readies its three-choice"),
         LDHUD::FieldRewardNotice(Reward(TEXT("camp_marker_elite"),4,0,ELDFieldRewardResult::CardOffer),nullptr),
         FString(LDTerms::FieldRewardEliteCamp)+TEXT("：")+LDTerms::FieldRewardCards());
     TestEqualSensitive(TEXT("XP alone is still told"),LDHUD::FieldRewardNotice(Reward(TEXT("airdrop"),7,200,ELDFieldRewardResult::None),nullptr),
@@ -2652,7 +2653,6 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
     // Q's four crafted rows, a hit card that every delivery carries and a centre-pull card only ground and self carry.
     FLDDemoContentDefinitions Content;
     Content.Parameters.Momentum.MaxP2=10000;
-    Content.Progression.SlotLevels={5,2};
     const struct {const TCHAR* Id;ELDDemoAbilityId Native;ELDDemoTargetMode Mode;int64 CostP2;} Rows[]={
         {TEXT("craft_q_ground"),ELDDemoAbilityId::CraftQGround,ELDDemoTargetMode::GroundPoint,1500},
         {TEXT("craft_q_directional"),ELDDemoAbilityId::CraftQDirectional,ELDDemoTargetMode::DirectionProjectile,9200},
@@ -2703,9 +2703,9 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
         TestTrue(TEXT("Past the momentum bar the last mover goes back"),Directional.Keep.Num()==1&&Directional.Back.Num()==2
             &&Directional.Back[0]==FName(TEXT("test_build_fire"))&&Directional.Back[1]==FName(TEXT("test_build_zone")));
     }
-    // Level 1 unlocks only Q: E waits for the second offer level (5, after 2).
+    // Before R2 the empty E is locked: it shows the rest that opens it.
     const LDHUD::FDeliveryPicker Locked=LDHUD::DeliveryPicker(View,&Content,2,Keys);
-    TestTrue(TEXT("A locked slot shows its unlock level"),Locked.bShown&&Locked.bLocked&&Locked.UnlockLevel==5&&Locked.Options.IsEmpty());
+    TestTrue(TEXT("A locked slot shows the rest that opens it"),Locked.bShown&&Locked.bLocked&&Locked.UnlockRest==2&&Locked.Options.IsEmpty());
     TestEqual(TEXT("Delivery names"),LDHUD::DeliveryName(ELDDemoTargetMode::GroundPoint),FString(TEXT("投掷")));
     return true;
 }

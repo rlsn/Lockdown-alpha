@@ -25,27 +25,32 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Level = 5;
     LDProgression::NormalizeBuild(Build);
-    // The Boss/airdrop build draw and the elite marker each queue one card offer, for every seed.
-    for (const ELDFieldRewardKind Kind : {ELDFieldRewardKind::BuildDraw, ELDFieldRewardKind::CardOffer})
+    // Field offers come only from level-ups and kills: every field event and marked camp pays attribute points (placeholder
+    // values: a former three-card offer 1, a five-card offer 2, the airdrop 1), the Boss its stat bonus, and only the bounty
+    // kill still queues an offer.
+    const FLDDemoContentParameters& P = Content.Parameters;
+    const TPair<ELDFieldRewardKind, int64> Paying[] = {
+        {ELDFieldRewardKind::BuildDraw, 1}, {ELDFieldRewardKind::HighMarker, 1}, {ELDFieldRewardKind::CardOffer, 1},
+        {ELDFieldRewardKind::BuildCardOffer, 1}, {ELDFieldRewardKind::MiniFlagOffer, 1}, {ELDFieldRewardKind::ArenaOffer, 2},
+        {ELDFieldRewardKind::LockerOffer, 1}, {ELDFieldRewardKind::PeddlerOffer, 2}, {ELDFieldRewardKind::FridgeOffer, 1},
+        {ELDFieldRewardKind::BonusOffer, 2}};
+    for (const TPair<ELDFieldRewardKind, int64>& Row : Paying)
     {
-        bool bCards = true;
-        for (uint64 Seed = 1; Seed <= 16; ++Seed)
-        {
-            LDProgression::FFieldGrant Grant;
-            bGood &= FieldTestReason(Test, TEXT("The field reward draws"), LDProgression::DrawFieldReward(Content, Build, Kind, Seed, Grant),
-                ELDGrowthReason::None);
-            bCards &= Grant.Result == ELDFieldRewardResult::CardOffer && Grant.OfferSource == ELDCardOfferSource::FieldReward;
-        }
-        bGood &= Test.TestTrue(FString::Printf(TEXT("Field reward kind %u is always one field card offer"), uint32(Kind)), bCards);
+        LDProgression::FFieldGrant Grant;
+        bGood &= FieldTestReason(Test, TEXT("The field reward draws"), LDProgression::DrawFieldReward(Content, Build, Row.Key, 7, Grant),
+            ELDGrowthReason::None);
+        bGood &= Test.TestTrue(FString::Printf(TEXT("Field reward kind %u pays %lld points and no offer"), uint32(Row.Key), Row.Value),
+            Grant.Result == ELDFieldRewardResult::Points && Grant.Points == Row.Value);
     }
-    LDProgression::FFieldGrant High;
-    LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::HighMarker, 7, High);
-    bGood &= Test.TestTrue(TEXT("The high-tier camp marker gives a build-card offer"),
-        High.Result == ELDFieldRewardResult::CardOffer && High.OfferSource == ELDCardOfferSource::BuildCard);
+    bGood &= Test.TestTrue(TEXT("The approved placeholders sit in content"), P.AirdropRewardPoints == 1 && P.CampMarkHighPoints == 1
+        && P.CampMarkElitePoints == 1 && P.Affix.AuditPoints == 1);
     LDProgression::FFieldGrant Boss;
     LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::BossKill, 7, Boss);
-    bGood &= Test.TestTrue(TEXT("The Boss kill gives its card offer"),
-        Boss.Result == ELDFieldRewardResult::CardOffer && Boss.OfferSource == ELDCardOfferSource::BossKill);
+    bGood &= Test.TestTrue(TEXT("The Boss kill keeps its stat bonus and gives no offer"), Boss.Result == ELDFieldRewardResult::StatBonus);
+    LDProgression::FFieldGrant Bounty;
+    LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::BountyOffer, 7, Bounty);
+    bGood &= Test.TestTrue(TEXT("The bounty kill still queues its offer"),
+        Bounty.Result == ELDFieldRewardResult::CardOffer && Bounty.OfferSource == ELDCardOfferSource::Bounty);
     return bGood;
 }
 
@@ -58,14 +63,27 @@ bool FieldTestRunCardOffer(FAutomationTestBase& Test)
     Build.Level = 3;
     FLDProgressionState Progression;
     LDProgression::FFieldGrant Grant;
-    Grant.Result = ELDFieldRewardResult::CardOffer;
+    Grant.Result = ELDFieldRewardResult::Points;
+    Grant.Points = 2;
     const int32 QueuedBefore = Progression.CardQueue.Num();
-    bool bGood = FieldTestReason(Test, TEXT("The elite card offer is granted"), LDProgression::ApplyFieldGrant(Content, Grant,
-        TEXT("camp_marker_elite"), 2, 0, Build, Progression), ELDGrowthReason::None);
-    bGood &= Test.TestTrue(TEXT("One field-reward card offer is queued and the reward recorded"),
-        Progression.CardQueue.Num() == QueuedBefore + 1 && Progression.CardQueue.Last() == ELDCardOfferSource::FieldReward
-        && Progression.CardOffersEarned == 1 && Progression.FieldRewards.Num() == 1
-        && Progression.FieldRewards[0].Result == ELDFieldRewardResult::CardOffer && Build.Cards.IsEmpty());
+    bool bGood = FieldTestReason(Test, TEXT("The arena points are granted"), LDProgression::ApplyFieldGrant(Content, Grant,
+        TEXT("arena"), 2, 0, Build, Progression), ELDGrowthReason::None);
+    bGood &= Test.TestTrue(TEXT("The points are awarded, no offer is queued and the reward is recorded with its points"),
+        Progression.CardQueue.Num() == QueuedBefore && Build.AwardedPoints == 2 && Progression.FieldRewards.Num() == 1
+        && Progression.FieldRewards[0].Result == ELDFieldRewardResult::Points && Progression.FieldRewards[0].Points == 2);
+    LDProgression::FFieldGrant Stats;
+    Stats.Result = ELDFieldRewardResult::StatBonus;
+    bGood &= FieldTestReason(Test, TEXT("The Boss stat bonus is granted"), LDProgression::ApplyFieldGrant(Content, Stats,
+        TEXT("boss"), 1, 0, Build, Progression), ELDGrowthReason::None);
+    bGood &= Test.TestTrue(TEXT("Every stat gains two allocated points and no offer is queued"),
+        Progression.CardQueue.Num() == QueuedBefore && !Build.StatPoints.ContainsByPredicate([](int32 Points) { return Points != 2; }));
+    LDProgression::FFieldGrant Bounty;
+    Bounty.Result = ELDFieldRewardResult::CardOffer;
+    Bounty.OfferSource = ELDCardOfferSource::Bounty;
+    bGood &= FieldTestReason(Test, TEXT("The bounty offer is granted"), LDProgression::ApplyFieldGrant(Content, Bounty,
+        TEXT("bounty"), 3, 0, Build, Progression), ELDGrowthReason::None);
+    bGood &= Test.TestTrue(TEXT("The bounty kill queues one offer"), Progression.CardQueue.Num() == QueuedBefore + 1
+        && Progression.CardQueue.Last() == ELDCardOfferSource::Bounty);
     LDProgression::FFieldGrant Empty;
     bGood &= FieldTestReason(Test, TEXT("A grant without a result is refused"), LDProgression::ApplyFieldGrant(Content, Empty,
         TEXT("airdrop"), 3, 0, Build, Progression), ELDGrowthReason::DataInvalid);
@@ -108,6 +126,7 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
     // build cards (areas, bags and traps are ground or self only), the self delivery fewer.
     FLDGrowthBuild Plain = LDProgression::StartBuild(Content);
     Plain.Level = 6;
+    Plain.SlotCount = 3;
     Plain.Actives.Reset();
     const FName Ground = LDProgression::CraftedRow(Content, 1, ELDDemoTargetMode::GroundPoint);
     const FName Self = LDProgression::CraftedRow(Content, 1, ELDDemoTargetMode::Self);
@@ -161,20 +180,11 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
     bGood &= Test.TestTrue(TEXT("Fewer eligible build cards give fewer options, never an empty offer"),
         Kept > 2 && Two.Num() == 2 && FieldTestAllBuild(Few, Two));
 
-    LDProgression::FFieldGrant Audit;
-    bGood &= FieldTestReason(Test, TEXT("The audit affix's reward draws"), LDProgression::DrawFieldReward(Content, Plain,
-        ELDFieldRewardKind::BuildCardOffer, 3, Audit), ELDGrowthReason::None);
-    FLDProgressionState Progression;
-    bGood &= FieldTestReason(Test, TEXT("The audit affix's reward installs"), LDProgression::ApplyFieldGrant(Content, Audit,
-        TEXT("ca_audit_camp"), 1, 0, Plain, Progression), ELDGrowthReason::None);
-    bGood &= Test.TestTrue(TEXT("It queues one build-card offer"), Audit.Result == ELDFieldRewardResult::CardOffer
-        && Audit.OfferSource == ESource::BuildCard && Progression.CardQueue == TArray<ESource>({ESource::BuildCard}));
     return bGood;
 }
 }
 
-// §4.2: the Boss/airdrop draw and the elite camp marker give a card offer, the high-tier marker a build-card offer, the Boss kill
-// its legendary offer.
+// Field rewards pay attribute points (the Boss its stat bonus); only the bounty kill queues an offer.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoFieldRewardDrawTest, "Lockdown.Rules.DemoFieldReward.Draw",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

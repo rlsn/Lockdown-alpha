@@ -55,6 +55,8 @@ struct LOCKDOWN_API FLDGrowthBuild
     TArray<int32> StatPoints;
     // The crafted delivery of every unlocked Q/W/E slot (LDProgression::OpenSlots), sorted by slot.
     TArray<FLDLearnedActive> Actives;
+    // Open Q/W/E slots: Q from the start, then one more in each of the rests R1 and R2 (ALDDevelopmentDirector::OpenRestSlots).
+    uint8 SlotCount = 1;
     // #198 session D: points paid by PK settlements (participation, winner share, betting pool) and for skipping a card
     // offer. Unspent until allocated.
     int64 AwardedPoints = 0;
@@ -158,9 +160,8 @@ namespace LDProgression
     };
 
     // Where the match is for a build command (ALDGameMode::ReadBuildStage): Live on the field segments; Rest in a rest
-    // build window (the build/training windows and the payout); RestLocked in the other rest steps (draw, betting, PK,
-    // settlement, return countdown), which close only the NPC services (#222); Closed otherwise (results and every other
-    // phase).
+    // build window; RestLocked in the return countdown, which closes only the shop and the respec; Closed otherwise
+    // (results and every other phase).
     enum class EMatchStage : uint8 { Live, Rest, RestLocked, Closed };
 
     // The server's view of one contender when a build command commits.
@@ -210,13 +211,13 @@ namespace LDProgression
     // distinct serials below NextCardSerial, sorted, each installed on a target of its form (CardTargetReason), no more installed
     // than CardCapacity of its level.
     LOCKDOWN_API ELDGrowthReason ValidateBuild(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build);
-    // Whether Context may change the build now (#222): in every stage of a running match (Live, Rest and RestLocked), alive
-    // or dead. PhaseClosed or LifePhaseChanged otherwise.
+    // Whether Context may change the build now: in a rest (Rest and RestLocked) alive or dead, on the field (Live) only in
+    // the death wait (FieldBuild for a living contender). PhaseClosed or LifePhaseChanged otherwise.
     LOCKDOWN_API ELDGrowthReason LearnGate(const FBuildContext& Context);
-    // The legality matrix of one command kind (GROWTH_TRANSACTIONS). #222: the own build commands (AllocatePoints,
-    // SetDelivery and the card commands) are open in Live, Rest and RestLocked, alive or dead. The rest shop and Respec keep
-    // the rest window: NotRestWindow on the field, BuildLocked in RestLocked and Dead for a dead contender. Closed:
-    // PhaseClosed. The retired kinds (the fixed actives' offers, blueprints and ranks) are CommandRetired.
+    // The legality matrix of one command kind (GROWTH_TRANSACTIONS). AllocatePoints is open in Live, Rest and RestLocked,
+    // alive or dead; SetDelivery and the card commands follow LearnGate. The rest shop and Respec keep the rest window:
+    // NotRestWindow on the field, BuildLocked in RestLocked and Dead for a dead contender. Closed: PhaseClosed. The retired
+    // kinds (the fixed actives' offers, blueprints and ranks) are CommandRetired.
     LOCKDOWN_API ELDGrowthReason CommandGate(ELDBuildCommandKind Kind, const FBuildContext& Context);
 
     // ---- Crafted deliveries (COMBAT_AND_GROWTH 白板技能合成) ----
@@ -229,10 +230,10 @@ namespace LDProgression
     LOCKDOWN_API FName CraftedRow(const FLDDemoContentDefinitions& Content, uint8 Slot, ELDDemoTargetMode Mode);
     // The delivery a slot holds by default: Q targeted, W ground, E directional.
     LOCKDOWN_API FName DefaultDelivery(const FLDDemoContentDefinitions& Content, uint8 Slot);
-    // The open slots at Build's level: Q from the start, then one per progression.slot_levels entry reached.
+    // The open slots of Build (its SlotCount, at most progression.active_slots).
     LOCKDOWN_API uint8 UnlockedSlots(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build);
-    // Every open slot without a delivery takes its DefaultDelivery (match start and each level-up); DataInvalid when the
-    // catalog has none for it.
+    // Every open slot without a delivery takes its DefaultDelivery (match start and each rest that opens a slot);
+    // DataInvalid when the catalog has none for it.
     LOCKDOWN_API ELDGrowthReason OpenSlots(const FLDDemoContentDefinitions& Content, FLDGrowthBuild& Build);
     // SetDelivery: the crafted row Delivery (which must belong to Slot) into Slot. The slot is empty and unlocked, or holds
     // another crafted row: that row leaves (OutReplaced) and every card on it that the new delivery can carry moves over, the
@@ -258,7 +259,7 @@ namespace LDProgression
 
     // ---- Cards (spec §6) ----
 
-    // Whether a card may be installed, uninstalled or rebound now: LearnGate (open in every stage of a running match).
+    // Whether a card may be installed, uninstalled or rebound now: LearnGate.
     LOCKDOWN_API ELDGrowthReason InstallGate(const FBuildContext& Context);
 
     // Workshop capacity at Level: CARDS.CapacityBase + floor((Level - 1) / CARDS.LevelsPerSlot); 0 for a broken table.
@@ -374,8 +375,6 @@ namespace LDProgression
     LOCKDOWN_API uint64 ElementDropSeed(const FGuid& MatchSecret, const FGuid& Contender, uint64 Key);
     // Whether a ChanceBp (0..10000) chance hits for Seed.
     LOCKDOWN_API bool ElementDropHits(uint64 Seed, int64 ChanceBp);
-    // ELEMENT.Camp*DropChance for a camp tier (0 for the Boss tier: the Boss gives its BossBuildCard offer instead).
-    LOCKDOWN_API int64 CampElementDropChanceBp(const FLDDemoElementDropParameters& Drops, ELDDemoCampTier Tier);
     // The levels in (Before, After] that queue no card offer (CARDS.OfferEveryLevels does not divide them): each rolls
     // ELEMENT.LevelDropChance.
     LOCKDOWN_API TArray<int32> ElementDropLevels(const FLDDemoCardParameters& Cards, int32 Before, int32 After);
@@ -425,6 +424,8 @@ namespace LDProgression
         ELDFieldRewardResult Result = ELDFieldRewardResult::None;
         // CardOffer: the source the queued offer carries (its size).
         ELDCardOfferSource OfferSource = ELDCardOfferSource::FieldReward;
+        // Points: the attribute points the reward adds to the awarded ones.
+        int64 Points = 0;
     };
     // The number of cards an offer of Source shows: CARDS.OfferSize, or a P6 source's own size.
     // Card offers queued by levelling from Before to After: one per level crossed that CARDS.OfferEveryLevels divides.

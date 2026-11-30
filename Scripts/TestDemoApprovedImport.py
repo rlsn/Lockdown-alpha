@@ -168,7 +168,7 @@ RECIPE_NAMES = {
     "recipe_blood_bull": "放血枪"}
 # Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s); every slot holds the same four.
 CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 30, 6), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),
-                "targeted": ("Unit", 420, r(".15"), 25, 5), "self": ("Self", None, r(".2"), 30, 7)}
+                "targeted": ("Unit", 420, r(".15"), 25, 5), "self": ("Self", None, r(".2"), 30, 6)}
 
 
 def magical(base, ap, hp=0, ad=0, **extra):
@@ -189,7 +189,7 @@ CRAFT_EFFECTS = {
                adaptive(45, ".5", "Physical")],
     "directional": [adaptive(50, ".5", "Physical")],
     "targeted": [adaptive(55, ".55", "Physical")],
-    "self": [("self_area", {"radius": 300}), adaptive(40, ".4", "Physical")],
+    "self": [("self_area", {"radius": 300}), adaptive(45, ".5", "Physical")],
 }
 # #198 five point-bought stats: native id and the bonuses of one point.
 STAT_POINTS = {
@@ -348,9 +348,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("SHOWDOWN.UnlockDelaySec", "ms", "10"), ("SHOWDOWN.DurationSec", "ms", "300"),
             ("TURF.CooldownSec", "ms", "12"), ("TURF.DeliverSec", "ms", "1.5"), ("TURF.DropKeepSec", "ms", "15"),
             ("TURF.RespawnSec", "ms", "8"), ("TURF.DeliveryRadiusCm", "cm", "250"), ("TURF.PickupRadiusCm", "cm", "150"),
-            # Issue #287 spec §10 (P6): three 160 s field segments and 25 s rests.
-            ("MATCH.FieldSegmentSec", "ms", "160"),
-            ("REST.OpeningBuildSec", "ms", "35"), ("REST.BuildSec", "ms", "65"),
+            # APP_SPEC §2.1: the rest build windows (R0 60 s, R1-R3 90 s with the 3 s return).
+            ("REST.OpeningBuildSec", "ms", "57"), ("REST.BuildSec", "ms", "87"),
             ("REST.ReturnSec", "ms", "3"),
             ("REST.EntryReadyTimeoutSec", "ms", "30"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
@@ -376,7 +375,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("DAILY.BlackoutVisionCut", "ratio", "0.25"), ("DAILY.BlackoutShockScale", "ratio", "2"), ("DAILY.TyphoonIntervalSec", "ms", "30"),
             ("DAILY.TyphoonPushCm", "cm", "150"), ("DAILY.HeatBurnTickScale", "ratio", "1.3"), ("DAILY.SalePriceScale", "ratio", "0.5"),
             ("DAILY.DeliveryExpireSec", "ms", "15"), ("DAILY.PatrolBossAppearSec", "ms", "120"), ("DAILY.ExamMonsterXPScale", "ratio", "1.3"),
-            ("DAILY.ExamRespawnBonusSec", "ms", "3"), ("DAILY.GymDashCooldownCut", "ratio", "0.3"), ("AFFIX.Chance", "ratio", "0.3"), ("ELEMENT.LevelDropChance", "ratio", "0.08"), ("ELEMENT.CampLowDropChance", "ratio", "0"), ("ELEMENT.CampHighDropChance", "ratio", "0.02"), ("ELEMENT.CampEliteDropChance", "ratio", "0.08"), ("ELEMENT.CampAncientDropChance", "ratio", "0.20"), ("ELEMENT.EventDropChance", "ratio", "0.25"), 
+            ("DAILY.ExamRespawnBonusSec", "ms", "3"), ("DAILY.GymDashCooldownCut", "ratio", "0.3"), ("AFFIX.Chance", "ratio", "0.3"), ("ELEMENT.LevelDropChance", "ratio", "0.08"), 
             ("AFFIX.OvertimeAttackSpeed", "ratio", "0.3"), ("AFFIX.TeambuildXPScale", "ratio", "1.5"),
             ("AFFIX.BonusHP", "ratio", "0.4"), ("AFFIX.LayoffAttack", "ratio", "0.3"), ("AFFIX.AuditTelegraphCut", "ratio", "0.3"),
             ("EXPLORE.LockerRadiusCm", "cm", "150"), ("EXPLORE.LockerChannelSec", "ms", "3"),
@@ -490,17 +489,18 @@ class ApprovedDemoData(unittest.TestCase):
             ("EMPOWER.ElementFireBurnStacks", 3),
             ("REWARD.PlayerXP.Base", 70), ("REWARD.PlayerXP.PerLevel", 20), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
             ("FIELD.SpawnPoolMin", 18), ("FIELD.MapRecoveryCount", 10),
-            ("CAMP.ReturnDeadEndPlans", 3), ("CAMP.GrowthStagesPerSegment", 3), ("CAMP.GrowthMaxStage", 10), ("AIRDROP.RewardXP", 200),
+            ("CAMP.ReturnDeadEndPlans", 3), ("CAMP.GrowthStagesPerSegment", 3), ("CAMP.GrowthMaxStage", 10), ("AIRDROP.RewardXP", 200), ("AIRDROP.RewardPoints", 1),
+            ("CAMPMARK.HighPoints", 1), ("CAMPMARK.ElitePoints", 1),
             ("LEADER.MinLevel", 3),
             ("COMBAT.BreachMaxStacks", 5), ("COMBAT.BurnMaxStacks", 5), ("COMBAT.OverloadBreachStacks", 2),
             ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 5), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40),
             ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 400), ("GROWTH.MaxLevelPoints", 2),
             ("PK.ParticipationPoints", 1), ("PK.WinnerPointsMax", 3), ("PK.BettingPoolMaxPoints", 2),
             # Issue #287 spec §10-§11 (P6) counts.
-            ("LIFE.SpawnChoiceCount", 3), ("OBJECTIVE.FlagCardOffer", 3), ("OBJECTIVE.ArenaCardOffer", 5),
-            ("DAILY.Count", 2), ("DAILY.RainPuddles", 6), ("DAILY.RumorLeaders", 2), ("AFFIX.FridgeCardOffer", 3),
-            ("AFFIX.BonusCardOffer", 5), ("AFFIX.AuditSkillPointsMax", 1), ("EXPLORE.LockerCount", 4),
-            ("EXPLORE.LockerCardOffer", 3), ("EXPLORE.PeddlerCardOffer", 5),
+            ("LIFE.SpawnChoiceCount", 3), ("OBJECTIVE.FlagPoints", 1), ("OBJECTIVE.ArenaPoints", 2),
+            ("DAILY.Count", 2), ("DAILY.RainPuddles", 6), ("DAILY.RumorLeaders", 2), ("AFFIX.FridgePoints", 1),
+            ("AFFIX.BonusPoints", 2), ("AFFIX.AuditSkillPointsMax", 1), ("AFFIX.AuditPoints", 1), ("EXPLORE.LockerCount", 4),
+            ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2),
             ("GROWTH.KeystoneThresholdPoints", 18),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
             ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 3), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
@@ -513,6 +513,7 @@ class ApprovedDemoData(unittest.TestCase):
         expected["SKILL.PointLevels"] = (None, (3, 6, 9, 12, 15))
         expected["COMBO.StepRatios"] = ("ratio", (".9", ".9", "1.3"))
         expected["AIRDROP.LandSec"] = ("ms", ("40", "110", "200", "270", "360", "430"))
+        expected["MATCH.FieldSegmentSec"] = ("ms", ("180", "240", "300"))
         expected["DAILY.DeliveryLandSec"] = ("ms", ("40", "75", "110", "155", "200", "235", "270", "315", "360", "395", "430", "460"))
         expected["SHOWDOWN.SprayRatchetSec"] = ("ms", ("1", "1.5"))
         expected["SHOWDOWN.GuardRatchetSec"] = ("ms", ("3", "4.5"))
@@ -655,11 +656,9 @@ class ApprovedDemoData(unittest.TestCase):
         bolt = self.catalog.definition("craft_q_directional")["target"]
         self.assertEqual((amount(bolt["projectile_radius"]), amount(bolt["projectile_speed"])), (55, 1400))
 
-    def test_slot_levels(self):
-        # Q is open from the start; W and E open at these levels with their default deliveries.
-        self.assertEqual(self.data["progression"]["slot_levels"], (2, 5))
-        self.assertEqual(set(self.data["progression"]),
-                         {"max_level", "active_slots", "xp_start", "xp_thresholds", "xp_to_next", "slot_levels"})
+    def test_progression_fields(self):
+        # Q, W and E open in the rests R0-R2 (no level opens a slot).
+        self.assertEqual(set(self.data["progression"]), {"max_level", "active_slots", "xp_start", "xp_thresholds", "xp_to_next"})
 
     def test_all_cards_in_native_order(self):
         self.assertEqual([row["id"] for row in self.data["cards"]],
@@ -750,7 +749,6 @@ class ApprovedDemoData(unittest.TestCase):
                 description_text="多 [per_point.APFlat]。"), "CardTemplate"),
             ("stat card naming another stat's bonus", lambda d: display(d, "stat_strength").update(
                 description_text="每点 +[per_point.APFlat]。"), "CardTemplate"),
-            ("slot levels out of order", lambda d: d["progression"].update(slot_levels=(6, 3)), "SlotLevels"),
         ):
             projected = content.project_author(schema, author)
             mutate(projected)

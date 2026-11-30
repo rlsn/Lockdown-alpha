@@ -9,7 +9,6 @@ param([string]$EngineRoot,[string]$PackageRoot,[ValidateSet('Frontend','Match','
     # The recorded-foot trace in the host log (hundreds of MB a run).
     [switch]$TraceFoot,
     # The host signs up for the first rest's PK itself (an entrant's views) instead of watching and betting.
-    [switch]$Entrant,
     # The host records its own frames (the game recorder, never the screen) into this folder for review footage.
     [string]$RecordGame)
 # Rendered review captures for the UI coverage list (docs/systems/VISION_AND_UI.md 表现层覆盖清单): the frontend pages
@@ -42,7 +41,6 @@ $digest=(Get-FileHash -LiteralPath (Join-Path (Get-LDProjectRoot) 'Content\Lockd
 $guestUrl='127.0.0.1:{0}?LDName=Guest?LDWire={1}?LDProduct={2}?LDCatalog={3}' -f $port,$wire,$version,$digest
 # The host: the DEV growth fixture, its port, the page filter, and optionally the foot trace and the game recorder.
 $hostExtra="-LDDevGrowthFixture -port=$port -multihome=127.0.0.1"
-if($Entrant){$hostExtra+=' -LDUICoverageEntrant'}
 $hostExtra+=$probe
 if($TraceFoot){$hostExtra+=' -ExecCmds="ld.Motion.TraceRecordedFoot 1"'}
 # A recorded run keeps one window size (the recorder's frame is the window's back buffer).

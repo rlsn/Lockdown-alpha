@@ -479,7 +479,6 @@ def parameter_projection(parameters):
         ("SHOWDOWN.UnlockDelaySec", "ShowdownUnlockDelayMs"), ("SHOWDOWN.DurationSec", "ShowdownDurationMs"),
         ("TURF.CooldownSec", "TurfCooldownMs"), ("TURF.DeliverSec", "TurfDeliverMs"), ("TURF.DropKeepSec", "TurfDropKeepMs"),
         ("TURF.RespawnSec", "TurfRespawnMs"),
-        ("MATCH.FieldSegmentSec", "FieldSegmentMs"),
         ("REST.OpeningBuildSec", "RestOpeningBuildMs"), ("REST.BuildSec", "RestBuildMs"), ("REST.SignupSec", "RestSignupMs"),
         ("REST.DrawSec", "RestDrawMs"), ("REST.BettingSec", "RestBettingMs"), ("REST.PKReadySec", "RestPKReadyMs"),
         ("REST.PKMaxSec", "RestPKMaxMs"), ("REST.SettlementSec", "RestSettlementMs"), ("REST.PayoutSec", "RestPayoutMs"),
@@ -538,6 +537,7 @@ def parameter_projection(parameters):
     ):
         result[dest] = scalar(parameters[source])
     result["AirdropLandMs"] = [scalar(value) for value in parameters["AIRDROP.LandSec"]]
+    result["FieldSegmentsMs"] = [scalar(value) for value in parameters["MATCH.FieldSegmentSec"]]
     result["ShowdownSprayRatchetMs"] = [scalar(value) for value in parameters["SHOWDOWN.SprayRatchetSec"]]
     result["ShowdownGuardRatchetMs"] = [scalar(value) for value in parameters["SHOWDOWN.GuardRatchetSec"]]
     for source, dest in (
@@ -568,7 +568,8 @@ def parameter_projection(parameters):
         ("XP.SteepFromLevel", "XPSteepFromLevel"), ("XP.SteepExtraPerLevel", "XPSteepExtraPerLevel"),
         ("REWARD.PlayerXP.Base", "PlayerXPBase"), ("REWARD.PlayerXP.PerLevel", "PlayerXPPerLevel"), ("REWARD.BountyXP", "BountyXP"), ("REWARD.BountyCardOffer", "BountyCardOffer"),
         ("CAMP.ReturnDeadEndPlans", "CampReturnDeadEndPlans"), ("CAMP.GrowthStagesPerSegment", "CampGrowthStagesPerSegment"), ("CAMP.GrowthMaxStage", "CampGrowthMaxStage"),
-        ("AIRDROP.RewardXP", "AirdropRewardXP"), ("LEADER.MinLevel", "LeaderMinLevel"),
+        ("AIRDROP.RewardXP", "AirdropRewardXP"), ("AIRDROP.RewardPoints", "AirdropRewardPoints"),
+        ("CAMPMARK.HighPoints", "CampMarkHighPoints"), ("CAMPMARK.ElitePoints", "CampMarkElitePoints"), ("LEADER.MinLevel", "LeaderMinLevel"),
         ("FIELD.SpawnPoolMin", "FieldSpawnPoolMin"),
         ("FIELD.MapRecoveryCount", "FieldMapRecoveryCount"),
         ("COMBAT.BreachMaxStacks", "BreachMaxStacks"), ("COMBAT.BurnMaxStacks", "BurnMaxStacks"),
@@ -648,8 +649,8 @@ def parameter_projection(parameters):
     o = lambda key: parameters["OBJECTIVE." + key]
     result["Objective"] = {
         "StartMs": scalar(o("StartSec")), "AnnounceLeadMs": scalar(o("AnnounceLeadSec")), "FlagWindowMs": scalar(o("FlagWindowSec")),
-        "FlagRadiusCm": rational(o("FlagRadiusCm")), "FlagSprayMs": scalar(o("FlagSpraySec")), "FlagCardOffer": o("FlagCardOffer"),
-        "ArenaMs": scalar(o("ArenaSec")), "ArenaRadiusCm": rational(o("ArenaRadiusCm")), "ArenaCardOffer": o("ArenaCardOffer"),
+        "FlagRadiusCm": rational(o("FlagRadiusCm")), "FlagSprayMs": scalar(o("FlagSpraySec")), "FlagPoints": o("FlagPoints"),
+        "ArenaMs": scalar(o("ArenaSec")), "ArenaRadiusCm": rational(o("ArenaRadiusCm")), "ArenaPoints": o("ArenaPoints"),
     }
     d = lambda key: parameters["DAILY." + key]
     result["Daily"] = {
@@ -668,19 +669,19 @@ def parameter_projection(parameters):
     result["Affix"] = {
         "ChanceBp": scalar(a("Chance")), "OvertimeAttackSpeedBp": scalar(a("OvertimeAttackSpeed")),
         "TeambuildXPScaleBp": scalar(a("TeambuildXPScale")),
-        "FridgeCardOffer": a("FridgeCardOffer"), "BonusHPBp": scalar(a("BonusHP")), "BonusCardOffer": a("BonusCardOffer"),
+        "FridgePoints": a("FridgePoints"), "BonusHPBp": scalar(a("BonusHP")), "BonusPoints": a("BonusPoints"),
         "LayoffAttackBp": scalar(a("LayoffAttack")),
-        "AuditTelegraphCutBp": scalar(a("AuditTelegraphCut")), "AuditSkillPointsMax": a("AuditSkillPointsMax"),
+        "AuditTelegraphCutBp": scalar(a("AuditTelegraphCut")), "AuditSkillPointsMax": a("AuditSkillPointsMax"), "AuditPoints": a("AuditPoints"),
     }
     x = lambda key: parameters["EXPLORE." + key]
-    result["ElementDrop"] = {field: scalar(parameters[key]) for key, field in (("ELEMENT.LevelDropChance", "LevelChanceBp"), ("ELEMENT.CampLowDropChance", "CampLowChanceBp"), ("ELEMENT.CampHighDropChance", "CampHighChanceBp"), ("ELEMENT.CampEliteDropChance", "CampEliteChanceBp"), ("ELEMENT.CampAncientDropChance", "CampAncientChanceBp"), ("ELEMENT.EventDropChance", "EventChanceBp"), ("ELEMENT.KillDropChance", "KillChanceBp"))}
+    result["ElementDrop"] = {field: scalar(parameters[key]) for key, field in (("ELEMENT.LevelDropChance", "LevelChanceBp"), ("ELEMENT.KillDropChance", "KillChanceBp"))}
     result["Explore"] = {
         "LockerCount": x("LockerCount"), "LockerRadiusCm": rational(x("LockerRadiusCm")),
         "LockerChannelMs": scalar(x("LockerChannelSec")),
-        "LockerCardOffer": x("LockerCardOffer"), "PeddlerEarliestMs": scalar(x("PeddlerEarliestSec")),
+        "LockerPoints": x("LockerPoints"), "PeddlerEarliestMs": scalar(x("PeddlerEarliestSec")),
         "PeddlerLatestMs": scalar(x("PeddlerLatestSec")), "PeddlerOffsetCm": rational(x("PeddlerOffsetCm")),
         "PeddlerHPP2": scalar(x("PeddlerHP")), "PeddlerMoveSpeedCmPerSec": rational(x("PeddlerMoveSpeed")),
-        "PeddlerStayMs": scalar(x("PeddlerStaySec")), "PeddlerCardOffer": x("PeddlerCardOffer"),
+        "PeddlerStayMs": scalar(x("PeddlerStaySec")), "PeddlerPoints": x("PeddlerPoints"),
         "LockerEarliestMs": scalar(x("LockerEarliestSec")), "LockerLatestMs": scalar(x("LockerLatestSec")),
         "LockerStayMs": scalar(x("LockerStaySec")),
     }
@@ -819,7 +820,7 @@ def expected_projection(compilation):
         "Monsters": [], "Camps": [{"AnchorId": row["anchor_id"], "MonsterId": row["monster_id"]} for row in data["camps"]["placements"]],
         "Progression": {dest: data["progression"][source] for source, dest in (
             ("max_level", "MaxLevel"), ("active_slots", "ActiveSlots"), ("xp_start", "XPStart"),
-            ("xp_thresholds", "XPThresholds"), ("xp_to_next", "XPToNext"), ("slot_levels", "SlotLevels"),
+            ("xp_thresholds", "XPThresholds"), ("xp_to_next", "XPToNext"),
         )},
         "World": {dest: data["world"][source] for source, dest in (
             ("map_id", "MapId"), ("spawn_ids", "SpawnIds"), ("camp_ids", "CampIds"), ("capture_id", "CaptureId"),
@@ -1222,8 +1223,6 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     bad_content("retired_stat_id", lambda d: stat(d, "stat_agility").update({"native_id": 26}), "renumbered native ID")
     bad_content("attribute_card_section", lambda d: d.update({"attributes": []}), "unknown field")
     bad_content("bad_xp_derived", lambda d: d["progression"]["xp_to_next"].__setitem__(0, 1), "XP formula")
-    bad_content("unreachable_slot_level", lambda d: d["progression"].update({"slot_levels": [1, 5]}), "integer outside")
-    bad_content("unsorted_slot_levels", lambda d: d["progression"].update({"slot_levels": [6, 3]}), "slot levels")
     bad_content("retired_reroll_levels", lambda d: d["progression"].update({"reroll_levels": [5]}), "unknown field")
     # Spec §6: cards, their vocabulary, forms and Y25's element choices.
     piece = lambda d, identity: next(row for row in d["cards"] if row["id"] == identity)

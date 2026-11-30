@@ -611,6 +611,8 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             auto* RestLine=WidgetTree->ConstructWidget<UHorizontalBox>();
             TrainingResetButton=LDWidgets::Button(WidgetTree,LDTerms::TrainingReset,[this](){SubmitTrainingReset();},true,TEXT("HUDTrainingReset"));
             RestLine->AddChildToHorizontalBox(TrainingResetButton)->SetVerticalAlignment(VAlign_Center);
+            // Rests happen on the city map without training dummies: the reset has nothing to act on.
+            TrainingResetButton->SetVisibility(ESlateVisibility::Collapsed);
             RestReadyButton=LDWidgets::Button(WidgetTree,TEXT("准备完毕"),[this](){SubmitRestReady();},true,TEXT("HUDRestReady"));
             // On air: parallelogram blocks. 准备完毕 is the orange actionable block (a panel with a white rule once ready, when
             // it cancels); 重置训练 is a panel block with a white rule. The buttons keep flat transparent brushes of their own, so
@@ -1476,7 +1478,7 @@ void ULDHUD::ToggleWorkshop()
     const bool bOpen=ChoicesPanel->IsTrayOpen();
     const bool bReady=Workshop&&Workshop->IsVisible()&&bBuildPageOpenable;
     if(bOpen||bReady){PC->RootUI->ToggleMainPanel(ELDUIMainPanel::Choices);}
-    else if(Workshop&&Workshop->IsVisible()){ShowToast(TEXT("野外只能加点，构筑等休息或阵亡时"));}
+    else if(Workshop&&Workshop->IsVisible()){ShowToast(LDHUD::GrowthReasonText(ELDGrowthReason::FieldBuild));}
 }
 void ULDHUD::HandleDevTestResult(const FLDDevTestResult& Result)
 {

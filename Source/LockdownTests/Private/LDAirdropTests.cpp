@@ -1,6 +1,7 @@
 #include "World/LDAirdrop.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDCaptureTypes.h"
+#include "Framework/LDPacingTypes.h"
 #include "Misc/AutomationTest.h"
 #include "LDTestApprovedFixture.h"
 #include <limits>
@@ -262,7 +263,7 @@ bool FLDAirdropApprovedScheduleTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("Six landings at the approved instants"), Landed == P.AirdropLandMs);
     bGood &= TestTrue(TEXT("Unclaimed, each is gone 30 s after landing, the last before the final field"),
         Expired == TArray<int64>({70000, 140000, 230000, 300000, 390000, 460000})
-        && Expired.Last() <= P.FieldSegmentMs * FLDTimelineParameters::TimedSegments);
+        && Expired.Last() <= LDPacing::TimedFieldMs(P));
     bGood &= TestTrue(TEXT("There is no seventh drop"), State.Serial == 6 && !State.Advance(10000000) && State.Serial == 6);
     return bGood;
 }

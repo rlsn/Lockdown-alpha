@@ -806,16 +806,18 @@ bool ALDGameMode::SpawnInitialContenders(const FLDGameplayWritePermit& Permit, F
             Error = TEXT("The initial roster contains a stale, already spawned or unbound contender.");
             return false;
         }
+    }
+    // The match opens with the rest R0 on the city map: every first life stands at a planned, spread field spawn.
+    TMap<FGuid, FLDLegalGround> Spots;
+    if (!PlanStandSpots(0, Order, Spots, Error)) { return false; }
+    for (const auto& Id : Order)
+    {
         auto& Entry = Prepared.Emplace_GetRef();
-        // #198: the match opens with the rest R0, so every first life stands at its shared-room seat.
+        const FLDLegalGround& Spot = Spots.FindChecked(Id);
         FLDPlacementTarget RestTarget;
-        RestTarget.Kind = FLDPlacementTarget::EKind::Anchor;
-        RestTarget.Anchor = RestAnchorFor(Id);
-        if (RestTarget.Anchor.IsNone())
-        {
-            Error = TEXT("A starting contender has no shared-room rest anchor.");
-            return false;
-        }
+        RestTarget.Kind = FLDPlacementTarget::EKind::Exact;
+        RestTarget.FootCm = Spot.FootCm;
+        RestTarget.Surface = Spot.SurfaceId;
         if (!PlaceContenderBody(Id, 1, Permit, Entry.Placed, Error, RestTarget)) { return false; }
         const FLDVictimKey Victim{ELDVictimKind::Contender, Id, 1};
         if (!Combat->PrepareContenderBody(*Entry.Placed.Body.Get(), Victim, Permit, Entry.CombatState, Error)) { return false; }
@@ -833,11 +835,6 @@ bool ALDGameMode::SpawnInitialContenders(const FLDGameplayWritePermit& Permit, F
             if (Error.IsEmpty()) { Error = TEXT("Prepared initial batch became stale before commit."); }
             return false;
         }
-    }
-    for (const auto& Entry : Prepared)
-    {
-        FLDLegalGround Ground;
-        if (!PrepareTrainingGround(Entry.Placed.Contender, Ground, Error)) { return false; }
     }
     CommitStarted = true;
     // The opening spawn grants no protection; only a respawn does.
@@ -860,12 +857,11 @@ bool ALDGameMode::SpawnInitialContenders(const FLDGameplayWritePermit& Permit, F
     // The capture roster is joined when R0 returns to the field (CommitFieldReturn); rest lives have no eligibility.
     for (const auto& Entry : Prepared)
     {
-        // Copies of the committed life: the training dummy's own record is added to Lives below, which may move every record.
         const FLDLifeRecord& Life = Lives.FindChecked(Entry.Placed.Contender);
         const FLDCombatBodyRef Body = Life.Body;
         const uint64 Revision = Life.Revision;
         RestLives.Add(Entry.Placed.Contender);
-        if (!Combat->SetRestIsolation(Body, true, Permit, Error) || !SpawnTrainingDummy(Entry.Placed.Contender, Permit, Error))
+        if (!Combat->SetRestIsolation(Body, true, Permit, Error))
         {
             FaultAuthority(Error);
             return false;

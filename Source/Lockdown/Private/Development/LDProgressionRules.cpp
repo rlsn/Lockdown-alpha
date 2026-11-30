@@ -51,15 +51,6 @@ bool ProgressionValidTable(const FLDDemoProgressionDefinition& P)
             return false;
         }
     }
-    // W and E open at later levels, each at its own.
-    for (int32 Index = 0; Index < P.SlotLevels.Num(); ++Index)
-    {
-        const int32 Level = P.SlotLevels[Index];
-        if (Level < 2 || Level > P.MaxLevel || (Index > 0 && Level <= P.SlotLevels[Index - 1]))
-        {
-            return false;
-        }
-    }
     return true;
 }
 
@@ -441,9 +432,10 @@ ELDGrowthReason LDProgression::LearnGate(const FBuildContext& Context)
     {
         return ELDGrowthReason::LifePhaseChanged;
     }
-    // #222 (2026-11-12, "all the time 可以学新技能和加点 all the time"): learning is open on the field, in every rest step
-    // (PK included) and in the death wait alike; there is no build safe window and no build lock any more.
-    return Context.Stage == EMatchStage::Closed ? ELDGrowthReason::PhaseClosed : ELDGrowthReason::None;
+    if (Context.Stage == EMatchStage::Closed) { return ELDGrowthReason::PhaseClosed; }
+    // No building in the field: a living contender changes its build only in a rest; the death wait is open.
+    return Context.Stage == EMatchStage::Live && Context.LifePhase == ELDLifePhase::Alive ? ELDGrowthReason::FieldBuild
+        : ELDGrowthReason::None;
 }
 
 ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuildContext& Context)
@@ -486,18 +478,17 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     const bool bDead = Context.LifePhase == ELDLifePhase::Dead;
     switch (Kind)
     {
-    // #222: the own build commands are open in every stage of a running match, alive or dead, in combat and in a PK; the
-    // server still checks the resources, slots and structure of each one.
+    // Stat points go in at any time of a running match, alive or dead; the server still checks the resources.
     case ELDBuildCommandKind::AllocatePoints:
-    // A slot's crafted delivery changes whenever the build does.
+        return ELDGrowthReason::None;
+    // Deliveries, offers and cards: in a rest and in the death wait, never by a living contender on the field (LearnGate).
     case ELDBuildCommandKind::SetDelivery:
-    // Spec §6.1/§6.4: the card commands are open whenever the build is.
     case ELDBuildCommandKind::PickCard:
     case ELDBuildCommandKind::SkipCards:
     case ELDBuildCommandKind::RerollCards:
     case ELDBuildCommandKind::InstallCard:
     case ELDBuildCommandKind::UninstallCard:
-        return ELDGrowthReason::None;
+        return LearnGate(Context);
     // The rest shop (spec §3.13) and the respec keep the rest build window (the build and payout steps) and a living body.
     case ELDBuildCommandKind::ShopBuy:
     case ELDBuildCommandKind::ShopRefresh:
@@ -587,9 +578,7 @@ FName LDProgression::DefaultDelivery(const FLDDemoContentDefinitions& Content, u
 
 uint8 LDProgression::UnlockedSlots(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build)
 {
-    int32 Open = 1;
-    for (const int32 Level : Content.Progression.SlotLevels) { Open += Level <= Build.Level ? 1 : 0; }
-    return uint8(FMath::Min(Open, 3));
+    return uint8(FMath::Clamp<int32>(Build.SlotCount, 1, FMath::Min<int32>(Content.Progression.ActiveSlots, 3)));
 }
 
 ELDGrowthReason LDProgression::OpenSlots(const FLDDemoContentDefinitions& Content, FLDGrowthBuild& Build)
@@ -775,7 +764,7 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
 
 ELDGrowthReason LDProgression::InstallGate(const FBuildContext& Context)
 {
-    // #222: installing, moving and uninstalling follow the same open matrix as a learn.
+    // Installing, moving and uninstalling follow the same matrix as a learn.
     return LearnGate(Context);
 }
 
@@ -1022,12 +1011,6 @@ int32 LDProgression::CardOfferSize(const FLDDemoContentParameters& Parameters, E
 {
     switch (Source)
     {
-    case ELDCardOfferSource::MiniFlag: return Parameters.Objective.FlagCardOffer;
-    case ELDCardOfferSource::Arena: return Parameters.Objective.ArenaCardOffer;
-    case ELDCardOfferSource::Locker: return Parameters.Explore.LockerCardOffer;
-    case ELDCardOfferSource::Peddler: return Parameters.Explore.PeddlerCardOffer;
-    case ELDCardOfferSource::CampFridge: return Parameters.Affix.FridgeCardOffer;
-    case ELDCardOfferSource::CampBonus: return Parameters.Affix.BonusCardOffer;
     case ELDCardOfferSource::Bounty:
     case ELDCardOfferSource::LeaderBounty: return int32(Parameters.BountyCardOffer);
     case ELDCardOfferSource::BossBuildCard: return 5;
@@ -1461,18 +1444,6 @@ bool LDProgression::ElementDropHits(uint64 Seed, int64 ChanceBp)
     return int64(ProgressionSplitMix64(State) % 10000) < ChanceBp;
 }
 
-int64 LDProgression::CampElementDropChanceBp(const FLDDemoElementDropParameters& Drops, ELDDemoCampTier Tier)
-{
-    switch (Tier)
-    {
-    case ELDDemoCampTier::Low: return Drops.CampLowChanceBp;
-    case ELDDemoCampTier::High: return Drops.CampHighChanceBp;
-    case ELDDemoCampTier::Elite: return Drops.CampEliteChanceBp;
-    case ELDDemoCampTier::Ancient: return Drops.CampAncientChanceBp;
-    default: return 0;
-    }
-}
-
 TArray<int32> LDProgression::ElementDropLevels(const FLDDemoCardParameters& Cards, int32 Before, int32 After)
 {
     TArray<int32> Out;
@@ -1678,9 +1649,11 @@ FLDGrowthBuild LDProgression::BuildFromView(const FLDDemoContentDefinitions& Con
             [&](const FLDStatPointsView& Stat) { return Stat.StatId == FName(*StatOrder[Index]->Id); });
         Build.StatPoints[Index] = Row ? Row->Points : 0;
     }
+    // Every open slot holds a delivery, so the owner view's highest slot gives the open count.
     for (const FLDActiveSlotView& Active : View.Actives)
     {
         Build.Actives.Add({Active.DefinitionId, Active.Slot});
+        Build.SlotCount = FMath::Max<uint8>(Build.SlotCount, uint8(FMath::Min<int32>(Active.Slot + 1, 3)));
     }
     for (const FLDCardInstanceView& Row : View.Cards)
     {
@@ -1745,38 +1718,34 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
     {
         return Reason;
     }
+    // Field offers come only from level-ups and kills: every other field reward pays attribute points (the Boss its stat
+    // bonus), and only the bounty kill still queues a card offer.
+    const FLDDemoContentParameters& P = Content.Parameters;
+    const auto Points = [&Out](int64 Count)
+    {
+        Out.Result = ELDFieldRewardResult::Points;
+        Out.Points = Count;
+        return Count > 0 ? ELDGrowthReason::None : ELDGrowthReason::DataInvalid;
+    };
     switch (Kind)
     {
-    // The Boss/airdrop build draw queues one card offer.
-    case ELDFieldRewardKind::BuildDraw:
-        Out.Result = ELDFieldRewardResult::CardOffer;
-        return ELDGrowthReason::None;
-    // The high-tier camp marker (once a whole new skill) queues one build-card offer.
-    case ELDFieldRewardKind::HighMarker:
-        Out.Result = ELDFieldRewardResult::CardOffer;
-        Out.OfferSource = ELDCardOfferSource::BuildCard;
-        return ELDGrowthReason::None;
+    case ELDFieldRewardKind::BuildDraw: return Points(P.AirdropRewardPoints);
+    case ELDFieldRewardKind::HighMarker: return Points(P.CampMarkHighPoints);
+    case ELDFieldRewardKind::CardOffer: return Points(P.CampMarkElitePoints);
+    case ELDFieldRewardKind::BuildCardOffer: return Points(P.Affix.AuditPoints);
+    case ELDFieldRewardKind::MiniFlagOffer: return Points(P.Objective.FlagPoints);
+    case ELDFieldRewardKind::ArenaOffer: return Points(P.Objective.ArenaPoints);
+    case ELDFieldRewardKind::LockerOffer: return Points(P.Explore.LockerPoints);
+    case ELDFieldRewardKind::PeddlerOffer: return Points(P.Explore.PeddlerPoints);
+    case ELDFieldRewardKind::FridgeOffer: return Points(P.Affix.FridgePoints);
+    case ELDFieldRewardKind::BonusOffer: return Points(P.Affix.BonusPoints);
     case ELDFieldRewardKind::BossKill:
-        Out.Result = ELDFieldRewardResult::CardOffer;
-        Out.OfferSource = ELDCardOfferSource::BossKill;
+        Out.Result = ELDFieldRewardResult::StatBonus;
         return ELDGrowthReason::None;
-    case ELDFieldRewardKind::CardOffer:
-        Out.Result = ELDFieldRewardResult::CardOffer;
-        return ELDGrowthReason::None;
-    case ELDFieldRewardKind::BuildCardOffer:
-        Out.Result = ELDFieldRewardResult::CardOffer;
-        Out.OfferSource = ELDCardOfferSource::BuildCard;
-        return ELDGrowthReason::None;
-    case ELDFieldRewardKind::MiniFlagOffer: case ELDFieldRewardKind::ArenaOffer: case ELDFieldRewardKind::LockerOffer:
-    case ELDFieldRewardKind::PeddlerOffer: case ELDFieldRewardKind::FridgeOffer: case ELDFieldRewardKind::BonusOffer:
     case ELDFieldRewardKind::BountyOffer:
-    {
-        static const ELDCardOfferSource Sources[] = {ELDCardOfferSource::MiniFlag, ELDCardOfferSource::Arena, ELDCardOfferSource::Locker,
-            ELDCardOfferSource::Peddler, ELDCardOfferSource::CampFridge, ELDCardOfferSource::CampBonus, ELDCardOfferSource::Bounty};
         Out.Result = ELDFieldRewardResult::CardOffer;
-        Out.OfferSource = Sources[uint8(Kind) - uint8(ELDFieldRewardKind::MiniFlagOffer)];
+        Out.OfferSource = ELDCardOfferSource::Bounty;
         return ELDGrowthReason::None;
-    }
     case ELDFieldRewardKind::None:
         break;
     }
@@ -1806,22 +1775,23 @@ ELDGrowthReason LDProgression::ApplyFieldGrant(const FLDDemoContentDefinitions& 
         {
             return Reason;
         }
-        if (Grant.OfferSource == ELDCardOfferSource::BossKill)
+        break;
+    }
+    case ELDFieldRewardResult::Points:
+        if (Grant.Points <= 0 || Build.AwardedPoints > MAX_int64 - Grant.Points) { return ELDGrowthReason::ArithmeticOverflow; }
+        Build.AwardedPoints += Grant.Points;
+        break;
+    // The Boss kill: +2 allocated points in every stat.
+    case ELDFieldRewardResult::StatBonus:
+    {
+        const int32 StatCount = Build.StatPoints.Num();
+        if (Build.AwardedPoints > MAX_int64 - int64(StatCount) * 2) { return ELDGrowthReason::ArithmeticOverflow; }
+        for (int32 StatIdx = 0; StatIdx < StatCount; ++StatIdx)
         {
-            if (const ELDGrowthReason BuildReason = QueueCardOffers(Progression, ELDCardOfferSource::BossBuildCard, 1, First, Last);
-                BuildReason != ELDGrowthReason::None)
-            {
-                return BuildReason;
-            }
-            const int32 StatCount = Build.StatPoints.Num();
-            if (Build.AwardedPoints > MAX_int64 - int64(StatCount) * 2) { return ELDGrowthReason::ArithmeticOverflow; }
-            for (int32 StatIdx = 0; StatIdx < StatCount; ++StatIdx)
-            {
-                if (Build.StatPoints[StatIdx] > MAX_int32 - 2) { return ELDGrowthReason::ArithmeticOverflow; }
-                Build.StatPoints[StatIdx] += 2;
-            }
-            Build.AwardedPoints += int64(StatCount) * 2;
+            if (Build.StatPoints[StatIdx] > MAX_int32 - 2) { return ELDGrowthReason::ArithmeticOverflow; }
+            Build.StatPoints[StatIdx] += 2;
         }
+        Build.AwardedPoints += int64(StatCount) * 2;
         break;
     }
     case ELDFieldRewardResult::None:
@@ -1832,5 +1802,6 @@ ELDGrowthReason LDProgression::ApplyFieldGrant(const FLDDemoContentDefinitions& 
     Record.Serial = Serial;
     Record.XP = XP;
     Record.Result = Grant.Result;
+    Record.Points = Grant.Result == ELDFieldRewardResult::Points ? Grant.Points : 0;
     return ELDGrowthReason::None;
 }

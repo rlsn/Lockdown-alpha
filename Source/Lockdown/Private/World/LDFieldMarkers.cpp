@@ -3,6 +3,8 @@
 #include "Region/LDMapGeometry.h"
 #include "World/LDAirdrop.h"
 #include "World/LDCampLifecycle.h"
+#include "Framework/LDMatchTimeline.h"
+#include "Framework/LDPacingTypes.h"
 
 namespace
 {
@@ -10,13 +12,6 @@ namespace
     {
         if ((B > 0 && A > MAX_int64 - B) || (B < 0 && A < MIN_int64 - B)) { return false; }
         Out = A + B;
-        return true;
-    }
-
-    bool MarkerMul(int64 A, int64 B, int64& Out)
-    {
-        if (A < 0 || B < 0 || (A != 0 && B > MAX_int64 / A)) { return false; }
-        Out = A * B;
         return true;
     }
 
@@ -88,10 +83,15 @@ FName LDFieldMarkers::RewardEvent(ELDFieldMarkerKind Kind)
 bool FLDFieldMarkerSchedule::IsValid() const
 {
     int64 Last = 0;
-    if (StartedAtMs < 0 || SegmentMs <= 0 || RevealOffsetMs <= 0 || RevealOffsetMs >= SegmentMs || Segments == 0 || Seed == 0
-        || CentreCm.ContainsNaN() || High.Num() < 2 || Elite.Num() < 2 || !EndAtMs(Segments, Last))
+    if (StartedAtMs < 0 || RevealOffsetMs <= 0 || SegmentEndsMs.IsEmpty() || Seed == 0
+        || CentreCm.ContainsNaN() || High.Num() < 2 || Elite.Num() < 2 || !EndAtMs(Segments(), Last))
     {
         return false;
+    }
+    for (int32 Index = 0; Index < SegmentEndsMs.Num(); ++Index)
+    {
+        const int64 Start = Index == 0 ? 0 : SegmentEndsMs[Index - 1];
+        if (SegmentEndsMs[Index] - Start <= RevealOffsetMs) { return false; }
     }
     for (const TArray<LDFieldMarkers::FCandidate>* Group : {&High, &Elite})
     {
@@ -105,15 +105,14 @@ bool FLDFieldMarkerSchedule::IsValid() const
 
 bool FLDFieldMarkerSchedule::RevealAtMs(uint8 Segment, int64& Out) const
 {
-    int64 Offset = 0, Start = 0;
-    return Segment >= 1 && Segment <= Segments && MarkerMul(int64(Segment - 1), SegmentMs, Offset)
-        && MarkerAdd(StartedAtMs, Offset, Start) && MarkerAdd(Start, RevealOffsetMs, Out);
+    int64 Start = 0;
+    return Segment >= 1 && Segment <= Segments()
+        && MarkerAdd(StartedAtMs, Segment == 1 ? 0 : SegmentEndsMs[Segment - 2], Start) && MarkerAdd(Start, RevealOffsetMs, Out);
 }
 
 bool FLDFieldMarkerSchedule::EndAtMs(uint8 Segment, int64& Out) const
 {
-    int64 Offset = 0;
-    return Segment >= 1 && Segment <= Segments && MarkerMul(int64(Segment), SegmentMs, Offset) && MarkerAdd(StartedAtMs, Offset, Out);
+    return Segment >= 1 && Segment <= Segments() && MarkerAdd(StartedAtMs, SegmentEndsMs[Segment - 1], Out);
 }
 
 bool FLDFieldMarkerState::Advance(int64 NowMs, TArray<FLDFieldMarker>& OutRevealed, TArray<FLDFieldMarker>& OutExpired)
@@ -123,7 +122,7 @@ bool FLDFieldMarkerState::Advance(int64 NowMs, TArray<FLDFieldMarker>& OutReveal
     if (!Schedule.IsValid()) { return false; }
     bool bChanged = false;
     int64 RevealAt = 0, EndAt = 0;
-    while (Segment < Schedule.Segments && Schedule.RevealAtMs(uint8(Segment + 1), RevealAt) && RevealAt <= NowMs)
+    while (Segment < Schedule.Segments() && Schedule.RevealAtMs(uint8(Segment + 1), RevealAt) && RevealAt <= NowMs)
     {
         // The previous segment's markers end before the next one is drawn against them.
         EndSegment(OutExpired);
@@ -150,7 +149,7 @@ int64 FLDFieldMarkerState::NextDueMs(int64 NowMs) const
 {
     int64 Due = MAX_int64, At = 0;
     if (!Schedule.IsValid()) { return Due; }
-    if (Segment < Schedule.Segments && Schedule.RevealAtMs(uint8(Segment + 1), At) && At > NowMs) { Due = At; }
+    if (Segment < Schedule.Segments() && Schedule.RevealAtMs(uint8(Segment + 1), At) && At > NowMs) { Due = At; }
     const bool bOpen = High.Phase == ELDFieldMarkerPhase::Revealed || Elite.Phase == ELDFieldMarkerPhase::Revealed;
     if (Segment > 0 && bOpen && Schedule.EndAtMs(Segment, At) && At > NowMs) { Due = FMath::Min(Due, At); }
     return Due;
@@ -246,9 +245,11 @@ bool LDFieldMarkers::Resolve(const FLDDemoContentSnapshot& Content, const FLDDem
     }
     if (!Centre->PositionCm.ToVector(S.CentreCm, Error)) { return false; }
     S.StartedAtMs = StartedAtMs;
-    S.SegmentMs = D.Parameters.FieldSegmentMs;
+    for (int32 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)
+    {
+        S.SegmentEndsMs.Add(LDPacing::FieldSegmentEndMs(D.Parameters, Segment));
+    }
     S.RevealOffsetMs = D.Parameters.CampMarkRevealMs;
-    S.Segments = FLDTimelineParameters::TimedSegments;
     S.Seed = LDAirdrop::Mix(AirdropSeed ^ 0x43414D50'4D41524Bull);
     S.Seed = S.Seed ? S.Seed : 1;
     if (!S.IsValid())

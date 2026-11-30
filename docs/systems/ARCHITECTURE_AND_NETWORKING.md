@@ -1,6 +1,6 @@
 # 架构与网络
 
-本页记录权威会话、房间准入、时间线阶段机、主旗杆/终局/中场 PK/地图事件编排及结构化运行日志契约（`LDGameInstance`、`LDGameMode*`、`LDGameState`、`LDMatchTimeline`、`LDCaptureReducer`、`LDLog`）。
+本页记录权威会话、房间准入、时间线阶段机、休息、终局/地图事件编排及结构化运行日志契约（`LDGameInstance`、`LDGameMode*`、`LDGameState`、`LDMatchTimeline`、`LDCaptureReducer`、`LDLog`）。
 
 ## 权威拓扑与协议边界
 
@@ -22,18 +22,35 @@
 
 ## 休息、野外进度与阶段边界
 
-`LDMatchTimeline` 维护唯一权威比赛时钟与野外累计进度 $T$（$T$ 仅在定时野外推进，休息与终局冻结）：
+`LDMatchTimeline` 维护唯一权威比赛时钟与野外累计进度 $T$（$T$ 仅在定时野外推进，休息与终局冻结）。三段野外各有自己的时长
+（`MATCH.FieldSegmentSec`），每段的结束 $T$ 是前几段时长之和（`FLDTimelineParameters::SegmentEndT`、`LDPacing::FieldSegmentEndMs`）；
+每次休息只有两步：规划窗 `Build`（R0 为 `REST.OpeningBuildSec`，R1–R3 为 `REST.BuildSec`；全员真人 `ServerRestReady` 后立即结束，
+准备可撤回 `Withdrawn`）与 `REST.ReturnSec` 返场倒计时 `Return`。不安排 PK 步骤（`ELDRestStep` 中 Draw…Payout 保留编号但不会进入）。
+时长见[内容与数值 §3.4](../demo/CONTENT_AND_BALANCE.md#34-空间与对局节奏参数)。
 
-| 顺序 | 阶段 | 时长与提前结束规则 | 核心事件与写闸边界 |
-| --- | --- | --- | --- |
-| 1 | 开局休息 `R0` | `REST.OpeningBuildSec = 35 s`（全员真人 `ServerRestReady` 后立即跳入 `3 s` 返场倒计时；准备可再次点击撤回 `Withdrawn`） | 全体参赛者与训练假人入驻隔离休息室；选开局主动 + 开局构筑牌 + 加点；商店不开放 |
-| 2 | 定时野外 `F1` | `160 s`（$T: 0 	o 160	ext{ s}$） | $T=11	ext{ s}$ 公开中野/大野标记营地；$T=40, 110	ext{ s}$ 空投；$T=90	ext{ s}$ 预告、$100\sim130	ext{ s}$ 开放小迷你旗 |
-| 3 | 第一次休息 `R1` | `65 s` 规划（末 `10 s` 兼 PK 报名，真人全就绪提前收束至报名窗）→ 若 $\ge 2$ 人报名进入 PK（`10 s` 押注 + `3 s` 准备 + 最长 `45 s` 对决 + `3 s` 结算，最长 `57 s`）→ `3 s` 返场 | 开放休息商店、洗点、遗忘与满槽替换；返场由服务端共同准备分散点位及野外生态，全部就绪后一起站立，超时报告 `LD_REST_RETURN_UNREADY` |
-| 4 | 定时野外 `F2` | `160 s`（$T: 160 	o 320	ext{ s}$） | $T=171	ext{ s}$ 新一轮标记营地；$T=200, 270	ext{ s}$ 空投；$T=210	ext{ s}$ 画饼老板出场（巡查日为 $120	ext{ s}$）；$T=260\sim300	ext{ s}$ 中心擂台 |
-| 5 | 第二次休息 `R2` | 同 `R1` | 商店刷新价重置为 0；PK 赛制按报名人数抽单挑、车轮、混战或双队 |
-| 6 | 定时野外 `F3` | `160 s`（$T: 320 	o 480	ext{ s}$） | $T=331	ext{ s}$ 末轮标记营地；$T=360, 430	ext{ s}$ 空投；$T=420\sim450	ext{ s}$ 小迷你旗；$T=480	ext{ s}$ 未击杀 Boss 退场、本段营地为 6 阶 |
-| 7 | 终局前休息 `R3` | `65 s` 规划（真人全就绪立即进 `3 s` 返场；**无 PK**） | 最后一次商店/洗点/换牌机会 |
-| 8 | 终局决战 `FinalField` | 最长 `SHOWDOWN.DurationSec = 300 s`（前 `10 s` 地盘锁定；不缩圈；无限复活，等待 `TURF.RespawnSec`） | 在野外街道上从 `final_spawn_0..7` 入场；`BeginShowdown` 先调 `ALDCampDirector::ClearForFinal` 清走全部营地成员、Boss 与二手贩子并停止营地刷新（`LD_WORLD_CLEARED_FOR_FINAL`）；不发 XP，击杀回 `35% MaxHP + 50 劲` |
+| 顺序 | 阶段 | 核心事件与写闸边界 |
+| --- | --- | --- |
+| 1 | 开局休息 `R0` | 开局即在城区地图上：首条生命站在 `PlanFieldSpawns` 的分散点；开放 Q；选开局牌与加点，商店不开放 |
+| 2、4、6 | 定时野外 `F1`–`F3` | 每段第 `CAMPMARK.RevealSec` 公开标记营地、第 `OBJECTIVE.StartSec` 开放分段目标；空投与 Boss 按 $T$ 绝对时刻 |
+| 3、5 | 休息 `R1`、`R2` | 开放商店、洗点、遗忘与满槽替换；R1 开放 W，R2 开放 E |
+| 7 | 终局前休息 `R3` | 最后一次商店/洗点/换牌 |
+| 8 | 终局决战 `FinalField` | 最长 `SHOWDOWN.DurationSec`；在街道上从 `final_spawn_0..7` 入场；`BeginShowdown` 先调 `ALDCampDirector::ClearForFinal` 清走全部营地成员、Boss 与二手贩子并停止营地刷新（`LD_WORLD_CLEARED_FOR_FINAL`）；不发 XP，击杀回 `35% MaxHP + 50 劲` |
+
+- **休息在城区地图上**（`LDGameModeRest`）：野外进入休息时 `PlanStandSpots` 先读每人当前脚点，再退休全部野外生命（无死亡、击杀或奖励），
+  在原处放下满血满劲、冷却就绪的休息生命；死亡等待中的参赛者改用 `PlanFieldSpawns` 的分散点。脚点不是合法地面（`QueryGround` 失败或胶囊撞上
+  静态物）时按 `SpawnOffsetsCm` 由近到远找最近合法点，仍没有则用分散点；被占住的休息放置留在 `PendingRestSpots` 逐拍重试。
+- **休息无战斗**：休息生命共用 `ALDGameMode::RestIsolationGroup()`，`ALDCombatDirector::IsIsolated` 让它们互不伤害、互不控制；
+  `FreezeForRest` 把野怪与 Boss 挂起（`bSuspended`），挂起的身体不受击、不行动但仍按迷雾可见（`IsHiddenFrom` 不隐藏挂起身体）。
+  休息生命按普通迷雾视野观察，不再全员互见。
+- **返场站在休息结束处**：返场倒计时期间营地按帧提前重置并避开站着的身体；倒计时结束时 `PrepareFieldReturn` 以同一规则
+  （`PlanStandSpots`）为每人取休息生命的当前脚点，全部身体共同准备、一起站立并带 `LIFE.ProtectionSec` 保护；任何一具放不下时入场冻结、
+  时间线停在边界并每拍以新的出生身份重试，超过 `REST.EntryReadyTimeoutSec` 为权威故障 `LD_REST_RETURN_UNREADY`。R3 返场走终局入场口。
+- **野外不构筑**：`LDProgression::LearnGate` 对 `Live` 阶段的存活参赛者返回 `FieldBuild`（80），`CommandGate` 据此拒绝 `SetDelivery`、
+  `PickCard`、`SkipCards`、`RerollCards`、`InstallCard`、`UninstallCard`；`AllocatePoints` 任何阶段都开放；阵亡等待（`Dead`）与休息各步照常开放。
+  客户端与 AI 读同一闸门（`StageForPublic` + 本人生命阶段）。
+- **技能格按休息开放**：`FLDGrowthBuild::SlotCount` 记录已开放槽数；每次休息的 Transactions 阶段 `LockTimelineBuild` 先调
+  `ALDDevelopmentDirector::OpenRestSlots(RestIndex)`，把每份构筑补到 `RestIndex + 1` 个槽并放入默认卡面（技能前摇中则下一拍再开），
+  日志 `LD_REST_SLOT_OPEN`。等级不再开放槽位。
 
 ## 旗杆争夺、终局棘轮与超时裁决（`LDCaptureReducer` / `LDGameModeShowdown`）
 

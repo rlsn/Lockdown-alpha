@@ -369,8 +369,8 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
     Spender.StatPoints.Pop();
     bGood &= Test.TestFalse(TEXT("Missing stat rows are refused"), LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error));
 
-    // The delivery/allocate step follows the growth domain's gates (#222: the same for people and AI): a delivery and the
-    // points at any time of a running match, in combat and while dead alike.
+    // The delivery/allocate step follows the growth domain's gates (the same for people and AI): points at any time of a
+    // running match, a delivery only in a rest or while dead.
     FLDOpponentDecisionFrame Frame;
     if (!BaseFrame(Test, C, Frame)) { return false; }
     Frame.Self.Actives.Reset();
@@ -378,9 +378,8 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
     Frame.Self.UnspentPoints = 2;
     FLDOpponentPolicyState State;
     FLDOpponentBuildIntent Intent;
-    bGood &= Test.TestTrue(TEXT("Alive on the field: the empty Q takes a delivery first"),
-        LDOpponentPolicy::DecideFollowUpBuild(Frame, C, State, Intent) && Intent.Kind == ELDOpponentBuildKind::SetDelivery
-        && Intent.Slot == 0 && !Intent.Option.IsEmpty());
+    bGood &= Test.TestTrue(TEXT("Alive on the field: no delivery change, the points are allocated"),
+        LDOpponentPolicy::DecideFollowUpBuild(Frame, C, State, Intent) && Intent.Kind == ELDOpponentBuildKind::AllocatePoints);
     Frame.Self.Phase = ELDLifePhase::Dead;
     bGood &= Test.TestTrue(TEXT("Dead: the delivery is placed too"),
         LDOpponentPolicy::DecideFollowUpBuild(Frame, C, State, Intent) && Intent.Kind == ELDOpponentBuildKind::SetDelivery);
@@ -593,7 +592,8 @@ bool RunPriorities(FAutomationTestBase& Test)
     Frame.Public.Timeline.Stage = ELDMatchStage::Rest;
     Frame.Public.Timeline.Step = ELDRestStep::Build;
     Decision = Decide(Frame);
-    bGood &= Expect(Test, TEXT("A rest proposes no body intent"), Decision, EMode::Stopped, EBody::None)
+    bGood &= Expect(Test, TEXT("A rest with nothing to build walks toward the camp it would farm"), Decision, EMode::Explore,
+            EBody::MoveGround, TEXT("l1"))
         && Test.TestTrue(TEXT("Nor a build change with nothing to build"), Decision.Build.Kind == ELDOpponentBuildKind::None);
     Frame.Self.Actives.Reset();
     Frame.Self.OpeningPickAtMs = Frame.Public.NowMs + 1;
@@ -626,13 +626,12 @@ bool RunPriorities(FAutomationTestBase& Test)
     bGood &= Expect(Test, TEXT("Public POI order does not change the decision"), Decide(Shuffled), EMode::Farm, EBody::MoveGround,
         TEXT("l1"));
 
-    // D10: an empty slot is filled on the first living decision, alongside the body intent.
+    // A living field body never changes a delivery; it farms on.
     Frame = Base;
     Frame.Self.Actives.Reset();
     Decision = Decide(Frame);
-    bGood &= Expect(Test, TEXT("The delivery is placed alongside the first body intent"), Decision, EMode::Farm,
-        EBody::MoveGround, TEXT("l1")) && Test.TestTrue(TEXT("The delivery is placed at once"),
-        Decision.Build.Kind == ELDOpponentBuildKind::SetDelivery);
+    bGood &= Expect(Test, TEXT("A living field body farms"), Decision, EMode::Farm, EBody::MoveGround, TEXT("l1"))
+        && Test.TestTrue(TEXT("No delivery is placed in the field"), Decision.Build.Kind == ELDOpponentBuildKind::None);
 
     Frame = Base;
     Frame.Units = {Unit(1, ELDOpponentUnitKind::CampMember, 2000, 100, TEXT("monster_scavenger"))};
@@ -1395,22 +1394,22 @@ bool RunOutcomes(FAutomationTestBase& Test)
     bGood &= Test.TestTrue(TEXT("A unit lost to an activation is not chased by a basic attack order either"),
         Decision.Body.Kind == EBody::MoveGround && Decision.Body.POI == TEXT("l1"));
 
+    // Deliveries are placed in the death wait (or a rest).
     Frame = Base;
     Frame.Self.Actives.Reset();
+    Frame.Self.Phase = ELDLifePhase::Dead;
     State = FLDOpponentPolicyState();
     Decision = LDOpponentPolicy::Decide(Frame, C, State);
     bGood &= Test.TestTrue(TEXT("A delivery carries its row key"), Decision.Build.Kind == ELDOpponentBuildKind::SetDelivery
         && KeyIs(Decision.Build.Key, EFailure::Build, FName(*Decision.Build.Option), FGuid(), uint8(ELDOpponentBuildKind::SetDelivery)));
-    bGood &= Test.TestTrue(TEXT("The body keeps farming alongside the delivery"), Decision.Body.Kind == EBody::MoveGround
-        && Decision.Body.POI == TEXT("l1"));
     const FLDOpponentRetryKey ChoiceKey = Decision.Build.Key;
     for (int64 Attempt = 0; Attempt < AI.RetryMaxAttempts; ++Attempt)
     {
         LDOpponentPolicy::RecordOutcome(State, ChoiceKey, ELDOpponentOutcome::Failed, Frame.Self, Frame.Public.NowMs, AI);
     }
     Decision = LDOpponentPolicy::Decide(Frame, C, State);
-    bGood &= Test.TestTrue(TEXT("An exhausted delivery is not proposed again for this build revision; farming goes on"),
-        Decision.Build.Kind == ELDOpponentBuildKind::None && Decision.Body.Kind == EBody::MoveGround && Decision.Body.POI == TEXT("l1"));
+    bGood &= Test.TestTrue(TEXT("An exhausted delivery is not proposed again for this build revision"),
+        Decision.Build.Kind == ELDOpponentBuildKind::None);
     auto Revised = Frame;
     Revised.Self.BuildRevision += 1;
     FLDOpponentPolicyState RevisedState = State;
@@ -2697,9 +2696,9 @@ bool RunRestRebuilds(FAutomationTestBase& Test)
         Decision.Build.Kind == EBuild::Respec && Decision.Body.Kind != EBody::MoveGround);
     return bGood;
 }
-// In the rest build window, once nothing is left to build, the body tries its build on its private target (a
-// visible contender outside the public roster) with the production engagement; never on anything else, never elsewhere.
-bool RunTraining(FAutomationTestBase& Test)
+// A rest on the city map is combat-free: in the build window, once nothing is left to build, the body walks toward the camp
+// it would farm first (where its next field life stands) and never engages anything; nothing moves outside the window.
+bool RunRestRoam(FAutomationTestBase& Test)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(Test, Catalog)) { return false; }
@@ -2710,130 +2709,44 @@ bool RunTraining(FAutomationTestBase& Test)
     FLDOpponentDecisionFrame Base;
     if (!RestFrame(Test, C, Base)) { return false; }
     const FLDOpponentUnit Rival = LDOpponentPolicyTests::Unit(7, ELDOpponentUnitKind::Contender, 60, 0);
-    const FLDOpponentUnit Dummy = LDOpponentPolicyTests::Unit(50, ELDOpponentUnitKind::Contender, 100, 0);
     Base.Public.Roster = {Base.Self.ContenderId, Rival.ContenderId};
-    Base.Units = {Rival, Dummy};
+    Base.Units = {Rival};
     const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame)
     {
         FLDOpponentPolicyState State;
         return LDOpponentPolicy::Decide(Frame, C, State);
     };
-    const auto Trains = [&Dummy](const FLDOpponentDecision& Decision, EBody Kind)
-    { return Decision.Body.Kind == Kind && Decision.Body.Handle == Dummy.Handle; };
-    const FLDOpponentUnit* Found = LDOpponentPolicy::TrainingDummy(Base);
-    bool bGood = Test.TestTrue(TEXT("The visible contender outside the public roster is its training target"), Found && Found->Handle == Dummy.Handle);
+    const auto IsCamp = [&Base](FName POI)
+    {
+        return Base.POIs.ContainsByPredicate([POI](const FLDOpponentPOI& Place) { return Place.Id == POI && Place.Kind == ELDOpponentPOIKind::Camp; });
+    };
     FLDOpponentDecision Decision = Decide(Base);
-    bGood &= Test.TestTrue(TEXT("Nothing to build: the body attacks its dummy, never the roster member in sight"),
-        Decision.Mode == EMode::Engage && Decision.Reason == EReason::Train && Trains(Decision, EBody::AttackUnit)
-        && Decision.Build.Kind == ELDOpponentBuildKind::None);
-    auto Ready = Base;
-    FLDOpponentSource Elbow;
-    Elbow.Slot = ELDOpponentSourceSlot::Q;
-    Elbow.DefinitionId = Ready.Self.Actives[0].DefinitionId;
-    Elbow.bReady = true;
-    Ready.Self.Sources = {Elbow};
-    Decision = Decide(Ready);
-    bGood &= Test.TestTrue(TEXT("A ready skill goes first, at the dummy (§6.3 order)"), Decision.Reason == EReason::Train
-        && Trains(Decision, EBody::Activate) && Decision.Body.Source == ELDOpponentSourceSlot::Q);
-    auto Live = Base;
-    Live.Order.Kind = ELDOpponentOrderKind::AttackUnit;
-    Live.Order.Status = ELDOpponentOrderStatus::Active;
-    Live.Order.Handle = Dummy.Handle;
-    Live.Order.Epoch = Dummy.Epoch;
-    bGood &= Test.TestTrue(TEXT("A live attack on the dummy is kept, not re-sent"), Trains(Decide(Live), EBody::Keep));
-    auto Channel = Base;
-    Channel.Self.bChanneling = true;
-    bGood &= Test.TestTrue(TEXT("A channel is never cut"), Decide(Channel).Body.Kind == EBody::Keep);
-
-    // Never before or while something is built, never outside the rest build window, never on anything but the dummy.
+    bool bGood = Test.TestTrue(TEXT("Nothing to build: the body walks toward a camp, never at the rival in sight"),
+        Decision.Mode == EMode::Explore && Decision.Reason == EReason::RestRoam && Decision.Body.Kind == EBody::MoveGround
+        && IsCamp(Decision.Body.POI) && Decision.Build.Kind == ELDOpponentBuildKind::None);
     auto Building = Base;
     Building.Self.UnspentPoints = 2;
     Decision = Decide(Building);
     bGood &= Test.TestTrue(TEXT("Something to build comes first, without a body intent"),
         Decision.Mode == EMode::Choose && Decision.Build.Kind == ELDOpponentBuildKind::AllocatePoints && Decision.Body.Kind == EBody::None);
+    auto Channel = Base;
+    Channel.Self.bChanneling = true;
     auto InFlight = Base;
     InFlight.bBuildChangeInFlight = true;
     auto Early = Base;
     Early.Self.OpeningPickAtMs = Early.Public.NowMs + 1;
     auto Locked = Base;
     Locked.Public.Timeline.Step = ELDRestStep::Return;
-    auto RosterOnly = Base;
-    RosterOnly.Units = {Rival};
-    auto Unread = Base;
-    Unread.Public.Roster.Reset();
-    auto Protected = Base;
-    Protected.Units[1].bProtected = true;
     auto DeadBody = Base;
     DeadBody.Self.Phase = ELDLifePhase::Dead;
-    bGood &= Test.TestTrue(TEXT("A build in flight holds the training"), Decide(InFlight).Body.Kind == EBody::None)
+    bGood &= Test.TestTrue(TEXT("A channel is never cut"), Decide(Channel).Body.Kind == EBody::None)
+        && Test.TestTrue(TEXT("A build in flight holds the walk"), Decide(InFlight).Body.Kind == EBody::None)
         && Test.TestTrue(TEXT("Before the drawn moment nothing"), Decide(Early).Body.Kind == EBody::None)
-        && Test.TestTrue(TEXT("A locked rest step never trains"), Decide(Locked).Body.Kind == EBody::None)
-        && Test.TestTrue(TEXT("Only roster members in sight: nothing to train on"), Decide(RosterOnly).Body.Kind == EBody::None)
-        && Test.TestNull(TEXT("An unread roster names no dummy"), LDOpponentPolicy::TrainingDummy(Unread))
-        && Test.TestTrue(TEXT("Nor is anything engaged then"), Decide(Unread).Body.Kind == EBody::None)
-        && Test.TestTrue(TEXT("A protected unit is not engaged"), Decide(Protected).Body.Kind == EBody::None)
-        && Test.TestTrue(TEXT("A dead body never trains"), Decide(DeadBody).Body.Kind == EBody::None);
-    Locked.Order = Live.Order;
-    bGood &= Test.TestTrue(TEXT("A training order still running when the window closes stops"), Decide(Locked).Body.Kind == EBody::Stop);
-    auto Field = Base;
-    Field.Public.Phase = ELDMatchPhase::Development;
-    Field.Public.Timeline = FLDTimelineView();
-    bGood &= Test.TestNull(TEXT("Outside a rest no unit is a dummy"), LDOpponentPolicy::TrainingDummy(Field));
-    return bGood;
-}
-
-// #198 D: a PK entrant fights only what its own orders can reach. An enemy shown through a teammate's sight or an exposure
-// is walked at, never attacked into a refusal; and an enemy its orders reach again is fought even after an earlier
-// unavailable answer, since in the arena its handle never renews.
-bool RunPKFight(FAutomationTestBase& Test)
-{
-    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
-    if (!LDTestApprovedFixture::Read(Test, Catalog)) { return false; }
-    const FLDDemoContentSnapshot& C = *Catalog;
-    using EBody = ELDOpponentBodyKind;
-    FLDOpponentDecisionFrame Base;
-    if (!RestFrame(Test, C, Base)) { return false; }
-    Base.Public.Timeline.Step = ELDRestStep::PK;
-    Base.Self.FootCm = FVector(0, 3000, 0);
-    const FLDOpponentUnit Rival = LDOpponentPolicyTests::Unit(7, ELDOpponentUnitKind::Contender, 900, 3000);
-    FLDPKView& PK = Base.Public.PK;
-    PK.Serial = 1;
-    PK.Format = ELDPKFormat::Duel;
-    PK.Outcome = ELDPKOutcome::Running;
-    PK.ArenaCentreCm = FVector(0, 3000, 0);
-    PK.FightStartedAtMs = Base.Public.NowMs;
-    FLDPKEntrantView Me, Them;
-    Me.Contender = Base.Self.ContenderId;
-    Me.Side = 1;
-    Me.bAlive = true;
-    Them.Contender = Rival.ContenderId;
-    Them.Side = 2;
-    Them.bAlive = true;
-    PK.Entrants = {Me, Them};
-    Base.Units = {Rival};
-    const auto Fights = [&Rival](const FLDOpponentDecision& Decision)
-    { return Decision.Mode == ELDOpponentMode::PK && Decision.Body.Kind == EBody::AttackUnit && Decision.Body.Handle == Rival.Handle; };
-
-    FLDOpponentPolicyState State;
-    bool bGood = Test.TestTrue(TEXT("A rival in the entrant's own sight is attacked"), Fights(LDOpponentPolicy::Decide(Base, C, State)));
-
-    auto Shown = Base;
-    Shown.Units[0].bTargetable = false;
-    FLDOpponentPolicyState ShownState;
-    const FLDOpponentDecision Approach = LDOpponentPolicy::Decide(Shown, C, ShownState);
-    bGood &= Test.TestTrue(TEXT("A rival seen only through a teammate or an exposure is walked at, not attacked"),
-        Approach.Mode == ELDOpponentMode::PK && Approach.Body.Kind == EBody::MoveGround
-        && Approach.Body.Point.Equals(Rival.FootCm) && !Approach.Body.Surface.IsNone());
-
-    // The rival slipped out of the own sight between a decision and its attack: the order came back unavailable while the
-    // arena kept the rival in view under the same handle.
-    FLDOpponentPolicyState Lost;
-    FLDOpponentRetryKey Engagement;
-    Engagement.Category = ELDOpponentFailure::Engagement;
-    Engagement.Target = Rival.Handle;
-    LDOpponentPolicy::RecordOutcome(Lost, Engagement, ELDOpponentOutcome::TargetLost, Base.Self, Base.Public.NowMs, C.Get().Parameters.AI);
-    bGood &= Test.TestTrue(TEXT("Once its orders reach the rival again it fights on instead of standing in the ring"),
-        Fights(LDOpponentPolicy::Decide(Base, C, Lost)));
+        && Test.TestTrue(TEXT("The return countdown never walks"), Decide(Locked).Body.Kind == EBody::None)
+        && Test.TestTrue(TEXT("A dead body never walks"), Decide(DeadBody).Body.Kind == EBody::None);
+    Locked.Order.Kind = ELDOpponentOrderKind::MoveGround;
+    Locked.Order.Status = ELDOpponentOrderStatus::Active;
+    bGood &= Test.TestTrue(TEXT("A walk still running when the window closes stops"), Decide(Locked).Body.Kind == EBody::Stop);
     return bGood;
 }
 }
@@ -2855,24 +2768,14 @@ bool FLDDemoOpponentRestRebuildsTest::RunTest(const FString& Parameters)
     return LDOpponentComponentTests::RunRestRebuilds(*this);
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentTrainingTest, "Lockdown.Rules.DemoOpponentPolicy.Training",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentRestRoamTest, "Lockdown.Rules.DemoOpponentPolicy.RestRoam",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FLDDemoOpponentTrainingTest::RunTest(const FString& Parameters)
+bool FLDDemoOpponentRestRoamTest::RunTest(const FString& Parameters)
 {
-    return LDOpponentComponentTests::RunTraining(*this);
+    return LDOpponentComponentTests::RunRestRoam(*this);
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentPKFightTest, "Lockdown.Rules.DemoOpponentPolicy.PKFight",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDDemoOpponentPKFightTest::RunTest(const FString& Parameters)
-{
-    return LDOpponentComponentTests::RunPKFight(*this);
-}
-
-// Issue #287 spec §13: a walk weighs its length inside a visible enemy ground state ×3; detours are offered only around
-// enemy footprints in the way, and an own ground state costs nothing extra.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentGroundPathCostTest, "Lockdown.Rules.DemoOpponentPolicy.GroundPathCost",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -3669,15 +3572,15 @@ bool FLDDemoOpponentCraftedDeliveriesTest::RunTest(const FString& Parameters)
     Self.Actives = {Active(*DefaultQ.ToString(), 0)};
     bGood &= TestFalse(TEXT("A locked W is not filled at level 1"), LDOpponentPolicy::SelectDelivery(Self, C, true, false, Slot, Row));
     {
-        // The first level that unlocks W (LDProgression::UnlockedSlots) fills it.
+        // No level opens W: only the rests do, and they fill the slot with its default themselves.
         FLDOpponentSelf Higher = Self;
         bool bFilled = false;
-        for (int32 Level = 2; Level <= 30 && !bFilled; ++Level)
+        for (int32 Level = 2; Level <= 16 && !bFilled; ++Level)
         {
             Higher.Level = uint8(Level);
             bFilled = LDOpponentPolicy::SelectDelivery(Higher, C, true, false, Slot, Row);
         }
-        bGood &= TestTrue(TEXT("The level that unlocks W fills W with a crafted row"), bFilled && Slot == 1 && !Row.IsEmpty());
+        bGood &= TestFalse(TEXT("No level opens W"), bFilled);
     }
     if (!Picky)
     {

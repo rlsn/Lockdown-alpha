@@ -2253,13 +2253,11 @@ public:
         if (!Mode.Growth) { return Fail(TEXT("Skills"), TEXT("The Listen Host has no growth owner for the fixture's grant")); }
         if (ClientGrant == 0)
         {
-            const FLDDemoProgressionDefinition& Progression = Catalog->Get().Progression;
-            const int32 SlotLevel = Progression.SlotLevels.IsEmpty() ? 0 : int32(Progression.SlotLevels[0]);
             const bool bPlan = LDDemoCombatScenario::CombatProbeSkillPlan(true).Num() == 1
                 && LDDemoCombatScenario::CombatProbeSkillPlan(false).Num() == 2;
             if (!Check(bPlan, TEXT("Skills"), TEXT("The Host plans one delivery and Client1 two"))) { return Finish(); }
             HostGrant = QueueLevelCards(HostId, &PC, 0, Mode);
-            ClientGrant = HostGrant ? QueueLevelCards(ClientId, Mode.FindContenderController(ClientId), SlotLevel, Mode) : 0;
+            ClientGrant = HostGrant ? QueueLevelCards(ClientId, Mode.FindContenderController(ClientId), 0, Mode) : 0;
             if (!HostGrant || !ClientGrant) { return Finish(); }
             return true;
         }

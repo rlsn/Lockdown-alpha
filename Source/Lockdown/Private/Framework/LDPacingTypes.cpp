@@ -1,6 +1,7 @@
 #include "Framework/LDPacingTypes.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "World/LDAirdrop.h"
+#include "Framework/LDMatchTimeline.h"
 
 namespace LDPacingDetail
 {
@@ -50,6 +51,52 @@ void LDPacing::DrawDailyModifiers(uint64 Seed, int32 Count, TArray<ELDDailyModif
         Out.Add(ELDDailyModifier(Pool[Index]));
     }
     Out.Sort();
+}
+
+namespace LDPacingDetail
+{
+// The cumulative ends of the timed segments, or false when the lengths are not the approved three positive values.
+bool SegmentEnds(const FLDDemoContentParameters& Parameters, int64 (&Out)[FLDTimelineParameters::TimedSegments])
+{
+    if (Parameters.FieldSegmentsMs.Num() != FLDTimelineParameters::TimedSegments) { return false; }
+    int64 Sum = 0;
+    for (int32 Index = 0; Index < FLDTimelineParameters::TimedSegments; ++Index)
+    {
+        const int64 Length = Parameters.FieldSegmentsMs[Index];
+        if (Length <= 0 || Length > int64(MAX_int32) * 1000) { return false; }
+        Sum += Length;
+        Out[Index] = Sum;
+    }
+    return true;
+}
+}
+
+int64 LDPacing::FieldSegmentStartMs(const FLDDemoContentParameters& Parameters, int32 Segment)
+{
+    int64 Ends[FLDTimelineParameters::TimedSegments] = {};
+    if (Segment < 0 || Segment >= FLDTimelineParameters::TimedSegments || !LDPacingDetail::SegmentEnds(Parameters, Ends)) { return 0; }
+    return Segment == 0 ? 0 : Ends[Segment - 1];
+}
+
+int64 LDPacing::FieldSegmentEndMs(const FLDDemoContentParameters& Parameters, int32 Segment)
+{
+    int64 Ends[FLDTimelineParameters::TimedSegments] = {};
+    if (Segment < 0 || Segment >= FLDTimelineParameters::TimedSegments || !LDPacingDetail::SegmentEnds(Parameters, Ends)) { return 0; }
+    return Ends[Segment];
+}
+
+int64 LDPacing::TimedFieldMs(const FLDDemoContentParameters& Parameters)
+{
+    return FieldSegmentEndMs(Parameters, FLDTimelineParameters::TimedSegments - 1);
+}
+
+int64 LDPacing::ShortestFieldSegmentMs(const FLDDemoContentParameters& Parameters)
+{
+    int64 Ends[FLDTimelineParameters::TimedSegments] = {};
+    if (!LDPacingDetail::SegmentEnds(Parameters, Ends)) { return 0; }
+    int64 Shortest = MAX_int64;
+    for (const int64 Length : Parameters.FieldSegmentsMs) { Shortest = FMath::Min(Shortest, Length); }
+    return Shortest;
 }
 
 int64 LDPacing::FieldRespawnWaitMs(const FLDDemoContentParameters& Parameters, int32 Level, bool bExamWeek)

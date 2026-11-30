@@ -6,6 +6,7 @@
 #include "Combat/LDTacticalRules.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDProgressionRules.h"
+#include "Framework/LDPacingTypes.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Framework/LDCaptureTypes.h"
@@ -204,8 +205,7 @@ bool FLDBossFieldLifecycleTest::RunTest(const FString& Parameters)
     bool bGood = TestTrue(TEXT("The Boss is the monster_dean row of the Boss tier"),
         Rules.Id == TEXT("monster_dean") && Row && Row->Tier == ELDDemoCampTier::Boss);
     bGood &= TestTrue(TEXT("It appears at field T=210 s and leaves at T=480 s"),
-        Rules.AppearAtMs == 210000 && Rules.LeaveAtMs == 480000
-        && Rules.LeaveAtMs == D.Parameters.FieldSegmentMs * FLDTimelineParameters::TimedSegments);
+        Rules.AppearAtMs == 210000 && Rules.LeaveAtMs == 480000 && Rules.LeaveAtMs <= LDPacing::TimedFieldMs(D.Parameters));
     bGood &= TestTrue(TEXT("Its combat values stay as approved (2800 HP, 210 attack)"),
         Row && Row->HPP2 == 280000 && Row->AttackP2 == 21000);
     LDProgression::FRewardAmounts Amounts;

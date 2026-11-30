@@ -179,7 +179,7 @@ def describe(project_root):
     places = sorted(anchor["id"] for anchor in world["anchors"] if anchor["kind"] in PUBLIC_PLACE_KINDS)
     progression = content["progression"]
     boss_appear_ms = int(content["boss"]["appear_at"]["ms"])
-    first_field_ms = int(content["parameters"]["MATCH.FieldSegmentSec"]["ms"])
+    first_field_ms = int(content["parameters"]["MATCH.FieldSegmentSec"][0]["ms"])
     return {
         "schema": "build_evaluation.capabilities", "schema_version": 1,
         "adapter": {"id": ADAPTER_ID, "version": ADAPTER_VERSION},
@@ -223,7 +223,8 @@ def describe(project_root):
                                "empower": [False, True], "empower_host": list(EMPOWER_HOSTS),
                                "host_switches": HOST_SWITCH.pattern,
                                "xp_to_next": progression["xp_to_next"],
-                               "slot_unlock_levels": progression["slot_levels"],
+                               # R0 opens only Q; W and E open in the later rests.
+                               "open_slots": 1,
                                "card_capacity_base": int(content["parameters"]["CARDS.CapacityBase"]),
                                "card_levels_per_slot": int(content["parameters"]["CARDS.LevelsPerSlot"]),
                                "card_offer_every_levels": int(content["parameters"]["CARDS.OfferEveryLevels"]),
@@ -409,7 +410,7 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
     level = level_for({"xp_to_next": params["xp_to_next"]}, supply_xp)
     earned = params["opening_points"] + params["points_per_level"] * (level - 1)
     capacity = card_capacity(params, level)
-    unlocked = sum(1 for unlock_level in [1, *params["slot_unlock_levels"]] if unlock_level <= level)
+    unlocked = params["open_slots"]
     # The deliveries the plan placed by each step, by slot.
     placed = {}
     received = {}
@@ -488,8 +489,8 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
             slot_index = SLOTS.index(step["slot"])
             if delivery.get("kind") != "delivery" or delivery.get("slot") != step["slot"]:
                 problem(f"{step['delivery']} is not a crafted delivery of slot {step['slot']}")
-            elif slot_index >= (unlocked if at == "field" else 1):
-                problem(f"slot {step['slot']} is not unlocked {'at level ' + str(level) if at == 'field' else 'in the opening rest'}")
+            elif slot_index >= unlocked:
+                problem(f"slot {step['slot']} is not unlocked {'in the first field' if at == 'field' else 'in the opening rest'}")
             elif placed.get(step["slot"]) == step["delivery"]:
                 problem(f"slot {step['slot']} already holds {step['delivery']}")
             else:

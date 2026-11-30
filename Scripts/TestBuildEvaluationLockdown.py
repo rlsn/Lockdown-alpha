@@ -256,8 +256,8 @@ class CapabilitiesTest(AdapterCase):
         duel = self.caps["scenarios"]["duel_site"]
         self.assertIn("capture", duel["parameters"]["site"])
         self.assertEqual(duel["parameters"]["duel_timeout_ms"][1],
-                         min(self.content["parameters"]["MATCH.FieldSegmentSec"]["ms"], self.content["boss"]["appear_at"]["ms"]) - 1)
-        self.assertEqual(duel["parameters"]["slot_unlock_levels"], self.content["progression"]["slot_levels"])
+                         min(self.content["parameters"]["MATCH.FieldSegmentSec"][0]["ms"], self.content["boss"]["appear_at"]["ms"]) - 1)
+        self.assertEqual(duel["parameters"]["open_slots"], 1)
         self.assertEqual(duel["parameters"]["stat_design_order"], list(STATS))
         self.assertEqual((duel["parameters"]["opening_points"], duel["parameters"]["points_per_level"]),
                          (self.content["parameters"]["GROWTH.OpeningPoints"], self.content["parameters"]["GROWTH.PointsPerLevel"]))
@@ -283,7 +283,7 @@ class PlanTest(AdapterCase):
 
     def test_duel_timeout_cannot_reach_the_next_rest(self):
         scenario = manifest()["scenario"]
-        end = self.content["parameters"]["MATCH.FieldSegmentSec"]["ms"]
+        end = self.content["parameters"]["MATCH.FieldSegmentSec"][0]["ms"]
         scenario["parameters"]["duel_timeout_ms"] = end - 1
         self.assertEqual(lockdown.scenario_problems(scenario, self.caps), [])
         scenario["parameters"]["duel_timeout_ms"] = end
@@ -381,9 +381,10 @@ class PlanTest(AdapterCase):
                                               deliver("craft_e_self", "E"),
                                               {"step": "allocate_points", "at": "field", "points": {"stat_physique": 3}}]},
                                    supply=140)["problems"]
-        self.assertTrue(any("slot E is not unlocked at level 3" in item for item in locked), locked)
-        self.assertEqual(self.requirements({"build": [points[0], deliver("craft_e_self", "E"), points[1]]})["problems"], [],
-                         "level 8 unlocks E")
+        self.assertTrue(any("slot E is not unlocked in the first field" in item for item in locked), locked)
+        # W and E open in the rests R1 and R2, never by level: the first field keeps only Q.
+        problems = self.requirements({"build": [points[0], deliver("craft_e_self", "E"), points[1]]})["problems"]
+        self.assertTrue(any("slot E is not unlocked in the first field" in item for item in problems), problems)
         for retired in ({"choices": ["ai_select"]}, {"opening_preset": []}, {"presets": [["craft_q_ground"]]}, {"rerolls": 1}):
             with self.subTest(plan=retired), self.assertRaises(ValueError):
                 self.requirements(retired)

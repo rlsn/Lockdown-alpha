@@ -2,6 +2,7 @@
 
 #include "Development/LDDemoContentMath.h"
 #include "Framework/LDMatchTimeline.h"
+#include "Framework/LDPacingTypes.h"
 #include "../Region/LDMapGeometryJson.h"
 
 namespace LDDemoContent
@@ -160,8 +161,7 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     // unclaimed before the next announcement; the last one is gone before the final field, which has no build reward
     // target. Camp markers reveal inside their segment.
     {
-        const int64 TimedFieldMs = P.FieldSegmentMs > 0 && P.FieldSegmentMs <= MAX_int64 / FLDTimelineParameters::TimedSegments
-            ? P.FieldSegmentMs * FLDTimelineParameters::TimedSegments : 0;
+        const int64 TimedFieldMs = LDPacing::TimedFieldMs(P);
         bool bDrops = TimedFieldMs > 0 && !P.AirdropLandMs.IsEmpty() && P.AirdropLandMs.Num() <= 6 && P.AirdropAnnounceLeadMs > 0
             && P.AirdropExpireMs > 0 && P.AirdropAnnounceLeadMs <= P.AirdropLandMs[0];
         for (int32 Index = 0; bDrops && Index < P.AirdropLandMs.Num(); ++Index)
@@ -173,7 +173,7 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
         }
         if (!Check.Require(bDrops, TEXT("AIRDROP"),
                 TEXT("drops must be announced after T=0, leave before the next announcement and before the final field"))
-            || !Check.Require(P.CampMarkRevealMs > 0 && P.CampMarkRevealMs < P.FieldSegmentMs, TEXT("CAMPMARK.RevealSec"),
+            || !Check.Require(P.CampMarkRevealMs > 0 && P.CampMarkRevealMs < LDPacing::ShortestFieldSegmentMs(P), TEXT("CAMPMARK.RevealSec"),
                 TEXT("a camp marker must be revealed inside its field segment"))
             || !Check.Require(D.Boss.AppearAtMs > 0 && D.Boss.AppearAtMs < D.Boss.LeaveAtMs && D.Boss.LeaveAtMs <= TimedFieldMs,
                 TEXT("boss"), TEXT("the Boss must appear before it leaves, and leave before the final field")))
@@ -218,7 +218,7 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     // patrol day's early Boss still appears before it leaves.
     {
         const auto& Daily = P.Daily;
-        const int64 TimedFieldMs = P.FieldSegmentMs * FLDTimelineParameters::TimedSegments;
+        const int64 TimedFieldMs = LDPacing::TimedFieldMs(P);
         bool bDrops = !Daily.DeliveryLandMs.IsEmpty() && Daily.DeliveryExpireMs > 0
             && P.AirdropAnnounceLeadMs <= Daily.DeliveryLandMs[0];
         for (int32 Index = 0; bDrops && Index < Daily.DeliveryLandMs.Num(); ++Index)

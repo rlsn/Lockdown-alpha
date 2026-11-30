@@ -256,10 +256,10 @@ bool ALDGameMode::RetireMatch(bool bAbortedStart, FString& Error)
     Timeline.Reset();
     RestSignups.Reset();
     RestReady.Reset();
-    ClearRestRoomDisplay();
     LockedEntrants.Reset();
     PreviousFieldSpawns.Reset();
     PendingFieldSpawns.Reset();
+    PendingRestSpots.Reset();
     PendingMapRecoveryPacks.Reset();
     RestLives.Reset();
     PKLives.Reset();

@@ -1328,7 +1328,7 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
             Actual.Num() == Expected.PerPoint.Num() && Algo::AllOf(Expected.PerPoint, [&Actual](S Bonus) { return Actual.Contains(Bonus); }));
     }
     TestEqual(TEXT("Twelve crafted delivery rows (Q/W/E x four deliveries) are the only actives"), Definitions.Abilities.Num(), 12);
-    TestTrue(TEXT("W and E open at levels 2 and 5"), Definitions.Progression.SlotLevels == TArray<int32>{2, 5});
+    TestTrue(TEXT("The timed fields last 180, 240 and 300 s"), Definitions.Parameters.FieldSegmentsMs == TArray<int64>({180000, 240000, 300000}));
     const FLDDemoContentParameters& P = Definitions.Parameters;
     TestTrue(TEXT("Growth points and the build safe window are the approved values"),
         P.OpeningPoints == 3 && P.PointsPerLevel == 3 && P.MaxLevelPointsXP == 400 && P.MaxLevelPoints == 2 && P.BuildSafeWindowMs == 4000);
