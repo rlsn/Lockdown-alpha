@@ -152,7 +152,6 @@ def build_candidate(original, exported):
     geometry['blockers'] += [blockers[key] for key in sorted(set(blockers) - set(old_ids))]
     anchors = _rows(export['anchors'], {'id', 'kind', 'surface_id', 'position_cm', 'members'}, 'anchors')
     source_anchors = {row['id'] for row in after['anchors']}
-    final_ids = [*(f'final_spawn_{slot}' for slot in range(DemoWorld.ROSTER_SLOTS)), 'final_capture']
     exported_ids = set(anchors)
 
     def optional_kind(identity):
@@ -164,8 +163,7 @@ def build_candidate(original, exported):
     new_ids = exported_ids - source_anchors - optional_new
     missing_ids = source_anchors - exported_ids - optional_gone
     _require(not missing_ids, 'layout point identities cannot be removed')
-    _require(new_ids <= set(final_ids) and (not new_ids or new_ids == set(final_ids)),
-             'only the complete final-arena anchor set can be added')
+    _require(not new_ids, 'layout point identities cannot be added')
     after['anchors'] = [row for row in after['anchors'] if row['id'] not in optional_gone]
     for identity in sorted(optional_new):
         value = anchors[identity]
@@ -184,24 +182,6 @@ def build_candidate(original, exported):
             update(row['members'], value['members'], ['position_cm'], 'camp homes')
         else:
             _require(value['members'] == [], 'only camps have home points')
-    if new_ids:
-        _require(after['schema_version'] == 3 and after['projection_revision'] == 3,
-                 'final-arena anchors can only be introduced by upgrading world schema 3')
-        _require([row['id'] for row in export['anchors'] if row['id'] in new_ids] == final_ids,
-                 'final-arena anchors must be exported in canonical order')
-        for identity in final_ids:
-            value = anchors[identity]
-            kind = 'FinalCapture' if identity == 'final_capture' else 'FinalSpawn'
-            _require(set(value) == {'id', 'kind', 'surface_id', 'position_cm', 'members'}
-                     and value['kind'] == kind and value['surface_id'] == after['geometry']['surfaces'][0]['id']
-                     and value['members'] == [],
-                     f'final-arena anchor has an invalid kind, surface, or member list: {identity}')
-            after['anchors'].append({
-                'id': identity, 'kind': kind, 'surface_id': value['surface_id'],
-                'position_cm': copy.deepcopy(value['position_cm']),
-            })
-        after['schema_version'] = DemoWorld.SCHEMA_VERSION
-        after['projection_revision'] = DemoWorld.PROJECTION_REVISION
     if after != before:
         after['layout_revision'] += 1
         after['geometry_revision'] += 1

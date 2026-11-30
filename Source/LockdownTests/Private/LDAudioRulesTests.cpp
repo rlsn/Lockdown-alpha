@@ -242,7 +242,7 @@ bool FLDAudioFeelSyncTest::RunTest(const FString& Parameters)
             Windup-PreRoll>LDHitFeel::SwingHoldFraction*Windup);
     }
     TestTrue(TEXT("Only the interface cues use the UI bus"),ULDAudioCatalog::BusOf(ELDAudioCue::UIClick)==ELDAudioBus::UI
-        &&ULDAudioCatalog::BusOf(ELDAudioCue::UIFinalLock)==ELDAudioBus::UI&&ULDAudioCatalog::BusOf(ELDAudioCue::HitBasic)==ELDAudioBus::Sfx
+        &&ULDAudioCatalog::BusOf(ELDAudioCue::UIHoldCharge)==ELDAudioBus::UI&&ULDAudioCatalog::BusOf(ELDAudioCue::HitBasic)==ELDAudioBus::Sfx
         &&ULDAudioCatalog::BusOf(ELDAudioCue::MatchVictory)==ELDAudioBus::Sfx&&ULDAudioCatalog::BusOf(ELDAudioCue::KillNotice)==ELDAudioBus::Sfx);
     for(int32 Bus=0;Bus<LDAudio::BusCount;++Bus)
     {

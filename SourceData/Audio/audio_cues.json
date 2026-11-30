@@ -86,7 +86,7 @@
       "id": "lockdown-layered",
       "name": "Lockdown layered combat and UI sounds",
       "generator": "Layered/build_layered_audio.py",
-      "generator_sha256": "2168b3f683a84450bae5f2fcd104fa3612a262557cab8f7731fba6f0ad8d203e",
+      "generator_sha256": "cffe041f16b8083c32709d1c446ac0ddc37e77a698afaf66b0cbf2513b3e8845",
       "license": "Project-owned mixes of the recorded layers listed as inputs: Kenney CC0 packs and Free Modular Magic SFX by Le Binh Son (CC BY 4.0, credited).",
       "inputs": [
         {
@@ -835,11 +835,6 @@
           "pack": "kenney-impact-sounds"
         },
         {
-          "source": "Kenney/InterfaceSounds/bong_001.ogg",
-          "sha256": "d21d0f0b782445db579d11e2506b24cd1ac9d664ee33aeaf807761aa7b6fd710",
-          "pack": "kenney-interface-sounds"
-        },
-        {
           "source": "Kenney/InterfaceSounds/click_003.ogg",
           "sha256": "2fa929138bc3a0f432696588f66eac94b8f6d463905ec8808c6461ce4b054292",
           "pack": "kenney-interface-sounds"
@@ -1070,11 +1065,6 @@
           "pack": "kenney-rpg-audio"
         },
         {
-          "source": "Kenney/RpgAudio/metalLatch.ogg",
-          "sha256": "ba9ba60b172b3ebc131a940f25793cd2e207aca7af73dc80d637277f060f1708",
-          "pack": "kenney-rpg-audio"
-        },
-        {
           "source": "Kenney/SciFiSounds/explosionCrunch_000.ogg",
           "sha256": "4b597d658d0ae101f0a030fbeea5fc3a4292ab85f017470a8254a8e7959cbd69",
           "pack": "kenney-sci-fi-sounds"
@@ -1092,21 +1082,6 @@
         {
           "source": "Kenney/SciFiSounds/forceField_000.ogg",
           "sha256": "c2916f2a062c8ddd1aca2826d134fe90847037db31342726ffb0f9097afe339c",
-          "pack": "kenney-sci-fi-sounds"
-        },
-        {
-          "source": "Kenney/SciFiSounds/impactMetal_000.ogg",
-          "sha256": "956c6612a256aa1a67a2327fffe2454f6b1d82e4c1c2be28fd66916335d5b1d6",
-          "pack": "kenney-sci-fi-sounds"
-        },
-        {
-          "source": "Kenney/SciFiSounds/impactMetal_001.ogg",
-          "sha256": "4a2b76f20052819c6ace57cc5ba55ec58deffcf74e3ed30694d619c582cc8e8e",
-          "pack": "kenney-sci-fi-sounds"
-        },
-        {
-          "source": "Kenney/SciFiSounds/impactMetal_002.ogg",
-          "sha256": "0c1bb4db8a4d48b2b8c2e65a175d9056b845f1063837599995d81be1c5957d2c",
           "pack": "kenney-sci-fi-sounds"
         },
         {
@@ -1579,30 +1554,6 @@
       "loudness_lufs": -17.58,
       "pack_path": "Audio/maximize_002.ogg",
       "duration_sec": 0.258
-    },
-    {
-      "cue": "UIFinalLock",
-      "pack": "lockdown-layered",
-      "takes": [
-        {
-          "source": "Layered/ui_final_lock_1.wav",
-          "sha256": "36f7821b2ac76548b31c313a4b3a6d49ea661d5345892feb2aa1df57bfe1b875"
-        },
-        {
-          "source": "Layered/ui_final_lock_2.wav",
-          "sha256": "9bf04f758d3a701c70f166a1c1e595ccd33db78a2a6d9c20b3b17239ddaf78b7"
-        },
-        {
-          "source": "Layered/ui_final_lock_3.wav",
-          "sha256": "46c0150be6d2c51c764afa0fff95b298f00134754e9f205e218c8a660a3a2954"
-        }
-      ],
-      "purpose": "锁定终局改装（重击加回声）",
-      "level_db": 0.0,
-      "volume": 1.066,
-      "loudness_lufs": -17.8,
-      "pack_path": "Audio/bong_001.ogg",
-      "duration_sec": 0.123
     },
     {
       "cue": "SelfDealtImpact",
