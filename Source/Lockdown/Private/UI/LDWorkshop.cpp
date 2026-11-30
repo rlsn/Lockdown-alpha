@@ -1026,6 +1026,14 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         }
         else if(Row){Out.Costs.Add(Row->Reason);}
         else if(!Target.IsEmpty()){Out.Target=Target;}
+        // A cost clause of the sentence (windup, cooldown, 劲) is written once, in red, when the preview states the costs.
+        if(Row&&Row->Fit==LDHUD::ECraftFit::Fits&&!Out.Costs.IsEmpty())
+        {
+            Out.Gains.RemoveAll([](const FString& Gain)
+            {
+                return Gain.StartsWith(TEXT("前摇"))||Gain.StartsWith(TEXT("冷却"))||Gain.StartsWith(TEXT("消耗"))||Gain.StartsWith(TEXT("劲耗"));
+            });
+        }
     };
     switch(Hit.Kind)
     {
