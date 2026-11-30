@@ -26,5 +26,8 @@ namespace LDDevGrowthFixture
     LOCKDOWN_API bool IsSwitchPresent();
     // The switch is present and World is the authority of a Demo room. Error explains every refusal.
     LOCKDOWN_API bool Admit(const UWorld* World, FString& Error);
+    // Who may receive named level cards (ALDGrowthDirector::DevGrantEvaluationReward): while an evaluation is armed, only its
+    // AI slots; otherwise any contender, but only under the -LDDevGrowthFixture switch (the in-game test menu never does).
+    LOCKDOWN_API bool AdmitsLevelCards(bool bSwitchPresent, bool bEvaluationArmed, bool bEvaluationAI);
 }
 #endif

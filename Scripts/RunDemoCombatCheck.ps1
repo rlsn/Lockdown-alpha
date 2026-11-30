@@ -43,7 +43,7 @@ $fixtureSwitch = '-LDDevGrowthFixture'
 # The Host's rendered captures of its own body and the observed skill moments, kept for presentation review and never
 # pixel-compared. The first (the duel site) also absorbs the stall of the process's first read-back.
 $screenshots = @('HostSees-DuelSite.png','HostSees-MoveMarker.png','HostSees-OwnHit.png','HostSees-Hover.png',
-    'HostSees-AttackMarker.png','HostSees-Root.png','HostSees-Shield.png','HostSees-ChalkFlight.png','HostSees-OwnStrike.png')
+    'HostSees-AttackMarker.png','HostSees-Slow.png','HostSees-Shield.png','HostSees-ChalkFlight.png','HostSees-OwnStrike.png')
 
 function Start-CombatRole {
     param([string]$Role,[string]$Url)
@@ -135,8 +135,8 @@ try {
         "over an accepted walk past its lease (order and heartbeat continue, nothing replays), remote attack-move " +
         "and S, right-click kill with kill-feed credit, a minimap pan of the static death camera, respawn at spawn anchor " +
         "$($hostReport.respawn_anchor) with exact protection, protection spent by an empty Q; then actives learned by ordinary " +
-        "build commands on DEV-fixture-preset offers: active_pants_down root observed, active_not_mad shield and dispel, " +
-        "Client1's active_snark_bolt hitting and slowing the Host ($($hostReport.projectile_samples) flight samples), Host and Client1 " +
+        "build commands with DEV-fixture level cards: the craft_q_targeted + build_frost slow observed, craft_q_self + build_guard/build_shake shield and cleanse, " +
+        "Client1's craft_w_directional bolt hitting the Host ($($hostReport.projectile_samples) flight samples), Host and Client1 " +
         "cast follow-up and refused-cast tracking, a basic hit after a chase " +
         "at $($hostReport.reach_hit_cm) cm.$impairment " +
         "DEV growth fixture: Host only ($fixtureSwitch). Rendered Host captures for presentation review (not pixel-compared): " +
