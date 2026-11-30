@@ -49,6 +49,10 @@ struct FLDDisplacementChain
     int32 Count = 0;
     int64 WindowEndMs = 0;
     int64 SteadyUntilMs = 0;
+    // The release that made the latest link (its cast ledger, compared by identity only) and the share it keeps.
+    const void* LastCastKey = nullptr;
+    int64 LastCastKeepBp = 10000;
+    int64 LastCastUntilMs = 0;
 };
 
 // The hard-control budget of one body: inside any rolling HardControlBudgetWindowMs it takes at most HardControlBudgetMs of
@@ -196,8 +200,9 @@ namespace LDCombatControl
     constexpr int64 DisplacementSteadyMs = 1000;
     // The share (basis points) a forced displacement at NowMs that travels until EndMs keeps, advancing Chain: 0 while the
     // body stands steady (the push does not land and the chain is untouched). The third push of a window makes the body
-    // steady from EndMs for DisplacementSteadyMs and starts a new window.
-    LOCKDOWN_API int64 DiminishDisplacement(FLDDisplacementChain& Chain, int64 NowMs, int64 EndMs);
+    // steady from EndMs for DisplacementSteadyMs and starts a new window. A non-null CastKey equal to the latest link's
+    // (the same release pushing again within its window) keeps that link's share without advancing the chain.
+    LOCKDOWN_API int64 DiminishDisplacement(FLDDisplacementChain& Chain, int64 NowMs, int64 EndMs, const void* CastKey = nullptr);
 
     constexpr int64 HardControlBudgetWindowMs = 5000;
     constexpr int64 HardControlBudgetMs = 2500;

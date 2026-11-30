@@ -267,8 +267,14 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     FLDDisplacementChain Displacement=Body.Displacement;
     if (Hit.SourceEntity!=Body.Victim.EntityId)
     {
-        const int64 KeepBp=LDCombatControl::DiminishDisplacement(Displacement,NowMs,NowMs+FMath::Max<int64>(Hit.KnockbackMs,0));
-        if (KeepBp<=0) { return true; }
+        const int64 KeepBp=LDCombatControl::DiminishDisplacement(Displacement,NowMs,NowMs+FMath::Max<int64>(Hit.KnockbackMs,0),
+            Hit.CastLedger.Get());
+        if (KeepBp<=0)
+        {
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_STEADY t=%lld body=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
+                Displacement.SteadyUntilMs);
+            return true;
+        }
         if (KeepBp<10000)
         {
             Hit.KnockbackCm*=double(KeepBp)/10000.;
@@ -414,14 +420,20 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
                 TArray<FLDCombatBodyRef> Blown;
                 if (!Inside(Blown,Error)) { Error=TEXT("Zone push: ")+Error; return false; }
                 const double CosHalf=FMath::Cos(FMath::DegreesToRadians(Zone.PushAngleDeg*.5));
+                // The fan stands on the back rim of the zone facing the cast, so the body on the centre (a locked target,
+                // the landing point) is in front of it; a following self zone keeps the fan on its owner.
+                const FVector Fan=Zone.bFollow ? Zone.CentreCm : Zone.CentreCm-Zone.Facing*Zone.RadiusCm;
                 for (const FLDCombatBodyRef& Ref : Blown)
                 {
                     ALDCharacter* BlownActor=nullptr;
                     FLDBodyCombatState* BlownBody=FindBody(Ref,&BlownActor);
                     if (!BlownBody || !BlownActor || BlownBody->bPendingDeath) { continue; }
-                    const FVector Out=FootOf(*BlownActor)-Zone.CentreCm;
-                    const FVector Way=FVector(Out.X,Out.Y,0.).GetSafeNormal();
-                    if (Way.IsNearlyZero() || FVector::DotProduct(Way,Zone.Facing)<CosHalf) { continue; }
+                    const FVector Out=FootOf(*BlownActor)-Fan;
+                    FVector Way=FVector(Out.X,Out.Y,0.).GetSafeNormal();
+                    if (Way.IsNearlyZero()) { Way=Zone.Facing; }
+                    if (FVector::DotProduct(Way,Zone.Facing)<CosHalf) { continue; }
+                    // A real knockback in flight is not cut short by the breeze.
+                    if (LDTactical::ActiveRootUntilMs(BlownBody->Knockbacks,NowMs)>0) { continue; }
                     auto* BlownMove=Cast<ULDCharacterMovementComponent>(BlownActor->GetCharacterMovement());
                     const double Keep=double(DisplacementKeepBp(*BlownBody,FootOf(*BlownActor),NowMs))/10000.;
                     FString PushError;

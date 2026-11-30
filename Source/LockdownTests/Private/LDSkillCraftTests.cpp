@@ -1171,6 +1171,17 @@ bool FLDSkillCraftCrowdProtectionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("After the steady window a new window starts at full"), LDCombatControl::DiminishDisplacement(Chain, 1900, 2000), int64(10000));
     TestEqual(TEXT("A push after the window closes is full again"), LDCombatControl::DiminishDisplacement(Chain, 4100, 4200), int64(10000));
 
+    // One release is one link: its extra projectiles, rebounds and transfers keep the first push's share.
+    FLDDisplacementChain Cast;
+    const int32 ReleaseA = 0, ReleaseB = 0;
+    for (int64 At : {0, 100, 200, 300, 400})
+    {
+        TestEqual(TEXT("Every push of one release keeps the full share"),
+            LDCombatControl::DiminishDisplacement(Cast, At, At + 200, &ReleaseA), int64(10000));
+    }
+    TestEqual(TEXT("One release never steadies its own target"), Cast.SteadyUntilMs, int64(0));
+    TestEqual(TEXT("A second release is the second link"), LDCombatControl::DiminishDisplacement(Cast, 700, 900, &ReleaseB), int64(6500));
+
     FLDHardControlBudget Budget;
     TestEqual(TEXT("A control inside the budget lands whole"), LDCombatControl::BudgetHardControl(Budget, 0, 2000), int64(2000));
     TestEqual(TEXT("The one crossing the budget is cut to what is left"), LDCombatControl::BudgetHardControl(Budget, 100, 1200), int64(500));

@@ -109,12 +109,23 @@ namespace LDCombatControl
         return Result;
     }
 
-    int64 DiminishDisplacement(FLDDisplacementChain& Chain, int64 NowMs, int64 EndMs)
+    int64 DiminishDisplacement(FLDDisplacementChain& Chain, int64 NowMs, int64 EndMs, const void* CastKey)
     {
+        const int64 End = FMath::Max(NowMs, EndMs);
+        // One release is one link: its other pushes on the same body (more projectiles, a rebound, a transfer) keep the
+        // share of its first push and only extend the window, so a single cast never steadies its own target.
+        if (CastKey && CastKey == Chain.LastCastKey && NowMs < Chain.LastCastUntilMs)
+        {
+            Chain.LastCastUntilMs = End <= MAX_int64 - DisplacementWindowMs ? End + DisplacementWindowMs : MAX_int64;
+            if (Chain.Count > 0) { Chain.WindowEndMs = FMath::Max(Chain.WindowEndMs, Chain.LastCastUntilMs); }
+            return Chain.LastCastKeepBp;
+        }
         if (NowMs < Chain.SteadyUntilMs) { return 0; }
         Chain.Count = NowMs < Chain.WindowEndMs ? Chain.Count + 1 : 1;
         const int64 KeepBp = Chain.Count == 1 ? 10000 : Chain.Count == 2 ? 6500 : 3500;
-        const int64 End = FMath::Max(NowMs, EndMs);
+        Chain.LastCastKey = CastKey;
+        Chain.LastCastKeepBp = KeepBp;
+        Chain.LastCastUntilMs = End <= MAX_int64 - DisplacementWindowMs ? End + DisplacementWindowMs : MAX_int64;
         Chain.WindowEndMs = End <= MAX_int64 - DisplacementWindowMs ? End + DisplacementWindowMs : MAX_int64;
         if (Chain.Count >= 3)
         {
