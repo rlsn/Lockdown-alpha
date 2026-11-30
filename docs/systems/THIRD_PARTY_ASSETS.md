@@ -38,14 +38,10 @@
 
 本机素材库：环境变量 `LD_THIRDPARTY_ROOT` 指向一个工作区以外的目录，内含 `Fab/<包>/`。`python -B Scripts/ThirdPartyAssets.py link` 把当前工作区的 `Content/ThirdParty/Fab` 建成指向 `$LD_THIRDPARTY_ROOT/Fab` 的目录联接，所有工作区共用一份，并报告清单里哪些本机素材缺失。新工作区在 `git lfs pull` 之后、首次构建之前运行一次。
 
-获取：在 Fab 商品页领取 → Epic Games Launcher → 库 → Fab 库 → “添加到工程”，再把包目录移入 `$LD_THIRDPARTY_ROOT/Fab/`，在总清单填写领取日期、原始路径与校验信息。第三方自动下载工具（`Fobal/fab-downloader`、`zirklerite/fabcli`）走启动器私有接口，需要把账户授权码交给工具并保存会话令牌，目前不使用。
+获取：在 Fab 领取后经 Epic Games Launcher “添加到工程”，把包目录移入 `$LD_THIRDPARTY_ROOT/Fab/`，在总清单填写领取日期、原始路径与校验信息。不用需要账户授权码的第三方下载工具。
 
 ## 4. 运行时与打包
 
 - 引用本机专用素材用软引用（`TSoftObjectPtr`）按需加载；缺失时记一次日志、该效果不显示，不用替代外观冒充，游戏照常启动。
 - 正式打包前检查清单里标为发行必需的素材全部存在，缺任何一个就失败，不静默遗漏。
 - 提交前运行 `ThirdPartyAssets.py check`：受限目录下的文件不得出现在 Git 索引、暂存区或 LFS 中。
-
-## 5. 长期方案：公开代码仓库 + 私有素材仓库（未实施）
-
-可行做法：另建私有仓库（Git LFS）存放 `Fab/<包>/`，本机克隆到 `LD_THIRDPARTY_ROOT`，各工作区用上面的联接共用，不按工作区重复下载；CI 用只读部署密钥或细粒度令牌拉取私有仓库，公开仓库的派生 PR 拿不到它，所以依赖这些素材的检查只在可信的 CI 上运行。私有仓库与 LFS 配额、CI 凭证和仓库可见性由用户决定，Agent 不自行创建仓库或修改可见性。
