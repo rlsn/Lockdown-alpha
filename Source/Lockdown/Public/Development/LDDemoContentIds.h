@@ -60,7 +60,8 @@ enum class ELDDemoCardId : uint16
     BuildDesperado=391,
     CardSmear=392,
     CardPinAmp=393,
-    BuildCharge=394
+    BuildCharge=394, BuildShieldStore=395, BuildGift=396, BuildUnpack=397, BuildErrand=398, BuildShare=399,
+    BuildHome=400, BuildGang=401, BuildTab=402, BuildOnMyWay=403
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
@@ -76,7 +77,7 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
 // (263..278), the build card cost (279), the build card heal (280), the generic passives (281..286) and the build card atoms (92, 153, 177, 287..291).
 // Dash (8) is the innate D dash's move. Retired operation identities must never be reused (native_ids.json retired_ranges): 3..6, 9..11, 13, 15..20, 23, 25..30,
 // 32..36, 38..39, 41..49, 51, 53, 55..69, 72..76, 78, 80, 82..89, 93, 95..96, 100, 102, 104, 120..129, 131..137,
-// 139..145, 147..152, 154..155, 159..163, 165..171, 174..175, 178..183, 185..195, 235..237, 252, 254, 256..262, 269.
+// 139..145, 147..152, 154..155, 159..163, 165..171, 174..175, 178..183, 185..195, 225, 235..237, 252, 254, 256..262, 269, 274..275.
 enum class ELDDemoEffectOp : uint16
 {
     Damage=1, Shield=2, Lifesteal=7, Dash=8, Slow=12, SelfArea=14,
@@ -93,7 +94,7 @@ enum class ELDDemoEffectOp : uint16
     SkillDamageFactor=206, HpCost=207, SkillAdRider=208, SkillGrowth=209, SkillElement=210, DashContactReset=211,
     DashSplit=212, DashPhase=213, DashContactElement=214, TakedownReset=215, LastStand=216, ReactionMomentum=217,
     ReactionElement=218, SkillCrit=219, LifestealSkills=220, ArmorToHp=221, OverhealShield=222, MissingHpAttackSpeed=223,
-    HasteMomentum=224, HealGrowth=225, KillGrowth=226, ControlGrowth=227, IdleCharge=228, ElementAura=229,
+    HasteMomentum=224, KillGrowth=226, ControlGrowth=227, IdleCharge=228, ElementAura=229,
     ElementDuration=230, ReactionFactor=231, BurnCap=232,
     Rot=233, Chill=234, DashIce=238, GroundRelocate=239, DoubleStall=240,
     GroundGrowth=241, Bag=242,
@@ -101,7 +102,7 @@ enum class ELDDemoEffectOp : uint16
     ShieldSpend=250, RecentCastAmp=251, DashRam=253, Tally=255,
     BrainSpeed=263, SpellbladeEcho=264, HeavyMallet=265, ProjectileFlightAmp=266, EagleStance=267,
     RunawayTrain=268, SkateBlade=270, TonnageCrush=271, HulkingPresence=272,
-    IronHedgehog=273, ReactivePlating=274, Desperado=275, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
+    IronHedgehog=273, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
     CraftCost=279, Heal=280,
     DeliveryAmp=281, EffectAmp=282, BagBurst=283, CritHeal=284, ShortHpCost=285, ArmorToAd=286,
     Swap=287, Cleanse=288, HpDamage=289, HitRefund=290, StatScale=291, NoDamage=292,
@@ -109,5 +110,7 @@ enum class ELDDemoEffectOp : uint16
     ControlGuard=301, ControlRebound=302, AllIn=303, SlideOn=304, LockBreak=305,
     DualDamage=306, ImpactMagic=307, TallyDouble=308, PushCrash=309, PushTransfer=310, PushRebound=311,
     Tether=312, ProjectileFan=313, ZonePush=314, Tape=315, BagSlide=316, ZoneFollow=317,
-    Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundIce=323, Charge=324
+    Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundIce=323, Charge=324,
+    ShieldStore=325, ZoneAttach=326, CreationBurst=327, ReturnYield=328, ShareYield=329, HomeYield=330, LinkLine=331,
+    Tab=332, BlinkBack=333
 };
