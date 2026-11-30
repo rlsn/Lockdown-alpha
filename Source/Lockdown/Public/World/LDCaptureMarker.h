@@ -33,7 +33,7 @@ namespace LDGroundRing
 
 // Local presentation of a spray zone: a flat painted ring on the ground at the zone's current radius around its flagpole,
 // and the graffiti board on the flagpole painted in its owner's public identity tint. A flagpole away from a placed pole
-// mesh (carried by final_carry_flag, or a private final_private_pole) also shows a portable pole.
+// mesh (carried by final_carry_flag) also shows a portable pole.
 // Each machine builds it from its own world data and only mirrors the accepted public spray state; it is never
 // replicated and has no collision, navigation, sight or height effect.
 UCLASS(NotPlaceable, Transient)
