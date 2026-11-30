@@ -23,6 +23,12 @@ namespace LDOpponentControllerDetail
 {
 constexpr int32 MaxOpponentsPerRoom = LDMatchLifecycle::MaxOpponents;
 
+// Two detour waypoints a walk would end at alike: within Navigation's 40 cm goal acceptance.
+bool SameDetour(const FVector& A, const FVector& B)
+{
+    return FVector::Dist2D(A, B) <= 40.;
+}
+
 // Lifecycle delivery to this provider's own adapters only; never a perception input.
 template <typename TVisit>
 void ForEachOpponent(UWorld* World, TVisit&& Visit)
@@ -200,6 +206,7 @@ void ALDOpponentController::ForgetBodyWork()
     StopTrack = FStopTrack();
     Action = FActionTrack();
     Walled = FWalled();
+    SpentDetourCm.Reset();
 }
 
 void ALDOpponentController::HandleLifeCommitted(const FLDLifeNotice& Notice)
@@ -793,7 +800,12 @@ void ALDOpponentController::SettleOrders(const FReads& Reads, const FLDOpponentD
             FLDSpatialOrderRequest Final = Incumbent.Request;
             Final.GroundCm = Incumbent.FinalGroundCm;
             FVector Waypoint;
-            const bool bAgain = RouteAroundGrounds(Frame, Self.FootCm, Final, Waypoint);
+            bool bAgain = RouteAroundGrounds(Frame, Self.FootCm, Final, Waypoint);
+            if (bAgain && LDOpponentControllerDetail::SameDetour(Waypoint, Incumbent.Request.GroundCm))
+            {
+                SpentDetourCm = Waypoint;
+                bAgain = false;
+            }
             const FLDOpponentBodyIntent Intent = Incumbent.Intent;
             const FVector FinalCm = Incumbent.FinalGroundCm;
             Incumbent.bDetour = false;
@@ -937,6 +949,7 @@ void ALDOpponentController::KeepWalkClearOfBodies(const FReads& Reads, const FLD
         }
         return;
     }
+    if (SpentDetourCm.IsSet() && LDOpponentControllerDetail::SameDetour(Waypoint, SpentDetourCm.GetValue())) { return; }
     FLDSpatialOrderRequest Leg = Incumbent.Request;
     const FVector FinalCm = Incumbent.Request.GroundCm;
     const FLDOpponentBodyIntent Intent = Incumbent.Intent;
