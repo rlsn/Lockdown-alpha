@@ -85,9 +85,11 @@ struct FLDHUDActionSlot
     // The key band under the face: orange while the entry can act, ink otherwise, live red on a refused press.
     UPROPERTY() TObjectPtr<UBorder> KeyBand;
     UPROPERTY() TObjectPtr<UTextBlock> Key;
-    // The element the bound active applies (LDHUD::SkillElement) as a square chip in its element ink on the face's corner.
+    // The element the bound active applies (LDHUD::SkillElement) as a corner badge (T_icon_element_*, glyph fallback).
     UPROPERTY() TObjectPtr<UBorder> ElementChip;
+    UPROPERTY() TObjectPtr<UImage> ElementPicture;
     UPROPERTY() TObjectPtr<UTextBlock> ElementGlyph;
+    uint8 AppliedElement=255;
     // A crafted skill's main build card as an emblem on the face's lower left corner (LDHUD::ComposedIcon): its picture, or
     // its name's first character while the picture is pending.
     UPROPERTY() TObjectPtr<UBorder> EmblemChip;

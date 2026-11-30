@@ -3058,10 +3058,10 @@ FString LDHUD::DeliveryPlaceholderIcon(ELDDemoTargetMode Mode)
 {
     switch(Mode)
     {
-    case ELDDemoTargetMode::GroundPoint: return TEXT("icon_active_calculus_drop");
-    case ELDDemoTargetMode::DirectionProjectile: return TEXT("icon_active_snark_bolt");
-    case ELDDemoTargetMode::Unit: return TEXT("icon_active_elbow");
-    case ELDDemoTargetMode::Self: return TEXT("icon_active_brace");
+    case ELDDemoTargetMode::GroundPoint: return TEXT("icon_craft_ground");
+    case ELDDemoTargetMode::DirectionProjectile: return TEXT("icon_craft_directional");
+    case ELDDemoTargetMode::Unit: return TEXT("icon_craft_targeted");
+    case ELDDemoTargetMode::Self: return TEXT("icon_craft_self");
     default: return FString();
     }
 }

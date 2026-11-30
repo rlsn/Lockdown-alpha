@@ -194,6 +194,11 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         else if(Host.Column==LDHUD::EStorageColumn::Dash){Host.Key=In.DashKey.IsEmpty()?FString(TEXT("D")):In.DashKey;Host.Form=ELDCardForm::Dash;}
         const LDWorkshop::FColumnHead Head=LDWorkshop::ColumnHead(Host.Column,Host.Active,FString(),Content);
         Host.Name=Head.Name;Host.IconId=Head.IconId;Host.bEmpty=Head.bEmpty;
+        if(Index>=1&&Index<=3&&!Host.Active.IsNone())
+        {
+            const LDHUD::FComposedIcon Composed=LDHUD::ComposedIcon(Content,Progression,Host.Active);
+            if(!Composed.BaseIconId.IsEmpty()){Host.IconId=Composed.BaseIconId;}
+        }
         if(!Column){continue;}
         for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,Entry.Card,Entry.Keys,Entry.Copies));}
     }

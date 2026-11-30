@@ -20,11 +20,11 @@ namespace LDUIIcons
 
     // The texture package of an icon id ("" for an id that is not a lower-case identifier).
     LOCKDOWN_API FString PackageFor(const FString& IconId);
+    // The element corner badge icon id (ELDCombatElement / ELDDemoElement 1..5: fire, water, electric, ice, rot; "" otherwise).
+    LOCKDOWN_API FString ElementIcon(uint8 Element);
     // The imported texture of IconId; null (logged once per id) when the id is malformed or the texture is not imported.
     LOCKDOWN_API UTexture2D* Find(const FString& IconId);
-    // The crafted deliveries', build cards' and recipes' icons (icon_craft_*, icon_build_*, icon_recipe_*) and the card library's new
-    // passive 透支 (icon_card_overdraw), which have no art yet: a missing one is
-    // warned as LD_UI_ICON_PENDING instead of logged as an error.
+    // Whether IconId belongs to a category whose art is still pending (none once all crafted skill icons are imported).
     LOCKDOWN_API bool IsPendingArt(const FString& IconId);
     // Shows IconId's texture on Image with rounded corners and returns true; collapses Image and returns false for an
     // empty id or a missing texture. Tint multiplies the picture (greys a blocked slot).

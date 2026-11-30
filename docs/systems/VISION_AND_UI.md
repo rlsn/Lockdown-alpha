@@ -41,7 +41,7 @@
 
 牌库里或奖励中的构筑牌，说明卡下方按 `Q/W/E` 给出装上后的变化（`LDHUD::CraftPreview`：「伤害 45 → 75」「冷却 6s → 7s」「前摇 +0.15s」），行末括号给出装上后该技能的劲耗、冷却与前摇（`LDSkillCraft` 合成值），元信息行写构筑格「5/6 → 6/6」或「6/6 已满」；装不了的槽按原因合成一行（空槽不列），原因来自服务器同一条安装规则 `LDProgression::CheckInstall`（`LDHUD::InstallFitReason`）：不是白板技能、这种投送带不了这张牌、成长规则不允许、缺少的词条（「缺少元素、位移」）、同类已装（「已装「X」，同类只能装一张」）、装上后劲耗超过劲条（「装上后劲耗 120，超过劲条 100」）、叠加过多合成不出（「叠加过多，装上后技能无法合成」）、构筑格已满（「构筑格已满 6/6」）；技能前摇中服务器回「技能正在前摇，放出去后再改」。拿起或拖动这张牌时只有能装的技能宿主亮起，放到装不了的宿主上就地提示原因、不发请求。把奖励里的构筑牌直接拖到 `Q/W/E` 宿主上，一个 `PickCard` 请求就领取并装到该技能（`ULDChoicesPanel::PickCardOfferOn`）；直接点选仍按 `LDProgression::DefaultCardTarget` 装到默认位置。
 
-白板技能的动作、特效与声音按施法的公开组合分层（[VFX §7.2](VFX.md)、[音频](AUDIO_AND_FEEL.md)）：本人角色按自己的构筑合成（`LDHUD::OwnCastView`），其他身体用观察到的 `FLDObservedUnitView::ActionCast`。对手只看到你 `Q/W/E` 的投送方式与元素（`FLDObservedActivesView::Elements`，目标卡技能格左上角的元素角标，悬停写全部元素），看不到构筑牌。`icon_craft_*`、`icon_build_*` 与 `icon_recipe_*` 还没有美术，显示名称首字，只记一次 `LD_UI_ICON_PENDING` 警告。世界标签只给陷阱写「陷阱」，落点与区域的圈本身就是警示。
+白板技能的动作、特效与声音按施法的公开组合分层（[VFX §7.2](VFX.md)、[音频](AUDIO_AND_FEEL.md)）：本人角色按自己的构筑合成（`LDHUD::OwnCastView`），其他身体用观察到的 `FLDObservedUnitView::ActionCast`。对手只看到你 `Q/W/E` 的投送方式与元素（`FLDObservedActivesView::Elements`，目标卡技能格左上角的元素角标，悬停写全部元素），看不到构筑牌。`Q/W/E` 技能格与构筑环宿主使用合成图标（`LDHUD::ComposedIcon`）：底图为匹配到的配方图标（`icon_recipe_*`）或四类投送底座图标（`icon_craft_*`，`Q/W/E` 同投送共用同一纹理包），左下角叠主构筑牌徽记，左上角叠元素角标（`icon_element_*`）。世界标签只给陷阱写「陷阱」，落点与区域的圈本身就是警示。
 
 ### 结算页
 

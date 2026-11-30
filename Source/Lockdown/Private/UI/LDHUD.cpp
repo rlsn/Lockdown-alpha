@@ -1117,15 +1117,24 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             UTextBlock* ControlText=nullptr;
             Entry.ControlChip=Chip(ControlText,LDBroadcast::White,LDBroadcast::LiveRed,false);Entry.ControlBadge=ControlText;
             auto* ControlLayer=Face->AddChildToOverlay(Entry.ControlChip);ControlLayer->SetHorizontalAlignment(HAlign_Center);ControlLayer->SetVerticalAlignment(VAlign_Center);
-            UTextBlock* ElementText=nullptr;
-            Entry.ElementChip=Chip(ElementText,LDBroadcast::Ink,LDBroadcast::White,false);Entry.ElementGlyph=ElementText;Entry.ElementChip->SetPadding(FMargin(4,0));
-            auto* ElementLayer=Face->AddChildToOverlay(Entry.ElementChip);ElementLayer->SetHorizontalAlignment(HAlign_Left);ElementLayer->SetVerticalAlignment(VAlign_Top);ElementLayer->SetPadding(FMargin(2,2,0,0));
+            {
+                UTextBlock* ElementText=nullptr;
+                Entry.ElementChip=Chip(ElementText,LDBroadcast::Ink,FLinearColor::Transparent,false);Entry.ElementGlyph=ElementText;
+                Entry.ElementChip->SetPadding(FMargin(0));
+                auto* ElementFace=WidgetTree->ConstructWidget<UOverlay>();
+                Entry.ElementPicture=WidgetTree->ConstructWidget<UImage>();Entry.ElementPicture->SetDesiredSizeOverride(FVector2D(24,24));
+                Entry.ElementPicture->SetVisibility(ESlateVisibility::Collapsed);
+                ElementFace->AddChildToOverlay(Entry.ElementPicture);
+                auto* ElementGlyphLayer=ElementFace->AddChildToOverlay(ElementText);ElementGlyphLayer->SetHorizontalAlignment(HAlign_Center);ElementGlyphLayer->SetVerticalAlignment(VAlign_Center);
+                Entry.ElementChip->SetContent(ElementFace);
+                auto* ElementLayer=Face->AddChildToOverlay(Entry.ElementChip);ElementLayer->SetHorizontalAlignment(HAlign_Left);ElementLayer->SetVerticalAlignment(VAlign_Top);ElementLayer->SetPadding(FMargin(2,2,0,0));
+            }
             {
                 UTextBlock* EmblemText=nullptr;
                 Entry.EmblemChip=Chip(EmblemText,LDBroadcast::White,LDBroadcast::Ink.CopyWithNewOpacity(.9f),false);Entry.EmblemGlyph=EmblemText;
-                Entry.EmblemChip->SetPadding(FMargin(0));
+                Entry.EmblemChip->SetPadding(FMargin(1));
                 auto* EmblemFace=WidgetTree->ConstructWidget<UOverlay>();
-                Entry.EmblemPicture=WidgetTree->ConstructWidget<UImage>();Entry.EmblemPicture->SetDesiredSizeOverride(FVector2D(18,18));
+                Entry.EmblemPicture=WidgetTree->ConstructWidget<UImage>();Entry.EmblemPicture->SetDesiredSizeOverride(FVector2D(26,26));
                 Entry.EmblemPicture->SetVisibility(ESlateVisibility::Collapsed);
                 EmblemFace->AddChildToOverlay(Entry.EmblemPicture);
                 auto* EmblemGlyphLayer=EmblemFace->AddChildToOverlay(EmblemText);EmblemGlyphLayer->SetHorizontalAlignment(HAlign_Center);EmblemGlyphLayer->SetVerticalAlignment(VAlign_Center);
@@ -2588,8 +2597,20 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             HudSetShown(Entry.ElementChip,Element>0&&Element<6,ESlateVisibility::HitTestInvisible);
             if(Element>0&&Element<6)
             {
-                HudSetText(Entry.ElementGlyph,LDHUD::ElementGlyph(Element));
-                if(Entry.ElementChip->GetBrushColor()!=Inks[Element]){Entry.ElementChip->SetBrushColor(Inks[Element]);}
+                if(Entry.AppliedElement!=Element)
+                {
+                    Entry.AppliedElement=Element;
+                    const bool bBadge=LDUIIcons::Apply(Entry.ElementPicture,LDUIIcons::ElementIcon(Element),0.f);
+                    HudSetText(Entry.ElementGlyph,bBadge?FString():LDHUD::ElementGlyph(Element));
+                    Entry.ElementChip->SetPadding(bBadge?FMargin(0):FMargin(4,0));
+                    Entry.ElementChip->SetBrushColor(bBadge?FLinearColor::Transparent:Inks[Element]);
+                }
+            }
+            else if(Entry.AppliedElement!=0)
+            {
+                Entry.AppliedElement=0;
+                LDUIIcons::Apply(Entry.ElementPicture,FString(),0.f);
+                HudSetText(Entry.ElementGlyph,FString());
             }
         }
         HudSetText(Entry.ControlBadge,View.LockBadge);HudSetShown(Entry.ControlChip,!View.LockBadge.IsEmpty(),ESlateVisibility::HitTestInvisible);

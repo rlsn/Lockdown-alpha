@@ -1785,23 +1785,18 @@ bool FLDHUDIconsTest::RunTest(const FString& Parameters)
     for(const FLDDemoMonsterDefinition& Monster:Content.Monsters){NoSquare.Add(Monster.Id);}
     TArray<FString> Needed{LDUIIcons::Dash,LDUIIcons::OutOfCombatRegen,LDUIIcons::DormRegen};
     for(const FLDDemoDisplayDefinition& Display:Content.Display){if(!NoSquare.Contains(Display.Id)){Needed.Add(Display.IconId);}}
+    for(uint8 Element=1;Element<=5;++Element){Needed.Add(LDUIIcons::ElementIcon(Element));}
     TestTrue(TEXT("The catalog lists actives, stats and statuses"),Needed.Num()>3+Content.Abilities.Num()+Content.Stats.Num());
-    // The crafted deliveries and build cards have no art yet (LDUIIcons::IsPendingArt): they take the glyph stand-in. Once their
-    // art is imported this check fails, and the pending rule is dropped.
-    int32 Pending=0;
     for(const FString& IconId:Needed)
     {
         const UTexture2D* Texture=LDUIIcons::Find(IconId);
-        if(LDUIIcons::IsPendingArt(IconId)){++Pending;TestNull(FString::Printf(TEXT("%s waits for art and shows the stand-in"),*IconId),Texture);continue;}
         TestTrue(FString::Printf(TEXT("%s is an imported icon texture"),*IconId),Texture!=nullptr);
     }
-    TestTrue(TEXT("The catalog has crafted deliveries and build cards waiting for art"),Pending>0);
-    TestFalse(TEXT("The pending rule covers only crafted deliveries and build cards"),LDUIIcons::IsPendingArt(TEXT("icon_root"))
-        ||LDUIIcons::IsPendingArt(TEXT("icon_card_double_dash"))||LDUIIcons::IsPendingArt(TEXT("icon_active_elbow")));
-    // A pending one is a warning, not the missing-icon error.
-    const FString PendingFixture=TEXT("icon_build_hud_rules_fixture_")+FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower();
-    AddExpectedMessage(TEXT("LD_UI_ICON_PENDING '")+PendingFixture+TEXT("'"),ELogVerbosity::Warning,EAutomationExpectedMessageFlags::Contains,1,false);
-    TestNull(TEXT("A pending icon finds no texture"),LDUIIcons::Find(PendingFixture));
+    TestTrue(TEXT("Per-slot delivery ids share the four delivery icon packages"),
+        LDUIIcons::PackageFor(TEXT("icon_craft_q_ground"))==TEXT("/Game/Lockdown/Art/UI/Icons/T_icon_craft_ground")
+        &&LDUIIcons::PackageFor(TEXT("icon_craft_w_directional"))==TEXT("/Game/Lockdown/Art/UI/Icons/T_icon_craft_directional")
+        &&LDUIIcons::PackageFor(TEXT("icon_craft_e_targeted"))==TEXT("/Game/Lockdown/Art/UI/Icons/T_icon_craft_targeted")
+        &&LDUIIcons::PackageFor(TEXT("icon_craft_q_self"))==TEXT("/Game/Lockdown/Art/UI/Icons/T_icon_craft_self"));
     // A missing one is a visible, logged content error rather than a blank square.
     // A fresh id per run: each id is reported once per process.
     const FString Unknown=TEXT("icon_hud_rules_fixture_missing_")+FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower();
