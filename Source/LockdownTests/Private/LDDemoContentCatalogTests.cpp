@@ -1333,7 +1333,7 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Growth points and the build safe window are the approved values"),
         P.OpeningPoints == 3 && P.PointsPerLevel == 3 && P.MaxLevelPointsXP == 400 && P.MaxLevelPoints == 2 && P.BuildSafeWindowMs == 4000);
     TestTrue(TEXT("Skill growth is G(L) = 1 + 0.04 (L - 1)"),
-        P.SkillGrowthPerLevelBp == 400 && P.SkillRanks.PointLevels == TArray<int64>({3, 6, 9, 12, 15}) && P.SkillRanks.CooldownFloorMs == 300);
+        P.SkillGrowthPerLevelBp == 400 && P.SkillRanks.CooldownFloorMs == 300);
 
     const FLDDemoAbilityDefinition* Targeted = nullptr;
     if (!TestTrue(TEXT("craft_q_targeted resolves: ") + Error, Snapshot->FindAbility(TEXT("craft_q_targeted"), Targeted, Error))) { return false; }
@@ -1430,7 +1430,7 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Every card type has cards"), Algo::AllOf(Types, [](int32 Count) { return Count > 0; }));
     const FLDDemoCardParameters& Cards = Definitions.Parameters.Cards;
     TestTrue(TEXT("Capacity 6 plus one per three levels, three-card offers, three free rerolls plus one per rest"),
-        Cards.CapacityBase == 6 && Cards.LevelsPerSlot == 3 && Cards.OfferSize == 3 && Cards.FreeRerolls == 3
+        Cards.CapacityBase == 6 && Cards.LevelsPerSlot == 2 && Cards.OfferSize == 3 && Cards.FreeRerolls == 3
         && Cards.RerollsPerRest == 1 && Cards.VocabWeightBp == 12000);
     TestTrue(TEXT("The chain guard is read"), Definitions.Parameters.ChainMaxDepth > 0 && Definitions.Parameters.ChainMaxEffectsPerStep > 0);
     const FLDDemoCardDefinition* Missing = nullptr;

@@ -36,6 +36,7 @@ bool LDDevTest::IsKnownOp(ELDDevTestOp Op)
     case ELDDevTestOp::SetCountdownPaused:
     case ELDDevTestOp::AdvanceCountdown:
     case ELDDevTestOp::DecideMatch:
+    case ELDDevTestOp::GrantCard:
         return true;
     default:
         return false;
@@ -66,6 +67,7 @@ const TCHAR* LDDevTest::OpName(ELDDevTestOp Op)
     case ELDDevTestOp::SetCountdownPaused: return TEXT("SetCountdownPaused");
     case ELDDevTestOp::AdvanceCountdown: return TEXT("AdvanceCountdown");
     case ELDDevTestOp::DecideMatch: return TEXT("DecideMatch");
+    case ELDDevTestOp::GrantCard: return TEXT("GrantCard");
     default: return TEXT("Unknown");
     }
 }
@@ -84,7 +86,7 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
         return ELDGrowthReason::InvalidRequest;
     }
     const bool bPositive = Command.Op == ELDDevTestOp::GrantExperience || Command.Op == ELDDevTestOp::AllocatePoints
-        || Command.Op == ELDDevTestOp::AdvanceCountdown;
+        || Command.Op == ELDDevTestOp::AdvanceCountdown || Command.Op == ELDDevTestOp::GrantCard;
     const bool bSetAttribute = Command.Op == ELDDevTestOp::SetAttribute;
     // SetAttribute and SetMomentum take any amount from 0; the commit checks momentum against MOMENTUM.Max.
     const bool bFromZero = bSetAttribute || Command.Op == ELDDevTestOp::SetMomentum;
@@ -100,7 +102,8 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
     {
         return ELDGrowthReason::InvalidRequest;
     }
-    const bool bNamesDefinition = Command.Op == ELDDevTestOp::AllocatePoints || Command.Op == ELDDevTestOp::ApplyBreakoutPreset;
+    const bool bNamesDefinition = Command.Op == ELDDevTestOp::AllocatePoints || Command.Op == ELDDevTestOp::ApplyBreakoutPreset
+        || Command.Op == ELDDevTestOp::GrantCard;
     FName Decoded;
     if (bNamesDefinition ? !Command.Definition.Decode(Decoded) : !(Command.Definition == FLDDefinitionWire()))
     {
@@ -222,6 +225,7 @@ const TCHAR* LDDevTest::OpLabel(ELDDevTestOp Op)
     case ELDDevTestOp::SetCountdownPaused: return TEXT("阶段倒计时暂停");
     case ELDDevTestOp::AdvanceCountdown: return TEXT("阶段倒计时前进");
     case ELDDevTestOp::DecideMatch: return TEXT("直接结算");
+    case ELDDevTestOp::GrantCard: return TEXT("发牌");
     default: return TEXT("未知操作");
     }
 }

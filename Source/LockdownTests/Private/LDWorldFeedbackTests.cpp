@@ -319,7 +319,7 @@ bool FLDWorldFeedbackRewardsAndLevelTest::RunTest(const FString& Parameters)
     LDWorldFeedback::FTracker Tracker;
     FLDProgressionView Growth;Growth.bValid=true;Growth.Generation=3;Growth.Level=1;Growth.MaxLevel=10;Growth.UnspentPoints=3;
     LDWorldFeedback::FSample Sample=WorldFeedbackTestSample(3,1,FGuid::NewGuid());Sample.Progression=&Growth;
-    FLDDemoContentParameters Rules;Rules.Cards.OfferEveryLevels=3;Rules.SkillRanks.PointLevels={3};Sample.Parameters=&Rules;
+    FLDDemoContentParameters Rules;Rules.Cards.OfferEveryLevels=3;Sample.Parameters=&Rules;
     TestTrue(TEXT("The first growth sample only primes: the opening points float nothing"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
     Growth.CumulativeXP=60;
     const FWorldFeedbackTestEvents Reward=WorldFeedbackTestObserve(Tracker,Sample);

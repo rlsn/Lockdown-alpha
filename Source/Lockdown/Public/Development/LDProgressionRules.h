@@ -146,6 +146,10 @@ namespace LDProgression
     // point each.
     inline constexpr uint8 PvPKillOffers = 2;
     inline constexpr uint8 PvPKillPoints = 3;
+    // The outlet for unused cards: a library card sells for CardSellPoints stat points; CardTradeCount of them trade for
+    // one build-card offer.
+    inline constexpr int64 CardSellPoints = 1;
+    inline constexpr int32 CardTradeCount = 3;
 
     struct FRewardAmounts
     {
@@ -360,6 +364,15 @@ namespace LDProgression
     // UninstallCard: the installed card back to the library. NotOwned, NotInstalled.
     LOCKDOWN_API ELDGrowthReason ApplyUninstallCard(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         uint16 Serial, const FBuildContext& Context, FLDGrowthBuild& Out);
+    // SellCard: one or more distinct library cards leave the build for CardSellPoints awarded points each.
+    // InvalidRequest (none or a repeat), NotOwned, AlreadyInstalled.
+    LOCKDOWN_API ELDGrowthReason ApplySellCard(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+        const TArray<uint16>& Serials, const FBuildContext& Context, FLDGrowthBuild& Out);
+    // TradeCards: CardTradeCount distinct library cards leave the build and one BuildCard offer is queued.
+    // InvalidRequest (wrong count or a repeat), NotOwned, AlreadyInstalled.
+    LOCKDOWN_API ELDGrowthReason ApplyTradeCards(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+        const FLDProgressionState& Progression, const TArray<uint16>& Serials, const FBuildContext& Context, FLDGrowthBuild& Out,
+        FLDProgressionState& OutProgression);
 
     // ---- The rest shop (spec §3.13): prices in stat points ----
 
@@ -430,8 +443,8 @@ namespace LDProgression
     // The number of cards an offer of Source shows: CARDS.OfferSize, or a P6 source's own size.
     // Card offers queued by levelling from Before to After: one per level crossed that CARDS.OfferEveryLevels divides.
     LOCKDOWN_API int32 LevelUpCardOffers(const FLDDemoCardParameters& Cards, int32 Before, int32 After);
-    // The sources of every offer levelling from Before to After queues, in order: per level crossed, its LevelUp offer
-    // (CARDS.OfferEveryLevels) and then its BuildCard offer (a SKILL.PointLevels level).
+    // The sources of every offer levelling from Before to After queues, in order: one LevelUp offer per level crossed that
+    // CARDS.OfferEveryLevels divides.
     LOCKDOWN_API TArray<ELDCardOfferSource> LevelUpOfferSources(const FLDDemoContentParameters& Parameters, int32 Before, int32 After);
     LOCKDOWN_API int32 CardOfferSize(const FLDDemoContentParameters& Parameters, ELDCardOfferSource Source);
     // Kind's build part for Build: one card offer of the kind's source (BuildDraw, HighMarker and CardOffer the ordinary

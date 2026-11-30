@@ -2653,11 +2653,11 @@ bool FLDGrowthCardsCapacityTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
-    // 6 slots at levels 1-3, then one more every three levels: 11 at level 16.
-    bool bGood = TestTrue(TEXT("Capacity 6 / 6 / 7 / 8 / 10 / 11 at levels 1 / 3 / 4 / 7 / 13 / 16"),
-        LDProgression::CardCapacity(Content.Parameters, 1) == 6 && LDProgression::CardCapacity(Content.Parameters, 3) == 6
-        && LDProgression::CardCapacity(Content.Parameters, 4) == 7 && LDProgression::CardCapacity(Content.Parameters, 7) == 8
-        && LDProgression::CardCapacity(Content.Parameters, 13) == 10 && LDProgression::CardCapacity(Content.Parameters, 16) == 11);
+    // 6 slots at levels 1-2, then one more every two levels: 13 at level 16.
+    bool bGood = TestTrue(TEXT("Capacity 6 / 6 / 7 / 9 / 12 / 13 at levels 1 / 2 / 3 / 7 / 13 / 16"),
+        LDProgression::CardCapacity(Content.Parameters, 1) == 6 && LDProgression::CardCapacity(Content.Parameters, 2) == 6
+        && LDProgression::CardCapacity(Content.Parameters, 3) == 7 && LDProgression::CardCapacity(Content.Parameters, 7) == 9
+        && LDProgression::CardCapacity(Content.Parameters, 13) == 12 && LDProgression::CardCapacity(Content.Parameters, 16) == 13);
     FLDGrowthBuild Build = Learned(Content, 1);
     FLDCardTarget OnBody;
     OnBody.Kind = ELDCardTargetKind::Body;
@@ -2691,6 +2691,62 @@ bool FLDGrowthCardsCapacityTest::RunTest(const FString& Parameters)
         ELDGrowthReason::DataInvalid);
     Over.Level = 4;
     bGood &= GrowthTestReason(*this, TEXT("Level 4 holds seven"), LDProgression::ValidateBuild(Content, Over), ELDGrowthReason::None);
+    return bGood;
+}
+
+// The outlet for unused cards: a library card sells for one stat point, three trade for a build-card offer; installed cards
+// and a living field contender are refused.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthCardsSellTradeTest, "Lockdown.Rules.Growth.Cards.SellTrade",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGrowthCardsSellTradeTest::RunTest(const FString& Parameters)
+{
+    using namespace GrowthCardTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    FLDGrowthBuild Build = Learned(Content, 1);
+    for (int32 Index = 0; Index < 6; ++Index)
+    {
+        uint16 Serial = 0;
+        LDProgression::ReceiveCard(Content, Build, TEXT("card_hang_on"), uint16(Index + 2), Serial);
+    }
+    FLDCardTarget OnBody;
+    OnBody.Kind = ELDCardTargetKind::Body;
+    FLDGrowthBuild Installed;
+    bool bGood = GrowthTestReason(*this, TEXT("Card 1 goes on the body"),
+        LDProgression::ApplyInstallCard(Content, Build, 1, OnBody, Live(), Installed), ELDGrowthReason::None);
+    FLDGrowthBuild Sold;
+    bGood &= GrowthTestReason(*this, TEXT("An installed card is not sold"),
+        LDProgression::ApplySellCard(Content, Installed, {1}, Live(), Sold), ELDGrowthReason::AlreadyInstalled);
+    bGood &= GrowthTestReason(*this, TEXT("Nothing is not a sale"),
+        LDProgression::ApplySellCard(Content, Installed, {}, Live(), Sold), ELDGrowthReason::InvalidRequest);
+    bGood &= GrowthTestReason(*this, TEXT("A repeated card is not sold twice"),
+        LDProgression::ApplySellCard(Content, Installed, {2, 2}, Live(), Sold), ELDGrowthReason::InvalidRequest);
+    LDProgression::FBuildContext Alive = Live();
+    Alive.LifePhase = ELDLifePhase::Alive;
+    bGood &= GrowthTestReason(*this, TEXT("A living field contender does not sell"),
+        LDProgression::ApplySellCard(Content, Installed, {2}, Alive, Sold), ELDGrowthReason::FieldBuild);
+    bGood &= GrowthTestReason(*this, TEXT("Two library cards sell together"),
+        LDProgression::ApplySellCard(Content, Installed, {2, 3}, Live(), Sold), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("They leave the build for one awarded point each"), !Sold.FindCard(2) && !Sold.FindCard(3)
+        && Sold.AwardedPoints == Installed.AwardedPoints + 2 * LDProgression::CardSellPoints);
+
+    const FLDProgressionState Empty;
+    FLDGrowthBuild Traded;
+    FLDProgressionState After;
+    bGood &= GrowthTestReason(*this, TEXT("Two cards are not a trade"),
+        LDProgression::ApplyTradeCards(Content, Sold, Empty, {4, 5}, Live(), Traded, After), ELDGrowthReason::InvalidRequest);
+    bGood &= GrowthTestReason(*this, TEXT("A repeated card is not a trade"),
+        LDProgression::ApplyTradeCards(Content, Sold, Empty, {4, 4, 5}, Live(), Traded, After), ELDGrowthReason::InvalidRequest);
+    bGood &= GrowthTestReason(*this, TEXT("An installed card is not traded"),
+        LDProgression::ApplyTradeCards(Content, Sold, Empty, {1, 4, 5}, Live(), Traded, After), ELDGrowthReason::AlreadyInstalled);
+    bGood &= GrowthTestReason(*this, TEXT("A sold card is gone"),
+        LDProgression::ApplyTradeCards(Content, Sold, Empty, {2, 4, 5}, Live(), Traded, After), ELDGrowthReason::NotOwned);
+    bGood &= GrowthTestReason(*this, TEXT("Three library cards trade"),
+        LDProgression::ApplyTradeCards(Content, Sold, Empty, {4, 5, 6}, Live(), Traded, After), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("They leave the build and one build-card offer is queued"),
+        !Traded.FindCard(4) && !Traded.FindCard(5) && !Traded.FindCard(6) && Traded.FindCard(1)
+        && After.CardQueue == TArray<ELDCardOfferSource>({ELDCardOfferSource::BuildCard}));
     return bGood;
 }
 

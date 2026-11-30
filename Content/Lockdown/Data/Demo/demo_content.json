@@ -9134,8 +9134,8 @@
       "ms": 5000,
       "unit": "ms"
     },
-    "CARDS.LevelsPerSlot": 3,
-    "CARDS.OfferEveryLevels": 3,
+    "CARDS.LevelsPerSlot": 2,
+    "CARDS.OfferEveryLevels": 2,
     "CARDS.OfferSize": 3,
     "CARDS.RerollsPerRest": 1,
     "CARDS.SkipPoints": 1,
@@ -10100,13 +10100,6 @@
       "bp": 400,
       "unit": "ratio"
     },
-    "SKILL.PointLevels": [
-      3,
-      6,
-      9,
-      12,
-      15
-    ],
     "STAT.AD.Base": {
       "p2": 7000,
       "unit": "points"

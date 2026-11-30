@@ -12,7 +12,7 @@
 ## 候选生成
 
 - `BeginMatch` 授予开局点数、Q 槽默认卡面与一组开局构筑牌三选一。等级不开放技能槽（见[架构与网络](ARCHITECTURE_AND_NETWORKING.md#时间线与休息)）。
-- 升到 `CARDS.OfferEveryLevels` 整除的等级：一组牌三选一，`SKILL.PointLevels` 的等级在同一提交里再排一组构筑牌三选一（`ELDCardOfferSource::BuildCard`，`LDProgression::LevelUpOfferSources`）；
+- 升到 `CARDS.OfferEveryLevels` 整除的等级：一组牌三选一（`LDProgression::LevelUpOfferSources`）；
   其他等级按 `ELEMENT.LevelDropChance` 判一次元素掉落。
 - **构筑牌三选一**只抽当前有合法宿主且装上仍放得出的构筑牌（`HasValidSkillHost`，与安装同一个 `CheckInstall`，不计容量）；不足少给，一张没有时改普通牌组，所以不会出现空组。
 - 候选独立排队，不阻塞其他指令；野外存活时新候选攒到休息或阵亡处理。
@@ -25,6 +25,9 @@
 - `Respec`、`ShopBuy`、`ShopRefresh` 只在休息规划窗（R0 不开商店）；其余构筑命令在休息与阵亡等待开放，加点任何时候开放。
 - `SetDelivery` 把本槽的白板卡面行放进槽：未解锁回 `SlotLocked`，能装在新卡面上的牌留下，其余退回牌库。
 - 商店的构筑牌三选一项（`ShopSkillPointSlot`）整局超过 `SHOP.SkillPointMaxPerMatch` 次后拒绝为 `BuildCardLimit`。
+- 闲置牌出口：两者都在 `FLDBuildCommand::Serials` 里列出不同的牌库牌。`SellCard` 一张或多张，每张换 `LDProgression::CardSellPoints`
+  属性点（记入 `AwardedPoints`）；`TradeCards` 正好 `CardTradeCount` 张，换一组 `ELDCardOfferSource::BuildCard` 三选一。
+  空列表或重复回 `InvalidRequest`，已装的牌回 `AlreadyInstalled`，开放时机同装牌。
 - 会改动正在前摇的本人技能的变更回 `SkillWindingUp`。每次改变构筑先调 `ALDCombatDirector::PrepareBuildChange` 算单次属性投影与生命同比换算
   （活体缩到 0 时 `NumericUnderflow` 整笔拒绝），成功后再与成长账本原子提交。
 
@@ -35,4 +38,4 @@
   - 参赛者击杀：同一事务内 Prepare 击杀者与窗口内全部助攻者。等级差系数由 `LDProgression::LevelGapXP` 计算；悬赏、每段击杀额外奖励与元素掉落在同一提交。助攻者不稀释击杀者。
 - **元素掉落**（`RollElementDrop`，种子 `ElementDropSeed`）：排一组 `ELDCardOfferSource::ElementCard` 三选一，只抽装得上的元素类构筑牌，不足少给，再退到任意构筑牌，再退到普通牌组。
 - **野外事件奖励**（`PayFieldReward` / `CommitOwedFieldReward`）按 `(EventKind, Serial)` 幂等记账，都给属性点（悬赏击杀仍排一组牌）；暂态锁定时进入待付队列由权威步重试，终局冻结后停止。
-- **DEV 质变预设**（`LDBreakoutPresets`）只在 DEV 测试会话开放，重置并装入对应等级、点数、卡面与牌，供手感验证。
+- **DEV 质变预设**（`LDBreakoutPresets`）与 **DEV 发牌**（`ELDDevTestOp::GrantCard`，直接放入牌库）只在 DEV 测试会话开放，供手感验证。

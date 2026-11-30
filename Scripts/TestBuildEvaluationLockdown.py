@@ -26,8 +26,8 @@ SUPPLY = 1140
 STATS = ("stat_physique", "stat_thick_skin", "stat_strength", "stat_brains", "stat_agility")
 
 
-# Supply to level 8: one level card for each card-offer level crossed (L3 and L6 under OfferEveryLevels = 3).
-LEVEL8_CARDS = ("build_blaze", "card_live_wire")
+# Supply to level 8: one level card for each card-offer level crossed (L2, L4, L6 and L8 under OfferEveryLevels = 2).
+LEVEL8_CARDS = ("build_blaze", "card_live_wire", "card_third_breath", "card_hang_on")
 
 
 def stat_points(*points):
@@ -197,6 +197,8 @@ def workshop_cards():
     return [
         card("build_blaze", 1, True, "Skill", "craft_q_ground"),
         card("card_live_wire", 2, True, "Body", "", "Fire"),
+        card("card_third_breath", 3),
+        card("card_hang_on", 4),
     ]
 
 
@@ -441,7 +443,7 @@ class PlanTest(AdapterCase):
         cases, _ = self.plan_cases(subject, sample="legal_search")
         self.assertTrue(all(case["status"] == "Unsupported" for case in cases))
         self.assertIn("diagnostic", {case["arm"]: case["reason"] for case in cases}["t"])
-        for invalid, reason in ((list(LEVEL8_CARDS[:-1]), "needs 2 cards"), ([*LEVEL8_CARDS[:-1], "craft_q_ground"], "not a card")):
+        for invalid, reason in ((list(LEVEL8_CARDS[:-1]), "needs 4 cards"), ([*LEVEL8_CARDS[:-1], "craft_q_ground"], "not a card")):
             with self.subTest(cards=invalid):
                 problems = self.requirements({**subject, "level_cards": invalid})["problems"]
                 self.assertTrue(any(reason in item for item in problems), problems)
@@ -1102,7 +1104,7 @@ class WorkshopEvidenceTest(AdapterCase):
                       "a planned build sends nothing else")
 
     def test_terminal_cards_must_be_where_the_plan_put_them(self):
-        extra_card = workshop_cards() + [card("card_third_breath", 3)]
+        extra_card = workshop_cards() + [card("build_desk_fan", 5)]
         self.assertIn("PresetNotApplied: the subject ends with cards", self.workshop(workshop_result(cards=extra_card))["reason"])
         moved = workshop_cards()
         moved[0] = card("build_blaze", 1, True, "Skill", "craft_q_directional")

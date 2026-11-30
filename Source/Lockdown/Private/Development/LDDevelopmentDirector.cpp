@@ -42,6 +42,11 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
         && Target.IsEmpty();
     const bool bNoActive = Command.PointCounts.IsEmpty() && Command.Slot == FLDBuildCommand::AnySlot;
     const bool bOfferNamed = Command.OfferId.IsValid() && Command.OfferRevision != 0;
+    if (Command.Kind != ELDBuildCommandKind::SellCard && Command.Kind != ELDBuildCommandKind::TradeCards
+        && !Command.Serials.IsEmpty())
+    {
+        return false;
+    }
     switch (Command.Kind)
     {
     // The slot and the crafted delivery row (Option); no offer rides along.
@@ -89,6 +94,10 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
     case ELDBuildCommandKind::UninstallCard:
         return bNoOffer && bNoActive && bTarget && Target.IsEmpty() && Command.CardSerial != 0 && !Command.bInstallIfPossible
             && Command.ReplacingSerial == 0;
+    case ELDBuildCommandKind::SellCard:
+        return bNoOffer && bNoActive && bNoCard && !Command.Serials.IsEmpty();
+    case ELDBuildCommandKind::TradeCards:
+        return bNoOffer && bNoActive && bNoCard && Command.Serials.Num() == LDProgression::CardTradeCount;
     default:
         return false;
     }
@@ -98,7 +107,8 @@ bool DevelopmentIsCardKind(ELDBuildCommandKind Kind)
 {
     return Kind == ELDBuildCommandKind::PickCard || Kind == ELDBuildCommandKind::SkipCards || Kind == ELDBuildCommandKind::RerollCards
         || Kind == ELDBuildCommandKind::InstallCard
-        || Kind == ELDBuildCommandKind::UninstallCard;
+        || Kind == ELDBuildCommandKind::UninstallCard || Kind == ELDBuildCommandKind::SellCard
+        || Kind == ELDBuildCommandKind::TradeCards;
 }
 
 void DevelopmentFillHeader(FLDGrowthReceiptHeader& Header, const FLDBuildCommand& Command, const FLDPendingReceiptInfo& Info,
@@ -796,6 +806,26 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         }
         break;
     }
+    case ELDBuildCommandKind::SellCard:
+    {
+        const ELDGrowthReason SellReason = LDProgression::ApplySellCard(Definitions, Build, Command.Serials, Context, NewBuild);
+        if (SellReason != ELDGrowthReason::None)
+        {
+            return Reject(SellReason);
+        }
+        break;
+    }
+    case ELDBuildCommandKind::TradeCards:
+    {
+        const ELDGrowthReason TradeReason = LDProgression::ApplyTradeCards(Definitions, Build, Progression, Command.Serials,
+            Context, NewBuild, NewProgression);
+        if (TradeReason != ELDGrowthReason::None)
+        {
+            return Reject(TradeReason);
+        }
+        bProgressionChanged = true;
+        break;
+    }
     default:
         return Reject(ELDGrowthReason::InvalidRequest);
     }
@@ -1260,9 +1290,8 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareExperience(const FGuid& Co
         }
         NewBuild.Level = Change.LevelAfter;
         ++NewBuild.Revision;
-        // Spec §6.4: each level crossed that CARDS.OfferEveryLevels divides queues one card offer, and each SKILL.PointLevels
-        // level one build-card offer after it, in this same commit; the level is reached once per match, so no reward, death or
-        // reconnect ever queues them again.
+        // Spec §6.4: each level crossed that CARDS.OfferEveryLevels divides queues one card offer in this same commit; the
+        // level is reached once per match, so no reward, death or reconnect ever queues it again.
         const TArray<ELDCardOfferSource> LevelOffers = LDProgression::LevelUpOfferSources(Content->Get().Parameters,
             Change.LevelBefore, Change.LevelAfter);
         for (int32 Index = 0; Index < LevelOffers.Num(); ++Index)
@@ -1680,6 +1709,49 @@ ELDGrowthReason ALDDevelopmentDirector::DevApplyBreakoutPreset(const FGuid& Cont
             LDProgression::InstalledCards(Definitions, Record->Build));
         UE_LOG(LogLDGrowth, Log, TEXT("LD_DEV_BREAKOUT_PRESET contender=%s preset=%s level=%u cards=%d"),
             *LDLog::Id(ContenderId), Preset->Id, uint32(Record->Build.Level), LDProgression::InstalledCards(Definitions, Record->Build));
+    }
+    return Reason;
+}
+
+ELDGrowthReason ALDDevelopmentDirector::DevGrantCard(const FGuid& ContenderId, FName CardId, int64 Count,
+    const FLDGameplayWritePermit& Permit, FString& Detail)
+{
+    Detail.Reset();
+    FRecord* Record = Records.Find(ContenderId);
+    if (!Record || !Content.IsValid())
+    {
+        Detail = TEXT("The contender has no growth record in this match.");
+        return ELDGrowthReason::NotContender;
+    }
+    if (Count < 1 || Count > 20)
+    {
+        Detail = TEXT("Grant 1 to 20 copies at a time.");
+        return ELDGrowthReason::NumericDomain;
+    }
+    const FLDDemoCardDefinition* Card = nullptr;
+    if (!Content->FindCardByName(CardId, Card, Detail) || !Card)
+    {
+        return ELDGrowthReason::InvalidOption;
+    }
+    FLDGrowthBuild NewBuild = Record->Build;
+    if (int32(NewBuild.NextCardSerial) + int32(Count) > int32(MAX_uint16))
+    {
+        Detail = TEXT("The card serials are exhausted.");
+        return ELDGrowthReason::CapacityExceeded;
+    }
+    for (int64 Index = 0; Index < Count; ++Index)
+    {
+        FLDCardInstance& Copy = NewBuild.Cards.AddDefaulted_GetRef();
+        Copy.Serial = NewBuild.NextCardSerial++;
+        Copy.Id = CardId;
+    }
+    FLDProgressionState NewProgression = Record->Progression;
+    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
+    if (Reason == ELDGrowthReason::None)
+    {
+        Detail = FString::Printf(TEXT("%s x%lld into the library"), *CardId.ToString(), Count);
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_DEV_GRANT_CARD contender=%s card=%s count=%lld"), *LDLog::Id(ContenderId),
+            *CardId.ToString(), Count);
     }
     return Reason;
 }

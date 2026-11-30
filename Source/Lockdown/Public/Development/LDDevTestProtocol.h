@@ -67,6 +67,8 @@ enum class ELDDevTestOp : uint8
     // boundary. The capture phase proposes a guard win for it and the ordinary Close locks the result, so the results
     // are a real frozen result (with no guard time or sprays behind it) without playing the final field.
     DecideMatch = 28,
+    // Definition = a build or passive card id, Amount 1..20: that many copies into the caller's library (uninstalled).
+    GrantCard = 29,
 };
 
 USTRUCT()
