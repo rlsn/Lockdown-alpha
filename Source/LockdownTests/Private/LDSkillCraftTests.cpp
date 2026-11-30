@@ -1187,6 +1187,15 @@ bool FLDSkillCraftCrowdProtectionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("B's push is the second link"), LDCombatControl::DiminishDisplacement(Mixed, 100, 300, ReleaseB), int64(6500));
     TestEqual(TEXT("A's next projectile keeps A's share"), LDCombatControl::DiminishDisplacement(Mixed, 200, 400, ReleaseA), int64(10000));
     TestEqual(TEXT("Two releases never steady the target"), Mixed.SteadyUntilMs, int64(0));
+    // A, B and C steady the target; A's next projectile inside the steady window moves it no more.
+    FLDDisplacementChain Steadied;
+    const TSharedPtr<FLDCombatCastLedger> ReleaseC = MakeShared<FLDCombatCastLedger>();
+    LDCombatControl::DiminishDisplacement(Steadied, 0, 200, ReleaseA);
+    LDCombatControl::DiminishDisplacement(Steadied, 300, 500, ReleaseB);
+    LDCombatControl::DiminishDisplacement(Steadied, 600, 800, ReleaseC);
+    TestEqual(TEXT("Three releases steady the target"), Steadied.SteadyUntilMs, int64(1800));
+    TestEqual(TEXT("A remembered release does not move a steady body"),
+        LDCombatControl::DiminishDisplacement(Steadied, 1000, 1200, ReleaseA), int64(0));
     // A freed ledger never matches a later release.
     FLDDisplacementChain Freed;
     {

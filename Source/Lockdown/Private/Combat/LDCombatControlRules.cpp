@@ -116,6 +116,8 @@ namespace LDCombatControl
         // One release is one link: its other pushes on the same body (more projectiles, a rebound, a transfer) keep the
         // share of its first push and only extend its window, so a single cast never steadies its own target.
         Chain.Releases.RemoveAll([NowMs](const FLDDisplacementChain::FRelease& Row) { return Row.UntilMs <= NowMs || !Row.Ledger.IsValid(); });
+        // A steady body moves for no push, a remembered release's included.
+        if (NowMs < Chain.SteadyUntilMs) { return 0; }
         if (Cast.IsValid())
         {
             for (FLDDisplacementChain::FRelease& Row : Chain.Releases)
@@ -126,7 +128,6 @@ namespace LDCombatControl
                 return Row.KeepBp;
             }
         }
-        if (NowMs < Chain.SteadyUntilMs) { return 0; }
         Chain.Count = NowMs < Chain.WindowEndMs ? Chain.Count + 1 : 1;
         const int64 KeepBp = Chain.Count == 1 ? 10000 : Chain.Count == 2 ? 6500 : 3500;
         if (Cast.IsValid())
