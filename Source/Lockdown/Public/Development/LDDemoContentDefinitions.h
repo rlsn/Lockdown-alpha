@@ -337,13 +337,12 @@ struct FLDDemoGroundParameters
     UPROPERTY() int64 MaxTotal = 0;
 };
 
-// SKILL.*: each level of PointLevels queues one build-card offer (LDProgression::LevelUpOfferSources).
+// SKILL.*
 USTRUCT()
 struct FLDDemoSkillRankParameters
 {
     GENERATED_BODY()
 
-    UPROPERTY() TArray<int64> PointLevels;
     // The technical floor of a Q/W/E cooldown after haste (not a gameplay cap).
     UPROPERTY() int64 CooldownFloorMs = 0;
 };

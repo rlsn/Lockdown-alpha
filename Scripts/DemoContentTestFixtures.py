@@ -177,7 +177,6 @@ def content_fixture():
     parameters["AIRDROP.LandSec"] = [q("s", 30), q("s", 90), q("s", 150)]
     parameters["MATCH.FieldSegmentSec"] = [q("s", 90), q("s", 90), q("s", 90)]
     parameters["DAILY.DeliveryLandSec"] = [q("s", value) for value in (10, 40, 70, 100, 130, 160, 190, 220)]
-    parameters["SKILL.PointLevels"] = [3, 6, 9]
     parameters["COMBO.StepRatios"] = [q("ratio", 0.75), q("ratio", 1), q("ratio", 1.5)]
     parameters["SHOWDOWN.SprayRatchetSec"] = [q("s", 1), q("s", 2)]
     parameters["SHOWDOWN.GuardRatchetSec"] = [q("s", 8), q("s", 14)]

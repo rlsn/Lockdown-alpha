@@ -242,8 +242,6 @@ void ALDPlayerController::V05Pressed(FName Action)
         UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT dropped action=%s reason=stale-key"),*Action.ToString());
         return;
     }
-    // The HUD's stat icons <-> attribute view, alive or dead (VISION_AND_UI pages).
-    if (Action==TEXT("Attributes")) { if (HUDUI) { HUDUI->ToggleAttributeView(); } return; }
     // A child confirmation or a text edit owns every other key and click until it closes (MOVEMENT_INPUT_AND_CAMERA input ownership).
     if (IsWorldInputCaptured()) { return; }
     // The 构筑 workshop opens and closes like its button, alive or dead.

@@ -176,7 +176,7 @@ constexpr uint32 NearZoomFixtureSchema = 12;
 
     const TCHAR* const RetiredActions[] = { TEXT("Attack"), TEXT("Development"), TEXT("Help"), TEXT("Inventory"), TEXT("Sprint"),
         TEXT("Skill3"), TEXT("Skill4"), TEXT("Skill5"), TEXT("Skill6"), TEXT("Item1"), TEXT("Item2"), TEXT("Item3"), TEXT("Item4"),
-        TEXT("Context"), TEXT("Trade") };
+        TEXT("Context"), TEXT("Trade"), TEXT("Attributes") };
 
     // Checks the stored map itself: Key() never resolves unregistered names, so it cannot prove a retired entry is absent.
     bool HasExactDemoDefaults(const ULDControlSettings& Settings)
@@ -394,7 +394,7 @@ bool FLDLocalSettingsRejectionTest::RunTest(const FString& Parameters)
     Write(FixtureBytes(*Values));
     ExpectRejected(ELDLocalSettingsLoadStatus::Corrupt);
     Values->PlayerName = TEXT("王小明");
-    Values->Bindings.Remove(TEXT("Attributes"));
+    Values->Bindings.Remove(TEXT("Stop"));
     Values->Bindings.Add(TEXT("Development"), EKeys::P);
     const auto UnknownBindings = FixtureBytes(*Values, ULDControlSettings::CurrentSchema, 0);
     Write(UnknownBindings);
@@ -402,7 +402,7 @@ bool FLDLocalSettingsRejectionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Retired binding names have recovery data, never success"),
         Rejected.Status == ELDLocalSettingsLoadStatus::Corrupt && !Rejected.Settings && Rejected.RecoverablePreferences);
     TestTrue(TEXT("The rejection names the retired and missing actions"),
-        Rejected.Message.Contains(TEXT("Development")) && Rejected.Message.Contains(TEXT("Attributes")));
+        Rejected.Message.Contains(TEXT("Development")) && Rejected.Message.Contains(TEXT("Stop")));
     TestTrue(TEXT("Recovery data never carries a rejected binding name"),
         Rejected.RecoverablePreferences && !Rejected.RecoverablePreferences->Bindings.Contains(TEXT("Development")));
     TestTrue(TEXT("Recovery data keeps the validated player name"),
@@ -1127,7 +1127,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalControlRegistryTest, "Lockdown.Rules.Lo
 bool FLDLocalControlRegistryTest::RunTest(const FString& Parameters)
 {
     const TCHAR* const Expected[] = { TEXT("Select"), TEXT("Navigate"), TEXT("AttackMove"), TEXT("Skill1"), TEXT("Skill2"),
-        TEXT("SkillE"), TEXT("Dash"), TEXT("Stop"), TEXT("Attributes"), TEXT("Details"), TEXT("Workshop"), TEXT("Scoreboard"), TEXT("Mark"), TEXT("PanUp"), TEXT("PanDown"), TEXT("PanLeft"),
+        TEXT("SkillE"), TEXT("Dash"), TEXT("Stop"), TEXT("Details"), TEXT("Workshop"), TEXT("Scoreboard"), TEXT("Mark"), TEXT("PanUp"), TEXT("PanDown"), TEXT("PanLeft"),
         TEXT("PanRight"), TEXT("Recenter"), TEXT("Follow"), TEXT("Zoom"), TEXT("Back") };
     const auto& Registry = ULDControlSettings::Definitions();
     if (!TestEqual(TEXT("One Demo registry holds exactly the Spec action set"), Registry.Num(), int32(UE_ARRAY_COUNT(Expected)))) { return false; }
@@ -1145,11 +1145,11 @@ bool FLDLocalControlRegistryTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Default registry is complete and conflict free"), Settings->Valid());
     TestEqual(TEXT("Left mouse binding uses its Chinese display name"),Settings->Label(TEXT("Select")),FString(TEXT("鼠标左键")));
     TestEqual(TEXT("Right mouse binding uses its Chinese display name"),Settings->Label(TEXT("Navigate")),FString(TEXT("鼠标右键")));
-    TestTrue(TEXT("Spec defaults: Q/W/E abilities, D dash, A attack-move, P attributes, S stop, Esc back"),
+    TestTrue(TEXT("Spec defaults: Q/W/E abilities, D dash, A attack-move, C stat ring, S stop, Esc back"),
         Settings->Key(TEXT("Skill1")) == EKeys::Q && Settings->Key(TEXT("Skill2")) == EKeys::W
         && Settings->Key(TEXT("SkillE")) == EKeys::E
         && Settings->Key(TEXT("Dash")) == EKeys::D
-        && Settings->Key(TEXT("AttackMove")) == EKeys::A && Settings->Key(TEXT("Attributes")) == EKeys::P
+        && Settings->Key(TEXT("AttackMove")) == EKeys::A
         && Settings->Key(TEXT("Details")) == EKeys::C && Settings->Key(TEXT("Workshop")) == EKeys::B
         && Settings->Key(TEXT("Stop")) == EKeys::S && Settings->Key(TEXT("Back")) == EKeys::Escape
         && Settings->Key(TEXT("Scoreboard")) == EKeys::Tab);
@@ -1991,7 +1991,7 @@ bool FLDLocalSettingsSkillEMigrationTest::RunTest(const FString& Parameters)
     Values->Bindings.Add(TEXT("SkillE"), EKeys::F11);
     Values->Bindings.Add(TEXT("Dash"), EKeys::F12);
     Values->Bindings.Add(TEXT("Stop"), EKeys::F8);
-    Values->Bindings.Add(TEXT("Attributes"), EKeys::F7);
+    Values->Bindings.Add(TEXT("Mark"), EKeys::F7);
     Values->Bindings.Add(TEXT("Scoreboard"), EKeys::F6);
     Write(FixtureBytes(*Values, 20, 0));
     const auto DetailsManyOccupied = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
@@ -2035,6 +2035,16 @@ bool FLDLocalSettingsSkillEMigrationTest::RunTest(const FString& Parameters)
     After.Reset();
     TestTrue(TEXT("The schema 23 file is not rewritten by loading"),
         FFileHelper::LoadFileToArray(After, *Fixture.Storage.Filename()) && After == ColorblindlessFile);
+
+    Values->ResetBindings();
+    Values->Bindings.Add(TEXT("Attributes"), EKeys::P);
+    Write(FixtureBytes(*Values, 26, 0));
+    const auto AttributeKeyRetired = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    TestTrue(TEXT("Schema 26 drops the retired P stat toggle and keeps the ring key on C"),
+        AttributeKeyRetired.Status == ELDLocalSettingsLoadStatus::Migrated && AttributeKeyRetired.Settings
+        && !AttributeKeyRetired.Settings->Bindings.Contains(TEXT("Attributes"))
+        && AttributeKeyRetired.Settings->Key(TEXT("Details")) == EKeys::C
+        && AttributeKeyRetired.Message.Contains(TEXT("属性切换键已移除")));
     return true;
 }
 
@@ -2045,7 +2055,7 @@ bool FLDLocalSettingsCameraZoomTest::RunTest(const FString& Parameters)
     FLocalSettingsFixture Fixture(*this);
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     const auto* Character = GetDefault<ALDCharacter>();
-    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 26);
+    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 27);
     TestEqual(TEXT("A new player starts at the approved 2250 cm"), Applied->Zoom, 2250.f);
     TestEqual(TEXT("The native body uses the same default arm"), Character->CameraArm->TargetArmLength, Applied->Zoom);
     TestEqual(TEXT("The FOV remains 55 degrees"), Character->Camera->FieldOfView, 55.f);

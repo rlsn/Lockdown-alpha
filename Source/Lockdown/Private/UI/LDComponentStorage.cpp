@@ -93,6 +93,21 @@ bool ULDComponentStorage::DropInStorage(FName Component)
     FLDBuildCommand Command;Command.Kind=ELDBuildCommandKind::UninstallCard;Command.CardSerial=Owned->Serial;
     return Send(Command);
 }
+bool ULDComponentStorage::SellCards(const TArray<FName>& Components){return GiveUp(ELDBuildCommandKind::SellCard,Components);}
+bool ULDComponentStorage::TradeCards(const TArray<FName>& Components){return GiveUp(ELDBuildCommandKind::TradeCards,Components);}
+bool ULDComponentStorage::GiveUp(ELDBuildCommandKind Kind,const TArray<FName>& Components)
+{
+    if(PendingRequest||Follow.State!=EFollow::None){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：上一个请求仍在处理中。"));}return false;}
+    if(!Gate.bCanInstall){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：")+Gate.InstallBlocked);}return false;}
+    FLDBuildCommand Command;Command.Kind=Kind;
+    for(const FName Component:Components)
+    {
+        const FLDCardInstanceView* Owned=LDHUD::FindCard(Latest,Component);
+        if(!Owned||Owned->IsInstalled()){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：选中的牌已经不在牌库里了。"));}return false;}
+        Command.Serials.Add(Owned->Serial);
+    }
+    return Send(Command);
+}
 bool ULDComponentStorage::DropOn(FName Component,LDHUD::EStorageColumn Column,FName Host)
 {
     const FLDCardInstanceView* Owned=LDHUD::FindCard(Latest,Component);

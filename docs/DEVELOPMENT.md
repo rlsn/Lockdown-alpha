@@ -93,6 +93,9 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
 全员可见“测试模式”标记。面板与 `ld.Dev.*` 控制台命令（注册在 `LDPlayerDevTest.cpp`）只把输入换成 DEV 命令，结果由服务器在 Transactions 阶段按真实规则提交；
 改变整局的命令只接受房主，其他人回 `NotAuthority`；没有开关的房主、Shipping 构建、旧局或旧生命的请求明确拒绝。测试会话的结果是夹具证据，不能当无作弊整局的验收。
 
+**自由构筑**：开测试模式后按 `` ` `` 打开控制台，`ld.Dev.Cards [关键字]` 按 id 或名字查牌，`ld.Dev.Card <id> [份数]` 把牌直接放进牌库，
+`ld.Dev.XP 5340` 升满级拿满容量；阵亡或休息时在构筑页装牌（`ld.Dev.Reset` 回开局）。
+
 ## 试玩问题排查
 
 | 运行方式 | 日志 |

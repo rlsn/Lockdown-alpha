@@ -602,23 +602,6 @@ bool CoreParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     {
         return false;
     }
-    const TArray<FValue>* Levels = nullptr;
-    if (!Array(F.Take(TEXT("SKILL.PointLevels")), Levels, Check, F.Path + TEXT(".SKILL.PointLevels"), 1, 15))
-    {
-        return false;
-    }
-    P.SkillRanks.PointLevels.Reset();
-    for (const auto& Row : *Levels)
-    {
-        int64 Level = 0;
-        if (!Integer(Row, Level, Check, F.Path + TEXT(".SKILL.PointLevels"), 2, LDDemoProgression::MaxLevel)
-            || !Check.Require(P.SkillRanks.PointLevels.IsEmpty() || Level > P.SkillRanks.PointLevels.Last(), F.Path,
-                TEXT("build card offer levels must be strictly ascending")))
-        {
-            return false;
-        }
-        P.SkillRanks.PointLevels.Add(Level);
-    }
     return EmpowerParameters(F, P, Check)
         && Check.Require(M.StartP2 <= M.MaxP2, F.Path, TEXT("the momentum start must fit the bar"));
 }

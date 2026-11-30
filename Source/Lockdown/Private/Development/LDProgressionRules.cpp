@@ -466,6 +466,8 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::ShopBuy:
     case ELDBuildCommandKind::ShopRefresh:
     case ELDBuildCommandKind::SetDelivery:
+    case ELDBuildCommandKind::SellCard:
+    case ELDBuildCommandKind::TradeCards:
         break;
     default:
         return ELDGrowthReason::InvalidRequest;
@@ -488,6 +490,8 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::RerollCards:
     case ELDBuildCommandKind::InstallCard:
     case ELDBuildCommandKind::UninstallCard:
+    case ELDBuildCommandKind::SellCard:
+    case ELDBuildCommandKind::TradeCards:
         return LearnGate(Context);
     // The rest shop (spec §3.13) and the respec keep the rest build window (the build and payout steps) and a living body.
     case ELDBuildCommandKind::ShopBuy:
@@ -978,7 +982,6 @@ TArray<ELDCardOfferSource> LDProgression::LevelUpOfferSources(const FLDDemoConte
     for (int32 Level = Before + 1; Level <= After; ++Level)
     {
         if (LevelUpCardOffers(Parameters.Cards, Level - 1, Level) > 0) { Out.Add(ELDCardOfferSource::LevelUp); }
-        if (Parameters.SkillRanks.PointLevels.Contains(int64(Level))) { Out.Add(ELDCardOfferSource::BuildCard); }
     }
     return Out;
 }
@@ -1494,6 +1497,66 @@ ELDGrowthReason LDProgression::ApplyUninstallCard(const FLDDemoContentDefinition
     Card->Target = FLDCardTarget();
     // Cards that needed a host term only this card gave go back with it.
     if (Left.Kind == ELDCardTargetKind::Skill) { ProgressionReclaimDependents(Content, Out, Left.Active, nullptr); }
+    return ELDGrowthReason::None;
+}
+
+namespace
+{
+    // The cards the outlet gives up: distinct, owned and in the library.
+    ELDGrowthReason LibraryCards(const FLDGrowthBuild& Current, const TArray<uint16>& Serials)
+    {
+        for (int32 Index = 0; Index < Serials.Num(); ++Index)
+        {
+            if (Serials[Index] == 0 || Serials.Find(Serials[Index]) != Index) { return ELDGrowthReason::InvalidRequest; }
+            const FLDCardInstance* Card = Current.FindCard(Serials[Index]);
+            if (!Card) { return ELDGrowthReason::NotOwned; }
+            if (Card->IsInstalled()) { return ELDGrowthReason::AlreadyInstalled; }
+        }
+        return ELDGrowthReason::None;
+    }
+}
+
+ELDGrowthReason LDProgression::ApplySellCard(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+    const TArray<uint16>& Serials, const FBuildContext& Context, FLDGrowthBuild& Out)
+{
+    Out = Current;
+    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None) { return Reason; }
+    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::SellCard, Context); Reason != ELDGrowthReason::None)
+    {
+        return Reason;
+    }
+    if (Serials.IsEmpty()) { return ELDGrowthReason::InvalidRequest; }
+    if (const ELDGrowthReason Reason = LibraryCards(Current, Serials); Reason != ELDGrowthReason::None) { return Reason; }
+    Out.Cards.RemoveAll([&Serials](const FLDCardInstance& Row) { return Serials.Contains(Row.Serial); });
+    if (const ELDGrowthReason Reason = ProgressionAwardPoints(Out, CardSellPoints * Serials.Num()); Reason != ELDGrowthReason::None)
+    {
+        Out = Current;
+        return Reason;
+    }
+    return ELDGrowthReason::None;
+}
+
+ELDGrowthReason LDProgression::ApplyTradeCards(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+    const FLDProgressionState& Progression, const TArray<uint16>& Serials, const FBuildContext& Context, FLDGrowthBuild& Out,
+    FLDProgressionState& OutProgression)
+{
+    Out = Current;
+    OutProgression = Progression;
+    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None) { return Reason; }
+    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::TradeCards, Context); Reason != ELDGrowthReason::None)
+    {
+        return Reason;
+    }
+    if (Serials.Num() != CardTradeCount) { return ELDGrowthReason::InvalidRequest; }
+    if (const ELDGrowthReason Reason = LibraryCards(Current, Serials); Reason != ELDGrowthReason::None) { return Reason; }
+    uint16 First = 0, Last = 0;
+    if (const ELDGrowthReason Reason = QueueCardOffers(OutProgression, ELDCardOfferSource::BuildCard, 1, First, Last);
+        Reason != ELDGrowthReason::None)
+    {
+        OutProgression = Progression;
+        return Reason;
+    }
+    Out.Cards.RemoveAll([&Serials](const FLDCardInstance& Row) { return Serials.Contains(Row.Serial); });
     return ELDGrowthReason::None;
 }
 

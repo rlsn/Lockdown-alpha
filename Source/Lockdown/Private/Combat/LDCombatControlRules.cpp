@@ -109,12 +109,34 @@ namespace LDCombatControl
         return Result;
     }
 
-    int64 DiminishDisplacement(FLDDisplacementChain& Chain, int64 NowMs, int64 EndMs)
+    int64 DiminishDisplacement(FLDDisplacementChain& Chain, int64 NowMs, int64 EndMs, const TSharedPtr<FLDCombatCastLedger>& Cast)
     {
+        const int64 End = FMath::Max(NowMs, EndMs);
+        const int64 Until = End <= MAX_int64 - DisplacementWindowMs ? End + DisplacementWindowMs : MAX_int64;
+        // One release is one link: its other pushes on the same body (more projectiles, a rebound, a transfer) keep the
+        // share of its first push and only extend its window, so a single cast never steadies its own target.
+        Chain.Releases.RemoveAll([NowMs](const FLDDisplacementChain::FRelease& Row) { return Row.UntilMs <= NowMs || !Row.Ledger.IsValid(); });
+        // A steady body moves for no push, a remembered release's included.
         if (NowMs < Chain.SteadyUntilMs) { return 0; }
+        if (Cast.IsValid())
+        {
+            for (FLDDisplacementChain::FRelease& Row : Chain.Releases)
+            {
+                if (!Row.Ledger.HasSameObject(Cast.Get())) { continue; }
+                Row.UntilMs = FMath::Max(Row.UntilMs, Until);
+                if (Chain.Count > 0) { Chain.WindowEndMs = FMath::Max(Chain.WindowEndMs, Row.UntilMs); }
+                return Row.KeepBp;
+            }
+        }
         Chain.Count = NowMs < Chain.WindowEndMs ? Chain.Count + 1 : 1;
         const int64 KeepBp = Chain.Count == 1 ? 10000 : Chain.Count == 2 ? 6500 : 3500;
-        const int64 End = FMath::Max(NowMs, EndMs);
+        if (Cast.IsValid())
+        {
+            FLDDisplacementChain::FRelease& Row = Chain.Releases.AddDefaulted_GetRef();
+            Row.Ledger = Cast;
+            Row.KeepBp = KeepBp;
+            Row.UntilMs = Until;
+        }
         Chain.WindowEndMs = End <= MAX_int64 - DisplacementWindowMs ? End + DisplacementWindowMs : MAX_int64;
         if (Chain.Count >= 3)
         {

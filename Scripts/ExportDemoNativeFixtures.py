@@ -729,7 +729,6 @@ def parameter_projection(parameters):
         "ChillRootMs": scalar(parameters["EMPOWER.ElementChillRootSec"]),
     }
     result["SkillRanks"] = {
-        "PointLevels": list(parameters["SKILL.PointLevels"]),
         "CooldownFloorMs": scalar(parameters["SKILL.CooldownFloorSec"]),
     }
     return result

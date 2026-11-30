@@ -42,14 +42,6 @@ int64 WorldFeedbackPoints(int64 AbsP2){return (AbsP2+50)/100;}
 // Regeneration stays quiet: a gain reads as a heal only above 25 points per second of authority time (at least 0.1 s)
 // plus one point, clear of the fastest contender regeneration.
 double WorldFeedbackRegenToleranceP2(double Seconds){return 100.+2500.*FMath::Max(.1,Seconds);}
-// #198: stat points earned so far are the unspent ones plus every point already allocated.
-int64 WorldFeedbackPointsEarned(const FLDProgressionView& Progression)
-{
-    // Shop spending leaves the unspent points but not the earned ones.
-    int64 Earned=FMath::Max<int64>(0,Progression.UnspentPoints)+FMath::Max<int64>(0,Progression.ShopSpentPoints);
-    for(const FLDStatPointsView& Stat:Progression.StatPoints){Earned+=FMath::Max(0,Stat.Points);}
-    return Earned;
-}
 // Camp members never regenerate: any gain above one point is a heal (a camp that returned home refills).
 constexpr int64 WorldFeedbackCampToleranceP2=100;
 const FLDCombatStatusView* WorldFeedbackShieldStatus(const FLDCombatOwnerView& Combat)
@@ -174,7 +166,7 @@ void LDWorldFeedback::FTracker::ObserveGrowth(const FSample& Sample,TArray<FEven
         if(Progression->Level>Level)
         {
             FEvent& LevelEvent=Out.AddDefaulted_GetRef();LevelEvent.Kind=EKind::LevelUp;LevelEvent.Level=Progression->Level;
-            LevelEvent.Amount=FMath::Max<int64>(0,WorldFeedbackPointsEarned(*Progression)-PointsEarned);
+            LevelEvent.Amount=FMath::Max<int64>(0,LDWorldFeedback::PointsEarned(*Progression)-PointsEarned);
             LevelEvent.CardOffers=Sample.Parameters?LDProgression::LevelUpOfferSources(*Sample.Parameters,int32(Level),int32(Progression->Level)).Num():0;
         }
     }
@@ -182,7 +174,7 @@ void LDWorldFeedback::FTracker::ObserveGrowth(const FSample& Sample,TArray<FEven
     if(bProgress)
     {
         Level=Progression->Level;
-        PointsEarned=WorldFeedbackPointsEarned(*Progression);XP=Progression->CumulativeXP;
+        PointsEarned=LDWorldFeedback::PointsEarned(*Progression);XP=Progression->CumulativeXP;
     }
 }
 
@@ -270,6 +262,14 @@ void LDWorldFeedback::FTracker::ObserveUnits(const FSample& Sample,TArray<FEvent
     bFrame=true;FrameGeneration=Frame->Generation;FrameRevision=Frame->Revision;
 }
 
+// #198: stat points earned so far are the unspent ones plus every point already allocated.
+int64 LDWorldFeedback::PointsEarned(const FLDProgressionView& Progression)
+{
+    // Shop spending leaves the unspent points but not the earned ones.
+    int64 Earned=FMath::Max<int64>(0,Progression.UnspentPoints)+FMath::Max<int64>(0,Progression.ShopSpentPoints);
+    for(const FLDStatPointsView& Stat:Progression.StatPoints){Earned+=FMath::Max(0,Stat.Points);}
+    return Earned;
+}
 int32 LDWorldFeedback::DamageTier(int64 DamageP2,int64 MaxHpP2)
 {
     if(DamageP2<=0||MaxHpP2<=0){return 0;}

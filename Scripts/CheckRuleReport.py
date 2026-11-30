@@ -562,6 +562,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoFieldReward.BuildCardOfferSlots",
         "Lockdown.Rules.Dev.BreakoutPresets",
         "Lockdown.Rules.Growth.Cards.Capacity",
+        "Lockdown.Rules.Growth.Cards.SellTrade",
         "Lockdown.Rules.Growth.Delivery.Slots",
         "Lockdown.Rules.Growth.Delivery.Swap",
         "Lockdown.Rules.Growth.Delivery.DefaultLoadout",

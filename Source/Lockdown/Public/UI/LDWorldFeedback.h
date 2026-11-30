@@ -42,6 +42,8 @@ namespace LDWorldFeedback
     // Spec §12: a damage number grows with its share of the struck body's max HP: 0 below 10%, 1 to 30%, 2 to 60%, 3 from 60%
     // (the top tier shakes).
     LOCKDOWN_API int32 DamageTier(int64 DamageP2,int64 MaxHpP2);
+    // Stat points earned so far: the unspent ones, every allocated point and the shop's spending (#198).
+    LOCKDOWN_API int64 PointsEarned(const FLDProgressionView& Progression);
     // The font scale of a tier (1 for tier 0).
     LOCKDOWN_API float DamageTierScale(int32 Tier);
     // One sample of the SC-07 inputs: the owner's own projections, room-public DTOs and the current authorized frame of

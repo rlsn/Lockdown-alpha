@@ -41,6 +41,8 @@ struct FLDHardControlChain
     int64 WindowEndMs = 0;
 };
 
+struct FLDCombatCastLedger;
+
 // Forced-displacement diminishing of one body (knockbacks, pulls, swaps): inside a shared window the pushes keep 100%,
 // 65%, then 35% of their distance; after the third the body stands steady (immune to forced displacement, not to damage)
 // until SteadyUntilMs. The window ends DisplacementWindowMs after the latest push.
@@ -49,6 +51,15 @@ struct FLDDisplacementChain
     int32 Count = 0;
     int64 WindowEndMs = 0;
     int64 SteadyUntilMs = 0;
+    // Each release that made a link inside its own window (its cast ledger, held weakly so a freed ledger never matches a
+    // later one) and the share its further pushes keep.
+    struct FRelease
+    {
+        TWeakPtr<const FLDCombatCastLedger> Ledger;
+        int64 KeepBp = 10000;
+        int64 UntilMs = 0;
+    };
+    TArray<FRelease, TInlineAllocator<4>> Releases;
 };
 
 // The hard-control budget of one body: inside any rolling HardControlBudgetWindowMs it takes at most HardControlBudgetMs of
@@ -196,8 +207,10 @@ namespace LDCombatControl
     constexpr int64 DisplacementSteadyMs = 1000;
     // The share (basis points) a forced displacement at NowMs that travels until EndMs keeps, advancing Chain: 0 while the
     // body stands steady (the push does not land and the chain is untouched). The third push of a window makes the body
-    // steady from EndMs for DisplacementSteadyMs and starts a new window.
-    LOCKDOWN_API int64 DiminishDisplacement(FLDDisplacementChain& Chain, int64 NowMs, int64 EndMs);
+    // steady from EndMs for DisplacementSteadyMs and starts a new window. A release that already made a link (Cast, pushing
+    // again within its window) keeps that link's share without advancing the chain, also after other releases' links.
+    LOCKDOWN_API int64 DiminishDisplacement(FLDDisplacementChain& Chain, int64 NowMs, int64 EndMs,
+        const TSharedPtr<FLDCombatCastLedger>& Cast = nullptr);
 
     constexpr int64 HardControlBudgetWindowMs = 5000;
     constexpr int64 HardControlBudgetMs = 2500;

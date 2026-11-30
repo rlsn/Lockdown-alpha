@@ -197,14 +197,26 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     Input.RestIndex=INDEX_NONE;Input.bDead=true;Input.Stage=LDProgression::EMatchStage::Live;
     Frame(FCase{FVector2D(1920,1080),1.f});
     TestTrue(TEXT("The death wait's shop is shown closed"),Page->View().bShop&&!Page->View().bShopOpen);
-    // The field: no page, only the chip; the stat rows on the stat key.
-    Input.Mode=ULDWorkshop::EMode::Closed;Input.bDead=false;Input.bStatRows=false;
+    // The field: no page, only the chip; the stat ring while the ring key is held.
+    Input.Mode=ULDWorkshop::EMode::Closed;Input.bDead=false;Input.bStatRing=false;
     for(int32 Tick=0;Tick<12;++Tick){Frame(FCase{FVector2D(1920,1080),1.f});}
     TestTrue(TEXT("The field draws only its chip"),Page->Layout.Boxes.Num()==1&&Page->Layout.Boxes[0].Hit.Kind==ULDWorkshop::EHit::Chip
         &&Page->Layout.Chip.Min.X>=float(Page->GetCachedGeometry().AbsoluteToLocal(FVector2D(Input.Band.Right,0.)).X));
-    Input.bStatRows=true;
+    Input.bStatRing=true;
     Frame(FCase{FVector2D(1920,1080),1.f});
-    TestEqual(TEXT("The stat key opens the five stat rows"),Count(ULDWorkshop::EHit::Stat),Page->View().Stats.Num());
+    TestEqual(TEXT("The held ring key shows one wedge per stat"),Count(ULDWorkshop::EHit::Stat),Page->View().Stats.Num());
+    {
+        const auto& L=Page->Layout;
+        const float Mid=(L.RingInner+L.RingOuter)*.5f;
+        const int32 Stats=Page->View().Stats.Num();
+        for(int32 Stat=0;Stat<Stats;++Stat)
+        {
+            const FVector2D At=LDRingPaint::Polar(L.RingCentre,Mid,360.f*Stat/Stats);
+            TestTrue(FString::Printf(TEXT("Wedge %d takes the pointer at its middle"),Stat),Page->HitAt(At)==ULDWorkshop::FHit{ULDWorkshop::EHit::Stat,INDEX_NONE,Stat});
+        }
+        TestTrue(TEXT("The ring's centre and the world beyond it take no pointer"),Page->HitAt(L.RingCentre).IsNone()
+            &&Page->HitAt(L.RingCentre+FVector2D(L.RingOuter+20.f,0.)).IsNone());
+    }
     TestTrue(TEXT("The field layout has no faults"),Page->LayoutProblems().IsEmpty());
     return true;
 }

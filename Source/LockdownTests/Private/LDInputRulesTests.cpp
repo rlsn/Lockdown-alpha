@@ -19,7 +19,7 @@ bool FLDInputMappingsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Retired keys are absent; renamed and camera bindings remain"),!Settings->Bindings.Contains(TEXT("Context"))
         &&!Settings->Bindings.Contains(TEXT("Item1"))&&!Settings->Bindings.Contains(TEXT("Item2"))&&!Settings->Bindings.Contains(TEXT("Item3"))
         &&!Settings->Bindings.Contains(TEXT("Sprint"))&&!Settings->Bindings.Contains(TEXT("Help"))
-        &&Settings->Key(TEXT("AttackMove"))==EKeys::A&&Settings->Key(TEXT("Attributes"))==EKeys::P&&Settings->Key(TEXT("Recenter"))==EKeys::SpaceBar);
+        &&!Settings->Bindings.Contains(TEXT("Attributes"))&&Settings->Key(TEXT("AttackMove"))==EKeys::A&&Settings->Key(TEXT("Recenter"))==EKeys::SpaceBar);
     FString SwappedLabel;
     TestTrue(TEXT("Conflicting key automatically swaps bindings (#331)"),
         Settings->Rebind(TEXT("Skill1"),EKeys::W,Error,&SwappedLabel) && Settings->Key(TEXT("Skill1"))==EKeys::W

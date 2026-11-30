@@ -19,6 +19,7 @@
 #include "UI/LDUIFonts.h"
 #include "UI/LDUIIcons.h"
 #include "UI/LDWidgets.h"
+#include "UI/LDWorldFeedback.h"
 #include "UI/LDWorkshopModel.h"
 #include "Vision/LDWorldViewRelay.h"
 
@@ -53,6 +54,13 @@ constexpr float ShopTop=530.f;
 constexpr float ShopRow=58.f;
 constexpr float ShopPitch=66.f;
 constexpr float HoverWidth=290.f;
+constexpr float GroupHead=26.f;        // a library group's heading
+constexpr float OutletRow=48.f;        // the outlet bar under the library
+constexpr float RingInner=92.f;        // the field's stat ring
+constexpr float RingOuter=330.f;
+constexpr int32 RingBurst=5;           // a right click on a wedge
+constexpr double FlyTime=.8;           // arriving points' flight to the chip, then the chip's flash
+constexpr double FlashTime=.35;
 // Motion (seconds): the wings slide in from their edges and the batches deal; nothing holds back a click or a key.
 constexpr double OpenTime=.16;
 constexpr double DealTime=.16;
@@ -80,6 +88,22 @@ ELDDemoElement CardElement(const FLDDemoContentDefinitions* Content,FName Defini
 }
 FBox2D Grow(const FBox2D& Box,float By){return FBox2D(Box.Min-FVector2D(By,By),Box.Max+FVector2D(By,By));}
 FBox2D BoxAt(FVector2D Min,FVector2D Size){return FBox2D(Min,Min+Size);}
+// The place of the rule on a skill row (after its element copies), or INDEX_NONE when the row holds only one kind.
+int32 RuleAfter(const FHost& Host)
+{
+    int32 Elements=0,Others=0;
+    for(const FCard& Card:Host.Cards){(Card.Group==ECardGroup::Element?Elements:Others)+=Card.Copies;}
+    return Elements>0&&Others>0?Elements:INDEX_NONE;
+}
+// The library's group headings: one per run of a group.
+int32 HandGroups(const TArray<FCard>& Hand)
+{
+    int32 Count=0;
+    for(int32 Index=0;Index<Hand.Num();++Index){Count+=Index==0||Hand[Index].Group!=Hand[Index-1].Group?1:0;}
+    return Count;
+}
+// The chip's ring key label (按住 C).
+FString RingKeyLabel(const FString& Key){return FString(TEXT("按住 "))+(Key.IsEmpty()?FString(TEXT("C")):Key);}
 TArray<FVector2D> RectOf(const FBox2D& Box){return {Box.Min,FVector2D(Box.Max.X,Box.Min.Y),Box.Max,FVector2D(Box.Min.X,Box.Max.Y)};}
 // The broadcast lean of chips and tabs: the top-left corner cut in by Left, the bottom-right by Right.
 TArray<FVector2D> Lean(const FBox2D& Box,float Left,float Right)
@@ -263,6 +287,15 @@ void ULDWorkshop::AllocationApplied(const FLDBuildReceipt&){LDWidgets::PlayCue(t
 void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
 {
     const EMode Previous=Mode;
+    // Points that arrive on the field fly from the own character to the chip: the earned total's rise, so an allocation in
+    // the same view never hides a grant (a sale opens no flight: the page is open then).
+    const int64 Earned=Input.Progression&&Input.Progression->bValid?LDWorldFeedback::PointsEarned(*Input.Progression):-1;
+    if(Input.Match!=FlyMatch){FlyMatch=Input.Match;Flies.Reset();}
+    else if(LastEarned>=0&&Earned>LastEarned&&Input.bShown&&Input.Mode==EMode::Closed)
+    {
+        Flies.Add({Earned-LastEarned,UiNow(),Input.OwnScreen});
+    }
+    LastEarned=Earned;
     Mode=Input.bShown?Input.Mode:EMode::Closed;
     if(Previous!=EMode::Open&&Mode==EMode::Open)
     {
@@ -272,10 +305,11 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     }
     if(Previous==EMode::Open&&Mode!=EMode::Open)
     {
-        Selected=NAME_None;PickerHost=INDEX_NONE;
+        Selected=NAME_None;PickerHost=INDEX_NONE;Marked.Reset();
         LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopClose);
     }
     Latest=Input;
+    Latest.bStatRing|=bPinnedRing;
     if(Input.Progression){if(!LDHUD::SameProgression(View0,*Input.Progression)){View0=*Input.Progression;}}
     else if(View0.bValid){View0=FLDProgressionView();}
     Rebuild();
@@ -324,6 +358,7 @@ void ULDWorkshop::Rebuild()
     }
     // A selection the view no longer holds is dropped (taken or consumed elsewhere).
     if(!Selected.IsNone()&&!Ring.Hand.ContainsByPredicate([this](const FCard& Card){return Card.Key==Selected;})){Selected=NAME_None;}
+    Marked.RemoveAll([this](FName Key){return !Ring.Hand.ContainsByPredicate([Key](const FCard& Card){return Card.Keys.Contains(Key);});});
     // The shown order: the queue's order, then the stashed batches in the order they were stashed. A batch that left forgets
     // its stash and its fold.
     Stashed.RemoveAll([this](const FGuid& Id){return !Ring.Batches.ContainsByPredicate([&Id](const FBatch& Batch){return Batch.Offer==Id;});});
@@ -372,7 +407,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     const FRowPreview RowPreview=PreviewOf();
     L.Boxes.Reset();L.Rows.Reset();L.Batches.Reset();
     L.Card=FBox2D(ForceInit);L.Left=FBox2D(ForceInit);L.Right=FBox2D(ForceInit);L.LibraryHead=FBox2D(ForceInit);
-    L.Chip=FBox2D(ForceInit);L.StatRows=FBox2D(ForceInit);
+    L.Chip=FBox2D(ForceInit);L.RingInner=0.f;L.RingOuter=0.f;L.Rules.Reset();L.Groups.Reset();L.Outlet=FBox2D(ForceInit);
     L.Size=Geometry.GetLocalSize();
     if(L.Size.X<2.||L.Size.Y<2.){L.Size=FVector2D(1920.,1080.);}
     L.K=FMath::Max(.01f,Geometry.Scale);
@@ -384,7 +419,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
         :FBox2D(ForceInit);
     const auto Add=[&L](EHit Kind,int32 Host,int32 Index,const FBox2D& Box){FBoxHit& Each=L.Boxes.AddDefaulted_GetRef();Each.Hit={Kind,Host,Index};Each.Box=Box;};
     if(!Ring.bValid){return;}
-    // The field: the chip right of the band and, on the stat key, the stat rows above it.
+    // The field: the chip right of the band and, while the ring key is held, the stat ring at the centre.
     {
         const float X0=L.Band.bIsValid?float(L.Band.Max.X)+14.f*U:1446.f*U;
         const float Y0=float(L.Size.Y)-105.f*U;
@@ -392,19 +427,25 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
         if(Ring.Unspent>0)
         {
             W+=24.f*F+WidthOf(FString::Printf(TEXT("◆%lld"),Ring.Unspent),Face(EFace::Figure,30.f,F));
-            W+=16.f*F+WidthOf(Latest.StatKey.IsEmpty()?FString(TEXT("P")):Latest.StatKey,Face(EFace::Figure,22.f,F));
+            W+=16.f*F+WidthOf(RingKeyLabel(Latest.StatKey),Face(EFace::Bold,20.f,F));
         }
         if(!Ring.Batches.IsEmpty()){W+=36.f*F+22.f*F+WidthOf(FString::FromInt(Ring.Batches.Num()),Face(EFace::Figure,30.f,F));}
         L.Chip=FBox2D(FVector2D(X0,Y0),FVector2D(X0+FMath::Max(W,1.f),Y0+48.f*U));
         if(!IsOpen()&&W>0.f){Add(EHit::Chip,INDEX_NONE,INDEX_NONE,L.Chip);}
-        if(!IsOpen()&&Latest.bStatRows)
+        if(!IsOpen()&&Latest.bStatRing&&!Ring.Stats.IsEmpty())
         {
-            const float H=(52.f+Ring.Stats.Num()*52.f+10.f)*U;
-            L.StatRows=FBox2D(FVector2D(X0-326.f*U,Y0-35.f*U-H),FVector2D(X0+4.f*U,Y0-35.f*U));
+            // One wedge per stat around the screen's centre (the follow camera keeps the own character there); each wedge's
+            // box is its bounds, and HitAt asks the wedge itself.
+            L.RingCentre=L.Size*.5;L.RingInner=RingInner*U;L.RingOuter=RingOuter*U;
+            const float Step=360.f/Ring.Stats.Num();
             for(int32 Stat=0;Stat<Ring.Stats.Num();++Stat)
             {
-                const FBox2D Row(FVector2D(L.StatRows.Min.X+16.f*U,L.StatRows.Min.Y+(52.f+Stat*52.f)*U),FVector2D(L.StatRows.Max.X-16.f*U,L.StatRows.Min.Y+(52.f+Stat*52.f+38.f)*U));
-                Add(EHit::Stat,INDEX_NONE,Stat,Row);
+                FBox2D Bounds(ForceInit);
+                for(const float Radius:{L.RingInner,L.RingOuter})
+                {
+                    for(const FVector2D& At:LDRingPaint::Arc(L.RingCentre,Radius,Stat*Step-Step*.5f,Stat*Step+Step*.5f,12)){Bounds+=At;}
+                }
+                Add(EHit::Stat,INDEX_NONE,Stat,Bounds);
             }
         }
     }
@@ -427,6 +468,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                 else
                 {
                     int32 Tiles=0;for(const FCard& Card:Host.Cards){Tiles+=Card.Copies;}
+                    if(RuleAfter(Host)!=INDEX_NONE){++Tiles;}
                     if(RowPreview.Host==HostIndex&&RowPreview.Slot&&RowPreview.Slot->Fit==LDHUD::ECraftFit::Fits){++Tiles;}
                     const int32 Lines=FMath::Max(1,FMath::DivideAndRoundUp(Tiles,5));
                     H=FMath::Max(SkillRow,48.f+Lines*CardPitch+4.f)+(PickerHost==HostIndex?StripHeight:0.f);
@@ -445,13 +487,16 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             {
                 const int32 PerLine=HostIndex==0?8:5;
                 const float Top=Y+(HostIndex==0?12.f:48.f)*U;
+                const auto TileAt=[&](int32 Place){return BoxAt(FVector2D(LX+(68.f+(Place%PerLine)*CardPitch)*U,Top+(Place/PerLine)*CardPitch*U),FVector2D(CardSize,CardSize)*U);};
+                // The element cards, the rule (one place), then the other cards.
+                const int32 Rule=HostIndex==0?INDEX_NONE:RuleAfter(Host);
                 int32 Place=0;
                 for(int32 Index=0;Index<Host.Cards.Num();++Index)
                 {
                     for(int32 Copy=0;Copy<Host.Cards[Index].Copies;++Copy,++Place)
                     {
-                        const FBox2D Tile=BoxAt(FVector2D(LX+(68.f+(Place%PerLine)*CardPitch)*U,Top+(Place/PerLine)*CardPitch*U),FVector2D(CardSize,CardSize)*U);
-                        Add(EHit::Installed,HostIndex,Index,Tile);
+                        if(Place==Rule){L.Rules.Add(TileAt(Place));++Place;}
+                        Add(EHit::Installed,HostIndex,Index,TileAt(Place));
                     }
                 }
             }
@@ -497,7 +542,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             {
                 float H=0.f;
                 for(const bool bOpen:Open){H+=(bOpen?OpenBatch:FoldedBatch)+BatchGap;}
-                if(!Ring.Hand.IsEmpty()){H+=10.f+28.f+(bLibrary?Ring.Hand.Num()*LibraryPitch:0.f);}
+                if(!Ring.Hand.IsEmpty()){H+=10.f+28.f+(bLibrary?Ring.Hand.Num()*LibraryPitch+HandGroups(Ring.Hand)*GroupHead+4.f+OutletRow:0.f);}
                 return H*U;
             };
             // Zero scroll: what does not fit folds, the library first, then the open batches from the last.
@@ -532,9 +577,26 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                 {
                     for(int32 Index=0;Index<Ring.Hand.Num();++Index)
                     {
-                        Add(EHit::Hand,INDEX_NONE,Index,FBox2D(FVector2D(RX,Y),FVector2D(RX+RW,Y+LibraryRow*U)));
+                        const ECardGroup Group=Ring.Hand[Index].Group;
+                        if(Index==0||Ring.Hand[Index-1].Group!=Group)
+                        {
+                            FLayout::FGroupHead& Head=L.Groups.AddDefaulted_GetRef();
+                            Head.Box=FBox2D(FVector2D(RX,Y),FVector2D(RX+RW,Y+GroupHead*U));Head.Group=Group;
+                            for(const FCard& Card:Ring.Hand){Head.Count+=Card.Group==Group?Card.Copies:0;}
+                            Y+=GroupHead*U;
+                        }
+                        const FBox2D Row(FVector2D(RX,Y),FVector2D(RX+RW,Y+LibraryRow*U));
+                        Add(EHit::Hand,INDEX_NONE,Index,Row);
+                        Add(EHit::Mark,INDEX_NONE,Index,BoxAt(FVector2D(Row.Max.X-44.f*U,Row.GetCenter().Y-15.f*U),FVector2D(30.f,30.f)*U));
                         Y+=LibraryPitch*U;
                     }
+                    // The outlet bar: sell the marked cards, or trade three of them.
+                    Y+=4.f*U;
+                    L.Outlet=FBox2D(FVector2D(RX,Y),FVector2D(RX+RW,Y+OutletRow*U));
+                    const float BW=150.f*U,BY=Y+7.f*U,BH=34.f*U;
+                    Add(EHit::Trade,INDEX_NONE,INDEX_NONE,FBox2D(FVector2D(RX+RW-8.f*U-BW,BY),FVector2D(RX+RW-8.f*U,BY+BH)));
+                    Add(EHit::Sell,INDEX_NONE,INDEX_NONE,FBox2D(FVector2D(RX+RW-16.f*U-2.f*BW,BY),FVector2D(RX+RW-16.f*U-BW,BY+BH)));
+                    Y+=OutletRow*U;
                 }
             }
         }
@@ -601,9 +663,22 @@ ULDWorkshop::FHit ULDWorkshop::HitAt(FVector2D Local) const
     for(int32 Index=Layout.Boxes.Num()-1;Index>=0;--Index)
     {
         const FBoxHit& Each=Layout.Boxes[Index];
-        if(Each.Box.IsInsideOrOn(Local)){return Each.Hit;}
+        if(!Each.Box.IsInsideOrOn(Local)){continue;}
+        if(Each.Hit.Kind==EHit::Stat&&Layout.RingOuter>0.f&&RingStatAt(Local)!=Each.Hit.Index){continue;}
+        return Each.Hit;
     }
     return FHit();
+}
+int32 ULDWorkshop::RingStatAt(FVector2D Local) const
+{
+    const FLayout& L=Layout;
+    const FVector2D Off=Local-L.RingCentre;
+    const float Radius=float(Off.Size());
+    if(L.RingOuter<=0.f||Ring.Stats.IsEmpty()||Radius<L.RingInner||Radius>L.RingOuter){return INDEX_NONE;}
+    // Clockwise from straight up, like LDRingPaint::Polar; wedge 0 is centred on straight up.
+    const float Degrees=FMath::Fmod(FMath::RadiansToDegrees(FMath::Atan2(float(Off.X),float(-Off.Y)))+360.f,360.f);
+    const float Step=360.f/Ring.Stats.Num();
+    return FMath::Min(int32(FMath::Fmod(Degrees+Step*.5f,360.f)/Step),Ring.Stats.Num()-1);
 }
 bool ULDWorkshop::IsHit(FVector2D Absolute) const
 {
@@ -663,6 +738,7 @@ void ULDWorkshop::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
         if(Pointer.X>=0.&&Pointer.Y>=0.&&Pointer.X<=Layout.Size.X&&Pointer.Y<=Layout.Size.Y){Next=HitAt(Pointer);}
     }
     if(!(Next==Hovered)){Hovered=Next;LayoutCard();}
+    Flies.RemoveAll([Now=UiNow()](const FFly& Each){return Now-Each.At>FlyTime+FlashTime;});
     bTakesPointer=!Next.IsNone()||!Selected.IsNone();
     ApplyVisibility();
     // A library card looked at loses its 新 mark.
@@ -888,7 +964,6 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     if(Hit.Kind!=EHit::Delivery&&Hit.Kind!=EHit::Row){PickerHost=INDEX_NONE;}
     switch(Hit.Kind)
     {
-    case EHit::Chip: if(RequestStatRows){RequestStatRows();}return;
     case EHit::Tab: Page=Hit.Index==1?EPage::Stats:EPage::Cards;LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);return;
     case EHit::Batch:
         if(const FBatch* Batch=BatchOf(Hit.Host)){Folded.Add(Batch->Offer,!IsExpanded(Hit.Host));LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);}
@@ -978,7 +1053,27 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     }
     case EHit::Stat:
         if(!StatBar.IsValid()){return;}
-        if(bRight){StatBar->Refund(Hit.Index);}else{StatBar->Allocate(Hit.Index);}
+        // The field's ring: a left click adds one point, a right click a burst; the page's rows take a point back on the right.
+        if(!IsOpen()){StatBar->Allocate(Hit.Index,bRight?RingBurst:1);}
+        else if(bRight){StatBar->Refund(Hit.Index);}else{StatBar->Allocate(Hit.Index);}
+        return;
+    case EHit::Mark:
+    {
+        // Each click marks one more copy of the row; past the last copy the row clears.
+        if(!Ring.Hand.IsValidIndex(Hit.Index)){return;}
+        const FCard& Card=Ring.Hand[Hit.Index];
+        if(const FName* Next=Card.Keys.FindByPredicate([this](FName Key){return !Marked.Contains(Key);})){Marked.Add(*Next);}
+        else{Marked.RemoveAll([&Card](FName Key){return Card.Keys.Contains(Key);});}
+        LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+        return;
+    }
+    case EHit::Sell:
+        if(Marked.IsEmpty()){Tell(TEXT("先勾选要卖的牌"));return;}
+        if(Cards){Cards->SellCards(Marked);}
+        return;
+    case EHit::Trade:
+        if(Marked.Num()!=LDProgression::CardTradeCount){Tell(FString::Printf(TEXT("三换一要正好勾选 %d 张牌"),LDProgression::CardTradeCount));return;}
+        if(Cards){Cards->TradeCards(Marked);}
         return;
     case EHit::Respec: if(Tray){Tray->Respec();}return;
     case EHit::Shop:
@@ -1370,9 +1465,14 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
         const bool bHeld=Card.Keys.Contains(Selected);
         PaintTile(P,Each.Box,Card.IconId,Card.Name,Card.Form,Card.Definition,bRefuses?ETile::Dim:bHeld||Shown0==Each.Hit?ETile::Hot:ETile::Plain);
     }
+    for(const FBox2D& Rule:L.Rules)
+    {
+        const float X=float(Rule.GetCenter().X);
+        P.Fill(RectOf(FBox2D(FVector2D(X-1.5f*U,Rule.Min.Y+4.f*U),FVector2D(X+1.5f*U,Rule.Max.Y-4.f*U))),LDBroadcast::Grey);
+    }
     if(bAdds&&L.Rows.IsValidIndex(Preview.Host)&&Ring.Hosts.IsValidIndex(Preview.Host))
     {
-        int32 Place=0;for(const FCard& Card:Ring.Hosts[Preview.Host].Cards){Place+=Card.Copies;}
+        int32 Place=RuleAfter(Ring.Hosts[Preview.Host])!=INDEX_NONE?1:0;for(const FCard& Card:Ring.Hosts[Preview.Host].Cards){Place+=Card.Copies;}
         const FBox2D Row=L.Rows[Preview.Host];
         const FBox2D Tile=BoxAt(FVector2D(Row.Min.X+(68.f+(Place%5)*CardPitch)*U,Row.Min.Y+(48.f+(Place/5)*CardPitch)*U),FVector2D(CardSize,CardSize)*U);
         const float Saved=P.Opacity;P.Opacity*=.92f;
@@ -1517,6 +1617,7 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
 {
     const FLayout& L=Layout;
     if(!L.LibraryHead.bIsValid){return;}
+    if(L.Outlet.bIsValid){P.Fill(RectOf(L.Outlet),LDBroadcast::Ink.CopyWithNewOpacity(.9f));}
     const float U=L.U,F=L.F;
     const FHit Shown0=Focus();
     const bool bOpen=bLibraryOpen&&bLibraryFits;
@@ -1526,8 +1627,39 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
     PaintIcon(P,EIcon::Tray,FVector2D(X,Y-10.f*F),20.f*F,LDBroadcast::White);
     P.Text(FString::FromInt(Ring.Hand.Num()),FVector2D(X+32.f*F,Y),Face(EFace::Figure,22.f,F),LDBroadcast::White,FVector2D(0.,.5));
     if(!bOpen){return;}
+    for(const FLayout::FGroupHead& Head:L.Groups)
+    {
+        P.Text(FString::Printf(TEXT("%s · %d"),*GroupTitle(Head.Group),Head.Count),FVector2D(Head.Box.Min.X+4.f*U,Head.Box.GetCenter().Y),
+            Face(EFace::Bold,15.f,F),LDBroadcast::Grey,FVector2D(0.,.5));
+    }
     for(const FBoxHit& Each:L.Boxes)
     {
+        if(Each.Hit.Kind==EHit::Mark&&Ring.Hand.IsValidIndex(Each.Hit.Index))
+        {
+            const FCard& Card=Ring.Hand[Each.Hit.Index];
+            int32 Count=0;for(const FName Key:Card.Keys){Count+=Marked.Contains(Key)?1:0;}
+            // A row of copies shows how many are marked; a single card shows a check.
+            if(Count>0)
+            {
+                P.Fill(RectOf(Each.Box),LDBroadcast::Orange);
+                if(Card.Keys.Num()>1){P.Text(FString::FromInt(Count),Each.Box.GetCenter(),Face(EFace::Figure,20.f,F),LDBroadcast::Ink,FVector2D(.5,.5));}
+                else{PaintCheck(P,Each.Box.Min+FVector2D(5.f,5.f)*U,20.f*U,true,LDBroadcast::Ink);}
+            }
+            else{P.Stroke(RectOf(Each.Box),2.f*U,LDBroadcast::White.CopyWithNewOpacity(Shown0==Each.Hit?.9f:.4f),true);}
+            continue;
+        }
+        if(Each.Hit.Kind==EHit::Sell||Each.Hit.Kind==EHit::Trade)
+        {
+            const bool bSell=Each.Hit.Kind==EHit::Sell;
+            const bool bReady=bSell?!Marked.IsEmpty():Marked.Num()==LDProgression::CardTradeCount;
+            const FLinearColor Ink=bSell?LDBroadcast::Gold:LDBroadcast::White;
+            const FString Label=bSell?FString::Printf(TEXT("卖出 +%lld 点"),LDProgression::CardSellPoints*Marked.Num())
+                :FString::Printf(TEXT("三换一 %d/%d"),Marked.Num(),LDProgression::CardTradeCount);
+            if(bReady){P.Fill(RectOf(Each.Box),Ink.CopyWithNewOpacity(.18f));}
+            P.Stroke(RectOf(Each.Box),(Shown0==Each.Hit?2.f:1.f)*U,Ink.CopyWithNewOpacity(bReady?1.f:.35f),true);
+            P.Text(Label,Each.Box.GetCenter(),Face(EFace::Bold,17.f,F),bReady?Ink:LDBroadcast::Mute,FVector2D(.5,.5));
+            continue;
+        }
         if(Each.Hit.Kind!=EHit::Hand||!Ring.Hand.IsValidIndex(Each.Hit.Index)){continue;}
         const FCard& Card=Ring.Hand[Each.Hit.Index];
         const bool bHeld=Card.Key==Selected;
@@ -1538,7 +1670,7 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
         if(bHot||bHeld){Frame(P,Each.Box,(bHeld?3.f:2.f)*U,LDBroadcast::White.CopyWithNewOpacity(bHeld?1.f:.6f));}
         PaintTile(P,BoxAt(Each.Box.Min+FVector2D(8.f,4.f)*U,FVector2D(54.f,54.f)*U),Card.IconId,Card.Name,Card.Form,Card.Definition,
             bDragging&&bHeld?ETile::Dim:ETile::Plain,Card.Target);
-        const float TX=Each.Box.Min.X+78.f*U,TW=float(Each.Box.Max.X)-TX-16.f*U;
+        const float TX=Each.Box.Min.X+78.f*U,TW=float(Each.Box.Max.X)-TX-56.f*U;
         FString Name=Card.Name;
         if(Card.Copies>1){Name+=FString::Printf(TEXT(" ×%d"),Card.Copies);}
         const float NameW=float(P.Text(OneLine(Name,Face(EFace::Bold,19.f,F),TW),FVector2D(TX,Each.Box.Min.Y+6.f*U),Face(EFace::Bold,19.f,F),LDBroadcast::White).X);
@@ -1553,25 +1685,25 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
     }
 }
 
-void ULDWorkshop::PaintStatRow(FPainter& P,const FBox2D& Row,int32 Stat,bool bPanel) const
+void ULDWorkshop::PaintStatRow(FPainter& P,const FBox2D& Row,int32 Stat) const
 {
     if(!Ring.Stats.IsValidIndex(Stat)){return;}
     const float U=Layout.U,F=Layout.F;
     const FStat& Each=Ring.Stats[Stat];
     const bool bHot=Focus()==FHit{EHit::Stat,INDEX_NONE,Stat};
-    if(!bPanel){P.Fill(RectOf(Row),LDBroadcast::Ink.CopyWithNewOpacity(.9f));}
+    P.Fill(RectOf(Row),LDBroadcast::Ink.CopyWithNewOpacity(.9f));
     if(bHot){Frame(P,Row,2.f*U,LDBroadcast::White.CopyWithNewOpacity(.6f));}
     const float Y=float(Row.GetCenter().Y);
-    float X=Row.Min.X+(bPanel?0.f:14.f)*U;
+    float X=Row.Min.X+14.f*U;
     P.Text(Each.Name,FVector2D(X,Y),Face(EFace::Bold,20.f,F),LDBroadcast::White,FVector2D(0.,.5));
     X+=60.f*F;
     P.Text(FString::FromInt(Each.Points),FVector2D(X+36.f*F,Y),Face(EFace::Figure,30.f,F),Each.bKeystone?LDBroadcast::Orange:LDBroadcast::White,FVector2D(1.,.5));
     X+=50.f*F;
     const float PlusW=30.f*U;
-    const float LineW=float(Row.Max.X)-X-PlusW-(bPanel?8.f:22.f)*U;
+    const float LineW=float(Row.Max.X)-X-PlusW-22.f*U;
     P.Text(OneLine(StatLine(Ring.Derived,Stat),Face(EFace::Regular,16.f,F),LineW),FVector2D(X,Y),Face(EFace::Regular,16.f,F),LDBroadcast::Grey,FVector2D(0.,.5));
     // The orange plus while points wait.
-    const FBox2D Plus(FVector2D(Row.Max.X-(bPanel?0.f:14.f)*U-PlusW,Y-15.f*U),FVector2D(Row.Max.X-(bPanel?0.f:14.f)*U,Y+15.f*U));
+    const FBox2D Plus(FVector2D(Row.Max.X-14.f*U-PlusW,Y-15.f*U),FVector2D(Row.Max.X-14.f*U,Y+15.f*U));
     P.Fill(RectOf(Plus),Ring.Unspent>0?LDBroadcast::Orange:LDBroadcast::Raised);
     P.Text(TEXT("+"),Plus.GetCenter(),Face(EFace::Heavy,26.f,F),Ring.Unspent>0?LDBroadcast::Ink:LDBroadcast::Mute,FVector2D(.5,.5));
 }
@@ -1584,7 +1716,7 @@ void ULDWorkshop::PaintStats(FPainter& P) const
     P.Text(FString::Printf(TEXT("◆%lld"),Ring.Unspent),FVector2D(X,(PageTop+15.f)*U),Face(EFace::Figure,28.f,F),Ring.Unspent>0?LDBroadcast::Orange:LDBroadcast::Mute,FVector2D(0.,.5));
     for(const FBoxHit& Each:L.Boxes)
     {
-        if(Each.Hit.Kind==EHit::Stat){PaintStatRow(P,Each.Box,Each.Hit.Index,false);}
+        if(Each.Hit.Kind==EHit::Stat){PaintStatRow(P,Each.Box,Each.Hit.Index);}
         else if(Each.Hit.Kind==EHit::Respec)
         {
             // The respec is a rest service: shown dim outside a rest.
@@ -1729,8 +1861,8 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
             P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+W,Bottom))),LDBroadcast::Orange);
             P.Text(Points0,FVector2D(X+W*.5f,Y),Big,LDBroadcast::Ink,FVector2D(.5,.5));
             X+=W;
-            const FString Key=Latest.StatKey.IsEmpty()?FString(TEXT("P")):Latest.StatKey;
-            const FSlateFontInfo KeyFont=Face(EFace::Figure,22.f,F);
+            const FString Key=RingKeyLabel(Latest.StatKey);
+            const FSlateFontInfo KeyFont=Face(EFace::Bold,20.f,F);
             const float KW=16.f*F+WidthOf(Key,KeyFont);
             P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom))),LDBroadcast::White);
             P.Text(Key,FVector2D(X+KW*.5f,Y),KeyFont,LDBroadcast::Ink,FVector2D(.5,.5));
@@ -1747,14 +1879,93 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
         }
         if(bHot){P.Fill(RectOf(FBox2D(FVector2D(L.Chip.Min.X,Bottom-3.f*U),FVector2D(L.Chip.Max.X,Bottom))),LDBroadcast::White);}
     }
-    // The stat rows above it.
-    if(L.StatRows.bIsValid)
+    PaintRing(P);
+    PaintFlies(P);
+}
+
+void ULDWorkshop::PaintRing(FPainter& P) const
+{
+    const FLayout& L=Layout;
+    if(L.RingOuter<=0.f||Ring.Stats.IsEmpty()){return;}
+    const float U=L.U,F=L.F;
+    const FVector2D C=L.RingCentre;
+    const float R=L.RingOuter,R0=L.RingInner;
+    const int32 Count=Ring.Stats.Num();
+    const float Step=360.f/Count;
+    const FHit Shown0=Focus();
+    // The wedges over a light disc (the fight stays visible through it).
+    P.Fill(LDRingPaint::Arc(C,R+8.f*U,0.f,357.f,60),LDBroadcast::Ink.CopyWithNewOpacity(.35f));
+    for(int32 Stat=0;Stat<Count;++Stat)
     {
-        P.Fill(RectOf(L.StatRows),LDBroadcast::Ink.CopyWithNewOpacity(.9f));
-        P.Fill(RectOf(FBox2D(L.StatRows.Min,FVector2D(L.StatRows.Max.X,L.StatRows.Min.Y+4.f*U))),LDBroadcast::White);
-        P.Text(FString::Printf(TEXT("◆%lld"),Ring.Unspent),FVector2D(L.StatRows.Min.X+16.f*U,L.StatRows.Min.Y+28.f*U),Face(EFace::Figure,28.f,F),
-            Ring.Unspent>0?LDBroadcast::Orange:LDBroadcast::Mute,FVector2D(0.,.5));
-        for(const FBoxHit& Each:L.Boxes){if(Each.Hit.Kind==EHit::Stat){PaintStatRow(P,Each.Box,Each.Hit.Index,true);}}
+        const float A0=Stat*Step-Step*.5f+1.f,A1=Stat*Step+Step*.5f-1.f;
+        const bool bHot=Shown0==FHit{EHit::Stat,INDEX_NONE,Stat};
+        const FLinearColor Ink=bHot?LDBroadcast::Orange.CopyWithNewOpacity(.3f):LDBroadcast::White.CopyWithNewOpacity(.07f);
+        P.Band(LDRingPaint::Arc(C,R0,A0,A1,16),LDRingPaint::Arc(C,R,A0,A1,16),[&Ink](FVector2D){return Ink;});
+    }
+    // The web (the full and the half mark) and the radar of the points, full at the keystone.
+    int32 Most=FMath::Max(Ring.Keystone,1);
+    for(const FStat& Each:Ring.Stats){Most=FMath::Max(Most,Each.Points);}
+    TArray<FVector2D> Outer,Middle,Radar;
+    for(int32 Stat=0;Stat<Count;++Stat)
+    {
+        Outer.Add(LDRingPaint::Polar(C,R,Stat*Step));
+        Middle.Add(LDRingPaint::Polar(C,(R0+R)*.5f,Stat*Step));
+        Radar.Add(LDRingPaint::Polar(C,R0+(R-R0)*FMath::Clamp(float(Ring.Stats[Stat].Points)/Most,0.f,1.f),Stat*Step));
+    }
+    P.Stroke(Outer,1.f*U,LDBroadcast::White.CopyWithNewOpacity(.2f),true);
+    P.Stroke(Middle,1.f*U,LDBroadcast::White.CopyWithNewOpacity(.12f),true);
+    for(int32 Stat=0;Stat<Count;++Stat){P.Fill({C,Radar[Stat],Radar[(Stat+1)%Count]},LDBroadcast::Gold.CopyWithNewOpacity(.22f));}
+    P.Stroke(Radar,2.f*U,LDBroadcast::Gold,true);
+    // The centre: the unspent points and the two clicks.
+    P.Fill(LDRingPaint::Arc(C,R0-8.f*U,0.f,357.f,40),LDBroadcast::Ink.CopyWithNewOpacity(.85f));
+    P.Stroke(LDRingPaint::Arc(C,R0-8.f*U,0.f,357.f,40),2.f*U,LDBroadcast::Orange.CopyWithNewOpacity(.55f),true);
+    P.Text(FString::Printf(TEXT("◆%lld"),Ring.Unspent),C-FVector2D(0.,18.f*U),Face(EFace::Figure,34.f,F),Ring.Unspent>0?LDBroadcast::Orange:LDBroadcast::Mute,FVector2D(.5,.5));
+    P.Text(FString::Printf(TEXT("左键 +1 · 右键 +%d"),RingBurst),C+FVector2D(0.,22.f*U),Face(EFace::Regular,14.f,F),LDBroadcast::Grey,FVector2D(.5,.5));
+    // Each stat's name, its points and what they raise, outside its wedge.
+    for(int32 Stat=0;Stat<Count;++Stat)
+    {
+        const FStat& Each=Ring.Stats[Stat];
+        const FVector2D At=LDRingPaint::Polar(C,R+40.f*U,Stat*Step);
+        const bool bHot=Shown0==FHit{EHit::Stat,INDEX_NONE,Stat};
+        P.Text(Each.Name,At-FVector2D(0.,12.f*U),Face(EFace::Heavy,22.f,F),bHot?LDBroadcast::Orange:LDBroadcast::White,FVector2D(.5,.5));
+        const FString Line=FString::Printf(TEXT("%d 点 · %s"),Each.Points,*StatLine(Ring.Derived,Stat));
+        P.Text(OneLine(Line,Face(EFace::Regular,15.f,F),260.f*U),At+FVector2D(0.,14.f*U),Face(EFace::Regular,15.f,F),
+            Each.bKeystone?LDBroadcast::Orange:LDBroadcast::Grey,FVector2D(.5,.5));
+    }
+}
+
+void ULDWorkshop::PaintFlies(FPainter& P) const
+{
+    const FLayout& L=Layout;
+    if(Flies.IsEmpty()||!L.Chip.bIsValid){return;}
+    const float U=L.U,F=L.F;
+    const double Now=UiNow();
+    const FVector2D To(L.Chip.Min.X+30.f*U,L.Chip.GetCenter().Y);
+    double Landed=-1.;
+    for(const FFly& Each:Flies)
+    {
+        const float T=float((Now-Each.At)/FlyTime);
+        if(T>=1.f){Landed=FMath::Max(Landed,Each.At+FlyTime);continue;}
+        if(T<0.f){continue;}
+        // A rising arc from above the own character, slow at first; it shrinks and fades on the way in.
+        const FVector2D From=(Each.From.X>=0.?Each.From/L.K:L.Size*.5)-FVector2D(0.,90.f*U);
+        const FVector2D Control(From.X+(To.X-From.X)*.25,FMath::Min(From.Y,To.Y)-180.f*U);
+        const double E=double(T)*T;
+        const FVector2D At=From*((1.-E)*(1.-E))+Control*(2.*(1.-E)*E)+To*(E*E);
+        const float Saved=P.Opacity;
+        P.Opacity*=T<.6f?1.f:1.f-(T-.6f)/.4f;
+        const FSlateFontInfo Font=Face(EFace::Heavy,34.f*(1.f-.45f*float(E)),F);
+        const FString Text=FString::Printf(TEXT("+%lld 点"),Each.Gain);
+        P.Text(Text,At+FVector2D(2.f,2.f)*U,Font,LDBroadcast::Ink,FVector2D(.5,.5));
+        P.Text(Text,At,Font,LDBroadcast::Gold,FVector2D(.5,.5));
+        P.Opacity=Saved;
+    }
+    // The chip flashes once the points land.
+    const float Since=Landed<0.?-1.f:float((Now-Landed)/FlashTime);
+    if(Since>=0.f&&Since<1.f)
+    {
+        const float Grow=8.f*U*Since;
+        Frame(P,FBox2D(L.Chip.Min-FVector2D(Grow,Grow),L.Chip.Max+FVector2D(Grow,Grow)),3.f*U,LDBroadcast::Orange.CopyWithNewOpacity(1.f-Since));
     }
 }
 

@@ -1416,9 +1416,6 @@ def _validate_momentum(data):
             "the reference interval must be positive")
     ratios = [quantity(value) for value in params["COMBO.StepRatios"]]
     require(all(ratio > 0 for ratio in ratios), "NumericDomain", "COMBO.StepRatios", "every combo step deals damage")
-    levels = params["SKILL.PointLevels"]
-    require(levels == sorted(set(levels)) and all(2 <= level <= data["progression"]["max_level"] for level in levels),
-            "NumericDomain", "SKILL.PointLevels", "build card offer levels are distinct, ascending and reachable")
     require(params["SKILL.CooldownFloorSec"]["ms"] > 0, "NumericDomain", "SKILL.CooldownFloorSec", "the floor must be positive")
     # The auto-empower experiment (EMPOWER.*): its price fits under its threshold, both fit the bar, and its shapes only grow.
     require(0 < p("EMPOWER.Cost") <= p("EMPOWER.Threshold") <= top, "NumericDomain", "EMPOWER",

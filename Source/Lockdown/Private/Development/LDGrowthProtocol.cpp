@@ -83,7 +83,8 @@ bool FLDBuildCommand::SameTerms(const FLDBuildCommand& Other) const
         && OfferRevision == Other.OfferRevision && Option == Other.Option
         && Slot == Other.Slot && PointCounts == Other.PointCounts
         && bInstallIfPossible == Other.bInstallIfPossible && CardSerial == Other.CardSerial && CardTarget == Other.CardTarget
-        && TargetDefinition == Other.TargetDefinition && Element == Other.Element && ReplacingSerial == Other.ReplacingSerial;
+        && TargetDefinition == Other.TargetDefinition && Element == Other.Element && ReplacingSerial == Other.ReplacingSerial
+        && Serials == Other.Serials;
 }
 
 bool LDGrowthWire::IsKnownFamily(ELDGrowthFamily Family)
@@ -113,6 +114,8 @@ bool LDGrowthWire::IsKnownBuildKind(ELDBuildCommandKind Kind)
     case ELDBuildCommandKind::ShopRefresh:
     case ELDBuildCommandKind::SellBlueprint:
     case ELDBuildCommandKind::SetDelivery:
+    case ELDBuildCommandKind::SellCard:
+    case ELDBuildCommandKind::TradeCards:
         return true;
     case ELDBuildCommandKind::None:
         break;
