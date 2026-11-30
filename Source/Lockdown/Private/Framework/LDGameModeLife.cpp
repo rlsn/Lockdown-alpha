@@ -1,5 +1,6 @@
 #include "Framework/LDGameMode.h"
 #include "Core/LDLog.h"
+#include "Framework/LDGameState.h"
 #include "Framework/LDPlayerController.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
@@ -460,8 +461,20 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     Life->Body = {};
     if (auto* Body = Life->Actor.Get())
     {
+        const UCharacterMovementComponent* Movement = Body->GetCharacterMovement();
+        const FVector Floor = Movement->GetActorFeetLocation();
+        const FVector Normal = Movement->CurrentFloor.IsWalkableFloor()
+            ? Movement->CurrentFloor.HitResult.ImpactNormal : FVector::UpVector;
+        FVector Away = FVector::ZeroVector;
+        const FLDLifeRecord* SourceLife = Lives.Find(Fact.SourceBodyAtRelease.Victim.EntityId);
+        if (SourceLife && SourceLife != Life && SourceLife->Life == Fact.SourceBodyAtRelease.Victim.Life)
+        {
+            const ALDCharacter* Source = SourceLife->Actor.Get();
+            Away = (Floor - (Source ? Source->GetActorLocation() : SourceLife->MotionLastFoot)).GetSafeNormal2D();
+        }
         if (Controller && Controller->GetPawn() == Body) { Controller->UnPossess(); }
         Body->Destroy();
+        if (ALDGameState* Public = GetGameState<ALDGameState>()) { Public->MulticastPlayerDeathFx(Floor, Normal, Away); }
     }
     Life->Actor.Reset();
     if (Controller) { SyncOwner(Controller); }

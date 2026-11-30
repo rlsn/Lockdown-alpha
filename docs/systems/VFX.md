@@ -78,6 +78,7 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 
 - **特效只能挂在客户端能看到的权威事件上**：`FLDObservedUnitView` 的动作提示、命中外观与标志、状态、反应，`FLDObservedProjectileView`，`FLDObservedGroundState`，阵亡通知。
   没有公开事件的效果不能凭空表现；新增事件要改网络协议。
+- **参赛者阵亡**：死亡提交时移除角色并向所有在局客户端广播一次地面位置、法线和飞溅方向。本地立即运行可编辑的 `NS_玩家阵亡_血爆`，由当前视野控制整套系统的渲染。视野外的系统继续按资产时序运行，视野抵达时显示仍存续的血迹。
 - **白板技能按公开组合分层表现**（`LDCastLook`）：服务器把投送、元素、威胁标记、威胁档与范围随施法提示公开（`FLDObservedCastView`），效果模块到释放时刻才公开（`LDCastLook::PublicAt`）；
   本人按自己的构筑合成同一份。表现只按它取，不按牌、配方或技能 id，没有按组合单独做的资产；大小取合成后的几何。
 - **威胁档**（`LDCastLook::Compose`，阈值在 `content.json` 的 `PRESENTATION.Threat*`）：重 `Heavy` = 有控制或位移标记，或伤害占比 / 大范围伤害达到阈值；打击 `Strike` = 其余有伤害或区域的；无害 `None`。

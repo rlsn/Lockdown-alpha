@@ -586,7 +586,7 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
 
 void ALDObservedEntityProxy::PlayDeathFall() const
 {
-    if (IsValid(Body) && !ALDBodyPuppet::SpawnFall(*Body))
+    if (IsValid(Body) && Body->PaletteSlot() == MAX_uint8 && !ALDBodyPuppet::SpawnFall(*Body))
     {
         UE_LOG(LogLDWorld, Warning, TEXT("LD_OBSERVATION_DEATH_FALL_UNAVAILABLE The observed death is shown without a falling body."));
     }

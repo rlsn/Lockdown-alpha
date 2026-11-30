@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/GameStateBase.h"
 #include "Framework/LDMatchLifecycleTypes.h"
@@ -32,6 +33,8 @@ public:
     UFUNCTION() void OnRep_MatchResult();
     UPROPERTY(ReplicatedUsing=OnRep_KillFeed) FLDKillFeedView KillFeed;
     UFUNCTION() void OnRep_KillFeed();
+    UFUNCTION(NetMulticast, Reliable)
+    void MulticastPlayerDeathFx(FVector_NetQuantize Floor, FVector_NetQuantizeNormal Normal, FVector_NetQuantizeNormal Away);
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     // Local presentation only: the visible flagpole boundary of the current match, never replicated.
     const ALDCaptureMarker* GetCaptureMarker() const { return CaptureMarker.Get(); }
