@@ -51,10 +51,22 @@ LDBuildRing::FCard RingCard(const FLDDemoContentDefinitions* Content,const LDHUD
     Card.Definition=LDHUD::CardDefinition(Key);
     const LDHUD::FCardFaceView Face=LDHUD::CardFace(Card.Definition,Content,Stats);
     Card.Form=Face.Form;Card.Name=Face.Name;Card.IconId=Face.IconId;Card.Text=Face.SentencePlain;
+    const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card.Definition);
+    Card.Group=Definition&&Definition->Type==ELDCardType::Element?LDBuildRing::ECardGroup::Element
+        :Card.Form==ELDCardForm::Body?LDBuildRing::ECardGroup::Body:LDBuildRing::ECardGroup::Build;
     return Card;
 }
 }
 
+FString LDBuildRing::GroupTitle(ECardGroup Group)
+{
+    switch(Group)
+    {
+    case ECardGroup::Element: return TEXT("元素牌");
+    case ECardGroup::Build: return TEXT("构筑牌");
+    default: return TEXT("被动牌");
+    }
+}
 FString LDBuildRing::ArtPackage(const FString& Id)
 {
     for(const FArt& Entry:Art){if(Id==Entry.Id){return Entry.Package;}}
@@ -172,8 +184,10 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         }
         if(!Column){continue;}
         for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,In.Stats,Entry.Card,Entry.Keys,Entry.Copies));}
+        // A skill row lists its element cards first; the page draws a rule before the other build cards.
+        Host.Cards.StableSort([](const FCard& A,const FCard& B){return A.Group==ECardGroup::Element&&B.Group!=ECardGroup::Element;});
     }
-    // The library: every stored definition once, build cards before body cards, the storage's order within each.
+    // The library: every stored definition once, by group, the storage's order within each.
     for(const LDHUD::FStoredView& Stored:Storage.Stored)
     {
         FCard Card=RingCard(Content,In.Stats,Stored.Card,Stored.Keys,Stored.Copies);
@@ -181,7 +195,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         RingTarget(*Content,Build,*Progression,In.Keys,Card.Definition,Card.Target,Card.TargetHost);
         View.Hand.Add(MoveTemp(Card));
     }
-    View.Hand.StableSort([](const FCard& A,const FCard& B){return (A.Form==ELDCardForm::Body)<(B.Form==ELDCardForm::Body);});
+    View.Hand.StableSort([](const FCard& A,const FCard& B){return A.Group<B.Group;});
     // The five stats in design order.
     const TArray<const FLDDemoStatDefinition*> Stats=Content->StatsInDesignOrder();
     for(int32 Index=0;Index<Stats.Num();++Index)

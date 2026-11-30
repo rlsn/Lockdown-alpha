@@ -211,13 +211,14 @@ public:
             Plan.Reset();
             {
                 FShot& Field=Plan.AddDefaulted_GetRef();Field.Name=TEXT("Page_Field_1920x1080.png");
-                Field.Setup=[](ALDPlayerController& Owner,ULDWorkshop&){if(Owner.HUDUI&&Owner.HUDUI->StatBar&&Owner.HUDUI->StatBar->ShowsAttributes()){Owner.HUDUI->ToggleAttributeView();}};
+                Field.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.PinRing(false);};
                 FShot& Rows=Plan.AddDefaulted_GetRef();Rows.Name=TEXT("Page_Field_Stats_1920x1080.png");
-                Rows.Setup=[](ALDPlayerController& Owner,ULDWorkshop&){if(Owner.HUDUI&&Owner.HUDUI->StatBar&&!Owner.HUDUI->StatBar->ShowsAttributes()){Owner.HUDUI->ToggleAttributeView();}};
+                // The held ring key, with a wedge hovered.
+                Rows.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.PinRing(true);Page.PinHover(ULDWorkshop::EHit::Stat,INDEX_NONE,2);};
                 FShot& Rows720=Plan.AddDefaulted_GetRef();Rows720.Name=TEXT("Page_Field_Stats_1280x720.png");Rows720.Width=1280;Rows720.Height=720;
                 FShot& Closed=Plan.AddDefaulted_GetRef();Closed.Name=TEXT("Page_Field_NoOpen_1920x1080.png");
                 // The Workshop key on the field opens nothing (a toast says why).
-                Closed.Setup=[](ALDPlayerController& Owner,ULDWorkshop&){if(Owner.HUDUI){Owner.HUDUI->ToggleAttributeView();Owner.HUDUI->ToggleWorkshop();}};
+                Closed.Setup=[](ALDPlayerController& Owner,ULDWorkshop& Page){Page.PinRing(false);Page.PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);if(Owner.HUDUI){Owner.HUDUI->ToggleWorkshop();}};
             }
             return true;
         }
@@ -310,6 +311,14 @@ public:
             W.ProbeClick(EHit::Row,2,INDEX_NONE);W.PinHover(EHit::Delivery,2,1);
         };
         FShot& Shop720=Plan.AddDefaulted_GetRef();Shop720.Name=TEXT("Page_Rest_Shop_1280x720_100.png");Shop720.Width=1280;Shop720.Height=720;
+        // The library by group with two cards marked for the outlet bar (the batches folded to make room).
+        FShot& Library=Plan.AddDefaulted_GetRef();Library.Name=TEXT("Page_Rest_Library_1920x1080_100.png");
+        Library.Setup=[](ALDPlayerController&,ULDWorkshop& W)
+        {
+            W.ShowPage(ULDWorkshop::EPage::Cards);W.PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+            for(int32 Index=0;Index<W.View().Batches.Num();++Index){W.ExpandBatch(Index,false);}
+            for(int32 Index=0;Index<2&&Index<W.View().Hand.Num();++Index){W.ProbeClick(EHit::Mark,INDEX_NONE,Index);}
+        };
     }
 };
 
