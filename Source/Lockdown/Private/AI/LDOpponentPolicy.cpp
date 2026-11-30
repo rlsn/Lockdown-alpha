@@ -493,6 +493,7 @@ void ForgetBody(FLDOpponentPolicyState& State)
     State.RetreatPOI = NAME_None;
     State.bEscapingBoss = false;
     State.bRecovering = false;
+    State.PickupPOI = NAME_None;
 }
 
 bool UnitBefore(const FContext& C, const FLDOpponentUnit& A, const FLDOpponentUnit& B)
@@ -552,9 +553,13 @@ FLDOpponentBodyIntent ApproachPickup(const FContext& C, const FLDOpponentPOI& Dr
 {
     const double Distance = C.Distance(Drop.FootCm);
     if (Distance * 2. <= RadiusCm) { return Halt(C); }
-    if (Distance > RadiusCm) { return MoveTo(C, Drop); }
-    // Whether walking is held or not, only a live walk to this drop is kept.
     const auto& Order = C.Frame.Order;
+    // A walk to this point that already completed got as near as navigation gets (a point off the navmesh, or kept
+    // clear): ordering it again completes at once, every decision. Only a body pushed well away walks back.
+    const bool bArrivedShort = Order.Kind == ELDOpponentOrderKind::MoveGround && Order.Status == ELDOpponentOrderStatus::Completed
+        && Order.POI == Drop.Id && Distance <= RadiusCm * 2.;
+    if (Distance > RadiusCm && !bArrivedShort) { return MoveTo(C, Drop); }
+    // Whether walking is held or not, only a live walk to this drop is kept.
     if (!(Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI == Drop.Id)) { return Halt(C); }
     FLDOpponentBodyIntent Keep;
     Keep.Kind = EBody::Keep;
@@ -3488,15 +3493,41 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     // It stays below defending, holding and an active contest of the circle, and does not leave a camp fight it began.
     // On the point it waits for the landing instead of re-ordering the same walk.
     // B01 T04-03: a recovery orb in sight is picked up first by a body missing health or momentum, out of a camp fight.
+    // The pickup already chosen holds while it is still wanted, and its live walk holds while the point is out of sight
+    // (an orb above a ledge drops out of sight as the body walks under it); otherwise the body turned back to the other
+    // pickup at every decision and stood still between the two.
+    if (!State.PickupPOI.IsNone() && State.VisitEngagedAtMs == 0)
+    {
+        const FLDOpponentPOI* Kept = C.FindPOI(State.PickupPOI);
+        const bool bOrb = Kept && Kept->Kind == ELDOpponentPOIKind::RecoveryOrb
+            && (C.Self.HpP2 < C.Self.MaxHpP2 || C.Self.MomentumP2 < C.Self.MaxMomentumP2) && C.CanAttempt(FContext::PathKey(Kept->Id));
+        const bool bDrop = Kept && Kept->Kind == ELDOpponentPOIKind::Airdrop && C.AirdropTarget() == Kept;
+        if (bOrb || bDrop)
+        {
+            EndVisit(State, false);
+            Body(ApproachPickup(C, *Kept, bOrb ? C.RecoveryRadiusCm : C.AirdropRadiusCm));
+            return bOrb ? Finish(EMode::Disengage, EReason::Recover) : Finish(EMode::Airdrop, EReason::ContestAirdrop);
+        }
+        const auto& Order = Frame.Order;
+        if (!Kept && Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI == State.PickupPOI)
+        {
+            EndVisit(State, false);
+            Body(Hold(C));
+            return Finish(EMode::Disengage, EReason::Recover);
+        }
+        State.PickupPOI = NAME_None;
+    }
     if (const FLDOpponentPOI* Orb = State.VisitEngagedAtMs == 0 ? C.RecoveryOrbTarget() : nullptr)
     {
         EndVisit(State, false);
+        State.PickupPOI = Orb->Id;
         Body(ApproachPickup(C, *Orb, C.RecoveryRadiusCm));
         return Finish(EMode::Disengage, EReason::Recover);
     }
     if (const FLDOpponentPOI* Drop = State.VisitEngagedAtMs == 0 ? C.AirdropTarget() : nullptr)
     {
         EndVisit(State, false);
+        State.PickupPOI = Drop->Id;
         Body(ApproachPickup(C, *Drop, C.AirdropRadiusCm));
         return Finish(EMode::Airdrop, EReason::ContestAirdrop);
     }

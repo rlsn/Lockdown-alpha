@@ -335,6 +335,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoOpponentPolicy.CraftedCasts",
         "Lockdown.Rules.DemoOpponentPolicy.PassiveScore",
         "Lockdown.Rules.DemoOpponentPolicy.SwapSettles",
+        "Lockdown.Rules.DemoOpponentPolicy.PickupCommit",
         "Lockdown.Rules.DemoOpponentPolicy.HuntLeader",
         "Lockdown.Rules.DemoOpponentPolicy.AvoidBoss",
         "Lockdown.Rules.DemoOpponentPolicy.BossEscapeKept",

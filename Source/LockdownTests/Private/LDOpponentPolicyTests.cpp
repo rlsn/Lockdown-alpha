@@ -3255,6 +3255,75 @@ bool FLDDemoOpponentRecoveryOrbTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// A healthy body between a recovery orb and an airdrop keeps the pickup it chose: an orb that drops out of sight under its
+// ledge keeps the live walk there instead of turning to the drop, and a drop point whose walk already ended short of the
+// pickup radius is not ordered again (both looped a body request at every decision in a full-room match).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentPickupCommitTest, "Lockdown.Rules.DemoOpponentPolicy.PickupCommit",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentPickupCommitTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    Base.POIs.Add(POI(TEXT("airdrop_s"), ELDOpponentPOIKind::Airdrop, 0, -3300));
+    Base.Public.AirdropPOI = TEXT("airdrop_s");
+    Base.Self.MomentumP2 = Base.Self.MaxMomentumP2 / 2;
+    FLDWorldView View;
+    FLDObservedRecoveryOrb Orb;
+    Orb.Serial = 22;
+    Orb.PositionCm = FVector(800, 0, 0);
+    View.RecoveryOrbs = {Orb};
+    auto Seen = Base;
+    LDOpponentFrame::ReadRecoveryOrbs(View, TEXT("demo_ground"), Seen.POIs);
+    const FName OrbId = Seen.POIs.Last().Id;
+
+    FLDOpponentPolicyState State;
+    const auto First = LDOpponentPolicy::Decide(Seen, C, State);
+    bool bGood = TestTrue(TEXT("A body short of momentum walks to the orb in sight first"),
+        First.Body.Kind == EBody::MoveGround && First.Body.POI == OrbId && First.Reason == ELDOpponentReason::Recover);
+    // Under the orb's ledge the orb is out of sight while the walk to it is still live.
+    auto Hidden = Base;
+    Hidden.Order.Kind = ELDOpponentOrderKind::MoveGround;
+    Hidden.Order.Status = ELDOpponentOrderStatus::Active;
+    Hidden.Order.POI = OrbId;
+    const auto Under = LDOpponentPolicy::Decide(Hidden, C, State);
+    bGood &= TestTrue(TEXT("The live walk to an orb out of sight is kept, not turned to the airdrop"),
+        Under.Body.Kind == EBody::Keep && Under.Reason == ELDOpponentReason::Recover);
+    Seen.Order = Hidden.Order;
+    const auto Back = LDOpponentPolicy::Decide(Seen, C, State);
+    bGood &= TestTrue(TEXT("and with the orb back in sight the same walk goes on"),
+        Back.Body.Kind == EBody::Keep && Back.Body.POI == OrbId);
+    // The walk ended: no orb in sight and nothing live, so the body takes the next errand.
+    auto Ended = Base;
+    Ended.Order = Hidden.Order;
+    Ended.Order.Status = ELDOpponentOrderStatus::Completed;
+    const auto Next = LDOpponentPolicy::Decide(Ended, C, State);
+    bGood &= TestTrue(TEXT("Once that walk ended with the orb gone, the airdrop is next"),
+        Next.Reason == ELDOpponentReason::ContestAirdrop && Next.Body.POI == FName(TEXT("airdrop_s")));
+
+    // The drop point lies off the navmesh: its walk completed where the body stands, just outside the pickup radius.
+    const double Radius = C.Get().Parameters.AirdropPickupRadiusCm.Numerator / double(C.Get().Parameters.AirdropPickupRadiusCm.Denominator);
+    auto Short = Base;
+    Short.Self.MomentumP2 = Short.Self.MaxMomentumP2;
+    Short.Self.FootCm = FVector(Radius * 1.1, -3300, 0);
+    Short.Order.Kind = ELDOpponentOrderKind::MoveGround;
+    Short.Order.Status = ELDOpponentOrderStatus::Completed;
+    Short.Order.POI = TEXT("airdrop_s");
+    FLDOpponentPolicyState Waiting;
+    const auto Wait = LDOpponentPolicy::Decide(Short, C, Waiting);
+    bGood &= TestTrue(TEXT("A drop walk that ended short is not ordered again"),
+        Wait.Reason == ELDOpponentReason::ContestAirdrop && Wait.Body.Kind == EBody::None);
+    Short.Self.FootCm = FVector(Radius * 3., -3300, 0);
+    bGood &= TestTrue(TEXT("A body pushed well away walks back"),
+        LDOpponentPolicy::Decide(Short, C, Waiting).Body.Kind == EBody::MoveGround);
+    return bGood;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentBreakoutGoalTest, "Lockdown.Rules.DemoOpponentPolicy.BreakoutGoal",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
