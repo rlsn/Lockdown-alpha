@@ -156,7 +156,7 @@ Python/工具环境、构建输出（如适用）及日志摘要一致；计划�
 | `Content\Lockdown\Data` | 已生成并校验的运行载荷 |
 | `Content\Lockdown\Generated` | 原生目录、派生碰撞网格与保存的正式关卡 |
 | `Content\Lockdown\Audio` | `ImportDemoAudio.ps1` 由 `SourceData\Audio` 清单导入的音效目录与声音资产 |
-| `Content\Lockdown\Art` | `ImportDemoArt.ps1` 由 `SourceData\Art` 清单导入身体、动画、道具与美术目录；`Art\UI` 由 `-Mode ImportUI` 从 `ui_images.json`、`ui_icons.json` 与 `ui_fonts.json` 导入背景、图标与思源黑体；`Art\VFX\Hit` 由 `-Mode ImportVFX` 从 `vfx_textures.json` 导入命中遮罩并生成特效材质；铁笼模型由 `Scripts\BuildCageFenceModel.py` 生成；`-Mode ImportProps` 仅增量重导道具与装饰引用 |
+| `Content\Lockdown\Art` | `ImportDemoArt.ps1` 由 `SourceData\Art` 清单导入身体、动画、道具与美术目录；`Art\UI` 由 `-Mode ImportUI` 从 `ui_images.json`、`ui_icons.json` 与 `ui_fonts.json` 导入背景、图标与思源黑体；`Art\VFX\Hit` 由 `-Mode ImportVFX` 从 `vfx_textures.json` 导入命中遮罩并生成特效材质；`-Mode ImportProps` 仅增量重导道具与装饰引用 |
 | `Config` | 项目、平台与布局配置；本机设置放忽略的 `Config\Local` |
 | `Scripts` | 构建、生成、运行和当前结果校验 |
 | `docs` | 当前产品规则与组件技术说明，不存构建输入或每次运行档案 |
@@ -250,7 +250,7 @@ Host 用 `OpenStandalone.ps1 -DevTest`（打包版 `OpenPackaged.ps1 -DevTest`�
 
 - 跑图测试：测试面板可为自己开启／关闭“生命不减”，抵挡伤害和环境掉血；它不会关闭怪物索敌。
   房主可暂停／恢复阶段倒计时，或“跳到阶段末”（`AdvanceCountdown`：阶段时钟前进到只剩最后 1 秒，阶段仍按正常边界结束）；野外阶段可“直接结算”（`DecideMatch`：本人按守护获胜由正常结算路径锁定结果）；角色移动、物理、AI、战斗和技能冷却继续运行，恢复时从剩余时间继续。
-  计时暂停包含准备区、野外阶段及终局结束与缩圈倒计时；占旗交互与战斗技能的独立计时仍按真实时间运行。
+  计时暂停包含准备区、野外阶段及终局结束倒计时；占旗交互与战斗技能的独立计时仍按真实时间运行。
 - 场景测试：T 自由镜头／再次 T 传送；WASD 移动、Q/E 升降、右键转向、Shift 加速。传送在服务器事务边界检查当前生命、静态表面支撑及胶囊净空，不要求导航网格或地面标签；失败保留自由镜头并反馈原因。新生命、换局、离开时退出镜头；
 - 和平模式：本人开启／关闭，其他参赛者和野怪不能对本人起手、命中伤害或控制；跨死亡保留，换局清除；
 - 跳过开局准备：房主发起，先检查出生池的原生支撑与到野外旗杆的完整路径；失败时保留当前角色和准备阶段并明确拒绝。检查通过后正常锁定构筑并通过真实返场准备进入第一段野外，场景身体未准备好时继续等待；

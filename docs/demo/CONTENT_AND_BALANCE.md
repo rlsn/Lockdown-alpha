@@ -8,11 +8,11 @@
 | --- | --- |
 | 基值、单位、公式、空间和节奏 | [§3 单位、参数与公式](#3-单位参数与公式) |
 | 五维属性、关键石、主动技能 | [§4.1 属性](#41-五维属性与成长参数)、[§4.2 主动](#42-角色主动)、[§4.3 槽位与加点](#43-槽位与加点) |
-| 构筑牌、元素掉落、反应、状态、事件与终局 | [§4.4 构筑牌](#44-构筑牌与参数)、[§4.5 共用规则](#45-关键词状态与共用战斗规则)、[§4.6 全员规则](#46-全员规则与地图事件)、[§4.7 终局](#47-终局改装) |
+| 构筑牌、元素掉落、反应、状态、事件与终局 | [§4.4 构筑牌](#44-构筑牌与参数)、[§4.5 共用规则](#45-关键词状态与共用战斗规则)、[§4.6 全员规则](#46-全员规则与地图事件)、[§4.7 终局](#47-终局抢地盘) |
 | XP、营地、野怪与 AI 参数 | [§6 经验、营地和发育供给](#6-经验营地和发育供给) |
 | 帧率预算与目录契约 | [§8.1 性能预算](#81-性能预算)、[§10 数据来源与提交契约](#10-数据来源与提交契约) |
 
-当前运行目录包含：**1 个基础角色、5 项五维属性（含 18 点关键石）、12 行白板技能卡面、24 张被动牌 + 70 张构筑牌（共 94 项 `cards` 条目）、8 项终局改装、四档 12 种野怪与 1 个 Boss**。所有世界距离按脚点中心 XY 厘米判定，不重复加减胶囊碰撞半径。
+当前运行目录包含：**1 个基础角色、5 项五维属性（含 18 点关键石）、12 行白板技能卡面、24 张被动牌 + 70 张构筑牌（共 94 项 `cards` 条目）、四档 12 种野怪与 1 个 Boss**。所有世界距离按脚点中心 XY 厘米判定，不重复加减胶囊碰撞半径。
 
 ## 3. 单位、参数与公式
 
@@ -160,24 +160,21 @@ Ready比较用原始时间或安全的floor当前毫秒，不能用ceil当前桶
 | `VISION.DownhillRadiusScale` | ratio/bp | 1.25 | 看低处的水平半径上限；常态最远 1400cm；同步修正野怪既有感知半径，攻击、技能和追击边界不因此增加 |
 
 | `TARGET.AttackMoveAcquireRadiusCm` | cm/Cm | min(VISION.RadiusCm, 2×STAT.AttackRangeCm)，初始500 | 随真实普攻射程变化；只搜合法可见目标；订单/优先级归操作域 |
-| `CAPTURE.RadiusCm` | cm/Cm | 450 | 直径900cm，基速穿过约3.0s，比远程技能射程小一圈但留出圈内走位；地面装饰离旗杆的净空沿用 `camp_clearance_cm`，不随喷漆区变大；按脚点平面距离判定、边界算在内；区内仍可走位，普通受击不打断喷漆 |
-| `CAPTURE.SpraySec` | s/Sec | 3.5 | 喷漆区内独自累积满即喷上涂鸦（终局在 1.15 / 2.30 / 3.50 s 设三段棘轮存档点）；争夺暂停保留，常规离区/死亡/离局/硬控施加清零（终局回退至已达棘轮存档） |
-| `CAPTURE.GuardCheckpointSec` / `CAPTURE.GuardResumeSec` | s/Sec | 10 / 8 | 常规过半存档与恢复；终局在 7 s / 14 s 设两段守护存档点，且终局每次击杀参赛者推进 4 s 守护进度 |
-| `CAPTURE.GuardSec` | s/Sec | 20 | 主人独自在核心内累计守护；离圈、死亡暂停，他人进区冻结，只有对手喷成才清当前进度；历史独占守护贡献保留 |
-| `SHOWDOWN.UnlockDelaySec` | s/Sec | 10 | R3 返场至隔离封街战场后开始计时，到期解锁旗杆 |
-| `SHOWDOWN.DurationSec` | s/Sec | 150 | 从终局开始计（含 10 s 解锁等待），终局最长 150 s；到期仅在存活、在局、非保护且有贡献者中按有效守点完成百分比 → 终局击杀 → 终局伤害排序，仍并列或无人贡献则无人胜 |
-| `SHOWDOWN.RespawnLimit` | count/int | 2 | 每人终局最多入队两次复活，不继承野外的无限复活 |
-| `SHOWDOWN.FirstRespawnSec` / `SecondRespawnSec` | s/Sec | 18 / 24 | 按已入队复活次数决定等待，合法队列可跨过截止点完成 |
-| `SHOWDOWN.RespawnCutoffSec` | s/Sec | 90 | 从终局开始计；之后死亡不再入队，已入队复活仍可完成 |
-| `SHOWDOWN.ClosureStartsSec` | s/Sec | 75 | 从终局开始计，到期从初始圈向终圈线性封街直到终局结束；圈外伤害按扫掠脚点的真实圈外时长结算 |
-| `SHOWDOWN.RingRadiusCm` / `RingFinalRadiusCm` | cm/Cm | 1800 / 600 | 封街开始时的安全半径与终局结束时的终圈；须满足 0 < 终圈 < 初始圈 |
-| `SHOWDOWN.RingPreviewSec` | s/Sec | 10 | 封街开始前这么久显示终圈 |
-| `SHOWDOWN.RingDamageTickSec` | s/Sec | 0.25 | 圈外伤害每 250 ms 按真实圈外时间结算一次 |
-| `SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec` / `LateMaxHPRatioPerSec` | ratio/R4 | 0.05 / 0.12 | 封街前一半、后一半圈外每秒扣最大生命的比例，直扣生命，须大于 0 |
-| `SHOWDOWN.KillHealMaxHPRatio` / `SHOWDOWN.KillMomentum` | ratio/R4；momentum | 0.35 / 50 | 终局不给经验；击杀参赛者的人回复最大生命的 35% 并得到 50 劲 |
-| `MATCH.FieldSegmentSec` | s/Sec | 160 | 三段定时野外各 160 s；野外进度 T 只在野外推进，休息暂停 T；R3 返场十秒后开放终局旗杆 |
+| `CAPTURE.RadiusCm` | cm/Cm | 400 | 每块终局地盘的半径；地面装饰离地盘的净空沿用 `camp_clearance_cm`；按脚点平面距离判定、边界算在内；圈内仍可走位，普通受击不打断喷漆 |
+| `CAPTURE.SpraySec` | s/Sec | 2 | 地盘内独自累积满即易主；多人在圈内暂停保留，离圈/死亡/离局/硬控退回已越过的喷漆下限 |
+| `CAPTURE.GuardSec` | s/Sec | 6 | 主人独自在圈内累计满即产出 1 枚徽章；离圈、死亡、他人进圈暂停保留，只有对手喷成才清零 |
+| `SHOWDOWN.SprayRatchetSec` / `SHOWDOWN.GuardRatchetSec` | s/Sec | [1, 1.5] / [3, 4.5] | 喷漆与守护的回退下限；守护下限归前主人，他下次夺回后从已越过的下限起算 |
+| `SHOWDOWN.UnlockDelaySec` | s/Sec | 10 | R3 返场至隔离终局区后开始计时，到期解锁地盘；投递口常开 |
+| `SHOWDOWN.DurationSec` | s/Sec | 300 | 从终局开始计（含 10 s 解锁等待）；到期按分数 → 更早到该分 → 当前持有地盘数 → 累计守护时长排序，仍并列或全员 0 分则无人胜 |
+| `TURF.WinScore` | count/int | 3 | 最先交付这么多枚徽章者立即获胜；已交付分数永久保留 |
+| `TURF.CooldownSec` | s/Sec | 12 | 产出徽章后地盘冷却；冷却中仍归原主、不能喷漆，结束后主人再守 `CAPTURE.GuardSec` 即再产出 |
+| `TURF.DeliverSec` / `TURF.DeliveryRadiusCm` | s/Sec；cm/Cm | 1.5 / 250 | 携带者在投递口圈内连续站满即交付 +1 分；离圈、死亡、硬控中断，不按人数暂停 |
+| `TURF.DropKeepSec` / `TURF.PickupRadiusCm` | s/Sec；cm/Cm | 15 / 150 | 携带者死亡或离开时徽章原地掉落并公开保留这么久；存活非保护者走进拾取半径即拾取 |
+| `TURF.RespawnSec` | s/Sec | 8 | 终局无限复活的等待，回本人入场口 |
+| `SHOWDOWN.KillHealMaxHPRatio` / `SHOWDOWN.KillMomentum` | ratio/R4；momentum | 0.35 / 50 | 终局不给经验；击杀参赛者的人回复最大生命的 35% 并得到 50 劲（平衡观察项） |
+| `MATCH.FieldSegmentSec` | s/Sec | 160 | 三段定时野外各 160 s；野外进度 T 只在野外推进，休息暂停 T；R3 返场十秒后开放终局地盘 |
 | `REST.OpeningBuildSec` | s/Sec | 35 | 开局 R0 构筑/试招窗；所有真人准备后立即结束 |
-| `REST.BuildSec` / `REST.FinalBuildSec` | s/Sec | 65 / 65 | R1–R3 的构筑与试招窗，所有真人就绪后提前收束，R1、R2 保留 PK 报名窗 |
+| `REST.BuildSec` | s/Sec | 65 | R1–R3 的构筑与试招窗，所有真人就绪后提前收束，R1、R2 保留 PK 报名窗 |
 | `REST.SignupSec` | s/Sec | 10 | R1、R2 配装的最后这么久兼作 PK 报名窗；全员准备提前结束时保留 |
 | `REST.DrawSec` / `REST.BettingSec` / `REST.PKReadySec` | s/Sec | 0 / 10 / 3 | PK 公布赛制与押注合并为 10 s 押注步骤，随后 3 s 准备（锁输入） |
 | `REST.PKMaxSec` | s/Sec | 45 | PK 对打上限；提前分出胜负即结束 |
@@ -199,7 +196,7 @@ Ready比较用原始时间或安全的floor当前毫秒，不能用ceil当前桶
 | `OBJECTIVE.FlagWindowSec` / `FlagRadiusCm` / `FlagSpraySec` | s, cm, s | 30 / 200 / 3 | 野外 1、3 的小迷你旗：开放 30 s，半径 200 cm，独自累计喷漆 3 s 获胜（规则同旗杆喷漆） |
 | `OBJECTIVE.FlagCardOffer` | Count | 3 | 小迷你旗胜者的牌选组大小 |
 | `OBJECTIVE.ArenaSec` / `ArenaRadiusCm` | s, cm | 40 / 900 | 野外 2 的擂台：以旗杆为中心，开放 40 s，只计双方都在圈内的参赛者伤害 |
-| `OBJECTIVE.ArenaCardOffer` | Count | 5 | 擂台胜者的牌选组大小；擂台胜者另在 R3 多一个终局改装候选 |
+| `OBJECTIVE.ArenaCardOffer` | Count | 5 | 擂台胜者的牌选组大小 |
 | `LIFE.ProtectionSec` | s/Sec | 3 | 短暂移动/读局时间；不能计入“必需回防延迟”，合法主动可以提前解除 |
 
 相对高度取双方实际支撑面，不能用世界高度分层、模型名字、身体动画或镜头高度代替。
@@ -696,22 +693,11 @@ Boss 最后一击给一组传说三选一，再给一组**构筑牌五选一**�
 全房地图构筑机会上限 6 空投 + 1 Boss + 6 营地标记 = 13 份。公开视图列出当前（或上一段）标记的段号、类别、营地、位置、状态
 （已标记/已领走/已失效）与起止 T，不公开领取者。内容校验要求公开时刻落在段内、两类营地各至少两处。未经平衡验证。
 
-### 4.7 终局改装
+### 4.7 终局抢地盘
 
-`final_mods` 是独立于角色主动与 `cards` 的八项规则目录，八项全部普适：不绑定来源、不看构筑。R3（独立配装窗 `REST.FinalBuildSec = 20s`）每人从八项中无放回均匀抽三项（击杀画饼老板或赢得擂台多一项，最多一次），一局只选一项；揭示后固定，选择及其公开展示见 App Spec §2.1、规则见 §2.2。每项只改终局的胜负或旗杆规则，不造成伤害、不改构筑数值。终局棘轮（`SHOWDOWN.SprayRatchetSec = [1.15s, 2.3s]`、`SHOWDOWN.GuardRatchetSec = [7s, 14s]`）与终局基础击杀守护时间（`SHOWDOWN.KillGuardBonusSec = 4s`）统一由 `content.json` 参数化驱动。
-
-| ID / 名称 | 参数 | 规则 |
-| --- | --- | --- |
-| `final_hit_and_run` 打一枪换个地方 | `sprays` 4，`fade` 4s | 累计成功喷漆 4 次即胜；其涂鸦不计守护，4s 后褪色、旗杆无主；须离开喷漆区后才能再喷；每次成功喷漆把 `fade` 计入历史守护（超时排名用） |
-| `final_clear_out` 清场 | — | 旗杆解锁后，其他仍在局的参赛者同时处于死亡而持有者存活的那一刻立即获胜；复活保护者算活人 |
-| `final_kill_seconds` 人头换秒 | `guard` 3s | 每击杀一名参赛者额外 +3s 历史守护；当时是涂鸦主人则额外 +3s 当前守护（叠加于终局基础击杀 +4s 守护之上） |
-| `final_usurp` 篡位 | — | 击杀主旗杆涂鸦主人时，涂鸦归持有者并继承其当前守护进度 |
-| `final_carry_flag` 扛旗跑路 | — | 持有者是涂鸦主人期间，主旗杆与喷漆区跟随其移动；封街圈圆心不跟随 |
-| `final_cage` 铁笼 | `duration` 5s，`hp` 600 | 喷上涂鸦的瞬间在喷漆区边界升起 5s 围栏：只挡身体，不挡远程与范围技能；除持有者外的人隔着围栏打出的原始伤害（普攻、飞过的技能弹道、碰到围栏的范围）累计 600 时围栏提前碎掉 |
-| `final_private_pole` 私人旗杆 | `spray` 3.5s，`guard` 28s，`radius` 280cm | 入场口旁只有持有者能喷的小旗杆，守满即胜；他人进圈冻结守护；不计喷漆次数，超时结算时按有效守点百分比（`max(主旗杆/20s, 私人旗杆/28s)`）参与比较 |
-| `final_double_yellow` 双黄线 | `radius` 220cm | 持有者是主旗杆涂鸦主人期间，喷漆区半径为 220cm |
-
-同一结算时刻多人达成时，守护满 > 喷漆次数满 > 清场，同一条件仍并列则无人获胜。超时裁决在存活、在局、非复活保护且有贡献的参赛者中依次比较**有效守点完成百分比 → 终局击杀数 → 终局伤害**，仍并列则无人获胜。
+终局没有改装目录，也没有终局专属卡牌或按键；规则见 App Spec §2.2，数值见上表 `CAPTURE.*`、`SHOWDOWN.*`、`TURF.*`。
+场地是 3 块地盘（`final_turf_0..2`）与 2 个投递口（`final_delivery_0..1`），复用终局区现有墙体与掩体灰盒。
+击杀回血与回劲、`takedown_reset` 的刷新连锁、得分间隔、地盘僵局时长、运输成功率与拦截地点、各主构筑胜率是平衡观察项，未经平衡验证。
 
 ## 6. 经验、营地和发育供给
 
