@@ -386,11 +386,11 @@
       "position_cm": {
         "x": {
           "denominator": 1,
-          "numerator": 11500
+          "numerator": 13400
         },
         "y": {
           "denominator": 1,
-          "numerator": 2500
+          "numerator": 2950
         },
         "z": {
           "denominator": 1,
@@ -405,11 +405,11 @@
       "position_cm": {
         "x": {
           "denominator": 1,
-          "numerator": 14500
+          "numerator": 13400
         },
         "y": {
           "denominator": 1,
-          "numerator": -2500
+          "numerator": -2950
         },
         "z": {
           "denominator": 1,
@@ -576,11 +576,11 @@
       "position_cm": {
         "x": {
           "denominator": 1,
-          "numerator": 13000
+          "numerator": 14400
         },
         "y": {
           "denominator": 1,
-          "numerator": 3500
+          "numerator": 950
         },
         "z": {
           "denominator": 1,
@@ -595,11 +595,11 @@
       "position_cm": {
         "x": {
           "denominator": 1,
-          "numerator": 13000
+          "numerator": 14400
         },
         "y": {
           "denominator": 1,
-          "numerator": -3500
+          "numerator": -950
         },
         "z": {
           "denominator": 1,
@@ -614,11 +614,11 @@
       "position_cm": {
         "x": {
           "denominator": 1,
-          "numerator": 13000
+          "numerator": 12900
         },
         "y": {
           "denominator": 1,
-          "numerator": 0
+          "numerator": 250
         },
         "z": {
           "denominator": 1,
@@ -39067,5 +39067,5 @@
   },
   "projection_revision": 5,
   "schema_version": 5,
-  "source_sha256": "e8d527347e2fa70f6000c8de3ff39ac6d76ed49b1d563ffaaacb5ed405ed0af8"
+  "source_sha256": "b928205a1ad7396e2d4b6c9b845963292a6e122906cb04a33317eedc83abc115"
 }

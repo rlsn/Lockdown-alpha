@@ -15,9 +15,9 @@
     "contract": {
       "projection_revision": 5,
       "schema_version": 5,
-      "sha256": "a650c75d42103bddebcef049f0e826bff132e23618d43ce118f7b046f1cce554"
+      "sha256": "c40973088867db7d035cd91b72c264ca6a8bf60725099b3b5127bdd67b649a70"
     },
     "file": "world.json",
-    "sha256": "ef50ca7a3924c14547dfecaacdd45dc473f23cc674859295549bb320f9bb361e"
+    "sha256": "a020c09bc2a872cea4d50dc5f358f4fceea847d183a90eec306ae6b6bbbf3eca"
   }
 }
