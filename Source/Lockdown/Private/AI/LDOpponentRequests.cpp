@@ -293,20 +293,6 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
         Out.Kind = ELDBuildCommandKind::Respec;
         Out.PointCounts = Intent.PointCounts;
         break;
-    case ELDOpponentBuildKind::FinalMod:
-    {
-        const FName Option(*Intent.Option);
-        if (!Progression.bFinalModPending || Progression.FinalModOfferId != Intent.OfferId
-            || !Progression.FinalModOptions.Contains(Option) || !FLDDefinitionWire::Encode(Option, Out.Option))
-        {
-            Out = FLDBuildCommand();
-            return Fail(Error, TEXT("The final mod is no longer open or the option is not one of it."));
-        }
-        Out.Kind = ELDBuildCommandKind::FinalMod;
-        Out.OfferId = Intent.OfferId;
-        Out.Slot = FLDBuildCommand::AnySlot;
-        break;
-    }
     default:
         return Fail(Error, TEXT("The build intent has an unknown kind."));
     }

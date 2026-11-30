@@ -263,8 +263,7 @@ struct FContext
         {
             if (POI.Kind == ELDOpponentPOIKind::Capture && !Capture) { Capture = &POI; }
         }
-        // The final field's zone may be resized (final_double_yellow); the public radius is what counts.
-        CaptureRadiusCm = Frame.Public.PoleRadiusCm > 0 ? double(Frame.Public.PoleRadiusCm) : ToDouble(Content.Parameters.CaptureRadiusCm);
+        CaptureRadiusCm = ToDouble(Content.Parameters.CaptureRadiusCm);
         AirdropRadiusCm = ToDouble(Content.Parameters.AirdropPickupRadiusCm);
         RecoveryRadiusCm = ToDouble(Content.Parameters.CampClearOrbRadiusCm);
         ObjectiveReachCm = ToDouble(Content.Parameters.AI.ObjectiveReachCm);
@@ -1145,160 +1144,97 @@ bool CircleBody(const FContext& C, bool bUrgent, FLDOpponentBodyIntent& Out)
 
 const FLDOpponentUnit* SelectEngageTarget(const FContext& C);
 
-// A walk to a ground point of the final arena, clicked on the flagpole's surface; a live point walk is kept until it ends.
-FLDOpponentBodyIntent MoveToPoint(const FContext& C, const FVector& Point)
+// Turf Rush (App Spec §2.2), read only from the public view and the own sight. A carrier walks to the nearest delivery gate
+// and channels there, hitting only what is in attack range; otherwise the body picks up a dropped emblem near it, chases a
+// visible carrier, waits at the gate nearest an unseen carrier's public marker, or works a turf: its own first, then the
+// nearest that is not cooling, spread across the room by a per-body preference. False leaves the ordinary flagpole play.
+FLDOpponentBodyIntent WalkToTurfPoint(const FContext& C, const FVector& Point)
 {
-    FLDOpponentBodyIntent Body;
     const auto& Order = C.Frame.Order;
-    if (Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI.IsNone()) { return Hold(C); }
-    // Refused point walks wait out their own retry budget instead of being resent every decision.
+    if (Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI.IsNone()
+        && FVector::Dist2D(C.State.TurfWalkCm, Point) < 150.) { return Hold(C); }
     const FLDOpponentRetryKey Key = FContext::PathKey(TEXT("final_point"));
     if (!C.CanWalk() || !C.CanAttempt(Key)) { return Hold(C); }
+    FLDOpponentBodyIntent Body;
     Body.Kind = EBody::MoveGround;
     Body.Point = Point;
     Body.Surface = C.Capture->SurfaceId;
     Body.Key = Key;
+    C.State.TurfWalkCm = Point;
     return Body;
 }
 
-// The minimal play of the public final mods in the final field (content §4.7), read only from the public view: a weak body
-// keeps away from a usurp or clear-out holder, nobody presses into a standing fence, a carrier runs from enemies inside the
-// safe ring, a hit-and-run sprayer leaves the zone, a rival's private flagpole near its guard gets frozen, a private-pole
-// holder works his own pole, and kill-seconds or clear-out holders hunt. False leaves the ordinary flagpole play.
-bool FinalModBody(const FContext& C, FLDOpponentBodyIntent& Out)
+bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out)
 {
     const FLDOpponentPublicMatch& Public = C.Frame.Public;
-    const FName Mine = Public.FinalModOf(C.Self.ContenderId);
+    if (Public.Turfs.IsEmpty() || Public.Gates.IsEmpty() || !C.Capture) { return false; }
+    const FGuid& Me = C.Self.ContenderId;
     const FVector& Foot = C.Self.FootCm;
-    const auto Clamp = [&Public](FVector Point)
+    const auto NearestGate = [&Public](const FVector& From)
     {
-        const FVector Offset = Point - Public.ArenaCentreCm;
-        if (Public.SafeRadiusCm > 0 && Offset.Size2D() > Public.SafeRadiusCm)
-        { Point = Public.ArenaCentreCm + Offset.GetSafeNormal2D() * Public.SafeRadiusCm; Point.Z = Public.ArenaCentreCm.Z; }
-        return Point;
-    };
-    const auto Away = [&](const FVector& From, double Distance)
-    {
-        FVector Direction = (Foot - From).GetSafeNormal2D();
-        if (Direction.IsNearlyZero()) { Direction = (Foot - Public.ArenaCentreCm).GetSafeNormal2D(); }
-        if (Direction.IsNearlyZero()) { Direction = FVector::ForwardVector; }
-        return Clamp(Foot + Direction * Distance);
-    };
-    const FLDOpponentUnit* Nearest = nullptr;
-    for (const FLDOpponentUnit* Enemy : C.Enemies)
-    {
-        if (!Enemy->bProtected && (!Nearest || C.Distance(Enemy->FootCm) < C.Distance(Nearest->FootCm))) { Nearest = Enemy; }
-    }
-    // A weak body steps away from a visible holder whose kill would take its graffiti or finish a clear-out.
-    if (!RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, C.AI.RetreatHPBp))
-    {
-        for (const FLDOpponentUnit* Enemy : C.Enemies)
+        const FLDDeliveryGateView* Best = nullptr;
+        for (const FLDDeliveryGateView& Gate : Public.Gates)
         {
-            const FName Mod = Public.FinalModOf(Enemy->ContenderId);
-            if ((Mod == TEXT("final_usurp") || Mod == TEXT("final_clear_out")) && C.Distance(Enemy->FootCm) <= C.AcquireRadiusCm)
-            {
-                ForgetTarget(C.State);
-                Out = MoveToPoint(C, Away(Enemy->FootCm, 600.));
-                return true;
-            }
+            if (!Best || FVector::Dist2D(From, Gate.CentreCm) < FVector::Dist2D(From, Best->CentreCm)) { Best = &Gate; }
         }
-    }
-    // A standing fence keeps outsiders out: chase only enemies outside it, hit one inside only from where it stands
-    // (in attack range, no walk), otherwise stop and wait for the fence to fall.
-    if (Public.CageUntilMs > C.Now && FVector::Dist2D(Foot, Public.CageCentreCm) > Public.CageRadiusCm)
+        return Best;
+    };
+    const auto IsCarrier = [&Public](const FGuid& Id) { return Public.Emblems.ContainsByPredicate([&Id](const FLDEmblemView& Row) { return Row.Carrier == Id; }); };
+    if (IsCarrier(Me))
     {
-        const FLDOpponentUnit* Outside = nullptr;
-        const FLDOpponentUnit* InReach = nullptr;
-        for (const FLDOpponentUnit* Enemy : C.Enemies)
-        {
-            if (Enemy->bProtected || HandleSuppressed(C, *Enemy)) { continue; }
-            const bool bCaged = FVector::Dist2D(Enemy->FootCm, Public.CageCentreCm) <= Public.CageRadiusCm;
-            if (!bCaged && (!Outside || C.Distance(Enemy->FootCm) < C.Distance(Outside->FootCm))) { Outside = Enemy; }
-            if (bCaged && C.Distance(Enemy->FootCm) <= C.AttackRangeCm) { InReach = Enemy; }
-        }
-        if (Outside) { Out = EngageBody(C, *Outside); return true; }
-        if (InReach) { Out = AttackBody(C, *InReach); return true; }
+        const FLDDeliveryGateView* Gate = NearestGate(Foot);
         ForgetTarget(C.State);
-        Out = Halt(C);
-        return true;
-    }
-    const bool bOwner = Public.Owner.IsValid() && Public.Owner == C.Self.ContenderId;
-    // The carrier's flagpole follows him: he keeps away from enemies, never beyond the arena's last safe ring.
-    if (bOwner && Mine == TEXT("final_carry_flag") && Public.CageUntilMs <= C.Now)
-    {
-        if (Nearest && C.Distance(Nearest->FootCm) <= C.AcquireRadiusCm)
-        {
-            ForgetTarget(C.State);
-            Out = MoveToPoint(C, Away(Nearest->FootCm, 500.));
-            return true;
-        }
-        Out = Halt(C);
-        return true;
-    }
-    // A hit-and-run graffiti has no guard: its sprayer leaves the zone at once to spray again.
-    if (bOwner && Mine == TEXT("final_hit_and_run") && Public.FadeAtMs > 0)
-    {
-        if (C.bInsideCircle)
-        {
-            // The first exit around the pole that is still outside the zone once kept inside the safe ring.
-            ForgetTarget(C.State);
-            const FVector Pole = C.Capture->FootCm;
-            const double Reach = C.CaptureRadiusCm + 200.;
-            FVector Away0 = (Foot - Pole).GetSafeNormal2D();
-            if (Away0.IsNearlyZero()) { Away0 = (Public.ArenaCentreCm - Pole).GetSafeNormal2D(); }
-            if (Away0.IsNearlyZero()) { Away0 = FVector::ForwardVector; }
-            for (int32 Turn = 0; Turn < 8; ++Turn)
-            {
-                const FVector Exit = Clamp(Pole + Away0.RotateAngleAxis(45. * Turn, FVector::UpVector) * Reach);
-                if (FVector::Dist2D(Exit, Pole) > C.CaptureRadiusCm + 50.) { Out = MoveToPoint(C, Exit); return true; }
-            }
-            Out = Halt(C);
-            return true;
-        }
-        Out = Halt(C);
-        return true;
-    }
-    // A rival's private flagpole is frozen by standing in it once its graffiti has a third of its guard.
-    for (const FLDPrivatePoleView& Pole : Public.PrivatePoles)
-    {
-        if (Pole.Holder == C.Self.ContenderId || !Pole.bGraffiti) { continue; }
-        const int64 Kept = Pole.GuardDueAtMs > 0 ? Pole.GuardMs - (Pole.GuardDueAtMs - C.Now) : Pole.GuardKeptMs;
-        if (Kept * 3 < Pole.GuardMs) { continue; }
-        if (FVector::Dist2D(Foot, Pole.CentreCm) > Pole.RadiusCm * .6) { Out = MoveToPoint(C, Pole.CentreCm); return true; }
-        // Staying in freezes it: hit only what is in attack range without walking, never chase out of the zone.
+        if (FVector::Dist2D(Foot, Gate->CentreCm) > Gate->RadiusCm * .5) { Out = WalkToTurfPoint(C, Gate->CentreCm); return true; }
         for (const FLDOpponentUnit* Enemy : C.Enemies)
         {
             if (!Enemy->bProtected && !HandleSuppressed(C, *Enemy) && C.Distance(Enemy->FootCm) <= C.AttackRangeCm)
             { Out = AttackBody(C, *Enemy); return true; }
         }
-        ForgetTarget(C.State);
         Out = Halt(C);
         return true;
     }
-    // A private-pole holder sprays and guards his own pole, fighting only who comes in.
-    if (Mine == TEXT("final_private_pole"))
+    const FLDEmblemView* Drop = nullptr;
+    for (const FLDEmblemView& Row : Public.Emblems)
     {
-        if (const FLDPrivatePoleView* Own = Public.PrivatePoles.FindByPredicate([&C](const FLDPrivatePoleView& Pole)
-            { return Pole.Holder == C.Self.ContenderId; }))
+        if (!Row.Carrier.IsValid() && C.Distance(Row.PositionCm) <= C.AcquireRadiusCm
+            && (!Drop || C.Distance(Row.PositionCm) < C.Distance(Drop->PositionCm))) { Drop = &Row; }
+    }
+    if (Drop) { ForgetTarget(C.State); Out = WalkToTurfPoint(C, Drop->PositionCm); return true; }
+    for (const FLDOpponentUnit* Enemy : C.Enemies)
+    {
+        if (!Enemy->bProtected && !HandleSuppressed(C, *Enemy) && IsCarrier(Enemy->ContenderId)) { Out = EngageBody(C, *Enemy); return true; }
+    }
+    const bool bOwnsTurf = Public.Turfs.ContainsByPredicate([&Me](const FLDTurfView& Turf) { return Turf.Owner == Me; });
+    if (!bOwnsTurf)
+    {
+        for (const FLDEmblemView& Row : Public.Emblems)
         {
-            if (FVector::Dist2D(Foot, Own->CentreCm) > Own->RadiusCm * .6) { Out = MoveToPoint(C, Own->CentreCm); return true; }
-            for (const FLDOpponentUnit* Enemy : C.Enemies)
-            {
-                if (!Enemy->bProtected && FVector::Dist2D(Enemy->FootCm, Own->CentreCm) <= Own->RadiusCm)
-                { Out = EngageBody(C, *Enemy); return true; }
-            }
+            if (!Row.Carrier.IsValid() || C.Distance(Row.PositionCm) > 2. * C.AcquireRadiusCm) { continue; }
+            const FLDDeliveryGateView* Gate = NearestGate(Row.PositionCm);
+            if (FVector::Dist2D(Foot, Gate->CentreCm) > Gate->RadiusCm) { ForgetTarget(C.State); Out = WalkToTurfPoint(C, Gate->CentreCm); return true; }
             ForgetTarget(C.State);
             Out = Halt(C);
             return true;
         }
     }
-    // Kills win time or the match: these holders hunt whatever enemy they see.
-    if ((Mine == TEXT("final_kill_seconds") || Mine == TEXT("final_clear_out")) && Nearest && !bOwner)
+    const FLDTurfView* Best = nullptr;
+    double BestCost = 0;
+    for (const FLDTurfView& Turf : Public.Turfs)
     {
-        Out = EngageBody(C, *Nearest);
-        return true;
+        double Cost = FVector::Dist2D(Foot, Turf.CentreCm) + double((GetTypeHash(Me) + 7919u * Turf.Index) % 1200u);
+        if (Turf.Owner == Me) { Cost -= 2000.; }
+        if (Turf.CircleState == ELDCircleState::Cooling) { Cost += double(FMath::Max<int64>(0, Turf.CoolUntilMs - C.Now)) * .4; }
+        if (!Best || Cost < BestCost) { Best = &Turf; BestCost = Cost; }
     }
-    return false;
+    if (FVector::Dist2D(Foot, Best->CentreCm) > Best->RadiusCm * .5) { ForgetTarget(C.State); Out = WalkToTurfPoint(C, Best->CentreCm); return true; }
+    for (const FLDOpponentUnit* Enemy : C.Enemies)
+    {
+        if (!Enemy->bProtected && !HandleSuppressed(C, *Enemy) && FVector::Dist2D(Enemy->FootCm, Best->CentreCm) <= Best->RadiusCm)
+        { Out = EngageBody(C, *Enemy); return true; }
+    }
+    ForgetTarget(C.State);
+    Out = Halt(C);
+    return true;
 }
 
 bool ReachedPOI(const FContext& C, FName POI)
@@ -1698,23 +1634,6 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
                 Out.Key = Key;
                 return true;
             }
-        }
-    }
-    // Take the one-time final rule before optional rest errands can consume the ready-shortened build window.
-    if (Self.FinalModOfferId.IsValid() && !Self.FinalModOptions.IsEmpty()
-        && LDProgression::CommandGate(ELDBuildCommandKind::FinalMod, Context) == ELDGrowthReason::None)
-    {
-        FLDOpponentRetryKey Key = BuildKey(ELDOpponentBuildKind::FinalMod);
-        Key.Target = Self.FinalModOfferId;
-        if (State.Failures.CanAttempt(Key, Print, Now))
-        {
-            // Every final mod is universal: a uniform pick, fixed by the server-random offer identity.
-            Out = FLDOpponentBuildIntent();
-            Out.Kind = ELDOpponentBuildKind::FinalMod;
-            Out.OfferId = Self.FinalModOfferId;
-            Out.Option = Self.FinalModOptions[int32(GetTypeHash(Self.FinalModOfferId) % uint32(Self.FinalModOptions.Num()))];
-            Out.Key = Key;
-            return true;
         }
     }
     // Spec §13: the card offer is always resolved by a pick (installed on its default place when a slot is free).
@@ -3411,20 +3330,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         FLDOpponentBodyIntent Intent;
         EndVisit(State, false);
         State.bRecovering = false;
-        // B01 T04-03: once the street closure runs, a body outside the current ring (or about to be passed by it) walks
-        // back in before anything else; outside it only loses health.
-        const double Street = double(Frame.Public.StreetRadiusCm);
-        const FVector FromCentre = (Self.FootCm - Frame.Public.ArenaCentreCm) * FVector(1, 1, 0);
-        if (Street > 0 && C.Now >= Frame.Public.ClosureAtMs && FromCentre.Size() > Street - StreetRingMarginCm)
-        {
-            ForgetTarget(State);
-            FVector Inside = Frame.Public.ArenaCentreCm
-                + FromCentre.GetSafeNormal() * FMath::Max(0., Street - 2. * StreetRingMarginCm);
-            Inside.Z = Frame.Public.ArenaCentreCm.Z;
-            Body(MoveToPoint(C, Inside));
-            return Finish(EMode::Contest, EReason::ContestCapture);
-        }
-        if (C.bCaptureOpen && FinalModBody(C, Intent)) { Body(Intent); }
+        if (TurfBody(C, Intent)) { Body(Intent); }
         else if (CircleBody(C, true, Intent)) { Body(Intent); }
         else { Body(Halt(C)); }
         return Finish(EMode::Contest, EReason::ContestCapture);

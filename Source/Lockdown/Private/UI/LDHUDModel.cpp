@@ -387,15 +387,9 @@ LDHUD::FTimelineView LDHUD::TimelineBanner(const FLDPublicMatchView& Public,cons
     }
     case ELDMatchStage::FinalField:
         if(!Public.Showdown.bStarted){View.Headline=LDTerms::FinalField;return View;}
-        View.Headline=FString(TEXT("终局争旗 · "))+(bClock?Clock(Public.Showdown.EndsAtMs-NowMs):FString(TEXT("时间同步中")));
+        View.Headline=FString(TEXT("抢地盘 · "))+(bClock?Clock(Public.Showdown.EndsAtMs-NowMs):FString(TEXT("时间同步中")));
         if(Timeline.bCountdownPaused){View.Headline+=TEXT(" · 计时已暂停");}
-        if(Public.Showdown.bStarted&&bClock)
-        {
-            if(NowMs>=Public.Showdown.EndsAtMs-10000){View.Detail=TEXT("最后十秒");}
-            else if(NowMs>=Public.Showdown.ClosureAtMs){View.Detail=TEXT("封街收缩中 · 圈外持续受伤");}
-            else{View.Detail=FString::Printf(TEXT("封街倒计时 %lld 秒"),Seconds(Public.Showdown.ClosureAtMs-NowMs));}
-            if(NowMs>=Public.Showdown.RespawnsCloseAtMs){View.Detail+=TEXT(" · 不再接受新复活");}
-        }
+        if(bClock&&NowMs>=Public.Showdown.EndsAtMs-10000){View.Detail=TEXT("最后十秒");}
         return View;
     case ELDMatchStage::Rest:
         break;
@@ -747,9 +741,7 @@ LDHUD::FCircleView LDHUD::Circle(const FLDPublicMatchView& Public,const FString&
         if(Public.GraffitiOwner.IsValid())
         {
             View.Owner=LDTerms::GraffitiOf(OwnerName.IsEmpty()?FString(TEXT("未列名参赛者")):OwnerName);
-            // final_hit_and_run: a guardless graffiti only counts down to its fade.
-            if(Public.FadeAtMs>0){GuardState=!bClock?FString(TEXT("褪色同步中")):FString(LDTerms::GraffitiFades)+TEXT(" ")+TenthsUp(Public.FadeAtMs-NowMs);}
-            else if(Public.CircleState!=ELDCircleState::Guarded)
+            if(Public.CircleState!=ELDCircleState::Guarded)
             {
                 GuardState=Public.CircleState==ELDCircleState::Empty?LDTerms::GuardAway:LDTerms::GuardPaused;
                 if(GuardMs>0)
@@ -947,22 +939,21 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             const FString OwnerName=bOwnGraffiti?FString(TEXT("你")):Name(Public.GraffitiOwner);
             const FString Owner=OwnerName.IsEmpty()?FString(TEXT("未列名参赛者")):OwnerName;
             const bool bNewOwner=Public.GraffitiOwner.IsValid()&&Public.GraffitiOwner!=GraffitiOwner;
-            // final_usurp: the authority says how the new owner got it.
-            const FString OwnerMod=PublicFinalMod(Public,Public.GraffitiOwner,In.Content);
-            const bool bUsurp=bNewOwner&&Public.GraffitiCause==ELDGraffitiCause::Usurped;
-            if(bUsurp){Add(LDTerms::Usurped(Owner),bOwnGraffiti);}
-            else if(bNewOwner){Add(LDTerms::GraffitiSprayed(LDTerms::HolderWithMod(Owner,OwnerMod)),bOwnGraffiti);}
-            if(FadeAtMs>0&&Public.FadeAtMs==0&&!Public.GraffitiOwner.IsValid()){Add(LDTerms::GraffitiFaded,false);}
-            if(Public.CageUntilMs!=0&&Public.CageUntilMs!=CageUntilMs){Add(LDTerms::CageUp(Owner),bOwnGraffiti);}
-            else if(Public.CageUntilMs==0&&CageUntilMs!=0){Add(LDTerms::CageDown,false);}
-            const bool bAwayNow=Public.Showdown.bStarted&&!Public.PoleCentreCm.Equals(Public.Showdown.CentreCm,1.);
-            if(bAwayNow&&!bPoleAway&&Public.GraffitiOwner.IsValid()){Add(LDTerms::PoleCarried(Owner),bOwnGraffiti);}
-            for(const FLDPrivatePoleView& Pole:Public.PrivatePoles)
+            if(bNewOwner&&!Public.Showdown.bStarted){Add(LDTerms::GraffitiSprayed(Owner),bOwnGraffiti);}
+            // Turf Rush: an emblem minted, picked up, dropped or delivered (App Spec §2.2).
+            const auto Who=[&](const FGuid& Id){const FString N=In.Self.IsValid()&&Id==In.Self?FString(TEXT("你")):Name(Id);return N.IsEmpty()?FString(TEXT("未列名参赛者")):N;};
+            for(const FLDEmblemView& Emblem:Public.Emblems)
             {
-                if(!Pole.bGraffiti||PrivateSprayed.Contains(Pole.Holder)){continue;}
-                const bool bOwn=In.Self.IsValid()&&Pole.Holder==In.Self;
-                const FString Holder=bOwn?FString(TEXT("你")):Name(Pole.Holder);
-                Add(LDTerms::PrivatePoleSprayed(Holder.IsEmpty()?FString(TEXT("未列名参赛者")):Holder),bOwn);
+                const FGuid* Before=EmblemCarriers.Find(Emblem.Serial);
+                const bool bOwn=In.Self.IsValid()&&Emblem.Carrier==In.Self;
+                if(!Before&&Emblem.Carrier.IsValid()){Add(LDTerms::EmblemMinted(Who(Emblem.Carrier),TCHAR('A'+Emblem.SourceTurf)),bOwn);}
+                else if(Before&&!Before->IsValid()&&Emblem.Carrier.IsValid()){Add(LDTerms::EmblemPicked(Who(Emblem.Carrier)),bOwn);}
+                else if(Before&&Before->IsValid()&&!Emblem.Carrier.IsValid()){Add(LDTerms::EmblemDropped(Who(*Before)),In.Self.IsValid()&&*Before==In.Self);}
+            }
+            for(const FLDTurfScoreView& Row:Public.Scores)
+            {
+                if(Row.Score>TurfScores.FindRef(Row.Contender))
+                {Add(LDTerms::EmblemDelivered(Who(Row.Contender),Row.Score,Public.Showdown.WinScore),In.Self.IsValid()&&Row.Contender==In.Self);}
             }
         }
         bPrimed=true;Phase=Public.Phase;AirdropSerial=Public.Airdrop.Serial;AirdropPhase=Public.Airdrop.Phase;BossPhase=Public.Boss.Phase;
@@ -973,10 +964,9 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             else if(Marker.Kind==ELDFieldMarkerKind::Elite){MarkerPhases[1]=Marker.Phase;}
         }
         Leader=Public.Leader.Leader;RunnerUp=Public.Leader.RunnerUp;GraffitiOwner=Public.GraffitiOwner;GuardKeptMs=Public.GuardKeptMs;GuardDueAtMs=Public.GuardDueAtMs;
-        FadeAtMs=Public.FadeAtMs;CageUntilMs=Public.CageUntilMs;
-        bPoleAway=Public.Showdown.bStarted&&!Public.PoleCentreCm.Equals(Public.Showdown.CentreCm,1.);
-        PrivateSprayed.Reset();
-        for(const FLDPrivatePoleView& Pole:Public.PrivatePoles){if(Pole.bGraffiti){PrivateSprayed.Add(Pole.Holder);}}
+        EmblemCarriers.Reset();TurfScores.Reset();
+        for(const FLDEmblemView& Emblem:Public.Emblems){EmblemCarriers.Add(Emblem.Serial,Emblem.Carrier);}
+        for(const FLDTurfScoreView& Row:Public.Scores){TurfScores.Add(Row.Contender,Row.Score);}
     }
     for(FEventLine& Line:Shown)
     {
@@ -1064,16 +1054,12 @@ FString LDHUD::ResultHeadline(const FLDResultView& Result,const FString& WinnerN
 {
     switch(Result.Reason)
     {
-    case ELDMatchEndReason::GuardSucceeded:
-        return Result.Winner.IsValid()?FString(TEXT("守护成功 · "))+LDTerms::Crowned(WinnerName.IsEmpty()?FString(TEXT("未列名参赛者")):WinnerName):FString(LDTerms::NoWinner);
+    case ELDMatchEndReason::ScoreReached:
+        return LDTerms::Crowned(WinnerName.IsEmpty()?FString(TEXT("未列名参赛者")):WinnerName);
     case ELDMatchEndReason::HostEnded: return FString(TEXT("房主结束了本局 · "))+LDTerms::NoCapture;
-    case ELDMatchEndReason::ObjectiveTimeout:
-        return Result.Winner.IsValid()?FString(TEXT("终局时间到 · 目标贡献获胜 · "))+WinnerName:TEXT("终局时间到 · 无合格的唯一胜者");
-    case ELDMatchEndReason::NoChampion: return TEXT("终局结束 · 没有存活的合格冠军");
-    case ELDMatchEndReason::SprayCount:
-        return LDTerms::SprayCountWin(WinnerName.IsEmpty()?FString(TEXT("未列名参赛者")):WinnerName);
-    case ELDMatchEndReason::ClearOut:
-        return LDTerms::ClearOutWin(WinnerName.IsEmpty()?FString(TEXT("未列名参赛者")):WinnerName);
+    case ELDMatchEndReason::ScoreTimeout:
+        return FString(TEXT("抢地盘时间到 · 徽章最多 · "))+(WinnerName.IsEmpty()?FString(TEXT("未列名参赛者")):WinnerName);
+    case ELDMatchEndReason::NoChampion: return TEXT("抢地盘结束 · 没有唯一的胜者");
     default: return TEXT("对局结束 · 原因未知");
     }
 }
@@ -1094,11 +1080,84 @@ TArray<LDHUD::FScoreLine> LDHUD::Scoreboard(const FLDKillFeedView& Feed,uint32 G
     Lines.StableSort([](const FScoreLine& A,const FScoreLine& B){return A.Kills!=B.Kills?A.Kills>B.Kills:A.Deaths<B.Deaths;});
     return Lines;
 }
-FString LDHUD::PublicFinalMod(const FLDPublicMatchView& Public,const FGuid& Contender,const FLDDemoContentDefinitions* Content)
+LDHUD::FCircleView LDHUD::TurfCircle(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<FString(const FGuid&)> NameOf,
+    bool bClock,int64 NowMs)
 {
-    const FLDFinalModHolderView* Row=Contender.IsValid()?Public.FinalMods.FindByPredicate([&Contender](const FLDFinalModHolderView& Each)
-        {return Each.Contender==Contender;}):nullptr;
-    return Row?ContentName(Content,Row->Mod.ToString()):FString();
+    FCircleView View;
+    const FLDShowdownView& Final=Public.Showdown;
+    const auto Who=[&](const FGuid& Id)
+    {
+        if(Self.IsValid()&&Id==Self){return FString(TEXT("你"));}
+        const FString Name=NameOf(Id);
+        return Name.IsEmpty()?FString(TEXT("未列名参赛者")):Name;
+    };
+    if(Public.Phase==ELDMatchPhase::Development)
+    {
+        View.Head=FString(TEXT("地盘解锁 · "))+(!bClock?FString(TEXT("同步中")):TenthsUp(Public.OpenAtMs-NowMs));
+        View.Line=View.Head;
+        return View;
+    }
+    if(Public.Phase!=ELDMatchPhase::CaptureOpen){View.Line=PhaseLine(Public.Phase);View.Head=View.Line;return View;}
+    int32 Own=0;
+    const FLDTurfScoreView* Lead=nullptr;
+    for(const FLDTurfScoreView& Row:Public.Scores)
+    {
+        if(Self.IsValid()&&Row.Contender==Self){Own=Row.Score;}
+        if(!Lead||Row.Score>Lead->Score){Lead=&Row;}
+    }
+    View.Head=FString::Printf(TEXT("徽章 %d/%d"),Own,Final.WinScore);
+    if(Lead&&Lead->Score>0&&Lead->Contender!=Self){View.Head+=FString::Printf(TEXT(" · 领先 %s %d"),*Who(Lead->Contender),Lead->Score);}
+    TArray<FString> Chips;
+    for(const FLDTurfView& Turf:Public.Turfs)
+    {
+        FString State;
+        switch(Turf.CircleState)
+        {
+        case ELDCircleState::Cooling: State=bClock?FString(TEXT("冷却 "))+TenthsUp(Turf.CoolUntilMs-NowMs):FString(TEXT("冷却"));break;
+        case ELDCircleState::Solo: State=Who(Turf.Occupier)+TEXT(" 喷漆");break;
+        case ELDCircleState::Contested: State=TEXT("混战");break;
+        case ELDCircleState::Guarded: State=Who(Turf.Owner)+TEXT(" 守");break;
+        case ELDCircleState::Empty: State=Turf.Owner.IsValid()?Who(Turf.Owner)+TEXT("的"):FString(TEXT("空"));break;
+        default: State=TEXT("未开");break;
+        }
+        Chips.Add(FString::Printf(TEXT("%c %s"),TCHAR('A'+Turf.Index),*State));
+    }
+    View.Owner=FString::Join(Chips,TEXT(" · "));
+    const FLDEmblemView* Mine=Self.IsValid()?Public.Emblems.FindByPredicate([&Self](const FLDEmblemView& Row){return Row.Carrier==Self;}):nullptr;
+    if(Mine)
+    {
+        if(Mine->DeliverDueAtMs>0&&bClock&&Final.DeliverMs>0)
+        {
+            View.Aside=FString(TEXT("交付中 "))+TenthsUp(Mine->DeliverDueAtMs-NowMs);
+            View.bProgress=true;View.Progress=float(FMath::Clamp(1.-double(Mine->DeliverDueAtMs-NowMs)/double(Final.DeliverMs),0.,1.));
+        }
+        else{View.Aside=TEXT("你带着徽章 · 去投递口");}
+    }
+    else
+    {
+        int32 Carried=0,Ground=0;
+        for(const FLDEmblemView& Row:Public.Emblems){++(Row.Carrier.IsValid()?Carried:Ground);}
+        TArray<FString> Parts;
+        if(Carried>0){Parts.Add(FString::Printf(TEXT("%d 枚在路上"),Carried));}
+        if(Ground>0){Parts.Add(FString::Printf(TEXT("%d 枚掉在地上"),Ground));}
+        View.Aside=FString::Join(Parts,TEXT(" · "));
+        for(const FLDTurfView& Turf:Public.Turfs)
+        {
+            if(!bClock||!Self.IsValid()){break;}
+            if(Turf.CircleState==ELDCircleState::Solo&&Turf.Occupier==Self&&Turf.DueAtMs>Turf.SoloSinceMs)
+            {
+                View.bProgress=true;View.Progress=float(FMath::Clamp(double(NowMs-Turf.SoloSinceMs)/double(Turf.DueAtMs-Turf.SoloSinceMs),0.,1.));
+                break;
+            }
+            if(Turf.CircleState==ELDCircleState::Guarded&&Turf.Owner==Self&&Final.GuardMs>0)
+            {
+                View.bProgress=true;View.Progress=float(FMath::Clamp(1.-double(Turf.GuardDueAtMs-NowMs)/double(Final.GuardMs),0.,1.));
+                break;
+            }
+        }
+    }
+    View.Line=View.Head+TEXT(" · ")+View.Owner+(View.Aside.IsEmpty()?FString():FString(TEXT(" · "))+View.Aside);
+    return View;
 }
 LDHUD::FResultRowView LDHUD::ResultRow(const FLDResultRow& Row,const FGuid& Winner,const FGuid& Self)
 {
@@ -1910,45 +1969,6 @@ LDHUD::FActiveCardView LDHUD::ActiveCard(FName DefinitionId,const FLDDemoContent
     Card.bKnown=Sentence.bComplete;
     return Card;
 }
-LDHUD::FFinalModCardView LDHUD::FinalModCard(FName DefinitionId,const FLDDemoContentDefinitions* Content,const FCardStats& Stats)
-{
-    FFinalModCardView View;
-    const FString Id=DefinitionId.ToString();
-    View.Name=ContentName(Content,Id);View.Glyph=IconGlyph(View.Name);View.Detail.Name=View.Name;
-    const auto* Card=Content?Content->FinalMods.FindByPredicate([&Id](const FLDDemoFinalModDefinition& Row){return Row.Id==Id;}):nullptr;
-    const auto* Display=Content?Content->FindDisplay(Id):nullptr;
-    if(!Card||!Display){View.Detail.Body=TEXT("终局改装数据未就绪。");return View;}
-    View.IconId=Display->IconId;View.Detail.Summary=TEXT("终局改装 · 一局一次");
-    const auto Sec=[](int64 Value){return HudDecimal(double(Value)/1000.)+TEXT(" 秒");};
-    const auto Cm=[](const FLDDemoRational& Value){return HudDecimal(double(Value.Numerator)/double(Value.Denominator))+TEXT(" 厘米");};
-    (void)Stats;
-    // The hover's numbers line: every approved term of the card (content §4.7); the card face keeps only the rule sentence.
-    FString Numbers;
-    switch(Card->GetNativeId())
-    {
-    case ELDDemoFinalModId::FinalHitAndRun:
-        Numbers=FString::Printf(TEXT("累计喷上 %d 次即获胜；你的涂鸦 %s 后褪色。"),Card->Sprays,*Sec(Card->FadeMs));break;
-    case ELDDemoFinalModId::FinalKillSeconds:
-        Numbers=FString::Printf(TEXT("每次击杀 +%s 守护。"),*Sec(Card->GuardMs));break;
-    case ELDDemoFinalModId::FinalCage:
-        Numbers=FString::Printf(TEXT("围栏持续 %s。"),*Sec(Card->DurationMs));break;
-    case ELDDemoFinalModId::FinalPrivatePole:
-        Numbers=FString::Printf(TEXT("喷漆 %s，守护 %s，喷漆区半径 %s；不保证在封街终圈内。"),
-            *Sec(Card->SprayMs),*Sec(Card->GuardMs),*Cm(Card->RadiusCm));break;
-    case ELDDemoFinalModId::FinalDoubleYellow:
-        Numbers=FString::Printf(TEXT("喷漆区半径缩为 %s。"),*Cm(Card->RadiusCm));break;
-    case ELDDemoFinalModId::FinalClearOut:
-        Numbers=TEXT("复活保护中的人算活人。");break;
-    case ELDDemoFinalModId::FinalUsurp:
-        Numbers=TEXT("只对主旗杆生效；你不在喷漆区时守护照常暂停。");break;
-    case ELDDemoFinalModId::FinalCarryFlag:
-        Numbers=TEXT("封街圈圆心不跟随；围栏期间旗杆不动。");break;
-    default:
-        View.Detail.Body=TEXT("终局改装没有可用的表现定义。");HudReportMissingText(Id+TEXT(".final"));return View;
-    }
-    View.Detail.Body=Display->DescriptionText+TEXT("\n\n")+Numbers;
-    View.bKnown=true;return View;
-}
 LDHUD::FStatRowView LDHUD::StatRow(const FLDDemoStatDefinition& Stat,int32 Points,const FLDDemoContentDefinitions* Content)
 {
     FStatRowView Row;
@@ -1977,19 +1997,6 @@ bool LDHUD::AppliedStatFeedback(const FLDBuildReceipt& Receipt,uint32 Match,uint
         &&Receipt.Kind==ELDBuildCommandKind::AllocatePoints&&Receipt.Header.Revisions.bHasBuild
         &&Receipt.Header.Revisions.BuildRevision!=0&&StatCount>0&&Receipt.PointsSpent.Num()==StatCount
         &&Receipt.PointsSpent.ContainsByPredicate([](uint8 Count){return Count>0;});
-}
-bool LDHUD::AppliedFinalFeedback(const FLDBuildReceipt& Receipt,uint32 Match,uint32 Life,uint64 Request,FName Definition)
-{
-    return Match!=0&&Receipt.Header.Generation==Match&&Receipt.Header.OriginalLife==Life
-        &&Request!=0&&Receipt.Header.RequestId==Request&&!Definition.IsNone()&&Receipt.DefinitionId==Definition
-        &&Receipt.Header.Family==ELDGrowthFamily::Build&&Receipt.Header.Outcome==ELDReceiptOutcome::Applied
-        &&Receipt.Kind==ELDBuildCommandKind::FinalMod&&Receipt.Header.Revisions.bHasBuild
-        &&Receipt.Header.Revisions.BuildRevision!=0;
-}
-bool LDHUD::FinalStampReady(const FLDProgressionView& View,uint64 Revision,const FLDFinalModSelection& Selection,bool bBoardVisible)
-{
-    return bBoardVisible&&View.bValid&&Revision!=0&&View.BuildRevision>=Revision
-        &&!Selection.IsEmpty()&&View.FinalMod==Selection;
 }
 TArray<LDHUD::FStatEffectView> LDHUD::StatEffects(const FLDDemoStatDefinition& Stat,const TArray<FLDCombatAttributeRowView>& Attributes)
 {
@@ -2340,7 +2347,6 @@ LDHUD::FBuildGateView LDHUD::BuildGate(LDProgression::EMatchStage Stage,ELDLifeP
     Gate(LDProgression::InstallGate(Context),View.bCanInstall,View.InstallBlocked);
     Gate(LDProgression::CommandGate(ELDBuildCommandKind::ShopBuy,Context),View.bCanShop,View.ShopBlocked);
     Gate(LDProgression::CommandGate(ELDBuildCommandKind::Respec,Context),View.bCanRespec,View.RespecBlocked);
-    Gate(LDProgression::CommandGate(ELDBuildCommandKind::FinalMod,Context),View.bCanFinalMod,View.FinalModBlocked);
     Gate(LDProgression::CommandGate(ELDBuildCommandKind::PickCard,Context),View.bCanCardOffer,View.CardOfferBlocked);
     View.bInRest=Stage==LDProgression::EMatchStage::Rest||Stage==LDProgression::EMatchStage::RestLocked;
     return View;
@@ -2359,9 +2365,6 @@ FString LDHUD::BuildReceiptText(const FLDBuildReceipt& Receipt,const FLDDemoCont
         return LDTerms::CardStored(ContentName(Content,Receipt.DefinitionId.ToString()),FString());
     case ELDBuildCommandKind::ShopRefresh:
         return LDTerms::ShopRefreshed;
-    case ELDBuildCommandKind::FinalMod:
-        return !Receipt.DefinitionId.IsNone()
-            ?FString::Printf(TEXT("终局改装：%s 已生效。"),*ContentName(Content,Receipt.DefinitionId.ToString())):Missing;
     case ELDBuildCommandKind::SetDelivery:
         if(Receipt.DefinitionId.IsNone()){return Missing;}
         return LDTerms::LearnedInto(ContentName(Content,Receipt.DefinitionId.ToString()),Keys.Of(Receipt.LearnedSlot));
@@ -2511,13 +2514,6 @@ bool LDHUD::CardColumn(const FLDProgressionView& Progression,ELDCardTargetKind K
 LDHUD::EStorageColumn LDHUD::SlotColumn(uint8 Slot)
 {
     return Slot==0?EStorageColumn::SlotQ:Slot==1?EStorageColumn::SlotW:Slot==2?EStorageColumn::SlotE:EStorageColumn::Body;
-}
-bool LDHUD::FinalModColumn(const FLDProgressionView& Progression,EStorageColumn& OutColumn)
-{
-    // A final mod binds no source: a taken one sits on the body column.
-    if(!Progression.bValid||Progression.FinalMod.IsEmpty()){return false;}
-    OutColumn=EStorageColumn::Body;
-    return true;
 }
 LDHUD::FStorageView LDHUD::CardStorage(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,
     const TSet<FName>* Seen)
@@ -3377,8 +3373,6 @@ FString LDHUD::GrowthReasonText(ELDGrowthReason Reason)
     case ELDGrowthReason::AuthorityFault: return TEXT("服务器故障，本次没有提交");
     case ELDGrowthReason::CapacityExceeded: return TEXT("服务器容量已满");
     case ELDGrowthReason::FieldRewardDuplicate: return TEXT("这份野外奖励已经领过了");
-    case ELDGrowthReason::FinalLocked: return TEXT("终局改装已选定");
-    case ELDGrowthReason::NoFinalMod: return TEXT("没有可选的终局改装");
     default: return FString::Printf(TEXT("未知原因 #%d"),int32(Reason));
     }
 }
@@ -3837,14 +3831,15 @@ TArray<LDHUD::FTacticalScoreRow> LDHUD::BuildTacticalScoreboard(const FLDPublicM
             }
             else
             {
-                HeldMs=FMath::Max<int64>(HeldMs,FMath::Max<int64>(Public.GuardKeptMs,Public.OwnerBankedGuardMs));
+                HeldMs=FMath::Max<int64>(HeldMs,Public.GuardKeptMs);
             }
         }
         Row.GraffitiFraction=GuardTargetMs>0?float(FMath::Clamp(double(HeldMs)/double(GuardTargetMs),0.,1.)):0.f;
         Row.GraffitiText=FString::Printf(TEXT("%.1fs / %.0fs"),double(HeldMs)/1000.,GuardTargetSec);
         if(Public.Showdown.bStarted)
         {
-            Row.FinalModText=PublicFinalMod(Public,ContenderId,Content);
+            const FLDTurfScoreView* Score=Public.Scores.FindByPredicate([&ContenderId](const FLDTurfScoreView& Each){return Each.Contender==ContenderId;});
+            Row.ScoreText=FString::Printf(TEXT("%d/%d"),Score?Score->Score:0,Public.Showdown.WinScore);
         }
         Out.Add(MoveTemp(Row));
     };

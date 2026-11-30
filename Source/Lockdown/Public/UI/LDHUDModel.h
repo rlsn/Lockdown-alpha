@@ -502,8 +502,11 @@ namespace LDHUD
     // The hold-Tab scoreboard of that match: most kills first, then fewest deaths, then roster order. Names come from the
     // room roster; a contender no longer in it is shown as having left. Empty for another match's feed.
     LOCKDOWN_API TArray<FScoreLine> Scoreboard(const FLDKillFeedView& Feed,uint32 Generation,const FLDLobbyView& Lobby,const FGuid& Self);
-    // The contender's public final mod name in the final field (empty without one).
-    LOCKDOWN_API FString PublicFinalMod(const FLDPublicMatchView& Public,const FGuid& Contender,const FLDDemoContentDefinitions* Content);
+    // Turf Rush (App Spec §2.2) top panel: Head the own score against the win and the leader, Owner one chip per turf (its
+    // letter and state), Aside the own emblem (carrying, delivering) or the emblems out; the bar the own delivery, spray or
+    // guard. NameOf names a contender for the panel.
+    LOCKDOWN_API FCircleView TurfCircle(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<FString(const FGuid&)> NameOf,
+        bool bClock,int64 NowMs);
 
     // The band's four slots: the Q/W/E actives and the D dash.
     enum class EActionSlot : uint8 { Q, W, E, Dash };
@@ -666,13 +669,6 @@ namespace LDHUD
     };
     LOCKDOWN_API FActiveCardView ActiveCard(FName DefinitionId,const FLDDemoContentDefinitions* Content,const FCardStats& Stats,
         int64 CooldownMs=0);
-    struct FFinalModCardView
-    {
-        FString Name,IconId,Glyph;
-        FActionDetailView Detail;
-        bool bKnown=false;
-    };
-    LOCKDOWN_API FFinalModCardView FinalModCard(FName DefinitionId,const FLDDemoContentDefinitions* Content,const FCardStats& Stats);
     // One of the point-bought stats (#198) with the points the owner allocated to it and its per-point text.
     struct FStatRowView
     {
@@ -690,9 +686,6 @@ namespace LDHUD
     LOCKDOWN_API int32 StatPointsOf(const FLDProgressionView& Progression,FName StatId);
     // Success feedback needs a complete, applied allocation for this match and life.
     LOCKDOWN_API bool AppliedStatFeedback(const FLDBuildReceipt& Receipt,uint32 Match,uint32 Life,uint64 Request,int32 StatCount);
-    // A final-mod stamp needs the matching applied receipt and a committed build revision.
-    LOCKDOWN_API bool AppliedFinalFeedback(const FLDBuildReceipt& Receipt,uint32 Match,uint32 Life,uint64 Request,FName Definition);
-    LOCKDOWN_API bool FinalStampReady(const FLDProgressionView& View,uint64 Revision,const FLDFinalModSelection& Selection,bool bBoardVisible);
     // One attribute a point of a stat raises: its name, its current final value from the own projection ("?" while the
     // projection lacks it) and the gain of one point ("+2.5", "+2%", "+0.08/s").
     struct FStatEffectView
@@ -753,9 +746,6 @@ namespace LDHUD
         FString ShopBlocked;
         bool bCanRespec=false;
         FString RespecBlocked;
-        // Phase 9: the final mod three-choice.
-        bool bCanFinalMod=false;
-        FString FinalModBlocked;
         // A card offer's pick, skip, reroll and lock (field or rest, alive or dead).
         bool bCanCardOffer=false;
         FString CardOfferBlocked;
@@ -821,8 +811,6 @@ namespace LDHUD
     LOCKDOWN_API EStorageColumn SlotColumn(uint8 Slot);
     // The column of a card form (a skill card: the learned skill's slot column).
     LOCKDOWN_API bool CardColumn(const FLDProgressionView& Progression,ELDCardTargetKind Kind,FName Active,EStorageColumn& OutColumn);
-    // The column a taken final mod shows on: the body column (it binds no source).
-    LOCKDOWN_API bool FinalModColumn(const FLDProgressionView& Progression,EStorageColumn& OutColumn);
     struct FEquippedView
     {
         // The first copy's key; Keys lists every copy in the place (serial order), Copies their count.
@@ -1322,12 +1310,9 @@ namespace LDHUD
         FGuid Leader;
         FGuid RunnerUp;
         FGuid GraffitiOwner;
-        // The final mods' public field as last observed: the fading graffiti, the fence, whether the flagpole was away from
-        // its anchor and which private flagpoles carried graffiti.
-        int64 FadeAtMs=0;
-        int64 CageUntilMs=0;
-        bool bPoleAway=false;
-        TArray<FGuid> PrivateSprayed;
+        // Turf Rush as last observed: each emblem's carrier (invalid on the ground) and every delivered score.
+        TMap<uint64,FGuid> EmblemCarriers;
+        TMap<FGuid,int32> TurfScores;
         // The guard as last observed: frozen progress, or a running guard (GuardDueAtMs set).
         int64 GuardKeptMs=0;
         int64 GuardDueAtMs=0;
@@ -1425,7 +1410,8 @@ namespace LDHUD
         uint64 Kills=0,Deaths=0,Assists=0;
         FString ActiveIcons[3];
         FString ActiveNames[3];
-        FString FinalModText;
+        // Turf Rush: the delivered emblems against the win (final field only).
+        FString ScoreText;
     };
     LOCKDOWN_API TArray<FTacticalScoreRow> BuildTacticalScoreboard(const FLDPublicMatchView& Public,const FLDKillFeedView& Feed,
         const FLDLobbyView& Lobby,const FGuid& Self,const TMap<FGuid,FTacticalSighting>& Sightings,

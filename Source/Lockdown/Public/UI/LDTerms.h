@@ -432,15 +432,11 @@ inline constexpr TCHAR NoProgressKept[]=TEXT("谁也没存下进度");
 inline FString GraffitiOf(const FString& Owner){return FString(TEXT("旗杆上是 "))+Owner+TEXT(" 的涂鸦");}
 inline FString GraffitiSprayed(const FString& Owner){return Owner+TEXT(" 在旗杆上喷上了涂鸦");}
 inline constexpr TCHAR GuardLeft[]=TEXT("再守");
-// Final mods in the showdown (content §4.7).
-inline constexpr TCHAR GraffitiFades[]=TEXT("涂鸦褪色还剩");
-inline constexpr TCHAR GraffitiFaded[]=TEXT("涂鸦褪色了，旗杆空出来了");
-inline FString HolderWithMod(const FString& Holder,const FString& Mod){return Mod.IsEmpty()?Holder:Holder+TEXT("（")+Mod+TEXT("）");}
-inline FString PoleCarried(const FString& Owner){return Owner+TEXT(" 扛着旗杆跑了");}
-inline FString CageUp(const FString& Owner){return Owner+TEXT(" 喷上涂鸦，铁笼升起：圈内出不去、圈外进不来");}
-inline constexpr TCHAR CageDown[]=TEXT("铁笼落下了");
-inline FString Usurped(const FString& Owner){return Owner+TEXT(" 篡位，旗杆上的涂鸦归他了");}
-inline FString PrivatePoleSprayed(const FString& Holder){return Holder+TEXT(" 喷上了私人旗杆，进去冻结他的守护");}
+// Turf Rush (App Spec §2.2) event lines.
+inline FString EmblemMinted(const FString& Owner,TCHAR Turf){return FString::Printf(TEXT("%s 守住 %c，拿到徽章"),*Owner,Turf);}
+inline FString EmblemPicked(const FString& Carrier){return Carrier+TEXT(" 捡起了徽章");}
+inline FString EmblemDropped(const FString& Carrier){return Carrier+TEXT(" 掉了徽章");}
+inline FString EmblemDelivered(const FString& Carrier,int32 Score,int32 Win){return FString::Printf(TEXT("%s 交付徽章 %d/%d"),*Carrier,Score,Win);}
 inline constexpr TCHAR GuardPaused[]=TEXT("有人进圈，守护冻结");
 inline constexpr TCHAR GuardAway[]=TEXT("守擂者不在圈内，守护暂停");
 inline constexpr TCHAR GuardReset[]=TEXT("守擂者离圈，守护清零");
@@ -455,10 +451,8 @@ inline FString AssistSuffix(const TArray<FString>& Assisters){return Assisters.I
 inline FString KilledByLine(const FString& Victim,const FString& By){return Victim+TEXT(" 被 ")+By+TEXT(" 淫了");}
 inline FString KilledBy(const FString& By){return FString(TEXT("被 "))+By+TEXT(" 淫了");}
 inline FString KillFloat(const FString& Victim){return FString(TEXT("淫了 "))+Victim+TEXT("！");}
-inline FString Crowned(const FString& WinnerName){return WinnerName+TEXT(" 的涂鸦守住了");}
+inline FString Crowned(const FString& WinnerName){return WinnerName+TEXT(" 交够了徽章");}
 inline constexpr TCHAR NoWinner[]=TEXT("没人守住涂鸦");
-inline FString SprayCountWin(const FString& WinnerName){return WinnerName+TEXT(" 喷够了次数");}
-inline FString ClearOutWin(const FString& WinnerName){return WinnerName+TEXT(" 清场了");}
 inline constexpr TCHAR NoCapture[]=TEXT("没人守住涂鸦");
 inline constexpr TCHAR Scoreboard[]=TEXT("排行榜");
 inline constexpr TCHAR ResultKills[]=TEXT("淫了几个");

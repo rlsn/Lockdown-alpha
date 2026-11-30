@@ -380,11 +380,12 @@ private:
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyBadgeGlyphs;
     TArray<ELDDailyModifier> ShownDaily;
     // Local world rings, never replicated: the final showdown's street closure and the mid-field objective's circle.
-    TWeakObjectPtr<class ALDShowdownRingMarker> ShowdownRing;
+    // Turf Rush: one painted ring per delivery gate.
+    TArray<TWeakObjectPtr<class ALDShowdownRingMarker>> GateRings;
     TWeakObjectPtr<class ALDShowdownRingMarker> ObjectiveRing;
     uint32 RingFailedMatch=0;
     uint32 RingFailedKey=0;
-    void SyncShowdownRing(const FLDPublicMatchView& Public,bool bOwnMatch,bool bClock,int64 NowMs);
+    void SyncGateRings(const FLDPublicMatchView& Public,bool bOwnMatch);
     void SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch);
     // Keeps Ring built for (generation, key, centre) or destroys it; false when no ring can be shown.
     bool KeepRing(TWeakObjectPtr<class ALDShowdownRingMarker>& Ring,bool bShow,const FLDPublicMatchView& Public,uint32 Key,const FVector& Centre,const FLinearColor& Tint);

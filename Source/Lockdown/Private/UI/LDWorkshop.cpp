@@ -229,7 +229,6 @@ float ULDWorkshop::OpenAmount() const
 void ULDWorkshop::Tell(const FString& Text) const{if(!Text.IsEmpty()&&Notify){Notify(Text);}}
 void ULDWorkshop::ApplyTextScale(float Scale){TextScale=FMath::Clamp(Scale,.5f,2.f);}
 void ULDWorkshop::AllocationApplied(const FLDBuildReceipt&){LDWidgets::PlayCue(this,ELDAudioCue::UIAddPoint);}
-void ULDWorkshop::FinalModApplied(const FLDBuildReceipt&,const FLDFinalModSelection&){}
 void ULDWorkshop::InterruptFinalFeedback(){}
 
 void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
@@ -1301,7 +1300,6 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         if(!Tray||!Ring.Batch.Options.IsValidIndex(Hit.Index)){return;}
         switch(Ring.Batch.Kind)
         {
-        case EBatch::Final: Tray->ChooseFinalMod(Hit.Index);return;
         case EBatch::Card: Tray->PickCardOffer(Hit.Index);return;
         default: return;
         }
@@ -1483,7 +1481,6 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             const FOption& Option=Ring.Batch.Options[Hit.Index];
             if(Ring.Batch.Kind==EBatch::Card){CardInfo(Option.Id);PreviewInfo(Option.Id);}
-            else if(Ring.Batch.Kind==EBatch::Final){Out.Name=Option.Name;Out.IconId=Option.IconId;Out.Body=Option.Text;Out.Meta=TEXT("终局改装 · 选定后锁定构筑");}
         }
         break;
     case EHit::Shop:
@@ -1971,7 +1968,6 @@ void ULDWorkshop::PaintRow(FPainter& P,const TArray<uint64>& Lit) const
                 const LDHUD::FCardFaceView Face1=LDHUD::CardFace(Option.Id,Latest.Content,Latest.Stats);
                 Type=FString::Printf(TEXT("%s · %s"),LDTerms::CardTypeName(uint8(Face1.Type)),*FormShort(Face1.Form));
             }
-            else if(Ring.Batch.Kind==EBatch::Final){Type=TEXT("终局改装");}
             P.Text(OneLine(Type,Face(EFace::Regular,18.f,F),TextW),FVector2D(TextX,Box.GetCenter().Y+4.f*U),Face(EFace::Regular,18.f,F),LDBroadcast::Grey);
             P.Opacity=Saved;
         }

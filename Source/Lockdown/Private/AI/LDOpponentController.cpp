@@ -519,24 +519,16 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     if (Public.Showdown.bStarted)
     {
         Frame.POIs.RemoveAll([](const FLDOpponentPOI& Place) { return Place.Kind != ELDOpponentPOIKind::Capture; });
-        // The flagpole stands where the public view says (final_carry_flag moves it with its owner).
+        // Turf Rush: the capture place is turf 0 (the main reducer's), the rest read from the public view.
         for (auto& Place : Frame.POIs)
         {
-            Place.Id = TEXT("final_capture");
-            Place.FootCm = Public.PoleCentreCm;
+            Place.Id = TEXT("final_turf_0");
+            if (!Public.Turfs.IsEmpty()) { Place.FootCm = Public.Turfs[0].CentreCm; }
         }
-        Frame.Public.FinalMods = Public.FinalMods;
-        Frame.Public.PoleRadiusCm = Public.PoleRadiusCm;
-        Frame.Public.FadeAtMs = Public.FadeAtMs;
-        Frame.Public.CageUntilMs = Public.CageUntilMs;
-        Frame.Public.CageCentreCm = Public.CageCentreCm;
-        Frame.Public.CageRadiusCm = Public.CageRadiusCm;
-        Frame.Public.PrivatePoles = Public.PrivatePoles;
+        Frame.Public.Turfs = Public.Turfs;
+        Frame.Public.Gates = Public.Gates;
+        Frame.Public.Emblems = Public.Emblems;
         Frame.Public.ArenaCentreCm = Public.Showdown.CentreCm;
-        Frame.Public.SafeRadiusCm = float(Public.Showdown.FinalRadiusCm);
-        // B01 T04-03: the street ring as it stands now (the public closure every HUD draws), not only its last radius.
-        Frame.Public.StreetRadiusCm = float(LDShowdown::StreetRadiusCm(Public.Showdown, NowMs));
-        Frame.Public.ClosureAtMs = Public.Showdown.ClosureAtMs;
     }
     if (Public.Phase == ELDMatchPhase::Rest)
     {

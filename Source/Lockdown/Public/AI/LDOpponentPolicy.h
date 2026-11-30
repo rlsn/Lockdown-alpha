@@ -155,9 +155,6 @@ struct FLDOpponentSelf
     int32 CardCapacity = 0;
     TOptional<FLDOpponentCardOffer> CardOffer;
     TArray<FLDOpponentSource> Sources;
-    // Phase 9: the untaken final mod three-choice (an invalid id when none is open) and whether the build is locked.
-    FGuid FinalModOfferId;
-    TArray<FString> FinalModOptions;
     // #153: this adapter's own server-random opening timing (drawn once per match, never a hidden fact): the authority
     // ms from which it makes its countdown build decisions.
     int64 OpeningPickAtMs = 0;
@@ -202,27 +199,12 @@ struct FLDOpponentPublicMatch
     FLDPKView PK;
     // P6 spec §10.3: the public mid-field objective (Serial 0: none yet this segment).
     FLDObjectiveView Objective;
-    // The final field's public final mods (App Spec §2.1), exactly as every participant's HUD reads them: each holder's card,
-    // the main zone's current radius, a fading graffiti, the standing fence, the private flagpoles and the arena's safe ring.
-    TArray<FLDFinalModHolderView> FinalMods;
-    float PoleRadiusCm = 0;
-    int64 FadeAtMs = 0;
-    int64 CageUntilMs = 0;
-    FVector CageCentreCm = FVector::ZeroVector;
-    float CageRadiusCm = 0;
-    TArray<FLDPrivatePoleView> PrivatePoles;
+    // Turf Rush (App Spec §2.2), exactly as every participant's HUD reads it: the turfs, the delivery gates and the emblems
+    // (a carrier's at his last public marker, which never makes his body visible or targetable).
+    TArray<FLDTurfView> Turfs;
+    TArray<FLDDeliveryGateView> Gates;
+    TArray<FLDEmblemView> Emblems;
     FVector ArenaCentreCm = FVector::ZeroVector;
-    float SafeRadiusCm = 0;
-    // B01 T04-03: the final street ring's current radius (LDShowdown::StreetRadiusCm) and when its closure starts; outside
-    // it after the start a contender loses health. 0 outside the final field.
-    float StreetRadiusCm = 0;
-    int64 ClosureAtMs = 0;
-    FName FinalModOf(const FGuid& Contender) const
-    {
-        const FLDFinalModHolderView* Row = FinalMods.FindByPredicate([&Contender](const FLDFinalModHolderView& Each)
-        { return Each.Contender == Contender; });
-        return Row ? Row->Mod : NAME_None;
-    }
     // The public room roster's contender ids (FLDLobbyView members), as every participant's HUD reads them; the adapter reads
     // it in a rest, where visible contender units outside it are shared training dummies (LDHUD::ObservedContenderName).
     TArray<FGuid> Roster;
@@ -368,13 +350,13 @@ struct FLDOpponentBodyIntent
 // delivery row Option into Slot (an empty unlocked slot, or a change of the held delivery).
 enum class ELDOpponentBuildKind : uint8
 {
-    None, AllocatePoints, ShopBuy, Respec, FinalMod, PickCard, InstallCard, SkipCards, UninstallCard, SetDelivery
+    None, AllocatePoints, ShopBuy, Respec, PickCard, InstallCard, SkipCards, UninstallCard, SetDelivery
 };
 
 struct FLDOpponentBuildIntent
 {
     ELDOpponentBuildKind Kind = ELDOpponentBuildKind::None;
-    // PickCard / SkipCards / FinalMod: the offer; PickCard / FinalMod: the option; SetDelivery: the delivery row and Slot 0..2.
+    // PickCard / SkipCards: the offer; PickCard: the option; SetDelivery: the delivery row and Slot 0..2.
     FGuid OfferId;
     uint64 OfferRevision = 0;
     FString Option;
@@ -487,6 +469,8 @@ struct FLDOpponentPolicyState
     // for none; drawn once.
     FName BreakoutGoal;
     bool bBreakoutDrawn = false;
+    // Turf Rush: the ground point of the last walk this adapter sent in the final field.
+    FVector TurfWalkCm = FVector::ZeroVector;
     // Modular skill crafting: the window in which a held delivery was last changed (a rest: 1 + RestIndex; a field segment
     // alive: 10 + FieldSegment); one change per window.
     uint8 DeliverySwapRest = 0;
@@ -718,7 +702,6 @@ namespace LDOpponentPolicy
     // A walker this much beyond touching distance of a walling body counts as pressed against it.
     constexpr double BodyPressedCm = 30.;
     // B01 T04-03: how far inside the final street ring a body keeps; one outside Radius - margin walks back to Radius - 2 x margin.
-    constexpr double StreetRingMarginCm = 150.;
     // Issue #287 spec §13: an enemy warning on the own foot is dashed out of once it lands within this many ms.
     constexpr int64 DodgeLeadMs = 450;
     // B01: a ready damaging cast at least CloseInMinRangeCm long whose target stands beyond it but within basic-attack reach

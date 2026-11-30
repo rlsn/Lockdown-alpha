@@ -40,7 +40,7 @@ protected:
     virtual void NativeOnMouseLeave(const FPointerEvent& Event) override;
 private:
     // A skill, card or final mod drawn as a tile: its icon and what the hover card reads it from.
-    enum class EItem : uint8 { None, Card, Active, FinalMod };
+    enum class EItem : uint8 { None, Card, Active };
     struct FItem{FString IconId;FName Id;EItem Kind=EItem::None;uint8 Level=1;int32 Seat=INDEX_NONE;};
     struct FSeat
     {
@@ -55,8 +55,8 @@ private:
         // The build: per host (Q, W, E, D, 本体) the learned active (W/E/Q only) and the installed cards' icon ids.
         FItem HostActive[5];
         TArray<FItem> HostCards[5];
-        FItem Final;
-        FString FinalName;
+        // Turf Rush: emblems delivered.
+        int32 TurfScore=0;
         TArray<int32> Points;
         // The seat's final attributes from the result (its frozen projection), for the hover cards' numbers.
         LDHUD::FCardStats Stats;
