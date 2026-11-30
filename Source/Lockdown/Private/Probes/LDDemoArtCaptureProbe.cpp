@@ -948,6 +948,7 @@ namespace
                     TEXT("poses"),
                     TEXT("kill"),
                     TEXT("casts"),
+                    TEXT("cast"),
                     TEXT("skills"),
                     TEXT("self"),
                     TEXT("packs"),
@@ -1145,6 +1146,59 @@ namespace
                         ChainJobs.Add({Look, FString(TEXT("skills-")) + Skill.Name, OwnSteps, Ahead(Skill.Gap), Home, false, Skill.Windup + .05f, 0.f, 36});
                         ChainJobs.Add({Look, FString(TEXT("skills-")) + Skill.Name + TEXT("-other"), OtherSteps, nullptr, nullptr, false, Skill.Windup + .05f, 0.f, 30});
                     }
+                }
+                else if (Look == TEXT("cast"))
+                {
+                    // The composed cast looks (LDCastLook, docs/systems/VFX.md 7.2): each delivery as a strike, then heavy
+                    // with a displacement and with a control mark, judged at the end of its windup; the five main elements on
+                    // a flight and its hit; the module hits (push, pull, swap) and the rot hit on V1; one heavy cast as
+                    // another player's. The windups are the approved level-1 ones.
+                    const auto Composed = [](ELDDemoTargetMode Mode, ELDDemoElement Element, uint16 Reach, uint16 Width, LDCastLook::ETier Tier, uint8 Threat, uint16 Ops)
+                    {
+                        FLDObservedCastView Composite = CaptureCast(Mode, Element, Reach, Width, Tier);
+                        Composite.Threat = Threat; Composite.Ops = Ops;
+                        return Composite;
+                    };
+                    const auto Struck = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, uint8 Flags)
+                    { return [Body, Flags]() { if (auto* B = Body.Get()) { B->SetHitReaction(0.f, ELDObservedHitLook::None, Flags, FGuid::NewGuid()); } }; };
+                    struct FDelivery { const TCHAR* Name; ELDDemoTargetMode Mode; uint16 Reach; uint16 Width; float Windup; };
+                    const FDelivery Deliveries[] = {{TEXT("ground"), ELDDemoTargetMode::GroundPoint, 600, 220, .3f},
+                        {TEXT("flight"), ELDDemoTargetMode::DirectionProjectile, 900, 45, .18f}, {TEXT("unit"), ELDDemoTargetMode::Unit, 300, 0, .15f},
+                        {TEXT("self"), ELDDemoTargetMode::Self, 300, 0, .25f}};
+                    for (const FDelivery& Delivery : Deliveries)
+                    {
+                        const struct { const TCHAR* Name; LDCastLook::ETier Tier; uint8 Threat; uint16 Ops; } Weights[] = {
+                            {TEXT("strike"), LDCastLook::ETier::Strike, 0, 0},
+                            {TEXT("displace"), LDCastLook::ETier::Heavy, LDCastLook::Displace, LDCastLook::Knockback},
+                            {TEXT("control"), LDCastLook::ETier::Heavy, LDCastLook::Control, LDCastLook::Stun}};
+                        for (const auto& Weight : Weights)
+                        {
+                            const FLDObservedCastView Shown = Composed(Delivery.Mode, ELDDemoElement::None, Delivery.Reach, Delivery.Width, Weight.Tier, Weight.Threat, Weight.Ops);
+                            ChainJobs.Add({Look, FString::Printf(TEXT("cast-%s-%s"), Delivery.Name, Weight.Name), {{0.f, CastOf(A, Shown, Delivery.Windup)}},
+                                Ahead(250.), Home, false, Delivery.Windup * .85f, 0.f, 12});
+                        }
+                    }
+                    const struct { const TCHAR* Name; ELDDemoElement Element; } Elements[] = {{TEXT("fire"), ELDDemoElement::Fire},
+                        {TEXT("water"), ELDDemoElement::Water}, {TEXT("electric"), ELDDemoElement::Electric}, {TEXT("chill"), ELDDemoElement::Chill},
+                        {TEXT("rot"), ELDDemoElement::Rot}};
+                    for (const auto& Element : Elements)
+                    {
+                        const FLDObservedCastView Shown = Composed(ELDDemoTargetMode::Unit, Element.Element, 300, 0, LDCastLook::ETier::Strike, 0, 0);
+                        ChainJobs.Add({Look, FString::Printf(TEXT("cast-element-%s"), Element.Name),
+                            {{0.f, CastOf(A, Shown, .15f)}, {.17f, Struck(V1, 0)}}, Ahead(150.), Home, false, .2f, 0.f, 16});
+                    }
+                    const struct { const TCHAR* Name; uint16 Ops; uint8 Flags; } Modules[] = {{TEXT("push"), LDCastLook::Knockback, 0},
+                        {TEXT("pull"), LDCastLook::Pull, 0}, {TEXT("swap"), LDCastLook::Swap, LDObservation::Swapped}};
+                    for (const auto& Module : Modules)
+                    {
+                        const FLDObservedCastView Shown = Composed(ELDDemoTargetMode::Unit, ELDDemoElement::None, 300, 0, LDCastLook::ETier::Heavy,
+                            LDCastLook::Displace, Module.Ops);
+                        ChainJobs.Add({Look, FString::Printf(TEXT("cast-module-%s"), Module.Name),
+                            {{0.f, CastOf(A, Shown, .15f)}, {.17f, Struck(V1, Module.Flags)}}, Ahead(150.), Home, false, .22f, 0.f, 16});
+                    }
+                    const FLDObservedCastView Other = Composed(ELDDemoTargetMode::Self, ELDDemoElement::Fire, 300, 0, LDCastLook::ETier::Heavy, LDCastLook::Displace,
+                        LDCastLook::Knockback);
+                    ChainJobs.Add({Look, TEXT("cast-self-displace-other"), {{0.f, CastOf(A3, Other, .25f)}}, nullptr, nullptr, false, .21f, 0.f, 12});
                 }
                 else if (Look == TEXT("load"))
                 {
@@ -1950,6 +2004,7 @@ namespace
                     TEXT("poses"),
                     TEXT("kill"),
                     TEXT("casts"),
+                    TEXT("cast"),
                     TEXT("skills"),
                     TEXT("self"),
                     TEXT("packs"),

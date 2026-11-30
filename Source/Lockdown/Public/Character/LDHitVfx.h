@@ -93,6 +93,8 @@ namespace LDSliceVfx
     //   ShieldState, BracedState, EmpoweredState, <Skill>Aura  a guard, stance or empowerment worn on a body, looping while
     //                it lasts (laid out as the element states; Intensity kept under theirs)
     //   BraceBurst   active_brace's natural end: Start the chest, End along the facing at its radius
+    //   RotHit       a rot cast's hit at End struck from Start's side
+    //   SwapArrive   a swap's landing on the moved body: Start the floor under it, End its chest, Duration the scuff's life
     enum class ESystem : uint8
     {
         Chain, HitBasic, HitFinisher, Swing1, Swing2, Swing3, Field, Tell1, Tell2, Tell3,
@@ -105,7 +107,7 @@ namespace LDSliceVfx
         FlightChalk, FlightSock, FlightFist, WindZone, AreaPlain, ShardBurst,
         RootState, ProtectedState, SlowState, AttackSlowState, StunState, DisarmState, SilenceState, TauntState, ExposedState,
         DashWake, LevelUp,
-        OwnMark, RingBand, RingDanger, RingNext, CritBurst, ReturnState, Count
+        OwnMark, RingBand, RingDanger, RingNext, CritBurst, ReturnState, RotHit, SwapArrive, Count
     };
     LOCKDOWN_API const TCHAR* SystemName(ESystem System);
     // An element reaction's own event on the reacting body (ELDCombatReaction): Start the floor under it, End its chest,
