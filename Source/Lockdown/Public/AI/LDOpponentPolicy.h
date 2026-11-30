@@ -423,6 +423,9 @@ struct FLDOpponentPolicyState
     // D26 (#160): the walk to RetreatPOI steps away from the Boss and continues while the Boss stays in sight, so the
     // body does not turn back at the edge of the Boss's band and flip between the escape and its errand.
     bool bEscapingBoss = false;
+    // The recovery orb or airdrop a healthy body went for: it keeps that errand while it still wants it, and keeps a live
+    // walk there when the point drops out of sight, instead of flipping to the other pickup at every decision.
+    FName PickupPOI;
     // B01 M-12: since when a ready auto-empower host has been kept below the threshold (-1: not kept).
     int64 EmpowerHoldSinceMs = -1;
     // #160: the goal of the last walk navigation refused for its ground or path; a different refused goal from the

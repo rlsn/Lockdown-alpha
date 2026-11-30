@@ -1804,7 +1804,7 @@ void ULDNavigationComponent::TrackProgress(const ALDCharacter& Body, double Now,
     Order.bReplanned=true;
     Order.LastProgress=Now;
     ++Replans;
-    if (LDPathSteering::TryStaticDetour(Order.Points, Order.PointIndex, Body))
+    if (LDPathSteering::TryBlockerDetour(Order.Points, Order.PointIndex, Body))
     {
         Order.BestProgress=LDPathSteering::AlongPath(Order.Points, Foot);
         return;

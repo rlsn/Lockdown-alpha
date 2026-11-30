@@ -66,6 +66,8 @@ struct FLDBuildPrimitivesAccess
 {
     static TMap<TWeakObjectPtr<ALDCharacter>, FLDBodyCombatState>& Bodies(ALDCombatDirector& Driver) { return Driver.Bodies; }
     static TMap<FGuid, FLDCombatEntityRecord>& Records(ALDCombatDirector& Driver) { return Driver.Records; }
+    static bool StartLeap(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs,
+        int64 NowMs, FString& Error) { return Driver.StartLeap(Body, Actor, To, DurationMs, NowMs, Error); }
     static TArray<FLDCombatHit>& PendingHits(ALDCombatDirector& Driver) { return Driver.PendingHits; }
     static bool AdvanceBranches(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBranches(NowMs, Error); }
     static auto& MonsterStrikes(ALDCombatDirector& Driver){return Driver.MonsterStrikes;}
@@ -3509,7 +3511,9 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
 
 // 乾坤大挪移 teleports both bodies outside their native motion: without a rebase the next native batch (which starts at the
 // new foot) is refused and faults the authority; RebaseBodyMotion continues the life's motion stream from there.
-bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test)
+// With bLeap the same world runs a combat leap instead: the director's arc moves the body in the Effects phase, and the next
+// step's batch from the arc's foot must commit without any rebase of its own.
+bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test, bool bLeap)
 {
     using namespace LDBuildPrimitivesTests;
     LDMatchProviders::FScopedTestTable Providers({});
@@ -3628,6 +3632,48 @@ bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test)
     ELDCommitReject Out = ELDCommitReject::GeometryUnavailable, Rebased = ELDCommitReject::GeometryUnavailable;
     bool bGood = Test.TestTrue(TEXT("A standing body commits its still batch: ") + StepErr,
         Step(false, Out, Rebased) && Out == ELDCommitReject::None);
+    if (bLeap)
+    {
+        // The release starts the leap inside an Effects phase and the director moves the body along the arc in that phase and
+        // the following ones; every next step's native batch then starts from the arc's foot.
+        FString LeapErr;
+        const FVector From = Move->GetActorFeetLocation();
+        const auto ArcStep = [&](bool bStart, ELDCommitReject& Motion)
+        {
+            EndMs += 30;
+            World->Tick(LEVELTICK_TimeOnly, .035f);
+            const ELDCommitReject Begun = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, EndMs);
+            if (Begun != ELDCommitReject::None)
+            {
+                StepErr = FString::Printf(TEXT("BeginAuthorityStep reject=%d"), int32(Begun));
+                return false;
+            }
+            return Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [&](const FLDGameplayWritePermit& Permit)
+                {
+                    Mode->Lives[Ref.Victim.EntityId].NativeMotion.Reset();
+                    Motion = Mode->CompleteNativeMotion(Mode->AuthorityStep, Ref, Permit, StillBatch());
+                    return true;
+                }, StepErr)
+                && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Actions, [](const FLDGameplayWritePermit&) { return true; }, StepErr)
+                && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Effects, [&](const FLDGameplayWritePermit&)
+                    {
+                        const int64 Now = Mode->GetAuthorityNowMs();
+                        return (!bStart || FLDBuildPrimitivesAccess::StartLeap(*Driver, State, *Body, From + FVector(400., 0., 0.), 300, Now,
+                            LeapErr)) && FLDBuildPrimitivesAccess::AdvanceLibrary(*Driver, Now, LeapErr);
+                    }, StepErr)
+                && Mode->FinishAuthorityStep(*Driver, StepErr);
+        };
+        ELDCommitReject Motion = ELDCommitReject::GeometryUnavailable;
+        bGood &= Test.TestTrue(TEXT("The leap starts in a step: ") + StepErr + LeapErr, ArcStep(true, Motion) && Motion == ELDCommitReject::None);
+        for (int32 Index = 0; Index < 3; ++Index)
+        {
+            Motion = ELDCommitReject::GeometryUnavailable;
+            bGood &= Test.TestTrue(FString::Printf(TEXT("Mid-arc step %d commits from the arc's foot with no rebase of its own: "), Index)
+                + StepErr + LeapErr, ArcStep(false, Motion) && Motion == ELDCommitReject::None);
+        }
+        bGood &= Test.TestTrue(TEXT("The arc moved the body"), FVector::Dist2D(Move->GetActorFeetLocation(), From) > 10.);
+        return bGood;
+    }
     Body->SetActorLocation(Body->GetActorLocation() + FVector(300., 0., 0.), false, nullptr, ETeleportType::TeleportPhysics);
     bGood &= Test.TestTrue(TEXT("The swap's teleport, rebased, keeps the step whole: ") + StepErr + RebaseErr, Step(true, Out, Rebased));
     bGood &= Test.TestEqual(TEXT("Without the rebase the batch from the new foot is refused"), int32(Out),
@@ -3645,7 +3691,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSwapMotionRebaseTest, "Lockdown.Rules.Combat
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDSwapMotionRebaseTest::RunTest(const FString& Parameters)
 {
-    return LDTestRunSwapMotionRebase(*this);
+    return LDTestRunSwapMotionRebase(*this, false);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLeapMotionRebaseTest, "Lockdown.Rules.Combat.Leap.MotionRebase",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDLeapMotionRebaseTest::RunTest(const FString& Parameters)
+{
+    return LDTestRunSwapMotionRebase(*this, true);
 }
 
 // ---- Issue #345: 16 cross-axis synergy unlock cards (U01..U16) + Batch 2/3 frameworks & reworked/new skills ----

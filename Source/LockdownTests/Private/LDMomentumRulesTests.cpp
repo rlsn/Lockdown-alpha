@@ -114,8 +114,8 @@ bool FLDComboStepsTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDMomentumRulesTests::Approved(*this, Catalog)) { return false; }
     const FLDDemoComboParameters& P = Catalog->Get().Parameters.Combo;
-    TestTrue(TEXT("The approved steps are 0.9, 0.9, 1.3 and the reset 2.5 s"),
-        LDMomentum::ComboRatioBp(P, 1) == 9000 && LDMomentum::ComboRatioBp(P, 2) == 9000 && LDMomentum::ComboRatioBp(P, 3) == 13000
+    TestTrue(TEXT("The approved steps are 0.75, 0.75, 1.1 and the reset 2.5 s"),
+        LDMomentum::ComboRatioBp(P, 1) == 7500 && LDMomentum::ComboRatioBp(P, 2) == 7500 && LDMomentum::ComboRatioBp(P, 3) == 11000
         && LDMomentum::ComboRatioBp(P, 0) == 10000 && P.ResetMs == 2500);
     uint8 Step = LDMomentum::NextComboStep(0, 0, 1000, P.ResetMs);
     TestEqual(TEXT("The first swing is step 1"), int32(Step), 1);

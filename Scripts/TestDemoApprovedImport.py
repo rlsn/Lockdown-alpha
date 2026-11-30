@@ -186,10 +186,10 @@ def physical(base, ad, ap=0, hp=0, **extra):
 # Every delivery's effects in authored order and author units; "base" grows with the owner's level at runtime.
 CRAFT_EFFECTS = {
     "ground": [("ground_impact", {"delay": r(".35"), "inner_radius": 220, "outer_ratio": r(".6"), "radius": 220}),
-               adaptive(45, ".5", "Physical")],
-    "directional": [adaptive(50, ".5", "Physical")],
-    "targeted": [adaptive(55, ".55", "Physical")],
-    "self": [("self_area", {"radius": 300}), adaptive(45, ".5", "Physical")],
+               adaptive(81, ".9", "Physical")],
+    "directional": [adaptive(90, ".9", "Physical")],
+    "targeted": [adaptive(99, "1", "Physical")],
+    "self": [("self_area", {"radius": 300}), adaptive(81, ".9", "Physical")],
 }
 # #198 five point-bought stats: native id and the bonuses of one point.
 STAT_POINTS = {
@@ -498,7 +498,7 @@ class ApprovedDemoData(unittest.TestCase):
         ):
             expected[key] = (None, value)
         expected["SKILL.PointLevels"] = (None, (3, 6, 9, 12, 15))
-        expected["COMBO.StepRatios"] = ("ratio", (".9", ".9", "1.3"))
+        expected["COMBO.StepRatios"] = ("ratio", (".75", ".75", "1.1"))
         expected["AIRDROP.LandSec"] = ("ms", ("45", "124", "240", "345", "495", "626"))
         expected["MATCH.FieldSegmentSec"] = ("ms", ("180", "240", "300"))
         expected["DAILY.DeliveryLandSec"] = ("ms", ("45", "84", "124", "174", "240", "292", "345", "412", "495", "561", "626", "682"))

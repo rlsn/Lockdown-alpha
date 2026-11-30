@@ -192,6 +192,9 @@ private:
     uint64 BuildRequestId = 1;
     int64 NextDecisionAtMs = 0;
     int64 NextBodyRouteAtMs = 0;
+    // A detour waypoint whose leg completed and that routing round the same body picks again: that leg completes at once,
+    // so the walk goes on to its goal instead of detouring there again every order query.
+    TOptional<FVector> SpentDetourCm;
     // B01 T03-02: the camp member last found walling off the kept walk, published to the policy until UntilMs.
     struct FWalled
     {

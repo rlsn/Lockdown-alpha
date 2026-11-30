@@ -109,7 +109,7 @@ namespace LDPathSteering
         return Delta.GetSafeNormal2D()*Scale;
     }
 
-    bool TryStaticDetour(TArray<FVector>& Path, int32& Index, const ACharacter& Body)
+    bool TryBlockerDetour(TArray<FVector>& Path, int32& Index, const ACharacter& Body)
     {
         const UWorld* World = Body.GetWorld();
         const auto* Registry = World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
@@ -129,16 +129,26 @@ namespace LDPathSteering
         FCollisionQueryParams Query = LDNativeGround::Query(*World);
         Query.AddIgnoredActor(&Body);
 
-        FHitResult Blocker;
-        if (!LDNativeGround::Sweep(*World, Blocker, Foot + Height, Foot + Height + Forward * FMath::Min(Distance, Radius * 3.), Shape, Query)
-            || Move->IsWalkable(Blocker)) { return false; }
-
-        const double Advance = FMath::Min(Distance, Blocker.Distance + Radius * 4.);
+        // A standing body (an idle camp member on the route) blocks like a prop: the navmesh path does not go round bodies.
+        const FCollisionObjectQueryParams Bodies(ECC_Pawn);
+        const auto BodySweep = [&](FHitResult& Hit, const FVector& Start, const FVector& End)
+        { return World->SweepSingleByObjectType(Hit, Start + Height, End + Height, FQuat::Identity, Bodies, Shape, Query); };
+        const FVector Ahead = Foot + Forward * FMath::Min(Distance, Radius * 3.);
+        FHitResult Blocker, BodyBlocker;
+        const bool bStatic = LDNativeGround::Sweep(*World, Blocker, Foot + Height, Ahead + Height, Shape, Query) && !Move->IsWalkable(Blocker);
+        const bool bBody = BodySweep(BodyBlocker, Foot, Ahead) && !BodyBlocker.bStartPenetrating;
+        if (!bStatic && !bBody) { return false; }
+        const bool bBodyBlocks = bBody && (!bStatic || BodyBlocker.Distance < Blocker.Distance);
+        if (bBodyBlocks) { Blocker = BodyBlocker; }
+        // The route resumes past the blocker: a thin prop needs a few radii, a body its own width beyond the contact too.
+        const auto* Other = bBodyBlocks ? Cast<UCapsuleComponent>(Blocker.GetComponent()) : nullptr;
+        const double Past = Other ? 2. * (Radius + Other->GetScaledCapsuleRadius()) + Radius : Radius * 4.;
+        const double Advance = FMath::Min(Distance, Blocker.Distance + Past);
         const FVector Rejoin = Foot + Forward * Advance;
         const auto Clear = [&](const FVector& Start, const FVector& End)
         {
             FHitResult Hit;
-            if (LDNativeGround::Sweep(*World, Hit, Start + Height, End + Height, Shape, Query)) { return false; }
+            if (LDNativeGround::Sweep(*World, Hit, Start + Height, End + Height, Shape, Query) || BodySweep(Hit, Start, End)) { return false; }
             const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(Start, End) / Radius));
             for (int32 Step = 1; Step <= Steps; ++Step)
             {
