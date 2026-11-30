@@ -156,7 +156,7 @@ def effect(value):
         "MultiplierBp": 0, "Count": 0, "BasicCount": 0, "SecondaryRatioBp": 0, "SecondaryDurationMs": 0,
         "LimitP2": 0, "Element": 0, "AngleDegrees": rational(), "CostRatioBp": 0,
         "ExtraDurationMs": 0, "ExtraDistanceCm": rational(),
-        "bCenterOnly": False, "bAsDash": False, "bAlwaysCrit": False, "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
+        "bCenterOnly": False, "bReverse": False, "bAsDash": False, "bAlwaysCrit": False, "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
     }
     for source, dest in (
         ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("adaptive_ratio", "AdaptiveRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
@@ -209,7 +209,8 @@ def effect(value):
     if "trigger" in value and value.get("op") != "thorns":
         result["Trigger"] = TRIGGERS.index(value["trigger"])
     if "element" in value:
-        result["Element"] = ELEMENTS.index(value["element"])
+        # A dash's "recent" element names none: it borrows the caster's latest skill element at contact.
+        result["Element"] = 0 if value["element"] == "recent" else ELEMENTS.index(value["element"])
     branch_terms(value, result)
     card_terms(value, result)
     element_terms(value, result)
@@ -366,7 +367,7 @@ def branch_terms(value, result):
     for source in ("wall_stun", "ghost", "last_stun", "center_stun", "same_target_stun", "free_cast"):
         if source in value:
             result["ExtraDurationMs"] = scalar(value[source])
-    for source, flag in (("center", "bCenterOnly"), ("as_dash", "bAsDash"), ("crit", "bAlwaysCrit")):
+    for source, flag in (("center", "bCenterOnly"), ("backward", "bReverse"), ("as_dash", "bAsDash"), ("crit", "bAlwaysCrit")):
         if source in value:
             result[flag] = value[source]
     if "electrify" in value and value["electrify"]:

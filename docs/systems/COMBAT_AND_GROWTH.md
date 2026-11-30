@@ -129,6 +129,10 @@
 - **梭哈** `all_in`：付光整条劲，命中包按实付劲 / 劲耗放大，至多 `max_ratio`；重放、生命代价与劲不足付生命的释放不梭哈。
 - **锁定打断** `lock_break`：释放时打断其他身体对施法者的锁定（前摇开始早于打断的锁定释放落空，按锁定落空结算），并在 `unlockable` 内不能被锁定（准入回 `TargetUnavailable`）。
 - **击杀与助攻刷新**（身体牌 `takedown_reset`）：击杀刷新全部技能并补满劲；助攻只刷新窗口内对该目标命中过的技能，每个技能每 6 s 至多被助攻刷新一次，并回 30 劲（`AssistRefreshMs`、`AssistMomentumP2`）。冲刺被同一个身体刷新后 4 s 内不会再被它刷新（`DashTargetRefreshMs`）。
+- **推、撞与连带**（`LDCombatLibraryDirector.cpp`，`AnswerPushBlock`）：带库牌的击退被墙或身体挡住时按牌回应。`push_crash` 撞墙眩晕 `wall_stun`，撞到身体时两人都吃撞击伤害（基础 + 攻击系数，`impact_magic` 时改魔法并加法强系数）并眩晕 `body_stun`；`push_transfer` 把剩余距离的比例传给被撞者，每个身体每次推只接一次（`TransferredEffectId`）；`push_rebound` 沿墙面法线弹回，再飞剩余距离的比例，次数相加。`stat_scale` 的 `knockback` 项可以写在要求宿主有 `displace` 的牌上。
+- **库牌命中骑乘**：`dual_damage` 在合成时把自适应份额同时记到物理行的攻击系数和魔法行的法强系数；`tally_double` 每次释放给每个被原生直接命中的身体记一笔，记满后下一次释放命中包与控制 ×2 并清零；`low_hp_amp` 按施法者每少一成生命放大命中包与控制；`tether` 绑住第一个被原生直接命中的身体，超过 `length` 每 150 ms 用冲刺把两端拉回（按各自位移保留分摊），超过 `break`、施法者被硬控或任一方死亡时断开；`projectile_fan` 把弹道按角度均分成多发，每发独立命中。
+- **库牌地面与造物**：`ground_ice` 在落点（弹道时沿射程铺一条）放冰面；`tape` 在落点垂直于投掷方向拉一条线，敌人的脚跨过时眩晕并减速一次；`zone_push` 让区域每跳把前方锥形内的人往外推（移动推挤，不计控制递减）；`zone_follow` 让区域跟着施法者；`demolish` 放大对书包的伤害，并让范围内的敌方未触发陷阱和敌方区域立即结束；`bag_slide` 让书包被带击退的命中打中时连续滑行（按 `ECC_WorldStatic` 扫掠停下，推开途中遇到的身体，每个一次）；`escort_bag` 在施法者身后跟一个不爆炸的小书包挡弹道；`leap` 沿抛物线把施法者送到投掷落点，越过中间的身体与矮墙，落地冲击以落点为中心；构筑牌冲刺的 `backward` 朝瞄准反方向。
+- **碰瓷** `flop`：释放后窗口内下一次被其他身体原生直接命中或强制位移时作废这次命中，回劲，出手者在 `reach` 内则被眩晕；窗口随之关闭。
 - **换装与冷却**：一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，Combat 按冷却族找回该槽的轨道并改绑到新行（`PlanTrackBindings` 的 `bRebind`），所以换卡面、装卸构筑牌都不改 `ReadyAtMs`；白板技能始终只有 1 格充能（`LDCombatSourceRules::SkillCharges`），书包数量与被动都不加充能，冷却中装牌不会多出一次释放；固定技能仍是一个定义一条轨道。技能条款在起手和释放时各读一次，所以本人的技能前摇未结束时，凡是会改动这个技能的构筑变更（换它所在槽的卡面、在它上面装卸牌、替换或遗忘它）都回 `SkillWindingUp`（`ALDCombatDirector::BuildChangeTouchesWindup`，规则 `LDCombatSourceRules::TouchesSkill`），其余变更照常；已释放的弹道、落点和命中使用释放时的条款快照。
 
 ## 自动强化实验

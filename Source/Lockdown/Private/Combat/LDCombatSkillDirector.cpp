@@ -114,6 +114,12 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         if (!PlaceBag(Body, Payload, *Bag, Centre, NowMs, Error)) { return false; }
         // bag_reflect: the skill's bag turns enemy flights back.
         if (Bags.Num() > BagsBefore && Op(Values, ELDDemoEffectOp::BagReflect)) { Bags.Last().bReflect = true; }
+        // bag_slide: a knockback hit slides the skill's bag (SlideBag).
+        if (const auto* Slide = Op(Values, ELDDemoEffectOp::BagSlide); Slide && Bags.Num() > BagsBefore)
+        {
+            Bags.Last().SlideDistanceCm = double(Slide->DistanceCm.Numerator) / FMath::Max<int64>(Slide->DistanceCm.Denominator, 1);
+            Bags.Last().SlidePushCm = double(Slide->ExtraDistanceCm.Numerator) / FMath::Max<int64>(Slide->ExtraDistanceCm.Denominator, 1);
+        }
         bHandled=!bSelf;
         // A crafted skill may carry a trap beside its bag: both stand on the point.
         if (!Op(Values, ELDDemoEffectOp::ContactTrap)) { return true; }
@@ -374,7 +380,10 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
             Applier.Source=Shock.Source;
             Applier.Level=GrowthLevelOf(*Body);
             Applier.SourceAPP2=FMath::Max<int64>(Body->AttributeProjection.Final.APP2, 0);
-            const ELDCombatElement Kind=LDCombatElements::FromDemo(Shock.Effect.Element);
+            // An element-less shock carries the element of the holder's latest skill (SpellbladeElement), if any.
+            const ELDCombatElement Kind=Shock.Effect.Element==ELDDemoElement::None ? Body->SpellbladeElement
+                : LDCombatElements::FromDemo(Shock.Effect.Element);
+            if (Kind==ELDCombatElement::None) { continue; }
             if (!ApplyElement(*Struck, Kind, Applier, Kind==ELDCombatElement::Fire ? 1 : 0, FGuid::NewGuid(), NowMs, Error)) { return false; }
             LedgerCardTriggered(*Body, Shock.Key);
         }

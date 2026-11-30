@@ -211,7 +211,10 @@ void ALDCombatDirector::RemoveBags(TFunctionRef<bool(const FLDCombatBag&)> Which
 void ALDCombatDirector::DamageBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs)
 {
     if (Bag.HpP2 <= 0) { return; }
-    const int64 Raw = RawBagDamageP2(Hit);
+    // demolish: the hit tears bags DemolishBp as hard.
+    int64 Raw = RawBagDamageP2(Hit);
+    if (Hit.DemolishBp > 10000) { Raw = Raw / 10000 * Hit.DemolishBp + Raw % 10000 * Hit.DemolishBp / 10000; }
+    SlideBag(Bag, Hit);
     Bag.HpP2 -= FMath::Min(Raw, Bag.HpP2);
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_HIT t=%lld owner=%s by=%s via=%s damage=%lld hp=%lld"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
         *LDLog::Id(Hit.SourceEntity), *LDLog::Source(Hit.Source), Raw, Bag.HpP2);
@@ -247,6 +250,8 @@ bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, 
         if (!AreaSees(Centre, Bag.CentreCm, bSees, Error)) { return false; }
         if (bSees) { DamageBag(Bag, Payload, NowMs); }
     }
+    // demolish: the area also ends the enemy traps and zones it reaches.
+    if (Payload.DemolishBp > 0) { DemolishInCircle(Centre, RadiusCm, Payload, NowMs); }
     return true;
 }
 
@@ -323,7 +328,8 @@ bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
             for (const FLDPassiveEffectRef& Ref : Bursts) { BurstBp += Ref.Effect.RatioBp; }
             if (BurstBp > 0) { Blowing.Payload.Factors.Add({Bursts[0].Key, BurstBp}); }
         }
-        if (!ExplodeBag(Blowing, NowMs, Error)) { return false; }
+        // An escort bag leaves without a blast.
+        if (!Blowing.bEscort && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
     }
     return true;
 }
