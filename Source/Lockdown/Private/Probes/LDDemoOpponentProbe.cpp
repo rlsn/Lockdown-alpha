@@ -422,6 +422,9 @@ bool FLDDemoOpponentProbe::PlaceOccupant(UWorld& World, const FCollisionShape& C
     Shape->SetCollisionObjectType(ECC_Pawn);
     Shape->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     Shape->SetCollisionResponseToChannels(GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetCollisionResponseToChannels());
+    // The spot it holds may still carry the standing rest body (a return starts from each body's foot): it overlaps
+    // bodies instead of pushing that one away, and the placement's pawn query still finds it.
+    Shape->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
     Shape->SetCanEverAffectNavigation(false);
     Shape->RegisterComponentWithWorld(&World);
     return true;

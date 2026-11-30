@@ -80,6 +80,9 @@ public:
     FLDMoveIdentity OldOrder, AcceptedOrder;
     FVector StartPosition=FVector::ZeroVector;
     FVector ArrivalGoal=FVector::ZeroVector;
+    // The field-spawn anchor near the capture ground this role is relocated to before the owned walks, and when.
+    FVector WalkStart=FVector::ZeroVector;
+    double WalkStartSentAt=0;
     double NextPeacefulAt=0.;
     bool bStageClockHeld=false;
     TMap<FGuid,FVector> StoppedBodies;
@@ -319,6 +322,9 @@ public:
                 && Retry->OffsetIndex()==0 && FirstLife.Life==0,
                 TEXT("Unblocked retry reuses the original anchor and starts at its centre"))) { return false; }
             if (!Registry.ReleaseSpawnReservation(Retry,Error)) { return false; }
+            // The anchor checks used the first life's own request; the real start places that life on exact ground (R0 on
+            // the city map), so the request is withdrawn like a blocked phase return's and the start issues a newer one.
+            if (!Mode.WithdrawPhaseRequest(FirstId,Permit,Error)) { return false; }
             // The real start: every first life stands on the city map and the world enters the R0 rest.
             if (!Mode.SpawnInitialContenders(Permit,Error) || !Mode.EnterRestWorld(Permit,Error)) { return false; }
             Check(Mode.MatchPhase!=ELDMatchPhase::Faulted,TEXT("The opening rest starts without a fault"));
@@ -684,8 +690,37 @@ public:
                 TEXT("Idle saved moves retain the current match and life for native acknowledgements"));
             OriginalBody=PC->OwnerState.BodyRef;
             if (!Passed) { return Finish(); }
-            Nav->NavigateGround(Goal->Position,NAME_None);
-            Stage=2;
+            // The first field starts where each R0 rest life stood, a drawn spawn anywhere on the map, and an idle camp
+            // member may stand on its only street: the owned walks below start from a field-spawn anchor near the capture
+            // ground instead (a DEV relocation; the body, life and motion sequence stay).
+            TArray<TPair<double,FVector>> Starts;
+            for (const FName& Anchor : Registry->FieldSpawnAnchors())
+            {
+                const FLDMapBinding* Spot=Registry->Resolve(Anchor,Registry->Generation);
+                const double Gap=Spot?FVector::Dist2D(Spot->Position,Goal->Position):0.;
+                if (Spot && Gap>=1200.) { Starts.Emplace(Gap,Spot->Position); }
+            }
+            Starts.Sort([](const TPair<double,FVector>& A,const TPair<double,FVector>& B){return A.Key<B.Key;});
+            const int32 Slot=Role==TEXT("Host")?0:Role==TEXT("Client1")?1:2;
+            if (!Check(Starts.IsValidIndex(Slot),TEXT("The map has a field-spawn anchor near the capture ground for each role"))) { return Finish(); }
+            WalkStart=Starts[Slot].Value;
+            Stage=11;
+            return true;
+        }
+        if (Stage==11)
+        {
+            if (FVector::Dist2D(Body->GetNavAgentLocation(),WalkStart)<=150.)
+            {
+                Nav->NavigateGround(Goal->Position,NAME_None);
+                Stage=2;
+                return true;
+            }
+            if (FPlatformTime::Seconds()-WalkStartSentAt>=2.)
+            {
+                ELDGrowthReason Reason=ELDGrowthReason::None;
+                PC->SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,WalkStart+FVector(0,0,120));
+                WalkStartSentAt=FPlatformTime::Seconds();
+            }
             return true;
         }
         if (!Body || !Movement || PC->OwnerState.BodyRef!=OriginalBody)

@@ -2404,7 +2404,10 @@ public:
         const ALDCharacter* Own = Cast<ALDCharacter>(PC.GetPawn());
         const ALDCharacter* Other = ClientBody(Mode);
         const FLDBodyCombatState* Victim = Other ? Mode.Combat->StateFor(Other) : nullptr;
-        if (!Exists(TEXT("Client1AtSkillSite.json")) || !Target || !Row || Row->Unavailable != ELDCombatReject::None || !Own || !Victim)
+        // The second field starts every life with its return protection, which a slow never lands through: the snare
+        // waits until Client1's protection is over.
+        if (!Exists(TEXT("Client1AtSkillSite.json")) || !Target || !Row || Row->Unavailable != ELDCombatReject::None || !Own || !Victim
+            || LDDemoCombatScenario::CombatProbeProtection(Target->Statuses))
         {
             if (Now - StageAt <= LDDemoCombatScenario::CombatProbeKillSeconds) { return true; }
             return Fail(TEXT("Skills"), FString::Printf(TEXT("The snare never became castable on a visible Client1 at its skill site (unavailable=%d)"),

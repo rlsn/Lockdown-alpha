@@ -13,7 +13,9 @@
 #include "Region/LDMapRegistry.h"
 #include "World/LDSpawnPlacement.h"
 #include "World/LDCampDirector.h"
+#include "World/LDCampMember.h"
 #include "Engine/World.h"
+#include "Engine/OverlapResult.h"
 #include "Region/LDMapGeometry.h"
 #include "Misc/ScopeExit.h"
 #if WITH_DEV_AUTOMATION_TESTS
@@ -810,7 +812,17 @@ bool ALDGameMode::PrepareFieldReturn(const FLDGameplayWritePermit& Permit, bool&
     if (bBlocked && !bFinal)
     {
         // A camp member that stood up on a planned field point keeps it: that contender takes the nearest spot no body
-        // holds, and the next boundary tries the joint return again.
+        // holds, and the next boundary tries the joint return again. Any other blocker holds the return as before.
+        FCollisionShape Capsule;
+        FString CapsuleError;
+        if (!DemoContent || !ULDMapRegistry::ContentCapsule(*DemoContent, Capsule, CapsuleError)) { Error = CapsuleError; return false; }
+        const auto CampHolds = [this, &Capsule](const FLDLegalGround& Ground)
+        {
+            TArray<FOverlapResult> Hits;
+            GetWorld()->OverlapMultiByObjectType(Hits, LDSpawnPlacement::StandingOrigin(Ground), FQuat::Identity,
+                FCollisionObjectQueryParams(ECC_Pawn), Capsule, FCollisionQueryParams(SCENE_QUERY_STAT(LDReturnCampHold)));
+            return Hits.ContainsByPredicate([](const FOverlapResult& Hit) { return Cast<ALDCampMemberCharacter>(Hit.GetActor()) != nullptr; });
+        };
         TArray<FVector> Taken;
         for (const FGuid& Id : Order) { Taken.Add(PendingFieldSpawns.FindChecked(Id).FootCm); }
         for (const FGuid& Id : Order)
@@ -818,7 +830,7 @@ bool ALDGameMode::PrepareFieldReturn(const FLDGameplayWritePermit& Permit, bool&
             FLDLegalGround& Ground = PendingFieldSpawns.FindChecked(Id);
             FLDLegalGround Free;
             Taken.RemoveSingle(Ground.FootCm);
-            if (StandSpotNear(Ground.FootCm, Taken, Free, true) && !Free.FootCm.Equals(Ground.FootCm, 1.))
+            if (CampHolds(Ground) && StandSpotNear(Ground.FootCm, Taken, Free, true) && !Free.FootCm.Equals(Ground.FootCm, 1.))
             {
                 UE_LOG(LogLDMatch, Display, TEXT("LD_STAND_SPOT contender=%s segment=%u from=%s to=%s moved=1 occupied=1"),
                     *LDLog::Id(Id), uint32(Segment), *LDLog::Cm(Ground.FootCm), *LDLog::Cm(Free.FootCm));

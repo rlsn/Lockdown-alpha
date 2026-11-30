@@ -653,8 +653,13 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
             if (!Member.bAlive) { continue; }
             const FLDCombatBodyRef Ref = Member.Body;
             const FGuid Entity = Ref.Victim.EntityId;
-            // #406: in a rest only the training members decide; a frozen one or a group the return stood up waits.
-            if (bRestFrozen && !RestTrainees.Contains(Entity)) { continue; }
+            // #406: in a rest only the training members decide (a frozen one or a group the return stood up waits), and
+            // they hold through the return countdown, which locks the players' inputs.
+            if (bRestFrozen && (!RestTrainees.Contains(Entity) || Mode->GetTimeline().GetStep() == ELDRestStep::Return))
+            {
+                if (RestTrainees.Contains(Entity)) { StopMotion(Entity); }
+                continue;
+            }
             // Spec §11.2 fridge affix: the member keeps one ice of its own under its feet.
             if (MemberAffixes.FindRef(Entity) == ELDCampAffix::Fridge
                 && !Mode->Combat->EnsureAffixIce(Ref, Mode->GetAuthorityNowMs(), Error))
