@@ -90,7 +90,7 @@ def content_fixture():
         ("DAILY.DeliveryExpireSec", "s", 10), ("DAILY.PatrolBossAppearSec", "s", 100),
         ("DAILY.ExamMonsterXPScale", "ratio", 1.2), ("DAILY.ExamRespawnBonusSec", "s", 2),
         ("DAILY.GymDashCooldownCut", "ratio", 0.2),
-        ("AFFIX.Chance", "ratio", 0.25), ("MEDAL.LevelChance", "ratio", 0.15), ("MEDAL.CampLowChance", "ratio", 0.03), ("MEDAL.CampHighChance", "ratio", 0.06), ("MEDAL.CampEliteChance", "ratio", 0.12), ("MEDAL.CampAncientChance", "ratio", 0.25), ("MEDAL.BossChance", "ratio", 1), ("MEDAL.EventChance", "ratio", 0.5), ("MEDAL.Tier2ReactionBonusRatio", "ratio", 0.35), ("AFFIX.OvertimeAttackSpeed", "ratio", 0.2),
+        ("AFFIX.Chance", "ratio", 0.25), ("ELEMENT.LevelDropChance", "ratio", 0.15), ("ELEMENT.CampLowDropChance", "ratio", 0.03), ("ELEMENT.CampHighDropChance", "ratio", 0.06), ("ELEMENT.CampEliteDropChance", "ratio", 0.12), ("ELEMENT.CampAncientDropChance", "ratio", 0.25), ("ELEMENT.EventDropChance", "ratio", 0.5), ("AFFIX.OvertimeAttackSpeed", "ratio", 0.2),
         ("AFFIX.TeambuildXPScale", "ratio", 1.25), ("AFFIX.BonusHP", "ratio", 0.3), ("AFFIX.LayoffAttack", "ratio", 0.2),
         ("AFFIX.AuditTelegraphCut", "ratio", 0.25),
         ("EXPLORE.LockerRadiusCm", "cm", 120), ("EXPLORE.LockerChannelSec", "s", 2.5),
@@ -116,7 +116,7 @@ def content_fixture():
         ("AIRDROP.HealMaxHPRatio", "ratio", 0.15),
         ("AIRDROP.MoveSpeedRatio", "ratio", 0.1), ("AIRDROP.MoveSpeedSec", "s", 4),
         ("LEADER.RefreshSec", "s", 8), ("LEADER.SurvivalPointSec", "s", 24), ("LEADER.CircleRadiusCm", "cm", 1200), ("LEADER.CircleMaxOffsetCm", "cm", 800),
-        ("REWARD.AssistWindowSec", "s", 10), ("REWARD.AssistXPRatio", "ratio", 0.5), ("REWARD.LevelGapXPStep", "ratio", 0.1), ("REWARD.LevelGapXPMin", "ratio", 0.5), ("REWARD.LevelGapXPMax", "ratio", 1.5), ("REWARD.KillMedalChance", "ratio", 0.4), ("GROWTH.BuildSafeWindowSec", "s", 2.5),
+        ("REWARD.AssistWindowSec", "s", 10), ("REWARD.AssistXPRatio", "ratio", 0.5), ("REWARD.LevelGapXPStep", "ratio", 0.1), ("REWARD.LevelGapXPMin", "ratio", 0.5), ("REWARD.LevelGapXPMax", "ratio", 1.5), ("ELEMENT.KillDropChance", "ratio", 0.4), ("GROWTH.BuildSafeWindowSec", "s", 2.5),
         ("AI.RetreatHPRatio", "ratio", 0.2), ("AI.ResumeFarmHPRatio", "ratio", 0.6),
         ("AI.HighCampEntryHPRatio", "ratio", 0.85), ("AI.HighCampReserveHPRatio", "ratio", 0.3),
         ("AI.LowCampReserveHPRatio", "ratio", 0.1), ("AI.CaptureReactionBudgetSec", "s", 2),
@@ -197,7 +197,6 @@ def content_fixture():
     parameters["SHOWDOWN.GuardRatchetSec"] = [q("s", 8), q("s", 14)]
     parameters.update({
         "XP.BaseToNext": 50, "XP.IncreasePerLevel": 10, "XP.SteepFromLevel": 5, "XP.SteepExtraPerLevel": 0,
-        "MEDAL.MaxTier": 3,
         "REWARD.PlayerXP.Base": 12, "REWARD.PlayerXP.PerLevel": 2, "REWARD.BountyXP": 20, "REWARD.BountyCardOffer": 4, "AI.RetryPolicy.MaxAttempts": 2,
         "SHOWDOWN.RespawnLimit": 2,
         "EMPOWER.Enabled": 0, "EMPOWER.SkillHitTargets": 3, "EMPOWER.DashContactCap": 3, "EMPOWER.ExtraCount": 2,

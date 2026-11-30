@@ -580,7 +580,7 @@ public:
                 }
                 return Settled(Now,1.5);
             },10.,false});
-        // The build ring with a real build on it (the DEV preset's skills, cards and medals): equipped hosts, then a hand
+        // The build ring with a real build on it (the DEV preset's skills and cards): equipped hosts, then a hand
         // card held so the hosts that can take it light up. The next page puts the ring away again.
         Pages.Add({TEXT("Match_RingEquipped"),[this](ALDPlayerController& PC,double Now)
             {
@@ -594,7 +594,7 @@ public:
                 ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
                 if(!Ring||!Ring->IsOpen()){return false;}
                 // The kill before this page left a reward offer: each option is taken in turn until one lands in the hand
-                // (a card with a free host installs itself; a medal waits in the library), and is then held.
+                // (a card with a free host installs itself), and is then held.
                 for(int32 Take=0;Take<3;++Take)
                 {
                     if(Ring->View().Hand.IsEmpty()&&Once(Now,10+Take,.3+Take*1.6)){Ring->HandleKey(Take==0?EKeys::One:Take==1?EKeys::Two:EKeys::Three);}
@@ -604,21 +604,6 @@ public:
                 if(Now-HeldAt>=.5&&Once(Now,2)){for(int32 Index=0;Index<12&&!Ring->SelectHand(Index);++Index){}}
                 return Now-HeldAt>=1.5;
             },25.});
-        Pages.Add({TEXT("Match_RingMedal"),[this](ALDPlayerController& PC,double Now)
-            {
-                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
-                if(!Ring||!Ring->IsOpen()){return false;}
-                // The held medal goes into the first host's socket through the ring's own click; a held card onto its host.
-                if(Once(Now,0))
-                {
-                    for(int32 Host=0;Host<Ring->View().Hosts.Num();++Host)
-                    {
-                        if(Ring->View().Hosts[Host].bSocket&&!Ring->View().Hosts[Host].bHasMedal){Ring->ProbeClick(ULDWorkshop::EHit::Gem,Host,0);break;}
-                    }
-                }
-                if(Once(Now,1,1.)){Ring->SelectHand(INDEX_NONE);Ring->ShowHand(false);}
-                return Settled(Now,2.5);
-            },20.});
         Pages.Add({TEXT("Match_RingEnd"),[this](ALDPlayerController& PC,double Now)
             {
                 ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;

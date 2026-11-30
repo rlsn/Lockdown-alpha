@@ -203,11 +203,11 @@ struct FLDDemoAffixParameters
     UPROPERTY() int32 AuditSkillPointsMax = 0;
 };
 
-// Element drops (the keys keep their former medal names): a level-up that queues no card offer, the last hit on a camp
-// monster by its tier, the Boss's last hit, and each event reward (airdrop, locker, mini flag, arena, peddler). Each is a
-// chance in basis points (MEDAL.*Chance) of one ElementCard offer.
+// Element drops: a level-up that queues no card offer, the last hit on a camp monster by its tier, each event reward
+// (airdrop, locker, mini flag, arena, peddler) and a contender kill outside the final field. Each is a chance in basis
+// points (ELEMENT.*DropChance) of one ElementCard offer.
 USTRUCT()
-struct FLDDemoMedalParameters
+struct FLDDemoElementDropParameters
 {
     GENERATED_BODY()
 
@@ -216,10 +216,8 @@ struct FLDDemoMedalParameters
     UPROPERTY() int64 CampHighChanceBp = 0;
     UPROPERTY() int64 CampEliteChanceBp = 0;
     UPROPERTY() int64 CampAncientChanceBp = 0;
-    UPROPERTY() int64 BossChanceBp = 0;
     UPROPERTY() int64 EventChanceBp = 0;
-    UPROPERTY() int32 MaxTier = 3;
-    UPROPERTY() int64 Tier2ReactionBonusBp = 0;
+    UPROPERTY() int64 KillChanceBp = 0;
 };
 
 // Spec §11.3 (P6) delivery lockers and the second-hand dealer.
@@ -685,8 +683,6 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 LevelGapXPStepBp = 0;
     UPROPERTY() int64 LevelGapXPMinBp = 0;
     UPROPERTY() int64 LevelGapXPMaxBp = 0;
-    // REWARD.KillMedalChance: the chance a contender kill outside the final field drops an ElementCard offer for the killer.
-    UPROPERTY() int64 KillMedalChanceBp = 0;
     // #198 points: OpeningPoints at BeginMatch, PointsPerLevel for every level crossed up to the cap, then MaxLevelPoints
     // for every full MaxLevelPointsXP past the top threshold. A build change commits only BuildSafeWindowMs after the
     // contender's last combat action (GROWTH.BuildSafeWindowSec).
@@ -703,7 +699,7 @@ struct FLDDemoContentParameters
     UPROPERTY() FLDDemoDailyParameters Daily;
     UPROPERTY() FLDDemoAffixParameters Affix;
     UPROPERTY() FLDDemoExploreParameters Explore;
-    UPROPERTY() FLDDemoMedalParameters Medal;
+    UPROPERTY() FLDDemoElementDropParameters ElementDrop;
     UPROPERTY() FLDDemoElementParameters Elements;
     UPROPERTY() FLDDemoGroundParameters Ground;
     // Spec §3.7: the product of a hit's damage factors stops at DamageFactorTechCapBp (DAMAGE.FactorTechCap, a technical
@@ -825,8 +821,7 @@ UENUM()
 enum class ELDDemoHitType : uint8 { Targeted = 0, Projectile = 1, Area = 2, Dash = 3, Self = 4 };
 
 // Spec §6.1 card forms: where a card installs (one learned Q/W/E skill, the D dash or the body, which also carries the basic
-// attack). A medal is an element medal: it sits in the element slot of a learned skill or of the body, outside the workshop's
-// capacity, one per slot. 0 (the former basic form) is retired.
+// attack). 0 (the former basic form) is retired, and so are the skill, dash and medal forms: no card has them.
 UENUM()
 // Build (modular skill crafting): a build card installs on one crafted Q/W/E skill and
 // its effects compose into that skill's release terms (LDSkillCraft); it takes one slot of the shared capacity.
@@ -1140,9 +1135,6 @@ struct FLDDemoCardDefinition
     // itself included), and the key no second card on that skill may share (a card with a key of its own is one per skill).
     UPROPERTY() uint16 RequiresMask = 0;
     UPROPERTY() FName ExclusiveKey;
-    UPROPERTY() int32 DropWeight = 100;
-    // Its relative chance in a card draw (basis points of a plain card); the rare jackpot cards draw less often.
-    UPROPERTY() int64 DrawWeightBp = 10000;
     // Fixed amounts grow with the holder's level (LDSkillGrowth) like an active's.
     UPROPERTY() TArray<FLDDemoEffectDefinition> Effects;
 

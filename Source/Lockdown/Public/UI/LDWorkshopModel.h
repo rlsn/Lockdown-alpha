@@ -32,8 +32,6 @@ namespace LDWorkshop
     // The head shows the slot's delivery: its momentum, cooldown and elements.
     LOCKDOWN_API FColumnHead ColumnHead(LDHUD::EStorageColumn Column,FName Active,const FString& HolderName,
         const FLDDemoContentDefinitions* Content);
-    // The elements a card's effects apply (a medal's element).
-    LOCKDOWN_API TArray<ELDDemoElement> CardElements(FName Card,const FLDDemoContentDefinitions* Content);
     // The reaction name of two elements, empty when they do not react.
     LOCKDOWN_API FString ReactionName(ELDDemoElement First,ELDDemoElement Second);
     // Whether the workshop opens full screen now: a rest's build, payout and return steps, and the own death wait outside a

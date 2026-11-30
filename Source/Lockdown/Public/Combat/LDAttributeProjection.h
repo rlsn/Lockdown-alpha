@@ -39,13 +39,11 @@ struct FLDInstalledCardValue
     FName Active;
     // Y25: the chosen element.
     ELDDemoElement Element = ELDDemoElement::None;
-    // Same-element medal fusion tier (1..3).
-    uint8 Tier = 1;
 
     bool operator==(const FLDInstalledCardValue& Other) const
     {
         return CardId == Other.CardId && Serial == Other.Serial && TargetKind == Other.TargetKind && Active == Other.Active
-            && Element == Other.Element && Tier == Other.Tier;
+            && Element == Other.Element;
     }
 };
 
@@ -144,8 +142,6 @@ struct FLDInstalledCardTerm
     ELDDemoElement Element = ELDDemoElement::None;
     // The holder's level when projected; a level-up reprojects the build.
     uint8 Level = 0;
-    // Same-element medal fusion tier (1..3).
-    uint8 Tier = 1;
 };
 
 struct FLDAttributeProjection

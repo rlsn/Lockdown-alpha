@@ -3042,7 +3042,6 @@
       ]
     },
     {
-      "drop_weight": 6,
       "effects": [
         {
           "damage_ratio": {
@@ -3125,7 +3124,6 @@
       ]
     },
     {
-      "drop_weight": 22,
       "effects": [
         {
           "cooldown_ratio": {
@@ -3235,7 +3233,6 @@
       ]
     },
     {
-      "drop_weight": 22,
       "effects": [
         {
           "op": "skill_growth",
@@ -3266,7 +3263,6 @@
       ]
     },
     {
-      "drop_weight": 22,
       "effects": [
         {
           "op": "dash_contact_reset",
@@ -3282,7 +3278,6 @@
       ]
     },
     {
-      "drop_weight": 6,
       "effects": [
         {
           "distance": {
@@ -3399,7 +3394,6 @@
       ]
     },
     {
-      "drop_weight": 22,
       "effects": [
         {
           "op": "takedown_reset",
@@ -3479,7 +3473,6 @@
       ]
     },
     {
-      "drop_weight": 6,
       "effects": [
         {
           "assist_ratio": {
@@ -3569,7 +3562,6 @@
       ]
     },
     {
-      "drop_weight": 22,
       "effects": [
         {
           "cap": {
@@ -6156,7 +6148,6 @@
       ]
     },
     {
-      "drop_weight": 6,
       "effects": [
         {
           "op": "combo_cast",
@@ -8680,6 +8671,34 @@
       "numerator": 400,
       "unit": "cm"
     },
+    "ELEMENT.CampAncientDropChance": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "ELEMENT.CampEliteDropChance": {
+      "bp": 800,
+      "unit": "ratio"
+    },
+    "ELEMENT.CampHighDropChance": {
+      "bp": 200,
+      "unit": "ratio"
+    },
+    "ELEMENT.CampLowDropChance": {
+      "bp": 0,
+      "unit": "ratio"
+    },
+    "ELEMENT.EventDropChance": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
+    "ELEMENT.KillDropChance": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
+    "ELEMENT.LevelDropChance": {
+      "bp": 800,
+      "unit": "ratio"
+    },
     "EMPOWER.CombatPerSec": {
       "denominator": 2,
       "numerator": 5,
@@ -8993,39 +9012,6 @@
       "ms": 160000,
       "unit": "ms"
     },
-    "MEDAL.BossChance": {
-      "bp": 10000,
-      "unit": "ratio"
-    },
-    "MEDAL.CampAncientChance": {
-      "bp": 2000,
-      "unit": "ratio"
-    },
-    "MEDAL.CampEliteChance": {
-      "bp": 800,
-      "unit": "ratio"
-    },
-    "MEDAL.CampHighChance": {
-      "bp": 200,
-      "unit": "ratio"
-    },
-    "MEDAL.CampLowChance": {
-      "bp": 0,
-      "unit": "ratio"
-    },
-    "MEDAL.EventChance": {
-      "bp": 2500,
-      "unit": "ratio"
-    },
-    "MEDAL.LevelChance": {
-      "bp": 800,
-      "unit": "ratio"
-    },
-    "MEDAL.MaxTier": 3,
-    "MEDAL.Tier2ReactionBonusRatio": {
-      "bp": 3500,
-      "unit": "ratio"
-    },
     "MOMENTUM.BasicPerRefInterval": {
       "p2": 1000,
       "unit": "momentum"
@@ -9220,10 +9206,6 @@
     },
     "REWARD.BountyCardOffer": 3,
     "REWARD.BountyXP": 150,
-    "REWARD.KillMedalChance": {
-      "bp": 2500,
-      "unit": "ratio"
-    },
     "REWARD.LevelGapXPMax": {
       "bp": 16000,
       "unit": "ratio"

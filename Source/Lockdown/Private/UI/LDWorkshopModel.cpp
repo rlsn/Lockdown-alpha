@@ -87,15 +87,6 @@ LDWorkshop::FColumnHead LDWorkshop::ColumnHead(LDHUD::EStorageColumn Column,FNam
     }
     return Head;
 }
-TArray<ELDDemoElement> LDWorkshop::CardElements(FName Card,const FLDDemoContentDefinitions* Content)
-{
-    TArray<ELDDemoElement> Out;
-    if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card))
-    {
-        for(const FLDDemoEffectDefinition& Effect:Definition->Effects){WorkshopAddElement(Out,WorkshopEffectElement(Effect));}
-    }
-    return Out;
-}
 
 FString LDWorkshop::ReactionName(ELDDemoElement First,ELDDemoElement Second)
 {

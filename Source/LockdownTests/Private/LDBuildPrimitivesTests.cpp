@@ -1470,7 +1470,6 @@ struct FCard
     ELDCardTargetKind Target = ELDCardTargetKind::Body;
     FName Active;
     ELDDemoElement Element = ELDDemoElement::None;
-    uint8 Tier = 1;
 };
 
 FLDAttributeProjectionResult ProjectCards(const FLDDemoContentSnapshot& Catalog, uint8 Level, const TArray<FCard>& Rows)
@@ -1485,7 +1484,6 @@ FLDAttributeProjectionResult ProjectCards(const FLDDemoContentSnapshot& Catalog,
         Installed.TargetKind = Row.Target;
         Installed.Active = Row.Active;
         Installed.Element = Row.Element;
-        Installed.Tier = Row.Tier;
     }
     return LDAttributeProjection::Project(Values, Catalog);
 }
@@ -3983,17 +3981,14 @@ bool FLDEmpowerProcessorsTest::RunTest(const FString& Parameters)
         FRow{ELDCombatEntry::Basic, true, 2}, FRow{ELDCombatEntry::Dash, true, 2}})), int32(ELDCombatEntry::E));
     TestEqual(TEXT("An empty slot never hosts"), int32(LDAutoEmpower::AutoHost({FRow{ELDCombatEntry::Q, false, 9},
         FRow{ELDCombatEntry::Basic, true, 0}, FRow{ELDCombatEntry::Dash, true, 0}})), int32(ELDCombatEntry::Basic));
-    // B01 M-12: investment decides; a tie goes to a learned active, then to the medal tiers: a bare rank-1 Q outscores a basic
-    // carrying a tier-3 medal, two cards in the basic's family outscore it, and between equal skills the medal decides.
-    TestEqual(TEXT("A learned Q outweighs a medal on the basic"), int32(LDAutoEmpower::AutoHost({
-        FRow{ELDCombatEntry::Q, true, LDAutoEmpower::HostScore(0, true, 0)}, FRow{ELDCombatEntry::Basic, true, LDAutoEmpower::HostScore(0, false, 3)}})),
+    // B01 M-12: investment decides; a tie goes to a learned active: a bare rank-1 Q outscores a bare basic, and two cards in
+    // the basic's family outscore it.
+    TestEqual(TEXT("A learned Q outweighs a bare basic"), int32(LDAutoEmpower::AutoHost({
+        FRow{ELDCombatEntry::Q, true, LDAutoEmpower::HostScore(0, true)}, FRow{ELDCombatEntry::Basic, true, LDAutoEmpower::HostScore(0, false)}})),
         int32(ELDCombatEntry::Q));
     TestEqual(TEXT("Two cards for the basic outweigh a bare Q"), int32(LDAutoEmpower::AutoHost({
-        FRow{ELDCombatEntry::Q, true, LDAutoEmpower::HostScore(0, true, 0)}, FRow{ELDCombatEntry::Basic, true, LDAutoEmpower::HostScore(2, false, 0)}})),
+        FRow{ELDCombatEntry::Q, true, LDAutoEmpower::HostScore(0, true)}, FRow{ELDCombatEntry::Basic, true, LDAutoEmpower::HostScore(2, false)}})),
         int32(ELDCombatEntry::Basic));
-    TestEqual(TEXT("A medal breaks a tie of investment"), int32(LDAutoEmpower::AutoHost({
-        FRow{ELDCombatEntry::Q, true, LDAutoEmpower::HostScore(2, true, 0)}, FRow{ELDCombatEntry::W, true, LDAutoEmpower::HostScore(2, true, 1)}})),
-        int32(ELDCombatEntry::W));
     // The approved terms keep the experiment off and its price under its threshold.
     const FLDDemoEmpowerParameters& P = F.Catalog->Get().Parameters.Empower;
     TestTrue(TEXT("The approved content leaves the experiment off"), !P.bEnabled && P.CostP2 > 0 && P.CostP2 <= P.ThresholdP2);
@@ -4046,7 +4041,7 @@ bool FLDEmpowerThresholdAndCostTest::RunTest(const FString& Parameters)
 }
 
 // B01 M-12: an AI's automatic host follows its build's identity. Every sample's skills and cards on a record: the blood bull
-// (three cards on its self Q) hosts on Q; a lone learned Q outweighs a medal on the basic. Each sample's pick is reported.
+// (three cards on its self Q) hosts on Q; a lone learned Q outweighs a bare basic. Each sample's pick is reported.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerAutoHostTest, "Lockdown.Rules.Combat.Empower.AutoHost",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -4084,15 +4079,11 @@ bool FLDEmpowerAutoHostTest::RunTest(const FString& Parameters)
     }
     const auto* Bull = Picks.Find(TEXT("breakout_blood_bull"));
     TestTrue(TEXT("The blood bull (three cards on its self Q) hosts on Q"), Bull && Bull->Key == ELDCombatEntry::Q);
-    // A level-1 elbow with a fire medal on the body: the learned Q, not the medal, decides.
+    // A level-1 elbow with no cards: the learned Q decides.
     Record.Build.Actives.Reset();
     Record.Build.Cards.Reset();
     Record.Build.Actives.Add({FName(TEXT("craft_q_targeted")), ELDCombatEntry::Q});
-    FLDInstalledCardValue& Medal = Record.Build.Cards.AddDefaulted_GetRef();
-    Medal.CardId = FName(TEXT("medal_fire"));
-    Medal.Serial = 1;
-    Medal.TargetKind = ELDCardTargetKind::Body;
-    TestEqual(TEXT("A learned Q outweighs a medal on the basic"), int32(FAccess::AutoHostOf(*F.Driver, Record)), int32(ELDCombatEntry::Q));
+    TestEqual(TEXT("A learned Q outweighs a bare basic"), int32(FAccess::AutoHostOf(*F.Driver, Record)), int32(ELDCombatEntry::Q));
     return true;
 }
 

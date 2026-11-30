@@ -403,14 +403,14 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     {
         if (Hit.HitClass==ELDCombatHitClass::BasicPrimary)
         {
-            // A body medal rides every basic from the second combo step on.
+            // A body card's element rides every basic from the second combo step on.
             TArray<FLDPassiveEffectRef> Elements;
             if (int32(Hit.ComboStep)>=2
                 && !CardsOn(Source->AttributeProjection,ELDDemoEffectOp::SkillElement,{ELDCombatSourceKind::Basic,NAME_None},Elements,Error))
             { return false; }
             for (const FLDPassiveEffectRef& Ref : Elements)
             {
-                if (!ApplyCardElement(Hit,Ref.Effect.Element,Ref.Effect.Count,Ref.Source,Error,Ref.Tier)) { return false; }
+                if (!ApplyCardElement(Hit,Ref.Effect.Element,Ref.Effect.Count,Ref.Source,Error)) { return false; }
                 ElementTriggers.Add({Ref.Key,Ref.Source,Ref.Effect.Element==ELDDemoElement::Fire});
             }
         }
@@ -420,7 +420,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::SkillElement,Hit.Source,Mixed,Error)) { return false; }
             for (const FLDPassiveEffectRef& Ref : Mixed)
             {
-                if (!ApplyCardElement(Hit,Ref.Effect.Element,Ref.Effect.Count,Ref.Source,Error,Ref.Tier)) { return false; }
+                if (!ApplyCardElement(Hit,Ref.Effect.Element,Ref.Effect.Count,Ref.Source,Error)) { return false; }
                 ElementTriggers.Add({Ref.Key,Ref.Source,Ref.Effect.Element==ELDDemoElement::Fire});
             }
         }

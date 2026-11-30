@@ -1779,7 +1779,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         Body.RecentCasts.Emplace(Source.DefinitionId,Now);
         // card_martial_scholar: casting a skill consumes any pending scholar skill bonus.
         Body.ScholarSkillUntilMs=0;
-        // card_spellblade_echo: casting a learned skill arms Spellblade charges and snapshots the skill's element/medal element.
+        // card_spellblade_echo: casting a learned skill arms Spellblade charges and snapshots the skill's own element, else that of an element card on it.
         TArray<FLDPassiveEffectRef> Echoes;
         if (!CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::SpellbladeEcho,Echoes,Error)) { return false; }
         if (!Echoes.IsEmpty())
@@ -1802,9 +1802,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             }
             if (Elem==ELDCombatElement::None)
             {
-                TArray<FLDPassiveEffectRef> Medals;
-                if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillElement,Source,Medals,Error)) { return false; }
-                if (!Medals.IsEmpty()) { Elem=LDCombatElements::FromDemo(Medals[0].Effect.Element); }
+                TArray<FLDPassiveEffectRef> Elements;
+                if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillElement,Source,Elements,Error)) { return false; }
+                if (!Elements.IsEmpty()) { Elem=LDCombatElements::FromDemo(Elements[0].Effect.Element); }
             }
             Body.SpellbladeElement=Elem;
         }

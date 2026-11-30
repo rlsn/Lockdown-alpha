@@ -26,17 +26,15 @@ namespace LDBroadcast
     inline const FLinearColor Gold = FLinearColor(FColor(0xFF, 0xD2, 0x3D));
 
     // Elements (ELDCombatElement order: none, fire, water, shock, chill, rot). Shared by HUD chips, the build ring's
-    // medal sockets and the combat VFX tint, so one element reads as one colour everywhere.
+    // reaction table and the combat VFX tint, so one element reads as one colour everywhere.
     inline const FLinearColor Fire = FLinearColor(FColor(0xFF, 0x6A, 0x3D));
     inline const FLinearColor Water = FLinearColor(FColor(0x42, 0xB4, 0xFF));
     inline const FLinearColor Shock = FLinearColor(FColor(0xFF, 0xD2, 0x3D));
     inline const FLinearColor Chill = FLinearColor(FColor(0xA6, 0xEC, 0xFF));
     inline const FLinearColor Rot = FLinearColor(FColor(0xA4, 0xD2, 0x4A));
 
-    // Rarity is shown by construction (band, stripe, materials), never by rim colour alone; these are the band inks.
-    inline const FLinearColor Common = FLinearColor(FColor(0xC9, 0xCE, 0xD6));
+    // A cool blue accent (the kill feed's assist entries).
     inline const FLinearColor Rare = FLinearColor(FColor(0x4F, 0xB0, 0xFF));
-    inline const FLinearColor Legendary = FLinearColor(FColor(0xFF, 0xB8, 0x3D));
 
     // Seat ink: the jersey tint of a roster seat (ULDHumanoidVisualComponent::ContenderTint), lifted for UI legibility,
     // so a number plate, the kill feed, the scoreboard and the minimap name a seat with the colour its body wears.

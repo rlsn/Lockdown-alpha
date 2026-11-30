@@ -416,8 +416,6 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
     for card in level_cards:
         received[card] = received.get(card, 0) + 1
     installed = {}
-    # A medal's element slot per host: a second medal there sends the first back to the library.
-    medal_slots = {}
     allocated = 0
     field = False
     mechanics, decisions, problems = set(), set(), []
@@ -451,18 +449,12 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
         if kind == "install":
             if at == "opening_rest":
                 problem("no card is owned in the opening rest: the level cards arrive with the field supply")
-            medal = row.get("form") == "medal"
-            if medal and target and medal_slots.get(target):
-                installed[medal_slots[target]] -= 1
-                medal_slots[target] = None
             if at != "opening_rest" and installed.get(card, 0) >= received.get(card, 0):
                 problem(f"no stored copy of {card}: the level cards give {received.get(card, 0)}")
-            if not medal and sum(n for name, n in installed.items() if rows.get(name, {}).get("form") != "medal") >= capacity:
+            if sum(installed.values()) >= capacity:
                 problem(f"the workshop of level {level} holds {capacity} cards")
             place = FORM_PLACE.get(row.get("form"))
-            if medal and target == "body":
-                pass
-            elif place and target != place:
+            if place and target != place:
                 problem(f"a {row.get('form')} card goes on the {place}")
             elif not place and (target in CARD_PLACES or rows.get(target, {}).get("kind") != "delivery"):
                 problem(f"a build card names a crafted skill, not {target}")
@@ -474,16 +466,11 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
             elif "element" in step and step["element"] not in choices_of:
                 problem(f"{card} chooses one of {choices_of}")
             installed[card] = installed.get(card, 0) + 1
-            if medal and target:
-                medal_slots[target] = card
         elif kind == "uninstall":
             if not installed.get(card):
                 problem(f"no copy of {card} is installed by an earlier step")
             else:
                 installed[card] -= 1
-                host = next((host for host, held in medal_slots.items() if held == card), None)
-                if host:
-                    medal_slots[host] = None
         elif kind == "allocate_points":
             wrong = [stat for stat in step["points"] if rows[stat]["kind"] != "stat"]
             if wrong:
@@ -680,16 +667,9 @@ def breakout_roles(plan):
     return {role for role in ROLES if plan[role].get("breakout_preset")}
 
 
-def breakout_problems(events, ids, plan, contenders, outcome=None):
-    """Prove each breakout sample was committed once by the authority and that the side ends on it. The element medal a
-    side's deciding kill drops (LD_MEDAL cause=contender_kill; the duel ends at its first kill) is that kill's own reward,
-    exempt like its XP, so it is not counted against the sample's cards."""
+def breakout_problems(events, ids, plan, contenders):
+    """Prove each breakout sample was committed once by the authority and that the side ends on it."""
     problems = []
-    killers = set()
-    if outcome and outcome.get("kind") == "kill" and outcome.get("killer") in ids:
-        killers = {outcome["killer"]}
-    elif outcome and outcome.get("kind") == "trade":
-        killers = set(ROLES)
     for role in sorted(breakout_roles(plan)):
         preset = plan[role]["breakout_preset"]
         applied = [fields for tag, fields, _ in events if tag == "LD_DEV_BREAKOUT_PRESET" and fields.get("contender") == ids[role]]
@@ -697,10 +677,7 @@ def breakout_problems(events, ids, plan, contenders, outcome=None):
             problems.append(f"PresetNotApplied: the {role} needs exactly one committed {preset}")
             continue
         row, fields = contenders[role], applied[0]
-        kill_medals = {(medal.get("medal"), medal.get("serial")) for tag, medal, _ in events
-                       if role in killers and tag == "LD_MEDAL" and medal.get("contender") == ids[role]
-                       and medal.get("cause") == "contender_kill"}
-        cards = [card for card in row["cards"] if (card.get("id"), str(card.get("serial"))) not in kill_medals]
+        cards = row["cards"]
         if (not fields.get("level", "").isdigit() or not fields.get("cards", "").isdigit()
                 or row["level"] != int(fields["level"]) or len(cards) != int(fields["cards"])):
             problems.append(f"PresetNotApplied: the {role} ends at level {row['level']} with {len(cards)} cards, "
@@ -758,8 +735,6 @@ def expected_build(step, caps):
 def planned_cards(steps):
     """The installed copies a plan ends with, as (card, target kind, target id, element) with their count."""
     out = {}
-    # An element medal (id prefix medal_) takes its host's single element slot and returns the medal held there.
-    medal_slots = {}
     for step in steps:
         if step["step"] not in CARD_STEPS:
             continue
@@ -767,18 +742,11 @@ def planned_cards(steps):
             target = step["target"]
             key = (step["card"], CARD_PLACES.get(target, "Skill"), "" if target in CARD_PLACES else target,
                    ELEMENTS.get(step.get("element"), "None"))
-            if step["card"].startswith("medal_"):
-                if medal_slots.get(target):
-                    out[medal_slots[target]] -= 1
-                medal_slots[target] = key
             out[key] = out.get(key, 0) + 1
         else:
             for key in sorted(out):
                 if key[0] == step["card"] and out[key] > 0:
                     out[key] -= 1
-                    host = next((host for host, held in medal_slots.items() if held == key), None)
-                    if host:
-                        medal_slots[host] = None
                     break
     return {key: count for key, count in out.items() if count}
 
@@ -876,9 +844,7 @@ def level_card_problems(events, ids, plan, contenders, t_out, caps, supply):
                     or reward.get("level") != interval
                     or stage.get("cards", "").split(",") != expected or grant.get("card_offers") != "0"):
                 problems.append(f"PresetNotApplied: the {role} staged, supplied or granted level cards differ from the plan")
-        # Level-up medals are production rewards of the supply's levels, never level cards (B02: an L16 supply grants them).
-        held = sorted(card["id"] for card in contenders[role]["cards"]
-                      if caps["mechanics"].get(card["id"], {}).get("form") != "medal")
+        held = sorted(card["id"] for card in contenders[role]["cards"])
         if held != sorted(expected):
             problems.append(f"PresetNotApplied: the {role} ends with cards {held}, the level cards are {sorted(expected)}")
     return problems
@@ -1064,7 +1030,7 @@ def case_evidence(case, manifest, caps, result, trace_text):
         if supplied[role] != (0 if role in samples else params["supply_xp"][role]):
             reasons.append(f"SupplyMismatch: the {role} received {supplied[role]} dev_fixture XP, planned {params['supply_xp'][role]}")
     plans = {arm["id"]: arm["plan"] for arm in manifest["design"]["arms"]}
-    reasons += breakout_problems(events, ids, plans[case["arm"]], {row["role"]: row for row in rows}, outcome)
+    reasons += breakout_problems(events, ids, plans[case["arm"]], {row["role"]: row for row in rows})
     reasons += delivery_problems(ids, plans[case["arm"]], {row["role"]: row for row in rows}, caps)
     reasons += build_problems(events, ids, plans[case["arm"]], {row["role"]: row for row in rows}, t_out, caps)
     reasons += level_card_problems(events, ids, plans[case["arm"]], {row["role"]: row for row in rows},

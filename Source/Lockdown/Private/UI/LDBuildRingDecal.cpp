@@ -62,13 +62,6 @@ int32 ULDBuildRadarWidget::NativePaint(const FPaintArgs& Args,const FGeometry& G
             const FLinearColor Mark=Tick<State.Installed?White:Tick<State.Capacity?White.CopyWithNewOpacity(.4f):White.CopyWithNewOpacity(.12f);
             P.Stroke(LDRingPaint::Arc(C,106.f*K,A-9.f,A+9.f,6),5.f*K,Mark);
         }
-        for(const TPair<float,FLinearColor>& Medal:State.Medals)
-        {
-            const FVector2D Dot=LDRingPaint::Polar(C,122.f*K,Medal.Key*.6f);
-            const float H=9.f*K;
-            P.Fill({Dot+FVector2D(0,-H-2.5f*K),Dot+FVector2D(H+2.5f*K,0),Dot+FVector2D(0,H+2.5f*K),Dot+FVector2D(-H-2.5f*K,0)},Ink);
-            P.Fill({Dot+FVector2D(0,-H),Dot+FVector2D(H,0),Dot+FVector2D(0,H),Dot+FVector2D(-H,0)},Medal.Value);
-        }
     }
     return P.Layer;
 }

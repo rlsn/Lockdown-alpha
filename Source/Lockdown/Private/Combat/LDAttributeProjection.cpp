@@ -250,14 +250,11 @@ private:
             {
                 return Refuse(EError::DuplicateSource, Field, TEXT("Installed cards need distinct ascending serials"));
             }
-            const bool bMedal = Definition->Form == ELDCardForm::Medal;
             const ELDCardTargetKind Expected = Definition->Form == ELDCardForm::Skill || Definition->Form == ELDCardForm::Build ? ELDCardTargetKind::Skill
                 : Definition->Form == ELDCardForm::Dash ? ELDCardTargetKind::Dash : ELDCardTargetKind::Body;
             const bool bElement = Definition->ChooseElements.IsEmpty() ? Installed.Element == ELDDemoElement::None
                 : Definition->ChooseElements.Contains(Installed.Element);
-            // A medal sits in the element slot of a skill or the body.
-            const bool bPlace = bMedal ? Installed.TargetKind == ELDCardTargetKind::Skill || Installed.TargetKind == ELDCardTargetKind::Body
-                : Installed.TargetKind == Expected;
+            const bool bPlace = Installed.TargetKind == Expected;
             // A skill card, and a body card releasing one skill (combo_cast), name their learned skill.
             const bool bNamesSkill = Installed.TargetKind == ELDCardTargetKind::Skill
                 || (Installed.TargetKind == ELDCardTargetKind::Body && LDSkillCraft::PicksSkill(*Definition));
@@ -694,7 +691,6 @@ private:
             Term.Active = Installed.Active;
             Term.Element = Installed.Element;
             Term.Level = Build.Level;
-            Term.Tier = FMath::Max<uint8>(Installed.Tier, 1);
         }
         return true;
     }

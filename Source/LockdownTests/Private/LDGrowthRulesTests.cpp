@@ -832,7 +832,7 @@ bool GrowthTestRunPrivacy(FAutomationTestBase& Test)
     bGood &= GrowthTestExactFields(Test, FLDActiveSlotView::StaticStruct(), {TEXT("DefinitionId"), TEXT("Slot")});
     bGood &= GrowthTestExactFields(Test, FLDStatPointsView::StaticStruct(), {TEXT("StatId"), TEXT("Points")});
     bGood &= GrowthTestExactFields(Test, FLDCardInstanceView::StaticStruct(),
-        {TEXT("Serial"), TEXT("DefinitionId"), TEXT("OfferOrdinal"), TEXT("Target"), TEXT("Tier")});
+        {TEXT("Serial"), TEXT("DefinitionId"), TEXT("OfferOrdinal"), TEXT("Target")});
     bGood &= GrowthTestExactFields(Test, FLDCardTargetView::StaticStruct(), {TEXT("Kind"), TEXT("Active"), TEXT("Element")});
     bGood &= GrowthTestExactFields(Test, FLDCardOfferView::StaticStruct(),
         {TEXT("OfferId"), TEXT("Ordinal"), TEXT("OfferRevision"), TEXT("Source"), TEXT("Options")});
@@ -2271,38 +2271,21 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
         ELDGrowthReason::None);
     LDProgression::DrawCardOffer(Content, Build, 3, 7, Again);
     bGood &= TestTrue(TEXT("Three distinct cards, fixed by the seed"), Options.Num() == 3 && TSet<FName>(Options).Num() == 3 && Options == Again);
+    // No rarity: every card draws at the same base weight, x VocabWeight for one shared vocabulary key, x1.5 that for two.
     const uint32 Vocab = LDProgression::BuildVocab(Content, Build);
-    int32 Shared = 0, Total = 0;
-    for (uint64 Seed = 1; Seed <= 400; ++Seed)
-    {
-        LDProgression::DrawCardOffer(Content, Build, 3, Seed, Options);
-        const FName First = Options[0];
-        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([First](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == First; });
-        Shared += Card && (Card->VocabMask & Vocab) != 0;
-        ++Total;
-    }
-    double WeightedBaseSum = 0., PlainBaseSum = 0., SharedPlainSum = 0.;
+    const int64 VocabBp = Content.Parameters.Cards.VocabWeightBp;
+    int32 Checked = 0, Wrong = 0, SharedCards = 0;
     for (const FLDDemoCardDefinition& Row : Content.Cards)
     {
         if (!LDProgression::HasValidSkillHost(Content, Build, FName(*Row.Id))) { continue; }
-        const double Base = double(FMath::Max(1, Row.DropWeight));
-        PlainBaseSum += Base;
         const int32 Overlap = FMath::CountBits(Row.VocabMask & Vocab);
-        if (Overlap > 0)
-        {
-            SharedPlainSum += Base;
-            const double Mult = Overlap >= 2 ? 1.8 : 1.2;
-            WeightedBaseSum += Base * Mult;
-        }
-        else
-        {
-            WeightedBaseSum += Base;
-        }
+        const int64 Expected = Overlap >= 2 ? VocabBp * 3 / 2 : Overlap == 1 ? VocabBp : 10000;
+        Wrong += LDProgression::CardDrawWeight(Content, Build, Row, Vocab, VocabBp) != Expected;
+        SharedCards += Overlap > 0;
+        ++Checked;
     }
-    const double Weighted = (WeightedBaseSum - (PlainBaseSum - SharedPlainSum)) / WeightedBaseSum;
-    const double Plain = SharedPlainSum / PlainBaseSum;
-    bGood &= TestTrue(FString::Printf(TEXT("Vocabulary-sharing cards are weighted 1.2x/1.8x over rarity weights (%d of %d; weighted %.2f, plain %.2f)"),
-        Shared, Total, Weighted, Plain), Vocab != 0 && double(Shared) / Total > Plain);
+    bGood &= TestTrue(FString::Printf(TEXT("Each card's draw weight is its vocabulary weight alone (%d of %d wrong, %d sharing)"),
+        Wrong, Checked, SharedCards), Vocab != 0 && VocabBp > 10000 && SharedCards > 0 && Checked > SharedCards && Wrong == 0);
     // A build whose only skill is the targeted delivery never draws a build card that delivery cannot carry (a bag).
     {
         // Q's default is the single-target delivery.
