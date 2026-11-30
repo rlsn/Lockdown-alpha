@@ -333,7 +333,7 @@ def run_step(root, step, force=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", default=os.environ.get("LD_WORKTREE_BASE_SHA") or "origin/main")
+    parser.add_argument("--base", default="origin/main")
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--path", action="append", help="simulate changed paths (plan only)")

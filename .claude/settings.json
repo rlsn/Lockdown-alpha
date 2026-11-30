@@ -13,18 +13,6 @@
         ]
       }
     ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python",
-            "args": ["-B", "${CLAUDE_PROJECT_DIR}/Scripts/AgentHooks.py", "stop"],
-            "timeout": 15
-          }
-        ]
-      }
-    ],
     "SubagentStop": [
       {
         "hooks": [

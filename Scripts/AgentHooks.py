@@ -1,4 +1,4 @@
-"""Claude Code hooks: block force pushes, nudge fragmented shell use and build contention, remind at handoff."""
+"""Claude Code hooks: block force pushes, nudge fragmented shell use and build contention, remind subagents at hand-back."""
 
 import argparse
 import json
@@ -222,8 +222,8 @@ def evaluate_pre_tool_use(payload: dict, mode: str = "soft", locks_fn=active_eng
 
 
 def handoff_notice(cwd: Path) -> str | None:
-    # Stop fires on ordinary turns too. Only Verify should hash inputs or attest to a pass.
-    base = os.environ.get("LD_WORKTREE_BASE_SHA") or "origin/main"
+    # Only Verify should hash inputs or attest to a pass.
+    base = "origin/main"
     try:
         dirty = checked_git(cwd, "status", "--porcelain", timeout=5)
         if not dirty:
@@ -231,7 +231,7 @@ def handoff_notice(cwd: Path) -> str | None:
             if diff.returncode == 0:
                 return None
             if diff.returncode != 1:
-                return "无法比较派单基线；请核对 SHA，验证状态未知。"
+                return "无法与 origin/main 比较；验证状态未知。"
     except (OSError, RuntimeError, subprocess.SubprocessError):
         return "读取工作区状态失败；验证状态未知。"
     return ("交回时用 Verify.ps1 -Plan 和本批相同的 -Base、-Filter 核对检查项、缓存键与日志，"
@@ -253,7 +253,13 @@ def evaluate_stop(payload: dict) -> dict | None:
     notice = handoff_notice(cwd)
     if not notice:
         return None
-    return {"systemMessage": f"[交回自检提醒] {notice}"}
+    # additionalContext reaches the subagent itself; systemMessage would only be shown to the user.
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "SubagentStop",
+            "additionalContext": f"[交回自检提醒] {notice}",
+        }
+    }
 
 
 def build_precompact_instructions(cwd: Path) -> str:

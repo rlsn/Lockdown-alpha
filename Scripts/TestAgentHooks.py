@@ -96,11 +96,13 @@ class StopAndPreCompactTests(unittest.TestCase):
         # Clean repo -> no message.
         self.assertIsNone(AgentHooks.evaluate_stop({"cwd": str(self.repo)}))
 
-        # A dirty batch gets a non-blocking handoff reminder.
+        # A dirty batch gets a non-blocking handoff reminder addressed to the subagent, once.
         doc = self.repo / "docs" / "Guide.md"
         doc.write_text("# Updated\n", encoding="utf-8")
         soft = AgentHooks.evaluate_stop({"cwd": str(self.repo)})
-        self.assertIn("systemMessage", soft)
+        self.assertEqual(soft["hookSpecificOutput"]["hookEventName"], "SubagentStop")
+        self.assertNotIn("systemMessage", soft)
+        self.assertIsNone(AgentHooks.evaluate_stop({"cwd": str(self.repo), "stop_hook_active": True}))
 
         # Read-only subagents and background tasks are never nudged or blocked.
         self.assertIsNone(AgentHooks.evaluate_stop({"cwd": str(self.repo), "agent_type": "code-locator"}))
@@ -117,13 +119,13 @@ class StopAndPreCompactTests(unittest.TestCase):
             if committed:
                 git(self.repo, "commit", "-am", "change")
             notice = AgentHooks.evaluate_stop({"cwd": str(self.repo)})
-            self.assertIn("-Plan", notice["systemMessage"])
+            self.assertIn("-Plan", notice["hookSpecificOutput"]["additionalContext"])
             self.assertNotIn("decision", notice)
 
     def test_hooks_degrade_gracefully_on_git_timeout(self):
         exc = subprocess.TimeoutExpired(cmd=["git"], timeout=5.0)
         with mock.patch.object(AgentHooks, "run_git", side_effect=exc):
-            self.assertIn("systemMessage", AgentHooks.evaluate_stop({"cwd": str(self.repo)}))
+            self.assertIn("hookSpecificOutput", AgentHooks.evaluate_stop({"cwd": str(self.repo)}))
             summary = AgentHooks.build_precompact_instructions(self.repo)
             self.assertIn("branch=unknown", summary)
 
@@ -132,7 +134,9 @@ class SettingsContractTest(unittest.TestCase):
     def test_claude_settings_json_is_valid_and_wires_all_hooks(self):
         data = json.loads(CLAUDE_SETTINGS.read_text(encoding="utf-8"))
         hooks = data["hooks"]
-        for event in ("PreToolUse", "Stop", "SubagentStop", "PreCompact"):
+        # The hand-back reminder is wired to SubagentStop only: Stop fires on every ordinary turn.
+        self.assertNotIn("Stop", hooks)
+        for event in ("PreToolUse", "SubagentStop", "PreCompact"):
             self.assertIn(event, hooks)
             handler = hooks[event][0]["hooks"][0]
             self.assertEqual(handler["type"], "command")
