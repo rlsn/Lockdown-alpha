@@ -150,7 +150,7 @@
     },
     {
       "cooldown": {
-        "ms": 7000,
+        "ms": 6000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_e",
@@ -170,7 +170,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 4000,
+            "bp": 5000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -178,7 +178,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 4000,
+            "p2": 4500,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -416,7 +416,7 @@
     },
     {
       "cooldown": {
-        "ms": 7000,
+        "ms": 6000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_q",
@@ -436,7 +436,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 4000,
+            "bp": 5000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -444,7 +444,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 4000,
+            "p2": 4500,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -682,7 +682,7 @@
     },
     {
       "cooldown": {
-        "ms": 7000,
+        "ms": 6000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_w",
@@ -702,7 +702,7 @@
             "unit": "ratio"
           },
           "adaptive_ratio": {
-            "bp": 4000,
+            "bp": 5000,
             "unit": "ratio"
           },
           "ap_ratio": {
@@ -710,7 +710,7 @@
             "unit": "ratio"
           },
           "base": {
-            "p2": 4000,
+            "p2": 4500,
             "unit": "points"
           },
           "damage_type": "Physical",
@@ -4104,11 +4104,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 600,
+            "bp": 400,
             "unit": "ratio"
           },
           "base": {
-            "p2": 800,
+            "p2": 500,
             "unit": "points"
           },
           "damage_type": "Magical",
@@ -4126,7 +4126,7 @@
         },
         {
           "momentum": {
-            "p2": 600,
+            "p2": 1000,
             "unit": "momentum"
           },
           "op": "craft_cost",
