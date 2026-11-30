@@ -1324,4 +1324,67 @@ bool FLDSkillCraftGuardTermsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// The r2 library's terms: where each delivers, how copies stack, and dual_damage splitting the adaptive share.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftLibraryTermsTest, "Lockdown.Rules.SkillCraft.LibraryTerms",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftLibraryTermsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    const ELDDemoTargetMode Flight = ELDDemoTargetMode::DirectionProjectile;
+    bool bGood = TestTrue(TEXT("A tape needs a ground point"), LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::Tape)
+        && !LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::Tape));
+    bGood &= TestTrue(TEXT("A fan splits a flight only"), LDSkillCraft::Delivers(Flight, ELDDemoEffectOp::ProjectileFan)
+        && !LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::ProjectileFan));
+    bGood &= TestTrue(TEXT("A following zone needs its caster"), LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::ZoneFollow)
+        && !LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::ZoneFollow));
+    FLDDemoEffectDefinition Fan = Row(ELDDemoEffectOp::ProjectileFan);
+    Fan.Count = 3;
+    Fan.BasicCount = 2;
+    FLDDemoEffectDefinition Tally = Row(ELDDemoEffectOp::TallyDouble);
+    Tally.Count = 6;
+    FLDDemoEffectDefinition Demolish = Row(ELDDemoEffectOp::Demolish);
+    Demolish.MultiplierBp = 40000;
+    FLDDemoEffectDefinition Transfer = Row(ELDDemoEffectOp::PushTransfer);
+    Transfer.RatioBp = 7000;
+    FLDDemoEffectDefinition Rebound = Row(ELDDemoEffectOp::PushRebound);
+    Rebound.RatioBp = 6000;
+    Rebound.Count = 1;
+    FLDDemoAbilityValues Values;
+    int64 WindupMs = 0;
+    FString Error;
+    for (const FLDDemoEffectDefinition& Effect : {Fan, Fan, Tally, Tally, Demolish, Demolish, Transfer, Transfer, Rebound, Rebound})
+    {
+        if (!TestTrue(TEXT("The terms compose: ") + Error, LDSkillCraft::AddCopy(Flight, {Effect}, Values, WindupMs, Error))) { return false; }
+    }
+    const FLDDemoEffectDefinition* Fans = Find(Values, ELDDemoEffectOp::ProjectileFan);
+    bGood &= TestTrue(TEXT("Each further fan adds its extra flights"), Fans && Fans->Count == 5);
+    const FLDDemoEffectDefinition* Tallies = Find(Values, ELDDemoEffectOp::TallyDouble);
+    bGood &= TestTrue(TEXT("Each further tally lowers the threshold by one"), Tallies && Tallies->Count == 5);
+    const FLDDemoEffectDefinition* Demolishes = Find(Values, ELDDemoEffectOp::Demolish);
+    bGood &= TestTrue(TEXT("Demolition copies add their extra multiplier"), Demolishes && Demolishes->MultiplierBp == 70000);
+    const FLDDemoEffectDefinition* Transfers = Find(Values, ELDDemoEffectOp::PushTransfer);
+    bGood &= TestTrue(TEXT("Transfers add up to the whole push"), Transfers && Transfers->RatioBp == 10000);
+    const FLDDemoEffectDefinition* Rebounds = Find(Values, ELDDemoEffectOp::PushRebound);
+    bGood &= TestTrue(TEXT("Rebounds keep the best share and add bounces"), Rebounds && Rebounds->RatioBp == 6000 && Rebounds->Count == 2);
+
+    FLDDemoAbilityValues Dual;
+    FLDDemoEffectDefinition& Adaptive = Dual.Effects.Add_GetRef(Row(ELDDemoEffectOp::Damage));
+    Adaptive.AdaptiveRatioBp = 5000;
+    Dual.Effects.Add(Row(ELDDemoEffectOp::DualDamage));
+    LDSkillCraft::ApplySupport(Dual);
+    const auto Component = [&Dual](ELDDemoDamageType Type)
+    {
+        return Dual.Effects.FindByPredicate([Type](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::Damage && Effect.AdaptiveRatioBp == 0 && Effect.DamageType == Type; });
+    };
+    const FLDDemoEffectDefinition* Physical = Component(ELDDemoDamageType::Physical);
+    const FLDDemoEffectDefinition* Magical = Component(ELDDemoDamageType::Magical);
+    bGood &= TestTrue(TEXT("dual_damage reads the adaptive share on AD and on AP"), Physical && Magical && Physical->ADRatioBp == 5000
+        && Magical->APRatioBp == 5000);
+    bGood &= TestFalse(TEXT("and leaves no adaptive share"), Dual.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::Damage && Effect.AdaptiveRatioBp > 0; }));
+    return bGood;
+}
+
 #endif

@@ -61,6 +61,9 @@ struct FLDCombatCastLedger
     // The bodies this release already hard-controlled: one release controls each body once (bounces, pierces, pulses and
     // repeats included).
     TArray<FLDCombatBodyRef> ControlStruck;
+    // tally_double: the bodies this release already marked; tether: the release already tied its first body.
+    TArray<FGuid> TallyStruck;
+    bool bTethered=false;
     bool bBrainsKeystoneRefunded=false;
     int64 PaidMomentumP2=0;
     // The momentum the release's card and payload grants may still return (LDSkillCraft::RefundRoom): at most its compiled
@@ -203,6 +206,7 @@ struct FLDCombatActiveTerms
 };
 
 // Y08: a knockback whose source holds Y08 watches for its first real blocking fact (also a branch wall stun).
+struct FLDCombatHit;
 struct FLDCombatKnockbackImpact
 {
     FGuid EffectId;
@@ -218,6 +222,12 @@ struct FLDCombatKnockbackImpact
     int64 WallStunMs=0;
     // stat_scale impact_damage: the damage the pushed body takes when a wall or a body stops the push.
     int64 ImpactP2=0;
+    // The r2 push answers (push_crash, push_transfer, push_rebound, impact_magic): the push itself (its hit, start and
+    // distance) so a transfer or a rebound can hand on what is left of it.
+    bool bLibrary=false;
+    TSharedPtr<const FLDCombatHit> Push;
+    int64 StartMs=0;
+    double PushCm=0;
 };
 
 // What one original action (its EffectId) already took from one installed card copy (K01/K25/D02 once-per-release cuts,
@@ -374,6 +384,14 @@ struct FLDBodyCombatState
     TMap<FGuid,int64> DashRefreshedBy;
     // takedown_reset on an assist: when each skill may be refreshed by an assist again (AssistRefreshMs).
     TMap<FName,int64> AssistRefreshedAt;
+    // flop: until FlopUntilMs the next direct hit or forced displacement from another body is void (FlopMomentumP2 back,
+    // FlopStunMs on an attacker within FlopReachCm).
+    int64 FlopUntilMs=0, FlopMomentumP2=0, FlopStunMs=0;
+    double FlopReachCm=0;
+    // tally_double: the marks each skill has made since its last doubled release.
+    TMap<FName,int32> TallyDoubleMarks;
+    // push_transfer: the push this body last took on from another (each body takes one release's push once).
+    FGuid TransferredEffectId;
     // C-10 prototype (-LDProtoAgency only): the contender's agency meter of this life.
     FLDAgencyMeter Agency;
     // Disarm and Stun instances (LDCombatControl); each keeps its effect, source and half-open expiry.
@@ -608,6 +626,19 @@ struct FLDCombatHit
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
     // slide_on: the struck body slides this much further along a push or pull after it.
     double KnockbackSlideCm=0;
+    // push_crash: a push stopped by a body stuns both for KnockbackBodyStunMs (the impact damage hits both); impact_magic:
+    // the impact damage is magical. push_transfer: a body the push runs into takes KnockbackTransferBp of the push left;
+    // push_rebound: a wall turns the push back along its normal at KnockbackReboundBp, KnockbackRebounds more times.
+    int64 KnockbackBodyStunMs=0, KnockbackTransferBp=0, KnockbackReboundBp=0;
+    int32 KnockbackRebounds=0;
+    bool bImpactMagic=false;
+    // demolish: bags take DemolishBp of this hit; the release's area ends enemy traps and zones.
+    int64 DemolishBp=0;
+    // tether: the first body the release strikes is tied to its caster (FLDCombatTether).
+    int64 TetherMs=0;
+    double TetherLengthCm=0, TetherBreakCm=0;
+    // tally_double: the release marks each body it strikes once (FLDBodyCombatState::TallyDoubleMarks).
+    bool bTallyDouble=false;
     // bleed: the physical damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
     int64 BleedBaseP2=0, BleedADRatioBp=0, BleedIntervalMs=0;
     int32 BleedTicks=0;
@@ -783,6 +814,15 @@ struct FLDCombatBag
     TWeakObjectPtr<AActor> WallBlocker;
     // bag_reflect: an enemy flight that strikes this bag turns back as its owner's (ReflectFlight).
     bool bReflect=false;
+    // bag_slide: a knockback hit slides the bag SlideDistanceCm along SlideDir (SlideLeftCm still to go) at BagSlideCmPerSec,
+    // stopped by static geometry; each body it runs into (SlidePushed) is pushed SlidePushCm.
+    double SlideDistanceCm=0, SlidePushCm=0, SlideLeftCm=0;
+    FVector SlideDir=FVector::ZeroVector;
+    TArray<FGuid> SlidePushed;
+    int64 MovedAtMs=0;
+    // escort_bag: the bag follows FollowCm behind its owner (it stops flights, not bodies) and leaves without a blast.
+    bool bEscort=false;
+    double FollowCm=0;
 };
 
 // #198 F: what a delayed ground blast is: a ground impact's landing or a trap's detonation.
@@ -914,6 +954,42 @@ struct FLDCombatZone
     uint64 CreatedSerial=0;
     // zone_steady: its owner keeps SteadyKeepBp of the forced displacement it takes while inside.
     int64 SteadyKeepBp=10000;
+    // zone_follow: the zone stands on its owner's foot. zone_push: every pulse blows the enemies inside the PushAngleDeg cone
+    // around Facing PushCm outward.
+    bool bFollow=false;
+    double PushCm=0, PushAngleDeg=0;
+    FVector Facing=FVector::ForwardVector;
+};
+
+// tape: a segment A-B until EndMs; an enemy whose foot crosses it is stunned StunMs and slowed SlowBp for SlowMs, once.
+struct FLDCombatTape
+{
+    FGuid EffectId;
+    FLDCombatBodyRef SourceBody;
+    FGuid SourceEntity, CreditOwner;
+    FLDCombatSourceRef Source;
+    FVector A=FVector::ZeroVector, B=FVector::ZeroVector;
+    int64 EndMs=0, StunMs=0, SlowBp=0, SlowMs=0;
+    TMap<FGuid,FVector> LastFoot;
+    TArray<FGuid> Tripped;
+};
+
+// tether: Target is tied to Caster until EndMs: past LengthCm both are dragged back, the lighter further (their
+// displacement keep); it breaks past BreakCm, on the caster's hard control or on either death.
+struct FLDCombatTether
+{
+    FGuid EffectId;
+    FLDCombatBodyRef Caster, Target;
+    int64 EndMs=0, NextPullMs=0;
+    double LengthCm=0, BreakCm=0;
+};
+
+// leap: Body arcs from From to To (feet) between StartMs and EndMs, over what stands between.
+struct FLDCombatLeap
+{
+    FLDCombatBodyRef Body;
+    FVector From=FVector::ZeroVector, To=FVector::ZeroVector;
+    int64 StartMs=0, EndMs=0;
 };
 
 // A build card's chain_bounce: after the first hit, every IntervalMs the nearest not yet struck legal enemy within RadiusCm of the last
@@ -955,6 +1031,11 @@ public:
     static constexpr int64 AssistMomentumP2=3000;
     static constexpr int64 AssistRefreshMs=6000;
     static constexpr int64 DashTargetRefreshMs=4000;
+    // A sliding bag's speed; a fan's push lasts one pulse; a tether drags at most every TetherPullMs.
+    static constexpr double BagSlideCmPerSec=1200.;
+    static constexpr int64 TetherPullMs=150;
+    // A leap's arc peaks this high over the line between its feet.
+    static constexpr double LeapApexCm=250.;
     // A body bleeds at most this many build card bleeds at once (the oldest gives way).
     static constexpr int32 BleedMaxLayers=3;
     static constexpr int32 TechPendingHitsCap=16384;
@@ -1353,6 +1434,21 @@ private:
     // The share of another body's forced displacement Body keeps now: its size (hulking_presence), its resistance window
     // (displace_resist) and the zone_steady zones it stands in multiply, never below DisplacementKeepFloorBp.
     int64 DisplacementKeepBp(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const;
+    // The r2 card library (LDCombatLibraryDirector.cpp): tapes, tethers, leaps, sliding and escort bags, following zones and
+    // fans every step; the release's ice and tape; flop; a stopped push's crash, transfer and rebound.
+    bool AdvanceLibrary(int64 NowMs, FString& Error);
+    bool ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
+        const FVector& OriginFoot, const FVector& TargetPoint, const FVector& Direction, const FGuid& EffectId, int64 NowMs,
+        FString& Error);
+    bool TryFlop(FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs, bool& bVoided, FString& Error);
+    bool AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, bool bBody,
+        const ALDCharacter* Blocker, int64 NowMs, FString& Error);
+    bool StartTether(const FLDCombatHit& Hit, int64 NowMs);
+    bool StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs, FString& Error);
+    bool PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Escort,
+        const FGuid& EffectId, int64 NowMs, FString& Error);
+    void SlideBag(FLDCombatBag& Bag, const FLDCombatHit& Hit);
+    void DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs);
     // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.
     bool LandProjectile(const FLDCombatProjectile& Flight, int64 NowMs, FString& Error);
     // True while LandProjectile places a flight's creations (StartSkillDelivery and ReleaseMechanics place them at the
@@ -1679,7 +1775,8 @@ private:
     // Issue #292 P5 cards: D04/D09 on a perfect dodge of Body; Y06 on a broken shield of Holder; Y29 a share of the burn damage
     // Source dealt as its shield; Y24's tally of a hit of Source on Target.
     bool OnShieldBrokenCards(FLDBodyCombatState& Holder, int64 NowMs, FString& Error, int32 EmpowerSerial=0);
-    bool OnBurnDealtCards(FLDBodyCombatState& Source, int64 BurnDamageP2, int64 NowMs, FString& Error);
+    bool OnBurnDealtCards(FLDBodyCombatState& Source, int64 BurnDamageP2, const FLDCombatSourceRef& BurnSource, int64 NowMs,
+        FString& Error);
     bool OnTallyHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
     // D07: an innate dash ramming Target deals the card's damage and pushes it away.
     bool DashRamHit(FLDBodyCombatState& Body, const FLDCombatDashContact& Dash, const FLDCombatBodyRef& Target, FString& Error);
@@ -1806,6 +1903,9 @@ private:
     TArray<FLDCombatZone> Zones;
     TArray<FLDCombatContactMotion> ContactMotion;
     TArray<FLDCombatBag> Bags;
+    TArray<FLDCombatTape> Tapes;
+    TArray<FLDCombatTether> Tethers;
+    TArray<FLDCombatLeap> Leaps;
     TArray<FLDCombatGroundEffect> GroundEffects;
     struct FLDCombatShardBurst
     {

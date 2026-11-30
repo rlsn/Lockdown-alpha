@@ -5296,6 +5296,720 @@
           }
         }
       ]
+    },
+    {
+      "id": "build_ice",
+      "form": "build",
+      "type": "element",
+      "vocab": [
+        "ground",
+        "knockback"
+      ],
+      "effects": [
+        {
+          "op": "ground_ice",
+          "radius": {
+            "unit": "cm",
+            "value": 220
+          },
+          "duration": {
+            "unit": "s",
+            "value": 4
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 1.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_wave",
+      "form": "build",
+      "type": "element",
+      "vocab": [
+        "reaction",
+        "element"
+      ],
+      "effects": [
+        {
+          "op": "reaction_element"
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 2
+          }
+        }
+      ],
+      "requires": [
+        "element"
+      ]
+    },
+    {
+      "id": "build_burn_guard",
+      "form": "build",
+      "type": "convert",
+      "vocab": [
+        "element",
+        "shield"
+      ],
+      "effects": [
+        {
+          "op": "overheal_shield",
+          "duration": {
+            "unit": "s",
+            "value": 4
+          },
+          "burn_ratio": {
+            "unit": "ratio",
+            "value": 0.4
+          },
+          "shield_cap": {
+            "unit": "ratio",
+            "value": 0.2
+          }
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 6
+          }
+        }
+      ],
+      "requires": [
+        "element"
+      ]
+    },
+    {
+      "id": "build_martial",
+      "form": "build",
+      "type": "convert",
+      "vocab": [
+        "skill_hit"
+      ],
+      "effects": [
+        {
+          "op": "dual_damage"
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 6
+          }
+        }
+      ],
+      "requires": [
+        "damage"
+      ]
+    },
+    {
+      "id": "build_ap_push",
+      "form": "build",
+      "type": "convert",
+      "vocab": [
+        "knockback",
+        "wall_impact"
+      ],
+      "effects": [
+        {
+          "op": "impact_magic",
+          "ap_ratio": {
+            "unit": "ratio",
+            "value": 0.4
+          }
+        },
+        {
+          "op": "stat_scale",
+          "stat": "AP",
+          "term": "knockback",
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.003
+          }
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 10
+          }
+        }
+      ],
+      "requires": [
+        "displace"
+      ]
+    },
+    {
+      "id": "build_tally",
+      "form": "build",
+      "type": "grow",
+      "vocab": [
+        "skill_hit"
+      ],
+      "effects": [
+        {
+          "op": "tally_double",
+          "count": 6
+        },
+        {
+          "op": "craft_cost",
+          "windup": {
+            "unit": "s",
+            "value": 0.1
+          }
+        }
+      ],
+      "requires": [
+        "damage"
+      ]
+    },
+    {
+      "id": "build_ball_kick",
+      "form": "build",
+      "type": "trigger",
+      "vocab": [
+        "knockback",
+        "wall_impact"
+      ],
+      "effects": [
+        {
+          "op": "push_crash",
+          "wall_stun": {
+            "unit": "s",
+            "value": 0.6
+          },
+          "body_stun": {
+            "unit": "s",
+            "value": 0.6
+          },
+          "base": {
+            "unit": "points",
+            "value": 30
+          },
+          "ad_ratio": {
+            "unit": "ratio",
+            "value": 0.3
+          }
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 6
+          }
+        }
+      ],
+      "requires": [
+        "displace"
+      ]
+    },
+    {
+      "id": "build_bowling",
+      "form": "build",
+      "type": "trigger",
+      "vocab": [
+        "knockback",
+        "wall_impact"
+      ],
+      "effects": [
+        {
+          "op": "push_transfer",
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.7
+          }
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 10
+          }
+        }
+      ],
+      "requires": [
+        "displace"
+      ]
+    },
+    {
+      "id": "build_pinball",
+      "form": "build",
+      "type": "trigger",
+      "vocab": [
+        "knockback",
+        "wall_impact"
+      ],
+      "effects": [
+        {
+          "op": "push_rebound",
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.6
+          },
+          "count": 1
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 6
+          }
+        }
+      ],
+      "requires": [
+        "displace"
+      ]
+    },
+    {
+      "id": "build_leash",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "skill_hit",
+        "control"
+      ],
+      "effects": [
+        {
+          "op": "tether",
+          "duration": {
+            "unit": "s",
+            "value": 2.5
+          },
+          "length": {
+            "unit": "cm",
+            "value": 450
+          },
+          "break": {
+            "unit": "cm",
+            "value": 900
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 3.5
+          }
+        }
+      ],
+      "exclusive": "tether"
+    },
+    {
+      "id": "build_fan_shot",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "skill_hit"
+      ],
+      "effects": [
+        {
+          "op": "projectile_fan",
+          "count": 3,
+          "extra": 2,
+          "angle": {
+            "unit": "degrees",
+            "value": 30
+          }
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 15
+          },
+          "cooldown": {
+            "unit": "s",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_desk_fan",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "ground",
+        "knockback"
+      ],
+      "effects": [
+        {
+          "op": "zone",
+          "radius": {
+            "unit": "cm",
+            "value": 450
+          },
+          "duration": {
+            "unit": "s",
+            "value": 4
+          },
+          "interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "delay": {
+            "unit": "s",
+            "value": 0
+          },
+          "count": 8
+        },
+        {
+          "op": "zone_push",
+          "distance": {
+            "unit": "cm",
+            "value": 120
+          },
+          "angle": {
+            "unit": "degrees",
+            "value": 90
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 2.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_tape",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "ground",
+        "control"
+      ],
+      "effects": [
+        {
+          "op": "tape",
+          "length": {
+            "unit": "cm",
+            "value": 500
+          },
+          "duration": {
+            "unit": "s",
+            "value": 6
+          },
+          "stun": {
+            "unit": "s",
+            "value": 0.4
+          },
+          "slow": {
+            "unit": "ratio",
+            "value": 0.3
+          },
+          "slow_duration": {
+            "unit": "s",
+            "value": 1.5
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_slide_bag",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "ground",
+        "knockback"
+      ],
+      "effects": [
+        {
+          "op": "bag_slide",
+          "distance": {
+            "unit": "cm",
+            "value": 400
+          },
+          "push": {
+            "unit": "cm",
+            "value": 150
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 1
+          }
+        }
+      ],
+      "requires": [
+        "bag"
+      ]
+    },
+    {
+      "id": "build_follow",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "ground"
+      ],
+      "effects": [
+        {
+          "op": "zone_follow"
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 10
+          }
+        }
+      ],
+      "requires": [
+        "zone"
+      ],
+      "exclusive": "follow"
+    },
+    {
+      "id": "build_demolish",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "skill_hit",
+        "ground"
+      ],
+      "effects": [
+        {
+          "op": "demolish",
+          "ratio": {
+            "unit": "ratio",
+            "value": 4
+          }
+        },
+        {
+          "op": "craft_cost",
+          "momentum": {
+            "unit": "momentum",
+            "value": 6
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_escort",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "shield",
+        "skill_cast"
+      ],
+      "effects": [
+        {
+          "op": "escort_bag",
+          "hp": {
+            "unit": "hp",
+            "value": 120
+          },
+          "radius": {
+            "unit": "cm",
+            "value": 60
+          },
+          "offset": {
+            "unit": "cm",
+            "value": 120
+          },
+          "duration": {
+            "unit": "s",
+            "value": 4
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_leap",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "dash",
+        "skill_cast"
+      ],
+      "effects": [
+        {
+          "op": "leap",
+          "duration": {
+            "unit": "s",
+            "value": 0.5
+          }
+        },
+        {
+          "op": "craft_cost",
+          "windup": {
+            "unit": "s",
+            "value": 0.2
+          },
+          "cooldown": {
+            "unit": "s",
+            "value": 1.5
+          }
+        }
+      ],
+      "exclusive": "leap"
+    },
+    {
+      "id": "build_vanish",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "dash",
+        "skill_cast"
+      ],
+      "effects": [
+        {
+          "op": "dash",
+          "distance": {
+            "unit": "cm",
+            "value": 300
+          },
+          "duration": {
+            "unit": "s",
+            "value": 0.2
+          },
+          "backward": true
+        },
+        {
+          "op": "lock_break",
+          "unlockable": {
+            "unit": "s",
+            "value": 0.5
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_flop",
+      "form": "build",
+      "type": "trigger",
+      "vocab": [
+        "damaged",
+        "skill_cast"
+      ],
+      "effects": [
+        {
+          "op": "flop",
+          "duration": {
+            "unit": "s",
+            "value": 1.2
+          },
+          "momentum": {
+            "unit": "momentum",
+            "value": 15
+          },
+          "stun": {
+            "unit": "s",
+            "value": 0.6
+          },
+          "reach": {
+            "unit": "cm",
+            "value": 600
+          }
+        },
+        {
+          "op": "craft_cost",
+          "cooldown": {
+            "unit": "s",
+            "value": 3.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "build_desperado",
+      "form": "build",
+      "type": "convert",
+      "vocab": [
+        "low_hp",
+        "skill_hit"
+      ],
+      "effects": [
+        {
+          "op": "low_hp_amp",
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.06
+          }
+        },
+        {
+          "op": "craft_cost",
+          "vulnerable": {
+            "unit": "ratio",
+            "value": 0.15
+          },
+          "vulnerable_duration": {
+            "unit": "s",
+            "value": 3
+          }
+        }
+      ],
+      "requires": [
+        "damage"
+      ]
+    },
+    {
+      "id": "card_smear",
+      "form": "body",
+      "type": "element",
+      "vocab": [
+        "dash_contact",
+        "element"
+      ],
+      "effects": [
+        {
+          "op": "dash_contact_element",
+          "element": "recent"
+        }
+      ]
+    },
+    {
+      "id": "card_pin_amp",
+      "form": "body",
+      "type": "trigger",
+      "vocab": [
+        "control"
+      ],
+      "effects": [
+        {
+          "op": "control_amp",
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.4
+          },
+          "duration": {
+            "unit": "s",
+            "value": 3
+          }
+        }
+      ]
     }
   ],
   "recipes": [
@@ -8145,6 +8859,213 @@
       "description_key": "card_tough_skin.description",
       "description_text": "一次硬控结束后 [control_rebound.duration] 秒内，下一次硬控只剩 [control_rebound.ratio]%；每 [control_rebound.interval] 秒至多一次。",
       "icon_id": "icon_card_tough_skin"
+    },
+    {
+      "id": "build_ice",
+      "namespace": "DemoContent",
+      "name_key": "build_ice.name",
+      "name_text": "结冰",
+      "description_key": "build_ice.description",
+      "description_text": "在落点、脚下、目标脚下或弹道沿线铺 [ground_ice.duration] 秒冰面，敌人在冰上被推得更远、停不住；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_ice"
+    },
+    {
+      "id": "build_wave",
+      "namespace": "DemoContent",
+      "name_key": "build_wave.name",
+      "name_text": "一波接一波",
+      "description_key": "build_wave.description",
+      "description_text": "这个技能触发反应后，再给目标挂一个随机的其他元素；每多一份多挂一个；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_wave"
+    },
+    {
+      "id": "build_burn_guard",
+      "namespace": "DemoContent",
+      "name_key": "build_burn_guard.name",
+      "name_text": "烤火取暖",
+      "description_key": "build_burn_guard.description",
+      "description_text": "这个技能挂的灼烧每跳伤害的 [overheal_shield.ratio]% 转成你的护盾，至多生命上限的 [overheal_shield.secondary_ratio]%；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_burn_guard"
+    },
+    {
+      "id": "build_martial",
+      "namespace": "DemoContent",
+      "name_key": "build_martial.name",
+      "name_text": "文武双全",
+      "description_key": "build_martial.description",
+      "description_text": "这个技能的自适应伤害同时按攻击结算物理部分、按法强结算魔法部分；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_martial"
+    },
+    {
+      "id": "build_ap_push",
+      "namespace": "DemoContent",
+      "name_key": "build_ap_push.name",
+      "name_text": "隔山打牛",
+      "description_key": "build_ap_push.description",
+      "description_text": "位移距离随法强变长，撞击改为魔法伤害并另加法强的 [impact_magic.ratio]%；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_ap_push"
+    },
+    {
+      "id": "build_tally",
+      "namespace": "DemoContent",
+      "name_key": "build_tally.name",
+      "name_text": "揍一下记一笔",
+      "description_key": "build_tally.description",
+      "description_text": "每次释放给每个命中的人记一笔，满 [tally_double.count] 笔后下一次释放的效果翻倍；每多一份门槛少一笔；前摇 +[craft_cost.delay] 秒。",
+      "icon_id": "icon_build_tally"
+    },
+    {
+      "id": "build_ball_kick",
+      "namespace": "DemoContent",
+      "name_key": "build_ball_kick.name",
+      "name_text": "拿你当球踢",
+      "description_key": "build_ball_kick.description",
+      "description_text": "被推的人撞墙眩晕 [push_crash.secondary_duration] 秒；撞到人时两人都吃撞击伤害并眩晕 [push_crash.duration] 秒；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_ball_kick"
+    },
+    {
+      "id": "build_bowling",
+      "namespace": "DemoContent",
+      "name_key": "build_bowling.name",
+      "name_text": "人肉保龄球",
+      "description_key": "build_bowling.description",
+      "description_text": "被推的人撞到谁，就把剩下击退的 [push_transfer.ratio]% 传给谁，每人只接一次；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_bowling"
+    },
+    {
+      "id": "build_pinball",
+      "namespace": "DemoContent",
+      "name_key": "build_pinball.name",
+      "name_text": "弹球台",
+      "description_key": "build_pinball.description",
+      "description_text": "被推的人撞墙后沿墙面弹回，再飞剩余距离的 [push_rebound.ratio]%；每多一份多弹一次；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_pinball"
+    },
+    {
+      "id": "build_leash",
+      "namespace": "DemoContent",
+      "name_key": "build_leash.name",
+      "name_text": "拴狗绳",
+      "description_key": "build_leash.description",
+      "description_text": "拴住第一个命中的人 [tether.duration] 秒，超过 [tether.distance] 厘米互相拽回，轻的一方被拽得多；你被硬控或拉开 [tether.radius] 厘米就断；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_leash"
+    },
+    {
+      "id": "build_fan_shot",
+      "namespace": "DemoContent",
+      "name_key": "build_fan_shot.name",
+      "name_text": "天女散花",
+      "description_key": "build_fan_shot.description",
+      "description_text": "弹道变成 [projectile_fan.angle] 度扇形的 [projectile_fan.count] 发，每发都带全部效果；每多一份多 [projectile_fan.basic_count] 发；消耗 +[craft_cost.amount] 劲，冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_fan_shot"
+    },
+    {
+      "id": "build_desk_fan",
+      "namespace": "DemoContent",
+      "name_key": "build_desk_fan.name",
+      "name_text": "电风扇",
+      "description_key": "build_desk_fan.description",
+      "description_text": "放一台风扇 [zone.duration] 秒，持续把前方 [zone_push.angle] 度内的人往外吹；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_desk_fan"
+    },
+    {
+      "id": "build_tape",
+      "namespace": "DemoContent",
+      "name_key": "build_tape.name",
+      "name_text": "警戒封条",
+      "description_key": "build_tape.description",
+      "description_text": "在落点拉一条 [tape.distance] 厘米的封条，持续 [tape.duration] 秒；穿过的人眩晕 [tape.secondary_duration] 秒并减速，每人每条一次；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_tape"
+    },
+    {
+      "id": "build_slide_bag",
+      "namespace": "DemoContent",
+      "name_key": "build_slide_bag.name",
+      "name_text": "弹开书包",
+      "description_key": "build_slide_bag.description",
+      "description_text": "这个技能的书包被击退类命中打中时滑出 [bag_slide.distance] 厘米，撞到的人被推开；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_slide_bag"
+    },
+    {
+      "id": "build_follow",
+      "namespace": "DemoContent",
+      "name_key": "build_follow.name",
+      "name_text": "跟屁虫",
+      "description_key": "build_follow.description",
+      "description_text": "这个技能的区域跟着你走；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_follow"
+    },
+    {
+      "id": "build_demolish",
+      "namespace": "DemoContent",
+      "name_key": "build_demolish.name",
+      "name_text": "拆迁队",
+      "description_key": "build_demolish.description",
+      "description_text": "对书包造成 [demolish.multiplier]% 伤害；范围里的敌方陷阱解除、敌方区域立刻结束；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_demolish"
+    },
+    {
+      "id": "build_escort",
+      "namespace": "DemoContent",
+      "name_key": "build_escort.name",
+      "name_text": "随身挡板",
+      "description_key": "build_escort.description",
+      "description_text": "释放后身后跟一块小书包 [escort_bag.duration] 秒，挡住飞来的弹道；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_escort"
+    },
+    {
+      "id": "build_leap",
+      "namespace": "DemoContent",
+      "name_key": "build_leap.name",
+      "name_text": "空降",
+      "description_key": "build_leap.description",
+      "description_text": "抛物线跳到投掷落点，越过身体、书包和矮墙，落地冲击以你为中心；前摇 +[craft_cost.delay] 秒，冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_leap"
+    },
+    {
+      "id": "build_vanish",
+      "namespace": "DemoContent",
+      "name_key": "build_vanish.name",
+      "name_text": "金蝉脱壳",
+      "description_key": "build_vanish.description",
+      "description_text": "朝瞄准的反方向闪退 [dash.distance] 厘米，断开指向你的锁定，[lock_break.duration] 秒内不能被锁定；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_vanish"
+    },
+    {
+      "id": "build_flop",
+      "namespace": "DemoContent",
+      "name_key": "build_flop.name",
+      "name_text": "碰瓷",
+      "description_key": "build_flop.description",
+      "description_text": "释放后 [flop.duration] 秒内下一次被直接命中或强制位移就倒地：免掉这次、回 [flop.amount] 劲，出手的人离你不到 [flop.distance] 厘米就被罚站 [flop.secondary_duration] 秒；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_flop"
+    },
+    {
+      "id": "build_desperado",
+      "namespace": "DemoContent",
+      "name_key": "build_desperado.name",
+      "name_text": "亡命之徒",
+      "description_key": "build_desperado.description",
+      "description_text": "你每少一成生命，这个技能的伤害和控制 +[low_hp_amp.ratio]%；释放后 [craft_cost.extra_duration] 秒内你受到的伤害增加。",
+      "icon_id": "icon_build_desperado"
+    },
+    {
+      "id": "card_smear",
+      "namespace": "DemoContent",
+      "name_key": "card_smear.name",
+      "name_text": "蹭一身",
+      "description_key": "card_smear.description",
+      "description_text": "冲刺撞到的人挂上你最近放过的那个技能的元素。",
+      "icon_id": "icon_card_smear"
+    },
+    {
+      "id": "card_pin_amp",
+      "namespace": "DemoContent",
+      "name_key": "card_pin_amp.name",
+      "name_text": "按住了就放大",
+      "description_key": "card_pin_amp.description",
+      "description_text": "你的技能控住一个人后，[control_amp.duration] 秒内下一个技能的位移和控制提高 [control_amp.ratio]%。",
+      "icon_id": "icon_card_pin_amp"
     },
     {
       "id": "final_hit_and_run",

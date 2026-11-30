@@ -185,6 +185,27 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     FLDBodyCombatState* Source=FindBody(Hit.SourceBody,&SourceActor);
     if (Source && (Source==Body || Source->bPendingDeath)) { Source=nullptr; SourceActor=nullptr; }
     if (Hit.bDashContactHit && !Source) { return true; }
+    // flop: a flopping body voids another body's direct hit.
+    {
+        bool bVoided=false;
+        if (!TryFlop(*Body,Hit,NowMs,bVoided,Error)) { return false; }
+        if (bVoided) { return true; }
+    }
+    // tally_double marks each struck body once per release; a tether ties the first one.
+    if (Source && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && !bProtected)
+    {
+        if (Hit.bTallyDouble && Hit.Source.Kind==ELDCombatSourceKind::Learned
+            && (!Hit.CastLedger || !Hit.CastLedger->TallyStruck.Contains(Body->Victim.EntityId)))
+        {
+            if (Hit.CastLedger) { Hit.CastLedger->TallyStruck.Add(Body->Victim.EntityId); }
+            ++Source->TallyDoubleMarks.FindOrAdd(Hit.Source.DefinitionId);
+        }
+        if (Hit.TetherMs>0 && (!Hit.CastLedger || !Hit.CastLedger->bTethered))
+        {
+            if (Hit.CastLedger) { Hit.CastLedger->bTethered=true; }
+            StartTether(Hit,NowMs);
+        }
+    }
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
@@ -695,7 +716,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         }
     }
     if (!bProtected && Source && Hit.bBurnTick && Hit.SourceEntity!=Body->Victim.EntityId
-        && !OnBurnDealtCards(*Source,Damage.HPLostP2,NowMs,Error)) { return false; }
+        && !OnBurnDealtCards(*Source,Damage.HPLostP2,Hit.Source,NowMs,Error)) { return false; }
     if (!bProtected && bNativeDirect && Damage.DamageP2>0 && Body->Victim.Kind==ELDVictimKind::Contender && Hit.CreditOwner.IsValid()
         && Hit.CreditOwner!=Body->Victim.EntityId)
     {

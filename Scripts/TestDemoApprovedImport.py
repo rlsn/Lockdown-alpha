@@ -113,7 +113,28 @@ BUILD_FRAMES = {
     "build_double_stall": ("双摊位", "build", "modify"),
     "build_hit_back": ("打回去", "build", "modify"),
     "build_all_in": ("梭哈", "build", "modify"),
-    "build_no_hit": ("不打人", "build", "modify")}
+    "build_no_hit": ("不打人", "build", "modify"),
+    "build_ice": ("结冰", "build", "element"),
+    "build_wave": ("一波接一波", "build", "element"),
+    "build_burn_guard": ("烤火取暖", "build", "convert"),
+    "build_martial": ("文武双全", "build", "convert"),
+    "build_ap_push": ("隔山打牛", "build", "convert"),
+    "build_tally": ("揍一下记一笔", "build", "grow"),
+    "build_ball_kick": ("拿你当球踢", "build", "trigger"),
+    "build_bowling": ("人肉保龄球", "build", "trigger"),
+    "build_pinball": ("弹球台", "build", "trigger"),
+    "build_leash": ("拴狗绳", "build", "modify"),
+    "build_fan_shot": ("天女散花", "build", "modify"),
+    "build_desk_fan": ("电风扇", "build", "modify"),
+    "build_tape": ("警戒封条", "build", "modify"),
+    "build_slide_bag": ("弹开书包", "build", "modify"),
+    "build_follow": ("跟屁虫", "build", "modify"),
+    "build_demolish": ("拆迁队", "build", "modify"),
+    "build_escort": ("随身挡板", "build", "modify"),
+    "build_leap": ("空降", "build", "modify"),
+    "build_vanish": ("金蝉脱壳", "build", "modify"),
+    "build_flop": ("碰瓷", "build", "trigger"),
+    "build_desperado": ("亡命之徒", "build", "convert")}
 # The recipe names of signature build card combinations, in author order.
 RECIPE_NAMES = {
     "recipe_event_horizon": "奇点",
@@ -215,6 +236,8 @@ CARD_FRAMES = {
     "card_overdraw": ("透支", "body", "convert"),
     "card_fist_skill": ("拳里带招", "body", "modify"),
     "card_tough_skin": ("越挨越硬", "body", "trigger"),
+    "card_smear": ("蹭一身", "body", "element"),
+    "card_pin_amp": ("按住了就放大", "body", "trigger"),
 }
 
 
@@ -659,12 +682,12 @@ class ApprovedDemoData(unittest.TestCase):
         for identity, (_, form, kind) in CARD_FRAMES.items():
             with self.subTest(identity=identity):
                 row = self.catalog.definition(identity)
-                self.assertTrue(previous < row["native_id"] <= 370)
+                self.assertTrue(previous < row["native_id"] <= 393)
                 previous = row["native_id"]
                 self.assertEqual((row["form"], row["type"]), (form, kind))
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
-        self.assertEqual(len(CARD_FRAMES), 33)
+        self.assertEqual(len(CARD_FRAMES), 35)
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")

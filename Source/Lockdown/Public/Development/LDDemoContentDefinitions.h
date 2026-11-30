@@ -989,6 +989,8 @@ struct FLDDemoEffectDefinition
     UPROPERTY() int64 ExtraDurationMs = 0;
     UPROPERTY() FLDDemoRational ExtraDistanceCm;
     UPROPERTY() bool bCenterOnly = false;
+    // dash: against the aim (a backward dash).
+    UPROPERTY() bool bReverse = false;
     UPROPERTY() bool bAsDash = false;
     UPROPERTY() bool bAlwaysCrit = false;
     // delivery_amp: one bit per ELDDemoTargetMode its learned skills use (all bits = any delivery).
