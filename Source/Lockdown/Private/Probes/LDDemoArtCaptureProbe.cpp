@@ -63,7 +63,6 @@
 #include "UnrealClient.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "World/LDCaptureMarker.h"
-#include "World/LDPKRingMarker.h"
 #include "World/LDRecoveryOrbMarker.h"
 #include "HAL/IConsoleManager.h"
 #include "Character/LDCastLook.h"
@@ -1204,9 +1203,7 @@ namespace
                 {
                     // Frame cost of the heaviest scenes on the six stage bodies, each replayed for five seconds after three
                     // idle: every body casting a fire self area and taking its fire hit; six different reactions going off at
-                    // once; a PK arena with its next ring and four throw landings.
-                    UWorld* const LoadWorld = &Target;
-                    const TSharedRef<TArray<TWeakObjectPtr<AActor>>> Rings = MakeShared<TArray<TWeakObjectPtr<AActor>>>();
+                    // once.
                     const TSharedRef<double> Stamp = MakeShared<double>(500.);
                     const TArray<TWeakObjectPtr<ULDHumanoidVisualComponent>> LoadBodies{A, V1, V2, V3, A2, A3};
                     FChainJob Seethe;
@@ -1230,35 +1227,12 @@ namespace
                         React.Steps.Add({0.f, [Body = LoadBodies[Index], Kind = Kinds[Index], Element = Elements[Index], Stamp]()
                             { if (auto* B = Body.Get()) { *Stamp += 1.; B->SetReaction(uint8(Kind), uint8(Element), 0.f, *Stamp); } }});
                     }
-                    FChainJob Arena;
-                    Arena.Category = Look;
-                    Arena.Scenario = TEXT("load-arena-throws");
-                    Arena.bPerf = true;
-                    Arena.LoadEvery = 1.f;
-                    // The arena is laid by the first wave, so the idle seconds before it are measured without it.
-                    Arena.Steps.Add({0.f, [LoadWorld, Rings, A, V1, V2, V3, A2]()
-                    {
-                        if (!Rings->IsEmpty()) { return; }
-                        const auto FeetOf = [](const TWeakObjectPtr<ULDHumanoidVisualComponent>& Body)
-                        { return Body.IsValid() && Body->GetOwner() ? Body->GetOwner()->GetActorLocation() - FVector(0, 0, 90) : FVector::ZeroVector; };
-                        ALDPKRingMarker* Mark = LoadWorld->SpawnActor<ALDPKRingMarker>();
-                        FString Why;
-                        if (!Mark || !Mark->Build(FeetOf(A), 1, 1, Why)) { return; }
-                        Mark->Show(560., true, 400., {FeetOf(V1), FeetOf(V2), FeetOf(V3), FeetOf(A2)}, 150.);
-                        Rings->Add(Mark);
-                    }});
-                    Arena.Teardown = [Rings]()
-                    {
-                        for (const TWeakObjectPtr<AActor>& Ring : *Rings) { if (AActor* Old = Ring.Get()) { Old->Destroy(); } }
-                        Rings->Reset();
-                    };
-                    for (const FChainJob& Job : {Seethe, React, Arena}) { for (int32 Run = 0; Run < 2; ++Run) { ChainJobs.Add(Job); } }
+                    for (const FChainJob& Job : {Seethe, React}) { for (int32 Run = 0; Run < 2; ++Run) { ChainJobs.Add(Job); } }
                 }
                 else if (Look == TEXT("world"))
                 {
                     // World marks on their real actors: the own body's mark under A, a flagpole circle held by one (round V1)
-                    // and a contested one (round A3); then a shrinking arena round A with its next ring and a throw landing
-                    // by V2.
+                    // and a contested one (round A3).
                     UWorld* const MarkWorld = &Target;
                     const TSharedRef<TArray<TWeakObjectPtr<AActor>>> Marks = MakeShared<TArray<TWeakObjectPtr<AActor>>>();
                     const auto ClearMarks = [Marks]()
@@ -1288,17 +1262,8 @@ namespace
                             Marks->Add(Mark);
                         };
                     };
-                    const auto Arena = [MarkWorld, Marks, FeetOf, A, V2]()
-                    {
-                        ALDPKRingMarker* Mark = MarkWorld->SpawnActor<ALDPKRingMarker>();
-                        FString Why;
-                        if (!Mark || !Mark->Build(FeetOf(A), 1, 1, Why)) { return; }
-                        Mark->Show(560., true, 400., {FeetOf(V2) + FVector(0, 160, 0)}, 150.);
-                        Marks->Add(Mark);
-                    };
                     ChainJobs.Add({Look, TEXT("world-circles"), {{0.f, OwnMark}, {0.f, Circle(V1, 330., ELDCircleState::Solo)}, {0.f, Circle(A3, 300., ELDCircleState::Contested)}},
                         nullptr, ClearMarks, false, 1.f, .6f, 24});
-                    ChainJobs.Add({Look, TEXT("world-arena"), {{0.f, Arena}}, nullptr, ClearMarks, false, 1.f, .6f, 24});
                     // A recovery orb by V1, and the flagged hits at 0.3 s: a critical on V2, a broken shield on V3, an absorbed
                     // one on A2 and a parry on A3.
                     const auto Orb = [MarkWorld, Marks, FeetOf, V1]()

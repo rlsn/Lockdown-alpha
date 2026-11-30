@@ -254,25 +254,15 @@ bool ALDGameMode::RetireMatch(bool bAbortedStart, FString& Error)
     bResultPublished = false;
     MatchStartedAtMs = 0;
     Timeline.Reset();
-    RestSignups.Reset();
     RestReady.Reset();
-    LockedEntrants.Reset();
     PreviousFieldSpawns.Reset();
     PendingFieldSpawns.Reset();
     PendingRestSpots.Reset();
     PendingMapRecoveryPacks.Reset();
     RestLives.Reset();
-    PKLives.Reset();
     PendingPhasePlacement.Reset();
-    PendingPKEntry.Reset();
     bFieldReturnStarted = false;
     ReleasePhasePrepared(PreparedFieldReturn);
-    // Dummy bodies were destroyed with every life actor above; their life records go with the match.
-    for (const FGuid& Dummy : TrainingDummyIds) { Lives.Remove(Dummy); }
-    TrainingDummies.Reset();
-    SharedTrainingDummies.Reset();
-    TrainingDummyIds.Reset();
-    PendingTrainingResets.Reset();
     MatchContext = Next;
     MatchPhase = ELDMatchPhase::Lobby;
     if (!AdvanceRoster(Error)) { return false; }

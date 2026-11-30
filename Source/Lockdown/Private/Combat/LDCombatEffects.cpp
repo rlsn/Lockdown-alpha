@@ -599,9 +599,8 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         MarkViewChanged(Body->Victim.EntityId);
         if (Source && LDCombatCues::ConfirmsDealt(Hit,Damage.DamageP2))
         {
-            // A training dummy refills at zero rather than dying, so emptying it is no kill.
             const uint8 Dealt=LDCombatCues::ClassifyDealt(bCritical,ShieldBeforeP2,Damage,
-                HPBefore>0 && Body->Resources.HpP2==0 && !Body->bTrainingDummy);
+                HPBefore>0 && Body->Resources.HpP2==0);
             // One receipt per authority instant: an area release confirms its strongest hit whatever the target order.
             if (Source->Cues.LastDealtAtMs!=NowMs || LDCombatCues::DealtRank(Dealt)>LDCombatCues::DealtRank(Source->Cues.LastDealtFlags))
             {
@@ -1435,14 +1434,6 @@ bool ALDCombatDirector::RegenerateBodies(const LDTactical::FOutOfCombatRecovery&
 bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& Body, const FLDCombatHit& Hit, FString& Error)
 {
     if (Body.bPendingDeath) { return true; }
-    // #198: a personal training dummy never dies; a fatal hit refills it instead (no death, reward or assist).
-    if (Body.bTrainingDummy)
-    {
-        Body.Resources.HpP2=Body.Resources.MaxHpP2;
-        ++Body.Resources.Revision;
-        MarkViewChanged(Body.Victim.EntityId);
-        return true;
-    }
     const ILDLifeAuthority* Mode=Authority();
     const FLDDemoContentSnapshot* Content=Catalog();
     const FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId);
@@ -1481,9 +1472,7 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
         Basis.bPeddlerAtDeath=Body.bPeddler;
     }
     // Credit eligibility is frozen at the fatal moment; a later leave or level-up never rewrites it.
-    // #198 session D: a PK arena death is isolated from field growth rewards (no kill or assist reward).
-    if (Body.PKSide!=0) { Basis.NoRewardReason=ELDNoRewardReason::PKArena; }
-    else if (!Hit.CreditOwner.IsValid()) { Basis.NoRewardReason=ELDNoRewardReason::NoOwner; }
+    if (!Hit.CreditOwner.IsValid()) { Basis.NoRewardReason=ELDNoRewardReason::NoOwner; }
     else if (Hit.CreditOwner==Death.VictimContender) { Basis.NoRewardReason=ELDNoRewardReason::SelfInflicted; }
     else if (!Mode->IsContenderPresent(Hit.CreditOwner)) { Basis.NoRewardReason=ELDNoRewardReason::OwnerLeft; }
     else

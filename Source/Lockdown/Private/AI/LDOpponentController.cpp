@@ -13,7 +13,6 @@
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
 #include "Navigation/LDNavigationComponent.h"
-#include "PK/LDPKDirector.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
 #include "Vision/LDVisionDirector.h"
@@ -222,12 +221,12 @@ void ALDOpponentController::ReportTally()
     bTallyReported = true;
     UE_LOG(LogLDAI, Display, TEXT("LD_AI_SUMMARY contender=%s gen=%u orders=%u orders_refused=%u stops=%u actions=%u ")
         TEXT("actions_refused=%u dashes=%u/%u airdrops=%u leader_hunts=%u boss_avoids=%u builds=%u builds_refused=%u paused_holds=%u/%u/%u ")
-        TEXT("challenges=%u/%u/%u holder_attacks=%u owner_attacks=%u orders_rejected=%u objectives=%u pk=%u/%u/%u/%u ")
+        TEXT("challenges=%u/%u/%u holder_attacks=%u owner_attacks=%u orders_rejected=%u objectives=%u ")
         TEXT("goal=%s goal_cards=%d/%d"), *Binding.GetContender().ToString(),
         Binding.GetMatch().Generation, Tally.Orders, Tally.OrdersRefused, Tally.Stops, Tally.Actions, Tally.ActionsRefused,
         Tally.Dashes, Tally.DashesLanded, Tally.AirdropClaims, Tally.LeaderHunts, Tally.BossAvoids, Tally.Builds, Tally.BuildsRefused, Tally.PausedHolds,
         Tally.PausedHoldsKept, Tally.PausedHoldsReleased, Tally.Challenges, Tally.ChallengesKept, Tally.ChallengesReleased, Tally.HolderAttacks, Tally.OwnerAttacks,
-        Tally.OrdersRejected, Tally.Objectives, Tally.PKSignUps, Tally.PKBets, Tally.PKThrows, Tally.PKRefused,
+        Tally.OrdersRejected, Tally.Objectives,
         *Policy.BreakoutGoal.ToString(), GoalCards, GoalCardsTotal);
 }
 
@@ -449,7 +448,6 @@ void ALDOpponentController::Tick(float DeltaSeconds)
     LDOpponentPolicy::BreakoutProgress(Frame.Self, Policy.BreakoutGoal, GoalCards, GoalCardsTotal);
     DispatchBody(*Mode, Reads, Frame, Decision.Body, NowMs, Problem);
     DispatchBuild(*Mode, Reads, Frame, Decision.Build, NowMs, Problem);
-    DispatchPK(*Mode, Frame, Decision.PK, NowMs, Problem);
     Report(Frame, Decision, Problem);
 }
 
@@ -525,8 +523,6 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     Frame.Public.Leader = Public.Leader.Leader;
     Frame.Public.LeaderLevel = Public.Leader.LeaderLevel;
     Frame.Public.LeaderCircleCentreCm = Public.Leader.CircleCentreCm;
-    // #198 D: the public PK (entrants, sides, bettors, bets, arena centre, fight start), as every participant reads it.
-    Frame.Public.PK = Public.PK;
     // P6 spec §10.3: the public mid-field objective, as every participant reads it.
     Frame.Public.Objective = Public.Objective;
     // The own claim comes from the owner view; the public view never names the claimer.
@@ -613,19 +609,6 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         return false;
     }
     if (!LD_TRACED(LDAI_FrameUnits, LDOpponentFrame::ReadObservedUnits(View, Generation, *Content, Frame.Units, Error))) { return false; }
-    // #198 D: in the PK arena a PK life also sees through its teammates and exposures; mark what its own orders can target.
-    if (Mode.PKDirector && Mode.PKDirector->IsArenaActive() && Mode.IsPKLife(Own.ContenderId))
-    {
-        for (auto& Unit : Frame.Units)
-        {
-            FLDAuthorityTargetSample Sample;
-            FString Diagnostic;
-            const ELDObservedResolve Resolved = Mode.Vision->ResolveObservedUnit(*this, Unit.Handle, Unit.Epoch,
-                ELDObservationPurpose::NewAttackOrder, Sample, &Diagnostic);
-            if (Resolved == ELDObservedResolve::AuthorityFault) { Error = Diagnostic; return false; }
-            Unit.bTargetable = Resolved == ELDObservedResolve::Resolved;
-        }
-    }
     LDOpponentFrame::ReadWarnings(View, Frame.Warnings);
     LDOpponentFrame::ReadCastWarnings(View, Own.ContenderId, *Content, Frame.Warnings);
     // A camp this seat saw empty stays empty for the segment; the view forgets it when the next one begins.
@@ -1081,7 +1064,6 @@ void ALDOpponentController::ComposeFrame(FLDOpponentDecisionFrame& Frame) const
         Frame.WallingHandle = Walled.Handle;
         Frame.WallingEpoch = Walled.Epoch;
     }
-    Frame.PKThrowReadyAtMs = PKThrowSerial != 0 && PKThrowSerial == Frame.Public.PK.Serial ? PKThrowReadyAtMs : 0;
 }
 
 void ALDOpponentController::DispatchBody(ALDGameMode& Mode, const FReads& Reads, const FLDOpponentDecisionFrame& Frame,
@@ -1214,51 +1196,6 @@ void ALDOpponentController::DispatchBuild(ALDGameMode& Mode, const FReads& Reads
         Problem = FString::Printf(TEXT("build request refused status=%u reason=%u"), uint8(Result.Status), uint32(Result.Reason));
     }
     Learn(Intent.Key, Settle, Self, NowMs);
-}
-
-void ALDOpponentController::DispatchPK(ALDGameMode& Mode, const FLDOpponentDecisionFrame& Frame,
-    const FLDOpponentPKIntent& Intent, int64 NowMs, FString& Problem)
-{
-    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_DispatchPK);
-    if (Intent.Kind == ELDOpponentPKKind::None) { return; }
-    const uint32 Generation = Binding.GetMatch().Generation;
-    const FString Contender = Binding.GetContender().ToString();
-    if (!Mode.PKDirector)
-    {
-        // A bet or throw names a public PK, so its director must exist; a missing one is an explicit stop of this request.
-        ++Tally.PKRefused;
-        Problem = TEXT("A PK request arrived without the match's PK director.");
-        return;
-    }
-    if (Intent.Kind == ELDOpponentPKKind::Bet)
-    {
-        ++Tally.PKBets;
-        const ELDPKBetResult Result = Mode.PKDirector->SubmitBet(Binding.GetContender(), Generation, Intent.Serial, Intent.Side);
-        UE_LOG(LogLDAI, Display, TEXT("LD_AI_PK_BET contender=%s gen=%u pk=%u side=%u result=%u"), *Contender, Generation,
-            Intent.Serial, uint32(Intent.Side), uint32(Result));
-        if (Result != ELDPKBetResult::Placed)
-        {
-            ++Tally.PKRefused;
-            Problem = FString::Printf(TEXT("PK bet refused result=%u"), uint32(Result));
-        }
-        return;
-    }
-    ++Tally.PKThrows;
-    int64 ReadyAtMs = 0;
-    const ELDPKThrowResult Result = Mode.PKDirector->SubmitThrow(Binding.GetContender(), Generation, Intent.Serial,
-        Intent.TargetCm, ReadyAtMs);
-    PKThrowSerial = Intent.Serial;
-    // A thrown or cooling-down answer names the own ready time; any other refusal waits one approved throw cooldown before
-    // the next attempt, so a refused target is never re-sent on every decision.
-    PKThrowReadyAtMs = Result == ELDPKThrowResult::Thrown || Result == ELDPKThrowResult::CoolingDown
-        ? ReadyAtMs : FMath::Max(ReadyAtMs, NowMs + Content->Get().Parameters.ThrowCooldownMs);
-    UE_LOG(LogLDAI, Display, TEXT("LD_AI_PK_THROW contender=%s gen=%u pk=%u result=%u ready_ms=%lld"), *Contender, Generation,
-        Intent.Serial, uint32(Result), PKThrowReadyAtMs);
-    if (Result != ELDPKThrowResult::Thrown)
-    {
-        ++Tally.PKRefused;
-        Problem = FString::Printf(TEXT("PK throw refused result=%u"), uint32(Result));
-    }
 }
 
 void ALDOpponentController::Report(const FLDOpponentDecisionFrame& Frame, const FLDOpponentDecision& Decision,

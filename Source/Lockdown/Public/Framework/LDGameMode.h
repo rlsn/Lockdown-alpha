@@ -18,7 +18,6 @@
 #include "Vision/LDViewTypes.h"
 #include "Core/LDLog.h"
 #include "Framework/LDTurfRush.h"
-#include "PK/LDPKRules.h"
 #include "LDGameMode.generated.h"
 
 class ALDVisionDirector;
@@ -89,9 +88,7 @@ public:
     // ---- #198 rest phases and field clock (Framework/LDGameModeRest.cpp) ----
     // A rest of the current match is running (any step); the world (camps, Boss, airdrop, leader) is frozen.
     bool IsRestPhase(const FLDMatchContext& Context) const;
-    // The rest return countdown: build and every input (orders, attacks, casts, dash) are locked.
-    // #198 session D: the PK ready countdown locks every input too, and while the PK runs only PK lives act (spectators
-    // and the eliminated watch). Contender: the acting contender (invalid: judged as a non-PK life).
+    // The rest return countdown: every input (orders, attacks, casts, dash) is locked.
     virtual bool IsInputLocked(const FLDMatchContext& Context, const FGuid& Contender = FGuid()) const override;
     // Build-command stage for the growth domain: Live in the field, Rest in the open rest steps (build/training and the
     // payout), RestLocked in every other rest step, Closed otherwise.
@@ -118,35 +115,12 @@ public:
     // world owners (charms, ...) add their own rest entry/exit here.
     bool EnterRestWorld(const FLDGameplayWritePermit& Permit, FString& Error);
     bool ExitRestWorld(const FLDGameplayWritePermit& Permit, FString& Error);
-    // The locked PK entrants of the current rest (sorted); empty before the lock or when PK was skipped.
-    const TArray<FGuid>& GetLockedEntrants() const { return LockedEntrants; }
-    // Session D: a running PK ended early at this boundary (a side won or a draw was decided).
-    bool FinishRestPK(const FLDGameplayWritePermit& Permit, FString& Error);
-    // Whether a contender currently has a rest life (combat-free, on the city map), not a field or PK life.
+    // Whether a contender currently has a rest life (combat-free, on the city map), not a field life.
     virtual bool IsInRestSpace(const FGuid& Contender) const override;
     static FGuid RestIsolationGroup() { return FGuid(0x198, 0x52455354, 0x4c4f554e, 0x47450001); }
     bool IsRestReady(const FGuid& Contender) const { return RestReady.Contains(Contender); }
     bool CanRestReady(const FGuid& Contender) const;
     ELDRestReadyResult SubmitRestReady(ALDPlayerController& Controller, uint32 Generation, uint8 RestIndex, int64 StartedAtMs, bool bReady);
-    // ---- #198 session D: PK lives (Framework/LDGameModePK.cpp). A PK life is a rest-phase life in the arena: no capture
-    // eligibility, no protection, no field respawn; its death returns the contender to its rest space at once. ----
-    struct FLDPKPlacement
-    {
-        FGuid Contender;
-        FName Anchor;
-        FGuid Group;
-        uint8 Side = 0;
-    };
-    // RespawnsAndWorld: each listed contender's rest life retires, then a PK life is prepared for every entrant at its
-    // anchor in Group with Side (full resources, every cooldown ready). The bodies stand only together (bPlaced); while
-    // any anchor is blocked nobody stands and the entry waits, tried again every boundary (approved outer parameters §1:
-    // entry freezes while the scene is not ready). False only on an authority fault.
-    bool EnterPKLives(const TArray<FLDPKPlacement>& Placements, const FLDGameplayWritePermit& Permit, bool& bPlaced, FString& Error);
-    // RespawnsAndWorld: every living PK life retires and stands again in its rest space (blocked: pending placement).
-    bool ReturnPKLivesToRest(const FLDGameplayWritePermit& Permit, FString& Error);
-    virtual bool IsPKLife(const FGuid& Contender) const override { return PKLives.Contains(Contender); }
-    // Whether a PK entry still waits for its bodies.
-    bool IsPKEntryWaiting() const { return !PendingPKEntry.IsEmpty(); }
     // The current living body of a contender and its committed foot; false when it has none.
     virtual bool ReadLivingBody(const FGuid& Contender, FLDCombatBodyRef& OutBody, FVector& OutFootCm) const override;
     // Inside an authority step, after Motion: the native motion the contender's living body completed in this step;
@@ -154,13 +128,6 @@ public:
     const FLDNativeMotionBatch* ReadStepMotion(const FGuid& Contender) const;
     virtual bool IsContenderPresent(const FGuid& Contender) const override { return IsMemberPresent(Contender); }
     const TArray<FGuid>& GetRosterOrder() const { return RosterOrder; }
-    // Shared training dummies keep each slot's generation-time level chassis and no build; they grant nothing.
-    virtual bool IsTrainingDummy(const FGuid& Entity) const override { return TrainingDummyIds.Contains(Entity); }
-    // Motion: the dummy integrates zero input (only forced motion such as a knockback moves it).
-    bool AdvanceTrainingDummyMotion(const FLDCombatBodyRef& Body, const FLDGameplayWritePermit& Permit, FString& Error);
-    // Owner-only: queues a reset of the owner's training (owner and dummy refilled, every cooldown ready, every training
-    // effect and status cleared) for the next boundary.
-    ELDTrainingResetResult SubmitTrainingReset(ALDPlayerController& Controller, uint32 Generation, uint32 Life, uint8 RestIndex, int64 StartedAtMs);
     virtual const FLDAuthorityStep& GetAuthorityStep() const override { return AuthorityStep; }
     virtual double GetAuthorityNowSeconds() const override { return AuthorityNowSeconds; }
     virtual int64 GetAuthorityNowMs() const override { return AuthorityNowMs; }
@@ -306,8 +273,6 @@ public:
     bool ResetCombatMatch(const FLDMatchReset& Reset, FString& Error);
     // Camps: spawned and destroyed by the Camps match provider (World/LDCampDirector.cpp).
     UPROPERTY() TObjectPtr<class ALDCampDirector> Camps;
-    // #198 session D: the optional PK provider's director of this match (PK/LDPKDirector.h); null without the provider.
-    UPROPERTY() TObjectPtr<class ALDPKDirector> PKDirector;
     // DEV panel: the daily modifiers the next match uses instead of its draw (empty: draw).
     TArray<ELDDailyModifier> DevDailyPreset;
 #if WITH_DEV_AUTOMATION_TESTS
@@ -623,10 +588,7 @@ private:
     // ---- #198 rest phases (Framework/LDGameModeRest.cpp) ----
     FLDMatchTimeline Timeline;
     uint64 TimelineRevision = 0;
-    // PK sign-ups and entrants: always empty, no rest schedules a PK.
-    TSet<FGuid> RestSignups;
     TSet<FGuid> RestReady;
-    TArray<FGuid> LockedEntrants;
     TMap<FGuid, FVector> PreviousFieldSpawns;
     TMap<FGuid, FLDLegalGround> PendingFieldSpawns;
     // Rests happen on the city map: each contender's rest life (and the next field life) stands where the contender
@@ -640,8 +602,6 @@ private:
     bool PlanMapRecoveryPacks(uint8 Segment, TArray<FVector>& Out, FString& Error) const;
     // Contenders whose current life is a rest life (private rest space, no capture eligibility).
     TSet<FGuid> RestLives;
-    // #198 session D: contenders whose current life is a PK life in the arena.
-    TSet<FGuid> PKLives;
     // Contenders still waiting for a rest placement that was blocked at its boundary (retried every boundary of the rest).
     TSet<FGuid> PendingPhasePlacement;
     // A phase body prepared but not committed: approved §8 joint allocation verifies every body of an entry before any
@@ -675,41 +635,11 @@ private:
     // bodies prepared jointly at the boundary that enters the field and committed there together.
     bool bFieldReturnStarted = false;
     TArray<FLDPhasePrepared> PreparedFieldReturn;
-    // #198 session D: the PK entrants whose arena bodies wait to stand together (the PK cannot start before they do).
-    TArray<FLDPKPlacement> PendingPKEntry;
-    bool bPKEntryLogged = false;
-    // RespawnsAndWorld, before the timeline advances: tries a waiting PK entry again, and for a due entry (PK start or
-    // field) reports whether its bodies stand ready. A field return still unready REST.EntryReadyTimeoutSec after its
-    // boundary is an explicit fault; a PK entry still waiting then ends as NoContest (approved outer parameters §1).
+    // RespawnsAndWorld, before the timeline advances: for a due field entry, reports whether its bodies stand ready. A
+    // field return still unready REST.EntryReadyTimeoutSec after its boundary is an explicit fault.
     bool PrepareEntry(const FLDGameplayWritePermit& Permit, bool& bBodiesReady, FString& Error);
     bool PrepareFieldReturn(const FLDGameplayWritePermit& Permit, bool& bReady, FString& Error);
     bool CommitFieldReturn(bool bFinalField, const FLDGameplayWritePermit& Permit, FString& Error);
-    bool TryPKEntry(const FLDGameplayWritePermit& Permit, bool& bPlaced, FString& Error);
-    bool AbandonPKEntry(const FLDGameplayWritePermit& Permit, FString& Error);
-    struct FLDTrainingDummy
-    {
-        FGuid Entity;
-        FLDCombatBodyRef Body;
-        TWeakObjectPtr<ALDCharacter> Actor;
-    };
-    // By roster slot contender; the association fixes the chassis, not access or attack attribution.
-    TMap<FGuid, FLDTrainingDummy> TrainingDummies;
-    TMap<FName, FLDTrainingDummy> SharedTrainingDummies;
-    TSet<FName> PendingSharedTrainingPlacements;
-    TSet<FGuid> TrainingDummyIds;
-    struct FLDTrainingResetWindow { uint32 Life = 0; uint8 RestIndex = 0; int64 StartedAtMs = 0; };
-    TMap<FGuid, FLDTrainingResetWindow> PendingTrainingResets;
-    bool PrepareTrainingGround(const FGuid& Owner, struct FLDLegalGround& Out, FString& Error) const;
-    bool PrepareTrainingGroundAt(FName AnchorId, struct FLDLegalGround& Out, FString& Error) const;
-    bool SpawnTrainingBody(FName AnchorId, uint8 Level, uint8 PresentationSlot,
-        const FLDGameplayWritePermit& Permit, FLDTrainingDummy& Out, FString& Error);
-    bool SpawnSharedTrainingDummies(const FLDGameplayWritePermit& Permit, FString& Error);
-    void RetireSharedTrainingDummies();
-    void RetireTrainingBody(const FLDTrainingDummy& Dummy);
-    // RespawnsAndWorld: shared target at its approved slot, using the existing legal offsets when temporarily occupied.
-    bool SpawnTrainingDummy(const FGuid& Owner, const FLDGameplayWritePermit& Permit, FString& Error);
-    void RetireTrainingDummy(const FGuid& Owner);
-    bool ProcessTrainingResets(const FLDGameplayWritePermit& Permit, FString& Error);
     bool ApplyTimelineEvents(const TArray<FLDTimelineEvent>& Events, const FLDGameplayWritePermit& Permit, FString& Error);
     bool MoveContendersToRest(const FLDGameplayWritePermit& Permit, FString& Error);
     // Ends a living contender life without a death (phase boundary): no K/D, kill feed, reward or respawn wait.
@@ -748,9 +678,6 @@ private:
     // Every present human gets its own build statistics so far (damage per source, triggers per card); called when a rest
     // begins, so the workshop shows what each installed card did.
     void SendBuildStats();
-    // A human's training combo on a dummy is summarised to it once it stopped hitting for TrainingComboQuietMs.
-    void SendTrainingCombos();
-    static constexpr int64 TrainingComboQuietMs = 2000;
     uint32 BuildStatsSerial = 0;
     void PublishPublicMatch();
     void QueueLeaveFact(const FGuid& ContenderId);

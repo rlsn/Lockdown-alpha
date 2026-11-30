@@ -220,19 +220,6 @@ bool FLDMatchTimeline::Advance(int64 AtMs, bool bAllowLock, bool bBodiesReady, T
     return false;
 }
 
-bool FLDMatchTimeline::FinishPK(int64 AtMs, FString& Error)
-{
-    AtMs = CountdownNowMs(AtMs);
-    if (Stage != ELDMatchStage::Rest || Step != ELDRestStep::PK || AtMs < StepStartedAtMs || AtMs > StepEndsAtMs)
-    {
-        Error = TEXT("Only a running PK can end early, inside its own window.");
-        return false;
-    }
-    StepEndsAtMs = AtMs;
-    Error.Reset();
-    return true;
-}
-
 bool FLDMatchTimeline::FinishBuildEarly(int64 AtMs, bool& bChanged, FString& Error)
 {
     bChanged = false;
@@ -346,12 +333,6 @@ const TCHAR* LDMatchTimeline::StepName(ELDRestStep Step)
     switch (Step)
     {
     case ELDRestStep::Build: return TEXT("build");
-    case ELDRestStep::Draw: return TEXT("draw");
-    case ELDRestStep::Betting: return TEXT("betting");
-    case ELDRestStep::PKReady: return TEXT("pk_ready");
-    case ELDRestStep::PK: return TEXT("pk");
-    case ELDRestStep::Settlement: return TEXT("settlement");
-    case ELDRestStep::Payout: return TEXT("payout");
     case ELDRestStep::Return: return TEXT("return");
     default: return TEXT("none");
     }

@@ -335,12 +335,6 @@ struct FLDBodyCombatState
     // none. A suspended body (frozen world during a rest) takes and deals nothing.
     FGuid IsolationGroup;
     bool bSuspended=false;
-    // A shared training target never dies (refills at 0 HP) and grants nothing.
-    bool bTrainingDummy=false;
-    // #198 session D PK: the body's side in the PK isolation group (0: none). Same-side bodies never affect each other
-    // (friendly fire off). ExposedUntilMs: a spectator throw revealed it to the PK entrants until then (half-open).
-    uint8 PKSide=0;
-    int64 ExposedUntilMs=0;
     struct FResources
     {
         // Momentum lives here beside HP and the shield; its maximum is the fixed MOMENTUM.Max.
@@ -1163,8 +1157,6 @@ public:
     bool DamageTotalsOf(const FGuid& Contender, TArray<FLDDamageLine>& Out) const;
     // This match's trigger count of each of Contender's cards (training excluded), by card name; false like DamageTotalsOf.
     bool CardTriggersOf(const FGuid& Contender, TArray<FLDCardTriggerRow>& Out) const;
-    // Training combos (live updates + finished quiet-gap summaries + resets) ready to send to each contender (#331).
-    void TakeFinishedTrainingCombos(int64 NowMs, int64 QuietMs, TMap<FGuid,FLDTrainingComboView>& Out);
 
 #if WITH_DEV_AUTOMATION_TESTS
     // ---- DEV test commands (LDDevTestProtocol.h), committed by ALDGrowthDirector inside the Transactions permit.
@@ -1265,25 +1257,14 @@ public:
     bool ReadyAllForPhase(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Error);
     // Retires a contender's living body for a phase boundary: its own unsettled effects end with it.
     void RetireBodyForPhase(const FLDCombatBodyRef& Body);
-    // Shared dummy: a fixed slot-level chassis without a build, full resources, in the rest group.
-    // RespawnsAndWorld permit; Victim is the dummy's own first life, never the attacker's identity.
-    bool PrepareTrainingDummy(ALDCharacter& Body, const FLDVictimKey& Victim, uint8 Level,
-        const FLDGameplayWritePermit& Permit, FLDBodyCombatState& Out, FString& Error) const;
-    // The owner's training reset: owner and dummy refilled, statuses and in-flight effects of both cleared, every
-    // owner cooldown ready. RespawnsAndWorld permit.
-    bool ResetTraining(const FGuid& Owner, const FGuid& Dummy, const FLDGameplayWritePermit& Permit, FString& Error);
-    // Retires the dummy's body and drops its Combat record (a dummy entity never returns).
-    void RetireTrainingEntity(const FLDCombatBodyRef& Body);
-    // ---- #198 session D PK (Combat/LDCombatPK.cpp) ----
-    // Whether SourceEntity and Target are in different isolation groups (or either is suspended); vision uses this (team
-    // mates still see each other), IsIsolated adds the PK friendly-fire rule.
+    // ---- #198 rest isolation (Combat/LDCombatRest.cpp) ----
+    // Whether SourceEntity and Target are in different isolation groups (or either is suspended); vision uses this,
+    // IsIsolated adds the rule that rest lives never affect one another.
     bool IsOutOfGroup(const FGuid& SourceEntity, const FLDBodyCombatState& Target) const;
     // The isolation group Entity acts in (its body's, or for a contender between lives the space it is in); false when it
     // is a suspended world body. Vision gives skill effects the permissions of their source's group (#198 R15).
     bool ActingGroup(const FGuid& Entity, FGuid& OutGroup) const;
-    // A PK life joins the PK isolation group with its side. RespawnsAndWorld permit.
-    bool SetPKBody(const FLDCombatBodyRef& Body, const FGuid& Group, uint8 Side, const FLDGameplayWritePermit& Permit, FString& Error);
-    // Environmental damage (the PK ring and the final showdown's street closure, Combat/LDCombatEnvironment.cpp): straight
+    // Environmental damage (the final showdown's street closure, Combat/LDCombatEnvironment.cpp): straight
     // to HP, no resistance, shield, reduction, delay, reflection, trigger or reward; a lethal amount locks a normal
     // unowned death. Effects permit.
     bool ApplyEnvironmentDamage(const FLDCombatBodyRef& Body, int64 AmountP2, const FLDGameplayWritePermit& Permit, FString& Error);
@@ -1301,19 +1282,10 @@ public:
     // Spec §11.1 typhoon: every field contender is pushed PushCm along Direction (walls stop it) and every ground state
     // drifts as far. RespawnsAndWorld permit.
     bool ApplyTyphoon(const FVector2D& Direction, double PushCm, const FLDGameplayWritePermit& Permit, FString& Error);
-    // A spectator throw landing on a PK body (approved §6): a SlowBp slow for SlowMs through the control path (the
-    // strongest slow wins, the end refreshes on a real hit) and Exposed until now + ExposeMs. No damage, hard control,
-    // growth or credit. Effects permit.
-    bool ApplyThrowHit(const FLDCombatBodyRef& Body, const FGuid& EffectId, int64 SlowBp, int64 SlowMs, int64 ExposeMs,
-        const FLDGameplayWritePermit& Permit, FString& Error);
     // Current and maximum HP of a living body; false when Combat does not hold it.
     bool ReadBodyHealth(const FLDCombatBodyRef& Body, int64& OutHpP2, int64& OutMaxHpP2) const;
     // Auto-empower: the empowerments a contender's current body paid and the momentum they cost (false without a body).
     bool ReadEmpowerLedger(const FGuid& ContenderId, int32& OutEmpowerments, int64& OutSpentP2) const;
-    // Whether the body is Exposed at NowMs.
-    bool IsExposed(const FLDCombatBodyRef& Body, int64 NowMs) const;
-    // Line of sight between two feet with the area rule (ELDSightResult::Visible), for the throw's landing.
-    bool HasAreaSight(const FVector& FromCm, const FVector& ToCm, bool& bOutVisible, FString& Error) const;
 
 private:
     friend class ALDGameMode;
@@ -1597,7 +1569,7 @@ private:
         FString& Error);
     // Zones due at NowMs (Effects, before the hits).
     bool AdvanceMechanics(int64 NowMs, FString& Error);
-    // S20 zone_haste: the zone owner and its current-match teammates (same isolation group and PK side) hold the zone's
+    // S20 zone_haste: the zone owner and its current-match teammates (same isolation group) hold the zone's
     // move speed while their foot stands inside it; leaving, dying or the zone ending drops it.
     bool ExpireMechanics(FLDBodyCombatState& Body, int64 NowMs);
     int64 NextMechanicsDueMs(int64 NowMs) const;
@@ -1985,17 +1957,4 @@ private:
     TMap<FGuid,int64> BoundaryReactionDamage;
     // Per contender: how often each card triggered in this match (training excluded).
     TMap<FGuid,TMap<FName,int32>> CardTriggerCounts;
-    // Per contender: the running training combo on a dummy, its window and the previous combo's baseline (#331).
-    struct FTrainingCombo
-    {
-        FGuid DummyId;
-        TArray<FLDDamageLine> Lines;
-        int64 TotalP2=0;
-        int64 PreviousTotalP2=0;
-        int64 FirstAtMs=0;
-        int64 LastAtMs=0;
-        bool bLiveDirty=false;
-        bool bFinishPending=false;
-    };
-    TMap<FGuid,FTrainingCombo> TrainingCombos;
 };

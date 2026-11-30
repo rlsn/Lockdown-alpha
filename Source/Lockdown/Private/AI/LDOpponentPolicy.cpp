@@ -643,7 +643,7 @@ FVector GroundAim(const FContext& C, const FSourceShape& Shape, const FLDOpponen
     int32 Count = 1;
     for (const FLDOpponentUnit& Unit : C.Frame.Units)
     {
-        if (Unit.Handle == Target.Handle || Unit.Kind != Target.Kind || !Unit.bTargetable
+        if (Unit.Handle == Target.Handle || Unit.Kind != Target.Kind
             || FVector::Dist2D(Unit.FootCm, Target.FootCm) > Shape.ZoneRadiusCm) { continue; }
         Sum += Unit.FootCm;
         ++Count;
@@ -1997,83 +1997,6 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     }
     return true;
 }
-
-enum class EPKFight : uint8 { Ring, Fight };
-
-// #198 D: a living entrant's PK life fights only the visible living entrants of other sides; teammates, camp members and
-// anything else in its frame are neither a target nor a threat. The ring comes first: outside the safe or previewed radius
-// the body walks to the public place nearest the arena centre (the capture anchor) through the ordinary order path.
-// Without a visible enemy it walks there until inside the approved final ring radius, then keeps what it has.
-EPKFight PKFightBody(FContext& C, const FLDPKParameters& Params, FLDOpponentBodyIntent& Out)
-{
-    const FLDPKView& PK = C.Frame.Public.PK;
-    const FGuid& Me = C.Self.ContenderId;
-    C.Enemies.RemoveAll([&PK, &Me](const FLDOpponentUnit* Unit)
-    {
-        const FLDPKEntrantView* Entrant = Unit->Kind == ELDOpponentUnitKind::Contender && Unit->ContenderId != Me
-            ? PK.FindEntrant(Unit->ContenderId) : nullptr;
-        return !Entrant || !Entrant->bAlive || LDOpponentPolicy::IsPKTeammate(PK, Me, Unit->ContenderId);
-    });
-    C.Threats = C.Enemies;
-    C.Boss = nullptr;
-    const FLDOpponentPOI* Centre = nullptr;
-    for (const auto& POI : C.Frame.POIs)
-    {
-        const double Distance = FVector::Dist2D(POI.FootCm, PK.ArenaCentreCm);
-        const double BestDistance = Centre ? FVector::Dist2D(Centre->FootCm, PK.ArenaCentreCm) : 0.;
-        if (!Centre || Distance < BestDistance || (Distance == BestDistance && POI.Id.Compare(Centre->Id) < 0)) { Centre = &POI; }
-    }
-    const auto WalkToCentre = [&C, Centre]()
-    {
-        return Centre && C.CanAttempt(FContext::PathKey(Centre->Id)) ? MoveTo(C, *Centre) : Hold(C);
-    };
-    if (LDOpponentPolicy::PKRingRetreat(Params, PK, C.Self.FootCm, C.Now))
-    {
-        ForgetTarget(C.State);
-        Out = WalkToCentre();
-        return EPKFight::Ring;
-    }
-    // An enemy seen only through a teammate or an exposure cannot be attacked yet: an attack on it would be refused as
-    // unavailable and, while it stays in view, never be tried again. Walk at it instead until the own sight takes it.
-    const FLDOpponentUnit* Target = nullptr;
-    const FLDOpponentUnit* Seen = nullptr;
-    // In the arena an enemy stays in view, so its handle never renews: a handle suppressed after one unavailable answer
-    // (sight lost between the decision and the order) would stay out of the fight for good. The authority resolving it for
-    // an attack in this very frame outweighs that memory.
-    for (const auto* Unit : C.Enemies)
-    {
-        if (Unit->bProtected) { continue; }
-        const double Distance = C.Distance(Unit->FootCm);
-        const FLDOpponentUnit*& Best = Unit->bTargetable ? Target : Seen;
-        if (!Best || Distance < C.Distance(Best->FootCm)
-            || (Distance == C.Distance(Best->FootCm) && Unit->Handle < Best->Handle)) { Best = Unit; }
-    }
-    if (Target)
-    {
-        if (HandleSuppressed(C, *Target)) { C.State.Failures.RecordSuccess(FContext::EngagementKey(NAME_None, Target->Handle)); }
-        Out = EngageBody(C, *Target);
-        return EPKFight::Fight;
-    }
-    ForgetTarget(C.State);
-    if (Seen && Centre)
-    {
-        const auto& Order = C.Frame.Order;
-        const FLDOpponentRetryKey Key = FContext::PathKey(TEXT("pk_approach"));
-        if (Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI.IsNone()) { Out = Hold(C); }
-        else if (!C.CanWalk() || !C.CanAttempt(Key)) { Out = Hold(C); }
-        else
-        {
-            Out = FLDOpponentBodyIntent();
-            Out.Kind = EBody::MoveGround;
-            Out.Point = Seen->FootCm;
-            Out.Surface = Centre->SurfaceId;
-            Out.Key = Key;
-        }
-        return EPKFight::Fight;
-    }
-    Out = C.Distance(PK.ArenaCentreCm) > Params.FinalRadiusCm ? WalkToCentre() : Hold(C);
-    return EPKFight::Fight;
-}
 }
 
 const FLDOpponentRetryLedger::FEntry* FLDOpponentRetryLedger::Find(const FLDOpponentRetryKey& Key) const
@@ -3080,59 +3003,6 @@ bool InsideCircle(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSna
     const FLDOpponentPOI* Capture = Frame.POIs.FindByPredicate(
         [](const FLDOpponentPOI& POI) { return POI.Kind == ELDOpponentPOIKind::Capture; });
     return Capture && FVector::Dist2D(Frame.Self.FootCm, Capture->FootCm) <= Detail::ToDouble(Catalog.Get().Parameters.CaptureRadiusCm);
-}
-
-uint8 PKOwnBetSide(const FLDPKView& PK, const FGuid& Self)
-{
-    const FLDPKBetView* Bet = PK.Bets.FindByPredicate([&Self](const FLDPKBetView& B) { return B.Spectator == Self; });
-    return Bet ? Bet->Side : 0;
-}
-
-uint8 PKBetSide(const FLDOpponentPublicMatch& Public, const FGuid& Self)
-{
-    const FLDPKView& PK = Public.PK;
-    if (Public.Phase != ELDMatchPhase::Rest || Public.Timeline.Step != ELDRestStep::Betting || PK.Serial == 0
-        || !Self.IsValid() || !PK.IsBettor(Self) || PKOwnBetSide(PK, Self) != 0 || PK.Entrants.IsEmpty())
-    {
-        return 0;
-    }
-    return PK.Entrants[0].Side;
-}
-
-const FLDOpponentUnit* PKThrowTarget(const FLDPKView& PK, uint8 BetSide, const TArray<FLDOpponentUnit>& Units,
-    double ThrowRangeCm)
-{
-    if (BetSide == 0) { return nullptr; }
-    for (const FLDPKEntrantView& Entrant : PK.Entrants)
-    {
-        if (!Entrant.bAlive || Entrant.Side == 0 || Entrant.Side == BetSide) { continue; }
-        const FLDOpponentUnit* Seen = Units.FindByPredicate([&Entrant, &PK, ThrowRangeCm](const FLDOpponentUnit& Unit)
-        {
-            return Unit.Kind == ELDOpponentUnitKind::Contender && Unit.ContenderId == Entrant.Contender
-                && FVector::Dist2D(Unit.FootCm, PK.ThrowAnchorCm) <= ThrowRangeCm;
-        });
-        if (Seen) { return Seen; }
-    }
-    return nullptr;
-}
-
-bool IsPKTeammate(const FLDPKView& PK, const FGuid& Self, const FGuid& Other)
-{
-    if (Self == Other) { return false; }
-    const FLDPKEntrantView* Mine = PK.FindEntrant(Self);
-    const FLDPKEntrantView* Theirs = PK.FindEntrant(Other);
-    return Mine && Theirs && Mine->Side != 0 && Mine->Side == Theirs->Side;
-}
-
-bool PKRingRetreat(const FLDPKParameters& Params, const FLDPKView& PK, const FVector& FootCm, int64 NowMs)
-{
-    if (PK.FightStartedAtMs <= 0 || NowMs < PK.FightStartedAtMs) { return false; }
-    const int64 ElapsedMs = NowMs - PK.FightStartedAtMs;
-    const double DistanceCm = FVector::Dist2D(FootCm, PK.ArenaCentreCm);
-    if (DistanceCm > LDPKRules::RingRadiusCm(Params, ElapsedMs)) { return true; }
-    double PreviewCm = 0;
-    int64 PreviewAtMs = 0;
-    return LDPKRules::RingPreview(Params, ElapsedMs, PreviewCm, PreviewAtMs) && DistanceCm > PreviewCm;
 }
 
 FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,

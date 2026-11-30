@@ -23,13 +23,13 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     ExpectStruct(FLDPublicMatchView::StaticStruct(),{TEXT("Generation"),TEXT("PublicRevision"),TEXT("Phase"),TEXT("ServerNowMs"),
         TEXT("StartedAtMs"),TEXT("OpenAtMs"),TEXT("CircleState"),TEXT("Occupier"),TEXT("CaptureEpoch"),TEXT("SoloSinceMs"),
         TEXT("DueAtMs"),TEXT("PausedProgressMs"),TEXT("GraffitiOwner"),TEXT("GraffitiPresentation"),TEXT("GraffitiCause"),TEXT("GuardDueAtMs"),TEXT("GuardKeptMs"),
-        TEXT("ResultId"),TEXT("Airdrop"),TEXT("Leader"),TEXT("Boss"),TEXT("Markers"),TEXT("Timeline"),TEXT("PK"),
+        TEXT("ResultId"),TEXT("Airdrop"),TEXT("Leader"),TEXT("Boss"),TEXT("Markers"),TEXT("Timeline"),
         TEXT("Showdown"),TEXT("Turfs"),TEXT("Gates"),TEXT("Emblems"),TEXT("Scores"),TEXT("DailyModifiers"),TEXT("Objective"),TEXT("Lockers")},TEXT("The public flagpole carries only public objective and timeline state"));
     ExpectStruct(FLDLockerView::StaticStruct(),{TEXT("AnchorId"),TEXT("PositionCm"),TEXT("ClosesAtT"),TEXT("bChanneling")},
         TEXT("A public locker carries its place, closing time and whether it is held, never who holds it"));
     ExpectStruct(FLDShowdownView::StaticStruct(),{TEXT("bStarted"),TEXT("StartedAtMs"),TEXT("EndsAtMs"),
-        TEXT("SprayMs"),TEXT("GuardMs"),TEXT("DeliverMs"),TEXT("WinScore"),TEXT("CentreCm")},
-        TEXT("The public showdown exposes clocks, the winning score and the arena centre, never hidden contenders or builds"));
+        TEXT("SprayMs"),TEXT("GuardMs"),TEXT("DeliverMs"),TEXT("WinScore")},
+        TEXT("The public showdown exposes clocks and the winning score, never hidden contenders or builds"));
     ExpectStruct(FLDTurfView::StaticStruct(),{TEXT("Index"),TEXT("CentreCm"),TEXT("RadiusCm"),TEXT("CircleState"),TEXT("Occupier"),
         TEXT("SoloSinceMs"),TEXT("DueAtMs"),TEXT("PausedProgressMs"),TEXT("Owner"),TEXT("OwnerPresentation"),TEXT("GuardDueAtMs"),
         TEXT("GuardKeptMs"),TEXT("CoolUntilMs")},TEXT("A public turf carries its place and capture state, never builds or HP"));

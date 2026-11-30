@@ -1495,7 +1495,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         // Strength 18-pt keystone: basic crit or Combo 3 on an enemy contender deals 4% of target current HP Physical damage
         // (1.5 s per-target internal cooldown).
         if (!Hit.bExtraStrike && Source->AttributeProjection.Keystones.bStrength
-            && Hit.Target.Victim.Kind==ELDVictimKind::Contender && !Target.bTrainingDummy && (Hit.bCritical || bThird))
+            && Hit.Target.Victim.Kind==ELDVictimKind::Contender && (Hit.bCritical || bThird))
         {
             const int64 ReadyAt=Source->KeystoneStrengthTargetReadyAtMs.FindRef(Hit.Target.Victim.EntityId);
             if (NowMs>=ReadyAt)
@@ -1515,7 +1515,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         }
         // A13: primary basic hits grant 2 progress on contenders and 1 progress on monsters toward match growth (an A09
         // strike is not a new attack of that growth).
-        if (!Target.bTrainingDummy && !Hit.bAttackSpeedStrike
+        if (!Hit.bAttackSpeedStrike
             && (Hit.Target.Victim.Kind==ELDVictimKind::Contender || Hit.Target.Victim.Kind==ELDVictimKind::CampMember))
         {
             TArray<FLDPassiveEffectRef> Practice;

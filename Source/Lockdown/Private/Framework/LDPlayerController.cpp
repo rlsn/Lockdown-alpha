@@ -199,16 +199,6 @@ void ALDPlayerController::ClientBuildStats_Implementation(const FLDBuildStatsVie
     BuildStats=Stats;
 }
 
-void ALDPlayerController::ClientTrainingCombo_Implementation(const FLDTrainingComboView& Combo)
-{
-    FString Error;
-    const bool bLinesValid=Combo.Lines.IsEmpty() ? Combo.TotalP2==0 : LDDamageRecap::ValidateLines(Combo.Lines,Error);
-    if (Combo.Match==0 || !bLinesValid || Combo.TotalP2<0 || Combo.ElapsedMs<0 || Combo.PreviousTotalP2<0
-        || Combo.Match<TrainingCombo.Match || (Combo.Match==TrainingCombo.Match && Combo.Serial<=TrainingCombo.Serial))
-    { return; }
-    TrainingCombo=Combo;
-}
-
 void ALDPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);

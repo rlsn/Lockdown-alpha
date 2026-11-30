@@ -1095,11 +1095,7 @@ void ULDNavigationComponent::TickPointer()
     EMouseCursor::Type Cursor=EMouseCursor::Default;
     ELDCombatEntry Armed=ELDCombatEntry::None;
     const bool bOverUI=PC->RootUI && PC->RootUI->PointerOverUI();
-    if (!bOverUI && PC->HUDUI && PC->HUDUI->IsPKThrowArmed())
-    {
-        Cursor=LDCursor::CastAim;
-    }
-    else if (PC->CanWorldCommand() && !bOverUI)
+    if (PC->CanWorldCommand() && !bOverUI)
     {
         FGuid Candidate;
         uint32 CandidateEpoch=0;

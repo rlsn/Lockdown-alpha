@@ -349,7 +349,7 @@ bool ALDDevelopmentDirector::BeginMatch(const FLDMatchContext& InMatch, const TA
     if (const FLDEvaluationSeeds* Seeds = LDEvaluationSeeds::Armed()) { MatchSecret = Seeds->MatchSecret; }
 #endif
     Records = MoveTemp(NewRecords);
-    PaidPKAwards.Reset();
+    PaidAwards.Reset();
     // The opening card offer is drawn and kept now; closing, death or a retry never redraws it.
     for (const FGuid& Id : Roster)
     {
@@ -897,19 +897,19 @@ bool ALDDevelopmentDirector::ReadResultGrowth(const FGuid& ContenderId,TArray<FL
     return true;
 }
 
-ELDGrowthReason ALDDevelopmentDirector::GrantPKPoints(const FGuid& ContenderId, int64 Points, const FGuid& AwardId,
+ELDGrowthReason ALDDevelopmentDirector::GrantAwardPoints(const FGuid& ContenderId, int64 Points, const FGuid& AwardId,
     const FLDGameplayWritePermit& Permit)
 {
     ALDGameMode* GameMode = Mode();
     FRecord* Record = Records.Find(ContenderId);
-    // PK settlements and trending survival points pay in Transactions.
+    // Trending survival points pay in Transactions.
     if (!GameMode || GameMode->ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None)
     {
         return ELDGrowthReason::AuthorityFault;
     }
     if (!Record) { return ELDGrowthReason::NotContender; }
     if (Points < 1 || !AwardId.IsValid()) { return ELDGrowthReason::InvalidRequest; }
-    if (PaidPKAwards.Contains(AwardId)) { return ELDGrowthReason::PKAwardDuplicate; }
+    if (PaidAwards.Contains(AwardId)) { return ELDGrowthReason::AwardDuplicate; }
     FLDGrowthBuild NewBuild = Record->Build;
     if (NewBuild.AwardedPoints > MAX_int64 - Points) { return ELDGrowthReason::ArithmeticOverflow; }
     NewBuild.AwardedPoints += Points;
@@ -917,9 +917,9 @@ ELDGrowthReason ALDDevelopmentDirector::GrantPKPoints(const FGuid& ContenderId, 
     const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
     if (Reason == ELDGrowthReason::None)
     {
-        PaidPKAwards.Add(AwardId);
+        PaidAwards.Add(AwardId);
         GameMode->Growth->MarkDirty(ContenderId);
-        UE_LOG(LogLDGrowth, Display, TEXT("LD_PK_POINTS contender=%s award=%s points=%lld awarded_total=%lld"),
+        UE_LOG(LogLDGrowth, Display, TEXT("LD_AWARD_POINTS contender=%s award=%s points=%lld awarded_total=%lld"),
             *LDLog::Id(ContenderId), *LDLog::Id(AwardId), Points, Record->Build.AwardedPoints);
     }
     return Reason;

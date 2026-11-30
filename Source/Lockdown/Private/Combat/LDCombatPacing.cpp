@@ -88,7 +88,7 @@ bool ALDCombatDirector::ApplyTyphoon(const FVector2D& Direction, double PushCm, 
         FLDBodyCombatState& Body=Pair.Value;
         ALDCharacter* Actor=Pair.Key.Get();
         if (!Actor || Body.bPendingDeath || Body.bSuspended || Body.Victim.Kind!=ELDVictimKind::Contender
-            || Mode->IsInRestSpace(Body.Victim.EntityId) || Mode->IsTrainingDummy(Body.Victim.EntityId)) { continue; }
+            || Mode->IsInRestSpace(Body.Victim.EntityId)) { continue; }
         FLDCombatHit Hit;
         Hit.HitId=FGuid::NewGuid();
         Hit.EffectId=Hit.HitId;

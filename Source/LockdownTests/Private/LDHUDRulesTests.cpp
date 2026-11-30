@@ -21,7 +21,6 @@
 #include "Components/CanvasPanelSlot.h"
 #include "UI/LDStatBar.h"
 #include "Framework/LDDemoEntry.h"
-#include "PK/LDPKRules.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDHitVfx.h"
 #include "Character/LDImpactFx.h"
@@ -434,21 +433,10 @@ bool FLDHUDRestTimelineTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("Ready refusal %d is explicit"),int32(Refused)),
             LDHUD::RestReadyText(Refused).StartsWith(TEXT("准备失败")));
     }
-    // The personal training reset: a queued reset says what it does; every refusal is explicit, never a success.
-    TestEqualSensitive(TEXT("A queued reset refills both and readies the cooldowns"),LDHUD::TrainingResetText(ELDTrainingResetResult::Queued),
-        FString(TEXT("训练已重置：你和假人回满，冷却就绪")));
-    TestEqualSensitive(TEXT("No dummy says the rest spot is taken"),LDHUD::TrainingResetText(ELDTrainingResetResult::NoDummy),
-        FString(TEXT("没有"))+LDTerms::TrainingDummy+TEXT("（休息位被占）"));
-    for(const ELDTrainingResetResult Refused:{ELDTrainingResetResult::NotInRest,ELDTrainingResetResult::NotContender,ELDTrainingResetResult::StaleMatch,ELDTrainingResetResult::None})
-    {
-        const FString Text=LDHUD::TrainingResetText(Refused);
-        TestTrue(FString::Printf(TEXT("Training reset refusal %d is explicit"),int32(Refused)),!Text.IsEmpty()&&!Text.Contains(TEXT("已重置")));
-    }
-    // An unlisted contender-kind unit is the own training dummy only in a rest; a listed one keeps its roster name.
+    // An observed contender-kind unit is named by the public roster only.
     FLDLobbyView Lobby;FLDLobbyMember& Member=Lobby.Members.AddDefaulted_GetRef();Member.ContenderId=Self;Member.Name=TEXT("玩家甲");
-    TestEqualSensitive(TEXT("A listed contender keeps its roster name in a rest"),LDHUD::ObservedContenderName(Lobby,Self,true),FString(TEXT("玩家甲")));
-    TestEqualSensitive(TEXT("An unlisted contender in a rest is the training dummy"),LDHUD::ObservedContenderName(Lobby,FGuid::NewGuid(),true),FString(LDTerms::TrainingDummy));
-    TestTrue(TEXT("Outside a rest an unlisted contender is not given a name"),LDHUD::ObservedContenderName(Lobby,FGuid::NewGuid(),false).IsEmpty());
+    TestEqualSensitive(TEXT("A listed contender keeps its roster name"),LDHUD::ObservedContenderName(Lobby,Self),FString(TEXT("玩家甲")));
+    TestTrue(TEXT("An unlisted contender is not given a name"),LDHUD::ObservedContenderName(Lobby,FGuid::NewGuid()).IsEmpty());
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDPacingViewTest,"Lockdown.Rules.HUDPacingView",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -1570,8 +1558,9 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("#222: a dead contender in a rest delivers, allocates and installs; the services wait for a living body"),
         Gate.bCanDeliver&&Gate.bCanAllocate&&Gate.bCanInstall&&!Gate.bCanShop);
     Gate=LDHUD::BuildGate(EStage::Live,ELDLifePhase::Alive);
-    TestTrue(TEXT("#222: on the field every own build step is open, in combat too"),Gate.bCanDeliver&&Gate.bCanAllocate&&Gate.bCanInstall
-        &&Gate.DeliverBlocked.IsEmpty()&&Gate.AllocateBlocked.IsEmpty());
+    TestTrue(TEXT("A living body on the field only allocates points: cards and deliveries wait for a rest (FieldBuild)"),
+        Gate.bCanAllocate&&Gate.AllocateBlocked.IsEmpty()&&!Gate.bCanDeliver&&!Gate.bCanInstall&&!Gate.bCanCardOffer
+        &&Gate.DeliverBlocked==LDHUD::GrowthReasonText(ELDGrowthReason::FieldBuild));
     TestTrue(TEXT("The field hides the rest services and names why they are refused"),!Gate.bInRest&&!Gate.bCanShop&&!Gate.bCanRespec
         &&Gate.ShopBlocked==LDHUD::GrowthReasonText(ELDGrowthReason::NotRestWindow));
     Gate=LDHUD::BuildGate(EStage::Live,ELDLifePhase::Dead);
@@ -2002,7 +1991,7 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
         }
     }
 
-    // 4) Pasted host:port auto-split (ignoring 1-char typing), Rest Shop + Services library fit, reversible RestReady, PK & colorblind (#331 §4).
+    // 4) Pasted host:port auto-split (ignoring 1-char typing), Rest Shop + Services library fit, reversible RestReady & colorblind (#331 §4).
     {
         FString Host,Port;
         TestTrue(TEXT("Valid pasted IPv4:Port splits cleanly"),
@@ -2017,25 +2006,6 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
 
         TestTrue(TEXT("Withdrawn rest ready returns explicit confirmation"),
             LDHUD::RestReadyText(ELDRestReadyResult::Withdrawn).Contains(TEXT("已取消准备")));
-
-        FLDPublicMatchView Public;Public.Generation=1;Public.Phase=ELDMatchPhase::Rest;
-        Public.Timeline.Generation=1;Public.Timeline.Stage=ELDMatchStage::Rest;Public.Timeline.RestIndex=1;Public.Timeline.Step=ELDRestStep::Betting;
-        Public.Timeline.StepEndsAtMs=10000;
-        Public.PK.Generation=1;Public.PK.Serial=1;Public.PK.Format=ELDPKFormat::Duel;Public.PK.SideCount=2;
-        const FGuid A(1,0,0,1),B(2,0,0,2),Spectator(3,0,0,3);
-        FLDPKEntrantView EntA;EntA.Contender=A;EntA.Side=1;EntA.Level=6;
-        FLDPKEntrantView EntB;EntB.Contender=B;EntB.Side=2;EntB.Level=4;
-        Public.PK.Entrants={EntA,EntB};
-        Public.PK.Bettors={Spectator};
-        FLDLobbyView Lobby;Lobby.Members={{A,TEXT("甲"),ELDContenderKind::Human,true,true},{B,TEXT("乙"),ELDContenderKind::Human,false,true}};
-        FLDPKParameters PKParams;FString PKError;
-        if(TestTrue(TEXT("PK parameters load"),FLDPKParameters::FromContent(Content.Parameters,PKParams,PKError)))
-        {
-            LDHUD::FPKPanelInput PKIn;PKIn.Self=Spectator;PKIn.bClock=true;PKIn.NowMs=4000;PKIn.Params=&PKParams;
-            const LDHUD::FPKPanelView PKView=LDHUD::PKPanel(Public,Lobby,PKIn);
-            TestTrue(TEXT("PK betting side line shows entrant level and odds"),
-                PKView.bCanBet&&PKView.Sides.Num()==2&&PKView.Sides[0].Line.Contains(TEXT("Lv.6"))&&PKView.Sides[0].BetAction.Contains(TEXT("1:")));
-        }
 
         FLDResultView Res;Res.Generation=1;Res.ResultId=FGuid(9,9,9,9);
         FLDDamageSummaryView Sum;Sum.Match=1;Sum.ResultId=Res.ResultId;

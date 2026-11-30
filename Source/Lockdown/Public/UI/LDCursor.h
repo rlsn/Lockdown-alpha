@@ -12,7 +12,7 @@ namespace LDCursor
     inline constexpr EMouseCursor::Type EnemySword=EMouseCursor::CardinalCross;
     // A confirmed attack-move (A) waits for its left click: crimson-gold precision crosshair.
     inline constexpr EMouseCursor::Type AttackAim=EMouseCursor::Crosshairs;
-    // A confirmed active skill or PK throw waits for its target: cyan-gold precision crosshair (#38BDF8, #329 §4.3).
+    // A confirmed active skill waits for its target: cyan-gold precision crosshair (#38BDF8, #329 §4.3).
     inline constexpr EMouseCursor::Type CastAim=EMouseCursor::EyeDropper;
     // Hovering unreachable ground: grey-red forbidden X mark (#329 §4.3).
     inline constexpr EMouseCursor::Type BlockedGround=EMouseCursor::SlashedCircle;

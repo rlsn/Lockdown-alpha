@@ -304,34 +304,6 @@
       "unit": "s",
       "value": 87
     },
-    "REST.SignupSec": {
-      "unit": "s",
-      "value": 10
-    },
-    "REST.DrawSec": {
-      "unit": "s",
-      "value": 0
-    },
-    "REST.BettingSec": {
-      "unit": "s",
-      "value": 10
-    },
-    "REST.PKReadySec": {
-      "unit": "s",
-      "value": 3
-    },
-    "REST.PKMaxSec": {
-      "unit": "s",
-      "value": 45
-    },
-    "REST.SettlementSec": {
-      "unit": "s",
-      "value": 3
-    },
-    "REST.PayoutSec": {
-      "unit": "s",
-      "value": 0
-    },
     "REST.ReturnSec": {
       "unit": "s",
       "value": 3
@@ -339,89 +311,6 @@
     "REST.EntryReadyTimeoutSec": {
       "unit": "s",
       "value": 30
-    },
-    "PK.ArenaRadiusCm": {
-      "unit": "cm",
-      "value": 1800
-    },
-    "PK.RingMidRadiusCm": {
-      "unit": "cm",
-      "value": 600
-    },
-    "PK.RingFinalRadiusCm": {
-      "unit": "cm",
-      "value": 150
-    },
-    "PK.RingShrinkStartSec": {
-      "unit": "s",
-      "value": 5
-    },
-    "PK.RingMidSec": {
-      "unit": "s",
-      "value": 25
-    },
-    "PK.RingFinalSec": {
-      "unit": "s",
-      "value": 38
-    },
-    "PK.RingPreviewSec": {
-      "unit": "s",
-      "value": 5
-    },
-    "PK.RingDamageTickSec": {
-      "unit": "s",
-      "value": 0.25
-    },
-    "PK.RingDamageEarlyMaxHPRatioPerSec": {
-      "unit": "ratio",
-      "value": 0.05
-    },
-    "PK.RingDamageMidMaxHPRatioPerSec": {
-      "unit": "ratio",
-      "value": 0.12
-    },
-    "PK.RingDamageFinalMaxHPRatioPerSec": {
-      "unit": "ratio",
-      "value": 0.25
-    },
-    "PK.TeamFormatRatio": {
-      "unit": "ratio",
-      "value": 0.5
-    },
-    "PK.RewardMultiplier": {
-      "unit": "ratio",
-      "value": 1.5
-    },
-    "PK.ParticipationPoints": 1,
-    "PK.WinnerPointsMax": 3,
-    "PK.BettingPoolMaxPoints": 2,
-    "THROW.CooldownSec": {
-      "unit": "s",
-      "value": 10
-    },
-    "THROW.TelegraphSec": {
-      "unit": "s",
-      "value": 0.8
-    },
-    "THROW.RadiusCm": {
-      "unit": "cm",
-      "value": 120
-    },
-    "THROW.RangeCm": {
-      "unit": "cm",
-      "value": 4000
-    },
-    "THROW.SlowRatio": {
-      "unit": "ratio",
-      "value": 0.2
-    },
-    "THROW.SlowSec": {
-      "unit": "s",
-      "value": 1
-    },
-    "THROW.ExposeSec": {
-      "unit": "s",
-      "value": 2
     },
     "LIFE.ProtectionSec": {
       "unit": "s",

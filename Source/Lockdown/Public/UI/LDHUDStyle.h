@@ -25,7 +25,7 @@ namespace LDHUDStyle
     inline const FLinearColor EnemyHealth(.70f,.07f,.05f);
     // Red-green colorblind friendly Okabe-Ito palette (#331): own crisp sky-blue, hostile vivid orange-vermilion.
     inline const FLinearColor EnemyHealthColorblind(.90f,.32f,.02f);
-    // A contender who cannot be attacked right now (anyone in a rest outside the PK, a PK teammate): never the hostile red.
+    // A contender who cannot be attacked right now (anyone in a rest): never the hostile red.
     inline const FLinearColor PeacefulHealth(.16f,.42f,.78f);
     inline const FLinearColor CampHealth(.85f,.32f,.03f);
     // A camp member's tier (ELDDemoCampTier as uint8): Low white, High blue, Elite violet, Ancient gold, the Boss red. The world

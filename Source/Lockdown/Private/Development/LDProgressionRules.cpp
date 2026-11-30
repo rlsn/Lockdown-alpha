@@ -328,7 +328,7 @@ ELDGrowthReason LDProgression::UnspentPoints(const FLDDemoContentDefinitions& Co
     {
         return ELDGrowthReason::ArithmeticOverflow;
     }
-    // #198 session D: PK participation, winner and betting points and the card offer skips add to the earned ones.
+    // Awarded points and the card offer skips add to the earned ones.
     if (!ProgressionCheckedAdd(Earned, Build.AwardedPoints, Earned))
     {
         return ELDGrowthReason::ArithmeticOverflow;
@@ -528,7 +528,7 @@ void ProgressionTransferOrReclaimAttachments(const FLDDemoContentDefinitions& Co
 
 namespace
 {
-// Spec §6.4: an offer skip pays stat points, awarded like the PK points.
+// Spec §6.4: an offer skip pays stat points, awarded like the other award points.
 ELDGrowthReason ProgressionAwardPoints(FLDGrowthBuild& Build, int64 Points)
 {
     if (Points <= 0 || Build.AwardedPoints < 0) { return ELDGrowthReason::DataInvalid; }

@@ -127,9 +127,8 @@ bool ALDCombatDirector::EmpowerFoeNear(const FLDBodyCombatState& Body, bool bCam
         const FLDBodyCombatState& Other=Pair.Value;
         const ALDCharacter* OtherActor=Pair.Key.Get();
         if (!OtherActor || &Other==&Body || Other.bPendingDeath || Other.bSuspended || IsIsolated(Body.Victim.EntityId,Other)) { continue; }
-        const bool bContender=Other.Victim.Kind==ELDVictimKind::Contender && !Other.bTrainingDummy
-            && (Other.PKSide==0 || Other.PKSide!=Body.PKSide);
-        const bool bWanted=bCamp ? (Other.Victim.Kind==ELDVictimKind::CampMember || Other.bTrainingDummy) : bContender;
+        const bool bContender=Other.Victim.Kind==ELDVictimKind::Contender;
+        const bool bWanted=bCamp ? Other.Victim.Kind==ELDVictimKind::CampMember : bContender;
         if (bWanted && FVector::Dist2D(Foot,FootOf(*OtherActor))<=Radius) { return true; }
     }
     return false;
@@ -139,15 +138,15 @@ ELDEmpowerProcessor ALDCombatDirector::AdmitEmpower(const FLDBodyCombatState& Bo
     ELDCombatEntry Entry, const FLDCombatBodyRef* Target, int64 NowMs) const
 {
     const FLDDemoEmpowerParameters* P=EmpowerTerms();
-    if (!P || Body.Victim.Kind!=ELDVictimKind::Contender || Body.bTrainingDummy || Body.bPendingDeath
+    if (!P || Body.Victim.Kind!=ELDVictimKind::Contender || Body.bPendingDeath
         || EmpowerHostOf(Record)!=Entry || !LDAutoEmpower::Ready(*P,Body.Resources.MomentumP2))
     { return ELDEmpowerProcessor::None; }
     if (Entry==ELDCombatEntry::Basic)
     {
-        // A punch at a contender; at a camp member or a dummy only while no enemy contender is near (no waste on a camp).
+        // A punch at a contender; at a camp member only while no enemy contender is near (no waste on a camp).
         const FLDBodyCombatState* Struck=Target ? FindBody(*Target) : nullptr;
         if (!Struck) { return ELDEmpowerProcessor::None; }
-        const bool bContender=Struck->Victim.Kind==ELDVictimKind::Contender && !Struck->bTrainingDummy;
+        const bool bContender=Struck->Victim.Kind==ELDVictimKind::Contender;
         if (!bContender && EmpowerFoeNear(Body,false)) { return ELDEmpowerProcessor::None; }
     }
     else if (Entry==ELDCombatEntry::Dash)
@@ -449,7 +448,7 @@ ELDEmpowerProcessor ALDCombatDirector::EmpowerReadyOf(const FLDBodyCombatState& 
 {
     const FLDDemoEmpowerParameters* P=EmpowerTerms();
     const FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId);
-    if (!P || !Record || Body.Victim.Kind!=ELDVictimKind::Contender || Body.bPendingDeath || Body.bTrainingDummy
+    if (!P || !Record || Body.Victim.Kind!=ELDVictimKind::Contender || Body.bPendingDeath
         || !LDAutoEmpower::Ready(*P,Body.Resources.MomentumP2))
     { return ELDEmpowerProcessor::None; }
     const ELDCombatEntry Host=EmpowerHostOf(*Record);

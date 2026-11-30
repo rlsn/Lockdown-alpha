@@ -6,7 +6,7 @@
 
 - **单进程权威拓扑**：Demo 采用 UE Listen Server 架构（1 名参与对局的真人 Host + 最多 2 名真人远程 Client + 自动补齐至 6 席的对手 AI，无 Dedicated Server 与平台匹配）。
 - **线协议与版本校验**：网络握手固定核对 `LDDemoEntry::WireProtocol`、`Config/DefaultGame.ini` 的 `ProjectVersion` 与 `CatalogDigest`（`manifest.json` 的 32 字节 SHA-256），任一不匹配直接拒绝入房并给出明确原因。
-- **核心通信原则**：客户端只发窄意图 RPC（会话、空间订单、战斗动作、构筑命令、PK 报名/押注/投掷、出生点选择），服务器验证权限、阶段写闸（`FLDGameplayWritePermit`）与修订后单点提交；Listen Host 本地 UI 与远端 Client 走完全相同的只读投影（`OwnerState`、`ALDGameState::PublicMatch`、`ALDWorldViewRelay`），禁止 Widget 直调服务器 Director。
+- **核心通信原则**：客户端只发窄意图 RPC（会话、空间订单、战斗动作、构筑命令、出生点选择），服务器验证权限、阶段写闸（`FLDGameplayWritePermit`）与修订后单点提交；Listen Host 本地 UI 与远端 Client 走完全相同的只读投影（`OwnerState`、`ALDGameState::PublicMatch`、`ALDWorldViewRelay`），禁止 Widget 直调服务器 Director。
 
 ## 核心身份与生命
 
@@ -25,7 +25,7 @@
 `LDMatchTimeline` 维护唯一权威比赛时钟与野外累计进度 $T$（$T$ 仅在定时野外推进，休息与终局冻结）。三段野外各有自己的时长
 （`MATCH.FieldSegmentSec`），每段的结束 $T$ 是前几段时长之和（`FLDTimelineParameters::SegmentEndT`、`LDPacing::FieldSegmentEndMs`）；
 每次休息只有两步：规划窗 `Build`（R0 为 `REST.OpeningBuildSec`，R1–R3 为 `REST.BuildSec`；全员真人 `ServerRestReady` 后立即结束，
-准备可撤回 `Withdrawn`）与 `REST.ReturnSec` 返场倒计时 `Return`。不安排 PK 步骤（`ELDRestStep` 中 Draw…Payout 保留编号但不会进入）。
+准备可撤回 `Withdrawn`）与 `REST.ReturnSec` 返场倒计时 `Return`。`ELDRestStep` 的 2–7 是已删除的 PK 步骤，编号保留不复用。
 时长见[内容与数值 §3.4](../demo/CONTENT_AND_BALANCE.md#34-空间与对局节奏参数)。
 
 | 顺序 | 阶段 | 核心事件与写闸边界 |

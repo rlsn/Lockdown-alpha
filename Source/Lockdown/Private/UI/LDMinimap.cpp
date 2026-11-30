@@ -599,7 +599,7 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::BossWaypoint){Site.Kind=FLDMinimapStatic::ESite::BossWaypoint;}
         // P6 spec §11.3: lockers show only while out and mini flags only while live (public match view).
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::Locker||Anchor.Kind==ELDDemoWorldAnchorKind::MiniFlag){continue;}
-        // #198: PK and rest-space anchors are not field sites.
+        // #198: rest-space anchors (and the unused PK ones) are not field sites.
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::PKSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::PKThrow
             ||Anchor.Kind==ELDDemoWorldAnchorKind::PKSignup||Anchor.Kind==ELDDemoWorldAnchorKind::RestSpawn
             ||Anchor.Kind==ELDDemoWorldAnchorKind::RestService||Anchor.Kind==ELDDemoWorldAnchorKind::TrainingDummy
@@ -1257,19 +1257,12 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 FVector Presented=FVector::ZeroVector;const FVector2f At=Spot(Relay->ReadPresentedLocation(Unit.Handle,Unit.ObservationEpoch,Presented)?Presented:FVector(Unit.FeetCm));
                 if(Unit.Kind==ELDObservedUnitKind::Contender)
                 {
-                    // A seat plate (seat ink, jersey number); a PK teammate gets a white rule under it, a PK enemy a cross.
-                    const FString Relation=PublicState?LDHUD::PKRelationText(PublicState->PublicMatch,Own.ContenderId,Unit.ContenderId):FString();
+                    // A seat plate (seat ink, jersey number).
                     int32 Seat=PublicState?LDHUD::SeatOf(PublicState->DemoLobby,Unit.ContenderId):INDEX_NONE;
                     if(Seat==INDEX_NONE){Seat=Unit.Presentation;}
                     const FBox2D Plate(FVector2D(At)-FVector2D(9.,7.),FVector2D(At)+FVector2D(9.,7.));
                     LDBroadcastPaint::FillSlab(LDUIPaint::FContext(E,Base+8,G),Base+8,FBox2D(Plate.Min-FVector2D(1.5,1.5),Plate.Max+FVector2D(1.5,1.5)),Ink);
                     LDBroadcastPaint::SeatPlate(LDUIPaint::FContext(E,Base+9,G),Base+9,Plate,Seat,1.f,13.f);
-                    if(Relation==LDTerms::PKTeammate||Relation==LDTerms::PKOwnSide){Box(11,At+FVector2f(-9.f,8.f),FVector2f(18.f,2.f),FLinearColor::White);}
-                    else if(Relation==LDTerms::PKEnemy)
-                    {
-                        Lines(11,{At+FVector2f(-6.f,-6.f),At+FVector2f(6.f,6.f)},FLinearColor::White,1.5f);
-                        Lines(11,{At+FVector2f(-6.f,6.f),At+FVector2f(6.f,-6.f)},FLinearColor::White,1.5f);
-                    }
                 }
                 // P6 spec §11.3: the second-hand dealer, a green diamond with a pale core.
                 else if(Unit.Kind==ELDObservedUnitKind::CampMember&&Unit.bPeddler)

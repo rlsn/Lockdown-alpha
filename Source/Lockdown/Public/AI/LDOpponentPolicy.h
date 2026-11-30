@@ -9,7 +9,6 @@
 #include "Framework/LDCaptureTypes.h"
 #include "Vision/LDViewTypes.h"
 #include "Development/LDProgressionRules.h"
-#include "PK/LDPKRules.h"
 #include "World/LDFieldPacing.h"
 
 class FLDDemoContentSnapshot;
@@ -24,10 +23,8 @@ enum class ELDOpponentMode : uint8
     Stopped, DeadWaiting, Disengage, DefendOrHold, Choose, Engage, Contest, Farm, Explore,
     // D26: going for a 天降外卖; not a contest of the circle, so a stop-loss exit from it never counts against the capture.
     Airdrop,
-    // #198 D: the rest PK: signing up, betting, throwing as a spectator or fighting as an entrant.
-    PK,
-    // P6 spec §10.3: going for a live mini flag or the arena.
-    Objective
+    // P6 spec §10.3: going for a live mini flag or the arena (10, the retired PK mode, is reserved).
+    Objective = 11
 };
 
 // Bounded diagnostic cause of a decision; never a coordinate or private source.
@@ -36,10 +33,8 @@ enum class ELDOpponentReason : uint8
     None, Stopped, ProviderUnavailable, DeadWaiting, Recover, PublicCaptureUrgent, HoldCapture, ChooseOffer,
     EngageTarget, ContestCapture, FarmCamp, Explore, NoLegalTarget,
     TargetSuppressed, GuardGraffiti, BesiegeOwner, ContestAirdrop, HuntLeader, AvoidBoss,
-    // #198 D: PK sign-up, bet and throw requests, an entrant's fight and its walk back inside the ring.
-    PKSignUp, PKBet, PKThrow, PKFight, PKRing,
-    // P6 spec §10.3: a live mid-field objective within reach.
-    ContestObjective,
+    // P6 spec §10.3: a live mid-field objective within reach (19-23, the retired PK reasons, are reserved).
+    ContestObjective = 24,
     // #305 spec §11.3: a seen, still stocked delivery locker within reach, and the visible second-hand dealer.
     OpenLocker, ChaseDealer,
     // A rest on the city map: once nothing is left to build, the body walks toward the camp it would farm first, which is
@@ -196,8 +191,6 @@ struct FLDOpponentPublicMatch
     FGuid Leader;
     uint8 LeaderLevel = 0;
     FVector LeaderCircleCentreCm = FVector::ZeroVector;
-    // #198 D: the current rest's public PK (Serial 0: none), exactly as every participant's public view shows it.
-    FLDPKView PK;
     // P6 spec §10.3: the public mid-field objective (Serial 0: none yet this segment).
     FLDObjectiveView Objective;
     // Turf Rush (App Spec §2.2), exactly as every participant's HUD reads it: the turfs, the delivery gates and the emblems
@@ -232,9 +225,6 @@ struct FLDOpponentUnit
     uint8 HeldElement = 0;
     // Spec §11.3: the visible second-hand dealer (its public look).
     bool bPeddler = false;
-    // #198 D: the PK shows an entrant more than its own orders may target: a living teammate's sight or an exposure. Such a
-    // unit is seen but not yet targetable (an attack on it is refused as unavailable); false only for those.
-    bool bTargetable = true;
 };
 
 
@@ -249,7 +239,8 @@ struct FLDOpponentGround
 // Sign-up and service places are carried only by rest frames, not the field POI list.
 // Locker (#305): a delivery locker that is out now (the public match view); never a static place.
 // RecoveryOrb: a visible recovery pack from a camp clear or map pickup.
-enum class ELDOpponentPOIKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, MiniFlag, Locker, PKSignup, RecoveryOrb };
+// 7 (the retired PK sign-up) is reserved.
+enum class ELDOpponentPOIKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, MiniFlag, Locker, RecoveryOrb = 8 };
 
 // Static public place from the approved world and content; never a live occupancy fact.
 struct FLDOpponentPOI
@@ -300,8 +291,6 @@ struct FLDOpponentDecisionFrame
     TArray<double> GatePathCm;
     // A build request awaits its final receipt; no second build change is proposed meanwhile.
     bool bBuildChangeInFlight = false;
-    // #198 D: when this contender may throw again in the current PK, from its own latest throw answer (0 when none).
-    int64 PKThrowReadyAtMs = 0;
     // B01 T03-02: a visible camp member that walls off the own kept walk with no way round it (its handle and epoch);
     // invalid otherwise. The policy fights through it.
     FGuid WallingHandle;
@@ -372,28 +361,12 @@ struct FLDOpponentBuildIntent
     FLDOpponentRetryKey Key;
 };
 
-// #198 D: one PK request, as a player sends it through the same server entries: bet on one side, or throw at a ground
-// point of the running arena. The sign-up is no request: the body walks into its own sign-up disk (站圈报名).
-enum class ELDOpponentPKKind : uint8 { None, Bet, Throw };
-
-struct FLDOpponentPKIntent
-{
-    ELDOpponentPKKind Kind = ELDOpponentPKKind::None;
-    // Bet / Throw: the public PK serial the request is for.
-    uint32 Serial = 0;
-    // Bet: the side 1..SideCount.
-    uint8 Side = 0;
-    // Throw: the current foot of the chosen visible entrant.
-    FVector TargetCm = FVector::ZeroVector;
-};
-
 struct FLDOpponentDecision
 {
     ELDOpponentMode Mode = ELDOpponentMode::Stopped;
     ELDOpponentReason Reason = ELDOpponentReason::None;
     FLDOpponentBodyIntent Body;
     FLDOpponentBuildIntent Build;
-    FLDOpponentPKIntent PK;
 };
 
 // What a domain's final answer to one intent teaches the failure memory (OPPONENT_AI.md §3.3).
@@ -464,8 +437,6 @@ struct FLDOpponentPolicyState
     int64 TargetEngagedAtMs = 0;
     TArray<FLDOpponentVisit> Visits;
     FLDOpponentRetryLedger Failures;
-    // #198 D: a bet is sent once per PK whatever its answer (no retry storm): the PK serial whose bet this adapter sent.
-    uint32 PKBetSerial = 0;
     // Spec §13 breakout goal: the breakout preset (LDBreakoutPresets) whose cards and stat this AI chases this match, None
     // for none; drawn once.
     FName BreakoutGoal;
@@ -628,21 +599,6 @@ namespace LDOpponentPolicy
     LOCKDOWN_API bool IsCaptureDefenseUrgent(const FLDCaptureUrgencyInput& Input);
     // True when the own foot is inside the public capture circle of the frame's static capture POI.
     LOCKDOWN_API bool InsideCircle(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog);
-    // ---- #198 D rest PK (OPPONENT_AI.md §6.6; issue #198 comment 6752601175 §2-§6): deterministic, public reads only ----
-    // Self's public bet side in this PK; 0 without one.
-    LOCKDOWN_API uint8 PKOwnBetSide(const FLDPKView& PK, const FGuid& Self);
-    // The side to bet on in the betting step: the lowest-seat entrant's side, for an eligible bettor without a public bet; 0
-    // otherwise.
-    LOCKDOWN_API uint8 PKBetSide(const FLDOpponentPublicMatch& Public, const FGuid& Self);
-    // The visible contender unit of the lowest seat among the living entrants whose side is not BetSide and whose foot lies
-    // within ThrowRangeCm (XY) of the public throw anchor; nullptr when none of them is in this observation frame.
-    LOCKDOWN_API const FLDOpponentUnit* PKThrowTarget(const FLDPKView& PK, uint8 BetSide, const TArray<FLDOpponentUnit>& Units,
-        double ThrowRangeCm);
-    // Other is a locked entrant on Self's side (only the team format shares a side); never Self itself.
-    LOCKDOWN_API bool IsPKTeammate(const FLDPKView& PK, const FGuid& Self, const FGuid& Other);
-    // An entrant at FootCm must walk back toward the arena centre at NowMs: outside the current safe radius, or outside the
-    // previewed next radius while one is shown (LDPKRules on the approved ring parameters). False before the fight starts.
-    LOCKDOWN_API bool PKRingRetreat(const FLDPKParameters& Params, const FLDPKView& PK, const FVector& FootCm, int64 NowMs);
     LOCKDOWN_API uint64 Fingerprint(ELDOpponentFailure Category, const FLDOpponentSelf& Self);
     LOCKDOWN_API FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame,
         const FLDDemoContentSnapshot& Catalog, FLDOpponentPolicyState& State);

@@ -1149,7 +1149,7 @@ def validate_numbers(data):
     require(0 < p("VISION.UphillRadiusScale") <= 1 <= p("VISION.DownhillRadiusScale"),
             "InvalidGeometry", "VISION", "uphill and downhill scales must bracket the base radius")
     for key in ("VISION.RadiusCm", "CAPTURE.RadiusCm", "CAMP.ResetArrivalRadiusCm",
-                "AIRDROP.PickupRadiusCm", "CAMP.ClearOrbRadiusCm", "THROW.RadiusCm", "THROW.RangeCm",
+                "AIRDROP.PickupRadiusCm", "CAMP.ClearOrbRadiusCm",
                 "TURF.DeliveryRadiusCm", "TURF.PickupRadiusCm",
                 "OBJECTIVE.FlagRadiusCm", "OBJECTIVE.ArenaRadiusCm", "EXPLORE.LockerRadiusCm", "EXPLORE.PeddlerOffsetCm",
                 "DAILY.TyphoonPushCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
@@ -1231,9 +1231,6 @@ def validate_numbers(data):
     require(p("AIRDROP.HealMaxHPRatio") > 0 and p("AIRDROP.Momentum") > 0
             and p("AIRDROP.MoveSpeedRatio") > 0 and p("AIRDROP.MoveSpeedSec") > 0,
             "InvalidPolicy", "AIRDROP", "healing, momentum and move-speed rewards must all be positive")
-    # #198: PK sign-up is the last part of every PK rest build window (R1-R2).
-    require(p("REST.SignupSec") <= p("REST.BuildSec") and p("REST.SignupSec") <= p("REST.OpeningBuildSec"),
-            "InvalidTiming", "REST.SignupSec", "PK sign-up must fit inside every rest build window")
     spray_ratchets = [quantity(v) for v in params["SHOWDOWN.SprayRatchetSec"]]
     guard_ratchets = [quantity(v) for v in params["SHOWDOWN.GuardRatchetSec"]]
     require(0 < spray_ratchets[0] < spray_ratchets[1] < p("CAPTURE.SpraySec")
@@ -1242,14 +1239,6 @@ def validate_numbers(data):
     require(0 < p("COMBAT.KeystoneThickSkinBleedThresholdRatio") < 1
             and 0 < p("COMBAT.KeystoneThickSkinBleedTickSec") <= p("COMBAT.KeystoneThickSkinBleedSec"),
             "InvalidTiming", "COMBAT.KeystoneThickSkinBleedSec", "thick-skin stagger bleed must tick inside its window")
-    # #198 PK ring: the shrink steps are ordered and end before the PK cap, and every ring lies strictly inside the last.
-    require(0 < p("PK.RingShrinkStartSec") < p("PK.RingMidSec") < p("PK.RingFinalSec") < p("REST.PKMaxSec"),
-            "InvalidTiming", "PK.RingFinalSec", "ring shrink steps must be ordered and finish before the PK cap")
-    require(0 < p("PK.RingFinalRadiusCm") < p("PK.RingMidRadiusCm") < p("PK.ArenaRadiusCm"),
-            "InvalidGeometry", "PK.RingFinalRadiusCm", "ring radii must shrink strictly inside the arena")
-    for key in ("PK.RingDamageEarlyMaxHPRatioPerSec", "PK.RingDamageMidMaxHPRatioPerSec",
-                "PK.RingDamageFinalMaxHPRatioPerSec", "THROW.SlowRatio"):
-        require(params[key]["bp"] > 0, "NumericDomain", key, "ring damage and throw slow must be positive")
     _validate_pacing(data, timed_field)
 
     _validate_momentum(data)

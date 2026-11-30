@@ -62,7 +62,6 @@ struct FLDLocalGroundFog
     FVector Source = FVector::ZeroVector;
     TArray<uint8> OwnCoverage;
     TArray<uint8> DisplayCoverage;
-    uint64 ArenaSerial = 0;
 };
 
 namespace
@@ -1758,7 +1757,6 @@ void ALDWorldViewRelay::UpdateGroundFog(const ALDPlayerController& Owning, doubl
         Fog.bScanning = false;
         Fog.NextScanAt = 0.;
         Fog.OwnCoverage.Reset();
-        Fog.ArenaSerial = 0;
         if (Fog.DisplayCoverage.IsEmpty()) { return; }
         Fog.DisplayCoverage.Reset();
         ++GroundFogSerial;
@@ -1822,27 +1820,11 @@ void ALDWorldViewRelay::UpdateGroundFog(const ALDPlayerController& Owning, doubl
         Swap(Fog.OwnCoverage, Fog.Pending.Bits);
     }
 
-    // Arena teammate/spectator coverage remains a server grant. A stale grant never replaces the local ground result.
-    const auto Step = Public->Timeline.Step;
-    const bool bArena = Public->Phase == ELDMatchPhase::Rest && Public->PK.Serial != 0
-        && (Step == ELDRestStep::PKReady || Step == ELDRestStep::PK);
-    const FLDObservedFrameRead Snapshot = bArena ? Receiver.Read() : FLDObservedFrameRead();
-    const bool bArenaGrant = Snapshot.Status == ELDObservedViewStatus::Current && Snapshot.Frame
-        && Snapshot.Frame->MatchGeneration == Own.Match && Snapshot.Frame->ObserverLife == Own.Life
-        && Snapshot.Frame->Footprint.CurrentBits.Num() == LDObservation::CoverageBytes;
-    const uint64 ArenaSerial = bArenaGrant ? Snapshot.LocalSerial : 0;
-    if (!bCompleted && Fog.ArenaSerial == ArenaSerial) { return; }
-    Fog.ArenaSerial = ArenaSerial;
-    TArray<uint8> Next = Fog.OwnCoverage;
-    if (bArenaGrant)
-    {
-        if (Next.IsEmpty()) { Next.Init(0, LDObservation::CoverageBytes); }
-        const auto& Grant = Snapshot.Frame->Footprint.CurrentBits;
-        for (int32 Index = 0; Index < Next.Num(); ++Index) { Next[Index] |= Grant[Index]; }
-    }
+    if (!bCompleted) { return; }
+    const TArray<uint8>& Next = Fog.OwnCoverage;
     if (Next != Fog.DisplayCoverage)
     {
-        Fog.DisplayCoverage = MoveTemp(Next);
+        Fog.DisplayCoverage = Next;
         ++GroundFogSerial;
     }
 }
