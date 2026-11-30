@@ -204,7 +204,6 @@ struct FLDOpponentPublicMatch
     TArray<FLDTurfView> Turfs;
     TArray<FLDDeliveryGateView> Gates;
     TArray<FLDEmblemView> Emblems;
-    FVector ArenaCentreCm = FVector::ZeroVector;
     // The public room roster's contender ids (FLDLobbyView members), as every participant's HUD reads them; the adapter reads
     // it in a rest, where visible contender units outside it are shared training dummies (LDHUD::ObservedContenderName).
     TArray<FGuid> Roster;
@@ -294,6 +293,10 @@ struct FLDOpponentDecisionFrame
     FLDOpponentOrder Order;
     // Complete-path length from the current pose to the capture entry, when the world answered.
     TOptional<double> CapturePathCm;
+    // Turf Rush: complete-path lengths from the current pose to each public turf and delivery gate (index-aligned with
+    // Public.Turfs and Public.Gates; negative when the world did not answer), refreshed about once a second.
+    TArray<double> TurfPathCm;
+    TArray<double> GatePathCm;
     // A build request awaits its final receipt; no second build change is proposed meanwhile.
     bool bBuildChangeInFlight = false;
     // #198 D: when this contender may throw again in the current PK, from its own latest throw answer (0 when none).

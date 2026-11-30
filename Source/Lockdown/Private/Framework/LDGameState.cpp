@@ -163,7 +163,7 @@ void ALDGameState::SyncCaptureMarker()
         {
             const FLDDemoRational& Radius=Content->Get().Parameters.CaptureRadiusCm;
             RadiusCm=Radius.Denominator>0?double(Radius.Numerator)/double(Radius.Denominator):0.;
-            Capture=Registry->Resolve(PublicMatch.Showdown.bStarted?FName(TEXT("final_capture")):FName(*Content->Get().World.CaptureId),Registry->Generation);
+            Capture=Registry->Resolve(FName(*Content->Get().World.CaptureId),Registry->Generation);
             if (!Capture) { Error=TEXT("The registered world has no capture anchor."); }
         }
         FActorSpawnParameters Spawn;

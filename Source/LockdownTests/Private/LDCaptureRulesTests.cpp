@@ -780,7 +780,6 @@ bool FLDCaptureViewsTest::RunTest(const FString& Parameters)
     Final.Timeline.Generation=Final.Generation;Final.Timeline.Stage=ELDMatchStage::FinalField;
     Final.Showdown.bStarted=true;Final.Showdown.StartedAtMs=110000;Final.Showdown.EndsAtMs=350000;
     Final.Showdown.SprayMs=3500;Final.Showdown.GuardMs=20000;Final.Showdown.DeliverMs=1500;Final.Showdown.WinScore=3;
-    Final.Showdown.CentreCm=FVector(13000,0,0);
     FLDTurfView& FinalTurf=Final.Turfs.AddDefaulted_GetRef();FinalTurf.CentreCm=FVector(13000,3500,0);FinalTurf.RadiusCm=400;
     FLDDeliveryGateView& FinalGate=Final.Gates.AddDefaulted_GetRef();FinalGate.CentreCm=FVector(11500,2500,0);FinalGate.RadiusCm=250;
     TestTrue(TEXT("A coherent public final arena and its clocks are accepted"),LDCapture::ValidatePublicMatchView(Final,Error));

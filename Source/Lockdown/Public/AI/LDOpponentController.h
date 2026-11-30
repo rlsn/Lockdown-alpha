@@ -142,6 +142,13 @@ private:
 
     bool BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& Reads, FLDOpponentDecisionFrame& Frame, FString& Error) const;
     bool ReadCapturePath(const FVector& FootCm, double& OutCm, FString& Error) const;
+    bool ReadPathTo(const FVector& FootCm, const FVector& GoalCm, double& OutCm, FString& Error) const;
+    // Turf Rush path lengths (FLDOpponentDecisionFrame::TurfPathCm/GatePathCm), reused for TurfPathRefreshMs.
+    static constexpr int64 TurfPathRefreshMs = 1000;
+    mutable TArray<double> TurfPathCache;
+    mutable TArray<double> GatePathCache;
+    mutable int64 TurfPathAtMs = MIN_int64;
+    mutable uint32 TurfPathGeneration = 0;
     void SettleOrders(const FReads& Reads, const FLDOpponentDecisionFrame& Frame, int64 NowMs, FString& Problem);
     // Spec §13 path cost: the cheapest of the direct walk and one detour around each enemy ground state in the way, by
     // GroundWeightedCm over real registry paths. A direct walk that runs into a visible camp member within

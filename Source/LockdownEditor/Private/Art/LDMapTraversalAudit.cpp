@@ -254,6 +254,108 @@ FRows AnalysePockets(const TArray<FAuditNode>& Nodes,const TMap<NavNodeRef,int32
     return Result;
 }
 
+// Turf Rush route check (App Spec §2.2: several walkable routes to every gate). The field navigation is rasterised into
+// CellCm cells, each with the walkable heights of the polygons over its centre; neighbouring cells link when their heights
+// differ by at most StepCm per cell. A route is the shortest cell path. Each further route avoids every cell within
+// CorridorCm of the earlier routes, except within ExemptCm of either end, so two routes never share a street.
+struct FRouteGrid
+{
+    static constexpr double CellCm=50.,StepCm=45.,CorridorCm=400.,ExemptCm=700.;
+    TMap<FIntPoint,TArray<double>> Heights;
+    static int64 Key(const FIntPoint& Cell,int32 Layer){return (int64(Cell.X)<<36)^(int64(uint32(Cell.Y))<<4)^Layer;}
+    static FIntPoint CellOf(const FVector2D& At){return FIntPoint(FMath::FloorToInt32(At.X/CellCm),FMath::FloorToInt32(At.Y/CellCm));}
+    static FVector2D Centre(const FIntPoint& Cell){return FVector2D((Cell.X+.5)*CellCm,(Cell.Y+.5)*CellCm);}
+    void Add(const TArray<FVector>& Polygon)
+    {
+        if(Polygon.Num()<3){return;}
+        FBox2D Box(ForceInit);for(const FVector& V:Polygon){Box+=FVector2D(V);}
+        const FIntPoint Min=CellOf(Box.Min),Max=CellOf(Box.Max);
+        for(int32 X=Min.X;X<=Max.X;++X){for(int32 Y=Min.Y;Y<=Max.Y;++Y)
+        {
+            const FVector P(Centre(FIntPoint(X,Y)),0.);
+            for(int32 K=1;K+1<Polygon.Num();++K)
+            {
+                const FVector Bary=FMath::GetBaryCentric2D(P,FVector(FVector2D(Polygon[0]),0.),FVector(FVector2D(Polygon[K]),0.),FVector(FVector2D(Polygon[K+1]),0.));
+                if(Bary.GetMin()<-1e-4){continue;}
+                Heights.FindOrAdd(FIntPoint(X,Y)).Add(Bary.X*Polygon[0].Z+Bary.Y*Polygon[K].Z+Bary.Z*Polygon[K+1].Z);break;
+            }
+        }}
+    }
+    bool Snap(const FVector& At,FIntPoint& Cell,int32& Layer) const
+    {
+        const FIntPoint Home=CellOf(FVector2D(At));
+        for(int32 Ring=0;Ring<8;++Ring){for(int32 DX=-Ring;DX<=Ring;++DX){for(int32 DY=-Ring;DY<=Ring;++DY)
+        {
+            if(FMath::Max(FMath::Abs(DX),FMath::Abs(DY))!=Ring){continue;}
+            if(const TArray<double>* Zs=Heights.Find(Home+FIntPoint(DX,DY)))
+            {
+                Cell=Home+FIntPoint(DX,DY);Layer=0;
+                for(int32 L=1;L<Zs->Num();++L){if(FMath::Abs((*Zs)[L]-At.Z)<FMath::Abs((*Zs)[Layer]-At.Z)){Layer=L;}}
+                return true;
+            }
+        }}}
+        return false;
+    }
+    // The shortest walk in cm (negative when none) and its cells.
+    double Search(const FIntPoint& FromCell,int32 FromLayer,const FIntPoint& ToCell,int32 ToLayer,const TSet<FIntPoint>& Blocked,TArray<FIntPoint>& Path) const
+    {
+        struct FOpen{double Cost;FIntPoint Cell;int32 Layer;bool operator<(const FOpen& O) const{return Cost<O.Cost;}};
+        TMap<int64,double> Best;TMap<int64,TPair<FIntPoint,int32>> Previous;TArray<FOpen> Open;
+        Best.Add(Key(FromCell,FromLayer),0.);Open.HeapPush({0.,FromCell,FromLayer});
+        static const FIntPoint Steps[8]={{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}};
+        while(!Open.IsEmpty())
+        {
+            FOpen At;Open.HeapPop(At,EAllowShrinking::No);
+            if(At.Cost>Best.FindRef(Key(At.Cell,At.Layer))){continue;}
+            if(At.Cell==ToCell&&At.Layer==ToLayer)
+            {
+                Path.Reset();TPair<FIntPoint,int32> Walk(At.Cell,At.Layer);Path.Add(Walk.Key);
+                while(const TPair<FIntPoint,int32>* Back=Previous.Find(Key(Walk.Key,Walk.Value))){Walk=*Back;Path.Add(Walk.Key);}
+                return At.Cost*CellCm;
+            }
+            const double Z=Heights.FindChecked(At.Cell)[At.Layer];
+            for(const FIntPoint& Step:Steps)
+            {
+                const FIntPoint Next=At.Cell+Step;const TArray<double>* Zs=Heights.Find(Next);
+                if(!Zs||Blocked.Contains(Next)){continue;}
+                const bool bDiagonal=Step.X!=0&&Step.Y!=0;
+                if(bDiagonal&&(!Heights.Contains(At.Cell+FIntPoint(Step.X,0))||!Heights.Contains(At.Cell+FIntPoint(0,Step.Y)))){continue;}
+                const double Length=bDiagonal?UE_SQRT_2:1.;
+                for(int32 L=0;L<Zs->Num();++L)
+                {
+                    if(FMath::Abs((*Zs)[L]-Z)>StepCm*Length){continue;}
+                    const double Cost=At.Cost+Length;const int64 Id=Key(Next,L);
+                    if(const double* Old=Best.Find(Id);Old&&*Old<=Cost){continue;}
+                    Best.Add(Id,Cost);Previous.Add(Id,TPair<FIntPoint,int32>(At.Cell,At.Layer));Open.HeapPush({Cost,Next,L});
+                }
+            }
+        }
+        return -1.;
+    }
+    // Up to MaxRoutes route lengths from A to B, each avoiding the corridors of the earlier ones.
+    TArray<double> Routes(const FVector& A,const FVector& B,int32 MaxRoutes) const
+    {
+        TArray<double> Lengths;FIntPoint FromCell,ToCell;int32 FromLayer=0,ToLayer=0;
+        if(!Snap(A,FromCell,FromLayer)||!Snap(B,ToCell,ToLayer)){return Lengths;}
+        TSet<FIntPoint> Blocked;TArray<FIntPoint> Path;
+        const int32 Reach=FMath::CeilToInt32(CorridorCm/CellCm);
+        while(Lengths.Num()<MaxRoutes)
+        {
+            const double Length=Search(FromCell,FromLayer,ToCell,ToLayer,Blocked,Path);
+            if(Length<0.){break;}
+            Lengths.Add(Length);
+            for(const FIntPoint& Cell:Path){for(int32 DX=-Reach;DX<=Reach;++DX){for(int32 DY=-Reach;DY<=Reach;++DY)
+            {
+                const FIntPoint Near=Cell+FIntPoint(DX,DY);const FVector2D NearCm=Centre(Near);
+                if((DX*DX+DY*DY)*CellCm*CellCm>CorridorCm*CorridorCm||FVector2D::Distance(NearCm,FVector2D(A))<=ExemptCm
+                    ||FVector2D::Distance(NearCm,FVector2D(B))<=ExemptCm){continue;}
+                Blocked.Add(Near);
+            }}}
+        }
+        return Lengths;
+    }
+};
+
 }
 
 FString ULDSceneAuthoringLibrary::GameplayTraversalAudit(UWorld* World, int32 PathPairCount)
@@ -349,6 +451,31 @@ FString ULDSceneAuthoringLibrary::GameplayTraversalAudit(UWorld* World, int32 Pa
     Report->SetNumberField(TEXT("field_nav_polygons"),Field.Num());
     Report->SetNumberField(TEXT("capsule_radius_cm"),Capsule.GetCapsuleRadius());
     Report->SetNumberField(TEXT("capsule_half_height_cm"),Capsule.GetCapsuleHalfHeight());
+    // Turf Rush on the field streets: every delivery gate has at least two separate walkable routes from every turf.
+    {
+        FRouteGrid RouteGrid;
+        for(const int32 Index:Field){RouteGrid.Add(Nodes[Index].Vertices);}
+        TArray<const FLDDemoWorldAnchor*> Turfs,Gates;
+        for(const auto& Anchor:Registry->GetGeometry()->Anchors)
+        {
+            if(Anchor.Kind==ELDDemoWorldAnchorKind::FinalTurf){Turfs.Add(&Anchor);}
+            if(Anchor.Kind==ELDDemoWorldAnchorKind::FinalDelivery){Gates.Add(&Anchor);}
+        }
+        FRows RouteRows;bool bRoutesPassed=Turfs.Num()==LDDemoWorld::FinalTurfCount&&Gates.Num()==LDDemoWorld::FinalDeliveryCount;
+        for(const auto* Turf:Turfs){for(const auto* Gate:Gates)
+        {
+            FVector From,To;
+            if(!Turf->PositionCm.ToVector(From,Error)||!Gate->PositionCm.ToVector(To,Error)){bRoutesPassed=false;continue;}
+            const TArray<double> Lengths=RouteGrid.Routes(From,To,3);
+            auto Row=MakeShared<FJsonObject>();Row->SetStringField(TEXT("turf"),Turf->Id);Row->SetStringField(TEXT("gate"),Gate->Id);
+            FRows Values;for(const double Length:Lengths){Values.Add(MakeShared<FJsonValueNumber>(FMath::RoundToDouble(Length)));}
+            Row->SetArrayField(TEXT("route_lengths_cm"),Values);Row->SetNumberField(TEXT("straight_cm"),FMath::RoundToDouble(FVector::Dist2D(From,To)));
+            RouteRows.Add(MakeShared<FJsonValueObject>(Row));bRoutesPassed&=Lengths.Num()>=2;
+        }}
+        Report->SetArrayField(TEXT("final_routes"),RouteRows);
+        Report->SetBoolField(TEXT("final_routes_passed"),bRoutesPassed);
+        Report->SetNumberField(TEXT("final_route_corridor_cm"),FRouteGrid::CorridorCm);
+    }
 
     FRows PocketErrors;int32 ConvexCells=0,DualExitRegions=0,RejectedPocketGoals=0;
     FRows Pockets=AnalysePockets(Nodes,Indices,Field,*HubIndex,*Recast,*Nav,*World,Capsule.GetCapsuleRadius(),
@@ -592,6 +719,7 @@ FString ULDSceneAuthoringLibrary::GameplayTraversalAudit(UWorld* World, int32 Pa
     Report->SetBoolField(TEXT("ready"),true);
     Report->SetBoolField(TEXT("passed"),Passed==PathPairCount&&Airwalls.IsEmpty()&&BlockedNarrow.IsEmpty()&&Curbs.IsEmpty()&&MissingMeshes.IsEmpty()
         &&PocketErrors.IsEmpty()&&HiddenCollision.IsEmpty()&&Candidates.Num()>=2&&CoastalFailures.IsEmpty()&&NegativeCells>0&&CoastalPairs>0
-        &&Report->GetBoolField(TEXT("field_spawns_reachable"))&&Report->GetBoolField(TEXT("final_spawns_reachable")));
+        &&Report->GetBoolField(TEXT("field_spawns_reachable"))&&Report->GetBoolField(TEXT("final_spawns_reachable"))
+        &&Report->GetBoolField(TEXT("final_routes_passed")));
     return Finish();
 }

@@ -33,7 +33,7 @@
 | 5 | 第二次休息 `R2` | 同 `R1` | 商店刷新价重置为 0；PK 赛制按报名人数抽单挑、车轮、混战或双队 |
 | 6 | 定时野外 `F3` | `160 s`（$T: 320 	o 480	ext{ s}$） | $T=331	ext{ s}$ 末轮标记营地；$T=360, 430	ext{ s}$ 空投；$T=420\sim450	ext{ s}$ 小迷你旗；$T=480	ext{ s}$ 未击杀 Boss 退场、本段营地为 6 阶 |
 | 7 | 终局前休息 `R3` | `65 s` 规划（真人全就绪立即进 `3 s` 返场；**无 PK**） | 最后一次商店/洗点/换牌机会 |
-| 8 | 终局决战 `FinalField` | 最长 `SHOWDOWN.DurationSec = 300 s`（前 `10 s` 地盘锁定；不缩圈；无限复活，等待 `TURF.RespawnSec`） | 从 `final_spawn_0..7` 入场；不发 XP，击杀回 `35% MaxHP + 50 劲` |
+| 8 | 终局决战 `FinalField` | 最长 `SHOWDOWN.DurationSec = 300 s`（前 `10 s` 地盘锁定；不缩圈；无限复活，等待 `TURF.RespawnSec`） | 在野外街道上从 `final_spawn_0..7` 入场；`BeginShowdown` 先调 `ALDCampDirector::ClearForFinal` 清走全部营地成员、Boss 与二手贩子并停止营地刷新（`LD_WORLD_CLEARED_FOR_FINAL`）；不发 XP，击杀回 `35% MaxHP + 50 劲` |
 
 ## 旗杆争夺、终局棘轮与超时裁决（`LDCaptureReducer` / `LDGameModeShowdown`）
 

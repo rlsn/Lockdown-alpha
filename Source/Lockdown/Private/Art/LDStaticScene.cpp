@@ -547,24 +547,22 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
     {
         HasFinalPoint |= Points.Contains(LDDemoWorld::FinalSpawnId(Slot));
     }
-    HasFinalPoint |= Points.Contains(LDDemoWorld::FinalCaptureId());
     for (int32 Index = 0; Index < LDDemoWorld::FinalTurfCount; ++Index) { HasFinalPoint |= Points.Contains(LDDemoWorld::FinalTurfId(Index)); }
     for (int32 Index = 0; Index < LDDemoWorld::FinalDeliveryCount; ++Index) { HasFinalPoint |= Points.Contains(LDDemoWorld::FinalDeliveryId(Index)); }
     const bool HasFinalAnchor = Out.Anchors.ContainsByPredicate([](const FLDDemoWorldAnchor& Anchor)
     {
-        return Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture
-            || Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf || Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery;
+        return Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf || Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery;
     });
     if (HasFinalPoint || HasFinalAnchor)
     {
         const auto AddFinalAnchor = [&](const FString& Id, ELDDemoWorldAnchorKind Kind)
         {
             const AActor* Actor = Points.FindRef(Id);
-            if (!Actor) { return Fail(TEXT("Missing saved final-arena anchor: ") + Id); }
+            if (!Actor) { return Fail(TEXT("Missing saved final-field anchor: ") + Id); }
             auto* Existing = Out.Anchors.FindByPredicate([&](const FLDDemoWorldAnchor& Anchor) { return Anchor.Id == Id; });
             if (Existing)
             {
-                if (Existing->Kind != Kind) { return Fail(TEXT("Final-arena anchor kind changed: ") + Id); }
+                if (Existing->Kind != Kind) { return Fail(TEXT("Final-field anchor kind changed: ") + Id); }
                 return true;
             }
             auto& Anchor = Out.Anchors.AddDefaulted_GetRef();
@@ -578,7 +576,6 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
         {
             if (!AddFinalAnchor(LDDemoWorld::FinalSpawnId(Slot), ELDDemoWorldAnchorKind::FinalSpawn)) { return false; }
         }
-        if (!AddFinalAnchor(LDDemoWorld::FinalCaptureId(), ELDDemoWorldAnchorKind::FinalCapture)) { return false; }
         for (int32 Index = 0; Index < LDDemoWorld::FinalTurfCount; ++Index)
         {
             if (!AddFinalAnchor(LDDemoWorld::FinalTurfId(Index), ELDDemoWorldAnchorKind::FinalTurf)) { return false; }

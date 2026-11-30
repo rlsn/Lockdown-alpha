@@ -1144,10 +1144,12 @@ bool CircleBody(const FContext& C, bool bUrgent, FLDOpponentBodyIntent& Out)
 
 const FLDOpponentUnit* SelectEngageTarget(const FContext& C);
 
-// Turf Rush (App Spec §2.2), read only from the public view and the own sight. A carrier walks to the nearest delivery gate
-// and channels there, hitting only what is in attack range; otherwise the body picks up a dropped emblem near it, chases a
-// visible carrier, waits at the gate nearest an unseen carrier's public marker, or works a turf: its own first, then the
-// nearest that is not cooling or crowded, spread across the room by a per-body preference. False leaves the ordinary flagpole play.
+// Turf Rush (App Spec §2.2), read only from the public view and the own sight. On the field streets distances are the
+// own complete paths (straight lines only while the world has not answered). A carrier walks to the delivery gate with the
+// shorter walk, taking the other when a seen rival holds that one, and channels there, hitting only what is in attack
+// range; otherwise the body picks up a dropped emblem near it, chases a visible carrier, waits at the gate nearest an
+// unseen carrier's public marker, or works a turf: its own first, then the nearest walk that is not cooling or crowded,
+// spread across the room by a per-body preference. False leaves the ordinary flagpole play.
 FLDOpponentBodyIntent WalkToTurfPoint(const FContext& C, const FVector& Point)
 {
     const auto& Order = C.Frame.Order;
@@ -1180,9 +1182,24 @@ bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out)
         return Best;
     };
     const auto IsCarrier = [&Public](const FGuid& Id) { return Public.Emblems.ContainsByPredicate([&Id](const FLDEmblemView& Row) { return Row.Carrier == Id; }); };
+    const auto Walk = [&Foot](const TArray<double>& Paths, int32 Index, const FVector& Goal)
+    { return Paths.IsValidIndex(Index) && Paths[Index] >= 0. ? Paths[Index] : FVector::Dist2D(Foot, Goal); };
     if (IsCarrier(Me))
     {
-        const FLDDeliveryGateView* Gate = NearestGate(Foot);
+        const FLDDeliveryGateView* Gate = nullptr;
+        double GateCost = 0;
+        for (int32 Index = 0; Index < Public.Gates.Num(); ++Index)
+        {
+            const FLDDeliveryGateView& Option = Public.Gates[Index];
+            double Cost = Walk(C.Frame.GatePathCm, Index, Option.CentreCm);
+            // A gate a seen rival stands on is an ambush: the other route is worth this much more walk.
+            for (const FLDOpponentUnit* Enemy : C.Enemies)
+            {
+                if (Enemy->ContenderId.IsValid() && !Enemy->bProtected
+                    && FVector::Dist2D(Enemy->FootCm, Option.CentreCm) <= Option.RadiusCm + 450.) { Cost += 2500.; break; }
+            }
+            if (!Gate || Cost < GateCost) { Gate = &Option; GateCost = Cost; }
+        }
         ForgetTarget(C.State);
         if (FVector::Dist2D(Foot, Gate->CentreCm) > Gate->RadiusCm * .5) { Out = WalkToTurfPoint(C, Gate->CentreCm); return true; }
         for (const FLDOpponentUnit* Enemy : C.Enemies)
@@ -1219,9 +1236,10 @@ bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out)
     }
     const FLDTurfView* Best = nullptr;
     double BestCost = 0;
-    for (const FLDTurfView& Turf : Public.Turfs)
+    for (int32 Index = 0; Index < Public.Turfs.Num(); ++Index)
     {
-        double Cost = FVector::Dist2D(Foot, Turf.CentreCm) + double((GetTypeHash(Me) + 7919u * Turf.Index) % 1200u);
+        const FLDTurfView& Turf = Public.Turfs[Index];
+        double Cost = Walk(C.Frame.TurfPathCm, Index, Turf.CentreCm) + double((GetTypeHash(Me) + 7919u * Turf.Index) % 1200u);
         if (Turf.Owner == Me) { Cost -= 2000.; }
         if (Turf.CircleState == ELDCircleState::Cooling) { Cost += double(FMath::Max<int64>(0, Turf.CoolUntilMs - C.Now)) * .4; }
         // A turf crowded by seen rivals stays contested and mints nothing, so the room spreads to the others; the one

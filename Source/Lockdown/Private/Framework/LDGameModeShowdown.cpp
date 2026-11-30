@@ -4,21 +4,24 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
+#include "World/LDCampDirector.h"
 #include "Engine/World.h"
 
 bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     const auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
     const FLDShowdownParameters& Settings = ShowdownRules;
-    const auto* Arena = Registry ? Registry->Resolve(TEXT("final_capture"), Registry->Generation) : nullptr;
     if (ValidateWritePermit(Permit, ELDCommitPhase::RespawnsAndWorld) != ELDCommitReject::None
-        || !DemoContent || !Arena || !Settings.Validate(Error))
+        || !DemoContent || !Registry || !Camps || !Settings.Validate(Error))
     {
-        if (Error.IsEmpty()) { Error = TEXT("Turf Rush requires its registered arena, configuration and entry permit."); }
+        if (Error.IsEmpty()) { Error = TEXT("Turf Rush requires the registered world, the camp owner, its configuration and entry permit."); }
         return false;
     }
-    // The turfs and delivery gates are the arena's semantic anchors, wherever the author placed them.
+    // The final runs on the field streets. The turfs and delivery gates are their semantic anchors, wherever the author
+    // placed them.
     TArray<FLDCaptureCircle> Circles;
+    TurfFloorZ.Reset();
+    GateFloorZ.Reset();
     for (int32 Index = 0; Index < LDDemoWorld::FinalTurfCount; ++Index)
     {
         const FName Id(*LDDemoWorld::FinalTurfId(Index));
@@ -34,6 +37,7 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
         Circle.Ground = Binding->Floor;
         Circle.RadiusCm = CaptureBaseRadiusCm;
         Circle.bAnyGround = false;
+        TurfFloorZ.Add(Binding->Position.Z);
     }
     TArray<FLDTurfGate> Gates;
     for (int32 Index = 0; Index < LDDemoWorld::FinalDeliveryCount; ++Index)
@@ -46,6 +50,7 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
             return false;
         }
         Gates.Add({Id, FVector2D(Binding->Position), Settings.DeliveryRadiusCm});
+        GateFloorZ.Add(Binding->Position.Z);
     }
     FLDTurfRushParams Rush;
     Rush.WinScore = Settings.WinScore;
@@ -64,6 +69,9 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
         Turf.Circle = Circles[Index];
         if (!Turf.Reducer.BeginSibling(CaptureReducer, Error)) { return false; }
     }
+    // The streets hold only the final: the field's monsters leave (the rest already cleared recovery packs, airdrops and
+    // ground effects, and every field event is over).
+    if (!Camps->ClearForFinal(Permit, Error)) { return false; }
     TurfLastFoot.Reset();
     TurfMarkerCm.Reset();
     TurfMarkerAtMs = 0;
@@ -71,7 +79,6 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
     Showdown.bStarted = true;
     Showdown.StartedAtMs = Permit.GetBoundary().AtMs;
     if (!LDMatchLifecycle::AddDurationMs(Showdown.StartedAtMs, Settings.DurationMs, Showdown.EndsAtMs, Error)) { return false; }
-    Showdown.CentreCm = Arena->Position;
     Showdown.SprayMs = Settings.SprayMs;
     Showdown.GuardMs = Settings.GuardMs;
     Showdown.DeliverMs = Settings.DeliverMs;
@@ -170,7 +177,7 @@ bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool
         {
             const FVector* Foot = TurfLastFoot.Find(Mint.Owner);
             const FVector2D Centre = TurfCircle(Index).CenterCm;
-            TurfRush.Mint(Mint.Owner, uint8(Index), Foot ? *Foot : FVector(Centre.X, Centre.Y, Showdown.CentreCm.Z), Mint.AtMs, Events);
+            TurfRush.Mint(Mint.Owner, uint8(Index), Foot ? *Foot : FVector(Centre.X, Centre.Y, TurfFloorZ[Index]), Mint.AtMs, Events);
         }
     }
     // A carrier who died or left since the last boundary drops it where he was last alive.

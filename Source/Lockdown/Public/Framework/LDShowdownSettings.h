@@ -17,8 +17,6 @@ struct LOCKDOWN_API FLDShowdownView
     UPROPERTY() int64 GuardMs = 0;
     UPROPERTY() int64 DeliverMs = 0;
     UPROPERTY() int32 WinScore = 0;
-    // The arena centre (final_capture).
-    UPROPERTY() FVector CentreCm = FVector::ZeroVector;
 };
 
 struct LOCKDOWN_API FLDShowdownParameters

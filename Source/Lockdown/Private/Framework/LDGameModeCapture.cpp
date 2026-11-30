@@ -734,7 +734,7 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
             const FLDCaptureCircle& Circle = TurfCircle(Index);
             FLDTurfView& Row = View.Turfs.AddDefaulted_GetRef();
             Row.Index = uint8(Index);
-            Row.CentreCm = FVector(Circle.CenterCm.X, Circle.CenterCm.Y, Showdown.CentreCm.Z);
+            Row.CentreCm = FVector(Circle.CenterCm.X, Circle.CenterCm.Y, TurfFloorZ[Index]);
             Row.RadiusCm = float(Circle.RadiusCm);
             Row.CircleState = R.GetState();
             if (Row.CircleState == ELDCircleState::Solo || Row.CircleState == ELDCircleState::Contested) { Row.Occupier = R.GetOccupier(); }
@@ -751,9 +751,10 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
             Row.GuardKeptMs = Row.CircleState == ELDCircleState::Cooling ? 0 : R.GetGuardKeptMs();
             Row.CoolUntilMs = Row.CircleState == ELDCircleState::Cooling ? R.GetCoolUntilMs() : 0;
         }
-        for (const FLDTurfGate& Gate : TurfRush.GetGates())
+        const TArray<FLDTurfGate>& Gates = TurfRush.GetGates();
+        for (int32 Index = 0; Index < Gates.Num(); ++Index)
         {
-            View.Gates.Add({FVector(Gate.CentreCm.X, Gate.CentreCm.Y, Showdown.CentreCm.Z), float(Gate.RadiusCm)});
+            View.Gates.Add({FVector(Gates[Index].CentreCm.X, Gates[Index].CentreCm.Y, GateFloorZ[Index]), float(Gates[Index].RadiusCm)});
         }
         for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
         {

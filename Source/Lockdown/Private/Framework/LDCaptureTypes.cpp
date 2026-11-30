@@ -47,9 +47,9 @@ bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString&
     { return FailCaptureView(Error, TEXT("Invalid public match times.")); }
     const FLDShowdownView& Final = View.Showdown;
     if (Final.bStarted && (Final.StartedAtMs < View.StartedAtMs || Final.EndsAtMs <= Final.StartedAtMs || Final.SprayMs <= 0
-        || Final.GuardMs <= 0 || Final.DeliverMs <= 0 || Final.WinScore <= 0 || Final.CentreCm.ContainsNaN()
+        || Final.GuardMs <= 0 || Final.DeliverMs <= 0 || Final.WinScore <= 0
         || View.Timeline.Stage != ELDMatchStage::FinalField || View.OpenAtMs >= Final.EndsAtMs))
-    { return FailCaptureView(Error, TEXT("Invalid final field public clock or arena.")); }
+    { return FailCaptureView(Error, TEXT("Invalid final field public clock.")); }
     // The main flagpole fields carry turf 0, the reducer of record; Turfs lists every turf including it.
     const bool Solo = View.CircleState == ELDCircleState::Solo;
     const bool Paused = View.CircleState == ELDCircleState::Contested && View.Occupier.IsValid();

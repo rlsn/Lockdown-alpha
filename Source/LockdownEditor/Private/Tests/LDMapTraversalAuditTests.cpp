@@ -38,7 +38,16 @@ bool FLDMapTraversalAuditTest::RunTest(const FString& Parameters)
     AddInfo(FString::Printf(TEXT("Layout diagnostics: %d narrow passages and %d single-exit regions. See MapTraversalAudit/Native.json."),
         Report->GetArrayField(TEXT("narrow_passages")).Num(), Report->GetArrayField(TEXT("single_exit_pockets")).Num()));
     TestTrue(TEXT("All field spawns reach the field capture"),Report->GetBoolField(TEXT("field_spawns_reachable")));
-    TestTrue(TEXT("All final entries reach the final capture"),Report->GetBoolField(TEXT("final_spawns_reachable")));
+    TestTrue(TEXT("All final entries reach the field capture"),Report->GetBoolField(TEXT("final_spawns_reachable")));
+    for(const auto& Value:Report->GetArrayField(TEXT("final_routes")))
+    {
+        const auto Row=Value->AsObject();FString Lengths;
+        for(const auto& Length:Row->GetArrayField(TEXT("route_lengths_cm"))){Lengths+=FString::Printf(TEXT(" %.0f"),Length->AsNumber());}
+        AddInfo(FString::Printf(TEXT("%s -> %s routes (cm):%s"),*Row->GetStringField(TEXT("turf")),*Row->GetStringField(TEXT("gate")),*Lengths));
+        TestTrue(Row->GetStringField(TEXT("turf"))+TEXT(" reaches ")+Row->GetStringField(TEXT("gate"))+TEXT(" by at least two separate routes"),
+            Row->GetArrayField(TEXT("route_lengths_cm")).Num()>=2);
+    }
+    TestTrue(TEXT("Every final turf and gate is checked for separate routes"),Report->GetBoolField(TEXT("final_routes_passed")));
     TestTrue(TEXT("Below-zero playable coastal cells were actually sampled"),Report->GetNumberField(TEXT("negative_coastal_cells"))>0);
     TestTrue(TEXT("Open continuous coastal paths have bidirectional native sight"),Report->GetNumberField(TEXT("coastal_visible_pairs"))>0);
     const FString Placement=ULDSceneAuthoringLibrary::GameplayPlacementAudit(World,true);
