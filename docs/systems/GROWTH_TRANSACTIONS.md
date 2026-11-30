@@ -1,12 +1,12 @@
 # 成长与奖励事务
 
-本页记录经验、等级、槽位开放、五维点数、被动牌与构筑牌、元素掉落、休息商店、终局改装与死亡/野外奖励的权威契约（`LDProgressionRules`、`LDDevelopmentDirector`、`LDGrowthDirector`、`LDGrowthProtocol`）。数值以 [内容与数值](../demo/CONTENT_AND_BALANCE.md) 与 `SourceData/Demo/content.json` 为准。
+本页记录经验、等级、槽位开放、五维点数、被动牌与构筑牌、元素掉落、休息商店与死亡/野外奖励的权威契约（`LDProgressionRules`、`LDDevelopmentDirector`、`LDGrowthDirector`、`LDGrowthProtocol`）。数值以 [内容与数值](../demo/CONTENT_AND_BALANCE.md) 与 `SourceData/Demo/content.json` 为准。
 
 ## 单一所有者与权威边界
 
-- `ALDDevelopmentDirector` 是每名参赛者本局成长状态（`FLDGrowthBuild`、XP、未分配属性点、待处理候选队列、牌库与已装牌、终局改装、`BuildRevision`、回执表）的唯一权威所有者。
+- `ALDDevelopmentDirector` 是每名参赛者本局成长状态（`FLDGrowthBuild`、XP、未分配属性点、待处理候选队列、牌库与已装牌、`BuildRevision`、回执表）的唯一权威所有者。
 - `ALDPlayerController` 只持有已接受的本人只读投影 `OwnerState.Progression`（`ReadOwnProgression()` const 访问器）与单在途请求跟踪；AI 经 `LDOpponentGateway` 读取自身投影并提交同一套 `FLDBuildCommand`。
-- 公开通道只包含名册、等级、K/D/A、目标贡献、终局改装揭示（终局开启后）与可见对手当前 Q/W/E 的基础定义 ID（不含冷却、属性点、牌或候选）。局末 `MatchResult` 公布全员最终等级、Q/W/E 定义、已分配五维点数数组（`TArray<int32>`）和终局改装。
+- 公开通道只包含名册、等级、K/D/A、目标贡献与可见对手当前 Q/W/E 的基础定义 ID（不含冷却、属性点、牌或候选）。局末 `MatchResult` 公布全员最终等级、Q/W/E 定义、和已分配五维点数数组（`TArray<int32>`）。
 
 ## 经验、升级、点数与候选生成
 
@@ -16,7 +16,7 @@
   - 每升 1 级：授予 `GROWTH.PointsPerLevel`（3）属性点。
   - 达到 `progression.slot_levels`（`[2, 5]` 级）：W、E 槽依次解锁并装入该槽默认卡面（Q 指向、W 地面、E 方向；`LDProgression::OpenSlots`），不出选组。
   - 每升 3 级（`CARDS.OfferEveryLevels=3`，即 3/6/9/12/15 级）：各授予一次牌三选一（每张牌基础权重相同，按词汇加权 `1.2× / 1.8×` 无放回抽取，词汇并入已学技能的 `VocabMask`；牌组只出被动牌与构筑牌）；`SKILL.PointLevels`（同为 3/6/9/12/15 级）的每一级在同一提交里于该级普通牌组之后再排一组**构筑牌三选一**（来源 `ELDCardOfferSource::BuildCard`=15，`LDProgression::LevelUpOfferSources`）。没有技能点：等级、商店与审计营地都不再发技能点。其余升级等级不发牌选组，按 `ELEMENT.LevelDropChance`（8%）独立判一次元素掉落（见下文元素掉落）。野外交战中（`bInCombat`）新入队的非开局三选一在 HUD 默认折叠为 `待选 ×N [B]` 徽章，脱战、按开合键或进入休息室时展开。
-- **不阻塞队列**：牌候选与终局改装候选各自独立排队，互不阻塞；两者都不支持跳过换点。
+- **不阻塞队列**：牌候选独立排队，不阻塞其他指令。
 
 ## 构筑命令（`ELDBuildCommandKind`）与时机准入
 

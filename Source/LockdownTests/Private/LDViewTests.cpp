@@ -24,13 +24,19 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         TEXT("StartedAtMs"),TEXT("OpenAtMs"),TEXT("CircleState"),TEXT("Occupier"),TEXT("CaptureEpoch"),TEXT("SoloSinceMs"),
         TEXT("DueAtMs"),TEXT("PausedProgressMs"),TEXT("GraffitiOwner"),TEXT("GraffitiPresentation"),TEXT("GraffitiCause"),TEXT("GuardDueAtMs"),TEXT("GuardKeptMs"),
         TEXT("ResultId"),TEXT("Airdrop"),TEXT("Leader"),TEXT("Boss"),TEXT("Markers"),TEXT("Timeline"),TEXT("PK"),
-        TEXT("Showdown"),TEXT("OwnerBankedGuardMs"),TEXT("PoleCentreCm"),TEXT("PoleRadiusCm"),TEXT("FadeAtMs"),
-        TEXT("CageUntilMs"),TEXT("CageCentreCm"),TEXT("CageRadiusCm"),TEXT("CageIntegrityBp"),TEXT("FinalMods"),TEXT("PrivatePoles"),TEXT("DailyModifiers"),TEXT("Objective"),TEXT("Lockers")},TEXT("The public flagpole carries only public objective and timeline state"));
+        TEXT("Showdown"),TEXT("Turfs"),TEXT("Gates"),TEXT("Emblems"),TEXT("Scores"),TEXT("DailyModifiers"),TEXT("Objective"),TEXT("Lockers")},TEXT("The public flagpole carries only public objective and timeline state"));
     ExpectStruct(FLDLockerView::StaticStruct(),{TEXT("AnchorId"),TEXT("PositionCm"),TEXT("ClosesAtT"),TEXT("bChanneling")},
         TEXT("A public locker carries its place, closing time and whether it is held, never who holds it"));
     ExpectStruct(FLDShowdownView::StaticStruct(),{TEXT("bStarted"),TEXT("StartedAtMs"),TEXT("EndsAtMs"),
-        TEXT("RespawnsCloseAtMs"),TEXT("ClosureAtMs"),TEXT("SprayMs"),TEXT("GuardMs"),TEXT("CentreCm"),
-        TEXT("InitialRadiusCm"),TEXT("FinalRadiusCm")},TEXT("The public showdown exposes clocks and arena geometry, never hidden contenders or builds"));
+        TEXT("SprayMs"),TEXT("GuardMs"),TEXT("DeliverMs"),TEXT("WinScore"),TEXT("CentreCm")},
+        TEXT("The public showdown exposes clocks, the winning score and the arena centre, never hidden contenders or builds"));
+    ExpectStruct(FLDTurfView::StaticStruct(),{TEXT("Index"),TEXT("CentreCm"),TEXT("RadiusCm"),TEXT("CircleState"),TEXT("Occupier"),
+        TEXT("SoloSinceMs"),TEXT("DueAtMs"),TEXT("PausedProgressMs"),TEXT("Owner"),TEXT("OwnerPresentation"),TEXT("GuardDueAtMs"),
+        TEXT("GuardKeptMs"),TEXT("CoolUntilMs")},TEXT("A public turf carries its place and capture state, never builds or HP"));
+    ExpectStruct(FLDDeliveryGateView::StaticStruct(),{TEXT("CentreCm"),TEXT("RadiusCm")},TEXT("A delivery gate is only a place"));
+    ExpectStruct(FLDEmblemView::StaticStruct(),{TEXT("Serial"),TEXT("SourceTurf"),TEXT("Carrier"),TEXT("PositionCm"),TEXT("ExpireAtMs"),
+        TEXT("DeliverDueAtMs")},TEXT("A public emblem carries its carrier and last public marker, never a live body position"));
+    ExpectStruct(FLDTurfScoreView::StaticStruct(),{TEXT("Contender"),TEXT("Score")},TEXT("A turf score row is a contender and a count"));
     // P6: the public objective names its place, window and the mini flag's sole sprayer and winner; never HP or builds.
     ExpectStruct(FLDObjectiveView::StaticStruct(),{TEXT("Serial"),TEXT("Kind"),TEXT("Phase"),TEXT("AnchorId"),TEXT("CentreCm"),
         TEXT("RadiusCm"),TEXT("OpensAtT"),TEXT("ClosesAtT"),TEXT("Sprayer"),TEXT("SprayMs"),TEXT("SprayNeedMs"),TEXT("bContested"),
@@ -51,7 +57,7 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     ExpectStruct(FLDResultView::StaticStruct(),{TEXT("Generation"),TEXT("ResultId"),TEXT("ResultSerial"),TEXT("Reason"),
         TEXT("Winner"),TEXT("StartedAtMs"),TEXT("EndedAtMs"),TEXT("DurationMs"),TEXT("Rows")},TEXT("The frozen result has no ledger or hidden state"));
     ExpectStruct(FLDResultRow::StaticStruct(),{TEXT("ContenderId"),TEXT("Name"),TEXT("Kind"),TEXT("bLeft"),TEXT("Kills"),
-        TEXT("Deaths"),TEXT("Assists"),TEXT("FinalLevel"),TEXT("BankedGuardMs"),TEXT("CompletedSprays"),TEXT("Build"),
+        TEXT("Deaths"),TEXT("Assists"),TEXT("FinalLevel"),TEXT("BankedGuardMs"),TEXT("CompletedSprays"),TEXT("TurfScore"),TEXT("Build"),
         TEXT("Combat"),TEXT("Growth")},
         TEXT("Result rows carry settled totals and frozen build, combat, and growth summaries"));
     ExpectStruct(FLDResultCombat::StaticStruct(),{TEXT("bAvailable"),TEXT("PhysicalToPlayersP2"),TEXT("MagicalToPlayersP2"),
@@ -63,10 +69,10 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     ExpectStruct(FLDResultCardContribution::StaticStruct(),{TEXT("Card"),TEXT("DamageP2"),TEXT("ShieldP2"),TEXT("Triggers")},
         TEXT("Frozen card contributions contain the card identity and settled totals"));
     ExpectStruct(FLDResultGrowthPhase::StaticStruct(),{TEXT("Allocated"),TEXT("Refunded"),TEXT("BoughtCards"),
-        TEXT("RefreshedShop"),TEXT("Skills"),TEXT("AcquiredCards"),TEXT("FinalMod")},
+        TEXT("RefreshedShop"),TEXT("Skills"),TEXT("AcquiredCards")},
         TEXT("Frozen growth phases contain transaction totals and acquired rule identities"));
     ExpectStruct(FLDResultBuild::StaticStruct(),{TEXT("bAvailable"),TEXT("CatalogRoot"),TEXT("Actives"),TEXT("Cards"),
-        TEXT("FinalMod"),TEXT("StatPoints")},
+        TEXT("StatPoints")},
         TEXT("Frozen build summaries contain only catalog, installed rule identities and settled stat points"));
     ExpectStruct(FLDResultBuildActive::StaticStruct(),{TEXT("DefinitionId"),TEXT("Slot")},
         TEXT("Frozen active summaries contain only their identity and slot"));

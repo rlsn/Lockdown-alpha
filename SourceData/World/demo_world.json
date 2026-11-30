@@ -5380,6 +5380,11 @@
       {"id": "final_spawn_5", "kind": "FinalSpawn", "surface_id": "demo_ground", "position_cm": {"x": 11904, "y": -1096, "z": 0}},
       {"id": "final_spawn_6", "kind": "FinalSpawn", "surface_id": "demo_ground", "position_cm": {"x": 13000, "y": -1550, "z": 0}},
       {"id": "final_spawn_7", "kind": "FinalSpawn", "surface_id": "demo_ground", "position_cm": {"x": 14096, "y": -1096, "z": 0}},
-      {"id": "final_capture", "kind": "FinalCapture", "surface_id": "demo_ground", "position_cm": {"x": 13000, "y": 0, "z": 0}}
+      {"id": "final_capture", "kind": "FinalCapture", "surface_id": "demo_ground", "position_cm": {"x": 13000, "y": 0, "z": 0}},
+      {"id": "final_turf_0", "kind": "FinalTurf", "surface_id": "demo_ground", "position_cm": {"x": 14400, "y": 950, "z": 0}},
+      {"id": "final_turf_1", "kind": "FinalTurf", "surface_id": "demo_ground", "position_cm": {"x": 14400, "y": -950, "z": 0}},
+      {"id": "final_turf_2", "kind": "FinalTurf", "surface_id": "demo_ground", "position_cm": {"x": 12900, "y": 250, "z": 0}},
+      {"id": "final_delivery_0", "kind": "FinalDelivery", "surface_id": "demo_ground", "position_cm": {"x": 13400, "y": 2950, "z": 0}},
+      {"id": "final_delivery_1", "kind": "FinalDelivery", "surface_id": "demo_ground", "position_cm": {"x": 13400, "y": -2950, "z": 0}}
   ]
 }

@@ -85,7 +85,6 @@ public:
     TFunction<void(ELDCombatEntry)> RequestEmpowerHost;
     void ApplyTextScale(float Scale);
     void AllocationApplied(const FLDBuildReceipt& Receipt);
-    void FinalModApplied(const FLDBuildReceipt& Receipt,const FLDFinalModSelection& Selection);
     void InterruptFinalFeedback();
     // Probes and tests: hover a part as if the pointer were over it (Kind INDEX_NONE releases it), select a hand card.
     enum class EHit : uint8 { None, Stat, Host, Installed, Drop, Hand, Offer, OfferPile, HandPile, Reroll, Skip, Shop, ShopRefresh,

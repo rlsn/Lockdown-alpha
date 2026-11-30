@@ -86,6 +86,11 @@ namespace LDDemoWorld
     constexpr int32 FinalSpawns = 8;
     inline FString FinalSpawnId(int32 Slot) { return FString::Printf(TEXT("final_spawn_%d"), Slot); }
     inline FString FinalCaptureId() { return TEXT("final_capture"); }
+    // Turf Rush (App Spec §2.2): the final arena's turfs and delivery gates.
+    constexpr int32 FinalTurfCount = 3;
+    inline FString FinalTurfId(int32 Index) { return FString::Printf(TEXT("final_turf_%d"), Index); }
+    constexpr int32 FinalDeliveryCount = 2;
+    inline FString FinalDeliveryId(int32 Index) { return FString::Printf(TEXT("final_delivery_%d"), Index); }
     constexpr int32 RestServices = 3;
     inline FString RestServiceId(int32 Index) { return FString::Printf(TEXT("rest_service_%d"), Index); }
     constexpr int32 TrainingDummies = 8;
@@ -189,8 +194,9 @@ UENUM()
 // Spec §11.4 (P6): MiniFlag is a candidate spot of a segment's spray mini flag (an OBJECTIVE.FlagRadiusCm disk), Locker a
 // delivery locker (an EXPLORE.LockerRadiusCm pickup disk). They are optional, copyable points named mini_flag_* and
 // locker_*.
-// FinalSpawn and FinalCapture identify the isolated endgame field's entry ring and capture point.
-enum class ELDDemoWorldAnchorKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, BossWaypoint, MiniFlag, Locker, RestSpawn, RestService, TrainingDummy, FinalSpawn, FinalCapture, PKSpawn, PKThrow, PKSignup };
+// FinalSpawn and FinalCapture identify the isolated endgame field's entry ring and arena centre; FinalTurf and FinalDelivery
+// its Turf Rush turfs (final_turf_0..2) and delivery gates (final_delivery_0..1).
+enum class ELDDemoWorldAnchorKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, BossWaypoint, MiniFlag, Locker, RestSpawn, RestService, TrainingDummy, FinalSpawn, FinalCapture, PKSpawn, PKThrow, PKSignup, FinalTurf, FinalDelivery };
 
 USTRUCT()
 struct FLDDemoWorldAnchor

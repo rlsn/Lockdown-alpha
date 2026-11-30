@@ -534,9 +534,12 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
         HasFinalPoint |= Points.Contains(LDDemoWorld::FinalSpawnId(Slot));
     }
     HasFinalPoint |= Points.Contains(LDDemoWorld::FinalCaptureId());
+    for (int32 Index = 0; Index < LDDemoWorld::FinalTurfCount; ++Index) { HasFinalPoint |= Points.Contains(LDDemoWorld::FinalTurfId(Index)); }
+    for (int32 Index = 0; Index < LDDemoWorld::FinalDeliveryCount; ++Index) { HasFinalPoint |= Points.Contains(LDDemoWorld::FinalDeliveryId(Index)); }
     const bool HasFinalAnchor = Out.Anchors.ContainsByPredicate([](const FLDDemoWorldAnchor& Anchor)
     {
-        return Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture;
+        return Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture
+            || Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf || Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery;
     });
     if (HasFinalPoint || HasFinalAnchor)
     {
@@ -562,6 +565,14 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
             if (!AddFinalAnchor(LDDemoWorld::FinalSpawnId(Slot), ELDDemoWorldAnchorKind::FinalSpawn)) { return false; }
         }
         if (!AddFinalAnchor(LDDemoWorld::FinalCaptureId(), ELDDemoWorldAnchorKind::FinalCapture)) { return false; }
+        for (int32 Index = 0; Index < LDDemoWorld::FinalTurfCount; ++Index)
+        {
+            if (!AddFinalAnchor(LDDemoWorld::FinalTurfId(Index), ELDDemoWorldAnchorKind::FinalTurf)) { return false; }
+        }
+        for (int32 Index = 0; Index < LDDemoWorld::FinalDeliveryCount; ++Index)
+        {
+            if (!AddFinalAnchor(LDDemoWorld::FinalDeliveryId(Index), ELDDemoWorldAnchorKind::FinalDelivery)) { return false; }
+        }
     }
     Error.Reset(); return true;
 }

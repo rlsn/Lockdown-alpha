@@ -569,11 +569,7 @@ bool ALDPKDirector::ProcessTransactions(const FLDGameplayWritePermit& Permit, FS
         const FLDPKAwardView& Row = PendingAwards[Index];
         const int64 Points = TotalPoints(Row);
         if (Points <= 0 || !Core->IsContenderPresent(Row.Contender)) { continue; }
-        const int32 Seat = Entrants.IndexOfByKey(Row.Contender);
-        const bool bExtraFinalModCard = View.RestIndex > 0 && View.RestIndex < 3
-            && View.Outcome == ELDPKOutcome::Won && Drawn.SideOfSeat.IsValidIndex(Seat)
-            && Drawn.SideOfSeat[Seat] == View.WinnerSide && !Forfeited[Seat];
-        const ELDGrowthReason Reason = Core->Development->GrantPKPoints(Row.Contender, Points, AwardIds[Index], bExtraFinalModCard, Permit);
+        const ELDGrowthReason Reason = Core->Development->GrantPKPoints(Row.Contender, Points, AwardIds[Index], Permit);
         if (Reason == ELDGrowthReason::None || Reason == ELDGrowthReason::PKAwardDuplicate) { continue; }
         Error = FString::Printf(TEXT("A PK award to %s was refused: %s."), *LDLog::Id(Row.Contender), LDGrowthWire::ReasonName(Reason));
         return false;

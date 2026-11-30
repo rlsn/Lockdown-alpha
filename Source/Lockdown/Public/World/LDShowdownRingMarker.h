@@ -8,8 +8,8 @@ class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 
 // Local presentation of one painted circle pair (LDGroundRing) around a public centre: the current circle and, while it is
-// previewed, the next one. The HUD owns one for the final showdown's street closure (ULDHUD::SyncShowdownRing, radii from
-// LDShowdownRing at the same-match authority time) and one for a mid-field objective's circle (the mini flag or the arena).
+// previewed, the next one. The HUD owns one per Turf Rush delivery gate (ULDHUD::SyncGateRings) and one for a mid-field
+// objective's circle (the mini flag or the arena).
 // It is never replicated and has no collision, navigation, sight or height effect; the authority judges every circle from
 // the same approved parameters.
 UCLASS(NotPlaceable, Transient)

@@ -251,7 +251,6 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
             PendingHits.Add(MoveTemp(Hit));
         }
         if (!HitBagsInCircle(Ground.CentreCm, Ground.RadiusCm, Ground.Payload, NowMs, Error)) { return false; }
-        HitFenceInCircle(Ground.CentreCm, Ground.RadiusCm, Ground.Payload);
         LDPropHits::Circle(*GetWorld(), Ground.CentreCm, Ground.RadiusCm, Ground.Payload,
             Ground.InnerRadiusCm, Ground.bTrap || Ground.OuterRatioBp>0);
         GroundEffects.RemoveAt(Index);

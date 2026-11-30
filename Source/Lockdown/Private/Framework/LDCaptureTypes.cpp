@@ -41,20 +41,16 @@ bool FLDCaptureEventTime::FromSeconds(double RawSeconds, FLDCaptureEventTime& Ou
 bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString& Error)
 {
     if (!View.Generation || !View.PublicRevision || !LDMatchLifecycle::IsKnownPhase(View.Phase)
-        || uint8(View.CircleState) > uint8(ELDCircleState::Guarded))
+        || uint8(View.CircleState) > uint8(ELDCircleState::Cooling))
     { return FailCaptureView(Error, TEXT("Invalid public match header.")); }
     if (View.ServerNowMs < 0 || View.StartedAtMs < 0 || View.OpenAtMs < View.StartedAtMs)
     { return FailCaptureView(Error, TEXT("Invalid public match times.")); }
     const FLDShowdownView& Final = View.Showdown;
-    if (Final.bStarted && (Final.StartedAtMs < View.StartedAtMs || Final.EndsAtMs <= Final.StartedAtMs
-        || Final.RespawnsCloseAtMs <= Final.StartedAtMs || Final.RespawnsCloseAtMs >= Final.EndsAtMs
-        || Final.ClosureAtMs < Final.StartedAtMs || Final.ClosureAtMs >= Final.EndsAtMs || Final.SprayMs <= 0 || Final.GuardMs <= 0
-        || Final.CentreCm.ContainsNaN() || !FMath::IsFinite(Final.InitialRadiusCm) || !FMath::IsFinite(Final.FinalRadiusCm)
-        || Final.FinalRadiusCm <= 0 || Final.InitialRadiusCm <= Final.FinalRadiusCm
+    if (Final.bStarted && (Final.StartedAtMs < View.StartedAtMs || Final.EndsAtMs <= Final.StartedAtMs || Final.SprayMs <= 0
+        || Final.GuardMs <= 0 || Final.DeliverMs <= 0 || Final.WinScore <= 0 || Final.CentreCm.ContainsNaN()
         || View.Timeline.Stage != ELDMatchStage::FinalField || View.OpenAtMs >= Final.EndsAtMs))
-    { return FailCaptureView(Error, TEXT("Invalid final-showdown public clock or arena.")); }
-    if (View.OwnerBankedGuardMs < 0 || (!View.GraffitiOwner.IsValid() && View.OwnerBankedGuardMs != 0))
-    { return FailCaptureView(Error, TEXT("Invalid public guard contribution.")); }
+    { return FailCaptureView(Error, TEXT("Invalid final field public clock or arena.")); }
+    // The main flagpole fields carry turf 0, the reducer of record; Turfs lists every turf including it.
     const bool Solo = View.CircleState == ELDCircleState::Solo;
     const bool Paused = View.CircleState == ELDCircleState::Contested && View.Occupier.IsValid();
     if ((Solo || Paused) != View.Occupier.IsValid()
@@ -64,43 +60,53 @@ bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString&
                    : View.PausedProgressMs != 0))
     { return FailCaptureView(Error, TEXT("Spray holder and progress do not match the zone state.")); }
     const bool Owned = View.GraffitiOwner.IsValid();
-    // The guard runs only while its owner is alone in the zone (Guarded); an empty zone pauses it and a sole sprayer
-    // or a contest, which always holds a challenger, freezes it. Either way it publishes only its kept progress. A
-    // kill (final_kill_seconds) can add kept progress beyond the elapsed time, never beyond the guard; a fading graffiti
-    // (final_hit_and_run) has no guard at all.
+    // The guard runs only while its owner is alone in the zone (Guarded); anything else publishes only its kept progress.
     const bool GuardFrozen = View.CircleState != ELDCircleState::Guarded;
     const int64 KeptMax = Final.bStarted ? Final.GuardMs : View.ServerNowMs - View.OpenAtMs;
     if ((View.CircleState == ELDCircleState::Guarded && !Owned) || (Owned && View.Occupier == View.GraffitiOwner)
         || View.GraffitiPresentation >= CapturePresentationSlots || (!Owned && View.GraffitiPresentation != 0)
-        || View.FadeAtMs < 0 || (View.FadeAtMs != 0 && (!Owned || View.FadeAtMs <= View.OpenAtMs))
-        || uint8(View.GraffitiCause) > uint8(ELDGraffitiCause::Usurped) || (View.GraffitiCause == ELDGraffitiCause::None) == Owned
-        || (!Owned || View.FadeAtMs != 0 ? (View.GuardDueAtMs != 0 || View.GuardKeptMs != 0)
+        || uint8(View.GraffitiCause) > uint8(ELDGraffitiCause::Sprayed) || (View.GraffitiCause == ELDGraffitiCause::None) == Owned
+        || (!Owned ? (View.GuardDueAtMs != 0 || View.GuardKeptMs != 0)
             : GuardFrozen ? (View.GuardDueAtMs != 0 || View.GuardKeptMs < 0 || View.GuardKeptMs > KeptMax)
                           : (View.GuardDueAtMs <= View.OpenAtMs || View.GuardKeptMs != 0)))
     { return FailCaptureView(Error, TEXT("Graffiti owner and guard progress do not match the zone state.")); }
-    // The final field's spray zones and public cards.
-    if (Final.bStarted ? (View.PoleCentreCm.ContainsNaN() || !FMath::IsFinite(View.PoleRadiusCm) || View.PoleRadiusCm <= 0)
-        : (!View.PoleCentreCm.IsZero() || View.PoleRadiusCm != 0 || View.CageUntilMs != 0 || !View.FinalMods.IsEmpty()
-            || !View.PrivatePoles.IsEmpty()))
-    { return FailCaptureView(Error, TEXT("Only the final field publishes its flagpole zone and final mods.")); }
-    if (View.CageUntilMs < 0 || (View.CageUntilMs == 0 ? (!View.CageCentreCm.IsZero() || View.CageRadiusCm != 0 || View.CageIntegrityBp != 0)
-        : (View.CageCentreCm.ContainsNaN() || !FMath::IsFinite(View.CageRadiusCm) || View.CageRadiusCm <= 0
-            || View.CageIntegrityBp <= 0 || View.CageIntegrityBp > 10000)))
-    { return FailCaptureView(Error, TEXT("Invalid final cage.")); }
-    if (View.FinalMods.Num() > CaptureResultRowsMax
-        || View.FinalMods.ContainsByPredicate([](const FLDFinalModHolderView& Row) { return !Row.Contender.IsValid() || Row.Mod.IsNone(); })
-        || View.PrivatePoles.Num() > CaptureResultRowsMax)
-    { return FailCaptureView(Error, TEXT("Invalid public final mods.")); }
-    for (const FLDPrivatePoleView& Pole : View.PrivatePoles)
+    if (!Final.bStarted && (!View.Turfs.IsEmpty() || !View.Gates.IsEmpty() || !View.Emblems.IsEmpty() || !View.Scores.IsEmpty()))
+    { return FailCaptureView(Error, TEXT("Only the final field publishes turfs, gates, emblems and scores.")); }
+    if (View.Turfs.Num() > 8 || View.Gates.Num() > 8 || View.Emblems.Num() > CaptureResultRowsMax * 2
+        || View.Scores.Num() > CaptureResultRowsMax)
+    { return FailCaptureView(Error, TEXT("Too many public turfs, gates, emblems or scores.")); }
+    for (const FLDTurfView& Turf : View.Turfs)
     {
-        if (!Pole.Holder.IsValid() || Pole.Presentation >= CapturePresentationSlots || Pole.CentreCm.ContainsNaN() || !FMath::IsFinite(Pole.RadiusCm) || Pole.RadiusCm <= 0
-            || uint8(Pole.CircleState) > uint8(ELDCircleState::Guarded) || Pole.GuardMs <= 0
-            || Pole.GuardKeptMs < 0 || Pole.GuardKeptMs > Pole.GuardMs || Pole.PausedProgressMs < 0
-            || (Pole.CircleState == ELDCircleState::Guarded && !Pole.bGraffiti)
-            || (Pole.CircleState == ELDCircleState::Solo ? Pole.DueAtMs <= View.OpenAtMs : Pole.DueAtMs != 0)
-            || (Pole.bGraffiti && Pole.CircleState == ELDCircleState::Guarded ? Pole.GuardDueAtMs <= View.OpenAtMs
-                : Pole.GuardDueAtMs != 0))
-        { return FailCaptureView(Error, TEXT("Invalid private flagpole.")); }
+        const bool bTurfOwned = Turf.Owner.IsValid();
+        const bool bTurfSolo = Turf.CircleState == ELDCircleState::Solo;
+        const bool bTurfPaused = Turf.CircleState == ELDCircleState::Contested && Turf.Occupier.IsValid();
+        if (Turf.CentreCm.ContainsNaN() || !FMath::IsFinite(Turf.RadiusCm) || Turf.RadiusCm <= 0
+            || uint8(Turf.CircleState) > uint8(ELDCircleState::Cooling) || Turf.OwnerPresentation >= CapturePresentationSlots
+            || (bTurfSolo || bTurfPaused) != Turf.Occupier.IsValid() || (bTurfOwned && Turf.Occupier == Turf.Owner)
+            || (bTurfSolo ? Turf.DueAtMs <= Turf.SoloSinceMs : (Turf.SoloSinceMs != 0 || Turf.DueAtMs != 0))
+            || (bTurfPaused ? Turf.PausedProgressMs <= 0 || Turf.PausedProgressMs > Final.SprayMs : Turf.PausedProgressMs != 0)
+            || (Turf.CircleState == ELDCircleState::Guarded) != (Turf.GuardDueAtMs != 0)
+            || (Turf.CircleState == ELDCircleState::Guarded && !bTurfOwned)
+            || Turf.GuardKeptMs < 0 || Turf.GuardKeptMs > Final.GuardMs || (!bTurfOwned && (Turf.GuardKeptMs != 0 || Turf.OwnerPresentation != 0))
+            || (Turf.CircleState == ELDCircleState::Cooling) != (Turf.CoolUntilMs != 0))
+        { return FailCaptureView(Error, TEXT("Invalid public turf.")); }
+    }
+    for (const FLDDeliveryGateView& Gate : View.Gates)
+    {
+        if (Gate.CentreCm.ContainsNaN() || !FMath::IsFinite(Gate.RadiusCm) || Gate.RadiusCm <= 0)
+        { return FailCaptureView(Error, TEXT("Invalid delivery gate.")); }
+    }
+    for (const FLDEmblemView& Emblem : View.Emblems)
+    {
+        if (Emblem.Serial == 0 || Emblem.PositionCm.ContainsNaN() || int32(Emblem.SourceTurf) >= View.Turfs.Num()
+            || (Emblem.Carrier.IsValid() ? Emblem.ExpireAtMs != 0 : (Emblem.ExpireAtMs <= 0 || Emblem.DeliverDueAtMs != 0))
+            || Emblem.DeliverDueAtMs < 0)
+        { return FailCaptureView(Error, TEXT("Invalid public emblem.")); }
+    }
+    for (const FLDTurfScoreView& Row : View.Scores)
+    {
+        if (!Row.Contender.IsValid() || Row.Score < 0 || Row.Score > Final.WinScore)
+        { return FailCaptureView(Error, TEXT("Invalid public turf score.")); }
     }
     const FLDAirdropView& Drop = View.Airdrop;
     const bool bDrop = Drop.Phase != ELDAirdropPhase::None;
@@ -188,8 +194,7 @@ bool LDCapture::ValidateResultBuild(const FLDResultBuild& Build, FString& Error)
 {
     if (!Build.bAvailable)
     {
-        if (!Build.CatalogRoot.IsEmpty() || !Build.Actives.IsEmpty() || !Build.Cards.IsEmpty()
-            || !Build.FinalMod.IsNone() || !Build.StatPoints.IsEmpty())
+        if (!Build.CatalogRoot.IsEmpty() || !Build.Actives.IsEmpty() || !Build.Cards.IsEmpty() || !Build.StatPoints.IsEmpty())
         { return FailCaptureView(Error, TEXT("An unavailable result build must not carry partial data.")); }
         Error.Reset();
         return true;
@@ -219,8 +224,6 @@ bool LDCapture::ValidateResultBuild(const FLDResultBuild& Build, FString& Error)
         if (!ValidId(Card.DefinitionId) || !bTarget || uint8(Card.Element) > uint8(ELDDemoElement::Rot))
         { return FailCaptureView(Error, TEXT("Invalid result build card.")); }
     }
-    if (!Build.FinalMod.IsNone() && !ValidId(Build.FinalMod))
-    { return FailCaptureView(Error, TEXT("Invalid result final mod.")); }
     Error.Reset();
     return true;
 }
@@ -257,7 +260,6 @@ bool ValidResultReport(const FLDResultRow& Row)
         if(Phase.Allocated<0||Phase.Refunded<0||Phase.BoughtCards<0||Phase.RefreshedShop<0
             ||Phase.Skills.Num()>256||Phase.AcquiredCards.Num()>256){return false;}
         FLDDefinitionWire Wire;
-        if(!Phase.FinalMod.IsNone()&&!FLDDefinitionWire::Encode(Phase.FinalMod,Wire)){return false;}
         for(const FLDResultBuildActive& Skill:Phase.Skills)
         {
             if(!FLDDefinitionWire::Encode(Skill.DefinitionId,Wire)||Skill.Slot>=3)
@@ -272,9 +274,8 @@ bool ValidResultReport(const FLDResultRow& Row)
 bool LDCapture::ValidateResultView(const FLDResultView& View, FString& Error)
 {
     if (!View.Generation || !View.ResultId.IsValid() || !View.ResultSerial
-        || View.Reason == ELDMatchEndReason::None || uint8(View.Reason) > uint8(ELDMatchEndReason::ClearOut)
-        || ((View.Reason == ELDMatchEndReason::GuardSucceeded || View.Reason == ELDMatchEndReason::SprayCount
-            || View.Reason == ELDMatchEndReason::ClearOut) && !View.Winner.IsValid())
+        || View.Reason == ELDMatchEndReason::None || uint8(View.Reason) > uint8(ELDMatchEndReason::NoChampion)
+        || ((View.Reason == ELDMatchEndReason::ScoreReached || View.Reason == ELDMatchEndReason::ScoreTimeout) && !View.Winner.IsValid())
         || ((View.Reason == ELDMatchEndReason::HostEnded || View.Reason == ELDMatchEndReason::NoChampion) && View.Winner.IsValid()))
     { return FailCaptureView(Error, TEXT("Invalid result identity, reason or winner.")); }
     if (View.StartedAtMs < 0 || View.EndedAtMs < View.StartedAtMs || View.DurationMs != View.EndedAtMs - View.StartedAtMs)

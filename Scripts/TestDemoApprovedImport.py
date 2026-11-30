@@ -254,17 +254,17 @@ class ApprovedDemoData(unittest.TestCase):
         cls.anchors = {row["id"]: row for row in cls.world.world["anchors"]}
 
     def test_showdown_rejects_impossible_objective_and_life_clocks(self):
-        for key, value in (("SHOWDOWN.RespawnCutoffSec", 240000),
-                           ("SHOWDOWN.ClosureStartsSec", 240000),
-                           ("CAPTURE.GuardSec", 240000),
-                           ("SHOWDOWN.RespawnLimit", 3)):
+        for key, value in (("TURF.DropKeepSec", 300000),
+                           ("TURF.CooldownSec", 300000),
+                           ("CAPTURE.GuardSec", 300000),
+                           ("TURF.WinScore", 10)):
             with self.subTest(key=key):
                 data = json.loads(self.root_bundle.outputs[content.CONTENT_OUTPUT])
-                if key == "SHOWDOWN.RespawnLimit":
+                if key == "TURF.WinScore":
                     data["parameters"][key] = value
                 else:
                     data["parameters"][key]["ms"] = value
-                with self.assertRaisesRegex(content.ContentError, "InvalidTiming.*SHOWDOWN"):
+                with self.assertRaisesRegex(content.ContentError, "InvalidTiming.*TURF"):
                     content.validate_numbers(data)
 
     def test_approval_and_complete_selected_directory(self):
@@ -343,14 +343,14 @@ class ApprovedDemoData(unittest.TestCase):
             ("UNIT.BasicAttackWindupSec", "ms", ".180"), ("VISION.RadiusCm", "cm", "1120"),
             ("VISION.NeutralHeightCm", "cm", "35"), ("VISION.FullHeightCm", "cm", "120"),
             ("VISION.UphillRadiusScale", "ratio", ".75"), ("VISION.DownhillRadiusScale", "ratio", "1.25"),
-            ("VISION.SightGraceSec", "ms", ".3"), ("CAPTURE.RadiusCm", "cm", "450"),
-            ("CAPTURE.SpraySec", "ms", "3.5"), ("CAPTURE.GuardSec", "ms", "20"), ("CAPTURE.GuardCheckpointSec", "ms", "10"), ("CAPTURE.GuardResumeSec", "ms", "8"),
-            ("SHOWDOWN.UnlockDelaySec", "ms", "10"), ("SHOWDOWN.DurationSec", "ms", "150"),
-            ("SHOWDOWN.FirstRespawnSec", "ms", "18"), ("SHOWDOWN.SecondRespawnSec", "ms", "24"),
-            ("SHOWDOWN.RespawnCutoffSec", "ms", "90"), ("SHOWDOWN.ClosureStartsSec", "ms", "75"), ("SHOWDOWN.KillGuardBonusSec", "ms", "4"),
+            ("VISION.SightGraceSec", "ms", ".3"), ("CAPTURE.RadiusCm", "cm", "400"),
+            ("CAPTURE.SpraySec", "ms", "2"), ("CAPTURE.GuardSec", "ms", "6"),
+            ("SHOWDOWN.UnlockDelaySec", "ms", "10"), ("SHOWDOWN.DurationSec", "ms", "300"),
+            ("TURF.CooldownSec", "ms", "12"), ("TURF.DeliverSec", "ms", "1.5"), ("TURF.DropKeepSec", "ms", "15"),
+            ("TURF.RespawnSec", "ms", "8"), ("TURF.DeliveryRadiusCm", "cm", "250"), ("TURF.PickupRadiusCm", "cm", "150"),
             # Issue #287 spec §10 (P6): three 160 s field segments and 25 s rests.
             ("MATCH.FieldSegmentSec", "ms", "160"),
-            ("REST.OpeningBuildSec", "ms", "35"), ("REST.BuildSec", "ms", "65"), ("REST.FinalBuildSec", "ms", "65"),
+            ("REST.OpeningBuildSec", "ms", "35"), ("REST.BuildSec", "ms", "65"),
             ("REST.ReturnSec", "ms", "3"),
             ("REST.EntryReadyTimeoutSec", "ms", "30"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
@@ -366,9 +366,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("THROW.CooldownSec", "ms", "10"), ("THROW.TelegraphSec", "ms", ".8"), ("THROW.RadiusCm", "cm", "120"),
             ("THROW.RangeCm", "cm", "4000"), ("THROW.SlowRatio", "ratio", ".2"), ("THROW.SlowSec", "ms", "1"),
             ("THROW.ExposeSec", "ms", "2"),
-            # Issue #287 spec §10-§11 (P6): the showdown ring, respawn, objectives, hotspots, affixes and hidden things.
-            ("SHOWDOWN.RingRadiusCm", "cm", "1800"), ("SHOWDOWN.RingFinalRadiusCm", "cm", "600"), ("SHOWDOWN.RingPreviewSec", "ms", "10"),
-            ("SHOWDOWN.RingDamageTickSec", "ms", "0.25"), ("SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec", "ratio", "0.05"), ("SHOWDOWN.RingDamageLateMaxHPRatioPerSec", "ratio", "0.12"), ("SHOWDOWN.KillHealMaxHPRatio", "ratio", ".35"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
+            # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
+            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", ".35"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
             ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.5"), ("LIFE.SpawnChoiceSec", "ms", "6"),
             ("OBJECTIVE.StartSec", "ms", "100"), ("OBJECTIVE.AnnounceLeadSec", "ms", "10"), ("OBJECTIVE.FlagWindowSec", "ms", "30"),
             ("OBJECTIVE.FlagRadiusCm", "cm", "200"), ("OBJECTIVE.FlagSpraySec", "ms", "3"), ("OBJECTIVE.ArenaSec", "ms", "40"),
@@ -486,7 +485,7 @@ class ApprovedDemoData(unittest.TestCase):
             expected[key] = (unit, value)
         for key, value in (
             ("XP.BaseToNext", 60), ("XP.IncreasePerLevel", 20), ("XP.SteepFromLevel", 5), ("XP.SteepExtraPerLevel", 30),
-            ("SHOWDOWN.RespawnLimit", 2),
+            ("TURF.WinScore", 3),
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
             ("REWARD.PlayerXP.Base", 70), ("REWARD.PlayerXP.PerLevel", 20), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
@@ -515,8 +514,8 @@ class ApprovedDemoData(unittest.TestCase):
         expected["COMBO.StepRatios"] = ("ratio", (".9", ".9", "1.3"))
         expected["AIRDROP.LandSec"] = ("ms", ("40", "110", "200", "270", "360", "430"))
         expected["DAILY.DeliveryLandSec"] = ("ms", ("40", "75", "110", "155", "200", "235", "270", "315", "360", "395", "430", "460"))
-        expected["SHOWDOWN.SprayRatchetSec"] = ("ms", ("1.15", "2.3"))
-        expected["SHOWDOWN.GuardRatchetSec"] = ("ms", ("7", "14"))
+        expected["SHOWDOWN.SprayRatchetSec"] = ("ms", ("1", "1.5"))
+        expected["SHOWDOWN.GuardRatchetSec"] = ("ms", ("3", "4.5"))
         self.assertEqual(set(self.data["parameters"]), set(expected))
         for key, (unit, value) in expected.items():
             with self.subTest(key=key):
@@ -576,9 +575,6 @@ class ApprovedDemoData(unittest.TestCase):
             # Spec §7 P2 cards.
             **{identity: frame[0] for identity, frame in CARD_FRAMES.items()},
             **CRAFTED_NAMES, **{identity: frame[0] for identity, frame in BUILD_FRAMES.items()}, **RECIPE_NAMES,
-            "final_hit_and_run": "打一枪换个地方", "final_clear_out": "清场", "final_kill_seconds": "人头换秒",
-            "final_usurp": "篡位", "final_carry_flag": "扛旗跑路", "final_cage": "铁笼",
-            "final_private_pole": "私人旗杆", "final_double_yellow": "双黄线",
             "monster_scavenger": "已读不回的 HR", "monster_guardian": "追着办卡的私教", "monster_dean": "画饼老板",
             "monster_advisor": "催毕设的导师",
             "monster_promoter":"拉群的地推", "monster_courier":"催单的骑手", "monster_agent":"带你看房的中介", "monster_guard":"轮班的保安",
@@ -606,13 +602,6 @@ class ApprovedDemoData(unittest.TestCase):
                     self.assertIn("[", row["description_text"])
                 if row["id"] in CARD_FRAMES:
                     self.assertEqual(row["icon_id"], "icon_" + row["id"])
-        # A final mod's card face is one rule sentence with no extra effect, cost or notes line.
-        for identity in content.FINAL_MOD_CONTRACTS:
-            row = next(row for row in self.data["display"] if row["id"] == identity)
-            with self.subTest(identity=identity):
-                self.assertFalse({"effect_key", "cost_key", "notes_key"} & set(row))
-                self.assertEqual(row["description_text"].count("。"), 1)
-
     def test_respawn_protection_requires_exact_display_keys_without_runtime_state(self):
         author = content.parse_json((content.ROOT / content.CONTENT_SOURCE).read_bytes(), "content author")
         schema = content.AuthorSchema(content.parse_json((content.ROOT / content.SCHEMA_SOURCE).read_bytes(), "content schema"))
@@ -897,6 +886,10 @@ class ApprovedDemoData(unittest.TestCase):
                          [f"final_spawn_{slot}" for slot in range(8)])
         self.assertEqual([identity for identity, row in anchors.items() if row["kind"] == "FinalCapture"],
                          ["final_capture"])
+        self.assertEqual(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalTurf"),
+                         [f"final_turf_{index}" for index in range(3)])
+        self.assertEqual(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalDelivery"),
+                         [f"final_delivery_{index}" for index in range(2)])
         centre = world.point(anchors["final_capture"]["position_cm"], "final_capture")
         ring = [world.point(anchors[f"final_spawn_{slot}"]["position_cm"], f"final_spawn_{slot}")
                 for slot in range(8)]

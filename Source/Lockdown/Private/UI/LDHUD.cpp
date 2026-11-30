@@ -1396,8 +1396,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         if(ChoicesPanel)
         {
             const TWeakObjectPtr<ULDWorkshop> WeakWorkshop(Workshop.Get());
-            ChoicesPanel->FinalModApplied=[WeakWorkshop](const FLDBuildReceipt& Receipt,const FLDFinalModSelection& Selection)
-            {if(ULDWorkshop* Current=WeakWorkshop.Get()){Current->FinalModApplied(Receipt,Selection);}};
         }
         if(StatBar)
         {
@@ -1842,7 +1840,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     // The arena rings are world presentation: they follow the PK even while a menu covers the HUD.
     SyncPKRing(Public,bOwnMatch,bClock,NowMs);
     // The rings are world presentation: they follow the match even while a menu covers the HUD.
-    SyncShowdownRing(Public,bOwnMatch,bClock,NowMs);
+    SyncGateRings(Public,bOwnMatch);
     SyncObjectiveRing(Public,bOwnMatch);
     if(!bShow)
     {
@@ -1856,7 +1854,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             static_cast<UWidget*>(SpawnChoicePanel.Get()),static_cast<UWidget*>(StatFlyout.Get()),static_cast<UWidget*>(SlotRejectPanel.Get()),static_cast<UWidget*>(LootQueueBox.Get()),
             static_cast<UWidget*>(ScorePanel.Get()),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
         // The result enters row by row until AnimateResult settles it, and the showdown ring shrinks: both move with time.
-        bReadModelLive=(bResults&&!Overlay&&ResultShownAt>=0.)||ShowdownRing.IsValid();
+        bReadModelLive=(bResults&&!Overlay&&ResultShownAt>=0.)||!GateRings.IsEmpty();
         return;
     }
 
@@ -1871,12 +1869,11 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(Workshop){Workshop->ApplyTextScale(TextScale);}
     const FLDDemoContentDefinitions* Content=DisplayDefinitions();
 
-    // The final field names the graffiti owner with his public final mod.
-    const FString OwnerName=LDTerms::HolderWithMod(LDHUD::RosterName(Lobby,Public.GraffitiOwner),
-        Public.Showdown.bStarted?LDHUD::PublicFinalMod(Public,Public.GraffitiOwner,Content):FString());
-    const LDHUD::FCircleView Circle=LDHUD::Circle(Public,LDHUD::RosterName(Lobby,Public.Occupier),OwnerName,bClock,NowMs,
-        Public.Showdown.bStarted?Public.Showdown.SprayMs:Content?Content->Parameters.CaptureSprayMs:0,
-        Public.Showdown.bStarted?Public.Showdown.GuardMs:Content?Content->Parameters.CaptureGuardMs:0);
+    // The final field is Turf Rush: the panel shows the scores, the turfs and the emblems instead of one flagpole.
+    const LDHUD::FCircleView Circle=Public.Showdown.bStarted
+        ?LDHUD::TurfCircle(Public,O.ContenderId,[&Lobby](const FGuid& Id){return LDHUD::RosterName(Lobby,Id);},bClock,NowMs)
+        :LDHUD::Circle(Public,LDHUD::RosterName(Lobby,Public.Occupier),LDHUD::RosterName(Lobby,Public.GraffitiOwner),bClock,NowMs,
+            Content?Content->Parameters.CaptureSprayMs:0,Content?Content->Parameters.CaptureGuardMs:0);
     // The rest services panel replaces the rest's top lines; the 构筑 tray in the corner does not.
     const bool bChoicesRestOpen=Public.Phase==ELDMatchPhase::Rest&&ChoicesPanel&&ChoicesPanel->IsPanelOpen()&&!ChoicesPanel->IsTrayOpen();
     const bool bFieldPhase=Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen;
@@ -2069,7 +2066,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     HudSetShown(MatchTimerText,!MatchTimerText->GetText().IsEmpty(),ESlateVisibility::HitTestInvisible);
     HudSetShown(DeathBanner,Death.bVisible&&!(bWorkshopOpen),ESlateVisibility::SelfHitTestInvisible);
     // Moving with time: the arena ring, the flagpole bar and the death countdown with its ring.
-    bReadModelLive|=ShowdownRing.IsValid()||PKRing.IsValid()||Circle.bProgress||Death.bVisible;
+    bReadModelLive|=!GateRings.IsEmpty()||PKRing.IsValid()||Circle.bProgress||Death.bVisible;
     if(Death.bVisible)
     {
         HudSetText(DeathTitle,Death.Title);HudSetText(DeathCountdown,Death.Countdown);HudSetText(DeathNote,Death.Note);
@@ -2776,7 +2773,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         }
         else
         {
-            OwnerSight.KnownGuardMs=FMath::Max<int64>(OwnerSight.KnownGuardMs,FMath::Max<int64>(Public.GuardKeptMs,Public.OwnerBankedGuardMs));
+            OwnerSight.KnownGuardMs=FMath::Max<int64>(OwnerSight.KnownGuardMs,Public.GuardKeptMs);
         }
     }
 
@@ -3190,18 +3187,26 @@ bool ULDHUD::KeepRing(TWeakObjectPtr<ALDShowdownRingMarker>& Weak,bool bShow,con
     Weak=Ring;
     return true;
 }
-void ULDHUD::SyncShowdownRing(const FLDPublicMatchView& Public,bool bOwnMatch,bool bClock,int64 NowMs)
+void ULDHUD::SyncGateRings(const FLDPublicMatchView& Public,bool bOwnMatch)
 {
     UWorld* World=GetWorld();
-    const FLDDemoContentDefinitions* Content=DisplayDefinitions();
-    // Demo world presentation of the own match's final street closure; fixture worlds draw none.
-    const bool bShow=bOwnMatch&&Content&&World&&!World->bIsTearingDown&&Public.Showdown.bStarted
+    // Demo world presentation of the own match's delivery gates; fixture worlds draw none.
+    const bool bShow=bOwnMatch&&World&&!World->bIsTearingDown&&Public.Showdown.bStarted
         &&(Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen)
         &&LDDemoEntry::IsWorldMap(World);
-    if(!KeepRing(ShowdownRing,bShow,Public,MAX_uint32,Public.Showdown.CentreCm,ALDShowdownRingMarker::SafeColor())){return;}
-    const int64 At=bClock?NowMs:Public.ServerNowMs;
-    const bool bPreview=At>=Public.Showdown.ClosureAtMs-Content->Parameters.ShowdownRingPreviewMs;
-    ShowdownRing->Show(LDShowdown::StreetRadiusCm(Public.Showdown,At),bPreview,Public.Showdown.FinalRadiusCm);
+    const int32 Count=bShow?Public.Gates.Num():0;
+    for(int32 Index=GateRings.Num()-1;Index>=Count;--Index)
+    {
+        if(ALDShowdownRingMarker* Ring=GateRings[Index].Get()){Ring->Destroy();}
+        GateRings.RemoveAt(Index);
+    }
+    GateRings.SetNum(Count);
+    for(int32 Index=0;Index<Count;++Index)
+    {
+        const FLDDeliveryGateView& Gate=Public.Gates[Index];
+        if(!KeepRing(GateRings[Index],true,Public,MAX_uint32-uint32(Index),Gate.CentreCm,ALDShowdownRingMarker::SafeColor())){continue;}
+        GateRings[Index]->Show(Gate.RadiusCm,false,0.);
+    }
 }
 void ULDHUD::SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch)
 {
@@ -3439,12 +3444,11 @@ void ULDHUD::SyncPKRing(const FLDPublicMatchView& Public,bool bOwnMatch,bool bCl
     UWorld* World=GetWorld();
     const FLDPKView& PK=Public.PK;
     const ELDRestStep Step=Public.Timeline.Step;
-    const bool bFinal=Public.Showdown.bStarted&&(Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen);
-    const FVector Centre=bFinal?Public.Showdown.CentreCm:PK.ArenaCentreCm;
-    const uint32 Serial=bFinal?MAX_uint32:PK.Serial;
+    const FVector Centre=PK.ArenaCentreCm;
+    const uint32 Serial=PK.Serial;
     // Demo world presentation of the own match's arena during the PKReady and PK steps; fixture worlds draw none.
     const bool bShow=bOwnMatch&&World&&!World->bIsTearingDown
-        &&(bFinal||(LDHUD::HasPK(Public)&&(Step==ELDRestStep::PKReady||Step==ELDRestStep::PK)&&PK.Outcome!=ELDPKOutcome::NoContest))
+        &&LDHUD::HasPK(Public)&&(Step==ELDRestStep::PKReady||Step==ELDRestStep::PK)&&PK.Outcome!=ELDPKOutcome::NoContest
         &&LDDemoEntry::IsWorldMap(World);
     ALDPKRingMarker* Ring=PKRing.Get();
     if(Ring&&(!bShow||Ring->GetGeneration()!=Public.Generation||Ring->GetSerial()!=Serial||!Ring->GetCentre().Equals(Centre,1.)))
@@ -3472,13 +3476,6 @@ void ULDHUD::SyncPKRing(const FLDPublicMatchView& Public,bool bOwnMatch,bool bCl
         }
         PKRing=Ring;
     }
-    if(bFinal)
-    {
-        const int64 At=bClock?NowMs:Public.ServerNowMs;
-        const bool bPreview=At>=Public.Showdown.ClosureAtMs-Params->PreviewMs;
-        Ring->Show(LDShowdown::StreetRadiusCm(Public.Showdown,At),bPreview,Public.Showdown.FinalRadiusCm,{},0.);
-        return;
-    }
     const int64 ElapsedMs=LDHUD::PKRingElapsedMs(PK,bClock,NowMs);
     double PreviewCm=0;int64 PreviewAtMs=0;
     const bool bPreview=LDPKRules::RingPreview(*Params,ElapsedMs,PreviewCm,PreviewAtMs);
@@ -3493,7 +3490,9 @@ void ULDHUD::NativeDestruct()
     PKRing.Reset();
     if(ALDSignupMarker* Marker=SignupMarker.Get()){Marker->Destroy();}
     SignupMarker.Reset();
-    for(TWeakObjectPtr<ALDShowdownRingMarker>* Weak:{&ShowdownRing,&ObjectiveRing})
+    for(TWeakObjectPtr<ALDShowdownRingMarker>& Gate:GateRings){if(ALDShowdownRingMarker* Ring=Gate.Get()){Ring->Destroy();}}
+    GateRings.Reset();
+    for(TWeakObjectPtr<ALDShowdownRingMarker>* Weak:{&ObjectiveRing})
     {
         if(ALDShowdownRingMarker* Ring=Weak->Get()){Ring->Destroy();}
         Weak->Reset();
@@ -3567,7 +3566,7 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& P) const
     LDBroadcastPaint::Block(P,P.Layer+1,FBox2D(FVector2D(0.,HeadH-6.f),FVector2D(Width,HeadH-4.f)),LDBroadcast::White);
     const float HeadMid=(HeadH-4.f)*.5f;
     LDBroadcastPaint::Text(P,P.Layer+2,LDTerms::Scoreboard,LDBroadcastPaint::LabelFont(LDBroadcast::TypeLabel,true,Scale),FVector2D(18.f,HeadMid),LDBroadcast::White,FVector2D(0.,.5));
-    const TCHAR* Labels[]={TEXT("等级"),TEXT("涂鸦守点"),TEXT("击杀"),TEXT("阵亡"),TEXT("助攻"),TEXT("目击技能"),TEXT("终局改装")};
+    const TCHAR* Labels[]={TEXT("等级"),TEXT("涂鸦守点"),TEXT("击杀"),TEXT("阵亡"),TEXT("助攻"),TEXT("目击技能"),TEXT("徽章")};
     const float LabelX[]={XLevel,XGuard,XKills,XDeaths,XAssists,XActives,XFinal};
     for(int32 Index=0;Index<7;++Index)
     {
@@ -3627,12 +3626,12 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& P) const
             LDBroadcastPaint::Block(P,P.Layer+2,Cell,bKnown?LDBroadcast::Raised:LDBroadcast::Panel);
             LDBroadcastPaint::Text(P,P.Layer+3,bKnown?R.ActiveNames[Index].Left(1):FString(TEXT("?")),Small,Cell.GetCenter(),bKnown?LDBroadcast::White:LDBroadcast::Mute,FVector2D(.5,.5));
         }
-        const FString Final=R.FinalModText.IsEmpty()?FString(TEXT("—")):R.FinalModText;
+        const FString Final=R.ScoreText.IsEmpty()?FString(TEXT("—")):R.ScoreText;
         FSlateFontInfo FinalFont=Small;
         const float FinalRoom=Width-At(XFinal)-16.f;
         const FVector2D FinalSize=LDBroadcastPaint::Measure(Final,FinalFont);
         if(FinalSize.X>FinalRoom&&FinalSize.X>0.){FinalFont.Size=FMath::Max(8.f,FMath::FloorToFloat(float(FinalFont.Size)*FinalRoom/float(FinalSize.X)));}
-        LDBroadcastPaint::Text(P,P.Layer+2,Final,FinalFont,FVector2D(At(XFinal),Mid),R.FinalModText.IsEmpty()?LDBroadcast::Mute:LDBroadcast::Gold,FVector2D(0.,.5));
+        LDBroadcastPaint::Text(P,P.Layer+2,Final,FinalFont,FVector2D(At(XFinal),Mid),R.ScoreText.IsEmpty()?LDBroadcast::Mute:LDBroadcast::Gold,FVector2D(0.,.5));
     }
 }
 #if WITH_DEV_AUTOMATION_TESTS

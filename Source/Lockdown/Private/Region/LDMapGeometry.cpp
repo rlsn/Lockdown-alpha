@@ -853,6 +853,8 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         else if (Kind.Equals(TEXT("TrainingDummy"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::TrainingDummy; }
         else if (Kind.Equals(TEXT("FinalSpawn"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalSpawn; }
         else if (Kind.Equals(TEXT("FinalCapture"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalCapture; }
+        else if (Kind.Equals(TEXT("FinalTurf"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalTurf; }
+        else if (Kind.Equals(TEXT("FinalDelivery"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalDelivery; }
         else { return Check.Require(false, Anchor.Id, TEXT("unknown anchor kind")); }
         bool KnownId = false;
         // The Boss patrol order is canonical, optional points carry their kind prefix; every other anchor is named by the
@@ -886,6 +888,14 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         else if (Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture)
         {
             KnownId = Anchor.Id.Equals(LDDemoWorld::FinalCaptureId(), ESearchCase::CaseSensitive);
+        }
+        else if (Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf)
+        {
+            for (int32 I = 0; I < LDDemoWorld::FinalTurfCount; ++I) { KnownId |= Anchor.Id.Equals(LDDemoWorld::FinalTurfId(I), ESearchCase::CaseSensitive); }
+        }
+        else if (Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery)
+        {
+            for (int32 I = 0; I < LDDemoWorld::FinalDeliveryCount; ++I) { KnownId |= Anchor.Id.Equals(LDDemoWorld::FinalDeliveryId(I), ESearchCase::CaseSensitive); }
         }
         else
         {
@@ -982,11 +992,18 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         return false;
     }
 #if LD_DEMO_WORLD_SCHEMA_VERSION >= 4
-    int32 FinalSpawnCount = 0, FinalCaptureCount = 0;
+    int32 FinalSpawnCount = 0, FinalCaptureCount = 0, FinalTurfs = 0, FinalGates = 0;
     for (const auto& Anchor : Out.Anchors)
     {
         FinalSpawnCount += Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn ? 1 : 0;
         FinalCaptureCount += Anchor.Kind == ELDDemoWorldAnchorKind::FinalCapture ? 1 : 0;
+        FinalTurfs += Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf ? 1 : 0;
+        FinalGates += Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery ? 1 : 0;
+    }
+    if (!Check.Require(FinalTurfs == LDDemoWorld::FinalTurfCount && FinalGates == LDDemoWorld::FinalDeliveryCount, Root.Path,
+        TEXT("the final field needs three final_turf and two final_delivery anchors")))
+    {
+        return false;
     }
     const auto FindFinalAnchor = [&Out](const FString& Id) { return Out.Anchors.FindByPredicate([&Id](const auto& A) { return A.Id == Id; }); };
     const FLDDemoWorldAnchor* FinalCapture = FindFinalAnchor(LDDemoWorld::FinalCaptureId());

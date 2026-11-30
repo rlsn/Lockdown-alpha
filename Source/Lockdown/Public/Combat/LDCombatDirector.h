@@ -892,8 +892,6 @@ struct FLDCombatProjectile
     TSharedPtr<const FLDCombatActiveTerms> Landing;
     FVector LandingCm=FVector::ZeroVector;
     TOptional<FLDDemoEffectDefinition> Bounce;
-    // final_cage: this flight already crossed the standing fence (it wears the fence once).
-    bool bCrossedFence=false;
     // A05's flying basic: the strikes and riders that land with its primary (A06, A09, A11), retargeted to the struck body.
     TArray<FLDCombatHit> Riders;
     // A08 on a flying third basic: its free Q is queued at the first contact, toward the body struck (bComboCast).
@@ -1712,12 +1710,6 @@ private:
     double HulkingAreaScaleOf(const FLDBodyCombatState& Body, int64 AppliedAreaBp = 10000) const;
     int64 HulkingKnockbackKeepBp(const FLDBodyCombatState& Body) const;
     // Enemy bags an area reaches and sees from its anchor (the world sight bodies need, CollectAreaTargets) take its raw amount.
-    // final_cage: a hostile hit that crosses the standing fence wears it by its raw amount (RawBagDamageP2); it still
-    // passes through. Crosses: one end inside the ring and the other outside. InCircle: an area that touches the ring.
-    bool FenceCrosses(const FVector& From, const FVector& To) const;
-    void HitFence(const FLDCombatHit& Payload);
-    void HitFenceInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload);
-    void HitFenceInCone(const FVector& Origin, const FVector& Direction, double RangeCm, double AngleDegrees, const FLDCombatHit& Payload);
     bool HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error);
     bool HitBagsInCone(const FVector& Origin, const FVector& Direction, double RangeCm, double AngleDegrees,
         const FLDCombatHit& Payload, int64 NowMs, FString& Error);

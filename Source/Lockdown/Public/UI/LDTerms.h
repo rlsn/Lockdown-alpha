@@ -43,8 +43,6 @@ inline constexpr TCHAR CampElite[]=TEXT("大野");
 
 // 地图事件（#79）
 inline constexpr TCHAR Dorm[]=TEXT("躺平角");
-inline FString DormRegenActive(){return FString(Dorm)+TEXT("回血中");}
-inline FString InDorm(){return FString(TEXT("在"))+Dorm+TEXT(" · 脱战后快速回复");}
 inline constexpr TCHAR Airdrop[]=TEXT("天降外卖");
 inline constexpr TCHAR AirdropLanded[]=TEXT("外卖到了 · 先到先得");
 inline FString AirdropExpired(){return FString(Airdrop)+TEXT("没人领，消失了");}
@@ -95,30 +93,9 @@ inline constexpr TCHAR StatPoints[]=TEXT("属性点");
 // 构筑牌（APP_SPEC §4）：形式（技能、冲刺、本体）× 类型（触发、改造、转化、成长、元素），另有元素勋章；三选一拿到的牌进
 // 牌库，在构筑环上装到对应的宿主。
 inline constexpr TCHAR Card[]=TEXT("牌");
-inline constexpr TCHAR TargetDash[]=TEXT("冲刺(D)");
-inline constexpr TCHAR WorkshopPreview[]=TEXT("数值变化");
-inline constexpr TCHAR WorkshopPreviewPartial[]=TEXT("数值变化 · 部分");
-inline constexpr TCHAR WorkshopPreviewSnapshot[]=TEXT("当前快照 · 未列出的效果以规则说明和实际结算为准");
-inline constexpr TCHAR WorkshopPreviewSync[]=TEXT("正在同步构筑与战斗数据");
-inline constexpr TCHAR WorkshopPreviewWaiting[]=TEXT("等待服务器回执");
-inline constexpr TCHAR WorkshopPreviewChoice[]=TEXT("选择绑定后显示变化");
-inline constexpr TCHAR WorkshopPreviewUnavailable[]=TEXT("暂时无法计算精确变化");
-inline constexpr TCHAR WorkshopPreviewConditional[]=TEXT("其他效果见规则说明与实际结算");
 inline constexpr TCHAR WorkshopPreviewNoChange[]=TEXT("当前没有数值变化");
 inline constexpr TCHAR WorkshopKnockback[]=TEXT("击退");
-inline constexpr TCHAR WorkshopDuration[]=TEXT("基础时长");
-inline constexpr TCHAR WorkshopArea[]=TEXT("区域");
-inline constexpr TCHAR WorkshopChain[]=TEXT("连锁");
-inline constexpr TCHAR WorkshopEffect[]=TEXT("效果");
-inline constexpr TCHAR WorkshopDistance[]=TEXT("距离");
-inline constexpr TCHAR WorkshopRadius[]=TEXT("半径");
-inline constexpr TCHAR WorkshopCount[]=TEXT("次数");
-inline constexpr TCHAR WorkshopBase[]=TEXT("基础值");
-inline constexpr TCHAR WorkshopDamageScale[]=TEXT("伤害倍率");
 inline constexpr TCHAR WorkshopCooldown[]=TEXT("冷却");
-inline constexpr TCHAR WorkshopRange[]=TEXT("射程");
-inline constexpr TCHAR WorkshopProjectileRadius[]=TEXT("投射物半径");
-inline constexpr TCHAR WorkshopLineHalfWidth[]=TEXT("判定半宽");
 inline FString InstalledOn(const FString& Target){return FString::Printf(TEXT("（%s）"),*Target);}
 // Spec §8.1 element names.
 inline constexpr TCHAR ElementFire[]=TEXT("烫");
@@ -148,7 +125,6 @@ inline FString UnspentPoints(int64 Count){return FString::Printf(TEXT("未分配
 // 牌库（HUD 右侧的牌堆）与展开后的安装列：Q/W/E、冲刺(D) 与本体（含普攻）各一列；元素勋章装在技能或本体的元素槽里。
 inline constexpr TCHAR Storage[]=TEXT("牌库");
 // 技能列与本体列的元素槽：空槽写“元素槽”，装上的勋章占这一格。
-inline constexpr TCHAR StorageNoRoom[]=TEXT("牌库空间不足，暂时无法显示");
 inline constexpr TCHAR ColumnBody[]=TEXT("本体");
 inline constexpr TCHAR ColumnEmptySlot[]=TEXT("空技能槽");
 inline FString CopiesBadge(int32 Copies){return FString::Printf(TEXT("×%d"),Copies);}
@@ -161,23 +137,6 @@ inline constexpr TCHAR WorkshopFullReason[]=TEXT("工坊已满");
 inline FString WorkshopFullHint(int32 Capacity){return FString::Printf(TEXT("工坊已满 %d/%d，拖到一张已装的牌上替换它"),Capacity,Capacity);}
 inline FString WorkshopFullNoPlace(int32 Capacity){return FString::Printf(TEXT("工坊已满 %d/%d，现在没有可替换的位置"),Capacity,Capacity);}
 inline constexpr TCHAR Close[]=TEXT("关闭");
-inline constexpr TCHAR ReplaceAvailable[]=TEXT("拖到可替换的已装牌上");
-// 拖动牌时跟随的一行预览：放下会装到哪里、替换谁；联动行列出词汇相通的技能和牌。
-inline FString DropInstallsOn(const FString& Place){return FString::Printf(TEXT("装到 %s"),*Place);}
-inline FString DropReplaces(const FString& Replaced,const FString& Place){return FString::Printf(TEXT("替换 %s · 装到 %s"),*Replaced,*Place);}
-// 工坊台（构筑的全屏视图）：规则板、容量条、牌库分组、角色栏、待处理与信息坞。
-inline constexpr TCHAR WorkshopCapacityTitle[]=TEXT("工坊容量");
-inline FString WorkshopUnlockAt(int32 Level){return FString::Printf(TEXT("Lv %d 解锁下一格"),Level);}
-inline constexpr TCHAR WorkshopPending[]=TEXT("待处理");
-inline constexpr TCHAR WorkshopReactions[]=TEXT("元素反应");
-inline constexpr TCHAR WorkshopPointsLabel[]=TEXT("点可分配");
-inline constexpr TCHAR WorkshopInstalledOn[]=TEXT("装在");
-inline constexpr TCHAR WorkshopGoesOn[]=TEXT("可装");
-inline constexpr TCHAR WorkshopLinks[]=TEXT("联动");
-inline constexpr TCHAR WorkshopNotes[]=TEXT("注意");
-inline constexpr TCHAR WorkshopLocked[]=TEXT("构筑暂不可调整");
-inline constexpr TCHAR WorkshopClose[]=TEXT("Esc");
-inline FString NeedsLearned(const FString& Names){return FString::Printf(TEXT("需要已学：%s"),*Names);}
 // 十种元素反应（APP_SPEC §4.4），按 ELDCombatReaction 编号（6、9、12 已退役，留空）。
 inline constexpr TCHAR ReactionFog[]=TEXT("起雾");
 inline constexpr TCHAR ReactionConduct[]=TEXT("导电");
@@ -214,8 +173,6 @@ inline FString ReactionExplanation(const FString& Name)
 }
 // 地面状态（APP_SPEC §4.4），按 ELDGroundStateKind 编号 1..5。
 inline constexpr const TCHAR* GroundNames[]={TEXT(""),TEXT("水洼"),TEXT("冰面"),TEXT("火场"),TEXT("毒雾"),TEXT("电场")};
-// 构筑时刻：主动三选一页与终局改装页。
-inline constexpr TCHAR OfferLinks[]=TEXT("可接");
 // Spec §3.13 休息商店：价格是属性点。
 inline FString PointsGained(int64 Points){return FString::Printf(TEXT("+%lld 属性点"),Points);}
 inline const TCHAR* const ShopRefreshed=TEXT("货架已刷新");
@@ -224,21 +181,14 @@ inline FString ChainCodexCount(int32 Count){return FString::Printf(TEXT("已发�
 inline FString ChainLongest(int32 Steps){return FString::Printf(TEXT("最长 %d 步"),Steps);}
 // #305: the float over the own body when a counted chain of its ends.
 inline FString ChainEndFloat(int32 Steps){return FString::Printf(TEXT("连锁 ×%d！"),Steps);}
-inline FString ShopToggle(int64 Points){return FString::Printf(TEXT("商店 · 点 %lld"),Points);}
 inline FString ShopRefresh(int32 Price){return Price>0?FString::Printf(TEXT("刷新 %d点"),Price):FString(TEXT("刷新 免费"));}
 inline FString ShopPrice(int32 Price){return FString::Printf(TEXT("%d点"),Price);}
 inline const TCHAR* const BuildCardOfferBought=TEXT("买到一组构筑牌三选一");
-inline constexpr TCHAR FinalTaken[]=TEXT("已选定");
-inline constexpr TCHAR ForgetShort[]=TEXT("遗忘");
-inline FString WorksWith(const FString& Names){return FString::Printf(TEXT("联动：%s"),*Names);}
 // 牌的形式与类型（APP_SPEC §4）。
 inline const TCHAR* CardFormName(uint8 Form)
 {return Form==1?TEXT("技能"):Form==2?TEXT("冲刺"):Form==3?TEXT("本体"):Form==4?TEXT("勋章"):TEXT("");}
 inline const TCHAR* CardTypeName(uint8 Type)
 {return Type==0?TEXT("触发"):Type==1?TEXT("改造"):Type==2?TEXT("转化"):Type==3?TEXT("成长"):Type==4?TEXT("元素"):TEXT("");}
-// 牌三选一（APP_SPEC §4）：开局 R0 一组，之后每升一级一组，野外奖励也给一组；可重抽、跳过。
-inline constexpr TCHAR CardStageTitle[]=TEXT("选一张牌");
-inline FString CardOfferOf(int32 Ordinal,int32 Queued){return Queued>1?FString::Printf(TEXT("还有 %d 组"),Queued-1):FString();}
 // 主菜单“怎么玩”：六张短卡，每张一个标题一句话。
 inline constexpr TCHAR HowTo[]=TEXT("怎么玩");
 inline constexpr int32 HowToCards=6;
@@ -338,7 +288,6 @@ inline constexpr TCHAR PKAwardParticipation[]=TEXT("参与");
 inline constexpr TCHAR PKAwardWinner[]=TEXT("胜者");
 inline constexpr TCHAR PKAwardBet[]=TEXT("竞猜");
 inline FString PKAwardTotal(int64 Points){return FString::Printf(TEXT("共 %lld 点"),Points);}
-inline constexpr TCHAR PKSpectating[]=TEXT("观战镜头：竞技场");
 // 公共休息室中的训练；显示范围由获准观察帧裁定，重置结果由服务器回执确认。
 inline constexpr TCHAR TrainingReset[]=TEXT("重置训练");
 inline constexpr TCHAR TrainingDummy[]=TEXT("训练假人");
@@ -432,18 +381,13 @@ inline constexpr TCHAR NoProgressKept[]=TEXT("谁也没存下进度");
 inline FString GraffitiOf(const FString& Owner){return FString(TEXT("旗杆上是 "))+Owner+TEXT(" 的涂鸦");}
 inline FString GraffitiSprayed(const FString& Owner){return Owner+TEXT(" 在旗杆上喷上了涂鸦");}
 inline constexpr TCHAR GuardLeft[]=TEXT("再守");
-// Final mods in the showdown (content §4.7).
-inline constexpr TCHAR GraffitiFades[]=TEXT("涂鸦褪色还剩");
-inline constexpr TCHAR GraffitiFaded[]=TEXT("涂鸦褪色了，旗杆空出来了");
-inline FString HolderWithMod(const FString& Holder,const FString& Mod){return Mod.IsEmpty()?Holder:Holder+TEXT("（")+Mod+TEXT("）");}
-inline FString PoleCarried(const FString& Owner){return Owner+TEXT(" 扛着旗杆跑了");}
-inline FString CageUp(const FString& Owner){return Owner+TEXT(" 喷上涂鸦，铁笼升起：圈内出不去、圈外进不来");}
-inline constexpr TCHAR CageDown[]=TEXT("铁笼落下了");
-inline FString Usurped(const FString& Owner){return Owner+TEXT(" 篡位，旗杆上的涂鸦归他了");}
-inline FString PrivatePoleSprayed(const FString& Holder){return Holder+TEXT(" 喷上了私人旗杆，进去冻结他的守护");}
+// Turf Rush (App Spec §2.2) event lines.
+inline FString EmblemMinted(const FString& Owner,TCHAR Turf){return FString::Printf(TEXT("%s 守住 %c，拿到徽章"),*Owner,Turf);}
+inline FString EmblemPicked(const FString& Carrier){return Carrier+TEXT(" 捡起了徽章");}
+inline FString EmblemDropped(const FString& Carrier){return Carrier+TEXT(" 掉了徽章");}
+inline FString EmblemDelivered(const FString& Carrier,int32 Score,int32 Win){return FString::Printf(TEXT("%s 交付徽章 %d/%d"),*Carrier,Score,Win);}
 inline constexpr TCHAR GuardPaused[]=TEXT("有人进圈，守护冻结");
 inline constexpr TCHAR GuardAway[]=TEXT("守擂者不在圈内，守护暂停");
-inline constexpr TCHAR GuardReset[]=TEXT("守擂者离圈，守护清零");
 inline FString Besiege(const FString& Owner){return FString(TEXT("下一步：去围攻 "))+Owner+TEXT("，或者去旗杆改漆");}
 
 // 击杀与结算
@@ -455,10 +399,7 @@ inline FString AssistSuffix(const TArray<FString>& Assisters){return Assisters.I
 inline FString KilledByLine(const FString& Victim,const FString& By){return Victim+TEXT(" 被 ")+By+TEXT(" 淫了");}
 inline FString KilledBy(const FString& By){return FString(TEXT("被 "))+By+TEXT(" 淫了");}
 inline FString KillFloat(const FString& Victim){return FString(TEXT("淫了 "))+Victim+TEXT("！");}
-inline FString Crowned(const FString& WinnerName){return WinnerName+TEXT(" 的涂鸦守住了");}
-inline constexpr TCHAR NoWinner[]=TEXT("没人守住涂鸦");
-inline FString SprayCountWin(const FString& WinnerName){return WinnerName+TEXT(" 喷够了次数");}
-inline FString ClearOutWin(const FString& WinnerName){return WinnerName+TEXT(" 清场了");}
+inline FString Crowned(const FString& WinnerName){return WinnerName+TEXT(" 交够了徽章");}
 inline constexpr TCHAR NoCapture[]=TEXT("没人守住涂鸦");
 inline constexpr TCHAR Scoreboard[]=TEXT("排行榜");
 inline constexpr TCHAR ResultKills[]=TEXT("淫了几个");

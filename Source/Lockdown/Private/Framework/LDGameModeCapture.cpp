@@ -19,7 +19,7 @@ int64 ALDGameMode::NextCaptureDueMs() const
 {
     if (!IsGameplayWriteOpen(MatchContext)) { return MAX_int64; }
     int64 Due = CaptureReducer.NextDueMs();
-    for (const FLDPrivatePole& Pole : PrivatePoles) { Due = FMath::Min(Due, Pole.Reducer.NextDueMs()); }
+    for (const FLDExtraTurf& Turf : ExtraTurfs) { Due = FMath::Min(Due, Turf.Reducer.NextDueMs()); }
     return Due;
 }
 
@@ -32,7 +32,7 @@ bool ALDGameMode::CaptureCompletesInsideStep()
     { return false; }
     const int64 AtMs = AuthorityBoundary.AtMs;
     int64 Earliest = CaptureReducer.CompletionInsideMs(AtMs);
-    for (const FLDPrivatePole& Pole : PrivatePoles) { Earliest = FMath::Min(Earliest, Pole.Reducer.CompletionInsideMs(AtMs)); }
+    for (const FLDExtraTurf& Turf : ExtraTurfs) { Earliest = FMath::Min(Earliest, Turf.Reducer.CompletionInsideMs(AtMs)); }
     bCaptureCompletesInsideStep = Earliest < AtMs;
     return bCaptureCompletesInsideStep;
 }
@@ -44,14 +44,14 @@ bool ALDGameMode::EnqueueCaptureFact(const FLDCaptureEvent& Fact, const FVector*
     FLDCaptureEvent Main = Fact;
     if (bInitial) { Main.bInside = CaptureCircle.Contains(*InitialFootCm, *InitialSupport); }
     if (!CaptureReducer.Enqueue(Main, Error)) { return false; }
-    for (FLDPrivatePole& Pole : PrivatePoles)
+    for (FLDExtraTurf& Turf : ExtraTurfs)
     {
-        FLDCaptureEvent Private = Fact;
-        Private.bInside = bInitial && Pole.Circle.Contains(*InitialFootCm, *InitialSupport);
-        if (!Pole.Reducer.Enqueue(Private, Error)) { return false; }
+        FLDCaptureEvent Sibling = Fact;
+        Sibling.bInside = bInitial && Turf.Circle.Contains(*InitialFootCm, *InitialSupport);
+        if (!Turf.Reducer.Enqueue(Sibling, Error)) { return false; }
         const FGuid& Id = Fact.Body.Victim.EntityId;
-        if (Fact.Kind == ELDCaptureEventKind::Joined || Fact.Kind == ELDCaptureEventKind::Respawned) { Pole.Inside.Add(Id, Private.bInside); }
-        else if (Fact.Kind == ELDCaptureEventKind::Died || Fact.Kind == ELDCaptureEventKind::Left) { Pole.Inside.Add(Id, false); }
+        if (Fact.Kind == ELDCaptureEventKind::Joined || Fact.Kind == ELDCaptureEventKind::Respawned) { Turf.Inside.Add(Id, Sibling.bInside); }
+        else if (Fact.Kind == ELDCaptureEventKind::Died || Fact.Kind == ELDCaptureEventKind::Left) { Turf.Inside.Add(Id, false); }
     }
     Error.Reset();
     return true;
@@ -72,12 +72,12 @@ bool ALDGameMode::RejudgeCapturePresence(const FGuid& Contender, const FLDCombat
         Track->bInside = Fact.bInside;
         Track->CircleSerial = CaptureCircleSerial;
     }
-    for (FLDPrivatePole& Pole : PrivatePoles)
+    for (FLDExtraTurf& Turf : ExtraTurfs)
     {
-        bool* Inside = Pole.Inside.Find(Contender);
+        bool* Inside = Turf.Inside.Find(Contender);
         if (!Inside) { continue; }
-        Fact.bInside = Pole.Circle.Contains(FootCm, Support);
-        if (*Inside != Fact.bInside && !Pole.Reducer.Enqueue(Fact, Error)) { return false; }
+        Fact.bInside = Turf.Circle.Contains(FootCm, Support);
+        if (*Inside != Fact.bInside && !Turf.Reducer.Enqueue(Fact, Error)) { return false; }
         *Inside = Fact.bInside;
     }
     Error.Reset();
@@ -106,17 +106,13 @@ bool ALDGameMode::InitializeCaptureMatch(FString& Error)
         return false;
     }
     CaptureTracks.Reset();
-    PrivatePoles.Reset();
-    ShowdownMods.Reset();
-    CageSprays.Reset();
-    CageUntilMs = 0;
-    CageDurationMs = 0;
-    DoubleYellowRadiusCm = 0;
+    ExtraTurfs.Reset();
+    TurfRush.Reset();
+    TurfLastFoot.Reset();
+    TurfMarkerCm.Reset();
+    TurfMarkerAtMs = 0;
     CaptureBaseRadiusCm = CaptureCircle.RadiusCm;
-    CaptureAnchorCm = CaptureCircle.CenterCm;
     Showdown = {};
-    ShowdownRespawns.Reset();
-    ShowdownBurn.Reset();
     bShowdownClosePending = false;
     PendingCapture.Reset();
     CountedDeaths.Reset();
@@ -193,11 +189,11 @@ ELDCommitReject ALDGameMode::PublishCaptureMotion(const FLDGameplayWritePermit& 
     };
     bool Inside = Track->bInside;
     bool bPublished = Publish(CaptureCircle, CaptureReducer, Inside, Track->CircleSerial != CaptureCircleSerial);
-    for (int32 Index = 0; bPublished && Index < PrivatePoles.Num(); ++Index)
+    for (int32 Index = 0; bPublished && Index < ExtraTurfs.Num(); ++Index)
     {
-        FLDPrivatePole& Pole = PrivatePoles[Index];
-        bool* PoleInside = Pole.Inside.Find(Batch.Body.Victim.EntityId);
-        bPublished = !PoleInside || Publish(Pole.Circle, Pole.Reducer, *PoleInside, false);
+        FLDExtraTurf& Turf = ExtraTurfs[Index];
+        bool* TurfInside = Turf.Inside.Find(Batch.Body.Victim.EntityId);
+        bPublished = !TurfInside || Publish(Turf.Circle, Turf.Reducer, *TurfInside, false);
     }
     if (!bPublished)
     {
@@ -352,6 +348,11 @@ ELDCommitReject ALDGameMode::PublishCaptureInterrupt(const FLDGameplayWritePermi
         UE_LOG(LogLDMatch, Warning, TEXT("LD_CAPTURE_FACT_REJECTED %s"), *Error);
         return ELDCommitReject::InvalidRequest;
     }
+    // A hard control also breaks a carrier's delivery channel.
+    TArray<FLDTurfEvent> Events;
+    TurfRush.Interrupt(Body.Victim.EntityId, Permit.GetBoundary().AtMs, Events);
+    LogTurfEvents(Events);
+    bPublicMatchDirty |= !Events.IsEmpty();
     return ELDCommitReject::None;
 }
 
@@ -439,15 +440,18 @@ bool ALDGameMode::ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FStr
         return true;
     };
     if (!Close(CaptureReducer)) { return false; }
-    bool bPrivateChanged = false;
-    for (int32 Index = 0; Index < PrivatePoles.Num(); ++Index)
+    bool bTurfChanged = false;
+    for (int32 Index = 0; Index < ExtraTurfs.Num(); ++Index)
     {
-        const uint64 Before = PrivatePoles[Index].Reducer.GetEpoch();
-        if (!Close(PrivatePoles[Index].Reducer)) { return false; }
-        bPrivateChanged |= Before != PrivatePoles[Index].Reducer.GetEpoch();
+        const uint64 Before = ExtraTurfs[Index].Reducer.GetEpoch();
+        if (!Close(ExtraTurfs[Index].Reducer)) { return false; }
+        bTurfChanged |= Before != ExtraTurfs[Index].Reducer.GetEpoch();
     }
-    // Wins reached at once across the flagpoles settle together: the earliest instant, then guard > sprays > clear-out.
     TOptional<FLDCaptureProposal> Proposal = FLDCaptureReducer::Settle(Candidates);
+    // Turf Rush: the turfs mint instead of winning; a delivered winning score proposes the result.
+    bool bRushChanged = false;
+    if (!Proposal && !StepTurfRush(AtMs, Proposal, bRushChanged, Error)) { return false; }
+    bTurfChanged |= bRushChanged;
 #if WITH_DEV_AUTOMATION_TESTS
     if (DevDecidedWinner.IsSet())
     {
@@ -469,7 +473,7 @@ bool ALDGameMode::ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FStr
         bLobbyDirty = true;
         UE_LOG(LogLDMatch, Display, TEXT("LD_CAPTURE_OPEN generation=%u at_ms=%lld"), MatchContext.Generation, Permit.GetBoundary().AtMs);
     }
-    bPublicMatchDirty |= WasOpen != CaptureReducer.IsOpen() || EpochBefore != CaptureReducer.GetEpoch() || bPrivateChanged;
+    bPublicMatchDirty |= WasOpen != CaptureReducer.IsOpen() || EpochBefore != CaptureReducer.GetEpoch() || bTurfChanged;
     PendingCapture = Proposal;
     PendingCaptureAtMs = AtMs;
     if (Proposal)
@@ -477,81 +481,7 @@ bool ALDGameMode::ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FStr
         UE_LOG(LogLDMatch, Display, TEXT("LD_CAPTURE_DECIDED generation=%u kind=%u winner=%s at_ms=%lld"), MatchContext.Generation,
             uint8(Proposal->Kind), *LDLog::Id(Proposal->Winner), Proposal->DueAtMs);
     }
-    else { UpdateCaptureGeometry(AtMs); }
     return true;
-}
-
-bool ALDGameMode::ReadCageFence(FVector2D& OutCentreCm, double& OutRadiusCm, FGuid& OutHolder) const
-{
-    if (CageUntilMs == 0 || CageRadiusCm <= 0 || CageDurabilityP2 <= 0) { return false; }
-    OutCentreCm = CageCentreCm;
-    OutRadiusCm = CageRadiusCm;
-    OutHolder = CageHolder;
-    return true;
-}
-
-void ALDGameMode::DamageCageFence(const FGuid& Source, int64 AmountP2)
-{
-    if (CageUntilMs == 0 || CageDurabilityP2 <= 0 || AmountP2 <= 0 || !Source.IsValid() || Source == CageHolder) { return; }
-    // The public integrity moves in whole percents; the fence itself falls with UpdateCaptureGeometry.
-    const auto Percent = [this]() { return CageHPP2 > 0 ? CageDurabilityP2 * 100 / CageHPP2 : 0; };
-    const int64 Before = Percent();
-    CageDurabilityP2 = FMath::Max<int64>(0, CageDurabilityP2 - AmountP2);
-    bPublicMatchDirty |= Percent() != Before;
-    UE_LOG(LogLDMatch, Verbose, TEXT("LD_FINAL_CAGE_HIT source=%s amount=%lld left=%lld"), *LDLog::Id(Source), AmountP2, CageDurabilityP2);
-}
-
-void ALDGameMode::UpdateCaptureGeometry(int64 AtMs)
-{
-    if (!Showdown.bStarted || !CaptureReducer.IsOpen()) { return; }
-    // final_cage: a holder's new graffiti raises the fence on the zone as it stands now.
-    for (auto& Pair : CageSprays)
-    {
-        const uint32 Sprays = CaptureReducer.GetCompletedSprays(Pair.Key);
-        if (Sprays == Pair.Value) { continue; }
-        Pair.Value = Sprays;
-        if (CaptureReducer.GetGraffitiOwner() != Pair.Key) { continue; }
-        CageUntilMs = AtMs + CageDurationMs;
-        CageCentreCm = CaptureCircle.CenterCm;
-        CageRadiusCm = CaptureCircle.RadiusCm;
-        CageHolder = Pair.Key;
-        CageDurabilityP2 = CageHPP2;
-        bPublicMatchDirty = true;
-        UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_CAGE_UP holder=%s until_ms=%lld"), *LDLog::Id(Pair.Key), CageUntilMs);
-    }
-    // The fence breaks under hostile hits across it (DamageCageFence).
-    const bool bCageBroken = CageUntilMs != 0 && CageDurabilityP2 <= 0;
-    if (CageUntilMs != 0 && (AtMs >= CageUntilMs || bCageBroken))
-    {
-        if (bCageBroken) { UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_CAGE_BROKEN holder=%s at_ms=%lld"), *LDLog::Id(CageHolder), AtMs); }
-        CageHolder.Invalidate();
-        CageDurabilityP2 = 0;
-        CageUntilMs = 0;
-        CageCentreCm = FVector2D::ZeroVector;
-        CageRadiusCm = 0;
-        bPublicMatchDirty = true;
-        UE_LOG(LogLDMatch, Display, TEXT("LD_FINAL_CAGE_DOWN at_ms=%lld"), AtMs);
-    }
-    const FGuid Holder = CaptureReducer.GetGraffitiOwner();
-    FLDFinalZoneInput Zone;
-    Zone.CurrentCm = CaptureCircle.CenterCm;
-    Zone.BaseRadiusCm = CaptureBaseRadiusCm;
-    Zone.DoubleYellowRadiusCm = DoubleYellowRadiusCm;
-    Zone.OwnerMod = Holder.IsValid() ? uint8(CaptureReducer.ModOf(Holder)) : 0;
-    Zone.bCageStanding = CageUntilMs != 0;
-    FLDCombatBodyRef Body;
-    FVector Foot = FVector::ZeroVector;
-    if (Holder.IsValid() && ReadLivingBody(Holder, Body, Foot)) { Zone.OwnerFootCm = FVector2D(Foot.X, Foot.Y); }
-    FVector2D Centre;
-    double Radius = 0;
-    LDCaptureCircle::FinalZone(Zone, Centre, Radius);
-    if (!Centre.Equals(CaptureCircle.CenterCm, .01)) { CapturePoleCm = Centre.Equals(CaptureAnchorCm, .01) ? Showdown.CentreCm : Foot; }
-    if (Centre.Equals(CaptureCircle.CenterCm, .01) && Radius == CaptureCircle.RadiusCm) { return; }
-    CaptureCircle.CenterCm = Centre;
-    CaptureCircle.RadiusCm = Radius;
-    CaptureCircle.bAnyGround = !Centre.Equals(CaptureAnchorCm, .01);
-    ++CaptureCircleSerial;
-    bPublicMatchDirty = true;
 }
 
 bool ALDGameMode::ExecuteClosePhase(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -586,9 +516,9 @@ bool ALDGameMode::ExecuteClosePhase(const FLDGameplayWritePermit& Permit, FStrin
         return true;
     }
     PendingCapture.Reset();
-    const ELDMatchEndReason Reason = !Proposal.Winner.IsValid() ? ELDMatchEndReason::NoChampion
-        : Proposal.Kind == ELDCaptureWin::Sprays ? ELDMatchEndReason::SprayCount
-        : Proposal.Kind == ELDCaptureWin::ClearOut ? ELDMatchEndReason::ClearOut : ELDMatchEndReason::GuardSucceeded;
+    const ELDMatchEndReason Reason = Proposal.Winner.IsValid() ? ELDMatchEndReason::ScoreReached : ELDMatchEndReason::NoChampion;
+    UE_LOG(LogLDMatch, Display, TEXT("LD_TURF_END generation=%u reason=score winner=%s at_ms=%lld"), MatchContext.Generation,
+        *LDLog::Id(Proposal.Winner), Proposal.DueAtMs);
     return TryCloseMatch(Reason, Proposal.Winner, Proposal.DueAtMs, Error);
 }
 
@@ -646,8 +576,15 @@ bool ALDGameMode::TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, i
         Row.Kills = Record->Kills;
         Row.Deaths = Record->Deaths;
         Row.Assists = Record->Assists;
-        Row.BankedGuardMs = FMath::Clamp<int64>(CaptureReducer.GetBankedGuardMs(Id), 0, View.DurationMs);
+        int64 Guard = CaptureReducer.GetBankedGuardMs(Id);
         Row.CompletedSprays = CaptureReducer.GetCompletedSprays(Id);
+        for (const FLDExtraTurf& Turf : ExtraTurfs)
+        {
+            Guard += Turf.Reducer.GetBankedGuardMs(Id);
+            Row.CompletedSprays += Turf.Reducer.GetCompletedSprays(Id);
+        }
+        Row.BankedGuardMs = FMath::Clamp<int64>(Guard, 0, View.DurationMs);
+        Row.TurfScore = TurfRush.GetScore(Id);
         if (!Progression->ReadFinalLevel(*this, Id, Row.FinalLevel, Error))
         {
             if (Error.IsEmpty()) { Error = TEXT("Progression refused a committed final level."); }
@@ -822,39 +759,55 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
     }
     View.GuardDueAtMs = CaptureReducer.GetGuardDueAtMs();
     View.GuardKeptMs = CaptureReducer.GetGuardKeptMs();
-    View.OwnerBankedGuardMs = CaptureReducer.GetBankedGuardMs(View.GraffitiOwner);
-    View.FadeAtMs = CaptureReducer.GetFadeAtMs();
     View.Showdown = Showdown;
-    if (Showdown.bStarted)
+    if (Showdown.bStarted && TurfRush.IsActive())
     {
-        View.PoleCentreCm = CapturePoleCm;
-        View.PoleRadiusCm = float(CaptureCircle.RadiusCm);
-        if (CageUntilMs != 0)
+        for (int32 Index = 0; Index < TurfCount(); ++Index)
         {
-            View.CageUntilMs = CageUntilMs;
-            View.CageIntegrityBp = CageUntilMs != 0 && CageHPP2 > 0
-                ? int32(FMath::Clamp<int64>(FMath::DivideAndRoundUp<int64>(FMath::Max<int64>(CageDurabilityP2, 1) * 100, CageHPP2) * 100, 1, 10000)) : 0;
-            View.CageCentreCm = FVector(CageCentreCm.X, CageCentreCm.Y, Showdown.CentreCm.Z);
-            View.CageRadiusCm = float(CageRadiusCm);
-        }
-        View.FinalMods = ShowdownMods;
-        for (const FLDPrivatePole& Pole : PrivatePoles)
-        {
-            const FLDCaptureReducer& R = Pole.Reducer;
-            FLDPrivatePoleView& Row = View.PrivatePoles.AddDefaulted_GetRef();
-            Row.Holder = Pole.Holder;
-            const int32 Slot = RosterOrder.IndexOfByKey(Pole.Holder);
-            Row.Presentation = Slot >= 0 && Slot < MAX_uint8 ? uint8(Slot) : MAX_uint8;
-            Row.CentreCm = FVector(Pole.Circle.CenterCm.X, Pole.Circle.CenterCm.Y, Showdown.CentreCm.Z);
-            Row.RadiusCm = float(Pole.Circle.RadiusCm);
+            const FLDCaptureReducer& R = TurfReducer(Index);
+            const FLDCaptureCircle& Circle = TurfCircle(Index);
+            FLDTurfView& Row = View.Turfs.AddDefaulted_GetRef();
+            Row.Index = uint8(Index);
+            Row.CentreCm = FVector(Circle.CenterCm.X, Circle.CenterCm.Y, Showdown.CentreCm.Z);
+            Row.RadiusCm = float(Circle.RadiusCm);
             Row.CircleState = R.GetState();
+            if (Row.CircleState == ELDCircleState::Solo || Row.CircleState == ELDCircleState::Contested) { Row.Occupier = R.GetOccupier(); }
+            Row.SoloSinceMs = R.GetSoloSinceMs();
             Row.DueAtMs = R.GetDueAtMs();
             Row.PausedProgressMs = R.GetPausedProgressMs();
-            Row.bGraffiti = R.GetGraffitiOwner().IsValid();
+            Row.Owner = R.GetGraffitiOwner();
+            if (Row.Owner.IsValid())
+            {
+                const int32 Slot = RosterOrder.IndexOfByKey(Row.Owner);
+                Row.OwnerPresentation = Slot >= 0 && Slot < MAX_uint8 ? uint8(Slot) : MAX_uint8;
+            }
             Row.GuardDueAtMs = R.GetGuardDueAtMs();
-            Row.GuardKeptMs = R.GetGuardKeptMs();
-            Row.GuardMs = R.GetGuardMs();
+            Row.GuardKeptMs = Row.CircleState == ELDCircleState::Cooling ? 0 : R.GetGuardKeptMs();
+            Row.CoolUntilMs = Row.CircleState == ELDCircleState::Cooling ? R.GetCoolUntilMs() : 0;
         }
+        for (const FLDTurfGate& Gate : TurfRush.GetGates())
+        {
+            View.Gates.Add({FVector(Gate.CentreCm.X, Gate.CentreCm.Y, Showdown.CentreCm.Z), float(Gate.RadiusCm)});
+        }
+        for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
+        {
+            FLDEmblemView& Row = View.Emblems.AddDefaulted_GetRef();
+            Row.Serial = Emblem.Serial;
+            Row.SourceTurf = Emblem.SourceTurf;
+            Row.Carrier = Emblem.Carrier;
+            if (Emblem.IsCarried())
+            {
+                const FVector* Marker = TurfMarkerCm.Find(Emblem.Serial);
+                Row.PositionCm = Marker ? *Marker : Emblem.PositionCm;
+                if (const FLDTurfDelivery* Delivery = TurfRush.GetDeliveries().Find(Emblem.Carrier)) { Row.DeliverDueAtMs = Delivery->DueAtMs; }
+            }
+            else
+            {
+                Row.PositionCm = Emblem.PositionCm;
+                Row.ExpireAtMs = Emblem.ExpireAtMs;
+            }
+        }
+        for (const FGuid& Id : RosterOrder) { View.Scores.Add({Id, TurfRush.GetScore(Id)}); }
     }
     if (bResultLocked) { View.ResultId = ResultView.ResultId; }
     if (!Showdown.bStarted)

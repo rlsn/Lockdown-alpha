@@ -127,21 +127,9 @@ public:
     FLDCombatCaller MakeCaller(const FGuid& ContenderId) const;
     bool ReadCombatInstalled(const FGuid& ContenderId, FLDExpectedBuildVersions& Out) const;
     // #198 session D: a PK settlement pays Points (>= 1) unspent attribute points to ContenderId under the business identity
-    // AwardId (one per PK and recipient). A winning award can also grant one final-mod option in the same commit.
-    // Transactions permit; spends no regular choice, never touches XP or level.
+    // AwardId (one per PK and recipient). Transactions permit; spends no regular choice, never touches XP or level.
     // PKAwardDuplicate when AwardId was already paid (nothing changes); AuthorityFault means the boundary must fault.
-    ELDGrowthReason GrantPKPoints(const FGuid& ContenderId, int64 Points, const FGuid& AwardId, bool bExtraFinalModCard,
-        const FLDGameplayWritePermit& Permit);
-    // The final mod's extra option (the Boss's last hit, spec §10.3 the arena winner): the next final-mod offer shows one
-    // more option. Either world permit.
-    bool GrantExtraFinalModCard(const FGuid& ContenderId, const FLDGameplayWritePermit& Permit, FString& Error);
-    // The final mod: OpenFinalMods draws every contender's three- or four-choice on entering the final rest (once per
-    // match); LockFinalMods locks every build at the final field entry, abandoning untaken choices. Either world permit;
-    // false (with Error) only for a lost permit or domain.
-    bool OpenFinalMods(const FLDGameplayWritePermit& Permit, FString& Error);
-    bool LockFinalMods(const FLDGameplayWritePermit& Permit, FString& Error);
-    // The contender's taken final mod (NAME_None without one); false for a contender without a growth record.
-    bool ReadFinalMod(const FGuid& ContenderId, FName& Out) const;
+    ELDGrowthReason GrantPKPoints(const FGuid& ContenderId, int64 Points, const FGuid& AwardId, const FLDGameplayWritePermit& Permit);
     // Spec §6.4: every mid-match rest adds CARDS.RerollsPerRest card rerolls to every contender (either world permit).
     bool GrantRestRerolls(const FLDGameplayWritePermit& Permit, FString& Error);
     // Spec §3.13: every mid-match rest start restocks every contender's rest shop (and resets its refresh price).

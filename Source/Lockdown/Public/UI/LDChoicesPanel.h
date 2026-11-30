@@ -21,7 +21,6 @@ public:
     TFunction<uint64(const FLDBuildCommand&,ELDGrowthReason&)> SubmitBuild;
     // The id the next build submit will receive (0 while one is in flight); a Listen Host answers inside the call.
     TFunction<uint64()> PeekRequestId;
-    TFunction<void(const FLDBuildReceipt&,const FLDFinalModSelection&)> FinalModApplied;
     // Every result and refusal line (the HUD shows it as a toast).
     TFunction<void(const FString&)> Notify;
     // Called on every HUD refresh: the commands follow this view. Stage (the public match's build stage,
@@ -34,8 +33,6 @@ public:
     // In a rest's build window the open ring offers the rest services (respec, shop); the owning authority still admits
     // every command.
     bool IsServiceShown() const;
-    // A universal final option: commits at once.
-    bool ChooseFinalMod(int32 Index);
     // #198 rest services: respec sends at once and refuses locally with the reason it toasts.
     bool Respec();
     // The card offer (spec §6.4): a pick takes the card (installed on its form's place in the same commit when one is free,
@@ -72,9 +69,6 @@ private:
     LDHUD::FSlotKeys SlotKeys;
     LDHUD::FBuildGateView Gate;
     // The decisions the commands act on, taken from the latest view.
-    FGuid ShownFinalMod;
-    FLDFinalModSelection SubmittedFinal;
-    bool bFinalFeedbackAllowed=false;
     FGuid ShownCardOffer;
     uint64 ShownCardRevision=0;
     TArray<FName> ShownCardOptions;
@@ -86,7 +80,6 @@ private:
     bool Usable() const;
     // A request in flight.
     bool IsEngaged() const;
-    bool HasAvailableFinal() const;
     // The guards every card offer command carries (the shown offer's id and revision), or false with the toast.
     bool CardOfferCommand(ELDBuildCommandKind Kind,FLDBuildCommand& Out);
     bool IsShopOffered() const;

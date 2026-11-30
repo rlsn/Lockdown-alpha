@@ -597,7 +597,7 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
         Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Close,
             [&](const FLDGameplayWritePermit& Permit) { return Mode->ExecuteClosePhase(Permit,Error); },Error)
         && Mode->bResultLocked && !Mode->IsGameplayWriteOpen(Mode->MatchContext) && !Mode->PendingCapture.IsSet()
-        && Mode->ResultView.Reason==ELDMatchEndReason::GuardSucceeded && Mode->ResultView.Winner==Captured.Winner
+        && Mode->ResultView.Reason==ELDMatchEndReason::ScoreReached && Mode->ResultView.Winner==Captured.Winner
         && Mode->ResultView.EndedAtMs==11);
     TestTrue(TEXT("The settlement boundary completes without moving the clock"),
         Mode->FinishAuthorityStep(*Driver,Error) && !Mode->bSettlementStep && Mode->GetAuthorityNowMs()==11
@@ -764,7 +764,7 @@ bool FLDCaptureInsideStepTest::RunTest(const FString& Parameters)
         Phase(ELDCommitPhase::DeathsAndRewards,[] { return true; }) && Capture());
     TestTrue(TEXT("The owner wins at his exact resumed guard instant, before the step's boundary"),
         Mode->bResultLocked && !Mode->IsGameplayWriteOpen(Mode->MatchContext) && !Mode->PendingCapture.IsSet()
-        && Mode->ResultView.Reason==ELDMatchEndReason::GuardSucceeded && Mode->ResultView.Winner==Holder
+        && Mode->ResultView.Reason==ELDMatchEndReason::ScoreReached && Mode->ResultView.Winner==Holder
         && Mode->ResultView.EndedAtMs==8 && Mode->GetAuthorityNowMs()==10);
     return true;
 }

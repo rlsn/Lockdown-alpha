@@ -643,9 +643,9 @@ class DemoContentImport(unittest.TestCase):
             (lambda data: data["parameters"].update({"MATCH.DevelopmentSec": {"unit": "s", "value": 180}}), "UnknownField"),
             (lambda data: data["parameters"].update({"MATCH.CountdownSec": {"unit": "s", "value": 5}}), "UnknownField"),
             (lambda data: data["parameters"].update({"LIFE.RespawnSec": {"unit": "s", "value": 15}}), "UnknownField"),
-            # Spec §10-§11 (P6): the showdown ring, objectives, hotspots and hidden things stay inside their bounds.
-            (lambda data: data["parameters"]["SHOWDOWN.RingFinalRadiusCm"].update(value=1500), "InvalidGeometry"),
-            (lambda data: data["parameters"]["SHOWDOWN.RingDamageLateMaxHPRatioPerSec"].update(value=0), "NumericDomain"),
+            # Spec §10-§11 (P6): turf rush, objectives, hotspots and hidden things stay inside their bounds.
+            (lambda data: data["parameters"]["TURF.DeliveryRadiusCm"].update(value=0), "InvalidGeometry"),
+            (lambda data: data["parameters"]["TURF.DropKeepSec"].update(value=1), "InvalidTiming"),
             (lambda data: data["parameters"]["OBJECTIVE.StartSec"].update(value=70), "InvalidTiming"),
             (lambda data: data["parameters"]["OBJECTIVE.FlagSpraySec"].update(value=25), "InvalidTiming"),
             (lambda data: data["parameters"].update({"OBJECTIVE.ArenaCardOffer": 2}), "CardPool"),
@@ -764,7 +764,7 @@ class DemoContentImport(unittest.TestCase):
             return next(row for row in data["display"] if row["id"] == identity)
 
         for mutation, pattern in (
-            (lambda data: display(data, "final_cage").update(effect_key="final_cage.effect", effect_text="效果"), "UnknownField"),
+            (lambda data: display(data, "monster_dean").update(effect_key="monster_dean.effect", effect_text="效果"), "UnknownField"),
             (lambda data: display(data, "craft_q_directional").update(notes_key="craft_q_directional.notes"), "UnknownField"),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))

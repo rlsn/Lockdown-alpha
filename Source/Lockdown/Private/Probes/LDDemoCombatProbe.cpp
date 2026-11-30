@@ -1334,7 +1334,16 @@ public:
             if (Now - DeathPanAt < LDDemoCombatScenario::CombatProbeSettleSeconds) { return true; }
             const ACameraActor* View = Cast<ACameraActor>(PC.GetViewTarget());
             const float ArmLength = PC.Controls ? PC.Controls->Zoom : -1.f;
-            const FVector Expected = ALDCharacter::DefaultArmCameraPose(DeathPanPoint, ArmLength).GetLocation();
+            // A bodiless camera centre follows the walkable ground under the pan point at standing height
+            // (ULDNavigationComponent's camera tracking).
+            FVector Centre = DeathPanPoint, Ground;
+            const ULDMapRegistry* Registry = PC.GetWorld()->GetSubsystem<ULDMapRegistry>();
+            if (Registry && Registry->ResolveWalkableGround(FVector2D(DeathPanPoint), Ground, nullptr, false))
+            {
+                Centre.Z = Ground.Z + GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()
+                    + (UCharacterMovementComponent::MIN_FLOOR_DIST + UCharacterMovementComponent::MAX_FLOOR_DIST) * .5;
+            }
+            const FVector Expected = ALDCharacter::DefaultArmCameraPose(Centre, ArmLength).GetLocation();
             Check(View && ArmLength > 0 && !PC.GetPawn() && !PC.IsWorldLifeValid() && PC.CanCameraCommand()
                 && View->GetActorLocation().Equals(Expected, 1.0),
                 TEXT("DeathCamera"), TEXT("A minimap pan moves the dead owner's static camera over the map, with no body or world command"),
@@ -2216,15 +2225,11 @@ public:
         {
             return Finish();
         }
-        // The snare is a line skill (DirectionLine): it is aimed along the Host's feet to Client1's observed feet.
-        const FVector Direction = (FVector(Target->FeetCm) - ALDCombatDirector::FootOf(*Own)).GetSafeNormal2D();
-        if (Direction.IsNearlyZero())
-        {
-            return Fail(TEXT("Skills"), TEXT("The Host has no planar aim at Client1's observed feet"));
-        }
+        // The snare is the targeted delivery: it locks on Client1's observed handle.
         FLDCombatTarget Aim;
-        Aim.Kind = ELDCombatTargetKind::Direction;
-        Aim.Direction = Direction;
+        Aim.Kind = ELDCombatTargetKind::Unit;
+        Aim.Observed = Target->Handle;
+        Aim.ObservationEpoch = Target->ObservationEpoch;
         const FVector Point = FVector(Target->FeetCm);
         HitBeforeMs = Victim->Cues.LastHitAtMs;
         if (!ArmAndConfirm(PC, Snare, Aim, &Point)) { return Finish(); }

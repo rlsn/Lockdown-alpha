@@ -120,7 +120,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
             }
             Seat.HostCards[Host].Add(Icon(Card.DefinitionId,EItem::Card,Row.FinalLevel));
         }
-        if(!Row.Build.FinalMod.IsNone()){Seat.Final=Icon(Row.Build.FinalMod,EItem::FinalMod,Row.FinalLevel);Seat.FinalName=LDHUD::ContentName(Content,Row.Build.FinalMod.ToString());}
+        Seat.TurfScore=Row.TurfScore;
         Seat.Points=Row.Build.StatPoints;
         if(Seat.bWinner){WinnerSeat=Index;}
         if(Seat.bSelf)
@@ -134,7 +134,6 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
                 Phase.Label=Beat==0?FString(TEXT("开局")):Beat>FLDTimelineParameters::TimedSegments?FString(TEXT("终局")):FString::Printf(TEXT("R%d"),Beat);
                 for(const FLDResultBuildActive& Skill:Growth.Skills){Phase.Icons.Add(Icon(Skill.DefinitionId,EItem::Active,Row.FinalLevel));}
                 for(FName Card:Growth.AcquiredCards){Phase.Icons.Add(Icon(Card,EItem::Card,Row.FinalLevel));}
-                if(!Growth.FinalMod.IsNone()){Phase.Icons.Add(Icon(Growth.FinalMod,EItem::FinalMod,Row.FinalLevel));}
             }
         }
         Brush(FString::Printf(TEXT("seat_%d"),Index),LDUIBackgrounds::SeatAsset(Index));
@@ -365,13 +364,12 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             HostRow(ColA,Own,Host,Y);HostRow(ColB,Other,Host,Y);
         }
         const float ModY=242.f+5*62.f;
-        Text(Layer+2,TEXT("改"),Label(24.f),At(1262.f,ModY+25.f),LDBroadcast::Grey);
+        Text(Layer+2,TEXT("徽"),Label(24.f),At(1262.f,ModY+25.f),LDBroadcast::Grey);
         for(const TPair<float,const FSeat*>& Column:{TPair<float,const FSeat*>(ColA,Own),TPair<float,const FSeat*>(ColB,Other)})
         {
             if(!Column.Value){continue;}
-            if(Column.Value->Final.IconId.IsEmpty()){Text(Layer+2,TEXT("未改装"),Label(18.f,false),At(Column.Key,ModY+25.f),LDBroadcast::Mute);continue;}
-            Tile(Layer+2,Column.Value->Final,Column.Key,ModY,50.f);
-            Text(Layer+3,Column.Value->FinalName,Label(18.f,false),At(Column.Key+60.f,ModY+25.f),LDBroadcast::White);
+            Text(Layer+2,FString::Printf(TEXT("交付 %d"),Column.Value->TurfScore),Label(18.f,false),At(Column.Key,ModY+25.f),
+                Column.Value->TurfScore>0?LDBroadcast::White:LDBroadcast::Mute);
         }
         // The stat points: the own (orange) over the other's (gold or white), against the keystone line.
         for(int32 Stat=0;Stat<StatNames.Num();++Stat)
@@ -422,11 +420,6 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         {
             const LDHUD::FActiveCardView Face=LDHUD::ActiveCard(Item.Id,Catalog,Stats);
             Name=Face.Name;Meta=Face.Cost.IsEmpty()?FString(TEXT("主动技能")):FString(TEXT("主动技能 · "))+Face.Cost;Body=Face.SentencePlain;
-        }
-        else
-        {
-            Name=LDHUD::ContentName(Catalog,Item.Id.ToString());Meta=TEXT("终局改装");
-            LDHUD::ContentText(Catalog,Item.Id.ToString(),true,Body);
         }
         const FSlateFontInfo BodyFont=Label(20.f,false);
         const float W=460.f;

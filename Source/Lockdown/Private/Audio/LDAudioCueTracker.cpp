@@ -76,7 +76,7 @@ void FLDAudioCueTracker::ObservePublic(const FLDAudioFrame& Frame, TArray<ELDAud
     {
         if (Public->Phase == ELDMatchPhase::Development || Public->Phase == ELDMatchPhase::CaptureOpen)
         {
-            for (const int64 At : {Public->Showdown.ClosureAtMs, Public->Showdown.RespawnsCloseAtMs, Public->Showdown.EndsAtMs - 10000})
+            for (const int64 At : {Public->Showdown.EndsAtMs - 10000})
             {
                 if (ShowdownSeenAtMs < At && Frame.NowMs >= At)
                 { LDAudio::AddUnique(Out, ELDAudioCue::CaptureContested); }

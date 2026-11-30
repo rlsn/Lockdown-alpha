@@ -8336,78 +8336,6 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "final_cage.description",
-      "description_text": "你喷上涂鸦的瞬间，喷漆区边界升起围栏：圈内出不去、圈外进不来，远程与范围技能照常穿过。",
-      "icon_id": "icon_final_cage",
-      "id": "final_cage",
-      "name_key": "final_cage.name",
-      "name_text": "铁笼",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "final_carry_flag.description",
-      "description_text": "你是涂鸦主人期间，旗杆与喷漆区跟着你走；你倒下或被覆盖时旗杆留在原地。",
-      "icon_id": "icon_final_carry_flag",
-      "id": "final_carry_flag",
-      "name_key": "final_carry_flag.name",
-      "name_text": "扛旗跑路",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "final_clear_out.description",
-      "description_text": "旗杆解锁后，其他参赛者全部同时倒下而你还活着的那一刻立即获胜。",
-      "icon_id": "icon_final_clear_out",
-      "id": "final_clear_out",
-      "name_key": "final_clear_out.name",
-      "name_text": "清场",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "final_double_yellow.description",
-      "description_text": "你是主旗杆涂鸦主人期间，喷漆区缩小。",
-      "icon_id": "icon_final_double_yellow",
-      "id": "final_double_yellow",
-      "name_key": "final_double_yellow.name",
-      "name_text": "双黄线",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "final_hit_and_run.description",
-      "description_text": "累计成功喷漆满规定次数即获胜；你的涂鸦不计守护、喷上后很快褪色，离开喷漆区后才能再喷。",
-      "icon_id": "icon_final_hit_and_run",
-      "id": "final_hit_and_run",
-      "name_key": "final_hit_and_run.name",
-      "name_text": "打一枪换个地方",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "final_kill_seconds.description",
-      "description_text": "每击杀一名参赛者获得一段守护时间，你是涂鸦主人时同时计入当前守护。",
-      "icon_id": "icon_final_kill_seconds",
-      "id": "final_kill_seconds",
-      "name_key": "final_kill_seconds.name",
-      "name_text": "人头换秒",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "final_private_pole.description",
-      "description_text": "终局入场口旁立起一根只有你能喷的小旗杆，守满即胜；别人进它的喷漆区会冻结守护。",
-      "icon_id": "icon_final_private_pole",
-      "id": "final_private_pole",
-      "name_key": "final_private_pole.name",
-      "name_text": "私人旗杆",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "final_usurp.description",
-      "description_text": "击杀主旗杆的涂鸦主人时，涂鸦立即归你并继承他当前的守护进度。",
-      "icon_id": "icon_final_usurp",
-      "id": "final_usurp",
-      "name_key": "final_usurp.name",
-      "name_text": "篡位",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "knockback.description",
       "description_text": "被一股力推出去：飞出去的这一小会儿不能移动、冲刺、普攻和放技能。",
       "icon_id": "icon_knockback",
@@ -8930,75 +8858,6 @@
       "namespace": "DemoContent"
     }
   ],
-  "final_mods": [
-    {
-      "duration": {
-        "ms": 5000,
-        "unit": "ms"
-      },
-      "hp": {
-        "p2": 60000,
-        "unit": "hp"
-      },
-      "id": "final_cage",
-      "native_id": 30
-    },
-    {
-      "id": "final_carry_flag",
-      "native_id": 29
-    },
-    {
-      "id": "final_clear_out",
-      "native_id": 26
-    },
-    {
-      "id": "final_double_yellow",
-      "native_id": 32,
-      "radius": {
-        "denominator": 1,
-        "numerator": 220,
-        "unit": "cm"
-      }
-    },
-    {
-      "fade": {
-        "ms": 4000,
-        "unit": "ms"
-      },
-      "id": "final_hit_and_run",
-      "native_id": 25,
-      "sprays": 4
-    },
-    {
-      "guard": {
-        "ms": 3000,
-        "unit": "ms"
-      },
-      "id": "final_kill_seconds",
-      "native_id": 27
-    },
-    {
-      "guard": {
-        "ms": 28000,
-        "unit": "ms"
-      },
-      "id": "final_private_pole",
-      "native_id": 31,
-      "radius": {
-        "denominator": 1,
-        "numerator": 280,
-        "unit": "cm"
-      },
-      "spray": {
-        "ms": 3500,
-        "unit": "ms"
-      }
-    },
-    {
-      "id": "final_usurp",
-      "native_id": 28
-    }
-  ],
   "formulas": {
     "AttackIntervalMs": "CeilReciprocalMs",
     "AttackMoveAcquireRadius": "MinVisionTwiceAttackRange",
@@ -9252,25 +9111,17 @@
       "ms": 11000,
       "unit": "ms"
     },
-    "CAPTURE.GuardCheckpointSec": {
-      "ms": 10000,
-      "unit": "ms"
-    },
-    "CAPTURE.GuardResumeSec": {
-      "ms": 8000,
-      "unit": "ms"
-    },
     "CAPTURE.GuardSec": {
-      "ms": 20000,
+      "ms": 6000,
       "unit": "ms"
     },
     "CAPTURE.RadiusCm": {
       "denominator": 1,
-      "numerator": 450,
+      "numerator": 400,
       "unit": "cm"
     },
     "CAPTURE.SpraySec": {
-      "ms": 3500,
+      "ms": 2000,
       "unit": "ms"
     },
     "CARDS.CapacityBase": 6,
@@ -10234,10 +10085,6 @@
       "ms": 30000,
       "unit": "ms"
     },
-    "REST.FinalBuildSec": {
-      "ms": 65000,
-      "unit": "ms"
-    },
     "REST.OpeningBuildSec": {
       "ms": 35000,
       "unit": "ms"
@@ -10301,32 +10148,20 @@
       "bp": 18000,
       "unit": "ratio"
     },
-    "SHOWDOWN.ClosureStartsSec": {
-      "ms": 75000,
-      "unit": "ms"
-    },
     "SHOWDOWN.DurationSec": {
-      "ms": 150000,
-      "unit": "ms"
-    },
-    "SHOWDOWN.FirstRespawnSec": {
-      "ms": 18000,
+      "ms": 300000,
       "unit": "ms"
     },
     "SHOWDOWN.GuardRatchetSec": [
       {
-        "ms": 7000,
+        "ms": 3000,
         "unit": "ms"
       },
       {
-        "ms": 14000,
+        "ms": 4500,
         "unit": "ms"
       }
     ],
-    "SHOWDOWN.KillGuardBonusSec": {
-      "ms": 4000,
-      "unit": "ms"
-    },
     "SHOWDOWN.KillHealMaxHPRatio": {
       "bp": 3500,
       "unit": "ratio"
@@ -10335,48 +10170,13 @@
       "p2": 5000,
       "unit": "momentum"
     },
-    "SHOWDOWN.RespawnCutoffSec": {
-      "ms": 90000,
-      "unit": "ms"
-    },
-    "SHOWDOWN.RespawnLimit": 2,
-    "SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec": {
-      "bp": 500,
-      "unit": "ratio"
-    },
-    "SHOWDOWN.RingDamageLateMaxHPRatioPerSec": {
-      "bp": 1200,
-      "unit": "ratio"
-    },
-    "SHOWDOWN.RingDamageTickSec": {
-      "ms": 250,
-      "unit": "ms"
-    },
-    "SHOWDOWN.RingFinalRadiusCm": {
-      "denominator": 1,
-      "numerator": 600,
-      "unit": "cm"
-    },
-    "SHOWDOWN.RingPreviewSec": {
-      "ms": 10000,
-      "unit": "ms"
-    },
-    "SHOWDOWN.RingRadiusCm": {
-      "denominator": 1,
-      "numerator": 1800,
-      "unit": "cm"
-    },
-    "SHOWDOWN.SecondRespawnSec": {
-      "ms": 24000,
-      "unit": "ms"
-    },
     "SHOWDOWN.SprayRatchetSec": [
       {
-        "ms": 1150,
+        "ms": 1000,
         "unit": "ms"
       },
       {
-        "ms": 2300,
+        "ms": 1500,
         "unit": "ms"
       }
     ],
@@ -10580,6 +10380,33 @@
       "ms": 800,
       "unit": "ms"
     },
+    "TURF.CooldownSec": {
+      "ms": 12000,
+      "unit": "ms"
+    },
+    "TURF.DeliverSec": {
+      "ms": 1500,
+      "unit": "ms"
+    },
+    "TURF.DeliveryRadiusCm": {
+      "denominator": 1,
+      "numerator": 250,
+      "unit": "cm"
+    },
+    "TURF.DropKeepSec": {
+      "ms": 15000,
+      "unit": "ms"
+    },
+    "TURF.PickupRadiusCm": {
+      "denominator": 1,
+      "numerator": 150,
+      "unit": "cm"
+    },
+    "TURF.RespawnSec": {
+      "ms": 8000,
+      "unit": "ms"
+    },
+    "TURF.WinScore": 3,
     "UNIT.BasicAttackRangeCm": {
       "denominator": 1,
       "numerator": 250,

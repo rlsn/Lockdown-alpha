@@ -112,7 +112,7 @@ namespace LDBuildRing
         FString Value;
         int32 Source=INDEX_NONE;
     };
-    enum class EBatch : uint8 { None, Final, Card };
+    enum class EBatch : uint8 { None, Card };
     struct FOption
     {
         FName Id;

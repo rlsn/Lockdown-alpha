@@ -34,7 +34,7 @@ enum class ELDAudioCue : uint8
     UIHover,
     // Build workshop moments (APP_SPEC §7 构筑): a component picked up, installed (after its receipt) or refused, the
     // workshop opening and closing, the offer cards dealt, an active chosen (after its receipt), a component received, a
-    // point added, a hold confirm charging and the final mod locked (after its receipt).
+    // point added and a hold confirm charging. 33 (the final mod locked) is retired.
     UIPickup,
     UIInstall,
     UIReject,
@@ -45,9 +45,8 @@ enum class ELDAudioCue : uint8
     UIGain,
     UIAddPoint,
     UIHoldCharge,
-    UIFinalLock,
     // Two local layers of the owner's confirmed hit, not the sound of the owner's body being hit.
-    SelfDealtImpact,
+    SelfDealtImpact = 34,
     SelfDealtAccent,
     // #345 tactical combat & workshop audio cues: parry counter-shock, world pickup, and a card copy stacked onto one in place.
     // 36 (the own perfect dodge) is retired.
@@ -169,7 +168,7 @@ namespace LDAudio
     LOCKDOWN_API ELDAudioCue GroundLoopCue(uint8 Kind);
 
     // Retired numbers below Count, which are not cues.
-    inline constexpr int32 RetiredCueCount = 7;
+    inline constexpr int32 RetiredCueCount = 8;
     // Playable cues: every number between None and Count except the retired ones.
     inline constexpr int32 CueCount = int32(ELDAudioCue::Count) - 1 - RetiredCueCount;
     LOCKDOWN_API bool IsPlayableCue(ELDAudioCue Cue);

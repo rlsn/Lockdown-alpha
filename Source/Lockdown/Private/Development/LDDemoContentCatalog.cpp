@@ -224,7 +224,6 @@ FLDDemoContentSnapshot::FLDDemoContentSnapshot(FLDDemoContentDefinitions&& In) :
     BuildIndex(Definitions.Abilities, AbilityIndex);
     BuildIndex(Definitions.Stats, StatIndex);
     BuildIndex(Definitions.Cards, CardIndex);
-    BuildIndex(Definitions.FinalMods, FinalModIndex);
     BuildIndex(Definitions.Monsters, MonsterIndex);
     BuildIndex(Definitions.Display, DisplayIndex);
     for (const TPair<FString, int32>& Pair : AbilityIndex) { AbilityNameIndex.Add(FName(*Pair.Key), Pair.Value); }
@@ -261,11 +260,6 @@ bool FLDDemoContentSnapshot::FindStat(const FString& Id, const FLDDemoStatDefini
 bool FLDDemoContentSnapshot::FindCard(const FString& Id, const FLDDemoCardDefinition*& Out, FString& Error) const
 {
     return Find(Definitions.Cards, CardIndex, Id, Out, Error);
-}
-
-bool FLDDemoContentSnapshot::FindFinalMod(const FString& Id, const FLDDemoFinalModDefinition*& Out, FString& Error) const
-{
-    return Find(Definitions.FinalMods, FinalModIndex, Id, Out, Error);
 }
 
 bool FLDDemoContentSnapshot::FindMonster(const FString& Id, const FLDDemoMonsterDefinition*& Out, FString& Error) const

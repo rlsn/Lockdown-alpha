@@ -275,8 +275,6 @@ struct FLDBuildProjectionInput
     TArray<FLDLearnedActiveValue> Actives;
     // Installed cards (FLDAttributeBuildValues::Cards), sorted by serial.
     TArray<FLDInstalledCardValue> Cards;
-    // The taken final mod, recorded for the build blueprint only: combat reads nothing from it.
-    FLDFinalModSelection FinalMod;
     // DEV test layer (FLDAttributeBuildValues::DevBonuses). Combat owns it: a Growth build change never names it and
     // keeps the installed one; only ALDCombatDirector::DevSetAttribute changes it, without a build revision.
     TArray<FLDDemoStatBonus> DevBonuses;

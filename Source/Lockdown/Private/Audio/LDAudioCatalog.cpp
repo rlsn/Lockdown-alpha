@@ -15,7 +15,7 @@ namespace
         TEXT("UIClick"), TEXT("SelfShieldHit"), nullptr, nullptr, nullptr, TEXT("SelfShieldBreak"),
         TEXT("SelfDash"), TEXT("UIHover"), TEXT("UIPickup"), TEXT("UIInstall"), TEXT("UIReject"), TEXT("UIWorkshopOpen"),
         TEXT("UIWorkshopClose"), TEXT("UIOfferDeal"), TEXT("UIChoose"), TEXT("UIGain"), TEXT("UIAddPoint"), TEXT("UIHoldCharge"),
-        TEXT("UIFinalLock"), TEXT("SelfDealtImpact"), TEXT("SelfDealtAccent"),
+        nullptr, TEXT("SelfDealtImpact"), TEXT("SelfDealtAccent"),
         nullptr, TEXT("SelfParry"), TEXT("SelfPickup"), TEXT("UIMedalFuse"),
         TEXT("SwingLight"), TEXT("SwingFinisher"), TEXT("HitBasic"), TEXT("HitFinisher"), TEXT("HitElectric"), TEXT("HitFire"),
         TEXT("HitWater"), TEXT("HitMagic"), TEXT("CastCharge"), TEXT("CastRelease"), TEXT("SelfDealtCrit"), TEXT("SelfDealtKill"),

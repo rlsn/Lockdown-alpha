@@ -31,14 +31,6 @@ bool FLDCaptureCircle::Contains(const FVector& FootCm, const FLDNativeSupportSam
     return Supports(Support) && CaptureDistanceSquaredXY(FootCm, CenterCm) <= RadiusCm * RadiusCm;
 }
 
-void LDCaptureCircle::FinalZone(const FLDFinalZoneInput& In, FVector2D& OutCentreCm, double& OutRadiusCm)
-{
-    const ELDDemoFinalModId Mod = static_cast<ELDDemoFinalModId>(In.OwnerMod);
-    OutCentreCm = Mod == ELDDemoFinalModId::FinalCarryFlag && In.OwnerFootCm.IsSet() && !In.bCageStanding
-        ? In.OwnerFootCm.GetValue() : In.CurrentCm;
-    OutRadiusCm = Mod == ELDDemoFinalModId::FinalDoubleYellow ? In.DoubleYellowRadiusCm : In.BaseRadiusCm;
-}
-
 bool LDCaptureCircle::Resolve(const ULDMapRegistry& Registry, const FLDDemoContentSnapshot& Content,
     FLDCaptureCircle& Out, FString& Error)
 {

@@ -131,6 +131,7 @@ bool LDGrowthWire::IsRetiredBuildKind(ELDBuildCommandKind Kind)
     case ELDBuildCommandKind::SkipActiveOffer:
     case ELDBuildCommandKind::RankUpSkill:
     case ELDBuildCommandKind::SellBlueprint:
+    case ELDBuildCommandKind::FinalMod:
         return true;
     default:
         return false;
@@ -225,8 +226,6 @@ const TCHAR* LDGrowthWire::ReasonName(ELDGrowthReason Reason)
     case ELDGrowthReason::NoRewardPKArena: return TEXT("NoRewardPKArena");
     case ELDGrowthReason::PKAwardDuplicate: return TEXT("PKAwardDuplicate");
     case ELDGrowthReason::FieldRewardDuplicate: return TEXT("FieldRewardDuplicate");
-    case ELDGrowthReason::FinalLocked: return TEXT("FinalLocked");
-    case ELDGrowthReason::NoFinalMod: return TEXT("NoFinalMod");
     case ELDGrowthReason::NoCardOffer: return TEXT("NoCardOffer");
     case ELDGrowthReason::NoReroll: return TEXT("NoReroll");
     case ELDGrowthReason::NotInOffer: return TEXT("NotInOffer");

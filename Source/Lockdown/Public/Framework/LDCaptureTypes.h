@@ -12,17 +12,17 @@
 
 // Spray zone state. Solo: exactly one effective contender is inside and he is not the graffiti owner, so he sprays.
 // Contested: two or more effective contenders are inside. Guarded: the graffiti owner is the only one inside; he
-// never sprays his own graffiti.
+// never sprays his own graffiti. Cooling (Turf Rush): the turf minted an emblem and waits to reopen; nothing progresses.
 UENUM()
-enum class ELDCircleState : uint8 { NotOpen, Empty, Solo, Contested, Guarded };
+enum class ELDCircleState : uint8 { NotOpen, Empty, Solo, Contested, Guarded, Cooling };
 
-// How the current graffiti came to its owner: a completed spray, or final_usurp taking it over with its guard.
+// How the current graffiti came to its owner: a completed spray.
 UENUM()
-enum class ELDGraffitiCause : uint8 { None, Sprayed, Usurped };
-
+enum class ELDGraffitiCause : uint8 { None, Sprayed };
+// Turf Rush (App Spec §2.2): ScoreReached = a contender delivered the winning score; ScoreTimeout = the final field ran out
+// and the objective standing chose the champion; NoChampion = nobody qualified or a tie.
 UENUM()
-// SprayCount (final_hit_and_run) and ClearOut (final_clear_out) are a final mod's alternative win; appended.
-enum class ELDMatchEndReason : uint8 { None, GuardSucceeded, HostEnded, ObjectiveTimeout, NoChampion, SprayCount, ClearOut };
+enum class ELDMatchEndReason : uint8 { None, ScoreReached, HostEnded, ScoreTimeout, NoChampion };
 
 // Public cause class of a contender death. Never names the fatal skill, item or build.
 UENUM()
@@ -117,34 +117,57 @@ struct FLDBossView
     UPROPERTY() int64 DownAtMs = 0;
 };
 
-// One contender's final mod, public to every connection once the final field begins (App Spec §2.1).
+// Turf Rush (App Spec §2.2): one turf, public to every connection. Same state meaning as the main flagpole fields of
+// FLDPublicMatchView; Cooling lasts until CoolUntilMs, keeping the owner. OwnerPresentation is the owner's roster slot.
 USTRUCT()
-struct FLDFinalModHolderView
+struct FLDTurfView
 {
     GENERATED_BODY()
-    UPROPERTY() FGuid Contender;
-    UPROPERTY() FName Mod;
-};
-
-// A private flagpole (final_private_pole), public like the main one: only Holder sprays it; anyone else inside freezes
-// his guard. Same state meaning as the main flagpole fields of FLDPublicMatchView.
-USTRUCT()
-struct FLDPrivatePoleView
-{
-    GENERATED_BODY()
-    UPROPERTY() FGuid Holder;
-    // The holder's public identity slot (his start roster position), the tint of his graffiti on it.
-    UPROPERTY() uint8 Presentation = 0;
+    UPROPERTY() uint8 Index = 0;
     UPROPERTY() FVector CentreCm = FVector::ZeroVector;
     UPROPERTY() float RadiusCm = 0;
     UPROPERTY() ELDCircleState CircleState = ELDCircleState::NotOpen;
-    // Solo: the holder's spray instant; Contested with his paused progress: that progress.
+    UPROPERTY() FGuid Occupier;
+    UPROPERTY() int64 SoloSinceMs = 0;
     UPROPERTY() int64 DueAtMs = 0;
     UPROPERTY() int64 PausedProgressMs = 0;
-    UPROPERTY() bool bGraffiti = false;
+    UPROPERTY() FGuid Owner;
+    UPROPERTY() uint8 OwnerPresentation = 0;
     UPROPERTY() int64 GuardDueAtMs = 0;
     UPROPERTY() int64 GuardKeptMs = 0;
-    UPROPERTY() int64 GuardMs = 0;
+    UPROPERTY() int64 CoolUntilMs = 0;
+};
+
+// A delivery gate of the final arena.
+USTRUCT()
+struct FLDDeliveryGateView
+{
+    GENERATED_BODY()
+    UPROPERTY() FVector CentreCm = FVector::ZeroVector;
+    UPROPERTY() float RadiusCm = 0;
+};
+
+// An emblem: carried (Carrier valid, PositionCm his foot at the last public refresh; DeliverDueAtMs while he stands in a
+// gate) or on the ground until ExpireAtMs. A carrier's marker never makes his body visible or targetable.
+USTRUCT()
+struct FLDEmblemView
+{
+    GENERATED_BODY()
+    UPROPERTY() uint64 Serial = 0;
+    UPROPERTY() uint8 SourceTurf = 0;
+    UPROPERTY() FGuid Carrier;
+    UPROPERTY() FVector PositionCm = FVector::ZeroVector;
+    UPROPERTY() int64 ExpireAtMs = 0;
+    UPROPERTY() int64 DeliverDueAtMs = 0;
+};
+
+// Every contender's delivered score in roster order (final field only).
+USTRUCT()
+struct FLDTurfScoreView
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid Contender;
+    UPROPERTY() int32 Score = 0;
 };
 
 // Whole-room spray and guard state. It names at most the spray progress holder and the graffiti owner and never
@@ -191,22 +214,11 @@ struct FLDPublicMatchView
     // #198 session D: the current rest's PK (Serial 0: none); public like the sign-ups.
     UPROPERTY() FLDPKView PK;
     UPROPERTY() FLDShowdownView Showdown;
-    UPROPERTY() int64 OwnerBankedGuardMs = 0;
-    // Final field only. The main flagpole's current spray zone: final_carry_flag moves it with its owner,
-    // final_double_yellow shrinks it while its holder owns the graffiti.
-    UPROPERTY() FVector PoleCentreCm = FVector::ZeroVector;
-    UPROPERTY() float PoleRadiusCm = 0;
-    // final_hit_and_run: the instant the owner's guardless graffiti fades; 0 otherwise.
-    UPROPERTY() int64 FadeAtMs = 0;
-    // final_cage: the fence on the spray zone boundary stands until CageUntilMs (0: none).
-    UPROPERTY() int64 CageUntilMs = 0;
-    UPROPERTY() FVector CageCentreCm = FVector::ZeroVector;
-    UPROPERTY() float CageRadiusCm = 0;
-    // Its integrity: the share of its durability (`hp`) hostile hits across it have not yet worn down (1..10000; 0 = none).
-    UPROPERTY() int32 CageIntegrityBp = 0;
-    // Every contender's final mod, in roster order (final field only).
-    UPROPERTY() TArray<FLDFinalModHolderView> FinalMods;
-    UPROPERTY() TArray<FLDPrivatePoleView> PrivatePoles;
+    // Turf Rush, final field only: the turfs, the delivery gates, the emblems out and every contender's score.
+    UPROPERTY() TArray<FLDTurfView> Turfs;
+    UPROPERTY() TArray<FLDDeliveryGateView> Gates;
+    UPROPERTY() TArray<FLDEmblemView> Emblems;
+    UPROPERTY() TArray<FLDTurfScoreView> Scores;
     // Spec §11.1/§10.3/§11.3 (P6): the match's daily modifiers, the current (or last) mid-field objective and the delivery
     // lockers out now.
     UPROPERTY() TArray<ELDDailyModifier> DailyModifiers;
@@ -247,7 +259,6 @@ struct FLDResultBuild
    UPROPERTY() TArray<FLDResultBuildActive> Actives;
    // Installed cards by serial; copies of one card are separate rows.
    UPROPERTY() TArray<FLDResultBuildCard> Cards;
-   UPROPERTY() FName FinalMod;
    // Allocated 5-stat points in design order (#331).
    UPROPERTY() TArray<int32> StatPoints;
 };
@@ -280,7 +291,6 @@ struct FLDResultGrowthPhase
     UPROPERTY() int64 RefreshedShop = 0;
     UPROPERTY() TArray<FLDResultBuildActive> Skills;
     UPROPERTY() TArray<FName> AcquiredCards;
-    UPROPERTY() FName FinalMod;
 };
 
 USTRUCT()
@@ -317,6 +327,8 @@ struct FLDResultRow
     UPROPERTY() uint64 Assists = 0;
     UPROPERTY() int64 BankedGuardMs = 0;
     UPROPERTY() uint32 CompletedSprays = 0;
+    // Turf Rush: emblems delivered.
+    UPROPERTY() int32 TurfScore = 0;
     UPROPERTY() FLDResultBuild Build;
     UPROPERTY() FLDResultCombat Combat;
     // Opening and R1–R3 include the following field segment. The last entry is the final field.

@@ -1352,13 +1352,11 @@ bool FLDDemoOpponentProbe::Tick()
         const FLDResultView& Result = Public->MatchResult;
         if (Result.Generation != View.Generation || Result.ResultId != View.ResultId) { return true; }
         const FLDResultRow* Winner = Result.Rows.FindByPredicate([&Result](const FLDResultRow& Row) { return Row.ContenderId == Result.Winner; });
-        // An opponent AI wins at the flagpole: by guarding its graffiti (the public end view still names it as the owner) or
-        // by reaching the spray count first, the approved second win condition.
+        // An opponent AI wins Turf Rush by delivering the winning score (or holding the best objective standing at the end).
         const bool bAIWinner = Winner && Winner->Kind == ELDContenderKind::OpponentAI && OpponentIds.Contains(Result.Winner);
-        const bool bGuarded = Result.Reason == ELDMatchEndReason::GuardSucceeded && View.GraffitiOwner == Result.Winner
-            && View.GuardDueAtMs == Result.EndedAtMs;
-        Check(bAIWinner && (bGuarded || Result.Reason == ELDMatchEndReason::SprayCount),
-            TEXT("An opponent AI wins the match at the flagpole, by guarding its graffiti or by its spray count"));
+        Check(bAIWinner && Winner->TurfScore > 0
+            && (Result.Reason == ELDMatchEndReason::ScoreReached || Result.Reason == ELDMatchEndReason::ScoreTimeout),
+            TEXT("An opponent AI wins Turf Rush by its delivered emblems"));
         Check(Result.Rows.Num() == HumanCount + OpponentCount && !Result.Rows.ContainsByPredicate([](const FLDResultRow& Row)
             { return Row.FinalLevel < 1 || Row.bLeft; }), TEXT("The frozen result lists all six contenders with committed final levels"));
         Summary->SetStringField(TEXT("winner"), Result.Winner.ToString(EGuidFormats::Digits));

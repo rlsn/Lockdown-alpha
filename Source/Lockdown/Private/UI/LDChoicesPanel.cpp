@@ -20,7 +20,7 @@ void ULDChoicesPanel::OpenPanel()
 bool ULDChoicesPanel::ClosePanel()
 {
     // Closing only closes the ring: the offers and any submitted request keep their state.
-    bOpen=false;bFinalFeedbackAllowed=false;
+    bOpen=false;
     Fold.Closed();Refresh();return true;
 }
 bool ULDChoicesPanel::IsServiceShown() const
@@ -37,7 +37,6 @@ void ULDChoicesPanel::MarkOpenedAutomatically()
 }
 void ULDChoicesPanel::UpdateFold(bool bOwnHit)
 {
-    if(bOwnHit){bFinalFeedbackAllowed=false;}
     // #222: only an automatic opening folds by itself; a ring the player opened stays, in combat and in a PK too.
     if(bOpen&&Fold.ShouldFold(UiNow(),IsEngaged(),bOwnHit))
     {
@@ -53,11 +52,6 @@ bool ULDChoicesPanel::Usable() const
 {
     return Latest.bValid&&LatestMatch!=0&&Latest.Generation==LatestMatch&&Latest.Life==LatestLife;
 }
-bool ULDChoicesPanel::HasAvailableFinal() const
-{
-    return Usable()&&Latest.bFinalModPending
-        &&(Latest.FinalModOptions.Num()==3||Latest.FinalModOptions.Num()==4);
-}
 void ULDChoicesPanel::Present(const FLDProgressionView& View,uint32 Match,uint32 Life,ELDLifePhase LifePhase,LDProgression::EMatchStage Stage,
     const FLDDemoContentDefinitions* Content,const LDHUD::FSlotKeys& Keys)
 {
@@ -69,7 +63,6 @@ void ULDChoicesPanel::Present(const FLDProgressionView& View,uint32 Match,uint32
 void ULDChoicesPanel::Refresh()
 {
     // The ring shows exactly the current view: the guards every command carries follow it.
-    ShownFinalMod=HasAvailableFinal()?Latest.FinalModOfferId:FGuid();
     const bool bCards=Usable()&&Latest.bHasCardOffer&&!Latest.CardOffer.Options.IsEmpty();
     ShownCardOffer=bCards?Latest.CardOffer.OfferId:FGuid();ShownCardRevision=bCards?Latest.CardOffer.OfferRevision:0;
     ShownCardOptions=bCards?Latest.CardOffer.Options:TArray<FName>();
@@ -142,20 +135,6 @@ bool ULDChoicesPanel::SkipCardOffer()
 {
     FLDBuildCommand Command;
     return CardOfferCommand(ELDBuildCommandKind::SkipCards,Command)&&Send(Command);
-}
-bool ULDChoicesPanel::ChooseFinalMod(int32 Index)
-{
-    if(!Usable()||!Latest.bFinalModPending||!Latest.FinalModOptions.IsValidIndex(Index)||Latest.FinalModOfferId!=ShownFinalMod){return false;}
-    if(PendingRequest){Tell(TEXT("上一个请求仍在处理中。"));return false;}
-    if(!Gate.bCanFinalMod){Tell(TEXT("没有提交：")+Gate.FinalModBlocked);return false;}
-    const FName Option=Latest.FinalModOptions[Index];
-    FLDBuildCommand Command;
-    Command.Kind=ELDBuildCommandKind::FinalMod;Command.OfferId=ShownFinalMod;Command.Slot=FLDBuildCommand::AnySlot;
-    if(!FLDDefinitionWire::Encode(Option,Command.Option)){Tell(TEXT("没有提交：终局改装标识无效。"));return false;}
-    SubmittedFinal.DefinitionId=Option;
-    bFinalFeedbackAllowed=bOpen;
-    if(Send(Command)){return true;}
-    SubmittedFinal=FLDFinalModSelection();bFinalFeedbackAllowed=false;return false;
 }
 FString ULDChoicesPanel::RespecRefusal() const
 {
@@ -241,7 +220,6 @@ bool ULDChoicesPanel::Send(FLDBuildCommand Command)
 void ULDChoicesPanel::FinishRequest()
 {
     PendingRequest=0;
-    SubmittedFinal=FLDFinalModSelection();bFinalFeedbackAllowed=false;
     Refresh();
     // Every result reaches the player as a toast, whether the ring is open or not.
     Tell(ResultLine);ResultLine.Reset();
@@ -249,20 +227,8 @@ void ULDChoicesPanel::FinishRequest()
 void ULDChoicesPanel::ShowFinal(const FLDBuildReceipt& Receipt)
 {
     ResultLine=LDHUD::BuildReceiptText(Receipt,LatestContent,SlotKeys);
-    // The moments the receipt confirms get their cue: the final mod locked, a refusal.
-    if(Receipt.Header.Outcome==ELDReceiptOutcome::Applied)
-    {
-        if(Receipt.Kind==ELDBuildCommandKind::FinalMod)
-        {
-            if(LDHUD::AppliedFinalFeedback(Receipt,LatestMatch,LatestLife,PendingRequest,SubmittedFinal.DefinitionId))
-            {
-                LDWidgets::PlayCue(this,ELDAudioCue::UIFinalLock);
-                if(bFinalFeedbackAllowed&&FinalModApplied){FinalModApplied(Receipt,SubmittedFinal);}
-            }
-            else{UE_LOG(LogLDUI,Warning,TEXT("LD_UI_FINAL_RECEIPT_MISMATCH Receipt does not match the submitted final mod and life."));}
-        }
-    }
-    else{LDWidgets::PlayCue(this,ELDAudioCue::UIReject);}
+    // A refusal gets its cue.
+    if(Receipt.Header.Outcome!=ELDReceiptOutcome::Applied){LDWidgets::PlayCue(this,ELDAudioCue::UIReject);}
 }
 // The pending entry clears exactly when the controller releases its in-flight request: a final submit answer, an
 // unreserved rejection, or a final/expired receipt. Other answers only explain the wait.

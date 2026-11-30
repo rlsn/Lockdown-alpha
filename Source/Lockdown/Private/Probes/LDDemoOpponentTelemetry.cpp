@@ -41,12 +41,10 @@ const TCHAR* ReasonName(ELDMatchEndReason Reason)
 {
     switch (Reason)
     {
-    case ELDMatchEndReason::GuardSucceeded: return TEXT("GuardSucceeded");
+    case ELDMatchEndReason::ScoreReached: return TEXT("ScoreReached");
     case ELDMatchEndReason::HostEnded: return TEXT("HostEnded");
-    case ELDMatchEndReason::ObjectiveTimeout: return TEXT("ObjectiveTimeout");
+    case ELDMatchEndReason::ScoreTimeout: return TEXT("ScoreTimeout");
     case ELDMatchEndReason::NoChampion: return TEXT("NoChampion");
-    case ELDMatchEndReason::SprayCount: return TEXT("SprayCount");
-    case ELDMatchEndReason::ClearOut: return TEXT("ClearOut");
     default: return TEXT("None");
     }
 }
@@ -321,7 +319,7 @@ public:
         Match->SetNumberField(TEXT("graffiti_cleared_by_death"), Capture.ClearedByDeath);
         Match->SetNumberField(TEXT("graffiti_cleared_by_leave"), Capture.ClearedByLeave);
         // The winning graffiti's guard time: from its spray to the locked result; -1 without a guard win.
-        Match->SetNumberField(TEXT("guard_success_ms"), Result.Reason == ELDMatchEndReason::GuardSucceeded && Capture.GraffitiSinceMs >= 0
+        Match->SetNumberField(TEXT("guard_success_ms"), Result.Reason == ELDMatchEndReason::ScoreReached && Capture.GraffitiSinceMs >= 0
             ? double(Result.EndedAtMs - Capture.GraffitiSinceMs) : -1.);
         Match->SetArrayField(TEXT("deaths"), Deaths);
         TArray<TSharedPtr<FJsonValue>> Contenders;

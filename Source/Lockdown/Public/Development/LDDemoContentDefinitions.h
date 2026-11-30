@@ -459,27 +459,26 @@ struct FLDDemoContentParameters
     // VISION.SightGraceSec: a unit an obstacle just hid stays observed this long (not across range, isolation or a teleport).
     UPROPERTY() int64 VisionSightGraceMs = 0;
     UPROPERTY() int64 CaptureGuardMs = 0;
-    // CAPTURE.GuardCheckpointSec: an owner whose guard passed this far and is painted over keeps a checkpoint for its next graffiti.
-    UPROPERTY() int64 CaptureGuardCheckpointMs = 0;
-    // CAPTURE.GuardResumeSec: the guard the next own graffiti of that owner starts from.
-    UPROPERTY() int64 CaptureGuardResumeMs = 0;
     UPROPERTY() int64 ShowdownUnlockDelayMs = 0;
     UPROPERTY() int64 ShowdownDurationMs = 0;
-    UPROPERTY() int64 ShowdownRespawnLimit = 0;
-    UPROPERTY() int64 ShowdownFirstRespawnMs = 0;
-    UPROPERTY() int64 ShowdownSecondRespawnMs = 0;
-    UPROPERTY() int64 ShowdownRespawnCutoffMs = 0;
-    UPROPERTY() int64 ShowdownClosureStartsMs = 0;
+    // The turf progress floors (App Spec §2.2): a spray or guard past a floor never falls back below it.
     UPROPERTY() TArray<int64> ShowdownSprayRatchetMs;
     UPROPERTY() TArray<int64> ShowdownGuardRatchetMs;
-    UPROPERTY() int64 ShowdownKillGuardBonusMs = 0;
+    // Turf Rush (App Spec §2.2): the cooldown after a mint, the winning score, the delivery channel, how long a dropped
+    // emblem lies, the final field's respawn wait, the delivery gate and pickup radii.
+    UPROPERTY() int64 TurfCooldownMs = 0;
+    UPROPERTY() int64 TurfWinScore = 0;
+    UPROPERTY() int64 TurfDeliverMs = 0;
+    UPROPERTY() int64 TurfDropKeepMs = 0;
+    UPROPERTY() int64 TurfRespawnMs = 0;
+    UPROPERTY() FLDDemoRational TurfDeliveryRadiusCm;
+    UPROPERTY() FLDDemoRational TurfPickupRadiusCm;
     // #198: each of the three field segments; the field progress T only advances in the field.
     UPROPERTY() int64 FieldSegmentMs = 0;
     // #198 rest phases: R0 and R1-R3 build windows whose last RestSignupMs double as PK sign-up, then draw, betting,
     // PK ready lock, PK cap, settlement, payout and the return-to-field countdown.
     UPROPERTY() int64 RestOpeningBuildMs = 0;
     UPROPERTY() int64 RestBuildMs = 0;
-    UPROPERTY() int64 RestFinalBuildMs = 0;
     UPROPERTY() int64 RestSignupMs = 0;
     UPROPERTY() int64 RestDrawMs = 0;
     UPROPERTY() int64 RestBettingMs = 0;
@@ -525,16 +524,6 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 ThrowSlowBp = 0;
     UPROPERTY() int64 ThrowSlowMs = 0;
     UPROPERTY() int64 ThrowExposeMs = 0;
-    // The final showdown ring: ShowdownRingRadiusCm at the closure start, shrinking linearly to ShowdownRingFinalRadiusCm at
-    // the end; outside it a contender loses the early share of its max HP per second in the first half of the closure and
-    // the late share in the second, settled every ShowdownRingTickMs.
-    UPROPERTY() FLDDemoRational ShowdownRingRadiusCm;
-    UPROPERTY() FLDDemoRational ShowdownRingFinalRadiusCm;
-    // The shrink is previewed ShowdownRingPreviewMs before the closure starts.
-    UPROPERTY() int64 ShowdownRingPreviewMs = 0;
-    UPROPERTY() int64 ShowdownRingTickMs = 0;
-    UPROPERTY() int64 ShowdownRingEarlyDamageBp = 0;
-    UPROPERTY() int64 ShowdownRingLateDamageBp = 0;
     // SHOWDOWN.KillHealMaxHPRatio: a contender kill in the final field heals the killer this share of its maximum HP.
     UPROPERTY() int64 ShowdownKillHealMaxHPBp = 0;
     // SHOWDOWN.KillMomentum: and gives this much momentum.
@@ -1177,32 +1166,6 @@ struct FLDDemoRecipeDefinition
     UPROPERTY() TArray<FLDDemoRecipeCard> Cards;
 };
 
-// One universal final mod: a public rule rewrite of the showdown win or its flagpole (content §4.7). Each card reads only
-// its own terms; the others stay zero.
-USTRUCT()
-struct FLDDemoFinalModDefinition
-{
-    GENERATED_BODY()
-
-    UPROPERTY() FString Id;
-    UPROPERTY() uint8 NativeId = 0;
-    // final_hit_and_run: completed sprays that win.
-    UPROPERTY() int32 Sprays = 0;
-    // final_hit_and_run: how long its graffiti stands before it fades.
-    UPROPERTY() int64 FadeMs = 0;
-    // final_kill_seconds: guard per kill; final_private_pole: the private guard to win.
-    UPROPERTY() int64 GuardMs = 0;
-    // final_private_pole: its spray duration.
-    UPROPERTY() int64 SprayMs = 0;
-    // final_cage: how long the fence stands, and how much damage its holder takes from contenders before it breaks.
-    UPROPERTY() int64 DurationMs = 0;
-    UPROPERTY() int64 HPP2 = 0;
-    // final_private_pole: its spray zone; final_double_yellow: the main zone while the holder owns it.
-    UPROPERTY() FLDDemoRational RadiusCm;
-
-    ELDDemoFinalModId GetNativeId() const { return static_cast<ELDDemoFinalModId>(NativeId); }
-};
-
 USTRUCT()
 struct FLDDemoDashDefinition
 {
@@ -1373,7 +1336,6 @@ struct LOCKDOWN_API FLDDemoContentDefinitions
     UPROPERTY() TArray<FLDDemoCardDefinition> Cards;
     // The crafted skill names, in author order (an earlier row wins a specificity tie).
     UPROPERTY() TArray<FLDDemoRecipeDefinition> Recipes;
-    UPROPERTY() TArray<FLDDemoFinalModDefinition> FinalMods;
     UPROPERTY() TArray<FLDDemoMonsterDefinition> Monsters;
     UPROPERTY() TArray<FLDDemoCampPlacement> Camps;
     UPROPERTY() FLDDemoBossDefinition Boss;

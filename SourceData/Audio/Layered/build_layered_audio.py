@@ -381,11 +381,6 @@ def ui_hold_charge(n):  # holding to confirm: a rising charge
     return finish(mix((0, fab("MagicRiser_Charge1", n, 3, 0.9, 0.2), 0), (0, ui("maximize", n + 1, 9, 0.4), -8)), -21)
 
 
-def ui_final_lock(n):  # the final build locked in: a heavy latch and a ringing seal
-    return finish(mix((0, rpg(["metalLatch"], n, 0.2), 0), (0, ui("bong", n, 1, 0.6, 0.3), -3),
-                      (0, band(scifi("impactMetal", n, 5, 0.3, 0.2), hi=2500), -6), (0, sub(55, 0.15), -10)), -16)
-
-
 def ui_medal_fuse(n):  # two element stones clinking together and fusing with a shimmer
     return finish(mix((0, kenney(IMPACT, "impactMetal_light_", n, 5, 0.12), 0), (0.09, kenney(IMPACT, "impactMetal_light_", n + 2, 5, 0.12), -2),
                       (0.12, band(fab("MagicFade_Appear1", n, 3, 0.45, 0.25), lo=1500), -6)), -18)
@@ -469,14 +464,14 @@ SOUNDS = {"hit_basic": hit_basic, "hit_finisher": hit_finisher, "hit_electric": 
           "react_ferment": react_ferment, "react_corrode": react_corrode, "react_frostbite": react_frostbite,
           "ui_pickup": ui_pickup, "ui_install": ui_install, "ui_reject": ui_reject, "ui_workshop_open": ui_workshop_open,
           "ui_workshop_close": ui_workshop_close, "ui_offer_deal": ui_offer_deal, "ui_gain": ui_gain,
-          "ui_add_point": ui_add_point, "ui_hold_charge": ui_hold_charge, "ui_final_lock": ui_final_lock,
+          "ui_add_point": ui_add_point, "ui_hold_charge": ui_hold_charge,
           "ui_medal_fuse": ui_medal_fuse,
           "ground_puddle": (ground_puddle, 1), "ground_ice": (ground_ice, 1), "ground_fire": (ground_fire, 1),
           "ground_miasma": (ground_miasma, 1), "ground_field": (ground_field, 1)}
 TAKES = 3
 # Peaky sounds the loudness pass could not raise to their mix level without clipping (a click or snap far above the
 # body): a gentle soft limiter lowers the peaks so the playback volume can reach the level (about 4-6 dB).
-DENSE = {"ui_install", "ui_offer_deal", "ui_gain", "ui_final_lock", "skill_brace", "skill_cola_shake", "skill_stale_takeout"}
+DENSE = {"ui_install", "ui_offer_deal", "ui_gain", "skill_brace", "skill_cola_shake", "skill_stale_takeout"}
 
 
 def soft_limit(y, drive=2.5, peak_db=-1.0):

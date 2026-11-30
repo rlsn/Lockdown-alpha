@@ -1021,7 +1021,7 @@ bool FLDDemoContentDisplayStringTableTest::RunTest(const FString& Parameters)
     // the P4 chilled and rotten, plus the two camp-only enrage and guarding states.
     const int32 Statuses = 6 + 5 + 1 + 2 + 1 + 3 + 2 + 2;
     TestEqual(TEXT("Every approved content and status identity is displayed"), Definitions.Display.Num(),
-        1 + Definitions.Abilities.Num() + Definitions.Stats.Num() + Definitions.Cards.Num() + Definitions.FinalMods.Num() + Definitions.Monsters.Num()
+        1 + Definitions.Abilities.Num() + Definitions.Stats.Num() + Definitions.Cards.Num() + Definitions.Monsters.Num()
         + Definitions.Recipes.Num() + Statuses);
     for (const FLDDemoDisplayDefinition& Row : Definitions.Display)
     {
@@ -1031,11 +1031,6 @@ bool FLDDemoContentDisplayStringTableTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Description resolves from the display key: ") + Row.Id,
             Table->GetSourceString(FTextKey(Row.DescriptionKey), Description)
             && Description.Equals(Row.DescriptionText, ESearchCase::CaseSensitive));
-    }
-    for (const FLDDemoFinalModDefinition& Mod : Definitions.FinalMods)
-    {
-        TestNotNull(TEXT("Final mod has a display row: ") + Mod.Id,
-            Definitions.Display.FindByPredicate([&Mod](const FLDDemoDisplayDefinition& D) { return D.Id == Mod.Id; }));
     }
     // The statuses system text names directly read the same in the table as in the glossary (#111).
     for (const TPair<const TCHAR*, const TCHAR*>& Expected : {

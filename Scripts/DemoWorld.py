@@ -34,7 +34,7 @@ PARAMETER_REFS = (
 # level holds as many as the author wants, each id carries its kind prefix, and fewer than the minimum is an error.
 OPTIONAL_KINDS = {"MiniFlag": "mini_flag_", "Locker": "locker_"}
 ANCHOR_KINDS = ("Spawn", "Camp", "Capture", "Dorm", "Airdrop", "BossWaypoint", *OPTIONAL_KINDS, "RestSpawn", "RestService",
-                "TrainingDummy", "FinalSpawn", "FinalCapture", "PKSpawn", "PKThrow", "PKSignup")
+                "TrainingDummy", "FinalSpawn", "FinalCapture", "PKSpawn", "PKThrow", "PKSignup", "FinalTurf", "FinalDelivery")
 # #97: anchor counts follow the authored world within these bounds. At least one spawn per match seat; one capture;
 # the Boss patrols exactly four waypoints.
 MAX_ANCHORS = 128
@@ -44,7 +44,11 @@ ANCHOR_COUNTS = {"Spawn": (8, 32), "Camp": (1, 48), "Capture": (1, 1), "Dorm": (
                  "PKSpawn": (8, 8), "PKThrow": (1, 1), "PKSignup": (8, 8),
                  "Airdrop": (0, 16), "BossWaypoint": (4, 4), "MiniFlag": (3, 16), "Locker": (6, 32),
                  "RestSpawn": (8, 8), "RestService": (3, 3), "TrainingDummy": (8, 8),
-                 "FinalSpawn": (8, 8), "FinalCapture": (1, 1)}
+                 "FinalSpawn": (8, 8), "FinalCapture": (1, 1), "FinalTurf": (3, 3), "FinalDelivery": (2, 2)}
+# Turf Rush (App Spec §2.2): final_turf_0..2 are the three turfs and final_delivery_0..1 the two delivery gates of the final
+# arena, on final_capture's level (its centre). Each turf's nearest gate lies FINAL_DELIVERY_REACH_CM away in a straight line.
+FINAL_TURFS, FINAL_DELIVERIES = 3, 2
+FINAL_DELIVERY_REACH_CM = (1500, 3000)
 # #198 approved PK geometry: spawns 1000..1400 cm from the ring centre, enemy spawns at least 950 cm apart, eight at
 # 45 degree steps counterclockwise in id order (+-1 degree after integer rounding); the throw anchor stands outside the
 # 1800 cm arena and its 4000 cm range covers the whole arena.
@@ -854,6 +858,26 @@ def validate_bindings(world, data):
         step = (final_angles[(index + 1) % len(final_ring)] - angle) % 360
         require(FINAL_SPAWN_STEP_DEGREES[0] <= step <= FINAL_SPAWN_STEP_DEGREES[1], "InvalidGeometry", final_spawn_ids[index],
                 "final spawns must step 45 degrees counterclockwise in id order")
+    turf_ids = [f"final_turf_{n}" for n in range(FINAL_TURFS)]
+    delivery_ids = [f"final_delivery_{n}" for n in range(FINAL_DELIVERIES)]
+    for kind, ids in (("FinalTurf", turf_ids), ("FinalDelivery", delivery_ids)):
+        require(sorted(identity for identity, row in anchors.items() if row["kind"] == kind) == ids,
+                "WorldAnchors", ids[0], "the final arena needs exactly " + ", ".join(ids))
+    def final_disk(identity):
+        location = point(anchors[identity]["position_cm"], identity)
+        require(location[2] == final_centre[2] and geometry.legal(location, radius + final_capture_radius), "InvalidGeometry",
+                identity, "turf and delivery disks need legal capsule support on final_capture's level")
+        return location
+    turfs, deliveries = [final_disk(identity) for identity in turf_ids], [final_disk(identity) for identity in delivery_ids]
+    for identity, turf in zip(turf_ids, turfs):
+        reach = min(math.sqrt(float(squared_distance(turf, gate))) for gate in deliveries)
+        require(FINAL_DELIVERY_REACH_CM[0] <= reach <= FINAL_DELIVERY_REACH_CM[1], "InvalidGeometry", identity,
+                "a turf's nearest delivery gate must be a real transport away")
+    disks = turfs + deliveries
+    for index, location in enumerate(disks):
+        for other in disks[:index]:
+            require(squared_distance(location, other) >= (4 * final_capture_radius) ** 2, "InvalidGeometry",
+                    (turf_ids + delivery_ids)[index], "turf and delivery disks must stand apart")
     signup_ids = [f"pk_signup_{n}" for n in range(PK_SIGNUPS)]
     require(sorted(identity for identity, row in anchors.items() if row["kind"] == "PKSignup") == signup_ids,
             "WorldAnchors", "pk_signup", "the PK sign-up positions must be pk_signup_0 to pk_signup_7")

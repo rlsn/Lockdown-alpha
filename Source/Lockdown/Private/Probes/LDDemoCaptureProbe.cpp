@@ -49,11 +49,9 @@ public:
     ELDShowdownProbeStage Stage = ELDShowdownProbeStage::Join;
     bool bPassed = true, bWritten = false, bStartSent = false, bReturnSent = false;
     bool bOpeningSeen = false, bFinalRestSeen = false, bFinalSeen = false, bMarkerSeen = false;
-    bool bFinalModOffered = false, bFinalModSent = false;
     bool bDisconnected = false, bRejoinSent = false, bRejoined = false, bParkedSeen = false;
     FGuid ReconnectContender;
     FLDCombatBodyRef ReconnectBody;
-    FLDFinalModSelection ReconnectFinalMod;
     uint64 ReconnectBuildRevision = 0;
     uint64 ReconnectBuildNext = 0;
     double ReconnectHp = 0;
@@ -175,9 +173,8 @@ public:
                 const auto Build = Mode->Development->ReadProgression(Member->ContenderId);
                 bParkedSeen = true;
                 Check(Mode->ReadLivingBody(Member->ContenderId, Body, Foot) && Body == State->BodyRef
-                    && Parked->GetPawn() && !Parked->HUDUI && !Build.FinalMod.IsEmpty() && Build.bBuildLocked
-                    && Public.DemoLobby.Members.Num() == 6,
-                    TEXT("A04"), TEXT("Disconnect retains the same authoritative body and locked FIN without a replacement participant or local UI"));
+                    && Parked->GetPawn() && !Parked->HUDUI && Build.bValid && Public.DemoLobby.Members.Num() == 6,
+                    TEXT("A04"), TEXT("Disconnect retains the same authoritative body and build without a replacement participant or local UI"));
                 if (bPassed && !Mark(TEXT("ReconnectParked.json"))) { bPassed = false; }
                 break;
             }
@@ -203,20 +200,19 @@ public:
             bRejoined = true;
             Check(World->GetNetMode() == NM_Client && PC.GetNetConnection()
                 && PC.OwnerState.ContenderId == ReconnectContender && PC.OwnerState.BodyRef == ReconnectBody
-                && Build->FinalMod == ReconnectFinalMod && Build->bBuildLocked && Build->BuildRevision == ReconnectBuildRevision
+                && Build->BuildRevision == ReconnectBuildRevision
                 && PC.PeekGrowthRequestId(ELDGrowthFamily::Build) == ReconnectBuildNext
                 && PC.OwnerState.Hp == ReconnectHp,
-                TEXT("C14"), TEXT("The real frontend reconnect restores the same life, resources, build request cursor and locked FIN on the owning connection"));
+                TEXT("C14"), TEXT("The real frontend reconnect restores the same life, resources, build and build request cursor on the owning connection"));
             NextInputAt = FPlatformTime::Seconds() + 1.;
             return true;
         }
         const auto* Build = PC.ReadOwnProgression();
         if (!bDisconnected && Public.PublicMatch.Phase == ELDMatchPhase::Rest
-            && Public.PublicMatch.Timeline.RestIndex == 3 && Build && Build->bBuildLocked && !Build->FinalMod.IsEmpty())
+            && Public.PublicMatch.Timeline.RestIndex == 3 && Public.PublicMatch.Timeline.Step == ELDRestStep::Return && Build && Build->bValid)
         {
             ReconnectContender = PC.OwnerState.ContenderId;
             ReconnectBody = PC.OwnerState.BodyRef;
-            ReconnectFinalMod = Build->FinalMod;
             ReconnectBuildRevision = Build->BuildRevision;
             ReconnectBuildNext = PC.PeekGrowthRequestId(ELDGrowthFamily::Build);
             ReconnectHp = PC.OwnerState.Hp;
@@ -359,44 +355,15 @@ public:
         { FieldMask |= uint8(1u << View.Timeline.FieldSegment); }
         if (View.Phase == ELDMatchPhase::Rest && View.Timeline.RestIndex == 3) { bFinalRestSeen = true; }
         const auto* Growth = PC->ReadOwnProgression();
-        ULDChoicesPanel* Panel = PC->HUDUI ? PC->HUDUI->ChoicesPanel.Get() : nullptr;
-        if (View.Phase == ELDMatchPhase::Rest && View.Timeline.RestIndex == 3 && Growth && Growth->Generation == Generation
-            && Growth->bFinalModPending && (Growth->FinalModOptions.Num() == 3 || Growth->FinalModOptions.Num() == 4))
-        {
-            bFinalModOffered = true;
-            if (!Panel)
-            {
-                Check(false, TEXT("P02"), TEXT("Final selection has its owning choice panel"));
-                return Finish();
-            }
-            if (!Panel->IsTrayOpen()) { Panel->OpenPanel(); return true; }
-            if (Panel && HoldForShot(TEXT("HostFinalOffer.png"), Panel)) { return true; }
-            if (!bPassed) { return Finish(); }
-            if (!bFinalModSent && bInput && Panel)
-            {
-                bFinalModSent = Panel->ChooseFinalMod(0);
-                NextInputAt = Local + 1.;
-            }
-        }
-        if (View.Phase == ELDMatchPhase::Rest && View.Timeline.RestIndex == 3 && Growth && Growth->bBuildLocked
-            && Panel && HoldForShot(TEXT("HostFinalLocked.png"), Panel)) { return true; }
-        if (!bPassed) { return Finish(); }
-        if (View.Phase == ELDMatchPhase::Rest && PC->OwnerState.bCanRestReady && !PC->OwnerState.bRestReady && bInput
-            && (View.Timeline.RestIndex != 3 || (Growth && Growth->bBuildLocked && !Growth->FinalModChosen.IsNone())))
+        if (View.Phase == ELDMatchPhase::Rest && PC->OwnerState.bCanRestReady && !PC->OwnerState.bRestReady && bInput)
         { PC->SubmitRestReady(true); NextInputAt = Local + 2.; }
         if (View.Showdown.bStarted && !bFinalSeen && PC->OwnerState.Match == Generation
             && PC->OwnerState.LifePhase == ELDLifePhase::Alive && Growth && Growth->Generation == Generation)
         {
             const auto* Body = Cast<ALDCharacter>(PC->GetPawn());
-            if (!Body || FVector::DistSquared2D(Body->GetActorLocation(), View.Showdown.CentreCm)
-                > FMath::Square(View.Showdown.InitialRadiusCm)) { return true; }
+            if (!Body || View.Turfs.IsEmpty()) { return true; }
             Check(bOpeningSeen && FieldMask == 7 && bFinalRestSeen && View.Timeline.Stage == ELDMatchStage::FinalField,
                 TEXT("C04"), TEXT("Three normal growth fields and final rest precede final-field entry"));
-            Check(bFinalModOffered && bFinalModSent && Growth->bBuildLocked && !Growth->bFinalModPending
-                && !Growth->FinalMod.IsEmpty() && Growth->FinalMod.DefinitionId==Growth->FinalModChosen
-                && !Growth->Actives.ContainsByPredicate(
-                    [Growth](const FLDActiveSlotView& Active) { return Active.DefinitionId==Growth->FinalModChosen; }),
-                TEXT("C04F"), TEXT("The owner chose an independent final rule and locked the ordinary build"));
             TSharedPtr<const FLDDemoContentSnapshot> Content;
             FLDShowdownParameters Settings;
             const bool bConfigured=LDDemoEntry::LoadRuntimeContent(Content,Error)
@@ -408,40 +375,26 @@ public:
             }
             Check(bConfigured && View.OpenAtMs - View.Showdown.StartedAtMs == Settings.UnlockDelayMs
                 && View.Showdown.EndsAtMs - View.Showdown.StartedAtMs == Settings.DurationMs
-                && View.Showdown.GuardMs == Settings.GuardMs,
-                TEXT("C05"), TEXT("Published unlock, guard and terminal clocks match the configured showdown"));
+                && View.Showdown.GuardMs == Settings.GuardMs && View.Showdown.WinScore == Settings.WinScore
+                && View.Turfs.Num() == 3 && View.Gates.Num() == 2,
+                TEXT("C05"), TEXT("Published unlock, guard, score and terminal clocks and the three turfs and two gates match the configuration"));
             FinalXP = Growth->CumulativeXP;
             FinalBuildRevision = Growth->BuildRevision;
             FinalEndsAtMs = View.Showdown.EndsAtMs;
-            Summary->SetStringField(TEXT("final_mod"), Growth->FinalMod.DefinitionId.ToString());
-            Check(View.FinalMods.ContainsByPredicate([Growth,PC](const FLDFinalModHolderView& Row)
-                { return Row.Contender == PC->OwnerState.ContenderId && Row.Mod == Growth->FinalMod.DefinitionId; }),
-                TEXT("C04P"), TEXT("Every connection sees the owner's final mod in the public final-field view"));
             Check(PC->OwnerState.BodyRef.IsValid(), TEXT("C07"), TEXT("The owner stands as a live authoritative body inside the separate final arena"));
             if (Mode)
             {
                 TArray<FVector> Feet;
                 bool bSix = Mode->GetRosterOrder().Num() == 6;
-                bool bSixChoices = bSix && Mode->Development;
                 for (const FGuid& Id : Mode->GetRosterOrder())
                 {
                     FLDCombatBodyRef Ref;
                     FVector Foot = FVector::ZeroVector;
-                    bSix &= Mode->ReadLivingBody(Id, Ref, Foot) && Ref.IsValid()
-                        && FVector::DistSquared2D(Foot, View.Showdown.CentreCm) <= FMath::Square(View.Showdown.InitialRadiusCm);
+                    bSix &= Mode->ReadLivingBody(Id, Ref, Foot) && Ref.IsValid();
                     bSix &= !Feet.ContainsByPredicate([&Foot](const FVector& Other) { return FVector::DistSquared2D(Foot, Other) < 1.; });
                     Feet.Add(Foot);
-                    if (Mode->Development)
-                    {
-                        const FLDProgressionView Build = Mode->Development->ReadProgression(Id);
-                        bSixChoices &= Build.bValid && Build.bBuildLocked && !Build.bFinalModPending
-                            && !Build.FinalMod.IsEmpty() && Build.FinalMod.DefinitionId==Build.FinalModChosen
-                            && !Build.Actives.ContainsByPredicate(
-                                [&Build](const FLDActiveSlotView& Active){return Active.DefinitionId==Build.FinalModChosen;});
-                    }
                 }
-                Check(bSix, TEXT("A01"), TEXT("All six real authority bodies enter distinct legal positions inside the final ring"));
-                Check(bSixChoices, TEXT("A03"), TEXT("All six contenders chose an independent final rule and locked their build"));
+                Check(bSix, TEXT("A01"), TEXT("All six real authority bodies enter distinct legal positions of the final arena"));
             }
             bFinalSeen = true;
             if (!bPassed) { return Finish(); }
@@ -452,10 +405,10 @@ public:
             const FLDObservedFrameRead Read = Relay ? Relay->ReadObservedFrame() : FLDObservedFrameRead();
             const auto* Marker = Public->GetCaptureMarker();
             bMarkerSeen |= Marker && Marker->GetGeneration() == Generation
-                && Marker->GetCenter().Equals(View.PoleCentreCm, 1.) && Marker->IsPresentationOnly();
+                && Marker->GetCenter().Equals(View.Turfs[0].CentreCm, 1.) && Marker->IsPresentationOnly();
             const auto* CaptureBody = Cast<ALDCharacter>(PC->GetPawn());
             if (bMarkerSeen && CaptureBody
-                && FVector::DistSquared2D(CaptureBody->GetNavAgentLocation(), View.Showdown.CentreCm)
+                && FVector::DistSquared2D(CaptureBody->GetNavAgentLocation(), View.Turfs[0].CentreCm)
                     <= FMath::Square(CoreRadiusCm)
                 && HoldForShot(TEXT("HostFinalFlag.png"))) { return true; }
             if (!bPassed) { return Finish(); }
@@ -465,9 +418,9 @@ public:
                     ? Read.Frame->Units.FindByPredicate([&View,PC,this](const FLDObservedUnitView& Unit)
                     { return Unit.Kind == ELDObservedUnitKind::Contender && Unit.ContenderId != PC->OwnerState.ContenderId
                         && Unit.Health.CurrentP2 > 0
-                        && FVector::DistSquared2D(Unit.FeetCm, View.Showdown.CentreCm) <= FMath::Square(CoreRadiusCm); }) : nullptr;
+                        && FVector::DistSquared2D(Unit.FeetCm, View.Turfs[0].CentreCm) <= FMath::Square(CoreRadiusCm); }) : nullptr;
                 const auto* Registry = World->GetSubsystem<ULDMapRegistry>();
-                const auto* Anchor = Registry ? Registry->Resolve(TEXT("final_capture"), Registry->Generation) : nullptr;
+                const auto* Anchor = Registry ? Registry->Resolve(TEXT("final_turf_0"), Registry->Generation) : nullptr;
                 if (Target) { PC->Navigation->AttackUnit(Target->Handle, Target->ObservationEpoch); }
                 else if (Anchor) { PC->Navigation->NavigateGround(Anchor->Position, Anchor->Surface); }
                 NextInputAt = Local + 2.;
@@ -479,29 +432,23 @@ public:
         Check(bFinalSeen && Growth && Growth->CumulativeXP == FinalXP && Growth->BuildRevision == FinalBuildRevision,
             TEXT("C06"), TEXT("Final combat grants no ordinary XP; the build changes only by its owner's commands (none sent here)"));
         Check(bMarkerSeen, TEXT("C08"), TEXT("The client draws the registered final flag boundary as presentation only"));
-        Check(Result.Reason == ELDMatchEndReason::GuardSucceeded || Result.Reason == ELDMatchEndReason::ObjectiveTimeout
-            || Result.Reason == ELDMatchEndReason::NoChampion || Result.Reason == ELDMatchEndReason::SprayCount
-            || Result.Reason == ELDMatchEndReason::ClearOut,
+        Check(Result.Reason == ELDMatchEndReason::ScoreReached || Result.Reason == ELDMatchEndReason::ScoreTimeout
+            || Result.Reason == ELDMatchEndReason::NoChampion,
             TEXT("C09"), TEXT("The six-player FFA terminates through its objective or bounded no-champion rule, never Host end"));
         Check(Result.Rows.Num() == 6 && Result.EndedAtMs <= FinalEndsAtMs
             && !Result.Rows.ContainsByPredicate([](const FLDResultRow& Row) { return Row.FinalLevel < 1 || Row.BankedGuardMs < 0
                 || !Row.Build.bAvailable || Row.Build.StatPoints.Num() != 5 || !Row.Combat.bAvailable
                 || Row.Combat.Attributes.IsEmpty() || Row.Growth.Num() != FLDTimelineParameters::TimedSegments + 2; }),
             TEXT("C10"), TEXT("Each owner receives all six frozen build, growth and combat report rows no later than the deadline"));
-        // A private flagpole's winner has no main-flagpole contribution: his own pole must show his graffiti.
-        const bool bPrivateWinner = Result.Reason == ELDMatchEndReason::GuardSucceeded && View.PrivatePoles.ContainsByPredicate(
-            [&Result](const FLDPrivatePoleView& Pole) { return Pole.Holder == Result.Winner && Pole.bGraffiti; });
-        Check(!Result.Winner.IsValid() || Result.Rows.ContainsByPredicate([&Result, bPrivateWinner](const FLDResultRow& Row)
-            { return Row.ContenderId == Result.Winner && !Row.bLeft
-                && (Row.BankedGuardMs > 0 || Row.CompletedSprays > 0 || bPrivateWinner || Result.Reason == ELDMatchEndReason::ClearOut); }),
+        Check(!Result.Winner.IsValid() || Result.Rows.ContainsByPredicate([&Result](const FLDResultRow& Row)
+            { return Row.ContenderId == Result.Winner && !Row.bLeft && Row.TurfScore > 0; }),
             TEXT("C11"), TEXT("A winner has legal objective contribution; kills alone cannot crown a survivor"));
         if (Mode)
         { Check(!Mode->IsGameplayWriteOpen(Mode->GetMatchContext()), TEXT("A02"), TEXT("The unique published result closes the authority write gate")); }
         if (bRenderHost)
         {
-            Check(SavedShots.Contains(TEXT("HostFinalOffer.png")) && SavedShots.Contains(TEXT("HostFinalLocked.png"))
-                && SavedShots.Contains(TEXT("HostFinalFlag.png")) && SavedShots.Contains(TEXT("HostResults.png")),
-                TEXT("C15"), TEXT("The owning Host rendered and saved its FIN cards, locked card, final flag and results"));
+            Check(SavedShots.Contains(TEXT("HostFinalFlag.png")) && SavedShots.Contains(TEXT("HostResults.png")),
+                TEXT("C15"), TEXT("The owning Host rendered and saved its final turf and results"));
         }
         Summary->SetStringField(TEXT("winner"), Result.Winner.ToString(EGuidFormats::Digits));
         Summary->SetNumberField(TEXT("ended_at_ms"), double(Result.EndedAtMs));

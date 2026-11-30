@@ -4,7 +4,7 @@
 
 ## 公平信息边界与网关约束
 
-- **零全知特权**：每个 AI 席位只通过 `LDOpponentGateway` 读取两类合法输入——本人授权投影（自身 HP/劲/位置、冷却轨道、成长账本、待选候选）与该席位独立的 `FLDWorldView` 观察帧加 `PublicMatch` 公开信息。可见对手的施法预警按真人能看到的公开施法动作读取（`ReadCastWarnings`：直线/扇形技能前摇的施法者位置、朝向与剩余时间，轮廓取该技能 1 级定义）；视野内的血包作为临时地点读入（`ReadRecoveryOrbs`）；终局读取当前街道缩圈半径与开始时刻（公开的 `LDShowdown::StreetRadiusCm`）。
+- **零全知特权**：每个 AI 席位只通过 `LDOpponentGateway` 读取两类合法输入——本人授权投影（自身 HP/劲/位置、冷却轨道、成长账本、待选候选）与该席位独立的 `FLDWorldView` 观察帧加 `PublicMatch` 公开信息。可见对手的施法预警按真人能看到的公开施法动作读取（`ReadCastWarnings`：直线/扇形技能前摇的施法者位置、朝向与剩余时间，轮廓取该技能 1 级定义）；视野内的血包作为临时地点读入（`ReadRecoveryOrbs`）；终局读取公开的地盘、投递口与徽章（携带者只是公开标记，不越过视野、墙体与锁定）。
 - **严禁越权读取**：AI 不得读取隐藏敌人的坐标/血量/构筑、未揭示空投落点、隐藏营地的实时剩余血量或刷新倒计时（未目击营地仅能按目录基准值与当前公开野外进度阶数估算满血代价，并用 `AI.ExploreRevisitIntervalSec = 20 s` 记录自身探访冷却）。
 - **同一执行入口**：AI 发出的移动、追击、攻击移动、技能释放、冲刺、成长构筑、休息室服务、PK 报名/押注/投掷、复活选点命令，全部经过与真人完全一致的导航、战斗、成长与阶段准入校验，不享受额外数值、减伤、免控或跳过前摇特权。
 
@@ -15,8 +15,8 @@
 | 阶段 / 情境 | 优先级与行动选择 |
 | --- | --- |
 | **死亡等待** | 立即处理空槽卡面、构筑牌与加点；在复活候选窗内从 `3` 个候选出生点中选择落点 |
-| **休息室（R0–R3）** | 先给空的可用槽放卡面、更换卡面（每个休息窗或野外段至多一次），再处理 R3 终局改装与构筑牌，然后休息商店采购（构筑牌三选一/有增益的货架牌）与属性加点；若当前已分配了被判定为非契合的五维点则先 `Respec` 重配；R1/R2 报名窗按血量与构筑完整度参与 PK 报名、押注与观众投掷 |
-| **终局决战（FinalField）** | 街道缩圈开始后，身处当前圈外（或距圈边 `StreetRingMarginCm` 以内）时先走回圈内；其余围绕解锁后的主旗杆（或自身 `final_private_pole`）、安全圈收缩边界、阻断敌方喷漆/守点及收割残血目标决策；低血时优先寻找圈内掩体拉扯 |
+| **休息室（R0–R3）** | 先给空的可用槽放卡面、更换卡面（每个休息窗或野外段至多一次），再处理构筑牌，然后休息商店采购（构筑牌三选一/有增益的货架牌）与属性加点；若当前已分配了被判定为非契合的五维点则先 `Respec` 重配；R1/R2 报名窗按血量与构筑完整度参与 PK 报名、押注与观众投掷 |
+| **终局决战（FinalField）** | `TurfBody` 按优先级：携带徽章时去最近投递口读条，只打攻击距离内的敌人；身边有掉落徽章就去捡；追打视野内的携带者；自己没有地盘时到离未见携带者标记最近的投递口伏击；否则去成本最低的地盘（距离 + 每席位错开量，自己的地盘优先，冷却中按剩余时间加价），清掉圈内的敌人后独占；无公开地盘时退回原旗杆打法 |
 | **定时野外（F1–F3）** | 1. **保命撤退**：`HP < AI.RetreatHPRatio`（25%）时脱离交战，优先拾取视野内的血包，其次尝试空投，回至 `45%` 以上再返场。<br>2. **主旗杆/野外目标拦截**：根据公开喷漆/守护进度与路程预算（含 `AI.CaptureReactionBudgetSec = 2 s`）赶往打断；缺血或缺劲且未在打营时先拾取视野内 `ObjectiveReach` 以内的血包；`HP >= 60%` 且距离 `<= 2500 cm` 时争夺开放或预告中的空投、小迷你旗、中心擂台、外卖柜与标记营地。<br>3. **遭遇战与热搜狩猎**：视野内出现可战胜敌方参赛者或等级差 `<= 2` 的热搜目标时发起连招追击。<br>4. **打野发育**：按自身当前属性与保守站桩模型评估小野（余血 `>= 15%`）与中野/大野/远古（入场 `>= 80%`、预计余血 `>= 35%`）路线清营。 |
 
 ## 行走与绕行
@@ -35,7 +35,7 @@
 
 - **技能只来自三个合成槽**：Q/W/E 各是一个白板卡面（`craft_<槽>_<卡面>`）加装在上面的构筑牌；AI 没有固定技能、主动三选一、图纸或技能升级的逻辑，也从不按具体技能 id 判断。施法形状按合成后的条款读取（锁定、地面、方向投射、自身四种卡面）；直线与扇形施法预警的读取仍在，但目录里没有直线或扇形卡面时不会出现。
 - **质变目标（`DrawBreakoutGoal` / `BreakoutProgress`）**：每个 AI 在第一个构筑步前按 `AI.BreakoutChance` 抽一套 AI 可用的质变样板（`LDBreakoutPresets`：卡牌库 §5 中牌全部在库的构筑，当前是血牛、包工头与拳师 L9）作为本局目标；对局代数轮换样板顺序，房间名单里的每个座位取下一套，所以样板够多时同房 AI 目标互不重复。样板只用它的牌与属性：样板指定的属性（血牛与包工头：体格；拳师：力量）成为第一关键石且不会被洗点；目标里的牌按 `AI.BreakoutCardScore` 加分。`LD_AI_BREAKOUT_GOAL` 记录抽到的目标，`LD_AI_SUMMARY` 的 `goal_cards` 记录局末已装的目标牌数。
-- **构筑牌、被动牌与终局改装**：构筑牌与被动牌（所有不是构筑牌的牌）共用容量，选牌、装牌、换牌与商店货架用同一把尺：构筑牌按 `BuildCardGain`，被动牌按 `PassiveGain`（见下条）；库存中加得最多的先装；容量满时若库存牌比已装加得最少的牌更多（两边都按拿掉那张牌后的工坊计算），先卸下后者再装入；R3 从候选终局改装中选定一项。质变样板（`LDBreakoutPresets`）自带满级全部合法属性点分配，DEV 与构筑评估不再依赖之后由谁加点。
+- **构筑牌与被动牌**：构筑牌与被动牌（所有不是构筑牌的牌）共用容量，选牌、装牌、换牌与商店货架用同一把尺：构筑牌按 `BuildCardGain`，被动牌按 `PassiveGain`（见下条）；库存中加得最多的先装；容量满时若库存牌比已装加得最少的牌更多（两边都按拿掉那张牌后的工坊计算），先卸下后者再装入。质变样板（`LDBreakoutPresets`）自带满级全部合法属性点分配，DEV 与构筑评估不再依赖之后由谁加点。
 - **被动牌（`PassiveGain`）**：`AI.CardVocabScore` ×（与它共享词汇键的合成技能数 + 与普攻、冲刺或身体共享词汇键时 1 + 构筑用得上的每种属性加成 1），再乘 `CardCapacity / (CardCapacity + 已装被动数)`，被动越多下一张越不值，容量自然留给构筑牌。合成技能的词汇键是白板行的、每个技能都有的技能命中与施放，以及装在上面的构筑牌的；法强加成只在构筑按法强成长时算，冷却缩减要有技能，劲回复要有花劲的技能，其余属性都服务普攻或身体。没有位置的牌得 −1。卡面专精与效果类型专精类被动按它们的词汇键计入所触及的技能数。
 - **合成技能（`EffectiveActive` / `BuildCardGain` / `SelectDelivery`）**：AI 从不按具体技能 id 判断合成技能。
   - **条款**：槽位的有效条款由 `EffectiveActive` 给出，与战斗 `ActiveOf` 同一起点：白板行的目标与前摇、本人等级成长后的数值，再经 `LDCombatSourceRules::CompileCardActive` 叠上本人全部已装牌（白板的构筑牌经 `LDSkillCraft::Compose`，随后是 `reshape`、`cooldown_cost` 等工坊修饰；编译器移出数值集的拉近重新并入）。白板无元素时取第一个元素载荷。施法形状、控制/击退/拉近/减速的使用时机、五维权重与评估提前量都读这份条款；劲的代价读本人战斗视图（`FLDOpponentSource::MomentumCostP2`），付不起的释放不发出。
@@ -49,6 +49,6 @@
 
 ## 检查入口
 
-- 纯规则：`Lockdown.Rules.OpponentPolicy*`、`Lockdown.Rules.DemoOpponentPolicy.*`（含 `BodyDetours`、`CastWarnings`、`StreetRing`、`RecoveryOrb`、`CraftedTerms`、`CraftedCards`、`CraftedAfford`、`CraftedDeliveries`、`CraftedCasts`）、`Lockdown.Rules.SkillCraft.Invariant*`（合成器不变量）、`Lockdown.Rules.CampDecision*`。
+- 纯规则：`Lockdown.Rules.OpponentPolicy*`、`Lockdown.Rules.DemoOpponentPolicy.*`（含 `BodyDetours`、`CastWarnings`、`TurfRush`、`RecoveryOrb`、`CraftedTerms`、`CraftedCards`、`CraftedAfford`、`CraftedDeliveries`、`CraftedCasts`）、`Lockdown.Rules.SkillCraft.Invariant*`（合成器不变量）、`Lockdown.Rules.CampDecision*`。
 - 拥有连接场景：`Scripts/RunDemoOpponentCheck.ps1`（含满房 AI 自主任命、成长、清营、战斗与喷漆守护）。
 - 机器人对局：`Scripts/RunDemoOpponentCheck.ps1 -BotMatch`（满房 AI 整局跑完、无报错、每个 AI 都在成长，只判不变量；见[验证手册](VERIFICATION.md#机器人对局)）。

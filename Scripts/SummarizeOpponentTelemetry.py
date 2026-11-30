@@ -18,7 +18,7 @@ import statistics
 MATCH_SCHEMA = 5
 SUMMARY_SCHEMA = 5
 MAX_OPPONENTS = 7
-REASONS = ("GuardSucceeded", "HostEnded", "ObjectiveTimeout", "NoChampion", "SprayCount", "ClearOut", "None")
+REASONS = ("ScoreReached", "HostEnded", "ScoreTimeout", "NoChampion", "None")
 KINDS = ("Human", "OpponentAI")
 CAUSES = ("Contender", "CampLow", "CampHigh", "CampElite", "Unowned")
 OUTCOMES = ("Granted", "NoReward")
@@ -87,8 +87,8 @@ def check_match(match, index):
                  "graffiti_cleared_by_leave"):
         require(field(match, name, int) >= 0, f"{where}: negative {name}")
     guard = field(match, "guard_success_ms", int)
-    # The tally follows the shared flagpole: a guard won on a final mod's private pole has no guard time here (-1).
-    require(-1 <= guard <= duration and (guard < 0 or match["reason"] == "GuardSucceeded"),
+    # The tally follows turf 0, the main flagpole: a win scored on another turf has no guard time here (-1).
+    require(-1 <= guard <= duration and (guard < 0 or match["reason"] == "ScoreReached"),
             f"{where}: a guard time without a guard win")
     for kill in field(match, "kills", list):
         require(field(kill, "cause", str) in CAUSES, f"{where}: unknown kill cause")
@@ -216,7 +216,7 @@ def summarize(matches):
         ais.extend(match_ais)
         winner = next((row for row in rows if row["winner"]), None)
         winner_slot = winner["slot"] if winner else -1
-        if winner and winner["kind"] == "OpponentAI" and match["reason"] == "GuardSucceeded":
+        if winner and winner["kind"] == "OpponentAI" and match["reason"] == "ScoreReached":
             ai_capture_wins += 1
             wins_by_slot[str(winner_slot)] += 1
         per_match.append({

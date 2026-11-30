@@ -35,7 +35,6 @@ public:
     bool FindStat(const FString& Id, const FLDDemoStatDefinition*& Out, FString& Error) const;
     // Spec §7: a build card definition by canonical id.
     bool FindCard(const FString& Id, const FLDDemoCardDefinition*& Out, FString& Error) const;
-    bool FindFinalMod(const FString& Id, const FLDDemoFinalModDefinition*& Out, FString& Error) const;
     bool FindMonster(const FString& Id, const FLDDemoMonsterDefinition*& Out, FString& Error) const;
     // The same lookups for an id already held as a name: per-step authority code reads a body's monster, an installed
     // card or a learned active without building a string for it.
@@ -57,7 +56,7 @@ private:
     // overflow, which content validation refuses.
     TArray<TArray<TOptional<FLDDemoAbilityValues>>> GrownValues;
     // Row index of every canonical id per table; FString keys compare without case, as the lookups fold case.
-    TMap<FString, int32> AbilityIndex, StatIndex, CardIndex, FinalModIndex, MonsterIndex, DisplayIndex;
+    TMap<FString, int32> AbilityIndex, StatIndex, CardIndex, MonsterIndex, DisplayIndex;
     TMap<FName, int32> AbilityNameIndex, CardNameIndex, MonsterNameIndex, CampAnchorIndex;
 };
 

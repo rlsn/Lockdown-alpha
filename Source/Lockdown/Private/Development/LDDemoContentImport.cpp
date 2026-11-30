@@ -24,14 +24,6 @@ struct FNativeId
 const FNativeId NativeIds[] =
 {
     DEMO_ID("character", "character_demo", ELDDemoCharacterId, CharacterDemo),
-    DEMO_ID("final_mods", "final_hit_and_run", ELDDemoFinalModId, FinalHitAndRun),
-    DEMO_ID("final_mods", "final_clear_out", ELDDemoFinalModId, FinalClearOut),
-    DEMO_ID("final_mods", "final_kill_seconds", ELDDemoFinalModId, FinalKillSeconds),
-    DEMO_ID("final_mods", "final_usurp", ELDDemoFinalModId, FinalUsurp),
-    DEMO_ID("final_mods", "final_carry_flag", ELDDemoFinalModId, FinalCarryFlag),
-    DEMO_ID("final_mods", "final_cage", ELDDemoFinalModId, FinalCage),
-    DEMO_ID("final_mods", "final_private_pole", ELDDemoFinalModId, FinalPrivatePole),
-    DEMO_ID("final_mods", "final_double_yellow", ELDDemoFinalModId, FinalDoubleYellow),
     DEMO_ID("abilities", "craft_q_ground", ELDDemoAbilityId, CraftQGround),
     DEMO_ID("abilities", "craft_q_directional", ELDDemoAbilityId, CraftQDirectional),
     DEMO_ID("abilities", "craft_q_targeted", ELDDemoAbilityId, CraftQTargeted),
@@ -408,11 +400,10 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
         {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
         {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}};
-    static const FRetiredRange RetiredFinalMods[] = {{2, 2}, {5, 5}, {11, 11}, {15, 15}, {21, 24}};
     static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
-        {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("final_mods"), RetiredFinalMods}, {TEXT("statuses"), RetiredStatuses},
+        {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("statuses"), RetiredStatuses},
         {TEXT("effect_ops"), RetiredEffectOps}})
     {
         const TArray<FValue>* Ranges;
@@ -438,7 +429,7 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     {
         return false;
     }
-    for (const TCHAR* Category : {TEXT("character"), TEXT("abilities"), TEXT("stats"), TEXT("cards"), TEXT("final_mods"),
+    for (const TCHAR* Category : {TEXT("character"), TEXT("abilities"), TEXT("stats"), TEXT("cards"),
         TEXT("monsters"), TEXT("statuses"), TEXT("effect_ops")})
     {
         FFields Group(Check, Root.Take(Category), Root.Path + TEXT(".") + Category);
@@ -861,19 +852,15 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("VISION.UphillRadiusScale"), TEXT("ratio"), TEXT("bp"), &P.VisionRange.UphillRadiusBp, 1, 10000},
         {TEXT("VISION.DownhillRadiusScale"), TEXT("ratio"), TEXT("bp"), &P.VisionRange.DownhillRadiusBp, 10000, MAX_int32},
         {TEXT("CAPTURE.GuardSec"), TEXT("ms"), TEXT("ms"), &P.CaptureGuardMs, 1, MAX_int64},
-        {TEXT("CAPTURE.GuardCheckpointSec"), TEXT("ms"), TEXT("ms"), &P.CaptureGuardCheckpointMs, 1, MAX_int64},
-        {TEXT("CAPTURE.GuardResumeSec"), TEXT("ms"), TEXT("ms"), &P.CaptureGuardResumeMs, 1, MAX_int64},
         {TEXT("SHOWDOWN.UnlockDelaySec"), TEXT("ms"), TEXT("ms"), &P.ShowdownUnlockDelayMs, 0, MAX_int32},
         {TEXT("SHOWDOWN.DurationSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownDurationMs, 1, MAX_int32},
-        {TEXT("SHOWDOWN.FirstRespawnSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownFirstRespawnMs, 1, MAX_int32},
-        {TEXT("SHOWDOWN.SecondRespawnSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownSecondRespawnMs, 1, MAX_int32},
-        {TEXT("SHOWDOWN.RespawnCutoffSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownRespawnCutoffMs, 1, MAX_int32},
-        {TEXT("SHOWDOWN.ClosureStartsSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownClosureStartsMs, 0, MAX_int32},
-        {TEXT("SHOWDOWN.KillGuardBonusSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownKillGuardBonusMs, 1, MAX_int32},
+        {TEXT("TURF.CooldownSec"), TEXT("ms"), TEXT("ms"), &P.TurfCooldownMs, 1, MAX_int32},
+        {TEXT("TURF.DeliverSec"), TEXT("ms"), TEXT("ms"), &P.TurfDeliverMs, 1, MAX_int32},
+        {TEXT("TURF.DropKeepSec"), TEXT("ms"), TEXT("ms"), &P.TurfDropKeepMs, 1, MAX_int32},
+        {TEXT("TURF.RespawnSec"), TEXT("ms"), TEXT("ms"), &P.TurfRespawnMs, 1, MAX_int32},
         {TEXT("MATCH.FieldSegmentSec"), TEXT("ms"), TEXT("ms"), &P.FieldSegmentMs, 1, MAX_int64},
         {TEXT("REST.OpeningBuildSec"), TEXT("ms"), TEXT("ms"), &P.RestOpeningBuildMs, 1, MAX_int64},
         {TEXT("REST.BuildSec"), TEXT("ms"), TEXT("ms"), &P.RestBuildMs, 1, MAX_int64},
-        {TEXT("REST.FinalBuildSec"), TEXT("ms"), TEXT("ms"), &P.RestFinalBuildMs, 1, MAX_int64},
         {TEXT("REST.SignupSec"), TEXT("ms"), TEXT("ms"), &P.RestSignupMs, 1, MAX_int64},
         {TEXT("REST.DrawSec"), TEXT("ms"), TEXT("ms"), &P.RestDrawMs, 0, MAX_int64},
         {TEXT("REST.BettingSec"), TEXT("ms"), TEXT("ms"), &P.RestBettingMs, 1, MAX_int64},
@@ -899,10 +886,6 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("THROW.SlowSec"), TEXT("ms"), TEXT("ms"), &P.ThrowSlowMs, 1, MAX_int64},
         {TEXT("THROW.ExposeSec"), TEXT("ms"), TEXT("ms"), &P.ThrowExposeMs, 1, MAX_int64},
         {TEXT("LIFE.ProtectionSec"), TEXT("ms"), TEXT("ms"), &P.ProtectionMs, 0, MAX_int64},
-        {TEXT("SHOWDOWN.RingPreviewSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownRingPreviewMs, 1, MAX_int32},
-        {TEXT("SHOWDOWN.RingDamageTickSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownRingTickMs, 1, MAX_int32},
-        {TEXT("SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &P.ShowdownRingEarlyDamageBp, 1, 10000},
-        {TEXT("SHOWDOWN.RingDamageLateMaxHPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &P.ShowdownRingLateDamageBp, 1, 10000},
         {TEXT("SHOWDOWN.KillHealMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.ShowdownKillHealMaxHPBp, 1, 10000},
         {TEXT("SHOWDOWN.KillMomentum"), TEXT("momentum"), TEXT("p2"), &P.ShowdownKillMomentumP2, 1, MAX_int64},
         {TEXT("PRESENTATION.ThreatHeavyDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.ThreatHeavyDamageBp, 1, 10000},
@@ -1031,8 +1014,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("PK.ArenaRadiusCm"), &P.PKArenaRadiusCm}, {TEXT("PK.RingMidRadiusCm"), &P.PKRingMidRadiusCm},
         {TEXT("PK.RingFinalRadiusCm"), &P.PKRingFinalRadiusCm},
         {TEXT("THROW.RadiusCm"), &P.ThrowRadiusCm}, {TEXT("THROW.RangeCm"), &P.ThrowRangeCm},
-        {TEXT("SHOWDOWN.RingRadiusCm"), &P.ShowdownRingRadiusCm}, {TEXT("SHOWDOWN.RingFinalRadiusCm"), &P.ShowdownRingFinalRadiusCm},
-        {TEXT("PRESENTATION.ThreatWideAreaRadiusCm"), &P.ThreatWideAreaRadiusCm}, {TEXT("PRESENTATION.ThreatDisplaceCm"), &P.ThreatDisplaceCm}})
+        {TEXT("PRESENTATION.ThreatWideAreaRadiusCm"), &P.ThreatWideAreaRadiusCm}, {TEXT("PRESENTATION.ThreatDisplaceCm"), &P.ThreatDisplaceCm},
+        {TEXT("TURF.DeliveryRadiusCm"), &P.TurfDeliveryRadiusCm}, {TEXT("TURF.PickupRadiusCm"), &P.TurfPickupRadiusCm}})
     {
         if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Out, true))
         {
@@ -1047,7 +1030,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
     for (const auto& Field : {
         FCountField{TEXT("XP.BaseToNext"), &P.XPBaseToNext, 1}, {TEXT("XP.IncreasePerLevel"), &P.XPIncreasePerLevel, 0},
         {TEXT("XP.SteepFromLevel"), &P.XPSteepFromLevel, 2}, {TEXT("XP.SteepExtraPerLevel"), &P.XPSteepExtraPerLevel, 0},
-        {TEXT("SHOWDOWN.RespawnLimit"), &P.ShowdownRespawnLimit, 0},
+        {TEXT("TURF.WinScore"), &P.TurfWinScore, 1, 9},
         {TEXT("REWARD.PlayerXP.Base"), &P.PlayerXPBase, 0}, {TEXT("REWARD.PlayerXP.PerLevel"), &P.PlayerXPPerLevel, 0}, {TEXT("REWARD.BountyXP"), &P.BountyXP, 0}, {TEXT("REWARD.BountyCardOffer"), &P.BountyCardOffer, 1},
         {TEXT("AI.RetryPolicy.MaxAttempts"), &P.AI.RetryMaxAttempts, 1},
         {TEXT("CAMP.ReturnDeadEndPlans"), &P.CampReturnDeadEndPlans, 1},
@@ -1099,10 +1082,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         || !Check.Require(P.ShowdownSprayRatchetMs.Num() == 2 && P.ShowdownGuardRatchetMs.Num() == 2
             && P.ShowdownSprayRatchetMs[0] < P.ShowdownSprayRatchetMs[1] && P.ShowdownSprayRatchetMs[1] < P.CaptureSprayMs
             && P.ShowdownGuardRatchetMs[0] < P.ShowdownGuardRatchetMs[1] && P.ShowdownGuardRatchetMs[1] < P.CaptureGuardMs
-            && P.ShowdownKillGuardBonusMs <= P.CaptureGuardMs
             && P.XPSteepFromLevel <= LDDemoProgression::MaxLevel
             && P.KeystoneThickSkinBleedTickMs <= P.KeystoneThickSkinBleedMs, F.Path,
-            TEXT("showdown ratchets, XP steep threshold or thick-skin bleed window is out of bounds"))
+            TEXT("turf progress floors, XP steep threshold or thick-skin bleed window is out of bounds"))
         || !F.Fixed(TEXT("CHAIN.EndSec"), TEXT("ms"), TEXT("ms"), P.ChainEndMs, 1, 600000)
         || !F.Fixed(TEXT("CARDS.IdleCarrySec"), TEXT("ms"), TEXT("ms"), P.Cards.IdleCarryMs, 1, 600000)) { return false; }
     // Spec §3.13 shop prices in stat points (the first refresh of a rest may be free).
@@ -3270,46 +3252,6 @@ bool Progression(const FValue& Value, FLDDemoProgressionDefinition& Out, FCheck&
         && F.Done();
 }
 
-bool FinalMod(const FValue& Value, FLDDemoFinalModDefinition& Out, FCheck& Check, const FString& Path)
-{
-    FFields F(Check, Value, Path);
-    if (!NativeIdentity(F, TEXT("final_mods"), Out.Id, Out.NativeId)) { return false; }
-    const auto Time = [&F](const TCHAR* Key, int64& Amount) { return F.Fixed(Key, TEXT("ms"), TEXT("ms"), Amount, 1); };
-    bool Valid = false;
-    switch (Out.GetNativeId())
-    {
-    case ELDDemoFinalModId::FinalHitAndRun:
-    {
-        int64 Sprays = 0;
-        Valid = F.Int(TEXT("sprays"), Sprays, 2, 1000) && Time(TEXT("fade"), Out.FadeMs);
-        Out.Sprays = int32(Sprays);
-        break;
-    }
-    case ELDDemoFinalModId::FinalKillSeconds:
-        Valid = Time(TEXT("guard"), Out.GuardMs);
-        break;
-    case ELDDemoFinalModId::FinalCage:
-        Valid = Time(TEXT("duration"), Out.DurationMs) && F.Fixed(TEXT("hp"), TEXT("hp"), TEXT("p2"), Out.HPP2, 1);
-        break;
-    case ELDDemoFinalModId::FinalPrivatePole:
-        Valid = Time(TEXT("spray"), Out.SprayMs) && Time(TEXT("guard"), Out.GuardMs)
-            && F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
-            && Check.Require(Out.SprayMs < Out.GuardMs, Path, TEXT("the private pole is guarded longer than it is sprayed"));
-        break;
-    case ELDDemoFinalModId::FinalDoubleYellow:
-        Valid = F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true);
-        break;
-    case ELDDemoFinalModId::FinalClearOut:
-    case ELDDemoFinalModId::FinalUsurp:
-    case ELDDemoFinalModId::FinalCarryFlag:
-        Valid = true;
-        break;
-    default:
-        return Check.Require(false, Path, TEXT("unimplemented final mod"));
-    }
-    return Valid && F.Done();
-}
-
 bool CardTemplates(const FLDDemoContentDefinitions& Out, FCheck& Check);
 
 bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
@@ -3362,7 +3304,6 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
         || !Definitions(F.Take(TEXT("stats")), Out.Stats, Check, TEXT("content.stats"), 5, 5, StatDefinition)
         || !Cards(F.Take(TEXT("cards")), Out.Cards, Check)
         || !Recipes(F.Take(TEXT("recipes")), Out.Cards, Out.Recipes, Check)
-        || !Definitions(F.Take(TEXT("final_mods")), Out.FinalMods, Check, TEXT("content.final_mods"), 8, 8, FinalMod)
         || !Progression(F.Take(TEXT("progression")), Out.Progression, Check))
     {
         return false;
@@ -3462,7 +3403,6 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
     for (const auto& Row : Out.Stats) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Cards) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Recipes) { DisplayIds.Add(Row.Id); }
-    for (const auto& Row : Out.FinalMods) { DisplayIds.Add(Row.Id); }
     for (const auto& Row : Out.Monsters) { DisplayIds.Add(Row.Id); }
     for (const auto& Entry : NativeIds)
     {

@@ -44,12 +44,6 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
     const bool bOfferNamed = Command.OfferId.IsValid() && Command.OfferRevision != 0;
     switch (Command.Kind)
     {
-    case ELDBuildCommandKind::FinalMod:
-        // Only the offer and the chosen card: a final mod binds no source.
-        return Command.OfferId.IsValid() && Command.OfferRevision == 0 && Command.Option.Decode(Decoded)
-            && Command.PointCounts.IsEmpty() && Command.Slot == FLDBuildCommand::AnySlot && !Command.bInstallIfPossible
-            && Command.CardSerial == 0 && Command.ReplacingSerial == 0 && Command.CardTarget == ELDCardTargetKind::None
-            && Command.Element == ELDDemoElement::None && Command.TargetDefinition == FLDDefinitionWire();
     // The slot and the crafted delivery row (Option); no offer rides along.
     case ELDBuildCommandKind::SetDelivery:
         return !Command.OfferId.IsValid() && Command.OfferRevision == 0 && Command.Option.Decode(Decoded) && Command.Slot < 3
@@ -135,8 +129,7 @@ void DevelopmentFillCommand(FLDBuildReceipt& Receipt, const FLDBuildCommand& Com
         }
         return;
     }
-    if ((Command.Kind == ELDBuildCommandKind::FinalMod || Command.Kind == ELDBuildCommandKind::SetDelivery)
-        && Command.Option.Decode(Definition))
+    if (Command.Kind == ELDBuildCommandKind::SetDelivery && Command.Option.Decode(Definition))
     {
         Receipt.DefinitionId = Definition;
     }
@@ -178,12 +171,11 @@ FLDPrepareGrowthResult DevelopmentPrepareFailure(ELDGrowthReason Reason, const T
     return Result;
 }
 
-// Level, allocated points, learned actives (and their branches), installed cards and the final mod are what Combat
+// Level, allocated points, learned actives (and their branches) and installed cards are what Combat
 // projects; blueprints, library cards and offers are not.
 bool DevelopmentChangesCombat(const FLDGrowthBuild& Old, const FLDGrowthBuild& New)
 {
-    if (Old.Level != New.Level || Old.StatPoints != New.StatPoints || Old.Actives.Num() != New.Actives.Num()
-        || Old.FinalMod != New.FinalMod)
+    if (Old.Level != New.Level || Old.StatPoints != New.StatPoints || Old.Actives.Num() != New.Actives.Num())
     {
         return true;
     }
@@ -460,13 +452,6 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
     View.Shop.SkillPointsBought = Build.BoughtBuildCards;
     View.Shop.SkillPointsMax = ShopTerms.SkillPointMaxPerMatch;
     View.FieldRewards = Progression.FieldRewards;
-    View.bFinalModPending = Progression.FinalMod.IsPending();
-    View.bExtraFinalModCard = Progression.bExtraFinalModCard;
-    View.FinalModOfferId = Progression.FinalMod.OfferId;
-    View.FinalModOptions = Progression.FinalMod.Options;
-    View.FinalModChosen = Build.FinalMod.DefinitionId;
-    View.FinalMod = Build.FinalMod;
-    View.bBuildLocked = Progression.FinalMod.bLocked;
     return View;
 }
 
@@ -745,18 +730,6 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         }
         break;
     }
-    case ELDBuildCommandKind::FinalMod:
-    {
-        Command.Option.Decode(Definition);
-        const ELDGrowthReason FinalReason = LDProgression::ApplyFinalMod(Definitions, Build, Progression, Command.OfferId,
-            Definition, Context, NewBuild, NewProgression);
-        if (FinalReason != ELDGrowthReason::None)
-        {
-            return Reject(FinalReason);
-        }
-        bProgressionChanged = true;
-        break;
-    }
     case ELDBuildCommandKind::PickCard:
     case ELDBuildCommandKind::SkipCards:
     case ELDBuildCommandKind::RerollCards:
@@ -900,18 +873,12 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
             Unspent, uint32(Record->Build.Level), Forgotten.IsNone() ? TEXT("-") : *Forgotten.ToString(), Refunded,
             Receipt.PointsDelta, *DevelopmentSerialsText(Reclaimed));
     }
-    if (Command.Kind == ELDBuildCommandKind::FinalMod)
-    {
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_FINAL_MOD_LOCK t=%lld contender=%s chosen=%s slot=%s forgot=%s"), GameMode->GetAuthorityNowMs(),
-            *LDLog::Id(ContenderId), *Receipt.DefinitionId.ToString(), TEXT("-"), TEXT("-"));
-    }
     FLDResultGrowthPhase& Report=ReportPhase(*Record);
     for(int32 Points:Receipt.PointsSpent){Report.Allocated+=Points;}
     Report.Refunded+=Receipt.PointsRefunded;
     const int64 Spent=Record->Build.ShopSpentPoints-ShopSpentBefore;
     if(Command.Kind==ELDBuildCommandKind::ShopRefresh){Report.RefreshedShop+=Spent;}
     if(Command.Kind==ELDBuildCommandKind::ShopBuy){Report.BoughtCards+=Spent;}
-    if(Command.Kind==ELDBuildCommandKind::FinalMod){Report.FinalMod=Record->Build.FinalMod.DefinitionId;}
 
     Record->Builds.Finalize(Receipt);
     Record->Unpublished.Add(Receipt);
@@ -931,7 +898,7 @@ bool ALDDevelopmentDirector::ReadResultGrowth(const FGuid& ContenderId,TArray<FL
 }
 
 ELDGrowthReason ALDDevelopmentDirector::GrantPKPoints(const FGuid& ContenderId, int64 Points, const FGuid& AwardId,
-    bool bExtraFinalModCard, const FLDGameplayWritePermit& Permit)
+    const FLDGameplayWritePermit& Permit)
 {
     ALDGameMode* GameMode = Mode();
     FRecord* Record = Records.Find(ContenderId);
@@ -947,10 +914,7 @@ ELDGrowthReason ALDDevelopmentDirector::GrantPKPoints(const FGuid& ContenderId, 
     if (NewBuild.AwardedPoints > MAX_int64 - Points) { return ELDGrowthReason::ArithmeticOverflow; }
     NewBuild.AwardedPoints += Points;
     FLDProgressionState NewProgression = Record->Progression;
-    const bool bNewCard = bExtraFinalModCard && !NewProgression.bExtraFinalModCard;
-    if (bNewCard && NewProgression.FinalMod.OfferId.IsValid()) { return ELDGrowthReason::PhaseClosed; }
-    NewProgression.bExtraFinalModCard |= bNewCard;
-    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), bNewCard, Permit);
+    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
     if (Reason == ELDGrowthReason::None)
     {
         PaidPKAwards.Add(AwardId);
@@ -959,31 +923,6 @@ ELDGrowthReason ALDDevelopmentDirector::GrantPKPoints(const FGuid& ContenderId, 
             *LDLog::Id(ContenderId), *LDLog::Id(AwardId), Points, Record->Build.AwardedPoints);
     }
     return Reason;
-}
-
-bool ALDDevelopmentDirector::GrantExtraFinalModCard(const FGuid& ContenderId, const FLDGameplayWritePermit& Permit, FString& Error)
-{
-    ALDGameMode* GameMode = Mode();
-    FRecord* Record = Records.Find(ContenderId);
-    if (!GameMode || !GameMode->Growth || Permit.GetBoundary().Match != Match
-        || (GameMode->ValidateWritePermit(Permit, ELDCommitPhase::DeathsAndRewards) != ELDCommitReject::None
-            && GameMode->ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None) || !Record)
-    {
-        Error = TEXT("The extra final-mod option requires the current death or Transactions permit and a contender's growth record.");
-        return false;
-    }
-    FLDProgressionState& Progression = Record->Progression;
-    if (Progression.bExtraFinalModCard) { Error.Reset(); return true; }
-    if (Progression.FinalMod.OfferId.IsValid() || Progression.Revision == MAX_uint64)
-    {
-        Error = TEXT("The extra final-mod option cannot be applied after the offer opens or its revision is exhausted.");
-        return false;
-    }
-    Progression.bExtraFinalModCard = true;
-    ++Progression.Revision;
-    GameMode->Growth->MarkDirty(ContenderId);
-    Error.Reset();
-    return true;
 }
 
 bool ALDDevelopmentDirector::RollElementDrop(const FGuid& ContenderId, int64 ChanceBp, uint64 Key, const TCHAR* Cause,
@@ -1018,45 +957,6 @@ bool ALDDevelopmentDirector::RollElementDrop(const FGuid& ContenderId, int64 Cha
     DrawCardHead(ContenderId, *Record);
     GameMode->Growth->MarkDirty(ContenderId);
     UE_LOG(LogLDGrowth, Display, TEXT("LD_ELEMENT_DROP contender=%s cause=%s offer=%u"), *LDLog::Id(ContenderId), Cause, uint32(First));
-    return true;
-}
-
-bool ALDDevelopmentDirector::OpenFinalMods(const FLDGameplayWritePermit& Permit, FString& Error)
-{
-    ALDGameMode* GameMode = Mode();
-    if (!GameMode || !GameMode->Growth || !Content.IsValid() || Permit.GetBoundary().Match != Match
-        || GameMode->ValidateWritePermit(Permit, Permit.GetPhase()) != ELDCommitReject::None)
-    {
-        Error = TEXT("final mods need a world permit and the growth domain");
-        return false;
-    }
-    TArray<TPair<FGuid, TArray<FName>>> Prepared;
-    for (const TPair<FGuid, FRecord>& Pair : Records)
-    {
-        const FLDProgressionState& Progression = Pair.Value.Progression;
-        if (Progression.FinalMod.OfferId.IsValid() || !GameMode->IsContenderPresent(Pair.Key)) { continue; }
-        if (Progression.Revision == MAX_uint64) { Error = TEXT("final mod offer revision overflow"); return false; }
-        TArray<FName> Options;
-        const int32 Count = Progression.bExtraFinalModCard ? 4 : 3;
-        const ELDGrowthReason Reason = LDProgression::DrawFinalModOptions(Content->Get(),
-            LDProgression::FinalModSeed(MatchSecret, Pair.Key), Options, Count);
-        if (Reason != ELDGrowthReason::None || Options.Num() != Count)
-        {
-            Error = FString::Printf(TEXT("final mod offer for %s: %s"), *LDLog::Id(Pair.Key), LDGrowthWire::ReasonName(Reason));
-            return false;
-        }
-        Prepared.Emplace(Pair.Key, MoveTemp(Options));
-    }
-    for (TPair<FGuid, TArray<FName>>& Pair : Prepared)
-    {
-        FLDProgressionState& Progression = Records.FindChecked(Pair.Key).Progression;
-        Progression.FinalMod.OfferId = FGuid::NewGuid();
-        Progression.FinalMod.Options = MoveTemp(Pair.Value);
-        ++Progression.Revision;
-        GameMode->Growth->MarkDirty(Pair.Key);
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_FINAL_MOD_OPEN t=%lld contender=%s cards=%s"), GameMode->GetAuthorityNowMs(),
-            *LDLog::Id(Pair.Key), *FString::JoinBy(Progression.FinalMod.Options, TEXT(","), [](FName Id) { return Id.ToString(); }));
-    }
     return true;
 }
 
@@ -1136,36 +1036,6 @@ bool ALDDevelopmentDirector::ReadBuildRequestCursor(const FGuid& ContenderId,uin
     Next=Record->Builds.GetFinalizedThrough()+1;
     Pending=Record->Builds.PendingRequestId();
     Error.Reset();return true;
-}
-
-bool ALDDevelopmentDirector::LockFinalMods(const FLDGameplayWritePermit& Permit, FString& Error)
-{
-    ALDGameMode* GameMode = Mode();
-    if (!GameMode || !GameMode->Growth || Permit.GetBoundary().Match != Match
-        || GameMode->ValidateWritePermit(Permit, Permit.GetPhase()) != ELDCommitReject::None)
-    {
-        Error = TEXT("locking final mods needs a world permit and the growth domain");
-        return false;
-    }
-    for (TPair<FGuid, FRecord>& Pair : Records)
-    {
-        if (!Pair.Value.Progression.FinalMod.bLocked && Pair.Value.Progression.Revision == MAX_uint64)
-        { Error = TEXT("final mod lock revision overflow"); return false; }
-    }
-    for (TPair<FGuid, FRecord>& Pair : Records)
-    {
-        FLDProgressionState& Progression = Pair.Value.Progression;
-        if (Progression.FinalMod.bLocked)
-        {
-            continue;
-        }
-        Progression.FinalMod.bLocked = true;
-        ++Progression.Revision;
-        GameMode->Growth->MarkDirty(Pair.Key);
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_FINAL_MOD_LOCK t=%lld contender=%s chosen=-"), GameMode->GetAuthorityNowMs(),
-            *LDLog::Id(Pair.Key));
-    }
-    return true;
 }
 
 ELDGrowthReason ALDDevelopmentDirector::InstallBuild(const FGuid& ContenderId, FRecord& Record, FLDGrowthBuild&& NewBuild,
@@ -1806,10 +1676,3 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareReset(const FGuid& Cont
 }
 
 #endif
-
-bool ALDDevelopmentDirector::ReadFinalMod(const FGuid& ContenderId, FName& Out) const
-{
-    const FRecord* Record = Records.Find(ContenderId);
-    Out = Record ? Record->Build.FinalMod.DefinitionId : NAME_None;
-    return Record != nullptr;
-}

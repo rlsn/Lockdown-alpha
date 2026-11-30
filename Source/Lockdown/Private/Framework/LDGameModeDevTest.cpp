@@ -52,10 +52,6 @@ bool ALDGameMode::DevSetCountdownPaused(bool bPaused, const FLDGameplayWritePerm
     {
         Showdown.StartedAtMs += Shift;
         Showdown.EndsAtMs += Shift;
-        Showdown.ClosureAtMs += Shift;
-        Showdown.RespawnsCloseAtMs += Shift;
-        ShowdownRingSettledThroughMs += Shift;
-        ShowdownRingTickAtMs += Shift;
     }
     PublishTimeline();
     bPublicMatchDirty = true;
@@ -81,10 +77,6 @@ bool ALDGameMode::DevAdvanceCountdown(int64 SkipMs, const FLDGameplayWritePermit
         {
             Showdown.StartedAtMs -= Skip;
             Showdown.EndsAtMs -= Skip;
-            Showdown.ClosureAtMs -= Skip;
-            Showdown.RespawnsCloseAtMs -= Skip;
-            ShowdownRingSettledThroughMs -= Skip;
-            ShowdownRingTickAtMs -= Skip;
         }
         PublishTimeline();
         bPublicMatchDirty = true;

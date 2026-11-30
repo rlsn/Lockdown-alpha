@@ -112,14 +112,6 @@ TSharedRef<FJsonObject> WriteStructure(const FLDBlueprintStructure& Structure, c
     Into->SetField(TEXT("stat_points"), JsonArr(Stats));
     Into->SetField(TEXT("actives"), JsonArr(Actives));
     Into->SetField(TEXT("cards"), JsonArr(Cards));
-    if(Structure.FinalMod.IsEmpty()){Into->SetField(TEXT("final_mod"),JsonNull());}
-    else
-    {
-        const auto& Selected=Structure.FinalMod;
-        const TSharedRef<FJsonObject> Final=MakeShared<FJsonObject>();
-        Final->SetField(TEXT("definition"),JsonStr(Selected.DefinitionId.ToString()));
-        Into->SetField(TEXT("final_mod"),JsonObj(Final));
-    }
     return Into;
 }
 
@@ -168,15 +160,6 @@ bool ReadStructure(FFields& Fields, FLDBlueprintStructure& Out)
             return false;
         }
         Out.Actives.Add(MoveTemp(Active));
-    }
-    const FValue Final=Fields.Take(TEXT("final_mod"));
-    if(!Check.Good){return false;}
-    if(Final&&Final->Type!=EJson::Null)
-    {
-        FFields Row(Check,Final,Path+TEXT(".final_mod"));
-        FString Id;
-        if(!Row.Identifier(TEXT("definition"),Id)||!Row.Done()){return false;}
-        Out.FinalMod.DefinitionId=FName(*Id);
     }
     const TArray<FValue>* Rows = nullptr;
     if (!LDDemoContent::Array(Fields.Take(TEXT("cards")), Rows, Check, Path + TEXT(".cards"), 0, 32))
@@ -283,8 +266,8 @@ const TCHAR* LDBuildBlueprint::FactKey(ELDBlueprintFact Fact)
 namespace
 {
     // Indexed by the ELDMatchEndReason wire value; None (0) has no key.
-    const TCHAR* const BlueprintEndReasons[] = {nullptr, TEXT("guard_succeeded"), TEXT("host_ended"), TEXT("objective_timeout"),
-        TEXT("no_champion"), TEXT("spray_count"), TEXT("clear_out")};
+    const TCHAR* const BlueprintEndReasons[] = {nullptr, TEXT("score_reached"), TEXT("host_ended"), TEXT("score_timeout"),
+        TEXT("no_champion")};
 }
 
 const TCHAR* LDBuildBlueprint::EndReasonKey(uint8 Reason)
@@ -328,7 +311,6 @@ FLDBlueprintStructure FLDBuildLedger::StructureOf(const FLDBuildProjectionInput&
     { return LDBuildBlueprintDetail::SlotOrder(A.Slot) < LDBuildBlueprintDetail::SlotOrder(B.Slot); });
     // The installed cards and their targets are structure: changing only an install or its target is a new version, so its
     // contribution is never merged into the old one.
-    Out.FinalMod=Build.FinalMod;
     for (const FLDInstalledCardValue& Installed : Build.Cards)
     {
         const TCHAR* Target = LDBuildBlueprintDetail::CardTargetKey(Installed.TargetKind);
@@ -755,9 +737,6 @@ void LDBuildBlueprint::Notices(const FLDBlueprintRecord& Record, const FLDDemoCo
     TSet<FString> Missing;
     const auto CheckStructure = [Local, &Missing](const FLDBlueprintStructure& Structure)
     {
-        if(!Structure.FinalMod.IsEmpty()&&!Local->FinalMods.ContainsByPredicate([&Structure](const FLDDemoFinalModDefinition& Row)
-            {return FName(*Row.Id)==Structure.FinalMod.DefinitionId;}))
-        {Missing.Add(Structure.FinalMod.DefinitionId.ToString());}
         for (const FLDBlueprintStat& Stat : Structure.Stats)
         {
             if (!Local->Stats.ContainsByPredicate([&Stat](const FLDDemoStatDefinition& Row) { return Row.Id == Stat.Stat; }))

@@ -53,7 +53,7 @@ HOST_LOG = [
     line(41, "LogLDNet", "Log", "LD_PERF_HITCH role=host frame_ms=180.5 t=31000 suppressed=2"),
     line(42, "LogLDCombat", "Error", "LD_DEMO_AUTHORITY_FAULT something broke"),
     line(50, "LogLDMatch", "Display", "LD_MATCH_RESULT generation=7 reason=1 winner=X ended_ms=40000"),
-    line(50, "LogLDMatch", "Display", f"LD_MATCH_SUMMARY generation=7 reason=GuardSucceeded winner={AI} started_ms=0 ended_ms=40000 duration_ms=40000"),
+    line(50, "LogLDMatch", "Display", f"LD_MATCH_SUMMARY generation=7 reason=ScoreReached winner={AI} started_ms=0 ended_ms=40000 duration_ms=40000"),
     line(50, "LogLDMatch", "Display", f"LD_MATCH_SUMMARY_ROW generation=7 contender={AI} name=\"AI 1\" kind=AI left=0 winner=1 level=2 xp=80 kills=1 deaths=0 assists=0 card_offers=1 skills=active_crotch_grab/Q points=3,0,0,0,0"),
     line(55, "LogLDMatch", "Display", "LD_ROOM_RESET generation=8 aborted_start=0"),
     line(60, "LogLDMatch", "Display", "LD_MATCH_STARTED generation=8 contenders=2 open_at_ms=480000"),
@@ -73,7 +73,7 @@ CLIENT_LOG = [
     line(25.7, "LogLDMatch", "Display", f"LD_SELF_DEATH t=15000 killer={AI} killer_name=\"AI 1\" cause=Contender assisters={HOST}"),
     line(32.0, "LogLDMatch", "Display", f"LD_PLAYER_MARK source=self seq=1 contender={CLIENT} t=21950 match=7 life=1 phase=Dead pos=- hp=- momentum=- shield=- level=1 xp=0 pending=0 order=none action=- statuses=-"),
     line(40.2, "LogLDNet", "Log", "LD_NET role=client server=\"192.168.1.2:7777\" rtt_ms=41 jitter_ms=2.0 loss_in=0.0 loss_out=0.5 since_recv_s=0.02 corrections=3 last_correction_cm=4.0 body_max_correction_cm=9.0"),
-    line(50.2, "LogLDMatch", "Display", f"LD_SELF_RESULT match=7 reason=GuardSucceeded winner={AI} winner_name=\"AI 1\" duration_ms=40000"),
+    line(50.2, "LogLDMatch", "Display", f"LD_SELF_RESULT match=7 reason=ScoreReached winner={AI} winner_name=\"AI 1\" duration_ms=40000"),
 ]
 
 
@@ -132,7 +132,7 @@ class SummarizePlaytestLogTest(unittest.TestCase):
         self.assertIn("## Outside a match", text)
         self.assertIn("LD_DEMO_ADMISSION_REJECTED", text.split("## Outside a match")[1])
         self.assertIn("### Result", text)
-        self.assertIn("GuardSucceeded winner AI 1 duration 40.0s", text)
+        self.assertIn("ScoreReached winner AI 1 duration 40.0s", text)
 
     def test_client_log_alone_gives_its_own_view(self):
         text = summarize(collect([str(self.root / "Client1.log")]))
@@ -413,7 +413,7 @@ class SummarizePlaytestLogTest(unittest.TestCase):
                      "victim_kind=contender victim_monster=- via=basic class=basic type=physical dmg=10.00 absorbed=0.00 "
                      "hp_lost=10.00 hp=860.00->850.00 max_hp=860.00 shield=0.00->0.00 amp_bp=10000 resist=0.00 crit=0 "
                      "protected=0 periodic=0 reflect=0 added=0 controls=- vamp=0.00 lethal=0 pool_bp=0"),
-                line(9, "LogLDMatch", "Display", f"LD_MATCH_SUMMARY generation=1 reason=GuardSucceeded winner={AI} duration_ms=9000"),
+                line(9, "LogLDMatch", "Display", f"LD_MATCH_SUMMARY generation=1 reason=ScoreReached winner={AI} duration_ms=9000"),
                 line(9, "LogLDMatch", "Display", f"LD_MATCH_SUMMARY_ROW generation=1 contender={AI} name=A kind=AI left=0 winner=1 "
                      f"level=3 xp=1 kills=0 deaths=0 assists=0 card_offers=1 skills=active_zap/Q points={points} "
                      f"cards={cards}"),

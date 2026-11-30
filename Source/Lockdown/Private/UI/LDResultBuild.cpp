@@ -137,8 +137,6 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
     const float TileSize = bExpanded ? 54.f
         : FMath::Clamp(FMath::Min((ColumnWidth - 4.f) / 2.f, (BoardHeight - Header - 4.f) / Rows - 1.f), 4.f, Header * .72f);
 
-    // A final mod binds no source: it sits on the body column.
-    const int32 FinalColumn = Build.FinalMod.IsNone() ? INDEX_NONE : int32(LDHUD::EStorageColumn::Body);
     auto* Outer = Tree->ConstructWidget<UVerticalBox>();
     auto* Columns = Tree->ConstructWidget<UHorizontalBox>();
     Outer->AddChildToVerticalBox(Columns);
@@ -173,11 +171,6 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
                     Icon->SetToolTipText(FText::FromString(LDHUD::ContentName(Content, Column.Active.ToString())));
                 }
             }
-        }
-        if (FinalColumn == Index)
-        {
-            UWidget* Final = BoardIcon(Tree, Content, Build.FinalMod, bExpanded ? 54.f : Header * .65f, false);
-            Head->AddChildToHorizontalBox(Final)->SetPadding(FMargin(2, 0, 0, 0));
         }
         auto* Grid = Tree->ConstructWidget<UWrapBox>();
         Grid->SetExplicitWrapSize(true);

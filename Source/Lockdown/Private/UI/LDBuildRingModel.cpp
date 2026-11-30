@@ -233,25 +233,13 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             else if(Attribute==uint8(ELDProjectedAttribute::AttackSpeed)){Derived.Value+=TEXT("/分");}
         }
     }
-    // The decision on top: the final mod, then the card offer.
+    // The decision on top: the card offer.
     {
-        const bool bFinal=Progression->bFinalModPending&&(Progression->FinalModOptions.Num()==3||Progression->FinalModOptions.Num()==4);
         const bool bCard=Progression->bHasCardOffer&&!Progression->CardOffer.Options.IsEmpty();
-        const int32 Total=(bFinal?1:0)+(bCard?FMath::Max<int32>(Progression->QueuedCardOffers,1):0);
+        const int32 Total=bCard?FMath::Max<int32>(Progression->QueuedCardOffers,1):0;
         FBatch& Batch=View.Batch;
         Batch.Queued=FMath::Max(0,Total-1);
-        if(bFinal)
-        {
-            Batch.Kind=EBatch::Final;Batch.Title=FString(TEXT("终局改装 · "))+RingChoiceCount(Progression->FinalModOptions.Num());
-            for(const FName Id:Progression->FinalModOptions)
-            {
-                const LDHUD::FFinalModCardView Face=LDHUD::FinalModCard(Id,Content,In.Stats);
-                FOption Option;Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;
-                LDHUD::ContentText(Content,Id.ToString(),true,Option.Text);
-                Batch.Options.Add(MoveTemp(Option));
-            }
-        }
-        else if(bCard)
+        if(bCard)
         {
             Batch.Kind=EBatch::Card;
             Batch.Title=RingCardOfferTitle(Progression->CardOffer.Source)+TEXT(" · ")+RingChoiceCount(Progression->CardOffer.Options.Num());
