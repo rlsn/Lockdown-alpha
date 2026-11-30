@@ -528,7 +528,6 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         Frame.Public.Turfs = Public.Turfs;
         Frame.Public.Gates = Public.Gates;
         Frame.Public.Emblems = Public.Emblems;
-        Frame.Public.ArenaCentreCm = Public.Showdown.CentreCm;
     }
     if (Public.Phase == ELDMatchPhase::Rest)
     {
@@ -675,6 +674,28 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         // An unanswered path stays unknown; the policy then treats the public deadline conservatively.
         if (ReadCapturePath(Me.FootCm, PathCm, PathError)) { Frame.CapturePathCm = PathCm; }
     }
+    if (Public.Showdown.bStarted)
+    {
+        // Turf Rush on the field streets: the walk to each turf and gate, not the straight line, picks where to go.
+        if (TurfPathGeneration != Generation || NowMs - TurfPathAtMs >= TurfPathRefreshMs
+            || TurfPathCache.Num() != Public.Turfs.Num() || GatePathCache.Num() != Public.Gates.Num())
+        {
+            const auto Measure = [&](const FVector& Goal)
+            {
+                double PathCm = -1.;
+                FString PathError;
+                return ReadPathTo(Me.FootCm, Goal, PathCm, PathError) ? PathCm : -1.;
+            };
+            TurfPathCache.Reset();
+            GatePathCache.Reset();
+            for (const FLDTurfView& Turf : Public.Turfs) { TurfPathCache.Add(Measure(Turf.CentreCm)); }
+            for (const FLDDeliveryGateView& Gate : Public.Gates) { GatePathCache.Add(Measure(Gate.CentreCm)); }
+            TurfPathAtMs = NowMs;
+            TurfPathGeneration = Generation;
+        }
+        Frame.TurfPathCm = TurfPathCache;
+        Frame.GatePathCm = GatePathCache;
+    }
     // Retreat ranking scales sight by the support heights the sight query itself uses.
     for (auto& Unit : Frame.Units) { Unit.SightGroundZ = Mode.Vision->SightGroundZ(Unit.FootCm); }
     for (auto& Place : Frame.POIs) { Place.SightGroundZ = Mode.Vision->SightGroundZ(Place.FootCm); }
@@ -683,13 +704,25 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
 
 bool ALDOpponentController::ReadCapturePath(const FVector& FootCm, double& OutCm, FString& Error) const
 {
-    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_ReadCapturePath);
+    const FLDOpponentPOI* Capture = POIs.FindByPredicate([](const FLDOpponentPOI& POI) { return POI.Kind == ELDOpponentPOIKind::Capture; });
+    if (!Capture)
+    {
+        Error = TEXT("The public capture path cannot be queried.");
+        return false;
+    }
+    // To the public centre: never shorter than the path to the circle edge, so the estimate stays conservative.
+    return ReadPathTo(FootCm, Capture->FootCm, OutCm, Error);
+}
+
+bool ALDOpponentController::ReadPathTo(const FVector& FootCm, const FVector& GoalCm, double& OutCm, FString& Error) const
+{
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_ReadPathTo);
     const ULDMapRegistry* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     const FLDOpponentPOI* Capture = POIs.FindByPredicate([](const FLDOpponentPOI& POI) { return POI.Kind == ELDOpponentPOIKind::Capture; });
     FCollisionShape Capsule;
     if (!Registry || !Registry->Enabled() || !Capture || !ULDMapRegistry::ContentCapsule(*Content, Capsule, Error))
     {
-        if (Error.IsEmpty()) { Error = TEXT("The public capture path cannot be queried."); }
+        if (Error.IsEmpty()) { Error = TEXT("A public path cannot be queried."); }
         return false;
     }
     FLDLegalGround From, To;
@@ -697,12 +730,11 @@ bool ALDOpponentController::ReadCapturePath(const FVector& FootCm, double& OutCm
     From.FootCm = FootCm;
     // One registered ground (D02); the registry still re-checks the body's real support for this hint.
     From.SurfaceId = Capture->SurfaceId;
-    To.FootCm = Capture->FootCm;
+    To.FootCm = GoalCm;
     To.SurfaceId = Capture->SurfaceId;
     FLDCompletePath Path;
     ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
     if (!Registry->QueryCompletePath(Registry->Revision(), From, To, Capsule, Path, Failure, Error)) { return false; }
-    // To the public centre: never shorter than the path to the circle edge, so the estimate stays conservative.
     OutCm = Path.LengthCm;
     return true;
 }

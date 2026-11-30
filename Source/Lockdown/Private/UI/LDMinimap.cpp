@@ -72,14 +72,13 @@ struct FLDMinimapStatic
     bool bContentTried=false,bGroundLogged=false,bResolved=false,bValid=false;
     FLDWorldRevision World;
     // Areas are clipped to the registered ground. The map shows one region at a time, the one the owner is in: the field
-    // (Field), the #198 rest room (Rest) or the final arena (Final); Rest and Final are invalid when the world has none.
+    // (Field, where the final also runs) or the #198 rest room (Rest); Rest is invalid when the world has none.
     // Each is the box of its anchors grown by the drawn areas nearest them (see MinimapResolveStatic), kept to the ground.
     TArray<FArea> Areas;
     TArray<FRampChevron> RampChevrons;
     TArray<FSite> Sites;
     FBox2D Field=FBox2D(ForceInit);
     FBox2D Rest=FBox2D(ForceInit);
-    FBox2D Final=FBox2D(ForceInit);
     struct FMapImage
     {
         FBox2D Region;
@@ -383,7 +382,7 @@ bool LDMinimap::FitRegions(TConstArrayView<FBox2D> Anchors,TConstArrayView<FBox2
         const FVector2D Min(FMath::Max(A.Min.X,B.Min.X),FMath::Max(A.Min.Y,B.Min.Y)),Max(FMath::Min(A.Max.X,B.Max.X),FMath::Min(A.Max.Y,B.Max.Y));
         return A.bIsValid&&B.bIsValid&&Max.X>Min.X&&Max.Y>Min.Y?FBox2D(Min,Max):FBox2D(ForceInit);
     };
-    static const TCHAR* const Names[RegionCount]={TEXT("field"),TEXT("rest room"),TEXT("final arena")};
+    static const TCHAR* const Names[RegionCount]={TEXT("field"),TEXT("rest room")};
     FBox2D Cells[RegionCount],Boxes[RegionCount];
     for(int32 I=0;I<RegionCount;++I)
     {
@@ -474,18 +473,16 @@ double MinimapArea(const TArray<FVector2D>& Polygon)
 {double Twice=0;for(int32 I=0;I<Polygon.Num();++I){const FVector2D& From=Polygon[I];const FVector2D& To=Polygon[(I+1)%Polygon.Num()];Twice+=From.X*To.Y-To.X*From.Y;}return FMath::Abs(Twice)*.5;}
 // One registered world revision, in world cm. Any unresolved item fails the whole layer, because a partial map could pass
 // for the approved one. Spawn anchors are never drawn; they only keep the playable area inside the fit.
-// The rest room's and the final arena's anchors: everything else belongs to the field.
+// The rest room's anchors: everything else, the final's turfs, gates and entries included, belongs to the field.
 LDMinimap::ERegion MinimapRegionOf(ELDDemoWorldAnchorKind Kind)
 {
     if(Kind==ELDDemoWorldAnchorKind::RestSpawn||Kind==ELDDemoWorldAnchorKind::RestService||Kind==ELDDemoWorldAnchorKind::TrainingDummy
         ||Kind==ELDDemoWorldAnchorKind::PKSignup){return LDMinimap::RestRegion;}
-    if(Kind==ELDDemoWorldAnchorKind::FinalSpawn||Kind==ELDDemoWorldAnchorKind::FinalCapture||Kind==ELDDemoWorldAnchorKind::FinalTurf
-        ||Kind==ELDDemoWorldAnchorKind::FinalDelivery){return LDMinimap::FinalRegion;}
     return LDMinimap::FieldRegion;
 }
 bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDDemoWorldGeometry& Geometry,const FLDDemoContentDefinitions& Approved,const FBox2D& Ground,FString& Error)
 {
-    Cache.Areas.Reset();Cache.RampChevrons.Reset();Cache.Sites.Reset();Cache.Field=FBox2D(ForceInit);Cache.Rest=FBox2D(ForceInit);Cache.Final=FBox2D(ForceInit);
+    Cache.Areas.Reset();Cache.RampChevrons.Reset();Cache.Sites.Reset();Cache.Field=FBox2D(ForceInit);Cache.Rest=FBox2D(ForceInit);
     if(!Approved.World.MapId.Equals(Geometry.MapId,ESearchCase::CaseSensitive))
     {Error=FString::Printf(TEXT("Approved content names map %s but the registered world is %s."),*Approved.World.MapId,*Geometry.MapId);return false;}
     auto ToCm=[&Error](const FString& Id,const FLDDemoWorldPoint& Point,FVector2D& Result)
@@ -606,8 +603,8 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::PKSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::PKThrow
             ||Anchor.Kind==ELDDemoWorldAnchorKind::PKSignup||Anchor.Kind==ELDDemoWorldAnchorKind::RestSpawn
             ||Anchor.Kind==ELDDemoWorldAnchorKind::RestService||Anchor.Kind==ELDDemoWorldAnchorKind::TrainingDummy
-            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::FinalCapture
-            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalTurf||Anchor.Kind==ELDDemoWorldAnchorKind::FinalDelivery){continue;}
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::FinalTurf
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalDelivery){continue;}
         else{Error=Anchor.Id+TEXT(": unsupported anchor kind.");return false;}
         Cache.Sites.Add(Site);
     }
@@ -617,7 +614,7 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
         if(Area.Style!=FLDMinimapStatic::EArea::Ramp){Footprints.Add(FBox2D(Area.Cm));}
     }
     if(!LDMinimap::FitRegions(Anchors,Footprints,Ground,Regions,Error)){return false;}
-    Cache.Field=Regions[LDMinimap::FieldRegion];Cache.Rest=Regions[LDMinimap::RestRegion];Cache.Final=Regions[LDMinimap::FinalRegion];
+    Cache.Field=Regions[LDMinimap::FieldRegion];Cache.Rest=Regions[LDMinimap::RestRegion];
     return true;
 }
 class SLDMinimapRaster : public SLeafWidget
@@ -730,7 +727,7 @@ void MinimapResolveRevision(FLDMinimapStatic& Cache,const UWorld* World,const FB
     Cache.bValid=Cache.Content&&MinimapResolveStatic(Cache,World,*Geometry,Cache.Content->Get(),Ground,Error);
     if(!Cache.bValid)
     {
-        Cache.Areas.Reset();Cache.Sites.Reset();Cache.Field=FBox2D(ForceInit);Cache.Rest=FBox2D(ForceInit);Cache.Final=FBox2D(ForceInit);
+        Cache.Areas.Reset();Cache.Sites.Reset();Cache.Field=FBox2D(ForceInit);Cache.Rest=FBox2D(ForceInit);
         const FString Reason=Cache.Content?Error:TEXT("Approved Demo content unavailable: ")+Cache.ContentError;
         UE_LOG(LogLDUI,Warning,TEXT("LD_MINIMAP_STATIC_UNAVAILABLE %s %s"),*Cache.World.MapId.ToString(),*Reason);
     }
@@ -901,7 +898,7 @@ double MinimapOwnFootPlaneZ(const ALDPlayerController& PC)
 FBox2D MinimapRegion(const ALDPlayerController& PC,const FLDMinimapStatic& Cache,const UWorld* World,const FBox2D& Ground)
 {
     if(!MinimapStaticCurrent(Cache,World)){return Ground;}
-    if(!Cache.Rest.bIsValid&&!Cache.Final.bIsValid){return Cache.Field;}
+    if(!Cache.Rest.bIsValid){return Cache.Field;}
     FVector2D Where=FVector2D::ZeroVector;bool bWhere=false;
     if(const APawn* Body=PC.OwnerState.LifePhase==ELDLifePhase::Alive?PC.GetPawn():nullptr){Where=FVector2D(Body->GetActorLocation());bWhere=true;}
     else
@@ -911,8 +908,7 @@ FBox2D MinimapRegion(const ALDPlayerController& PC,const FLDMinimapStatic& Cache
             &&LDMinimap::IntersectCameraPlane(Origin,Direction,MinimapOwnFootPlaneZ(PC),Hit))
         {Where=FVector2D(Hit);bWhere=true;}
     }
-    if(bWhere&&Cache.Rest.bIsValid&&Cache.Rest.IsInsideOrOn(Where)){return Cache.Rest;}
-    return bWhere&&Cache.Final.bIsValid&&Cache.Final.IsInsideOrOn(Where)?Cache.Final:Cache.Field;
+    return bWhere&&Cache.Rest.IsInsideOrOn(Where)?Cache.Rest:Cache.Field;
 }
 // The owner's live view: the applied orientation over the shown region. Painting and gestures both use it, so a pointer
 // lands where the map shows.
@@ -1104,8 +1100,11 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             TRACE_CPUPROFILER_EVENT_SCOPE(LDMinimap_Sites);
             FSlateDrawElement::MakeBox(E,Base+3,Plane.ToPaintGeometry(Cache.RasterBrush.ImageSize,FSlateLayoutTransform(RegionAt-FVector2f(2.f))),
                 &Cache.RasterBrush,ESlateDrawEffect::PreMultipliedAlpha|ESlateDrawEffect::NoGamma);
-            // Capture: flag on the zone centre. Camps: small diamond or large bordered one.
-            for(const FLDMinimapStatic::FSite& Site:Cache.Sites)
+            // Capture: flag on the zone centre. Camps: small diamond or large bordered one. The final clears the field's
+            // camps, Boss and flagpole play; its turfs and gates are drawn from the public match below.
+            const ALDGameState* SitesPublic=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
+            const bool bFinalField=SitesPublic&&SitesPublic->PublicMatch.Showdown.bStarted;
+            for(const FLDMinimapStatic::FSite& Site:bFinalField?TArray<FLDMinimapStatic::FSite>():Cache.Sites)
             {
                 const FVector2f At=Spot(FVector(Site.Cm.X,Site.Cm.Y,0.));
                 if (Frame && !Site.CampId.IsNone() && Frame->WitnessedEmptyCamps.Contains(Site.CampId))

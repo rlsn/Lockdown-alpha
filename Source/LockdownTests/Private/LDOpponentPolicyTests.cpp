@@ -3170,8 +3170,9 @@ bool FLDDemoOpponentDodgeWayTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// Turf Rush: a carrier walks to the nearest delivery gate, a body near a dropped emblem walks onto it, and otherwise it works
-// one of the turfs.
+// Turf Rush: a carrier walks to the delivery gate with the shorter walk (the straight line only while no path is known) and
+// takes the other when a seen rival holds it, a body near a dropped emblem walks onto it, and otherwise it works one of the
+// turfs.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentTurfRushTest, "Lockdown.Rules.DemoOpponentPolicy.TurfRush",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -3211,6 +3212,13 @@ bool FLDDemoOpponentTurfRushTest::RunTest(const FString& Parameters)
     Carried.Carrier = Frame.Self.ContenderId;
     Carried.PositionCm = Frame.Self.FootCm;
     bool bGood = TestTrue(TEXT("A carrier walks to the nearest delivery gate"), WalksTo(Decide(Carrier), Near.CentreCm));
+    auto Streets = Carrier;
+    Streets.GatePathCm = {3000., 8000.};
+    bGood &= TestTrue(TEXT("On the streets the shorter walk wins over the straight line"), WalksTo(Decide(Streets), Far.CentreCm));
+    auto Held = Carrier;
+    Held.GatePathCm = {3000., 1500.};
+    Held.Units = {LDOpponentPolicyTests::Unit(2, ELDOpponentUnitKind::Contender, Near.CentreCm.X, Near.CentreCm.Y + 200.)};
+    bGood &= TestTrue(TEXT("A carrier takes the other gate when a seen rival holds the shorter one"), WalksTo(Decide(Held), Far.CentreCm));
     auto Dropped = Frame;
     FLDEmblemView& Ground = Dropped.Public.Emblems.AddDefaulted_GetRef();
     Ground.Serial = 2;
