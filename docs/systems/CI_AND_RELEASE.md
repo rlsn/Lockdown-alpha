@@ -8,15 +8,11 @@
 ```
 
 打包脚本先检查 Demo 源/载荷/contract，再验证 Bootstrap，仅选择前端和 Demo 两张图。
-当前缺少完整玩法接线时不应打包；旧 cook/staging 依赖仍须随对应内容闭包迁移，
-入口检查不代表最终包已无旧载荷。
 成功输出记录独立的 Demo entry contract、产品版本、源输入与包文件摘要。
 包内不带用不上的引擎附件：`Lockdown.uproject` 关闭默认启用的 `NNEDenoiser`（连带它拉进的 ONNX Runtime、
 DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放入、但 D3D12 包从不加载的 Vulkan 校验层。
 `OpenPackaged.ps1` 拒绝没有对应 manifest、包含旧 map set 或可执行文件摘要不符的包。
 打包完成不代表运行、联机或新 Demo 验收已经通过。
-保留的发布构建按 [AGENTS](../../AGENTS.md) 的 known-working 规则管理；
-运行日志按本次问题取用，不提交大量快照到 docs，也不自动删除别人的工作产物。
 
 ## 产品版本
 
@@ -35,7 +31,7 @@ DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放�
 - `scope`（GitHub 托管）：`Scripts/CIChangeScope.py` 按 PR 合并提交相对 base 的改动选择 `docs|python|native` 门槛。
   改到 `Source`、`Config`、`SourceData`、`Content`、PowerShell 脚本或 `RunTests.ps1` 加载的 Python 脚本
   （及其在 `Scripts` 内的全部 import）时需要原生门槛；只改其他 `Scripts/*.py` 或工作流时不需要。
-  它同时输出 `import_tests=run|skip`：数据导入测试的输入（见[开发循环与验证节奏](VERIFICATION.md#数据导入测试组)）没有改动时，
+  它同时输出 `import_tests=run|skip`：数据导入测试的输入（见[验证手册](VERIFICATION.md#数据导入测试组)）没有改动时，
   原生任务以 `RunTests.ps1 -Full -ImportTests Skip` 运行其余全部必需测试。
 - `python`（GitHub 托管 Windows，非纯文档 PR 才跑）：`Scripts/RunPythonTests.py` 以最多 4 个进程并行执行
   `Scripts` 下的 Python 测试（与 `unittest discover` 同一组测试和通过规则，带类级夹具的测试类整体留在一个进程里）。
@@ -46,7 +42,6 @@ DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放�
   每次运行的完整输出另存到 `Artifacts\PythonTests\<时间>-<pid>.log`（保留最近 10 个），输出最后一行 `Log:` 给出路径；
   失败的测试 id 记在 `Artifacts\PythonTests\last-failed.json`，每次运行覆盖。`--failed` 只重跑这些测试，
   输出标注“PARTIAL RUN (--failed), NOT A GATE”，不能代替 CI 门禁；没有失败记录时报错退出。
-  该脚本自身的测试：`python -B -m unittest discover -s .\Scripts -p TestRunPythonTests.py`。
 - `native`（维护者本机的自托管 runner，仅在需要原生门槛且分支在本仓库内时）：增量 `BuildEditor.ps1` 与
   `RunTests.ps1 -Full`，失败时上传 Artifacts 证据，不使用本地 Verify 缓存或依赖筛选。
   Ready PR 每次推送都会触发 CI；迭代保持 Draft，或攒一批再推。runner 关闭时它在 GitHub 上排队；fork PR 不在这台 runner 上运行。
@@ -58,8 +53,6 @@ DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放�
 检出的是任务开始时 `main` 的最新提交（不是排队时的提交）：
 - `main` 上没有新提交（已有 `vX.Y.Z` tag 指向 HEAD，或指向以 HEAD 为父提交的版本提交）时直接跳过；
   手动运行勾选 `force` 时仍发布下一个 patch。
-  检出与 PR check 的 `native` 一样只取深度 1，tag 也按深度 1 单独拉取，判断只读 tag 提交本身，不需要历史：
-  两者共用工作区，取全历史会让每次运行都在 PR check 之后重新拉全部历史，这台 runner 的网络上这种长传输会被重置。
 - `Scripts/CIReleaseVersion.py` 选版本：`Config/DefaultGame.ini` 的 `ProjectVersion` 还没有 tag 且比最新 tag 新时
   直接使用（有人经 PR 改到新的 minor/major）；否则取两者较新者的 patch+1。
   每次发布都在 `main` 最新提交之上本地提交 `chore: release version X`（写入版本与 `bReleaseBuild=True`），打包这个提交。
@@ -80,7 +73,6 @@ runner 不装成服务，只在手动打开期间接任务；关闭期间排队�
 所有任务共用 runner 目录下的同一个工作区。每个任务开始时 `Scripts/CIResetWorkspace.ps1` 清掉未跟踪文件、
 上次的 Artifacts、`Saved` 下的日志、崩溃转储、自动保存与暂存包；`Binaries` 与 `Intermediate` 保留用于增量构建，
 合计超过 12 GB 时整体删除并从头构建；所在盘可用空间不足 10 GB 时任务直接失败。
-Start 会删除 runner `_diag` 中超过 14 天的日志。
 
 ```powershell
 .\Scripts\CIRunner.ps1 Install -RunnerRoot <runner 目录>   # 每台机器一次，需要仓库管理员的 gh 登录
