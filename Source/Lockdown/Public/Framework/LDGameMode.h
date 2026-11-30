@@ -596,7 +596,9 @@ private:
     // Blocked rest placements keep their spot here until they stand.
     TMap<FGuid, FLDLegalGround> PendingRestSpots;
     bool PlanStandSpots(uint8 Segment, TConstArrayView<FGuid> Order, TMap<FGuid, FLDLegalGround>& Out, FString& Error) const;
-    bool StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> Taken, FLDLegalGround& Out) const;
+    // The nearest legal stand spot to FootCm (the foot first, then the registered spawn offsets) clear of the Taken feet;
+    // bAvoidPawns also skips a spot a body stands on now (a camp member that stood up on a planned field point).
+    bool StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> Taken, FLDLegalGround& Out, bool bAvoidPawns = false) const;
     TArray<FVector> PendingMapRecoveryPacks;
     bool PlanFieldSpawns(uint8 Segment, TConstArrayView<FGuid> Order, TMap<FGuid, FLDLegalGround>& Out, FString& Error) const;
     bool PlanMapRecoveryPacks(uint8 Segment, TArray<FVector>& Out, FString& Error) const;

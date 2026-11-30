@@ -586,7 +586,7 @@ bool ALDGameMode::PrepareJointPhase(const TArray<FLDPhaseTarget>& Targets, const
     return true;
 }
 
-bool ALDGameMode::StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> Taken, FLDLegalGround& Out) const
+bool ALDGameMode::StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> Taken, FLDLegalGround& Out, bool bAvoidPawns) const
 {
     auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
     FCollisionShape Capsule;
@@ -617,7 +617,9 @@ bool ALDGameMode::StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> 
         FLDLegalGround Candidate;
         ELDWorldQueryFailure Failure;
         if (!Registry->QueryGround(Registry->Revision(), Foot, Capsule, Surface, Candidate, Failure, Error)
-            || LDSpawnPlacement::OverlapsStatic(*GetWorld(), LDSpawnPlacement::StandingOrigin(Candidate), Capsule))
+            || LDSpawnPlacement::OverlapsStatic(*GetWorld(), LDSpawnPlacement::StandingOrigin(Candidate), Capsule)
+            || (bAvoidPawns && GetWorld()->OverlapAnyTestByObjectType(LDSpawnPlacement::StandingOrigin(Candidate), FQuat::Identity,
+                FCollisionObjectQueryParams(ECC_Pawn), Capsule, FCollisionQueryParams(SCENE_QUERY_STAT(LDStandSpot)))))
         {
             continue;
         }
@@ -803,6 +805,26 @@ bool ALDGameMode::PrepareFieldReturn(const FLDGameplayWritePermit& Permit, bool&
     {
         UE_LOG(LogLDMatch, Warning, TEXT("LD_REST_RETURN_HELD generation=%u rest=%u at_ms=%lld %s"), MatchContext.Generation,
             Timeline.GetRestIndex(), Permit.GetBoundary().AtMs, *Reason);
+    }
+    if (bBlocked && !bFinal)
+    {
+        // A camp member that stood up on a planned field point keeps it: that contender takes the nearest spot no body
+        // holds, and the next boundary tries the joint return again.
+        TArray<FVector> Taken;
+        for (const FGuid& Id : Order) { Taken.Add(PendingFieldSpawns.FindChecked(Id).FootCm); }
+        for (const FGuid& Id : Order)
+        {
+            FLDLegalGround& Ground = PendingFieldSpawns.FindChecked(Id);
+            FLDLegalGround Free;
+            Taken.RemoveSingle(Ground.FootCm);
+            if (StandSpotNear(Ground.FootCm, Taken, Free, true) && !Free.FootCm.Equals(Ground.FootCm, 1.))
+            {
+                UE_LOG(LogLDMatch, Display, TEXT("LD_STAND_SPOT contender=%s segment=%u from=%s to=%s moved=1 occupied=1"),
+                    *LDLog::Id(Id), uint32(Segment), *LDLog::Cm(Ground.FootCm), *LDLog::Cm(Free.FootCm));
+                Ground = MoveTemp(Free);
+            }
+            Taken.Add(Ground.FootCm);
+        }
     }
     bReady = !bBlocked;
     Error.Reset();
