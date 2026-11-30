@@ -162,10 +162,19 @@ public:
             if(!View||!PC->GetPawn()||PC->OwnerState.LifePhase!=ELDLifePhase::Alive||Now-At<1.5){return true;}
             // One DEV request at a time: peace first, the XP grant once it is answered.
             if(Step==0){Dev(*PC,ELDDevTestOp::SetPeaceful,1);Step=1;At=Now;return true;}
-            if(!Dev(*PC,ELDDevTestOp::GrantExperience,6000)){At=Now;return true;}
-            At=Now;Stage=4;Step=0;return true;
+            if(!Dev(*PC,ELDDevTestOp::GrantExperience,400)){At=Now;return true;}
+            At=Now;Due=Now+.8;Stage=4;Step=0;return true;
         case 4:
-            if(!View||View->Level<12){if(Now-At>15.){Check(false,TEXT("The DEV XP grant raises the level"),FString::Printf(TEXT("level %d"),View?View->Level:0));return Finish();}return true;}
+        {
+            // Grant in small steps until six batches are banked: the rest takes two, leaving the mock's four.
+            const int32 Batches=View?(View->bHasCardOffer?1:0)+View->BankedOffers.Num():0;
+            if(Batches<6)
+            {
+                if(Now-At>20.){Check(false,TEXT("The DEV XP grant banks six card batches"),FString::Printf(TEXT("level %d batches %d"),View?View->Level:0,Batches));return Finish();}
+                if(Now>Due&&Dev(*PC,ELDDevTestOp::GrantExperience,400)){Due=Now+.8;}
+                return true;
+            }
+        }
             Facts->SetNumberField(TEXT("level"),View->Level);
             At=Now;Stage=40;return true;
         case 40:
@@ -242,13 +251,22 @@ public:
         case 8:
             if(RunPlan(*PC,Now)){return true;}
             if(ULDWorkshop* Page=Ring(*PC)){Page->ShowPage(ULDWorkshop::EPage::Cards);}
-            Stage=9;At=Now;return true;
+            Stage=9;Step=0;At=Now;return true;
         case 9:
             // Back alive, the field ends by DEV countdown skips; the first mid-match rest stocks the shop.
             if(Match.Phase==ELDMatchPhase::Rest&&View&&View->Shop.bStocked)
             {
                 if(Now-At<1.5){return true;}
-                Open(*PC,true);
+                // Like the mock: the first batch's card installed where it suggests, the next one kept in the library.
+                if(Step<2)
+                {
+                    ULDChoicesPanel* Panel=Tray(*PC);
+                    if(!Panel||Busy(*PC)||Now<Due){return true;}
+                    if(Step==0){Open(*PC,true);}
+                    if(View->bHasCardOffer){Panel->PickCard(View->CardOffer.OfferId,0,Step==0);}
+                    ++Step;Due=Now+.8;return true;
+                }
+                if(Busy(*PC)||Now<Due){return true;}
                 Stage=10;Step=0;Shot=0;Due=Now+1.;
                 BuildRestPlan();
                 return true;

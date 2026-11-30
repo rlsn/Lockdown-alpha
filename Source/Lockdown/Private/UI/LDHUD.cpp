@@ -1921,14 +1921,16 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const FString StepLine=Public.Timeline.Stage==ELDMatchStage::Rest
             ?LDHUD::RestStepText(Public.Timeline.Step)+(Public.Timeline.bCountdownPaused?TEXT(" · 计时已暂停"):TEXT(""))
             :Public.Timeline.Stage==ELDMatchStage::FinalField&&!Public.Showdown.bStarted?Timeline.Headline:FString();
-        HudSetText(TimelineText,StepLine);HudSetShown(TimelineText,!StepLine.IsEmpty(),ESlateVisibility::HitTestInvisible);
+        // The open build page owns the top-left column (its title sits where these lines would): the page itself says the step.
+        const bool bPageOpen=Workshop&&Workshop->IsOpen();
+        HudSetText(TimelineText,StepLine);HudSetShown(TimelineText,!StepLine.IsEmpty()&&!bPageOpen,ESlateVisibility::HitTestInvisible);
         {
             // The detail states facts only: the sign-up instruction (stand in the disk) is left to the disk itself.
             FString Detail=Timeline.Detail;
             Detail.ReplaceInline(*(FString(TEXT(" · "))+LDTerms::NotSignedUpSelf),TEXT(""));
             HudSetText(TimelineDetailText,Detail);
         }
-        HudSetShown(TimelineDetailText,LDHUD::TimelineDetailVisible(Public,Timeline,bChoicesRestOpen),ESlateVisibility::HitTestInvisible);
+        HudSetShown(TimelineDetailText,!bPageOpen&&LDHUD::TimelineDetailVisible(Public,Timeline,bChoicesRestOpen),ESlateVisibility::HitTestInvisible);
         // The reset exists only in a rest's open steps (build and settlement/payout); leaving them drops a wait the server will still answer.
         const bool bRestActions=bRestPlanning||(Public.Phase==ELDMatchPhase::Rest&&(Public.Timeline.Step==ELDRestStep::Settlement||Public.Timeline.Step==ELDRestStep::Payout));
         if(!bRestActions){bTrainingResetInFlight=false;bRestReadyInFlight=false;}
@@ -2061,25 +2063,28 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(Death.bVisible)
     {
         HudSetText(DeathTitle,Death.Title);HudSetText(DeathCountdown,Death.Countdown);HudSetText(DeathNote,Death.Note);
+        // With the build page open the banner is a compact plate (cause and countdown) under the top-centre block: the
+        // centre of the screen stays clear (approved mock d1).
+        HudSetShown(DeathTitle,!bWorkshopOpen,ESlateVisibility::HitTestInvisible);HudSetShown(DeathNote,!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
         FString Low,High,Elite,Dean;HudCampNames(Content,Low,High,Elite,Dean);
         const int64 NotBeforeMs=LifeSeenMatch==O.Match&&LifeSeenLife==O.Life?LifeSeenAliveMs:0;
         const FString Cause=LDHUD::DeathCause(GS->KillFeed,Public.Generation,O.ContenderId,NotBeforeMs,Lobby,Low,High,Elite,Dean);
         HudSetText(DeathCauseText,Cause);HudSetShown(DeathCauseText,!Cause.IsEmpty(),ESlateVisibility::HitTestInvisible);
         // Until the recap of exactly this life arrives there is no recap section at all.
         const LDHUD::FDamageListView Recap=LDHUD::DeathRecap(PC->DeathRecap,O,Lobby,Content);
-        HudSetText(DeathRecapHeading,Recap.Heading);HudSetShown(DeathRecapHeading,Recap.bAvailable,ESlateVisibility::HitTestInvisible);
+        HudSetText(DeathRecapHeading,Recap.Heading);HudSetShown(DeathRecapHeading,Recap.bAvailable&&!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
         if(DeathRecapToggle)
         {
-            HudSetShown(DeathRecapToggle,Recap.bAvailable,ESlateVisibility::Visible);
+            HudSetShown(DeathRecapToggle,Recap.bAvailable&&!bWorkshopOpen,ESlateVisibility::Visible);
             HudSetText(Cast<UTextBlock>(DeathRecapToggle->GetContent()),bDeathRecapCollapsed?TEXT("展开 ▼"):TEXT("收起 ▲"));
         }
-        HudSetShown(DeathRecapContainer,Recap.bAvailable&&!bDeathRecapCollapsed,ESlateVisibility::HitTestInvisible);
+        HudSetShown(DeathRecapContainer,Recap.bAvailable&&!bDeathRecapCollapsed&&!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
         // Each row is its icon chain (who triggered → what it consumed → what it produced), rebuilt only when it changes;
         // new text takes the current text scale, later scale changes rescale it with the rest of the HUD.
         const float Scale=AppliedScale>0?AppliedScale:1.f;
         for(int32 Row=0;Row<DeathRecapRows.Num();++Row)
         {
-            const bool bRow=Recap.bAvailable&&!bDeathRecapCollapsed&&Recap.Chains.IsValidIndex(Row);
+            const bool bRow=Recap.bAvailable&&!bDeathRecapCollapsed&&!bWorkshopOpen&&Recap.Chains.IsValidIndex(Row);
             const LDHUD::FRecapChain Chain=bRow?Recap.Chains[Row]:LDHUD::FRecapChain();
             if(DeathRecapShown.IsValidIndex(Row)&&!(DeathRecapShown[Row]==Chain))
             {
@@ -2972,6 +2977,17 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         }
         // While the build ring is open the block sits at the foot of the screen with the ring's tables around it: the
         // toast takes the free lane along the top edge instead, between the score bug and the corner marks.
+        // The death plate: centred normally, under the top-centre block while the build page is open.
+        if(UCanvasPanelSlot* DeathSlot=DeathBanner?Cast<UCanvasPanelSlot>(DeathBanner->Slot):nullptr)
+        {
+            const bool bPlate=Workshop&&Workshop->IsOpen();
+            const FAnchors DeathAnchor=bPlate?FAnchors(.5f,0.f):FAnchors(.5f,.5f);
+            const FVector2D DeathAlign=bPlate?FVector2D(.5f,0.f):FVector2D(.5f,.5f);
+            const FVector2D DeathPos=bPlate?FVector2D(0.f,FMath::RoundToFloat(Top)):FVector2D(0.f,-40.f);
+            if(!(DeathSlot->GetAnchors()==DeathAnchor)){DeathSlot->SetAnchors(DeathAnchor);}
+            if(!DeathSlot->GetAlignment().Equals(DeathAlign)){DeathSlot->SetAlignment(DeathAlign);}
+            if(!DeathSlot->GetPosition().Equals(DeathPos,.5f)){DeathSlot->SetPosition(DeathPos);}
+        }
         if(Workshop&&Workshop->IsOpen()){Top=8.f;}
         // The opening's day plates hold the top band: the toast stands under them.
         if(!StageDaily.IsEmpty()&&DayPlates.bIsValid){Top=FMath::Max(Top,float(DayPlates.Max.Y)+8.f);}
