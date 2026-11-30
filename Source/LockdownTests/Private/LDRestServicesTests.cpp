@@ -81,6 +81,8 @@ const TCHAR* RestTestKindName(ELDBuildCommandKind Kind)
     case ELDBuildCommandKind::ShopRefresh: return TEXT("ShopRefresh");
     case ELDBuildCommandKind::Respec: return TEXT("Respec");
     case ELDBuildCommandKind::SetDelivery: return TEXT("SetDelivery");
+    case ELDBuildCommandKind::SellCard: return TEXT("SellCard");
+    case ELDBuildCommandKind::TradeCards: return TEXT("TradeCards");
     default: return TEXT("Unknown");
     }
 }
@@ -91,13 +93,14 @@ bool RestTestRunGates(FAutomationTestBase& Test)
     using EReason = ELDGrowthReason;
     // Spec §3.13: the shop keeps the rest window like the respec; points change whenever the build does, deliveries never
     // by a living field body.
-    const EKind Kinds[] = {EKind::AllocatePoints, EKind::ShopBuy, EKind::Respec, EKind::ShopRefresh, EKind::SetDelivery};
+    const EKind Kinds[] = {EKind::AllocatePoints, EKind::ShopBuy, EKind::Respec, EKind::ShopRefresh, EKind::SetDelivery,
+        EKind::SellCard, EKind::TradeCards};
     struct FRow
     {
         const TCHAR* What;
         LDProgression::FBuildContext Context;
         bool bRest;
-        EReason Expected[5];
+        EReason Expected[7];
     };
     const EReason NotRest = EReason::NotRestWindow;
     const EReason Locked = EReason::BuildLocked;
@@ -105,19 +108,19 @@ bool RestTestRunGates(FAutomationTestBase& Test)
     const EReason Phase = EReason::LifePhaseChanged;
     const FRow Matrix[] = {
         {TEXT("field, alive (in combat or not)"), RestTestContext(ERestTestStage::Live, ELDLifePhase::Alive), false,
-            {EReason::None, NotRest, NotRest, NotRest, EReason::FieldBuild}},
+            {EReason::None, NotRest, NotRest, NotRest, EReason::FieldBuild, EReason::FieldBuild, EReason::FieldBuild}},
         {TEXT("field, dead"), RestTestContext(ERestTestStage::Live, ELDLifePhase::Dead), false,
-            {EReason::None, NotRest, NotRest, NotRest, EReason::None}},
+            {EReason::None, NotRest, NotRest, NotRest, EReason::None, EReason::None, EReason::None}},
         {TEXT("rest window, alive"), RestTestContext(ERestTestStage::Rest, ELDLifePhase::Alive), true,
-            {EReason::None, EReason::None, EReason::None, EReason::None, EReason::None}},
+            {EReason::None, EReason::None, EReason::None, EReason::None, EReason::None, EReason::None, EReason::None}},
         {TEXT("rest window, dead"), RestTestContext(ERestTestStage::Rest, ELDLifePhase::Dead), true,
-            {EReason::None, EReason::Dead, EReason::Dead, EReason::Dead, EReason::None}},
+            {EReason::None, EReason::Dead, EReason::Dead, EReason::Dead, EReason::None, EReason::None, EReason::None}},
         {TEXT("rest return step"), RestTestContext(ERestTestStage::RestLocked, ELDLifePhase::Alive), false,
-            {EReason::None, Locked, Locked, Locked, EReason::None}},
+            {EReason::None, Locked, Locked, Locked, EReason::None, EReason::None, EReason::None}},
         {TEXT("closed"), RestTestContext(ERestTestStage::Closed, ELDLifePhase::Alive), false,
-            {Closed, Closed, Closed, Closed, Closed}},
+            {Closed, Closed, Closed, Closed, Closed, Closed, Closed}},
         {TEXT("unspawned in the rest window"), RestTestContext(ERestTestStage::Rest, ELDLifePhase::Unspawned), true,
-            {Phase, Phase, Phase, Phase, Phase}}};
+            {Phase, Phase, Phase, Phase, Phase, Phase, Phase}}};
     bool bGood = true;
     constexpr int32 KindCount = UE_ARRAY_COUNT(Kinds);
     for (const FRow& Row : Matrix)
@@ -149,7 +152,7 @@ bool RestTestRunGates(FAutomationTestBase& Test)
     }
 
     const TPair<EKind, uint8> KindNumbers[] = {{EKind::Respec, 21}, {EKind::ShopBuy, 36}, {EKind::ShopRefresh, 37},
-        {EKind::SetDelivery, 40}};
+        {EKind::SetDelivery, 40}, {EKind::SellCard, 41}, {EKind::TradeCards, 42}};
     for (const TPair<EKind, uint8>& Row : KindNumbers)
     {
         bGood &= Test.TestEqual(FString::Printf(TEXT("%s travels as %u"), RestTestKindName(Row.Key), uint32(Row.Value)),
