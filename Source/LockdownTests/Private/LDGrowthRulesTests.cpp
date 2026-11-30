@@ -2269,6 +2269,10 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
     const FLDDemoContentDefinitions& Content = Catalog->Get();
     // The rule fixture registers no display text: the HUD names the cards by their stable ids (and reports that once per id).
     AddExpectedMessage(TEXT("LD_HUD_DISPLAY_TEXT_MISSING"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0, false);
+    // The HUD reports each id once per process, so an earlier test may already have reported the card ids: an id no
+    // other test reads makes the expected report occur whatever the test order.
+    FString ProbeText;
+    LDHUD::ContentText(&Content, TEXT("growth_install_check_probe"), false, ProbeText);
     const FLDGrowthBuild Start = Learned(Content, 10);
     const FLDLearnedActive* Q = Start.Actives.FindByPredicate([](const FLDLearnedActive& Active) { return Active.Slot == 0; });
     if (!TestNotNull(TEXT("Q holds its default crafted blank"), Q)) { return false; }
