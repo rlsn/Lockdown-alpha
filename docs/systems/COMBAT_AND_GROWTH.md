@@ -126,6 +126,7 @@
   - 位移抵抗：其他身体的击退与拉近距离 = 体型保留 × `displace_resist` 窗口保留（多份取最低比例、时长相加）× 施法者自己脚下 `zone_steady` 区域的保留，合计不低于 25%（`DisplacementKeepBp`、`DisplacementKeepFloorBp`），没有免疫；`slide_on` 让被推者沿推力方向再滑一段（先加滑行再算抵抗）。
 - **自身代价与持续伤害**：`craft_cost.vulnerable` 让施法者在 `vulnerable_duration` 内受其他身体的命中增伤；`bleed`（构筑牌）按快照的基础 + 攻击系数分若干跳造成物理伤害，每个身体至多 3 层构筑流血（`BleedMaxLayers`，最旧的让位），可被净化。
 - **控制抵抗**：`control_guard` 在释放后的窗口内让施法者受其他身体的硬控只保留一个比例（带 `count` 时只对接下来几次）；身体牌 `control_rebound` 在其他身体的硬控落地后，于这次控制结束后的窗口内把下一次硬控按比例缩短，按冷却至多一次。两者都在硬控递减之后、硬控预算之前计算（`CommitControl`）。
+- **蓄力** `charge`：没有新按键，也不按住：前摇（牌上 `craft_cost.windup`）就是蓄力，总是蓄满。编译时宿主的射程（单位、弹道、落点）、范围和击退/拉近距离 +`ratio`，释放时命中包 +`ratio`（重放不蓄力）；前摇中施法者受一份 `slow` 自身减速，随动作结束（释放或被打断）解除。眩晕与击退照常打断前摇且不付代价。
 - **梭哈** `all_in`：付光整条劲，命中包按实付劲 / 劲耗放大，至多 `max_ratio`；重放、生命代价与劲不足付生命的释放不梭哈。
 - **锁定打断** `lock_break`：释放时打断其他身体对施法者的锁定（前摇开始早于打断的锁定释放落空，按锁定落空结算），并在 `unlockable` 内不能被锁定（准入回 `TargetUnavailable`）。
 - **击杀与助攻刷新**（身体牌 `takedown_reset`）：击杀刷新全部技能并补满劲；助攻只刷新窗口内对该目标命中过的技能，每个技能每 6 s 至多被助攻刷新一次，并回 30 劲（`AssistRefreshMs`、`AssistMomentumP2`）。冲刺被同一个身体刷新后 4 s 内不会再被它刷新（`DashTargetRefreshMs`）。

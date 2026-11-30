@@ -338,6 +338,17 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
                 { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
             }
         }
+        // charge (a build card, its own host only): the charged release reaches, spreads and pushes RatioBp further (its
+        // package grows at release, ReleaseAbility).
+        TArray<FLDPassiveEffectRef> Charges;
+        if (!CollectCardEffects(Projection,ELDDemoEffectOp::Charge,Content,Charges,Error)) { return false; }
+        for (const FLDPassiveEffectRef& Ref : Charges)
+        {
+            if (Ref.TargetKind!=ELDCardTargetKind::Skill || !Ref.Targets(Source)) { continue; }
+            Passives.AreaBp+=Ref.Effect.RatioBp;
+            Passives.ReachBp+=Ref.Effect.RatioBp;
+            Passives.PushBp+=Ref.Effect.RatioBp;
+        }
         AreaDeltaBp+=Passives.AreaBp;
         for (const FLDPassiveEffectRef& Ref : Shortfalls)
         {

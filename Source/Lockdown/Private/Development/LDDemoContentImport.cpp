@@ -166,6 +166,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_desperado", ELDDemoCardId, BuildDesperado),
     DEMO_ID("cards", "card_smear", ELDDemoCardId, CardSmear),
     DEMO_ID("cards", "card_pin_amp", ELDDemoCardId, CardPinAmp),
+    DEMO_ID("cards", "build_charge", ELDDemoCardId, BuildCharge),
     DEMO_ID("monsters", "monster_scavenger", ELDDemoMonsterId, MonsterScavenger),
     DEMO_ID("monsters", "monster_guardian", ELDDemoMonsterId, MonsterGuardian),
     DEMO_ID("monsters", "monster_dean", ELDDemoMonsterId, MonsterDean),
@@ -355,6 +356,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "flop", ELDDemoEffectOp, Flop),
     DEMO_ID("effect_ops", "low_hp_amp", ELDDemoEffectOp, LowHpAmp),
     DEMO_ID("effect_ops", "ground_ice", ELDDemoEffectOp, GroundIce),
+    DEMO_ID("effect_ops", "charge", ELDDemoEffectOp, Charge),
 };
 #undef DEMO_ID
 
@@ -1514,7 +1516,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::ControlRebound) | OpBit(ELDDemoEffectOp::AllIn) |
     OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak) |
     // r2 card library atoms.
-    OpBit(ELDDemoEffectOp::DualDamage) | OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::BagSlide) | OpBit(ELDDemoEffectOp::ZoneFollow) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce);
+    OpBit(ELDDemoEffectOp::DualDamage) | OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::BagSlide) | OpBit(ELDDemoEffectOp::ZoneFollow) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1544,7 +1546,7 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan)
     | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::BagSlide) | OpBit(ELDDemoEffectOp::ZoneFollow)
     | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop)
-    | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce);
+    | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
 // medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
@@ -2206,6 +2208,12 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
             || !F.Fixed(TEXT("window"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
             || !F.Fixed(TEXT("cooldown"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::Charge:
+        // The release's windup (its craft_cost windup) is a charge: its cast range, areas, knockback and pull distance and
+        // damage package grow RatioBp, and its caster moves SecondaryRatioBp slower until it releases.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !F.Fixed(TEXT("slow"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 9999)) { return false; }
         break;
     case ELDDemoEffectOp::AllIn:
         // The release pays the whole momentum bar and its package grows by the paid share of its cost, at most MultiplierBp.

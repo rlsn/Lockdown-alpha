@@ -305,6 +305,8 @@ struct FLDCombatAction
     TOptional<FLDCombatLandingPreview> Landing;
     // C-09: a committing windup (a branch's lengthened start or S17 2B's heavier basic): public until its release.
     bool bCommitWindup=false;
+    // charge: the caster's own slow while this windup charges (ended with the action, released or cut).
+    FGuid ChargeSlowId;
 };
 
 // A K06 repeat of one release, due at DueMs: the same action toward the same target or direction (LDCombatCards.cpp).

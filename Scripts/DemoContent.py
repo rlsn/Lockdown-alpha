@@ -92,7 +92,7 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "reflect_stance", "bag_reflect", "displace_resist", "zone_steady", "bleed",
                            "control_guard", "control_rebound", "all_in", "slide_on", "lock_break",
                            # The r2 card library atoms.
-                           "dual_damage", "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice"))
+                           "dual_damage", "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash
 # (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
@@ -134,7 +134,7 @@ BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_co
                                 "flight", "projectile_return", "wall_bounce", "reflect_stance", "bag_reflect",
                                 "displace_resist", "zone_steady", "bleed", "control_guard", "all_in", "slide_on",
                                 "lock_break", "reaction_element", "overheal_shield",
-                                "dual_damage", "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice"))
+                                "dual_damage", "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
 # A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
 BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal", "swap"))
@@ -828,6 +828,9 @@ def _validate_cards(data):
                 factors = [quantity(effect[key]) for key in ("speed_ratio", "radius_ratio", "range_ratio") if key in effect]
                 require(factors and all(0.1 <= factor <= 10 and factor != 1 for factor in factors), "NumericDomain", identity,
                         "a flight shape changes a term by a factor between 0.1 and 10")
+            if effect["op"] == "charge":
+                require(0 < quantity(effect["ratio"]) <= 1 and 0 < quantity(effect["slow"]) < 1, "NumericDomain", identity,
+                        "a charge grows its release by a positive part at most once more and leaves some move speed")
             if effect["op"] == "all_in":
                 require(1 < quantity(effect["max_ratio"]) <= 10, "NumericDomain", identity, "an all-in grows its release up to a cap")
             if effect["op"] == "demolish":

@@ -6987,6 +6987,44 @@
       "vocab": [
         "control"
       ]
+    },
+    {
+      "effects": [
+        {
+          "op": "charge",
+          "opcode": 324,
+          "ratio": {
+            "bp": 8000,
+            "unit": "ratio"
+          },
+          "slow": {
+            "bp": 4000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279,
+          "windup": {
+            "ms": 1200,
+            "unit": "ms"
+          }
+        }
+      ],
+      "exclusive": "charge",
+      "form": "build",
+      "id": "build_charge",
+      "native_id": 394,
+      "type": "modify",
+      "vocab": [
+        "skill_cast",
+        "range",
+        "area"
+      ]
     }
   ],
   "character": {
@@ -7187,6 +7225,15 @@
       "id": "build_cannonball",
       "name_key": "build_cannonball.name",
       "name_text": "人肉炮弹",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_charge.description",
+      "description_text": "放出前蓄力 [craft_cost.delay] 秒，这个技能的射程、范围、击退和伤害 +[charge.ratio]%；蓄力时你的移速 -[charge.secondary_ratio]%，被眩晕或击退就打断；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_charge",
+      "id": "build_charge",
+      "name_key": "build_charge.name",
+      "name_text": "蓄力",
       "namespace": "DemoContent"
     },
     {
