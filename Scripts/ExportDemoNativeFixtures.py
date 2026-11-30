@@ -100,7 +100,8 @@ def expected_world_projection(compilation):
         "Anchors": [{
             "Id": row["id"], "Kind": ("Spawn", "Camp", "Capture", "Dorm", "Airdrop", "BossWaypoint", "MiniFlag",
                                       "Locker", "RestSpawn", "RestService", "TrainingDummy", "FinalSpawn",
-                                      "FinalCapture", "PKSpawn", "PKThrow", "PKSignup").index(row["kind"]),
+                                      "FinalCapture", "PKSpawn", "PKThrow", "PKSignup", "FinalTurf",
+                                      "FinalDelivery").index(row["kind"]),
             "SurfaceId": row["surface_id"], "PositionCm": point(row["position_cm"]), "PrototypeId": "",
             "Members": [{"Id": member["id"], "PositionCm": point(member["position_cm"]), "PrototypeId": ""}
                         for member in row.get("members", [])],
@@ -426,13 +427,12 @@ def parameter_projection(parameters):
         ("STAT.CritMultiplier", "CritMultiplierBp"), ("STAT.CooldownHaste.Base", "CooldownHasteBaseP2"),
         ("STAT.CooldownHaste.Max", "CooldownHasteMaxP2"), ("SKILL.GrowthPerLevel", "SkillGrowthPerLevelBp"),
         ("UNIT.BasicAttackWindupSec", "BasicAttackWindupMs"),
-        ("CAPTURE.SpraySec", "CaptureSprayMs"), ("VISION.SightGraceSec", "VisionSightGraceMs"), ("CAPTURE.GuardSec", "CaptureGuardMs"), ("CAPTURE.GuardCheckpointSec", "CaptureGuardCheckpointMs"), ("CAPTURE.GuardResumeSec", "CaptureGuardResumeMs"),
+        ("CAPTURE.SpraySec", "CaptureSprayMs"), ("VISION.SightGraceSec", "VisionSightGraceMs"), ("CAPTURE.GuardSec", "CaptureGuardMs"),
         ("SHOWDOWN.UnlockDelaySec", "ShowdownUnlockDelayMs"), ("SHOWDOWN.DurationSec", "ShowdownDurationMs"),
-        ("SHOWDOWN.FirstRespawnSec", "ShowdownFirstRespawnMs"),
-        ("SHOWDOWN.SecondRespawnSec", "ShowdownSecondRespawnMs"), ("SHOWDOWN.RespawnCutoffSec", "ShowdownRespawnCutoffMs"),
-        ("SHOWDOWN.ClosureStartsSec", "ShowdownClosureStartsMs"), ("SHOWDOWN.KillGuardBonusSec", "ShowdownKillGuardBonusMs"),
+        ("TURF.CooldownSec", "TurfCooldownMs"), ("TURF.DeliverSec", "TurfDeliverMs"), ("TURF.DropKeepSec", "TurfDropKeepMs"),
+        ("TURF.RespawnSec", "TurfRespawnMs"),
         ("MATCH.FieldSegmentSec", "FieldSegmentMs"),
-        ("REST.OpeningBuildSec", "RestOpeningBuildMs"), ("REST.BuildSec", "RestBuildMs"), ("REST.FinalBuildSec", "RestFinalBuildMs"), ("REST.SignupSec", "RestSignupMs"),
+        ("REST.OpeningBuildSec", "RestOpeningBuildMs"), ("REST.BuildSec", "RestBuildMs"), ("REST.SignupSec", "RestSignupMs"),
         ("REST.DrawSec", "RestDrawMs"), ("REST.BettingSec", "RestBettingMs"), ("REST.PKReadySec", "RestPKReadyMs"),
         ("REST.PKMaxSec", "RestPKMaxMs"), ("REST.SettlementSec", "RestSettlementMs"), ("REST.PayoutSec", "RestPayoutMs"),
         ("REST.ReturnSec", "RestReturnMs"), ("REST.EntryReadyTimeoutSec", "RestEntryReadyTimeoutMs"),
@@ -443,9 +443,7 @@ def parameter_projection(parameters):
         ("PK.RewardMultiplier", "PKRewardMultiplierBp"),
         ("THROW.CooldownSec", "ThrowCooldownMs"), ("THROW.TelegraphSec", "ThrowTelegraphMs"),
         ("THROW.SlowRatio", "ThrowSlowBp"), ("THROW.SlowSec", "ThrowSlowMs"), ("THROW.ExposeSec", "ThrowExposeMs"),
-        ("SHOWDOWN.RingPreviewSec", "ShowdownRingPreviewMs"), ("SHOWDOWN.RingDamageTickSec", "ShowdownRingTickMs"),
-        ("SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec", "ShowdownRingEarlyDamageBp"),
-        ("SHOWDOWN.RingDamageLateMaxHPRatioPerSec", "ShowdownRingLateDamageBp"), ("SHOWDOWN.KillHealMaxHPRatio", "ShowdownKillHealMaxHPBp"), ("SHOWDOWN.KillMomentum", "ShowdownKillMomentumP2"),
+        ("SHOWDOWN.KillHealMaxHPRatio", "ShowdownKillHealMaxHPBp"), ("SHOWDOWN.KillMomentum", "ShowdownKillMomentumP2"),
         ("LIFE.RespawnBaseSec", "RespawnBaseMs"), ("LIFE.RespawnPerLevelSec", "RespawnPerLevelMs"),
         ("LIFE.SpawnChoiceSec", "SpawnChoiceMs"),
         ("LIFE.ProtectionSec", "ProtectionMs"),
@@ -512,7 +510,7 @@ def parameter_projection(parameters):
         ("PK.ArenaRadiusCm", "PKArenaRadiusCm"), ("PK.RingMidRadiusCm", "PKRingMidRadiusCm"),
         ("PK.RingFinalRadiusCm", "PKRingFinalRadiusCm"),
         ("THROW.RadiusCm", "ThrowRadiusCm"), ("THROW.RangeCm", "ThrowRangeCm"),
-        ("SHOWDOWN.RingRadiusCm", "ShowdownRingRadiusCm"), ("SHOWDOWN.RingFinalRadiusCm", "ShowdownRingFinalRadiusCm"),
+        ("TURF.DeliveryRadiusCm", "TurfDeliveryRadiusCm"), ("TURF.PickupRadiusCm", "TurfPickupRadiusCm"),
     ):
         result[dest] = rational(parameters[source])
     for source, dest in (
@@ -526,7 +524,7 @@ def parameter_projection(parameters):
         ("COMBAT.BreachMaxStacks", "BreachMaxStacks"), ("COMBAT.BurnMaxStacks", "BurnMaxStacks"),
         ("COMBAT.OverloadBreachStacks", "OverloadBreachStacks"),
         ("GROWTH.OpeningPoints", "OpeningPoints"), ("GROWTH.PointsPerLevel", "PointsPerLevel"),
-        ("SHOWDOWN.RespawnLimit", "ShowdownRespawnLimit"),
+        ("TURF.WinScore", "TurfWinScore"),
         ("GROWTH.MaxLevelPointsXP", "MaxLevelPointsXP"), ("GROWTH.MaxLevelPoints", "MaxLevelPoints"),
         ("PK.ParticipationPoints", "PKParticipationPoints"), ("PK.WinnerPointsMax", "PKWinnerPointsMax"),
         ("PK.BettingPoolMaxPoints", "PKBettingPoolMaxPoints"),
@@ -769,13 +767,6 @@ def expected_projection(compilation):
             "Delivery": 0 if row["delivery"] == "any" else TARGETS.index(row["delivery"]),
             "Cards": [{"Card": entry["card"], "Copies": entry["copies"]} for entry in row["cards"]],
         } for row in data["recipes"]],
-        "FinalMods": [{
-            "Id": row["id"], "NativeId": row["native_id"], "Sprays": row.get("sprays", 0),
-            **{dest: scalar(row[source]) if source in row else 0 for source, dest in (
-                ("fade", "FadeMs"), ("guard", "GuardMs"), ("spray", "SprayMs"), ("duration", "DurationMs"), ("hp", "HPP2"),
-            )},
-            "RadiusCm": rational(row["radius"]) if "radius" in row else {"Numerator": 0, "Denominator": 1},
-        } for row in data["final_mods"]],
         "Monsters": [], "Camps": [{"AnchorId": row["anchor_id"], "MonsterId": row["monster_id"]} for row in data["camps"]["placements"]],
         "Progression": {dest: data["progression"][source] for source, dest in (
             ("max_level", "MaxLevel"), ("active_slots", "ActiveSlots"), ("xp_start", "XPStart"),
@@ -1233,8 +1224,8 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     display = lambda d, identity: next(row for row in d["display"] if row["id"] == identity)
     bad_content("advanced_display_line", lambda d: display(d, "craft_q_directional").update(
         {"advanced_key": "craft_q_directional.advanced", "advanced_text": "\u8bf4\u660e"}), "unknown field")
-    bad_content("effect_line_on_final", lambda d: display(d, "final_cage").update(
-        {"effect_key": "final_cage.effect", "effect_text": "说明"}), "unknown field")
+    bad_content("effect_line_on_monster", lambda d: display(d, "monster_dean").update(
+        {"effect_key": "monster_dean.effect", "effect_text": "说明"}), "unknown field")
     bad_content("absent_card_effect", lambda d: display(d, "craft_q_directional").update({"description_text": "[stun.duration]"}),
                 "card placeholder")
     bad_content("stat_card_absent_bonus", lambda d: display(d, "stat_brains").update({"description_text": "[per_point.ADFlat]"}),

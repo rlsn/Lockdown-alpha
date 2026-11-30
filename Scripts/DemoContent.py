@@ -42,7 +42,6 @@ HEX_PATTERN = re.compile(r"[0-9a-f]{64}")
 NATIVE_ENUMS = {
     "character": "ELDDemoCharacterId", "abilities": "ELDDemoAbilityId",
     "stats": "ELDDemoStatId", "cards": "ELDDemoCardId",
-    "final_mods": "ELDDemoFinalModId",
     "monsters": "ELDDemoMonsterId", "statuses": "ELDDemoStatusId",
     "effect_ops": "ELDDemoEffectOp",
 }
@@ -50,7 +49,6 @@ NATIVE_ENUMS = {
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
 RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322]],
-                  "final_mods": [[2, 2], [5, 5], [11, 11], [15, 15], [21, 24]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
                   "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
@@ -982,22 +980,10 @@ STAT_CONTRACTS = {
     "stat_brains": {"APFlat", "CooldownHasteFlat", "MomentumRegenFlat"},
     "stat_agility": {"AttackSpeedBonusRatio", "MoveSpeedBonusRatio"},
 }
-# The eight universal final mods and the terms each one reads (App Spec §2.2, content §4.7).
-FINAL_MOD_CONTRACTS = {
-    "final_hit_and_run": {"sprays", "fade"},
-    "final_clear_out": set(),
-    "final_kill_seconds": {"guard"},
-    "final_usurp": set(),
-    "final_carry_flag": set(),
-    "final_cage": {"duration", "hp"},
-    "final_private_pole": {"spray", "guard", "radius"},
-    "final_double_yellow": {"radius"},
-}
-
 
 def validate_definitions(data, ids):
     collections = {"character": [data["character"]], "abilities": data["abilities"], "stats": data["stats"],
-                   "cards": data["cards"], "final_mods": data["final_mods"],
+                   "cards": data["cards"],
                    "monsters": data["camps"]["monsters"] + [data["boss"]]}
     all_ids = set()
     for section, rows in collections.items():
@@ -1034,19 +1020,6 @@ def validate_definitions(data, ids):
     _validate_recipes(data)
     for ability in data["abilities"]:
         ability["vocab"] = ability_vocab(ability)
-    finals = rows_by_id(data["final_mods"], "final_mods")
-    require(set(finals) == set(FINAL_MOD_CONTRACTS), "FinalModSet", "final_mods",
-            "exactly the eight implemented final mods are required")
-    for identity, fields in FINAL_MOD_CONTRACTS.items():
-        row = finals[identity]
-        keys(row, {"id", "native_id", *fields}, identity)
-        for field in fields:
-            value = row[field] if field == "sprays" else quantity(row[field])
-            require(value > 0, "FinalModDomain", identity + "." + field, "final mod terms must be positive")
-    require(2 <= finals["final_hit_and_run"]["sprays"] <= 1000, "FinalModDomain", "final_hit_and_run.sprays",
-            "a spray-count win needs 2 to 1000 sprays")
-    require(quantity(finals["final_private_pole"]["spray"]) < quantity(finals["final_private_pole"]["guard"]),
-            "FinalModDomain", "final_private_pole", "the private pole is guarded longer than it is sprayed")
 
     for row in (*data["abilities"], *data["cards"]):
         for effect in all_effects(row):
@@ -1159,7 +1132,7 @@ def validate_numbers(data):
             "InvalidGeometry", "VISION", "uphill and downhill scales must bracket the base radius")
     for key in ("VISION.RadiusCm", "CAPTURE.RadiusCm", "CAMP.ResetArrivalRadiusCm",
                 "AIRDROP.PickupRadiusCm", "CAMP.ClearOrbRadiusCm", "THROW.RadiusCm", "THROW.RangeCm",
-                "SHOWDOWN.RingFinalRadiusCm",
+                "TURF.DeliveryRadiusCm", "TURF.PickupRadiusCm",
                 "OBJECTIVE.FlagRadiusCm", "OBJECTIVE.ArenaRadiusCm", "EXPLORE.LockerRadiusCm", "EXPLORE.PeddlerOffsetCm",
                 "DAILY.TyphoonPushCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
                 "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm",
@@ -1183,10 +1156,10 @@ def validate_numbers(data):
     unlock, duration = p("SHOWDOWN.UnlockDelaySec"), p("SHOWDOWN.DurationSec")
     require(unlock + p("CAPTURE.SpraySec") + p("CAPTURE.GuardSec") <= duration
             and duration * 1000 <= 2147483647
-            and 0 < p("SHOWDOWN.RespawnCutoffSec") < duration
-            and unlock <= p("SHOWDOWN.ClosureStartsSec") < duration
-            and params["SHOWDOWN.RespawnLimit"] <= 2,
-            "InvalidTiming", "SHOWDOWN", "objective, respawn cutoff, closure and terminal clocks are inconsistent")
+            and p("TURF.DeliverSec") < p("TURF.DropKeepSec") < duration
+            and p("TURF.CooldownSec") < duration and p("TURF.RespawnSec") < duration
+            and 1 <= params["TURF.WinScore"] <= 9,
+            "InvalidTiming", "TURF", "turf, delivery, drop, respawn and terminal clocks are inconsistent")
     for key in ("REGEN.OutOfCombatMaxHPRatioPerSec", "DORM.MaxHPRatioPerSec"):
         # A whole 0.001 share keeps every P2 maximum an exact 1e-6 P2 per millisecond rate.
         require(params[key]["bp"] > 0 and params[key]["bp"] % 10 == 0, "NumericDomain", key,
@@ -1235,16 +1208,14 @@ def validate_numbers(data):
     require(p("AIRDROP.HealMaxHPRatio") > 0 and p("AIRDROP.Momentum") > 0
             and p("AIRDROP.MoveSpeedRatio") > 0 and p("AIRDROP.MoveSpeedSec") > 0,
             "InvalidPolicy", "AIRDROP", "healing, momentum and move-speed rewards must all be positive")
-    # #198: PK sign-up is the last part of every PK rest build window (R1-R2); R0 and R3 use OpeningBuildSec / FinalBuildSec.
-    require(p("REST.SignupSec") <= p("REST.BuildSec") and p("REST.SignupSec") <= p("REST.OpeningBuildSec")
-            and 0 < p("REST.FinalBuildSec") <= p("REST.BuildSec"),
-            "InvalidTiming", "REST.SignupSec", "PK sign-up must fit inside every rest build window and R3 build stays within BuildSec")
+    # #198: PK sign-up is the last part of every PK rest build window (R1-R2).
+    require(p("REST.SignupSec") <= p("REST.BuildSec") and p("REST.SignupSec") <= p("REST.OpeningBuildSec"),
+            "InvalidTiming", "REST.SignupSec", "PK sign-up must fit inside every rest build window")
     spray_ratchets = [quantity(v) for v in params["SHOWDOWN.SprayRatchetSec"]]
     guard_ratchets = [quantity(v) for v in params["SHOWDOWN.GuardRatchetSec"]]
     require(0 < spray_ratchets[0] < spray_ratchets[1] < p("CAPTURE.SpraySec")
-            and 0 < guard_ratchets[0] < guard_ratchets[1] < p("CAPTURE.GuardSec")
-            and 0 < p("SHOWDOWN.KillGuardBonusSec") <= p("CAPTURE.GuardSec"),
-            "InvalidTiming", "SHOWDOWN.SprayRatchetSec", "showdown ratchets must ascend strictly inside spray/guard durations")
+            and 0 < guard_ratchets[0] < guard_ratchets[1] < p("CAPTURE.GuardSec"),
+            "InvalidTiming", "SHOWDOWN.SprayRatchetSec", "turf progress floors must ascend strictly inside spray/guard durations")
     require(0 < p("COMBAT.KeystoneThickSkinBleedThresholdRatio") < 1
             and 0 < p("COMBAT.KeystoneThickSkinBleedTickSec") <= p("COMBAT.KeystoneThickSkinBleedSec"),
             "InvalidTiming", "COMBAT.KeystoneThickSkinBleedSec", "thick-skin stagger bleed must tick inside its window")
@@ -1258,13 +1229,6 @@ def validate_numbers(data):
     for key in ("PK.RingDamageEarlyMaxHPRatioPerSec", "PK.RingDamageMidMaxHPRatioPerSec",
                 "PK.RingDamageFinalMaxHPRatioPerSec", "THROW.SlowRatio"):
         require(params[key]["bp"] > 0, "NumericDomain", key, "ring damage and throw slow must be positive")
-    # The final showdown ring shrinks linearly from SHOWDOWN.RingRadiusCm to SHOWDOWN.RingFinalRadiusCm and hurts outside.
-    require(0 < p("SHOWDOWN.RingFinalRadiusCm") < p("SHOWDOWN.RingRadiusCm"), "InvalidGeometry", "SHOWDOWN.RingFinalRadiusCm",
-            "the showdown ring must shrink")
-    for key in ("SHOWDOWN.RingDamageEarlyMaxHPRatioPerSec", "SHOWDOWN.RingDamageLateMaxHPRatioPerSec"):
-        require(params[key]["bp"] > 0, "NumericDomain", key, "ring damage must be positive")
-    require(p("SHOWDOWN.RingDamageTickSec") < p("SHOWDOWN.DurationSec") - p("SHOWDOWN.ClosureStartsSec"), "InvalidTiming",
-            "SHOWDOWN.RingDamageTickSec", "the ring must tick inside the closure")
     _validate_pacing(data, timed_field)
 
     _validate_momentum(data)
@@ -1648,7 +1612,7 @@ def content_contract_bytes(payload_digest, catalog_digest):
 
 def _sort_definitions(data, fields):
     prefixes = {}
-    arrays = [(f"content.{key}", data[key], "id") for key in ("abilities", "stats", "final_mods", "display")]
+    arrays = [(f"content.{key}", data[key], "id") for key in ("abilities", "stats", "display")]
     arrays.extend((("content.camps.monsters", data["camps"]["monsters"], "id"),
                    ("content.camps.placements", data["camps"]["placements"], "anchor_id"),
                    ("content.world.spawn_ids", data["world"]["spawn_ids"], None),
