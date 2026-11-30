@@ -473,6 +473,15 @@ void ULDCharacterMovementComponent::PhysFalling(float DeltaSeconds, int32 Iterat
     CaptureNativeSupport();
 }
 
+void ULDCharacterMovementComponent::PhysFlying(float DeltaSeconds, int32 Iterations)
+{
+    if (!NativeCapture) { Super::PhysFlying(DeltaSeconds,Iterations); return; }
+    // The leap arc is the director's teleport between steps; the step itself holds the body still.
+    Velocity=FVector::ZeroVector;
+    Acceleration=FVector::ZeroVector;
+    NativeCapture->Cursor=NativeCapture->Batch.Step.EndServerSeconds;
+}
+
 void ULDCharacterMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
 {
     Super::OnMovementModeChanged(PreviousMovementMode,PreviousCustomMode);
