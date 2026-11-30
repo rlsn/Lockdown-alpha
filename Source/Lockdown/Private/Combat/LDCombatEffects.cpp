@@ -1496,6 +1496,23 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
         TArray<FLDDamageSample> Readable=Body.DamageLog;
         LDDamageRecap::HideUnreadableSetters(Readable,Mode->GetAuthorityNowMs(),Death.RecapWindowMs,Body.Victim.EntityId,Death.Assisters);
         LDDamageRecap::Summarize(Readable,Mode->GetAuthorityNowMs(),Death.RecapWindowMs,Death.Recap);
+        // The fatal cast's composition, for the dead player alone: the killer's crafted skill and its installed build cards.
+        if (Hit.Source.Kind==ELDCombatSourceKind::Learned && Hit.SourceBody.Victim.Kind==ELDVictimKind::Contender
+            && Hit.CreditOwner.IsValid() && Hit.CreditOwner!=Death.VictimContender)
+        {
+            if (const FLDCombatEntityRecord* Killer=FindRecord(Hit.SourceBody.Victim.EntityId))
+            {
+                for (const FLDInstalledCardValue& Installed : Killer->Build.Cards)
+                {
+                    const FLDDemoCardDefinition* Card=nullptr;
+                    FString CardError;
+                    if (Installed.TargetKind==ELDCardTargetKind::Skill && Installed.Active==Hit.Source.DefinitionId
+                        && Content->FindCardByName(Installed.CardId,Card,CardError) && Card->Form==ELDCardForm::Build)
+                    { Death.FatalCards.Add(Installed.CardId); }
+                }
+                if (!Death.FatalCards.IsEmpty()) { Death.FatalSource=Hit.Source; }
+            }
+        }
         if (!Hit.CreditOwner.IsValid() && Hit.SourceBody.Victim.Kind==ELDVictimKind::CampMember)
         {
             if (const FLDCombatEntityRecord* Monster=FindRecord(Hit.SourceBody.Victim.EntityId)) { Death.KillerMonsterId=Monster->MonsterAtLife(Hit.SourceBody.Victim.Life); }

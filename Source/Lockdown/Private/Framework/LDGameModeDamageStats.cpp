@@ -28,6 +28,8 @@ void ALDGameMode::SendDeathRecap(const FLDCommittedDeath& Fact)
     if (Fact.CreditOwner.IsValid() && Fact.CreditOwner != Fact.VictimContender) { View.Killer = Fact.CreditOwner; }
     else { View.KillerMonsterId = Fact.KillerMonsterId; }
     View.Assisters = Fact.Assisters;
+    View.FatalSource = Fact.FatalSource;
+    View.FatalCards = Fact.FatalCards;
     int64 TotalP2 = 0;
     for (const FLDDamageLine& Line : View.Lines) { TotalP2 += Line.DamageP2; }
     UE_LOG(LogLDMatch, Display, TEXT("LD_DEATH_RECAP generation=%u contender=%s life=%u window_ms=%lld lines=%d damage_p2=%lld"),
