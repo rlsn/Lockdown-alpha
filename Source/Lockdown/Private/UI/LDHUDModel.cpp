@@ -429,7 +429,7 @@ LDHUD::FCircleView LDHUD::Circle(const FLDPublicMatchView& Public,const FString&
     {
     case ELDMatchPhase::Development:
         // #198: the opening is scheduled only when the final field begins (OpenAtMs is unscheduled until then).
-        View.Line=Public.Showdown.bStarted?FString(TEXT("旗杆解锁 · "))+(!bClock?FString(TEXT("同步中")):TenthsUp(Public.OpenAtMs-NowMs))
+        View.Line=Public.Showdown.bStarted?FString(TEXT("地盘解锁 · "))+(!bClock?FString(TEXT("同步中")):TenthsUp(Public.OpenAtMs-NowMs))
             :FString(LDTerms::Development)+TEXT(" · ")+LDTerms::CaptureAfterLastRest;
         View.Head=View.Line;
         return View;
