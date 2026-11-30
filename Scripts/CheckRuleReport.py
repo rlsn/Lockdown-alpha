@@ -210,6 +210,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoMechanics.Periodic",
         "Lockdown.Rules.SkillCraft.Merge",
         "Lockdown.Rules.SkillCraft.Catalog",
+        "Lockdown.Rules.SkillCraft.Charge",
         "Lockdown.Rules.SkillCraft.LibraryMerge",
         "Lockdown.Rules.SkillCraft.LibraryFits",
         "Lockdown.Rules.SkillCraft.LibraryCatalog",

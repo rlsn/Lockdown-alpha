@@ -64,7 +64,8 @@ enum class ELDDemoCardId : uint16
     BuildFlop=390,
     BuildDesperado=391,
     CardSmear=392,
-    CardPinAmp=393
+    CardPinAmp=393,
+    BuildCharge=394
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
@@ -113,5 +114,5 @@ enum class ELDDemoEffectOp : uint16
     ControlGuard=301, ControlRebound=302, AllIn=303, SlideOn=304, LockBreak=305,
     DualDamage=306, ImpactMagic=307, TallyDouble=308, PushCrash=309, PushTransfer=310, PushRebound=311,
     Tether=312, ProjectileFan=313, ZonePush=314, Tape=315, BagSlide=316, ZoneFollow=317,
-    Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundIce=323
+    Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundIce=323, Charge=324
 };

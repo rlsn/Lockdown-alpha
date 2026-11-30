@@ -6008,6 +6008,41 @@
           }
         }
       ]
+    },
+    {
+      "id": "build_charge",
+      "form": "build",
+      "type": "modify",
+      "vocab": [
+        "skill_cast",
+        "range",
+        "area"
+      ],
+      "effects": [
+        {
+          "op": "charge",
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.8
+          },
+          "slow": {
+            "unit": "ratio",
+            "value": 0.4
+          }
+        },
+        {
+          "op": "craft_cost",
+          "windup": {
+            "unit": "s",
+            "value": 1.2
+          },
+          "cooldown": {
+            "unit": "s",
+            "value": 1
+          }
+        }
+      ],
+      "exclusive": "charge"
     }
   ],
   "recipes": [
@@ -9064,6 +9099,15 @@
       "description_key": "card_pin_amp.description",
       "description_text": "你的技能控住一个人后，[control_amp.duration] 秒内下一个技能的位移和控制提高 [control_amp.ratio]%。",
       "icon_id": "icon_card_pin_amp"
+    },
+    {
+      "id": "build_charge",
+      "namespace": "DemoContent",
+      "name_key": "build_charge.name",
+      "name_text": "蓄力",
+      "description_key": "build_charge.description",
+      "description_text": "放出前蓄力 [craft_cost.delay] 秒，这个技能的射程、范围、击退和伤害 +[charge.ratio]%；蓄力时你的移速 -[charge.secondary_ratio]%，被眩晕或击退就打断；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_charge"
     },
     {
       "id": "final_hit_and_run",

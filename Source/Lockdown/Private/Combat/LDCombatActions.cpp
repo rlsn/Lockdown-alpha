@@ -165,6 +165,9 @@ void ALDCombatDirector::FinishAction(FLDBodyCombatState& Body, ELDCombatReject R
         if (auto* Record=FindRecord(Body.Victim.EntityId); Record && Record->Kind==ELDVictimKind::Contender)
         { Record->NextAttackAtMs=FMath::Min(Record->NextAttackAtMs,Body.Action->StartedAtMs); }
     }
+    // charge: the charging slow ends with its windup (the next temporary refresh drops it from the move speed).
+    if (const FGuid ChargeSlow=Body.Action->ChargeSlowId; ChargeSlow.IsValid())
+    { Body.Slows.RemoveAll([&ChargeSlow](const FLDCombatSlow& Row) { return Row.EffectId==ChargeSlow; }); }
     Body.Action.Reset();
     ++Body.StateRevision;
     MarkViewChanged(Body.Victim.EntityId);
@@ -1123,6 +1126,17 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     // A new ability interrupts an unreleased basic windup; FinishAction gives its committed cadence back.
     if (Body->Action.IsSet()) { AbandonAction(*Body,ELDCombatReject::Cancelled); }
     Body->Action=Action;
+    // charge: the windup is the charge; its caster moves SecondaryRatioBp slower until it releases. A stun or a knockback
+    // in it abandons the action unpaid (CommitControl), which ends the slow too (FinishAction).
+    if (const FLDDemoEffectDefinition* Charge=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Charge); Charge && Action.ReleaseAtMs>Now)
+    {
+        FLDCombatSlow Slow;
+        Slow.EffectId=FGuid::NewGuid();
+        Slow.SourceEntity=Record.Entity;
+        Slow.RatioBp=Charge->SecondaryRatioBp;
+        Slow.ExpiresAtMs=Action.ReleaseAtMs;
+        if (LDTactical::ApplySlow(Body->Slows,Slow,Now)) { Body->Action->ChargeSlowId=Slow.EffectId; }
+    }
     if (TargetDef->Mode==ELDDemoTargetMode::Unit || TargetDef->Mode==ELDDemoTargetMode::GroundPoint) { LDCA::FaceToward(*Actor,Action.TargetPoint); }
     else { LDCA::FaceAlong(*Actor,Action.Direction); }
     ++Body->StateRevision;
@@ -1739,6 +1753,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ALL_IN t=%lld src=%s active=%s paid=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),GrowBp);
     }
+    // charge: the charged release's package grows RatioBp (its range, areas and pushes grew when its terms compiled).
+    if (const FLDDemoEffectDefinition* Charge=bInnate || bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Charge))
+    {
+        const int64 GrowBp=10000+Charge->RatioBp;
+        Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
+    }
     // low_hp_amp: every tenth of missing health grows the package and the hard controls; tally_double: the marks of this skill
     // reached their threshold, so this release doubles them and starts over.
     {
@@ -2103,6 +2123,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
         case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide: case ELDDemoEffectOp::ZoneFollow:
         case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
+        case ELDDemoEffectOp::Charge:
         case ELDDemoEffectOp::Flight:
         case ELDDemoEffectOp::ProjectileReturn:
         case ELDDemoEffectOp::WallBounce:

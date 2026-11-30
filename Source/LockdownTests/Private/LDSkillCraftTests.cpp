@@ -298,6 +298,101 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 蓄力 (build_charge): a timed windup that grows the release. Its craft_cost adds the charge time and the cooldown; the
+// compiled host reaches, spreads and pushes RatioBp further; the card fits all four blanks and holds one copy per skill.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftChargeTest, "Lockdown.Rules.SkillCraft.Charge",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftChargeTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FName ChargeId(TEXT("build_charge")), Heavy(TEXT("build_heavy"));
+    const FLDDemoCardDefinition* Card = nullptr;
+    FString Error;
+    if (!TestTrue(TEXT("The catalog holds the charge build card"), Content->FindCardByName(ChargeId, Card, Error) && Card
+        && Card->Form == ELDCardForm::Build))
+    { return false; }
+    const FLDDemoEffectDefinition* Charge = Card->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::Charge; });
+    const FLDDemoEffectDefinition* Cost = Card->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+        { return Effect.GetOp() == ELDDemoEffectOp::CraftCost; });
+    if (!TestTrue(TEXT("The card carries a charge and its cost"), Charge && Cost)) { return false; }
+    TestTrue(TEXT("The charge grows the release and slows its caster"), Charge->RatioBp > 0 && Charge->SecondaryRatioBp > 0
+        && Charge->SecondaryRatioBp < 10000);
+    TestTrue(TEXT("The charge time is the card's windup"), Cost->DelayMs > 0 && Cost->AmountMs > 0);
+    for (const ELDDemoTargetMode Mode : {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile,
+        ELDDemoTargetMode::Unit, ELDDemoTargetMode::Self})
+    { TestTrue(FString::Printf(TEXT("The charge fits delivery %u"), uint32(Mode)), LDSkillCraft::Fits(Mode, *Card)); }
+
+    const uint8 Level = 1;
+    const auto Compile = [&](FName Active, std::initializer_list<FName> Cards, FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoAbilityDefinition* Host = nullptr;
+        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
+        if (!Base) { return false; }
+        FLDAttributeProjection Projection;
+        uint16 Serial = 1;
+        for (const FName Id : Cards)
+        {
+            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = Id;
+            Term.Serial = Serial++;
+            Term.TargetKind = ELDCardTargetKind::Skill;
+            Term.Active = Active;
+            Term.Level = Level;
+        }
+        Terms = FLDCombatActiveTerms();
+        Terms.Target = Host->Target;
+        Terms.WindupMs = Host->WindupMs;
+        Terms.Values = *Base;
+        FLDCombatSourceRef Source;
+        Source.Kind = ELDCombatSourceKind::Learned;
+        Source.DefinitionId = Active;
+        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
+    };
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
+    const double Grow = 1. + Charge->RatioBp / 10000.;
+
+    // A ground blank: the windup and cooldown grow by the card's cost, the cast range and the impact area by the charge.
+    const FName Ground(TEXT("craft_q_ground")), Bolt(TEXT("craft_w_directional"));
+    FLDCombatActiveTerms Bare, Charged;
+    if (!TestTrue(TEXT("The bare and charged ground skills compile"), Compile(Ground, {}, Bare) && Compile(Ground, {ChargeId}, Charged)))
+    { AddError(Error); return false; }
+    TestTrue(TEXT("The charge is at least the card's windup"), Charged.WindupMs >= Bare.WindupMs + Cost->DelayMs);
+    TestTrue(TEXT("The charge pays its cooldown"), Charged.Values.CooldownMs >= Bare.Values.CooldownMs + Cost->AmountMs);
+    TestNotNull(TEXT("The charge row reaches the release"), Find(Charged.Values, ELDDemoEffectOp::Charge));
+    TestTrue(TEXT("A charged ground skill reaches further"), FMath::IsNearlyEqual(Cm(Charged.Target.RangeCm), Cm(Bare.Target.RangeCm) * Grow, 0.01));
+    const FLDDemoEffectDefinition* BareImpact = Find(Bare.Values, ELDDemoEffectOp::GroundImpact);
+    const FLDDemoEffectDefinition* ChargedImpact = Find(Charged.Values, ELDDemoEffectOp::GroundImpact);
+    TestTrue(TEXT("A charged ground impact is wider"), BareImpact && ChargedImpact
+        && FMath::IsNearlyEqual(Cm(ChargedImpact->RadiusCm), Cm(BareImpact->RadiusCm) * Grow, 0.01));
+
+    // A flight: its reach grows; with a knockback card the push grows by the same share.
+    FLDCombatActiveTerms Pushed, ChargedPush;
+    if (!TestTrue(TEXT("The pushing flights compile"), Compile(Bolt, {Heavy}, Pushed) && Compile(Bolt, {Heavy, ChargeId}, ChargedPush)))
+    { AddError(Error); return false; }
+    TestTrue(TEXT("A charged flight reaches further"), FMath::IsNearlyEqual(Cm(ChargedPush.Target.RangeCm), Cm(Pushed.Target.RangeCm) * Grow, 0.01));
+    const FLDDemoEffectDefinition* Push = Find(Pushed.Values, ELDDemoEffectOp::Knockback);
+    const FLDDemoEffectDefinition* ChargedKnock = Find(ChargedPush.Values, ELDDemoEffectOp::Knockback);
+    TestTrue(TEXT("A charged knockback pushes further"), Push && ChargedKnock
+        && FMath::IsNearlyEqual(Cm(ChargedKnock->DistanceCm), Cm(Push->DistanceCm) * Grow, 0.01));
+
+    // 限 1: a second copy on the same skill is refused (the charge key is exclusive).
+    const FLDDemoAbilityDefinition* GroundHost = nullptr;
+    if (Content->FindAbilityByName(Ground, GroundHost, Error) && GroundHost)
+    {
+        int32 Offending = INDEX_NONE;
+        const FLDDemoAbilityValues* Base = Content->FindValues(*GroundHost, Level);
+        TestTrue(TEXT("One charge is legal"), Base && LDSkillCraft::Legal(GroundHost->Target.Mode, *Base, {Card}, Offending));
+        TestTrue(TEXT("A second charge is refused"), Base && !LDSkillCraft::Legal(GroundHost->Target.Mode, *Base, {Card, Card}, Offending)
+            && Offending == 1);
+    }
+    return true;
+}
+
 namespace LDSkillCraftLibraryTestDetail
 {
     using LDSkillCraftTestDetail::Row;

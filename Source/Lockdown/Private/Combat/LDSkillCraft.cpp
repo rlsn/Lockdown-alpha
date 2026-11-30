@@ -152,6 +152,7 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide: case ELDDemoEffectOp::ZoneFollow:
     case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
     case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
+    case ELDDemoEffectOp::Charge:
         return true;
     default:
         return false;
@@ -786,6 +787,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         case ELDDemoEffectOp::ZonePush: case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide:
         case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
         case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
+        case ELDDemoEffectOp::Charge:
             // The first copy is the card's own row; further copies merge by the op's stacking rule.
             if (bAdded)
             {
@@ -846,7 +848,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
                 break;
             default:
-                // dual_damage, zone_follow: present once.
+                // dual_damage, zone_follow, charge (its exclusive key keeps it to one copy): present once.
                 break;
             }
             break;
