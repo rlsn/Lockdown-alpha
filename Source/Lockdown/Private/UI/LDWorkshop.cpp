@@ -1207,7 +1207,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         {
             if(const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);Picker&&Picker->bShown)
             {
-                if(Picker->bLocked){Tell(FString::Printf(TEXT("%d 级解锁这个技能槽"),Picker->UnlockLevel));return;}
+                if(Picker->bLocked){Tell(FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Picker->UnlockRest));return;}
                 PickerHost=OpenPicker==Hit.Host?INDEX_NONE:Hit.Host;
                 LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
                 return;
@@ -1382,7 +1382,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             else if(Host.Column==LDHUD::EStorageColumn::Body){Out.Name=TEXT("本体");Out.Meta=TEXT("角色本体 · 普攻");Out.Body=TEXT("本体牌装在这里；元素槽让第 2、3 段普攻带上元素。");Out.bBodyIcon=true;}
             else if(Host.Column==LDHUD::EStorageColumn::Dash){Out.Name=Host.Name;Out.IconId=Host.IconId;Out.Meta=FString::Printf(TEXT("冲刺 · %s"),*Host.Key);Out.Body=TEXT("冲刺牌装在这里。");}
             else if(const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);Picker&&Picker->bLocked)
-            {Out.Name=TEXT("未解锁");Out.Meta=Host.Key;Out.Body=FString::Printf(TEXT("%d 级解锁。"),Picker->UnlockLevel);}
+            {Out.Name=TEXT("未解锁");Out.Meta=Host.Key;Out.Body=FString::Printf(TEXT("R%d 休息时解锁。"),Picker->UnlockRest);}
             else if(Picker&&Picker->bShown){Out.Name=TEXT("空技能槽");Out.Meta=Host.Key;Out.Body=TEXT("点击选择投送方式。");}
             else{Out.Name=TEXT("空技能槽");Out.Meta=Host.Key;Out.Body=TEXT("学会一个主动技能后，技能牌才能装在这里。");}
             // Auto-empower: whether this host takes the empowered action, else how to choose it.
@@ -1451,9 +1451,9 @@ void ULDWorkshop::PaintDelivery(FPainter& P) const
     for(int32 HostIndex=1;HostIndex<=3&&HostIndex<Ring.Hosts.Num();++HostIndex)
     {
         const LDHUD::FDeliveryPicker* Picker=PickerOf(HostIndex);
-        if(!Picker||!Picker->bLocked||Picker->UnlockLevel<=0){continue;}
+        if(!Picker||!Picker->bLocked||Picker->UnlockRest<=0){continue;}
         const FVector2D HostAt=LDRingPaint::Polar(L.Centre,HostRadius*R,AngleOf(HostIndex));
-        P.Text(FString::Printf(TEXT("%d级"),Picker->UnlockLevel),HostAt+FVector2D(0.,26.f*R),Face(EFace::Figure,18.f,F),LDBroadcast::Grey,FVector2D(.5,.5));
+        P.Text(FString::Printf(TEXT("R%d"),Picker->UnlockRest),HostAt+FVector2D(0.,26.f*R),Face(EFace::Figure,18.f,F),LDBroadcast::Grey,FVector2D(.5,.5));
     }
     // The open picker: four tiles on the host's second row, each on an ink plate; the held delivery has a white rule.
     const LDHUD::FDeliveryPicker* Picker=IsOpen()?PickerOf(PickerHost):nullptr;

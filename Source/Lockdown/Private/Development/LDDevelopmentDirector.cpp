@@ -992,6 +992,43 @@ bool ALDDevelopmentDirector::GrantRestRerolls(const FLDGameplayWritePermit& Perm
     return true;
 }
 
+bool ALDDevelopmentDirector::OpenRestSlots(uint8 RestIndex, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    ALDGameMode* GameMode = Mode();
+    if (!GameMode || !GameMode->Growth || !Content.IsValid() || Permit.GetBoundary().Match != Match
+        || GameMode->ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None)
+    {
+        Error = TEXT("Rest slots open under the Transactions permit of the growth domain.");
+        return false;
+    }
+    const uint8 Wanted = uint8(FMath::Min<int32>(int32(RestIndex) + 1, Content->Get().Progression.ActiveSlots));
+    for (TPair<FGuid, FRecord>& Pair : Records)
+    {
+        FRecord& Record = Pair.Value;
+        if (Record.Build.SlotCount >= Wanted) { continue; }
+        FLDGrowthBuild NewBuild = Record.Build;
+        NewBuild.SlotCount = Wanted;
+        ELDGrowthReason Reason = LDProgression::OpenSlots(Content->Get(), NewBuild);
+        if (Reason == ELDGrowthReason::None)
+        {
+            FLDProgressionState NewProgression = Record.Progression;
+            Reason = InstallBuild(Pair.Key, Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
+        }
+        if (Reason == ELDGrowthReason::SkillWindingUp) { continue; }
+        if (Reason != ELDGrowthReason::None)
+        {
+            Error = FString::Printf(TEXT("Rest %u could not open slot %u of %s: %s."), uint32(RestIndex), uint32(Wanted),
+                *LDLog::Id(Pair.Key), LDGrowthWire::ReasonName(Reason));
+            return false;
+        }
+        GameMode->Growth->MarkDirty(Pair.Key);
+        UE_LOG(LogLDGrowth, Display, TEXT("LD_REST_SLOT_OPEN contender=%s rest=%u slots=%u"), *LDLog::Id(Pair.Key),
+            uint32(RestIndex), uint32(Wanted));
+    }
+    Error.Reset();
+    return true;
+}
+
 bool ALDDevelopmentDirector::StockRestShops(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     ALDGameMode* GameMode = Mode();
@@ -1211,11 +1248,6 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareExperience(const FGuid& Co
         }
         NewBuild.Level = Change.LevelAfter;
         ++NewBuild.Revision;
-        // A slot_levels level opens its slot with the slot's default delivery in this same commit.
-        if (const ELDGrowthReason SlotReason = LDProgression::OpenSlots(Content->Get(), NewBuild); SlotReason != ELDGrowthReason::None)
-        {
-            return DevelopmentPrepareFailure(SlotReason, TEXT("A slot the level opens has no default delivery."));
-        }
         // Spec §6.4: each level crossed that CARDS.OfferEveryLevels divides queues one card offer, and each SKILL.PointLevels
         // level one build-card offer after it, in this same commit; the level is reached once per match, so no reward, death or
         // reconnect ever queues them again.

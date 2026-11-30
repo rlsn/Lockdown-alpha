@@ -209,6 +209,7 @@ const TCHAR* LDGrowthWire::ReasonName(ELDGrowthReason Reason)
     case ELDGrowthReason::BuildLocked: return TEXT("BuildLocked");
     case ELDGrowthReason::NothingToRespec: return TEXT("NothingToRespec");
     case ELDGrowthReason::NotRestWindow: return TEXT("NotRestWindow");
+    case ELDGrowthReason::FieldBuild: return TEXT("FieldBuild");
     case ELDGrowthReason::DataNotReady: return TEXT("DataNotReady");
     case ELDGrowthReason::StaleContext: return TEXT("StaleContext");
     case ELDGrowthReason::NumericUnderflow: return TEXT("NumericUnderflow");

@@ -1,6 +1,7 @@
 #include "World/LDFieldPacing.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDMatchTimeline.h"
+#include "Framework/LDPacingTypes.h"
 #include "World/LDAirdrop.h"
 
 namespace LDFieldPacingDetail
@@ -30,7 +31,10 @@ bool FLDObjectiveState::Begin(const FLDDemoContentParameters& Parameters, TConst
 {
     *this = FLDObjectiveState();
     const auto& O = Parameters.Objective;
-    SegmentMs = Parameters.FieldSegmentMs;
+    for (int32 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)
+    {
+        SegmentStartsMs.Add(LDPacing::FieldSegmentStartMs(Parameters, Segment));
+    }
     StartMs = O.StartMs;
     AnnounceLeadMs = O.AnnounceLeadMs;
     FlagWindowMs = O.FlagWindowMs;
@@ -41,7 +45,8 @@ bool FLDObjectiveState::Begin(const FLDDemoContentParameters& Parameters, TConst
     MiniFlags = TArray<LDFieldPacing::FPoint>(Flags.GetData(), Flags.Num());
     ArenaCentreCm = Arena;
     Seed = InSeed == 0 ? 1 : InSeed;
-    if (SegmentMs <= 0 || StartMs < AnnounceLeadMs || StartMs + FMath::Max(FlagWindowMs, ArenaMs) > SegmentMs || FlagSprayMs <= 0
+    const int64 Shortest = LDPacing::ShortestFieldSegmentMs(Parameters);
+    if (Shortest <= 0 || StartMs < AnnounceLeadMs || StartMs + FMath::Max(FlagWindowMs, ArenaMs) > Shortest || FlagSprayMs <= 0
         || FlagRadiusCm <= 0 || ArenaRadiusCm <= 0 || MiniFlags.IsEmpty() || Arena.ContainsNaN())
     {
         Error = TEXT("Mid-field objectives need approved timings, radii, mini flag points and the flagpole.");
@@ -58,7 +63,7 @@ int64 FLDObjectiveState::NextDueT(int64 NowT) const
     for (int32 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)
     {
         const ELDObjectiveKind Kind = LDFieldPacing::KindOfSegment(Segment);
-        const int64 Open = int64(Segment) * SegmentMs + StartMs;
+        const int64 Open = SegmentStartsMs[Segment] + StartMs;
         const int64 Close = Open + (Kind == ELDObjectiveKind::Arena ? ArenaMs : FlagWindowMs);
         for (const int64 At : {Open - AnnounceLeadMs, Open, Close})
         {
@@ -76,13 +81,13 @@ bool FLDObjectiveState::Advance(int64 NowT)
     int32 Segment = INDEX_NONE;
     for (int32 Each = 0; Each < FLDTimelineParameters::TimedSegments; ++Each)
     {
-        if (NowT < int64(Each) * SegmentMs + StartMs - AnnounceLeadMs) { break; }
+        if (NowT < SegmentStartsMs[Each] + StartMs - AnnounceLeadMs) { break; }
         Segment = Each;
     }
     if (Segment != INDEX_NONE)
     {
         const ELDObjectiveKind Kind = LDFieldPacing::KindOfSegment(Segment);
-        const int64 Open = int64(Segment) * SegmentMs + StartMs;
+        const int64 Open = SegmentStartsMs[Segment] + StartMs;
         const int64 Close = Open + (Kind == ELDObjectiveKind::Arena ? ArenaMs : FlagWindowMs);
         if (View.Serial != Segment + 1)
         {

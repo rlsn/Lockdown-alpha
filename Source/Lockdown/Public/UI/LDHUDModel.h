@@ -1111,10 +1111,9 @@ namespace LDHUD
         FString Key;
         // False for a slot holding a fixed skill (no picker).
         bool bShown=false;
-        // A slot the level has not unlocked (LDProgression::UnlockedSlots): no options, UnlockLevel the level that opens it
-        // (0 when unknown).
+        // A slot not open yet (LDProgression::UnlockedSlots): no options, UnlockRest the rest that opens it (R1 W, R2 E).
         bool bLocked=false;
-        int32 UnlockLevel=0;
+        int32 UnlockRest=0;
         TArray<FDeliveryOption> Options;
     };
     LOCKDOWN_API FDeliveryPicker DeliveryPicker(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,uint8 Slot,

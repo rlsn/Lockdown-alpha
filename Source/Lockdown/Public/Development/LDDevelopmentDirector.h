@@ -132,6 +132,9 @@ public:
     ELDGrowthReason GrantPKPoints(const FGuid& ContenderId, int64 Points, const FGuid& AwardId, const FLDGameplayWritePermit& Permit);
     // Spec §6.4: every mid-match rest adds CARDS.RerollsPerRest card rerolls to every contender (either world permit).
     bool GrantRestRerolls(const FLDGameplayWritePermit& Permit, FString& Error);
+    // Transactions in rest RestIndex: every build holds at least RestIndex + 1 open skill slots (R0 Q, R1 W, R2 E), each
+    // with its default delivery. A slot whose skill is winding up opens at the next boundary.
+    bool OpenRestSlots(uint8 RestIndex, const FLDGameplayWritePermit& Permit, FString& Error);
     // Spec §3.13: every mid-match rest start restocks every contender's rest shop (and resets its refresh price).
     bool StockRestShops(const FLDGameplayWritePermit& Permit, FString& Error);
     // An element drop chance (either world permit): ChanceBp (ELEMENT.*DropChance) seeded by the match secret, the contender and

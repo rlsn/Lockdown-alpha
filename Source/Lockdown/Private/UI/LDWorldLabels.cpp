@@ -18,7 +18,6 @@
 #include "Vision/LDViewTypes.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Navigation/LDNavigationComponent.h"
-#include "World/LDTrainingRoomDisplay.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PrimitiveComponent.h"
 #include "EngineUtils.h"
@@ -886,8 +885,6 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             Entry.TextWidth=Extent.X;Entry.Height=Extent.Y;
             Pending.Add(MoveTemp(Entry));
         };
-        for(TActorIterator<ALDTrainingRoomDisplay> It(World);It;++It)
-        {PublicLabel(It->GetActorLocation()+FVector(7500,950,40),TEXT("训练区 · 共享假人"));}
     }
     if(Frame)
     {

@@ -220,9 +220,7 @@ bool ALDGameMode::PayPacingReward(const FGuid& Recipient, FName Event, uint64 Se
         Error = TEXT("A field pacing reward needs the development domain.");
         return false;
     }
-    // Every event reward may also drop an element build-card offer (ELEMENT.EventDropChance).
-    return PayFieldReward(Recipient, Event, Serial, 0, Offer, Permit, Error, DemoContent->Get().Parameters.ElementDrop.EventChanceBp,
-        HashCombine(GetTypeHash(Event), GetTypeHash(Serial)));
+    return PayFieldReward(Recipient, Event, Serial, 0, Offer, Permit, Error);
 }
 
 bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString& Error)

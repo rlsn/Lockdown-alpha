@@ -452,8 +452,8 @@ bool GrowthTestReadFixture(FAutomationTestBase& Test, TSharedPtr<const FLDDemoCo
         2340, 2840, 3390, 3990, 4640, 5340};
     bool bApproved = Test.TestTrue(TEXT("Fixture carries the approved 16-level cumulative XP thresholds"),
         Curve.XPStart == 0 && Curve.XPThresholds == ApprovedThresholds);
-    bApproved &= Test.TestTrue(TEXT("Fixture carries MaxLevel 16, three active slots and W/E opening at levels 2 and 5"),
-        Curve.MaxLevel == 16 && Curve.ActiveSlots == 3 && Curve.SlotLevels == TArray<int32>({2, 5}));
+    bApproved &= Test.TestTrue(TEXT("Fixture carries MaxLevel 16 and three active slots"),
+        Curve.MaxLevel == 16 && Curve.ActiveSlots == 3);
     bApproved &= Test.TestTrue(TEXT("Fixture carries REWARD.PlayerXP 70 + 20/level and the level-gap factor 12% per level in [0.4, 1.6]"),
         Tuning.PlayerXPBase == 70 && Tuning.PlayerXPPerLevel == 20 && Tuning.LevelGapXPStepBp == 1200
         && Tuning.LevelGapXPMinBp == 4000 && Tuning.LevelGapXPMaxBp == 16000);
@@ -481,6 +481,8 @@ FLDGrowthBuild GrowthTestBuild(const FLDDemoContentDefinitions& Content, uint8 L
 {
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Level = Level;
+    // A build after R2: Q, W and E are open.
+    Build.SlotCount = 3;
     Build.Actives = MoveTemp(Actives);
     if (!Points.IsEmpty())
     {
@@ -523,25 +525,16 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     bGood &= GrowthTestReason(Test, TEXT("LevelForXP(-1)"), LDProgression::LevelForXP(Curve, -1, RefusedLevel),
         ELDGrowthReason::DataInvalid);
     bGood &= Test.TestEqual(TEXT("A refused LevelForXP reports no level"), int32(RefusedLevel), 0);
-    // W and E open at strictly increasing levels 2..MaxLevel; any other table is refused.
-    for (const TArray<int32>& Broken : {TArray<int32>({6, 3}), TArray<int32>({3, 3}), TArray<int32>({1, 5}), TArray<int32>({2, 17})})
-    {
-        FLDDemoProgressionDefinition BrokenCurve = Curve;
-        BrokenCurve.SlotLevels = Broken;
-        uint8 Level = 0;
-        bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Slot levels [%s] are refused"),
-            *FString::JoinBy(Broken, TEXT(","), [](int32 Value) { return FString::FromInt(Value); })),
-            LDProgression::LevelForXP(BrokenCurve, 0, Level), ELDGrowthReason::DataInvalid);
-    }
-
-    // Q is open from the start; W opens at level 2 and E at level 5.
-    const TPair<int32, int32> SlotCases[] = {{1, 1}, {2, 2}, {4, 2}, {5, 3}, {9, 3}, {16, 3}};
-    for (const TPair<int32, int32>& Row : SlotCases)
+    // Slots open by rest (SlotCount), never by level: Q alone at any level, W and E once the rests opened them.
+    for (const int32 Level : {1, 5, 16})
     {
         FLDGrowthBuild AtLevel = LDProgression::StartBuild(Approved);
-        AtLevel.Level = uint8(Row.Key);
-        bGood &= Test.TestEqual(FString::Printf(TEXT("Open slots at level %d"), Row.Key),
-            int32(LDProgression::UnlockedSlots(Approved, AtLevel)), Row.Value);
+        AtLevel.Level = uint8(Level);
+        bGood &= Test.TestEqual(FString::Printf(TEXT("Only Q is open at level %d before any rest opens more"), Level),
+            int32(LDProgression::UnlockedSlots(Approved, AtLevel)), 1);
+        AtLevel.SlotCount = 3;
+        bGood &= Test.TestEqual(FString::Printf(TEXT("Three slots open at level %d after R2"), Level),
+            int32(LDProgression::UnlockedSlots(Approved, AtLevel)), 3);
     }
     bGood &= GrowthTestPlan(Test, Curve, 0, 1, 59, 1, TEXT("59 XP at level 1 stays at level 1"));
     bGood &= GrowthTestPlan(Test, Curve, 0, 1, 60, 2, TEXT("60 XP reaches level 2"));
@@ -920,7 +913,7 @@ bool GrowthTestRunBuildRules(FAutomationTestBase& Test)
     const FLDDemoContentDefinitions& Content = Catalog->Get();
     using EStage = LDProgression::EMatchStage;
     using EKind = ELDBuildCommandKind;
-    // #222: the build safe window is gone, so a field contender in combat is just Live and alive.
+    // A living field contender only allocates points; cards and deliveries wait for a rest or the death wait.
     const LDProgression::FBuildContext RestAlive = GrowthTestContext(EStage::Rest, ELDLifePhase::Alive);
     const LDProgression::FBuildContext RestLocked = GrowthTestContext(EStage::RestLocked, ELDLifePhase::Alive);
     const LDProgression::FBuildContext RestLockedDead = GrowthTestContext(EStage::RestLocked, ELDLifePhase::Dead);
@@ -933,25 +926,31 @@ bool GrowthTestRunBuildRules(FAutomationTestBase& Test)
     {
         const TCHAR* What;
         const LDProgression::FBuildContext* Context;
-        ELDGrowthReason Open;
+        ELDGrowthReason Build;
+        ELDGrowthReason Points;
     };
     const FGateRow Matrix[] = {
-        {TEXT("rest build window, alive"), &RestAlive, ELDGrowthReason::None},
-        {TEXT("rest return step, alive"), &RestLocked, ELDGrowthReason::None},
-        {TEXT("rest return step, dead"), &RestLockedDead, ELDGrowthReason::None},
-        {TEXT("live, alive (in combat or not)"), &Safe, ELDGrowthReason::None},
-        {TEXT("live, dead"), &Dead, ELDGrowthReason::None},
-        {TEXT("closed"), &Closed, ELDGrowthReason::PhaseClosed},
-        {TEXT("unspawned"), &Unspawned, ELDGrowthReason::LifePhaseChanged},
-        {TEXT("left"), &Left, ELDGrowthReason::LifePhaseChanged}};
+        {TEXT("rest build window, alive"), &RestAlive, ELDGrowthReason::None, ELDGrowthReason::None},
+        {TEXT("rest return step, alive"), &RestLocked, ELDGrowthReason::None, ELDGrowthReason::None},
+        {TEXT("rest return step, dead"), &RestLockedDead, ELDGrowthReason::None, ELDGrowthReason::None},
+        {TEXT("live, alive (in combat or not)"), &Safe, ELDGrowthReason::FieldBuild, ELDGrowthReason::None},
+        {TEXT("live, dead"), &Dead, ELDGrowthReason::None, ELDGrowthReason::None},
+        {TEXT("closed"), &Closed, ELDGrowthReason::PhaseClosed, ELDGrowthReason::PhaseClosed},
+        {TEXT("unspawned"), &Unspawned, ELDGrowthReason::LifePhaseChanged, ELDGrowthReason::LifePhaseChanged},
+        {TEXT("left"), &Left, ELDGrowthReason::LifePhaseChanged, ELDGrowthReason::LifePhaseChanged}};
     bool bGood = true;
     for (const FGateRow& Row : Matrix)
     {
-        bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Learning, %s"), Row.What), LDProgression::LearnGate(*Row.Context), Row.Open);
-        bGood &= GrowthTestReason(Test, FString::Printf(TEXT("SetDelivery, %s"), Row.What),
-            LDProgression::CommandGate(EKind::SetDelivery, *Row.Context), Row.Open);
+        bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Learning, %s"), Row.What), LDProgression::LearnGate(*Row.Context), Row.Build);
+        bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Installing, %s"), Row.What), LDProgression::InstallGate(*Row.Context), Row.Build);
+        for (const EKind Kind : {EKind::SetDelivery, EKind::PickCard, EKind::SkipCards, EKind::RerollCards, EKind::InstallCard,
+            EKind::UninstallCard})
+        {
+            bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Build kind %d, %s"), int32(Kind), Row.What),
+                LDProgression::CommandGate(Kind, *Row.Context), Row.Build);
+        }
         bGood &= GrowthTestReason(Test, FString::Printf(TEXT("AllocatePoints, %s"), Row.What),
-            LDProgression::CommandGate(EKind::AllocatePoints, *Row.Context), Row.Open);
+            LDProgression::CommandGate(EKind::AllocatePoints, *Row.Context), Row.Points);
     }
     // The rest shop and the respec keep the rest build window (#222: "NPC 服务仍受原有阶段、位置与费用约束").
     for (const EKind Kind : {EKind::ShopBuy, EKind::ShopRefresh, EKind::Respec})
@@ -1773,13 +1772,12 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         // #198: the DEV shortcut needs a running timed field segment; a fixture timeline with 1 ms rest steps reaches
         // field 1 at 2 ms (fixture timing only, not approved durations).
         FLDTimelineParameters Fast;
-        Fast.FieldSegmentMs = 1000000;
+        Fast.FieldSegmentMs[0] = Fast.FieldSegmentMs[1] = Fast.FieldSegmentMs[2] = 1000000;
         Fast.OpeningBuildMs = Fast.BuildMs = Fast.ReturnMs = 1;
-        Fast.SignupMs = Fast.DrawMs = Fast.BettingMs = Fast.PKReadyMs = Fast.PKMaxMs = Fast.SettlementMs = Fast.PayoutMs = 1;
         TArray<FLDTimelineEvent> Events;
         FString TimelineError;
         if (!TestTrue(TEXT("The fixture timeline reaches field 1"), Mode->Timeline.Begin(Fast, 0, TimelineError)
-            && Mode->Timeline.Advance(1, 0, true, true, Events, TimelineError) && Mode->Timeline.Advance(2, 0, true, true, Events, TimelineError)
+            && Mode->Timeline.Advance(1, true, true, Events, TimelineError) && Mode->Timeline.Advance(2, true, true, Events, TimelineError)
             && Mode->Timeline.GetStage() == ELDMatchStage::Field))
         {
             AddError(TimelineError);
@@ -2188,11 +2186,11 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Create a timeline for the final field"),
         FLDTimelineParameters::FromContent(Tuning, TimelineParameters, Error)
         && Mode->Timeline.Begin(TimelineParameters, 0, Error)
-        && Mode->Timeline.Advance(Mode->Timeline.NextDueMs(), 0, true, true, TimelineEvents, Error)
-        && Mode->Timeline.Advance(Mode->Timeline.NextDueMs(), 0, true, true, TimelineEvents, Error)
+        && Mode->Timeline.Advance(Mode->Timeline.NextDueMs(), true, true, TimelineEvents, Error)
+        && Mode->Timeline.Advance(Mode->Timeline.NextDueMs(), true, true, TimelineEvents, Error)
         && Mode->Timeline.DevSkipToFinalRest(Mode->Timeline.MakeView(Mode->MatchContext.Generation, 1).FieldStartedAtMs,
             TimelineEvents, Error)
-        && Mode->Timeline.Advance(Mode->Timeline.NextDueMs(), 0, true, true, TimelineEvents, Error)))
+        && Mode->Timeline.Advance(Mode->Timeline.NextDueMs(), true, true, TimelineEvents, Error)))
     { AddError(Error); return false; }
 
     const int64 BeforeFinalDeath = TotalXP();
@@ -2231,11 +2229,12 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
 // ---- Spec §6 P2 card rules (pure LDProgression over the approved catalog) ----
 namespace GrowthCardTests
 {
+// A field contender in the death wait: every own build command is open (a living one only allocates points).
 LDProgression::FBuildContext Live()
 {
     LDProgression::FBuildContext Context;
     Context.Stage = LDProgression::EMatchStage::Live;
-    Context.LifePhase = ELDLifePhase::Alive;
+    Context.LifePhase = ELDLifePhase::Dead;
     return Context;
 }
 
@@ -2677,10 +2676,12 @@ namespace GrowthDeliveryTests
 const FName QTargeted(TEXT("craft_q_targeted")), QGround(TEXT("craft_q_ground")), QSelf(TEXT("craft_q_self")),
     WGround(TEXT("craft_w_ground")), WSelf(TEXT("craft_w_self")), EDirectional(TEXT("craft_e_directional")), Blaze(TEXT("build_blaze"));
 
-FLDGrowthBuild Holding(const FLDDemoContentDefinitions& Content, uint8 Level, std::initializer_list<TPair<FName, uint8>> Rows)
+// A build whose rests opened Slots slots (1: R0 only, 2: through R1, 3: through R2).
+FLDGrowthBuild Holding(const FLDDemoContentDefinitions& Content, uint8 Slots, std::initializer_list<TPair<FName, uint8>> Rows)
 {
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
-    Build.Level = Level;
+    Build.Level = 1;
+    Build.SlotCount = Slots;
     Build.Actives.Reset();
     for (const TPair<FName, uint8>& Row : Rows) { Build.Actives.Add({Row.Key, Row.Value}); }
     LDProgression::NormalizeBuild(Build);
@@ -2715,11 +2716,10 @@ bool FLDGrowthDeliverySlotsTest::RunTest(const FString& Parameters)
     FLDGrowthBuild Out;
     FName Replaced;
     TArray<uint16> Reclaimed;
-    // progression.slot_levels: Q at level 1, W at 2, E at 5.
-    bool bGood = TestTrue(TEXT("Slots unlock at the slot levels (1 / 2 / 3 at levels 1 / 2 / 5)"),
+    // R0 opens Q, R1 W and R2 E (SlotCount); the level never opens a slot.
+    bool bGood = TestTrue(TEXT("Slots open with the rests (1 / 2 / 3)"),
         LDProgression::UnlockedSlots(Content, Holding(Content, 1, {})) == 1 && LDProgression::UnlockedSlots(Content, Holding(Content, 2, {})) == 2
-        && LDProgression::UnlockedSlots(Content, Holding(Content, 4, {})) == 2 && LDProgression::UnlockedSlots(Content, Holding(Content, 5, {})) == 3
-        && LDProgression::UnlockedSlots(Content, Holding(Content, 12, {})) == 3);
+        && LDProgression::UnlockedSlots(Content, Holding(Content, 3, {})) == 3);
     // The same delivery sits in two slots as two skills, each its own row.
     const FLDGrowthBuild Q = Holding(Content, 2, {{QGround, 0}});
     bGood &= GrowthTestReason(*this, TEXT("Ground into the empty unlocked W while Q is ground"),
@@ -2738,8 +2738,8 @@ bool FLDGrowthDeliverySlotsTest::RunTest(const FString& Parameters)
         ELDGrowthReason::InvalidOption);
     bGood &= GrowthTestReason(*this, TEXT("A slot outside Q/W/E is refused"), Set(Content, Q, 3, WGround, Out, Replaced, Reclaimed),
         ELDGrowthReason::InvalidRequest);
-    bGood &= GrowthTestReason(*this, TEXT("An empty slot the level has not unlocked is refused"),
-        Set(Content, Holding(Content, 4, {{QGround, 0}, {WGround, 1}}), 2, EDirectional, Out, Replaced, Reclaimed),
+    bGood &= GrowthTestReason(*this, TEXT("An empty slot no rest has opened is refused"),
+        Set(Content, Holding(Content, 2, {{QGround, 0}, {WGround, 1}}), 2, EDirectional, Out, Replaced, Reclaimed),
         ELDGrowthReason::SlotLocked);
     LDProgression::FBuildContext Closed;
     Closed.LifePhase = ELDLifePhase::Alive;
@@ -2801,14 +2801,14 @@ bool FLDGrowthDeliveryDefaultTest::RunTest(const FString& Parameters)
     const FLDGrowthBuild Start = LDProgression::StartBuild(Content);
     bGood &= TestTrue(TEXT("The match starts with Q's default delivery only"),
         Start.Actives.Num() == 1 && Start.Actives[0].Id == QTargeted && Start.Actives[0].Slot == 0);
-    FLDGrowthBuild Opened = Holding(Content, 5, {{QGround, 0}, {WSelf, 1}});
-    bGood &= GrowthTestReason(*this, TEXT("Opening the slots of level 5"), LDProgression::OpenSlots(Content, Opened), ELDGrowthReason::None);
+    FLDGrowthBuild Opened = Holding(Content, 3, {{QGround, 0}, {WSelf, 1}});
+    bGood &= GrowthTestReason(*this, TEXT("Opening the slots of R2"), LDProgression::OpenSlots(Content, Opened), ELDGrowthReason::None);
     bGood &= TestTrue(TEXT("Only the empty E takes its default; Q and W keep their rows"),
         Opened.Actives.Num() == 3 && Opened.Actives[0].Id == QGround && Opened.Actives[1].Id == WSelf && Opened.Actives[2].Id == EDirectional
         && LDProgression::ValidateBuild(Content, Opened) == ELDGrowthReason::None);
-    FLDGrowthBuild Early = Holding(Content, 4, {});
-    bGood &= GrowthTestReason(*this, TEXT("Opening the slots of level 4"), LDProgression::OpenSlots(Content, Early), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("Level 4 opens Q and W, not E"),
+    FLDGrowthBuild Early = Holding(Content, 2, {});
+    bGood &= GrowthTestReason(*this, TEXT("Opening the slots of R1"), LDProgression::OpenSlots(Content, Early), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("R1 opens Q and W, not E"),
         Early.Actives.Num() == 2 && Early.Actives[0].Id == QTargeted && Early.Actives[1].Id == WGround);
     return bGood;
 }

@@ -6,10 +6,10 @@
 #include "Framework/LDGameMode.h"
 #include "PK/LDPKDirector.h"
 
-// #198 rest phases: the Combat side of the approved phase-boundary resource policy (issue #198 comment 6752601175 §8)
-// and of the shared rest space. Field bodies have no isolation group; rest lives share one group, so nothing
-// crosses between rest groups or into the frozen field. A frozen world body (camp member,
-// Boss) is suspended: it keeps its HP, regenerates nothing, and can neither be affected nor act.
+// Rest phases: the Combat side of the phase-boundary resource policy and of the combat-free rest on the city map. Field
+// bodies have no isolation group; rest lives share one group and never affect one another or the frozen world. A frozen
+// world body (camp member, Boss) is suspended: it keeps its HP, regenerates nothing, and can neither be affected nor act,
+// but stays in sight.
 
 bool ALDCombatDirector::IsIsolated(const FGuid& SourceEntity, const FLDBodyCombatState& Target) const
 {
@@ -63,7 +63,7 @@ bool ALDCombatDirector::IsOutOfGroup(const FGuid& SourceEntity, const FLDBodyCom
 bool ALDCombatDirector::IsHiddenFrom(const FGuid& Observer, const FLDCombatBodyRef& Target) const
 {
     const FLDBodyCombatState* Body=FindBody(Target);
-    return Body && IsOutOfGroup(Observer,*Body);
+    return Body && !Body->bSuspended && IsOutOfGroup(Observer,*Body);
 }
 
 bool ALDCombatDirector::SetRestIsolation(const FLDCombatBodyRef& Ref, bool bRest, const FLDGameplayWritePermit& Permit, FString& Error)

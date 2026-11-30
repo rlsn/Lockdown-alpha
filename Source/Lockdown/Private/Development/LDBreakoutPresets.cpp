@@ -67,6 +67,8 @@ bool LDBreakoutPresets::Build(const FLDDemoContentDefinitions& Content, const FL
     }
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Level = uint8(MaxLevel);
+    // A preset is a late-match build: every rest opened its slot.
+    Build.SlotCount = 3;
     OutXP = Content.Progression.XPThresholds[MaxLevel - 1];
     // The preset's deliveries in Q/W/E order; a slot it leaves out keeps its default delivery.
     Build.Actives.Reset();

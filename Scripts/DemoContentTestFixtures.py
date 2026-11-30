@@ -61,7 +61,6 @@ def content_fixture():
         ("SHOWDOWN.UnlockDelaySec", "s", 10), ("SHOWDOWN.DurationSec", "s", 240),
         ("TURF.CooldownSec", "s", 12), ("TURF.DeliverSec", "s", 1.5), ("TURF.DropKeepSec", "s", 15), ("TURF.RespawnSec", "s", 8),
         ("TURF.DeliveryRadiusCm", "cm", 250), ("TURF.PickupRadiusCm", "cm", 150),
-        ("MATCH.FieldSegmentSec", "s", 90),
         ("REST.OpeningBuildSec", "s", 40), ("REST.BuildSec", "s", 20), ("REST.SignupSec", "s", 8),
         ("REST.DrawSec", "s", 4), ("REST.BettingSec", "s", 6), ("REST.PKReadySec", "s", 2), ("REST.PKMaxSec", "s", 45),
         ("REST.SettlementSec", "s", 2.5), ("REST.PayoutSec", "s", 9), ("REST.ReturnSec", "s", 4),
@@ -87,7 +86,7 @@ def content_fixture():
         ("DAILY.DeliveryExpireSec", "s", 10), ("DAILY.PatrolBossAppearSec", "s", 100),
         ("DAILY.ExamMonsterXPScale", "ratio", 1.2), ("DAILY.ExamRespawnBonusSec", "s", 2),
         ("DAILY.GymDashCooldownCut", "ratio", 0.2),
-        ("AFFIX.Chance", "ratio", 0.25), ("ELEMENT.LevelDropChance", "ratio", 0.15), ("ELEMENT.CampLowDropChance", "ratio", 0.03), ("ELEMENT.CampHighDropChance", "ratio", 0.06), ("ELEMENT.CampEliteDropChance", "ratio", 0.12), ("ELEMENT.CampAncientDropChance", "ratio", 0.25), ("ELEMENT.EventDropChance", "ratio", 0.5), ("AFFIX.OvertimeAttackSpeed", "ratio", 0.2),
+        ("AFFIX.Chance", "ratio", 0.25), ("ELEMENT.LevelDropChance", "ratio", 0.15), ("AFFIX.OvertimeAttackSpeed", "ratio", 0.2),
         ("AFFIX.TeambuildXPScale", "ratio", 1.25), ("AFFIX.BonusHP", "ratio", 0.3), ("AFFIX.LayoffAttack", "ratio", 0.2),
         ("AFFIX.AuditTelegraphCut", "ratio", 0.25),
         ("EXPLORE.LockerRadiusCm", "cm", 120), ("EXPLORE.LockerChannelSec", "s", 2.5),
@@ -187,6 +186,7 @@ def content_fixture():
     ):
         parameters[key] = q(unit, value)
     parameters["AIRDROP.LandSec"] = [q("s", 30), q("s", 90), q("s", 150)]
+    parameters["MATCH.FieldSegmentSec"] = [q("s", 90), q("s", 90), q("s", 90)]
     parameters["DAILY.DeliveryLandSec"] = [q("s", value) for value in (10, 40, 70, 100, 130, 160, 190, 220)]
     parameters["SKILL.PointLevels"] = [3, 6, 9]
     parameters["COMBO.StepRatios"] = [q("ratio", 0.75), q("ratio", 1), q("ratio", 1.5)]
@@ -199,16 +199,17 @@ def content_fixture():
         "EMPOWER.Enabled": 0, "EMPOWER.SkillHitTargets": 3, "EMPOWER.DashContactCap": 3, "EMPOWER.ExtraCount": 2,
         "EMPOWER.ElementFireBurnStacks": 2,
         "FIELD.SpawnPoolMin": 18, "FIELD.MapRecoveryCount": 10,
-        "CAMP.ReturnDeadEndPlans": 2, "CAMP.GrowthStagesPerSegment": 3, "CAMP.GrowthMaxStage": 4, "AIRDROP.RewardXP": 150,
+        "CAMP.ReturnDeadEndPlans": 2, "CAMP.GrowthStagesPerSegment": 3, "CAMP.GrowthMaxStage": 4, "AIRDROP.RewardXP": 150, "AIRDROP.RewardPoints": 2,
+        "CAMPMARK.HighPoints": 2, "CAMPMARK.ElitePoints": 3,
         "LEADER.MinLevel": 2,
         "COMBAT.BreachMaxStacks": 4, "COMBAT.BurnMaxStacks": 3, "COMBAT.OverloadBreachStacks": 3,
         "COMBAT.ShockEveryNthHit": 2, "COMBAT.MethaneBurnStacks": 1, "COMBAT.CorrodeBreachStacks": 2, "GROUND.FireBurnStacks": 2, "GROUND.MaxPerOwner": 4, "GROUND.MaxTotal": 24,
         "GROWTH.OpeningPoints": 2, "GROWTH.PointsPerLevel": 4, "GROWTH.MaxLevelPointsXP": 250, "GROWTH.MaxLevelPoints": 1,
         "PK.ParticipationPoints": 2, "PK.WinnerPointsMax": 4, "PK.BettingPoolMaxPoints": 3,
-        "LIFE.SpawnChoiceCount": 3, "OBJECTIVE.FlagCardOffer": 4, "OBJECTIVE.ArenaCardOffer": 4,
+        "LIFE.SpawnChoiceCount": 3, "OBJECTIVE.FlagPoints": 4, "OBJECTIVE.ArenaPoints": 4,
         "DAILY.Count": 3, "DAILY.RainPuddles": 4, "DAILY.RumorLeaders": 2,
-        "AFFIX.FridgeCardOffer": 4, "AFFIX.BonusCardOffer": 4, "AFFIX.AuditSkillPointsMax": 2,
-        "EXPLORE.LockerCount": 5, "EXPLORE.LockerCardOffer": 4, "EXPLORE.PeddlerCardOffer": 4,
+        "AFFIX.FridgePoints": 4, "AFFIX.BonusPoints": 4, "AFFIX.AuditSkillPointsMax": 2, "AFFIX.AuditPoints": 2,
+        "EXPLORE.LockerCount": 5, "EXPLORE.LockerPoints": 4, "EXPLORE.PeddlerPoints": 4,
         "GROWTH.KeystoneThresholdPoints": 18,
         "CARDS.CapacityBase": 5, "CARDS.LevelsPerSlot": 4, "CARDS.OfferSize": 3, "CARDS.FreeRerolls": 2,
         "CARDS.RerollsPerRest": 1, "CARDS.VocabWeight": q("ratio", 1.2), "CARDS.SkipPoints": 1, "CARDS.OfferEveryLevels": 1, "CARDS.IdleCarrySec": q("s", 4),
@@ -337,8 +338,7 @@ def content_fixture():
                       "dash": {"cooldown": q("s", 10), "distance": q("cm", 120), "duration": q("s", 0.125)}},
         "abilities": abilities, "stats": stats, "cards": cards, "recipes": [], "camps": camps, "boss": boss,
         "progression": {"max_level": 16, "active_slots": 3, "xp_start": 0,
-                        "xp_thresholds": [0, 50, 110, 180, 260, 350, 450, 560, 680, 810, 950, 1100, 1260, 1430, 1610, 1800],
-                        "slot_levels": [4, 9]},
+                        "xp_thresholds": [0, 50, 110, 180, 260, 350, 450, 560, 680, 810, 950, 1100, 1260, 1430, 1610, 1800]},
         "world": {"map_id": "demo_world", "spawn_ids": named["Spawn"], "camp_ids": named["Camp"], "capture_id": "capture",
                   "pk_spawn_ids": [f"pk_spawn_{n}" for n in range(8)], "pk_throw_id": "pk_throw"},
         "display": display,

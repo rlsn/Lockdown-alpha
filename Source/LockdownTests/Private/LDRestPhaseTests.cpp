@@ -13,8 +13,8 @@
 #include "Misc/ScopeExit.h"
 #include "LDTestApprovedFixture.h"
 
-// #198 rest phases (approved outer parameters, issue #198 comment 6752601175 §1/§8/§9): the pure timeline reducer and the
-// Combat side of the phase-boundary resource policy and the private rest space.
+// Rest phases (APP_SPEC §2.1): the pure timeline reducer and the Combat side of the phase-boundary resource policy and the
+// combat-free rest on the city map.
 namespace
 {
 bool RestTimelineParameters(FAutomationTestBase& Test, FLDTimelineParameters& Out)
@@ -39,31 +39,12 @@ bool FLDRestTimelineTest::RunTest(const FString& Parameters)
 {
     FLDTimelineParameters P;
     if (!RestTimelineParameters(*this, P)) { return false; }
-    bool bGood = TestTrue(TEXT("The approved durations (s): field 160, R0 build 35, rest build 65, betting 10, settlement 3, return 3"),
-        P.FieldSegmentMs == 160000 && P.OpeningBuildMs == 35000 && P.BuildMs == 65000
-        && P.DrawMs == 0 && P.BettingMs == 10000 && P.SettlementMs == 3000 && P.PayoutMs == 0 && P.ReturnMs == 3000);
+    bool bGood = TestTrue(TEXT("The approved durations (s): fields 180/240/300, R0 build 57, rest build 87, return 3"),
+        P.FieldSegmentMs[0] == 180000 && P.FieldSegmentMs[1] == 240000 && P.FieldSegmentMs[2] == 300000
+        && P.OpeningBuildMs == 57000 && P.BuildMs == 87000 && P.ReturnMs == 3000);
+    bGood &= TestTrue(TEXT("Segment ends are cumulative"), P.SegmentEndT(0) == 180000 && P.SegmentEndT(1) == 420000
+        && P.SegmentEndT(2) == 720000 && P.SegmentEndT(3) == 0);
     FString Error;
-    {
-        // Merged PK rest steps (#330): Draw + Betting merge into one Betting step; Settlement + Payout merge into 3.0s Settlement (build open).
-        FLDMatchTimeline PKLine;
-        TArray<FLDTimelineEvent> PKEvents;
-        bGood &= TestTrue(TEXT("PK rest timeline begins"), PKLine.Begin(P, 0, Error));
-        while (PKLine.GetRestIndex() != 1 || !PKLine.IsRest()) { PKLine.Advance(PKLine.NextDueMs(), 0, true, true, PKEvents, Error); }
-        const int64 LockAt = PKLine.NextDueMs();
-        PKEvents.Reset();
-        bGood &= TestTrue(TEXT("Signed-up R1 advances directly into the merged Betting without Draw"),
-            PKLine.Advance(LockAt, 2, true, true, PKEvents, Error)
-            && PKLine.GetStep() == ELDRestStep::Betting && PKLine.NextDueMs() == LockAt + P.BettingMs);
-        bGood &= TestTrue(TEXT("Betting ends into PKReady -> PK"),
-            PKLine.Advance(LockAt + P.BettingMs, 2, true, true, PKEvents, Error) && PKLine.GetStep() == ELDRestStep::PKReady
-            && PKLine.Advance(PKLine.NextDueMs(), 2, true, true, PKEvents, Error) && PKLine.GetStep() == ELDRestStep::PK);
-        const int64 FinishPKAt = PKLine.GetStepEndsAtMs() - P.PKMaxMs + 5000;
-        bGood &= TestTrue(TEXT("Finishing PK enters merged 3s Settlement with rest build reopened and skips Payout into Return"),
-            PKLine.FinishPK(FinishPKAt, Error)
-            && PKLine.Advance(FinishPKAt, 2, true, true, PKEvents, Error) && PKLine.GetStep() == ELDRestStep::Settlement
-            && PKLine.IsRestBuildOpen() && PKLine.NextDueMs() == FinishPKAt + 3000
-            && PKLine.Advance(FinishPKAt + 3000, 2, true, true, PKEvents, Error) && PKLine.GetStep() == ELDRestStep::Return);
-    }
     {
         FLDMatchTimeline Paused;
         TArray<FLDTimelineEvent> Events;
@@ -71,15 +52,15 @@ bool FLDRestTimelineTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("Opening rest can freeze its own countdown"), Paused.DevSetCountdownPaused(true, 1000, Error));
         bGood &= TestEqual(TEXT("A paused deadline is not scheduled on the advancing authority clock"), Paused.NextDueMs(), int64(MAX_int64));
         bGood &= TestTrue(TEXT("The world can advance far beyond a paused deadline without transitioning"),
-            Paused.Advance(500000, 0, true, true, Events, Error) && Events.IsEmpty() && Paused.IsRest());
+            Paused.Advance(500000, true, true, Events, Error) && Events.IsEmpty() && Paused.IsRest());
         bGood &= TestTrue(TEXT("The published pause carries its exact clock anchor"),
             Paused.MakeView(1, 1).bCountdownPaused && Paused.MakeView(1, 1).CountdownPausedAtMs == 1000);
         bGood &= TestTrue(TEXT("Resume keeps the remaining time rather than catching up"),
             Paused.DevSetCountdownPaused(false, 501000, Error) && Paused.GetStepEndsAtMs() == P.OpeningBuildMs + 500000);
-        bGood &= TestTrue(TEXT("Return after resumed rest"), Paused.Advance(P.OpeningBuildMs + 500000, 0, true, true, Events, Error));
+        bGood &= TestTrue(TEXT("Return after resumed rest"), Paused.Advance(P.OpeningBuildMs + 500000, true, true, Events, Error));
         const int64 FieldStart = P.OpeningBuildMs + 500000 + P.ReturnMs;
         Events.Reset();
-        bGood &= TestTrue(TEXT("Field begins through real timeline transitions"), Paused.Advance(FieldStart, 0, true, true, Events, Error) && Paused.IsFieldRunning());
+        bGood &= TestTrue(TEXT("Field begins through real timeline transitions"), Paused.Advance(FieldStart, true, true, Events, Error) && Paused.IsFieldRunning());
         bGood &= TestTrue(TEXT("Field countdown pauses"), Paused.DevSetCountdownPaused(true, FieldStart + 5000, Error));
         bGood &= TestEqual(TEXT("Authority field progress stays fixed while world time advances"), Paused.FieldMsAt(FieldStart + 900000), int64(5000));
         bGood &= TestEqual(TEXT("Client field countdown agrees with the authority"), LDMatchTimeline::FieldNowFromView(Paused.MakeView(1, 2), FieldStart + 900000), int64(5000));
@@ -104,9 +85,9 @@ bool FLDRestTimelineTest::RunTest(const FString& Parameters)
             && !FindEvent(SkipEvents, ELDTimelineEventKind::EnterField));
         SkipEvents.Reset();
         bGood &= TestTrue(TEXT("An unready skipped entry waits; T stays frozen"),
-            Skip.Advance(1000, 0, false, false, SkipEvents, Error) && SkipEvents.IsEmpty() && Skip.IsRest());
+            Skip.Advance(1000, false, false, SkipEvents, Error) && SkipEvents.IsEmpty() && Skip.IsRest());
         bGood &= TestTrue(TEXT("The ready entry starts T at its actual commit"),
-            Skip.Advance(1050, 0, false, true, SkipEvents, Error) && Skip.IsFieldRunning()
+            Skip.Advance(1050, false, true, SkipEvents, Error) && Skip.IsFieldRunning()
             && Skip.FieldMsAt(1050) == 0 && FindEvent(SkipEvents, ELDTimelineEventKind::EnterField));
         SkipEvents.Reset();
         bGood &= TestFalse(TEXT("A repeated skip cannot advance a running field"), Skip.DevFinishPreparation(1051, SkipEvents, Error));
@@ -117,12 +98,12 @@ bool FLDRestTimelineTest::RunTest(const FString& Parameters)
         Bad.ReturnMs = 0;
         bGood &= TestFalse(TEXT("A zero step is refused"), Bad.Validate(Error));
         Bad = P;
-        Bad.FieldSegmentMs = 0;
+        Bad.FieldSegmentMs[1] = 0;
         bGood &= TestFalse(TEXT("A zero field segment is refused"), Bad.Validate(Error));
     }
 
     // Every instant below follows from the approved durations checked above.
-    const int64 Seg = P.FieldSegmentMs;
+    const int64 Seg1 = P.FieldSegmentMs[0], Seg2 = P.FieldSegmentMs[1], Seg3 = P.FieldSegmentMs[2];
     FLDMatchTimeline Line;
     const int64 Start = 1000;
     TArray<FLDTimelineEvent> Events;
@@ -131,50 +112,54 @@ bool FLDRestTimelineTest::RunTest(const FString& Parameters)
         Line.IsRest() && Line.GetRestIndex() == 0 && Line.GetStep() == ELDRestStep::Build && Line.FieldMsAt(Start + 20000) == 0
         && Line.IsRestBuildOpen() && !Line.IsFieldRunning() && Line.NextDueMs() == Start + P.OpeningBuildMs);
     bGood &= TestTrue(TEXT("Without the lock permission the due build lock waits"),
-        Line.Advance(Start + P.OpeningBuildMs, 0, false, true, Events, Error) && Events.IsEmpty() && Line.IsBuildLockDue(Start + P.OpeningBuildMs));
+        Line.Advance(Start + P.OpeningBuildMs, false, true, Events, Error) && Events.IsEmpty() && Line.IsBuildLockDue(Start + P.OpeningBuildMs));
     bGood &= TestTrue(TEXT("The build lock goes straight to the return countdown"),
-        Line.Advance(Start + P.OpeningBuildMs, 0, true, true, Events, Error)
+        Line.Advance(Start + P.OpeningBuildMs, true, true, Events, Error)
         && FindEvent(Events, ELDTimelineEventKind::LockBuild) && Line.GetStep() == ELDRestStep::Return && !Line.IsRestBuildOpen()
         && Line.NextDueMs() == Start + P.OpeningBuildMs + P.ReturnMs);
     Events.Reset();
     const int64 Field1 = Start + P.OpeningBuildMs + P.ReturnMs;
-    bGood &= TestTrue(TEXT("The return countdown ends in field 1 at T=0"), Line.Advance(Field1, 0, true, true, Events, Error)
+    bGood &= TestTrue(TEXT("The return countdown ends in field 1 at T=0"), Line.Advance(Field1, true, true, Events, Error)
         && FindEvent(Events, ELDTimelineEventKind::EnterField) && Line.GetStage() == ELDMatchStage::Field
         && Line.GetFieldSegment() == 0 && Line.FieldMsAt(Field1) == 0 && Line.IsFieldRunning());
     bGood &= TestTrue(TEXT("T runs with the authority clock in the field"), Line.FieldMsAt(Field1 + 12345) == 12345);
     bGood &= TestTrue(TEXT("Field timers are converted to authority ms inside the segment only"),
-        Line.FieldDueAuthorityMs(Field1, 45000) == Field1 + 45000 && Line.FieldDueAuthorityMs(Field1, Seg + 1) == MAX_int64
+        Line.FieldDueAuthorityMs(Field1, 45000) == Field1 + 45000 && Line.FieldDueAuthorityMs(Field1, Seg1 + 1) == MAX_int64
         && Line.FieldDueAuthorityMs(Field1 + 50000, 45000) == MAX_int64);
-    bGood &= TestTrue(TEXT("Field 1 ends after one segment"), Line.NextDueMs() == Field1 + Seg);
+    bGood &= TestTrue(TEXT("Field 1 ends after its own length"), Line.NextDueMs() == Field1 + Seg1
+        && Line.MakeView(1, 1).FieldEndT == Seg1);
     Events.Reset();
-    const int64 Rest1 = Field1 + Seg;
-    bGood &= TestTrue(TEXT("The segment end enters R1 with T frozen"), Line.Advance(Rest1, 0, false, true, Events, Error)
-        && FindEvent(Events, ELDTimelineEventKind::EnterRest) && Line.GetRestIndex() == 1 && Line.FieldMsAt(Rest1 + 99999) == Seg
-        && Line.NextDueMs() == Rest1 + P.BuildMs && Line.FieldDueAuthorityMs(Rest1, Seg + 20000) == MAX_int64);
-    bGood &= TestTrue(TEXT("A whole mid rest lasts its build and return"),
-        Line.Advance(Rest1 + P.BuildMs, 0, true, true, Events, Error) && Line.GetStep() == ELDRestStep::Return
-        && Line.NextDueMs() == Rest1 + P.BuildMs + P.ReturnMs);
-    while (Line.GetStage() == ELDMatchStage::Rest) { Line.Advance(Line.NextDueMs(), 0, true, true, Events, Error); }
-    bGood &= TestTrue(TEXT("Field 2 resumes at the T where segment 1 ended"), Line.GetFieldSegment() == 1
-        && Line.FieldMsAt(Rest1 + P.BuildMs + P.ReturnMs) == Seg);
-    while (Line.GetStage() != ELDMatchStage::Field || Line.GetFieldSegment() != 2) { Line.Advance(Line.NextDueMs(), 0, true, true, Events, Error); }
-    const int64 Field3 = Line.GetStepEndsAtMs() - P.FieldSegmentMs;
-    bGood &= TestTrue(TEXT("Field 3 runs from the end of segment 2"), Line.FieldMsAt(Field3) == 2 * Seg);
-    Line.Advance(Line.NextDueMs(), 0, false, true, Events, Error);
-    bGood &= TestTrue(TEXT("R3 at the end of segment 3"), Line.GetRestIndex() == 3 && Line.FieldMsAt(Line.NextDueMs()) == 3 * Seg);
-    Line.Advance(Line.NextDueMs(), 0, true, true, Events, Error);
-    bGood &= TestTrue(TEXT("The final build deadline returns everyone to the showdown"), Line.GetStep() == ELDRestStep::Return);
+    const int64 Rest1 = Field1 + Seg1;
+    bGood &= TestTrue(TEXT("The segment end enters R1 with T frozen"), Line.Advance(Rest1, false, true, Events, Error)
+        && FindEvent(Events, ELDTimelineEventKind::EnterRest) && Line.GetRestIndex() == 1 && Line.FieldMsAt(Rest1 + 99999) == Seg1
+        && Line.NextDueMs() == Rest1 + P.BuildMs && Line.FieldDueAuthorityMs(Rest1, Seg1 + 20000) == MAX_int64);
+    bGood &= TestTrue(TEXT("A mid rest is its build window and the return, without any PK step"),
+        Line.Advance(Rest1 + P.BuildMs, true, true, Events, Error) && Line.GetStep() == ELDRestStep::Return
+        && Line.NextDueMs() == Rest1 + P.BuildMs + P.ReturnMs
+        && !Events.ContainsByPredicate([](const FLDTimelineEvent& Event) { return Event.Step == ELDRestStep::Betting || Event.Step == ELDRestStep::PK; }));
+    while (Line.GetStage() == ELDMatchStage::Rest) { Line.Advance(Line.NextDueMs(), true, true, Events, Error); }
+    const int64 Field2 = Rest1 + P.BuildMs + P.ReturnMs;
+    bGood &= TestTrue(TEXT("Field 2 resumes at the T where segment 1 ended and lasts its own length"), Line.GetFieldSegment() == 1
+        && Line.FieldMsAt(Field2) == Seg1 && Line.NextDueMs() == Field2 + Seg2 && Line.MakeView(1, 2).FieldEndT == Seg1 + Seg2);
+    while (Line.GetStage() != ELDMatchStage::Field || Line.GetFieldSegment() != 2) { Line.Advance(Line.NextDueMs(), true, true, Events, Error); }
+    const int64 Field3 = Line.GetStepEndsAtMs() - Seg3;
+    bGood &= TestTrue(TEXT("Field 3 runs from the end of segment 2"), Line.FieldMsAt(Field3) == Seg1 + Seg2);
+    Line.Advance(Line.NextDueMs(), false, true, Events, Error);
+    bGood &= TestTrue(TEXT("R3 at the end of segment 3"), Line.GetRestIndex() == 3 && Line.FieldMsAt(Line.NextDueMs()) == Seg1 + Seg2 + Seg3);
+    Line.Advance(Line.NextDueMs(), true, true, Events, Error);
+    bGood &= TestTrue(TEXT("The final build deadline returns everyone to the final field"), Line.GetStep() == ELDRestStep::Return);
     Events.Reset();
     const int64 Final = Line.NextDueMs();
+    const int64 TimedT = Seg1 + Seg2 + Seg3;
     bGood &= TestTrue(TEXT("R3 returns to final field; the showdown owner, not the growth timeline, schedules its end"),
-        Line.Advance(Final, 0, true, true, Events, Error) && Line.GetStage() == ELDMatchStage::FinalField
+        Line.Advance(Final, true, true, Events, Error) && Line.GetStage() == ELDMatchStage::FinalField
         && FindEvent(Events, ELDTimelineEventKind::EnterField)->FieldSegment == 3 && Line.NextDueMs() == MAX_int64
-        && Line.FieldMsAt(Final + 60000) == 3 * Seg + 60000);
+        && Line.FieldMsAt(Final + 60000) == TimedT + 60000);
     const FLDTimelineView View = Line.MakeView(3, 7);
     bGood &= TestTrue(TEXT("Clients derive the same T from the public view"),
-        LDMatchTimeline::FieldNowFromView(View, Final + 60000) == 3 * Seg + 60000 && View.FieldEndT == -1);
-    // With no PK, showdown entry follows the 35 s opening, three 65 s build windows, four 3 s returns and 480 s of field.
-    bGood &= TestEqual(TEXT("The showdown starts 722 s after match start without PK"), Final - Start, int64(722000));
+        LDMatchTimeline::FieldNowFromView(View, Final + 60000) == TimedT + 60000 && View.FieldEndT == -1);
+    // R0 60 s, three fields 180/240/300 s and three 90 s rests: the final field starts 1050 s after match start.
+    bGood &= TestEqual(TEXT("The final field starts 1050 s after match start"), Final - Start, int64(1050000));
     return bGood;
 }
 
@@ -190,25 +175,19 @@ bool FLDRestReadyEarlyTest::RunTest(const FString& Parameters)
     bool bChanged = false;
     bool bGood = TestTrue(TEXT("Begin the approved opening rest"), Line.Begin(P, 1000, Error));
     TArray<FLDTimelineEvent> Events;
-    while (Line.GetRestIndex() != 1 || !Line.IsRest()) { Line.Advance(Line.NextDueMs(), 0, true, true, Events, Error); }
+    while (Line.GetRestIndex() != 1 || !Line.IsRest()) { Line.Advance(Line.NextDueMs(), true, true, Events, Error); }
     const int64 Ready = Line.GetStepEndsAtMs() - P.BuildMs + 4000;
-    bGood &= TestTrue(TEXT("R1 opens on its build window with T frozen at segment 1's end"),
-        Line.GetStep() == ELDRestStep::Build && Line.FieldMsAt(Ready) == P.FieldSegmentMs);
-    // R1 holds a PK: all ready keeps the sign-up window and ends the build step after it.
-    const int64 End = Ready + P.SignupMs;
-    bGood &= TestTrue(TEXT("All ready shortens a PK rest's build step to the sign-up window"),
-        Line.FinishBuildEarly(Ready, bChanged, Error) && bChanged && Line.GetStepEndsAtMs() == End && !Line.IsBuildLockDue(Ready)
-        && Line.IsBuildLockDue(End));
-    bGood &= TestTrue(TEXT("A repeated ready inside the sign-up window changes nothing"),
-        Line.FinishBuildEarly(Ready + 1, bChanged, Error) && !bChanged && Line.GetStepEndsAtMs() == End);
+    bGood &= TestTrue(TEXT("R1 opens on its build window with T frozen at segment 1 end"),
+        Line.GetStep() == ELDRestStep::Build && Line.FieldMsAt(Ready) == P.FieldSegmentMs[0]);
+    bGood &= TestTrue(TEXT("All ready ends a mid rest build step at once"),
+        Line.FinishBuildEarly(Ready, bChanged, Error) && bChanged && Line.GetStepEndsAtMs() == Ready && Line.IsBuildLockDue(Ready));
     Events.Reset();
-    bGood &= TestTrue(TEXT("With nobody signed up the lock then runs the whole return countdown"),
-        Line.Advance(End, 0, true, true, Events, Error) && Line.GetStep() == ELDRestStep::Return
-        && Line.GetStepEndsAtMs() == End + P.ReturnMs);
-    bGood &= TestFalse(TEXT("Ready cannot skip the return countdown"), Line.FinishBuildEarly(End + 1, bChanged, Error));
-    // R0 holds no PK: all ready ends its build step at once.
+    bGood &= TestTrue(TEXT("The lock then runs the whole return countdown"),
+        Line.Advance(Ready, true, true, Events, Error) && Line.GetStep() == ELDRestStep::Return
+        && Line.GetStepEndsAtMs() == Ready + P.ReturnMs);
+    bGood &= TestFalse(TEXT("Ready cannot skip the return countdown"), Line.FinishBuildEarly(Ready + 1, bChanged, Error));
     FLDMatchTimeline Opening;
-    bGood &= TestTrue(TEXT("All ready ends a rest without a PK at once"), Opening.Begin(P, 1000, Error)
+    bGood &= TestTrue(TEXT("All ready ends the opening rest at once"), Opening.Begin(P, 1000, Error)
         && Opening.FinishBuildEarly(3000, bChanged, Error) && bChanged && Opening.GetStepEndsAtMs() == 3000 && Opening.IsBuildLockDue(3000));
     bGood &= TestTrue(TEXT("A new match restores the full opening window"), Line.Begin(P, 20000, Error)
         && Line.GetStepEndsAtMs() == 20000 + P.OpeningBuildMs);
@@ -318,6 +297,8 @@ bool FLDRestPhaseTest::RunTest(const FString& Parameters)
     }
     bGood &= TestTrue(TEXT("The field is out of reach of a rest group and back"), Driver->IsIsolated(A, SM) && Driver->IsIsolated(Camp, SA));
     SM.bSuspended = true;
+    bGood &= TestTrue(TEXT("A frozen world body stays in sight of a rest body on the city map"),
+        !Driver->IsHiddenFrom(A, {SM.Victim, SM.Identity}) && Driver->IsIsolated(A, SM));
     SA.IsolationGroup = SD.IsolationGroup = FGuid();
     bGood &= TestTrue(TEXT("A frozen world body is out of reach even from the field, and reaches nobody"),
         Driver->IsIsolated(A, SM) && Driver->IsIsolated(Camp, SA));

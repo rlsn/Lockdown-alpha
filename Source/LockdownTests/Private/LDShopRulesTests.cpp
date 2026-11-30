@@ -37,6 +37,8 @@ FLDGrowthBuild Build(const FLDDemoContentDefinitions& Content, int64 Unspent = 1
 {
     FLDGrowthBuild Out = LDProgression::StartBuild(Content);
     Out.Level = 6;
+    // A build after R2: Q, W and E are open.
+    Out.SlotCount = 3;
     int64 Earned = 0;
     LDProgression::EarnedPoints(Content, 6, Content.Progression.XPThresholds[5], Earned);
     Out.StatPoints[0] = int32(Earned - Unspent);
@@ -316,13 +318,10 @@ bool FLDGrowthElementDropsTest::RunTest(const FString& Parameters)
     // A chance of 0 never drops; 10000 always does; the same seed decides the same way.
     bGood &= TestFalse(TEXT("A zero chance drops nothing"), LDProgression::ElementDropHits(7, 0));
     bGood &= TestTrue(TEXT("A certain chance drops"), LDProgression::ElementDropHits(7, 10000));
-    // Approved rates: the level, camp tier, event and kill chances (ELEMENT.*DropChance).
+    // Approved rates: only level-ups and kills drop element offers (ELEMENT.*DropChance).
     const FLDDemoElementDropParameters& M = Content.Parameters.ElementDrop;
-    bGood &= TestEqual(TEXT("Element drop chances"), FString::Printf(TEXT("%lld/%lld/%lld/%lld/%lld/%lld/%lld"), M.LevelChanceBp, M.CampLowChanceBp,
-        M.CampHighChanceBp, M.CampEliteChanceBp, M.CampAncientChanceBp, M.EventChanceBp, M.KillChanceBp),
-        FString(TEXT("800/0/200/800/2000/2500/2500")));
-    bGood &= TestEqual(TEXT("Camp tiers map to their chance"), LDProgression::CampElementDropChanceBp(M, ELDDemoCampTier::Ancient),
-        M.CampAncientChanceBp);
+    bGood &= TestEqual(TEXT("Element drop chances"), FString::Printf(TEXT("%lld/%lld"), M.LevelChanceBp, M.KillChanceBp),
+        FString(TEXT("800/2500")));
     // With a card offer every three levels (L3, L6), levels 2, 4 and 5 of 1 -> 6 roll for an element drop.
     bGood &= TestTrue(TEXT("Non-offer levels roll for an element drop"),
         LDProgression::ElementDropLevels(Content.Parameters.Cards, 1, 6) == TArray<int32>({2, 4, 5}));

@@ -1609,8 +1609,7 @@ bool ALDCampDirector::RewardPeddlerKill(const FGuid& Killer, const FLDGameplayWr
         Error.Reset();
         return true;
     }
-    return Mode->PayFieldReward(Killer, TEXT("peddler"), 1, 0, ELDFieldRewardKind::PeddlerOffer, Permit, Error,
-        Content->Get().Parameters.ElementDrop.EventChanceBp, 0x50454444ull);
+    return Mode->PayFieldReward(Killer, TEXT("peddler"), 1, 0, ELDFieldRewardKind::PeddlerOffer, Permit, Error);
 }
 
 bool ALDCampDirector::PayAffixClear(ELDCampAffix Affix, ELDDemoCampTier Tier, FName CampId, const FGuid& Clearer,

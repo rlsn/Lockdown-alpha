@@ -1,6 +1,8 @@
 #include "Development/LDCampGrowth.h"
 
 #include "Development/LDDemoContentDefinitions.h"
+#include "Framework/LDMatchTimeline.h"
+#include "Framework/LDPacingTypes.h"
 
 namespace
 {
@@ -36,12 +38,17 @@ namespace
 
 uint8 LDCampGrowth::Stage(const FLDDemoContentParameters& Parameters, int64 SinceMatchStartMs)
 {
-    if (SinceMatchStartMs <= 0 || Parameters.FieldSegmentMs <= 0 || Parameters.CampGrowthStagesPerSegment <= 0
+    if (SinceMatchStartMs <= 0 || LDPacing::TimedFieldMs(Parameters) <= 0 || Parameters.CampGrowthStagesPerSegment <= 0
         || Parameters.CampGrowthMaxStage <= 0)
     {
         return 0;
     }
-    const int64 Segment = SinceMatchStartMs / Parameters.FieldSegmentMs;
+    // The timed segments ended by the field progress T; the final field counts as one more.
+    int64 Segment = 0;
+    while (Segment < FLDTimelineParameters::TimedSegments && SinceMatchStartMs >= LDPacing::FieldSegmentEndMs(Parameters, int32(Segment)))
+    {
+        ++Segment;
+    }
     const int64 Cap = FMath::Min<int64>(Parameters.CampGrowthMaxStage, MAX_uint8);
     const int64 Steps = Parameters.CampGrowthStagesPerSegment;
     const int64 Reached = FMath::Min(Segment, Cap) * FMath::Min(Steps, Cap);

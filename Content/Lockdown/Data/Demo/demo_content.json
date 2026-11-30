@@ -8892,21 +8892,22 @@
     "schema_version": 9
   },
   "parameters": {
+    "AFFIX.AuditPoints": 1,
     "AFFIX.AuditSkillPointsMax": 1,
     "AFFIX.AuditTelegraphCut": {
       "bp": 3000,
       "unit": "ratio"
     },
-    "AFFIX.BonusCardOffer": 5,
     "AFFIX.BonusHP": {
       "bp": 4000,
       "unit": "ratio"
     },
+    "AFFIX.BonusPoints": 2,
     "AFFIX.Chance": {
       "bp": 3000,
       "unit": "ratio"
     },
-    "AFFIX.FridgeCardOffer": 3,
+    "AFFIX.FridgePoints": 1,
     "AFFIX.LayoffAttack": {
       "bp": 3000,
       "unit": "ratio"
@@ -9057,6 +9058,7 @@
       "numerator": 150,
       "unit": "cm"
     },
+    "AIRDROP.RewardPoints": 1,
     "AIRDROP.RewardXP": 200,
     "CAMP.ClearHealFlat": {
       "p2": 6000,
@@ -9107,6 +9109,8 @@
       "ms": 6000,
       "unit": "ms"
     },
+    "CAMPMARK.ElitePoints": 1,
+    "CAMPMARK.HighPoints": 1,
     "CAMPMARK.RevealSec": {
       "ms": 11000,
       "unit": "ms"
@@ -9574,26 +9578,6 @@
       "numerator": 400,
       "unit": "cm"
     },
-    "ELEMENT.CampAncientDropChance": {
-      "bp": 2000,
-      "unit": "ratio"
-    },
-    "ELEMENT.CampEliteDropChance": {
-      "bp": 800,
-      "unit": "ratio"
-    },
-    "ELEMENT.CampHighDropChance": {
-      "bp": 200,
-      "unit": "ratio"
-    },
-    "ELEMENT.CampLowDropChance": {
-      "bp": 0,
-      "unit": "ratio"
-    },
-    "ELEMENT.EventDropChance": {
-      "bp": 2500,
-      "unit": "ratio"
-    },
     "ELEMENT.KillDropChance": {
       "bp": 2500,
       "unit": "ratio"
@@ -9713,7 +9697,6 @@
       "ms": 150,
       "unit": "ms"
     },
-    "EXPLORE.LockerCardOffer": 3,
     "EXPLORE.LockerChannelSec": {
       "ms": 3000,
       "unit": "ms"
@@ -9727,6 +9710,7 @@
       "ms": 420000,
       "unit": "ms"
     },
+    "EXPLORE.LockerPoints": 1,
     "EXPLORE.LockerRadiusCm": {
       "denominator": 1,
       "numerator": 150,
@@ -9736,7 +9720,6 @@
       "ms": 45000,
       "unit": "ms"
     },
-    "EXPLORE.PeddlerCardOffer": 5,
     "EXPLORE.PeddlerEarliestSec": {
       "ms": 120000,
       "unit": "ms"
@@ -9759,6 +9742,7 @@
       "numerator": 600,
       "unit": "cm"
     },
+    "EXPLORE.PeddlerPoints": 2,
     "EXPLORE.PeddlerStaySec": {
       "ms": 60000,
       "unit": "ms"
@@ -9911,10 +9895,20 @@
       "ms": 6000,
       "unit": "ms"
     },
-    "MATCH.FieldSegmentSec": {
-      "ms": 160000,
-      "unit": "ms"
-    },
+    "MATCH.FieldSegmentSec": [
+      {
+        "ms": 180000,
+        "unit": "ms"
+      },
+      {
+        "ms": 240000,
+        "unit": "ms"
+      },
+      {
+        "ms": 300000,
+        "unit": "ms"
+      }
+    ],
     "MOMENTUM.BasicPerRefInterval": {
       "p2": 1000,
       "unit": "momentum"
@@ -9957,7 +9951,7 @@
       "ms": 10000,
       "unit": "ms"
     },
-    "OBJECTIVE.ArenaCardOffer": 5,
+    "OBJECTIVE.ArenaPoints": 2,
     "OBJECTIVE.ArenaRadiusCm": {
       "denominator": 1,
       "numerator": 900,
@@ -9967,7 +9961,7 @@
       "ms": 40000,
       "unit": "ms"
     },
-    "OBJECTIVE.FlagCardOffer": 3,
+    "OBJECTIVE.FlagPoints": 1,
     "OBJECTIVE.FlagRadiusCm": {
       "denominator": 1,
       "numerator": 200,
@@ -10074,7 +10068,7 @@
       "unit": "ms"
     },
     "REST.BuildSec": {
-      "ms": 65000,
+      "ms": 87000,
       "unit": "ms"
     },
     "REST.DrawSec": {
@@ -10086,7 +10080,7 @@
       "unit": "ms"
     },
     "REST.OpeningBuildSec": {
-      "ms": 35000,
+      "ms": 57000,
       "unit": "ms"
     },
     "REST.PKMaxSec": {
@@ -10486,10 +10480,6 @@
   "progression": {
     "active_slots": 3,
     "max_level": 16,
-    "slot_levels": [
-      2,
-      5
-    ],
     "xp_start": 0,
     "xp_thresholds": [
       0,

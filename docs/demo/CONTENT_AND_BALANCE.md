@@ -174,10 +174,11 @@ Ready比较用原始时间或安全的floor当前毫秒，不能用ceil当前桶
 | `SHOWDOWN.KillHealMaxHPRatio` / `SHOWDOWN.KillMomentum` | ratio/R4；momentum | 0.35 / 50 | 终局不给经验；击杀参赛者的人回复最大生命的 35% 并得到 50 劲（平衡观察项） |
 | `PRESENTATION.ThreatHeavyDamageRatio` / `ThreatAreaDamageRatio` | ratio/R4 | 0.25 / 0.15 | 施法预警的重击档：一次释放对单个目标的合成伤害占施法者当前等级基础生命的比例达到 0.25，或覆盖面积达到大范围时达到 0.15；试玩起点值，未经平衡测试 |
 | `PRESENTATION.ThreatWideAreaRadiusCm` / `ThreatDisplaceCm` | cm/Cm | 357 / 150 | 大范围：覆盖面积等于这个半径的圆；推开或拉近至少 150 cm 记为位移并进重击档（交换总是位移） |
-| `MATCH.FieldSegmentSec` | s/Sec | 160 | 三段定时野外各 160 s；野外进度 T 只在野外推进，休息暂停 T；R3 返场十秒后开放终局地盘 |
-| `REST.OpeningBuildSec` | s/Sec | 35 | 开局 R0 构筑/试招窗；所有真人准备后立即结束 |
-| `REST.BuildSec` | s/Sec | 65 | R1–R3 的构筑与试招窗，所有真人就绪后提前收束，R1、R2 保留 PK 报名窗 |
-| `REST.SignupSec` | s/Sec | 10 | R1、R2 配装的最后这么久兼作 PK 报名窗；全员准备提前结束时保留 |
+| `MATCH.FieldSegmentSec` | s/Sec | [180, 240, 300] | 三段定时野外依次的时长（野外进度 T 依次结束于 180/420/720 s）；T 只在野外推进，休息暂停 T |
+| `REST.OpeningBuildSec` | s/Sec | 57 | R0 规划窗；加 3 s 返场共 60 s；所有真人准备后立即结束 |
+| `REST.BuildSec` | s/Sec | 87 | R1–R3 规划窗；加 3 s 返场共 90 s；所有真人准备后立即结束 |
+| 时间线 | — | R0 60 → F1 180 → R1 90 → F2 240 → R2 90 → F3 300 → R3 90 → 终局 300（s） | 全局约 22.5 分钟（1350 s，终局打满时）；休息全在城区地图上、不设 PK |
+| `REST.SignupSec` | s/Sec | 10 | 不使用：休息不设 PK（参数与下列 `REST.Draw…Payout`、`PK.*`、`THROW.*` 一起等 PK 代码删除时去掉） |
 | `REST.DrawSec` / `REST.BettingSec` / `REST.PKReadySec` | s/Sec | 0 / 10 / 3 | PK 公布赛制与押注合并为 10 s 押注步骤，随后 3 s 准备（锁输入） |
 | `REST.PKMaxSec` | s/Sec | 45 | PK 对打上限；提前分出胜负即结束 |
 | `REST.SettlementSec` / `REST.PayoutSec` | s/Sec | 3 / 0 | PK 结算与派奖合并为 3 s 结算步骤；单次 PK 最多 57 s |
@@ -196,9 +197,9 @@ Ready比较用原始时间或安全的floor当前毫秒，不能用ceil当前桶
 | `LIFE.SpawnChoiceSec` | s/Sec | 6 | 死者在这段时间内选一个候选，不选用第一个 |
 | `OBJECTIVE.StartSec` / `AnnounceLeadSec` | s/Sec | 100 / 10 | 每段定时野外第 100 s 开放野外目标，提前 10 s 预告；须在本段内开始并结束 |
 | `OBJECTIVE.FlagWindowSec` / `FlagRadiusCm` / `FlagSpraySec` | s, cm, s | 30 / 200 / 3 | 野外 1、3 的小迷你旗：开放 30 s，半径 200 cm，独自累计喷漆 3 s 获胜（规则同旗杆喷漆） |
-| `OBJECTIVE.FlagCardOffer` | Count | 3 | 小迷你旗胜者的牌选组大小 |
+| `OBJECTIVE.FlagPoints` | Count | 1（占位） | 小迷你旗胜者得到的属性点 |
 | `OBJECTIVE.ArenaSec` / `ArenaRadiusCm` | s, cm | 40 / 900 | 野外 2 的擂台：以旗杆为中心，开放 40 s，只计双方都在圈内的参赛者伤害 |
-| `OBJECTIVE.ArenaCardOffer` | Count | 5 | 擂台胜者的牌选组大小 |
+| `OBJECTIVE.ArenaPoints` | Count | 2（占位） | 擂台胜者得到的属性点 |
 | `LIFE.ProtectionSec` | s/Sec | 3 | 短暂移动/读局时间；不能计入“必需回防延迟”，合法主动可以提前解除 |
 
 相对高度取双方实际支撑面，不能用世界高度分层、模型名字、身体动画或镜头高度代替。
@@ -237,17 +238,17 @@ Ready比较用原始时间或安全的floor当前毫秒，不能用ceil当前桶
 | --- | --- | --- |
 | 加班 | `AFFIX.OvertimeAttackSpeed` 0.3 | 成员攻速 +30% |
 | 团建 | `AFFIX.TeambuildXPScale` 1.5 | 营地多刷一名成员（高档营地为本营种类，精英与远古营地为一只高档种），站在营地锚点；成员经验 ×1.5 |
-| 冰箱 | `AFFIX.FridgeCardOffer` 3 | 攻击挂冻、脚下常驻冰面；清营得一组三选一 |
-| 奖金 | `AFFIX.BonusHP` 0.4、`BonusCardOffer` 5 | 成员生命 +40%；清营得一组五选一 |
+| 冰箱 | `AFFIX.FridgePoints` 1（占位） | 攻击挂冻、脚下常驻冰面；清营得 1 属性点 |
+| 奖金 | `AFFIX.BonusHP` 0.4、`BonusPoints` 2（占位） | 成员生命 +40%；清营得 2 属性点 |
 | 裁员 | `AFFIX.LayoffAttack` 0.3 | 同营每倒下一个，其余攻击 +30%（可叠） |
-| 审计 | `AFFIX.AuditTelegraphCut` 0.3、`AuditSkillPointsMax` 1 | 技能预警缩短 30%；清营得一组构筑牌三选一，每局每人最多 1 组 |
+| 审计 | `AFFIX.AuditTelegraphCut` 0.3、`AuditSkillPointsMax` 1、`AuditPoints` 1（占位） | 技能预警缩短 30%；清营得 1 属性点，每局每人最多 1 次 |
 
 隐藏物：
 
 | 对象 | 参数 | 规则 |
 | --- | --- | --- |
-| 外卖柜 | `EXPLORE.LockerCount` 4、`LockerEarliestSec` 30、`LockerLatestSec` 420、`LockerStaySec` 45、`LockerRadiusCm` 150、`LockerChannelSec` 3、`LockerCardOffer` 3 | 每局从 `locker_*` 中抽 4 个，各在 T ∈ [30, 420] s 的随机时刻出现，45 s 后没人打开就消失，出现期间公开在小地图上；柜旁 150 cm 内连续 3 s 打开（受伤或硬控打断），必得一组三选一 |
-| 二手贩子 | `EXPLORE.PeddlerEarliestSec` 120、`PeddlerLatestSec` 400、`PeddlerOffsetCm` 600、`PeddlerHP` 1800、`PeddlerMoveSpeed` 224、`PeddlerStaySec` 60、`PeddlerCardOffer` 5 | 每局一次，T 在 [120, 400] s 内随机出现在随机营地旁 600 cm，不攻击、被打就逃，60 s 后离开；击杀得一组五选一 |
+| 外卖柜 | `EXPLORE.LockerCount` 4、`LockerEarliestSec` 30、`LockerLatestSec` 420、`LockerStaySec` 45、`LockerRadiusCm` 150、`LockerChannelSec` 3、`LockerPoints` 1（占位） | 每局从 `locker_*` 中抽 4 个，各在 T ∈ [30, 420] s 的随机时刻出现，45 s 后没人打开就消失，出现期间公开在小地图上；柜旁 150 cm 内连续 3 s 打开（受伤或硬控打断），必得 1 属性点 |
+| 二手贩子 | `EXPLORE.PeddlerEarliestSec` 120、`PeddlerLatestSec` 400、`PeddlerOffsetCm` 600、`PeddlerHP` 1800、`PeddlerMoveSpeed` 224、`PeddlerStaySec` 60、`PeddlerPoints` 2（占位） | 每局一次，T 在 [120, 400] s 内随机出现在随机营地旁 600 cm，不攻击、被打就逃，60 s 后离开；击杀得 2 属性点 |
 
 AI 读取 `AI.ObjectiveReachCm`（2500）与 `AI.ObjectiveEntryHPRatio`（0.6）：生命不低于 60% 且离目标点不超过 2500 cm 时前往开放或预告中的野外目标。
 
@@ -310,7 +311,6 @@ T3 反应（看到后正常走开可躲）、T4 高威胁 / 承诺（高收益�
 | `GROWTH.MaxLevelPointsXP` | 400 XP | 满 16 级后，超出 `XP.Threshold[16]` 的累计 XP 每满这么多 |
 | `GROWTH.MaxLevelPoints` | 2 | 每满一段给的点数；满级后不再发牌三选一 |
 | `GROWTH.BuildSafeWindowSec` | 4 s | 交战窗口（§4.3）：只供 HUD 在交战中收起野外文字摘要；不限制任何成长命令 |
-| `progression.slot_levels` | [2, 5] | W、E 槽开放的等级（Q 开局开放） |
 
 基础点数 = `OpeningPoints` + `PointsPerLevel` ×（L − 1）+ `MaxLevelPoints` ×
 ⌊max(0, XP − `XP.Threshold[16]`) / `MaxLevelPointsXP`⌋（最后一项只在 16 级计算）及池空奖励；
@@ -358,10 +358,10 @@ Q/W/E 上只有白板技能：每个槽对四种卡面各有一行 `craft_<q|w|e
 
 | 规则 | 内容与参数 |
 | --- | --- |
-| 槽位开放 | Q 在成长 `BeginMatch` 时开放，W、E 在 `progression.slot_levels=[2,5]` 开放；开放即放入该槽默认卡面（Q 锁定、W 投掷、E 方向），不出选组 |
-| 换卡面 | `SetDelivery` 对局进行中随时可用（交战中、死亡等待、休息每个步骤），只能放本槽的卡面行 |
-| 加点 | 一次至少 1 点，按五维分配，合计不超过未分配点数；时机同上（对局进行中随时，含交战与死亡等待）；洗点只在休息配装中（支持全退或按五维单退） |
-| 交战窗口 | `GROWTH.BuildSafeWindowSec=4`：普攻成功起手或进攻技能释放、对敌方造成正伤害（含灼烧与区域跳伤）、受到敌方正伤害、被施加定身/眩晕/沉默/缴械/嘲讽/击退（单独减速不算）后 4s 内算交战；只用于 HUD 交战中收起野外摘要，不限制换卡面、加点或装牌 |
+| 槽位开放 | 规则：R0 开放 Q，R1 开放 W，R2 开放 E，R3 不开放；开放即放入该槽默认卡面（Q 锁定、W 投掷、E 方向），不出选组；等级不开放槽位 |
+| 换卡面、选牌、装卸牌 | 休息每个步骤与阵亡等待（野外与终局）中可用；野外存活时拒绝（`FieldBuild`）；换卡面只能放本槽的卡面行 |
+| 加点 | 一次至少 1 点，按五维分配，合计不超过未分配点数；对局进行中随时（含交战、野外存活与阵亡等待）；洗点只在休息规划窗（支持全退或按五维单退） |
+| 交战窗口 | `GROWTH.BuildSafeWindowSec=4`：普攻成功起手或进攻技能释放、对敌方造成正伤害（含灼烧与区域跳伤）、受到敌方正伤害、被施加定身/眩晕/沉默/缴械/嘲讽/击退（单独减速不算）后 4s 内算交战；只用于 HUD 交战中收起野外摘要 |
 
 ### 4.4 构筑牌与参数
 
@@ -425,15 +425,17 @@ Q/W/E 上只有白板技能：每个槽对四种卡面各有一行 `craft_<q|w|e
 | A08 | `card_fist_skill` | 拳里带招 | 改造 | 安装时选 Q、W 或 E；第 3 段命中真正释放该技能，照付劲和生命并进入它的冷却（`combo_cast`） | combo3, skill_cast |
 | Y21 | `card_tough_skin` | 越挨越硬 | 触发 | 一次硬控结束后 2 s 内，下一次硬控 ×0.5；每 6 s 至多一次（`control_rebound`） | controlled |
 
-**元素掉落**：下表各来源按几率给一组**元素构筑牌三选一**（来源 `ELDCardOfferSource::ElementCard`，只出已学白板技能装得上的元素类构筑牌；不足时少给，一张都装不上时改为任意构筑牌，再不行改为普通牌组）：
+**野外发牌只来自升级与击杀**：野怪最后一击与野外事件不发牌也不掉元素牌；原来发三选一的野外奖励改给 1 属性点、五选一给 2 点，
+空投另给 `AIRDROP.RewardPoints`，Boss 只保留经验与五维各 +2 点（数值均为占位，未经平衡测试）。
+
+**元素掉落**：下表来源按几率给一组**元素构筑牌三选一**（来源 `ELDCardOfferSource::ElementCard`，只出已学白板技能装得上的元素类构筑牌；不足时少给，一张都装不上时改为任意构筑牌，再不行改为普通牌组）：
 
 | 参数 | 值 | 来源 |
 | --- | --- | --- |
 | `ELEMENT.LevelDropChance` | 0.08 | 每次不给牌三选一的升级（`CARDS.OfferEveryLevels` 不整除的等级） |
-| `ELEMENT.CampLowDropChance`、`CampHighDropChance`、`CampEliteDropChance`、`CampAncientDropChance` | 0、0.02、0.08、0.20 | 野怪最后一击，按营地档位 |
-| `ELEMENT.EventDropChance` | 0.25 | 空投、外卖柜、小迷你旗、擂台、二手贩子的奖励，各自判定一次 |
+| `ELEMENT.KillDropChance` | 0.25 | 终局之外击杀参赛者（§6.1） |
 
-Boss 最后一击给一组牌三选一，再给一组**构筑牌五选一**（`ELDCardOfferSource::BossBuildCard`，可重抽）与每项五维 +2 点。
+Boss 最后一击给每项五维 +2 点，不发牌。
 
 **元素、反应与地面状态**（运行中，规格 §3.10、§8）：
 
@@ -660,14 +662,14 @@ Boss 最后一击给一组牌三选一，再给一组**构筑牌五选一**（`E
 第 n 份外卖在 T = `AIRDROP.LandSec[n]` 落地，表为 40、110、200、270、360、430 s，共 6 份、全房最多 6 份，之后不再有第七份；
 提前 `AIRDROP.AnnounceLeadSec=15` 秒公开落点和倒计时。落地后第一个脚点进入
 `AIRDROP.PickupRadiusCm=150` 圆内、且不在复活保护中的存活参赛者获得 `AIRDROP.RewardXP=200` 流量
-加一组牌三选一，两者使用业务键事件 `airdrop` 与序号、只结算一次；
+加 `AIRDROP.RewardPoints=1`（占位）属性点，两者使用业务键事件 `airdrop` 与序号、只结算一次；
 领取后还恢复最大生命的 20%（不超过上限）并获得 40 劲（`AIRDROP.Momentum`），移速加法池增加 20% 并持续 6 秒，后续领取刷新时长。
 落地后 `AIRDROP.ExpireSec=30` 秒仍无人领取则消失，不发任何奖励。
 同一拍内多人在圈内时离中心最近者得，仍并列时由服务器随机决定（不按参赛者编号）。下一次公开时当前外卖被取代。
 地图有四处落点：西北、东南两座坡地的坡顶，以及东、西两路上的开阔处（`SourceData/World/demo_world.json` 的
 `Airdrop` 锚点 `airdrop_e/nw/se/w`）。每份外卖由只在服务器的随机种子从上一份以外的落点中选一处，公告时才公开，所以后续落点无法提前推知。
 公开视图只说“已被领走”，不公开领取者和领取时间；领取者从本人视图得知。世界生成器要求拾取圆是合法站立地面，且不与占领圈、
-营地净空区和躺平角重叠；内容校验要求落地表严格递增、首次公告不早于 T=0、每份在下一份公告前消失，且最后一份在三段定时野外结束（T=480 s）前消失。恢复走统一 `HealBody`/`GrantMomentum`。
+营地净空区和躺平角重叠；内容校验要求落地表严格递增、首次公告不早于 T=0、每份在下一份公告前消失，且最后一份在三段定时野外结束前消失。空投与下文 Boss、二手贩子、外卖柜的 T 时刻沿用原三段 160 s 野外的排布，未随新时长重排（平衡观察项）。恢复走统一 `HealBody`/`GrantMomentum`。
 
 **上热搜**：从开局起每 `LEADER.RefreshSec=10` 秒刷新。仍在对局中、等级不低于 `LEADER.MinLevel=3` 的参赛者里
 等级唯一最高者上热搜，等级相同按击杀数，仍相同则无人上热搜；此刻已死亡也不上热搜。公开圆半径 `LEADER.CircleRadiusCm=1500`，
@@ -681,8 +683,8 @@ Boss 最后一击给一组牌三选一，再给一组**构筑牌五选一**（`E
 `BossWaypoint` 锚点。生命 `hp=2800`，护甲/魔抗 30，每 `attack_interval=1.5` 秒一次
 `attack=210` 物理伤害（前摇 `attack_windup=0.5` 秒，与中野相同），攻击距离 `attack_range=250` cm，
 碰撞半径与参赛者相同（40 cm）。目标：`attacker_memory=5` 秒内打过它的参赛者（取最近者），否则 `aggro_radius=400` cm
-内最近的可见参赛者；距离相同按参赛者编号。每局一次，不复活；既有数值不因新时刻自动增加。T=`leave_at=480` 秒（第三段定时野外结束）
-仍未被击杀则退场：没有死亡、击杀、经验或奖励，永远不进入最终野外；到那时仍未能出现也不再出现。最后一击的参赛者得 `reward_xp=320` 流量（走 `DeathReward` 结算），此时仍存活的再得一组牌三选一（业务键 `boss`/1）。内容校验要求碰撞半径等于参赛者、攻击距离覆盖两者半径、
+内最近的可见参赛者；距离相同按参赛者编号。每局一次，不复活；既有数值不因新时刻自动增加。T=`leave_at=480` 秒（第三段定时野外中途）
+仍未被击杀则退场：没有死亡、击杀、经验或奖励，永远不进入最终野外；到那时仍未能出现也不再出现。最后一击的参赛者得 `reward_xp=320` 流量（走 `DeathReward` 结算），此时仍存活的再得五维各 +2 点（业务键 `boss`/1）。内容校验要求碰撞半径等于参赛者、攻击距离覆盖两者半径、
 索敌半径大于攻击距离、前摇短于攻击间隔、移速在移速上下限内、出现早于退场且退场不晚于最终野外。
 
 **标记营地（技术标识 camp marker）**：前三个野外段（段 s=1..3）各在 T = (s−1)×`MATCH.FieldSegmentSec` +
@@ -690,8 +692,8 @@ Boss 最后一击给一组牌三选一，再给一组**构筑牌五选一**（`E
 绑定营地本身的生命与清场。远古不在构筑标记候选池中。中野营地在本档营地中均匀抽取，不连续选上一段的同一处；大野营地优先在与该中野营地
 相对的公开地图象限（以旗杆 `capture` 为中心，X、Y 符号都翻转）中、排除上一段大野营地均匀抽取，该象限没有合法候选时在全部大野营地中
 排除上一段那处均匀抽取。抽取用只在服务器的随机种子（由外卖种子派生），公开后固定，不重开面板重抽。本段第一次完成该营地清理（使营地
-清空的那次死亡）的击杀归属参赛者领取：中野营地一组构筑牌三选一（业务键 `camp_marker_high`/段号，只出已学白板技能装得上的构筑牌，规则同升级的构筑牌组），大野营地一组牌三选一
-（`camp_marker_elite`/段号）；正常怪物经验照旧，不额外加经验；没有合格的参赛者归属时标记继续开放。标记时营地已清空则等它正常刷新，
+清空的那次死亡）的击杀归属参赛者领取：中野营地 `CAMPMARK.HighPoints=1` 属性点（业务键 `camp_marker_high`/段号），大野营地 `CAMPMARK.ElitePoints=1` 属性点
+（`camp_marker_elite`/段号，均为占位）；正常怪物经验照旧，不额外加经验；没有合格的参赛者归属时标记继续开放。标记时营地已清空则等它正常刷新，
 不强刷；领奖后本段不再发；段结束（进入休息）未完成则机会消失。每类每段最多 1 份，共 3+3 份；最终野外不再生成构筑奖励目标，
 全房地图构筑机会上限 6 空投 + 1 Boss + 6 营地标记 = 13 份。公开视图列出当前（或上一段）标记的段号、类别、营地、位置、状态
 （已标记/已领走/已失效）与起止 T，不公开领取者。内容校验要求公开时刻落在段内、两类营地各至少两处。未经平衡验证。
@@ -707,7 +709,7 @@ Boss 最后一击给一组牌三选一，再给一组**构筑牌五选一**（`E
 ### 6.1 经验与击杀
 
 `XP.Start=0`、`XP.MaxLevel=16` 是 Spec 固定值
-（`content.json` 的 `progression.xp_start / max_level`，另有 `active_slots=3`、`slot_levels=[2,5]`）。
+（`content.json` 的 `progression.xp_start / max_level`，另有 `active_slots=3`）。
 XP 保留为累计整数；没有“当前级经验归零后丢掉溢出”的第二账。
 
 | 达到等级 L | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
@@ -717,7 +719,7 @@ XP 保留为累计整数；没有“当前级经验归零后丢掉溢出”的�
 
 阈值保存在 `progression.xp_thresholds`，并须与参数 `XP.BaseToNext=60`、`XP.IncreasePerLevel=20`、`XP.SteepFromLevel=5`、`XP.SteepExtraPerLevel=30` 一致。
 比赛开始时（成长 `BeginMatch`，即 Progression 提供者 Prepare，早于发育期开放）每名参赛者（真人与 AI）得到 `GROWTH.OpeningPoints`
-与开放的 Q 槽；之后每达到一级得到 `GROWTH.PointsPerLevel`，达到 `progression.slot_levels` 的等级开放 W、E 槽（§4.3）；
+与开放的 Q 槽；之后每达到一级得到 `GROWTH.PointsPerLevel`；W、E 槽在 R1、R2 开放（§4.3）；
 复活不再授予，新局重建。
 升十六级以后继续记录合法奖励的累计XP，不再升级，按 §4.1 每满 `GROWTH.MaxLevelPointsXP` 给 `GROWTH.MaxLevelPoints` 点。
 累计存储有界int64，溢出在整个奖励计划提交前明确拒绝，不静默饱和；UI十六级显示MAX而非暗示17级。

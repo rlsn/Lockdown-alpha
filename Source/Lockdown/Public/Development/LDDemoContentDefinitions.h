@@ -138,8 +138,8 @@ struct FLDDemoShopParameters
 
 // Spec §10.3 (P6) mid-field objectives: StartMs of segment-local field time after each timed segment starts, announced
 // AnnounceLeadMs earlier. Segments 1 and 3 hold a spray mini flag (FlagRadiusCm disk, FlagSprayMs of solo spray inside
-// FlagWindowMs); segment 2 holds the arena (ArenaRadiusCm around the flagpole for ArenaMs). The winners take a card offer of
-// FlagCardOffer / ArenaCardOffer cards.
+// FlagWindowMs); segment 2 holds the arena (ArenaRadiusCm around the flagpole for ArenaMs). The winners take FlagPoints /
+// ArenaPoints attribute points.
 USTRUCT()
 struct FLDDemoObjectiveParameters
 {
@@ -150,10 +150,10 @@ struct FLDDemoObjectiveParameters
     UPROPERTY() int64 FlagWindowMs = 0;
     UPROPERTY() FLDDemoRational FlagRadiusCm;
     UPROPERTY() int64 FlagSprayMs = 0;
-    UPROPERTY() int32 FlagCardOffer = 0;
+    UPROPERTY() int32 FlagPoints = 0;
     UPROPERTY() int64 ArenaMs = 0;
     UPROPERTY() FLDDemoRational ArenaRadiusCm;
-    UPROPERTY() int32 ArenaCardOffer = 0;
+    UPROPERTY() int32 ArenaPoints = 0;
 };
 
 // Spec §11.1 (P6) daily modifiers (今日热点): Count of the twelve are drawn each match; these are their numbers.
@@ -194,29 +194,24 @@ struct FLDDemoAffixParameters
     UPROPERTY() int64 ChanceBp = 0;
     UPROPERTY() int64 OvertimeAttackSpeedBp = 0;
     UPROPERTY() int64 TeambuildXPScaleBp = 0;
-    UPROPERTY() int32 FridgeCardOffer = 0;
+    UPROPERTY() int32 FridgePoints = 0;
     UPROPERTY() int64 BonusHPBp = 0;
-    UPROPERTY() int32 BonusCardOffer = 0;
+    UPROPERTY() int32 BonusPoints = 0;
     UPROPERTY() int64 LayoffAttackBp = 0;
     UPROPERTY() int64 AuditTelegraphCutBp = 0;
-    // The audit clear's build-card offers per contender and match (the key keeps its former skill-point name).
+    // The audit clears that pay per contender and match (the key keeps its former skill-point name), each AuditPoints points.
     UPROPERTY() int32 AuditSkillPointsMax = 0;
+    UPROPERTY() int32 AuditPoints = 0;
 };
 
-// Element drops: a level-up that queues no card offer, the last hit on a camp monster by its tier, each event reward
-// (airdrop, locker, mini flag, arena, peddler) and a contender kill outside the final field. Each is a chance in basis
-// points (ELEMENT.*DropChance) of one ElementCard offer.
+// Element drops: a level-up that queues no card offer and a contender kill outside the final field. Each is a chance in
+// basis points (ELEMENT.*DropChance) of one ElementCard offer. Camps and field events drop none.
 USTRUCT()
 struct FLDDemoElementDropParameters
 {
     GENERATED_BODY()
 
     UPROPERTY() int64 LevelChanceBp = 0;
-    UPROPERTY() int64 CampLowChanceBp = 0;
-    UPROPERTY() int64 CampHighChanceBp = 0;
-    UPROPERTY() int64 CampEliteChanceBp = 0;
-    UPROPERTY() int64 CampAncientChanceBp = 0;
-    UPROPERTY() int64 EventChanceBp = 0;
     UPROPERTY() int64 KillChanceBp = 0;
 };
 
@@ -229,7 +224,7 @@ struct FLDDemoExploreParameters
     UPROPERTY() int32 LockerCount = 0;
     UPROPERTY() FLDDemoRational LockerRadiusCm;
     UPROPERTY() int64 LockerChannelMs = 0;
-    UPROPERTY() int32 LockerCardOffer = 0;
+    UPROPERTY() int32 LockerPoints = 0;
     UPROPERTY() int64 LockerEarliestMs = 0;
     UPROPERTY() int64 LockerLatestMs = 0;
     UPROPERTY() int64 LockerStayMs = 0;
@@ -239,7 +234,7 @@ struct FLDDemoExploreParameters
     UPROPERTY() int64 PeddlerHPP2 = 0;
     UPROPERTY() FLDDemoRational PeddlerMoveSpeedCmPerSec;
     UPROPERTY() int64 PeddlerStayMs = 0;
-    UPROPERTY() int32 PeddlerCardOffer = 0;
+    UPROPERTY() int32 PeddlerPoints = 0;
 };
 
 // Momentum (劲), the one skill resource of a contender (CONTENT_AND_BALANCE §3.3, LDMomentum). Camp members hold none.
@@ -473,8 +468,9 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 TurfRespawnMs = 0;
     UPROPERTY() FLDDemoRational TurfDeliveryRadiusCm;
     UPROPERTY() FLDDemoRational TurfPickupRadiusCm;
-    // #198: each of the three field segments; the field progress T only advances in the field.
-    UPROPERTY() int64 FieldSegmentMs = 0;
+    // MATCH.FieldSegmentSec: the length of each of the three timed field segments, in order; the field progress T only
+    // advances in the field. Read the segment bounds through LDPacing::FieldSegmentStartMs/EndMs.
+    UPROPERTY() TArray<int64> FieldSegmentsMs;
     // #198 rest phases: R0 and R1-R3 build windows whose last RestSignupMs double as PK sign-up, then draw, betting,
     // PK ready lock, PK cap, settlement, payout and the return-to-field countdown.
     UPROPERTY() int64 RestOpeningBuildMs = 0;
@@ -586,6 +582,8 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 AirdropAnnounceLeadMs = 0;
     UPROPERTY() FLDDemoRational AirdropPickupRadiusCm;
     UPROPERTY() int64 AirdropRewardXP = 0;
+    // The attribute points a claimed airdrop adds to its XP (AIRDROP.RewardPoints).
+    UPROPERTY() int64 AirdropRewardPoints = 0;
     UPROPERTY() int64 AirdropHealMaxHPBp = 0;
     // The momentum a claimed airdrop adds (AIRDROP.Momentum).
     UPROPERTY() int64 AirdropMomentumP2 = 0;
@@ -594,6 +592,9 @@ struct FLDDemoContentParameters
     // #198 outer §5 camp markers: in each timed field segment a High and an Elite camp are marked CampMarkRevealMs of
     // field progress after the segment starts (World/LDFieldMarkers.h).
     UPROPERTY() int64 CampMarkRevealMs = 0;
+    // The attribute points the first clear of a marked High / Elite camp pays (CAMPMARK.HighPoints / ElitePoints).
+    UPROPERTY() int64 CampMarkHighPoints = 0;
+    UPROPERTY() int64 CampMarkElitePoints = 0;
     // D27 (#79) 上热搜: the leader is named every LeaderRefreshMs; see World/LDLeaderNotice.h.
     UPROPERTY() int64 LeaderMinLevel = 0;
     UPROPERTY() int64 LeaderRefreshMs = 0;
@@ -1263,8 +1264,6 @@ struct FLDDemoProgressionDefinition
     UPROPERTY() int64 XPStart = 0;
     UPROPERTY() TArray<int64> XPThresholds;
     UPROPERTY() TArray<int64> XPToNext;
-    // The levels W and E open at (Q is open from the start), distinct and ascending (LDProgression::UnlockedSlots).
-    UPROPERTY() TArray<int32> SlotLevels;
 };
 
 USTRUCT()

@@ -185,7 +185,7 @@ class DemoNativeFixturesTest(unittest.TestCase):
             ("retired_reroll_levels", "unknown field"), ("retired_choice_parameter", "unknown field"),
             ("advanced_display_line", "unknown field"), ("retired_effect_op", "opcode"),
             ("directional_wrong_target", "wrong definition target"), ("retired_stat_id", "renumbered native ID"),
-            ("wrong_stat_bonus", "wrong stat bonuses"), ("unsorted_slot_levels", "slot levels"),
+            ("wrong_stat_bonus", "wrong stat bonuses"),
             ("stat_card_absent_bonus", "card placeholder"),
         ):
             self.assertEqual(invalid.get(name), error, name)

@@ -750,11 +750,6 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("DAILY.GymDashCooldownCut"), TEXT("ratio"), TEXT("bp"), &D.GymDashCooldownCutBp, 1, 9999},
         {TEXT("AFFIX.Chance"), TEXT("ratio"), TEXT("bp"), &A.ChanceBp, 0, 10000},
         {TEXT("ELEMENT.LevelDropChance"), TEXT("ratio"), TEXT("bp"), &M.LevelChanceBp, 0, 10000},
-        {TEXT("ELEMENT.CampLowDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampLowChanceBp, 0, 10000},
-        {TEXT("ELEMENT.CampHighDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampHighChanceBp, 0, 10000},
-        {TEXT("ELEMENT.CampEliteDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampEliteChanceBp, 0, 10000},
-        {TEXT("ELEMENT.CampAncientDropChance"), TEXT("ratio"), TEXT("bp"), &M.CampAncientChanceBp, 0, 10000},
-        {TEXT("ELEMENT.EventDropChance"), TEXT("ratio"), TEXT("bp"), &M.EventChanceBp, 0, 10000},
         {TEXT("ELEMENT.KillDropChance"), TEXT("ratio"), TEXT("bp"), &M.KillChanceBp, 0, 10000},
         {TEXT("AFFIX.OvertimeAttackSpeed"), TEXT("ratio"), TEXT("bp"), &A.OvertimeAttackSpeedBp, 1, 10000},
         {TEXT("AFFIX.TeambuildXPScale"), TEXT("ratio"), TEXT("bp"), &A.TeambuildXPScaleBp, 10000, 100000},
@@ -784,30 +779,27 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         if (!F.Fraction(Field.Key, Field.Unit, *Field.Out, true)) { return false; }
     }
     for (const auto& Field : {
-        TPair<const TCHAR*, int32*>(TEXT("LIFE.SpawnChoiceCount"), &P.SpawnChoiceCount), {TEXT("OBJECTIVE.FlagCardOffer"), &O.FlagCardOffer},
-        {TEXT("OBJECTIVE.ArenaCardOffer"), &O.ArenaCardOffer}, {TEXT("DAILY.Count"), &D.Count}, {TEXT("DAILY.RainPuddles"), &D.RainPuddles},
-        {TEXT("DAILY.RumorLeaders"), &D.RumorLeaders}, {TEXT("AFFIX.FridgeCardOffer"), &A.FridgeCardOffer},
-        {TEXT("AFFIX.BonusCardOffer"), &A.BonusCardOffer},
-        {TEXT("AFFIX.AuditSkillPointsMax"), &A.AuditSkillPointsMax}, {TEXT("EXPLORE.LockerCount"), &X.LockerCount},
-        {TEXT("EXPLORE.LockerCardOffer"), &X.LockerCardOffer}, {TEXT("EXPLORE.PeddlerCardOffer"), &X.PeddlerCardOffer}})
+        TPair<const TCHAR*, int32*>(TEXT("LIFE.SpawnChoiceCount"), &P.SpawnChoiceCount), {TEXT("OBJECTIVE.FlagPoints"), &O.FlagPoints},
+        {TEXT("OBJECTIVE.ArenaPoints"), &O.ArenaPoints}, {TEXT("DAILY.Count"), &D.Count}, {TEXT("DAILY.RainPuddles"), &D.RainPuddles},
+        {TEXT("DAILY.RumorLeaders"), &D.RumorLeaders}, {TEXT("AFFIX.FridgePoints"), &A.FridgePoints},
+        {TEXT("AFFIX.BonusPoints"), &A.BonusPoints},
+        {TEXT("AFFIX.AuditSkillPointsMax"), &A.AuditSkillPointsMax}, {TEXT("AFFIX.AuditPoints"), &A.AuditPoints},
+        {TEXT("EXPLORE.LockerCount"), &X.LockerCount},
+        {TEXT("EXPLORE.LockerPoints"), &X.LockerPoints}, {TEXT("EXPLORE.PeddlerPoints"), &X.PeddlerPoints}})
     {
         if (!F.SmallInt(Field.Key, *Field.Value, 1, 64)) { return false; }
     }
     if (!MsArray(F, TEXT("DAILY.DeliveryLandSec"), 12, D.DeliveryLandMs, Check)) { return false; }
-    const auto OfferFits = [&P](int32 Size) { return Size >= P.Cards.OfferSize && Size <= LDPacing::MaxCardOfferSize; };
-    return Check.Require(O.StartMs >= O.AnnounceLeadMs && O.StartMs + FMath::Max(O.FlagWindowMs, O.ArenaMs) <= P.FieldSegmentMs
+    return Check.Require(O.StartMs >= O.AnnounceLeadMs && O.StartMs + FMath::Max(O.FlagWindowMs, O.ArenaMs) <= LDPacing::ShortestFieldSegmentMs(P)
             && O.FlagSprayMs < O.FlagWindowMs, F.Path, TEXT("a mid-field objective is announced and ends inside its segment"))
-        && Check.Require(OfferFits(O.FlagCardOffer) && OfferFits(O.ArenaCardOffer) && OfferFits(A.FridgeCardOffer)
-            && OfferFits(A.BonusCardOffer) && OfferFits(X.LockerCardOffer) && OfferFits(X.PeddlerCardOffer), F.Path,
-            TEXT("an extra card offer shows at least the normal offer and at most five cards"))
         && Check.Require(P.SpawnChoiceCount <= LDPacing::MaxSpawnChoices && D.Count <= LDPacing::DailyModifiers
             && D.RumorLeaders == 2, F.Path,
             TEXT("spawn choices, the modifier draw and the two rumor leaders fit their views"))
         && Check.Require(X.PeddlerEarliestMs <= X.PeddlerLatestMs
-            && X.PeddlerLatestMs + X.PeddlerStayMs <= P.FieldSegmentMs * FLDTimelineParameters::TimedSegments, F.Path,
+            && X.PeddlerLatestMs + X.PeddlerStayMs <= LDPacing::TimedFieldMs(P), F.Path,
             TEXT("the dealer appears and leaves inside the timed field"))
         && Check.Require(X.LockerEarliestMs <= X.LockerLatestMs && X.LockerChannelMs < X.LockerStayMs
-            && X.LockerLatestMs + X.LockerStayMs <= P.FieldSegmentMs * FLDTimelineParameters::TimedSegments, F.Path,
+            && X.LockerLatestMs + X.LockerStayMs <= LDPacing::TimedFieldMs(P), F.Path,
             TEXT("every locker comes out, can be opened and leaves inside the timed field"));
 }
 
@@ -858,7 +850,6 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("TURF.DeliverSec"), TEXT("ms"), TEXT("ms"), &P.TurfDeliverMs, 1, MAX_int32},
         {TEXT("TURF.DropKeepSec"), TEXT("ms"), TEXT("ms"), &P.TurfDropKeepMs, 1, MAX_int32},
         {TEXT("TURF.RespawnSec"), TEXT("ms"), TEXT("ms"), &P.TurfRespawnMs, 1, MAX_int32},
-        {TEXT("MATCH.FieldSegmentSec"), TEXT("ms"), TEXT("ms"), &P.FieldSegmentMs, 1, MAX_int64},
         {TEXT("REST.OpeningBuildSec"), TEXT("ms"), TEXT("ms"), &P.RestOpeningBuildMs, 1, MAX_int64},
         {TEXT("REST.BuildSec"), TEXT("ms"), TEXT("ms"), &P.RestBuildMs, 1, MAX_int64},
         {TEXT("REST.SignupSec"), TEXT("ms"), TEXT("ms"), &P.RestSignupMs, 1, MAX_int64},
@@ -1039,7 +1030,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("FIELD.MapRecoveryCount"), &P.FieldMapRecoveryCount, 1, 48},
         {TEXT("CAMP.GrowthStagesPerSegment"), &P.CampGrowthStagesPerSegment, 1},
         {TEXT("CAMP.GrowthMaxStage"), &P.CampGrowthMaxStage, 1},
-        {TEXT("AIRDROP.RewardXP"), &P.AirdropRewardXP, 1}, {TEXT("LEADER.MinLevel"), &P.LeaderMinLevel, 1},
+        {TEXT("AIRDROP.RewardXP"), &P.AirdropRewardXP, 1}, {TEXT("AIRDROP.RewardPoints"), &P.AirdropRewardPoints, 1},
+        {TEXT("CAMPMARK.HighPoints"), &P.CampMarkHighPoints, 1}, {TEXT("CAMPMARK.ElitePoints"), &P.CampMarkElitePoints, 1},
+        {TEXT("LEADER.MinLevel"), &P.LeaderMinLevel, 1},
         {TEXT("COMBAT.BreachMaxStacks"), &P.BreachMaxStacks, 1}, {TEXT("COMBAT.BurnMaxStacks"), &P.BurnMaxStacks, 1},
         {TEXT("GROWTH.OpeningPoints"), &P.OpeningPoints, 1}, {TEXT("GROWTH.PointsPerLevel"), &P.PointsPerLevel, 1},
         {TEXT("GROWTH.MaxLevelPointsXP"), &P.MaxLevelPointsXP, 1}, {TEXT("GROWTH.MaxLevelPoints"), &P.MaxLevelPoints, 1},
@@ -1077,6 +1070,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
     }
     if (!F.Fixed(TEXT("CARDS.VocabWeight"), TEXT("ratio"), TEXT("bp"), P.Cards.VocabWeightBp, 10000, 640000)
         || !F.Fixed(TEXT("SHOP.VocabWeight"), TEXT("ratio"), TEXT("bp"), P.Shop.VocabWeightBp, 10000, 640000)
+        || !MsArray(F, TEXT("MATCH.FieldSegmentSec"), FLDTimelineParameters::TimedSegments, P.FieldSegmentsMs, Check)
+        || !Check.Require(P.FieldSegmentsMs.Num() == FLDTimelineParameters::TimedSegments
+            && LDPacing::TimedFieldMs(P) > 0, F.Path, TEXT("MATCH.FieldSegmentSec lists one length per timed field segment"))
         || !MsArray(F, TEXT("SHOWDOWN.SprayRatchetSec"), 2, P.ShowdownSprayRatchetMs, Check)
         || !MsArray(F, TEXT("SHOWDOWN.GuardRatchetSec"), 2, P.ShowdownGuardRatchetMs, Check)
         || !Check.Require(P.ShowdownSprayRatchetMs.Num() == 2 && P.ShowdownGuardRatchetMs.Num() == 2
@@ -3231,25 +3227,7 @@ bool Progression(const FValue& Value, FLDDemoProgressionDefinition& Out, FCheck&
             Pair.Value->Add(Number);
         }
     }
-    const TArray<FValue>* Levels;
-    // W and E open at these levels; Q is open from the start (LDProgression::UnlockedSlots).
-    if (!Array(F.Take(TEXT("slot_levels")), Levels, Check, F.Path, 2, 2))
-    {
-        return false;
-    }
-    for (const auto& Row : *Levels)
-    {
-        int64 Level;
-        if (!Integer(Row, Level, Check, F.Path, 2, Out.MaxLevel)
-            || !Check.Require(Out.SlotLevels.IsEmpty() || Out.SlotLevels.Last() < Level, F.Path,
-                TEXT("slot levels must be distinct and ascending")))
-        {
-            return false;
-        }
-        Out.SlotLevels.Add(int32(Level));
-    }
-    return Check.Require(Out.SlotLevels.Num() == Out.ActiveSlots - 1, F.Path, TEXT("every slot after Q opens at one level"))
-        && F.Done();
+    return F.Done();
 }
 
 bool CardTemplates(const FLDDemoContentDefinitions& Out, FCheck& Check);

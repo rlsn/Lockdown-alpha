@@ -42,8 +42,9 @@ enum class ELDOpponentReason : uint8
     ContestObjective,
     // #305 spec §11.3: a seen, still stocked delivery locker within reach, and the visible second-hand dealer.
     OpenLocker, ChaseDealer,
-    // #198 §16.3: a visible shared training dummy engaged in the rest build window once nothing is left to build.
-    Train
+    // A rest on the city map: once nothing is left to build, the body walks toward the camp it would farm first, which is
+    // where its next field life stands.
+    RestRoam
 };
 
 enum class ELDOpponentSourceSlot : uint8 { Q, W, E, Dash };
@@ -301,9 +302,6 @@ struct FLDOpponentDecisionFrame
     bool bBuildChangeInFlight = false;
     // #198 D: when this contender may throw again in the current PK, from its own latest throw answer (0 when none).
     int64 PKThrowReadyAtMs = 0;
-    // #198 站圈报名 (user decision A on issue #198): in a rest, the own PK sign-up disk (its roster slot's public anchor);
-    // unset outside a rest. Never part of POIs, so no field decision ever walks there.
-    TOptional<FLDOpponentPOI> SignupPOI;
     // B01 T03-02: a visible camp member that walls off the own kept walk with no way round it (its handle and epoch);
     // invalid otherwise. The policy fights through it.
     FGuid WallingHandle;
@@ -631,10 +629,6 @@ namespace LDOpponentPolicy
     // True when the own foot is inside the public capture circle of the frame's static capture POI.
     LOCKDOWN_API bool InsideCircle(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog);
     // ---- #198 D rest PK (OPPONENT_AI.md §6.6; issue #198 comment 6752601175 §2-§6): deterministic, public reads only ----
-    // The PK sign-up window of a build step is open at Public.NowMs (from SignupOpensAtMs until before StepEndsAtMs) and
-    // Self does not stand in the public sign-up yet. Every AI signs up, walking into its own sign-up disk; there is no
-    // chance.
-    LOCKDOWN_API bool WantsPKSignUp(const FLDOpponentPublicMatch& Public, const FGuid& Self);
     // Self's public bet side in this PK; 0 without one.
     LOCKDOWN_API uint8 PKOwnBetSide(const FLDPKView& PK, const FGuid& Self);
     // The side to bet on in the betting step: the lowest-seat entrant's side, for an eligible bettor without a public bet; 0
@@ -649,9 +643,6 @@ namespace LDOpponentPolicy
     // An entrant at FootCm must walk back toward the arena centre at NowMs: outside the current safe radius, or outside the
     // previewed next radius while one is shown (LDPKRules on the approved ring parameters). False before the fight starts.
     LOCKDOWN_API bool PKRingRetreat(const FLDPKParameters& Params, const FLDPKView& PK, const FVector& FootCm, int64 NowMs);
-    // The owner's visible training target by the HUD's roster rule: lowest handle first; nullptr
-    // outside a rest, without one, or when the own id is not on the roster (an unread roster names nothing).
-    LOCKDOWN_API const FLDOpponentUnit* TrainingDummy(const FLDOpponentDecisionFrame& Frame);
     LOCKDOWN_API uint64 Fingerprint(ELDOpponentFailure Category, const FLDOpponentSelf& Self);
     LOCKDOWN_API FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame,
         const FLDDemoContentSnapshot& Catalog, FLDOpponentPolicyState& State);

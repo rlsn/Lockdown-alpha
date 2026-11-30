@@ -148,30 +148,11 @@ bool ALDOpponentController::BindRegisteredSelf(const FLDAIContenderBinding& InBi
         Error = TEXT("The approved AI decision interval is not positive.");
         return false;
     }
-    // Each contender approaches a separate standing position inside the shared sign-up disk.
-    FVector SignupCentre;
-    double SignupRadius = 0;
-    const FLDMapBinding* SignupAnchor = nullptr;
-    if (Mode->SignupDiskFor(InBinding.GetContender(), SignupCentre, SignupRadius))
-    {
-        const int32 Slot = Mode->GetRosterOrder().IndexOfByKey(InBinding.GetContender());
-        SignupAnchor = Registry->Resolve(FName(*LDDemoWorld::PKSignupId(Slot)), Registry->Generation);
-    }
-    if (!SignupAnchor)
-    {
-        Error = TEXT("The opponent's roster slot has no registered PK sign-up position.");
-        return false;
-    }
     int32 OpeningSeed = 0;
     if (!Mode->DrawOpponentOpeningPlan(InBinding, OpeningPickAfterMs, OpeningSeed, Error)) { return false; }
     Binding = InBinding;
     Content = MoveTemp(Snapshot);
     POIs = MoveTemp(Places);
-    SignupPOI = FLDOpponentPOI();
-    SignupPOI.Id = SignupAnchor->Id;
-    SignupPOI.Kind = ELDOpponentPOIKind::PKSignup;
-    SignupPOI.SurfaceId = SignupAnchor->Surface;
-    SignupPOI.FootCm = SignupAnchor->Position;
 #if WITH_DEV_AUTOMATION_TESTS
     Evaluation = LDEvaluationProfiles::Find(Binding.GetContender());
     if (Evaluation)
@@ -528,10 +509,6 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
         Frame.Public.Turfs = Public.Turfs;
         Frame.Public.Gates = Public.Gates;
         Frame.Public.Emblems = Public.Emblems;
-    }
-    if (Public.Phase == ELDMatchPhase::Rest)
-    {
-        Frame.SignupPOI = SignupPOI;
     }
     Frame.Public.Phase = Public.Phase;
     Frame.Public.NowMs = NowMs;
@@ -1184,22 +1161,17 @@ void ALDOpponentController::DispatchBody(ALDGameMode& Mode, const FReads& Reads,
     FLDMoveIdentity Identity;
     FLDSpatialOrderRequest Request;
     FString Error;
-    // A rest walk is admitted only to the own sign-up disk.
-    const bool bSignupWalk = Frame.SignupPOI.IsSet() && Intent.Kind == ELDOpponentBodyKind::MoveGround && Intent.POI == SignupPOI.Id;
-    const TArray<FLDOpponentPOI> SignupPlaces = bSignupWalk ? TArray<FLDOpponentPOI>{SignupPOI} : TArray<FLDOpponentPOI>();
-    const TArray<FLDOpponentPOI>& Places = bSignupWalk ? SignupPlaces : Frame.POIs;
     if (!LDOpponentRequests::NextMoveIdentity(LastIdentity, Generation, Life, false, Identity)
-        || !LDOpponentRequests::BuildOrder(Intent, Places, Identity, Request, Error))
+        || !LDOpponentRequests::BuildOrder(Intent, Frame.POIs, Identity, Request, Error))
     {
         Problem = Error.IsEmpty() ? FString(TEXT("The order identity space of this life is exhausted.")) : Error;
         Learn(Intent.Key, ELDOpponentSettle::Failed, Self, NowMs);
         return;
     }
-    Tally.PKSignUps += bSignupWalk ? 1 : 0;
-    // Spec §13: a field walk goes around a visible enemy ground state when that is cheaper by AI.EnemyGroundPathCost.
-    // Rest walks stay on their registered anchors. A newer submission replaces a still-queued candidate in Navigation.
+    // Spec §13: a walk goes around a visible enemy ground state when that is cheaper by AI.EnemyGroundPathCost. A newer
+    // submission replaces a still-queued candidate in Navigation.
     FVector Waypoint;
-    const bool bDetour = !bSignupWalk && RouteAroundGrounds(Frame, Self.FootCm, Request, Waypoint);
+    const bool bDetour = RouteAroundGrounds(Frame, Self.FootCm, Request, Waypoint);
     const FVector FinalCm = Request.GroundCm;
     if (bDetour) { Request.GroundCm = Waypoint; }
     SubmitWalk(Reads, Intent, Request, bDetour, FinalCm, Self, NowMs, Problem);

@@ -231,7 +231,6 @@ class DemoContentImport(unittest.TestCase):
         self.assertEqual((brains["APFlat"]["p2"], brains["CooldownHasteFlat"]["p2"]), (400, 200))
         self.assertEqual(brains["MomentumRegenFlat"], {"unit": "momentum/s", "numerator": 1, "denominator": 4})
         self.assertEqual(self.baseline.catalog.definition("stat_agility")["per_point"]["MoveSpeedBonusRatio"], {"unit": "ratio", "bp": 100})
-        self.assertEqual(data["progression"]["slot_levels"], (4, 9))
         self.assertFalse({"max_choices", "max_skill_rank", "opening_offer", "reroll_levels"} & set(data["progression"]))
         self.assertFalse({"attributes", "opening_cards"} & set(data))
         for key, expected in (("GROWTH.OpeningPoints", 2), ("GROWTH.PointsPerLevel", 4), ("GROWTH.MaxLevelPointsXP", 250),
@@ -374,7 +373,6 @@ class DemoContentImport(unittest.TestCase):
             lambda data: data["identity"].update(schema_version=True),
             lambda data: data["parameters"].update({"AIRDROP.RewardXP": True}),
             lambda data: data["boss"].update(reward_xp=True),
-            lambda data: data["progression"].update(slot_levels=[True, 9]),
             lambda data: data["camps"]["monsters"][0].update(count_per_camp=True),
             lambda data: data["progression"].update(max_level=True),
             lambda data: data["parameters"].update({"AIRDROP.RewardXP": 1.0}),
@@ -406,7 +404,7 @@ class DemoContentImport(unittest.TestCase):
             lambda data: data["parameters"]["STAT.CritChance.Base"].update(value=0.00001),
             lambda data: data["parameters"]["LIFE.RespawnPerLevelSec"].update(value=0.0001),
             lambda data: data["parameters"]["LIFE.SpawnChoiceSec"].update(value=0),
-            lambda data: data["parameters"]["MATCH.FieldSegmentSec"].update(value=0),
+            lambda data: data["parameters"]["MATCH.FieldSegmentSec"][0].update(value=0),
             lambda data: data["parameters"]["CAMP.ClearOrbRadiusCm"].update(unit="s"),
             lambda data: data["parameters"]["AI.DecisionIntervalSec"].update(value=-1),
             lambda data: data["parameters"]["STAT.BaseAttackSpeed"].update(value=0),
@@ -429,7 +427,7 @@ class DemoContentImport(unittest.TestCase):
             lambda data: data["parameters"]["AIRDROP.LandSec"].append({"unit": "s", "value": 260}),
             lambda data: data["boss"]["leave_at"].update(value=data["boss"]["appear_at"]["value"]),
             lambda data: data["boss"]["leave_at"].update(value=10000),
-            lambda data: data["parameters"]["CAMPMARK.RevealSec"].update(value=data["parameters"]["MATCH.FieldSegmentSec"]["value"]),
+            lambda data: data["parameters"]["CAMPMARK.RevealSec"].update(value=data["parameters"]["MATCH.FieldSegmentSec"][0]["value"]),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(mutation=mutation):
@@ -605,19 +603,13 @@ class DemoContentImport(unittest.TestCase):
 
     def test_opening_pool_offer_levels_growth_and_recovery_refuse_invalid_inputs(self):
         for mutation, code in (
-            # W and E open at two distinct ascending levels; the offer pool and its levels are gone.
+            # Slots open in the rests; the slot levels, the offer pool and its levels are gone.
             (lambda data: data["abilities"][0].update(opening=True), "UnknownField"),
             (lambda data: data["abilities"][0].update(crafted=True), "UnknownField"),
             (lambda data: data["abilities"][0].update(draftable=True), "UnknownField"),
             (lambda data: data["abilities"][0].update(tags=["Mobility"]), "UnknownField"),
-            (lambda data: data["progression"].update(slot_levels=[9, 4]), "SlotLevels"),
-            (lambda data: data["progression"].update(slot_levels=[4, 4]), "SlotLevels"),
-            (lambda data: data["progression"].update(slot_levels=[4, 17]), "NumericOverflow"),
-            (lambda data: data["progression"].update(slot_levels=[1, 4]), "NumericDomain"),
-            (lambda data: data["progression"].pop("slot_levels"), "MissingField"),
-            (lambda data: data["progression"].update(slot_levels=[4]), "ArrayLength"),
+            (lambda data: data["progression"].update(slot_levels=[2, 5]), "UnknownField"),
             (lambda data: data["progression"].update(active_offer_levels=[4, 9]), "UnknownField"),
-            (lambda data: data["progression"].update(slot_levels=[2, 16]), None),
             (lambda data: data["progression"].update(reroll_levels=[5, 11]), "UnknownField"),
             (lambda data: data["progression"].update(max_skill_rank=2), "UnknownField"),
             (lambda data: data["progression"].update(opening_offer={"matched_skill_weight": 3, "other_skill_weight": 2}),
@@ -648,7 +640,6 @@ class DemoContentImport(unittest.TestCase):
             (lambda data: data["parameters"]["TURF.DropKeepSec"].update(value=1), "InvalidTiming"),
             (lambda data: data["parameters"]["OBJECTIVE.StartSec"].update(value=70), "InvalidTiming"),
             (lambda data: data["parameters"]["OBJECTIVE.FlagSpraySec"].update(value=25), "InvalidTiming"),
-            (lambda data: data["parameters"].update({"OBJECTIVE.ArenaCardOffer": 2}), "CardPool"),
             (lambda data: data["parameters"].update({"LIFE.SpawnChoiceCount": 5}), "InvalidPolicy"),
             (lambda data: data["parameters"].update({"DAILY.RumorLeaders": 3}), "InvalidPolicy"),
             (lambda data: data["parameters"]["DAILY.SalePriceScale"].update(value=1), "NumericDomain"),

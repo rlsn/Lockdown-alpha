@@ -74,10 +74,11 @@ enum class ELDCardOfferSource : uint8
     ElementCard = 16
 };
 
-// What a field reward's build part gave (spec §6.4): a card offer queued for the recipient. 1 and 6 (an active blueprint
-// and a held one) and 2-5 (the #198 component results) are retired.
+// What a field reward's build part gave: a card offer queued for the recipient (only the bounty kill), attribute points
+// (Points), or the Boss's +2 in every stat (StatBonus). 1 and 6 (an active blueprint and a held one) and 2-5 (the #198
+// component results) are retired.
 UENUM()
-enum class ELDFieldRewardResult : uint8 { None = 0, CardOffer = 7 };
+enum class ELDFieldRewardResult : uint8 { None = 0, CardOffer = 7, Points = 8, StatBonus = 9 };
 
 // The build part a map event pays (server-internal). BuildDraw: the Boss/airdrop build reward and CardOffer: the elite camp
 // marker's, one card offer each; HighMarker: the high-tier camp marker's, one build-card offer.
@@ -120,6 +121,8 @@ enum class ELDGrowthReason : uint16
     NothingToRespec = 73,
     // A rest rebuild (respec) or the shop outside a rest window. 76 (the retired rest NPC's proximity) is never reused.
     NotRestWindow = 75,
+    // A living contender on the field: offers, cards and deliveries wait for a rest or the death wait (points stay open).
+    FieldBuild = 80,
     DataNotReady = 78, StaleContext = 79,
     NumericUnderflow = 90, NumericDomain = 91, ArithmeticOverflow = 92, DataInvalid = 93, PrepareUnavailable = 94,
     AuthorityFault = 95, CapacityExceeded = 96,
@@ -315,6 +318,8 @@ struct LOCKDOWN_API FLDFieldRewardView
     UPROPERTY() uint64 Serial = 0;
     UPROPERTY() int64 XP = 0;
     UPROPERTY() ELDFieldRewardResult Result = ELDFieldRewardResult::None;
+    // Points: the attribute points it paid.
+    UPROPERTY() int64 Points = 0;
 };
 
 // The owner's whole growth state. Opponents never receive it; they see only the public level and Q/W/E.

@@ -53,7 +53,7 @@ public:
     double PageAt=0.,Due=0.;
     int32 Page=0,Combo=0,Step=0;
     int32 Width=0,Height=0;
-    bool bCapturing=false,bFrontend=false,bClient=false,bEntrant=false,bAllSizes=false;
+    bool bCapturing=false,bFrontend=false,bClient=false,bAllSizes=false;
     TArray<FString> Missed;
     // -LDUICoveragePages=A,B: only pages whose name starts with one of these are shot. The pages before them still run
     // (they are how the match gets there) without their shots, and the run ends after the last wanted page.
@@ -618,9 +618,9 @@ public:
         // The first mid rest as it really runs (the rivals sign up for the PK by themselves; the host watches and may
         // bet): each step is waited for, then the stage clock is held (DEV pause; bodies and the fight go on) while its
         // sizes are shot, and let go by the next page.
-        const auto RestStep=[this](const TCHAR* Name,ELDRestStep Step,bool bSignup,double Hold,double Timeout)
+        const auto RestStep=[this](const TCHAR* Name,ELDRestStep Step,double Hold,double Timeout)
         {
-            Pages.Add({Name,[this,Step,bSignup,Hold](ALDPlayerController& PC,double Now)
+            Pages.Add({Name,[this,Step,Hold](ALDPlayerController& PC,double Now)
             {
                 const FLDPublicMatchView* View=Match(PC);
                 if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);HeldAt=-1.;}
@@ -633,186 +633,13 @@ public:
                     if(Once(Now,100+Try,1.)){Dev(PC,ELDDevTestOp::AdvanceCountdown,3600);}
                     return false;
                 }
-                if(bSignup&&View->ServerNowMs<View->Timeline.SignupOpensAtMs)
-                {
-                    const int64 Ahead=(View->Timeline.SignupOpensAtMs-View->ServerNowMs)/1000;
-                    if(Ahead>0&&Once(Now,100+Try,1.)){Dev(PC,ELDDevTestOp::AdvanceCountdown,Ahead);}
-                    return false;
-                }
                 if(HeldAt<0.){HeldAt=Now;}
                 if(Now-HeldAt>=Hold&&Once(Now,1)){Dev(PC,ELDDevTestOp::SetCountdownPaused,1);}
                 return Now-HeldAt>=Hold+.8;
             },Timeout});
         };
-        RestStep(TEXT("Match_R1Build"),ELDRestStep::Build,false,1.5,240.);
-        if(bEntrant)
-        {
-            // -LDUICoverageEntrant: the host goes into its own sign-up disk during the window (ordinary ground clicks towards
-            // the disk the authority names, then the DEV teleport if the walk has not arrived), so the steps that follow
-            // are an entrant's: drawn, fighting (still invulnerable from the DEV op), paid.
-            Pages.Add({TEXT("Match_R1Signup"),[this](ALDPlayerController& PC,double Now)
-            {
-                const FLDPublicMatchView* View=Match(PC);
-                if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);HeldAt=-1.;}
-                if(!View||View->Phase!=ELDMatchPhase::Rest||View->Timeline.Step!=ELDRestStep::Build||View->ServerNowMs<View->Timeline.SignupOpensAtMs){return false;}
-                const auto* Mode=PC.GetWorld()->GetAuthGameMode<ALDGameMode>();
-                FVector Disk=FVector::ZeroVector;double Radius=0.;
-                if(!Mode||!Mode->SignupDiskFor(PC.OwnerState.ContenderId,Disk,Radius)){return false;}
-                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
-                if(Ring&&Ring->IsOpen()&&Once(Now,9)){PC.HUDUI->ToggleWorkshop();}
-                if(!View->Timeline.Signups.Contains(PC.OwnerState.ContenderId))
-                {
-                    // A ground click towards the disk every 0.7 s; a disk off the screen is clicked at the screen's edge on its
-                    // side, and the follow camera brings it in.
-                    for(int32 Step=0;Step<60;++Step)
-                    {
-                        if(!PC.Navigation||!Once(Now,10+Step,.4+Step*.7)){continue;}
-                        int32 W=0,H=0;PC.GetViewportSize(W,H);
-                        FVector2D Screen;
-                        if(!PC.ProjectWorldLocationToScreen(Disk,Screen)||W<=0||H<=0){continue;}
-                        Screen.X=FMath::Clamp(Screen.X,W*.12,W*.88);Screen.Y=FMath::Clamp(Screen.Y,H*.18,H*.74);
-                        PC.Navigation->DevSetPointer(Screen);PC.Navigation->ClickMove();
-                    }
-                    for(int32 Try=0;Try<3;++Try)
-                    {
-                        if(Once(Now,80+Try,4.+Try*1.5))
-                        {
-                            ELDGrowthReason Reason=ELDGrowthReason::None;
-                            PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,Disk+FVector(0,0,120));
-                        }
-                    }
-                    return false;
-                }
-                if(HeldAt<0.){HeldAt=Now;if(PC.Navigation){PC.Navigation->DevSetPointer(TOptional<FVector2D>());}}
-                if(Now-HeldAt>=.6&&Once(Now,8)){Dev(PC,ELDDevTestOp::SetCountdownPaused,1);}
-                return Now-HeldAt>=1.4;
-            },100.});
-        }
-        else{RestStep(TEXT("Match_R1Signup"),ELDRestStep::Build,true,1.,90.);}
-        Pages.Add({TEXT("Match_R1Betting"),[this](ALDPlayerController& PC,double Now)
-            {
-                const FLDPublicMatchView* View=Match(PC);
-                if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);HeldAt=-1.;}
-                if(!View||View->Phase!=ELDMatchPhase::Rest||View->Timeline.Step!=ELDRestStep::Betting||!PC.HUDUI){return false;}
-                if(HeldAt<0.)
-                {
-                    HeldAt=Now;
-                    const ULDWorkshop* Ring=PC.HUDUI->Workshop.Get();
-                    UE_LOG(LogLDTest,Display,TEXT("LD_UI_COVERAGE_BET_WINDOW ms=%lld ring_open=%d"),View->Timeline.StepEndsAtMs-View->Timeline.StepStartedAtMs,Ring&&Ring->IsOpen()?1:0);
-                }
-                const auto Press=[&](int32 Want,int32 Id)
-                {
-                    int32 Seen=0;
-                    // The side panel's rows first, then the bar over the open ring (only one of the two is on screen).
-                    for(const TCHAR* Kind:{TEXT("HUDPKBet"),TEXT("HUDPKCompactBet")})
-                    {
-                        for(int32 Index=1;Index<=8;++Index)
-                        {
-                            ULDCommandButton* Row=FindButton(PC.HUDUI,*(FString(Kind)+FString::FromInt(Index)));
-                            if(!Row||Row->GetVisibility()!=ESlateVisibility::Visible){continue;}
-                            if(Seen++!=Want){continue;}
-                            const bool bReached=LDSlateProbeInput::SendClick(Row);
-                            UE_LOG(LogLDTest,Display,TEXT("LD_UI_COVERAGE_BET_PRESS id=%d row=%s reached=%d enabled=%d left_ms=%lld"),Id,*Row->GetName(),bReached?1:0,
-                                Row->GetIsEnabled()?1:0,[&PC,View](){int64 NowMs=0;return PC.ReadDemoAuthorityTimeMs(NowMs)?View->Timeline.StepEndsAtMs-NowMs:int64(-1);}());
-                            return;
-                        }
-                    }
-                    UE_LOG(LogLDTest,Display,TEXT("LD_UI_COVERAGE_BET_PRESS id=%d row=none left_ms=%lld"),Id,View->Timeline.StepEndsAtMs-View->ServerNowMs);
-                };
-                const double InWindow=Now-HeldAt;
-                // What the rows are, frame by frame, over the first two seconds of the window.
-                if(Now-HeldAt<2.&&BetTraceFrames<40)
-                {
-                    FString Rows;
-                    for(int32 Index=1;Index<=4;++Index)
-                    {
-                        for(const TCHAR* Kind:{TEXT("HUDPKBet"),TEXT("HUDPKCompactBet")})
-                        {
-                            const ULDCommandButton* Row=FindButton(PC.HUDUI,*(FString(Kind)+FString::FromInt(Index)));
-                            if(Row){Rows+=FString::Printf(TEXT("%s%d=%d%d "),Kind[5]==TEXT('C')?TEXT("c"):TEXT("p"),Index,int32(Row->GetVisibility()),Row->GetIsEnabled()?1:0);}
-                        }
-                    }
-                    const ULDWorkshop* Ring=PC.HUDUI->Workshop.Get();
-                    UE_LOG(LogLDTest,Display,TEXT("LD_UI_COVERAGE_BET_TRACE t=%.2f bettor=%d ring=%d rows=%s"),Now-HeldAt,
-                        View->PK.IsBettor(PC.OwnerState.ContenderId)?1:0,Ring&&Ring->IsOpen()?1:0,*Rows);
-                    ++BetTraceFrames;
-                }
-                if(InWindow>=.3&&Once(Now,1)){Press(0,1);}
-                if(InWindow>=1.3&&Once(Now,2)){Press(1,2);}
-                if(InWindow>=2.3&&Once(Now,3)){Dev(PC,ELDDevTestOp::SetCountdownPaused,1);}
-                return InWindow>=3.1;
-            },40.});
-        // The betting step again with the build ring open (the clock is still held): the one-line PK bar over the ring.
-        Pages.Add({TEXT("Match_R1BettingRing"),[this](ALDPlayerController& PC,double Now)
-            {
-                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
-                if(!Ring){return false;}
-                if(!Ring->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
-                return Ring->IsOpen()&&Settled(Now,1.5);
-            },15.});
-        Pages.Add({TEXT("Match_R1BettingRingEnd"),[this](ALDPlayerController& PC,double Now)
-            {
-                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
-                if(Ring&&Ring->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
-                return Settled(Now,.8);
-            },10.,false});
-        RestStep(TEXT("Match_R1PKReady"),ELDRestStep::PKReady,false,.3,30.);
-        RestStep(TEXT("Match_R1PK"),ELDRestStep::PK,false,4.,30.);
-        // A spectator's throw the way a player makes it (the clock stays held): the throw button arms the aim, the pointer
-        // over a spot outside the arena (grey crossed reticle; a click there keeps the aim and says why), then over the
-        // arena floor (the reticle in the telegraph's colour), a click throws; the telegraph, then the landing.
-        auto Aim=[this](ALDPlayerController& PC,const FVector& Ground)
-            {
-                FVector2D Screen;
-                if(!PC.Navigation||!PC.ProjectWorldLocationToScreen(Ground,Screen)){return false;}
-                PC.Navigation->DevSetPointer(Screen);
-                return true;
-            };
-        Pages.Add({TEXT("Match_R1PKThrowAimOutside"),[this,Aim](ALDPlayerController& PC,double Now)
-            {
-                const FLDPublicMatchView* View=Match(PC);
-                ULDHUD* HUD=PC.HUDUI;
-                if(!View||!HUD||View->Timeline.Step!=ELDRestStep::PK){return Settled(Now,3.);}
-                if(Once(Now,0)){HUD->TogglePKThrowAim();}
-                // The nearest on-screen spot the HUD's own rule calls outside the arena (eight bearings, outward in steps).
-                int32 W=0,H=0;
-                PC.GetViewportSize(W,H);
-                FVector Out=View->PK.ArenaCentreCm+FVector(4000.,0.,0.);
-                bool bFound=false;
-                for(double Reach=1500.;Reach<=4500.&&!bFound;Reach+=150.)
-                {
-                    for(int32 Bearing=0;Bearing<8&&!bFound;++Bearing)
-                    {
-                        const FVector Try=View->PK.ArenaCentreCm+FRotator(0.,45.*Bearing,0.).Vector()*Reach;
-                        FVector2D Screen;
-                        if(HUD->PKThrowSpot(Try)==ELDPKThrowResult::OutsideArena&&PC.ProjectWorldLocationToScreen(Try,Screen)
-                            &&Screen.X>.1*W&&Screen.X<.6*W&&Screen.Y>.15*H&&Screen.Y<.8*H){Out=Try;bFound=true;}
-                    }
-                }
-                if(!Aim(PC,Out)){return false;}
-                if(Once(Now,1)&&HUD->IsPKThrowArmed()){HUD->ThrowPKAtPointer();}
-                return HUD->IsPKThrowArmed()&&Settled(Now,1.);
-            },10.,false});
-        Pages.Add({TEXT("Match_R1PKThrowAim"),[this,Aim](ALDPlayerController& PC,double Now)
-            {
-                const FLDPublicMatchView* View=Match(PC);
-                ULDHUD* HUD=PC.HUDUI;
-                if(!View||!HUD||!HUD->IsPKThrowArmed()){return Settled(Now,3.);}
-                return Aim(PC,View->PK.ArenaCentreCm+FVector(120,80,0))&&Settled(Now,.8);
-            },10.,false});
-        Pages.Add({TEXT("Match_R1PKThrow"),[this](ALDPlayerController& PC,double Now)
-            {
-                ULDHUD* HUD=PC.HUDUI;
-                if(HUD&&Once(Now,0)&&HUD->IsPKThrowArmed()){HUD->ThrowPKAtPointer();}
-                return true;
-            },10.,false});
-        Pages.Add({TEXT("Match_R1PKThrowLanded"),[this](ALDPlayerController& PC,double Now)
-            {
-                if(Settled(Now,.3)&&PC.Navigation){PC.Navigation->DevSetPointer(TOptional<FVector2D>());return true;}
-                return false;
-            },10.,false});
-        RestStep(TEXT("Match_R1Settlement"),ELDRestStep::Settlement,false,.3,80.);
-        RestStep(TEXT("Match_R1Return"),ELDRestStep::Return,false,.3,30.);
+        RestStep(TEXT("Match_R1Build"),ELDRestStep::Build,1.5,240.);
+        RestStep(TEXT("Match_R1Return"),ELDRestStep::Return,.3,30.);
         // The second field: the arena (its objective) and the first delivery locker that is out, each waited for with the
         // stage clock running, then the host standing at the arena and inside the locker's reach while it opens.
         Pages.Add({TEXT("Match_Field2"),[this](ALDPlayerController& PC,double Now)
@@ -983,7 +810,6 @@ public:
             }});
     }
     double ResultsSeen=-1.;
-    int32 BetTraceFrames=0;
     static int32 Guests(ALDPlayerController& PC)
     {
         const ALDGameState* GS=PC.GetWorld()->GetGameState<ALDGameState>();int32 Count=0;
@@ -1156,7 +982,6 @@ void StartUICoverageProbe(ALDPlayerController& PC)
     // states only.
     FSlateApplication::Get().SetAllowTooltips(false);
     Probe->bClient=bClient;
-    Probe->bEntrant=FParse::Param(FCommandLine::Get(),TEXT("LDUICoverageEntrant"));
     Probe->bAllSizes=FParse::Param(FCommandLine::Get(),TEXT("LDUICoverageAllSizes"));
     FString Names;
     if(FParse::Value(FCommandLine::Get(),TEXT("LDUICoveragePages="),Names,false)){Names.ParseIntoArray(Probe->Wanted,TEXT(","));}

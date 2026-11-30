@@ -112,19 +112,17 @@ public:
     // RespawnsAndWorld: settles every timeline transition due at this boundary except the build lock, which waits for
     // the same boundary's Transactions so operations committed at the deadline count. False only on an authority fault.
     bool AdvanceTimeline(const FLDGameplayWritePermit& Permit, FString& Error);
-    // Transactions (after the growth commands of the boundary): locks the build and the PK entrants when due.
+    // Transactions (after the growth commands of the boundary): opens the rest's skill slot and locks the build when due.
     bool LockTimelineBuild(const FLDGameplayWritePermit& Permit, FString& Error);
     // The field world pauses at a field -> rest boundary and resumes at rest -> field (RespawnsAndWorld permit). Other
     // world owners (charms, ...) add their own rest entry/exit here.
     bool EnterRestWorld(const FLDGameplayWritePermit& Permit, FString& Error);
     bool ExitRestWorld(const FLDGameplayWritePermit& Permit, FString& Error);
-    // The shared PK sign-up disk in the rest room; false when the world or the contender's slot is unavailable.
-    bool SignupDiskFor(const FGuid& Contender, FVector& OutCentreCm, double& OutRadiusCm) const;
     // The locked PK entrants of the current rest (sorted); empty before the lock or when PK was skipped.
     const TArray<FGuid>& GetLockedEntrants() const { return LockedEntrants; }
     // Session D: a running PK ended early at this boundary (a side won or a draw was decided).
     bool FinishRestPK(const FLDGameplayWritePermit& Permit, FString& Error);
-    // Whether a contender currently has a shared-room rest life, not a field or PK life.
+    // Whether a contender currently has a rest life (combat-free, on the city map), not a field or PK life.
     virtual bool IsInRestSpace(const FGuid& Contender) const override;
     static FGuid RestIsolationGroup() { return FGuid(0x198, 0x52455354, 0x4c4f554e, 0x47450001); }
     bool IsRestReady(const FGuid& Contender) const { return RestReady.Contains(Contender); }
@@ -214,10 +212,8 @@ public:
     bool ConsumeCampClear(FName CampId, const FGuid& ClearOwner, int64 FieldMs, const FLDGameplayWritePermit& Permit, FString& Error);
     // DeathsAndRewards or Transactions: pays one map event reward (#198 G) through the growth composite. A retryable
     // refusal stays owed and is retried at each later Transactions boundary; any other refusal is an authority fault.
-    // ElementDropChanceBp > 0 adds an element drop chance (seeded by ElementDropKey) that rolls only once the reward commits,
-    // so a deferred reward keeps its drop owed with it.
     bool PayFieldReward(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP, ELDFieldRewardKind Kind,
-        const FLDGameplayWritePermit& Permit, FString& Error, int64 ElementDropChanceBp = 0, uint64 ElementDropKey = 0);
+        const FLDGameplayWritePermit& Permit, FString& Error);
     // Transactions: retries every owed map event reward once.
     bool RetryFieldRewards(const FLDGameplayWritePermit& Permit, FString& Error);
     // RespawnsAndWorld: retires a living camp body (the Boss leaving the field) without a death: no kill credit, reward
@@ -569,8 +565,6 @@ private:
         uint64 Serial = 0;
         int64 XP = 0;
         ELDFieldRewardKind Kind = ELDFieldRewardKind::None;
-        int64 ElementDropChanceBp = 0;
-        uint64 ElementDropKey = 0;
     };
     TArray<FLDOwedFieldReward> OwedFieldRewards;
     bool CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const FLDGameplayWritePermit& Permit, FString& Error);
@@ -629,17 +623,18 @@ private:
     // ---- #198 rest phases (Framework/LDGameModeRest.cpp) ----
     FLDMatchTimeline Timeline;
     uint64 TimelineRevision = 0;
-    // PK sign-ups of the current build step (the rest lives standing in their sign-up disks while the window is open) and
-    // the entrants locked from them.
+    // PK sign-ups and entrants: always empty, no rest schedules a PK.
     TSet<FGuid> RestSignups;
     TSet<FGuid> RestReady;
-    TWeakObjectPtr<class ALDTrainingRoomDisplay> TrainingRoomDisplay;
-    void ClearRestRoomDisplay();
-    // RespawnsAndWorld and the lock: RestSignups from the committed feet (empty outside the window). False on a fault.
-    bool RefreshRestSignups(FString& Error);
     TArray<FGuid> LockedEntrants;
     TMap<FGuid, FVector> PreviousFieldSpawns;
     TMap<FGuid, FLDLegalGround> PendingFieldSpawns;
+    // Rests happen on the city map: each contender's rest life (and the next field life) stands where the contender
+    // stood, at the nearest legal ground; a contender without a body or legal ground nearby takes a planned field spawn.
+    // Blocked rest placements keep their spot here until they stand.
+    TMap<FGuid, FLDLegalGround> PendingRestSpots;
+    bool PlanStandSpots(uint8 Segment, TConstArrayView<FGuid> Order, TMap<FGuid, FLDLegalGround>& Out, FString& Error) const;
+    bool StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> Taken, FLDLegalGround& Out) const;
     TArray<FVector> PendingMapRecoveryPacks;
     bool PlanFieldSpawns(uint8 Segment, TConstArrayView<FGuid> Order, TMap<FGuid, FLDLegalGround>& Out, FString& Error) const;
     bool PlanMapRecoveryPacks(uint8 Segment, TArray<FVector>& Out, FString& Error) const;
@@ -719,10 +714,9 @@ private:
     bool MoveContendersToRest(const FLDGameplayWritePermit& Permit, FString& Error);
     // Ends a living contender life without a death (phase boundary): no K/D, kill feed, reward or respawn wait.
     bool RetireLifeForPhase(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Error);
-    // Places the next life and its shared training target only after both placements are available.
+    // Places the next life at the contender's PendingRestSpots spot.
     bool PlaceRestLife(const FGuid& Contender, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error);
     bool RetryPhasePlacements(const FLDGameplayWritePermit& Permit, FString& Error);
-    FName RestAnchorFor(const FGuid& Contender) const;
     void PublishTimeline();
     bool InitializeTimeline(FString& Error);
     TArray<FGuid> LockedAISlots;

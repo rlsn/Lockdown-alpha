@@ -1034,11 +1034,6 @@ def validate_definitions(data, ids):
         require(set(stat["per_point"]) == STAT_CONTRACTS[identity], "UnknownField", identity,
                 "stat definition does not declare these per-point bonuses")
         _positive_stats(stat["per_point"], identity)
-    progression = data["progression"]
-    levels = progression["slot_levels"]
-    require(levels == sorted(set(levels)) and all(2 <= level <= progression["max_level"] for level in levels)
-            and len(levels) == progression["active_slots"] - 1, "SlotLevels", "progression.slot_levels",
-            "W and E open at two distinct, ascending levels reachable by levelling up (Q is open from the start)")
     _validate_cards(data)
     _validate_recipes(data)
     for ability in data["abilities"]:
@@ -1203,14 +1198,16 @@ def validate_numbers(data):
     # #198 outer §5: the approved drops land at explicit field progress instants T (strictly increasing), each announced
     # AIRDROP.AnnounceLeadSec earlier and gone unclaimed AIRDROP.ExpireSec after landing, before the next announcement;
     # the last one is gone before the final field, which has no build reward target.
-    timed_field = p("MATCH.FieldSegmentSec") * TIMED_FIELD_SEGMENTS
+    segments = [quantity(value) for value in params["MATCH.FieldSegmentSec"]]
+    require(len(segments) == TIMED_FIELD_SEGMENTS, "ArrayLength", "MATCH.FieldSegmentSec", "one length per timed field segment")
+    timed_field = sum(segments)
     lands = [quantity(value) for value in params["AIRDROP.LandSec"]]
     lead, expire = p("AIRDROP.AnnounceLeadSec"), p("AIRDROP.ExpireSec")
     require(lead <= lands[0] and all(land + expire + lead <= after for land, after in zip(lands, lands[1:]))
             and lands[-1] + expire <= timed_field,
             "InvalidTiming", "AIRDROP", "drops must be announced after T=0, leave before the next announcement and before the final field")
     # #198 outer §5 camp markers: one reveal per timed field segment, CAMPMARK.RevealSec after its start.
-    require(p("CAMPMARK.RevealSec") < p("MATCH.FieldSegmentSec"), "InvalidTiming", "CAMPMARK.RevealSec",
+    require(p("CAMPMARK.RevealSec") < min(segments), "InvalidTiming", "CAMPMARK.RevealSec",
             "a camp marker must be revealed inside its field segment")
     # #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
     for key in ("COMBAT.FogRadiusCm", "COMBAT.ConductRadiusCm", "COMBAT.OverloadRadiusCm", "COMBAT.ShockSplashRadiusCm",
@@ -1364,24 +1361,19 @@ def validate_numbers(data):
 
 
 # Spec §10/§11 (P6): mid-field objectives, respawn, daily modifiers, camp affixes and hidden things. Every timed rule must fit
-# its field segment; offer sizes fit the five-card choice row.
-MAX_OFFER_CARDS = 5
+# its field segment.
 DAILY_MODIFIERS = 12
 
 
 def _validate_pacing(data, timed_field):
     params = data["parameters"]
     p = lambda key: quantity(params[key])
-    segment = p("MATCH.FieldSegmentSec")
+    segment = min(quantity(value) for value in params["MATCH.FieldSegmentSec"])
     start, lead = p("OBJECTIVE.StartSec"), p("OBJECTIVE.AnnounceLeadSec")
     require(lead <= start and start + p("OBJECTIVE.FlagWindowSec") <= segment and start + p("OBJECTIVE.ArenaSec") <= segment,
             "InvalidTiming", "OBJECTIVE", "an objective is announced inside its segment and ends before the segment does")
     require(p("OBJECTIVE.FlagSpraySec") < p("OBJECTIVE.FlagWindowSec"), "InvalidTiming", "OBJECTIVE.FlagSpraySec",
             "a mini flag must be sprayable inside its window")
-    for key in ("OBJECTIVE.FlagCardOffer", "OBJECTIVE.ArenaCardOffer", "AFFIX.FridgeCardOffer", "AFFIX.BonusCardOffer",
-                "EXPLORE.LockerCardOffer", "EXPLORE.PeddlerCardOffer"):
-        require(params["CARDS.OfferSize"] <= params[key] <= min(MAX_OFFER_CARDS, len(data["cards"])), "CardPool", key,
-                "an extra offer shows at least the normal offer and at most five distinct cards")
     require(params["LIFE.SpawnChoiceCount"] <= 4, "InvalidPolicy", "LIFE.SpawnChoiceCount", "the death screen shows at most four spots")
     require(params["DAILY.Count"] <= DAILY_MODIFIERS, "InvalidPolicy", "DAILY.Count", "the draw picks distinct modifiers")
     require(params["DAILY.RumorLeaders"] == 2, "InvalidPolicy", "DAILY.RumorLeaders", "the leader view carries two trending contenders")

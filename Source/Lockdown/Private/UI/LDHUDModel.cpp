@@ -406,30 +406,6 @@ LDHUD::FTimelineView LDHUD::TimelineBanner(const FLDPublicMatchView& Public,cons
         return View;
     }
     if(Timeline.bCountdownPaused){View.Headline+=TEXT(" · 计时已暂停");}
-    TArray<FString> Detail;
-    if(Timeline.Step==ELDRestStep::Build)
-    {
-        View.bSignupStep=true;
-        View.bSignedUp=Self.IsValid()&&Timeline.Signups.Contains(Self);
-        if(!bClock){Detail.Add(TEXT("PK 报名时间同步中"));}
-        else if(NowMs<Timeline.SignupOpensAtMs)
-        {
-            Detail.Add(LDTerms::SignupOpensIn(Seconds(Timeline.SignupOpensAtMs-NowMs)));
-        }
-        else if(NowMs<=Timeline.StepEndsAtMs){View.bSignupOpen=true;Detail.Add(LDTerms::SignupOpenFor(Seconds(Timeline.StepEndsAtMs-NowMs)));}
-        else{Detail.Add(TEXT("PK 报名已截止"));}
-        if(View.bSignupOpen||!Timeline.Signups.IsEmpty())
-        {
-            Detail.Add(LDTerms::SignedUpCount(Timeline.Signups.Num()));
-            Detail.Add(View.bSignedUp?FString(LDTerms::SignedUpSelf):FString(LDTerms::NotSignedUpSelf));
-        }
-    }
-    else
-    {
-        // #222: builds stay open through the PK steps, so no 配装已锁定 line; only the NPC services wait for the payout.
-        Detail.Add(Timeline.bPKSkipped?FString(LDTerms::PKSkipped):LDTerms::PKEntrants(Timeline.LockedEntrants));
-    }
-    View.Detail=FString::Join(Detail,TEXT(" · "));
     return View;
 }
 bool LDHUD::TimelineDetailVisible(const FLDPublicMatchView& Public,const FTimelineView& Timeline,bool bChoicesRestOpen)
@@ -3322,12 +3298,11 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
     const FLDDemoAbilityDefinition* Held=CraftedAbility(Content,Current);
     if(!Current.IsNone()&&!Held){return Out;}
     Out.bShown=true;
-    // An empty slot past the unlocked ones waits for its level; a held delivery can always be swapped.
+    // An empty slot past the unlocked ones waits for its rest (R1 W, R2 E); a held delivery can always be swapped.
     if(Current.IsNone()&&Slot>=LDProgression::UnlockedSlots(*Content,LDProgression::BuildFromView(*Content,Progression)))
     {
         Out.bLocked=true;
-        TArray<int32> Levels=Content->Progression.SlotLevels;Levels.Sort();
-        Out.UnlockLevel=Levels.IsValidIndex(Slot-1)?Levels[Slot-1]:0;
+        Out.UnlockRest=Slot;
         return Out;
     }
     const TArray<FName> Installed=InstalledBuildCards(Progression,Current,Content);
@@ -3379,6 +3354,8 @@ FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoC
     {
     case ELDFieldRewardResult::None: break;
     case ELDFieldRewardResult::CardOffer: Parts.Add(LDTerms::FieldRewardCards()); break;
+    case ELDFieldRewardResult::Points: Parts.Add(FString::Printf(TEXT("+%lld 属性点"),Reward.Points)); break;
+    case ELDFieldRewardResult::StatBonus: Parts.Add(TEXT("五维各 +2")); break;
     default: Parts.Add(FString::Printf(TEXT("未知奖励 #%d"),int32(Reward.Result))); break;
     }
     if(Parts.IsEmpty()){return FString();}
@@ -3475,7 +3452,8 @@ FString LDHUD::GrowthReasonText(ELDGrowthReason Reason)
     case ELDGrowthReason::BuildStale: return TEXT("构筑已变化，请重新确认");
     case ELDGrowthReason::NotEnoughPoints: return TEXT("未分配点数不够");
     case ELDGrowthReason::PhaseClosed: return TEXT("现在不是成长时段");
-    case ELDGrowthReason::BuildLocked: return TEXT("PK 与返回倒计时期间不能逛商店、洗点或换技能");
+    case ELDGrowthReason::BuildLocked: return TEXT("返回倒计时期间不能逛商店或洗点");
+    case ELDGrowthReason::FieldBuild: return TEXT("野外只能加点，构筑等休息或阵亡时");
     case ELDGrowthReason::NothingToRespec: return TEXT("还没加过点，不用洗");
     case ELDGrowthReason::NotRestWindow: return TEXT("休息时才能逛商店或洗点");
     case ELDGrowthReason::NotOwned: return TEXT("你没有这张牌");
@@ -3786,8 +3764,8 @@ FString LDHUD::AffixDescription(ELDCampAffix Affix,const FLDDemoContentParameter
     {
     case ELDCampAffix::Overtime: return FString::Printf(TEXT("攻速 +%s"),*Pct(A.OvertimeAttackSpeedBp));
     case ELDCampAffix::Teambuild: return FString::Printf(TEXT("经验 +%s"),*Pct(A.TeambuildXPScaleBp-10000));
-    case ELDCampAffix::Fridge: return FString::Printf(TEXT("攻击挂冻，脚下常驻冰面 · 清营得一组牌%d选一"),A.FridgeCardOffer);
-    case ELDCampAffix::Bonus: return FString::Printf(TEXT("生命 +%s · 清营得一组牌%d选一"),*Pct(A.BonusHPBp),A.BonusCardOffer);
+    case ELDCampAffix::Fridge: return FString::Printf(TEXT("攻击挂冻，脚下常驻冰面 · 清营得 %d 属性点"),A.FridgePoints);
+    case ELDCampAffix::Bonus: return FString::Printf(TEXT("生命 +%s · 清营得 %d 属性点"),*Pct(A.BonusHPBp),A.BonusPoints);
     case ELDCampAffix::Layoff: return FString::Printf(TEXT("同营倒下一个，其余攻击 +%s（可叠）"),*Pct(A.LayoffAttackBp));
     case ELDCampAffix::Audit: return FString::Printf(TEXT("技能预警缩短 %s · 清营得一组构筑牌三选一（每局最多 %d 组）"),*Pct(A.AuditTelegraphCutBp),A.AuditSkillPointsMax);
     default: return FString();

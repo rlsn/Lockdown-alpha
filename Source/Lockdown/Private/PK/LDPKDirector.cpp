@@ -252,7 +252,8 @@ bool ALDPKDirector::OnRestStep(const FLDRestStepNotice& Notice, const FLDGamepla
     }
     if (Notice.bBuildLocked)
     {
-        if (!LDMatchTimeline::IsPKRest(Notice.RestIndex))
+        // No rest schedules a PK: the lock always arrives without entrants.
+        if (Notice.Entrants.Num() < 2)
         {
             ResetRest();
             Publish();
