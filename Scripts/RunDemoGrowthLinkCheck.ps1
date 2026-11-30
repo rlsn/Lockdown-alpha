@@ -32,16 +32,15 @@ $harness = New-LDDemoHarness -Launch $launch -TimeoutSeconds ($TimeoutSeconds + 
 # Every role must report the checks it owns, so a skipped stage cannot pass silently.
 $requiredChecks = @{
     Host = @(
-        'The grant''s XP, level and newly opened slot appear in the owner''s own view',
+        'The grant''s XP and level appear in the owner''s own view, and no level opens a slot',
         'The Host''s rendered HUD level badge shows the level of its own view',
         'The Host''s own life ended under the client''s attack',
         'The client''s own view XP after the kill equals the authority''s record for that contender')
     Client1 = @(
         'The DEV XP grant reaches the server and its receipt returns Applied',
-        'The grant''s XP, level and newly opened slot appear in the owner''s own view',
-        'The client''s SubmitBuild delivery change returns an Applied receipt',
-        'The new delivery appears among the learned actives of the client''s own view',
-        'The client''s combat projection carries the new delivery as an entry',
+        'The grant''s XP and level appear in the owner''s own view, and no level opens a slot',
+        'A living field body''s delivery change returns a FieldBuild refusal',
+        'The refused delivery never appears in the client''s own view',
         'The client''s SubmitBuild point allocation returns an Applied receipt',
         'The allocated stat''s points rise in the client''s own view',
         'The client''s combat projection follows the allocation with a larger maximum HP',
