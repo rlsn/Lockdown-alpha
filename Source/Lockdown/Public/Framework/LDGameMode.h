@@ -619,7 +619,7 @@ private:
     TMap<FGuid, FLDLegalGround> PendingFieldSpawns;
     // Rests happen on the city map: each contender's rest life (and the next field life) stands where the contender
     // stood, at the nearest legal ground; a contender without a body or legal ground nearby takes a planned field spawn.
-    // Blocked rest placements keep their spot here until they stand.
+    // Blocked rest placements wait here until they stand; a spot a body holds moves (MoveBlockedRestSpot).
     TMap<FGuid, FLDLegalGround> PendingRestSpots;
     bool PlanStandSpots(uint8 Segment, TConstArrayView<FGuid> Order, TMap<FGuid, FLDLegalGround>& Out, FString& Error) const;
     // The nearest legal stand spot to FootCm (the foot first, then the registered spawn offsets) clear of the Taken feet;
@@ -674,6 +674,9 @@ private:
     bool RetireLifeForPhase(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Error);
     // Places the next life at the contender's PendingRestSpots spot.
     bool PlaceRestLife(const FGuid& Contender, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error);
+    // After a blocked rest placement: a spot a body stands on moves to the nearest spot no body holds (else one by a planned
+    // field spawn); any other block keeps the spot.
+    bool MoveBlockedRestSpot(const FGuid& Contender, FString& Error);
     bool RetryPhasePlacements(const FLDGameplayWritePermit& Permit, FString& Error);
     void PublishTimeline();
     bool InitializeTimeline(FString& Error);

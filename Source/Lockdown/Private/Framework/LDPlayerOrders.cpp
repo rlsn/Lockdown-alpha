@@ -327,14 +327,14 @@ bool ALDPlayerController::ConfirmArmedCombat()
     else if (Mode==ELDDemoTargetMode::DirectionProjectile || Mode==ELDDemoTargetMode::DirectionDash || Mode==ELDDemoTargetMode::DirectionCone
         || Mode==ELDDemoTargetMode::DirectionLine)
     {
-        // #335 §1.2: intersect the cursor ray directly with the caster's foot elevation plane (Z = Foot.Z) so walls,
-        // roofs and foliage never deflect skill or dash directions; within 8 cm of Foot fall back to ActorForward.
+        // Skills ignore heights: aim at the walkable ground under the cursor (walls, roofs and foliage never deflect it),
+        // else the caster's foot elevation plane; within 8 cm of Foot fall back to ActorForward.
         const auto* Body=Cast<ALDCharacter>(GetPawn());
         if (Body && Navigation)
         {
             const FVector Foot=Body->GetActorLocation()-FVector(0,0,Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
             FVector AimWorldPoint=FVector::ZeroVector;
-            if (Navigation->AimPointAtElevation(Foot.Z,AimWorldPoint))
+            if (Navigation->AimPoint(Foot.Z,AimWorldPoint))
             {
                 const FVector Direction=LDOrderRules::ResolveElevationAimDirection(Foot,AimWorldPoint,Body->GetActorForwardVector());
                 Aim.Kind=ELDCombatTargetKind::Direction;
@@ -347,11 +347,11 @@ bool ALDPlayerController::ConfirmArmedCombat()
     }
     else if (Mode==ELDDemoTargetMode::GroundPoint)
     {
-        // #335 §1.2: evaluate desired ground aim on the caster's elevation plane first so tall wall tops never pull the
-        // target point toward the camera; fall back to GroundUnderPointer only when bodiless.
+        // The walkable ground under the cursor (never a wall top or roof), else the caster's elevation plane; bodiless,
+        // the ground under the pointer.
         const auto* Body=Cast<ALDCharacter>(GetPawn());
         FVector AimWorldPoint=FVector::ZeroVector;
-        if (Body && Navigation && Navigation->AimPointAtElevation(
+        if (Body && Navigation && Navigation->AimPoint(
             Body->GetActorLocation().Z-Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(),AimWorldPoint))
         {
             Aim.Kind=ELDCombatTargetKind::Point;

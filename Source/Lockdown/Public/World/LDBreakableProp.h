@@ -53,9 +53,10 @@ public:
     uint32 BreakSerial() const { return State.Serial; }
 
     static ALDBreakableProp* FindAt(UWorld& World, const FVector& Point);
+    // bPlanar (skill flights, which ignore heights): a prop on the segment's ground path is met at any height.
     static ALDBreakableProp* FirstOnSegment(UWorld& World, const FVector& Start, const FVector& End,
         double Padding, double& Fraction, bool bTraceHeight = false,
-        const TSet<TWeakObjectPtr<ALDBreakableProp>>* Ignore = nullptr);
+        const TSet<TWeakObjectPtr<ALDBreakableProp>>* Ignore = nullptr, bool bPlanar = false);
 
 private:
     friend class FLDBreakablePropReviewTest;

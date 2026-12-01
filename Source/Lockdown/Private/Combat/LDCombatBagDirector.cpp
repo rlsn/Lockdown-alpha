@@ -170,7 +170,7 @@ bool ALDCombatDirector::AreaSees(const FVector& Anchor, const FVector& Point, bo
         Error = TEXT("An area reaching a bag requires the observation owner and the registered world.");
         return false;
     }
-    const ELDSightResult Sight = Mode->GetVisionAuthority()->TraceSight(Anchor, Point, Registry->Revision());
+    const ELDSightResult Sight = Mode->GetVisionAuthority()->TraceReach(Anchor, Point, Registry->Revision());
     if (Sight == ELDSightResult::Visible) { bSees = true; }
     else if (Sight != ELDSightResult::Blocked && Sight != ELDSightResult::OutOfRange)
     {

@@ -991,11 +991,11 @@ ALDBreakableProp* ULDNavigationComponent::BreakableUnderPointer() const
     return Prop;
 }
 
-bool ULDNavigationComponent::AimPointAtElevation(double PlaneZ, FVector& OutWorldPoint) const
+bool ULDNavigationComponent::AimPoint(double FallbackPlaneZ, FVector& OutWorldPoint) const
 {
     OutWorldPoint=FVector::ZeroVector;
     const auto* PC=Controller();
-    if (!PC || !FMath::IsFinite(PlaneZ)) { return false; }
+    if (!PC || !FMath::IsFinite(FallbackPlaneZ)) { return false; }
     FVector2D At;
     FVector Origin=FVector::ZeroVector, Direction=FVector::ZeroVector;
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1010,10 +1010,19 @@ bool ULDNavigationComponent::AimPointAtElevation(double PlaneZ, FVector& OutWorl
     {
         return false;
     }
+    // Skills ignore heights: the aim is the walkable ground the cursor shows (walls, roofs and foliage are passed through),
+    // so a body down or up a slope is aimed where it stands, not where the caster's own height plane meets the ray.
+    FHitResult Ground;
+    const auto* Registry=GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
+    if (Registry && Registry->TraceGround(Origin, Origin+Direction*100000., Ground))
+    {
+        OutWorldPoint=Ground.ImpactPoint;
+        return true;
+    }
     const APawn* Pawn=PC->GetPawn();
     const FVector Fwd=Pawn?Pawn->GetActorForwardVector():FVector::ZeroVector;
     const FVector Feet=Pawn?Pawn->GetActorLocation():FVector::ZeroVector;
-    return LDOrderRules::IntersectElevationPlane(Origin, Direction, PlaneZ, Fwd, Feet, OutWorldPoint);
+    return LDOrderRules::IntersectElevationPlane(Origin, Direction, FallbackPlaneZ, Fwd, Feet, OutWorldPoint);
 }
 
 void ULDNavigationComponent::DevSetAimRay(const TOptional<TPair<FVector, FVector>>& Ray)

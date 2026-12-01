@@ -953,12 +953,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 Entry.Icon->SetContent(IconFace);
             }
             FillLayer(Face->AddChildToOverlay(Entry.Icon));
-            Entry.Cooldown=WidgetTree->ConstructWidget<ULDPaintLayer>();
-            Entry.Cooldown->Painter=[this,SlotIndex=Index](const LDUIPaint::FContext& P){if(ActionSlots.IsValidIndex(SlotIndex)&&GetWorld()){HudPaintActionMask(P,ActionSlots[SlotIndex],GetWorld()->GetRealTimeSeconds());}};
-            Entry.Cooldown->SetVisibility(ESlateVisibility::HitTestInvisible);FillLayer(Face->AddChildToOverlay(Entry.Cooldown));
-            Entry.Countdown=Figure(TEXT(""),LDBroadcast::TypeTitle+8.f,LDBroadcast::White);Entry.Countdown->SetJustification(ETextJustify::Center);
-            Entry.Countdown->SetVisibility(ESlateVisibility::Collapsed);
-            auto* CountdownLayer=Face->AddChildToOverlay(Entry.Countdown);CountdownLayer->SetHorizontalAlignment(HAlign_Center);CountdownLayer->SetVerticalAlignment(VAlign_Center);
             auto Chip=[&](UTextBlock*& OutText,const FLinearColor& Ink,const FLinearColor& Fill,bool bFigure)
             {
                 OutText=bFigure?Figure(TEXT(""),LDBroadcast::TypeSmall,Ink):Words(TEXT(""),LDBroadcast::TypeSmall,Ink,true);
@@ -1003,6 +997,14 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             // The missing momentum over a short face.
             Entry.Gap=Figure(TEXT(""),LDBroadcast::TypeLabel,LDBroadcast::Orange);Entry.Gap->SetVisibility(ESlateVisibility::Collapsed);
             auto* GapLayer=Face->AddChildToOverlay(Entry.Gap);GapLayer->SetHorizontalAlignment(HAlign_Center);GapLayer->SetVerticalAlignment(VAlign_Center);
+            // The cooldown mask goes over the icon and every badge on it, so the whole face reads as cooling; only its
+            // remaining time is drawn above the mask.
+            Entry.Cooldown=WidgetTree->ConstructWidget<ULDPaintLayer>();
+            Entry.Cooldown->Painter=[this,SlotIndex=Index](const LDUIPaint::FContext& P){if(ActionSlots.IsValidIndex(SlotIndex)&&GetWorld()){HudPaintActionMask(P,ActionSlots[SlotIndex],GetWorld()->GetRealTimeSeconds());}};
+            Entry.Cooldown->SetVisibility(ESlateVisibility::HitTestInvisible);FillLayer(Face->AddChildToOverlay(Entry.Cooldown));
+            Entry.Countdown=Figure(TEXT(""),LDBroadcast::TypeTitle+8.f,LDBroadcast::White);Entry.Countdown->SetJustification(ETextJustify::Center);
+            Entry.Countdown->SetVisibility(ESlateVisibility::Collapsed);
+            auto* CountdownLayer=Face->AddChildToOverlay(Entry.Countdown);CountdownLayer->SetHorizontalAlignment(HAlign_Center);CountdownLayer->SetVerticalAlignment(VAlign_Center);
             Entry.Frame=WidgetTree->ConstructWidget<UBorder>();Entry.Frame->SetPadding(FMargin(LDBroadcast::RuleWidth));
             Entry.Frame->SetHorizontalAlignment(HAlign_Fill);Entry.Frame->SetVerticalAlignment(VAlign_Fill);Entry.Frame->SetContent(Face);
             // The ready flash covers the whole face; neither layer takes input, the button under them does.
@@ -4029,7 +4031,7 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
         }
         if(RangeCm>0){RangeRing(Feet,RangeCm,Preview.CopyWithNewOpacity(.55f),1.5f);}
         FVector AimWorldPoint=FVector::ZeroVector;
-        if(bDirection&&PC->Navigation&&PC->Navigation->AimPointAtElevation(AuthorityFeet.Z,AimWorldPoint))
+        if(bDirection&&PC->Navigation&&PC->Navigation->AimPoint(AuthorityFeet.Z,AimWorldPoint))
         {
             const FVector Dir=LDOrderRules::ResolveElevationAimDirection(AuthorityFeet,AimWorldPoint,Self->GetActorForwardVector());
             const double AimDist=FVector::Dist2D(AimWorldPoint,AuthorityFeet);

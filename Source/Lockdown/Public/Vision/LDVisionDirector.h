@@ -105,6 +105,13 @@ public:
     const FBox2D& CoverageBounds() const { return CoverageWorldBounds; }
     bool InBounds(const FVector& FootCm) const;
     ELDSightResult Trace(const FVector& SourceFootCm, const FVector& TargetFootCm, double FixedRangeCm = 0.) const;
+    // Skill reach (APP_SPEC §3 技能不看高低): heights never matter, only walls. The line keeps eye height over the walkable
+    // ground it crosses (ground, ramps, platforms and cliffs are never walls); a view blocker standing anywhere on it blocks.
+    // No sight radius: the skill's own range bounds it.
+    // TargetActor (a breakable prop being struck) never blocks its own reach. bFlightEnds: both points are a flight's, at its
+    // launch height; they take the walkable ground under them instead of their own Z.
+    ELDSightResult TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm, const AActor* TargetActor = nullptr,
+        bool bFlightEnds = false) const;
     FVector2D CellCentre(int32 Index) const;
     struct FCoverageScan
     {
@@ -127,6 +134,8 @@ private:
         const FHitResult& SourceSupport, const FHitResult& TargetSupport, double FixedRangeCm = 0.) const;
     void ResolveFoot(const FVector& Foot, FVector& Ground, FHitResult& Support) const;
     void PrepareNativeScope(const FVector2D& From) const;
+    // TraceReach follows the ground under its line in steps of this length.
+    static constexpr double ReachSampleCm = 100.;
     // #97: forests hold hundreds of trunks, so blockers are bucketed in a coarse grid; a segment tests only the
     // blockers of the cells its bounds touch (a blocker may be tested more than once, never skipped).
     void BuildGrid(bool bLazyCoverage);
@@ -313,6 +322,9 @@ public:
         uint32 ObservationEpoch, const FLDGameplayWritePermit& Permit, FString& Error);
     bool ReleaseObservedOrder(const ALDPlayerController& Caller, const FLDMoveIdentity& Order, FString& Error);
     ELDSightResult TraceSight(const FVector& SourceFootCm, const FVector& TargetFootCm, const FLDWorldRevision& Expected) const;
+    // Whether a skill reaches from SourceFootCm to TargetFootCm: walls only, never heights (FLDSightGeometry::TraceReach).
+    ELDSightResult TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm, const FLDWorldRevision& Expected,
+        const AActor* TargetActor = nullptr, bool bFlightEnds = false) const;
     // Whether an observer standing at SourceFootCm may observe Target now: static sight to the target's foot point.
     // Every enemy perception (contenders, opponent AI, camp members, taunt upkeep) uses this, never bare TraceSight.
     ELDSightResult TraceObservation(const FVector& SourceFootCm, const ALDCharacter& Target, const FLDWorldRevision& Expected) const;

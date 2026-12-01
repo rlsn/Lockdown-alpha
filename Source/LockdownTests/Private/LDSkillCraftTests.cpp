@@ -1544,10 +1544,12 @@ bool FLDSkillCraftLibraryTermsTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Rebound = Row(ELDDemoEffectOp::PushRebound);
     Rebound.RatioBp = 6000;
     Rebound.Count = 1;
+    FLDDemoEffectDefinition Escort = Row(ELDDemoEffectOp::EscortBag);
+    Escort.DurationMs = 4000;
     FLDDemoAbilityValues Values;
     int64 WindupMs = 0;
     FString Error;
-    for (const FLDDemoEffectDefinition& Effect : {Fan, Fan, Tally, Tally, Demolish, Demolish, Transfer, Transfer, Rebound, Rebound})
+    for (const FLDDemoEffectDefinition& Effect : {Fan, Fan, Tally, Tally, Demolish, Demolish, Transfer, Transfer, Rebound, Rebound, Escort, Escort})
     {
         if (!TestTrue(TEXT("The terms compose: ") + Error, LDSkillCraft::AddCopy(Flight, {Effect}, Values, WindupMs, Error))) { return false; }
     }
@@ -1561,6 +1563,8 @@ bool FLDSkillCraftLibraryTermsTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("Transfers add up to the whole push"), Transfers && Transfers->RatioBp == 10000);
     const FLDDemoEffectDefinition* Rebounds = Find(Values, ELDDemoEffectOp::PushRebound);
     bGood &= TestTrue(TEXT("Rebounds keep the best share and add bounces"), Rebounds && Rebounds->RatioBp == 6000 && Rebounds->Count == 2);
+    const FLDDemoEffectDefinition* Escorts = Find(Values, ELDDemoEffectOp::EscortBag);
+    bGood &= TestTrue(TEXT("Each escort copy brings its own bag and adds its time"), Escorts && Escorts->Count == 2 && Escorts->DurationMs == 8000);
 
     return bGood;
 }

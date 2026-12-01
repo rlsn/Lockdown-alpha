@@ -749,6 +749,100 @@ ELDSightResult FLDSightGeometry::Trace(const FVector& SourceFootCm, const FVecto
     return TracePrepared(From, To, SourceSupport, TargetSupport, FixedRangeCm);
 }
 
+ELDSightResult FLDSightGeometry::TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm, const AActor* TargetActor,
+    bool bFlightEnds) const
+{
+    if (!IsValid()) { return ELDSightResult::StaleWorld; }
+    if (!InBounds(SourceFootCm) || !InBounds(TargetFootCm)) { return ELDSightResult::InvalidPoint; }
+    FVector From, To; FHitResult SourceSupport, TargetSupport;
+    ResolveFoot(SourceFootCm, From, SourceSupport); ResolveFoot(TargetFootCm, To, TargetSupport);
+    if (const UWorld* Native = Scene.Get())
+    {
+        // Walkable ground is never a wall: the registered floors (tagged terrain, ramps and the untagged models the map
+        // registry admits as ground) and the sight's own terrain parts.
+        const auto* Registry = Native->GetSubsystem<ULDMapRegistry>();
+        const bool bRegistry = Registry && Registry->Enabled();
+        const auto IsGround = [&](const UPrimitiveComponent* Part)
+        { return Part && (NativeTerrainParts.Contains(FObjectKey(Part)) || (bRegistry && Registry->IsTerrainFloor(Part))); };
+        // The line keeps eye height over the ground it crosses, so a wall blocks wherever it stands whatever the two ends'
+        // heights: a high caster never clears a low wall, a low flight never passes under one on a platform.
+        const FBox& Bounds = Terrain.NativeBounds();
+        const auto GroundAt = [&](const FVector2D& At, double Fallback)
+        {
+            FVector Surface;
+            if (bRegistry && Registry->ResolveWalkableGround(At, Surface, nullptr, false)) { return Surface.Z; }
+            FHitResult Floor;
+            if (Bounds.IsValid && LDNativeGround::Trace(*Native, Floor, FVector(At, Bounds.Max.Z + 1.), FVector(At, Bounds.Min.Z - 1.),
+                NativeTerrainQuery) && Floor.ImpactNormal.Z > .5) { return Floor.ImpactPoint.Z; }
+            return Fallback;
+        };
+        // A flight's ends (bFlightEnds) keep its launch height, so up a slope or past a platform's edge they are inside the
+        // terrain: they take the walkable ground sampled from above, so even a single short step follows the terrain.
+        // A body's or an area's own ground is kept (a body may stand under a roof).
+        if (bFlightEnds)
+        {
+            From.Z = GroundAt(FVector2D(From), From.Z);
+            To.Z = GroundAt(FVector2D(To), To.Z);
+        }
+        // The local prop filter only excludes terrain near the source cell; a longer line takes the whole map's filter.
+        const bool bLocal = FVector::DistSquared2D(From, To) <= FMath::Square(MaximumRadius());
+        if (bLocal) { PrepareNativeScope(FVector2D(From)); }
+        FCollisionQueryParams Query = bLocal ? LocalPropQuery : NativePropQuery;
+        if (TargetActor) { Query.AddIgnoredActor(TargetActor); }
+        const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector::Dist2D(From, To) / ReachSampleCm));
+        FVector Previous = From + FVector(0, 0, SampleHeightCm);
+        for (int32 Step = 1; Step <= Steps; ++Step)
+        {
+            const double T = double(Step) / Steps;
+            const FVector2D At = FMath::Lerp(FVector2D(From), FVector2D(To), T);
+            const FVector Next = Step == Steps ? To + FVector(0, 0, SampleHeightCm)
+                : FVector(At, GroundAt(At, FMath::Lerp(From.Z, To.Z, T)) + SampleHeightCm);
+            FHitResult Hit;
+            for (int32 Retry = 0; Retry < 16 && Native->LineTraceSingleByChannel(Hit, Previous, Next, ECC_GameTraceChannel2, Query); ++Retry)
+            {
+                UPrimitiveComponent* Part = Hit.GetComponent();
+                if (!IsGround(Part) && Part != SourceSupport.GetComponent() && Part != TargetSupport.GetComponent())
+                { return ELDSightResult::Blocked; }
+                Query.AddIgnoredComponent(Part);
+            }
+            Previous = Next;
+        }
+        return ELDSightResult::Visible;
+    }
+    // Without native collision every registered blocker crossing the line blocks, whatever its height.
+    const FVector2D A(From), B(To);
+    const FVector2D Low(FMath::Min(A.X, B.X), FMath::Min(A.Y, B.Y)), High(FMath::Max(A.X, B.X), FMath::Max(A.Y, B.Y));
+    int32 X0, Y0, X1, Y1;
+    CellRange(Low, High, X0, Y0, X1, Y1);
+    for (int32 Y = Y0; Y <= Y1; ++Y) { for (int32 X = X0; X <= X1; ++X)
+    {
+        for (const int32 I : CellPolygons[Y * GridWidth + X])
+        {
+            double Lo, Hi;
+            if (SightClipPolygon(A, B, Blockers[I], Lo, Hi)) { return ELDSightResult::Blocked; }
+        }
+    } }
+    const FVector2D Reach(MaxCircleRadius, MaxCircleRadius);
+    CellRange(Low - Reach, High + Reach, X0, Y0, X1, Y1);
+    for (int32 Y = Y0; Y <= Y1; ++Y) { for (int32 X = X0; X <= X1; ++X)
+    {
+        for (const int32 I : CellCircles[Y * GridWidth + X])
+        {
+            const auto& Circle = Circles[I];
+            const FVector2D D = B - A, P = A - Circle.Centre;
+            const double DA = D.SizeSquared(), DB = FVector2D::DotProduct(P, D);
+            const double DC = P.SizeSquared() - Circle.Radius * Circle.Radius;
+            const double Disc = DB * DB - DA * DC;
+            if (DA <= UE_DOUBLE_SMALL_NUMBER) { if (DC <= 0) { return ELDSightResult::Blocked; } continue; }
+            if (Disc < 0) { continue; }
+            const double Root = FMath::Sqrt(Disc);
+            const double Lo = FMath::Max(0., (-DB - Root) / DA), Hi = FMath::Min(1., (-DB + Root) / DA);
+            if (Lo <= Hi) { return ELDSightResult::Blocked; }
+        }
+    } }
+    return ELDSightResult::Visible;
+}
+
 FVector2D FLDSightGeometry::CellCentre(int32 Index) const
 {
     const int32 Width = LDObservation::CoverageWidth, Height = LDObservation::CoverageHeight;
@@ -2057,6 +2151,13 @@ ELDSightResult ALDVisionDirector::TraceSight(const FVector& SourceFootCm, const 
 {
     if (!Sight.IsValid() || Expected != Sight.Revision()) { return ELDSightResult::StaleWorld; }
     return Sight.Trace(SourceFootCm, TargetFootCm);
+}
+
+ELDSightResult ALDVisionDirector::TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm, const FLDWorldRevision& Expected,
+    const AActor* TargetActor, bool bFlightEnds) const
+{
+    if (!Sight.IsValid() || Expected != Sight.Revision()) { return ELDSightResult::StaleWorld; }
+    return Sight.TraceReach(SourceFootCm, TargetFootCm, TargetActor, bFlightEnds);
 }
 
 double ALDVisionDirector::SightGroundZ(const FVector& FootCm) const

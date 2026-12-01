@@ -8,6 +8,7 @@
 #include "Development/LDDemoContentIds.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDLifeAuthority.h"
+#include "Region/LDMapRegistry.h"
 
 // Read-only projections of Combat state for the observation owner: action cues and projectiles in flight.
 namespace
@@ -291,6 +292,13 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.Key=Projectile.FlightId;
         Fact.SourceEntity=Projectile.SourceEntity;
         Fact.PositionCm=Projectile.OriginCm+FVector(Heading.X,Heading.Y,0)*Projectile.TravelledCm;
+        // Skills ignore heights: a flight is shown over the walkable ground it crosses (sampled from above, so a slope or a
+        // platform higher than its thrower lifts it too), never at its thrower's height.
+        if (const auto* Registry=GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr)
+        {
+            FVector Surface;
+            if (Registry->ResolveWalkableGround(FVector2D(Fact.PositionCm),Surface,nullptr,false)) { Fact.PositionCm.Z=Surface.Z; }
+        }
         Fact.Heading=Heading;
         Fact.Look=bSpellWave ? ELDObservedProjectileLook::FistWind : ELDObservedProjectileLook::Chalk;
         // A crafted flight carries its hit's elements, so its body takes their ink.

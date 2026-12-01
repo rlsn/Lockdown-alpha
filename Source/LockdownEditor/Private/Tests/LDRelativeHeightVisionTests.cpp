@@ -76,6 +76,8 @@ bool FLDRelativeHeightVision::RunTest(const FString& Parameters)
     Platform->SetActorScale3D(FVector(4,8,3)); Platform->SetActorLocation(FVector(850,0,150));
     if (!TestTrue(TEXT("Raised physical platform binds"),Bind())) { return false; }
     TestEqual(TEXT("A tall cliff blocks its top without a tier prohibition"),Sight.Trace(FVector(0,0,0),FVector(900,0,300)),ELDSightResult::Blocked);
+    TestEqual(TEXT("Skill reach climbs the cliff sight cannot see over"),Sight.TraceReach(FVector(0,0,0),FVector(900,0,300)),ELDSightResult::Visible);
+    TestEqual(TEXT("Skill reach has no sight radius"),Sight.TraceReach(FVector(900,0,300),FVector(-2500,0,0)),ELDSightResult::Visible);
     TestEqual(TEXT("High platform expands lower range without a foot blind spot"),Sight.Trace(FVector(900,0,300),FVector(-700,0,0)),ELDSightResult::Visible);
     TestEqual(TEXT("The actual near-foot ledge blind spot is exempted"),Sight.Trace(FVector(900,0,300),FVector(600,0,0)),ELDSightResult::Visible);
     TestEqual(TEXT("Downhill boundary is inclusive"),Sight.Trace(FVector(900,0,300),FVector(-850,0,0)),ELDSightResult::Visible);
@@ -88,6 +90,7 @@ bool FLDRelativeHeightVision::RunTest(const FString& Parameters)
     auto* Ridge=Place(FVector(0,0,300),FVector(1,8,6),true);
     if (!TestTrue(TEXT("Intermediate ridge binds"),Bind())) { return false; }
     TestEqual(TEXT("High ground cannot see through another mountain"),Sight.Trace(FVector(900,0,300),FVector(-700,0,0)),ELDSightResult::Blocked);
+    TestEqual(TEXT("Skill reach passes over another mountain"),Sight.TraceReach(FVector(900,0,300),FVector(-700,0,0)),ELDSightResult::Visible);
     Ridge->Destroy();
     auto* LowRidge=Place(FVector(-500,0,75),FVector(1,8,1.5),true);
     if(!TestTrue(TEXT("A lower intervening mountain binds"),Bind())){return false;}
@@ -116,9 +119,23 @@ bool FLDRelativeHeightVision::RunTest(const FString& Parameters)
     auto* Wall=Place(FVector(0,0,125),FVector(1,8,2.5),false);
     if (!TestTrue(TEXT("Actual lower wall binds"),Bind())) { return false; }
     TestEqual(TEXT("A lower rooted wall still blocks the eye-to-ground ray"),Sight.Trace(FVector(900,0,300),FVector(-700,0,0)),ELDSightResult::Blocked);
+    TestEqual(TEXT("A wall still stops skill reach"),Sight.TraceReach(FVector(-700,0,0),FVector(500,0,0)),ELDSightResult::Blocked);
+    TestEqual(TEXT("A high caster never clears a low wall"),Sight.TraceReach(FVector(900,0,300),FVector(-700,0,0)),ELDSightResult::Blocked);
+    Wall->SetActorEnableCollision(false);
+    auto* PlateauWall=Place(FVector(850,0,400),FVector(.2,8,2),false);
+    if (!TestTrue(TEXT("A wall on the platform binds"),Bind())) { return false; }
+    TestEqual(TEXT("A low flight never passes under a wall on a platform"),
+        Sight.TraceReach(FVector(400,0,0),FVector(1400,0,0)),ELDSightResult::Blocked);
+    TestEqual(TEXT("A short low flight step still meets the platform wall"),
+        Sight.TraceReach(FVector(800,0,0),FVector(900,0,0),nullptr,true),ELDSightResult::Blocked);
+    TestEqual(TEXT("The struck prop never blocks its own reach"),
+        Sight.TraceReach(FVector(400,0,0),FVector(1400,0,0),PlateauWall),ELDSightResult::Visible);
+    PlateauWall->Destroy();
+    Wall->SetActorEnableCollision(true);
     Wall->Tags.Add(TEXT("NoViewBlock"));
     if (!TestTrue(TEXT("Transparent wall binds"),Bind())) { return false; }
     TestEqual(TEXT("NoViewBlock removes only the view obstruction"),Sight.Trace(FVector(900,0,300),FVector(-700,0,0)),ELDSightResult::Visible);
+    TestEqual(TEXT("A NoViewBlock wall lets skills through"),Sight.TraceReach(FVector(-700,0,0),FVector(500,0,0)),ELDSightResult::Visible);
     Wall->Destroy();
     Platform->SetActorLocation(FVector(850,0,275)); Platform->SetActorScale3D(FVector(4,8,.5));
     if (!TestTrue(TEXT("Solid bridge with a lower floor binds"),Bind())) { return false; }

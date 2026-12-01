@@ -22,10 +22,8 @@
 
 namespace LDCombatEffectsDetail
 {
-    // Bisection steps locating where a projectile segment first meets a sight blocker or the world edge.
+    // Bisection steps locating where a projectile segment first meets a wall or the world edge.
     constexpr int32 SightBisections=12;
-    // Halvings allowed when one segment is longer than a single sight trace may span.
-    constexpr int32 SightSplits=8;
 
     enum class ESegmentSight : uint8 { Clear, Stopped, Fault };
 
@@ -42,34 +40,27 @@ namespace LDCombatEffectsDetail
         double RadiusCm=0;
     };
 
-    // Terrain only: a blocker or the end of the registered surface stops the segment.
+    // Walls only (skill reach ignores heights): a wall or the end of the registered surface stops the segment.
     ESegmentSight TraceSegment(const ALDVisionDirector& Vision, const FLDWorldRevision& WorldRevision,
-        const FVector& From, const FVector& To, int32 Splits)
+        const FVector& From, const FVector& To)
     {
-        switch (Vision.TraceSight(From,To,WorldRevision))
+        switch (Vision.TraceReach(From,To,WorldRevision,nullptr,true))
         {
         case ELDSightResult::Visible: return ESegmentSight::Clear;
         case ELDSightResult::Blocked:
         case ELDSightResult::InvalidPoint: return ESegmentSight::Stopped;
-        case ELDSightResult::OutOfRange:
-        {
-            if (Splits<=0) { return ESegmentSight::Fault; }
-            const FVector Middle=(From+To)*.5;
-            const ESegmentSight Head=TraceSegment(Vision,WorldRevision,From,Middle,Splits-1);
-            return Head!=ESegmentSight::Clear ? Head : TraceSegment(Vision,WorldRevision,Middle,To,Splits-1);
-        }
         default: return ESegmentSight::Fault;
         }
     }
 
-    // Longest clear prefix (0..1) of From->To before static terrain or the registered world edge.
+    // Longest clear prefix (0..1) of From->To before a wall or the registered world edge.
     bool ClearPrefix(const ALDVisionDirector& Vision, const FLDWorldRevision& WorldRevision, const FVector& From,
         const FVector& To, double& OutFraction, FString& Error)
     {
         OutFraction=0;
-        const ESegmentSight Whole=TraceSegment(Vision,WorldRevision,From,To,SightSplits);
+        const ESegmentSight Whole=TraceSegment(Vision,WorldRevision,From,To);
         if (Whole==ESegmentSight::Clear) { OutFraction=1; return true; }
-        if (Whole==ESegmentSight::Fault || Vision.TraceSight(From,From,WorldRevision)==ELDSightResult::InvalidPoint)
+        if (Whole==ESegmentSight::Fault || Vision.TraceReach(From,From,WorldRevision)==ELDSightResult::InvalidPoint)
         {
             Error=TEXT("A live projectile left the registered sight world or its registration became stale.");
             return false;
@@ -78,7 +69,7 @@ namespace LDCombatEffectsDetail
         for (int32 Iteration=0; Iteration<SightBisections; ++Iteration)
         {
             const double Probe=(Clear+Stopped)*.5;
-            const ESegmentSight Part=TraceSegment(Vision,WorldRevision,From,FMath::Lerp(From,To,Probe),SightSplits);
+            const ESegmentSight Part=TraceSegment(Vision,WorldRevision,From,FMath::Lerp(From,To,Probe));
             if (Part==ESegmentSight::Fault)
             {
                 Error=TEXT("Projectile terrain bisection lost its sight registration.");
@@ -771,6 +762,16 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
     }
     const FLDWorldRevision WorldRevision=Registry->Revision();
     const int64 NowMs=Mode->GetAuthorityNowMs();
+    // Skill flights ignore heights: where one lands and what it meets are on the walkable ground under it, never at its launch
+    // height (a flight thrown from low ground may stop on a platform).
+    const auto OnGround=[Registry](const FVector& At)
+    {
+        FVector Surface;
+        return Registry->ResolveWalkableGround(FVector2D(At),Surface,nullptr,false) ? FVector(At.X,At.Y,Surface.Z) : At;
+    };
+    double EyeCm=100.;
+    if (const auto* Geometry=Registry->GetGeometry(); Geometry && Geometry->SightSampleHeightCm.Denominator>0)
+    { EyeCm=double(Geometry->SightSampleHeightCm.Numerator)/double(Geometry->SightSampleHeightCm.Denominator); }
     TArray<LDCombatEffectsDetail::FProjectileTarget> Targets;
     Targets.Reserve(Bodies.Num());
     for (const auto& Pair : Bodies)
@@ -863,7 +864,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             }
             double PropAt = 1.;
             ALDBreakableProp* Prop=ALDBreakableProp::FirstOnSegment(*GetWorld(), SegmentFrom, Stop,
-                Projectile.RadiusCm, PropAt, false, &Projectile.PropsStruck);
+                Projectile.RadiusCm, PropAt, false, &Projectile.PropsStruck, true);
             if (Prop && (Struck==INDEX_NONE || PropAt<=StruckAt))
             {
                 Projectile.PropsStruck.Add(Prop);
@@ -871,6 +872,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 if (LDPropHits::CanDamage(Projectile.Payload)) { Prop->AcceptDamage(Projectile.FlightId); }
                 if (!bStops) { continue; }
                 EndAt=FMath::Lerp(SegmentFrom,Stop,PropAt);
+                // A flight stopped by a prop leaves what it carries beside the prop, on the ground there.
+                Projectile.LandingCm=OnGround(EndAt);
                 bEnded=true;
                 break;
             }
@@ -931,7 +934,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 && !StartChain(Contact,Targets[Struck].Body,Targets[Struck].FootCm,*Projectile.Bounce,NowMs,Error)) { return false; }
             Projectile.Struck.Add(Targets[Struck].Body.Victim.EntityId);
             const FVector At=FMath::Lerp(SegmentFrom,Stop,StruckAt);
-            Projectile.LandingCm=At;
+            Projectile.LandingCm=OnGround(At);
             if (Projectile.PierceRemaining>0)
             {
                 --Projectile.PierceRemaining;
@@ -965,7 +968,9 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             FVector Normal=-In;
             FHitResult Wall;
             const FCollisionQueryParams Query(SCENE_QUERY_STAT(LDFlightWall),false);
-            if (GetWorld()->LineTraceSingleByChannel(Wall,Stop-In*20.,Stop+In*60.,ECC_WorldStatic,Query)
+            // The wall that stopped the flight stood at eye height over the ground there (TraceReach), not at its launch height.
+            const FVector Probe=OnGround(Stop)+FVector(0,0,EyeCm);
+            if (GetWorld()->LineTraceSingleByChannel(Wall,Probe-In*20.,Probe+In*60.,ECC_WorldStatic,Query)
                 && !FVector(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0.).IsNearlyZero())
             { Normal=FVector(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0.).GetSafeNormal(); }
             const FVector Out=(In-2.*FVector::DotProduct(In,Normal)*Normal).GetSafeNormal2D();
@@ -1003,7 +1008,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 continue;
             }
         }
-        if (BagStruck!=INDEX_NONE || ClearFraction<1 || bReachesRange) { Projectile.LandingCm=Stop; }
+        if (BagStruck!=INDEX_NONE || ClearFraction<1 || bReachesRange) { Projectile.LandingCm=OnGround(Stop); }
         if (BagStruck!=INDEX_NONE)
         {
             const FLDCombatProjectile FinishedCopy=Projectiles[Index];
@@ -1108,7 +1113,8 @@ bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusC
     { return Left.Body.Victim.EntityId<Right.Body.Victim.EntityId; });
     for (const LDCombatEffectsDetail::FAreaCandidate& Candidate : InReach)
     {
-        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceSight(Anchor,Candidate.FootCm,Registry->Revision());
+        // An area reaches across heights; only walls between its anchor and the body keep it out.
+        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceReach(Anchor,Candidate.FootCm,Registry->Revision());
         if (Sight==ELDSightResult::Visible) { Out.Add(Candidate.Body); }
         else if (Sight!=ELDSightResult::Blocked && Sight!=ELDSightResult::OutOfRange)
         {
