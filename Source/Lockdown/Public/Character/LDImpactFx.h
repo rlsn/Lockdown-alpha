@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Tickable.h"
+#include "Engine/StreamableManager.h"
 #include "Character/LDHitVfx.h"
 #include "Combat/LDCombatElements.h"
 #include "Vision/LDViewTypes.h"
@@ -115,7 +116,7 @@ public:
     // and brightness, bound to Victim (cleared with it) and stopped after its duration.
     void Chain(const ULDHumanoidVisualComponent& Victim, const FVector& From, const FVector& To, bool bChained, const LDSliceVfx::FLook& Look, float AgeSeconds);
     // A generated system (LDSliceVfx::ESystem); null when its asset is missing (logged at world start).
-    UNiagaraSystem* GetSystem(LDSliceVfx::ESystem System) const { return GeneratedSystems.IsValidIndex(int32(System)) ? GeneratedSystems[int32(System)].Get() : nullptr; }
+    UNiagaraSystem* GetSystem(LDSliceVfx::ESystem System) const { EnsureLoaded(); return GeneratedSystems.IsValidIndex(int32(System)) ? GeneratedSystems[int32(System)].Get() : nullptr; }
     // Every live component of a generated system (capture probes count their particles and read their user parameters).
     void ForEachGenerated(TFunctionRef<void(UNiagaraComponent&)> Visit) const;
     // A basic swing's anticipation (combo Step 1-3) on the floor round Feet along Facing over WindupSeconds, bound to
@@ -179,8 +180,8 @@ public:
     // Elements: a crafted flight's (FLDObservedProjectileView::Elements); its main element inks the designed look.
     UNiagaraComponent* ShowEffect(USceneComponent& Owner, UNiagaraComponent* Existing, ELDObservedProjectileLook Look,
         float RadiusCm, const FRotator& Heading, uint8 Elements = 0);
-    UNiagaraSystem* GetBurstSystem() const { return BurstSystem; }
-    UNiagaraSystem* GetZoneSystem() const { return ZoneSystem; }
+    UNiagaraSystem* GetBurstSystem() const { EnsureLoaded(); return BurstSystem; }
+    UNiagaraSystem* GetZoneSystem() const { EnsureLoaded(); return ZoneSystem; }
     void ClearFor(const ULDHumanoidVisualComponent& Source);
     // Removes the bursts bound to Owner at once (a skill-effect proxy removed by a reset or visibility change).
     void ClearForActor(const AActor& Owner);
@@ -188,7 +189,9 @@ public:
     int32 LiveLayerCount() const { return LiveLayers.Num(); }
     // The pooled layer components shared by the hit layers and the slice layers.
     static constexpr int32 MaxLayers = 96;
-    const ULDCombatVfxCatalog* GetCatalog() const { return Catalog; }
+    const ULDCombatVfxCatalog* GetCatalog() const { EnsureLoaded(); return Catalog; }
+    // The world's effect assets are loaded (the background load finished, or a first use waited for it).
+    bool IsLoaded() const { return bAssetsLoaded; }
 private:
     struct FLive
     {
@@ -320,6 +323,13 @@ private:
     // The approved content the skill lookups read, loaded once; Content stays null when it is unavailable.
     void LoadContent();
     void WarmUp();
+    // The effect assets stream in the background from world start (a create or join no longer stalls on them); their
+    // completion resolves them and starts the warm-up. A use before that waits for the rest of the load once.
+    FStreamableManager Streamable;
+    TSharedPtr<FStreamableHandle> LoadHandle;
+    bool bAssetsLoaded = false;
+    void FinishLoad();
+    void EnsureLoaded() const;
     TArray<TWeakObjectPtr<UNiagaraComponent>> Warming;
     TSet<TWeakObjectPtr<const UObject>> WarmedMeshes;
     float WarmSeconds = 0;
