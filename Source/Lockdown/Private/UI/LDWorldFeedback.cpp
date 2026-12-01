@@ -146,7 +146,8 @@ void LDWorldFeedback::FTracker::ObserveBody(const FSample& Sample,TArray<FEvent>
         else if(DeltaShield<0&&(Shield||DeltaHP<0||ShieldEndsAtMs>Combat->AsOfMs)){WorldFeedbackAdd(Out,EKind::ShieldAbsorbed,-DeltaShield);}
     }
     bBody=true;BodyLife=Combat->Life;BodyRevision=Combat->Revision;BodyAsOfMs=Combat->AsOfMs;
-    HPP2=Combat->HPP2;MaxHPP2=Combat->MaxHPP2;ShieldP2=Combat->ShieldP2;ShieldEndsAtMs=Shield?Shield->ExpiresAtMs:0;
+    // A lasting shield (存粮, 千层) is listed without an end: it never merely runs out.
+    HPP2=Combat->HPP2;MaxHPP2=Combat->MaxHPP2;ShieldP2=Combat->ShieldP2;ShieldEndsAtMs=Shield?(Shield->ExpiresAtMs>0?Shield->ExpiresAtMs:MAX_int64):0;
 }
 
 void LDWorldFeedback::FTracker::ObserveGrowth(const FSample& Sample,TArray<FEvent>& Out)

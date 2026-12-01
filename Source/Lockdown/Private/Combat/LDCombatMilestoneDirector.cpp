@@ -238,6 +238,7 @@ void ALDCombatDirector::NotePickpocket(FLDBodyCombatState& Source, const FLDComb
     Source.PickpocketTarget=Carrier;
     Source.PickpocketAtMs=NowMs;
     ++Source.PickpocketStacks;
+    MarkViewChanged(Source.Victim.EntityId);
     UE_LOG(LogLDCombat,Log,TEXT("LD_MILESTONE_PICKPOCKET_STACK t=%lld src=%s carrier=%s stacks=%d"),NowMs,
         *LDLog::Id(Source.Victim.EntityId),*LDLog::Id(Carrier),Source.PickpocketStacks);
     if (Source.PickpocketStacks>=P.PickpocketStacks)
@@ -269,6 +270,7 @@ bool ALDCombatDirector::AdvanceMilestones(int64 NowMs, FString& Error)
         {
             Body.PickpocketStacks=0;
             Body.PickpocketTarget.Invalidate();
+            MarkViewChanged(Body.Victim.EntityId);
         }
         // 里程: the holder's own running (not a dash or a push) while the D dash cools wears its cooldown down.
         const FVector Foot=FootOf(*Actor);
