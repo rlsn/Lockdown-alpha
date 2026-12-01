@@ -98,6 +98,13 @@ namespace LDTurfRush
 {
     // A carrier's public marker refreshes at this cadence (App Spec §2.2); it never reveals or targets the body.
     constexpr int64 MarkerRefreshMs = 500;
+    // 跑没影: a carrier's feet since his pickup (instant, foot), oldest first.
+    using FCarrierTrail = TArray<TPair<int64, FVector>>;
+    // Adds the foot sampled at AtMs and keeps only the newest sample at least GhostMs old and everything after it.
+    LOCKDOWN_API void RecordTrail(FCarrierTrail& Trail, int64 AtMs, const FVector& FootCm, int64 GhostMs);
+    // The carrier's public marker: where he stood GhostMs ago (the oldest kept sample) for a holder of the agility top
+    // tier (bGhost), his live foot otherwise or without a trail.
+    LOCKDOWN_API FVector MarkerFoot(const FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost);
 }
 
 class LOCKDOWN_API FLDTurfRush

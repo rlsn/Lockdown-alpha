@@ -1765,12 +1765,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // SKILL.CooldownFloorSec: the technical floor of a hasted Q/W/E (animation and network), not a gameplay cap.
     if (!bInnate) { DurationMs=FMath::Max(DurationMs,Content->Get().Parameters.SkillRanks.CooldownFloorMs); }
     // 分期: the shortfall's cooldown, hasted like the skill's own.
+    int64 InstallmentExtraMs=0;
     if (InstallmentMs>0)
     {
         int64 ExtraMs=0;
         if (!LDTactical::CooldownDurationMs(InstallmentMs,Body.AttributeProjection.Final.CooldownHasteP2,
                 Content->Get().Formulas.HasteScaleP2,ExtraMs,Error)) { return false; }
         DurationMs+=ExtraMs;
+        InstallmentExtraMs=ExtraMs;
         UE_LOG(LogLDCombat,Log,TEXT("LD_MILESTONE_INSTALLMENT t=%lld src=%s active=%s short=%s extra_ms=%lld"),Now,
             *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),
             *LDLog::P2(ValuesDef->MomentumCostP2-Body.Resources.MomentumP2),ExtraMs);
@@ -1907,6 +1909,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     {
         Track->ReadyAtMs=ReadyAt;
         Track->LastDurationMs=DurationMs;
+        Track->LastInstallmentMs=InstallmentExtraMs;
     }
     const auto& Final=Body.AttributeProjection.Final;
     const FGuid EffectId=FGuid::NewGuid();

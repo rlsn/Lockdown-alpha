@@ -50,6 +50,8 @@ namespace LDMilestones
     LOCKDOWN_API int64 LayersCapP2(const FLDDemoMilestoneParameters& P, int64 MaxHpP2, int64 ResistP2);
     // 分期: the cooldown added for MissingP2 momentum, before haste.
     LOCKDOWN_API int64 InstallmentMs(const FLDDemoMilestoneParameters& P, int64 MissingP2);
+    // 游斗: the HP a camp member reaches home with when it regains at most RegainBp of MaxHpP2 (10000 = the full reset).
+    LOCKDOWN_API int64 LeashReturnHpP2(int64 HpBeforeP2, int64 MaxHpP2, int64 RegainBp);
     // Share of a P2 amount in basis points, floored without overflow.
     LOCKDOWN_API int64 ShareP2(int64 ValueP2, int64 Bp);
 }

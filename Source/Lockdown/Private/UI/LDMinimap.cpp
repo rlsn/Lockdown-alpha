@@ -1172,6 +1172,8 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             }
             if(Public->PublicMatch.Generation==Own.Match)
             {
+                const int32 OwnZoneSeat=LDHUD::SeatOf(Public->DemoLobby,Own.ContenderId);
+                const FLinearColor OwnZoneInk=OwnZoneSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(OwnZoneSeat)):LDBroadcast::Orange;
                 // P6 spec §10.3: the mid-field objective's circle, dashed while announced and solid while open, with a flag
                 // on a mini flag's centre.
                 const FLDObjectiveView& Objective=Public->PublicMatch.Objective;
@@ -1180,8 +1182,10 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     TArray<FVector2f> Ring;
                     for(int32 Step=0;Step<=32;++Step){const double Angle=UE_DOUBLE_TWO_PI*Step/32.;Ring.Add(Spot(Objective.CentreCm+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*double(Objective.RadiusCm)));}
                     const FLinearColor Gold(1.f,.80f,.20f,.95f);
+                    // 画地: the own zone contests the open mini flag: its edge reads in the own seat ink.
+                    const bool bOwnZone=(Own.Pacing.ZoneContestMask&FLDOwnerPacingView::ZoneObjectiveBit)!=0;
                     if(Objective.Phase==ELDObjectivePhase::Announced){FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),MoveTemp(Ring),ESlateDrawEffect::None,Gold,2.f,4.f);}
-                    else{Lines(5,Ring,Gold,2.f);}
+                    else{Lines(5,Ring,bOwnZone?OwnZoneInk:Gold,2.f);}
                     // When it is announced and when it opens, the ring flashes once: two gold pulses grow out of it.
                     const uint16 FlashKey=uint16(Objective.Serial)<<8|uint16(Objective.Phase);
                     const double Now=FPlatformTime::Seconds();
@@ -1220,6 +1224,8 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     for(const FLDTurfView& Turf:Match.Turfs)
                     {
                         Lines(5,Circle(Turf.CentreCm,Turf.RadiusCm,32),ALDCaptureMarker::ColorFor(Turf.CircleState),3.f);
+                        // 画地: the own zone contests this turf, so its edge is doubled in the own seat ink (for the own map only).
+                        if((Own.Pacing.ZoneContestMask&(1u<<Turf.Index))!=0){Lines(6,Circle(Turf.CentreCm,Turf.RadiusCm,32),OwnZoneInk,1.5f);}
                         if(Turf.Owner.IsValid()){Disc(6,Spot(Turf.CentreCm),12.f,Ink);Disc(7,Spot(Turf.CentreCm),9.f,ULDHumanoidVisualComponent::ContenderTint(Turf.OwnerPresentation));}
                     }
                     for(const FLDDeliveryGateView& Gate:Match.Gates)

@@ -63,6 +63,7 @@ void ALDGameMode::ResetPacing()
     SpawnChoices.Reset();
     ScoutCamps.Reset();
     ScoutCampsAtMs = -1;
+    ObjectiveTakeovers.Reset();
     PacingControlled.Reset();
     PacingSprayBroken.Reset();
     PacingCheckedAtMs = 0;
@@ -221,7 +222,8 @@ bool ALDGameMode::AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FStri
     }
     // 摸底: the camp layer refreshes every MILESTONE.ScoutRefreshSec and reaches only the holders of the brains milestone.
     const int64 NowMs = Permit.GetBoundary().AtMs;
-    if (ScoutCampsAtMs < 0 || NowMs >= ScoutCampsAtMs + P.Milestone.ScoutRefreshMs)
+    RefreshZoneContestMasks(NowMs);
+    if (LDFieldPacing::ScoutRefreshDue(ScoutCampsAtMs, NowMs, P.Milestone.ScoutRefreshMs))
     {
         Camps->ReadScoutCamps(ScoutCamps);
         ScoutCampsAtMs = NowMs;

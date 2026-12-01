@@ -421,6 +421,8 @@ struct FLDCombatEntryView
     UPROPERTY() FGuid IssuedCooldownId;              // persistent cooldown identity; owner view only
     UPROPERTY() int64 ReadyAtMs=0;                   // persistent track end; <= now means ready
     UPROPERTY() int64 CooldownMs=0;                  // duration last issued on this track, for the UI ratio
+    // 分期: the part of CooldownMs the last release added for its momentum shortfall (0 = none).
+    UPROPERTY() int64 InstallmentMs=0;
     // Skill charges (LDCombatSourceRules::SkillCharges); the ready ones follow from ReadyAtMs and CooldownMs at any instant
     // (LDCombatSourceRules::ChargesReady).
     UPROPERTY() uint8 Charges=1;
@@ -553,6 +555,21 @@ struct FLDCombatOwnerView
     // 回本 (physique milestone): HP paid for an action that damage dealt before ReclaimUntilMs heals back (0 = none).
     UPROPERTY() int64 ReclaimP2=0;
     UPROPERTY() int64 ReclaimUntilMs=0;
+    // 存粮: the part of ShieldP2 held in the overflow layer (0 = none). 千层: the cap of the lasting shield at the current max
+    // HP and resistance (0 without the tier). 盾在人在: the shield a channel needs to hold against control (0 without the
+    // top tier).
+    UPROPERTY() int64 StockpileShieldP2=0;
+    UPROPERTY() int64 ShieldCapP2=0;
+    UPROPERTY() int64 HoldShieldNeedP2=0;
+    // 掏兜: the carrier this contender's stacks are on and how many, until PickpocketUntilMs (0 stacks = none).
+    UPROPERTY() FGuid PickpocketTarget;
+    UPROPERTY() int32 PickpocketStacks=0;
+    UPROPERTY() int64 PickpocketUntilMs=0;
+    // Match counts for the one-line notices (FLDCombatEntityRecord): 游斗 held a member's HP, 掏兜 knocked an emblem loose
+    // (Knocked) or knocked the own one loose (KnockedOff).
+    UPROPERTY() uint32 LeashHeldCount=0;
+    UPROPERTY() uint32 KnockedCount=0;
+    UPROPERTY() uint32 KnockedOffCount=0;
     // Current effective HP regeneration in points/second; owner-only display, not writable resource state.
     UPROPERTY() double HPRegenPerSec=0;
     // The combo step of the last released basic (0 = none) and its AttackStart; a start after COMBO.ResetSec is step 1.

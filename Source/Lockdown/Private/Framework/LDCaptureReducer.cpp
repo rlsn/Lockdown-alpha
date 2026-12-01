@@ -575,6 +575,7 @@ void FLDCaptureReducer::TakeOver(const FLDCaptureEvent& Event)
     if (Credit <= 0) { return; }
     int64& Floor = SprayLatchedMs.FindOrAdd(Event.Killer);
     Floor = FMath::Max(Floor, Credit);
+    ++Takeovers.FindOrAdd(Event.Killer);
 }
 
 bool FLDCaptureReducer::CloseBoundary(int64 AtMs, FString& Error)

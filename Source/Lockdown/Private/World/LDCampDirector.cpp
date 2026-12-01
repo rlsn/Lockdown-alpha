@@ -1049,20 +1049,14 @@ void ALDCampDirector::ReadScoutCamps(TArray<FLDScoutCampView>& Out) const
     {
         const FLDCampGroupState* Group = State.FindCamp(Camp);
         if (!Group) { continue; }
-        int64 HpP2 = 0, MaxP2 = 0;
-        bool bFighting = false;
+        TArray<LDFieldPacing::FScoutMember> Members;
         for (const FLDCampMemberState& Member : Group->Members)
         {
             FLDCombatBodyRead Read;
             if (!Member.bAlive || !Mode->Combat->ReadCombatBody(Member.Body, Read)) { continue; }
-            HpP2 += FMath::Max<int64>(Read.HPP2, 0);
-            MaxP2 += FMath::Max<int64>(Read.MaxHPP2, 0);
-            bFighting |= Member.Brain.Phase == ELDCampBrainPhase::Engaged;
+            Members.Add({true, Read.HPP2, Read.MaxHPP2, Member.Brain.Phase == ELDCampBrainPhase::Engaged});
         }
-        FLDScoutCampView& Row = Out.AddDefaulted_GetRef();
-        Row.CampId = State.Lineup(Camp).CampId;
-        Row.HealthPercent = MaxP2 > 0 ? uint8(FMath::Clamp<int64>(HpP2 * 100 / MaxP2, 0, 100)) : 0;
-        Row.bFighting = bFighting;
+        Out.Add(LDFieldPacing::ScoutCamp(State.Lineup(Camp).CampId, Members));
     }
 }
 
@@ -1107,15 +1101,12 @@ bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePer
     Input.ExpectedResourceRevision = Body.ResourceRevision;
     Input.ExpectedStateRevision = Body.StateRevision;
     // 游斗: a member that a holder of the agility milestone fought returns with at most its share of HP regained.
-    for (const FLDCombatBodyRef& Hostile : State.FindCamp(Camp)->Members[Slot].HostileSources)
+    TArray<FGuid> LeashHolders;
+    Input.RegainBp = Mode->Combat->LeashRegainBp(State.FindCamp(Camp)->Members[Slot].HostileSources, &LeashHolders);
+    if (!LeashHolders.IsEmpty())
     {
-        if (Mode->Combat->MilestoneTierOf(Hostile.Victim.EntityId, ELDMilestoneStat::Agility) >= 1)
-        {
-            Input.RegainBp = Content->Get().Parameters.Milestone.LeashRegainBp;
-            UE_LOG(LogLDWorld, Log, TEXT("LD_MILESTONE_LEASH camp=%s slot=%d holder=%s hp=%s"), *Spec.CampId.ToString(), Slot,
-                *LDLog::Id(Hostile.Victim.EntityId), *LDLog::P2(Body.HPP2));
-            break;
-        }
+        UE_LOG(LogLDWorld, Log, TEXT("LD_MILESTONE_LEASH camp=%s slot=%d holder=%s hp=%s"), *Spec.CampId.ToString(), Slot,
+            *LDLog::Id(LeashHolders[0]), *LDLog::P2(Body.HPP2));
     }
     FLDCampResetPrepareResult Prepared = Mode->Combat->PrepareCampReset(Input, Permit);
     if (!Prepared.bAlreadyApplied)
@@ -1128,6 +1119,12 @@ bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePer
             return true;
         }
         Mode->Combat->ApplyCampReset(MoveTemp(Prepared.Value.GetValue()), Permit);
+        // The holders hear of a member that reached home short of its HP.
+        FLDCombatBodyRead After;
+        if (!LeashHolders.IsEmpty() && Mode->Combat->ReadCombatBody(Ref, After) && After.HPP2 < After.MaxHPP2)
+        {
+            Mode->Combat->NoteLeashHeld(LeashHolders);
+        }
     }
     if (!State.CompleteReset(Key, Mode->GetAuthorityNowSeconds(), Error)) { return false; }
     StopMotion(Ref.Victim.EntityId);

@@ -449,7 +449,11 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     if (!bRestLife && !bFinal && Died.KillCause == ELDKillCause::Contender && Died.CreditContender.IsValid()
         && Combat->MilestoneTierOf(Died.CreditContender, ELDMilestoneStat::Physique) >= LDMilestones::TopTier)
     {
-        Objective.NoteTakeover(Id, Died.CreditContender, Life->MotionLastFoot, DemoContent->Get().Parameters.Milestone.TakeoverSprayBp);
+        if (Objective.NoteTakeover(Id, Died.CreditContender, Life->MotionLastFoot, DemoContent->Get().Parameters.Milestone.TakeoverSprayBp))
+        {
+            ++ObjectiveTakeovers.FindOrAdd(Died.CreditContender);
+            if (ALDPlayerController* Killer = FindContenderController(Died.CreditContender)) { SyncOwner(Killer); }
+        }
         bPublicMatchDirty = true;
     }
     // Orders and unreleased actions die with the life; released independent effects keep running.

@@ -26,6 +26,34 @@ int32 LDFieldPacing::Draw(uint64 Seed, uint64 Salt, int32 Count)
     return int32(LDAirdrop::Mix(Seed ^ LDAirdrop::Mix(Salt + 0x632BE59BD9B4E019ull)) % uint64(Count));
 }
 
+FLDScoutCampView LDFieldPacing::ScoutCamp(FName CampId, TConstArrayView<FScoutMember> Members)
+{
+    FLDScoutCampView Row;
+    Row.CampId = CampId;
+    int64 HpP2 = 0, MaxP2 = 0;
+    for (const FScoutMember& Member : Members)
+    {
+        if (!Member.bAlive) { continue; }
+        HpP2 += FMath::Max<int64>(Member.HpP2, 0);
+        MaxP2 += FMath::Max<int64>(Member.MaxHpP2, 0);
+        Row.bFighting |= Member.bEngaged;
+    }
+    Row.HealthPercent = MaxP2 > 0 ? uint8(FMath::Clamp<int64>(HpP2 * 100 / MaxP2, 0, 100)) : 0;
+    return Row;
+}
+
+bool LDFieldPacing::ScoutRefreshDue(int64 LastAtMs, int64 NowMs, int64 RefreshMs)
+{
+    return LastAtMs < 0 || NowMs >= LastAtMs + RefreshMs;
+}
+
+void LDFieldPacing::ScoutLayerFor(int32 BrainsTier, bool bOpenField, TConstArrayView<FLDScoutCampView> Layer,
+    TArray<FLDScoutCampView>& Out)
+{
+    Out.Reset();
+    if (BrainsTier >= 1 && bOpenField) { Out.Append(Layer.GetData(), Layer.Num()); }
+}
+
 bool FLDObjectiveState::Begin(const FLDDemoContentParameters& Parameters, TConstArrayView<LDFieldPacing::FPoint> Flags,
     const FVector& Arena, uint64 InSeed, FString& Error)
 {
@@ -196,28 +224,31 @@ bool FLDObjectiveState::StepFlag(int64 NowT, TConstArrayView<LDFieldPacing::FPre
     return false;
 }
 
-void FLDObjectiveState::NoteTakeover(const FGuid& Victim, const FGuid& Killer, const FVector& VictimFootCm, int64 TakeoverBp)
+bool FLDObjectiveState::NoteTakeover(const FGuid& Victim, const FGuid& Killer, const FVector& VictimFootCm, int64 TakeoverBp)
 {
     if (View.Phase != ELDObjectivePhase::Open || !Victim.IsValid() || !Killer.IsValid() || Victim == Killer || TakeoverBp <= 0
         || !IsInside(VictimFootCm))
     {
-        return;
+        return false;
     }
     const auto Share = [TakeoverBp](int64 Value) { return Value / 10000 * TakeoverBp + Value % 10000 * TakeoverBp / 10000; };
     if (View.Kind == ELDObjectiveKind::MiniFlag && View.Sprayer == Victim && View.SprayMs > 0)
     {
         int64& Taken = TakeoverSprayMs.FindOrAdd(Killer);
         Taken = FMath::Max(Taken, Share(View.SprayMs));
+        return Taken > 0;
     }
-    else if (View.Kind == ELDObjectiveKind::Arena)
+    if (View.Kind == ELDObjectiveKind::Arena)
     {
         int64 VictimDamage = 0;
-        if (!ArenaDamageP2.RemoveAndCopyValue(Victim, VictimDamage) || VictimDamage <= 0) { return; }
+        if (!ArenaDamageP2.RemoveAndCopyValue(Victim, VictimDamage) || VictimDamage <= 0) { return false; }
         const int64 Moved = Share(VictimDamage);
         if (VictimDamage - Moved > 0) { ArenaDamageP2.Add(Victim, VictimDamage - Moved); }
         int64& Total = ArenaDamageP2.FindOrAdd(Killer);
         Total = Total > MAX_int64 - Moved ? MAX_int64 : Total + Moved;
+        return Moved > 0;
     }
+    return false;
 }
 
 void FLDObjectiveState::NoteArenaDamage(const FGuid& Attacker, int64 DamageP2, int64 NowT)

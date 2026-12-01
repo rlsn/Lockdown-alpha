@@ -609,6 +609,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         View.IssuedCooldownId=Track->IssuedCooldownId;
         View.ReadyAtMs=Track->ReadyAtMs;
         View.CooldownMs=Track->LastDurationMs;
+        View.InstallmentMs=Track->LastInstallmentMs;
     }
     if (Body) { View.BlinkUntilMs=BlinkUntilMs(*Body,Source,NowMs); }
     const FLDDemoContentSnapshot* Content=Catalog();
@@ -1042,6 +1043,9 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
         CopySlows(Body->AttackSlows,Out.PreviewAttackSlows);
     }
     Out.NextAttackAtMs=Record->NextAttackAtMs;
+    Out.LeashHeldCount=Record->LeashHeldCount;
+    Out.KnockedCount=Record->KnockedCount;
+    Out.KnockedOffCount=Record->KnockedOffCount;
     Out.BuildSafeAtMs=LDCombatSourceRules::BuildSafeAtMs(Record->LastBuildUnsafeAtMs,Content->Get().Parameters.BuildSafeWindowMs);
     // The chain history belongs to the contender: an eliminated one without a body still receives its last chain ends.
     ReadOwnerChains(Caller.EntityId,Out.Chains);
@@ -1067,6 +1071,7 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
         Out.MomentumP2=Body->Resources.MomentumP2;
         Out.ShieldP2=Body->Resources.ShieldP2;
         if (Body->ReclaimP2>0 && NowMs<Body->ReclaimUntilMs) { Out.ReclaimP2=Body->ReclaimP2; Out.ReclaimUntilMs=Body->ReclaimUntilMs; }
+        ReadOwnerMilestones(*Body,NowMs,Out);
         Out.ComboStep=Body->ComboStep;
         Out.ComboStartMs=Body->ComboStartMs;
         if (!Body->bPendingDeath)
@@ -1118,7 +1123,8 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
             {
                 FLDCombatStatusView& ShieldStatus=Out.Statuses.AddDefaulted_GetRef();
                 ShieldStatus.StatusId=static_cast<uint8>(ELDDemoStatusId::Shield);
-                ShieldStatus.ExpiresAtMs=Body->Shield->ExpiresAtMs;
+                // A lasting shield (存粮, 千层) has no countdown: it ends only when it breaks.
+                ShieldStatus.ExpiresAtMs=Body->Shield->ExpiresAtMs==MAX_int64 ? 0 : Body->Shield->ExpiresAtMs;
                 ShieldStatus.AmountP2=Body->Resources.ShieldP2;
             }
             // Own temporary terms: the same public slow/boost/mark cues.
@@ -1332,8 +1338,7 @@ void ALDCombatDirector::ApplyCampReset(FLDPreparedCampReset&& Prepared, const FL
     // 游斗: a member that leashed away from a holder keeps its HP and regains at most RegainBp of its maximum.
     const int64 HpBeforeP2=Body->Resources.HpP2;
     Body->Resources.MaxHpP2=Prepared.MaxHPP2;
-    Body->Resources.HpP2=Prepared.Input.RegainBp>=10000 ? Prepared.MaxHPP2
-        : FMath::Clamp<int64>(HpBeforeP2+LDMilestones::ShareP2(Prepared.MaxHPP2,Prepared.Input.RegainBp),1,Prepared.MaxHPP2);
+    Body->Resources.HpP2=LDMilestones::LeashReturnHpP2(HpBeforeP2,Prepared.MaxHPP2,Prepared.Input.RegainBp);
     Body->HpRegenMicroP2=0;
     Body->LastCombatAtMs=0;
     Body->MonsterNextAttackAtMs=0;

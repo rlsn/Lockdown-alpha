@@ -923,7 +923,7 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
         // The own spray or guard is the bar's own progress.
         if(Self.IsValid()&&View.OwnProgress<0.f&&Tile.Progress>=0.f
             &&((Turf.CircleState==ELDCircleState::Solo&&Turf.Occupier==Self)||(Turf.CircleState==ELDCircleState::Guarded&&Tile.bOwn)))
-        {View.OwnProgress=Tile.Progress;}
+        {View.OwnProgress=Tile.Progress;View.bOwnChannel=Turf.CircleState==ELDCircleState::Solo;}
     }
     for(const FLDEmblemView& Row:Public.Emblems)
     {
@@ -932,6 +932,7 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
             View.bCarrying=true;
             View.bDelivering=Row.DeliverDueAtMs>0;
             View.OwnProgress=View.bDelivering&&bClock?Fraction(double(Final.DeliverMs-(Row.DeliverDueAtMs-NowMs)),double(Final.DeliverMs)):-1.f;
+            View.bOwnChannel=View.OwnProgress>=0.f;
             continue;
         }
         ++(Row.Carrier.IsValid()?View.Carried:View.Dropped);
@@ -1293,6 +1294,12 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
         {
             View.CooldownRemainingMs=FMath::Max<int64>(1,Input.ReadyAtMs-Context.NowMs-int64(Charges-1)*Input.CooldownMs);
             View.CooldownFraction=Input.CooldownMs>0?float(FMath::Clamp(double(View.CooldownRemainingMs)/double(Input.CooldownMs),0.,1.)):1.f;
+            // 分期: the extra cooldown is owed first, so it is the part of the remainder that runs down first.
+            if(Input.InstallmentMs>0&&Input.CooldownMs>0&&Charges<=1)
+            {
+                const int64 ExtraLeft=FMath::Max<int64>(0,View.CooldownRemainingMs-(Input.CooldownMs-Input.InstallmentMs));
+                View.InstallmentFraction=float(FMath::Clamp(double(ExtraLeft)/double(Input.CooldownMs),0.,1.));
+            }
             Block(ActionCooldown,TEXT("冷却 ")+TenthsUp(View.CooldownRemainingMs));
         }
     }
@@ -2157,6 +2164,27 @@ TArray<FString> LDHUD::MilestoneUnlockNotices(const FLDDemoContentParameters& P,
                 *MilestoneRule(P,Stat,Tier)));
         }
     }
+    return Out;
+}
+FString LDHUD::ShieldAside(double ShieldPoints,const FLDCombatOwnerView* Combat)
+{
+    FString Out=FString::Printf(TEXT("%s %.0f"),LDTerms::Shield,FMath::CeilToDouble(ShieldPoints));
+    if(Combat&&Combat->ShieldCapP2>0){Out+=FString::Printf(TEXT("/%lld"),HudWholePoints(Combat->ShieldCapP2,false));}
+    if(Combat&&Combat->StockpileShieldP2>0){Out+=FString::Printf(TEXT(" · 溢出 %lld"),HudWholePoints(Combat->StockpileShieldP2,true));}
+    return Out;
+}
+LDHUD::EChannelShield LDHUD::ChannelShield(const FLDCombatOwnerView* Combat)
+{
+    if(!Combat||!Combat->bHasBody||Combat->HoldShieldNeedP2<=0){return EChannelShield::None;}
+    return Combat->ShieldP2>0&&Combat->ShieldP2>=Combat->HoldShieldNeedP2?EChannelShield::Held:EChannelShield::Broken;
+}
+TArray<FString> LDHUD::MilestoneNotices(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After)
+{
+    TArray<FString> Out;
+    if(After.LeashHeld>Before.LeashHeld){Out.Add(TEXT("【游斗】拉脱的野怪回家没回血"));}
+    if(After.Takeovers>Before.Takeovers){Out.Add(TEXT("【接盘】对方的进度转到你身上"));}
+    if(After.Knocked>Before.Knocked){Out.Add(TEXT("【掏兜】徽章被你打落"));}
+    if(After.KnockedOff>Before.KnockedOff){Out.Add(TEXT("你的徽章被【掏兜】打落"));}
     return Out;
 }
 FName LDHUD::ActiveInSlot(const FLDProgressionView& Progression,uint8 Slot)
@@ -3401,7 +3429,7 @@ LDHUD::FActionInput LDHUD::ActionInput(const FLDCombatEntryView& Entry,EActionSl
     Input.DamageFactorBp=Entry.DamageFactorBp;
     Input.NextCooldownMs=Entry.NextCooldownMs;
     Input.MomentumCostP2=Entry.MomentumCostP2;
-    Input.ReadyAtMs=Entry.ReadyAtMs;Input.CooldownMs=Entry.CooldownMs;Input.Charges=Entry.Charges;Input.BlinkUntilMs=Entry.BlinkUntilMs;
+    Input.ReadyAtMs=Entry.ReadyAtMs;Input.CooldownMs=Entry.CooldownMs;Input.InstallmentMs=Entry.InstallmentMs;Input.Charges=Entry.Charges;Input.BlinkUntilMs=Entry.BlinkUntilMs;
     Input.ServerReject=Entry.Unavailable;
     Input.ServerBlock=CombatRejectText(Entry.Unavailable);
     return Input;

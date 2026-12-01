@@ -86,6 +86,8 @@ public:
     bool IsCommittedZoneContest(const FGuid& ContenderId) const { const FMember* Member = Committed.Find(ContenderId); return Member && Member->bZone; }
     // The contender's spray progress floor on this turf (the latched checkpoint or a takeover credit).
     int64 GetSprayFloorMs(const FGuid& ContenderId) const { return SprayLatchedMs.FindRef(ContenderId); }
+    // 接盘: how many times a killed sprayer's progress on this turf passed to the contender.
+    uint32 GetTakeovers(const FGuid& ContenderId) const { return Takeovers.FindRef(ContenderId); }
     bool IsActive() const { return bActive; }
     bool Enqueue(const FLDCaptureEvent& Event, FString& Error);
     // Reduces every fact up to AtMs; sprays, mints and reopenings due inside land at their own instants.
@@ -188,6 +190,7 @@ private:
     TArray<int64> SprayCheckpointsMs;
     TArray<int64> GuardCheckpointsMs;
     TMap<FGuid, int64> SprayLatchedMs;
+    TMap<FGuid, uint32> Takeovers;
     int64 GuardLatchedMs = 0;
     void UpdateSprayLatch(const FGuid& ContenderId, int64 ProgressMs);
     void UpdateGuardLatch(int64 ProgressMs);

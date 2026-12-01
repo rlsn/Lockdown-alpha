@@ -417,6 +417,8 @@ namespace LDHUD
         int32 Carried=0;
         int32 Dropped=0;
         float OwnProgress=-1.f;
+        // The own progress is a channel a hard control breaks (a spray or the delivery; not a guard).
+        bool bOwnChannel=false;
     };
     LOCKDOWN_API FTurfBarView TurfBar(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<int32(const FGuid&)> SeatOf,bool bClock,int64 NowMs);
 
@@ -440,6 +442,7 @@ namespace LDHUD
         int64 MomentumCostP2=0;
         int64 ReadyAtMs=0;        // this source's own track end on the authority clock
         int64 CooldownMs=0;       // duration last issued on this track, for the sweep only (one charge's recovery)
+        int64 InstallmentMs=0;    // 分期: the part of CooldownMs the last release added for its momentum shortfall
         int32 Charges=1;          // the skill's charges (LDCombatSourceRules::SkillCharges)
         int64 BlinkUntilMs=0;     // blink_back: the cooling key dashes back (free) until this authority time
         int32 RangeCm=0;          // the active's current reach (the dash distance for D)
@@ -475,6 +478,8 @@ namespace LDHUD
         uint32 ExecutionBlocks=0;
         int64 CooldownRemainingMs=0;
         float CooldownFraction=0.f;
+        // 分期: the share of the face the remaining extra cooldown takes, the first part of the sweep to run down (0 = none).
+        float InstallmentFraction=0.f;
         FString Countdown;        // CooldownText of the remainder; empty when not cooling
         FString Cost;             // the active's momentum cost rounded like the shown bar, number only, e.g. "30"; empty without one
         FString Gap;              // momentum short: the missing momentum, e.g. "-12"; empty otherwise
@@ -642,6 +647,14 @@ namespace LDHUD
     // One line per tier gained between two tier sets, for the unlock toast: "体格二档【回本】：……".
     LOCKDOWN_API TArray<FString> MilestoneUnlockNotices(const FLDDemoContentParameters& Parameters,const FLDMilestoneTiers& Before,
         const FLDMilestoneTiers& After);
+    // The shield beside the health figure: "护盾 120", with 千层's cap "护盾 120/300" and 存粮's overflow "· 溢出 40".
+    LOCKDOWN_API FString ShieldAside(double ShieldPoints,const FLDCombatOwnerView* Combat);
+    // 盾在人在 on an own channel bar: None without the top tier, Held while the shield meets the need, Broken below it.
+    enum class EChannelShield : uint8 { None, Held, Broken };
+    LOCKDOWN_API EChannelShield ChannelShield(const FLDCombatOwnerView* Combat);
+    // The one-line milestone notices since the last frame of this match (游斗, 接盘, 掏兜), oldest first.
+    struct FMilestoneNoticeCounts { uint32 LeashHeld=0; uint32 Takeovers=0; uint32 Knocked=0; uint32 KnockedOff=0; };
+    LOCKDOWN_API TArray<FString> MilestoneNotices(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After);
     // The active in Q/W/E slot Slot, or None.
     LOCKDOWN_API FName ActiveInSlot(const FLDProgressionView& Progression,uint8 Slot);
     // "Q", "W" or "E": the server's slot name (widget names, observed contenders).

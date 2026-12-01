@@ -70,6 +70,12 @@ struct LOCKDOWN_API FLDOwnerPacingView
 {
     GENERATED_BODY()
     UPROPERTY() TArray<FLDScoutCampView> ScoutCamps;
+    // 接盘: how many times this match a killed contender's progress (turf spray, mini flag spray or arena damage) passed to
+    // this contender. 画地: the circles a zone of this contender's own contests now (bit n = turf n, ZoneObjectiveBit = the
+    // mid-field objective).
+    UPROPERTY() uint32 TakeoverCount = 0;
+    UPROPERTY() uint8 ZoneContestMask = 0;
+    static constexpr uint8 ZoneObjectiveBit = 1u << 7;
     UPROPERTY() uint32 SpawnLife = 0;
     UPROPERTY() TArray<FName> SpawnCandidates;
     UPROPERTY() TArray<FVector> SpawnCandidateCm;
@@ -104,6 +110,23 @@ namespace LDFieldPacing
     LOCKDOWN_API ELDObjectiveKind KindOfSegment(int32 Segment);
     // splitmix-style index draw in [0, Count) from a seed and a salt; INDEX_NONE when Count is not positive.
     LOCKDOWN_API int32 Draw(uint64 Seed, uint64 Salt, int32 Count);
+
+    // 摸底: one camp member as the camp layer reads it (no position).
+    struct FScoutMember
+    {
+        bool bAlive = false;
+        int64 HpP2 = 0;
+        int64 MaxHpP2 = 0;
+        bool bEngaged = false;
+    };
+    // A camp's row: its living members' remaining HP share (whole percent, floored) and whether any of them is fighting.
+    LOCKDOWN_API FLDScoutCampView ScoutCamp(FName CampId, TConstArrayView<FScoutMember> Members);
+    // Whether the layer refreshes at NowMs (LastAtMs < 0: never refreshed this match).
+    LOCKDOWN_API bool ScoutRefreshDue(int64 LastAtMs, int64 NowMs, int64 RefreshMs);
+    // The layer one contender receives: the last refresh for a holder of the brains first tier on the open field (never
+    // the final field), nothing for anyone else.
+    LOCKDOWN_API void ScoutLayerFor(int32 BrainsTier, bool bOpenField, TConstArrayView<FLDScoutCampView> Layer,
+        TArray<FLDScoutCampView>& Out);
 }
 
 // The match's mid-field objective (one at a time).
@@ -136,8 +159,8 @@ struct LOCKDOWN_API FLDObjectiveState
     // leaving or a hard control clears it). True when the sprayer won at this step (View.Winner set).
     bool StepFlag(int64 NowT, TConstArrayView<LDFieldPacing::FPresence> Living, bool& bChanged);
     // 接盘: a contender killed inside the open mini flag or arena hands TakeoverBp of his progress (his unfinished spray, or
-    // his arena damage) to his killer.
-    void NoteTakeover(const FGuid& Victim, const FGuid& Killer, const FVector& VictimFootCm, int64 TakeoverBp);
+    // his arena damage) to his killer. True when progress moved.
+    bool NoteTakeover(const FGuid& Victim, const FGuid& Killer, const FVector& VictimFootCm, int64 TakeoverBp);
     // Arena: one committed contender-on-contender hit (both feet inside the open circle).
     void NoteArenaDamage(const FGuid& Attacker, int64 DamageP2, int64 NowT);
     // Arena close: among the contenders alive inside the circle, the most damage dealt inside, ties by the earlier last hit

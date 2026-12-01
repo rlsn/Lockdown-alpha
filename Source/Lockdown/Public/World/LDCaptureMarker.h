@@ -49,6 +49,10 @@ public:
     void ShowPole(bool bShown);
     bool IsPoleShown() const;
     void ShowState(ELDCircleState State);
+    // 画地 for this machine's player: while set, the ring is painted in his own ink instead of its state's (local
+    // presentation only; the glow keeps the state's ink).
+    void ShowViewerTint(const FLinearColor* Ink);
+    bool HasViewerTint() const { return ViewerTint.IsSet(); }
     // The flagpole graffiti: shown in the owner's identity tint (his roster slot) while one stands, hidden when bare.
     void ShowGraffiti(bool bOwned, uint8 PresentationSlot);
     static FLinearColor ColorFor(ELDCircleState State);
@@ -74,4 +78,5 @@ private:
     double Radius = 0;
     uint32 Generation = 0;
     ELDCircleState Shown = ELDCircleState::NotOpen;
+    TOptional<FLinearColor> ViewerTint;
 };

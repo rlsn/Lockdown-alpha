@@ -1,5 +1,16 @@
 #include "Framework/LDTurfRush.h"
 
+void LDTurfRush::RecordTrail(FCarrierTrail& Trail, int64 AtMs, const FVector& FootCm, int64 GhostMs)
+{
+    Trail.Emplace(AtMs, FootCm);
+    while (Trail.Num() > 1 && Trail[1].Key <= AtMs - GhostMs) { Trail.RemoveAt(0); }
+}
+
+FVector LDTurfRush::MarkerFoot(const FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost)
+{
+    return bGhost && Trail && !Trail->IsEmpty() ? (*Trail)[0].Value : LiveFootCm;
+}
+
 bool FLDTurfRush::Begin(const FLDTurfRushParams& InParams, const TArray<FLDTurfGate>& InGates, FString& Error)
 {
     Reset();

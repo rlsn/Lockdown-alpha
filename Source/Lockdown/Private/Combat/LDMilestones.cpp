@@ -126,4 +126,11 @@ int64 InstallmentMs(const FLDDemoMilestoneParameters& P, int64 MissingP2)
     // Whole milliseconds, rounded up, per P2 hundredth of a momentum point.
     return (MissingP2 * P.InstallmentMsPerMomentum + 99) / 100;
 }
+
+int64 LeashReturnHpP2(int64 HpBeforeP2, int64 MaxHpP2, int64 RegainBp)
+{
+    if (MaxHpP2 <= 0) { return 0; }
+    if (RegainBp >= 10000) { return MaxHpP2; }
+    return FMath::Clamp<int64>(HpBeforeP2 + ShareP2(MaxHpP2, RegainBp), 1, MaxHpP2);
+}
 }

@@ -23,6 +23,9 @@ public:
     bool Build(const FVector& CentreCm, uint32 InGeneration, uint32 InKey, const FLinearColor& Tint, FString& Error);
     // The current circle and the previewed next circle (bPreview). A radius the ground ring cannot draw hides that ring.
     void Show(double SafeRadiusCm, bool bPreview, double PreviewRadiusCm);
+    // Repaints the current circle's line (画地 on the mid-field objective reads in the viewer's own ink); the glow keeps
+    // its designed colour.
+    void ShowSafeTint(const FLinearColor& Tint);
     static FLinearColor SafeColor();
     static FLinearColor PreviewColor();
     uint32 GetGeneration() const { return Generation; }
@@ -42,6 +45,7 @@ private:
     UPROPERTY() TObjectPtr<class UNiagaraComponent> SafeGlow;
     UPROPERTY() TObjectPtr<class UNiagaraComponent> PreviewGlow;
     FVector Centre = FVector::ZeroVector;
+    FLinearColor SafeTint = FLinearColor::Transparent;
     double SafeRadius = 0;
     double LaidSafeCm = 0;
     double LaidPreviewCm = 0;

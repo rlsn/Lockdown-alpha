@@ -615,6 +615,8 @@ struct FLDCombatTrack
     FName DefinitionId;
     int64 ReadyAtMs=0;
     int64 LastDurationMs=0;
+    // 分期: the part of LastDurationMs the release added for its momentum shortfall (after haste); 0 otherwise.
+    int64 LastInstallmentMs=0;
     FGuid LastEffectId;
 };
 
@@ -663,6 +665,11 @@ struct FLDCombatEntityRecord
     // entry) and the last host request sequence it judged (a repeat or older one changes nothing). Kept across lives.
     ELDCombatEntry EmpowerHost=ELDCombatEntry::None;
     uint64 EmpowerHostSequence=0;
+    // Milestone notices of the match (owner view only, kept across lives): camp members that 游斗 sent home without their
+    // HP, and emblems 掏兜 knocked loose, from this contender (Knocked) and off him (KnockedOff).
+    uint32 LeashHeldCount=0;
+    uint32 KnockedCount=0;
+    uint32 KnockedOffCount=0;
 };
 
 // One committed hit waiting for the Effects phase.
@@ -1296,6 +1303,12 @@ public:
     // 盾在人在: the contender holds the thick-skin top tier and a shield of at least its share of max HP, so a hard control
     // does not break his spray or delivery channel.
     bool HoldsChannelAgainstControl(const FGuid& Contender) const;
+    // 游斗: the HP share a camp member that leashed away from these hostile sources regains on its way home (10000 = all of
+    // it), and the sources holding the agility first tier that held it back (OutHolders).
+    int64 LeashRegainBp(TConstArrayView<FLDCombatBodyRef> HostileSources, TArray<FGuid>* OutHolders=nullptr) const;
+    // Owner notices: a camp member 游斗 held back reached home short of its HP; 掏兜 knocked Carrier's emblem loose for Source.
+    void NoteLeashHeld(TConstArrayView<FGuid> Holders);
+    void NoteEmblemKnocked(const FGuid& Source, const FGuid& Carrier);
 
     // ---- Field rewards.
     // Transactions: applies the approved airdrop healing, momentum and timed move-speed rewards to its living claimant.
@@ -1711,6 +1724,8 @@ private:
     // The milestone state of a life ends (phase boundaries) or of tiers it no longer holds (a build change).
     static void ClearMilestoneState(FLDBodyCombatState& Body);
     void DropLostMilestones(FLDBodyCombatState& Body, const FLDMilestoneTiers& Before, int64 NowMs);
+    // The owner's milestone read (存粮's layer, 千层's cap, 盾在人在's need, 掏兜's live stacks) for its HUD.
+    void ReadOwnerMilestones(const FLDBodyCombatState& Body, int64 NowMs, FLDCombatOwnerView& Out) const;
     // The forced displacement of one committed knockback (control kind Knockback): server root motion along the ground
     // that stops at the last legal position, every voluntary action blocked while it lasts, the unreleased action
     // abandoned and the current order dropped (KnockbackSerial).

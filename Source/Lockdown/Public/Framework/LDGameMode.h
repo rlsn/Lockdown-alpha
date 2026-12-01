@@ -508,13 +508,21 @@ private:
     // The public carrier markers (emblem serial -> foot), refreshed every LDTurfRush::MarkerRefreshMs.
     TMap<uint64, FVector> TurfMarkerCm;
     int64 TurfMarkerAtMs = 0;
-    // 掏兜: carriers a full pickpocket stack knocked down at an instant, settled by the next StepTurfRush.
-    struct FLDEmblemKnock { FGuid Carrier; int64 AtMs = 0; };
+    // 掏兜: carriers a full pickpocket stack (from Source) knocked down at an instant, settled by the next StepTurfRush.
+    struct FLDEmblemKnock { FGuid Carrier; int64 AtMs = 0; FGuid Source; };
     TArray<FLDEmblemKnock> PendingEmblemKnocks;
-    // 跑没影: each carrier's feet sampled since his pickup (instant, foot), the source of his delayed public marker.
-    TMap<FGuid, TArray<TPair<int64, FVector>>> CarrierTrails;
+    // 跑没影: each carrier's feet sampled since his pickup, the source of his delayed public marker.
+    TMap<FGuid, LDTurfRush::FCarrierTrail> CarrierTrails;
     // 画地: each turf's zone contests change with the zones over it, published before the turfs close the boundary.
     bool PublishZoneContests(int64 AtMs, FString& Error);
+    // 画地 for the owner: the circles (FLDOwnerPacingView::ZoneContestMask) a zone of the contender's own contests now; a
+    // changed mask syncs its owner.
+    uint8 ZoneContestMaskOf(const FGuid& Contender, int64 AtMs) const;
+    void RefreshZoneContestMasks(int64 AtMs);
+    TMap<FGuid, uint8> ZoneContestMasks;
+    // 接盘: the takeovers each contender made this match on the turfs and the mid-field objective.
+    uint32 TakeoversOf(const FGuid& Contender) const;
+    TMap<FGuid, uint32> ObjectiveTakeovers;
     int32 TurfCount() const { return CaptureReducer.IsActive() && TurfRush.IsActive() ? 1 + ExtraTurfs.Num() : 0; }
     const FLDCaptureReducer& TurfReducer(int32 Index) const { return Index == 0 ? CaptureReducer : ExtraTurfs[Index - 1].Reducer; }
     const FLDCaptureCircle& TurfCircle(int32 Index) const { return Index == 0 ? CaptureCircle : ExtraTurfs[Index - 1].Circle; }

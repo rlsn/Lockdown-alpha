@@ -197,8 +197,9 @@ bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool
     {
         if (TurfRush.Knock(Knock.Carrier, TurfLastFoot.FindRef(Knock.Carrier), AtMs, RegrabMs, Events))
         {
-            UE_LOG(LogLDMatch, Display, TEXT("LD_MILESTONE_PICKPOCKET generation=%u carrier=%s at_ms=%lld"), MatchContext.Generation,
-                *LDLog::Id(Knock.Carrier), AtMs);
+            if (Combat) { Combat->NoteEmblemKnocked(Knock.Source, Knock.Carrier); }
+            UE_LOG(LogLDMatch, Display, TEXT("LD_MILESTONE_PICKPOCKET generation=%u carrier=%s source=%s at_ms=%lld"), MatchContext.Generation,
+                *LDLog::Id(Knock.Carrier), *LDLog::Id(Knock.Source), AtMs);
         }
     }
     PendingEmblemKnocks.Reset();
@@ -229,10 +230,7 @@ bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool
     for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
     {
         if (!Emblem.IsCarried()) { continue; }
-        TArray<TPair<int64, FVector>>& Trail = CarrierTrails.FindOrAdd(Emblem.Carrier);
-        Trail.Emplace(AtMs, TurfLastFoot.FindRef(Emblem.Carrier));
-        // Keep the newest sample at least GhostMs old and everything after it.
-        while (Trail.Num() > 1 && Trail[1].Key <= AtMs - GhostMs) { Trail.RemoveAt(0); }
+        LDTurfRush::RecordTrail(CarrierTrails.FindOrAdd(Emblem.Carrier), AtMs, TurfLastFoot.FindRef(Emblem.Carrier), GhostMs);
     }
     // The carrier markers refresh on their public cadence or whenever an emblem changed hands.
     if (bOutChanged || AtMs >= TurfMarkerAtMs + LDTurfRush::MarkerRefreshMs)
@@ -241,10 +239,9 @@ bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool
         for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
         {
             if (!Emblem.IsCarried()) { continue; }
-            const TArray<TPair<int64, FVector>>* Trail = CarrierTrails.Find(Emblem.Carrier);
-            const bool bGhost = GhostMs > 0 && Trail && !Trail->IsEmpty() && Combat
+            const bool bGhost = GhostMs > 0 && Combat
                 && Combat->MilestoneTierOf(Emblem.Carrier, ELDMilestoneStat::Agility) >= LDMilestones::TopTier;
-            Markers.Add(Emblem.Serial, bGhost ? (*Trail)[0].Value : TurfLastFoot.FindRef(Emblem.Carrier));
+            Markers.Add(Emblem.Serial, LDTurfRush::MarkerFoot(CarrierTrails.Find(Emblem.Carrier), TurfLastFoot.FindRef(Emblem.Carrier), bGhost));
         }
         bOutChanged |= !Markers.IsEmpty() || !TurfMarkerCm.IsEmpty();
         TurfMarkerCm = MoveTemp(Markers);

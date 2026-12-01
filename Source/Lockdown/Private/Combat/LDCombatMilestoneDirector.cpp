@@ -59,6 +59,66 @@ void ALDCombatDirector::ReadZoneContests(const FVector2D& CentreCm, double Radiu
     }
 }
 
+int64 ALDCombatDirector::LeashRegainBp(TConstArrayView<FLDCombatBodyRef> HostileSources, TArray<FGuid>* OutHolders) const
+{
+    if (OutHolders) { OutHolders->Reset(); }
+    const FLDDemoContentSnapshot* Content=Catalog();
+    int64 Bp=10000;
+    for (const FLDCombatBodyRef& Hostile : HostileSources)
+    {
+        if (!Content || MilestoneTierOf(Hostile.Victim.EntityId,ELDMilestoneStat::Agility)<1) { continue; }
+        Bp=Content->Get().Parameters.Milestone.LeashRegainBp;
+        if (OutHolders) { OutHolders->AddUnique(Hostile.Victim.EntityId); }
+    }
+    return Bp;
+}
+
+void ALDCombatDirector::NoteLeashHeld(TConstArrayView<FGuid> Holders)
+{
+    for (const FGuid& Holder : Holders)
+    {
+        if (FLDCombatEntityRecord* Record=FindRecord(Holder); Record && Record->Kind==ELDVictimKind::Contender)
+        {
+            ++Record->LeashHeldCount;
+            MarkViewChanged(Holder);
+        }
+    }
+}
+
+void ALDCombatDirector::NoteEmblemKnocked(const FGuid& Source, const FGuid& Carrier)
+{
+    if (FLDCombatEntityRecord* Record=FindRecord(Source)) { ++Record->KnockedCount; MarkViewChanged(Source); }
+    if (FLDCombatEntityRecord* Record=FindRecord(Carrier)) { ++Record->KnockedOffCount; MarkViewChanged(Carrier); }
+}
+
+void ALDCombatDirector::ReadOwnerMilestones(const FLDBodyCombatState& Body, int64 NowMs, FLDCombatOwnerView& Out) const
+{
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Content || Body.bPendingDeath) { return; }
+    const FLDDemoMilestoneParameters& P=Content->Get().Parameters.Milestone;
+    if (Body.StockpileShieldId.IsValid())
+    {
+        for (const FLDBodyCombatState::FShieldLayer& Layer : Body.ShieldLayers)
+        {
+            if (Layer.EffectId==Body.StockpileShieldId) { Out.StockpileShieldP2=FMath::Min(Layer.AmountP2,Body.Resources.ShieldP2); }
+        }
+    }
+    if (HasMilestone(Body,ELDMilestoneStat::ThickSkin,2))
+    {
+        Out.ShieldCapP2=LDMilestones::LayersCapP2(P,Body.Resources.MaxHpP2,Body.AttributeProjection.Final.ResistP2);
+    }
+    if (HasMilestone(Body,ELDMilestoneStat::ThickSkin,LDMilestones::TopTier))
+    {
+        Out.HoldShieldNeedP2=FMath::Max<int64>(1,LDMilestones::ShareP2(Body.Resources.MaxHpP2,P.HoldShieldMaxHPBp));
+    }
+    if (Body.PickpocketStacks>0 && NowMs-Body.PickpocketAtMs<=P.PickpocketWindowMs)
+    {
+        Out.PickpocketTarget=Body.PickpocketTarget;
+        Out.PickpocketStacks=Body.PickpocketStacks;
+        Out.PickpocketUntilMs=Body.PickpocketAtMs+P.PickpocketWindowMs;
+    }
+}
+
 bool ALDCombatDirector::HoldsChannelAgainstControl(const FGuid& Contender) const
 {
     const FLDBodyCombatState* Body=LDCombatMilestoneDetail::LivingContender(Bodies,Contender);
@@ -182,7 +242,7 @@ void ALDCombatDirector::NotePickpocket(FLDBodyCombatState& Source, const FLDComb
         *LDLog::Id(Source.Victim.EntityId),*LDLog::Id(Carrier),Source.PickpocketStacks);
     if (Source.PickpocketStacks>=P.PickpocketStacks)
     {
-        Mode->PendingEmblemKnocks.Add({Carrier,NowMs});
+        Mode->PendingEmblemKnocks.Add({Carrier,NowMs,Source.Victim.EntityId});
         Source.PickpocketStacks=0;
         Source.PickpocketTarget.Invalidate();
     }
