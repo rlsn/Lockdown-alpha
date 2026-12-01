@@ -265,7 +265,7 @@ struct FHudLookStyle
 // The slot face's mask, painted under the countdown: while cooling, the remainder as a dark clock sweep from 12 o'clock with
 // its leading edge lit (the edge is what moves, so the eye reads "not yet"); momentum short, the whole face dims; when the
 // cooldown ends, a light sheen crosses the face once (the refresh) under the ready flash.
-void HudPaintActionMask(const LDUIPaint::FContext& P,const FLDHUDActionSlot& Entry)
+void HudPaintActionMask(const LDUIPaint::FContext& P,const FLDHUDActionSlot& Entry,double UiNow)
 {
     const FVector2D Size(P.Geometry.GetLocalSize());
     if(Size.X<2.||Size.Y<2.){return;}
@@ -299,7 +299,7 @@ void HudPaintActionMask(const LDUIPaint::FContext& P,const FLDHUDActionSlot& Ent
     }
     if(Entry.FlashAt>=0.)
     {
-        const float T=float((FPlatformTime::Seconds()-Entry.FlashAt)/LDHUDStyle::ReadyFlashSeconds);
+        const float T=float((UiNow-Entry.FlashAt)/LDHUDStyle::ReadyFlashSeconds);
         if(T>=0.f&&T<1.f)
         {
             // A soft diagonal band sweeping from the top-left corner to the bottom-right one (the face clips it).
@@ -910,7 +910,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             }
             FillLayer(Face->AddChildToOverlay(Entry.Icon));
             Entry.Cooldown=WidgetTree->ConstructWidget<ULDPaintLayer>();
-            Entry.Cooldown->Painter=[this,SlotIndex=Index](const LDUIPaint::FContext& P){if(ActionSlots.IsValidIndex(SlotIndex)){HudPaintActionMask(P,ActionSlots[SlotIndex]);}};
+            Entry.Cooldown->Painter=[this,SlotIndex=Index](const LDUIPaint::FContext& P){if(ActionSlots.IsValidIndex(SlotIndex)&&GetWorld()){HudPaintActionMask(P,ActionSlots[SlotIndex],GetWorld()->GetRealTimeSeconds());}};
             Entry.Cooldown->SetVisibility(ESlateVisibility::HitTestInvisible);FillLayer(Face->AddChildToOverlay(Entry.Cooldown));
             Entry.Countdown=Figure(TEXT(""),LDBroadcast::TypeTitle+8.f,LDBroadcast::White);Entry.Countdown->SetJustification(ETextJustify::Center);
             Entry.Countdown->SetVisibility(ESlateVisibility::Collapsed);

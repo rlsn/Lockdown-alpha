@@ -840,11 +840,9 @@ bool ALDGameMode::PrepareFieldReturn(const FLDGameplayWritePermit& Permit, bool&
                     TMap<FGuid, FLDLegalGround> Planned;
                     const FGuid Single[] = {Id};
                     if (!PlanFieldSpawns(Segment, Single, Planned, Error)) { return false; }
-                    if (const FLDLegalGround* Spawn = Planned.Find(Id))
+                    // Only a spot clear of statics, bodies and every other contender's planned foot is taken.
+                    if (const FLDLegalGround* Spawn = Planned.Find(Id); Spawn && StandSpotNear(Spawn->FootCm, Taken, Free, true))
                     {
-                        Free = *Spawn;
-                        FLDLegalGround Apart;
-                        if (StandSpotNear(Free.FootCm, Taken, Apart, true)) { Free = MoveTemp(Apart); }
                         bMoved = !Free.FootCm.Equals(Ground.FootCm, 1.);
                     }
                 }

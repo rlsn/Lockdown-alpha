@@ -749,6 +749,7 @@ UMaterialInstanceDynamic* ULDImpactFxSubsystem::PaintOf(int32 Slot, bool bShell)
 
 LDHitVfx::FLayerTuning ULDImpactFxSubsystem::LayerTuning() const
 {
+    EnsureLoaded();
     return LDHitVfx::TuningOf(LDHitFeel::Read(), Catalog ? Catalog->LayerSize : 1.f, Catalog ? Catalog->LayerSeconds : 1.f,
         Catalog ? Catalog->LayerGlow : 1.f);
 }
@@ -1122,6 +1123,7 @@ void ULDImpactFxSubsystem::PlaceSlice(FLiveSlice& Shown)
 
 LDSliceVfx::FLook ULDImpactFxSubsystem::SliceLook(ESliceTuning Kind, bool bOwn, bool bFocus) const
 {
+    EnsureLoaded();
     LDSliceVfx::FLook Look;
     Look.bOwn = bOwn;
     Look.bFocus = bFocus || bOwn;
