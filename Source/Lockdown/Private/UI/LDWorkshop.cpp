@@ -51,7 +51,7 @@ constexpr float LibraryCell=86.f;
 constexpr float LibraryGap=7.f;
 constexpr float StatCell=66.f;         // a stat cell (glyph and points, name, keystone line)
 constexpr float StatCellCompact=44.f;  // when the table leaves no room: glyph and points, keystone line
-constexpr float StatGap=8.f;
+constexpr float WorkshopStatGap=8.f;
 constexpr int32 ShopColumns=2;
 constexpr float ShopRow=58.f;
 constexpr float ShopGap=8.f;
@@ -814,8 +814,8 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
         {
             const int32 Count=Ring.Stats.Num();
             const float H=(Y+(StatCell+RowGap)*U+Table>Floor+RowGap*U?StatCellCompact:StatCell)*U;
-            const float W=(LW-(Count-1)*StatGap*U)/Count;
-            for(int32 Stat=0;Stat<Count;++Stat){Add(EHit::Stat,INDEX_NONE,Stat,BoxAt(FVector2D(LX+Stat*(W+StatGap*U),Y),FVector2D(W,H)));}
+            const float W=(LW-(Count-1)*WorkshopStatGap*U)/Count;
+            for(int32 Stat=0;Stat<Count;++Stat){Add(EHit::Stat,INDEX_NONE,Stat,BoxAt(FVector2D(LX+Stat*(W+WorkshopStatGap*U),Y),FVector2D(W,H)));}
             Y+=H+RowGap*U;
         }
         L.Rows.Init(FBox2D(ForceInit),Ring.Hosts.Num());
