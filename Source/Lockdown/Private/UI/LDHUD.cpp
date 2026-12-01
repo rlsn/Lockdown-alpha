@@ -262,6 +262,55 @@ struct FHudLookStyle
 };
 // The 2 px rule round the face names the state: white when it can act (its key band orange), orange while armed, live red
 // while controlled, grey while cooling or short of momentum, faint when blocked or empty.
+// The slot face's mask, painted under the countdown: while cooling, the remainder as a dark clock sweep from 12 o'clock with
+// its leading edge lit (the edge is what moves, so the eye reads "not yet"); momentum short, the whole face dims; when the
+// cooldown ends, a light sheen crosses the face once (the refresh) under the ready flash.
+void HudPaintActionMask(const LDUIPaint::FContext& P,const FLDHUDActionSlot& Entry)
+{
+    const FVector2D Size(P.Geometry.GetLocalSize());
+    if(Size.X<2.||Size.Y<2.){return;}
+    const FVector2D C=Size*.5;
+    const auto Edge=[&C](float Degrees)
+    {
+        // Where a ray clockwise from straight up leaves the square face.
+        const float R=FMath::DegreesToRadians(Degrees);
+        const FVector2D D(FMath::Sin(R),-FMath::Cos(R));
+        const double T=FMath::Min(FMath::Abs(D.X)>1e-4?C.X/FMath::Abs(D.X):1e9,FMath::Abs(D.Y)>1e-4?C.Y/FMath::Abs(D.Y):1e9);
+        return C+D*T;
+    };
+    if(Entry.CooldownFraction>0.f)
+    {
+        // The remainder runs from the sweep's edge round to 12 o'clock; corners split it so every piece is a true triangle.
+        const float From=360.f*(1.f-FMath::Clamp(Entry.CooldownFraction,0.f,1.f));
+        TArray<float> Cuts{From};
+        for(float Corner=45.f;Corner<360.f;Corner+=90.f){if(Corner>From){Cuts.Add(Corner);}}
+        Cuts.Add(360.f);
+        const LDUIPaint::FFill Dark=LDUIPaint::FFill::Solid(LDBroadcast::Ink.CopyWithNewOpacity(.78f));
+        for(int32 Index=0;Index+1<Cuts.Num();++Index)
+        {
+            if(Cuts[Index+1]-Cuts[Index]<.01f){continue;}
+            P.Polygon(P.Layer,{C,Edge(Cuts[Index]),Edge(Cuts[Index+1])},Dark);
+        }
+        P.Line(P.Layer,C,Edge(From),LDBroadcast::White.CopyWithNewOpacity(.85f),2.f);
+    }
+    else if(Entry.bMomentumShort)
+    {
+        P.Polygon(P.Layer,{FVector2D::ZeroVector,FVector2D(Size.X,0.),Size,FVector2D(0.,Size.Y)},LDUIPaint::FFill::Solid(LDBroadcast::Ink.CopyWithNewOpacity(.6f)));
+    }
+    if(Entry.FlashAt>=0.)
+    {
+        const float T=float((FPlatformTime::Seconds()-Entry.FlashAt)/LDHUDStyle::ReadyFlashSeconds);
+        if(T>=0.f&&T<1.f)
+        {
+            // A soft diagonal band sweeping from the top-left corner to the bottom-right one (the face clips it).
+            const double Span=Size.X+Size.Y,Band=Span*.22,At=-Band+(Span+2.*Band)*T;
+            const FLinearColor Light=LDBroadcast::White.CopyWithNewOpacity(.55f*(1.f-T*T));
+            const auto Point=[](double Along,double Across){return FVector2D(Along-Across,Across);};
+            P.Polygon(P.Layer,{Point(At-Band*.5,0.),Point(At+Band*.5,0.),Point(At+Band*.5+Size.Y,Size.Y),Point(At-Band*.5+Size.Y,Size.Y)},
+                LDUIPaint::FFill::Linear(90.f,{{0.f,Light.CopyWithNewOpacity(0.f)},{.5f,Light},{1.f,Light.CopyWithNewOpacity(0.f)}}));
+        }
+    }
+}
 FHudLookStyle HudLookStyle(LDHUD::EActionLook Look)
 {
     const FLinearColor Face=LDBroadcast::Ink.CopyWithNewOpacity(.92f);
@@ -860,10 +909,9 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 Entry.Icon->SetContent(IconFace);
             }
             FillLayer(Face->AddChildToOverlay(Entry.Icon));
-            Entry.Cooldown=WidgetTree->ConstructWidget<UProgressBar>();
-            FProgressBarStyle MaskStyle;MaskStyle.SetBackgroundImage(FSlateNoResource()).SetFillImage(FSlateColorBrush(FLinearColor::White)).SetMarqueeImage(FSlateNoResource());
-            Entry.Cooldown->SetWidgetStyle(MaskStyle);Entry.Cooldown->SetBarFillType(EProgressBarFillType::TopToBottom);Entry.Cooldown->SetFillColorAndOpacity(LDBroadcast::Ink.CopyWithNewOpacity(.72f));
-            Entry.Cooldown->SetPercent(0);Entry.Cooldown->SetVisibility(ESlateVisibility::Collapsed);FillLayer(Face->AddChildToOverlay(Entry.Cooldown));
+            Entry.Cooldown=WidgetTree->ConstructWidget<ULDPaintLayer>();
+            Entry.Cooldown->Painter=[this,SlotIndex=Index](const LDUIPaint::FContext& P){if(ActionSlots.IsValidIndex(SlotIndex)){HudPaintActionMask(P,ActionSlots[SlotIndex]);}};
+            Entry.Cooldown->SetVisibility(ESlateVisibility::HitTestInvisible);FillLayer(Face->AddChildToOverlay(Entry.Cooldown));
             Entry.Countdown=Figure(TEXT(""),LDBroadcast::TypeTitle+8.f,LDBroadcast::White);Entry.Countdown->SetJustification(ETextJustify::Center);
             Entry.Countdown->SetVisibility(ESlateVisibility::Collapsed);
             auto* CountdownLayer=Face->AddChildToOverlay(Entry.Countdown);CountdownLayer->SetHorizontalAlignment(HAlign_Center);CountdownLayer->SetVerticalAlignment(VAlign_Center);
@@ -2303,7 +2351,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // The ready charge count changes with time alone: keep the read model live while a charge is recovering.
         bReadModelLive|=!View.Charges.IsEmpty()&&Input.ReadyAtMs>NowMs;
         HudSetText(Entry.Gap,View.Gap);HudSetShown(Entry.Gap,!View.Gap.IsEmpty()&&!bCooling,ESlateVisibility::HitTestInvisible);
-        Entry.Cooldown->SetPercent(View.CooldownFraction);HudSetShown(Entry.Cooldown,bCooling,ESlateVisibility::HitTestInvisible);
+        Entry.CooldownFraction=bCooling?View.CooldownFraction:0.f;
+        Entry.bMomentumShort=!bCooling&&(View.ExecutionBlocks&LDHUD::ActionMomentum)!=0;
         // A Q/W/E slot not open yet names the rest that opens it (R1 W, R2 E) where its countdown would be.
         FString LockedRest;
         {

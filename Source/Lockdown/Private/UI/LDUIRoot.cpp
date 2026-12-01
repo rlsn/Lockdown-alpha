@@ -1310,6 +1310,8 @@ void ULDUIRoot::ShowStartPage(bool bShow)
 {
     ULDStartPageDraft* Draft=StartDraft();
     if(!MainMenu||bShow==bStartPage||(Draft&&Draft->Attempt!=ELDFrontendAttempt::None)){return;}
+    // Starting a game puts 怎么玩 away (and counts as seen).
+    if(bShow){CloseHowTo();}
     if(Draft){Draft->Notice.Reset();Draft->NoticeFor=ELDFrontendAttempt::None;}
     SetFrontendPage(bShow);
     if(!bShow){StartButton->SetKeyboardFocus();return;}
