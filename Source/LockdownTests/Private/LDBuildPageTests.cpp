@@ -148,27 +148,28 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
             Page->NativeTick(Page->GetCachedGeometry(),1.f/60.f);
         }
     };
-    const auto Count=[Page](ULDWorkshop::EHit Kind){int32 N=0;for(const auto& Each:Page->Layout.Boxes){N+=Each.Hit.Kind==Kind;}return N;};
+    // The parts that take the pointer (the board's parts take none while it slides back after a close).
+    const auto Count=[Page](ULDWorkshop::EHit Kind){int32 N=0;for(const auto& Each:Page->Layout.Boxes){N+=Each.Hit.Kind==Kind&&(!Each.bBoard||Page->IsOpen());}return N;};
     for(const FCase& Case:{FCase{FVector2D(1920,1080),1.f},FCase{FVector2D(1920,1080),1.25f},FCase{FVector2D(1280,720),1.f},FCase{FVector2D(1280,720),1.25f}})
-    // One board: the table and the stat cells on the left, the batches, the library and the shop stacked on the right; the
-    // section opened last keeps its room, the others fold to their header line, and every batch still shows.
-    for(const ULDWorkshop::ESection Shown:{ULDWorkshop::ESection::Batches,ULDWorkshop::ESection::Library,ULDWorkshop::ESection::Shop})
+    // The build always on the left (the stats, a block per skill); one tab of the right workspace at a time.
+    for(const ULDWorkshop::ETab Shown:{ULDWorkshop::ETab::Offers,ULDWorkshop::ETab::Library,ULDWorkshop::ETab::Shop,ULDWorkshop::ETab::Detail})
     {
-        Page->ShowSection(Shown);
+        Page->ShowTab(Shown);
         Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
         Frame(Case);
-        const TCHAR* Name=Shown==ULDWorkshop::ESection::Batches?TEXT("batches"):Shown==ULDWorkshop::ESection::Library?TEXT("library"):TEXT("shop");
+        const TCHAR* Name=Shown==ULDWorkshop::ETab::Offers?TEXT("offers"):Shown==ULDWorkshop::ETab::Library?TEXT("library"):Shown==ULDWorkshop::ETab::Shop?TEXT("shop"):TEXT("detail");
         const FString At=FString::Printf(TEXT("%s %.0fx%.0f text %.2f"),Name,Case.Pixels.X,Case.Pixels.Y,Case.Text);
         const TArray<FString> Problems=Page->LayoutProblems();
         TestTrue(At+TEXT(": the layout has no faults ")+FString::Join(Problems,TEXT("; ")),Problems.IsEmpty());
         const auto& L=Page->Layout;
-        TestTrue(At+TEXT(": the table has the Q, W, E and 本体 rows"),L.Rows.Num()>=4&&L.Rows[0].bIsValid&&L.Rows[1].bIsValid&&L.Rows[2].bIsValid&&L.Rows[3].bIsValid);
-        TestEqual(At+TEXT(": the five stat cells"),Count(ULDWorkshop::EHit::Stat),Page->View().Stats.Num());
-        TestEqual(At+TEXT(": every batch shows"),L.Batches.Num(),4);
+        TestTrue(At+TEXT(": the build has the Q, W, E and 本体 blocks"),L.Rows.Num()>=4&&L.Rows[0].bIsValid&&L.Rows[1].bIsValid&&L.Rows[2].bIsValid&&L.Rows[3].bIsValid);
+        TestEqual(At+TEXT(": the five stats"),Count(ULDWorkshop::EHit::Stat),Page->View().Stats.Num());
+        TestEqual(At+TEXT(": the four tabs"),Count(ULDWorkshop::EHit::Tab),4);
         TestTrue(At+TEXT(": the smallest text (15 design px) keeps 10 physical px"),15.f*L.F*L.K>=9.9f);
-        if(Shown==ULDWorkshop::ESection::Batches)
+        if(Shown==ULDWorkshop::ETab::Offers)
         {
-            TestEqual(At+TEXT(": the first batch is open, the others are lines"),Count(ULDWorkshop::EHit::Option),3+3*3);
+            TestEqual(At+TEXT(": every batch shows"),L.Batches.Num(),4);
+            TestEqual(At+TEXT(": every batch shows its three options"),Count(ULDWorkshop::EHit::Option),4*3);
             // An option hovered: its card beside the right wing, still no faults.
             Page->PinHover(ULDWorkshop::EHit::Option,0,1);
             Frame(Case);
@@ -176,13 +177,14 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
             TestTrue(At+TEXT(": the hovered layout has no faults ")+FString::Join(Hovered,TEXT("; ")),Hovered.IsEmpty());
             TestTrue(At+TEXT(": the hover card stands left of the right wing"),L.Card.bIsValid&&L.Card.Max.X<=L.Right.Min.X);
         }
-        else if(Shown==ULDWorkshop::ESection::Library)
-        {
-            TestEqual(At+TEXT(": every library card shows"),Count(ULDWorkshop::EHit::Hand),Page->View().Hand.Num());
-        }
+        else if(Shown==ULDWorkshop::ETab::Library){TestEqual(At+TEXT(": every library card shows"),Count(ULDWorkshop::EHit::Hand),Page->View().Hand.Num());}
+        else if(Shown==ULDWorkshop::ETab::Shop){TestEqual(At+TEXT(": the shelf and the build-card offer"),Count(ULDWorkshop::EHit::Shop),5);}
         else
         {
-            TestEqual(At+TEXT(": the shelf and the build-card offer"),Count(ULDWorkshop::EHit::Shop),5);
+            // The detail shows every copy of the skill's cards (the strip may end in +N).
+            int32 Copies=0;for(const LDBuildRing::FCard& Card:Page->View().Hosts[1].Cards){Copies+=Card.Copies;}
+            int32 Shown1=0;for(const auto& Each:L.Boxes){Shown1+=Each.Hit.Kind==ULDWorkshop::EHit::Installed&&Each.Hit.Host==1&&Each.Box.Min.X>L.Right.Min.X-1.f;}
+            TestEqual(At+TEXT(": the detail shows every copy of Q's cards"),Shown1,Copies);
         }
     }
     // The model: the E row waits for R2, W is new in R1, the batches name their source and kind.
@@ -194,7 +196,7 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Two copies of one body card install as one face of two"),Model.Hosts[0].Cards.ContainsByPredicate([](const LDBuildRing::FCard& Card){return Card.Copies==2;}));
     TestTrue(TEXT("The shop is open in a rest"),Model.bShop&&Model.bShopOpen);
     // Stash: the first batch folds and goes last; the next becomes the open one.
-    Page->ShowSection(ULDWorkshop::ESection::Batches);Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
+    Page->ShowTab(ULDWorkshop::ETab::Offers);Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
     const FGuid First=Model.Batches[0].Offer;
     Page->Click(ULDWorkshop::FHit{ULDWorkshop::EHit::Stash,0,INDEX_NONE},false);
     Frame(FCase{FVector2D(1920,1080),1.f});
@@ -207,7 +209,8 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     // The field: no page, only the chip; the stat ring while the ring key is held.
     Input.Mode=ULDWorkshop::EMode::Closed;Input.bDead=false;Input.bStatRing=false;
     for(int32 Tick=0;Tick<12;++Tick){Frame(FCase{FVector2D(1920,1080),1.f});}
-    TestTrue(TEXT("The field draws only its chip"),Page->Layout.Boxes.Num()==1&&Page->Layout.Boxes[0].Hit.Kind==ULDWorkshop::EHit::Chip
+    int32 FieldParts=0;for(const auto& Each:Page->Layout.Boxes){FieldParts+=!Each.bBoard;}
+    TestTrue(TEXT("The field draws only its chip"),FieldParts==1&&Count(ULDWorkshop::EHit::Chip)==1
         &&Page->Layout.Chip.Min.X>=float(Page->GetCachedGeometry().AbsoluteToLocal(FVector2D(Input.Band.Right,0.)).X));
     Input.bStatRing=true;
     Frame(FCase{FVector2D(1920,1080),1.f});

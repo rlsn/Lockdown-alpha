@@ -73,9 +73,11 @@ namespace LDBuildRing
         int32 UnlockRest=0;
         // The slot this rest opened (新).
         bool bFresh=false;
-        // The crafted skill's 劲 cost and cooldown now, and whether its cards fit under the momentum bar (LDSkillCraft::Castable).
+        // The crafted skill's 劲 cost, cooldown and windup (吟唱) now, and whether its cards fit under the momentum bar
+        // (LDSkillCraft::Castable).
         int64 CostP2=0;
         int64 CooldownMs=0;
+        int64 WindupMs=0;
         bool bCastable=true;
         TArray<FCard> Cards;
         ELDCardForm Form=ELDCardForm::Body;

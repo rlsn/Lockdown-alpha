@@ -31,32 +31,38 @@ namespace
 // The approved comp's measures (design px at 1080p, Artifacts/Audits/LowLoadUI/_src/b2.html).
 constexpr float WingEdge=36.f;            // the wings' outer margin
 constexpr float WingWidth=600.f;
-constexpr float HeadTop=134.f;        // the left wing's 构筑 header and the right wing's first section
-constexpr float TableTop=186.f;       // the stat strip, then the table rows
+constexpr float HeadTop=134.f;        // the left wing's 构筑 header and the right wing's tab bar
+constexpr float StatTop=180.f;        // the compact stat line
+constexpr float StatHeight=32.f;
+constexpr float StatGap=6.f;
+constexpr float TableTop=224.f;       // the first skill block
 constexpr float RowGap=8.f;
-constexpr float KeyWidth=54.f;
-constexpr float CardSize=52.f;
-constexpr float CardPitch=60.f;
-constexpr float SkillRow=112.f;
-constexpr float StripHeight=60.f;
-constexpr float LockedRow=50.f;
-constexpr float BodyRow=76.f;
-constexpr float OpenBatch=232.f;
-constexpr float FoldedBatch=52.f;
-constexpr float BatchGap=6.f;
-constexpr float SectionGap=12.f;       // between the right wing's sections
-constexpr float SectionHead=34.f;      // the library's and the shop's header lines (they fold the section)
-constexpr int32 LibraryColumns=6;
-constexpr float LibraryCell=86.f;
+constexpr float KeyCap=44.f;          // a block's key cap; its content starts at ContentX
+constexpr float ContentX=60.f;
+constexpr float SkillBlock=106.f;     // summary (0..56) over the card strip (62..98)
+constexpr float StripTop=62.f;
+constexpr float LockedBlock=44.f;
+constexpr float BodyBlock=58.f;
+constexpr float StripTile=36.f;
+constexpr float StripPitch=40.f;
+constexpr float StripRule=18.f;
+constexpr float TabHeight=40.f;
+constexpr float TabGap=6.f;
+constexpr float BodyTop=188.f;        // the tab body's first line
+constexpr float ActionLine=36.f;      // a tab body's first line of buttons
+constexpr float BatchHead=36.f;
+constexpr float OptionCell=146.f;
+constexpr float OpenBatch=BatchHead+OptionCell+6.f;
+constexpr float FoldedBatch=50.f;
+constexpr float BatchGap=10.f;
+constexpr float PageBar=30.f;
 constexpr float LibraryGap=7.f;
-constexpr float StatCell=66.f;         // a stat cell (glyph and points, name, keystone line)
-constexpr float StatCellCompact=44.f;  // when the table leaves no room: glyph and points, keystone line
-constexpr float StatGap=8.f;
-constexpr int32 ShopColumns=2;
 constexpr float ShopRow=58.f;
-constexpr float ShopGap=8.f;
+constexpr float ShopGap=6.f;
+constexpr float DetailTile=48.f;
+constexpr float DetailPitch=54.f;
 constexpr float HoverWidth=290.f;
-constexpr float GroupHead=22.f;        // a library group's heading
+constexpr float GroupHead=24.f;        // a library or detail group's heading
 constexpr float RingHub=39.f;          // the field marking menu's centre hub
 constexpr float RingInner=68.f;        // generous negative-space moat outside the hub
 constexpr float RingOuter=154.f;       // sleek annular outer rim (no pizza-slice wedge)
@@ -80,8 +86,13 @@ constexpr double FlyTime=.8;           // arriving points' flight to the chip, t
 constexpr double FlashTime=.35;
 // Motion (seconds): the wings slide in from their edges and the batches deal; nothing holds back a click or a key.
 constexpr double OpenTime=.16;
+constexpr double CloseTime=.12;
+constexpr double TabTime=.14;
+constexpr double BornTime=.18;
+constexpr double PulseTime=.45;
 constexpr double DealTime=.16;
 constexpr double DealStagger=.03;
+constexpr float SlideBy=48.f;          // the wings' slide from (and back to) their edges
 
 FLinearColor ElementInk(ELDDemoElement Element)
 {
@@ -125,15 +136,8 @@ TArray<FVector2D> RoundRect(const FBox2D& Box,float Radius,int32 Segments=5)
     return Out;
 }
 FBox2D BoxAt(FVector2D Min,FVector2D Size){return FBox2D(Min,Min+Size);}
-// The place of the rule on a skill row (after its element copies), or INDEX_NONE when the row holds only one kind.
-int32 RuleAfter(const FHost& Host)
-{
-    int32 Elements=0,Others=0;
-    for(const FCard& Card:Host.Cards){(Card.Group==ECardGroup::Element?Elements:Others)+=Card.Copies;}
-    return Elements>0&&Others>0?Elements:INDEX_NONE;
-}
-// The library grid's height (design px): per run of a group, its heading and its lines of cells.
-float LibraryHeight(const TArray<FCard>& Hand)
+// The library grid's height (design px) at Columns cells of Cell: per run of a group, its heading and its lines of cells.
+float LibraryHeight(const TArray<FCard>& Hand,int32 Columns,float Cell)
 {
     float H=0.f;
     int32 Run=0;
@@ -141,12 +145,33 @@ float LibraryHeight(const TArray<FCard>& Hand)
     {
         if(Index>0&&(Index==Hand.Num()||Hand[Index].Group!=Hand[Index-1].Group))
         {
-            H+=GroupHead+FMath::DivideAndRoundUp(Run,LibraryColumns)*(LibraryCell+LibraryGap);
+            H+=GroupHead+FMath::DivideAndRoundUp(Run,Columns)*(Cell+LibraryGap);
             Run=0;
         }
         ++Run;
     }
     return H;
+}
+// A windup as the table writes it: 瞬发, 0.35s, 0.4s, 1s.
+FString WindupText(int64 Ms)
+{
+    if(Ms<=0){return TEXT("瞬发");}
+    if(Ms%1000==0){return FString::Printf(TEXT("%llds"),Ms/1000);}
+    return Ms%100==0?FString::Printf(TEXT("%.1fs"),double(Ms)/1000.):FString::Printf(TEXT("%.2fs"),double(Ms)/1000.);
+}
+// Motion: an ease-out of the time since At over Duration (1 when At is unset or past).
+float EaseSince(double Now,double At,double Duration)
+{
+    if(At<0.){return 1.f;}
+    const float T=FMath::Clamp(float((Now-At)/Duration),0.f,1.f);
+    return 1.f-FMath::Square(1.f-T);
+}
+// A short emphasis after At: 1 then fading to 0 over Duration.
+float PulseSince(double Now,double At,double Duration)
+{
+    if(At<0.){return 0.f;}
+    const float T=float((Now-At)/Duration);
+    return T<0.f||T>=1.f?0.f:FMath::Square(1.f-T);
 }
 // The board's smoked glass, the field ring's materials: a cool deep tint that lifts toward the top, an ice rim catching light,
 // ember only where the player acts.
@@ -439,7 +464,8 @@ double ULDWorkshop::UiNow() const{return FPlatformTime::Seconds();}
 bool ULDWorkshop::IsOpening() const
 {
     const double Now=UiNow();
-    return (IsOpen()&&OpenedAt>=0.&&Now-OpenedAt<OpenTime)||(BatchAt>=0.&&Now-BatchAt<DealTime+3*DealStagger)||IsRingAnimating();
+    return (IsOpen()&&OpenedAt>=0.&&Now-OpenedAt<OpenTime)||(!IsOpen()&&OpenAmount()>0.f)||Now<AnimUntil
+        ||(BatchAt>=0.&&Now-BatchAt<DealTime+3*DealStagger)||IsRingAnimating();
 }
 bool ULDWorkshop::IsRingActive() const
 {
@@ -491,8 +517,13 @@ int32 ULDWorkshop::RingAllocateStep(int32 Stat) const
 }
 float ULDWorkshop::OpenAmount() const
 {
-    // The page fades in; it closes at once (the world under it is what the player wants back).
-    if(!IsOpen()){return 0.f;}
+    // The wings slide in from their edges and fade in; on a close they slide back faster (taking no pointer meanwhile).
+    if(!IsOpen())
+    {
+        if(ClosedAt<0.){return 0.f;}
+        const float T=FMath::Clamp(float((UiNow()-ClosedAt)/CloseTime),0.f,1.f);
+        return FMath::Square(1.f-T);
+    }
     const float T=OpenedAt<0.?1.f:FMath::Clamp(float((UiNow()-OpenedAt)/OpenTime),0.f,1.f);
     return 1.f-FMath::Square(1.f-T);
 }
@@ -552,14 +583,13 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     Mode=Input.bShown?Input.Mode:EMode::Closed;
     if(Previous!=EMode::Open&&Mode==EMode::Open)
     {
-        OpenedAt=UiNow();LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopOpen);
+        OpenedAt=UiNow();ClosedAt=-1.;LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopOpen);
         bRingLatched=false;RingOpenLinear=0.f;
-        // The board opens on the batches when one waits, else as it was left.
-        if(View0.bValid&&(View0.bHasCardOffer||!View0.BankedOffers.IsEmpty())){OpenSection=ESection::Batches;}
     }
     if(Previous==EMode::Open&&Mode!=EMode::Open)
     {
-        Selected=NAME_None;PickerHost=INDEX_NONE;Marked.Reset();
+        Selected=NAME_None;Marked.Reset();bDragging=false;bPressing=false;DraggedOption=FHit();
+        ClosedAt=UiNow();
         LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopClose);
     }
     Latest=Input;
@@ -572,6 +602,16 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
         for(int32& Bonus:RingAckBonus){Bonus=0;}
     }
     Rebuild();
+    // The tab: on opening the batches when one waits, else the library, else the detail; an emptied batches tab moves on to
+    // the library (then the detail), an emptied library to the detail unless the player chose it. Nothing else takes focus.
+    if(Ring.bValid&&IsOpen())
+    {
+        const ETab Fallback=!Ring.Hand.IsEmpty()?ETab::Library:ETab::Detail;
+        if(Previous!=EMode::Open){Tab=!Ring.Batches.IsEmpty()?ETab::Offers:Fallback;bTabManual=false;TabAt=-1.;BatchPage=0;}
+        else if(Tab==ETab::Offers&&Ring.Batches.IsEmpty()){SetTab(Fallback,false);}
+        else if(Tab==ETab::Library&&Ring.Hand.IsEmpty()&&!bTabManual){SetTab(ETab::Detail,false);}
+        if(!Ring.Hosts.IsValidIndex(DetailHost)){DetailHost=1;}
+    }
     if(Ring.bValid&&!Ring.Stats.IsEmpty())
     {
         const int32 Count=Ring.Stats.Num();
@@ -655,6 +695,7 @@ void ULDWorkshop::Rebuild()
         ModelKey.StoredCards.Reset();ModelKey.StoredFresh.Reset();
         if(Library){for(const LDHUD::FStoredView& Each:Library->Stored){ModelKey.StoredCards.Add(Each.Card);ModelKey.StoredFresh.Add(Each.bFresh);}}
     }
+    TrackChanges();
     // A selection the view no longer holds is dropped (taken or consumed elsewhere).
     if(!Selected.IsNone()&&!Ring.Hand.ContainsByPredicate([this](const FCard& Card){return Card.Key==Selected;})){Selected=NAME_None;}
     Marked.RemoveAll([this](FName Key){return !Ring.Hand.ContainsByPredicate([Key](const FCard& Card){return Card.Keys.Contains(Key);});});
@@ -684,8 +725,52 @@ bool ULDWorkshop::IsExpanded(int32 ShownIndex) const
     const FBatch* Batch=BatchOf(ShownIndex);
     if(!Batch){return false;}
     if(const bool* Choice=Folded.Find(Batch->Offer)){return *Choice;}
-    // The first shown batch is open unless it was stashed.
-    return ShownIndex==0&&!Stashed.Contains(Batch->Offer);
+    // Every batch is open unless it was stashed (the layout folds the later ones when they do not fit).
+    return !Stashed.Contains(Batch->Offer);
+}
+void ULDWorkshop::TrackChanges()
+{
+    // What changed since the last build: a skill's numbers, the capacity, the points and every card face that appeared or
+    // gained a copy. The first build of a match only learns them.
+    const double Now=UiNow();
+    const bool bSeed=TrackMatch!=Latest.Match||LastInstalled<0;
+    TrackMatch=Latest.Match;
+    LastNumbers.SetNum(Ring.Hosts.Num());
+    NumbersAt.SetNum(Ring.Hosts.Num());
+    bool bAny=false;
+    for(int32 Index=0;Index<Ring.Hosts.Num();++Index)
+    {
+        const FHost& Host=Ring.Hosts[Index];
+        FHostNumbers& Last=LastNumbers[Index];
+        if(bSeed){NumbersAt[Index]=-1.;}
+        else if(Last.CostP2!=Host.CostP2||Last.CooldownMs!=Host.CooldownMs||Last.WindupMs!=Host.WindupMs){NumbersAt[Index]=Now;bAny=true;}
+        Last.CostP2=Host.CostP2;Last.CooldownMs=Host.CooldownMs;Last.WindupMs=Host.WindupMs;
+    }
+    if(!bSeed&&LastInstalled!=Ring.Installed){InstalledAt=Now;bAny=true;}
+    if(!bSeed&&LastUnspent!=Ring.Unspent){UnspentAt=Now;bAny=true;}
+    LastInstalled=Ring.Installed;LastUnspent=Ring.Unspent;
+    TMap<FName,int32> Copies;
+    for(const FHost& Host:Ring.Hosts){for(const FCard& Card:Host.Cards){Copies.Add(Card.Key,Card.Copies);}}
+    for(const FCard& Card:Ring.Hand){Copies.Add(Card.Key,Card.Copies);}
+    if(bSeed){BornAt.Reset();}
+    else
+    {
+        for(const TPair<FName,int32>& Each:Copies)
+        {
+            const int32* Known=KnownCopies.Find(Each.Key);
+            if(!Known||*Known<Each.Value){BornAt.Add(Each.Key,Now);bAny=true;}
+        }
+        for(auto It=BornAt.CreateIterator();It;++It){if(Now-It.Value()>PulseTime){It.RemoveCurrent();}}
+    }
+    KnownCopies=MoveTemp(Copies);
+    if(bAny){AnimUntil=FMath::Max(AnimUntil,Now+PulseTime);}
+}
+void ULDWorkshop::SetTab(ETab Next,bool bManual)
+{
+    if(bManual){bTabManual=true;}
+    if(Next==Tab){return;}
+    PrevTab=Tab;Tab=Next;TabAt=UiNow();
+    AnimUntil=FMath::Max(AnimUntil,TabAt+TabTime);
 }
 const FBatch* ULDWorkshop::BatchOf(int32 ShownIndex) const
 {
@@ -705,8 +790,9 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     // The row preview reads the last frame's parts (the row under a dragged card).
     const FRowPreview RowPreview=PreviewOf();
     L.Boxes.Reset();L.Rows.Reset();L.Batches.Reset();
-    L.Card=FBox2D(ForceInit);L.Left=FBox2D(ForceInit);L.Right=FBox2D(ForceInit);L.LibraryHead=FBox2D(ForceInit);L.ShopHead=FBox2D(ForceInit);
-    L.Chip=FBox2D(ForceInit);L.RingInner=0.f;L.RingOuter=0.f;L.RingCallout=FBox2D(ForceInit);L.Rules.Reset();L.Groups.Reset();
+    L.Card=FBox2D(ForceInit);L.Left=FBox2D(ForceInit);L.Right=FBox2D(ForceInit);L.PageBar=FBox2D(ForceInit);L.Strips.Reset();
+    L.DetailHead=FBox2D(ForceInit);L.DetailText.Reset();
+    L.Chip=FBox2D(ForceInit);L.RingInner=0.f;L.RingOuter=0.f;L.RingCallout=FBox2D(ForceInit);L.Groups.Reset();
     L.Size=Geometry.GetLocalSize();
     if(L.Size.X<2.||L.Size.Y<2.){L.Size=FVector2D(1920.,1080.);}
     L.K=FMath::Max(.01f,Geometry.Scale);
@@ -716,7 +802,8 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     L.Band=Latest.Band.Right>Latest.Band.Left&&Latest.Band.Bottom>Latest.Band.Top
         ?FBox2D(Geometry.AbsoluteToLocal(FVector2D(Latest.Band.Left,Latest.Band.Top)),Geometry.AbsoluteToLocal(FVector2D(Latest.Band.Right,Latest.Band.Bottom)))
         :FBox2D(ForceInit);
-    const auto Add=[&L](EHit Kind,int32 Host,int32 Index,const FBox2D& Box){FBoxHit& Each=L.Boxes.AddDefaulted_GetRef();Each.Hit={Kind,Host,Index};Each.Box=Box;};
+    bool bBoard=false;
+    const auto Add=[&L,&bBoard](EHit Kind,int32 Host,int32 Index,const FBox2D& Box){FBoxHit& Each=L.Boxes.AddDefaulted_GetRef();Each.Hit={Kind,Host,Index};Each.Box=Box;Each.bBoard=bBoard;};
     if(!Ring.bValid){return;}
     // The field: the chip right of the band and, while the ring key is held, the cursor-centric five-stat marking menu.
     {
@@ -785,204 +872,276 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             }
         }
     }
-    if(!IsOpen()){LayoutCard();return;}
+    // The board lays out while it shows: open, or sliding back after a close (its parts then take no pointer).
+    if(!IsOpen()&&OpenAmount()<=0.f){LayoutCard();return;}
+    bBoard=true;
     // The bottom the wings stop at: above the HUD band.
     const float Floor=(L.Band.bIsValid?float(L.Band.Min.Y):float(L.Size.Y)-150.f*U)-12.f*U;
-    // The left wing: the five stat cells, then the table.
+    const FSlateFontInfo LabelFont=Face(EFace::Regular,15.f,F),CountFont=Face(EFace::Figure,20.f,F);
+    // The left wing: the header (the respec at its right end), the five stats, then a block per skill and 本体.
     const float LX=WingEdge*U,LW=WingWidth*U;
     {
-        const auto RowHeight=[&](int32 HostIndex)
-        {
-            const FHost& Host=Ring.Hosts[HostIndex];
-            if(HostIndex>=1&&HostIndex<=3)
-            {
-                if(Host.bLocked||Host.Active.IsNone()){return LockedRow;}
-                int32 Tiles=0;for(const FCard& Card:Host.Cards){Tiles+=Card.Copies;}
-                if(RuleAfter(Host)!=INDEX_NONE){++Tiles;}
-                if(RowPreview.Host==HostIndex&&RowPreview.Slot&&RowPreview.Slot->Fit==LDHUD::ECraftFit::Fits){++Tiles;}
-                const int32 Lines=FMath::Max(1,FMath::DivideAndRoundUp(Tiles,5));
-                return FMath::Max(SkillRow,48.f+Lines*CardPitch+4.f)+(PickerHost==HostIndex?StripHeight:0.f);
-            }
-            int32 Tiles=0;for(const FCard& Card:Host.Cards){Tiles+=Card.Copies;}
-            return FMath::Max(BodyRow,12.f+FMath::Max(1,FMath::DivideAndRoundUp(Tiles,8))*CardPitch+4.f);
-        };
-        float Table=0.f;
-        for(const int32 HostIndex:{1,2,3,0}){if(Ring.Hosts.IsValidIndex(HostIndex)){Table+=(RowHeight(HostIndex)+RowGap)*U;}}
-        float Y=TableTop*U;
-        // The stat strip keeps its place above the table; a tall table shrinks it to the glyph, the points and the line.
+        Add(EHit::Respec,INDEX_NONE,INDEX_NONE,BoxAt(FVector2D(LX+LW-40.f*U,(HeadTop+5.f)*U),FVector2D(40.f,30.f)*U));
         if(!Ring.Stats.IsEmpty())
         {
             const int32 Count=Ring.Stats.Num();
-            const float H=(Y+(StatCell+RowGap)*U+Table>Floor+RowGap*U?StatCellCompact:StatCell)*U;
             const float W=(LW-(Count-1)*StatGap*U)/Count;
-            for(int32 Stat=0;Stat<Count;++Stat){Add(EHit::Stat,INDEX_NONE,Stat,BoxAt(FVector2D(LX+Stat*(W+StatGap*U),Y),FVector2D(W,H)));}
-            Y+=H+RowGap*U;
+            for(int32 Stat=0;Stat<Count;++Stat){Add(EHit::Stat,INDEX_NONE,Stat,BoxAt(FVector2D(LX+Stat*(W+StatGap*U),StatTop*U),FVector2D(W,StatHeight*U)));}
         }
+        // A block's card strip: the element cards and the build cards (the body's passives as one group), each a label with its
+        // copies then one tile per face; past what fits the last place is a +N chip that opens the detail. The previewed card
+        // takes the end of its group.
+        const auto LayStrip=[&](int32 HostIndex,float X0,float X1,float Top)
+        {
+            const FHost& Host=Ring.Hosts[HostIndex];
+            FLayout::FStrip& S=L.Strips[HostIndex];
+            S.bShown=true;S.Top=Top;
+            TArray<int32> Faces[2];
+            const bool bBody=HostIndex==0;
+            S.Count=bBody?1:2;
+            S.Group[0]=bBody?ECardGroup::Body:ECardGroup::Element;S.Group[1]=ECardGroup::Build;
+            for(int32 Index=0;Index<Host.Cards.Num();++Index)
+            {
+                const int32 G=bBody||Host.Cards[Index].Group==ECardGroup::Element?0:1;
+                Faces[G].Add(Index);S.Copies[G]+=Host.Cards[Index].Copies;
+            }
+            int32 PreviewGroup=INDEX_NONE;
+            if(RowPreview.Host==HostIndex&&RowPreview.Slot&&RowPreview.Slot->Fit==LDHUD::ECraftFit::Fits)
+            {
+                const FLDDemoCardDefinition* Card=LDHUD::CardDefinitionOf(Latest.Content,RowPreview.Card);
+                PreviewGroup=!bBody&&Card&&Card->Type==ELDCardType::Element?0:bBody?0:1;
+                Faces[PreviewGroup].Add(INDEX_NONE);
+            }
+            const auto LabelW=[&](int32 G)
+            {
+                const FString Word=G==0?(bBody?TEXT("被动"):TEXT("元素")):TEXT("构筑");
+                return WidthOf(Word,LabelFont)+5.f*U+WidthOf(FString::FromInt(S.Copies[G]),CountFont)+10.f*U;
+            };
+            bool bShow[2]={!Faces[0].IsEmpty(),S.Count>1&&!Faces[1].IsEmpty()};
+            if(!bShow[0]&&!bShow[1]){return;}
+            float Labels=0.f;
+            for(int32 G=0;G<S.Count;++G){if(bShow[G]){Labels+=LabelW(G);}}
+            if(bShow[0]&&bShow[1]){Labels+=StripRule*U;}
+            const float Pitch=StripPitch*U;
+            const int32 Slots=FMath::Max(2,int32((X1-X0-Labels+(StripPitch-StripTile)*U)/Pitch));
+            int32 Room[2]={Faces[0].Num(),Faces[1].Num()};
+            if(bShow[0]&&bShow[1])
+            {
+                Room[0]=FMath::Min(Faces[0].Num(),3);Room[1]=Slots-Room[0];
+                if(Faces[1].Num()<Room[1]){Room[0]=FMath::Min(Faces[0].Num(),Room[0]+Room[1]-Faces[1].Num());Room[1]=Faces[1].Num();}
+                Room[1]=FMath::Max(Room[1],1);
+            }
+            else{Room[bShow[0]?0:1]=Slots;}
+            float X=X0;
+            for(int32 G=0;G<S.Count;++G)
+            {
+                if(!bShow[G]){continue;}
+                if(G==1&&bShow[0]){S.RuleX=X+StripRule*.5f*U;X+=StripRule*U;}
+                S.LabelX[G]=X;X+=LabelW(G);
+                TArray<int32> Kept=Faces[G];
+                const bool bMore=Kept.Num()>Room[G];
+                if(bMore)
+                {
+                    const bool bPreview=Kept.Last()==INDEX_NONE;
+                    Kept.SetNum(FMath::Max(1,Room[G]-1));
+                    if(bPreview){Kept.Last()=INDEX_NONE;}
+                    S.Hidden[G]=Faces[G].Num()-Kept.Num();
+                }
+                for(const int32 Index:Kept)
+                {
+                    const FBox2D Tile=BoxAt(FVector2D(X,Top),FVector2D(StripTile,StripTile)*U);
+                    if(Index==INDEX_NONE){S.Preview=Tile;}else{Add(EHit::Installed,HostIndex,Index,Tile);}
+                    X+=Pitch;
+                }
+                if(bMore){S.More[G]=BoxAt(FVector2D(X,Top),FVector2D(StripTile,StripTile)*U);Add(EHit::More,HostIndex,G,S.More[G]);X+=Pitch;}
+            }
+        };
+        float Y=TableTop*U;
         L.Rows.Init(FBox2D(ForceInit),Ring.Hosts.Num());
+        L.Strips.Init(FLayout::FStrip(),Ring.Hosts.Num());
         for(const int32 HostIndex:{1,2,3,0})
         {
             if(!Ring.Hosts.IsValidIndex(HostIndex)){continue;}
             const FHost& Host=Ring.Hosts[HostIndex];
-            const float H=RowHeight(HostIndex);
-            const FBox2D Row(FVector2D(LX,Y),FVector2D(LX+LW,Y+H*U));
+            const bool bLocked=HostIndex!=0&&(Host.bLocked||Host.Active.IsNone());
+            const float H=(bLocked?LockedBlock:HostIndex==0?BodyBlock:SkillBlock)*U;
+            const FBox2D Row(FVector2D(LX,Y),FVector2D(LX+LW,Y+H));
             L.Rows[HostIndex]=Row;
             Add(EHit::Row,HostIndex,INDEX_NONE,Row);
-            // Its cards, one tile per copy, five to a line (eight on the body row).
-            if(!Host.bLocked)
+            if(!bLocked)
             {
-                const int32 PerLine=HostIndex==0?8:5;
-                const float Top=Y+(HostIndex==0?12.f:48.f)*U;
-                const auto TileAt=[&](int32 Place){return BoxAt(FVector2D(LX+(68.f+(Place%PerLine)*CardPitch)*U,Top+(Place/PerLine)*CardPitch*U),FVector2D(CardSize,CardSize)*U);};
-                // The element cards, the rule (one place), then the other cards.
-                const int32 Rule=HostIndex==0?INDEX_NONE:RuleAfter(Host);
-                int32 Place=0;
-                for(int32 Index=0;Index<Host.Cards.Num();++Index)
+                const float Top=HostIndex==0?float(Row.GetCenter().Y)-StripTile*.5f*U:Y+StripTop*U;
+                LayStrip(HostIndex,LX+ContentX*U,LX+LW-12.f*U,Top);
+            }
+            Y+=H+RowGap*U;
+        }
+        L.Left=FBox2D(FVector2D(LX,HeadTop*U),FVector2D(LX+LW,Y-RowGap*U));
+    }
+    // The right wing: the tab bar and the tab's body.
+    const float RX=float(L.Size.X)-(WingEdge+WingWidth)*U,RW=WingWidth*U;
+    {
+        const float TW=(RW-3.f*TabGap*U)/4.f;
+        for(int32 Index=0;Index<4;++Index){Add(EHit::Tab,INDEX_NONE,Index,BoxAt(FVector2D(RX+Index*(TW+TabGap*U),HeadTop*U),FVector2D(TW,TabHeight*U)));}
+        float Y=BodyTop*U;
+        L.BodyTop=Y;
+        if(Tab==ETab::Offers)
+        {
+            // Every batch open when they fit; else the later ones fold to a line; past that, pages.
+            TArray<bool> Open;
+            for(int32 Index=0;Index<Shown.Num();++Index){Open.Add(IsExpanded(Index));}
+            const auto HeightOf=[&](int32 Index){return ((Open[Index]?OpenBatch:FoldedBatch)+BatchGap)*U;};
+            const auto Total=[&]{float T=0.f;for(int32 Index=0;Index<Open.Num();++Index){T+=HeightOf(Index);}return T;};
+            for(int32 Index=Open.Num()-1;Index>0&&Y+Total()>Floor+BatchGap*U;--Index){Open[Index]=false;}
+            BatchPages.Reset();BatchPages.Add(0);
+            if(Y+Total()>Floor+BatchGap*U)
+            {
+                const float Limit=Floor-(PageBar+4.f)*U+BatchGap*U;
+                float At=Y;
+                for(int32 Index=0;Index<Open.Num();++Index)
                 {
-                    for(int32 Copy=0;Copy<Host.Cards[Index].Copies;++Copy,++Place)
-                    {
-                        if(Place==Rule){L.Rules.Add(TileAt(Place));++Place;}
-                        Add(EHit::Installed,HostIndex,Index,TileAt(Place));
-                    }
+                    if(At+HeightOf(Index)>Limit&&Index>BatchPages.Last()){BatchPages.Add(Index);At=Y;}
+                    At+=HeightOf(Index);
                 }
             }
-            // The open delivery strip: four tiles under the cards.
-            if(PickerHost==HostIndex)
+            BatchPage=FMath::Clamp(BatchPage,0,BatchPages.Num()-1);
+            const int32 From=BatchPages[BatchPage],To=BatchPages.IsValidIndex(BatchPage+1)?BatchPages[BatchPage+1]:Shown.Num();
+            const FSlateFontInfo PillFont=Face(EFace::Bold,15.f,F),PillFigure=Face(EFace::Figure,18.f,F);
+            for(int32 Index=From;Index<To;++Index)
             {
-                if(const LDHUD::FDeliveryPicker* Picker=PickerOf(HostIndex))
+                const float H=(Open[Index]?OpenBatch:FoldedBatch)*U;
+                const FBox2D Plate(FVector2D(RX,Y),FVector2D(RX+RW,Y+H));
+                L.Batches.Add(Plate);
+                const FBatch& Batch=*BatchOf(Index);
+                const float HeadH=(Open[Index]?BatchHead:FoldedBatch)*U;
+                Add(EHit::Batch,Index,INDEX_NONE,FBox2D(Plate.Min,FVector2D(Plate.Max.X,Plate.Min.Y+HeadH)));
+                // The batch's own reroll and stash: with their words when open, icons when folded.
+                const float BH=28.f*U,BY=Plate.Min.Y+(HeadH-BH)*.5f;
+                const float StashW=Open[Index]?30.f*U+WidthOf(TEXT("暂存"),PillFont)+12.f*U:36.f*U;
+                const float RerollW=(Open[Index]?30.f*U+WidthOf(TEXT("重抽"),PillFont)+6.f*U:30.f*U)+WidthOf(FString::FromInt(Ring.Rerolls),PillFigure)+12.f*U;
+                const FBox2D Stash(FVector2D(Plate.Max.X-StashW,BY),FVector2D(Plate.Max.X,BY+BH));
+                Add(EHit::Stash,Index,INDEX_NONE,Stash);
+                Add(EHit::Reroll,Index,INDEX_NONE,FBox2D(FVector2D(Stash.Min.X-6.f*U-RerollW,BY),FVector2D(Stash.Min.X-6.f*U,BY+BH)));
+                const float CellW=(RW-16.f*U)/3.f;
+                for(int32 Option=0;Option<Batch.Options.Num()&&Option<3;++Option)
+                {
+                    const FBox2D Cell=Open[Index]
+                        ?BoxAt(FVector2D(RX+Option*(CellW+8.f*U),Y+BatchHead*U),FVector2D(CellW,OptionCell*U))
+                        :BoxAt(FVector2D(RX+(126.f+Option*106.f)*U,Y+5.f*U),FVector2D(100.f,40.f)*U);
+                    Add(EHit::Option,Index,Option,Cell);
+                }
+                Y+=H+BatchGap*U;
+            }
+            if(BatchPages.Num()>1)
+            {
+                const float PY=Floor-PageBar*U;
+                L.PageBar=FBox2D(FVector2D(RX,PY),FVector2D(RX+RW,PY+PageBar*U));
+                Add(EHit::Page,INDEX_NONE,-1,BoxAt(FVector2D(RX+RW-120.f*U,PY),FVector2D(36.f,PageBar)*U));
+                Add(EHit::Page,INDEX_NONE,1,BoxAt(FVector2D(RX+RW-36.f*U,PY),FVector2D(36.f,PageBar)*U));
+                Y=PY+PageBar*U;
+            }
+        }
+        else if(Tab==ETab::Library)
+        {
+            // The outlet first (sell the marked cards, or trade three), then the grid by group; a full library takes smaller
+            // cells (icons only) rather than scrolling.
+            const float BW=124.f*U,BH=28.f*U,BY=Y+(ActionLine*U-BH)*.5f;
+            Add(EHit::Trade,INDEX_NONE,INDEX_NONE,FBox2D(FVector2D(RX+RW-BW,BY),FVector2D(RX+RW,BY+BH)));
+            Add(EHit::Sell,INDEX_NONE,INDEX_NONE,FBox2D(FVector2D(RX+RW-8.f*U-2.f*BW,BY),FVector2D(RX+RW-8.f*U-BW,BY+BH)));
+            Y+=(ActionLine+4.f)*U;
+            int32 Columns=6;float Cell=86.f;
+            for(const FIntPoint& Size:{FIntPoint(6,86),FIntPoint(8,64),FIntPoint(10,50)})
+            {
+                Columns=Size.X;Cell=float(Size.Y);
+                if(Y+LibraryHeight(Ring.Hand,Columns,Cell)*U<=Floor+LibraryGap*U){break;}
+            }
+            const float CellW=(RW-(Columns-1)*LibraryGap*U)/Columns,Pitch=(Cell+LibraryGap)*U;
+            const float MarkSize=(Cell>=80.f?22.f:16.f)*U;
+            int32 Column=0;
+            for(int32 Index=0;Index<Ring.Hand.Num();++Index)
+            {
+                const ECardGroup Group=Ring.Hand[Index].Group;
+                if(Index==0||Ring.Hand[Index-1].Group!=Group)
+                {
+                    if(Column>0){Y+=Pitch;Column=0;}
+                    FLayout::FGroupHead& Head=L.Groups.AddDefaulted_GetRef();
+                    Head.Box=FBox2D(FVector2D(RX,Y),FVector2D(RX+RW,Y+GroupHead*U));Head.Group=Group;
+                    for(const FCard& Card:Ring.Hand){Head.Count+=Card.Group==Group?Card.Copies:0;}
+                    Y+=GroupHead*U;
+                }
+                const FBox2D Box=BoxAt(FVector2D(RX+Column*(CellW+LibraryGap*U),Y),FVector2D(CellW,Cell*U));
+                Add(EHit::Hand,INDEX_NONE,Index,Box);
+                Add(EHit::Mark,INDEX_NONE,Index,BoxAt(Box.Min+FVector2D(3.f,3.f)*U,FVector2D(MarkSize,MarkSize)));
+                if(++Column==Columns){Column=0;Y+=Pitch;}
+            }
+            if(Column>0){Y+=Pitch;}
+        }
+        else if(Tab==ETab::Shop)
+        {
+            // The refresh on the first line, then the shelf one item to a line.
+            if(Ring.bShop)
+            {
+                const float BW=26.f*U+18.f*F+WidthOf(FString::Printf(TEXT("◆%d"),Ring.RefreshPrice),Face(EFace::Figure,18.f,F)),BH=28.f*U;
+                const float BY=Y+(ActionLine*U-BH)*.5f;
+                Add(EHit::ShopRefresh,INDEX_NONE,INDEX_NONE,FBox2D(FVector2D(RX+RW-BW,BY),FVector2D(RX+RW,BY+BH)));
+                Y+=(ActionLine+4.f)*U;
+                for(int32 Item=0;Item<Ring.Shop.Num();++Item)
+                {
+                    const FBox2D Cell=BoxAt(FVector2D(RX,Y),FVector2D(RW,ShopRow*U));
+                    if(Cell.Max.Y>Floor){break;}
+                    Add(EHit::Shop,INDEX_NONE,Item,Cell);
+                    Y+=(ShopRow+ShopGap)*U;
+                }
+            }
+            else{Y+=ActionLine*U;}
+        }
+        else if(Ring.Hosts.IsValidIndex(DetailHost))
+        {
+            // The detail: the skill's head, its delivery choice, its description, then every card one tile per copy.
+            const FHost& Host=Ring.Hosts[DetailHost];
+            L.DetailHead=BoxAt(FVector2D(RX,Y),FVector2D(RW,56.f*U));
+            Y+=64.f*U;
+            const bool bLocked=DetailHost!=0&&(Host.bLocked||Host.Active.IsNone());
+            if(!bLocked)
+            {
+                if(const LDHUD::FDeliveryPicker* Picker=DetailHost!=0?PickerOf(DetailHost):nullptr;Picker&&Picker->bShown&&!Picker->bLocked)
                 {
                     for(int32 Index=0;Index<Picker->Options.Num();++Index)
                     {
-                        Add(EHit::Delivery,HostIndex,Index,BoxAt(FVector2D(LX+(68.f+Index*56.f)*U,Row.Max.Y-58.f*U),FVector2D(48.f,48.f)*U));
+                        Add(EHit::Delivery,DetailHost,Index,BoxAt(FVector2D(RX+Index*58.f*U,Y+22.f*U),FVector2D(48.f,48.f)*U));
                     }
+                    Y+=(22.f+48.f+12.f)*U;
                 }
-            }
-            Y+=(H+RowGap)*U;
-        }
-        L.Left=FBox2D(FVector2D(LX,HeadTop*U),FVector2D(LX+LW,Y));
-        // The respec at the header's right end, beside the unspent points.
-        Add(EHit::Respec,INDEX_NONE,INDEX_NONE,BoxAt(FVector2D(LX+LW-40.f*U,(HeadTop+5.f)*U),FVector2D(40.f,30.f)*U));
-    }
-    // The right wing: the batches, the library and the shop, stacked; what does not fit folds to its header line.
-    const float RX=float(L.Size.X)-(WingEdge+WingWidth)*U,RW=WingWidth*U;
-    {
-        float Y=HeadTop*U;
-        const auto Buttons=[&](const FBox2D& Plate,int32 ShownIndex,bool bOpen)
-        {
-            const float BY=Plate.Min.Y+(bOpen?6.f:11.f)*U;
-            const float RerollW=22.f*U+20.f*F+WidthOf(FString::FromInt(Ring.Rerolls),Face(EFace::Figure,19.f,F));
-            const FBox2D Stash(FVector2D(Plate.Max.X-10.f*U-42.f*U,BY),FVector2D(Plate.Max.X-10.f*U,BY+30.f*U));
-            const FBox2D Reroll(FVector2D(Stash.Min.X-6.f*U-RerollW,BY),FVector2D(Stash.Min.X-6.f*U,BY+30.f*U));
-            Add(EHit::Stash,ShownIndex,INDEX_NONE,Stash);
-            Add(EHit::Reroll,ShownIndex,INDEX_NONE,Reroll);
-        };
-        TArray<bool> Open;
-        for(int32 Index=0;Index<Shown.Num();++Index){Open.Add(IsExpanded(Index));}
-        const bool bLibrary=!Ring.Hand.IsEmpty(),bShop=Ring.bShop;
-        bLibraryShown=bLibrary&&bLibraryOpen;
-        bShopShown=bShop&&bShopOpen;
-        const int32 ShopLines=FMath::DivideAndRoundUp(Ring.Shop.Num(),ShopColumns);
-        const auto Fits=[&]
-        {
-            float H=0.f;
-            for(const bool bOpen:Open){H+=(bOpen?OpenBatch:FoldedBatch)+BatchGap;}
-            if(bLibrary){H+=SectionGap+SectionHead+(bLibraryShown?4.f+LibraryHeight(Ring.Hand):0.f);}
-            if(bShop){H+=SectionGap+SectionHead+(bShopShown?4.f+ShopLines*(ShopRow+ShopGap):0.f);}
-            return Y+H*U<=Floor;
-        };
-        // Zero scroll: the section opened last keeps its room; the others fold first (the open batches from the last).
-        const auto FoldBatches=[&]{for(int32 Index=Open.Num()-1;Index>0&&!Fits();--Index){Open[Index]=false;}};
-        const auto FoldLibrary=[&]{if(!Fits()){bLibraryShown=false;}};
-        const auto FoldShop=[&]{if(!Fits()){bShopShown=false;}};
-        switch(OpenSection)
-        {
-        case ESection::Library: FoldShop();FoldBatches();FoldLibrary();break;
-        case ESection::Shop: FoldLibrary();FoldBatches();FoldShop();break;
-        default: FoldLibrary();FoldShop();FoldBatches();break;
-        }
-        // The batches: the open ones as three cards, the folded ones as a line; each folds on its head.
-        for(int32 Index=0;Index<Shown.Num();++Index)
-        {
-            const float H=(Open[Index]?OpenBatch:FoldedBatch)*U;
-            if(Y+H>Floor){break;}
-            const FBox2D Plate(FVector2D(RX,Y),FVector2D(RX+RW,Y+H));
-            L.Batches.Add(Plate);
-            const FBatch& Batch=*BatchOf(Index);
-            // The head folds the batch; its buttons and options lie over it (the last laid out takes the pointer).
-            Add(EHit::Batch,Index,INDEX_NONE,FBox2D(Plate.Min,FVector2D(Plate.Max.X,Plate.Min.Y+(Open[Index]?40.f:FoldedBatch)*U)));
-            Buttons(Plate,Index,Open[Index]);
-            for(int32 Option=0;Option<Batch.Options.Num()&&Option<3;++Option)
-            {
-                const FBox2D Cell=Open[Index]
-                    ?BoxAt(FVector2D(RX+(8.f+Option*196.f)*U,Y+42.f*U),FVector2D(188.f,182.f)*U)
-                    :BoxAt(FVector2D(RX+(150.f+Option*106.f)*U,Y+6.f*U),FVector2D(100.f,40.f)*U);
-                Add(EHit::Option,Index,Option,Cell);
-            }
-            Y+=H+BatchGap*U;
-        }
-        // The library: its header (fold, count, and the outlet: sell the marked cards or trade three), then a grid by group.
-        if(bLibrary)
-        {
-            Y+=(Shown.IsEmpty()?0.f:SectionGap-BatchGap)*U;
-            L.LibraryHead=FBox2D(FVector2D(RX,Y),FVector2D(RX+RW,Y+SectionHead*U));
-            Add(EHit::Library,INDEX_NONE,INDEX_NONE,L.LibraryHead);
-            if(bLibraryShown)
-            {
-                const float BW=124.f*U,BH=28.f*U,BY=Y+(SectionHead*U-BH)*.5f;
-                Add(EHit::Trade,INDEX_NONE,INDEX_NONE,FBox2D(FVector2D(RX+RW-BW,BY),FVector2D(RX+RW,BY+BH)));
-                Add(EHit::Sell,INDEX_NONE,INDEX_NONE,FBox2D(FVector2D(RX+RW-8.f*U-2.f*BW,BY),FVector2D(RX+RW-8.f*U-BW,BY+BH)));
-            }
-            Y+=SectionHead*U;
-            if(bLibraryShown)
-            {
-                Y+=4.f*U;
-                const float CellW=(RW-(LibraryColumns-1)*LibraryGap*U)/LibraryColumns,Pitch=(LibraryCell+LibraryGap)*U;
-                int32 Column=0;
-                for(int32 Index=0;Index<Ring.Hand.Num();++Index)
+                const FInfo Info=InfoOf(FHit{EHit::Row,DetailHost,INDEX_NONE});
+                L.DetailTextTop=Y;
+                TArray<FString> Parts;
+                Info.Body.ParseIntoArrayLines(Parts);
+                for(const FString& Part:Parts){L.DetailText.Append(LDRingPaint::Wrap(Part,Face(EFace::Regular,16.f,F),RW,2));}
+                Y+=L.DetailText.Num()*22.f*F+(L.DetailText.IsEmpty()?0.f:10.f*U);
+                const auto Group=[&](ECardGroup Kind)
                 {
-                    const ECardGroup Group=Ring.Hand[Index].Group;
-                    if(Index==0||Ring.Hand[Index-1].Group!=Group)
+                    int32 Copies=0;
+                    for(const FCard& Card:Host.Cards){Copies+=(DetailHost==0||Card.Group==ECardGroup::Element)==(Kind!=ECardGroup::Build)?Card.Copies:0;}
+                    if(Copies==0){return;}
+                    FLayout::FGroupHead& Head=L.Groups.AddDefaulted_GetRef();
+                    Head.Box=FBox2D(FVector2D(RX,Y),FVector2D(RX+RW,Y+GroupHead*U));Head.Group=Kind;Head.Count=Copies;
+                    Y+=GroupHead*U;
+                    const int32 PerLine=FMath::Max(1,int32((RW+(DetailPitch-DetailTile)*U)/(DetailPitch*U)));
+                    int32 Place=0;
+                    for(int32 Index=0;Index<Host.Cards.Num();++Index)
                     {
-                        if(Column>0){Y+=Pitch;Column=0;}
-                        FLayout::FGroupHead& Head=L.Groups.AddDefaulted_GetRef();
-                        Head.Box=FBox2D(FVector2D(RX,Y),FVector2D(RX+RW,Y+GroupHead*U));Head.Group=Group;
-                        for(const FCard& Card:Ring.Hand){Head.Count+=Card.Group==Group?Card.Copies:0;}
-                        Y+=GroupHead*U;
+                        const FCard& Card=Host.Cards[Index];
+                        if((DetailHost==0||Card.Group==ECardGroup::Element)!=(Kind!=ECardGroup::Build)){continue;}
+                        for(int32 Copy=0;Copy<Card.Copies;++Copy,++Place)
+                        {
+                            Add(EHit::Installed,DetailHost,Index,BoxAt(FVector2D(RX+(Place%PerLine)*DetailPitch*U,Y+(Place/PerLine)*DetailPitch*U),FVector2D(DetailTile,DetailTile)*U));
+                        }
                     }
-                    const FBox2D Cell=BoxAt(FVector2D(RX+Column*(CellW+LibraryGap*U),Y),FVector2D(CellW,LibraryCell*U));
-                    Add(EHit::Hand,INDEX_NONE,Index,Cell);
-                    Add(EHit::Mark,INDEX_NONE,Index,BoxAt(Cell.Min+FVector2D(4.f,4.f)*U,FVector2D(22.f,22.f)*U));
-                    if(++Column==LibraryColumns){Column=0;Y+=Pitch;}
-                }
-                if(Column>0){Y+=Pitch;}
+                    Y+=FMath::DivideAndRoundUp(Place,PerLine)*DetailPitch*U+6.f*U;
+                };
+                if(DetailHost==0){Group(ECardGroup::Body);}else{Group(ECardGroup::Element);Group(ECardGroup::Build);}
             }
         }
-        // The shop: its header (fold, the refresh), then the shelf two to a line.
-        if(bShop)
-        {
-            Y+=(SectionGap-(bLibraryShown?LibraryGap:0.f))*U;
-            L.ShopHead=FBox2D(FVector2D(RX,Y),FVector2D(RX+RW,Y+SectionHead*U));
-            Add(EHit::ShopHead,INDEX_NONE,INDEX_NONE,L.ShopHead);
-            if(bShopShown)
-            {
-                const float BW=26.f*U+18.f*F+WidthOf(FString::Printf(TEXT("◆%d"),Ring.RefreshPrice),Face(EFace::Figure,18.f,F)),BH=28.f*U;
-                const float BY=Y+(SectionHead*U-BH)*.5f;
-                Add(EHit::ShopRefresh,INDEX_NONE,INDEX_NONE,FBox2D(FVector2D(RX+RW-BW,BY),FVector2D(RX+RW,BY+BH)));
-            }
-            Y+=SectionHead*U;
-            if(bShopShown)
-            {
-                Y+=4.f*U;
-                const float CellW=(RW-(ShopColumns-1)*ShopGap*U)/ShopColumns;
-                for(int32 Item=0;Item<Ring.Shop.Num();++Item)
-                {
-                    const FBox2D Cell=BoxAt(FVector2D(RX+(Item%ShopColumns)*(CellW+ShopGap*U),Y+(Item/ShopColumns)*(ShopRow+ShopGap)*U),FVector2D(CellW,ShopRow*U));
-                    if(Cell.Max.Y>Floor){break;}
-                    Add(EHit::Shop,INDEX_NONE,Item,Cell);
-                }
-                Y+=ShopLines*(ShopRow+ShopGap)*U;
-            }
-        }
-        L.Right=FBox2D(FVector2D(RX,HeadTop*U),FVector2D(RX+RW,FMath::Max(Y,(HeadTop+SectionHead)*U)));
+        L.Right=FBox2D(FVector2D(RX,HeadTop*U),FVector2D(RX+RW,FMath::Max(Y,(HeadTop+TabHeight)*U)));
     }
     LayoutCard();
 }
@@ -1062,8 +1221,8 @@ ULDWorkshop::FHit ULDWorkshop::HitAt(FVector2D Local) const
     for(int32 Index=Layout.Boxes.Num()-1;Index>=0;--Index)
     {
         const FBoxHit& Each=Layout.Boxes[Index];
-        if(!Each.Box.IsInsideOrOn(Local)){continue;}
-        if(Each.Hit.Kind==EHit::Stat&&Layout.RingOuter>0.f&&RingStatAt(Local)!=Each.Hit.Index){continue;}
+        if(!Each.Box.IsInsideOrOn(Local)||(Each.bBoard&&!IsOpen())){continue;}
+        if(Each.Hit.Kind==EHit::Stat&&!Each.bBoard&&Layout.RingOuter>0.f&&RingStatAt(Local)!=Each.Hit.Index){continue;}
         return Each.Hit;
     }
     return FHit();
@@ -1122,7 +1281,7 @@ TArray<FString> ULDWorkshop::LayoutProblems() const
             }
         }
         for(int32 A=0;A+1<L.Batches.Num();++A){if(Touches(L.Batches[A],L.Batches[A+1])){Out.Add(FString::Printf(TEXT("batches %d and %d overlap"),A,A+1));}}
-        if(L.Batches.Num()<Shown.Num()){Out.Add(FString::Printf(TEXT("%d batches do not fit"),Shown.Num()-L.Batches.Num()));}
+        if(Tab==ETab::Offers&&BatchPages.Num()<=1&&L.Batches.Num()<Shown.Num()){Out.Add(FString::Printf(TEXT("%d batches do not fit"),Shown.Num()-L.Batches.Num()));}
         if(L.Card.bIsValid)
         {
             if(!Screen.IsInsideOrOn(L.Card.Min)||!Screen.IsInsideOrOn(L.Card.Max)){Out.Add(TEXT("the hover card leaves the screen"));}
@@ -1205,12 +1364,7 @@ bool ULDWorkshop::SelectHand(int32 Index)
     if(!Ring.Hand.IsValidIndex(Index)){Selected=NAME_None;return false;}
     Selected=Ring.Hand[Index].Key;return true;
 }
-void ULDWorkshop::ShowSection(ESection Next)
-{
-    OpenSection=Next;
-    if(Next==ESection::Library){bLibraryOpen=true;}
-    if(Next==ESection::Shop){bShopOpen=true;}
-}
+void ULDWorkshop::ShowTab(ETab Next){SetTab(Next,true);TabAt=-1.;}
 void ULDWorkshop::ExpandBatch(int32 ShownIndex,bool bOpen){if(const FBatch* Batch=BatchOf(ShownIndex)){Folded.Add(Batch->Offer,bOpen);}}
 void ULDWorkshop::PinDrag(int32 ShownIndex,int32 Option,int32 OverHost)
 {
@@ -1307,7 +1461,8 @@ bool ULDWorkshop::HandleKey(const FKey& Key,bool bAlt)
 {
     const int32 Index=Key==EKeys::One||Key==EKeys::NumPadOne?0:Key==EKeys::Two||Key==EKeys::NumPadTwo?1:Key==EKeys::Three||Key==EKeys::NumPadThree?2:INDEX_NONE;
     if(Index==INDEX_NONE||!Ring.bValid||!IsOpen()){return false;}
-    // The first open batch takes the key.
+    // The first open batch on the batches tab takes the key.
+    if(Tab!=ETab::Offers){return false;}
     for(int32 ShownIndex=0;ShownIndex<Shown.Num();++ShownIndex)
     {
         if(!IsExpanded(ShownIndex)){continue;}
@@ -1423,17 +1578,21 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     ULDComponentStorage* Cards=Storage.Get();
     ULDChoicesPanel* Tray=Choices.Get();
     const FCard* Held=SelectedCard();
-    if(Hit.Kind!=EHit::Delivery&&Hit.Kind!=EHit::Row){PickerHost=INDEX_NONE;}
     switch(Hit.Kind)
     {
+    case EHit::Tab:
+        if(Hit.Index>=0&&Hit.Index<=int32(ETab::Detail)){SetTab(ETab(Hit.Index),true);LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);}
+        return;
+    case EHit::More:
+        // The cards past a strip's room: the skill's detail shows them all.
+        DetailHost=Hit.Host;SetTab(ETab::Detail,true);LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+        return;
+    case EHit::Page:
+        BatchPage=FMath::Clamp(BatchPage+Hit.Index,0,FMath::Max(0,BatchPages.Num()-1));TabAt=UiNow();AnimUntil=FMath::Max(AnimUntil,TabAt+TabTime);
+        LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+        return;
     case EHit::Batch:
-        if(const FBatch* Batch=BatchOf(Hit.Host))
-        {
-            const bool bOpen=!IsExpanded(Hit.Host);
-            Folded.Add(Batch->Offer,bOpen);
-            if(bOpen){OpenSection=ESection::Batches;}
-            LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
-        }
+        if(const FBatch* Batch=BatchOf(Hit.Host)){Folded.Add(Batch->Offer,!IsExpanded(Hit.Host));LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);}
         return;
     case EHit::Reroll: if(const FBatch* Batch=BatchOf(Hit.Host);Batch&&Tray){Tray->RerollCards(Batch->Offer);}return;
     case EHit::Stash:
@@ -1454,17 +1613,6 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         Tray->PickCard(Batch->Offer,Hit.Index,!bRight);
         return;
     }
-    // A section header shows its section (and keeps it open when the wing is short), or folds it when shown.
-    case EHit::Library:
-        bLibraryOpen=!bLibraryShown;
-        OpenSection=bLibraryOpen?ESection::Library:ESection::Batches;
-        LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
-        return;
-    case EHit::ShopHead:
-        bShopOpen=!bShopShown;
-        OpenSection=bShopOpen?ESection::Shop:ESection::Batches;
-        LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
-        return;
     case EHit::Hand:
         if(!Ring.Hand.IsValidIndex(Hit.Index)){return;}
         if(bRight){Selected=NAME_None;return;}
@@ -1486,13 +1634,10 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         const FHost& Host=Ring.Hosts[Hit.Host];
         if(!Held)
         {
-            // Empty-handed: a Q/W/E row's delivery strip opens or folds; a locked one names its rest.
+            // Empty-handed: a skill opens its detail; a locked one names its rest.
             if(Host.bLocked){Tell(FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Host.UnlockRest));return;}
-            if(const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);Picker&&Picker->bShown&&!Picker->bLocked)
-            {
-                PickerHost=PickerHost==Hit.Host?INDEX_NONE:Hit.Host;
-                LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
-            }
+            DetailHost=Hit.Host;SetTab(ETab::Detail,true);
+            LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
             return;
         }
         if(!Cards){return;}
@@ -1508,7 +1653,6 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
             if(Row&&Row->Fit!=LDHUD::ECraftFit::Fits&&Row->Fit!=LDHUD::ECraftFit::Empty){Tell(Row->Reason);return;}
         }
         Cards->DropOn(Selected,Host.Column,NAME_None);
-        PickerHost=INDEX_NONE;
         return;
     }
     case EHit::Delivery:
@@ -1517,7 +1661,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);
         if(!Tray||bRight||!Picker||!Picker->Options.IsValidIndex(Hit.Index)){return;}
         const LDHUD::FDeliveryOption& Option=Picker->Options[Hit.Index];
-        if(!Option.bCurrent){Tray->SetDelivery(Picker->Slot,Option.Row);PickerHost=INDEX_NONE;}
+        if(!Option.bCurrent){Tray->SetDelivery(Picker->Slot,Option.Row);}
         return;
     }
     case EHit::Installed:
@@ -1711,6 +1855,20 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             else if(Host.bLocked){Out.Name=Host.Key;Out.Body=FString::Printf(TEXT("R%d 休息时解锁。"),Host.UnlockRest);}
         }
         break;
+    case EHit::Reroll:
+        Out.Name=TEXT("重抽");Out.Kind=FString::Printf(TEXT("剩 %d 次"),Ring.Rerolls);
+        Out.Body=TEXT("只换这一批的候选牌；次数所有批次共用。");
+        break;
+    case EHit::Stash:
+        Out.Name=TEXT("暂存");Out.Body=TEXT("这一批移到最后并收起，牌不会丢，之后随时再领。");
+        break;
+    case EHit::More:
+        if(Ring.Hosts.IsValidIndex(Hit.Host)&&Layout.Strips.IsValidIndex(Hit.Host)&&Hit.Index>=0&&Hit.Index<2)
+        {
+            Out.Name=FString::Printf(TEXT("还有 %d 张"),Layout.Strips[Hit.Host].Hidden[Hit.Index]);
+            Out.Body=TEXT("点开详情看这个技能的全部牌。");
+        }
+        break;
     case EHit::Stat:
         if(IsOpen()&&Ring.Stats.IsValidIndex(Hit.Index)&&Content)
         {
@@ -1864,19 +2022,76 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
 
 namespace
 {
-// A right-wing section's header line: the fold mark, the section's icon and its figure over a fading hairline; returns where
-// the figure ends.
-float PaintSectionHead(FPainter& P,const FBox2D& Head,float U,float F,bool bOpen,bool bHot,EIcon Icon,const FString& Figure)
+// A skill's numbers right-aligned at Right on the line centred at Y: 劲 (gold), 吟唱 and the cooldown with its castability
+// mark. A preview (Change) writes "old→new" with the new value in ember; Pulse (a confirmed change) flashes the figures ember
+// and lifts them a little. Returns the cluster's left edge.
+float PaintNumbers(FPainter& P,const FHost& Host,const LDHUD::FCraftSlotPreview* Change,float Pulse,float Right,float Y,float U,float F)
+{
+    FString Cost=Points(Host.CostP2),CostTo,Cooldown=Seconds(Host.CooldownMs),CooldownTo,Windup=WindupText(Host.WindupMs),WindupTo;
+    if(Change)
+    {
+        for(const FString& Each:Change->Changes)
+        {
+            FString From,To;
+            if(Each.StartsWith(TEXT("劲耗"))&&Each.Split(TEXT("→"),&From,&To)){CostTo=To.TrimStartAndEnd();}
+            else if(Each.StartsWith(LDTerms::WorkshopCooldown)&&Each.Split(TEXT("→"),&From,&To)){CooldownTo=To.TrimStartAndEnd();}
+            else if(Each.StartsWith(TEXT("前摇")))
+            {
+                // "前摇 +0.15s": the windup after it.
+                FString Step=Each.Mid(2).TrimStartAndEnd();Step.RemoveFromEnd(TEXT("s"));
+                const double Delta=FCString::Atod(*Step.Replace(TEXT("+"),TEXT("")));
+                if(Delta!=0.){WindupTo=WindupText(FMath::Max<int64>(0,Host.WindupMs+int64(FMath::RoundToDouble(Delta*1000.))));}
+            }
+        }
+    }
+    const FSlateFontInfo Label=Face(EFace::Regular,15.f,F);
+    float X=Right;
+    const float Mark=18.f*U;
+    PaintCheck(P,FVector2D(X-Mark,Y-Mark*.5f),Mark,Host.bCastable,Host.bCastable?Glass::Mist:LDBroadcast::LiveRed);
+    X-=Mark+8.f*U;
+    const auto Pair=[&](const FString& Word,const FString& Value,const FString& To,const FLinearColor& Ink)
+    {
+        const FSlateFontInfo Figure=Face(EFace::Figure,22.f*(1.f+.16f*Pulse),F);
+        const FLinearColor Shown=LDRingPaint::Mix(Ink,Glass::Ember,Pulse);
+        if(!To.IsEmpty()&&To!=Value)
+        {
+            X-=float(P.Text(To,FVector2D(X,Y),Figure,Glass::Ember,FVector2D(1.,.5)).X);
+            X-=float(P.Text(Value+TEXT("→"),FVector2D(X,Y),Face(EFace::Figure,18.f,F),Glass::Mist,FVector2D(1.,.5)).X);
+        }
+        else{X-=float(P.Text(Value,FVector2D(X,Y),Figure,Shown,FVector2D(1.,.5)).X);}
+        X-=4.f*U;
+        X-=float(P.Text(Word,FVector2D(X,Y+1.f*U),Label,Glass::Dim,FVector2D(1.,.5)).X);
+        X-=14.f*U;
+    };
+    Pair(TEXT("冷却"),Cooldown,CooldownTo,Glass::Ice);
+    Pair(TEXT("吟唱"),Windup,WindupTo,Glass::Ice);
+    Pair(TEXT("劲"),Cost,CostTo,LDBroadcast::Gold);
+    return X+14.f*U;
+}
+// A key cap: the key in ink on ice (a locked one dim), rounded.
+void PaintKeyCap(FPainter& P,const FBox2D& Box,const FString& Key,bool bBody,bool bLocked,float U,float F)
+{
+    TArray<FVector2D> Cap=RoundRect(Box,6.f*U);Cap.Pop();
+    P.Fill(Cap,bLocked?Glass::Lift.CopyWithNewOpacity(.7f):Glass::Ice);
+    const float Size=FMath::Min(float(Box.GetSize().Y)*.62f,40.f*U)/FMath::Max(F,.01f);
+    P.Text(Key,Box.GetCenter(),bBody?Face(EFace::Heavy,Size*.62f,F):Face(EFace::Figure,Size,F),bLocked?Glass::Mist:LDBroadcast::Ink,FVector2D(.5,.5));
+}
+// A skill's icon in a rounded glass square (its name's first character when its picture is pending).
+void PaintSkillIcon(FPainter& P,const FBox2D& Box,const FString& IconId,const FString& Name,float U)
+{
+    TArray<FVector2D> Shape=RoundRect(Box,6.f*U);Shape.Pop();
+    P.Fill(Shape,Glass::Deep.CopyWithNewOpacity(.8f));
+    UTexture2D* Icon=IconId.IsEmpty()||LDUIIcons::IsPendingArt(IconId)?nullptr:LDUIIcons::Find(IconId);
+    if(Icon){P.Image(Icon,Box,FLinearColor::White,&Shape);}
+    else if(!Name.IsEmpty()){P.Text(Name.Left(1),Box.GetCenter(),Face(EFace::Heavy,float(Box.GetSize().Y)*.5f/FMath::Max(U,.01f),U),Glass::Ice,FVector2D(.5,.5));}
+    Glass::Rim(P,Box,U,1.f,Glass::Ice.CopyWithNewOpacity(.22f),6.f);
+}
+// A group heading (元素牌 · 3) over a hairline that fades to the right.
+void PaintGroupHead(FPainter& P,const FBox2D& Head,ECardGroup Group,int32 Count,float U,float F)
 {
     const float Y=float(Head.GetCenter().Y);
-    float X=float(Head.Min.X)+2.f*U;
-    PaintFold(P,FVector2D(X+5.f*U,Y),9.f*U,bOpen,bHot?Glass::Ice:Glass::Mist);X+=18.f*U;
-    PaintIcon(P,Icon,FVector2D(X,Y-10.f*F),20.f*F,bHot?Glass::Ice:Glass::Ice.CopyWithNewOpacity(.85f));
-    X+=20.f*F*IconWidth(Icon)+8.f*F;
-    if(!Figure.IsEmpty()){X+=float(P.Text(Figure,FVector2D(X,Y),Face(EFace::Figure,22.f,F),Glass::Ice,FVector2D(0.,.5)).X);}
-    const float Line=float(Head.Max.Y)-1.f*U;
-    P.Stroke({FVector2D(Head.Min.X,Line),FVector2D(Head.Max.X,Line)},1.f*U,Glass::Ice.CopyWithNewOpacity(.16f),false,Glass::Ice.CopyWithNewOpacity(0.f));
-    return X;
+    const float W=float(P.Text(FString::Printf(TEXT("%s · %d"),*GroupTitle(Group),Count),FVector2D(Head.Min.X,Y),Face(EFace::Bold,15.f,F),Glass::Mist,FVector2D(0.,.5)).X);
+    P.Stroke({FVector2D(Head.Min.X+W+10.f*U,Y),FVector2D(Head.Max.X,Y)},1.f*U,Glass::Ice.CopyWithNewOpacity(.14f),false,Glass::Ice.CopyWithNewOpacity(0.f));
 }
 }
 
@@ -1919,169 +2134,215 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
 {
     const FLayout& L=Layout;
     const float U=L.U,F=L.F;
+    const double Now=UiNow();
     const FHit Shown0=Focus();
     const FRowPreview Preview=PreviewOf();
     const bool bAdds=Preview.Slot&&Preview.Slot->Fit==LDHUD::ECraftFit::Fits;
     FName HeldDefinition;
     const uint8 Targets=bDragging||!Selected.IsNone()?HeldTargets(HeldDefinition):0;
     const bool bHolding=bDragging||!Selected.IsNone();
-    // 构筑 n/cap and the capacity ticks (white installed, orange the previewed one).
+    // 构筑 n/cap and its ticks (ice installed, ember the previewed one); the figure pulses when a confirmed card lands.
     {
-        const float X0=float(L.Left.Min.X),Y=(HeadTop+20.f)*U;
-        float X=X0;
-        X+=float(P.Text(TEXT("构筑"),FVector2D(X,Y),Face(EFace::Heavy,28.f,F),LDBroadcast::White,FVector2D(0.,.5)).X)+14.f*U;
+        const float Y=(HeadTop+20.f)*U;
+        float X=float(L.Left.Min.X);
+        X+=float(P.Text(TEXT("构筑"),FVector2D(X,Y),Face(EFace::Heavy,28.f,F),Glass::Ice,FVector2D(0.,.5)).X)+14.f*U;
         const int32 Next=Ring.Installed+(bAdds?1:0);
-        X+=float(P.Text(FString::FromInt(Next),FVector2D(X,Y),Face(EFace::Figure,34.f,F),bAdds?LDBroadcast::Orange:LDBroadcast::White,FVector2D(0.,.5)).X);
-        X+=float(P.Text(FString::Printf(TEXT("/%d"),Ring.Capacity),FVector2D(X,Y+4.f*U),Face(EFace::Figure,22.f,F),LDBroadcast::Grey,FVector2D(0.,.5)).X)+14.f*U;
+        const float Pulse=PulseSince(Now,InstalledAt,PulseTime);
+        X+=float(P.Text(FString::FromInt(Next),FVector2D(X,Y),Face(EFace::Figure,32.f*(1.f+.18f*Pulse),F),
+            bAdds?Glass::Ember:LDRingPaint::Mix(Glass::Ice,Glass::Ember,Pulse),FVector2D(0.,.5)).X);
+        X+=float(P.Text(FString::Printf(TEXT("/%d"),Ring.Capacity),FVector2D(X,Y+4.f*U),Face(EFace::Figure,20.f,F),Glass::Mist,FVector2D(0.,.5)).X)+14.f*U;
         for(int32 Tick=0;Tick<Ring.Capacity;++Tick)
         {
-            const FBox2D Cell(FVector2D(X,Y-10.f*U),FVector2D(X+16.f*U,Y+10.f*U));
-            const TArray<FVector2D> Shape=Lean(Cell,2.f*U,2.f*U);
-            if(Tick<Ring.Installed){P.Fill(Shape,LDBroadcast::White);}
-            else if(Tick<Next){P.Fill(Shape,LDBroadcast::Orange);}
-            else{P.Stroke(Shape,2.f*U,LDBroadcast::Mute,true);}
-            X+=20.f*U;
+            const TArray<FVector2D> Shape=Lean(FBox2D(FVector2D(X,Y-9.f*U),FVector2D(X+14.f*U,Y+9.f*U)),2.f*U,2.f*U);
+            if(Tick<Ring.Installed){P.Fill(Shape,Glass::Ice);}
+            else if(Tick<Next){P.Fill(Shape,Glass::Ember);}
+            else{P.Stroke(Shape,1.5f*U,Glass::Dim,true);}
+            X+=18.f*U;
         }
     }
-    for(int32 HostIndex=0;HostIndex<L.Rows.Num();++HostIndex)
+    for(const int32 HostIndex:{1,2,3,0})
     {
-        if(!L.Rows[HostIndex].bIsValid||!Ring.Hosts.IsValidIndex(HostIndex)){continue;}
+        if(!L.Rows.IsValidIndex(HostIndex)||!L.Rows[HostIndex].bIsValid||!Ring.Hosts.IsValidIndex(HostIndex)){continue;}
         const FBox2D Row=L.Rows[HostIndex];
         const FHost& Host=Ring.Hosts[HostIndex];
-        const bool bSkill=HostIndex>=1&&HostIndex<=3;
+        const bool bSkill=HostIndex!=0;
+        const bool bLocked=bSkill&&(Host.bLocked||Host.Active.IsNone());
         const bool bHot=Preview.Host==HostIndex&&bAdds;
         const bool bTakes=bHolding&&(Targets&(1u<<HostIndex))!=0;
         const bool bRefuses=bHolding&&!bTakes;
+        const bool bPointed=Shown0.Kind==EHit::Row&&Shown0.Host==HostIndex;
+        const bool bDetail=IsOpen()&&Tab==ETab::Detail&&DetailHost==HostIndex;
         const float Saved=P.Opacity;
         if(bRefuses){P.Opacity*=.35f;}
-        Glass::Panel(P,Row,U,bHot?1.f:bTakes||(Shown0.Kind==EHit::Row&&Shown0.Host==HostIndex)?.45f:0.f);
-        // The key block: a keycap inset in the row.
-        const FBox2D KeyBox(Row.Min+FVector2D(6.f,6.f)*U,FVector2D(Row.Min.X+(KeyWidth-2.f)*U,Row.Max.Y-6.f*U));
-        const bool bLocked=bSkill&&(Host.bLocked||Host.Active.IsNone());
-        {
-            TArray<FVector2D> Cap=RoundRect(KeyBox,6.f*U);Cap.Pop();
-            P.Fill(Cap,bLocked?Glass::Lift.CopyWithNewOpacity(.7f):Glass::Ice);
-        }
-        P.Text(HostIndex==0?FString(TEXT("体")):Host.Key,KeyBox.GetCenter(),HostIndex==0?Face(EFace::Heavy,26.f,F):Face(EFace::Figure,44.f,F),
-            bLocked?LDBroadcast::Grey:LDBroadcast::Ink,FVector2D(.5,.5));
+        // A legal target while holding a card stands out; the skill whose detail shows keeps an ice tick on its inner edge.
+        Glass::Panel(P,Row,U,bHot?1.f:bTakes?.7f:bPointed?.45f:0.f);
+        if(bDetail){P.Fill(RectOf(FBox2D(FVector2D(Row.Max.X-3.f*U,Row.Min.Y+10.f*U),FVector2D(Row.Max.X,Row.Max.Y-10.f*U))),Glass::Ice);}
+        const FBox2D KeyBox(Row.Min+FVector2D(6.f,6.f)*U,FVector2D(Row.Min.X+(6.f+KeyCap)*U,Row.Max.Y-6.f*U));
+        PaintKeyCap(P,KeyBox,bSkill?Host.Key:FString(TEXT("体")),!bSkill,bLocked,U,F);
+        const float X0=Row.Min.X+ContentX*U;
         if(bLocked)
         {
-            P.Text(FString::Printf(TEXT("R%d"),Host.UnlockRest),FVector2D(Row.Min.X+68.f*U,Row.GetCenter().Y),Face(EFace::Figure,26.f,F),LDBroadcast::Grey,FVector2D(0.,.5));
+            P.Text(FString::Printf(TEXT("R%d 休息时解锁"),Host.UnlockRest),FVector2D(X0,Row.GetCenter().Y),Face(EFace::Bold,16.f,F),Glass::Dim,FVector2D(0.,.5));
             P.Opacity=Saved;
             continue;
         }
         if(bSkill)
         {
-            // The name and 新; the 劲 cost, the cooldown with its castability, and the previewed change.
-            float X=Row.Min.X+68.f*U;
-            X+=float(P.Text(OneLine(Host.Name,Face(EFace::Heavy,22.f,F),300.f*U),FVector2D(X,Row.Min.Y+10.f*U),Face(EFace::Heavy,22.f,F),LDBroadcast::White).X);
+            // The summary: icon, name (新 when this rest opened it), delivery; the numbers on the right.
+            const FBox2D Icon=BoxAt(FVector2D(X0,Row.Min.Y+8.f*U),FVector2D(44.f,44.f)*U);
+            PaintSkillIcon(P,Icon,Host.IconId,Host.Name,U);
+            const float Pulse=NumbersAt.IsValidIndex(HostIndex)?PulseSince(Now,NumbersAt[HostIndex],PulseTime):0.f;
+            const LDHUD::FCraftSlotPreview* Change=bHot?Preview.Slot:nullptr;
+            const float NumbersLeft=PaintNumbers(P,Host,Change,Pulse,Row.Max.X-14.f*U,Row.Min.Y+20.f*U,U,F);
+            const float NX=float(Icon.Max.X)+12.f*U;
+            const FSlateFontInfo NameFont=Face(EFace::Heavy,20.f,F);
+            const float NameW=float(P.Text(OneLine(Host.Name,NameFont,FMath::Max(40.f*U,NumbersLeft-NX-(Host.bFresh?40.f:16.f)*U)),
+                FVector2D(NX,Row.Min.Y+20.f*U),NameFont,Glass::Ice,FVector2D(0.,.5)).X);
             if(Host.bFresh)
             {
-                const FSlateFontInfo Font=Face(EFace::Heavy,16.f,F);
-                const FBox2D Chip(FVector2D(X+8.f*U,Row.Min.Y+12.f*U),FVector2D(X+8.f*U+WidthOf(TEXT("新"),Font)+14.f*U,Row.Min.Y+36.f*U));
-                P.Fill(RectOf(Chip),LDBroadcast::Orange);P.Text(TEXT("新"),Chip.GetCenter(),Font,LDBroadcast::Ink,FVector2D(.5,.5));
+                const FSlateFontInfo Font=Face(EFace::Heavy,15.f,F);
+                const FBox2D Chip(FVector2D(NX+NameW+8.f*U,Row.Min.Y+10.f*U),FVector2D(NX+NameW+8.f*U+WidthOf(TEXT("新"),Font)+12.f*U,Row.Min.Y+30.f*U));
+                TArray<FVector2D> Shape=RoundRect(Chip,4.f*U);Shape.Pop();
+                P.Fill(Shape,Glass::Ember);P.Text(TEXT("新"),Chip.GetCenter(),Font,LDBroadcast::Ink,FVector2D(.5,.5));
             }
-            const float Right=Row.Min.X+586.f*U;
-            const LDHUD::FCraftSlotPreview* Change=bHot?Preview.Slot:nullptr;
-            FString After;
-            if(Change){for(const FString& Each:Change->Changes){if(Each.StartsWith(TEXT("劲耗"))){After=Each;}}}
-            const FSlateFontInfo Big=Face(EFace::Figure,34.f,F);
-            if(!After.IsEmpty())
+            // The delivery, unless the name already says it.
+            const FString Delivery=LDHUD::DeliveryName(Host.Mode);
+            if(!Delivery.IsEmpty()&&!Host.Name.Contains(Delivery))
             {
-                // "劲耗 35 → 43": the old number grey with its arrow, the new one orange.
-                FString From,To;
-                After.Replace(TEXT("劲耗"),TEXT("")).Split(TEXT("→"),&From,&To);
-                From.TrimStartAndEndInline();To.TrimStartAndEndInline();
-                const float ToW=WidthOf(To,Big);
-                P.Text(To,FVector2D(Right,Row.Min.Y+30.f*U),Big,LDBroadcast::Orange,FVector2D(1.,.5));
-                const float FromW=float(P.Text(From+TEXT("→"),FVector2D(Right-ToW,Row.Min.Y+30.f*U),Big,LDBroadcast::Grey,FVector2D(1.,.5)).X);
-                P.Text(TEXT("劲"),FVector2D(Right-ToW-FromW-8.f*U,Row.Min.Y+32.f*U),Face(EFace::Bold,18.f,F),LDBroadcast::Grey,FVector2D(1.,.5));
+                const FSlateFontInfo Font=Face(EFace::Bold,15.f,F);
+                const FBox2D Chip(FVector2D(NX,Row.Min.Y+36.f*U),FVector2D(NX+WidthOf(Delivery,Font)+14.f*U,Row.Min.Y+56.f*U));
+                Glass::Rim(P,Chip,U,1.f,Glass::Ice.CopyWithNewOpacity(.24f),10.f);
+                P.Text(Delivery,Chip.GetCenter(),Font,Glass::Mist,FVector2D(.5,.5));
             }
-            else
-            {
-                const FString Cost=Points(Host.CostP2);
-                const float CostW=float(P.Text(Cost,FVector2D(Right,Row.Min.Y+30.f*U),Big,LDBroadcast::Gold,FVector2D(1.,.5)).X);
-                P.Text(TEXT("劲"),FVector2D(Right-CostW-8.f*U,Row.Min.Y+32.f*U),Face(EFace::Bold,18.f,F),LDBroadcast::Grey,FVector2D(1.,.5));
-            }
-            // The cooldown and its castability mark (a check, or a red cross past the momentum bar).
-            {
-                FString Cooldown=Seconds(Host.CooldownMs);
-                FLinearColor Ink=LDBroadcast::White;
-                if(Change)
-                {
-                    for(const FString& Each:Change->Changes)
-                    {
-                        FString From,To;
-                        if(!Each.StartsWith(LDTerms::WorkshopCooldown)||!Each.Split(TEXT("→"),&From,&To)){continue;}
-                        From=From.Replace(LDTerms::WorkshopCooldown,TEXT("")).TrimStartAndEnd();From.RemoveFromEnd(TEXT("s"));
-                        Cooldown=From+TEXT("→")+To.TrimStartAndEnd();Ink=LDBroadcast::Orange;
-                    }
-                }
-                const float Mark=20.f*U;
-                PaintCheck(P,FVector2D(Right-Mark,Row.Min.Y+54.f*U),Mark,Host.bCastable,Host.bCastable?LDBroadcast::White:LDBroadcast::LiveRed);
-                P.Text(Cooldown,FVector2D(Right-Mark-8.f*U,Row.Min.Y+64.f*U),Face(EFace::Figure,24.f,F),Ink,FVector2D(1.,.5));
-            }
+            // The previewed card's other change (伤害 +12, 前摇 +0.15s), under the numbers.
             if(Change)
             {
-                FString Extra;
                 for(const FString& Each:Change->Changes)
                 {
-                    if(Each.StartsWith(TEXT("劲耗"))||Each.StartsWith(LDTerms::WorkshopCooldown)){continue;}
-                    Extra=StepOf(Each);break;
+                    if(Each.StartsWith(TEXT("劲耗"))||Each.StartsWith(LDTerms::WorkshopCooldown)||Each.StartsWith(TEXT("前摇"))){continue;}
+                    P.Text(OneLine(StepOf(Each),Face(EFace::Bold,15.f,F),220.f*U),FVector2D(Row.Max.X-14.f*U,Row.Min.Y+46.f*U),Face(EFace::Bold,15.f,F),Glass::Ember,FVector2D(1.,.5));
+                    break;
                 }
-                if(!Extra.IsEmpty()){P.Text(OneLine(Extra,Face(EFace::Bold,18.f,F),206.f*U),FVector2D(Right,Row.Min.Y+90.f*U),Face(EFace::Bold,18.f,F),LDBroadcast::Orange,FVector2D(1.,.5));}
             }
+        }
+        // The strip's labels, the rule between its groups and the +N chips (the tiles paint later, over the panels).
+        const FLayout::FStrip* Strip=L.Strips.IsValidIndex(HostIndex)?&L.Strips[HostIndex]:nullptr;
+        bool bAnyGroup=false;
+        if(Strip&&Strip->bShown)
+        {
+            const float Y=Strip->Top+StripTile*.5f*U;
+            for(int32 G=0;G<Strip->Count;++G)
+            {
+                if(Strip->LabelX[G]<=0.f){continue;}
+                bAnyGroup=true;
+                const FString Word=Strip->Group[G]==ECardGroup::Body?TEXT("被动"):Strip->Group[G]==ECardGroup::Element?TEXT("元素"):TEXT("构筑");
+                const float W=float(P.Text(Word,FVector2D(Strip->LabelX[G],Y+1.f*U),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5)).X);
+                P.Text(FString::FromInt(Strip->Copies[G]),FVector2D(Strip->LabelX[G]+W+5.f*U,Y),Face(EFace::Figure,20.f,F),Glass::Ice,FVector2D(0.,.5));
+                if(Strip->More[G].bIsValid)
+                {
+                    const bool bOver=Shown0==FHit{EHit::More,HostIndex,G};
+                    Glass::Rim(P,Strip->More[G],U,bOver?1.5f:1.f,Glass::Ice.CopyWithNewOpacity(bOver?.9f:.3f),6.f);
+                    P.Text(FString::Printf(TEXT("+%d"),Strip->Hidden[G]),Strip->More[G].GetCenter(),Face(EFace::Figure,18.f,F),Glass::Ice,FVector2D(.5,.5));
+                }
+            }
+            if(Strip->RuleX>0.f){P.Stroke({FVector2D(Strip->RuleX,Strip->Top+4.f*U),FVector2D(Strip->RuleX,Strip->Top+(StripTile-4.f)*U)},1.f*U,Glass::Ice.CopyWithNewOpacity(.2f));}
+        }
+        if(!bAnyGroup)
+        {
+            const float Y=bSkill?Row.Min.Y+(StripTop+StripTile*.5f)*U:float(Row.GetCenter().Y);
+            P.Text(bSkill?TEXT("还没有装牌 · 点击或拖入构筑牌"):TEXT("还没有被动牌"),FVector2D(X0,Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
         }
         P.Opacity=Saved;
     }
-    // The installed tiles, the previewed tile after them, and the open delivery strip.
+}
+
+void ULDWorkshop::PaintInstalled(FPainter& P,bool bRightWing) const
+{
+    const FLayout& L=Layout;
+    const float U=L.U,F=L.F;
+    const double Now=UiNow();
+    const FHit Shown0=Focus();
+    FName HeldDefinition;
+    const bool bHolding=bDragging||!Selected.IsNone();
+    const uint8 Targets=bHolding?HeldTargets(HeldDefinition):0;
+    const float Mid=float(L.Size.X)*.5f;
     for(const FBoxHit& Each:L.Boxes)
     {
-        if(Each.Hit.Kind!=EHit::Installed||!Ring.Hosts.IsValidIndex(Each.Hit.Host)||!Ring.Hosts[Each.Hit.Host].Cards.IsValidIndex(Each.Hit.Index)){continue;}
+        if(Each.Hit.Kind!=EHit::Installed||(float(Each.Box.GetCenter().X)>Mid)!=bRightWing){continue;}
+        if(!Ring.Hosts.IsValidIndex(Each.Hit.Host)||!Ring.Hosts[Each.Hit.Host].Cards.IsValidIndex(Each.Hit.Index)){continue;}
         const FCard& Card=Ring.Hosts[Each.Hit.Host].Cards[Each.Hit.Index];
         const bool bRefuses=bHolding&&(Targets&(1u<<Each.Hit.Host))==0;
         const bool bHeld=Card.Keys.Contains(Selected);
-        PaintTile(P,Each.Box,Card.IconId,Card.Name,Card.Form,Card.Definition,bRefuses?ETile::Dim:bHeld||Shown0==Each.Hit?ETile::Hot:ETile::Plain);
-    }
-    for(const FBox2D& Rule:L.Rules)
-    {
-        const float X=float(Rule.GetCenter().X);
-        P.Fill(RectOf(FBox2D(FVector2D(X-1.5f*U,Rule.Min.Y+4.f*U),FVector2D(X+1.5f*U,Rule.Max.Y-4.f*U))),LDBroadcast::Grey);
-    }
-    if(bAdds&&L.Rows.IsValidIndex(Preview.Host)&&Ring.Hosts.IsValidIndex(Preview.Host))
-    {
-        int32 Place=RuleAfter(Ring.Hosts[Preview.Host])!=INDEX_NONE?1:0;for(const FCard& Card:Ring.Hosts[Preview.Host].Cards){Place+=Card.Copies;}
-        const FBox2D Row=L.Rows[Preview.Host];
-        const FBox2D Tile=BoxAt(FVector2D(Row.Min.X+(68.f+(Place%5)*CardPitch)*U,Row.Min.Y+(48.f+(Place/5)*CardPitch)*U),FVector2D(CardSize,CardSize)*U);
-        const float Saved=P.Opacity;P.Opacity*=.92f;
-        PaintTile(P,Tile,Preview.IconId,Preview.Name,Preview.Form,Preview.Card,ETile::Hot);
+        // A card that just landed (or gained a copy) grows in and keeps an ember rim for a moment.
+        const double* Born=BornAt.Find(Card.Key);
+        const float Ease=Born?EaseSince(Now,*Born,BornTime):1.f;
+        const float Pulse=Born?PulseSince(Now,*Born,PulseTime):0.f;
+        const FBox2D Box=Grow(Each.Box,-float(Each.Box.GetSize().X)*.12f*(1.f-Ease));
+        const float Saved=P.Opacity;P.Opacity*=Ease;
+        PaintTile(P,Box,Card.IconId,Card.Name,Card.Form,Card.Definition,bRefuses?ETile::Dim:bHeld||Shown0==Each.Hit?ETile::Hot:ETile::Plain);
+        if(Pulse>0.f){Glass::Rim(P,Grow(Box,2.f*U),U,1.5f,Glass::Ember.CopyWithNewOpacity(Pulse),3.f);}
+        if(!bRightWing&&Card.Copies>1)
+        {
+            const FVector2D At(Box.Max.X+2.f*U,Box.Max.Y+3.f*U);
+            P.Text(FString::Printf(TEXT("×%d"),Card.Copies),At+FVector2D(0.,1.f*U),Face(EFace::Figure,15.f,F),FLinearColor(0.f,0.f,0.f,.7f),FVector2D(1.,1.));
+            P.Text(FString::Printf(TEXT("×%d"),Card.Copies),At,Face(EFace::Figure,15.f,F),Glass::Ice,FVector2D(1.,1.));
+        }
         P.Opacity=Saved;
     }
-    if(const LDHUD::FDeliveryPicker* Picker=IsOpen()?PickerOf(PickerHost):nullptr)
+    if(bRightWing){return;}
+    // The previewed card on its strip: a hypothetical, so half-clear with an ember dashed rim (a confirmed card is solid).
+    const FRowPreview Preview=PreviewOf();
+    for(const FLayout::FStrip& Strip:L.Strips)
     {
-        int32 HotIndex=INDEX_NONE;
-        for(const FBoxHit& Each:L.Boxes)
+        if(!Strip.Preview.bIsValid){continue;}
+        const float Saved=P.Opacity;P.Opacity*=.55f;
+        PaintTile(P,Strip.Preview,Preview.IconId,Preview.Name,Preview.Form,Preview.Card,ETile::Plain);
+        P.Opacity=Saved;
+        P.Dashed(RectOf(Grow(Strip.Preview,2.f*U)),1.5f*U,4.f*U,3.f*U,Glass::Ember,true);
+    }
+}
+
+void ULDWorkshop::PaintTabs(FPainter& P) const
+{
+    const FLayout& L=Layout;
+    const float U=L.U,F=L.F;
+    const float Glide=EaseSince(UiNow(),TabAt,TabTime);
+    FBox2D From(ForceInit),To(ForceInit);
+    for(const FBoxHit& Each:L.Boxes)
+    {
+        if(Each.Hit.Kind!=EHit::Tab){continue;}
+        const ETab Which=ETab(Each.Hit.Index);
+        const bool bActive=Which==Tab,bHot=Focus()==Each.Hit;
+        if(Which==PrevTab){From=Each.Box;}
+        if(bActive){To=Each.Box;}
+        const FLinearColor Ink=bActive||bHot?Glass::Ice:Glass::Mist;
+        const float Y=float(Each.Box.GetCenter().Y)-2.f*U;
+        float X=float(Each.Box.Min.X)+10.f*U;
+        if(Which==ETab::Detail)
         {
-            if(Each.Hit.Kind!=EHit::Delivery||Each.Hit.Host!=PickerHost||!Picker->Options.IsValidIndex(Each.Hit.Index)){continue;}
-            const LDHUD::FDeliveryOption& Option=Picker->Options[Each.Hit.Index];
-            const bool bHot=Shown0==Each.Hit;
-            if(bHot){HotIndex=Each.Hit.Index;}
-            const float Saved=P.Opacity;
-            if(!Option.bCurrent&&!bHot){P.Opacity*=.55f;}
-            P.Fill(RectOf(Each.Box),LDBroadcast::Panel);
-            if(UTexture2D* Icon=LDUIIcons::Find(Option.IconId)){P.Image(Icon,Each.Box);}
-            Frame(P,Each.Box,(Option.bCurrent||bHot?3.f:1.f)*U,Option.bCurrent||bHot?LDBroadcast::White:LDBroadcast::Mute);
-            P.Opacity=Saved;
+            const FString Key=Ring.Hosts.IsValidIndex(DetailHost)?(DetailHost==0?FString(TEXT("体")):Ring.Hosts[DetailHost].Key):FString();
+            PaintKeyCap(P,BoxAt(FVector2D(X,Y-11.f*U),FVector2D(20.f,22.f)*U),Key,DetailHost==0,!bActive,U,F);
+            X+=28.f*U;
         }
-        // The hovered delivery: what moves over and what goes back.
-        if(Picker->Options.IsValidIndex(HotIndex)&&L.Rows.IsValidIndex(PickerHost))
+        else
         {
-            const LDHUD::FDeliveryOption& Option=Picker->Options[HotIndex];
-            const FBox2D Row=L.Rows[PickerHost];
-            const float X=Row.Min.X+(68.f+Picker->Options.Num()*56.f+8.f)*U;
-            P.Text(FString::Printf(TEXT("→ %s"),*Option.Name),FVector2D(X,Row.Max.Y-56.f*U),Face(EFace::Bold,18.f,F),LDBroadcast::White);
-            P.Text(OneLine(Option.Line(Latest.Content),Face(EFace::Regular,16.f,F),250.f*U),FVector2D(X,Row.Max.Y-32.f*U),Face(EFace::Regular,16.f,F),LDBroadcast::Grey);
+            const EIcon Icon=Which==ETab::Offers?EIcon::Stack:Which==ETab::Library?EIcon::Tray:EIcon::Bag;
+            PaintIcon(P,Icon,FVector2D(X,Y-10.f*U),20.f*U,Ink);
+            X+=20.f*U*IconWidth(Icon)+8.f*U;
         }
+        const TCHAR* Word=Which==ETab::Offers?TEXT("待领取"):Which==ETab::Library?TEXT("背包"):Which==ETab::Shop?TEXT("商店"):TEXT("详情");
+        X+=float(P.Text(Word,FVector2D(X,Y),Face(EFace::Bold,17.f,F),Ink,FVector2D(0.,.5)).X)+8.f*U;
+        // The count that matters: batches waiting (ember: something to take), cards held.
+        if(Which==ETab::Offers&&!Ring.Batches.IsEmpty()){P.Text(FString::FromInt(Ring.Batches.Num()),FVector2D(X,Y),Face(EFace::Figure,20.f,F),Glass::Ember,FVector2D(0.,.5));}
+        else if(Which==ETab::Library&&!Ring.Hand.IsEmpty()){P.Text(FString::FromInt(Ring.Hand.Num()),FVector2D(X,Y),Face(EFace::Figure,20.f,F),Glass::Mist,FVector2D(0.,.5));}
+        P.Stroke({FVector2D(Each.Box.Min.X,Each.Box.Max.Y-1.f*U),FVector2D(Each.Box.Max.X,Each.Box.Max.Y-1.f*U)},1.f*U,Glass::Ice.CopyWithNewOpacity(bHot&&!bActive?.4f:.12f));
+    }
+    // The active tab's thick ice line glides from the last tab.
+    if(To.bIsValid)
+    {
+        const FBox2D Start=From.bIsValid?From:To;
+        const float X0=FMath::Lerp(float(Start.Min.X),float(To.Min.X),Glide),X1=FMath::Lerp(float(Start.Max.X),float(To.Max.X),Glide);
+        P.Fill(RectOf(FBox2D(FVector2D(X0,To.Max.Y-3.f*U),FVector2D(X1,To.Max.Y))),Glass::Ice);
     }
 }
 
@@ -2091,30 +2352,30 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
     const float U=L.U,F=L.F;
     const FHit Shown0=Focus();
     const double Now=UiNow();
-    const auto Soft=[&P,U](const FBox2D& Box,const FLinearColor& Color)
+    const int32 From=BatchPages.IsValidIndex(BatchPage)?BatchPages[BatchPage]:0;
+    for(int32 Place=0;Place<L.Batches.Num();++Place)
     {
-        TArray<FVector2D> Shape=RoundRect(Box,6.f*U);Shape.Pop();
-        P.Fill(Shape,Color);
-    };
-    for(int32 Index=0;Index<L.Batches.Num();++Index)
-    {
+        const int32 Index=From+Place;
         const FBatch* Batch=BatchOf(Index);
         if(!Batch){continue;}
-        const FBox2D Plate=L.Batches[Index];
+        const FBox2D Plate=L.Batches[Place];
         const bool bOpen=float(Plate.GetSize().Y)>FoldedBatch*U+1.f;
-        const float Age=BatchAt<0.?1.f:FMath::Clamp(float((Now-BatchAt-Index*DealStagger)/DealTime),0.f,1.f);
+        const float HeadH=(bOpen?BatchHead:FoldedBatch)*U;
+        const float Age=BatchAt<0.?1.f:FMath::Clamp(float((Now-BatchAt-Place*DealStagger)/DealTime),0.f,1.f);
         const float Saved=P.Opacity;P.Opacity*=1.f-FMath::Square(1.f-Age);
-        // The first shown batch (the one 1/2/3 take) carries the ember rim.
         const bool bFirst=Index==0&&!Stashed.Contains(Batch->Offer);
-        Glass::Panel(P,Plate,U,Shown0==FHit{EHit::Batch,Index,INDEX_NONE}?.45f:0.f);
-        if(bFirst){Glass::Rim(P,Plate,U,1.5f,Glass::Ember.CopyWithNewOpacity(.75f));}
-        // The head: the fold mark, the source and the kind.
+        const bool bHeadHot=Shown0==FHit{EHit::Batch,Index,INDEX_NONE};
+        if(!bOpen){Glass::Panel(P,Plate,U,bHeadHot?.45f:0.f,8.f,.85f);}
+        // The head: the brand slash (ember on the batch 1/2/3 take), the fold mark, the source and the kind.
         {
-            const float Y=Plate.Min.Y+(bOpen?22.f:26.f)*U;
-            float X=Plate.Min.X+12.f*U;
-            PaintFold(P,FVector2D(X+5.f*U,Y),9.f*U,bOpen,Glass::Mist);X+=18.f*U;
+            const float Y=float(Plate.Min.Y)+HeadH*.5f;
+            float X=float(Plate.Min.X)+(bOpen?0.f:10.f*U);
+            P.Fill(Lean(FBox2D(FVector2D(X,Y-10.f*U),FVector2D(X+7.f*U,Y+10.f*U)),4.f*U,0.f),bFirst?Glass::Ember:Glass::Ice.CopyWithNewOpacity(.3f));
+            X+=16.f*U;
+            PaintFold(P,FVector2D(X+4.f*U,Y),8.f*U,bOpen,bHeadHot?Glass::Ice:Glass::Mist);X+=16.f*U;
             X+=float(P.Text(Batch->Source,FVector2D(X,Y),Face(EFace::Figure,22.f,F),Glass::Ice,FVector2D(0.,.5)).X)+6.f*U;
-            P.Text(Batch->Kind,FVector2D(X,Y+1.f*U),Face(EFace::Bold,15.f,F),Glass::Mist,FVector2D(0.,.5));
+            if(bOpen){P.Text(Batch->Kind,FVector2D(X,Y+1.f*U),Face(EFace::Bold,15.f,F),Glass::Mist,FVector2D(0.,.5));}
+            if(bOpen){P.Stroke({FVector2D(Plate.Min.X,Plate.Min.Y+HeadH-1.f*U),FVector2D(Plate.Max.X,Plate.Min.Y+HeadH-1.f*U)},1.f*U,Glass::Ice.CopyWithNewOpacity(.12f));}
         }
         for(const FBoxHit& Each:L.Boxes)
         {
@@ -2122,13 +2383,20 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
             if(Each.Hit.Kind==EHit::Reroll)
             {
                 const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Shown0==Each.Hit,Ring.Rerolls<=0);
-                PaintIcon(P,EIcon::Reroll,FVector2D(Each.Box.Min.X+11.f*U,Each.Box.GetCenter().Y-9.f*U),18.f*U,Ink);
-                P.Text(FString::FromInt(Ring.Rerolls),FVector2D(Each.Box.Min.X+35.f*U,Each.Box.GetCenter().Y),Face(EFace::Figure,19.f,F),Ink,FVector2D(0.,.5));
+                float X=float(Each.Box.Min.X)+11.f*U;
+                PaintIcon(P,EIcon::Reroll,FVector2D(X,Each.Box.GetCenter().Y-9.f*U),18.f*U,Ink);X+=24.f*U;
+                if(bOpen){X+=float(P.Text(TEXT("重抽"),FVector2D(X,Each.Box.GetCenter().Y),Face(EFace::Bold,15.f,F),Ink,FVector2D(0.,.5)).X)+6.f*U;}
+                P.Text(FString::FromInt(Ring.Rerolls),FVector2D(X,Each.Box.GetCenter().Y),Face(EFace::Figure,18.f,F),Ink,FVector2D(0.,.5));
             }
             else if(Each.Hit.Kind==EHit::Stash)
             {
                 const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Shown0==Each.Hit,false);
-                PaintIcon(P,EIcon::Stash,Each.Box.GetCenter()-FVector2D(9.f,9.f)*U,18.f*U,Ink);
+                if(bOpen)
+                {
+                    PaintIcon(P,EIcon::Stash,FVector2D(Each.Box.Min.X+11.f*U,Each.Box.GetCenter().Y-9.f*U),18.f*U,Ink);
+                    P.Text(TEXT("暂存"),FVector2D(Each.Box.Min.X+35.f*U,Each.Box.GetCenter().Y),Face(EFace::Bold,15.f,F),Ink,FVector2D(0.,.5));
+                }
+                else{PaintIcon(P,EIcon::Stash,Each.Box.GetCenter()-FVector2D(9.f,9.f)*U,18.f*U,Ink);}
             }
             else if(Each.Hit.Kind==EHit::Option&&Batch->Options.IsValidIndex(Each.Hit.Index))
             {
@@ -2136,16 +2404,15 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                 const bool bHot=Shown0==Each.Hit||(bDragging&&DraggedOption==Each.Hit);
                 if(bOpen)
                 {
-                    // An open batch: the number key (the first batch only), the tile with its target, the name and the effect.
-                    Soft(Each.Box,Glass::Ice.CopyWithNewOpacity(bHot?.1f:.035f));
-                    if(bHot){Glass::Rim(P,Each.Box,U,1.5f,Glass::Ice.CopyWithNewOpacity(.9f),6.f);}
+                    // An open batch: the number key (the batch 1/2/3 take), the tile with its target, the name and the effect.
+                    Glass::Panel(P,Each.Box,U,bHot?1.f:0.f,8.f);
                     if(bFirst){P.Text(FString::FromInt(Each.Hit.Index+1),Each.Box.Min+FVector2D(10.f,6.f)*U,Face(EFace::Figure,18.f,F),Glass::Dim);}
-                    const FBox2D Tile=BoxAt(Each.Box.Min+FVector2D(58.f,14.f)*U,FVector2D(72.f,72.f)*U);
-                    PaintTile(P,Tile,Option.IconId,Option.Name,Option.Form,Option.Id,ETile::Plain,Option.Target,true);
                     const float CX=float(Each.Box.GetCenter().X);
-                    P.Text(OneLine(Option.Name,Face(EFace::Heavy,19.f,F),176.f*U),FVector2D(CX,Each.Box.Min.Y+98.f*U),Face(EFace::Heavy,19.f,F),Glass::Ice,FVector2D(.5,0.));
-                    float Y=Each.Box.Min.Y+127.f*U;
-                    for(const FString& Line:LDRingPaint::Wrap(Option.Text,Face(EFace::Regular,15.f,F),166.f*U,2))
+                    PaintTile(P,BoxAt(FVector2D(CX-28.f*U,Each.Box.Min.Y+12.f*U),FVector2D(56.f,56.f)*U),Option.IconId,Option.Name,Option.Form,Option.Id,ETile::Plain,Option.Target,true);
+                    const float TextW=float(Each.Box.GetSize().X)-18.f*U;
+                    P.Text(OneLine(Option.Name,Face(EFace::Heavy,18.f,F),TextW),FVector2D(CX,Each.Box.Min.Y+78.f*U),Face(EFace::Heavy,18.f,F),Glass::Ice,FVector2D(.5,0.));
+                    float Y=Each.Box.Min.Y+103.f*U;
+                    for(const FString& Line:LDRingPaint::Wrap(Option.Text,Face(EFace::Regular,15.f,F),TextW,2))
                     {
                         P.Text(Line,FVector2D(CX,Y),Face(EFace::Regular,15.f,F),Glass::Mist,FVector2D(.5,0.));Y+=19.f*F;
                     }
@@ -2153,29 +2420,46 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                 else
                 {
                     // A folded batch: a small tile and the name.
-                    if(bHot){Soft(Each.Box,Glass::Ice.CopyWithNewOpacity(.1f));}
-                    PaintTile(P,BoxAt(Each.Box.Min,FVector2D(40.f,40.f)*U),Option.IconId,Option.Name,Option.Form,Option.Id,bHot?ETile::Hot:ETile::Plain);
-                    P.Text(OneLine(Option.Name,Face(EFace::Bold,15.f,F),54.f*U),FVector2D(Each.Box.Min.X+46.f*U,Each.Box.GetCenter().Y),Face(EFace::Bold,15.f,F),Glass::Ice,FVector2D(0.,.5));
+                    if(bHot){Glass::Rim(P,Each.Box,U,1.5f,Glass::Ice.CopyWithNewOpacity(.9f),6.f);}
+                    PaintTile(P,BoxAt(Each.Box.Min+FVector2D(2.f,2.f)*U,FVector2D(36.f,36.f)*U),Option.IconId,Option.Name,Option.Form,Option.Id,bHot?ETile::Hot:ETile::Plain);
+                    P.Text(OneLine(Option.Name,Face(EFace::Bold,15.f,F),56.f*U),FVector2D(Each.Box.Min.X+44.f*U,Each.Box.GetCenter().Y),Face(EFace::Bold,15.f,F),Glass::Ice,FVector2D(0.,.5));
                 }
             }
         }
         P.Opacity=Saved;
+    }
+    // The page bar: where this page stands, and the steps.
+    if(L.PageBar.bIsValid)
+    {
+        for(const FBoxHit& Each:L.Boxes)
+        {
+            if(Each.Hit.Kind!=EHit::Page){continue;}
+            const bool bOff=Each.Hit.Index<0?BatchPage<=0:BatchPage>=BatchPages.Num()-1;
+            const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Focus()==Each.Hit,bOff);
+            P.Text(Each.Hit.Index<0?TEXT("‹"):TEXT("›"),Each.Box.GetCenter(),Face(EFace::Heavy,20.f,F),Ink,FVector2D(.5,.5));
+        }
+        P.Text(FString::Printf(TEXT("%d / %d"),BatchPage+1,BatchPages.Num()),FVector2D(L.PageBar.Max.X-60.f*U,L.PageBar.GetCenter().Y),Face(EFace::Figure,18.f,F),Glass::Mist,FVector2D(.5,.5));
+        P.Text(FString::Printf(TEXT("共 %d 批"),Shown.Num()),FVector2D(L.PageBar.Min.X,L.PageBar.GetCenter().Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
     }
 }
 
 void ULDWorkshop::PaintLibrary(FPainter& P) const
 {
     const FLayout& L=Layout;
-    if(!L.LibraryHead.bIsValid){return;}
     const float U=L.U,F=L.F;
     const FHit Shown0=Focus();
-    PaintSectionHead(P,L.LibraryHead,U,F,bLibraryShown,Shown0.Kind==EHit::Library,EIcon::Tray,FString::FromInt(Ring.Hand.Num()));
-    if(!bLibraryShown){return;}
-    for(const FLayout::FGroupHead& Head:L.Groups)
+    const double Now=UiNow();
+    const float Y0=L.BodyTop+ActionLine*.5f*U;
+    if(Ring.Hand.IsEmpty())
     {
-        P.Text(FString::Printf(TEXT("%s · %d"),*GroupTitle(Head.Group),Head.Count),FVector2D(Head.Box.Min.X+2.f*U,Head.Box.GetCenter().Y),
-            Face(EFace::Bold,15.f,F),Glass::Dim,FVector2D(0.,.5));
+        P.Text(TEXT("背包是空的 · 领取时右键只收进背包"),FVector2D(L.Right.Min.X,L.BodyTop+(ActionLine+30.f)*U),Face(EFace::Regular,16.f,F),Glass::Dim,FVector2D(0.,.5));
     }
+    else
+    {
+        P.Text(Marked.IsEmpty()?FString(TEXT("勾选闲置牌：卖出或三换一")):FString::Printf(TEXT("已选 %d 张"),Marked.Num()),
+            FVector2D(L.Right.Min.X,Y0),Face(EFace::Regular,15.f,F),Marked.IsEmpty()?Glass::Dim:Glass::Ice,FVector2D(0.,.5));
+    }
+    for(const FLayout::FGroupHead& Head:L.Groups){PaintGroupHead(P,Head.Box,Head.Group,Head.Count,U,F);}
     // The cells first, then the marks over them.
     for(const FBoxHit& Each:L.Boxes)
     {
@@ -2183,18 +2467,27 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
         const FCard& Card=Ring.Hand[Each.Hit.Index];
         const bool bHeld=Card.Key==Selected;
         const bool bHot=Shown0==Each.Hit;
+        const double* Born=BornAt.Find(Card.Key);
+        const float Ease=Born?EaseSince(Now,*Born,BornTime):1.f;
         const float Saved=P.Opacity;
-        if(bDragging&&bHeld){P.Opacity*=.45f;}
-        Glass::Panel(P,Each.Box,U,bHeld?1.f:bHot?.55f:0.f,7.f);
-        const FBox2D Tile=BoxAt(FVector2D(Each.Box.GetCenter().X-27.f*U,Each.Box.Min.Y+8.f*U),FVector2D(54.f,54.f)*U);
-        PaintTile(P,Tile,Card.IconId,Card.Name,Card.Form,Card.Definition,bDragging&&bHeld?ETile::Dim:ETile::Plain,Card.Target);
-        if(Card.Copies>1){P.Text(FString::Printf(TEXT("×%d"),Card.Copies),FVector2D(Tile.Max.X+3.f*U,Tile.Max.Y+2.f*U),Face(EFace::Figure,15.f,F),Glass::Mist,FVector2D(0.,1.));}
-        const FSlateFontInfo NameFont=Face(EFace::Bold,15.f,F);
-        const FString Name=OneLine(Card.Name,NameFont,float(Each.Box.GetSize().X)-(Card.bFresh?22.f:12.f)*U);
-        const FVector2D NameAt(Each.Box.GetCenter().X+(Card.bFresh?5.f*U:0.f),Each.Box.Max.Y-13.f*U);
-        const float NameW=float(P.Text(Name,NameAt,NameFont,Glass::Ice,FVector2D(.5,.5)).X);
-        // 新: an ember dot before the name.
-        if(Card.bFresh){P.Fill(LDRingPaint::Arc(FVector2D(NameAt.X-NameW*.5f-7.f*U,NameAt.Y),3.f*U,0.f,345.f,23),Glass::Ember);}
+        P.Opacity*=Ease*(bDragging&&bHeld?.45f:1.f);
+        const FBox2D Box=Grow(Each.Box,-4.f*U*(1.f-Ease));
+        Glass::Panel(P,Box,U,bHeld?1.f:bHot?.55f:0.f,7.f);
+        if(Born){if(const float Pulse=PulseSince(Now,*Born,PulseTime);Pulse>0.f){Glass::Rim(P,Box,U,1.5f,Glass::Ember.CopyWithNewOpacity(Pulse),7.f);}}
+        const bool bNamed=float(Box.GetSize().Y)>=80.f*U;
+        const float TileSize=bNamed?54.f*U:FMath::Min(float(Box.GetSize().Y)-14.f*U,44.f*U);
+        const FBox2D Tile=BoxAt(FVector2D(Box.GetCenter().X-TileSize*.5f,bNamed?Box.Min.Y+8.f*U:Box.GetCenter().Y-TileSize*.5f),FVector2D(TileSize,TileSize));
+        PaintTile(P,Tile,Card.IconId,Card.Name,Card.Form,Card.Definition,bDragging&&bHeld?ETile::Dim:ETile::Plain,bNamed?Card.Target:FString());
+        if(Card.Copies>1){P.Text(FString::Printf(TEXT("×%d"),Card.Copies),FVector2D(Box.Max.X-4.f*U,Tile.Max.Y),Face(EFace::Figure,15.f,F),Glass::Mist,FVector2D(1.,1.));}
+        if(bNamed)
+        {
+            const FSlateFontInfo NameFont=Face(EFace::Bold,15.f,F);
+            const FString Name=OneLine(Card.Name,NameFont,float(Box.GetSize().X)-(Card.bFresh?22.f:12.f)*U);
+            const FVector2D NameAt(Box.GetCenter().X+(Card.bFresh?5.f*U:0.f),Box.Max.Y-13.f*U);
+            const float NameW=float(P.Text(Name,NameAt,NameFont,Glass::Ice,FVector2D(.5,.5)).X);
+            if(Card.bFresh){P.Fill(LDRingPaint::Arc(FVector2D(NameAt.X-NameW*.5f-7.f*U,NameAt.Y),3.f*U,0.f,345.f,23),Glass::Ember);}
+        }
+        else if(Card.bFresh){P.Fill(LDRingPaint::Arc(FVector2D(Box.Max.X-7.f*U,Box.Min.Y+7.f*U),3.f*U,0.f,345.f,23),Glass::Ember);}
         P.Opacity=Saved;
     }
     for(const FBoxHit& Each:L.Boxes)
@@ -2203,19 +2496,19 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
         {
             const FCard& Card=Ring.Hand[Each.Hit.Index];
             int32 Count=0;for(const FName Key:Card.Keys){Count+=Marked.Contains(Key)?1:0;}
-            // A row of copies shows how many are marked; a single card shows a check. Unmarked, the box stays faint until
-            // its card is pointed at.
+            // A face of copies shows how many are marked; a single card a check. Unmarked, the box stays faint until its card
+            // is pointed at (or something is marked).
             if(Count>0)
             {
-                TArray<FVector2D> Box=RoundRect(Each.Box,5.f*U);Box.Pop();
+                TArray<FVector2D> Box=RoundRect(Each.Box,4.f*U);Box.Pop();
                 P.Fill(Box,Glass::Ember);
-                if(Card.Keys.Num()>1){P.Text(FString::FromInt(Count),Each.Box.GetCenter(),Face(EFace::Figure,17.f,F),LDBroadcast::Ink,FVector2D(.5,.5));}
-                else{PaintCheck(P,Each.Box.Min+FVector2D(4.f,4.f)*U,14.f*U,true,LDBroadcast::Ink);}
+                if(Card.Keys.Num()>1){P.Text(FString::FromInt(Count),Each.Box.GetCenter(),Face(EFace::Figure,16.f,F),LDBroadcast::Ink,FVector2D(.5,.5));}
+                else{PaintCheck(P,Each.Box.Min+FVector2D(3.f,3.f)*U,float(Each.Box.GetSize().X)-6.f*U,true,LDBroadcast::Ink);}
             }
             else
             {
                 const bool bNear=Shown0==Each.Hit||Shown0==FHit{EHit::Hand,INDEX_NONE,Each.Hit.Index}||!Marked.IsEmpty();
-                Glass::Rim(P,Each.Box,U,1.f,Glass::Ice.CopyWithNewOpacity(Shown0==Each.Hit?.9f:bNear?.45f:.16f),5.f);
+                Glass::Rim(P,Each.Box,U,1.f,Glass::Ice.CopyWithNewOpacity(Shown0==Each.Hit?.9f:bNear?.45f:.16f),4.f);
             }
         }
         else if(Each.Hit.Kind==EHit::Sell||Each.Hit.Kind==EHit::Trade)
@@ -2224,7 +2517,7 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
             const bool bReady=bSell?!Marked.IsEmpty():Marked.Num()==LDProgression::CardTradeCount;
             const FString Label=bSell?FString::Printf(TEXT("卖出 +%lld"),LDProgression::CardSellPoints*Marked.Num())
                 :FString::Printf(TEXT("三换一 %d/%d"),Marked.Num(),LDProgression::CardTradeCount);
-            const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Shown0==Each.Hit,!bReady,bSell?LDBroadcast::Gold:Glass::Ice,bReady);
+            const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Shown0==Each.Hit,!bReady,Glass::Ember,bReady);
             P.Text(Label,Each.Box.GetCenter(),Face(EFace::Bold,15.f,F),Ink,FVector2D(.5,.5));
         }
     }
@@ -2236,36 +2529,19 @@ void ULDWorkshop::PaintStatCell(FPainter& P,const FBox2D& Cell,int32 Stat) const
     const float U=Layout.U,F=Layout.F;
     const FStat& Each=Ring.Stats[Stat];
     const bool bHot=Focus()==FHit{EHit::Stat,INDEX_NONE,Stat};
-    const bool bWaiting=Ring.Unspent>0;
-    const bool bCompact=float(Cell.GetSize().Y)<(StatCell-4.f)*U;
-    // Points waiting warm every cell's rim (ember: something to do); the pointed cell's rim turns white.
-    Glass::Panel(P,Cell,U,bHot?1.f:0.f,7.f);
-    if(bWaiting&&!bHot){Glass::Rim(P,Cell,U,1.f,Glass::Ember.CopyWithNewOpacity(.4f),7.f);}
-    // The server's confirmation: an ember ring that grows and fades.
+    // Compact: the glyph, the name and the points; the pointed cell's rim turns white. Points waiting draw an ember line
+    // under every cell (allocation itself lives on the C menu; a click here still adds one).
+    if(bHot){Glass::Rim(P,Cell,U,1.5f,Glass::Ice.CopyWithNewOpacity(.9f),6.f);}
+    if(Ring.Unspent>0){P.Stroke({FVector2D(Cell.Min.X+8.f*U,Cell.Max.Y-1.f*U),FVector2D(Cell.Max.X-8.f*U,Cell.Max.Y-1.f*U)},1.5f*U,Glass::Ember.CopyWithNewOpacity(.55f));}
     if(RingConfirmAt.IsValidIndex(Stat)&&RingConfirmAt[Stat]>=0.)
     {
         const float T=float((UiNow()-RingConfirmAt[Stat])/RingConfirmTime);
-        if(T>=0.f&&T<1.f){Glass::Rim(P,Grow(Cell,4.f*U*T),U,1.5f,Glass::Ember.CopyWithNewOpacity(1.f-T),7.f+4.f*T);}
+        if(T>=0.f&&T<1.f){Glass::Rim(P,Grow(Cell,3.f*U*T),U,1.5f,Glass::Ember.CopyWithNewOpacity(1.f-T),6.f+3.f*T);}
     }
-    const float Row=float(Cell.Min.Y)+(bCompact?float(Cell.GetSize().Y)*.5f-2.f*U:25.f*U);
-    PaintStatGlyph(P,Each.Id,Stat,FVector2D(Cell.Min.X+23.f*U,Row),22.f*U,bHot?Glass::Ice:Glass::Mist);
-    P.Text(FString::FromInt(Each.Points),FVector2D(Cell.Max.X-12.f*U,Row),Face(EFace::Figure,28.f,F),Each.bKeystone?LDBroadcast::Gold:Glass::Ice,FVector2D(1.,.5));
-    if(!bCompact)
-    {
-        const FSlateFontInfo Font=Face(EFace::Regular,15.f,F);
-        P.Text(OneLine(Each.Name,Font,float(Cell.GetSize().X)-24.f*U),FVector2D(Cell.Min.X+12.f*U,Cell.Min.Y+47.f*U),Font,Glass::Mist,FVector2D(0.,.5));
-    }
-    // The keystone line: gold once reached; the next point previewed in ember while pointed at with points to spend.
-    const int32 Threshold=FMath::Max(1,Ring.Keystone);
-    const float X0=Cell.Min.X+12.f*U,X1=Cell.Max.X-12.f*U,Y=Cell.Max.Y-7.f*U;
-    const float Now=FMath::Clamp(float(Each.Points)/Threshold,0.f,1.f);
-    P.Stroke({FVector2D(X0,Y),FVector2D(X1,Y)},2.f*U,Glass::Ice.CopyWithNewOpacity(.1f));
-    if(bHot&&bWaiting&&Now<1.f)
-    {
-        const float Next=FMath::Clamp(float(Each.Points+1)/Threshold,0.f,1.f);
-        P.Stroke({FVector2D(FMath::Lerp(X0,X1,Now),Y),FVector2D(FMath::Lerp(X0,X1,Next),Y)},2.f*U,Glass::Ember);
-    }
-    if(Now>0.f){P.Stroke({FVector2D(X0,Y),FVector2D(FMath::Lerp(X0,X1,Now),Y)},2.f*U,Each.bKeystone?LDBroadcast::Gold:Glass::Mist);}
+    const float Y=float(Cell.GetCenter().Y);
+    PaintStatGlyph(P,Each.Id,Stat,FVector2D(Cell.Min.X+16.f*U,Y),18.f*U,bHot?Glass::Ice:Glass::Mist);
+    P.Text(OneLine(Each.Name,Face(EFace::Regular,15.f,F),float(Cell.GetSize().X)-70.f*U),FVector2D(Cell.Min.X+31.f*U,Y+1.f*U),Face(EFace::Regular,15.f,F),Glass::Mist,FVector2D(0.,.5));
+    P.Text(FString::FromInt(Each.Points),FVector2D(Cell.Max.X-8.f*U,Y),Face(EFace::Figure,22.f,F),Each.bKeystone?LDBroadcast::Gold:Glass::Ice,FVector2D(1.,.5));
 }
 
 void ULDWorkshop::PaintStats(FPainter& P) const
@@ -2274,15 +2550,16 @@ void ULDWorkshop::PaintStats(FPainter& P) const
     const float U=L.U,F=L.F;
     for(const FBoxHit& Each:L.Boxes)
     {
-        if(Each.Hit.Kind==EHit::Stat){PaintStatCell(P,Each.Box,Each.Hit.Index);}
+        if(Each.Hit.Kind==EHit::Stat&&Each.bBoard){PaintStatCell(P,Each.Box,Each.Hit.Index);}
         else if(Each.Hit.Kind==EHit::Respec)
         {
-            // The respec is a rest service: dim outside a rest. The unspent points stand left of it.
+            // The respec is a rest service: dim outside a rest. The unspent points stand left of it and pulse on a change.
             const bool bOff=!Ring.bShopOpen&&Latest.RestIndex==INDEX_NONE;
             const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Focus()==Each.Hit,bOff);
             PaintIcon(P,EIcon::Reset,Each.Box.GetCenter()-FVector2D(10.f,10.f)*U,20.f*U,Ink);
-            P.Text(FString::Printf(TEXT("◆%lld"),Ring.Unspent),FVector2D(Each.Box.Min.X-12.f*U,Each.Box.GetCenter().Y),Face(EFace::Figure,28.f,F),
-                Ring.Unspent>0?Glass::Ember:Glass::Dim,FVector2D(1.,.5));
+            const float Pulse=PulseSince(UiNow(),UnspentAt,PulseTime);
+            P.Text(FString::Printf(TEXT("◆%lld"),Ring.Unspent),FVector2D(Each.Box.Min.X-12.f*U,Each.Box.GetCenter().Y),Face(EFace::Figure,26.f*(1.f+.18f*Pulse),F),
+                Ring.Unspent>0||Pulse>0.f?Glass::Ember:Glass::Dim,FVector2D(1.,.5));
         }
     }
 }
@@ -2290,12 +2567,17 @@ void ULDWorkshop::PaintStats(FPainter& P) const
 void ULDWorkshop::PaintShop(FPainter& P) const
 {
     const FLayout& L=Layout;
-    if(!L.ShopHead.bIsValid){return;}
     const float U=L.U,F=L.F;
     const FHit Shown0=Focus();
-    const float HeadEnd=PaintSectionHead(P,L.ShopHead,U,F,bShopShown,Shown0.Kind==EHit::ShopHead,EIcon::Bag,FString());
-    // The death wait shows the shelf greyed: the shop opens in a rest.
-    if(!Ring.bShopOpen){P.Text(TEXT("休息开放"),FVector2D(HeadEnd+4.f*U,L.ShopHead.GetCenter().Y),Face(EFace::Bold,15.f,F),Glass::Dim,FVector2D(0.,.5));}
+    // The first line: the points to spend, and why the shelf is grey (the shop opens in a rest).
+    {
+        const float Y=L.BodyTop+ActionLine*.5f*U;
+        float X=float(L.Right.Min.X);
+        X+=float(P.Text(FString::Printf(TEXT("◆%lld"),Ring.Unspent),FVector2D(X,Y),Face(EFace::Figure,24.f,F),Ring.Unspent>0?Glass::Ember:Glass::Dim,FVector2D(0.,.5)).X)+8.f*U;
+        X+=float(P.Text(TEXT("可用"),FVector2D(X,Y+1.f*U),Face(EFace::Regular,15.f,F),Glass::Mist,FVector2D(0.,.5)).X)+16.f*U;
+        if(!Ring.bShop){P.Text(TEXT("商店在休息时上货"),FVector2D(X,Y+1.f*U),Face(EFace::Bold,15.f,F),Glass::Dim,FVector2D(0.,.5));}
+        else if(!Ring.bShopOpen){P.Text(TEXT("休息开放"),FVector2D(X,Y+1.f*U),Face(EFace::Bold,15.f,F),Glass::Dim,FVector2D(0.,.5));}
+    }
     const float Saved=P.Opacity;
     if(!Ring.bShopOpen){P.Opacity*=.4f;}
     for(const FBoxHit& Each:L.Boxes)
@@ -2323,14 +2605,84 @@ void ULDWorkshop::PaintShop(FPainter& P) const
         else{PaintTile(P,Tile,Item.IconId,Item.Name,LDHUD::CardFace(Item.Id,Latest.Content,Latest.Stats).Form,Item.Id,ETile::Plain);}
         const float TX=Each.Box.Min.X+62.f*U;
         const FString Price=Item.bSold?FString(TEXT("已买")):Diamonds(Item.Price);
-        const FSlateFontInfo PriceFont=Face(EFace::Bold,16.f,F);
-        const float TW=float(Each.Box.Max.X)-TX-WidthOf(Price,PriceFont)-22.f*U;
-        P.Text(OneLine(Item.Name,Face(EFace::Bold,16.f,F),TW),FVector2D(TX,Each.Box.Min.Y+8.f*U),Face(EFace::Bold,16.f,F),Glass::Ice);
+        const FSlateFontInfo PriceFont=Face(EFace::Bold,17.f,F);
+        const float TW=float(Each.Box.Max.X)-TX-WidthOf(Price,PriceFont)-24.f*U;
+        P.Text(OneLine(Item.Name,Face(EFace::Bold,17.f,F),TW),FVector2D(TX,Each.Box.Min.Y+7.f*U),Face(EFace::Bold,17.f,F),Glass::Ice);
         P.Text(OneLine(Item.Note,Face(EFace::Regular,15.f,F),TW),FVector2D(TX,Each.Box.Min.Y+32.f*U),Face(EFace::Regular,15.f,F),Glass::Mist);
-        P.Text(Price,FVector2D(Each.Box.Max.X-12.f*U,Each.Box.GetCenter().Y),PriceFont,Item.bSold?Glass::Dim:Glass::Ice,FVector2D(1.,.5));
+        P.Text(Price,FVector2D(Each.Box.Max.X-14.f*U,Each.Box.GetCenter().Y),PriceFont,Item.bSold?Glass::Dim:Glass::Ice,FVector2D(1.,.5));
         P.Opacity=ItemSaved;
     }
     P.Opacity=Saved;
+}
+
+void ULDWorkshop::PaintDetail(FPainter& P) const
+{
+    const FLayout& L=Layout;
+    if(!L.DetailHead.bIsValid||!Ring.Hosts.IsValidIndex(DetailHost)){return;}
+    const float U=L.U,F=L.F;
+    const FHit Shown0=Focus();
+    const FHost& Host=Ring.Hosts[DetailHost];
+    const bool bLocked=DetailHost!=0&&(Host.bLocked||Host.Active.IsNone());
+    // The head: the key, the icon, the name and the delivery; the numbers on the right.
+    {
+        const FBox2D Head=L.DetailHead;
+        PaintKeyCap(P,BoxAt(Head.Min+FVector2D(0.,4.f*U),FVector2D(40.f,48.f)*U),DetailHost==0?FString(TEXT("体")):Host.Key,DetailHost==0,bLocked,U,F);
+        float X=Head.Min.X+52.f*U;
+        float Right=float(Head.Max.X);
+        if(DetailHost!=0&&!bLocked)
+        {
+            PaintSkillIcon(P,BoxAt(FVector2D(X,Head.Min.Y+4.f*U),FVector2D(48.f,48.f)*U),Host.IconId,Host.Name,U);
+            X+=60.f*U;
+            const float Pulse=NumbersAt.IsValidIndex(DetailHost)?PulseSince(UiNow(),NumbersAt[DetailHost],PulseTime):0.f;
+            Right=PaintNumbers(P,Host,nullptr,Pulse,Head.Max.X,Head.Min.Y+18.f*U,U,F);
+        }
+        const FString Name=DetailHost==0?FString(TEXT("本体")):bLocked?FString::Printf(TEXT("R%d 休息时解锁"),Host.UnlockRest):Host.Name;
+        P.Text(OneLine(Name,Face(EFace::Heavy,22.f,F),FMath::Max(60.f*U,Right-X-12.f*U)),FVector2D(X,Head.Min.Y+18.f*U),Face(EFace::Heavy,22.f,F),bLocked?Glass::Mist:Glass::Ice,FVector2D(0.,.5));
+        const FString Delivery=bLocked||DetailHost==0?FString():LDHUD::DeliveryName(Host.Mode);
+        const FString Under=DetailHost==0?FString(TEXT("被动牌常驻生效")):Host.Name.Contains(Delivery)?FString():Delivery;
+        if(!Under.IsEmpty()){P.Text(Under,FVector2D(X,Head.Min.Y+44.f*U),Face(EFace::Bold,15.f,F),Glass::Mist,FVector2D(0.,.5));}
+        P.Stroke({FVector2D(Head.Min.X,Head.Max.Y+3.f*U),FVector2D(Head.Max.X,Head.Max.Y+3.f*U)},1.f*U,Glass::Ice.CopyWithNewOpacity(.12f));
+    }
+    // The delivery choice: four tiles, the current one rimmed white; the hovered one says what moves over and what goes back.
+    if(const LDHUD::FDeliveryPicker* Picker=DetailHost!=0&&!bLocked?PickerOf(DetailHost):nullptr)
+    {
+        int32 HotIndex=INDEX_NONE;
+        FBox2D Last(ForceInit);
+        for(const FBoxHit& Each:L.Boxes)
+        {
+            if(Each.Hit.Kind!=EHit::Delivery||Each.Hit.Host!=DetailHost||!Picker->Options.IsValidIndex(Each.Hit.Index)){continue;}
+            const LDHUD::FDeliveryOption& Option=Picker->Options[Each.Hit.Index];
+            const bool bHot=Shown0==Each.Hit;
+            if(bHot){HotIndex=Each.Hit.Index;}
+            if(!Last.bIsValid){P.Text(TEXT("投送"),FVector2D(Each.Box.Min.X,Each.Box.Min.Y-12.f*U),Face(EFace::Bold,15.f,F),Glass::Mist,FVector2D(0.,.5));}
+            Last=Each.Box;
+            const float Saved=P.Opacity;
+            if(!Option.bCurrent&&!bHot){P.Opacity*=.6f;}
+            Glass::Panel(P,Each.Box,U,Option.bCurrent||bHot?1.f:0.f,6.f);
+            if(UTexture2D* Icon=LDUIIcons::Find(Option.IconId)){P.Image(Icon,Grow(Each.Box,-3.f*U));}
+            else{P.Text(Option.Name.Left(1),Each.Box.GetCenter(),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(.5,.5));}
+            P.Opacity=Saved;
+        }
+        if(Last.bIsValid)
+        {
+            const float X=Last.Max.X+16.f*U;
+            const LDHUD::FDeliveryOption* Shown1=Picker->Options.IsValidIndex(HotIndex)?&Picker->Options[HotIndex]
+                :Picker->Options.FindByPredicate([](const LDHUD::FDeliveryOption& Each){return Each.bCurrent;});
+            if(Shown1)
+            {
+                P.Text(Shown1->bCurrent?Shown1->Name:FString::Printf(TEXT("→ %s"),*Shown1->Name),FVector2D(X,Last.Min.Y+12.f*U),Face(EFace::Bold,17.f,F),
+                    Shown1->bCurrent?Glass::Ice:Glass::Ember,FVector2D(0.,.5));
+                P.Text(OneLine(Shown1->Line(Latest.Content),Face(EFace::Regular,15.f,F),float(L.Right.Max.X)-X),FVector2D(X,Last.Min.Y+36.f*U),Face(EFace::Regular,15.f,F),Glass::Mist,FVector2D(0.,.5));
+            }
+        }
+    }
+    float Y=L.DetailTextTop;
+    for(const FString& Line:L.DetailText){P.Text(Line,FVector2D(L.Right.Min.X,Y),Face(EFace::Regular,16.f,F),Glass::Ice.CopyWithNewOpacity(.88f));Y+=22.f*F;}
+    for(const FLayout::FGroupHead& Head:L.Groups){PaintGroupHead(P,Head.Box,Head.Group,Head.Count,U,F);}
+    if(!bLocked&&Host.Cards.IsEmpty())
+    {
+        P.Text(DetailHost==0?TEXT("还没有被动牌"):TEXT("还没有装牌 · 从待领取或背包点击、拖入"),FVector2D(L.Right.Min.X,Y+14.f*U),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
+    }
 }
 
 void ULDWorkshop::PaintCard(FPainter& P) const
@@ -2875,25 +3227,54 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
 {
     Layer=Super::NativePaint(Args,Geometry,Culling,Elements,Layer,Style,bEnabled);
     if(!Ring.bValid||!Latest.bShown){return Layer;}
-    FPainter P(Elements,Geometry,Layer);
     const float Open=OpenAmount();
     if(Open>0.f&&Layout.Left.bIsValid)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDWorkshop_PaintOpen);
+        // Each wing slides from (and back to) its own edge; the tab body slides a little and fades in on a change. Only the
+        // drawing moves: the parts keep their places, so a click lands where the part settles.
+        const float U=Layout.U;
+        const float Slide=(1.f-Open)*SlideBy*U;
+        const float TabIn=EaseSince(UiNow(),TabAt,TabTime);
+        const FVector2f Size(Geometry.GetLocalSize());
+        const FGeometry LeftWing=Geometry.MakeChild(Size,FSlateLayoutTransform(1.f,FVector2f(-Slide,0.f)));
+        const FGeometry RightWing=Geometry.MakeChild(Size,FSlateLayoutTransform(1.f,FVector2f(Slide,0.f)));
+        const FGeometry TabBody=Geometry.MakeChild(Size,FSlateLayoutTransform(1.f,FVector2f(Slide+(1.f-TabIn)*14.f*U,0.f)));
+        int32 Next=Layer;
+        {
+            FPainter P(Elements,LeftWing,Next);
+            P.Opacity=Open;
+            PaintLeft(P);PaintStats(P);PaintInstalled(P,false);
+            P.Flush();Next=P.Layer;
+        }
+        {
+            FPainter P(Elements,RightWing,Next);
+            P.Opacity=Open;
+            PaintTabs(P);
+            P.Flush();Next=P.Layer;
+        }
+        {
+            FPainter P(Elements,TabBody,Next);
+            P.Opacity=Open*TabIn;
+            switch(Tab)
+            {
+            case ETab::Offers: PaintBatches(P);break;
+            case ETab::Library: PaintLibrary(P);break;
+            case ETab::Shop: PaintShop(P);break;
+            default: PaintDetail(P);PaintInstalled(P,true);break;
+            }
+            P.Flush();Next=P.Layer;
+        }
+        FPainter P(Elements,Geometry,Next);
         P.Opacity=Open;
-        PaintLeft(P);
-        PaintStats(P);
-        PaintBatches(P);
-        PaintLibrary(P);
-        PaintShop(P);
-        // The dragged card or option under the pointer, tilted like a lifted card.
+        // The dragged card or option under the pointer.
         if(bDragging&&FSlateApplication::IsInitialized())
         {
             const FCard* Held=SelectedCard();
             const FOption* Option=OptionOf(DraggedOption);
             if(Held||Option)
             {
-                const float Z=64.f*Layout.U;
+                const float Z=60.f*U;
                 const FVector2D At=GetCachedGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
                 PaintTile(P,BoxAt(At-FVector2D(Z*.5f,Z*.5f),FVector2D(Z,Z)),Held?Held->IconId:Option->IconId,Held?Held->Name:Option->Name,
                     Held?Held->Form:Option->Form,Held?Held->Definition:Option->Id,ETile::Ghost);
@@ -2903,10 +3284,10 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
         if(Storage.IsValid()&&Storage->IsChoosing())
         {
             const TArray<ELDDemoElement> Elements2=Storage->ChooserElements();
-            const float F=Layout.F,U=Layout.U;
+            const float F=Layout.F;
             float X=Layout.Left.Min.X;
             const float Y=(HeadTop-44.f)*U;
-            P.Text(TEXT("选一种元素"),FVector2D(X,Y+15.f*U),Face(EFace::Heavy,20.f,F),LDBroadcast::White,FVector2D(0.,.5));
+            P.Text(TEXT("选一种元素"),FVector2D(X,Y+15.f*U),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(0.,.5));
             X+=130.f*U;
             for(int32 Index=0;Index<Elements2.Num();++Index)
             {
@@ -2916,14 +3297,23 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
                 X+=68.f*U;
             }
         }
-        PaintCard(P);
+        if(IsOpen()){PaintCard(P);}
+        if(!IsOpen())
+        {
+            P.Opacity=1.f;
+            PaintClosed(P);
+        }
+        P.Flush();
+        return P.Layer;
     }
+    FPainter P(Elements,Geometry,Layer);
     if(!IsOpen())
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDWorkshop_PaintClosed);
         P.Opacity=1.f;
         PaintClosed(P);
     }
+    P.Flush();
     return P.Layer;
 }
 

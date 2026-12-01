@@ -239,7 +239,7 @@ public:
                 Plan.Reset();
                 FShot& Death=Plan.AddDefaulted_GetRef();Death.Name=TEXT("Page_Death_1920x1080.png");
                 FShot& Shop=Plan.AddDefaulted_GetRef();Shop.Name=TEXT("Page_Death_Shop_1920x1080.png");
-                Shop.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowSection(ULDWorkshop::ESection::Shop);W.PinHover(EHit::Shop,INDEX_NONE,0);};
+                Shop.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Shop);W.PinHover(EHit::Shop,INDEX_NONE,0);};
                 return true;
             }
             if(Now-At<2.){return true;}
@@ -251,7 +251,7 @@ public:
         }
         case 8:
             if(RunPlan(*PC,Now)){return true;}
-            if(ULDWorkshop* Page=Ring(*PC)){Page->ShowSection(ULDWorkshop::ESection::Batches);}
+            if(ULDWorkshop* Page=Ring(*PC)){Page->ShowTab(ULDWorkshop::ETab::Offers);}
             Stage=9;Step=0;At=Now;return true;
         case 9:
             // Back alive, the field ends by DEV countdown skips; the first mid-match rest stocks the shop.
@@ -290,32 +290,35 @@ public:
         {
             const FString Suffix=FString::Printf(TEXT("%dx%d_%d"),Case.X,Case.Y,Case.Z);
             FShot& Rest=Plan.AddDefaulted_GetRef();Rest.Name=TEXT("Page_Rest_Batches_")+Suffix+TEXT(".png");Rest.Width=Case.X;Rest.Height=Case.Y;Rest.Text=Case.Z/100.f;
-            Rest.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowSection(ULDWorkshop::ESection::Batches);W.PinHover(EHit::Option,0,1);};
+            Rest.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Offers);W.PinHover(EHit::Option,0,1);};
         }
         // Two batches open to compare, the last one's first option hovered.
         FShot& Two=Plan.AddDefaulted_GetRef();Two.Name=TEXT("Page_Rest_TwoOpen_1920x1080_100.png");
         Two.Setup=[](ALDPlayerController&,ULDWorkshop& W)
         {
-            W.ShowSection(ULDWorkshop::ESection::Batches);
+            W.ShowTab(ULDWorkshop::ETab::Offers);
             const int32 Last=W.View().Batches.Num()-1;
             W.ExpandBatch(Last,true);W.PinHover(EHit::Option,Last,0);
         };
         // An option dragged onto the W row.
         FShot& Drag=Plan.AddDefaulted_GetRef();Drag.Name=TEXT("Page_Rest_Drag_1920x1080_100.png");
         Drag.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ExpandBatch(W.View().Batches.Num()-1,false);W.PinDrag(0,0,2);};
-        // The shop in front with the W row's delivery strip open and one delivery hovered.
-        FShot& Shop=Plan.AddDefaulted_GetRef();Shop.Name=TEXT("Page_Rest_Shop_1920x1080_100.png");
-        Shop.Setup=[](ALDPlayerController&,ULDWorkshop& W)
+        // The W skill's detail (a click on its block) with one delivery hovered.
+        FShot& Detail=Plan.AddDefaulted_GetRef();Detail.Name=TEXT("Page_Rest_Detail_1920x1080_100.png");
+        Detail.Setup=[](ALDPlayerController&,ULDWorkshop& W)
         {
-            W.PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);W.ShowSection(ULDWorkshop::ESection::Shop);
+            W.PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);
             W.ProbeClick(EHit::Row,2,INDEX_NONE);W.PinHover(EHit::Delivery,2,1);
         };
+        // The shop tab with an item hovered.
+        FShot& Shop=Plan.AddDefaulted_GetRef();Shop.Name=TEXT("Page_Rest_Shop_1920x1080_100.png");
+        Shop.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Shop);W.PinHover(EHit::Shop,INDEX_NONE,1);};
         FShot& Shop720=Plan.AddDefaulted_GetRef();Shop720.Name=TEXT("Page_Rest_Shop_1280x720_100.png");Shop720.Width=1280;Shop720.Height=720;
-        // The library by group with two cards marked for the outlet in its header (the batches folded to make room).
+        // The library tab by group with two cards marked for sale or trade.
         FShot& Library=Plan.AddDefaulted_GetRef();Library.Name=TEXT("Page_Rest_Library_1920x1080_100.png");
         Library.Setup=[](ALDPlayerController&,ULDWorkshop& W)
         {
-            W.ShowSection(ULDWorkshop::ESection::Library);W.PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+            W.ShowTab(ULDWorkshop::ETab::Library);W.PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
             for(int32 Index=0;Index<W.View().Batches.Num();++Index){W.ExpandBatch(Index,false);}
             for(int32 Index=0;Index<2&&Index<W.View().Hand.Num();++Index){W.ProbeClick(EHit::Mark,INDEX_NONE,Index);}
         };
