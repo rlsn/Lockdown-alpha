@@ -172,6 +172,8 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
     ApplyLayoffBonus(Body);
     Body.Disarms.Reset();
     Body.Stuns.Reset();
+    Body.Tabs.Reset();
+    Body.BlinkBacks.Reset();
     Body.Silences.Reset();
     Body.Knockbacks.Reset();
     Body.AttackSlows.Reset();

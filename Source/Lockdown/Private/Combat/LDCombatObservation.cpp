@@ -12,6 +12,9 @@
 // Read-only projections of Combat state for the observation owner: action cues and projectiles in flight.
 namespace
 {
+    // The drawn half-width of a tape or link line (its trip test is the bare segment).
+    constexpr float TripLineHalfWidthCm=12.f;
+
     ELDObservedProjectileLook AreaLookOf(const FLDCombatHit& Hit)
     {
         if (Hit.BurnStacks>0 || Hit.CardBurnStacks>0) { return ELDObservedProjectileLook::AreaFire; }
@@ -373,6 +376,26 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Wall.LengthCm=float(Span.Size2D());
         Wall.RadiusCm=float(Bag.WallHalfWidthCm);
     }
+    // Tapes and link lines are public lines a crossing body trips.
+    const auto AddLine=[&Out](const FGuid& Key, const FGuid& LineOwner, const FVector& A, const FVector& B)
+    {
+        const FVector Span=B-A;
+        FLDObservedProjectileFact& Line=Out.AddDefaulted_GetRef();
+        Line.Key=Key;
+        Line.SourceEntity=LineOwner;
+        Line.PositionCm=(A+B)*.5;
+        Line.Heading=FVector2D(Span.X,Span.Y).GetSafeNormal();
+        Line.Look=ELDObservedProjectileLook::CordonTape;
+        Line.LengthCm=float(Span.Size2D());
+        Line.RadiusCm=TripLineHalfWidthCm;
+    };
+    for (const FLDCombatTape& Tape : Tapes)
+    {
+        if (Tape.EndMs>NowMs && FVector::Dist2D(Tape.A,Tape.B)>=1.) { AddLine(Tape.EffectId,Tape.SourceEntity,Tape.A,Tape.B); }
+    }
+    TArray<FLDCombatLinkSegment> Links;
+    LinkSegments(Links);
+    for (const FLDCombatLinkSegment& Link : Links) { AddLine(Link.Key,Link.Owner.Victim.EntityId,Link.A,Link.B); }
     // Shield shard bursts.
     for (const FLDCombatShardBurst& Burst : ShardBursts)
     {

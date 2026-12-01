@@ -606,6 +606,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         View.ReadyAtMs=Track->ReadyAtMs;
         View.CooldownMs=Track->LastDurationMs;
     }
+    if (Body) { View.BlinkUntilMs=BlinkUntilMs(*Body,Source,NowMs); }
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Body || Body->bPendingDeath || !Content) { View.Unavailable=ELDCombatReject::Dead; return View; }
     // The cost the release would take now (ReleaseAbility): D08 on the innate dash unless a D05 segment is open; nothing for
@@ -642,6 +643,9 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     Gate.bControlBlocked=IsCastBlocked(*Body,Source.Kind);
     Gate.bDisplacementBlocked=IsActionBlocked(*Body,ELDCombatControlAction::Displacement);
     View.Unavailable=LDCombatSourceRules::ActiveGate(Gate,Content->Get().Policies);
+    // blink_back: inside its release's window the cooling key stays pressable (ProcessDirect turns the press into the blink).
+    if (View.Unavailable==ELDCombatReject::Cooldown && !Gate.bControlBlocked && !Gate.bDisplacementBlocked && HasBlinkBack(*Body,Source,NowMs))
+    { View.Unavailable=ELDCombatReject::None; }
     if (View.Unavailable==ELDCombatReject::None && Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability)
     { View.Unavailable=ELDCombatReject::Busy; }
     return View;

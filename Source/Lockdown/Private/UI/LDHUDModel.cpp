@@ -1283,7 +1283,10 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     const int32 Charges=FMath::Max(Input.Charges,1);
     const int32 ChargesReady=Context.bClock?LDCombatSourceRules::ChargesReady(Input.ReadyAtMs,Context.NowMs,Charges,Input.CooldownMs):0;
     if(bActive&&Charges>1&&Context.bClock){View.Charges=FString::FromInt(ChargesReady);}
-    if(bActive&&Input.ReadyAtMs>0)
+    // blink_back: inside the window the cooling key dashes back for free, so it reads ready.
+    // Like the server, only while no charge is ready and the real cooldown runs; otherwise the press is a normal cast.
+    const bool bBlink=bActive&&Context.bClock&&Input.BlinkUntilMs>Context.NowMs&&Input.ReadyAtMs>Context.NowMs&&ChargesReady<=0;
+    if(bActive&&Input.ReadyAtMs>0&&!bBlink)
     {
         if(!Context.bClock){Block(ActionUnsynced,TEXT("冷却时间同步中"));}
         else if(Input.ReadyAtMs>Context.NowMs&&ChargesReady<=0)
@@ -1298,7 +1301,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
         Block(ActionControlled,Input.ControlLabel.IsEmpty()?FString(TEXT("受控制无法使用")):FString::Printf(TEXT("%s无法使用"),*Input.ControlLabel));
         View.LockBadge=Input.ControlLabel.IsEmpty()?(Input.Slot==EActionSlot::Dash?FString(TEXT("定身")):FString(TEXT("禁"))):Input.ControlLabel;
     }
-    if(bActive&&Context.bMomentumKnown&&Input.MomentumCostP2>Context.MomentumP2)
+    if(bActive&&!bBlink&&Context.bMomentumKnown&&Input.MomentumCostP2>Context.MomentumP2)
     {
         Block(ActionMomentum,LDTerms::MomentumShort());
         // The gap rounds up, so a slot never reads one point closer than it is.
@@ -1313,7 +1316,7 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     {
         View.LockBadge=TEXT("禁");
     }
-    View.State=State.IsEmpty()?FString(TEXT("就绪")):State;
+    View.State=State.IsEmpty()?FString(bBlink?TEXT("可冲回"):TEXT("就绪")):State;
     View.Countdown=CooldownText(View.CooldownRemainingMs);
     if(bActive&&Input.MomentumCostP2>0){View.Cost=FString::Printf(TEXT("%lld"),HudWholePoints(Input.MomentumCostP2,false));}
     if(Input.bHasSource&&!Input.Name.IsEmpty()){View.Glyph=Input.Name.Left(1);}
@@ -2886,19 +2889,41 @@ LDHUD::ECraftFit LDHUD::CraftFitOf(const LDProgression::FInstallCheck& Check)
     default: return ECraftFit::Refused;
     }
 }
+namespace
+{
+    // One name per ELDSkillClause bit of Mask, joined with 、.
+    FString HudClauseNames(uint32 Mask)
+    {
+        static const TCHAR* const Terms[]={TEXT("伤害"),TEXT("位移"),TEXT("硬控"),TEXT("减速"),TEXT("元素"),TEXT("区域"),TEXT("书包"),
+            TEXT("陷阱"),TEXT("造物"),TEXT("投射物"),TEXT("护盾"),TEXT("自身位移"),
+            TEXT("灼烧"),TEXT("自身收益"),TEXT("场上留物")};
+        static_assert(UE_ARRAY_COUNT(Terms)==int32(ELDSkillClause::Count),"One name per ELDSkillClause");
+        TArray<FString> Names;
+        for(int32 Bit=0;Bit<int32(ELDSkillClause::Count);++Bit){if(Mask&(1u<<Bit)){Names.Add(Terms[Bit]);}}
+        return FString::Join(Names,TEXT("、"));
+    }
+}
+FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card)
+{
+    const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
+    if(!Definition||Definition->Form!=ELDCardForm::Build){return FString();}
+    // The card's own clauses: a flight host's projectile is the host's.
+    const FString Gives=HudClauseNames(LDSkillCraft::Clauses(ELDDemoTargetMode::Self,Definition->Effects));
+    const FString Needs=HudClauseNames(Definition->RequiresMask);
+    TArray<FString> Parts;
+    if(!Gives.IsEmpty()){Parts.Add(TEXT("提供 ")+Gives);}
+    if(!Needs.IsEmpty()){Parts.Add(TEXT("需要 ")+Needs);}
+    return FString::Join(Parts,TEXT(" · "));
+}
 FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,int32 Installed,int32 Capacity)
 {
-    static const TCHAR* const Terms[]={TEXT("伤害"),TEXT("位移"),TEXT("硬控"),TEXT("减速"),TEXT("元素"),TEXT("区域"),TEXT("书包"),
-        TEXT("陷阱"),TEXT("造物"),TEXT("投射物"),TEXT("护盾"),TEXT("自身位移")};
-    static_assert(UE_ARRAY_COUNT(Terms)==int32(ELDSkillClause::Count),"One name per ELDSkillClause");
     switch(Check.Fit)
     {
     case LDProgression::EInstallFit::MissingTerms:
     {
-        TArray<FString> Names;
-        for(int32 Bit=0;Bit<int32(ELDSkillClause::Count);++Bit){if(Check.MissingTerms&(1u<<Bit)){Names.Add(Terms[Bit]);}}
+        const FString Names=HudClauseNames(Check.MissingTerms);
         if(Names.IsEmpty()){break;}
-        const FString Lacks=TEXT("缺少")+FString::Join(Names,TEXT("、"));
+        const FString Lacks=TEXT("缺少")+Names;
         // Another card on the skill that the new one leaves without its terms (a support card takes the damage away).
         return Check.Broken.IsNone()?Lacks:FString::Printf(TEXT("%s（%s）"),*Lacks,*ContentName(&Content,Check.Broken.ToString()));
     }
@@ -3259,7 +3284,7 @@ LDHUD::FActionInput LDHUD::ActionInput(const FLDCombatEntryView& Entry,EActionSl
     Input.DamageFactorBp=Entry.DamageFactorBp;
     Input.NextCooldownMs=Entry.NextCooldownMs;
     Input.MomentumCostP2=Entry.MomentumCostP2;
-    Input.ReadyAtMs=Entry.ReadyAtMs;Input.CooldownMs=Entry.CooldownMs;Input.Charges=Entry.Charges;
+    Input.ReadyAtMs=Entry.ReadyAtMs;Input.CooldownMs=Entry.CooldownMs;Input.Charges=Entry.Charges;Input.BlinkUntilMs=Entry.BlinkUntilMs;
     Input.ServerReject=Entry.Unavailable;
     Input.ServerBlock=CombatRejectText(Entry.Unavailable);
     return Input;

@@ -227,9 +227,6 @@ def card_terms(value, result):
     elif op == "haste_momentum":
         result["BaseP2"] = scalar(value["haste"])
         result["LimitP2"] = scalar(value["momentum"])
-    elif op == "heal_growth":
-        result["BaseP2"] = scalar(value["heal"])
-        result["LimitP2"] = scalar(value["max_hp"])
     elif op == "armor_to_hp":
         result["BaseP2"] = scalar(value["max_hp"])
     elif op == "overcap_extra_hit":
@@ -314,14 +311,6 @@ def card_terms(value, result):
         result["ResistRatioBp"] = 0
         result["SecondaryRatioBp"] = scalar(value["stance_bonus"])
         result["DamageType"] = 1
-    elif op == "reactive_plating":
-        result["RatioBp"] = scalar(value["burst_ratio"])
-        result["SecondaryRatioBp"] = scalar(value["crit_bonus"])
-        result["DamageType"] = 0
-    elif op == "desperado":
-        result["RatioBp"] = scalar(value["hp_below"])
-        result["CostRatioBp"] = scalar(value["missing_step"])
-        result["SecondaryRatioBp"] = scalar(value["bonus_ratio"])
     elif op == "fuel_the_fire":
         result["DurationMs"] = scalar(value["settle_duration"])
     elif op == "rogue_works":
@@ -363,6 +352,12 @@ def card_terms(value, result):
         result["ExtraDurationMs"] = scalar(value["slow_duration"])
     elif op == "bag_slide":
         result["ExtraDistanceCm"] = rational(value["push"])
+    elif op == "shield_store":
+        result["MultiplierBp"] = scalar(value["cap"])
+    elif op == "share_yield":
+        result["SecondaryRatioBp"] = scalar(value["pulse_ratio"])
+    elif op == "blink_back":
+        result["DurationMs"] = scalar(value["window"])
     elif op == "demolish":
         result["MultiplierBp"] = scalar(value["ratio"])
         result["RatioBp"] = 0

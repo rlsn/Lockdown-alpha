@@ -5,7 +5,7 @@
     "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51],
       [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104],
       [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195],
-      [235, 237], [252, 252], [254, 254], [256, 262], [269, 269]]},
+      [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275]]},
   "character": {
     "character_demo": 1
   },
@@ -148,7 +148,16 @@
     "build_desperado": 391,
     "card_smear": 392,
     "card_pin_amp": 393,
-    "build_charge": 394
+    "build_charge": 394,
+    "build_shield_store": 395,
+    "build_gift": 396,
+    "build_unpack": 397,
+    "build_errand": 398,
+    "build_share": 399,
+    "build_home": 400,
+    "build_gang": 401,
+    "build_tab": 402,
+    "build_on_my_way": 403
   },
   "monsters": {"monster_scavenger": 1, "monster_guardian": 2, "monster_dean": 3, "monster_advisor": 4, "monster_promoter": 5, "monster_courier": 6, "monster_agent": 7, "monster_guard": 8, "monster_auditor": 9, "monster_client": 10, "monster_director": 11, "monster_final_client": 12, "monster_property": 13},
   "statuses": {"root": 1, "shield": 2, "camp_returning": 3, "respawn_protection": 4, "slow": 5, "stat_boost": 6, "exposed": 9, "taunt": 10, "disarm": 12, "stun": 13, "empowered": 14, "knockback": 20, "silence": 25, "burn": 26, "attack_slowed": 27, "wet": 30, "electrified": 31, "braced": 32, "camp_enraged": 34, "camp_guarding": 35, "chilled": 36, "rotten": 37},
@@ -221,7 +230,6 @@
     "overheal_shield": 222,
     "missing_hp_attack_speed": 223,
     "haste_momentum": 224,
-    "heal_growth": 225,
     "kill_growth": 226,
     "control_growth": 227,
     "idle_charge": 228,
@@ -257,8 +265,6 @@
     "tonnage_crush": 271,
     "hulking_presence": 272,
     "iron_hedgehog": 273,
-    "reactive_plating": 274,
-    "desperado": 275,
     "fuel_the_fire": 276,
     "rogue_works": 277,
     "martial_scholar": 278,
@@ -307,6 +313,15 @@
     "flop": 321,
     "low_hp_amp": 322,
     "ground_ice": 323,
-    "charge": 324
+    "charge": 324,
+    "shield_store": 325,
+    "zone_attach": 326,
+    "creation_burst": 327,
+    "return_yield": 328,
+    "share_yield": 329,
+    "home_yield": 330,
+    "link_line": 331,
+    "tab": 332,
+    "blink_back": 333
   }
 }

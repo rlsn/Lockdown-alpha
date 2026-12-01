@@ -171,6 +171,9 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
     case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
     case ELDDemoEffectOp::Charge:
+    case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
+    case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+    case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
         return true;
     default:
         return false;
@@ -221,6 +224,11 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
         return Mode==ELDDemoTargetMode::GroundPoint;
     case ELDDemoEffectOp::ZoneFollow:
         return Mode==ELDDemoTargetMode::Self;
+    // A returning flight's yields need a flight; a creation's burst and link stand where creations do.
+    case ELDDemoEffectOp::ReturnYield:
+        return Mode==ELDDemoTargetMode::DirectionProjectile;
+    case ELDDemoEffectOp::CreationBurst: case ELDDemoEffectOp::LinkLine:
+        return Mode!=ELDDemoTargetMode::Unit;
     // A swap trades places with the one body a unit or a flight strikes first; an area has no single body.
     case ELDDemoEffectOp::Swap:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
@@ -286,13 +294,17 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
         case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull: Out|=Bit(ELDSkillClause::Displace); break;
         case ELDDemoEffectOp::Stun: Out|=Bit(ELDSkillClause::HardControl); break;
         case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::ZoneSlow: Out|=Bit(ELDSkillClause::Slow); break;
-        case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Wet: case ELDDemoEffectOp::Electrify: case ELDDemoEffectOp::Chill:
-        case ELDDemoEffectOp::Rot: case ELDDemoEffectOp::ZoneBurn: case ELDDemoEffectOp::ZoneWet:
+        case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::ZoneBurn:
+            Out|=Bit(ELDSkillClause::Element)|Bit(ELDSkillClause::Burn); break;
+        case ELDDemoEffectOp::Wet: case ELDDemoEffectOp::Electrify: case ELDDemoEffectOp::Chill:
+        case ELDDemoEffectOp::Rot: case ELDDemoEffectOp::ZoneWet:
             Out|=Bit(ELDSkillClause::Element); break;
-        case ELDDemoEffectOp::Zone: Out|=Bit(ELDSkillClause::Zone); break;
-        case ELDDemoEffectOp::Bag: Out|=Bit(ELDSkillClause::Bag)|Bit(ELDSkillClause::Creation); break;
-        case ELDDemoEffectOp::ContactTrap: Out|=Bit(ELDSkillClause::Trap)|Bit(ELDSkillClause::Creation); break;
-        case ELDDemoEffectOp::Shield: Out|=Bit(ELDSkillClause::Shield); break;
+        case ELDDemoEffectOp::Zone: Out|=Bit(ELDSkillClause::Zone)|Bit(ELDSkillClause::Anchor); break;
+        case ELDDemoEffectOp::Bag: Out|=Bit(ELDSkillClause::Bag)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
+        case ELDDemoEffectOp::ContactTrap:
+            Out|=Bit(ELDSkillClause::Trap)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
+        case ELDDemoEffectOp::Shield: Out|=Bit(ELDSkillClause::Shield)|Bit(ELDSkillClause::SelfGain); break;
+        case ELDDemoEffectOp::Heal: case ELDDemoEffectOp::SelfBuff: Out|=Bit(ELDSkillClause::SelfGain); break;
         case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::DashBack: Out|=Bit(ELDSkillClause::SelfMove); break;
         default: break;
         }
@@ -826,6 +838,9 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
         case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
         case ELDDemoEffectOp::Charge:
+        case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
+        case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
             // The first copy is the card's own row; further copies merge by the op's stacking rule.
             if (bAdded)
             {
@@ -885,8 +900,21 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             case ELDDemoEffectOp::Leap: case ELDDemoEffectOp::Tether:
                 Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
                 break;
+            case ELDDemoEffectOp::CreationBurst:
+                // Copies add their shards.
+                bFits=AddCount(Into.Count,Effect.Count);
+                break;
+            case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield:
+            case ELDDemoEffectOp::HomeYield: case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab:
+                // Copies add their share (the cap of a stored burst too).
+                bFits=AddInto(Into.RatioBp,Effect.RatioBp) && AddInto(Into.MultiplierBp,Effect.MultiplierBp)
+                    && AddInto(Into.SecondaryRatioBp,Effect.SecondaryRatioBp);
+                break;
+            case ELDDemoEffectOp::BlinkBack:
+                bFits=AddInto(Into.DurationMs,Effect.DurationMs);
+                break;
             default:
-                // dual_damage, zone_follow, charge (its exclusive key keeps it to one copy): present once.
+                // dual_damage, zone_follow, zone_attach, charge (its exclusive key keeps it to one copy): present once.
                 break;
             }
             break;
@@ -916,8 +944,9 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             Error=FString::Printf(TEXT("A build card's effect %d overflows or mismatches its host."),int32(Op));
             return false;
         }
-        // A creation replaces the throw's own impact: the bag or trap carries the release's hit payload where it stands.
-        if (Op==ELDDemoEffectOp::Bag || Op==ELDDemoEffectOp::ContactTrap)
+        // A trap replaces the throw's own impact (the trap carries the payload where it stands); a bag lands beside the
+        // impact and keeps it (StartSkillDelivery).
+        if (Op==ELDDemoEffectOp::ContactTrap)
         {
             Values.Effects.RemoveAll([](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==ELDDemoEffectOp::GroundImpact; });
         }

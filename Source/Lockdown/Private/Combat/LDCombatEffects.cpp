@@ -191,6 +191,12 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         if (!TryFlop(*Body,Hit,NowMs,bVoided,Error)) { return false; }
         if (bVoided) { return true; }
     }
+    // tab: a release's hit that runs a tab deals only its damage; the rest waits on the body for its caster's next basic.
+    // The release's snapshot decides, so a flight whose caster died still withholds.
+    if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && Hit.CastLedger
+        && Hit.CastLedger->Route(ELDDemoEffectOp::Tab)) { WithholdTab(Hit,*Body,NowMs); }
+    // A primary basic settles the tabs its body ran on this one.
+    if (Source && !bProtected && !Body->Tabs.IsEmpty()) { SettleTabs(Hit,*Body,NowMs); }
     // tally_double marks each struck body once per release; a tether ties the first one.
     if (Source && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && !bProtected)
     {
@@ -209,22 +215,14 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
-    // A primary basic crits, sampled once at its release; Y09 (and card_reactive_plating on shield-spending skills) lets a
-    // native skill hit sample its own (once per HitId).
+    // A primary basic crits, sampled once at its release; Y09 lets a native skill hit sample its own (once per HitId).
     if (!Hit.bCritical && Source && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId)
     {
-        TArray<FLDPassiveEffectRef> Crits, Spends, Platings;
-        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::SkillCrit,Crits,Error)
-            || !CardsOn(Source->AttributeProjection,ELDDemoEffectOp::ShieldSpend,Hit.Source,Spends,Error)
-            || (!Spends.IsEmpty() && !CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::ReactivePlating,Platings,Error)))
-        { return false; }
+        TArray<FLDPassiveEffectRef> Crits;
+        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::SkillCrit,Crits,Error)) { return false; }
         int64 ChanceBp=!Crits.IsEmpty() ? Source->AttributeProjection.Final.CritChanceBp : 0;
         for (const FLDPassiveEffectRef& Ref : Crits) { ChanceBp+=Ref.Effect.RatioBp; }
-        if (!Spends.IsEmpty())
-        {
-            for (const FLDPassiveEffectRef& Ref : Platings) { ChanceBp+=Ref.Effect.SecondaryRatioBp; }
-        }
-        Hit.bCritical=(!Crits.IsEmpty() || (!Spends.IsEmpty() && !Platings.IsEmpty())) && ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
+        Hit.bCritical=!Crits.IsEmpty() && ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
     }
     // hp_damage: a share of this body's own health joins the package (capped on a body that is not a contender).
     if (Hit.TargetMaxHPRatioBp>0 || Hit.TargetHPRatioBp>0)
@@ -707,6 +705,8 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             && !ApplyBranchRiders(Hit,*Source,*Body,NowMs,Error)) { return false; }
     }
     if (!bProtected && !OnBranchHitTaken(Hit,*Body,Damage.DamageP2,BrokenLayerIds,NowMs,Error)) { return false; }
+    // The re-routing cards on this committed hit (zone_attach, share_yield, return_yield).
+    if (!bProtected && !OnRouteHit(Hit,*Body,bNativeDirect,NowMs,Error)) { return false; }
     // Spec §6.5: the hit's damage joins its chain and its owner's strongest hit.
     if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId) { ChainDamage(Hit,*Body,Damage.DamageP2); }
     // Issue #292 P5 / #330 §5.2.8: Y06 bursts once for every layer this hit broke (a stacked shield bursts layer by layer).
@@ -885,6 +885,27 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
     Targets.Sort([](const LDCombatEffectsDetail::FProjectileTarget& Left, const LDCombatEffectsDetail::FProjectileTarget& Right)
     { return Left.Body.Victim.EntityId<Right.Body.Victim.EntityId; });
     TArray<int32> Finished;
+    // return_yield: what stops the flight on its way out (a body, prop, bag or wall) turns it home; once it has turned, or
+    // could not (it stands at its thrower), it counts as returned and its yields are paid when it finishes.
+    const auto TurnHome=[this,NowMs](FLDCombatProjectile& Flight, const FVector& FromAt, const FVector& EndAt)
+    {
+        const TSharedPtr<FLDCombatCastLedger>& Errand=Flight.Payload.CastLedger;
+        if (Flight.bReturned || !Errand || !Errand->Route(ELDDemoEffectOp::ReturnYield)) { return false; }
+        Flight.bReturned=true;
+        ALDCharacter* Thrower=nullptr;
+        const FLDBodyCombatState* ThrowerState=FindBody(Flight.SourceBody,&Thrower);
+        const FVector Home=ThrowerState && Thrower && !ThrowerState->bPendingDeath ? FootOf(*Thrower) : EndAt;
+        const FVector Back(Home.X-EndAt.X,Home.Y-EndAt.Y,0.);
+        if (Back.Size2D()<=1.) { return false; }
+        const double Z=Flight.OriginCm.Z;
+        Flight.PriorTravelCm+=Flight.TravelledCm+FVector::Dist2D(FromAt,EndAt);
+        Flight.OriginCm=FVector(EndAt.X,EndAt.Y,Z);
+        Flight.Direction=Back.GetSafeNormal2D();
+        Flight.TravelledCm=0;
+        Flight.RangeCm=Back.Size2D();
+        Flight.AdvancedThroughMs=NowMs;
+        return true;
+    };
     const int32 InitialCount=Projectiles.Num();
     for (int32 Index=0; Index<InitialCount; ++Index)
     {
@@ -916,6 +937,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         // M14: a pierced body does not end the flight; the search goes on past it in the same step.
         FVector SegmentFrom=From;
         bool bEnded=false;
+        FVector EndAt=Stop;
         // A reflection, a wall bounce or the return turned the flight: it flies on from its new origin next step.
         bool bTurned=false;
         while (true)
@@ -948,6 +970,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 const bool bStops = Prop->StopsShots();
                 if (LDPropHits::CanDamage(Projectile.Payload)) { Prop->AcceptDamage(Projectile.FlightId); }
                 if (!bStops) { continue; }
+                EndAt=FMath::Lerp(SegmentFrom,Stop,PropAt);
                 bEnded=true;
                 break;
             }
@@ -1017,12 +1040,14 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 SegmentFrom=At;
                 continue;
             }
+            EndAt=At;
             bEnded=true;
             break;
         }
         if (bTurned) { Projectile.AdvancedThroughMs=NowMs; continue; }
         if (bEnded)
         {
+            if (TurnHome(Projectile,From,EndAt)) { continue; }
             Finished.Add(Index);
             continue;
         }
@@ -1083,9 +1108,11 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         {
             const FLDCombatProjectile FinishedCopy=Projectiles[Index];
             if (Bags.IsValidIndex(BagStruck)) { DamageBag(Bags[BagStruck],FinishedCopy.Payload,NowMs); }
+            if (TurnHome(Projectile,From,Stop)) { continue; }
             Finished.Add(Index);
             continue;
         }
+        if (ClearFraction<1 && TurnHome(Projectile,From,Stop)) { continue; }
         if (ClearFraction<1 || bReachesRange)
         {
             Finished.Add(Index);
@@ -1096,6 +1123,18 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
     }
     TArray<FLDCombatProjectile> Landed;
     for (const int32 Position : Finished) { if (Projectiles[Position].Landing) { Landed.Add(Projectiles[Position]); } }
+    // return_yield: a flight that came home brings the yields of the bodies its release struck (each paid once).
+    for (const int32 Position : Finished)
+    {
+        const TSharedPtr<FLDCombatCastLedger> Ledger=Projectiles[Position].Payload.CastLedger;
+        const FLDDemoEffectDefinition* Errand=Ledger ? Ledger->Route(ELDDemoEffectOp::ReturnYield) : nullptr;
+        if (!Errand || !Projectiles[Position].bReturned) { continue; }
+        Ledger->bFlightEnded=true;
+        if (Ledger->YieldHits<=Ledger->YieldPaid) { continue; }
+        const int32 Owed=Ledger->YieldHits-Ledger->YieldPaid;
+        Ledger->YieldPaid=Ledger->YieldHits;
+        if (!GrantYieldShare(Ledger,Errand->RatioBp*Owed,NowMs,Error)) { return false; }
+    }
     for (int32 Position=Finished.Num()-1; Position>=0; --Position) { Projectiles.RemoveAt(Finished[Position]); }
     for (const FLDCombatProjectile& Flight : Landed) { if (!LandProjectile(Flight,NowMs,Error)) { return false; } }
     return true;

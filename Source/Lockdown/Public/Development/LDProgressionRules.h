@@ -305,9 +305,11 @@ namespace LDProgression
     // place exists now (a skill card without a learned skill).
     LOCKDOWN_API bool DefaultCardTarget(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         FLDCardTarget& Out);
-    // Up to CARDS.OfferSize distinct cards: a weighted draw without replacement over every
-    // definition (CARDS.VocabWeight when it shares a vocabulary key with BuildVocab, else 1), deterministic in Seed.
-    // Size distinct cards (CardOfferSize of the offer's source).
+    // Up to Size distinct cards (CardOfferSize of the offer's source), deterministic in Seed, each a legal card (a build card
+    // only when a learned skill takes it, CheckInstall with the capacity aside). The first option is a synergy build card
+    // (weighted by the clauses and vocabulary keys it shares with what its best host already provides), the second an explore
+    // build card (weighted by the clauses no learned skill provides and the vocabulary keys the build lacks that it adds),
+    // the rest any card weighted by CARDS.VocabWeight (CardDrawWeight); a slot without a candidate takes any card left.
     // A card's weight in a draw for Build: 0 for a card no learned skill can host; else 10000 (every card draws alike),
     // VocabWeight for one shared vocabulary key, 1.5x that for two or more.
     LOCKDOWN_API int64 CardDrawWeight(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,

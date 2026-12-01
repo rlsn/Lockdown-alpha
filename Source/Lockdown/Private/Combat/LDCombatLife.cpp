@@ -310,7 +310,9 @@ void ALDCombatDirector::CancelEntityEffects(const FGuid& Entity)
             + Body.AttackSlows.RemoveAll([&Entity](const FLDCombatSlow& Slow) { return Slow.SourceEntity==Entity; })
             + Body.Knockbacks.RemoveAll(FromEntity)
             // #147: its silences and its burn layers end; shared breach stacks stay (they are no damage).
-            + Body.Silences.RemoveAll(FromEntity) + LDCombatKeywords::RemoveBurnSource(Body.Burn,Entity);
+            + Body.Silences.RemoveAll(FromEntity) + LDCombatKeywords::RemoveBurnSource(Body.Burn,Entity)
+            // Its unsettled tabs on other bodies.
+            + Body.Tabs.RemoveAll([&Entity](const FLDBodyCombatState::FTab& Tab) { return Tab.Holder==Entity; });
         if (Body.Taunt.IsSet() && Body.Taunt->SourceEntity==Entity)
         {
             Body.Taunt.Reset();

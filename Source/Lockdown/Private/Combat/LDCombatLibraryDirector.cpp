@@ -108,7 +108,16 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         if (!Zone.bFollow) { continue; }
         ALDCharacter* HolderActor=nullptr;
         const FLDBodyCombatState* Holder=FindBody(Zone.SourceBody,&HolderActor);
-        if (Holder && HolderActor && !Holder->bPendingDeath) { Zone.CentreCm=FootOf(*HolderActor); }
+        if (Holder && HolderActor && !Holder->bPendingDeath)
+        {
+            Zone.CentreCm=FootOf(*HolderActor);
+            // A following fan blows where its holder faces.
+            if (Zone.PushCm>0)
+            {
+                const FVector Forward=HolderActor->GetActorForwardVector().GetSafeNormal2D();
+                if (!Forward.IsNearlyZero()) { Zone.Facing=Forward; }
+            }
+        }
     }
     // Tapes: an enemy whose foot crossed the line since the last step trips it once.
     for (int32 Index=Tapes.Num()-1; Index>=0; --Index)
@@ -171,7 +180,14 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_TETHER_DRAG_REFUSED error=%s"),*DragError); }
         };
         Drag(*CasterActor,Toward,Excess*CasterKeep/FMath::Max(CasterKeep+TargetKeep,1.));
-        Drag(*TargetActor,-Toward,Excess*TargetKeep/FMath::Max(CasterKeep+TargetKeep,1.));
+        // The tied body's drag is a forced push of the source skill: its push answers ride it.
+        if (const double TargetCm=Excess*TargetKeep/FMath::Max(CasterKeep+TargetKeep,1.); TargetCm>1.)
+        {
+            const FLDCombatSourceRef Exit=Tie.CastLedger ? Tie.CastLedger->Exit : FLDCombatSourceRef();
+            const FLDCombatHit Pull=RoutePush(Tie.CastLedger.Get(),Tie.EffectId,Tie.Target,Tie.Caster,
+                Caster->Victim.Kind==ELDVictimKind::Contender ? Caster->Victim.EntityId : FGuid(),Exit,TargetCm,TetherPullMs);
+            if (!ForcedPush(*TargetActor,*Tied,Pull,-Toward,true,NowMs,Error)) { Error=TEXT("Tether: ")+Error; return false; }
+        }
     }
     // Leaps: the arc over everything between, landing on the walkable point it was aimed at.
     for (int32 Index=Leaps.Num()-1; Index>=0; --Index)
@@ -243,18 +259,14 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             const double Reach=Bag.BodyRadiusCm+(Met->GetCapsuleComponent() ? Met->GetCapsuleComponent()->GetScaledCapsuleRadius() : 40.);
             if (FVector::Dist2D(FootOf(*Met),Bag.CentreCm)>Reach) { continue; }
             Bag.SlidePushed.Add(MetBody.Victim.EntityId);
-            FLDCombatHit Shove=Bare(FGuid::NewGuid(),{MetBody.Victim,MetBody.Identity},Bag.Payload.SourceBody,Bag.Payload.CreditOwner,
-                Bag.Payload.Source);
-            Shove.KnockbackCm=Bag.SlidePushCm;
-            Shove.KnockbackMs=FMath::Max<int64>(1,int64(Bag.SlidePushCm/BagSlideCmPerSec*1000.));
-            Shove.KnockbackSource=Bag.Payload.Source;
-            Shove.bKnockbackFromAnchor=true;
-            Shove.KnockbackAnchorCm=FootOf(*Met)-Bag.SlideDir*100.;
-            bool bApplied=false;
-            if (!ApplyKnockback(*Met,MetBody,Shove,NowMs,bApplied,Error)) { Error=TEXT("Bag slide push: ")+Error; return false; }
+            // The shove carries the bag's skill's push answers (crash, transfer, rebound, slide, impact damage).
+            const FLDCombatHit Shove=RoutePush(Bag.Payload.CastLedger.Get(),Bag.Payload.EffectId,{MetBody.Victim,MetBody.Identity},
+                Bag.Payload.SourceBody,Bag.Payload.CreditOwner,Bag.Payload.Source,Bag.SlidePushCm,
+                FMath::Max<int64>(1,int64(Bag.SlidePushCm/BagSlideCmPerSec*1000.)));
+            if (!ForcedPush(*Met,MetBody,Shove,Bag.SlideDir,false,NowMs,Error)) { Error=TEXT("Bag slide push: ")+Error; return false; }
         }
     }
-    return true;
+    return AdvanceRoutes(NowMs,Error);
 }
 
 bool ALDCombatDirector::TryFlop(FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs, bool& bVoided, FString& Error)
@@ -378,6 +390,7 @@ bool ALDCombatDirector::StartTether(const FLDCombatHit& Hit, int64 NowMs)
     Tie.EndMs=NowMs+Hit.TetherMs;
     Tie.LengthCm=Hit.TetherLengthCm;
     Tie.BreakCm=Hit.TetherBreakCm;
+    Tie.CastLedger=Hit.CastLedger;
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TETHER t=%lld caster=%s target=%s until=%lld"),NowMs,*LDLog::Id(Hit.SourceEntity),
         *LDLog::Id(Hit.Target.Victim.EntityId),Tie.EndMs);
     return true;

@@ -99,49 +99,60 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     FVector Aim=FVector(Action.Direction.X,Action.Direction.Y,0.).GetSafeNormal2D();
     if (Aim.IsNearlyZero() && Releaser) { Aim=Releaser->GetActorForwardVector().GetSafeNormal2D(); }
     const FVector Behind=SelfFoot-Aim*SelfBagBehindCm;
-    // N4: the bag stands at the target point (within reach).
-    if (const auto* Bag=Op(Values, ELDDemoEffectOp::Bag))
-    {
-        const auto* Actor=ActorOf(Body);
-        if (!Actor) { Error=TEXT("A bag skill lost its releasing body."); return false; }
-        const FVector Origin=FootOf(*Actor);
-        const FVector Offset(Action.TargetPoint.X-Origin.X, Action.TargetPoint.Y-Origin.Y, 0);
-        FVector Centre=Origin + Offset.GetClampedToMaxSize(GroundReachCm);
-        Centre.Z=Action.TargetPoint.Z;
-        if (bLandingDelivery) { Centre=Action.TargetPoint; }
-        else if (bSelf) { Centre=Behind; }
-        const int32 BagsBefore = Bags.Num();
-        if (!PlaceBag(Body, Payload, *Bag, Centre, NowMs, Error)) { return false; }
-        // bag_reflect: the skill's bag turns enemy flights back.
-        if (Bags.Num() > BagsBefore && Op(Values, ELDDemoEffectOp::BagReflect)) { Bags.Last().bReflect = true; }
-        // bag_slide: a knockback hit slides the skill's bag (SlideBag).
-        if (const auto* Slide = Op(Values, ELDDemoEffectOp::BagSlide); Slide && Bags.Num() > BagsBefore)
-        {
-            Bags.Last().SlideDistanceCm = double(Slide->DistanceCm.Numerator) / FMath::Max<int64>(Slide->DistanceCm.Denominator, 1);
-            Bags.Last().SlidePushCm = double(Slide->ExtraDistanceCm.Numerator) / FMath::Max<int64>(Slide->ExtraDistanceCm.Denominator, 1);
-        }
-        bHandled=!bSelf;
-        // A crafted skill may carry a trap beside its bag: both stand on the point.
-        if (!Op(Values, ELDDemoEffectOp::ContactTrap)) { return true; }
-    }
     const auto* Impact=Op(Values, ELDDemoEffectOp::GroundImpact);
     const auto* Trap=Op(Values, ELDDemoEffectOp::ContactTrap);
-    if (Impact || Trap)
+    const auto* Bag=Op(Values, ELDDemoEffectOp::Bag);
+    if (!Bag && !Impact && !Trap) { return true; }
+    if (!Releaser) { Error=TEXT("A ground skill lost its releasing body."); return false; }
+    // The point a creation stands on: the requested point within reach, or where a flight stopped.
+    FVector Point=SelfFoot + FVector(Action.TargetPoint.X-SelfFoot.X, Action.TargetPoint.Y-SelfFoot.Y, 0).GetClampedToMaxSize(GroundReachCm);
+    Point.Z=Action.TargetPoint.Z;
+    if (bLandingDelivery) { Point=Action.TargetPoint; }
+    // double_stall: every bag and trap also stands at its caster (a bag just behind it; in front of it for a self release).
+    TArray<FLDPassiveEffectRef> Stalls;
+    if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Payload.Source, Stalls, Error)) { return false; }
+    const bool bStall=!Stalls.IsEmpty();
+    const FVector Front=SelfFoot+Aim*SelfBagBehindCm;
+    // N4: the bag stands at the target point; beside a ground impact it stands just past the blast, so the impact still lands.
+    if (Bag)
+    {
+        FVector Centre=bSelf && !bLandingDelivery ? Behind : Point;
+        if (Impact && (!bSelf || bLandingDelivery)) { Centre+=Aim*Cm(Impact->RadiusCm); }
+        TArray<FVector> Spots{Centre};
+        if (bStall) { Spots.Add(bSelf ? Front : Behind); }
+        for (const FVector& Spot : Spots)
+        {
+            // PlaceBag appends the new bag (after dropping the oldest at the cap) or fails.
+            if (!PlaceBag(Body, Payload, *Bag, Spot, NowMs, Error)) { return false; }
+            FLDCombatBag& Placed=Bags.Last();
+            // bag_reflect: the skill's bag turns enemy flights back.
+            if (Op(Values, ELDDemoEffectOp::BagReflect)) { Placed.bReflect = true; }
+            // bag_slide: the bag slides out away from its caster as it lands, and again when a knockback hit strikes it (SlideBag).
+            if (const auto* Slide = Op(Values, ELDDemoEffectOp::BagSlide))
+            {
+                Placed.SlideDistanceCm = double(Slide->DistanceCm.Numerator) / FMath::Max<int64>(Slide->DistanceCm.Denominator, 1);
+                Placed.SlidePushCm = double(Slide->ExtraDistanceCm.Numerator) / FMath::Max<int64>(Slide->ExtraDistanceCm.Denominator, 1);
+                const FVector Away=FVector(Spot.X-SelfFoot.X, Spot.Y-SelfFoot.Y, 0.).GetSafeNormal();
+                Placed.SlideDir=Away.IsNearlyZero() ? Aim : Away;
+                Placed.SlideLeftCm=Placed.SlideDistanceCm;
+                Placed.SlidePushed.Reset();
+                Placed.MovedAtMs=NowMs;
+            }
+        }
+        bHandled=!bSelf;
+        // A crafted skill may carry a trap or an impact beside its bag.
+        if (!Impact && !Trap) { return true; }
+    }
+    TArray<FVector> GroundSpots{bSelf && !bLandingDelivery ? SelfFoot : Point};
+    if (bStall && Trap) { GroundSpots.Add(bSelf ? Front : SelfFoot); }
+    for (int32 SpotIndex=0; SpotIndex < GroundSpots.Num(); ++SpotIndex)
     {
         const auto& Shape=Impact ? *Impact : *Trap;
-        const auto* Actor=ActorOf(Body);
-        if (!Actor) { Error=TEXT("A ground skill lost its releasing body."); return false; }
-        const FVector Origin=FootOf(*Actor);
-        const FVector Offset(Action.TargetPoint.X-Origin.X, Action.TargetPoint.Y-Origin.Y, 0);
-        const double Reach=GroundReachCm;
         FLDCombatGroundEffect Ground;
         Ground.Payload=Payload;
-        Ground.CentreCm=Origin + Offset.GetClampedToMaxSize(Reach);
-        Ground.CentreCm.Z=Action.TargetPoint.Z;
-        if (bLandingDelivery) { Ground.CentreCm=Action.TargetPoint; }
-        else if (bSelf) { Ground.CentreCm=SelfFoot; }
+        Ground.CentreCm=GroundSpots[SpotIndex];
         // C-12: an impact previewed through its windup lands on that landing and keeps its observed key.
-        if (Impact && Action.Landing.IsSet())
+        if (Impact && SpotIndex == 0 && Action.Landing.IsSet())
         {
             Ground.CentreCm=Action.Landing->CentreCm;
             Ground.ObservedKey=Action.Landing->ObservedKey;
@@ -166,8 +177,6 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         {
             // One trap per owner (content §4; Y12 adds one per copy): a newer one ends the oldest, armed or fusing, without its
             // blast.
-            TArray<FLDPassiveEffectRef> Stalls;
-            if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Payload.Source, Stalls, Error)) { return false; }
             const int32 Allowed=1+Stalls.Num();
             TArray<int32> Owned;
             for (int32 Index=0; Index < GroundEffects.Num(); ++Index)
@@ -222,7 +231,13 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
         // without a blast. A trigger starts the fuse; the blast then lands at the trap's own point even past that life.
         if (Ground.bTrap && !Ground.bTriggered)
         {
-            if (NowMs >= Ground.ExpiresAtMs) { GroundEffects.RemoveAt(Index); continue; }
+            if (NowMs >= Ground.ExpiresAtMs)
+            {
+                // creation_burst: a trap that ran out still throws its release's shards.
+                if (!CreationEnded(Ground.Payload, Ground.CentreCm, Error)) { return false; }
+                GroundEffects.RemoveAt(Index);
+                continue;
+            }
             if (!CollectAreaTargets(Ground.CentreCm, Ground.InnerRadiusCm, Holder,
                 Ground.Payload.SourceEntity, Targets, Error)) { return false; }
             if (Targets.IsEmpty()) { continue; }
@@ -253,6 +268,7 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
         if (!HitBagsInCircle(Ground.CentreCm, Ground.RadiusCm, Ground.Payload, NowMs, Error)) { return false; }
         LDPropHits::Circle(*GetWorld(), Ground.CentreCm, Ground.RadiusCm, Ground.Payload,
             Ground.InnerRadiusCm, Ground.bTrap || Ground.OuterRatioBp>0);
+        if (Ground.bTrap && !CreationEnded(Ground.Payload, Ground.CentreCm, Error)) { return false; }
         GroundEffects.RemoveAt(Index);
     }
     return ResolveDashContacts(NowMs, Error);
