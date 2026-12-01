@@ -239,6 +239,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.SkillCraft.InvariantDomains",
         "Lockdown.Rules.SkillCraft.ReleaseMatrix",
         "Lockdown.Rules.SkillCraft.Reroute",
+        "Lockdown.Rules.SkillCraft.SelfDashPointer",
         "Lockdown.Rules.SkillCraft.Compatibility",
         "Lockdown.Rules.SkillCraft.CrowdProtection",
         "Lockdown.Rules.SkillCraft.Requires",

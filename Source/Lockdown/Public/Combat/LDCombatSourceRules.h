@@ -141,6 +141,9 @@ namespace LDCombatSourceRules
     // point under the feet) the body's facing. Zero only when every input is degenerate.
     LOCKDOWN_API FVector CraftDashHeading(const FVector& AimDirection, ELDDemoTargetMode Mode, const FVector& Foot,
         const FVector& TargetPoint, const FVector& TargetFoot, const FVector& Facing);
+    // The aim a self release keeps from the pointer heading it was pressed with: that planar unit heading when the release
+    // moves its caster (a dash card on it heads there), zero otherwise or without a valid heading (the facing then stands).
+    LOCKDOWN_API FVector SelfReleaseAim(const FLDDemoAbilityValues& Values, const FVector& PointerHeading);
     // #198 build safe window: whether a release of this value set is an offensive action that keeps its caster from
     // learning and allocating (damage, a control, a slow, a keyword stack or a delivery that carries them). A pure self
     // buff, shield, cleanse or plain dash is not.

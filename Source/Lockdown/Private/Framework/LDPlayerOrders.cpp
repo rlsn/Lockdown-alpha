@@ -75,6 +75,9 @@ void ALDPlayerController::ActivateCombatEntry(ELDCombatEntry Entry, const FLDCom
     SyncArmedEntryFromQuickCastHolds();
     FLDCombatTarget Aim;
     Aim.Kind=bHeld && Mode==ELDDemoTargetMode::Self?ELDCombatTargetKind::Self:ELDCombatTargetKind::Missing;
+    // A self skill carries the pointer's heading at the press: a dash card on it heads there (or straight away from it),
+    // never along whatever way the body happens to face mid-walk.
+    if (Aim.Kind==ELDCombatTargetKind::Self) { Aim.Direction=PointerHeading(); }
     SendCombatAction(Entry,Aim,IsQueueModifierDown());
 }
 
@@ -379,6 +382,15 @@ bool ALDPlayerController::ConfirmArmedEntry(const FLDCombatTarget& Aim, const FV
     if (!IsLocalController() || !CanWorldCommand()) { return true; }
     SendCombatAction(Entry,Aim,IsQueueModifierDown(),AimCm);
     return true;
+}
+
+FVector ALDPlayerController::PointerHeading() const
+{
+    const auto* Body=Cast<ALDCharacter>(GetPawn());
+    FHitResult Ground;
+    if (!Body || !Navigation || !Navigation->GroundUnderPointer(Ground)) { return FVector::ZeroVector; }
+    const FVector Planar(Ground.ImpactPoint.X-Body->GetActorLocation().X,Ground.ImpactPoint.Y-Body->GetActorLocation().Y,0);
+    return Planar.SizeSquared()>=FMath::Square(LDOrderRules::AimDeadzoneCm) ? Planar.GetSafeNormal() : FVector::ZeroVector;
 }
 
 void ALDPlayerController::StopCombatAndOrders()

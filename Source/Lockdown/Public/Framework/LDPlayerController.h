@@ -310,6 +310,9 @@ private:
     void ReleaseLocalInput();
     // bQueue sends the request to the shift queue (no pre-input hold: the queue itself waits); AimCm as ConfirmArmedEntry.
     void SendCombatAction(ELDCombatEntry Entry, const FLDCombatTarget& Target, bool bQueue=false, const FVector* AimCm=nullptr);
+    // The planar unit heading from the own foot to the ground under the pointer; zero without a body, ground under the
+    // pointer, or a pointer within LDOrderRules::AimDeadzoneCm of the foot.
+    FVector PointerHeading() const;
     // Pre-input (LDCombatPreInput): one Direct press held during the own ability windup, sent when it ends.
     struct FQueuedCombat
     {

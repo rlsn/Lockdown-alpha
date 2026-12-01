@@ -595,5 +595,19 @@ bool FLDCombatCraftDashHeadingTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A self delivery, or a ground point under the feet, dashes along the facing"),
         CraftDashHeading(FVector::ZeroVector, ELDDemoTargetMode::Self, Foot, FVector::ZeroVector, FVector::ZeroVector, Facing).Equals(Facing)
         && CraftDashHeading(FVector::ZeroVector, ELDDemoTargetMode::GroundPoint, Foot, Foot, FVector::ZeroVector, Facing).Equals(Facing));
+    // A self release that moves its caster keeps the pointer heading it was pressed with, so its dash leaves the facing a walk
+    // left behind; any other self release, or a missing or malformed heading, keeps none.
+    FLDDemoAbilityValues Moving, Still;
+    Moving.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::Dash);
+    Still.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::Shield);
+    using LDCombatSourceRules::SelfReleaseAim;
+    const FVector Pointer(-1, 0, 0);
+    TestTrue(TEXT("A self dash keeps its pointer heading"), SelfReleaseAim(Moving, Pointer).Equals(Pointer)
+        && CraftDashHeading(SelfReleaseAim(Moving, Pointer), ELDDemoTargetMode::Self, Foot, FVector::ZeroVector, FVector::ZeroVector, Facing)
+            .Equals(Pointer));
+    TestTrue(TEXT("A self release that stays put keeps no heading"), SelfReleaseAim(Still, Pointer).IsZero());
+    TestTrue(TEXT("No heading, an off-plane or unnormalized one is none"), SelfReleaseAim(Moving, FVector::ZeroVector).IsZero()
+        && SelfReleaseAim(Moving, FVector(0, 0, 1)).IsZero() && SelfReleaseAim(Moving, FVector(3, 0, 0)).IsZero()
+        && SelfReleaseAim(Moving, FVector(std::numeric_limits<double>::quiet_NaN(), 0, 0)).IsZero());
     return true;
 }

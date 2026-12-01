@@ -30,6 +30,9 @@
   否则保持原方向，撞上后沿墙滑行。根运动每帧只走一段直线、先快后慢的冲刺首帧就走完一大段，所以只转向不拐弯。
 - 贴脸截断（`ClampInnateDashDistance`）：D 冲刺方向锥内有钉住的目标时停在普攻舒适距离；已在距离内时跳过零距离根运动但照常结算冲刺触发。
 - 冲刺途中下达的订单（含暂态 `InvalidGround` / `NoCompletePath`）保留到落地帧重规划。
+- **位移牌的方向**（`LDCombatSourceRules::CraftDashHeading`）：方向技能沿瞄准方向，地面与锁定技能朝落点或目标；对自身释放的技能取按下时光标的方向
+  （`ALDPlayerController::PointerHeading`，只有会位移施法者的技能保留，见 `SelfReleaseAim`），接受时转身朝它，后撤牌朝它的反方向冲，
+  不受移动中朝向影响；没有光标方向（AI、光标下无地面）时才用朝向。
 
 ## 镜头与光标
 
