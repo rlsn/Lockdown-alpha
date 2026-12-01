@@ -159,6 +159,9 @@ struct FLDBuildPrimitivesAccess
     static bool AdvanceMilestones(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceMilestones(NowMs, Error); }
     static void DropLostMilestones(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDMilestoneTiers& Before, int64 NowMs)
     { Driver.DropLostMilestones(Body, Before, NowMs); }
+    static bool ExpireShields(FLDBodyCombatState& Body, int64 NowMs) { return ALDCombatDirector::ExpireShieldLayers(Body, NowMs); }
+    static void ReadOwnerMilestones(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64 NowMs, FLDCombatOwnerView& Out)
+    { Driver.ReadOwnerMilestones(Body, NowMs, Out); }
     static bool AdvanceStaggerBleeds(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceStaggerBleeds(NowMs, Error); }
     static bool AdvanceSynergyStates(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceSynergyStates(NowMs, Error); }
     static bool PlaceBag(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
@@ -3466,6 +3469,93 @@ bool FLDMilestoneAgilityTest::RunTest(const FString& Parameters)
     F.Place(Holder, StepCm * 6, 0);
     if (!FAccess::AdvanceMilestones(*F.Driver, 1300, Error)) { AddError(Error); return false; }
     bGood &= TestEqual(TEXT("Without the tier running counts nothing"), Record.Tracks.Last().ReadyAtMs, 20000 - 2 * M.MileageCooldownCutMs);
+    return bGood;
+}
+
+// 千层 (thick-skin second tier): shields never run out, only break; their total caps at max HP x min(the maximum share,
+// the base share + the per-resistance share x resistance), which the owner reads beside the total.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMilestoneLayersTest, "Lockdown.Rules.Combat.Milestones.Layers",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMilestoneLayersTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoMilestoneParameters& M = MilestoneTerms(F);
+    const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 200000), Plain = F.AddBody(ELDVictimKind::Contender, 200000),
+        Hitter = F.AddBody(ELDVictimKind::Contender, 200000);
+    const auto Share = [](int64 Bp) { return LDMilestones::ShareP2(200000, Bp); };
+    const int64 MidBp = M.LayersCapBaseBp + 50 * M.LayersCapPerResistBp;
+    bool bGood = TestTrue(TEXT("50 resistance sits between the base and the maximum share"), MidBp > M.LayersCapBaseBp && MidBp < M.LayersCapMaxBp);
+    bGood &= TestEqual(TEXT("Without resistance the cap is the base share"), LDMilestones::LayersCapP2(M, 200000, 0), Share(M.LayersCapBaseBp));
+    bGood &= TestEqual(TEXT("Resistance adds its share per point"), LDMilestones::LayersCapP2(M, 200000, 5000), Share(MidBp));
+    bGood &= TestEqual(TEXT("The cap stops at the maximum share"), LDMilestones::LayersCapP2(M, 200000, 100000000), Share(M.LayersCapMaxBp));
+
+    FLDBodyCombatState& Body = F.Body(Holder);
+    SetTier(Body, ELDMilestoneStat::ThickSkin, 2);
+    Body.AttributeProjection.Final.ResistP2 = 5000;
+    const int64 CapP2 = Share(MidBp);
+    F.Now(1000);
+    FString Error;
+    if (!FAccess::GrantShield(*F.Driver, Body, CapP2 / 2, 1000, Error) || !FAccess::GrantShield(*F.Driver, Body, CapP2, 1000, Error))
+    { AddError(Error); return false; }
+    bGood &= TestEqual(TEXT("Grants stack up to the cap"), Body.Resources.ShieldP2, CapP2);
+    FAccess::ExpireShields(Body, 1000 + 3600000);
+    bGood &= TestEqual(TEXT("They outlast every grant's time"), Body.Resources.ShieldP2, CapP2);
+    FLDCombatOwnerView View;
+    FAccess::ReadOwnerMilestones(*F.Driver, Body, 1000, View);
+    bGood &= TestEqual(TEXT("The owner reads the cap beside the total"), View.ShieldCapP2, CapP2);
+    FLDBodyCombatState& Other = F.Body(Plain);
+    if (!FAccess::GrantShield(*F.Driver, Other, 10000, 1000, Error)) { AddError(Error); return false; }
+    FAccess::ExpireShields(Other, 1000 + 3600000);
+    bGood &= TestEqual(TEXT("Without the tier a shield ends at its time"), Other.Resources.ShieldP2, int64(0));
+    FLDCombatOwnerView Plainly;
+    FAccess::ReadOwnerMilestones(*F.Driver, Other, 1000, Plainly);
+    bGood &= TestEqual(TEXT("Without the tier the owner reads no cap"), Plainly.ShieldCapP2, int64(0));
+
+    // Only damage takes them off, and nothing grows them back.
+    Body.AttributeProjection.Final.ResistP2 = 0;
+    F.Now(1000 + 3600000);
+    if (!TestTrue(TEXT("The hit lands: ") + Error, F.Apply(FFixture::Hit(Hitter, Holder, CapP2 + 20000), Error))) { return false; }
+    bGood &= TestTrue(TEXT("A hit breaks them"), Body.Resources.ShieldP2 == 0 && Body.ShieldLayers.IsEmpty()
+        && Body.Resources.HpP2 == 200000 - 20000);
+    FAccess::ExpireShields(Body, 1000 + 7200000);
+    bGood &= TestEqual(TEXT("A broken shield stays broken"), Body.Resources.ShieldP2, int64(0));
+    return bGood;
+}
+
+// 游斗 (agility first tier): a camp member that leashed away from a holder among its hostile sources regains at most its
+// share of max HP on the way home (a full reset otherwise); the holders hear of a member that came home short.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMilestoneLeashReturnTest, "Lockdown.Rules.Combat.Milestones.LeashReturn",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMilestoneLeashReturnTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoMilestoneParameters& M = MilestoneTerms(F);
+    const FLDCombatBodyRef Holder = F.AddBody(), Plain = F.AddBody(), Monster = F.AddBody(ELDVictimKind::CampMember, 100000);
+    SetTier(F.Body(Holder), ELDMilestoneStat::Agility, 1);
+    TArray<FGuid> Holders;
+    bool bGood = TestEqual(TEXT("A member fought by no holder resets in full"), F.Driver->LeashRegainBp(TArray<FLDCombatBodyRef>{Plain}, &Holders), int64(10000));
+    bGood &= TestEqual(TEXT("and names no holder"), Holders.Num(), 0);
+    bGood &= TestEqual(TEXT("A holder among its hostile sources caps the regain"), F.Driver->LeashRegainBp(TArray<FLDCombatBodyRef>{Plain, Holder, Monster}, &Holders),
+        M.LeashRegainBp);
+    bGood &= TestTrue(TEXT("and is named"), Holders == TArray<FGuid>({Holder.Victim.EntityId}));
+    F.Body(Holder).bPendingDeath = true;
+    bGood &= TestEqual(TEXT("A dying holder no longer holds it"), F.Driver->LeashRegainBp(TArray<FLDCombatBodyRef>{Holder}), int64(10000));
+    F.Body(Holder).bPendingDeath = false;
+
+    // The member's HP home: what it had plus at most the share, never past its maximum; the full reset restores it all.
+    const int64 RegainP2 = LDMilestones::ShareP2(100000, M.LeashRegainBp);
+    bGood &= TestEqual(TEXT("游斗 keeps the leashed member's HP plus its share"), LDMilestones::LeashReturnHpP2(30000, 100000, M.LeashRegainBp),
+        30000 + RegainP2);
+    bGood &= TestEqual(TEXT("never past its maximum"), LDMilestones::LeashReturnHpP2(100000 - RegainP2 / 2, 100000, M.LeashRegainBp), int64(100000));
+    bGood &= TestEqual(TEXT("The ordinary return restores it all"), LDMilestones::LeashReturnHpP2(30000, 100000, 10000), int64(100000));
+
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    F.Driver->NoteLeashHeld(Holders);
+    bGood &= TestEqual(TEXT("The holder hears of the member that came home short"), Record.LeashHeldCount, uint32(1));
     return bGood;
 }
 

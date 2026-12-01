@@ -272,6 +272,27 @@ bool FLDTurfKnockTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 跑没影 (agility top tier): the carrier's public marker shows where he stood the ghost delay ago, his pickup spot until he
+// has carried that long; without the tier it is his live foot. The trail keeps only what the delay needs.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfGhostMarkerTest, "Lockdown.Rules.TurfRush.GhostMarker",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfGhostMarkerTest::RunTest(const FString& Parameters)
+{
+    constexpr int64 GhostMs = 4000, StepMs = 500;
+    LDTurfRush::FCarrierTrail Trail;
+    const auto FootAt = [](int64 AtMs) { return FVector(double(AtMs) / 5., 0., 0.); };
+    for (int64 AtMs = 0; AtMs <= 2000; AtMs += StepMs) { LDTurfRush::RecordTrail(Trail, AtMs, FootAt(AtMs), GhostMs); }
+    TestTrue(TEXT("Before the delay has passed the marker stays on the pickup spot"),
+        LDTurfRush::MarkerFoot(&Trail, FootAt(2000), true).Equals(FootAt(0)));
+    for (int64 AtMs = 2500; AtMs <= 10000; AtMs += StepMs) { LDTurfRush::RecordTrail(Trail, AtMs, FootAt(AtMs), GhostMs); }
+    TestTrue(TEXT("The marker shows where he stood the delay ago"),
+        LDTurfRush::MarkerFoot(&Trail, FootAt(10000), true).Equals(FootAt(10000 - GhostMs)));
+    TestTrue(TEXT("Without the tier the marker is the live foot"), LDTurfRush::MarkerFoot(&Trail, FootAt(10000), false).Equals(FootAt(10000)));
+    TestTrue(TEXT("A carrier without a trail shows his live foot"), LDTurfRush::MarkerFoot(nullptr, FootAt(10000), true).Equals(FootAt(10000)));
+    TestEqual(TEXT("The trail keeps one sample at the delay and the ones after it"), Trail.Num(), int32(GhostMs / StepMs) + 1);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfJudgementTest, "Lockdown.Rules.TurfRush.Judgement",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDTurfJudgementTest::RunTest(const FString& Parameters)

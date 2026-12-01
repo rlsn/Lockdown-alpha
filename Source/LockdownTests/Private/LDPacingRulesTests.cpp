@@ -139,6 +139,41 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
 // flag's spray) instead of replaying the earlier segments and drawing it anew.
 // Stat milestones at the mid-field objectives: 盾在人在 keeps a mini flag spray through a control, 画地 contests the flag
 // without spraying, and 接盘 hands a killed sprayer's spray (or arena damage) share to the killer.
+// 摸底 (brains first tier): a camp's row is its living members' remaining HP share and whether any fights, never a position;
+// only a holder on the open field receives the layer, which refreshes on its cadence.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPacingScoutLayerTest, "Lockdown.Rules.DemoRest.ScoutLayer",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPacingScoutLayerTest::RunTest(const FString& Parameters)
+{
+    const FName Camp(TEXT("camp_scout"));
+    const TArray<LDFieldPacing::FScoutMember> Members{{true, 30000, 100000, false}, {true, 50000, 100000, true}, {false, 0, 100000, true}};
+    const FLDScoutCampView Row = LDFieldPacing::ScoutCamp(Camp, Members);
+    bool bGood = TestTrue(TEXT("The row sums the living members' HP share and their fighting"),
+        Row.CampId == Camp && Row.HealthPercent == 40 && Row.bFighting);
+    const TArray<LDFieldPacing::FScoutMember> Gone{{false, 0, 100000, true}};
+    const FLDScoutCampView Cleared = LDFieldPacing::ScoutCamp(Camp, Gone);
+    bGood &= TestTrue(TEXT("A cleared camp reads empty and quiet"), Cleared.HealthPercent == 0 && !Cleared.bFighting);
+    TArray<FName> Fields;
+    for (TFieldIterator<FProperty> It(FLDScoutCampView::StaticStruct()); It; ++It) { Fields.Add(It->GetFName()); }
+    bGood &= TestTrue(TEXT("The row names no contender and no position"),
+        Fields == TArray<FName>({FName(TEXT("CampId")), FName(TEXT("HealthPercent")), FName(TEXT("bFighting"))}));
+
+    const TArray<FLDScoutCampView> Layer{Row, Cleared};
+    TArray<FLDScoutCampView> Received;
+    LDFieldPacing::ScoutLayerFor(0, true, Layer, Received);
+    bGood &= TestEqual(TEXT("Without the tier nothing arrives"), Received.Num(), 0);
+    LDFieldPacing::ScoutLayerFor(1, true, Layer, Received);
+    bGood &= TestTrue(TEXT("A holder on the field receives the whole layer"), Received.Num() == 2 && Received[0].CampId == Camp
+        && Received[0].HealthPercent == 40);
+    LDFieldPacing::ScoutLayerFor(3, false, Layer, Received);
+    bGood &= TestEqual(TEXT("Off the open field (the final) nothing arrives"), Received.Num(), 0);
+
+    bGood &= TestTrue(TEXT("The first refresh of a match is due at once"), LDFieldPacing::ScoutRefreshDue(-1, 0, 3000));
+    bGood &= TestFalse(TEXT("Inside the cadence the layer holds"), LDFieldPacing::ScoutRefreshDue(1000, 3999, 3000));
+    bGood &= TestTrue(TEXT("At the cadence it refreshes"), LDFieldPacing::ScoutRefreshDue(1000, 4000, 3000));
+    return bGood;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPacingMilestoneTest, "Lockdown.Rules.DemoRest.Objective.Milestones",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDPacingMilestoneTest::RunTest(const FString& Parameters)
