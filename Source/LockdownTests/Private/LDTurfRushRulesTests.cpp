@@ -269,6 +269,19 @@ bool FLDTurfKnockTest::RunTest(const FString& Parameters)
     Rules.Knock(A, Spot, 4000, 1500, Events);
     Rules.Step(4100, {TurfSample(A, Spot, 0), TurfSample(B, Spot + FVector(50, 0, 0), 1)}, Events, Reached, Error);
     TestTrue(TEXT("Another contender picks it up at once"), Rules.IsCarrying(B) && !Rules.IsCarrying(A));
+
+    // The knocked carrier's lock outlasts a hand-off: B picks the emblem up and dies with it inside A's lockout, and A
+    // still cannot take it before his own instant.
+    FLDTurfRush Handoff = TurfRules(*this);
+    Handoff.Mint(A, 1, Spot, 1000, Events);
+    Handoff.Knock(A, Spot, 2000, 1500, Events);
+    Handoff.Step(2100, {TurfSample(B, Spot, 1)}, Events, Reached, Error);
+    TestTrue(TEXT("B picks up the knocked emblem"), Handoff.IsCarrying(B));
+    Handoff.Drop(B, Spot, 2200, Events);
+    Handoff.Step(2300, {TurfSample(A, Spot, 0)}, Events, Reached, Error);
+    TestFalse(TEXT("A is still locked out after the hand-off and drop"), Handoff.IsCarrying(A));
+    Handoff.Step(3500, {TurfSample(A, Spot, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("A's lock ends at its own instant"), Handoff.IsCarrying(A));
     return true;
 }
 
@@ -290,6 +303,32 @@ bool FLDTurfGhostMarkerTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Without the tier the marker is the live foot"), LDTurfRush::MarkerFoot(&Trail, FootAt(10000), false).Equals(FootAt(10000)));
     TestTrue(TEXT("A carrier without a trail shows his live foot"), LDTurfRush::MarkerFoot(nullptr, FootAt(10000), true).Equals(FootAt(10000)));
     TestEqual(TEXT("The trail keeps one sample at the delay and the ones after it"), Trail.Num(), int32(GhostMs / StepMs) + 1);
+
+    // A carrier knocked off one emblem who picks up another in the same step starts that carry's trail at its pickup;
+    // the same emblem changing hands starts over too.
+    const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
+    int64 NowMs = 0;
+    const auto FootOf = [&](const FGuid& Id) { return FootAt(NowMs) + (Id == B ? FVector(0., 1000., 0.) : FVector::ZeroVector); };
+    FLDEmblem One, Two;
+    One.Serial = 1;
+    One.Carrier = A;
+    Two.Serial = 2;
+    LDTurfRush::FEmblemTrails Trails;
+    for (NowMs = 0; NowMs <= 10000; NowMs += StepMs) { LDTurfRush::RecordTrails(Trails, TArray<FLDEmblem>{One, Two}, FootOf, NowMs, GhostMs); }
+    One.Carrier.Invalidate();
+    Two.Carrier = A;
+    NowMs = 10500;
+    LDTurfRush::RecordTrails(Trails, TArray<FLDEmblem>{One, Two}, FootOf, NowMs, GhostMs);
+    const LDTurfRush::FEmblemTrail* Swapped = Trails.Find(2);
+    TestTrue(TEXT("The new emblem's marker sits at its pickup, not on the lost emblem's trail"), Swapped
+        && LDTurfRush::MarkerFoot(&Swapped->Feet, FootOf(A), true).Equals(FootAt(10500)));
+    TestNull(TEXT("The emblem no one carries keeps no trail"), Trails.Find(1));
+    Two.Carrier = B;
+    NowMs = 11000;
+    LDTurfRush::RecordTrails(Trails, TArray<FLDEmblem>{One, Two}, FootOf, NowMs, GhostMs);
+    const LDTurfRush::FEmblemTrail* Handed = Trails.Find(2);
+    TestTrue(TEXT("An emblem that changed hands starts over at its new carrier"), Handed && Handed->Carrier == B
+        && LDTurfRush::MarkerFoot(&Handed->Feet, FootOf(B), true).Equals(FootOf(B)));
     return true;
 }
 

@@ -49,9 +49,9 @@ struct FLDEmblem
     FGuid Carrier;
     FVector PositionCm = FVector::ZeroVector;
     int64 ExpireAtMs = 0;
-    // 掏兜: the former carrier whose emblem was knocked down cannot pick it up again before NoPickupUntilMs.
-    FGuid NoPickup;
-    int64 NoPickupUntilMs = 0;
+    // 掏兜: each former carrier whose emblem was knocked down cannot pick it up again before his instant here; another
+    // contender carrying or dropping it meanwhile does not end the lock.
+    TMap<FGuid, int64> NoPickupUntilMs;
     bool IsCarried() const { return Carrier.IsValid(); }
 };
 
@@ -105,6 +105,12 @@ namespace LDTurfRush
     // The carrier's public marker: where he stood GhostMs ago (the oldest kept sample) for a holder of the agility top
     // tier (bGhost), his live foot otherwise or without a trail.
     LOCKDOWN_API FVector MarkerFoot(const FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost);
+    // Every carried emblem's trail, keyed by the emblem and restarted whenever it changes hands, so a new carry (even one
+    // picked up in the step its carrier lost another) starts at its pickup; an emblem no one carries drops its trail.
+    struct FEmblemTrail { FGuid Carrier; FCarrierTrail Feet; };
+    using FEmblemTrails = TMap<uint64, FEmblemTrail>;
+    LOCKDOWN_API void RecordTrails(FEmblemTrails& Trails, TConstArrayView<FLDEmblem> Emblems, TFunctionRef<FVector(const FGuid&)> FootOf,
+        int64 AtMs, int64 GhostMs);
 }
 
 class LOCKDOWN_API FLDTurfRush

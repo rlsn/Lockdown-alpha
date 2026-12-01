@@ -224,14 +224,9 @@ bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool
             if (Reducer.IsCarrying(Id) != Fact.bInside && !Reducer.Enqueue(Fact, Error)) { return false; }
         }
     }
-    // 跑没影: every carrier's feet since his pickup; the agility top tier publishes where he stood GhostDelayMs ago.
+    // 跑没影: each carried emblem's feet since its pickup; the agility top tier publishes where he stood GhostDelayMs ago.
     const int64 GhostMs = DemoContent ? DemoContent->Get().Parameters.Milestone.GhostDelayMs : 0;
-    for (auto It = CarrierTrails.CreateIterator(); It; ++It) { if (!TurfRush.IsCarrying(It.Key())) { It.RemoveCurrent(); } }
-    for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
-    {
-        if (!Emblem.IsCarried()) { continue; }
-        LDTurfRush::RecordTrail(CarrierTrails.FindOrAdd(Emblem.Carrier), AtMs, TurfLastFoot.FindRef(Emblem.Carrier), GhostMs);
-    }
+    LDTurfRush::RecordTrails(CarrierTrails, TurfRush.GetEmblems(), [this](const FGuid& Id) { return TurfLastFoot.FindRef(Id); }, AtMs, GhostMs);
     // The carrier markers refresh on their public cadence or whenever an emblem changed hands.
     if (bOutChanged || AtMs >= TurfMarkerAtMs + LDTurfRush::MarkerRefreshMs)
     {
@@ -241,7 +236,8 @@ bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool
             if (!Emblem.IsCarried()) { continue; }
             const bool bGhost = GhostMs > 0 && Combat
                 && Combat->MilestoneTierOf(Emblem.Carrier, ELDMilestoneStat::Agility) >= LDMilestones::TopTier;
-            Markers.Add(Emblem.Serial, LDTurfRush::MarkerFoot(CarrierTrails.Find(Emblem.Carrier), TurfLastFoot.FindRef(Emblem.Carrier), bGhost));
+            const LDTurfRush::FEmblemTrail* Trail = CarrierTrails.Find(Emblem.Serial);
+            Markers.Add(Emblem.Serial, LDTurfRush::MarkerFoot(Trail ? &Trail->Feet : nullptr, TurfLastFoot.FindRef(Emblem.Carrier), bGhost));
         }
         bOutChanged |= !Markers.IsEmpty() || !TurfMarkerCm.IsEmpty();
         TurfMarkerCm = MoveTemp(Markers);

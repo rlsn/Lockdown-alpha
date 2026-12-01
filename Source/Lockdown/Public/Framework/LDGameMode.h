@@ -511,8 +511,8 @@ private:
     // 掏兜: carriers a full pickpocket stack (from Source) knocked down at an instant, settled by the next StepTurfRush.
     struct FLDEmblemKnock { FGuid Carrier; int64 AtMs = 0; FGuid Source; };
     TArray<FLDEmblemKnock> PendingEmblemKnocks;
-    // 跑没影: each carrier's feet sampled since his pickup, the source of his delayed public marker.
-    TMap<FGuid, LDTurfRush::FCarrierTrail> CarrierTrails;
+    // 跑没影: each carried emblem's feet since its pickup, the source of its carrier's delayed public marker.
+    LDTurfRush::FEmblemTrails CarrierTrails;
     // 画地: each turf's zone contests change with the zones over it, published before the turfs close the boundary.
     bool PublishZoneContests(int64 AtMs, FString& Error);
     // 画地 for the owner: the circles (FLDOwnerPacingView::ZoneContestMask) a zone of the contender's own contests now; a
