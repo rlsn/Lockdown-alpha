@@ -423,7 +423,38 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
             if (!GrantYieldShare(Zone.CastLedger,Home->RatioBp,NowMs,Error)) { return false; }
         }
     }
-    // link_line: each owner's skill links its two newest creations (bags, armed traps) of a release that carries the line.
+    // link_line: a body whose foot crossed a live segment since the last step pays the release's payload.
+    TArray<FLDCombatLinkSegment> Links;
+    LinkSegments(Links);
+    if (Links.IsEmpty()) { LinkFeet.Reset(); return true; }
+    for (const FLDCombatLinkSegment& Link : Links)
+    {
+        const FLDDemoEffectDefinition* Line=Link.Ledger->Route(ELDDemoEffectOp::LinkLine);
+        TArray<FLDCombatBodyRef> Near;
+        if (!CollectAreaTargets((Link.A+Link.B)*.5,FVector::Dist2D(Link.A,Link.B)*.5+300.,FindBody(Link.Owner),
+            Link.Owner.Victim.EntityId,Near,Error))
+        { Error=TEXT("Link line: ")+Error; return false; }
+        for (const FLDCombatBodyRef& Ref : Near)
+        {
+            ALDCharacter* WalkerActor=nullptr;
+            if (!FindBody(Ref,&WalkerActor) || !WalkerActor) { continue; }
+            const FVector* Before=LinkFeet.Find(Ref.Victim.EntityId);
+            const FVector Foot=FootOf(*WalkerActor);
+            if (Before && Crosses(*Before,Foot,Link.A,Link.B)) { QueueDerived(Link.Ledger,ELDDemoEffectOp::LinkLine,Ref,Line->RatioBp,Foot); }
+        }
+    }
+    LinkFeet.Reset();
+    for (const auto& Pair : Bodies)
+    {
+        if (const ALDCharacter* Walker=Pair.Key.Get(); Walker && !Pair.Value.bPendingDeath) { LinkFeet.Add(Pair.Value.Victim.EntityId,FootOf(*Walker)); }
+    }
+    return true;
+}
+
+void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
+{
+    // Each owner's skill links its two newest creations (bags, armed traps) of a release that carries the line.
+    Out.Reset();
     struct FEnd { uint64 Serial=0; FVector At=FVector::ZeroVector; TSharedPtr<FLDCombatCastLedger> Ledger; FLDCombatBodyRef Owner;
         FName Skill; };
     TArray<FEnd> Ends;
@@ -440,7 +471,7 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
                 Ground.Payload.Source.DefinitionId});
         }
     }
-    if (Ends.Num()<2) { LinkFeet.Reset(); return true; }
+    if (Ends.Num()<2) { return; }
     Ends.Sort([](const FEnd& A, const FEnd& B) { return A.Serial>B.Serial; });
     TArray<TPair<FGuid,FName>> Linked;
     for (int32 First=0; First<Ends.Num(); ++First)
@@ -455,25 +486,10 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
             if (Ends[Next].Owner.Victim.EntityId==Key.Key && Ends[Next].Skill==Key.Value) { B=&Ends[Next]; }
         }
         if (!B || FVector::Dist2D(A.At,B->At)<1.) { continue; }
-        const FLDDemoEffectDefinition* Line=A.Ledger->Route(ELDDemoEffectOp::LinkLine);
-        TArray<FLDCombatBodyRef> Near;
-        if (!CollectAreaTargets((A.At+B->At)*.5,FVector::Dist2D(A.At,B->At)*.5+300.,FindBody(A.Owner),A.Owner.Victim.EntityId,Near,Error))
-        { Error=TEXT("Link line: ")+Error; return false; }
-        for (const FLDCombatBodyRef& Ref : Near)
-        {
-            ALDCharacter* WalkerActor=nullptr;
-            if (!FindBody(Ref,&WalkerActor) || !WalkerActor) { continue; }
-            const FVector* Before=LinkFeet.Find(Ref.Victim.EntityId);
-            const FVector Foot=FootOf(*WalkerActor);
-            if (Before && Crosses(*Before,Foot,A.At,B->At)) { QueueDerived(A.Ledger,ELDDemoEffectOp::LinkLine,Ref,Line->RatioBp,Foot); }
-        }
+        // The two ends' area serials are unique for the match, so the pair keeps one identity while both stand.
+        const FGuid Pair(uint32(A.Serial),uint32(A.Serial>>32),uint32(B->Serial),uint32(B->Serial>>32));
+        Out.Add({FGuid::Combine(Key.Key,Pair),A.At,B->At,A.Ledger,A.Owner});
     }
-    LinkFeet.Reset();
-    for (const auto& Pair : Bodies)
-    {
-        if (const ALDCharacter* Walker=Pair.Key.Get(); Walker && !Pair.Value.bPendingDeath) { LinkFeet.Add(Pair.Value.Victim.EntityId,FootOf(*Walker)); }
-    }
-    return true;
 }
 
 void ALDCombatDirector::FollowAttachedZones()

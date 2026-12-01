@@ -5649,18 +5649,26 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
     // them that a crossing body pays, and each bag's end throwing the release's shards.
     {
         int32 Placed = 0;
-        bool bLinked = false, bBurst = false;
+        bool bLinked = false, bBurst = false, bShown = false;
         Cast(TEXT("craft_q_ground"), {TEXT("build_wall"), TEXT("build_double_stall"), TEXT("build_gang"), TEXT("build_unpack")}, [&](int32 Step)
         {
             if (Step == -1) { Placed = FAccess::Bags(*F.Driver).Num(); }
             if (Step == 0) { F.Place(Run.Target, 120, -160); }
             if (Step == 1) { F.Place(Run.Target, 120, 160); }
-            if (Step == 2) { bLinked = Derived(Run.Target); }
+            if (Step == 2)
+            {
+                bLinked = Derived(Run.Target);
+                TArray<FLDObservedProjectileFact> Facts;
+                FString Error;
+                bShown = F.Driver->ReadObservedProjectiles(Facts, Error) && Facts.ContainsByPredicate([](const FLDObservedProjectileFact& Fact)
+                { return Fact.Look == ELDObservedProjectileLook::CordonTape && Fact.LengthCm > 0; });
+            }
             if (Step == 3) { for (FLDCombatBag& Bag : FAccess::Bags(*F.Driver)) { Bag.ExpiresAtMs = Run.NowMs; } }
             if (Step == 4) { bBurst = Derived(Run.Target); }
         });
         bGood &= TestEqual(TEXT("double_stall: the release leaves its bag at the point and at the caster"), Placed, 2);
         bGood &= TestTrue(TEXT("link_line: a body crossing the line between them pays the payload"), bLinked);
+        bGood &= TestTrue(TEXT("link_line: the line is published to observers"), bShown);
         bGood &= TestTrue(TEXT("creation_burst: the ended bags throw the release's shards"), bBurst);
     }
     // zone_attach on a burning zone: it rides the first body the release struck.

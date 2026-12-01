@@ -1036,6 +1036,16 @@ struct FLDCombatTape
     TArray<FGuid> Tripped;
 };
 
+// link_line: the live segment between an owner's two newest creations of one skill whose release carries the line; Key
+// stays the same while both ends stand.
+struct FLDCombatLinkSegment
+{
+    FGuid Key;
+    FVector A=FVector::ZeroVector, B=FVector::ZeroVector;
+    TSharedPtr<FLDCombatCastLedger> Ledger;
+    FLDCombatBodyRef Owner;
+};
+
 // tether: Target is tied to Caster until EndMs: past LengthCm both are dragged back, the lighter further (their
 // displacement keep); it breaks past BreakCm, on the caster's hard control or on either death.
 struct FLDCombatTether
@@ -1530,6 +1540,7 @@ private:
     bool BlinkSpot(const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot, FVector& OutSpot, double& OutStandOff) const;
     // zone_attach: moves every attached zone under its rider before the zones settle this step.
     void FollowAttachedZones();
+    void LinkSegments(TArray<FLDCombatLinkSegment>& Out) const;
     void DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs);
     // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.
     bool LandProjectile(const FLDCombatProjectile& Flight, int64 NowMs, FString& Error);
