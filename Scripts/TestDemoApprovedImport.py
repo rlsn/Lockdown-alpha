@@ -184,11 +184,11 @@ CRAFT_EFFECTS = {
 }
 # #198 five point-bought stats: native id and the bonuses of one point.
 STAT_POINTS = {
-    "stat_physique": (27, {"MaxHPFlat": 70, "HPRegenFlat": r(".08")}),
+    "stat_physique": (27, {"MaxHPFlat": 54, "HPRegenFlat": r(".06")}),
     "stat_thick_skin": (28, {"ResistFlat": r("3.5")}),
-    "stat_strength": (29, {"ADFlat": r("3.5"), "CritChanceBonusRatio": r(".006")}),
-    "stat_brains": (30, {"APFlat": 6, "CooldownHasteFlat": 1, "MomentumRegenFlat": r(".06")}),
-    "stat_agility": (31, {"AttackSpeedBonusRatio": r(".02"), "MoveSpeedBonusRatio": r(".005")}),
+    "stat_strength": (29, {"ADFlat": r("3.8"), "CritChanceBonusRatio": r(".0065")}),
+    "stat_brains": (30, {"APFlat": r("6.5"), "CooldownHasteFlat": 1, "MomentumRegenFlat": r(".06")}),
+    "stat_agility": (31, {"AttackSpeedBonusRatio": r(".035"), "MoveSpeedBonusRatio": r(".006")}),
 }
 
 

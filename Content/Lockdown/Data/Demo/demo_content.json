@@ -10959,11 +10959,11 @@
       "native_id": 31,
       "per_point": {
         "AttackSpeedBonusRatio": {
-          "bp": 200,
+          "bp": 350,
           "unit": "ratio"
         },
         "MoveSpeedBonusRatio": {
-          "bp": 50,
+          "bp": 60,
           "unit": "ratio"
         }
       }
@@ -10973,7 +10973,7 @@
       "native_id": 30,
       "per_point": {
         "APFlat": {
-          "p2": 600,
+          "p2": 650,
           "unit": "points"
         },
         "CooldownHasteFlat": {
@@ -10992,12 +10992,12 @@
       "native_id": 27,
       "per_point": {
         "HPRegenFlat": {
-          "denominator": 25,
-          "numerator": 2,
+          "denominator": 50,
+          "numerator": 3,
           "unit": "hp/s"
         },
         "MaxHPFlat": {
-          "p2": 7000,
+          "p2": 5400,
           "unit": "hp"
         }
       }
@@ -11007,11 +11007,11 @@
       "native_id": 29,
       "per_point": {
         "ADFlat": {
-          "p2": 350,
+          "p2": 380,
           "unit": "points"
         },
         "CritChanceBonusRatio": {
-          "bp": 60,
+          "bp": 65,
           "unit": "ratio"
         }
       }
