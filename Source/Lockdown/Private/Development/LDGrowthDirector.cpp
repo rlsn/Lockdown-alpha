@@ -618,6 +618,19 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
         }
         MarkDirty(Shares[Index].Recipient);
     }
+    // The receipt names the committed revisions: the apply draws a newly queued card offer (DrawCardHead), which moves the
+    // progression past the prepared plan.
+    if (!Shares.IsEmpty())
+    {
+        if (const FLDProgressionState* Committed = M->Development->FindProgression(Shares[0].Recipient))
+        {
+            Receipt.Revisions.ProgressionRevision = Committed->Revision;
+        }
+        if (const FLDGrowthBuild* Committed = M->Development->FindBuild(Shares[0].Recipient))
+        {
+            Receipt.Revisions.BuildRevision = Committed->Revision;
+        }
+    }
     // Host playtest record of every installed part (docs/DEVELOPMENT.md): who got what, why, and the levels it reached.
     const bool bDeath = FCString::Strcmp(Cause, TEXT("death")) == 0;
     for (int32 Index = 0; Index < Shares.Num(); ++Index)

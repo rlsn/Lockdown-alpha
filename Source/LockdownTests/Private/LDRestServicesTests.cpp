@@ -83,6 +83,7 @@ const TCHAR* RestTestKindName(ELDBuildCommandKind Kind)
     case ELDBuildCommandKind::SetDelivery: return TEXT("SetDelivery");
     case ELDBuildCommandKind::SellCard: return TEXT("SellCard");
     case ELDBuildCommandKind::TradeCards: return TEXT("TradeCards");
+    case ELDBuildCommandKind::SetNonAttack: return TEXT("SetNonAttack");
     default: return TEXT("Unknown");
     }
 }
@@ -145,14 +146,14 @@ bool RestTestRunGates(FAutomationTestBase& Test)
         bGood &= RestTestReason(Test, FString::Printf(TEXT("Retired command kind %u is refused as retired"), uint32(Retired)),
             LDProgression::CommandGate(Retired, Rest), EReason::CommandRetired);
     }
-    for (const uint8 Unknown : {uint8(4), uint8(19), uint8(20), uint8(38), uint8(39), uint8(43), uint8(255)})
+    for (const uint8 Unknown : {uint8(4), uint8(19), uint8(20), uint8(38), uint8(39), uint8(44), uint8(255)})
     {
         bGood &= RestTestReason(Test, FString::Printf(TEXT("Command kind %u is refused, not mapped to a neighbour"), uint32(Unknown)),
             LDProgression::CommandGate(static_cast<EKind>(Unknown), Rest), EReason::InvalidRequest);
     }
 
     const TPair<EKind, uint8> KindNumbers[] = {{EKind::Respec, 21}, {EKind::ShopBuy, 36}, {EKind::ShopRefresh, 37},
-        {EKind::SetDelivery, 40}, {EKind::SellCard, 41}, {EKind::TradeCards, 42}};
+        {EKind::SetDelivery, 40}, {EKind::SellCard, 41}, {EKind::TradeCards, 42}, {EKind::SetNonAttack, 43}};
     for (const TPair<EKind, uint8>& Row : KindNumbers)
     {
         bGood &= Test.TestEqual(FString::Printf(TEXT("%s travels as %u"), RestTestKindName(Row.Key), uint32(Row.Value)),
