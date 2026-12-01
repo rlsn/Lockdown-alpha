@@ -9401,6 +9401,7 @@
     },
     "AIRDROP.RewardPoints": 1,
     "AIRDROP.RewardXP": 200,
+    "CAMP.AncientOpenSegment": 3,
     "CAMP.ClearHealFlat": {
       "p2": 6000,
       "unit": "hp"
@@ -9422,6 +9423,7 @@
       "ms": 20000,
       "unit": "ms"
     },
+    "CAMP.EliteOpenSegment": 2,
     "CAMP.GrowthAttackRatioPerStage": {
       "bp": 800,
       "unit": "ratio"

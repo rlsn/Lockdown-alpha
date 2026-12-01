@@ -16,6 +16,7 @@
 #include "Framework/LDShowdownSettings.h"
 #include "World/LDCaptureMarker.h"
 #include "Character/LDHumanoidVisualComponent.h"
+#include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Navigation/LDNavigationComponent.h"
@@ -1101,8 +1102,14 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             // camps, Boss and flagpole play; its turfs and gates are drawn from the public match below.
             const ALDGameState* SitesPublic=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
             const bool bFinalField=SitesPublic&&SitesPublic->PublicMatch.Showdown.bStarted;
-            for(const FLDMinimapStatic::FSite& Site:bFinalField?TArray<FLDMinimapStatic::FSite>():Cache.Sites)
+            const uint8 CampSegment=SitesPublic?SitesPublic->PublicMatch.Timeline.FieldSegment:0;
+            for(FLDMinimapStatic::FSite Site:bFinalField?TArray<FLDMinimapStatic::FSite>():Cache.Sites)
             {
+                // App Spec §5: an Elite or Ancient camp stands as a High camp until its tier opens.
+                const ELDDemoCampTier SiteTier=Site.Kind==FLDMinimapStatic::ESite::EliteCamp?ELDDemoCampTier::Elite
+                    :Site.Kind==FLDMinimapStatic::ESite::AncientCamp?ELDDemoCampTier::Ancient:ELDDemoCampTier::Low;
+                if(SiteTier!=ELDDemoCampTier::Low&&Cache.Content&&!LDCampGrowth::TierOpen(Cache.Content->Get().Parameters,SiteTier,CampSegment))
+                {Site.Kind=FLDMinimapStatic::ESite::HighCamp;}
                 const FVector2f At=Spot(FVector(Site.Cm.X,Site.Cm.Y,0.));
                 if (Frame && !Site.CampId.IsNone() && Frame->WitnessedEmptyCamps.Contains(Site.CampId))
                 {

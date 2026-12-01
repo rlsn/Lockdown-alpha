@@ -1003,6 +1003,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("FIELD.MapRecoveryCount"), &P.FieldMapRecoveryCount, 1, 48},
         {TEXT("CAMP.GrowthStagesPerSegment"), &P.CampGrowthStagesPerSegment, 1},
         {TEXT("CAMP.GrowthMaxStage"), &P.CampGrowthMaxStage, 1},
+        {TEXT("CAMP.EliteOpenSegment"), &P.CampEliteOpenSegment, 1, FLDTimelineParameters::TimedSegments},
+        {TEXT("CAMP.AncientOpenSegment"), &P.CampAncientOpenSegment, 1, FLDTimelineParameters::TimedSegments},
         {TEXT("AIRDROP.RewardXP"), &P.AirdropRewardXP, 1}, {TEXT("AIRDROP.RewardPoints"), &P.AirdropRewardPoints, 1},
         {TEXT("CAMPMARK.HighPoints"), &P.CampMarkHighPoints, 1}, {TEXT("CAMPMARK.ElitePoints"), &P.CampMarkElitePoints, 1},
         {TEXT("LEADER.MinLevel"), &P.LeaderMinLevel, 1},

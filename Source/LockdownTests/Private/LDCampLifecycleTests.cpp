@@ -3,6 +3,7 @@
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDViewTypes.h"
 #include "Misc/AutomationTest.h"
+#include "LDTestApprovedFixture.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 namespace LDCampLifecycleTests
@@ -89,6 +90,30 @@ FLDCampDecision Brain(ELDCampBrainPhase Phase)
     Out.NextBrain.Phase = Phase;
     return Out;
 }
+
+// Every approved camp in a row at test positions, each with its approved member count.
+FLDDemoWorldGeometry ApprovedCampRow(const FLDDemoContentDefinitions& Content)
+{
+    FLDDemoWorldGeometry World;
+    for (int32 Index = 0; Index < Content.Camps.Num(); ++Index)
+    {
+        const FLDDemoCampPlacement& Placement = Content.Camps[Index];
+        const FLDDemoMonsterDefinition* Monster = Content.Monsters.FindByPredicate(
+            [&Placement](const FLDDemoMonsterDefinition& Row) { return Row.Id == Placement.MonsterId; });
+        FLDDemoWorldAnchor Anchor;
+        Anchor.Id = Placement.AnchorId; Anchor.Kind = ELDDemoWorldAnchorKind::Camp; Anchor.SurfaceId = TEXT("ground");
+        Anchor.PositionCm = Point(600 * Index, 1000);
+        for (int32 Slot = 0; Monster && Slot < Monster->CountPerCamp; ++Slot)
+        {
+            FLDDemoWorldMemberHome Home;
+            Home.Id = FString::Printf(TEXT("%s_%d"), *Placement.AnchorId, Slot);
+            Home.PositionCm = Point(600 * Index + 75 * Slot, 1000);
+            Anchor.Members.Add(Home);
+        }
+        World.Anchors.Add(Anchor);
+    }
+    return World;
+}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCampRosterTest, "Lockdown.Rules.DemoCamp.Roster",
@@ -118,6 +143,10 @@ bool FLDCampRosterTest::RunTest(const FString& Parameters)
         Monster.Id = TEXT("monster_elite_fixture"); Monster.NativeId = 250; Monster.Tier = ELDDemoCampTier::Elite;
         Elite.Content.Monsters.Add(Monster);
         Elite.Content.Camps[3].MonsterId = Monster.Id;
+        FLDCampRoster Ungated;
+        TestFalse(TEXT("An Elite camp needs its approved opening segment"), LDCamp::BuildRoster(Elite.Content, Elite.World, Ungated, Error));
+        Elite.Content.Parameters.CampEliteOpenSegment = 2;
+        Elite.Content.Parameters.CampAncientOpenSegment = 3;
         FLDCampRoster WithElite;
         TestTrue(TEXT("An Elite camp compiles with its teambuild slot"), LDCamp::BuildRoster(Elite.Content, Elite.World, WithElite, Error)
             && WithElite.Camps[3].Members.Last().bTeambuild && WithElite.Camps[3].TeambuildMonsterId == TEXT("monster_guardian")
@@ -543,28 +572,28 @@ bool FLDCampSpeciesTest::RunTest(const FString& Parameters)
     if(!TestTrue(TEXT("Begin private match"),State.Begin(Match,MakeShared<const FLDCampRoster>(MoveTemp(Roster)),Error))){return false;}
     const auto Public=State.BuildPublicViews();
     TArray<FName> Choice;
-    TestFalse(TEXT("Outside-tier draw is rejected"),State.SelectSpecies(0,{3},Choice,Error));
-    TestFalse(TEXT("A draw needs one choice per pool"),State.SelectSpecies(0,{0,0},Choice,Error));
-    TestTrue(TEXT("Third species can be selected"),State.SelectSpecies(0,{2},Choice,Error));
+    TestFalse(TEXT("Outside-tier draw is rejected"),State.SelectSpecies(0,0,{3},Choice,Error));
+    TestFalse(TEXT("A draw needs one choice per pool"),State.SelectSpecies(0,0,{0,0},Choice,Error));
+    TestTrue(TEXT("Third species can be selected"),State.SelectSpecies(0,0,{2},Choice,Error));
     const TArray<FName> Selected=Choice;
-    TestTrue(TEXT("A blocked placement retry can reuse its selection"),State.SelectSpecies(0,{0},Choice,Error));
+    TestTrue(TEXT("A blocked placement retry can reuse its selection"),State.SelectSpecies(0,0,{0},Choice,Error));
     TestTrue(TEXT("A retry never rerolls"),Choice==Selected);
     auto Bodies=Spawned(State,0);
     TestTrue(TEXT("Commit the selected whole group"),State.CommitSpawn(0,Bodies,1.,Error));
     TestEqual(TEXT("Selected creature id belongs to the third species"),State.FindCamp(0)->CreatureIds[0],uint8(6));
     TestEqual(TEXT("The public tier representative does not reveal the random species"),State.BuildPublicViews()[0].MonsterId,Public[0].MonsterId);
-    TestFalse(TEXT("A living or partly cleared camp cannot reroll"),State.SelectSpecies(0,{1},Choice,Error));
+    TestFalse(TEXT("A living or partly cleared camp cannot reroll"),State.SelectSpecies(0,0,{1},Choice,Error));
     TestEqual(TEXT("Only the first member dies"),State.RecordDeath({Match.LedgerMatch,Bodies[0].Victim},2000,Error),ELDCampDeathResult::MemberDead);
-    TestFalse(TEXT("A surviving member still pins the species"),State.SelectSpecies(0,{1},Choice,Error));
+    TestFalse(TEXT("A surviving member still pins the species"),State.SelectSpecies(0,0,{1},Choice,Error));
     TestEqual(TEXT("The last member clears the camp"),State.RecordDeath({Match.LedgerMatch,Bodies[1].Victim},2100,Error),ELDCampDeathResult::CampCleared);
-    TestFalse(TEXT("A cleared camp cannot reroll during the segment"),State.SelectSpecies(0,{1},Choice,Error));
+    TestFalse(TEXT("A cleared camp cannot reroll during the segment"),State.SelectSpecies(0,0,{1},Choice,Error));
     State.QueueFieldReset(0);
-    TestTrue(TEXT("A new generation can choose another species"),State.SelectSpecies(0,{1},Choice,Error));
+    TestTrue(TEXT("A new generation can choose another species"),State.SelectSpecies(0,0,{1},Choice,Error));
     auto Fresh=Spawned(State,0,9);
     TestTrue(TEXT("New bodies commit under the next selected species"),State.CommitSpawn(0,Fresh,43.,Error));
     TestEqual(TEXT("New generation uses the second species"),State.FindCamp(0)->CreatureIds[0],uint8(5));
     TestEqual(TEXT("A delayed death cannot clear a new generation"),State.RecordDeath({Match.LedgerMatch,Bodies[0].Victim},44000,Error),ELDCampDeathResult::Duplicate);
-    State.End();TestFalse(TEXT("Old match cannot select after end"),State.SelectSpecies(0,{0},Choice,Error));
+    State.End();TestFalse(TEXT("Old match cannot select after end"),State.SelectSpecies(0,0,{0},Choice,Error));
 
     // A saved authored group draws one species per tier its members name; same-tier members always match.
     Fixture.World.bSceneLayout=true;
@@ -587,7 +616,7 @@ bool FLDCampSpeciesTest::RunTest(const FString& Parameters)
     const FLDCampSpec Spec=Authored.Camps[Camp];
     FLDCampMatchState Scene;
     if(!TestTrue(TEXT("Begin authored match"),Scene.Begin(Match,MakeShared<const FLDCampRoster>(MoveTemp(Authored)),Error))){return false;}
-    TestTrue(TEXT("Each tier pool draws independently"),Scene.SelectSpecies(Camp,{2,1},Choice,Error)
+    TestTrue(TEXT("Each tier pool draws independently"),Scene.SelectSpecies(Camp,0,{2,1},Choice,Error)
         && Choice==TArray<FName>({TEXT("monster_variant_1"),TEXT("monster_variant_high")}));
     TestTrue(TEXT("Same-tier members share their pool's draw and the other tier wears its own"),
         Spec.MemberSpecies(0,Choice)==TEXT("monster_variant_1") && Spec.MemberSpecies(1,Choice)==TEXT("monster_variant_high")
@@ -602,6 +631,77 @@ bool FLDCampSpeciesTest::RunTest(const FString& Parameters)
             Scene.AppendObservedFacts(Group[Slot],Facts,Error) && Facts.CreatureId==Expected[Slot]);
     }
     return true;
+}
+
+// App Spec §5 tier opening: Elite camps first stand in F2 and Ancient camps in F3; before that their anchors stand as full
+// High camps (a species drawn from the High tier, the High member count on the anchor's homes, the High teambuild rule).
+// A whole-group life stands as the lineup of the segment its draw was made in.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCampTierOpeningTest, "Lockdown.Rules.DemoCamp.TierOpening",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCampTierOpeningTest::RunTest(const FString& Parameters)
+{
+    using namespace LDCampLifecycleTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    bool bGood = TestTrue(TEXT("Elite camps open in F2 and Ancient camps in F3"),
+        Content.Parameters.CampEliteOpenSegment == 2 && Content.Parameters.CampAncientOpenSegment == 3);
+    FLDCampRoster Roster;
+    FString Error;
+    if (!TestTrue(TEXT("The approved camps compile: ") + Error, LDCamp::BuildRoster(Content, ApprovedCampRow(Content), Roster, Error))) { return false; }
+    const int32 EliteCamp = Roster.FindCamp(TEXT("e01")), AncientCamp = Roster.FindCamp(TEXT("h09")), HighCamp = Roster.FindCamp(TEXT("h01"));
+    const FLDDemoMonsterDefinition* High = Content.Monsters.FindByPredicate([](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::High; });
+    if (!TestTrue(TEXT("The approved roster has Elite, Ancient and High anchors and a lineup per timed segment"),
+        EliteCamp != INDEX_NONE && AncientCamp != INDEX_NONE && HighCamp != INDEX_NONE && High && Roster.Segments.Num() == 3
+        && Roster.Camps[EliteCamp].Tier == ELDDemoCampTier::Elite && Roster.Camps[AncientCamp].Tier == ELDDemoCampTier::Ancient)) { return false; }
+    const auto StandsHigh = [&](const FLDCampSpec& Spec, int32 Camp)
+    {
+        const FLDCampSpec& Own = Roster.Camps[Camp];
+        return Spec.CampId == Own.CampId && Spec.AnchorCm == Own.AnchorCm && Spec.Tier == ELDDemoCampTier::High
+            && Spec.MonsterId == FName(*High->Id) && Spec.Pools.Num() == 1 && Spec.Pools[0].Tier == ELDDemoCampTier::High
+            && Spec.Pools[0].Species.Num() == 3 && Spec.Members.Num() == High->CountPerCamp + 1 && Spec.Members.Last().bTeambuild
+            && Spec.TeambuildMonsterId.IsNone() && Spec.Members[0].HomeCm == Own.Members[0].HomeCm && Spec.Members[1].HomeCm == Own.Members[0].HomeCm;
+    };
+    const auto StandsOwn = [&Roster](int32 Camp, uint8 Segment)
+    {
+        const FLDCampSpec& Spec = Roster.Lineup(Camp, Segment);
+        const FLDCampSpec& Own = Roster.Camps[Camp];
+        return Spec.Tier == Own.Tier && Spec.MonsterId == Own.MonsterId && Spec.Members.Num() == Own.Members.Num()
+            && Spec.TeambuildMonsterId == Own.TeambuildMonsterId;
+    };
+    bGood &= TestTrue(TEXT("F1: Elite and Ancient anchors stand as full High camps, High and Low camps as themselves"),
+        StandsHigh(Roster.Lineup(EliteCamp, 0), EliteCamp) && StandsHigh(Roster.Lineup(AncientCamp, 0), AncientCamp) && StandsOwn(HighCamp, 0));
+    bGood &= TestTrue(TEXT("F2: the Elite tier opens while the Ancient anchors still stand High"),
+        StandsOwn(EliteCamp, 1) && StandsHigh(Roster.Lineup(AncientCamp, 1), AncientCamp));
+    bool bAllOwn = true;
+    for (int32 Camp = 0; Camp < Roster.Camps.Num(); ++Camp) { bAllOwn &= StandsOwn(Camp, 2); }
+    bGood &= TestTrue(TEXT("F3: every camp stands as its own tier"), bAllOwn);
+    bGood &= TestEqual(TEXT("A gated camp keeps member identities for either lineup"), Roster.SlotCount(EliteCamp),
+        FMath::Max(Roster.Camps[EliteCamp].Members.Num(), int32(High->CountPerCamp) + 1));
+
+    // The match: an F1 life of the Elite anchor is a High group; the F2 field reset draws it as Elite.
+    FLDMatchContext Match;
+    Match.Generation = 41;
+    Match.LedgerMatch = FGuid(41, 42, 43, 44);
+    FLDCampMatchState State;
+    if (!TestTrue(TEXT("Match begins"), State.Begin(Match, MakeShared<const FLDCampRoster>(Roster), Error))) { return false; }
+    TArray<FName> Choice;
+    bGood &= TestTrue(TEXT("An F1 draw of the Elite anchor comes from the High tier"), State.SelectSpecies(EliteCamp, 0, {1}, Choice, Error)
+        && State.Lineup(EliteCamp).Tier == ELDDemoCampTier::High && Roster.Lineup(EliteCamp, 0).Pools[0].Species.Contains(Choice[0]));
+    TArray<FLDCombatBodyRef> Highs;
+    for (int32 Slot = 0; Slot < High->CountPerCamp; ++Slot) { Highs.Add(Body(State.FindCamp(EliteCamp)->Members[Slot].EntityId, 1)); }
+    FLDObservedPublicFacts Facts;
+    bGood &= TestTrue(TEXT("The High members commit and are observed as the drawn High species: ") + Error,
+        State.CommitSpawn(EliteCamp, Highs, 1., Error) && State.AppendObservedFacts(Highs.Last(), Facts, Error)
+        && Facts.CreatureId == State.FindCamp(EliteCamp)->CreatureIds[0] && State.BuildPublicViews()[EliteCamp].Tier == ELDDemoCampTier::High);
+    State.QueueFieldReset(EliteCamp);
+    bGood &= TestTrue(TEXT("The F2 draw stands the anchor as Elite"), State.SelectSpecies(EliteCamp, 1, {0}, Choice, Error)
+        && State.Lineup(EliteCamp).Tier == ELDDemoCampTier::Elite && Roster.Camps[EliteCamp].Pools[0].Species.Contains(Choice[0]));
+    const TArray<FLDCombatBodyRef> Elites = {Body(State.FindCamp(EliteCamp)->Members[0].EntityId, 2)};
+    bGood &= TestTrue(TEXT("The Elite member takes the next life of the first slot; the High stand-in's extra slot stays empty: ") + Error,
+        State.CommitSpawn(EliteCamp, Elites, 200., Error) && !State.FindCamp(EliteCamp)->Members[1].bAlive
+        && State.BuildPublicViews()[EliteCamp].Tier == ELDDemoCampTier::Elite);
+    return bGood;
 }
 
 #endif

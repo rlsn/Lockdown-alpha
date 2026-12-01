@@ -817,18 +817,19 @@ public:
             for (int32 Camp = 0; Camp < State->NumCamps(); ++Camp)
             {
                 const FLDCampGroupState& Group = *State->FindCamp(Camp);
+                const FLDCampSpec& Lineup = State->Lineup(Camp);
                 bFirstGeneration &= Group.Generation == 1;
-                for (int32 Slot = 0; Slot < Group.Members.Num(); ++Slot)
+                for (int32 Slot = 0; Slot < Lineup.Members.Num(); ++Slot)
                 {
                     const FLDCampMemberState& Member = Group.Members[Slot];
                     // A teambuild slot stands up only with its affix.
-                    if (Roster->Camps[Camp].Members[Slot].bTeambuild && !Member.bAlive) { continue; }
+                    if (Lineup.Members[Slot].bTeambuild && !Member.bAlive) { continue; }
                     ++Members;
                     FVector Foot;
                     Alive += Member.bAlive && Member.Life == 1 ? 1 : 0;
                     Idle += Member.Brain.Phase == ELDCampBrainPhase::Idle && Member.HostileSources.IsEmpty() ? 1 : 0;
                     Placed += MemberFoot(Mode, Member, Foot)
-                        && FVector::Dist2D(Foot, Roster->Camps[Camp].Members[Slot].HomeCm) <= CampHomePlacementCm ? 1 : 0;
+                        && FVector::Dist2D(Foot, Lineup.Members[Slot].HomeCm) <= CampHomePlacementCm ? 1 : 0;
                 }
             }
             if (!Check(bFirstGeneration && Members > 0 && Alive == Members && Placed == Members && Idle == Members, TEXT("#C2"), FString::Printf(
@@ -947,11 +948,12 @@ public:
                 for (int32 Index = 0; Index < State.NumCamps(); ++Index)
                 {
                     const FLDCampGroupState& Camp = *State.FindCamp(Index);
+                    const FLDCampSpec& Lineup = State.Lineup(Index);
                     if (Camp.Generation != 2 || Camp.bRespawnPending) { return false; }
-                    for (int32 Slot = 0; Slot < Camp.Members.Num(); ++Slot)
+                    for (int32 Slot = 0; Slot < Lineup.Members.Num(); ++Slot)
                     {
                         const auto& Member = Camp.Members[Slot];
-                        if (Roster.Camps[Index].Members[Slot].bTeambuild && !Member.bAlive) { continue; }
+                        if (Lineup.Members[Slot].bTeambuild && !Member.bAlive) { continue; }
                         FLDCombatBodyRead Read;
                         if (!Member.bAlive || !Mode.Combat->ReadCombatBody(Member.Body, Read) || Read.HPP2 != Read.MaxHPP2) { return false; }
                     }

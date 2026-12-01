@@ -6,6 +6,7 @@
 #include "AI/LDOpponentFrame.h"
 #include "CollisionShape.h"
 #include "Combat/LDCombatDirector.h"
+#include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDevelopmentDirector.h"
 #include "Engine/World.h"
@@ -16,6 +17,7 @@
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
 #include "Vision/LDVisionDirector.h"
+#include "World/LDCampLifecycle.h"
 #include "World/LDWorldQueryTypes.h"
 
 namespace LDOpponentControllerDetail
@@ -521,6 +523,27 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     // #198: the public timeline; camp growth and the build stage read it like a human client does.
     Frame.Public.Timeline = Public.Timeline;
     Frame.Public.FieldNowMs = LDMatchTimeline::FieldNowFromView(Public.Timeline, NowMs);
+    // App Spec §5: before its tier opens an Elite or Ancient camp stands as a High camp; the public field progress tells
+    // which, as it tells a human reading the map.
+    {
+        const FLDDemoContentDefinitions& Approved = Content->Get();
+        const uint8 CampSegment = LDCampGrowth::FieldSegment(Approved.Parameters, Frame.Public.FieldNowMs);
+        for (FLDOpponentPOI& Place : Frame.POIs)
+        {
+            const FLDDemoMonsterDefinition* Monster = nullptr;
+            FString Why;
+            if (Place.Kind != ELDOpponentPOIKind::Camp || LDCampGrowth::TierOpen(Approved.Parameters, Place.Tier, CampSegment)) { continue; }
+            const FLDDemoMonsterDefinition* StandIn = Content->FindMonster(Place.MonsterId, Monster, Why) && Monster
+                ? LDCamp::StandAs(Approved, *Monster, CampSegment) : nullptr;
+            if (!StandIn)
+            {
+                Error = TEXT("A camp place has no approved species to stand as before its tier opens: ") + Place.Id.ToString();
+                return false;
+            }
+            Place.MonsterId = StandIn->Id;
+            Place.Tier = StandIn->Tier;
+        }
+    }
     Frame.Public.Circle = CircleOf(Public.CircleState);
     Frame.Public.Occupier = Public.CircleState == ELDCircleState::Solo || Public.CircleState == ELDCircleState::Contested
         ? Public.Occupier : FGuid();

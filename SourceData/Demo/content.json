@@ -429,6 +429,8 @@
     },
     "CAMP.GrowthStagesPerSegment": 3,
     "CAMP.GrowthMaxStage": 10,
+    "CAMP.EliteOpenSegment": 2,
+    "CAMP.AncientOpenSegment": 3,
     "CAMP.GrowthHPRatioPerStage": {
       "unit": "ratio",
       "value": 0.12

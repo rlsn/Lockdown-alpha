@@ -1296,6 +1296,10 @@ def validate_numbers(data):
     max_stage = params["CAMP.GrowthMaxStage"]
     require(1 <= params["CAMP.GrowthStagesPerSegment"] <= max_stage <= 255, "NumericDomain", "CAMP.Growth",
             "camp growth needs a positive stage length and 1..255 stages")
+    # App Spec §5: Elite and Ancient camps first stand in these timed field segments (1-based); before that their anchors
+    # stand as High camps.
+    for key in ("CAMP.EliteOpenSegment", "CAMP.AncientOpenSegment"):
+        require(1 <= params[key] <= TIMED_FIELD_SEGMENTS, "NumericDomain", key, "a camp tier opens in one of the timed field segments")
     for key in ("CAMP.GrowthHPRatioPerStage", "CAMP.GrowthAttackRatioPerStage", "CAMP.GrowthRewardXPRatioPerStage"):
         checked_add(10000, checked_mul(params[key]["bp"], max_stage, key), key)
     checked_mul(params["CAMP.GrowthResistPerStage"]["p2"], max_stage, "CAMP.GrowthResistPerStage")

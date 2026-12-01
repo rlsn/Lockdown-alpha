@@ -1312,7 +1312,7 @@ bool ALDVisionDirector::BeginMatch(const FLDMatchContext& InMatch, FString& Erro
     int64 CampMembers = 0;
     FLDCampRoster CampRoster;
     if (!LDCamp::BuildRoster(Loaded->Get(), *Registry->GetGeometry(), CampRoster, Error)) { return false; }
-    for (const auto& Camp : CampRoster.Camps) { CampMembers += Camp.Members.Num(); }
+    for (int32 Camp = 0; Camp < CampRoster.Camps.Num(); ++Camp) { CampMembers += CampRoster.SlotCount(Camp); }
     // The roaming dealer is independent of the authored camp roster.
     ++CampMembers;
     const int64 Contenders = Core->ReadLobby().Members.Num();

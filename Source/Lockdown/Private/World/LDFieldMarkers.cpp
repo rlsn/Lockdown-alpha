@@ -25,6 +25,12 @@ namespace
     {
         return Kind == ELDFieldMarkerKind::High ? State.High : State.Elite;
     }
+
+    int32 IndexOfCamp(TConstArrayView<LDFieldMarkers::FCandidate> Camps, FName CampId)
+    {
+        return CampId.IsNone() ? INDEX_NONE
+            : Camps.IndexOfByPredicate([CampId](const LDFieldMarkers::FCandidate& Camp) { return Camp.CampId == CampId; });
+    }
 }
 
 int32 LDFieldMarkers::Quadrant(const FVector& PositionCm, const FVector& CentreCm)
@@ -84,23 +90,31 @@ bool FLDFieldMarkerSchedule::IsValid() const
 {
     int64 Last = 0;
     if (StartedAtMs < 0 || RevealOffsetMs <= 0 || SegmentEndsMs.IsEmpty() || Seed == 0
-        || CentreCm.ContainsNaN() || High.Num() < 2 || Elite.Num() < 2 || !EndAtMs(Segments(), Last))
+        || CentreCm.ContainsNaN() || High.Num() != Segments() || Elite.Num() != Segments() || !EndAtMs(Segments(), Last))
     {
         return false;
     }
     for (int32 Index = 0; Index < SegmentEndsMs.Num(); ++Index)
     {
         const int64 Start = Index == 0 ? 0 : SegmentEndsMs[Index - 1];
-        if (SegmentEndsMs[Index] - Start <= RevealOffsetMs) { return false; }
-    }
-    for (const TArray<LDFieldMarkers::FCandidate>* Group : {&High, &Elite})
-    {
-        for (const LDFieldMarkers::FCandidate& Camp : *Group)
+        // A drawn tier needs a second camp so it can avoid repeating the previous segment's.
+        if (SegmentEndsMs[Index] - Start <= RevealOffsetMs || High[Index].Num() < 2 || Elite[Index].Num() == 1) { return false; }
+        for (const TArray<LDFieldMarkers::FCandidate>* Group : {&High[Index], &Elite[Index]})
         {
-            if (Camp.CampId.IsNone() || Camp.PositionCm.ContainsNaN()) { return false; }
+            for (const LDFieldMarkers::FCandidate& Camp : *Group)
+            {
+                if (Camp.CampId.IsNone() || Camp.PositionCm.ContainsNaN()) { return false; }
+            }
         }
     }
     return true;
+}
+
+TConstArrayView<LDFieldMarkers::FCandidate> FLDFieldMarkerSchedule::Candidates(ELDFieldMarkerKind Kind, uint8 Segment) const
+{
+    const TArray<TArray<LDFieldMarkers::FCandidate>>& Groups = Kind == ELDFieldMarkerKind::High ? High : Elite;
+    if (Kind == ELDFieldMarkerKind::None || Segment < 1 || !Groups.IsValidIndex(Segment - 1)) { return {}; }
+    return Groups[Segment - 1];
 }
 
 bool FLDFieldMarkerSchedule::RevealAtMs(uint8 Segment, int64& Out) const
@@ -124,16 +138,27 @@ bool FLDFieldMarkerState::Advance(int64 NowMs, TArray<FLDFieldMarker>& OutReveal
     int64 RevealAt = 0, EndAt = 0;
     while (Segment < Schedule.Segments() && Schedule.RevealAtMs(uint8(Segment + 1), RevealAt) && RevealAt <= NowMs)
     {
-        // The previous segment's markers end before the next one is drawn against them.
+        // The previous segment's markers end before the next one is drawn against their camps.
         EndSegment(OutExpired);
+        const LDFieldMarkers::FCandidate* PreviousHigh = CampOf(High);
+        const LDFieldMarkers::FCandidate* PreviousElite = CampOf(Elite);
+        const FName PreviousHighId = PreviousHigh ? PreviousHigh->CampId : NAME_None;
+        const FName PreviousEliteId = PreviousElite ? PreviousElite->CampId : NAME_None;
         ++Segment;
-        const int32 HighIndex = LDFieldMarkers::PickHigh(Schedule.Seed, Segment, High.Candidate, Schedule.High.Num());
-        const int32 EliteIndex = LDFieldMarkers::PickElite(Schedule.Seed, Segment, Schedule.High[HighIndex].PositionCm,
-            Schedule.CentreCm, Schedule.Elite, Elite.Candidate);
+        const TConstArrayView<LDFieldMarkers::FCandidate> HighCamps = Schedule.Candidates(ELDFieldMarkerKind::High, Segment);
+        const TConstArrayView<LDFieldMarkers::FCandidate> EliteCamps = Schedule.Candidates(ELDFieldMarkerKind::Elite, Segment);
+        const int32 HighIndex = LDFieldMarkers::PickHigh(Schedule.Seed, Segment, IndexOfCamp(HighCamps, PreviousHighId), HighCamps.Num());
         High = {ELDFieldMarkerKind::High, HighIndex, ELDFieldMarkerPhase::Revealed};
-        Elite = {ELDFieldMarkerKind::Elite, EliteIndex, ELDFieldMarkerPhase::Revealed};
         OutRevealed.Add(High);
-        OutRevealed.Add(Elite);
+        // App Spec §5: no Elite marker in a segment whose Elite tier has not opened.
+        Elite = {};
+        if (!EliteCamps.IsEmpty())
+        {
+            const int32 EliteIndex = LDFieldMarkers::PickElite(Schedule.Seed, Segment, HighCamps[HighIndex].PositionCm,
+                Schedule.CentreCm, EliteCamps, IndexOfCamp(EliteCamps, PreviousEliteId));
+            Elite = {ELDFieldMarkerKind::Elite, EliteIndex, ELDFieldMarkerPhase::Revealed};
+            OutRevealed.Add(Elite);
+        }
         bChanged = true;
     }
     if (Segment > 0 && Schedule.EndAtMs(Segment, EndAt) && NowMs >= EndAt)
@@ -194,8 +219,8 @@ void FLDFieldMarkerState::EndSegment(TArray<FLDFieldMarker>& OutExpired)
 
 const LDFieldMarkers::FCandidate* FLDFieldMarkerState::CampOf(const FLDFieldMarker& Marker) const
 {
-    const TArray<LDFieldMarkers::FCandidate>& Group = Marker.Kind == ELDFieldMarkerKind::High ? Schedule.High : Schedule.Elite;
-    return Marker.Kind != ELDFieldMarkerKind::None && Group.IsValidIndex(Marker.Candidate) ? &Group[Marker.Candidate] : nullptr;
+    const TConstArrayView<LDFieldMarkers::FCandidate> Group = Schedule.Candidates(Marker.Kind, Segment);
+    return Group.IsValidIndex(Marker.Candidate) ? &Group[Marker.Candidate] : nullptr;
 }
 
 void FLDFieldMarkerState::View(TArray<FLDFieldMarkerView>& Out) const
@@ -227,15 +252,22 @@ bool LDFieldMarkers::Resolve(const FLDDemoContentSnapshot& Content, const FLDDem
     if (!LDCamp::BuildRoster(D, Geometry, Roster, Error)) { return false; }
     FLDFieldMarkerState Candidate;
     FLDFieldMarkerSchedule& S = Candidate.Schedule;
-    for (const FLDCampSpec& Camp : Roster.Camps)
-    {
-        if (Camp.Tier == ELDDemoCampTier::High) { S.High.Add({Camp.CampId, Camp.AnchorCm}); }
-        else if (Camp.Tier == ELDDemoCampTier::Elite) { S.Elite.Add({Camp.CampId, Camp.AnchorCm}); }
-    }
-    // Draws index a fixed, id-ordered candidate list, independent of the content row order.
+    // Draws index a fixed, id-ordered candidate list per segment, independent of the content row order.
     const auto ById = [](const FCandidate& A, const FCandidate& B) { return A.CampId.LexicalLess(B.CampId); };
-    S.High.Sort(ById);
-    S.Elite.Sort(ById);
+    for (uint8 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)
+    {
+        TArray<FCandidate> High, Elite;
+        for (int32 Camp = 0; Camp < Roster.Camps.Num(); ++Camp)
+        {
+            const FLDCampSpec& Lineup = Roster.Lineup(Camp, Segment);
+            if (Lineup.Tier == ELDDemoCampTier::High) { High.Add({Lineup.CampId, Lineup.AnchorCm}); }
+            else if (Lineup.Tier == ELDDemoCampTier::Elite) { Elite.Add({Lineup.CampId, Lineup.AnchorCm}); }
+        }
+        High.Sort(ById);
+        Elite.Sort(ById);
+        S.High.Add(MoveTemp(High));
+        S.Elite.Add(MoveTemp(Elite));
+    }
     const FLDDemoWorldAnchor* Centre = Geometry.Anchors.FindByPredicate([&D](const FLDDemoWorldAnchor& Anchor)
         { return Anchor.Kind == ELDDemoWorldAnchorKind::Capture && Anchor.Id == D.World.CaptureId; });
     if (!Centre)
@@ -254,7 +286,7 @@ bool LDFieldMarkers::Resolve(const FLDDemoContentSnapshot& Content, const FLDDem
     S.Seed = S.Seed ? S.Seed : 1;
     if (!S.IsValid())
     {
-        Error = TEXT("The approved camp marker parameters or the High/Elite camp placements (two of each) are invalid.");
+        Error = TEXT("The approved camp marker parameters or camps are invalid (each timed segment needs two High camps and none or two Elite camps).");
         return false;
     }
     Out = MoveTemp(Candidate);

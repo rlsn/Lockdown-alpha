@@ -35,10 +35,11 @@ struct LOCKDOWN_API FLDCampSpec
 {
     FName CampId;
     FName SurfaceId;
-    // The fixed tier representative of the camp's own prototype; public records show it, never the drawn species.
+    // The fixed representative of the tier the camp stands as (its own prototype's, or the High stand-in's before its tier
+    // opens); public records show it, never the drawn species.
     FName MonsterId;
     uint8 CreatureId = 0;
-    // Pools[0] is the camp's own tier; an authored member of another tier adds that tier's pool once.
+    // Pools[0] is the tier the camp stands as; an authored member of another tier adds that tier's pool once.
     TArray<FLDCampSpeciesPool> Pools;
     ELDDemoCampTier Tier = ELDDemoCampTier::Low;
     FVector AnchorCm = FVector::ZeroVector;
@@ -59,9 +60,19 @@ struct LOCKDOWN_API FLDCampSpec
 
 struct LOCKDOWN_API FLDCampRoster
 {
+    // Every camp as its own tier stands it (the lineup once every tier is open): the fixed identities, anchors, homes and
+    // tiers that public and authoring readers see.
     TArray<FLDCampSpec> Camps;
+    // App Spec §5: Segments[s][Camp] is the camp as it stands in timed field segment s. A prototype (camp or authored
+    // member) whose Elite or Ancient tier has not opened there (LDCampGrowth::TierOpen) stands as the High tier: a generated
+    // camp then takes the High member count, reusing its homes in slot order, and the High teambuild rules.
+    TArray<TArray<FLDCampSpec>> Segments;
 
     int32 FindCamp(FName CampId) const;
+    // Camp as it stands in field segment Segment; the final field and later read its own lineup.
+    const FLDCampSpec& Lineup(int32 Camp, uint8 Segment) const;
+    // Member slots (per-match entity identities) the camp needs across all its lineups.
+    int32 SlotCount(int32 Camp) const;
 };
 
 // SC-07 public camp record for UI/AI: fixed location, tier and definition only. It never carries
@@ -97,6 +108,9 @@ struct FLDCampGroupState
     TArray<FName> SelectedSpecies;
     TArray<uint8> CreatureIds;
     uint32 Generation = 0;
+    // The field segment whose lineup (FLDCampRoster::Lineup) the committed lives, or the pending draw, stand as. It only
+    // changes with a new draw, while every member is dead.
+    uint8 Segment = 0;
     bool bRespawnPending = false;
     int64 ClearedAtMs = 0;
     int64 RespawnDueMs = 0;
@@ -142,15 +156,18 @@ public:
     const FLDCampRoster* GetRoster() const { return Roster.Get(); }
     int32 NumCamps() const { return Camps.Num(); }
     const FLDCampGroupState* FindCamp(int32 Camp) const { return Camps.IsValidIndex(Camp) ? &Camps[Camp] : nullptr; }
+    // The lineup the camp's current lives (or, while every member is dead, its pending draw) stand as. Its member slots
+    // are a prefix of the group's; the rest stay empty. Active match and a valid camp only.
+    const FLDCampSpec& Lineup(int32 Camp) const { return Roster->Lineup(Camp, Camps[Camp].Segment); }
     const FLDCampMemberState* FindMember(const FGuid& EntityId, int32* OutCamp = nullptr, int32* OutSlot = nullptr) const;
     // Living member whose current core life and physical body match exactly.
     const FLDCampMemberState* FindLiving(const FLDCombatBodyRef& Body, int32* OutCamp = nullptr, int32* OutSlot = nullptr) const;
     TArray<FLDCampPublicView> BuildPublicViews() const;
 
     bool CanSpawnInitial(int32 Camp, FString& Error) const;
-    // Choices holds one index per pool of the camp. The first call for a whole-group new life fixes the draw; a retry
-    // after a blocked placement returns the same draw whatever it passes.
-    bool SelectSpecies(int32 Camp, TConstArrayView<int32> Choices, TArray<FName>& Out, FString& Error);
+    // Choices holds one index per pool of the camp's lineup in field segment Segment. The first call for a whole-group new
+    // life fixes the lineup and the draw; a retry after a blocked placement returns the same draw whatever it passes.
+    bool SelectSpecies(int32 Camp, uint8 Segment, TConstArrayView<int32> Choices, TArray<FName>& Out, FString& Error);
     bool IsRespawnDue(int32 Camp, int64 NowMs) const;
     // Called after the authority has retired surviving bodies, including partially cleared camps.
     void QueueFieldReset(int32 Camp);
@@ -164,7 +181,7 @@ public:
     // Build evaluation: a camp waiting for its refresh stays empty until the next field segment's reset re-queues it.
     void DevHoldEmpty(int32 Camp);
 #endif
-    // Bodies are the core's committed refs for every slot, in slot order.
+    // Bodies are the core's committed refs for every slot of the lineup, in slot order.
     bool CommitSpawn(int32 Camp, TArrayView<const FLDCombatBodyRef> Bodies, double AtSeconds, FString& Error);
 
     // OccurredAtMs is the committed death's authority millisecond; the clear time and the refresh deadline are
@@ -198,4 +215,8 @@ namespace LDCamp
 {
     LOCKDOWN_API bool BuildRoster(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeometry& World,
         FLDCampRoster& Out, FString& Error);
+    // App Spec §5: the monster a camp prototype stands as in field segment Segment: itself once its tier opens
+    // (LDCampGrowth::TierOpen), before that the High tier's first species. Null without an approved High species.
+    LOCKDOWN_API const FLDDemoMonsterDefinition* StandAs(const FLDDemoContentDefinitions& Content,
+        const FLDDemoMonsterDefinition& Monster, uint8 Segment);
 }

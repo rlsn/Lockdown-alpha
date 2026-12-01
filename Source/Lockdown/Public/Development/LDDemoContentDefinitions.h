@@ -515,6 +515,10 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CampGrowthAttackPerStageBp = 0;
     UPROPERTY() int64 CampGrowthResistPerStageP2 = 0;
     UPROPERTY() int64 CampGrowthRewardXPPerStageBp = 0;
+    // App Spec §5 (Development/LDCampGrowth.h): the timed field segment (1-based) in which Elite / Ancient camps first stand;
+    // before it their anchors stand as High camps.
+    UPROPERTY() int64 CampEliteOpenSegment = 0;
+    UPROPERTY() int64 CampAncientOpenSegment = 0;
     // Recovery packs share the same maximum-HP ratio, flat heal and pickup radius.
     UPROPERTY() int64 CampClearHealMaxBp = 0;
     UPROPERTY() int64 CampClearHealFlatP2 = 0;

@@ -188,6 +188,7 @@ def content_fixture():
         "EMPOWER.ElementFireBurnStacks": 2,
         "FIELD.SpawnPoolMin": 18, "FIELD.MapRecoveryCount": 10,
         "CAMP.ReturnDeadEndPlans": 2, "CAMP.GrowthStagesPerSegment": 3, "CAMP.GrowthMaxStage": 4, "AIRDROP.RewardXP": 150, "AIRDROP.RewardPoints": 2,
+        "CAMP.EliteOpenSegment": 2, "CAMP.AncientOpenSegment": 3,
         "CAMPMARK.HighPoints": 2, "CAMPMARK.ElitePoints": 3,
         "LEADER.MinLevel": 2,
         "COMBAT.BreachMaxStacks": 4, "COMBAT.BurnMaxStacks": 3, "COMBAT.OverloadBreachStacks": 3,
