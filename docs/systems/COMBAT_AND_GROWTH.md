@@ -6,7 +6,14 @@
 ## 所有权与不变量
 
 - `ALDCombatDirector` 拥有全部身体（参赛者、野怪、Boss、书包等造物）的生命、劲、护盾层（`ShieldLayers`）、冷却轨道、控制、弹道、区域、地面状态、承伤回放与助攻账本。
-- `LDAttributeProjection` 一次算出最终属性并夹到目录上下限；不逐来源取整或封顶。
+- `LDAttributeProjection` 一次算出最终属性并夹到目录上下限；不逐来源取整或封顶。已分配点进 `PermanentChoices` 项，每张已装牌所带的 1 点五维进 `Cards` 项。
+- **属性里程碑**（规则见 [App Spec §4](../APP_SPEC.md#4-经验与成长)）：`LDMilestones` 是唯一的点数与档位规则（`FStatPoints` = 已分配点 + 已装牌的 `stat`，
+  `TierFor` / `TiersOf` 按 `GROWTH.MilestoneTier1/2/3Points`）；投影把结果写进 `FLDAttributeProjection::StatPoints` / `Milestones`，HUD、AI 与结算都只读它。
+  战斗规则集中在 `LDCombatMilestoneDirector.cpp`，只看持有者 `BuildProjection.Milestones` 与 `MILESTONE.*`：`InstallBodyProjection` 发现档位变化即调
+  `DropLostMilestones`，失去的档留下的存粮层、千层的不到期层、虚血、里程与掏兜层数当场清除；休息与死亡由 `ClearMilestoneState` 清空。
+  占圈类三档只经既有权威入口：接盘写进 `FLDCaptureEvent::TakeoverBp`（地盘）与 `FLDObjectiveState::NoteTakeover`（迷你旗、擂台），
+  画地由 `ReadZoneContests` 产出 `ZoneContest` 事实与 `FPresence::bZoneContest`，盾在人在由 `HoldsChannelAgainstControl` 在控制提交时决定是否打断，
+  掏兜排入 `PendingEmblemKnocks` 由 `FLDTurfRush::Knock` 执行，跑没影由终局携带者标记取延迟轨迹点。对手只经 `FLDObservedUnitView::MilestoneTopMask` 看到三档。
 - **冷却轨道**：每个技能一条 `(Match, Contender, AbilityId)` 轨道，存绝对 `ReadyAtMs`；换槽、换卡面、死亡都沿用。一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，
   换卡面或装卸牌时轨道改绑新行（`PlanTrackBindings`），不改 `ReadyAtMs`。D 冲刺单独一条 `Innate` 轨道。
 - 技能条款在起手与释放时各读一次；前摇中任何会改动该技能的构筑变更回 `SkillWindingUp`（`BuildChangeTouchesWindup` / `TouchesSkill`）。已释放的弹道、落点与命中用释放时快照。
@@ -17,8 +24,7 @@
 1. **权威步**内顺序固定，不依赖 Actor Tick：回复积分 → 到期前摇、弹道、区域脉冲、跳伤、野怪延迟段 → 控制递减、护盾到期、位移完成 →
    原子冻结本步全部致死事实并提交奖励 → 之后才由 GameMode 推进地盘、野外目标与胜负。
 2. **伤害**：一次命中只有一个伤害包（卡面与构筑牌的伤害在合成时已相加），按目标唯一的抗性（`ResistP2`，含破防）结算；暴击倍增整个包；吸血与命中触发按整次合计。
-   脸皮关键石的大额伤害延缓（`StaggerBleeds`）在护盾之后、生命之前。
-3. **治疗**一律走 `HealBody`（受馊削减，触发体格关键石与溢出转盾）。
+3. **治疗**一律走 `HealBody`（受馊削减；溢出转盾与存粮在这里结算）。
 4. **元素**：一次命中先挂灼烧层，再按湿、麻、冻、馊的固定顺序结算（`ApplyElements`），与装牌顺序无关。
 5. **护栏（技术，非玩法）**：一个权威步的命中数与排队命中有上限（`TechHitsPerStep`、`TechPendingHitsCap`），超出记 `LD_CHAIN_GUARD`；连锁有深度与单步上限。
    免费自动重放不给回劲、减冷却或返劲，切断自我放大循环。
@@ -39,7 +45,7 @@
   `craft_cost` 不随等级成长；重放与再放不付。
 - **只作用于宿主**：构筑牌上的 `delivery_amp`、`effect_amp`、`element_duration`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall`
   只作用于宿主技能（`HostedOn`）；身体牌上的通用放大作用于全部 Q/W/E，且不认能力 id。放大各份相加，每份每项至多 +100%，不触发事件，没有循环。
-- **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲与脑力关键石返劲不计入。
+- **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲不计入。
 - **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。
 - **配方命名**：`LDSkillCraft::MatchRecipe` 取总份数最多的匹配行，同分时指定投送的行优先于 `any`，再按行序；导入器拒绝非构筑牌、少于 2 份、无投送能装下或与前一行重复的配方。
 - **混战保护**（只对他人施加的控制）：强制位移在共享窗口内递减并有站稳期；硬控在递减之后还受滚动预算约束（`LDCombatControl`）；
