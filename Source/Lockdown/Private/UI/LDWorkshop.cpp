@@ -720,6 +720,15 @@ void ULDWorkshop::Rebuild()
         if(bMore&&IsOpen()){LDWidgets::PlayCue(this,ELDAudioCue::UIOfferDeal);}
     }
 }
+int32 ULDWorkshop::KeyBatch() const
+{
+    const int32 From=BatchPages.IsValidIndex(BatchPage)?BatchPages[BatchPage]:0;
+    for(int32 Place=0;Place<Layout.Batches.Num();++Place)
+    {
+        if(float(Layout.Batches[Place].GetSize().Y)>FoldedBatch*Layout.U+1.f){return From+Place;}
+    }
+    return INDEX_NONE;
+}
 bool ULDWorkshop::IsExpanded(int32 ShownIndex) const
 {
     const FBatch* Batch=BatchOf(ShownIndex);
@@ -991,7 +1000,12 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             for(int32 Index=0;Index<Shown.Num();++Index){Open.Add(IsExpanded(Index));}
             const auto HeightOf=[&](int32 Index){return ((Open[Index]?OpenBatch:FoldedBatch)+BatchGap)*U;};
             const auto Total=[&]{float T=0.f;for(int32 Index=0;Index<Open.Num();++Index){T+=HeightOf(Index);}return T;};
-            for(int32 Index=Open.Num()-1;Index>0&&Y+Total()>Floor+BatchGap*U;--Index){Open[Index]=false;}
+            // The batch the player opened last keeps its room; the others fold from the last (the first only for it).
+            const int32 Kept=Shown.IndexOfByPredicate([this](int32 Batch){return Ring.Batches.IsValidIndex(Batch)&&Ring.Batches[Batch].Offer==OpenedOffer;});
+            for(int32 Index=Open.Num()-1;Index>=0&&Y+Total()>Floor+BatchGap*U;--Index)
+            {
+                if(Index!=Kept&&(Index>0||Kept!=INDEX_NONE)){Open[Index]=false;}
+            }
             BatchPages.Reset();BatchPages.Add(0);
             if(Y+Total()>Floor+BatchGap*U)
             {
@@ -1222,7 +1236,9 @@ ULDWorkshop::FHit ULDWorkshop::HitAt(FVector2D Local) const
     {
         const FBoxHit& Each=Layout.Boxes[Index];
         if(!Each.Box.IsInsideOrOn(Local)||(Each.bBoard&&!IsOpen())){continue;}
-        if(Each.Hit.Kind==EHit::Stat&&!Each.bBoard&&Layout.RingOuter>0.f&&RingStatAt(Local)!=Each.Hit.Index){continue;}
+        // A ring wedge takes the pointer only while the ring key is still held (a release passes through at once, before the
+        // next layout drops the wedges).
+        if(Each.Hit.Kind==EHit::Stat&&!Each.bBoard&&(!IsRingActive()||Layout.RingOuter<=0.f||RingStatAt(Local)!=Each.Hit.Index)){continue;}
         return Each.Hit;
     }
     return FHit();
@@ -1301,12 +1317,13 @@ void ULDWorkshop::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     Super::NativeTick(Geometry,DeltaSeconds);
     const float Dt=FMath::Clamp(DeltaSeconds,0.f,.05f);
     const bool bRing=IsRingActive();
-    if(bRing){RingOpenLinear=FMath::Min(1.f,RingOpenLinear+Dt/float(RingOpenTime));}
-    else if(RingOpenLinear>0.f){RingOpenLinear=FMath::Max(0.f,RingOpenLinear-Dt/float(RingCloseTime));}
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDWorkshop_Layout);
         ComputeLayout(Geometry);
     }
+    // The openness advances after the layout latched the anchor, so an open from fully closed always takes the cursor.
+    if(bRing){RingOpenLinear=FMath::Min(1.f,RingOpenLinear+Dt/float(RingOpenTime));}
+    else if(RingOpenLinear>0.f){RingOpenLinear=FMath::Max(0.f,RingOpenLinear-Dt/float(RingCloseTime));}
     FHit Next;
     if(FSlateApplication::IsInitialized()&&Ring.bValid)
     {
@@ -1461,17 +1478,13 @@ bool ULDWorkshop::HandleKey(const FKey& Key,bool bAlt)
 {
     const int32 Index=Key==EKeys::One||Key==EKeys::NumPadOne?0:Key==EKeys::Two||Key==EKeys::NumPadTwo?1:Key==EKeys::Three||Key==EKeys::NumPadThree?2:INDEX_NONE;
     if(Index==INDEX_NONE||!Ring.bValid||!IsOpen()){return false;}
-    // The first open batch on the batches tab takes the key.
+    // The first batch shown open on the batches tab's current page takes the key.
     if(Tab!=ETab::Offers){return false;}
-    for(int32 ShownIndex=0;ShownIndex<Shown.Num();++ShownIndex)
-    {
-        if(!IsExpanded(ShownIndex)){continue;}
-        const FBatch* Batch=BatchOf(ShownIndex);
-        if(!Batch||!Batch->Options.IsValidIndex(Index)){return false;}
-        Click(FHit{EHit::Option,ShownIndex,Index},bAlt);
-        return true;
-    }
-    return false;
+    const int32 ShownIndex=KeyBatch();
+    const FBatch* Batch=BatchOf(ShownIndex);
+    if(!Batch||!Batch->Options.IsValidIndex(Index)){return false;}
+    Click(FHit{EHit::Option,ShownIndex,Index},bAlt);
+    return true;
 }
 FReply ULDWorkshop::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event)
 {
@@ -1592,7 +1605,16 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
         return;
     case EHit::Batch:
-        if(const FBatch* Batch=BatchOf(Hit.Host)){Folded.Add(Batch->Offer,!IsExpanded(Hit.Host));LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);}
+        // The head toggles what is shown: a batch folded for room opens (and keeps its room), an open one folds.
+        if(const FBatch* Batch=BatchOf(Hit.Host))
+        {
+            const int32 From=BatchPages.IsValidIndex(BatchPage)?BatchPages[BatchPage]:0;
+            const int32 Place=Hit.Host-From;
+            const bool bShownOpen=Layout.Batches.IsValidIndex(Place)?float(Layout.Batches[Place].GetSize().Y)>FoldedBatch*Layout.U+1.f:IsExpanded(Hit.Host);
+            Folded.Add(Batch->Offer,!bShownOpen);
+            OpenedOffer=bShownOpen?FGuid():Batch->Offer;
+            LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+        }
         return;
     case EHit::Reroll: if(const FBatch* Batch=BatchOf(Hit.Host);Batch&&Tray){Tray->RerollCards(Batch->Offer);}return;
     case EHit::Stash:
@@ -1727,12 +1749,18 @@ ULDWorkshop::FRingCallout ULDWorkshop::BuildRingCallout(int32 Stat) const
     const int32 Step=RingAllocateStep(Stat);
     Out.StatName=Ring.Stats[Stat].Name;
     Out.FromPoints=FString::FromInt(Pts);
+    // The whole build projection over the points shown (allocations on their way included), as the stat bar previews it.
+    FLDProgressionView Effective=View0;
+    if(View0.bValid)
+    {
+        Effective.StatPoints.Reset();
+        for(const FStat& Each:Ring.Stats){if(Each.Points>0){Effective.StatPoints.Add({Each.Id,Each.Points});}}
+    }
     const LDHUD::FStatHoverPreview Preview=LDHUD::StatHoverPreview(*StatDefs[Stat],Pts,Step,1,false,Latest.Attributes,
-        *Latest.Content,nullptr,View0.bValid?&View0:nullptr,Latest.Combat);
+        *Latest.Content,StatBar.IsValid()?StatBar->ContentSnapshot():nullptr,View0.bValid?&Effective:nullptr,Latest.Combat);
     if(Ring.Unspent>0)
     {
         Out.ToPoints=FString::Printf(TEXT(" → %d"),Pts+Step);
-        const TArray<LDHUD::FStatEffectView> PerPoint=LDHUD::StatEffects(*StatDefs[Stat],Latest.Attributes);
         FString Left,Right;
         if(Preview.DeltaSummary.Split(TEXT("（"),&Left,&Right))
         {
@@ -1745,19 +1773,8 @@ ULDWorkshop::FRingCallout ULDWorkshop::BuildRingCallout(int32 Stat) const
                 int32 Space=INDEX_NONE;
                 if(Item.FindLastChar(TEXT(' '),Space)&&Space>0)
                 {
-                    FString Amt=Item.Left(Space).TrimStartAndEnd();
-                    const FString Lbl=Item.Mid(Space+1).TrimStartAndEnd();
-                    // Prefer clean percentage steps (e.g. +2%) over "次/分钟" when StatEffects carries a % per-point term.
-                    if(Amt.Contains(TEXT("次/分钟"))&&PerPoint.IsValidIndex(Idx)&&PerPoint[Idx].PerPoint.EndsWith(TEXT("%")))
-                    {
-                        FString Num=PerPoint[Idx].PerPoint;Num.RemoveFromStart(TEXT("+"));Num.RemoveFromEnd(TEXT("%"));
-                        if(Num.IsNumeric())
-                        {
-                            Amt=FString::Printf(TEXT("+%s%%"),*FString::SanitizeFloat(FCString::Atod(*Num)*double(Step),0));
-                            Amt.ReplaceInline(TEXT(".0%"),TEXT("%"));
-                        }
-                    }
-                    Out.Gains.Add({Amt,Lbl});
+                    // The projected change as computed (clamped at caps), not the table's per-point rate.
+                    Out.Gains.Add({Item.Left(Space).TrimStartAndEnd(),Item.Mid(Space+1).TrimStartAndEnd()});
                 }
                 else{Out.Gains.Add({Item,FString()});}
             }
@@ -2363,7 +2380,7 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
         const float HeadH=(bOpen?BatchHead:FoldedBatch)*U;
         const float Age=BatchAt<0.?1.f:FMath::Clamp(float((Now-BatchAt-Place*DealStagger)/DealTime),0.f,1.f);
         const float Saved=P.Opacity;P.Opacity*=1.f-FMath::Square(1.f-Age);
-        const bool bFirst=Index==0&&!Stashed.Contains(Batch->Offer);
+        const bool bFirst=Index==KeyBatch();
         const bool bHeadHot=Shown0==FHit{EHit::Batch,Index,INDEX_NONE};
         if(!bOpen){Glass::Panel(P,Plate,U,bHeadHot?.45f:0.f,8.f,.85f);}
         // The head: the brand slash (ember on the batch 1/2/3 take), the fold mark, the source and the kind.

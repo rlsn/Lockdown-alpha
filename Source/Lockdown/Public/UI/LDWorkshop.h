@@ -199,6 +199,10 @@ private:
     // The batches' pages (first shown index of each) when even folded they do not fit, and the page shown.
     TArray<int32> BatchPages;
     int32 BatchPage=0;
+    // The batch the player opened by its head last (it keeps its room when the others fold), and the batch keys 1/2/3 take:
+    // the first shown open on the current page (INDEX_NONE: none).
+    FGuid OpenedOffer;
+    int32 KeyBatch() const;
     // Motion: when the page closed (it slides out), the last time an animation started (the HUD keeps presenting until then).
     double ClosedAt=-1.;
     double AnimUntil=-1.;

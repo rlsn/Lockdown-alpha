@@ -233,6 +233,12 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     // Cursor-centric latch, viewport edge clamping for all corners and hovered sectors, and instant release pass-through.
     Input.bStatRing=false;
     Page->PinRing(false);
+    {
+        // Before the next layout drops the wedges, a released ring already lets the pointer through.
+        const FVector2D Wedge=LDRingPaint::Polar(Page->Layout.RingCentre,(Page->Layout.RingInner+Page->Layout.RingOuter)*.5f,0.f);
+        Page->Present(Input);
+        TestTrue(TEXT("A released ring takes no pointer even before its next layout"),Page->HitAt(Wedge).IsNone());
+    }
     Frame(FCase{FVector2D(1920,1080),1.f});
     TestTrue(TEXT("Releasing the ring key drops hit testing on the first frame even while closing"),
         Page->Layout.RingOuter==0.f&&Count(ULDWorkshop::EHit::Stat)==0);
