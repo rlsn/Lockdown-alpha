@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Combat/LDCombatTypes.h"
+#include "Combat/LDMilestones.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDGrowthProtocol.h"
 #include "Development/LDProgressionRules.h"
@@ -608,21 +609,39 @@ namespace LDHUD
     };
     // Every attribute in Stat's per-point list, in that order (the stat icon's hover popup).
     LOCKDOWN_API TArray<FStatEffectView> StatEffects(const FLDDemoStatDefinition& Stat,const TArray<FLDCombatAttributeRowView>& Attributes);
-    // Live before->after secondary stat preview, 18-point keystone progress/effect and refund loss warning (#331).
+    // Live before->after secondary stat preview, the stat's milestone ladder (its points count installed cards) with the tier
+    // a step would unlock, and the tier a refund would lose.
     struct FStatHoverPreview
     {
         FString DeltaSummary;
         TArray<FString> AttributeLines;
-        FString KeystoneProgress;
-        FString KeystoneRule;
+        // "◆◆◇ 15/26 · 下一档【回本】", or the held top tier.
+        FString MilestoneProgress;
+        // The next tier's rule, or the top tier's once all three are held: "【回本】用生命付出的代价……".
+        FString MilestoneRule;
+        // "将解锁【回本】" when the add step crosses a threshold.
+        FString UnlockNotice;
         FString RefundWarning;
-        bool bKeystoneActive=false;
-        bool bKeystoneLossWarning=false;
+        int32 Tier=0;
+        bool bMilestoneLossWarning=false;
     };
     LOCKDOWN_API FStatHoverPreview StatHoverPreview(const FLDDemoStatDefinition& Stat,int32 CurrentPoints,int32 AddStep,int32 RefundStep,
         bool bCanRespec,const TArray<FLDCombatAttributeRowView>& Attributes,const FLDDemoContentDefinitions& Content,
         const FLDDemoContentSnapshot* ContentSnapshot=nullptr,const FLDProgressionView* Progression=nullptr,
         const FLDCombatOwnerView* Combat=nullptr);
+    // ---- Stat milestones (APP_SPEC §4, §7): every rule's sentence reads its numbers from MILESTONE.*.
+    // The own points per stat that count toward milestones: allocated plus one per installed card naming the stat.
+    LOCKDOWN_API LDMilestones::FStatPoints OwnMilestonePoints(const FLDProgressionView& Progression,const FLDDemoContentDefinitions& Content);
+    // Tier (1..3) of a stat: "回本".
+    LOCKDOWN_API FString MilestoneName(ELDMilestoneStat Stat,int32 Tier);
+    // That tier's one sentence.
+    LOCKDOWN_API FString MilestoneRule(const FLDDemoContentParameters& Parameters,ELDMilestoneStat Stat,int32 Tier);
+    // "【回本】【接盘】": the tiers held at Before and not at After (bGains false), or the reverse (bGains true); empty when none.
+    LOCKDOWN_API FString MilestoneShift(const FLDDemoMilestoneParameters& Parameters,const LDMilestones::FStatPoints& Before,
+        const LDMilestones::FStatPoints& After,bool bGains);
+    // One line per tier gained between two tier sets, for the unlock toast: "体格二档【回本】：……".
+    LOCKDOWN_API TArray<FString> MilestoneUnlockNotices(const FLDDemoContentParameters& Parameters,const FLDMilestoneTiers& Before,
+        const FLDMilestoneTiers& After);
     // The active in Q/W/E slot Slot, or None.
     LOCKDOWN_API FName ActiveInSlot(const FLDProgressionView& Progression,uint8 Slot);
     // "Q", "W" or "E": the server's slot name (widget names, observed contenders).
@@ -1292,7 +1311,7 @@ namespace LDHUD
 
 
     // #328 §3: live skill tooltip incorporating real-time AD/AP/MaxHP/Resist/CooldownHaste, installed build
-    // cards (SkillDamageFactor, IdleReadyAmp, SkillGrowth, SkillAdRider, CooldownCost), 18-point keystones, and Alt/C breakdown.
+    // cards (SkillDamageFactor, IdleReadyAmp, SkillGrowth, SkillAdRider, CooldownCost) and Alt/C breakdown.
     struct FLiveSkillTooltip
     {
         FActionDetailView Detail;

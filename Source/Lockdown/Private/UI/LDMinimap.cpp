@@ -1134,6 +1134,15 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 // Boss patrol point: a gold dot on an ink disc.
                 case FLDMinimapStatic::ESite::BossWaypoint:Disc(5,At,8.f,Ink);Disc(6,At,5.f,FLinearColor(.95f,.72f,.12f));break;
                 }
+                // 摸底 (owner-only camp layer): the camp's remaining HP under its diamond, an orange dot while someone fights it.
+                if(const FLDScoutCampView* Scout=Site.CampId.IsNone()?nullptr:Own.Pacing.ScoutCamps.FindByPredicate(
+                    [&Site](const FLDScoutCampView& Row){return Row.CampId==Site.CampId;}))
+                {
+                    const float W=16.f,Frac=float(Scout->HealthPercent)/100.f;
+                    Box(8,At+FVector2f(-W*.5f-1.f,10.f),FVector2f(W+2.f,4.f),Ink);
+                    Box(9,At+FVector2f(-W*.5f,11.f),FVector2f(W*Frac,2.f),FMath::Lerp(FLinearColor(.92f,.20f,.16f),FLinearColor(.30f,.86f,.42f),Frac));
+                    if(Scout->bFighting){Disc(9,At+FVector2f(W*.5f+4.f,12.f),2.5f,FLinearColor(1.f,.48f,.18f));}
+                }
             }
         }
         // D26: the current public airdrop, a crate on an orange plate (outlined while it is only announced).

@@ -2044,54 +2044,118 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
             *AttrName,*AttributeRow(BeforeRow).Final,*AttributeRow(AfterRow).Final,*GainText));
     }
     Out.DeltaSummary=FString::Printf(TEXT("%s %d → %d（%s）"),*StatName,CurrentPoints,CurrentPoints+Step,*FString::Join(ShortGains,TEXT(", ")));
-    const int32 Threshold=int32(FMath::Max<int64>(1,Content.Parameters.KeystoneThresholdPoints));
-    const FName IdName(*Stat.Id);
-    const TCHAR* Keystone=LDTerms::KeystoneName(IdName);
-    const int32 Clamped=FMath::Clamp(CurrentPoints,0,Threshold);
-    FString Bar=TEXT("[");
-    for(int32 Cell=0;Cell<Threshold;++Cell){Bar+=Cell<Clamped?TEXT("■"):TEXT("□");}
-    Bar+=FString::Printf(TEXT("] %d/%d"),Clamped,Threshold);
-    Out.bKeystoneActive=CurrentPoints>=Threshold;
-    if(Out.bKeystoneActive)
+    // Milestones count the stat's allocated points and its installed cards (LDMilestones).
+    ELDMilestoneStat Milestone=ELDMilestoneStat::Count;
+    if(LDMilestones::StatOf(Stat.GetNativeId(),Milestone))
     {
-        Out.KeystoneProgress=FString::Printf(TEXT("%s · ★ 已激活 %d 点关键石【%s】"),*Bar,Threshold,Keystone);
+        const FLDDemoMilestoneParameters& M=Content.Parameters.Milestone;
+        int32 CardPoints=0;
+        if(Progression)
+        {
+            for(const FLDCardInstanceView& Card:Progression->Cards)
+            {
+                LDMilestones::FStatPoints One;
+                if(Card.IsInstalled()&&LDMilestones::AddCard(One,Content,Card.DefinitionId)){CardPoints+=One.Of(Milestone);}
+            }
+        }
+        const int32 Points=CurrentPoints+FMath::Max(0,CardPoints);
+        Out.Tier=LDMilestones::TierFor(M,Points);
+        FString Pips;
+        for(int32 Tier=1;Tier<=LDMilestones::TopTier;++Tier){Pips+=Tier<=Out.Tier?TEXT("◆"):TEXT("◇");}
+        const int32 Next=FMath::Min(Out.Tier+1,LDMilestones::TopTier);
+        const int32 Shown=Out.Tier>=LDMilestones::TopTier?Out.Tier:Next;
+        Out.MilestoneProgress=Out.Tier>=LDMilestones::TopTier
+            ?FString::Printf(TEXT("%s %d · 三档【%s】"),*Pips,Points,*MilestoneName(Milestone,Out.Tier))
+            :FString::Printf(TEXT("%s %d/%lld · 下一档【%s】"),*Pips,Points,LDMilestones::Threshold(M,Next),*MilestoneName(Milestone,Next));
+        Out.MilestoneRule=FString::Printf(TEXT("【%s】%s"),*MilestoneName(Milestone,Shown),*MilestoneRule(Content.Parameters,Milestone,Shown));
+        const int32 Reached=LDMilestones::TierFor(M,Points+FMath::Max(0,AddStep));
+        for(int32 Tier=Out.Tier+1;Tier<=Reached;++Tier)
+        {
+            Out.UnlockNotice+=(Out.UnlockNotice.IsEmpty()?FString(TEXT("将解锁")):FString())+FString::Printf(TEXT("【%s】"),*MilestoneName(Milestone,Tier));
+        }
+        const int32 EffectiveRefund=FMath::Max(1,RefundStep);
+        const int32 After=LDMilestones::TierFor(M,Points-FMath::Min(EffectiveRefund,CurrentPoints));
+        if(bCanRespec&&After<Out.Tier)
+        {
+            Out.bMilestoneLossWarning=true;
+            FString Lost;
+            for(int32 Tier=After+1;Tier<=Out.Tier;++Tier){Lost+=FString::Printf(TEXT("【%s】"),*MilestoneName(Milestone,Tier));}
+            Out.RefundWarning=FString::Printf(TEXT("⚠ 退点后将失去%s"),*Lost);
+        }
     }
-    else
+    return Out;
+}
+LDMilestones::FStatPoints LDHUD::OwnMilestonePoints(const FLDProgressionView& Progression,const FLDDemoContentDefinitions& Content)
+{
+    LDMilestones::FStatPoints Out;
+    for(const FLDStatPointsView& Row:Progression.StatPoints){LDMilestones::AddAllocated(Out,Row.StatId.ToString(),Row.Points);}
+    for(const FLDCardInstanceView& Card:Progression.Cards){if(Card.IsInstalled()){LDMilestones::AddCard(Out,Content,Card.DefinitionId);}}
+    return Out;
+}
+FString LDHUD::MilestoneName(ELDMilestoneStat Stat,int32 Tier)
+{
+    return LDTerms::MilestoneName(int32(Stat),Tier);
+}
+FString LDHUD::MilestoneRule(const FLDDemoContentParameters& P,ELDMilestoneStat Stat,int32 Tier)
+{
+    const FLDDemoMilestoneParameters& M=P.Milestone;
+    switch(Stat)
     {
-        Out.KeystoneProgress=FString::Printf(TEXT("%s · 再投 %d 点激活【%s】"),*Bar,Threshold-CurrentPoints,Keystone);
+    case ELDMilestoneStat::Physique:
+        if(Tier==1){return FString::Printf(TEXT("满血满劲也能捡血包和回复球，溢出的回复变成护盾，至多生命上限的 %s，打掉才消失。"),*HudPercent(M.StockpileShieldMaxHPBp));}
+        if(Tier==2){return FString::Printf(TEXT("用生命付出的代价留成虚血 %s，期间造成伤害就按伤害量打回来。"),*HudSeconds(M.ReclaimMs));}
+        if(Tier==3){return FString::Printf(TEXT("在圈里被你击杀的人，他未完成喷漆进度的 %s 转给你。"),*HudPercent(M.TakeoverSprayBp));}
+        break;
+    case ELDMilestoneStat::ThickSkin:
+        if(Tier==1){return FString::Printf(TEXT("受到伤害也会充劲，每次为普攻得劲的 %s，%s 至多一次。"),*HudPercent(M.DamagedMomentumBp),*HudSeconds(M.DamagedMomentumIntervalMs));}
+        if(Tier==2){return FString::Printf(TEXT("护盾不会到期，只会被打掉；总量至多生命上限的 %s 加每点抗性 %s，最多 %s。"),
+            *HudPercent(M.LayersCapBaseBp),*HudPercent(M.LayersCapPerResistBp),*HudPercent(M.LayersCapMaxBp));}
+        if(Tier==3){return FString::Printf(TEXT("护盾不少于生命上限的 %s 时，硬控不打断你的喷漆和投递读条。"),*HudPercent(M.HoldShieldMaxHPBp));}
+        break;
+    case ELDMilestoneStat::Strength:
+        if(Tier==1){return FString::Printf(TEXT("普攻打生命低于 %s 的野怪必定暴击。"),*HudPercent(M.FinisherHPBp));}
+        if(Tier==2){return TEXT("普攻暴击时直接算作第三段。");}
+        if(Tier==3){return FString::Printf(TEXT("第三段普攻命中徽章携带者积一层，%s 内积满 %lld 层就打落他的徽章，他 %s 内捡不回来。"),
+            *HudSeconds(M.PickpocketWindowMs),M.PickpocketStacks,*HudSeconds(M.PickpocketRegrabMs));}
+        break;
+    case ELDMilestoneStat::Brains:
+        if(Tier==1){return FString::Printf(TEXT("小地图显示所有营地的剩余血量和有没有人在打，每 %s 刷新。"),*HudSeconds(M.ScoutRefreshMs));}
+        if(Tier==2){return FString::Printf(TEXT("劲不够也能放技能，每差 1 点劲加 %s 冷却，受技能急速缩短。"),*HudSeconds(M.InstallmentMsPerMomentum));}
+        if(Tier==3){return TEXT("你的技能区域盖到圈上时算你在圈里争夺：只暂停别人，不推进自己。");}
+        break;
+    case ELDMilestoneStat::Agility:
+        if(Tier==1){return FString::Printf(TEXT("被你拉脱的野怪回家时至多回 %s 生命。"),*HudPercent(M.LeashRegainBp));}
+        if(Tier==2){return FString::Printf(TEXT("每跑 %s 厘米，冲刺冷却减 %s。"),*HudRational(M.MileageDistanceCm),*HudSeconds(M.MileageCooldownCutMs));}
+        if(Tier==3){return FString::Printf(TEXT("你携带徽章时，公开的是你 %s 前的位置。"),*HudSeconds(M.GhostDelayMs));}
+        break;
+    default: break;
     }
-    const FLDDemoContentParameters& P=Content.Parameters;
-    if(IdName==TEXT("stat_physique"))
+    return FString();
+}
+FString LDHUD::MilestoneShift(const FLDDemoMilestoneParameters& P,const LDMilestones::FStatPoints& Before,
+    const LDMilestones::FStatPoints& After,bool bGains)
+{
+    FString Out;
+    for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
     {
-        Out.KeystoneRule=FString::Printf(TEXT("【%s】：脱战回复等待缩短 %s，周期获得 %s 最大生命护盾（持续 %s，冷却 %s）"),
-            Keystone,*HudPercent(P.KeystonePhysiqueOutOfCombatCutBp),*HudPercent(P.KeystonePhysiqueShieldMaxHPBp),
-            *HudSeconds(P.KeystonePhysiqueShieldDurationMs),*HudSeconds(P.KeystonePhysiqueIntervalMs));
+        const int32 From=LDMilestones::TierFor(P,Before.Points[Index]),To=LDMilestones::TierFor(P,After.Points[Index]);
+        const int32 Low=bGains?From:To,High=bGains?To:From;
+        for(int32 Tier=Low+1;Tier<=High;++Tier){Out+=FString::Printf(TEXT("【%s】"),*MilestoneName(ELDMilestoneStat(Index),Tier));}
     }
-    else if(IdName==TEXT("stat_thick_skin"))
+    return Out;
+}
+TArray<FString> LDHUD::MilestoneUnlockNotices(const FLDDemoContentParameters& P,const FLDMilestoneTiers& Before,const FLDMilestoneTiers& After)
+{
+    static constexpr const TCHAR* StatNames[]={TEXT("体格"),TEXT("脸皮"),TEXT("力道"),TEXT("脑力"),TEXT("身手")};
+    TArray<FString> Out;
+    for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
     {
-        Out.KeystoneRule=FString::Printf(TEXT("【%s】：每 %s 至多一次，受敌方普攻减免 %s，并在 %s 内免疫减速且击退缩短"),
-            Keystone,*HudSeconds(P.KeystoneThickSkinIntervalMs),*HudPercent(P.KeystoneThickSkinGuardCapBp),*HudSeconds(P.KeystoneThickSkinSteadyMs));
-    }
-    else if(IdName==TEXT("stat_strength"))
-    {
-        Out.KeystoneRule=FString::Printf(TEXT("【%s】：对减速或硬控目标额外造成 %s 伤害"),Keystone,*HudPercent(P.KeystoneStrengthDamageBp));
-    }
-    else if(IdName==TEXT("stat_brains"))
-    {
-        Out.KeystoneRule=FString::Printf(TEXT("【%s】：元素反应回复 %s 劲力，并缩短技能剩余冷却 %s"),
-            Keystone,*HudPoints(P.KeystoneBrainsReactionMomentumP2),*HudSeconds(P.KeystoneBrainsCooldownCutMs));
-    }
-    else if(IdName==TEXT("stat_agility"))
-    {
-        Out.KeystoneRule=FString::Printf(TEXT("【%s】：冲刺冷却缩短 %s；冲刺后 %s 内移速 +%s 且下次普攻附带 %s + %s 攻击力"),
-            Keystone,*HudPercent(P.KeystoneAgilityDashCooldownCutBp),*HudSeconds(P.KeystoneAgilityEmpowerDurationMs),
-            *HudPercent(P.KeystoneAgilityMoveSpeedBp),*HudPoints(P.KeystoneAgilityDamageBaseP2),*HudPercent(P.KeystoneAgilityADRatioBp));
-    }
-    const int32 EffectiveRefund=FMath::Max(1,RefundStep);
-    if(bCanRespec&&CurrentPoints>=Threshold&&CurrentPoints-EffectiveRefund<Threshold)
-    {
-        Out.bKeystoneLossWarning=true;
-        Out.RefundWarning=FString::Printf(TEXT("⚠ 退点后将失去 %d 点关键石【%s】"),Threshold,Keystone);
+        for(int32 Tier=Before.Tiers[Index]+1;Tier<=After.Tiers[Index];++Tier)
+        {
+            const ELDMilestoneStat Stat=ELDMilestoneStat(Index);
+            Out.Add(FString::Printf(TEXT("%s%s【%s】：%s"),StatNames[Index],LDTerms::MilestoneTierWords[Tier],*MilestoneName(Stat,Tier),
+                *MilestoneRule(P,Stat,Tier)));
+        }
     }
     return Out;
 }

@@ -26,7 +26,7 @@ struct FLDDemoContentDefinitions;
 // Closed (the field), it draws only the stat chip beside the HUD band (unspent points with the ring key, and the banked
 // batches' count), the "+N" that flies from the own character to the chip when points arrive and, while the ring key is
 // held, the cursor-centric five-stat marking menu (anchored where the cursor stood on open, clamped inside the viewport:
-// unspent points at the hub, five fixed stat sectors with minimalist keystone arcs, contextual gain callout on hover,
+// unspent points at the hub, five fixed stat sectors with milestone arcs (ticks at the three tiers), contextual gain callout on hover,
 // instant pass-through on release); there is no build affordance on the field.
 // Presentation only: a click is an intent sent through the existing command owners (the card storage for installs, the 构筑
 // tray for offers, the shop and rest services, the stat bar for points); the server decides and every refusal reads as one
@@ -236,11 +236,12 @@ private:
     TArray<float> RingHover;
     TArray<float> RingShownPoints;
     TArray<double> RingConfirmAt;
-    TArray<double> RingKeystoneAt;
+    // When each stat last gained a milestone tier (the unlock wave), and the tier each stat is known at.
+    TArray<double> RingTierAt;
     TArray<int32> RingAckBonus;
     uint64 RingAckRevision=0;
     uint32 RingStateMatch=0;
-    uint8 RingKnownKeystones=0;
+    TArray<uint8> RingKnownTiers;
     bool bRingPointsSeeded=false;
     double RingHubConfirmAt=-1.;
     double LastRingHoverCueAt=-1.;
@@ -248,6 +249,13 @@ private:
     bool IsRingActive() const;
     bool IsRingAnimating() const;
     int32 ConfirmedStatPoints(int32 Stat) const;
+    // The stat's confirmed milestone tier (its points plus its installed cards').
+    int32 ConfirmedTier(int32 Stat) const;
+    // 将失去: the tiers a change of the own milestone points would lose; a second click within ConfirmWindow commits it.
+    FString LostMilestones(const LDMilestones::FStatPoints& After) const;
+    bool ConfirmLoss(FName Action,const FString& Lost,const TCHAR* Verb);
+    FName ArmedLoss;
+    double ArmedLossAt=-1.;
     int32 RingAllocateStep(int32 Stat) const;
     struct FRingGainRow
     {
@@ -260,9 +268,9 @@ private:
         FString FromPoints;
         FString ToPoints;
         TArray<FRingGainRow> Gains;
-        FString KeystoneHead;
-        FString KeystoneRule;
-        bool bKeystoneActive=false;
+        FString MilestoneHead;
+        FString MilestoneRule;
+        int32 Tier=0;
     };
     FRingCallout BuildRingCallout(int32 Stat) const;
     // The batches in the order shown: the queue's order, the stashed ones after it in the order they were stashed.

@@ -1975,17 +1975,29 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
             &&LDMinimap::ClassifyBlocker(false,false)==LDMinimap::EBlockerOverlay::None);
     }
 
-    // 3) Live stat hover delta & 18-point keystone preview / loss warning (#331 §3.1, authoritative LDAttributeProjection).
+    // 3) Live stat hover delta, milestone progress, unlock notice and loss warning (APP_SPEC §7, authoritative LDAttributeProjection).
     if(!Content.StatsInDesignOrder().IsEmpty())
     {
         const FLDDemoStatDefinition* FirstStat=Content.StatsInDesignOrder()[0];
-        const LDHUD::FStatHoverPreview UpToKeystone=LDHUD::StatHoverPreview(*FirstStat,17,1,1,true,{},Content,Catalog.Get());
-        TestTrue(TEXT("17 -> 18 stat hover previews keystone progress and attribute delta"),
-            !UpToKeystone.AttributeLines.IsEmpty()&&UpToKeystone.KeystoneProgress.Contains(TEXT("17/18")));
+        const int32 T1=int32(Content.Parameters.Milestone.Tier1Points);
+        const LDHUD::FStatHoverPreview UpToTier=LDHUD::StatHoverPreview(*FirstStat,T1-1,1,1,true,{},Content,Catalog.Get());
+        TestTrue(TEXT("One point short of the first tier previews progress, the unlock and the attribute delta"),
+            !UpToTier.AttributeLines.IsEmpty()&&UpToTier.Tier==0
+            &&UpToTier.MilestoneProgress.Contains(FString::Printf(TEXT("%d/%d"),T1-1,T1))
+            &&UpToTier.UnlockNotice.StartsWith(TEXT("将解锁"))&&!UpToTier.MilestoneRule.IsEmpty());
 
-        const LDHUD::FStatHoverPreview LoseKeystone=LDHUD::StatHoverPreview(*FirstStat,18,1,1,true,{},Content,Catalog.Get());
-        TestTrue(TEXT("18 -> 17 refund hover warns about losing keystone"),
-            LoseKeystone.bKeystoneActive&&LoseKeystone.bKeystoneLossWarning&&!LoseKeystone.RefundWarning.IsEmpty());
+        const LDHUD::FStatHoverPreview LoseTier=LDHUD::StatHoverPreview(*FirstStat,T1,1,1,true,{},Content,Catalog.Get());
+        TestTrue(TEXT("A refund below the threshold warns about losing the tier"),
+            LoseTier.Tier==1&&LoseTier.bMilestoneLossWarning&&LoseTier.RefundWarning.Contains(TEXT("将失去")));
+        const LDHUD::FStatHoverPreview Above=LDHUD::StatHoverPreview(*FirstStat,T1+1,1,1,true,{},Content,Catalog.Get());
+        TestTrue(TEXT("A refund that keeps the threshold warns nothing"),Above.Tier==1&&!Above.bMilestoneLossWarning&&Above.UnlockNotice.IsEmpty());
+
+        FLDMilestoneTiers Before,After;
+        After.Tiers[int32(ELDMilestoneStat::Physique)]=2;
+        After.Tiers[int32(ELDMilestoneStat::Agility)]=1;
+        const TArray<FString> Notices=LDHUD::MilestoneUnlockNotices(Content.Parameters,Before,After);
+        TestEqual(TEXT("One unlock line per tier gained"),Notices.Num(),3);
+        TestTrue(TEXT("Losing tiers raises no unlock line"),LDHUD::MilestoneUnlockNotices(Content.Parameters,After,Before).IsEmpty());
 
         // CritChance from 0% adds probability points (0% -> >0%, never multiplying 0% * ratio = 0%).
         if(const FLDDemoStatDefinition* CritStat=Content.Stats.FindByPredicate([](const FLDDemoStatDefinition& S)

@@ -885,6 +885,13 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 Bar.Trail=StripPaint.bHealth?StripTrail.Advance(StripPaint.Health,FPlatformTime::Seconds()):-1.f;
                 Bar.Fill=StripPaint.HealthInk;Bar.Track=LDBroadcast::White.CopyWithNewOpacity(.14f);Bar.Segment=StripPaint.HealthSegment;
                 LDBroadcastPaint::Bar(P,P.Layer,Whole(P),Bar);
+                if(StripPaint.bHealth&&StripPaint.Reclaim>0.f)
+                {
+                    const FBox2D Box=Whole(P);const double W=Box.GetSize().X;
+                    const double From=Box.Min.X+W*FMath::Clamp(StripPaint.Health,0.f,1.f);
+                    const double To=Box.Min.X+W*FMath::Clamp(StripPaint.Health+StripPaint.Reclaim,0.f,1.f);
+                    if(To>From+1.){LDUIPaint::Edge(P.Elements,P.Layer+3,P.Geometry,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(From,Box.Min.Y),FVector2D(To,Box.Max.Y)),0.f,LDBroadcast::LiveRed.CopyWithNewOpacity(.85f),1.f);}
+                }
             }),HudHealthW,HudHealthBarH);
             HealthCol->AddChildToVerticalBox(HealthBarSpot)->SetPadding(FMargin(0,0,0,0));
             StripRow->AddChildToHorizontalBox(Fixed(HealthCol,HudHealthW,0.f))->SetPadding(FMargin(HudColGap,0,0,0));
@@ -1025,6 +1032,13 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 LDBroadcastPaint::FillSlab(P,P.Layer+1,FBox2D(Box.Min,FVector2D(Box.Min.X+10.f,Box.Max.Y)),LDBroadcast::Orange);
             },FMargin(28,8,22,8));
             ToastPanel=WidgetTree->ConstructWidget<UBorder>();ToastPanel->SetBrush(FSlateNoResource());ToastPanel->SetPadding(FMargin(0));ToastPanel->SetContent(ToastSlab);
+        }
+        {
+            // The stat milestone corner (bottom left, over the minimap); never hit-tested.
+            auto* Corner=WidgetTree->ConstructWidget<ULDPaintLayer>();Corner->Painter=[this](const LDUIPaint::FContext& P){PaintMilestoneCorner(P);};
+            Corner->SetVisibility(ESlateVisibility::HitTestInvisible);
+            UCanvasPanelSlot* CornerSlot=Canvas->AddChildToCanvas(Corner);CornerSlot->SetAnchors(FAnchors(0,0,1,1));CornerSlot->SetOffsets(FMargin(0));
+            CornerSlot->SetZOrder(12);
         }
         {
             // The on-air moments over everything but the open panels; never hit-tested.
@@ -1915,6 +1929,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const int64 MaxP2=OwnCombat&&OwnCombat->bHasBody?OwnCombat->MaxHPP2:int64(FMath::RoundToDouble(O.MaxHp*100.));
         StripPaint.bHealth=Health.bKnown;StripPaint.Health=Health.Fraction;
         StripPaint.Shield=Health.bKnown&&MaxP2>0?float(FMath::Clamp(ShieldPoints*100./double(MaxP2),0.,1.)):0.f;
+        StripPaint.Reclaim=Health.bKnown&&MaxP2>0&&OwnCombat&&OwnCombat->bHasBody&&(!bClock||OwnCombat->ReclaimUntilMs>NowMs)
+            ?float(FMath::Clamp(double(OwnCombat->ReclaimP2)/double(MaxP2),0.,1.)):0.f;
         const bool bLow=Health.bKnown&&Health.Fraction<=.3f;
         StripPaint.HealthInk=bLow?(bColorblind?LDBroadcast::Gold:LDBroadcast::LiveRed):LDBroadcast::White;
         bOwnLowHealth=bLow&&bAlive&&Health.Fraction>0.f;OwnLowHealthInk=StripPaint.HealthInk;
@@ -2057,6 +2073,28 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         StatBar->Present(Progression,O.Match,O.Life,BuildStage,O.LifePhase,Content,OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>(),
             bOwnMatch&&Progression!=nullptr,DisplayContent.Get(),OwnCombat);
     }
+    // Stat milestones: the corner's five stats with their tiers, and one line the first time a tier opens (never a popup).
+    if(bOwnMatch&&Progression&&Progression->bValid&&Content)
+    {
+        const FLDMilestoneTiers Tiers=LDMilestones::TiersOf(Content->Parameters.Milestone,LDHUD::OwnMilestonePoints(*Progression,*Content));
+        if(ToldMilestoneMatch==O.Match)
+        {
+            for(const FString& Line:LDHUD::MilestoneUnlockNotices(Content->Parameters,ToldMilestones,Tiers)){ShowToast(Line);}
+        }
+        ToldMilestoneMatch=O.Match;
+        ToldMilestones=Tiers;
+        CornerMilestones=Tiers;
+        bCornerMilestones=true;
+        if(CornerIconIds.Num()!=LDMilestones::StatCount)
+        {
+            CornerIconIds.Reset();
+            for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
+            {
+                CornerIconIds.Add(LDHUD::ContentIconId(Content,LDMilestones::StatIdOf(ELDMilestoneStat(Index))));
+            }
+        }
+    }
+    else{bCornerMilestones=false;}
     if(Storage){TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_StoragePresent);Storage->Present(Progression,O.Match,BuildStage,O.LifePhase,Content,bOwnMatch&&Progression!=nullptr);}
     if(Workshop)
     {
@@ -3216,6 +3254,33 @@ void ULDHUD::PaintStrip(const LDUIPaint::FContext& P) const
         const FLinearColor TickInk=!bLit?Figure.CopyWithNewOpacity(.3f):Tick==2?LDBroadcast::Gold:Figure;
         const float X=Left+float(Tick)*(TickW+TickGap);
         LDBroadcastPaint::FillSlab(P,P.Layer+2,FBox2D(FVector2D(X,HudStripPanelBottom-16.f),FVector2D(X+TickW,HudStripPanelBottom-16.f+TickH)),TickInk);
+    }
+}
+void ULDHUD::PaintMilestoneCorner(const LDUIPaint::FContext& P) const
+{
+    if(!bCornerMilestones||CornerIconIds.Num()!=LDMilestones::StatCount){return;}
+    const FVector2D Size(P.Geometry.GetLocalSize());
+    constexpr float Icon=26.f,Gap=8.f,PipW=6.f,PipH=4.f,PipGap=2.f;
+    // Above the minimap column (its frame, rule and the match time over it), aligned with its left edge.
+    const float Y=float(Size.Y)-HudSafeBottom-HudMapSize-2.f*LDBroadcast::RuleWidth-34.f-(Icon+4.f+PipH);
+    for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
+    {
+        const float X=HudSafeSide+float(Index)*(Icon+Gap);
+        const FBox2D Cell(FVector2D(X,Y),FVector2D(X+Icon,Y+Icon));
+        const int32 Tier=CornerMilestones.Tiers[Index];
+        LDBroadcastPaint::Block(P,P.Layer,LDUIPaint::Grow(Cell,2.f),LDBroadcast::Ink.CopyWithNewOpacity(.8f));
+        if(UTexture2D* Picture=CornerIconIds[Index].IsEmpty()?nullptr:LDUIIcons::Find(CornerIconIds[Index]))
+        {
+            LDUIPaint::Picture(P.Elements,P.Layer+1,P.Geometry,LDUIPaint::EShape::Rounded,Cell,0.f,Picture,
+                FLinearColor::White.CopyWithNewOpacity(P.Opacity*(Tier>0?1.f:.55f)));
+        }
+        const float PipLeft=X+(Icon-(3.f*PipW+2.f*PipGap))*.5f;
+        for(int32 Pip=0;Pip<LDMilestones::TopTier;++Pip)
+        {
+            const float PX=PipLeft+float(Pip)*(PipW+PipGap);
+            LDBroadcastPaint::FillSlab(P,P.Layer+2,FBox2D(FVector2D(PX,Y+Icon+4.f),FVector2D(PX+PipW,Y+Icon+4.f+PipH)),
+                Pip<Tier?LDBroadcast::Gold:LDBroadcast::White.CopyWithNewOpacity(.25f));
+        }
     }
 }
 void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const

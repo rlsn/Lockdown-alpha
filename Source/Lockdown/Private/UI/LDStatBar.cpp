@@ -200,7 +200,7 @@ void ULDStatBar::Refresh()
         const int32 Pending=Queued[Index]+InFlight[Index];
         const int32 Optimistic=FMath::Max(0,View.Points+Pending);
         StatText(Cell.Points,FString::FromInt(Optimistic));
-        Cell.Points->SetColorAndOpacity(Pending!=0?LDHUDStyle::TextAccent:Optimistic>=int32(LatestContent->Parameters.KeystoneThresholdPoints)?LDHUDStyle::UIAction:LDHUDStyle::TextPrimary);
+        Cell.Points->SetColorAndOpacity(Pending!=0?LDHUDStyle::TextAccent:MilestonePoints(Index,Optimistic)>=LatestContent->Parameters.Milestone.Tier1Points?LDHUDStyle::UIAction:LDHUDStyle::TextPrimary);
         // The "+" stays accessible on the permanently visible 5-stat row (#331).
         const bool bPlus=bShownNow&&bCanSpend&&Index==HoveredIndex;
         StatShown(Cell.Plus,bPlus,ESlateVisibility::Visible,ESlateVisibility::Hidden);
@@ -249,13 +249,28 @@ const UWidget* ULDStatBar::Hovered(LDHUD::FActionDetailView& Out) const
     Out.Name=View.Name;
     Out.Summary=Preview.DeltaSummary+TEXT(" · ")+LDTerms::UnspentPoints(FMath::Max<int64>(0,Available()));
     TArray<FString> Lines=Preview.AttributeLines;
-    Lines.Add(Preview.KeystoneProgress);
-    if(!Preview.KeystoneRule.IsEmpty()){Lines.Add(Preview.KeystoneRule);}
-    Lines.Add(TEXT("Shift+点击：±5 点 · Ctrl+点击：凑满 18 点关键石"));
-    if(Preview.bKeystoneLossWarning&&!Preview.RefundWarning.IsEmpty()){Lines.Add(Preview.RefundWarning);}
+    if(!Preview.MilestoneProgress.IsEmpty()){Lines.Add(Preview.MilestoneProgress);}
+    if(!Preview.MilestoneRule.IsEmpty()){Lines.Add(Preview.MilestoneRule);}
+    if(!Preview.UnlockNotice.IsEmpty()&&Available()>0){Lines.Add(Preview.UnlockNotice);}
+    Lines.Add(TEXT("Shift+点击：±5 点 · Ctrl+点击：补到下一档"));
+    if(Preview.bMilestoneLossWarning&&!Preview.RefundWarning.IsEmpty()){Lines.Add(Preview.RefundWarning);}
     Out.Body=FString::Join(Lines,TEXT("\n"));
     if(Available()>0&&!Gate.bCanAllocate){Out.Body+=TEXT("\n\n现在不能加点：")+Gate.AllocateBlocked;}
     return Cell.Box;
+}
+
+int32 ULDStatBar::MilestonePoints(int32 Index,int32 Allocated) const
+{
+    if(!Cells.IsValidIndex(Index)||!LatestContent){return Allocated;}
+    ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+    if(!LDMilestones::StatOf(Cells[Index].StatId.ToString(),Stat)){return Allocated;}
+    int32 Cards=0;
+    for(const FLDCardInstanceView& Card:Latest.Cards)
+    {
+        LDMilestones::FStatPoints One;
+        if(Card.IsInstalled()&&LDMilestones::AddCard(One,*LatestContent,Card.DefinitionId)){Cards+=One.Of(Stat);}
+    }
+    return Allocated+Cards;
 }
 
 int32 ULDStatBar::ResolveAllocateStep(int32 Index) const
@@ -264,11 +279,13 @@ int32 ULDStatBar::ResolveAllocateStep(int32 Index) const
     const int64 Free=Available();
     if(Free<=0){return 1;}
     const FModifierKeysState Mods=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetModifierKeys():FModifierKeysState();
-    const int32 Current=EffectivePoints(Index);
-    const int32 Threshold=int32(FMath::Max<int64>(1,LatestContent->Parameters.KeystoneThresholdPoints));
     if(Mods.IsControlDown())
     {
-        const int32 Needed=Threshold>Current?Threshold-Current:1;
+        // Up to the stat's next milestone tier (installed cards' points count).
+        const FLDDemoMilestoneParameters& M=LatestContent->Parameters.Milestone;
+        const int32 Total=MilestonePoints(Index,EffectivePoints(Index));
+        const int64 Next=LDMilestones::Threshold(M,FMath::Min(LDMilestones::TierFor(M,Total)+1,LDMilestones::TopTier));
+        const int64 Needed=Next>Total?Next-Total:1;
         return int32(FMath::Min<int64>(Free,Needed));
     }
     if(Mods.IsShiftDown())

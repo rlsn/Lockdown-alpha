@@ -197,6 +197,19 @@ LDWorldLabels::FLabel LDWorldLabels::Build(const FLDObservedUnitView& Unit,const
             Label.ControlRemainingMs=FMath::Max(Label.ControlRemainingMs,Left);
         }
     }
+    // A contender's milestone top tiers are public (the counterplay cue); the lower tiers never reach an observer.
+    if(Label.bContender)
+    {
+        for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
+        {
+            if((Unit.MilestoneTopMask&(1u<<Index))==0){continue;}
+            const FString Name=LDHUD::MilestoneName(ELDMilestoneStat(Index),LDMilestones::TopTier);
+            LDWorldLabels::FLabel::FStatusPart& Shown=Label.StatusParts.Add_GetRef({Name,0});
+            Shown.IconId=LDHUD::ContentIconId(Content,LDMilestones::StatIdOf(ELDMilestoneStat(Index)));
+            Shown.Glyph=LDHUD::IconGlyph(Name);
+            Shown.bMilestone=true;
+        }
+    }
     return Label;
 }
 
@@ -1110,7 +1123,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             for(int32 Index=0;Index<Squares.Num();++Index)
             {
                 const LDWorldLabels::FLabel::FStatusPart& Part=Label.StatusParts[Index];const FSlateRect& Square=Squares[Index];
-                const FLinearColor Edge=Part.bPositive?(bColorblind?FLinearColor(.25f,.68f,1.f):LDHUDStyle::StatusPositive)
+                const FLinearColor Edge=Part.bMilestone?LDBroadcast::Gold
+                    :Part.bPositive?(bColorblind?FLinearColor(.25f,.68f,1.f):LDHUDStyle::StatusPositive)
                     :(bColorblind?FLinearColor(1.f,.52f,.10f):LDHUDStyle::StatusNegative);
                 const FVector2f At(Square.Left,Square.Top);
                 Box(1,At-FVector2f(1.f,1.f),FVector2f(Side+2.f,Side+2.f),Edge);
