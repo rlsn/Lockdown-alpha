@@ -95,7 +95,6 @@ bool ALDCombatDirector::ApplyTyphoon(const FVector2D& Direction, double PushCm, 
         Hit.Target={Body.Victim,Body.Identity};
         // A zero-damage settle: it still needs a hit class and damage type to pass evaluation.
         Hit.HitClass=ELDCombatHitClass::Ability;
-        Hit.DamageType=ELDDemoDamageType::Magical;
         Hit.bStatusSettle=true;
         Hit.KnockbackCm=PushCm;
         Hit.KnockbackMs=Terms.PushMs;

@@ -63,21 +63,11 @@ namespace LDSkillCraftInvariantDetail
         return Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op; });
     }
 
-    // The row of Like's operation; a damage row is one per component (the adaptive one, or one per damage type).
+    // The row of Like's operation; a composed zone row is one per card layer (an authored row has no layer yet).
     const FLDDemoEffectDefinition* FindLike(const FLDDemoAbilityValues& Values, const FLDDemoEffectDefinition& Like)
     {
-        // A composed zone row is one per card layer (an authored row has no layer yet).
-        if (Like.GetOp()!=ELDDemoEffectOp::Damage)
-        {
-            return Values.Effects.FindByPredicate([&Like](const FLDDemoEffectDefinition& Effect)
-                { return Effect.GetOp() == Like.GetOp() && (Like.Layer == 0 || Effect.Layer == Like.Layer); });
-        }
-        const bool bAdaptive = Like.AdaptiveRatioBp > 0;
-        return Values.Effects.FindByPredicate([&Like, bAdaptive](const FLDDemoEffectDefinition& Effect)
-        {
-            return Effect.GetOp() == ELDDemoEffectOp::Damage
-                && (bAdaptive ? Effect.AdaptiveRatioBp > 0 : Effect.AdaptiveRatioBp == 0 && Effect.DamageType == Like.DamageType);
-        });
+        return Values.Effects.FindByPredicate([&Like](const FLDDemoEffectDefinition& Effect)
+            { return Effect.GetOp() == Like.GetOp() && (Like.Layer == 0 || Effect.Layer == Like.Layer); });
     }
 
     bool SameCm(const FLDDemoRational& A, const FLDDemoRational& B)
@@ -98,13 +88,13 @@ namespace LDSkillCraftInvariantDetail
         return true;
     }
 
-    // Every field of the row: AddCopy merges most of them per op, and the first copy of a card-row op (dual_damage ... charge)
+    // Every field of the row: AddCopy merges most of them per op, and the first copy of a card-row op (impact_magic ... charge)
     // takes the whole authored row, so any field can carry an order dependence.
     bool SameRow(const FLDDemoEffectDefinition& A, const FLDDemoEffectDefinition& B)
     {
         return A.GetOp() == B.GetOp() && A.BaseP2 == B.BaseP2 && A.ADRatioBp == B.ADRatioBp && A.APRatioBp == B.APRatioBp
-            && A.AdaptiveRatioBp == B.AdaptiveRatioBp && A.MaxHPRatioBp == B.MaxHPRatioBp && A.ResistRatioBp == B.ResistRatioBp
-            && A.DamageType == B.DamageType && A.DurationMs == B.DurationMs && A.DelayMs == B.DelayMs && A.RatioBp == B.RatioBp
+            && A.MaxHPRatioBp == B.MaxHPRatioBp && A.ResistRatioBp == B.ResistRatioBp
+            && A.DurationMs == B.DurationMs && A.DelayMs == B.DelayMs && A.RatioBp == B.RatioBp
             && SameCm(A.DistanceCm, B.DistanceCm) && SameCm(A.RadiusCm, B.RadiusCm) && SameStats(A.Stats, B.Stats)
             && A.ArmorRatioBp == B.ArmorRatioBp && A.IntervalMs == B.IntervalMs && A.CriticalMultiplierBp == B.CriticalMultiplierBp
             && A.Trigger == B.Trigger && A.AmountMs == B.AmountMs && A.MultiplierBp == B.MultiplierBp && A.Count == B.Count
@@ -173,7 +163,7 @@ namespace LDSkillCraftInvariantDetail
         if (Composed.Values.MomentumCostP2 < 0 || Composed.Values.CooldownMs < 0 || Composed.WindupMs < 0) { return false; }
         for (const FLDDemoEffectDefinition& Effect : Composed.Values.Effects)
         {
-            if (Effect.BaseP2 < 0 || Effect.ADRatioBp < 0 || Effect.APRatioBp < 0 || Effect.AdaptiveRatioBp < 0 || Effect.MaxHPRatioBp < 0
+            if (Effect.BaseP2 < 0 || Effect.ADRatioBp < 0 || Effect.APRatioBp < 0 || Effect.MaxHPRatioBp < 0
                 || Effect.Count < 0 || Effect.RatioBp < 0 || Effect.DurationMs < 0 || Effect.DistanceCm.Numerator < 0)
             { return false; }
         }
@@ -361,7 +351,6 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                         bGood &= TestEqual(Row + TEXT("base"), Got->BaseP2, (Had ? Had->BaseP2 : 0) + N * Authored.BaseP2);
                         bGood &= TestEqual(Row + TEXT("AD"), Got->ADRatioBp, (Had ? Had->ADRatioBp : 0) + N * Authored.ADRatioBp);
                         bGood &= TestEqual(Row + TEXT("AP"), Got->APRatioBp, (Had ? Had->APRatioBp : 0) + N * Authored.APRatioBp);
-                        bGood &= TestEqual(Row + TEXT("adaptive"), Got->AdaptiveRatioBp, (Had ? Had->AdaptiveRatioBp : 0) + N * Authored.AdaptiveRatioBp);
                         bGood &= TestEqual(Row + TEXT("max HP"), Got->MaxHPRatioBp, (Had ? Had->MaxHPRatioBp : 0) + N * Authored.MaxHPRatioBp);
                         break;
                     case ELDDemoEffectOp::Burn: case ELDDemoEffectOp::Breach:

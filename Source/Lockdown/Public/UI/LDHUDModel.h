@@ -76,13 +76,11 @@ namespace LDHUD
     {
         uint8 Level=1;
         int64 ADP2=0;
-        int64 BonusADP2=0;
         int64 APP2=0;
         int64 MaxHPP2=0;
         // Max HP above the character's own base and level growth: what damage coefficients read.
         int64 BonusMaxHPP2=0;
-        int64 ArmorP2=0;
-        int64 MagicResistP2=0;
+        int64 ResistP2=0;
         // A blueprint records a level but not the final projected attributes; show their coefficients instead.
         bool bShowScalingFormula=false;
         // A learned skill's current card damage factor (10000 = none), applied to its damage numbers.
@@ -832,11 +830,8 @@ namespace LDHUD
     // One release of a crafted skill against the owner's stats (zero where it has none).
     struct FCraftNumbers
     {
-        // The hit's one damage package now (after FCardStats::DamageFactorBp) and its type; an adaptive package's type follows
-        // the owner's extra attack and power.
+        // The hit's one damage package now (after FCardStats::DamageFactorBp).
         int64 DamageP2=0;
-        ELDDemoDamageType DamageType=ELDDemoDamageType::Physical;
-        bool bAdaptive=false;
         // The elements the hit applies, in element order.
         TArray<ELDDemoElement> Elements;
         int32 Burn=0;
@@ -1290,12 +1285,12 @@ namespace LDHUD
         const FGuid& Self,bool bClock,int64 NowMs);
 
 
-    // #328 §3: live skill tooltip incorporating real-time AD/AP/MaxHP/Armor/CooldownHaste, installed build
+    // #328 §3: live skill tooltip incorporating real-time AD/AP/MaxHP/Resist/CooldownHaste, installed build
     // cards (SkillDamageFactor, IdleReadyAmp, SkillGrowth, SkillAdRider, CooldownCost), 18-point keystones, and Alt/C breakdown.
     struct FLiveSkillTooltip
     {
         FActionDetailView Detail;
-        // 0: neutral, 1: physical (#FF9F43), 2: magical (#38BDF8), 3: true (#FFFFFF), 4: shield/heal (#4ADE80).
+        // By source: 0 neutral, 1 basic attack (#FF9F43), 2 skill (#38BDF8), 3 true (#FFFFFF), 4 shield/heal (#4ADE80).
         uint8 PrimaryTone=0;
         int64 FinalPrimaryDamageP2=0;
         int64 RiderDamageP2=0;

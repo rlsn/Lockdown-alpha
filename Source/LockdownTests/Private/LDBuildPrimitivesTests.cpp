@@ -636,7 +636,6 @@ struct FFixture
         Out.SourceEntity = From.Victim.EntityId;
         Out.CreditOwner = From.Victim.Kind == ELDVictimKind::Contender ? From.Victim.EntityId : FGuid();
         Out.HitClass = ELDCombatHitClass::Ability;
-        Out.DamageType = ELDDemoDamageType::Magical;
         Out.BaseP2 = BaseP2;
         return Out;
     }
@@ -841,7 +840,7 @@ bool FLDBuildSharedBreachBurnTest::RunTest(const FString& Parameters)
     if (!F.Init(*this)) { return false; }
     const FLDCombatBodyRef A = F.AddBody(), B = F.AddBody(), Target = F.AddBody();
     FLDBodyCombatState& Body = F.Body(Target);
-    Body.AttributeProjection.Final.ArmorP2 = 1500;
+    Body.AttributeProjection.Final.ResistP2 = 1500;
     FString Error;
     // Breach from two sources lands in one group capped at five stacks of -3.
     FLDCombatHit Hit = FFixture::Hit(A, Target, 0);
@@ -853,8 +852,7 @@ bool FLDBuildSharedBreachBurnTest::RunTest(const FString& Parameters)
     Hit.BreachStacks = 4;
     TestTrue(TEXT("Another source's stacks join the same group up to five"), F.Apply(Hit, Error) && Body.SharedBreach.Stacks == 5);
     FLDCombatHit Strike = FFixture::Hit(A, Target, 10000);
-    Strike.DamageType = ELDDemoDamageType::Physical;
-    TestTrue(TEXT("Five stacks take 15 armor off: the full 100 lands"), F.Apply(Strike, Error) && Body.Resources.HpP2 == 90000);
+    TestTrue(TEXT("Five stacks take 15 resistance off: the full 100 lands"), F.Apply(Strike, Error) && Body.Resources.HpP2 == 90000);
     // Burn: layers keep their applier; one tick credits each applier its own damage.
     Hit = FFixture::Hit(A, Target, 0);
     Hit.BurnStacks = 2;
@@ -874,9 +872,9 @@ bool FLDBuildSharedBreachBurnTest::RunTest(const FString& Parameters)
     F.Now(1500);
     TestTrue(FString::Printf(TEXT("The first tick: %s"), *Error), FAccess::AdvanceBurns(*F.Driver, 1500, Error));
     const TArray<FLDCombatHit>& Ticks = FAccess::PendingHits(*F.Driver);
-    TestTrue(TEXT("One magic tick per applier, never a crit or on-hit"), Ticks.Num() == 2 && Ticks[0].SourceEntity == A.Victim.EntityId
+    TestTrue(TEXT("One tick per applier, never a crit or on-hit"), Ticks.Num() == 2 && Ticks[0].SourceEntity == A.Victim.EntityId
         && Ticks[0].BaseP2 == 450 && Ticks[1].SourceEntity == B.Victim.EntityId && Ticks[1].BaseP2 == 375 && Ticks[0].bBurnTick
-        && Ticks[0].bPeriodic && Ticks[0].OnHitScaleBp == 0 && Ticks[0].DamageType == ELDDemoDamageType::Magical);
+        && Ticks[0].bPeriodic && Ticks[0].OnHitScaleBp == 0);
     TestTrue(TEXT("The ticks land: 4.50 and 3.75"), F.Flush(Error) && Body.Resources.HpP2 == 89175
         && LDCombatKeywords::NextBurnTickAtMs(Body.Burn) == 2000);
     FAccess::CancelEntityEffects(*F.Driver, A.Victim.EntityId);
@@ -911,11 +909,9 @@ bool FLDBuildSelfVulnerabilityFullShareTest::RunTest(const FString& Parameters)
     Body.Branch.ExposedUntilMs = 3000;
     FString Error;
     FLDCombatHit Strike = FFixture::Hit(A, Target, 10000);
-    Strike.DamageType = ELDDemoDamageType::Physical;
     if (!TestTrue(FString::Printf(TEXT("A full-share hit on an exposed body is accepted: %s"), *Error), F.Apply(Strike, Error))) { return false; }
     TestEqual(TEXT("It deals 1.15 times the damage"), Body.Resources.HpP2, int64(100000 - 11500));
     FLDCombatHit Ring = FFixture::Hit(A, Target, 10000);
-    Ring.DamageType = ELDDemoDamageType::Physical;
     Ring.DeliveryScaleBp = 6000;
     TestTrue(TEXT("An outer-ring share is scaled too"), F.Apply(Ring, Error) && Body.Resources.HpP2 == 100000 - 11500 - 6900);
     F.Now(3000);
@@ -1301,7 +1297,7 @@ bool FLDExpandedMitigationTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this,Catalog)) { return false; }
     FLDDamageEvaluationInput Hit;
-    Hit.Definition.Emplace(10000,0,0,ELDDemoDamageType::Physical);
+    Hit.Definition.Emplace(10000,0,0);
     Hit.HitClass=ELDCombatHitClass::BasicPrimary;
     Hit.bCritical=false;
     Hit.TargetResistanceP2=0;
@@ -1876,49 +1872,44 @@ bool FLDCombatEventDefenseBudgetTest::RunTest(const FString& Parameters)
     {
         for (const TCHAR* Stat : {TEXT("stat_physique"), TEXT("stat_thick_skin")})
         {
-            for (const ELDDemoDamageType Type : {ELDDemoDamageType::Physical, ELDDemoDamageType::Magical})
+            for (const bool bShield : {false, true})
             {
-                for (const bool bShield : {false, true})
+                FFixture F;
+                if (!F.Init(*this)) { return false; }
+                const FLDCombatBodyRef Attacker = F.AddBody(), Target = F.AddBody();
+                const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(
+                    FLDAttributeBuildValues(Level, {FLDStatPointsValue(Stat, 3 * Level)}), *F.Catalog);
+                if (!TestTrue(TEXT("An equal-budget defensive build projects"), Projected.IsSuccess())) { return false; }
+                FLDBodyCombatState& Body = F.Body(Target);
+                Body.BuildProjection = Body.AttributeProjection = Projected.Value.GetValue();
+                Body.Resources.MaxHpP2 = Body.Resources.HpP2 = Projected.Value->Final.MaxHPP2;
+                FString Error;
+                if (bShield && !FAccess::GrantShield(*F.Driver, Body, 10000, 1000, Error))
+                { AddError(TEXT("Shield: ") + Error); return false; }
+                int64 TotalLost = 0, TotalAbsorbed = 0, Healed = 0;
+                for (int32 HitIndex = 0; HitIndex < 3; ++HitIndex)
                 {
-                    FFixture F;
-                    if (!F.Init(*this)) { return false; }
-                    const FLDCombatBodyRef Attacker = F.AddBody(), Target = F.AddBody();
-                    const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(
-                        FLDAttributeBuildValues(Level, {FLDStatPointsValue(Stat, 3 * Level)}), *F.Catalog);
-                    if (!TestTrue(TEXT("An equal-budget defensive build projects"), Projected.IsSuccess())) { return false; }
-                    FLDBodyCombatState& Body = F.Body(Target);
-                    Body.BuildProjection = Body.AttributeProjection = Projected.Value.GetValue();
-                    Body.Resources.MaxHpP2 = Body.Resources.HpP2 = Projected.Value->Final.MaxHPP2;
-                    FString Error;
-                    if (bShield && !FAccess::GrantShield(*F.Driver, Body, 10000, 1000, Error))
-                    { AddError(TEXT("Shield: ") + Error); return false; }
-                    int64 TotalLost = 0, TotalAbsorbed = 0, Healed = 0;
-                    for (int32 HitIndex = 0; HitIndex < 3; ++HitIndex)
+                    F.Now(1000 + HitIndex * 100);
+                    if (HitIndex == 1)
                     {
-                        F.Now(1000 + HitIndex * 100);
-                        if (HitIndex == 1)
-                        {
-                            const int64 Before = Body.Resources.HpP2;
-                            // A full body (the thick-skin keystone and the shield can stop the first hit) has nothing to heal.
-                            if (!FAccess::Heal(*F.Driver, Body, 10000) && Before < Body.Resources.MaxHpP2)
-                            { AddError(TEXT("The planned heal failed")); return false; }
-                            Healed = Body.Resources.HpP2 - Before;
-                        }
-                        // 460 HP: the first hit still reaches HP past the thick-skin keystone and the 100 HP shield, and the light builds live.
-                        FLDCombatHit Hit = FFixture::Hit(Attacker, Target, 46000);
-                        Hit.DamageType = Type;
-                        const int64 BeforeHP = Body.Resources.HpP2, BeforeShield = Body.Resources.ShieldP2;
-                        if (!F.Apply(Hit, Error)) { AddError(TEXT("Defensive hit: ") + Error); return false; }
-                        TotalLost += BeforeHP - Body.Resources.HpP2;
-                        TotalAbsorbed += BeforeShield - Body.Resources.ShieldP2;
+                        const int64 Before = Body.Resources.HpP2;
+                        // A full body (the thick-skin keystone and the shield can stop the first hit) has nothing to heal.
+                        if (!FAccess::Heal(*F.Driver, Body, 10000) && Before < Body.Resources.MaxHpP2)
+                        { AddError(TEXT("The planned heal failed")); return false; }
+                        Healed = Body.Resources.HpP2 - Before;
                     }
-                    AddInfo(FString::Printf(TEXT("LD_EVAL_MEASURE defense_budget level=%u stat=%s type=%s shield=%d max_hp_p2=%lld resistance_p2=%lld hp_lost_p2=%lld shield_absorbed_p2=%lld healed_p2=%lld hp_end_p2=%lld"),
-                        uint32(Level), Stat, Type == ELDDemoDamageType::Physical ? TEXT("physical") : TEXT("magical"), bShield,
-                        Body.Resources.MaxHpP2, Type == ELDDemoDamageType::Physical ? Body.AttributeProjection.Final.ArmorP2
-                            : Body.AttributeProjection.Final.MagicResistP2, TotalLost, TotalAbsorbed, Healed, Body.Resources.HpP2));
-                    TestTrue(TEXT("The controlled sequence preserves health, uses the shield only when granted, and heals actual HP"),
-                        Body.Resources.HpP2 > 0 && TotalLost > 0 && Healed > 0 && (bShield ? TotalAbsorbed == 10000 : TotalAbsorbed == 0));
+                    // 460 HP: the first hit still reaches HP past the thick-skin keystone and the 100 HP shield, and the light builds live.
+                    FLDCombatHit Hit = FFixture::Hit(Attacker, Target, 46000);
+                    const int64 BeforeHP = Body.Resources.HpP2, BeforeShield = Body.Resources.ShieldP2;
+                    if (!F.Apply(Hit, Error)) { AddError(TEXT("Defensive hit: ") + Error); return false; }
+                    TotalLost += BeforeHP - Body.Resources.HpP2;
+                    TotalAbsorbed += BeforeShield - Body.Resources.ShieldP2;
                 }
+                AddInfo(FString::Printf(TEXT("LD_EVAL_MEASURE defense_budget level=%u stat=%s shield=%d max_hp_p2=%lld resistance_p2=%lld hp_lost_p2=%lld shield_absorbed_p2=%lld healed_p2=%lld hp_end_p2=%lld"),
+                    uint32(Level), Stat, bShield, Body.Resources.MaxHpP2, Body.AttributeProjection.Final.ResistP2, TotalLost,
+                    TotalAbsorbed, Healed, Body.Resources.HpP2));
+                TestTrue(TEXT("The controlled sequence preserves health, uses the shield only when granted, and heals actual HP"),
+                    Body.Resources.HpP2 > 0 && TotalLost > 0 && Healed > 0 && (bShield ? TotalAbsorbed == 10000 : TotalAbsorbed == 0));
             }
         }
     }
@@ -2271,7 +2262,7 @@ bool FLDMonsterDeliveryTest::RunTest(const FString& Parameters)
         const auto Auditor=Sweep.AddBody(ELDVictimKind::CampMember), Victim=Sweep.AddBody();
         Sweep.Place(Auditor,0,0);Sweep.Place(Victim,300,0);
         auto& AuditorBody=Sweep.Body(Auditor);AuditorBody.MonsterId=TEXT("monster_auditor");AuditorBody.AttributeProjection.Final.ADP2=9000;
-        Sweep.Body(Victim).AttributeProjection.Final.ArmorP2=0;Sweep.Body(Victim).AttributeProjection.Final.MagicResistP2=10000;
+        Sweep.Body(Victim).AttributeProjection.Final.ResistP2=0;
         if(!Sweep.Catalog->FindMonster(TEXT("monster_auditor"),Definition,Error)){AddError(Error);return false;}
         AuditorBody.Action=Action;
         for(const auto& Area:LDMonsterRules::Areas(Definition->Skill,0,Sweep.Foot(Auditor),Sweep.Foot(Victim)))
@@ -2284,7 +2275,7 @@ bool FLDMonsterDeliveryTest::RunTest(const FString& Parameters)
             || Reject!=ELDCombatReject::None){AddError(Error);return false;}
         const int64 Hp=Sweep.Body(Victim).Resources.HpP2;Sweep.Now(2500);
         if(!FAccess::MonsterStep(*Sweep.Driver,2500,Error)||!Sweep.Flush(Error)){AddError(Error);return false;}
-        TestEqual(TEXT("The auditor's middle sweep deals its physical package despite the target's magic resistance"),Sweep.Body(Victim).Resources.HpP2,Hp-int64(6750));
+        TestEqual(TEXT("The auditor's middle sweep deals its package"),Sweep.Body(Victim).Resources.HpP2,Hp-int64(6750));
     }
     return true;
 }
@@ -2541,8 +2532,8 @@ bool FLDCardRuleY13Test::RunTest(const FString& Parameters)
     const FLDAttributeProjectionResult Plain = ProjectCards(*F.Catalog, 6, {});
     const FLDAttributeProjection& With = F.Body(Holder).AttributeProjection;
     if (!TestTrue(TEXT("Y13: the bare build projects"), Plain.IsSuccess())) { return false; }
-    // Six max HP per armor point per copy (P2 units on both sides).
-    const int64 Expected = Plain.Value->Final.MaxHPP2 + Plain.Value->Final.ArmorP2 * 6 * Copies;
+    // Six max HP per resistance point per copy (P2 units on both sides).
+    const int64 Expected = Plain.Value->Final.MaxHPP2 + Plain.Value->Final.ResistP2 * 6 * Copies;
     return TestTrue(FString::Printf(TEXT("Y13 x%d: max HP %lld -> %lld (want %lld)"), Copies, Plain.Value->Final.MaxHPP2,
         With.Final.MaxHPP2, Expected), FMath::Abs(With.Final.MaxHPP2 - Expected) <= Copies);
 });
@@ -3192,49 +3183,38 @@ bool FLDCardRuleD07Test::RunTest(const FString& Parameters)
         });
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDAdaptiveAndKeystonesTest, "Lockdown.Rules.Combat.AdaptiveAndKeystones",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillPowerAndKeystonesTest, "Lockdown.Rules.Combat.SkillPowerAndKeystones",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDAdaptiveAndKeystonesTest::RunTest(const FString& Parameters)
+bool FLDSkillPowerAndKeystonesTest::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     FFixture F;
     if (!F.Init(*this)) { return false; }
 
-    // 1. Adaptive ratio chooses Physical BonusAD when BonusAD * 1.4 >= AP, else Magical AP.
-    TestEqual(TEXT("BonusAD * 1.4 >= AP selects Physical adaptive scaling"),
-        LDTactical::EffectiveDamageType(ELDDemoDamageType::Physical, 6000, 5000, 7000), ELDDemoDamageType::Physical);
-    TestEqual(TEXT("AP > BonusAD * 1.4 selects Magical adaptive scaling"),
-        LDTactical::EffectiveDamageType(ELDDemoDamageType::Physical, 6000, 5000, 7001), ELDDemoDamageType::Magical);
-
-    FLDDamageEvaluationInput AdaptivePhys;
-    AdaptivePhys.Definition.Emplace(5000, 0, 0, ELDDemoDamageType::Physical, 0, 6000);
-    AdaptivePhys.HitClass = ELDCombatHitClass::Ability;
-    AdaptivePhys.bCritical = false;
-    AdaptivePhys.SourceBonusADP2 = 5000;
-    AdaptivePhys.SourceAPP2 = 7000;
-    AdaptivePhys.TargetResistanceP2 = 0;
-    AdaptivePhys.TargetHPP2 = 50000;
-    AdaptivePhys.TargetShieldP2 = 0;
-    AdaptivePhys.bTargetProtected = false;
-    const auto PhysEval = LDTactical::EvaluateDamage(AdaptivePhys, *F.Catalog);
-    TestTrue(TEXT("Physical adaptive damage adds BonusAD * adaptive_ratio (50 + 30 = 80)"),
-        PhysEval.IsSuccess() && PhysEval.Value->DamageP2 == 8000);
-
-    FLDDamageEvaluationInput AdaptiveMag = AdaptivePhys;
-    AdaptiveMag.SourceAPP2 = 10000;
-    const auto MagEval = LDTactical::EvaluateDamage(AdaptiveMag, *F.Catalog);
-    TestTrue(TEXT("Magical adaptive damage adds AP * adaptive_ratio (50 + 60 = 110)"),
-        MagEval.IsSuccess() && MagEval.Value->DamageP2 == 11000);
+    // 1. A skill's coefficient reads skill power (AP) only, however much attack damage its caster has.
+    FLDDamageEvaluationInput Skill;
+    Skill.Definition.Emplace(5000, 0, 6000);
+    Skill.HitClass = ELDCombatHitClass::Ability;
+    Skill.bCritical = false;
+    Skill.SourceADP2 = 50000;
+    Skill.SourceAPP2 = 10000;
+    Skill.TargetResistanceP2 = 0;
+    Skill.TargetHPP2 = 50000;
+    Skill.TargetShieldP2 = 0;
+    Skill.bTargetProtected = false;
+    const auto SkillEval = LDTactical::EvaluateDamage(Skill, *F.Catalog);
+    TestTrue(TEXT("Skill damage adds AP * ap_ratio and nothing for AD (50 + 60 = 110)"),
+        SkillEval.IsSuccess() && SkillEval.Value->DamageP2 == 11000);
 
     // 2. Thick Skin keystone reduces any post-mitigation hit >= 30 by Max(Flat, Damage * Ratio) and ignores hits < 30.
-    FLDDamageEvaluationInput GuardInput = AdaptivePhys;
-    GuardInput.Definition.Emplace(20000, 0, 0, ELDDemoDamageType::Magical);
+    FLDDamageEvaluationInput GuardInput = Skill;
+    GuardInput.Definition.Emplace(20000, 0, 0);
     GuardInput.KeystoneGuardP2 = 1200;
     GuardInput.KeystoneGuardCapBp = 1500;
     const auto GuardedBig = LDTactical::EvaluateDamage(GuardInput, *F.Catalog);
     TestTrue(TEXT("Thick Skin cuts an ability hit >= 30 by Max(12, 15% of 200) = 30"),
         GuardedBig.IsSuccess() && GuardedBig.Value->KeystoneGuardCutP2 == 3000 && GuardedBig.Value->DamageP2 == 17000);
-    GuardInput.Definition.Emplace(2500, 0, 0, ELDDemoDamageType::Magical);
+    GuardInput.Definition.Emplace(2500, 0, 0);
     const auto GuardedSmall = LDTactical::EvaluateDamage(GuardInput, *F.Catalog);
     TestTrue(TEXT("Hits below 30 do not trigger Thick Skin's guard cut"),
         GuardedSmall.IsSuccess() && GuardedSmall.Value->KeystoneGuardCutP2 == 0 && GuardedSmall.Value->DamageP2 == 2500);
@@ -4361,7 +4341,6 @@ bool FLDEmpowerChainNoMomentumTest::RunTest(const FString& Parameters)
     // E1: a primary basic of an empowered punch gains its caster nothing; an ordinary one gains its interval's share.
     FLDCombatHit Punch = FFixture::Hit(Caster, Victim, 100);
     Punch.HitClass = ELDCombatHitClass::BasicPrimary;
-    Punch.DamageType = ELDDemoDamageType::Physical;
     Punch.BasicIntervalMs = 1334;
     Punch.EmpowerSerial = 1;
     F.Body(Caster).Resources.MomentumP2 = 1000;
@@ -4626,45 +4605,37 @@ bool FLDEmpowerPierceTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// Modular skill crafting: a crafted hit's damage components resolve one by one against their own resistance, and one release
-// stuns each body once.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCraftDamageComponentsTest, "Lockdown.Rules.Combat.CraftDamageComponents",
+// Modular skill crafting: a crafted hit's damage is one package against the target's one resistance, a critical hit doubles
+// the whole package, and one release stuns each body once.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCraftDamagePackageTest, "Lockdown.Rules.Combat.CraftDamagePackage",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FLDCraftDamageComponentsTest::RunTest(const FString& Parameters)
+bool FLDCraftDamagePackageTest::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     FFixture F;
     if (!F.Init(*this)) { return false; }
     FString Error;
     const FLDCombatBodyRef Source = F.AddBody();
-    const auto Target = [&F](int64 ArmorP2, int64 MagicResistP2)
+    const auto Target = [&F](int64 ResistP2)
     {
         const FLDCombatBodyRef Ref = F.AddBody();
-        F.Body(Ref).AttributeProjection.Final.ArmorP2 = ArmorP2;
-        F.Body(Ref).AttributeProjection.Final.MagicResistP2 = MagicResistP2;
+        F.Body(Ref).AttributeProjection.Final.ResistP2 = ResistP2;
         return Ref;
     };
     const auto Lost = [&F](const FLDCombatBodyRef& Ref) { return F.Body(Ref).Resources.MaxHpP2 - F.Body(Ref).Resources.HpP2; };
-    FLDDemoEffectDefinition Physical;
-    Physical.Opcode = static_cast<uint16>(ELDDemoEffectOp::Damage);
-    Physical.DamageType = ELDDemoDamageType::Physical;
-    Physical.BaseP2 = 1000;
-    // Against armor: the physical component is cut, the magical one is not.
-    const FLDCombatBodyRef Plain = Target(10000, 0), Split = Target(10000, 0);
-    FLDCombatHit Two = FFixture::Hit(Source, Split, 1000);
-    Two.ExtraDamage.Add(Physical);
-    if (!F.Apply(FFixture::Hit(Source, Plain, 1000), Error) || !F.Apply(Two, Error)) { AddError(Error); return false; }
-    TestTrue(TEXT("A physical component adds damage of its own, cut by armor"), Lost(Split) > Lost(Plain) && Lost(Split) < Lost(Plain) + 1000);
-    // Against magic resist: splitting off a physical component beats one all-magical package of the same size.
-    const FLDCombatBodyRef Merged = Target(0, 10000), Parts = Target(0, 10000);
-    FLDCombatHit Mixed = FFixture::Hit(Source, Parts, 1000);
-    Mixed.ExtraDamage.Add(Physical);
-    if (!F.Apply(FFixture::Hit(Source, Merged, 2000), Error) || !F.Apply(Mixed, Error)) { AddError(Error); return false; }
-    TestTrue(TEXT("Each component meets only its own resistance"), Lost(Parts) > Lost(Merged));
+    // 100 resistance halves the package: 20 -> 10.
+    const FLDCombatBodyRef Plain = Target(10000), Struck = Target(10000);
+    if (!F.Apply(FFixture::Hit(Source, Plain, 2000), Error)) { AddError(Error); return false; }
+    TestEqual(TEXT("The one package meets the one resistance"), Lost(Plain), int64(1000));
+    FLDCombatHit Critical = FFixture::Hit(Source, Struck, 2000);
+    Critical.bCritical = true;
+    if (!F.Apply(Critical, Error)) { AddError(Error); return false; }
+    TestEqual(TEXT("A critical hit doubles the whole package before resistance"), Lost(Struck),
+        2000 * F.Catalog->Get().Parameters.CritMultiplierBp / 10000 / 2);
 
     // One release stuns a body once; another release stuns it again.
-    const FLDCombatBodyRef Victim = Target(0, 0);
+    const FLDCombatBodyRef Victim = Target(0);
     const TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
     FLDCombatHit Stun = FFixture::Hit(Source, Victim, 100);
     Stun.StunDurationMs = 500;
@@ -4999,7 +4970,7 @@ int32 CopyGroup(const FLDDemoEffectDefinition& Effect)
     case EOp::AllIn: return 28;
     case EOp::SlideOn: return 29;
     case EOp::LockBreak: return 30;
-    case EOp::DualDamage: case EOp::ImpactMagic: case EOp::ZoneFollow: case EOp::TallyDouble: case EOp::PushCrash:
+    case EOp::ImpactMagic: case EOp::ZoneFollow: case EOp::TallyDouble: case EOp::PushCrash:
     case EOp::PushTransfer: case EOp::PushRebound: case EOp::Tether: case EOp::ProjectileFan: case EOp::ZonePush: case EOp::Tape:
     case EOp::BagSlide: case EOp::Demolish: case EOp::EscortBag: case EOp::Leap: case EOp::Flop: case EOp::LowHpAmp:
     case EOp::GroundIce: case EOp::Charge:
@@ -5029,7 +5000,7 @@ void ReleaseBranches(ELDDemoEffectOp Op, TArray<int32>& Out)
     case EOp::ImpactMagic: case EOp::Demolish: Out.AddUnique(106); break;
     case EOp::Flight: case EOp::ProjectilePierce: case EOp::ProjectileReturn: case EOp::WallBounce: case EOp::ProjectileFan:
         Out.AddUnique(107); break;
-    case EOp::Damage: case EOp::DualDamage: Out.AddUnique(108); break;
+    case EOp::Damage: Out.AddUnique(108); break;
     default: break;
     }
 }
@@ -5593,7 +5564,6 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
                 FLDCombatHit Basic = FFixture::Hit(Run.Caster, Run.Target, 100);
                 Basic.HitClass = ELDCombatHitClass::BasicPrimary;
                 Basic.Source = SourceOf(ELDCombatSourceKind::Basic, TEXT(""));
-                Basic.DamageType = ELDDemoDamageType::Physical;
                 FString Error;
                 if (!F.Apply(Basic, Error)) { AddError(TEXT("tab: the basic faults: ") + Error); }
                 bQueued = Struck.Tabs.IsEmpty() && Derived(Run.Target);

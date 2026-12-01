@@ -117,7 +117,6 @@ BUILD_FRAMES = {
     "build_ice": ("结冰", "build", "element"),
     "build_wave": ("一波接一波", "build", "element"),
     "build_burn_guard": ("烤火取暖", "build", "convert"),
-    "build_martial": ("文武双全", "build", "convert"),
     "build_ap_push": ("隔山打牛", "build", "convert"),
     "build_tally": ("揍一下记一笔", "build", "grow"),
     "build_ball_kick": ("拿你当球踢", "build", "trigger"),
@@ -171,30 +170,22 @@ CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 30, 6), "directional": 
                 "targeted": ("Unit", 420, r(".15"), 25, 5), "self": ("Self", None, r(".2"), 30, 6)}
 
 
-def magical(base, ap, hp=0, ad=0, **extra):
-    return ("damage", {"ad_ratio": r(ad), "ap_ratio": r(ap), "base": base, "damage_type": "Magical", "max_hp_ratio": r(hp), **extra})
-
-
-def adaptive(base, ratio, damage_type="Magical"):
-    return ("damage", {"ad_ratio": 0, "adaptive_ratio": r(ratio), "ap_ratio": 0, "base": base, "damage_type": damage_type, "max_hp_ratio": 0})
-
-
-def physical(base, ad, ap=0, hp=0, **extra):
-    return ("damage", {"ad_ratio": r(ad), "ap_ratio": r(ap), "base": base, "damage_type": "Physical", "max_hp_ratio": r(hp), **extra})
+def skill_damage(base, ratio):
+    return ("damage", {"ad_ratio": 0, "ap_ratio": r(ratio), "base": base, "max_hp_ratio": 0})
 
 
 # Every delivery's effects in authored order and author units; "base" grows with the owner's level at runtime.
 CRAFT_EFFECTS = {
     "ground": [("ground_impact", {"delay": r(".35"), "inner_radius": 220, "outer_ratio": r(".6"), "radius": 220}),
-               adaptive(81, ".9", "Physical")],
-    "directional": [adaptive(90, ".9", "Physical")],
-    "targeted": [adaptive(99, "1", "Physical")],
-    "self": [("self_area", {"radius": 300}), adaptive(81, ".9", "Physical")],
+               skill_damage(81, ".9")],
+    "directional": [skill_damage(90, ".9")],
+    "targeted": [skill_damage(99, "1")],
+    "self": [("self_area", {"radius": 300}), skill_damage(81, ".9")],
 }
 # #198 five point-bought stats: native id and the bonuses of one point.
 STAT_POINTS = {
     "stat_physique": (27, {"MaxHPFlat": 70, "HPRegenFlat": r(".08")}),
-    "stat_thick_skin": (28, {"ArmorFlat": r("3.5"), "MagicResistFlat": r("3.5")}),
+    "stat_thick_skin": (28, {"ResistFlat": r("3.5")}),
     "stat_strength": (29, {"ADFlat": r("3.5"), "CritChanceBonusRatio": r(".006")}),
     "stat_brains": (30, {"APFlat": 6, "CooldownHasteFlat": 1, "MomentumRegenFlat": r(".06")}),
     "stat_agility": (31, {"AttackSpeedBonusRatio": r(".02"), "MoveSpeedBonusRatio": r(".005")}),
@@ -299,7 +290,6 @@ class ApprovedDemoData(unittest.TestCase):
         self.assertIn("#287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved", approval["decision"])
         self.assertFalse({"components", "workshop_capacity"} & (set(self.data) | set(self.data["progression"])))
         self.assertEqual(self.data["character"]["basic_attack"]["interval_ms"], 1177)
-        self.assertEqual(self.data["character"]["basic_attack"]["damage_type"], "Physical")
         self.assertEqual(self.data["character"]["basic_attack"]["ad_ratio"]["bp"], 10000)
 
     def test_every_approved_parameter_value_and_unit(self):
@@ -308,8 +298,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("MaxHP", "hp", ("860", "125", "1", "20000")),
             ("AD", "points", ("70", "3.2", "0", "2000")),
             ("AP", "points", ("0", None, "0", "3000")),
-            ("Armor", "points", ("18", "2", "0", "1000")),
-            ("MagicResist", "points", ("18", "2", "0", "1000")),
+            ("Resist", "points", ("18", "2", "0", "1000")),
             ("HPRegen", "hp/s", ("1.60", "0.12", "0", "12")),
         ):
             for suffix, value in zip(("Base", "PerLevel", "Min", "Max"), values):
@@ -762,7 +751,7 @@ class ApprovedDemoData(unittest.TestCase):
                 self.assertEqual({key: amount(value) for key, value in row["per_point"].items()}, bonuses)
         texts = {row["id"]: row["description_text"] for row in self.data["display"]}
         self.assertEqual(texts["stat_brains"],
-                         "每点法术强度 +[per_point.APFlat]、技能急速 +[per_point.CooldownHasteFlat]、交战时劲回复 +[per_point.MomentumRegenFlat]/秒。")
+                         "每点技能强度 +[per_point.APFlat]、技能急速 +[per_point.CooldownHasteFlat]、交战时劲回复 +[per_point.MomentumRegenFlat]/秒。")
 
     def test_expanded_skill_geometry_and_recovery_refusals(self):
         author, schema, ids = self.approved_projection_inputs()
@@ -850,7 +839,7 @@ class ApprovedDemoData(unittest.TestCase):
         ):
             row = self.catalog.definition(identity)
             self.assertEqual((row["tier"], row["count_per_camp"], row["reward_xp"]), (tier, count, xp))
-            for key, expected in (("hp", hp), ("armor", resist), ("magic_resist", resist), ("attack", attack),
+            for key, expected in (("hp", hp), ("resist", resist), ("attack", attack),
                                   ("attack_speed", Fraction(rate)), ("attack_range", reach), ("move_speed", speed),
                                   ("leash_radius", leash), ("perception_radius", leash), ("collision_radius", 40)):
                 self.assertEqual(amount(row[key]), expected)
@@ -861,7 +850,7 @@ class ApprovedDemoData(unittest.TestCase):
     def test_approved_boss(self):
         boss = self.data["boss"]
         self.assertEqual(boss["id"], "monster_dean")
-        for key, expected in (("hp", 2800), ("armor", 30), ("magic_resist", 30), ("attack", 210), ("attack_range", 250),
+        for key, expected in (("hp", 2800), ("resist", 30), ("attack", 210), ("attack_range", 250),
                               ("move_speed", 180), ("collision_radius", 40), ("aggro_radius", 400)):
             self.assertEqual(amount(boss[key]), expected, key)
         self.assertEqual((boss["attack_interval"]["ms"], boss["attack_windup"]["ms"], boss["attacker_memory"]["ms"],

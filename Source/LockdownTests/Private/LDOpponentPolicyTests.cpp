@@ -245,7 +245,7 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
                     FLDOpponentActiveTerms Terms;
                     if (!LDOpponentPolicy::EffectiveActive(Try, Try.Actives[0], C, Terms, Error)) { continue; }
                     int64 AP = 0, AD = 0;
-                    for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { AP += Effect.APRatioBp; AD += Effect.ADRatioBp + Effect.AdaptiveRatioBp; }
+                    for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { AP += Effect.APRatioBp; AD += Effect.ADRatioBp; }
                     if (AP > AD) { ApSelf = Try; bFound = true; }
                 }
                 if (bFound) { break; }
@@ -344,10 +344,10 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
             LDOpponentPolicy::AllocatePoints(BasicArchetype, C, DualCounts, Error)
             && SameCounts(ById(C, DualCounts), {{Agility, 10}}));
 
-        // AdaptiveRatioBp recognition: an AdaptiveRatioBp crafted skill with AP preference pursues Brains keystone.
+        // A crafted skill scales with skill power alone, so its spender pursues the Brains keystone.
         const FLDDemoAbilityDefinition* AdaptiveAb = C.Get().Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& A)
         {
-            return A.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& E) { return E.AdaptiveRatioBp > 0 && E.APRatioBp == 0; });
+            return A.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& E) { return E.APRatioBp > 0 && E.ADRatioBp == 0; });
         });
         if (AdaptiveAb)
         {
@@ -356,7 +356,7 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
             AdaptiveSpender.StatPoints = StatRows(C, {{Brains, 2}});
             AdaptiveSpender.UnspentPoints = 5;
             TArray<uint8> AdaptiveCounts;
-            bGood &= Test.TestTrue(TEXT("AdaptiveRatioBp active recognizes existing Brains investment and focuses Brains keystone"),
+            bGood &= Test.TestTrue(TEXT("A skill-power active recognizes existing Brains investment and focuses Brains keystone"),
                 LDOpponentPolicy::AllocatePoints(AdaptiveSpender, C, AdaptiveCounts, Error)
                 && SameCounts(ById(C, AdaptiveCounts), {{Brains, 5}}));
         }
@@ -1218,7 +1218,7 @@ bool RunProjections(FAutomationTestBase& Test)
         {FLDStatPointsValue(TEXT("stat_strength"), 2)}), C);
     bGood &= Test.TestTrue(TEXT("Own build maps through the shared attribute projection: ") + Error,
         Expected.IsSuccess() && LDOpponentFrame::ReadOwnBuild(Progression, TArray<FLDDemoStatBonus>(), C, Self, Error)
-        && Self.Attributes.ADP2 == Expected.Value->Final.ADP2 && Self.Attributes.ArmorP2 == Expected.Value->Final.ArmorP2
+        && Self.Attributes.ADP2 == Expected.Value->Final.ADP2 && Self.Attributes.ResistP2 == Expected.Value->Final.ResistP2
         && Self.Attributes.AttackSpeed.Numerator * Expected.Value->Final.AttackSpeed.Denominator
             == Expected.Value->Final.AttackSpeed.Numerator * Self.Attributes.AttackSpeed.Denominator
         && Self.BuildRevision == 9 && Self.Level == 3 && Self.UnspentPoints == 4
@@ -1239,7 +1239,7 @@ bool RunProjections(FAutomationTestBase& Test)
         bGood &= Test.TestTrue(TEXT("Ids printed in another casing map to the lowercase content ids and the same build: ") + Error,
             Expected.IsSuccess() && LDOpponentFrame::ReadOwnBuild(Cased, TArray<FLDDemoStatBonus>(), C, CasedSelf, Error)
             && CasedSelf.Actives.Num() == 1 && CasedSelf.Actives[0].DefinitionId == TEXT("craft_q_targeted")
-            && CasedSelf.Attributes.ADP2 == Expected.Value->Final.ADP2 && CasedSelf.Attributes.ArmorP2 == Expected.Value->Final.ArmorP2);
+            && CasedSelf.Attributes.ADP2 == Expected.Value->Final.ADP2 && CasedSelf.Attributes.ResistP2 == Expected.Value->Final.ResistP2);
     }
     {
         // Packaged-casing variants: canonical ids reach the same catalog entries and make exactly the canonical decisions.

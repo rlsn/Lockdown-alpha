@@ -175,8 +175,7 @@ bool ALDCombatDirector::PrepareCampMemberBody(ALDCharacter& Body,const FLDVictim
     Final.MaxHPP2=Monster->HPP2;
     Final.ADP2=Monster->AttackP2;
     Final.APP2=Monster->APP2;
-    Final.ArmorP2=Monster->ArmorP2;
-    Final.MagicResistP2=Monster->MagicResistP2;
+    Final.ResistP2=Monster->ResistP2;
     Final.AttackSpeed=Monster->AttackSpeed;
     Final.MoveSpeedCmPerSec=Monster->MoveSpeedCmPerSec;
     Final.AttackRangeCm=Monster->AttackRangeCm;

@@ -60,7 +60,6 @@ struct FLDDemoVisionReactionAccess
             Result.SourceEntity = Result.CreditOwner = Source.Victim.EntityId;
             Result.Source.Kind = ELDCombatSourceKind::Basic;
             Result.HitClass = ELDCombatHitClass::Ability;
-            Result.DamageType = ELDDemoDamageType::Magical;
             return Result;
         };
         FLDCombatHit Strike = Hit(Setter);

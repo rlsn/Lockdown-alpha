@@ -428,8 +428,7 @@ struct FLDDemoContentParameters
     UPROPERTY() FLDDemoP2Bounds MaxHP;
     UPROPERTY() FLDDemoP2Bounds AD;
     UPROPERTY() FLDDemoP2Bounds AP;
-    UPROPERTY() FLDDemoP2Bounds Armor;
-    UPROPERTY() FLDDemoP2Bounds MagicResist;
+    UPROPERTY() FLDDemoP2Bounds Resist;
     UPROPERTY() FLDDemoRateBounds HPRegen;
     UPROPERTY() FLDDemoRationalBounds AttackSpeed;
     UPROPERTY() int64 AttackSpeedPerLevelBp = 0;
@@ -563,7 +562,7 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 LeaderSurvivalPointMs = 0;
     UPROPERTY() FLDDemoRational LeaderCircleRadiusCm;
     UPROPERTY() FLDDemoRational LeaderCircleMaxOffsetCm;
-    // #147 build v7 keywords (one shared record per target): breach takes BreachPerStack off armor and magic resist
+    // #147 build v7 keywords (one shared record per target): breach takes BreachPerStack off resistance
     // per stack, up to BreachMaxStacks, for BreachMs refreshed whole by every new stack; burn deals BurnPerSec plus
     // BurnAPRatio x the applier's AP per second per layer (snapshotted per layer), every BurnTickMs from the layer's own
     // application for BurnMs, up to BurnMaxStacks layers (#198). Lifesteal has no cap.
@@ -750,7 +749,7 @@ UENUM()
 enum class ELDDemoTargetMode : uint8 { Self, Unit, DirectionProjectile, DirectionDash, GroundPoint, DirectionCone, DirectionLine };
 
 // stat_scale: the caster stat a build card scales its host by (content order) and the term it grows.
-enum class ELDSkillScaleStat : uint8 { MaxHP, Armor, MagicResist, MoveSpeed, AD, AP, CritChance, CooldownHaste, AttackSpeed, Count };
+enum class ELDSkillScaleStat : uint8 { MaxHP, Resist, MoveSpeed, AD, AP, CritChance, CooldownHaste, AttackSpeed, Count };
 enum class ELDSkillScaleTerm : uint8 { Damage, Shield, CreationHP, ImpactDamage, Momentum, Area, Control, Knockback, Count };
 // The host terms a build card may require (content "requires", SKILL_CLAUSES order): damage, a push or pull, a hard control
 // (stun), a slow, an element, a zone, a bag, a trap, a creation (bag or trap), a flight, a shield, a move of the caster,
@@ -800,9 +799,6 @@ enum class ELDCardVocab : uint8
 };
 
 UENUM()
-enum class ELDDemoDamageType : uint8 { Physical, Magical };
-
-UENUM()
 // Boss is the D26 画饼老板's monster row: one roaming body, never placed in a camp. Elite (#97) is the third camp tier,
 // appended after Boss so existing values keep their numbers.
 enum class ELDDemoCampTier : uint8 { Low, High, Boss, Elite, Ancient };
@@ -844,7 +840,7 @@ struct FLDDemoMonsterSkill
 UENUM()
 enum class ELDDemoBonusStat : uint8
 {
-    ADFlat, APFlat, MaxHPFlat, ArmorFlat, MagicResistFlat, CooldownHasteFlat,
+    ADFlat, APFlat, MaxHPFlat, ResistFlat, CooldownHasteFlat,
     AttackRangeCmFlat, AttackSpeedBonusRatio, MoveSpeedBonusRatio, CritChanceBonusRatio,
     // Percent of the projected AD; only conditional and timed bonuses may use it (floored to P2 when applied).
     ADBonusRatio,
@@ -898,19 +894,17 @@ struct FLDDemoEffectDefinition
     UPROPERTY() int64 BaseP2 = 0;
     UPROPERTY() int64 ADRatioBp = 0;
     UPROPERTY() int64 APRatioBp = 0;
-    UPROPERTY() int64 AdaptiveRatioBp = 0;
     // Damage only: coefficient of the caster's own max HP, snapshotted at release.
     UPROPERTY() int64 MaxHPRatioBp = 0;
-    // Coefficient of (Armor + MagicResist) on heavy shields, slams and parries (#345).
+    // Coefficient of the caster's resistance on heavy shields, slams and parries (#345).
     UPROPERTY() int64 ResistRatioBp = 0;
-    UPROPERTY() ELDDemoDamageType DamageType = ELDDemoDamageType::Physical;
     UPROPERTY() int64 DurationMs = 0;
     UPROPERTY() int64 DelayMs = 0;
     UPROPERTY() int64 RatioBp = 0;
     UPROPERTY() FLDDemoRational DistanceCm;
     UPROPERTY() FLDDemoRational RadiusCm;
     UPROPERTY() TArray<FLDDemoStatBonus> Stats;
-    // Thorns: armor scaling of the reflection, per-attacker repeat window and critical-hit multiplier; it answers
+    // Thorns: resistance scaling of the reflection, per-attacker repeat window and critical-hit multiplier; it answers
     // primary basic hits from any side.
     UPROPERTY() int64 ArmorRatioBp = 0;
     UPROPERTY() int64 IntervalMs = 0;
@@ -971,8 +965,8 @@ struct FLDDemoEffectDefinition
     // #198 B component forms (a component's effects; actives never carry them): burn/breach BasicCount only (stacks per
     // primary basic hit); thorns IntervalMs 0 = no per-attacker repeat window; nth_basic_bonus Count (every Count-th landed
     // primary basic) + DistanceCm + DurationMs (a knockback of the primary target away from the holder, no damage);
-    // empower_basic Trigger DashComplete + DurationMs + Count (charges per armed package); ledger BaseP2+ADRatioBp+APRatioBp+
-    // DamageType per entry, Count entries cash out, DurationMs without a new entry clears the unlocked entries;
+    // empower_basic Trigger DashComplete + DurationMs + Count (charges per armed package); ledger BaseP2+ADRatioBp+APRatioBp
+    // per entry, Count entries cash out, DurationMs without a new entry clears the unlocked entries;
     // basic_element Element; basic_damage_scale RatioBp (0 < ratio < 1, the primary basic's own package only);
     // idle_ready_amp DelayMs (ready and idle) + RatioBp (next native direct damage bonus); active_element no fields (the
     // install binds the active and element, FLDDemoComponentDefinition::Binding).
@@ -1148,7 +1142,6 @@ struct FLDDemoCharacterDefinition
     UPROPERTY() FString Id;
     UPROPERTY() uint8 NativeId = 0;
     UPROPERTY() ELDDemoTargetMode BasicTarget = ELDDemoTargetMode::Unit;
-    UPROPERTY() ELDDemoDamageType BasicDamageType = ELDDemoDamageType::Physical;
     UPROPERTY() int64 BasicADRatioBp = 0;
     UPROPERTY() int64 BasicIntervalMs = 0;
     // D19 innate D dash of every contender, projected into the active shape Combat executes: DirectionDash target,
@@ -1182,8 +1175,7 @@ struct FLDDemoMonsterDefinition
     UPROPERTY() FLDDemoMonsterSkill Skill;
     UPROPERTY() int64 CountPerCamp = 0;
     UPROPERTY() int64 HPP2 = 0;
-    UPROPERTY() int64 ArmorP2 = 0;
-    UPROPERTY() int64 MagicResistP2 = 0;
+    UPROPERTY() int64 ResistP2 = 0;
     UPROPERTY() int64 AttackP2 = 0;
     UPROPERTY() FLDDemoRational AttackSpeed;
     UPROPERTY() int64 AttackWindupMs = 0;

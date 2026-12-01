@@ -68,24 +68,17 @@ namespace LDTactical
             return Fail(EError::Definition, TEXT("Definition"), TEXT("Resolved damage definition quantities are required"));
         }
         const auto& Definition = Input.Definition.GetValue();
-        if (Definition.DamageType != ELDDemoDamageType::Physical && Definition.DamageType != ELDDemoDamageType::Magical)
-        {
-            return Fail(EError::Definition, TEXT("DamageType"), TEXT("Only physical and magical damage are defined"));
-        }
         if (Input.HitClass != ELDCombatHitClass::BasicPrimary && Input.HitClass != ELDCombatHitClass::Ability)
         {
             return Fail(EError::Definition, TEXT("HitClass"), TEXT("A resolved hit classification is required"));
         }
-        if (Definition.BaseP2 < 0 || Definition.ADRatioBp < 0 || Definition.APRatioBp < 0 || Definition.AdaptiveRatioBp < 0
-            || Definition.MaxHPRatioBp < 0)
+        if (Definition.BaseP2 < 0 || Definition.ADRatioBp < 0 || Definition.APRatioBp < 0 || Definition.MaxHPRatioBp < 0)
         {
             return Fail(EError::Domain, TEXT("Definition"), TEXT("Damage points and R4 coefficients must be nonnegative"));
         }
-        if (Input.HitClass != ELDCombatHitClass::Ability
-            && (Definition.APRatioBp != 0 || Definition.AdaptiveRatioBp != 0 || Definition.MaxHPRatioBp != 0
-                || Definition.DamageType != ELDDemoDamageType::Physical))
+        if (Input.HitClass != ELDCombatHitClass::Ability && (Definition.APRatioBp != 0 || Definition.MaxHPRatioBp != 0))
         {
-            return Fail(EError::Definition, TEXT("Definition"), TEXT("Basic hits must be physical and cannot scale with AP"));
+            return Fail(EError::Definition, TEXT("Definition"), TEXT("Basic hits cannot scale with AP or max HP"));
         }
         if (!Input.bCritical.IsSet())
         {
@@ -95,13 +88,9 @@ namespace LDTactical
         {
             return Fail(EError::Numeric, TEXT("SourceADP2"), TEXT("AD is required by the resolved coefficient"));
         }
-        if ((Definition.APRatioBp != 0 || Definition.AdaptiveRatioBp != 0) && !Input.SourceAPP2.IsSet())
+        if (Definition.APRatioBp != 0 && !Input.SourceAPP2.IsSet())
         {
             return Fail(EError::Numeric, TEXT("SourceAPP2"), TEXT("AP is required by the resolved coefficient"));
-        }
-        if (Definition.AdaptiveRatioBp != 0 && !Input.SourceBonusADP2.IsSet())
-        {
-            return Fail(EError::Numeric, TEXT("SourceBonusADP2"), TEXT("Bonus AD is required by the adaptive coefficient"));
         }
         if (Input.SourceADP2.IsSet() && !WithinP2Bounds(Input.SourceADP2.GetValue(), Parameters.AD))
         {
@@ -110,10 +99,6 @@ namespace LDTactical
         if (Input.SourceAPP2.IsSet() && !WithinP2Bounds(Input.SourceAPP2.GetValue(), Parameters.AP))
         {
             return Fail(EError::Domain, TEXT("SourceAPP2"), TEXT("AP is outside the catalog point domain"));
-        }
-        if (Input.SourceBonusADP2.IsSet() && (Input.SourceBonusADP2.GetValue() < 0 || Input.SourceBonusADP2.GetValue() > Parameters.AD.MaxP2))
-        {
-            return Fail(EError::Domain, TEXT("SourceBonusADP2"), TEXT("Bonus AD is outside the catalog point domain"));
         }
         if (Definition.MaxHPRatioBp != 0 && !Input.SourceMaxHPP2.IsSet())
         {
@@ -126,13 +111,9 @@ namespace LDTactical
         }
         if (!Input.TargetResistanceP2.IsSet())
         {
-            return Fail(EError::Numeric, TEXT("TargetResistanceP2"), TEXT("The matching target resistance is required"));
+            return Fail(EError::Numeric, TEXT("TargetResistanceP2"), TEXT("The target resistance is required"));
         }
-        const ELDDemoDamageType EffectiveType = EffectiveDamageType(Definition.DamageType, Definition.AdaptiveRatioBp,
-            Input.SourceBonusADP2.Get(0), Input.SourceAPP2.Get(0));
-        const auto& ResistanceBounds = EffectiveType == ELDDemoDamageType::Physical
-            ? Parameters.Armor : Parameters.MagicResist;
-        if (!WithinP2Bounds(Input.TargetResistanceP2.GetValue(), ResistanceBounds))
+        if (!WithinP2Bounds(Input.TargetResistanceP2.GetValue(), Parameters.Resist))
         {
             return Fail(EError::Domain, TEXT("TargetResistanceP2"), TEXT("Resistance is outside the catalog point domain"));
         }
@@ -166,13 +147,6 @@ namespace LDTactical
         {
             Damage = Numbers.Add(Damage, Numbers.Mul(Numbers.Value(Input.SourceAPP2.GetValue()),
                 Numbers.Value(Definition.APRatioBp, 10000)));
-        }
-        if (Definition.AdaptiveRatioBp != 0)
-        {
-            const bool bAdaptivePhysical = EffectiveType == ELDDemoDamageType::Physical;
-            const int64 AdaptiveStatP2 = bAdaptivePhysical ? Input.SourceBonusADP2.GetValue() : Input.SourceAPP2.GetValue();
-            Damage = Numbers.Add(Damage, Numbers.Mul(Numbers.Value(AdaptiveStatP2),
-                Numbers.Value(Definition.AdaptiveRatioBp, 10000)));
         }
         if (Definition.MaxHPRatioBp != 0)
         {
@@ -443,14 +417,6 @@ namespace LDTactical
     {
         const int64 Applied = FMath::Max<int64>(AppliedAreaBp, 10000);
         return double(Applied + FMath::Max<int64>(ExtraBp, 0)) / double(Applied);
-    }
-
-    ELDDemoDamageType EffectiveDamageType(ELDDemoDamageType DefaultType, int64 AdaptiveRatioBp, int64 BonusADP2, int64 APP2)
-    {
-        if (AdaptiveRatioBp <= 0) { return DefaultType; }
-        const int64 SafeBonus = FMath::Max<int64>(0, BonusADP2);
-        const int64 SafeAP = FMath::Max<int64>(0, APP2);
-        return SafeBonus * 14 >= SafeAP * 10 ? ELDDemoDamageType::Physical : ELDDemoDamageType::Magical;
     }
 
     bool ApplyShield(TOptional<FLDCombatShield>& Shield, int64& ShieldP2, const FLDCombatShield& Candidate, int64 AmountP2, int64 AtMs)

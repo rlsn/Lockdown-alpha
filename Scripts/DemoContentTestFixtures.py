@@ -21,7 +21,7 @@ def content_fixture():
     for stat, unit, base, per_level, minimum, maximum in (
         ("MaxHP", "hp", 100, 10, 1, 10000),
         ("AD", "points", 20, 1, 0, 1000), ("AP", "points", 8, None, 0, 1000),
-        ("Armor", "points", 5, 1, 0, 500), ("MagicResist", "points", 6, 1, 0, 500),
+        ("Resist", "points", 5, 1, 0, 500),
         ("HPRegen", "hp/s", 1.25, 0.25, 0, 100),
     ):
         for suffix, value in (("Base", base), ("PerLevel", per_level), ("Min", minimum), ("Max", maximum)):
@@ -230,8 +230,8 @@ def content_fixture():
         "CampResetPolicy": "ReturnThenReset", "CampMomentumPolicy": "NotApplicable",
     }
     # Synthetic crafted delivery rows: one per Q/W/E slot and delivery, sharing the slot's cooldown family.
-    damage = {"op": "damage", "base": q("points", 8), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
-              "adaptive_ratio": q("ratio", 0.25), "max_hp_ratio": q("ratio", 0), "damage_type": "Physical"}
+    damage = {"op": "damage", "base": q("points", 8), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0.25),
+              "max_hp_ratio": q("ratio", 0)}
     deliveries = {
         "ground": ("area", {"mode": "GroundPoint", "range": q("cm", 400)},
                    [{"op": "ground_impact", "radius": q("cm", 150), "inner_radius": q("cm", 80), "outer_ratio": q("ratio", 0.5),
@@ -247,7 +247,7 @@ def content_fixture():
                  for slot in ("q", "w", "e") for delivery, (hit_type, target, effects) in deliveries.items()]
     stats = [
         {"id": "stat_physique", "per_point": {"MaxHPFlat": q("hp", 10), "HPRegenFlat": q("hp/s", 0.125)}},
-        {"id": "stat_thick_skin", "per_point": {"ArmorFlat": q("points", 1), "MagicResistFlat": q("points", 1.5)}},
+        {"id": "stat_thick_skin", "per_point": {"ResistFlat": q("points", 1)}},
         {"id": "stat_strength", "per_point": {"ADFlat": q("points", 2), "CritChanceBonusRatio": q("ratio", 0.01)}},
         {"id": "stat_brains", "per_point": {"APFlat": q("points", 4), "CooldownHasteFlat": q("points", 2), "MomentumRegenFlat": q("momentum/s", 0.25)}},
         {"id": "stat_agility", "per_point": {"AttackSpeedBonusRatio": q("ratio", 0.02), "MoveSpeedBonusRatio": q("ratio", 0.01)}},
@@ -273,7 +273,7 @@ def content_fixture():
     ):
         monsters.append({
             "id": identity, "tier": tier, "count_per_camp": count, "hp": q("hp", hp),
-            "armor": q("points", armor), "magic_resist": q("points", armor), "attack": q("points", attack),
+            "resist": q("points", armor), "attack": q("points", attack),
             "attack_speed": q("attacks/s", speed), "attack_windup": q("s", 0.125),
             "attack_range": q("cm", 80), "move_speed": q("cm/s", 250), "collision_radius": q("cm", 20),
             "leash_radius": q("cm", 300), "lose_target_grace": q("s", 1),
@@ -300,7 +300,7 @@ def content_fixture():
         "placements": [{"anchor_id": identity, "monster_id": "monster_scavenger" if identity.startswith("l") else "monster_advisor" if identity.startswith("e")
                         else "monster_director" if identity in ("h09","h11") else "monster_guardian"} for identity in named["Camp"]],
     }
-    boss = {"id": "monster_dean", "hp": q("hp", 200), "armor": q("points", 5), "magic_resist": q("points", 5), "attack": q("points", 12),
+    boss = {"id": "monster_dean", "hp": q("hp", 200), "resist": q("points", 5), "attack": q("points", 12),
             "attack_interval": q("s", 1.25), "attack_windup": q("s", 0.25), "attack_range": q("cm", 90), "move_speed": q("cm/s", 200),
             "collision_radius": q("cm", 20), "aggro_radius": q("cm", 150), "attacker_memory": q("s", 2), "appear_at": q("s", 20),
             "leave_at": q("s", 200), "reward_xp": 30}
@@ -322,7 +322,7 @@ def content_fixture():
                      "projection_revision": demo.PROJECTION_REVISION,
                      "approval": {"status": "approved", "decision": "TEST ONLY: synthetic fixture, not product approval"}},
         "parameters": parameters, "formulas": formulas, "policies": policies,
-        "character": {"id": "character_demo", "basic_attack": {"target_mode": "Unit", "damage_type": "Physical", "ad_ratio": q("ratio", 1)},
+        "character": {"id": "character_demo", "basic_attack": {"target_mode": "Unit", "ad_ratio": q("ratio", 1)},
                       "dash": {"cooldown": q("s", 10), "distance": q("cm", 120), "duration": q("s", 0.125)}},
         "abilities": abilities, "stats": stats, "cards": cards, "recipes": [], "camps": camps, "boss": boss,
         "progression": {"max_level": 16, "active_slots": 3, "xp_start": 0,

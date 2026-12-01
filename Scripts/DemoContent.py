@@ -48,9 +48,9 @@ NATIVE_ENUMS = {
 # Inclusive native numbers that are never reused (#198 retires the passives, cower, attribute cards, their statuses and
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
-RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322]],
+RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [374, 374]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
-                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275]]}
+                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [306, 306]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
 CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
 # Every operation the importer accepts: the crafted deliveries' own operations, the build cards' payloads in their active
@@ -90,7 +90,7 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "reflect_stance", "bag_reflect", "displace_resist", "zone_steady", "bleed",
                            "control_guard", "control_rebound", "all_in", "slide_on", "lock_break",
                            # The r2 card library atoms.
-                           "dual_damage", "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
+                           "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
                            "shield_store", "zone_attach", "creation_burst", "return_yield", "share_yield", "home_yield", "link_line", "tab", "blink_back"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
@@ -134,7 +134,7 @@ BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_co
                                 "flight", "projectile_return", "wall_bounce", "reflect_stance", "bag_reflect",
                                 "displace_resist", "zone_steady", "bleed", "control_guard", "all_in", "slide_on",
                                 "lock_break", "reaction_element", "overheal_shield",
-                                "dual_damage", "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
+                                "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
                            "shield_store", "zone_attach", "creation_burst", "return_yield", "share_yield", "home_yield", "link_line", "tab", "blink_back"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
@@ -164,7 +164,7 @@ AREA_HIT_OPS = frozenset((*HOSTILE_OPS, "stun", "knockback", "breach", "burn", *
 ZONE_PAYLOAD_OPS = frozenset(("zone_slow", "zone_damage", "zone_burn", "zone_wet", "zone_push"))
 # Temporary and conditional bonuses never change resource maxima, so no current-resource conversion is needed.
 # Every bonus stat name; a card placeholder may read one stat of its effect.
-STAT_FIELDS = frozenset(("ADFlat", "APFlat", "MaxHPFlat", "ArmorFlat", "MagicResistFlat", "CooldownHasteFlat",
+STAT_FIELDS = frozenset(("ADFlat", "APFlat", "MaxHPFlat", "ResistFlat", "CooldownHasteFlat",
                          "AttackRangeCmFlat", "AttackSpeedBonusRatio", "MoveSpeedBonusRatio", "CritChanceBonusRatio",
                          "ADBonusRatio", "HPRegenFlat", "APBonusRatio", "MomentumRegenFlat"))
 # #198 outer flow: three timed field segments precede the final field (FLDTimelineParameters::TimedSegments). Map build
@@ -632,8 +632,6 @@ def _validate_active_effect(effect, path):
         quantities = [effect["base"], effect["ap_ratio"]] + ([effect["max_hp_ratio"]] if "max_hp_ratio" in effect else [])
         if "ad_ratio" in effect:
             quantities += [effect["ad_ratio"]]
-        if "adaptive_ratio" in effect:
-            quantities += [effect["adaptive_ratio"]]
         if "resist_ratio" in effect:
             quantities += [effect["resist_ratio"]]
         require(any(quantity(value) > 0 for value in quantities),
@@ -864,8 +862,8 @@ def _validate_cards(data):
                         identity, "cooldown and cost ratios are positive")
             if effect["op"] in ("kill_growth", "control_growth"):
                 _positive_stats(effect["stats"], identity)
-                require(set(effect["stats"]) <= {"ADFlat", "APFlat", "ArmorFlat", "MagicResistFlat"}, "UnknownField",
-                        identity, "match growth adds flat attack, power or resistances")
+                require(set(effect["stats"]) <= {"ADFlat", "APFlat", "ResistFlat"}, "UnknownField",
+                        identity, "match growth adds flat attack, power or resistance")
             if effect["op"] == "speed_factor":
                 below = effect["trigger"] == "AttackSpeedBelow"
                 require(("threshold" in effect and "step" in effect and "step_ratio" not in effect) if below
@@ -1007,7 +1005,7 @@ ACTIVE_CONTRACTS = {f"craft_{slot}_{delivery}": contract for slot in CRAFT_SLOTS
 # #198: the five point-bought stats and the bonuses one point of each adds (flat and additive percent terms).
 STAT_CONTRACTS = {
     "stat_physique": {"MaxHPFlat", "HPRegenFlat"},
-    "stat_thick_skin": {"ArmorFlat", "MagicResistFlat"},
+    "stat_thick_skin": {"ResistFlat"},
     "stat_strength": {"ADFlat", "CritChanceBonusRatio"},
     "stat_brains": {"APFlat", "CooldownHasteFlat", "MomentumRegenFlat"},
     "stat_agility": {"AttackSpeedBonusRatio", "MoveSpeedBonusRatio"},
@@ -1132,7 +1130,7 @@ def validate_numbers(data):
     params = data["parameters"]
     p = lambda key: quantity(params[key])
     level_steps = data["progression"]["max_level"] - 1
-    for stat in ("MaxHP", "AD", "Armor", "MagicResist", "HPRegen"):
+    for stat in ("MaxHP", "AD", "Resist", "HPRegen"):
         key = "STAT." + stat
         minimum, maximum = p(key + ".Min"), p(key + ".Max")
         base, growth = p(key + ".Base"), p(key + ".PerLevel")
@@ -1438,7 +1436,7 @@ def _validate_build_envelope(data):
     max_ad = params["STAT.AD.Max"]["p2"]
     max_ap = params["STAT.AP.Max"]["p2"]
     max_hp = params["STAT.MaxHP.Max"]["p2"]
-    max_resist = checked_add(params["STAT.Armor.Max"]["p2"], params["STAT.MagicResist.Max"]["p2"], "STAT.Armor.Max")
+    max_resist = params["STAT.Resist.Max"]["p2"]
     # G(L) = 1 + SKILL.GrowthPerLevel x (L - 1).
     top_level = data["progression"]["max_level"]
     factor = checked_add(10000, checked_mul(top_level - 1, params["SKILL.GrowthPerLevel"]["bp"], "SKILL.GrowthPerLevel"),
@@ -1466,8 +1464,6 @@ def _validate_build_envelope(data):
                 numerator = checked_add(numerator, checked_mul(max_ap, effect["ap_ratio"]["bp"], row["id"]), row["id"])
                 if "ad_ratio" in effect:
                     numerator = checked_add(numerator, checked_mul(max_ad, effect["ad_ratio"]["bp"], row["id"]), row["id"])
-                if "adaptive_ratio" in effect:
-                    numerator = checked_add(numerator, checked_mul(max(max_ad, max_ap), effect["adaptive_ratio"]["bp"], row["id"]), row["id"])
                 if "resist_ratio" in effect:
                     numerator = checked_add(numerator, checked_mul(max_resist, effect["resist_ratio"]["bp"], row["id"]), row["id"])
                 if effect["op"] == "damage":

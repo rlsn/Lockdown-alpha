@@ -929,7 +929,7 @@ bool FLDCaptureViewsTest::RunTest(const FString& Parameters)
         Row.Growth[0].Allocated=18;
         Row.Growth[2].AcquiredCards={TEXT("card_one")};
         Row.Combat.bAvailable=true;Row.Combat.KeystoneMask=1;
-        Row.Combat.PhysicalToPlayersP2=200*(Index+1);Row.Combat.MagicalToPlayersP2=300;Row.Combat.ReactionToPlayersP2=100;
+        Row.Combat.HitToPlayersP2=200*(Index+1)+300;Row.Combat.ReactionToPlayersP2=100;
         Row.Combat.DamageTakenP2=100;Row.Combat.ShieldAbsorbedP2=50;
         Row.Combat.Reactions=1;Row.Combat.PeakReactionP2=100;
         Row.Combat.Cards.Add({TEXT("card_one"),25,10,1});

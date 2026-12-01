@@ -67,7 +67,7 @@ void ALDCombatDirector::LedgerEffectReleased(const FLDBodyCombatState& Body, con
     if (Counted!=ELDBlueprintFact::Count) { BuildLedger.Add(Contender,Version,Counted,1); }
 }
 
-void ALDCombatDirector::LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBodyCombatState& Victim, const FLDDamageEvaluation& Damage,ELDDemoDamageType EffectiveType)
+void ALDCombatDirector::LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBodyCombatState& Victim, const FLDDamageEvaluation& Damage)
 {
     // A rest life never meets the field: isolation keeps both sides of a rest hit inside the rest group.
     if (LDCombatBlueprintLedgerDetail::IsRestLife(Victim)) { return; }
@@ -101,12 +101,7 @@ void ALDCombatDirector::LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBod
     if(bContenderCredit)
     {
         FReportCounters& Report=ReportCounters.FindOrAdd(Hit.CreditOwner);
-        if(Hit.ReactionKind!=ELDCombatReaction::None)
-        {
-            Report.ReactionToPlayersP2+=Damage.DamageP2;
-        }
-        else if(EffectiveType==ELDDemoDamageType::Physical){Report.PhysicalToPlayersP2+=Damage.DamageP2;}
-        else{Report.MagicalToPlayersP2+=Damage.DamageP2;}
+        (Hit.ReactionKind!=ELDCombatReaction::None ? Report.ReactionToPlayersP2 : Report.HitToPlayersP2)+=Damage.DamageP2;
     }
     const FGuid& Contender=Victim.Victim.EntityId;
     const int32 Version=LedgerVersion(Contender);
@@ -255,8 +250,7 @@ bool ALDCombatDirector::ReadResultCombat(const FGuid& Contender,FLDResultCombat&
     TMap<FName,FLDResultCardContribution> Cards;
     if(const FReportCounters* Report=ReportCounters.Find(Contender))
     {
-        Out.PhysicalToPlayersP2=Report->PhysicalToPlayersP2;
-        Out.MagicalToPlayersP2=Report->MagicalToPlayersP2;
+        Out.HitToPlayersP2=Report->HitToPlayersP2;
         Out.ReactionToPlayersP2=Report->ReactionToPlayersP2;
         Out.RecoveryPackP2=Report->RecoveryPackP2;
         Out.Reactions=Report->Reactions;

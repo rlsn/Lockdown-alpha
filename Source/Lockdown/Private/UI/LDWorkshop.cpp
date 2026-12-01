@@ -1946,7 +1946,7 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
     const FLDDemoCardDefinition* Rules=LDHUD::CardDefinitionOf(Latest.Content,Definition);
     const FLDDemoEffectDefinition* Step=Rules&&!Rules->Effects.IsEmpty()?&Rules->Effects[0]:nullptr;
     const int32 StepPercent=Step?int32(Step->RatioBp/100):0;
-    // The grow cards' match growth, summed by stat (Y19 max HP, Y20 AD/AP, Y21 armor/MR, A13 attack speed, D09 move speed).
+    // The grow cards' match growth, summed by stat (Y19 max HP, Y20 AD/AP, Y21 resistance, A13 attack speed, D09 move speed).
     const auto Grown=[Own](ELDDemoBonusStat Stat){int64 Sum=0;for(const FLDDemoStatBonus& Row:Own->CardGrowth){if(Row.Stat==Stat){Sum+=Row.Amount;}}return Sum;};
     const FString Id=Definition.ToString();
     if(Id==TEXT("card_heated_up"))
@@ -1962,12 +1962,12 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
     else if(Id==TEXT("card_kill_streak"))
     {
         const int64 AP=Grown(ELDDemoBonusStat::APFlat)/100;
-        Badge=int32(AP/6);Line=FString::Printf(TEXT("本局已 +%lld 攻击力、+%lld 法强"),AP*4/6,AP);
+        Badge=int32(AP/6);Line=FString::Printf(TEXT("本局已 +%lld 攻击力、+%lld 技能强度"),AP*4/6,AP);
     }
     else if(Id==TEXT("card_tough_skin"))
     {
-        const int64 Armor=Grown(ELDDemoBonusStat::ArmorFlat)/100,Resist=Grown(ELDDemoBonusStat::MagicResistFlat)/100;
-        Badge=int32(Armor/3);Line=FString::Printf(TEXT("本局已 +%lld 护甲、+%lld 魔抗"),Armor,Resist);
+        const int64 Resist=Grown(ELDDemoBonusStat::ResistFlat)/100;
+        Badge=int32(Resist/3);Line=FString::Printf(TEXT("本局已 +%lld 抗性"),Resist);
     }
     else if(Id==TEXT("card_muscle_memory"))
     {
@@ -1976,8 +1976,8 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
     }
     else if(Id==TEXT("card_thick_hide"))
     {
-        const int64 Armor=Latest.Stats.ArmorP2/100;
-        Line=FString::Printf(TEXT("现在 %lld 护甲 → 生命上限 +%lld"),Armor,Armor*6);
+        const int64 Resist=Latest.Stats.ResistP2/100;
+        Line=FString::Printf(TEXT("现在 %lld 抗性 → 生命上限 +%lld"),Resist,Resist*6);
     }
     else if(Id==TEXT("card_quick_hands")||Id==TEXT("card_slow_craft")||Id==TEXT("card_quick_brain")||Id==TEXT("card_run_hit"))
     {

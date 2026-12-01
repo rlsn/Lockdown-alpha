@@ -17,15 +17,13 @@ inline constexpr TCHAR Health[]=TEXT("生命");
 inline constexpr TCHAR Momentum[]=TEXT("劲");
 inline constexpr TCHAR Combo[]=TEXT("连击");
 inline constexpr TCHAR AttackDamage[]=TEXT("攻击力");
-inline constexpr TCHAR AbilityPower[]=TEXT("法术强度");
-inline constexpr TCHAR Armor[]=TEXT("护甲");
-inline constexpr TCHAR MagicResist[]=TEXT("魔抗");
+inline constexpr TCHAR AbilityPower[]=TEXT("技能强度");
+inline constexpr TCHAR Resist[]=TEXT("抗性");
 inline constexpr TCHAR AttackSpeed[]=TEXT("攻速");
 inline constexpr TCHAR MoveSpeed[]=TEXT("移速");
 inline constexpr TCHAR Crit[]=TEXT("暴击");
 inline constexpr TCHAR Haste[]=TEXT("技能急速");
-inline constexpr TCHAR PhysicalDamage[]=TEXT("物理伤害");
-inline constexpr TCHAR MagicalDamage[]=TEXT("魔法伤害");
+inline constexpr TCHAR Damage[]=TEXT("伤害");
 inline constexpr TCHAR Experience[]=TEXT("流量");
 inline FString MaxHealth(){return FString(Health)+TEXT("上限");}
 inline FString HealthRegen(){return FString(Health)+TEXT("回复");}
@@ -386,8 +384,8 @@ inline constexpr FCardKeyword CardKeywords[]={
     {TEXT("嘲讽"),TEXT("被迫攻击嘲讽者，不能施法")},
     {TEXT("击退"),TEXT("被推开一段距离，期间不能行动")},
     {TEXT("控制"),TEXT("处于定身、眩晕、沉默、缴械、嘲讽、击退中的任意一种。不含减速")},
-    {TEXT("破防"),TEXT("每层护甲和魔抗 -3，最多 5 层；新的一层刷新整组时间")},
-    {TEXT("灼烧"),TEXT("每层每秒造成魔法伤害，最多 5 层；新的一层刷新整组时间")},
+    {TEXT("破防"),TEXT("每层抗性 -3，最多 5 层；新的一层刷新整组时间")},
+    {TEXT("灼烧"),TEXT("每层每秒造成伤害，最多 5 层；新的一层刷新整组时间")},
     {TEXT("护盾"),TEXT("先于生命承受伤害，到期消失；身上只有一份，新的不弱于剩余量才替换")},
     {TEXT("吸血"),TEXT("按普攻实际造成的生命损失回复生命；多个吸血相加，最多 35%")},
     {TEXT("冻"),TEXT("攻速和移速降低；遇烫融化，遇湿冻住")},

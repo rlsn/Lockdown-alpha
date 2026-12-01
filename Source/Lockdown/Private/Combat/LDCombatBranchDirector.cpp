@@ -215,17 +215,15 @@ bool ALDCombatDirector::AdvanceBranches(int64 NowMs, FString& Error)
             FLDElementTerms Terms;
             if (!ElementTerms(Terms,Error)) { return false; }
             const int64 R=LDCombatElements::ReactionDamageP2(GrowthLevelOf(Body),Body.AttributeProjection.Final.APP2,Terms);
-            const int64 ResistSum=Body.AttributeProjection.Final.ArmorP2+Body.AttributeProjection.Final.MagicResistP2;
             FLDCombatGroundEffect Blast;
             Blast.Payload=MakeHit(Body,Branch.DashEndExit,FLDCombatBodyRef(),Branch.DashEndEffectId);
-            Blast.Payload.BaseP2=Share(R+Share(ResistSum,5000),Burst.RatioBp);
-            Blast.Payload.DamageType=ELDDemoDamageType::Physical;
+            Blast.Payload.BaseP2=Share(R+Body.AttributeProjection.Final.ResistP2,Burst.RatioBp);
             Blast.Payload.bDirectAbilityDamage=Burst.RatioBp>0;
             // An empowered move's quake only slows (its slow rides in the secondary terms).
             Blast.Payload.SlowBp=Burst.SecondaryRatioBp;
             Blast.Payload.SlowDurationMs=Burst.SecondaryDurationMs;
             Blast.Payload.CastLedger=Branch.DashEndLedger;
-            if (!StampElementSnapshot(Body,Blast.Payload,Error) || !StampSourceTerms(Body,Blast.Payload,Error)) { return false; }
+            if (!StampElementSnapshot(Body,Blast.Payload,Error)) { return false; }
             Blast.CentreCm=FootOf(*Actor);
             Blast.RadiusCm=Blast.InnerRadiusCm=Cm(Burst.RadiusCm)*HulkingAreaScaleOf(Body);
             Blast.ObservedKey=FGuid::NewGuid();
@@ -336,10 +334,8 @@ bool ALDCombatDirector::OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatS
                 // The burst's authored max-HP share, like the card's burst (Y06): of the holder's bonus max HP.
                 Blast.MaxHPRatioBp=Burst.MaxHPRatioBp;
                 Blast.SourceMaxHPP2=BonusMaxHpP2Of(Target);
-                Blast.DamageType=ELDDemoDamageType::Magical;
                 Blast.bFromShieldTrigger=true;
                 Blast.EmpowerSerial=Pending.Serial;
-                if (!StampSourceTerms(Target,Blast,Error)) { return false; }
                 PendingHits.Add(MoveTemp(Blast));
             }
         }

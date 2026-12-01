@@ -10,7 +10,7 @@ inline bool CanDamage(const FLDCombatHit& Hit)
 {
     return Hit.SourceBody.Victim.Kind == ELDVictimKind::Contender
         && Hit.SourceBody.IsValid() && Hit.PackageScaleBp > 0 && Hit.DeliveryScaleBp > 0
-        && (Hit.BaseP2 > 0 || Hit.ADRatioBp > 0 || Hit.APRatioBp > 0 || Hit.AdaptiveRatioBp > 0 || Hit.MaxHPRatioBp > 0);
+        && (Hit.BaseP2 > 0 || Hit.ADRatioBp > 0 || Hit.APRatioBp > 0 || Hit.MaxHPRatioBp > 0);
 }
 
 template <class FContains>

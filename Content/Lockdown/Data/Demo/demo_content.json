@@ -12,19 +12,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 9000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 9000,
             "unit": "ratio"
           },
           "base": {
             "p2": 9000,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -102,19 +97,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 9000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 9000,
             "unit": "ratio"
           },
           "base": {
             "p2": 8100,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -169,19 +159,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 9000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 9000,
             "unit": "ratio"
           },
           "base": {
             "p2": 8100,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -221,19 +206,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 10000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 10000,
             "unit": "ratio"
           },
           "base": {
             "p2": 9900,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -278,19 +258,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 9000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 9000,
             "unit": "ratio"
           },
           "base": {
             "p2": 9000,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -368,19 +343,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 9000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 9000,
             "unit": "ratio"
           },
           "base": {
             "p2": 8100,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -435,19 +405,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 9000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 9000,
             "unit": "ratio"
           },
           "base": {
             "p2": 8100,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -487,19 +452,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 10000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 10000,
             "unit": "ratio"
           },
           "base": {
             "p2": 9900,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -544,19 +504,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 9000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 9000,
             "unit": "ratio"
           },
           "base": {
             "p2": 9000,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -634,19 +589,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 9000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 9000,
             "unit": "ratio"
           },
           "base": {
             "p2": 8100,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -701,19 +651,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 9000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 9000,
             "unit": "ratio"
           },
           "base": {
             "p2": 8100,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -753,19 +698,14 @@
             "bp": 0,
             "unit": "ratio"
           },
-          "adaptive_ratio": {
-            "bp": 10000,
-            "unit": "ratio"
-          },
           "ap_ratio": {
-            "bp": 0,
+            "bp": 10000,
             "unit": "ratio"
           },
           "base": {
             "p2": 9900,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -809,10 +749,6 @@
       "ms": 255000,
       "unit": "ms"
     },
-    "armor": {
-      "p2": 3000,
-      "unit": "points"
-    },
     "attack": {
       "p2": 21000,
       "unit": "points"
@@ -848,16 +784,16 @@
       "ms": 720000,
       "unit": "ms"
     },
-    "magic_resist": {
-      "p2": 3000,
-      "unit": "points"
-    },
     "move_speed": {
       "denominator": 1,
       "numerator": 180,
       "unit": "cm/s"
     },
     "native_id": 3,
+    "resist": {
+      "p2": 3000,
+      "unit": "points"
+    },
     "reward_xp": 320
   },
   "camps": {
@@ -865,10 +801,6 @@
       {
         "ap": {
           "p2": 0,
-          "unit": "points"
-        },
-        "armor": {
-          "p2": 3000,
           "unit": "points"
         },
         "attack": {
@@ -919,10 +851,6 @@
           "ms": 4000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 3000,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 208,
@@ -933,6 +861,10 @@
           "denominator": 1,
           "numerator": 1050,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 3000,
+          "unit": "points"
         },
         "reward_xp": 196,
         "skill": {
@@ -1024,10 +956,6 @@
           "p2": 0,
           "unit": "points"
         },
-        "armor": {
-          "p2": 2000,
-          "unit": "points"
-        },
         "attack": {
           "p2": 5000,
           "unit": "points"
@@ -1076,10 +1004,6 @@
           "ms": 4000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 2000,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 208,
@@ -1090,6 +1014,10 @@
           "denominator": 1,
           "numerator": 1050,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 2000,
+          "unit": "points"
         },
         "reward_xp": 44,
         "skill": {
@@ -1181,10 +1109,6 @@
           "p2": 0,
           "unit": "points"
         },
-        "armor": {
-          "p2": 3000,
-          "unit": "points"
-        },
         "attack": {
           "p2": 12600,
           "unit": "points"
@@ -1233,10 +1157,6 @@
           "ms": 4000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 3000,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 208,
@@ -1247,6 +1167,10 @@
           "denominator": 1,
           "numerator": 1050,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 3000,
+          "unit": "points"
         },
         "reward_xp": 196,
         "skill": {
@@ -1338,10 +1262,6 @@
           "p2": 0,
           "unit": "points"
         },
-        "armor": {
-          "p2": 3000,
-          "unit": "points"
-        },
         "attack": {
           "p2": 12600,
           "unit": "points"
@@ -1390,10 +1310,6 @@
           "ms": 4000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 3000,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 208,
@@ -1404,6 +1320,10 @@
           "denominator": 1,
           "numerator": 1050,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 3000,
+          "unit": "points"
         },
         "reward_xp": 196,
         "skill": {
@@ -1495,10 +1415,6 @@
           "p2": 0,
           "unit": "points"
         },
-        "armor": {
-          "p2": 800,
-          "unit": "points"
-        },
         "attack": {
           "p2": 1400,
           "unit": "points"
@@ -1547,10 +1463,6 @@
           "ms": 4000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 800,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 208,
@@ -1561,6 +1473,10 @@
           "denominator": 1,
           "numerator": 1050,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 800,
+          "unit": "points"
         },
         "reward_xp": 15,
         "skill": {
@@ -1652,10 +1568,6 @@
           "p2": 0,
           "unit": "points"
         },
-        "armor": {
-          "p2": 4000,
-          "unit": "points"
-        },
         "attack": {
           "p2": 18200,
           "unit": "points"
@@ -1704,10 +1616,6 @@
           "ms": 4000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 4000,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 208,
@@ -1718,6 +1626,10 @@
           "denominator": 1,
           "numerator": 1050,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 4000,
+          "unit": "points"
         },
         "reward_xp": 405,
         "skill": {
@@ -1809,10 +1721,6 @@
           "p2": 0,
           "unit": "points"
         },
-        "armor": {
-          "p2": 4000,
-          "unit": "points"
-        },
         "attack": {
           "p2": 18200,
           "unit": "points"
@@ -1861,10 +1769,6 @@
           "ms": 4000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 4000,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 208,
@@ -1875,6 +1779,10 @@
           "denominator": 1,
           "numerator": 1050,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 4000,
+          "unit": "points"
         },
         "reward_xp": 405,
         "skill": {
@@ -1966,10 +1874,6 @@
           "p2": 0,
           "unit": "points"
         },
-        "armor": {
-          "p2": 2000,
-          "unit": "points"
-        },
         "attack": {
           "p2": 5000,
           "unit": "points"
@@ -2018,10 +1922,6 @@
           "ms": 4000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 2000,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 208,
@@ -2032,6 +1932,10 @@
           "denominator": 1,
           "numerator": 1050,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 2000,
+          "unit": "points"
         },
         "reward_xp": 44,
         "skill": {
@@ -2123,10 +2027,6 @@
           "p2": 0,
           "unit": "points"
         },
-        "armor": {
-          "p2": 2000,
-          "unit": "points"
-        },
         "attack": {
           "p2": 5000,
           "unit": "points"
@@ -2175,10 +2075,6 @@
           "ms": 4000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 2000,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 208,
@@ -2189,6 +2085,10 @@
           "denominator": 1,
           "numerator": 1050,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 2000,
+          "unit": "points"
         },
         "reward_xp": 44,
         "skill": {
@@ -2280,10 +2180,6 @@
           "p2": 0,
           "unit": "points"
         },
-        "armor": {
-          "p2": 800,
-          "unit": "points"
-        },
         "attack": {
           "p2": 1400,
           "unit": "points"
@@ -2332,10 +2228,6 @@
           "ms": 4000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 800,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 208,
@@ -2346,6 +2238,10 @@
           "denominator": 1,
           "numerator": 1050,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 800,
+          "unit": "points"
         },
         "reward_xp": 15,
         "skill": {
@@ -2437,10 +2333,6 @@
           "p2": 0,
           "unit": "points"
         },
-        "armor": {
-          "p2": 4000,
-          "unit": "points"
-        },
         "attack": {
           "p2": 18200,
           "unit": "points"
@@ -2489,10 +2381,6 @@
           "ms": 4000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 4000,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 208,
@@ -2503,6 +2391,10 @@
           "denominator": 1,
           "numerator": 1050,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 4000,
+          "unit": "points"
         },
         "reward_xp": 405,
         "skill": {
@@ -2594,10 +2486,6 @@
           "p2": 0,
           "unit": "points"
         },
-        "armor": {
-          "p2": 800,
-          "unit": "points"
-        },
         "attack": {
           "p2": 1400,
           "unit": "points"
@@ -2646,10 +2534,6 @@
           "ms": 3000,
           "unit": "ms"
         },
-        "magic_resist": {
-          "p2": 800,
-          "unit": "points"
-        },
         "move_speed": {
           "denominator": 1,
           "numerator": 192,
@@ -2660,6 +2544,10 @@
           "denominator": 1,
           "numerator": 900,
           "unit": "cm"
+        },
+        "resist": {
+          "p2": 800,
+          "unit": "points"
         },
         "reward_xp": 15,
         "skill": {
@@ -3591,7 +3479,7 @@
     {
       "effects": [
         {
-          "adaptive_ratio": {
+          "ap_ratio": {
             "bp": 2500,
             "unit": "ratio"
           },
@@ -3714,7 +3602,6 @@
             "p2": 3000,
             "unit": "points"
           },
-          "damage_type": "Magical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -3791,7 +3678,6 @@
             "p2": 4000,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -3912,7 +3798,6 @@
             "p2": 2000,
             "unit": "points"
           },
-          "damage_type": "Magical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -4111,7 +3996,6 @@
             "p2": 500,
             "unit": "points"
           },
-          "damage_type": "Magical",
           "op": "zone_damage",
           "opcode": 54
         },
@@ -4297,7 +4181,6 @@
             "p2": 1500,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -4442,7 +4325,6 @@
             "p2": 1000,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -4524,7 +4406,6 @@
             "p2": 1500,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -4582,7 +4463,6 @@
             "p2": 2000,
             "unit": "points"
           },
-          "damage_type": "Magical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -4755,7 +4635,6 @@
             "p2": 0,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -4763,7 +4642,7 @@
           "op": "damage",
           "opcode": 1,
           "resist_ratio": {
-            "bp": 5000,
+            "bp": 10000,
             "unit": "ratio"
           }
         },
@@ -4783,7 +4662,7 @@
           "op": "shield",
           "opcode": 2,
           "resist_ratio": {
-            "bp": 7500,
+            "bp": 15000,
             "unit": "ratio"
           }
         },
@@ -4891,7 +4770,6 @@
             "p2": 500,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -4978,7 +4856,6 @@
             "p2": 1000,
             "unit": "points"
           },
-          "damage_type": "Physical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -5432,11 +5309,7 @@
           "op": "self_buff",
           "opcode": 177,
           "stats": {
-            "ArmorFlat": {
-              "p2": 3000,
-              "unit": "points"
-            },
-            "MagicResistFlat": {
+            "ResistFlat": {
               "p2": 3000,
               "unit": "points"
             }
@@ -5689,7 +5562,6 @@
             "p2": 0,
             "unit": "points"
           },
-          "damage_type": "Magical",
           "max_hp_ratio": {
             "bp": 0,
             "unit": "ratio"
@@ -5697,7 +5569,7 @@
           "op": "damage",
           "opcode": 1,
           "resist_ratio": {
-            "bp": 4000,
+            "bp": 8000,
             "unit": "ratio"
           }
         },
@@ -5717,7 +5589,7 @@
           "op": "shield",
           "opcode": 2,
           "resist_ratio": {
-            "bp": 10000,
+            "bp": 20000,
             "unit": "ratio"
           }
         },
@@ -6239,32 +6111,6 @@
       "vocab": [
         "element",
         "shield"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "op": "dual_damage",
-          "opcode": 306
-        },
-        {
-          "momentum": {
-            "p2": 600,
-            "unit": "momentum"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_martial",
-      "native_id": 374,
-      "requires": [
-        "damage"
-      ],
-      "type": "convert",
-      "vocab": [
-        "skill_hit"
       ]
     },
     {
@@ -7293,7 +7139,6 @@
         "bp": 10000,
         "unit": "ratio"
       },
-      "damage_type": "Physical",
       "interval_ms": 1177,
       "target_mode": "Unit"
     },
@@ -7345,7 +7190,7 @@
     },
     {
       "description_key": "build_ap_push.description",
-      "description_text": "位移距离随法强变长，撞击改为魔法伤害并按法强加成；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "位移距离随技能强度变长，撞击伤害按技能强度加成；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_ap_push",
       "id": "build_ap_push",
       "name_key": "build_ap_push.name",
@@ -7372,7 +7217,7 @@
     },
     {
       "description_key": "build_blaze.description",
-      "description_text": "命中附加 [damage.amount] 魔法伤害与 [burn.count] 层灼烧；前摇 +[craft_cost.delay] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害与 [burn.count] 层灼烧；前摇 +[craft_cost.delay] 秒。",
       "icon_id": "icon_build_blaze",
       "id": "build_blaze",
       "name_key": "build_blaze.name",
@@ -7381,7 +7226,7 @@
     },
     {
       "description_key": "build_bleed.description",
-      "description_text": "命中挂一层流血，每 [bleed.interval] 秒跳一次物理伤害，共 [bleed.count] 跳；一个人身上至多三层，可被净化；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中挂一层流血，每 [bleed.interval] 秒跳一次伤害，共 [bleed.count] 跳；一个人身上至多三层，可被净化；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_bleed",
       "id": "build_bleed",
       "name_key": "build_bleed.name",
@@ -7435,7 +7280,7 @@
     },
     {
       "description_key": "build_brace.description",
-      "description_text": "释放后 [self_buff.duration] 秒内护甲 +[self_buff.ArmorFlat]、魔抗 +[self_buff.MagicResistFlat]，期间自身减速 [craft_cost.secondary_ratio]%。",
+      "description_text": "释放后 [self_buff.duration] 秒内抗性 +[self_buff.ResistFlat]，期间自身减速 [craft_cost.secondary_ratio]%。",
       "icon_id": "icon_build_brace",
       "id": "build_brace",
       "name_key": "build_brace.name",
@@ -7444,7 +7289,7 @@
     },
     {
       "description_key": "build_breach.description",
-      "description_text": "命中施加 [breach.count] 层破防，同时降低护甲与魔抗；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中施加 [breach.count] 层破防，降低抗性；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_breach",
       "id": "build_breach",
       "name_key": "build_breach.name",
@@ -7561,7 +7406,7 @@
     },
     {
       "description_key": "build_drain.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害，并从每个敌人身上夺取 [momentum_steal.amount] 劲；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害，并从每个敌人身上夺取 [momentum_steal.amount] 劲；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_drain",
       "id": "build_drain",
       "name_key": "build_drain.name",
@@ -7651,7 +7496,7 @@
     },
     {
       "description_key": "build_gouge.description",
-      "description_text": "命中附加目标当前生命 [hp_damage.ratio]% 加一份生命上限比例的魔法伤害，对野怪至多 [hp_damage.limit] 点；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中附加目标当前生命 [hp_damage.ratio]% 加一份生命上限比例的伤害，对野怪至多 [hp_damage.limit] 点；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_gouge",
       "id": "build_gouge",
       "name_key": "build_gouge.name",
@@ -7669,7 +7514,7 @@
     },
     {
       "description_key": "build_ground_fire.description",
-      "description_text": "留下 [zone.radius] 厘米的火场，持续 [zone.duration] 秒，每跳造成 [zone_damage.amount] 魔法伤害并灼烧 [zone_burn.count] 层；消耗 +[craft_cost.amount] 劲，前摇 +[craft_cost.delay] 秒。",
+      "description_text": "留下 [zone.radius] 厘米的火场，持续 [zone.duration] 秒，每跳造成 [zone_damage.amount] 伤害并灼烧 [zone_burn.count] 层；消耗 +[craft_cost.amount] 劲，前摇 +[craft_cost.delay] 秒。",
       "icon_id": "icon_build_ground_fire",
       "id": "build_ground_fire",
       "name_key": "build_ground_fire.name",
@@ -7687,7 +7532,7 @@
     },
     {
       "description_key": "build_heavy.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害并击退 [knockback.distance] 厘米；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中附加 [damage.amount] 伤害并击退 [knockback.distance] 厘米；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_heavy",
       "id": "build_heavy",
       "name_key": "build_heavy.name",
@@ -7741,7 +7586,7 @@
     },
     {
       "description_key": "build_iron_head.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害；释放时获得 [shield.amount] 护盾，持续 [shield.duration] 秒，两者都随护甲与魔抗之和增长；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害；释放时获得 [shield.amount] 护盾，持续 [shield.duration] 秒，两者都随抗性增长；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_iron_head",
       "id": "build_iron_head",
       "name_key": "build_iron_head.name",
@@ -7768,7 +7613,7 @@
     },
     {
       "description_key": "build_leech.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害，技能伤害的 [skill_lifesteal.ratio]% 回复生命；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中附加 [damage.amount] 伤害，技能伤害的 [skill_lifesteal.ratio]% 回复生命；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_leech",
       "id": "build_leech",
       "name_key": "build_leech.name",
@@ -7809,15 +7654,6 @@
       "id": "build_lucky",
       "name_key": "build_lucky.name",
       "name_text": "手气正旺",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "build_martial.description",
-      "description_text": "这个技能的自适应伤害同时按攻击结算物理部分、按法强结算魔法部分；消耗 +[craft_cost.amount] 劲。",
-      "icon_id": "icon_build_martial",
-      "id": "build_martial",
-      "name_key": "build_martial.name",
-      "name_text": "文武双全",
       "namespace": "DemoContent"
     },
     {
@@ -7894,7 +7730,7 @@
     },
     {
       "description_key": "build_quick_brain.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害；每命中一人回劲，数额为你技能急速的 [stat_scale.ratio]%；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害；每命中一人回劲，数额为你技能急速的 [stat_scale.ratio]%；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_quick_brain",
       "id": "build_quick_brain",
       "name_key": "build_quick_brain.name",
@@ -7921,7 +7757,7 @@
     },
     {
       "description_key": "build_recoil.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害，随后向远离目标的方向后撤 [dash_back.distance] 厘米；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害，随后向远离目标的方向后撤 [dash_back.distance] 厘米；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_recoil",
       "id": "build_recoil",
       "name_key": "build_recoil.name",
@@ -7948,7 +7784,7 @@
     },
     {
       "description_key": "build_rot.description",
-      "description_text": "命中附加 [damage.amount] 魔法伤害并使敌人挂上馊；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中附加 [damage.amount] 伤害并使敌人挂上馊；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_rot",
       "id": "build_rot",
       "name_key": "build_rot.name",
@@ -8038,7 +7874,7 @@
     },
     {
       "description_key": "build_soft_hard.description",
-      "description_text": "命中附加 [damage.amount] 魔法伤害；释放时获得 [shield.amount] 护盾，持续 [shield.duration] 秒，两者都随护甲与魔抗之和增长；这段时间受到的硬控只剩 [control_guard.ratio]%；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害；释放时获得 [shield.amount] 护盾，持续 [shield.duration] 秒，两者都随抗性增长；这段时间受到的硬控只剩 [control_guard.ratio]%；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_soft_hard",
       "id": "build_soft_hard",
       "name_key": "build_soft_hard.name",
@@ -8047,7 +7883,7 @@
     },
     {
       "description_key": "build_spark.description",
-      "description_text": "命中附加 [damage.amount] 魔法伤害并使敌人带电；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中附加 [damage.amount] 伤害并使敌人带电；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_spark",
       "id": "build_spark",
       "name_key": "build_spark.name",
@@ -8065,7 +7901,7 @@
     },
     {
       "description_key": "build_swap.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害，并与第一个被命中的人互换位置；对方站稳时整次失败；每个技能只能装一张；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害，并与第一个被命中的人互换位置；对方站稳时整次失败；每个技能只能装一张；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_swap",
       "id": "build_swap",
       "name_key": "build_swap.name",
@@ -8155,7 +7991,7 @@
     },
     {
       "description_key": "build_wise_up.description",
-      "description_text": "释放后 [self_buff.duration] 秒内法强 +[self_buff.APBonusRatio]%；前摇 +[craft_cost.delay] 秒。",
+      "description_text": "释放后 [self_buff.duration] 秒内技能强度 +[self_buff.APBonusRatio]%；前摇 +[craft_cost.delay] 秒。",
       "icon_id": "icon_build_wise_up",
       "id": "build_wise_up",
       "name_key": "build_wise_up.name",
@@ -8164,7 +8000,7 @@
     },
     {
       "description_key": "burn.description",
-      "description_text": "身上着火了：持续受到魔法伤害，层数越多烧得越疼；每层各烧各的，到时间各自熄灭。",
+      "description_text": "身上着火了：持续受到伤害，层数越多烧得越疼；每层各烧各的，到时间各自熄灭。",
       "icon_id": "icon_burn",
       "id": "burn",
       "name_key": "burn.name",
@@ -8281,7 +8117,7 @@
     },
     {
       "description_key": "card_head_down.description",
-      "description_text": "冲刺距离 +[dash_ram.ratio]%；撞到的敌人受到 [dash_ram.amount] 物理伤害并被撞开 [dash_ram.distance] 厘米。",
+      "description_text": "冲刺距离 +[dash_ram.ratio]%；撞到的敌人受到 [dash_ram.amount] 伤害并被撞开 [dash_ram.distance] 厘米。",
       "icon_id": "icon_card_head_down",
       "id": "card_head_down",
       "name_key": "card_head_down.name",
@@ -8299,7 +8135,7 @@
     },
     {
       "description_key": "card_held_breath.description",
-      "description_text": "这个技能命中时消耗你身上护盾的 [shield_spend.ratio]%，变成同样类型的等量伤害；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "这个技能命中时消耗你身上护盾的 [shield_spend.ratio]%，变成等量伤害；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_card_held_breath",
       "id": "card_held_breath",
       "name_key": "card_held_breath.name",
@@ -8326,7 +8162,7 @@
     },
     {
       "description_key": "card_kill_streak.description",
-      "description_text": "每次击杀参赛者，本局攻击力 +[kill_growth.ADFlat]、法强 +[kill_growth.APFlat]；助攻给 [kill_growth.ratio]%。",
+      "description_text": "每次击杀参赛者，本局攻击力 +[kill_growth.ADFlat]、技能强度 +[kill_growth.APFlat]；助攻给 [kill_growth.ratio]%。",
       "icon_id": "icon_card_kill_streak",
       "id": "card_kill_streak",
       "name_key": "card_kill_streak.name",
@@ -8434,7 +8270,7 @@
     },
     {
       "description_key": "card_skate_blade.description",
-      "description_text": "敌人在冰面滑行或被推开每移动 [skate_blade.distance] 厘米受 [skate_blade.amount] 自适应伤害；你在任何冰面上攻速 +[skate_blade.AttackSpeedBonusRatio]% 且移速 +[skate_blade.MoveSpeedBonusRatio]%。",
+      "description_text": "敌人在冰面滑行或被推开每移动 [skate_blade.distance] 厘米受 [skate_blade.amount] 伤害；你在任何冰面上攻速 +[skate_blade.AttackSpeedBonusRatio]% 且移速 +[skate_blade.MoveSpeedBonusRatio]%。",
       "icon_id": "icon_card_skate_blade",
       "id": "card_skate_blade",
       "name_key": "card_skate_blade.name",
@@ -8452,7 +8288,7 @@
     },
     {
       "description_key": "card_spellblade_echo.description",
-      "description_text": "施放技能后 [spellblade_echo.duration] 秒内接下来 [spellblade_echo.count] 次普攻挥出 [spellblade_echo.radius] 厘米剑气，造成法强 [spellblade_echo.ratio]% 的魔法伤害并附带该技能元素。",
+      "description_text": "施放技能后 [spellblade_echo.duration] 秒内接下来 [spellblade_echo.count] 次普攻挥出 [spellblade_echo.radius] 厘米剑气，造成技能强度 [spellblade_echo.ratio]% 的伤害并附带该技能元素。",
       "icon_id": "icon_card_spellblade_echo",
       "id": "card_spellblade_echo",
       "name_key": "card_spellblade_echo.name",
@@ -8470,7 +8306,7 @@
     },
     {
       "description_key": "card_thick_hide.description",
-      "description_text": "每点护甲给你 [armor_to_hp.amount] 生命上限。",
+      "description_text": "每点抗性给你 [armor_to_hp.amount] 生命上限。",
       "icon_id": "icon_card_thick_hide",
       "id": "card_thick_hide",
       "name_key": "card_thick_hide.name",
@@ -8669,7 +8505,7 @@
     },
     {
       "description_key": "exposed.description",
-      "description_text": "护甲或魔抗被削了：一段时间内受到的物理伤害或魔法伤害更高。",
+      "description_text": "抗性被削了：一段时间内受到的伤害更高。",
       "icon_id": "icon_exposed",
       "id": "exposed",
       "name_key": "exposed.name",
@@ -9137,7 +8973,7 @@
     },
     {
       "description_key": "stat_brains.description",
-      "description_text": "每点法术强度 +[per_point.APFlat]、技能急速 +[per_point.CooldownHasteFlat]、交战时劲回复 +[per_point.MomentumRegenFlat]/秒。",
+      "description_text": "每点技能强度 +[per_point.APFlat]、技能急速 +[per_point.CooldownHasteFlat]、交战时劲回复 +[per_point.MomentumRegenFlat]/秒。",
       "icon_id": "icon_stat_brains",
       "id": "stat_brains",
       "name_key": "stat_brains.name",
@@ -9164,7 +9000,7 @@
     },
     {
       "description_key": "stat_thick_skin.description",
-      "description_text": "每点护甲和魔抗各 +[per_point.ArmorFlat]。",
+      "description_text": "每点抗性 +[per_point.ResistFlat]。",
       "icon_id": "icon_stat_thick_skin",
       "id": "stat_thick_skin",
       "name_key": "stat_thick_skin.name",
@@ -10471,22 +10307,6 @@
       "p2": 0,
       "unit": "points"
     },
-    "STAT.Armor.Base": {
-      "p2": 1800,
-      "unit": "points"
-    },
-    "STAT.Armor.Max": {
-      "p2": 100000,
-      "unit": "points"
-    },
-    "STAT.Armor.Min": {
-      "p2": 0,
-      "unit": "points"
-    },
-    "STAT.Armor.PerLevel": {
-      "p2": 200,
-      "unit": "points"
-    },
     "STAT.AttackRange.Max": {
       "denominator": 1,
       "numerator": 1000,
@@ -10552,22 +10372,6 @@
       "numerator": 3,
       "unit": "hp/s"
     },
-    "STAT.MagicResist.Base": {
-      "p2": 1800,
-      "unit": "points"
-    },
-    "STAT.MagicResist.Max": {
-      "p2": 100000,
-      "unit": "points"
-    },
-    "STAT.MagicResist.Min": {
-      "p2": 0,
-      "unit": "points"
-    },
-    "STAT.MagicResist.PerLevel": {
-      "p2": 200,
-      "unit": "points"
-    },
     "STAT.MaxHP.Base": {
       "p2": 86000,
       "unit": "hp"
@@ -10593,6 +10397,22 @@
       "denominator": 5,
       "numerator": 692,
       "unit": "cm/s"
+    },
+    "STAT.Resist.Base": {
+      "p2": 1800,
+      "unit": "points"
+    },
+    "STAT.Resist.Max": {
+      "p2": 100000,
+      "unit": "points"
+    },
+    "STAT.Resist.Min": {
+      "p2": 0,
+      "unit": "points"
+    },
+    "STAT.Resist.PerLevel": {
+      "p2": 200,
+      "unit": "points"
     },
     "TURF.CooldownSec": {
       "ms": 12000,
@@ -11200,11 +11020,7 @@
       "id": "stat_thick_skin",
       "native_id": 28,
       "per_point": {
-        "ArmorFlat": {
-          "p2": 350,
-          "unit": "points"
-        },
-        "MagicResistFlat": {
+        "ResistFlat": {
           "p2": 350,
           "unit": "points"
         }

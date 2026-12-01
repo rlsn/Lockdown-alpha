@@ -263,9 +263,8 @@ ELDGrowthReason ALDCombatDirector::DevSetAttribute(const FGuid& Contender, bool 
         return ELDGrowthReason::AuthorityFault;
     }
     const FLDProjectedAttributes& Final = Record->Projection.Final;
-    Detail = FString::Printf(TEXT("dev layer: %s; max hp %lld, ad %lld, ap %lld, armor %lld, mr %lld P2"),
-        *Describe(Record->Build.DevBonuses), Final.MaxHPP2, Final.ADP2, Final.APP2, Final.ArmorP2,
-        Final.MagicResistP2);
+    Detail = FString::Printf(TEXT("dev layer: %s; max hp %lld, ad %lld, ap %lld, resist %lld P2"),
+        *Describe(Record->Build.DevBonuses), Final.MaxHPP2, Final.ADP2, Final.APP2, Final.ResistP2);
     return ELDGrowthReason::None;
 }
 

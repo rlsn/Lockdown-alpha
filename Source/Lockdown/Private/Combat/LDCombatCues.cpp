@@ -48,7 +48,8 @@ ELDObservedHitLook LDCombatCues::ClassifyHit(const FLDCombatHit& Hit)
     if (Hit.BurnStacks>0 || Hit.CardBurnStacks>0) { return ELDObservedHitLook::Fire; }
     if (Hit.CarriesElement(ELDCombatElement::Shock)) { return ELDObservedHitLook::Electric; }
     if (Hit.CarriesElement(ELDCombatElement::Water)) { return ELDObservedHitLook::Water; }
-    return Hit.DamageType==ELDDemoDamageType::Magical ? ELDObservedHitLook::Magic : ELDObservedHitLook::None;
+    // By source: an element reaction glows; a basic attack, a skill and every other hit keep the plain look.
+    return Hit.ReactionKind!=ELDCombatReaction::None ? ELDObservedHitLook::Magic : ELDObservedHitLook::None;
 }
 
 uint8 LDCombatCues::ClassifyImpact(bool bCritical, int64 ShieldBeforeP2, const FLDDamageEvaluation& Damage)

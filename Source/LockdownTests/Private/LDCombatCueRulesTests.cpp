@@ -151,8 +151,8 @@ bool FLDCombatCueSelectionTest::RunTest(const FString& Parameters)
         || Indirect(&FLDCombatHit::bReflect));
 
     FLDCombatHit Elemental;
-    Elemental.DamageType=ELDDemoDamageType::Magical;
-    TestEqual(TEXT("An unmarked magical hit has a magic look"), LDCombatCues::ClassifyHit(Elemental), ELDObservedHitLook::Magic);
+    Elemental.ReactionKind=ELDCombatReaction::Freeze;
+    TestEqual(TEXT("A reaction hit without an element payload has the reaction look"), LDCombatCues::ClassifyHit(Elemental), ELDObservedHitLook::Magic);
     Elemental.BurnStacks=1;
     TestEqual(TEXT("Burn payload marks a fire hit"), LDCombatCues::ClassifyHit(Elemental), ELDObservedHitLook::Fire);
     Elemental.BurnStacks=0;
@@ -161,8 +161,8 @@ bool FLDCombatCueSelectionTest::RunTest(const FString& Parameters)
     Elemental.NativeElements|=LDCombatElements::Bit(ELDCombatElement::Shock);
     TestEqual(TEXT("Shock payload remains identifiable when paired with wet"), LDCombatCues::ClassifyHit(Elemental), ELDObservedHitLook::Electric);
     Elemental.NativeElements=0;
-    Elemental.DamageType=ELDDemoDamageType::Physical;
-    TestEqual(TEXT("An unmarked physical hit remains generic"), LDCombatCues::ClassifyHit(Elemental), ELDObservedHitLook::None);
+    Elemental.ReactionKind=ELDCombatReaction::None;
+    TestEqual(TEXT("An unmarked hit remains generic"), LDCombatCues::ClassifyHit(Elemental), ELDObservedHitLook::None);
 
     FLDDamageEvaluation Damage;
     Damage.DamageP2=100;

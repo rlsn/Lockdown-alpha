@@ -17,8 +17,7 @@ uint8 RingBonusAttribute(ELDDemoBonusStat Bonus)
     case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return uint8(A::AD);
     case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return uint8(A::AP);
     case ELDDemoBonusStat::MaxHPFlat: return uint8(A::MaxHP);
-    case ELDDemoBonusStat::ArmorFlat: return uint8(A::Armor);
-    case ELDDemoBonusStat::MagicResistFlat: return uint8(A::MagicResist);
+    case ELDDemoBonusStat::ResistFlat: return uint8(A::Resist);
     case ELDDemoBonusStat::CooldownHasteFlat: return uint8(A::CooldownHaste);
     case ELDDemoBonusStat::AttackRangeCmFlat: return uint8(A::AttackRange);
     case ELDDemoBonusStat::AttackSpeedBonusRatio: return uint8(A::AttackSpeed);

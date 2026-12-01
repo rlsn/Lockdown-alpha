@@ -542,7 +542,6 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             Zone.BaseP2=Damage->BaseP2;
             Zone.ADRatioBp=Damage->ADRatioBp;
             Zone.APRatioBp=Damage->APRatioBp;
-            Zone.DamageType=Damage->DamageType;
         }
         // zone_steady (any card of the skill): its owner resists displacement inside every zone of the release.
         if (const FLDDemoEffectDefinition* Steady=FindOp(Values,ELDDemoEffectOp::ZoneSteady)) { Zone.SteadyKeepBp=Steady->RatioBp; }
@@ -621,7 +620,6 @@ bool ALDCombatDirector::EmitZonePulse(const FLDCombatZone& Zone, FString& Error)
         Hit.APRatioBp=Zone.APRatioBp;
         Hit.SourceADP2=Zone.SourceADP2;
         Hit.SourceAPP2=Zone.SourceAPP2;
-        Hit.DamageType=Zone.DamageType;
         Hit.bPeriodic=true;
         Hit.bDirectAbilityDamage=Zone.bDamage;
         Hit.PackageScaleBp=Zone.PackageScaleBp;

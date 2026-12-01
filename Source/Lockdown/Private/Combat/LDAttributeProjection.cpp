@@ -23,8 +23,7 @@ const TCHAR* AttributeName(EAttribute Attribute)
     case EAttribute::MaxHP: return TEXT("MaxHP");
     case EAttribute::AD: return TEXT("AD");
     case EAttribute::AP: return TEXT("AP");
-    case EAttribute::Armor: return TEXT("Armor");
-    case EAttribute::MagicResist: return TEXT("MagicResist");
+    case EAttribute::Resist: return TEXT("Resist");
     case EAttribute::AttackSpeed: return TEXT("AttackSpeed");
     case EAttribute::MoveSpeed: return TEXT("MoveSpeed");
     case EAttribute::AttackRange: return TEXT("AttackRange");
@@ -51,8 +50,7 @@ bool StatTarget(ELDDemoBonusStat Stat, EAttribute& Attribute, bool& bRatio, bool
     case ELDDemoBonusStat::ADFlat: Attribute = EAttribute::AD; return true;
     case ELDDemoBonusStat::APFlat: Attribute = EAttribute::AP; return true;
     case ELDDemoBonusStat::MaxHPFlat: Attribute = EAttribute::MaxHP; return true;
-    case ELDDemoBonusStat::ArmorFlat: Attribute = EAttribute::Armor; return true;
-    case ELDDemoBonusStat::MagicResistFlat: Attribute = EAttribute::MagicResist; return true;
+    case ELDDemoBonusStat::ResistFlat: Attribute = EAttribute::Resist; return true;
     case ELDDemoBonusStat::CooldownHasteFlat: Attribute = EAttribute::CooldownHaste; return true;
     case ELDDemoBonusStat::AttackRangeCmFlat: Attribute = EAttribute::AttackRange; return true;
     case ELDDemoBonusStat::AttackSpeedBonusRatio: Attribute = EAttribute::AttackSpeed; bRatio = bBasisPoints = true; return true;
@@ -146,7 +144,7 @@ private:
             && Progression.MaxLevel >= 1
             && P.AttackSpeedPerLevelBp >= 0 && P.CritChanceBaseBp >= 0
             && P.CooldownHasteBaseP2 >= 0 && P.CooldownHasteMaxP2 >= 0;
-        for (const FLDDemoP2Bounds* Bounds : {&P.MaxHP, &P.AD, &P.AP, &P.Armor, &P.MagicResist})
+        for (const FLDDemoP2Bounds* Bounds : {&P.MaxHP, &P.AD, &P.AP, &P.Resist})
         {
             bSupported &= Bounds->BaseP2 >= 0 && Bounds->PerLevelP2 >= 0 && Bounds->MinP2 <= Bounds->MaxP2;
         }
@@ -283,8 +281,8 @@ private:
             const FString Field = FString::Printf(TEXT("CardGrowth[%d]"), Index);
             // D09 grows the move speed ratio and A13 grows the attack speed ratio; every other growth is flat.
             const bool bKnown = Bonus.Stat == ELDDemoBonusStat::MaxHPFlat || Bonus.Stat == ELDDemoBonusStat::ADFlat
-                || Bonus.Stat == ELDDemoBonusStat::APFlat || Bonus.Stat == ELDDemoBonusStat::ArmorFlat
-                || Bonus.Stat == ELDDemoBonusStat::MagicResistFlat || Bonus.Stat == ELDDemoBonusStat::MoveSpeedBonusRatio
+                || Bonus.Stat == ELDDemoBonusStat::APFlat || Bonus.Stat == ELDDemoBonusStat::ResistFlat
+                || Bonus.Stat == ELDDemoBonusStat::MoveSpeedBonusRatio
                 || Bonus.Stat == ELDDemoBonusStat::AttackSpeedBonusRatio;
             if (!bKnown || Bonus.Amount < 0 || Build.CardGrowth.FilterByPredicate(
                 [&Bonus](const FLDDemoStatBonus& Other) { return Other.Stat == Bonus.Stat; }).Num() != 1)
@@ -295,7 +293,7 @@ private:
         return true;
     }
 
-    // The grow cards' match growth, then Y13: every point of the projected armor (before the clamp) adds its copies'
+    // The grow cards' match growth, then Y13: every point of the projected resistance (before the clamp) adds its copies'
     // max HP to the Cards term.
     bool AccumulateCards()
     {
@@ -307,13 +305,13 @@ private:
                 return false;
             }
         }
-        int64 HPPerArmorP2 = 0, ADPerBonusArmorBp = 0;
+        int64 HPPerResistP2 = 0, ADPerBonusResistBp = 0;
         for (const FResolvedCard& Row : Cards)
         {
             for (const FLDDemoEffectDefinition& Effect : Row.Effects)
             {
-                HPPerArmorP2 += Effect.GetOp() == ELDDemoEffectOp::ArmorToHp ? Effect.BaseP2 : 0;
-                ADPerBonusArmorBp += Effect.GetOp() == ELDDemoEffectOp::ArmorToAd ? Effect.RatioBp : 0;
+                HPPerResistP2 += Effect.GetOp() == ELDDemoEffectOp::ArmorToHp ? Effect.BaseP2 : 0;
+                ADPerBonusResistBp += Effect.GetOp() == ELDDemoEffectOp::ArmorToAd ? Effect.RatioBp : 0;
                 if (Effect.GetOp() == ELDDemoEffectOp::SkillCrit)
                 {
                     for (const FLDDemoStatBonus& Bonus : Effect.Stats)
@@ -339,27 +337,27 @@ private:
                 }
             }
         }
-        if (HPPerArmorP2 > 0)
+        if (HPPerResistP2 > 0)
         {
-            const FAttributeSum& Armor = Sums[int32(EAttribute::Armor)];
-            const FExact Flat = Numbers.Add(Numbers.Add(Numbers.Add(Armor.Level.Flat, Armor.Choices.Flat), Armor.Cards.Flat), Armor.Dev.Flat);
-            const FExact Ratio = Numbers.Add(Numbers.Add(Numbers.Add(Armor.Level.Ratio, Armor.Choices.Ratio), Armor.Cards.Ratio), Armor.Dev.Ratio);
-            const FExact Value = Numbers.Mul(Numbers.Add(Armor.Base, Flat), Numbers.Add(One, Ratio));
+            const FAttributeSum& Resist = Sums[int32(EAttribute::Resist)];
+            const FExact Flat = Numbers.Add(Numbers.Add(Numbers.Add(Resist.Level.Flat, Resist.Choices.Flat), Resist.Cards.Flat), Resist.Dev.Flat);
+            const FExact Ratio = Numbers.Add(Numbers.Add(Numbers.Add(Resist.Level.Ratio, Resist.Choices.Ratio), Resist.Cards.Ratio), Resist.Dev.Ratio);
+            const FExact Value = Numbers.Mul(Numbers.Add(Resist.Base, Flat), Numbers.Add(One, Ratio));
             FTermSum& HP = Sums[int32(EAttribute::MaxHP)].Cards;
-            HP.Flat = Numbers.Add(HP.Flat, Numbers.Mul(Value, Numbers.Value(HPPerArmorP2, 100)));
+            HP.Flat = Numbers.Add(HP.Flat, Numbers.Mul(Value, Numbers.Value(HPPerResistP2, 100)));
         }
-        // armor_to_ad: every point of bonus armor (the projected armor above the base and level armor, before the clamp)
-        // adds its copies' share of a point to the AD Cards term. The conversions here read armor and AP, which no conversion
+        // armor_to_ad: every point of bonus resistance (the projected resistance above the base and level resistance, before the clamp)
+        // adds its copies' share of a point to the AD Cards term. The conversions here read resistance and AP, which no conversion
         // writes, and write max HP, AD and attack speed, which none reads, so the order is fixed and no conversion loops.
-        if (ADPerBonusArmorBp > 0)
+        if (ADPerBonusResistBp > 0)
         {
-            const FAttributeSum& Armor = Sums[int32(EAttribute::Armor)];
-            const FExact Own = Numbers.Add(Armor.Base, Armor.Level.Flat);
-            const FExact Bonus = Numbers.Add(Numbers.Add(Armor.Choices.Flat, Armor.Cards.Flat), Armor.Dev.Flat);
-            const FExact Ratio = Numbers.Add(Numbers.Add(Numbers.Add(Armor.Level.Ratio, Armor.Choices.Ratio), Armor.Cards.Ratio), Armor.Dev.Ratio);
-            const FExact BonusArmor = Numbers.Add(Numbers.Mul(Bonus, Numbers.Add(One, Ratio)), Numbers.Mul(Own, Ratio));
+            const FAttributeSum& Resist = Sums[int32(EAttribute::Resist)];
+            const FExact Own = Numbers.Add(Resist.Base, Resist.Level.Flat);
+            const FExact Bonus = Numbers.Add(Numbers.Add(Resist.Choices.Flat, Resist.Cards.Flat), Resist.Dev.Flat);
+            const FExact Ratio = Numbers.Add(Numbers.Add(Numbers.Add(Resist.Level.Ratio, Resist.Choices.Ratio), Resist.Cards.Ratio), Resist.Dev.Ratio);
+            const FExact BonusResist = Numbers.Add(Numbers.Mul(Bonus, Numbers.Add(One, Ratio)), Numbers.Mul(Own, Ratio));
             FTermSum& AD = Sums[int32(EAttribute::AD)].Cards;
-            AD.Flat = Numbers.Add(AD.Flat, Numbers.Mul(BonusArmor, Numbers.Value(ADPerBonusArmorBp, 10000)));
+            AD.Flat = Numbers.Add(AD.Flat, Numbers.Mul(BonusResist, Numbers.Value(ADPerBonusResistBp, 10000)));
         }
         // card_brain_speed: every full ap_step of projected AP adds attack_speed_ratio to AttackSpeed Cards.Ratio.
         {
@@ -422,7 +420,7 @@ private:
         const FPointGrowth PointGrowth[] =
         {
             {EAttribute::MaxHP, &P.MaxHP}, {EAttribute::AD, &P.AD},
-            {EAttribute::AP, &P.AP}, {EAttribute::Armor, &P.Armor}, {EAttribute::MagicResist, &P.MagicResist},
+            {EAttribute::AP, &P.AP}, {EAttribute::Resist, &P.Resist},
         };
         for (const FPointGrowth& Row : PointGrowth)
         {
@@ -540,9 +538,7 @@ private:
         case EAttribute::MaxHP: return StoreScaled(Value, 100, P.MaxHP.MinP2, P.MaxHP.MaxP2, Final.MaxHPP2, Field);
         case EAttribute::AD: return StoreScaled(Value, 100, P.AD.MinP2, P.AD.MaxP2, Final.ADP2, Field);
         case EAttribute::AP: return StoreScaled(Value, 100, P.AP.MinP2, P.AP.MaxP2, Final.APP2, Field);
-        case EAttribute::Armor: return StoreScaled(Value, 100, P.Armor.MinP2, P.Armor.MaxP2, Final.ArmorP2, Field);
-        case EAttribute::MagicResist:
-            return StoreScaled(Value, 100, P.MagicResist.MinP2, P.MagicResist.MaxP2, Final.MagicResistP2, Field);
+        case EAttribute::Resist: return StoreScaled(Value, 100, P.Resist.MinP2, P.Resist.MaxP2, Final.ResistP2, Field);
         case EAttribute::AttackSpeed: return StoreRational(Value, Final.AttackSpeed, Field);
         case EAttribute::MoveSpeed: return StoreRational(Value, Final.MoveSpeedCmPerSec, Field);
         case EAttribute::AttackRange:
@@ -580,8 +576,7 @@ private:
         case EAttribute::MaxHP: Points(P.MaxHP); break;
         case EAttribute::AD: Points(P.AD); break;
         case EAttribute::AP: Points(P.AP); break;
-        case EAttribute::Armor: Points(P.Armor); break;
-        case EAttribute::MagicResist: Points(P.MagicResist); break;
+        case EAttribute::Resist: Points(P.Resist); break;
         case EAttribute::AttackSpeed:
         {
             FLDDemoRational MaxAS = P.AttackSpeed.Max;
@@ -718,8 +713,7 @@ FExact FinalValue(EAttribute Attribute, const FLDProjectedAttributes& Final, FNu
     case EAttribute::MaxHP: return N.Value(Final.MaxHPP2, 100);
     case EAttribute::AD: return N.Value(Final.ADP2, 100);
     case EAttribute::AP: return N.Value(Final.APP2, 100);
-    case EAttribute::Armor: return N.Value(Final.ArmorP2, 100);
-    case EAttribute::MagicResist: return N.Value(Final.MagicResistP2, 100);
+    case EAttribute::Resist: return N.Value(Final.ResistP2, 100);
     case EAttribute::AttackSpeed: return N.Value(Final.AttackSpeed);
     case EAttribute::MoveSpeed: return N.Value(Final.MoveSpeedCmPerSec);
     case EAttribute::AttackRange: return N.Value(Final.AttackRangeCm);
@@ -872,9 +866,7 @@ FLDAttributeProjectionResult ApplyTemporary(const FLDAttributeProjection& Build,
         {
         case EAttribute::AD: bStored = FloorScaled(Value, 100, P.AD.MinP2, P.AD.MaxP2, Final.ADP2, bClamped, N); break;
         case EAttribute::AP: bStored = FloorScaled(Value, 100, P.AP.MinP2, P.AP.MaxP2, Final.APP2, bClamped, N); break;
-        case EAttribute::Armor: bStored = FloorScaled(Value, 100, P.Armor.MinP2, P.Armor.MaxP2, Final.ArmorP2, bClamped, N); break;
-        case EAttribute::MagicResist:
-            bStored = FloorScaled(Value, 100, P.MagicResist.MinP2, P.MagicResist.MaxP2, Final.MagicResistP2, bClamped, N); break;
+        case EAttribute::Resist: bStored = FloorScaled(Value, 100, P.Resist.MinP2, P.Resist.MaxP2, Final.ResistP2, bClamped, N); break;
         case EAttribute::CooldownHaste:
             bStored = FloorScaled(Value, 100, 0, P.CooldownHasteMaxP2, Final.CooldownHasteP2, bClamped, N); break;
         case EAttribute::CritChance: bStored = FloorScaled(Value, 10000, 0, 10000, Final.CritChanceBp, bClamped, N); break;

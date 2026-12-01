@@ -124,9 +124,8 @@ namespace LDSkillCraft
         ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed);
 
     // Folds one installed copy's level-grown effects into the host's terms:
-    //   damage               one component per kind, each resolved on its own: the face's adaptive package (cards with
-    //                        an adaptive ratio join it), one physical and one magical component (base and ratios add);
-    //   zone_damage          base and every ratio add into the one package; differing types make it magical;
+    //   damage               base and every ratio add into the face's one package, resolved as one hit;
+    //   zone_damage          base and every ratio add into the one package;
     //   burn/breach          stacks add;
     //   slow                 the strongest ratio, durations add;
     //   stun                 durations add (the shared control diminishing still applies when it lands);

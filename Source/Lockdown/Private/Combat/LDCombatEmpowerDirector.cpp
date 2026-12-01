@@ -311,10 +311,8 @@ bool ALDCombatDirector::EmpowerShieldBurst(FLDBodyCombatState& Body, const FLDDe
         Blast.Source=Exit;
         Blast.HitClass=ELDCombatHitClass::Ability;
         Blast.BaseP2=Burst.BaseP2;
-        Blast.DamageType=ELDDemoDamageType::Magical;
         Blast.bFromShieldTrigger=true;
         Blast.EmpowerSerial=FMath::Max(Serial,1);
-        if (!StampSourceTerms(Body,Blast,Error)) { return false; }
     }
     return true;
 }

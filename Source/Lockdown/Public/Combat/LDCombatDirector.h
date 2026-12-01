@@ -673,19 +673,16 @@ struct FLDCombatHit
     FGuid CreditOwner;
     FLDCombatSourceRef Source;
     ELDCombatHitClass HitClass=ELDCombatHitClass::None;
-    int64 BaseP2=0, ADRatioBp=0, APRatioBp=0, AdaptiveRatioBp=0;
-    ELDDemoDamageType DamageType=ELDDemoDamageType::Physical;
-    int64 SourceADP2=0, SourceAPP2=0, SourceBonusADP2=0;
+    int64 BaseP2=0, ADRatioBp=0, APRatioBp=0;
+    int64 SourceADP2=0, SourceAPP2=0;
     // Coefficient of the source's max HP and that max HP snapshotted at release.
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
     // slide_on: the struck body slides this much further along a push or pull after it.
     double KnockbackSlideCm=0;
-    // push_crash: a push stopped by a body stuns both for KnockbackBodyStunMs (the impact damage hits both); impact_magic:
-    // the impact damage is magical. push_transfer: a body the push runs into takes KnockbackTransferBp of the push left;
+    // push_crash: a push stopped by a body stuns both for KnockbackBodyStunMs (the impact damage hits both). push_transfer: a body the push runs into takes KnockbackTransferBp of the push left;
     // push_rebound: a wall turns the push back along its normal at KnockbackReboundBp, KnockbackRebounds more times.
     int64 KnockbackBodyStunMs=0, KnockbackTransferBp=0, KnockbackReboundBp=0;
     int32 KnockbackRebounds=0;
-    bool bImpactMagic=false;
     // demolish: bags take DemolishBp of this hit; the release's area ends enemy traps and zones.
     int64 DemolishBp=0;
     // tether: the first body the release strikes is tied to its caster (FLDCombatTether).
@@ -693,15 +690,12 @@ struct FLDCombatHit
     double TetherLengthCm=0, TetherBreakCm=0;
     // tally_double: the release marks each body it strikes once (FLDBodyCombatState::TallyDoubleMarks).
     bool bTallyDouble=false;
-    // bleed: the physical damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
+    // bleed: the damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
     int64 BleedBaseP2=0, BleedADRatioBp=0, BleedIntervalMs=0;
     int32 BleedTicks=0;
     // hp_damage: shares of the struck body's own max HP and current HP (LDSkillCraft::PercentHealthP2), at most
     // TargetHPCapP2 on a body that is not a contender.
     int64 TargetMaxHPRatioBp=0, TargetHPRatioBp=0, TargetHPCapP2=0;
-    // Damage components after the first (a crafted skill's physical and magical card damage): each resolves on its own
-    // against its own resistance and joins this hit's totals (ApplyHit); a critical hit doubles only physical ones.
-    TArray<FLDDemoEffectDefinition> ExtraDamage;
     bool bCritical=false;
     int64 RootDurationMs=0;
     int64 SlowBp=0, SlowDurationMs=0;
@@ -928,9 +922,8 @@ struct FLDCombatProjectile
     FGuid SourceEntity;
     FGuid CreditOwner;
     FLDCombatSourceRef Source;
-    int64 BaseP2=0, ADRatioBp=0, APRatioBp=0, AdaptiveRatioBp=0;
-    ELDDemoDamageType DamageType=ELDDemoDamageType::Magical;
-    int64 SourceADP2=0, SourceAPP2=0, SourceBonusADP2=0;
+    int64 BaseP2=0, ADRatioBp=0, APRatioBp=0;
+    int64 SourceADP2=0, SourceAPP2=0;
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
     FVector OriginCm=FVector::ZeroVector;
     FVector Direction=FVector::ZeroVector;
@@ -989,7 +982,6 @@ struct FLDCombatZone
     bool bDamage=false;
     int64 PulseSlowBp=0, PulseSlowMs=0;
     int64 BaseP2=0, ADRatioBp=0, APRatioBp=0;
-    ELDDemoDamageType DamageType=ELDDemoDamageType::Magical;
     int64 SourceADP2=0, SourceAPP2=0;
     // The release's package multiplier, carried by every damage pulse (its locked factors ride on CastLedger).
     int64 PackageScaleBp=10000;
@@ -1315,8 +1307,6 @@ public:
     bool ReduceLearnedCooldown(const FGuid& Entity, FName DefinitionId, int64 AmountMs);
     // Lifesteal terms of a source's held trigger effects for a hit triggering on-hit effects at ScaleBp.
     bool SnapshotOnHit(const FLDBodyCombatState& Source, int64 ScaleBp, FLDCombatHit& InOut, FString& Error) const;
-    // Source-side terms every hit of this body carries: the control amplification (B07).
-    bool StampSourceTerms(const FLDBodyCombatState& Source, FLDCombatHit& InOut, FString& Error) const;
     // #198 build safe window: Entity's latest combat action happened at NowMs (an accepted basic windup, a released
     // offensive skill, hostile positive damage dealt or taken, a hard control or knockback received). Contenders only.
     void MarkBuildUnsafe(const FGuid& Entity, int64 NowMs);
@@ -1662,7 +1652,7 @@ private:
     // Voluntary dashes that ended by NowMs; one that completed with a real displacement arms every held DashComplete
     // empower_basic (D03, values snapshotted now).
     bool ResolveDashCompletions(int64 NowMs, FString& Error);
-    // A pending empowered-basic package of Effect from Body now (base + AD/AP shares); physical only.
+    // A pending empowered-basic package of Effect from Body now (base + AD/AP shares).
     bool MakeEmpower(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Effect,
         const FGuid& EffectId, int64 NowMs, FLDCombatEmpower& Out, FString& Error) const;
     // Recomputes the effective projection from BuildProjection when the active temporary terms changed.
@@ -1961,7 +1951,7 @@ private:
     // One committed hit on Victim: damage dealt once to the credited contender (the version that created the effect),
     // damage taken, own shield absorption, HP lost and what the victim's own cuts (S16 stance) took off,
     // to the victim contender's current version.
-    void LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBodyCombatState& Victim, const FLDDamageEvaluation& Damage, ELDDemoDamageType EffectiveType);
+    void LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBodyCombatState& Victim, const FLDDamageEvaluation& Damage);
     // HP a one-time heal actually restored to a contender body, and a shield granted to it.
     void LedgerHealed(const FLDBodyCombatState& Body, int64 HealedP2);
     void LedgerShieldGranted(const FLDBodyCombatState& Body, int64 AmountP2,const FLDCombatSourceRef& Source={});
@@ -2078,7 +2068,7 @@ private:
     TMap<FGuid,TArray<FLDDamageLine>> DamageTotals;
     struct FReportCounters
     {
-        int64 PhysicalToPlayersP2=0,MagicalToPlayersP2=0,ReactionToPlayersP2=0;
+        int64 HitToPlayersP2=0,ReactionToPlayersP2=0;
         int64 RecoveryPackP2=0,Reactions=0,PeakReactionP2=0;
         TMap<FName,int64> CardShields;
     };

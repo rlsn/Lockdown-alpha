@@ -82,7 +82,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         Seat.GuardSeconds=double(Row.BankedGuardMs)/1000.;
         Seat.Kills=int64(Row.Kills);Seat.Deaths=int64(Row.Deaths);Seat.Assists=int64(Row.Assists);Seat.Level=Row.FinalLevel;
         Seat.bCombat=Row.Combat.bAvailable;
-        Seat.Damage=double(Row.Combat.PhysicalToPlayersP2+Row.Combat.MagicalToPlayersP2+Row.Combat.ReactionToPlayersP2)/100.;
+        Seat.Damage=double(Row.Combat.HitToPlayersP2+Row.Combat.ReactionToPlayersP2)/100.;
         Seat.Taken=double(Row.Combat.DamageTakenP2)/100.;
         Seat.bBuild=Row.Build.bAvailable;
         SeatNow=Index;
@@ -96,13 +96,12 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
             };
             Seat.Stats.Level=FMath::Max<uint8>(1,Row.FinalLevel);
             Seat.Stats.ADP2=P2(ELDProjectedAttribute::AD);Seat.Stats.APP2=P2(ELDProjectedAttribute::AP);Seat.Stats.MaxHPP2=P2(ELDProjectedAttribute::MaxHP);
-            Seat.Stats.ArmorP2=P2(ELDProjectedAttribute::Armor);Seat.Stats.MagicResistP2=P2(ELDProjectedAttribute::MagicResist);
+            Seat.Stats.ResistP2=P2(ELDProjectedAttribute::Resist);
             if(Snapshot)
             {
                 const FLDAttributeProjectionResult Bare=LDAttributeProjection::Project(FLDAttributeBuildValues(Seat.Stats.Level,{}),*Snapshot);
                 if(Bare.IsSuccess())
                 {
-                    Seat.Stats.BonusADP2=FMath::Max<int64>(0,Seat.Stats.ADP2-Bare.Value->Final.ADP2);
                     Seat.Stats.BonusMaxHPP2=FMath::Max<int64>(0,Seat.Stats.MaxHPP2-Bare.Value->Final.MaxHPP2);
                 }
             }

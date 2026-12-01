@@ -22,14 +22,11 @@ bool BuildEnvelope(const FLDDemoContentDefinitions& D, FNumbers& N, FCheck& Chec
         {
             return true;
         }
-        int64 Base, AP, AD, Adaptive, MaxResist, Resist, Sum;
+        int64 Base, AP, AD, Resist, Sum;
         if (!N.Mul64(Effect.BaseP2, 10000, Base, Path) || !N.Mul64(P.AP.MaxP2, Effect.APRatioBp, AP, Path)
             || !N.Add64(Base, AP, Sum, Path)
             || !N.Mul64(P.AD.MaxP2, Effect.ADRatioBp, AD, Path) || !N.Add64(Sum, AD, Sum, Path)
-            || !N.Mul64(FMath::Max(P.AD.MaxP2, P.AP.MaxP2), Effect.AdaptiveRatioBp, Adaptive, Path)
-            || !N.Add64(Sum, Adaptive, Sum, Path)
-            || !N.Add64(P.Armor.MaxP2, P.MagicResist.MaxP2, MaxResist, Path)
-            || !N.Mul64(MaxResist, Effect.ResistRatioBp, Resist, Path)
+            || !N.Mul64(P.Resist.MaxP2, Effect.ResistRatioBp, Resist, Path)
             || !N.Add64(Sum, Resist, Sum, Path))
         {
             return false;
@@ -86,7 +83,7 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
 {
     FNumbers N(Check);
     const auto& P = D.Parameters;
-    for (const FLDDemoP2Bounds* Bounds : {&P.MaxHP, &P.AD, &P.AP, &P.Armor, &P.MagicResist})
+    for (const FLDDemoP2Bounds* Bounds : {&P.MaxHP, &P.AD, &P.AP, &P.Resist})
     {
         int64 Growth, Final;
         if (!N.Mul64(D.Progression.MaxLevel - 1, Bounds->PerLevelP2, Growth, TEXT("stat bounds"))
@@ -314,7 +311,7 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
                 && N.Mul64(Monster.AttackP2, 10000 + P.CampGrowthAttackPerStageBp * P.CampGrowthMaxStage, Product, Monster.Id)
                 && N.Mul64(Monster.RewardXP, 10000 + P.CampGrowthRewardXPPerStageBp * P.CampGrowthMaxStage, Product, Monster.Id)
                 && N.Mul64(P.CampGrowthResistPerStageP2, P.CampGrowthMaxStage, Factor, Monster.Id)
-                && N.Add64(FMath::Max(Monster.ArmorP2, Monster.MagicResistP2), Factor, Product, Monster.Id);
+                && N.Add64(Monster.ResistP2, Factor, Product, Monster.Id);
         }
         if (!Check.Require(bGrowth, TEXT("CAMP.Growth"), TEXT("camp growth needs a positive stage, 1..255 stages and in-range scaled values")))
         {

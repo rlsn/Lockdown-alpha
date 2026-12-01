@@ -16,8 +16,7 @@ bool ReadApprovedFixture(FAutomationTestBase& Test, TSharedPtr<const FLDDemoCont
     const auto& P = Out->Get().Parameters;
     return Test.TestTrue(TEXT("Fixture uses the approved first-play damage and timing parameters"),
         P.AD.BaseP2 == 7000 && P.AP.BaseP2 == 0 && P.MaxHP.BaseP2 == 86000
-        && P.Armor.BaseP2 == 1800 && P.MagicResist.BaseP2 == 1800
-        && P.Armor.MaxP2 == 100000 && P.MagicResist.MaxP2 == 100000
+        && P.Resist.BaseP2 == 1800 && P.Resist.MaxP2 == 100000
         && P.CritMultiplierBp == 20000 && Out->Get().Formulas.ResistanceScaleP2 == 10000
         && P.AttackSpeed.Base.Numerator == 17 && P.AttackSpeed.Base.Denominator == 20
         && P.BasicAttackWindupMs == 180);
@@ -27,11 +26,11 @@ FLDDamageEvaluationInput PrimaryInput(const FLDDemoContentSnapshot& Catalog)
 {
     const auto& Content = Catalog.Get();
     FLDDamageEvaluationInput Input;
-    Input.Definition.Emplace(0, Content.Character.BasicADRatioBp, 0, Content.Character.BasicDamageType);
+    Input.Definition.Emplace(0, Content.Character.BasicADRatioBp, 0);
     Input.HitClass = ELDCombatHitClass::BasicPrimary;
     Input.bCritical = false;
     Input.SourceADP2 = Content.Parameters.AD.BaseP2;
-    Input.TargetResistanceP2 = Content.Parameters.Armor.BaseP2;
+    Input.TargetResistanceP2 = Content.Parameters.Resist.BaseP2;
     Input.TargetHPP2 = Content.Parameters.MaxHP.BaseP2;
     Input.TargetShieldP2 = int64(0);
     Input.bTargetProtected = false;
@@ -117,16 +116,16 @@ bool FLDDemoDamageEvaluationTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!ReadApprovedFixture(*this, Catalog)) { return false; }
     auto Input = PrimaryInput(*Catalog);
-    if (!CheckDamage(*this, TEXT("70 AD against 18 armor"), Input, *Catalog, {5932, 0, 5932, 0, 80068, 0})) { return false; }
+    if (!CheckDamage(*this, TEXT("70 AD against 18 resistance"), Input, *Catalog, {5932, 0, 5932, 0, 80068, 0})) { return false; }
     Input.bCritical = true;
     if (!CheckDamage(*this, TEXT("Critical multiplier precedes resistance"), Input, *Catalog, {11864, 0, 11864, 0, 74136, 0})) { return false; }
     Input.bCritical = false;
     Input.TargetResistanceP2 = int64(0);
-    if (!CheckDamage(*this, TEXT("Zero armor is valid"), Input, *Catalog, {7000, 0, 7000, 0, 79000, 0})) { return false; }
+    if (!CheckDamage(*this, TEXT("Zero resistance is valid"), Input, *Catalog, {7000, 0, 7000, 0, 79000, 0})) { return false; }
     Input.TargetResistanceP2 = int64(10000);
     if (!CheckDamage(*this, TEXT("100 resistance points halve damage"), Input, *Catalog, {3500, 0, 3500, 0, 82500, 0})) { return false; }
     Input.TargetResistanceP2 = int64(20000);
-    if (!CheckDamage(*this, TEXT("200 armor has no legacy sixty-percent mitigation cap"), Input, *Catalog, {2333, 0, 2333, 0, 83667, 0})) { return false; }
+    if (!CheckDamage(*this, TEXT("200 resistance has no legacy sixty-percent mitigation cap"), Input, *Catalog, {2333, 0, 2333, 0, 83667, 0})) { return false; }
     Input = PrimaryInput(*Catalog);
     Input.KeystoneGuardP2 = 1200;
     Input.KeystoneGuardCapBp = 1500;
@@ -146,18 +145,15 @@ bool FLDDemoDamageEvaluationTest::RunTest(const FString& Parameters)
         AddError(Error);
         return false;
     }
-    // The directional delivery's level-1 authored value set: 90 + 0.90 adaptive_ratio; with 0 BonusAD and 20 AP -> (90 + 18) / 1.18 = 91.52.
+    // The directional delivery's level-1 authored value set: 90 + 0.90 AP; with 20 AP -> (90 + 18) / 1.18 = 91.52.
     const auto* Effect = Snark->Values.Effects.FindByPredicate(
         [](const auto& Value) { return Value.GetOp() == ELDDemoEffectOp::Damage; });
     if (!TestNotNull(TEXT("The directional delivery has an actual compiled damage effect"), Effect)) { return false; }
     Input = PrimaryInput(*Catalog);
-    Input.Definition.Emplace(Effect->BaseP2, Effect->ADRatioBp, Effect->APRatioBp, Effect->DamageType,
-        Effect->MaxHPRatioBp, Effect->AdaptiveRatioBp);
+    Input.Definition.Emplace(Effect->BaseP2, Effect->ADRatioBp, Effect->APRatioBp, Effect->MaxHPRatioBp);
     Input.HitClass = ELDCombatHitClass::Ability;
-    Input.SourceBonusADP2 = int64(0);
     Input.SourceAPP2 = int64(2000);
-    Input.TargetResistanceP2 = LDTactical::EffectiveDamageType(Effect->DamageType, Effect->AdaptiveRatioBp, 0, 2000) == ELDDemoDamageType::Physical
-        ? Catalog->Get().Parameters.Armor.BaseP2 : Catalog->Get().Parameters.MagicResist.BaseP2;
+    Input.TargetResistanceP2 = Catalog->Get().Parameters.Resist.BaseP2;
     if (!CheckDamage(*this, TEXT("Compiled directional delivery with 70 AD (0 bonus AD) and 20 AP"), Input, *Catalog,
         {9152, 0, 9152, 0, 76848, 0})) { return false; }
     Input.SourceAPP2 = Catalog->Get().Parameters.AP.BaseP2;
@@ -200,23 +196,18 @@ bool FLDDemoDamageDomainTest::RunTest(const FString& Parameters)
         Input.HitClass = HitClass;
         CheckFailure(*this, TEXT("Unresolved or unknown hit class"), LDTactical::EvaluateDamage(Input, *Catalog), EError::Definition);
     }
-    Input = PrimaryInput(*Catalog);
-    Input.Definition.Emplace(0, 10000, 0, static_cast<ELDDemoDamageType>(255));
-    CheckFailure(*this, TEXT("Unknown damage type"), LDTactical::EvaluateDamage(Input, *Catalog), EError::Definition);
     {
         Input = PrimaryInput(*Catalog);
-        Input.Definition.Emplace(0, 10000, 1, ELDDemoDamageType::Physical);
+        Input.Definition.Emplace(0, 10000, 1);
         Input.SourceAPP2 = int64(0);
         CheckFailure(*this, TEXT("Even zero current AP cannot authorize an AP basic coefficient"),
             LDTactical::EvaluateDamage(Input, *Catalog), EError::Definition);
-        Input.Definition.Emplace(0, 10000, 0, ELDDemoDamageType::Magical);
-        CheckFailure(*this, TEXT("Basic hits cannot become magical"), LDTactical::EvaluateDamage(Input, *Catalog), EError::Definition);
     }
     {
-        // Y09 lets skills crit (and A11/K13 riders share the crit): a critical ability hit is evaluated, not refused.
+        // A skill crits only when a card says so (Y09; A11/K13 riders share the crit): a critical ability hit is evaluated, not refused.
         Input = PrimaryInput(*Catalog);
         Input.HitClass = ELDCombatHitClass::Ability;
-        Input.Definition.Emplace(10000, 0, 0, ELDDemoDamageType::Physical);
+        Input.Definition.Emplace(10000, 0, 0);
         Input.bCritical = true;
         TestTrue(TEXT("A critical ability hit is evaluated"), LDTactical::EvaluateDamage(Input, *Catalog).IsSuccess());
     }
@@ -240,7 +231,7 @@ bool FLDDemoDamageDomainTest::RunTest(const FString& Parameters)
     Input.bTargetProtected.Reset();
     CheckFailure(*this, TEXT("No implicit unprotected assumption"), LDTactical::EvaluateDamage(Input, *Catalog), EError::Numeric);
     Input = PrimaryInput(*Catalog);
-    Input.Definition.Emplace(0, 0, 10000, ELDDemoDamageType::Magical);
+    Input.Definition.Emplace(0, 0, 10000);
     Input.HitClass = ELDCombatHitClass::Ability;
     Input.SourceADP2.Reset();
     CheckFailure(*this, TEXT("An AP coefficient requires resolved AP"), LDTactical::EvaluateDamage(Input, *Catalog), EError::Numeric);
@@ -249,9 +240,9 @@ bool FLDDemoDamageDomainTest::RunTest(const FString& Parameters)
     Input.SourceAPP2 = Catalog->Get().Parameters.AP.MaxP2 + 1;
     CheckFailure(*this, TEXT("AP beyond the compiled domain rejects"), LDTactical::EvaluateDamage(Input, *Catalog), EError::Domain);
     for (const auto& Definition : {
-        FLDDamageDefinitionValues(-1, 0, 0, ELDDemoDamageType::Physical),
-        FLDDamageDefinitionValues(0, -1, 0, ELDDemoDamageType::Physical),
-        FLDDamageDefinitionValues(0, 0, -1, ELDDemoDamageType::Physical)})
+        FLDDamageDefinitionValues(-1, 0, 0),
+        FLDDamageDefinitionValues(0, -1, 0),
+        FLDDamageDefinitionValues(0, 0, -1)})
     {
         Input = PrimaryInput(*Catalog);
         Input.Definition = Definition;
@@ -261,7 +252,7 @@ bool FLDDemoDamageDomainTest::RunTest(const FString& Parameters)
     Input.SourceADP2 = Catalog->Get().Parameters.AD.MaxP2 + 1;
     CheckFailure(*this, TEXT("AD beyond the compiled domain rejects"), LDTactical::EvaluateDamage(Input, *Catalog), EError::Domain);
     Input = PrimaryInput(*Catalog);
-    Input.TargetResistanceP2 = Catalog->Get().Parameters.Armor.MaxP2 + 1;
+    Input.TargetResistanceP2 = Catalog->Get().Parameters.Resist.MaxP2 + 1;
     CheckFailure(*this, TEXT("Resistance is rejected rather than silently clamped"), LDTactical::EvaluateDamage(Input, *Catalog), EError::Domain);
     Input = PrimaryInput(*Catalog);
     Input.SourceAPP2 = int64(-1);
@@ -289,22 +280,22 @@ bool FLDDemoDamageExactTest::RunTest(const FString& Parameters)
     Input.HitClass = ELDCombatHitClass::Ability;
     Input.SourceADP2 = int64(1);
     Input.TargetResistanceP2 = int64(0);
-    Input.Definition.Emplace(0, 0, 0, ELDDemoDamageType::Physical);
+    Input.Definition.Emplace(0, 0, 0);
     Input.SourceADP2.Reset();
     if (!CheckDamage(*this, TEXT("An explicit zero definition needs no unused source attributes"), Input, *Catalog,
         {0, 0, 0, 0, 86000, 0})) { return false; }
     Input.SourceADP2 = int64(1);
     for (const int64 Ratio : {int64(9000), int64(9999), int64(10000), int64(10001)})
     {
-        Input.Definition.Emplace(0, Ratio, 0, ELDDemoDamageType::Physical);
+        Input.Definition.Emplace(0, Ratio, 0);
         const int64 Expected = Ratio / 10000;
         if (!CheckDamage(*this, FString::Printf(TEXT("Sub-P2 boundary at R4=%lld"), Ratio), Input, *Catalog,
             {Expected, 0, Expected, 0, 86000 - Expected, 0})) { return false; }
     }
-    Input.Definition.Emplace(0, 6000, 6000, ELDDemoDamageType::Magical);
+    Input.Definition.Emplace(0, 6000, 6000);
     Input.SourceAPP2 = int64(1);
     if (!CheckDamage(*this, TEXT("Add fractional source terms before flooring"), Input, *Catalog, {1, 0, 1, 0, 85999, 0})) { return false; }
-    Input.Definition.Emplace(0, 19000, 0, ELDDemoDamageType::Physical);
+    Input.Definition.Emplace(0, 19000, 0);
     Input.SourceAPP2.Reset();
     Input.TargetResistanceP2 = int64(1800);
     if (!CheckDamage(*this, TEXT("Do not floor before resistance"), Input, *Catalog, {1, 0, 1, 0, 85999, 0})) { return false; }
@@ -319,25 +310,25 @@ bool FLDDemoDamageExactTest::RunTest(const FString& Parameters)
     Input.TargetResistanceP2 = int64(0);
     Input.TargetHPP2 = MAX_int64;
     const int64 AboveDoubleInteger = 9007199254740993LL;
-    Input.Definition.Emplace(AboveDoubleInteger, 0, 0, ELDDemoDamageType::Physical);
+    Input.Definition.Emplace(AboveDoubleInteger, 0, 0);
     if (!CheckDamage(*this, TEXT("P2 above double's exact integer range"), Input, *Catalog,
         {AboveDoubleInteger, 0, AboveDoubleInteger, 0, MAX_int64 - AboveDoubleInteger, 0})) { return false; }
-    Input.Definition.Emplace(1, 0, 0, ELDDemoDamageType::Physical);
+    Input.Definition.Emplace(1, 0, 0);
     Input.TargetShieldP2 = MAX_int64;
     if (!CheckDamage(*this, TEXT("HP plus shield need not fit in one int64"), Input, *Catalog,
         {1, 1, 0, 0, MAX_int64, MAX_int64 - 1})) { return false; }
     Input.TargetShieldP2 = int64(0);
-    Input.Definition.Emplace(0, MAX_int64, 0, ELDDemoDamageType::Physical);
+    Input.Definition.Emplace(0, MAX_int64, 0);
     Input.SourceADP2 = int64(10000);
     if (!CheckDamage(*this, TEXT("Wide coefficient product reduces to exact int64 max"), Input, *Catalog,
         {MAX_int64, 0, MAX_int64, 0, 0, 0})) { return false; }
     Input.SourceADP2 = int64(10001);
     CheckFailure(*this, TEXT("Unrepresentable quantized damage"), LDTactical::EvaluateDamage(Input, *Catalog), EError::Overflow);
-    Input.Definition.Emplace(MAX_int64, 5000, 0, ELDDemoDamageType::Physical);
+    Input.Definition.Emplace(MAX_int64, 5000, 0);
     Input.SourceADP2 = int64(1);
     if (!CheckDamage(*this, TEXT("Floor at int64 max retains a representable result"), Input, *Catalog,
         {MAX_int64, 0, MAX_int64, 0, 0, 0})) { return false; }
-    Input.Definition.Emplace(MAX_int64, 10000, 0, ELDDemoDamageType::Physical);
+    Input.Definition.Emplace(MAX_int64, 10000, 0);
     CheckFailure(*this, TEXT("One P2 beyond int64 max rejects"), LDTactical::EvaluateDamage(Input, *Catalog), EError::Overflow);
     Input.bTargetProtected = true;
     CheckFailure(*this, TEXT("Protection cannot mask overflow"), LDTactical::EvaluateDamage(Input, *Catalog), EError::Overflow);
@@ -494,7 +485,6 @@ bool FLDDemoDamageControlAmplifyTest::RunTest(const FString& Parameters)
     SeetheDamage.BaseP2 = 6000;
     SeetheDamage.APRatioBp = 5500;
     SeetheDamage.MaxHPRatioBp = 200;
-    SeetheDamage.DamageType = ELDDemoDamageType::Magical;
     const int64 MaxHP = Content.Parameters.MaxHP.BaseP2;
     const int64 AP = 2000;
     {
@@ -502,7 +492,7 @@ bool FLDDemoDamageControlAmplifyTest::RunTest(const FString& Parameters)
         Input = PrimaryInput(*Catalog);
         Input.HitClass = ELDCombatHitClass::Ability;
         Input.SourceAPP2 = AP;
-        Input.Definition.Emplace(Effect->BaseP2, Effect->ADRatioBp, Effect->APRatioBp, Effect->DamageType, Effect->MaxHPRatioBp);
+        Input.Definition.Emplace(Effect->BaseP2, Effect->ADRatioBp, Effect->APRatioBp, Effect->MaxHPRatioBp);
         CheckFailure(*this, TEXT("A max-HP coefficient without the caster's max HP is refused"),
             LDTactical::EvaluateDamage(Input, *Catalog), ELDCombatEvaluationError::Numeric);
         Input.SourceMaxHPP2 = MaxHP;
@@ -524,7 +514,7 @@ bool FLDDemoDamageControlAmplifyTest::RunTest(const FString& Parameters)
         }
     }
     Input = PrimaryInput(*Catalog);
-    Input.Definition.Emplace(0, Content.Character.BasicADRatioBp, 0, Content.Character.BasicDamageType, 600);
+    Input.Definition.Emplace(0, Content.Character.BasicADRatioBp, 0, 600);
     Input.SourceMaxHPP2 = MaxHP;
     CheckFailure(*this, TEXT("A basic hit cannot scale with max HP"), LDTactical::EvaluateDamage(Input, *Catalog),
         ELDCombatEvaluationError::Definition);

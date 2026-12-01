@@ -87,8 +87,7 @@ bool LDCampGrowth::ScaleBody(const FLDDemoContentParameters& Parameters, const F
         || !Grow(Base.HPP2, Parameters.CampGrowthHPPerStageBp, Stage, Out.HPP2)
         || !Grow(Base.AttackP2, Parameters.CampGrowthAttackPerStageBp, Stage, Out.AttackP2)
         || !CheckedMul(Parameters.CampGrowthResistPerStageP2, int64(Stage), ResistBonusP2)
-        || !CheckedAdd(Base.ArmorP2, ResistBonusP2, Out.ArmorP2)
-        || !CheckedAdd(Base.MagicResistP2, ResistBonusP2, Out.MagicResistP2)
+        || !CheckedAdd(Base.ResistP2, ResistBonusP2, Out.ResistP2)
         || Out.HPP2 <= 0)
     {
         Out = Base;

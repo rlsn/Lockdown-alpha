@@ -215,7 +215,8 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
-    // A primary basic crits, sampled once at its release; Y09 lets a native skill hit sample its own (once per HitId).
+    // A primary basic crits (its whole package), sampled once at its release; a skill hit crits only through Y09, which lets a
+    // native skill hit sample its own (once per HitId).
     if (!Hit.bCritical && Source && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId)
     {
         TArray<FLDPassiveEffectRef> Crits;
@@ -231,25 +232,15 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             Hit.TargetHPRatioBp,Body->Victim.Kind==ELDVictimKind::Contender,Hit.TargetHPCapP2);
     }
     const bool bCritical=Hit.bCritical;
-    // Adaptive damage: a hit with no explicit adaptive_ratio that scales with both attack damage and ability power deals the type of its larger share.
-    if (Hit.AdaptiveRatioBp==0 && Hit.ADRatioBp>0 && Hit.APRatioBp>0)
-    {
-        const int64 ADShare=Hit.SourceADP2/10000*Hit.ADRatioBp, APShare=Hit.SourceAPP2/10000*Hit.APRatioBp;
-        Hit.DamageType=ADShare>APShare ? ELDDemoDamageType::Physical : ADShare<APShare ? ELDDemoDamageType::Magical : Hit.DamageType;
-    }
     FLDDamageEvaluationInput Evaluation;
-    const ELDDemoDamageType EffectiveType=LDTactical::EffectiveDamageType(Hit.DamageType,Hit.AdaptiveRatioBp,Hit.SourceBonusADP2,Hit.SourceAPP2);
-    Evaluation.Definition.Emplace(Hit.BaseP2,Hit.ADRatioBp,Hit.APRatioBp,EffectiveType,Hit.MaxHPRatioBp,Hit.AdaptiveRatioBp);
+    Evaluation.Definition.Emplace(Hit.BaseP2,Hit.ADRatioBp,Hit.APRatioBp,Hit.MaxHPRatioBp);
     Evaluation.HitClass=Hit.HitClass;
     Evaluation.bCritical=bCritical;
     Evaluation.SourceADP2=Hit.SourceADP2;
     Evaluation.SourceAPP2=Hit.SourceAPP2;
-    if (Hit.AdaptiveRatioBp!=0) { Evaluation.SourceBonusADP2=Hit.SourceBonusADP2; }
     if (Hit.MaxHPRatioBp!=0) { Evaluation.SourceMaxHPP2=Hit.SourceMaxHPP2; }
-    const bool bPhysical=EffectiveType==ELDDemoDamageType::Physical;
-    // The #147 shared breach cuts the matching resistance by its stacks' flat terms.
-    Evaluation.TargetResistanceP2=LDCombatKeywords::BreachedResistanceP2(bPhysical ? Defence.ArmorP2 : Defence.MagicResistP2,
-        Body->SharedBreach,NowMs,Keywords);
+    // The #147 shared breach cuts the resistance by its stacks' flat terms.
+    Evaluation.TargetResistanceP2=LDCombatKeywords::BreachedResistanceP2(Defence.ResistP2,Body->SharedBreach,NowMs,Keywords);
     Evaluation.TargetHPP2=Body->Resources.HpP2;
     const int64 ShieldBeforeP2=Body->Resources.ShieldP2;
     Evaluation.TargetShieldP2=ShieldBeforeP2;
@@ -311,35 +302,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         return false;
     }
     FLDDamageEvaluation Damage=Evaluated.Value.GetValue();
-    // The further damage components: each against its own resistance, on what the earlier ones left.
-    for (const FLDDemoEffectDefinition& Part : Hit.ExtraDamage)
-    {
-        FLDDamageEvaluationInput PartInput=Evaluation;
-        const bool bPartPhysical=Part.DamageType==ELDDemoDamageType::Physical;
-        PartInput.Definition.Emplace(Part.BaseP2,Part.ADRatioBp,Part.APRatioBp,Part.DamageType,Part.MaxHPRatioBp,0);
-        PartInput.bCritical=bCritical && bPartPhysical;
-        PartInput.SourceMaxHPP2=Hit.SourceMaxHPP2;
-        PartInput.TargetResistanceP2=LDCombatKeywords::BreachedResistanceP2(bPartPhysical ? Defence.ArmorP2 : Defence.MagicResistP2,
-            Body->SharedBreach,NowMs,Keywords);
-        PartInput.TargetHPP2=Damage.RemainingHPP2;
-        PartInput.TargetShieldP2=Damage.RemainingShieldP2;
-        PartInput.KeystoneGuardP2=0;
-        PartInput.KeystoneGuardCapBp=0;
-        const FLDDamageEvaluationResult PartResult=LDTactical::EvaluateDamage(PartInput,*Content);
-        if (!PartResult.IsSuccess())
-        {
-            Error=FString::Printf(TEXT("Hit %s damage component could not be evaluated: %s: %s"),
-                *Hit.HitId.ToString(),*PartResult.Error.Field,*PartResult.Error.Message);
-            return false;
-        }
-        const FLDDamageEvaluation& PartDamage=PartResult.Value.GetValue();
-        Damage.DamageP2+=PartDamage.DamageP2;
-        Damage.ShieldAbsorbedP2+=PartDamage.ShieldAbsorbedP2;
-        Damage.HPLostP2+=PartDamage.HPLostP2;
-        Damage.OverkillP2=PartDamage.OverkillP2>0 ? Damage.OverkillP2+PartDamage.OverkillP2 : Damage.OverkillP2;
-        Damage.RemainingHPP2=PartDamage.RemainingHPP2;
-        Damage.RemainingShieldP2=PartDamage.RemainingShieldP2;
-    }
     // Y03: during the holder's stand every hostile hit deals at most one point.
     if (Hit.SourceEntity!=Body->Victim.EntityId && Body->LastStandUntilMs>NowMs && Damage.DamageP2>100)
     {
@@ -640,7 +602,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     {
         if (ALDGameMode* Arena=Core()) { Arena->NoteContenderDamage(Hit.CreditOwner,Body->Victim.EntityId,Damage.DamageP2); }
     }
-    LedgerHitCommitted(Hit,*Body,Damage,EffectiveType);
+    LedgerHitCommitted(Hit,*Body,Damage);
     RecapHitCommitted(Hit,*Body,Damage,NowMs);
     // K04: a mark that amplified a positive hit is consumed (one trigger each).
     if (Source && Damage.DamageP2>0)
@@ -673,12 +635,12 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         using namespace LDCombatEffectsDetail;
         const FLDCombatEntityRecord* SourceRecord=FindRecord(Hit.SourceEntity);
         const FName SourceMonster=Source ? Source->MonsterId : (SourceRecord ? SourceRecord->MonsterAtLife(Hit.SourceBody.Victim.Life) : NAME_None);
-        UE_LOG(LogLDCombat,Log,TEXT("LD_HIT t=%lld src=%s src_kind=%s src_monster=%s credit=%s victim=%s victim_life=%u victim_kind=%s victim_monster=%s via=%s class=%s type=%s dmg=%s absorbed=%s hp_lost=%s hp=%s->%s max_hp=%s shield=%s->%s factor_bp=%lld resist=%s crit=%d protected=%d periodic=%d reflect=%d added=%d controls=%s vamp=%s lethal=%d factors=%s empower=%d"),
+        UE_LOG(LogLDCombat,Log,TEXT("LD_HIT t=%lld src=%s src_kind=%s src_monster=%s credit=%s victim=%s victim_life=%u victim_kind=%s victim_monster=%s via=%s class=%s dmg=%s absorbed=%s hp_lost=%s hp=%s->%s max_hp=%s shield=%s->%s factor_bp=%lld resist=%s crit=%d protected=%d periodic=%d reflect=%d added=%d controls=%s vamp=%s lethal=%d factors=%s empower=%d"),
             NowMs,*LDLog::Id(Hit.SourceEntity),VictimKindName(Hit.SourceBody.Victim.Kind),
             SourceMonster.IsNone() ? TEXT("-") : *SourceMonster.ToString(),*LDLog::Id(Hit.CreditOwner),
             *LDLog::Id(Body->Victim.EntityId),Body->Victim.Life,VictimKindName(Body->Victim.Kind),
             Body->MonsterId.IsNone() ? TEXT("-") : *Body->MonsterId.ToString(),*LDLog::Source(Hit.Source),HitClassName(Hit.HitClass),
-            bPhysical ? TEXT("physical") : TEXT("magical"),*LDLog::P2(Damage.DamageP2),
+            *LDLog::P2(Damage.DamageP2),
             *LDLog::P2(Damage.ShieldAbsorbedP2),*LDLog::P2(Damage.HPLostP2),*LDLog::P2(HPBefore),
             *LDLog::P2(HPAfterP2),*LDLog::P2(Body->Resources.MaxHpP2),*LDLog::P2(ShieldBeforeP2),
             *LDLog::P2(Body->Resources.ShieldP2),Evaluation.DamageFactorBp,
@@ -761,16 +723,6 @@ bool ALDCombatDirector::SnapshotOnHit(const FLDBodyCombatState& Source, int64 Sc
         InOut.bLifesteal=true;
         InOut.LifestealRatioBp+=Ref.Effect.RatioBp*InOut.OnHitScaleBp/10000;
     }
-    return true;
-}
-
-bool ALDCombatDirector::StampSourceTerms(const FLDBodyCombatState& Source, FLDCombatHit& InOut, FString& Error) const
-{
-    if (const FLDDemoContentSnapshot* Content=Catalog())
-    {
-        InOut.SourceBonusADP2=LDTactical::BonusADOf(Content->Get().Parameters,GrowthLevelOf(Source),Source.AttributeProjection.Final.ADP2);
-    }
-    Error.Reset();
     return true;
 }
 

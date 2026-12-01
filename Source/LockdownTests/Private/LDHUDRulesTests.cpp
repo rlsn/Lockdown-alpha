@@ -191,7 +191,7 @@ bool FLDHUDMaskTest::RunTest(const FString& Parameters)
     TestEqualSensitive(TEXT("Observed card renders exactly the SC-07 whitelist with Q/W/E and approved display names"),Shown,
         FString::Printf(TEXT("玩家甲 · 等级 3\n%s 451/600 · %s 60%%\n状态：%s 2.5s · %s 1.5s\n技能：Q 空槽 · W 空槽 · E 空槽"),LDTerms::Health,LDTerms::Momentum,
             *HudName(TEXT("root")),*HudName(TEXT("respawn_protection"))));
-    for(const TCHAR* Private:{LDTerms::Experience,TEXT("冷却"),TEXT("被动"),LDTerms::AttackDamage,LDTerms::Armor,TEXT("属性"),TEXT("98765")})
+    for(const TCHAR* Private:{LDTerms::Experience,TEXT("冷却"),TEXT("被动"),LDTerms::AttackDamage,LDTerms::Resist,TEXT("属性"),TEXT("98765")})
     {TestFalse(FString::Printf(TEXT("Observed card has no private category: %s"),Private),Has(Shown,Private));}
     TestTrue(TEXT("A contender missing from the public roster is not given an invented name"),LDHUD::ObservedUnit(Rival,FString(),&Content,10.).StartsWith(TEXT("未列名参赛者"),ESearchCase::CaseSensitive));
     FLDObservedUnitView Camp;Camp.Kind=ELDObservedUnitKind::CampMember;Camp.AuthorizedFieldMask=LDObservation::CampFields;Camp.CreatureId=uint8(ELDDemoMonsterId::MonsterGuardian);
@@ -682,29 +682,29 @@ bool FLDHUDCardTextTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Slow;Slow.Opcode=uint8(ELDDemoEffectOp::Slow);Slow.RatioBp=2500;Slow.DurationMs=1500;
     FLDDemoAbilityValues Values;Values.MomentumCostP2=5000;Values.CooldownMs=10000;Values.Effects={Stun,Damage,Slow};
     LDHUD::FCardStats L1;L1.ADP2=7000;
-    const LDHUD::FCardText Face=LDHUD::CardText(TEXT("眩晕目标 [stun.duration] 秒，造成 [damage.amount] 物理伤害。"),Values,L1,1000);
-    TestEqualSensitive(TEXT("Level 1 numbers: base plus the coefficient times the owner's AD"),Face.Plain,FString(TEXT("眩晕目标 1 秒，造成 95 物理伤害。")));
-    TestEqualSensitive(TEXT("Keywords are bold"),Face.Rich,FString(TEXT("<b>眩晕</>目标 1 秒，造成 95 物理伤害。")));
+    const LDHUD::FCardText Face=LDHUD::CardText(TEXT("眩晕目标 [stun.duration] 秒，造成 [damage.amount] 伤害。"),Values,L1,1000);
+    TestEqualSensitive(TEXT("Level 1 numbers: base plus the coefficient times the owner's AD"),Face.Plain,FString(TEXT("眩晕目标 1 秒，造成 95 伤害。")));
+    TestEqualSensitive(TEXT("Keywords are bold"),Face.Rich,FString(TEXT("<b>眩晕</>目标 1 秒，造成 95 伤害。")));
     TestTrue(TEXT("The keywords used are listed in glossary order"),Face.bComplete&&Face.Keywords==TArray<FString>{TEXT("眩晕")});
     TestTrue(TEXT("and the card lists each placeholder's value"),Face.Values==TArray<FString>({TEXT("1"),TEXT("95")}));
     LDHUD::FCardStats L5=L1;L5.Level=5;
     TestEqualSensitive(TEXT("Level 5 grows the base (60 x 1.4 + 35) but not the duration"),
-        LDHUD::CardText(TEXT("眩晕目标 [stun.duration] 秒，造成 [damage.amount] 物理伤害。"),Values,L5,1000).Plain,FString(TEXT("眩晕目标 1 秒，造成 119 物理伤害。")));
+        LDHUD::CardText(TEXT("眩晕目标 [stun.duration] 秒，造成 [damage.amount] 伤害。"),Values,L5,1000).Plain,FString(TEXT("眩晕目标 1 秒，造成 119 伤害。")));
     LDHUD::FCardStats BlueprintStats=L5;BlueprintStats.bShowScalingFormula=true;
     const LDHUD::FCardText BlueprintFace=LDHUD::CardText(
-        TEXT("眩晕目标 [stun.duration] 秒，造成 [damage.amount] 物理伤害。"),Values,BlueprintStats,1000);
+        TEXT("眩晕目标 [stun.duration] 秒，造成 [damage.amount] 伤害。"),Values,BlueprintStats,1000);
     TestTrue(TEXT("A blueprint renders fixed values and attribute scaling without assuming the recorded player's attributes"),
-        BlueprintFace.bComplete&&BlueprintFace.Plain==TEXT("眩晕目标 1 秒，造成 84 + 50%攻击力 物理伤害。"));
+        BlueprintFace.bComplete&&BlueprintFace.Plain==TEXT("眩晕目标 1 秒，造成 84 + 50%攻击力 伤害。"));
     FLDDemoEffectDefinition Shield;Shield.Opcode=uint8(ELDDemoEffectOp::Shield);Shield.BaseP2=2500;
     Shield.ArmorRatioBp=3500;Shield.SecondaryRatioBp=2000;
     FLDDemoAbilityValues ShieldValues;ShieldValues.Effects.Add(Shield);
     BlueprintStats.Level=1;
-    TestEqualSensitive(TEXT("A blueprint burst keeps the armor coefficient and multiplier"),
+    TestEqualSensitive(TEXT("A blueprint burst keeps the resistance coefficient and multiplier"),
         LDHUD::CardText(TEXT("造成 [shield.burst] 伤害。"),ShieldValues,BlueprintStats,1000).Plain,
-        FString(TEXT("造成 (25 + 35%护甲) × 20% 伤害。")));
+        FString(TEXT("造成 (25 + 35%抗性) × 20% 伤害。")));
     LDHUD::FCardStats L12=L1;L12.Level=12;
     TestEqualSensitive(TEXT("One growth step through every level (60 x 2.1 + 35)"),
-        LDHUD::CardText(TEXT("造成 [damage.amount] 物理伤害。"),Values,L12,1000).Plain,FString(TEXT("造成 161 物理伤害。")));
+        LDHUD::CardText(TEXT("造成 [damage.amount] 伤害。"),Values,L12,1000).Plain,FString(TEXT("造成 161 伤害。")));
     TestFalse(TEXT("An active's template never reads a per-point bonus"),
         LDHUD::CardText(TEXT("每点 +[per_point.ADFlat]。"),Values,L1,1000).bComplete);
     // Max-HP coefficients: damage reads only the bonus max HP; a shield reads the whole maximum.
@@ -731,13 +731,13 @@ bool FLDHUDCardTextTest::RunTest(const FString& Parameters)
     FLDDemoStatBonus Regen;Regen.Stat=ELDDemoBonusStat::MomentumRegenFlat;Regen.Cm.Numerator=6;Regen.Cm.Denominator=100;
     FLDDemoStatBonus Crit;Crit.Stat=ELDDemoBonusStat::CritChanceBonusRatio;Crit.Amount=40;
     Brains.PerPoint={AP,Haste,Regen,Crit};
-    const FString StatTemplate=TEXT("每点法术强度 +[per_point.APFlat]、技能急速 +[per_point.CooldownHasteFlat]、交战时劲回复 +[per_point.MomentumRegenFlat]/秒、暴击率 +[per_point.CritChanceBonusRatio]%。");
+    const FString StatTemplate=TEXT("每点技能强度 +[per_point.APFlat]、技能急速 +[per_point.CooldownHasteFlat]、交战时劲回复 +[per_point.MomentumRegenFlat]/秒、暴击率 +[per_point.CritChanceBonusRatio]%。");
     const LDHUD::FCardText StatFace=LDHUD::StatCardText(StatTemplate,Brains);
     TestEqualSensitive(TEXT("A stat row shows its per-point bonuses; momentum regeneration reads its Cm fraction"),StatFace.Plain,
-        FString(TEXT("每点法术强度 +5、技能急速 +1、交战时劲回复 +0.06/秒、暴击率 +0.4%。")));
+        FString(TEXT("每点技能强度 +5、技能急速 +1、交战时劲回复 +0.06/秒、暴击率 +0.4%。")));
     TestTrue(TEXT("Every per-point placeholder reads a number"),StatFace.bComplete&&StatFace.Values.Num()==4);
     TestFalse(TEXT("A stat's template never reads an active's effect"),LDHUD::StatCardText(TEXT("造成 [damage.amount] 伤害。"),Brains).bComplete);
-    TestFalse(TEXT("A per-point bonus the stat lacks is never shown as a number"),LDHUD::StatCardText(TEXT("+[per_point.ArmorFlat]"),Brains).bComplete);
+    TestFalse(TEXT("A per-point bonus the stat lacks is never shown as a number"),LDHUD::StatCardText(TEXT("+[per_point.ResistFlat]"),Brains).bComplete);
     const LDHUD::FCardText Both=LDHUD::CardText(TEXT("被减速或被控制的敌人。"),Values,L1,1000);
     TestTrue(TEXT("Slow and control are separate keywords"),Both.Keywords==TArray<FString>({TEXT("减速"),TEXT("控制")})
         &&Both.Rich==TEXT("被<b>减速</>或被<b>控制</>的敌人。"));
@@ -779,8 +779,8 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
     TestEqualSensitive(TEXT("Ratio stats are basis points"),LDHUD::StatLine(Stat),FString(LDTerms::AttackSpeed)+TEXT(" +10%"));
     Stat.Stat=ELDDemoBonusStat::AttackRangeCmFlat;Stat.Amount=0;Stat.Cm.Numerator=40;Stat.Cm.Denominator=1;
     TestEqualSensitive(TEXT("Range bonuses are centimetres"),LDHUD::StatLine(Stat),FString(TEXT("攻击距离 +40 厘米")));
-    FLDDemoEffectDefinition Damage;Damage.Opcode=uint8(ELDDemoEffectOp::Damage);Damage.BaseP2=10000;Damage.ADRatioBp=8000;Damage.APRatioBp=6500;Damage.DamageType=ELDDemoDamageType::Magical;
-    TestEqualSensitive(TEXT("Magic damage uses the approved term and its AD and AP scaling"),LDHUD::EffectLine(Damage),FString::Printf(TEXT("%s 100 + 80%%%s + 65%%%s"),LDTerms::MagicalDamage,LDTerms::AttackDamage,LDTerms::AbilityPower));
+    FLDDemoEffectDefinition Damage;Damage.Opcode=uint8(ELDDemoEffectOp::Damage);Damage.BaseP2=10000;Damage.ADRatioBp=8000;Damage.APRatioBp=6500;
+    TestEqualSensitive(TEXT("Damage uses the approved term and its AD and AP scaling"),LDHUD::EffectLine(Damage),FString::Printf(TEXT("%s 100 + 80%%%s + 65%%%s"),LDTerms::Damage,LDTerms::AttackDamage,LDTerms::AbilityPower));
     FLDDemoEffectDefinition Daze;Daze.Opcode=uint8(ELDDemoEffectOp::Stun);Daze.DurationMs=1300;
     TestEqualSensitive(TEXT("Control duration is shown in seconds"),LDHUD::EffectLine(Daze),FString(LDTerms::Stun)+TEXT(" 1.3s"));
     FLDDemoEffectDefinition Unknown;Unknown.Opcode=200;
@@ -799,42 +799,41 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
     AddExpectedMessage(TEXT("LD_HUD_DISPLAY_TEXT_MISSING hud_rules_fixture_unknown"),ELogVerbosity::Error,EAutomationExpectedMessageFlags::Contains,0,false);
     TestTrue(TEXT("An active the catalog lacks says so too"),!LDHUD::ActiveCard(TEXT("hud_rules_fixture_unknown"),&Content,Stats).bKnown);
     FLDDemoDisplayDefinition BoltDisplay;BoltDisplay.Id=TEXT("hud_rules_fixture_bolt");BoltDisplay.IconId=TEXT("icon_hud_rules_fixture_bolt");
-    BoltDisplay.NameText=TEXT("测试飞弹");BoltDisplay.DescriptionText=TEXT("命中造成 [damage.amount] 魔法伤害并减速。");
+    BoltDisplay.NameText=TEXT("测试飞弹");BoltDisplay.DescriptionText=TEXT("命中造成 [damage.amount] 伤害并减速。");
     Content.Display.Add(BoltDisplay);
     const LDHUD::FActiveCardView Card=LDHUD::ActiveCard(TEXT("hud_rules_fixture_bolt"),&Content,Stats);
     TestTrue(TEXT("The card face is the sentence with this level's numbers and its keywords"),Card.bKnown
-        &&Card.SentencePlain==TEXT("命中造成 100 魔法伤害并减速。")&&Card.Sentence==TEXT("命中造成 100 魔法伤害并<b>减速</>。")
+        &&Card.SentencePlain==TEXT("命中造成 100 伤害并减速。")&&Card.Sentence==TEXT("命中造成 100 伤害并<b>减速</>。")
         &&Card.Keywords.Num()==1&&Card.Keywords[0].StartsWith(TEXT("<b>减速</>：")));
     TestTrue(TEXT("The card shows the target form and the cost"),Card.Target==TEXT("方向弹道 · 射程 650 厘米")&&Card.Cost==LDHUD::CostLine(Cost));
     TestTrue(TEXT("An active card draws its display icon, with the name's first character only as the missing-icon stand-in"),
         Card.Glyph==Card.Name.Left(1)&&Card.IconId==TEXT("icon_hud_rules_fixture_bolt"));
     LDHUD::FCardStats L4;L4.Level=4;
     TestTrue(TEXT("A higher owner level grows the number on the same card (one skill level, #198)"),
-        LDHUD::ActiveCard(TEXT("hud_rules_fixture_bolt"),&Content,L4).SentencePlain==TEXT("命中造成 130 魔法伤害并减速。"));
+        LDHUD::ActiveCard(TEXT("hud_rules_fixture_bolt"),&Content,L4).SentencePlain==TEXT("命中造成 130 伤害并减速。"));
     // #198 stat rows: name, per-point text and the allocated points; a stat without its display row says so.
     FLDDemoStatDefinition Skin;Skin.Id=TEXT("hud_rules_fixture_skin");
-    FLDDemoStatBonus Armor;Armor.Stat=ELDDemoBonusStat::ArmorFlat;Armor.Amount=250;
-    FLDDemoStatBonus Resist;Resist.Stat=ELDDemoBonusStat::MagicResistFlat;Resist.Amount=250;
-    Skin.PerPoint={Armor,Resist};
+    FLDDemoStatBonus Resist;Resist.Stat=ELDDemoBonusStat::ResistFlat;Resist.Amount=250;
+    Skin.PerPoint={Resist};
     AddExpectedMessage(TEXT("LD_HUD_DISPLAY_TEXT_MISSING hud_rules_fixture_skin"),ELogVerbosity::Error,EAutomationExpectedMessageFlags::Contains,0,false);
     const LDHUD::FStatRowView NoRow=LDHUD::StatRow(Skin,2,&Content);
     TestTrue(TEXT("A stat without its display row says so"),!NoRow.bKnown&&NoRow.Points==2&&NoRow.PerPoint==TEXT("内容目录中找不到该属性"));
     FLDDemoDisplayDefinition SkinDisplay;SkinDisplay.Id=Skin.Id;SkinDisplay.IconId=TEXT("icon_hud_rules_fixture_skin");
-    SkinDisplay.DescriptionText=TEXT("每点护甲和魔抗各 +[per_point.ArmorFlat]。");
+    SkinDisplay.DescriptionText=TEXT("每点抗性 +[per_point.ResistFlat]。");
     Content.Display.Add(SkinDisplay);
     const LDHUD::FStatRowView SkinRow=LDHUD::StatRow(Skin,3,&Content);
     TestTrue(TEXT("A stat row shows its per-point text, its icon and the allocated points"),SkinRow.bKnown&&SkinRow.Points==3
-        &&SkinRow.PerPoint==TEXT("每点护甲和魔抗各 +2.5。")&&SkinRow.IconId==TEXT("icon_hud_rules_fixture_skin")&&SkinRow.StatId==FName(*Skin.Id));
+        &&SkinRow.PerPoint==TEXT("每点抗性 +2.5。")&&SkinRow.IconId==TEXT("icon_hud_rules_fixture_skin")&&SkinRow.StatId==FName(*Skin.Id));
     {
         // The stat icon's popup: each raised attribute's current value and the gain of one point; a missing row reads "?".
-        FLDCombatAttributeRowView ArmorRow;ArmorRow.Attribute=uint8(ELDProjectedAttribute::Armor);ArmorRow.Final.Numerator=105;ArmorRow.Final.Denominator=2;
+        FLDCombatAttributeRowView ResistRow;ResistRow.Attribute=uint8(ELDProjectedAttribute::Resist);ResistRow.Final.Numerator=105;ResistRow.Final.Denominator=2;
         FLDDemoStatDefinition Strong;Strong.Id=TEXT("hud_rules_fixture_strong");
         FLDDemoStatBonus Crit;Crit.Stat=ELDDemoBonusStat::CritChanceBonusRatio;Crit.Amount=40;
         FLDDemoStatBonus Regen;Regen.Stat=ELDDemoBonusStat::HPRegenFlat;Regen.Cm.Numerator=2;Regen.Cm.Denominator=25;
-        Strong.PerPoint={Armor,Crit,Regen};
-        const TArray<LDHUD::FStatEffectView> Effects=LDHUD::StatEffects(Strong,{ArmorRow});
+        Strong.PerPoint={Resist,Crit,Regen};
+        const TArray<LDHUD::FStatEffectView> Effects=LDHUD::StatEffects(Strong,{ResistRow});
         TestTrue(TEXT("A stat's popup lists each raised attribute with its current value and per-point gain"),Effects.Num()==3
-            &&Effects[0].Attribute==LDTerms::Armor&&Effects[0].Current==TEXT("52.5")&&Effects[0].PerPoint==TEXT("+2.5")
+            &&Effects[0].Attribute==LDTerms::Resist&&Effects[0].Current==TEXT("52.5")&&Effects[0].PerPoint==TEXT("+2.5")
             &&Effects[1].Attribute==LDTerms::CritChance()&&Effects[1].Current==TEXT("?")&&Effects[1].PerPoint==TEXT("+0.4%")
             &&Effects[2].Attribute==LDTerms::HealthRegen()&&Effects[2].PerPoint==TEXT("+0.08/s"));
     }
@@ -872,7 +871,7 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
     const FLDAttributeProjectionResult Base=LDAttributeProjection::Project(FLDAttributeBuildValues(1,{}),*Catalog);
     if(!TestTrue(TEXT("The bare level-1 build projects"),Base.IsSuccess())){return false;}
-    LDHUD::FCardStats L1;L1.ADP2=Base.Value->Final.ADP2;L1.APP2=Base.Value->Final.APP2;L1.MaxHPP2=Base.Value->Final.MaxHPP2;L1.ArmorP2=Base.Value->Final.ArmorP2;
+    LDHUD::FCardStats L1;L1.ADP2=Base.Value->Final.ADP2;L1.APP2=Base.Value->Final.APP2;L1.MaxHPP2=Base.Value->Final.MaxHPP2;L1.ResistP2=Base.Value->Final.ResistP2;
     UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
     if(!TestNotNull(TEXT("The wheel fixture has a world"),World)){return false;}
     ON_SCOPE_EXIT{World->DestroyWorld(false);};
@@ -973,7 +972,7 @@ bool FLDHUDCardFacesTest::RunTest(const FString& Parameters)
     ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
     const FLDAttributeProjectionResult Base=LDAttributeProjection::Project(FLDAttributeBuildValues(1,{}),*Catalog);
     if(!TestTrue(TEXT("The bare level-1 build projects"),Base.IsSuccess())){return false;}
-    LDHUD::FCardStats L1;L1.ADP2=Base.Value->Final.ADP2;L1.APP2=Base.Value->Final.APP2;L1.MaxHPP2=Base.Value->Final.MaxHPP2;L1.ArmorP2=Base.Value->Final.ArmorP2;
+    LDHUD::FCardStats L1;L1.ADP2=Base.Value->Final.ADP2;L1.APP2=Base.Value->Final.APP2;L1.MaxHPP2=Base.Value->Final.MaxHPP2;L1.ResistP2=Base.Value->Final.ResistP2;
     LDHUD::FCardStats L10=L1;L10.Level=10;
     LDHUD::FCardStats Blueprint=L10;Blueprint.bShowScalingFormula=true;
     const auto Bad=[](const FString& Text){return Text.IsEmpty()||Text.Contains(TEXT("喷漆"))||Text.Contains(TEXT("守护"))||Text.Contains(TEXT("未知"))
@@ -1826,8 +1825,8 @@ bool FLDHUDTermsGlossaryTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("The glossary's %s is the approved display name"),Pair.Key),Name&&Name->Equals(Pair.Value,ESearchCase::CaseSensitive));
     }
     // Every system term is filled, distinct from the others and never an entry name, so it cannot read as a skill or creature.
-    const TCHAR* const Terms[]={LDTerms::Health,LDTerms::Momentum,LDTerms::AttackDamage,LDTerms::AbilityPower,LDTerms::Armor,LDTerms::MagicResist,
-        LDTerms::AttackSpeed,LDTerms::MoveSpeed,LDTerms::Crit,LDTerms::Haste,LDTerms::PhysicalDamage,LDTerms::MagicalDamage,
+    const TCHAR* const Terms[]={LDTerms::Health,LDTerms::Momentum,LDTerms::AttackDamage,LDTerms::AbilityPower,LDTerms::Resist,
+        LDTerms::AttackSpeed,LDTerms::MoveSpeed,LDTerms::Crit,LDTerms::Haste,LDTerms::Damage,
         LDTerms::Experience,LDTerms::BasicAttack,LDTerms::Dash,LDTerms::CapturePoint,LDTerms::CampLow,LDTerms::CampHigh,
         LDTerms::Dead,LDTerms::RespawnWait,LDTerms::Choice,LDTerms::Winner,LDTerms::UnknownVictim};
     TSet<FString> Seen;TArray<FString> EntryNames;Names.GenerateValueArray(EntryNames);
@@ -2188,7 +2187,7 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
     Build.Cards={C1,C2,StoredCard};
 
 
-    // Combat owner attributes: AD = 100, AP = 120, MaxHP = 1500, Armor = 40, CooldownHaste = 25.
+    // Combat owner attributes: AD = 100, AP = 120, MaxHP = 1500, Resist = 40, CooldownHaste = 25.
     FLDCombatOwnerView OwnCombat;OwnCombat.Generation=1;OwnCombat.Life=1;OwnCombat.bHasBody=true;
     auto MakeAttr=[](ELDProjectedAttribute Attr,int64 WholeValue)
     {
@@ -2200,7 +2199,7 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
         MakeAttr(ELDProjectedAttribute::AD,100),
         MakeAttr(ELDProjectedAttribute::AP,120),
         MakeAttr(ELDProjectedAttribute::MaxHP,1500),
-        MakeAttr(ELDProjectedAttribute::Armor,40),
+        MakeAttr(ELDProjectedAttribute::Resist,40),
         MakeAttr(ELDProjectedAttribute::CooldownHaste,25)
     };
 
@@ -2261,7 +2260,7 @@ FLDDemoContentDefinitions HudCraftContent()
     Blank.Values.Effects={Impact,Hit,Leech};
     Content.Abilities.Add(Blank);
     FLDDemoCardDefinition Fire;Fire.Id=TEXT("test_build_fire");Fire.Form=ELDCardForm::Build;
-    FLDDemoEffectDefinition Extra=HudCraftEffect(ELDDemoEffectOp::Damage);Extra.BaseP2=3000;Extra.DamageType=ELDDemoDamageType::Magical;
+    FLDDemoEffectDefinition Extra=HudCraftEffect(ELDDemoEffectOp::Damage);Extra.BaseP2=3000;
     FLDDemoEffectDefinition Burn=HudCraftEffect(ELDDemoEffectOp::Burn);Burn.Count=2;
     FLDDemoEffectDefinition Cost=HudCraftEffect(ELDDemoEffectOp::CraftCost);Cost.BaseP2=500;Cost.AmountMs=1000;Cost.DelayMs=150;
     Fire.Effects={Extra,Burn,Cost};
@@ -2316,9 +2315,6 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     const LDHUD::FCraftDescription Two=LDHUD::CraftDescription(Content,Blank,Stats,{Fire,Fire});
     TestTrue(TEXT("Two copies are described"),Two.bKnown);
     TestEqual(TEXT("The damage components add up"),Two.Numbers.DamageP2,int64(10500));
-    // The blank's physical component and the cards' magical one stay apart; the line names the larger (magical).
-    TestTrue(TEXT("The larger component names the type"),Two.Numbers.DamageType==ELDDemoDamageType::Magical);
-    TestTrue(TEXT("The bare blank keeps its own type"),Bare.Numbers.DamageType==ELDDemoDamageType::Physical);
     TestEqual(TEXT("Burn stacks add"),Two.Numbers.Burn,4);
     TestTrue(TEXT("Burn names fire"),Two.Numbers.Elements.Num()==1&&Two.Numbers.Elements[0]==ELDDemoElement::Fire);
     TestEqual(TEXT("Each copy's cooldown adds"),Two.Numbers.CooldownMs,int64(8000));
@@ -2440,7 +2436,7 @@ bool FLDCastThreatTierTest::RunTest(const FString&)
     Parameters.MaxHP.BaseP2=86000;Parameters.MaxHP.PerLevelP2=12500;
     Parameters.ThreatHeavyDamageBp=2500;Parameters.ThreatAreaDamageBp=1500;
     Parameters.ThreatWideAreaRadiusCm.Numerator=357;Parameters.ThreatDisplaceCm.Numerator=150;
-    const LDCastLook::FThreatTerms Terms=LDCastLook::ThreatTermsOf(Parameters,3,0,0,0,0);
+    const LDCastLook::FThreatTerms Terms=LDCastLook::ThreatTermsOf(Parameters,3,0,0,0);
     TestEqual(TEXT("The reference is the caster level's base max HP"),Terms.ReferenceHPP2,int64(111000));
     TestTrue(TEXT("The thresholds are the parameters"),Terms.HeavyDamageBp==2500&&Terms.AreaDamageBp==1500
         &&FMath::IsNearlyEqual(Terms.WideAreaRadiusCm,357.)&&FMath::IsNearlyEqual(Terms.DisplaceCm,150.));

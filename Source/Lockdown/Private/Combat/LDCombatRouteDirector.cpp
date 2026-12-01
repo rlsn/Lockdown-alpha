@@ -70,7 +70,6 @@ FLDCombatHit ALDCombatDirector::RoutePush(const FLDCombatCastLedger* Ledger, con
         Push.KnockbackTransferBp=Riders.KnockbackTransferBp;
         Push.KnockbackReboundBp=Riders.KnockbackReboundBp;
         Push.KnockbackRebounds=Riders.KnockbackRebounds;
-        Push.bImpactMagic=Riders.bImpactMagic;
         Push.KnockbackWallStunMs=Riders.KnockbackWallStunMs;
         Push.KnockbackImpactP2=Riders.KnockbackImpactP2;
     }
@@ -218,7 +217,7 @@ bool ALDCombatDirector::BurstStoredShield(FLDBodyCombatState& Body, const TShare
             Struck+=QueueDerived(Ledger,ELDDemoEffectOp::ShieldStore,Other,ScaleBp,Foot) ? 1 : 0;
             continue;
         }
-        // A release with no hostile payload (a plain self shield) stores the shield itself: its amount as magic damage.
+        // A release with no hostile payload (a plain self shield) stores the shield itself: its amount as damage.
         if (!Ledger->TakeDerived(uint16(ELDDemoEffectOp::ShieldStore),Other.Victim.EntityId)) { continue; }
         FLDCombatHit Blast;
         Blast.HitId=FGuid::NewGuid();
@@ -230,10 +229,8 @@ bool ALDCombatDirector::BurstStoredShield(FLDBodyCombatState& Body, const TShare
         Blast.Source=Exit;
         Blast.HitClass=ELDCombatHitClass::Ability;
         Blast.BaseP2=Share(StoredP2,ScaleBp);
-        Blast.DamageType=ELDDemoDamageType::Magical;
         Blast.bDerived=true;
         Blast.CastLedger=Ledger;
-        if (!StampSourceTerms(Body,Blast,Error)) { return false; }
         PendingHits.Add(MoveTemp(Blast));
         ++Struck;
     }

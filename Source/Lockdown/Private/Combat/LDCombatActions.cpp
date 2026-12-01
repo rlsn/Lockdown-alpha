@@ -28,7 +28,7 @@ namespace LDCA
     constexpr int32 MaxPendingDirect=8;
     // A dash with no legal first segment is refused before any cost is paid.
     constexpr double DashProbeCm=20.;
-    // CONTENT_AND_BALANCE monster Attack row: single-target melee Physical at 1.0 AD. The monster
+    // CONTENT_AND_BALANCE monster Attack row: single-target melee at 1.0 AD. The monster
     // catalog row carries the AttackP2 value only, so the approved ratio is fixed here.
     constexpr int64 MonsterBasicADRatioBp=10000;
 
@@ -1327,7 +1327,6 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
     Hit.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
     Hit.Source.Kind=ELDCombatSourceKind::Basic;
     Hit.HitClass=ELDCombatHitClass::BasicPrimary;
-    Hit.DamageType=ELDDemoDamageType::Physical;
     Hit.ADRatioBp=Body.Victim.Kind==ELDVictimKind::Contender ? Content->Get().Character.BasicADRatioBp : LDCA::MonsterBasicADRatioBp;
     Hit.SourceADP2=Final.ADP2;
     if(Body.Victim.Kind==ELDVictimKind::CampMember)
@@ -1338,7 +1337,7 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
         if(Body.bMonsterEnraged){Hit.ADRatioBp+=Body.CampStage>=Monster->Skill.EvolveStage?Monster->Skill.EvolvedPassiveBp:Monster->Skill.PassiveBp;}
     }
     Hit.SourceAPP2=Final.APP2;
-    if (!StampSourceTerms(Body,Hit,Error) || !SnapshotOnHit(Body,10000,Hit,Error)) { return false; }
+    if (!SnapshotOnHit(Body,10000,Hit,Error)) { return false; }
     const int64 Now=Mode->GetAuthorityNowMs();
     // Auto-empower: an empowered punch pays at its release on a bar holding the cost (else it lands as the ordinary step it
     // would have been); it lands as a third step without moving the combo.
@@ -1454,7 +1453,6 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
                     Blade.Source=Echoes[0].Source;
                     Blade.HitClass=ELDCombatHitClass::Ability;
                     Blade.APRatioBp=EchoAPBp;
-                    Blade.DamageType=ELDDemoDamageType::Magical;
                     Blade.SourceADP2=Final.ADP2;
                     Blade.SourceAPP2=Final.APP2;
                     if (Body.SpellbladeElement==ELDCombatElement::Fire) { Blade.BurnStacks=1; }
@@ -1462,7 +1460,7 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
                     {
                         Blade.NativeElements|=LDCombatElements::Bit(Body.SpellbladeElement);
                     }
-                    if (!StampSourceTerms(Body,Blade,Error) || !StampElementSnapshot(Body,Blade,Error)) { return false; }
+                    if (!StampElementSnapshot(Body,Blade,Error)) { return false; }
                     Extra.Add(MoveTemp(Blade));
                 }
                 if (!Around.IsEmpty()) { LedgerCardTriggered(Body,Echoes[0].Key); }
@@ -1485,7 +1483,6 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
         Projectile.SourceEntity=Hit.SourceEntity;
         Projectile.CreditOwner=Hit.CreditOwner;
         Projectile.Source=Hit.Source;
-        Projectile.DamageType=Hit.DamageType;
         Projectile.OriginCm=FootOf(Actor);
         Projectile.Direction=(FootOf(*TargetActor)-Projectile.OriginCm).GetSafeNormal2D();
         Projectile.SpeedCmPerSec=Cm(Flight.ExtraDistanceCm);
@@ -1932,15 +1929,15 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::Shield:
         {
             const int64 MaxHP=Body.Resources.MaxHpP2;
-            const int64 ResistSum=Final.ArmorP2+Final.MagicResistP2;
+            const int64 Resist=Final.ResistP2;
             if (Effect.APRatioBp<0 || Final.APP2<0 || (Effect.APRatioBp>0 && Final.APP2>MAX_int64/Effect.APRatioBp)
                 || Effect.ADRatioBp<0 || Final.ADP2<0 || (Effect.ADRatioBp>0 && Final.ADP2>MAX_int64/Effect.ADRatioBp)
-                || Effect.MaxHPRatioBp<0 || MaxHP<0 || Effect.ResistRatioBp<0 || ResistSum<0)
+                || Effect.MaxHPRatioBp<0 || MaxHP<0 || Effect.ResistRatioBp<0 || Resist<0)
             { Error=TEXT("Shield scaling overflowed."); return false; }
             // Base + AP share + AD share + own max-HP share + resist share, through the single shield entry (StackToLatestExpiry).
             int64 Amount=Effect.BaseP2+Effect.APRatioBp*Final.APP2/10000+Effect.ADRatioBp*Final.ADP2/10000
                 +MaxHP/10000*Effect.MaxHPRatioBp+MaxHP%10000*Effect.MaxHPRatioBp/10000
-                +ResistSum/10000*Effect.ResistRatioBp+ResistSum%10000*Effect.ResistRatioBp/10000;
+                +Resist/10000*Effect.ResistRatioBp+Resist%10000*Effect.ResistRatioBp/10000;
             if (bYieldDeferred)
             {
                 CastLedger->YieldShieldP2+=Amount;
@@ -2171,7 +2168,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::Bleed:
         case ELDDemoEffectOp::AllIn:
         case ELDDemoEffectOp::SlideOn:
-        case ELDDemoEffectOp::DualDamage: case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
+        case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
         case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
         case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
         case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide: case ELDDemoEffectOp::ZoneFollow:
@@ -2317,21 +2314,13 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     Template.bDirectAbilityDamage=DamageEffect!=nullptr;
     // The release's package multiplier of this native damage (a K06 repeat's share).
     Template.PackageScaleBp=Terms.PackageScaleBp;
-    const int64 ResistSum=Final.ArmorP2+Final.MagicResistP2;
-    const int64 ResistShareP2=(DamageEffect && DamageEffect->ResistRatioBp>0 && ResistSum>0)
-        ? (ResistSum/10000*DamageEffect->ResistRatioBp+ResistSum%10000*DamageEffect->ResistRatioBp/10000) : 0;
+    const int64 Resist=Final.ResistP2;
+    const int64 ResistShareP2=(DamageEffect && DamageEffect->ResistRatioBp>0 && Resist>0)
+        ? (Resist/10000*DamageEffect->ResistRatioBp+Resist%10000*DamageEffect->ResistRatioBp/10000) : 0;
     Template.BaseP2=(DamageEffect ? DamageEffect->BaseP2 : 0)+ResistShareP2;
     Template.MonsterMultiplierBp=DamageEffect ? DamageEffect->CostRatioBp : 0;
     Template.ADRatioBp=DamageEffect ? DamageEffect->ADRatioBp : 0;
     Template.APRatioBp=DamageEffect ? DamageEffect->APRatioBp : 0;
-    for (const FLDDemoEffectDefinition& Row : Values.Effects)
-    {
-        if (Row.GetOp()==ELDDemoEffectOp::Damage && &Row!=DamageEffect) { Template.ExtraDamage.Add(Row); }
-    }
-    // Physical before magical, whatever order the cards were installed in.
-    Template.ExtraDamage.StableSort([](const FLDDemoEffectDefinition& A, const FLDDemoEffectDefinition& B)
-    { return A.DamageType==ELDDemoDamageType::Physical && B.DamageType!=ELDDemoDamageType::Physical; });
-    Template.AdaptiveRatioBp=DamageEffect ? DamageEffect->AdaptiveRatioBp : 0;
     if (const FLDDemoEffectDefinition* Slide=LDCA::FindEffect(Values,ELDDemoEffectOp::SlideOn)) { Template.KnockbackSlideCm=LDCA::ToDouble(Slide->DistanceCm); }
     // The r2 push answers and the rest of the release's riders.
     if (const FLDDemoEffectDefinition* Crash=LDCA::FindEffect(Values,ELDDemoEffectOp::PushCrash))
@@ -2343,7 +2332,6 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     }
     if (const FLDDemoEffectDefinition* Magic=LDCA::FindEffect(Values,ELDDemoEffectOp::ImpactMagic))
     {
-        Template.bImpactMagic=true;
         Template.KnockbackImpactP2+=FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0)/10000*Magic->APRatioBp
             +FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0)%10000*Magic->APRatioBp/10000;
     }
@@ -2372,13 +2360,8 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     {
         Template.SourceDashDistanceCm=LDCA::ToDouble(DashEf->DistanceCm);
     }
-    const int64 BonusADP2=LDTactical::BonusADOf(Catalog()->Get().Parameters,GrowthLevelOf(Body),Final.ADP2);
-    Template.DamageType=DamageEffect
-        ? LDTactical::EffectiveDamageType(DamageEffect->DamageType,DamageEffect->AdaptiveRatioBp,BonusADP2,Final.APP2)
-        : ELDDemoDamageType::Physical;
     Template.SourceADP2=Final.ADP2;
     Template.SourceAPP2=Final.APP2;
-    Template.SourceBonusADP2=BonusADP2;
     Template.MaxHPRatioBp=DamageEffect ? DamageEffect->MaxHPRatioBp : 0;
     if (const FLDDemoEffectDefinition* Share=LDCA::FindEffect(Values,ELDDemoEffectOp::HpDamage))
     {
@@ -2406,7 +2389,7 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     Template.RotCutBp=RotEffect ? RotEffect->RatioBp : 0;
     Template.RotMs=RotEffect ? RotEffect->DurationMs : 0;
     // Abilities trigger no on-hit effects.
-    if (!StampSourceTerms(Body,Template,Error) || !SnapshotOnHit(Body,0,Template,Error)) { return false; }
+    if (!SnapshotOnHit(Body,0,Template,Error)) { return false; }
     FillMechanicsTemplate(Values,ReleaseFoot,Template);
     // Y08 reads the push of this exit; its wall stun rides on it.
     if (Template.KnockbackCm>0) { Template.KnockbackSource=Source; }
@@ -2460,11 +2443,8 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         Projectile.BaseP2=Template.BaseP2;
         Projectile.ADRatioBp=Template.ADRatioBp;
         Projectile.APRatioBp=Template.APRatioBp;
-        Projectile.AdaptiveRatioBp=Template.AdaptiveRatioBp;
-        Projectile.DamageType=Template.DamageType;
         Projectile.SourceADP2=Template.SourceADP2;
         Projectile.SourceAPP2=Template.SourceAPP2;
-        Projectile.SourceBonusADP2=Template.SourceBonusADP2;
         Projectile.MaxHPRatioBp=Template.MaxHPRatioBp;
         Projectile.SourceMaxHPP2=Template.SourceMaxHPP2;
         Projectile.OriginCm=FootOf(Actor);

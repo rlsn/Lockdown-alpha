@@ -13,7 +13,7 @@ namespace LDDemoCardText
 {
     enum class EField : uint8
     {
-        // BaseP2 plus the coefficients times the owner's AD, AP, max HP and armor, grown for the owner's level.
+        // BaseP2 plus the coefficients times the owner's AD, AP, max HP and resistance, grown for the owner's level.
         Amount,
         Duration, Ratio, Count, Radius, Distance, Interval, Delay, SecondaryRatio, SecondaryDuration,
         // BasicCount (stacks per primary basic hit); a cooldown refund's seconds (AmountMs); Amount x SecondaryRatioBp (a

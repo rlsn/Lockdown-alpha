@@ -44,8 +44,6 @@ bool ALDCombatDirector::ReleaseMonsterSkill(ALDCharacter& Actor,FLDBodyCombatSta
         Hit.Source.Kind=ELDCombatSourceKind::Basic;
         Hit.Source.DefinitionId=Body.MonsterId;
         Hit.HitClass=ELDCombatHitClass::Ability;
-        Hit.DamageType=(Skill.Pattern==ELDMonsterPattern::Circle || Skill.Pattern==ELDMonsterPattern::EchoCircle
-            || Skill.Pattern==ELDMonsterPattern::DoubleCircle)?ELDDemoDamageType::Magical:ELDDemoDamageType::Physical;
         Hit.ADRatioBp=Strike.Area.RatioBp;Hit.SourceADP2=Body.AttributeProjection.Final.ADP2;
         if(Body.CampStage>=Skill.EvolveStage && Monster->Tier==ELDDemoCampTier::High){Hit.SlowBp=Skill.EvolvedSlowBp;Hit.SlowDurationMs=Skill.EvolvedSlowMs;}
         if(Skill.Pattern==ELDMonsterPattern::Charge)
@@ -85,7 +83,7 @@ bool ALDCombatDirector::AdvanceMonsterStrikes(int64 NowMs,FString& Error)
             FLDCombatProjectile P;
             P.FlightId=FGuid::NewGuid();P.EffectId=S.Key;P.Token=S.Token;P.Payload=S.Payload;
             P.SourceBody=S.Payload.SourceBody;P.SourceEntity=S.Payload.SourceEntity;P.Source=S.Payload.Source;
-            P.DamageType=S.Payload.DamageType;P.SourceADP2=S.Payload.SourceADP2;P.ADRatioBp=S.Payload.ADRatioBp;
+P.SourceADP2=S.Payload.SourceADP2;P.ADRatioBp=S.Payload.ADRatioBp;
             P.OriginCm=S.Area.Origin;P.Direction=S.Area.Direction;P.RangeCm=S.Area.Range;P.RadiusCm=S.Area.Radius;
             P.SpeedCmPerSec=double(Monster->Skill.ProjectileSpeedCmPerSec.Numerator)/Monster->Skill.ProjectileSpeedCmPerSec.Denominator;P.AdvancedThroughMs=NowMs;P.SlowBp=S.Payload.SlowBp;P.SlowDurationMs=S.Payload.SlowDurationMs;
             Projectiles.Add(P);continue;

@@ -45,17 +45,10 @@ namespace LDSkillCraftDetail
         return true;
     }
 
-    // Two packages of different types make a magical one, so the result never depends on which came first.
-    void MergeType(FLDDemoEffectDefinition& Into, const FLDDemoEffectDefinition& Effect, bool bAdded)
-    {
-        if (bAdded) { Into.DamageType=Effect.DamageType; }
-        else if (Into.DamageType!=Effect.DamageType) { Into.DamageType=ELDDemoDamageType::Magical; }
-    }
-
     bool AddPackage(FLDDemoEffectDefinition& Into, const FLDDemoEffectDefinition& Effect)
     {
         return AddInto(Into.BaseP2,Effect.BaseP2) && AddInto(Into.ADRatioBp,Effect.ADRatioBp) && AddInto(Into.APRatioBp,Effect.APRatioBp)
-            && AddInto(Into.AdaptiveRatioBp,Effect.AdaptiveRatioBp) && AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp)
+            && AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp)
             && AddInto(Into.ResistRatioBp,Effect.ResistRatioBp);
     }
 
@@ -86,48 +79,6 @@ namespace LDSkillCraftDetail
 // with their other effects), its momentum is scaled and its cooldown cut.
 void LDSkillCraft::ApplySupport(FLDDemoAbilityValues& Values)
 {
-    // dual_damage: the face's adaptive share is read twice, on AD into the physical component and on AP into the magical one.
-    if (Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==ELDDemoEffectOp::DualDamage; }))
-    {
-        int64 ShareBp=0;
-        const auto Typed=[&Values](ELDDemoDamageType Type, int32 Skip) -> int32
-        {
-            return Values.Effects.IndexOfByPredicate([&Values, Type, Skip](const FLDDemoEffectDefinition& Row)
-                { return &Row!=&Values.Effects[Skip] && Row.GetOp()==ELDDemoEffectOp::Damage && Row.AdaptiveRatioBp==0
-                    && Row.DamageType==Type; });
-        };
-        for (int32 Index=Values.Effects.Num()-1; Index>=0; --Index)
-        {
-            FLDDemoEffectDefinition& Row=Values.Effects[Index];
-            if (Row.GetOp()!=ELDDemoEffectOp::Damage || Row.AdaptiveRatioBp<=0) { continue; }
-            ShareBp+=Row.AdaptiveRatioBp;
-            Row.AdaptiveRatioBp=0;
-            // The emptied adaptive row joins the component of its type, so each type keeps one row whatever the card order.
-            const int32 Into=Typed(Row.DamageType,Index);
-            if (Into!=INDEX_NONE)
-            {
-                FLDDemoEffectDefinition& Held=Values.Effects[Into];
-                Held.BaseP2+=Row.BaseP2;Held.ADRatioBp+=Row.ADRatioBp;Held.APRatioBp+=Row.APRatioBp;
-                Held.MaxHPRatioBp+=Row.MaxHPRatioBp;Held.ResistRatioBp+=Row.ResistRatioBp;
-                Values.Effects.RemoveAt(Index);
-            }
-        }
-        const auto Component=[&Values](ELDDemoDamageType Type) -> FLDDemoEffectDefinition&
-        {
-            if (FLDDemoEffectDefinition* Held=Values.Effects.FindByPredicate([Type](const FLDDemoEffectDefinition& Row)
-                { return Row.GetOp()==ELDDemoEffectOp::Damage && Row.AdaptiveRatioBp==0 && Row.DamageType==Type; }))
-            { return *Held; }
-            FLDDemoEffectDefinition& Added=Values.Effects.AddDefaulted_GetRef();
-            Added.Opcode=static_cast<uint16>(ELDDemoEffectOp::Damage);
-            Added.DamageType=Type;
-            return Added;
-        };
-        if (ShareBp>0)
-        {
-            Component(ELDDemoDamageType::Physical).ADRatioBp+=ShareBp;
-            Component(ELDDemoDamageType::Magical).APRatioBp+=ShareBp;
-        }
-    }
     const FLDDemoEffectDefinition* Support=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Row)
     { return Row.GetOp()==ELDDemoEffectOp::NoDamage; });
     if (!Support) { return; }
@@ -138,7 +89,7 @@ void LDSkillCraft::ApplySupport(FLDDemoAbilityValues& Values)
         switch (Row.GetOp())
         {
         case ELDDemoEffectOp::Damage: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::HpDamage: case ELDDemoEffectOp::Bleed:
-            Row.BaseP2=Row.ADRatioBp=Row.APRatioBp=Row.AdaptiveRatioBp=Row.MaxHPRatioBp=Row.ResistRatioBp=0;
+            Row.BaseP2=Row.ADRatioBp=Row.APRatioBp=Row.MaxHPRatioBp=Row.ResistRatioBp=0;
             Row.RatioBp=0;
             break;
         default: break;
@@ -164,7 +115,7 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::DisplaceResist:
     case ELDDemoEffectOp::ZoneSteady: case ELDDemoEffectOp::Bleed: case ELDDemoEffectOp::ControlGuard:
     case ELDDemoEffectOp::AllIn: case ELDDemoEffectOp::SlideOn: case ELDDemoEffectOp::LockBreak:
-    case ELDDemoEffectOp::DualDamage: case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
+    case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
     case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
     case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
     case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide: case ELDDemoEffectOp::ZoneFollow:
@@ -447,8 +398,7 @@ int64 LDSkillCraft::ScaleStatP2(const FLDProjectedAttributes& Final, ELDSkillSca
     switch (Stat)
     {
     case ELDSkillScaleStat::MaxHP: return FMath::Max<int64>(Final.MaxHPP2,0);
-    case ELDSkillScaleStat::Armor: return FMath::Max<int64>(Final.ArmorP2,0);
-    case ELDSkillScaleStat::MagicResist: return FMath::Max<int64>(Final.MagicResistP2,0);
+    case ELDSkillScaleStat::Resist: return FMath::Max<int64>(Final.ResistP2,0);
     case ELDSkillScaleStat::MoveSpeed:
     {
         const FLDDemoRational& Speed=Final.MoveSpeedCmPerSec;
@@ -649,21 +599,9 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         if (!IsPayloadOp(Op)) { continue; }
         if (Op==ELDDemoEffectOp::Damage)
         {
-            // Damage components (each resolved on its own against the matching resistance): the face's adaptive package, one
-            // physical and one magical component; a card's package joins the component of its kind.
-            const bool bAdaptive=Effect.AdaptiveRatioBp>0;
-            FLDDemoEffectDefinition* Row=Values.Effects.FindByPredicate([&Effect,bAdaptive](const FLDDemoEffectDefinition& Held)
-            {
-                return Held.GetOp()==ELDDemoEffectOp::Damage
-                    && (bAdaptive ? Held.AdaptiveRatioBp>0 : Held.AdaptiveRatioBp==0 && Held.DamageType==Effect.DamageType);
-            });
-            if (!Row)
-            {
-                Row=&Values.Effects.AddDefaulted_GetRef();
-                Row->Opcode=static_cast<uint16>(Op);
-                Row->DamageType=Effect.DamageType;
-            }
-            if (!AddPackage(*Row,Effect))
+            // One damage package: the face's and every card's damage add into one row and resolve as one hit.
+            bool bDamageAdded=false;
+            if (!AddPackage(FindOrAdd(Values,Op,bDamageAdded),Effect))
             {
                 Error=TEXT("A build card's damage overflows its host.");
                 return false;
@@ -688,7 +626,6 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         {
         case ELDDemoEffectOp::ZoneDamage:
             bFits=AddPackage(Into,Effect);
-            MergeType(Into,Effect,bAdded);
             break;
         case ELDDemoEffectOp::Shield:
             bFits=AddPackage(Into,Effect);
@@ -831,7 +768,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         case ELDDemoEffectOp::LockBreak:
             Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             break;
-        case ELDDemoEffectOp::DualDamage: case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::ZoneFollow:
+        case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::ZoneFollow:
         case ELDDemoEffectOp::TallyDouble: case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer:
         case ELDDemoEffectOp::PushRebound: case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan:
         case ELDDemoEffectOp::ZonePush: case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide:

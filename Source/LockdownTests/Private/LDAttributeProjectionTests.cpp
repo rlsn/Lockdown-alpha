@@ -26,7 +26,7 @@ bool ReadAttributeFixture(FAutomationTestBase& Test, TSharedPtr<const FLDDemoCon
     const FLDDemoProgressionDefinition& Progression = Out->Get().Progression;
     return Test.TestTrue(TEXT("Fixture carries the approved first-play attribute parameters"),
         P.MaxHP.BaseP2 == 86000 && P.MaxHP.PerLevelP2 == 12500 && P.Momentum.CombatPerSec.Numerator == 5 && P.Momentum.CombatPerSec.Denominator == 1
-        && P.AD.BaseP2 == 7000 && P.AD.PerLevelP2 == 320 && P.Armor.BaseP2 == 1800 && P.MagicResist.BaseP2 == 1800
+        && P.AD.BaseP2 == 7000 && P.AD.PerLevelP2 == 320 && P.Resist.BaseP2 == 1800
         && P.AttackSpeed.Base.Numerator == 17 && P.AttackSpeed.Base.Denominator == 20 && P.AttackSpeedPerLevelBp == 200
         && P.MoveSpeedCmPerSec.Base.Numerator == 240 && P.MoveSpeedCmPerSec.Base.Denominator == 1
         && P.AttackRangeCm.Base.Numerator == 250 && P.AttackRangeCm.Base.Denominator == 1
@@ -51,8 +51,7 @@ struct FExpectedAttributes
     int64 MaxHPP2 = 0;
     int64 ADP2 = 0;
     int64 APP2 = 0;
-    int64 ArmorP2 = 0;
-    int64 MagicResistP2 = 0;
+    int64 ResistP2 = 0;
     FLDDemoRational AttackSpeed;
     FLDDemoRational MoveSpeedCmPerSec;
     FLDDemoRational AttackRangeCm;
@@ -72,32 +71,32 @@ FExpectedAttributes ApprovedLevel(int32 Level)
     {
     case 1:
         Expected.MaxHPP2 = 86000; Expected.ADP2 = 7000;
-        Expected.ArmorP2 = 1800; Expected.MagicResistP2 = 1800; Expected.AttackSpeed = MakeRational(17, 20);
+        Expected.ResistP2 = 1800; Expected.AttackSpeed = MakeRational(17, 20);
         Expected.HPRegenPerSec = MakeRational(8, 5);
         break;
     case 2:
         Expected.MaxHPP2 = 98500; Expected.ADP2 = 7320;
-        Expected.ArmorP2 = 2000; Expected.MagicResistP2 = 2000; Expected.AttackSpeed = MakeRational(867, 1000);
+        Expected.ResistP2 = 2000; Expected.AttackSpeed = MakeRational(867, 1000);
         Expected.HPRegenPerSec = MakeRational(43, 25);
         break;
     case 4:
         Expected.MaxHPP2 = 123500; Expected.ADP2 = 7960;
-        Expected.ArmorP2 = 2400; Expected.MagicResistP2 = 2400; Expected.AttackSpeed = MakeRational(901, 1000);
+        Expected.ResistP2 = 2400; Expected.AttackSpeed = MakeRational(901, 1000);
         Expected.HPRegenPerSec = MakeRational(49, 25);
         break;
     case 5:
         Expected.MaxHPP2 = 136000; Expected.ADP2 = 8280;
-        Expected.ArmorP2 = 2600; Expected.MagicResistP2 = 2600; Expected.AttackSpeed = MakeRational(459, 500);
+        Expected.ResistP2 = 2600; Expected.AttackSpeed = MakeRational(459, 500);
         Expected.HPRegenPerSec = MakeRational(52, 25);
         break;
     case 6:
         Expected.MaxHPP2 = 148500; Expected.ADP2 = 8600;
-        Expected.ArmorP2 = 2800; Expected.MagicResistP2 = 2800; Expected.AttackSpeed = MakeRational(187, 200);
+        Expected.ResistP2 = 2800; Expected.AttackSpeed = MakeRational(187, 200);
         Expected.HPRegenPerSec = MakeRational(11, 5);
         break;
     case 10:
         Expected.MaxHPP2 = 198500; Expected.ADP2 = 9880;
-        Expected.ArmorP2 = 3600; Expected.MagicResistP2 = 3600; Expected.AttackSpeed = MakeRational(1003, 1000);
+        Expected.ResistP2 = 3600; Expected.AttackSpeed = MakeRational(1003, 1000);
         Expected.HPRegenPerSec = MakeRational(67, 25);
         break;
     default:
@@ -128,8 +127,7 @@ bool ExpectAttributes(FAutomationTestBase& Test, const FString& Label, const FLD
     bool bGood = Test.TestEqual(Label + TEXT(": MaxHP P2"), Actual.MaxHPP2, Expected.MaxHPP2);
     bGood &= Test.TestEqual(Label + TEXT(": AD P2"), Actual.ADP2, Expected.ADP2);
     bGood &= Test.TestEqual(Label + TEXT(": AP P2"), Actual.APP2, Expected.APP2);
-    bGood &= Test.TestEqual(Label + TEXT(": armor P2"), Actual.ArmorP2, Expected.ArmorP2);
-    bGood &= Test.TestEqual(Label + TEXT(": magic resist P2"), Actual.MagicResistP2, Expected.MagicResistP2);
+    bGood &= Test.TestEqual(Label + TEXT(": resist P2"), Actual.ResistP2, Expected.ResistP2);
     bGood &= ExpectRational(Test, Label + TEXT(": attack speed"), Actual.AttackSpeed, Expected.AttackSpeed);
     bGood &= ExpectRational(Test, Label + TEXT(": move speed"), Actual.MoveSpeedCmPerSec, Expected.MoveSpeedCmPerSec);
     bGood &= ExpectRational(Test, Label + TEXT(": attack range"), Actual.AttackRangeCm, Expected.AttackRangeCm);
@@ -180,7 +178,7 @@ bool ExpectExplainedFinals(FAutomationTestBase& Test, const FString& Label, cons
     bGood &= Test.TestTrue(Label + TEXT(": typed finals equal the explained finals"),
         Explained(EAttribute::MaxHP, Final.MaxHPP2, 100)
         && Explained(EAttribute::AD, Final.ADP2, 100) && Explained(EAttribute::AP, Final.APP2, 100)
-        && Explained(EAttribute::Armor, Final.ArmorP2, 100) && Explained(EAttribute::MagicResist, Final.MagicResistP2, 100)
+        && Explained(EAttribute::Resist, Final.ResistP2, 100)
         && Same(EAttribute::AttackSpeed, Final.AttackSpeed) && Same(EAttribute::MoveSpeed, Final.MoveSpeedCmPerSec)
         && Same(EAttribute::AttackRange, Final.AttackRangeCm) && Same(EAttribute::HPRegen, Final.HPRegenPerSec)
         && Same(EAttribute::MomentumRegen, Final.MomentumRegenPerSec) && Explained(EAttribute::CritChance, Final.CritChanceBp, 10000)
@@ -196,7 +194,7 @@ bool ExpectExplainedFinals(FAutomationTestBase& Test, const FString& Label, cons
     };
     bGood &= Test.TestTrue(Label + TEXT(": every final stays inside the compiled catalog bounds"),
         InPoints(Final.MaxHPP2, P.MaxHP) && InPoints(Final.ADP2, P.AD)
-        && InPoints(Final.APP2, P.AP) && InPoints(Final.ArmorP2, P.Armor) && InPoints(Final.MagicResistP2, P.MagicResist)
+        && InPoints(Final.APP2, P.AP) && InPoints(Final.ResistP2, P.Resist)
         && InRange(Final.AttackSpeed, P.AttackSpeed.Min, P.AttackSpeed.Max)
         && InRange(Final.MoveSpeedCmPerSec, P.MoveSpeedCmPerSec.Min, P.MoveSpeedCmPerSec.Max)
         && InRange(Final.AttackRangeCm, P.AttackRangeCm.Min, P.AttackRangeCm.Max)
@@ -273,7 +271,7 @@ bool SameAttributes(const FLDAttributeProjection& A, const FLDAttributeProjectio
     const FLDProjectedAttributes& L = A.Final;
     const FLDProjectedAttributes& R = B.Final;
     bool bSame = L.MaxHPP2 == R.MaxHPP2 && L.ADP2 == R.ADP2 && L.APP2 == R.APP2
-        && L.ArmorP2 == R.ArmorP2 && L.MagicResistP2 == R.MagicResistP2 && SameRational(L.AttackSpeed, R.AttackSpeed)
+        && L.ResistP2 == R.ResistP2 && SameRational(L.AttackSpeed, R.AttackSpeed)
         && SameRational(L.MoveSpeedCmPerSec, R.MoveSpeedCmPerSec) && SameRational(L.AttackRangeCm, R.AttackRangeCm)
         && SameRational(L.HPRegenPerSec, R.HPRegenPerSec) && SameRational(L.MomentumRegenPerSec, R.MomentumRegenPerSec)
         && L.CritChanceBp == R.CritChanceBp && L.CooldownHasteP2 == R.CooldownHasteP2
@@ -399,8 +397,8 @@ bool RunStatPoints(FAutomationTestBase& Test)
     const TArray<FStatCase> Stats = {
         {TEXT("stat_physique"), [](FExpectedAttributes& E) { E.MaxHPP2 = 268500; E.HPRegenPerSec = MakeRational(87, 25); },
             EAttribute::MaxHP, MakeRational(700), Zero},
-        {TEXT("stat_thick_skin"), [](FExpectedAttributes& E) { E.ArmorP2 = 7100; E.MagicResistP2 = 7100; },
-            EAttribute::Armor, MakeRational(35), Zero},
+        {TEXT("stat_thick_skin"), [](FExpectedAttributes& E) { E.ResistP2 = 7100; },
+            EAttribute::Resist, MakeRational(35), Zero},
         {TEXT("stat_strength"), [](FExpectedAttributes& E) { E.ADP2 = 13380; E.CritChanceBp = 600; },
             EAttribute::AD, MakeRational(35), Zero},
         {TEXT("stat_brains"), [](FExpectedAttributes& E) { E.APP2 = 6000; E.CooldownHasteP2 = 1000; E.MomentumRegenPerSec = MakeRational(28, 5); },
@@ -520,7 +518,7 @@ bool RunEnvelope(FAutomationTestBase& Test)
     bool bGood = Test.TestEqual(TEXT("HP envelope is 2735 + 48 x 70, under the 20000 maximum"), Projection.Final.MaxHPP2, int64(609500));
     bGood &= ExpectRational(Test, TEXT("HP regeneration envelope is 3.4 + 48 x 0.08"), Projection.Final.HPRegenPerSec, MakeRational(181, 25));
     if (!Envelope(TEXT("Thick skin envelope"), TEXT("stat_thick_skin"), 48)) { return false; }
-    bGood &= Test.TestTrue(TEXT("Resistance envelope is 48 + 48 x 3.5"), Projection.Final.ArmorP2 == 21600 && Projection.Final.MagicResistP2 == 21600);
+    bGood &= Test.TestTrue(TEXT("Resistance envelope is 48 + 48 x 3.5"), Projection.Final.ResistP2 == 21600);
     if (!Envelope(TEXT("Strength envelope"), TEXT("stat_strength"), 48)) { return false; }
     bGood &= Test.TestTrue(TEXT("AD envelope is 118 + 48 x 3.5 with 48 x 0.6% crit"),
         Projection.Final.ADP2 == 28600 && Projection.Final.CritChanceBp == 2880);
@@ -807,16 +805,14 @@ bool RunTemporaryTerms(FAutomationTestBase& Test)
         SameRational(Out.Final.AttackSpeed, BaseRate.Numerator * (10000 + 6000), BaseRate.Denominator * 10000));
     if (!Apply(Test, TEXT("AD 22%"), Build, Terms({TempBonus(ELDDemoBonusStat::ADBonusRatio, 2200)}), *Catalog, Out)) { return false; }
     bGood &= Test.TestEqual(TEXT("A percent AD bonus floors to P2"), Out.Final.ADP2, Build.Final.ADP2 * 12200 / 10000);
-    if (!Apply(Test, TEXT("Armor and resistance +20"), Build, Terms({TempBonus(ELDDemoBonusStat::ArmorFlat, 2000),
-        TempBonus(ELDDemoBonusStat::MagicResistFlat, 2000)}), *Catalog, Out)) { return false; }
-    bGood &= Test.TestTrue(TEXT("Timed flat resistances add once"),
-        Out.Final.ArmorP2 == Build.Final.ArmorP2 + 2000 && Out.Final.MagicResistP2 == Build.Final.MagicResistP2 + 2000);
-    if (!Apply(Test, TEXT("Armor beyond the cap"), Build, Terms({TempBonus(ELDDemoBonusStat::ArmorFlat, P.Armor.MaxP2)}), *Catalog, Out))
+    if (!Apply(Test, TEXT("Resistance +20"), Build, Terms({TempBonus(ELDDemoBonusStat::ResistFlat, 2000)}), *Catalog, Out)) { return false; }
+    bGood &= Test.TestTrue(TEXT("Timed flat resistance adds once"), Out.Final.ResistP2 == Build.Final.ResistP2 + 2000);
+    if (!Apply(Test, TEXT("Resistance beyond the cap"), Build, Terms({TempBonus(ELDDemoBonusStat::ResistFlat, P.Resist.MaxP2)}), *Catalog, Out))
     {
         return false;
     }
     bGood &= Test.TestTrue(TEXT("A temporary term clamps to the catalog bound instead of refusing"),
-        Out.Final.ArmorP2 == P.Armor.MaxP2 && Out.Contributions[int32(EAttribute::Armor)].bClamped);
+        Out.Final.ResistP2 == P.Resist.MaxP2 && Out.Contributions[int32(EAttribute::Resist)].bClamped);
     const auto Refused = [&Test, &Build, &Catalog](const FString& Label, const FLDTemporaryAttributeTerms& Bad)
     {
         const FLDAttributeProjectionResult Result = LDAttributeProjection::ApplyTemporary(Build, Bad, *Catalog);

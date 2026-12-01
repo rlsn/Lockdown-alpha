@@ -46,7 +46,7 @@ POLICIES = (
     "CarrySubP2Remainder", "StackToLatestExpiry", "ConfirmedCombatHit", "ReturnThenReset", "NotApplicable",
 )
 BONUS_STATS = (
-    "ADFlat", "APFlat", "MaxHPFlat", "ArmorFlat", "MagicResistFlat", "CooldownHasteFlat",
+    "ADFlat", "APFlat", "MaxHPFlat", "ResistFlat", "CooldownHasteFlat",
     "AttackRangeCmFlat", "AttackSpeedBonusRatio", "MoveSpeedBonusRatio", "CritChanceBonusRatio", "ADBonusRatio",
     "HPRegenFlat", "APBonusRatio", "MomentumRegenFlat",
 )
@@ -148,8 +148,8 @@ CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
 
 def effect(value):
     result = {
-        "Opcode": value["opcode"], "BaseP2": 0, "ADRatioBp": 0, "APRatioBp": 0, "AdaptiveRatioBp": 0, "MaxHPRatioBp": 0,
-        "ResistRatioBp": 0, "DamageType": 0,
+        "Opcode": value["opcode"], "BaseP2": 0, "ADRatioBp": 0, "APRatioBp": 0, "MaxHPRatioBp": 0,
+        "ResistRatioBp": 0,
         "DurationMs": 0, "DelayMs": 0, "RatioBp": 0,
         "DistanceCm": rational(), "RadiusCm": rational(), "Stats": [],
         "ArmorRatioBp": 0, "IntervalMs": 0, "CriticalMultiplierBp": 0,
@@ -160,7 +160,7 @@ def effect(value):
         "bCenterOnly": False, "bReverse": False, "bAsDash": False, "bAlwaysCrit": False, "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
     }
     for source, dest in (
-        ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("adaptive_ratio", "AdaptiveRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
+        ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
         ("resist_ratio", "ResistRatioBp"), ("monster_multiplier", "CostRatioBp"),
         ("duration", "DurationMs"), ("delay", "DelayMs"), ("ratio", "RatioBp"), ("threshold", "RatioBp"),
         ("armor_ratio", "ArmorRatioBp"), ("interval", "IntervalMs"), ("critical_multiplier", "CriticalMultiplierBp"),
@@ -202,8 +202,6 @@ def effect(value):
         result["DistanceCm"] = rational(value["range"])
     elif value.get("op") == "pull":
         result["RadiusCm"] = rational(value["min_distance"])
-    if "damage_type" in value:
-        result["DamageType"] = ("Physical", "Magical").index(value["damage_type"])
     if "stats" in value:
         result["Stats"] = stats(value["stats"])
     # A reflection answers primary basics only; its trigger names no native selector.
@@ -244,7 +242,7 @@ def card_terms(value, result):
                              ("restore_ratio", "MultiplierBp"), ("zone_ratio", "CostRatioBp")):
             result[dest] = scalar(value[source]) if source in value else 0
     elif op == "stat_scale":
-        result["ScaleStat"] = ["MaxHP", "Armor", "MagicResist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"].index(value["stat"])
+        result["ScaleStat"] = ["MaxHP", "Resist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"].index(value["stat"])
         result["ScaleTerm"] = ["damage", "shield", "creation_hp", "impact_damage", "momentum", "area", "control", "knockback"].index(value["term"])
     elif op == "craft_cost":
         result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
@@ -272,19 +270,13 @@ def card_terms(value, result):
         result["DistanceCm"] = rational(value["far"]) if "far" in value else rational()
         result["SecondaryRatioBp"] = scalar(value["far_ratio"]) if "far_ratio" in value else 0
         result["CostRatioBp"] = scalar(value["control"]) if "control" in value else 0
-    elif op == "dash_ram":
-        result["DamageType"] = 0
-    elif op == "tally":
-        result["DamageType"] = 1
     elif op == "brain_speed":
         result["LimitP2"] = scalar(value["ap_step"])
         result["RatioBp"] = scalar(value["attack_speed_ratio"])
         result["Count"] = value["haste_step"]
-        result["DamageType"] = 1
     elif op == "spellblade_echo":
         result["RatioBp"] = scalar(value["ap_ratio"])
         result["APRatioBp"] = 0
-        result["DamageType"] = 1
     elif op == "heavy_mallet":
         result["ExtraDistanceCm"] = rational(value["cap"])
         result["RatioBp"] = scalar(value["convert_ratio"])
@@ -294,14 +286,10 @@ def card_terms(value, result):
         result["RatioBp"] = scalar(value["speed_ratio"])
         result["SecondaryRatioBp"] = scalar(value["distance_ratio"])
         result["CostRatioBp"] = scalar(value["wall_refund"])
-        result["DamageType"] = 0
-    elif op == "skate_blade":
-        result["DamageType"] = 0
     elif op == "tonnage_crush":
         result["RatioBp"] = scalar(value["max_hp_ratio"])
         result["MaxHPRatioBp"] = 0
         result["SecondaryRatioBp"] = scalar(value["monster_ratio"])
-        result["DamageType"] = 0
     elif op == "hulking_presence":
         result["LimitP2"] = scalar(value["hp_step"])
         result["RatioBp"] = scalar(value["area_ratio"])
@@ -310,12 +298,10 @@ def card_terms(value, result):
         result["RatioBp"] = scalar(value["resist_ratio"])
         result["ResistRatioBp"] = 0
         result["SecondaryRatioBp"] = scalar(value["stance_bonus"])
-        result["DamageType"] = 1
     elif op == "fuel_the_fire":
         result["DurationMs"] = scalar(value["settle_duration"])
     elif op == "rogue_works":
         result["RatioBp"] = scalar(value["hp_share"])
-        result["DamageType"] = 1
     elif op == "self_buff" and "cut" in value:
         result["RatioBp"] = scalar(value["cut"])
     elif op == "bleed":
@@ -403,8 +389,6 @@ def branch_terms(value, result):
     if op == "momentum_steal":
         result["MultiplierBp"] = scalar(value["ratio"])
         result["RatioBp"] = 0
-    elif op == "shield_burst_break":
-        result["DamageType"] = 1
     elif op == "empower_basic":
         if "momentum" in value:
             result["LimitP2"] = scalar(value["momentum"])
@@ -449,7 +433,7 @@ def parameter_projection(parameters):
         "DownhillRadiusBp": scalar(parameters["VISION.DownhillRadiusScale"]),
     }
     result = {"VisionRange": vision_range}
-    for stat in ("MaxHP", "AD", "AP", "Armor", "MagicResist", "HPRegen"):
+    for stat in ("MaxHP", "AD", "AP", "Resist", "HPRegen"):
         rate = stat == "HPRegen"
         result[stat] = {
             suffix + ("" if rate else "P2"): (
@@ -782,7 +766,7 @@ def expected_projection(compilation):
         "effects": [{"opcode": dash_opcode, "distance": dash["distance"], "duration": dash["duration"]}]}})
     result = {
         "Identity": identity, "Parameters": parameter_projection(data["parameters"]), "Formulas": formulas, "Policies": policies,
-        "Character": {"Id": character["id"], "NativeId": character["native_id"], "BasicTarget": 1, "BasicDamageType": 0,
+        "Character": {"Id": character["id"], "NativeId": character["native_id"], "BasicTarget": 1,
                       "BasicADRatioBp": scalar(character["basic_attack"]["ad_ratio"]),
                       "BasicIntervalMs": character["basic_attack"]["interval_ms"], "Dash": innate_dash},
         "Abilities": [{
@@ -819,7 +803,7 @@ def expected_projection(compilation):
         ):
             monster[dest] = row[source]
         for source, dest in (
-            ("hp", "HPP2"), ("armor", "ArmorP2"), ("magic_resist", "MagicResistP2"), ("attack", "AttackP2"),
+            ("hp", "HPP2"), ("resist", "ResistP2"), ("attack", "AttackP2"),
             ("attack_windup", "AttackWindupMs"), ("lose_target_grace", "LoseTargetGraceMs"),
             ("ap", "APP2"), ("crit_chance", "CritChanceBp"),
         ):
@@ -840,8 +824,8 @@ def expected_projection(compilation):
                       "AggroRadiusCm": rational(boss["aggro_radius"]), "AttackerMemoryMs": scalar(boss["attacker_memory"])}
     result["Monsters"].append({
         "Id": boss["id"], "NativeId": boss["native_id"], "Tier": 2, "CountPerCamp": 1, "Skill":monster_skill(), "AttackIntervalMs": interval,
-        "RewardXP": boss["reward_xp"], "HPP2": scalar(boss["hp"]), "ArmorP2": scalar(boss["armor"]),
-        "MagicResistP2": scalar(boss["magic_resist"]), "AttackP2": scalar(boss["attack"]), "AttackWindupMs": scalar(boss["attack_windup"]),
+        "RewardXP": boss["reward_xp"], "HPP2": scalar(boss["hp"]), "ResistP2": scalar(boss["resist"]),
+        "AttackP2": scalar(boss["attack"]), "AttackWindupMs": scalar(boss["attack_windup"]),
         "LoseTargetGraceMs": scalar(boss["attacker_memory"]), "APP2": 0, "CritChanceBp": 0,
         "AttackSpeed": {"Numerator": 1000 // divisor, "Denominator": interval // divisor}, "AttackRangeCm": rational(boss["attack_range"]),
         "MoveSpeedCmPerSec": rational(boss["move_speed"]), "CollisionRadiusCm": rational(boss["collision_radius"]),
@@ -1181,7 +1165,6 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     bad_content("duplicate_effect", lambda d: d["abilities"][0]["effects"].append(deepcopy(d["abilities"][0]["effects"][0])), "duplicate effect")
     bad_content("unknown_effect_field", lambda d: d["abilities"][0]["effects"][0].update({"unexpected": 1}), "unknown field")
     bad_content("retired_effect_op", lambda d: d["abilities"][0]["effects"].append({"op": "pierce", "opcode": 73}), "opcode")
-    bad_content("bad_damage_type", lambda d: bolt(d)["effects"][0].update({"damage_type": "True"}), "unknown damage type")
     bad_content("wrong_target", lambda d: bolt(d).update({"target": {"mode": "Self"}}), "wrong definition target")
     # #147: fits ungrown, overflows once grown for the top level.
     bad_content("grown_base_overflow", lambda d: bolt(d)["effects"][0]["base"].update({"p2": 6 * 10 ** 14}),
@@ -1198,7 +1181,7 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     bad_content("wrong_stat_bonus", lambda d: stat(d, "stat_strength")["per_point"].update({"APFlat": {"unit": "points", "p2": 100}}),
                 "wrong stat bonuses")
     bad_content("missing_stat_bonus", lambda d: stat(d, "stat_physique")["per_point"].pop("HPRegenFlat"), "wrong stat bonuses")
-    bad_content("zero_stat_bonus", lambda d: stat(d, "stat_thick_skin")["per_point"]["ArmorFlat"].update({"p2": 0}), "integer outside")
+    bad_content("zero_stat_bonus", lambda d: stat(d, "stat_thick_skin")["per_point"]["ResistFlat"].update({"p2": 0}), "integer outside")
     bad_content("missing_stat", lambda d: d["stats"].pop(), "array length")
     bad_content("retired_stat_id", lambda d: stat(d, "stat_agility").update({"native_id": 26}), "renumbered native ID")
     bad_content("attribute_card_section", lambda d: d.update({"attributes": []}), "unknown field")
@@ -1272,8 +1255,6 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     bad_content("aliased_root_key", lambda d: d.update({"Parameters": d.pop("parameters")}), "missing")
     bad_content("aliased_parameter", lambda d: d["parameters"].update({"STAT.ad.Base": d["parameters"].pop("STAT.AD.Base")}), "missing")
     bad_content("aliased_target", lambda d: d["abilities"][0]["target"].update({"mode": "directionprojectile"}), "unsupported target")
-    bad_content("aliased_damage_type", lambda d: bolt(d)["effects"][0]
-        .update({"damage_type": "magical"}), "unknown damage type")
     bad_content("aliased_policy", lambda d: d["policies"].update({"DeadChoiceCommit": "allowed"}), "unsupported constant")
     bad_content("aliased_approval", lambda d: d["identity"]["approval"].update({"status": "APPROVED"}), "approval metadata")
     bad_content("aliased_display_namespace", lambda d: d["display"][0].update({"namespace": "democontent"}), "display reference")

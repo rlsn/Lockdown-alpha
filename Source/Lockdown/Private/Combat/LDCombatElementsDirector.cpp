@@ -43,7 +43,6 @@ namespace LDCombatElementsDirectorDetail
         Hit.Source=Applier.Source;
         Hit.HitClass=ELDCombatHitClass::Ability;
         Hit.BaseP2=BaseP2;
-        Hit.DamageType=ELDDemoDamageType::Magical;
         Hit.bStatusSettle=true;
         return Hit;
     }

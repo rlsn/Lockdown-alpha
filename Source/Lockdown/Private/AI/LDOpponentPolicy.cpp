@@ -1825,7 +1825,7 @@ void ApplyGoalStat(const FLDBreakoutPreset* Preset, const FLDDemoContentSnapshot
 }
 
 // The own allocated points per stat (design order), whether AllocatePoints/WantsRespec treat each as build-relevant,
-// and the primary + secondary 18-point keystone targets. Accounts for the composed Q/W/E ratios, AdaptiveRatioBp, and
+// and the primary + secondary 18-point keystone targets. Accounts for the composed Q/W/E ratios and
 // basic-attack/attack-speed/crit/mobility card & skill vocabulary, without excluding StatAgility.
 bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, TArray<int64>& OutPoints,
     TArray<bool>& OutRelevant, int32& OutPrimaryKeystone, int32& OutSecondaryKeystone, FString& Error)
@@ -1841,7 +1841,6 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         return false;
     }
     const TArray<const FLDDemoStatDefinition*> StatOrder = Content.StatsInDesignOrder();
-    int64 ExistingStrength = 0, ExistingBrains = 0;
     for (int32 Index = 0; Index < StatOrder.Num(); ++Index)
     {
         const FLDDemoStatDefinition& Stat = *StatOrder[Index];
@@ -1853,8 +1852,6 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         }
         const int64 Pts = Self.StatPoints[Index].Points;
         OutPoints.Add(Pts);
-        if (Stat.GetNativeId() == ELDDemoStatId::StatStrength) { ExistingStrength = Pts; }
-        else if (Stat.GetNativeId() == ELDDemoStatId::StatBrains) { ExistingBrains = Pts; }
     }
 
     constexpr uint32 BasicSpeedCritVocab = (1u << uint32(ELDCardVocab::BasicHit))
@@ -1864,21 +1861,16 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     constexpr uint32 MobilityVocab = (1u << uint32(ELDCardVocab::Dash))
         | (1u << uint32(ELDCardVocab::DashContact))
         | (1u << uint32(ELDCardVocab::MoveSpeed));
-    constexpr uint32 CastElementVocab = (1u << uint32(ELDCardVocab::Reaction))
-        | (1u << uint32(ELDCardVocab::Element))
-        | (1u << uint32(ELDCardVocab::SkillCast));
     constexpr uint32 SurvivalHPVocab = (1u << uint32(ELDCardVocab::MaxHP))
         | (1u << uint32(ELDCardVocab::Heal))
         | (1u << uint32(ELDCardVocab::Shield));
 
     int64 ADWeight = 0;
     int64 APWeight = 0;
-    int64 AdaptiveWeight = 0;
     int64 AgilityWeight = 0;
     int64 PhysiqueWeight = 2000;
     int64 SkinWeight = 1500;
     int32 BasicCardCount = 0;
-    int32 CastCardCount = 0;
 
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
@@ -1895,10 +1887,6 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         if ((Card->VocabMask & MobilityVocab) != 0)
         {
             AgilityWeight += 2500;
-        }
-        if ((Card->VocabMask & CastElementVocab) != 0)
-        {
-            ++CastCardCount;
         }
         if ((Card->VocabMask & SurvivalHPVocab) != 0)
         {
@@ -1924,7 +1912,6 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         {
             ADWeight += Effect.ADRatioBp;
             APWeight += Effect.APRatioBp;
-            AdaptiveWeight += Effect.AdaptiveRatioBp;
             PhysiqueWeight += Effect.MaxHPRatioBp;
             SkinWeight += Effect.ArmorRatioBp;
             const ELDDemoEffectOp Op = Effect.GetOp();
@@ -1939,14 +1926,6 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
             AgilityWeight += 3000;
             ADWeight += 1500;
         }
-    }
-
-    if (AdaptiveWeight > 0)
-    {
-        const bool bPreferAPForAdaptive = APWeight > ADWeight
-            || (APWeight == ADWeight && (ExistingBrains > ExistingStrength || (CastCardCount > BasicCardCount && ExistingStrength == 0)));
-        if (bPreferAPForAdaptive) { APWeight += AdaptiveWeight; }
-        else { ADWeight += AdaptiveWeight; }
     }
 
     const int64 EffectiveStrengthWeight = ADWeight > 0 ? ADWeight
@@ -2115,23 +2094,23 @@ FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input, const FLDDem
     if (!Basic.IsSuccess()) { return Unavailable(Basic.Error.Message); }
 
     FLDDamageEvaluationInput Dealt;
-    Dealt.Definition.Emplace(0, Content.Character.BasicADRatioBp, 0, Content.Character.BasicDamageType);
+    Dealt.Definition.Emplace(0, Content.Character.BasicADRatioBp, 0);
     Dealt.HitClass = ELDCombatHitClass::BasicPrimary;
     Dealt.bCritical = false;
     Dealt.SourceADP2 = Input.Attributes.ADP2;
-    Dealt.TargetResistanceP2 = Content.Character.BasicDamageType == ELDDemoDamageType::Physical ? Monster.ArmorP2 : Monster.MagicResistP2;
+    Dealt.TargetResistanceP2 = Monster.ResistP2;
     Dealt.TargetHPP2 = Monster.HPP2;
     Dealt.TargetShieldP2 = int64(0);
     Dealt.bTargetProtected = false;
     const auto PerHit = LDTactical::EvaluateDamage(Dealt, Catalog);
     if (!PerHit.IsSuccess()) { return Unavailable(PerHit.Error.Message); }
 
-    // Members strike once per public attack template: the attack points as a physical basic hit.
+    // Members strike once per public attack template: the attack points as a basic hit.
     FLDDamageEvaluationInput Taken;
-    Taken.Definition.Emplace(Monster.AttackP2, 0, 0, ELDDemoDamageType::Physical);
+    Taken.Definition.Emplace(Monster.AttackP2, 0, 0);
     Taken.HitClass = ELDCombatHitClass::BasicPrimary;
     Taken.bCritical = false;
-    Taken.TargetResistanceP2 = Input.Attributes.ArmorP2;
+    Taken.TargetResistanceP2 = Input.Attributes.ResistP2;
     Taken.TargetHPP2 = Input.CurrentHpP2;
     Taken.TargetShieldP2 = int64(0);
     Taken.bTargetProtected = false;
@@ -2443,7 +2422,7 @@ bool Strengthens(const FLDDemoEffectDefinition& Before, const FLDDemoEffectDefin
 {
     const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
     return After.BaseP2 > Before.BaseP2 || After.ADRatioBp > Before.ADRatioBp || After.APRatioBp > Before.APRatioBp
-        || After.AdaptiveRatioBp > Before.AdaptiveRatioBp || After.MaxHPRatioBp > Before.MaxHPRatioBp || After.Count > Before.Count
+        || After.MaxHPRatioBp > Before.MaxHPRatioBp || After.Count > Before.Count
         || After.RatioBp > Before.RatioBp || After.DurationMs > Before.DurationMs || Cm(After.DistanceCm) > Cm(Before.DistanceCm);
 }
 }
@@ -2701,7 +2680,7 @@ double PassiveGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         FLDOpponentActiveTerms Terms;
         if (!EffectiveActive(Self, Active, Catalog, Terms, Error)) { continue; }
         bCost |= Terms.Values.MomentumCostP2 > 0;
-        for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { bAP |= Effect.APRatioBp > 0 || Effect.AdaptiveRatioBp > 0; }
+        for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { bAP |= Effect.APRatioBp > 0; }
     }
     // Each stat it raises once: ability power only for a build that scales with it, cooldown haste for one with a skill,
     // momentum regeneration for one whose skills cost momentum; every other stat serves the basic attack or the body.

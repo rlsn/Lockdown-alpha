@@ -295,9 +295,8 @@ struct FLDResultCombat
 {
     GENERATED_BODY()
     UPROPERTY() bool bAvailable = false;
-    // Physical and magical buckets exclude damage directly tagged as a reaction.
-    UPROPERTY() int64 PhysicalToPlayersP2 = 0;
-    UPROPERTY() int64 MagicalToPlayersP2 = 0;
+    // Damage to players other than damage directly tagged as a reaction.
+    UPROPERTY() int64 HitToPlayersP2 = 0;
     UPROPERTY() int64 ReactionToPlayersP2 = 0;
     UPROPERTY() int64 DamageTakenP2 = 0;
     UPROPERTY() int64 ShieldAbsorbedP2 = 0;

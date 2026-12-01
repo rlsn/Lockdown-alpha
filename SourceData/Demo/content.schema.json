@@ -27,8 +27,7 @@
         "STAT.MaxHP.Base", "STAT.MaxHP.PerLevel", "STAT.MaxHP.Min", "STAT.MaxHP.Max",
         "STAT.AD.Base", "STAT.AD.PerLevel", "STAT.AD.Min", "STAT.AD.Max",
         "STAT.AP.Base", "STAT.AP.Min", "STAT.AP.Max",
-        "STAT.Armor.Base", "STAT.Armor.PerLevel", "STAT.Armor.Min", "STAT.Armor.Max",
-        "STAT.MagicResist.Base", "STAT.MagicResist.PerLevel", "STAT.MagicResist.Min", "STAT.MagicResist.Max",
+        "STAT.Resist.Base", "STAT.Resist.PerLevel", "STAT.Resist.Min", "STAT.Resist.Max",
         "STAT.HPRegen.Base", "STAT.HPRegen.PerLevel", "STAT.HPRegen.Min", "STAT.HPRegen.Max",
         "STAT.BaseAttackSpeed", "STAT.AttackSpeedPerLevelRatio", "STAT.AttackSpeed.Min", "STAT.AttackSpeed.Max",
         "STAT.CritChance.Base", "STAT.CritMultiplier", "STAT.CooldownHaste.Base", "STAT.CooldownHaste.Max", "SKILL.GrowthPerLevel",
@@ -133,10 +132,8 @@
         "STAT.AD.Min": {"$ref": "#/$defs/points"}, "STAT.AD.Max": {"$ref": "#/$defs/points"},
         "STAT.AP.Base": {"$ref": "#/$defs/points"},
         "STAT.AP.Min": {"$ref": "#/$defs/points"}, "STAT.AP.Max": {"$ref": "#/$defs/points"},
-        "STAT.Armor.Base": {"$ref": "#/$defs/points"}, "STAT.Armor.PerLevel": {"$ref": "#/$defs/points"},
-        "STAT.Armor.Min": {"$ref": "#/$defs/points"}, "STAT.Armor.Max": {"$ref": "#/$defs/points"},
-        "STAT.MagicResist.Base": {"$ref": "#/$defs/points"}, "STAT.MagicResist.PerLevel": {"$ref": "#/$defs/points"},
-        "STAT.MagicResist.Min": {"$ref": "#/$defs/points"}, "STAT.MagicResist.Max": {"$ref": "#/$defs/points"},
+        "STAT.Resist.Base": {"$ref": "#/$defs/points"}, "STAT.Resist.PerLevel": {"$ref": "#/$defs/points"},
+        "STAT.Resist.Min": {"$ref": "#/$defs/points"}, "STAT.Resist.Max": {"$ref": "#/$defs/points"},
         "STAT.HPRegen.Base": {"$ref": "#/$defs/hp_rate"}, "STAT.HPRegen.PerLevel": {"$ref": "#/$defs/hp_rate"},
         "STAT.HPRegen.Min": {"$ref": "#/$defs/hp_rate"}, "STAT.HPRegen.Max": {"$ref": "#/$defs/hp_rate"},
         "STAT.BaseAttackSpeed": {"$ref": "#/$defs/attack_rate"}, "STAT.AttackSpeedPerLevelRatio": {"$ref": "#/$defs/probability"},
@@ -423,8 +420,8 @@
       "properties": {
         "id": {"$ref": "#/$defs/id"},
         "basic_attack": {
-          "type": "object", "additionalProperties": false, "required": ["target_mode", "damage_type", "ad_ratio"],
-          "properties": {"target_mode": {"const": "Unit"}, "damage_type": {"const": "Physical"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}}
+          "type": "object", "additionalProperties": false, "required": ["target_mode", "ad_ratio"],
+          "properties": {"target_mode": {"const": "Unit"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}}
         },
         "dash": {
           "type": "object", "additionalProperties": false, "required": ["cooldown", "distance", "duration"],
@@ -457,9 +454,9 @@
     },
     "boss": {
       "type": "object", "additionalProperties": false,
-      "required": ["id", "hp", "armor", "magic_resist", "attack", "attack_interval", "attack_windup", "attack_range", "move_speed", "collision_radius", "aggro_radius", "attacker_memory", "appear_at", "leave_at", "reward_xp"],
+      "required": ["id", "hp", "resist", "attack", "attack_interval", "attack_windup", "attack_range", "move_speed", "collision_radius", "aggro_radius", "attacker_memory", "appear_at", "leave_at", "reward_xp"],
       "properties": {
-        "id": {"$ref": "#/$defs/id"}, "hp": {"$ref": "#/$defs/hp"}, "armor": {"$ref": "#/$defs/points"}, "magic_resist": {"$ref": "#/$defs/points"},
+        "id": {"$ref": "#/$defs/id"}, "hp": {"$ref": "#/$defs/hp"}, "resist": {"$ref": "#/$defs/points"},
         "attack": {"$ref": "#/$defs/points"}, "attack_interval": {"$ref": "#/$defs/positive_sec"}, "attack_windup": {"$ref": "#/$defs/positive_sec"},
         "attack_range": {"$ref": "#/$defs/cm"}, "move_speed": {"$ref": "#/$defs/speed"}, "collision_radius": {"$ref": "#/$defs/cm"},
         "aggro_radius": {"$ref": "#/$defs/cm"}, "attacker_memory": {"$ref": "#/$defs/positive_sec"}, "appear_at": {"$ref": "#/$defs/positive_sec"},
@@ -560,7 +557,7 @@
       "properties": {
         "ADFlat": {"$ref": "#/$defs/points"}, "APFlat": {"$ref": "#/$defs/points"},
         "MaxHPFlat": {"$ref": "#/$defs/hp"},
-        "ArmorFlat": {"$ref": "#/$defs/points"}, "MagicResistFlat": {"$ref": "#/$defs/points"},
+        "ResistFlat": {"$ref": "#/$defs/points"},
         "CooldownHasteFlat": {"$ref": "#/$defs/points"}, "AttackRangeCmFlat": {"$ref": "#/$defs/cm"},
         "AttackSpeedBonusRatio": {"$ref": "#/$defs/probability"}, "MoveSpeedBonusRatio": {"$ref": "#/$defs/probability"},
         "CritChanceBonusRatio": {"$ref": "#/$defs/probability"}, "ADBonusRatio": {"$ref": "#/$defs/probability"},
@@ -572,8 +569,8 @@
     "effect": {
       "oneOf": [
         {
-          "type": "object", "additionalProperties": false, "required": ["op", "base", "ad_ratio", "ap_ratio", "max_hp_ratio", "damage_type"],
-          "properties": {"op": {"const": "damage"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "adaptive_ratio": {"$ref": "#/$defs/multiplier"}, "max_hp_ratio": {"$ref": "#/$defs/multiplier"}, "resist_ratio": {"$ref": "#/$defs/multiplier"}, "monster_multiplier": {"$ref": "#/$defs/multiplier"}, "damage_type": {"enum": ["Physical", "Magical"]}}
+          "type": "object", "additionalProperties": false, "required": ["op", "base", "ad_ratio", "ap_ratio", "max_hp_ratio"],
+          "properties": {"op": {"const": "damage"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "max_hp_ratio": {"$ref": "#/$defs/multiplier"}, "resist_ratio": {"$ref": "#/$defs/multiplier"}, "monster_multiplier": {"$ref": "#/$defs/multiplier"}}
         },
         {
           "type": "object", "additionalProperties": false, "required": ["op", "base", "ap_ratio", "duration"],
@@ -598,10 +595,10 @@
           "properties": {"op": {"const": "stun"}, "duration": {"$ref": "#/$defs/positive_sec"}}
         },
         {
-          "type": "object", "additionalProperties": false, "required": ["op", "base", "ad_ratio", "ap_ratio", "damage_type", "duration"],
-          "properties": {"op": {"const": "empower_basic"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "damage_type": {"enum": ["Physical", "Magical"]}, "duration": {"$ref": "#/$defs/positive_sec"}, "charges": {"type": "integer", "minimum": 1, "maximum": 10}, "stats": {"$ref": "#/$defs/stat_bonus"}, "trigger": {"enum": ["DashComplete"]}, "momentum": {"$ref": "#/$defs/momentum"}, "breach": {"type": "integer", "minimum": 1, "maximum": 5}, "last_stun": {"$ref": "#/$defs/positive_sec"}, "crit": {"type": "boolean"}, "windup_scale": {"$ref": "#/$defs/multiplier"}}
+          "type": "object", "additionalProperties": false, "required": ["op", "base", "ad_ratio", "ap_ratio", "duration"],
+          "properties": {"op": {"const": "empower_basic"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "duration": {"$ref": "#/$defs/positive_sec"}, "charges": {"type": "integer", "minimum": 1, "maximum": 10}, "stats": {"$ref": "#/$defs/stat_bonus"}, "trigger": {"enum": ["DashComplete"]}, "momentum": {"$ref": "#/$defs/momentum"}, "breach": {"type": "integer", "minimum": 1, "maximum": 5}, "last_stun": {"$ref": "#/$defs/positive_sec"}, "crit": {"type": "boolean"}, "windup_scale": {"$ref": "#/$defs/multiplier"}}
         },
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "damage_type"], "properties": {"op": {"const": "thorns"}, "ratio": {"$ref": "#/$defs/multiplier"}, "damage_type": {"enum": ["Physical", "Magical"]}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "thorns"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
         {
           "type": "object", "additionalProperties": false, "required": ["op", "trigger", "base", "max_hp_ratio", "duration", "interval"],
           "properties": {"op": {"const": "triggered_shield"}, "trigger": {"enum": ["Damaged", "AbilityHit"]}, "base": {"$ref": "#/$defs/hp"}, "max_hp_ratio": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}, "interval": {"$ref": "#/$defs/positive_sec"}, "burst_ratio": {"$ref": "#/$defs/multiplier"}, "burst_radius": {"$ref": "#/$defs/cm"}}
@@ -619,8 +616,8 @@
           "properties": {"op": {"const": "zone_slow"}, "ratio": {"$ref": "#/$defs/probability"}, "interval": {"$ref": "#/$defs/positive_sec"}, "duration": {"$ref": "#/$defs/positive_sec"}}
         },
         {
-          "type": "object", "additionalProperties": false, "required": ["op", "base", "ad_ratio", "ap_ratio", "damage_type"],
-          "properties": {"op": {"const": "zone_damage"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "damage_type": {"enum": ["Physical", "Magical"]}}
+          "type": "object", "additionalProperties": false, "required": ["op", "base", "ad_ratio", "ap_ratio"],
+          "properties": {"op": {"const": "zone_damage"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}}
         },
         {
           "type": "object", "additionalProperties": false, "required": ["op"],
@@ -659,7 +656,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "interval", "ratio"], "properties": {"op": {"const": "idle_ready_amp"}, "interval": {"$ref": "#/$defs/positive_sec"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "cooldown_ratio", "cost_ratio"], "properties": {"op": {"const": "cooldown_cost"}, "cooldown_ratio": {"$ref": "#/$defs/multiplier"}, "cost_ratio": {"$ref": "#/$defs/multiplier"}, "momentum": {"$ref": "#/$defs/momentum"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "craft_cost"}, "momentum": {"$ref": "#/$defs/momentum"}, "cooldown": {"$ref": "#/$defs/positive_sec"}, "windup": {"$ref": "#/$defs/positive_sec"}, "hp": {"$ref": "#/$defs/probability"}, "slow": {"$ref": "#/$defs/probability"}, "slow_duration": {"$ref": "#/$defs/positive_sec"}, "vulnerable": {"$ref": "#/$defs/probability"}, "vulnerable_duration": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "base", "ad_ratio", "ap_ratio", "damage_type", "stun_duration"], "properties": {"op": {"const": "knockback_impact"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "damage_type": {"enum": ["Physical", "Magical"]}, "stun_duration": {"$ref": "#/$defs/positive_sec"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "base", "ad_ratio", "ap_ratio", "stun_duration"], "properties": {"op": {"const": "knockback_impact"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "stun_duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "skill_lifesteal"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "cooldown"], "properties": {"op": {"const": "hit_haste_other"}, "cooldown": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "duration", "ratio"], "properties": {"op": {"const": "setup_mark"}, "duration": {"$ref": "#/$defs/positive_sec"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
@@ -675,7 +672,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "distance", "duration"], "properties": {"op": {"const": "combo_knockback"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "damage_ratio"], "properties": {"op": {"const": "combo_double"}, "damage_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "threshold", "step", "ratio"], "properties": {"op": {"const": "overcap_extra_hit"}, "threshold": {"$ref": "#/$defs/attack_rate"}, "step": {"$ref": "#/$defs/attack_rate"}, "ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ap_ratio", "damage_type"], "properties": {"op": {"const": "basic_ap_rider"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "damage_type": {"enum": ["Physical", "Magical"]}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "ap_ratio"], "properties": {"op": {"const": "basic_ap_rider"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration"], "properties": {"op": {"const": "focus_attack_speed"}, "ratio": {"$ref": "#/$defs/multiplier"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "momentum"], "properties": {"op": {"const": "skill_hit_momentum"}, "momentum": {"$ref": "#/$defs/momentum"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "delay", "damage_ratio"], "properties": {"op": {"const": "auto_recast"}, "delay": {"$ref": "#/$defs/positive_sec"}, "damage_ratio": {"$ref": "#/$defs/probability"}}},
@@ -697,7 +694,6 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "base", "ticks", "interval"], "properties": {"op": {"const": "bleed"}, "base": {"$ref": "#/$defs/points"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "ticks": {"type": "integer", "minimum": 1, "maximum": 16}, "interval": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration"], "properties": {"op": {"const": "control_guard"}, "ratio": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}, "count": {"type": "integer", "minimum": 1, "maximum": 8}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "window", "cooldown"], "properties": {"op": {"const": "control_rebound"}, "ratio": {"$ref": "#/$defs/probability"}, "window": {"$ref": "#/$defs/positive_sec"}, "cooldown": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "dual_damage"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ap_ratio"], "properties": {"op": {"const": "impact_magic"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "zone_follow"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "cap", "radius"], "properties": {"op": {"const": "shield_store"}, "ratio": {"$ref": "#/$defs/probability"}, "cap": {"$ref": "#/$defs/multiplier"}, "radius": {"$ref": "#/$defs/cm"}}},
@@ -737,8 +733,8 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "zone_steady"}, "ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "cost_ratio"], "properties": {"op": {"const": "no_damage"}, "cost_ratio": {"$ref": "#/$defs/probability"}, "cooldown_cut": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "hit_refund"}, "ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "stat", "term", "ratio"], "properties": {"op": {"const": "stat_scale"}, "stat": {"enum": ["MaxHP", "Armor", "MagicResist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"]}, "term": {"enum": ["damage", "shield", "creation_hp", "impact_damage", "momentum", "area", "control", "knockback"]}, "ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ad_ratio", "damage_type"], "properties": {"op": {"const": "skill_ad_rider"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}, "damage_type": {"enum": ["Physical", "Magical"]}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "stat", "term", "ratio"], "properties": {"op": {"const": "stat_scale"}, "stat": {"enum": ["MaxHP", "Resist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"]}, "term": {"enum": ["damage", "shield", "creation_hp", "impact_damage", "momentum", "area", "control", "knockback"]}, "ratio": {"$ref": "#/$defs/probability"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "ad_ratio"], "properties": {"op": {"const": "skill_ad_rider"}, "ad_ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "skill_growth"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "element", "stacks"], "properties": {"op": {"const": "skill_element"}, "element": {"$ref": "#/$defs/element"}, "stacks": {"type": "integer", "minimum": 1, "maximum": 10}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "dash_contact_reset"}}},
@@ -779,7 +775,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "distance", "ratio", "max_ratio"], "properties": {"op": {"const": "projectile_flight_amp"}, "distance": {"$ref": "#/$defs/cm"}, "ratio": {"$ref": "#/$defs/probability"}, "max_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "delay", "distance", "duration"], "properties": {"op": {"const": "eagle_stance"}, "delay": {"$ref": "#/$defs/positive_sec"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "speed_ratio", "distance_ratio", "wall_refund"], "properties": {"op": {"const": "runaway_train"}, "speed_ratio": {"$ref": "#/$defs/probability"}, "distance_ratio": {"$ref": "#/$defs/probability"}, "wall_refund": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "distance", "base", "adaptive_ratio", "stats"], "properties": {"op": {"const": "skate_blade"}, "distance": {"$ref": "#/$defs/cm"}, "base": {"$ref": "#/$defs/points"}, "adaptive_ratio": {"$ref": "#/$defs/multiplier"}, "stats": {"$ref": "#/$defs/stat_bonus"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "distance", "base", "ap_ratio", "stats"], "properties": {"op": {"const": "skate_blade"}, "distance": {"$ref": "#/$defs/cm"}, "base": {"$ref": "#/$defs/points"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "stats": {"$ref": "#/$defs/stat_bonus"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "max_hp_ratio", "monster_ratio"], "properties": {"op": {"const": "tonnage_crush"}, "max_hp_ratio": {"$ref": "#/$defs/probability"}, "monster_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "hp_step", "area_ratio", "knockback_cut"], "properties": {"op": {"const": "hulking_presence"}, "hp_step": {"$ref": "#/$defs/hp"}, "area_ratio": {"$ref": "#/$defs/probability"}, "knockback_cut": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "resist_ratio", "stance_bonus"], "properties": {"op": {"const": "iron_hedgehog"}, "resist_ratio": {"$ref": "#/$defs/multiplier"}, "stance_bonus": {"$ref": "#/$defs/probability"}}},
@@ -834,10 +830,10 @@
       "idle", "ground", "heal", "momentum", "attack_speed", "move_speed", "crit", "armor", "max_hp", "area", "range"]},
     "monster": {
       "type": "object", "additionalProperties": false,
-      "required": ["id", "tier", "count_per_camp", "hp", "armor", "magic_resist", "attack", "attack_speed", "attack_windup", "attack_range", "move_speed", "collision_radius", "leash_radius", "lose_target_grace", "reward_xp", "hp_regen", "ap", "crit_chance", "skill"],
+      "required": ["id", "tier", "count_per_camp", "hp", "resist", "attack", "attack_speed", "attack_windup", "attack_range", "move_speed", "collision_radius", "leash_radius", "lose_target_grace", "reward_xp", "hp_regen", "ap", "crit_chance", "skill"],
       "properties": {
         "id": {"$ref": "#/$defs/id"}, "tier": {"enum": ["Low", "High", "Elite", "Ancient"]}, "count_per_camp": {"$ref": "#/$defs/positive_count"},
-        "hp": {"$ref": "#/$defs/hp"}, "armor": {"$ref": "#/$defs/points"}, "magic_resist": {"$ref": "#/$defs/points"}, "attack": {"$ref": "#/$defs/points"},
+        "hp": {"$ref": "#/$defs/hp"}, "resist": {"$ref": "#/$defs/points"}, "attack": {"$ref": "#/$defs/points"},
         "attack_speed": {"$ref": "#/$defs/attack_rate"}, "attack_windup": {"$ref": "#/$defs/positive_sec"},
         "attack_range": {"$ref": "#/$defs/cm"}, "move_speed": {"$ref": "#/$defs/speed"}, "collision_radius": {"$ref": "#/$defs/cm"}, "leash_radius": {"$ref": "#/$defs/cm"},
         "lose_target_grace": {"$ref": "#/$defs/positive_sec"},
