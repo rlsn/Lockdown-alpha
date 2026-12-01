@@ -5645,7 +5645,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(Name + TEXT(": the release's shield waits"), bDeferred);
         bGood &= TestTrue(Name + TEXT(": and is paid by its rule"), Shield > 0);
     }
-    // Creations that double, link and burst (no preset build): a bag at the point and one behind the caster, a line between
+    // Creations that double, link and burst (no preset build): a bag beside the impact and one behind the caster, a line between
     // them that a crossing body pays, and each bag's end throwing the release's shards.
     {
         int32 Placed = 0;
