@@ -438,6 +438,15 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
         {
             UE_LOG(LogLDGrowth, Error, TEXT("LD_BOUNTY_OFFER_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
         }
+        // The drops above add offers to the killer's progression: the receipt names the revision the whole death committed.
+        if (const FLDProgressionState* Committed = M->Development->FindProgression(Recipient))
+        {
+            Receipt.Revisions.ProgressionRevision = Committed->Revision;
+        }
+        if (const FLDGrowthBuild* Committed = M->Development->FindBuild(Recipient))
+        {
+            Receipt.Revisions.BuildRevision = Committed->Revision;
+        }
     }
     Finish(ELDRewardOutcome::Granted, ELDGrowthReason::None);
     RecordReward(Receipt);
