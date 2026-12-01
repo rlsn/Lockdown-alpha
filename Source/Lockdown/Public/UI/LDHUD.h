@@ -457,6 +457,8 @@ private:
     void PaintMoments(const LDUIPaint::FContext& P) const;
     // The corner's five stat icons in design order, each with 0-3 milestone pips (gold when held).
     void PaintMilestoneCorner(const LDUIPaint::FContext& P) const;
+    // The corner's box in the HUD's local space of Size (world labels give way to it like to the other HUD blocks).
+    FBox2D MilestoneCornerBox(const FVector2D& Size) const;
     // DEV capture only (probes): a fixed age for the moments' clock (<0 releases it); the moments themselves still come
     // only from real events.
     float MomentFreezeAge=-1.f;

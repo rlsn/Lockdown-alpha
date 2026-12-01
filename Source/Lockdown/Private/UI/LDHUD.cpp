@@ -233,6 +233,10 @@ constexpr float HudResultWidth=1640.f;
 constexpr float HudResultGap=20.f;
 constexpr float HudResultBoardWidth=600.f;
 constexpr float HudMapSize=232.f;
+// The stat milestone corner over the minimap: icon side, gap between icons and the pip row's height.
+constexpr float HudCornerIcon=26.f;
+constexpr float HudCornerGap=8.f;
+constexpr float HudCornerPipH=4.f;
 constexpr float HudFeedWidth=520.f;
 constexpr float HudFeedRowH=34.f;
 constexpr float HudFeedGap=6.f;
@@ -1295,6 +1299,15 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
     Add(DeathBanner);
     Add(EventFeedPanel);
     Add(ToastPanel);
+    // The stat milestone corner is painted on a full-screen layer, so its own box is reserved.
+    if(bCornerMilestones&&Band&&Band->IsVisible())
+    {
+        const FGeometry& Own=GetCachedGeometry();
+        const FBox2D Box=MilestoneCornerBox(FVector2D(Own.GetLocalSize()));
+        const FVector2D TopLeft=PaintGeometry.AbsoluteToLocal(Own.LocalToAbsolute(Box.Min));
+        const FVector2D BottomRight=PaintGeometry.AbsoluteToLocal(Own.LocalToAbsolute(Box.Max));
+        Areas.Add(FSlateRect(TopLeft.X,TopLeft.Y,BottomRight.X,BottomRight.Y));
+    }
     return Areas;
 }
 bool ULDHUD::IsUIAt(FVector2D P) const
@@ -3318,13 +3331,19 @@ void ULDHUD::PaintStrip(const LDUIPaint::FContext& P) const
         LDBroadcastPaint::FillSlab(P,P.Layer+2,FBox2D(FVector2D(X,HudStripPanelBottom-16.f),FVector2D(X+TickW,HudStripPanelBottom-16.f+TickH)),TickInk);
     }
 }
+FBox2D ULDHUD::MilestoneCornerBox(const FVector2D& Size) const
+{
+    // Above the minimap column (its frame, rule and the match time over it), aligned with its left edge: five icons with
+    // their pip row, ruled 2 px round.
+    const float Y=float(Size.Y)-HudSafeBottom-HudMapSize-2.f*LDBroadcast::RuleWidth-34.f-(HudCornerIcon+4.f+HudCornerPipH);
+    const float W=float(LDMilestones::StatCount)*(HudCornerIcon+HudCornerGap)-HudCornerGap;
+    return FBox2D(FVector2D(HudSafeSide-2.f,Y-2.f),FVector2D(HudSafeSide+W+2.f,Y+HudCornerIcon+4.f+HudCornerPipH+2.f));
+}
 void ULDHUD::PaintMilestoneCorner(const LDUIPaint::FContext& P) const
 {
     if(!bCornerMilestones||CornerIconIds.Num()!=LDMilestones::StatCount){return;}
-    const FVector2D Size(P.Geometry.GetLocalSize());
-    constexpr float Icon=26.f,Gap=8.f,PipW=6.f,PipH=4.f,PipGap=2.f;
-    // Above the minimap column (its frame, rule and the match time over it), aligned with its left edge.
-    const float Y=float(Size.Y)-HudSafeBottom-HudMapSize-2.f*LDBroadcast::RuleWidth-34.f-(Icon+4.f+PipH);
+    constexpr float Icon=HudCornerIcon,Gap=HudCornerGap,PipW=6.f,PipH=HudCornerPipH,PipGap=2.f;
+    const float Y=float(MilestoneCornerBox(FVector2D(P.Geometry.GetLocalSize())).Min.Y)+2.f;
     for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
     {
         const float X=HudSafeSide+float(Index)*(Icon+Gap);
