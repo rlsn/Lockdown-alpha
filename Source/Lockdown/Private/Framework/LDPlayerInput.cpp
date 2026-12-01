@@ -10,6 +10,7 @@
 #include "UI/LDControlsPanel.h"
 #include "UI/LDHUD.h"
 #include "UI/LDUIRoot.h"
+#include "UI/LDWorkshop.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -320,6 +321,8 @@ void ALDPlayerController::V05Released(FName Action)
 void ALDPlayerController::V05Zoom(const FInputActionValue& Value)
 {
     if (!CanCameraCommand() || !Controls || (RootUI && RootUI->PointerOverUI())) { return; }
+    // While the stat ring is up the wheel allocates points; a wheel that misses a stat must not pull the camera in.
+    if (HUDUI && HUDUI->Workshop && HUDUI->Workshop->IsRingActive()) { return; }
     if (auto* Body=Cast<ALDCharacter>(GetPawn()))
     {
         Body->Zoom(Value.Get<float>());

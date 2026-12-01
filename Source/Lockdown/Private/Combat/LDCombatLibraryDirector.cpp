@@ -227,7 +227,7 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             ALDCharacter* Keeper=nullptr;
             const FLDBodyCombatState* KeeperBody=FindBody(Bag.Payload.SourceBody,&Keeper);
             if (!KeeperBody || !Keeper || KeeperBody->bPendingDeath) { Bag.ExpiresAtMs=FMath::Min(Bag.ExpiresAtMs,NowMs); continue; }
-            Bag.CentreCm=FootOf(*Keeper)-Keeper->GetActorForwardVector().GetSafeNormal2D()*Bag.FollowCm;
+            Bag.CentreCm=FootOf(*Keeper)-Keeper->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(Bag.FollowAngleDeg,FVector::UpVector)*Bag.FollowCm;
             if (Blocker) { Blocker->Shape(Bag.CentreCm,FVector2D(1,0),Bag.BodyRadiusCm,Bag.BodyRadiusCm,ALDCombatBagBlocker::HeightCm); }
             continue;
         }
@@ -435,14 +435,22 @@ bool ALDCombatDirector::PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombat
     Shape.BaseP2=Escort.BaseP2;
     Shape.Count=8;
     const double Behind=LDCombatLibraryDetail::Cm(Escort.DistanceCm);
-    const int32 Before=Bags.Num();
-    if (!PlaceBag(Body,Payload,Shape,FootOf(*Keeper)-Keeper->GetActorForwardVector().GetSafeNormal2D()*Behind,NowMs,Error)) { return false; }
-    if (Bags.Num()<=Before) { return true; }
-    FLDCombatBag& Placed=Bags.Last();
-    Placed.bEscort=true;
-    Placed.FollowCm=Behind;
-    // It stops flights (AdvanceProjectiles reads the bag), not bodies: its owner walks through it.
-    if (AActor* Wall=Placed.Blocker.Get()) { Wall->SetActorEnableCollision(false); }
+    // Each copy brings its own bag, spread evenly round the caster from straight behind (two: behind and in front).
+    const int32 Copies=FMath::Max(Escort.Count,1);
+    for (int32 Index=0; Index<Copies; ++Index)
+    {
+        const double Angle=360.*double(Index)/double(Copies);
+        const FVector Away=Keeper->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(Angle,FVector::UpVector);
+        const int32 Before=Bags.Num();
+        if (!PlaceBag(Body,Payload,Shape,FootOf(*Keeper)-Away*Behind,NowMs,Error)) { return false; }
+        if (Bags.Num()<=Before) { continue; }
+        FLDCombatBag& Placed=Bags.Last();
+        Placed.bEscort=true;
+        Placed.FollowCm=Behind;
+        Placed.FollowAngleDeg=Angle;
+        // It stops flights (AdvanceProjectiles reads the bag), not bodies: its owner walks through it.
+        if (AActor* Wall=Placed.Blocker.Get()) { Wall->SetActorEnableCollision(false); }
+    }
     return true;
 }
 

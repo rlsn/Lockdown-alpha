@@ -91,6 +91,8 @@ public:
     void PinHover(EHit Kind,int32 Host,int32 Index);
     // Probes: hold the stat ring open as if the ring key were held (false releases it); LocalOrigin >= 0 pins its local anchor.
     void PinRing(bool bHeld,FVector2D LocalOrigin=FVector2D(-1.,-1.)){bPinnedRing=bHeld;PinnedRingOrigin=bHeld?LocalOrigin:FVector2D(-1.,-1.);}
+    // The stat ring is up (its key held, or pinned): the camera wheel leaves the view alone while it is.
+    bool IsRingActive() const;
     // Probes (WITH_DEV_AUTOMATION_TESTS; nothing otherwise): the click a pointer press on that part makes.
     void ProbeClick(EHit Kind,int32 Host,int32 Index,bool bRight=false);
     bool SelectHand(int32 Index);
@@ -247,7 +249,6 @@ private:
     double RingHubConfirmAt=-1.;
     double LastRingHoverCueAt=-1.;
     int32 LastHoveredRingStat=INDEX_NONE;
-    bool IsRingActive() const;
     bool IsRingAnimating() const;
     int32 ConfirmedStatPoints(int32 Stat) const;
     // The stat's confirmed milestone tier (its points plus its installed cards').

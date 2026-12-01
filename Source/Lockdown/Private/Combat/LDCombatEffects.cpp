@@ -22,10 +22,8 @@
 
 namespace LDCombatEffectsDetail
 {
-    // Bisection steps locating where a projectile segment first meets a sight blocker or the world edge.
+    // Bisection steps locating where a projectile segment first meets a wall or the world edge.
     constexpr int32 SightBisections=12;
-    // Halvings allowed when one segment is longer than a single sight trace may span.
-    constexpr int32 SightSplits=8;
 
     enum class ESegmentSight : uint8 { Clear, Stopped, Fault };
 
@@ -42,34 +40,27 @@ namespace LDCombatEffectsDetail
         double RadiusCm=0;
     };
 
-    // Terrain only: a blocker or the end of the registered surface stops the segment.
+    // Walls only (skill reach ignores heights): a wall or the end of the registered surface stops the segment.
     ESegmentSight TraceSegment(const ALDVisionDirector& Vision, const FLDWorldRevision& WorldRevision,
-        const FVector& From, const FVector& To, int32 Splits)
+        const FVector& From, const FVector& To)
     {
-        switch (Vision.TraceSight(From,To,WorldRevision))
+        switch (Vision.TraceReach(From,To,WorldRevision))
         {
         case ELDSightResult::Visible: return ESegmentSight::Clear;
         case ELDSightResult::Blocked:
         case ELDSightResult::InvalidPoint: return ESegmentSight::Stopped;
-        case ELDSightResult::OutOfRange:
-        {
-            if (Splits<=0) { return ESegmentSight::Fault; }
-            const FVector Middle=(From+To)*.5;
-            const ESegmentSight Head=TraceSegment(Vision,WorldRevision,From,Middle,Splits-1);
-            return Head!=ESegmentSight::Clear ? Head : TraceSegment(Vision,WorldRevision,Middle,To,Splits-1);
-        }
         default: return ESegmentSight::Fault;
         }
     }
 
-    // Longest clear prefix (0..1) of From->To before static terrain or the registered world edge.
+    // Longest clear prefix (0..1) of From->To before a wall or the registered world edge.
     bool ClearPrefix(const ALDVisionDirector& Vision, const FLDWorldRevision& WorldRevision, const FVector& From,
         const FVector& To, double& OutFraction, FString& Error)
     {
         OutFraction=0;
-        const ESegmentSight Whole=TraceSegment(Vision,WorldRevision,From,To,SightSplits);
+        const ESegmentSight Whole=TraceSegment(Vision,WorldRevision,From,To);
         if (Whole==ESegmentSight::Clear) { OutFraction=1; return true; }
-        if (Whole==ESegmentSight::Fault || Vision.TraceSight(From,From,WorldRevision)==ELDSightResult::InvalidPoint)
+        if (Whole==ESegmentSight::Fault || Vision.TraceReach(From,From,WorldRevision)==ELDSightResult::InvalidPoint)
         {
             Error=TEXT("A live projectile left the registered sight world or its registration became stale.");
             return false;
@@ -78,7 +69,7 @@ namespace LDCombatEffectsDetail
         for (int32 Iteration=0; Iteration<SightBisections; ++Iteration)
         {
             const double Probe=(Clear+Stopped)*.5;
-            const ESegmentSight Part=TraceSegment(Vision,WorldRevision,From,FMath::Lerp(From,To,Probe),SightSplits);
+            const ESegmentSight Part=TraceSegment(Vision,WorldRevision,From,FMath::Lerp(From,To,Probe));
             if (Part==ESegmentSight::Fault)
             {
                 Error=TEXT("Projectile terrain bisection lost its sight registration.");
@@ -1108,7 +1099,8 @@ bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusC
     { return Left.Body.Victim.EntityId<Right.Body.Victim.EntityId; });
     for (const LDCombatEffectsDetail::FAreaCandidate& Candidate : InReach)
     {
-        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceSight(Anchor,Candidate.FootCm,Registry->Revision());
+        // An area reaches across heights; only walls between its anchor and the body keep it out.
+        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceReach(Anchor,Candidate.FootCm,Registry->Revision());
         if (Sight==ELDSightResult::Visible) { Out.Add(Candidate.Body); }
         else if (Sight!=ELDSightResult::Blocked && Sight!=ELDSightResult::OutOfRange)
         {

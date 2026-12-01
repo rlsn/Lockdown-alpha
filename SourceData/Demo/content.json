@@ -8964,7 +8964,7 @@
       "name_key": "build_escort.name",
       "name_text": "随身挡板",
       "description_key": "build_escort.description",
-      "description_text": "释放后身后跟一块小书包 [escort_bag.duration] 秒，挡住飞来的弹道；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "释放后身后跟一块小书包 [escort_bag.duration] 秒，挡住飞来的弹道；每多装一份多跟一块（第二块在身前），时长相加；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_escort"
     },
     {

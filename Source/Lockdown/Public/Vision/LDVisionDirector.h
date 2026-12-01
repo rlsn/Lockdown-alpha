@@ -105,6 +105,9 @@ public:
     const FBox2D& CoverageBounds() const { return CoverageWorldBounds; }
     bool InBounds(const FVector& FootCm) const;
     ELDSightResult Trace(const FVector& SourceFootCm, const FVector& TargetFootCm, double FixedRangeCm = 0.) const;
+    // Skill reach (APP_SPEC §3 技能不看高低): heights never matter, only walls. Terrain (ground, ramps, platforms, cliffs) is flat here;
+    // ordinary view blockers between the two eye points block. No sight radius: the skill's own range bounds it.
+    ELDSightResult TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm) const;
     FVector2D CellCentre(int32 Index) const;
     struct FCoverageScan
     {
@@ -313,6 +316,8 @@ public:
         uint32 ObservationEpoch, const FLDGameplayWritePermit& Permit, FString& Error);
     bool ReleaseObservedOrder(const ALDPlayerController& Caller, const FLDMoveIdentity& Order, FString& Error);
     ELDSightResult TraceSight(const FVector& SourceFootCm, const FVector& TargetFootCm, const FLDWorldRevision& Expected) const;
+    // Whether a skill reaches from SourceFootCm to TargetFootCm: walls only, never heights (FLDSightGeometry::TraceReach).
+    ELDSightResult TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm, const FLDWorldRevision& Expected) const;
     // Whether an observer standing at SourceFootCm may observe Target now: static sight to the target's foot point.
     // Every enemy perception (contenders, opponent AI, camp members, taunt upkeep) uses this, never bare TraceSight.
     ELDSightResult TraceObservation(const FVector& SourceFootCm, const ALDCharacter& Target, const FLDWorldRevision& Expected) const;

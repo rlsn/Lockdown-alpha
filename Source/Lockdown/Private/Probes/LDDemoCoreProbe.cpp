@@ -342,7 +342,7 @@ public:
                 if (!Check(Life->ProtectedUntilMs==0,TEXT("Common initial-body path does not invent respawn protection"))) { return false; }
             }
             if (!Check(RestContenders==3,TEXT("Each of the three roster bodies has a rest life"))) { return false; }
-            // A rest placement blocked at its exact spot stays pending, commits nothing and retries there.
+            // A rest placement blocked by a body on its spot commits nothing, stays pending and moves its spot clear of the body.
             const FGuid RetryOwner=Mode.RosterOrder[1];
             const auto& RetryRecord=Mode.Lives.FindChecked(RetryOwner);
             const uint32 RetryLife=RetryRecord.Life;
@@ -365,21 +365,27 @@ public:
                 Shape->SetCanEverAffectNavigation(false);Shape->RegisterComponentWithWorld(Mode.GetWorld());
             }
             bool bRetryBlocked=false;
+            const FVector HeldFoot=RetrySpots.FindChecked(RetryOwner).FootCm;
+            const double Clear=2.*Capsule.GetCapsuleRadius();
             if(!Check(Mode.PlaceRestLife(RetryOwner,Permit,bRetryBlocked,Error)&&bRetryBlocked
                 &&Mode.Lives.FindChecked(RetryOwner).Life==RetryLife
                 &&Mode.Lives.FindChecked(RetryOwner).Phase==ELDLifePhase::Dead
-                &&Mode.PendingPhasePlacement.Contains(RetryOwner),
-                TEXT("A rest placement blocked at its spot commits no life and does not fault")))
+                &&Mode.PendingPhasePlacement.Contains(RetryOwner)
+                &&Mode.PendingRestSpots.Contains(RetryOwner)
+                &&FVector::DistSquared2D(Mode.PendingRestSpots.FindChecked(RetryOwner).FootCm,HeldFoot)>=FMath::Square(Clear),
+                TEXT("A rest placement blocked by a body commits no life, does not fault and moves its spot off the body")))
             {return false;}
-            for(const auto& Weak:Occupants){if(auto* Pawn=Weak.Get()){Pawn->SetActorEnableCollision(false);Pawn->Destroy();}}
-            Occupants.Reset();
+            // The body never leaves (a camp member kept as a training dummy for the whole rest): the retry stands beside it.
             if(!Check(Mode.PlaceRestLife(RetryOwner,Permit,bRetryBlocked,Error)&&!bRetryBlocked
                 &&Mode.Lives.FindChecked(RetryOwner).Life==RetryLife+1
                 &&Mode.Lives.FindChecked(RetryOwner).Phase==ELDLifePhase::Alive
                 &&!Mode.PendingPhasePlacement.Contains(RetryOwner)
-                &&FVector::DistSquared2D(Mode.Lives.FindChecked(RetryOwner).MotionLastFoot,RetryFoot)<FMath::Square(Capsule.GetCapsuleRadius()*4.),
-                TEXT("The unblocked rest retry commits one next life where the contender stood")))
+                &&FVector::DistSquared2D(Mode.Lives.FindChecked(RetryOwner).MotionLastFoot,RetryFoot)<FMath::Square(Capsule.GetCapsuleRadius()*4.)
+                &&FVector::DistSquared2D(Mode.Lives.FindChecked(RetryOwner).MotionLastFoot,HeldFoot)>=FMath::Square(Clear),
+                TEXT("The rest retry commits one next life beside the body that holds the contender's spot")))
             {return false;}
+            for(const auto& Weak:Occupants){if(auto* Pawn=Weak.Get()){Pawn->SetActorEnableCollision(false);Pawn->Destroy();}}
+            Occupants.Reset();
             return true;
         },Error);
         if (!Check(Registered,TEXT("Three real controllers receive one committed body each"))) { return false; }

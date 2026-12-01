@@ -881,9 +881,11 @@ struct FLDCombatBag
     FVector SlideDir=FVector::ZeroVector;
     TArray<FGuid> SlidePushed;
     int64 MovedAtMs=0;
-    // escort_bag: the bag follows FollowCm behind its owner (it stops flights, not bodies) and leaves without a blast.
+    // escort_bag: the bag follows FollowCm from its owner, FollowAngleDeg round from straight behind (the second copy's bag
+    // 180: in front); it stops flights, not bodies, and leaves without a blast.
     bool bEscort=false;
     double FollowCm=0;
+    double FollowAngleDeg=0;
 };
 
 // #198 F: what a delayed ground blast is: a ground impact's landing or a trap's detonation.

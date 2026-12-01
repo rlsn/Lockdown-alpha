@@ -57,8 +57,9 @@ public:
     // The ground under the pointer on the world-click channel.
     bool GroundUnderPointer(FHitResult& Out) const;
     class ALDBreakableProp* BreakableUnderPointer() const;
-    // #335 §1.2: pure ray-plane intersection of the cursor ray with Z = PlaneZ (e.g. CasterFeet.Z), immune to walls/roofs.
-    bool AimPointAtElevation(double PlaneZ, FVector& OutWorldPoint) const;
+    // Skill aim: the walkable ground under the cursor (ULDMapRegistry::TraceGround passes walls, roofs and foliage); without
+    // one, the cursor ray meets Z = FallbackPlaneZ (e.g. CasterFeet.Z).
+    bool AimPoint(double FallbackPlaneZ, FVector& OutWorldPoint) const;
     // The visible unit a right click would attack now (the hover ring and attack cursor); false when none.
     bool ReadHovered(FGuid& OutHandle, uint32& OutEpoch) const;
     // DEV scenarios (WITH_DEV_AUTOMATION_TESTS) stand in for the mouse; an empty value restores it. Inert otherwise.

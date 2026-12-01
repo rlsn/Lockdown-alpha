@@ -613,8 +613,24 @@ public:
         // stage clock running, then the host standing at the arena and inside the locker's reach while it opens.
         Pages.Add({TEXT("Match_Field2"),[this](ALDPlayerController& PC,double Now)
             {
-                if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
-                return InPhase(PC,ELDMatchPhase::Development)&&Settled(Now,2.);
+                if(Once(Now,0)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);HeldAt=-1.;}
+                // The dash slot is shot cooling: its sweep and countdown must read over the icon and its badges. The return
+                // countdown refuses the dash (NotStarted), so it is tried once a second in the field until its slot cools.
+                const FLDCombatEntryView* Dash=PC.CombatView.Entries.FindByPredicate([](const FLDCombatEntryView& Entry)
+                    {return Entry.Entry==ELDCombatEntry::Dash;});
+                int64 NowMs=0;
+                if(Dash&&PC.ReadDemoAuthorityTimeMs(NowMs)&&Dash->ReadyAtMs>NowMs+500)
+                {
+                    if(HeldAt<0.){HeldAt=Now;if(PC.Navigation){PC.Navigation->DevSetPointer(TOptional<FVector2D>());}}
+                    return Now-HeldAt>=.3;
+                }
+                if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,10+int32(Now-PageAt)))
+                {
+                    int32 Width=0,Height=0;PC.GetViewportSize(Width,Height);
+                    if(PC.Navigation&&Width>0){PC.Navigation->DevSetPointer(FVector2D(Width*.5+220.,Height*.5));}
+                    PC.ActivateCombatEntry(ELDCombatEntry::Dash);
+                }
+                return false;
             },60.,false});
         FieldSite(TEXT("Match_Locker"),[](const FLDPublicMatchView& View,FVector& Site)
             {if(View.Lockers.IsEmpty()){return false;}Site=View.Lockers[0].PositionCm;return true;},85.,true);

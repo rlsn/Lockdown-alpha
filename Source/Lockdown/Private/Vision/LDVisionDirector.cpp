@@ -749,6 +749,72 @@ ELDSightResult FLDSightGeometry::Trace(const FVector& SourceFootCm, const FVecto
     return TracePrepared(From, To, SourceSupport, TargetSupport, FixedRangeCm);
 }
 
+ELDSightResult FLDSightGeometry::TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm) const
+{
+    if (!IsValid()) { return ELDSightResult::StaleWorld; }
+    if (!InBounds(SourceFootCm) || !InBounds(TargetFootCm)) { return ELDSightResult::InvalidPoint; }
+    FVector From, To; FHitResult SourceSupport, TargetSupport;
+    ResolveFoot(SourceFootCm, From, SourceSupport); ResolveFoot(TargetFootCm, To, TargetSupport);
+    // Both ends at eye height over their own ground: a slope, a platform or a cliff between them is never in the way.
+    const FVector Eye = From + FVector(0, 0, SampleHeightCm), End = To + FVector(0, 0, SampleHeightCm);
+    if (const UWorld* Native = Scene.Get())
+    {
+        // The local prop filter only excludes terrain near the source cell; a longer line takes the whole map's filter.
+        const bool bLocal = FVector::DistSquared2D(From, To) <= FMath::Square(MaximumRadius());
+        if (bLocal) { PrepareNativeScope(FVector2D(From)); }
+        const FCollisionQueryParams& Base = bLocal ? LocalPropQuery : NativePropQuery;
+        const auto NeedsIgnore = [&](UPrimitiveComponent* Part)
+        {
+            return Part && !NativeTerrainParts.Contains(FObjectKey(Part))
+                && Part->GetCollisionResponseToChannel(ECC_GameTraceChannel2)==ECR_Block
+                && !LDSceneTags::NoViewBlock(*Part) && !LDSceneTags::NoCollision(*Part);
+        };
+        auto* SourcePart = SourceSupport.GetComponent(); auto* TargetPart = TargetSupport.GetComponent();
+        const bool bIgnoreSource = NeedsIgnore(SourcePart), bIgnoreTarget = NeedsIgnore(TargetPart);
+        if (!bIgnoreSource && !bIgnoreTarget)
+        { return Native->LineTraceTestByChannel(Eye, End, ECC_GameTraceChannel2, Base) ? ELDSightResult::Blocked : ELDSightResult::Visible; }
+        FCollisionQueryParams Query = Base;
+        if (bIgnoreSource) { Query.AddIgnoredComponent(SourcePart); }
+        if (bIgnoreTarget) { Query.AddIgnoredComponent(TargetPart); }
+        return Native->LineTraceTestByChannel(Eye, End, ECC_GameTraceChannel2, Query) ? ELDSightResult::Blocked : ELDSightResult::Visible;
+    }
+    const FVector2D A(From), B(To);
+    const FVector2D Low(FMath::Min(A.X, B.X), FMath::Min(A.Y, B.Y)), High(FMath::Max(A.X, B.X), FMath::Max(A.Y, B.Y));
+    int32 X0, Y0, X1, Y1;
+    CellRange(Low, High, X0, Y0, X1, Y1);
+    for (int32 Y = Y0; Y <= Y1; ++Y) { for (int32 X = X0; X <= X1; ++X)
+    {
+        for (const int32 I : CellPolygons[Y * GridWidth + X])
+        {
+            double Lo, Hi;
+            if (SightClipPolygon(A, B, Blockers[I], Lo, Hi)
+                && SightHeightOverlap(Eye.Z, End.Z, Lo, Hi, BlockerLevels[I] * Terrain.StepCm,
+                    BlockerLevels[I] * Terrain.StepCm + BlockerHeights[I])) { return ELDSightResult::Blocked; }
+        }
+    } }
+    const FVector2D Reach(MaxCircleRadius, MaxCircleRadius);
+    CellRange(Low - Reach, High + Reach, X0, Y0, X1, Y1);
+    for (int32 Y = Y0; Y <= Y1; ++Y) { for (int32 X = X0; X <= X1; ++X)
+    {
+        for (const int32 I : CellCircles[Y * GridWidth + X])
+        {
+            const auto& Circle = Circles[I];
+            const FVector2D D = B - A, P = A - Circle.Centre;
+            const double DA = D.SizeSquared(), DB = FVector2D::DotProduct(P, D);
+            const double DC = P.SizeSquared() - Circle.Radius * Circle.Radius;
+            const double Disc = DB * DB - DA * DC;
+            const double Base = Circle.Level * Terrain.StepCm, Top = Base + Circle.HeightCm;
+            if (DA <= UE_DOUBLE_SMALL_NUMBER)
+            { if (DC <= 0 && SightHeightOverlap(Eye.Z, End.Z, 0, 1, Base, Top)) { return ELDSightResult::Blocked; } continue; }
+            if (Disc < 0) { continue; }
+            const double Root = FMath::Sqrt(Disc);
+            const double Lo = FMath::Max(0., (-DB - Root) / DA), Hi = FMath::Min(1., (-DB + Root) / DA);
+            if (Lo <= Hi && SightHeightOverlap(Eye.Z, End.Z, Lo, Hi, Base, Top)) { return ELDSightResult::Blocked; }
+        }
+    } }
+    return ELDSightResult::Visible;
+}
+
 FVector2D FLDSightGeometry::CellCentre(int32 Index) const
 {
     const int32 Width = LDObservation::CoverageWidth, Height = LDObservation::CoverageHeight;
@@ -2057,6 +2123,12 @@ ELDSightResult ALDVisionDirector::TraceSight(const FVector& SourceFootCm, const 
 {
     if (!Sight.IsValid() || Expected != Sight.Revision()) { return ELDSightResult::StaleWorld; }
     return Sight.Trace(SourceFootCm, TargetFootCm);
+}
+
+ELDSightResult ALDVisionDirector::TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm, const FLDWorldRevision& Expected) const
+{
+    if (!Sight.IsValid() || Expected != Sight.Revision()) { return ELDSightResult::StaleWorld; }
+    return Sight.TraceReach(SourceFootCm, TargetFootCm);
 }
 
 double ALDVisionDirector::SightGroundZ(const FVector& FootCm) const

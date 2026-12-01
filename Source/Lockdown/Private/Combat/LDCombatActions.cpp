@@ -441,6 +441,16 @@ namespace LDCA
         if (Sight==ELDSightResult::InvalidPoint || Sight==ELDSightResult::StaleWorld) { bFault=true; return false; }
         return Sight==ELDSightResult::Visible;
     }
+    // A skill's reach to a body: walls only, never heights (APP_SPEC §3 技能不看高低).
+    bool ClearReach(const ALDGameMode& Mode, const UWorld& World, const FVector& From, const FVector& To, bool& bFault)
+    {
+        bFault=false;
+        const auto* Registry=World.GetSubsystem<ULDMapRegistry>();
+        if (!Mode.Vision || !Registry) { bFault=true; return false; }
+        const ELDSightResult Sight=Mode.Vision->TraceReach(From,To,Registry->Revision());
+        if (Sight==ELDSightResult::InvalidPoint || Sight==ELDSightResult::StaleWorld) { bFault=true; return false; }
+        return Sight==ELDSightResult::Visible;
+    }
 }
 
 FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& Caller, const FLDCombatRequestKey& Key,
@@ -1088,7 +1098,7 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
         if (!CastRangeCm(*Body,*TargetDef,RangeCm,Error)) { return false; }
         if (FVector::Dist2D(Foot,Action.TargetPoint)>RangeCm) { return Refuse(ELDCombatReject::OutOfRange); }
         bool bFault=false;
-        if (!(Prop ? Prop->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,Action.TargetPoint,bFault)))
+        if (!(Prop ? Prop->HasClearAttack(Foot) : LDCA::ClearReach(*Mode,*GetWorld(),Foot,Action.TargetPoint,bFault)))
         {
             if (bFault) { Error=TEXT("Ability sight failed on a registered body."); return false; }
             return Refuse(ELDCombatReject::Blocked);
@@ -1671,7 +1681,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         const FLDBodyCombatState* Locked=bLockedBody ? FindBody(UnitTarget) : nullptr;
         const bool bBroken=Locked && Locked->LockBrokenAtMs>0 && Locked->LockBrokenAtMs>=Action.StartedAtMs;
         const bool bInReach=!bBroken && FVector::Dist2D(Foot,TargetFoot)<=ReachCm;
-        const bool bClear=bInReach && (Prop ? Prop->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault));
+        const bool bClear=bInReach && (Prop ? Prop->HasClearAttack(Foot) : LDCA::ClearReach(*Mode,*GetWorld(),Foot,TargetFoot,bFault));
         if (bFault) { Error=TEXT("Ability release sight failed on a registered body."); return false; }
         if (!bInReach || !bClear)
         {

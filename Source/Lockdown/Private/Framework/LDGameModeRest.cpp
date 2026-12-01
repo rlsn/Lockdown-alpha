@@ -670,6 +670,50 @@ bool ALDGameMode::PlanStandSpots(uint8 Segment, TConstArrayView<FGuid> Order, TM
     return true;
 }
 
+bool ALDGameMode::MoveBlockedRestSpot(const FGuid& Contender, FString& Error)
+{
+    const FLDLegalGround* Spot = PendingRestSpots.Find(Contender);
+    FCollisionShape Capsule;
+    if (!Spot || !DemoContent || !ULDMapRegistry::ContentCapsule(*DemoContent, Capsule, Error))
+    {
+        if (Error.IsEmpty()) { Error = TEXT("A blocked rest life has no planned spot on the map."); }
+        return false;
+    }
+    const FLDLegalGround Held = *Spot;
+    // Only a body on the spot moves it; any other block (a retired body's motion not consumed yet) retries in place.
+    if (!GetWorld()->OverlapAnyTestByObjectType(LDSpawnPlacement::StandingOrigin(Held), FQuat::Identity,
+        FCollisionObjectQueryParams(ECC_Pawn), Capsule, FCollisionQueryParams(SCENE_QUERY_STAT(LDRestSpotHeld))))
+    {
+        Error.Reset();
+        return true;
+    }
+    TArray<FVector> Taken;
+    for (const auto& Pair : PendingRestSpots)
+    {
+        if (Pair.Key != Contender) { Taken.Add(Pair.Value.FootCm); }
+    }
+    FLDLegalGround Free;
+    bool bMoved = StandSpotNear(Held.FootCm, Taken, Free, true) && !Free.FootCm.Equals(Held.FootCm, 1.);
+    if (!bMoved)
+    {
+        TMap<FGuid, FLDLegalGround> Planned;
+        const FGuid Single[] = {Contender};
+        if (!PlanFieldSpawns(Timeline.GetRestIndex(), Single, Planned, Error)) { return false; }
+        if (const FLDLegalGround* Spawn = Planned.Find(Contender); Spawn && StandSpotNear(Spawn->FootCm, Taken, Free, true))
+        {
+            bMoved = !Free.FootCm.Equals(Held.FootCm, 1.);
+        }
+    }
+    if (bMoved)
+    {
+        UE_LOG(LogLDMatch, Display, TEXT("LD_STAND_SPOT contender=%s segment=%u from=%s to=%s moved=1 occupied=1"),
+            *LDLog::Id(Contender), uint32(Timeline.GetRestIndex()), *LDLog::Cm(Held.FootCm), *LDLog::Cm(Free.FootCm));
+        PendingRestSpots.Add(Contender, MoveTemp(Free));
+    }
+    Error.Reset();
+    return true;
+}
+
 bool ALDGameMode::PlaceRestLife(const FGuid& Contender, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error)
 {
     bBlocked = false;
@@ -694,8 +738,11 @@ bool ALDGameMode::PlaceRestLife(const FGuid& Contender, const FLDGameplayWritePe
             UE_LOG(LogLDMatch, Warning, TEXT("LD_PHASE_PLACEMENT_BLOCKED contender=%s rest=1 %s"), *LDLog::Id(Contender), *Reason);
         }
         PendingPhasePlacement.Add(Contender);
-        // The next attempt issues a newer spawn identity for the same spot.
+        // The next attempt issues a newer spawn identity.
         if (!WithdrawPhaseRequest(Contender, Permit, Error)) { return false; }
+        // A body standing on the spot may hold it for the whole rest (camp members stay as training dummies): the next
+        // attempt takes the nearest spot no body holds, else one by a planned field spawn; only with neither it stays.
+        if (!MoveBlockedRestSpot(Contender, Error)) { return false; }
         Error.Reset();
         return true;
     }

@@ -822,7 +822,12 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 // Copies add their extra multiplier.
                 bFits=AddInto(Into.MultiplierBp,Effect.MultiplierBp-10000);
                 break;
-            case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Flop:
+            case ELDDemoEffectOp::EscortBag:
+                // Every copy adds its own bag (the second in front of the caster) and its time to all of them.
+                Into.Count=FMath::Max(Into.Count,1);
+                bFits=AddCount(Into.Count,1) && AddInto(Into.DurationMs,Effect.DurationMs);
+                break;
+            case ELDDemoEffectOp::Flop:
                 bFits=AddInto(Into.DurationMs,Effect.DurationMs);
                 break;
             case ELDDemoEffectOp::LowHpAmp:
