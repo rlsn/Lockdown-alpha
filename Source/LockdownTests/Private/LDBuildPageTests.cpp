@@ -213,11 +213,41 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
         {
             const FVector2D At=LDRingPaint::Polar(L.RingCentre,Mid,360.f*Stat/Stats);
             TestTrue(FString::Printf(TEXT("Wedge %d takes the pointer at its middle"),Stat),Page->HitAt(At)==ULDWorkshop::FHit{ULDWorkshop::EHit::Stat,INDEX_NONE,Stat});
+            const FVector2D Seam=LDRingPaint::Polar(L.RingCentre,Mid,360.f*(Stat+.5f)/Stats);
+            TestTrue(FString::Printf(TEXT("Seam %d takes no pointer to prevent border misclicks"),Stat),Page->HitAt(Seam).IsNone());
         }
         TestTrue(TEXT("The ring's centre and the world beyond it take no pointer"),Page->HitAt(L.RingCentre).IsNone()
             &&Page->HitAt(L.RingCentre+FVector2D(L.RingOuter+20.f,0.)).IsNone());
     }
     TestTrue(TEXT("The field layout has no faults"),Page->LayoutProblems().IsEmpty());
+    // Cursor-centric latch, viewport edge clamping for all corners and hovered sectors, and instant release pass-through.
+    Input.bStatRing=false;
+    Page->PinRing(false);
+    Frame(FCase{FVector2D(1920,1080),1.f});
+    TestTrue(TEXT("Releasing the ring key drops hit testing on the first frame even while closing"),
+        Page->Layout.RingOuter==0.f&&Count(ULDWorkshop::EHit::Stat)==0);
+    Page->PinRing(true,FVector2D(640.,360.));
+    Frame(FCase{FVector2D(1920,1080),1.f});
+    TestTrue(TEXT("Opening latches the cursor position"),Page->Layout.RingCentre.Equals(FVector2D(640.,360.),.5f));
+    Page->PinnedRingOrigin=FVector2D(1100.,700.);
+    Frame(FCase{FVector2D(1920,1080),1.f});
+    TestTrue(TEXT("While held, the latched ring position stays fixed"),Page->Layout.RingCentre.Equals(FVector2D(640.,360.),.5f));
+    for(const FVector2D Corner:{FVector2D(10.,10.),FVector2D(1910.,10.),FVector2D(10.,1070.),FVector2D(1910.,1070.)})
+    {
+        Page->PinRing(false);
+        Frame(FCase{FVector2D(1920,1080),1.25f});
+        Page->PinRing(true,Corner);
+        for(int32 Stat=0;Stat<Page->View().Stats.Num();++Stat)
+        {
+            Page->PinHover(ULDWorkshop::EHit::Stat,INDEX_NONE,Stat);
+            Frame(FCase{FVector2D(1920,1080),1.25f});
+            const TArray<FString> EdgeFaults=Page->LayoutProblems();
+            TestTrue(FString::Printf(TEXT("Corner (%.0f,%.0f) stat %d stays inside screen without overlap: %s"),
+                Corner.X,Corner.Y,Stat,*FString::Join(EdgeFaults,TEXT("; "))),EdgeFaults.IsEmpty()&&Page->Layout.RingCallout.bIsValid);
+        }
+    }
+    Page->PinRing(false);
+    Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
     return true;
 }
 

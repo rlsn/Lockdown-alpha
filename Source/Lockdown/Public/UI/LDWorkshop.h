@@ -24,8 +24,9 @@ struct FLDDemoContentDefinitions;
 // build cards. A library card's mark selects it for the outlet bar under the library: sell the marked cards, or trade three.
 // Closed (the field), it draws only the stat chip beside the HUD band (unspent points with the ring key, and the banked
 // batches' count), the "+N" that flies from the own character to the chip when points arrive and, while the ring key is
-// held, the stat ring at the centre (a wedge per stat over the radar of the points: left click +1, right click +5); there is
-// no build affordance on the field.
+// held, the cursor-centric five-stat marking menu (anchored where the cursor stood on open, clamped inside the viewport:
+// unspent points at the hub, five fixed stat sectors with minimalist keystone arcs, contextual gain callout on hover,
+// instant pass-through on release); there is no build affordance on the field.
 // Presentation only: a click is an intent sent through the existing command owners (the card storage for installs, the 构筑
 // tray for offers, the shop and rest services, the stat bar for points); the server decides and every refusal reads as one
 // line.
@@ -85,8 +86,8 @@ public:
     // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, turn a
     // page and fold a batch open or shut.
     void PinHover(EHit Kind,int32 Host,int32 Index);
-    // Probes: hold the stat ring open as if the ring key were held (false releases it).
-    void PinRing(bool bHeld){bPinnedRing=bHeld;}
+    // Probes: hold the stat ring open as if the ring key were held (false releases it); LocalOrigin >= 0 pins its local anchor.
+    void PinRing(bool bHeld,FVector2D LocalOrigin=FVector2D(-1.,-1.)){bPinnedRing=bHeld;PinnedRingOrigin=bHeld?LocalOrigin:FVector2D(-1.,-1.);}
     // Probes (WITH_DEV_AUTOMATION_TESTS; nothing otherwise): the click a pointer press on that part makes.
     void ProbeClick(EHit Kind,int32 Host,int32 Index,bool bRight=false);
     bool SelectHand(int32 Index);
@@ -146,6 +147,7 @@ private:
         FVector2D RingCentre=FVector2D::ZeroVector;
         float RingInner=0.f;
         float RingOuter=0.f;
+        FBox2D RingCallout=FBox2D(ForceInit);
         // The rule between a skill row's element cards and its other cards; the library's group headings; the outlet bar.
         TArray<FBox2D> Rules;
         struct FGroupHead
@@ -171,6 +173,43 @@ private:
     FHit Hovered;
     FHit Pinned;
     bool bPinnedRing=false;
+    FVector2D PinnedRingOrigin=FVector2D(-1.,-1.);
+    // Cursor-centric marking menu state: anchored where the cursor stood on open, animated without blocking input.
+    bool bRingLatched=false;
+    FVector2D RingAnchorRaw=FVector2D(-1.,-1.);
+    float RingOpenLinear=0.f;
+    TArray<float> RingHover;
+    TArray<float> RingShownPoints;
+    TArray<double> RingConfirmAt;
+    TArray<double> RingKeystoneAt;
+    TArray<int32> RingAckBonus;
+    uint64 RingAckRevision=0;
+    uint32 RingStateMatch=0;
+    uint8 RingKnownKeystones=0;
+    bool bRingPointsSeeded=false;
+    double RingHubConfirmAt=-1.;
+    double LastRingHoverCueAt=-1.;
+    int32 LastHoveredRingStat=INDEX_NONE;
+    bool IsRingActive() const;
+    bool IsRingAnimating() const;
+    int32 ConfirmedStatPoints(int32 Stat) const;
+    int32 RingAllocateStep(int32 Stat) const;
+    struct FRingGainRow
+    {
+        FString Amount;
+        FString Label;
+    };
+    struct FRingCallout
+    {
+        FString StatName;
+        FString FromPoints;
+        FString ToPoints;
+        TArray<FRingGainRow> Gains;
+        FString KeystoneHead;
+        FString KeystoneRule;
+        bool bKeystoneActive=false;
+    };
+    FRingCallout BuildRingCallout(int32 Stat) const;
     // The batches in the order shown: the queue's order, the stashed ones after it in the order they were stashed.
     TArray<int32> Shown;
     TArray<FGuid> Stashed;
