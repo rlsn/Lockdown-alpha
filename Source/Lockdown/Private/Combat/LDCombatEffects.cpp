@@ -872,6 +872,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 if (LDPropHits::CanDamage(Projectile.Payload)) { Prop->AcceptDamage(Projectile.FlightId); }
                 if (!bStops) { continue; }
                 EndAt=FMath::Lerp(SegmentFrom,Stop,PropAt);
+                // A flight stopped by a prop leaves what it carries beside the prop, on the ground there.
+                Projectile.LandingCm=OnGround(EndAt);
                 bEnded=true;
                 break;
             }
