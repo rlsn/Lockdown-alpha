@@ -35,7 +35,7 @@
 #include "Vision/LDWorldViewRelay.h"
 
 // Short owned-connection growth scenario (docs/systems/VERIFICATION.md). Two roles, each driving only its own owning
-// connection: Client1 sends a DEV XP grant, a field delivery change the server refuses, a point allocation it applies and
+// connection: Client1 sends a DEV XP grant, a field delivery change and a 非攻击 toggle the server refuses, a point allocation it applies and
 // one attack order; the Host skips the
 // opening rest, stands next to the client as the target and compares the authority's record with what the client saw.
 // Every check is an invariant ("arrived", "rose", "equal on both ends"). No expected number is recomputed here: exact
@@ -95,7 +95,7 @@ public:
         // Host
         HostGrant, HostHud, HostAwaitBuilt, HostStand, HostAwaitDeath, HostAudit,
         // Client1
-        ClientGrant, ClientChoice, ClientPoints, ClientEmpower, ClientSeek, ClientKill, ClientReward,
+        ClientGrant, ClientChoice, ClientNonAttack, ClientPoints, ClientEmpower, ClientSeek, ClientKill, ClientReward,
     };
 
     TWeakObjectPtr<ALDPlayerController> Controller;
@@ -354,6 +354,7 @@ public:
         case EStage::HostAwaitDeath: return TickHostAwaitDeath(Now, *PC, *Public);
         case EStage::HostAudit: return TickHostAudit(Now, *World);
         case EStage::ClientChoice: return TickClientChoice(Now, *PC);
+        case EStage::ClientNonAttack: return TickClientNonAttack(Now, *PC);
         case EStage::ClientPoints: return TickClientPoints(Now, *PC);
         case EStage::ClientEmpower: return TickClientEmpower(Now, *PC);
         case EStage::ClientSeek: return TickClientSeek(Now, *PC);
@@ -689,6 +690,47 @@ public:
         Check(bRefused, TEXT("A living field body's delivery change returns a FieldBuild refusal"), Detail);
         Check(bUnchanged, TEXT("The refused delivery never appears in the client's own view"), Detail);
         Facts->SetStringField(TEXT("refused_active"), Chosen.ToString());
+        if (!Passed) { return Finish(); }
+        SetStage(EStage::ClientNonAttack);
+        return true;
+    }
+
+    // The 攻击/非攻击 toggle travels like any build command: in the field it comes back refused as FieldBuild and the slot
+    // stays as it was in the owner's own view.
+    bool TickClientNonAttack(double Now, ALDPlayerController& PC)
+    {
+        const FLDProgressionView* View = PC.ReadOwnProgression();
+        if (!View) { return Fail(TEXT("The owner's growth view vanished in the field")); }
+        const auto SlotQ = [](const FLDProgressionView& From)
+        { return From.Actives.FindByPredicate([](const FLDActiveSlotView& Row) { return Row.Slot == 0; }); };
+        if (!bSent)
+        {
+            const FLDActiveSlotView* Q = SlotQ(*View);
+            if (!Q) { return Fail(TEXT("The owner's view has no Q slot to toggle"), ViewText(*View)); }
+            FLDBuildCommand Command;
+            Command.Kind = ELDBuildCommandKind::SetNonAttack;
+            Command.Slot = 0;
+            Command.bNonAttack = !Q->bNonAttack;
+            return SendBuild(PC, TEXT("The Q non-attack toggle in the field"), Command) ? true : Finish();
+        }
+        const FLDBuildReceipt* Final = nullptr;
+        FString Detail;
+        const EWait Wait = AwaitBuild(Now, Final, Detail);
+        if (Wait == EWait::Waiting) { return true; }
+        bool bRefused = Final && Final->Header.Outcome != ELDReceiptOutcome::Applied && Final->Kind == ELDBuildCommandKind::SetNonAttack
+            && LDGrowthWire::Reason(Final->Header.Reason) == ELDGrowthReason::FieldBuild;
+        for (int32 Index = CallMark; Index < Submits.Num(); ++Index)
+        {
+            const FLDSubmitResult& Answer = Submits[Index];
+            bRefused |= Answer.Family == ELDGrowthFamily::Build && Answer.Generation == CallGeneration && Answer.RequestId == CallRequest
+                && Answer.Status == ELDAdmissionStatus::AdmissionRejected && LDGrowthWire::Reason(Answer.Reason) == ELDGrowthReason::FieldBuild;
+        }
+        const FLDActiveSlotView* Was = SlotQ(Before);
+        const FLDActiveSlotView* Shown = SlotQ(*View);
+        const bool bUnchanged = Was && Shown && Was->bNonAttack == Shown->bNonAttack;
+        Detail += FString::Printf(TEXT("; Q non-attack before %d after %d"), Was ? int32(Was->bNonAttack) : -1, Shown ? int32(Shown->bNonAttack) : -1);
+        Check(bRefused, TEXT("A living field body's non-attack toggle returns a FieldBuild refusal"), Detail);
+        Check(bUnchanged, TEXT("The refused toggle never shows in the client's own view"), Detail);
         if (!Passed) { return Finish(); }
         SetStage(EStage::ClientPoints);
         return true;

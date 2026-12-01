@@ -41,6 +41,8 @@ $requiredChecks = @{
         'The grant''s XP and level appear in the owner''s own view, and no level opens a slot',
         'A living field body''s delivery change returns a FieldBuild refusal',
         'The refused delivery never appears in the client''s own view',
+        'A living field body''s non-attack toggle returns a FieldBuild refusal',
+        'The refused toggle never shows in the client''s own view',
         'The client''s SubmitBuild point allocation returns an Applied receipt',
         'The allocated stat''s points rise in the client''s own view',
         'The client''s combat projection follows the allocation with a larger maximum HP',
@@ -89,7 +91,7 @@ try {
     $client = $reports['Client1'].facts
     Write-Host ("DEV-only short owned-connection growth scenario passed in $([int]$watch.Elapsed.TotalSeconds) s of wall time including start-up: " +
         "a rendered Listen Host (-LDDevGrowthFixture) and one headless owning client, no AI. The client's DEV XP grant and point allocation each returned an Applied receipt and showed in its own view and combat " +
-        "projection; its field delivery change ($($client.refused_active)) was refused as FieldBuild and never showed; its own attack order killed the Host ($($client.attack_orders) order(s), $([math]::Round($client.kill_seconds, 1)) s) " +
+        "projection; its field delivery change ($($client.refused_active)) and its non-attack toggle were refused as FieldBuild and never showed; its own attack order killed the Host ($($client.attack_orders) order(s), $([math]::Round($client.kill_seconds, 1)) s) " +
         "and its view XP after the kill ($($client.xp_after_kill)) equals the authority's record; the Host's rendered HUD level badge " +
         "matches its own view. Invariants only: no expected number is recomputed. Not rests, respawn, camps, a second match, AI or " +
         "capture. Evidence: $output")
