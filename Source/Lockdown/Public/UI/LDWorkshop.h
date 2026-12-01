@@ -15,17 +15,19 @@ struct FLDCombatOwnerView;
 struct FLDDemoContentDefinitions;
 
 // The build page (构筑页, APP_SPEC §7; the approved two-wing table, issue #406 B · 双翼表格, Artifacts/Audits/LowLoadUI).
-// Open in a rest and in the death wait, it leaves the centre of the screen to the map and the own character: the left wing is
-// the skill table (Q, W, E and 本体 with their cards, 劲, cooldown and castability; a locked slot names the rest that opens it),
-// the right wing has two pages: the banked card batches (each folds open on its own, with its own reroll and stash) over
-// the library, and the five stats over the rest shop (shown disabled in the death wait). A click on an option picks it and
-// installs it on its suggested skill (the corner tag); a drag installs it elsewhere; a right click only collects it.
-// The library lists its cards by group (元素牌, 构筑牌, 被动牌); a skill row shows its element cards, a rule, then its other
-// build cards. A library card's mark selects it for the outlet bar under the library: sell the marked cards, or trade three.
+// Open in a rest and in the death wait, it leaves the centre of the screen to the map and the own character. The left wing is
+// the build, always shown: capacity, unspent points and the respec, the five stats compactly, then one block per Q, W, E (a
+// summary: key, icon, name, delivery, 劲, 吟唱, cooldown and castability; under it the installed element cards and build cards
+// as icon strips, +N past what fits; a locked slot names the rest that opens it) and 本体 (its passive cards). The right wing
+// is one workspace with four tabs: 待领取 (the banked batches, each with its own reroll and stash; paged when even folded
+// they do not fit), 背包 (the library as an icon grid by group, with sell and trade three), 商店 and 详情 (one skill in full:
+// its delivery switch, its description and every card). A click on an option picks it and installs it on its suggested skill
+// (the corner tag); a drag installs it elsewhere; a right click only collects it. A click on a skill opens its 详情.
 // Closed (the field), it draws only the stat chip beside the HUD band (unspent points with the ring key, and the banked
 // batches' count), the "+N" that flies from the own character to the chip when points arrive and, while the ring key is
-// held, the stat ring at the centre (a wedge per stat over the radar of the points: left click +1, right click +5); there is
-// no build affordance on the field.
+// held, the cursor-centric five-stat marking menu (anchored where the cursor stood on open, clamped inside the viewport:
+// unspent points at the hub, five fixed stat sectors with minimalist keystone arcs, contextual gain callout on hover,
+// instant pass-through on release); there is no build affordance on the field.
 // Presentation only: a click is an intent sent through the existing command owners (the card storage for installs, the 构筑
 // tray for offers, the shop and rest services, the stat bar for points); the server decides and every refusal reads as one
 // line.
@@ -35,8 +37,8 @@ class LOCKDOWN_API ULDWorkshop : public UUserWidget
     GENERATED_BODY()
 public:
     enum class EMode : uint8 { Closed, Open };
-    // The right wing's two pages: the batches and the library, the stats and the shop.
-    enum class EPage : uint8 { Cards, Stats };
+    // The right wing's tabs: the banked batches, the library, the shop and one skill's detail.
+    enum class ETab : uint8 { Offers, Library, Shop, Detail };
     struct FInput
     {
         EMode Mode=EMode::Closed;
@@ -80,17 +82,19 @@ public:
     void AllocationApplied(const FLDBuildReceipt& Receipt);
     // The pointer's parts. Host is a row (LDHUD::EStorageColumn) or a batch's place in the shown order; Index a card, option,
     // delivery, stat or shop item.
-    enum class EHit : uint8 { None, Tab, Batch, Option, Reroll, Stash, Library, Hand, Row, Delivery, Installed, Stat, Respec, Shop,
-        ShopRefresh, Chip, Mark, Sell, Trade };
-    // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, turn a
-    // page and fold a batch open or shut.
+    // Index of a Tab is its ETab; of a More (+N) its strip group; of a Page the step (-1, +1).
+    enum class EHit : uint8 { None, Batch, Option, Reroll, Stash, Tab, Hand, Row, Delivery, Installed, Stat, Respec, Shop,
+        ShopRefresh, Chip, Mark, Sell, Trade, More, Page };
+    // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, show a
+    // tab and fold a batch open or shut.
     void PinHover(EHit Kind,int32 Host,int32 Index);
-    // Probes: hold the stat ring open as if the ring key were held (false releases it).
-    void PinRing(bool bHeld){bPinnedRing=bHeld;}
+    // Probes: hold the stat ring open as if the ring key were held (false releases it); LocalOrigin >= 0 pins its local anchor.
+    void PinRing(bool bHeld,FVector2D LocalOrigin=FVector2D(-1.,-1.)){bPinnedRing=bHeld;PinnedRingOrigin=bHeld?LocalOrigin:FVector2D(-1.,-1.);}
     // Probes (WITH_DEV_AUTOMATION_TESTS; nothing otherwise): the click a pointer press on that part makes.
     void ProbeClick(EHit Kind,int32 Host,int32 Index,bool bRight=false);
     bool SelectHand(int32 Index);
-    void ShowPage(EPage Next);
+    void ShowTab(ETab Next);
+    ETab ShownTab() const {return Tab;}
     void ExpandBatch(int32 ShownIndex,bool bOpen);
     // Probes: show the drag of an option onto a row as it would be mid-drag (ShownIndex INDEX_NONE releases it).
     void PinDrag(int32 ShownIndex,int32 Option,int32 OverHost);
@@ -126,6 +130,8 @@ private:
     {
         FHit Hit;
         FBox2D Box;
+        // A part of the board: it takes no pointer while the board slides out after a close.
+        bool bBoard=false;
     };
     // One frame's layout in local units, shared by the paint pass and the hit test.
     struct FLayout
@@ -137,17 +143,38 @@ private:
         // The two wings' outer boxes and the header of each.
         FBox2D Left=FBox2D(ForceInit);
         FBox2D Right=FBox2D(ForceInit);
-        // Each table row (by host), each batch plate (by shown place), the library's header and rows, the stat rows, the shop.
+        // Each skill block (by host), each batch shown (by shown place), the batches' page bar, the tab body's top.
         TArray<FBox2D> Rows;
         TArray<FBox2D> Batches;
-        FBox2D LibraryHead=FBox2D(ForceInit);
+        FBox2D PageBar=FBox2D(ForceInit);
+        float BodyTop=0.f;
+        // A block's card strip: up to two groups (element and build cards, or the body's passives), each its label's left
+        // edge, copies and +N chip; the rule between them; the previewed card's place (empty: none).
+        struct FStrip
+        {
+            bool bShown=false;
+            float Top=0.f;
+            int32 Count=0;
+            LDBuildRing::ECardGroup Group[2]={LDBuildRing::ECardGroup::Element,LDBuildRing::ECardGroup::Build};
+            float LabelX[2]={0.f,0.f};
+            int32 Copies[2]={0,0};
+            int32 Hidden[2]={0,0};
+            FBox2D More[2]={FBox2D(ForceInit),FBox2D(ForceInit)};
+            float RuleX=0.f;
+            FBox2D Preview=FBox2D(ForceInit);
+        };
+        TArray<FStrip> Strips;
+        // The detail tab: its head and its description lines' top.
+        FBox2D DetailHead=FBox2D(ForceInit);
+        float DetailTextTop=0.f;
+        TArray<FString> DetailText;
         // The field chip, and the stat ring (RingOuter 0: not shown) around its centre.
         FBox2D Chip=FBox2D(ForceInit);
         FVector2D RingCentre=FVector2D::ZeroVector;
         float RingInner=0.f;
         float RingOuter=0.f;
-        // The rule between a skill row's element cards and its other cards; the library's group headings; the outlet bar.
-        TArray<FBox2D> Rules;
+        FBox2D RingCallout=FBox2D(ForceInit);
+        // The library's (and the detail's) group headings.
         struct FGroupHead
         {
             FBox2D Box;
@@ -155,14 +182,44 @@ private:
             int32 Count=0;
         };
         TArray<FGroupHead> Groups;
-        FBox2D Outlet=FBox2D(ForceInit);
         // The hover card (empty while nothing is hovered).
         FBox2D Card=FBox2D(ForceInit);
         FBox2D Band=FBox2D(ForceInit);
         TArray<FBoxHit> Boxes;
     };
     EMode Mode=EMode::Closed;
-    EPage Page=EPage::Cards;
+    // The right wing's tab, whether the player chose it (an emptied tab then stays), when it changed (its body slides in) and
+    // the skill the detail shows.
+    ETab Tab=ETab::Offers;
+    ETab PrevTab=ETab::Offers;
+    bool bTabManual=false;
+    double TabAt=-1.;
+    int32 DetailHost=1;
+    void SetTab(ETab Next,bool bManual);
+    // The batches' pages (first shown index of each) when even folded they do not fit, and the page shown.
+    TArray<int32> BatchPages;
+    int32 BatchPage=0;
+    // The batch the player opened by its head last (it keeps its room when the others fold), and the batch keys 1/2/3 take:
+    // the first shown open on the current page (INDEX_NONE: none).
+    FGuid OpenedOffer;
+    bool bFollowOpened=false;
+    int32 KeyBatch() const;
+    // Motion: when the page closed (it slides out), the last time an animation started (the HUD keeps presenting until then).
+    double ClosedAt=-1.;
+    double AnimUntil=-1.;
+    // Feedback on confirmed changes: each skill's numbers, capacity and points as last built, when they changed, and when a
+    // card face first appeared (or gained a copy), installed or stored.
+    struct FHostNumbers{int64 CostP2=0;int64 CooldownMs=0;int64 WindupMs=0;};
+    TArray<FHostNumbers> LastNumbers;
+    TArray<double> NumbersAt;
+    TMap<FName,int32> KnownCopies;
+    TMap<FName,double> BornAt;
+    int32 LastInstalled=-1;
+    int64 LastUnspent=-1;
+    double InstalledAt=-1.;
+    double UnspentAt=-1.;
+    uint32 TrackMatch=0;
+    void TrackChanges();
     FInput Latest;
     FLDProgressionView View0;
     LDBuildRing::FView Ring;
@@ -171,15 +228,49 @@ private:
     FHit Hovered;
     FHit Pinned;
     bool bPinnedRing=false;
+    FVector2D PinnedRingOrigin=FVector2D(-1.,-1.);
+    // Cursor-centric marking menu state: anchored where the cursor stood on open, animated without blocking input.
+    bool bRingLatched=false;
+    FVector2D RingAnchorRaw=FVector2D(-1.,-1.);
+    float RingOpenLinear=0.f;
+    TArray<float> RingHover;
+    TArray<float> RingShownPoints;
+    TArray<double> RingConfirmAt;
+    TArray<double> RingKeystoneAt;
+    TArray<int32> RingAckBonus;
+    uint64 RingAckRevision=0;
+    uint32 RingStateMatch=0;
+    uint8 RingKnownKeystones=0;
+    bool bRingPointsSeeded=false;
+    double RingHubConfirmAt=-1.;
+    double LastRingHoverCueAt=-1.;
+    int32 LastHoveredRingStat=INDEX_NONE;
+    bool IsRingActive() const;
+    bool IsRingAnimating() const;
+    int32 ConfirmedStatPoints(int32 Stat) const;
+    int32 RingAllocateStep(int32 Stat) const;
+    struct FRingGainRow
+    {
+        FString Amount;
+        FString Label;
+    };
+    struct FRingCallout
+    {
+        FString StatName;
+        FString FromPoints;
+        FString ToPoints;
+        TArray<FRingGainRow> Gains;
+        FString KeystoneHead;
+        FString KeystoneRule;
+        bool bKeystoneActive=false;
+    };
+    FRingCallout BuildRingCallout(int32 Stat) const;
     // The batches in the order shown: the queue's order, the stashed ones after it in the order they were stashed.
     TArray<int32> Shown;
     TArray<FGuid> Stashed;
     // A batch the player folded open or shut (the first shown is open by default).
     TMap<FGuid,bool> Folded;
     bool IsExpanded(int32 ShownIndex) const;
-    // The library section is open (it folds by itself when the batches leave it no room).
-    bool bLibraryOpen=true;
-    bool bLibraryFits=true;
     // The selected library card (its first copy's key).
     FName Selected;
     // The library copies marked for the outlet (copy keys; a row of copies marks one more per click).
@@ -212,11 +303,10 @@ private:
     mutable FName FitMemoCard;
     mutable uint32 FitMemoModel=0;
     mutable uint8 FitMemoRows=0;
-    // The delivery strip of each Q/W/E row (LDHUD::DeliveryPicker, memoized on ModelSerial), and the row whose strip is open.
+    // The delivery choice of each Q/W/E skill (LDHUD::DeliveryPicker, memoized on ModelSerial), shown in its detail.
     const LDHUD::FDeliveryPicker* PickerOf(int32 HostIndex) const;
     mutable TArray<LDHUD::FDeliveryPicker> Pickers;
     mutable uint32 PickerMemo=0;
-    int32 PickerHost=INDEX_NONE;
     // The install preview of a card on a Q/W/E row (LDHUD::CraftPreview, memoized on the card and ModelSerial).
     const LDHUD::FCraftSlotPreview* PreviewOn(FName Card,int32 HostIndex) const;
     mutable FName PreviewMemoCard;
@@ -287,14 +377,16 @@ private:
     FRowPreview PreviewOf() const;
     // Painting.
     void PaintLeft(LDRingPaint::FPainter& P) const;
+    void PaintInstalled(LDRingPaint::FPainter& P,bool bRightWing) const;
     void PaintTabs(LDRingPaint::FPainter& P) const;
+    void PaintDetail(LDRingPaint::FPainter& P) const;
     void PaintBatches(LDRingPaint::FPainter& P) const;
     void PaintLibrary(LDRingPaint::FPainter& P) const;
     void PaintStats(LDRingPaint::FPainter& P) const;
     void PaintShop(LDRingPaint::FPainter& P) const;
     void PaintCard(LDRingPaint::FPainter& P) const;
     void PaintClosed(LDRingPaint::FPainter& P) const;
-    void PaintStatRow(LDRingPaint::FPainter& P,const FBox2D& Row,int32 Stat) const;
+    void PaintStatCell(LDRingPaint::FPainter& P,const FBox2D& Cell,int32 Stat) const;
     void PaintRing(LDRingPaint::FPainter& P) const;
     void PaintFlies(LDRingPaint::FPainter& P) const;
     // A card face: its icon (or the name's first character), the element strip, the 2 px rule (3 px white when held or

@@ -15,16 +15,21 @@
 
 ## 界面实现约定
 
+所有界面实现均受 [App Spec §7](../APP_SPEC.md#7-游戏界面与反馈) 低认知负载设计宪法约束：静止时克制极简，操作时提供可中断、不阻塞输入的动态反馈。
+
 - **零滚动**：局内 HUD 与构筑页不用任何 ScrollView。文字用 `ui_fonts.json` 导入的思源黑体，数字与键位用复合字体里的 `FF_Figure`；
   战斗色令牌在 `LDHUDStyle.h`，直播风格令牌在 `LDBroadcastStyle.h`。
 - **只读模型**：界面只读本人投影、公开状态与显示目录；读模型按 `LDHUD::FReadModelGate` 采样，输入不变就保留上一次页面模型，绘制层每帧只做投影与提交。
   世界到屏幕的投影在一次绘制里用 `FLDWorldProjector` 读一次视图矩阵。
 - **构筑页**（`ULDWorkshop`，读模型 `LDBuildRing::Build`，绘制 `LDRingPaint`）：铺满 HUD 并叠在操作条上，只在指针下有部件或手里拿着牌时接收指针，其余位置点击穿透到世界。
   推荐位置是 `LDProgression::DefaultCardTarget`；预览与装不上的原因取 `LDHUD::CraftPreview` / `InstallFitReason`，与服务器同一条 `CheckInstall`。
-  暂存与折叠只是本页显示顺序，不发命令；领取与重抽经 `ULDChoicesPanel` 指名批次。布局由 `ComputeLayout` 按 1080 设计像素算出，`LayoutProblems()` 报告出屏、重叠与遮挡。
+  暂存、折叠、分页与页签（`ShowTab`；自动切换只在 `Present` 里按上面的规则发生）只是本页显示，不发命令；领取与重抽经 `ULDChoicesPanel` 指名批次，投送切换在详情页经 `SetDelivery`。
+  布局由 `ComputeLayout` 按 1080 设计像素算出，`LayoutProblems()` 报告出屏、重叠与遮挡。面板材质与 `C` 菜单同一套烟色玻璃（`Glass::Panel` / `Pill`）。
+  动效只移动绘制、不移动命中框：两翼打开时从各自边缘滑入、关闭时滑回（滑回期间部件不接收指针），页签内容短促滑入淡入；
+  确认后的变化由 `TrackChanges` 比对上次模型得出（技能数字、构筑数、点数、新出现或多了一份的牌），预览与确认分开画。
   牌的分组是 `LDBuildRing::ECardGroup`（元素看卡型，其余看 `Form`）；牌库的勾选只在本页，卖出与三换一经 `ULDComponentStorage::SellCards` / `TradeCards` 提交。
-  关闭时（野外）只画点数徽章：本人 `UnspentPoints` 上涨时起一段飞入（起点是本人角色的屏幕投影）；按住 `Details` 键（默认 `C`）时画加点环，
-  扇区命中按角度（`RingStatAt`），点击经 `ULDStatBar::Allocate`，扇区外的点击照常穿透到世界。
+  关闭时（野外）画点数徽章（本人 `UnspentPoints` 上涨时从本人角色屏幕投影起飞入动效）；按住 `Details` 键（默认 `C`）时以开启瞬间的光标位置为锚点（边缘自动内收防出屏）展开五向加点快捷菜单，
+  扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`），点击经 `ULDStatBar::Allocate` 提交，服务器回执到达 `AllocationApplied` 时驱动点数跳变、进度弧推进与关键石解锁反馈；松开按键当帧立即释放命中，收束残影不阻塞世界点击。
 - **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
   图标由 `LDHUD::ComposedIcon` 组合（配方或投送底图 + 主构筑牌徽记 + 元素角标）。
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。

@@ -830,11 +830,28 @@ bool ALDGameMode::PrepareFieldReturn(const FLDGameplayWritePermit& Permit, bool&
             FLDLegalGround& Ground = PendingFieldSpawns.FindChecked(Id);
             FLDLegalGround Free;
             Taken.RemoveSingle(Ground.FootCm);
-            if (CampHolds(Ground) && StandSpotNear(Ground.FootCm, Taken, Free, true) && !Free.FootCm.Equals(Ground.FootCm, 1.))
+            if (CampHolds(Ground))
             {
-                UE_LOG(LogLDMatch, Display, TEXT("LD_STAND_SPOT contender=%s segment=%u from=%s to=%s moved=1 occupied=1"),
-                    *LDLog::Id(Id), uint32(Segment), *LDLog::Cm(Ground.FootCm), *LDLog::Cm(Free.FootCm));
-                Ground = MoveTemp(Free);
+                // No free spot around it (a ledge, a crowded corner): a planned field spawn instead, so a camp that stood
+                // up on the point can never hold the return until its timeout.
+                bool bMoved = StandSpotNear(Ground.FootCm, Taken, Free, true) && !Free.FootCm.Equals(Ground.FootCm, 1.);
+                if (!bMoved)
+                {
+                    TMap<FGuid, FLDLegalGround> Planned;
+                    const FGuid Single[] = {Id};
+                    if (!PlanFieldSpawns(Segment, Single, Planned, Error)) { return false; }
+                    // Only a spot clear of statics, bodies and every other contender's planned foot is taken.
+                    if (const FLDLegalGround* Spawn = Planned.Find(Id); Spawn && StandSpotNear(Spawn->FootCm, Taken, Free, true))
+                    {
+                        bMoved = !Free.FootCm.Equals(Ground.FootCm, 1.);
+                    }
+                }
+                if (bMoved)
+                {
+                    UE_LOG(LogLDMatch, Display, TEXT("LD_STAND_SPOT contender=%s segment=%u from=%s to=%s moved=1 occupied=1"),
+                        *LDLog::Id(Id), uint32(Segment), *LDLog::Cm(Ground.FootCm), *LDLog::Cm(Free.FootCm));
+                    Ground = MoveTemp(Free);
+                }
             }
             Taken.Add(Ground.FootCm);
         }

@@ -134,9 +134,9 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
 
 ## 任务管理：Issue、Milestone、Project
 
-- 需要排期、讨论或用户拍板的工作建票；范围明确的小修直接提 PR。同一系统同类工作合成一张票，子项用 checklist；先搜现有票能并入就并入。
+- 需要排期、讨论或用户拍板的工作建票；范围明确的小修并入当前会话的 PR（一个会话一个 PR，不按问题拆分）。同一系统同类工作合成一张票，子项用 checklist；先搜现有票能并入就并入。
 - 票只写目标、范围（checklist）与验收标准，引用规格章节与已批准决定的原话。
 - 标签：一个类型标签（`类型:逻辑`、`类型:数值数据`、`类型:表现`、`类型:工具工程`、`类型:测试`、`类型:流程`），另按情况加 `12/31之后`、`bug`、`question`。
 - 新票必做：类型标签、负责人、Milestone（或 `12/31之后`）、加入[看板](https://github.com/users/sinmentis/projects/4) 并设 Todo 与起止日期（结束不晚于 Milestone 截止日），漏一项就不进排期。改 Milestone 或负责人时同步改结束日期。
 - 重复的票用 `gh issue close <N> --duplicate-of <M>`。产品决定原话记在 Issue，落地后写进 App Spec 或 `content.json`。
-- PR 描述写 `Fixes #N`（多 PR 时前面写 `Part of #N`）、改动内容、验证结果（通过 / 失败 / 未运行分开）与新增测试名；验证通过后以 merge commit 合并并删分支。
+- PR 描述写 `Fixes #N`（一个 PR 解决多张票时逐张写；票只完成一部分时写 `Part of #N`）、改动内容、验证结果（通过 / 失败 / 未运行分开）与新增测试名；验证通过后以 merge commit 合并并删分支。

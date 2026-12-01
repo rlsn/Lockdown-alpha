@@ -16,6 +16,7 @@ class UCanvasPanelSlot;
 class UTextBlock;
 class UImage;
 class UProgressBar;
+class ULDPaintLayer;
 class USizeBox;
 class UOverlay;
 class ULDCommandButton;
@@ -104,8 +105,11 @@ struct FLDHUDActionSlot
     UPROPERTY() TObjectPtr<UTextBlock> ControlBadge;
     // A skill is bound: only such a slot can be dragged onto another (#97).
     bool bHasSource=false;
-    // Over the icon: the cooldown mask shrinking with the remainder, its remaining time and the ready flash.
-    UPROPERTY() TObjectPtr<UProgressBar> Cooldown;
+    // Over the icon: the cooldown mask (a clock sweep shrinking with the remainder, its leading edge lit; a full dim while
+    // momentum is short; a light sheen crossing the face when it comes back), its remaining time and the ready flash.
+    UPROPERTY() TObjectPtr<ULDPaintLayer> Cooldown;
+    float CooldownFraction=0.f;
+    bool bMomentumShort=false;
     UPROPERTY() TObjectPtr<UTextBlock> Countdown;
     UPROPERTY() TObjectPtr<UBorder> Flash;
     // The missing momentum over a dimmed face.

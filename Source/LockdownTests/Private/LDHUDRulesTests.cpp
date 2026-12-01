@@ -891,7 +891,6 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     Workshop->StatBar=Bar;
     ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Open;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
     Input.RestIndex=1;Input.Stage=LDProgression::EMatchStage::Rest;Input.Stats=L1;
-    Workshop->ShowPage(ULDWorkshop::EPage::Stats);
     // Laid out far off any desktop, so the real cursor is never over a part and only the wheel events aim.
     const FVector2D Origin(-1000000.,-1000000.);
     const FGeometry Geometry=FGeometry::MakeRoot(FVector2D(1920,1080),FSlateLayoutTransform(1.f,Origin));
@@ -938,12 +937,24 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     for(int32 Tick=0;Tick<5;++Tick){Frame();}
     Wheel(Workshop,Row1,1.f);Wheel(Workshop,Row2,-1.f);
     TestEqual(TEXT("A closed page sends nothing"),Sent.Num(),2);
+    // While holding C on the field, wheel up on a wedge allocates +1 and wheel down sends no invalid field refund.
+    Workshop->PinRing(true,FVector2D(720.,480.));
+    Frame();
+    const float Mid=(Workshop->Layout.RingInner+Workshop->Layout.RingOuter)*.5f;
+    const FVector2D Wedge1=Workshop->GetCachedGeometry().LocalToAbsolute(LDRingPaint::Polar(Workshop->Layout.RingCentre,Mid,72.f));
+    Wheel(Workshop,Wedge1,1.f);
+    TestTrue(TEXT("Wheel up over a field marking-menu wedge allocates that stat"),
+        Sent.Num()==3&&Only(Sent.Last(),ELDBuildCommandKind::AllocatePoints,1));
+    Wheel(Workshop,Wedge1,-1.f);
+    TestEqual(TEXT("Wheel down over a field marking-menu wedge sends no field refund"),Sent.Num(),3);
+    Workshop->PinRing(false);
+    Frame();
     // The band uses the cell beneath the wheel event.
     Bar->PinHover(2);Frame();
     TestEqual(TEXT("The pinned cell is the band's current hover"),Bar->HoverIndex(),2);
     Wheel(Bar,CentreOf(Bar->CellBox(0)),1.f);
     TestTrue(TEXT("Wheel up over a band cell allocates that cell's stat, not the pinned hover"),
-        Sent.Num()==3&&Only(Sent.Last(),ELDBuildCommandKind::AllocatePoints,0));
+        Sent.Num()==4&&Only(Sent.Last(),ELDBuildCommandKind::AllocatePoints,0));
     return true;
 }
 
