@@ -261,8 +261,9 @@ bool FLDSkillCraftInvariantOrderTest::RunTest(const FString& Parameters)
 // (c) N copies of one card cost exactly N x its bound cost and follow each payload's merge rule (COMBAT_AND_GROWTH 白板技能合成):
 // damage, zone damage, shield and heal packages, burn/breach/zone-burn stacks, stun/slow durations, knockback, pull and
 // dash-back distances and momentum gains add N times; an area takes the largest radius with its duration and pulses N
-// times; a bag or trap adds its duration and keeps its largest radius; a shield keeps its longest duration; elements and
-// the other once-only payloads stay one row. (d) The composed cost and times never fall below the blank's.
+// times; a bag or trap adds its duration and keeps its largest radius; a bag keeps the throw's impact while a trap replaces
+// it; a shield keeps its longest duration; elements and the other once-only payloads stay one row. (d) The composed cost
+// and times never fall below the blank's.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftInvariantCopiesTest, "Lockdown.Rules.SkillCraft.InvariantCopies",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -327,7 +328,17 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                         bGood &= TestEqual(Row + TEXT("creation duration"), Got->DurationMs, (Had ? Had->DurationMs : 0) + N * Authored.DurationMs);
                         bGood &= TestTrue(Row + TEXT("creation radius is the largest"), !Had ? SameCm(Got->RadiusCm, Authored.RadiusCm)
                             : Got->RadiusCm.Numerator * Authored.RadiusCm.Denominator >= Authored.RadiusCm.Numerator * Got->RadiusCm.Denominator);
-                        bGood &= TestNull(Row + TEXT("a creation replaces the throw's impact"), Find(Composed.Values, ELDDemoEffectOp::GroundImpact));
+                        if (Op == ELDDemoEffectOp::Bag)
+                        {
+                            bGood &= TestEqual(Row + TEXT("a bag preserves the throw's impact"),
+                                Find(Composed.Values, ELDDemoEffectOp::GroundImpact) != nullptr,
+                                Find(*Base, ELDDemoEffectOp::GroundImpact) != nullptr);
+                        }
+                        else
+                        {
+                            bGood &= TestNull(Row + TEXT("a trap replaces the throw's impact"),
+                                Find(Composed.Values, ELDDemoEffectOp::GroundImpact));
+                        }
                         break;
                     case ELDDemoEffectOp::Pull:
                     case ELDDemoEffectOp::DashBack:
