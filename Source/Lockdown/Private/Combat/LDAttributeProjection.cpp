@@ -298,6 +298,21 @@ private:
     bool AccumulateCards()
     {
         const FExact One = Numbers.Value(1);
+        // Each installed copy adds one point of its card's stat (the stat's PerPoint bonuses), like an allocated point.
+        for (int32 Index = 0; Index < Cards.Num(); ++Index)
+        {
+            const FLDDemoStatDefinition* Stat = Content.Stats.FindByPredicate([&](const FLDDemoStatDefinition& Row)
+                { return Row.GetNativeId() == Cards[Index].Definition->GetStat(); });
+            if (!Stat)
+            {
+                return Refuse(EError::Catalog, FString::Printf(TEXT("Cards[%d]"), Index),
+                    Cards[Index].Definition->Id + TEXT(" names no catalog stat"));
+            }
+            for (const FLDDemoStatBonus& Bonus : Stat->PerPoint)
+            {
+                if (!AddBonus(Bonus, &FAttributeSum::Cards, One, FString::Printf(TEXT("Cards[%d].stat"), Index))) { return false; }
+            }
+        }
         for (int32 Index = 0; Index < Build.CardGrowth.Num(); ++Index)
         {
             if (!AddBonus(Build.CardGrowth[Index], &FAttributeSum::Cards, One, FString::Printf(TEXT("CardGrowth[%d]"), Index)))

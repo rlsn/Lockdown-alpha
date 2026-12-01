@@ -697,8 +697,11 @@ namespace LDHUD
         FString Sentence;
         FString SentencePlain;
         TArray<FString> Keywords;
-        // The popup's category line: "普攻 · 触发".
+        // The popup's category line: "普攻 · 触发 · +1 体格".
         FString KindLine;
+        // The stat one installed copy adds a point to, and its icon.
+        FString StatId;
+        FString StatIconId;
         ELDCardForm Form=ELDCardForm::Body;
         ELDCardType Type=ELDCardType::Trigger;
         // Installing it asks for an element first (Y25).
@@ -707,6 +710,9 @@ namespace LDHUD
         bool bKnown=false;
     };
     LOCKDOWN_API FCardFaceView CardFace(FName DefinitionId,const FLDDemoContentDefinitions* Content,const FCardStats& Stats);
+    // The stat id ("stat_physique") one installed copy of a card adds a point to, and that stat's icon; empty when unknown.
+    LOCKDOWN_API FString CardStatId(const FLDDemoContentDefinitions* Content,FName KeyOrId);
+    LOCKDOWN_API FString CardStatIconId(const FLDDemoContentDefinitions* Content,FName KeyOrId);
 
     // The card storage (APP_SPEC §7): the owned cards not installed, and the equipped columns Q, W and E by server slot,
     // 冲刺(D) and 本体 (which carries the basic attack); each installed card sits in the column of its target. Copies of one

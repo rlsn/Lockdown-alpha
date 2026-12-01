@@ -763,6 +763,7 @@ def _validate_cards(data):
         require(row["native_id"] > previous, "CardOrder", "cards", "cards are authored once each in ascending native ID order")
         previous = row["native_id"]
         require(len(set(row["vocab"])) == len(row["vocab"]), "InvalidReference", identity, "vocabulary keys are distinct")
+        require(row["stat"] in STAT_CONTRACTS, "InvalidReference", identity, "a card adds its point to one of the five stats")
         ops = _effect_set(row["effects"], identity)
         require(ops <= FORM_OPS[row["form"]], "CardForm", identity,
                 f"a {row['form']} card cannot carry {sorted(ops - FORM_OPS[row['form']])}")

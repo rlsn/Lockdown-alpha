@@ -1822,6 +1822,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         if(!Card.bKnown){return;}
         Out.Name=Card.Name;
         Out.Kind=Card.Form==ELDCardForm::Build?FString(TEXT("构筑牌")):FString(LDTerms::CardTypeName(uint8(Card.Type)));
+        if(!Card.StatId.IsEmpty()){Out.Kind+=FString::Printf(TEXT(" · +1 %s"),*LDHUD::ContentName(Content,Card.StatId));}
         TArray<FString> Parts;
         Card.SentencePlain.ParseIntoArray(Parts,TEXT("；"),true);
         for(FString& Part:Parts){Part.TrimStartAndEndInline();Part.RemoveFromEnd(TEXT("。"));if(!Part.IsEmpty()){Out.Gains.Add(Part);}}
@@ -1866,6 +1867,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const LDHUD::FCardFaceView Face0=LDHUD::CardFace(Card.Definition,Content,Latest.Stats);
             Out.Name=Face0.Name;
             Out.Kind=Face0.Form==ELDCardForm::Build?FString(TEXT("构筑牌")):FString(LDTerms::CardTypeName(uint8(Face0.Type)));
+            if(!Face0.StatId.IsEmpty()){Out.Kind+=FString::Printf(TEXT(" · +1 %s"),*LDHUD::ContentName(Content,Face0.StatId));}
             Out.Body=Face0.SentencePlain;
             int32 Badge=INDEX_NONE;FString Line;
             if(LiveOf(Card,Badge,Line)){Out.Extra=Line;}
@@ -2141,6 +2143,18 @@ void ULDWorkshop::PaintTile(FPainter& P,const FBox2D& Box,const FString& IconId,
     // The element strip along the bottom.
     const ELDDemoElement Element=CardElement(Latest.Content,Definition);
     if(Element!=ELDDemoElement::None){P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Max.Y-Box.GetSize().Y*.18f),Box.Max)),ElementInk(Element));}
+    // The stat an installed copy adds a point to: a small icon on the bottom-left corner of tiles large enough to read it.
+    if(Box.GetSize().X>=34.f*U&&!Definition.IsNone())
+    {
+        const FString StatIconId=LDHUD::CardStatIconId(Latest.Content,Definition);
+        if(UTexture2D* StatIcon=StatIconId.IsEmpty()?nullptr:LDUIIcons::Find(StatIconId))
+        {
+            const float Side=FMath::Min(15.f*U,float(Box.GetSize().X)*.3f);
+            const FBox2D Badge(FVector2D(Box.Min.X+2.f*U,Box.Max.Y-Side-2.f*U),FVector2D(Box.Min.X+2.f*U+Side,Box.Max.Y-2.f*U));
+            P.Fill(RectOf(Grow(Badge,1.f*U)),LDBroadcast::Ink);
+            P.Image(StatIcon,Badge);
+        }
+    }
     const bool bStrong=State==ETile::Hot||State==ETile::Ghost;
     const FLinearColor Edge=bStrong?Glass::Ice:Glass::Ice.CopyWithNewOpacity(.32f);
     if(bBody){P.Stroke(Shape,(bStrong?2.5f:1.f)*U,Edge,true);}

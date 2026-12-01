@@ -2010,6 +2010,7 @@
     {
       "id": "card_third_breath",
       "form": "body",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "combo3",
@@ -2028,6 +2029,7 @@
     {
       "id": "card_third_shove",
       "form": "body",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "combo3",
@@ -2050,6 +2052,7 @@
     {
       "id": "card_long_arm",
       "form": "body",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "basic_hit"
@@ -2075,6 +2078,7 @@
     {
       "id": "card_wide_swing",
       "form": "body",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "combo3"
@@ -2096,6 +2100,7 @@
     {
       "id": "card_muscle_memory",
       "form": "body",
+      "stat": "stat_strength",
       "type": "grow",
       "vocab": [
         "basic_hit"
@@ -2121,6 +2126,7 @@
     {
       "id": "card_next_up",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "skill_hit",
@@ -2146,6 +2152,7 @@
     {
       "id": "card_encore",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast"
@@ -2174,6 +2181,7 @@
     {
       "id": "card_crowd_hit",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "area"
@@ -2198,6 +2206,7 @@
     {
       "id": "card_again_now",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -2220,6 +2229,7 @@
     {
       "id": "card_big_one",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -2268,6 +2278,7 @@
     {
       "id": "card_long_reach",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range"
@@ -2292,6 +2303,7 @@
     {
       "id": "card_held_breath",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "shield"
@@ -2319,6 +2331,7 @@
     {
       "id": "card_practice",
       "form": "build",
+      "stat": "stat_brains",
       "type": "grow",
       "vocab": [
         "skill_hit"
@@ -2346,6 +2359,7 @@
     {
       "id": "card_bump_reset",
       "form": "body",
+      "stat": "stat_agility",
       "type": "trigger",
       "vocab": [
         "dash_contact"
@@ -2359,6 +2373,7 @@
     {
       "id": "card_double_dash",
       "form": "body",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash"
@@ -2380,6 +2395,7 @@
     {
       "id": "card_pass_through",
       "form": "body",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash_contact",
@@ -2394,6 +2410,7 @@
     {
       "id": "card_head_down",
       "form": "body",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash_contact",
@@ -2428,6 +2445,7 @@
     {
       "id": "card_ice_trail",
       "form": "body",
+      "stat": "stat_agility",
       "type": "element",
       "vocab": [
         "ground"
@@ -2449,6 +2467,7 @@
     {
       "id": "card_move_turf",
       "form": "body",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "ground"
@@ -2462,6 +2481,7 @@
     {
       "id": "card_takedown",
       "form": "body",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "kill",
@@ -2476,6 +2496,7 @@
     {
       "id": "card_hang_on",
       "form": "body",
+      "stat": "stat_physique",
       "type": "trigger",
       "vocab": [
         "low_hp"
@@ -2497,6 +2518,7 @@
     {
       "id": "card_thick_hide",
       "form": "body",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "armor",
@@ -2515,6 +2537,7 @@
     {
       "id": "card_punch_heal",
       "form": "body",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "heal",
@@ -2533,6 +2556,7 @@
     {
       "id": "card_kill_streak",
       "form": "body",
+      "stat": "stat_strength",
       "type": "grow",
       "vocab": [
         "kill"
@@ -2560,6 +2584,7 @@
     {
       "id": "card_live_wire",
       "form": "body",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -2585,6 +2610,7 @@
     {
       "id": "card_spellblade_echo",
       "form": "body",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "skill_cast",
@@ -2614,6 +2640,7 @@
     {
       "id": "card_heavy_mallet",
       "form": "body",
+      "stat": "stat_strength",
       "type": "convert",
       "vocab": [
         "combo3",
@@ -2638,6 +2665,7 @@
     {
       "id": "card_skate_blade",
       "form": "body",
+      "stat": "stat_agility",
       "type": "trigger",
       "vocab": [
         "ground",
@@ -2676,6 +2704,7 @@
     {
       "id": "card_hulking_presence",
       "form": "body",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "max_hp",
@@ -2703,6 +2732,7 @@
     {
       "id": "card_fuel_the_fire",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "element",
@@ -2735,6 +2765,7 @@
     {
       "id": "build_blaze",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -2776,6 +2807,7 @@
     {
       "id": "build_frost",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -2808,6 +2840,7 @@
     {
       "id": "build_heavy",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -2856,6 +2889,7 @@
     {
       "id": "build_soak",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -2884,6 +2918,7 @@
     {
       "id": "build_snare",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "control"
@@ -2912,6 +2947,7 @@
     {
       "id": "build_spark",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -2952,6 +2988,7 @@
     {
       "id": "build_gravity",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "area",
@@ -3032,6 +3069,7 @@
     {
       "id": "build_wall",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground"
@@ -3073,6 +3111,7 @@
     {
       "id": "build_ground_fire",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "area",
@@ -3138,6 +3177,7 @@
     {
       "id": "build_puddle",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "area",
@@ -3194,6 +3234,7 @@
     {
       "id": "build_guard",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "shield"
@@ -3226,6 +3267,7 @@
     {
       "id": "build_mend",
       "form": "build",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "heal"
@@ -3261,6 +3303,7 @@
     {
       "id": "build_leech",
       "form": "build",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "heal",
@@ -3305,6 +3348,7 @@
     {
       "id": "build_mine",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -3346,6 +3390,7 @@
     {
       "id": "build_hook",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "knockback"
@@ -3389,6 +3434,7 @@
     {
       "id": "build_drain",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "momentum",
@@ -3437,6 +3483,7 @@
     {
       "id": "build_blood_pact",
       "form": "build",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "low_hp",
@@ -3463,6 +3510,7 @@
     {
       "id": "build_recoil",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -3511,6 +3559,7 @@
     {
       "id": "build_rot",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -3551,6 +3600,7 @@
     {
       "id": "build_gouge",
       "form": "build",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -3584,6 +3634,7 @@
     {
       "id": "build_breach",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -3606,6 +3657,7 @@
     {
       "id": "build_tonnage",
       "form": "build",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "max_hp",
@@ -3636,6 +3688,7 @@
     {
       "id": "build_bulk",
       "form": "build",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "max_hp",
@@ -3670,6 +3723,7 @@
     {
       "id": "build_iron_head",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "armor",
@@ -3730,6 +3784,7 @@
     {
       "id": "build_run_hit",
       "form": "build",
+      "stat": "stat_agility",
       "type": "convert",
       "vocab": [
         "move_speed",
@@ -3760,6 +3815,7 @@
     {
       "id": "build_hot_hand",
       "form": "build",
+      "stat": "stat_strength",
       "type": "convert",
       "vocab": [
         "crit",
@@ -3794,6 +3850,7 @@
     {
       "id": "build_quick_brain",
       "form": "build",
+      "stat": "stat_brains",
       "type": "convert",
       "vocab": [
         "momentum",
@@ -3843,6 +3900,7 @@
     {
       "id": "build_rapid_fire",
       "form": "build",
+      "stat": "stat_agility",
       "type": "convert",
       "vocab": [
         "attack_speed",
@@ -3873,6 +3931,7 @@
     {
       "id": "build_swap",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -3914,6 +3973,7 @@
     {
       "id": "build_skewer",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -3939,6 +3999,7 @@
     {
       "id": "build_contagion",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -3972,6 +4033,7 @@
     {
       "id": "build_express",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range"
@@ -4001,6 +4063,7 @@
     {
       "id": "build_rogue_works",
       "form": "build",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "ground",
@@ -4031,6 +4094,7 @@
     {
       "id": "build_bolt",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -4060,6 +4124,7 @@
     {
       "id": "build_curl",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "damaged",
@@ -4097,6 +4162,7 @@
     {
       "id": "build_shake",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "controlled",
@@ -4130,6 +4196,7 @@
     {
       "id": "build_pump",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "attack_speed",
@@ -4165,6 +4232,7 @@
     {
       "id": "build_arm_up",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -4196,6 +4264,7 @@
     {
       "id": "build_wise_up",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -4227,6 +4296,7 @@
     {
       "id": "build_lucky",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "crit",
@@ -4258,6 +4328,7 @@
     {
       "id": "build_nimble",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast"
@@ -4288,6 +4359,7 @@
     {
       "id": "build_brace",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "armor",
@@ -4323,6 +4395,7 @@
     {
       "id": "build_cannonball",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -4352,6 +4425,7 @@
     {
       "id": "build_refresh",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "skill_hit"
@@ -4377,6 +4451,7 @@
     {
       "id": "card_overdraw",
       "form": "body",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "momentum",
@@ -4395,6 +4470,7 @@
     {
       "id": "build_long_soak",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element"
@@ -4422,6 +4498,7 @@
     {
       "id": "build_louder_blast",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "reaction",
@@ -4450,6 +4527,7 @@
     {
       "id": "build_reaction_refund",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "reaction",
@@ -4478,6 +4556,7 @@
     {
       "id": "build_bleed",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -4512,6 +4591,7 @@
     {
       "id": "build_soft_hard",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "armor",
@@ -4584,6 +4664,7 @@
     {
       "id": "build_skid",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "knockback"
@@ -4611,6 +4692,7 @@
     {
       "id": "build_turf",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -4639,6 +4721,7 @@
     {
       "id": "build_stance",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "knockback",
@@ -4676,6 +4759,7 @@
     {
       "id": "build_boomerang",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range",
@@ -4698,6 +4782,7 @@
     {
       "id": "build_bulldozer",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "area",
@@ -4731,6 +4816,7 @@
     {
       "id": "build_bouncy",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range",
@@ -4753,6 +4839,7 @@
     {
       "id": "build_let_fly",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range",
@@ -4786,6 +4873,7 @@
     {
       "id": "build_deflector",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "ground",
@@ -4810,6 +4898,7 @@
     {
       "id": "build_double_stall",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground"
@@ -4830,6 +4919,7 @@
     {
       "id": "build_hit_back",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "damaged",
@@ -4855,6 +4945,7 @@
     {
       "id": "build_all_in",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "momentum"
@@ -4873,6 +4964,7 @@
     {
       "id": "build_no_hit",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast"
@@ -4895,6 +4987,7 @@
     {
       "id": "card_fist_skill",
       "form": "body",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "combo3",
@@ -4909,6 +5002,7 @@
     {
       "id": "card_tough_skin",
       "form": "body",
+      "stat": "stat_thick_skin",
       "type": "trigger",
       "vocab": [
         "controlled"
@@ -4934,6 +5028,7 @@
     {
       "id": "build_ice",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "ground",
@@ -4963,6 +5058,7 @@
     {
       "id": "build_wave",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "reaction",
@@ -4987,6 +5083,7 @@
     {
       "id": "build_burn_guard",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "element",
@@ -5023,6 +5120,7 @@
     {
       "id": "build_ap_push",
       "form": "build",
+      "stat": "stat_brains",
       "type": "convert",
       "vocab": [
         "knockback",
@@ -5060,6 +5158,7 @@
     {
       "id": "build_tally",
       "form": "build",
+      "stat": "stat_strength",
       "type": "grow",
       "vocab": [
         "skill_hit"
@@ -5084,6 +5183,7 @@
     {
       "id": "build_ball_kick",
       "form": "build",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "knockback",
@@ -5124,6 +5224,7 @@
     {
       "id": "build_bowling",
       "form": "build",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "knockback",
@@ -5152,6 +5253,7 @@
     {
       "id": "build_pinball",
       "form": "build",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "knockback",
@@ -5181,6 +5283,7 @@
     {
       "id": "build_leash",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -5215,6 +5318,7 @@
     {
       "id": "build_fan_shot",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -5245,6 +5349,7 @@
     {
       "id": "build_desk_fan",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -5294,6 +5399,7 @@
     {
       "id": "build_tape",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -5335,6 +5441,7 @@
     {
       "id": "build_slide_bag",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -5367,6 +5474,7 @@
     {
       "id": "build_follow",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground"
@@ -5391,6 +5499,7 @@
     {
       "id": "build_demolish",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -5416,6 +5525,7 @@
     {
       "id": "build_escort",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "shield",
@@ -5453,6 +5563,7 @@
     {
       "id": "build_leap",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -5483,6 +5594,7 @@
     {
       "id": "build_vanish",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -5520,6 +5632,7 @@
     {
       "id": "build_flop",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "trigger",
       "vocab": [
         "damaged",
@@ -5557,6 +5670,7 @@
     {
       "id": "build_desperado",
       "form": "build",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "low_hp",
@@ -5589,6 +5703,7 @@
     {
       "id": "card_smear",
       "form": "body",
+      "stat": "stat_agility",
       "type": "element",
       "vocab": [
         "dash_contact",
@@ -5604,6 +5719,7 @@
     {
       "id": "card_pin_amp",
       "form": "body",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "control"
@@ -5625,6 +5741,7 @@
     {
       "id": "build_charge",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -5660,6 +5777,7 @@
     {
       "id": "build_shield_store",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "shield",
@@ -5697,6 +5815,7 @@
     {
       "id": "build_gift",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -5722,6 +5841,7 @@
     {
       "id": "build_unpack",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "ground",
@@ -5755,6 +5875,7 @@
     {
       "id": "build_errand",
       "form": "build",
+      "stat": "stat_agility",
       "type": "convert",
       "vocab": [
         "range",
@@ -5786,6 +5907,7 @@
     {
       "id": "build_share",
       "form": "build",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "skill_hit",
@@ -5820,6 +5942,7 @@
     {
       "id": "build_home",
       "form": "build",
+      "stat": "stat_brains",
       "type": "convert",
       "vocab": [
         "ground",
@@ -5850,6 +5973,7 @@
     {
       "id": "build_gang",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "ground",
@@ -5878,6 +6002,7 @@
     {
       "id": "build_tab",
       "form": "build",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "skill_hit",
@@ -5911,6 +6036,7 @@
     {
       "id": "build_on_my_way",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",

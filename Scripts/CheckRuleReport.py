@@ -181,6 +181,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoSpawn.UnbiasedSample",
         "Lockdown.Rules.DemoAttributeProjection.ApprovedLevels",
         "Lockdown.Rules.DemoAttributeProjection.StatPoints",
+        "Lockdown.Rules.DemoAttributeProjection.CardStatPoints",
         "Lockdown.Rules.DemoAttributeProjection.Envelope",
         "Lockdown.Rules.DemoAttributeProjection.Refusals",
         "Lockdown.Rules.DemoAttributeProjection.ResourceMaxChange",

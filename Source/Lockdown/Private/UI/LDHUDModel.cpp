@@ -2222,6 +2222,18 @@ int32 LDHUD::OwnedCopies(const FLDProgressionView& Progression,FName Definition)
     const FName Id=CardDefinition(Definition);
     return Progression.Cards.FilterByPredicate([Id](const FLDCardInstanceView& Card){return Card.DefinitionId==Id;}).Num();
 }
+FString LDHUD::CardStatId(const FLDDemoContentDefinitions* Content,FName KeyOrId)
+{
+    const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,KeyOrId);
+    if(!Definition){return FString();}
+    const FLDDemoStatDefinition* Stat=Content->Stats.FindByPredicate([Definition](const FLDDemoStatDefinition& Row){return Row.GetNativeId()==Definition->GetStat();});
+    return Stat?Stat->Id:FString();
+}
+FString LDHUD::CardStatIconId(const FLDDemoContentDefinitions* Content,FName KeyOrId)
+{
+    const FString Stat=CardStatId(Content,KeyOrId);
+    return Stat.IsEmpty()?FString():ContentIconId(Content,Stat);
+}
 LDHUD::FCardFaceView LDHUD::CardFace(FName DefinitionId,const FLDDemoContentDefinitions* Content,const FCardStats& Stats)
 {
     FCardFaceView Card;
@@ -2241,6 +2253,12 @@ LDHUD::FCardFaceView LDHUD::CardFace(FName DefinitionId,const FLDDemoContentDefi
     Card.Type=Definition->Type;
     Card.bChooseElement=!Definition->ChooseElements.IsEmpty();
     Card.KindLine=FString::Printf(TEXT("%s · %s"),LDTerms::CardFormName(uint8(Definition->Form)),LDTerms::CardTypeName(uint8(Definition->Type)));
+    Card.StatId=CardStatId(Content,Card.DefinitionId);
+    if(!Card.StatId.IsEmpty())
+    {
+        Card.StatIconId=ContentIconId(Content,Card.StatId);
+        Card.KindLine+=FString::Printf(TEXT(" · +1 %s"),*ContentName(Content,Card.StatId));
+    }
     // A card's fixed amounts grow with the holder's level like an active's (LDSkillGrowth), so its face renders the same way
     // against a value set that holds only its effects.
     FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;

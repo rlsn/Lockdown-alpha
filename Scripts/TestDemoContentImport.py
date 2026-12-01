@@ -791,6 +791,9 @@ class DemoContentImport(unittest.TestCase):
             (lambda data: data["cards"].append(deepcopy(data["cards"][0])), "DuplicateId"),
             (lambda data: piece(data, "card_third_breath").update(form="wing"), "UnknownEnum"),
             (lambda data: piece(data, "card_third_breath").update(type="rare"), "UnknownEnum"),
+            # Every card adds its point to exactly one of the five stats.
+            (lambda data: piece(data, "card_third_breath").update(stat="stat_luck"), "UnknownEnum"),
+            (lambda data: piece(data, "card_third_breath").pop("stat"), "MissingField"),
             (lambda data: piece(data, "card_third_breath")["vocab"].append("teleport"), "UnknownEnum"),
             (lambda data: piece(data, "card_third_breath")["vocab"].append("armor"), "InvalidReference"),
             (lambda data: piece(data, "card_third_breath").update(vocab=["armor", "basic_hit", "combo3", "dash", "kill"]),
@@ -824,7 +827,7 @@ class DemoContentImport(unittest.TestCase):
         q = lambda unit, value: {"unit": unit, "value": value}
         damage = lambda **ratios: {"op": "damage", "base": q("points", 4), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
                                    **{key: q("ratio", value) for key, value in ratios.items()}, "max_hp_ratio": q("ratio", 0)}
-        data["cards"].append({"id": "build_blaze", "form": "build", "type": "element", "vocab": ["element"], "effects": [
+        data["cards"].append({"id": "build_blaze", "form": "build", "stat": "stat_brains", "type": "element", "vocab": ["element"], "effects": [
             {"op": "burn", "stacks": 2}, damage(ap_ratio=0.3),
             {"op": "craft_cost", "windup": q("s", 0.15), "momentum": q("momentum", 2)}]})
         for identity in ("build_blaze",):

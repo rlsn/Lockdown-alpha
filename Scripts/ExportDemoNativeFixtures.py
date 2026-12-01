@@ -408,9 +408,10 @@ def vocab_mask(keys):
     return sum(1 << demo.CARD_VOCAB.index(key) for key in keys)
 
 
-def card(row):
+def card(row, stat_ids):
     return {
         "Id": row["id"], "NativeId": row["native_id"], "Form": CARD_FORMS.index(row["form"]), "Type": CARD_TYPES.index(row["type"]),
+        "StatNativeId": stat_ids[row["stat"]],
         "VocabMask": vocab_mask(row["vocab"]), "ChooseElements": [ELEMENTS.index(element) for element in row.get("choose_element", [])],
         "HostHitTypes": sum(1 << HIT_TYPES.index(kind) for kind in row.get("host_hit_types", [])),
         "bHostControl": bool(row.get("host_control", False)),
@@ -776,7 +777,7 @@ def expected_projection(compilation):
             "VocabMask": vocab_mask(row.get("vocab", [])), "Values": values(row),
         } for row in data["abilities"]],
         "Stats": [{"Id": row["id"], "NativeId": row["native_id"], "PerPoint": stats(row["per_point"])} for row in data["stats"]],
-        "Cards": [card(row) for row in data["cards"]],
+        "Cards": [card(row, {stat["id"]: stat["native_id"] for stat in data["stats"]}) for row in data["cards"]],
         "Recipes": [{
             "Id": row["id"], "bAnyDelivery": row["delivery"] == "any",
             "Delivery": 0 if row["delivery"] == "any" else TARGETS.index(row["delivery"]),

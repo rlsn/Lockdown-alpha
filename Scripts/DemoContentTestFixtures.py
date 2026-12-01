@@ -255,13 +255,13 @@ def content_fixture():
     # Synthetic cards in native ID order: a basic-hit breach on the body, a build-card repeat, a dash passive and Y25's
     # element choice.
     cards = [
-        {"id": "card_third_breath", "form": "body", "type": "grow", "vocab": ["basic_hit", "armor"],
+        {"id": "card_third_breath", "form": "body", "stat": "stat_strength", "type": "grow", "vocab": ["basic_hit", "armor"],
          "effects": [{"op": "breach", "basic_stacks": 2}]},
-        {"id": "card_encore", "form": "build", "type": "modify", "vocab": ["skill_cast"],
+        {"id": "card_encore", "form": "build", "stat": "stat_brains", "type": "modify", "vocab": ["skill_cast"],
          "effects": [{"op": "auto_recast", "delay": q("s", 0.5), "damage_ratio": q("ratio", 0.5)}]},
-        {"id": "card_ice_trail", "form": "body", "type": "element", "vocab": ["ground"],
+        {"id": "card_ice_trail", "form": "body", "stat": "stat_agility", "type": "element", "vocab": ["ground"],
          "effects": [{"op": "dash_ice", "width": q("cm", 160), "duration": q("s", 5)}]},
-        {"id": "card_live_wire", "form": "body", "type": "element", "vocab": ["element", "damaged"],
+        {"id": "card_live_wire", "form": "body", "stat": "stat_thick_skin", "type": "element", "vocab": ["element", "damaged"],
          "choose_element": ["fire", "water"], "effects": [{"op": "element_aura", "radius": q("cm", 150)}]},
     ]
     monsters = []

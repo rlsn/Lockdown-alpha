@@ -2780,6 +2780,19 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
     }
     Out.Form = ELDCardForm(FormIndex);
     Out.Type = ELDCardType(TypeIndex);
+    // The stat an installed copy adds one point to (exactly one of the five).
+    {
+        struct FStatName { const TCHAR* Name; ELDDemoStatId Stat; };
+        static const FStatName StatNames[] = {{TEXT("stat_physique"), ELDDemoStatId::StatPhysique},
+            {TEXT("stat_thick_skin"), ELDDemoStatId::StatThickSkin}, {TEXT("stat_strength"), ELDDemoStatId::StatStrength},
+            {TEXT("stat_brains"), ELDDemoStatId::StatBrains}, {TEXT("stat_agility"), ELDDemoStatId::StatAgility}};
+        FString StatName;
+        if (!F.Text(TEXT("stat"), StatName)) { return false; }
+        const FStatName* Found = nullptr;
+        for (const FStatName& Row : StatNames) { if (StatName.Equals(Row.Name, ESearchCase::CaseSensitive)) { Found = &Row; } }
+        if (!Check.Require(Found != nullptr, Path + TEXT(".stat"), TEXT("a card names one of the five stats"))) { return false; }
+        Out.StatNativeId = uint8(Found->Stat);
+    }
     if (F.Has(TEXT("choose_element")))
     {
         const TArray<FValue>* Rows;

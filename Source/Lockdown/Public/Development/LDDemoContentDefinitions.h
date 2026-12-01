@@ -1078,6 +1078,9 @@ struct FLDDemoCardDefinition
     UPROPERTY() uint16 NativeId = 0;
     UPROPERTY() ELDCardForm Form = ELDCardForm::Body;
     UPROPERTY() ELDCardType Type = ELDCardType::Trigger;
+    // Each installed copy adds one point to this stat in the attribute projection (and toward its milestones); never to
+    // unspent points.
+    UPROPERTY() uint8 StatNativeId = 0;
     // One bit per ELDCardVocab key.
     UPROPERTY() uint32 VocabMask = 0;
     // Y25: the elements an install may choose; empty for every other card.
@@ -1094,6 +1097,7 @@ struct FLDDemoCardDefinition
     UPROPERTY() TArray<FLDDemoEffectDefinition> Effects;
 
     ELDDemoCardId GetNativeId() const { return static_cast<ELDDemoCardId>(NativeId); }
+    ELDDemoStatId GetStat() const { return static_cast<ELDDemoStatId>(StatNativeId); }
 };
 
 // One build card a recipe asks for, at least Copies times.
