@@ -891,7 +891,6 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     Workshop->StatBar=Bar;
     ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Open;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
     Input.RestIndex=1;Input.Stage=LDProgression::EMatchStage::Rest;Input.Stats=L1;
-    Workshop->ShowPage(ULDWorkshop::EPage::Stats);
     // Laid out far off any desktop, so the real cursor is never over a part and only the wheel events aim.
     const FVector2D Origin(-1000000.,-1000000.);
     const FGeometry Geometry=FGeometry::MakeRoot(FVector2D(1920,1080),FSlateLayoutTransform(1.f,Origin));

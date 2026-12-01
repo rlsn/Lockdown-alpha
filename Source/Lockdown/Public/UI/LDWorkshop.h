@@ -15,13 +15,14 @@ struct FLDCombatOwnerView;
 struct FLDDemoContentDefinitions;
 
 // The build page (构筑页, APP_SPEC §7; the approved two-wing table, issue #406 B · 双翼表格, Artifacts/Audits/LowLoadUI).
-// Open in a rest and in the death wait, it leaves the centre of the screen to the map and the own character: the left wing is
-// the skill table (Q, W, E and 本体 with their cards, 劲, cooldown and castability; a locked slot names the rest that opens it),
-// the right wing has two pages: the banked card batches (each folds open on its own, with its own reroll and stash) over
-// the library, and the five stats over the rest shop (shown disabled in the death wait). A click on an option picks it and
-// installs it on its suggested skill (the corner tag); a drag installs it elsewhere; a right click only collects it.
+// Open in a rest and in the death wait, it leaves the centre of the screen to the map and the own character. One board, no
+// pages: the left wing is the skill table (Q, W, E and 本体 with their cards, 劲, cooldown and castability; a locked slot names
+// the rest that opens it) over the five stat cells; the right wing stacks the banked card batches (each folds open on its own,
+// with its own reroll and stash), the library and the rest shop (shown disabled in the death wait). When the wing is short the
+// sections the player did not open last fold to their header line. A click on an option picks it and installs it on its
+// suggested skill (the corner tag); a drag installs it elsewhere; a right click only collects it.
 // The library lists its cards by group (元素牌, 构筑牌, 被动牌); a skill row shows its element cards, a rule, then its other
-// build cards. A library card's mark selects it for the outlet bar under the library: sell the marked cards, or trade three.
+// build cards. A library card's mark selects it for the outlet in the library header: sell the marked cards, or trade three.
 // Closed (the field), it draws only the stat chip beside the HUD band (unspent points with the ring key, and the banked
 // batches' count), the "+N" that flies from the own character to the chip when points arrive and, while the ring key is
 // held, the cursor-centric five-stat marking menu (anchored where the cursor stood on open, clamped inside the viewport:
@@ -36,8 +37,9 @@ class LOCKDOWN_API ULDWorkshop : public UUserWidget
     GENERATED_BODY()
 public:
     enum class EMode : uint8 { Closed, Open };
-    // The right wing's two pages: the batches and the library, the stats and the shop.
-    enum class EPage : uint8 { Cards, Stats };
+    // The right wing's stacked sections. The one the player opened last stays open; the others fold to a header line when
+    // the wing would overflow (nothing scrolls).
+    enum class ESection : uint8 { Batches, Library, Shop };
     struct FInput
     {
         EMode Mode=EMode::Closed;
@@ -81,17 +83,17 @@ public:
     void AllocationApplied(const FLDBuildReceipt& Receipt);
     // The pointer's parts. Host is a row (LDHUD::EStorageColumn) or a batch's place in the shown order; Index a card, option,
     // delivery, stat or shop item.
-    enum class EHit : uint8 { None, Tab, Batch, Option, Reroll, Stash, Library, Hand, Row, Delivery, Installed, Stat, Respec, Shop,
-        ShopRefresh, Chip, Mark, Sell, Trade };
-    // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, turn a
-    // page and fold a batch open or shut.
+    enum class EHit : uint8 { None, Batch, Option, Reroll, Stash, Library, Hand, Row, Delivery, Installed, Stat, Respec, Shop,
+        ShopRefresh, Chip, Mark, Sell, Trade, ShopHead };
+    // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, open a
+    // section and fold a batch open or shut.
     void PinHover(EHit Kind,int32 Host,int32 Index);
     // Probes: hold the stat ring open as if the ring key were held (false releases it); LocalOrigin >= 0 pins its local anchor.
     void PinRing(bool bHeld,FVector2D LocalOrigin=FVector2D(-1.,-1.)){bPinnedRing=bHeld;PinnedRingOrigin=bHeld?LocalOrigin:FVector2D(-1.,-1.);}
     // Probes (WITH_DEV_AUTOMATION_TESTS; nothing otherwise): the click a pointer press on that part makes.
     void ProbeClick(EHit Kind,int32 Host,int32 Index,bool bRight=false);
     bool SelectHand(int32 Index);
-    void ShowPage(EPage Next);
+    void ShowSection(ESection Next);
     void ExpandBatch(int32 ShownIndex,bool bOpen);
     // Probes: show the drag of an option onto a row as it would be mid-drag (ShownIndex INDEX_NONE releases it).
     void PinDrag(int32 ShownIndex,int32 Option,int32 OverHost);
@@ -138,17 +140,18 @@ private:
         // The two wings' outer boxes and the header of each.
         FBox2D Left=FBox2D(ForceInit);
         FBox2D Right=FBox2D(ForceInit);
-        // Each table row (by host), each batch plate (by shown place), the library's header and rows, the stat rows, the shop.
+        // Each table row (by host), each batch plate (by shown place), the library's and the shop's header lines, the stat strip.
         TArray<FBox2D> Rows;
         TArray<FBox2D> Batches;
         FBox2D LibraryHead=FBox2D(ForceInit);
+        FBox2D ShopHead=FBox2D(ForceInit);
         // The field chip, and the stat ring (RingOuter 0: not shown) around its centre.
         FBox2D Chip=FBox2D(ForceInit);
         FVector2D RingCentre=FVector2D::ZeroVector;
         float RingInner=0.f;
         float RingOuter=0.f;
         FBox2D RingCallout=FBox2D(ForceInit);
-        // The rule between a skill row's element cards and its other cards; the library's group headings; the outlet bar.
+        // The rule between a skill row's element cards and its other cards; the library's group headings.
         TArray<FBox2D> Rules;
         struct FGroupHead
         {
@@ -157,14 +160,14 @@ private:
             int32 Count=0;
         };
         TArray<FGroupHead> Groups;
-        FBox2D Outlet=FBox2D(ForceInit);
         // The hover card (empty while nothing is hovered).
         FBox2D Card=FBox2D(ForceInit);
         FBox2D Band=FBox2D(ForceInit);
         TArray<FBoxHit> Boxes;
     };
     EMode Mode=EMode::Closed;
-    EPage Page=EPage::Cards;
+    // The right wing's section the player opened last (it keeps its room when the wing is short).
+    ESection OpenSection=ESection::Batches;
     FInput Latest;
     FLDProgressionView View0;
     LDBuildRing::FView Ring;
@@ -216,9 +219,11 @@ private:
     // A batch the player folded open or shut (the first shown is open by default).
     TMap<FGuid,bool> Folded;
     bool IsExpanded(int32 ShownIndex) const;
-    // The library section is open (it folds by itself when the batches leave it no room).
+    // The library and the shop sections as the player left them, and as this frame shows them (folded when short of room).
     bool bLibraryOpen=true;
-    bool bLibraryFits=true;
+    bool bShopOpen=true;
+    bool bLibraryShown=true;
+    bool bShopShown=true;
     // The selected library card (its first copy's key).
     FName Selected;
     // The library copies marked for the outlet (copy keys; a row of copies marks one more per click).
@@ -326,14 +331,13 @@ private:
     FRowPreview PreviewOf() const;
     // Painting.
     void PaintLeft(LDRingPaint::FPainter& P) const;
-    void PaintTabs(LDRingPaint::FPainter& P) const;
     void PaintBatches(LDRingPaint::FPainter& P) const;
     void PaintLibrary(LDRingPaint::FPainter& P) const;
     void PaintStats(LDRingPaint::FPainter& P) const;
     void PaintShop(LDRingPaint::FPainter& P) const;
     void PaintCard(LDRingPaint::FPainter& P) const;
     void PaintClosed(LDRingPaint::FPainter& P) const;
-    void PaintStatRow(LDRingPaint::FPainter& P,const FBox2D& Row,int32 Stat) const;
+    void PaintStatCell(LDRingPaint::FPainter& P,const FBox2D& Cell,int32 Stat) const;
     void PaintRing(LDRingPaint::FPainter& P) const;
     void PaintFlies(LDRingPaint::FPainter& P) const;
     // A card face: its icon (or the name's first character), the element strip, the 2 px rule (3 px white when held or

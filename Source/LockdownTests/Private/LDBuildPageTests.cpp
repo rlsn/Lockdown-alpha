@@ -150,20 +150,24 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     };
     const auto Count=[Page](ULDWorkshop::EHit Kind){int32 N=0;for(const auto& Each:Page->Layout.Boxes){N+=Each.Hit.Kind==Kind;}return N;};
     for(const FCase& Case:{FCase{FVector2D(1920,1080),1.f},FCase{FVector2D(1920,1080),1.25f},FCase{FVector2D(1280,720),1.f},FCase{FVector2D(1280,720),1.25f}})
-    for(const ULDWorkshop::EPage Shown:{ULDWorkshop::EPage::Cards,ULDWorkshop::EPage::Stats})
+    // One board: the table and the stat cells on the left, the batches, the library and the shop stacked on the right; the
+    // section opened last keeps its room, the others fold to their header line, and every batch still shows.
+    for(const ULDWorkshop::ESection Shown:{ULDWorkshop::ESection::Batches,ULDWorkshop::ESection::Library,ULDWorkshop::ESection::Shop})
     {
-        Page->ShowPage(Shown);
+        Page->ShowSection(Shown);
         Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
         Frame(Case);
-        const FString At=FString::Printf(TEXT("%s %.0fx%.0f text %.2f"),Shown==ULDWorkshop::EPage::Cards?TEXT("batches"):TEXT("stats"),Case.Pixels.X,Case.Pixels.Y,Case.Text);
+        const TCHAR* Name=Shown==ULDWorkshop::ESection::Batches?TEXT("batches"):Shown==ULDWorkshop::ESection::Library?TEXT("library"):TEXT("shop");
+        const FString At=FString::Printf(TEXT("%s %.0fx%.0f text %.2f"),Name,Case.Pixels.X,Case.Pixels.Y,Case.Text);
         const TArray<FString> Problems=Page->LayoutProblems();
         TestTrue(At+TEXT(": the layout has no faults ")+FString::Join(Problems,TEXT("; ")),Problems.IsEmpty());
         const auto& L=Page->Layout;
         TestTrue(At+TEXT(": the table has the Q, W, E and 本体 rows"),L.Rows.Num()>=4&&L.Rows[0].bIsValid&&L.Rows[1].bIsValid&&L.Rows[2].bIsValid&&L.Rows[3].bIsValid);
+        TestEqual(At+TEXT(": the five stat cells"),Count(ULDWorkshop::EHit::Stat),Page->View().Stats.Num());
+        TestEqual(At+TEXT(": every batch shows"),L.Batches.Num(),4);
         TestTrue(At+TEXT(": the smallest text (15 design px) keeps 10 physical px"),15.f*L.F*L.K>=9.9f);
-        if(Shown==ULDWorkshop::EPage::Cards)
+        if(Shown==ULDWorkshop::ESection::Batches)
         {
-            TestEqual(At+TEXT(": every batch shows"),L.Batches.Num(),4);
             TestEqual(At+TEXT(": the first batch is open, the others are lines"),Count(ULDWorkshop::EHit::Option),3+3*3);
             // An option hovered: its card beside the right wing, still no faults.
             Page->PinHover(ULDWorkshop::EHit::Option,0,1);
@@ -172,9 +176,12 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
             TestTrue(At+TEXT(": the hovered layout has no faults ")+FString::Join(Hovered,TEXT("; ")),Hovered.IsEmpty());
             TestTrue(At+TEXT(": the hover card stands left of the right wing"),L.Card.bIsValid&&L.Card.Max.X<=L.Right.Min.X);
         }
+        else if(Shown==ULDWorkshop::ESection::Library)
+        {
+            TestEqual(At+TEXT(": every library card shows"),Count(ULDWorkshop::EHit::Hand),Page->View().Hand.Num());
+        }
         else
         {
-            TestEqual(At+TEXT(": the five stat rows"),Count(ULDWorkshop::EHit::Stat),Page->View().Stats.Num());
             TestEqual(At+TEXT(": the shelf and the build-card offer"),Count(ULDWorkshop::EHit::Shop),5);
         }
     }
@@ -187,7 +194,7 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Two copies of one body card install as one face of two"),Model.Hosts[0].Cards.ContainsByPredicate([](const LDBuildRing::FCard& Card){return Card.Copies==2;}));
     TestTrue(TEXT("The shop is open in a rest"),Model.bShop&&Model.bShopOpen);
     // Stash: the first batch folds and goes last; the next becomes the open one.
-    Page->ShowPage(ULDWorkshop::EPage::Cards);Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
+    Page->ShowSection(ULDWorkshop::ESection::Batches);Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
     const FGuid First=Model.Batches[0].Offer;
     Page->Click(ULDWorkshop::FHit{ULDWorkshop::EHit::Stash,0,INDEX_NONE},false);
     Frame(FCase{FVector2D(1920,1080),1.f});
