@@ -1284,7 +1284,8 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     const int32 ChargesReady=Context.bClock?LDCombatSourceRules::ChargesReady(Input.ReadyAtMs,Context.NowMs,Charges,Input.CooldownMs):0;
     if(bActive&&Charges>1&&Context.bClock){View.Charges=FString::FromInt(ChargesReady);}
     // blink_back: inside the window the cooling key dashes back for free, so it reads ready.
-    const bool bBlink=bActive&&Context.bClock&&Input.BlinkUntilMs>Context.NowMs;
+    // Like the server, only while no charge is ready and the real cooldown runs; otherwise the press is a normal cast.
+    const bool bBlink=bActive&&Context.bClock&&Input.BlinkUntilMs>Context.NowMs&&Input.ReadyAtMs>Context.NowMs&&ChargesReady<=0;
     if(bActive&&Input.ReadyAtMs>0&&!bBlink)
     {
         if(!Context.bClock){Block(ActionUnsynced,TEXT("冷却时间同步中"));}

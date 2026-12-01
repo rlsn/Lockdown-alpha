@@ -1525,6 +1525,11 @@ private:
     bool TryBlinkBack(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source, int64 NowMs, bool& bBlinked,
         FString& Error);
     bool HasBlinkBack(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
+    // blink_back: the window's end while the release still left a bag, trap or zone to return to; 0 otherwise.
+    int64 BlinkUntilMs(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
+    bool BlinkSpot(const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot, FVector& OutSpot, double& OutStandOff) const;
+    // zone_attach: moves every attached zone under its rider before the zones settle this step.
+    void FollowAttachedZones();
     void DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs);
     // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.
     bool LandProjectile(const FLDCombatProjectile& Flight, int64 NowMs, FString& Error);

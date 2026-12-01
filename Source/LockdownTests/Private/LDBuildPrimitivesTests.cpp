@@ -5645,7 +5645,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(Name + TEXT(": the release's shield waits"), bDeferred);
         bGood &= TestTrue(Name + TEXT(": and is paid by its rule"), Shield > 0);
     }
-    // Creations that double, link and burst (no preset build): a bag beside the impact and one behind the caster, a line between
+    // Creations that double, link and burst (no preset build): a bag at the point and one behind the caster, a line between
     // them that a crossing body pays, and each bag's end throwing the release's shards.
     {
         int32 Placed = 0;
@@ -5709,6 +5709,8 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
             if (Step == -1) { bWindow = Body.BlinkBacks.Num() == 1; }
             if (Step == 0)
             {
+                // The caster walks off from the bag before the second press.
+                F.Place(Run.Caster, -800, 0);
                 FString Error;
                 bool bDone = false;
                 bBlinked = FAccess::TryBlinkBack(*F.Driver, Body, F.Actor(Run.Caster), SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground")),

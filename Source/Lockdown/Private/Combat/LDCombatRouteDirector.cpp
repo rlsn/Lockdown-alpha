@@ -345,9 +345,11 @@ bool ALDCombatDirector::OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& 
     // share_yield: each body's first hit pays the share (at most Count bodies); a periodic hit after it pays the pulse share.
     if (const FLDDemoEffectDefinition* Shared=Ledger.Route(ELDDemoEffectOp::ShareYield))
     {
-        if (Ledger.TakeDerived(uint16(ELDDemoEffectOp::ShareYield),Struck))
+        // Only a counted body (at most Count) shares; a body past the count never registers, so its pulses pay nothing.
+        const bool bCounted=Ledger.DerivedSettled.Contains(TPair<uint16,FGuid>(uint16(ELDDemoEffectOp::ShareYield),Struck));
+        if (!bCounted)
         {
-            if (Ledger.YieldHits<FMath::Max(Shared->Count,1))
+            if (Ledger.YieldHits<FMath::Max(Shared->Count,1) && Ledger.TakeDerived(uint16(ELDDemoEffectOp::ShareYield),Struck))
             {
                 ++Ledger.YieldHits;
                 // A zone pulse that finds a body first pays only the pulse share, within the pulse cap.
@@ -407,13 +409,6 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
     for (FLDCombatZone& Zone : Zones)
     {
         if (!Zone.CastLedger) { continue; }
-        // zone_attach: the zone stands under the body its release first struck while that body lives.
-        if (Zone.bAttach && Zone.CastLedger->AttachTo.Victim.EntityId.IsValid())
-        {
-            ALDCharacter* RiderActor=nullptr;
-            const FLDBodyCombatState* Rider=FindBody(Zone.CastLedger->AttachTo,&RiderActor);
-            if (Rider && RiderActor && !Rider->bPendingDeath) { Zone.CentreCm=FootOf(*RiderActor); }
-        }
         // home_yield: every pulse of the zone its owner stands inside pays the share.
         const FLDDemoEffectDefinition* Home=Zone.CastLedger->Route(ELDDemoEffectOp::HomeYield);
         if (!Home || Zone.NextHomeAtMs<=0) { continue; }
@@ -481,29 +476,27 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
     return true;
 }
 
-bool ALDCombatDirector::HasBlinkBack(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const
+void ALDCombatDirector::FollowAttachedZones()
 {
-    return Source.Kind==ELDCombatSourceKind::Learned && Body.BlinkBacks.ContainsByPredicate([&Source,NowMs](const FLDBodyCombatState::FBlinkBack& Row)
-    { return Row.Skill==Source.DefinitionId && Row.UntilMs>NowMs; });
+    // zone_attach: the zone stands under the body its release first struck while that body lives (before the zones settle).
+    for (FLDCombatZone& Zone : Zones)
+    {
+        if (!Zone.bAttach || !Zone.CastLedger || !Zone.CastLedger->AttachTo.Victim.EntityId.IsValid()) { continue; }
+        ALDCharacter* RiderActor=nullptr;
+        const FLDBodyCombatState* Rider=FindBody(Zone.CastLedger->AttachTo,&RiderActor);
+        if (Rider && RiderActor && !Rider->bPendingDeath) { Zone.CentreCm=FootOf(*RiderActor); }
+    }
 }
 
-bool ALDCombatDirector::TryBlinkBack(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source, int64 NowMs,
-    bool& bBlinked, FString& Error)
+bool ALDCombatDirector::BlinkSpot(const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot, FVector& OutSpot,
+    double& OutStandOff) const
 {
     using namespace LDCombatRouteDetail;
-    bBlinked=false;
-    Body.BlinkBacks.RemoveAll([NowMs](const FLDBodyCombatState::FBlinkBack& Row) { return Row.UntilMs<=NowMs; });
-    const int32 Open=Body.BlinkBacks.IndexOfByPredicate([&Source](const FLDBodyCombatState::FBlinkBack& Row)
-    { return Row.Skill==Source.DefinitionId; });
-    if (Open==INDEX_NONE || Source.Kind!=ELDCombatSourceKind::Learned) { return true; }
-    const FGuid EffectId=Body.BlinkBacks[Open].EffectId;
-    const FVector Foot=FootOf(Actor);
-    // The nearest bag, trap or zone that release left.
+    // The nearest bag, trap or zone the release left.
     TOptional<FVector> Spot;
-    double StandOff=0;
     const auto Consider=[&](const FVector& At, double Beside)
     {
-        if (!Spot.IsSet() || FVector::DistSquared2D(Foot,At)<FVector::DistSquared2D(Foot,Spot.GetValue())) { Spot=At; StandOff=Beside; }
+        if (!Spot.IsSet() || FVector::DistSquared2D(Foot,At)<FVector::DistSquared2D(Foot,Spot.GetValue())) { Spot=At; OutStandOff=Beside; }
     };
     for (const FLDCombatBag& Bag : Bags)
     {
@@ -519,9 +512,44 @@ bool ALDCombatDirector::TryBlinkBack(FLDBodyCombatState& Body, ALDCharacter& Act
     {
         if (Zone.EffectId==EffectId && Zone.SourceEntity==Body.Victim.EntityId) { Consider(Zone.CentreCm,0.); }
     }
-    if (!Spot.IsSet()) { return true; }
+    if (!Spot.IsSet()) { return false; }
+    OutSpot=Spot.GetValue();
+    return true;
+}
+
+int64 ALDCombatDirector::BlinkUntilMs(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const
+{
+    if (Source.Kind!=ELDCombatSourceKind::Learned) { return 0; }
+    const FLDBodyCombatState::FBlinkBack* Row=Body.BlinkBacks.FindByPredicate([&Source,NowMs](const FLDBodyCombatState::FBlinkBack& Each)
+    { return Each.Skill==Source.DefinitionId && Each.UntilMs>NowMs; });
+    const ALDCharacter* Actor=ActorOf(Body);
+    FVector Spot;
+    double StandOff=0;
+    // Open only while the release still has somewhere to return to (the same search TryBlinkBack runs).
+    return Row && Actor && BlinkSpot(Body,Row->EffectId,FootOf(*Actor),Spot,StandOff) ? Row->UntilMs : 0;
+}
+
+bool ALDCombatDirector::HasBlinkBack(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const
+{
+    return BlinkUntilMs(Body,Source,NowMs)>0;
+}
+
+bool ALDCombatDirector::TryBlinkBack(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source, int64 NowMs,
+    bool& bBlinked, FString& Error)
+{
+    using namespace LDCombatRouteDetail;
+    bBlinked=false;
+    Body.BlinkBacks.RemoveAll([NowMs](const FLDBodyCombatState::FBlinkBack& Row) { return Row.UntilMs<=NowMs; });
+    const int32 Open=Body.BlinkBacks.IndexOfByPredicate([&Source](const FLDBodyCombatState::FBlinkBack& Row)
+    { return Row.Skill==Source.DefinitionId; });
+    if (Open==INDEX_NONE || Source.Kind!=ELDCombatSourceKind::Learned) { return true; }
+    const FGuid EffectId=Body.BlinkBacks[Open].EffectId;
+    const FVector Foot=FootOf(Actor);
+    FVector Spot;
+    double StandOff=0;
+    if (!BlinkSpot(Body,EffectId,Foot,Spot,StandOff)) { return true; }
     Body.BlinkBacks.RemoveAt(Open);
-    const FVector Way=FVector(Spot->X-Foot.X,Spot->Y-Foot.Y,0.);
+    const FVector Way=FVector(Spot.X-Foot.X,Spot.Y-Foot.Y,0.);
     const double Distance=Way.Size2D()-StandOff;
     bBlinked=true;
     if (Distance<=1.) { return true; }

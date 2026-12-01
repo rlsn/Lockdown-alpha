@@ -944,9 +944,8 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             Error=FString::Printf(TEXT("A build card's effect %d overflows or mismatches its host."),int32(Op));
             return false;
         }
-        // A trap replaces the throw's own impact (the trap carries the payload where it stands); a bag lands beside the
-        // impact and keeps it (StartSkillDelivery).
-        if (Op==ELDDemoEffectOp::ContactTrap)
+        // A creation replaces the throw's own impact: the bag or trap carries the release's hit payload where it stands.
+        if (Op==ELDDemoEffectOp::Bag || Op==ELDDemoEffectOp::ContactTrap)
         {
             Values.Effects.RemoveAll([](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==ELDDemoEffectOp::GroundImpact; });
         }

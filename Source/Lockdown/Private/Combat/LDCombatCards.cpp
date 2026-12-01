@@ -478,8 +478,8 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
     if (!Content) { Error=TEXT("Damage factors require the approved Demo content."); return false; }
     const bool bHostile=Hit.SourceEntity!=Target.Victim.EntityId;
     if (!bHostile) { return true; }
-    // A release's locked factors ride on every native hit of it.
-    if (Hit.CastLedger && IsNativeDirectHit(Hit)) { Out.Append(Hit.CastLedger->Factors); }
+    // A release's locked factors ride on every native hit of it and on its derived settles (read, never re-triggered).
+    if (Hit.CastLedger && (IsNativeDirectHit(Hit) || Hit.bDerived)) { Out.Append(Hit.CastLedger->Factors); }
     // The strength keystone on a slowed, attack-slowed, pushed or controlled target.
     const bool bControlled=LDTactical::StrongestSlowBp(Target.Slows,NowMs)>0 || LDTactical::HasActiveRoot(Target.Roots,NowMs)
         || LDTactical::StrongestSlowBp(Target.AttackSlows,NowMs)>0 || LDTactical::HasActiveRoot(Target.Knockbacks,NowMs)

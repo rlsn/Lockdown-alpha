@@ -113,12 +113,10 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Payload.Source, Stalls, Error)) { return false; }
     const bool bStall=!Stalls.IsEmpty();
     const FVector Front=SelfFoot+Aim*SelfBagBehindCm;
-    // N4: the bag stands at the target point; beside a ground impact it stands just past the blast, so the impact still lands.
+    // N4: the bag stands at the target point.
     if (Bag)
     {
-        FVector Centre=bSelf && !bLandingDelivery ? Behind : Point;
-        if (Impact && (!bSelf || bLandingDelivery)) { Centre+=Aim*Cm(Impact->RadiusCm); }
-        TArray<FVector> Spots{Centre};
+        TArray<FVector> Spots{bSelf && !bLandingDelivery ? Behind : Point};
         if (bStall) { Spots.Add(bSelf ? Front : Behind); }
         for (const FVector& Spot : Spots)
         {

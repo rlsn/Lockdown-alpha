@@ -329,6 +329,7 @@ int64 ALDCombatDirector::NextMechanicsDueMs(int64 NowMs) const
 
 bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
 {
+    FollowAttachedZones();
     // Ground zones: damage pulses, slow checks and burn checks.
     for (int32 Index=Zones.Num()-1; Index>=0; --Index)
     {
