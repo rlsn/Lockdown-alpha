@@ -535,6 +535,32 @@ bool ULDMapRegistry::Rebuild(FString& Error)
             }
             if (!SeedNavOrigins.IsEmpty())
             {
+                // Every navmesh poly the seeds reach, flooded once through the polys' links (off-mesh links included):
+                // a piece is reachable when a sample lands on one of them. A full path search per sample took seconds
+                // at every map load, most of it in searches that fail only after visiting the whole reachable mesh.
+                TSet<NavNodeRef> Reached;
+                const ARecastNavMesh* Recast = Cast<ARecastNavMesh>(Data);
+                if (Recast)
+                {
+                    TArray<NavNodeRef> Open, Neighbors;
+                    for (const FVector& Origin : SeedNavOrigins)
+                    {
+                        const NavNodeRef Start = Recast->FindNearestPoly(Origin, FVector(Capsule.GetCapsuleRadius(), Capsule.GetCapsuleRadius(), HalfHeight));
+                        if (Start != INVALID_NAVNODEREF && !Reached.Contains(Start)) { Reached.Add(Start); Open.Add(Start); }
+                    }
+                    while (!Open.IsEmpty())
+                    {
+                        const NavNodeRef Poly = Open.Pop(EAllowShrinking::No);
+                        Neighbors.Reset();
+                        Recast->GetPolyNeighbors(Poly, Neighbors);
+                        for (const NavNodeRef Next : Neighbors)
+                        {
+                            bool bAlready = false;
+                            Reached.Add(Next, &bAlready);
+                            if (!bAlready) { Open.Add(Next); }
+                        }
+                    }
+                }
                 const FCollisionQueryParams CompTraceParams(SCENE_QUERY_STAT(DemoFloorNavCheck), false);
                 const double NavSnapZ = CandidateGround->Step + 25.;
                 for (UPrimitiveComponent* Piece : NonBlockers)
@@ -569,16 +595,14 @@ bool ULDMapRegistry::Rebuild(FString& Error)
                         {
                             continue;
                         }
-                        for (const FVector& Origin : SeedNavOrigins)
+                        bNavReachable = Recast && Reached.Contains(PieceNav.NodeRef);
+                        // Another navigation data kind keeps the path search.
+                        for (int32 Index = 0; !Recast && !bNavReachable && Index < SeedNavOrigins.Num(); ++Index)
                         {
-                            FPathFindingQuery RouteQuery(this, *Data, Origin, PieceNav.Location);
+                            FPathFindingQuery RouteQuery(this, *Data, SeedNavOrigins[Index], PieceNav.Location);
                             RouteQuery.SetAllowPartialPaths(false);
                             const FPathFindingResult Route = Nav->FindPathSync(Data->GetConfig(), RouteQuery);
-                            if (Route.IsSuccessful() && Route.Path.IsValid() && !Route.Path->IsPartial())
-                            {
-                                bNavReachable = true;
-                                break;
-                            }
+                            bNavReachable = Route.IsSuccessful() && Route.Path.IsValid() && !Route.Path->IsPartial();
                         }
                         if (bNavReachable) { break; }
                     }
