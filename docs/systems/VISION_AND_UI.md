@@ -36,6 +36,10 @@
   加点悬停与预览读 `LDHUD::StatHoverPreview`（进度、将解锁、将失去）；构筑页的洗点、卸牌与右键退回会失去档位时由 `ULDWorkshop::ConfirmLoss` 要求几秒内再点一次。
   解锁提示与左下角五维档位点由 `ULDHUD` 从本人投影的档位变化得出（`MilestoneUnlockNotices`）；对手名牌只读 `FLDObservedUnitView::MilestoneTopMask`（三档）。
   摸底营地层只在本人 `FLDOwnerPacingView::ScoutCamps` 里（GameMode 按 `MILESTONE.ScoutRefreshSec` 刷新，只发给持有者），回本的虚血读本人 `FLDCombatOwnerView::ReclaimP2`。
+  其余战斗反馈也只读本人投影：存粮层、千层上限与盾在人在的门槛是 `FLDCombatOwnerView::StockpileShieldP2` / `ShieldCapP2` / `HoldShieldNeedP2`（`LDHUD::ShieldAside`、`ChannelShield`），
+  不到期的护盾在本人状态与公开状态里都不带到期时间；分期是 `FLDCombatEntryView::InstallmentMs`；掏兜层数是 `PickpocketTarget` / `PickpocketStacks`，只画在本帧可见的那名携带者上；
+  游斗、掏兜与接盘的一行提示由 `LDHUD::MilestoneNotices` 比对本局计数（`LeashHeldCount`、`KnockedCount`、`KnockedOffCount`、`FLDOwnerPacingView::TakeoverCount`）得出；
+  画地读 `FLDOwnerPacingView::ZoneContestMask`，由本机 `ALDGameState::ShowViewerZoneContests` 与 `ALDShowdownRingMarker::ShowSafeTint` 改圈线材质色（不动光效）；补刀从本人档位与 `MILESTONE.FinisherHPRatio` 在本地给野怪血条换色。
 - **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
   图标由 `LDHUD::ComposedIcon` 组合（配方或投送底图 + 主构筑牌徽记 + 元素角标）。
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。
