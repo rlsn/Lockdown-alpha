@@ -202,6 +202,7 @@ private:
     // The batch the player opened by its head last (it keeps its room when the others fold), and the batch keys 1/2/3 take:
     // the first shown open on the current page (INDEX_NONE: none).
     FGuid OpenedOffer;
+    bool bFollowOpened=false;
     int32 KeyBatch() const;
     // Motion: when the page closed (it slides out), the last time an animation started (the HUD keeps presenting until then).
     double ClosedAt=-1.;

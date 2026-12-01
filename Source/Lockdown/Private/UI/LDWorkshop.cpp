@@ -1017,6 +1017,12 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                     At+=HeightOf(Index);
                 }
             }
+            // A batch just opened by its head: show the page it now lands on (once; paging stays free after).
+            if(bFollowOpened)
+            {
+                bFollowOpened=false;
+                if(Kept!=INDEX_NONE){for(int32 Page=0;Page<BatchPages.Num();++Page){if(BatchPages[Page]<=Kept){BatchPage=Page;}}}
+            }
             BatchPage=FMath::Clamp(BatchPage,0,BatchPages.Num()-1);
             const int32 From=BatchPages[BatchPage],To=BatchPages.IsValidIndex(BatchPage+1)?BatchPages[BatchPage+1]:Shown.Num();
             const FSlateFontInfo PillFont=Face(EFace::Bold,15.f,F),PillFigure=Face(EFace::Figure,18.f,F);
@@ -1613,6 +1619,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
             const bool bShownOpen=Layout.Batches.IsValidIndex(Place)?float(Layout.Batches[Place].GetSize().Y)>FoldedBatch*Layout.U+1.f:IsExpanded(Hit.Host);
             Folded.Add(Batch->Offer,!bShownOpen);
             OpenedOffer=bShownOpen?FGuid():Batch->Offer;
+            bFollowOpened=!bShownOpen;
             LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
         }
         return;
