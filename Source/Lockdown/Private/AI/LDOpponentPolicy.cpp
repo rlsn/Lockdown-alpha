@@ -1811,7 +1811,22 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
 
 const FLDBreakoutPreset* GoalPreset(FName Goal) { return Goal.IsNone() ? nullptr : LDBreakoutPresets::Find(Goal); }
 
-// A goal that names a stat (攒个大的: strength, 刺猬肉山: thick skin) makes it relevant and the primary keystone, the
+// Each stat's milestone progress in design order: its allocated points plus one per installed card naming it.
+TArray<int64> MilestonePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const TArray<int64>& Allocated)
+{
+    TArray<int64> Out = Allocated;
+    const TArray<const FLDDemoStatDefinition*> Order = Catalog.Get().StatsInDesignOrder();
+    for (const FLDOpponentCard& Card : Self.Cards)
+    {
+        if (!Card.IsInstalled()) { continue; }
+        const FLDDemoCardDefinition* Row = Catalog.Get().Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Each) { return Each.Id == Card.DefinitionId; });
+        const int32 Index = Row ? Order.IndexOfByPredicate([Row](const FLDDemoStatDefinition* Stat) { return Stat && Stat->GetNativeId() == Row->GetStat(); }) : INDEX_NONE;
+        if (Out.IsValidIndex(Index)) { ++Out[Index]; }
+    }
+    return Out;
+}
+
+// A goal that names a stat (攒个大的: strength, 刺猬肉山: thick skin) makes it relevant and the primary milestone stat, the
 // build's own primary becoming the secondary. Indices are the stats' design order, as RelevantStats returns them.
 void ApplyGoalStat(const FLDBreakoutPreset* Preset, const FLDDemoContentSnapshot& Catalog, TArray<bool>& Relevant,
     int32& Primary, int32& Secondary)
@@ -1825,16 +1840,16 @@ void ApplyGoalStat(const FLDBreakoutPreset* Preset, const FLDDemoContentSnapshot
 }
 
 // The own allocated points per stat (design order), whether AllocatePoints/WantsRespec treat each as build-relevant,
-// and the primary + secondary 18-point keystone targets. Accounts for the composed Q/W/E ratios (a face's own skill power
+// and the primary + secondary milestone stats. Accounts for the composed Q/W/E ratios (a face's own skill power
 // follows the build's lean), and
 // basic-attack/attack-speed/crit/mobility card & skill vocabulary, without excluding StatAgility.
 bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, TArray<int64>& OutPoints,
-    TArray<bool>& OutRelevant, int32& OutPrimaryKeystone, int32& OutSecondaryKeystone, FString& Error)
+    TArray<bool>& OutRelevant, int32& OutPrimaryStat, int32& OutSecondaryStat, FString& Error)
 {
     OutPoints.Reset();
     OutRelevant.Reset();
-    OutPrimaryKeystone = INDEX_NONE;
-    OutSecondaryKeystone = INDEX_NONE;
+    OutPrimaryStat = INDEX_NONE;
+    OutSecondaryStat = INDEX_NONE;
     const auto& Content = Catalog.Get();
     if (Self.StatPoints.Num() != Content.Stats.Num())
     {
@@ -2004,14 +2019,14 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     for (int32 Index = 0; Index < Weights.Num(); ++Index)
     {
         if (!OutRelevant[Index]) { continue; }
-        if (OutPrimaryKeystone == INDEX_NONE || Weights[Index] > Weights[OutPrimaryKeystone])
+        if (OutPrimaryStat == INDEX_NONE || Weights[Index] > Weights[OutPrimaryStat])
         {
-            OutSecondaryKeystone = OutPrimaryKeystone;
-            OutPrimaryKeystone = Index;
+            OutSecondaryStat = OutPrimaryStat;
+            OutPrimaryStat = Index;
         }
-        else if (OutSecondaryKeystone == INDEX_NONE || Weights[Index] > Weights[OutSecondaryKeystone])
+        else if (OutSecondaryStat == INDEX_NONE || Weights[Index] > Weights[OutSecondaryStat])
         {
-            OutSecondaryKeystone = Index;
+            OutSecondaryStat = Index;
         }
     }
     return true;
@@ -2270,41 +2285,42 @@ bool AllocatePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
     }
     TArray<int64> Points;
     TArray<bool> Relevant;
-    int32 PrimaryKeystone = INDEX_NONE;
-    int32 SecondaryKeystone = INDEX_NONE;
-    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryKeystone, SecondaryKeystone, Error)) { return false; }
-    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryKeystone, SecondaryKeystone);
+    int32 PrimaryStat = INDEX_NONE;
+    int32 SecondaryStat = INDEX_NONE;
+    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryStat, SecondaryStat, Error)) { return false; }
+    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryStat, SecondaryStat);
     Out.SetNumZeroed(Catalog.Get().Stats.Num());
     int64 Left = Self.UnspentPoints;
-    const int64 KeystoneThreshold = Catalog.Get().Parameters.KeystoneThresholdPoints;
-    if (KeystoneThreshold <= 0)
+    const FLDDemoMilestoneParameters& Milestone = Catalog.Get().Parameters.Milestone;
+    if (LDMilestones::Threshold(Milestone, 1) <= 0)
     {
-        Error = TEXT("The catalog has no valid keystone threshold.");
+        Error = TEXT("The catalog has no valid milestone thresholds.");
         Out.Reset();
         return false;
     }
-    if (!Points.IsValidIndex(PrimaryKeystone) || !Relevant[PrimaryKeystone])
+    if (!Points.IsValidIndex(PrimaryStat) || !Relevant[PrimaryStat])
     {
-        Error = TEXT("The catalog has no relevant stat for a keystone.");
+        Error = TEXT("The catalog has no relevant stat for a milestone.");
         Out.Reset();
         return false;
     }
-    // Secure the primary 18-point keystone first, then focus the secondary core stat toward its 18-point keystone
-    // before distributing surplus late-game points across the remaining relevant stats.
-    while (Left > 0 && Points.IsValidIndex(PrimaryKeystone) && Points[PrimaryKeystone] < KeystoneThreshold
-        && Out[PrimaryKeystone] < MAX_uint8)
+    // Milestones count each stat's points with its installed cards' (LDMilestones): the primary stat reaches its second tier,
+    // the secondary its second, the primary its top tier, and only then does the surplus spread over the relevant stats.
+    TArray<int64> Progress = MilestonePoints(Self, Catalog, Points);
+    const TPair<int32, int32> Goals[] = {{PrimaryStat, 1}, {PrimaryStat, 2}, {SecondaryStat, 1},
+        {SecondaryStat, 2}, {PrimaryStat, LDMilestones::TopTier}};
+    for (const TPair<int32, int32>& Target : Goals)
     {
-        ++Points[PrimaryKeystone];
-        ++Out[PrimaryKeystone];
-        --Left;
-    }
-    while (Left > 0 && Points.IsValidIndex(SecondaryKeystone) && SecondaryKeystone != PrimaryKeystone
-        && Relevant[SecondaryKeystone] && Points[SecondaryKeystone] < KeystoneThreshold
-        && Out[SecondaryKeystone] < MAX_uint8)
-    {
-        ++Points[SecondaryKeystone];
-        ++Out[SecondaryKeystone];
-        --Left;
+        const int32 Stat = Target.Key;
+        if (!Points.IsValidIndex(Stat) || !Relevant[Stat]) { continue; }
+        const int64 Need = LDMilestones::Threshold(Milestone, Target.Value);
+        while (Left > 0 && Progress[Stat] < Need && Out[Stat] < MAX_uint8)
+        {
+            ++Points[Stat];
+            ++Progress[Stat];
+            ++Out[Stat];
+            --Left;
+        }
     }
     for (; Left > 0; --Left)
     {
@@ -2332,10 +2348,10 @@ bool WantsRespec(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Cata
     using namespace Detail;
     TArray<int64> Points;
     TArray<bool> Relevant;
-    int32 PrimaryKeystone = INDEX_NONE;
-    int32 SecondaryKeystone = INDEX_NONE;
-    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryKeystone, SecondaryKeystone, Error)) { return false; }
-    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryKeystone, SecondaryKeystone);
+    int32 PrimaryStat = INDEX_NONE;
+    int32 SecondaryStat = INDEX_NONE;
+    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryStat, SecondaryStat, Error)) { return false; }
+    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryStat, SecondaryStat);
     for (int32 Index = 0; Index < Points.Num(); ++Index)
     {
         if (Points[Index] > 0 && !Relevant[Index]) { return true; }
@@ -2870,25 +2886,31 @@ bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot&
     }
     TArray<int64> Points;
     TArray<bool> Relevant;
-    int32 PrimaryKeystone = INDEX_NONE;
-    int32 SecondaryKeystone = INDEX_NONE;
-    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryKeystone, SecondaryKeystone, Error)) { return false; }
-    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryKeystone, SecondaryKeystone);
-    const int64 Threshold = Content.Parameters.KeystoneThresholdPoints;
-    if (Threshold <= 0)
+    int32 PrimaryStat = INDEX_NONE;
+    int32 SecondaryStat = INDEX_NONE;
+    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryStat, SecondaryStat, Error)) { return false; }
+    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryStat, SecondaryStat);
+    const FLDDemoMilestoneParameters& Milestone = Content.Parameters.Milestone;
+    if (LDMilestones::Threshold(Milestone, 1) <= 0)
     {
-        Error = TEXT("The catalog has no valid keystone threshold.");
+        Error = TEXT("The catalog has no valid milestone thresholds.");
         return false;
     }
-    // Spare points per stat: past the keystone once reached; all of a stat that is neither keystone target.
+    // Spare points per stat never cost a reached milestone tier (points with cards count): a primary or secondary stat keeps
+    // every point below its top tier, any other stat keeps its reached tier and gives the rest.
+    const TArray<int64> Progress = MilestonePoints(Self, Catalog, Points);
+    TArray<int32> Tiers;
     TArray<int64> Spare;
     Spare.SetNumZeroed(Points.Num());
     int64 SpareTotal = 0;
     for (int32 Index = 0; Index < Points.Num(); ++Index)
     {
-        const bool bTarget = Index == PrimaryKeystone || Index == SecondaryKeystone;
-        const int64 Keep = Points[Index] >= Threshold ? Threshold : (bTarget ? Points[Index] : 0);
-        Spare[Index] = FMath::Clamp<int64>(Points[Index] - Keep, 0, MAX_uint8);
+        const bool bTarget = Index == PrimaryStat || Index == SecondaryStat;
+        const int32 Tier = LDMilestones::TierFor(Milestone, Progress[Index]);
+        Tiers.Add(Tier);
+        const int64 Above = Progress[Index] - LDMilestones::Threshold(Milestone, Tier);
+        const int64 Give = bTarget && Tier < LDMilestones::TopTier ? 0 : Tier > 0 ? Above : Points[Index];
+        Spare[Index] = FMath::Clamp<int64>(FMath::Min(Give, Points[Index]), 0, MAX_uint8);
         SpareTotal += Spare[Index];
     }
     // The first purchase in shop order that the spare points can fund; an unaffordable build-card offer falls through.
@@ -2899,17 +2921,17 @@ bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot&
         return false;
     }
     const int64 Gap = *Funded - Unspent;
-    // Stats short of their keystone give first, then the points past a keystone; the largest spare first in each group.
+    // Stats without a tier give first, then the points past a reached tier; the largest spare first in each group.
     Out.SetNumZeroed(Points.Num());
     int64 Left = Gap;
-    for (const bool bPastKeystone : {false, true})
+    for (const bool bPastTier : {false, true})
     {
         while (Left > 0)
         {
             int32 Best = INDEX_NONE;
             for (int32 Index = 0; Index < Points.Num(); ++Index)
             {
-                if ((Points[Index] >= Threshold) != bPastKeystone || Spare[Index] - Out[Index] <= 0) { continue; }
+                if ((Tiers[Index] > 0) != bPastTier || Spare[Index] - Out[Index] <= 0) { continue; }
                 if (Best == INDEX_NONE || Spare[Index] - Out[Index] > Spare[Best] - Out[Best]) { Best = Index; }
             }
             if (Best == INDEX_NONE) { break; }
