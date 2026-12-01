@@ -120,6 +120,14 @@ bool FLDRelativeHeightVision::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Actual lower wall binds"),Bind())) { return false; }
     TestEqual(TEXT("A lower rooted wall still blocks the eye-to-ground ray"),Sight.Trace(FVector(900,0,300),FVector(-700,0,0)),ELDSightResult::Blocked);
     TestEqual(TEXT("A wall still stops skill reach"),Sight.TraceReach(FVector(-700,0,0),FVector(500,0,0)),ELDSightResult::Blocked);
+    TestEqual(TEXT("A high caster never clears a low wall"),Sight.TraceReach(FVector(900,0,300),FVector(-700,0,0)),ELDSightResult::Blocked);
+    Wall->SetActorEnableCollision(false);
+    auto* PlateauWall=Place(FVector(850,0,400),FVector(.2,8,2),false);
+    if (!TestTrue(TEXT("A wall on the platform binds"),Bind())) { return false; }
+    TestEqual(TEXT("A low flight never passes under a wall on a platform"),
+        Sight.TraceReach(FVector(400,0,0),FVector(1400,0,0)),ELDSightResult::Blocked);
+    PlateauWall->Destroy();
+    Wall->SetActorEnableCollision(true);
     Wall->Tags.Add(TEXT("NoViewBlock"));
     if (!TestTrue(TEXT("Transparent wall binds"),Bind())) { return false; }
     TestEqual(TEXT("NoViewBlock removes only the view obstruction"),Sight.Trace(FVector(900,0,300),FVector(-700,0,0)),ELDSightResult::Visible);

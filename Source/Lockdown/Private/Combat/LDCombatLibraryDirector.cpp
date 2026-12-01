@@ -433,17 +433,16 @@ bool ALDCombatDirector::PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombat
     Shape.RadiusCm=Escort.RadiusCm;
     Shape.DurationMs=Escort.DurationMs;
     Shape.BaseP2=Escort.BaseP2;
-    Shape.Count=8;
     const double Behind=LDCombatLibraryDetail::Cm(Escort.DistanceCm);
     // Each copy brings its own bag, spread evenly round the caster from straight behind (two: behind and in front).
     const int32 Copies=FMath::Max(Escort.Count,1);
+    Shape.Count=FMath::Max(8,Copies);
     for (int32 Index=0; Index<Copies; ++Index)
     {
         const double Angle=360.*double(Index)/double(Copies);
         const FVector Away=Keeper->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(Angle,FVector::UpVector);
-        const int32 Before=Bags.Num();
+        // A placed bag is always the newest entry, even when the skill's oldest bag made room for it.
         if (!PlaceBag(Body,Payload,Shape,FootOf(*Keeper)-Away*Behind,NowMs,Error)) { return false; }
-        if (Bags.Num()<=Before) { continue; }
         FLDCombatBag& Placed=Bags.Last();
         Placed.bEscort=true;
         Placed.FollowCm=Behind;

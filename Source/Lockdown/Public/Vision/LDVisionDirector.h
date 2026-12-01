@@ -105,8 +105,9 @@ public:
     const FBox2D& CoverageBounds() const { return CoverageWorldBounds; }
     bool InBounds(const FVector& FootCm) const;
     ELDSightResult Trace(const FVector& SourceFootCm, const FVector& TargetFootCm, double FixedRangeCm = 0.) const;
-    // Skill reach (APP_SPEC §3 技能不看高低): heights never matter, only walls. Terrain (ground, ramps, platforms, cliffs) is flat here;
-    // ordinary view blockers between the two eye points block. No sight radius: the skill's own range bounds it.
+    // Skill reach (APP_SPEC §3 技能不看高低): heights never matter, only walls. The line keeps eye height over the walkable
+    // ground it crosses (ground, ramps, platforms and cliffs are never walls); a view blocker standing anywhere on it blocks.
+    // No sight radius: the skill's own range bounds it.
     ELDSightResult TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm) const;
     FVector2D CellCentre(int32 Index) const;
     struct FCoverageScan
@@ -130,6 +131,8 @@ private:
         const FHitResult& SourceSupport, const FHitResult& TargetSupport, double FixedRangeCm = 0.) const;
     void ResolveFoot(const FVector& Foot, FVector& Ground, FHitResult& Support) const;
     void PrepareNativeScope(const FVector2D& From) const;
+    // TraceReach follows the ground under its line in steps of this length.
+    static constexpr double ReachSampleCm = 100.;
     // #97: forests hold hundreds of trunks, so blockers are bucketed in a coarse grid; a segment tests only the
     // blockers of the cells its bounds touch (a blocker may be tested more than once, never skipped).
     void BuildGrid(bool bLazyCoverage);
