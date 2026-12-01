@@ -403,9 +403,10 @@ def vocab_mask(keys):
     return sum(1 << demo.CARD_VOCAB.index(key) for key in keys)
 
 
-def card(row):
+def card(row, stat_ids):
     return {
         "Id": row["id"], "NativeId": row["native_id"], "Form": CARD_FORMS.index(row["form"]), "Type": CARD_TYPES.index(row["type"]),
+        "StatNativeId": stat_ids[row["stat"]],
         "VocabMask": vocab_mask(row["vocab"]), "ChooseElements": [ELEMENTS.index(element) for element in row.get("choose_element", [])],
         "HostHitTypes": sum(1 << HIT_TYPES.index(kind) for kind in row.get("host_hit_types", [])),
         "bHostControl": bool(row.get("host_control", False)),
@@ -476,24 +477,6 @@ def parameter_projection(parameters):
         ("COMBAT.BreachPerStack", "BreachPerStackP2"), ("COMBAT.BreachSec", "BreachMs"),
         ("COMBAT.BurnPerSec", "BurnPerSecP2"), ("COMBAT.BurnAPRatioPerSec", "BurnAPRatioBp"),
         ("COMBAT.BurnTickSec", "BurnTickMs"), ("COMBAT.BurnSec", "BurnMs"),
-        ("COMBAT.KeystonePhysiqueHealToShieldRatio", "KeystonePhysiqueHealToShieldBp"),
-        ("COMBAT.KeystonePhysiqueOutOfCombatCut", "KeystonePhysiqueOutOfCombatCutBp"),
-        ("COMBAT.KeystonePhysiqueShieldMaxHPRatio", "KeystonePhysiqueShieldMaxHPBp"),
-        ("COMBAT.KeystonePhysiqueShieldDurationSec", "KeystonePhysiqueShieldDurationMs"),
-        ("COMBAT.KeystonePhysiqueIntervalSec", "KeystonePhysiqueIntervalMs"),
-        ("COMBAT.KeystoneAgilityDashCooldownCut", "KeystoneAgilityDashCooldownCutBp"),
-        ("COMBAT.KeystoneThickSkinGuardPoints", "KeystoneThickSkinGuardP2"),
-        ("COMBAT.KeystoneThickSkinGuardCapRatio", "KeystoneThickSkinGuardCapBp"),
-        ("COMBAT.KeystoneThickSkinIntervalSec", "KeystoneThickSkinIntervalMs"), ("COMBAT.KeystoneThickSkinSteadySec", "KeystoneThickSkinSteadyMs"), ("COMBAT.KeystoneThickSkinKnockbackRatio", "KeystoneThickSkinKnockbackBp"),
-        ("COMBAT.KeystoneThickSkinBleedThresholdRatio", "KeystoneThickSkinBleedThresholdBp"),
-        ("COMBAT.KeystoneThickSkinBleedSec", "KeystoneThickSkinBleedMs"), ("COMBAT.KeystoneThickSkinBleedTickSec", "KeystoneThickSkinBleedTickMs"),
-        ("COMBAT.KeystoneStrengthDamageRatio", "KeystoneStrengthDamageBp"),
-        ("COMBAT.KeystoneBrainsMomentumRefundRatio", "KeystoneBrainsMomentumRefundBp"),
-        ("COMBAT.KeystoneBrainsReactionMomentum", "KeystoneBrainsReactionMomentumP2"),
-        ("COMBAT.KeystoneBrainsCooldownCutSec", "KeystoneBrainsCooldownCutMs"),
-        ("COMBAT.KeystoneAgilityDamageBase", "KeystoneAgilityDamageBaseP2"),
-        ("COMBAT.KeystoneAgilityADRatio", "KeystoneAgilityADRatioBp"),
-        ("COMBAT.KeystoneAgilityEmpowerDurationSec", "KeystoneAgilityEmpowerDurationMs"), ("COMBAT.KeystoneAgilityMoveSpeedRatio", "KeystoneAgilityMoveSpeedBp"),
         # #198 elements and reactions.
         ("COMBAT.WetSec", "WetMs"), ("COMBAT.WetSlow", "WetSlowBp"), ("COMBAT.ReactionBase", "ReactionBaseP2"),
         ("COMBAT.ReactionPerLevel", "ReactionPerLevelP2"), ("COMBAT.ReactionAPRatio", "ReactionAPRatioBp"), ("COMBAT.ReactionLockSec", "ReactionLockMs"),
@@ -541,7 +524,6 @@ def parameter_projection(parameters):
         ("TURF.WinScore", "TurfWinScore"),
         ("GROWTH.MaxLevelPointsXP", "MaxLevelPointsXP"), ("GROWTH.MaxLevelPoints", "MaxLevelPoints"),
         ("LIFE.SpawnChoiceCount", "SpawnChoiceCount"),
-        ("GROWTH.KeystoneThresholdPoints", "KeystoneThresholdPoints"),
         ("CHAIN.MaxDepth", "ChainMaxDepth"), ("CHAIN.MaxEffectsPerStep", "ChainMaxEffectsPerStep"),
         ("CHAIN.MinKeySteps", "ChainMinKeySteps"),
     ):
@@ -601,6 +583,20 @@ def parameter_projection(parameters):
         group, field = dest.split(".")
         value = parameters[source]
         result[group][field] = rational(value) if kind == "cm" else value if kind == "int" else scalar(value)
+    m = lambda key: parameters["MILESTONE." + key]
+    result["Milestone"] = {
+        "Tier1Points": parameters["GROWTH.MilestoneTier1Points"], "Tier2Points": parameters["GROWTH.MilestoneTier2Points"],
+        "Tier3Points": parameters["GROWTH.MilestoneTier3Points"],
+        "StockpileShieldMaxHPBp": scalar(m("StockpileShieldMaxHPRatio")), "DamagedMomentumBp": scalar(m("DamagedMomentumRatio")),
+        "DamagedMomentumIntervalMs": scalar(m("DamagedMomentumIntervalSec")), "FinisherHPBp": scalar(m("FinisherHPRatio")),
+        "ScoutRefreshMs": scalar(m("ScoutRefreshSec")), "LeashRegainBp": scalar(m("LeashRegainRatio")), "ReclaimMs": scalar(m("ReclaimSec")),
+        "LayersCapBaseBp": scalar(m("LayersCapBaseRatio")), "LayersCapPerResistBp": scalar(m("LayersCapPerResistRatio")),
+        "LayersCapMaxBp": scalar(m("LayersCapMaxRatio")), "InstallmentMsPerMomentum": scalar(m("InstallmentSecPerMomentum")),
+        "MileageDistanceCm": rational(m("MileageDistanceCm")), "MileageCooldownCutMs": scalar(m("MileageCooldownCutSec")),
+        "TakeoverSprayBp": scalar(m("TakeoverSprayRatio")), "HoldShieldMaxHPBp": scalar(m("HoldShieldMaxHPRatio")),
+        "PickpocketStacks": m("PickpocketStacks"), "PickpocketWindowMs": scalar(m("PickpocketWindowSec")),
+        "PickpocketRegrabMs": scalar(m("PickpocketRegrabSec")), "GhostDelayMs": scalar(m("GhostDelaySec")),
+    }
     result["DamageFactorTechCapBp"] = scalar(parameters["DAMAGE.FactorTechCap"])
     result["ChainEndMs"] = scalar(parameters["CHAIN.EndSec"])
     result["Cards"] = {dest: parameters["CARDS." + dest] for dest in (
@@ -774,7 +770,7 @@ def expected_projection(compilation):
             "VocabMask": vocab_mask(row.get("vocab", [])), "Values": values(row),
         } for row in data["abilities"]],
         "Stats": [{"Id": row["id"], "NativeId": row["native_id"], "PerPoint": stats(row["per_point"])} for row in data["stats"]],
-        "Cards": [card(row) for row in data["cards"]],
+        "Cards": [card(row, {stat["id"]: stat["native_id"] for stat in data["stats"]}) for row in data["cards"]],
         "Recipes": [{
             "Id": row["id"], "bAnyDelivery": row["delivery"] == "any",
             "Delivery": 0 if row["delivery"] == "any" else TARGETS.index(row["delivery"]),

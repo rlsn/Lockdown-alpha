@@ -275,35 +275,6 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
         if (FLDBodyCombatState* Trigger=FindBody(Applier.SourceBody); Trigger && !Trigger->bPendingDeath && ReactionP2>0)
         { GrantMomentum(*Trigger,ReactionP2,ELDMomentumBook::Reaction); }
     }
-    // The brains keystone (#330 §4.4): a reaction its holder triggers refunds 30% of paid cast momentum (or grants reaction
-    // momentum on 0-cost card triggers, once per cast) and cuts every cooling learned skill by 1.0 s. Free auto-recasts
-    // (K06 / A08) paid nothing and never grant unpaid once-per-cast momentum or cooldown refunds.
-    const bool bFreeAutoRecast=Applier.CastLedger && Applier.CastLedger->bAutoRecast;
-    if (Reaction!=ELDCombatReaction::None && !bFreeAutoRecast
-        && !(Applier.CastLedger && Applier.CastLedger->bBrainsKeystoneRefunded))
-    {
-        FLDBodyCombatState* SourceBody=FindBody(Applier.SourceBody);
-        if (SourceBody && !SourceBody->bPendingDeath && SourceBody->AttributeProjection.Keystones.bBrains)
-        {
-            const FLDDemoContentParameters& Parameters=Catalog()->Get().Parameters;
-            if (Applier.CastLedger) { Applier.CastLedger->bBrainsKeystoneRefunded=true; }
-            const int64 PaidP2=Applier.CastLedger ? Applier.CastLedger->PaidMomentumP2 : 0;
-            // Under the auto-empower experiment no cast pays momentum, so the refund (and its zero-cost grant) is off.
-            const int64 RefundP2=EmpowerTerms() ? 0 : PaidP2>0
-                ? PaidP2/10000*Parameters.KeystoneBrainsMomentumRefundBp+PaidP2%10000*Parameters.KeystoneBrainsMomentumRefundBp/10000
-                : Parameters.KeystoneBrainsReactionMomentumP2;
-            if (RefundP2>0) { GrantMomentum(*SourceBody,RefundP2,ELDMomentumBook::Reaction); }
-            if (FLDCombatEntityRecord* Record=FindRecord(SourceBody->Victim.EntityId))
-            {
-                for (FLDCombatTrack& Track : Record->Tracks)
-                {
-                    if (Track.Kind==ELDCombatSourceKind::Learned && Track.ReadyAtMs>NowMs)
-                    { Track.ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track.ReadyAtMs,NowMs,Parameters.KeystoneBrainsCooldownCutMs); }
-                }
-                MarkViewChanged(SourceBody->Victim.EntityId);
-            }
-        }
-    }
     if (Reaction==ELDCombatReaction::None)
     {
         if (Kind==ELDCombatElement::Fire)

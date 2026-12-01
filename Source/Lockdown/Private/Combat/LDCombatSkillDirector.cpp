@@ -219,7 +219,8 @@ bool ALDCombatDirector::LandProjectile(const FLDCombatProjectile& Flight, int64 
 
 bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
 {
-    if (!AdvanceBags(NowMs,Error) || !AdvanceStaggerBleeds(NowMs,Error) || !AdvanceSynergyStates(NowMs,Error))
+    if (!AdvanceBags(NowMs,Error) || !AdvanceStaggerBleeds(NowMs,Error) || !AdvanceSynergyStates(NowMs,Error)
+        || !AdvanceMilestones(NowMs,Error))
     { return false; }
     for (int32 Index=GroundEffects.Num()-1; Index>=0; --Index)
     {

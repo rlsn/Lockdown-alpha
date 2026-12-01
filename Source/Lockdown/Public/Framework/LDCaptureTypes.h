@@ -305,7 +305,6 @@ struct FLDResultCombat
     UPROPERTY() int64 Reactions = 0;
     UPROPERTY() int64 PeakReactionP2 = 0;
     UPROPERTY() TArray<FLDResultAttribute> Attributes;
-    UPROPERTY() uint8 KeystoneMask = 0;
     UPROPERTY() TArray<FLDResultCardContribution> Cards;
 };
 

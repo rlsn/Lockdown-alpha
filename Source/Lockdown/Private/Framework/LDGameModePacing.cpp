@@ -61,7 +61,10 @@ void ALDGameMode::ResetPacing()
     Lockers = FLDLockerState();
     Peddler = FLDPeddlerPlan();
     SpawnChoices.Reset();
+    ScoutCamps.Reset();
+    ScoutCampsAtMs = -1;
     PacingControlled.Reset();
+    PacingSprayBroken.Reset();
     PacingCheckedAtMs = 0;
     BountyDeaths.Reset();
     TrendingRuns.Reset();
@@ -150,7 +153,15 @@ void ALDGameMode::BuildPacingPresence(TArray<LDFieldPacing::FPresence>& Out) con
         Presence.FootCm = Foot;
         Presence.bProtected = IsContenderProtected(Id);
         Presence.bControlled = PacingControlled.Contains(Id);
+        Presence.bSprayHeld = Presence.bControlled && !PacingSprayBroken.Contains(Id);
         Presence.bDamaged = Combat && Combat->TookDamageSince(Body, PacingCheckedAtMs);
+    }
+    // 画地: a zone of a contender's own over the open mini flag contests it like standing inside.
+    if (Combat && Objective.View.Kind == ELDObjectiveKind::MiniFlag && Objective.View.Phase == ELDObjectivePhase::Open)
+    {
+        TArray<FGuid> Contesting;
+        Combat->ReadZoneContests(FVector2D(Objective.View.CentreCm), Objective.View.RadiusCm, AuthorityNowMs, Contesting);
+        for (LDFieldPacing::FPresence& Presence : Out) { Presence.bZoneContest = Contesting.Contains(Presence.Contender); }
     }
 }
 
@@ -208,6 +219,18 @@ bool ALDGameMode::AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FStri
         const double Angle = double(SeedOf(MatchContext.LedgerMatch, 0x7F0 + uint64(T)) % 3600) / 3600. * 2. * UE_DOUBLE_PI;
         if (!Combat->ApplyTyphoon(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)), Cm(P.Daily.TyphoonPushCm), Permit, Error)) { return false; }
     }
+    // 摸底: the camp layer refreshes every MILESTONE.ScoutRefreshSec and reaches only the holders of the brains milestone.
+    const int64 NowMs = Permit.GetBoundary().AtMs;
+    if (ScoutCampsAtMs < 0 || NowMs >= ScoutCampsAtMs + P.Milestone.ScoutRefreshMs)
+    {
+        Camps->ReadScoutCamps(ScoutCamps);
+        ScoutCampsAtMs = NowMs;
+        for (const FGuid& Id : RosterOrder)
+        {
+            if (Combat->MilestoneTierOf(Id, ELDMilestoneStat::Brains) < 1) { continue; }
+            if (ALDPlayerController* Controller = FindContenderController(Id)) { SyncOwner(Controller); }
+        }
+    }
     Error.Reset();
     return true;
 }
@@ -235,6 +258,7 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
     ON_SCOPE_EXIT
     {
         PacingControlled.Reset();
+        PacingSprayBroken.Reset();
         PacingCheckedAtMs = AtMs;
     };
     if (!IsFieldRunning() || IsShowdown())

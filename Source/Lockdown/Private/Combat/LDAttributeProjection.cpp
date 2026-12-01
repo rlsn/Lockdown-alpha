@@ -298,6 +298,21 @@ private:
     bool AccumulateCards()
     {
         const FExact One = Numbers.Value(1);
+        // Each installed copy adds one point of its card's stat (the stat's PerPoint bonuses), like an allocated point.
+        for (int32 Index = 0; Index < Cards.Num(); ++Index)
+        {
+            const FLDDemoStatDefinition* Stat = Content.Stats.FindByPredicate([&](const FLDDemoStatDefinition& Row)
+                { return Row.GetNativeId() == Cards[Index].Definition->GetStat(); });
+            if (!Stat)
+            {
+                return Refuse(EError::Catalog, FString::Printf(TEXT("Cards[%d]"), Index),
+                    Cards[Index].Definition->Id + TEXT(" names no catalog stat"));
+            }
+            for (const FLDDemoStatBonus& Bonus : Stat->PerPoint)
+            {
+                if (!AddBonus(Bonus, &FAttributeSum::Cards, One, FString::Printf(TEXT("Cards[%d].stat"), Index))) { return false; }
+            }
+        }
         for (int32 Index = 0; Index < Build.CardGrowth.Num(); ++Index)
         {
             if (!AddBonus(Build.CardGrowth[Index], &FAttributeSum::Cards, One, FString::Printf(TEXT("CardGrowth[%d]"), Index)))
@@ -661,20 +676,26 @@ private:
         }
         Out.MissingHPAttackSpeedBp = MissingHPAttackSpeedBp;
         Out.AttackSpeedCap = AttackSpeedCap;
-        const int64 KeystoneThreshold = Content.Parameters.KeystoneThresholdPoints;
+        // Milestones: each stat's allocated points plus one per installed card that names it.
         for (int32 Index = 0; Index < Build.StatPoints.Num(); ++Index)
         {
-            if (Build.StatPoints[Index].Points < KeystoneThreshold) { continue; }
-            switch (Stats[Index]->GetNativeId())
+            ELDMilestoneStat Stat = ELDMilestoneStat::Count;
+            if (!LDMilestones::StatOf(Stats[Index]->GetNativeId(), Stat))
             {
-            case ELDDemoStatId::StatPhysique: Out.Keystones.bPhysique = true; break;
-            case ELDDemoStatId::StatThickSkin: Out.Keystones.bThickSkin = true; break;
-            case ELDDemoStatId::StatStrength: Out.Keystones.bStrength = true; break;
-            case ELDDemoStatId::StatBrains: Out.Keystones.bBrains = true; break;
-            case ELDDemoStatId::StatAgility: Out.Keystones.bAgility = true; break;
-            default: return Refuse(EError::Catalog, TEXT("StatPoints"), TEXT("A keystone references an unknown stat."));
+                return Refuse(EError::Catalog, TEXT("StatPoints"), TEXT("A milestone references an unknown stat."));
             }
+            Out.StatPoints.Points[int32(Stat)] += Build.StatPoints[Index].Points;
         }
+        for (const FResolvedCard& Row : Cards)
+        {
+            ELDMilestoneStat Stat = ELDMilestoneStat::Count;
+            if (!LDMilestones::StatOf(Row.Definition->GetStat(), Stat))
+            {
+                return Refuse(EError::Catalog, TEXT("Cards"), Row.Definition->Id + TEXT(" names no milestone stat."));
+            }
+            ++Out.StatPoints.Points[int32(Stat)];
+        }
+        Out.Milestones = LDMilestones::TiersOf(Content.Parameters.Milestone, Out.StatPoints);
         Out.InstalledCards.Reset(Cards.Num());
         for (int32 Index = 0; Index < Cards.Num(); ++Index)
         {

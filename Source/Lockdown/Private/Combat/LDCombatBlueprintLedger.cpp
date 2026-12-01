@@ -235,9 +235,6 @@ bool ALDCombatDirector::ReadResultCombat(const FGuid& Contender,FLDResultCombat&
         FLDResultAttribute& Row=Out.Attributes.AddDefaulted_GetRef();
         Row.Attribute=uint8(Attribute.Attribute);Row.Value=Attribute.Final;
     }
-    const FLDKeystoneActivation& Keys=Projection.Keystones;
-    Out.KeystoneMask=uint8(Keys.bPhysique)|(uint8(Keys.bThickSkin)<<1)|(uint8(Keys.bStrength)<<2)
-        |(uint8(Keys.bBrains)<<3)|(uint8(Keys.bAgility)<<4);
     if(const TArray<FLDBlueprintVersion>* Versions=BuildLedger.Find(Contender))
     {
         for(const FLDBlueprintVersion& Version:*Versions)

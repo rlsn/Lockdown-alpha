@@ -2789,6 +2789,7 @@
       "form": "body",
       "id": "card_third_breath",
       "native_id": 200,
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "combo3",
@@ -2814,6 +2815,7 @@
       "form": "body",
       "id": "card_third_shove",
       "native_id": 203,
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "combo3",
@@ -2845,6 +2847,7 @@
       "form": "body",
       "id": "card_long_arm",
       "native_id": 204,
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "basic_hit"
@@ -2869,6 +2872,7 @@
       "form": "body",
       "id": "card_wide_swing",
       "native_id": 206,
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "combo3"
@@ -2896,6 +2900,7 @@
       "form": "body",
       "id": "card_muscle_memory",
       "native_id": 212,
+      "stat": "stat_strength",
       "type": "grow",
       "vocab": [
         "basic_hit"
@@ -2923,6 +2928,7 @@
       "form": "build",
       "id": "card_next_up",
       "native_id": 219,
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "skill_hit",
@@ -2955,6 +2961,7 @@
       "form": "build",
       "id": "card_encore",
       "native_id": 224,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast"
@@ -2982,6 +2989,7 @@
       "form": "build",
       "id": "card_crowd_hit",
       "native_id": 225,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "area"
@@ -3005,6 +3013,7 @@
       "form": "build",
       "id": "card_again_now",
       "native_id": 226,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -3058,6 +3067,7 @@
       "form": "build",
       "id": "card_big_one",
       "native_id": 227,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -3085,6 +3095,7 @@
       "form": "build",
       "id": "card_long_reach",
       "native_id": 228,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range"
@@ -3115,6 +3126,7 @@
       "requires": [
         "shield"
       ],
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "shield"
@@ -3145,6 +3157,7 @@
       "requires": [
         "damage"
       ],
+      "stat": "stat_brains",
       "type": "grow",
       "vocab": [
         "skill_hit"
@@ -3160,6 +3173,7 @@
       "form": "body",
       "id": "card_bump_reset",
       "native_id": 244,
+      "stat": "stat_agility",
       "type": "trigger",
       "vocab": [
         "dash_contact"
@@ -3184,6 +3198,7 @@
       "form": "body",
       "id": "card_double_dash",
       "native_id": 248,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash"
@@ -3199,6 +3214,7 @@
       "form": "body",
       "id": "card_pass_through",
       "native_id": 249,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash_contact",
@@ -3236,6 +3252,7 @@
       "form": "body",
       "id": "card_head_down",
       "native_id": 250,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash_contact",
@@ -3261,6 +3278,7 @@
       "form": "body",
       "id": "card_ice_trail",
       "native_id": 253,
+      "stat": "stat_agility",
       "type": "element",
       "vocab": [
         "ground"
@@ -3276,6 +3294,7 @@
       "form": "body",
       "id": "card_move_turf",
       "native_id": 254,
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "ground"
@@ -3291,6 +3310,7 @@
       "form": "body",
       "id": "card_takedown",
       "native_id": 257,
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "kill",
@@ -3315,6 +3335,7 @@
       "form": "body",
       "id": "card_hang_on",
       "native_id": 258,
+      "stat": "stat_physique",
       "type": "trigger",
       "vocab": [
         "low_hp"
@@ -3334,6 +3355,7 @@
       "form": "body",
       "id": "card_thick_hide",
       "native_id": 268,
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "armor",
@@ -3354,6 +3376,7 @@
       "form": "body",
       "id": "card_punch_heal",
       "native_id": 272,
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "heal",
@@ -3384,6 +3407,7 @@
       "form": "body",
       "id": "card_kill_streak",
       "native_id": 275,
+      "stat": "stat_strength",
       "type": "grow",
       "vocab": [
         "kill"
@@ -3411,6 +3435,7 @@
       "form": "body",
       "id": "card_live_wire",
       "native_id": 280,
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -3441,6 +3466,7 @@
       "form": "body",
       "id": "card_spellblade_echo",
       "native_id": 291,
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "skill_cast",
@@ -3468,6 +3494,7 @@
       "form": "body",
       "id": "card_heavy_mallet",
       "native_id": 292,
+      "stat": "stat_strength",
       "type": "convert",
       "vocab": [
         "combo3",
@@ -3509,6 +3536,7 @@
       "form": "body",
       "id": "card_skate_blade",
       "native_id": 297,
+      "stat": "stat_agility",
       "type": "trigger",
       "vocab": [
         "ground",
@@ -3539,6 +3567,7 @@
       "form": "body",
       "id": "card_hulking_presence",
       "native_id": 299,
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "max_hp",
@@ -3576,6 +3605,7 @@
       "requires": [
         "burn"
       ],
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "element",
@@ -3621,6 +3651,7 @@
       "form": "build",
       "id": "build_blaze",
       "native_id": 306,
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -3657,6 +3688,7 @@
       "form": "build",
       "id": "build_frost",
       "native_id": 307,
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -3710,6 +3742,7 @@
       "form": "build",
       "id": "build_heavy",
       "native_id": 308,
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -3742,6 +3775,7 @@
       "form": "build",
       "id": "build_soak",
       "native_id": 309,
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -3774,6 +3808,7 @@
       "form": "build",
       "id": "build_snare",
       "native_id": 310,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "control"
@@ -3817,6 +3852,7 @@
       "form": "build",
       "id": "build_spark",
       "native_id": 311,
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -3907,6 +3943,7 @@
       "form": "build",
       "id": "build_gravity",
       "native_id": 312,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "area",
@@ -3954,6 +3991,7 @@
       "form": "build",
       "id": "build_wall",
       "native_id": 313,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground"
@@ -4024,6 +4062,7 @@
       "form": "build",
       "id": "build_ground_fire",
       "native_id": 314,
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "area",
@@ -4086,6 +4125,7 @@
       "form": "build",
       "id": "build_puddle",
       "native_id": 315,
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "area",
@@ -4122,6 +4162,7 @@
       "form": "build",
       "id": "build_guard",
       "native_id": 316,
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "shield"
@@ -4161,6 +4202,7 @@
       "form": "build",
       "id": "build_mend",
       "native_id": 317,
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "heal"
@@ -4208,6 +4250,7 @@
       "form": "build",
       "id": "build_leech",
       "native_id": 318,
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "heal",
@@ -4254,6 +4297,7 @@
       "form": "build",
       "id": "build_mine",
       "native_id": 319,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -4305,6 +4349,7 @@
       "form": "build",
       "id": "build_hook",
       "native_id": 320,
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "knockback"
@@ -4356,6 +4401,7 @@
       "form": "build",
       "id": "build_drain",
       "native_id": 321,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "momentum",
@@ -4385,6 +4431,7 @@
       "form": "build",
       "id": "build_blood_pact",
       "native_id": 323,
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "low_hp",
@@ -4438,6 +4485,7 @@
       "form": "build",
       "id": "build_recoil",
       "native_id": 324,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -4482,6 +4530,7 @@
       "form": "build",
       "id": "build_rot",
       "native_id": 325,
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -4518,6 +4567,7 @@
       "form": "build",
       "id": "build_gouge",
       "native_id": 326,
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -4543,6 +4593,7 @@
       "form": "build",
       "id": "build_breach",
       "native_id": 327,
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -4576,6 +4627,7 @@
       "requires": [
         "damage"
       ],
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "max_hp",
@@ -4614,6 +4666,7 @@
       "form": "build",
       "id": "build_bulk",
       "native_id": 329,
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "max_hp",
@@ -4678,6 +4731,7 @@
       "form": "build",
       "id": "build_iron_head",
       "native_id": 330,
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "armor",
@@ -4711,6 +4765,7 @@
       "requires": [
         "damage"
       ],
+      "stat": "stat_agility",
       "type": "convert",
       "vocab": [
         "move_speed",
@@ -4749,6 +4804,7 @@
       "form": "build",
       "id": "build_hot_hand",
       "native_id": 332,
+      "stat": "stat_strength",
       "type": "convert",
       "vocab": [
         "crit",
@@ -4802,6 +4858,7 @@
       "requires": [
         "damage"
       ],
+      "stat": "stat_brains",
       "type": "convert",
       "vocab": [
         "momentum",
@@ -4835,6 +4892,7 @@
       "requires": [
         "damage"
       ],
+      "stat": "stat_agility",
       "type": "convert",
       "vocab": [
         "attack_speed",
@@ -4880,6 +4938,7 @@
       "form": "build",
       "id": "build_swap",
       "native_id": 335,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -4909,6 +4968,7 @@
       "form": "build",
       "id": "build_skewer",
       "native_id": 336,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -4946,6 +5006,7 @@
       "form": "build",
       "id": "build_contagion",
       "native_id": 337,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -4978,6 +5039,7 @@
       "form": "build",
       "id": "build_express",
       "native_id": 338,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range"
@@ -5010,6 +5072,7 @@
       "requires": [
         "bag"
       ],
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "ground",
@@ -5043,6 +5106,7 @@
       "form": "build",
       "id": "build_bolt",
       "native_id": 340,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -5083,6 +5147,7 @@
       "form": "build",
       "id": "build_curl",
       "native_id": 341,
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "damaged",
@@ -5120,6 +5185,7 @@
       "form": "build",
       "id": "build_shake",
       "native_id": 342,
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "controlled",
@@ -5158,6 +5224,7 @@
       "form": "build",
       "id": "build_pump",
       "native_id": 343,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "attack_speed",
@@ -5192,6 +5259,7 @@
       "form": "build",
       "id": "build_arm_up",
       "native_id": 344,
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -5226,6 +5294,7 @@
       "form": "build",
       "id": "build_wise_up",
       "native_id": 345,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -5260,6 +5329,7 @@
       "form": "build",
       "id": "build_lucky",
       "native_id": 346,
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "crit",
@@ -5294,6 +5364,7 @@
       "form": "build",
       "id": "build_nimble",
       "native_id": 347,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast"
@@ -5331,6 +5402,7 @@
       "form": "build",
       "id": "build_brace",
       "native_id": 348,
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "armor",
@@ -5364,6 +5436,7 @@
       "form": "build",
       "id": "build_cannonball",
       "native_id": 349,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -5393,6 +5466,7 @@
       "form": "build",
       "id": "build_refresh",
       "native_id": 350,
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "skill_hit"
@@ -5412,6 +5486,7 @@
       "form": "body",
       "id": "card_overdraw",
       "native_id": 351,
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "momentum",
@@ -5443,6 +5518,7 @@
       "requires": [
         "element"
       ],
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element"
@@ -5473,6 +5549,7 @@
       "requires": [
         "element"
       ],
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "reaction",
@@ -5504,6 +5581,7 @@
       "requires": [
         "element"
       ],
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "reaction",
@@ -5541,6 +5619,7 @@
       "form": "build",
       "id": "build_bleed",
       "native_id": 355,
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -5617,6 +5696,7 @@
       "form": "build",
       "id": "build_soft_hard",
       "native_id": 356,
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "armor",
@@ -5650,6 +5730,7 @@
       "requires": [
         "displace"
       ],
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "knockback"
@@ -5680,6 +5761,7 @@
       "requires": [
         "zone"
       ],
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -5720,6 +5802,7 @@
       "form": "build",
       "id": "build_stance",
       "native_id": 359,
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "knockback",
@@ -5745,6 +5828,7 @@
       "form": "build",
       "id": "build_boomerang",
       "native_id": 360,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range",
@@ -5781,6 +5865,7 @@
       "form": "build",
       "id": "build_bulldozer",
       "native_id": 361,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "area",
@@ -5806,6 +5891,7 @@
       "form": "build",
       "id": "build_bouncy",
       "native_id": 362,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range",
@@ -5843,6 +5929,7 @@
       "form": "build",
       "id": "build_let_fly",
       "native_id": 363,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range",
@@ -5870,6 +5957,7 @@
       "requires": [
         "bag"
       ],
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "ground",
@@ -5894,6 +5982,7 @@
       "form": "build",
       "id": "build_double_stall",
       "native_id": 365,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground"
@@ -5921,6 +6010,7 @@
       "form": "build",
       "id": "build_hit_back",
       "native_id": 366,
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "damaged",
@@ -5942,6 +6032,7 @@
       "form": "build",
       "id": "build_all_in",
       "native_id": 367,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "momentum"
@@ -5957,6 +6048,7 @@
       "form": "body",
       "id": "card_fist_skill",
       "native_id": 369,
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "combo3",
@@ -5985,6 +6077,7 @@
       "form": "body",
       "id": "card_tough_skin",
       "native_id": 370,
+      "stat": "stat_thick_skin",
       "type": "trigger",
       "vocab": [
         "controlled"
@@ -6017,6 +6110,7 @@
       "form": "build",
       "id": "build_ice",
       "native_id": 371,
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "ground",
@@ -6044,6 +6138,7 @@
       "requires": [
         "element"
       ],
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "reaction",
@@ -6083,6 +6178,7 @@
       "requires": [
         "burn"
       ],
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "element",
@@ -6124,6 +6220,7 @@
       "requires": [
         "displace"
       ],
+      "stat": "stat_brains",
       "type": "convert",
       "vocab": [
         "knockback",
@@ -6152,6 +6249,7 @@
       "requires": [
         "damage"
       ],
+      "stat": "stat_strength",
       "type": "grow",
       "vocab": [
         "skill_hit"
@@ -6194,6 +6292,7 @@
       "requires": [
         "displace"
       ],
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "knockback",
@@ -6225,6 +6324,7 @@
       "requires": [
         "displace"
       ],
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "knockback",
@@ -6257,6 +6357,7 @@
       "requires": [
         "displace"
       ],
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "knockback",
@@ -6296,6 +6397,7 @@
       "form": "build",
       "id": "build_leash",
       "native_id": 380,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -6331,6 +6433,7 @@
       "form": "build",
       "id": "build_fan_shot",
       "native_id": 381,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -6386,6 +6489,7 @@
       "form": "build",
       "id": "build_desk_fan",
       "native_id": 382,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -6431,6 +6535,7 @@
       "form": "build",
       "id": "build_tape",
       "native_id": 383,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -6468,6 +6573,7 @@
       "requires": [
         "bag"
       ],
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -6496,6 +6602,7 @@
       "requires": [
         "zone"
       ],
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground"
@@ -6523,6 +6630,7 @@
       "form": "build",
       "id": "build_demolish",
       "native_id": 386,
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -6565,6 +6673,7 @@
       "form": "build",
       "id": "build_escort",
       "native_id": 387,
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "shield",
@@ -6598,6 +6707,7 @@
       "form": "build",
       "id": "build_leap",
       "native_id": 388,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -6640,6 +6750,7 @@
       "form": "build",
       "id": "build_vanish",
       "native_id": 389,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -6681,6 +6792,7 @@
       "form": "build",
       "id": "build_flop",
       "native_id": 390,
+      "stat": "stat_thick_skin",
       "type": "trigger",
       "vocab": [
         "damaged",
@@ -6716,6 +6828,7 @@
       "requires": [
         "damage"
       ],
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "low_hp",
@@ -6733,6 +6846,7 @@
       "form": "body",
       "id": "card_smear",
       "native_id": 392,
+      "stat": "stat_agility",
       "type": "element",
       "vocab": [
         "dash_contact",
@@ -6757,6 +6871,7 @@
       "form": "body",
       "id": "card_pin_amp",
       "native_id": 393,
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "control"
@@ -6793,6 +6908,7 @@
       "form": "build",
       "id": "build_charge",
       "native_id": 394,
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -6835,6 +6951,7 @@
       "requires": [
         "shield"
       ],
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "shield",
@@ -6863,6 +6980,7 @@
       "requires": [
         "zone"
       ],
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -6900,6 +7018,7 @@
       "requires": [
         "creation"
       ],
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "ground",
@@ -6934,6 +7053,7 @@
         "projectile",
         "self_gain"
       ],
+      "stat": "stat_agility",
       "type": "convert",
       "vocab": [
         "range",
@@ -6971,6 +7091,7 @@
       "requires": [
         "self_gain"
       ],
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "skill_hit",
@@ -7004,6 +7125,7 @@
         "zone",
         "self_gain"
       ],
+      "stat": "stat_brains",
       "type": "convert",
       "vocab": [
         "ground",
@@ -7035,6 +7157,7 @@
       "requires": [
         "creation"
       ],
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "ground",
@@ -7071,6 +7194,7 @@
       "requires": [
         "damage"
       ],
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "skill_hit",
@@ -7102,6 +7226,7 @@
       "requires": [
         "anchor"
       ],
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -9389,94 +9514,6 @@
       "ms": 4000,
       "unit": "ms"
     },
-    "COMBAT.KeystoneAgilityADRatio": {
-      "bp": 4500,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneAgilityDamageBase": {
-      "p2": 3500,
-      "unit": "points"
-    },
-    "COMBAT.KeystoneAgilityDashCooldownCut": {
-      "bp": 4000,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneAgilityEmpowerDurationSec": {
-      "ms": 3000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystoneAgilityMoveSpeedRatio": {
-      "bp": 2500,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneBrainsCooldownCutSec": {
-      "ms": 1000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystoneBrainsMomentumRefundRatio": {
-      "bp": 3000,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneBrainsReactionMomentum": {
-      "p2": 1500,
-      "unit": "momentum"
-    },
-    "COMBAT.KeystonePhysiqueHealToShieldRatio": {
-      "bp": 5000,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystonePhysiqueIntervalSec": {
-      "ms": 4000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystonePhysiqueOutOfCombatCut": {
-      "bp": 5000,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystonePhysiqueShieldDurationSec": {
-      "ms": 4000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystonePhysiqueShieldMaxHPRatio": {
-      "bp": 1200,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneStrengthDamageRatio": {
-      "bp": 1400,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneThickSkinBleedSec": {
-      "ms": 2000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystoneThickSkinBleedThresholdRatio": {
-      "bp": 3500,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneThickSkinBleedTickSec": {
-      "ms": 500,
-      "unit": "ms"
-    },
-    "COMBAT.KeystoneThickSkinGuardCapRatio": {
-      "bp": 2200,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneThickSkinGuardPoints": {
-      "p2": 4500,
-      "unit": "points"
-    },
-    "COMBAT.KeystoneThickSkinIntervalSec": {
-      "ms": 5000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystoneThickSkinKnockbackRatio": {
-      "bp": 5000,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneThickSkinSteadySec": {
-      "ms": 1500,
-      "unit": "ms"
-    },
     "COMBAT.MeltRatio": {
       "bp": 20000,
       "unit": "ratio"
@@ -10000,9 +10037,11 @@
       "ms": 4000,
       "unit": "ms"
     },
-    "GROWTH.KeystoneThresholdPoints": 18,
     "GROWTH.MaxLevelPoints": 2,
     "GROWTH.MaxLevelPointsXP": 400,
+    "GROWTH.MilestoneTier1Points": 13,
+    "GROWTH.MilestoneTier2Points": 26,
+    "GROWTH.MilestoneTier3Points": 39,
     "GROWTH.OpeningPoints": 3,
     "GROWTH.PointsPerLevel": 3,
     "LEADER.CircleMaxOffsetCm": {
@@ -10055,6 +10094,80 @@
         "unit": "ms"
       }
     ],
+    "MILESTONE.DamagedMomentumIntervalSec": {
+      "ms": 500,
+      "unit": "ms"
+    },
+    "MILESTONE.DamagedMomentumRatio": {
+      "bp": 7500,
+      "unit": "ratio"
+    },
+    "MILESTONE.FinisherHPRatio": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
+    "MILESTONE.GhostDelaySec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
+    "MILESTONE.HoldShieldMaxHPRatio": {
+      "bp": 750,
+      "unit": "ratio"
+    },
+    "MILESTONE.InstallmentSecPerMomentum": {
+      "ms": 100,
+      "unit": "ms"
+    },
+    "MILESTONE.LayersCapBaseRatio": {
+      "bp": 3000,
+      "unit": "ratio"
+    },
+    "MILESTONE.LayersCapMaxRatio": {
+      "bp": 5000,
+      "unit": "ratio"
+    },
+    "MILESTONE.LayersCapPerResistRatio": {
+      "bp": 10,
+      "unit": "ratio"
+    },
+    "MILESTONE.LeashRegainRatio": {
+      "bp": 1000,
+      "unit": "ratio"
+    },
+    "MILESTONE.MileageCooldownCutSec": {
+      "ms": 1000,
+      "unit": "ms"
+    },
+    "MILESTONE.MileageDistanceCm": {
+      "denominator": 1,
+      "numerator": 450,
+      "unit": "cm"
+    },
+    "MILESTONE.PickpocketRegrabSec": {
+      "ms": 1500,
+      "unit": "ms"
+    },
+    "MILESTONE.PickpocketStacks": 3,
+    "MILESTONE.PickpocketWindowSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
+    "MILESTONE.ReclaimSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
+    "MILESTONE.ScoutRefreshSec": {
+      "ms": 3000,
+      "unit": "ms"
+    },
+    "MILESTONE.StockpileShieldMaxHPRatio": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "MILESTONE.TakeoverSprayRatio": {
+      "bp": 7500,
+      "unit": "ratio"
+    },
     "MOMENTUM.BasicPerRefInterval": {
       "p2": 1000,
       "unit": "momentum"
@@ -10950,11 +11063,11 @@
       "native_id": 31,
       "per_point": {
         "AttackSpeedBonusRatio": {
-          "bp": 200,
+          "bp": 350,
           "unit": "ratio"
         },
         "MoveSpeedBonusRatio": {
-          "bp": 50,
+          "bp": 60,
           "unit": "ratio"
         }
       }
@@ -10964,7 +11077,7 @@
       "native_id": 30,
       "per_point": {
         "APFlat": {
-          "p2": 600,
+          "p2": 650,
           "unit": "points"
         },
         "CooldownHasteFlat": {
@@ -10983,12 +11096,12 @@
       "native_id": 27,
       "per_point": {
         "HPRegenFlat": {
-          "denominator": 25,
-          "numerator": 2,
+          "denominator": 50,
+          "numerator": 3,
           "unit": "hp/s"
         },
         "MaxHPFlat": {
-          "p2": 7000,
+          "p2": 5400,
           "unit": "hp"
         }
       }
@@ -10998,11 +11111,11 @@
       "native_id": 29,
       "per_point": {
         "ADFlat": {
-          "p2": 350,
+          "p2": 380,
           "unit": "points"
         },
         "CritChanceBonusRatio": {
-          "bp": 60,
+          "bp": 65,
           "unit": "ratio"
         }
       }

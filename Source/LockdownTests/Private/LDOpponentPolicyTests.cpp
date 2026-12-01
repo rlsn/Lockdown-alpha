@@ -198,7 +198,8 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
         LDProgression::DefaultDelivery(C.Get(), 0).IsNone() || LDProgression::DefaultDelivery(C.Get(), 1).IsNone()
         || LDProgression::DefaultDelivery(C.Get(), 2).IsNone());
 
-    // Points: first pursue the keystone matching the larger learned AD/AP damage coefficient, then balance relevant stats.
+    // Points: the primary stat (the larger learned AD/AP damage coefficient) reaches its first and second milestone tiers,
+    // then the secondary its first and second, then the primary its top tier; installed cards' points count.
     const auto& Stats = C.Get().Stats;
     if (!Test.TestTrue(TEXT("The approved catalog has the five #198 stats"), Stats.Num() == 5)) { return false; }
     const FString Physique(TEXT("stat_physique")), Skin(TEXT("stat_thick_skin")), Strength(TEXT("stat_strength")),
@@ -207,17 +208,52 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
     Spender.StatPoints = StatRows(C, {});
     Spender.UnspentPoints = 3;
     TArray<uint8> Counts;
-    bGood &= Test.TestTrue(TEXT("Without an AP active, pursue the basic-attack strength keystone"),
+    const FLDDemoMilestoneParameters& Tiers = C.Get().Parameters.Milestone;
+    const int32 T1 = int32(Tiers.Tier1Points), T2 = int32(Tiers.Tier2Points);
+    bGood &= Test.TestTrue(TEXT("Without an AP active, pursue the basic-attack strength milestone"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && Counts.Num() == Stats.Num()
         && SameCounts(ById(C, Counts), {{Strength, 3}}));
     Spender.UnspentPoints = 1;
-    bGood &= Test.TestTrue(TEXT("The preferred keystone receives the next point"),
+    bGood &= Test.TestTrue(TEXT("The primary stat receives the next point"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && Counts == TArray<uint8>({0, 0, 1, 0, 0}));
-    Spender.StatPoints = StatRows(C, {{Strength, 17}});
+    Spender.StatPoints = StatRows(C, {{Strength, T1 - 1}});
     Spender.UnspentPoints = 2;
-    bGood &= Test.TestTrue(TEXT("Reach the keystone threshold before balancing the remaining point"),
+    bGood &= Test.TestTrue(TEXT("Past the first tier the primary goes on toward its second"),
+        LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && SameCounts(ById(C, Counts), {{Strength, 2}}));
+    Spender.StatPoints = StatRows(C, {{Strength, T2 - 1}});
+    bGood &= Test.TestTrue(TEXT("At the primary's second tier the secondary takes its first tier next"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error)
         && SameCounts(ById(C, Counts), {{Physique, 1}, {Strength, 1}}));
+    Spender.StatPoints = StatRows(C, {{Physique, T2}, {Strength, T2}});
+    bGood &= Test.TestTrue(TEXT("With both second tiers held the primary pursues its top tier"),
+        LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && SameCounts(ById(C, Counts), {{Strength, 2}}));
+    // An installed card's stat point counts toward the tier: one fewer point reaches it.
+    {
+        // Every vocabulary the policy weighs a stat by (RelevantStats).
+        const uint32 Weighted = (1u << uint32(ELDCardVocab::BasicHit)) | (1u << uint32(ELDCardVocab::Combo3))
+            | (1u << uint32(ELDCardVocab::AttackSpeed)) | (1u << uint32(ELDCardVocab::Crit)) | (1u << uint32(ELDCardVocab::Dash))
+            | (1u << uint32(ELDCardVocab::DashContact)) | (1u << uint32(ELDCardVocab::MoveSpeed)) | (1u << uint32(ELDCardVocab::Reaction))
+            | (1u << uint32(ELDCardVocab::Element)) | (1u << uint32(ELDCardVocab::SkillCast)) | (1u << uint32(ELDCardVocab::MaxHP))
+            | (1u << uint32(ELDCardVocab::Heal)) | (1u << uint32(ELDCardVocab::Shield)) | (1u << uint32(ELDCardVocab::Armor));
+        const FLDDemoCardDefinition* Neutral = nullptr;
+        for (const FLDDemoCardDefinition& Row : C.Get().Cards)
+        {
+            if (!Neutral && Row.Form != ELDCardForm::Build && Row.GetStat() == ELDDemoStatId::StatStrength && (Row.VocabMask & Weighted) == 0)
+            { Neutral = &Row; }
+        }
+        if (Test.TestTrue(TEXT("The catalog has a strength card that weighs no stat"), Neutral != nullptr))
+        {
+            FLDOpponentSelf Carded = Spender;
+            FLDOpponentCard& Copy = Carded.Cards.AddDefaulted_GetRef();
+            Copy.Serial = 1;
+            Copy.DefinitionId = Neutral->Id;
+            Copy.TargetKind = ELDCardTargetKind::Body;
+            Carded.StatPoints = StatRows(C, {{Strength, T2 - 2}});
+            bGood &= Test.TestTrue(TEXT("A strength card's point completes the second tier with one allocated point"),
+                LDOpponentPolicy::AllocatePoints(Carded, C, Counts, Error)
+                && SameCounts(ById(C, Counts), {{Physique, 1}, {Strength, 1}}));
+        }
+    }
     // A crafted skill whose composed terms scale with AP (its row, or one build card installed on it) pursues brains.
     {
         FLDOpponentSelf ApSelf;
@@ -257,12 +293,12 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
         {
             ApSelf.StatPoints = StatRows(C, {{Physique, 4}, {Skin, 3}, {Strength, 1}, {Agility, 7}});
             ApSelf.UnspentPoints = 4;
-            bGood &= Test.TestTrue(TEXT("An AP-heavy crafted skill pursues the brains keystone first"),
+            bGood &= Test.TestTrue(TEXT("An AP-heavy crafted skill pursues the brains milestone first"),
                 LDOpponentPolicy::AllocatePoints(ApSelf, C, Counts, Error) && ById(C, Counts).FindRef(Brains) == 4);
         }
     }
-    // Agility is unblocked: WantsRespec never mistakenly refunds Agility points, and basic/speed/crit cards + dual-keystone focus
-    // drive Agility + Strength all the way to both 18-point keystones instead of spreading evenly across four stats.
+    // Agility is unblocked: WantsRespec never mistakenly refunds Agility points, and basic/speed/crit cards make Agility and
+    // Strength the primary and secondary milestone stats instead of spreading evenly across four stats.
     {
         FLDOpponentSelf AgilityHolder;
         AgilityHolder.Actives = {DefaultSkill(C, 0)};
@@ -334,19 +370,19 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
                     LDOpponentPolicy::SelectCardSwap(Full, C, NAME_None, Off));
             }
         }
-        BasicArchetype.StatPoints = StatRows(C, {{Agility, 18}});
+        BasicArchetype.StatPoints = StatRows(C, {{Agility, T2}});
         BasicArchetype.UnspentPoints = 10;
         TArray<uint8> DualCounts;
-        bGood &= Test.TestTrue(TEXT("After first 18-pt Agility keystone, basic/AS archetype focuses all 10 points into 2nd keystone (Strength)"),
+        bGood &= Test.TestTrue(TEXT("With Agility at its second tier, the basic/AS archetype puts all 10 points into Strength"),
             LDOpponentPolicy::AllocatePoints(BasicArchetype, C, DualCounts, Error)
             && SameCounts(ById(C, DualCounts), {{Strength, 10}}));
-        BasicArchetype.StatPoints = StatRows(C, {{Strength, 18}});
+        BasicArchetype.StatPoints = StatRows(C, {{Strength, T2}});
         BasicArchetype.UnspentPoints = 10;
-        bGood &= Test.TestTrue(TEXT("After first 18-pt Strength keystone, basic/AS archetype focuses all 10 points into 2nd keystone (Agility)"),
+        bGood &= Test.TestTrue(TEXT("With Strength at its second tier, the basic/AS archetype puts all 10 points into Agility"),
             LDOpponentPolicy::AllocatePoints(BasicArchetype, C, DualCounts, Error)
             && SameCounts(ById(C, DualCounts), {{Agility, 10}}));
 
-        // A crafted skill scales with skill power alone, so its spender pursues the Brains keystone.
+        // A crafted skill scales with skill power alone, so its spender pursues the Brains milestone.
         const FLDDemoAbilityDefinition* AdaptiveAb = C.Get().Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& A)
         {
             return A.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& E) { return E.APRatioBp > 0 && E.ADRatioBp == 0; });
@@ -358,7 +394,7 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
             AdaptiveSpender.StatPoints = StatRows(C, {{Brains, 2}});
             AdaptiveSpender.UnspentPoints = 5;
             TArray<uint8> AdaptiveCounts;
-            bGood &= Test.TestTrue(TEXT("A skill-power active recognizes existing Brains investment and focuses Brains keystone"),
+            bGood &= Test.TestTrue(TEXT("A skill-power active recognizes existing Brains investment and focuses the Brains milestone"),
                 LDOpponentPolicy::AllocatePoints(AdaptiveSpender, C, AdaptiveCounts, Error)
                 && SameCounts(ById(C, AdaptiveCounts), {{Brains, 5}}));
         }
@@ -2633,31 +2669,32 @@ bool RunShopBuy(FAutomationTestBase& Test)
     Cards.Self.Shop.Slots[1].bSold = true;
     bGood &= Test.TestFalse(TEXT("Nothing affordable left: no purchase"), LDOpponentPolicy::SelectShopBuy(Cards.Self, C, NAME_None, Slot));
     // B02 A13: short of the skill point with nothing else affordable, the AI takes spare points back to buy it (the shop
-    // step then buys), never a keystone's points.
+    // step then buys), never the points of a reached milestone tier.
     const FString Strength(TEXT("stat_strength"));
     auto Funded = Mid;
     Funded.Self.UnspentPoints = Terms.SkillPointPrice - 2;
-    Funded.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{Strength, int32(C.Get().Parameters.KeystoneThresholdPoints) + 3}});
+    const int32 TopPoints = int32(C.Get().Parameters.Milestone.Tier3Points);
+    Funded.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{Strength, TopPoints + 3}});
     TArray<uint8> Counts;
     FString Why;
     const int32 StrengthIndex = C.Get().StatsInDesignOrder().IndexOfByPredicate(
         [&Strength](const FLDDemoStatDefinition* Stat) { return Stat->Id == Strength; });
-    bGood &= Test.TestTrue(TEXT("Spare points past the strength keystone fund the build-card offer: ") + Why,
+    bGood &= Test.TestTrue(TEXT("Spare points past the strength top tier fund the build-card offer: ") + Why,
         LDOpponentPolicy::ShopRespecPoints(Funded.Self, C, NAME_None, Counts, Why) && Counts.IsValidIndex(StrengthIndex)
         && Counts[StrengthIndex] == 2 && Algo::Accumulate(Counts, 0) == 2);
     FLDOpponentPolicyState FundedState;
     const FLDOpponentDecision Funding = LDOpponentPolicy::Decide(Funded, C, FundedState);
     bGood &= Test.TestTrue(TEXT("The rest decision sends those single points back"),
         Funding.Build.Kind == ELDOpponentBuildKind::Respec && Funding.Build.PointCounts == Counts);
-    auto Keystone = Funded;
-    Keystone.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{Strength, int32(C.Get().Parameters.KeystoneThresholdPoints)}});
-    bGood &= Test.TestFalse(TEXT("A keystone's points never fund a purchase"),
-        LDOpponentPolicy::ShopRespecPoints(Keystone.Self, C, NAME_None, Counts, Why));
+    auto Reached = Funded;
+    Reached.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{Strength, TopPoints}});
+    bGood &= Test.TestFalse(TEXT("A reached tier's points never fund a purchase"),
+        LDOpponentPolicy::ShopRespecPoints(Reached.Self, C, NAME_None, Counts, Why));
     // Spare points short of the build-card offer still fund a wanted card further down the shop order.
     auto CardOnly = Mid;
     CardOnly.Self.UnspentPoints = 0;
     CardOnly.Self.StatPoints = LDOpponentPolicyTests::StatRows(C,
-        {{Strength, int32(C.Get().Parameters.KeystoneThresholdPoints) + int32(Terms.CardPrice)}});
+        {{Strength, TopPoints + int32(Terms.CardPrice)}});
     bGood &= Test.TestTrue(TEXT("Spare points short of the build-card offer fund a wanted card: ") + Why,
         Terms.CardPrice < Terms.SkillPointPrice
         && LDOpponentPolicy::ShopRespecPoints(CardOnly.Self, C, NAME_None, Counts, Why) && Counts.IsValidIndex(StrengthIndex)
@@ -3271,7 +3308,7 @@ bool FLDDemoOpponentBreakoutGoalTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Another match can give a seat another goal when there are several"), bRotates == (GoalCount > 1));
     TestTrue(TEXT("A zero chance draws no goal"), LDOpponentPolicy::DrawBreakoutGoal(Roster[0], 3, Roster, FLDDemoAIParameters()).IsNone());
 
-    // 血牛: physique 18 is its stat.
+    // 血牛: physique is its stat.
     const FName BloodBull(TEXT("breakout_blood_bull"));
     FString Error;
     const FString Skin(TEXT("stat_physique")), Strength(TEXT("stat_strength"));
@@ -3280,7 +3317,7 @@ bool FLDDemoOpponentBreakoutGoalTest::RunTest(const FString& Parameters)
     Spender.StatPoints = StatRows(C, {});
     Spender.UnspentPoints = 3;
     TArray<uint8> Counts;
-    TestTrue(TEXT("The goal stat is the primary keystone"),
+    TestTrue(TEXT("The goal stat is the primary milestone stat"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error, BloodBull) && ById(C, Counts).FindRef(Skin) == 3);
     Spender.StatPoints = StatRows(C, {{Skin, 6}});
     TestFalse(TEXT("Points in the goal stat are never refunded"), LDOpponentPolicy::WantsRespec(Spender, C, Error, BloodBull));

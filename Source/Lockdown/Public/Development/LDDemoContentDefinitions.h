@@ -156,6 +156,51 @@ struct FLDDemoObjectiveParameters
     UPROPERTY() int32 ArenaPoints = 0;
 };
 
+// The stat milestones (GROWTH.MilestoneTier<n>Points, MILESTONE.*): one stat's projected points (allocated plus installed
+// cards) at or above TierPoints[n] open tier n+1 of that stat; every tier rule reads the numbers below.
+USTRUCT()
+struct FLDDemoMilestoneParameters
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int64 Tier1Points = 0;
+    UPROPERTY() int64 Tier2Points = 0;
+    UPROPERTY() int64 Tier3Points = 0;
+    // 存粮: the overflow shield caps at this share of max HP and lasts until broken.
+    UPROPERTY() int64 StockpileShieldMaxHPBp = 0;
+    // 挨揍来劲: each damage taken grants this share of MOMENTUM.BasicPerRefInterval, at most once per interval.
+    UPROPERTY() int64 DamagedMomentumBp = 0;
+    UPROPERTY() int64 DamagedMomentumIntervalMs = 0;
+    // 补刀: a basic attack on a monster below this share of its max HP always crits.
+    UPROPERTY() int64 FinisherHPBp = 0;
+    // 摸底: the camp layer refreshes this often.
+    UPROPERTY() int64 ScoutRefreshMs = 0;
+    // 游斗: a camp member that leashed away from the holder returns home with at most this share of max HP regained.
+    UPROPERTY() int64 LeashRegainBp = 0;
+    // 回本: HP paid stays as reclaimable HP this long.
+    UPROPERTY() int64 ReclaimMs = 0;
+    // 千层: shields never expire; their total caps at max HP x min(LayersCapMaxBp, LayersCapBaseBp + LayersCapPerResistBp x resistance).
+    UPROPERTY() int64 LayersCapBaseBp = 0;
+    UPROPERTY() int64 LayersCapPerResistBp = 0;
+    UPROPERTY() int64 LayersCapMaxBp = 0;
+    // 分期: each missing momentum point adds this many ms of cooldown (before haste).
+    UPROPERTY() int64 InstallmentMsPerMomentum = 0;
+    // 里程: every MileageDistanceCm moved cuts the dash cooldown by MileageCooldownCutMs.
+    UPROPERTY() FLDDemoRational MileageDistanceCm;
+    UPROPERTY() int64 MileageCooldownCutMs = 0;
+    // 接盘: the killer of a contender inside a circle takes this share of the victim's unfinished spray.
+    UPROPERTY() int64 TakeoverSprayBp = 0;
+    // 盾在人在: a shield of at least this share of max HP keeps a hard control from breaking spray and delivery.
+    UPROPERTY() int64 HoldShieldMaxHPBp = 0;
+    // 掏兜: PickpocketStacks third-step basic hits on a carrier, each within PickpocketWindowMs of the last, knock his emblem
+    // down; he cannot pick it up for PickpocketRegrabMs.
+    UPROPERTY() int64 PickpocketStacks = 0;
+    UPROPERTY() int64 PickpocketWindowMs = 0;
+    UPROPERTY() int64 PickpocketRegrabMs = 0;
+    // 跑没影: a carrier's public marker shows where he stood this long ago.
+    UPROPERTY() int64 GhostDelayMs = 0;
+};
+
 // Spec §11.1 (P6) daily modifiers (今日热点): Count of the twelve are drawn each match; these are their numbers.
 USTRUCT()
 struct FLDDemoDailyParameters
@@ -591,31 +636,6 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 BurnTickMs = 0;
     UPROPERTY() int64 BurnMs = 0;
     UPROPERTY() int64 BurnMaxStacks = 0;
-    UPROPERTY() int64 KeystonePhysiqueHealToShieldBp = 0;
-    UPROPERTY() int64 KeystonePhysiqueOutOfCombatCutBp = 0;
-    UPROPERTY() int64 KeystonePhysiqueShieldMaxHPBp = 0;
-    UPROPERTY() int64 KeystonePhysiqueShieldDurationMs = 0;
-    UPROPERTY() int64 KeystonePhysiqueIntervalMs = 0;
-    UPROPERTY() int64 KeystoneAgilityDashCooldownCutBp = 0;
-    UPROPERTY() int64 KeystoneThickSkinGuardP2 = 0;
-    UPROPERTY() int64 KeystoneThickSkinGuardCapBp = 0;
-    UPROPERTY() int64 KeystoneThickSkinIntervalMs = 0;
-    // COMBAT.KeystoneThickSkinSteadySec: after the thick-skin guard triggers, slows miss and knockbacks are cut this long.
-    UPROPERTY() int64 KeystoneThickSkinSteadyMs = 0;
-    // COMBAT.KeystoneThickSkinKnockbackRatio: the share of a knockback distance kept during the thick-skin steady window.
-    UPROPERTY() int64 KeystoneThickSkinKnockbackBp = 0;
-    UPROPERTY() int64 KeystoneThickSkinBleedThresholdBp = 0;
-    UPROPERTY() int64 KeystoneThickSkinBleedMs = 0;
-    UPROPERTY() int64 KeystoneThickSkinBleedTickMs = 0;
-    UPROPERTY() int64 KeystoneStrengthDamageBp = 0;
-    UPROPERTY() int64 KeystoneBrainsMomentumRefundBp = 0;
-    UPROPERTY() int64 KeystoneBrainsReactionMomentumP2 = 0;
-    UPROPERTY() int64 KeystoneBrainsCooldownCutMs = 0;
-    UPROPERTY() int64 KeystoneAgilityDamageBaseP2 = 0;
-    UPROPERTY() int64 KeystoneAgilityADRatioBp = 0;
-    UPROPERTY() int64 KeystoneAgilityEmpowerDurationMs = 0;
-    // COMBAT.KeystoneAgilityMoveSpeedRatio: the move speed bonus the agility keystone grants for its empower window after a dash.
-    UPROPERTY() int64 KeystoneAgilityMoveSpeedBp = 0;
     // Elements (CONTENT_AND_BALANCE §4.4, LDCombatElements): one element per target. Burn layers each last BurnMs from their
     // own application and tick every BurnTickMs. Wet lasts WetMs and slows by WetSlowBp. R = ReactionBase + ReactionPerLevel x
     // (L - 1) + ReactionAPRatio x AP of the reaction's trigger. Fog (fire + water): a FogRadiusCm zone for FogMs giving wet
@@ -664,12 +684,12 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 PointsPerLevel = 0;
     UPROPERTY() int64 MaxLevelPointsXP = 0;
     UPROPERTY() int64 MaxLevelPoints = 0;
-    UPROPERTY() int64 KeystoneThresholdPoints = 0;
     UPROPERTY() int64 BuildSafeWindowMs = 0;
     UPROPERTY() FLDDemoAIParameters AI;
     UPROPERTY() FLDDemoCardParameters Cards;
     UPROPERTY() FLDDemoShopParameters Shop;
     UPROPERTY() FLDDemoObjectiveParameters Objective;
+    UPROPERTY() FLDDemoMilestoneParameters Milestone;
     UPROPERTY() FLDDemoDailyParameters Daily;
     UPROPERTY() FLDDemoAffixParameters Affix;
     UPROPERTY() FLDDemoExploreParameters Explore;
@@ -1095,6 +1115,9 @@ struct FLDDemoCardDefinition
     UPROPERTY() uint16 NativeId = 0;
     UPROPERTY() ELDCardForm Form = ELDCardForm::Body;
     UPROPERTY() ELDCardType Type = ELDCardType::Trigger;
+    // Each installed copy adds one point to this stat in the attribute projection (and toward its milestones); never to
+    // unspent points.
+    UPROPERTY() uint8 StatNativeId = 0;
     // One bit per ELDCardVocab key.
     UPROPERTY() uint32 VocabMask = 0;
     // Y25: the elements an install may choose; empty for every other card.
@@ -1111,6 +1134,7 @@ struct FLDDemoCardDefinition
     UPROPERTY() TArray<FLDDemoEffectDefinition> Effects;
 
     ELDDemoCardId GetNativeId() const { return static_cast<ELDDemoCardId>(NativeId); }
+    ELDDemoStatId GetStat() const { return static_cast<ELDDemoStatId>(StatNativeId); }
 };
 
 // One build card a recipe asks for, at least Copies times.

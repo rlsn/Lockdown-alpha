@@ -193,6 +193,9 @@ struct FLDObservedUnitView
     UPROPERTY() uint8 CampAffix = 0;
     UPROPERTY() bool bPeddler = false;
     UPROPERTY() uint8 Level = 0;
+    // Contenders, sent with the level: one bit per stat (design order) whose milestone top tier the contender holds. The
+    // lower tiers stay private.
+    UPROPERTY() uint8 MilestoneTopMask = 0;
     UPROPERTY() FLDObservedResource Health;
     // The live shield as a share of the maximum HP, quantized to 0..LDObservation::ShieldBarFull (never the exact amount);
     // sent with the health field, so the head bar can show how thick it is.

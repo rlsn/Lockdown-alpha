@@ -4,7 +4,8 @@
 #include "Framework/LDCaptureTypes.h"
 
 // Carrying (Turf Rush): bInside says whether the body now carries an emblem; a carrier contests but never sprays or guards.
-enum class ELDCaptureEventKind : uint8 { Open, Joined, Respawned, ProtectionEnded, Presence, Died, Left, Interrupted, Carrying };
+// ZoneContest (画地): bInside says whether a zone of the contender's own now overlaps the turf; it contests like a carrier.
+enum class ELDCaptureEventKind : uint8 { Open, Joined, Respawned, ProtectionEnded, Presence, Died, Left, Interrupted, Carrying, ZoneContest };
 
 struct FLDCaptureEvent
 {
@@ -16,8 +17,10 @@ struct FLDCaptureEvent
     // Presence result, or the initial presence of a Joined/Respawned body.
     bool bInside = false;
     int64 ProtectedUntilMs = 0;
-    // Died only: the contender credited with the kill, invalid otherwise.
+    // Died only: the contender credited with the kill, invalid otherwise, and the share of the victim's unfinished spray
+    // inside this turf that becomes the killer's progress floor here (接盘; 0 when the killer lacks the milestone).
     FGuid Killer;
+    int64 TakeoverBp = 0;
     uint64 Ordinal = 0;
 };
 
@@ -79,6 +82,10 @@ public:
     // Cooling only: the instant the turf reopens; 0 otherwise.
     int64 GetCoolUntilMs() const { return CoolUntil; }
     bool IsCarrying(const FGuid& ContenderId) const { const FMember* Member = Reduced.Find(ContenderId); return Member && Member->bCarrying; }
+    // 画地 in commit order: the contender's zone contest the queued facts end with.
+    bool IsCommittedZoneContest(const FGuid& ContenderId) const { const FMember* Member = Committed.Find(ContenderId); return Member && Member->bZone; }
+    // The contender's spray progress floor on this turf (the latched checkpoint or a takeover credit).
+    int64 GetSprayFloorMs(const FGuid& ContenderId) const { return SprayLatchedMs.FindRef(ContenderId); }
     bool IsActive() const { return bActive; }
     bool Enqueue(const FLDCaptureEvent& Event, FString& Error);
     // Reduces every fact up to AtMs; sprays, mints and reopenings due inside land at their own instants.
@@ -140,9 +147,12 @@ private:
         int64 ProtectedUntilMs = 0;
         bool bInside = false;
         bool bCarrying = false;
+        bool bZone = false;
     };
     static bool Transition(TMap<FGuid, FMember>& Members, const FLDCaptureEvent& Event, bool bTimeOrdered, FString& Error);
     bool Evaluate(const FLDCaptureEventTime& At, const FGuid& Interrupted, FString& Error);
+    // 接盘: before a death inside the turf is reduced, its share of the victim's unfinished spray becomes the killer's floor.
+    void TakeOver(const FLDCaptureEvent& Event);
     // Applies the sprays, mints and reopenings due before Limit (at it too when bInclusive).
     bool Advance(int64 Limit, bool bInclusive, FString& Error);
     bool CompleteSpray(FString& Error);

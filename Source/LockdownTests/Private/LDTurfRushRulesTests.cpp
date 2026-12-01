@@ -246,6 +246,32 @@ bool FLDTurfDropTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 掏兜 (strength milestone): a knocked-down emblem falls at the carrier's feet and he cannot take it back before the regrab
+// lockout ends; anyone else can.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfKnockTest, "Lockdown.Rules.TurfRush.MilestoneKnock",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfKnockTest::RunTest(const FString& Parameters)
+{
+    FLDTurfRush Rules = TurfRules(*this);
+    const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
+    TArray<FLDTurfEvent> Events;
+    TArray<FGuid> Reached;
+    FString Error;
+    const FVector Spot(5000, 0, 0);
+    Rules.Mint(A, 1, Spot, 1000, Events);
+    TestFalse(TEXT("A knock on a body without an emblem does nothing"), Rules.Knock(B, Spot, 1500, 1500, Events));
+    TestTrue(TEXT("A knock drops the carried emblem"), Rules.Knock(A, Spot, 2000, 1500, Events) && !Rules.IsCarrying(A)
+        && Rules.GetEmblems().Num() == 1 && Rules.GetEmblems()[0].PositionCm.Equals(Spot));
+    Rules.Step(2100, {TurfSample(A, Spot, 0)}, Events, Reached, Error);
+    TestFalse(TEXT("The knocked carrier cannot take it back during the lockout"), Rules.IsCarrying(A));
+    Rules.Step(3500, {TurfSample(A, Spot, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("After the lockout he can"), Rules.IsCarrying(A));
+    Rules.Knock(A, Spot, 4000, 1500, Events);
+    Rules.Step(4100, {TurfSample(A, Spot, 0), TurfSample(B, Spot + FVector(50, 0, 0), 1)}, Events, Reached, Error);
+    TestTrue(TEXT("Another contender picks it up at once"), Rules.IsCarrying(B) && !Rules.IsCarrying(A));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfJudgementTest, "Lockdown.Rules.TurfRush.Judgement",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDTurfJudgementTest::RunTest(const FString& Parameters)

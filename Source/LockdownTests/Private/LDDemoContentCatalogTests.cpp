@@ -1363,7 +1363,7 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The token reads one stat of a single point"),
         PerPoint.bValue && PerPoint.bPerPoint && PerPoint.Field == LDDemoCardText::EField::Stat && PerPoint.Stat == S::APFlat);
     const FLDDemoStatBonus* Bonus = LDDemoCardText::FindPerPoint(*Brains, PerPoint);
-    TestTrue(TEXT("stat_brains answers its own per-point AP"), Bonus && Bonus->Stat == S::APFlat && Bonus->Amount == 600);
+    TestTrue(TEXT("stat_brains answers its own per-point AP"), Bonus && Bonus->Stat == S::APFlat && Bonus->Amount == 650);
     TestNull(TEXT("Another stat does not answer it"), LDDemoCardText::FindPerPoint(*Strength, PerPoint));
     TestNull(TEXT("An active's value set does not answer a per-point token"), LDDemoCardText::FindEffect(*First, PerPoint));
     for (const TCHAR* Bad : {TEXT("[per_point.amount]"), TEXT("[dash_boost.ratio]"), TEXT("[damage.cooldown_cut]"), TEXT("[cower.ratio]")})

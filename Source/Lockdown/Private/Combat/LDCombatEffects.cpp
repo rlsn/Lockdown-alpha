@@ -284,16 +284,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Evaluation.DeliveryScaleBp=Evaluation.DeliveryScaleBp*(10000-Monster->Skill.PassiveBp)/10000;
     }
     Evaluation.PackageScaleBp=Hit.PackageScaleBp;
-    // The thick-skin keystone takes its share off the next direct hostile hit of any kind (a basic or a skill), once per interval.
-    const bool bKeystoneGuardReady=Body->AttributeProjection.Keystones.bThickSkin
-        && NowMs>=Body->KeystoneThickSkinReadyAtMs && Hit.SourceEntity!=Body->Victim.EntityId
-        && (Hit.HitClass==ELDCombatHitClass::BasicPrimary || Hit.HitClass==ELDCombatHitClass::Ability)
-        && !Hit.bReflect && !Hit.bBurnTick && !Hit.bPeriodic && !Hit.bStatusSettle && !Hit.bRider;
-    if (bKeystoneGuardReady)
-    {
-        Evaluation.KeystoneGuardP2=Content->Get().Parameters.KeystoneThickSkinGuardP2;
-        Evaluation.KeystoneGuardCapBp=Content->Get().Parameters.KeystoneThickSkinGuardCapBp;
-    }
     const FLDDamageEvaluationResult Evaluated=LDTactical::EvaluateDamage(Evaluation,*Content);
     if (!Evaluated.IsSuccess())
     {
@@ -312,31 +302,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Damage.RemainingHPP2=Body->Resources.HpP2-Damage.HPLostP2;
         Damage.RemainingShieldP2=ShieldBeforeP2-Damage.ShieldAbsorbedP2;
     }
-    // #345 Batch 2.2: keystone_thick_skin 35% MaxHP stagger bleed gate (excess HP loss settles over 2.0s every 0.5s).
-    if (Body->AttributeProjection.Keystones.bThickSkin && Hit.SourceEntity!=Body->Victim.EntityId && !Hit.bStaggerBleed
-        && Body->Resources.MaxHpP2>0 && Content->Get().Parameters.KeystoneThickSkinBleedThresholdBp>0)
-    {
-        const FLDDemoContentParameters& P=Content->Get().Parameters;
-        const int64 CapP2=Body->Resources.MaxHpP2/10000*P.KeystoneThickSkinBleedThresholdBp
-            +Body->Resources.MaxHpP2%10000*P.KeystoneThickSkinBleedThresholdBp/10000;
-        if (CapP2>0 && Damage.HPLostP2>CapP2)
-        {
-            const int64 DeferredP2=Damage.HPLostP2-CapP2;
-            Damage.HPLostP2=CapP2;
-            Damage.OverkillP2=0;
-            Damage.RemainingHPP2=FMath::Max<int64>(0,Body->Resources.HpP2-CapP2);
-            const int32 Ticks=int32(FMath::Max<int64>(1,P.KeystoneThickSkinBleedMs/FMath::Max<int64>(1,P.KeystoneThickSkinBleedTickMs)));
-            FLDBodyCombatState::FStaggerBleed& Bleed=Body->StaggerBleeds.AddDefaulted_GetRef();
-            Bleed.RemainingP2=DeferredP2;
-            Bleed.TicksLeft=Ticks;
-            Bleed.IntervalMs=FMath::Max<int64>(1,P.KeystoneThickSkinBleedTickMs);
-            if (!LDMatchLifecycle::AddDurationMs(NowMs,Bleed.IntervalMs,Bleed.NextTickMs,Error)) { return false; }
-            Bleed.SourceBody=Hit.SourceBody;
-            Bleed.SourceEntity=Hit.SourceEntity;
-            Bleed.CreditOwner=Hit.CreditOwner;
-            Bleed.Source=Hit.Source;
-        }
-    }
     // A build card's bleed on a body that took the hit: the release's snapshot over its ticks, at most BleedMaxLayers.
     if (Hit.BleedTicks>0 && Hit.BleedIntervalMs>0 && !bProtected && Damage.RemainingHPP2>0)
     {
@@ -345,9 +310,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         const int64 ScaledP2=TotalP2/10000*Hit.DeliveryScaleBp+TotalP2%10000*Hit.DeliveryScaleBp/10000;
         if (ScaledP2>0)
         {
-            TArray<int32> Held;
-            for (int32 Index=0; Index<Body->StaggerBleeds.Num(); ++Index) { if (Body->StaggerBleeds[Index].bBuildBleed) { Held.Add(Index); } }
-            if (Held.Num()>=BleedMaxLayers) { Body->StaggerBleeds.RemoveAt(Held[0]); }
+            if (Body->StaggerBleeds.Num()>=BleedMaxLayers) { Body->StaggerBleeds.RemoveAt(0); }
             FLDBodyCombatState::FStaggerBleed& Bleed=Body->StaggerBleeds.AddDefaulted_GetRef();
             Bleed.RemainingP2=ScaledP2;
             Bleed.TicksLeft=Hit.BleedTicks;
@@ -357,15 +320,8 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             Bleed.SourceEntity=Hit.SourceEntity;
             Bleed.CreditOwner=Hit.CreditOwner;
             Bleed.Source=Hit.Source;
-            Bleed.bBuildBleed=true;
         }
     }
-    int64 KeystoneGuardReadyAtMs=Body->KeystoneThickSkinReadyAtMs;
-    if (Damage.KeystoneGuardCutP2>0
-        && !LDMatchLifecycle::AddDurationMs(NowMs,Content->Get().Parameters.KeystoneThickSkinIntervalMs,
-            KeystoneGuardReadyAtMs,Error))
-    { return false; }
-
     // Every fallible read of the hit is resolved before its first write.
     const bool bControllable=!bProtected && Damage.RemainingHPP2>0;
     const int64 StunMs=Hit.StunDurationMs;
@@ -443,13 +399,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     TArray<FGuid> BrokenLayerIds;
     const int32 BrokenLayers=Damage.ShieldAbsorbedP2>0 ? SpendShieldLayers(*Body,Damage.ShieldAbsorbedP2,&BrokenLayerIds) : 0;
     ++Body->Resources.Revision;
-    if (Damage.KeystoneGuardCutP2>0)
-    {
-        Body->KeystoneThickSkinReadyAtMs=KeystoneGuardReadyAtMs;
-        GrantMomentum(*Body,1000,ELDMomentumBook::Reaction);
-        if (!LDMatchLifecycle::AddDurationMs(NowMs,Content->Get().Parameters.KeystoneThickSkinSteadyMs,Body->KeystoneSteadyUntilMs,Error))
-        { return false; }
-    }
     const bool bShieldBroken=BrokenLayers>0
         || LDCombatMechanics::ShieldBroken(ShieldBeforeP2,Damage.RemainingShieldP2,Damage.ShieldAbsorbedP2);
     // A barrier emptied by this hit ends by the same timed-status rule as an expired one.
@@ -486,12 +435,10 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         if (bOut) { ControlMask|=LDCombatEffectsDetail::ControlBit(Kind); }
         return true;
     };
-    // The thick-skin steady window: slows miss and a knockback travels its share of the distance.
-    const bool bSteady=NowMs<Body->KeystoneSteadyUntilMs;
     if (bControllable)
     {
         bool bApplied=false;
-        if (Hit.AttackSlowBp>0 && Hit.AttackSlowMs>0 && !bSteady)
+        if (Hit.AttackSlowBp>0 && Hit.AttackSlowMs>0)
         {
             FLDCombatSlow Slow;
             Slow.EffectId=Hit.EffectId;
@@ -521,18 +468,11 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         // #198: the push stops at the first blocking geometry (ApplyKnockback); a wall adds no further control.
         if (Hit.KnockbackCm>0 && Hit.KnockbackMs>0)
         {
-            FLDCombatHit Push=Hit;
-            if (bSteady)
-            {
-                const int64 KeepBp=Content->Get().Parameters.KeystoneThickSkinKnockbackBp;
-                Push.KnockbackCm=Push.KnockbackCm*KeepBp/10000;
-                Push.KnockbackMs=FMath::Max<int64>(1,Push.KnockbackMs*KeepBp/10000);
-            }
-            if (Push.KnockbackCm>0 && !ApplyKnockback(*Actor,*Body,Push,NowMs,bApplied,Error)) { return false; }
+            if (!ApplyKnockback(*Actor,*Body,Hit,NowMs,bApplied,Error)) { return false; }
             bControlled|=bApplied;
             if (bApplied) { ControlMask|=LDCombatEffectsDetail::KnockbackBit; }
         }
-        if (Hit.SlowDurationMs>0 && Hit.SlowBp>0 && !bSteady && !Control(ELDControlKind::Slow,Hit.SlowDurationMs,Hit.SlowBp,bApplied))
+        if (Hit.SlowDurationMs>0 && Hit.SlowBp>0 && !Control(ELDControlKind::Slow,Hit.SlowDurationMs,Hit.SlowBp,bApplied))
         { return false; }
     }
     // #147: the shared breach and burn this hit (its payload, its card fire or its source's basic triggers) adds.
@@ -661,6 +601,14 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             && Body->Victim.Kind==ELDVictimKind::Contender && Body->Resources.MaxHpP2>0 && Damage.HPLostP2>0)
         {
             GrantMomentum(*Body,Damage.HPLostP2*100/Body->Resources.MaxHpP2*EmpowerP->DamagedPerPercentP2,ELDMomentumBook::Other);
+        }
+        // Stat milestones of a committed hostile hit: 挨揍来劲 on the body that took it, 回本 on the one that dealt it and
+        // 掏兜 on a third-step basic against a carrier (shield or not).
+        if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId && !IsIsolated(Hit.SourceEntity,*Body))
+        {
+            DamagedMomentum(*Body,Damage.DamageP2,true,NowMs);
+            if (!Hit.bReflect && !ReclaimOnDamage(*Source,Damage.HPLostP2,NowMs,Error)) { return false; }
+            NotePickpocket(*Source,Hit,NowMs);
         }
         // Skill branch riders of the release on each of its native direct hits.
         if (!bProtected && bNativeDirect && Hit.CastLedger && (!Hit.CastLedger->Riders.IsEmpty() || Hit.CastLedger->HitRefundBp>0)
@@ -1282,9 +1230,11 @@ bool ALDCombatDirector::RefreshTemporary(FLDBodyCombatState& Body, ALDCharacter*
 bool ALDCombatDirector::InstallBodyProjection(FLDBodyCombatState& Body, ALDCharacter* Actor,
     const FLDAttributeProjection& Projection, int64 NowMs, FString& Error)
 {
+    const FLDMilestoneTiers Before=Body.BuildProjection.Milestones;
     Body.BuildProjection=Projection;
     Body.AttributeProjection=Projection;
     Body.AppliedTemporary={};
+    if (Before!=Projection.Milestones) { DropLostMilestones(Body,Before,NowMs); }
     return RefreshTemporary(Body,Actor,NowMs,Error);
 }
 
@@ -1391,18 +1341,7 @@ bool ALDCombatDirector::RegenerateBodies(const LDTactical::FOutOfCombatRecovery&
         Pools.HpMicroP2=Body.HpRegenMicroP2;
         // D21: every contender recovers out of combat; camp members heal only by their reset.
         const bool bContender=Body.Victim.Kind==ELDVictimKind::Contender;
-        // The physique keystone: recovery starts sooner out of combat; heal-to-shield exclusively owns KeystonePhysiqueReadyAtMs.
-        const bool bPhysique=bContender && Body.AttributeProjection.Keystones.bPhysique;
-        LDTactical::FOutOfCombatRecovery BodyRecovery=Recovery;
-        if (bPhysique)
-        {
-            const FLDDemoContentSnapshot* Content=Catalog();
-            if (!Content) { Error=TEXT("The physique keystone requires the approved Demo content."); return false; }
-            const FLDDemoContentParameters& Parameters=Content->Get().Parameters;
-            const int64 CutBp=Parameters.KeystonePhysiqueOutOfCombatCutBp;
-            BodyRecovery.DelayMs-=BodyRecovery.DelayMs/10000*CutBp+BodyRecovery.DelayMs%10000*CutBp/10000;
-        }
-        if (!LDTactical::SettleRegen(Body.AttributeProjection,bContender ? &BodyRecovery : nullptr,Body.LastCombatAtMs,FromMs,NowMs,
+        if (!LDTactical::SettleRegen(Body.AttributeProjection,bContender ? &Recovery : nullptr,Body.LastCombatAtMs,FromMs,NowMs,
             Pools,Error))
         {
             Error=FString::Printf(TEXT("Regeneration of %s failed: %s"),*Body.Victim.EntityId.ToString(),*Error);

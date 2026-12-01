@@ -33,7 +33,7 @@ struct FLDBreakoutPreset
     const TCHAR* Label = nullptr;
     TArray<FLDBreakoutSkill> Skills;
     TArray<FLDBreakoutCard> Cards;
-    // The sample's own keystone stat (the AI goal's first keystone, spec §13), None for none.
+    // The sample's own milestone stat (the AI goal's primary stat, spec §13), None for none.
     const TCHAR* Stat = nullptr;
     int32 StatPoints = 0;
     // A DEV cooldown haste term (P2), 0 for none.
@@ -52,7 +52,7 @@ namespace LDBreakoutPresets
     LOCKDOWN_API const FLDBreakoutPreset* Find(FName Id);
     // Whether Card belongs to Preset (any copy).
     LOCKDOWN_API bool HasCard(const FLDBreakoutPreset& Preset, FName Card);
-    // The preset as a max-level build from the match start: its deliveries in Q/W/E order, its keystone stat and allocation
+    // The preset as a max-level build from the match start: its deliveries in Q/W/E order, its milestone stat and allocation
     // spent, every card received and installed in order.
     // OutXP is the cumulative XP of that level. False with Error when the catalog does not hold a named id or the result is
     // not a valid build.

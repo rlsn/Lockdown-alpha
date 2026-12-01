@@ -352,18 +352,20 @@ inline constexpr TCHAR BlueprintExport[]=TEXT("导出文件");
 inline constexpr TCHAR BlueprintOpenFolder[]=TEXT("打开所在文件夹");
 inline constexpr TCHAR BlueprintImport[]=TEXT("导入查看");
 
-// 交互丝滑度提示与关键石名称（#331）
+// 交互丝滑度提示与属性档位名称（APP_SPEC §4）：五维各三档，按设计顺序（体格、脸皮、力道、脑力、身手）。
 inline FString DeathWorkshopPrompt(const FString& Key){return FString::Printf(TEXT("构筑 [%s]"),*Key);}
 inline constexpr TCHAR ReplacePickPrompt[]=TEXT("构筑已满，点一张已装的牌替换它");
-inline const TCHAR* KeystoneName(FName StatId)
+inline const TCHAR* MilestoneName(int32 StatIndex,int32 Tier)
 {
-    if(StatId==TEXT("stat_physique")){return TEXT("回血成盾");}
-    if(StatId==TEXT("stat_thick_skin")){return TEXT("硬骨头");}
-    if(StatId==TEXT("stat_strength")){return TEXT("破竹势");}
-    if(StatId==TEXT("stat_brains")){return TEXT("省流大师");}
-    if(StatId==TEXT("stat_agility")){return TEXT("顺步追击");}
-    return TEXT("关键石");
+    static constexpr const TCHAR* Names[5][3]={
+        {TEXT("存粮"),TEXT("回本"),TEXT("接盘")},
+        {TEXT("挨揍来劲"),TEXT("千层"),TEXT("盾在人在")},
+        {TEXT("补刀"),TEXT("抢拍"),TEXT("掏兜")},
+        {TEXT("摸底"),TEXT("分期"),TEXT("画地")},
+        {TEXT("游斗"),TEXT("里程"),TEXT("跑没影")}};
+    return StatIndex>=0&&StatIndex<5&&Tier>=1&&Tier<=3?Names[StatIndex][Tier-1]:TEXT("");
 }
+inline constexpr const TCHAR* MilestoneTierWords[]={TEXT(""),TEXT("一档"),TEXT("二档"),TEXT("三档")};
 
 inline constexpr TCHAR CopyRoomAddress[]=TEXT("复制房间地址");
 inline constexpr TCHAR RestReadyCommit[]=TEXT("准备完毕");

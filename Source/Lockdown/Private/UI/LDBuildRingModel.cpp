@@ -142,7 +142,11 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
     View.Installed=Storage.Installed;
     View.Capacity=Storage.Capacity;
     View.Unspent=In.Unspent;
-    View.Keystone=int32(Content->Parameters.KeystoneThresholdPoints);
+    for(int32 Tier=1;Tier<=LDMilestones::TopTier;++Tier)
+    {
+        View.TierPoints[Tier-1]=int32(LDMilestones::Threshold(Content->Parameters.Milestone,Tier));
+    }
+    const LDMilestones::FStatPoints Own=LDHUD::OwnMilestonePoints(*Progression,*Content);
     View.Fresh=Storage.Fresh;
     View.Rerolls=Progression->CardRerolls;
 
@@ -206,7 +210,12 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         const LDHUD::FStatRowView Row=LDHUD::StatRow(*Stats[Index],Points,Content);
         FStat& Stat=View.Stats.AddDefaulted_GetRef();
         Stat.Id=Id;Stat.Name=Row.Name;Stat.IconId=Row.IconId;Stat.Points=Points;
-        Stat.bKeystone=View.Keystone>0&&Points>=View.Keystone;
+        ELDMilestoneStat Milestone=ELDMilestoneStat::Count;
+        if(LDMilestones::StatOf(Stats[Index]->GetNativeId(),Milestone))
+        {
+            Stat.CardPoints=Own.Of(Milestone)-LDHUD::StatPointsOf(*Progression,Id);
+            Stat.Tier=LDMilestones::TierFor(Content->Parameters.Milestone,Points+Stat.CardPoints);
+        }
     }
     // Each stat's attributes with the own projection's final values (an attribute the projection lacks is left out).
     if(In.Attributes)

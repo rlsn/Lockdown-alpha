@@ -573,10 +573,12 @@ namespace LDOpponentPolicy
     // IgnoreSerial (an installed copy) is left out of that count. A card without a place now (CardTarget) scores -1.
     LOCKDOWN_API double PassiveGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
         uint16 IgnoreSerial = 0);
-    // Every unspent point (at most 255 per stat in one command), each to the stat with the fewest points among the relevant
-    // set: physique and thick skin always; strength when a Q/W/E skill or the basic attack scales with AD; brains when a
-    // Q/W/E skill scales with AP. Ties go to the stats' design order, which also orders the counts; false without unspent points.
-    // A breakout Goal naming a stat makes it relevant and the primary keystone.
+    // Every unspent point (at most 255 per stat in one command). The relevant set: physique and thick skin always; strength
+    // when a Q/W/E skill or the basic attack scales with AD; brains when a Q/W/E skill scales with AP. The primary stat is
+    // brought to its second milestone tier, then the secondary to its second, then the primary to its top tier (installed
+    // cards' points count, LDMilestones); the rest go each to the relevant stat with the fewest points. Ties go to the stats'
+    // design order, which also orders the counts; false without unspent points. A breakout Goal naming a stat makes it
+    // relevant and the primary stat.
     LOCKDOWN_API bool AllocatePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, TArray<uint8>& Out,
         FString& Error, FName Goal = NAME_None);
     // #198 rest respec: some allocated point sits in a stat outside AllocatePoints' relevant set (after a delivery change or a
@@ -591,8 +593,8 @@ namespace LDOpponentPolicy
     // Rest shop funded by a respec (B02 A13): when the shop holds the build-card offer or a shelf card SelectShopBuy would
     // want (or one of the breakout goal), in SelectShopBuy's order, that the unspent points miss but
     // the spare allocated points cover, the single points back that close the gap (Out: one count per stat in design
-    // order). Spare points never break a keystone: a stat keeps its threshold once it reaches it and the primary and
-    // secondary keystone stats keep every point toward it; the other stats give first, the largest first. False when
+    // order). Spare points never cost a reached milestone tier: a stat keeps the points of its reached tier, the primary and
+    // secondary stats keep every point below their top tier; stats without a tier give first, the largest first. False when
     // something is affordable already (SelectShopBuy buys it) or nothing qualifies.
     LOCKDOWN_API bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal,
         TArray<uint8>& Out, FString& Error);

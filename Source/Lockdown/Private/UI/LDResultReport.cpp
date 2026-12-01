@@ -62,7 +62,10 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     Seats.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;Sources.Reset();Phases.Reset();StatNames.Reset();
     const TArray<const FLDDemoStatDefinition*> Stats=Content?Content->StatsInDesignOrder():TArray<const FLDDemoStatDefinition*>();
     for(const FLDDemoStatDefinition* Stat:Stats){StatNames.Add(LDHUD::ContentName(Content,Stat->Id));}
-    Keystone=Content&&Content->Parameters.KeystoneThresholdPoints>0?int32(Content->Parameters.KeystoneThresholdPoints):18;
+    for(int32 Tier=1;Tier<=LDMilestones::TopTier;++Tier)
+    {
+        TierPoints[Tier-1]=Content?int32(LDMilestones::Threshold(Content->Parameters.Milestone,Tier)):0;
+    }
     Catalog=Content;
     int32 SeatNow=INDEX_NONE;
     const auto Icon=[this,Content,&SeatNow](FName Id,EItem Kind,uint8 Level)
@@ -370,20 +373,25 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             Text(Layer+2,FString::Printf(TEXT("交付 %d"),Column.Value->TurfScore),Label(18.f,false),At(Column.Key,ModY+25.f),
                 Column.Value->TurfScore>0?LDBroadcast::White:LDBroadcast::Mute);
         }
-        // The stat points: the own (orange) over the other's (gold or white), against the keystone line.
+        // The allocated stat points: the own (orange) over the other's (gold or white), against the three milestone lines.
         for(int32 Stat=0;Stat<StatNames.Num();++Stat)
         {
             const float Y=640.f+Stat*40.f;
             Text(Layer+2,StatNames[Stat],Label(20.f,false),At(1262.f,Y+12.f),LDBroadcast::White);
             const FBox2D Track=Box(1350.f,Y+2.f,1730.f,Y+22.f);
             LDBroadcastPaint::Block(P,Layer+2,Track,LDBroadcast::Ink);
-            const float Mark=LDBroadcastPaint::BarX(Track,float(Keystone)/22.f);
-            LDBroadcastPaint::Block(P,Layer+3,FBox2D(FVector2D(Mark-1.f*S,Track.Min.Y),FVector2D(Mark+1.f*S,Track.Max.Y)),LDBroadcast::White.CopyWithNewOpacity(.35f));
+            const float TopPoints=float(FMath::Max(1,TierPoints[LDMilestones::TopTier-1]));
+            for(const int32 Need:TierPoints)
+            {
+                if(Need<=0){continue;}
+                const float Mark=LDBroadcastPaint::BarX(Track,float(Need)/TopPoints);
+                LDBroadcastPaint::Block(P,Layer+3,FBox2D(FVector2D(Mark-1.f*S,Track.Min.Y),FVector2D(Mark+1.f*S,Track.Max.Y)),LDBroadcast::White.CopyWithNewOpacity(.35f));
+            }
             const int32 Mine=Own&&Own->Points.IsValidIndex(Stat)?Own->Points[Stat]:0;
             const int32 Theirs=Other&&Other->Points.IsValidIndex(Stat)?Other->Points[Stat]:0;
             const float Mid=float(Track.GetCenter().Y);
-            LDBroadcastPaint::Block(P,Layer+3,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,Mine/22.f),Mid-1.f*S)),LDBroadcast::Orange);
-            LDBroadcastPaint::Block(P,Layer+3,FBox2D(FVector2D(Track.Min.X,Mid+1.f*S),FVector2D(LDBroadcastPaint::BarX(Track,Theirs/22.f),Track.Max.Y)),
+            LDBroadcastPaint::Block(P,Layer+3,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,FMath::Min(1.f,Mine/TopPoints)),Mid-1.f*S)),LDBroadcast::Orange);
+            LDBroadcastPaint::Block(P,Layer+3,FBox2D(FVector2D(Track.Min.X,Mid+1.f*S),FVector2D(LDBroadcastPaint::BarX(Track,FMath::Min(1.f,Theirs/TopPoints)),Track.Max.Y)),
                 Other&&Other->bWinner?LDBroadcast::Gold:LDBroadcast::White);
             Text(Layer+3,FString::FromInt(Mine),Figure(26.f),At(1790.f,Y+12.f),LDBroadcast::Orange,FVector2D(1.,.5));
             Text(Layer+3,FString::FromInt(Theirs),Figure(26.f),At(1836.f,Y+12.f),Other&&Other->bWinner?LDBroadcast::Gold:LDBroadcast::White,FVector2D(1.,.5));

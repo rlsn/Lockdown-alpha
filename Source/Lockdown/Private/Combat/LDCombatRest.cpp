@@ -226,7 +226,8 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
         Body.LastShieldGrantP2=0;
         ++Body.Resources.Revision;
     }
-    Body.KeystoneStrengthTargetReadyAtMs.Reset();
+    // Milestone state of the old phase: reclaimable HP, dash mileage and pickpocket stacks (the shields went above).
+    ClearMilestoneState(Body);
     Body.WaveAfterExemptChainId.Invalidate();
     ++Body.StateRevision;
     MarkViewChanged(Body.Victim.EntityId);

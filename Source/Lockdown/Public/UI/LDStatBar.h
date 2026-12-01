@@ -35,7 +35,7 @@ public:
     void Present(const FLDProgressionView* View,uint32 Match,uint32 Life,LDProgression::EMatchStage Stage,ELDLifePhase LifePhase,
         const FLDDemoContentDefinitions* Content,const TArray<FLDCombatAttributeRowView>& Attributes,bool bShown,
         const FLDDemoContentSnapshot* ContentSnapshot=nullptr,const FLDCombatOwnerView* Combat=nullptr);
-    // The "+" of the stat at Index (design order): queues points (Shift=+5, Ctrl=to 18 keystone when Count<=0) and coalesces
+    // The "+" of the stat at Index (design order): queues points (Shift=+5, Ctrl=to its next milestone tier when Count<=0) and coalesces
     // rapid bursts within 120ms. False with a toast when refused locally (no data, closed stage, no unspent point left).
     bool Allocate(int32 Index,int32 RequestedCount=0);
     // Whether Allocate(Index) would queue a point now; no notice (the held "+" asks before each repeat).
@@ -116,6 +116,8 @@ private:
     double AwaitSince=0;
     double LastBatchSentAt=-1.;
     int32 ResolveAllocateStep(int32 Index) const;
+    // The stat's milestone points at Allocated: those plus its installed cards' points.
+    int32 MilestonePoints(int32 Index,int32 Allocated) const;
     int32 ResolveRefundStep(int32 Index) const;
     bool Usable() const;
     int64 Available() const;

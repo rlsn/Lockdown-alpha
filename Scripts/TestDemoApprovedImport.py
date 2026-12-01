@@ -183,11 +183,11 @@ CRAFT_EFFECTS = {
 }
 # #198 five point-bought stats: native id and the bonuses of one point.
 STAT_POINTS = {
-    "stat_physique": (27, {"MaxHPFlat": 70, "HPRegenFlat": r(".08")}),
+    "stat_physique": (27, {"MaxHPFlat": 54, "HPRegenFlat": r(".06")}),
     "stat_thick_skin": (28, {"ResistFlat": r("3.5")}),
-    "stat_strength": (29, {"ADFlat": r("3.5"), "CritChanceBonusRatio": r(".006")}),
-    "stat_brains": (30, {"APFlat": 6, "CooldownHasteFlat": 1, "MomentumRegenFlat": r(".06")}),
-    "stat_agility": (31, {"AttackSpeedBonusRatio": r(".02"), "MoveSpeedBonusRatio": r(".005")}),
+    "stat_strength": (29, {"ADFlat": r("3.8"), "CritChanceBonusRatio": r(".0065")}),
+    "stat_brains": (30, {"APFlat": r("6.5"), "CooldownHasteFlat": 1, "MomentumRegenFlat": r(".06")}),
+    "stat_agility": (31, {"AttackSpeedBonusRatio": r(".035"), "MoveSpeedBonusRatio": r(".006")}),
 }
 
 
@@ -403,22 +403,15 @@ class ApprovedDemoData(unittest.TestCase):
             ("COMBAT.BreachPerStack", "points", "3"), ("COMBAT.BreachSec", "ms", "4"),
             ("COMBAT.BurnPerSec", "points", "4.5"), ("COMBAT.BurnAPRatioPerSec", "ratio", ".03"),
             ("COMBAT.BurnTickSec", "ms", ".5"), ("COMBAT.BurnSec", "ms", "3"),
-            ("COMBAT.KeystonePhysiqueHealToShieldRatio", "ratio", ".5"),
-            ("COMBAT.KeystonePhysiqueOutOfCombatCut", "ratio", ".5"),
-            ("COMBAT.KeystonePhysiqueShieldMaxHPRatio", "ratio", ".12"),
-            ("COMBAT.KeystonePhysiqueShieldDurationSec", "ms", "4"),
-            ("COMBAT.KeystonePhysiqueIntervalSec", "ms", "4"),
-            ("COMBAT.KeystoneAgilityDashCooldownCut", "ratio", ".4"),
-            ("COMBAT.KeystoneThickSkinGuardPoints", "points", "45"),
-            ("COMBAT.KeystoneThickSkinGuardCapRatio", "ratio", ".22"),
-            ("COMBAT.KeystoneThickSkinIntervalSec", "ms", "5"), ("COMBAT.KeystoneThickSkinSteadySec", "ms", "1.5"), ("COMBAT.KeystoneThickSkinKnockbackRatio", "ratio", ".5"),
-            ("COMBAT.KeystoneThickSkinBleedThresholdRatio", "ratio", ".35"), ("COMBAT.KeystoneThickSkinBleedSec", "ms", "2"), ("COMBAT.KeystoneThickSkinBleedTickSec", "ms", ".5"),
-            ("COMBAT.KeystoneStrengthDamageRatio", "ratio", ".14"),
-            ("COMBAT.KeystoneBrainsMomentumRefundRatio", "ratio", ".3"),
-            ("COMBAT.KeystoneBrainsReactionMomentum", "momentum", "15"), ("COMBAT.KeystoneBrainsCooldownCutSec", "ms", "1"),
-            ("COMBAT.KeystoneAgilityDamageBase", "points", "35"),
-            ("COMBAT.KeystoneAgilityADRatio", "ratio", ".45"),
-            ("COMBAT.KeystoneAgilityEmpowerDurationSec", "ms", "3"), ("COMBAT.KeystoneAgilityMoveSpeedRatio", "ratio", ".25"),
+            ("MILESTONE.StockpileShieldMaxHPRatio", "ratio", ".2"), ("MILESTONE.DamagedMomentumRatio", "ratio", ".75"),
+            ("MILESTONE.DamagedMomentumIntervalSec", "ms", ".5"), ("MILESTONE.FinisherHPRatio", "ratio", ".15"),
+            ("MILESTONE.ScoutRefreshSec", "ms", "3"), ("MILESTONE.LeashRegainRatio", "ratio", ".1"), ("MILESTONE.ReclaimSec", "ms", "4"),
+            ("MILESTONE.LayersCapBaseRatio", "ratio", ".3"), ("MILESTONE.LayersCapPerResistRatio", "ratio", ".001"),
+            ("MILESTONE.LayersCapMaxRatio", "ratio", ".5"), ("MILESTONE.InstallmentSecPerMomentum", "ms", ".1"),
+            ("MILESTONE.MileageDistanceCm", "cm", "450"), ("MILESTONE.MileageCooldownCutSec", "ms", "1"),
+            ("MILESTONE.TakeoverSprayRatio", "ratio", ".75"), ("MILESTONE.HoldShieldMaxHPRatio", "ratio", ".075"),
+            ("MILESTONE.PickpocketWindowSec", "ms", "4"), ("MILESTONE.PickpocketRegrabSec", "ms", "1.5"),
+            ("MILESTONE.GhostDelaySec", "ms", "4"),
             # #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
             ("COMBAT.WetSec", "ms", "4"), ("COMBAT.WetSlow", "ratio", ".15"),
             ("COMBAT.ReactionBase", "points", "30"), ("COMBAT.ReactionPerLevel", "points", "4"),
@@ -490,7 +483,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("DAILY.Count", 2), ("DAILY.RainPuddles", 6), ("DAILY.RumorLeaders", 2), ("AFFIX.FridgePoints", 1),
             ("AFFIX.BonusPoints", 2), ("AFFIX.AuditSkillPointsMax", 1), ("AFFIX.AuditPoints", 1), ("EXPLORE.LockerCount", 4),
             ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2),
-            ("GROWTH.KeystoneThresholdPoints", 18),
+            ("GROWTH.MilestoneTier1Points", 13), ("GROWTH.MilestoneTier2Points", 26), ("GROWTH.MilestoneTier3Points", 39),
+            ("MILESTONE.PickpocketStacks", 3),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
             ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 2), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
             ("CARDS.RerollsPerRest", 1),

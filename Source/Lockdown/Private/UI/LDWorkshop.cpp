@@ -67,7 +67,7 @@ constexpr float GroupHead=24.f;        // a library or detail group's heading
 constexpr float RingHub=39.f;          // the field marking menu's centre hub
 constexpr float RingInner=68.f;        // generous negative-space moat outside the hub
 constexpr float RingOuter=154.f;       // sleek annular outer rim (no pizza-slice wedge)
-constexpr float RingArcRadius=164.f;   // single minimalist keystone progress arc outside each sector
+constexpr float RingArcRadius=164.f;   // single milestone progress arc outside each sector, ticked at the three tiers
 constexpr float RingEdgePad=28.f;      // viewport clamp padding outside RingOuter
 // The ring's hover detail (design px; rows scale with text): padding, row heights and the rule's wrap width.
 constexpr float CalloutPadX=16.f;
@@ -82,7 +82,7 @@ constexpr int32 RingBurst=5;           // a right click on a wedge
 constexpr double RingOpenTime=.115;    // cursor-outward bloom
 constexpr double RingCloseTime=.082;   // inward collapse on key release
 constexpr double RingConfirmTime=.22;  // server-confirmed point pop & arc shimmer
-constexpr double RingKeystoneTime=.48; // restrained keystone unlock wave
+constexpr double RingTierTime=.48;     // restrained milestone unlock wave
 constexpr double FlyTime=.8;           // arriving points' flight to the chip, then the chip's flash
 constexpr double FlashTime=.35;
 // Motion (seconds): the wings slide in from their edges and the batches deal; nothing holds back a click or a key.
@@ -490,7 +490,7 @@ bool ULDWorkshop::IsRingAnimating() const
         if(RingHover.IsValidIndex(Index)&&RingHover[Index]>.005f&&RingHover[Index]<.995f){return true;}
         if(RingShownPoints.IsValidIndex(Index)&&!FMath::IsNearlyEqual(RingShownPoints[Index],float(ConfirmedStatPoints(Index)),.02f)){return true;}
         if(RingConfirmAt.IsValidIndex(Index)&&RingConfirmAt[Index]>=0.&&Now-RingConfirmAt[Index]<RingConfirmTime){return true;}
-        if(RingKeystoneAt.IsValidIndex(Index)&&RingKeystoneAt[Index]>=0.&&Now-RingKeystoneAt[Index]<RingKeystoneTime){return true;}
+        if(RingTierAt.IsValidIndex(Index)&&RingTierAt[Index]>=0.&&Now-RingTierAt[Index]<RingTierTime){return true;}
     }
     return false;
 }
@@ -502,15 +502,39 @@ int32 ULDWorkshop::ConfirmedStatPoints(int32 Stat) const
     const int32 Acked=(RingAckRevision!=0&&View0.BuildRevision<RingAckRevision&&RingAckBonus.IsValidIndex(Stat))?RingAckBonus[Stat]:0;
     return FMath::Max(0,Base+Acked);
 }
+int32 ULDWorkshop::ConfirmedTier(int32 Stat) const
+{
+    if(!Ring.Stats.IsValidIndex(Stat)||!Latest.Content){return 0;}
+    return LDMilestones::TierFor(Latest.Content->Parameters.Milestone,ConfirmedStatPoints(Stat)+Ring.Stats[Stat].CardPoints);
+}
+FString ULDWorkshop::LostMilestones(const LDMilestones::FStatPoints& After) const
+{
+    if(!Latest.Content||!View0.bValid){return FString();}
+    return LDHUD::MilestoneShift(Latest.Content->Parameters.Milestone,LDHUD::OwnMilestonePoints(View0,*Latest.Content),After,false);
+}
+bool ULDWorkshop::ConfirmLoss(FName Action,const FString& Lost,const TCHAR* Verb)
+{
+    // A change that loses a milestone tier asks once more: the first click names the tiers, a second one within the window
+    // commits it.
+    constexpr double ConfirmWindow=4.;
+    const double Now=UiNow();
+    if(Lost.IsEmpty()||(ArmedLoss==Action&&Now-ArmedLossAt<=ConfirmWindow)){ArmedLoss=NAME_None;ArmedLossAt=-1.;return true;}
+    ArmedLoss=Action;
+    ArmedLossAt=Now;
+    Tell(FString::Printf(TEXT("将失去%s · 再点一次%s"),*Lost,Verb));
+    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+    return false;
+}
 int32 ULDWorkshop::RingAllocateStep(int32 Stat) const
 {
     if(!Ring.Stats.IsValidIndex(Stat)||Ring.Unspent<=0){return 1;}
     const FModifierKeysState Mods=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetModifierKeys():FModifierKeysState();
-    const int32 Threshold=FMath::Max(1,Ring.Keystone);
-    const int32 Current=Ring.Stats[Stat].Points;
     if(Mods.IsControlDown())
     {
-        const int32 Needed=Threshold>Current?Threshold-Current:1;
+        // Up to the stat's next milestone tier (installed cards' points count).
+        const int32 Total=Ring.Stats[Stat].Points+Ring.Stats[Stat].CardPoints;
+        const int32 Next=Ring.TierPoints[FMath::Clamp(Ring.Stats[Stat].Tier,0,LDMilestones::TopTier-1)];
+        const int32 Needed=Next>Total?Next-Total:1;
         return int32(FMath::Min<int64>(Ring.Unspent,Needed));
     }
     if(Mods.IsShiftDown()){return int32(FMath::Min<int64>(Ring.Unspent,RingBurst));}
@@ -538,28 +562,28 @@ void ULDWorkshop::AllocationApplied(const FLDBuildReceipt& Receipt)
     const int32 Count=Ring.Stats.Num();
     if(Count<=0||Receipt.PointsSpent.Num()!=Count){return;}
     RingConfirmAt.SetNum(Count);
-    RingKeystoneAt.SetNum(Count);
+    RingTierAt.SetNum(Count);
+    RingKnownTiers.SetNumZeroed(Count);
     RingAckBonus.SetNumZeroed(Count);
     if(Receipt.Header.Revisions.bHasBuild&&Receipt.Header.Revisions.BuildRevision>View0.BuildRevision)
     {
         RingAckRevision=FMath::Max<uint64>(RingAckRevision,Receipt.Header.Revisions.BuildRevision);
         for(int32 Stat=0;Stat<Count;++Stat){RingAckBonus[Stat]+=int32(Receipt.PointsSpent[Stat]);}
     }
-    const int32 Threshold=FMath::Max(1,Ring.Keystone);
-    bool bUnlockedKeystone=false;
+    bool bUnlockedTier=false;
     for(int32 Stat=0;Stat<Count;++Stat)
     {
         if(Receipt.PointsSpent[Stat]==0){continue;}
         RingConfirmAt[Stat]=Now;
-        const uint8 Bit=uint8(1u<<Stat);
-        if(Stat<8&&ConfirmedStatPoints(Stat)>=Threshold&&(RingKnownKeystones&Bit)==0)
+        const int32 Tier=ConfirmedTier(Stat);
+        if(Tier>RingKnownTiers[Stat])
         {
-            RingKnownKeystones|=Bit;
-            RingKeystoneAt[Stat]=Now;
-            bUnlockedKeystone=true;
+            RingKnownTiers[Stat]=uint8(Tier);
+            RingTierAt[Stat]=Now;
+            bUnlockedTier=true;
         }
     }
-    if(bUnlockedKeystone){LDWidgets::PlayCue(this,ELDAudioCue::UIMedalFuse);}
+    if(bUnlockedTier){LDWidgets::PlayCue(this,ELDAudioCue::UIMedalFuse);}
 }
 
 void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
@@ -569,8 +593,8 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     {
         RingStateMatch=Input.Match;
         bRingLatched=false;RingAnchorRaw=FVector2D(-1.,-1.);RingOpenLinear=0.f;
-        RingHover.Reset();RingShownPoints.Reset();RingConfirmAt.Reset();RingKeystoneAt.Reset();RingAckBonus.Reset();
-        RingAckRevision=0;RingKnownKeystones=0;bRingPointsSeeded=false;RingHubConfirmAt=-1.;LastHoveredRingStat=INDEX_NONE;
+        RingHover.Reset();RingShownPoints.Reset();RingConfirmAt.Reset();RingTierAt.Reset();RingAckBonus.Reset();
+        RingAckRevision=0;RingKnownTiers.Reset();bRingPointsSeeded=false;RingHubConfirmAt=-1.;LastHoveredRingStat=INDEX_NONE;
     }
     // Points that arrive on the field fly from the own character to the chip: the earned total's rise, so an allocation in
     // the same view never hides a grant (a sale opens no flight: the page is open then).
@@ -616,40 +640,31 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     if(Ring.bValid&&!Ring.Stats.IsEmpty())
     {
         const int32 Count=Ring.Stats.Num();
-        const int32 Threshold=FMath::Max(1,Ring.Keystone);
-        const int32 OldHover=RingHover.Num(),OldConfirm=RingConfirmAt.Num(),OldKeystone=RingKeystoneAt.Num();
+        const int32 OldHover=RingHover.Num(),OldConfirm=RingConfirmAt.Num(),OldTier=RingTierAt.Num();
         RingHover.SetNumZeroed(Count);
         RingConfirmAt.SetNum(Count);for(int32 Index=OldConfirm;Index<Count;++Index){RingConfirmAt[Index]=-1.;}
-        RingKeystoneAt.SetNum(Count);for(int32 Index=OldKeystone;Index<Count;++Index){RingKeystoneAt[Index]=-1.;}
+        RingTierAt.SetNum(Count);for(int32 Index=OldTier;Index<Count;++Index){RingTierAt[Index]=-1.;}
+        RingKnownTiers.SetNumZeroed(Count);
         RingAckBonus.SetNumZeroed(Count);
         if(!bRingPointsSeeded||RingShownPoints.Num()!=Count||OldHover!=Count)
         {
             RingShownPoints.SetNum(Count);
-            RingKnownKeystones=0;
             for(int32 Stat=0;Stat<Count;++Stat)
             {
-                const int32 Confirmed=ConfirmedStatPoints(Stat);
-                RingShownPoints[Stat]=float(Confirmed);
-                if(Stat<8&&Confirmed>=Threshold){RingKnownKeystones|=uint8(1u<<Stat);}
+                RingShownPoints[Stat]=float(ConfirmedStatPoints(Stat));
+                RingKnownTiers[Stat]=uint8(ConfirmedTier(Stat));
             }
             bRingPointsSeeded=true;
         }
         else
         {
+            // A tier reached waves once; a tier lost (a respec, an uninstall) is simply forgotten.
             const double Now=UiNow();
-            for(int32 Stat=0;Stat<Count&&Stat<8;++Stat)
+            for(int32 Stat=0;Stat<Count;++Stat)
             {
-                const uint8 Bit=uint8(1u<<Stat);
-                const int32 Confirmed=ConfirmedStatPoints(Stat);
-                if(Confirmed>=Threshold&&(RingKnownKeystones&Bit)==0)
-                {
-                    RingKnownKeystones|=Bit;
-                    RingKeystoneAt[Stat]=Now;
-                }
-                else if(Confirmed<Threshold)
-                {
-                    RingKnownKeystones&=uint8(~Bit);
-                }
+                const int32 Tier=ConfirmedTier(Stat);
+                if(Tier>RingKnownTiers[Stat]){RingTierAt[Stat]=Now;}
+                RingKnownTiers[Stat]=uint8(Tier);
             }
         }
     }
@@ -1195,8 +1210,8 @@ void ULDWorkshop::LayoutCard()
             {
                 MaxW=FMath::Max(MaxW,WidthOf(Row.Amount,AmtFont)+9.f*U+WidthOf(Row.Label,LblFont));
             }
-            MaxW=FMath::Max(MaxW,WidthOf(Callout.KeystoneHead,KsFont));
-            const TArray<FString> RuleLines=Callout.KeystoneRule.IsEmpty()?TArray<FString>():LDRingPaint::Wrap(Callout.KeystoneRule,RuleFont,CalloutRuleWrap*U,2);
+            MaxW=FMath::Max(MaxW,WidthOf(Callout.MilestoneHead,KsFont));
+            const TArray<FString> RuleLines=Callout.MilestoneRule.IsEmpty()?TArray<FString>():LDRingPaint::Wrap(Callout.MilestoneRule,RuleFont,CalloutRuleWrap*U,2);
             for(const FString& Line:RuleLines){MaxW=FMath::Max(MaxW,WidthOf(Line,RuleFont));}
             // The spine and its gap sit before the text: half a pad plus 12 px.
             const float W=FMath::Clamp(MaxW+(CalloutPadX*1.5f+12.f)*U,190.f*U,300.f*U);
@@ -1712,8 +1727,16 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     {
         if(!Ring.Hosts.IsValidIndex(Hit.Host)||!Ring.Hosts[Hit.Host].Cards.IsValidIndex(Hit.Index)||!Cards){return;}
         if(Held&&!bRight){Click(FHit{EHit::Row,Hit.Host,INDEX_NONE},false);return;}
-        // Without a card in hand a click takes one copy back to the library.
-        Cards->DropInStorage(Ring.Hosts[Hit.Host].Cards[Hit.Index].Keys.Last());
+        // Without a card in hand a click takes one copy back to the library (asking once more when a milestone tier goes).
+        const FName Key=Ring.Hosts[Hit.Host].Cards[Hit.Index].Keys.Last();
+        if(Latest.Content&&View0.bValid)
+        {
+            LDMilestones::FStatPoints After=LDHUD::OwnMilestonePoints(View0,*Latest.Content);
+            ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+            if(LDMilestones::StatOf(LDHUD::CardStatId(Latest.Content,Key),Stat)){--After.Points[int32(Stat)];}
+            if(!ConfirmLoss(Key,LostMilestones(After),TEXT("卸下"))){return;}
+        }
+        Cards->DropInStorage(Key);
         return;
     }
     case EHit::Stat:
@@ -1724,7 +1747,18 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         {
             if(StatBar->Allocate(Hit.Index,bRight?RingBurst:0)){LDWidgets::PlayCue(this,ELDAudioCue::UIClick);}
         }
-        else if(bRight){StatBar->Refund(Hit.Index);}else{StatBar->Allocate(Hit.Index);}
+        else if(bRight)
+        {
+            if(Latest.Content&&View0.bValid&&Ring.Stats.IsValidIndex(Hit.Index))
+            {
+                LDMilestones::FStatPoints After=LDHUD::OwnMilestonePoints(View0,*Latest.Content);
+                ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+                if(LDMilestones::StatOf(Ring.Stats[Hit.Index].Id.ToString(),Stat)){--After.Points[int32(Stat)];}
+                if(!ConfirmLoss(Ring.Stats[Hit.Index].Id,LostMilestones(After),TEXT("退点"))){return;}
+            }
+            StatBar->Refund(Hit.Index);
+        }
+        else{StatBar->Allocate(Hit.Index);}
         return;
     case EHit::Mark:
     {
@@ -1744,7 +1778,23 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         if(Marked.Num()!=LDProgression::CardTradeCount){Tell(FString::Printf(TEXT("三换一要正好勾选 %d 张牌"),LDProgression::CardTradeCount));return;}
         if(Cards){Cards->TradeCards(Marked);}
         return;
-    case EHit::Respec: if(Tray){Tray->Respec();}return;
+    case EHit::Respec:
+        if(Tray)
+        {
+            // A respec returns every allocated point; the installed cards' points stay.
+            if(Latest.Content&&View0.bValid)
+            {
+                LDMilestones::FStatPoints After=LDHUD::OwnMilestonePoints(View0,*Latest.Content);
+                for(const FLDStatPointsView& Row:View0.StatPoints)
+                {
+                    ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+                    if(LDMilestones::StatOf(Row.StatId.ToString(),Stat)){After.Points[int32(Stat)]-=Row.Points;}
+                }
+                if(!ConfirmLoss(FName(TEXT("respec")),LostMilestones(After),TEXT("洗点"))){return;}
+            }
+            Tray->Respec();
+        }
+        return;
     case EHit::Shop:
         if(!Tray||!Ring.Shop.IsValidIndex(Hit.Index)){return;}
         if(!Ring.bShopOpen){Tell(LDHUD::GrowthReasonText(ELDGrowthReason::NotRestWindow));return;}
@@ -1809,15 +1859,10 @@ ULDWorkshop::FRingCallout ULDWorkshop::BuildRingCallout(int32 Stat) const
             if(Row.Source==Stat){Out.Gains.Add({Row.Value,Row.Name});}
         }
     }
-    const int32 Threshold=FMath::Max(1,Ring.Keystone);
-    const TCHAR* KsName=LDTerms::KeystoneName(Ring.Stats[Stat].Id);
-    Out.bKeystoneActive=Pts>=Threshold;
-    Out.KeystoneHead=Out.bKeystoneActive
-        ?FString::Printf(TEXT("★ %s · 已激活"),KsName)
-        :FString::Printf(TEXT("◇ %s · %d/%d"),KsName,Pts,Threshold);
-    FString Prefix,RuleBody;
-    if(Preview.KeystoneRule.Split(TEXT("】："),&Prefix,&RuleBody)){Out.KeystoneRule=RuleBody.TrimStartAndEnd();}
-    else{Out.KeystoneRule=Preview.KeystoneRule;}
+    Out.Tier=Preview.Tier;
+    Out.MilestoneHead=Preview.MilestoneProgress;
+    // 将解锁 leads while points wait; otherwise the next (or top) tier's rule.
+    Out.MilestoneRule=Ring.Unspent>0&&!Preview.UnlockNotice.IsEmpty()?Preview.UnlockNotice+TEXT(" · ")+Preview.MilestoneRule:Preview.MilestoneRule;
     return Out;
 }
 
@@ -1832,6 +1877,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         if(!Card.bKnown){return;}
         Out.Name=Card.Name;
         Out.Kind=Card.Form==ELDCardForm::Build?FString(TEXT("构筑牌")):FString(LDTerms::CardTypeName(uint8(Card.Type)));
+        if(!Card.StatId.IsEmpty()){Out.Kind+=FString::Printf(TEXT(" · +1 %s"),*LDHUD::ContentName(Content,Card.StatId));}
         TArray<FString> Parts;
         Card.SentencePlain.ParseIntoArray(Parts,TEXT("；"),true);
         for(FString& Part:Parts){Part.TrimStartAndEndInline();Part.RemoveFromEnd(TEXT("。"));if(!Part.IsEmpty()){Out.Gains.Add(Part);}}
@@ -1876,6 +1922,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const LDHUD::FCardFaceView Face0=LDHUD::CardFace(Card.Definition,Content,Latest.Stats);
             Out.Name=Face0.Name;
             Out.Kind=Face0.Form==ELDCardForm::Build?FString(TEXT("构筑牌")):FString(LDTerms::CardTypeName(uint8(Face0.Type)));
+            if(!Face0.StatId.IsEmpty()){Out.Kind+=FString::Printf(TEXT(" · +1 %s"),*LDHUD::ContentName(Content,Face0.StatId));}
             Out.Body=Face0.SentencePlain;
             int32 Badge=INDEX_NONE;FString Line;
             if(LiveOf(Card,Badge,Line)){Out.Extra=Line;}
@@ -1914,12 +1961,12 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             const FRingCallout Callout=BuildRingCallout(Hit.Index);
             Out.Name=Callout.StatName;
-            Out.Kind=Callout.KeystoneHead;
+            Out.Kind=Callout.MilestoneHead;
             for(const FRingGainRow& Row:Callout.Gains)
             {
                 Out.Gains.Add(Row.Label.IsEmpty()?Row.Amount:(Row.Amount+TEXT(" ")+Row.Label));
             }
-            if(!Callout.KeystoneRule.IsEmpty()){Out.Body=Callout.KeystoneRule;}
+            if(!Callout.MilestoneRule.IsEmpty()){Out.Body=Callout.MilestoneRule;}
         }
         break;
     case EHit::Shop:
@@ -2152,6 +2199,18 @@ void ULDWorkshop::PaintTile(FPainter& P,const FBox2D& Box,const FString& IconId,
     // The element strip along the bottom.
     const ELDDemoElement Element=CardElement(Latest.Content,Definition);
     if(Element!=ELDDemoElement::None){P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Max.Y-Box.GetSize().Y*.18f),Box.Max)),ElementInk(Element));}
+    // The stat an installed copy adds a point to: a small icon on the bottom-left corner of tiles large enough to read it.
+    if(Box.GetSize().X>=34.f*U&&!Definition.IsNone())
+    {
+        const FString StatIconId=LDHUD::CardStatIconId(Latest.Content,Definition);
+        if(UTexture2D* StatIcon=StatIconId.IsEmpty()?nullptr:LDUIIcons::Find(StatIconId))
+        {
+            const float Side=FMath::Min(15.f*U,float(Box.GetSize().X)*.3f);
+            const FBox2D Badge(FVector2D(Box.Min.X+2.f*U,Box.Max.Y-Side-2.f*U),FVector2D(Box.Min.X+2.f*U+Side,Box.Max.Y-2.f*U));
+            P.Fill(RectOf(Grow(Badge,1.f*U)),LDBroadcast::Ink);
+            P.Image(StatIcon,Badge);
+        }
+    }
     const bool bStrong=State==ETile::Hot||State==ETile::Ghost;
     const FLinearColor Edge=bStrong?Glass::Ice:Glass::Ice.CopyWithNewOpacity(.32f);
     if(bBody){P.Stroke(Shape,(bStrong?2.5f:1.f)*U,Edge,true);}
@@ -2590,7 +2649,7 @@ void ULDWorkshop::PaintStatCell(FPainter& P,const FBox2D& Cell,int32 Stat) const
     const float Y=float(Cell.GetCenter().Y);
     PaintStatGlyph(P,Each.Id,Stat,FVector2D(Cell.Min.X+16.f*U,Y),18.f*U,bHot?Glass::Ice:Glass::Mist);
     P.Text(OneLine(Each.Name,Face(EFace::Regular,15.f,F),float(Cell.GetSize().X)-70.f*U),FVector2D(Cell.Min.X+31.f*U,Y+1.f*U),Face(EFace::Regular,15.f,F),Glass::Mist,FVector2D(0.,.5));
-    P.Text(FString::FromInt(Each.Points),FVector2D(Cell.Max.X-8.f*U,Y),Face(EFace::Figure,22.f,F),Each.bKeystone?LDBroadcast::Gold:Glass::Ice,FVector2D(1.,.5));
+    P.Text(FString::FromInt(Each.Points),FVector2D(Cell.Max.X-8.f*U,Y),Face(EFace::Figure,22.f,F),Each.Tier>0?LDBroadcast::Gold:Glass::Ice,FVector2D(1.,.5));
 }
 
 void ULDWorkshop::PaintStats(FPainter& P) const
@@ -2926,7 +2985,8 @@ void ULDWorkshop::PaintRing(FPainter& P) const
         const float H=PinnedStat==Stat?1.f:(RingHover.IsValidIndex(Stat)?RingHover[Stat]:0.f);
         if(H>AnyHover){AnyHover=H;DominantStat=Stat;}
     }
-    const int32 Threshold=FMath::Max(1,Ring.Keystone);
+    // The arc runs to the top tier; the three tiers tick it.
+    const int32 Threshold=FMath::Max(1,Ring.TierPoints[LDMilestones::TopTier-1]);
 
     // 0. Contact shadow only under the hub lens; the channels between petals stay open to the world.
     {
@@ -2955,13 +3015,14 @@ void ULDWorkshop::PaintRing(FPainter& P) const
         const float CentreDeg=Stat*Step+Swirl;
         const float A0=CentreDeg-HalfSpan,A1=CentreDeg+HalfSpan;
         const int32 Confirmed=ConfirmedStatPoints(Stat);
-        const bool bKeystone=Confirmed>=Threshold;
+        const int32 Tier=ConfirmedTier(Stat);
+        const bool bTopTier=Tier>=LDMilestones::TopTier;
         const bool bInFlight=Each.Points>Confirmed;
         const int32 DisplayPts=bInFlight?Each.Points:Confirmed;
-        const bool bQuiet=DisplayPts==0&&!bKeystone;
+        const bool bQuiet=DisplayPts==0&&Tier==0;
         const float ConfirmAge=(RingConfirmAt.IsValidIndex(Stat)&&RingConfirmAt[Stat]>=0.)?float((Now-RingConfirmAt[Stat])/RingConfirmTime):-1.f;
         const float ConfirmPulse=(ConfirmAge>=0.f&&ConfirmAge<1.f)?FMath::Sin(ConfirmAge*PI)*(1.f-ConfirmAge*.35f):0.f;
-        const float UnlockAge=(RingKeystoneAt.IsValidIndex(Stat)&&RingKeystoneAt[Stat]>=0.)?float((Now-RingKeystoneAt[Stat])/RingKeystoneTime):-1.f;
+        const float UnlockAge=(RingTierAt.IsValidIndex(Stat)&&RingTierAt[Stat]>=0.)?float((Now-RingTierAt[Stat])/RingTierTime):-1.f;
         const float SectorLight=LightAt(LDRingPaint::Polar(C,R1,CentreDeg));
 
         const float SectorSaved=P.Opacity;
@@ -3022,7 +3083,7 @@ void ULDWorkshop::PaintRing(FPainter& P) const
         // 3. Glass edges: a light-catching outer rim (brightest where it faces the light), a faint inner bevel and hairline sides.
         {
             const float RimA=FMath::Lerp(.10f+.26f*SectorLight,.96f,H);
-            const FLinearColor RimInk=bKeystone&&H<.5f?Gold.CopyWithNewOpacity(FMath::Lerp(.55f,.96f,H)):Ice.CopyWithNewOpacity(RimA);
+            const FLinearColor RimInk=bTopTier&&H<.5f?Gold.CopyWithNewOpacity(FMath::Lerp(.55f,.96f,H)):Ice.CopyWithNewOpacity(RimA);
             P.Stroke(OuterArc,FMath::Lerp(1.f,1.8f,H)*U,RimInk,false);
             P.Stroke(LDRingPaint::Arc(C,R1-2.2f*U,A0+1.f,A1-1.f,20),1.f*U,Ice.CopyWithNewOpacity((.05f+.07f*SectorLight)*(1.f-.5f*H)),false);
             P.Stroke(InnerArc,1.f*U,Ice.CopyWithNewOpacity(FMath::Lerp(.07f,.38f,H)),false);
@@ -3031,7 +3092,9 @@ void ULDWorkshop::PaintRing(FPainter& P) const
             P.Stroke({InnerArc.Last(),OuterArc.Last()},1.f*U,Side,false);
         }
 
-        // 4. One keystone arc per stat, floating just outside its petal: a dark underlay keeps it legible on bright ground.
+        // 4. One milestone arc per stat, floating just outside its petal (its points count the installed cards'): a dark
+        // underlay keeps it legible on bright ground; a tick per tier, gold once reached, grey while locked, ember when the
+        // hovered step would reach it (将解锁).
         {
             const float RArc=RingArcRadius*U*SectorScale+Lift;
             const float ArcHalf=HalfSpan-6.f;
@@ -3040,17 +3103,17 @@ void ULDWorkshop::PaintRing(FPainter& P) const
             const TArray<FVector2D> Track=LDRingPaint::Arc(C,RArc,ArcA0,ArcA0+ArcSpan,18);
             P.Stroke(Track,ArcW+1.6f*U,Shade.CopyWithNewOpacity(.20f),false);
             P.Stroke(Track,ArcW,Ice.CopyWithNewOpacity(.26f+.10f*H),false);
-            const float ShownPts=RingShownPoints.IsValidIndex(Stat)?RingShownPoints[Stat]:float(Confirmed);
+            const float ShownPts=(RingShownPoints.IsValidIndex(Stat)?RingShownPoints[Stat]:float(Confirmed))+float(Each.CardPoints);
             const float FillFrac=FMath::Clamp(ShownPts/float(Threshold),0.f,1.f);
             const float FillEnd=ArcA0+ArcSpan*FillFrac;
             if(FillFrac>.008f)
             {
-                const FLinearColor Head=bKeystone?Gold:LDRingPaint::Mix(Ice,FLinearColor::White,ConfirmPulse);
-                const FLinearColor Tail=bKeystone?Gold.CopyWithNewOpacity(.85f):Ice.CopyWithNewOpacity(.70f);
+                const FLinearColor Head=bTopTier?Gold:LDRingPaint::Mix(Ice,FLinearColor::White,ConfirmPulse);
+                const FLinearColor Tail=bTopTier?Gold.CopyWithNewOpacity(.85f):Ice.CopyWithNewOpacity(.70f);
                 P.Stroke(LDRingPaint::Arc(C,RArc,ArcA0,FillEnd,14),ArcW,Tail,false,Head);
             }
             const int32 PreviewExtra=(H>.05f&&Ring.Unspent>0)?RingAllocateStep(Stat):0;
-            const float PreviewFrac=FMath::Clamp(float(Each.Points+PreviewExtra)/float(Threshold),0.f,1.f);
+            const float PreviewFrac=FMath::Clamp(float(Each.Points+Each.CardPoints+PreviewExtra)/float(Threshold),0.f,1.f);
             float TipDeg=FillEnd;
             if(PreviewFrac>FillFrac+.008f)
             {
@@ -3062,7 +3125,7 @@ void ULDWorkshop::PaintRing(FPainter& P) const
                 }
             }
             // A small lit bead rides the leading end of the arc.
-            if((FillFrac>.008f||TipDeg>FillEnd+.1f)&&!bKeystone)
+            if((FillFrac>.008f||TipDeg>FillEnd+.1f)&&!bTopTier)
             {
                 const FVector2D Bead=LDRingPaint::Polar(C,RArc,TipDeg);
                 const bool bWarm=TipDeg>FillEnd+.1f;
@@ -3073,6 +3136,23 @@ void ULDWorkshop::PaintRing(FPainter& P) const
                     return float(FVector2D::Distance(At,Bead))<1.f?BeadInk.CopyWithNewOpacity(.42f):BeadInk.CopyWithNewOpacity(0.f);
                 });
                 P.Fill(LDRingPaint::Arc(Bead,BR,0.f,345.f,16),BeadInk);
+            }
+            for(int32 Mark=1;Mark<=LDMilestones::TopTier;++Mark)
+            {
+                const int32 Need=Ring.TierPoints[Mark-1];
+                if(Need<=0){continue;}
+                const float MarkDeg=ArcA0+ArcSpan*FMath::Clamp(float(Need)/float(Threshold),0.f,1.f);
+                const bool bReached=Tier>=Mark;
+                const bool bWillReach=!bReached&&Each.Points+Each.CardPoints+PreviewExtra>=Need&&PreviewExtra>0;
+                const FLinearColor MarkInk=bReached?Gold:bWillReach?Ember:Dim.CopyWithNewOpacity(.8f);
+                const FVector2D Inner=LDRingPaint::Polar(C,RArc-4.5f*U,MarkDeg),Outer=LDRingPaint::Polar(C,RArc+4.5f*U,MarkDeg);
+                P.Stroke({Inner,Outer},(bReached||bWillReach?2.4f:1.6f)*U,MarkInk,false);
+                // Tier pips beyond the tick (one, two or three), the icon of that tier on the arc.
+                for(int32 Pip=0;Pip<Mark;++Pip)
+                {
+                    const FVector2D Dot=LDRingPaint::Polar(C,RArc+(8.f+3.4f*float(Pip))*U,MarkDeg);
+                    P.Fill(LDRingPaint::Arc(Dot,1.2f*U,0.f,345.f,8),MarkInk);
+                }
             }
             if(UnlockAge>=0.f&&UnlockAge<1.f)
             {
@@ -3087,14 +3167,14 @@ void ULDWorkshop::PaintRing(FPainter& P) const
             const FVector2D Node=LDRingPaint::Polar(C,(R0+R1)*.5f,CentreDeg);
             const float Pop=1.f+.06f*H;
             const float TopY=float(Node.Y)-8.f*U*SectorScale;
-            const FLinearColor GlyphInk=bKeystone?Gold:(bQuiet?LDRingPaint::Mix(Dim,Ice,H*.8f):Ice);
+            const FLinearColor GlyphInk=Tier>0?Gold:(bQuiet?LDRingPaint::Mix(Dim,Ice,H*.8f):Ice);
             const FVector2D GlyphAt(float(Node.X)-15.f*U*SectorScale,TopY);
             const float GlyphSize=22.f*U*SectorScale*Pop;
             PaintStatGlyph(P,Each.Id,Stat,GlyphAt+FVector2D(0.,1.3f*U),GlyphSize,FLinearColor(0.f,0.f,0.f,.55f));
             PaintStatGlyph(P,Each.Id,Stat,GlyphAt,GlyphSize,GlyphInk);
 
             const FSlateFontInfo PtsFont=Face(EFace::Figure,28.f*Pop*(1.f+.20f*ConfirmPulse),F);
-            const FLinearColor PtsInk=bInFlight?Ember:bKeystone?Gold:bQuiet?LDRingPaint::Mix(Dim,Ice,H*.8f):Ice;
+            const FLinearColor PtsInk=bInFlight?Ember:bTopTier?Gold:bQuiet?LDRingPaint::Mix(Dim,Ice,H*.8f):Ice;
             Lit(FString::FromInt(DisplayPts),FVector2D(float(Node.X)+14.f*U*SectorScale,TopY),PtsFont,PtsInk,FVector2D(.5,.5));
             Lit(Each.Name,FVector2D(float(Node.X),float(Node.Y)+17.f*U*SectorScale),Face(EFace::Regular,13.5f,F),
                 LDRingPaint::Mix(Mist,Ice,H).CopyWithNewOpacity(FMath::Lerp(.82f,1.f,H)),FVector2D(.5,.5));
@@ -3220,14 +3300,14 @@ void ULDWorkshop::PaintRing(FPainter& P) const
             Y+=CalloutDivider*.5f*U;
             {
                 const FSlateFontInfo KsFont=Face(EFace::Bold,13.f,F);
-                Lit(OneLine(Callout.KeystoneHead,KsFont,TextW),FVector2D(TextX,Y+CalloutKsRow*.5f*F),KsFont,
-                    Callout.bKeystoneActive?Gold:Mist,FVector2D(0.,.5));
+                Lit(OneLine(Callout.MilestoneHead,KsFont,TextW),FVector2D(TextX,Y+CalloutKsRow*.5f*F),KsFont,
+                    Callout.Tier>0?Gold:Mist,FVector2D(0.,.5));
                 Y+=CalloutKsRow*F;
             }
-            if(!Callout.KeystoneRule.IsEmpty())
+            if(!Callout.MilestoneRule.IsEmpty())
             {
                 const FSlateFontInfo RuleFont=Face(EFace::Regular,12.5f,F);
-                for(const FString& Line:LDRingPaint::Wrap(Callout.KeystoneRule,RuleFont,CalloutRuleWrap*U,2))
+                for(const FString& Line:LDRingPaint::Wrap(Callout.MilestoneRule,RuleFont,CalloutRuleWrap*U,2))
                 {
                     Lit(Line,FVector2D(TextX,Y+CalloutRuleRow*.5f*F),RuleFont,Dim,FVector2D(0.,.5));
                     Y+=CalloutRuleRow*F;

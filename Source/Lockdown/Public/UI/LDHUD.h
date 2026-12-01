@@ -391,6 +391,8 @@ private:
         bool bHealth=false;
         float Health=0.f;
         float Shield=0.f;
+        // 回本: the reclaimable HP drawn as a hollow band past the fill (fraction of the maximum; 0 = none).
+        float Reclaim=0.f;
         FLinearColor HealthInk=FLinearColor::White;
         // One cut per 250 HP of the maximum (as a fraction; 0 = none).
         float HealthSegment=0.f;
@@ -447,6 +449,8 @@ private:
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).
     int32 StageWipeBeat=0;
     void PaintMoments(const LDUIPaint::FContext& P) const;
+    // The corner's five stat icons in design order, each with 0-3 milestone pips (gold when held).
+    void PaintMilestoneCorner(const LDUIPaint::FContext& P) const;
     // DEV capture only (probes): a fixed age for the moments' clock (<0 releases it); the moments themselves still come
     // only from real events.
     float MomentFreezeAge=-1.f;
@@ -547,6 +551,12 @@ private:
     void ShowToast(const FString& Text);
     uint32 SeenCombatReceipt=0;
     uint64 ToldProtectionLifeRevision=0;
+    // Stat milestones: the tiers the unlock line last spoke of (per match) and the corner pips drawn now.
+    FLDMilestoneTiers ToldMilestones;
+    uint32 ToldMilestoneMatch=0;
+    FLDMilestoneTiers CornerMilestones;
+    bool bCornerMilestones=false;
+    TArray<FString> CornerIconIds;
     // D10/#198: the growth panel opens by itself for a new offer or new points; a refused open is retried for a short
     // while (the root may still be leaving the lobby) unless the player's own panel or captured input ends the chance.
     LDHUD::FGrowthAutoOpen GrowthAutoOpen;

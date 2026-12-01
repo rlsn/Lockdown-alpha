@@ -484,14 +484,6 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
     if (!bHostile) { return true; }
     // A release's locked factors ride on every native hit of it and on its derived settles (read, never re-triggered).
     if (Hit.CastLedger && (IsNativeDirectHit(Hit) || Hit.bDerived)) { Out.Append(Hit.CastLedger->Factors); }
-    // The strength keystone on a slowed, attack-slowed, pushed or controlled target.
-    const bool bControlled=LDTactical::StrongestSlowBp(Target.Slows,NowMs)>0 || LDTactical::HasActiveRoot(Target.Roots,NowMs)
-        || LDTactical::StrongestSlowBp(Target.AttackSlows,NowMs)>0 || LDTactical::HasActiveRoot(Target.Knockbacks,NowMs)
-        || LDTactical::HasActiveRoot(Target.Stuns,NowMs) || LDTactical::HasActiveRoot(Target.Disarms,NowMs)
-        || LDControl::IsTaunted(Target.Taunt,NowMs) || LDTactical::HasActiveRoot(Target.Silences,NowMs)
-        || LDTactical::HasActiveRoot(Target.Knockbacks,NowMs);
-    if (Source && Source->AttributeProjection.Keystones.bStrength && bControlled)
-    { Out.Add({FName(TEXT("keystone_strength")),Content->Get().Parameters.KeystoneStrengthDamageBp}); }
     if (Target.Victim.Kind==ELDVictimKind::CampMember && Hit.MonsterMultiplierBp>10000)
     {
         Out.Add({FName(TEXT("monster_multiplier")),Hit.MonsterMultiplierBp-10000});
@@ -1016,34 +1008,6 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
             LDCombatControl::ArmEmpower(Body.Empowers,Package);
             bArmed=true;
         }
-        if (Body.AttributeProjection.Keystones.bAgility)
-        {
-            const FLDDemoContentSnapshot* Content=Catalog();
-            if (!Content) { Error=TEXT("The agility keystone requires the approved Demo content."); return false; }
-            const FLDDemoContentParameters& Parameters=Content->Get().Parameters;
-            const int64 ADP2=Body.AttributeProjection.Final.ADP2;
-            const int64 AddedP2=LDCombatCardsDetail::Share(ADP2,Parameters.KeystoneAgilityADRatioBp);
-            if (AddedP2>MAX_int64-Parameters.KeystoneAgilityDamageBaseP2)
-            { Error=TEXT("The agility keystone empower is outside the checked numeric domain."); return false; }
-            FLDCombatEmpower Package;
-            Package.EffectId=FGuid::NewGuid();
-            Package.AmountP2=Parameters.KeystoneAgilityDamageBaseP2+AddedP2;
-            if (!LDMatchLifecycle::AddDurationMs(NowMs,Parameters.KeystoneAgilityEmpowerDurationMs,Package.ExpiresAtMs,Error))
-            { return false; }
-            LDCombatControl::ArmEmpower(Body.Empowers,Package);
-            // The same window lends the dasher move speed.
-            FLDCombatTimedBonus Speed;
-            Speed.EffectId=FGuid::NewGuid();
-            Speed.SourceDefinition=FName(TEXT("keystone_agility_speed"));
-            FLDDemoStatBonus& Stat=Speed.Stats.AddDefaulted_GetRef();
-            Stat.Stat=ELDDemoBonusStat::MoveSpeedBonusRatio;
-            Stat.Amount=Parameters.KeystoneAgilityMoveSpeedBp;
-            Speed.ExpiresAtMs=Package.ExpiresAtMs;
-            Body.TimedBonuses.RemoveAll([](const FLDCombatTimedBonus& Row)
-                { return Row.SourceDefinition==FName(TEXT("keystone_agility_speed")); });
-            if (Stat.Amount>0) { LDTactical::ApplyTimedBonus(Body.TimedBonuses,Speed); }
-            bArmed=true;
-        }
         if (bArmed)
         {
             ++Body.StateRevision;
@@ -1471,26 +1435,6 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                 }
                 if (!BrainMomentum()) { return false; }
                 LedgerCardTriggered(*Source,Ref.Key);
-            }
-        }
-        // Strength 18-pt keystone: basic crit or Combo 3 on an enemy contender deals 4% of target current HP damage
-        // (1.5 s per-target internal cooldown).
-        if (!Hit.bExtraStrike && Source->AttributeProjection.Keystones.bStrength
-            && Hit.Target.Victim.Kind==ELDVictimKind::Contender && (Hit.bCritical || bThird))
-        {
-            const int64 ReadyAt=Source->KeystoneStrengthTargetReadyAtMs.FindRef(Hit.Target.Victim.EntityId);
-            if (NowMs>=ReadyAt)
-            {
-                Source->KeystoneStrengthTargetReadyAtMs.Add(Hit.Target.Victim.EntityId,NowMs+1500);
-                const int64 CurrentHPP2=Target.Resources.HpP2+Damage.HPLostP2;
-                const int64 BonusP2=CurrentHPP2/10000*400+CurrentHPP2%10000*400/10000;
-                if (BonusP2>0)
-                {
-                    FLDCombatHit Heavy=MakeHit(*Source,{ELDCombatSourceKind::Basic,NAME_None},Hit.Target,Hit.EffectId);
-                    Heavy.BaseP2=BonusP2;
-                    Heavy.bRider=true;
-                    PendingHits.Add(MoveTemp(Heavy));
-                }
             }
         }
         // A13: primary basic hits grant 2 progress on contenders and 1 progress on monsters toward match growth (an A09

@@ -763,6 +763,7 @@ def _validate_cards(data):
         require(row["native_id"] > previous, "CardOrder", "cards", "cards are authored once each in ascending native ID order")
         previous = row["native_id"]
         require(len(set(row["vocab"])) == len(row["vocab"]), "InvalidReference", identity, "vocabulary keys are distinct")
+        require(row["stat"] in STAT_CONTRACTS, "InvalidReference", identity, "a card adds its point to one of the five stats")
         ops = _effect_set(row["effects"], identity)
         require(ops <= FORM_OPS[row["form"]], "CardForm", identity,
                 f"a {row['form']} card cannot carry {sorted(ops - FORM_OPS[row['form']])}")
@@ -1241,9 +1242,14 @@ def validate_numbers(data):
     require(0 < spray_ratchets[0] < spray_ratchets[1] < p("CAPTURE.SpraySec")
             and 0 < guard_ratchets[0] < guard_ratchets[1] < p("CAPTURE.GuardSec"),
             "InvalidTiming", "SHOWDOWN.SprayRatchetSec", "turf progress floors must ascend strictly inside spray/guard durations")
-    require(0 < p("COMBAT.KeystoneThickSkinBleedThresholdRatio") < 1
-            and 0 < p("COMBAT.KeystoneThickSkinBleedTickSec") <= p("COMBAT.KeystoneThickSkinBleedSec"),
-            "InvalidTiming", "COMBAT.KeystoneThickSkinBleedSec", "thick-skin stagger bleed must tick inside its window")
+    milestones = [params[f"GROWTH.MilestoneTier{tier}Points"] for tier in (1, 2, 3)]
+    require(0 < milestones[0] < milestones[1] < milestones[2], "NumericDomain", "GROWTH.MilestoneTier1Points",
+            "the three milestone thresholds ascend strictly")
+    require(0 < p("MILESTONE.LayersCapBaseRatio") <= p("MILESTONE.LayersCapMaxRatio") <= 1, "NumericDomain",
+            "MILESTONE.LayersCapBaseRatio", "the layered-shield cap starts at or below its maximum")
+    require(p("MILESTONE.MileageDistanceCm") > 0, "InvalidGeometry", "MILESTONE.MileageDistanceCm", "distance must be positive")
+    require(2 <= params["MILESTONE.PickpocketStacks"] <= 9, "NumericDomain", "MILESTONE.PickpocketStacks",
+            "a pickpocket needs a few stacks")
     _validate_pacing(data, timed_field)
 
     _validate_momentum(data)

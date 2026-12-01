@@ -208,7 +208,12 @@ public:
     // Combat (Effects): one committed contender-on-contender hit; the open arena counts it when both stand inside.
     void NoteContenderDamage(const FGuid& Attacker, const FGuid& Victim, int64 DamageP2);
     // The capture path's hard control on a living contender (spec §10.3 mini flag, §11.3 locker interruption).
-    void NotePacingControl(const FGuid& Contender) { PacingControlled.Add(Contender); }
+    // A hard control on a field contender; bSprayHeld when 盾在人在 keeps his mini flag spray (a locker channel still breaks).
+    void NotePacingControl(const FGuid& Contender, bool bSprayHeld = false)
+    {
+        PacingControlled.Add(Contender);
+        if (!bSprayHeld) { PacingSprayBroken.Add(Contender); }
+    }
     // Spec §10.4: the dead contender's candidate spawns and its choice; null without one.
     const FLDSpawnChoice* FindSpawnChoice(const FGuid& Contender) const { return SpawnChoices.Find(Contender); }
     ELDSpawnChoiceResult SubmitSpawnChoice(ALDPlayerController& Controller, uint32 Generation, uint32 Life, uint8 Index);
@@ -503,6 +508,13 @@ private:
     // The public carrier markers (emblem serial -> foot), refreshed every LDTurfRush::MarkerRefreshMs.
     TMap<uint64, FVector> TurfMarkerCm;
     int64 TurfMarkerAtMs = 0;
+    // 掏兜: carriers a full pickpocket stack knocked down at an instant, settled by the next StepTurfRush.
+    struct FLDEmblemKnock { FGuid Carrier; int64 AtMs = 0; };
+    TArray<FLDEmblemKnock> PendingEmblemKnocks;
+    // 跑没影: each carrier's feet sampled since his pickup (instant, foot), the source of his delayed public marker.
+    TMap<FGuid, TArray<TPair<int64, FVector>>> CarrierTrails;
+    // 画地: each turf's zone contests change with the zones over it, published before the turfs close the boundary.
+    bool PublishZoneContests(int64 AtMs, FString& Error);
     int32 TurfCount() const { return CaptureReducer.IsActive() && TurfRush.IsActive() ? 1 + ExtraTurfs.Num() : 0; }
     const FLDCaptureReducer& TurfReducer(int32 Index) const { return Index == 0 ? CaptureReducer : ExtraTurfs[Index - 1].Reducer; }
     const FLDCaptureCircle& TurfCircle(int32 Index) const { return Index == 0 ? CaptureCircle : ExtraTurfs[Index - 1].Circle; }
@@ -549,8 +561,13 @@ private:
     FLDLockerState Lockers;
     FLDPeddlerPlan Peddler;
     TMap<FGuid, FLDSpawnChoice> SpawnChoices;
-    // Contenders a hard control landed on since the last Transactions boundary.
+    // Contenders a hard control landed on since the last Transactions boundary, and those of them whose mini flag spray it
+    // broke (盾在人在 holds the spray).
     TSet<FGuid> PacingControlled;
+    TSet<FGuid> PacingSprayBroken;
+    // 摸底: the camp layer of the last refresh and its authority ms (-1: none this match).
+    TArray<FLDScoutCampView> ScoutCamps;
+    int64 ScoutCampsAtMs = -1;
     // The authority ms of the last Transactions pacing pass (damage since then interrupts a locker).
     int64 PacingCheckedAtMs = 0;
     TSet<FLDDeathKey> BountyDeaths;

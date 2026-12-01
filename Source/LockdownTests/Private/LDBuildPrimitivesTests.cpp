@@ -149,6 +149,16 @@ struct FLDBuildPrimitivesAccess
     static bool OwnerCardStacks(ALDCombatDirector& Driver, const FLDCombatEntityRecord& Record, const FLDBodyCombatState* Body,
         const FLDAttributeProjection& Projection, int64 NowMs, TArray<FLDCombatCardStackView>& Out)
     { return Driver.OwnerCardStacks(Record, Body, Projection, NowMs, Out); }
+    // Stat milestones.
+    static void NoteHealthPaid(ALDCombatDirector& Driver, FLDBodyCombatState& Body, int64 PaidP2, int64 NowMs)
+    { Driver.NoteHealthPaid(Body, PaidP2, NowMs); }
+    static bool FinisherCrit(const ALDCombatDirector& Driver, const FLDBodyCombatState& Source, const FLDCombatBodyRef& Target)
+    { return Driver.FinisherCrit(Source, Target); }
+    static bool InstallmentApplies(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, bool bInnate, bool bOther, int64 CostP2)
+    { return Driver.InstallmentApplies(Body, bInnate, bOther, CostP2); }
+    static bool AdvanceMilestones(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceMilestones(NowMs, Error); }
+    static void DropLostMilestones(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDMilestoneTiers& Before, int64 NowMs)
+    { Driver.DropLostMilestones(Body, Before, NowMs); }
     static bool AdvanceStaggerBleeds(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceStaggerBleeds(NowMs, Error); }
     static bool AdvanceSynergyStates(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceSynergyStates(NowMs, Error); }
     static bool PlaceBag(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
@@ -1893,12 +1903,12 @@ bool FLDCombatEventDefenseBudgetTest::RunTest(const FString& Parameters)
                     if (HitIndex == 1)
                     {
                         const int64 Before = Body.Resources.HpP2;
-                        // A full body (the thick-skin keystone and the shield can stop the first hit) has nothing to heal.
+                        // A full body (the shield can stop the first hit) has nothing to heal.
                         if (!FAccess::Heal(*F.Driver, Body, 10000) && Before < Body.Resources.MaxHpP2)
                         { AddError(TEXT("The planned heal failed")); return false; }
                         Healed = Body.Resources.HpP2 - Before;
                     }
-                    // 460 HP: the first hit still reaches HP past the thick-skin keystone and the 100 HP shield, and the light builds live.
+                    // 460 HP: the first hit still reaches HP past the 100 HP shield, and the light builds live.
                     FLDCombatHit Hit = FFixture::Hit(Attacker, Target, 46000);
                     const int64 BeforeHP = Body.Resources.HpP2, BeforeShield = Body.Resources.ShieldP2;
                     if (!F.Apply(Hit, Error)) { AddError(TEXT("Defensive hit: ") + Error); return false; }
@@ -2532,8 +2542,8 @@ bool FLDCardRuleY13Test::RunTest(const FString& Parameters)
     const FLDAttributeProjectionResult Plain = ProjectCards(*F.Catalog, 6, {});
     const FLDAttributeProjection& With = F.Body(Holder).AttributeProjection;
     if (!TestTrue(TEXT("Y13: the bare build projects"), Plain.IsSuccess())) { return false; }
-    // Six max HP per resistance point per copy (P2 units on both sides).
-    const int64 Expected = Plain.Value->Final.MaxHPP2 + Plain.Value->Final.ResistP2 * 6 * Copies;
+    // Six max HP per resistance point per copy (P2 units on both sides), the copies' own thick-skin points included.
+    const int64 Expected = Plain.Value->Final.MaxHPP2 + With.Final.ResistP2 * 6 * Copies;
     return TestTrue(FString::Printf(TEXT("Y13 x%d: max HP %lld -> %lld (want %lld)"), Copies, Plain.Value->Final.MaxHPP2,
         With.Final.MaxHPP2, Expected), FMath::Abs(With.Final.MaxHPP2 - Expected) <= Copies);
 });
@@ -3183,9 +3193,9 @@ bool FLDCardRuleD07Test::RunTest(const FString& Parameters)
         });
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillPowerAndKeystonesTest, "Lockdown.Rules.Combat.SkillPowerAndKeystones",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillPowerAndCardGrowthTest, "Lockdown.Rules.Combat.SkillPowerAndCardGrowth",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDSkillPowerAndKeystonesTest::RunTest(const FString& Parameters)
+bool FLDSkillPowerAndCardGrowthTest::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     FFixture F;
@@ -3206,20 +3216,7 @@ bool FLDSkillPowerAndKeystonesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Skill damage adds AP * ap_ratio and nothing for AD (50 + 60 = 110)"),
         SkillEval.IsSuccess() && SkillEval.Value->DamageP2 == 11000);
 
-    // 2. Thick Skin keystone reduces any post-mitigation hit >= 30 by Max(Flat, Damage * Ratio) and ignores hits < 30.
-    FLDDamageEvaluationInput GuardInput = Skill;
-    GuardInput.Definition.Emplace(20000, 0, 0);
-    GuardInput.KeystoneGuardP2 = 1200;
-    GuardInput.KeystoneGuardCapBp = 1500;
-    const auto GuardedBig = LDTactical::EvaluateDamage(GuardInput, *F.Catalog);
-    TestTrue(TEXT("Thick Skin cuts an ability hit >= 30 by Max(12, 15% of 200) = 30"),
-        GuardedBig.IsSuccess() && GuardedBig.Value->KeystoneGuardCutP2 == 3000 && GuardedBig.Value->DamageP2 == 17000);
-    GuardInput.Definition.Emplace(2500, 0, 0);
-    const auto GuardedSmall = LDTactical::EvaluateDamage(GuardInput, *F.Catalog);
-    TestTrue(TEXT("Hits below 30 do not trigger Thick Skin's guard cut"),
-        GuardedSmall.IsSuccess() && GuardedSmall.Value->KeystoneGuardCutP2 == 0 && GuardedSmall.Value->DamageP2 == 2500);
-
-    // 4. card_muscle_memory (A13) grows AttackSpeedBonusRatio in CardGrowth without InputDomain rejection.
+    // 2. card_muscle_memory (A13) grows AttackSpeedBonusRatio in CardGrowth without InputDomain rejection.
     FLDAttributeBuildValues BaseMuscleValues(6, {});
     BaseMuscleValues.Cards.Add({FName(TEXT("card_muscle_memory")), 1, ELDCardTargetKind::Body});
     FLDAttributeBuildValues GrownMuscleValues = BaseMuscleValues;
@@ -3233,27 +3230,243 @@ bool FLDSkillPowerAndKeystonesTest::RunTest(const FString& Parameters)
         BaseMuscle.IsSuccess() && GrownMuscle.IsSuccess()
         && GrownMuscle.Value->Final.AttackSpeed.Numerator * BaseMuscle.Value->Final.AttackSpeed.Denominator
             > BaseMuscle.Value->Final.AttackSpeed.Numerator * GrownMuscle.Value->Final.AttackSpeed.Denominator);
-
-    // 5. Physique keystone: combat regeneration never consumes KeystonePhysiqueReadyAtMs; effective healing grants 50% shield.
-    const FLDCombatBodyRef PhysiqueRef = F.AddBody();
-    const auto PhysiqueProj = LDAttributeProjection::Project(
-        FLDAttributeBuildValues(16, {FLDStatPointsValue(TEXT("stat_physique"), 18)}), *F.Catalog);
-    if (!TestTrue(TEXT("18-point Physique projection succeeds"), PhysiqueProj.IsSuccess())) { return false; }
-    FLDBodyCombatState& PhysiqueBody = F.Body(PhysiqueRef);
-    PhysiqueBody.BuildProjection = PhysiqueBody.AttributeProjection = PhysiqueProj.Value.GetValue();
-    PhysiqueBody.Resources.MaxHpP2 = 200000;
-    PhysiqueBody.Resources.HpP2 = 100000;
-    PhysiqueBody.LastCombatAtMs = 1500;
-    FAccess::SetNow(*F.Mode, 2000);
-    FString RegenError;
-    TestTrue(TEXT("Combat regeneration succeeds without granting unconditional Physique shield"),
-        FAccess::Regenerate(*F.Driver, 2000, RegenError) && PhysiqueBody.Resources.ShieldP2 == 0
-        && PhysiqueBody.KeystonePhysiqueReadyAtMs == 0);
-    FString HealError;
-    TestTrue(TEXT("Effective healing exclusively triggers Physique 50% heal-to-shield and advances its cooldown"),
-        FAccess::HealSourced(*F.Driver, PhysiqueBody, 20000, SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_self")), HealError)
-        && PhysiqueBody.Resources.ShieldP2 == 10000 && PhysiqueBody.KeystonePhysiqueReadyAtMs == 6000);
     return true;
+}
+
+// ---- Stat milestones (APP_SPEC §4): each tier's combat rule on Combat's body records, the holder's tier set directly.
+namespace LDBuildPrimitivesTests
+{
+void SetTier(FLDBodyCombatState& Body, ELDMilestoneStat Stat, int32 Tier)
+{
+    Body.BuildProjection.Milestones.Tiers[int32(Stat)] = uint8(Tier);
+    Body.AttributeProjection.Milestones = Body.BuildProjection.Milestones;
+}
+
+const FLDDemoMilestoneParameters& MilestoneTerms(const FFixture& F) { return F.Catalog->Get().Parameters.Milestone; }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMilestonePhysiqueTest, "Lockdown.Rules.Combat.Milestones.Physique",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMilestonePhysiqueTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoMilestoneParameters& M = MilestoneTerms(F);
+    const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 200000), Plain = F.AddBody(ELDVictimKind::Contender, 200000);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    SetTier(Body, ELDMilestoneStat::Physique, 2);
+    F.Now(2000);
+    FString Error;
+    // 存粮: a heal at full HP stores its overflow in one lasting shield layer, capped at its share of max HP.
+    const int64 CapP2 = LDMilestones::ShareP2(200000, M.StockpileShieldMaxHPBp);
+    FAccess::HealSourced(*F.Driver, Body, 10000, FLDCombatSourceRef(), Error);
+    bool bGood = TestEqual(TEXT("存粮 stores the overflow of a heal at full HP"), Body.Resources.ShieldP2, FMath::Min<int64>(10000, CapP2));
+    bGood &= TestTrue(TEXT("存粮's layer never expires"), Body.StockpileShieldId.IsValid() && Body.ShieldLayers.Num() == 1
+        && Body.ShieldLayers[0].ExpiresAtMs == MAX_int64);
+    FAccess::HealSourced(*F.Driver, Body, CapP2 * 3, FLDCombatSourceRef(), Error);
+    bGood &= TestEqual(TEXT("存粮 tops up its one layer up to the cap"), Body.Resources.ShieldP2, CapP2);
+    bGood &= TestEqual(TEXT("存粮 keeps a single layer"), Body.ShieldLayers.Num(), 1);
+    FLDBodyCombatState& Other = F.Body(Plain);
+    FAccess::HealSourced(*F.Driver, Other, 10000, FLDCombatSourceRef(), Error);
+    bGood &= TestEqual(TEXT("Without the tier the overflow is lost"), Other.Resources.ShieldP2, int64(0));
+
+    // 回本: HP paid for an action heals back from the damage the holder deals within the window.
+    Body.Resources.HpP2 = 150000;
+    FAccess::NoteHealthPaid(*F.Driver, Body, 30000, 2000);
+    bGood &= TestTrue(TEXT("回本 records the paid HP and its window"), Body.ReclaimP2 == 30000 && Body.ReclaimUntilMs == 2000 + M.ReclaimMs);
+    if (!TestTrue(TEXT("The holder's hit lands: ") + Error, F.Apply(FFixture::Hit(Holder, Plain, 2000), Error))) { return false; }
+    bGood &= TestEqual(TEXT("回本 heals the damage dealt back"), Body.Resources.HpP2, int64(152000));
+    bGood &= TestEqual(TEXT("回本's pool shrinks by what came back"), Body.ReclaimP2, int64(28000));
+    F.Now(2000 + M.ReclaimMs);
+    if (!TestTrue(TEXT("Milestones advance"), FAccess::AdvanceMilestones(*F.Driver, 2000 + M.ReclaimMs, Error))) { return false; }
+    bGood &= TestEqual(TEXT("回本 lapses at the end of its window"), Body.ReclaimP2, int64(0));
+
+    // Losing the tiers ends what they own at once.
+    FAccess::NoteHealthPaid(*F.Driver, Body, 10000, 2000 + M.ReclaimMs);
+    const FLDMilestoneTiers Before = Body.BuildProjection.Milestones;
+    SetTier(Body, ELDMilestoneStat::Physique, 0);
+    FAccess::DropLostMilestones(*F.Driver, Body, Before, 2000 + M.ReclaimMs);
+    bGood &= TestTrue(TEXT("A lost 存粮 removes its shield layer"), Body.Resources.ShieldP2 == 0 && Body.ShieldLayers.IsEmpty()
+        && !Body.StockpileShieldId.IsValid());
+    bGood &= TestEqual(TEXT("A lost 回本 clears its pool"), Body.ReclaimP2, int64(0));
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMilestoneThickSkinTest, "Lockdown.Rules.Combat.Milestones.ThickSkin",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMilestoneThickSkinTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoMilestoneParameters& M = MilestoneTerms(F);
+    const FLDDemoContentParameters& P = F.Catalog->Get().Parameters;
+    const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 200000), Hitter = F.AddBody(ELDVictimKind::Contender, 200000);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    SetTier(Body, ELDMilestoneStat::ThickSkin, 2);
+    F.Now(2000);
+    FString Error;
+    // 挨揍来劲: a hostile hit grants momentum once per interval.
+    const int64 GainP2 = LDMilestones::ShareP2(P.Momentum.BasicPerRefP2, M.DamagedMomentumBp);
+    const int64 StartP2 = Body.Resources.MomentumP2;
+    if (!F.Apply(FFixture::Hit(Hitter, Holder, 1000), Error) || !F.Apply(FFixture::Hit(Hitter, Holder, 1000), Error))
+    { AddError(Error); return false; }
+    bool bGood = TestEqual(TEXT("挨揍来劲 grants its momentum once within the interval"), Body.Resources.MomentumP2 - StartP2, GainP2);
+    F.Now(2000 + M.DamagedMomentumIntervalMs);
+    if (!F.Apply(FFixture::Hit(Hitter, Holder, 1000), Error)) { AddError(Error); return false; }
+    bGood &= TestEqual(TEXT("挨揍来劲 grants again after the interval"), Body.Resources.MomentumP2 - StartP2, 2 * GainP2);
+
+    // 千层: a granted shield never expires and the total stays under the cap at max HP and resistance.
+    const int64 NowMs = 2000 + M.DamagedMomentumIntervalMs;
+    const int64 CapP2 = LDMilestones::LayersCapP2(M, Body.Resources.MaxHpP2, Body.AttributeProjection.Final.ResistP2);
+    if (!FAccess::GrantShield(*F.Driver, Body, CapP2 * 2, NowMs, Error)) { AddError(Error); return false; }
+    bGood &= TestEqual(TEXT("千层 caps the total shield"), Body.Resources.ShieldP2, CapP2);
+    bGood &= TestTrue(TEXT("千层's shield never expires"), Body.ShieldLayers.Num() == 1 && Body.ShieldLayers[0].ExpiresAtMs == MAX_int64);
+
+    // 盾在人在 (top tier): a shield of at least its share of max HP holds a channel against control.
+    bGood &= TestFalse(TEXT("Below the top tier no channel holds"), F.Driver->HoldsChannelAgainstControl(Holder.Victim.EntityId));
+    SetTier(Body, ELDMilestoneStat::ThickSkin, 3);
+    const int64 NeedP2 = LDMilestones::ShareP2(Body.Resources.MaxHpP2, M.HoldShieldMaxHPBp);
+    bGood &= TestTrue(TEXT("盾在人在 holds with enough shield"), Body.Resources.ShieldP2 >= NeedP2
+        && F.Driver->HoldsChannelAgainstControl(Holder.Victim.EntityId));
+    Body.Resources.ShieldP2 = NeedP2 - 1;
+    bGood &= TestFalse(TEXT("盾在人在 breaks below its shield share"), F.Driver->HoldsChannelAgainstControl(Holder.Victim.EntityId));
+    Body.Resources.ShieldP2 = Body.ShieldLayers[0].AmountP2;
+
+    // Losing 千层 removes its lasting layers.
+    const FLDMilestoneTiers Before = Body.BuildProjection.Milestones;
+    SetTier(Body, ELDMilestoneStat::ThickSkin, 1);
+    FAccess::DropLostMilestones(*F.Driver, Body, Before, NowMs);
+    bGood &= TestTrue(TEXT("A lost 千层 removes its lasting shield"), Body.Resources.ShieldP2 == 0 && Body.ShieldLayers.IsEmpty());
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMilestoneStrengthTest, "Lockdown.Rules.Combat.Milestones.Strength",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMilestoneStrengthTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDDemoMilestoneParameters& M = MilestoneTerms(F);
+    const FLDCombatBodyRef Holder = F.AddBody(), Monster = F.AddBody(ELDVictimKind::CampMember, 100000),
+        Rival = F.AddBody(ELDVictimKind::Contender, int64(1) << 40);
+    F.Place(Holder, 0, 0);
+    F.Place(Monster, 150, 0);
+    F.Place(Rival, 0, 150);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    SetTier(Body, ELDMilestoneStat::Strength, 1);
+    // 补刀: a nearly dead monster is a certain critical; a healthy one or a contender is not.
+    const int64 LowP2 = LDMilestones::ShareP2(100000, M.FinisherHPBp);
+    F.Body(Monster).Resources.HpP2 = LowP2 - 1;
+    bool bGood = TestTrue(TEXT("补刀 below its HP share"), FAccess::FinisherCrit(*F.Driver, Body, Monster));
+    F.Body(Monster).Resources.HpP2 = LowP2;
+    bGood &= TestFalse(TEXT("No 补刀 at its HP share"), FAccess::FinisherCrit(*F.Driver, Body, Monster));
+    bGood &= TestFalse(TEXT("No 补刀 on a contender"), FAccess::FinisherCrit(*F.Driver, Body, Rival));
+    SetTier(Body, ELDMilestoneStat::Strength, 0);
+    F.Body(Monster).Resources.HpP2 = 1;
+    bGood &= TestFalse(TEXT("No 补刀 without the tier"), FAccess::FinisherCrit(*F.Driver, Body, Monster));
+
+    // 抢拍: a critical first-step basic lands as the third step and the combo starts over.
+    SetTier(Body, ELDMilestoneStat::Strength, 2);
+    Body.AttributeProjection.Final.CritChanceBp = 10000;
+    F.Now(1000);
+    FLDCombatAction Swing = BasicAt(Rival, 7);
+    Swing.ComboStep = 1;
+    FString Error;
+    if (!TestTrue(TEXT("The critical basic lands: ") + Error, FAccess::LandBasic(*F.Driver, F.Actor(Holder), Body, Swing, Error))) { return false; }
+    const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    bGood &= TestTrue(TEXT("抢拍 turns the critical first step into the third"), Pending.Num() >= 1 && Pending.Last().bCritical
+        && Pending.Last().ComboStep == 3);
+    bGood &= TestEqual(TEXT("抢拍 ends the combo"), int32(Body.ComboStep), 3);
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMilestoneBrainsTest, "Lockdown.Rules.Combat.Milestones.Brains",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMilestoneBrainsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoMilestoneParameters& M = MilestoneTerms(F);
+    const FLDCombatBodyRef Holder = F.AddBody();
+    FLDBodyCombatState& Body = F.Body(Holder);
+    Body.Resources.MomentumP2 = 1500;
+    // 分期: a learned skill short of momentum may still start; innate entries and other payments never use it.
+    bool bGood = TestFalse(TEXT("No 分期 without the tier"), FAccess::InstallmentApplies(*F.Driver, Body, false, false, 4000));
+    SetTier(Body, ELDMilestoneStat::Brains, 2);
+    bGood &= TestTrue(TEXT("分期 covers a shortfall"), FAccess::InstallmentApplies(*F.Driver, Body, false, false, 4000));
+    bGood &= TestFalse(TEXT("分期 needs a shortfall"), FAccess::InstallmentApplies(*F.Driver, Body, false, false, 1500));
+    bGood &= TestFalse(TEXT("分期 skips innate entries"), FAccess::InstallmentApplies(*F.Driver, Body, true, false, 4000));
+    bGood &= TestFalse(TEXT("Another payment rule takes precedence"), FAccess::InstallmentApplies(*F.Driver, Body, false, true, 4000));
+    bGood &= TestEqual(TEXT("分期 adds its cooldown per missing momentum, rounded up"), LDMilestones::InstallmentMs(M, 2500),
+        (2500 * M.InstallmentMsPerMomentum + 99) / 100);
+
+    // 画地 (top tier): the holder's live zone over a circle is one contest-only claim, while the holder is alive.
+    FLDCombatZone Zone;
+    Zone.CreditOwner = Holder.Victim.EntityId;
+    Zone.CentreCm = FVector(300, 0, 0);
+    Zone.RadiusCm = 200;
+    Zone.StartMs = 0;
+    Zone.EndMs = 5000;
+    FLDCombatZone Twin = Zone;
+    Twin.CentreCm = FVector(350, 0, 0);
+    FAccess::Zones(*F.Driver).Append({Zone, Twin});
+    TArray<FGuid> Contests;
+    F.Driver->ReadZoneContests(FVector2D(0, 0), 150, 1000, Contests);
+    bGood &= TestEqual(TEXT("Below the top tier a zone claims nothing"), Contests.Num(), 0);
+    SetTier(Body, ELDMilestoneStat::Brains, 3);
+    F.Driver->ReadZoneContests(FVector2D(0, 0), 150, 1000, Contests);
+    bGood &= TestTrue(TEXT("画地 counts the owner once over the circle"), Contests.Num() == 1 && Contests[0] == Holder.Victim.EntityId);
+    F.Driver->ReadZoneContests(FVector2D(0, 0), 150, 5000, Contests);
+    bGood &= TestEqual(TEXT("An ended zone claims nothing"), Contests.Num(), 0);
+    F.Driver->ReadZoneContests(FVector2D(-2000, 0), 150, 1000, Contests);
+    bGood &= TestEqual(TEXT("A zone away from the circle claims nothing"), Contests.Num(), 0);
+    Body.bPendingDeath = true;
+    F.Driver->ReadZoneContests(FVector2D(0, 0), 150, 1000, Contests);
+    bGood &= TestEqual(TEXT("A dead owner's zone claims nothing"), Contests.Num(), 0);
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDMilestoneAgilityTest, "Lockdown.Rules.Combat.Milestones.Agility",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDMilestoneAgilityTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoMilestoneParameters& M = MilestoneTerms(F);
+    const double StepCm = double(M.MileageDistanceCm.Numerator) / double(M.MileageDistanceCm.Denominator);
+    const FLDCombatBodyRef Holder = F.AddBody();
+    F.Place(Holder, 0, 0);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    SetTier(Body, ELDMilestoneStat::Agility, 2);
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    FLDCombatTrack& Dash = Record.Tracks.AddDefaulted_GetRef();
+    Dash.IssuedCooldownId = FGuid::NewGuid();
+    Dash.Kind = ELDCombatSourceKind::Innate;
+    Dash.DefinitionId = FName(TEXT("innate_dash"));
+    Dash.ReadyAtMs = 20000;
+    FString Error;
+    F.Now(1000);
+    // 里程: the holder's own running while the dash cools cuts its cooldown once per step of distance.
+    if (!FAccess::AdvanceMilestones(*F.Driver, 1000, Error)) { AddError(Error); return false; }
+    F.Place(Holder, StepCm * 2 + 10, 0);
+    if (!FAccess::AdvanceMilestones(*F.Driver, 1100, Error)) { AddError(Error); return false; }
+    bool bGood = TestEqual(TEXT("里程 cuts the dash once per step run"), Record.Tracks.Last().ReadyAtMs, 20000 - 2 * M.MileageCooldownCutMs);
+    bGood &= TestTrue(TEXT("里程 keeps the remainder"), FMath::IsNearlyEqual(Body.MileageCm, 10., 1.));
+    Body.DashUntilMs = 5000;
+    F.Place(Holder, StepCm * 4, 0);
+    if (!FAccess::AdvanceMilestones(*F.Driver, 1200, Error)) { AddError(Error); return false; }
+    bGood &= TestEqual(TEXT("A dash's own travel counts nothing"), Record.Tracks.Last().ReadyAtMs, 20000 - 2 * M.MileageCooldownCutMs);
+    Body.DashUntilMs = 0;
+    SetTier(Body, ELDMilestoneStat::Agility, 1);
+    F.Place(Holder, StepCm * 6, 0);
+    if (!FAccess::AdvanceMilestones(*F.Driver, 1300, Error)) { AddError(Error); return false; }
+    bGood &= TestEqual(TEXT("Without the tier running counts nothing"), Record.Tracks.Last().ReadyAtMs, 20000 - 2 * M.MileageCooldownCutMs);
+    return bGood;
 }
 
 bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)

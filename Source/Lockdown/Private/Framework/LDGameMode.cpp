@@ -319,6 +319,9 @@ void ALDGameMode::SyncOwner(ALDPlayerController* PC)
         State->bCanRestReady=CanRestReady(State->ContenderId);
         // P6: the death screen's spawn choice.
         State->Pacing=FLDOwnerPacingView();
+        // 摸底: the camp layer reaches a holder of the brains milestone's first tier on the field only.
+        if (Combat && IsFieldRunning() && !IsShowdown()
+            && Combat->MilestoneTierOf(State->ContenderId,ELDMilestoneStat::Brains)>=1) { State->Pacing.ScoutCamps=ScoutCamps; }
         if (const FLDSpawnChoice* Choice=SpawnChoices.Find(State->ContenderId); Choice && State->LifePhase==ELDLifePhase::Dead)
         {
             const ULDMapRegistry* Registry=World->GetSubsystem<ULDMapRegistry>();

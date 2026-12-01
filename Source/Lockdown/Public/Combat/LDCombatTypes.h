@@ -353,6 +353,9 @@ struct FLDCampResetInput
     FVector HomeFootCm=FVector::ZeroVector;
     // #28: World proved this return a dead end (CAMP.ReturnDeadEnd*); the reset applies where the member stands.
     bool bInPlace=false;
+    // 游斗: a member that leashed away from a holder of the agility milestone regains at most this share of its maximum HP
+    // (10000 = the full reset).
+    int64 RegainBp=10000;
     uint64 ExpectedResourceRevision=0;     // from ReadCombatBody
     uint64 ExpectedStateRevision=0;
 };
@@ -547,6 +550,9 @@ struct FLDCombatOwnerView
     // Spec §6.5: this owner's recent counted chain ends (oldest first; each serial once).
     UPROPERTY() TArray<FLDChainEndView> Chains;
     UPROPERTY() int64 ShieldP2=0;
+    // 回本 (physique milestone): HP paid for an action that damage dealt before ReclaimUntilMs heals back (0 = none).
+    UPROPERTY() int64 ReclaimP2=0;
+    UPROPERTY() int64 ReclaimUntilMs=0;
     // Current effective HP regeneration in points/second; owner-only display, not writable resource state.
     UPROPERTY() double HPRegenPerSec=0;
     // The combo step of the last released basic (0 = none) and its AttackStart; a start after COMBO.ResetSec is step 1.

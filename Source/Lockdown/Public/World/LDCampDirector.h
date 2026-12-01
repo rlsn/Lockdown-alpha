@@ -9,6 +9,8 @@
 #include "World/LDWorldQueryTypes.h"
 #include "LDCampDirector.generated.h"
 
+struct FLDScoutCampView;
+
 class ALDCampMemberCharacter;
 class ALDGameMode;
 class FLDDemoContentSnapshot;
@@ -106,6 +108,8 @@ public:
         FLDObservedPublicFacts& InOut, FString& Error) const;
     TArray<FLDCampPublicView> PublicViews() const { return State.BuildPublicViews(); }
     const FLDCampMatchState& GetState() const { return State; }
+    // 摸底: every camp of the match with its living members' remaining HP share and whether any of them is engaged.
+    void ReadScoutCamps(TArray<FLDScoutCampView>& Out) const;
 
 private:
     friend class FLDGroundBossBodyTest;

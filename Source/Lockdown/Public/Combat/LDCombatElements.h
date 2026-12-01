@@ -112,7 +112,7 @@ struct LOCKDOWN_API FLDGroundTerms
 };
 
 // Who applied an element and the snapshot its reaction damage, shock strikes and rot ticks read (the applier's level and AP
-// when the element was applied). CastLedger is carried only for once-per-release keystone refunds.
+// when the element was applied). CastLedger is the applying release's ledger, which its reaction facts carry.
 struct FLDElementApplier
 {
     FGuid SourceEntity;

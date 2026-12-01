@@ -159,7 +159,6 @@ namespace LDTactical
             Damage = Numbers.Mul(Damage, Numbers.Value(Parameters.CritMultiplierBp, 10000));
         }
         if (Input.DamageFactorBp <= 0 || Input.DeliveryScaleBp < 0 || Input.DeliveryScaleBp > 10000
-            || Input.KeystoneGuardP2 < 0 || Input.KeystoneGuardCapBp < 0 || Input.KeystoneGuardCapBp >= 10000
             || Input.PackageScaleBp <= 0 || Input.PackageScaleBp > 100000)
         {
             return Fail(EError::Domain, TEXT("DamageFactorBp"), TEXT("A damage factor, delivery share or guard is outside its domain"));
@@ -188,40 +187,14 @@ namespace LDTactical
         {
             Damage = Numbers.Mul(Damage, Numbers.Value(10000 + Input.ExposedBp, 10000));
         }
-        int64 BeforeKeystoneGuardP2 = 0;
-        const bool bKeystoneGuarded = Input.KeystoneGuardP2 > 0 || Input.KeystoneGuardCapBp > 0;
-        if (bKeystoneGuarded)
-        {
-            if (!QuantizeEvaluation(Damage, false, BeforeKeystoneGuardP2, Check, TEXT("BeforeKeystoneGuardP2")))
-            {
-                return Fail(EError::Overflow, TEXT("BeforeKeystoneGuardP2"), MathError);
-            }
-            if (Input.KeystoneGuardP2 > 0)
-            {
-                if (BeforeKeystoneGuardP2 >= 3000)
-                {
-                    const auto Flat = Numbers.Value(Input.KeystoneGuardP2);
-                    const auto RatioCut = Numbers.Mul(Damage, Numbers.Value(Input.KeystoneGuardCapBp, 10000));
-                    const auto Cut = Numbers.LE(Flat, RatioCut) ? RatioCut : Flat;
-                    Damage = Numbers.LE(Damage, Cut) ? Numbers.Value(0) : Numbers.Sub(Damage, Cut);
-                }
-            }
-            else
-            {
-                Damage = Numbers.Sub(Damage, Numbers.Mul(Damage, Numbers.Value(Input.KeystoneGuardCapBp, 10000)));
-            }
-        }
         FLDDamageEvaluation Value;
         if (!QuantizeEvaluation(Damage, false, Value.DamageP2, Check, TEXT("DamageP2")))
         {
             return Fail(EError::Overflow, TEXT("DamageP2"), MathError);
         }
         // Protection cannot hide missing input, an invalid domain or arithmetic overflow.
-        const int64 KeystoneGuardCutP2 = bKeystoneGuarded
-            ? FMath::Max<int64>(0, BeforeKeystoneGuardP2 - Value.DamageP2) : 0;
         if (Input.bTargetProtected.GetValue())
         { Value.DamageP2 = 0; }
-        Value.KeystoneGuardCutP2 = Input.bTargetProtected.GetValue() ? 0 : KeystoneGuardCutP2;
         Value.ShieldAbsorbedP2 = FMath::Min(Value.DamageP2, Input.TargetShieldP2.GetValue());
         const int64 AfterShieldP2 = Value.DamageP2 - Value.ShieldAbsorbedP2;
         Value.HPLostP2 = FMath::Min(AfterShieldP2, Input.TargetHPP2.GetValue());

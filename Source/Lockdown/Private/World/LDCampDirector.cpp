@@ -2,6 +2,7 @@
 #include "Core/LDLog.h"
 #include "World/LDCampMember.h"
 #include "World/LDCampDecision.h"
+#include "World/LDFieldPacing.h"
 #include "World/LDSpawnPlacement.h"
 #include "Character/LDCharacterMovementComponent.h"
 #include "Combat/LDCombatDirector.h"
@@ -1039,6 +1040,32 @@ bool ALDCampDirector::ConsumeMemberDeath(const FLDCommittedDeath& Fact, const FL
     return true;
 }
 
+void ALDCampDirector::ReadScoutCamps(TArray<FLDScoutCampView>& Out) const
+{
+    Out.Reset();
+    const ALDGameMode* Mode = AuthorityMode();
+    if (!State.IsActive() || !Mode || !Mode->Combat) { return; }
+    for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
+    {
+        const FLDCampGroupState* Group = State.FindCamp(Camp);
+        if (!Group) { continue; }
+        int64 HpP2 = 0, MaxP2 = 0;
+        bool bFighting = false;
+        for (const FLDCampMemberState& Member : Group->Members)
+        {
+            FLDCombatBodyRead Read;
+            if (!Member.bAlive || !Mode->Combat->ReadCombatBody(Member.Body, Read)) { continue; }
+            HpP2 += FMath::Max<int64>(Read.HPP2, 0);
+            MaxP2 += FMath::Max<int64>(Read.MaxHPP2, 0);
+            bFighting |= Member.Brain.Phase == ELDCampBrainPhase::Engaged;
+        }
+        FLDScoutCampView& Row = Out.AddDefaulted_GetRef();
+        Row.CampId = State.Lineup(Camp).CampId;
+        Row.HealthPercent = MaxP2 > 0 ? uint8(FMath::Clamp<int64>(HpP2 * 100 / MaxP2, 0, 100)) : 0;
+        Row.bFighting = bFighting;
+    }
+}
+
 bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     ALDGameMode* Mode = AuthorityMode();
@@ -1079,6 +1106,17 @@ bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePer
     Input.bInPlace = bInPlace;
     Input.ExpectedResourceRevision = Body.ResourceRevision;
     Input.ExpectedStateRevision = Body.StateRevision;
+    // 游斗: a member that a holder of the agility milestone fought returns with at most its share of HP regained.
+    for (const FLDCombatBodyRef& Hostile : State.FindCamp(Camp)->Members[Slot].HostileSources)
+    {
+        if (Mode->Combat->MilestoneTierOf(Hostile.Victim.EntityId, ELDMilestoneStat::Agility) >= 1)
+        {
+            Input.RegainBp = Content->Get().Parameters.Milestone.LeashRegainBp;
+            UE_LOG(LogLDWorld, Log, TEXT("LD_MILESTONE_LEASH camp=%s slot=%d holder=%s hp=%s"), *Spec.CampId.ToString(), Slot,
+                *LDLog::Id(Hostile.Victim.EntityId), *LDLog::P2(Body.HPP2));
+            break;
+        }
+    }
     FLDCampResetPrepareResult Prepared = Mode->Combat->PrepareCampReset(Input, Permit);
     if (!Prepared.bAlreadyApplied)
     {
