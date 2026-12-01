@@ -359,11 +359,15 @@ FVector LDCombatSourceRules::CraftDashHeading(const FVector& AimDirection, ELDDe
     return Toward.IsNearlyZero() ? Facing.GetSafeNormal2D() : Toward;
 }
 
+FVector LDCombatSourceRules::PlanarHeading(const FVector& Heading)
+{
+    const bool bHeading=!Heading.ContainsNaN() && FMath::Abs(Heading.Z)<=.01 && FMath::IsNearlyEqual(Heading.Size2D(),1.,.02);
+    return bHeading ? Heading.GetSafeNormal2D() : FVector::ZeroVector;
+}
+
 FVector LDCombatSourceRules::SelfReleaseAim(const FLDDemoAbilityValues& Values, const FVector& PointerHeading)
 {
-    const bool bHeading=!PointerHeading.ContainsNaN() && FMath::Abs(PointerHeading.Z)<=.01
-        && FMath::IsNearlyEqual(PointerHeading.Size2D(),1.,.02);
-    return bHeading && DisplacesCaster(Values) ? PointerHeading.GetSafeNormal2D() : FVector::ZeroVector;
+    return DisplacesCaster(Values) ? PlanarHeading(PointerHeading) : FVector::ZeroVector;
 }
 
 bool LDCombatSourceRules::DisplacesCaster(const FLDDemoAbilityValues& Values)

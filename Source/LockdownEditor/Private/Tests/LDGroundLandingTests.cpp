@@ -128,28 +128,49 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
         Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
         auto* Body = World->SpawnActor<ALDCharacter>(LDSpawnPlacement::StandingOrigin(Start), FRotator::ZeroRotator, Spawn);
         FLDLegalGround Middle;
-        // Just ahead of the walker, where it stalls against it.
-        const FVector Ahead = Caster + (Requested - Caster).GetSafeNormal2D() * (Capsule.GetCapsuleRadius() * 2.5);
-        const bool bMiddle = Registry->QueryGround(Registry->Revision(), Ahead, Capsule, Surface,
-            Middle, Failure, Error);
-        auto* Stander = bMiddle ? World->SpawnActor<ALDCharacter>(LDSpawnPlacement::StandingOrigin(Middle), FRotator::ZeroRotator, Spawn) : nullptr;
-        ON_SCOPE_EXIT { if (Body) { Body->Destroy(); } if (Stander) { Stander->Destroy(); } };
-        if (!TestNotNull(TEXT("Walker and standing body for the body detour"), Stander)
-            || !TestTrue(TEXT("Walker uses the approved capsule: ") + Error, Body && Body->ConfigureDemoMovement(*Content, Error))
-            || !TestTrue(TEXT("Standing body uses the approved capsule: ") + Error, Stander->ConfigureDemoMovement(*Content, Error))) { return false; }
+        ON_SCOPE_EXIT { if (Body) { Body->Destroy(); } };
+        if (!TestTrue(TEXT("Walker uses the approved capsule: ") + Error, Body && Body->ConfigureDemoMovement(*Content, Error))) { return false; }
         Body->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-        TArray<FVector> Route{Caster, Requested};
-        int32 Index = 1;
-        const bool bDetour = LDPathSteering::TryBlockerDetour(Route, Index, *Body);
-        double Clearance = TNumericLimits<double>::Max();
-        for (int32 Point = 1; Point < Route.Num(); ++Point)
+        const FVector Forward = (Requested - Caster).GetSafeNormal2D();
+        const double Radius = Capsule.GetCapsuleRadius();
+        // Just ahead of the walker, where it stalls against it; pressed half a centimetre into it 40 degrees off the route, as
+        // the native movement leaves a walker pushing on; and wedged between two such bodies on either side of the route.
+        const double Pressed = Radius * 2. - .5;
+        const TArray<TArray<FVector>> Cases{
+            {Forward * (Radius * 2.5)},
+            {Forward.RotateAngleAxis(40., FVector::UpVector) * Pressed},
+            {Forward.RotateAngleAxis(40., FVector::UpVector) * Pressed, Forward.RotateAngleAxis(-40., FVector::UpVector) * Pressed}};
+        for (const TArray<FVector>& Offsets : Cases)
         {
-            Clearance = FMath::Min(Clearance, FMath::PointDistToSegment(Stander->GetNavAgentLocation() * FVector(1, 1, 0),
-                Route[Point - 1] * FVector(1, 1, 0), Route[Point] * FVector(1, 1, 0)));
+            TArray<ALDCharacter*> Standers;
+            ON_SCOPE_EXIT { for (ALDCharacter* Stander : Standers) { Stander->Destroy(); } };
+            for (const FVector& Offset : Offsets)
+            {
+                const bool bMiddle = Registry->QueryGround(Registry->Revision(), Caster + Offset, Capsule, Surface, Middle, Failure, Error);
+                ALDCharacter* Stander = bMiddle
+                    ? World->SpawnActor<ALDCharacter>(LDSpawnPlacement::StandingOrigin(Middle), FRotator::ZeroRotator, Spawn) : nullptr;
+                if (!TestNotNull(TEXT("Standing body for the body detour"), Stander)) { return false; }
+                Standers.Add(Stander);
+                if (!TestTrue(TEXT("Standing body uses the approved capsule: ") + Error, Stander->ConfigureDemoMovement(*Content, Error))) { return false; }
+            }
+            TArray<FVector> Route{Caster, Requested};
+            int32 Index = 1;
+            const bool bDetour = LDPathSteering::TryBlockerDetour(Route, Index, *Body);
+            double Clearance = TNumericLimits<double>::Max();
+            for (const ALDCharacter* Stander : Standers)
+            {
+                const FVector Centre = Stander->GetNavAgentLocation() * FVector(1, 1, 0);
+                // The first leg starts where the walker stands, in contact; it must lead away from the bodies.
+                for (int32 Point = 2; Point < Route.Num(); ++Point)
+                {
+                    Clearance = FMath::Min(Clearance, FMath::PointDistToSegment(Centre, Route[Point - 1] * FVector(1, 1, 0),
+                        Route[Point] * FVector(1, 1, 0)) - Stander->GetCapsuleComponent()->GetScaledCapsuleRadius() - Radius);
+                }
+            }
+            TestTrue(FString::Printf(TEXT("%d bodies on the route (nearest %.1f cm) produce a detour around them toward the original goal"),
+                    Offsets.Num(), Offsets[0].Size2D()),
+                bDetour && Route.Num() > 2 && Route.Last() == Requested && Clearance >= -LDPathSteering::DetourContactSkinCm - 1.);
         }
-        TestTrue(TEXT("A body standing on the route produces a detour around it toward the original goal"),
-            bDetour && Route.Num() > 2 && Route.Last() == Requested
-            && Clearance >= Capsule.GetCapsuleRadius() + Stander->GetCapsuleComponent()->GetScaledCapsuleRadius() - 1.);
     }
     {
         // A broad lamp foot or a tree root can physically support the capsule inside the native step height,

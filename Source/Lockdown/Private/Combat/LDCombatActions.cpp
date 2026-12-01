@@ -2262,6 +2262,15 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // One hit payload per target, snapshotted at release; a skill's own delivery takes it, or the standard one does.
         FLDCombatHit Template;
         if (!BuildReleasePayload(Body,Source,Terms,ReleaseFoot,EffectId,Action.Token,CastLedger,Template,Error)) { return false; }
+        // Slingshot: the fling heads where the press aimed (a self skill's raw pointer heading included), not where the
+        // caster happens to face once the pull ends.
+        if (Template.FlingCm>0)
+        {
+            const FVector PressAim=!Action.Direction.IsNearlyZero() ? FVector(Action.Direction)
+                : TargetDef.Mode==ELDDemoTargetMode::Self ? LDCombatSourceRules::PlanarHeading(Action.Target.Direction) : FVector::ZeroVector;
+            Template.FlingHeading=LDCombatSourceRules::CraftDashHeading(PressAim,TargetDef.Mode,ReleaseFoot,FVector(Action.TargetPoint),
+                TargetFoot,Actor.GetActorForwardVector());
+        }
         // Source inheritance: every carrier the release leaves settles from this payload (QueueDerived).
         {
             FLDCombatHit Inherited=Template;
