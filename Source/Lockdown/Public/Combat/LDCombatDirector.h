@@ -55,6 +55,7 @@ struct FLDCombatDashContact;
 // locked (K09/K12/K16/K17, Y22), carried by every native direct hit of it. MomentumStruck holds the bodies whose first native
 // direct hit of this release already gained MOMENTUM.SkillHit; bAutoRecast marks a
 // K06 repeat (it never repeats again).
+struct FLDCombatHit;
 struct FLDCombatCastLedger
 {
     TArray<FLDCombatBodyRef> MomentumStruck;
@@ -80,6 +81,51 @@ struct FLDCombatCastLedger
     bool bHitRefunded=false;
     // Auto-empower: the caster's serial of an empowered release (0 = none); its hits never give their caster momentum.
     int32 EmpowerSerial=0;
+    // Source inheritance: the release's payload template (BuildReleasePayload). Every carrier the release leaves behind (zone,
+    // fan, tether, bag, trap, link line, stored shield, tab) reads its riders and settles from it (DerivedHit).
+    TSharedPtr<const FLDCombatHit> SourcePayload;
+    // Anti-recursion: a derived settle reaches each body once per release and trigger (TakeDerived); derived hits never
+    // start another derived settle, refund or momentum.
+    TArray<TPair<uint16,FGuid>> DerivedSettled;
+    bool TakeDerived(uint16 Kind, const FGuid& Target)
+    {
+        const TPair<uint16,FGuid> Key(Kind,Target);
+        if (DerivedSettled.Contains(Key)) { return false; }
+        DerivedSettled.Add(Key);
+        return true;
+    }
+    // Self yields deferred or shared by a re-routing card (return_yield, share_yield, home_yield): the release's shield,
+    // heal and self buff amounts, granted later by their own rule instead of at release.
+    int64 YieldShieldP2=0, YieldShieldMs=0, YieldHealP2=0;
+    TOptional<FLDDemoEffectDefinition> YieldBuff;
+    // return_yield: the bodies the release's flights struck (at most its count) and how many of them were already paid.
+    int32 YieldHits=0, YieldPaid=0;
+    // return_yield: a flight of the release ended; a body counted after it (its hit applies later) is paid at once.
+    bool bFlightEnded=false;
+    // share_yield: the deferred share periodic hits (zone pulses) granted so far, at most YieldPulseCapBp.
+    int64 YieldPulseBp=0;
+    static constexpr int64 YieldPulseCapBp=5000;
+    // The caster and exit of the release: deferred yields go back to it.
+    FLDCombatBodyRef Caster;
+    FLDCombatSourceRef Exit;
+    // Re-routing atoms of the release (shield_store, zone_attach, creation_burst, return/share/home_yield, link_line, tab,
+    // blink_back), read by the carriers they re-route.
+    TArray<FLDDemoEffectDefinition> Routes;
+    const FLDDemoEffectDefinition* Route(ELDDemoEffectOp Op) const
+    { return Routes.FindByPredicate([Op](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==Op; }); }
+    // A self-yield route defers the release's shield, heal and self buff (one at most: their exclusive key).
+    const FLDDemoEffectDefinition* SelfYieldRoute() const
+    {
+        return Routes.FindByPredicate([](const FLDDemoEffectDefinition& Row)
+        {
+            const ELDDemoEffectOp Op=Row.GetOp();
+            return Op==ELDDemoEffectOp::ReturnYield || Op==ELDDemoEffectOp::ShareYield || Op==ELDDemoEffectOp::HomeYield;
+        });
+    }
+    // zone_attach: the first enemy body the release struck (its zones ride it).
+    FLDCombatBodyRef AttachTo;
+    // shield_store: the release's hit payload went into the shield it granted instead of its delivery.
+    bool bStored=false;
 };
 
 // The empowered shield-layer and dash-end terms of one life (LDCombatBranchDirector.cpp, LDCombatEmpowerDirector.cpp).
@@ -101,6 +147,10 @@ struct FLDCombatBranchState
         // Auto-empower: the serial of the empowered release that granted this layer (0 = ordinary); every burst of the
         // layer (its own, S13 A1's, Y06's) is part of that action (rule E1).
         int32 EmpowerSerial=0;
+        // shield_store: the release whose payload this layer holds (StoredP2: the layer's granted amount); it bursts when
+        // the layer breaks or runs out.
+        TSharedPtr<FLDCombatCastLedger> Stored;
+        int64 StoredP2=0;
     };
     TArray<FShieldBranch> ShieldBranches;
     FShieldBranch& ShieldBranchFor(const FGuid& EffectId)
@@ -389,6 +439,14 @@ struct FLDBodyCombatState
     TMap<FName,int32> TallyDoubleMarks;
     // push_transfer: the push this body last took on from another (each body takes one release's push once).
     FGuid TransferredEffectId;
+    // tab: the payloads another body's release withheld on this one (FLDCombatHit, controls and elements kept, damage at the
+    // tab's share), settled by that body's next primary basic hit here before UntilMs.
+    struct FTab { TSharedPtr<const FLDCombatHit> Withheld; FGuid Holder; int64 UntilMs=0; };
+    TArray<FTab> Tabs;
+    // blink_back: until UntilMs a press of Skill's key while it cools down dashes this body to the nearest creation or zone
+    // that release left (TryBlinkBack).
+    struct FBlinkBack { FName Skill; FGuid EffectId; int64 UntilMs=0; };
+    TArray<FBlinkBack> BlinkBacks;
     // C-10 prototype (-LDProtoAgency only): the contender's agency meter of this life.
     FLDAgencyMeter Agency;
     // Disarm and Stun instances (LDCombatControl); each keeps its effect, source and half-open expiry.
@@ -537,8 +595,7 @@ struct FLDBodyCombatState
 // The match counts the grow cards read (spec §7.4), kept on the entity record across lives.
 struct FLDCardGrowth
 {
-    // Y19: HP really healed; Y20: contender kills and assists credited; Y21: hard controls landed on this contender.
-    int64 HealedP2=0;
+    // Y20: contender kills and assists credited; Y21: hard controls landed on this contender.
     int32 Kills=0, Assists=0, ControlsTaken=0;
     // K17: hits on contenders of each installed copy's host (by card serial).
     TMap<uint16,int32> SkillHits;
@@ -595,7 +652,7 @@ struct FLDCombatEntityRecord
     // across lives; the window is GROWTH.BuildSafeWindowSec. #222: it no longer gates any build command; the owner view
     // publishes it only for the HUD's combat fold of the field summary.
     int64 LastBuildUnsafeAtMs=0;
-    // Grow cards (spec §7.4): the match counts their growth reads, kept across lives (Y19 healing, Y20 kills and assists,
+    // Grow cards (spec §7.4): the match counts their growth reads, kept across lives (Y20 kills and assists,
     // Y21 controls taken) and K17's contender hits per installed copy (by serial).
     FLDCardGrowth CardGrowth;
     // Auto-empower: the host the contender chose (None until it chooses: a human's is the basic, an AI's its best-invested
@@ -693,6 +750,8 @@ struct FLDCombatHit
     // M20: the knockback pulls toward its origin instead and stops KnockbackStopCm (centre to centre) short of it.
     bool bKnockbackPull=false;
     double KnockbackStopCm=0;
+    // Slingshot (a pull card on a skill that also pushes): after the pull the body is flung FlingCm along its caster's facing.
+    double FlingCm=0;
     // Reaction damage: its reaction, the element it consumed on this target (None: an Overload splash consumed nothing here)
     // and the credit owner of whoever applied that element, named only when exactly one applier held it (the death recap's
     // rule chain, LDDamageRecap). ReactionAssistSetters are every applier of that consumed element: the assist prompt
@@ -748,6 +807,9 @@ struct FLDCombatHit
     // Auto-empower: the caster's serial of the empowered basic this hit belongs to (its cone hits too; 0 = none); a release's
     // hits read their cast ledger instead.
     int32 EmpowerSerial=0;
+    // A settle derived from the release's payload by a carrier it left (a fan, tether, link line, stored shield, tab, creation
+    // burst): never a native direct hit, so it starts no derived settle, rider, refund or momentum of its own.
+    bool bDerived=false;
     bool CarriesElement(ELDCombatElement Element) const
     {
         return (NativeElements & LDCombatElements::Bit(Element))!=0
@@ -763,7 +825,7 @@ inline bool IsNativeDirectHit(const FLDCombatHit& Hit)
 {
     return Hit.HitClass==ELDCombatHitClass::Ability && Hit.bDirectAbilityDamage && Hit.Source.Kind==ELDCombatSourceKind::Learned
         && !Hit.bReflect && !Hit.bAddedDamage && !Hit.bBurnTick && !Hit.bStatusSettle && !Hit.bRider
-        && !Hit.bFromShieldTrigger;
+        && !Hit.bFromShieldTrigger && !Hit.bDerived;
 }
 
 struct FLDCombatDashContact
@@ -952,6 +1014,13 @@ struct FLDCombatZone
     bool bFollow=false;
     double PushCm=0, PushAngleDeg=0;
     FVector Facing=FVector::ForwardVector;
+    // zone_attach: the zone rides the first enemy body the release struck (its centre follows that body while it lives).
+    bool bAttach=false;
+    FLDCombatBodyRef AttachedTo;
+    // home_yield: while the owner stands inside, every HomeIntervalMs from NextHomeAtMs grants it a share of the release's
+    // deferred self yields (AdvanceRoutes).
+    int64 NextHomeAtMs=0;
+    static constexpr int64 HomeIntervalMs=1000;
 };
 
 // tape: a segment A-B until EndMs; an enemy whose foot crosses it is stunned StunMs and slowed SlowBp for SlowMs, once.
@@ -967,6 +1036,16 @@ struct FLDCombatTape
     TArray<FGuid> Tripped;
 };
 
+// link_line: the live segment between an owner's two newest creations of one skill whose release carries the line; Key
+// stays the same while both ends stand.
+struct FLDCombatLinkSegment
+{
+    FGuid Key;
+    FVector A=FVector::ZeroVector, B=FVector::ZeroVector;
+    TSharedPtr<FLDCombatCastLedger> Ledger;
+    FLDCombatBodyRef Owner;
+};
+
 // tether: Target is tied to Caster until EndMs: past LengthCm both are dragged back, the lighter further (their
 // displacement keep); it breaks past BreakCm, on the caster's hard control or on either death.
 struct FLDCombatTether
@@ -975,6 +1054,8 @@ struct FLDCombatTether
     FLDCombatBodyRef Caster, Target;
     int64 EndMs=0, NextPullMs=0;
     double LengthCm=0, BreakCm=0;
+    // The release's ledger: a drag carries the source skill's push riders (SourcePayload).
+    TSharedPtr<FLDCombatCastLedger> CastLedger;
 };
 
 // leap: Body arcs from From to To (feet) between StartMs and EndMs, over what stands between.
@@ -1423,6 +1504,43 @@ private:
     bool PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Escort,
         const FGuid& EffectId, int64 NowMs, FString& Error);
     void SlideBag(FLDCombatBag& Bag, const FLDCombatHit& Hit);
+    // ---- Source inheritance (LDCombatRouteDirector.cpp; docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算).
+    // A derived settle of Ledger's release payload on Target (from a carrier the release left): once per release, Kind and
+    // body; at ScaleBp of its damage; pushes leave from FromCm. False when nothing was queued.
+    bool QueueDerived(const TSharedPtr<FLDCombatCastLedger>& Ledger, ELDDemoEffectOp Kind, const FLDCombatBodyRef& Target,
+        int64 ScaleBp, const FVector& FromCm);
+    // A forced push that moves its victim without a control (a fan's blow, a tether's drag, a sliding bag's shove): flop, the
+    // victim's displacement keep (unless bKept) and ice apply, and Push's riders (slide_on, crash, transfer, rebound, impact
+    // damage, wall stun) answer its block.
+    bool ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Push, const FVector& Way, bool bKept,
+        int64 NowMs, FString& Error);
+    // The release's deferred self yields, ShareBp of each, to its caster (return/share/home_yield).
+    bool GrantYieldShare(const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 ShareBp, int64 NowMs, FString& Error);
+    // A push of a carrier the release left, with the release's push riders (RoutePush leaves the distance to the caller).
+    FLDCombatHit RoutePush(const FLDCombatCastLedger* Ledger, const FGuid& EffectId, const FLDCombatBodyRef& Target,
+        const FLDCombatBodyRef& From, const FGuid& Credit, const FLDCombatSourceRef& Source, double PushCm, int64 PushMs) const;
+    // shield_store: LayerId (AmountP2) holds Ledger's payload until it breaks or runs out (BurstStoredShield).
+    void StoreInShield(FLDBodyCombatState& Body, const FGuid& LayerId, const TSharedPtr<FLDCombatCastLedger>& Ledger);
+    bool BurstStoredShield(FLDBodyCombatState& Body, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 StoredP2, int64 AbsorbedBp,
+        const FLDCombatSourceRef& Exit, FString& Error);
+    // creation_burst: a bag or trap carrying Payload ended at Centre.
+    bool CreationEnded(const FLDCombatHit& Payload, const FVector& Centre, FString& Error);
+    // The routes of one hit (tab withholding before it resolves; share/return yields and zone_attach after it commits).
+    void WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs);
+    void SettleTabs(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs);
+    bool OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& Target, bool bNativeDirect, int64 NowMs, FString& Error);
+    // home_yield and zone_attach every step; link_line crossings.
+    bool AdvanceRoutes(int64 NowMs, FString& Error);
+    // blink_back: Body's press of Source while it cools down; bBlinked when a window of it was open with a creation to reach.
+    bool TryBlinkBack(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source, int64 NowMs, bool& bBlinked,
+        FString& Error);
+    bool HasBlinkBack(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
+    // blink_back: the window's end while the release still left a bag, trap or zone to return to; 0 otherwise.
+    int64 BlinkUntilMs(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
+    bool BlinkSpot(const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot, FVector& OutSpot, double& OutStandOff) const;
+    // zone_attach: moves every attached zone under its rider before the zones settle this step.
+    void FollowAttachedZones();
+    void LinkSegments(TArray<FLDCombatLinkSegment>& Out) const;
     void DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs);
     // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.
     bool LandProjectile(const FLDCombatProjectile& Flight, int64 NowMs, FString& Error);
@@ -1557,7 +1675,7 @@ private:
 
     // ---- #112 C2 mechanics (LDCombatMechanicsDirector.cpp).
     // A one-time heal of Body (lifesteal, K15, charms); regeneration never passes here. Live rot cuts it first; Y14
-    // turns the overflow into a shield and Y19 counts what really healed. True when HP changed; OutApplied (optional) is healed.
+    // turns the overflow into a shield. True when HP changed; OutApplied (optional) is healed.
     bool HealBody(FLDBodyCombatState& Body, int64 AmountP2, const FLDCombatSourceRef& HealSource=FLDCombatSourceRef(),
         int64* OutApplied=nullptr, const FGuid& RootEffectId=FGuid(), FString* OutError=nullptr);
     // The single shield entry: live rot cuts the amount, then it applies StackToLatestExpiry; a granted shield
@@ -1873,6 +1991,11 @@ private:
     TArray<FLDCombatBag> Bags;
     TArray<FLDCombatTape> Tapes;
     TArray<FLDCombatTether> Tethers;
+    // link_line: every body's foot at the previous step (a crossing is judged between the two).
+    TMap<FGuid,FVector> LinkFeet;
+    // Slingshot: a pulled body waiting for its fling (AdvanceRoutes).
+    struct FLDCombatFling { FLDCombatBodyRef Body; FLDCombatHit Push; int64 AtMs=0; };
+    TArray<FLDCombatFling> Flings;
     TArray<FLDCombatLeap> Leaps;
     TArray<FLDCombatGroundEffect> GroundEffects;
     struct FLDCombatShardBurst

@@ -419,6 +419,8 @@ struct FLDCombatEntryView
     // Skill charges (LDCombatSourceRules::SkillCharges); the ready ones follow from ReadyAtMs and CooldownMs at any instant
     // (LDCombatSourceRules::ChargesReady).
     UPROPERTY() uint8 Charges=1;
+    // blink_back: until this authority time the cooling key dashes back to the release's creation (free); 0 = no window.
+    UPROPERTY() int64 BlinkUntilMs=0;
     UPROPERTY() ELDCombatReject Unavailable=ELDCombatReject::None; // current blocking reason, display only
 };
 

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "folder": "Icons",
-  "provenance": "Lockdown UI icon set: 156 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art.",
+  "provenance": "Lockdown UI icon set: 156 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Nine re-routing build icons (shield_store, gift, unpack, errand, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
   "icons": [
     {
       "id": "icon_active_bail_out",
@@ -1602,6 +1602,60 @@
     {
       "id": "icon_recipe_blood_bull",
       "sha256": "762dc658d114adad3cbc1030f56dac1eb42478e15f308fa3ad70451c35dc0870",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_shield_store",
+      "sha256": "18ddcb704c0f759199a1a29b6636e35d649fe62f39c09dba1ae5bfe676d348a2",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_gift",
+      "sha256": "1ccffab6709c4f896ae9e6a57047cd7d22d13791e67eed3a2bf250a2b6315a0f",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_unpack",
+      "sha256": "10d57018d1cd573cb9b3b2eaec26e8f3f3f830ab64282aca659042eeb2a6e28e",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_errand",
+      "sha256": "0cb4ec21341479d74dd911ed21a7a08b922c5d25133cae90093b1bfc5c093486",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_share",
+      "sha256": "386349d71066aa50145628b6a16279a83c880bc8dcb201997d8668d702d92712",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_home",
+      "sha256": "eb05e5cfb8dc300f727463b054a2b61deb68b8ebf20e1b7fb1d0c428c0a46724",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_gang",
+      "sha256": "7e836d182ea71eef1eb45eab1d40b2a41159ae27b8fdff8b83b61d5e370a9700",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_tab",
+      "sha256": "764020919f3487ac53a4e57d72d1f24d30a7754836431bc97e8469d93f9d82bf",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_on_my_way",
+      "sha256": "48ac16aec247f498bf539555bb59891fa8ccb1a295a05aa1401c77ecfc3429a1",
       "width": 128,
       "height": 128
     }

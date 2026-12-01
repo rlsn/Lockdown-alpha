@@ -413,6 +413,20 @@ void ALDPlayerController::PostIntentNotice(const FString& Text)
 void ALDPlayerController::SendCombatAction(ELDCombatEntry Entry, const FLDCombatTarget& Aim, bool bQueue, const FVector* AimCm)
 {
     if (!IsLocalController()) { return; }
+    // blink_back: inside its window a cooling key with no ready charge dashes back, so the press goes out at once (the same
+    // receipt and sequence as any direct press) instead of walking into the skill's reach first.
+    if (!bQueue && CombatView.Generation==OwnerState.Match && CombatView.Life==OwnerState.Life)
+    {
+        int64 NowMs=0;
+        const FLDCombatEntryView* View=LDPlayerOrdersDetail::FindEntry(CombatView,Entry);
+        if (View && ReadDemoAuthorityTimeMs(NowMs) && View->BlinkUntilMs>NowMs && View->ReadyAtMs>NowMs
+            && LDCombatSourceRules::ChargesReady(View->ReadyAtMs,NowMs,FMath::Max<int32>(View->Charges,1),View->CooldownMs)<=0)
+        {
+            QueuedCombat={};
+            SendCombatNow(Entry,Aim);
+            return;
+        }
+    }
     // A unit-target cast is an order (2026-11-06 decision): the body walks into the skill's reach and casts there, and
     // the server waits out the own windup itself, so it is never held as pre-input.
     if (Aim.Kind==ELDCombatTargetKind::Unit)

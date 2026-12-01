@@ -442,6 +442,7 @@ namespace LDHUD
         int64 ReadyAtMs=0;        // this source's own track end on the authority clock
         int64 CooldownMs=0;       // duration last issued on this track, for the sweep only (one charge's recovery)
         int32 Charges=1;          // the skill's charges (LDCombatSourceRules::SkillCharges)
+        int64 BlinkUntilMs=0;     // blink_back: the cooling key dashes back (free) until this authority time
         int32 RangeCm=0;          // the active's current reach (the dash distance for D)
         bool bControlled=false;   // an own control status forbids this entry kind
         FString ControlLabel;     // short specific control badge when controlled (e.g. "定身", "沉默", "眩晕")
@@ -934,6 +935,9 @@ namespace LDHUD
     LOCKDOWN_API ECraftFit CraftFitOf(const LDProgression::FInstallCheck& Check);
     LOCKDOWN_API FString InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,
         int32 Installed,int32 Capacity);
+    // A build card's clause line: the host terms its own effects provide and the ones it requires ("提供 伤害、区域 · 需要 元素");
+    // empty for any other card or one with neither.
+    LOCKDOWN_API FString CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card);
     struct FCraftSlotPreview
     {
         uint8 Slot=0;

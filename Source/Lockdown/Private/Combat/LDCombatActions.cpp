@@ -1030,7 +1030,23 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     Gate.bCheckBusy=true;
     Gate.bAbilityInProgress=Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability;
     if (const ELDCombatReject Blocked=LDCombatSourceRules::ActiveGate(Gate,Content->Get().Policies); Blocked!=ELDCombatReject::None)
-    { return Refuse(Blocked); }
+    {
+        // blink_back: the skill's key pressed again while it cools down, inside its release's window, dashes the caster to
+        // what that release left (no new key, no new cost).
+        if (Blocked==ELDCombatReject::Cooldown && !Gate.bControlBlocked && !Gate.bDisplacementBlocked && !Gate.bAbilityInProgress
+            && LDTactical::ActiveRootUntilMs(Body->Roots,Now)==0 && HasBlinkBack(*Body,Source,Now))
+        {
+            bool bBlinked=false;
+            if (!TryBlinkBack(*Body,*Actor,Source,Now,bBlinked,Error)) { return false; }
+            if (bBlinked)
+            {
+                Receipt.Phase=ELDCombatPhase::Finished;
+                Receipt.Reject=ELDCombatReject::None;
+                return true;
+            }
+        }
+        return Refuse(Blocked);
+    }
     FLDCombatAction Action;
     Action.Kind=ELDCombatActionKind::Ability;
     Action.Key={ELDCombatRequestOrigin::Direct,Request.Generation,Record.Entity,Request.Life,Request.DirectSequence};
@@ -1885,6 +1901,24 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     CastLedger->bAutoRecast=Action.bAutoRecast;
     CastLedger->EmpowerSerial=EmpowerSerial;
     const FLDCombatBodyRef SelfRef{Body.Victim,Body.Identity};
+    CastLedger->Caster=SelfRef;
+    CastLedger->Exit=Source;
+    // The re-routing atoms read by the carriers they re-route (and, for the self yields, by the self effects below).
+    for (const auto& Effect : ValuesDef->Effects)
+    {
+        switch (Effect.GetOp())
+        {
+        case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
+        case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
+            CastLedger->Routes.Add(Effect);
+            break;
+        default:
+            break;
+        }
+    }
+    // A self-yield route defers the release's shield, heal and self buff to its own rule (GrantYieldShare).
+    const bool bYieldDeferred=CastLedger->SelfYieldRoute()!=nullptr;
     bool bDealsDamage=false;
     // Cleanses resolve before the release's other self effects.
     bool bTimedBonus=ApplyCleanses(Body,*ValuesDef,Now);
@@ -1907,7 +1941,20 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             int64 Amount=Effect.BaseP2+Effect.APRatioBp*Final.APP2/10000+Effect.ADRatioBp*Final.ADP2/10000
                 +MaxHP/10000*Effect.MaxHPRatioBp+MaxHP%10000*Effect.MaxHPRatioBp/10000
                 +ResistSum/10000*Effect.ResistRatioBp+ResistSum%10000*Effect.ResistRatioBp/10000;
+            if (bYieldDeferred)
+            {
+                CastLedger->YieldShieldP2+=Amount;
+                CastLedger->YieldShieldMs=FMath::Max(CastLedger->YieldShieldMs,Effect.DurationMs);
+                break;
+            }
             if (!GrantShieldTo(Body,Amount,Effect.DurationMs,EffectId,Body.Victim.EntityId,Now,Error,Source)) { return false; }
+            // shield_store: the release's hit payload goes into this shield instead of its delivery.
+            if (CastLedger->Route(ELDDemoEffectOp::ShieldStore)
+                && Body.ShieldLayers.ContainsByPredicate([&EffectId](const FLDBodyCombatState::FShieldLayer& Layer) { return Layer.EffectId==EffectId; }))
+            {
+                StoreInShield(Body,EffectId,CastLedger);
+                CastLedger->bStored=true;
+            }
             break;
         }
         case ELDDemoEffectOp::DispelSlow:
@@ -1942,6 +1989,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             { Error=TEXT("Heal scaling overflowed."); return false; }
             const int64 Amount=Effect.BaseP2+Effect.APRatioBp*Final.APP2/10000
                 +MaxHP/10000*Effect.MaxHPRatioBp+MaxHP%10000*Effect.MaxHPRatioBp/10000;
+            if (bYieldDeferred) { CastLedger->YieldHealP2+=Amount; break; }
             FString HealError;
             HealBody(Body,Amount,Source,nullptr,EffectId,&HealError);
             if (!HealError.IsEmpty()) { Error=HealError; return false; }
@@ -2063,6 +2111,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         {
             // A build card's timed self buff: a damage cut on hits from other bodies (the strongest held; durations add) and
             // timed stats.
+            if (bYieldDeferred) { CastLedger->YieldBuff=Effect; break; }
             if (Effect.RatioBp>0)
             {
                 Body.Branch.GuardBp=Body.Branch.GuardUntilMs>Now ? FMath::Max(Body.Branch.GuardBp,Effect.RatioBp) : Effect.RatioBp;
@@ -2133,6 +2182,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::WallBounce:
         case ELDDemoEffectOp::BagReflect:
         case ELDDemoEffectOp::ZoneSteady:
+        // Re-routing atoms: read by the carriers they re-route (zones, creations, flights, shields, hits, the recast key).
+        case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
+        case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
             break;
         case ELDDemoEffectOp::ReflectStance:
             // The caster reflects enemy flights that reach it (AdvanceProjectiles) until the window ends, and breaks the
@@ -2189,10 +2242,20 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // One hit payload per target, snapshotted at release; a skill's own delivery takes it, or the standard one does.
         FLDCombatHit Template;
         if (!BuildReleasePayload(Body,Source,Terms,ReleaseFoot,EffectId,Action.Token,CastLedger,Template,Error)) { return false; }
+        // Source inheritance: every carrier the release leaves settles from this payload (QueueDerived).
+        {
+            FLDCombatHit Inherited=Template;
+            Inherited.CastLedger.Reset();
+            CastLedger->SourcePayload=MakeShared<const FLDCombatHit>(MoveTemp(Inherited));
+        }
         bool bHandled=false;
-        if (!StartSkillDelivery(Body,Terms,DeliveryAction,Template,Now,bHandled,Error)) { return false; }
-        if (!bHandled && !DeliverReleasePayload(Actor,Body,Terms,DeliveryAction,Template,UnitTarget,TargetFoot,ReleaseFoot,AreaTargets,Now,Error))
-        { return false; }
+        // shield_store: a payload stored in the release's shield is delivered by its burst instead.
+        if (!CastLedger->bStored)
+        {
+            if (!StartSkillDelivery(Body,Terms,DeliveryAction,Template,Now,bHandled,Error)) { return false; }
+            if (!bHandled && !DeliverReleasePayload(Actor,Body,Terms,DeliveryAction,Template,UnitTarget,TargetFoot,ReleaseFoot,AreaTargets,Now,Error))
+            { return false; }
+        }
         // Auto-empower (S07, S09): the strike's ground state under the caster or where its line ends.
         if (EmpowerSerial>0 && !EmpowerGround(Body,Terms,Template,ReleaseFoot,Action.Direction,Now,Error)) { return false; }
     }
@@ -2215,6 +2278,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     // K06: the repeats of this release.
     if (!ScheduleAutoRecasts(Body,Source,Terms,Action,Now,Error)) { return false; }
+    // blink_back: a press of this skill's key while it cools down dashes the caster to what this release left (TryBlinkBack).
+    if (const FLDDemoEffectDefinition* Blink=CastLedger->Route(ELDDemoEffectOp::BlinkBack); Blink && Source.Kind==ELDCombatSourceKind::Learned)
+    {
+        Body.BlinkBacks.RemoveAll([&Source](const FLDBodyCombatState::FBlinkBack& Row) { return Row.Skill==Source.DefinitionId; });
+        Body.BlinkBacks.Add({Source.DefinitionId,EffectId,Now+Blink->DurationMs});
+    }
     if (bDealsDamage) { MarkEngaged(Body,Now); }
     // #198: an offensive release is a combat action of the build safe window; a self buff, shield or plain dash is not.
     if (LDCombatSourceRules::IsOffensive(*ValuesDef)) { MarkBuildUnsafe(Body.Victim.EntityId,Now); }
@@ -2353,6 +2422,14 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
         Template.bKnockbackPull=true;
         Template.bKnockbackFromAnchor=Terms.PullTerms->bCenterOnly;
         Template.KnockbackStopCm=LDCA::ToDouble(Terms.PullTerms->RadiusCm);
+        // Slingshot: the skill's own push does not lengthen the pull; the body is pulled by the pull card's distance, then
+        // flung by the rest of the push (FLDCombatHit::FlingCm).
+        const double PullCm=LDCA::ToDouble(Terms.PullTerms->DistanceCm);
+        if (PullCm>0 && Template.KnockbackCm-PullCm>10.)
+        {
+            Template.FlingCm=Template.KnockbackCm-PullCm;
+            Template.KnockbackCm=PullCm;
+        }
     }
     Out=MoveTemp(Template);
     return true;
@@ -2417,7 +2494,9 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             Projectile.RadiusCm*=double(Shape->RatioBp)/10000.;
             Projectile.RangeCm*=double(Shape->SecondaryRatioBp)/10000.;
         }
-        Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
+        // return_yield flies back to bring its yields home.
+        Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr
+            || LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ReturnYield)!=nullptr;
         if (const FLDDemoEffectDefinition* Walls=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::WallBounce)) { Projectile.WallBounces=Walls->Count; }
         Projectile.Payload=Template;
         // A crafted flight leaves its zone, bag or trap where it stops, and bounces from its first struck body.

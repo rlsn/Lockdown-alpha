@@ -3686,7 +3686,7 @@
       "id": "card_fuel_the_fire",
       "native_id": 303,
       "requires": [
-        "element"
+        "burn"
       ],
       "type": "trigger",
       "vocab": [
@@ -5109,33 +5109,6 @@
     {
       "effects": [
         {
-          "count": 1,
-          "duration": {
-            "ms": 5000,
-            "unit": "ms"
-          },
-          "hp_base": {
-            "p2": 10000,
-            "unit": "hp"
-          },
-          "hp_per_level": {
-            "p2": 1000,
-            "unit": "hp"
-          },
-          "op": "bag",
-          "opcode": 242,
-          "radius": {
-            "denominator": 1,
-            "numerator": 160,
-            "unit": "cm"
-          },
-          "size": {
-            "denominator": 1,
-            "numerator": 60,
-            "unit": "cm"
-          }
-        },
-        {
           "op": "stat_scale",
           "opcode": 291,
           "ratio": {
@@ -5146,9 +5119,9 @@
           "term": "creation_hp"
         },
         {
-          "cooldown": {
-            "ms": 1500,
-            "unit": "ms"
+          "momentum": {
+            "p2": 400,
+            "unit": "momentum"
           },
           "op": "craft_cost",
           "opcode": 279
@@ -5157,6 +5130,9 @@
       "form": "build",
       "id": "build_rogue_works",
       "native_id": 339,
+      "requires": [
+        "bag"
+      ],
       "type": "modify",
       "vocab": [
         "ground",
@@ -6004,39 +5980,12 @@
     {
       "effects": [
         {
-          "count": 1,
-          "duration": {
-            "ms": 4000,
-            "unit": "ms"
-          },
-          "hp_base": {
-            "p2": 12000,
-            "unit": "hp"
-          },
-          "hp_per_level": {
-            "p2": 1200,
-            "unit": "hp"
-          },
-          "op": "bag",
-          "opcode": 242,
-          "radius": {
-            "denominator": 1,
-            "numerator": 120,
-            "unit": "cm"
-          },
-          "size": {
-            "denominator": 1,
-            "numerator": 45,
-            "unit": "cm"
-          }
-        },
-        {
           "op": "bag_reflect",
           "opcode": 297
         },
         {
           "cooldown": {
-            "ms": 2500,
+            "ms": 1000,
             "unit": "ms"
           },
           "op": "craft_cost",
@@ -6046,6 +5995,9 @@
       "form": "build",
       "id": "build_deflector",
       "native_id": 364,
+      "requires": [
+        "bag"
+      ],
       "type": "modify",
       "vocab": [
         "ground",
@@ -6281,7 +6233,7 @@
       "id": "build_burn_guard",
       "native_id": 373,
       "requires": [
-        "element"
+        "burn"
       ],
       "type": "convert",
       "vocab": [
@@ -6715,7 +6667,7 @@
           "opcode": 279
         }
       ],
-      "exclusive": "follow",
+      "exclusive": "zone_anchor",
       "form": "build",
       "id": "build_follow",
       "native_id": 385,
@@ -7025,6 +6977,314 @@
         "range",
         "area"
       ]
+    },
+    {
+      "effects": [
+        {
+          "cap": {
+            "bp": 15000,
+            "unit": "ratio"
+          },
+          "op": "shield_store",
+          "opcode": 325,
+          "radius": {
+            "denominator": 1,
+            "numerator": 350,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1500,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "exclusive": "payload_route",
+      "form": "build",
+      "id": "build_shield_store",
+      "native_id": 395,
+      "requires": [
+        "shield"
+      ],
+      "type": "convert",
+      "vocab": [
+        "shield",
+        "shield_break"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "zone_attach",
+          "opcode": 326
+        },
+        {
+          "momentum": {
+            "p2": 600,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "exclusive": "zone_anchor",
+      "form": "build",
+      "id": "build_gift",
+      "native_id": 396,
+      "requires": [
+        "zone"
+      ],
+      "type": "modify",
+      "vocab": [
+        "ground",
+        "skill_hit"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "count": 3,
+          "op": "creation_burst",
+          "opcode": 327,
+          "radius": {
+            "denominator": 1,
+            "numerator": 500,
+            "unit": "cm"
+          },
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1500,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_unpack",
+      "native_id": 397,
+      "requires": [
+        "creation"
+      ],
+      "type": "trigger",
+      "vocab": [
+        "ground",
+        "area"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "count": 3,
+          "op": "return_yield",
+          "opcode": 328,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "momentum": {
+            "p2": 800,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "exclusive": "self_yield",
+      "form": "build",
+      "id": "build_errand",
+      "native_id": 398,
+      "requires": [
+        "projectile",
+        "self_gain"
+      ],
+      "type": "convert",
+      "vocab": [
+        "range",
+        "shield"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "count": 4,
+          "op": "share_yield",
+          "opcode": 329,
+          "pulse_ratio": {
+            "bp": 1500,
+            "unit": "ratio"
+          },
+          "ratio": {
+            "bp": 4000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "exclusive": "self_yield",
+      "form": "build",
+      "id": "build_share",
+      "native_id": 399,
+      "requires": [
+        "self_gain"
+      ],
+      "type": "convert",
+      "vocab": [
+        "skill_hit",
+        "heal"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "home_yield",
+          "opcode": 330,
+          "ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1500,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "exclusive": "self_yield",
+      "form": "build",
+      "id": "build_home",
+      "native_id": 400,
+      "requires": [
+        "zone",
+        "self_gain"
+      ],
+      "type": "convert",
+      "vocab": [
+        "ground",
+        "shield"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "link_line",
+          "opcode": 331,
+          "ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1500,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_gang",
+      "native_id": 401,
+      "requires": [
+        "creation"
+      ],
+      "type": "trigger",
+      "vocab": [
+        "ground",
+        "area"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "tab",
+          "opcode": 332,
+          "ratio": {
+            "bp": 5000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "momentum": {
+            "p2": 600,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "exclusive": "payload_route",
+      "form": "build",
+      "id": "build_tab",
+      "native_id": 402,
+      "requires": [
+        "damage"
+      ],
+      "type": "trigger",
+      "vocab": [
+        "skill_hit",
+        "basic_hit"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "blink_back",
+          "opcode": 333,
+          "window": {
+            "ms": 3000,
+            "unit": "ms"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1500,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_on_my_way",
+      "native_id": 403,
+      "requires": [
+        "anchor"
+      ],
+      "type": "modify",
+      "vocab": [
+        "dash",
+        "ground"
+      ]
     }
   ],
   "character": {
@@ -7256,7 +7516,7 @@
     },
     {
       "description_key": "build_deflector.description",
-      "description_text": "立起一块小书包板，持续 [bag.duration] 秒；撞上它的敌方飞行物被反射回去；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "这个技能的书包把撞上它的敌方飞行物反射回去；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_deflector",
       "id": "build_deflector",
       "name_key": "build_deflector.name",
@@ -7292,7 +7552,7 @@
     },
     {
       "description_key": "build_double_stall.description",
-      "description_text": "这个技能的区域、陷阱和书包可以同时多存在一份；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "这个技能的区域、陷阱和书包在落点和你脚下各放一份，同时可多存在一份；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_double_stall",
       "id": "build_double_stall",
       "name_key": "build_double_stall.name",
@@ -7306,6 +7566,15 @@
       "id": "build_drain",
       "name_key": "build_drain.name",
       "name_text": "夺劲",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_errand.description",
+      "description_text": "飞行物飞回你身边；这个技能的护盾、回复和增益等它回来才给，每命中一人给 [return_yield.ratio]%，至多算 [return_yield.count] 人，没命中就没有；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_errand",
+      "id": "build_errand",
+      "name_key": "build_errand.name",
+      "name_text": "出门带点东西回来",
       "namespace": "DemoContent"
     },
     {
@@ -7363,6 +7632,24 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_gang.description",
+      "description_text": "这个技能最新的两个书包或陷阱之间连一条线；敌人穿过时结算 [link_line.ratio]% 命中效果，每人每条一次；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_gang",
+      "id": "build_gang",
+      "name_key": "build_gang.name",
+      "name_text": "拉帮结派",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_gift.description",
+      "description_text": "这个技能的区域粘在它命中的第一个敌人脚下，跟着他走；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_gift",
+      "id": "build_gift",
+      "name_key": "build_gift.name",
+      "name_text": "送你个礼物",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_gouge.description",
       "description_text": "命中附加目标当前生命 [hp_damage.ratio]% 加一份生命上限比例的魔法伤害，对野怪至多 [hp_damage.limit] 点；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_gouge",
@@ -7414,6 +7701,15 @@
       "id": "build_hit_back",
       "name_key": "build_hit_back.name",
       "name_text": "打回去",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_home.description",
+      "description_text": "这个技能的护盾、回复和增益改为你站在它的区域里时每跳给 [home_yield.ratio]%；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_home",
+      "id": "build_home",
+      "name_key": "build_home.name",
+      "name_text": "主场",
       "namespace": "DemoContent"
     },
     {
@@ -7561,6 +7857,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_on_my_way.description",
+      "description_text": "释放后 [blink_back.duration] 秒内再按一次这个技能键，闪到它留下的最近的书包、陷阱或区域旁边；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_on_my_way",
+      "id": "build_on_my_way",
+      "name_key": "build_on_my_way.name",
+      "name_text": "说到就到",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_pinball.description",
       "description_text": "被推的人撞墙后沿墙面弹回，再飞剩余距离的 [push_rebound.ratio]%；每多一份多弹一次；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_pinball",
@@ -7634,7 +7939,7 @@
     },
     {
       "description_key": "build_rogue_works.description",
-      "description_text": "立起一道挡路的书包，持续 [bag.duration] 秒，耐久另加你生命上限的 [stat_scale.ratio]%，被打破时把命中效果炸向 [bag.radius] 厘米内；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "这个技能的书包耐久另加你生命上限的 [stat_scale.ratio]%；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_rogue_works",
       "id": "build_rogue_works",
       "name_key": "build_rogue_works.name",
@@ -7669,6 +7974,24 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_share.description",
+      "description_text": "这个技能的护盾、回复和增益改为每命中一个人给 [share_yield.ratio]%（区域跳伤命中给 [share_yield.secondary_ratio]%），至多 [share_yield.count] 人；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_share",
+      "id": "build_share",
+      "name_key": "build_share.name",
+      "name_text": "见者有份",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_shield_store.description",
+      "description_text": "这个技能的命中效果先存进它给的护盾；护盾被打破或到期时炸向 [shield_store.radius] 厘米内，按 [shield_store.ratio]% 加上被吸收的比例结算，至多 [shield_store.multiplier]%；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_shield_store",
+      "id": "build_shield_store",
+      "name_key": "build_shield_store.name",
+      "name_text": "存着别浪费",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_skewer.description",
       "description_text": "飞行物多穿过 [projectile_pierce.count] 个人，每人吃 [projectile_pierce.multiplier]% 效果；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_skewer",
@@ -7688,7 +8011,7 @@
     },
     {
       "description_key": "build_slide_bag.description",
-      "description_text": "这个技能的书包被击退类命中打中时滑出 [bag_slide.distance] 厘米，撞到的人被推开；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "这个技能的书包落地就沿出手方向滑出 [bag_slide.distance] 厘米，被击退类命中打中时再滑；撞到的人被推开并吃到这个技能的推人效果；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_slide_bag",
       "id": "build_slide_bag",
       "name_key": "build_slide_bag.name",
@@ -7750,6 +8073,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_tab.description",
+      "description_text": "这个技能命中只造成伤害，其余效果记在目标身上 [tab.duration] 秒；你下一次普攻命中他时结清，并追加 [tab.ratio]% 伤害；消耗 +[craft_cost.amount] 劲。",
+      "icon_id": "icon_build_tab",
+      "id": "build_tab",
+      "name_key": "build_tab.name",
+      "name_text": "记在账上",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_tally.description",
       "description_text": "每次释放给每个命中的人记一笔，满 [tally_double.count] 笔后下一次释放的效果翻倍；每多一份门槛少一笔；前摇 +[craft_cost.delay] 秒。",
       "icon_id": "icon_build_tally",
@@ -7783,6 +8115,15 @@
       "id": "build_turf",
       "name_key": "build_turf.name",
       "name_text": "地头蛇",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "build_unpack.description",
+      "description_text": "这个技能的书包或陷阱结束时（炸开、被打破或到期），向 [creation_burst.radius] 厘米内最近的 [creation_burst.count] 个敌人各结算 [creation_burst.ratio]% 命中效果；冷却 +[craft_cost.refund] 秒。",
+      "icon_id": "icon_build_unpack",
+      "id": "build_unpack",
+      "name_key": "build_unpack.name",
+      "name_text": "拆开还有",
       "namespace": "DemoContent"
     },
     {
