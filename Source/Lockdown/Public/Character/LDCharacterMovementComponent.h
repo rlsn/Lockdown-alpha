@@ -111,7 +111,7 @@ public:
     // bKnockback: a forced push, which other bodies block like static geometry (#198 F C02); a voluntary dash runs
     // through bodies.
     // Every displacement (dash, knockback, pull, camp lunge) ends on legal ground with a walking route back
-    // (LandedDashDistance); the speed stays, so a shortened one ends earlier. A push stops before the first obstacle on its
+    // (LandedDashDistance; a voluntary dash where PlanDashLanding puts it); the speed stays, so a shortened one ends earlier. A push stops before the first obstacle on its
     // straight line; when static geometry facing it stopped it, that is the push's real block once its motion ends.
     bool StartDemoDash(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error, bool bKnockback=false);
     // How far a displacement from Foot along Direction may travel: up to the last ground LDGroundLanding accepts (legal
@@ -121,6 +121,20 @@ public:
     static bool LandedDashDistance(const class ULDMapRegistry& Registry, const FVector& Foot, const FVector& Direction,
         double DistanceCm, const FCollisionShape& Capsule, double& OutCm, FString& Error, bool bPush = false,
         TWeakObjectPtr<AActor>* OutWall = nullptr);
+    // Where a voluntary dash lands, as a planar offset from Foot: LandedDashDistance's landing along the aim. When a walking
+    // capsule along that line would meet static geometry its centre line passes (a corner the dash only grazes), the dash
+    // turns away from the corner by at most DashSlipDegrees, just enough for its capsule to pass the corner by up to a capsule
+    // radius, keeping its length, provided that line is clear and lands on legal ground. Otherwise the aim stands and the
+    // dash slides along what it meets. Zero when nothing lands. False only on a query error.
+    static constexpr double DashSlipDegrees = 20.;
+    static bool PlanDashLanding(const class ULDMapRegistry& Registry, const FVector& Foot, const FVector& Direction,
+        double DistanceCm, const FCollisionShape& Capsule, FVector& OutEnd, FString& Error);
+    // The first static geometry a walking capsule meets on the straight way from the foot FromFoot to To (planar), following
+    // the walkable support every LDGroundLanding::StepCm with the lower step height cut away (the walk steps over it): a face
+    // too steep to walk on, or a drop deeper than a step (with bLedgeSides, also beside the line under either capsule side).
+    // False when the way is clear.
+    static bool FindDashBlock(const class ULDMapRegistry& Registry, const FVector& FromFoot, const FVector& To,
+        const FCollisionShape& Capsule, FHitResult& OutHit, bool bLedgeSides = false);
     // #198 F C02: the first real block of the current push (a body, or registered static geometry facing the push; walkable
     // support and grazing slides are none). Watching starts with WatchKnockbackBlock and ends with the first fact.
     struct FKnockbackBlock
