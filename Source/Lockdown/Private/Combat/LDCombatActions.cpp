@@ -1022,6 +1022,8 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
         LDSkillCraft::SplitShortfall(Gate.MomentumCostP2,Gate.MomentumP2,Terms.ShortHPCostBpPerMomentum,Body->Resources.MaxHpP2,
             Gate.MomentumCostP2,ShortHealthP2);
     }
+    // 分期: a holder short of the cost starts the release; ReleaseAbility turns the shortfall into cooldown.
+    else if (InstallmentApplies(*Body,bInnateEntry,Terms.HPCostBpPerMomentum>0,Gate.MomentumCostP2)) { Gate.MomentumCostP2=Gate.MomentumP2; }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*ValuesDef);
     Gate.Roots=&Body->Roots;
@@ -1402,8 +1404,20 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
         }
     }
     if (bChargeBonusEnded && !RefreshTemporary(Body,&Actor,Now,Error)) { return false; }
-    // One critical sample per AttackId, at the successful release only.
+    // One critical sample per AttackId, at the successful release only; 补刀 makes it certain on a nearly dead monster.
     Hit.bCritical=Final.CritChanceBp>0 && CritRandom.RandRange(0,9999)<Final.CritChanceBp;
+    Hit.bCritical|=FinisherCrit(Body,Hit.Target);
+    // 抢拍: a critical basic counts as the third combo step (its weight, its third-step cards and cue), then the combo starts over.
+    if (Hit.bCritical && Body.Victim.Kind==ELDVictimKind::Contender && Hit.ComboStep>0 && Hit.ComboStep<3
+        && HasMilestone(Body,ELDMilestoneStat::Strength,2))
+    {
+        const int64 FromBp=LDMomentum::ComboRatioBp(Content->Get().Parameters.Combo,Hit.ComboStep);
+        const int64 ToBp=LDMomentum::ComboRatioBp(Content->Get().Parameters.Combo,3);
+        if (FromBp<=0 || Hit.ADRatioBp>MAX_int64/FMath::Max<int64>(ToBp,1)) { Error=TEXT("A tempo third step leaves the checked numeric domain."); return false; }
+        Hit.ADRatioBp=Hit.ADRatioBp*ToBp/FromBp;
+        Hit.ComboStep=3;
+        if (!EmpowerSerial) { Body.ComboStep=3; }
+    }
     // The empowered packages' own terms add momentum, breach, a last-charge stun or a certain crit.
     for (const FLDCombatEmpower& Package : Taken)
     {
@@ -1604,6 +1618,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             Body.Resources.MaxHpP2,ShortMomentumP2,ShortHealthP2);
         if (Body.Resources.HpP2<=ShortHealthP2) { Reject=ELDCombatReject::HealthShort; return true; }
     }
+    // 分期: a holder short of the cost pays the whole bar; the shortfall becomes extra cooldown of this release.
+    const bool bInstallment=InstallmentApplies(Body,bInnate,bRecast || bHealthCost || bShortfall,ValuesDef->MomentumCostP2);
+    const int64 InstallmentMs=bInstallment ? LDMilestones::InstallmentMs(Content->Get().Parameters.Milestone,
+        ValuesDef->MomentumCostP2-Body.Resources.MomentumP2) : 0;
     // craft_cost: the health a build card binds to its release (never on a repeat or a recast), refused while the body
     // cannot pay it with the release's other health payments and live.
     const FLDDemoEffectDefinition* CraftBound=bInnate || bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::CraftCost);
@@ -1619,7 +1637,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     Gate.MomentumP2=Body.Resources.MomentumP2;
     // D08: the innate dash pays its card's momentum (an open D05 segment costs nothing).
     Gate.MomentumCostP2=bInnate ? (bSplitSegment ? 0 : Terms.DashMomentumCostP2)
-        : bRecast || bHealthCost ? 0 : bShortfall ? ShortMomentumP2 : ValuesDef->MomentumCostP2;
+        : bRecast || bHealthCost ? 0 : bShortfall ? ShortMomentumP2 : bInstallment ? Body.Resources.MomentumP2 : ValuesDef->MomentumCostP2;
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*ValuesDef);
     Gate.Roots=&Body.Roots;
@@ -1742,15 +1760,21 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     {
         DurationMs=FMath::Max<int64>(1,DurationMs*(10000-Content->Get().Parameters.Daily.GymDashCooldownCutBp)/10000);
     }
-    // The agility keystone: the D dash recovers its share sooner.
-    if (bInnate && Body.AttributeProjection.Keystones.bAgility)
-    {
-        DurationMs=FMath::Max<int64>(1,DurationMs*(10000-Content->Get().Parameters.KeystoneAgilityDashCooldownCutBp)/10000);
-    }
     if (!bInnate && !LDTactical::CooldownDurationMs(BaseCooldownMs,Body.AttributeProjection.Final.CooldownHasteP2,
             Content->Get().Formulas.HasteScaleP2,DurationMs,Error)) { return false; }
     // SKILL.CooldownFloorSec: the technical floor of a hasted Q/W/E (animation and network), not a gameplay cap.
     if (!bInnate) { DurationMs=FMath::Max(DurationMs,Content->Get().Parameters.SkillRanks.CooldownFloorMs); }
+    // 分期: the shortfall's cooldown, hasted like the skill's own.
+    if (InstallmentMs>0)
+    {
+        int64 ExtraMs=0;
+        if (!LDTactical::CooldownDurationMs(InstallmentMs,Body.AttributeProjection.Final.CooldownHasteP2,
+                Content->Get().Formulas.HasteScaleP2,ExtraMs,Error)) { return false; }
+        DurationMs+=ExtraMs;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_MILESTONE_INSTALLMENT t=%lld src=%s active=%s short=%s extra_ms=%lld"),Now,
+            *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),
+            *LDLog::P2(ValuesDef->MomentumCostP2-Body.Resources.MomentumP2),ExtraMs);
+    }
     // One charge spent: a single-charge track is ready (ReadyAt <= now) here, so this is now + duration; a charged track
     // with a recovery running queues this charge after it.
     if (!LDCombatSourceRules::SpendCharge(Track->ReadyAtMs,Now,DurationMs,ReadyAt))
@@ -1761,7 +1785,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     if (!ReleaseFactors(Body,*Record,Source,Track,Now,ReleaseFactorsNow,Error)) { return false; }
     // Every fallible step is done: pay once and register the effects. all_in pays the whole bar and grows the package by the
     // paid share of the cost (at most its cap).
-    const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bShortfall ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
+    const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bShortfall || bInstallment ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
     const int64 PaidP2=AllIn && Gate.MomentumCostP2>0 ? FMath::Max(Gate.MomentumCostP2,Body.Resources.MomentumP2) : Gate.MomentumCostP2;
     if (AllIn && Gate.MomentumCostP2>0)
     {
@@ -1825,6 +1849,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CRAFT_HEALTH_COST t=%lld src=%s active=%s health=%s"),Now,
             *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(CraftHealthP2));
     }
+    // 回本: the health this release paid stays reclaimable for a while.
+    NoteHealthPaid(Body,HealthCostP2+(bShortfall ? ShortHealthP2 : 0)+CraftHealthP2,Now);
     // D05: the first segment opens the next ones; each later segment uses one.
     if (bInnate && Terms.SplitSegments>1)
     {
@@ -2045,18 +2071,6 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             }
             if (!LDMatchLifecycle::AddDurationMs(Now,DashDurationMs,Body.DashUntilMs,Error)) { return false; }
             Body.DashContact.Reset();
-            if (Body.AttributeProjection.Keystones.bAgility)
-            {
-                FLDCombatTimedBonus AgilityHaste;
-                AgilityHaste.EffectId=FGuid::NewGuid();
-                AgilityHaste.SourceDefinition=FName(TEXT("keystone_agility_haste"));
-                FLDDemoStatBonus& MoveStat=AgilityHaste.Stats.AddDefaulted_GetRef();
-                MoveStat.Stat=ELDDemoBonusStat::MoveSpeedBonusRatio;
-                MoveStat.Amount=2500;
-                if (!LDMatchLifecycle::AddDurationMs(Now,1500,AgilityHaste.ExpiresAtMs,Error)) { return false; }
-                LDTactical::ApplyTimedBonus(Body.TimedBonuses,AgilityHaste);
-                bTimedBonus=true;
-            }
             // B12: a voluntary dash that completes naturally arms DashComplete empowers.
             FLDCombatVoluntaryDash& Voluntary=Body.VoluntaryDash.Emplace();
             Voluntary.EffectId=EffectId;
@@ -2539,8 +2553,8 @@ bool ALDCombatDirector::ApplyCleanses(FLDBodyCombatState& Body, const FLDDemoAbi
         {
             // A build card's cleanse, inside the approved control set: freezes (roots), slows, attack slows and the damage over
             // time on the caster (burn layers, a rot mark, build card bleeds).
-            int32 Held=LDTactical::DispelRoots(Body.Roots)+Body.Burn.Layers.Num()
-                +Body.StaggerBleeds.RemoveAll([](const FLDBodyCombatState::FStaggerBleed& Row) { return Row.bBuildBleed; });
+            int32 Held=LDTactical::DispelRoots(Body.Roots)+Body.Burn.Layers.Num()+Body.StaggerBleeds.Num();
+            Body.StaggerBleeds.Reset();
             Body.Burn.Layers.Reset();
             if (Body.ElementMark.Kind==ELDCombatElement::Rot) { Body.ElementMark=FLDCombatElementMark(); ++Held; }
             const int32 Slowed=LDTactical::DispelSlows(Body.Slows,NowMs)+LDTactical::DispelSlows(Body.AttackSlows,NowMs);

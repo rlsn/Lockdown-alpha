@@ -898,28 +898,24 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("COMBAT.BurnAPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &P.BurnAPRatioBp, 0, 10000},
         {TEXT("COMBAT.BurnTickSec"), TEXT("ms"), TEXT("ms"), &P.BurnTickMs, 1, MAX_int64},
         {TEXT("COMBAT.BurnSec"), TEXT("ms"), TEXT("ms"), &P.BurnMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystonePhysiqueHealToShieldRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystonePhysiqueHealToShieldBp, 1, 10000},
-        {TEXT("COMBAT.KeystonePhysiqueOutOfCombatCut"), TEXT("ratio"), TEXT("bp"), &P.KeystonePhysiqueOutOfCombatCutBp, 1, 10000},
-        {TEXT("COMBAT.KeystonePhysiqueShieldMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystonePhysiqueShieldMaxHPBp, 1, 10000},
-        {TEXT("COMBAT.KeystonePhysiqueShieldDurationSec"), TEXT("ms"), TEXT("ms"), &P.KeystonePhysiqueShieldDurationMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystonePhysiqueIntervalSec"), TEXT("ms"), TEXT("ms"), &P.KeystonePhysiqueIntervalMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneAgilityDashCooldownCut"), TEXT("ratio"), TEXT("bp"), &P.KeystoneAgilityDashCooldownCutBp, 1, 9999},
-        {TEXT("COMBAT.KeystoneThickSkinGuardPoints"), TEXT("points"), TEXT("p2"), &P.KeystoneThickSkinGuardP2, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneThickSkinGuardCapRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneThickSkinGuardCapBp, 1, 9999},
-        {TEXT("COMBAT.KeystoneThickSkinIntervalSec"), TEXT("ms"), TEXT("ms"), &P.KeystoneThickSkinIntervalMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneThickSkinSteadySec"), TEXT("ms"), TEXT("ms"), &P.KeystoneThickSkinSteadyMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneThickSkinKnockbackRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneThickSkinKnockbackBp, 0, 10000},
-        {TEXT("COMBAT.KeystoneThickSkinBleedThresholdRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneThickSkinBleedThresholdBp, 1, 9999},
-        {TEXT("COMBAT.KeystoneThickSkinBleedSec"), TEXT("ms"), TEXT("ms"), &P.KeystoneThickSkinBleedMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneThickSkinBleedTickSec"), TEXT("ms"), TEXT("ms"), &P.KeystoneThickSkinBleedTickMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneStrengthDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneStrengthDamageBp, 1, 10000},
-        {TEXT("COMBAT.KeystoneBrainsMomentumRefundRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneBrainsMomentumRefundBp, 1, 10000},
-        {TEXT("COMBAT.KeystoneBrainsReactionMomentum"), TEXT("momentum"), TEXT("p2"), &P.KeystoneBrainsReactionMomentumP2, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneBrainsCooldownCutSec"), TEXT("ms"), TEXT("ms"), &P.KeystoneBrainsCooldownCutMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneAgilityDamageBase"), TEXT("points"), TEXT("p2"), &P.KeystoneAgilityDamageBaseP2, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneAgilityADRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneAgilityADRatioBp, 1, 10000},
-        {TEXT("COMBAT.KeystoneAgilityEmpowerDurationSec"), TEXT("ms"), TEXT("ms"), &P.KeystoneAgilityEmpowerDurationMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneAgilityMoveSpeedRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneAgilityMoveSpeedBp, 0, 10000},
+        // Stat milestones (GROWTH.MilestoneTier<n>Points, MILESTONE.*).
+        {TEXT("MILESTONE.StockpileShieldMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.StockpileShieldMaxHPBp, 1, 10000},
+        {TEXT("MILESTONE.DamagedMomentumRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.DamagedMomentumBp, 1, 10000},
+        {TEXT("MILESTONE.DamagedMomentumIntervalSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.DamagedMomentumIntervalMs, 1, MAX_int64},
+        {TEXT("MILESTONE.FinisherHPRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.FinisherHPBp, 1, 9999},
+        {TEXT("MILESTONE.ScoutRefreshSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.ScoutRefreshMs, 1, MAX_int64},
+        {TEXT("MILESTONE.LeashRegainRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.LeashRegainBp, 0, 9999},
+        {TEXT("MILESTONE.ReclaimSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.ReclaimMs, 1, MAX_int64},
+        {TEXT("MILESTONE.LayersCapBaseRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.LayersCapBaseBp, 1, 10000},
+        {TEXT("MILESTONE.LayersCapPerResistRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.LayersCapPerResistBp, 0, 10000},
+        {TEXT("MILESTONE.LayersCapMaxRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.LayersCapMaxBp, 1, 10000},
+        {TEXT("MILESTONE.InstallmentSecPerMomentum"), TEXT("ms"), TEXT("ms"), &P.Milestone.InstallmentMsPerMomentum, 1, 60000},
+        {TEXT("MILESTONE.MileageCooldownCutSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.MileageCooldownCutMs, 1, MAX_int64},
+        {TEXT("MILESTONE.TakeoverSprayRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.TakeoverSprayBp, 1, 10000},
+        {TEXT("MILESTONE.HoldShieldMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.HoldShieldMaxHPBp, 1, 10000},
+        {TEXT("MILESTONE.PickpocketWindowSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.PickpocketWindowMs, 1, MAX_int64},
+        {TEXT("MILESTONE.PickpocketRegrabSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.PickpocketRegrabMs, 1, MAX_int64},
+        {TEXT("MILESTONE.GhostDelaySec"), TEXT("ms"), TEXT("ms"), &P.Milestone.GhostDelayMs, 1, MAX_int64},
         // #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
         {TEXT("COMBAT.WetSec"), TEXT("ms"), TEXT("ms"), &P.WetMs, 1, MAX_int64},
         {TEXT("COMBAT.WetSlow"), TEXT("ratio"), TEXT("bp"), &P.WetSlowBp, 1, 9999},
@@ -976,7 +972,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("AIRDROP.FieldClearanceCm"), &P.AirdropFieldClearanceCm},
         {TEXT("AIRDROP.FieldSeparationCm"), &P.AirdropFieldSeparationCm},
         {TEXT("PRESENTATION.ThreatWideAreaRadiusCm"), &P.ThreatWideAreaRadiusCm}, {TEXT("PRESENTATION.ThreatDisplaceCm"), &P.ThreatDisplaceCm},
-        {TEXT("TURF.DeliveryRadiusCm"), &P.TurfDeliveryRadiusCm}, {TEXT("TURF.PickupRadiusCm"), &P.TurfPickupRadiusCm}})
+        {TEXT("TURF.DeliveryRadiusCm"), &P.TurfDeliveryRadiusCm}, {TEXT("TURF.PickupRadiusCm"), &P.TurfPickupRadiusCm},
+        {TEXT("MILESTONE.MileageDistanceCm"), &P.Milestone.MileageDistanceCm}})
     {
         if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Out, true))
         {
@@ -1008,7 +1005,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("COMBAT.BreachMaxStacks"), &P.BreachMaxStacks, 1}, {TEXT("COMBAT.BurnMaxStacks"), &P.BurnMaxStacks, 1},
         {TEXT("GROWTH.OpeningPoints"), &P.OpeningPoints, 1}, {TEXT("GROWTH.PointsPerLevel"), &P.PointsPerLevel, 1},
         {TEXT("GROWTH.MaxLevelPointsXP"), &P.MaxLevelPointsXP, 1}, {TEXT("GROWTH.MaxLevelPoints"), &P.MaxLevelPoints, 1},
-        {TEXT("GROWTH.KeystoneThresholdPoints"), &P.KeystoneThresholdPoints, 1},
+        {TEXT("GROWTH.MilestoneTier1Points"), &P.Milestone.Tier1Points, 1}, {TEXT("GROWTH.MilestoneTier2Points"), &P.Milestone.Tier2Points, 1},
+        {TEXT("GROWTH.MilestoneTier3Points"), &P.Milestone.Tier3Points, 1}, {TEXT("MILESTONE.PickpocketStacks"), &P.Milestone.PickpocketStacks, 2, 9},
         {TEXT("COMBAT.OverloadBreachStacks"), &P.OverloadBreachStacks, 1},
         {TEXT("AI.CardVocabScore"), &P.AI.CardVocabScore, 1}, {TEXT("AI.BreakoutCardScore"), &P.AI.BreakoutCardScore, 1},
         {TEXT("AI.LeaderHuntMaxLevelGap"), &P.AI.LeaderHuntMaxLevelGap, 0}})
@@ -1049,8 +1047,10 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
             && P.ShowdownSprayRatchetMs[0] < P.ShowdownSprayRatchetMs[1] && P.ShowdownSprayRatchetMs[1] < P.CaptureSprayMs
             && P.ShowdownGuardRatchetMs[0] < P.ShowdownGuardRatchetMs[1] && P.ShowdownGuardRatchetMs[1] < P.CaptureGuardMs
             && P.XPSteepFromLevel <= LDDemoProgression::MaxLevel
-            && P.KeystoneThickSkinBleedTickMs <= P.KeystoneThickSkinBleedMs, F.Path,
-            TEXT("turf progress floors, XP steep threshold or thick-skin bleed window is out of bounds"))
+            && 0 < P.Milestone.Tier1Points && P.Milestone.Tier1Points < P.Milestone.Tier2Points
+            && P.Milestone.Tier2Points < P.Milestone.Tier3Points
+            && P.Milestone.LayersCapBaseBp <= P.Milestone.LayersCapMaxBp, F.Path,
+            TEXT("turf progress floors, XP steep threshold, milestone thresholds or layered-shield cap are out of bounds"))
         || !F.Fixed(TEXT("CHAIN.EndSec"), TEXT("ms"), TEXT("ms"), P.ChainEndMs, 1, 600000)
         || !F.Fixed(TEXT("CARDS.IdleCarrySec"), TEXT("ms"), TEXT("ms"), P.Cards.IdleCarryMs, 1, 600000)) { return false; }
     // Spec §3.13 shop prices in stat points (the first refresh of a rest may be free).

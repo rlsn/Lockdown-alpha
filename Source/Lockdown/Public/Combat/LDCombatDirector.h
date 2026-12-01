@@ -50,7 +50,7 @@ struct FLDInnateDashTerms;
 struct FLDNativeMotionBatch;
 struct FLDCombatDashContact;
 
-// What one release shares across all of its hits: the brains-keystone refund pays once per release; PaidMomentumP2 is the
+// What one release shares across all of its hits: PaidMomentumP2 is the
 // momentum this release really paid (after K08). Factors are the damage factors the release
 // locked (K09/K12/K16/K17, Y22), carried by every native direct hit of it. MomentumStruck holds the bodies whose first native
 // direct hit of this release already gained MOMENTUM.SkillHit; bAutoRecast marks a
@@ -65,7 +65,6 @@ struct FLDCombatCastLedger
     // tally_double: the bodies this release already marked; tether: the release already tied its first body.
     TArray<FGuid> TallyStruck;
     bool bTethered=false;
-    bool bBrainsKeystoneRefunded=false;
     int64 PaidMomentumP2=0;
     // The momentum the release's card and payload grants may still return (LDSkillCraft::RefundRoom): at most its compiled
     // cost in all (GrantCastRefund), so no skill and passive set gains net momentum from its own release.
@@ -500,11 +499,18 @@ struct FLDBodyCombatState
     int64 ShieldGrantedP2=0;
     // The amount the newest grant added to the stacked shield (S14 B2 raises only that grant).
     int64 LastShieldGrantP2=0;
-    int64 KeystonePhysiqueReadyAtMs=0;
-    int64 KeystoneThickSkinReadyAtMs=0;
-    // Until then the thick-skin guard keeps the body steady: slows miss and knockbacks keep KeystoneThickSkinKnockbackBp.
-    int64 KeystoneSteadyUntilMs=0;
-    TMap<FGuid,int64> KeystoneStrengthTargetReadyAtMs;
+    // Stat milestones (LDCombatMilestoneDirector.cpp): 存粮's overflow shield layer, 挨揍来劲's next grant, 回本's
+    // reclaimable HP and its deadline, 里程's distance toward the next dash cut (from the last sampled foot) and 掏兜's
+    // stacks on one carrier with the instant of the last.
+    FGuid StockpileShieldId;
+    int64 DamagedMomentumReadyAtMs=0;
+    int64 ReclaimP2=0, ReclaimUntilMs=0;
+    double MileageCm=0;
+    FVector MileageFootCm=FVector::ZeroVector;
+    bool bHasMileageFoot=false;
+    FGuid PickpocketTarget;
+    int32 PickpocketStacks=0;
+    int64 PickpocketAtMs=0;
     FGuid WaveAfterExemptChainId;
     // #147 build v7 keywords (LDCombatKeywords): silence instances (shaped like disarm and stun), the one shared breach
     // and burn of this life and the damage-triggered shield's rest (B09: it starts only on a granted shield).
@@ -549,7 +555,7 @@ struct FLDBodyCombatState
     TArray<FLDSkillContribution> SkillContributions;
     // Shield-layer burst terms (LDCombatBranchDirector.cpp).
     FLDCombatBranchState Branch;
-    // #345 keystone_thick_skin stagger bleed: single-hit HP loss past 35% MaxHP settles over 2.0s at 0.5s intervals.
+    // A build card's bleed (cleansable, at most BleedMaxLayers on a body): its damage settles over its ticks.
     struct FStaggerBleed
     {
         int64 RemainingP2=0;
@@ -559,8 +565,6 @@ struct FLDBodyCombatState
         FGuid SourceEntity;
         FGuid CreditOwner;
         FLDCombatSourceRef Source;
-        // A build card's bleed (cleansable, at most BleedMaxLayers on a body); otherwise keystone_thick_skin's own.
-        bool bBuildBleed=false;
     };
     TArray<FStaggerBleed> StaggerBleeds;
     // #345 cross-axis synergy card states.
@@ -793,11 +797,10 @@ struct FLDCombatHit
     int32 CardBurnStacks=0;
     FLDCombatSourceRef CardBurnSource;
     TArray<FCardElementEntry> CardElements;
-    // #345: monster damage scale, projectile flight distance and stagger bleed terms.
+    // #345: monster damage scale and projectile flight distance terms.
     int64 MonsterMultiplierBp=0;
     double FlightDistanceCm=0;
     double SourceDashDistanceCm=0;
-    bool bStaggerBleed=false;
     // Auto-empower: the caster's serial of the empowered basic this hit belongs to (its cone hits too; 0 = none); a release's
     // hits read their cast ledger instead.
     int32 EmpowerSerial=0;
@@ -1285,6 +1288,15 @@ public:
     FLDCampResetPrepareResult PrepareCampReset(const FLDCampResetInput& Input, const FLDGameplayWritePermit& Permit) const;
     void ApplyCampReset(FLDPreparedCampReset&& Prepared, const FLDGameplayWritePermit& Permit);
 
+    // ---- Stat milestones (LDCombatMilestoneDirector.cpp).
+    // The milestone tier (0-3) of a stat on a registered contender's current body; 0 for anyone else.
+    int32 MilestoneTierOf(const FGuid& Contender, ELDMilestoneStat Stat) const;
+    // 画地: the living, unprotected holders of the brains top tier with a zone of their own overlapping the circle, once each.
+    void ReadZoneContests(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TArray<FGuid>& Out) const;
+    // 盾在人在: the contender holds the thick-skin top tier and a shield of at least its share of max HP, so a hard control
+    // does not break his spray or delivery channel.
+    bool HoldsChannelAgainstControl(const FGuid& Contender) const;
+
     // ---- Field rewards.
     // Transactions: applies the approved airdrop healing, momentum and timed move-speed rewards to its living claimant.
     // False only on an authority fault; bOutApplied is false when the body is already gone or dying.
@@ -1676,6 +1688,29 @@ private:
     static bool ExpireShieldLayers(FLDBodyCombatState& Body, int64 NowMs);
     bool GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, int64 DurationMs, const FGuid& EffectId,
         const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource=FLDCombatSourceRef());
+    // ---- Stat milestone rules on body records (LDCombatMilestoneDirector.cpp).
+    static bool HasMilestone(const FLDBodyCombatState& Body, ELDMilestoneStat Stat, int32 Tier);
+    // 存粮: the overflow of a heal tops up the holder's own shield layer, capped at its share of max HP, lasting until broken.
+    bool StockpileOverflow(FLDBodyCombatState& Body, int64 OverflowP2, int64 NowMs, FString& Error);
+    // 千层: a grant to a holder keeps the total under the layered cap and never expires; returns the amount allowed and sets
+    // the duration that never lapses.
+    int64 LayeredShieldGrant(const FLDBodyCombatState& Body, int64 AmountP2, int64 NowMs, int64& InOutDurationMs) const;
+    // 挨揍来劲: a hostile hit that dealt damage grants the holder momentum, at most once per interval.
+    void DamagedMomentum(FLDBodyCombatState& Body, int64 DamageP2, bool bHostile, int64 NowMs);
+    // 回本: health a release paid becomes reclaimable for a while; damage the holder deals heals it back one to one.
+    void NoteHealthPaid(FLDBodyCombatState& Body, int64 PaidP2, int64 NowMs);
+    bool ReclaimOnDamage(FLDBodyCombatState& Source, int64 DealtP2, int64 NowMs, FString& Error);
+    // 补刀: a holder's basic attack on a monster below its share of max HP always crits.
+    bool FinisherCrit(const FLDBodyCombatState& Source, const FLDCombatBodyRef& Target) const;
+    // 分期: a holder short of a skill's momentum pays what the bar holds; the shortfall is extra cooldown.
+    bool InstallmentApplies(const FLDBodyCombatState& Body, bool bInnate, bool bOtherPayment, int64 CostP2) const;
+    // 掏兜: a holder's third-step basic hit on an emblem carrier adds a stack; a full stack knocks the emblem down.
+    void NotePickpocket(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs);
+    // Reclaimable HP lapse, dash mileage and pickpocket windows (Effects, with the synergy states).
+    bool AdvanceMilestones(int64 NowMs, FString& Error);
+    // The milestone state of a life ends (phase boundaries) or of tiers it no longer holds (a build change).
+    static void ClearMilestoneState(FLDBodyCombatState& Body);
+    void DropLostMilestones(FLDBodyCombatState& Body, const FLDMilestoneTiers& Before, int64 NowMs);
     // The forced displacement of one committed knockback (control kind Knockback): server root motion along the ground
     // that stops at the last legal position, every voluntary action blocked while it lasts, the unreleased action
     // abandoned and the current order dropped (KnockbackSerial).
@@ -1830,7 +1865,7 @@ private:
     bool ReleaseFactors(const FLDBodyCombatState& Body, const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
         const FLDCombatTrack* Track, int64 NowMs, TArray<FLDDamageFactor>& Out, FString& Error) const;
     // The factors a hit takes at resolution: its own, Y22's charge of its source, the target's vulnerability, K04's mark,
-    // Y27 on a reaction and the strength keystone. OutTaken lists the K04 marks it consumed.
+    // and Y27 on a reaction. OutTaken lists the K04 marks it consumed.
     bool HitFactors(FLDBodyCombatState* Source, FLDBodyCombatState& Target, const FLDCombatHit& Hit, int64 NowMs,
         TArray<FLDDamageFactor>& Out, TArray<FLDCombatSetupMark>& OutTaken, FString& Error);
     // K06: queue the repeats of a release that compiled AutoRecasts; RunAutoRecasts releases the due ones (Actions).

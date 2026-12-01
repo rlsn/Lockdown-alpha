@@ -637,6 +637,10 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     }
     Gate.MomentumP2=Body->Resources.MomentumP2;
     Gate.MomentumCostP2=View.MomentumCostP2;
+    // 分期: a holder short of the cost can still release it (the shortfall becomes cooldown).
+    if (InstallmentApplies(*Body,Source.Kind==ELDCombatSourceKind::Innate,Terms.HPCostBpPerMomentum>0 || Terms.ShortHPCostBpPerMomentum>0,
+            Gate.MomentumCostP2))
+    { Gate.MomentumCostP2=Gate.MomentumP2; }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*Values);
     Gate.Roots=&Body->Roots;
@@ -1058,6 +1062,7 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
         Out.MaxHPP2=Body->Resources.MaxHpP2;
         Out.MomentumP2=Body->Resources.MomentumP2;
         Out.ShieldP2=Body->Resources.ShieldP2;
+        if (Body->ReclaimP2>0 && NowMs<Body->ReclaimUntilMs) { Out.ReclaimP2=Body->ReclaimP2; Out.ReclaimUntilMs=Body->ReclaimUntilMs; }
         Out.ComboStep=Body->ComboStep;
         Out.ComboStartMs=Body->ComboStartMs;
         if (!Body->bPendingDeath)
@@ -1164,11 +1169,7 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
             Out.bRooted=LDCombatControl::Blocks(Body->Roots,Body->Disarms,Body->Stuns,NowMs,Policies,ELDCombatControlAction::Move)
                 || Body->Knockbacks.ContainsByPredicate([NowMs](const FLDCombatRoot& Row) { return Row.ExpiresAtMs>NowMs; });
             const auto& Parameters=Content->Get().Parameters;
-            // The physique keystone starts both recoveries sooner (as the settle does).
-            const int64 CutBp=Body->AttributeProjection.Keystones.bPhysique ? Parameters.KeystonePhysiqueOutOfCombatCutBp : 0;
-            const auto Cut=[CutBp](int64 DelayMs) { return DelayMs-(DelayMs/10000*CutBp+DelayMs%10000*CutBp/10000); };
-            const LDTactical::FOutOfCombatRecovery Recovery{Cut(Parameters.OutOfCombatRegenDelayMs),
-                Parameters.OutOfCombatMaxHPRegenBp};
+            const LDTactical::FOutOfCombatRecovery Recovery{Parameters.OutOfCombatRegenDelayMs,Parameters.OutOfCombatMaxHPRegenBp};
             const auto Regen=LDTactical::RegenRates(Projection,&Recovery,Out.MaxHPP2,Body->LastCombatAtMs,NowMs);
             Out.HPRegenPerSec=Regen.HP;
             // The D21 contender recovery (this view is a contender's) is running.
@@ -1314,7 +1315,6 @@ void ALDCombatDirector::ApplyCampReset(FLDPreparedCampReset&& Prepared, const FL
     Body->Stuns.Reset();
     Body->Empowers.Reset();
     Body->Shield.Reset();
-    Body->KeystoneStrengthTargetReadyAtMs.Reset();
     Body->WaveAfterExemptChainId.Invalidate();
     // #147 keyword records end with the reset too (the camp's burn clears on its return).
     Body->Silences.Reset();
@@ -1325,8 +1325,11 @@ void ALDCombatDirector::ApplyCampReset(FLDPreparedCampReset&& Prepared, const FL
     AbandonAction(*Body,ELDCombatReject::Cancelled);
     Body->Resources.ShieldP2=0;
     Body->ShieldLayers.Reset();
+    // 游斗: a member that leashed away from a holder keeps its HP and regains at most RegainBp of its maximum.
+    const int64 HpBeforeP2=Body->Resources.HpP2;
     Body->Resources.MaxHpP2=Prepared.MaxHPP2;
-    Body->Resources.HpP2=Prepared.MaxHPP2;
+    Body->Resources.HpP2=Prepared.Input.RegainBp>=10000 ? Prepared.MaxHPP2
+        : FMath::Clamp<int64>(HpBeforeP2+LDMilestones::ShareP2(Prepared.MaxHPP2,Prepared.Input.RegainBp),1,Prepared.MaxHPP2);
     Body->HpRegenMicroP2=0;
     Body->LastCombatAtMs=0;
     Body->MonsterNextAttackAtMs=0;

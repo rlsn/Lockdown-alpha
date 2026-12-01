@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDGrowthProtocol.h"
+#include "Combat/LDMilestones.h"
 
 class FLDDemoContentSnapshot;
 
@@ -109,7 +110,7 @@ struct FLDAttributeContributions
     FLDAttributeTerms LevelGrowth;
     // #198: the allocated stat points times their per-point bonuses.
     FLDAttributeTerms PermanentChoices;
-    // Installed cards: Y13's resistance conversion and the grow cards' match growth.
+    // Installed cards: each copy's stat point, Y13's resistance conversion and the grow cards' match growth.
     FLDAttributeTerms Cards;
     // The DEV test layer (FLDAttributeBuildValues::DevBonuses); zero outside a DEV test session.
     FLDAttributeTerms Dev;
@@ -120,15 +121,6 @@ struct FLDAttributeContributions
     // point/basis-point attributes floor to their storage unit and every attribute clamps.
     FLDDemoRational Final;
     bool bClamped = false;
-};
-
-struct FLDKeystoneActivation
-{
-    bool bPhysique = false;
-    bool bThickSkin = false;
-    bool bStrength = false;
-    bool bBrains = false;
-    bool bAgility = false;
 };
 
 // One installed card as Combat reads it (CollectPassiveEffects): its definition, serial, target and the holder's level.
@@ -146,8 +138,10 @@ struct FLDInstalledCardTerm
 struct FLDAttributeProjection
 {
     FLDProjectedAttributes Final;
-    // Activated from allocated point counts, independently of stat caps and unspent points.
-    FLDKeystoneActivation Keystones;
+    // Each stat's projected points (allocated plus one per installed card naming it) and the milestone tiers they open,
+    // independently of stat caps and unspent points.
+    LDMilestones::FStatPoints StatPoints;
+    FLDMilestoneTiers Milestones;
     // One row per ELDProjectedAttribute, in enum order.
     TArray<FLDAttributeContributions> Contributions;
     // Y15: attack-speed ratio per missing HP ratio (copies add); Combat applies it from current HP as a temporary term.

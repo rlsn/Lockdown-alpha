@@ -62,8 +62,8 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         TEXT("Result rows carry settled totals and frozen build, combat, and growth summaries"));
     ExpectStruct(FLDResultCombat::StaticStruct(),{TEXT("bAvailable"),TEXT("HitToPlayersP2"),
         TEXT("ReactionToPlayersP2"),TEXT("DamageTakenP2"),TEXT("ShieldAbsorbedP2"),TEXT("HealingP2"),TEXT("RecoveryPackP2"),
-        TEXT("Reactions"),TEXT("PeakReactionP2"),TEXT("Attributes"),TEXT("KeystoneMask"),TEXT("Cards")},
-        TEXT("Frozen combat summaries contain totals, final attributes, keystones, and card contributions"));
+        TEXT("Reactions"),TEXT("PeakReactionP2"),TEXT("Attributes"),TEXT("Cards")},
+        TEXT("Frozen combat summaries contain totals, final attributes and card contributions"));
     ExpectStruct(FLDResultAttribute::StaticStruct(),{TEXT("Attribute"),TEXT("Value")},
         TEXT("Final attribute rows contain the attribute identity and frozen value"));
     ExpectStruct(FLDResultCardContribution::StaticStruct(),{TEXT("Card"),TEXT("DamageP2"),TEXT("ShieldP2"),TEXT("Triggers")},

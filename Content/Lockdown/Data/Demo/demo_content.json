@@ -9548,94 +9548,6 @@
       "ms": 4000,
       "unit": "ms"
     },
-    "COMBAT.KeystoneAgilityADRatio": {
-      "bp": 4500,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneAgilityDamageBase": {
-      "p2": 3500,
-      "unit": "points"
-    },
-    "COMBAT.KeystoneAgilityDashCooldownCut": {
-      "bp": 4000,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneAgilityEmpowerDurationSec": {
-      "ms": 3000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystoneAgilityMoveSpeedRatio": {
-      "bp": 2500,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneBrainsCooldownCutSec": {
-      "ms": 1000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystoneBrainsMomentumRefundRatio": {
-      "bp": 3000,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneBrainsReactionMomentum": {
-      "p2": 1500,
-      "unit": "momentum"
-    },
-    "COMBAT.KeystonePhysiqueHealToShieldRatio": {
-      "bp": 5000,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystonePhysiqueIntervalSec": {
-      "ms": 4000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystonePhysiqueOutOfCombatCut": {
-      "bp": 5000,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystonePhysiqueShieldDurationSec": {
-      "ms": 4000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystonePhysiqueShieldMaxHPRatio": {
-      "bp": 1200,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneStrengthDamageRatio": {
-      "bp": 1400,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneThickSkinBleedSec": {
-      "ms": 2000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystoneThickSkinBleedThresholdRatio": {
-      "bp": 3500,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneThickSkinBleedTickSec": {
-      "ms": 500,
-      "unit": "ms"
-    },
-    "COMBAT.KeystoneThickSkinGuardCapRatio": {
-      "bp": 2200,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneThickSkinGuardPoints": {
-      "p2": 4500,
-      "unit": "points"
-    },
-    "COMBAT.KeystoneThickSkinIntervalSec": {
-      "ms": 5000,
-      "unit": "ms"
-    },
-    "COMBAT.KeystoneThickSkinKnockbackRatio": {
-      "bp": 5000,
-      "unit": "ratio"
-    },
-    "COMBAT.KeystoneThickSkinSteadySec": {
-      "ms": 1500,
-      "unit": "ms"
-    },
     "COMBAT.MeltRatio": {
       "bp": 20000,
       "unit": "ratio"
@@ -10159,9 +10071,11 @@
       "ms": 4000,
       "unit": "ms"
     },
-    "GROWTH.KeystoneThresholdPoints": 18,
     "GROWTH.MaxLevelPoints": 2,
     "GROWTH.MaxLevelPointsXP": 400,
+    "GROWTH.MilestoneTier1Points": 13,
+    "GROWTH.MilestoneTier2Points": 26,
+    "GROWTH.MilestoneTier3Points": 39,
     "GROWTH.OpeningPoints": 3,
     "GROWTH.PointsPerLevel": 3,
     "LEADER.CircleMaxOffsetCm": {
@@ -10214,6 +10128,80 @@
         "unit": "ms"
       }
     ],
+    "MILESTONE.DamagedMomentumIntervalSec": {
+      "ms": 500,
+      "unit": "ms"
+    },
+    "MILESTONE.DamagedMomentumRatio": {
+      "bp": 7500,
+      "unit": "ratio"
+    },
+    "MILESTONE.FinisherHPRatio": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
+    "MILESTONE.GhostDelaySec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
+    "MILESTONE.HoldShieldMaxHPRatio": {
+      "bp": 750,
+      "unit": "ratio"
+    },
+    "MILESTONE.InstallmentSecPerMomentum": {
+      "ms": 100,
+      "unit": "ms"
+    },
+    "MILESTONE.LayersCapBaseRatio": {
+      "bp": 3000,
+      "unit": "ratio"
+    },
+    "MILESTONE.LayersCapMaxRatio": {
+      "bp": 5000,
+      "unit": "ratio"
+    },
+    "MILESTONE.LayersCapPerResistRatio": {
+      "bp": 10,
+      "unit": "ratio"
+    },
+    "MILESTONE.LeashRegainRatio": {
+      "bp": 1000,
+      "unit": "ratio"
+    },
+    "MILESTONE.MileageCooldownCutSec": {
+      "ms": 1000,
+      "unit": "ms"
+    },
+    "MILESTONE.MileageDistanceCm": {
+      "denominator": 1,
+      "numerator": 450,
+      "unit": "cm"
+    },
+    "MILESTONE.PickpocketRegrabSec": {
+      "ms": 1500,
+      "unit": "ms"
+    },
+    "MILESTONE.PickpocketStacks": 3,
+    "MILESTONE.PickpocketWindowSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
+    "MILESTONE.ReclaimSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
+    "MILESTONE.ScoutRefreshSec": {
+      "ms": 3000,
+      "unit": "ms"
+    },
+    "MILESTONE.StockpileShieldMaxHPRatio": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "MILESTONE.TakeoverSprayRatio": {
+      "bp": 7500,
+      "unit": "ratio"
+    },
     "MOMENTUM.BasicPerRefInterval": {
       "p2": 1000,
       "unit": "momentum"

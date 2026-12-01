@@ -109,9 +109,18 @@ P.SourceADP2=S.Payload.SourceADP2;P.ADRatioBp=S.Payload.ADRatioBp;
 bool ALDCombatDirector::CanUseRecoveryPack(const FLDCombatBodyRef& Ref) const
 {
     const FLDBodyCombatState* Body = FindBody(Ref);
-    return Body && !Body->bPendingDeath && Body->Victim.Kind == ELDVictimKind::Contender && Catalog()
-        && LDFieldEcology::NeedsRecovery(Body->Resources.HpP2, Body->Resources.MaxHpP2,
-            Body->Resources.MomentumP2, Catalog()->Get().Parameters.Momentum.MaxP2);
+    if (!Body || Body->bPendingDeath || Body->Victim.Kind != ELDVictimKind::Contender || !Catalog()) { return false; }
+    if (LDFieldEcology::NeedsRecovery(Body->Resources.HpP2, Body->Resources.MaxHpP2,
+            Body->Resources.MomentumP2, Catalog()->Get().Parameters.Momentum.MaxP2))
+    {
+        return true;
+    }
+    // 存粮: full HP and momentum still take a pack while the overflow shield has room.
+    if (!HasMilestone(*Body, ELDMilestoneStat::Physique, 1) || Body->Resources.HpP2 <= 0) { return false; }
+    const FLDBodyCombatState::FShieldLayer* Layer = Body->StockpileShieldId.IsValid() ? Body->ShieldLayers.FindByPredicate(
+        [Body](const FLDBodyCombatState::FShieldLayer& Row) { return Row.EffectId == Body->StockpileShieldId; }) : nullptr;
+    return (Layer ? Layer->AmountP2 : 0)
+        < LDMilestones::ShareP2(Body->Resources.MaxHpP2, Catalog()->Get().Parameters.Milestone.StockpileShieldMaxHPBp);
 }
 
 bool ALDCombatDirector::RecoverContender(const FLDCombatBodyRef& Ref,int64 MissingBp,int64 MaxBp,int64 MomentumP2,

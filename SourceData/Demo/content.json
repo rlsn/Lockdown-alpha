@@ -360,7 +360,9 @@
     "GROWTH.PointsPerLevel": 3,
     "GROWTH.MaxLevelPointsXP": 400,
     "GROWTH.MaxLevelPoints": 2,
-    "GROWTH.KeystoneThresholdPoints": 18,
+    "GROWTH.MilestoneTier1Points": 13,
+    "GROWTH.MilestoneTier2Points": 26,
+    "GROWTH.MilestoneTier3Points": 39,
     "GROWTH.BuildSafeWindowSec": {
       "unit": "s",
       "value": 4
@@ -884,81 +886,78 @@
       "value": 3
     },
     "COMBAT.BurnMaxStacks": 5,
-    "COMBAT.KeystonePhysiqueHealToShieldRatio": {
+    "MILESTONE.StockpileShieldMaxHPRatio": {
       "unit": "ratio",
+      "value": 0.2
+    },
+    "MILESTONE.DamagedMomentumRatio": {
+      "unit": "ratio",
+      "value": 0.75
+    },
+    "MILESTONE.DamagedMomentumIntervalSec": {
+      "unit": "s",
       "value": 0.5
     },
-    "COMBAT.KeystonePhysiqueOutOfCombatCut": {
+    "MILESTONE.FinisherHPRatio": {
       "unit": "ratio",
-      "value": 0.5
+      "value": 0.15
     },
-    "COMBAT.KeystonePhysiqueShieldMaxHPRatio": {
-      "unit": "ratio",
-      "value": 0.12
-    },
-    "COMBAT.KeystonePhysiqueShieldDurationSec": {
-      "unit": "s",
-      "value": 4
-    },
-    "COMBAT.KeystonePhysiqueIntervalSec": {
-      "unit": "s",
-      "value": 4
-    },
-    "COMBAT.KeystoneAgilityDashCooldownCut": {
-      "unit": "ratio",
-      "value": 0.4
-    },
-    "COMBAT.KeystoneThickSkinGuardPoints": {
-      "unit": "points",
-      "value": 45
-    },
-    "COMBAT.KeystoneThickSkinGuardCapRatio": {
-      "unit": "ratio",
-      "value": 0.22
-    },
-    "COMBAT.KeystoneThickSkinIntervalSec": {
-      "unit": "s",
-      "value": 5
-    },
-    "COMBAT.KeystoneThickSkinSteadySec": {
-      "unit": "s",
-      "value": 1.5
-    },
-    "COMBAT.KeystoneThickSkinKnockbackRatio": {
-      "unit": "ratio",
-      "value": 0.5
-    },
-    "COMBAT.KeystoneStrengthDamageRatio": {
-      "unit": "ratio",
-      "value": 0.14
-    },
-    "COMBAT.KeystoneBrainsMomentumRefundRatio": {
-      "unit": "ratio",
-      "value": 0.3
-    },
-    "COMBAT.KeystoneBrainsReactionMomentum": {
-      "unit": "momentum",
-      "value": 15
-    },
-    "COMBAT.KeystoneBrainsCooldownCutSec": {
-      "unit": "s",
-      "value": 1
-    },
-    "COMBAT.KeystoneAgilityDamageBase": {
-      "unit": "points",
-      "value": 35
-    },
-    "COMBAT.KeystoneAgilityADRatio": {
-      "unit": "ratio",
-      "value": 0.45
-    },
-    "COMBAT.KeystoneAgilityEmpowerDurationSec": {
+    "MILESTONE.ScoutRefreshSec": {
       "unit": "s",
       "value": 3
     },
-    "COMBAT.KeystoneAgilityMoveSpeedRatio": {
+    "MILESTONE.LeashRegainRatio": {
       "unit": "ratio",
-      "value": 0.25
+      "value": 0.1
+    },
+    "MILESTONE.ReclaimSec": {
+      "unit": "s",
+      "value": 4
+    },
+    "MILESTONE.LayersCapBaseRatio": {
+      "unit": "ratio",
+      "value": 0.3
+    },
+    "MILESTONE.LayersCapPerResistRatio": {
+      "unit": "ratio",
+      "value": 0.001
+    },
+    "MILESTONE.LayersCapMaxRatio": {
+      "unit": "ratio",
+      "value": 0.5
+    },
+    "MILESTONE.InstallmentSecPerMomentum": {
+      "unit": "s",
+      "value": 0.1
+    },
+    "MILESTONE.MileageDistanceCm": {
+      "unit": "cm",
+      "value": 450
+    },
+    "MILESTONE.MileageCooldownCutSec": {
+      "unit": "s",
+      "value": 1
+    },
+    "MILESTONE.TakeoverSprayRatio": {
+      "unit": "ratio",
+      "value": 0.75
+    },
+    "MILESTONE.HoldShieldMaxHPRatio": {
+      "unit": "ratio",
+      "value": 0.075
+    },
+    "MILESTONE.PickpocketStacks": 3,
+    "MILESTONE.PickpocketWindowSec": {
+      "unit": "s",
+      "value": 4
+    },
+    "MILESTONE.PickpocketRegrabSec": {
+      "unit": "s",
+      "value": 1.5
+    },
+    "MILESTONE.GhostDelaySec": {
+      "unit": "s",
+      "value": 4
     },
     "COMBAT.WetSec": {
       "unit": "s",
@@ -1208,19 +1207,7 @@
       }
     ],
     "XP.SteepFromLevel": 5,
-    "XP.SteepExtraPerLevel": 30,
-    "COMBAT.KeystoneThickSkinBleedThresholdRatio": {
-      "unit": "ratio",
-      "value": 0.35
-    },
-    "COMBAT.KeystoneThickSkinBleedSec": {
-      "unit": "s",
-      "value": 2
-    },
-    "COMBAT.KeystoneThickSkinBleedTickSec": {
-      "unit": "s",
-      "value": 0.5
-    }
+    "XP.SteepExtraPerLevel": 30
   },
   "formulas": {
     "StatProjection": "AddFlatThenAdditivePercent",

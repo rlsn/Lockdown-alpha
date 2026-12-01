@@ -155,10 +155,10 @@ bool ExpectExplainedFinals(FAutomationTestBase& Test, const FString& Label, cons
     {
         const FLDAttributeContributions& Row = Rows[Index];
         const FString What = FString::Printf(TEXT("%s: contribution row %d"), *Label, Index);
-        const LDDemoContent::FExact Flat = N.Add(N.Add(N.Value(Row.LevelGrowth.Flat), N.Value(Row.PermanentChoices.Flat)),
-            N.Value(Row.Dev.Flat));
-        const LDDemoContent::FExact Ratio = N.Add(N.Add(N.Value(Row.LevelGrowth.AdditiveRatio),
-            N.Value(Row.PermanentChoices.AdditiveRatio)), N.Value(Row.Dev.AdditiveRatio));
+        const LDDemoContent::FExact Flat = N.Add(N.Add(N.Add(N.Value(Row.LevelGrowth.Flat), N.Value(Row.PermanentChoices.Flat)),
+            N.Value(Row.Cards.Flat)), N.Value(Row.Dev.Flat));
+        const LDDemoContent::FExact Ratio = N.Add(N.Add(N.Add(N.Value(Row.LevelGrowth.AdditiveRatio),
+            N.Value(Row.PermanentChoices.AdditiveRatio)), N.Value(Row.Cards.AdditiveRatio)), N.Value(Row.Dev.AdditiveRatio));
         // #112 §4: every attribute clamps to its catalog bounds; a clamped row reports it and its final differs from the sum.
         const bool bExplained = N.EQ(N.Mul(N.Add(N.Value(Row.Base), Flat), N.Add(N.Value(1), Ratio)), N.Value(Row.Final));
         bGood &= Test.TestTrue(What + TEXT(" keeps attribute order"), Row.Attribute == static_cast<EAttribute>(Index));
@@ -275,9 +275,7 @@ bool SameAttributes(const FLDAttributeProjection& A, const FLDAttributeProjectio
         && SameRational(L.MoveSpeedCmPerSec, R.MoveSpeedCmPerSec) && SameRational(L.AttackRangeCm, R.AttackRangeCm)
         && SameRational(L.HPRegenPerSec, R.HPRegenPerSec) && SameRational(L.MomentumRegenPerSec, R.MomentumRegenPerSec)
         && L.CritChanceBp == R.CritChanceBp && L.CooldownHasteP2 == R.CooldownHasteP2
-        && A.Keystones.bPhysique == B.Keystones.bPhysique && A.Keystones.bThickSkin == B.Keystones.bThickSkin
-        && A.Keystones.bStrength == B.Keystones.bStrength && A.Keystones.bBrains == B.Keystones.bBrains
-        && A.Keystones.bAgility == B.Keystones.bAgility
+        && A.Milestones == B.Milestones
         && A.Contributions.Num() == B.Contributions.Num();
     for (int32 Index = 0; bSame && Index < A.Contributions.Num(); ++Index)
     {
@@ -466,37 +464,6 @@ bool RunStatPoints(FAutomationTestBase& Test)
     {
         bGood &= ExpectTerms(Test, TEXT("An empty allocation has no permanent-choice term"), Row.PermanentChoices, Zero, Zero);
     }
-    struct FKeystoneCase
-    {
-        const TCHAR* StatId;
-        bool FLDKeystoneActivation::*Flag;
-    };
-    const FKeystoneCase KeystoneCases[] = {
-        {TEXT("stat_physique"), &FLDKeystoneActivation::bPhysique},
-        {TEXT("stat_thick_skin"), &FLDKeystoneActivation::bThickSkin},
-        {TEXT("stat_strength"), &FLDKeystoneActivation::bStrength},
-        {TEXT("stat_brains"), &FLDKeystoneActivation::bBrains},
-        {TEXT("stat_agility"), &FLDKeystoneActivation::bAgility},
-    };
-    for (const FKeystoneCase& Case : KeystoneCases)
-    {
-        FLDAttributeProjection AtThreshold;
-        if (!ProjectBuild(Test, FString::Printf(TEXT("18 points activate %s"), Case.StatId),
-            MakeBuild(16, {FLDStatPointsValue(Case.StatId, 18)}), *Catalog, AtThreshold))
-        { return false; }
-        bGood &= Test.TestTrue(FString::Printf(TEXT("%s keystone activates at the threshold"), Case.StatId),
-            AtThreshold.Keystones.*(Case.Flag));
-    }
-    FLDAttributeProjection BelowThreshold, MixedKeystones;
-    if (!ProjectBuild(Test, TEXT("17 points remain below the keystone threshold"),
-            MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), 17)}), *Catalog, BelowThreshold)
-        || !ProjectBuild(Test, TEXT("Two keystones activate independently"),
-            MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), 18), FLDStatPointsValue(TEXT("stat_brains"), 18)}),
-            *Catalog, MixedKeystones))
-    { return false; }
-    bGood &= Test.TestFalse(TEXT("17 allocated points do not activate a keystone"), BelowThreshold.Keystones.bPhysique);
-    bGood &= Test.TestTrue(TEXT("A mixed allocation can activate physique and brains together"),
-        MixedKeystones.Keystones.bPhysique && MixedKeystones.Keystones.bBrains);
     return bGood;
 }
 
@@ -539,6 +506,58 @@ bool RunCardStatPoints(FAutomationTestBase& Test)
     bGood &= Test.TestEqual(TEXT("Each installed copy adds its own point"), Two.Final.MaxHPP2, Plain.Final.MaxHPP2 + 10800);
     bGood &= Test.TestEqual(TEXT("Card and allocated points add alike"), Mixed.Final.ADP2, Plain.Final.ADP2 + 3 * 380);
     bGood &= Test.TestEqual(TEXT("A strength card adds its crit share too"), Mixed.Final.CritChanceBp, Plain.Final.CritChanceBp + 3 * 65);
+    return bGood;
+}
+
+// Milestone tiers follow the projected points (allocated plus one per installed card of the stat): reaching a threshold
+// opens its tier, a respec or an uninstall that falls below it loses the tier, and every stat counts on its own.
+bool RunMilestoneTiers(FAutomationTestBase& Test)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadAttributeFixture(Test, Catalog))
+    {
+        return false;
+    }
+    const FLDDemoMilestoneParameters& M = Catalog->Get().Parameters.Milestone;
+    const int32 T1 = int32(M.Tier1Points), T2 = int32(M.Tier2Points), T3 = int32(M.Tier3Points);
+    bool bGood = Test.TestTrue(TEXT("Fixture tiers ascend"), T1 > 1 && T1 < T2 && T2 < T3);
+    const auto Card = [](const TCHAR* Id, uint16 Serial)
+    {
+        FLDInstalledCardValue Row;
+        Row.CardId = FName(Id);
+        Row.Serial = Serial;
+        Row.TargetKind = ELDCardTargetKind::Body;
+        return Row;
+    };
+    FLDAttributeProjection Below, Allocated, WithCard, Uninstalled, Respecced, Mixed;
+    FLDAttributeBuildValues CardBuild = MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), T1 - 1)});
+    CardBuild.Cards = {Card(TEXT("card_hang_on"), 1)};
+    FLDAttributeBuildValues MixedBuild = MakeBuild(16, {FLDStatPointsValue(TEXT("stat_strength"), T3),
+        FLDStatPointsValue(TEXT("stat_brains"), T2 - 1)});
+    MixedBuild.Cards = {Card(TEXT("card_third_breath"), 1)};
+    if (!ProjectBuild(Test, TEXT("One point below the first tier"), MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), T1 - 1)}), *Catalog, Below)
+        || !ProjectBuild(Test, TEXT("Allocated points reach the first tier"), MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), T1)}), *Catalog, Allocated)
+        || !ProjectBuild(Test, TEXT("A card point completes the first tier"), CardBuild, *Catalog, WithCard)
+        || !ProjectBuild(Test, TEXT("The card uninstalled"), MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), T1 - 1)}), *Catalog, Uninstalled)
+        || !ProjectBuild(Test, TEXT("A respec below the threshold"), MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), 2)}), *Catalog, Respecced)
+        || !ProjectBuild(Test, TEXT("Top strength with a strength card, brains one short"), MixedBuild, *Catalog, Mixed))
+    {
+        return false;
+    }
+    bGood &= Test.TestEqual(TEXT("One point short holds no tier"), Below.Milestones.Of(ELDMilestoneStat::Physique), 0);
+    bGood &= Test.TestEqual(TEXT("The threshold opens the first tier"), Allocated.Milestones.Of(ELDMilestoneStat::Physique), 1);
+    bGood &= Test.TestEqual(TEXT("An installed card's point counts toward the tier"), WithCard.Milestones.Of(ELDMilestoneStat::Physique), 1);
+    bGood &= Test.TestEqual(TEXT("The projected points carry the card point"), WithCard.StatPoints.Of(ELDMilestoneStat::Physique), T1);
+    bGood &= Test.TestEqual(TEXT("Uninstalling the card loses the tier"), Uninstalled.Milestones.Of(ELDMilestoneStat::Physique), 0);
+    bGood &= Test.TestEqual(TEXT("A respec below the threshold loses the tier"), Respecced.Milestones.Of(ELDMilestoneStat::Physique), 0);
+    bGood &= Test.TestEqual(TEXT("Points past the top threshold stay at the top tier"), Mixed.Milestones.Of(ELDMilestoneStat::Strength), 3);
+    bGood &= Test.TestEqual(TEXT("Each stat counts its own points"), Mixed.Milestones.Of(ELDMilestoneStat::Brains), 1);
+    bGood &= Test.TestTrue(TEXT("Other stats hold nothing"), Mixed.Milestones.Of(ELDMilestoneStat::Agility) == 0
+        && Mixed.Milestones.Of(ELDMilestoneStat::Physique) == 0 && Mixed.Milestones.Of(ELDMilestoneStat::ThickSkin) == 0);
+    bGood &= Test.TestEqual(TEXT("Only top tiers reach the public mask"), int32(Mixed.Milestones.TopMask()),
+        int32(1u << uint32(ELDMilestoneStat::Strength)));
+    bGood &= Test.TestTrue(TEXT("Thresholds map to tiers"), LDMilestones::TierFor(M, T2 - 1) == 1 && LDMilestones::TierFor(M, T2) == 2
+        && LDMilestones::TierFor(M, T3) == 3 && LDMilestones::TierFor(M, 0) == 0);
     return bGood;
 }
 
@@ -899,6 +918,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoAttributeProjectionCardStatPointsTest, "
 bool FLDDemoAttributeProjectionCardStatPointsTest::RunTest(const FString& Parameters)
 {
     return LDAttributeProjectionTests::RunCardStatPoints(*this);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoAttributeProjectionMilestoneTiersTest, "Lockdown.Rules.DemoAttributeProjection.MilestoneTiers",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoAttributeProjectionMilestoneTiersTest::RunTest(const FString& Parameters)
+{
+    return LDAttributeProjectionTests::RunMilestoneTiers(*this);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoAttributeProjectionEnvelopeTest, "Lockdown.Rules.DemoAttributeProjection.Envelope",

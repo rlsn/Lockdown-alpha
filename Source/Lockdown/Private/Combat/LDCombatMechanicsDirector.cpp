@@ -71,10 +71,10 @@ bool ALDCombatDirector::HealBody(FLDBodyCombatState& Body, int64 AmountP2, const
     if (Pool.HpP2>=Pool.MaxHpP2) { Body.HpRegenMicroP2=0; }
     const int64 Healed=Pool.HpP2-Before;
     const int64 NowMs=Authority() ? Authority()->GetAuthorityNowMs() : 0;
-    // Y14: the overflow of this heal becomes a shield.
+    // Y14: the overflow of this heal becomes a shield; 存粮 tops up its own lasting layer from the same overflow.
     {
         FString CardError;
-        if (!OverhealShield(Body,AmountP2-Healed,NowMs,CardError))
+        if (!OverhealShield(Body,AmountP2-Healed,NowMs,CardError) || !StockpileOverflow(Body,AmountP2-Healed,NowMs,CardError))
         {
             if (OutError) { *OutError=CardError; }
             return false;
@@ -85,30 +85,6 @@ bool ALDCombatDirector::HealBody(FLDBodyCombatState& Body, int64 AmountP2, const
     ++Pool.Revision;
     MarkViewChanged(Body.Victim.EntityId);
     LedgerHealed(Body,Pool.HpP2-Before);
-    if (Healed>0 && HealSource.Kind!=ELDCombatSourceKind::None && Body.AttributeProjection.Keystones.bPhysique
-        && NowMs>=Body.KeystonePhysiqueReadyAtMs)
-    {
-        if (const auto* Content=Catalog())
-        {
-            const FLDDemoContentParameters& Parameters=Content->Get().Parameters;
-            const auto Scale=[](int64 ValueP2, int64 Bp) -> int64
-            {
-                return ValueP2<=0 || Bp<=0 ? 0 : ValueP2/10000*Bp+ValueP2%10000*Bp/10000;
-            };
-            const int64 ShieldP2=FMath::Min(Scale(Healed,Parameters.KeystonePhysiqueHealToShieldBp),
-                Scale(Pool.MaxHpP2,Parameters.KeystonePhysiqueShieldMaxHPBp));
-            int64 ExpiresAtMs=0, NextReadyAtMs=0;
-            FString ShieldError;
-            if (ShieldP2>0
-                && LDMatchLifecycle::AddDurationMs(NowMs,Parameters.KeystonePhysiqueShieldDurationMs,ExpiresAtMs,ShieldError)
-                && LDMatchLifecycle::AddDurationMs(NowMs,Parameters.KeystonePhysiqueIntervalMs,NextReadyAtMs,ShieldError)
-                && GrantShieldTo(Body,ShieldP2,Parameters.KeystonePhysiqueShieldDurationMs,FGuid::NewGuid(),Body.Victim.EntityId,
-                    NowMs,ShieldError))
-            {
-                Body.KeystonePhysiqueReadyAtMs=NextReadyAtMs;
-            }
-        }
-    }
     return true;
 }
 
@@ -150,6 +126,9 @@ bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, 
     if (Body.bPendingDeath) { return true; }
     // Spec §8.1: a live rot cuts the new shield before it enters the stack; existing shields are untouched.
     AmountP2=LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,NowMs);
+    // 千层: the holder's grant never expires and keeps the total under the layered cap.
+    AmountP2=LayeredShieldGrant(Body,AmountP2,NowMs,DurationMs);
+    if (AmountP2<=0) { return true; }
     int64 Expires=0;
     if (!LDMatchLifecycle::AddDurationMs(NowMs,DurationMs,Expires,Error)) { return false; }
     if (!LDTactical::ApplyShield(Body.Shield,Body.Resources.ShieldP2,FLDCombatShield{EffectId,SourceEntity,Expires},AmountP2,NowMs))

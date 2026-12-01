@@ -127,16 +127,6 @@ bool FLDDemoDamageEvaluationTest::RunTest(const FString& Parameters)
     Input.TargetResistanceP2 = int64(20000);
     if (!CheckDamage(*this, TEXT("200 resistance has no legacy sixty-percent mitigation cap"), Input, *Catalog, {2333, 0, 2333, 0, 83667, 0})) { return false; }
     Input = PrimaryInput(*Catalog);
-    Input.KeystoneGuardP2 = 1200;
-    Input.KeystoneGuardCapBp = 1500;
-    const FLDDamageEvaluationResult Guarded = LDTactical::EvaluateDamage(Input, *Catalog);
-    if (!TestTrue(TEXT("The keystone primary guard evaluates"), Guarded.IsSuccess())) { return false; }
-    TestEqual(TEXT("Keystone guard cuts Max(Flat, Damage x Ratio) = 1200 P2"), Guarded.Value->KeystoneGuardCutP2, int64(1200));
-    TestEqual(TEXT("The guard cut precedes shields"), Guarded.Value->DamageP2, int64(4732));
-    Input.bTargetProtected = true;
-    const FLDDamageEvaluationResult Protected = LDTactical::EvaluateDamage(Input, *Catalog);
-    if (!TestTrue(TEXT("Protection accepts the same valid guard inputs"), Protected.IsSuccess())) { return false; }
-    TestEqual(TEXT("Protection suppresses keystone guard"), Protected.Value->KeystoneGuardCutP2, int64(0));
 
     FString Error;
     const FLDDemoAbilityDefinition* Snark = nullptr;
