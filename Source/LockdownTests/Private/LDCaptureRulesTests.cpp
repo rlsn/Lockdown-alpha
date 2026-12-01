@@ -218,6 +218,35 @@ bool FLDCaptureMilestoneTest::RunTest(const FString& Parameters)
     Probe.Add(Zone, TEXT("C's zone ends"));
     Probe.Close(2000, false, TEXT("No zone"));
     TestFalse(TEXT("The ended zone no longer contests"), Probe.Reducer.IsCommittedZoneContest(C));
+
+    // 接盘 takes only the current sprayer's (or the paused holder's) progress: a contender who left with a latched checkpoint
+    // and came back under another sprayer hands nothing over; the sprayer still does.
+    FCaptureReducerProbe Latched{*this};
+    TestTrue(TEXT("A 1 s spray with a 500 ms checkpoint starts"), Latched.Reducer.Begin(1000, 1000, 2000, CaptureCooldownMs, Latched.Error));
+    Latched.Reducer.SetShowdownRatchets({500}, {1000});
+    Latched.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
+    Latched.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
+    Latched.Add(CaptureJoined(BodyC, false), TEXT("C joins outside"));
+    Latched.Close(1000, false, TEXT("The opening"));
+    Latched.Add(CapturePresence(BodyA, CaptureMs(1600), false), TEXT("A leaves past the checkpoint"));
+    Latched.Close(1600, false, TEXT("A away"));
+    TestEqual(TEXT("A latched the checkpoint"), Latched.Reducer.GetSprayFloorMs(A), int64(500));
+    Latched.Add(CapturePresence(BodyB, CaptureMs(1700), true), TEXT("B walks in"));
+    Latched.Close(1700, false, TEXT("B sprays"));
+    Latched.Add(CapturePresence(BodyA, CaptureMs(1800), true), TEXT("A comes back"));
+    Latched.Close(1800, false, TEXT("A under B's spray"));
+    FLDCaptureEvent KillA = CaptureFact(ELDCaptureEventKind::Died, BodyA, CaptureMs(1900), ELDCommitPhase::DeathsAndRewards);
+    KillA.Killer = C;
+    KillA.TakeoverBp = 7500;
+    Latched.Add(KillA, TEXT("C kills A"));
+    Latched.Close(1900, false, TEXT("A's death"));
+    TestEqual(TEXT("A, not the sprayer, hands nothing over"), Latched.Reducer.GetSprayFloorMs(C), int64(0));
+    FLDCaptureEvent KillB = KillA;
+    KillB.Body = BodyB;
+    KillB.Time = CaptureMs(2000);
+    Latched.Add(KillB, TEXT("C kills B"));
+    Latched.Close(2000, false, TEXT("B's death"));
+    TestTrue(TEXT("The sprayer still hands his progress over"), Latched.Reducer.GetSprayFloorMs(C) > 0);
     return true;
 }
 

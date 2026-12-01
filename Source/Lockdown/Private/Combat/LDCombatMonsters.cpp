@@ -119,8 +119,14 @@ bool ALDCombatDirector::CanUseRecoveryPack(const FLDCombatBodyRef& Ref) const
     if (!HasMilestone(*Body, ELDMilestoneStat::Physique, 1) || Body->Resources.HpP2 <= 0) { return false; }
     const FLDBodyCombatState::FShieldLayer* Layer = Body->StockpileShieldId.IsValid() ? Body->ShieldLayers.FindByPredicate(
         [Body](const FLDBodyCombatState::FShieldLayer& Row) { return Row.EffectId == Body->StockpileShieldId; }) : nullptr;
-    return (Layer ? Layer->AmountP2 : 0)
-        < LDMilestones::ShareP2(Body->Resources.MaxHpP2, Catalog()->Get().Parameters.Milestone.StockpileShieldMaxHPBp);
+    const FLDDemoContentParameters& P = Catalog()->Get().Parameters;
+    if ((Layer ? Layer->AmountP2 : 0) >= LDMilestones::ShareP2(Body->Resources.MaxHpP2, P.Milestone.StockpileShieldMaxHPBp))
+    {
+        return false;
+    }
+    // 千层 caps the total shield: a full total leaves no room for the overflow, so the pack would be spent for nothing.
+    return !HasMilestone(*Body, ELDMilestoneStat::ThickSkin, 2) || Body->Resources.ShieldP2
+        < LDMilestones::LayersCapP2(P.Milestone, Body->Resources.MaxHpP2, Body->AttributeProjection.Final.ResistP2);
 }
 
 bool ALDCombatDirector::RecoverContender(const FLDCombatBodyRef& Ref,int64 MissingBp,int64 MaxBp,int64 MomentumP2,

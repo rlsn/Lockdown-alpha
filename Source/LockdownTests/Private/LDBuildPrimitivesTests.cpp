@@ -3513,6 +3513,15 @@ bool FLDMilestoneLayersTest::RunTest(const FString& Parameters)
     FAccess::ReadOwnerMilestones(*F.Driver, Other, 1000, Plainly);
     bGood &= TestEqual(TEXT("Without the tier the owner reads no cap"), Plainly.ShieldCapP2, int64(0));
 
+    // 存粮 with 千层 at full HP and momentum: a pack is taken only while the total shield has room under the cap.
+    SetTier(Body, ELDMilestoneStat::Physique, 1);
+    Body.Resources.MomentumP2 = F.Catalog->Get().Parameters.Momentum.MaxP2;
+    bGood &= TestFalse(TEXT("At the layered cap a full holder cannot spend a pack"), F.Driver->CanUseRecoveryPack(Holder));
+    Body.Resources.ShieldP2 = CapP2 - 1;
+    bGood &= TestTrue(TEXT("Below the layered cap the pack stores its overflow"), F.Driver->CanUseRecoveryPack(Holder));
+    Body.Resources.ShieldP2 = CapP2;
+    SetTier(Body, ELDMilestoneStat::Physique, 0);
+
     // Only damage takes them off, and nothing grows them back.
     Body.AttributeProjection.Final.ResistP2 = 0;
     F.Now(1000 + 3600000);

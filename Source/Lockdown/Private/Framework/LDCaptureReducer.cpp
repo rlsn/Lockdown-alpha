@@ -563,13 +563,13 @@ void FLDCaptureReducer::TakeOver(const FLDCaptureEvent& Event)
     const FGuid& Victim = Event.Body.Victim.EntityId;
     const FMember* Member = Reduced.Find(Victim);
     if (!bOpen || CoolUntil > 0 || !Event.Killer.IsValid() || Event.Killer == Victim || Event.Killer == Owner || !Member
-        || Member->Phase != ELDLifePhase::Alive || !Member->bInside)
+        || Member->Phase != ELDLifePhase::Alive || !Member->bInside || Occupier != Victim)
     {
         return;
     }
+    // Only the current sprayer, or the holder of the paused progress, hands progress over (APP_SPEC §2.2 接盘).
     const int64 Now = Event.Time.BucketMs;
-    int64 Progress = SprayLatchedMs.FindRef(Victim);
-    if (Occupier == Victim) { Progress = FMath::Max(Progress, State == ELDCircleState::Solo ? Now - SoloSince : Paused); }
+    const int64 Progress = FMath::Max(SprayLatchedMs.FindRef(Victim), State == ELDCircleState::Solo ? Now - SoloSince : Paused);
     const int64 Credit = FMath::Min(Spray - 1,
         Progress / 10000 * Event.TakeoverBp + Progress % 10000 * Event.TakeoverBp / 10000);
     if (Credit <= 0) { return; }
