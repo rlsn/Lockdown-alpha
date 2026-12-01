@@ -16,7 +16,7 @@
 
 1. **权威步**内顺序固定，不依赖 Actor Tick：回复积分 → 到期前摇、弹道、区域脉冲、跳伤、野怪延迟段 → 控制递减、护盾到期、位移完成 →
    原子冻结本步全部致死事实并提交奖励 → 之后才由 GameMode 推进地盘、野外目标与胜负。
-2. **伤害**：一次命中的每个伤害分量（主包与 `ExtraDamage`，物理先于魔法）各按自己的类型与抗性结算，暴击只加倍自适应与物理分量；吸血与命中触发按整次合计。
+2. **伤害**：一次命中只有一个伤害包（卡面与构筑牌的伤害在合成时已相加），按目标唯一的抗性（`ResistP2`，含破防）结算；暴击倍增整个包；吸血与命中触发按整次合计。
    脸皮关键石的大额伤害延缓（`StaggerBleeds`）在护盾之后、生命之前。
 3. **治疗**一律走 `HealBody`（受馊削减，触发体格关键石与溢出转盾）。
 4. **元素**：一次命中先挂灼烧层，再按湿、麻、冻、馊的固定顺序结算（`ApplyElements`），与装牌顺序无关。
@@ -28,12 +28,12 @@
 白板技能 = 一行卡面（`abilities` 的 `craft_<槽>_<卡面>`，只能放进自己的槽，`LDProgression::CraftedSlot`）+ 装在上面的构筑牌。
 入口 `LDCombatSourceRules::CompileCardActive`：每次读取技能条款都从已装牌重新合成（`LDSkillCraft`），不为任何组合保存独立技能。
 
-- **卡面**：投掷 `GroundPoint` + `ground_impact`、方向 `DirectionProjectile`、锁定 `Unit`、自身 `Self` + `self_area`；自带一份自适应伤害，不装牌也能放。
+- **卡面**：投掷 `GroundPoint` + `ground_impact`、方向 `DirectionProjectile`、锁定 `Unit`、自身 `Self` + `self_area`；自带一份按技能强度加成的伤害，不装牌也能放。
   槽一开放就放默认卡面（`DefaultDelivery`），所以三个槽永远有技能可放。
 - **唯一安装判定** `LDProgression::CheckInstall`：服务器安装、HUD 预览与拖放、AI、牌候选共用。顺序为目标 → 词条（`requires` / `exclusive`）→ 能投送全部载荷（`LDSkillCraft::Fits`）→
   可释放（`Castable`：编译后劲耗不超过 `MOMENTUM.Max`，付生命的技能付出低于生命上限）→ 能合成（`Composes`）→ 容量。
   不会出现装上却不生效的牌。卸下或换卡面后缺条款或放不出的牌，从最后跟过去的起退回牌库。
-- **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠。规则在 `LDSkillCraft::AddCopy`。
+- **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠；所有 `damage` 的基值与系数加进卡面的一个伤害包。规则在 `LDSkillCraft::AddCopy`。
   每张牌的区域按牌的原生编号各成一层，同层合并、异层并存。
 - **编译顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` → `cooldown_cost`、`reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
   `craft_cost` 不随等级成长；重放与再放不付。
