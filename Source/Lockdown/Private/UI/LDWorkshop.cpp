@@ -34,7 +34,7 @@ constexpr float WingWidth=600.f;
 constexpr float HeadTop=134.f;        // the left wing's 构筑 header and the right wing's tab bar
 constexpr float StatTop=180.f;        // the compact stat line
 constexpr float StatHeight=32.f;
-constexpr float StatGap=6.f;
+constexpr float WorkshopStatGap=6.f;
 constexpr float TableTop=224.f;       // the first skill block
 constexpr float RowGap=8.f;
 constexpr float KeyCap=44.f;          // a block's key cap; its content starts at ContentX
@@ -885,8 +885,8 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
         if(!Ring.Stats.IsEmpty())
         {
             const int32 Count=Ring.Stats.Num();
-            const float W=(LW-(Count-1)*StatGap*U)/Count;
-            for(int32 Stat=0;Stat<Count;++Stat){Add(EHit::Stat,INDEX_NONE,Stat,BoxAt(FVector2D(LX+Stat*(W+StatGap*U),StatTop*U),FVector2D(W,StatHeight*U)));}
+            const float W=(LW-(Count-1)*WorkshopStatGap*U)/Count;
+            for(int32 Stat=0;Stat<Count;++Stat){Add(EHit::Stat,INDEX_NONE,Stat,BoxAt(FVector2D(LX+Stat*(W+WorkshopStatGap*U),StatTop*U),FVector2D(W,StatHeight*U)));}
         }
         // A block's card strip: the element cards and the build cards (the body's passives as one group), each a label with its
         // copies then one tile per face; past what fits the last place is a +N chip that opens the detail. The previewed card
