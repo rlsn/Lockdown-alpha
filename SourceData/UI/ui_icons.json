@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "folder": "Icons",
-  "provenance": "Lockdown UI icon set: 156 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Nine re-routing build icons (shield_store, gift, unpack, errand, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
+  "provenance": "Lockdown UI icon set: 154 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Nine re-routing build icons (shield_store, gift, unpack, errand, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
   "icons": [
     {
       "id": "icon_active_bail_out",
@@ -1288,12 +1288,6 @@
       "height": 128
     },
     {
-      "id": "icon_build_no_hit",
-      "sha256": "78865e9081eb3ed8a9f8ae6c868af5471fcbaaefcafa3aae1734f16bf4992ba6",
-      "width": 128,
-      "height": 128
-    },
-    {
       "id": "icon_build_ice",
       "sha256": "1b0af4e45f89c050f43cd05ab230f2f3ef0288142441546239e8cf172a117369",
       "width": 128,
@@ -1308,12 +1302,6 @@
     {
       "id": "icon_build_burn_guard",
       "sha256": "d61787ca7cfcc7699de5e48cc9e373e97cf61c82674701d64a2607c94a6714d4",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_martial",
-      "sha256": "1e3f10ed75b4e7228a8c3568643ece7a4480b509de337c25e34e0990423ad39f",
       "width": 128,
       "height": 128
     },

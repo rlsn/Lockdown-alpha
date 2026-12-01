@@ -40,6 +40,9 @@ public:
     const ALDCaptureMarker* GetCaptureMarker() const { return CaptureMarker.Get(); }
     // Turf Rush: the markers of turfs 1.. (turf 0 is the capture marker), in public order.
     TArray<const ALDCaptureMarker*> GetTurfMarkers() const;
+    // 画地 for this machine's player: the turf rings (bit n = turf n, turf 0 the capture marker) his own zone contests,
+    // painted in Ink; the others in their state's ink.
+    void ShowViewerZoneContests(uint8 Mask, const FLinearColor& Ink) const;
     // Local presentation only: the current public airdrop (D26, #79), never replicated.
     const ALDAirdropMarker* GetAirdropMarker() const { return AirdropMarker.Get(); }
 private:

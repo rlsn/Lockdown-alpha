@@ -5,7 +5,7 @@
 namespace LDSkillGrowthDetail
 {
     // Momentum grants keep their authored amount in BaseP2 under level growth (momentum_gain, momentum_steal).
-    // Amounts that are rules rather than power: momentum grants and the card conversion steps (Y13 HP per armor, Y16 haste
+    // Amounts that are rules rather than power: momentum grants and the card conversion steps (Y13 HP per resistance, Y16 haste
     // per momentum) keep their authored value at every level, as do a build card's flat craft costs.
     bool IsFixedBase(ELDDemoEffectOp Op)
     {
@@ -57,7 +57,6 @@ bool LDSkillGrowth::ScaleRatios(FLDDemoEffectDefinition& InOut, int64 RatioBp)
 {
     using LDSkillGrowthDetail::ScaleBp;
     return ScaleBp(InOut.ADRatioBp, RatioBp, InOut.ADRatioBp) && ScaleBp(InOut.APRatioBp, RatioBp, InOut.APRatioBp)
-        && ScaleBp(InOut.AdaptiveRatioBp, RatioBp, InOut.AdaptiveRatioBp)
         && ScaleBp(InOut.MaxHPRatioBp, RatioBp, InOut.MaxHPRatioBp)
         && ScaleBp(InOut.ResistRatioBp, RatioBp, InOut.ResistRatioBp);
 }

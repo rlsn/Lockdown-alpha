@@ -444,6 +444,18 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
         return false;
     }
     auto* Controller = FindContenderController(Fact.Key.Victim.EntityId);
+    // 接盘 on a field objective: a holder of the physique top tier takes a share of the progress of a contender he killed
+    // inside the open mini flag or arena.
+    if (!bRestLife && !bFinal && Died.KillCause == ELDKillCause::Contender && Died.CreditContender.IsValid()
+        && Combat->MilestoneTierOf(Died.CreditContender, ELDMilestoneStat::Physique) >= LDMilestones::TopTier)
+    {
+        if (Objective.NoteTakeover(Id, Died.CreditContender, Life->MotionLastFoot, DemoContent->Get().Parameters.Milestone.TakeoverSprayBp))
+        {
+            ++ObjectiveTakeovers.FindOrAdd(Died.CreditContender);
+            if (ALDPlayerController* Killer = FindContenderController(Died.CreditContender)) { SyncOwner(Killer); }
+        }
+        bPublicMatchDirty = true;
+    }
     // Orders and unreleased actions die with the life; released independent effects keep running.
     if (Controller) { Controller->Navigation->EndLifeOrders(); }
     Combat->RemoveRegisteredBody(Life->Body);

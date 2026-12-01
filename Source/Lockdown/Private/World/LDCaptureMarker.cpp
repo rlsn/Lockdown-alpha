@@ -183,8 +183,16 @@ bool ALDCaptureMarker::Build(const FVector& CenterCm, double RadiusCm, uint32 In
 void ALDCaptureMarker::ShowState(ELDCircleState State)
 {
     Shown = State;
-    if (Paint) { Paint->SetVectorParameterValue(TEXT("Tint"), ColorFor(State)); }
+    if (Paint) { Paint->SetVectorParameterValue(TEXT("Tint"), ViewerTint.IsSet() ? ViewerTint.GetValue() : ColorFor(State)); }
     ShowBand();
+}
+
+void ALDCaptureMarker::ShowViewerTint(const FLinearColor* Ink)
+{
+    const TOptional<FLinearColor> Next = Ink ? TOptional<FLinearColor>(*Ink) : TOptional<FLinearColor>();
+    if (Next == ViewerTint) { return; }
+    ViewerTint = Next;
+    if (Paint) { Paint->SetVectorParameterValue(TEXT("Tint"), ViewerTint.IsSet() ? ViewerTint.GetValue() : ColorFor(Shown)); }
 }
 
 void ALDCaptureMarker::ShowGraffiti(bool bOwned, uint8 PresentationSlot)

@@ -44,6 +44,9 @@ public:
     bool PickCardOn(const FGuid& Offer,int32 Index,uint8 Slot);
     // The skill row's delivery strip: puts the crafted row Row into server slot Slot (SetDelivery), open whenever learning is.
     bool SetDelivery(uint8 Slot,FName Row);
+    // The skill row's 攻击/非攻击 toggle: sets server slot Slot to 非攻击 (bNonAttack) or back (SetNonAttack), open whenever a
+    // delivery change is.
+    bool SetNonAttack(uint8 Slot,bool bNonAttack);
     bool RerollCards(const FGuid& Offer);
     // Spec §3.13 rest shop (a stocked shop in a rest while the ring is open): buying a slot, the skill point and a refresh send
     // at once, paid in unspent stat points. Each refuses locally with the reason it toasts.

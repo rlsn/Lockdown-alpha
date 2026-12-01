@@ -16,6 +16,7 @@
 #include "Framework/LDShowdownSettings.h"
 #include "World/LDCaptureMarker.h"
 #include "Character/LDHumanoidVisualComponent.h"
+#include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Navigation/LDNavigationComponent.h"
@@ -1101,8 +1102,14 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             // camps, Boss and flagpole play; its turfs and gates are drawn from the public match below.
             const ALDGameState* SitesPublic=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
             const bool bFinalField=SitesPublic&&SitesPublic->PublicMatch.Showdown.bStarted;
-            for(const FLDMinimapStatic::FSite& Site:bFinalField?TArray<FLDMinimapStatic::FSite>():Cache.Sites)
+            const uint8 CampSegment=SitesPublic?SitesPublic->PublicMatch.Timeline.FieldSegment:0;
+            for(FLDMinimapStatic::FSite Site:bFinalField?TArray<FLDMinimapStatic::FSite>():Cache.Sites)
             {
+                // App Spec §5: an Elite or Ancient camp stands as a High camp until its tier opens.
+                const ELDDemoCampTier SiteTier=Site.Kind==FLDMinimapStatic::ESite::EliteCamp?ELDDemoCampTier::Elite
+                    :Site.Kind==FLDMinimapStatic::ESite::AncientCamp?ELDDemoCampTier::Ancient:ELDDemoCampTier::Low;
+                if(SiteTier!=ELDDemoCampTier::Low&&Cache.Content&&!LDCampGrowth::TierOpen(Cache.Content->Get().Parameters,SiteTier,CampSegment))
+                {Site.Kind=FLDMinimapStatic::ESite::HighCamp;}
                 const FVector2f At=Spot(FVector(Site.Cm.X,Site.Cm.Y,0.));
                 if (Frame && !Site.CampId.IsNone() && Frame->WitnessedEmptyCamps.Contains(Site.CampId))
                 {
@@ -1126,6 +1133,15 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 case FLDMinimapStatic::ESite::Dorm:Box(5,At-FVector2f(6.f,4.f),FVector2f(12.f,8.f),Ink);Box(6,At-FVector2f(5.f,3.f),FVector2f(10.f,6.f),FLinearColor(.25f,.62f,1.f));Box(7,At-FVector2f(5.f,3.f),FVector2f(3.f,6.f),FLinearColor(.95f,.96f,.98f));break;
                 // Boss patrol point: a gold dot on an ink disc.
                 case FLDMinimapStatic::ESite::BossWaypoint:Disc(5,At,8.f,Ink);Disc(6,At,5.f,FLinearColor(.95f,.72f,.12f));break;
+                }
+                // 摸底 (owner-only camp layer): the camp's remaining HP under its diamond, an orange dot while someone fights it.
+                if(const FLDScoutCampView* Scout=Site.CampId.IsNone()?nullptr:Own.Pacing.ScoutCamps.FindByPredicate(
+                    [&Site](const FLDScoutCampView& Row){return Row.CampId==Site.CampId;}))
+                {
+                    const float W=16.f,Frac=float(Scout->HealthPercent)/100.f;
+                    Box(8,At+FVector2f(-W*.5f-1.f,10.f),FVector2f(W+2.f,4.f),Ink);
+                    Box(9,At+FVector2f(-W*.5f,11.f),FVector2f(W*Frac,2.f),FMath::Lerp(FLinearColor(.92f,.20f,.16f),FLinearColor(.30f,.86f,.42f),Frac));
+                    if(Scout->bFighting){Disc(9,At+FVector2f(W*.5f+4.f,12.f),2.5f,FLinearColor(1.f,.48f,.18f));}
                 }
             }
         }
@@ -1156,6 +1172,8 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             }
             if(Public->PublicMatch.Generation==Own.Match)
             {
+                const int32 OwnZoneSeat=LDHUD::SeatOf(Public->DemoLobby,Own.ContenderId);
+                const FLinearColor OwnZoneInk=OwnZoneSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(OwnZoneSeat)):LDBroadcast::Orange;
                 // P6 spec §10.3: the mid-field objective's circle, dashed while announced and solid while open, with a flag
                 // on a mini flag's centre.
                 const FLDObjectiveView& Objective=Public->PublicMatch.Objective;
@@ -1164,8 +1182,10 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     TArray<FVector2f> Ring;
                     for(int32 Step=0;Step<=32;++Step){const double Angle=UE_DOUBLE_TWO_PI*Step/32.;Ring.Add(Spot(Objective.CentreCm+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*double(Objective.RadiusCm)));}
                     const FLinearColor Gold(1.f,.80f,.20f,.95f);
+                    // 画地: the own zone contests the open mini flag: its edge reads in the own seat ink.
+                    const bool bOwnZone=(Own.Pacing.ZoneContestMask&FLDOwnerPacingView::ZoneObjectiveBit)!=0;
                     if(Objective.Phase==ELDObjectivePhase::Announced){FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),MoveTemp(Ring),ESlateDrawEffect::None,Gold,2.f,4.f);}
-                    else{Lines(5,Ring,Gold,2.f);}
+                    else{Lines(5,Ring,bOwnZone?OwnZoneInk:Gold,2.f);}
                     // When it is announced and when it opens, the ring flashes once: two gold pulses grow out of it.
                     const uint16 FlashKey=uint16(Objective.Serial)<<8|uint16(Objective.Phase);
                     const double Now=FPlatformTime::Seconds();
@@ -1204,6 +1224,8 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     for(const FLDTurfView& Turf:Match.Turfs)
                     {
                         Lines(5,Circle(Turf.CentreCm,Turf.RadiusCm,32),ALDCaptureMarker::ColorFor(Turf.CircleState),3.f);
+                        // 画地: the own zone contests this turf, so its edge is doubled in the own seat ink (for the own map only).
+                        if((Own.Pacing.ZoneContestMask&(1u<<Turf.Index))!=0){Lines(6,Circle(Turf.CentreCm,Turf.RadiusCm,32),OwnZoneInk,1.5f);}
                         if(Turf.Owner.IsValid()){Disc(6,Spot(Turf.CentreCm),12.f,Ink);Disc(7,Spot(Turf.CentreCm),9.f,ULDHumanoidVisualComponent::ContenderTint(Turf.OwnerPresentation));}
                     }
                     for(const FLDDeliveryGateView& Gate:Match.Gates)

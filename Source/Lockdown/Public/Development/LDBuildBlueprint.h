@@ -13,7 +13,7 @@ namespace LDBuildBlueprint
 {
     inline constexpr TCHAR Schema[] = TEXT("lockdown.build-blueprint");
     // 6: an active is its slot's crafted delivery and carries no branch path.
-    inline constexpr int32 SchemaVersion = 7;
+    inline constexpr int32 SchemaVersion = 8;
     // The recorded end reason of an ELDMatchEndReason value (its wire number); nullptr for None or an unknown value.
     LOCKDOWN_API const TCHAR* EndReasonKey(uint8 Reason);
     LOCKDOWN_API bool IsEndReasonKey(const FString& Key);
@@ -74,7 +74,10 @@ struct FLDBlueprintActive
     // "Q", "W" or "E".
     FString Slot;
     FString Ability;
-    bool operator==(const FLDBlueprintActive& Other) const { return Slot == Other.Slot && Ability == Other.Ability; }
+    // The slot was set to 非攻击.
+    bool bNonAttack = false;
+    bool operator==(const FLDBlueprintActive& Other) const
+    { return Slot == Other.Slot && Ability == Other.Ability && bNonAttack == Other.bNonAttack; }
 };
 
 // One installed card: its definition, where it sits (basic, skill, dash or body), the skill it sits on and a chosen element

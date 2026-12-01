@@ -58,7 +58,7 @@ namespace LDSkillCraftCompatibilityDetail
             const FLDDemoEffectDefinition& X = A.Values.Effects[Index];
             const FLDDemoEffectDefinition& Y = B.Values.Effects[Index];
             if (X.Opcode != Y.Opcode || X.BaseP2 != Y.BaseP2 || X.ADRatioBp != Y.ADRatioBp || X.APRatioBp != Y.APRatioBp
-                || X.AdaptiveRatioBp != Y.AdaptiveRatioBp || X.MaxHPRatioBp != Y.MaxHPRatioBp || X.Count != Y.Count
+                || X.MaxHPRatioBp != Y.MaxHPRatioBp || X.Count != Y.Count
                 || X.DurationMs != Y.DurationMs || X.RatioBp != Y.RatioBp || X.MultiplierBp != Y.MultiplierBp
                 || Cm(X.RadiusCm) != Cm(Y.RadiusCm) || Cm(X.DistanceCm) != Cm(Y.DistanceCm))
             {

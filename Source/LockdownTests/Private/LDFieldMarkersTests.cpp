@@ -4,13 +4,14 @@
 #include "Framework/LDMatchTimeline.h"
 #include "Framework/LDPacingTypes.h"
 #include "Misc/AutomationTest.h"
+#include "Region/LDMapGeometry.h"
 #include "LDTestApprovedFixture.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 namespace LDFieldMarkersTests
 {
-// Test-only candidates around a centre at the origin: one High camp per quadrant and Elite camps chosen so the opposite
-// quadrant rule has something to prefer. The positions are not the approved world's.
+// Test-only candidates around a centre at the origin, the same in every segment: one High camp per quadrant and Elite
+// camps chosen so the opposite quadrant rule has something to prefer. The positions are not the approved world's.
 FLDFieldMarkerState MakeState(const FLDDemoContentParameters& P)
 {
     FLDFieldMarkerState State;
@@ -23,10 +24,12 @@ FLDFieldMarkerState MakeState(const FLDDemoContentParameters& P)
     S.RevealOffsetMs = P.CampMarkRevealMs;
     S.Seed = 0x5EED5EEDull;
     S.CentreCm = FVector::ZeroVector;
-    S.High = {{TEXT("h_ne"), FVector(1000, 1000, 0)}, {TEXT("h_nw"), FVector(-1000, 1000, 0)},
+    const TArray<LDFieldMarkers::FCandidate> High = {{TEXT("h_ne"), FVector(1000, 1000, 0)}, {TEXT("h_nw"), FVector(-1000, 1000, 0)},
         {TEXT("h_sw"), FVector(-1000, -1000, 0)}, {TEXT("h_se"), FVector(1000, -1000, 0)}};
-    S.Elite = {{TEXT("e_ne"), FVector(3000, 3000, 0)}, {TEXT("e_sw1"), FVector(-3000, -2000, 0)},
+    const TArray<LDFieldMarkers::FCandidate> Elite = {{TEXT("e_ne"), FVector(3000, 3000, 0)}, {TEXT("e_sw1"), FVector(-3000, -2000, 0)},
         {TEXT("e_sw2"), FVector(-2000, -3000, 0)}, {TEXT("e_nw"), FVector(-3000, 3000, 0)}};
+    S.High.Init(High, FLDTimelineParameters::TimedSegments);
+    S.Elite.Init(Elite, FLDTimelineParameters::TimedSegments);
     return State;
 }
 
@@ -55,6 +58,53 @@ FName CampOf(const FLDFieldMarkerState& State, const FLDFieldMarker& Marker)
 {
     const LDFieldMarkers::FCandidate* Camp = State.CampOf(Marker);
     return Camp ? Camp->CampId : NAME_None;
+}
+
+FLDDemoWorldPoint Point(int64 X, int64 Y)
+{
+    FLDDemoWorldPoint Out;
+    for (FLDDemoRational* Axis : {&Out.X, &Out.Y, &Out.Z}) { Axis->Denominator = 1; }
+    Out.X.Numerator = X;
+    Out.Y.Numerator = Y;
+    return Out;
+}
+
+// Every approved camp on a ring around the flagpole at the origin (test positions, not the approved world's), each with
+// its approved member count.
+FLDDemoWorldGeometry ApprovedCampRing(const FLDDemoContentDefinitions& Content)
+{
+    FLDDemoWorldGeometry World;
+    FLDDemoWorldAnchor Capture;
+    Capture.Id = Content.World.CaptureId; Capture.Kind = ELDDemoWorldAnchorKind::Capture; Capture.SurfaceId = TEXT("ground");
+    Capture.PositionCm = Point(0, 0);
+    World.Anchors.Add(Capture);
+    for (int32 Index = 0; Index < Content.Camps.Num(); ++Index)
+    {
+        const FLDDemoCampPlacement& Placement = Content.Camps[Index];
+        const FLDDemoMonsterDefinition* Monster = Content.Monsters.FindByPredicate(
+            [&Placement](const FLDDemoMonsterDefinition& Row) { return Row.Id == Placement.MonsterId; });
+        const double Angle = UE_DOUBLE_TWO_PI * Index / Content.Camps.Num();
+        const int64 X = FMath::RoundToInt64(4000. * FMath::Cos(Angle)), Y = FMath::RoundToInt64(4000. * FMath::Sin(Angle));
+        FLDDemoWorldAnchor Anchor;
+        Anchor.Id = Placement.AnchorId; Anchor.Kind = ELDDemoWorldAnchorKind::Camp; Anchor.SurfaceId = TEXT("ground");
+        Anchor.PositionCm = Point(X, Y);
+        for (int32 Slot = 0; Monster && Slot < Monster->CountPerCamp; ++Slot)
+        {
+            FLDDemoWorldMemberHome Home;
+            Home.Id = FString::Printf(TEXT("%s_%d"), *Placement.AnchorId, Slot);
+            Home.PositionCm = Point(X + 75 * Slot, Y);
+            Anchor.Members.Add(Home);
+        }
+        World.Anchors.Add(Anchor);
+    }
+    return World;
+}
+
+TSet<FName> CampIds(TConstArrayView<LDFieldMarkers::FCandidate> Camps)
+{
+    TSet<FName> Out;
+    for (const LDFieldMarkers::FCandidate& Camp : Camps) { Out.Add(Camp.CampId); }
+    return Out;
 }
 }
 
@@ -88,7 +138,7 @@ bool FLDFieldMarkersTest::RunTest(const FString& Parameters)
         (LDFieldMarkers::Quadrant(FVector(1, 1, 0), Centre) ^ 3) == LDFieldMarkers::Quadrant(FVector(-1, -1, 0), Centre)
         && (LDFieldMarkers::Quadrant(FVector(-1, 1, 0), Centre) ^ 3) == LDFieldMarkers::Quadrant(FVector(1, -1, 0), Centre));
     {
-        const TArray<LDFieldMarkers::FCandidate>& Elite = State.Schedule.Elite;
+        const TArray<LDFieldMarkers::FCandidate>& Elite = State.Schedule.Elite[0];
         bool bOpposite = true, bSaw1 = false, bSaw2 = false, bNotPrevious = true, bFallback = true, bFallbackNotPrevious = true;
         TArray<LDFieldMarkers::FCandidate> NoneOpposite = {Elite[0], Elite[3]};
         for (uint64 Seed = 1; Seed <= 200; ++Seed)
@@ -193,7 +243,7 @@ bool FLDFieldMarkersTest::RunTest(const FString& Parameters)
         && State.High.Phase == ELDFieldMarkerPhase::Expired && State.Elite.Phase == ELDFieldMarkerPhase::Expired);
 
     FLDFieldMarkerState Invalid = MakeState(P);
-    Invalid.Schedule.Elite.SetNum(1);
+    Invalid.Schedule.Elite[1].SetNum(1);
     bGood &= TestFalse(TEXT("A tier with a single camp cannot avoid repeating it"), Invalid.IsActive());
     Invalid = MakeState(P);
     Invalid.Schedule.RevealOffsetMs = Invalid.Schedule.SegmentEndsMs[0];
@@ -201,6 +251,52 @@ bool FLDFieldMarkersTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("The reward events are the growth domain's marker events"),
         LDFieldMarkers::RewardEvent(ELDFieldMarkerKind::High) == FName(TEXT("camp_marker_high"))
         && LDFieldMarkers::RewardEvent(ELDFieldMarkerKind::Elite) == FName(TEXT("camp_marker_elite")));
+    return bGood;
+}
+
+// App Spec §5 tier opening: a marker draws among the camps standing as its tier in the segment, so F1 (no Elite camp open)
+// marks only a High camp, drawn among the High, Elite and Ancient anchors; from F2 the Elite marker draws among the Elite
+// anchors only, and in F3 the Ancient anchors no longer stand as High.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDFieldMarkersTierOpeningTest, "Lockdown.Rules.DemoFieldMarkersTierOpening",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDFieldMarkersTierOpeningTest::RunTest(const FString& Parameters)
+{
+    using namespace LDFieldMarkersTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentParameters& P = Catalog->Get().Parameters;
+    FLDFieldMarkerState State;
+    FString Error;
+    if (!TestTrue(TEXT("Markers resolve from the approved camps: ") + Error,
+        LDFieldMarkers::Resolve(*Catalog, ApprovedCampRing(Catalog->Get()), 0, 0x5EED, State, Error))) { return false; }
+    const FLDFieldMarkerSchedule& S = State.Schedule;
+    const TSet<FName> High1 = CampIds(S.Candidates(ELDFieldMarkerKind::High, 1)), Elite1 = CampIds(S.Candidates(ELDFieldMarkerKind::Elite, 1));
+    const TSet<FName> High2 = CampIds(S.Candidates(ELDFieldMarkerKind::High, 2)), Elite2 = CampIds(S.Candidates(ELDFieldMarkerKind::Elite, 2));
+    const TSet<FName> High3 = CampIds(S.Candidates(ELDFieldMarkerKind::High, 3)), Elite3 = CampIds(S.Candidates(ELDFieldMarkerKind::Elite, 3));
+    const FName EliteAnchor(TEXT("e01")), AncientAnchor(TEXT("h09")), HighAnchor(TEXT("h01"));
+    bool bGood = TestTrue(TEXT("F1 has no Elite candidate; its High candidates include the High, Elite and Ancient anchors"),
+        Elite1.IsEmpty() && High1.Contains(HighAnchor) && High1.Contains(EliteAnchor) && High1.Contains(AncientAnchor));
+    bGood &= TestTrue(TEXT("F2 draws Elite among the Elite anchors only; the Ancient anchors still stand High"),
+        Elite2.Num() == 4 && Elite2.Contains(EliteAnchor) && !High2.Contains(EliteAnchor) && High2.Contains(AncientAnchor)
+        && High2.Contains(HighAnchor));
+    bGood &= TestTrue(TEXT("F3 marks only camps of their own tier: the Ancient anchors leave the High candidates"),
+        Elite3.Num() == 4 && Elite3.Includes(Elite2) && !High3.Contains(AncientAnchor) && !High3.Contains(EliteAnchor) && High3.Contains(HighAnchor));
+
+    TArray<FLDFieldMarker> Revealed, Expired;
+    const int64 Reveal = P.CampMarkRevealMs, Seg = LDPacing::FieldSegmentEndMs(P, 0);
+    bGood &= TestTrue(TEXT("At the F1 reveal only a High camp is marked"), State.Advance(Reveal, Revealed, Expired)
+        && Revealed.Num() == 1 && Revealed[0].Kind == ELDFieldMarkerKind::High && High1.Contains(CampOf(State, State.High))
+        && State.Elite.Kind == ELDFieldMarkerKind::None && State.Elite.Phase == ELDFieldMarkerPhase::None);
+    TArray<FLDFieldMarkerView> Rows;
+    State.View(Rows);
+    bGood &= TestTrue(TEXT("The F1 public view lists the High marker alone and is valid: ") + Error,
+        Rows.Num() == 1 && Rows[0].Kind == ELDFieldMarkerKind::High && LDCapture::ValidatePublicMatchView(ViewAt(State, Reveal + 1000), Error));
+    bGood &= TestFalse(TEXT("No Elite marker can be taken in F1"), State.Claim(ELDFieldMarkerKind::Elite, FGuid(1, 0, 0, 0), Reveal + 1000));
+    State.EndSegment(Expired);
+    bGood &= TestTrue(TEXT("At the F2 reveal both markers appear, the Elite one on an Elite anchor"),
+        State.Advance(Seg + Reveal, Revealed, Expired) && State.Segment == 2 && Revealed.Num() == 2
+        && State.Elite.Phase == ELDFieldMarkerPhase::Revealed && Elite2.Contains(CampOf(State, State.Elite))
+        && High2.Contains(CampOf(State, State.High)));
     return bGood;
 }
 #endif

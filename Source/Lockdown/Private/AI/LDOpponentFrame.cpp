@@ -283,6 +283,7 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
         return Fail(Error, TEXT("The own progression view must be a valid publication of this match."));
     }
     Out.Actives.Reset();
+    TArray<FName> NonAttack;
     Out.StatPoints.Reset();
     Out.Cards.Reset();
     Out.CardOffer.Reset();
@@ -290,7 +291,8 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
     for (const FLDActiveSlotView& Active : Progression.Actives)
     {
         if (Active.Slot > 2 || Active.DefinitionId.IsNone()) { return Fail(Error, TEXT("An own active is outside the Q/W/E slots.")); }
-        Out.Actives.Add({CanonicalId(Active.DefinitionId), Active.Slot});
+        Out.Actives.Add({CanonicalId(Active.DefinitionId), Active.Slot, Active.bNonAttack});
+        if (Active.bNonAttack) { NonAttack.Add(Active.DefinitionId); }
     }
     TArray<FLDStatPointsValue> Points;
     for (const FLDStatPointsView& Stat : Progression.StatPoints)
@@ -328,6 +330,7 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
     }
     FLDAttributeBuildValues Values(Progression.Level, MoveTemp(Points));
     Values.Cards = MoveTemp(Installed);
+    Values.NonAttackActives = MoveTemp(NonAttack);
     Values.CardGrowth = CardGrowth;
     const auto Projection = LDAttributeProjection::Project(Values, Catalog);
     if (!Projection.IsSuccess()) { return Fail(Error, Projection.Error.Message); }

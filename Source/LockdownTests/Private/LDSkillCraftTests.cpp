@@ -25,19 +25,13 @@ namespace LDSkillCraftTestDetail
         return Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op; });
     }
 
-    // The row of Like's operation; a damage row is one per component (the adaptive one, or one per damage type).
+    // The row of Like's operation (a skill's damage is one package).
     const FLDDemoEffectDefinition* FindLike(const FLDDemoAbilityValues& Values, const FLDDemoEffectDefinition& Like)
     {
-        if (Like.GetOp() != ELDDemoEffectOp::Damage) { return Find(Values, Like.GetOp()); }
-        const bool bAdaptive = Like.AdaptiveRatioBp > 0;
-        return Values.Effects.FindByPredicate([&Like, bAdaptive](const FLDDemoEffectDefinition& Effect)
-        {
-            return Effect.GetOp() == ELDDemoEffectOp::Damage
-                && (bAdaptive ? Effect.AdaptiveRatioBp > 0 : Effect.AdaptiveRatioBp == 0 && Effect.DamageType == Like.DamageType);
-        });
+        return Find(Values, Like.GetOp());
     }
 
-    // A fire card: burn, magic damage and a longer windup.
+    // A fire card: burn, damage and a longer windup.
     TArray<FLDDemoEffectDefinition> Blaze()
     {
         FLDDemoEffectDefinition Burn = Row(ELDDemoEffectOp::Burn);
@@ -45,7 +39,6 @@ namespace LDSkillCraftTestDetail
         FLDDemoEffectDefinition Damage = Row(ELDDemoEffectOp::Damage);
         Damage.BaseP2 = 3000;
         Damage.APRatioBp = 3000;
-        Damage.DamageType = ELDDemoDamageType::Magical;
         FLDDemoEffectDefinition Cost = Row(ELDDemoEffectOp::CraftCost);
         Cost.DelayMs = 150;
         return {Burn, Damage, Cost};
@@ -63,7 +56,7 @@ namespace LDSkillCraftTestDetail
         return {Row(ELDDemoEffectOp::Chill), Slow, Cost};
     }
 
-    // A push card: physical damage and a knockback.
+    // A push card: damage and a knockback.
     TArray<FLDDemoEffectDefinition> Heavy()
     {
         FLDDemoEffectDefinition Damage = Row(ELDDemoEffectOp::Damage);
@@ -75,7 +68,7 @@ namespace LDSkillCraftTestDetail
         return {Damage, Push};
     }
 
-    // A ground blank: an impact with an adaptive package, 30 momentum, 6 s, 250 ms windup.
+    // A ground blank: an impact with a skill-power package, 30 momentum, 6 s, 250 ms windup.
     FLDDemoAbilityValues Blank()
     {
         FLDDemoAbilityValues Values;
@@ -84,7 +77,7 @@ namespace LDSkillCraftTestDetail
         Values.Effects.Add(Row(ELDDemoEffectOp::GroundImpact));
         FLDDemoEffectDefinition Damage = Row(ELDDemoEffectOp::Damage);
         Damage.BaseP2 = 4500;
-        Damage.AdaptiveRatioBp = 5000;
+        Damage.APRatioBp = 5000;
         Values.Effects.Add(Damage);
         return Values;
     }
@@ -94,10 +87,9 @@ namespace LDSkillCraftTestDetail
         if (A.MomentumCostP2 != B.MomentumCostP2 || A.CooldownMs != B.CooldownMs || A.Effects.Num() != B.Effects.Num()) { return false; }
         for (const FLDDemoEffectDefinition& Left : A.Effects)
         {
-            const FLDDemoEffectDefinition* Right = FindLike(B, Left);
+            const FLDDemoEffectDefinition* Right = Find(B, Left.GetOp());
             if (!Right || Left.BaseP2 != Right->BaseP2 || Left.ADRatioBp != Right->ADRatioBp || Left.APRatioBp != Right->APRatioBp
-                || Left.AdaptiveRatioBp != Right->AdaptiveRatioBp || Left.Count != Right->Count || Left.RatioBp != Right->RatioBp
-                || Left.DurationMs != Right->DurationMs || Left.DamageType != Right->DamageType
+                || Left.Count != Right->Count || Left.RatioBp != Right->RatioBp || Left.DurationMs != Right->DurationMs
                 || Left.DistanceCm.Numerator * Right->DistanceCm.Denominator != Right->DistanceCm.Numerator * Left.DistanceCm.Denominator)
             { return false; }
         }
@@ -120,15 +112,8 @@ bool FLDSkillCraftMergeTest::RunTest(const FString& Parameters)
     FLDDemoAbilityValues One = Blank();
     int64 OneWindup = 250;
     TestTrue(TEXT("A fitting card composes"), LDSkillCraft::AddCopy(Ground, Blaze(), One, OneWindup, Error));
-    const auto Component = [](const FLDDemoAbilityValues& Values, ELDDemoDamageType Type)
-    {
-        return Values.Effects.FindByPredicate([Type](const FLDDemoEffectDefinition& Effect)
-        { return Effect.GetOp() == ELDDemoEffectOp::Damage && Effect.AdaptiveRatioBp == 0 && Effect.DamageType == Type; });
-    };
-    TestEqual(TEXT("The blank's adaptive package stays its own component"), Find(One, ELDDemoEffectOp::Damage)->BaseP2, int64(4500));
-    TestEqual(TEXT("The blank's adaptive ratio stays"), Find(One, ELDDemoEffectOp::Damage)->AdaptiveRatioBp, int64(5000));
-    TestTrue(TEXT("A magical card makes a magical component with its ratio"), Component(One, ELDDemoDamageType::Magical)
-        && Component(One, ELDDemoDamageType::Magical)->BaseP2 == 3000 && Component(One, ELDDemoDamageType::Magical)->APRatioBp == 3000);
+    TestEqual(TEXT("A card's damage base joins the blank's one package"), Find(One, ELDDemoEffectOp::Damage)->BaseP2, int64(7500));
+    TestEqual(TEXT("A card's skill-power ratio joins the blank's"), Find(One, ELDDemoEffectOp::Damage)->APRatioBp, int64(8000));
     TestEqual(TEXT("The burn is new on the skill"), Find(One, ELDDemoEffectOp::Burn) ? Find(One, ELDDemoEffectOp::Burn)->Count : 0, 2);
     TestEqual(TEXT("The windup cost is paid"), OneWindup, int64(400));
     TestEqual(TEXT("A cost the card does not name is untouched"), One.CooldownMs, int64(6000));
@@ -138,10 +123,9 @@ bool FLDSkillCraftMergeTest::RunTest(const FString& Parameters)
     int64 TwoWindup = 250;
     TestTrue(TEXT("A repeated card composes"), LDSkillCraft::AddCopy(Ground, Blaze(), Two, TwoWindup, Error)
         && LDSkillCraft::AddCopy(Ground, Blaze(), Two, TwoWindup, Error));
-    TestTrue(TEXT("Two copies add into one magical component"), Component(Two, ELDDemoDamageType::Magical)
-        && Component(Two, ELDDemoDamageType::Magical)->BaseP2 == 6000);
-    TestEqual(TEXT("Three damage rows at most: face, physical, magical"),
-        Two.Effects.FilterByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Damage; }).Num(), 2);
+    TestEqual(TEXT("Two copies add into the one package"), Find(Two, ELDDemoEffectOp::Damage)->BaseP2, int64(10500));
+    TestEqual(TEXT("One damage row however many cards add damage"),
+        Two.Effects.FilterByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Damage; }).Num(), 1);
     TestEqual(TEXT("Two copies add their burn twice"), Find(Two, ELDDemoEffectOp::Burn)->Count, 4);
     TestEqual(TEXT("Two copies pay their windup twice"), TwoWindup, int64(550));
 
@@ -157,9 +141,7 @@ bool FLDSkillCraftMergeTest::RunTest(const FString& Parameters)
         && LDSkillCraft::AddCopy(Ground, Frost(), Backward, BackwardWindup, Error)
         && LDSkillCraft::AddCopy(Ground, Blaze(), Backward, BackwardWindup, Error));
     TestTrue(TEXT("The install order never changes the skill"), Same(Forward, Backward) && ForwardWindup == BackwardWindup
-        && Component(Forward, ELDDemoDamageType::Physical) && Component(Backward, ELDDemoDamageType::Physical)
-        && Component(Forward, ELDDemoDamageType::Physical)->BaseP2 == Component(Backward, ELDDemoDamageType::Physical)->BaseP2
-        && Component(Forward, ELDDemoDamageType::Magical)->BaseP2 == Component(Backward, ELDDemoDamageType::Magical)->BaseP2);
+        && Find(Forward, ELDDemoEffectOp::Damage)->BaseP2 == 11500 && Find(Forward, ELDDemoEffectOp::Damage)->ADRatioBp == 5000);
     TestEqual(TEXT("Elements coexist: the burn"), Find(Forward, ELDDemoEffectOp::Burn) ? Find(Forward, ELDDemoEffectOp::Burn)->Count : 0, 2);
     TestNotNull(TEXT("Elements coexist: the chill"), Find(Forward, ELDDemoEffectOp::Chill));
     TestEqual(TEXT("A second slow keeps the strongest ratio"), Find(Forward, ELDDemoEffectOp::Slow)->RatioBp, int64(3000));
@@ -262,7 +244,7 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     const FLDDemoEffectDefinition BlazeDamage = Grown(*BlazeCard, ELDDemoEffectOp::Damage), BlazeBurn = Grown(*BlazeCard, ELDDemoEffectOp::Burn),
         BlazeCost = Grown(*BlazeCard, ELDDemoEffectOp::CraftCost), FrostCost = Grown(*FrostCard, ELDDemoEffectOp::CraftCost);
     TestTrue(TEXT("The blaze card carries damage, burn and a cost"), BlazeDamage.BaseP2 > 0 && BlazeBurn.Count > 0 && BlazeCost.DelayMs > 0);
-    // The blaze's damage is its own component unless it joins the face's adaptive one.
+    // The blaze's damage joins the face's one package.
     const FLDDemoEffectDefinition* BuiltBlaze = FindLike(Built.Values, BlazeDamage);
     const FLDDemoEffectDefinition* BaseBlaze = FindLike(Base[0], BlazeDamage);
     TestEqual(TEXT("Two blazes add their damage twice"), BuiltBlaze ? BuiltBlaze->BaseP2 : 0,
@@ -415,20 +397,18 @@ namespace LDSkillCraftLibraryTestDetail
         FLDDemoEffectDefinition Damage = Row(ELDDemoEffectOp::ZoneDamage);
         Damage.BaseP2 = 800;
         Damage.APRatioBp = 600;
-        Damage.DamageType = ELDDemoDamageType::Magical;
         FLDDemoEffectDefinition Burn = Row(ELDDemoEffectOp::ZoneBurn);
         Burn.Count = 1;
         Burn.IntervalMs = 500;
         return {Zone(180, 3000, 6), Damage, Burn};
     }
 
-    // A cutting area: a wider, shorter zone with physical damage and a slow.
+    // A cutting area: a wider, shorter zone with damage and a slow.
     TArray<FLDDemoEffectDefinition> CutArea()
     {
         FLDDemoEffectDefinition Damage = Row(ELDDemoEffectOp::ZoneDamage);
         Damage.BaseP2 = 500;
         Damage.ADRatioBp = 1000;
-        Damage.DamageType = ELDDemoDamageType::Physical;
         FLDDemoEffectDefinition Slow = Row(ELDDemoEffectOp::ZoneSlow);
         Slow.RatioBp = 2000;
         Slow.IntervalMs = 500;
@@ -515,7 +495,7 @@ namespace LDSkillCraftLibraryTestDetail
         }
         FLDDemoEffectDefinition Damage = Row(ELDDemoEffectOp::Damage);
         Damage.BaseP2 = 4500;
-        Damage.AdaptiveRatioBp = 5000;
+        Damage.APRatioBp = 5000;
         Values.Effects.Add(Damage);
         return Values;
     }
@@ -534,9 +514,9 @@ namespace LDSkillCraftLibraryTestDetail
         {
             const FLDDemoEffectDefinition* R = FindLike(B, L);
             if (!R || L.BaseP2 != R->BaseP2 || L.ADRatioBp != R->ADRatioBp || L.APRatioBp != R->APRatioBp
-                || L.AdaptiveRatioBp != R->AdaptiveRatioBp || L.MaxHPRatioBp != R->MaxHPRatioBp || L.LimitP2 != R->LimitP2
+                || L.MaxHPRatioBp != R->MaxHPRatioBp || L.LimitP2 != R->LimitP2
                 || L.Count != R->Count || L.RatioBp != R->RatioBp || L.MultiplierBp != R->MultiplierBp || L.DurationMs != R->DurationMs
-                || L.IntervalMs != R->IntervalMs || L.DelayMs != R->DelayMs || L.DamageType != R->DamageType
+                || L.IntervalMs != R->IntervalMs || L.DelayMs != R->DelayMs
                 || L.bCenterOnly != R->bCenterOnly || !SameCm(L.DistanceCm, R->DistanceCm) || !SameCm(L.RadiusCm, R->RadiusCm)
                 || !SameCm(L.ExtraDistanceCm, R->ExtraDistanceCm))
             { return false; }
@@ -585,8 +565,6 @@ bool FLDSkillCraftLibraryMergeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Pulses still span the zone's life"), int64(Area->Count) * Area->IntervalMs, Area->DurationMs);
     TestEqual(TEXT("Burn stacks add"), int32(Find(A, ELDDemoEffectOp::ZoneBurn)->Count), 2);
     TestEqual(TEXT("Area damage adds"), Find(A, ELDDemoEffectOp::ZoneDamage)->BaseP2, int64(2100));
-    TestEqual(TEXT("Mixed area damage types make a magical package"), int32(Find(A, ELDDemoEffectOp::ZoneDamage)->DamageType),
-        int32(ELDDemoDamageType::Magical));
     TestNotNull(TEXT("The impact still lands beside its area"), Find(A, ELDDemoEffectOp::GroundImpact));
     TestTrue(TEXT("A self blank leaves the area around its caster"),
         Build(Self, ELDDemoEffectOp::SelfArea, {FireArea()}, A, AWindup, Error));
@@ -692,7 +670,7 @@ bool FLDSkillCraftLibraryFitsTest::RunTest(const FString& Parameters)
 }
 
 // Every build_ card of the library: each fits exactly the deliveries its payloads can reach, and each binds a cost (梭哈 pays the
-// whole bar, 不打人 scales what the skill pays).
+// whole bar).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftLibraryCatalogTest, "Lockdown.Rules.SkillCraft.LibraryCatalog",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -733,8 +711,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_boomerang"), false, true, false, false}, {TEXT("build_bulldozer"), false, true, false, false},
         {TEXT("build_bouncy"), false, true, false, false}, {TEXT("build_let_fly"), true, true, true, true},
         {TEXT("build_deflector"), true, true, false, true}, {TEXT("build_double_stall"), true, true, true, true},
-        {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true},
-        {TEXT("build_no_hit"), true, true, true, true}};
+        {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true}};
     for (const FRow& Row : Rows)
     {
         const FString Id(Row.Id);
@@ -749,7 +726,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         TestTrue(Id + TEXT(" on the self blank"), LDSkillCraft::Fits(EMode::Self, *Card) == Row.bSelf);
         TestTrue(Id + TEXT(" binds a cost"), Card->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
             { return Effect.GetOp() == ELDDemoEffectOp::CraftCost || Effect.GetOp() == ELDDemoEffectOp::HpCost
-                || Effect.GetOp() == ELDDemoEffectOp::AllIn || Effect.GetOp() == ELDDemoEffectOp::NoDamage; }));
+                || Effect.GetOp() == ELDDemoEffectOp::AllIn; }));
     }
     return true;
 }
@@ -1254,47 +1231,136 @@ bool FLDSkillCraftRequiresTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// no_damage (a support card): the skill keeps its hits and their effects with every damage component zeroed, pays a share of
-// its momentum (install preview and release alike), cuts its cooldown, and a card requiring damage cannot share it.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftSupportTest, "Lockdown.Rules.SkillCraft.Support",
+// 非攻击 (a slot's toggle) through the real release-terms compiler: every direct damage (damage, zone_damage, hp_damage, bleed)
+// is zeroed while burn, rot, the elements and the other payloads stay; the momentum pays SKILL.NonAttackCostRatio and the
+// cooldown never changes; each delivery gets its own compensation (锁定 range, 方向 range and flight speed, 投掷 area, 自身
+// shield and self_buff stats). The install rules read the slot: a card requiring damage is not legal there, and its cost
+// share is what Castable checks.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftNonAttackTest, "Lockdown.Rules.SkillCraft.NonAttack",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FLDSkillCraftSupportTest::RunTest(const FString& Parameters)
+bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
 {
     using namespace LDSkillCraftTestDetail;
-    const ELDDemoTargetMode Ground = ELDDemoTargetMode::GroundPoint;
-    FLDDemoEffectDefinition Support = Row(ELDDemoEffectOp::NoDamage);
-    Support.RatioBp = 6000;
-    Support.AmountMs = 1500;
-    FLDDemoAbilityValues Values = Blank();
-    int64 WindupMs = 0;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoNonAttackParameters& P = Content->Get().Parameters.NonAttack;
+    if (!TestTrue(TEXT("The approved terms lower the cost and compensate every delivery"), P.CostBp > 0 && P.CostBp < 10000
+        && P.UnitRangeBp > 0 && P.DirectionRangeBp > 0 && P.DirectionSpeedBp > 0 && P.GroundAreaBp > 0 && P.SelfGainBp > 0))
+    { return false; }
+    const uint8 Level = 3;
     FString Error;
-    if (!TestTrue(TEXT("Heavy and the support card compose: ") + Error, LDSkillCraft::AddCopy(Ground, Heavy(), Values, WindupMs, Error)
-        && LDSkillCraft::AddCopy(Ground, {Support}, Values, WindupMs, Error))) { return false; }
-    LDSkillCraft::ApplySupport(Values);
-    bool bZero = true;
-    for (const FLDDemoEffectDefinition& Effect : Values.Effects)
+    const auto Compile = [&](FName Active, std::initializer_list<FName> Cards, bool bNonAttack, FLDCombatActiveTerms& Terms)
     {
-        if (Effect.GetOp() == ELDDemoEffectOp::Damage)
-        { bZero &= Effect.BaseP2 == 0 && Effect.ADRatioBp == 0 && Effect.APRatioBp == 0 && Effect.AdaptiveRatioBp == 0; }
-    }
-    TestTrue(TEXT("Every damage component is zeroed"), bZero);
-    TestNotNull(TEXT("The knockback stays"), Find(Values, ELDDemoEffectOp::Knockback));
-    TestEqual(TEXT("Momentum x0.6"), Values.MomentumCostP2, int64(1800));
-    TestEqual(TEXT("Cooldown -1.5 s"), Values.CooldownMs, int64(4500));
-    FLDDemoCardDefinition SupportCard;
-    SupportCard.Form = ELDCardForm::Build;
-    SupportCard.Effects = {Support};
+        const FLDDemoAbilityDefinition* Host = nullptr;
+        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
+        if (!Base) { return false; }
+        FLDAttributeProjection Projection;
+        uint16 Serial = 1;
+        for (const FName Id : Cards)
+        {
+            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = Id;
+            Term.Serial = Serial++;
+            Term.TargetKind = ELDCardTargetKind::Skill;
+            Term.Active = Active;
+            Term.Level = Level;
+        }
+        if (bNonAttack) { Projection.NonAttackActives.Add(Active); }
+        Terms = FLDCombatActiveTerms();
+        Terms.Target = Host->Target;
+        Terms.WindupMs = Host->WindupMs;
+        Terms.Values = *Base;
+        FLDCombatSourceRef Source;
+        Source.Kind = ELDCombatSourceKind::Learned;
+        Source.DefinitionId = Active;
+        return LDCombatSourceRules::CompileCardActive(Projection, Source, Content.Get(), Terms, Error);
+    };
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / Value.Denominator : 0.; };
+    const auto Grown = [](double Value, int64 Bp) { return Value * (10000 + Bp) / 10000.; };
+    const auto Shared = [](int64 Cost, int64 Bp) { return Cost / 10000 * Bp + (Cost % 10000 * Bp + 9999) / 10000; };
+    const auto NoDirectDamage = [](const FLDDemoAbilityValues& Values)
+    {
+        return !Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+        {
+            const ELDDemoEffectOp Op = Effect.GetOp();
+            const bool bDirect = Op == ELDDemoEffectOp::Damage || Op == ELDDemoEffectOp::ZoneDamage || Op == ELDDemoEffectOp::HpDamage
+                || Op == ELDDemoEffectOp::Bleed;
+            return bDirect && (Effect.BaseP2 != 0 || Effect.ADRatioBp != 0 || Effect.APRatioBp != 0 || Effect.MaxHPRatioBp != 0
+                || Effect.ResistRatioBp != 0 || Effect.RatioBp != 0);
+        });
+    };
+    const auto Count = [](const FLDDemoAbilityValues& Values, ELDDemoEffectOp Op)
+    {
+        const FLDDemoEffectDefinition* Row = Find(Values, Op);
+        return Row ? Row->Count : -1;
+    };
+
+    // 投掷 with every kind of direct damage and the damage over time that stays.
+    const FName QGround(TEXT("craft_q_ground")), QDirectional(TEXT("craft_q_directional")), QTargeted(TEXT("craft_q_targeted")),
+        QSelf(TEXT("craft_q_self"));
+    const std::initializer_list<FName> GroundCards = {FName(TEXT("build_blaze")), FName(TEXT("build_rot")), FName(TEXT("build_ground_fire")),
+        FName(TEXT("build_gouge")), FName(TEXT("build_bleed"))};
+    FLDCombatActiveTerms Attack, Support;
+    if (!TestTrue(TEXT("The ground skill compiles both ways"), Compile(QGround, GroundCards, false, Attack)
+        && Compile(QGround, GroundCards, true, Support))) { AddError(Error); return false; }
+    TestFalse(TEXT("The attacking skill deals direct damage"), NoDirectDamage(Attack.Values));
+    TestTrue(TEXT("非攻击 zeroes damage, zone damage, health-share damage and bleed"), NoDirectDamage(Support.Values));
+    TestEqual(TEXT("The burn stays"), Count(Support.Values, ELDDemoEffectOp::Burn), Count(Attack.Values, ELDDemoEffectOp::Burn));
+    TestNotNull(TEXT("The rot stays"), Find(Support.Values, ELDDemoEffectOp::Rot));
+    TestNotNull(TEXT("The zone's burn stays"), Find(Support.Values, ELDDemoEffectOp::ZoneBurn));
+    TestNotNull(TEXT("The impact still lands"), Find(Support.Values, ELDDemoEffectOp::GroundImpact));
+    TestEqual(TEXT("The cooldown never changes"), Support.Values.CooldownMs, Attack.Values.CooldownMs);
+    TestEqual(TEXT("The windup never changes"), Support.WindupMs, Attack.WindupMs);
+    TestEqual(TEXT("The momentum pays its share"), Support.Values.MomentumCostP2, Shared(Attack.Values.MomentumCostP2, P.CostBp));
+    const FLDDemoEffectDefinition* AttackImpact = Find(Attack.Values, ELDDemoEffectOp::GroundImpact);
+    const FLDDemoEffectDefinition* SupportImpact = Find(Support.Values, ELDDemoEffectOp::GroundImpact);
+    TestTrue(TEXT("投掷 grows its area"), AttackImpact && SupportImpact
+        && FMath::IsNearlyEqual(Cm(SupportImpact->RadiusCm), Grown(Cm(AttackImpact->RadiusCm), P.GroundAreaBp), 0.01));
+    TestTrue(TEXT("投掷 keeps its cast range"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Cm(Attack.Target.RangeCm), 0.01));
+
+    // 锁定 and 方向: the cast range, and a flight's speed.
+    const std::initializer_list<FName> BlazeOnly = {FName(TEXT("build_blaze"))};
+    if (!TestTrue(TEXT("The unit skill compiles both ways"), Compile(QTargeted, BlazeOnly, false, Attack) && Compile(QTargeted, BlazeOnly, true, Support)))
+    { AddError(Error); return false; }
+    TestTrue(TEXT("锁定 reaches further"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Grown(Cm(Attack.Target.RangeCm), P.UnitRangeBp), 0.01));
+    TestEqual(TEXT("锁定 keeps its burn"), Count(Support.Values, ELDDemoEffectOp::Burn), Count(Attack.Values, ELDDemoEffectOp::Burn));
+    if (!TestTrue(TEXT("The flight compiles both ways"), Compile(QDirectional, BlazeOnly, false, Attack) && Compile(QDirectional, BlazeOnly, true, Support)))
+    { AddError(Error); return false; }
+    TestTrue(TEXT("方向 reaches further"), FMath::IsNearlyEqual(Cm(Support.Target.RangeCm), Grown(Cm(Attack.Target.RangeCm), P.DirectionRangeBp), 0.01));
+    TestTrue(TEXT("方向 flies faster"), FMath::IsNearlyEqual(Cm(Support.Target.ProjectileSpeedCmPerSec),
+        Grown(Cm(Attack.Target.ProjectileSpeedCmPerSec), P.DirectionSpeedBp), 0.01));
+    TestEqual(TEXT("方向 keeps its cooldown"), Support.Values.CooldownMs, Attack.Values.CooldownMs);
+
+    // 自身: the shield and the self_buff stats.
+    const std::initializer_list<FName> Gains = {FName(TEXT("build_guard")), FName(TEXT("build_pump"))};
+    if (!TestTrue(TEXT("The self skill compiles both ways"), Compile(QSelf, Gains, false, Attack) && Compile(QSelf, Gains, true, Support)))
+    { AddError(Error); return false; }
+    const FLDDemoEffectDefinition* AttackShield = Find(Attack.Values, ELDDemoEffectOp::Shield);
+    const FLDDemoEffectDefinition* SupportShield = Find(Support.Values, ELDDemoEffectOp::Shield);
+    TestTrue(TEXT("自身 shields more"), AttackShield && SupportShield && AttackShield->BaseP2 > 0
+        && SupportShield->BaseP2 == AttackShield->BaseP2 / 10000 * (10000 + P.SelfGainBp) + AttackShield->BaseP2 % 10000 * (10000 + P.SelfGainBp) / 10000);
+    const FLDDemoEffectDefinition* AttackBuff = Find(Attack.Values, ELDDemoEffectOp::SelfBuff);
+    const FLDDemoEffectDefinition* SupportBuff = Find(Support.Values, ELDDemoEffectOp::SelfBuff);
+    TestTrue(TEXT("自身 buffs more"), AttackBuff && SupportBuff && !AttackBuff->Stats.IsEmpty() && AttackBuff->Stats.Num() == SupportBuff->Stats.Num()
+        && SupportBuff->Stats[0].Amount > AttackBuff->Stats[0].Amount && SupportBuff->DurationMs == AttackBuff->DurationMs);
+
+    // The install rules read the slot.
     FLDDemoCardDefinition OnDamage;
     OnDamage.Form = ELDCardForm::Build;
     OnDamage.Effects = {Row(ELDDemoEffectOp::Wet)};
     OnDamage.RequiresMask = uint16(1u << uint8(ELDSkillClause::Damage));
-    int64 CostP2 = 0;
-    TestTrue(TEXT("The install preview pays the same share"), LDSkillCraft::Castable(Blank(), {&SupportCard}, 10000, CostP2) && CostP2 == 1800);
+    const ELDDemoTargetMode Ground = ELDDemoTargetMode::GroundPoint;
     int32 Offending = INDEX_NONE;
-    TestTrue(TEXT("A damage modifier fits a damaging skill"), LDSkillCraft::Legal(Ground, Blank(), {&OnDamage}, Offending));
-    TestFalse(TEXT("but not a support skill"), LDSkillCraft::Legal(Ground, Blank(), {&SupportCard, &OnDamage}, Offending));
-    TestEqual(TEXT("which names it"), Offending, 1);
+    TestTrue(TEXT("A damage modifier fits an attacking skill"), LDSkillCraft::Legal(Ground, Blank(), {&OnDamage}, Offending));
+    TestFalse(TEXT("but not a 非攻击 one"), LDSkillCraft::Legal(Ground, Blank(), {&OnDamage}, Offending, true));
+    TestEqual(TEXT("which names it"), Offending, 0);
+    TestEqual(TEXT("A 非攻击 skill provides no damage term"),
+        LDSkillCraft::Provided(Ground, Blank(), {}, true) & uint16(1u << uint8(ELDSkillClause::Damage)), uint16(0));
+    int64 CostP2 = 0;
+    TestTrue(TEXT("The install rule pays the same share"), LDSkillCraft::Castable(Blank(), {}, 10000, CostP2, P.CostBp)
+        && CostP2 == Shared(Blank().MomentumCostP2, P.CostBp));
     return true;
 }
 
@@ -1452,7 +1518,7 @@ bool FLDSkillCraftGuardTermsTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// The r2 library's terms: where each delivers, how copies stack, and dual_damage splitting the adaptive share.
+// The r2 library's terms: where each delivers and how copies stack.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftLibraryTermsTest, "Lockdown.Rules.SkillCraft.LibraryTerms",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1496,22 +1562,6 @@ bool FLDSkillCraftLibraryTermsTest::RunTest(const FString& Parameters)
     const FLDDemoEffectDefinition* Rebounds = Find(Values, ELDDemoEffectOp::PushRebound);
     bGood &= TestTrue(TEXT("Rebounds keep the best share and add bounces"), Rebounds && Rebounds->RatioBp == 6000 && Rebounds->Count == 2);
 
-    FLDDemoAbilityValues Dual;
-    FLDDemoEffectDefinition& Adaptive = Dual.Effects.Add_GetRef(Row(ELDDemoEffectOp::Damage));
-    Adaptive.AdaptiveRatioBp = 5000;
-    Dual.Effects.Add(Row(ELDDemoEffectOp::DualDamage));
-    LDSkillCraft::ApplySupport(Dual);
-    const auto Component = [&Dual](ELDDemoDamageType Type)
-    {
-        return Dual.Effects.FindByPredicate([Type](const FLDDemoEffectDefinition& Effect)
-        { return Effect.GetOp() == ELDDemoEffectOp::Damage && Effect.AdaptiveRatioBp == 0 && Effect.DamageType == Type; });
-    };
-    const FLDDemoEffectDefinition* Physical = Component(ELDDemoDamageType::Physical);
-    const FLDDemoEffectDefinition* Magical = Component(ELDDemoDamageType::Magical);
-    bGood &= TestTrue(TEXT("dual_damage reads the adaptive share on AD and on AP"), Physical && Magical && Physical->ADRatioBp == 5000
-        && Magical->APRatioBp == 5000);
-    bGood &= TestFalse(TEXT("and leaves no adaptive share"), Dual.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
-        { return Effect.GetOp() == ELDDemoEffectOp::Damage && Effect.AdaptiveRatioBp > 0; }));
     return bGood;
 }
 

@@ -246,6 +246,92 @@ bool FLDTurfDropTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 掏兜 (strength milestone): a knocked-down emblem falls at the carrier's feet and he cannot take it back before the regrab
+// lockout ends; anyone else can.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfKnockTest, "Lockdown.Rules.TurfRush.MilestoneKnock",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfKnockTest::RunTest(const FString& Parameters)
+{
+    FLDTurfRush Rules = TurfRules(*this);
+    const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
+    TArray<FLDTurfEvent> Events;
+    TArray<FGuid> Reached;
+    FString Error;
+    const FVector Spot(5000, 0, 0);
+    Rules.Mint(A, 1, Spot, 1000, Events);
+    TestFalse(TEXT("A knock on a body without an emblem does nothing"), Rules.Knock(B, Spot, 1500, 1500, Events));
+    TestTrue(TEXT("A knock drops the carried emblem"), Rules.Knock(A, Spot, 2000, 1500, Events) && !Rules.IsCarrying(A)
+        && Rules.GetEmblems().Num() == 1 && Rules.GetEmblems()[0].PositionCm.Equals(Spot));
+    Rules.Step(2100, {TurfSample(A, Spot, 0)}, Events, Reached, Error);
+    TestFalse(TEXT("The knocked carrier cannot take it back during the lockout"), Rules.IsCarrying(A));
+    Rules.Step(3500, {TurfSample(A, Spot, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("After the lockout he can"), Rules.IsCarrying(A));
+    Rules.Knock(A, Spot, 4000, 1500, Events);
+    Rules.Step(4100, {TurfSample(A, Spot, 0), TurfSample(B, Spot + FVector(50, 0, 0), 1)}, Events, Reached, Error);
+    TestTrue(TEXT("Another contender picks it up at once"), Rules.IsCarrying(B) && !Rules.IsCarrying(A));
+
+    // The knocked carrier's lock outlasts a hand-off: B picks the emblem up and dies with it inside A's lockout, and A
+    // still cannot take it before his own instant.
+    FLDTurfRush Handoff = TurfRules(*this);
+    Handoff.Mint(A, 1, Spot, 1000, Events);
+    Handoff.Knock(A, Spot, 2000, 1500, Events);
+    Handoff.Step(2100, {TurfSample(B, Spot, 1)}, Events, Reached, Error);
+    TestTrue(TEXT("B picks up the knocked emblem"), Handoff.IsCarrying(B));
+    Handoff.Drop(B, Spot, 2200, Events);
+    Handoff.Step(2300, {TurfSample(A, Spot, 0)}, Events, Reached, Error);
+    TestFalse(TEXT("A is still locked out after the hand-off and drop"), Handoff.IsCarrying(A));
+    Handoff.Step(3500, {TurfSample(A, Spot, 0)}, Events, Reached, Error);
+    TestTrue(TEXT("A's lock ends at its own instant"), Handoff.IsCarrying(A));
+    return true;
+}
+
+// 跑没影 (agility top tier): the carrier's public marker shows where he stood the ghost delay ago, his pickup spot until he
+// has carried that long; without the tier it is his live foot. The trail keeps only what the delay needs.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfGhostMarkerTest, "Lockdown.Rules.TurfRush.GhostMarker",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfGhostMarkerTest::RunTest(const FString& Parameters)
+{
+    constexpr int64 GhostMs = 4000, StepMs = 500;
+    LDTurfRush::FCarrierTrail Trail;
+    const auto FootAt = [](int64 AtMs) { return FVector(double(AtMs) / 5., 0., 0.); };
+    for (int64 AtMs = 0; AtMs <= 2000; AtMs += StepMs) { LDTurfRush::RecordTrail(Trail, AtMs, FootAt(AtMs), GhostMs); }
+    TestTrue(TEXT("Before the delay has passed the marker stays on the pickup spot"),
+        LDTurfRush::MarkerFoot(&Trail, FootAt(2000), true).Equals(FootAt(0)));
+    for (int64 AtMs = 2500; AtMs <= 10000; AtMs += StepMs) { LDTurfRush::RecordTrail(Trail, AtMs, FootAt(AtMs), GhostMs); }
+    TestTrue(TEXT("The marker shows where he stood the delay ago"),
+        LDTurfRush::MarkerFoot(&Trail, FootAt(10000), true).Equals(FootAt(10000 - GhostMs)));
+    TestTrue(TEXT("Without the tier the marker is the live foot"), LDTurfRush::MarkerFoot(&Trail, FootAt(10000), false).Equals(FootAt(10000)));
+    TestTrue(TEXT("A carrier without a trail shows his live foot"), LDTurfRush::MarkerFoot(nullptr, FootAt(10000), true).Equals(FootAt(10000)));
+    TestEqual(TEXT("The trail keeps one sample at the delay and the ones after it"), Trail.Num(), int32(GhostMs / StepMs) + 1);
+
+    // A carrier knocked off one emblem who picks up another in the same step starts that carry's trail at its pickup;
+    // the same emblem changing hands starts over too.
+    const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
+    int64 NowMs = 0;
+    const auto FootOf = [&](const FGuid& Id) { return FootAt(NowMs) + (Id == B ? FVector(0., 1000., 0.) : FVector::ZeroVector); };
+    FLDEmblem One, Two;
+    One.Serial = 1;
+    One.Carrier = A;
+    Two.Serial = 2;
+    LDTurfRush::FEmblemTrails Trails;
+    for (NowMs = 0; NowMs <= 10000; NowMs += StepMs) { LDTurfRush::RecordTrails(Trails, TArray<FLDEmblem>{One, Two}, FootOf, NowMs, GhostMs); }
+    One.Carrier.Invalidate();
+    Two.Carrier = A;
+    NowMs = 10500;
+    LDTurfRush::RecordTrails(Trails, TArray<FLDEmblem>{One, Two}, FootOf, NowMs, GhostMs);
+    const LDTurfRush::FEmblemTrail* Swapped = Trails.Find(2);
+    TestTrue(TEXT("The new emblem's marker sits at its pickup, not on the lost emblem's trail"), Swapped
+        && LDTurfRush::MarkerFoot(&Swapped->Feet, FootOf(A), true).Equals(FootAt(10500)));
+    TestNull(TEXT("The emblem no one carries keeps no trail"), Trails.Find(1));
+    Two.Carrier = B;
+    NowMs = 11000;
+    LDTurfRush::RecordTrails(Trails, TArray<FLDEmblem>{One, Two}, FootOf, NowMs, GhostMs);
+    const LDTurfRush::FEmblemTrail* Handed = Trails.Find(2);
+    TestTrue(TEXT("An emblem that changed hands starts over at its new carrier"), Handed && Handed->Carrier == B
+        && LDTurfRush::MarkerFoot(&Handed->Feet, FootOf(B), true).Equals(FootOf(B)));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfJudgementTest, "Lockdown.Rules.TurfRush.Judgement",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDTurfJudgementTest::RunTest(const FString& Parameters)

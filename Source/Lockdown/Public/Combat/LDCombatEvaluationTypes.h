@@ -26,19 +26,14 @@ struct FLDDamageFactor
 struct FLDDamageDefinitionValues
 {
     // P2 points and R4 coefficients from an already-resolved definition/rank.
-    FLDDamageDefinitionValues(int64 InBaseP2, int64 InADRatioBp, int64 InAPRatioBp, ELDDemoDamageType InDamageType,
-        int64 InMaxHPRatioBp = 0, int64 InAdaptiveRatioBp = 0)
-        : BaseP2(InBaseP2), ADRatioBp(InADRatioBp), APRatioBp(InAPRatioBp), DamageType(InDamageType),
-          MaxHPRatioBp(InMaxHPRatioBp), AdaptiveRatioBp(InAdaptiveRatioBp) {}
+    FLDDamageDefinitionValues(int64 InBaseP2, int64 InADRatioBp, int64 InAPRatioBp, int64 InMaxHPRatioBp = 0)
+        : BaseP2(InBaseP2), ADRatioBp(InADRatioBp), APRatioBp(InAPRatioBp), MaxHPRatioBp(InMaxHPRatioBp) {}
 
     int64 BaseP2;
     int64 ADRatioBp;
     int64 APRatioBp;
-    ELDDemoDamageType DamageType;
     // R4 coefficient of the source's own max HP (P2), alongside AD and AP (active_seethe).
     int64 MaxHPRatioBp;
-    // R4 adaptive coefficient: BonusAD * 1.4 >= AP -> BonusAD * AdaptiveRatioBp (Physical), else AP * AdaptiveRatioBp (Magical).
-    int64 AdaptiveRatioBp;
 };
 
 struct FLDDamageEvaluationInput
@@ -49,16 +44,15 @@ struct FLDDamageEvaluationInput
     // A source attribute may be absent only when its resolved coefficient is zero.
     TOptional<int64> SourceADP2;
     TOptional<int64> SourceAPP2;
-    TOptional<int64> SourceBonusADP2;
     // The source's max HP snapshotted at release; required only when MaxHPRatioBp is nonzero.
     TOptional<int64> SourceMaxHPP2;
-    // Resistance is the matching armor or magic-resist point value, not a reduction ratio.
+    // Resistance is the target's resistance point value, not a reduction ratio.
     TOptional<int64> TargetResistanceP2;
     TOptional<int64> TargetHPP2;
     TOptional<int64> TargetShieldP2;
     TOptional<bool> bTargetProtected;
     // Spec §3.7: the product of the hit's damage factors (LDTactical::DamageFactorProduct), 10000 = x1, applied once to the
-    // raw amount after the critical multiplier and before resistance. A primary basic crits; an ability only under Y09.
+    // raw amount after the critical multiplier and before resistance. A primary basic crits; a skill only when a card says so.
     int64 DamageFactorBp = 10000;
     // Delivery share of the raw amount (a ground impact's outer ring); 10000 = all of it.
     int64 DeliveryScaleBp = 10000;
@@ -67,9 +61,6 @@ struct FLDDamageEvaluationInput
     // A bound self vulnerability on the target (hits from other bodies deal this much more); its own multiplier after the
     // delivery share and package scale, 0 = none.
     int64 ExposedBp = 0;
-    // The activated thick-skin keystone cuts Max(KeystoneGuardP2, Damage * KeystoneGuardCapBp) on hits >= 30 (or pure ratio when KeystoneGuardP2 == 0).
-    int64 KeystoneGuardP2 = 0;
-    int64 KeystoneGuardCapBp = 0;
 };
 
 struct FLDDamageEvaluation
@@ -81,7 +72,6 @@ struct FLDDamageEvaluation
     int64 OverkillP2 = 0;
     int64 RemainingHPP2 = 0;
     int64 RemainingShieldP2 = 0;
-    int64 KeystoneGuardCutP2 = 0;
 };
 
 struct FLDDamageEvaluationResult

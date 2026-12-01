@@ -29,10 +29,8 @@ namespace LDCastLook
     struct FThreatTerms
     {
         int64 ADP2 = 0;
-        int64 BonusADP2 = 0;
         int64 APP2 = 0;
-        int64 ArmorP2 = 0;
-        int64 MagicResistP2 = 0;
+        int64 ResistP2 = 0;
         // STAT.MaxHP.Base + STAT.MaxHP.PerLevel x (level - 1): the damage share's denominator; 0 leaves damage out of the tier.
         int64 ReferenceHPP2 = 0;
         int64 HeavyDamageBp = 0;
@@ -42,7 +40,7 @@ namespace LDCastLook
     };
     // The terms of a caster at Level with these total stats (content parameters PRESENTATION.Threat*).
     LOCKDOWN_API FThreatTerms ThreatTermsOf(const FLDDemoContentParameters& Parameters, int32 Level, int64 ADP2, int64 APP2,
-        int64 ArmorP2, int64 MagicResistP2);
+        int64 ResistP2);
     // One release's damage to a single target before resistances, crits and factors: its damage packages, its zone's pulses,
     // its share-of-health damage (of the reference HP, to its cap) and its bleed ticks.
     LOCKDOWN_API int64 ThreatDamageP2(const FLDDemoAbilityValues& Values, const FThreatTerms& Terms);

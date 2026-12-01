@@ -191,7 +191,7 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
         if (Kind == uint8(ELDObservedUnitKind::Contender)) { Ar << Unit.ContenderId; }
         else { Ar << Unit.CreatureId << Unit.CampAffix << Unit.bPeddler; }
     }
-    if (Mask & LDObservation::Level) { Ar << Unit.Level; }
+    if (Mask & LDObservation::Level) { Ar << Unit.Level << Unit.MilestoneTopMask; }
     if (Mask & LDObservation::Health) { Ar << Unit.Health.CurrentP2 << Unit.Health.MaxP2 << Unit.ShieldBar; }
     if (Mask & LDObservation::Momentum) { Ar << Unit.MomentumBar << Unit.EmpowerReady; }
     if (Mask & LDObservation::Statuses)
@@ -397,6 +397,8 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
             || Unit.CampAffix > uint8(ELDCampAffix::Audit) || (Unit.bPeddler && Unit.CampAffix != 0))
     { return FailObservation(Error, TEXT("Observed identity, presentation or level does not match the unit kind.")); }
     if (!IsObservedResourcePair(Unit.Health, true)) { return FailObservation(Error, TEXT("Observed health must be a complete current/maximum P2 pair.")); }
+    if (Unit.MilestoneTopMask >= (1u << 5) || (!(Mask & Level) && Unit.MilestoneTopMask != 0))
+    { return FailObservation(Error, TEXT("Observed milestone tiers name an unknown stat or come without the level.")); }
     if (!(Mask & Health) && Unit.ShieldBar != 0)
     { return FailObservation(Error, TEXT("An observed shield bar is present without health authorization.")); }
     if (!(Mask & Momentum) && (Unit.MomentumBar != 0 || Unit.EmpowerReady != 0))

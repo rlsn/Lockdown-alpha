@@ -109,6 +109,8 @@ struct FLDHUDActionSlot
     // momentum is short; a light sheen crossing the face when it comes back), its remaining time and the ready flash.
     UPROPERTY() TObjectPtr<ULDPaintLayer> Cooldown;
     float CooldownFraction=0.f;
+    // 分期: the extra cooldown's share still to run, painted momentum orange at the head of the sweep.
+    float InstallmentFraction=0.f;
     bool bMomentumShort=false;
     UPROPERTY() TObjectPtr<UTextBlock> Countdown;
     UPROPERTY() TObjectPtr<UBorder> Flash;
@@ -391,6 +393,10 @@ private:
         bool bHealth=false;
         float Health=0.f;
         float Shield=0.f;
+        // 回本: the reclaimable HP drawn as a hollow band past the fill (fraction of the maximum; 0 = none).
+        float Reclaim=0.f;
+        // 存粮: the overflow layer, the tail of the shield run (fraction of the maximum; 0 = none).
+        float Overflow=0.f;
         FLinearColor HealthInk=FLinearColor::White;
         // One cut per 250 HP of the maximum (as a fraction; 0 = none).
         float HealthSegment=0.f;
@@ -442,11 +448,17 @@ private:
     // name, the flag's state line (the circle head) and its bar.
     // The final field's top-centre bar (LDHUD::TurfBar), painted by PaintMoments.
     LDHUD::FTurfBarView TurfBarView;
+    // 盾在人在 on the own spray or delivery bar of the top-centre turf bar.
+    LDHUD::EChannelShield TurfChannelShield=LDHUD::EChannelShield::None;
     TArray<FStageDaily> StageDaily;
     float StageBeat=0.f,StagePreCover=0.f;
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).
     int32 StageWipeBeat=0;
     void PaintMoments(const LDUIPaint::FContext& P) const;
+    // The corner's five stat icons in design order, each with 0-3 milestone pips (gold when held).
+    void PaintMilestoneCorner(const LDUIPaint::FContext& P) const;
+    // The corner's box in the HUD's local space of Size (world labels give way to it like to the other HUD blocks).
+    FBox2D MilestoneCornerBox(const FVector2D& Size) const;
     // DEV capture only (probes): a fixed age for the moments' clock (<0 releases it); the moments themselves still come
     // only from real events.
     float MomentFreezeAge=-1.f;
@@ -547,6 +559,15 @@ private:
     void ShowToast(const FString& Text);
     uint32 SeenCombatReceipt=0;
     uint64 ToldProtectionLifeRevision=0;
+    // Stat milestones: the tiers the unlock line last spoke of (per match) and the corner pips drawn now.
+    FLDMilestoneTiers ToldMilestones;
+    uint32 ToldMilestoneMatch=0;
+    FLDMilestoneTiers CornerMilestones;
+    bool bCornerMilestones=false;
+    // The milestone notice counts already told this match (游斗, 接盘, 掏兜).
+    LDHUD::FMilestoneNoticeCounts ToldNotices;
+    uint32 ToldNoticeMatch=0;
+    TArray<FString> CornerIconIds;
     // D10/#198: the growth panel opens by itself for a new offer or new points; a refused open is retried for a short
     // while (the root may still be leaving the lobby) unless the player's own panel or captured input ends the chance.
     LDHUD::FGrowthAutoOpen GrowthAutoOpen;

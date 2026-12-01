@@ -211,7 +211,7 @@ class DemoContentImport(unittest.TestCase):
         for row in (bolt, area, impact):
             self.assertFalse({"ranks", "branches", "opening", "crafted", "kind", "draftable"} & set(row))
         self.assertEqual(bolt["effects"][0]["base"]["p2"], 800)
-        self.assertEqual(bolt["effects"][0]["adaptive_ratio"]["bp"], 2500)
+        self.assertEqual(bolt["effects"][0]["ap_ratio"]["bp"], 2500)
         self.assertEqual([effect["opcode"] for effect in bolt["effects"]], [1])
         self.assertEqual((bolt["momentum_cost"]["p2"], bolt["cooldown"]["ms"]), (600, 3000))
         self.assertEqual((bolt["element"], bolt["hit_type"]), ("none", "projectile"))
@@ -791,6 +791,9 @@ class DemoContentImport(unittest.TestCase):
             (lambda data: data["cards"].append(deepcopy(data["cards"][0])), "DuplicateId"),
             (lambda data: piece(data, "card_third_breath").update(form="wing"), "UnknownEnum"),
             (lambda data: piece(data, "card_third_breath").update(type="rare"), "UnknownEnum"),
+            # Every card adds its point to exactly one of the five stats.
+            (lambda data: piece(data, "card_third_breath").update(stat="stat_luck"), "UnknownEnum"),
+            (lambda data: piece(data, "card_third_breath").pop("stat"), "MissingField"),
             (lambda data: piece(data, "card_third_breath")["vocab"].append("teleport"), "UnknownEnum"),
             (lambda data: piece(data, "card_third_breath")["vocab"].append("armor"), "InvalidReference"),
             (lambda data: piece(data, "card_third_breath").update(vocab=["armor", "basic_hit", "combo3", "dash", "kill"]),
@@ -822,11 +825,10 @@ class DemoContentImport(unittest.TestCase):
     def add_craft_rows(data):
         """Modular skill crafting: one build card, with its display row."""
         q = lambda unit, value: {"unit": unit, "value": value}
-        damage = lambda kind, **ratios: {"op": "damage", "base": q("points", 4), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
-                                         **{key: q("ratio", value) for key, value in ratios.items()},
-                                         "max_hp_ratio": q("ratio", 0), "damage_type": kind}
-        data["cards"].append({"id": "build_blaze", "form": "build", "type": "element", "vocab": ["element"], "effects": [
-            {"op": "burn", "stacks": 2}, damage("Magical", ap_ratio=0.3),
+        damage = lambda **ratios: {"op": "damage", "base": q("points", 4), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
+                                   **{key: q("ratio", value) for key, value in ratios.items()}, "max_hp_ratio": q("ratio", 0)}
+        data["cards"].append({"id": "build_blaze", "form": "build", "stat": "stat_brains", "type": "element", "vocab": ["element"], "effects": [
+            {"op": "burn", "stacks": 2}, damage(ap_ratio=0.3),
             {"op": "craft_cost", "windup": q("s", 0.15), "momentum": q("momentum", 2)}]})
         for identity in ("build_blaze",):
             data["display"].append({"id": identity, "namespace": "DemoContent", "name_key": identity + ".name",
@@ -898,7 +900,7 @@ class DemoContentImport(unittest.TestCase):
         self.assertTrue(effects[3]["center"])
         self.assertEqual(effects[4]["opcode"], 280)
         damage = {"op": "damage", "base": q("points", 4), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
-                  "max_hp_ratio": q("ratio", 0), "damage_type": "Physical"}
+                  "max_hp_ratio": q("ratio", 0)}
         cost = {"op": "craft_cost", "cooldown": q("s", 1)}
         for effects, code in (
             # Riders ride a damaging hit the card carries; a pull turns a knockback it carries; a zone and its payload go together.
@@ -961,7 +963,7 @@ class DemoContentImport(unittest.TestCase):
         cm = lambda value: {"unit": "cm", "value": value}
         sec = lambda value: {"unit": "s", "value": value}
         damage = {"op": "damage", "base": {"unit": "points", "value": 10}, "ad_ratio": r(0), "ap_ratio": r(0.1),
-                  "max_hp_ratio": r(0), "damage_type": "Magical"}
+                  "max_hp_ratio": r(0)}
 
         def build(effects):
             def change(data):
@@ -992,12 +994,6 @@ class DemoContentImport(unittest.TestCase):
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
                          [1, 291])
         self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
-        # A support card: no damage, a share of the momentum and a cooldown cut.
-        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
-        self.edit(build([{"op": "knockback", "distance": cm(200), "duration": sec(0.2)},
-                         {"op": "no_damage", "cost_ratio": r(0.6), "cooldown_cut": sec(1.5)}]))
-        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
-                         [40, 292])
         # Flight shape, return and wall bounces ride a flight; resistance and reflection ride any face.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
         self.edit(build([damage, {"op": "flight", "speed_ratio": r(0.35), "radius_ratio": r(2.2)}, {"op": "projectile_return"},
@@ -1023,11 +1019,11 @@ class DemoContentImport(unittest.TestCase):
         # The r2 library's hit, push and creation riders on one damaging build card.
         cm = lambda value: {"unit": "cm", "value": value}
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
-        self.edit(build([damage, {"op": "dual_damage"}, {"op": "impact_magic", "ap_ratio": r(0.4)}, {"op": "tally_double", "count": 6},
+        self.edit(build([damage, {"op": "impact_magic", "ap_ratio": r(0.4)}, {"op": "tally_double", "count": 6},
                          {"op": "push_crash", "wall_stun": sec(0.6), "body_stun": sec(0.6), "base": {"unit": "points", "value": 30}},
                          {"op": "push_transfer", "ratio": r(0.7)}]))
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
-                         [1, 306, 307, 308, 309, 310])
+                         [1, 307, 308, 309, 310])
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
         self.edit(build([damage, {"op": "push_rebound", "ratio": r(0.6), "count": 1},
                          {"op": "demolish", "ratio": r(4)}, {"op": "flop", "duration": sec(1), "momentum": {"unit": "momentum", "value": 15},
@@ -1058,7 +1054,6 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "dash", "distance": cm(300), "duration": sec(0.2), "ghost": sec(0.1)}], "ObjectShape"),
             ([{"op": "hp_damage", "limit": {"unit": "points", "value": 100}}], "IneffectiveEffect"),
             ([{"op": "hit_refund", "ratio": r(1)}], "NumericDomain"),
-            ([{"op": "no_damage", "cost_ratio": r(1)}], "NumericDomain"),
             ([{"op": "flight", "speed_ratio": r(1)}], "NumericDomain"),
             ([{"op": "zone_steady", "ratio": r(1)}], "NumericDomain"),
             ([{"op": "all_in", "max_ratio": r(1)}], "NumericDomain"),
@@ -1067,7 +1062,7 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "tether", "duration": sec(2), "length": {"unit": "cm", "value": 900}, "break": {"unit": "cm", "value": 450}}],
              "NumericDomain"),
             ([{"op": "cleanse"}, {"op": "craft_cost", "slow": r(0.2)}], "ObjectShape"),
-            ([{"op": "stat_scale", "stat": "Armor", "term": "shield", "ratio": r(0.5)}], "ObjectShape"),
+            ([{"op": "stat_scale", "stat": "Resist", "term": "shield", "ratio": r(0.5)}], "ObjectShape"),
             ([{"op": "stat_scale", "stat": "Speed", "term": "damage", "ratio": r(0.5)}], "SchemaVariant"),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))

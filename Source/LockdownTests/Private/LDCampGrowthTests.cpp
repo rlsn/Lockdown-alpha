@@ -27,8 +27,7 @@ FLDDemoMonsterDefinition MakeMonster()
     M.CountPerCamp = 1;
     M.HPP2 = 9001;
     M.AttackP2 = 4801;
-    M.ArmorP2 = 2000;
-    M.MagicResistP2 = 1500;
+    M.ResistP2 = 2000;
     M.AttackIntervalMs = 1539;
     M.AttackWindupMs = 500;
     M.RewardXP = 21;
@@ -61,13 +60,12 @@ bool FLDCampGrowthTest::RunTest(const FString& Parameters)
     FString Error;
     bGood &= TestTrue(TEXT("Stage 0 scales"), LDCampGrowth::ScaleBody(P, Base, 0, Grown, Error));
     bGood &= TestTrue(TEXT("Stage 0 keeps the base values"), Grown.HPP2 == Base.HPP2 && Grown.AttackP2 == Base.AttackP2
-        && Grown.ArmorP2 == Base.ArmorP2 && Grown.MagicResistP2 == Base.MagicResistP2);
+        && Grown.ResistP2 == Base.ResistP2);
     bGood &= TestTrue(TEXT("Stage 3 scales"), LDCampGrowth::ScaleBody(P, Base, 3, Grown, Error));
-    // 9001 * 1.36 = 12241.36 and 4801 * 1.24 = 5953.24, floored in P2; resists +6 points each.
+    // 9001 * 1.36 = 12241.36 and 4801 * 1.24 = 5953.24, floored in P2; resistance +6 points.
     bGood &= TestEqual(TEXT("Stage 3 HP is +36% floored"), Grown.HPP2, int64(12241));
     bGood &= TestEqual(TEXT("Stage 3 attack is +24% floored"), Grown.AttackP2, int64(5953));
-    bGood &= TestEqual(TEXT("Stage 3 armor is +6 points"), Grown.ArmorP2, int64(2600));
-    bGood &= TestEqual(TEXT("Stage 3 magic resist is +6 points"), Grown.MagicResistP2, int64(2100));
+    bGood &= TestEqual(TEXT("Stage 3 resistance is +6 points"), Grown.ResistP2, int64(2600));
     bGood &= TestTrue(TEXT("Growth leaves attack timing and base rewards alone"), Grown.AttackIntervalMs == Base.AttackIntervalMs
         && Grown.AttackWindupMs == Base.AttackWindupMs && Grown.RewardXP == Base.RewardXP
         && Grown.Id == Base.Id && Grown.Tier == Base.Tier);

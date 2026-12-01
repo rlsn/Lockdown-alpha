@@ -113,11 +113,9 @@ BUILD_FRAMES = {
     "build_double_stall": ("双摊位", "build", "modify"),
     "build_hit_back": ("打回去", "build", "modify"),
     "build_all_in": ("梭哈", "build", "modify"),
-    "build_no_hit": ("不打人", "build", "modify"),
     "build_ice": ("结冰", "build", "element"),
     "build_wave": ("一波接一波", "build", "element"),
     "build_burn_guard": ("烤火取暖", "build", "convert"),
-    "build_martial": ("文武双全", "build", "convert"),
     "build_ap_push": ("隔山打牛", "build", "convert"),
     "build_tally": ("揍一下记一笔", "build", "grow"),
     "build_ball_kick": ("拿你当球踢", "build", "trigger"),
@@ -171,33 +169,25 @@ CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 30, 6), "directional": 
                 "targeted": ("Unit", 420, r(".15"), 25, 5), "self": ("Self", None, r(".2"), 30, 6)}
 
 
-def magical(base, ap, hp=0, ad=0, **extra):
-    return ("damage", {"ad_ratio": r(ad), "ap_ratio": r(ap), "base": base, "damage_type": "Magical", "max_hp_ratio": r(hp), **extra})
-
-
-def adaptive(base, ratio, damage_type="Magical"):
-    return ("damage", {"ad_ratio": 0, "adaptive_ratio": r(ratio), "ap_ratio": 0, "base": base, "damage_type": damage_type, "max_hp_ratio": 0})
-
-
-def physical(base, ad, ap=0, hp=0, **extra):
-    return ("damage", {"ad_ratio": r(ad), "ap_ratio": r(ap), "base": base, "damage_type": "Physical", "max_hp_ratio": r(hp), **extra})
+def skill_damage(base, ratio):
+    return ("damage", {"ad_ratio": 0, "ap_ratio": r(ratio), "base": base, "max_hp_ratio": 0})
 
 
 # Every delivery's effects in authored order and author units; "base" grows with the owner's level at runtime.
 CRAFT_EFFECTS = {
     "ground": [("ground_impact", {"delay": r(".35"), "inner_radius": 220, "outer_ratio": r(".6"), "radius": 220}),
-               adaptive(81, ".9", "Physical")],
-    "directional": [adaptive(90, ".9", "Physical")],
-    "targeted": [adaptive(99, "1", "Physical")],
-    "self": [("self_area", {"radius": 300}), adaptive(81, ".9", "Physical")],
+               skill_damage(81, ".9")],
+    "directional": [skill_damage(90, ".9")],
+    "targeted": [skill_damage(99, "1")],
+    "self": [("self_area", {"radius": 300}), skill_damage(81, ".9")],
 }
 # #198 five point-bought stats: native id and the bonuses of one point.
 STAT_POINTS = {
-    "stat_physique": (27, {"MaxHPFlat": 70, "HPRegenFlat": r(".08")}),
-    "stat_thick_skin": (28, {"ArmorFlat": r("3.5"), "MagicResistFlat": r("3.5")}),
-    "stat_strength": (29, {"ADFlat": r("3.5"), "CritChanceBonusRatio": r(".006")}),
-    "stat_brains": (30, {"APFlat": 6, "CooldownHasteFlat": 1, "MomentumRegenFlat": r(".06")}),
-    "stat_agility": (31, {"AttackSpeedBonusRatio": r(".02"), "MoveSpeedBonusRatio": r(".005")}),
+    "stat_physique": (27, {"MaxHPFlat": 54, "HPRegenFlat": r(".06")}),
+    "stat_thick_skin": (28, {"ResistFlat": r("3.5")}),
+    "stat_strength": (29, {"ADFlat": r("3.8"), "CritChanceBonusRatio": r(".0065")}),
+    "stat_brains": (30, {"APFlat": r("6.5"), "CooldownHasteFlat": 1, "MomentumRegenFlat": r(".06")}),
+    "stat_agility": (31, {"AttackSpeedBonusRatio": r(".035"), "MoveSpeedBonusRatio": r(".006")}),
 }
 
 
@@ -299,7 +289,6 @@ class ApprovedDemoData(unittest.TestCase):
         self.assertIn("#287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved", approval["decision"])
         self.assertFalse({"components", "workshop_capacity"} & (set(self.data) | set(self.data["progression"])))
         self.assertEqual(self.data["character"]["basic_attack"]["interval_ms"], 1177)
-        self.assertEqual(self.data["character"]["basic_attack"]["damage_type"], "Physical")
         self.assertEqual(self.data["character"]["basic_attack"]["ad_ratio"]["bp"], 10000)
 
     def test_every_approved_parameter_value_and_unit(self):
@@ -308,8 +297,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("MaxHP", "hp", ("860", "125", "1", "20000")),
             ("AD", "points", ("70", "3.2", "0", "2000")),
             ("AP", "points", ("0", None, "0", "3000")),
-            ("Armor", "points", ("18", "2", "0", "1000")),
-            ("MagicResist", "points", ("18", "2", "0", "1000")),
+            ("Resist", "points", ("18", "2", "0", "1000")),
             ("HPRegen", "hp/s", ("1.60", "0.12", "0", "12")),
         ):
             for suffix, value in zip(("Base", "PerLevel", "Min", "Max"), values):
@@ -322,6 +310,10 @@ class ApprovedDemoData(unittest.TestCase):
             ("STAT.CooldownHaste.Base", "points", "0"), ("STAT.CooldownHaste.Max", "points", "400"),
             # Momentum, combo and overdrive (issue #287 spec §3.3-§3.5, approved with every P1 number).
             ("SKILL.GrowthPerLevel", "ratio", ".04"), ("SKILL.CooldownFloorSec", "ms", ".3"),
+            # A non-attack slot: its momentum share and the compensation of each delivery.
+            ("SKILL.NonAttackCostRatio", "ratio", ".6"), ("SKILL.NonAttackUnitRangeRatio", "ratio", ".3"),
+            ("SKILL.NonAttackDirectionRangeRatio", "ratio", ".25"), ("SKILL.NonAttackDirectionSpeedRatio", "ratio", ".6"),
+            ("SKILL.NonAttackGroundAreaRatio", "ratio", ".35"), ("SKILL.NonAttackSelfGainRatio", "ratio", ".35"),
             ("MOMENTUM.Max", "momentum", "100"), ("MOMENTUM.Start", "momentum", "50"),
             ("MOMENTUM.CombatPerSec", "momentum/s", "5"), ("MOMENTUM.BasicPerRefInterval", "momentum", "10"),
             ("MOMENTUM.BasicRefIntervalSec", "ms", "1.334"), ("MOMENTUM.SkillHit", "momentum", "5"),
@@ -411,22 +403,15 @@ class ApprovedDemoData(unittest.TestCase):
             ("COMBAT.BreachPerStack", "points", "3"), ("COMBAT.BreachSec", "ms", "4"),
             ("COMBAT.BurnPerSec", "points", "4.5"), ("COMBAT.BurnAPRatioPerSec", "ratio", ".03"),
             ("COMBAT.BurnTickSec", "ms", ".5"), ("COMBAT.BurnSec", "ms", "3"),
-            ("COMBAT.KeystonePhysiqueHealToShieldRatio", "ratio", ".5"),
-            ("COMBAT.KeystonePhysiqueOutOfCombatCut", "ratio", ".5"),
-            ("COMBAT.KeystonePhysiqueShieldMaxHPRatio", "ratio", ".12"),
-            ("COMBAT.KeystonePhysiqueShieldDurationSec", "ms", "4"),
-            ("COMBAT.KeystonePhysiqueIntervalSec", "ms", "4"),
-            ("COMBAT.KeystoneAgilityDashCooldownCut", "ratio", ".4"),
-            ("COMBAT.KeystoneThickSkinGuardPoints", "points", "45"),
-            ("COMBAT.KeystoneThickSkinGuardCapRatio", "ratio", ".22"),
-            ("COMBAT.KeystoneThickSkinIntervalSec", "ms", "5"), ("COMBAT.KeystoneThickSkinSteadySec", "ms", "1.5"), ("COMBAT.KeystoneThickSkinKnockbackRatio", "ratio", ".5"),
-            ("COMBAT.KeystoneThickSkinBleedThresholdRatio", "ratio", ".35"), ("COMBAT.KeystoneThickSkinBleedSec", "ms", "2"), ("COMBAT.KeystoneThickSkinBleedTickSec", "ms", ".5"),
-            ("COMBAT.KeystoneStrengthDamageRatio", "ratio", ".14"),
-            ("COMBAT.KeystoneBrainsMomentumRefundRatio", "ratio", ".3"),
-            ("COMBAT.KeystoneBrainsReactionMomentum", "momentum", "15"), ("COMBAT.KeystoneBrainsCooldownCutSec", "ms", "1"),
-            ("COMBAT.KeystoneAgilityDamageBase", "points", "35"),
-            ("COMBAT.KeystoneAgilityADRatio", "ratio", ".45"),
-            ("COMBAT.KeystoneAgilityEmpowerDurationSec", "ms", "3"), ("COMBAT.KeystoneAgilityMoveSpeedRatio", "ratio", ".25"),
+            ("MILESTONE.StockpileShieldMaxHPRatio", "ratio", ".2"), ("MILESTONE.DamagedMomentumRatio", "ratio", ".75"),
+            ("MILESTONE.DamagedMomentumIntervalSec", "ms", ".5"), ("MILESTONE.FinisherHPRatio", "ratio", ".15"),
+            ("MILESTONE.ScoutRefreshSec", "ms", "3"), ("MILESTONE.LeashRegainRatio", "ratio", ".1"), ("MILESTONE.ReclaimSec", "ms", "4"),
+            ("MILESTONE.LayersCapBaseRatio", "ratio", ".3"), ("MILESTONE.LayersCapPerResistRatio", "ratio", ".001"),
+            ("MILESTONE.LayersCapMaxRatio", "ratio", ".5"), ("MILESTONE.InstallmentSecPerMomentum", "ms", ".1"),
+            ("MILESTONE.MileageDistanceCm", "cm", "450"), ("MILESTONE.MileageCooldownCutSec", "ms", "1"),
+            ("MILESTONE.TakeoverSprayRatio", "ratio", ".75"), ("MILESTONE.HoldShieldMaxHPRatio", "ratio", ".075"),
+            ("MILESTONE.PickpocketWindowSec", "ms", "4"), ("MILESTONE.PickpocketRegrabSec", "ms", "1.5"),
+            ("MILESTONE.GhostDelaySec", "ms", "4"),
             # #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
             ("COMBAT.WetSec", "ms", "4"), ("COMBAT.WetSlow", "ratio", ".15"),
             ("COMBAT.ReactionBase", "points", "30"), ("COMBAT.ReactionPerLevel", "points", "4"),
@@ -487,6 +472,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("REWARD.PlayerXP.Base", 70), ("REWARD.PlayerXP.PerLevel", 20), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
             ("FIELD.SpawnPoolMin", 18), ("FIELD.MapRecoveryCount", 10),
             ("CAMP.ReturnDeadEndPlans", 3), ("CAMP.GrowthStagesPerSegment", 3), ("CAMP.GrowthMaxStage", 10), ("AIRDROP.RewardXP", 200), ("AIRDROP.RewardPoints", 1),
+            ("CAMP.EliteOpenSegment", 2), ("CAMP.AncientOpenSegment", 3),
             ("CAMPMARK.HighPoints", 1), ("CAMPMARK.ElitePoints", 1),
             ("LEADER.MinLevel", 3),
             ("COMBAT.BreachMaxStacks", 5), ("COMBAT.BurnMaxStacks", 5), ("COMBAT.OverloadBreachStacks", 2),
@@ -497,7 +483,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("DAILY.Count", 2), ("DAILY.RainPuddles", 6), ("DAILY.RumorLeaders", 2), ("AFFIX.FridgePoints", 1),
             ("AFFIX.BonusPoints", 2), ("AFFIX.AuditSkillPointsMax", 1), ("AFFIX.AuditPoints", 1), ("EXPLORE.LockerCount", 4),
             ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2),
-            ("GROWTH.KeystoneThresholdPoints", 18),
+            ("GROWTH.MilestoneTier1Points", 13), ("GROWTH.MilestoneTier2Points", 26), ("GROWTH.MilestoneTier3Points", 39),
+            ("MILESTONE.PickpocketStacks", 3),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
             ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 2), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
             ("CARDS.RerollsPerRest", 1),
@@ -761,7 +748,7 @@ class ApprovedDemoData(unittest.TestCase):
                 self.assertEqual({key: amount(value) for key, value in row["per_point"].items()}, bonuses)
         texts = {row["id"]: row["description_text"] for row in self.data["display"]}
         self.assertEqual(texts["stat_brains"],
-                         "每点法术强度 +[per_point.APFlat]、技能急速 +[per_point.CooldownHasteFlat]、交战时劲回复 +[per_point.MomentumRegenFlat]/秒。")
+                         "每点技能强度 +[per_point.APFlat]、技能急速 +[per_point.CooldownHasteFlat]、交战时劲回复 +[per_point.MomentumRegenFlat]/秒。")
 
     def test_expanded_skill_geometry_and_recovery_refusals(self):
         author, schema, ids = self.approved_projection_inputs()
@@ -849,7 +836,7 @@ class ApprovedDemoData(unittest.TestCase):
         ):
             row = self.catalog.definition(identity)
             self.assertEqual((row["tier"], row["count_per_camp"], row["reward_xp"]), (tier, count, xp))
-            for key, expected in (("hp", hp), ("armor", resist), ("magic_resist", resist), ("attack", attack),
+            for key, expected in (("hp", hp), ("resist", resist), ("attack", attack),
                                   ("attack_speed", Fraction(rate)), ("attack_range", reach), ("move_speed", speed),
                                   ("leash_radius", leash), ("perception_radius", leash), ("collision_radius", 40)):
                 self.assertEqual(amount(row[key]), expected)
@@ -860,7 +847,7 @@ class ApprovedDemoData(unittest.TestCase):
     def test_approved_boss(self):
         boss = self.data["boss"]
         self.assertEqual(boss["id"], "monster_dean")
-        for key, expected in (("hp", 2800), ("armor", 30), ("magic_resist", 30), ("attack", 210), ("attack_range", 250),
+        for key, expected in (("hp", 2800), ("resist", 30), ("attack", 210), ("attack_range", 250),
                               ("move_speed", 180), ("collision_radius", 40), ("aggro_radius", 400)):
             self.assertEqual(amount(boss[key]), expected, key)
         self.assertEqual((boss["attack_interval"]["ms"], boss["attack_windup"]["ms"], boss["attacker_memory"]["ms"],

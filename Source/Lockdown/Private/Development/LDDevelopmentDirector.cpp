@@ -42,8 +42,8 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
         && Target.IsEmpty();
     const bool bNoActive = Command.PointCounts.IsEmpty() && Command.Slot == FLDBuildCommand::AnySlot;
     const bool bOfferNamed = Command.OfferId.IsValid() && Command.OfferRevision != 0;
-    if (Command.Kind != ELDBuildCommandKind::SellCard && Command.Kind != ELDBuildCommandKind::TradeCards
-        && !Command.Serials.IsEmpty())
+    if ((Command.Kind != ELDBuildCommandKind::SellCard && Command.Kind != ELDBuildCommandKind::TradeCards
+        && !Command.Serials.IsEmpty()) || (Command.Kind != ELDBuildCommandKind::SetNonAttack && Command.bNonAttack))
     {
         return false;
     }
@@ -53,6 +53,9 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
     case ELDBuildCommandKind::SetDelivery:
         return !Command.OfferId.IsValid() && Command.OfferRevision == 0 && Command.Option.Decode(Decoded) && Command.Slot < 3
             && Command.PointCounts.IsEmpty() && bNoCard;
+    // The slot and the toggle (bNonAttack) only.
+    case ELDBuildCommandKind::SetNonAttack:
+        return bNoOffer && bNoCard && Command.PointCounts.IsEmpty() && Command.Slot < 3;
     case ELDBuildCommandKind::Respec:
     {
         // Everything back without counts; otherwise single points back, one count per stat (ApplyRespec checks them).
@@ -181,7 +184,7 @@ FLDPrepareGrowthResult DevelopmentPrepareFailure(ELDGrowthReason Reason, const T
     return Result;
 }
 
-// Level, allocated points, learned actives (and their branches) and installed cards are what Combat
+// Level, allocated points, learned actives (and their 攻击/非攻击 toggles) and installed cards are what Combat
 // projects; blueprints, library cards and offers are not.
 bool DevelopmentChangesCombat(const FLDGrowthBuild& Old, const FLDGrowthBuild& New)
 {
@@ -191,7 +194,8 @@ bool DevelopmentChangesCombat(const FLDGrowthBuild& Old, const FLDGrowthBuild& N
     }
     for (int32 Index = 0; Index < Old.Actives.Num(); ++Index)
     {
-        if (Old.Actives[Index].Id != New.Actives[Index].Id || Old.Actives[Index].Slot != New.Actives[Index].Slot)
+        if (Old.Actives[Index].Id != New.Actives[Index].Id || Old.Actives[Index].Slot != New.Actives[Index].Slot
+            || Old.Actives[Index].bNonAttack != New.Actives[Index].bNonAttack)
         {
             return true;
         }
@@ -426,6 +430,7 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
         FLDActiveSlotView& Row = View.Actives.AddDefaulted_GetRef();
         Row.DefinitionId = Active.Id;
         Row.Slot = Active.Slot;
+        Row.bNonAttack = Active.bNonAttack;
     }
     View.Cards.Reserve(Build.Cards.Num());
     for (const FLDCardInstance& Card : Build.Cards)
@@ -671,7 +676,7 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     // SetDelivery: the delivery put in the slot and the one it replaced.
     FName Placed;
     FName Forgotten;
-    // SetDelivery / InstallCard with a replacement: the cards that went back to the library.
+    // SetDelivery, SetNonAttack / InstallCard with a replacement: the cards that went back to the library.
     TArray<uint16> Reclaimed;
     int64 Refunded = 0;
     LDProgression::FCardPickOutcome Picked;
@@ -748,6 +753,16 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         if (DeliveryReason != ELDGrowthReason::None)
         {
             return Reject(DeliveryReason);
+        }
+        break;
+    }
+    case ELDBuildCommandKind::SetNonAttack:
+    {
+        const ELDGrowthReason ToggleReason = LDProgression::ApplySetNonAttack(Definitions, Build, Command.Slot, Command.bNonAttack,
+            Context, NewBuild, Reclaimed);
+        if (ToggleReason != ELDGrowthReason::None)
+        {
+            return Reject(ToggleReason);
         }
         break;
     }
@@ -850,9 +865,15 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     Receipt.Header.Revisions.ProgressionRevision = Record->Progression.Revision;
     Receipt.Header.Revisions.bHasBuild = true;
     Receipt.Header.Revisions.BuildRevision = Record->Build.Revision;
-    if (Command.Kind == ELDBuildCommandKind::SetDelivery)
+    if (Command.Kind == ELDBuildCommandKind::SetDelivery || Command.Kind == ELDBuildCommandKind::SetNonAttack)
     {
         Receipt.LearnedSlot = Command.Slot;
+    }
+    if (Command.Kind == ELDBuildCommandKind::SetNonAttack)
+    {
+        Receipt.bNonAttack = Command.bNonAttack;
+        const int32 Held = Record->Build.ActiveInSlot(Command.Slot);
+        Receipt.DefinitionId = Held != INDEX_NONE ? Record->Build.Actives[Held].Id : NAME_None;
     }
     if (Command.Kind == ELDBuildCommandKind::AllocatePoints)
     {
@@ -906,14 +927,15 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     }
     else
     {
-        const bool bNamesSlot = Command.Kind == ELDBuildCommandKind::SetDelivery;
-        UE_LOG(LogLDGrowth, Log, TEXT("LD_BUILD t=%lld contender=%s kind=%s card=%s slot=%s points=%s unspent=%lld level=%u forgot=%s refunded=%lld awarded=%+lld reclaimed=%s"),
+        const bool bNamesSlot = Command.Kind == ELDBuildCommandKind::SetDelivery || Command.Kind == ELDBuildCommandKind::SetNonAttack;
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_BUILD t=%lld contender=%s kind=%s card=%s slot=%s points=%s unspent=%lld level=%u forgot=%s refunded=%lld awarded=%+lld reclaimed=%s non_attack=%s"),
             GameMode->GetAuthorityNowMs(), *LDLog::Id(ContenderId), *LDLog::EnumName(Command.Kind),
             Receipt.DefinitionId.IsNone() ? TEXT("-") : *Receipt.DefinitionId.ToString(),
             bNamesSlot ? DevelopmentSlotName(Command.Slot) : TEXT("-"),
             Command.Kind == ELDBuildCommandKind::AllocatePoints ? *DevelopmentPointsText(Command.PointCounts) : TEXT("-"),
             Unspent, uint32(Record->Build.Level), Forgotten.IsNone() ? TEXT("-") : *Forgotten.ToString(), Refunded,
-            Receipt.PointsDelta, *DevelopmentSerialsText(Reclaimed));
+            Receipt.PointsDelta, *DevelopmentSerialsText(Reclaimed),
+            Command.Kind == ELDBuildCommandKind::SetNonAttack ? (Command.bNonAttack ? TEXT("1") : TEXT("0")) : TEXT("-"));
     }
     FLDResultGrowthPhase& Report=ReportPhase(*Record);
     for(int32 Points:Receipt.PointsSpent){Report.Allocated+=Points;}

@@ -40,8 +40,6 @@ namespace LDTactical
     // A release's own reshapes (AppliedAreaBp, already inside its radius) and a body-wide area growth (ExtraBp) add into
     // one multiplier: this is the factor still to apply to that radius.
     LOCKDOWN_API double AreaScaleBeside(int64 AppliedAreaBp, int64 ExtraBp);
-    // Adaptive damage type: BonusAD * 1.4 >= AP -> Physical, else Magical; DefaultType when AdaptiveRatioBp <= 0.
-    LOCKDOWN_API ELDDemoDamageType EffectiveDamageType(ELDDemoDamageType DefaultType, int64 AdaptiveRatioBp, int64 BonusADP2, int64 APP2);
     // EFFECT.ShieldPolicy=StackToLatestExpiry: a new barrier adds its amount to the live remainder and the record lasts until
     // the later deadline (no cap); the record names the newest grant. Returns whether the candidate applied.
     LOCKDOWN_API bool ApplyShield(TOptional<FLDCombatShield>& Shield, int64& ShieldP2,

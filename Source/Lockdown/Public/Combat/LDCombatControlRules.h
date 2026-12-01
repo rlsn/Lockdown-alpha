@@ -119,7 +119,7 @@ struct FLDCombatEmpower
     FGuid EffectId;
     // Learned (S11/S17, snapshotted at release) or Component (B12, snapshotted at the dash's completion).
     FLDCombatSourceRef Source;
-    // The physical package in P2 (base + AD/AP shares), fixed when armed.
+    // The package in P2 (base + AD/AP shares), fixed when armed.
     int64 AmountP2 = 0;
     int64 ExpiresAtMs = 0;
     // #147: the landed basics this package empowers.

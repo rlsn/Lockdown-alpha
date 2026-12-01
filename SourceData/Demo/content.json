@@ -53,35 +53,19 @@
       "unit": "points",
       "value": 3000
     },
-    "STAT.Armor.Base": {
+    "STAT.Resist.Base": {
       "unit": "points",
       "value": 18
     },
-    "STAT.Armor.PerLevel": {
+    "STAT.Resist.PerLevel": {
       "unit": "points",
       "value": 2
     },
-    "STAT.Armor.Min": {
+    "STAT.Resist.Min": {
       "unit": "points",
       "value": 0
     },
-    "STAT.Armor.Max": {
-      "unit": "points",
-      "value": 1000
-    },
-    "STAT.MagicResist.Base": {
-      "unit": "points",
-      "value": 18
-    },
-    "STAT.MagicResist.PerLevel": {
-      "unit": "points",
-      "value": 2
-    },
-    "STAT.MagicResist.Min": {
-      "unit": "points",
-      "value": 0
-    },
-    "STAT.MagicResist.Max": {
+    "STAT.Resist.Max": {
       "unit": "points",
       "value": 1000
     },
@@ -136,6 +120,30 @@
     "SKILL.GrowthPerLevel": {
       "unit": "ratio",
       "value": 0.04
+    },
+    "SKILL.NonAttackCostRatio": {
+      "unit": "ratio",
+      "value": 0.6
+    },
+    "SKILL.NonAttackUnitRangeRatio": {
+      "unit": "ratio",
+      "value": 0.3
+    },
+    "SKILL.NonAttackDirectionRangeRatio": {
+      "unit": "ratio",
+      "value": 0.25
+    },
+    "SKILL.NonAttackDirectionSpeedRatio": {
+      "unit": "ratio",
+      "value": 0.6
+    },
+    "SKILL.NonAttackGroundAreaRatio": {
+      "unit": "ratio",
+      "value": 0.35
+    },
+    "SKILL.NonAttackSelfGainRatio": {
+      "unit": "ratio",
+      "value": 0.35
     },
     "SKILL.CooldownFloorSec": {
       "unit": "s",
@@ -376,7 +384,9 @@
     "GROWTH.PointsPerLevel": 3,
     "GROWTH.MaxLevelPointsXP": 400,
     "GROWTH.MaxLevelPoints": 2,
-    "GROWTH.KeystoneThresholdPoints": 18,
+    "GROWTH.MilestoneTier1Points": 13,
+    "GROWTH.MilestoneTier2Points": 26,
+    "GROWTH.MilestoneTier3Points": 39,
     "GROWTH.BuildSafeWindowSec": {
       "unit": "s",
       "value": 4
@@ -429,6 +439,8 @@
     },
     "CAMP.GrowthStagesPerSegment": 3,
     "CAMP.GrowthMaxStage": 10,
+    "CAMP.EliteOpenSegment": 2,
+    "CAMP.AncientOpenSegment": 3,
     "CAMP.GrowthHPRatioPerStage": {
       "unit": "ratio",
       "value": 0.12
@@ -898,81 +910,78 @@
       "value": 3
     },
     "COMBAT.BurnMaxStacks": 5,
-    "COMBAT.KeystonePhysiqueHealToShieldRatio": {
+    "MILESTONE.StockpileShieldMaxHPRatio": {
       "unit": "ratio",
+      "value": 0.2
+    },
+    "MILESTONE.DamagedMomentumRatio": {
+      "unit": "ratio",
+      "value": 0.75
+    },
+    "MILESTONE.DamagedMomentumIntervalSec": {
+      "unit": "s",
       "value": 0.5
     },
-    "COMBAT.KeystonePhysiqueOutOfCombatCut": {
+    "MILESTONE.FinisherHPRatio": {
       "unit": "ratio",
-      "value": 0.5
+      "value": 0.15
     },
-    "COMBAT.KeystonePhysiqueShieldMaxHPRatio": {
-      "unit": "ratio",
-      "value": 0.12
-    },
-    "COMBAT.KeystonePhysiqueShieldDurationSec": {
-      "unit": "s",
-      "value": 4
-    },
-    "COMBAT.KeystonePhysiqueIntervalSec": {
-      "unit": "s",
-      "value": 4
-    },
-    "COMBAT.KeystoneAgilityDashCooldownCut": {
-      "unit": "ratio",
-      "value": 0.4
-    },
-    "COMBAT.KeystoneThickSkinGuardPoints": {
-      "unit": "points",
-      "value": 45
-    },
-    "COMBAT.KeystoneThickSkinGuardCapRatio": {
-      "unit": "ratio",
-      "value": 0.22
-    },
-    "COMBAT.KeystoneThickSkinIntervalSec": {
-      "unit": "s",
-      "value": 5
-    },
-    "COMBAT.KeystoneThickSkinSteadySec": {
-      "unit": "s",
-      "value": 1.5
-    },
-    "COMBAT.KeystoneThickSkinKnockbackRatio": {
-      "unit": "ratio",
-      "value": 0.5
-    },
-    "COMBAT.KeystoneStrengthDamageRatio": {
-      "unit": "ratio",
-      "value": 0.14
-    },
-    "COMBAT.KeystoneBrainsMomentumRefundRatio": {
-      "unit": "ratio",
-      "value": 0.3
-    },
-    "COMBAT.KeystoneBrainsReactionMomentum": {
-      "unit": "momentum",
-      "value": 15
-    },
-    "COMBAT.KeystoneBrainsCooldownCutSec": {
-      "unit": "s",
-      "value": 1
-    },
-    "COMBAT.KeystoneAgilityDamageBase": {
-      "unit": "points",
-      "value": 35
-    },
-    "COMBAT.KeystoneAgilityADRatio": {
-      "unit": "ratio",
-      "value": 0.45
-    },
-    "COMBAT.KeystoneAgilityEmpowerDurationSec": {
+    "MILESTONE.ScoutRefreshSec": {
       "unit": "s",
       "value": 3
     },
-    "COMBAT.KeystoneAgilityMoveSpeedRatio": {
+    "MILESTONE.LeashRegainRatio": {
       "unit": "ratio",
-      "value": 0.25
+      "value": 0.1
+    },
+    "MILESTONE.ReclaimSec": {
+      "unit": "s",
+      "value": 4
+    },
+    "MILESTONE.LayersCapBaseRatio": {
+      "unit": "ratio",
+      "value": 0.3
+    },
+    "MILESTONE.LayersCapPerResistRatio": {
+      "unit": "ratio",
+      "value": 0.001
+    },
+    "MILESTONE.LayersCapMaxRatio": {
+      "unit": "ratio",
+      "value": 0.5
+    },
+    "MILESTONE.InstallmentSecPerMomentum": {
+      "unit": "s",
+      "value": 0.1
+    },
+    "MILESTONE.MileageDistanceCm": {
+      "unit": "cm",
+      "value": 450
+    },
+    "MILESTONE.MileageCooldownCutSec": {
+      "unit": "s",
+      "value": 1
+    },
+    "MILESTONE.TakeoverSprayRatio": {
+      "unit": "ratio",
+      "value": 0.75
+    },
+    "MILESTONE.HoldShieldMaxHPRatio": {
+      "unit": "ratio",
+      "value": 0.075
+    },
+    "MILESTONE.PickpocketStacks": 3,
+    "MILESTONE.PickpocketWindowSec": {
+      "unit": "s",
+      "value": 4
+    },
+    "MILESTONE.PickpocketRegrabSec": {
+      "unit": "s",
+      "value": 1.5
+    },
+    "MILESTONE.GhostDelaySec": {
+      "unit": "s",
+      "value": 4
     },
     "COMBAT.WetSec": {
       "unit": "s",
@@ -1222,19 +1231,7 @@
       }
     ],
     "XP.SteepFromLevel": 5,
-    "XP.SteepExtraPerLevel": 30,
-    "COMBAT.KeystoneThickSkinBleedThresholdRatio": {
-      "unit": "ratio",
-      "value": 0.35
-    },
-    "COMBAT.KeystoneThickSkinBleedSec": {
-      "unit": "s",
-      "value": 2
-    },
-    "COMBAT.KeystoneThickSkinBleedTickSec": {
-      "unit": "s",
-      "value": 0.5
-    }
+    "XP.SteepExtraPerLevel": 30
   },
   "formulas": {
     "StatProjection": "AddFlatThenAdditivePercent",
@@ -1289,7 +1286,6 @@
     "id": "character_demo",
     "basic_attack": {
       "target_mode": "Unit",
-      "damage_type": "Physical",
       "ad_ratio": {
         "unit": "ratio",
         "value": 1
@@ -1367,17 +1363,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     },
@@ -1426,17 +1417,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     },
@@ -1477,17 +1463,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 1.0
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     },
@@ -1531,17 +1512,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     },
@@ -1601,17 +1577,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     },
@@ -1660,17 +1631,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     },
@@ -1711,17 +1677,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 1.0
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     },
@@ -1765,17 +1726,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     },
@@ -1835,17 +1791,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     },
@@ -1894,17 +1845,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     },
@@ -1945,17 +1891,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 1.0
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     },
@@ -1999,17 +1940,12 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0
-          },
-          "adaptive_ratio": {
-            "unit": "ratio",
             "value": 0.9
           },
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         }
       ]
     }
@@ -2020,22 +1956,18 @@
       "per_point": {
         "MaxHPFlat": {
           "unit": "hp",
-          "value": 70
+          "value": 54
         },
         "HPRegenFlat": {
           "unit": "hp/s",
-          "value": 0.08
+          "value": 0.06
         }
       }
     },
     {
       "id": "stat_thick_skin",
       "per_point": {
-        "ArmorFlat": {
-          "unit": "points",
-          "value": 3.5
-        },
-        "MagicResistFlat": {
+        "ResistFlat": {
           "unit": "points",
           "value": 3.5
         }
@@ -2046,11 +1978,11 @@
       "per_point": {
         "ADFlat": {
           "unit": "points",
-          "value": 3.5
+          "value": 3.8
         },
         "CritChanceBonusRatio": {
           "unit": "ratio",
-          "value": 0.006
+          "value": 0.0065
         }
       }
     },
@@ -2059,7 +1991,7 @@
       "per_point": {
         "APFlat": {
           "unit": "points",
-          "value": 6
+          "value": 6.5
         },
         "CooldownHasteFlat": {
           "unit": "points",
@@ -2076,11 +2008,11 @@
       "per_point": {
         "AttackSpeedBonusRatio": {
           "unit": "ratio",
-          "value": 0.02
+          "value": 0.035
         },
         "MoveSpeedBonusRatio": {
           "unit": "ratio",
-          "value": 0.005
+          "value": 0.006
         }
       }
     }
@@ -2089,6 +2021,7 @@
     {
       "id": "card_third_breath",
       "form": "body",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "combo3",
@@ -2107,6 +2040,7 @@
     {
       "id": "card_third_shove",
       "form": "body",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "combo3",
@@ -2129,6 +2063,7 @@
     {
       "id": "card_long_arm",
       "form": "body",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "basic_hit"
@@ -2154,6 +2089,7 @@
     {
       "id": "card_wide_swing",
       "form": "body",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "combo3"
@@ -2175,6 +2111,7 @@
     {
       "id": "card_muscle_memory",
       "form": "body",
+      "stat": "stat_strength",
       "type": "grow",
       "vocab": [
         "basic_hit"
@@ -2200,6 +2137,7 @@
     {
       "id": "card_next_up",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "skill_hit",
@@ -2225,6 +2163,7 @@
     {
       "id": "card_encore",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast"
@@ -2253,6 +2192,7 @@
     {
       "id": "card_crowd_hit",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "area"
@@ -2277,6 +2217,7 @@
     {
       "id": "card_again_now",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -2299,6 +2240,7 @@
     {
       "id": "card_big_one",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -2347,6 +2289,7 @@
     {
       "id": "card_long_reach",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range"
@@ -2371,6 +2314,7 @@
     {
       "id": "card_held_breath",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "shield"
@@ -2398,6 +2342,7 @@
     {
       "id": "card_practice",
       "form": "build",
+      "stat": "stat_brains",
       "type": "grow",
       "vocab": [
         "skill_hit"
@@ -2425,6 +2370,7 @@
     {
       "id": "card_bump_reset",
       "form": "body",
+      "stat": "stat_agility",
       "type": "trigger",
       "vocab": [
         "dash_contact"
@@ -2438,6 +2384,7 @@
     {
       "id": "card_double_dash",
       "form": "body",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash"
@@ -2459,6 +2406,7 @@
     {
       "id": "card_pass_through",
       "form": "body",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash_contact",
@@ -2473,6 +2421,7 @@
     {
       "id": "card_head_down",
       "form": "body",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash_contact",
@@ -2507,6 +2456,7 @@
     {
       "id": "card_ice_trail",
       "form": "body",
+      "stat": "stat_agility",
       "type": "element",
       "vocab": [
         "ground"
@@ -2528,6 +2478,7 @@
     {
       "id": "card_move_turf",
       "form": "body",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "ground"
@@ -2541,6 +2492,7 @@
     {
       "id": "card_takedown",
       "form": "body",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "kill",
@@ -2555,6 +2507,7 @@
     {
       "id": "card_hang_on",
       "form": "body",
+      "stat": "stat_physique",
       "type": "trigger",
       "vocab": [
         "low_hp"
@@ -2576,6 +2529,7 @@
     {
       "id": "card_thick_hide",
       "form": "body",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "armor",
@@ -2594,6 +2548,7 @@
     {
       "id": "card_punch_heal",
       "form": "body",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "heal",
@@ -2612,6 +2567,7 @@
     {
       "id": "card_kill_streak",
       "form": "body",
+      "stat": "stat_strength",
       "type": "grow",
       "vocab": [
         "kill"
@@ -2639,6 +2595,7 @@
     {
       "id": "card_live_wire",
       "form": "body",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -2664,6 +2621,7 @@
     {
       "id": "card_spellblade_echo",
       "form": "body",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "skill_cast",
@@ -2693,6 +2651,7 @@
     {
       "id": "card_heavy_mallet",
       "form": "body",
+      "stat": "stat_strength",
       "type": "convert",
       "vocab": [
         "combo3",
@@ -2717,6 +2676,7 @@
     {
       "id": "card_skate_blade",
       "form": "body",
+      "stat": "stat_agility",
       "type": "trigger",
       "vocab": [
         "ground",
@@ -2735,7 +2695,7 @@
             "unit": "points",
             "value": 28
           },
-          "adaptive_ratio": {
+          "ap_ratio": {
             "unit": "ratio",
             "value": 0.25
           },
@@ -2755,6 +2715,7 @@
     {
       "id": "card_hulking_presence",
       "form": "body",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "max_hp",
@@ -2782,6 +2743,7 @@
     {
       "id": "card_fuel_the_fire",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "element",
@@ -2814,6 +2776,7 @@
     {
       "id": "build_blaze",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -2841,8 +2804,7 @@
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Magical"
+          }
         },
         {
           "op": "craft_cost",
@@ -2856,6 +2818,7 @@
     {
       "id": "build_frost",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -2888,6 +2851,7 @@
     {
       "id": "build_heavy",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -2911,8 +2875,7 @@
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         },
         {
           "op": "knockback",
@@ -2937,6 +2900,7 @@
     {
       "id": "build_soak",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -2965,6 +2929,7 @@
     {
       "id": "build_snare",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "control"
@@ -2993,6 +2958,7 @@
     {
       "id": "build_spark",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -3019,8 +2985,7 @@
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Magical"
+          }
         },
         {
           "op": "craft_cost",
@@ -3034,6 +2999,7 @@
     {
       "id": "build_gravity",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "area",
@@ -3114,6 +3080,7 @@
     {
       "id": "build_wall",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground"
@@ -3155,6 +3122,7 @@
     {
       "id": "build_ground_fire",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "area",
@@ -3194,8 +3162,7 @@
           "ap_ratio": {
             "unit": "ratio",
             "value": 0.04
-          },
-          "damage_type": "Magical"
+          }
         },
         {
           "op": "zone_burn",
@@ -3221,6 +3188,7 @@
     {
       "id": "build_puddle",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "area",
@@ -3277,6 +3245,7 @@
     {
       "id": "build_guard",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "shield"
@@ -3309,6 +3278,7 @@
     {
       "id": "build_mend",
       "form": "build",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "heal"
@@ -3344,6 +3314,7 @@
     {
       "id": "build_leech",
       "form": "build",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "heal",
@@ -3367,8 +3338,7 @@
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         },
         {
           "op": "skill_lifesteal",
@@ -3389,6 +3359,7 @@
     {
       "id": "build_mine",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -3430,6 +3401,7 @@
     {
       "id": "build_hook",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "knockback"
@@ -3473,6 +3445,7 @@
     {
       "id": "build_drain",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "momentum",
@@ -3496,8 +3469,7 @@
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         },
         {
           "op": "momentum_steal",
@@ -3522,6 +3494,7 @@
     {
       "id": "build_blood_pact",
       "form": "build",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "low_hp",
@@ -3548,6 +3521,7 @@
     {
       "id": "build_recoil",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -3571,8 +3545,7 @@
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         },
         {
           "op": "dash_back",
@@ -3597,6 +3570,7 @@
     {
       "id": "build_rot",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element",
@@ -3623,8 +3597,7 @@
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Magical"
+          }
         },
         {
           "op": "craft_cost",
@@ -3638,6 +3611,7 @@
     {
       "id": "build_gouge",
       "form": "build",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -3671,6 +3645,7 @@
     {
       "id": "build_breach",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -3693,6 +3668,7 @@
     {
       "id": "build_tonnage",
       "form": "build",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "max_hp",
@@ -3723,6 +3699,7 @@
     {
       "id": "build_bulk",
       "form": "build",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "max_hp",
@@ -3757,6 +3734,7 @@
     {
       "id": "build_iron_head",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "armor",
@@ -3783,9 +3761,8 @@
           },
           "resist_ratio": {
             "unit": "ratio",
-            "value": 0.5
-          },
-          "damage_type": "Physical"
+            "value": 1
+          }
         },
         {
           "op": "shield",
@@ -3803,7 +3780,7 @@
           },
           "resist_ratio": {
             "unit": "ratio",
-            "value": 0.75
+            "value": 1.5
           }
         },
         {
@@ -3818,6 +3795,7 @@
     {
       "id": "build_run_hit",
       "form": "build",
+      "stat": "stat_agility",
       "type": "convert",
       "vocab": [
         "move_speed",
@@ -3848,6 +3826,7 @@
     {
       "id": "build_hot_hand",
       "form": "build",
+      "stat": "stat_strength",
       "type": "convert",
       "vocab": [
         "crit",
@@ -3882,6 +3861,7 @@
     {
       "id": "build_quick_brain",
       "form": "build",
+      "stat": "stat_brains",
       "type": "convert",
       "vocab": [
         "momentum",
@@ -3905,8 +3885,7 @@
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         },
         {
           "op": "stat_scale",
@@ -3932,6 +3911,7 @@
     {
       "id": "build_rapid_fire",
       "form": "build",
+      "stat": "stat_agility",
       "type": "convert",
       "vocab": [
         "attack_speed",
@@ -3962,6 +3942,7 @@
     {
       "id": "build_swap",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -3985,8 +3966,7 @@
           "max_hp_ratio": {
             "unit": "ratio",
             "value": 0
-          },
-          "damage_type": "Physical"
+          }
         },
         {
           "op": "swap"
@@ -4004,6 +3984,7 @@
     {
       "id": "build_skewer",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -4029,6 +4010,7 @@
     {
       "id": "build_contagion",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -4062,6 +4044,7 @@
     {
       "id": "build_express",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range"
@@ -4091,6 +4074,7 @@
     {
       "id": "build_rogue_works",
       "form": "build",
+      "stat": "stat_physique",
       "type": "modify",
       "vocab": [
         "ground",
@@ -4121,6 +4105,7 @@
     {
       "id": "build_bolt",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -4150,6 +4135,7 @@
     {
       "id": "build_curl",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "damaged",
@@ -4187,6 +4173,7 @@
     {
       "id": "build_shake",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "controlled",
@@ -4220,6 +4207,7 @@
     {
       "id": "build_pump",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "attack_speed",
@@ -4255,6 +4243,7 @@
     {
       "id": "build_arm_up",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -4286,6 +4275,7 @@
     {
       "id": "build_wise_up",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -4317,6 +4307,7 @@
     {
       "id": "build_lucky",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "crit",
@@ -4348,6 +4339,7 @@
     {
       "id": "build_nimble",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_cast"
@@ -4378,6 +4370,7 @@
     {
       "id": "build_brace",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "armor",
@@ -4391,11 +4384,7 @@
             "value": 3
           },
           "stats": {
-            "ArmorFlat": {
-              "unit": "points",
-              "value": 30
-            },
-            "MagicResistFlat": {
+            "ResistFlat": {
               "unit": "points",
               "value": 30
             }
@@ -4417,6 +4406,7 @@
     {
       "id": "build_cannonball",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -4446,6 +4436,7 @@
     {
       "id": "build_refresh",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "skill_hit"
@@ -4471,6 +4462,7 @@
     {
       "id": "card_overdraw",
       "form": "body",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "momentum",
@@ -4489,6 +4481,7 @@
     {
       "id": "build_long_soak",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "element"
@@ -4516,6 +4509,7 @@
     {
       "id": "build_louder_blast",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "reaction",
@@ -4544,6 +4538,7 @@
     {
       "id": "build_reaction_refund",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "reaction",
@@ -4572,6 +4567,7 @@
     {
       "id": "build_bleed",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -4606,6 +4602,7 @@
     {
       "id": "build_soft_hard",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "armor",
@@ -4633,9 +4630,8 @@
           },
           "resist_ratio": {
             "unit": "ratio",
-            "value": 0.4
-          },
-          "damage_type": "Magical"
+            "value": 0.8
+          }
         },
         {
           "op": "shield",
@@ -4653,7 +4649,7 @@
           },
           "resist_ratio": {
             "unit": "ratio",
-            "value": 1
+            "value": 2
           }
         },
         {
@@ -4679,6 +4675,7 @@
     {
       "id": "build_skid",
       "form": "build",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "knockback"
@@ -4706,6 +4703,7 @@
     {
       "id": "build_turf",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -4734,6 +4732,7 @@
     {
       "id": "build_stance",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "knockback",
@@ -4771,6 +4770,7 @@
     {
       "id": "build_boomerang",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range",
@@ -4793,6 +4793,7 @@
     {
       "id": "build_bulldozer",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "area",
@@ -4826,6 +4827,7 @@
     {
       "id": "build_bouncy",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range",
@@ -4848,6 +4850,7 @@
     {
       "id": "build_let_fly",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "range",
@@ -4881,6 +4884,7 @@
     {
       "id": "build_deflector",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "ground",
@@ -4905,6 +4909,7 @@
     {
       "id": "build_double_stall",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground"
@@ -4925,6 +4930,7 @@
     {
       "id": "build_hit_back",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "damaged",
@@ -4950,6 +4956,7 @@
     {
       "id": "build_all_in",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "momentum"
@@ -4966,30 +4973,9 @@
       "exclusive": "pay"
     },
     {
-      "id": "build_no_hit",
-      "form": "build",
-      "type": "modify",
-      "vocab": [
-        "skill_cast"
-      ],
-      "effects": [
-        {
-          "op": "no_damage",
-          "cost_ratio": {
-            "unit": "ratio",
-            "value": 0.6
-          },
-          "cooldown_cut": {
-            "unit": "s",
-            "value": 1.5
-          }
-        }
-      ],
-      "exclusive": "no_damage"
-    },
-    {
       "id": "card_fist_skill",
       "form": "body",
+      "stat": "stat_strength",
       "type": "modify",
       "vocab": [
         "combo3",
@@ -5004,6 +4990,7 @@
     {
       "id": "card_tough_skin",
       "form": "body",
+      "stat": "stat_thick_skin",
       "type": "trigger",
       "vocab": [
         "controlled"
@@ -5029,6 +5016,7 @@
     {
       "id": "build_ice",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "ground",
@@ -5058,6 +5046,7 @@
     {
       "id": "build_wave",
       "form": "build",
+      "stat": "stat_brains",
       "type": "element",
       "vocab": [
         "reaction",
@@ -5082,6 +5071,7 @@
     {
       "id": "build_burn_guard",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "element",
@@ -5116,31 +5106,9 @@
       ]
     },
     {
-      "id": "build_martial",
-      "form": "build",
-      "type": "convert",
-      "vocab": [
-        "skill_hit"
-      ],
-      "effects": [
-        {
-          "op": "dual_damage"
-        },
-        {
-          "op": "craft_cost",
-          "momentum": {
-            "unit": "momentum",
-            "value": 6
-          }
-        }
-      ],
-      "requires": [
-        "damage"
-      ]
-    },
-    {
       "id": "build_ap_push",
       "form": "build",
+      "stat": "stat_brains",
       "type": "convert",
       "vocab": [
         "knockback",
@@ -5178,6 +5146,7 @@
     {
       "id": "build_tally",
       "form": "build",
+      "stat": "stat_strength",
       "type": "grow",
       "vocab": [
         "skill_hit"
@@ -5202,6 +5171,7 @@
     {
       "id": "build_ball_kick",
       "form": "build",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "knockback",
@@ -5242,6 +5212,7 @@
     {
       "id": "build_bowling",
       "form": "build",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "knockback",
@@ -5270,6 +5241,7 @@
     {
       "id": "build_pinball",
       "form": "build",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "knockback",
@@ -5299,6 +5271,7 @@
     {
       "id": "build_leash",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -5333,6 +5306,7 @@
     {
       "id": "build_fan_shot",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_hit"
@@ -5363,6 +5337,7 @@
     {
       "id": "build_desk_fan",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -5412,6 +5387,7 @@
     {
       "id": "build_tape",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -5453,6 +5429,7 @@
     {
       "id": "build_slide_bag",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -5485,6 +5462,7 @@
     {
       "id": "build_follow",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground"
@@ -5509,6 +5487,7 @@
     {
       "id": "build_demolish",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "skill_hit",
@@ -5534,6 +5513,7 @@
     {
       "id": "build_escort",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
         "shield",
@@ -5571,6 +5551,7 @@
     {
       "id": "build_leap",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -5601,6 +5582,7 @@
     {
       "id": "build_vanish",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -5638,6 +5620,7 @@
     {
       "id": "build_flop",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "trigger",
       "vocab": [
         "damaged",
@@ -5675,6 +5658,7 @@
     {
       "id": "build_desperado",
       "form": "build",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "low_hp",
@@ -5707,6 +5691,7 @@
     {
       "id": "card_smear",
       "form": "body",
+      "stat": "stat_agility",
       "type": "element",
       "vocab": [
         "dash_contact",
@@ -5722,6 +5707,7 @@
     {
       "id": "card_pin_amp",
       "form": "body",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "control"
@@ -5743,6 +5729,7 @@
     {
       "id": "build_charge",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "skill_cast",
@@ -5778,6 +5765,7 @@
     {
       "id": "build_shield_store",
       "form": "build",
+      "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
         "shield",
@@ -5815,6 +5803,7 @@
     {
       "id": "build_gift",
       "form": "build",
+      "stat": "stat_brains",
       "type": "modify",
       "vocab": [
         "ground",
@@ -5840,6 +5829,7 @@
     {
       "id": "build_unpack",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "ground",
@@ -5873,6 +5863,7 @@
     {
       "id": "build_errand",
       "form": "build",
+      "stat": "stat_agility",
       "type": "convert",
       "vocab": [
         "range",
@@ -5904,6 +5895,7 @@
     {
       "id": "build_share",
       "form": "build",
+      "stat": "stat_physique",
       "type": "convert",
       "vocab": [
         "skill_hit",
@@ -5938,6 +5930,7 @@
     {
       "id": "build_home",
       "form": "build",
+      "stat": "stat_brains",
       "type": "convert",
       "vocab": [
         "ground",
@@ -5968,6 +5961,7 @@
     {
       "id": "build_gang",
       "form": "build",
+      "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "ground",
@@ -5996,6 +5990,7 @@
     {
       "id": "build_tab",
       "form": "build",
+      "stat": "stat_strength",
       "type": "trigger",
       "vocab": [
         "skill_hit",
@@ -6029,6 +6024,7 @@
     {
       "id": "build_on_my_way",
       "form": "build",
+      "stat": "stat_agility",
       "type": "modify",
       "vocab": [
         "dash",
@@ -6096,11 +6092,7 @@
           "unit": "hp",
           "value": 90
         },
-        "armor": {
-          "unit": "points",
-          "value": 8
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 8
         },
@@ -6236,11 +6228,7 @@
           "unit": "hp",
           "value": 315
         },
-        "armor": {
-          "unit": "points",
-          "value": 20
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 20
         },
@@ -6376,11 +6364,7 @@
           "unit": "hp",
           "value": 1350
         },
-        "armor": {
-          "unit": "points",
-          "value": 30
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 30
         },
@@ -6516,11 +6500,7 @@
           "unit": "hp",
           "value": 90
         },
-        "armor": {
-          "unit": "points",
-          "value": 8
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 8
         },
@@ -6656,11 +6636,7 @@
           "unit": "hp",
           "value": 90
         },
-        "armor": {
-          "unit": "points",
-          "value": 8
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 8
         },
@@ -6796,11 +6772,7 @@
           "unit": "hp",
           "value": 315
         },
-        "armor": {
-          "unit": "points",
-          "value": 20
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 20
         },
@@ -6936,11 +6908,7 @@
           "unit": "hp",
           "value": 315
         },
-        "armor": {
-          "unit": "points",
-          "value": 20
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 20
         },
@@ -7076,11 +7044,7 @@
           "unit": "hp",
           "value": 1350
         },
-        "armor": {
-          "unit": "points",
-          "value": 30
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 30
         },
@@ -7216,11 +7180,7 @@
           "unit": "hp",
           "value": 1350
         },
-        "armor": {
-          "unit": "points",
-          "value": 30
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 30
         },
@@ -7356,11 +7316,7 @@
           "unit": "hp",
           "value": 2100
         },
-        "armor": {
-          "unit": "points",
-          "value": 40
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 40
         },
@@ -7496,11 +7452,7 @@
           "unit": "hp",
           "value": 2100
         },
-        "armor": {
-          "unit": "points",
-          "value": 40
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 40
         },
@@ -7636,11 +7588,7 @@
           "unit": "hp",
           "value": 2100
         },
-        "armor": {
-          "unit": "points",
-          "value": 40
-        },
-        "magic_resist": {
+        "resist": {
           "unit": "points",
           "value": 40
         },
@@ -7914,11 +7862,7 @@
       "unit": "hp",
       "value": 2800
     },
-    "armor": {
-      "unit": "points",
-      "value": 30
-    },
-    "magic_resist": {
+    "resist": {
       "unit": "points",
       "value": 30
     },
@@ -8147,7 +8091,7 @@
       "name_key": "card_held_breath.name",
       "name_text": "憋着的气",
       "description_key": "card_held_breath.description",
-      "description_text": "这个技能命中时消耗你身上护盾的 [shield_spend.ratio]%，变成同样类型的等量伤害；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "这个技能命中时消耗你身上护盾的 [shield_spend.ratio]%，变成等量伤害；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_card_held_breath"
     },
     {
@@ -8192,7 +8136,7 @@
       "name_key": "card_head_down.name",
       "name_text": "闷头撞到底",
       "description_key": "card_head_down.description",
-      "description_text": "冲刺距离 +[dash_ram.ratio]%；撞到的敌人受到 [dash_ram.amount] 物理伤害并被撞开 [dash_ram.distance] 厘米。",
+      "description_text": "冲刺距离 +[dash_ram.ratio]%；撞到的敌人受到 [dash_ram.amount] 伤害并被撞开 [dash_ram.distance] 厘米。",
       "icon_id": "icon_card_head_down"
     },
     {
@@ -8237,7 +8181,7 @@
       "name_key": "card_thick_hide.name",
       "name_text": "皮糙肉厚",
       "description_key": "card_thick_hide.description",
-      "description_text": "每点护甲给你 [armor_to_hp.amount] 生命上限。",
+      "description_text": "每点抗性给你 [armor_to_hp.amount] 生命上限。",
       "icon_id": "icon_card_thick_hide"
     },
     {
@@ -8255,7 +8199,7 @@
       "name_key": "card_kill_streak.name",
       "name_text": "越杀越猛",
       "description_key": "card_kill_streak.description",
-      "description_text": "每次击杀参赛者，本局攻击力 +[kill_growth.ADFlat]、法强 +[kill_growth.APFlat]；助攻给 [kill_growth.ratio]%。",
+      "description_text": "每次击杀参赛者，本局攻击力 +[kill_growth.ADFlat]、技能强度 +[kill_growth.APFlat]；助攻给 [kill_growth.ratio]%。",
       "icon_id": "icon_card_kill_streak"
     },
     {
@@ -8273,7 +8217,7 @@
       "name_key": "card_spellblade_echo.name",
       "name_text": "咒刃回响",
       "description_key": "card_spellblade_echo.description",
-      "description_text": "施放技能后 [spellblade_echo.duration] 秒内接下来 [spellblade_echo.count] 次普攻挥出 [spellblade_echo.radius] 厘米剑气，造成法强 [spellblade_echo.ratio]% 的魔法伤害并附带该技能元素。",
+      "description_text": "施放技能后 [spellblade_echo.duration] 秒内接下来 [spellblade_echo.count] 次普攻挥出 [spellblade_echo.radius] 厘米剑气，造成技能强度 [spellblade_echo.ratio]% 的伤害并附带该技能元素。",
       "icon_id": "icon_card_spellblade_echo"
     },
     {
@@ -8291,7 +8235,7 @@
       "name_key": "card_skate_blade.name",
       "name_text": "溜冰场",
       "description_key": "card_skate_blade.description",
-      "description_text": "敌人在冰面滑行或被推开每移动 [skate_blade.distance] 厘米受 [skate_blade.amount] 自适应伤害；你在任何冰面上攻速 +[skate_blade.AttackSpeedBonusRatio]% 且移速 +[skate_blade.MoveSpeedBonusRatio]%。",
+      "description_text": "敌人在冰面滑行或被推开每移动 [skate_blade.distance] 厘米受 [skate_blade.amount] 伤害；你在任何冰面上攻速 +[skate_blade.AttackSpeedBonusRatio]% 且移速 +[skate_blade.MoveSpeedBonusRatio]%。",
       "icon_id": "icon_card_skate_blade"
     },
     {
@@ -8318,7 +8262,7 @@
       "name_key": "build_blaze.name",
       "name_text": "烈焰",
       "description_key": "build_blaze.description",
-      "description_text": "命中附加 [damage.amount] 魔法伤害与 [burn.count] 层灼烧；前摇 +[craft_cost.delay] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害与 [burn.count] 层灼烧；前摇 +[craft_cost.delay] 秒。",
       "icon_id": "icon_build_blaze"
     },
     {
@@ -8336,7 +8280,7 @@
       "name_key": "build_heavy.name",
       "name_text": "重击",
       "description_key": "build_heavy.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害并击退 [knockback.distance] 厘米；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中附加 [damage.amount] 伤害并击退 [knockback.distance] 厘米；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_heavy"
     },
     {
@@ -8363,7 +8307,7 @@
       "name_key": "build_spark.name",
       "name_text": "电弧",
       "description_key": "build_spark.description",
-      "description_text": "命中附加 [damage.amount] 魔法伤害并使敌人带电；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中附加 [damage.amount] 伤害并使敌人带电；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_spark"
     },
     {
@@ -8390,7 +8334,7 @@
       "name_key": "build_ground_fire.name",
       "name_text": "地火",
       "description_key": "build_ground_fire.description",
-      "description_text": "留下 [zone.radius] 厘米的火场，持续 [zone.duration] 秒，每跳造成 [zone_damage.amount] 魔法伤害并灼烧 [zone_burn.count] 层；消耗 +[craft_cost.amount] 劲，前摇 +[craft_cost.delay] 秒。",
+      "description_text": "留下 [zone.radius] 厘米的火场，持续 [zone.duration] 秒，每跳造成 [zone_damage.amount] 伤害并灼烧 [zone_burn.count] 层；消耗 +[craft_cost.amount] 劲，前摇 +[craft_cost.delay] 秒。",
       "icon_id": "icon_build_ground_fire"
     },
     {
@@ -8426,7 +8370,7 @@
       "name_key": "build_leech.name",
       "name_text": "吸血",
       "description_key": "build_leech.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害，技能伤害的 [skill_lifesteal.ratio]% 回复生命；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中附加 [damage.amount] 伤害，技能伤害的 [skill_lifesteal.ratio]% 回复生命；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_leech"
     },
     {
@@ -8453,7 +8397,7 @@
       "name_key": "build_drain.name",
       "name_text": "夺劲",
       "description_key": "build_drain.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害，并从每个敌人身上夺取 [momentum_steal.amount] 劲；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害，并从每个敌人身上夺取 [momentum_steal.amount] 劲；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_drain"
     },
     {
@@ -8471,7 +8415,7 @@
       "name_key": "build_recoil.name",
       "name_text": "后撤",
       "description_key": "build_recoil.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害，随后向远离目标的方向后撤 [dash_back.distance] 厘米；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害，随后向远离目标的方向后撤 [dash_back.distance] 厘米；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_recoil"
     },
     {
@@ -8480,7 +8424,7 @@
       "name_key": "build_rot.name",
       "name_text": "馊掉",
       "description_key": "build_rot.description",
-      "description_text": "命中附加 [damage.amount] 魔法伤害并使敌人挂上馊；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中附加 [damage.amount] 伤害并使敌人挂上馊；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_rot"
     },
     {
@@ -8489,7 +8433,7 @@
       "name_key": "build_gouge.name",
       "name_text": "剜肉",
       "description_key": "build_gouge.description",
-      "description_text": "命中附加目标当前生命 [hp_damage.ratio]% 加一份生命上限比例的魔法伤害，对野怪至多 [hp_damage.limit] 点；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中附加目标当前生命 [hp_damage.ratio]% 加一份生命上限比例的伤害，对野怪至多 [hp_damage.limit] 点；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_gouge"
     },
     {
@@ -8498,7 +8442,7 @@
       "name_key": "build_breach.name",
       "name_text": "拆甲",
       "description_key": "build_breach.description",
-      "description_text": "命中施加 [breach.count] 层破防，同时降低护甲与魔抗；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "命中施加 [breach.count] 层破防，降低抗性；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_breach"
     },
     {
@@ -8525,7 +8469,7 @@
       "name_key": "build_iron_head.name",
       "name_text": "铁头功",
       "description_key": "build_iron_head.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害；释放时获得 [shield.amount] 护盾，持续 [shield.duration] 秒，两者都随护甲与魔抗之和增长；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害；释放时获得 [shield.amount] 护盾，持续 [shield.duration] 秒，两者都随抗性增长；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_iron_head"
     },
     {
@@ -8552,7 +8496,7 @@
       "name_key": "build_quick_brain.name",
       "name_text": "脑子转得快",
       "description_key": "build_quick_brain.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害；每命中一人回劲，数额为你技能急速的 [stat_scale.ratio]%；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害；每命中一人回劲，数额为你技能急速的 [stat_scale.ratio]%；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_quick_brain"
     },
     {
@@ -8570,7 +8514,7 @@
       "name_key": "build_swap.name",
       "name_text": "乾坤大挪移",
       "description_key": "build_swap.description",
-      "description_text": "命中附加 [damage.amount] 物理伤害，并与第一个被命中的人互换位置；对方站稳时整次失败；每个技能只能装一张；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害，并与第一个被命中的人互换位置；对方站稳时整次失败；每个技能只能装一张；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_swap"
     },
     {
@@ -8660,7 +8604,7 @@
       "name_key": "build_wise_up.name",
       "name_text": "开窍",
       "description_key": "build_wise_up.description",
-      "description_text": "释放后 [self_buff.duration] 秒内法强 +[self_buff.APBonusRatio]%；前摇 +[craft_cost.delay] 秒。",
+      "description_text": "释放后 [self_buff.duration] 秒内技能强度 +[self_buff.APBonusRatio]%；前摇 +[craft_cost.delay] 秒。",
       "icon_id": "icon_build_wise_up"
     },
     {
@@ -8687,7 +8631,7 @@
       "name_key": "build_brace.name",
       "name_text": "绷紧了",
       "description_key": "build_brace.description",
-      "description_text": "释放后 [self_buff.duration] 秒内护甲 +[self_buff.ArmorFlat]、魔抗 +[self_buff.MagicResistFlat]，期间自身减速 [craft_cost.secondary_ratio]%。",
+      "description_text": "释放后 [self_buff.duration] 秒内抗性 +[self_buff.ResistFlat]，期间自身减速 [craft_cost.secondary_ratio]%。",
       "icon_id": "icon_build_brace"
     },
     {
@@ -8750,7 +8694,7 @@
       "name_key": "build_bleed.name",
       "name_text": "慢慢疼",
       "description_key": "build_bleed.description",
-      "description_text": "命中挂一层流血，每 [bleed.interval] 秒跳一次物理伤害，共 [bleed.count] 跳；一个人身上至多三层，可被净化；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中挂一层流血，每 [bleed.interval] 秒跳一次伤害，共 [bleed.count] 跳；一个人身上至多三层，可被净化；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_bleed"
     },
     {
@@ -8759,7 +8703,7 @@
       "name_key": "build_soft_hard.name",
       "name_text": "以柔克刚",
       "description_key": "build_soft_hard.description",
-      "description_text": "命中附加 [damage.amount] 魔法伤害；释放时获得 [shield.amount] 护盾，持续 [shield.duration] 秒，两者都随护甲与魔抗之和增长；这段时间受到的硬控只剩 [control_guard.ratio]%；冷却 +[craft_cost.refund] 秒。",
+      "description_text": "命中附加 [damage.amount] 伤害；释放时获得 [shield.amount] 护盾，持续 [shield.duration] 秒，两者都随抗性增长；这段时间受到的硬控只剩 [control_guard.ratio]%；冷却 +[craft_cost.refund] 秒。",
       "icon_id": "icon_build_soft_hard"
     },
     {
@@ -8862,15 +8806,6 @@
       "icon_id": "icon_build_all_in"
     },
     {
-      "id": "build_no_hit",
-      "namespace": "DemoContent",
-      "name_key": "build_no_hit.name",
-      "name_text": "不打人",
-      "description_key": "build_no_hit.description",
-      "description_text": "这个技能不再造成伤害，命中和附带效果照常；它付的劲或生命变为 [no_damage.ratio]%，冷却 -[no_damage.refund] 秒；每个技能只能装一张。",
-      "icon_id": "icon_build_no_hit"
-    },
-    {
       "id": "card_fist_skill",
       "namespace": "DemoContent",
       "name_key": "card_fist_skill.name",
@@ -8916,21 +8851,12 @@
       "icon_id": "icon_build_burn_guard"
     },
     {
-      "id": "build_martial",
-      "namespace": "DemoContent",
-      "name_key": "build_martial.name",
-      "name_text": "文武双全",
-      "description_key": "build_martial.description",
-      "description_text": "这个技能的自适应伤害同时按攻击结算物理部分、按法强结算魔法部分；消耗 +[craft_cost.amount] 劲。",
-      "icon_id": "icon_build_martial"
-    },
-    {
       "id": "build_ap_push",
       "namespace": "DemoContent",
       "name_key": "build_ap_push.name",
       "name_text": "隔山打牛",
       "description_key": "build_ap_push.description",
-      "description_text": "位移距离随法强变长，撞击改为魔法伤害并按法强加成；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "位移距离随技能强度变长，撞击伤害按技能强度加成；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_ap_push"
     },
     {
@@ -9210,7 +9136,7 @@
       "name_key": "stat_thick_skin.name",
       "name_text": "脸皮",
       "description_key": "stat_thick_skin.description",
-      "description_text": "每点护甲和魔抗各 +[per_point.ArmorFlat]。",
+      "description_text": "每点抗性 +[per_point.ResistFlat]。",
       "icon_id": "icon_stat_thick_skin"
     },
     {
@@ -9228,7 +9154,7 @@
       "name_key": "stat_brains.name",
       "name_text": "脑力",
       "description_key": "stat_brains.description",
-      "description_text": "每点法术强度 +[per_point.APFlat]、技能急速 +[per_point.CooldownHasteFlat]、交战时劲回复 +[per_point.MomentumRegenFlat]/秒。",
+      "description_text": "每点技能强度 +[per_point.APFlat]、技能急速 +[per_point.CooldownHasteFlat]、交战时劲回复 +[per_point.MomentumRegenFlat]/秒。",
       "icon_id": "icon_stat_brains"
     },
     {
@@ -9273,7 +9199,7 @@
       "name_key": "burn.name",
       "name_text": "灼烧",
       "description_key": "burn.description",
-      "description_text": "身上着火了：持续受到魔法伤害，层数越多烧得越疼；每层各烧各的，到时间各自熄灭。",
+      "description_text": "身上着火了：持续受到伤害，层数越多烧得越疼；每层各烧各的，到时间各自熄灭。",
       "icon_id": "icon_burn"
     },
     {
@@ -9417,7 +9343,7 @@
       "name_key": "exposed.name",
       "name_text": "破防",
       "description_key": "exposed.description",
-      "description_text": "护甲或魔抗被削了：一段时间内受到的物理伤害或魔法伤害更高。",
+      "description_text": "抗性被削了：一段时间内受到的伤害更高。",
       "icon_id": "icon_exposed"
     },
     {

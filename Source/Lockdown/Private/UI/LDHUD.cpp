@@ -158,6 +158,17 @@ void HudResultGlyph(const LDUIPaint::FContext& P,EHudResultGlyph Glyph,const FLi
         break;
     }
 }
+// 盾在人在 on an own channel bar: a cyan shield centred at Centre; cracked live red (a zigzag through it) when the shield
+// fell short of the requirement.
+void HudPaintChannelShield(const LDUIPaint::FContext& P,int32 Layer,FVector2D Centre,bool bBroken)
+{
+    const auto At=[&Centre](float X,float Y){return Centre+FVector2D(X,Y);};
+    const TArray<FVector2D> Outline{At(0,-7),At(6,-4.5f),At(6,.5f),At(0,7),At(-6,.5f),At(-6,-4.5f),At(0,-7)};
+    const FLinearColor Ink=bBroken?LDBroadcast::Grey:LDHUDStyle::Shield;
+    P.Polygon(Layer,Outline,LDUIPaint::FFill::Solid(LDBroadcast::Ink.CopyWithNewOpacity(.9f)));
+    P.Stroke(Layer+1,Outline,Ink,2.f);
+    if(bBroken){P.Stroke(Layer+2,{At(-1.5f,-8),At(1.5f,-2.5f),At(-1.5f,1.5f),At(1.5f,8)},LDBroadcast::LiveRed,2.f);}
+}
 // The band's slots in LDHUD::EActionSlot order (Q W E | dash), which is also the order they are shown in.
 const FName HudActionBindings[]={TEXT("Skill1"),TEXT("Skill2"),TEXT("SkillE"),TEXT("Dash")};
 const ELDCombatEntry HudActionEntries[]={ELDCombatEntry::Q,ELDCombatEntry::W,ELDCombatEntry::E,ELDCombatEntry::Dash};
@@ -222,6 +233,10 @@ constexpr float HudResultWidth=1640.f;
 constexpr float HudResultGap=20.f;
 constexpr float HudResultBoardWidth=600.f;
 constexpr float HudMapSize=232.f;
+// The stat milestone corner over the minimap: icon side, gap between icons and the pip row's height.
+constexpr float HudCornerIcon=26.f;
+constexpr float HudCornerGap=8.f;
+constexpr float HudCornerPipH=4.f;
 constexpr float HudFeedWidth=520.f;
 constexpr float HudFeedRowH=34.f;
 constexpr float HudFeedGap=6.f;
@@ -290,6 +305,20 @@ void HudPaintActionMask(const LDUIPaint::FContext& P,const FLDHUDActionSlot& Ent
         {
             if(Cuts[Index+1]-Cuts[Index]<.01f){continue;}
             P.Polygon(P.Layer,{C,Edge(Cuts[Index]),Edge(Cuts[Index+1])},Dark);
+        }
+        // 分期: the extra cooldown the momentum shortfall added runs down first, tinted momentum orange.
+        if(Entry.InstallmentFraction>0.f)
+        {
+            const float To=FMath::Min(360.f,From+360.f*FMath::Clamp(Entry.InstallmentFraction,0.f,1.f));
+            TArray<float> Owed{From};
+            for(float Corner=45.f;Corner<To;Corner+=90.f){if(Corner>From){Owed.Add(Corner);}}
+            Owed.Add(To);
+            const LDUIPaint::FFill Debt=LDUIPaint::FFill::Solid(LDBroadcast::Orange.CopyWithNewOpacity(.42f));
+            for(int32 Index=0;Index+1<Owed.Num();++Index)
+            {
+                if(Owed[Index+1]-Owed[Index]<.01f){continue;}
+                P.Polygon(P.Layer,{C,Edge(Owed[Index]),Edge(Owed[Index+1])},Debt);
+            }
         }
         P.Line(P.Layer,C,Edge(From),LDBroadcast::White.CopyWithNewOpacity(.85f),2.f);
     }
@@ -885,6 +914,21 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 Bar.Trail=StripPaint.bHealth?StripTrail.Advance(StripPaint.Health,FPlatformTime::Seconds()):-1.f;
                 Bar.Fill=StripPaint.HealthInk;Bar.Track=LDBroadcast::White.CopyWithNewOpacity(.14f);Bar.Segment=StripPaint.HealthSegment;
                 LDBroadcastPaint::Bar(P,P.Layer,Whole(P),Bar);
+                if(StripPaint.bHealth&&StripPaint.Reclaim>0.f)
+                {
+                    const FBox2D Box=Whole(P);const double W=Box.GetSize().X;
+                    const double From=Box.Min.X+W*FMath::Clamp(StripPaint.Health,0.f,1.f);
+                    const double To=Box.Min.X+W*FMath::Clamp(StripPaint.Health+StripPaint.Reclaim,0.f,1.f);
+                    if(To>From+1.){LDUIPaint::Edge(P.Elements,P.Layer+3,P.Geometry,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(From,Box.Min.Y),FVector2D(To,Box.Max.Y)),0.f,LDBroadcast::LiveRed.CopyWithNewOpacity(.85f),1.f);}
+                }
+                // 存粮: the overflow layer, the tail of the shield run, ruled gold.
+                if(StripPaint.bHealth&&StripPaint.Overflow>0.f)
+                {
+                    const FBox2D Box=Whole(P);const double W=Box.GetSize().X;
+                    const double End=FMath::Clamp(double(StripPaint.Health)+double(StripPaint.Shield),0.,1.);
+                    const double From=Box.Min.X+W*FMath::Max(0.,End-double(StripPaint.Overflow)),To=Box.Min.X+W*End;
+                    if(To>From+1.){LDUIPaint::Edge(P.Elements,P.Layer+4,P.Geometry,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(From,Box.Min.Y),FVector2D(To,Box.Max.Y)),0.f,LDBroadcast::Gold,1.5f);}
+                }
             }),HudHealthW,HudHealthBarH);
             HealthCol->AddChildToVerticalBox(HealthBarSpot)->SetPadding(FMargin(0,0,0,0));
             StripRow->AddChildToHorizontalBox(Fixed(HealthCol,HudHealthW,0.f))->SetPadding(FMargin(HudColGap,0,0,0));
@@ -1025,6 +1069,13 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 LDBroadcastPaint::FillSlab(P,P.Layer+1,FBox2D(Box.Min,FVector2D(Box.Min.X+10.f,Box.Max.Y)),LDBroadcast::Orange);
             },FMargin(28,8,22,8));
             ToastPanel=WidgetTree->ConstructWidget<UBorder>();ToastPanel->SetBrush(FSlateNoResource());ToastPanel->SetPadding(FMargin(0));ToastPanel->SetContent(ToastSlab);
+        }
+        {
+            // The stat milestone corner (bottom left, over the minimap); never hit-tested.
+            auto* Corner=WidgetTree->ConstructWidget<ULDPaintLayer>();Corner->Painter=[this](const LDUIPaint::FContext& P){PaintMilestoneCorner(P);};
+            Corner->SetVisibility(ESlateVisibility::HitTestInvisible);
+            UCanvasPanelSlot* CornerSlot=Canvas->AddChildToCanvas(Corner);CornerSlot->SetAnchors(FAnchors(0,0,1,1));CornerSlot->SetOffsets(FMargin(0));
+            CornerSlot->SetZOrder(12);
         }
         {
             // The on-air moments over everything but the open panels; never hit-tested.
@@ -1248,6 +1299,15 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
     Add(DeathBanner);
     Add(EventFeedPanel);
     Add(ToastPanel);
+    // The stat milestone corner is painted on a full-screen layer, so its own box is reserved.
+    if(bCornerMilestones&&Band&&Band->IsVisible())
+    {
+        const FGeometry& Own=GetCachedGeometry();
+        const FBox2D Box=MilestoneCornerBox(FVector2D(Own.GetLocalSize()));
+        const FVector2D TopLeft=PaintGeometry.AbsoluteToLocal(Own.LocalToAbsolute(Box.Min));
+        const FVector2D BottomRight=PaintGeometry.AbsoluteToLocal(Own.LocalToAbsolute(Box.Max));
+        Areas.Add(FSlateRect(TopLeft.X,TopLeft.Y,BottomRight.X,BottomRight.Y));
+    }
     return Areas;
 }
 bool ULDHUD::IsUIAt(FVector2D P) const
@@ -1638,6 +1698,17 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     // The rings are world presentation: they follow the match even while a menu covers the HUD.
     SyncGateRings(Public,bOwnMatch);
     SyncObjectiveRing(Public,bOwnMatch);
+    {
+        // 画地: the circles the own zone contests read in the own seat ink, on this machine only.
+        const int32 OwnSeat=bOwnMatch?LDHUD::SeatOf(Lobby,O.ContenderId):INDEX_NONE;
+        const FLinearColor ZoneInk=OwnSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(OwnSeat)):LDBroadcast::Orange;
+        const uint8 ZoneMask=bOwnMatch?O.Pacing.ZoneContestMask:0;
+        GS->ShowViewerZoneContests(ZoneMask,ZoneInk);
+        if(ALDShowdownRingMarker* Ring=ObjectiveRing.Get())
+        {
+            Ring->ShowSafeTint((ZoneMask&FLDOwnerPacingView::ZoneObjectiveBit)!=0?ZoneInk:ALDShowdownRingMarker::PreviewColor());
+        }
+    }
     if(!bShow)
     {
         if(Workshop){Workshop->Present(ULDWorkshop::FInput());}
@@ -1694,6 +1765,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     HudSetText(PhaseText,Circle.Head);
     // While the final field is open its state moves to the top-centre bar (PaintMoments); the top-left keeps the closure line only.
     TurfBarView=bOwnMatch?LDHUD::TurfBar(Public,O.ContenderId,[&Lobby](const FGuid& Id){return LDHUD::SeatOf(Lobby,Id);},bClock,NowMs):LDHUD::FTurfBarView();
+    TurfChannelShield=TurfBarView.bOwnChannel?LDHUD::ChannelShield(OwnCombat):LDHUD::EChannelShield::None;
     bReadModelLive|=TurfBarView.bShown;
     const bool bPhaseLine=!TurfBarView.bShown&&!bChoicesRestOpen&&(Public.Phase!=ELDMatchPhase::Development||Public.Showdown.bStarted)&&Public.Phase!=ELDMatchPhase::Rest;
     HudSetShown(PhaseText,bPhaseLine,ESlateVisibility::HitTestInvisible);
@@ -1915,6 +1987,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const int64 MaxP2=OwnCombat&&OwnCombat->bHasBody?OwnCombat->MaxHPP2:int64(FMath::RoundToDouble(O.MaxHp*100.));
         StripPaint.bHealth=Health.bKnown;StripPaint.Health=Health.Fraction;
         StripPaint.Shield=Health.bKnown&&MaxP2>0?float(FMath::Clamp(ShieldPoints*100./double(MaxP2),0.,1.)):0.f;
+        StripPaint.Reclaim=Health.bKnown&&MaxP2>0&&OwnCombat&&OwnCombat->bHasBody&&(!bClock||OwnCombat->ReclaimUntilMs>NowMs)
+            ?float(FMath::Clamp(double(OwnCombat->ReclaimP2)/double(MaxP2),0.,1.)):0.f;
+        StripPaint.Overflow=Health.bKnown&&MaxP2>0&&OwnCombat&&OwnCombat->bHasBody
+            ?float(FMath::Clamp(double(OwnCombat->StockpileShieldP2)/double(MaxP2),0.,1.)):0.f;
         const bool bLow=Health.bKnown&&Health.Fraction<=.3f;
         StripPaint.HealthInk=bLow?(bColorblind?LDBroadcast::Gold:LDBroadcast::LiveRed):LDBroadcast::White;
         bOwnLowHealth=bLow&&bAlive&&Health.Fraction>0.f;OwnLowHealthInk=StripPaint.HealthInk;
@@ -1947,7 +2023,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     }
     {
         FString Aside=LDHUD::RegenText(O,OwnCombat,true);
-        if(Health.bKnown&&ShieldPoints>0){Aside=FString::Printf(TEXT("%s %.0f"),LDTerms::Shield,FMath::CeilToDouble(ShieldPoints))+(Aside.IsEmpty()?FString():TEXT("  ")+Aside);}
+        if(Health.bKnown&&ShieldPoints>0)
+        {
+            Aside=LDHUD::ShieldAside(ShieldPoints,OwnCombat&&OwnCombat->bHasBody?OwnCombat:nullptr)+(Aside.IsEmpty()?FString():TEXT("  ")+Aside);
+        }
         HudSetText(HealthRegenText,Aside);
     }
     LDHUD::FLevelView Level;
@@ -2056,6 +2135,39 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_StatBarPresent);
         StatBar->Present(Progression,O.Match,O.Life,BuildStage,O.LifePhase,Content,OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>(),
             bOwnMatch&&Progression!=nullptr,DisplayContent.Get(),OwnCombat);
+    }
+    // Stat milestones: the corner's five stats with their tiers, and one line the first time a tier opens (never a popup).
+    if(bOwnMatch&&Progression&&Progression->bValid&&Content)
+    {
+        const FLDMilestoneTiers Tiers=LDMilestones::TiersOf(Content->Parameters.Milestone,LDHUD::OwnMilestonePoints(*Progression,*Content));
+        if(ToldMilestoneMatch==O.Match)
+        {
+            for(const FString& Line:LDHUD::MilestoneUnlockNotices(Content->Parameters,ToldMilestones,Tiers)){ShowToast(Line);}
+        }
+        ToldMilestoneMatch=O.Match;
+        ToldMilestones=Tiers;
+        CornerMilestones=Tiers;
+        bCornerMilestones=true;
+        if(CornerIconIds.Num()!=LDMilestones::StatCount)
+        {
+            CornerIconIds.Reset();
+            for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
+            {
+                CornerIconIds.Add(LDHUD::ContentIconId(Content,LDMilestones::StatIdOf(ELDMilestoneStat(Index))));
+            }
+        }
+    }
+    else{bCornerMilestones=false;}
+    // The milestones' one-line notices (游斗, 接盘, 掏兜): each new count of this match tells its line once.
+    if(bOwnMatch)
+    {
+        LDHUD::FMilestoneNoticeCounts Counts;
+        Counts.Takeovers=O.Pacing.TakeoverCount;
+        if(OwnCombat){Counts.LeashHeld=OwnCombat->LeashHeldCount;Counts.Knocked=OwnCombat->KnockedCount;Counts.KnockedOff=OwnCombat->KnockedOffCount;}
+        else if(ToldNoticeMatch==O.Match){Counts.LeashHeld=ToldNotices.LeashHeld;Counts.Knocked=ToldNotices.Knocked;Counts.KnockedOff=ToldNotices.KnockedOff;}
+        if(ToldNoticeMatch==O.Match){for(const FString& Line:LDHUD::MilestoneNotices(ToldNotices,Counts)){ShowToast(Line);}}
+        ToldNoticeMatch=O.Match;
+        ToldNotices=Counts;
     }
     if(Storage){TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_StoragePresent);Storage->Present(Progression,O.Match,BuildStage,O.LifePhase,Content,bOwnMatch&&Progression!=nullptr);}
     if(Workshop)
@@ -2352,6 +2464,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         bReadModelLive|=!View.Charges.IsEmpty()&&Input.ReadyAtMs>NowMs;
         HudSetText(Entry.Gap,View.Gap);HudSetShown(Entry.Gap,!View.Gap.IsEmpty()&&!bCooling,ESlateVisibility::HitTestInvisible);
         Entry.CooldownFraction=bCooling?View.CooldownFraction:0.f;
+        Entry.InstallmentFraction=bCooling?View.InstallmentFraction:0.f;
         Entry.bMomentumShort=!bCooling&&(View.ExecutionBlocks&LDHUD::ActionMomentum)!=0;
         // A Q/W/E slot not open yet names the rest that opens it (R1 W, R2 E) where its countdown would be.
         FString LockedRest;
@@ -3218,6 +3331,39 @@ void ULDHUD::PaintStrip(const LDUIPaint::FContext& P) const
         LDBroadcastPaint::FillSlab(P,P.Layer+2,FBox2D(FVector2D(X,HudStripPanelBottom-16.f),FVector2D(X+TickW,HudStripPanelBottom-16.f+TickH)),TickInk);
     }
 }
+FBox2D ULDHUD::MilestoneCornerBox(const FVector2D& Size) const
+{
+    // Above the minimap column (its frame, rule and the match time over it), aligned with its left edge: five icons with
+    // their pip row, ruled 2 px round.
+    const float Y=float(Size.Y)-HudSafeBottom-HudMapSize-2.f*LDBroadcast::RuleWidth-34.f-(HudCornerIcon+4.f+HudCornerPipH);
+    const float W=float(LDMilestones::StatCount)*(HudCornerIcon+HudCornerGap)-HudCornerGap;
+    return FBox2D(FVector2D(HudSafeSide-2.f,Y-2.f),FVector2D(HudSafeSide+W+2.f,Y+HudCornerIcon+4.f+HudCornerPipH+2.f));
+}
+void ULDHUD::PaintMilestoneCorner(const LDUIPaint::FContext& P) const
+{
+    if(!bCornerMilestones||CornerIconIds.Num()!=LDMilestones::StatCount){return;}
+    constexpr float Icon=HudCornerIcon,Gap=HudCornerGap,PipW=6.f,PipH=HudCornerPipH,PipGap=2.f;
+    const float Y=float(MilestoneCornerBox(FVector2D(P.Geometry.GetLocalSize())).Min.Y)+2.f;
+    for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
+    {
+        const float X=HudSafeSide+float(Index)*(Icon+Gap);
+        const FBox2D Cell(FVector2D(X,Y),FVector2D(X+Icon,Y+Icon));
+        const int32 Tier=CornerMilestones.Tiers[Index];
+        LDBroadcastPaint::Block(P,P.Layer,LDUIPaint::Grow(Cell,2.f),LDBroadcast::Ink.CopyWithNewOpacity(.8f));
+        if(UTexture2D* Picture=CornerIconIds[Index].IsEmpty()?nullptr:LDUIIcons::Find(CornerIconIds[Index]))
+        {
+            LDUIPaint::Picture(P.Elements,P.Layer+1,P.Geometry,LDUIPaint::EShape::Rounded,Cell,0.f,Picture,
+                FLinearColor::White.CopyWithNewOpacity(P.Opacity*(Tier>0?1.f:.55f)));
+        }
+        const float PipLeft=X+(Icon-(3.f*PipW+2.f*PipGap))*.5f;
+        for(int32 Pip=0;Pip<LDMilestones::TopTier;++Pip)
+        {
+            const float PX=PipLeft+float(Pip)*(PipW+PipGap);
+            LDBroadcastPaint::FillSlab(P,P.Layer+2,FBox2D(FVector2D(PX,Y+Icon+4.f),FVector2D(PX+PipW,Y+Icon+4.f+PipH)),
+                Pip<Tier?LDBroadcast::Gold:LDBroadcast::White.CopyWithNewOpacity(.25f));
+        }
+    }
+}
 void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const
 {
     // Each line is a lower third right-aligned in the corner: a kill as killer plate + name · cause · victim plate + name, any
@@ -3576,6 +3722,11 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             LDBroadcastPaint::Block(P,P.Layer+7,Track,LDBroadcast::White.CopyWithNewOpacity(.16f));
             LDBroadcastPaint::Block(P,P.Layer+8,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,V.OwnProgress),Track.Max.Y)),
                 LDBroadcast::Orange);
+            // 盾在人在: a shield at the bar's end while a hard control cannot break it, cracked once the shield runs short.
+            if(TurfChannelShield!=LDHUD::EChannelShield::None)
+            {
+                HudPaintChannelShield(P,P.Layer+9,FVector2D(Track.Max.X+9.f,Track.GetCenter().Y-6.f),TurfChannelShield==LDHUD::EChannelShield::Broken);
+            }
         }
     }
     // The match's days through the opening rest: one plate each side by side across the top, under the rest's actions and

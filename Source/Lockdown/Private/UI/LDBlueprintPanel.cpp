@@ -76,7 +76,8 @@ FString BlueprintStructure(const FLDBlueprintStructure& Structure,const FLDDemoC
     for(const TCHAR* Slot:{TEXT("Q"),TEXT("W"),TEXT("E")})
     {
         const FLDBlueprintActive* Active=Structure.Actives.FindByPredicate([Slot](const FLDBlueprintActive& Row){return Row.Slot==Slot;});
-        Slots.Add(FString::Printf(TEXT("%s %s"),Slot,Active?*BlueprintName(Definitions,Active->Ability):TEXT("—")));
+        Slots.Add(FString::Printf(TEXT("%s %s%s"),Slot,Active?*BlueprintName(Definitions,Active->Ability):TEXT("—"),
+            Active&&Active->bNonAttack?*(FString(TEXT("（"))+LDTerms::NonAttack+TEXT("）")):TEXT("")));
     }
     TArray<FString> Stats;
     for(const FLDBlueprintStat& Stat:Structure.Stats){Stats.Add(FString::Printf(TEXT("%s %d"),*BlueprintName(Definitions,Stat.Stat),Stat.Points));}

@@ -316,8 +316,16 @@ bool ALDCombatDirector::InterruptSpray(const FLDBodyCombatState& Target, FString
 {
     auto* Mode=Core();
     if (!Mode) { Error=TEXT("A spray interruption requires the current core."); return false; }
-    // P6: a hard control on a field contender breaks its mini flag spray and its locker channel.
-    if (Target.Victim.Kind==ELDVictimKind::Contender && !Target.IsolationGroup.IsValid()) { Mode->NotePacingControl(Target.Victim.EntityId); }
+    // P6: a hard control on a field contender breaks its mini flag spray and its locker channel; 盾在人在 keeps the spray
+    // (and below, the turf spray and the delivery channel) while the holder's shield holds.
+    const bool bHeld=Target.Victim.Kind==ELDVictimKind::Contender && HoldsChannelAgainstControl(Target.Victim.EntityId);
+    if (Target.Victim.Kind==ELDVictimKind::Contender && !Target.IsolationGroup.IsValid()) { Mode->NotePacingControl(Target.Victim.EntityId,bHeld); }
+    if (bHeld)
+    {
+        UE_LOG(LogLDCombat,Log,TEXT("LD_MILESTONE_HOLD contender=%s shield=%s"),*LDLog::Id(Target.Victim.EntityId),
+            *LDLog::P2(Target.Resources.ShieldP2));
+        return true;
+    }
     // Rule fixtures without a spray zone, camp bodies and rest-space bodies (#198: a rest life or a training dummy)
     // carry no spray progress.
     if (Target.Victim.Kind!=ELDVictimKind::Contender || Target.IsolationGroup.IsValid()

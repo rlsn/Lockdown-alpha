@@ -1763,8 +1763,8 @@ namespace
                     Feel.Seconds = ZapAt + 1.6f;
                     ChainJobs.Add(Feel);
                     // The listening reel (-LDDemoVfxProof=reel): every skill with its own hit cast by A at its real windup and
-                    // landing on V1 at its release with the look the server gives it (LDCombatCues::ClassifyHit: physical None,
-                    // magical Magic, burning Fire, water Water), then every element reaction and element state on V1, each step labelled
+                    // landing on V1 at its release with the look the server gives it (LDCombatCues::ClassifyHit: plain None,
+                    // reaction Magic, burning Fire, water Water), then every element reaction and element state on V1, each step labelled
                     // in the log (LD_FEEL_LABEL) for the evidence video.
                     if (Wanted.Contains(TEXT("reel")))
                     {

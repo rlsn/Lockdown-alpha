@@ -81,7 +81,7 @@ bool FLDBuildCommand::SameTerms(const FLDBuildCommand& Other) const
         && RequestId == Other.RequestId && ExpectedBuildRevision == Other.ExpectedBuildRevision
         && GrowthWireSameDigest(CatalogDigest, Other.CatalogDigest) && Kind == Other.Kind && OfferId == Other.OfferId
         && OfferRevision == Other.OfferRevision && Option == Other.Option
-        && Slot == Other.Slot && PointCounts == Other.PointCounts
+        && Slot == Other.Slot && bNonAttack == Other.bNonAttack && PointCounts == Other.PointCounts
         && bInstallIfPossible == Other.bInstallIfPossible && CardSerial == Other.CardSerial && CardTarget == Other.CardTarget
         && TargetDefinition == Other.TargetDefinition && Element == Other.Element && ReplacingSerial == Other.ReplacingSerial
         && Serials == Other.Serials;
@@ -116,6 +116,7 @@ bool LDGrowthWire::IsKnownBuildKind(ELDBuildCommandKind Kind)
     case ELDBuildCommandKind::SetDelivery:
     case ELDBuildCommandKind::SellCard:
     case ELDBuildCommandKind::TradeCards:
+    case ELDBuildCommandKind::SetNonAttack:
         return true;
     case ELDBuildCommandKind::None:
         break;

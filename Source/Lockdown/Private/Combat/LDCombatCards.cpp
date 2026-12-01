@@ -192,6 +192,9 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
     using namespace LDCombatCardsDetail;
     if (Source.Kind!=ELDCombatSourceKind::Learned && Source.Kind!=ELDCombatSourceKind::Innate) { return true; }
     FLDDemoAbilityValues& Values=Terms.Values;
+    // A 非攻击 slot (Compose zeroed its direct damage and scaled its cost): no term below brings damage back, and its
+    // delivery's compensation joins the passive terms.
+    const bool bNonAttack=Source.Kind==ELDCombatSourceKind::Learned && Projection.NonAttackActives.Contains(Source.DefinitionId);
     // Modular skill crafting: a crafted host first takes the payload and bound costs of its build cards (LDSkillCraft); their
     // workshop modifiers (reshape, cooldown_cost) then apply below like any other card on this skill.
     if (Source.Kind==ELDCombatSourceKind::Learned && Content)
@@ -293,7 +296,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             };
             switch (ELDSkillScaleTerm(Ref.Effect.ScaleTerm))
             {
-            case ELDSkillScaleTerm::Damage: AddTo(ELDDemoEffectOp::Damage,false); break;
+            case ELDSkillScaleTerm::Damage: if (!bNonAttack) { AddTo(ELDDemoEffectOp::Damage,false); } break;
             case ELDSkillScaleTerm::Shield: AddTo(ELDDemoEffectOp::Shield,false); break;
             case ELDSkillScaleTerm::CreationHP: AddTo(ELDDemoEffectOp::Bag,false); break;
             // The knockback's BaseP2 is the damage its pushed body takes when the push is stopped (WatchKnockbackImpact).
@@ -350,6 +353,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             Passives.ReachBp+=Ref.Effect.RatioBp;
             Passives.PushBp+=Ref.Effect.RatioBp;
         }
+        if (bNonAttack && Content) { LDSkillCraft::AddNonAttack(Content->Get().Parameters.NonAttack,Terms.Target.Mode,Passives); }
         AreaDeltaBp+=Passives.AreaBp;
         for (const FLDPassiveEffectRef& Ref : Shortfalls)
         {
@@ -480,21 +484,13 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
     if (!bHostile) { return true; }
     // A release's locked factors ride on every native hit of it and on its derived settles (read, never re-triggered).
     if (Hit.CastLedger && (IsNativeDirectHit(Hit) || Hit.bDerived)) { Out.Append(Hit.CastLedger->Factors); }
-    // The strength keystone on a slowed, attack-slowed, pushed or controlled target.
-    const bool bControlled=LDTactical::StrongestSlowBp(Target.Slows,NowMs)>0 || LDTactical::HasActiveRoot(Target.Roots,NowMs)
-        || LDTactical::StrongestSlowBp(Target.AttackSlows,NowMs)>0 || LDTactical::HasActiveRoot(Target.Knockbacks,NowMs)
-        || LDTactical::HasActiveRoot(Target.Stuns,NowMs) || LDTactical::HasActiveRoot(Target.Disarms,NowMs)
-        || LDControl::IsTaunted(Target.Taunt,NowMs) || LDTactical::HasActiveRoot(Target.Silences,NowMs)
-        || LDTactical::HasActiveRoot(Target.Knockbacks,NowMs);
-    if (Source && Source->AttributeProjection.Keystones.bStrength && bControlled)
-    { Out.Add({FName(TEXT("keystone_strength")),Content->Get().Parameters.KeystoneStrengthDamageBp}); }
     if (Target.Victim.Kind==ELDVictimKind::CampMember && Hit.MonsterMultiplierBp>10000)
     {
         Out.Add({FName(TEXT("monster_multiplier")),Hit.MonsterMultiplierBp-10000});
     }
     // Shatter (shock + chill): the next damaging native skill hit on this life within its window takes more, then the
     // shatter is spent. Zero-damage blows (fans, pushes), riders, reflections, settles and ticks neither take nor spend it.
-    const bool bDamaging=Hit.BaseP2>0 || Hit.ADRatioBp>0 || Hit.APRatioBp>0 || Hit.AdaptiveRatioBp>0 || Hit.MaxHPRatioBp>0;
+    const bool bDamaging=Hit.BaseP2>0 || Hit.ADRatioBp>0 || Hit.APRatioBp>0 || Hit.MaxHPRatioBp>0;
     if (Target.ShatterUntilMs>NowMs && Target.ShatterBp>0 && IsNativeDirectHit(Hit) && bDamaging && !Hit.bPeriodic)
     {
         Out.Add({FName(TEXT("reaction_shatter")),Target.ShatterBp});
@@ -686,7 +682,6 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
     {
         FLDCombatHit Hit=LDCombatCardsDetail::MakeHit(Body,{ELDCombatSourceKind::Card,FName(TEXT("card_scholar_punch"))},Parent.Target,Parent.EffectId);
         Hit.APRatioBp=RiderAPBp;
-        Hit.DamageType=ELDDemoDamageType::Magical;
         Hit.bCritical=Parent.bCritical;
         Hit.Factors=Parent.Factors;
         Hit.bRider=true;
@@ -811,7 +806,7 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
         OutExtra.Append(MoveTemp(Carried));
         LedgerCardTriggered(Body,FName(TEXT("card_scholar_punch")));
     }
-    // #345 card_brain_speed: every full haste_step of CooldownHaste adds flat Magical rider to primary basics.
+    // #345 card_brain_speed: every full haste_step of CooldownHaste adds a flat rider to primary basics.
     {
         TArray<FLDPassiveEffectRef> Brains;
         if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::BrainSpeed,Brains,Error)) { return false; }
@@ -828,7 +823,6 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
         {
             FLDCombatHit BrainHit=MakeHit(Body,Brains[0].Source,Primary.Target,Primary.EffectId);
             BrainHit.BaseP2=BrainFlatP2;
-            BrainHit.DamageType=ELDDemoDamageType::Magical;
             BrainHit.bCritical=Primary.bCritical;
             BrainHit.Factors=Primary.Factors;
             BrainHit.bRider=true;
@@ -869,7 +863,7 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
             }
         }
     }
-    // #345 card_tonnage_crush: Combo Step 3 adds 3.5% MaxHP Physical rider (7% vs camp monsters).
+    // #345 card_tonnage_crush: Combo Step 3 adds a 3.5% MaxHP rider (7% vs camp monsters).
     if (bThird)
     {
         TArray<FLDPassiveEffectRef> Tonnage;
@@ -884,7 +878,6 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
             {
                 FLDCombatHit Crush=MakeHit(Body,Tonnage[0].Source,Primary.Target,Primary.EffectId);
                 Crush.BaseP2=CrushP2;
-                Crush.DamageType=ELDDemoDamageType::Physical;
                 Crush.bRider=true;
                 OutExtra.Add(MoveTemp(Crush));
                 LedgerCardTriggered(Body,Tonnage[0].Key);
@@ -933,10 +926,10 @@ bool ALDCombatDirector::MakeEmpower(const FLDBodyCombatState& Body, const FLDCom
 {
     using namespace LDCombatCardsDetail;
     Out=FLDCombatEmpower();
-    // Every package merges into the one physical primary hit (spec §10.2).
-    if (Effect.DamageType!=ELDDemoDamageType::Physical || Effect.DurationMs<=0)
+    // Every package merges into the one primary hit (spec §10.2).
+    if (Effect.DurationMs<=0)
     {
-        Error=FString::Printf(TEXT("empower_basic of %s must be a physical package with a positive window."),*LDLog::Source(Source));
+        Error=FString::Printf(TEXT("empower_basic of %s must have a positive window."),*LDLog::Source(Source));
         return false;
     }
     Out.EffectId=EffectId;
@@ -1013,34 +1006,6 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
             if (!MakeEmpower(Body,Copy,Ref.Effect,FGuid::NewGuid(),NowMs,Package,Error)) { return false; }
             Package.Source=Ref.Source;
             LDCombatControl::ArmEmpower(Body.Empowers,Package);
-            bArmed=true;
-        }
-        if (Body.AttributeProjection.Keystones.bAgility)
-        {
-            const FLDDemoContentSnapshot* Content=Catalog();
-            if (!Content) { Error=TEXT("The agility keystone requires the approved Demo content."); return false; }
-            const FLDDemoContentParameters& Parameters=Content->Get().Parameters;
-            const int64 ADP2=Body.AttributeProjection.Final.ADP2;
-            const int64 AddedP2=LDCombatCardsDetail::Share(ADP2,Parameters.KeystoneAgilityADRatioBp);
-            if (AddedP2>MAX_int64-Parameters.KeystoneAgilityDamageBaseP2)
-            { Error=TEXT("The agility keystone empower is outside the checked numeric domain."); return false; }
-            FLDCombatEmpower Package;
-            Package.EffectId=FGuid::NewGuid();
-            Package.AmountP2=Parameters.KeystoneAgilityDamageBaseP2+AddedP2;
-            if (!LDMatchLifecycle::AddDurationMs(NowMs,Parameters.KeystoneAgilityEmpowerDurationMs,Package.ExpiresAtMs,Error))
-            { return false; }
-            LDCombatControl::ArmEmpower(Body.Empowers,Package);
-            // The same window lends the dasher move speed.
-            FLDCombatTimedBonus Speed;
-            Speed.EffectId=FGuid::NewGuid();
-            Speed.SourceDefinition=FName(TEXT("keystone_agility_speed"));
-            FLDDemoStatBonus& Stat=Speed.Stats.AddDefaulted_GetRef();
-            Stat.Stat=ELDDemoBonusStat::MoveSpeedBonusRatio;
-            Stat.Amount=Parameters.KeystoneAgilityMoveSpeedBp;
-            Speed.ExpiresAtMs=Package.ExpiresAtMs;
-            Body.TimedBonuses.RemoveAll([](const FLDCombatTimedBonus& Row)
-                { return Row.SourceDefinition==FName(TEXT("keystone_agility_speed")); });
-            if (Stat.Amount>0) { LDTactical::ApplyTimedBonus(Body.TimedBonuses,Speed); }
             bArmed=true;
         }
         if (bArmed)
@@ -1139,7 +1104,6 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
             MarkViewChanged(Holder.Victim.EntityId);
             FLDCombatHit Burst=LDCombatCardsDetail::MakeHit(Holder,Spends[0].Source,Hit.Target,Hit.EffectId);
             Burst.BaseP2=Spent;
-            Burst.DamageType=Hit.DamageType;
             Burst.bRider=true;
             PendingHits.Add(MoveTemp(Burst));
             LedgerCardTriggered(Holder,Spends[0].Key);
@@ -1172,7 +1136,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
     {
         // Y03: below its threshold the stand starts (once per life).
         if (!LastStandActive(Target,NowMs,Error)) { return false; }
-        // Y01: a direct hit (its shield-absorbed part included) is reflected as magic damage to the attacking life.
+        // Y01: a direct hit (its shield-absorbed part included) is reflected as damage to the attacking life.
         const bool bDirect=!Hit.bReflect && !Hit.bBurnTick && !Hit.bPeriodic && !Hit.bStatusSettle && !Hit.bRider;
         int64 ReflectBp=0;
         if (bDirect && Damage.DamageP2>0 && !SumCards(Target.AttributeProjection,ELDDemoEffectOp::Thorns,&FLDDemoEffectDefinition::RatioBp,ReflectBp,Error))
@@ -1181,7 +1145,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         const FLDBodyCombatState* Attacker=FindBody(Hit.SourceBody,&AttackerActor);
         if (ReflectBp>0 && Attacker && !Attacker->bPendingDeath && Attacker!=&Target && ChainAllows(Hit,TEXT("thorns")))
         {
-            // #345 card_iron_hedgehog: thorns gains +(Armor+MR)*resist_ratio Magical damage, and +stance_bonus ratio while taunting/bracing/parrying.
+            // #345 card_iron_hedgehog: thorns gains +resistance*resist_ratio damage, and +stance_bonus ratio while taunting/bracing/parrying.
             TArray<FLDPassiveEffectRef> Hedgehogs;
             if (!CollectPassiveEffects(Target.AttributeProjection,ELDDemoEffectOp::IronHedgehog,Hedgehogs,Error)) { return false; }
             int64 EffectiveReflectBp=ReflectBp;
@@ -1205,13 +1169,11 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                     if (bInStance) { StanceMultBp+=Ref.Effect.SecondaryRatioBp; }
                 }
                 if (StanceMultBp>0) { EffectiveReflectBp=Share(EffectiveReflectBp,10000+StanceMultBp); }
-                const int64 ResistSum=Target.AttributeProjection.Final.ArmorP2+Target.AttributeProjection.Final.MagicResistP2;
-                ResistBonusP2=Share(ResistSum,ResistRatioBp);
+                ResistBonusP2=Share(Target.AttributeProjection.Final.ResistP2,ResistRatioBp);
                 LedgerCardTriggered(Target,Hedgehogs[0].Key);
             }
             FLDCombatHit Reflect=MakeHit(Target,{ELDCombatSourceKind::Card,FName(TEXT("card_spiky_hide"))},Hit.SourceBody,FGuid());
             Reflect.BaseP2=Share(Damage.DamageP2,EffectiveReflectBp)+ResistBonusP2;
-            Reflect.DamageType=ELDDemoDamageType::Magical;
             Reflect.bReflect=true;
             // Spec §4.4: a reflection never heals (no lifesteal snapshot).
             if (!SnapshotOnHit(Target,0,Reflect,Error)) { return false; }
@@ -1348,7 +1310,6 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                     {
                         FLDCombatHit Burst=MakeHit(*Source,Fuels[0].Source,Hit.Target,Hit.EffectId);
                         Burst.BaseP2=SettleP2;
-                        Burst.DamageType=ELDDemoDamageType::Magical;
                         Burst.bStatusSettle=true;
                         Burst.bRider=true;
                         PendingHits.Add(MoveTemp(Burst));
@@ -1357,7 +1318,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                 }
             }
         }
-        // #345 card_tonnage_crush: own self-area skills also add 3.5% MaxHP Physical rider (7% vs camp monsters).
+        // #345 card_tonnage_crush: own self-area skills also add a 3.5% MaxHP rider (7% vs camp monsters).
         if (ChainAllows(Hit,TEXT("tonnage_crush")) && Catalog())
         {
             const FLDDemoAbilityDefinition* AbilDef=nullptr;
@@ -1377,7 +1338,6 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                     {
                         FLDCombatHit Crush=MakeHit(*Source,Tonnage[0].Source,Hit.Target,Hit.EffectId);
                         Crush.BaseP2=CrushP2;
-                        Crush.DamageType=ELDDemoDamageType::Physical;
                         Crush.bRider=true;
                         PendingHits.Add(MoveTemp(Crush));
                         LedgerCardTriggered(*Source,Tonnage[0].Key);
@@ -1477,27 +1437,6 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                 LedgerCardTriggered(*Source,Ref.Key);
             }
         }
-        // Strength 18-pt keystone: basic crit or Combo 3 on an enemy contender deals 4% of target current HP Physical damage
-        // (1.5 s per-target internal cooldown).
-        if (!Hit.bExtraStrike && Source->AttributeProjection.Keystones.bStrength
-            && Hit.Target.Victim.Kind==ELDVictimKind::Contender && (Hit.bCritical || bThird))
-        {
-            const int64 ReadyAt=Source->KeystoneStrengthTargetReadyAtMs.FindRef(Hit.Target.Victim.EntityId);
-            if (NowMs>=ReadyAt)
-            {
-                Source->KeystoneStrengthTargetReadyAtMs.Add(Hit.Target.Victim.EntityId,NowMs+1500);
-                const int64 CurrentHPP2=Target.Resources.HpP2+Damage.HPLostP2;
-                const int64 BonusP2=CurrentHPP2/10000*400+CurrentHPP2%10000*400/10000;
-                if (BonusP2>0)
-                {
-                    FLDCombatHit Heavy=MakeHit(*Source,{ELDCombatSourceKind::Basic,NAME_None},Hit.Target,Hit.EffectId);
-                    Heavy.BaseP2=BonusP2;
-                    Heavy.DamageType=ELDDemoDamageType::Physical;
-                    Heavy.bRider=true;
-                    PendingHits.Add(MoveTemp(Heavy));
-                }
-            }
-        }
         // A13: primary basic hits grant 2 progress on contenders and 1 progress on monsters toward match growth (an A09
         // strike is not a new attack of that growth). Rest training (#406) grows nothing.
         if (!Hit.bAttackSpeedStrike && Target.IsolationGroup!=ALDGameMode::RestIsolationGroup()
@@ -1531,7 +1470,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
     // Y24: every direct hit records a mark toward the tally.
     if (!Hit.bReflect && !Hit.bBurnTick && !Hit.bPeriodic && !Hit.bStatusSettle && !Hit.bRider && !Hit.bFromShieldTrigger
         && !OnTallyHit(*Source,Hit,NowMs,Error)) { return false; }
-    // K13: a physical rider of the host skill's native hit (copies add their AD ratio), sharing its crit and factors.
+    // K13: a rider of the host skill's native hit (copies add their AD ratio), sharing its crit and factors.
     if (bNative && ChainAllows(Hit,TEXT("skill_rider")))
     {
         TArray<FLDPassiveEffectRef> Lends;
@@ -1542,7 +1481,6 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         {
             FLDCombatHit Rider=MakeHit(*Source,Lends[0].Source,Hit.Target,Hit.EffectId);
             Rider.ADRatioBp=ADBp;
-            Rider.DamageType=ELDDemoDamageType::Physical;
             Rider.bCritical=Hit.bCritical;
             Rider.Factors=Hit.Factors;
             if (Hit.CastLedger) { Rider.Factors.Append(Hit.CastLedger->Factors); }
@@ -1940,12 +1878,11 @@ bool ALDCombatDirector::MakeBasicStrike(const FLDBodyCombatState& Body, const FL
     Out.CreditOwner=Body.Victim.EntityId;
     Out.Source.Kind=ELDCombatSourceKind::Basic;
     Out.HitClass=ELDCombatHitClass::BasicPrimary;
-    Out.DamageType=ELDDemoDamageType::Physical;
     Out.ADRatioBp=Content->Get().Character.BasicADRatioBp;
     Out.SourceADP2=Final.ADP2;
     Out.SourceAPP2=Final.APP2;
     Out.bExtraStrike=true;
-    if (!StampSourceTerms(Body,Out,Error) || !SnapshotOnHit(Body,10000,Out,Error)) { return false; }
+    if (!SnapshotOnHit(Body,10000,Out,Error)) { return false; }
     Out.bCritical=Final.CritChanceBp>0 && CritRandom.RandRange(0,9999)<Final.CritChanceBp;
     return true;
 }
@@ -2028,10 +1965,8 @@ bool ALDCombatDirector::OnShieldBrokenCards(FLDBodyCombatState& Holder, int64 No
         Blast.APRatioBp=APBp;
         Blast.MaxHPRatioBp=MaxHPBp;
         Blast.SourceMaxHPP2=BonusMaxHpP2Of(Holder);
-        Blast.DamageType=ELDDemoDamageType::Magical;
         Blast.bFromShieldTrigger=true;
         Blast.EmpowerSerial=EmpowerSerial;
-        if (!StampSourceTerms(Holder,Blast,Error)) { return false; }
         PendingHits.Add(MoveTemp(Blast));
     }
     if (!Around.IsEmpty()) { LedgerCardTriggered(Holder,Bursts[0].Key); }
@@ -2090,8 +2025,6 @@ bool ALDCombatDirector::OnTallyHit(FLDBodyCombatState& Source, const FLDCombatHi
     FLDCombatHit Cash=LDCombatCardsDetail::MakeHit(Source,Tallies[0].Source,Hit.Target,FGuid::NewGuid());
     Cash.BaseP2=BaseP2*Marks;
     Cash.APRatioBp=APBp*Marks;
-    Cash.DamageType=ELDDemoDamageType::Magical;
-    if (!StampSourceTerms(Source,Cash,Error)) { return false; }
     PendingHits.Add(MoveTemp(Cash));
     LedgerCardTriggered(Source,Tallies[0].Key);
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TALLY t=%lld src=%s marks=%lld target=%s"),NowMs,*LDLog::Id(Source.Victim.EntityId),Marks,
@@ -2103,7 +2036,7 @@ bool ALDCombatDirector::DashRamHit(FLDBodyCombatState& Body, const FLDCombatDash
     FString& Error)
 {
     using namespace LDCombatCardsDetail;
-    // #345 card_runaway_train: all dash contacts add MoveSpeed * speed_ratio + DashDistance * distance_ratio Physical damage.
+    // #345 card_runaway_train: all dash contacts add MoveSpeed * speed_ratio + DashDistance * distance_ratio damage.
     {
         TArray<FLDPassiveEffectRef> Trains;
         if (!CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error)) { return false; }
@@ -2123,9 +2056,7 @@ bool ALDCombatDirector::DashRamHit(FLDBodyCombatState& Body, const FLDCombatDash
             {
                 FLDCombatHit TrainHit=MakeHit(Body,Trains[0].Source,Target,Dash.EffectId);
                 TrainHit.BaseP2=TrainP2;
-                TrainHit.DamageType=ELDDemoDamageType::Physical;
                 TrainHit.bAddedDamage=true;
-                if (!StampSourceTerms(Body,TrainHit,Error)) { return false; }
                 PendingHits.Add(MoveTemp(TrainHit));
                 LedgerCardTriggered(Body,Trains[0].Key);
             }
@@ -2142,13 +2073,11 @@ bool ALDCombatDirector::DashRamHit(FLDBodyCombatState& Body, const FLDCombatDash
         Ram.BaseP2+=Ref.Effect.BaseP2;
         Ram.ADRatioBp+=Ref.Effect.ADRatioBp;
     }
-    Ram.DamageType=ELDDemoDamageType::Physical;
     Ram.bAddedDamage=true;
     Ram.KnockbackCm=Cm(Rams[0].Effect.DistanceCm);
     Ram.KnockbackMs=Rams[0].Effect.DurationMs;
     Ram.bKnockbackFromAnchor=false;
     Ram.KnockbackSource=Dash.Source;
-    if (!StampSourceTerms(Body,Ram,Error)) { return false; }
     PendingHits.Add(MoveTemp(Ram));
     LedgerCardTriggered(Body,Rams[0].Key);
     return true;
@@ -2274,7 +2203,6 @@ bool ALDCombatDirector::ResolveKnockbackImpact(FLDBodyCombatState& Body, const F
         Hit.BaseP2=Impact.Impact.Effect.BaseP2;
         Hit.ADRatioBp=Impact.Impact.Effect.ADRatioBp;
         Hit.APRatioBp=Impact.Impact.Effect.APRatioBp;
-        Hit.DamageType=Impact.Impact.Effect.DamageType;
         Hit.SourceADP2=Impact.HolderADP2;
         Hit.SourceAPP2=Impact.HolderAPP2;
         Hit.StunDurationMs=bStun ? Impact.Impact.Effect.SecondaryDurationMs : 0;
@@ -2382,7 +2310,6 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                     Crash.Source=Impact.PushSource;
                     Crash.HitClass=ELDCombatHitClass::Ability;
                     Crash.BaseP2=Impact.ImpactP2;
-                    Crash.DamageType=Impact.bLibrary && Impact.Push && Impact.Push->bImpactMagic ? ELDDemoDamageType::Magical : ELDDemoDamageType::Physical;
                     Crash.bAddedDamage=true;
                     PendingHits.Add(MoveTemp(Crash));
                 }

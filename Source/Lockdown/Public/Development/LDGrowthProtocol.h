@@ -22,7 +22,7 @@ enum class ELDReceiptOutcome : uint8 { None = 0, Applied = 1, Rejected = 2 };
 UENUM()
 enum class ELDReceiptLookup : uint8 { None = 0, Pending = 1, Final = 2, NotFound = 3, ReceiptExpired = 4, InvalidContext = 5 };
 
-// Build commands: allocate unspent points across the stats, change a slot's crafted delivery; take, skip or reroll the current
+// Build commands: allocate unspent points across the stats, change a slot's crafted delivery or its 攻击/非攻击 toggle; take, skip or reroll the current
 // card offer and install or uninstall an owned card (spec §6). In a rest window also the rest shop (buy a shelf item or a
 // build-card offer, refresh the shelf) and the respec of the allocated points.
 UENUM()
@@ -47,7 +47,9 @@ enum class ELDBuildCommandKind : uint8
     // The outlet for unused cards, where cards are installed: sell the library cards Serials for
     // LDProgression::CardSellPoints stat points each; trade LDProgression::CardTradeCount library cards (Serials) for one
     // build-card offer.
-    SellCard = 41, TradeCards = 42
+    SellCard = 41, TradeCards = 42,
+    // Set Slot 0..2 to 非攻击 (bNonAttack) or back to 攻击 (LDProgression::ApplySetNonAttack).
+    SetNonAttack = 43
 };
 
 // What one rest shop slot holds (spec §3.13). 1 (a skill) is retired.
@@ -235,6 +237,8 @@ struct LOCKDOWN_API FLDActiveSlotView
     UPROPERTY() FName DefinitionId;
     // 0 = Q, 1 = W, 2 = E.
     UPROPERTY() uint8 Slot = 0;
+    // The slot is set to 非攻击 (LDSkillCraft::ApplyNonAttack).
+    UPROPERTY() bool bNonAttack = false;
 };
 
 // Spec §6.1: a card install target on the wire and in views (ELDCardTargetKind; unused fields zero/None).
@@ -377,7 +381,7 @@ struct LOCKDOWN_API FLDBuildCommand
 {
     GENERATED_BODY()
 
-    // Slot of a command that names none (every kind but SetDelivery and ShopBuy).
+    // Slot of a command that names none (every kind but SetDelivery, SetNonAttack and ShopBuy).
     static constexpr uint8 AnySlot = 0xFF;
 
     UPROPERTY() uint32 Generation = 0;
@@ -395,8 +399,11 @@ struct LOCKDOWN_API FLDBuildCommand
     // ShopBuy: one build-card offer instead of a shelf slot.
     static constexpr uint8 ShopSkillPointSlot = 0xFE;
 
-    // SetDelivery: the slot 0..2; ShopBuy: the shelf slot or ShopSkillPointSlot. Respec and ShopRefresh leave it at AnySlot.
+    // SetDelivery and SetNonAttack: the slot 0..2; ShopBuy: the shelf slot or ShopSkillPointSlot. Respec and ShopRefresh leave
+    // it at AnySlot.
     UPROPERTY() uint8 Slot = AnySlot;
+    // SetNonAttack: true sets the slot to 非攻击, false back to 攻击; false for every other kind.
+    UPROPERTY() bool bNonAttack = false;
     // AllocatePoints: one count per stat in the stats' design order, at least one point in total.
     UPROPERTY() TArray<uint8> PointCounts;
     // PickCard, SkipCards and RerollCards name the offer by OfferId/OfferRevision; PickCard the card by Option.
@@ -426,8 +433,10 @@ struct LOCKDOWN_API FLDBuildReceipt
     UPROPERTY() FGuid OfferId;
     // ShopBuy: the card received (also CardSerial/CardId); SetDelivery: the delivery row now in LearnedSlot.
     UPROPERTY() FName DefinitionId;
-    // SetDelivery: its slot (0 = Q, 1 = W, 2 = E).
+    // SetDelivery and SetNonAttack: its slot (0 = Q, 1 = W, 2 = E).
     UPROPERTY() uint8 LearnedSlot = 0;
+    // SetNonAttack: the slot's toggle after the commit.
+    UPROPERTY() bool bNonAttack = false;
     // AllocatePoints: the points spent per stat, in the stats' design order.
     UPROPERTY() TArray<uint8> PointsSpent;
     UPROPERTY() int64 UnspentPointsAfter = 0;
@@ -447,7 +456,7 @@ struct LOCKDOWN_API FLDBuildReceipt
     UPROPERTY() int64 PointsRefunded = 0;
     // Stat points this commit awarded (an offer skip) or the shop took (negative).
     UPROPERTY() int64 PointsDelta = 0;
-    // InstallCard with ReplacingSerial and SetDelivery: the cards that went back to the library.
+    // InstallCard with ReplacingSerial, SetDelivery and SetNonAttack: the cards that went back to the library.
     UPROPERTY() TArray<uint16> UninstalledCards;
 };
 

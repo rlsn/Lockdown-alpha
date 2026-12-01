@@ -1666,6 +1666,25 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
             }
         }
     }
+    // A slot of mainly support cards turns 非攻击 while another slot attacks, and back when that no longer holds.
+    {
+        uint8 Slot = 0;
+        bool bNonAttack = false;
+        if (LDOpponentPolicy::SelectNonAttack(Self, Catalog, Context, Slot, bNonAttack))
+        {
+            FLDOpponentRetryKey Key = BuildKey(ELDOpponentBuildKind::SetNonAttack);
+            Key.POI = FName(TEXT("non_attack"), int32(Slot) * 2 + (bNonAttack ? 1 : 0));
+            if (State.Failures.CanAttempt(Key, Print, Now))
+            {
+                Out = FLDOpponentBuildIntent();
+                Out.Kind = ELDOpponentBuildKind::SetNonAttack;
+                Out.Slot = Slot;
+                Out.bNonAttack = bNonAttack;
+                Out.Key = Key;
+                return true;
+            }
+        }
+    }
     // Spec §13: the card offer is always resolved by a pick (installed on its default place when a slot is free).
     // Spec §13: an offer sharing nothing with the build goes for vouchers now and then.
     if (Self.CardOffer.IsSet() && LDProgression::CommandGate(ELDBuildCommandKind::SkipCards, Context) == ELDGrowthReason::None
@@ -1743,6 +1762,28 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
             }
         }
     }
+    // The idle library cards (IdleCards): a trade's worth goes for a build-card offer; fewer are sold in a rest window, where
+    // the points they pay are spent next.
+    if (LDProgression::CommandGate(ELDBuildCommandKind::TradeCards, Context) == ELDGrowthReason::None)
+    {
+        TArray<uint16> Idle = LDOpponentPolicy::IdleCards(Self, Catalog, State.BreakoutGoal);
+        const bool bTrade = Idle.Num() >= LDProgression::CardTradeCount;
+        if (bTrade || (!Idle.IsEmpty() && LDProgression::IsRestWindow(Context)))
+        {
+            if (bTrade) { Idle.SetNum(LDProgression::CardTradeCount); }
+            const ELDOpponentBuildKind Kind = bTrade ? ELDOpponentBuildKind::TradeCards : ELDOpponentBuildKind::SellCard;
+            FLDOpponentRetryKey Key = BuildKey(Kind);
+            Key.POI = FName(TEXT("idle"), int32(Idle[0]));
+            if (State.Failures.CanAttempt(Key, Print, Now))
+            {
+                Out = FLDOpponentBuildIntent();
+                Out.Kind = Kind;
+                Out.Serials = MoveTemp(Idle);
+                Out.Key = Key;
+                return true;
+            }
+        }
+    }
     // #198 rest respec: points sitting outside the stats the AI spends on come back once; the points step re-spends them.
     if (LDProgression::CommandGate(ELDBuildCommandKind::Respec, Context) == ELDGrowthReason::None)
     {
@@ -1811,7 +1852,22 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
 
 const FLDBreakoutPreset* GoalPreset(FName Goal) { return Goal.IsNone() ? nullptr : LDBreakoutPresets::Find(Goal); }
 
-// A goal that names a stat (攒个大的: strength, 刺猬肉山: thick skin) makes it relevant and the primary keystone, the
+// Each stat's milestone progress in design order: its allocated points plus one per installed card naming it.
+TArray<int64> MilestonePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const TArray<int64>& Allocated)
+{
+    TArray<int64> Out = Allocated;
+    const TArray<const FLDDemoStatDefinition*> Order = Catalog.Get().StatsInDesignOrder();
+    for (const FLDOpponentCard& Card : Self.Cards)
+    {
+        if (!Card.IsInstalled()) { continue; }
+        const FLDDemoCardDefinition* Row = Catalog.Get().Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Each) { return Each.Id == Card.DefinitionId; });
+        const int32 Index = Row ? Order.IndexOfByPredicate([Row](const FLDDemoStatDefinition* Stat) { return Stat && Stat->GetNativeId() == Row->GetStat(); }) : INDEX_NONE;
+        if (Out.IsValidIndex(Index)) { ++Out[Index]; }
+    }
+    return Out;
+}
+
+// A goal that names a stat (攒个大的: strength, 刺猬肉山: thick skin) makes it relevant and the primary milestone stat, the
 // build's own primary becoming the secondary. Indices are the stats' design order, as RelevantStats returns them.
 void ApplyGoalStat(const FLDBreakoutPreset* Preset, const FLDDemoContentSnapshot& Catalog, TArray<bool>& Relevant,
     int32& Primary, int32& Secondary)
@@ -1825,15 +1881,16 @@ void ApplyGoalStat(const FLDBreakoutPreset* Preset, const FLDDemoContentSnapshot
 }
 
 // The own allocated points per stat (design order), whether AllocatePoints/WantsRespec treat each as build-relevant,
-// and the primary + secondary 18-point keystone targets. Accounts for the composed Q/W/E ratios, AdaptiveRatioBp, and
+// and the primary + secondary milestone stats. Accounts for the composed Q/W/E ratios (a face's own skill power
+// follows the build's lean), and
 // basic-attack/attack-speed/crit/mobility card & skill vocabulary, without excluding StatAgility.
 bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, TArray<int64>& OutPoints,
-    TArray<bool>& OutRelevant, int32& OutPrimaryKeystone, int32& OutSecondaryKeystone, FString& Error)
+    TArray<bool>& OutRelevant, int32& OutPrimaryStat, int32& OutSecondaryStat, FString& Error)
 {
     OutPoints.Reset();
     OutRelevant.Reset();
-    OutPrimaryKeystone = INDEX_NONE;
-    OutSecondaryKeystone = INDEX_NONE;
+    OutPrimaryStat = INDEX_NONE;
+    OutSecondaryStat = INDEX_NONE;
     const auto& Content = Catalog.Get();
     if (Self.StatPoints.Num() != Content.Stats.Num())
     {
@@ -1873,7 +1930,8 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
 
     int64 ADWeight = 0;
     int64 APWeight = 0;
-    int64 AdaptiveWeight = 0;
+    // The crafted faces' own skill power: every delivery has it, so it says nothing about the build's lean.
+    int64 FaceWeight = 0;
     int64 AgilityWeight = 0;
     int64 PhysiqueWeight = 2000;
     int64 SkinWeight = 1500;
@@ -1920,11 +1978,20 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
             return false;
         }
         const uint32 ActiveVocab = Terms.VocabMask;
+        int64 FaceAP = 0, DamageAP = 0;
+        const FLDDemoAbilityDefinition* Face = nullptr;
+        if (Catalog.FindAbility(Active.DefinitionId, Face, Error) && Face)
+        {
+            for (const FLDDemoEffectDefinition& Effect : Face->Values.Effects)
+            {
+                FaceAP += Effect.GetOp() == ELDDemoEffectOp::Damage ? Effect.APRatioBp : 0;
+            }
+        }
         for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
         {
             ADWeight += Effect.ADRatioBp;
             APWeight += Effect.APRatioBp;
-            AdaptiveWeight += Effect.AdaptiveRatioBp;
+            DamageAP += Effect.GetOp() == ELDDemoEffectOp::Damage ? Effect.APRatioBp : 0;
             PhysiqueWeight += Effect.MaxHPRatioBp;
             SkinWeight += Effect.ArmorRatioBp;
             const ELDDemoEffectOp Op = Effect.GetOp();
@@ -1939,14 +2006,17 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
             AgilityWeight += 3000;
             ADWeight += 1500;
         }
+        const int64 FaceShare = FMath::Min(FaceAP, DamageAP);
+        APWeight -= FaceShare;
+        FaceWeight += FaceShare;
     }
 
-    if (AdaptiveWeight > 0)
+    if (FaceWeight > 0)
     {
-        const bool bPreferAPForAdaptive = APWeight > ADWeight
+        const bool bPreferAP = APWeight > ADWeight
             || (APWeight == ADWeight && (ExistingBrains > ExistingStrength || (CastCardCount > BasicCardCount && ExistingStrength == 0)));
-        if (bPreferAPForAdaptive) { APWeight += AdaptiveWeight; }
-        else { ADWeight += AdaptiveWeight; }
+        if (bPreferAP) { APWeight += FaceWeight; }
+        else { ADWeight += FaceWeight; }
     }
 
     const int64 EffectiveStrengthWeight = ADWeight > 0 ? ADWeight
@@ -1990,14 +2060,14 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     for (int32 Index = 0; Index < Weights.Num(); ++Index)
     {
         if (!OutRelevant[Index]) { continue; }
-        if (OutPrimaryKeystone == INDEX_NONE || Weights[Index] > Weights[OutPrimaryKeystone])
+        if (OutPrimaryStat == INDEX_NONE || Weights[Index] > Weights[OutPrimaryStat])
         {
-            OutSecondaryKeystone = OutPrimaryKeystone;
-            OutPrimaryKeystone = Index;
+            OutSecondaryStat = OutPrimaryStat;
+            OutPrimaryStat = Index;
         }
-        else if (OutSecondaryKeystone == INDEX_NONE || Weights[Index] > Weights[OutSecondaryKeystone])
+        else if (OutSecondaryStat == INDEX_NONE || Weights[Index] > Weights[OutSecondaryStat])
         {
-            OutSecondaryKeystone = Index;
+            OutSecondaryStat = Index;
         }
     }
     return true;
@@ -2115,23 +2185,23 @@ FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input, const FLDDem
     if (!Basic.IsSuccess()) { return Unavailable(Basic.Error.Message); }
 
     FLDDamageEvaluationInput Dealt;
-    Dealt.Definition.Emplace(0, Content.Character.BasicADRatioBp, 0, Content.Character.BasicDamageType);
+    Dealt.Definition.Emplace(0, Content.Character.BasicADRatioBp, 0);
     Dealt.HitClass = ELDCombatHitClass::BasicPrimary;
     Dealt.bCritical = false;
     Dealt.SourceADP2 = Input.Attributes.ADP2;
-    Dealt.TargetResistanceP2 = Content.Character.BasicDamageType == ELDDemoDamageType::Physical ? Monster.ArmorP2 : Monster.MagicResistP2;
+    Dealt.TargetResistanceP2 = Monster.ResistP2;
     Dealt.TargetHPP2 = Monster.HPP2;
     Dealt.TargetShieldP2 = int64(0);
     Dealt.bTargetProtected = false;
     const auto PerHit = LDTactical::EvaluateDamage(Dealt, Catalog);
     if (!PerHit.IsSuccess()) { return Unavailable(PerHit.Error.Message); }
 
-    // Members strike once per public attack template: the attack points as a physical basic hit.
+    // Members strike once per public attack template: the attack points as a basic hit.
     FLDDamageEvaluationInput Taken;
-    Taken.Definition.Emplace(Monster.AttackP2, 0, 0, ELDDemoDamageType::Physical);
+    Taken.Definition.Emplace(Monster.AttackP2, 0, 0);
     Taken.HitClass = ELDCombatHitClass::BasicPrimary;
     Taken.bCritical = false;
-    Taken.TargetResistanceP2 = Input.Attributes.ArmorP2;
+    Taken.TargetResistanceP2 = Input.Attributes.ResistP2;
     Taken.TargetHPP2 = Input.CurrentHpP2;
     Taken.TargetShieldP2 = int64(0);
     Taken.bTargetProtected = false;
@@ -2216,6 +2286,7 @@ bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Activ
         Term.Level = Self.Level;
     }
     Own.InstalledCards.StableSort([](const FLDInstalledCardTerm& A, const FLDInstalledCardTerm& B) { return A.Serial < B.Serial; });
+    if (Active.bNonAttack) { Own.NonAttackActives.Add(FName(*Active.DefinitionId)); }
     FLDCombatSourceRef Source;
     Source.Kind = ELDCombatSourceKind::Learned;
     Source.DefinitionId = FName(*Active.DefinitionId);
@@ -2256,41 +2327,42 @@ bool AllocatePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
     }
     TArray<int64> Points;
     TArray<bool> Relevant;
-    int32 PrimaryKeystone = INDEX_NONE;
-    int32 SecondaryKeystone = INDEX_NONE;
-    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryKeystone, SecondaryKeystone, Error)) { return false; }
-    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryKeystone, SecondaryKeystone);
+    int32 PrimaryStat = INDEX_NONE;
+    int32 SecondaryStat = INDEX_NONE;
+    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryStat, SecondaryStat, Error)) { return false; }
+    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryStat, SecondaryStat);
     Out.SetNumZeroed(Catalog.Get().Stats.Num());
     int64 Left = Self.UnspentPoints;
-    const int64 KeystoneThreshold = Catalog.Get().Parameters.KeystoneThresholdPoints;
-    if (KeystoneThreshold <= 0)
+    const FLDDemoMilestoneParameters& Milestone = Catalog.Get().Parameters.Milestone;
+    if (LDMilestones::Threshold(Milestone, 1) <= 0)
     {
-        Error = TEXT("The catalog has no valid keystone threshold.");
+        Error = TEXT("The catalog has no valid milestone thresholds.");
         Out.Reset();
         return false;
     }
-    if (!Points.IsValidIndex(PrimaryKeystone) || !Relevant[PrimaryKeystone])
+    if (!Points.IsValidIndex(PrimaryStat) || !Relevant[PrimaryStat])
     {
-        Error = TEXT("The catalog has no relevant stat for a keystone.");
+        Error = TEXT("The catalog has no relevant stat for a milestone.");
         Out.Reset();
         return false;
     }
-    // Secure the primary 18-point keystone first, then focus the secondary core stat toward its 18-point keystone
-    // before distributing surplus late-game points across the remaining relevant stats.
-    while (Left > 0 && Points.IsValidIndex(PrimaryKeystone) && Points[PrimaryKeystone] < KeystoneThreshold
-        && Out[PrimaryKeystone] < MAX_uint8)
+    // Milestones count each stat's points with its installed cards' (LDMilestones): the primary stat reaches its second tier,
+    // the secondary its second, the primary its top tier, and only then does the surplus spread over the relevant stats.
+    TArray<int64> Progress = MilestonePoints(Self, Catalog, Points);
+    const TPair<int32, int32> Goals[] = {{PrimaryStat, 1}, {PrimaryStat, 2}, {SecondaryStat, 1},
+        {SecondaryStat, 2}, {PrimaryStat, LDMilestones::TopTier}};
+    for (const TPair<int32, int32>& Target : Goals)
     {
-        ++Points[PrimaryKeystone];
-        ++Out[PrimaryKeystone];
-        --Left;
-    }
-    while (Left > 0 && Points.IsValidIndex(SecondaryKeystone) && SecondaryKeystone != PrimaryKeystone
-        && Relevant[SecondaryKeystone] && Points[SecondaryKeystone] < KeystoneThreshold
-        && Out[SecondaryKeystone] < MAX_uint8)
-    {
-        ++Points[SecondaryKeystone];
-        ++Out[SecondaryKeystone];
-        --Left;
+        const int32 Stat = Target.Key;
+        if (!Points.IsValidIndex(Stat) || !Relevant[Stat]) { continue; }
+        const int64 Need = LDMilestones::Threshold(Milestone, Target.Value);
+        while (Left > 0 && Progress[Stat] < Need && Out[Stat] < MAX_uint8)
+        {
+            ++Points[Stat];
+            ++Progress[Stat];
+            ++Out[Stat];
+            --Left;
+        }
     }
     for (; Left > 0; --Left)
     {
@@ -2318,10 +2390,10 @@ bool WantsRespec(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Cata
     using namespace Detail;
     TArray<int64> Points;
     TArray<bool> Relevant;
-    int32 PrimaryKeystone = INDEX_NONE;
-    int32 SecondaryKeystone = INDEX_NONE;
-    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryKeystone, SecondaryKeystone, Error)) { return false; }
-    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryKeystone, SecondaryKeystone);
+    int32 PrimaryStat = INDEX_NONE;
+    int32 SecondaryStat = INDEX_NONE;
+    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryStat, SecondaryStat, Error)) { return false; }
+    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryStat, SecondaryStat);
     for (int32 Index = 0; Index < Points.Num(); ++Index)
     {
         if (Points[Index] > 0 && !Relevant[Index]) { return true; }
@@ -2376,10 +2448,11 @@ FLDGrowthBuild OpponentBuild(const FLDOpponentSelf& Self, const FLDDemoContentDe
 {
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Level = Self.Level;
+    Build.Actives.Reset();
     // Every open slot holds a delivery (the rests fill them), so the highest held slot gives the open count.
     for (const FLDOpponentActive& Active : Self.Actives)
     {
-        Build.Actives.Add({FName(*Active.DefinitionId), Active.Slot});
+        Build.Actives.Add({FName(*Active.DefinitionId), Active.Slot, Active.bNonAttack});
         Build.SlotCount = FMath::Max<uint8>(Build.SlotCount, uint8(FMath::Min<int32>(Active.Slot + 1, 3)));
     }
     // The owned cards too: the install rule (LDProgression::CheckInstall) reads the cards already on a skill.
@@ -2443,7 +2516,7 @@ bool Strengthens(const FLDDemoEffectDefinition& Before, const FLDDemoEffectDefin
 {
     const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
     return After.BaseP2 > Before.BaseP2 || After.ADRatioBp > Before.ADRatioBp || After.APRatioBp > Before.APRatioBp
-        || After.AdaptiveRatioBp > Before.AdaptiveRatioBp || After.MaxHPRatioBp > Before.MaxHPRatioBp || After.Count > Before.Count
+        || After.MaxHPRatioBp > Before.MaxHPRatioBp || After.Count > Before.Count
         || After.RatioBp > Before.RatioBp || After.DurationMs > Before.DurationMs || Cm(After.DistanceCm) > Cm(Before.DistanceCm);
 }
 }
@@ -2502,7 +2575,26 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         const double CostShare = double(After.Values.MomentumCostP2 - Before.Values.MomentumCostP2) / double(MaxP2)
             + double((After.Values.CooldownMs - Before.Values.CooldownMs) + (After.WindupMs - Before.WindupMs))
                 / double(FMath::Max<int64>(After.Values.CooldownMs, 1));
-        const double Score = Unit * (double(Added + (bStronger ? 1 : 0)) - CostShare);
+        // Synergy with the host (the vocabulary its row and build cards share with the card, the delivery the card leans to)
+        // against piling on one host: every build card already there past two weighs the card down.
+        const FLDDemoAbilityDefinition* HostRow = Content.Abilities.FindByPredicate([Active](const FLDDemoAbilityDefinition& Row)
+            { return Row.Id == Active->DefinitionId; });
+        uint32 HostVocab = HostRow ? HostRow->VocabMask : 0u;
+        int32 OnHost = 0;
+        for (const FLDOpponentCard& Owned : Without.Cards)
+        {
+            if (Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Active->DefinitionId) { continue; }
+            const FLDDemoCardDefinition* Held = Content.Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; });
+            if (!Held || Held->Form != ELDCardForm::Build) { continue; }
+            ++OnHost;
+            HostVocab |= Held->VocabMask;
+        }
+        ELDDemoTargetMode Lean = ELDDemoTargetMode::Self;
+        const bool bLeans = HostRow && CardLean(*Definition, Lean) && Lean == HostRow->Target.Mode;
+        const double Synergy = .25 * double(FMath::Min(2, int32(FMath::CountBits64(uint64(HostVocab & Definition->VocabMask)))))
+            + (bLeans ? .5 : 0.);
+        const double Stack = .75 * double(FMath::Max(0, OnHost - 2));
+        const double Score = Unit * (double(Added + (bStronger ? 1 : 0)) - CostShare + Synergy - Stack);
         if (!bFound || Score > OutScore)
         {
             bFound = true;
@@ -2566,6 +2658,19 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
 {
     const FLDDemoContentDefinitions& Content = Catalog.Get();
     const FLDOpponentActive* Held = Self.Actives.FindByPredicate([Slot](const FLDOpponentActive& Active) { return Active.Slot == Slot; });
+    // The host terms Slot would provide on Mode: its row and the cards on it that Mode carries (a stored card that needs
+    // terms it would not provide stays stuck there too).
+    const FName ModeRow = LDProgression::CraftedRow(Content, Slot, Mode);
+    const FLDDemoAbilityDefinition* ModeAbility = Content.Abilities.FindByPredicate([&ModeRow](const FLDDemoAbilityDefinition& Row)
+        { return FName(*Row.Id) == ModeRow; });
+    TArray<const FLDDemoCardDefinition*> Moving;
+    for (const FLDOpponentCard& Owned : Self.Cards)
+    {
+        if (!Held || Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Held->DefinitionId) { continue; }
+        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; });
+        if (Card && Card->Form == ELDCardForm::Build && LDSkillCraft::Fits(Mode, *Card)) { Moving.Add(Card); }
+    }
+    const uint16 ModeTerms = ModeAbility ? LDSkillCraft::Provided(Mode, ModeAbility->Values, Moving, Held && Held->bNonAttack) : 0;
     double Score = 0;
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
@@ -2574,10 +2679,13 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
         const bool bFits = LDSkillCraft::Fits(Mode, *Card);
         if (Held && Owned.TargetKind == ELDCardTargetKind::Skill && Owned.TargetActive == Held->DefinitionId)
         {
-            // A card on this slot moves with a delivery that carries it and goes back to the library otherwise.
+            // A card on this slot moves with a delivery that carries it and goes back to the library otherwise; one that leans
+            // to Mode (CardLean) asks for it, so two of them outweigh the default's tie-break and the swap margin.
             Score += bFits ? 2. : -2.;
+            ELDDemoTargetMode Lean = ELDDemoTargetMode::Self;
+            if (bFits && LDOpponentPolicy::CardLean(*Card, Lean) && Lean == Mode) { Score += 1.; }
         }
-        else if (!Owned.IsInstalled() && bFits)
+        else if (!Owned.IsInstalled() && bFits && (Card->RequiresMask & ~ModeTerms) == 0)
         {
             // A stored card no learned skill can take now (BuildCardGain finds no host) is stuck: Mode would free it.
             FLDCardTarget Host;
@@ -2662,6 +2770,117 @@ bool SelectDelivery(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
     return false;
 }
 
+bool CardLean(const FLDDemoCardDefinition& Card, ELDDemoTargetMode& OutMode)
+{
+    using EOp = ELDDemoEffectOp;
+    static const ELDDemoTargetMode Modes[] = {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile,
+        ELDDemoTargetMode::Self, ELDDemoTargetMode::Unit};
+    int32 Votes[UE_ARRAY_COUNT(Modes)] = {};
+    for (const FLDDemoEffectDefinition& Effect : Card.Effects)
+    {
+        switch (Effect.GetOp())
+        {
+        case EOp::Zone: case EOp::ZoneDamage: case EOp::ZoneSlow: case EOp::ZoneBurn: case EOp::ZoneWet: case EOp::ZonePush:
+        case EOp::Bag: case EOp::ContactTrap:
+            ++Votes[0]; break;
+        case EOp::Flight: case EOp::ProjectilePierce: case EOp::ProjectileReturn: case EOp::WallBounce: case EOp::ProjectileFan:
+            ++Votes[1]; break;
+        case EOp::Shield: case EOp::Heal: case EOp::SelfBuff: case EOp::Dash: case EOp::DispelSlow: case EOp::Cleanse:
+            ++Votes[2]; break;
+        case EOp::Stun: case EOp::Slow: case EOp::Swap: case EOp::ChainBounce: case EOp::Tether:
+            ++Votes[3]; break;
+        default: break;
+        }
+    }
+    int32 Best = INDEX_NONE;
+    bool bTie = false;
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Modes); ++Index)
+    {
+        if (Votes[Index] == 0) { continue; }
+        if (Best == INDEX_NONE || Votes[Index] > Votes[Best]) { Best = Index; bTie = false; }
+        else if (Votes[Index] == Votes[Best]) { bTie = true; }
+    }
+    if (Best == INDEX_NONE || bTie) { return false; }
+    OutMode = Modes[Best];
+    return true;
+}
+
+bool IsSupportCard(const FLDDemoCardDefinition& Card)
+{
+    using EOp = ELDDemoEffectOp;
+    if (Card.Form != ELDCardForm::Build) { return false; }
+    bool bHelps = false;
+    for (const FLDDemoEffectDefinition& Effect : Card.Effects)
+    {
+        switch (Effect.GetOp())
+        {
+        case EOp::Damage: case EOp::ZoneDamage: case EOp::HpDamage: case EOp::Bleed: case EOp::Burn: case EOp::ZoneBurn: case EOp::Rot:
+            return false;
+        case EOp::Shield: case EOp::Heal: case EOp::SelfBuff: case EOp::Dash: case EOp::DashBack: case EOp::DispelSlow:
+        case EOp::Cleanse: case EOp::Stun: case EOp::Slow: case EOp::Pull: case EOp::Knockback: case EOp::Swap: case EOp::Tether:
+        case EOp::Wet: case EOp::Chill: case EOp::Electrify: case EOp::Zone: case EOp::ZoneSlow: case EOp::ZoneWet: case EOp::ZonePush:
+        case EOp::Bag: case EOp::ContactTrap:
+            bHelps = true;
+            break;
+        default: break;
+        }
+    }
+    return bHelps;
+}
+
+bool SelectNonAttack(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const LDProgression::FBuildContext& Context,
+    uint8& OutSlot, bool& bOutNonAttack)
+{
+    OutSlot = 0;
+    bOutNonAttack = false;
+    if (LDProgression::CommandGate(ELDBuildCommandKind::SetNonAttack, Context) != ELDGrowthReason::None) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog.Get();
+    const uint16 DamageTerm = uint16(1u << uint8(ELDSkillClause::Damage));
+    // Per held slot: its build cards, the support ones among them, and whether one needs the damage term.
+    struct FSlotCards { int32 Cards = 0; int32 Support = 0; bool bNeedsDamage = false; };
+    TArray<FSlotCards> Held;
+    Held.SetNum(Self.Actives.Num());
+    for (int32 Index = 0; Index < Self.Actives.Num(); ++Index)
+    {
+        for (const FLDOpponentCard& Owned : Self.Cards)
+        {
+            if (Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Self.Actives[Index].DefinitionId) { continue; }
+            const FLDDemoCardDefinition* Card = FindCardRow(Content, Owned.DefinitionId);
+            if (!Card || Card->Form != ELDCardForm::Build) { continue; }
+            ++Held[Index].Cards;
+            Held[Index].Support += IsSupportCard(*Card) ? 1 : 0;
+            Held[Index].bNeedsDamage |= (Card->RequiresMask & DamageTerm) != 0;
+        }
+    }
+    const auto MainlySupport = [&Held](int32 Index)
+    { return Held[Index].Cards > 0 && !Held[Index].bNeedsDamage && Held[Index].Support * 3 >= Held[Index].Cards * 2; };
+    // A slot that keeps attacking: attacking now and not about to turn 非攻击.
+    const auto Attacks = [&](int32 Index) { return !Self.Actives[Index].bNonAttack && !MainlySupport(Index); };
+    TArray<int32> Order;
+    for (int32 Index = 0; Index < Self.Actives.Num(); ++Index) { Order.Add(Index); }
+    Order.StableSort([&Self](int32 A, int32 B) { return Self.Actives[A].Slot < Self.Actives[B].Slot; });
+    const FLDGrowthBuild Build = OpponentBuild(Self, Content);
+    for (const int32 Index : Order)
+    {
+        const FLDOpponentActive& Active = Self.Actives[Index];
+        bool bOtherAttacks = false;
+        for (int32 Other = 0; Other < Self.Actives.Num(); ++Other) { bOtherAttacks |= Other != Index && Attacks(Other); }
+        const bool bChange = Active.bNonAttack
+            ? Held[Index].Cards == 0 || Held[Index].Support * 2 < Held[Index].Cards || !bOtherAttacks
+            : MainlySupport(Index) && bOtherAttacks;
+        if (!bChange) { continue; }
+        FLDGrowthBuild After;
+        TArray<uint16> Reclaimed;
+        if (LDProgression::ApplySetNonAttack(Content, Build, Active.Slot, !Active.bNonAttack, Context, After, Reclaimed)
+            != ELDGrowthReason::None)
+        { continue; }
+        OutSlot = Active.Slot;
+        bOutNonAttack = !Active.bNonAttack;
+        return true;
+    }
+    return false;
+}
+
 double PassiveGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Id, uint16 IgnoreSerial)
 {
     const FLDDemoContentDefinitions& Content = Catalog.Get();
@@ -2701,7 +2920,7 @@ double PassiveGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         FLDOpponentActiveTerms Terms;
         if (!EffectiveActive(Self, Active, Catalog, Terms, Error)) { continue; }
         bCost |= Terms.Values.MomentumCostP2 > 0;
-        for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { bAP |= Effect.APRatioBp > 0 || Effect.AdaptiveRatioBp > 0; }
+        for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { bAP |= Effect.APRatioBp > 0; }
     }
     // Each stat it raises once: ability power only for a build that scales with it, cooldown haste for one with a skill,
     // momentum regeneration for one whose skills cost momentum; every other stat serves the basic attack or the body.
@@ -2856,25 +3075,31 @@ bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot&
     }
     TArray<int64> Points;
     TArray<bool> Relevant;
-    int32 PrimaryKeystone = INDEX_NONE;
-    int32 SecondaryKeystone = INDEX_NONE;
-    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryKeystone, SecondaryKeystone, Error)) { return false; }
-    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryKeystone, SecondaryKeystone);
-    const int64 Threshold = Content.Parameters.KeystoneThresholdPoints;
-    if (Threshold <= 0)
+    int32 PrimaryStat = INDEX_NONE;
+    int32 SecondaryStat = INDEX_NONE;
+    if (!RelevantStats(Self, Catalog, Points, Relevant, PrimaryStat, SecondaryStat, Error)) { return false; }
+    ApplyGoalStat(GoalPreset(Goal), Catalog, Relevant, PrimaryStat, SecondaryStat);
+    const FLDDemoMilestoneParameters& Milestone = Content.Parameters.Milestone;
+    if (LDMilestones::Threshold(Milestone, 1) <= 0)
     {
-        Error = TEXT("The catalog has no valid keystone threshold.");
+        Error = TEXT("The catalog has no valid milestone thresholds.");
         return false;
     }
-    // Spare points per stat: past the keystone once reached; all of a stat that is neither keystone target.
+    // Spare points per stat never cost a reached milestone tier (points with cards count): a primary or secondary stat keeps
+    // every point below its top tier, any other stat keeps its reached tier and gives the rest.
+    const TArray<int64> Progress = MilestonePoints(Self, Catalog, Points);
+    TArray<int32> Tiers;
     TArray<int64> Spare;
     Spare.SetNumZeroed(Points.Num());
     int64 SpareTotal = 0;
     for (int32 Index = 0; Index < Points.Num(); ++Index)
     {
-        const bool bTarget = Index == PrimaryKeystone || Index == SecondaryKeystone;
-        const int64 Keep = Points[Index] >= Threshold ? Threshold : (bTarget ? Points[Index] : 0);
-        Spare[Index] = FMath::Clamp<int64>(Points[Index] - Keep, 0, MAX_uint8);
+        const bool bTarget = Index == PrimaryStat || Index == SecondaryStat;
+        const int32 Tier = LDMilestones::TierFor(Milestone, Progress[Index]);
+        Tiers.Add(Tier);
+        const int64 Above = Progress[Index] - LDMilestones::Threshold(Milestone, Tier);
+        const int64 Give = bTarget && Tier < LDMilestones::TopTier ? 0 : Tier > 0 ? Above : Points[Index];
+        Spare[Index] = FMath::Clamp<int64>(FMath::Min(Give, Points[Index]), 0, MAX_uint8);
         SpareTotal += Spare[Index];
     }
     // The first purchase in shop order that the spare points can fund; an unaffordable build-card offer falls through.
@@ -2885,17 +3110,17 @@ bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot&
         return false;
     }
     const int64 Gap = *Funded - Unspent;
-    // Stats short of their keystone give first, then the points past a keystone; the largest spare first in each group.
+    // Stats without a tier give first, then the points past a reached tier; the largest spare first in each group.
     Out.SetNumZeroed(Points.Num());
     int64 Left = Gap;
-    for (const bool bPastKeystone : {false, true})
+    for (const bool bPastTier : {false, true})
     {
         while (Left > 0)
         {
             int32 Best = INDEX_NONE;
             for (int32 Index = 0; Index < Points.Num(); ++Index)
             {
-                if ((Points[Index] >= Threshold) != bPastKeystone || Spare[Index] - Out[Index] <= 0) { continue; }
+                if ((Tiers[Index] > 0) != bPastTier || Spare[Index] - Out[Index] <= 0) { continue; }
                 if (Best == INDEX_NONE || Spare[Index] - Out[Index] > Spare[Best] - Out[Best]) { Best = Index; }
             }
             if (Best == INDEX_NONE) { break; }
@@ -2970,6 +3195,20 @@ bool SelectCardSwap(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
         BestStored = FMath::Max(BestStored, OpponentCardFit(Self, Catalog, Goal, Owned.DefinitionId, OutSerial));
     }
     return BestStored >= 0. && BestStored > Lowest;
+}
+
+TArray<uint16> IdleCards(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal)
+{
+    TArray<uint16> Out;
+    const FLDDemoContentDefinitions& Content = Catalog.Get();
+    for (const FLDOpponentCard& Owned : Self.Cards)
+    {
+        if (Owned.IsInstalled() || OpponentCardFit(Self, Catalog, Goal, Owned.DefinitionId) >= 0.) { continue; }
+        if (IsBuildCard(Content, Owned.DefinitionId) && SwapHostGain(Self, Catalog, Owned.DefinitionId) >= 0.) { continue; }
+        Out.Add(Owned.Serial);
+    }
+    Out.Sort();
+    return Out;
 }
 
 bool IsCaptureDefenseUrgent(const FLDCaptureUrgencyInput& Input)

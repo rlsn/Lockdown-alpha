@@ -17,15 +17,16 @@ inline constexpr TCHAR Health[]=TEXT("生命");
 inline constexpr TCHAR Momentum[]=TEXT("劲");
 inline constexpr TCHAR Combo[]=TEXT("连击");
 inline constexpr TCHAR AttackDamage[]=TEXT("攻击力");
-inline constexpr TCHAR AbilityPower[]=TEXT("法术强度");
-inline constexpr TCHAR Armor[]=TEXT("护甲");
-inline constexpr TCHAR MagicResist[]=TEXT("魔抗");
+inline constexpr TCHAR AbilityPower[]=TEXT("技能强度");
+inline constexpr TCHAR Resist[]=TEXT("抗性");
 inline constexpr TCHAR AttackSpeed[]=TEXT("攻速");
 inline constexpr TCHAR MoveSpeed[]=TEXT("移速");
 inline constexpr TCHAR Crit[]=TEXT("暴击");
 inline constexpr TCHAR Haste[]=TEXT("技能急速");
-inline constexpr TCHAR PhysicalDamage[]=TEXT("物理伤害");
-inline constexpr TCHAR MagicalDamage[]=TEXT("魔法伤害");
+inline constexpr TCHAR Damage[]=TEXT("伤害");
+// A Q/W/E slot's toggle (SetNonAttack): 攻击 deals the skill's damage, 非攻击 removes its direct damage.
+inline constexpr TCHAR Attack[]=TEXT("攻击");
+inline constexpr TCHAR NonAttack[]=TEXT("非攻击");
 inline constexpr TCHAR Experience[]=TEXT("流量");
 inline FString MaxHealth(){return FString(Health)+TEXT("上限");}
 inline FString HealthRegen(){return FString(Health)+TEXT("回复");}
@@ -351,18 +352,20 @@ inline constexpr TCHAR BlueprintExport[]=TEXT("导出文件");
 inline constexpr TCHAR BlueprintOpenFolder[]=TEXT("打开所在文件夹");
 inline constexpr TCHAR BlueprintImport[]=TEXT("导入查看");
 
-// 交互丝滑度提示与关键石名称（#331）
+// 交互丝滑度提示与属性档位名称（APP_SPEC §4）：五维各三档，按设计顺序（体格、脸皮、力道、脑力、身手）。
 inline FString DeathWorkshopPrompt(const FString& Key){return FString::Printf(TEXT("构筑 [%s]"),*Key);}
 inline constexpr TCHAR ReplacePickPrompt[]=TEXT("构筑已满，点一张已装的牌替换它");
-inline const TCHAR* KeystoneName(FName StatId)
+inline const TCHAR* MilestoneName(int32 StatIndex,int32 Tier)
 {
-    if(StatId==TEXT("stat_physique")){return TEXT("回血成盾");}
-    if(StatId==TEXT("stat_thick_skin")){return TEXT("硬骨头");}
-    if(StatId==TEXT("stat_strength")){return TEXT("破竹势");}
-    if(StatId==TEXT("stat_brains")){return TEXT("省流大师");}
-    if(StatId==TEXT("stat_agility")){return TEXT("顺步追击");}
-    return TEXT("关键石");
+    static constexpr const TCHAR* Names[5][3]={
+        {TEXT("存粮"),TEXT("回本"),TEXT("接盘")},
+        {TEXT("挨揍来劲"),TEXT("千层"),TEXT("盾在人在")},
+        {TEXT("补刀"),TEXT("抢拍"),TEXT("掏兜")},
+        {TEXT("摸底"),TEXT("分期"),TEXT("画地")},
+        {TEXT("游斗"),TEXT("里程"),TEXT("跑没影")}};
+    return StatIndex>=0&&StatIndex<5&&Tier>=1&&Tier<=3?Names[StatIndex][Tier-1]:TEXT("");
 }
+inline constexpr const TCHAR* MilestoneTierWords[]={TEXT(""),TEXT("一档"),TEXT("二档"),TEXT("三档")};
 
 inline constexpr TCHAR CopyRoomAddress[]=TEXT("复制房间地址");
 inline constexpr TCHAR RestReadyCommit[]=TEXT("准备完毕");
@@ -386,8 +389,8 @@ inline constexpr FCardKeyword CardKeywords[]={
     {TEXT("嘲讽"),TEXT("被迫攻击嘲讽者，不能施法")},
     {TEXT("击退"),TEXT("被推开一段距离，期间不能行动")},
     {TEXT("控制"),TEXT("处于定身、眩晕、沉默、缴械、嘲讽、击退中的任意一种。不含减速")},
-    {TEXT("破防"),TEXT("每层护甲和魔抗 -3，最多 5 层；新的一层刷新整组时间")},
-    {TEXT("灼烧"),TEXT("每层每秒造成魔法伤害，最多 5 层；新的一层刷新整组时间")},
+    {TEXT("破防"),TEXT("每层抗性 -3，最多 5 层；新的一层刷新整组时间")},
+    {TEXT("灼烧"),TEXT("每层每秒造成伤害，最多 5 层；新的一层刷新整组时间")},
     {TEXT("护盾"),TEXT("先于生命承受伤害，到期消失；身上只有一份，新的不弱于剩余量才替换")},
     {TEXT("吸血"),TEXT("按普攻实际造成的生命损失回复生命；多个吸血相加，最多 35%")},
     {TEXT("冻"),TEXT("攻速和移速降低；遇烫融化，遇湿冻住")},

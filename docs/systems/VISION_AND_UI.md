@@ -24,12 +24,22 @@
 - **构筑页**（`ULDWorkshop`，读模型 `LDBuildRing::Build`，绘制 `LDRingPaint`）：铺满 HUD 并叠在操作条上，只在指针下有部件或手里拿着牌时接收指针，其余位置点击穿透到世界。
   推荐位置是 `LDProgression::DefaultCardTarget`；预览与装不上的原因取 `LDHUD::CraftPreview` / `InstallFitReason`，与服务器同一条 `CheckInstall`。
   暂存、折叠、分页与页签（`ShowTab`；自动切换只在 `Present` 里按上面的规则发生）只是本页显示，不发命令；领取与重抽经 `ULDChoicesPanel` 指名批次，投送切换在详情页经 `SetDelivery`。
+  详情页投送图块右侧是该槽的攻击/非攻击图块（「攻」，非攻击时划掉），点一下经 `SetNonAttack` 切换；悬停说明取 `LDHUD::NonAttackToggle`
+  （去掉直接伤害、劲耗比例、本卡面补偿与会退回的牌），技能行在非攻击时加「非攻击」标签，技能说明按 `CraftDescription` 的非攻击结果显示。
   布局由 `ComputeLayout` 按 1080 设计像素算出，`LayoutProblems()` 报告出屏、重叠与遮挡。面板材质与 `C` 菜单同一套烟色玻璃（`Glass::Panel` / `Pill`）。
   动效只移动绘制、不移动命中框：两翼打开时从各自边缘滑入、关闭时滑回（滑回期间部件不接收指针），页签内容短促滑入淡入；
   确认后的变化由 `TrackChanges` 比对上次模型得出（技能数字、构筑数、点数、新出现或多了一份的牌），预览与确认分开画。
   牌的分组是 `LDBuildRing::ECardGroup`（元素看卡型，其余看 `Form`）；牌库的勾选只在本页，卖出与三换一经 `ULDComponentStorage::SellCards` / `TradeCards` 提交。
   关闭时（野外）画点数徽章（本人 `UnspentPoints` 上涨时从本人角色屏幕投影起飞入动效）；按住 `Details` 键（默认 `C`）时以开启瞬间的光标位置为锚点（边缘自动内收防出屏）展开五向加点快捷菜单，
-  扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`），点击经 `ULDStatBar::Allocate` 提交，服务器回执到达 `AllocationApplied` 时驱动点数跳变、进度弧推进与关键石解锁反馈；松开按键当帧立即释放命中，收束残影不阻塞世界点击。
+  扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`），点击经 `ULDStatBar::Allocate` 提交，服务器回执到达 `AllocationApplied` 时驱动点数跳变与进度弧推进（弧到三档门槛为满，`LDBuildRingModel::FView::TierPoints` 三个刻度）；松开按键当帧立即释放命中，收束残影不阻塞世界点击。
+- **属性里程碑的显示**：档名与那一句规则只由 `LDHUD::MilestoneName` / `MilestoneRule` 给出（数字读 `MILESTONE.*`），点数一律用 `LDHUD::OwnMilestonePoints`（已分配点 + 已装牌）。
+  加点悬停与预览读 `LDHUD::StatHoverPreview`（进度、将解锁、将失去）；构筑页的洗点、卸牌与右键退回会失去档位时由 `ULDWorkshop::ConfirmLoss` 要求几秒内再点一次。
+  解锁提示与左下角五维档位点由 `ULDHUD` 从本人投影的档位变化得出（`MilestoneUnlockNotices`）；对手名牌只读 `FLDObservedUnitView::MilestoneTopMask`（三档）。
+  摸底营地层只在本人 `FLDOwnerPacingView::ScoutCamps` 里（GameMode 按 `MILESTONE.ScoutRefreshSec` 刷新，只发给持有者），回本的虚血读本人 `FLDCombatOwnerView::ReclaimP2`。
+  其余战斗反馈也只读本人投影：存粮层、千层上限与盾在人在的门槛是 `FLDCombatOwnerView::StockpileShieldP2` / `ShieldCapP2` / `HoldShieldNeedP2`（`LDHUD::ShieldAside`、`ChannelShield`），
+  不到期的护盾在本人状态与公开状态里都不带到期时间；分期是 `FLDCombatEntryView::InstallmentMs`；掏兜层数是 `PickpocketTarget` / `PickpocketStacks`，只画在本帧可见的那名携带者上；
+  游斗、掏兜与接盘的一行提示由 `LDHUD::MilestoneNotices` 比对本局计数（`LeashHeldCount`、`KnockedCount`、`KnockedOffCount`、`FLDOwnerPacingView::TakeoverCount`）得出；
+  画地读 `FLDOwnerPacingView::ZoneContestMask`，由本机 `ALDGameState::ShowViewerZoneContests` 与 `ALDShowdownRingMarker::ShowSafeTint` 改圈线材质色（不动光效）；补刀从本人档位与 `MILESTONE.FinisherHPRatio` 在本地给野怪血条换色。
 - **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
   图标由 `LDHUD::ComposedIcon` 组合（配方或投送底图 + 主构筑牌徽记 + 元素角标）。
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。

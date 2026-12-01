@@ -13,7 +13,7 @@
 
 // Spec §5 N4 占座书包 (CONTENT_AND_BALANCE §4.2): a Combat-owned obstacle, not a body. It blocks bodies (a server blocker
 // and, while seen, the owning client's observation proxy) and the enemy flights that reach it; enemy flights, ground blasts,
-// channelled cones and release areas damage it. When its life runs out or it is knocked out it blows: magical damage to
+// channelled cones and release areas damage it. When its life runs out or it is knocked out it blows: damage to
 // the owner's enemies around it, with its branch terms.
 
 int64 ALDCombatDirector::RawBagDamageP2(const FLDCombatHit& Hit)
@@ -25,10 +25,8 @@ int64 ALDCombatDirector::RawBagDamageP2(const FLDCombatHit& Hit)
         return ValueP2 / 10000 * RatioBp + ValueP2 % 10000 * RatioBp / 10000;
     };
     const int64 Scale = Hit.DeliveryScaleBp > 0 ? Hit.DeliveryScaleBp : 10000;
-    const int64 AdaptiveStatP2 = Hit.SourceBonusADP2 * 14 >= Hit.SourceAPP2 * 10 ? Hit.SourceBonusADP2 : Hit.SourceAPP2;
     const int64 Raw = FMath::Max<int64>(Hit.BaseP2, 0) + ScaleTerm(Hit.SourceADP2, Hit.ADRatioBp)
-        + ScaleTerm(Hit.SourceAPP2, Hit.APRatioBp)
-        + ScaleTerm(AdaptiveStatP2, Hit.AdaptiveRatioBp);
+        + ScaleTerm(Hit.SourceAPP2, Hit.APRatioBp);
     // The package multiplier (a cordon or third-wave boost, an auto-recast share) scales the hit's own amount too.
     const int64 Package = Hit.PackageScaleBp > 0 ? Hit.PackageScaleBp : 10000;
     return ScaleTerm(ScaleTerm(FMath::Max<int64>(Raw, 0), Scale), Package);

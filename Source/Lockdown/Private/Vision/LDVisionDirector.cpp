@@ -101,6 +101,7 @@ bool SameObservedPresentation(const FLDObservedUnitView& A, const FLDObservedUni
         && (A.RecentHitAgePlusOneMs != 0) == (B.RecentHitAgePlusOneMs != 0) && A.RecentReaction == B.RecentReaction
         && A.RecentHitId == B.RecentHitId && A.CueFlags == B.CueFlags
         && A.ContenderId == B.ContenderId && A.CreatureId == B.CreatureId && A.Level == B.Level
+        && A.MilestoneTopMask == B.MilestoneTopMask
         && A.Health.CurrentP2 == B.Health.CurrentP2 && A.Health.MaxP2 == B.Health.MaxP2 && A.ShieldBar == B.ShieldBar
         && A.MomentumBar == B.MomentumBar && A.EmpowerReady == B.EmpowerReady
         && A.ActionComboStep == B.ActionComboStep
@@ -1312,7 +1313,7 @@ bool ALDVisionDirector::BeginMatch(const FLDMatchContext& InMatch, FString& Erro
     int64 CampMembers = 0;
     FLDCampRoster CampRoster;
     if (!LDCamp::BuildRoster(Loaded->Get(), *Registry->GetGeometry(), CampRoster, Error)) { return false; }
-    for (const auto& Camp : CampRoster.Camps) { CampMembers += Camp.Members.Num(); }
+    for (int32 Camp = 0; Camp < CampRoster.Camps.Num(); ++Camp) { CampMembers += CampRoster.SlotCount(Camp); }
     // The roaming dealer is independent of the authored camp roster.
     ++CampMembers;
     const int64 Contenders = Core->ReadLobby().Members.Num();
@@ -1523,6 +1524,8 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             Unit.Presentation = Body->PresentationKey;
             Unit.ContenderId = Ref.Victim.EntityId;
             Unit.Level = Facts.Level;
+            // 三档 only: the public counterplay cue (APP_SPEC §7); tiers one and two stay private.
+            Unit.MilestoneTopMask = State->BuildProjection.Milestones.TopMask();
             Unit.MomentumBar = Facts.MomentumBar;
             Unit.EmpowerReady = Facts.EmpowerReady;
             Unit.Actives = Facts.Actives;

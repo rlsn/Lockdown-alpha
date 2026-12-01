@@ -22,7 +22,8 @@ namespace
         if (Hit.CarriesElement(ELDCombatElement::Water)) { return ELDObservedProjectileLook::AreaWater; }
         if (Hit.CarriesElement(ELDCombatElement::Chill)) { return ELDObservedProjectileLook::AreaChill; }
         if (Hit.CarriesElement(ELDCombatElement::Rot)) { return ELDObservedProjectileLook::AreaRot; }
-        return Hit.DamageType==ELDDemoDamageType::Magical
+        // By source: an element reaction's area glows; every other area is plain.
+        return Hit.ReactionKind!=ELDCombatReaction::None
             ? ELDObservedProjectileLook::AreaMagic : ELDObservedProjectileLook::AreaPlain;
     }
     // The elements a flight's hit applies, packed as the cast look packs them (LDObservation::MainElementOf): the lowest is
@@ -161,7 +162,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
             // (who composes its own) reads the modules only from the authoritative release on.
             const auto& Final=State->AttributeProjection.Final;
             const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(CastContent->Get().Parameters,GrowthLevelOf(*State),
-                Final.ADP2,Final.APP2,Final.ArmorP2,Final.MagicResistP2);
+                Final.ADP2,Final.APP2,Final.ResistP2);
             InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,CastTerms.AreaBp,
                 BuildCardsOn(CastSource.DefinitionId),Threat),NowMs,Cue.ImpactAtMs);
         }
@@ -347,7 +348,7 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.Heading=FVector2D(1,0);
         Fact.Look=Zone.PulseBurnStacks>0 || Zone.BurnStacks>0 ? ELDObservedProjectileLook::AreaFire
             : Zone.bWet ? ELDObservedProjectileLook::AreaWater
-            : Zone.bDamage && Zone.DamageType==ELDDemoDamageType::Magical ? ELDObservedProjectileLook::AreaMagic
+            : Zone.bDamage ? ELDObservedProjectileLook::AreaMagic
             : ELDObservedProjectileLook::AreaPlain;
         Fact.RadiusCm=float(Zone.RadiusCm);
         Fact.WarningRemainingMs=FirstPulseAtMs>NowMs

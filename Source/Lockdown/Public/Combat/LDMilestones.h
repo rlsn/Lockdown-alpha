@@ -1,0 +1,57 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Development/LDDemoContentIds.h"
+
+struct FLDDemoContentDefinitions;
+struct FLDDemoMilestoneParameters;
+
+// The five stats in design order (体格, 脸皮, 力道, 脑力, 身手).
+enum class ELDMilestoneStat : uint8 { Physique, ThickSkin, Strength, Brains, Agility, Count };
+
+// Each stat's milestone tier, 0 (none) to 3. A higher tier holds the lower ones; falling below a threshold loses the tier.
+struct LOCKDOWN_API FLDMilestoneTiers
+{
+    uint8 Tiers[int32(ELDMilestoneStat::Count)] = {};
+
+    int32 Of(ELDMilestoneStat Stat) const { return Tiers[int32(Stat)]; }
+    bool Has(ELDMilestoneStat Stat, int32 Tier) const { return Tier > 0 && Of(Stat) >= Tier; }
+    // One bit per stat at the top tier, the only tier other contenders see.
+    uint8 TopMask() const;
+    bool operator==(const FLDMilestoneTiers& Other) const;
+    bool operator!=(const FLDMilestoneTiers& Other) const { return !(*this == Other); }
+};
+
+namespace LDMilestones
+{
+    constexpr int32 TopTier = 3;
+    constexpr int32 StatCount = int32(ELDMilestoneStat::Count);
+
+    // The projected points of each stat: allocated plus one per installed card that names the stat.
+    struct FStatPoints
+    {
+        int32 Points[StatCount] = {};
+        int32 Of(ELDMilestoneStat Stat) const { return Points[int32(Stat)]; }
+    };
+
+    LOCKDOWN_API bool StatOf(ELDDemoStatId Id, ELDMilestoneStat& Out);
+    // The catalog stat id ("stat_physique") of a stat; empty for Count.
+    LOCKDOWN_API FString StatIdOf(ELDMilestoneStat Stat);
+    LOCKDOWN_API bool StatOf(const FString& StatId, ELDMilestoneStat& Out);
+    // The points that open Tier (1..3), 0 outside.
+    LOCKDOWN_API int64 Threshold(const FLDDemoMilestoneParameters& P, int32 Tier);
+    LOCKDOWN_API int32 TierFor(const FLDDemoMilestoneParameters& P, int64 Points);
+    LOCKDOWN_API FLDMilestoneTiers TiersOf(const FLDDemoMilestoneParameters& P, const FStatPoints& Points);
+    // Adds one installed copy of a card (its stat point); false when the catalog has no such card.
+    LOCKDOWN_API bool AddCard(FStatPoints& Points, const FLDDemoContentDefinitions& Content, FName CardId);
+    // Adds allocated points of a stat id; false when the id names no stat.
+    LOCKDOWN_API bool AddAllocated(FStatPoints& Points, const FString& StatId, int32 Count);
+    // 千层: the total shield a holder may carry at this max HP and resistance.
+    LOCKDOWN_API int64 LayersCapP2(const FLDDemoMilestoneParameters& P, int64 MaxHpP2, int64 ResistP2);
+    // 分期: the cooldown added for MissingP2 momentum, before haste.
+    LOCKDOWN_API int64 InstallmentMs(const FLDDemoMilestoneParameters& P, int64 MissingP2);
+    // 游斗: the HP a camp member reaches home with when it regains at most RegainBp of MaxHpP2 (10000 = the full reset).
+    LOCKDOWN_API int64 LeashReturnHpP2(int64 HpBeforeP2, int64 MaxHpP2, int64 RegainBp);
+    // Share of a P2 amount in basis points, floored without overflow.
+    LOCKDOWN_API int64 ShareP2(int64 ValueP2, int64 Bp);
+}

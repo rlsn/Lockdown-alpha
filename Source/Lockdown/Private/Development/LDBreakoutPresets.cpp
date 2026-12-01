@@ -16,24 +16,24 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
         {{TEXT("build_heavy"), ET::Skill, 0}, {TEXT("build_tonnage"), ET::Skill, 0}, {TEXT("build_bulk"), ET::Skill, 0},
             {TEXT("build_blood_pact"), ET::Skill, 1}, {TEXT("build_gouge"), ET::Skill, 1}, {TEXT("build_hook"), ET::Skill, 2},
             {TEXT("card_thick_hide"), ET::Body}, {TEXT("card_hang_on"), ET::Body}},
-        TEXT("stat_physique"), 18});
-    Out.Last().Allocation = {{TEXT("stat_thick_skin"), 18}, {TEXT("stat_strength"), 8}, {TEXT("stat_agility"), 4}};
+        TEXT("stat_physique"), 26});
+    Out.Last().Allocation = {{TEXT("stat_thick_skin"), 13}, {TEXT("stat_strength"), 6}, {TEXT("stat_agility"), 3}};
     // 包工头 L9: Q ground 筑墙 with 再来一遍; W ground 地雷, 重击, 双摊位; E targeted 绊索; passives 大块头有威慑 and 皮糙肉厚.
     Out.Add({TEXT("breakout_foreman"), TEXT("包工头"),
         {{TEXT("craft_q_ground")}, {TEXT("craft_w_ground")}, {TEXT("craft_e_targeted")}},
         {{TEXT("build_wall"), ET::Skill, 0}, {TEXT("card_encore"), ET::Skill, 0}, {TEXT("build_mine"), ET::Skill, 1},
             {TEXT("build_heavy"), ET::Skill, 1}, {TEXT("build_double_stall"), ET::Skill, 1}, {TEXT("build_snare"), ET::Skill, 2},
             {TEXT("card_hulking_presence"), ET::Body}, {TEXT("card_thick_hide"), ET::Body}},
-        TEXT("stat_physique"), 18});
-    Out.Last().Allocation = {{TEXT("stat_thick_skin"), 18}, {TEXT("stat_strength"), 8}, {TEXT("stat_agility"), 4}};
+        TEXT("stat_physique"), 26});
+    Out.Last().Allocation = {{TEXT("stat_thick_skin"), 13}, {TEXT("stat_strength"), 6}, {TEXT("stat_agility"), 3}};
     // 拳师 L9: Q targeted 抄家伙, 打鸡血, 拆甲; W self 扎马步 and 抖一抖; E directional 快递加急; passives 千斤重锤 and 揍人续命.
     Out.Add({TEXT("breakout_boxer"), TEXT("拳师"),
         {{TEXT("craft_q_targeted")}, {TEXT("craft_w_self")}, {TEXT("craft_e_directional")}},
         {{TEXT("build_arm_up"), ET::Skill, 0}, {TEXT("build_pump"), ET::Skill, 0}, {TEXT("build_breach"), ET::Skill, 0},
             {TEXT("build_stance"), ET::Skill, 1}, {TEXT("build_shake"), ET::Skill, 1}, {TEXT("build_express"), ET::Skill, 2},
             {TEXT("card_heavy_mallet"), ET::Body}, {TEXT("card_punch_heal"), ET::Body}},
-        TEXT("stat_strength"), 18});
-    Out.Last().Allocation = {{TEXT("stat_agility"), 18}, {TEXT("stat_physique"), 8}, {TEXT("stat_thick_skin"), 4}};
+        TEXT("stat_strength"), 26});
+    Out.Last().Allocation = {{TEXT("stat_agility"), 13}, {TEXT("stat_physique"), 6}, {TEXT("stat_thick_skin"), 3}};
     return Out;
 }
 }

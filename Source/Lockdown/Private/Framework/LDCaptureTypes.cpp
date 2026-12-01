@@ -233,7 +233,7 @@ namespace
 bool ValidResultReport(const FLDResultRow& Row)
 {
     const FLDResultCombat& Combat=Row.Combat;
-    if(Combat.KeystoneMask>31||Combat.PhysicalToPlayersP2<0||Combat.MagicalToPlayersP2<0||Combat.ReactionToPlayersP2<0
+    if(Combat.HitToPlayersP2<0||Combat.ReactionToPlayersP2<0
         ||Combat.DamageTakenP2<0||Combat.ShieldAbsorbedP2<0||Combat.ShieldAbsorbedP2>Combat.DamageTakenP2
         ||Combat.HealingP2<0||Combat.RecoveryPackP2<0||Combat.RecoveryPackP2>Combat.HealingP2
         ||Combat.Reactions<0||Combat.PeakReactionP2<0

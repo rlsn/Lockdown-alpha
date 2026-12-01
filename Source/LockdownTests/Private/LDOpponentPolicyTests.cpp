@@ -198,7 +198,8 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
         LDProgression::DefaultDelivery(C.Get(), 0).IsNone() || LDProgression::DefaultDelivery(C.Get(), 1).IsNone()
         || LDProgression::DefaultDelivery(C.Get(), 2).IsNone());
 
-    // Points: first pursue the keystone matching the larger learned AD/AP damage coefficient, then balance relevant stats.
+    // Points: the primary stat (the larger learned AD/AP damage coefficient) reaches its first and second milestone tiers,
+    // then the secondary its first and second, then the primary its top tier; installed cards' points count.
     const auto& Stats = C.Get().Stats;
     if (!Test.TestTrue(TEXT("The approved catalog has the five #198 stats"), Stats.Num() == 5)) { return false; }
     const FString Physique(TEXT("stat_physique")), Skin(TEXT("stat_thick_skin")), Strength(TEXT("stat_strength")),
@@ -207,17 +208,52 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
     Spender.StatPoints = StatRows(C, {});
     Spender.UnspentPoints = 3;
     TArray<uint8> Counts;
-    bGood &= Test.TestTrue(TEXT("Without an AP active, pursue the basic-attack strength keystone"),
+    const FLDDemoMilestoneParameters& Tiers = C.Get().Parameters.Milestone;
+    const int32 T1 = int32(Tiers.Tier1Points), T2 = int32(Tiers.Tier2Points);
+    bGood &= Test.TestTrue(TEXT("Without an AP active, pursue the basic-attack strength milestone"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && Counts.Num() == Stats.Num()
         && SameCounts(ById(C, Counts), {{Strength, 3}}));
     Spender.UnspentPoints = 1;
-    bGood &= Test.TestTrue(TEXT("The preferred keystone receives the next point"),
+    bGood &= Test.TestTrue(TEXT("The primary stat receives the next point"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && Counts == TArray<uint8>({0, 0, 1, 0, 0}));
-    Spender.StatPoints = StatRows(C, {{Strength, 17}});
+    Spender.StatPoints = StatRows(C, {{Strength, T1 - 1}});
     Spender.UnspentPoints = 2;
-    bGood &= Test.TestTrue(TEXT("Reach the keystone threshold before balancing the remaining point"),
+    bGood &= Test.TestTrue(TEXT("Past the first tier the primary goes on toward its second"),
+        LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && SameCounts(ById(C, Counts), {{Strength, 2}}));
+    Spender.StatPoints = StatRows(C, {{Strength, T2 - 1}});
+    bGood &= Test.TestTrue(TEXT("At the primary's second tier the secondary takes its first tier next"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error)
         && SameCounts(ById(C, Counts), {{Physique, 1}, {Strength, 1}}));
+    Spender.StatPoints = StatRows(C, {{Physique, T2}, {Strength, T2}});
+    bGood &= Test.TestTrue(TEXT("With both second tiers held the primary pursues its top tier"),
+        LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && SameCounts(ById(C, Counts), {{Strength, 2}}));
+    // An installed card's stat point counts toward the tier: one fewer point reaches it.
+    {
+        // Every vocabulary the policy weighs a stat by (RelevantStats).
+        const uint32 Weighted = (1u << uint32(ELDCardVocab::BasicHit)) | (1u << uint32(ELDCardVocab::Combo3))
+            | (1u << uint32(ELDCardVocab::AttackSpeed)) | (1u << uint32(ELDCardVocab::Crit)) | (1u << uint32(ELDCardVocab::Dash))
+            | (1u << uint32(ELDCardVocab::DashContact)) | (1u << uint32(ELDCardVocab::MoveSpeed)) | (1u << uint32(ELDCardVocab::Reaction))
+            | (1u << uint32(ELDCardVocab::Element)) | (1u << uint32(ELDCardVocab::SkillCast)) | (1u << uint32(ELDCardVocab::MaxHP))
+            | (1u << uint32(ELDCardVocab::Heal)) | (1u << uint32(ELDCardVocab::Shield)) | (1u << uint32(ELDCardVocab::Armor));
+        const FLDDemoCardDefinition* Neutral = nullptr;
+        for (const FLDDemoCardDefinition& Row : C.Get().Cards)
+        {
+            if (!Neutral && Row.Form != ELDCardForm::Build && Row.GetStat() == ELDDemoStatId::StatStrength && (Row.VocabMask & Weighted) == 0)
+            { Neutral = &Row; }
+        }
+        if (Test.TestTrue(TEXT("The catalog has a strength card that weighs no stat"), Neutral != nullptr))
+        {
+            FLDOpponentSelf Carded = Spender;
+            FLDOpponentCard& Copy = Carded.Cards.AddDefaulted_GetRef();
+            Copy.Serial = 1;
+            Copy.DefinitionId = Neutral->Id;
+            Copy.TargetKind = ELDCardTargetKind::Body;
+            Carded.StatPoints = StatRows(C, {{Strength, T2 - 2}});
+            bGood &= Test.TestTrue(TEXT("A strength card's point completes the second tier with one allocated point"),
+                LDOpponentPolicy::AllocatePoints(Carded, C, Counts, Error)
+                && SameCounts(ById(C, Counts), {{Physique, 1}, {Strength, 1}}));
+        }
+    }
     // A crafted skill whose composed terms scale with AP (its row, or one build card installed on it) pursues brains.
     {
         FLDOpponentSelf ApSelf;
@@ -229,7 +265,7 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
             for (const FLDDemoCardDefinition& Card : C.Get().Cards)
             {
                 if (Card.Form != ELDCardForm::Build || !LDSkillCraft::Fits(Row.Target.Mode, Card)) { continue; }
-                // Up to three copies of one AP card outweigh the blank's adaptive package.
+                // Up to three copies of one AP card: the face's own skill power follows the build's lean, so the cards must lean.
                 for (uint16 Copies = 1; Copies <= 3 && !bFound; ++Copies)
                 {
                     FLDOpponentSelf Try;
@@ -245,7 +281,9 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
                     FLDOpponentActiveTerms Terms;
                     if (!LDOpponentPolicy::EffectiveActive(Try, Try.Actives[0], C, Terms, Error)) { continue; }
                     int64 AP = 0, AD = 0;
-                    for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { AP += Effect.APRatioBp; AD += Effect.ADRatioBp + Effect.AdaptiveRatioBp; }
+                    for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { AP += Effect.APRatioBp; AD += Effect.ADRatioBp; }
+                    for (const FLDDemoEffectDefinition& Effect : Row.Values.Effects)
+                    { AP -= Effect.GetOp() == ELDDemoEffectOp::Damage ? Effect.APRatioBp : 0; }
                     if (AP > AD) { ApSelf = Try; bFound = true; }
                 }
                 if (bFound) { break; }
@@ -255,12 +293,12 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
         {
             ApSelf.StatPoints = StatRows(C, {{Physique, 4}, {Skin, 3}, {Strength, 1}, {Agility, 7}});
             ApSelf.UnspentPoints = 4;
-            bGood &= Test.TestTrue(TEXT("An AP-heavy crafted skill pursues the brains keystone first"),
+            bGood &= Test.TestTrue(TEXT("An AP-heavy crafted skill pursues the brains milestone first"),
                 LDOpponentPolicy::AllocatePoints(ApSelf, C, Counts, Error) && ById(C, Counts).FindRef(Brains) == 4);
         }
     }
-    // Agility is unblocked: WantsRespec never mistakenly refunds Agility points, and basic/speed/crit cards + dual-keystone focus
-    // drive Agility + Strength all the way to both 18-point keystones instead of spreading evenly across four stats.
+    // Agility is unblocked: WantsRespec never mistakenly refunds Agility points, and basic/speed/crit cards make Agility and
+    // Strength the primary and secondary milestone stats instead of spreading evenly across four stats.
     {
         FLDOpponentSelf AgilityHolder;
         AgilityHolder.Actives = {DefaultSkill(C, 0)};
@@ -332,22 +370,22 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
                     LDOpponentPolicy::SelectCardSwap(Full, C, NAME_None, Off));
             }
         }
-        BasicArchetype.StatPoints = StatRows(C, {{Agility, 18}});
+        BasicArchetype.StatPoints = StatRows(C, {{Agility, T2}});
         BasicArchetype.UnspentPoints = 10;
         TArray<uint8> DualCounts;
-        bGood &= Test.TestTrue(TEXT("After first 18-pt Agility keystone, basic/AS archetype focuses all 10 points into 2nd keystone (Strength)"),
+        bGood &= Test.TestTrue(TEXT("With Agility at its second tier, the basic/AS archetype puts all 10 points into Strength"),
             LDOpponentPolicy::AllocatePoints(BasicArchetype, C, DualCounts, Error)
             && SameCounts(ById(C, DualCounts), {{Strength, 10}}));
-        BasicArchetype.StatPoints = StatRows(C, {{Strength, 18}});
+        BasicArchetype.StatPoints = StatRows(C, {{Strength, T2}});
         BasicArchetype.UnspentPoints = 10;
-        bGood &= Test.TestTrue(TEXT("After first 18-pt Strength keystone, basic/AS archetype focuses all 10 points into 2nd keystone (Agility)"),
+        bGood &= Test.TestTrue(TEXT("With Strength at its second tier, the basic/AS archetype puts all 10 points into Agility"),
             LDOpponentPolicy::AllocatePoints(BasicArchetype, C, DualCounts, Error)
             && SameCounts(ById(C, DualCounts), {{Agility, 10}}));
 
-        // AdaptiveRatioBp recognition: an AdaptiveRatioBp crafted skill with AP preference pursues Brains keystone.
+        // A crafted skill scales with skill power alone, so its spender pursues the Brains milestone.
         const FLDDemoAbilityDefinition* AdaptiveAb = C.Get().Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& A)
         {
-            return A.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& E) { return E.AdaptiveRatioBp > 0 && E.APRatioBp == 0; });
+            return A.Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& E) { return E.APRatioBp > 0 && E.ADRatioBp == 0; });
         });
         if (AdaptiveAb)
         {
@@ -356,7 +394,7 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
             AdaptiveSpender.StatPoints = StatRows(C, {{Brains, 2}});
             AdaptiveSpender.UnspentPoints = 5;
             TArray<uint8> AdaptiveCounts;
-            bGood &= Test.TestTrue(TEXT("AdaptiveRatioBp active recognizes existing Brains investment and focuses Brains keystone"),
+            bGood &= Test.TestTrue(TEXT("A skill-power active recognizes existing Brains investment and focuses the Brains milestone"),
                 LDOpponentPolicy::AllocatePoints(AdaptiveSpender, C, AdaptiveCounts, Error)
                 && SameCounts(ById(C, AdaptiveCounts), {{Brains, 5}}));
         }
@@ -1218,7 +1256,7 @@ bool RunProjections(FAutomationTestBase& Test)
         {FLDStatPointsValue(TEXT("stat_strength"), 2)}), C);
     bGood &= Test.TestTrue(TEXT("Own build maps through the shared attribute projection: ") + Error,
         Expected.IsSuccess() && LDOpponentFrame::ReadOwnBuild(Progression, TArray<FLDDemoStatBonus>(), C, Self, Error)
-        && Self.Attributes.ADP2 == Expected.Value->Final.ADP2 && Self.Attributes.ArmorP2 == Expected.Value->Final.ArmorP2
+        && Self.Attributes.ADP2 == Expected.Value->Final.ADP2 && Self.Attributes.ResistP2 == Expected.Value->Final.ResistP2
         && Self.Attributes.AttackSpeed.Numerator * Expected.Value->Final.AttackSpeed.Denominator
             == Expected.Value->Final.AttackSpeed.Numerator * Self.Attributes.AttackSpeed.Denominator
         && Self.BuildRevision == 9 && Self.Level == 3 && Self.UnspentPoints == 4
@@ -1239,7 +1277,7 @@ bool RunProjections(FAutomationTestBase& Test)
         bGood &= Test.TestTrue(TEXT("Ids printed in another casing map to the lowercase content ids and the same build: ") + Error,
             Expected.IsSuccess() && LDOpponentFrame::ReadOwnBuild(Cased, TArray<FLDDemoStatBonus>(), C, CasedSelf, Error)
             && CasedSelf.Actives.Num() == 1 && CasedSelf.Actives[0].DefinitionId == TEXT("craft_q_targeted")
-            && CasedSelf.Attributes.ADP2 == Expected.Value->Final.ADP2 && CasedSelf.Attributes.ArmorP2 == Expected.Value->Final.ArmorP2);
+            && CasedSelf.Attributes.ADP2 == Expected.Value->Final.ADP2 && CasedSelf.Attributes.ResistP2 == Expected.Value->Final.ResistP2);
     }
     {
         // Packaged-casing variants: canonical ids reach the same catalog entries and make exactly the canonical decisions.
@@ -2631,31 +2669,32 @@ bool RunShopBuy(FAutomationTestBase& Test)
     Cards.Self.Shop.Slots[1].bSold = true;
     bGood &= Test.TestFalse(TEXT("Nothing affordable left: no purchase"), LDOpponentPolicy::SelectShopBuy(Cards.Self, C, NAME_None, Slot));
     // B02 A13: short of the skill point with nothing else affordable, the AI takes spare points back to buy it (the shop
-    // step then buys), never a keystone's points.
+    // step then buys), never the points of a reached milestone tier.
     const FString Strength(TEXT("stat_strength"));
     auto Funded = Mid;
     Funded.Self.UnspentPoints = Terms.SkillPointPrice - 2;
-    Funded.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{Strength, int32(C.Get().Parameters.KeystoneThresholdPoints) + 3}});
+    const int32 TopPoints = int32(C.Get().Parameters.Milestone.Tier3Points);
+    Funded.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{Strength, TopPoints + 3}});
     TArray<uint8> Counts;
     FString Why;
     const int32 StrengthIndex = C.Get().StatsInDesignOrder().IndexOfByPredicate(
         [&Strength](const FLDDemoStatDefinition* Stat) { return Stat->Id == Strength; });
-    bGood &= Test.TestTrue(TEXT("Spare points past the strength keystone fund the build-card offer: ") + Why,
+    bGood &= Test.TestTrue(TEXT("Spare points past the strength top tier fund the build-card offer: ") + Why,
         LDOpponentPolicy::ShopRespecPoints(Funded.Self, C, NAME_None, Counts, Why) && Counts.IsValidIndex(StrengthIndex)
         && Counts[StrengthIndex] == 2 && Algo::Accumulate(Counts, 0) == 2);
     FLDOpponentPolicyState FundedState;
     const FLDOpponentDecision Funding = LDOpponentPolicy::Decide(Funded, C, FundedState);
     bGood &= Test.TestTrue(TEXT("The rest decision sends those single points back"),
         Funding.Build.Kind == ELDOpponentBuildKind::Respec && Funding.Build.PointCounts == Counts);
-    auto Keystone = Funded;
-    Keystone.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{Strength, int32(C.Get().Parameters.KeystoneThresholdPoints)}});
-    bGood &= Test.TestFalse(TEXT("A keystone's points never fund a purchase"),
-        LDOpponentPolicy::ShopRespecPoints(Keystone.Self, C, NAME_None, Counts, Why));
+    auto Reached = Funded;
+    Reached.Self.StatPoints = LDOpponentPolicyTests::StatRows(C, {{Strength, TopPoints}});
+    bGood &= Test.TestFalse(TEXT("A reached tier's points never fund a purchase"),
+        LDOpponentPolicy::ShopRespecPoints(Reached.Self, C, NAME_None, Counts, Why));
     // Spare points short of the build-card offer still fund a wanted card further down the shop order.
     auto CardOnly = Mid;
     CardOnly.Self.UnspentPoints = 0;
     CardOnly.Self.StatPoints = LDOpponentPolicyTests::StatRows(C,
-        {{Strength, int32(C.Get().Parameters.KeystoneThresholdPoints) + int32(Terms.CardPrice)}});
+        {{Strength, TopPoints + int32(Terms.CardPrice)}});
     bGood &= Test.TestTrue(TEXT("Spare points short of the build-card offer fund a wanted card: ") + Why,
         Terms.CardPrice < Terms.SkillPointPrice
         && LDOpponentPolicy::ShopRespecPoints(CardOnly.Self, C, NAME_None, Counts, Why) && Counts.IsValidIndex(StrengthIndex)
@@ -3269,7 +3308,7 @@ bool FLDDemoOpponentBreakoutGoalTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Another match can give a seat another goal when there are several"), bRotates == (GoalCount > 1));
     TestTrue(TEXT("A zero chance draws no goal"), LDOpponentPolicy::DrawBreakoutGoal(Roster[0], 3, Roster, FLDDemoAIParameters()).IsNone());
 
-    // 血牛: physique 18 is its stat.
+    // 血牛: physique is its stat.
     const FName BloodBull(TEXT("breakout_blood_bull"));
     FString Error;
     const FString Skin(TEXT("stat_physique")), Strength(TEXT("stat_strength"));
@@ -3278,7 +3317,7 @@ bool FLDDemoOpponentBreakoutGoalTest::RunTest(const FString& Parameters)
     Spender.StatPoints = StatRows(C, {});
     Spender.UnspentPoints = 3;
     TArray<uint8> Counts;
-    TestTrue(TEXT("The goal stat is the primary keystone"),
+    TestTrue(TEXT("The goal stat is the primary milestone stat"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error, BloodBull) && ById(C, Counts).FindRef(Skin) == 3);
     Spender.StatPoints = StatRows(C, {{Skin, 6}});
     TestFalse(TEXT("Points in the goal stat are never refunded"), LDOpponentPolicy::WantsRespec(Spender, C, Error, BloodBull));
@@ -4018,6 +4057,189 @@ bool FLDDemoOpponentSwapSettlesTest::RunTest(const FString& Parameters)
     }
     bGood &= TestTrue(FString::Printf(TEXT("The sweep covers build card and passive pairs and real swaps (%d pairs, %d swaps)"), Pairs, Swaps),
         Pairs > 0 && Swaps > 0);
+    return bGood;
+}
+
+// AI build depth: a slot's 卡面 follows the lean of the cards on it; a slot of mainly support cards turns 非攻击 while another
+// slot attacks (and back when that no longer holds); a new build card spreads to another slot past two on one; idle library
+// cards go three for a build-card offer or are sold in a rest; each step is the player's command under the same gates.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentBuildDepthTest, "Lockdown.Rules.DemoOpponentPolicy.BuildDepth",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EMode = ELDDemoTargetMode;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoContentDefinitions& Content = C.Get();
+    FString Error;
+    const auto Card = [&C, &Error](const TCHAR* Id)
+    {
+        const FLDDemoCardDefinition* Found = nullptr;
+        return C.FindCardByName(FName(Id), Found, Error) ? Found : nullptr;
+    };
+    const auto ModeOf = [&C](const FString& Id)
+    {
+        const FLDDemoAbilityDefinition* Found = nullptr;
+        FString Ignored;
+        return C.FindAbility(Id, Found, Ignored) && Found ? Found->Target.Mode : EMode::DirectionCone;
+    };
+    const FString QUnit = LDProgression::CraftedRow(Content, 0, EMode::Unit).ToString();
+    const FString WGround = LDProgression::CraftedRow(Content, 1, EMode::GroundPoint).ToString();
+    const FString EFlight = LDProgression::CraftedRow(Content, 2, EMode::DirectionProjectile).ToString();
+    const FLDDemoCardDefinition* Fire = Card(TEXT("build_ground_fire"));
+    const FLDDemoCardDefinition* Puddle = Card(TEXT("build_puddle"));
+    const FLDDemoCardDefinition* Guard = Card(TEXT("build_guard"));
+    const FLDDemoCardDefinition* Mend = Card(TEXT("build_mend"));
+    const FLDDemoCardDefinition* Blaze = Card(TEXT("build_blaze"));
+    const FLDDemoCardDefinition* Spark = Card(TEXT("build_spark"));
+    if (!TestTrue(TEXT("The approved catalog holds the deliveries and cards"), !QUnit.IsEmpty() && !WGround.IsEmpty() && !EFlight.IsEmpty()
+        && Fire && Puddle && Guard && Mend && Blaze && Spark)) { return false; }
+
+    // The leans and the support cards.
+    EMode Lean = EMode::DirectionCone;
+    bool bGood = TestTrue(TEXT("A zone card leans to 投掷"), LDOpponentPolicy::CardLean(*Fire, Lean) && Lean == EMode::GroundPoint);
+    bGood &= TestTrue(TEXT("A shield card leans to 自身"), LDOpponentPolicy::CardLean(*Guard, Lean) && Lean == EMode::Self);
+    bGood &= TestTrue(TEXT("Shield and heal cards are support, a damage card is not"),
+        LDOpponentPolicy::IsSupportCard(*Guard) && LDOpponentPolicy::IsSupportCard(*Mend) && !LDOpponentPolicy::IsSupportCard(*Blaze));
+
+    // 卡面 by lean: two zone cards on the 锁定 Q move it to 投掷; one is no clear gain.
+    FLDOpponentSelf Self;
+    Self.Level = 5;
+    Self.CardCapacity = 9;
+    Self.Actives = {Active(*QUnit, 0), Active(*WGround, 1), Active(*EFlight, 2)};
+    Self.Cards = {InstalledOn(1, Fire->Id, QUnit), InstalledOn(2, Puddle->Id, QUnit)};
+    uint8 Slot = 0xFF;
+    FString Row;
+    bGood &= TestTrue(TEXT("Two zone cards move Q to 投掷"), LDOpponentPolicy::SelectDelivery(Self, C, false, true, Slot, Row)
+        && Slot == 0 && ModeOf(Row) == EMode::GroundPoint);
+    Self.Cards = {InstalledOn(1, Fire->Id, QUnit)};
+    bGood &= TestFalse(TEXT("One zone card is no clear gain"), LDOpponentPolicy::SelectDelivery(Self, C, false, true, Slot, Row));
+    Self.Cards = {InstalledOn(1, Guard->Id, EFlight), InstalledOn(2, Mend->Id, EFlight)};
+    bGood &= TestTrue(TEXT("A shield and a heal move E to 自身"), LDOpponentPolicy::SelectDelivery(Self, C, false, true, Slot, Row)
+        && Slot == 2 && ModeOf(Row) == EMode::Self);
+
+    // 非攻击: the support E turns 非攻击 in a rest while Q attacks, never on the field.
+    LDProgression::FBuildContext Rest, Field;
+    Rest.Stage = LDProgression::EMatchStage::Rest;
+    Rest.LifePhase = ELDLifePhase::Alive;
+    Field.Stage = LDProgression::EMatchStage::Live;
+    Field.LifePhase = ELDLifePhase::Alive;
+    Self.Cards.Add(InstalledOn(3, Blaze->Id, QUnit));
+    bool bNonAttack = false;
+    bGood &= TestTrue(TEXT("A slot of support cards turns 非攻击 while another attacks"),
+        LDOpponentPolicy::SelectNonAttack(Self, C, Rest, Slot, bNonAttack) && Slot == 2 && bNonAttack);
+    bGood &= TestFalse(TEXT("A living contender on the field does not switch"), LDOpponentPolicy::SelectNonAttack(Self, C, Field, Slot, bNonAttack));
+    FLDOpponentSelf Alone = Self;
+    Alone.Actives = {Active(*EFlight, 2)};
+    Alone.Cards = {InstalledOn(1, Guard->Id, EFlight), InstalledOn(2, Mend->Id, EFlight)};
+    bGood &= TestFalse(TEXT("The only skill keeps attacking"), LDOpponentPolicy::SelectNonAttack(Alone, C, Rest, Slot, bNonAttack));
+    FLDOpponentSelf Quiet = Self;
+    Quiet.Actives[2].bNonAttack = true;
+    bGood &= TestFalse(TEXT("A 非攻击 support slot stays"), LDOpponentPolicy::SelectNonAttack(Quiet, C, Rest, Slot, bNonAttack));
+    Quiet.Cards = {InstalledOn(1, Guard->Id, EFlight), InstalledOn(2, Blaze->Id, EFlight), InstalledOn(3, Blaze->Id, EFlight),
+        InstalledOn(4, Blaze->Id, QUnit)};
+    bGood &= TestTrue(TEXT("A 非攻击 slot whose cards turned to damage attacks again"),
+        LDOpponentPolicy::SelectNonAttack(Quiet, C, Rest, Slot, bNonAttack) && Slot == 2 && !bNonAttack);
+    // The production step sends it once the delivery change is spent.
+    FLDOpponentDecisionFrame Frame;
+    if (!BaseFrame(*this, C, Frame)) { return false; }
+    Frame.Public.Phase = ELDMatchPhase::Rest;
+    Frame.Public.Timeline.Stage = ELDMatchStage::Rest;
+    Frame.Public.Timeline.Step = ELDRestStep::Build;
+    Frame.Public.Timeline.RestIndex = 1;
+    Frame.Self.Level = 5;
+    Frame.Self.CardCapacity = 9;
+    Frame.Self.UnspentPoints = 0;
+    Frame.Self.Actives = Self.Actives;
+    Frame.Self.Cards = Self.Cards;
+    FLDOpponentPolicyState State;
+    State.DeliverySwapRest = 2;
+    FLDOpponentBuildIntent Intent;
+    bGood &= TestTrue(TEXT("The build step sends SetNonAttack"), LDOpponentPolicy::DecideFollowUpBuild(Frame, C, State, Intent)
+        && Intent.Kind == ELDOpponentBuildKind::SetNonAttack && Intent.Slot == 2 && Intent.bNonAttack);
+
+    // Spread: past two cards on Q a new build card goes on another slot.
+    FLDOpponentSelf Spread;
+    Spread.Level = 5;
+    Spread.CardCapacity = 9;
+    Spread.Actives = {Active(*QUnit, 0), Active(*WGround, 1), Active(*EFlight, 2)};
+    for (uint16 Serial = 1; Serial <= 4; ++Serial) { Spread.Cards.Add(InstalledOn(Serial, Blaze->Id, QUnit)); }
+    FLDCardTarget Target;
+    bGood &= TestTrue(TEXT("A new build card goes on another slot than the crowded Q"),
+        LDOpponentPolicy::CardTarget(Spread, C, Spark->Id, Target) && Target.Kind == ELDCardTargetKind::Skill
+        && Target.Active != FName(*QUnit));
+
+    // Idle library cards: three that no skill takes (they need a bag) are traded; two are sold in a rest, kept in the death wait.
+    const TCHAR* NeedsBag[] = {TEXT("build_rogue_works"), TEXT("build_deflector"), TEXT("build_slide_bag")};
+    FLDOpponentSelf Idle;
+    Idle.Level = 5;
+    Idle.CardCapacity = 9;
+    Idle.Actives = {Active(*QUnit, 0)};
+    for (uint16 Serial = 1; Serial <= 3; ++Serial)
+    {
+        const FLDDemoCardDefinition* Stuck = Card(NeedsBag[Serial - 1]);
+        if (!TestNotNull(FString::Printf(TEXT("The catalog holds %s"), NeedsBag[Serial - 1]), Stuck)) { return false; }
+        Idle.Cards.Add(Stored(Serial, Stuck->Id));
+    }
+    bGood &= TestTrue(TEXT("Cards no skill or delivery change can take are idle"),
+        LDOpponentPolicy::IdleCards(Idle, C) == TArray<uint16>({1, 2, 3}));
+    FLDOpponentSelf Usable = Idle;
+    Usable.Cards.Add(Stored(4, Blaze->Id));
+    bGood &= TestFalse(TEXT("A card with a place is not idle"), LDOpponentPolicy::IdleCards(Usable, C).Contains(4));
+    Frame.Self.Actives = Idle.Actives;
+    Frame.Self.Cards = Idle.Cards;
+    State = FLDOpponentPolicyState();
+    bGood &= TestTrue(TEXT("Three idle cards are traded for a build-card offer"), LDOpponentPolicy::DecideFollowUpBuild(Frame, C, State, Intent)
+        && Intent.Kind == ELDOpponentBuildKind::TradeCards && Intent.Serials == TArray<uint16>({1, 2, 3}));
+    Frame.Self.Cards.SetNum(2);
+    State = FLDOpponentPolicyState();
+    bGood &= TestTrue(TEXT("Two idle cards are sold in a rest"), LDOpponentPolicy::DecideFollowUpBuild(Frame, C, State, Intent)
+        && Intent.Kind == ELDOpponentBuildKind::SellCard && Intent.Serials == TArray<uint16>({1, 2}));
+    FLDOpponentDecisionFrame Waiting = Frame;
+    Waiting.Public.Phase = ELDMatchPhase::Development;
+    Waiting.Public.Timeline.Stage = ELDMatchStage::Field;
+    Waiting.Self.Phase = ELDLifePhase::Dead;
+    State = FLDOpponentPolicyState();
+    const bool bWaitingStep = LDOpponentPolicy::DecideFollowUpBuild(Waiting, C, State, Intent);
+    bGood &= TestTrue(TEXT("and kept in the death wait"), !bWaitingStep
+        || (Intent.Kind != ELDOpponentBuildKind::SellCard && Intent.Kind != ELDOpponentBuildKind::TradeCards));
+
+    // The intents become the player's commands.
+    FLDProgressionView Progression;
+    Progression.bValid = true;
+    for (const FLDOpponentCard& Owned : Idle.Cards)
+    {
+        FLDCardInstanceView& View = Progression.Cards.AddDefaulted_GetRef();
+        View.Serial = Owned.Serial;
+        View.DefinitionId = FName(*Owned.DefinitionId);
+    }
+    FLDActiveSlotView& Held = Progression.Actives.AddDefaulted_GetRef();
+    Held.DefinitionId = FName(*QUnit);
+    Held.Slot = 0;
+    FLDOpponentBuildIntent Trade;
+    Trade.Kind = ELDOpponentBuildKind::TradeCards;
+    Trade.Serials = {1, 2, 3};
+    FLDBuildCommand Command;
+    bGood &= TestTrue(TEXT("TradeCards carries its three library cards"), LDOpponentRequests::BuildCommand(Trade, Progression, C, 9, Command, Error)
+        && Command.Kind == ELDBuildCommandKind::TradeCards && Command.Serials == Trade.Serials);
+    Trade.Serials = {1, 1, 2};
+    bGood &= TestFalse(TEXT("A repeated card is refused"), LDOpponentRequests::BuildCommand(Trade, Progression, C, 10, Command, Error));
+    FLDOpponentBuildIntent Sell;
+    Sell.Kind = ELDOpponentBuildKind::SellCard;
+    Sell.Serials = {2};
+    bGood &= TestTrue(TEXT("SellCard carries its library card"), LDOpponentRequests::BuildCommand(Sell, Progression, C, 11, Command, Error)
+        && Command.Kind == ELDBuildCommandKind::SellCard && Command.Serials == Sell.Serials);
+    FLDOpponentBuildIntent Toggle;
+    Toggle.Kind = ELDOpponentBuildKind::SetNonAttack;
+    Toggle.Slot = 0;
+    Toggle.bNonAttack = true;
+    bGood &= TestTrue(TEXT("SetNonAttack carries its slot and toggle"), LDOpponentRequests::BuildCommand(Toggle, Progression, C, 12, Command, Error)
+        && Command.Kind == ELDBuildCommandKind::SetNonAttack && Command.Slot == 0 && Command.bNonAttack);
+    Toggle.Slot = 1;
+    bGood &= TestFalse(TEXT("A slot the view does not hold is refused"), LDOpponentRequests::BuildCommand(Toggle, Progression, C, 13, Command, Error));
     return bGood;
 }
 

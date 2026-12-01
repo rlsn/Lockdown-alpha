@@ -2,6 +2,7 @@
 #include "Core/LDLog.h"
 #include "World/LDCampMember.h"
 #include "World/LDCampDecision.h"
+#include "World/LDFieldPacing.h"
 #include "World/LDSpawnPlacement.h"
 #include "Character/LDCharacterMovementComponent.h"
 #include "Combat/LDCombatDirector.h"
@@ -646,7 +647,7 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
     const double DeadEndSeconds = double(Parameters.CampReturnDeadEndMs) / 1000.;
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
     {
-        const FLDCampSpec& Spec = State.GetRoster()->Camps[Camp];
+        const FLDCampSpec& Spec = State.Lineup(Camp);
         for (int32 Slot = 0; Slot < Spec.Members.Num(); ++Slot)
         {
             const FLDCampMemberState& Member = State.FindCamp(Camp)->Members[Slot];
@@ -1013,7 +1014,7 @@ bool ALDCampDirector::ConsumeMemberDeath(const FLDCommittedDeath& Fact, const FL
     Motion.Remove(Entity);
     Returns.Remove(Entity);
     Stranded.Remove(Entity);
-    const FLDCampSpec& Spec = State.GetRoster()->Camps[Camp];
+    const FLDCampSpec& Spec = State.Lineup(Camp);
     FVector LastFootCm = Spec.AnchorCm;
     if (ALDCampMemberCharacter* Body = Bodies.FindRef(Entity).Get())
     {
@@ -1039,10 +1040,30 @@ bool ALDCampDirector::ConsumeMemberDeath(const FLDCommittedDeath& Fact, const FL
     return true;
 }
 
+void ALDCampDirector::ReadScoutCamps(TArray<FLDScoutCampView>& Out) const
+{
+    Out.Reset();
+    const ALDGameMode* Mode = AuthorityMode();
+    if (!State.IsActive() || !Mode || !Mode->Combat) { return; }
+    for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
+    {
+        const FLDCampGroupState* Group = State.FindCamp(Camp);
+        if (!Group) { continue; }
+        TArray<LDFieldPacing::FScoutMember> Members;
+        for (const FLDCampMemberState& Member : Group->Members)
+        {
+            FLDCombatBodyRead Read;
+            if (!Member.bAlive || !Mode->Combat->ReadCombatBody(Member.Body, Read)) { continue; }
+            Members.Add({true, Read.HPP2, Read.MaxHPP2, Member.Brain.Phase == ELDCampBrainPhase::Engaged});
+        }
+        Out.Add(LDFieldPacing::ScoutCamp(State.Lineup(Camp).CampId, Members));
+    }
+}
+
 bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     ALDGameMode* Mode = AuthorityMode();
-    const FLDCampSpec& Spec = State.GetRoster()->Camps[Camp];
+    const FLDCampSpec& Spec = State.Lineup(Camp);
     const FLDCombatBodyRef Ref = State.FindCamp(Camp)->Members[Slot].Body;
     double Arrival = 0;
     if (!CampPositiveCm(Content->Get().Parameters.CampResetArrivalRadiusCm, Arrival))
@@ -1079,6 +1100,14 @@ bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePer
     Input.bInPlace = bInPlace;
     Input.ExpectedResourceRevision = Body.ResourceRevision;
     Input.ExpectedStateRevision = Body.StateRevision;
+    // 游斗: a member that a holder of the agility milestone fought returns with at most its share of HP regained.
+    TArray<FGuid> LeashHolders;
+    Input.RegainBp = Mode->Combat->LeashRegainBp(State.FindCamp(Camp)->Members[Slot].HostileSources, &LeashHolders);
+    if (!LeashHolders.IsEmpty())
+    {
+        UE_LOG(LogLDWorld, Log, TEXT("LD_MILESTONE_LEASH camp=%s slot=%d holder=%s hp=%s"), *Spec.CampId.ToString(), Slot,
+            *LDLog::Id(LeashHolders[0]), *LDLog::P2(Body.HPP2));
+    }
     FLDCampResetPrepareResult Prepared = Mode->Combat->PrepareCampReset(Input, Permit);
     if (!Prepared.bAlreadyApplied)
     {
@@ -1090,6 +1119,12 @@ bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePer
             return true;
         }
         Mode->Combat->ApplyCampReset(MoveTemp(Prepared.Value.GetValue()), Permit);
+        // The holders hear of a member that reached home short of its HP.
+        FLDCombatBodyRead After;
+        if (!LeashHolders.IsEmpty() && Mode->Combat->ReadCombatBody(Ref, After) && After.HPP2 < After.MaxHPP2)
+        {
+            Mode->Combat->NoteLeashHeld(LeashHolders);
+        }
     }
     if (!State.CompleteReset(Key, Mode->GetAuthorityNowSeconds(), Error)) { return false; }
     StopMotion(Ref.Victim.EntityId);
@@ -1329,22 +1364,26 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
 {
     bBlocked = false;
     ALDGameMode* Mode = AuthorityMode();
-    const FLDCampSpec& Spec = State.GetRoster()->Camps[Camp];
     FCollisionShape Capsule;
-    // One independent draw per tier pool; a blocked retry keeps the pending draw, so it consumes no new numbers.
-    TArray<FName> Selected;
-    TArray<int32> Draw;
-    if (State.FindCamp(Camp)->PendingSpecies.IsEmpty())
-    {
-        for (const FLDCampSpeciesPool& Pool : Spec.Pools) { Draw.Add(SpeciesRandom.RandRange(0, Pool.Species.Num() - 1)); }
-    }
-    else { Draw.SetNumZeroed(Spec.Pools.Num()); }
-    if (!State.SelectSpecies(Camp, Draw, Selected, Error)) { return false; }
     if (!Mode || !ULDMapRegistry::ContentCapsule(*Content, Capsule, Error))
     {
         if (Error.IsEmpty()) { Error = TEXT("Camp spawn needs the core and the approved monster."); }
         return false;
     }
+    // App Spec §5: the whole group stands as the lineup of the field segment of this spawn moment (an Elite or Ancient
+    // camp as a High camp before its tier opens), like its growth stage.
+    const uint8 Segment = LDCampGrowth::FieldSegment(Content->Get().Parameters, Mode->GetFieldNowMs());
+    // One independent draw per tier pool; a blocked retry keeps the pending draw, so it consumes no new numbers.
+    TArray<FName> Selected;
+    TArray<int32> Draw;
+    if (State.FindCamp(Camp)->PendingSpecies.IsEmpty())
+    {
+        for (const FLDCampSpeciesPool& Pool : State.GetRoster()->Lineup(Camp, Segment).Pools)
+        { Draw.Add(SpeciesRandom.RandRange(0, Pool.Species.Num() - 1)); }
+    }
+    else { Draw.SetNumZeroed(State.Lineup(Camp).Pools.Num()); }
+    if (!State.SelectSpecies(Camp, Segment, Draw, Selected, Error)) { return false; }
+    const FLDCampSpec& Spec = State.Lineup(Camp);
     // Spec §11.2: each High, Elite or Ancient spawn may carry one affix (overtime day: every camp works overtime). It is drawn
     // first because the teambuild affix decides whether the reserved last slot spawns.
     const int64 AffixRoll = SpeciesRandom.RandRange(0, 9999);
@@ -1422,9 +1461,9 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
         Motion.Add(Refs[Slot].Victim.EntityId, {});
         Spawned[Slot]->SetActorHiddenInGame(false);
     }
-    UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_SPAWN camp=%s generation=%u members=%d life=%u stage=%u affix=%s at=%.3f"),
+    UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_SPAWN camp=%s generation=%u members=%d life=%u stage=%u tier=%u affix=%s at=%.3f"),
         *Spec.CampId.ToString(), State.FindCamp(Camp)->Generation, Spawned.Num(), Refs[0].Victim.Life, uint32(Stage),
-        LDPacing::AffixId(Affix), Mode->GetAuthorityNowSeconds());
+        uint32(Spec.Tier), LDPacing::AffixId(Affix), Mode->GetAuthorityNowSeconds());
     Error.Reset();
     return true;
 }

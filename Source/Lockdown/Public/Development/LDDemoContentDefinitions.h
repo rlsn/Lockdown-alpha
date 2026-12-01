@@ -156,6 +156,51 @@ struct FLDDemoObjectiveParameters
     UPROPERTY() int32 ArenaPoints = 0;
 };
 
+// The stat milestones (GROWTH.MilestoneTier<n>Points, MILESTONE.*): one stat's projected points (allocated plus installed
+// cards) at or above TierPoints[n] open tier n+1 of that stat; every tier rule reads the numbers below.
+USTRUCT()
+struct FLDDemoMilestoneParameters
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int64 Tier1Points = 0;
+    UPROPERTY() int64 Tier2Points = 0;
+    UPROPERTY() int64 Tier3Points = 0;
+    // 存粮: the overflow shield caps at this share of max HP and lasts until broken.
+    UPROPERTY() int64 StockpileShieldMaxHPBp = 0;
+    // 挨揍来劲: each damage taken grants this share of MOMENTUM.BasicPerRefInterval, at most once per interval.
+    UPROPERTY() int64 DamagedMomentumBp = 0;
+    UPROPERTY() int64 DamagedMomentumIntervalMs = 0;
+    // 补刀: a basic attack on a monster below this share of its max HP always crits.
+    UPROPERTY() int64 FinisherHPBp = 0;
+    // 摸底: the camp layer refreshes this often.
+    UPROPERTY() int64 ScoutRefreshMs = 0;
+    // 游斗: a camp member that leashed away from the holder returns home with at most this share of max HP regained.
+    UPROPERTY() int64 LeashRegainBp = 0;
+    // 回本: HP paid stays as reclaimable HP this long.
+    UPROPERTY() int64 ReclaimMs = 0;
+    // 千层: shields never expire; their total caps at max HP x min(LayersCapMaxBp, LayersCapBaseBp + LayersCapPerResistBp x resistance).
+    UPROPERTY() int64 LayersCapBaseBp = 0;
+    UPROPERTY() int64 LayersCapPerResistBp = 0;
+    UPROPERTY() int64 LayersCapMaxBp = 0;
+    // 分期: each missing momentum point adds this many ms of cooldown (before haste).
+    UPROPERTY() int64 InstallmentMsPerMomentum = 0;
+    // 里程: every MileageDistanceCm moved cuts the dash cooldown by MileageCooldownCutMs.
+    UPROPERTY() FLDDemoRational MileageDistanceCm;
+    UPROPERTY() int64 MileageCooldownCutMs = 0;
+    // 接盘: the killer of a contender inside a circle takes this share of the victim's unfinished spray.
+    UPROPERTY() int64 TakeoverSprayBp = 0;
+    // 盾在人在: a shield of at least this share of max HP keeps a hard control from breaking spray and delivery.
+    UPROPERTY() int64 HoldShieldMaxHPBp = 0;
+    // 掏兜: PickpocketStacks third-step basic hits on a carrier, each within PickpocketWindowMs of the last, knock his emblem
+    // down; he cannot pick it up for PickpocketRegrabMs.
+    UPROPERTY() int64 PickpocketStacks = 0;
+    UPROPERTY() int64 PickpocketWindowMs = 0;
+    UPROPERTY() int64 PickpocketRegrabMs = 0;
+    // 跑没影: a carrier's public marker shows where he stood this long ago.
+    UPROPERTY() int64 GhostDelayMs = 0;
+};
+
 // Spec §11.1 (P6) daily modifiers (今日热点): Count of the twelve are drawn each match; these are their numbers.
 USTRUCT()
 struct FLDDemoDailyParameters
@@ -420,6 +465,22 @@ struct FLDDemoEmpowerParameters
     UPROPERTY() int64 ChillRootMs = 0;
 };
 
+// SKILL.NonAttack*: a Q/W/E slot set to 非攻击 (LDSkillCraft::ApplyNonAttack/AddNonAttack). CostBp is the share of the
+// composed momentum cost it pays; the others are the additive deltas of its delivery: a Unit's cast range, a
+// DirectionProjectile's cast range and flight speed, a GroundPoint's area, a Self skill's shield, heal and self_buff stats.
+USTRUCT()
+struct FLDDemoNonAttackParameters
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int64 CostBp = 0;
+    UPROPERTY() int64 UnitRangeBp = 0;
+    UPROPERTY() int64 DirectionRangeBp = 0;
+    UPROPERTY() int64 DirectionSpeedBp = 0;
+    UPROPERTY() int64 GroundAreaBp = 0;
+    UPROPERTY() int64 SelfGainBp = 0;
+};
+
 USTRUCT()
 struct FLDDemoContentParameters
 {
@@ -428,8 +489,7 @@ struct FLDDemoContentParameters
     UPROPERTY() FLDDemoP2Bounds MaxHP;
     UPROPERTY() FLDDemoP2Bounds AD;
     UPROPERTY() FLDDemoP2Bounds AP;
-    UPROPERTY() FLDDemoP2Bounds Armor;
-    UPROPERTY() FLDDemoP2Bounds MagicResist;
+    UPROPERTY() FLDDemoP2Bounds Resist;
     UPROPERTY() FLDDemoRateBounds HPRegen;
     UPROPERTY() FLDDemoRationalBounds AttackSpeed;
     UPROPERTY() int64 AttackSpeedPerLevelBp = 0;
@@ -438,6 +498,7 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CooldownHasteBaseP2 = 0;
     // G(L) = 1 + SkillGrowthPerLevelBp x (L - 1).
     UPROPERTY() int64 SkillGrowthPerLevelBp = 0;
+    UPROPERTY() FLDDemoNonAttackParameters NonAttack;
     UPROPERTY() FLDDemoSkillRankParameters SkillRanks;
     UPROPERTY() FLDDemoMomentumParameters Momentum;
     UPROPERTY() FLDDemoComboParameters Combo;
@@ -515,6 +576,10 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CampGrowthAttackPerStageBp = 0;
     UPROPERTY() int64 CampGrowthResistPerStageP2 = 0;
     UPROPERTY() int64 CampGrowthRewardXPPerStageBp = 0;
+    // App Spec §5 (Development/LDCampGrowth.h): the timed field segment (1-based) in which Elite / Ancient camps first stand;
+    // before it their anchors stand as High camps.
+    UPROPERTY() int64 CampEliteOpenSegment = 0;
+    UPROPERTY() int64 CampAncientOpenSegment = 0;
     // Recovery packs share the same maximum-HP ratio, flat heal and pickup radius.
     UPROPERTY() int64 CampClearHealMaxBp = 0;
     UPROPERTY() int64 CampClearHealFlatP2 = 0;
@@ -559,7 +624,7 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 LeaderSurvivalPointMs = 0;
     UPROPERTY() FLDDemoRational LeaderCircleRadiusCm;
     UPROPERTY() FLDDemoRational LeaderCircleMaxOffsetCm;
-    // #147 build v7 keywords (one shared record per target): breach takes BreachPerStack off armor and magic resist
+    // #147 build v7 keywords (one shared record per target): breach takes BreachPerStack off resistance
     // per stack, up to BreachMaxStacks, for BreachMs refreshed whole by every new stack; burn deals BurnPerSec plus
     // BurnAPRatio x the applier's AP per second per layer (snapshotted per layer), every BurnTickMs from the layer's own
     // application for BurnMs, up to BurnMaxStacks layers (#198). Lifesteal has no cap.
@@ -571,31 +636,6 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 BurnTickMs = 0;
     UPROPERTY() int64 BurnMs = 0;
     UPROPERTY() int64 BurnMaxStacks = 0;
-    UPROPERTY() int64 KeystonePhysiqueHealToShieldBp = 0;
-    UPROPERTY() int64 KeystonePhysiqueOutOfCombatCutBp = 0;
-    UPROPERTY() int64 KeystonePhysiqueShieldMaxHPBp = 0;
-    UPROPERTY() int64 KeystonePhysiqueShieldDurationMs = 0;
-    UPROPERTY() int64 KeystonePhysiqueIntervalMs = 0;
-    UPROPERTY() int64 KeystoneAgilityDashCooldownCutBp = 0;
-    UPROPERTY() int64 KeystoneThickSkinGuardP2 = 0;
-    UPROPERTY() int64 KeystoneThickSkinGuardCapBp = 0;
-    UPROPERTY() int64 KeystoneThickSkinIntervalMs = 0;
-    // COMBAT.KeystoneThickSkinSteadySec: after the thick-skin guard triggers, slows miss and knockbacks are cut this long.
-    UPROPERTY() int64 KeystoneThickSkinSteadyMs = 0;
-    // COMBAT.KeystoneThickSkinKnockbackRatio: the share of a knockback distance kept during the thick-skin steady window.
-    UPROPERTY() int64 KeystoneThickSkinKnockbackBp = 0;
-    UPROPERTY() int64 KeystoneThickSkinBleedThresholdBp = 0;
-    UPROPERTY() int64 KeystoneThickSkinBleedMs = 0;
-    UPROPERTY() int64 KeystoneThickSkinBleedTickMs = 0;
-    UPROPERTY() int64 KeystoneStrengthDamageBp = 0;
-    UPROPERTY() int64 KeystoneBrainsMomentumRefundBp = 0;
-    UPROPERTY() int64 KeystoneBrainsReactionMomentumP2 = 0;
-    UPROPERTY() int64 KeystoneBrainsCooldownCutMs = 0;
-    UPROPERTY() int64 KeystoneAgilityDamageBaseP2 = 0;
-    UPROPERTY() int64 KeystoneAgilityADRatioBp = 0;
-    UPROPERTY() int64 KeystoneAgilityEmpowerDurationMs = 0;
-    // COMBAT.KeystoneAgilityMoveSpeedRatio: the move speed bonus the agility keystone grants for its empower window after a dash.
-    UPROPERTY() int64 KeystoneAgilityMoveSpeedBp = 0;
     // Elements (CONTENT_AND_BALANCE §4.4, LDCombatElements): one element per target. Burn layers each last BurnMs from their
     // own application and tick every BurnTickMs. Wet lasts WetMs and slows by WetSlowBp. R = ReactionBase + ReactionPerLevel x
     // (L - 1) + ReactionAPRatio x AP of the reaction's trigger. Fog (fire + water): a FogRadiusCm zone for FogMs giving wet
@@ -644,12 +684,12 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 PointsPerLevel = 0;
     UPROPERTY() int64 MaxLevelPointsXP = 0;
     UPROPERTY() int64 MaxLevelPoints = 0;
-    UPROPERTY() int64 KeystoneThresholdPoints = 0;
     UPROPERTY() int64 BuildSafeWindowMs = 0;
     UPROPERTY() FLDDemoAIParameters AI;
     UPROPERTY() FLDDemoCardParameters Cards;
     UPROPERTY() FLDDemoShopParameters Shop;
     UPROPERTY() FLDDemoObjectiveParameters Objective;
+    UPROPERTY() FLDDemoMilestoneParameters Milestone;
     UPROPERTY() FLDDemoDailyParameters Daily;
     UPROPERTY() FLDDemoAffixParameters Affix;
     UPROPERTY() FLDDemoExploreParameters Explore;
@@ -746,7 +786,7 @@ UENUM()
 enum class ELDDemoTargetMode : uint8 { Self, Unit, DirectionProjectile, DirectionDash, GroundPoint, DirectionCone, DirectionLine };
 
 // stat_scale: the caster stat a build card scales its host by (content order) and the term it grows.
-enum class ELDSkillScaleStat : uint8 { MaxHP, Armor, MagicResist, MoveSpeed, AD, AP, CritChance, CooldownHaste, AttackSpeed, Count };
+enum class ELDSkillScaleStat : uint8 { MaxHP, Resist, MoveSpeed, AD, AP, CritChance, CooldownHaste, AttackSpeed, Count };
 enum class ELDSkillScaleTerm : uint8 { Damage, Shield, CreationHP, ImpactDamage, Momentum, Area, Control, Knockback, Count };
 // The host terms a build card may require (content "requires", SKILL_CLAUSES order): damage, a push or pull, a hard control
 // (stun), a slow, an element, a zone, a bag, a trap, a creation (bag or trap), a flight, a shield, a move of the caster,
@@ -796,9 +836,6 @@ enum class ELDCardVocab : uint8
 };
 
 UENUM()
-enum class ELDDemoDamageType : uint8 { Physical, Magical };
-
-UENUM()
 // Boss is the D26 画饼老板's monster row: one roaming body, never placed in a camp. Elite (#97) is the third camp tier,
 // appended after Boss so existing values keep their numbers.
 enum class ELDDemoCampTier : uint8 { Low, High, Boss, Elite, Ancient };
@@ -840,7 +877,7 @@ struct FLDDemoMonsterSkill
 UENUM()
 enum class ELDDemoBonusStat : uint8
 {
-    ADFlat, APFlat, MaxHPFlat, ArmorFlat, MagicResistFlat, CooldownHasteFlat,
+    ADFlat, APFlat, MaxHPFlat, ResistFlat, CooldownHasteFlat,
     AttackRangeCmFlat, AttackSpeedBonusRatio, MoveSpeedBonusRatio, CritChanceBonusRatio,
     // Percent of the projected AD; only conditional and timed bonuses may use it (floored to P2 when applied).
     ADBonusRatio,
@@ -894,19 +931,17 @@ struct FLDDemoEffectDefinition
     UPROPERTY() int64 BaseP2 = 0;
     UPROPERTY() int64 ADRatioBp = 0;
     UPROPERTY() int64 APRatioBp = 0;
-    UPROPERTY() int64 AdaptiveRatioBp = 0;
     // Damage only: coefficient of the caster's own max HP, snapshotted at release.
     UPROPERTY() int64 MaxHPRatioBp = 0;
-    // Coefficient of (Armor + MagicResist) on heavy shields, slams and parries (#345).
+    // Coefficient of the caster's resistance on heavy shields, slams and parries (#345).
     UPROPERTY() int64 ResistRatioBp = 0;
-    UPROPERTY() ELDDemoDamageType DamageType = ELDDemoDamageType::Physical;
     UPROPERTY() int64 DurationMs = 0;
     UPROPERTY() int64 DelayMs = 0;
     UPROPERTY() int64 RatioBp = 0;
     UPROPERTY() FLDDemoRational DistanceCm;
     UPROPERTY() FLDDemoRational RadiusCm;
     UPROPERTY() TArray<FLDDemoStatBonus> Stats;
-    // Thorns: armor scaling of the reflection, per-attacker repeat window and critical-hit multiplier; it answers
+    // Thorns: resistance scaling of the reflection, per-attacker repeat window and critical-hit multiplier; it answers
     // primary basic hits from any side.
     UPROPERTY() int64 ArmorRatioBp = 0;
     UPROPERTY() int64 IntervalMs = 0;
@@ -967,8 +1002,8 @@ struct FLDDemoEffectDefinition
     // #198 B component forms (a component's effects; actives never carry them): burn/breach BasicCount only (stacks per
     // primary basic hit); thorns IntervalMs 0 = no per-attacker repeat window; nth_basic_bonus Count (every Count-th landed
     // primary basic) + DistanceCm + DurationMs (a knockback of the primary target away from the holder, no damage);
-    // empower_basic Trigger DashComplete + DurationMs + Count (charges per armed package); ledger BaseP2+ADRatioBp+APRatioBp+
-    // DamageType per entry, Count entries cash out, DurationMs without a new entry clears the unlocked entries;
+    // empower_basic Trigger DashComplete + DurationMs + Count (charges per armed package); ledger BaseP2+ADRatioBp+APRatioBp
+    // per entry, Count entries cash out, DurationMs without a new entry clears the unlocked entries;
     // basic_element Element; basic_damage_scale RatioBp (0 < ratio < 1, the primary basic's own package only);
     // idle_ready_amp DelayMs (ready and idle) + RatioBp (next native direct damage bonus); active_element no fields (the
     // install binds the active and element, FLDDemoComponentDefinition::Binding).
@@ -1080,6 +1115,9 @@ struct FLDDemoCardDefinition
     UPROPERTY() uint16 NativeId = 0;
     UPROPERTY() ELDCardForm Form = ELDCardForm::Body;
     UPROPERTY() ELDCardType Type = ELDCardType::Trigger;
+    // Each installed copy adds one point to this stat in the attribute projection (and toward its milestones); never to
+    // unspent points.
+    UPROPERTY() uint8 StatNativeId = 0;
     // One bit per ELDCardVocab key.
     UPROPERTY() uint32 VocabMask = 0;
     // Y25: the elements an install may choose; empty for every other card.
@@ -1096,6 +1134,7 @@ struct FLDDemoCardDefinition
     UPROPERTY() TArray<FLDDemoEffectDefinition> Effects;
 
     ELDDemoCardId GetNativeId() const { return static_cast<ELDDemoCardId>(NativeId); }
+    ELDDemoStatId GetStat() const { return static_cast<ELDDemoStatId>(StatNativeId); }
 };
 
 // One build card a recipe asks for, at least Copies times.
@@ -1144,7 +1183,6 @@ struct FLDDemoCharacterDefinition
     UPROPERTY() FString Id;
     UPROPERTY() uint8 NativeId = 0;
     UPROPERTY() ELDDemoTargetMode BasicTarget = ELDDemoTargetMode::Unit;
-    UPROPERTY() ELDDemoDamageType BasicDamageType = ELDDemoDamageType::Physical;
     UPROPERTY() int64 BasicADRatioBp = 0;
     UPROPERTY() int64 BasicIntervalMs = 0;
     // D19 innate D dash of every contender, projected into the active shape Combat executes: DirectionDash target,
@@ -1178,8 +1216,7 @@ struct FLDDemoMonsterDefinition
     UPROPERTY() FLDDemoMonsterSkill Skill;
     UPROPERTY() int64 CountPerCamp = 0;
     UPROPERTY() int64 HPP2 = 0;
-    UPROPERTY() int64 ArmorP2 = 0;
-    UPROPERTY() int64 MagicResistP2 = 0;
+    UPROPERTY() int64 ResistP2 = 0;
     UPROPERTY() int64 AttackP2 = 0;
     UPROPERTY() FLDDemoRational AttackSpeed;
     UPROPERTY() int64 AttackWindupMs = 0;

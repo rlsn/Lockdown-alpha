@@ -73,7 +73,8 @@ private:
     TArray<FSource> Sources;
     TArray<FPhase> Phases;
     TArray<FString> StatNames;
-    int32 Keystone=18;
+    // The points that open milestone tiers 1-3.
+    int32 TierPoints[3]={};
     float Reveal=-1.f;
     // What the model was built from.
     FGuid ShownResult;uint64 ShownSerial=0;FGuid ShownSelf;uint64 ShownSummary=0;const void* ShownContent=nullptr;

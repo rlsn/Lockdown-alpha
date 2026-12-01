@@ -1,5 +1,34 @@
 #include "Framework/LDTurfRush.h"
 
+void LDTurfRush::RecordTrail(FCarrierTrail& Trail, int64 AtMs, const FVector& FootCm, int64 GhostMs)
+{
+    Trail.Emplace(AtMs, FootCm);
+    while (Trail.Num() > 1 && Trail[1].Key <= AtMs - GhostMs) { Trail.RemoveAt(0); }
+}
+
+FVector LDTurfRush::MarkerFoot(const FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost)
+{
+    return bGhost && Trail && !Trail->IsEmpty() ? (*Trail)[0].Value : LiveFootCm;
+}
+
+void LDTurfRush::RecordTrails(FEmblemTrails& Trails, TConstArrayView<FLDEmblem> Emblems, TFunctionRef<FVector(const FGuid&)> FootOf,
+    int64 AtMs, int64 GhostMs)
+{
+    for (auto It = Trails.CreateIterator(); It; ++It)
+    {
+        const uint64 Serial = It.Key();
+        const FLDEmblem* Row = Emblems.FindByPredicate([Serial](const FLDEmblem& Each) { return Each.Serial == Serial; });
+        if (!Row || Row->Carrier != It.Value().Carrier) { It.RemoveCurrent(); }
+    }
+    for (const FLDEmblem& Row : Emblems)
+    {
+        if (!Row.IsCarried()) { continue; }
+        FEmblemTrail& Trail = Trails.FindOrAdd(Row.Serial);
+        Trail.Carrier = Row.Carrier;
+        RecordTrail(Trail.Feet, AtMs, FootOf(Row.Carrier), GhostMs);
+    }
+}
+
 bool FLDTurfRush::Begin(const FLDTurfRushParams& InParams, const TArray<FLDTurfGate>& InGates, FString& Error)
 {
     Reset();
@@ -55,6 +84,20 @@ void FLDTurfRush::Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs
     Out.Add({ELDTurfEventKind::Dropped, Contender, Row->Serial, Row->SourceTurf, FootCm, AtMs});
 }
 
+bool FLDTurfRush::Knock(const FGuid& Contender, const FVector& FootCm, int64 AtMs, int64 RegrabMs, TArray<FLDTurfEvent>& Out)
+{
+    FLDEmblem* Row = FindCarriedMutable(Contender);
+    if (!Row) { return false; }
+    const uint64 Serial = Row->Serial;
+    Drop(Contender, FootCm, AtMs, Out);
+    for (FLDEmblem& Each : Emblems)
+    {
+        if (Each.Serial != Serial) { continue; }
+        Each.NoPickupUntilMs.Add(Contender, AtMs + FMath::Max<int64>(0, RegrabMs));
+    }
+    return true;
+}
+
 void FLDTurfRush::Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out)
 {
     FLDTurfDelivery Channel;
@@ -92,7 +135,8 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
         double BestSq = 0;
         for (const FLDTurfBodySample& Body : Bodies)
         {
-            if (!Eligible(Body) || IsCarrying(Body.Contender)) { continue; }
+            const int64* LockedUntil = Row.NoPickupUntilMs.Find(Body.Contender);
+            if (!Eligible(Body) || IsCarrying(Body.Contender) || (LockedUntil && AtMs < *LockedUntil)) { continue; }
             const double Sq = FVector2D::DistSquared(FVector2D(Body.FootCm), FVector2D(Row.PositionCm));
             if (Sq > RadiusSq) { continue; }
             if (!Best || Sq < BestSq || (Sq == BestSq && Body.Seat < Best->Seat))

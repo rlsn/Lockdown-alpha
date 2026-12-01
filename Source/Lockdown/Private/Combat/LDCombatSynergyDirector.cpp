@@ -125,11 +125,9 @@ bool ALDCombatDirector::AdvanceStaggerBleeds(int64 NowMs, FString& Error)
                 TickHit.Source = Bleed.Source;
                 TickHit.HitClass = ELDCombatHitClass::Ability;
                 TickHit.BaseP2 = TickP2;
-                TickHit.DamageType = ELDDemoDamageType::Physical;
                 TickHit.bStatusSettle = true;
                 TickHit.bPeriodic = true;
                 TickHit.bSilent = true;
-                TickHit.bStaggerBleed = true;
                 PendingHits.Add(MoveTemp(TickHit));
             }
             if (Bleed.TicksLeft <= 0 || Bleed.RemainingP2 <= 0)
@@ -218,9 +216,8 @@ bool ALDCombatDirector::AdvanceSynergyStates(int64 NowMs, FString& Error)
                     {
                         const int32 Cuts = int32(Body.IceSlideAccumCm / StepCm);
                         Body.IceSlideAccumCm -= double(Cuts) * StepCm;
-                        int64 BaseP2 = 0, AdapBp = 0;
-                        for (const FLDPassiveEffectRef& Ref : Skates) { BaseP2 += Ref.Effect.BaseP2; AdapBp += Ref.Effect.AdaptiveRatioBp; }
-                        const int64 BonusADP2 = LDTactical::BonusADOf(Content->Get().Parameters, GrowthLevelOf(Holder), Holder.AttributeProjection.Final.ADP2);
+                        int64 BaseP2 = 0, APBp = 0;
+                        for (const FLDPassiveEffectRef& Ref : Skates) { BaseP2 += Ref.Effect.BaseP2; APBp += Ref.Effect.APRatioBp; }
                         FLDCombatHit Cut;
                         Cut.HitId = FGuid::NewGuid();
                         Cut.EffectId = FGuid::NewGuid();
@@ -231,11 +228,9 @@ bool ALDCombatDirector::AdvanceSynergyStates(int64 NowMs, FString& Error)
                         Cut.Source = Skates[0].Source;
                         Cut.HitClass = ELDCombatHitClass::Ability;
                         Cut.BaseP2 = BaseP2 * Cuts;
-                        Cut.AdaptiveRatioBp = AdapBp * Cuts;
-                        Cut.DamageType = LDTactical::EffectiveDamageType(ELDDemoDamageType::Physical, AdapBp, BonusADP2, Holder.AttributeProjection.Final.APP2);
+                        Cut.APRatioBp = APBp * Cuts;
                         Cut.SourceADP2 = Holder.AttributeProjection.Final.ADP2;
                         Cut.SourceAPP2 = Holder.AttributeProjection.Final.APP2;
-                        Cut.SourceBonusADP2 = BonusADP2;
                         Cut.bAddedDamage = true;
                         PendingHits.Add(MoveTemp(Cut));
                         LedgerCardTriggered(Holder, Skates[0].Key);

@@ -79,6 +79,8 @@ namespace LDBuildRing
         int64 CooldownMs=0;
         int64 WindupMs=0;
         bool bCastable=true;
+        // The slot is set to 非攻击 (SetNonAttack).
+        bool bNonAttack=false;
         TArray<FCard> Cards;
         ELDCardForm Form=ELDCardForm::Body;
     };
@@ -88,7 +90,9 @@ namespace LDBuildRing
         FString Name;
         FString IconId;
         int32 Points=0;
-        bool bKeystone=false;
+        // The installed cards' points of this stat and the milestone tier (0-3) Points plus them reach.
+        int32 CardPoints=0;
+        int32 Tier=0;
     };
     // One derived attribute of the own projection and the stat whose points raise it (the stat row's attribute line).
     struct FDerived
@@ -151,7 +155,8 @@ namespace LDBuildRing
         int32 Installed=0;
         int32 Capacity=0;
         int64 Unspent=0;
-        int32 Keystone=0;
+        // The points that open milestone tiers 1-3 (GROWTH.MilestoneTier<n>Points).
+        int32 TierPoints[3]={};
         int32 Fresh=0;
     };
     struct FInputs

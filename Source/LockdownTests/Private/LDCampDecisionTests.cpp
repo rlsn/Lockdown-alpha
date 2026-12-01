@@ -59,12 +59,16 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
         // BeginMatch refuses a roster whose observer could see more than the wire bound: the five other seats of the
         // six-seat roster, every camp member and the Boss.
         int64 Members=0;
+        const FLDDemoMonsterDefinition* High=Catalog->Get().Monsters.FindByPredicate([](const FLDDemoMonsterDefinition& M){return M.Tier==ELDDemoCampTier::High;});
+        if(!TestNotNull(TEXT("The approved catalog has a High tier"),High)){return false;}
         for(const auto& Camp:Catalog->Get().Camps)
         {
             const FLDDemoMonsterDefinition* Monster=nullptr;
             if(!Catalog->FindMonster(Camp.MonsterId,Monster,Error)||!Monster){AddError(Error);return false;}
-            // Spec §11.2/§11.3: the teambuild member of a High, Elite or Ancient camp, then the dealer below.
-            Members+=Monster->CountPerCamp+(Monster->Tier==ELDDemoCampTier::Low?0:1);
+            // Spec §11.2/§11.3: the teambuild member of a High, Elite or Ancient camp, then the dealer below. App Spec §5: an
+            // Elite or Ancient camp stands as a High camp before its tier opens, so it keeps slots for either count.
+            const bool bGated=Monster->Tier==ELDDemoCampTier::Elite||Monster->Tier==ELDDemoCampTier::Ancient;
+            Members+=(bGated?FMath::Max(Monster->CountPerCamp,High->CountPerCamp):Monster->CountPerCamp)+(Monster->Tier==ELDDemoCampTier::Low?0:1);
         }
         ++Members;
         if(!TestTrue(FString::Printf(TEXT("A full roster, %lld approved camp members and the Boss fit the %d-unit observation bound"),

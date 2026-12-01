@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Combat/LDCombatTypes.h"
+#include "Combat/LDMilestones.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDGrowthProtocol.h"
 #include "Development/LDProgressionRules.h"
@@ -76,13 +77,11 @@ namespace LDHUD
     {
         uint8 Level=1;
         int64 ADP2=0;
-        int64 BonusADP2=0;
         int64 APP2=0;
         int64 MaxHPP2=0;
         // Max HP above the character's own base and level growth: what damage coefficients read.
         int64 BonusMaxHPP2=0;
-        int64 ArmorP2=0;
-        int64 MagicResistP2=0;
+        int64 ResistP2=0;
         // A blueprint records a level but not the final projected attributes; show their coefficients instead.
         bool bShowScalingFormula=false;
         // A learned skill's current card damage factor (10000 = none), applied to its damage numbers.
@@ -418,6 +417,8 @@ namespace LDHUD
         int32 Carried=0;
         int32 Dropped=0;
         float OwnProgress=-1.f;
+        // The own progress is a channel a hard control breaks (a spray or the delivery; not a guard).
+        bool bOwnChannel=false;
     };
     LOCKDOWN_API FTurfBarView TurfBar(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<int32(const FGuid&)> SeatOf,bool bClock,int64 NowMs);
 
@@ -441,6 +442,7 @@ namespace LDHUD
         int64 MomentumCostP2=0;
         int64 ReadyAtMs=0;        // this source's own track end on the authority clock
         int64 CooldownMs=0;       // duration last issued on this track, for the sweep only (one charge's recovery)
+        int64 InstallmentMs=0;    // 分期: the part of CooldownMs the last release added for its momentum shortfall
         int32 Charges=1;          // the skill's charges (LDCombatSourceRules::SkillCharges)
         int64 BlinkUntilMs=0;     // blink_back: the cooling key dashes back (free) until this authority time
         int32 RangeCm=0;          // the active's current reach (the dash distance for D)
@@ -476,6 +478,8 @@ namespace LDHUD
         uint32 ExecutionBlocks=0;
         int64 CooldownRemainingMs=0;
         float CooldownFraction=0.f;
+        // 分期: the share of the face the remaining extra cooldown takes, the first part of the sweep to run down (0 = none).
+        float InstallmentFraction=0.f;
         FString Countdown;        // CooldownText of the remainder; empty when not cooling
         FString Cost;             // the active's momentum cost rounded like the shown bar, number only, e.g. "30"; empty without one
         FString Gap;              // momentum short: the missing momentum, e.g. "-12"; empty otherwise
@@ -610,21 +614,47 @@ namespace LDHUD
     };
     // Every attribute in Stat's per-point list, in that order (the stat icon's hover popup).
     LOCKDOWN_API TArray<FStatEffectView> StatEffects(const FLDDemoStatDefinition& Stat,const TArray<FLDCombatAttributeRowView>& Attributes);
-    // Live before->after secondary stat preview, 18-point keystone progress/effect and refund loss warning (#331).
+    // Live before->after secondary stat preview, the stat's milestone ladder (its points count installed cards) with the tier
+    // a step would unlock, and the tier a refund would lose.
     struct FStatHoverPreview
     {
         FString DeltaSummary;
         TArray<FString> AttributeLines;
-        FString KeystoneProgress;
-        FString KeystoneRule;
+        // "◆◆◇ 15/26 · 下一档【回本】", or the held top tier.
+        FString MilestoneProgress;
+        // The next tier's rule, or the top tier's once all three are held: "【回本】用生命付出的代价……".
+        FString MilestoneRule;
+        // "将解锁【回本】" when the add step crosses a threshold.
+        FString UnlockNotice;
         FString RefundWarning;
-        bool bKeystoneActive=false;
-        bool bKeystoneLossWarning=false;
+        int32 Tier=0;
+        bool bMilestoneLossWarning=false;
     };
     LOCKDOWN_API FStatHoverPreview StatHoverPreview(const FLDDemoStatDefinition& Stat,int32 CurrentPoints,int32 AddStep,int32 RefundStep,
         bool bCanRespec,const TArray<FLDCombatAttributeRowView>& Attributes,const FLDDemoContentDefinitions& Content,
         const FLDDemoContentSnapshot* ContentSnapshot=nullptr,const FLDProgressionView* Progression=nullptr,
         const FLDCombatOwnerView* Combat=nullptr);
+    // ---- Stat milestones (APP_SPEC §4, §7): every rule's sentence reads its numbers from MILESTONE.*.
+    // The own points per stat that count toward milestones: allocated plus one per installed card naming the stat.
+    LOCKDOWN_API LDMilestones::FStatPoints OwnMilestonePoints(const FLDProgressionView& Progression,const FLDDemoContentDefinitions& Content);
+    // Tier (1..3) of a stat: "回本".
+    LOCKDOWN_API FString MilestoneName(ELDMilestoneStat Stat,int32 Tier);
+    // That tier's one sentence.
+    LOCKDOWN_API FString MilestoneRule(const FLDDemoContentParameters& Parameters,ELDMilestoneStat Stat,int32 Tier);
+    // "【回本】【接盘】": the tiers held at Before and not at After (bGains false), or the reverse (bGains true); empty when none.
+    LOCKDOWN_API FString MilestoneShift(const FLDDemoMilestoneParameters& Parameters,const LDMilestones::FStatPoints& Before,
+        const LDMilestones::FStatPoints& After,bool bGains);
+    // One line per tier gained between two tier sets, for the unlock toast: "体格二档【回本】：……".
+    LOCKDOWN_API TArray<FString> MilestoneUnlockNotices(const FLDDemoContentParameters& Parameters,const FLDMilestoneTiers& Before,
+        const FLDMilestoneTiers& After);
+    // The shield beside the health figure: "护盾 120", with 千层's cap "护盾 120/300" and 存粮's overflow "· 溢出 40".
+    LOCKDOWN_API FString ShieldAside(double ShieldPoints,const FLDCombatOwnerView* Combat);
+    // 盾在人在 on an own channel bar: None without the top tier, Held while the shield meets the need, Broken below it.
+    enum class EChannelShield : uint8 { None, Held, Broken };
+    LOCKDOWN_API EChannelShield ChannelShield(const FLDCombatOwnerView* Combat);
+    // The one-line milestone notices since the last frame of this match (游斗, 接盘, 掏兜), oldest first.
+    struct FMilestoneNoticeCounts { uint32 LeashHeld=0; uint32 Takeovers=0; uint32 Knocked=0; uint32 KnockedOff=0; };
+    LOCKDOWN_API TArray<FString> MilestoneNotices(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After);
     // The active in Q/W/E slot Slot, or None.
     LOCKDOWN_API FName ActiveInSlot(const FLDProgressionView& Progression,uint8 Slot);
     // "Q", "W" or "E": the server's slot name (widget names, observed contenders).
@@ -699,8 +729,11 @@ namespace LDHUD
         FString Sentence;
         FString SentencePlain;
         TArray<FString> Keywords;
-        // The popup's category line: "普攻 · 触发".
+        // The popup's category line: "普攻 · 触发 · +1 体格".
         FString KindLine;
+        // The stat one installed copy adds a point to, and its icon.
+        FString StatId;
+        FString StatIconId;
         ELDCardForm Form=ELDCardForm::Body;
         ELDCardType Type=ELDCardType::Trigger;
         // Installing it asks for an element first (Y25).
@@ -709,6 +742,9 @@ namespace LDHUD
         bool bKnown=false;
     };
     LOCKDOWN_API FCardFaceView CardFace(FName DefinitionId,const FLDDemoContentDefinitions* Content,const FCardStats& Stats);
+    // The stat id ("stat_physique") one installed copy of a card adds a point to, and that stat's icon; empty when unknown.
+    LOCKDOWN_API FString CardStatId(const FLDDemoContentDefinitions* Content,FName KeyOrId);
+    LOCKDOWN_API FString CardStatIconId(const FLDDemoContentDefinitions* Content,FName KeyOrId);
 
     // The card storage (APP_SPEC §7): the owned cards not installed, and the equipped columns Q, W and E by server slot,
     // 冲刺(D) and 本体 (which carries the basic attack); each installed card sits in the column of its target. Copies of one
@@ -814,10 +850,14 @@ namespace LDHUD
     LOCKDOWN_API const FLDDemoAbilityDefinition* CraftedAbility(const FLDDemoContentDefinitions* Content,FName Active);
     // The build cards installed on Active in the own view, one definition id per copy, in serial order.
     LOCKDOWN_API TArray<FName> InstalledBuildCards(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content);
+    // Whether Active sits in a slot of the own view set to 非攻击.
+    LOCKDOWN_API bool IsNonAttack(const FLDProgressionView& Progression,FName Active);
     // A crafted skill's release terms for an owner at Level: the blank grown like its card text (G(L), rank 1), each card's
     // level-grown payload and bound cost folded in by LDSkillCraft::AddCopy (the growth LDSkillCraft::Compose applies), and
-    // the cards' reshape area. Other card modifiers on the skill (cooldown_cost ...), haste and the cooldown floor stay with
-    // the server's entry view (FActionInput). bValid false with Error for an unknown card or one the delivery cannot carry.
+    // the cards' reshape area; on a 非攻击 slot (bNonAttack) its direct damage zeroed, its cost share and its delivery's
+    // compensation (LDSkillCraft::ApplyNonAttack/AddNonAttack). Other card modifiers on the skill (cooldown_cost ...), haste
+    // and the cooldown floor stay with the server's entry view (FActionInput). bValid false with Error for an unknown card or
+    // one the delivery cannot carry.
     struct FCraftTerms
     {
         bool bValid=false;
@@ -828,15 +868,12 @@ namespace LDHUD
         int64 AreaBp=10000;
     };
     LOCKDOWN_API FCraftTerms CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
-        TConstArrayView<FName> Cards);
+        TConstArrayView<FName> Cards,bool bNonAttack=false);
     // One release of a crafted skill against the owner's stats (zero where it has none).
     struct FCraftNumbers
     {
-        // The hit's one damage package now (after FCardStats::DamageFactorBp) and its type; an adaptive package's type follows
-        // the owner's extra attack and power.
+        // The hit's one damage package now (after FCardStats::DamageFactorBp).
         int64 DamageP2=0;
-        ELDDemoDamageType DamageType=ELDDemoDamageType::Physical;
-        bool bAdaptive=false;
         // The elements the hit applies, in element order.
         TArray<ELDDemoElement> Elements;
         int32 Burn=0;
@@ -896,8 +933,9 @@ namespace LDHUD
         // The lines, then the installed cards (or that none is installed).
         LOCKDOWN_API FString Body() const;
     };
+    // bNonAttack: the slot is set to 非攻击 (CraftTerms); the target line says so and no damage line shows.
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
-        const FCardStats& Stats,TConstArrayView<FName> Cards);
+        const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false);
     // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
     // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
     // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.
@@ -1002,6 +1040,20 @@ namespace LDHUD
     };
     LOCKDOWN_API FDeliveryPicker DeliveryPicker(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,uint8 Slot,
         const FSlotKeys& Keys);
+    // A Q/W/E slot's 攻击/非攻击 toggle (SetNonAttack): its state and what switching does. To 非攻击 the skill loses its direct
+    // damage, pays SKILL.NonAttackCostRatio of its cost and gains its delivery's compensation (Gain, "射程 +30%"); the cards
+    // that need damage go back to the library (Back, one id per copy, as ApplySetNonAttack decides). bShown false for an
+    // empty or locked slot.
+    struct FNonAttackToggle
+    {
+        bool bShown=false;
+        bool bNonAttack=false;
+        FString Gain;
+        TArray<FName> Back;
+        // "去掉直接伤害 · 劲耗 ×60% · 射程 +30% · 退回 烈焰" or "恢复直接伤害与原劲耗".
+        LOCKDOWN_API FString Line(const FLDDemoContentDefinitions* Content) const;
+    };
+    LOCKDOWN_API FNonAttackToggle NonAttackToggle(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,uint8 Slot);
 
     // Field reward notices: the toast line of one field reward ("天降外卖：+200 流量，获得图纸「X」"), naming the event, its XP
     // and what its build part gave (a blueprint, a card offer or a held blueprint).
@@ -1290,12 +1342,12 @@ namespace LDHUD
         const FGuid& Self,bool bClock,int64 NowMs);
 
 
-    // #328 §3: live skill tooltip incorporating real-time AD/AP/MaxHP/Armor/CooldownHaste, installed build
-    // cards (SkillDamageFactor, IdleReadyAmp, SkillGrowth, SkillAdRider, CooldownCost), 18-point keystones, and Alt/C breakdown.
+    // #328 §3: live skill tooltip incorporating real-time AD/AP/MaxHP/Resist/CooldownHaste, installed build
+    // cards (SkillDamageFactor, IdleReadyAmp, SkillGrowth, SkillAdRider, CooldownCost) and Alt/C breakdown.
     struct FLiveSkillTooltip
     {
         FActionDetailView Detail;
-        // 0: neutral, 1: physical (#FF9F43), 2: magical (#38BDF8), 3: true (#FFFFFF), 4: shield/heal (#4ADE80).
+        // By source: 0 neutral, 1 basic attack (#FF9F43), 2 skill (#38BDF8), 3 true (#FFFFFF), 4 shield/heal (#4ADE80).
         uint8 PrimaryTone=0;
         int64 FinalPrimaryDamageP2=0;
         int64 RiderDamageP2=0;

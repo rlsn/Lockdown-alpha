@@ -23,7 +23,9 @@
 已退役的命令编号永不复用，入队即拒绝为 `CommandRetired`；命令清单见 `ELDBuildCommandKind`。
 
 - `Respec`、`ShopBuy`、`ShopRefresh` 只在休息规划窗（R0 不开商店）；其余构筑命令在休息与阵亡等待开放，加点任何时候开放。
-- `SetDelivery` 把本槽的白板卡面行放进槽：未解锁回 `SlotLocked`，能装在新卡面上的牌留下，其余退回牌库。
+- `SetDelivery` 把本槽的白板卡面行放进槽：未解锁回 `SlotLocked`，能装在新卡面上的牌留下，其余退回牌库；槽的攻击/非攻击开关不变。
+- `SetNonAttack` 把本槽设为非攻击或改回攻击（`LDProgression::ApplySetNonAttack`），开放时机与 `SetDelivery` 相同：未解锁回 `SlotLocked`，
+  已是该状态回 `InvalidOption`。设为非攻击时需要“伤害”词条的牌从最后跟过去的起退回牌库；改回攻击不退牌，劲耗因此超过劲条时拒绝为 `InvalidOption`。
 - 商店的构筑牌三选一项（`ShopSkillPointSlot`）整局超过 `SHOP.SkillPointMaxPerMatch` 次后拒绝为 `BuildCardLimit`。
 - 闲置牌出口：两者都在 `FLDBuildCommand::Serials` 里列出不同的牌库牌。`SellCard` 一张或多张，每张换 `LDProgression::CardSellPoints`
   属性点（记入 `AwardedPoints`）；`TradeCards` 正好 `CardTradeCount` 张，换一组 `ELDCardOfferSource::BuildCard` 三选一。

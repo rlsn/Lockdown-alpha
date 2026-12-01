@@ -26,7 +26,7 @@ bool ReadAttributeFixture(FAutomationTestBase& Test, TSharedPtr<const FLDDemoCon
     const FLDDemoProgressionDefinition& Progression = Out->Get().Progression;
     return Test.TestTrue(TEXT("Fixture carries the approved first-play attribute parameters"),
         P.MaxHP.BaseP2 == 86000 && P.MaxHP.PerLevelP2 == 12500 && P.Momentum.CombatPerSec.Numerator == 5 && P.Momentum.CombatPerSec.Denominator == 1
-        && P.AD.BaseP2 == 7000 && P.AD.PerLevelP2 == 320 && P.Armor.BaseP2 == 1800 && P.MagicResist.BaseP2 == 1800
+        && P.AD.BaseP2 == 7000 && P.AD.PerLevelP2 == 320 && P.Resist.BaseP2 == 1800
         && P.AttackSpeed.Base.Numerator == 17 && P.AttackSpeed.Base.Denominator == 20 && P.AttackSpeedPerLevelBp == 200
         && P.MoveSpeedCmPerSec.Base.Numerator == 240 && P.MoveSpeedCmPerSec.Base.Denominator == 1
         && P.AttackRangeCm.Base.Numerator == 250 && P.AttackRangeCm.Base.Denominator == 1
@@ -51,8 +51,7 @@ struct FExpectedAttributes
     int64 MaxHPP2 = 0;
     int64 ADP2 = 0;
     int64 APP2 = 0;
-    int64 ArmorP2 = 0;
-    int64 MagicResistP2 = 0;
+    int64 ResistP2 = 0;
     FLDDemoRational AttackSpeed;
     FLDDemoRational MoveSpeedCmPerSec;
     FLDDemoRational AttackRangeCm;
@@ -72,32 +71,32 @@ FExpectedAttributes ApprovedLevel(int32 Level)
     {
     case 1:
         Expected.MaxHPP2 = 86000; Expected.ADP2 = 7000;
-        Expected.ArmorP2 = 1800; Expected.MagicResistP2 = 1800; Expected.AttackSpeed = MakeRational(17, 20);
+        Expected.ResistP2 = 1800; Expected.AttackSpeed = MakeRational(17, 20);
         Expected.HPRegenPerSec = MakeRational(8, 5);
         break;
     case 2:
         Expected.MaxHPP2 = 98500; Expected.ADP2 = 7320;
-        Expected.ArmorP2 = 2000; Expected.MagicResistP2 = 2000; Expected.AttackSpeed = MakeRational(867, 1000);
+        Expected.ResistP2 = 2000; Expected.AttackSpeed = MakeRational(867, 1000);
         Expected.HPRegenPerSec = MakeRational(43, 25);
         break;
     case 4:
         Expected.MaxHPP2 = 123500; Expected.ADP2 = 7960;
-        Expected.ArmorP2 = 2400; Expected.MagicResistP2 = 2400; Expected.AttackSpeed = MakeRational(901, 1000);
+        Expected.ResistP2 = 2400; Expected.AttackSpeed = MakeRational(901, 1000);
         Expected.HPRegenPerSec = MakeRational(49, 25);
         break;
     case 5:
         Expected.MaxHPP2 = 136000; Expected.ADP2 = 8280;
-        Expected.ArmorP2 = 2600; Expected.MagicResistP2 = 2600; Expected.AttackSpeed = MakeRational(459, 500);
+        Expected.ResistP2 = 2600; Expected.AttackSpeed = MakeRational(459, 500);
         Expected.HPRegenPerSec = MakeRational(52, 25);
         break;
     case 6:
         Expected.MaxHPP2 = 148500; Expected.ADP2 = 8600;
-        Expected.ArmorP2 = 2800; Expected.MagicResistP2 = 2800; Expected.AttackSpeed = MakeRational(187, 200);
+        Expected.ResistP2 = 2800; Expected.AttackSpeed = MakeRational(187, 200);
         Expected.HPRegenPerSec = MakeRational(11, 5);
         break;
     case 10:
         Expected.MaxHPP2 = 198500; Expected.ADP2 = 9880;
-        Expected.ArmorP2 = 3600; Expected.MagicResistP2 = 3600; Expected.AttackSpeed = MakeRational(1003, 1000);
+        Expected.ResistP2 = 3600; Expected.AttackSpeed = MakeRational(1003, 1000);
         Expected.HPRegenPerSec = MakeRational(67, 25);
         break;
     default:
@@ -128,8 +127,7 @@ bool ExpectAttributes(FAutomationTestBase& Test, const FString& Label, const FLD
     bool bGood = Test.TestEqual(Label + TEXT(": MaxHP P2"), Actual.MaxHPP2, Expected.MaxHPP2);
     bGood &= Test.TestEqual(Label + TEXT(": AD P2"), Actual.ADP2, Expected.ADP2);
     bGood &= Test.TestEqual(Label + TEXT(": AP P2"), Actual.APP2, Expected.APP2);
-    bGood &= Test.TestEqual(Label + TEXT(": armor P2"), Actual.ArmorP2, Expected.ArmorP2);
-    bGood &= Test.TestEqual(Label + TEXT(": magic resist P2"), Actual.MagicResistP2, Expected.MagicResistP2);
+    bGood &= Test.TestEqual(Label + TEXT(": resist P2"), Actual.ResistP2, Expected.ResistP2);
     bGood &= ExpectRational(Test, Label + TEXT(": attack speed"), Actual.AttackSpeed, Expected.AttackSpeed);
     bGood &= ExpectRational(Test, Label + TEXT(": move speed"), Actual.MoveSpeedCmPerSec, Expected.MoveSpeedCmPerSec);
     bGood &= ExpectRational(Test, Label + TEXT(": attack range"), Actual.AttackRangeCm, Expected.AttackRangeCm);
@@ -157,10 +155,10 @@ bool ExpectExplainedFinals(FAutomationTestBase& Test, const FString& Label, cons
     {
         const FLDAttributeContributions& Row = Rows[Index];
         const FString What = FString::Printf(TEXT("%s: contribution row %d"), *Label, Index);
-        const LDDemoContent::FExact Flat = N.Add(N.Add(N.Value(Row.LevelGrowth.Flat), N.Value(Row.PermanentChoices.Flat)),
-            N.Value(Row.Dev.Flat));
-        const LDDemoContent::FExact Ratio = N.Add(N.Add(N.Value(Row.LevelGrowth.AdditiveRatio),
-            N.Value(Row.PermanentChoices.AdditiveRatio)), N.Value(Row.Dev.AdditiveRatio));
+        const LDDemoContent::FExact Flat = N.Add(N.Add(N.Add(N.Value(Row.LevelGrowth.Flat), N.Value(Row.PermanentChoices.Flat)),
+            N.Value(Row.Cards.Flat)), N.Value(Row.Dev.Flat));
+        const LDDemoContent::FExact Ratio = N.Add(N.Add(N.Add(N.Value(Row.LevelGrowth.AdditiveRatio),
+            N.Value(Row.PermanentChoices.AdditiveRatio)), N.Value(Row.Cards.AdditiveRatio)), N.Value(Row.Dev.AdditiveRatio));
         // #112 §4: every attribute clamps to its catalog bounds; a clamped row reports it and its final differs from the sum.
         const bool bExplained = N.EQ(N.Mul(N.Add(N.Value(Row.Base), Flat), N.Add(N.Value(1), Ratio)), N.Value(Row.Final));
         bGood &= Test.TestTrue(What + TEXT(" keeps attribute order"), Row.Attribute == static_cast<EAttribute>(Index));
@@ -180,7 +178,7 @@ bool ExpectExplainedFinals(FAutomationTestBase& Test, const FString& Label, cons
     bGood &= Test.TestTrue(Label + TEXT(": typed finals equal the explained finals"),
         Explained(EAttribute::MaxHP, Final.MaxHPP2, 100)
         && Explained(EAttribute::AD, Final.ADP2, 100) && Explained(EAttribute::AP, Final.APP2, 100)
-        && Explained(EAttribute::Armor, Final.ArmorP2, 100) && Explained(EAttribute::MagicResist, Final.MagicResistP2, 100)
+        && Explained(EAttribute::Resist, Final.ResistP2, 100)
         && Same(EAttribute::AttackSpeed, Final.AttackSpeed) && Same(EAttribute::MoveSpeed, Final.MoveSpeedCmPerSec)
         && Same(EAttribute::AttackRange, Final.AttackRangeCm) && Same(EAttribute::HPRegen, Final.HPRegenPerSec)
         && Same(EAttribute::MomentumRegen, Final.MomentumRegenPerSec) && Explained(EAttribute::CritChance, Final.CritChanceBp, 10000)
@@ -196,7 +194,7 @@ bool ExpectExplainedFinals(FAutomationTestBase& Test, const FString& Label, cons
     };
     bGood &= Test.TestTrue(Label + TEXT(": every final stays inside the compiled catalog bounds"),
         InPoints(Final.MaxHPP2, P.MaxHP) && InPoints(Final.ADP2, P.AD)
-        && InPoints(Final.APP2, P.AP) && InPoints(Final.ArmorP2, P.Armor) && InPoints(Final.MagicResistP2, P.MagicResist)
+        && InPoints(Final.APP2, P.AP) && InPoints(Final.ResistP2, P.Resist)
         && InRange(Final.AttackSpeed, P.AttackSpeed.Min, P.AttackSpeed.Max)
         && InRange(Final.MoveSpeedCmPerSec, P.MoveSpeedCmPerSec.Min, P.MoveSpeedCmPerSec.Max)
         && InRange(Final.AttackRangeCm, P.AttackRangeCm.Min, P.AttackRangeCm.Max)
@@ -273,13 +271,11 @@ bool SameAttributes(const FLDAttributeProjection& A, const FLDAttributeProjectio
     const FLDProjectedAttributes& L = A.Final;
     const FLDProjectedAttributes& R = B.Final;
     bool bSame = L.MaxHPP2 == R.MaxHPP2 && L.ADP2 == R.ADP2 && L.APP2 == R.APP2
-        && L.ArmorP2 == R.ArmorP2 && L.MagicResistP2 == R.MagicResistP2 && SameRational(L.AttackSpeed, R.AttackSpeed)
+        && L.ResistP2 == R.ResistP2 && SameRational(L.AttackSpeed, R.AttackSpeed)
         && SameRational(L.MoveSpeedCmPerSec, R.MoveSpeedCmPerSec) && SameRational(L.AttackRangeCm, R.AttackRangeCm)
         && SameRational(L.HPRegenPerSec, R.HPRegenPerSec) && SameRational(L.MomentumRegenPerSec, R.MomentumRegenPerSec)
         && L.CritChanceBp == R.CritChanceBp && L.CooldownHasteP2 == R.CooldownHasteP2
-        && A.Keystones.bPhysique == B.Keystones.bPhysique && A.Keystones.bThickSkin == B.Keystones.bThickSkin
-        && A.Keystones.bStrength == B.Keystones.bStrength && A.Keystones.bBrains == B.Keystones.bBrains
-        && A.Keystones.bAgility == B.Keystones.bAgility
+        && A.Milestones == B.Milestones
         && A.Contributions.Num() == B.Contributions.Num();
     for (int32 Index = 0; bSame && Index < A.Contributions.Num(); ++Index)
     {
@@ -397,16 +393,16 @@ bool RunStatPoints(FAutomationTestBase& Test)
     };
     const FLDDemoRational Zero = MakeRational(0);
     const TArray<FStatCase> Stats = {
-        {TEXT("stat_physique"), [](FExpectedAttributes& E) { E.MaxHPP2 = 268500; E.HPRegenPerSec = MakeRational(87, 25); },
-            EAttribute::MaxHP, MakeRational(700), Zero},
-        {TEXT("stat_thick_skin"), [](FExpectedAttributes& E) { E.ArmorP2 = 7100; E.MagicResistP2 = 7100; },
-            EAttribute::Armor, MakeRational(35), Zero},
-        {TEXT("stat_strength"), [](FExpectedAttributes& E) { E.ADP2 = 13380; E.CritChanceBp = 600; },
-            EAttribute::AD, MakeRational(35), Zero},
-        {TEXT("stat_brains"), [](FExpectedAttributes& E) { E.APP2 = 6000; E.CooldownHasteP2 = 1000; E.MomentumRegenPerSec = MakeRational(28, 5); },
-            EAttribute::AP, MakeRational(60), Zero},
-        {TEXT("stat_agility"), [](FExpectedAttributes& E) { E.AttackSpeed = MakeRational(1173, 1000); E.MoveSpeedCmPerSec = MakeRational(252); },
-            EAttribute::AttackSpeed, Zero, MakeRational(1, 5)},
+        {TEXT("stat_physique"), [](FExpectedAttributes& E) { E.MaxHPP2 = 252500; E.HPRegenPerSec = MakeRational(82, 25); },
+            EAttribute::MaxHP, MakeRational(540), Zero},
+        {TEXT("stat_thick_skin"), [](FExpectedAttributes& E) { E.ResistP2 = 7100; },
+            EAttribute::Resist, MakeRational(35), Zero},
+        {TEXT("stat_strength"), [](FExpectedAttributes& E) { E.ADP2 = 13680; E.CritChanceBp = 650; },
+            EAttribute::AD, MakeRational(38), Zero},
+        {TEXT("stat_brains"), [](FExpectedAttributes& E) { E.APP2 = 6500; E.CooldownHasteP2 = 1000; E.MomentumRegenPerSec = MakeRational(28, 5); },
+            EAttribute::AP, MakeRational(65), Zero},
+        {TEXT("stat_agility"), [](FExpectedAttributes& E) { E.AttackSpeed = MakeRational(2601, 2000); E.MoveSpeedCmPerSec = MakeRational(1272, 5); },
+            EAttribute::AttackSpeed, Zero, MakeRational(7, 20)},
     };
     if (!Test.TestEqual(TEXT("The approved catalog holds the five point-bought stats"), Catalog->Get().Stats.Num(), Stats.Num()))
     {
@@ -432,16 +428,16 @@ bool RunStatPoints(FAutomationTestBase& Test)
         }
     }
     bGood &= ExpectTerms(Test, TEXT("Ten agility points add one move-speed ratio"),
-        Projection.Contributions[int32(EAttribute::MoveSpeed)].PermanentChoices, Zero, MakeRational(1, 20));
+        Projection.Contributions[int32(EAttribute::MoveSpeed)].PermanentChoices, Zero, MakeRational(3, 50));
 
     // Points of several stats at level 6 (max HP 910, AD 87, attack speed 0.75 x 1.1, HP regeneration 2.2).
     FExpectedAttributes Mixed = ApprovedLevel(6);
-    Mixed.MaxHPP2 = 169500;
-    Mixed.HPRegenPerSec = MakeRational(61, 25);
-    Mixed.ADP2 = 9300;
-    Mixed.CritChanceBp = 120;
-    Mixed.AttackSpeed = MakeRational(119, 125);
-    Mixed.MoveSpeedCmPerSec = MakeRational(1206, 5);
+    Mixed.MaxHPP2 = 164700;
+    Mixed.HPRegenPerSec = MakeRational(119, 50);
+    Mixed.ADP2 = 9360;
+    Mixed.CritChanceBp = 130;
+    Mixed.AttackSpeed = MakeRational(3859, 4000);
+    Mixed.MoveSpeedCmPerSec = MakeRational(6036, 25);
     FLDAttributeProjection Reversed;
     if (!ProjectBuild(Test, TEXT("Level 6 mixed points"), MakeBuild(6, {FLDStatPointsValue(TEXT("stat_physique"), 3),
             FLDStatPointsValue(TEXT("stat_strength"), 2), FLDStatPointsValue(TEXT("stat_agility"), 1)}), *Catalog, Projection)
@@ -453,11 +449,11 @@ bool RunStatPoints(FAutomationTestBase& Test)
     bGood &= ExpectAttributes(Test, TEXT("Level 6 mixed points"), Projection.Final, Mixed);
     bGood &= Test.TestTrue(TEXT("Point order changes neither attributes nor explanations"), SameAttributes(Projection, Reversed));
     bGood &= ExpectTerms(Test, TEXT("Mixed AD permanent choices"), Projection.Contributions[int32(EAttribute::AD)].PermanentChoices,
-        MakeRational(7), Zero);
+        MakeRational(38, 5), Zero);
     bGood &= ExpectTerms(Test, TEXT("Mixed attack-speed growth stays its own term"),
         Projection.Contributions[int32(EAttribute::AttackSpeed)].LevelGrowth, Zero, MakeRational(1, 10));
     bGood &= ExpectTerms(Test, TEXT("Mixed attack-speed points"), Projection.Contributions[int32(EAttribute::AttackSpeed)].PermanentChoices,
-        Zero, MakeRational(1, 50));
+        Zero, MakeRational(7, 200));
     FLDAttributeProjection Plain;
     if (!ProjectBuild(Test, TEXT("Level 6 without points"), MakeBuild(6), *Catalog, Plain))
     {
@@ -468,37 +464,100 @@ bool RunStatPoints(FAutomationTestBase& Test)
     {
         bGood &= ExpectTerms(Test, TEXT("An empty allocation has no permanent-choice term"), Row.PermanentChoices, Zero, Zero);
     }
-    struct FKeystoneCase
+    return bGood;
+}
+
+// Each installed copy of a card adds one point of its card's stat to the Cards term (never to the allocated choices).
+bool RunCardStatPoints(FAutomationTestBase& Test)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadAttributeFixture(Test, Catalog))
     {
-        const TCHAR* StatId;
-        bool FLDKeystoneActivation::*Flag;
-    };
-    const FKeystoneCase KeystoneCases[] = {
-        {TEXT("stat_physique"), &FLDKeystoneActivation::bPhysique},
-        {TEXT("stat_thick_skin"), &FLDKeystoneActivation::bThickSkin},
-        {TEXT("stat_strength"), &FLDKeystoneActivation::bStrength},
-        {TEXT("stat_brains"), &FLDKeystoneActivation::bBrains},
-        {TEXT("stat_agility"), &FLDKeystoneActivation::bAgility},
-    };
-    for (const FKeystoneCase& Case : KeystoneCases)
-    {
-        FLDAttributeProjection AtThreshold;
-        if (!ProjectBuild(Test, FString::Printf(TEXT("18 points activate %s"), Case.StatId),
-            MakeBuild(16, {FLDStatPointsValue(Case.StatId, 18)}), *Catalog, AtThreshold))
-        { return false; }
-        bGood &= Test.TestTrue(FString::Printf(TEXT("%s keystone activates at the threshold"), Case.StatId),
-            AtThreshold.Keystones.*(Case.Flag));
+        return false;
     }
-    FLDAttributeProjection BelowThreshold, MixedKeystones;
-    if (!ProjectBuild(Test, TEXT("17 points remain below the keystone threshold"),
-            MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), 17)}), *Catalog, BelowThreshold)
-        || !ProjectBuild(Test, TEXT("Two keystones activate independently"),
-            MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), 18), FLDStatPointsValue(TEXT("stat_brains"), 18)}),
-            *Catalog, MixedKeystones))
-    { return false; }
-    bGood &= Test.TestFalse(TEXT("17 allocated points do not activate a keystone"), BelowThreshold.Keystones.bPhysique);
-    bGood &= Test.TestTrue(TEXT("A mixed allocation can activate physique and brains together"),
-        MixedKeystones.Keystones.bPhysique && MixedKeystones.Keystones.bBrains);
+    const auto Card = [](const TCHAR* Id, uint16 Serial)
+    {
+        FLDInstalledCardValue Row;
+        Row.CardId = FName(Id);
+        Row.Serial = Serial;
+        Row.TargetKind = ELDCardTargetKind::Body;
+        return Row;
+    };
+    FLDAttributeProjection Plain, One, Two, Mixed;
+    FLDAttributeBuildValues OneCard = MakeBuild(10);
+    OneCard.Cards = {Card(TEXT("card_hang_on"), 1)};
+    FLDAttributeBuildValues TwoCards = MakeBuild(10);
+    TwoCards.Cards = {Card(TEXT("card_hang_on"), 1), Card(TEXT("card_hang_on"), 2)};
+    FLDAttributeBuildValues WithPoints = MakeBuild(10, {FLDStatPointsValue(TEXT("stat_strength"), 2)});
+    WithPoints.Cards = {Card(TEXT("card_third_breath"), 3)};
+    if (!ProjectBuild(Test, TEXT("Level 10 without cards"), MakeBuild(10), *Catalog, Plain)
+        || !ProjectBuild(Test, TEXT("One physique card"), OneCard, *Catalog, One)
+        || !ProjectBuild(Test, TEXT("Two physique copies"), TwoCards, *Catalog, Two)
+        || !ProjectBuild(Test, TEXT("Two strength points and a strength card"), WithPoints, *Catalog, Mixed))
+    {
+        return false;
+    }
+    const FLDDemoRational Zero = MakeRational(0);
+    bool bGood = Test.TestEqual(TEXT("A physique card adds one physique point of max HP"), One.Final.MaxHPP2, Plain.Final.MaxHPP2 + 5400);
+    bGood &= ExpectTerms(Test, TEXT("The card point sits in the Cards term"), One.Contributions[int32(EAttribute::MaxHP)].Cards,
+        MakeRational(54), Zero);
+    bGood &= ExpectTerms(Test, TEXT("A card point is no allocated choice"), One.Contributions[int32(EAttribute::MaxHP)].PermanentChoices,
+        Zero, Zero);
+    bGood &= Test.TestEqual(TEXT("Each installed copy adds its own point"), Two.Final.MaxHPP2, Plain.Final.MaxHPP2 + 10800);
+    bGood &= Test.TestEqual(TEXT("Card and allocated points add alike"), Mixed.Final.ADP2, Plain.Final.ADP2 + 3 * 380);
+    bGood &= Test.TestEqual(TEXT("A strength card adds its crit share too"), Mixed.Final.CritChanceBp, Plain.Final.CritChanceBp + 3 * 65);
+    return bGood;
+}
+
+// Milestone tiers follow the projected points (allocated plus one per installed card of the stat): reaching a threshold
+// opens its tier, a respec or an uninstall that falls below it loses the tier, and every stat counts on its own.
+bool RunMilestoneTiers(FAutomationTestBase& Test)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadAttributeFixture(Test, Catalog))
+    {
+        return false;
+    }
+    const FLDDemoMilestoneParameters& M = Catalog->Get().Parameters.Milestone;
+    const int32 T1 = int32(M.Tier1Points), T2 = int32(M.Tier2Points), T3 = int32(M.Tier3Points);
+    bool bGood = Test.TestTrue(TEXT("Fixture tiers ascend"), T1 > 1 && T1 < T2 && T2 < T3);
+    const auto Card = [](const TCHAR* Id, uint16 Serial)
+    {
+        FLDInstalledCardValue Row;
+        Row.CardId = FName(Id);
+        Row.Serial = Serial;
+        Row.TargetKind = ELDCardTargetKind::Body;
+        return Row;
+    };
+    FLDAttributeProjection Below, Allocated, WithCard, Uninstalled, Respecced, Mixed;
+    FLDAttributeBuildValues CardBuild = MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), T1 - 1)});
+    CardBuild.Cards = {Card(TEXT("card_hang_on"), 1)};
+    FLDAttributeBuildValues MixedBuild = MakeBuild(16, {FLDStatPointsValue(TEXT("stat_strength"), T3),
+        FLDStatPointsValue(TEXT("stat_brains"), T2 - 1)});
+    MixedBuild.Cards = {Card(TEXT("card_third_breath"), 1)};
+    if (!ProjectBuild(Test, TEXT("One point below the first tier"), MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), T1 - 1)}), *Catalog, Below)
+        || !ProjectBuild(Test, TEXT("Allocated points reach the first tier"), MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), T1)}), *Catalog, Allocated)
+        || !ProjectBuild(Test, TEXT("A card point completes the first tier"), CardBuild, *Catalog, WithCard)
+        || !ProjectBuild(Test, TEXT("The card uninstalled"), MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), T1 - 1)}), *Catalog, Uninstalled)
+        || !ProjectBuild(Test, TEXT("A respec below the threshold"), MakeBuild(16, {FLDStatPointsValue(TEXT("stat_physique"), 2)}), *Catalog, Respecced)
+        || !ProjectBuild(Test, TEXT("Top strength with a strength card, brains one short"), MixedBuild, *Catalog, Mixed))
+    {
+        return false;
+    }
+    bGood &= Test.TestEqual(TEXT("One point short holds no tier"), Below.Milestones.Of(ELDMilestoneStat::Physique), 0);
+    bGood &= Test.TestEqual(TEXT("The threshold opens the first tier"), Allocated.Milestones.Of(ELDMilestoneStat::Physique), 1);
+    bGood &= Test.TestEqual(TEXT("An installed card's point counts toward the tier"), WithCard.Milestones.Of(ELDMilestoneStat::Physique), 1);
+    bGood &= Test.TestEqual(TEXT("The projected points carry the card point"), WithCard.StatPoints.Of(ELDMilestoneStat::Physique), T1);
+    bGood &= Test.TestEqual(TEXT("Uninstalling the card loses the tier"), Uninstalled.Milestones.Of(ELDMilestoneStat::Physique), 0);
+    bGood &= Test.TestEqual(TEXT("A respec below the threshold loses the tier"), Respecced.Milestones.Of(ELDMilestoneStat::Physique), 0);
+    bGood &= Test.TestEqual(TEXT("Points past the top threshold stay at the top tier"), Mixed.Milestones.Of(ELDMilestoneStat::Strength), 3);
+    bGood &= Test.TestEqual(TEXT("Each stat counts its own points"), Mixed.Milestones.Of(ELDMilestoneStat::Brains), 1);
+    bGood &= Test.TestTrue(TEXT("Other stats hold nothing"), Mixed.Milestones.Of(ELDMilestoneStat::Agility) == 0
+        && Mixed.Milestones.Of(ELDMilestoneStat::Physique) == 0 && Mixed.Milestones.Of(ELDMilestoneStat::ThickSkin) == 0);
+    bGood &= Test.TestEqual(TEXT("Only top tiers reach the public mask"), int32(Mixed.Milestones.TopMask()),
+        int32(1u << uint32(ELDMilestoneStat::Strength)));
+    bGood &= Test.TestTrue(TEXT("Thresholds map to tiers"), LDMilestones::TierFor(M, T2 - 1) == 1 && LDMilestones::TierFor(M, T2) == 2
+        && LDMilestones::TierFor(M, T3) == 3 && LDMilestones::TierFor(M, 0) == 0);
     return bGood;
 }
 
@@ -517,31 +576,31 @@ bool RunEnvelope(FAutomationTestBase& Test)
     // Level 16 holds 3 + 15 x 3 = 48 points; every stat stays inside its bound with all of them except max HP (base 2060, AD 118,
     // resistances 48, HP regeneration 3.4, momentum regeneration 5, attack speed 0.75 x 1.3).
     if (!Envelope(TEXT("Physique envelope"), TEXT("stat_physique"), 48)) { return false; }
-    bool bGood = Test.TestEqual(TEXT("HP envelope is 2735 + 48 x 70, under the 20000 maximum"), Projection.Final.MaxHPP2, int64(609500));
-    bGood &= ExpectRational(Test, TEXT("HP regeneration envelope is 3.4 + 48 x 0.08"), Projection.Final.HPRegenPerSec, MakeRational(181, 25));
+    bool bGood = Test.TestEqual(TEXT("HP envelope is 2735 + 48 x 54, under the 20000 maximum"), Projection.Final.MaxHPP2, int64(532700));
+    bGood &= ExpectRational(Test, TEXT("HP regeneration envelope is 3.4 + 48 x 0.06"), Projection.Final.HPRegenPerSec, MakeRational(157, 25));
     if (!Envelope(TEXT("Thick skin envelope"), TEXT("stat_thick_skin"), 48)) { return false; }
-    bGood &= Test.TestTrue(TEXT("Resistance envelope is 48 + 48 x 3.5"), Projection.Final.ArmorP2 == 21600 && Projection.Final.MagicResistP2 == 21600);
+    bGood &= Test.TestTrue(TEXT("Resistance envelope is 48 + 48 x 3.5"), Projection.Final.ResistP2 == 21600);
     if (!Envelope(TEXT("Strength envelope"), TEXT("stat_strength"), 48)) { return false; }
-    bGood &= Test.TestTrue(TEXT("AD envelope is 118 + 48 x 3.5 with 48 x 0.6% crit"),
-        Projection.Final.ADP2 == 28600 && Projection.Final.CritChanceBp == 2880);
+    bGood &= Test.TestTrue(TEXT("AD envelope is 118 + 48 x 3.8 with 48 x 0.65% crit"),
+        Projection.Final.ADP2 == 30040 && Projection.Final.CritChanceBp == 3120);
     if (!Envelope(TEXT("Brains envelope"), TEXT("stat_brains"), 48)) { return false; }
-    bGood &= Test.TestTrue(TEXT("AP envelope is 48 x 6 with 48 haste"), Projection.Final.APP2 == 28800 && Projection.Final.CooldownHasteP2 == 4800);
+    bGood &= Test.TestTrue(TEXT("AP envelope is 48 x 6.5 with 48 haste"), Projection.Final.APP2 == 31200 && Projection.Final.CooldownHasteP2 == 4800);
     bGood &= ExpectRational(Test, TEXT("Momentum regeneration envelope is 5 + 48 x 0.06"), Projection.Final.MomentumRegenPerSec, MakeRational(197, 25));
     if (!Envelope(TEXT("Agility envelope"), TEXT("stat_agility"), 48)) { return false; }
-    bGood &= ExpectRational(Test, TEXT("Attack-speed envelope is 0.85 x 2.26"), Projection.Final.AttackSpeed, MakeRational(1921, 1000));
-    bGood &= ExpectRational(Test, TEXT("Move-speed envelope is 240 x 1.24"), Projection.Final.MoveSpeedCmPerSec, MakeRational(1488, 5));
-    bGood &= ExpectBasicTiming(Test, TEXT("Attack-speed envelope"), *Catalog, Projection.Final.AttackSpeed, 521, 80);
+    bGood &= ExpectRational(Test, TEXT("Attack-speed envelope is 0.85 x 2.98"), Projection.Final.AttackSpeed, MakeRational(2533, 1000));
+    bGood &= ExpectRational(Test, TEXT("Move-speed envelope is 240 x 1.288"), Projection.Final.MoveSpeedCmPerSec, MakeRational(7728, 25));
+    bGood &= ExpectBasicTiming(Test, TEXT("Attack-speed envelope"), *Catalog, Projection.Final.AttackSpeed, 395, 61);
 
     // Past level 16 every full 240 XP adds 3 points; with the raised caps 78 points of one stat still stay inside its bound.
     if (!Envelope(TEXT("Brains past level 16"), TEXT("stat_brains"), 78)) { return false; }
-    bGood &= Test.TestTrue(TEXT("78 brains: AP 468, 78 haste and 5 + 78 x 0.06 momentum/s, none clamped"), Projection.Final.APP2 == 46800
+    bGood &= Test.TestTrue(TEXT("78 brains: AP 507, 78 haste and 5 + 78 x 0.06 momentum/s, none clamped"), Projection.Final.APP2 == 50700
         && Projection.Final.CooldownHasteP2 == 7800
         && Projection.Final.MomentumRegenPerSec.Numerator * 25 == 242 * Projection.Final.MomentumRegenPerSec.Denominator
         && !Projection.Contributions[int32(EAttribute::AP)].bClamped
         && !Projection.Contributions[int32(EAttribute::CooldownHaste)].bClamped
         && !Projection.Contributions[int32(EAttribute::MomentumRegen)].bClamped);
     if (!Envelope(TEXT("Physique past level 16"), TEXT("stat_physique"), 78)) { return false; }
-    bGood &= Test.TestTrue(TEXT("78 physique: max HP 2735 + 78 x 70 under the 20000 maximum"), Projection.Final.MaxHPP2 == 819500
+    bGood &= Test.TestTrue(TEXT("78 physique: max HP 2735 + 78 x 54 under the 20000 maximum"), Projection.Final.MaxHPP2 == 694700
         && !Projection.Contributions[int32(EAttribute::MaxHP)].bClamped);
     return bGood;
 }
@@ -580,7 +639,7 @@ bool RunRefusals(FAutomationTestBase& Test)
     bGood &= ProjectBuild(Test, TEXT("A case-folded stat id names the same stat"), MakeBuild(2, {Points(TEXT("Stat_Strength"), 1)}),
         *Catalog, Projection);
     bGood &= Test.TestEqual(TEXT("The case-folded stat projects like its canonical id"), Projection.Final.ADP2,
-        ApprovedLevel(2).ADP2 + 350);
+        ApprovedLevel(2).ADP2 + 380);
     return bGood;
 }
 
@@ -807,16 +866,14 @@ bool RunTemporaryTerms(FAutomationTestBase& Test)
         SameRational(Out.Final.AttackSpeed, BaseRate.Numerator * (10000 + 6000), BaseRate.Denominator * 10000));
     if (!Apply(Test, TEXT("AD 22%"), Build, Terms({TempBonus(ELDDemoBonusStat::ADBonusRatio, 2200)}), *Catalog, Out)) { return false; }
     bGood &= Test.TestEqual(TEXT("A percent AD bonus floors to P2"), Out.Final.ADP2, Build.Final.ADP2 * 12200 / 10000);
-    if (!Apply(Test, TEXT("Armor and resistance +20"), Build, Terms({TempBonus(ELDDemoBonusStat::ArmorFlat, 2000),
-        TempBonus(ELDDemoBonusStat::MagicResistFlat, 2000)}), *Catalog, Out)) { return false; }
-    bGood &= Test.TestTrue(TEXT("Timed flat resistances add once"),
-        Out.Final.ArmorP2 == Build.Final.ArmorP2 + 2000 && Out.Final.MagicResistP2 == Build.Final.MagicResistP2 + 2000);
-    if (!Apply(Test, TEXT("Armor beyond the cap"), Build, Terms({TempBonus(ELDDemoBonusStat::ArmorFlat, P.Armor.MaxP2)}), *Catalog, Out))
+    if (!Apply(Test, TEXT("Resistance +20"), Build, Terms({TempBonus(ELDDemoBonusStat::ResistFlat, 2000)}), *Catalog, Out)) { return false; }
+    bGood &= Test.TestTrue(TEXT("Timed flat resistance adds once"), Out.Final.ResistP2 == Build.Final.ResistP2 + 2000);
+    if (!Apply(Test, TEXT("Resistance beyond the cap"), Build, Terms({TempBonus(ELDDemoBonusStat::ResistFlat, P.Resist.MaxP2)}), *Catalog, Out))
     {
         return false;
     }
     bGood &= Test.TestTrue(TEXT("A temporary term clamps to the catalog bound instead of refusing"),
-        Out.Final.ArmorP2 == P.Armor.MaxP2 && Out.Contributions[int32(EAttribute::Armor)].bClamped);
+        Out.Final.ResistP2 == P.Resist.MaxP2 && Out.Contributions[int32(EAttribute::Resist)].bClamped);
     const auto Refused = [&Test, &Build, &Catalog](const FString& Label, const FLDTemporaryAttributeTerms& Bad)
     {
         const FLDAttributeProjectionResult Result = LDAttributeProjection::ApplyTemporary(Build, Bad, *Catalog);
@@ -853,6 +910,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoAttributeProjectionStatPointsTest, "Lock
 bool FLDDemoAttributeProjectionStatPointsTest::RunTest(const FString& Parameters)
 {
     return LDAttributeProjectionTests::RunStatPoints(*this);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoAttributeProjectionCardStatPointsTest, "Lockdown.Rules.DemoAttributeProjection.CardStatPoints",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoAttributeProjectionCardStatPointsTest::RunTest(const FString& Parameters)
+{
+    return LDAttributeProjectionTests::RunCardStatPoints(*this);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoAttributeProjectionMilestoneTiersTest, "Lockdown.Rules.DemoAttributeProjection.MilestoneTiers",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoAttributeProjectionMilestoneTiersTest::RunTest(const FString& Parameters)
+{
+    return LDAttributeProjectionTests::RunMilestoneTiers(*this);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoAttributeProjectionEnvelopeTest, "Lockdown.Rules.DemoAttributeProjection.Envelope",

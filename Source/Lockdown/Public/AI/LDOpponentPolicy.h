@@ -50,6 +50,8 @@ struct FLDOpponentActive
     FString DefinitionId;
     // 0 = Q, 1 = W, 2 = E.
     uint8 Slot = 0;
+    // The slot is set to 非攻击 (SetNonAttack).
+    bool bNonAttack = false;
 };
 
 // A visible enemy warning (a ground point, trap, cone or camp telegraph) about to resolve: its footprint and remaining time.
@@ -340,17 +342,20 @@ struct FLDOpponentBodyIntent
 // delivery row Option into Slot (an empty unlocked slot, or a change of the held delivery).
 enum class ELDOpponentBuildKind : uint8
 {
-    None, AllocatePoints, ShopBuy, Respec, PickCard, InstallCard, SkipCards, UninstallCard, SetDelivery
+    None, AllocatePoints, ShopBuy, Respec, PickCard, InstallCard, SkipCards, UninstallCard, SetDelivery, SetNonAttack,
+    SellCard, TradeCards
 };
 
 struct FLDOpponentBuildIntent
 {
     ELDOpponentBuildKind Kind = ELDOpponentBuildKind::None;
-    // PickCard / SkipCards: the offer; PickCard: the option; SetDelivery: the delivery row and Slot 0..2.
+    // PickCard / SkipCards: the offer; PickCard: the option; SetDelivery: the delivery row and Slot 0..2; SetNonAttack: Slot
+    // and the toggle (bNonAttack).
     FGuid OfferId;
     uint64 OfferRevision = 0;
     FString Option;
     uint8 Slot = 0;
+    bool bNonAttack = false;
     // AllocatePoints: one count per stat, in the stats' design order.
     TArray<uint8> PointCounts;
     // PickCard: the offer (OfferId/OfferRevision) and the card (Option); InstallCard: the owned card. Both carry the target.
@@ -358,6 +363,8 @@ struct FLDOpponentBuildIntent
     ELDCardTargetKind CardTarget = ELDCardTargetKind::None;
     FString TargetId;
     ELDDemoElement Element = ELDDemoElement::None;
+    // SellCard / TradeCards: the distinct library cards given up.
+    TArray<uint16> Serials;
     FLDOpponentRetryKey Key;
 };
 
@@ -515,8 +522,11 @@ namespace LDOpponentPolicy
     // player's install rule accepts (LDProgression::CheckInstall: a legal target, the host terms the card requires, no
     // exclusive clash, castable after the install), a full workshop included. OutScore is AI.CardVocabScore x (the payload operations the card
     // brings that the host lacks, an area, bag, trap, shield or heal counting two, plus one when it strengthens one the host already has) less AI.CardVocabScore x its bound
-    // cost's share (added momentum over MOMENTUM.Max, added cooldown and windup over the host's composed cooldown); the
-    // highest score wins, Q/W/E order on ties. IgnoreSerial (an installed copy) is taken off the own build first, so an
+    // cost's share (added momentum over MOMENTUM.Max, added cooldown and windup over the host's composed cooldown); plus
+    // AI.CardVocabScore x its synergy with the host (a quarter per vocabulary key it shares with the host's row and cards, at
+    // most two, and a half when it leans to the host's delivery, CardLean) less three quarters per build card already on
+    // the host past two, so a build spreads over its slots instead of piling on one. The highest score wins, Q/W/E order on
+    // ties. IgnoreSerial (an installed copy) is taken off the own build first, so an
     // installed build card scores like a stored one. False for a card that is no build card or has no such host.
     LOCKDOWN_API bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
         FLDCardTarget& OutHost, double& OutScore, uint16 IgnoreSerial = 0);
@@ -525,8 +535,10 @@ namespace LDOpponentPolicy
     LOCKDOWN_API bool HasCraftedDeliveries(const FLDDemoContentSnapshot& Catalog);
     // How well delivery Mode suits Slot for the own build cards: +2 per build card on the slot's skill that Mode carries, -2
     // per one it would send back to the library, +1 per stored build card it carries that another learned skill could take now
-    // and +2 per one no learned skill can take (BuildCardGain finds no host), +0.5 for the slot's default delivery and -0.25
-    // per other slot already holding a crafted skill of Mode.
+    // and +2 per one no learned skill can take (BuildCardGain finds no host), a stored card counting only when the slot on
+    // Mode (its row and the cards that would move) provides the host terms it requires, +1 per build card on the slot's skill that Mode
+    // carries and that leans to Mode (CardLean), +0.5 for the slot's default delivery and -0.25 per other slot already
+    // holding a crafted skill of Mode.
     // What build card Card would add (BuildCardGain, at least 0) on the best crafted slot after changing that slot to another
     // delivery that carries it (its cards that delivery cannot carry back in the library); -1 when no change would host it.
     LOCKDOWN_API double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card);
@@ -538,6 +550,22 @@ namespace LDOpponentPolicy
     // when nothing is to change or the catalog has no crafted deliveries.
     LOCKDOWN_API bool SelectDelivery(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, bool bAllowFill,
         bool bAllowSwap, uint8& OutSlot, FString& OutRow);
+    // The delivery a build card leans to by its payload rows, one vote per row: a zone and its payloads, a bag or a trap for
+    // GroundPoint; a flight's shape, pierce, return, wall bounce or fan for DirectionProjectile; a shield, heal, self buff,
+    // dash, dispel or cleanse for Self; a stun, slow, swap, chain bounce or tether for Unit. False on a tie or without any.
+    LOCKDOWN_API bool CardLean(const FLDDemoCardDefinition& Card, ELDDemoTargetMode& OutMode);
+    // A support build card: no damage, zone damage, health-share damage, bleed, burn or rot row of its own, and at least one
+    // row that helps without hitting (a shield, heal, self buff, dash, control, push or pull, element, zone or creation).
+    LOCKDOWN_API bool IsSupportCard(const FLDDemoCardDefinition& Card);
+    // The SetNonAttack to send, Q/W/E order: an attacking slot whose installed build cards are at least two thirds support
+    // (IsSupportCard), none needing the damage term, turns 非攻击 while another held slot keeps attacking; a 非攻击 slot whose
+    // cards fall under half support (or are gone), or that no other slot attacks beside, turns back. Only a change the growth
+    // rule admits now (LDProgression::ApplySetNonAttack in Context). False when nothing is to change.
+    LOCKDOWN_API bool SelectNonAttack(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog,
+        const LDProgression::FBuildContext& Context, uint8& OutSlot, bool& bOutNonAttack);
+    // The idle library cards by serial: stored cards without a place now (OpponentCardFit below 0) that no delivery change
+    // would host either (SwapHostGain below 0 for a build card).
+    LOCKDOWN_API TArray<uint16> IdleCards(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal = NAME_None);
     // What passive card Card (any card that is no build card) adds to the own build (OPPONENT_AI.md §6.4), in BuildCardGain's
     // units: AI.CardVocabScore x (the composed Q/W/E skills sharing a vocabulary key with it, one more when it shares a key
     // with the basic attack, the dash or the body every build has, and one per stat bonus the build uses), scaled by
@@ -545,10 +573,12 @@ namespace LDOpponentPolicy
     // IgnoreSerial (an installed copy) is left out of that count. A card without a place now (CardTarget) scores -1.
     LOCKDOWN_API double PassiveGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
         uint16 IgnoreSerial = 0);
-    // Every unspent point (at most 255 per stat in one command), each to the stat with the fewest points among the relevant
-    // set: physique and thick skin always; strength when a Q/W/E skill or the basic attack scales with AD; brains when a
-    // Q/W/E skill scales with AP. Ties go to the stats' design order, which also orders the counts; false without unspent points.
-    // A breakout Goal naming a stat makes it relevant and the primary keystone.
+    // Every unspent point (at most 255 per stat in one command). The relevant set: physique and thick skin always; strength
+    // when a Q/W/E skill or the basic attack scales with AD; brains when a Q/W/E skill scales with AP. The primary stat is
+    // brought to its second milestone tier, then the secondary to its second, then the primary to its top tier (installed
+    // cards' points count, LDMilestones); the rest go each to the relevant stat with the fewest points. Ties go to the stats'
+    // design order, which also orders the counts; false without unspent points. A breakout Goal naming a stat makes it
+    // relevant and the primary stat.
     LOCKDOWN_API bool AllocatePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, TArray<uint8>& Out,
         FString& Error, FName Goal = NAME_None);
     // #198 rest respec: some allocated point sits in a stat outside AllocatePoints' relevant set (after a delivery change or a
@@ -563,8 +593,8 @@ namespace LDOpponentPolicy
     // Rest shop funded by a respec (B02 A13): when the shop holds the build-card offer or a shelf card SelectShopBuy would
     // want (or one of the breakout goal), in SelectShopBuy's order, that the unspent points miss but
     // the spare allocated points cover, the single points back that close the gap (Out: one count per stat in design
-    // order). Spare points never break a keystone: a stat keeps its threshold once it reaches it and the primary and
-    // secondary keystone stats keep every point toward it; the other stats give first, the largest first. False when
+    // order). Spare points never cost a reached milestone tier: a stat keeps the points of its reached tier, the primary and
+    // secondary stats keep every point below their top tier; stats without a tier give first, the largest first. False when
     // something is affordable already (SelectShopBuy buys it) or nothing qualifies.
     LOCKDOWN_API bool ShopRespecPoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal,
         TArray<uint8>& Out, FString& Error);
@@ -616,8 +646,10 @@ namespace LDOpponentPolicy
     LOCKDOWN_API void RecordWalkAdmission(FLDOpponentPolicyState& State, const FLDOpponentRetryKey& Goal, bool bRefusedForGround,
         const FLDOpponentSelf& Self, int64 NowMs, const FLDDemoAIParameters& AI);
     // The build step exactly as Decide makes it (OPPONENT_AI.md §6.4): a delivery into an empty unlocked slot or, once per
-    // window, a delivery change (SelectDelivery); the final mod; the card offer's skip or pick (WantsCardSkip, SelectCard); a
-    // stored card into a free slot (SelectCardInstall) or a swap (SelectCardSwap); a respec (WantsRespec, then
+    // window, a delivery change (SelectDelivery); a 攻击/非攻击 toggle (SelectNonAttack); the card offer's skip or pick
+    // (WantsCardSkip, SelectCard); a stored card into a free slot (SelectCardInstall) or a swap (SelectCardSwap); the idle
+    // library cards (IdleCards: LDProgression::CardTradeCount of them traded for a build-card offer, fewer sold in a rest
+    // window); a respec (WantsRespec, then
     // ShopRespecPoints' single points back for a purchase); the shop (SelectShopBuy); then every unspent point when allocating
     // is allowed. False when nothing applies, a build request is in flight or failure memory holds the step back.
     LOCKDOWN_API bool DecideFollowUpBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,

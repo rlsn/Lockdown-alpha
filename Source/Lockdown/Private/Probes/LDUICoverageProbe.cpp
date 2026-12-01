@@ -841,13 +841,25 @@ public:
         Pages.Add({TEXT("Guest_FlagLeft"),[this](ALDPlayerController& PC,double Now)
             {
                 const FLDPublicMatchView* View=Match(PC);
-                if(View&&View->Phase==ELDMatchPhase::Development&&Once(Now,0))
+                if(Once(Now,0)){HeldAt=-1.;}
+                const APawn* Self=PC.GetPawn();
+                const bool bOut=View&&Self&&FVector::Dist2D(Self->GetActorLocation(),View->Objective.CentreCm)>double(View->Objective.RadiusCm)+100.;
+                // The way out: eight bearings 7.6 m from the centre, the next one tried while the last found no surface to
+                // stand on (a flag next to a building leaves some of them inside it).
+                for(int32 Try=0;Try<8&&View&&View->Phase==ELDMatchPhase::Development&&!bOut;++Try)
                 {
-                    ELDGrowthReason Reason=ELDGrowthReason::None;
-                    PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,View->Objective.CentreCm+FVector(700,300,120));
+                    if(Once(Now,1+Try,Try*.6))
+                    {
+                        const double Angle=.4+UE_DOUBLE_TWO_PI*Try/8.;
+                        ELDGrowthReason Reason=ELDGrowthReason::None;
+                        PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,
+                            View->Objective.CentreCm+FVector(FMath::Cos(Angle)*760.,FMath::Sin(Angle)*760.,120.));
+                        break;
+                    }
                 }
-                return Settled(Now,2.);
-            },10.,false});
+                if(bOut&&HeldAt<0.){HeldAt=Now;}
+                return bOut&&Now-HeldAt>=2.;
+            },15.,false});
         Pages.Add({TEXT("Guest_Results"),[this](ALDPlayerController& PC,double Now){return InPhase(PC,ELDMatchPhase::Results)&&Settled(Now,4.);},1400.,false});
     }
     TWeakObjectPtr<ACameraActor> LineupCamera;

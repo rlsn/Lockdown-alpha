@@ -29,6 +29,7 @@ bool ALDShowdownRingMarker::Build(const FVector& CentreCm, uint32 InGeneration, 
     SafePaint = NewSafe;
     PreviewPaint = NewPreview;
     SafePaint->SetVectorParameterValue(TEXT("Tint"), Tint);
+    SafeTint = Tint;
     PreviewPaint->SetVectorParameterValue(TEXT("Tint"), PreviewColor());
     Centre = CentreCm;
     Generation = InGeneration;
@@ -63,6 +64,15 @@ void ALDShowdownRingMarker::Show(double SafeRadiusCm, bool bPreview, double Prev
     Preview->SetVisibility(bPreview && Relay(Preview, PreviewRadiusCm, LaidPreviewCm));
     SafeGlow = LDGroundRing::Glow(*Safe, SafeGlow, Safe->IsVisible(), uint8(LDSliceVfx::ESystem::RingDanger), GetActorLocation(), SafeRadiusCm, SafeColor());
     PreviewGlow = LDGroundRing::Glow(*Safe, PreviewGlow, Preview->IsVisible(), uint8(LDSliceVfx::ESystem::RingNext), GetActorLocation(), PreviewRadiusCm, PreviewColor());
+}
+
+void ALDShowdownRingMarker::ShowSafeTint(const FLinearColor& Tint)
+{
+    if (SafePaint && SafeTint != Tint)
+    {
+        SafeTint = Tint;
+        SafePaint->SetVectorParameterValue(TEXT("Tint"), Tint);
+    }
 }
 
 FLinearColor ALDShowdownRingMarker::SafeColor()

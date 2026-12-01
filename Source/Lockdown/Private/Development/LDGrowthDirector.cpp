@@ -438,6 +438,15 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
         {
             UE_LOG(LogLDGrowth, Error, TEXT("LD_BOUNTY_OFFER_FAULT victim=%s: %s"), *LDLog::Id(Death.Key.Victim.EntityId), *KillError);
         }
+        // The drops above add offers to the killer's progression: the receipt names the revision the whole death committed.
+        if (const FLDProgressionState* Committed = M->Development->FindProgression(Recipient))
+        {
+            Receipt.Revisions.ProgressionRevision = Committed->Revision;
+        }
+        if (const FLDGrowthBuild* Committed = M->Development->FindBuild(Recipient))
+        {
+            Receipt.Revisions.BuildRevision = Committed->Revision;
+        }
     }
     Finish(ELDRewardOutcome::Granted, ELDGrowthReason::None);
     RecordReward(Receipt);
@@ -617,6 +626,19 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
             M->Combat->ApplyBuildChange(MoveTemp(CombatPlans[Index].GetValue()), Permit);
         }
         MarkDirty(Shares[Index].Recipient);
+    }
+    // The receipt names the committed revisions: the apply draws a newly queued card offer (DrawCardHead), which moves the
+    // progression past the prepared plan.
+    if (!Shares.IsEmpty())
+    {
+        if (const FLDProgressionState* Committed = M->Development->FindProgression(Shares[0].Recipient))
+        {
+            Receipt.Revisions.ProgressionRevision = Committed->Revision;
+        }
+        if (const FLDGrowthBuild* Committed = M->Development->FindBuild(Shares[0].Recipient))
+        {
+            Receipt.Revisions.BuildRevision = Committed->Revision;
+        }
     }
     // Host playtest record of every installed part (docs/DEVELOPMENT.md): who got what, why, and the levels it reached.
     const bool bDeath = FCString::Strcmp(Cause, TEXT("death")) == 0;

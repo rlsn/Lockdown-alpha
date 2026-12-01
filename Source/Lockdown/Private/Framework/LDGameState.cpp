@@ -57,6 +57,15 @@ TArray<const ALDCaptureMarker*> ALDGameState::GetTurfMarkers() const
     return Out;
 }
 
+void ALDGameState::ShowViewerZoneContests(uint8 Mask, const FLinearColor& Ink) const
+{
+    if (ALDCaptureMarker* Marker = CaptureMarker.Get()) { Marker->ShowViewerTint((Mask & 1u) != 0 ? &Ink : nullptr); }
+    for (int32 Index = 0; Index < TurfMarkers.Num() && Index + 1 < 7; ++Index)
+    {
+        if (ALDCaptureMarker* Marker = TurfMarkers[Index].Get()) { Marker->ShowViewerTint((Mask & (1u << (Index + 1))) != 0 ? &Ink : nullptr); }
+    }
+}
+
 bool ALDGameState::ShowsWorldEvents() const
 {
     const UWorld* World=GetWorld();

@@ -21,7 +21,7 @@ def content_fixture():
     for stat, unit, base, per_level, minimum, maximum in (
         ("MaxHP", "hp", 100, 10, 1, 10000),
         ("AD", "points", 20, 1, 0, 1000), ("AP", "points", 8, None, 0, 1000),
-        ("Armor", "points", 5, 1, 0, 500), ("MagicResist", "points", 6, 1, 0, 500),
+        ("Resist", "points", 5, 1, 0, 500),
         ("HPRegen", "hp/s", 1.25, 0.25, 0, 100),
     ):
         for suffix, value in (("Base", base), ("PerLevel", per_level), ("Min", minimum), ("Max", maximum)):
@@ -33,6 +33,9 @@ def content_fixture():
         ("STAT.CritChance.Base", "ratio", 0), ("STAT.CritMultiplier", "ratio", 1.5),
         ("STAT.CooldownHaste.Base", "points", 0), ("STAT.CooldownHaste.Max", "points", 100),
         ("SKILL.GrowthPerLevel", "ratio", 0.05), ("SKILL.CooldownFloorSec", "s", 0.25),
+        ("SKILL.NonAttackCostRatio", "ratio", 0.6), ("SKILL.NonAttackUnitRangeRatio", "ratio", 0.3),
+        ("SKILL.NonAttackDirectionRangeRatio", "ratio", 0.25), ("SKILL.NonAttackDirectionSpeedRatio", "ratio", 0.6),
+        ("SKILL.NonAttackGroundAreaRatio", "ratio", 0.35), ("SKILL.NonAttackSelfGainRatio", "ratio", 0.35),
         ("MOMENTUM.Max", "momentum", 80), ("MOMENTUM.Start", "momentum", 40), ("MOMENTUM.CombatPerSec", "momentum/s", 2),
         ("MOMENTUM.BasicPerRefInterval", "momentum", 8), ("MOMENTUM.BasicRefIntervalSec", "s", 1),
         ("MOMENTUM.SkillHit", "momentum", 4), ("MOMENTUM.Reaction", "momentum", 6),
@@ -111,20 +114,15 @@ def content_fixture():
         ("COMBAT.BreachPerStack", "points", 2), ("COMBAT.BreachSec", "s", 3),
         ("COMBAT.BurnPerSec", "points", 4), ("COMBAT.BurnAPRatioPerSec", "ratio", 0.05),
         ("COMBAT.BurnTickSec", "s", 0.25), ("COMBAT.BurnSec", "s", 2),
-        ("COMBAT.KeystonePhysiqueHealToShieldRatio", "ratio", 0.25),
-        ("COMBAT.KeystonePhysiqueOutOfCombatCut", "ratio", 0.25),
-        ("COMBAT.KeystonePhysiqueShieldMaxHPRatio", "ratio", 0.035),
-        ("COMBAT.KeystonePhysiqueShieldDurationSec", "s", 3), ("COMBAT.KeystonePhysiqueIntervalSec", "s", 6),
-        ("COMBAT.KeystoneAgilityDashCooldownCut", "ratio", 0.2),
-        ("COMBAT.KeystoneThickSkinGuardPoints", "points", 6),
-        ("COMBAT.KeystoneThickSkinGuardCapRatio", "ratio", 0.12), ("COMBAT.KeystoneThickSkinIntervalSec", "s", 8), ("COMBAT.KeystoneThickSkinSteadySec", "s", 1), ("COMBAT.KeystoneThickSkinKnockbackRatio", "ratio", 0.6),
-        ("COMBAT.KeystoneThickSkinBleedThresholdRatio", "ratio", 0.35), ("COMBAT.KeystoneThickSkinBleedSec", "s", 2), ("COMBAT.KeystoneThickSkinBleedTickSec", "s", 0.5),
-        ("COMBAT.KeystoneStrengthDamageRatio", "ratio", 0.06),
-        ("COMBAT.KeystoneBrainsMomentumRefundRatio", "ratio", 0.15),
-        ("COMBAT.KeystoneBrainsReactionMomentum", "momentum", 10), ("COMBAT.KeystoneBrainsCooldownCutSec", "s", 0.5),
-        ("COMBAT.KeystoneAgilityDamageBase", "points", 12.5),
-        ("COMBAT.KeystoneAgilityADRatio", "ratio", 0.125),
-        ("COMBAT.KeystoneAgilityEmpowerDurationSec", "s", 3), ("COMBAT.KeystoneAgilityMoveSpeedRatio", "ratio", 0.2),
+        ("MILESTONE.StockpileShieldMaxHPRatio", "ratio", 0.25), ("MILESTONE.DamagedMomentumRatio", "ratio", 0.5),
+        ("MILESTONE.DamagedMomentumIntervalSec", "s", 0.75), ("MILESTONE.FinisherHPRatio", "ratio", 0.2),
+        ("MILESTONE.ScoutRefreshSec", "s", 2), ("MILESTONE.LeashRegainRatio", "ratio", 0.05), ("MILESTONE.ReclaimSec", "s", 3),
+        ("MILESTONE.LayersCapBaseRatio", "ratio", 0.25), ("MILESTONE.LayersCapPerResistRatio", "ratio", 0.002),
+        ("MILESTONE.LayersCapMaxRatio", "ratio", 0.45), ("MILESTONE.InstallmentSecPerMomentum", "s", 0.05),
+        ("MILESTONE.MileageDistanceCm", "cm", 400), ("MILESTONE.MileageCooldownCutSec", "s", 0.5),
+        ("MILESTONE.TakeoverSprayRatio", "ratio", 0.5), ("MILESTONE.HoldShieldMaxHPRatio", "ratio", 0.1),
+        ("MILESTONE.PickpocketWindowSec", "s", 3), ("MILESTONE.PickpocketRegrabSec", "s", 1),
+        ("MILESTONE.GhostDelaySec", "s", 3),
         ("COMBAT.WetSec", "s", 3), ("COMBAT.WetSlow", "ratio", 0.1),
         ("COMBAT.ReactionBase", "points", 10), ("COMBAT.ReactionPerLevel", "points", 0.5), ("COMBAT.ReactionAPRatio", "ratio", 0.125), ("COMBAT.ReactionLockSec", "s", 2),
         ("COMBAT.FogRadiusCm", "cm", 200), ("COMBAT.FogSec", "s", 2), ("COMBAT.FogIntervalSec", "s", 0.5),
@@ -188,6 +186,7 @@ def content_fixture():
         "EMPOWER.ElementFireBurnStacks": 2,
         "FIELD.SpawnPoolMin": 18, "FIELD.MapRecoveryCount": 10,
         "CAMP.ReturnDeadEndPlans": 2, "CAMP.GrowthStagesPerSegment": 3, "CAMP.GrowthMaxStage": 4, "AIRDROP.RewardXP": 150, "AIRDROP.RewardPoints": 2,
+        "CAMP.EliteOpenSegment": 2, "CAMP.AncientOpenSegment": 3,
         "CAMPMARK.HighPoints": 2, "CAMPMARK.ElitePoints": 3,
         "LEADER.MinLevel": 2,
         "COMBAT.BreachMaxStacks": 4, "COMBAT.BurnMaxStacks": 3, "COMBAT.OverloadBreachStacks": 3,
@@ -197,7 +196,8 @@ def content_fixture():
         "DAILY.Count": 3, "DAILY.RainPuddles": 4, "DAILY.RumorLeaders": 2,
         "AFFIX.FridgePoints": 4, "AFFIX.BonusPoints": 4, "AFFIX.AuditSkillPointsMax": 2, "AFFIX.AuditPoints": 2,
         "EXPLORE.LockerCount": 5, "EXPLORE.LockerPoints": 4, "EXPLORE.PeddlerPoints": 4,
-        "GROWTH.KeystoneThresholdPoints": 18,
+        "GROWTH.MilestoneTier1Points": 10, "GROWTH.MilestoneTier2Points": 20, "GROWTH.MilestoneTier3Points": 30,
+        "MILESTONE.PickpocketStacks": 2,
         "CARDS.CapacityBase": 5, "CARDS.LevelsPerSlot": 4, "CARDS.OfferSize": 3, "CARDS.FreeRerolls": 2,
         "CARDS.RerollsPerRest": 1, "CARDS.VocabWeight": q("ratio", 1.2), "CARDS.SkipPoints": 1, "CARDS.OfferEveryLevels": 1, "CARDS.IdleCarrySec": q("s", 4),
         "SHOP.CardSlots": 3, "SHOP.VocabCardSlots": 1, "SHOP.VocabWeight": q("ratio", 1.8), "SHOP.CardPrice": 3,
@@ -229,8 +229,8 @@ def content_fixture():
         "CampResetPolicy": "ReturnThenReset", "CampMomentumPolicy": "NotApplicable",
     }
     # Synthetic crafted delivery rows: one per Q/W/E slot and delivery, sharing the slot's cooldown family.
-    damage = {"op": "damage", "base": q("points", 8), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0),
-              "adaptive_ratio": q("ratio", 0.25), "max_hp_ratio": q("ratio", 0), "damage_type": "Physical"}
+    damage = {"op": "damage", "base": q("points", 8), "ad_ratio": q("ratio", 0), "ap_ratio": q("ratio", 0.25),
+              "max_hp_ratio": q("ratio", 0)}
     deliveries = {
         "ground": ("area", {"mode": "GroundPoint", "range": q("cm", 400)},
                    [{"op": "ground_impact", "radius": q("cm", 150), "inner_radius": q("cm", 80), "outer_ratio": q("ratio", 0.5),
@@ -246,7 +246,7 @@ def content_fixture():
                  for slot in ("q", "w", "e") for delivery, (hit_type, target, effects) in deliveries.items()]
     stats = [
         {"id": "stat_physique", "per_point": {"MaxHPFlat": q("hp", 10), "HPRegenFlat": q("hp/s", 0.125)}},
-        {"id": "stat_thick_skin", "per_point": {"ArmorFlat": q("points", 1), "MagicResistFlat": q("points", 1.5)}},
+        {"id": "stat_thick_skin", "per_point": {"ResistFlat": q("points", 1)}},
         {"id": "stat_strength", "per_point": {"ADFlat": q("points", 2), "CritChanceBonusRatio": q("ratio", 0.01)}},
         {"id": "stat_brains", "per_point": {"APFlat": q("points", 4), "CooldownHasteFlat": q("points", 2), "MomentumRegenFlat": q("momentum/s", 0.25)}},
         {"id": "stat_agility", "per_point": {"AttackSpeedBonusRatio": q("ratio", 0.02), "MoveSpeedBonusRatio": q("ratio", 0.01)}},
@@ -254,13 +254,13 @@ def content_fixture():
     # Synthetic cards in native ID order: a basic-hit breach on the body, a build-card repeat, a dash passive and Y25's
     # element choice.
     cards = [
-        {"id": "card_third_breath", "form": "body", "type": "grow", "vocab": ["basic_hit", "armor"],
+        {"id": "card_third_breath", "form": "body", "stat": "stat_strength", "type": "grow", "vocab": ["basic_hit", "armor"],
          "effects": [{"op": "breach", "basic_stacks": 2}]},
-        {"id": "card_encore", "form": "build", "type": "modify", "vocab": ["skill_cast"],
+        {"id": "card_encore", "form": "build", "stat": "stat_brains", "type": "modify", "vocab": ["skill_cast"],
          "effects": [{"op": "auto_recast", "delay": q("s", 0.5), "damage_ratio": q("ratio", 0.5)}]},
-        {"id": "card_ice_trail", "form": "body", "type": "element", "vocab": ["ground"],
+        {"id": "card_ice_trail", "form": "body", "stat": "stat_agility", "type": "element", "vocab": ["ground"],
          "effects": [{"op": "dash_ice", "width": q("cm", 160), "duration": q("s", 5)}]},
-        {"id": "card_live_wire", "form": "body", "type": "element", "vocab": ["element", "damaged"],
+        {"id": "card_live_wire", "form": "body", "stat": "stat_thick_skin", "type": "element", "vocab": ["element", "damaged"],
          "choose_element": ["fire", "water"], "effects": [{"op": "element_aura", "radius": q("cm", 150)}]},
     ]
     monsters = []
@@ -272,7 +272,7 @@ def content_fixture():
     ):
         monsters.append({
             "id": identity, "tier": tier, "count_per_camp": count, "hp": q("hp", hp),
-            "armor": q("points", armor), "magic_resist": q("points", armor), "attack": q("points", attack),
+            "resist": q("points", armor), "attack": q("points", attack),
             "attack_speed": q("attacks/s", speed), "attack_windup": q("s", 0.125),
             "attack_range": q("cm", 80), "move_speed": q("cm/s", 250), "collision_radius": q("cm", 20),
             "leash_radius": q("cm", 300), "lose_target_grace": q("s", 1),
@@ -299,7 +299,7 @@ def content_fixture():
         "placements": [{"anchor_id": identity, "monster_id": "monster_scavenger" if identity.startswith("l") else "monster_advisor" if identity.startswith("e")
                         else "monster_director" if identity in ("h09","h11") else "monster_guardian"} for identity in named["Camp"]],
     }
-    boss = {"id": "monster_dean", "hp": q("hp", 200), "armor": q("points", 5), "magic_resist": q("points", 5), "attack": q("points", 12),
+    boss = {"id": "monster_dean", "hp": q("hp", 200), "resist": q("points", 5), "attack": q("points", 12),
             "attack_interval": q("s", 1.25), "attack_windup": q("s", 0.25), "attack_range": q("cm", 90), "move_speed": q("cm/s", 200),
             "collision_radius": q("cm", 20), "aggro_radius": q("cm", 150), "attacker_memory": q("s", 2), "appear_at": q("s", 20),
             "leave_at": q("s", 200), "reward_xp": 30}
@@ -321,7 +321,7 @@ def content_fixture():
                      "projection_revision": demo.PROJECTION_REVISION,
                      "approval": {"status": "approved", "decision": "TEST ONLY: synthetic fixture, not product approval"}},
         "parameters": parameters, "formulas": formulas, "policies": policies,
-        "character": {"id": "character_demo", "basic_attack": {"target_mode": "Unit", "damage_type": "Physical", "ad_ratio": q("ratio", 1)},
+        "character": {"id": "character_demo", "basic_attack": {"target_mode": "Unit", "ad_ratio": q("ratio", 1)},
                       "dash": {"cooldown": q("s", 10), "distance": q("cm", 120), "duration": q("s", 0.125)}},
         "abilities": abilities, "stats": stats, "cards": cards, "recipes": [], "camps": camps, "boss": boss,
         "progression": {"max_level": 16, "active_slots": 3, "xp_start": 0,

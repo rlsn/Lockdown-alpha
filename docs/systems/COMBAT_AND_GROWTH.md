@@ -6,7 +6,14 @@
 ## 所有权与不变量
 
 - `ALDCombatDirector` 拥有全部身体（参赛者、野怪、Boss、书包等造物）的生命、劲、护盾层（`ShieldLayers`）、冷却轨道、控制、弹道、区域、地面状态、承伤回放与助攻账本。
-- `LDAttributeProjection` 一次算出最终属性并夹到目录上下限；不逐来源取整或封顶。
+- `LDAttributeProjection` 一次算出最终属性并夹到目录上下限；不逐来源取整或封顶。已分配点进 `PermanentChoices` 项，每张已装牌所带的 1 点五维进 `Cards` 项。
+- **属性里程碑**（规则见 [App Spec §4](../APP_SPEC.md#4-经验与成长)）：`LDMilestones` 是唯一的点数与档位规则（`FStatPoints` = 已分配点 + 已装牌的 `stat`，
+  `TierFor` / `TiersOf` 按 `GROWTH.MilestoneTier1/2/3Points`）；投影把结果写进 `FLDAttributeProjection::StatPoints` / `Milestones`，HUD、AI 与结算都只读它。
+  战斗规则集中在 `LDCombatMilestoneDirector.cpp`，只看持有者 `BuildProjection.Milestones` 与 `MILESTONE.*`：`InstallBodyProjection` 发现档位变化即调
+  `DropLostMilestones`，失去的档留下的存粮层、千层的不到期层、虚血、里程与掏兜层数当场清除；休息与死亡由 `ClearMilestoneState` 清空。
+  占圈类三档只经既有权威入口：接盘写进 `FLDCaptureEvent::TakeoverBp`（地盘）与 `FLDObjectiveState::NoteTakeover`（迷你旗、擂台），
+  画地由 `ReadZoneContests` 产出 `ZoneContest` 事实与 `FPresence::bZoneContest`，盾在人在由 `HoldsChannelAgainstControl` 在控制提交时决定是否打断，
+  掏兜排入 `PendingEmblemKnocks` 由 `FLDTurfRush::Knock` 执行，跑没影由终局携带者标记取延迟轨迹点。对手只经 `FLDObservedUnitView::MilestoneTopMask` 看到三档。
 - **冷却轨道**：每个技能一条 `(Match, Contender, AbilityId)` 轨道，存绝对 `ReadyAtMs`；换槽、换卡面、死亡都沿用。一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，
   换卡面或装卸牌时轨道改绑新行（`PlanTrackBindings`），不改 `ReadyAtMs`。D 冲刺单独一条 `Innate` 轨道。
 - 技能条款在起手与释放时各读一次；前摇中任何会改动该技能的构筑变更回 `SkillWindingUp`（`BuildChangeTouchesWindup` / `TouchesSkill`）。已释放的弹道、落点与命中用释放时快照。
@@ -16,9 +23,8 @@
 
 1. **权威步**内顺序固定，不依赖 Actor Tick：回复积分 → 到期前摇、弹道、区域脉冲、跳伤、野怪延迟段 → 控制递减、护盾到期、位移完成 →
    原子冻结本步全部致死事实并提交奖励 → 之后才由 GameMode 推进地盘、野外目标与胜负。
-2. **伤害**：一次命中的每个伤害分量（主包与 `ExtraDamage`，物理先于魔法）各按自己的类型与抗性结算，暴击只加倍自适应与物理分量；吸血与命中触发按整次合计。
-   脸皮关键石的大额伤害延缓（`StaggerBleeds`）在护盾之后、生命之前。
-3. **治疗**一律走 `HealBody`（受馊削减，触发体格关键石与溢出转盾）。
+2. **伤害**：一次命中只有一个伤害包（卡面与构筑牌的伤害在合成时已相加），按目标唯一的抗性（`ResistP2`，含破防）结算；暴击倍增整个包；吸血与命中触发按整次合计。
+3. **治疗**一律走 `HealBody`（受馊削减；溢出转盾与存粮在这里结算）。
 4. **元素**：一次命中先挂灼烧层，再按湿、麻、冻、馊的固定顺序结算（`ApplyElements`），与装牌顺序无关。
 5. **护栏（技术，非玩法）**：一个权威步的命中数与排队命中有上限（`TechHitsPerStep`、`TechPendingHitsCap`），超出记 `LD_CHAIN_GUARD`；连锁有深度与单步上限。
    免费自动重放不给回劲、减冷却或返劲，切断自我放大循环。
@@ -28,18 +34,22 @@
 白板技能 = 一行卡面（`abilities` 的 `craft_<槽>_<卡面>`，只能放进自己的槽，`LDProgression::CraftedSlot`）+ 装在上面的构筑牌。
 入口 `LDCombatSourceRules::CompileCardActive`：每次读取技能条款都从已装牌重新合成（`LDSkillCraft`），不为任何组合保存独立技能。
 
-- **卡面**：投掷 `GroundPoint` + `ground_impact`、方向 `DirectionProjectile`、锁定 `Unit`、自身 `Self` + `self_area`；自带一份自适应伤害，不装牌也能放。
+- **卡面**：投掷 `GroundPoint` + `ground_impact`、方向 `DirectionProjectile`、锁定 `Unit`、自身 `Self` + `self_area`；自带一份按技能强度加成的伤害，不装牌也能放。
   槽一开放就放默认卡面（`DefaultDelivery`），所以三个槽永远有技能可放。
 - **唯一安装判定** `LDProgression::CheckInstall`：服务器安装、HUD 预览与拖放、AI、牌候选共用。顺序为目标 → 词条（`requires` / `exclusive`）→ 能投送全部载荷（`LDSkillCraft::Fits`）→
   可释放（`Castable`：编译后劲耗不超过 `MOMENTUM.Max`，付生命的技能付出低于生命上限）→ 能合成（`Composes`）→ 容量。
   不会出现装上却不生效的牌。卸下或换卡面后缺条款或放不出的牌，从最后跟过去的起退回牌库。
-- **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠。规则在 `LDSkillCraft::AddCopy`。
+- **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠；所有 `damage` 的基值与系数加进卡面的一个伤害包。规则在 `LDSkillCraft::AddCopy`。
   每张牌的区域按牌的原生编号各成一层，同层合并、异层并存。
-- **编译顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` → `cooldown_cost`、`reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
+- **编译顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` → 非攻击 → `cooldown_cost`、`reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
   `craft_cost` 不随等级成长；重放与再放不付。
+- **非攻击**（槽的开关 `FLDLearnedActive::bNonAttack`，经 `FLDAttributeProjection::NonAttackActives` 进合成）：`LDSkillCraft::ApplyNonAttack`
+  把合成后 `damage`、`zone_damage`、`hp_damage`、`bleed` 的基值与系数清零，`stat_scale` 也不再加伤害，命中与其余载荷照常；劲耗乘 `SKILL.NonAttackCostRatio`（向上取整）。
+  补偿由 `AddNonAttack` 加进本次释放的通用放大项，与 `delivery_amp`、`effect_amp` 相加成一个倍率：锁定射程、方向射程与弹速、投掷范围、自身的护盾与治疗系数及 `self_buff` 属性值。
+  冷却不变。非攻击的技能不提供“伤害”词条（`Provided`），安装判定与 `Castable` 按该槽的状态计算。
 - **只作用于宿主**：构筑牌上的 `delivery_amp`、`effect_amp`、`element_duration`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall`
   只作用于宿主技能（`HostedOn`）；身体牌上的通用放大作用于全部 Q/W/E，且不认能力 id。放大各份相加，每份每项至多 +100%，不触发事件，没有循环。
-- **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲与脑力关键石返劲不计入。
+- **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲不计入。
 - **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。
 - **配方命名**：`LDSkillCraft::MatchRecipe` 取总份数最多的匹配行，同分时指定投送的行优先于 `any`，再按行序；导入器拒绝非构筑牌、少于 2 份、无投送能装下或与前一行重复的配方。
 - **混战保护**（只对他人施加的控制）：强制位移在共享窗口内递减并有站稳期；硬控在递减之后还受滚动预算约束（`LDCombatControl`）；
@@ -67,7 +77,7 @@
 
 ## 局末构筑蓝图
 
-结果正常锁定时，每位真人收到本局 `FLDBuildBlueprint`（构筑结构变更的时间段、卡面、五维、已装牌、伤害统计），由 `LDBuildBlueprintStore` 原子写入
+结果正常锁定时，每位真人收到本局 `FLDBuildBlueprint`（构筑结构变更的时间段、卡面与攻击/非攻击开关、五维、已装牌、伤害统计），由 `LDBuildBlueprintStore` 原子写入
 `Saved/Blueprints/`，自动保留数量与总大小有上限；`ULDBlueprintPanel` 只读查看与导入导出，不能一键套用。
 
 ## 自动强化实验

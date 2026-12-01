@@ -83,9 +83,11 @@ bool ProgressionCraftedCastable(const FLDDemoContentDefinitions& Content, const 
     int64 CostP2 = 0;
     // Every card's required host terms are present and no exclusive key repeats (LDSkillCraft::Legal).
     int32 Offending = INDEX_NONE;
-    return LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, CostP2)
+    const bool bNonAttack = LDProgression::IsNonAttack(Build, Active);
+    return LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, CostP2,
+            bNonAttack ? Content.Parameters.NonAttack.CostBp : 10000)
         && LDSkillCraft::Composes(Host->Target.Mode, Host->Values, Cards)
-        && LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending);
+        && LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, bNonAttack);
 }
 
 // After a card leaves the crafted skill Active, the cards that no longer have the host terms they require go back to the
@@ -107,7 +109,8 @@ void ProgressionReclaimDependents(const FLDDemoContentDefinitions& Content, FLDG
             Cards.Add(ProgressionFindCard(Content, Card.Id));
         }
         int32 Offending = INDEX_NONE;
-        if (LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending) || Offending == INDEX_NONE) { return; }
+        if (LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, LDProgression::IsNonAttack(Build, Active))
+            || Offending == INDEX_NONE) { return; }
         FLDCardInstance& Returned = Build.Cards[Indices[Offending]];
         Returned.Target = FLDCardTarget();
         if (OutReclaimed) { OutReclaimed->Add(Returned.Serial); }
@@ -466,6 +469,7 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::ShopBuy:
     case ELDBuildCommandKind::ShopRefresh:
     case ELDBuildCommandKind::SetDelivery:
+    case ELDBuildCommandKind::SetNonAttack:
     case ELDBuildCommandKind::SellCard:
     case ELDBuildCommandKind::TradeCards:
         break;
@@ -483,8 +487,10 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     // Stat points go in at any time of a running match, alive or dead; the server still checks the resources.
     case ELDBuildCommandKind::AllocatePoints:
         return ELDGrowthReason::None;
-    // Deliveries, offers and cards: in a rest and in the death wait, never by a living contender on the field (LearnGate).
+    // Deliveries, the 攻击/非攻击 toggle, offers and cards: in a rest and in the death wait, never by a living contender on
+    // the field (LearnGate).
     case ELDBuildCommandKind::SetDelivery:
+    case ELDBuildCommandKind::SetNonAttack:
     case ELDBuildCommandKind::PickCard:
     case ELDBuildCommandKind::SkipCards:
     case ELDBuildCommandKind::RerollCards:
@@ -766,6 +772,53 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
     return ELDGrowthReason::None;
 }
 
+bool LDProgression::IsNonAttack(const FLDGrowthBuild& Build, FName Active)
+{
+    const FLDLearnedActive* Held = Active.IsNone() ? nullptr : Build.FindActive(Active);
+    return Held && Held->bNonAttack;
+}
+
+ELDGrowthReason LDProgression::ApplySetNonAttack(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+    uint8 Slot, bool bNonAttack, const FBuildContext& Context, FLDGrowthBuild& Out, TArray<uint16>& OutReclaimed)
+{
+    Out = Current;
+    OutReclaimed.Reset();
+    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None)
+    {
+        return Reason;
+    }
+    if (Slot >= 3)
+    {
+        return ELDGrowthReason::InvalidRequest;
+    }
+    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::SetNonAttack, Context); Reason != ELDGrowthReason::None)
+    {
+        return Reason;
+    }
+    const int32 Index = Current.ActiveInSlot(Slot);
+    if (Index == INDEX_NONE)
+    {
+        return Slot >= UnlockedSlots(Content, Current) ? ELDGrowthReason::SlotLocked : ELDGrowthReason::InvalidOption;
+    }
+    if (Current.Actives[Index].bNonAttack == bNonAttack)
+    {
+        return ELDGrowthReason::InvalidOption;
+    }
+    const FName Active = Current.Actives[Index].Id;
+    Out.Actives[Index].bNonAttack = bNonAttack;
+    // To 非攻击: the cards that require the damage term go back, the newest first (the delivery change's rule).
+    if (bNonAttack) { ProgressionReclaimDependents(Content, Out, Active, &OutReclaimed); }
+    // Back to 攻击 nothing is reclaimed: a skill that would no longer fit a full bar keeps its toggle.
+    if (!ProgressionCraftedCastable(Content, Out, Active))
+    {
+        Out = Current;
+        OutReclaimed.Reset();
+        return ELDGrowthReason::InvalidOption;
+    }
+    OutReclaimed.Sort();
+    return ELDGrowthReason::None;
+}
+
 ELDGrowthReason LDProgression::InstallGate(const FBuildContext& Context)
 {
     // Installing, moving and uninstalling follow the same matrix as a learn.
@@ -852,7 +905,8 @@ LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDef
         }
         Cards.Add(Definition);
         int32 Offending = INDEX_NONE;
-        if (!LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending))
+        const bool bNonAttack = IsNonAttack(Trial, Target.Active);
+        if (!LDSkillCraft::Legal(Host->Target.Mode, Host->Values, Cards, Offending, bNonAttack))
         {
             const FLDDemoCardDefinition* Bad = Cards.IsValidIndex(Offending) ? Cards[Offending] : Definition;
             if (Offending != Cards.Num() - 1 && Cards.IsValidIndex(Offending)) { Out.Broken = FName(*Bad->Id); }
@@ -865,10 +919,11 @@ LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDef
                     return Refuse(EInstallFit::Exclusive, ELDGrowthReason::InvalidTarget);
                 }
             }
-            Out.MissingTerms = Bad->RequiresMask & ~LDSkillCraft::Provided(Host->Target.Mode, Host->Values, Cards);
+            Out.MissingTerms = Bad->RequiresMask & ~LDSkillCraft::Provided(Host->Target.Mode, Host->Values, Cards, bNonAttack);
             return Refuse(EInstallFit::MissingTerms, ELDGrowthReason::InvalidTarget);
         }
-        if (!LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, Out.CostP2))
+        if (!LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, Out.CostP2,
+            bNonAttack ? Content.Parameters.NonAttack.CostBp : 10000))
         {
             return Refuse(EInstallFit::Uncastable, ELDGrowthReason::InvalidTarget);
         }
@@ -1104,7 +1159,7 @@ ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Co
                 Host.Vocab |= Held->VocabMask;
             }
         }
-        Host.Provided = LDSkillCraft::Provided(Ability->Target.Mode, Ability->Values, Installed);
+        Host.Provided = LDSkillCraft::Provided(Ability->Target.Mode, Ability->Values, Installed, Active.bNonAttack);
         AllProvided |= Host.Provided;
     }
     TArray<FProgressionOfferCandidate> Pool;
@@ -1793,7 +1848,7 @@ FLDGrowthBuild LDProgression::BuildFromView(const FLDDemoContentDefinitions& Con
     // Every open slot holds a delivery, so the owner view's highest slot gives the open count.
     for (const FLDActiveSlotView& Active : View.Actives)
     {
-        Build.Actives.Add({Active.DefinitionId, Active.Slot});
+        Build.Actives.Add({Active.DefinitionId, Active.Slot, Active.bNonAttack});
         Build.SlotCount = FMath::Max<uint8>(Build.SlotCount, uint8(FMath::Min<int32>(Active.Slot + 1, 3)));
     }
     for (const FLDCardInstanceView& Row : View.Cards)
@@ -1834,6 +1889,7 @@ FLDBuildProjectionInput LDProgression::CombatProjectionInput(const FLDDemoConten
             : Active.Slot == 1 ? ELDCombatEntry::W
             : Active.Slot == 2 ? ELDCombatEntry::E
             : ELDCombatEntry::None;
+        Value.bNonAttack = Active.bNonAttack;
     }
     for (const FLDCardInstance& Card : Build.Cards)
     {

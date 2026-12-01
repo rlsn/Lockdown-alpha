@@ -137,6 +137,90 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
 
 // Every field step advances the objectives: a later step of the same segment keeps its objective (the arena's damage, the
 // flag's spray) instead of replaying the earlier segments and drawing it anew.
+// Stat milestones at the mid-field objectives: 盾在人在 keeps a mini flag spray through a control, 画地 contests the flag
+// without spraying, and 接盘 hands a killed sprayer's spray (or arena damage) share to the killer.
+// 摸底 (brains first tier): a camp's row is its living members' remaining HP share and whether any fights, never a position;
+// only a holder on the open field receives the layer, which refreshes on its cadence.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPacingScoutLayerTest, "Lockdown.Rules.DemoRest.ScoutLayer",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPacingScoutLayerTest::RunTest(const FString& Parameters)
+{
+    const FName Camp(TEXT("camp_scout"));
+    const TArray<LDFieldPacing::FScoutMember> Members{{true, 30000, 100000, false}, {true, 50000, 100000, true}, {false, 0, 100000, true}};
+    const FLDScoutCampView Row = LDFieldPacing::ScoutCamp(Camp, Members);
+    bool bGood = TestTrue(TEXT("The row sums the living members' HP share and their fighting"),
+        Row.CampId == Camp && Row.HealthPercent == 40 && Row.bFighting);
+    const TArray<LDFieldPacing::FScoutMember> Gone{{false, 0, 100000, true}};
+    const FLDScoutCampView Cleared = LDFieldPacing::ScoutCamp(Camp, Gone);
+    bGood &= TestTrue(TEXT("A cleared camp reads empty and quiet"), Cleared.HealthPercent == 0 && !Cleared.bFighting);
+    TArray<FName> Fields;
+    for (TFieldIterator<FProperty> It(FLDScoutCampView::StaticStruct()); It; ++It) { Fields.Add(It->GetFName()); }
+    bGood &= TestTrue(TEXT("The row names no contender and no position"),
+        Fields == TArray<FName>({FName(TEXT("CampId")), FName(TEXT("HealthPercent")), FName(TEXT("bFighting"))}));
+
+    const TArray<FLDScoutCampView> Layer{Row, Cleared};
+    TArray<FLDScoutCampView> Received;
+    LDFieldPacing::ScoutLayerFor(0, true, Layer, Received);
+    bGood &= TestEqual(TEXT("Without the tier nothing arrives"), Received.Num(), 0);
+    LDFieldPacing::ScoutLayerFor(1, true, Layer, Received);
+    bGood &= TestTrue(TEXT("A holder on the field receives the whole layer"), Received.Num() == 2 && Received[0].CampId == Camp
+        && Received[0].HealthPercent == 40);
+    LDFieldPacing::ScoutLayerFor(3, false, Layer, Received);
+    bGood &= TestEqual(TEXT("Off the open field (the final) nothing arrives"), Received.Num(), 0);
+
+    bGood &= TestTrue(TEXT("The first refresh of a match is due at once"), LDFieldPacing::ScoutRefreshDue(-1, 0, 3000));
+    bGood &= TestFalse(TEXT("Inside the cadence the layer holds"), LDFieldPacing::ScoutRefreshDue(1000, 3999, 3000));
+    bGood &= TestTrue(TEXT("At the cadence it refreshes"), LDFieldPacing::ScoutRefreshDue(1000, 4000, 3000));
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPacingMilestoneTest, "Lockdown.Rules.DemoRest.Objective.Milestones",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPacingMilestoneTest::RunTest(const FString& Parameters)
+{
+    using namespace LDPacingRulesTesting;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!Approved(*this, Catalog)) { return false; }
+    const FLDDemoContentParameters& P = Catalog->Get().Parameters;
+    FLDObjectiveState State;
+    FString Error;
+    if (!TestTrue(TEXT("The objectives begin"), State.Begin(P, Points(TEXT("mini_flag"), 3), FVector(5000, 5000, 0), 77, Error))) { return false; }
+    State.Advance(P.Objective.StartMs);
+    const FVector Centre = State.View.CentreCm, Away = Centre + FVector(5000, 0, 0);
+    bool bChanged = false;
+    State.StepFlag(P.Objective.StartMs, {At(1, Centre), At(2, Away)}, bChanged);
+    State.StepFlag(P.Objective.StartMs + 1000, {At(1, Centre), At(2, Away)}, bChanged);
+    LDFieldPacing::FPresence Held = At(1, Centre, true);
+    Held.bSprayHeld = true;
+    State.StepFlag(P.Objective.StartMs + 1200, {Held, At(2, Away)}, bChanged);
+    bool bGood = TestTrue(TEXT("盾在人在 keeps the spray through a control"), State.View.Sprayer == Held.Contender && State.View.SprayMs == 1200);
+    LDFieldPacing::FPresence Zone = At(2, Away);
+    Zone.bZoneContest = true;
+    State.StepFlag(P.Objective.StartMs + 1400, {At(1, Centre), Zone}, bChanged);
+    bGood &= TestTrue(TEXT("画地 contests and pauses the spray"), State.View.bContested && State.View.SprayMs == 1200
+        && State.View.Sprayer == Held.Contender);
+    State.StepFlag(P.Objective.StartMs + 1600, {At(1, Centre), At(2, Away)}, bChanged);
+    bGood &= TestTrue(TEXT("Without the zone it runs on"), !State.View.bContested && State.View.SprayMs == 1400);
+    // 接盘: 2 kills 1 in the circle and starts his own spray from three quarters of it.
+    State.NoteTakeover(At(1, Centre).Contender, At(2, Away).Contender, Centre, 7500);
+    State.StepFlag(P.Objective.StartMs + 1700, {At(2, Centre)}, bChanged);
+    bGood &= TestTrue(TEXT("接盘 starts the killer's spray from the share taken over"), State.View.Sprayer == At(2, Centre).Contender
+        && State.View.SprayMs == 1050);
+
+    // Arena: the victim's damage share moves to the killer.
+    FLDObjectiveState Arena;
+    Arena.Begin(P, Points(TEXT("mini_flag"), 3), FVector(5000, 5000, 0), 5, Error);
+    const int64 Open = LDPacing::FieldSegmentStartMs(P, 1) + P.Objective.StartMs;
+    Arena.Advance(Open);
+    Arena.NoteArenaDamage(At(1, Away).Contender, 800, Open + 100);
+    Arena.NoteTakeover(At(1, Away).Contender, At(2, Away).Contender, FVector(5000, 5000, 0), 7500);
+    bGood &= TestTrue(TEXT("接盘 moves three quarters of the victim's arena damage"), Arena.ArenaDamageP2.FindRef(At(2, Away).Contender) == 600
+        && Arena.ArenaDamageP2.FindRef(At(1, Away).Contender) == 200);
+    Arena.NoteTakeover(At(2, Away).Contender, At(3, Away).Contender, FVector(5000, 5000, 0) + FVector(5000, 0, 0), 7500);
+    bGood &= TestEqual(TEXT("A kill outside the circle takes nothing"), Arena.ArenaDamageP2.FindRef(At(3, Away).Contender), int64(0));
+    return bGood;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPacingObjectiveKeptTest, "Lockdown.Rules.DemoRest.Objective.KeptAcrossSteps",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDPacingObjectiveKeptTest::RunTest(const FString& Parameters)

@@ -132,13 +132,11 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_double_stall", ELDDemoCardId, BuildDoubleStall),
     DEMO_ID("cards", "build_hit_back", ELDDemoCardId, BuildHitBack),
     DEMO_ID("cards", "build_all_in", ELDDemoCardId, BuildAllIn),
-    DEMO_ID("cards", "build_no_hit", ELDDemoCardId, BuildNoHit),
     DEMO_ID("cards", "card_fist_skill", ELDDemoCardId, CardFistSkill),
     DEMO_ID("cards", "card_tough_skin", ELDDemoCardId, CardToughSkin),
     DEMO_ID("cards", "build_ice", ELDDemoCardId, BuildIce),
     DEMO_ID("cards", "build_wave", ELDDemoCardId, BuildWave),
     DEMO_ID("cards", "build_burn_guard", ELDDemoCardId, BuildBurnGuard),
-    DEMO_ID("cards", "build_martial", ELDDemoCardId, BuildMartial),
     DEMO_ID("cards", "build_ap_push", ELDDemoCardId, BuildApPush),
     DEMO_ID("cards", "build_tally", ELDDemoCardId, BuildTally),
     DEMO_ID("cards", "build_ball_kick", ELDDemoCardId, BuildBallKick),
@@ -322,7 +320,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "hp_damage", ELDDemoEffectOp, HpDamage),
     DEMO_ID("effect_ops", "hit_refund", ELDDemoEffectOp, HitRefund),
     DEMO_ID("effect_ops", "stat_scale", ELDDemoEffectOp, StatScale),
-    DEMO_ID("effect_ops", "no_damage", ELDDemoEffectOp, NoDamage),
     DEMO_ID("effect_ops", "flight", ELDDemoEffectOp, Flight),
     DEMO_ID("effect_ops", "projectile_return", ELDDemoEffectOp, ProjectileReturn),
     DEMO_ID("effect_ops", "wall_bounce", ELDDemoEffectOp, WallBounce),
@@ -336,7 +333,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "all_in", ELDDemoEffectOp, AllIn),
     DEMO_ID("effect_ops", "slide_on", ELDDemoEffectOp, SlideOn),
     DEMO_ID("effect_ops", "lock_break", ELDDemoEffectOp, LockBreak),
-    DEMO_ID("effect_ops", "dual_damage", ELDDemoEffectOp, DualDamage),
     DEMO_ID("effect_ops", "impact_magic", ELDDemoEffectOp, ImpactMagic),
     DEMO_ID("effect_ops", "tally_double", ELDDemoEffectOp, TallyDouble),
     DEMO_ID("effect_ops", "push_crash", ELDDemoEffectOp, PushCrash),
@@ -414,8 +410,8 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredStatuses[] = {{7, 8}, {11, 11}, {15, 19}, {21, 24}, {28, 29}, {33, 33}};
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
         {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
-        {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}};
-    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}};
+        {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {368, 368}, {374, 374}};
+    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {306, 306}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
         {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("statuses"), RetiredStatuses},
@@ -807,8 +803,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
     if (!P2Bounds(F, TEXT("MaxHP"), TEXT("hp"), P.MaxHP)
         || !P2Bounds(F, TEXT("AD"), TEXT("points"), P.AD)
         || !P2Bounds(F, TEXT("AP"), TEXT("points"), P.AP, false)
-        || !P2Bounds(F, TEXT("Armor"), TEXT("points"), P.Armor)
-        || !P2Bounds(F, TEXT("MagicResist"), TEXT("points"), P.MagicResist)
+        || !P2Bounds(F, TEXT("Resist"), TEXT("points"), P.Resist)
         || !RateBounds(F, TEXT("HPRegen"), TEXT("hp/s"), P.HPRegen)
         || !CoreParameters(F, P, Check) || !ElementParameters(F, P, Check))
     {
@@ -836,6 +831,12 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("STAT.CooldownHaste.Base"), TEXT("points"), TEXT("p2"), &P.CooldownHasteBaseP2, 0, MAX_int64},
         {TEXT("STAT.CooldownHaste.Max"), TEXT("points"), TEXT("p2"), &P.CooldownHasteMaxP2, 0, MAX_int64},
         {TEXT("SKILL.GrowthPerLevel"), TEXT("ratio"), TEXT("bp"), &P.SkillGrowthPerLevelBp, 0, 10000},
+        {TEXT("SKILL.NonAttackCostRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.CostBp, 1, 10000},
+        {TEXT("SKILL.NonAttackUnitRangeRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.UnitRangeBp, 0, 10000},
+        {TEXT("SKILL.NonAttackDirectionRangeRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.DirectionRangeBp, 0, 10000},
+        {TEXT("SKILL.NonAttackDirectionSpeedRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.DirectionSpeedBp, 0, 10000},
+        {TEXT("SKILL.NonAttackGroundAreaRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.GroundAreaBp, 0, 10000},
+        {TEXT("SKILL.NonAttackSelfGainRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.SelfGainBp, 0, 10000},
         {TEXT("UNIT.BasicAttackWindupSec"), TEXT("ms"), TEXT("ms"), &P.BasicAttackWindupMs, 1, MAX_int64},
         {TEXT("CAPTURE.SpraySec"), TEXT("ms"), TEXT("ms"), &P.CaptureSprayMs, 1, MAX_int64},
         {TEXT("VISION.SightGraceSec"), TEXT("ms"), TEXT("ms"), &P.VisionSightGraceMs, 1, MAX_int64},
@@ -901,28 +902,24 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("COMBAT.BurnAPRatioPerSec"), TEXT("ratio"), TEXT("bp"), &P.BurnAPRatioBp, 0, 10000},
         {TEXT("COMBAT.BurnTickSec"), TEXT("ms"), TEXT("ms"), &P.BurnTickMs, 1, MAX_int64},
         {TEXT("COMBAT.BurnSec"), TEXT("ms"), TEXT("ms"), &P.BurnMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystonePhysiqueHealToShieldRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystonePhysiqueHealToShieldBp, 1, 10000},
-        {TEXT("COMBAT.KeystonePhysiqueOutOfCombatCut"), TEXT("ratio"), TEXT("bp"), &P.KeystonePhysiqueOutOfCombatCutBp, 1, 10000},
-        {TEXT("COMBAT.KeystonePhysiqueShieldMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystonePhysiqueShieldMaxHPBp, 1, 10000},
-        {TEXT("COMBAT.KeystonePhysiqueShieldDurationSec"), TEXT("ms"), TEXT("ms"), &P.KeystonePhysiqueShieldDurationMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystonePhysiqueIntervalSec"), TEXT("ms"), TEXT("ms"), &P.KeystonePhysiqueIntervalMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneAgilityDashCooldownCut"), TEXT("ratio"), TEXT("bp"), &P.KeystoneAgilityDashCooldownCutBp, 1, 9999},
-        {TEXT("COMBAT.KeystoneThickSkinGuardPoints"), TEXT("points"), TEXT("p2"), &P.KeystoneThickSkinGuardP2, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneThickSkinGuardCapRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneThickSkinGuardCapBp, 1, 9999},
-        {TEXT("COMBAT.KeystoneThickSkinIntervalSec"), TEXT("ms"), TEXT("ms"), &P.KeystoneThickSkinIntervalMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneThickSkinSteadySec"), TEXT("ms"), TEXT("ms"), &P.KeystoneThickSkinSteadyMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneThickSkinKnockbackRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneThickSkinKnockbackBp, 0, 10000},
-        {TEXT("COMBAT.KeystoneThickSkinBleedThresholdRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneThickSkinBleedThresholdBp, 1, 9999},
-        {TEXT("COMBAT.KeystoneThickSkinBleedSec"), TEXT("ms"), TEXT("ms"), &P.KeystoneThickSkinBleedMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneThickSkinBleedTickSec"), TEXT("ms"), TEXT("ms"), &P.KeystoneThickSkinBleedTickMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneStrengthDamageRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneStrengthDamageBp, 1, 10000},
-        {TEXT("COMBAT.KeystoneBrainsMomentumRefundRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneBrainsMomentumRefundBp, 1, 10000},
-        {TEXT("COMBAT.KeystoneBrainsReactionMomentum"), TEXT("momentum"), TEXT("p2"), &P.KeystoneBrainsReactionMomentumP2, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneBrainsCooldownCutSec"), TEXT("ms"), TEXT("ms"), &P.KeystoneBrainsCooldownCutMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneAgilityDamageBase"), TEXT("points"), TEXT("p2"), &P.KeystoneAgilityDamageBaseP2, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneAgilityADRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneAgilityADRatioBp, 1, 10000},
-        {TEXT("COMBAT.KeystoneAgilityEmpowerDurationSec"), TEXT("ms"), TEXT("ms"), &P.KeystoneAgilityEmpowerDurationMs, 1, MAX_int64},
-        {TEXT("COMBAT.KeystoneAgilityMoveSpeedRatio"), TEXT("ratio"), TEXT("bp"), &P.KeystoneAgilityMoveSpeedBp, 0, 10000},
+        // Stat milestones (GROWTH.MilestoneTier<n>Points, MILESTONE.*).
+        {TEXT("MILESTONE.StockpileShieldMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.StockpileShieldMaxHPBp, 1, 10000},
+        {TEXT("MILESTONE.DamagedMomentumRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.DamagedMomentumBp, 1, 10000},
+        {TEXT("MILESTONE.DamagedMomentumIntervalSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.DamagedMomentumIntervalMs, 1, MAX_int64},
+        {TEXT("MILESTONE.FinisherHPRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.FinisherHPBp, 1, 9999},
+        {TEXT("MILESTONE.ScoutRefreshSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.ScoutRefreshMs, 1, MAX_int64},
+        {TEXT("MILESTONE.LeashRegainRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.LeashRegainBp, 0, 9999},
+        {TEXT("MILESTONE.ReclaimSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.ReclaimMs, 1, MAX_int64},
+        {TEXT("MILESTONE.LayersCapBaseRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.LayersCapBaseBp, 1, 10000},
+        {TEXT("MILESTONE.LayersCapPerResistRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.LayersCapPerResistBp, 0, 10000},
+        {TEXT("MILESTONE.LayersCapMaxRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.LayersCapMaxBp, 1, 10000},
+        {TEXT("MILESTONE.InstallmentSecPerMomentum"), TEXT("ms"), TEXT("ms"), &P.Milestone.InstallmentMsPerMomentum, 1, 60000},
+        {TEXT("MILESTONE.MileageCooldownCutSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.MileageCooldownCutMs, 1, MAX_int64},
+        {TEXT("MILESTONE.TakeoverSprayRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.TakeoverSprayBp, 1, 10000},
+        {TEXT("MILESTONE.HoldShieldMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.Milestone.HoldShieldMaxHPBp, 1, 10000},
+        {TEXT("MILESTONE.PickpocketWindowSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.PickpocketWindowMs, 1, MAX_int64},
+        {TEXT("MILESTONE.PickpocketRegrabSec"), TEXT("ms"), TEXT("ms"), &P.Milestone.PickpocketRegrabMs, 1, MAX_int64},
+        {TEXT("MILESTONE.GhostDelaySec"), TEXT("ms"), TEXT("ms"), &P.Milestone.GhostDelayMs, 1, MAX_int64},
         // #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
         {TEXT("COMBAT.WetSec"), TEXT("ms"), TEXT("ms"), &P.WetMs, 1, MAX_int64},
         {TEXT("COMBAT.WetSlow"), TEXT("ratio"), TEXT("bp"), &P.WetSlowBp, 1, 9999},
@@ -979,7 +976,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("AIRDROP.FieldClearanceCm"), &P.AirdropFieldClearanceCm},
         {TEXT("AIRDROP.FieldSeparationCm"), &P.AirdropFieldSeparationCm},
         {TEXT("PRESENTATION.ThreatWideAreaRadiusCm"), &P.ThreatWideAreaRadiusCm}, {TEXT("PRESENTATION.ThreatDisplaceCm"), &P.ThreatDisplaceCm},
-        {TEXT("TURF.DeliveryRadiusCm"), &P.TurfDeliveryRadiusCm}, {TEXT("TURF.PickupRadiusCm"), &P.TurfPickupRadiusCm}})
+        {TEXT("TURF.DeliveryRadiusCm"), &P.TurfDeliveryRadiusCm}, {TEXT("TURF.PickupRadiusCm"), &P.TurfPickupRadiusCm},
+        {TEXT("MILESTONE.MileageDistanceCm"), &P.Milestone.MileageDistanceCm}})
     {
         if (!F.Fraction(Field.Key, TEXT("cm"), *Field.Out, true))
         {
@@ -1003,13 +1001,16 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("FIELD.MapRecoveryCount"), &P.FieldMapRecoveryCount, 1, 48},
         {TEXT("CAMP.GrowthStagesPerSegment"), &P.CampGrowthStagesPerSegment, 1},
         {TEXT("CAMP.GrowthMaxStage"), &P.CampGrowthMaxStage, 1},
+        {TEXT("CAMP.EliteOpenSegment"), &P.CampEliteOpenSegment, 1, FLDTimelineParameters::TimedSegments},
+        {TEXT("CAMP.AncientOpenSegment"), &P.CampAncientOpenSegment, 1, FLDTimelineParameters::TimedSegments},
         {TEXT("AIRDROP.RewardXP"), &P.AirdropRewardXP, 1}, {TEXT("AIRDROP.RewardPoints"), &P.AirdropRewardPoints, 1},
         {TEXT("CAMPMARK.HighPoints"), &P.CampMarkHighPoints, 1}, {TEXT("CAMPMARK.ElitePoints"), &P.CampMarkElitePoints, 1},
         {TEXT("LEADER.MinLevel"), &P.LeaderMinLevel, 1},
         {TEXT("COMBAT.BreachMaxStacks"), &P.BreachMaxStacks, 1}, {TEXT("COMBAT.BurnMaxStacks"), &P.BurnMaxStacks, 1},
         {TEXT("GROWTH.OpeningPoints"), &P.OpeningPoints, 1}, {TEXT("GROWTH.PointsPerLevel"), &P.PointsPerLevel, 1},
         {TEXT("GROWTH.MaxLevelPointsXP"), &P.MaxLevelPointsXP, 1}, {TEXT("GROWTH.MaxLevelPoints"), &P.MaxLevelPoints, 1},
-        {TEXT("GROWTH.KeystoneThresholdPoints"), &P.KeystoneThresholdPoints, 1},
+        {TEXT("GROWTH.MilestoneTier1Points"), &P.Milestone.Tier1Points, 1}, {TEXT("GROWTH.MilestoneTier2Points"), &P.Milestone.Tier2Points, 1},
+        {TEXT("GROWTH.MilestoneTier3Points"), &P.Milestone.Tier3Points, 1}, {TEXT("MILESTONE.PickpocketStacks"), &P.Milestone.PickpocketStacks, 2, 9},
         {TEXT("COMBAT.OverloadBreachStacks"), &P.OverloadBreachStacks, 1},
         {TEXT("AI.CardVocabScore"), &P.AI.CardVocabScore, 1}, {TEXT("AI.BreakoutCardScore"), &P.AI.BreakoutCardScore, 1},
         {TEXT("AI.LeaderHuntMaxLevelGap"), &P.AI.LeaderHuntMaxLevelGap, 0}})
@@ -1050,8 +1051,10 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
             && P.ShowdownSprayRatchetMs[0] < P.ShowdownSprayRatchetMs[1] && P.ShowdownSprayRatchetMs[1] < P.CaptureSprayMs
             && P.ShowdownGuardRatchetMs[0] < P.ShowdownGuardRatchetMs[1] && P.ShowdownGuardRatchetMs[1] < P.CaptureGuardMs
             && P.XPSteepFromLevel <= LDDemoProgression::MaxLevel
-            && P.KeystoneThickSkinBleedTickMs <= P.KeystoneThickSkinBleedMs, F.Path,
-            TEXT("turf progress floors, XP steep threshold or thick-skin bleed window is out of bounds"))
+            && 0 < P.Milestone.Tier1Points && P.Milestone.Tier1Points < P.Milestone.Tier2Points
+            && P.Milestone.Tier2Points < P.Milestone.Tier3Points
+            && P.Milestone.LayersCapBaseBp <= P.Milestone.LayersCapMaxBp, F.Path,
+            TEXT("turf progress floors, XP steep threshold, milestone thresholds or layered-shield cap are out of bounds"))
         || !F.Fixed(TEXT("CHAIN.EndSec"), TEXT("ms"), TEXT("ms"), P.ChainEndMs, 1, 600000)
         || !F.Fixed(TEXT("CARDS.IdleCarrySec"), TEXT("ms"), TEXT("ms"), P.Cards.IdleCarryMs, 1, 600000)) { return false; }
     // Spec §3.13 shop prices in stat points (the first refresh of a rest may be free).
@@ -1175,8 +1178,7 @@ const FBonusField BonusFields[] =
     {TEXT("ADFlat"), ELDDemoBonusStat::ADFlat, TEXT("points"), TEXT("p2")},
     {TEXT("APFlat"), ELDDemoBonusStat::APFlat, TEXT("points"), TEXT("p2")},
     {TEXT("MaxHPFlat"), ELDDemoBonusStat::MaxHPFlat, TEXT("hp"), TEXT("p2")},
-    {TEXT("ArmorFlat"), ELDDemoBonusStat::ArmorFlat, TEXT("points"), TEXT("p2")},
-    {TEXT("MagicResistFlat"), ELDDemoBonusStat::MagicResistFlat, TEXT("points"), TEXT("p2")},
+    {TEXT("ResistFlat"), ELDDemoBonusStat::ResistFlat, TEXT("points"), TEXT("p2")},
     {TEXT("CooldownHasteFlat"), ELDDemoBonusStat::CooldownHasteFlat, TEXT("points"), TEXT("p2")},
     {TEXT("AttackRangeCmFlat"), ELDDemoBonusStat::AttackRangeCmFlat, TEXT("cm"), nullptr},
     {TEXT("AttackSpeedBonusRatio"), ELDDemoBonusStat::AttackSpeedBonusRatio, TEXT("ratio"), TEXT("bp")},
@@ -1239,17 +1241,12 @@ constexpr uint32 TemporaryStats = ~(Bit(ELDDemoBonusStat::MaxHPFlat) | Bit(ELDDe
 
 bool DamageTerms(FFields& F, FLDDemoEffectDefinition& Out, FCheck& Check, const FString& Path)
 {
-    FString Type;
     if (!F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
         || !F.Fixed(TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
-        || !F.Fixed(TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp)
-        || !F.Text(TEXT("damage_type"), Type)
-        || !Check.Require(Type.Equals(TEXT("Physical"), ESearchCase::CaseSensitive)
-            || Type.Equals(TEXT("Magical"), ESearchCase::CaseSensitive), Path, TEXT("unknown damage type")))
+        || !F.Fixed(TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp))
     {
         return false;
     }
-    Out.DamageType = Type.Equals(TEXT("Physical"), ESearchCase::CaseSensitive) ? ELDDemoDamageType::Physical : ELDDemoDamageType::Magical;
     return Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.ADRatioBp > 0, Path, TEXT("ineffective effect"));
 }
 
@@ -1385,17 +1382,6 @@ bool OptionalFlag(FFields& F, const TCHAR* Key, bool& Out)
     return !F.Has(Key) || F.Flag(Key, Out);
 }
 
-bool OptionalDamageType(FFields& F, ELDDemoDamageType& Out, FCheck& Check, const FString& Path)
-{
-    FString Type;
-    if (!F.Has(TEXT("damage_type"))) { return true; }
-    if (!F.Text(TEXT("damage_type"), Type)
-        || !Check.Require(Type.Equals(TEXT("Physical"), ESearchCase::CaseSensitive) || Type.Equals(TEXT("Magical"), ESearchCase::CaseSensitive),
-            Path, TEXT("unknown damage type"))) { return false; }
-    Out = Type.Equals(TEXT("Physical"), ESearchCase::CaseSensitive) ? ELDDemoDamageType::Physical : ELDDemoDamageType::Magical;
-    return true;
-}
-
 bool TriggerField(FFields& F, ELDDemoEffectTrigger& Out, std::initializer_list<ELDDemoEffectTrigger> Allowed)
 {
     static const TCHAR* Names[] = {TEXT("None"), TEXT("BasicHit"), TEXT("AbilityHit"), TEXT("Damaged"), TEXT("DashComplete"),
@@ -1459,13 +1445,13 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::ShortHpCost) |
     OpBit(ELDDemoEffectOp::ArmorToAd) |
     OpBit(ELDDemoEffectOp::HitRefund) |
-    OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::NoDamage) | OpBit(ELDDemoEffectOp::Flight) |
+    OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::Flight) |
     OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce) | OpBit(ELDDemoEffectOp::ReflectStance) |
     OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::ZoneSteady) |
     OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::ControlRebound) | OpBit(ELDDemoEffectOp::AllIn) |
     OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak) |
     // r2 card library atoms.
-    OpBit(ELDDemoEffectOp::DualDamage) | OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::BagSlide) | OpBit(ELDDemoEffectOp::ZoneFollow) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge) |
+    OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::BagSlide) | OpBit(ELDDemoEffectOp::ZoneFollow) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge) |
     // Re-routing atoms.
     OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ReturnYield) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::HomeYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack);
 // Y06 shares S13 A1's shield_burst_break.
@@ -1480,7 +1466,6 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::SkillGrowth) | OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::ReactionHaste)
     | OpBit(ELDDemoEffectOp::FuelTheFire) | OpBit(ELDDemoEffectOp::DeliveryAmp) | OpBit(ELDDemoEffectOp::EffectAmp)
     | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale)
-    | OpBit(ELDDemoEffectOp::NoDamage)
     // Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
     | OpBit(ELDDemoEffectOp::ElementDuration) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::ReactionFactor)
     | OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::DoubleStall)
@@ -1493,7 +1478,7 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak)
     // A build card's wave and burn guard on its own skill; the r2 atoms.
     | OpBit(ELDDemoEffectOp::ReactionElement) | OpBit(ELDDemoEffectOp::OverhealShield)
-    | OpBit(ELDDemoEffectOp::DualDamage) | OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash)
+    | OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash)
     | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan)
     | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::BagSlide) | OpBit(ELDDemoEffectOp::ZoneFollow)
     | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop)
@@ -1617,18 +1602,12 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         }
         if (Damage)
         {
-            FString Type;
             if (!F.Fixed(TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
-                || !OptionalFixed(F, TEXT("adaptive_ratio"), TEXT("ratio"), TEXT("bp"), Out.AdaptiveRatioBp)
                 || !F.Fixed(TEXT("max_hp_ratio"), TEXT("ratio"), TEXT("bp"), Out.MaxHPRatioBp)
-                || !OptionalFixed(F, TEXT("monster_multiplier"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 10001)
-                || !F.Text(TEXT("damage_type"), Type)
-                || !Check.Require(Type.Equals(TEXT("Physical"), ESearchCase::CaseSensitive)
-                    || Type.Equals(TEXT("Magical"), ESearchCase::CaseSensitive), Path, TEXT("unknown damage type")))
+                || !OptionalFixed(F, TEXT("monster_multiplier"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 10001))
             {
                 return false;
             }
-            Out.DamageType = Type.Equals(TEXT("Physical"), ESearchCase::CaseSensitive) ? ELDDemoDamageType::Physical : ELDDemoDamageType::Magical;
         }
         else if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
             || !OptionalFixed(F, TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
@@ -1636,7 +1615,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         {
             return false;
         }
-        if (!Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.ADRatioBp > 0 || Out.AdaptiveRatioBp > 0 || Out.MaxHPRatioBp > 0 || Out.ResistRatioBp > 0,
+        if (!Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0 || Out.ADRatioBp > 0 || Out.MaxHPRatioBp > 0 || Out.ResistRatioBp > 0,
             Path, TEXT("ineffective effect")))
         {
             return false;
@@ -1731,21 +1710,12 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         break;
     case ELDDemoEffectOp::EmpowerBasic:
     {
-        FString Type;
+        // The bonus joins the empowered basic's own primary hit before its critical roll.
         if (!F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
-            || !F.Text(TEXT("damage_type"), Type)
-            || !Check.Require(Type.Equals(TEXT("Physical"), ESearchCase::CaseSensitive)
-                || Type.Equals(TEXT("Magical"), ESearchCase::CaseSensitive), Path, TEXT("unknown damage type")))
-        {
-            return false;
-        }
-        Out.DamageType = Type.Equals(TEXT("Physical"), ESearchCase::CaseSensitive) ? ELDDemoDamageType::Physical : ELDDemoDamageType::Magical;
-        // The bonus joins the empowered basic's own physical primary hit before its critical roll.
-        if (!F.Fixed(TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
+            || !F.Fixed(TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
             || !F.Fixed(TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp)
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !Check.Require(Out.BaseP2 > 0 || Out.ADRatioBp > 0 || Out.APRatioBp > 0, Path, TEXT("ineffective effect"))
-            || !Check.Require(Out.DamageType == ELDDemoDamageType::Physical, Path, TEXT("an empowered basic stays physical")))
+            || !Check.Require(Out.BaseP2 > 0 || Out.ADRatioBp > 0 || Out.APRatioBp > 0, Path, TEXT("ineffective effect")))
         {
             return false;
         }
@@ -1943,7 +1913,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
             || !F.Fraction(TEXT("min_distance"), TEXT("cm"), Out.RadiusCm, true)
             || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a pull needs a positive distance"))
-            // Branch term: two pulled bodies that meet each take this physical damage.
+            // Branch term: two pulled bodies that meet each take this damage.
             || !OptionalFixed(F, TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
             || !OptionalFixed(F, TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
             // A build card's pull gathers toward its impact, creation or self area instead of the caster.
@@ -1971,23 +1941,17 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp)
             || !OptionalFixed(F, TEXT("max_hp_ratio"), TEXT("ratio"), TEXT("bp"), Out.MaxHPRatioBp, 0)
             || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)) { return false; }
-        Out.DamageType = ELDDemoDamageType::Magical;
         break;
     case ELDDemoEffectOp::Thorns:
     case ELDDemoEffectOp::BasicApRider:
     case ELDDemoEffectOp::SkillAdRider:
     {
         // Y01 reflects RatioBp of a direct hit; A11/K13 ride along their hit with one stat ratio.
-        FString Type;
         const bool bThorns = Out.GetOp() == ELDDemoEffectOp::Thorns;
         const bool bAP = Out.GetOp() == ELDDemoEffectOp::BasicApRider;
-        if ((bThorns ? !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
+        if (bThorns ? !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
                 : !F.Fixed(bAP ? TEXT("ap_ratio") : TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), bAP ? Out.APRatioBp : Out.ADRatioBp, 1))
-            || !F.Text(TEXT("damage_type"), Type)
-            || !Check.Require(Type.Equals(TEXT("Physical"), ESearchCase::CaseSensitive)
-                || Type.Equals(TEXT("Magical"), ESearchCase::CaseSensitive), Path, TEXT("unknown damage type")))
         { return false; }
-        Out.DamageType = Type.Equals(TEXT("Physical"), ESearchCase::CaseSensitive) ? ELDDemoDamageType::Physical : ELDDemoDamageType::Magical;
         break;
     }
     case ELDDemoEffectOp::IdleReadyAmp:
@@ -2014,7 +1978,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::StatScale:
     {
         // A build card scales one term of its host by one caster stat (ELDSkillScaleStat, ELDSkillScaleTerm).
-        static const TCHAR* const StatNames[] = {TEXT("MaxHP"), TEXT("Armor"), TEXT("MagicResist"), TEXT("MoveSpeed"), TEXT("AD"),
+        static const TCHAR* const StatNames[] = {TEXT("MaxHP"), TEXT("Resist"), TEXT("MoveSpeed"), TEXT("AD"),
             TEXT("AP"), TEXT("CritChance"), TEXT("CooldownHaste"), TEXT("AttackSpeed")};
         static const TCHAR* const TermNames[] = {TEXT("damage"), TEXT("shield"), TEXT("creation_hp"), TEXT("impact_damage"),
             TEXT("momentum"), TEXT("area"), TEXT("control"), TEXT("knockback")};
@@ -2033,21 +1997,14 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         Out.ScaleTerm = uint8(TermIndex);
         break;
     }
-    case ELDDemoEffectOp::NoDamage:
-        // A support build card: its skill deals no damage; the momentum it pays is scaled by RatioBp and its cooldown cut by
-        // AmountMs.
-        if (!F.Fixed(TEXT("cost_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || !OptionalFixed(F, TEXT("cooldown_cut"), TEXT("ms"), TEXT("ms"), Out.AmountMs, 1)) { return false; }
-        break;
     case ELDDemoEffectOp::Bleed:
-        // A physical damage over time on the struck body: base + AD share in total, over Count ticks every IntervalMs.
+        // A damage over time on the struck body: base + AD share in total, over Count ticks every IntervalMs.
         if (!F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2, 0)
             || !OptionalFixed(F, TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp, 0)
             || !IntInto(F, TEXT("ticks"), Out.Count, 1, 16)
             || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
             || !Check.Require(Out.BaseP2 > 0 || Out.ADRatioBp > 0, Path, TEXT("a bleed deals some damage"))) { return false; }
         break;
-    case ELDDemoEffectOp::DualDamage:
     case ELDDemoEffectOp::ZoneFollow:
     case ELDDemoEffectOp::ZoneAttach:
         break;
@@ -2097,8 +2054,8 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!F.Fixed(TEXT("window"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
         break;
     case ELDDemoEffectOp::ImpactMagic:
-        // The skill's pushes travel further on AP (a stat_scale knockback beside it) and their impact damage turns magical,
-        // growing APRatioBp of the caster's AP.
+        // The skill's pushes travel further on AP (a stat_scale knockback beside it) and their impact damage grows APRatioBp
+        // of the caster's AP.
         if (!F.Fixed(TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp, 1, 100000)) { return false; }
         break;
     case ELDDemoEffectOp::TallyDouble:
@@ -2108,7 +2065,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         break;
     case ELDDemoEffectOp::PushCrash:
         // A pushed body that hits a wall is stunned SecondaryDurationMs; one that hits a body: both take the impact damage
-        // (BaseP2 + ADRatioBp of the caster's AD, physical) and DurationMs of stun.
+        // (BaseP2 + ADRatioBp of the caster's AD) and DurationMs of stun.
         if (!F.Fixed(TEXT("wall_stun"), TEXT("ms"), TEXT("ms"), Out.SecondaryDurationMs, 1)
             || !F.Fixed(TEXT("body_stun"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
             || !F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
@@ -2382,8 +2339,8 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::ControlGrowth:
         if (!Stats(F.Take(TEXT("stats")), Out.Stats, Check, Path + TEXT(".stats"))
             || !Check.Require((StatMask(Out.Stats) & ~(Bit(ELDDemoBonusStat::ADFlat) | Bit(ELDDemoBonusStat::APFlat)
-                | Bit(ELDDemoBonusStat::ArmorFlat) | Bit(ELDDemoBonusStat::MagicResistFlat))) == 0, Path,
-                TEXT("match growth adds flat attack, power or resistances"))
+                | Bit(ELDDemoBonusStat::ResistFlat))) == 0, Path,
+                TEXT("match growth adds flat attack, power or resistance"))
             || (Out.GetOp() == ELDDemoEffectOp::KillGrowth
                 && !F.Fixed(TEXT("assist_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 0, 10000)))
         { return false; }
@@ -2457,20 +2414,18 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)) { return false; }
         break;
     case ELDDemoEffectOp::DashRam:
-        // D07: dash distance +RatioBp; each contact takes BaseP2 + ADRatioBp x AD physical and a DistanceCm/DurationMs push.
+        // D07: dash distance +RatioBp; each contact takes BaseP2 + ADRatioBp x AD and a DistanceCm/DurationMs push.
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
             || !F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
             || !F.Fixed(TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.ADRatioBp)
             || !F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
-        Out.DamageType = ELDDemoDamageType::Physical;
         break;
     case ELDDemoEffectOp::Tally:
         if (!IntInto(F, TEXT("count"), Out.Count, 1, 100)
             || !F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2, 1)
             || !F.Fixed(TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp)
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
-        Out.DamageType = ELDDemoDamageType::Magical;
         break;
     case ELDDemoEffectOp::BrainSpeed:
         if (!F.Fixed(TEXT("ap_step"), TEXT("points"), TEXT("p2"), Out.LimitP2, 1)
@@ -2478,7 +2433,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !IntInto(F, TEXT("haste_step"), Out.Count, 1, 1000)
             || !F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2, 1))
         { return false; }
-        Out.DamageType = ELDDemoDamageType::Magical;
         break;
     case ELDDemoEffectOp::SpellbladeEcho:
         if (!IntInto(F, TEXT("charges"), Out.Count, 1, 10)
@@ -2486,7 +2440,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1))
         { return false; }
-        Out.DamageType = ELDDemoDamageType::Magical;
         break;
     case ELDDemoEffectOp::HeavyMallet:
         if (!F.Fraction(TEXT("cap"), TEXT("attacks/s"), Out.ExtraDistanceCm, true)
@@ -2510,23 +2463,20 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("distance_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
             || !F.Fixed(TEXT("wall_refund"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1, 9999))
         { return false; }
-        Out.DamageType = ELDDemoDamageType::Physical;
         break;
     case ELDDemoEffectOp::SkateBlade:
         if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
             || !F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
-            || !F.Fixed(TEXT("adaptive_ratio"), TEXT("ratio"), TEXT("bp"), Out.AdaptiveRatioBp)
+            || !F.Fixed(TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp)
             || !Stats(F.Take(TEXT("stats")), Out.Stats, Check, Path + TEXT(".stats"))
             || !Check.Require((StatMask(Out.Stats) & ~TemporaryStats) == 0, Path, TEXT("skate blade stats must be temporary"))
-            || !Check.Require(Out.BaseP2 > 0 || Out.AdaptiveRatioBp > 0, Path, TEXT("skate blade needs damage")))
+            || !Check.Require(Out.BaseP2 > 0 || Out.APRatioBp > 0, Path, TEXT("skate blade needs damage")))
         { return false; }
-        Out.DamageType = ELDDemoDamageType::Physical;
         break;
     case ELDDemoEffectOp::TonnageCrush:
         if (!F.Fixed(TEXT("max_hp_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
             || !F.Fixed(TEXT("monster_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000))
         { return false; }
-        Out.DamageType = ELDDemoDamageType::Physical;
         break;
     case ELDDemoEffectOp::HulkingPresence:
         if (!F.Fixed(TEXT("hp_step"), TEXT("hp"), TEXT("p2"), Out.LimitP2, 1)
@@ -2538,7 +2488,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!F.Fixed(TEXT("resist_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
             || !F.Fixed(TEXT("stance_bonus"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000))
         { return false; }
-        Out.DamageType = ELDDemoDamageType::Magical;
         break;
     case ELDDemoEffectOp::FuelTheFire:
         if (!F.Fixed(TEXT("settle_duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
@@ -2548,7 +2497,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2)
             || !F.Fixed(TEXT("ap_ratio"), TEXT("ratio"), TEXT("bp"), Out.APRatioBp))
         { return false; }
-        Out.DamageType = ELDDemoDamageType::Magical;
         break;
     case ELDDemoEffectOp::MartialScholar:
         if (!F.Fixed(TEXT("ad_threshold"), TEXT("points"), TEXT("p2"), Out.LimitP2, 1)
@@ -2715,7 +2663,7 @@ bool StatDefinition(const FValue& Value, FLDDemoStatDefinition& Out, FCheck& Che
     switch (Out.GetNativeId())
     {
     case ELDDemoStatId::StatPhysique: Expected = Bit(S::MaxHPFlat) | Bit(S::HPRegenFlat); break;
-    case ELDDemoStatId::StatThickSkin: Expected = Bit(S::ArmorFlat) | Bit(S::MagicResistFlat); break;
+    case ELDDemoStatId::StatThickSkin: Expected = Bit(S::ResistFlat); break;
     case ELDDemoStatId::StatStrength: Expected = Bit(S::ADFlat) | Bit(S::CritChanceBonusRatio); break;
     case ELDDemoStatId::StatBrains: Expected = Bit(S::APFlat) | Bit(S::CooldownHasteFlat) | Bit(S::MomentumRegenFlat); break;
     case ELDDemoStatId::StatAgility: Expected = Bit(S::AttackSpeedBonusRatio) | Bit(S::MoveSpeedBonusRatio); break;
@@ -2829,6 +2777,19 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
     }
     Out.Form = ELDCardForm(FormIndex);
     Out.Type = ELDCardType(TypeIndex);
+    // The stat an installed copy adds one point to (exactly one of the five).
+    {
+        struct FStatName { const TCHAR* Name; ELDDemoStatId Stat; };
+        static const FStatName StatNames[] = {{TEXT("stat_physique"), ELDDemoStatId::StatPhysique},
+            {TEXT("stat_thick_skin"), ELDDemoStatId::StatThickSkin}, {TEXT("stat_strength"), ELDDemoStatId::StatStrength},
+            {TEXT("stat_brains"), ELDDemoStatId::StatBrains}, {TEXT("stat_agility"), ELDDemoStatId::StatAgility}};
+        FString StatName;
+        if (!F.Text(TEXT("stat"), StatName)) { return false; }
+        const FStatName* Found = nullptr;
+        for (const FStatName& Row : StatNames) { if (StatName.Equals(Row.Name, ESearchCase::CaseSensitive)) { Found = &Row; } }
+        if (!Check.Require(Found != nullptr, Path + TEXT(".stat"), TEXT("a card names one of the five stats"))) { return false; }
+        Out.StatNativeId = uint8(Found->Stat);
+    }
     if (F.Has(TEXT("choose_element")))
     {
         const TArray<FValue>* Rows;
@@ -3108,8 +3069,7 @@ bool Monster(const FValue& Value, FLDDemoMonsterDefinition& Out, FCheck& Check, 
     return MonsterSkill(F.Take(TEXT("skill")), Out.Skill, Check, Path+TEXT(".skill"))
         && F.Int(TEXT("count_per_camp"), Out.CountPerCamp, 1)
         && F.Fixed(TEXT("hp"), TEXT("hp"), TEXT("p2"), Out.HPP2, 1)
-        && F.Fixed(TEXT("armor"), TEXT("points"), TEXT("p2"), Out.ArmorP2)
-        && F.Fixed(TEXT("magic_resist"), TEXT("points"), TEXT("p2"), Out.MagicResistP2)
+        && F.Fixed(TEXT("resist"), TEXT("points"), TEXT("p2"), Out.ResistP2)
         && F.Fixed(TEXT("attack"), TEXT("points"), TEXT("p2"), Out.AttackP2, 1)
         && F.Fraction(TEXT("attack_speed"), TEXT("attacks/s"), Out.AttackSpeed, true)
         && F.Fixed(TEXT("attack_windup"), TEXT("ms"), TEXT("ms"), Out.AttackWindupMs, 1)
@@ -3268,7 +3228,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
         return false;
     }
     FFields Basic(Check, Character.Take(TEXT("basic_attack")), TEXT("content.character.basic_attack"));
-    if (!Basic.Literal(TEXT("target_mode"), TEXT("Unit")) || !Basic.Literal(TEXT("damage_type"), TEXT("Physical"))
+    if (!Basic.Literal(TEXT("target_mode"), TEXT("Unit"))
         || !Basic.Fixed(TEXT("ad_ratio"), TEXT("ratio"), TEXT("bp"), Out.Character.BasicADRatioBp, 10000, 10000)
         || !Basic.Int(TEXT("interval_ms"), Out.Character.BasicIntervalMs, 1) || !Basic.Done())
     {
@@ -3328,8 +3288,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
         Body.CountPerCamp = 1;
         if (!NativeIdentity(Boss, TEXT("monsters"), Body.Id, Body.NativeId)
             || !Boss.Fixed(TEXT("hp"), TEXT("hp"), TEXT("p2"), Body.HPP2, 1)
-            || !Boss.Fixed(TEXT("armor"), TEXT("points"), TEXT("p2"), Body.ArmorP2)
-            || !Boss.Fixed(TEXT("magic_resist"), TEXT("points"), TEXT("p2"), Body.MagicResistP2)
+            || !Boss.Fixed(TEXT("resist"), TEXT("points"), TEXT("p2"), Body.ResistP2)
             || !Boss.Fixed(TEXT("attack"), TEXT("points"), TEXT("p2"), Body.AttackP2, 1)
             || !Boss.Fixed(TEXT("attack_interval"), TEXT("ms"), TEXT("ms"), Body.AttackIntervalMs, 1)
             || !Boss.Fixed(TEXT("attack_windup"), TEXT("ms"), TEXT("ms"), Body.AttackWindupMs, 1)

@@ -14,9 +14,10 @@ class FLDDemoContentSnapshot;
 // The result never depends on the order the cards were installed or received in: every merge rule is commutative.
 // Copies of one card are separate cards, so a second copy adds its payload and its costs again.
 // The summed deltas (basis points over x1) the generic passives (delivery_amp, effect_amp) put into one learned release.
+// BuffBp: the self_buff stat amounts (a 非攻击 self skill's compensation, LDSkillCraft::AddNonAttack).
 struct FLDSkillPassiveTerms
 {
-    int64 AreaBp=0, ReachBp=0, FlightBp=0, LifeBp=0, PushBp=0, HoldBp=0, RestoreBp=0, ZoneBp=0;
+    int64 AreaBp=0, ReachBp=0, FlightBp=0, LifeBp=0, PushBp=0, HoldBp=0, RestoreBp=0, ZoneBp=0, BuffBp=0;
 };
 
 namespace LDSkillCraft
@@ -46,9 +47,16 @@ namespace LDSkillCraft
     // card that does not fit is refused before it is installed; it is never installed to do nothing.
     LOCKDOWN_API bool Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Card);
 
-    // no_damage (a support card) on composed Values: every damage component and health share is zeroed (the hits still land
-    // with their other effects), the momentum is scaled by its share (rounded up) and the cooldown cut (not below 0).
-    LOCKDOWN_API void ApplySupport(FLDDemoAbilityValues& Values);
+    // 非攻击 (a Q/W/E slot's toggle, FLDLearnedActive::bNonAttack) on composed Values: every direct damage is zeroed (the
+    // base and ratios of damage, zone_damage, hp_damage and bleed; the hits still land with every other effect, elements,
+    // burn, rot and reactions included) and the momentum cost becomes the CostBp share of the composed cost (rounded up).
+    // The cooldown never changes.
+    LOCKDOWN_API void ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDDemoAbilityValues& Values);
+
+    // The compensation of a 非攻击 skill of Mode, added to its release's passive terms so it sums with delivery_amp and
+    // effect_amp into one factor per term: a Unit's cast range, a DirectionProjectile's cast range and flight speed, a
+    // GroundPoint's area, a Self skill's shield, heal and self_buff stats.
+    LOCKDOWN_API void AddNonAttack(const FLDDemoNonAttackParameters& Parameters, ELDDemoTargetMode Mode, FLDSkillPassiveTerms& Terms);
 
     // A body card that names one Q/W/E skill when it is installed (combo_cast: the third basic step releases that skill).
     LOCKDOWN_API bool PicksSkill(const FLDDemoCardDefinition& Card);
@@ -58,28 +66,28 @@ namespace LDSkillCraft
     LOCKDOWN_API uint16 Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects);
 
     // The host terms a skill of Blank (Mode) with these cards on it provides: Clauses over the blank's and every card's
-    // effects, without Damage when a card makes it a support skill (no_damage).
+    // effects, without Damage on a 非攻击 slot.
     LOCKDOWN_API uint16 Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
-        TConstArrayView<const FLDDemoCardDefinition*> Cards);
+        TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack=false);
 
     // Whether this card set is legal on a skill of Blank (Mode): every card's required terms are provided by the blank or
-    // some card on it (itself included), and no two cards share an exclusive key. OutCard: the newest (last) offending
-    // card's index in Cards, INDEX_NONE when legal.
+    // some card on it (itself included; Provided with bNonAttack), and no two cards share an exclusive key. OutCard: the
+    // newest (last) offending card's index in Cards, INDEX_NONE when legal.
     LOCKDOWN_API bool Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
-        TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard);
+        TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack=false);
 
     // The flat momentum the copy's craft_cost adds to its host (0 without one).
     LOCKDOWN_API int64 MomentumCostP2(const FLDDemoCardDefinition& Card);
 
     // Whether a crafted skill with these cards on it can still be released from a full bar (the install rule's question).
     // Cards: the definition of every card installed on that skill, copies repeated. OutCostP2 is the momentum cost
-    // LDCombatSourceRules::CompileCardActive compiles: the blank's own cost plus every build card's craft_cost momentum,
-    // then the skill cards' cooldown_cost cost ratio (copies add their deltas, different cards multiply, rounded up to the
-    // next 0.01 momentum). A skill an hp_cost card pays in health is castable while that health stays below the caster's
+    // LDCombatSourceRules::CompileCardActive compiles: the blank's own cost plus every build card's craft_cost momentum, its
+    // CostShareBp share on a 非攻击 slot (ApplyNonAttack; 10000 on an attack slot), then the skill cards' cooldown_cost cost
+    // ratio (copies add their deltas, different cards multiply, rounded up to the next 0.01 momentum). A skill an hp_cost card pays in health is castable while that health stays below the caster's
     // whole max HP; any other skill while its cost fits MaxMomentumP2. False on a negative or overflowing term, or when the
     // craft_cost health the cards bind reaches the whole max HP.
     LOCKDOWN_API bool Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
-        int64 MaxMomentumP2, int64& OutCostP2);
+        int64 MaxMomentumP2, int64& OutCostP2, int64 CostShareBp=10000);
 
     // Whether the composer folds these build cards (copies repeated) onto the blank of Mode: the install rule refuses a set
     // AddCopy refuses (a flight factor multiplied past its bounds, a merged term past its domain), so no installed skill
@@ -95,7 +103,7 @@ namespace LDSkillCraft
     // Applies Terms (all but AreaBp, which CompileCardActive adds to the reshape area) to a learned release: cast range with
     // a unit, a flight or a ground point, flight speed with a flight; a zone's life (with whole extra pulses at its own
     // interval), a bag's and a trap's; knockback and pull distances; stun, slow and zone slow durations; every shield and
-    // heal coefficient. Each term is x(1 + delta).
+    // heal coefficient, every self_buff stat amount. Each term is x(1 + delta).
     LOCKDOWN_API void ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTargetDefinition& Target, FLDDemoAbilityValues& Values,
         TOptional<FLDDemoEffectDefinition>& PullTerms);
 
@@ -124,9 +132,8 @@ namespace LDSkillCraft
         ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed);
 
     // Folds one installed copy's level-grown effects into the host's terms:
-    //   damage               one component per kind, each resolved on its own: the face's adaptive package (cards with
-    //                        an adaptive ratio join it), one physical and one magical component (base and ratios add);
-    //   zone_damage          base and every ratio add into the one package; differing types make it magical;
+    //   damage               base and every ratio add into the face's one package, resolved as one hit;
+    //   zone_damage          base and every ratio add into the one package;
     //   burn/breach          stacks add;
     //   slow                 the strongest ratio, durations add;
     //   stun                 durations add (the shared control diminishing still applies when it lands);
@@ -157,7 +164,8 @@ namespace LDSkillCraft
     // Whether Op is a zone row (zone or one of its payloads), kept per ground layer.
     LOCKDOWN_API bool IsZoneOp(ELDDemoEffectOp Op);
 
-    // Folds every build card installed on Active (FLDAttributeProjection::InstalledCards) into the host's terms.
+    // Folds every build card installed on Active (FLDAttributeProjection::InstalledCards) into the host's terms, then
+    // ApplyNonAttack when Active is a 非攻击 slot (FLDAttributeProjection::NonAttackActives).
     LOCKDOWN_API bool Compose(const FLDAttributeProjection& Projection, FName Active, const FLDDemoContentSnapshot& Content,
         ELDDemoTargetMode Mode, FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error);
 }

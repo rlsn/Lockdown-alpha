@@ -9,11 +9,13 @@ struct FLDDemoWorldGeometry;
 
 // #198 outer §5 camp markers (approved https://github.com/rlsn/Lockdown-alpha/issues/198#issuecomment-6752601175 and
 // comment 6752628806: "批准整套方案，按票内参数实施"). In each timed field segment s (1..3), at field progress
-// T = (s-1) * MATCH.FieldSegmentSec + CAMPMARK.RevealSec, one High camp and one Elite camp are publicly marked. The High
-// camp is a uniform draw among the High camps other than the previous segment's; the Elite camp is a uniform draw among
-// the Elite camps in the map quadrant opposite the High camp (both coordinate signs flipped around the flagpole) other
-// than the previous segment's Elite camp, or among all Elite camps but the previous one when that quadrant has none. The
-// draws come from a server-only seed and are fixed once revealed. A marker binds the real camp: the first contender who
+// T = (s-1) * MATCH.FieldSegmentSec + CAMPMARK.RevealSec, one High camp and one Elite camp are publicly marked. Both
+// draw among the camps standing as that tier in segment s (App Spec §5: an Elite or Ancient camp stands as High before
+// its tier opens), so a segment with no Elite camp open has no Elite marker. The High camp is a uniform draw among them
+// other than the previous segment's High camp; the Elite camp is a uniform draw among the Elite camps in the map quadrant
+// opposite the High camp (both coordinate signs flipped around the flagpole) other than the previous segment's Elite camp,
+// or among all Elite camps but the previous one when that quadrant has none. The draws come from a server-only seed and
+// are fixed once revealed. A marker binds the real camp: the first contender who
 // clears it (its clearing death's credit owner) while it is revealed takes it once; a camp already cleared at the reveal
 // waits for its ordinary refresh. Markers that nobody took expire at the segment end (the following rest); the final
 // field has none.
@@ -48,11 +50,15 @@ struct LOCKDOWN_API FLDFieldMarkerSchedule
     // Server-only, never published.
     uint64 Seed = 0;
     FVector CentreCm = FVector::ZeroVector;
-    TArray<LDFieldMarkers::FCandidate> High;
-    TArray<LDFieldMarkers::FCandidate> Elite;
+    // Per timed segment (index Segment - 1), id-ordered: the camps standing there as High (at least two) and as Elite (none
+    // before the Elite tier opens, otherwise at least two).
+    TArray<TArray<LDFieldMarkers::FCandidate>> High;
+    TArray<TArray<LDFieldMarkers::FCandidate>> Elite;
 
     bool IsValid() const;
     uint8 Segments() const { return uint8(SegmentEndsMs.Num()); }
+    // The candidates of Kind in segment Segment (1-based); empty outside 1..Segments().
+    TConstArrayView<LDFieldMarkers::FCandidate> Candidates(ELDFieldMarkerKind Kind, uint8 Segment) const;
     // Overflow-checked instants of segment Segment (1-based); false outside 1..Segments().
     bool RevealAtMs(uint8 Segment, int64& Out) const;
     bool EndAtMs(uint8 Segment, int64& Out) const;
@@ -61,7 +67,7 @@ struct LOCKDOWN_API FLDFieldMarkerSchedule
 struct FLDFieldMarker
 {
     ELDFieldMarkerKind Kind = ELDFieldMarkerKind::None;
-    // Index into the schedule's High or Elite candidates.
+    // Index into the schedule's High or Elite candidates of the state's segment.
     int32 Candidate = INDEX_NONE;
     ELDFieldMarkerPhase Phase = ELDFieldMarkerPhase::None;
     // Authority only; the public view never names the claimer.
@@ -69,7 +75,8 @@ struct FLDFieldMarker
     int64 ClaimedAtMs = 0;
 };
 
-// Authority state: the markers of the current (or last) timed segment, High first. Segment is 0 before the first reveal.
+// Authority state: the markers of the current (or last) timed segment, High first; Elite stays None in a segment without
+// an Elite camp. Segment is 0 before the first reveal.
 struct LOCKDOWN_API FLDFieldMarkerState
 {
     FLDFieldMarkerSchedule Schedule;
@@ -97,8 +104,8 @@ struct LOCKDOWN_API FLDFieldMarkerState
 
 namespace LDFieldMarkers
 {
-    // Candidates from the approved camp placements (High and Elite tiers at their compiled anchors), the flagpole as the
-    // map centre, MATCH.FieldSegmentSec and CAMPMARK.RevealSec, for the timed segments of a match whose field progress
+    // Candidates from the approved camp roster (per timed segment, the camps standing as High and as Elite there), the
+    // flagpole as the map centre, MATCH.FieldSegmentSec and CAMPMARK.RevealSec, for the timed segments of a match whose field progress
     // starts at StartedAtMs. The seed derives from the server-only airdrop seed (so a build evaluation replays it). No
     // fallback values.
     LOCKDOWN_API bool Resolve(const FLDDemoContentSnapshot& Content, const FLDDemoWorldGeometry& Geometry, int64 StartedAtMs,

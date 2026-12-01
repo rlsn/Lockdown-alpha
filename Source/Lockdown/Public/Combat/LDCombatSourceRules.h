@@ -108,8 +108,8 @@ namespace LDCombatSourceRules
     // is obstructed; None: the swing lands at any distance.
     LOCKDOWN_API ELDCombatReject BasicReleaseGate(const FLDBasicReleaseInput& Input);
 
-    // A build change touches the skill DefinitionId winding up in Entry when the entry's learned active changes or the cards on
-    // that skill differ: its terms, read at cast start and again at release, would change in between.
+    // A build change touches the skill DefinitionId winding up in Entry when the entry's learned active or its 非攻击 toggle
+    // changes or the cards on that skill differ: its terms, read at cast start and again at release, would change in between.
     LOCKDOWN_API bool TouchesSkill(const FLDBuildProjectionInput& Before, const FLDBuildProjectionInput& After, ELDCombatEntry Entry,
         FName DefinitionId);
 

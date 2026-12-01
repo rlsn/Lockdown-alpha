@@ -49,6 +49,9 @@ struct FLDEmblem
     FGuid Carrier;
     FVector PositionCm = FVector::ZeroVector;
     int64 ExpireAtMs = 0;
+    // 掏兜: each former carrier whose emblem was knocked down cannot pick it up again before his instant here; another
+    // contender carrying or dropping it meanwhile does not end the lock.
+    TMap<FGuid, int64> NoPickupUntilMs;
     bool IsCarried() const { return Carrier.IsValid(); }
 };
 
@@ -95,6 +98,19 @@ namespace LDTurfRush
 {
     // A carrier's public marker refreshes at this cadence (App Spec §2.2); it never reveals or targets the body.
     constexpr int64 MarkerRefreshMs = 500;
+    // 跑没影: a carrier's feet since his pickup (instant, foot), oldest first.
+    using FCarrierTrail = TArray<TPair<int64, FVector>>;
+    // Adds the foot sampled at AtMs and keeps only the newest sample at least GhostMs old and everything after it.
+    LOCKDOWN_API void RecordTrail(FCarrierTrail& Trail, int64 AtMs, const FVector& FootCm, int64 GhostMs);
+    // The carrier's public marker: where he stood GhostMs ago (the oldest kept sample) for a holder of the agility top
+    // tier (bGhost), his live foot otherwise or without a trail.
+    LOCKDOWN_API FVector MarkerFoot(const FCarrierTrail* Trail, const FVector& LiveFootCm, bool bGhost);
+    // Every carried emblem's trail, keyed by the emblem and restarted whenever it changes hands, so a new carry (even one
+    // picked up in the step its carrier lost another) starts at its pickup; an emblem no one carries drops its trail.
+    struct FEmblemTrail { FGuid Carrier; FCarrierTrail Feet; };
+    using FEmblemTrails = TMap<uint64, FEmblemTrail>;
+    LOCKDOWN_API void RecordTrails(FEmblemTrails& Trails, TConstArrayView<FLDEmblem> Emblems, TFunctionRef<FVector(const FGuid&)> FootOf,
+        int64 AtMs, int64 GhostMs);
 }
 
 class LOCKDOWN_API FLDTurfRush
@@ -116,6 +132,9 @@ public:
     void Mint(const FGuid& Owner, uint8 Turf, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out);
     // Death or leaving the room: a carried emblem falls where the body was.
     void Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out);
+    // 掏兜: a full pickpocket stack knocks a carried emblem down where the carrier stands; he cannot take it back before
+    // AtMs + RegrabMs. True when he carried one.
+    bool Knock(const FGuid& Contender, const FVector& FootCm, int64 AtMs, int64 RegrabMs, TArray<FLDTurfEvent>& Out);
     // A hard control on a carrier breaks his delivery channel.
     void Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out);
     // One boundary: expiries, pickups (nearest, then lowest seat), then delivery channels. Contenders who reached the

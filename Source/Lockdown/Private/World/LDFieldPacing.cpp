@@ -26,6 +26,34 @@ int32 LDFieldPacing::Draw(uint64 Seed, uint64 Salt, int32 Count)
     return int32(LDAirdrop::Mix(Seed ^ LDAirdrop::Mix(Salt + 0x632BE59BD9B4E019ull)) % uint64(Count));
 }
 
+FLDScoutCampView LDFieldPacing::ScoutCamp(FName CampId, TConstArrayView<FScoutMember> Members)
+{
+    FLDScoutCampView Row;
+    Row.CampId = CampId;
+    int64 HpP2 = 0, MaxP2 = 0;
+    for (const FScoutMember& Member : Members)
+    {
+        if (!Member.bAlive) { continue; }
+        HpP2 += FMath::Max<int64>(Member.HpP2, 0);
+        MaxP2 += FMath::Max<int64>(Member.MaxHpP2, 0);
+        Row.bFighting |= Member.bEngaged;
+    }
+    Row.HealthPercent = MaxP2 > 0 ? uint8(FMath::Clamp<int64>(HpP2 * 100 / MaxP2, 0, 100)) : 0;
+    return Row;
+}
+
+bool LDFieldPacing::ScoutRefreshDue(int64 LastAtMs, int64 NowMs, int64 RefreshMs)
+{
+    return LastAtMs < 0 || NowMs >= LastAtMs + RefreshMs;
+}
+
+void LDFieldPacing::ScoutLayerFor(int32 BrainsTier, bool bOpenField, TConstArrayView<FLDScoutCampView> Layer,
+    TArray<FLDScoutCampView>& Out)
+{
+    Out.Reset();
+    if (BrainsTier >= 1 && bOpenField) { Out.Append(Layer.GetData(), Layer.Num()); }
+}
+
 bool FLDObjectiveState::Begin(const FLDDemoContentParameters& Parameters, TConstArrayView<LDFieldPacing::FPoint> Flags,
     const FVector& Arena, uint64 InSeed, FString& Error)
 {
@@ -113,6 +141,7 @@ bool FLDObjectiveState::Advance(int64 NowT)
             View.Phase = ELDObjectivePhase::Announced;
             ArenaDamageP2.Reset();
             ArenaLastHitT.Reset();
+            TakeoverSprayMs.Reset();
         }
         if (View.Phase == ELDObjectivePhase::Announced && NowT >= Open)
         {
@@ -146,8 +175,15 @@ bool FLDObjectiveState::StepFlag(int64 NowT, TConstArrayView<LDFieldPacing::FPre
     TArray<FGuid> Inside;
     for (const LDFieldPacing::FPresence& Presence : Living)
     {
-        // A protected or hard-controlled life cannot spray, like at the flagpole.
-        if (!Presence.bProtected && !Presence.bControlled && IsInside(Presence.FootCm)) { Inside.Add(Presence.Contender); }
+        // A protected or hard-controlled life cannot spray, like at the flagpole (盾在人在 holds through the control).
+        const bool bBroken = Presence.bControlled && !Presence.bSprayHeld;
+        if (!Presence.bProtected && !bBroken && IsInside(Presence.FootCm)) { Inside.Add(Presence.Contender); }
+    }
+    // 画地: a living, unprotected contender's zone over the flag contests it once, without spraying.
+    int32 Contesters = Inside.Num();
+    for (const LDFieldPacing::FPresence& Presence : Living)
+    {
+        if (Presence.bZoneContest && !Presence.bProtected && !Inside.Contains(Presence.Contender)) { ++Contesters; }
     }
     const FGuid OldSprayer = View.Sprayer;
     const int64 OldSpray = View.SprayMs;
@@ -155,19 +191,21 @@ bool FLDObjectiveState::StepFlag(int64 NowT, TConstArrayView<LDFieldPacing::FPre
     // Leaving clears the spray; a hard control clears it too (flagpole rule).
     const LDFieldPacing::FPresence* Holder = View.Sprayer.IsValid()
         ? Living.FindByPredicate([this](const LDFieldPacing::FPresence& P) { return P.Contender == View.Sprayer; }) : nullptr;
-    if (View.Sprayer.IsValid() && (!Holder || !Inside.Contains(View.Sprayer) || Holder->bControlled))
+    if (View.Sprayer.IsValid() && (!Holder || !Inside.Contains(View.Sprayer) || (Holder->bControlled && !Holder->bSprayHeld)))
     {
         View.Sprayer.Invalidate();
         View.SprayMs = 0;
     }
-    View.bContested = Inside.Num() >= 2;
-    if (Inside.Num() == 1)
+    View.bContested = Contesters >= 2;
+    if (Inside.Num() == 1 && !View.bContested)
     {
         if (View.Sprayer != Inside[0])
         {
-            // A new sole sprayer starts from zero at this boundary.
+            // A new sole sprayer starts from zero at this boundary, or from the spray he took over (接盘).
             View.Sprayer = Inside[0];
             View.SprayMs = 0;
+            int64 Taken = 0;
+            if (TakeoverSprayMs.RemoveAndCopyValue(View.Sprayer, Taken)) { View.SprayMs = FMath::Clamp<int64>(Taken, 0, View.SprayNeedMs - 1); }
         }
         else
         {
@@ -182,6 +220,33 @@ bool FLDObjectiveState::StepFlag(int64 NowT, TConstArrayView<LDFieldPacing::FPre
         View.Phase = ELDObjectivePhase::Won;
         bChanged = true;
         return true;
+    }
+    return false;
+}
+
+bool FLDObjectiveState::NoteTakeover(const FGuid& Victim, const FGuid& Killer, const FVector& VictimFootCm, int64 TakeoverBp)
+{
+    if (View.Phase != ELDObjectivePhase::Open || !Victim.IsValid() || !Killer.IsValid() || Victim == Killer || TakeoverBp <= 0
+        || !IsInside(VictimFootCm))
+    {
+        return false;
+    }
+    const auto Share = [TakeoverBp](int64 Value) { return Value / 10000 * TakeoverBp + Value % 10000 * TakeoverBp / 10000; };
+    if (View.Kind == ELDObjectiveKind::MiniFlag && View.Sprayer == Victim && View.SprayMs > 0)
+    {
+        int64& Taken = TakeoverSprayMs.FindOrAdd(Killer);
+        Taken = FMath::Max(Taken, Share(View.SprayMs));
+        return Taken > 0;
+    }
+    if (View.Kind == ELDObjectiveKind::Arena)
+    {
+        int64 VictimDamage = 0;
+        if (!ArenaDamageP2.RemoveAndCopyValue(Victim, VictimDamage) || VictimDamage <= 0) { return false; }
+        const int64 Moved = Share(VictimDamage);
+        if (VictimDamage - Moved > 0) { ArenaDamageP2.Add(Victim, VictimDamage - Moved); }
+        int64& Total = ArenaDamageP2.FindOrAdd(Killer);
+        Total = Total > MAX_int64 - Moved ? MAX_int64 : Total + Moved;
+        return Moved > 0;
     }
     return false;
 }

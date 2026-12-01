@@ -4,7 +4,7 @@
 // Presentation design system of the "on air" direction: the match is framed as a street-ball broadcast. Black and white
 // carry everything; one ball orange marks "me" and "can act now"; live red marks danger only. Shapes are 12 degree
 // parallelogram bars and square blocks with 2 px white rules; no rounded corners, soft shadows or glow on HUD chrome.
-// The build ring (ULDWorkshop) keeps its approved street-paint card materials and may use Gold for legendary, keystone and
+// The build ring (ULDWorkshop) keeps its approved street-paint card materials and may use Gold for legendary, milestone and
 // selection highlights; every other interface uses these tokens. Combat colours that already have meaning in LDHUDStyle
 // (own/enemy health, shield, momentum) stay there.
 // Local presentation only; no gameplay value or rule lives here. Sizes are Slate units at the 1080p reference.
@@ -20,7 +20,7 @@ namespace LDBroadcast
     inline const FLinearColor Grey = FLinearColor(FColor(0x9A, 0xA0, 0xA8));
     inline const FLinearColor Mute = FLinearColor(FColor(0x5C, 0x61, 0x6A));
     // Accents: Orange is the only highlight, kept for what can be pressed now (a rank-up "+", points to spend, a waiting choice, the primary button); LiveRed is low health and danger;
-    // Gold is legendary and a maxed keystone.
+    // Gold is legendary and a reached milestone tier.
     inline const FLinearColor Orange = FLinearColor(FColor(0xFF, 0x6B, 0x1A));
     inline const FLinearColor LiveRed = FLinearColor(FColor(0xE8, 0x00, 0x2E));
     inline const FLinearColor Gold = FLinearColor(FColor(0xFF, 0xD2, 0x3D));

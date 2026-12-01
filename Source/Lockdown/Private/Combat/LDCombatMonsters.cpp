@@ -44,8 +44,6 @@ bool ALDCombatDirector::ReleaseMonsterSkill(ALDCharacter& Actor,FLDBodyCombatSta
         Hit.Source.Kind=ELDCombatSourceKind::Basic;
         Hit.Source.DefinitionId=Body.MonsterId;
         Hit.HitClass=ELDCombatHitClass::Ability;
-        Hit.DamageType=(Skill.Pattern==ELDMonsterPattern::Circle || Skill.Pattern==ELDMonsterPattern::EchoCircle
-            || Skill.Pattern==ELDMonsterPattern::DoubleCircle)?ELDDemoDamageType::Magical:ELDDemoDamageType::Physical;
         Hit.ADRatioBp=Strike.Area.RatioBp;Hit.SourceADP2=Body.AttributeProjection.Final.ADP2;
         if(Body.CampStage>=Skill.EvolveStage && Monster->Tier==ELDDemoCampTier::High){Hit.SlowBp=Skill.EvolvedSlowBp;Hit.SlowDurationMs=Skill.EvolvedSlowMs;}
         if(Skill.Pattern==ELDMonsterPattern::Charge)
@@ -85,7 +83,7 @@ bool ALDCombatDirector::AdvanceMonsterStrikes(int64 NowMs,FString& Error)
             FLDCombatProjectile P;
             P.FlightId=FGuid::NewGuid();P.EffectId=S.Key;P.Token=S.Token;P.Payload=S.Payload;
             P.SourceBody=S.Payload.SourceBody;P.SourceEntity=S.Payload.SourceEntity;P.Source=S.Payload.Source;
-            P.DamageType=S.Payload.DamageType;P.SourceADP2=S.Payload.SourceADP2;P.ADRatioBp=S.Payload.ADRatioBp;
+P.SourceADP2=S.Payload.SourceADP2;P.ADRatioBp=S.Payload.ADRatioBp;
             P.OriginCm=S.Area.Origin;P.Direction=S.Area.Direction;P.RangeCm=S.Area.Range;P.RadiusCm=S.Area.Radius;
             P.SpeedCmPerSec=double(Monster->Skill.ProjectileSpeedCmPerSec.Numerator)/Monster->Skill.ProjectileSpeedCmPerSec.Denominator;P.AdvancedThroughMs=NowMs;P.SlowBp=S.Payload.SlowBp;P.SlowDurationMs=S.Payload.SlowDurationMs;
             Projectiles.Add(P);continue;
@@ -111,9 +109,24 @@ bool ALDCombatDirector::AdvanceMonsterStrikes(int64 NowMs,FString& Error)
 bool ALDCombatDirector::CanUseRecoveryPack(const FLDCombatBodyRef& Ref) const
 {
     const FLDBodyCombatState* Body = FindBody(Ref);
-    return Body && !Body->bPendingDeath && Body->Victim.Kind == ELDVictimKind::Contender && Catalog()
-        && LDFieldEcology::NeedsRecovery(Body->Resources.HpP2, Body->Resources.MaxHpP2,
-            Body->Resources.MomentumP2, Catalog()->Get().Parameters.Momentum.MaxP2);
+    if (!Body || Body->bPendingDeath || Body->Victim.Kind != ELDVictimKind::Contender || !Catalog()) { return false; }
+    if (LDFieldEcology::NeedsRecovery(Body->Resources.HpP2, Body->Resources.MaxHpP2,
+            Body->Resources.MomentumP2, Catalog()->Get().Parameters.Momentum.MaxP2))
+    {
+        return true;
+    }
+    // 存粮: full HP and momentum still take a pack while the overflow shield has room.
+    if (!HasMilestone(*Body, ELDMilestoneStat::Physique, 1) || Body->Resources.HpP2 <= 0) { return false; }
+    const FLDBodyCombatState::FShieldLayer* Layer = Body->StockpileShieldId.IsValid() ? Body->ShieldLayers.FindByPredicate(
+        [Body](const FLDBodyCombatState::FShieldLayer& Row) { return Row.EffectId == Body->StockpileShieldId; }) : nullptr;
+    const FLDDemoContentParameters& P = Catalog()->Get().Parameters;
+    if ((Layer ? Layer->AmountP2 : 0) >= LDMilestones::ShareP2(Body->Resources.MaxHpP2, P.Milestone.StockpileShieldMaxHPBp))
+    {
+        return false;
+    }
+    // 千层 caps the total shield: a full total leaves no room for the overflow, so the pack would be spent for nothing.
+    return !HasMilestone(*Body, ELDMilestoneStat::ThickSkin, 2) || Body->Resources.ShieldP2
+        < LDMilestones::LayersCapP2(P.Milestone, Body->Resources.MaxHpP2, Body->AttributeProjection.Final.ResistP2);
 }
 
 bool ALDCombatDirector::RecoverContender(const FLDCombatBodyRef& Ref,int64 MissingBp,int64 MaxBp,int64 MomentumP2,

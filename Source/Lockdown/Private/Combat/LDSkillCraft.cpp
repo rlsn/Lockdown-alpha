@@ -45,17 +45,10 @@ namespace LDSkillCraftDetail
         return true;
     }
 
-    // Two packages of different types make a magical one, so the result never depends on which came first.
-    void MergeType(FLDDemoEffectDefinition& Into, const FLDDemoEffectDefinition& Effect, bool bAdded)
-    {
-        if (bAdded) { Into.DamageType=Effect.DamageType; }
-        else if (Into.DamageType!=Effect.DamageType) { Into.DamageType=ELDDemoDamageType::Magical; }
-    }
-
     bool AddPackage(FLDDemoEffectDefinition& Into, const FLDDemoEffectDefinition& Effect)
     {
         return AddInto(Into.BaseP2,Effect.BaseP2) && AddInto(Into.ADRatioBp,Effect.ADRatioBp) && AddInto(Into.APRatioBp,Effect.APRatioBp)
-            && AddInto(Into.AdaptiveRatioBp,Effect.AdaptiveRatioBp) && AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp)
+            && AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp)
             && AddInto(Into.ResistRatioBp,Effect.ResistRatioBp);
     }
 
@@ -82,67 +75,37 @@ namespace LDSkillCraftDetail
     }
 }
 
-// no_damage (a support card): every damage component and health share of the skill is zeroed (its hits still land
-// with their other effects), its momentum is scaled and its cooldown cut.
-void LDSkillCraft::ApplySupport(FLDDemoAbilityValues& Values)
+void LDSkillCraft::ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDDemoAbilityValues& Values)
 {
-    // dual_damage: the face's adaptive share is read twice, on AD into the physical component and on AP into the magical one.
-    if (Values.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==ELDDemoEffectOp::DualDamage; }))
-    {
-        int64 ShareBp=0;
-        const auto Typed=[&Values](ELDDemoDamageType Type, int32 Skip) -> int32
-        {
-            return Values.Effects.IndexOfByPredicate([&Values, Type, Skip](const FLDDemoEffectDefinition& Row)
-                { return &Row!=&Values.Effects[Skip] && Row.GetOp()==ELDDemoEffectOp::Damage && Row.AdaptiveRatioBp==0
-                    && Row.DamageType==Type; });
-        };
-        for (int32 Index=Values.Effects.Num()-1; Index>=0; --Index)
-        {
-            FLDDemoEffectDefinition& Row=Values.Effects[Index];
-            if (Row.GetOp()!=ELDDemoEffectOp::Damage || Row.AdaptiveRatioBp<=0) { continue; }
-            ShareBp+=Row.AdaptiveRatioBp;
-            Row.AdaptiveRatioBp=0;
-            // The emptied adaptive row joins the component of its type, so each type keeps one row whatever the card order.
-            const int32 Into=Typed(Row.DamageType,Index);
-            if (Into!=INDEX_NONE)
-            {
-                FLDDemoEffectDefinition& Held=Values.Effects[Into];
-                Held.BaseP2+=Row.BaseP2;Held.ADRatioBp+=Row.ADRatioBp;Held.APRatioBp+=Row.APRatioBp;
-                Held.MaxHPRatioBp+=Row.MaxHPRatioBp;Held.ResistRatioBp+=Row.ResistRatioBp;
-                Values.Effects.RemoveAt(Index);
-            }
-        }
-        const auto Component=[&Values](ELDDemoDamageType Type) -> FLDDemoEffectDefinition&
-        {
-            if (FLDDemoEffectDefinition* Held=Values.Effects.FindByPredicate([Type](const FLDDemoEffectDefinition& Row)
-                { return Row.GetOp()==ELDDemoEffectOp::Damage && Row.AdaptiveRatioBp==0 && Row.DamageType==Type; }))
-            { return *Held; }
-            FLDDemoEffectDefinition& Added=Values.Effects.AddDefaulted_GetRef();
-            Added.Opcode=static_cast<uint16>(ELDDemoEffectOp::Damage);
-            Added.DamageType=Type;
-            return Added;
-        };
-        if (ShareBp>0)
-        {
-            Component(ELDDemoDamageType::Physical).ADRatioBp+=ShareBp;
-            Component(ELDDemoDamageType::Magical).APRatioBp+=ShareBp;
-        }
-    }
-    const FLDDemoEffectDefinition* Support=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Row)
-    { return Row.GetOp()==ELDDemoEffectOp::NoDamage; });
-    if (!Support) { return; }
-    Values.MomentumCostP2=LDSkillCraftDetail::ScaleCost(Values.MomentumCostP2,Support->RatioBp);
-    Values.CooldownMs=FMath::Max<int64>(0,Values.CooldownMs-Support->AmountMs);
+    Values.MomentumCostP2=LDSkillCraftDetail::ScaleCost(Values.MomentumCostP2,Parameters.CostBp);
     for (FLDDemoEffectDefinition& Row : Values.Effects)
     {
         switch (Row.GetOp())
         {
         case ELDDemoEffectOp::Damage: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::HpDamage: case ELDDemoEffectOp::Bleed:
-            Row.BaseP2=Row.ADRatioBp=Row.APRatioBp=Row.AdaptiveRatioBp=Row.MaxHPRatioBp=Row.ResistRatioBp=0;
+            Row.BaseP2=Row.ADRatioBp=Row.APRatioBp=Row.MaxHPRatioBp=Row.ResistRatioBp=0;
             Row.RatioBp=0;
             break;
         default: break;
         }
+    }
+}
+
+void LDSkillCraft::AddNonAttack(const FLDDemoNonAttackParameters& Parameters, ELDDemoTargetMode Mode, FLDSkillPassiveTerms& Terms)
+{
+    switch (Mode)
+    {
+    case ELDDemoTargetMode::Unit: Terms.ReachBp+=Parameters.UnitRangeBp; break;
+    case ELDDemoTargetMode::DirectionProjectile:
+        Terms.ReachBp+=Parameters.DirectionRangeBp;
+        Terms.FlightBp+=Parameters.DirectionSpeedBp;
+        break;
+    case ELDDemoTargetMode::GroundPoint: Terms.AreaBp+=Parameters.GroundAreaBp; break;
+    case ELDDemoTargetMode::Self:
+        Terms.RestoreBp+=Parameters.SelfGainBp;
+        Terms.BuffBp+=Parameters.SelfGainBp;
+        break;
+    default: break;
     }
 }
 
@@ -164,7 +127,7 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::DisplaceResist:
     case ELDDemoEffectOp::ZoneSteady: case ELDDemoEffectOp::Bleed: case ELDDemoEffectOp::ControlGuard:
     case ELDDemoEffectOp::AllIn: case ELDDemoEffectOp::SlideOn: case ELDDemoEffectOp::LockBreak:
-    case ELDDemoEffectOp::DualDamage: case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
+    case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
     case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
     case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
     case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide: case ELDDemoEffectOp::ZoneFollow:
@@ -313,27 +276,23 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
 }
 
 uint16 LDSkillCraft::Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
-    TConstArrayView<const FLDDemoCardDefinition*> Cards)
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack)
 {
     uint16 Out=Clauses(Mode,Blank.Effects);
-    bool bSupport=false;
     for (const FLDDemoCardDefinition* Card : Cards)
     {
-        if (!Card) { continue; }
-        Out|=Clauses(Mode,Card->Effects);
-        bSupport=bSupport || Card->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
-        { return Effect.GetOp()==ELDDemoEffectOp::NoDamage; });
+        if (Card) { Out|=Clauses(Mode,Card->Effects); }
     }
-    // A support skill (no_damage) deals no damage: a card requiring damage cannot share it.
-    if (bSupport) { Out&=~uint16(1u<<uint8(ELDSkillClause::Damage)); }
+    // A 非攻击 skill deals no direct damage: a card requiring damage cannot sit on it.
+    if (bNonAttack) { Out&=~uint16(1u<<uint8(ELDSkillClause::Damage)); }
     return Out;
 }
 
 bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
-    TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard)
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack)
 {
     OutCard=INDEX_NONE;
-    const uint16 Provided=LDSkillCraft::Provided(Mode,Blank,Cards);
+    const uint16 Provided=LDSkillCraft::Provided(Mode,Blank,Cards,bNonAttack);
     TSet<FName> Keys;
     for (int32 Index=0; Index<Cards.Num(); ++Index)
     {
@@ -413,6 +372,13 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
             for (int64* Amount : {&Effect.BaseP2,&Effect.ADRatioBp,&Effect.APRatioBp,&Effect.MaxHPRatioBp,&Effect.ResistRatioBp})
             { *Amount=Grow(*Amount,Terms.RestoreBp); }
             break;
+        case ELDDemoEffectOp::SelfBuff:
+            for (FLDDemoStatBonus& Stat : Effect.Stats)
+            {
+                Stat.Amount=Grow(Stat.Amount,Terms.BuffBp);
+                GrowCm(Stat.Cm,Terms.BuffBp);
+            }
+            break;
         default: break;
         }
     }
@@ -447,8 +413,7 @@ int64 LDSkillCraft::ScaleStatP2(const FLDProjectedAttributes& Final, ELDSkillSca
     switch (Stat)
     {
     case ELDSkillScaleStat::MaxHP: return FMath::Max<int64>(Final.MaxHPP2,0);
-    case ELDSkillScaleStat::Armor: return FMath::Max<int64>(Final.ArmorP2,0);
-    case ELDSkillScaleStat::MagicResist: return FMath::Max<int64>(Final.MagicResistP2,0);
+    case ELDSkillScaleStat::Resist: return FMath::Max<int64>(Final.ResistP2,0);
     case ELDSkillScaleStat::MoveSpeed:
     {
         const FLDDemoRational& Speed=Final.MoveSpeedCmPerSec;
@@ -510,7 +475,7 @@ const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemo
 }
 
 bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
-    int64 MaxMomentumP2, int64& OutCostP2)
+    int64 MaxMomentumP2, int64& OutCostP2, int64 CostShareBp)
 {
     using namespace LDSkillCraftDetail;
     OutCostP2=Blank.MomentumCostP2;
@@ -541,14 +506,8 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
             }
         }
     }
-    // no_damage: the cost share of the support card (the lowest when copies differ).
-    int64 SupportBp=10000;
-    for (const FLDDemoCardDefinition* Card : Cards)
-    {
-        for (const FLDDemoEffectDefinition& Effect : Card->Effects)
-        { if (Effect.GetOp()==ELDDemoEffectOp::NoDamage) { SupportBp=FMath::Min(SupportBp,Effect.RatioBp); } }
-    }
-    if (SupportBp<10000) { OutCostP2=ScaleCost(OutCostP2,SupportBp); }
+    // A 非攻击 slot pays its share of the bound cost (ApplyNonAttack).
+    if (CostShareBp!=10000) { OutCostP2=ScaleCost(OutCostP2,CostShareBp); }
     if (!CostDeltas.IsEmpty())
     {
         int64 CostBp=10000;
@@ -635,35 +594,14 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             }
             continue;
         }
-        if (Op==ELDDemoEffectOp::NoDamage)
-        {
-            // A support card (one per skill): the lowest cost share, the cuts add; Compose applies it after every card.
-            bool bSupport=false;
-            FLDDemoEffectDefinition& Support=FindOrAdd(Values,Op,bSupport);
-            Support.RatioBp=bSupport ? Effect.RatioBp : FMath::Min(Support.RatioBp,Effect.RatioBp);
-            if (!AddInto(Support.AmountMs,Effect.AmountMs)) { Error=TEXT("A support card's cooldown cut overflows."); return false; }
-            continue;
-        }
         // Workshop modifiers (reshape, cooldown_cost, hp_cost, skill_lifesteal ...) are read from the installed cards by
         // their own handlers.
         if (!IsPayloadOp(Op)) { continue; }
         if (Op==ELDDemoEffectOp::Damage)
         {
-            // Damage components (each resolved on its own against the matching resistance): the face's adaptive package, one
-            // physical and one magical component; a card's package joins the component of its kind.
-            const bool bAdaptive=Effect.AdaptiveRatioBp>0;
-            FLDDemoEffectDefinition* Row=Values.Effects.FindByPredicate([&Effect,bAdaptive](const FLDDemoEffectDefinition& Held)
-            {
-                return Held.GetOp()==ELDDemoEffectOp::Damage
-                    && (bAdaptive ? Held.AdaptiveRatioBp>0 : Held.AdaptiveRatioBp==0 && Held.DamageType==Effect.DamageType);
-            });
-            if (!Row)
-            {
-                Row=&Values.Effects.AddDefaulted_GetRef();
-                Row->Opcode=static_cast<uint16>(Op);
-                Row->DamageType=Effect.DamageType;
-            }
-            if (!AddPackage(*Row,Effect))
+            // One damage package: the face's and every card's damage add into one row and resolve as one hit.
+            bool bDamageAdded=false;
+            if (!AddPackage(FindOrAdd(Values,Op,bDamageAdded),Effect))
             {
                 Error=TEXT("A build card's damage overflows its host.");
                 return false;
@@ -688,7 +626,6 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         {
         case ELDDemoEffectOp::ZoneDamage:
             bFits=AddPackage(Into,Effect);
-            MergeType(Into,Effect,bAdded);
             break;
         case ELDDemoEffectOp::Shield:
             bFits=AddPackage(Into,Effect);
@@ -831,7 +768,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         case ELDDemoEffectOp::LockBreak:
             Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             break;
-        case ELDDemoEffectOp::DualDamage: case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::ZoneFollow:
+        case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::ZoneFollow:
         case ELDDemoEffectOp::TallyDouble: case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer:
         case ELDDemoEffectOp::PushRebound: case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan:
         case ELDDemoEffectOp::ZonePush: case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide:
@@ -987,6 +924,6 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
             return false;
         }
     }
-    ApplySupport(Values);
+    if (Projection.NonAttackActives.Contains(Active)) { ApplyNonAttack(Content.Get().Parameters.NonAttack,Values); }
     return true;
 }

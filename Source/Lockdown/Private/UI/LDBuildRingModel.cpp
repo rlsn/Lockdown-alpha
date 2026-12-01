@@ -17,8 +17,7 @@ uint8 RingBonusAttribute(ELDDemoBonusStat Bonus)
     case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return uint8(A::AD);
     case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return uint8(A::AP);
     case ELDDemoBonusStat::MaxHPFlat: return uint8(A::MaxHP);
-    case ELDDemoBonusStat::ArmorFlat: return uint8(A::Armor);
-    case ELDDemoBonusStat::MagicResistFlat: return uint8(A::MagicResist);
+    case ELDDemoBonusStat::ResistFlat: return uint8(A::Resist);
     case ELDDemoBonusStat::CooldownHasteFlat: return uint8(A::CooldownHaste);
     case ELDDemoBonusStat::AttackRangeCmFlat: return uint8(A::AttackRange);
     case ELDDemoBonusStat::AttackSpeedBonusRatio: return uint8(A::AttackSpeed);
@@ -143,7 +142,11 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
     View.Installed=Storage.Installed;
     View.Capacity=Storage.Capacity;
     View.Unspent=In.Unspent;
-    View.Keystone=int32(Content->Parameters.KeystoneThresholdPoints);
+    for(int32 Tier=1;Tier<=LDMilestones::TopTier;++Tier)
+    {
+        View.TierPoints[Tier-1]=int32(LDMilestones::Threshold(Content->Parameters.Milestone,Tier));
+    }
+    const LDMilestones::FStatPoints Own=LDHUD::OwnMilestonePoints(*Progression,*Content);
     View.Fresh=Storage.Fresh;
     View.Rerolls=Progression->CardRerolls;
 
@@ -175,12 +178,14 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             Host.Mode=Crafted->Target.Mode;
             const LDHUD::FComposedIcon Composed=LDHUD::ComposedIcon(Content,Progression,Host.Active);
             if(!Composed.BaseIconId.IsEmpty()){Host.IconId=Composed.BaseIconId;}
-            const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held);
+            Host.bNonAttack=LDHUD::IsNonAttack(*Progression,Host.Active);
+            const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held,Host.bNonAttack);
             Host.CostP2=Craft.Numbers.MomentumCostP2;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
             TArray<const FLDDemoCardDefinition*> Cards;
             for(const FName Card:Held){if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card)){Cards.Add(Definition);}}
             int64 CostP2=0;
-            Host.bCastable=LDSkillCraft::Castable(Crafted->Values,Cards,Content->Parameters.Momentum.MaxP2,CostP2);
+            Host.bCastable=LDSkillCraft::Castable(Crafted->Values,Cards,Content->Parameters.Momentum.MaxP2,CostP2,
+                Host.bNonAttack?Content->Parameters.NonAttack.CostBp:10000);
         }
         if(!Column){continue;}
         for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,In.Stats,Entry.Card,Entry.Keys,Entry.Copies));}
@@ -205,7 +210,12 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         const LDHUD::FStatRowView Row=LDHUD::StatRow(*Stats[Index],Points,Content);
         FStat& Stat=View.Stats.AddDefaulted_GetRef();
         Stat.Id=Id;Stat.Name=Row.Name;Stat.IconId=Row.IconId;Stat.Points=Points;
-        Stat.bKeystone=View.Keystone>0&&Points>=View.Keystone;
+        ELDMilestoneStat Milestone=ELDMilestoneStat::Count;
+        if(LDMilestones::StatOf(Stats[Index]->GetNativeId(),Milestone))
+        {
+            Stat.CardPoints=Own.Of(Milestone)-LDHUD::StatPointsOf(*Progression,Id);
+            Stat.Tier=LDMilestones::TierFor(Content->Parameters.Milestone,Points+Stat.CardPoints);
+        }
     }
     // Each stat's attributes with the own projection's final values (an attribute the projection lacks is left out).
     if(In.Attributes)

@@ -26,7 +26,6 @@ namespace LDCombatGroundDetail
         Hit.Source=GroundOwner.Source;
         Hit.HitClass=ELDCombatHitClass::Ability;
         Hit.BaseP2=BaseP2;
-        Hit.DamageType=ELDDemoDamageType::Magical;
         Hit.bStatusSettle=true;
         Hit.bPeriodic=true;
         return Hit;

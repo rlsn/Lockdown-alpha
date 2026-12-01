@@ -62,7 +62,10 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     Seats.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;Sources.Reset();Phases.Reset();StatNames.Reset();
     const TArray<const FLDDemoStatDefinition*> Stats=Content?Content->StatsInDesignOrder():TArray<const FLDDemoStatDefinition*>();
     for(const FLDDemoStatDefinition* Stat:Stats){StatNames.Add(LDHUD::ContentName(Content,Stat->Id));}
-    Keystone=Content&&Content->Parameters.KeystoneThresholdPoints>0?int32(Content->Parameters.KeystoneThresholdPoints):18;
+    for(int32 Tier=1;Tier<=LDMilestones::TopTier;++Tier)
+    {
+        TierPoints[Tier-1]=Content?int32(LDMilestones::Threshold(Content->Parameters.Milestone,Tier)):0;
+    }
     Catalog=Content;
     int32 SeatNow=INDEX_NONE;
     const auto Icon=[this,Content,&SeatNow](FName Id,EItem Kind,uint8 Level)
@@ -82,7 +85,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         Seat.GuardSeconds=double(Row.BankedGuardMs)/1000.;
         Seat.Kills=int64(Row.Kills);Seat.Deaths=int64(Row.Deaths);Seat.Assists=int64(Row.Assists);Seat.Level=Row.FinalLevel;
         Seat.bCombat=Row.Combat.bAvailable;
-        Seat.Damage=double(Row.Combat.PhysicalToPlayersP2+Row.Combat.MagicalToPlayersP2+Row.Combat.ReactionToPlayersP2)/100.;
+        Seat.Damage=double(Row.Combat.HitToPlayersP2+Row.Combat.ReactionToPlayersP2)/100.;
         Seat.Taken=double(Row.Combat.DamageTakenP2)/100.;
         Seat.bBuild=Row.Build.bAvailable;
         SeatNow=Index;
@@ -96,13 +99,12 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
             };
             Seat.Stats.Level=FMath::Max<uint8>(1,Row.FinalLevel);
             Seat.Stats.ADP2=P2(ELDProjectedAttribute::AD);Seat.Stats.APP2=P2(ELDProjectedAttribute::AP);Seat.Stats.MaxHPP2=P2(ELDProjectedAttribute::MaxHP);
-            Seat.Stats.ArmorP2=P2(ELDProjectedAttribute::Armor);Seat.Stats.MagicResistP2=P2(ELDProjectedAttribute::MagicResist);
+            Seat.Stats.ResistP2=P2(ELDProjectedAttribute::Resist);
             if(Snapshot)
             {
                 const FLDAttributeProjectionResult Bare=LDAttributeProjection::Project(FLDAttributeBuildValues(Seat.Stats.Level,{}),*Snapshot);
                 if(Bare.IsSuccess())
                 {
-                    Seat.Stats.BonusADP2=FMath::Max<int64>(0,Seat.Stats.ADP2-Bare.Value->Final.ADP2);
                     Seat.Stats.BonusMaxHPP2=FMath::Max<int64>(0,Seat.Stats.MaxHPP2-Bare.Value->Final.MaxHPP2);
                 }
             }
@@ -371,20 +373,25 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             Text(Layer+2,FString::Printf(TEXT("交付 %d"),Column.Value->TurfScore),Label(18.f,false),At(Column.Key,ModY+25.f),
                 Column.Value->TurfScore>0?LDBroadcast::White:LDBroadcast::Mute);
         }
-        // The stat points: the own (orange) over the other's (gold or white), against the keystone line.
+        // The allocated stat points: the own (orange) over the other's (gold or white), against the three milestone lines.
         for(int32 Stat=0;Stat<StatNames.Num();++Stat)
         {
             const float Y=640.f+Stat*40.f;
             Text(Layer+2,StatNames[Stat],Label(20.f,false),At(1262.f,Y+12.f),LDBroadcast::White);
             const FBox2D Track=Box(1350.f,Y+2.f,1730.f,Y+22.f);
             LDBroadcastPaint::Block(P,Layer+2,Track,LDBroadcast::Ink);
-            const float Mark=LDBroadcastPaint::BarX(Track,float(Keystone)/22.f);
-            LDBroadcastPaint::Block(P,Layer+3,FBox2D(FVector2D(Mark-1.f*S,Track.Min.Y),FVector2D(Mark+1.f*S,Track.Max.Y)),LDBroadcast::White.CopyWithNewOpacity(.35f));
+            const float TopPoints=float(FMath::Max(1,TierPoints[LDMilestones::TopTier-1]));
+            for(const int32 Need:TierPoints)
+            {
+                if(Need<=0){continue;}
+                const float Mark=LDBroadcastPaint::BarX(Track,float(Need)/TopPoints);
+                LDBroadcastPaint::Block(P,Layer+3,FBox2D(FVector2D(Mark-1.f*S,Track.Min.Y),FVector2D(Mark+1.f*S,Track.Max.Y)),LDBroadcast::White.CopyWithNewOpacity(.35f));
+            }
             const int32 Mine=Own&&Own->Points.IsValidIndex(Stat)?Own->Points[Stat]:0;
             const int32 Theirs=Other&&Other->Points.IsValidIndex(Stat)?Other->Points[Stat]:0;
             const float Mid=float(Track.GetCenter().Y);
-            LDBroadcastPaint::Block(P,Layer+3,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,Mine/22.f),Mid-1.f*S)),LDBroadcast::Orange);
-            LDBroadcastPaint::Block(P,Layer+3,FBox2D(FVector2D(Track.Min.X,Mid+1.f*S),FVector2D(LDBroadcastPaint::BarX(Track,Theirs/22.f),Track.Max.Y)),
+            LDBroadcastPaint::Block(P,Layer+3,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,FMath::Min(1.f,Mine/TopPoints)),Mid-1.f*S)),LDBroadcast::Orange);
+            LDBroadcastPaint::Block(P,Layer+3,FBox2D(FVector2D(Track.Min.X,Mid+1.f*S),FVector2D(LDBroadcastPaint::BarX(Track,FMath::Min(1.f,Theirs/TopPoints)),Track.Max.Y)),
                 Other&&Other->bWinner?LDBroadcast::Gold:LDBroadcast::White);
             Text(Layer+3,FString::FromInt(Mine),Figure(26.f),At(1790.f,Y+12.f),LDBroadcast::Orange,FVector2D(1.,.5));
             Text(Layer+3,FString::FromInt(Theirs),Figure(26.f),At(1836.f,Y+12.f),Other&&Other->bWinner?LDBroadcast::Gold:LDBroadcast::White,FVector2D(1.,.5));

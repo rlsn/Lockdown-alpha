@@ -1296,7 +1296,7 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     struct FExpectedStat { const TCHAR* Id; ELDDemoStatId NativeId; TArray<S> PerPoint; };
     const FExpectedStat ExpectedStats[] = {
         {TEXT("stat_physique"), ELDDemoStatId::StatPhysique, {S::MaxHPFlat, S::HPRegenFlat}},
-        {TEXT("stat_thick_skin"), ELDDemoStatId::StatThickSkin, {S::ArmorFlat, S::MagicResistFlat}},
+        {TEXT("stat_thick_skin"), ELDDemoStatId::StatThickSkin, {S::ResistFlat}},
         {TEXT("stat_strength"), ELDDemoStatId::StatStrength, {S::ADFlat, S::CritChanceBonusRatio}},
         {TEXT("stat_brains"), ELDDemoStatId::StatBrains, {S::APFlat, S::CooldownHasteFlat, S::MomentumRegenFlat}},
         {TEXT("stat_agility"), ELDDemoStatId::StatAgility, {S::AttackSpeedBonusRatio, S::MoveSpeedBonusRatio}}};
@@ -1341,10 +1341,10 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     const FLDDemoAbilityValues* Top = Snapshot->FindValues(*Targeted, 16);
     if (!TestTrue(TEXT("The value set resolves for levels 1 and 16"), First && Top)) { return false; }
     TestTrue(TEXT("Level 1 uses the authored G=1 values"),
-        First->Effects[0].BaseP2 == 9900 && First->Effects[0].AdaptiveRatioBp == 10000 && First->Effects[0].ADRatioBp == 0
+        First->Effects[0].BaseP2 == 9900 && First->Effects[0].APRatioBp == 10000 && First->Effects[0].ADRatioBp == 0
         && First->MomentumCostP2 == 2500 && First->CooldownMs == 5000);
     TestTrue(TEXT("Level 16 grows the base by G(16)=1.6 and keeps ratios, cost and cooldown"),
-        Top->Effects[0].BaseP2 == 15840 && Top->Effects[0].AdaptiveRatioBp == 10000 && Top->Effects[0].ADRatioBp == 0
+        Top->Effects[0].BaseP2 == 15840 && Top->Effects[0].APRatioBp == 10000 && Top->Effects[0].ADRatioBp == 0
         && Top->MomentumCostP2 == 2500 && Top->CooldownMs == 5000);
     const FLDDemoAbilityDefinition Detached = *Targeted;
     TestTrue(TEXT("Levels outside 1..16 and abilities outside the snapshot have no value set"),
@@ -1363,7 +1363,7 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The token reads one stat of a single point"),
         PerPoint.bValue && PerPoint.bPerPoint && PerPoint.Field == LDDemoCardText::EField::Stat && PerPoint.Stat == S::APFlat);
     const FLDDemoStatBonus* Bonus = LDDemoCardText::FindPerPoint(*Brains, PerPoint);
-    TestTrue(TEXT("stat_brains answers its own per-point AP"), Bonus && Bonus->Stat == S::APFlat && Bonus->Amount == 600);
+    TestTrue(TEXT("stat_brains answers its own per-point AP"), Bonus && Bonus->Stat == S::APFlat && Bonus->Amount == 650);
     TestNull(TEXT("Another stat does not answer it"), LDDemoCardText::FindPerPoint(*Strength, PerPoint));
     TestNull(TEXT("An active's value set does not answer a per-point token"), LDDemoCardText::FindEffect(*First, PerPoint));
     for (const TCHAR* Bad : {TEXT("[per_point.amount]"), TEXT("[dash_boost.ratio]"), TEXT("[damage.cooldown_cut]"), TEXT("[cower.ratio]")})
@@ -1403,7 +1403,7 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
-    if (!TestEqual(TEXT("Twenty-six body and one hundred and one build cards"), Definitions.Cards.Num(), 127)) { return false; }
+    if (!TestEqual(TEXT("Twenty-six body and ninety-nine build cards"), Definitions.Cards.Num(), 125)) { return false; }
     int32 Forms[int32(ELDCardForm::Count)] = {};
     int32 Types[int32(ELDCardType::Count)] = {};
     uint16 Previous = 199;
@@ -1424,9 +1424,9 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("FindCard resolves %s to its own row: %s"), *Row.Id, *Error),
             Snapshot->FindCard(Row.Id, Found, Error) && Found == &Row);
     }
-    TestTrue(TEXT("Twenty-six body and one hundred and one build cards; no skill, dash or medal card"),
+    TestTrue(TEXT("Twenty-six body and ninety-nine build cards; no skill, dash or medal card"),
         Forms[int32(ELDCardForm::Skill)] == 0 && Forms[int32(ELDCardForm::Dash)] == 0
-        && Forms[int32(ELDCardForm::Body)] == 26 && Forms[int32(ELDCardForm::Medal)] == 0 && Forms[int32(ELDCardForm::Build)] == 101);
+        && Forms[int32(ELDCardForm::Body)] == 26 && Forms[int32(ELDCardForm::Medal)] == 0 && Forms[int32(ELDCardForm::Build)] == 99);
     TestTrue(TEXT("Every card type has cards"), Algo::AllOf(Types, [](int32 Count) { return Count > 0; }));
     const FLDDemoCardParameters& Cards = Definitions.Parameters.Cards;
     TestTrue(TEXT("Capacity 6 plus one per three levels, three-card offers, three free rerolls plus one per rest"),

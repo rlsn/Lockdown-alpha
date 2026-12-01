@@ -344,7 +344,6 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
             {
                 FLDCombatHit Crash=Bare(FGuid::NewGuid(),{Other->Victim,Other->Identity},Push.SourceBody,Push.CreditOwner,Push.KnockbackSource);
                 Crash.BaseP2=Impact.ImpactP2;
-                Crash.DamageType=Push.bImpactMagic ? ELDDemoDamageType::Magical : ELDDemoDamageType::Physical;
                 Crash.bAddedDamage=true;
                 PendingHits.Add(MoveTemp(Crash));
             }

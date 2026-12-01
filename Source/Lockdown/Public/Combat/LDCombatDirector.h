@@ -50,7 +50,7 @@ struct FLDInnateDashTerms;
 struct FLDNativeMotionBatch;
 struct FLDCombatDashContact;
 
-// What one release shares across all of its hits: the brains-keystone refund pays once per release; PaidMomentumP2 is the
+// What one release shares across all of its hits: PaidMomentumP2 is the
 // momentum this release really paid (after K08). Factors are the damage factors the release
 // locked (K09/K12/K16/K17, Y22), carried by every native direct hit of it. MomentumStruck holds the bodies whose first native
 // direct hit of this release already gained MOMENTUM.SkillHit; bAutoRecast marks a
@@ -65,7 +65,6 @@ struct FLDCombatCastLedger
     // tally_double: the bodies this release already marked; tether: the release already tied its first body.
     TArray<FGuid> TallyStruck;
     bool bTethered=false;
-    bool bBrainsKeystoneRefunded=false;
     int64 PaidMomentumP2=0;
     // The momentum the release's card and payload grants may still return (LDSkillCraft::RefundRoom): at most its compiled
     // cost in all (GrantCastRefund), so no skill and passive set gains net momentum from its own release.
@@ -500,11 +499,18 @@ struct FLDBodyCombatState
     int64 ShieldGrantedP2=0;
     // The amount the newest grant added to the stacked shield (S14 B2 raises only that grant).
     int64 LastShieldGrantP2=0;
-    int64 KeystonePhysiqueReadyAtMs=0;
-    int64 KeystoneThickSkinReadyAtMs=0;
-    // Until then the thick-skin guard keeps the body steady: slows miss and knockbacks keep KeystoneThickSkinKnockbackBp.
-    int64 KeystoneSteadyUntilMs=0;
-    TMap<FGuid,int64> KeystoneStrengthTargetReadyAtMs;
+    // Stat milestones (LDCombatMilestoneDirector.cpp): 存粮's overflow shield layer, 挨揍来劲's next grant, 回本's
+    // reclaimable HP and its deadline, 里程's distance toward the next dash cut (from the last sampled foot) and 掏兜's
+    // stacks on one carrier with the instant of the last.
+    FGuid StockpileShieldId;
+    int64 DamagedMomentumReadyAtMs=0;
+    int64 ReclaimP2=0, ReclaimUntilMs=0;
+    double MileageCm=0;
+    FVector MileageFootCm=FVector::ZeroVector;
+    bool bHasMileageFoot=false;
+    FGuid PickpocketTarget;
+    int32 PickpocketStacks=0;
+    int64 PickpocketAtMs=0;
     FGuid WaveAfterExemptChainId;
     // #147 build v7 keywords (LDCombatKeywords): silence instances (shaped like disarm and stun), the one shared breach
     // and burn of this life and the damage-triggered shield's rest (B09: it starts only on a granted shield).
@@ -549,7 +555,7 @@ struct FLDBodyCombatState
     TArray<FLDSkillContribution> SkillContributions;
     // Shield-layer burst terms (LDCombatBranchDirector.cpp).
     FLDCombatBranchState Branch;
-    // #345 keystone_thick_skin stagger bleed: single-hit HP loss past 35% MaxHP settles over 2.0s at 0.5s intervals.
+    // A build card's bleed (cleansable, at most BleedMaxLayers on a body): its damage settles over its ticks.
     struct FStaggerBleed
     {
         int64 RemainingP2=0;
@@ -559,8 +565,6 @@ struct FLDBodyCombatState
         FGuid SourceEntity;
         FGuid CreditOwner;
         FLDCombatSourceRef Source;
-        // A build card's bleed (cleansable, at most BleedMaxLayers on a body); otherwise keystone_thick_skin's own.
-        bool bBuildBleed=false;
     };
     TArray<FStaggerBleed> StaggerBleeds;
     // #345 cross-axis synergy card states.
@@ -611,6 +615,8 @@ struct FLDCombatTrack
     FName DefinitionId;
     int64 ReadyAtMs=0;
     int64 LastDurationMs=0;
+    // 分期: the part of LastDurationMs the release added for its momentum shortfall (after haste); 0 otherwise.
+    int64 LastInstallmentMs=0;
     FGuid LastEffectId;
 };
 
@@ -659,6 +665,11 @@ struct FLDCombatEntityRecord
     // entry) and the last host request sequence it judged (a repeat or older one changes nothing). Kept across lives.
     ELDCombatEntry EmpowerHost=ELDCombatEntry::None;
     uint64 EmpowerHostSequence=0;
+    // Milestone notices of the match (owner view only, kept across lives): camp members that 游斗 sent home without their
+    // HP, and emblems 掏兜 knocked loose, from this contender (Knocked) and off him (KnockedOff).
+    uint32 LeashHeldCount=0;
+    uint32 KnockedCount=0;
+    uint32 KnockedOffCount=0;
 };
 
 // One committed hit waiting for the Effects phase.
@@ -673,19 +684,16 @@ struct FLDCombatHit
     FGuid CreditOwner;
     FLDCombatSourceRef Source;
     ELDCombatHitClass HitClass=ELDCombatHitClass::None;
-    int64 BaseP2=0, ADRatioBp=0, APRatioBp=0, AdaptiveRatioBp=0;
-    ELDDemoDamageType DamageType=ELDDemoDamageType::Physical;
-    int64 SourceADP2=0, SourceAPP2=0, SourceBonusADP2=0;
+    int64 BaseP2=0, ADRatioBp=0, APRatioBp=0;
+    int64 SourceADP2=0, SourceAPP2=0;
     // Coefficient of the source's max HP and that max HP snapshotted at release.
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
     // slide_on: the struck body slides this much further along a push or pull after it.
     double KnockbackSlideCm=0;
-    // push_crash: a push stopped by a body stuns both for KnockbackBodyStunMs (the impact damage hits both); impact_magic:
-    // the impact damage is magical. push_transfer: a body the push runs into takes KnockbackTransferBp of the push left;
+    // push_crash: a push stopped by a body stuns both for KnockbackBodyStunMs (the impact damage hits both). push_transfer: a body the push runs into takes KnockbackTransferBp of the push left;
     // push_rebound: a wall turns the push back along its normal at KnockbackReboundBp, KnockbackRebounds more times.
     int64 KnockbackBodyStunMs=0, KnockbackTransferBp=0, KnockbackReboundBp=0;
     int32 KnockbackRebounds=0;
-    bool bImpactMagic=false;
     // demolish: bags take DemolishBp of this hit; the release's area ends enemy traps and zones.
     int64 DemolishBp=0;
     // tether: the first body the release strikes is tied to its caster (FLDCombatTether).
@@ -693,15 +701,12 @@ struct FLDCombatHit
     double TetherLengthCm=0, TetherBreakCm=0;
     // tally_double: the release marks each body it strikes once (FLDBodyCombatState::TallyDoubleMarks).
     bool bTallyDouble=false;
-    // bleed: the physical damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
+    // bleed: the damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
     int64 BleedBaseP2=0, BleedADRatioBp=0, BleedIntervalMs=0;
     int32 BleedTicks=0;
     // hp_damage: shares of the struck body's own max HP and current HP (LDSkillCraft::PercentHealthP2), at most
     // TargetHPCapP2 on a body that is not a contender.
     int64 TargetMaxHPRatioBp=0, TargetHPRatioBp=0, TargetHPCapP2=0;
-    // Damage components after the first (a crafted skill's physical and magical card damage): each resolves on its own
-    // against its own resistance and joins this hit's totals (ApplyHit); a critical hit doubles only physical ones.
-    TArray<FLDDemoEffectDefinition> ExtraDamage;
     bool bCritical=false;
     int64 RootDurationMs=0;
     int64 SlowBp=0, SlowDurationMs=0;
@@ -799,11 +804,10 @@ struct FLDCombatHit
     int32 CardBurnStacks=0;
     FLDCombatSourceRef CardBurnSource;
     TArray<FCardElementEntry> CardElements;
-    // #345: monster damage scale, projectile flight distance and stagger bleed terms.
+    // #345: monster damage scale and projectile flight distance terms.
     int64 MonsterMultiplierBp=0;
     double FlightDistanceCm=0;
     double SourceDashDistanceCm=0;
-    bool bStaggerBleed=false;
     // Auto-empower: the caster's serial of the empowered basic this hit belongs to (its cone hits too; 0 = none); a release's
     // hits read their cast ledger instead.
     int32 EmpowerSerial=0;
@@ -928,9 +932,8 @@ struct FLDCombatProjectile
     FGuid SourceEntity;
     FGuid CreditOwner;
     FLDCombatSourceRef Source;
-    int64 BaseP2=0, ADRatioBp=0, APRatioBp=0, AdaptiveRatioBp=0;
-    ELDDemoDamageType DamageType=ELDDemoDamageType::Magical;
-    int64 SourceADP2=0, SourceAPP2=0, SourceBonusADP2=0;
+    int64 BaseP2=0, ADRatioBp=0, APRatioBp=0;
+    int64 SourceADP2=0, SourceAPP2=0;
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
     FVector OriginCm=FVector::ZeroVector;
     FVector Direction=FVector::ZeroVector;
@@ -989,7 +992,6 @@ struct FLDCombatZone
     bool bDamage=false;
     int64 PulseSlowBp=0, PulseSlowMs=0;
     int64 BaseP2=0, ADRatioBp=0, APRatioBp=0;
-    ELDDemoDamageType DamageType=ELDDemoDamageType::Magical;
     int64 SourceADP2=0, SourceAPP2=0;
     // The release's package multiplier, carried by every damage pulse (its locked factors ride on CastLedger).
     int64 PackageScaleBp=10000;
@@ -1293,6 +1295,21 @@ public:
     FLDCampResetPrepareResult PrepareCampReset(const FLDCampResetInput& Input, const FLDGameplayWritePermit& Permit) const;
     void ApplyCampReset(FLDPreparedCampReset&& Prepared, const FLDGameplayWritePermit& Permit);
 
+    // ---- Stat milestones (LDCombatMilestoneDirector.cpp).
+    // The milestone tier (0-3) of a stat on a registered contender's current body; 0 for anyone else.
+    int32 MilestoneTierOf(const FGuid& Contender, ELDMilestoneStat Stat) const;
+    // 画地: the living, unprotected holders of the brains top tier with a zone of their own overlapping the circle, once each.
+    void ReadZoneContests(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TArray<FGuid>& Out) const;
+    // 盾在人在: the contender holds the thick-skin top tier and a shield of at least its share of max HP, so a hard control
+    // does not break his spray or delivery channel.
+    bool HoldsChannelAgainstControl(const FGuid& Contender) const;
+    // 游斗: the HP share a camp member that leashed away from these hostile sources regains on its way home (10000 = all of
+    // it), and the sources holding the agility first tier that held it back (OutHolders).
+    int64 LeashRegainBp(TConstArrayView<FLDCombatBodyRef> HostileSources, TArray<FGuid>* OutHolders=nullptr) const;
+    // Owner notices: a camp member 游斗 held back reached home short of its HP; 掏兜 knocked Carrier's emblem loose for Source.
+    void NoteLeashHeld(TConstArrayView<FGuid> Holders);
+    void NoteEmblemKnocked(const FGuid& Source, const FGuid& Carrier);
+
     // ---- Field rewards.
     // Transactions: applies the approved airdrop healing, momentum and timed move-speed rewards to its living claimant.
     // False only on an authority fault; bOutApplied is false when the body is already gone or dying.
@@ -1315,8 +1332,6 @@ public:
     bool ReduceLearnedCooldown(const FGuid& Entity, FName DefinitionId, int64 AmountMs);
     // Lifesteal terms of a source's held trigger effects for a hit triggering on-hit effects at ScaleBp.
     bool SnapshotOnHit(const FLDBodyCombatState& Source, int64 ScaleBp, FLDCombatHit& InOut, FString& Error) const;
-    // Source-side terms every hit of this body carries: the control amplification (B07).
-    bool StampSourceTerms(const FLDBodyCombatState& Source, FLDCombatHit& InOut, FString& Error) const;
     // #198 build safe window: Entity's latest combat action happened at NowMs (an accepted basic windup, a released
     // offensive skill, hostile positive damage dealt or taken, a hard control or knockback received). Contenders only.
     void MarkBuildUnsafe(const FGuid& Entity, int64 NowMs);
@@ -1662,7 +1677,7 @@ private:
     // Voluntary dashes that ended by NowMs; one that completed with a real displacement arms every held DashComplete
     // empower_basic (D03, values snapshotted now).
     bool ResolveDashCompletions(int64 NowMs, FString& Error);
-    // A pending empowered-basic package of Effect from Body now (base + AD/AP shares); physical only.
+    // A pending empowered-basic package of Effect from Body now (base + AD/AP shares).
     bool MakeEmpower(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Effect,
         const FGuid& EffectId, int64 NowMs, FLDCombatEmpower& Out, FString& Error) const;
     // Recomputes the effective projection from BuildProjection when the active temporary terms changed.
@@ -1686,6 +1701,31 @@ private:
     static bool ExpireShieldLayers(FLDBodyCombatState& Body, int64 NowMs);
     bool GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, int64 DurationMs, const FGuid& EffectId,
         const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource=FLDCombatSourceRef());
+    // ---- Stat milestone rules on body records (LDCombatMilestoneDirector.cpp).
+    static bool HasMilestone(const FLDBodyCombatState& Body, ELDMilestoneStat Stat, int32 Tier);
+    // 存粮: the overflow of a heal tops up the holder's own shield layer, capped at its share of max HP, lasting until broken.
+    bool StockpileOverflow(FLDBodyCombatState& Body, int64 OverflowP2, int64 NowMs, FString& Error);
+    // 千层: a grant to a holder keeps the total under the layered cap and never expires; returns the amount allowed and sets
+    // the duration that never lapses.
+    int64 LayeredShieldGrant(const FLDBodyCombatState& Body, int64 AmountP2, int64 NowMs, int64& InOutDurationMs) const;
+    // 挨揍来劲: a hostile hit that dealt damage grants the holder momentum, at most once per interval.
+    void DamagedMomentum(FLDBodyCombatState& Body, int64 DamageP2, bool bHostile, int64 NowMs);
+    // 回本: health a release paid becomes reclaimable for a while; damage the holder deals heals it back one to one.
+    void NoteHealthPaid(FLDBodyCombatState& Body, int64 PaidP2, int64 NowMs);
+    bool ReclaimOnDamage(FLDBodyCombatState& Source, int64 DealtP2, int64 NowMs, FString& Error);
+    // 补刀: a holder's basic attack on a monster below its share of max HP always crits.
+    bool FinisherCrit(const FLDBodyCombatState& Source, const FLDCombatBodyRef& Target) const;
+    // 分期: a holder short of a skill's momentum pays what the bar holds; the shortfall is extra cooldown.
+    bool InstallmentApplies(const FLDBodyCombatState& Body, bool bInnate, bool bOtherPayment, int64 CostP2) const;
+    // 掏兜: a holder's third-step basic hit on an emblem carrier adds a stack; a full stack knocks the emblem down.
+    void NotePickpocket(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs);
+    // Reclaimable HP lapse, dash mileage and pickpocket windows (Effects, with the synergy states).
+    bool AdvanceMilestones(int64 NowMs, FString& Error);
+    // The milestone state of a life ends (phase boundaries) or of tiers it no longer holds (a build change).
+    static void ClearMilestoneState(FLDBodyCombatState& Body);
+    void DropLostMilestones(FLDBodyCombatState& Body, const FLDMilestoneTiers& Before, int64 NowMs);
+    // The owner's milestone read (存粮's layer, 千层's cap, 盾在人在's need, 掏兜's live stacks) for its HUD.
+    void ReadOwnerMilestones(const FLDBodyCombatState& Body, int64 NowMs, FLDCombatOwnerView& Out) const;
     // The forced displacement of one committed knockback (control kind Knockback): server root motion along the ground
     // that stops at the last legal position, every voluntary action blocked while it lasts, the unreleased action
     // abandoned and the current order dropped (KnockbackSerial).
@@ -1840,7 +1880,7 @@ private:
     bool ReleaseFactors(const FLDBodyCombatState& Body, const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
         const FLDCombatTrack* Track, int64 NowMs, TArray<FLDDamageFactor>& Out, FString& Error) const;
     // The factors a hit takes at resolution: its own, Y22's charge of its source, the target's vulnerability, K04's mark,
-    // Y27 on a reaction and the strength keystone. OutTaken lists the K04 marks it consumed.
+    // and Y27 on a reaction. OutTaken lists the K04 marks it consumed.
     bool HitFactors(FLDBodyCombatState* Source, FLDBodyCombatState& Target, const FLDCombatHit& Hit, int64 NowMs,
         TArray<FLDDamageFactor>& Out, TArray<FLDCombatSetupMark>& OutTaken, FString& Error);
     // K06: queue the repeats of a release that compiled AutoRecasts; RunAutoRecasts releases the due ones (Actions).
@@ -1961,7 +2001,7 @@ private:
     // One committed hit on Victim: damage dealt once to the credited contender (the version that created the effect),
     // damage taken, own shield absorption, HP lost and what the victim's own cuts (S16 stance) took off,
     // to the victim contender's current version.
-    void LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBodyCombatState& Victim, const FLDDamageEvaluation& Damage, ELDDemoDamageType EffectiveType);
+    void LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBodyCombatState& Victim, const FLDDamageEvaluation& Damage);
     // HP a one-time heal actually restored to a contender body, and a shield granted to it.
     void LedgerHealed(const FLDBodyCombatState& Body, int64 HealedP2);
     void LedgerShieldGranted(const FLDBodyCombatState& Body, int64 AmountP2,const FLDCombatSourceRef& Source={});
@@ -2078,7 +2118,7 @@ private:
     TMap<FGuid,TArray<FLDDamageLine>> DamageTotals;
     struct FReportCounters
     {
-        int64 PhysicalToPlayersP2=0,MagicalToPlayersP2=0,ReactionToPlayersP2=0;
+        int64 HitToPlayersP2=0,ReactionToPlayersP2=0;
         int64 RecoveryPackP2=0,Reactions=0,PeakReactionP2=0;
         TMap<FName,int64> CardShields;
     };

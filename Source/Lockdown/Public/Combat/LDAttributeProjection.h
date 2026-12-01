@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDGrowthProtocol.h"
+#include "Combat/LDMilestones.h"
 
 class FLDDemoContentSnapshot;
 
@@ -57,10 +58,12 @@ struct FLDAttributeBuildValues
     // Each catalog stat at most once; a positive count of points.
     TArray<FLDStatPointsValue> StatPoints;
     // Installed cards, distinct serials sorted ascending (copies of one definition are separate rows). Y13 converts the
-    // projected armor into the Cards term of max HP; every card is listed in FLDAttributeProjection::InstalledCards for
+    // projected resistance into the Cards term of max HP; every card is listed in FLDAttributeProjection::InstalledCards for
     // Combat's handlers.
     TArray<FLDInstalledCardValue> Cards;
-    // The match growth of grow cards (Y19 max HP, Y20 attack and power, Y21 resistances), owned by Combat like DevBonuses:
+    // The learned Q/W/E skills set to 非攻击 (FLDLearnedActiveValue::bNonAttack), copied to the projection for Combat.
+    TArray<FName> NonAttackActives;
+    // The match growth of grow cards (Y19 max HP, Y20 attack and power, Y21 resistance), owned by Combat like DevBonuses:
     // one nonnegative flat term per stat, added to the Cards term.
     TArray<FLDDemoStatBonus> CardGrowth;
     // DEV test layer (#78): one extra additive term per stat on top of base, growth and the allocated points, reported
@@ -72,7 +75,7 @@ struct FLDAttributeBuildValues
 
 enum class ELDProjectedAttribute : uint8
 {
-    MaxHP, AD, AP, Armor, MagicResist, AttackSpeed, MoveSpeed, AttackRange,
+    MaxHP, AD, AP, Resist, AttackSpeed, MoveSpeed, AttackRange,
     HPRegen, MomentumRegen, CritChance, CooldownHaste, Count
 };
 
@@ -81,8 +84,7 @@ struct FLDProjectedAttributes
     int64 MaxHPP2 = 0;
     int64 ADP2 = 0;
     int64 APP2 = 0;
-    int64 ArmorP2 = 0;
-    int64 MagicResistP2 = 0;
+    int64 ResistP2 = 0;
     // Attacks per second; the value for FLDBasicTimingInput::CurrentAttackSpeed.
     FLDDemoRational AttackSpeed;
     FLDDemoRational MoveSpeedCmPerSec;
@@ -110,7 +112,7 @@ struct FLDAttributeContributions
     FLDAttributeTerms LevelGrowth;
     // #198: the allocated stat points times their per-point bonuses.
     FLDAttributeTerms PermanentChoices;
-    // Installed cards: Y13's armor conversion and the grow cards' match growth.
+    // Installed cards: each copy's stat point, Y13's resistance conversion and the grow cards' match growth.
     FLDAttributeTerms Cards;
     // The DEV test layer (FLDAttributeBuildValues::DevBonuses); zero outside a DEV test session.
     FLDAttributeTerms Dev;
@@ -121,15 +123,6 @@ struct FLDAttributeContributions
     // point/basis-point attributes floor to their storage unit and every attribute clamps.
     FLDDemoRational Final;
     bool bClamped = false;
-};
-
-struct FLDKeystoneActivation
-{
-    bool bPhysique = false;
-    bool bThickSkin = false;
-    bool bStrength = false;
-    bool bBrains = false;
-    bool bAgility = false;
 };
 
 // One installed card as Combat reads it (CollectPassiveEffects): its definition, serial, target and the holder's level.
@@ -147,8 +140,10 @@ struct FLDInstalledCardTerm
 struct FLDAttributeProjection
 {
     FLDProjectedAttributes Final;
-    // Activated from allocated point counts, independently of stat caps and unspent points.
-    FLDKeystoneActivation Keystones;
+    // Each stat's projected points (allocated plus one per installed card naming it) and the milestone tiers they open,
+    // independently of stat caps and unspent points.
+    LDMilestones::FStatPoints StatPoints;
+    FLDMilestoneTiers Milestones;
     // One row per ELDProjectedAttribute, in enum order.
     TArray<FLDAttributeContributions> Contributions;
     // Y15: attack-speed ratio per missing HP ratio (copies add); Combat applies it from current HP as a temporary term.
@@ -157,6 +152,8 @@ struct FLDAttributeProjection
     FLDDemoRational AttackSpeedCap;
     // Every installed card, sorted by serial.
     TArray<FLDInstalledCardTerm> InstalledCards;
+    // The learned skills set to 非攻击 (LDSkillCraft::Compose applies ApplyNonAttack to them).
+    TArray<FName> NonAttackActives;
 };
 
 struct FLDAttributeProjectionResult
@@ -209,7 +206,7 @@ namespace LDAttributeProjection
     // Pure projection over the borrowed catalog: no world, clock, randomness, resource store or commit. The allocated
     // points are summed as flat and additive-percent terms (never multiplied per point); bounding them by the points
     // earned stays the growth domain's build validation. Each installed card is a catalog card on a target of its form, listed
-    // once by serial (an unknown, repeated or misplaced one refuses); the match growth and Y13's armor conversion form the
+    // once by serial (an unknown, repeated or misplaced one refuses); the match growth and Y13's resistance conversion form the
     // Cards term, Y15 becomes MissingHPAttackSpeedBp and every card is listed, sorted by serial.
     LOCKDOWN_API FLDAttributeProjectionResult Project(
         const FLDAttributeBuildValues& Build, const FLDDemoContentSnapshot& Catalog);

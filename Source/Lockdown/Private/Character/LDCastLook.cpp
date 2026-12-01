@@ -1,6 +1,5 @@
 #include "Character/LDCastLook.h"
 #include "Development/LDDemoContentIds.h"
-#include "Combat/LDTacticalRules.h"
 
 namespace
 {
@@ -13,14 +12,12 @@ namespace
 }
 
 LDCastLook::FThreatTerms LDCastLook::ThreatTermsOf(const FLDDemoContentParameters& Parameters, int32 Level, int64 ADP2, int64 APP2,
-    int64 ArmorP2, int64 MagicResistP2)
+    int64 ResistP2)
 {
     FThreatTerms Out;
     Out.ADP2 = ADP2;
-    Out.BonusADP2 = LDTactical::BonusADOf(Parameters, Level, ADP2);
     Out.APP2 = APP2;
-    Out.ArmorP2 = ArmorP2;
-    Out.MagicResistP2 = MagicResistP2;
+    Out.ResistP2 = ResistP2;
     Out.ReferenceHPP2 = Parameters.MaxHP.BaseP2 + FMath::Max<int64>(0, int64(Level) - 1) * Parameters.MaxHP.PerLevelP2;
     Out.HeavyDamageBp = Parameters.ThreatHeavyDamageBp;
     Out.AreaDamageBp = Parameters.ThreatAreaDamageBp;
@@ -31,12 +28,11 @@ LDCastLook::FThreatTerms LDCastLook::ThreatTermsOf(const FLDDemoContentParameter
 
 int64 LDCastLook::ThreatDamageP2(const FLDDemoAbilityValues& Values, const FThreatTerms& Terms)
 {
-    // A package as the authority scales it (the adaptive part takes the larger of the extra attack x1.4 and the power).
-    const int64 AdaptiveP2 = Terms.BonusADP2 * 14 >= Terms.APP2 * 10 ? Terms.BonusADP2 : Terms.APP2;
-    const auto Package = [&Terms, AdaptiveP2](const FLDDemoEffectDefinition& Effect)
+    // A package as the authority scales it.
+    const auto Package = [&Terms](const FLDDemoEffectDefinition& Effect)
     {
         return FMath::Max<int64>(0, Effect.BaseP2) + Term(Effect.ADRatioBp, Terms.ADP2) + Term(Effect.APRatioBp, Terms.APP2)
-            + Term(Effect.AdaptiveRatioBp, AdaptiveP2) + Term(Effect.ResistRatioBp, Terms.ArmorP2 + Terms.MagicResistP2);
+            + Term(Effect.ResistRatioBp, Terms.ResistP2);
     };
     int64 Damage = 0, ZoneDamage = 0;
     int32 Pulses = 1;

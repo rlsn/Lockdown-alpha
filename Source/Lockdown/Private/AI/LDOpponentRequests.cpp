@@ -208,6 +208,37 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
         Out.Slot = Intent.Slot;
         break;
     }
+    case ELDOpponentBuildKind::SetNonAttack:
+        if (Intent.Slot > 2 || !Progression.Actives.ContainsByPredicate([&Intent](const FLDActiveSlotView& Active) { return Active.Slot == Intent.Slot; }))
+        {
+            return Fail(Error, TEXT("The toggle names no held slot."));
+        }
+        Out.Kind = ELDBuildCommandKind::SetNonAttack;
+        Out.Slot = Intent.Slot;
+        Out.bNonAttack = Intent.bNonAttack;
+        break;
+    case ELDOpponentBuildKind::SellCard:
+    case ELDOpponentBuildKind::TradeCards:
+    {
+        // Distinct library cards of the own view; a trade gives exactly LDProgression::CardTradeCount of them.
+        const bool bTrade = Intent.Kind == ELDOpponentBuildKind::TradeCards;
+        bool bStored = !Intent.Serials.IsEmpty() && (!bTrade || Intent.Serials.Num() == LDProgression::CardTradeCount);
+        TSet<uint16> Seen;
+        for (const uint16 Serial : Intent.Serials)
+        {
+            bool bDuplicate = false;
+            Seen.Add(Serial, &bDuplicate);
+            const FLDCardInstanceView* Owned = Progression.Cards.FindByPredicate([Serial](const FLDCardInstanceView& Card) { return Card.Serial == Serial; });
+            bStored &= !bDuplicate && Owned && !Owned->IsInstalled();
+        }
+        if (!bStored)
+        {
+            return Fail(Error, TEXT("The cards given up are not distinct library cards."));
+        }
+        Out.Kind = bTrade ? ELDBuildCommandKind::TradeCards : ELDBuildCommandKind::SellCard;
+        Out.Serials = Intent.Serials;
+        break;
+    }
     case ELDOpponentBuildKind::AllocatePoints:
     {
         int64 Total = 0;

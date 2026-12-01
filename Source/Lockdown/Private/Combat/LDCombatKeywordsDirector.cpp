@@ -112,7 +112,6 @@ bool ALDCombatDirector::AdvanceBurns(int64 NowMs, FString& Error)
                 Tick.Source=Share.Source;
                 Tick.HitClass=ELDCombatHitClass::Ability;
                 Tick.BaseP2=Share.DamageP2;
-                Tick.DamageType=ELDDemoDamageType::Magical;
                 Tick.bPeriodic=true;
                 Tick.bBurnTick=true;
             }

@@ -24,8 +24,8 @@ struct LOCKDOWN_API FLDKeywordTerms
     static FLDKeywordTerms From(const FLDDemoContentParameters& Parameters);
 };
 
-// The one breach of a target life (D12): every source adds stacks to it, each stack takes BreachPerStack off armor and
-// magic resist, and a new stack restarts the whole group. Breach layers stay when their source leaves (they are no damage).
+// The one breach of a target life (D12): every source adds stacks to it, each stack takes BreachPerStack off resistance,
+// and a new stack restarts the whole group. Breach layers stay when their source leaves (they are no damage).
 struct FLDCombatSharedBreach
 {
     int32 Stacks = 0;
@@ -70,7 +70,7 @@ namespace LDCombatKeywords
     // Adds Stacks up to the cap and restarts the whole group (a full group only restarts); a lapsed group starts over.
     // False for a non-positive count or unusable terms (nothing changes then).
     LOCKDOWN_API bool ApplyBreach(FLDCombatSharedBreach& Breach, int32 Stacks, int64 AtMs, const FLDKeywordTerms& Terms);
-    // Armor and magic resist the active stacks take away.
+    // The resistance the active stacks take away.
     LOCKDOWN_API int64 BreachFlatP2(const FLDCombatSharedBreach& Breach, int64 AtMs, const FLDKeywordTerms& Terms);
     // The resistance a hit meets: ResistanceP2 less the active stacks' flat cut, never below zero.
     LOCKDOWN_API int64 BreachedResistanceP2(int64 ResistanceP2, const FLDCombatSharedBreach& Breach, int64 AtMs,

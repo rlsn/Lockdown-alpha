@@ -36,6 +36,18 @@ namespace
     }
 }
 
+uint8 LDCampGrowth::FieldSegment(const FLDDemoContentParameters& Parameters, int64 SinceMatchStartMs)
+{
+    if (SinceMatchStartMs <= 0 || LDPacing::TimedFieldMs(Parameters) <= 0) { return 0; }
+    // The timed segments ended by the field progress T; the final field counts as one more.
+    uint8 Segment = 0;
+    while (Segment < FLDTimelineParameters::TimedSegments && SinceMatchStartMs >= LDPacing::FieldSegmentEndMs(Parameters, int32(Segment)))
+    {
+        ++Segment;
+    }
+    return Segment;
+}
+
 uint8 LDCampGrowth::Stage(const FLDDemoContentParameters& Parameters, int64 SinceMatchStartMs)
 {
     if (SinceMatchStartMs <= 0 || LDPacing::TimedFieldMs(Parameters) <= 0 || Parameters.CampGrowthStagesPerSegment <= 0
@@ -43,16 +55,27 @@ uint8 LDCampGrowth::Stage(const FLDDemoContentParameters& Parameters, int64 Sinc
     {
         return 0;
     }
-    // The timed segments ended by the field progress T; the final field counts as one more.
-    int64 Segment = 0;
-    while (Segment < FLDTimelineParameters::TimedSegments && SinceMatchStartMs >= LDPacing::FieldSegmentEndMs(Parameters, int32(Segment)))
-    {
-        ++Segment;
-    }
+    const int64 Segment = FieldSegment(Parameters, SinceMatchStartMs);
     const int64 Cap = FMath::Min<int64>(Parameters.CampGrowthMaxStage, MAX_uint8);
     const int64 Steps = Parameters.CampGrowthStagesPerSegment;
     const int64 Reached = FMath::Min(Segment, Cap) * FMath::Min(Steps, Cap);
     return uint8(FMath::Min(Reached, Cap));
+}
+
+bool LDCampGrowth::TierOpen(const FLDDemoContentParameters& Parameters, ELDDemoCampTier Tier, uint8 Segment)
+{
+    const int64 Opens = Tier == ELDDemoCampTier::Elite ? Parameters.CampEliteOpenSegment
+        : Tier == ELDDemoCampTier::Ancient ? Parameters.CampAncientOpenSegment : 1;
+    return int64(Segment) + 1 >= Opens;
+}
+
+bool LDCampGrowth::ValidOpenings(const FLDDemoContentParameters& Parameters)
+{
+    for (const int64 Opens : {Parameters.CampEliteOpenSegment, Parameters.CampAncientOpenSegment})
+    {
+        if (Opens < 1 || Opens > FLDTimelineParameters::TimedSegments) { return false; }
+    }
+    return true;
 }
 
 bool LDCampGrowth::ScaleBody(const FLDDemoContentParameters& Parameters, const FLDDemoMonsterDefinition& Base, uint8 Stage,
@@ -64,8 +87,7 @@ bool LDCampGrowth::ScaleBody(const FLDDemoContentParameters& Parameters, const F
         || !Grow(Base.HPP2, Parameters.CampGrowthHPPerStageBp, Stage, Out.HPP2)
         || !Grow(Base.AttackP2, Parameters.CampGrowthAttackPerStageBp, Stage, Out.AttackP2)
         || !CheckedMul(Parameters.CampGrowthResistPerStageP2, int64(Stage), ResistBonusP2)
-        || !CheckedAdd(Base.ArmorP2, ResistBonusP2, Out.ArmorP2)
-        || !CheckedAdd(Base.MagicResistP2, ResistBonusP2, Out.MagicResistP2)
+        || !CheckedAdd(Base.ResistP2, ResistBonusP2, Out.ResistP2)
         || Out.HPP2 <= 0)
     {
         Out = Base;

@@ -1,5 +1,7 @@
 #include "World/LDCampLifecycle.h"
+#include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentIds.h"
+#include "Framework/LDMatchTimeline.h"
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDViewTypes.h"
 
@@ -41,21 +43,23 @@ int32 FindOrAddPool(const FLDDemoContentDefinitions& Content, const FLDDemoMonst
 }
 }
 
-namespace LDCamp
+const FLDDemoMonsterDefinition* LDCamp::StandAs(const FLDDemoContentDefinitions& Content, const FLDDemoMonsterDefinition& Monster,
+    uint8 Segment)
 {
-bool BuildRoster(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeometry& World,
-    FLDCampRoster& Out, FString& Error)
+    if (LDCampGrowth::TierOpen(Content.Parameters, Monster.Tier, Segment)) { return &Monster; }
+    return Content.Monsters.FindByPredicate([](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::High; });
+}
+
+namespace
 {
-    FLDCampRoster Candidate;
+// The lineup of every camp's own tier, whatever the approved openings.
+constexpr uint8 OwnTiers = MAX_uint8;
+
+// Every camp of CampIds as it stands in field segment Segment (OwnTiers: as its own tier).
+bool BuildLineup(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeometry& World, TConstArrayView<FString> CampIds,
+    uint8 Segment, TArray<FLDCampSpec>& Out, FString& Error)
+{
     TSet<FName> Camps, Members;
-    bool bLow = false, bHigh = false;
-    TArray<FString> CampIds = Content.World.CampIds;
-    if (World.bSceneLayout)
-    {
-        CampIds.Reset();
-        for (const auto& Anchor : World.Anchors)
-        { if (Anchor.Kind == ELDDemoWorldAnchorKind::Camp) { CampIds.Add(Anchor.Id); } }
-    }
     for (const FString& CampText : CampIds)
     {
         const FName CampId(*CampText);
@@ -76,28 +80,39 @@ bool BuildRoster(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeo
             Error = FString::Printf(TEXT("Camp %s has no unique approved placement, monster, world anchor and member homes."), *CampText);
             return false;
         }
+        const FLDDemoMonsterDefinition* Lead = Segment == OwnTiers ? Monster : LDCamp::StandAs(Content, *Monster, Segment);
+        if (!Lead || Lead->NativeId == 0 || Lead->CountPerCamp <= 0)
+        {
+            Error = FString::Printf(TEXT("Camp %s has no approved High-tier species to stand as before its tier opens."), *CampText);
+            return false;
+        }
         FLDCampSpec Spec;
         Spec.CampId = CampId;
         Spec.DefinitionId = FName(*Template);
         Spec.bAuthoredMembers = World.bSceneLayout && Anchor->Members.ContainsByPredicate([](const auto& Home) { return !Home.PrototypeId.IsEmpty(); });
         Spec.SurfaceId = FName(*Anchor->SurfaceId);
-        Spec.MonsterId = FName(*Monster->Id);
-        Spec.CreatureId = Monster->NativeId;
-        if (FindOrAddPool(Content, *Monster, Spec, Error) != 0) { return false; }
-        Spec.Tier = Monster->Tier;
+        Spec.MonsterId = FName(*Lead->Id);
+        Spec.CreatureId = Lead->NativeId;
+        if (FindOrAddPool(Content, *Lead, Spec, Error) != 0) { return false; }
+        Spec.Tier = Lead->Tier;
         if (!Anchor->PositionCm.ToVector(Spec.AnchorCm, Error)) { return false; }
-        for (const auto& Home : Anchor->Members)
+        // Authored slots keep their count; a generated camp takes the count of the tier it stands as, its homes reused in
+        // slot order when that count exceeds them.
+        const int32 Slots = Spec.bAuthoredMembers ? Anchor->Members.Num() : int32(Lead->CountPerCamp);
+        for (int32 Slot = 0; Slot < Slots; ++Slot)
         {
+            const auto& Home = Anchor->Members[Slot % Anchor->Members.Num()];
             FLDCampMemberSpec Member;
-            Member.MemberId = FName(*Home.Id);
+            Member.MemberId = Slot < Anchor->Members.Num() ? FName(*Home.Id) : FName(*FString::Printf(TEXT("%s_%d"), *CampText, Slot));
             const FString MemberTemplate=World.bSceneLayout && !Home.PrototypeId.IsEmpty() ? Home.PrototypeId : Template;
             const auto* MemberPlacement=Content.Camps.FindByPredicate([&](const auto& Row) { return Row.AnchorId==MemberTemplate; });
             const auto* MemberMonster=MemberPlacement ? Content.Monsters.FindByPredicate([&](const auto& Row) { return Row.Id==MemberPlacement->MonsterId; }) : nullptr;
-            if (!MemberMonster || !MemberMonster->NativeId)
+            const auto* MemberLead=!MemberMonster ? nullptr : Segment == OwnTiers ? MemberMonster : LDCamp::StandAs(Content,*MemberMonster,Segment);
+            if (!MemberMonster || !MemberMonster->NativeId || !MemberLead)
             { Error=TEXT("Camp member has no approved monster prototype: ")+Home.Id; return false; }
             Member.DefinitionId=FName(*MemberTemplate);
             // The member prototype only names a tier representative; its species comes from that tier's draw.
-            Member.Pool=FindOrAddPool(Content,*MemberMonster,Spec,Error);
+            Member.Pool=FindOrAddPool(Content,*MemberLead,Spec,Error);
             if (Member.Pool==INDEX_NONE) { return false; }
             if (Member.MemberId.IsNone() || Members.Contains(Member.MemberId))
             {
@@ -138,15 +153,59 @@ bool BuildRoster(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeo
                 Spec.TeambuildCreatureId = High->NativeId;
             }
         }
-        bLow |= Spec.Tier == ELDDemoCampTier::Low;
-        bHigh |= Spec.Tier == ELDDemoCampTier::High;
         Camps.Add(CampId);
-        Candidate.Camps.Add(MoveTemp(Spec));
+        Out.Add(MoveTemp(Spec));
     }
+    return true;
+}
+}
+
+const FLDCampSpec& FLDCampRoster::Lineup(int32 Camp, uint8 Segment) const
+{
+    return Segments.IsValidIndex(Segment) && Segments[Segment].IsValidIndex(Camp) ? Segments[Segment][Camp] : Camps[Camp];
+}
+
+int32 FLDCampRoster::SlotCount(int32 Camp) const
+{
+    int32 Count = Camps[Camp].Members.Num();
+    for (const TArray<FLDCampSpec>& Lineups : Segments) { Count = FMath::Max(Count, Lineups[Camp].Members.Num()); }
+    return Count;
+}
+
+namespace LDCamp
+{
+bool BuildRoster(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeometry& World,
+    FLDCampRoster& Out, FString& Error)
+{
+    FLDCampRoster Candidate;
+    TArray<FString> CampIds = Content.World.CampIds;
+    if (World.bSceneLayout)
+    {
+        CampIds.Reset();
+        for (const auto& Anchor : World.Anchors)
+        { if (Anchor.Kind == ELDDemoWorldAnchorKind::Camp) { CampIds.Add(Anchor.Id); } }
+    }
+    if (!BuildLineup(Content, World, CampIds, OwnTiers, Candidate.Camps, Error)) { return false; }
+    const bool bLow = Candidate.Camps.ContainsByPredicate([](const FLDCampSpec& Spec) { return Spec.Tier == ELDDemoCampTier::Low; });
+    const bool bHigh = Candidate.Camps.ContainsByPredicate([](const FLDCampSpec& Spec) { return Spec.Tier == ELDDemoCampTier::High; });
     if (Candidate.Camps.IsEmpty() || (!World.bSceneLayout && (Content.Camps.Num() != Candidate.Camps.Num() || !bLow || !bHigh)))
     {
         Error = TEXT("The Demo requires every placed camp in the roster, covering both tiers.");
         return false;
+    }
+    const bool bGated = Candidate.Camps.ContainsByPredicate([](const FLDCampSpec& Spec)
+    {
+        return Spec.Pools.ContainsByPredicate([](const FLDCampSpeciesPool& Pool)
+            { return Pool.Tier == ELDDemoCampTier::Elite || Pool.Tier == ELDDemoCampTier::Ancient; });
+    });
+    if (bGated && !LDCampGrowth::ValidOpenings(Content.Parameters))
+    {
+        Error = TEXT("Elite and Ancient camps need CAMP.EliteOpenSegment and CAMP.AncientOpenSegment within the timed field segments.");
+        return false;
+    }
+    for (uint8 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)
+    {
+        if (!BuildLineup(Content, World, CampIds, Segment, Candidate.Segments.AddDefaulted_GetRef(), Error)) { return false; }
     }
     Out = MoveTemp(Candidate);
     Error.Reset();
@@ -166,7 +225,7 @@ bool FLDCampMatchState::Begin(const FLDMatchContext& InMatch, const TSharedRef<c
     NewCamps.SetNum(InRoster->Camps.Num());
     for (int32 Camp = 0; Camp < InRoster->Camps.Num(); ++Camp)
     {
-        const int32 Count = InRoster->Camps[Camp].Members.Num();
+        const int32 Count = InRoster->SlotCount(Camp);
         if (Count <= 0)
         {
             Error = TEXT("An approved camp has no member homes.");
@@ -232,14 +291,15 @@ TArray<FLDCampPublicView> FLDCampMatchState::BuildPublicViews() const
 {
     TArray<FLDCampPublicView> Out;
     if (!Roster) { return Out; }
-    for (const auto& Spec : Roster->Camps)
+    for (int32 Camp = 0; Camp < Camps.Num(); ++Camp)
     {
+        const FLDCampSpec& Spec = Lineup(Camp);
         Out.Add({Spec.CampId, Spec.MonsterId, Spec.Tier, FVector2D(Spec.AnchorCm.X, Spec.AnchorCm.Y)});
     }
     return Out;
 }
 
-bool FLDCampMatchState::SelectSpecies(int32 Camp,TConstArrayView<int32> Choices,TArray<FName>& Out,FString& Error)
+bool FLDCampMatchState::SelectSpecies(int32 Camp,uint8 Segment,TConstArrayView<int32> Choices,TArray<FName>& Out,FString& Error)
 {
     auto* Group=IsActive() && Camps.IsValidIndex(Camp)?&Camps[Camp]:nullptr;
     if(!Group || Group->Members.ContainsByPredicate([](const auto& M){return M.bAlive;})
@@ -247,7 +307,7 @@ bool FLDCampMatchState::SelectSpecies(int32 Camp,TConstArrayView<int32> Choices,
     {Error=TEXT("Species can only be selected for a whole-group new life.");return false;}
     if(Group->PendingSpecies.IsEmpty())
     {
-        const auto& Pools=Roster->Camps[Camp].Pools;
+        const auto& Pools=Roster->Lineup(Camp,Segment).Pools;
         if(Choices.Num()!=Pools.Num()){Error=TEXT("A species draw needs one choice per camp tier pool.");return false;}
         TArray<FName> Draw;
         for(int32 Pool=0;Pool<Pools.Num();++Pool)
@@ -255,6 +315,7 @@ bool FLDCampMatchState::SelectSpecies(int32 Camp,TConstArrayView<int32> Choices,
             if(!Pools[Pool].Species.IsValidIndex(Choices[Pool])){Error=TEXT("Species draw is outside the camp tier pool.");return false;}
             Draw.Add(Pools[Pool].Species[Choices[Pool]]);
         }
+        Group->Segment=Segment;
         Group->PendingSpecies=MoveTemp(Draw);
     }
     Out=Group->PendingSpecies;Error.Reset();return true;
@@ -330,15 +391,16 @@ int64 FLDCampMatchState::NextRespawnDueMs() const
 bool FLDCampMatchState::CommitSpawn(int32 Camp, TArrayView<const FLDCombatBodyRef> Bodies, double AtSeconds, FString& Error)
 {
     FLDCampGroupState* Group = IsActive() && Camps.IsValidIndex(Camp) ? &Camps[Camp] : nullptr;
-    // A spawn without the teambuild affix leaves the reserved last slot empty.
-    const bool bTeambuildSlot = Group && !Roster->Camps[Camp].Members.IsEmpty() && Roster->Camps[Camp].Members.Last().bTeambuild;
-    if (!Group || (Bodies.Num() != Group->Members.Num() && !(bTeambuildSlot && Bodies.Num() == Group->Members.Num() - 1))
+    const FLDCampSpec* Spec = Group ? &Lineup(Camp) : nullptr;
+    // A spawn without the teambuild affix leaves the lineup's reserved last slot empty; slots past the lineup stay empty.
+    const bool bTeambuildSlot = Spec && !Spec->Members.IsEmpty() && Spec->Members.Last().bTeambuild;
+    if (!Group || (Bodies.Num() != Spec->Members.Num() && !(bTeambuildSlot && Bodies.Num() == Spec->Members.Num() - 1))
         || !FMath::IsFinite(AtSeconds) || AtSeconds < 0)
     {
         Error = TEXT("Camp spawn commit needs one current body per member (the teambuild slot only with its affix) at a valid authority time.");
         return false;
     }
-    if(Group->PendingSpecies.IsEmpty() && Roster->Camps[Camp].Pools.ContainsByPredicate([](const auto& P){return P.Species.Num()>1;}))
+    if(Group->PendingSpecies.IsEmpty() && Spec->Pools.ContainsByPredicate([](const auto& P){return P.Species.Num()>1;}))
     {Error=TEXT("A multi-species camp cannot spawn without a committed pending draw.");return false;}
     const bool bInitial = Group->Generation == 0 && !Group->bRespawnPending;
     const bool bAllDead = !Group->Members.ContainsByPredicate([](const FLDCampMemberState& M) { return M.bAlive; });
@@ -371,7 +433,7 @@ bool FLDCampMatchState::CommitSpawn(int32 Camp, TArrayView<const FLDCombatBodyRe
         Member.HostileSources.Reset();
     }
     // A camp whose every pool has one species may commit without a draw: each pool's only species is the draw.
-    const auto& Pools=Roster->Camps[Camp].Pools;
+    const auto& Pools=Spec->Pools;
     Group->SelectedSpecies.Reset();
     Group->CreatureIds.Reset();
     for(int32 Pool=0;Pool<Pools.Num();++Pool)
@@ -588,7 +650,12 @@ bool FLDCampMatchState::AppendObservedFacts(const FLDCombatBodyRef& Body, FLDObs
         return false;
     }
     // An Elite or Ancient teambuild member wears its fixed High species; every other member its tier pool's draw.
-    const FLDCampSpec& Spec = Roster->Camps[Camp];
+    const FLDCampSpec& Spec = Lineup(Camp);
+    if (!Spec.Members.IsValidIndex(Slot))
+    {
+        Error = TEXT("A living camp member has no slot in its camp's current lineup.");
+        return false;
+    }
     const FLDCampMemberSpec& Home = Spec.Members[Slot];
     const uint8 CreatureId = Home.bTeambuild && Spec.TeambuildCreatureId != 0 ? Spec.TeambuildCreatureId
         : Camps[Camp].CreatureIds.IsValidIndex(Home.Pool) ? Camps[Camp].CreatureIds[Home.Pool] : 0;

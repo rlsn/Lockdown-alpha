@@ -97,6 +97,7 @@ TSharedRef<FJsonObject> WriteStructure(const FLDBlueprintStructure& Structure, c
         const TSharedRef<FJsonObject> Row = MakeShared<FJsonObject>();
         Row->SetField(TEXT("slot"), JsonStr(Active.Slot));
         Row->SetField(TEXT("ability"), JsonStr(Active.Ability));
+        Row->SetField(TEXT("non_attack"), JsonBool(Active.bNonAttack));
         Actives.Add(JsonObj(Row));
     }
     TArray<FValue> Cards;
@@ -150,7 +151,8 @@ bool ReadStructure(FFields& Fields, FLDBlueprintStructure& Out)
     {
         FFields Row(Check, (*Actives)[Index], FString::Printf(TEXT("%s.actives[%d]"), *Path, Index));
         FLDBlueprintActive Active;
-        if (!Row.Text(TEXT("slot"), Active.Slot, 1, 1) || !Row.Identifier(TEXT("ability"), Active.Ability) || !Row.Done()
+        if (!Row.Text(TEXT("slot"), Active.Slot, 1, 1) || !Row.Identifier(TEXT("ability"), Active.Ability)
+            || !Row.Flag(TEXT("non_attack"), Active.bNonAttack) || !Row.Done()
             || !Check.Require(SlotOrder(Active.Slot) != INDEX_NONE, Row.Path, TEXT("slot must be Q, W or E"))
             || !Check.Require(Out.Actives.IsEmpty() || SlotOrder(Out.Actives.Last().Slot) < SlotOrder(Active.Slot), Row.Path,
                 TEXT("actives must be unique and sorted by slot"))
@@ -305,7 +307,7 @@ FLDBlueprintStructure FLDBuildLedger::StructureOf(const FLDBuildProjectionInput&
     for (const FLDLearnedActiveValue& Active : Build.Actives)
     {
         const TCHAR* Slot = LDBuildBlueprintDetail::SlotOf(Active.Entry);
-        if (Slot) { Out.Actives.Add({Slot, Active.AbilityId.ToString()}); }
+        if (Slot) { Out.Actives.Add({Slot, Active.AbilityId.ToString(), Active.bNonAttack}); }
     }
     Out.Actives.Sort([](const FLDBlueprintActive& A, const FLDBlueprintActive& B)
     { return LDBuildBlueprintDetail::SlotOrder(A.Slot) < LDBuildBlueprintDetail::SlotOrder(B.Slot); });

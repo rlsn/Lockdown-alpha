@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Combat/LDCombatDirector.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "Core/LDLog.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -74,6 +75,8 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
     if (!Camps->ClearForFinal(Permit, Error)) { return false; }
     TurfLastFoot.Reset();
     TurfMarkerCm.Reset();
+    PendingEmblemKnocks.Reset();
+    CarrierTrails.Reset();
     TurfMarkerAtMs = 0;
     Showdown = {};
     Showdown.bStarted = true;
@@ -188,6 +191,18 @@ bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool
         { Fallen.Add(Emblem.Carrier); }
     }
     for (const FGuid& Id : Fallen) { TurfRush.Drop(Id, TurfLastFoot.FindRef(Id), AtMs, Events); }
+    // 掏兜: a full pickpocket stack knocks a living carrier's emblem down at his feet; he cannot take it back at once.
+    const int64 RegrabMs = DemoContent ? DemoContent->Get().Parameters.Milestone.PickpocketRegrabMs : 0;
+    for (const FLDEmblemKnock& Knock : PendingEmblemKnocks)
+    {
+        if (TurfRush.Knock(Knock.Carrier, TurfLastFoot.FindRef(Knock.Carrier), AtMs, RegrabMs, Events))
+        {
+            if (Combat) { Combat->NoteEmblemKnocked(Knock.Source, Knock.Carrier); }
+            UE_LOG(LogLDMatch, Display, TEXT("LD_MILESTONE_PICKPOCKET generation=%u carrier=%s source=%s at_ms=%lld"), MatchContext.Generation,
+                *LDLog::Id(Knock.Carrier), *LDLog::Id(Knock.Source), AtMs);
+        }
+    }
+    PendingEmblemKnocks.Reset();
     TArray<FGuid> Reached;
     if (!TurfRush.Step(AtMs, Bodies, Events, Reached, Error)) { return false; }
     LogTurfEvents(Events);
@@ -209,13 +224,20 @@ bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool
             if (Reducer.IsCarrying(Id) != Fact.bInside && !Reducer.Enqueue(Fact, Error)) { return false; }
         }
     }
+    // 跑没影: each carried emblem's feet since its pickup; the agility top tier publishes where he stood GhostDelayMs ago.
+    const int64 GhostMs = DemoContent ? DemoContent->Get().Parameters.Milestone.GhostDelayMs : 0;
+    LDTurfRush::RecordTrails(CarrierTrails, TurfRush.GetEmblems(), [this](const FGuid& Id) { return TurfLastFoot.FindRef(Id); }, AtMs, GhostMs);
     // The carrier markers refresh on their public cadence or whenever an emblem changed hands.
     if (bOutChanged || AtMs >= TurfMarkerAtMs + LDTurfRush::MarkerRefreshMs)
     {
         TMap<uint64, FVector> Markers;
         for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
         {
-            if (Emblem.IsCarried()) { Markers.Add(Emblem.Serial, TurfLastFoot.FindRef(Emblem.Carrier)); }
+            if (!Emblem.IsCarried()) { continue; }
+            const bool bGhost = GhostMs > 0 && Combat
+                && Combat->MilestoneTierOf(Emblem.Carrier, ELDMilestoneStat::Agility) >= LDMilestones::TopTier;
+            const LDTurfRush::FEmblemTrail* Trail = CarrierTrails.Find(Emblem.Serial);
+            Markers.Add(Emblem.Serial, LDTurfRush::MarkerFoot(Trail ? &Trail->Feet : nullptr, TurfLastFoot.FindRef(Emblem.Carrier), bGhost));
         }
         bOutChanged |= !Markers.IsEmpty() || !TurfMarkerCm.IsEmpty();
         TurfMarkerCm = MoveTemp(Markers);

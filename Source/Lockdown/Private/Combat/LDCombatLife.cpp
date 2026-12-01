@@ -33,7 +33,7 @@ void ALDCombatDirector::AppendObservedStatuses(const ALDCharacter& Actor, int64 
     if (const int64 RootUntil=LDTactical::ActiveRootUntilMs(Body->Roots,NowMs); RootUntil>0)
     { Out.Add({uint8(ELDDemoStatusId::Root),1,RootUntil}); }
     if (Body->Shield.IsSet() && Body->Shield->ExpiresAtMs>NowMs && Body->Resources.ShieldP2>0)
-    { Out.Add({uint8(ELDDemoStatusId::Shield),1,Body->Shield->ExpiresAtMs}); }
+    { Out.Add({uint8(ELDDemoStatusId::Shield),1,Body->Shield->ExpiresAtMs==MAX_int64 ? 0 : Body->Shield->ExpiresAtMs}); }
     // A slow shows its strongest instance; timed bonuses and control marks show one cue each with the latest deadline.
     if (const int64 SlowUntil=LDTactical::StrongestSlowUntilMs(Body->Slows,NowMs); SlowUntil>0)
     { Out.Add({uint8(ELDDemoStatusId::Slow),1,SlowUntil}); }
@@ -175,8 +175,7 @@ bool ALDCombatDirector::PrepareCampMemberBody(ALDCharacter& Body,const FLDVictim
     Final.MaxHPP2=Monster->HPP2;
     Final.ADP2=Monster->AttackP2;
     Final.APP2=Monster->APP2;
-    Final.ArmorP2=Monster->ArmorP2;
-    Final.MagicResistP2=Monster->MagicResistP2;
+    Final.ResistP2=Monster->ResistP2;
     Final.AttackSpeed=Monster->AttackSpeed;
     Final.MoveSpeedCmPerSec=Monster->MoveSpeedCmPerSec;
     Final.AttackRangeCm=Monster->AttackRangeCm;
