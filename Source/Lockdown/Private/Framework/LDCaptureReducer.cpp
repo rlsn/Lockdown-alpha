@@ -233,6 +233,16 @@ bool FLDCaptureReducer::Transition(TMap<FGuid, FMember>& Members, const FLDCaptu
         }
         if (Event.Kind == ELDCaptureEventKind::Presence) { Member->bInside = Event.bInside; }
         return true;
+    case ELDCaptureEventKind::ZoneContest:
+        if (!Member || Member->Body != Event.Body || Member->Phase != ELDLifePhase::Alive)
+        {
+            // A zone contest reported for a life the real-time order already retired changes nothing.
+            if (bTimeOrdered && Member && Member->Body.Victim.Life >= Event.Body.Victim.Life) { return true; }
+            Error = TEXT("A zone contest must belong to the current committed living body.");
+            return false;
+        }
+        Member->bZone = Event.bInside;
+        return true;
     case ELDCaptureEventKind::Carrying:
         if (!Member || Member->Body != Event.Body || Member->Phase != ELDLifePhase::Alive)
         {
@@ -253,6 +263,7 @@ bool FLDCaptureReducer::Transition(TMap<FGuid, FMember>& Members, const FLDCaptu
         Member->bProtected = false;
         Member->bInside = false;
         Member->bCarrying = false;
+        Member->bZone = false;
         return true;
     case ELDCaptureEventKind::Left:
         if (!Member || Member->Phase == ELDLifePhase::Left)
@@ -264,6 +275,7 @@ bool FLDCaptureReducer::Transition(TMap<FGuid, FMember>& Members, const FLDCaptu
         Member->bProtected = false;
         Member->bInside = false;
         Member->bCarrying = false;
+        Member->bZone = false;
         return true;
     default:
         Error = TEXT("Unknown spray fact.");
@@ -320,14 +332,16 @@ bool FLDCaptureReducer::Evaluate(const FLDCaptureEventTime& At, const FGuid& Int
     for (const auto& Pair : Reduced)
     {
         const FMember& Member = Pair.Value;
-        if (Member.Phase != ELDLifePhase::Alive || Member.bProtected || !Member.bInside) { continue; }
+        // 画地: a zone of a contender's own over the turf counts him once, like standing inside.
+        if (Member.Phase != ELDLifePhase::Alive || Member.bProtected || !(Member.bInside || Member.bZone)) { continue; }
+        // A carrier or a contender present only by his zone contests the zone but holds no progress of his own.
+        const bool bContestsOnly = Member.bCarrying || !Member.bInside;
         if (++Count == 1)
         {
             Only = Pair.Key;
-            bOnlyCarries = Member.bCarrying;
+            bOnlyCarries = bContestsOnly;
         }
-        // A carrier contests the zone but holds no progress of his own.
-        bHolderEffective |= Pair.Key == Occupier && !Member.bCarrying;
+        bHolderEffective |= Pair.Key == Occupier && !bContestsOnly;
     }
     const ELDCircleState Next = Count == 0 || (Count == 1 && bOnlyCarries) ? ELDCircleState::Empty
         : Count == 1 ? (Only == NextOwner ? ELDCircleState::Guarded : ELDCircleState::Solo)
@@ -544,6 +558,25 @@ bool FLDCaptureReducer::Advance(int64 Limit, bool bInclusive, FString& Error)
     }
 }
 
+void FLDCaptureReducer::TakeOver(const FLDCaptureEvent& Event)
+{
+    const FGuid& Victim = Event.Body.Victim.EntityId;
+    const FMember* Member = Reduced.Find(Victim);
+    if (!bOpen || CoolUntil > 0 || !Event.Killer.IsValid() || Event.Killer == Victim || Event.Killer == Owner || !Member
+        || Member->Phase != ELDLifePhase::Alive || !Member->bInside)
+    {
+        return;
+    }
+    const int64 Now = Event.Time.BucketMs;
+    int64 Progress = SprayLatchedMs.FindRef(Victim);
+    if (Occupier == Victim) { Progress = FMath::Max(Progress, State == ELDCircleState::Solo ? Now - SoloSince : Paused); }
+    const int64 Credit = FMath::Min(Spray - 1,
+        Progress / 10000 * Event.TakeoverBp + Progress % 10000 * Event.TakeoverBp / 10000);
+    if (Credit <= 0) { return; }
+    int64& Floor = SprayLatchedMs.FindOrAdd(Event.Killer);
+    Floor = FMath::Max(Floor, Credit);
+}
+
 bool FLDCaptureReducer::CloseBoundary(int64 AtMs, FString& Error)
 {
     if (!bActive || AtMs <= ClosedThrough)
@@ -589,6 +622,7 @@ bool FLDCaptureReducer::CloseBoundary(int64 AtMs, FString& Error)
         if (Event.Kind == ELDCaptureEventKind::Open) { bOpen = true; }
         else
         {
+            if (Event.Kind == ELDCaptureEventKind::Died && Event.TakeoverBp > 0) { TakeOver(Event); }
             if (!Transition(Reduced, Event, true, Error)) { return false; }
             const FMember* Target = Event.Kind == ELDCaptureEventKind::Interrupted ? Reduced.Find(Event.Body.Victim.EntityId) : nullptr;
             // A retired life's late interruption touches nobody's progress.

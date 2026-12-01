@@ -55,6 +55,21 @@ void FLDTurfRush::Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs
     Out.Add({ELDTurfEventKind::Dropped, Contender, Row->Serial, Row->SourceTurf, FootCm, AtMs});
 }
 
+bool FLDTurfRush::Knock(const FGuid& Contender, const FVector& FootCm, int64 AtMs, int64 RegrabMs, TArray<FLDTurfEvent>& Out)
+{
+    FLDEmblem* Row = FindCarriedMutable(Contender);
+    if (!Row) { return false; }
+    const uint64 Serial = Row->Serial;
+    Drop(Contender, FootCm, AtMs, Out);
+    for (FLDEmblem& Each : Emblems)
+    {
+        if (Each.Serial != Serial) { continue; }
+        Each.NoPickup = Contender;
+        Each.NoPickupUntilMs = AtMs + FMath::Max<int64>(0, RegrabMs);
+    }
+    return true;
+}
+
 void FLDTurfRush::Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out)
 {
     FLDTurfDelivery Channel;
@@ -92,7 +107,8 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
         double BestSq = 0;
         for (const FLDTurfBodySample& Body : Bodies)
         {
-            if (!Eligible(Body) || IsCarrying(Body.Contender)) { continue; }
+            if (!Eligible(Body) || IsCarrying(Body.Contender)
+                || (Body.Contender == Row.NoPickup && AtMs < Row.NoPickupUntilMs)) { continue; }
             const double Sq = FVector2D::DistSquared(FVector2D(Body.FootCm), FVector2D(Row.PositionCm));
             if (Sq > RadiusSq) { continue; }
             if (!Best || Sq < BestSq || (Sq == BestSq && Body.Seat < Best->Seat))
@@ -104,6 +120,8 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
         if (!Best) { continue; }
         Row.Carrier = Best->Contender;
         Row.ExpireAtMs = 0;
+        Row.NoPickup.Invalidate();
+        Row.NoPickupUntilMs = 0;
         Out.Add({ELDTurfEventKind::PickedUp, Best->Contender, Row.Serial, Row.SourceTurf, Row.PositionCm, AtMs});
     }
     // Delivery channels: a carrier inside a gate starts one; staying through DueAt scores.

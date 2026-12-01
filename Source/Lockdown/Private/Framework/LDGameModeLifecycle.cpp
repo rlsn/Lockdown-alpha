@@ -152,6 +152,8 @@ void ALDGameMode::RetireMatchDomains()
     TurfRush.Reset();
     TurfLastFoot.Reset();
     TurfMarkerCm.Reset();
+    PendingEmblemKnocks.Reset();
+    CarrierTrails.Reset();
     TurfMarkerAtMs=0;
     RecoveryOrbs.Reset();
     RecoveryOrbSerial=0;

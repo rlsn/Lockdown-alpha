@@ -49,6 +49,9 @@ struct FLDEmblem
     FGuid Carrier;
     FVector PositionCm = FVector::ZeroVector;
     int64 ExpireAtMs = 0;
+    // 掏兜: the former carrier whose emblem was knocked down cannot pick it up again before NoPickupUntilMs.
+    FGuid NoPickup;
+    int64 NoPickupUntilMs = 0;
     bool IsCarried() const { return Carrier.IsValid(); }
 };
 
@@ -116,6 +119,9 @@ public:
     void Mint(const FGuid& Owner, uint8 Turf, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out);
     // Death or leaving the room: a carried emblem falls where the body was.
     void Drop(const FGuid& Contender, const FVector& FootCm, int64 AtMs, TArray<FLDTurfEvent>& Out);
+    // 掏兜: a full pickpocket stack knocks a carried emblem down where the carrier stands; he cannot take it back before
+    // AtMs + RegrabMs. True when he carried one.
+    bool Knock(const FGuid& Contender, const FVector& FootCm, int64 AtMs, int64 RegrabMs, TArray<FLDTurfEvent>& Out);
     // A hard control on a carrier breaks his delivery channel.
     void Interrupt(const FGuid& Contender, int64 AtMs, TArray<FLDTurfEvent>& Out);
     // One boundary: expiries, pickups (nearest, then lowest seat), then delivery channels. Contenders who reached the

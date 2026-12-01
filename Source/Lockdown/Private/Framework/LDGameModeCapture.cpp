@@ -95,6 +95,8 @@ bool ALDGameMode::InitializeCaptureMatch(FString& Error)
     TurfRush.Reset();
     TurfLastFoot.Reset();
     TurfMarkerCm.Reset();
+    PendingEmblemKnocks.Reset();
+    CarrierTrails.Reset();
     TurfMarkerAtMs = 0;
     CaptureBaseRadiusCm = CaptureCircle.RadiusCm;
     Showdown = {};
@@ -273,6 +275,11 @@ ELDCommitReject ALDGameMode::PublishCaptureEligibility(const FLDGameplayWritePer
         }
         if (NextKillSerial == MAX_uint64) { return ELDCommitReject::CounterExhausted; }
         Fact.Killer = Event.CreditContender;
+        // 接盘: the killer's physique top tier takes a share of the victim's unfinished spray in the turf he died in.
+        if (Combat && DemoContent && Combat->MilestoneTierOf(Event.CreditContender, ELDMilestoneStat::Physique) >= LDMilestones::TopTier)
+        {
+            Fact.TakeoverBp = DemoContent->Get().Parameters.Milestone.TakeoverSprayBp;
+        }
     }
     FString Error;
     if (!EnqueueCaptureFact(Fact, bInitial ? &Event.InitialFootCm : nullptr, bInitial ? &Event.InitialSupport : nullptr, Error))
@@ -390,6 +397,34 @@ bool ALDGameMode::DevOpenCaptureNow(const FLDGameplayWritePermit& Permit, bool& 
 }
 #endif
 
+bool ALDGameMode::PublishZoneContests(int64 AtMs, FString& Error)
+{
+    if (TurfCount() == 0 || !Combat) { return true; }
+    for (int32 Index = 0; Index < TurfCount(); ++Index)
+    {
+        FLDCaptureReducer& Reducer = Index == 0 ? CaptureReducer : ExtraTurfs[Index - 1].Reducer;
+        const FLDCaptureCircle& Circle = TurfCircle(Index);
+        TArray<FGuid> Contesting;
+        Combat->ReadZoneContests(Circle.CenterCm, Circle.RadiusCm, AtMs, Contesting);
+        for (const FGuid& Id : RosterOrder)
+        {
+            const FLDCaptureTrack* Track = CaptureTracks.Find(Id);
+            if (!Track || !Reducer.IsCommittedAliveBody(Track->Body)) { continue; }
+            const bool bContest = Contesting.Contains(Id);
+            if (Reducer.IsCommittedZoneContest(Id) == bContest) { continue; }
+            FLDCaptureEvent Fact;
+            Fact.Kind = ELDCaptureEventKind::ZoneContest;
+            Fact.Body = Track->Body;
+            Fact.Phase = ELDCommitPhase::Capture;
+            Fact.bInside = bContest;
+            if (!FLDCaptureEventTime::FromMs(AtMs, Fact.Time, Error) || !Reducer.Enqueue(Fact, Error)) { return false; }
+            UE_LOG(LogLDMatch, Log, TEXT("LD_MILESTONE_ZONE_CONTEST turf=%d contender=%s contest=%d at_ms=%lld"), Index, *LDLog::Id(Id),
+                bContest ? 1 : 0, AtMs);
+        }
+    }
+    return true;
+}
+
 bool ALDGameMode::ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (ValidateWritePermit(Permit, ELDCommitPhase::Capture) != ELDCommitReject::None || !CaptureReducer.IsActive())
@@ -412,6 +447,7 @@ bool ALDGameMode::ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FStr
     const uint64 EpochBefore = CaptureReducer.GetEpoch();
     const bool WasOpen = CaptureReducer.IsOpen();
     const int64 AtMs = Permit.GetBoundary().AtMs;
+    if (!PublishZoneContests(AtMs, Error)) { return false; }
     if (!CaptureReducer.CloseBoundary(AtMs, Error)) { return false; }
     bool bTurfChanged = false;
     for (FLDExtraTurf& Turf : ExtraTurfs)

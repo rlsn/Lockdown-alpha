@@ -52,11 +52,24 @@ struct LOCKDOWN_API FLDLockerView
     UPROPERTY() bool bChanneling = false;
 };
 
-// Owner-only P6 projection: the death screen's spawn candidates and choice (spec §10.4).
+// 摸底 (brains milestone, owner-only): one camp's living members' remaining HP share and whether any of them is fighting.
+// Never a contender's position.
+USTRUCT()
+struct LOCKDOWN_API FLDScoutCampView
+{
+    GENERATED_BODY()
+    UPROPERTY() FName CampId;
+    UPROPERTY() uint8 HealthPercent = 0;
+    UPROPERTY() bool bFighting = false;
+};
+
+// Owner-only P6 projection: the death screen's spawn candidates and choice (spec §10.4) and, for a holder of the brains
+// milestone's first tier, the camp layer refreshed every MILESTONE.ScoutRefreshSec.
 USTRUCT()
 struct LOCKDOWN_API FLDOwnerPacingView
 {
     GENERATED_BODY()
+    UPROPERTY() TArray<FLDScoutCampView> ScoutCamps;
     UPROPERTY() uint32 SpawnLife = 0;
     UPROPERTY() TArray<FName> SpawnCandidates;
     UPROPERTY() TArray<FVector> SpawnCandidateCm;
@@ -74,13 +87,17 @@ namespace LDFieldPacing
 
     // A living contender as the field rules see it at a boundary: its committed foot, whether it is protected, whether a
     // hard control (root, stun, taunt, knockback) landed on it and whether it took damage since the last boundary.
+    // bSprayHeld: 盾在人在 kept the mini flag spray through that control (a locker channel still breaks). bZoneContest: 画地,
+    // a zone of the contender's own overlaps the open mini flag, which contests it like standing inside.
     struct FPresence
     {
         FGuid Contender;
         FVector FootCm = FVector::ZeroVector;
         bool bProtected = false;
         bool bControlled = false;
+        bool bSprayHeld = false;
         bool bDamaged = false;
+        bool bZoneContest = false;
     };
 
     // The objective kind of timed segment Segment (0..2).
@@ -105,6 +122,8 @@ struct LOCKDOWN_API FLDObjectiveState
     // Arena: damage each contender dealt to contenders while both stood in the circle, and its last such hit (field T).
     TMap<FGuid, int64> ArenaDamageP2;
     TMap<FGuid, int64> ArenaLastHitT;
+    // 接盘: the mini flag spray a killer took from a sprayer he killed in the circle, where his own next spray starts.
+    TMap<FGuid, int64> TakeoverSprayMs;
 
     bool IsActive() const { return !SegmentStartsMs.IsEmpty() && Seed != 0; }
     bool Begin(const FLDDemoContentParameters& Parameters, TConstArrayView<LDFieldPacing::FPoint> Flags, const FVector& Arena,
@@ -116,6 +135,9 @@ struct LOCKDOWN_API FLDObjectiveState
     // Mini flag spray between the last step and NowT (spec §10.3: alone in the circle accumulates; two or more pause it;
     // leaving or a hard control clears it). True when the sprayer won at this step (View.Winner set).
     bool StepFlag(int64 NowT, TConstArrayView<LDFieldPacing::FPresence> Living, bool& bChanged);
+    // 接盘: a contender killed inside the open mini flag or arena hands TakeoverBp of his progress (his unfinished spray, or
+    // his arena damage) to his killer.
+    void NoteTakeover(const FGuid& Victim, const FGuid& Killer, const FVector& VictimFootCm, int64 TakeoverBp);
     // Arena: one committed contender-on-contender hit (both feet inside the open circle).
     void NoteArenaDamage(const FGuid& Attacker, int64 DamageP2, int64 NowT);
     // Arena close: among the contenders alive inside the circle, the most damage dealt inside, ties by the earlier last hit

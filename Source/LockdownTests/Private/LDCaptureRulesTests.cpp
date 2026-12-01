@@ -177,6 +177,50 @@ bool FLDCaptureSprayGuardTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Stat milestones at a turf (APP_SPEC §2.2): 接盘 hands a share of the killed sprayer's unfinished spray to the killer as his
+// spray floor here, and 画地 contests the turf once without spraying.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCaptureMilestoneTest, "Lockdown.Rules.DemoCapture.MilestoneTakeoverAndZone",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCaptureMilestoneTest::RunTest(const FString& Parameters)
+{
+    FCaptureReducerProbe Probe{*this};
+    const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid(), C = FGuid::NewGuid();
+    const FLDCombatBodyRef BodyA = CaptureTestBody(A, 1), BodyB = CaptureTestBody(B, 1), BodyC = CaptureTestBody(C, 1);
+    TestTrue(TEXT("A 1 s spray starts the reducer"), Probe.Reducer.Begin(1000, 1000, 2000, CaptureCooldownMs, Probe.Error));
+    Probe.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
+    Probe.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
+    Probe.Add(CaptureJoined(BodyC, false), TEXT("C joins outside"));
+    Probe.Close(1000, false, TEXT("The opening"));
+    Probe.ExpectSolo(A, 1000, 2000, TEXT("A sprays alone"));
+
+    FLDCaptureEvent Kill = CaptureFact(ELDCaptureEventKind::Died, BodyA, CaptureMs(1600), ELDCommitPhase::DeathsAndRewards);
+    Kill.Killer = B;
+    Kill.TakeoverBp = 7500;
+    Probe.Add(Kill, TEXT("B kills A mid-spray"));
+    Probe.Close(1600, false, TEXT("The death"));
+    TestEqual(TEXT("接盘: three quarters of A's 600 ms become B's floor"), Probe.Reducer.GetSprayFloorMs(B), int64(450));
+    TestEqual(TEXT("The victim keeps no floor of the killer's"), Probe.Reducer.GetSprayFloorMs(C), int64(0));
+    Probe.Add(CapturePresence(BodyB, CaptureMs(1700), true), TEXT("B walks in"));
+    Probe.Close(1700, false, TEXT("B alone"));
+    Probe.ExpectSolo(B, 1250, 2250, TEXT("B's spray starts from the taken-over 450 ms"));
+
+    // 画地: C's zone over the turf contests B's spray without C spraying or holding anything.
+    FLDCaptureEvent Zone = CaptureFact(ELDCaptureEventKind::ZoneContest, BodyC, CaptureMs(1800), ELDCommitPhase::Capture, true);
+    Probe.Add(Zone, TEXT("C's zone reaches the turf"));
+    Probe.Close(1800, false, TEXT("Zone contest"));
+    TestTrue(TEXT("A zone contests the turf and pauses the sprayer"), Probe.Reducer.GetState() == ELDCircleState::Contested
+        && Probe.Reducer.GetOccupier() == B && Probe.Reducer.IsCommittedZoneContest(C));
+    Probe.Add(CapturePresence(BodyB, CaptureMs(1900), false), TEXT("B leaves"));
+    Probe.Close(1900, false, TEXT("Only the zone"));
+    TestTrue(TEXT("A zone alone never sprays"), Probe.Reducer.GetState() == ELDCircleState::Empty && !Probe.Reducer.GetOccupier().IsValid());
+    Zone.Time = CaptureMs(2000);
+    Zone.bInside = false;
+    Probe.Add(Zone, TEXT("C's zone ends"));
+    Probe.Close(2000, false, TEXT("No zone"));
+    TestFalse(TEXT("The ended zone no longer contests"), Probe.Reducer.IsCommittedZoneContest(C));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCaptureGuardFreezeTest, "Lockdown.Rules.DemoCapture.GuardFreeze",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCaptureGuardFreezeTest::RunTest(const FString& Parameters)
@@ -928,7 +972,7 @@ bool FLDCaptureViewsTest::RunTest(const FString& Parameters)
         Row.Growth.SetNum(5);
         Row.Growth[0].Allocated=18;
         Row.Growth[2].AcquiredCards={TEXT("card_one")};
-        Row.Combat.bAvailable=true;Row.Combat.KeystoneMask=1;
+        Row.Combat.bAvailable=true;
         Row.Combat.HitToPlayersP2=200*(Index+1)+300;Row.Combat.ReactionToPlayersP2=100;
         Row.Combat.DamageTakenP2=100;Row.Combat.ShieldAbsorbedP2=50;
         Row.Combat.Reactions=1;Row.Combat.PeakReactionP2=100;
@@ -940,7 +984,7 @@ bool FLDCaptureViewsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Each contender's growth, contribution and combat facts survive result publication"),
         SixReceived.Rows.Num()==6&&!SixReceived.Rows.ContainsByPredicate([](const FLDResultRow& Row)
         {
-            return Row.Growth.Num()!=5||Row.Build.StatPoints.Num()!=5||Row.Combat.KeystoneMask!=1||Row.Combat.Cards.Num()!=1
+            return Row.Growth.Num()!=5||Row.Build.StatPoints.Num()!=5||Row.Combat.Cards.Num()!=1
                 ||Row.Combat.Cards[0].Triggers!=1||Row.Combat.ReactionToPlayersP2!=100||Row.Combat.ShieldAbsorbedP2!=50;
         }));
     SixHumans.Rows[1].Combat.ShieldAbsorbedP2=101;
