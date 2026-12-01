@@ -144,7 +144,7 @@ CARD_FORMS = ("skill", "dash", "body", "medal", "build")
 # The terms a build card may require of its host (ELDSkillClause bit order); a host has one when its delivery blank or any
 # installed card provides it (LDSkillCraft::Clauses).
 SKILL_CLAUSES = ("damage", "displace", "hard_control", "slow", "element", "zone", "bag", "trap", "creation", "projectile",
-                 "shield", "self_move", "burn", "self_gain", "anchor")
+                 "shield", "self_move", "burn", "self_gain", "anchor", "flies")
 CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
 # Spec §6.3 vocabulary keys in bit order (ELDCardVocab).
 CARD_VOCAB = ("basic_hit", "combo3", "skill_hit", "skill_cast", "reaction", "element", "dash", "dash_contact",
@@ -710,6 +710,9 @@ def _validate_build_card(row, ops, zone_interval):
     require(not ops & BUILD_RIDER_OPS or "damage" in ops, "MissingHandler", identity,
             "a build card's momentum, dash-back, lifesteal or swap rides a damaging hit it carries")
     require("pull" not in ops or "knockback" in ops, "MissingHandler", identity, "a build card's pull turns a knockback it carries")
+    # Rule 1: a flight shaper also shapes the bodies its host knocks, so it requires a host that flies.
+    require(not ops & {"projectile_return", "wall_bounce", "projectile_flight_amp"} or "flies" in row.get("requires", ()),
+            "MissingHandler", identity, "a build card shaping flights and knocked bodies requires a host that flies")
     require(("zone" in ops) == bool(ops & ZONE_PAYLOAD_OPS), "MissingHandler", identity,
             "a build card's zone carries a payload and a zone payload its zone")
     zone = next((effect for effect in row["effects"] if effect["op"] == "zone"), None)
@@ -926,7 +929,7 @@ def build_card_deliveries(card):
             modes &= acts
         elif op == "chain_bounce":
             modes &= {"Unit", "DirectionProjectile"}
-        elif op in ("projectile_pierce", "flight", "projectile_return", "wall_bounce"):
+        elif op in ("projectile_pierce", "flight"):
             modes &= {"DirectionProjectile"}
         elif op in ("bag_reflect", "bag_slide"):
             modes &= {"GroundPoint", "Self", "DirectionProjectile"}

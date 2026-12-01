@@ -2419,11 +2419,14 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     FillMechanicsTemplate(Values,ReleaseFoot,Template);
     // Y08 reads the push of this exit; its wall stun rides on it.
     if (Template.KnockbackCm>0) { Template.KnockbackSource=Source; }
+    // The knockback's own wall stun and impact join what push_crash and impact_magic already set above (never replace them).
     if (const FLDDemoEffectDefinition* Push=LDCA::FindEffect(Values,ELDDemoEffectOp::Knockback))
     {
-        Template.KnockbackWallStunMs=Push->ExtraDurationMs;
-        Template.KnockbackImpactP2=Push->BaseP2;
+        Template.KnockbackWallStunMs=FMath::Max(Template.KnockbackWallStunMs,Push->ExtraDurationMs);
+        Template.KnockbackImpactP2+=Push->BaseP2;
     }
+    // Rule 1: a body this release knocks flies as its flights do; projectile_return brings it back.
+    Template.bKnockbackReturn=Template.KnockbackCm>0 && LDCA::FindEffect(Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
     if (Template.KnockbackCm>0 && Terms.PullTerms.IsSet())
     {
         // M20: toward the caster's current foot (the release foot if the caster is gone), clamped short of it. A build card's

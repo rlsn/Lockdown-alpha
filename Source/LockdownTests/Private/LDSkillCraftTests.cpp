@@ -708,8 +708,8 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_reaction_refund"), true, true, true, true}, {TEXT("build_bleed"), true, true, true, true},
         {TEXT("build_soft_hard"), true, true, true, true}, {TEXT("build_skid"), true, true, true, true},
         {TEXT("build_turf"), true, true, true, true}, {TEXT("build_stance"), true, true, true, true},
-        {TEXT("build_boomerang"), false, true, false, false}, {TEXT("build_bulldozer"), false, true, false, false},
-        {TEXT("build_bouncy"), false, true, false, false}, {TEXT("build_let_fly"), true, true, true, true},
+        {TEXT("build_boomerang"), true, true, true, true}, {TEXT("build_bulldozer"), false, true, false, false},
+        {TEXT("build_bouncy"), true, true, true, true}, {TEXT("build_let_fly"), true, true, true, true},
         {TEXT("build_deflector"), true, true, false, true}, {TEXT("build_double_stall"), true, true, true, true},
         {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true}};
     for (const FRow& Row : Rows)
@@ -1434,10 +1434,15 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
 {
     using namespace LDSkillCraftTestDetail;
     const ELDDemoTargetMode Flight = ELDDemoTargetMode::DirectionProjectile;
-    for (const ELDDemoEffectOp Op : {ELDDemoEffectOp::Flight, ELDDemoEffectOp::ProjectileReturn, ELDDemoEffectOp::WallBounce})
+    TestTrue(TEXT("A flight's shape rides a flight"), LDSkillCraft::Delivers(Flight, ELDDemoEffectOp::Flight));
+    TestFalse(TEXT("and nothing else"), LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::Flight)
+        || LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::Flight));
+    // Rule 1: a return or a wall bounce also carries a body the skill knocks, so it rides every face (the card requires flies).
+    for (const ELDDemoEffectOp Op : {ELDDemoEffectOp::ProjectileReturn, ELDDemoEffectOp::WallBounce})
     {
-        TestTrue(TEXT("A flight term rides a flight"), LDSkillCraft::Delivers(Flight, Op));
-        TestFalse(TEXT("and nothing else"), LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, Op) || LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, Op));
+        TestTrue(TEXT("A return or a wall bounce rides every face"), LDSkillCraft::Delivers(Flight, Op)
+            && LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, Op) && LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, Op)
+            && LDSkillCraft::Delivers(ELDDemoTargetMode::Self, Op));
     }
     TestFalse(TEXT("A reflecting bag never stands on a locked body"), LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::BagReflect));
     TestTrue(TEXT("Resistance rides every face"), LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::DisplaceResist)

@@ -223,6 +223,13 @@ struct FLDBuildPrimitivesAccess
     static bool Impact(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatKnockbackImpact& Impact, bool bBody,
         const ALDCharacter* Blocker, int64 NowMs, FString& Error)
     { return Driver.ResolveKnockbackImpact(Body, Impact, bBody, Blocker, NowMs, Error); }
+    // The three-noun world rules: a knocked body's flight, own hits on own creations.
+    static bool FlightCrash(ALDCombatDirector& Driver, const FLDCombatKnockbackImpact& Impact, const FLDCombatBodyRef& Target,
+        double FlownCm, FString& Error)
+    { return Driver.QueueFlightCrash(Impact, Target, FlownCm, Error); }
+    static void FlightTouchesOwnBags(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FVector& From, const FVector& To,
+        int64 NowMs)
+    { Driver.TouchOwnBagsOnSegment(Flight, From, To, NowMs); }
     // #198 H combat event correctness: the real release, delivery and Effects entries.
     static bool BuildPayload(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDCombatActiveTerms& Terms, const FVector& Foot, FLDCombatHit& Out, FString& Error)
@@ -5235,6 +5242,162 @@ bool FLDCombatLibraryTetherTest::RunTest(const FString& Parameters)
     F.Place(Target, 1200, 0);
     if (!TestTrue(TEXT("The break settles: ") + Error, FAccess::AdvanceLibrary(*F.Driver, 1200, Error))) { return false; }
     bGood &= TestEqual(TEXT("Past its break length the tie is cut"), Ties.Num(), 0);
+    return bGood;
+}
+
+// Rule 2 and 3: another release of a bag's owner pushes it (the sliding bag settles its own release on each body it meets,
+// once) or sets it off; it sets off the owner's armed traps; a flight touches each own bag once. The release that made a
+// creation never touches it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryOwnCreationsTest, "Lockdown.Rules.Combat.Library.OwnCreations",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryOwnCreationsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody(), Walker = F.AddBody();
+    F.Place(Owner, 0, 0);
+    F.Place(Walker, 450, 0);
+    FLDCombatHit Made = FFixture::Hit(Owner, Walker, 1000);
+    Made.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+    FLDCombatBag& Bag = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
+    Bag.Payload = Made;
+    Bag.ObservedKey = FGuid::NewGuid();
+    Bag.CentreCm = F.Foot(Owner) + FVector(200, 0, 0);
+    Bag.BodyRadiusCm = 50;
+    Bag.BlastRadiusCm = 150;
+    Bag.HpP2 = 10000;
+    Bag.ExpiresAtMs = 20000;
+    FLDCombatHit Push = FFixture::Hit(Owner, Walker, 0);
+    Push.KnockbackCm = 400;
+    FLDCombatHit SameRelease = Push;
+    SameRelease.EffectId = Made.EffectId;
+    FAccess::HitBags(*F.Driver, F.Foot(Owner), 400, SameRelease, 1000);
+    bool bGood = TestTrue(TEXT("The release that made the bag never moves it"), FAccess::Bags(*F.Driver)[0].SlideLeftCm == 0);
+    FAccess::HitBags(*F.Driver, F.Foot(Owner), 400, Push, 1000);
+    bGood &= TestTrue(TEXT("Another release's push slides the own bag away from it"),
+        FAccess::Bags(*F.Driver)[0].SlideLeftCm == 400 && FAccess::Bags(*F.Driver)[0].bSlideSettles
+        && FAccess::Bags(*F.Driver)[0].SlideDir.Equals(FVector(1, 0, 0), 1e-3));
+    FString Error;
+    const int64 Full = F.Body(Walker).Resources.HpP2;
+    int64 AfterFirst = -1;
+    for (int64 NowMs = 1100; NowMs <= 5000; NowMs += 100)
+    {
+        F.Now(NowMs);
+        if (!TestTrue(TEXT("The slide advances: ") + Error, FAccess::AdvanceLibrary(*F.Driver, NowMs, Error) && F.Flush(Error))) { return false; }
+        if (AfterFirst < 0 && F.Body(Walker).Resources.HpP2 < Full) { AfterFirst = F.Body(Walker).Resources.HpP2; }
+    }
+    bGood &= TestTrue(TEXT("The sliding bag settles its release on the body it runs into"), AfterFirst >= 0 && AfterFirst < Full);
+    bGood &= TestEqual(TEXT("once per slide"), F.Body(Walker).Resources.HpP2, AfterFirst);
+    bGood &= TestTrue(TEXT("The owner is never its target"), F.Body(Owner).Resources.HpP2 == F.Body(Owner).Resources.MaxHpP2);
+
+    // A flight of another release touches the bag once: the first touch slides it, the second pass of the same flight does not.
+    FLDCombatBag& Still = FAccess::Bags(*F.Driver)[0];
+    Still.SlideLeftCm = 0;
+    Still.bSlideSettles = false;
+    FLDCombatProjectile Flight;
+    Flight.Payload = Push;
+    Flight.RadiusCm = 30;
+    const FVector Lane = Still.CentreCm;
+    FAccess::FlightTouchesOwnBags(*F.Driver, Flight, Lane - FVector(300, 0, 0), Lane + FVector(300, 0, 0), 5000);
+    bGood &= TestTrue(TEXT("A flight of the owner's other release pushes its own bag"), Still.SlideLeftCm > 0);
+    Still.SlideLeftCm = 0;
+    FAccess::FlightTouchesOwnBags(*F.Driver, Flight, Lane - FVector(300, 0, 0), Lane + FVector(300, 0, 0), 5100);
+    bGood &= TestTrue(TEXT("and touches it once"), Still.SlideLeftCm == 0);
+
+    // A damaging hit of another release sets the bag off and the owner's armed trap with it.
+    FLDCombatGroundEffect& Trap = FAccess::Ground(*F.Driver).AddDefaulted_GetRef();
+    Trap.Payload = Made;
+    Trap.bTrap = true;
+    Trap.CentreCm = Still.CentreCm + FVector(0, 120, 0);
+    Trap.InnerRadiusCm = 100;
+    Trap.RadiusCm = 200;
+    Trap.FuseMs = 300;
+    Trap.ExpiresAtMs = 20000;
+    FLDCombatHit SameBlast = FFixture::Hit(Owner, Walker, 800);
+    SameBlast.EffectId = Made.EffectId;
+    FAccess::HitBags(*F.Driver, Still.CentreCm, 300, SameBlast, 5200);
+    bGood &= TestTrue(TEXT("The making release's blast leaves its own bag and trap"), Still.HpP2 > 0 && !FAccess::Ground(*F.Driver)[0].bTriggered);
+    FAccess::HitBags(*F.Driver, Still.CentreCm, 300, FFixture::Hit(Owner, Walker, 800), 5200);
+    bGood &= TestEqual(TEXT("Another damaging release sets the own bag off"), FAccess::Bags(*F.Driver)[0].HpP2, int64(0));
+    bGood &= TestTrue(TEXT("and sets the own trap off on its fuse"), FAccess::Ground(*F.Driver)[0].bTriggered
+        && FAccess::Ground(*F.Driver)[0].ReadyAtMs == 5200 + 300);
+    return bGood;
+}
+
+// Rule 1: push_crash, impact_magic and the knockback's own impact add up (never replace each other); projectile_return makes
+// the push come home and the watch keeps the push's flight; projectile_flight_amp turns a knocked body's flight into a crash
+// of the skill's own damage package at the amp's share.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryKnockedFlightTest, "Lockdown.Rules.Combat.Library.KnockedFlight",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryKnockedFlightTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Target = F.AddBody();
+    F.Place(Caster, 0, 0);
+    F.Place(Target, 300, 0);
+    const TCHAR* Host = TEXT("craft_q_directional");
+    if (!InstallCards(*this, F, Caster, 6, {{TEXT("build_let_fly"), ELDCardTargetKind::Skill, FName(Host)}})) { return false; }
+    FLDCombatActiveTerms Terms;
+    if (!ActiveTerms(*this, F, Host, Terms)) { return false; }
+    const auto Add = [&Terms](ELDDemoEffectOp Op) -> FLDDemoEffectDefinition&
+    {
+        FLDDemoEffectDefinition& Effect = Terms.Values.Effects.AddDefaulted_GetRef();
+        Effect.Opcode = uint16(Op);
+        return Effect;
+    };
+    FLDDemoEffectDefinition& Push = Add(ELDDemoEffectOp::Knockback);
+    Push.DistanceCm = {300, 1};
+    Push.DurationMs = 300;
+    Push.ExtraDurationMs = 400;
+    Push.BaseP2 = 500;
+    FLDDemoEffectDefinition& Crash = Add(ELDDemoEffectOp::PushCrash);
+    Crash.BaseP2 = 700;
+    Crash.DurationMs = 100;
+    Crash.SecondaryDurationMs = 200;
+    Add(ELDDemoEffectOp::ProjectileReturn);
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    FLDCombatHit Payload;
+    FString Error;
+    if (!TestTrue(TEXT("The release builds: ") + Error, FAccess::BuildPayload(*F.Driver, F.Body(Caster), Source, Terms, F.Foot(Caster),
+        Payload, Error))) { return false; }
+    bool bGood = TestEqual(TEXT("push_crash's impact and the knockback's own impact add up"), Payload.KnockbackImpactP2, int64(700 + 500));
+    bGood &= TestEqual(TEXT("the longer wall stun stands"), Payload.KnockbackWallStunMs, int64(400));
+    bGood &= TestEqual(TEXT("push_crash's body stun stands"), Payload.KnockbackBodyStunMs, int64(100));
+    bGood &= TestTrue(TEXT("projectile_return brings the knocked body home"), Payload.bKnockbackReturn);
+
+    FLDCombatHit Pushed = Payload;
+    Pushed.HitId = FGuid::NewGuid();
+    Pushed.Target = Target;
+    Pushed.KnockbackFlownCm = 250;
+    if (!TestTrue(TEXT("The push is watched: ") + Error, FAccess::Watch(*F.Driver, F.Actor(Target), F.Body(Target), Pushed, 1000, Error)))
+    { return false; }
+    const TOptional<FLDCombatKnockbackImpact>& Watched = F.Body(Target).PendingImpact;
+    bGood &= TestTrue(TEXT("The watch keeps the push and the distance already flown"), Watched.IsSet() && Watched->bLibrary
+        && Watched->Push.IsValid() && Watched->PriorFlownCm == 250 && Watched->PushCm == 300);
+
+    FLDCombatKnockbackImpact Flight;
+    Flight.EffectId = FGuid::NewGuid();
+    Flight.Holder = Caster;
+    Flight.CreditOwner = Caster.Victim.EntityId;
+    Flight.PushSource = Source;
+    FLDCombatHit Package = FFixture::Hit(Caster, Target, 2000);
+    Flight.Push = MakeShared<const FLDCombatHit>(Package);
+    TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    Pending.Reset();
+    bGood &= TestTrue(TEXT("A short flight crashes for nothing: ") + Error, FAccess::FlightCrash(*F.Driver, Flight, Target, 50, Error)
+        && Pending.IsEmpty());
+    bGood &= TestTrue(TEXT("A long flight crashes: ") + Error, FAccess::FlightCrash(*F.Driver, Flight, Target, 500, Error) && Pending.Num() == 1);
+    if (Pending.Num() == 1)
+    {
+        // build_let_fly: +6% each 100 cm, at most +60%.
+        bGood &= TestTrue(TEXT("with the skill's package at the amp's share"), Pending[0].Target == Target && Pending[0].BaseP2 == 2000
+            && Pending[0].PackageScaleBp == 3000 && Pending[0].bAddedDamage && Pending[0].FlightDistanceCm == 0);
+        const int64 Before = F.Body(Target).Resources.HpP2;
+        bGood &= TestTrue(TEXT("The crash settles: ") + Error, F.Flush(Error) && F.Body(Target).Resources.HpP2 < Before);
+    }
     return bGood;
 }
 

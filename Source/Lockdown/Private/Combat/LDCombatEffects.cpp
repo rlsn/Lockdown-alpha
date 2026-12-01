@@ -825,6 +825,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         const FVector Clear=FMath::Lerp(From,To,ClearFraction);
         const int32 BagStruck=FirstBagOnSegment(Projectile.SourceEntity,From,Clear,Projectile.RadiusCm,BagFraction);
         const FVector Stop=BagStruck!=INDEX_NONE ? FMath::Lerp(From,Clear,BagFraction) : Clear;
+        // Rule 2: the flight passes its owner's own bags and moves or sets off each once.
+        TouchOwnBagsOnSegment(Projectile,From,Stop,NowMs);
         // M14: a pierced body does not end the flight; the search goes on past it in the same step.
         FVector SegmentFrom=From;
         bool bEnded=false;

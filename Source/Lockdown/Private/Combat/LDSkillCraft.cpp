@@ -168,10 +168,12 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
     // to pass through.
     case ELDDemoEffectOp::ChainBounce:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
-    // A flight's shape, its return and its wall bounces need a flight.
-    case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileReturn:
-    case ELDDemoEffectOp::WallBounce:
+    // A flight's shape and pierce need a flight. Its return and its wall bounces also carry a body the skill knocks (rule 1:
+    // the card requires the flies term, so the host has one or the other).
+    case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Flight:
         return Mode==ELDDemoTargetMode::DirectionProjectile;
+    case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
+        return true;
     // A reflecting or sliding bag stands where a bag does.
     case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::BagSlide:
         return Mode!=ELDDemoTargetMode::Unit;
@@ -272,6 +274,8 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
         default: break;
         }
     }
+    // A flight of its own or a body it knocks: both fly (rule 1).
+    if (Out & (Bit(ELDSkillClause::Projectile)|Bit(ELDSkillClause::Displace))) { Out|=Bit(ELDSkillClause::Flies); }
     return Out;
 }
 

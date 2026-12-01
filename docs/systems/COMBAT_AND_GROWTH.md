@@ -56,7 +56,22 @@
   同一次释放对同一身体只结算一次眩晕与一次得劲。位移距离由体型、`displace_resist` 与 `zone_steady` 相乘，有下限、没有免疫。
 - **锁定落空**：锁定卡面的目标在前摇结束时超出距离余量或断开视线，释放落空，只付一半劲耗并进入短冷却。
 - **书写约束**（`DemoContent._validate_build_card` 与原生 `BuildShape` 一致）：构筑牌的控制只有减速与眩晕；拉近必须带 `knockback`；区域与区域载荷同时出现，从生效起每跳直到结束；
-  宿主可能没有的条款（护盾、书包、击退、伤害、控制）必须由同一张牌自带。
+  宿主可能没有的条款（护盾、书包、击退、伤害、控制）必须由同一张牌自带。“飞的”（`flies`：技能带弹道或位移）只能由宿主提供，
+  `projectile_return`、`wall_bounce`、`projectile_flight_amp` 的牌必须 `requires` 它。
+
+## 自己的命中与自己的摆件
+
+卡牌按三类名词互动：飞的（弹道、被打飞的身体、被推走的摆件）、摆的（书包、陷阱、区域、胶带、风扇）、身上的（元素、护盾、生命、劲）。
+下面三条世界规则让同一类名词上的牌天然互通，不靠组合专用逻辑。
+
+- **被打飞的身体也是飞的**：推人技能上的 `projectile_flight_amp` 与 `projectile_return` 观察被推身体的飞行（`WatchKnockbackImpact`）。
+  飞行距离含反弹、转交前各段（`FLDCombatKnockbackImpact::PriorFlownCm`）；撞墙或撞人时按距离加成撞击伤害，并按同一比例让技能自己的伤害包再结算一次
+  （`QueueFlightCrash`，附加伤害，不再被放大）。带 `projectile_return` 的推，飞完后从当时位置飞回第一次被推中的地方（`ReturnPush`，只回一次；撞墙后还有反弹次数时先反弹）。
+- **自己的命中作用于自己的摆件**：同一拥有者的另一次释放（`EffectId` 不同，`IsOwnCreationHit`）命中自己的书包时，带推的命中把书包推离命中来处、拉的拉近
+  （`TouchOwnBag`），有伤害的命中把它引爆；命中自己的已布陷阱时触发它；弹道每次飞行对每个自己的书包只碰一次（`TouchOwnBagsOnSegment`）。
+  造出摆件的那次释放永远碰不到它；护送书包不受影响。
+- **摆件碰到身体就结算出身技能**：被自己推走的书包沿途碰到的每个合法身体各结算一次书包的载荷，推力从书包背后指向身体（`AdvanceLibrary`，`LD_BAG_SLIDE_SETTLE`）。
+- 推撞相关的撞击伤害与撞墙眩晕在释放载荷里相加或取大，`push_crash`、`impact_magic` 与击退自带的撞击互不覆盖（`BuildReleasePayload`）。
 
 ## 改道与派生结算
 

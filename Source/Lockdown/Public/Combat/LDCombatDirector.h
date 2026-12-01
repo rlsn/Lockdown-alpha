@@ -276,6 +276,8 @@ struct FLDCombatKnockbackImpact
     TSharedPtr<const FLDCombatHit> Push;
     int64 StartMs=0;
     double PushCm=0;
+    // The distance the body already flew in earlier legs of this push (a rebound, a transfer): a flight amp counts it.
+    double PriorFlownCm=0;
 };
 
 // What one original action (its EffectId) already took from one installed card copy (K01/K25/D02 once-per-release cuts,
@@ -757,6 +759,11 @@ struct FLDCombatHit
     double KnockbackStopCm=0;
     // Slingshot (a pull card on a skill that also pushes): after the pull the body is flung FlingCm along its caster's facing.
     double FlingCm=0;
+    // A knocked body is a flight of its skill (the three-noun rule 1). projectile_return: once the push ends, the body flies back
+    // to KnockbackReturnCm (where the skill struck it). KnockbackFlownCm: what earlier legs of this push already flew.
+    bool bKnockbackReturn=false;
+    FVector KnockbackReturnCm=FVector::ZeroVector;
+    double KnockbackFlownCm=0;
     // Reaction damage: its reaction, the element it consumed on this target (None: an Overload splash consumed nothing here)
     // and the credit owner of whoever applied that element, named only when exactly one applier held it (the death recap's
     // rule chain, LDDamageRecap). ReactionAssistSetters are every applier of that consumed element: the assist prompt
@@ -880,6 +887,8 @@ struct FLDCombatBag
     double SlideDistanceCm=0, SlidePushCm=0, SlideLeftCm=0;
     FVector SlideDir=FVector::ZeroVector;
     TArray<FGuid> SlidePushed;
+    // Rule 3: a bag its owner's own hit slid settles its release on each body it runs into (instead of SlidePushCm).
+    bool bSlideSettles=false;
     int64 MovedAtMs=0;
     // escort_bag: the bag follows FollowCm from its owner, FollowAngleDeg round from straight behind (the second copy's bag
     // 180: in front); it stops flights, not bodies, and leaves without a blast.
@@ -971,6 +980,8 @@ struct FLDCombatProjectile
     int32 Reflections=0;
     // The distance flown before the latest turn (a return, a wall bounce or a reflection): contacts count it as flown.
     double PriorTravelCm=0;
+    // The own bags this flight already touched (rule 2: it flies through them, each answers once).
+    TArray<FGuid> OwnBagsTouched;
 };
 
 // A ground zone (EFFECT zone): Count pulses from StartMs+DelayMs every IntervalMs, and (#198) a slow check and a burn check
@@ -1521,6 +1532,14 @@ private:
     bool PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Escort,
         const FGuid& EffectId, int64 NowMs, FString& Error);
     void SlideBag(FLDCombatBag& Bag, const FLDCombatHit& Hit);
+    // projectile_return on a knocked body: it flies back to where its skill struck it (once).
+    bool ReturnPush(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatHit& Push, double FlownCm, int64 NowMs, FString& Error);
+    // projectile_flight_amp of Source's skill for a flight of FlownCm (0 without the card); OutKey names the card.
+    bool FlightAmpBp(const FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, double FlownCm, int64& OutBp, FName& OutKey,
+        FString& Error) const;
+    // projectile_flight_amp on a knocked body its skill's flight stopped: it takes the amp's share of that skill's damage
+    // package for the distance it flew (the impact damage itself is amplified through FLDCombatHit::FlightDistanceCm).
+    bool QueueFlightCrash(const FLDCombatKnockbackImpact& Impact, const FLDCombatBodyRef& Target, double FlownCm, FString& Error);
     // ---- Source inheritance (LDCombatRouteDirector.cpp; docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算).
     // A derived settle of Ledger's release payload on Target (from a carrier the release left): once per release, Kind and
     // body; at ScaleBp of its damage; pushes leave from FromCm. False when nothing was queued.
@@ -1856,6 +1875,15 @@ private:
     // The first live enemy bag a flight of RadiusCm meets on From -> To (its fraction in OutFraction), or INDEX_NONE.
     int32 FirstBagOnSegment(const FGuid& Source, const FVector& From, const FVector& To, double RadiusCm, double& OutFraction) const;
     bool BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Source) const;
+    // Rule 2 (docs/systems/COMBAT_AND_GROWTH.md#自己的命中与自己的摆件): another release of the owner reaching its own bag moves
+    // it (a push or pull slides it, and the bag settles its own release on each body it runs into) or sets it off (a damaging
+    // hit knocks it out). From is where the hit comes from.
+    bool IsOwnCreationHit(const FLDCombatHit& Payload, const FGuid& CreationOwner, const FGuid& CreationEffect) const;
+    void TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, const FVector& From, int64 NowMs);
+    // Rule 2 for traps: another damaging or pushing release of the owner reaching its own armed trap sets it off.
+    bool TouchOwnTraps(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error);
+    // A flight passing its owner's bags on From -> To touches each once (TouchOwnBag), without stopping.
+    void TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const FVector& From, const FVector& To, int64 NowMs);
     static int64 RawBagDamageP2(const FLDCombatHit& Hit);
     bool ResolveDashContacts(int64 NowMs, FString& Error);
     bool OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error,

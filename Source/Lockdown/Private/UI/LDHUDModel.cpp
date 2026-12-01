@@ -2996,7 +2996,7 @@ namespace
     {
         static const TCHAR* const Terms[]={TEXT("伤害"),TEXT("位移"),TEXT("硬控"),TEXT("减速"),TEXT("元素"),TEXT("区域"),TEXT("书包"),
             TEXT("陷阱"),TEXT("造物"),TEXT("投射物"),TEXT("护盾"),TEXT("自身位移"),
-            TEXT("灼烧"),TEXT("自身收益"),TEXT("场上留物")};
+            TEXT("灼烧"),TEXT("自身收益"),TEXT("场上留物"),TEXT("飞的")};
         static_assert(UE_ARRAY_COUNT(Terms)==int32(ELDSkillClause::Count),"One name per ELDSkillClause");
         TArray<FString> Names;
         for(int32 Bit=0;Bit<int32(ELDSkillClause::Count);++Bit){if(Mask&(1u<<Bit)){Names.Add(Terms[Bit]);}}

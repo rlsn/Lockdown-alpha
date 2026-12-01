@@ -2683,8 +2683,13 @@ bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& 
         | OpBit(ELDDemoEffectOp::DashBack) | OpBit(ELDDemoEffectOp::SkillLifesteal) | OpBit(ELDDemoEffectOp::Swap);
     const FOpMask ZonePayloads = OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow)
         | OpBit(ELDDemoEffectOp::ZoneBurn) | OpBit(ELDDemoEffectOp::ZoneWet) | OpBit(ELDDemoEffectOp::ZonePush);
+    // Rule 1: a flight shaper that also shapes knocked bodies names the flies term, so its host has a flight or a push.
+    const FOpMask FlightShapers = OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce)
+        | OpBit(ELDDemoEffectOp::ProjectileFlightAmp);
     if (!Check.Require(!(Mask & Riders).Any() || Has(ELDDemoEffectOp::Damage), Path,
             TEXT("a build card's momentum, dash-back, lifesteal or swap rides a damaging hit it carries"))
+        || !Check.Require(!(Mask & FlightShapers).Any() || (Card.RequiresMask & (1u << uint32(ELDSkillClause::Flies))) != 0, Path,
+            TEXT("a build card shaping flights and knocked bodies requires a host that flies"))
         || !Check.Require(!Has(ELDDemoEffectOp::Pull) || Has(ELDDemoEffectOp::Knockback), Path,
             TEXT("a build card's pull turns a knockback it carries"))
         || !Check.Require(Has(ELDDemoEffectOp::Zone) == (Mask & ZonePayloads).Any(), Path,
@@ -2832,7 +2837,7 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
     {
         static const TCHAR* const Clauses[] = {TEXT("damage"), TEXT("displace"), TEXT("hard_control"), TEXT("slow"), TEXT("element"),
             TEXT("zone"), TEXT("bag"), TEXT("trap"), TEXT("creation"), TEXT("projectile"), TEXT("shield"), TEXT("self_move"),
-            TEXT("burn"), TEXT("self_gain"), TEXT("anchor")};
+            TEXT("burn"), TEXT("self_gain"), TEXT("anchor"), TEXT("flies")};
         static_assert(UE_ARRAY_COUNT(Clauses) == int32(ELDSkillClause::Count), "one name per host term");
         const TArray<FValue>* Rows;
         if (!Array(F.Take(TEXT("requires")), Rows, Check, Path + TEXT(".requires"), 1, 4)) { return false; }

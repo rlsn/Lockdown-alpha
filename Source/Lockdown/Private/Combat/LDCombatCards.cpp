@@ -606,20 +606,67 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
         }
     }
     // #345 card_let_bullets_fly: flying skills and basic_projectile gain +ratio per distance traveled up to max_ratio.
+    // A knocked body's impact counts its flight the same way (rule 1).
     if (Hit.FlightDistanceCm>0. && !Hit.bRider)
     {
-        TArray<FLDPassiveEffectRef> Flights;
-        if (!HostedOn(Source->AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Hit.Source,Flights,Error)) { return false; }
         int64 FlightBp=0;
-        for (const FLDPassiveEffectRef& Ref : Flights)
-        {
-            const double StepCm=LDCombatCardsDetail::Cm(Ref.Effect.DistanceCm);
-            if (StepCm<=0.) { continue; }
-            const int64 Steps=int64(FMath::FloorToDouble(Hit.FlightDistanceCm/StepCm+1e-9));
-            if (Steps>0) { FlightBp+=FMath::Min(Steps*Ref.Effect.RatioBp,Ref.Effect.SecondaryRatioBp); }
-        }
-        if (FlightBp>0) { Out.Add({Flights[0].Key,FlightBp}); }
+        FName FlightKey;
+        if (!FlightAmpBp(*Source,Hit.Source,Hit.FlightDistanceCm,FlightBp,FlightKey,Error)) { return false; }
+        if (FlightBp>0) { Out.Add({FlightKey,FlightBp}); }
     }
+    return true;
+}
+
+bool ALDCombatDirector::FlightAmpBp(const FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, double FlownCm, int64& OutBp,
+    FName& OutKey, FString& Error) const
+{
+    OutBp=0;
+    OutKey=NAME_None;
+    if (FlownCm<=0.) { return true; }
+    TArray<FLDPassiveEffectRef> Flights;
+    if (!HostedOn(Holder.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,Flights,Error)) { return false; }
+    for (const FLDPassiveEffectRef& Ref : Flights)
+    {
+        const double StepCm=LDCombatCardsDetail::Cm(Ref.Effect.DistanceCm);
+        if (StepCm<=0.) { continue; }
+        const int64 Steps=int64(FMath::FloorToDouble(FlownCm/StepCm+1e-9));
+        if (Steps>0) { OutBp+=FMath::Min(Steps*Ref.Effect.RatioBp,Ref.Effect.SecondaryRatioBp); }
+    }
+    if (OutBp>0) { OutKey=Flights[0].Key; }
+    return true;
+}
+
+bool ALDCombatDirector::QueueFlightCrash(const FLDCombatKnockbackImpact& Impact, const FLDCombatBodyRef& Target, double FlownCm,
+    FString& Error)
+{
+    const FLDBodyCombatState* Holder=FindBody(Impact.Holder);
+    if (!Holder || Holder->bPendingDeath || !Impact.Push) { return true; }
+    int64 FlightBp=0;
+    FName FlightKey;
+    if (!FlightAmpBp(*Holder,Impact.PushSource,FlownCm,FlightBp,FlightKey,Error) || FlightBp<=0) { return Error.IsEmpty(); }
+    const FLDCombatHit& Push=*Impact.Push;
+    if (Push.BaseP2<=0 && Push.ADRatioBp<=0 && Push.APRatioBp<=0) { return true; }
+    // The skill's own damage package at the amp's share (no on-hit, no riders, not a flight itself: it is not amplified again).
+    FLDCombatHit Crash;
+    Crash.HitId=FGuid::NewGuid();
+    Crash.EffectId=Impact.EffectId;
+    Crash.Target=Target;
+    Crash.SourceBody=Impact.Holder;
+    Crash.SourceEntity=Impact.Holder.Victim.EntityId;
+    Crash.CreditOwner=Impact.CreditOwner;
+    Crash.Source=Impact.PushSource;
+    Crash.HitClass=ELDCombatHitClass::Ability;
+    Crash.BaseP2=Push.BaseP2;
+    Crash.ADRatioBp=Push.ADRatioBp;
+    Crash.APRatioBp=Push.APRatioBp;
+    Crash.SourceADP2=Push.SourceADP2;
+    Crash.SourceAPP2=Push.SourceAPP2;
+    Crash.PackageScaleBp=FlightBp;
+    Crash.bAddedDamage=true;
+    PendingHits.Add(MoveTemp(Crash));
+    LedgerCardTriggered(*Holder,FlightKey);
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_FLIGHT_CRASH target=%s holder=%s flown=%.0f share_bp=%lld"),*LDLog::Id(Target.Victim.EntityId),
+        *LDLog::Id(Impact.Holder.Victim.EntityId),FlownCm,FlightBp);
     return true;
 }
 
@@ -2157,7 +2204,11 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     if (!CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::KnockbackImpact,Impacts,Error)
         || !CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error))
     { return false; }
-    const bool bLibrary=Hit.KnockbackBodyStunMs>0 || Hit.KnockbackTransferBp>0 || Hit.KnockbackRebounds>0;
+    // Rule 1: a projectile_flight_amp or projectile_return on the pushing skill watches the flight of the body too.
+    TArray<FLDPassiveEffectRef> Flights;
+    if (!HostedOn(Holder->AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Hit.KnockbackSource,Flights,Error)) { return false; }
+    const bool bLibrary=Hit.KnockbackBodyStunMs>0 || Hit.KnockbackTransferBp>0 || Hit.KnockbackRebounds>0 || Hit.bKnockbackReturn
+        || !Flights.IsEmpty();
     if (Impacts.IsEmpty() && Trains.IsEmpty() && Hit.KnockbackWallStunMs<=0 && Hit.KnockbackImpactP2<=0 && !bLibrary) { return true; }
     FLDCombatKnockbackImpact& Impact=Body.PendingImpact.Emplace();
     Impact.WallStunMs=Hit.KnockbackWallStunMs;
@@ -2172,12 +2223,10 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     Impact.HolderADP2=Holder->AttributeProjection.Final.ADP2;
     Impact.HolderAPP2=Holder->AttributeProjection.Final.APP2;
     Impact.bLibrary=bLibrary;
-    if (bLibrary)
-    {
-        Impact.Push=MakeShared<const FLDCombatHit>(Hit);
-        Impact.StartMs=NowMs;
-        Impact.PushCm=Hit.KnockbackCm;
-    }
+    Impact.StartMs=NowMs;
+    Impact.PushCm=Hit.KnockbackCm;
+    Impact.PriorFlownCm=Hit.KnockbackFlownCm;
+    if (bLibrary) { Impact.Push=MakeShared<const FLDCombatHit>(Hit); }
     if (!LDMatchLifecycle::AddDurationMs(NowMs,Hit.KnockbackMs,Impact.EndMs,Error)) { return false; }
     Movement->WatchKnockbackBlock();
     return true;
@@ -2258,16 +2307,25 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
             TOptional<ULDCharacterMovementComponent::FKnockbackBlock> Block;
             if (Movement) { Block=Movement->TakeKnockbackBlock(); }
             const FLDCombatKnockbackImpact Impact=Body.PendingImpact.GetValue();
-            if (Block.IsSet() || NowMs>=Impact.EndMs || !Movement)
+            const bool bEnded=Block.IsSet() || NowMs>=Impact.EndMs || !Movement;
+            if (bEnded)
             {
                 Body.PendingImpact.Reset();
                 if (Movement) { Movement->StopKnockbackWatch(); }
             }
+            // Rule 1: how far the body has flown in this push (earlier legs included).
+            const double LeftShare=FMath::Clamp(double(Impact.EndMs-NowMs)/double(FMath::Max<int64>(Impact.EndMs-Impact.StartMs,1)),0.,1.);
+            const double FlownCm=Impact.PriorFlownCm+Impact.PushCm*(1.-LeftShare);
+            // projectile_return: the push is over (a wall rebound hands its flight on and returns at its own end).
+            if (bEnded && Movement && Impact.Push && Impact.Push->bKnockbackReturn
+                && !(Block.IsSet() && !Block->bBody && Impact.Push->KnockbackRebounds>0)
+                && !ReturnPush(Body,*Actor,*Impact.Push,FlownCm,NowMs,Error)) { return false; }
             if (Block.IsSet())
             {
                 const ALDCharacter* Blocker=Cast<ALDCharacter>(Block->Blocker.Get());
                 if (Impact.bCardImpact && !ResolveKnockbackImpact(Body,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
                 if (Impact.bLibrary && !AnswerPushBlock(Body,*Actor,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
+                if (Impact.bLibrary && !QueueFlightCrash(Impact,SelfRef,FlownCm,Error)) { return false; }
                 if (!Block->bBody)
                 {
                     if (FLDBodyCombatState* Holder=FindBody(Impact.Holder); Holder && !Holder->bPendingDeath)
@@ -2311,6 +2369,8 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                     Crash.HitClass=ELDCombatHitClass::Ability;
                     Crash.BaseP2=Impact.ImpactP2;
                     Crash.bAddedDamage=true;
+                    // A projectile_flight_amp on the pushing skill counts the body's flight (HitFactors).
+                    Crash.FlightDistanceCm=FlownCm;
                     PendingHits.Add(MoveTemp(Crash));
                 }
                 if (!Block->bBody && Impact.WallStunMs>0)

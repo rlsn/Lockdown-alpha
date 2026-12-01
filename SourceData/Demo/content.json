@@ -4788,6 +4788,9 @@
           }
         }
       ],
+      "requires": [
+        "flies"
+      ],
       "exclusive": "return"
     },
     {
@@ -4839,12 +4842,23 @@
           "count": 2
         },
         {
+          "op": "push_rebound",
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.6
+          },
+          "count": 1
+        },
+        {
           "op": "craft_cost",
           "momentum": {
             "unit": "momentum",
             "value": 6
           }
         }
+      ],
+      "requires": [
+        "flies"
       ]
     },
     {
@@ -4879,6 +4893,9 @@
             "value": 6
           }
         }
+      ],
+      "requires": [
+        "flies"
       ]
     },
     {
@@ -8739,7 +8756,7 @@
       "name_key": "build_boomerang.name",
       "name_text": "回旋镖",
       "description_key": "build_boomerang.description",
-      "description_text": "飞行物飞到尽头后飞回你身边，回程再完整结算一次；每个技能只能装一张；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "飞到头再飞回来：飞行物飞回你身边并在回程再结算一次，被打飞的人飞回被打中的地方；每个技能只能装一张；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_boomerang"
     },
     {
@@ -8757,7 +8774,7 @@
       "name_key": "build_bouncy.name",
       "name_text": "弹弹乐",
       "description_key": "build_bouncy.description",
-      "description_text": "飞行物撞墙后反射继续飞，至多 [wall_bounce.count] 次；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "撞墙反弹：飞行物撞墙反射继续飞，至多 [wall_bounce.count] 次；被打飞的人撞墙弹回，再飞剩余距离的 [push_rebound.ratio]%；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_bouncy"
     },
     {
@@ -8766,7 +8783,7 @@
       "name_key": "build_let_fly.name",
       "name_text": "让子弹飞",
       "description_key": "build_let_fly.description",
-      "description_text": "飞行物每飞 [projectile_flight_amp.distance] 厘米，命中伤害 +[projectile_flight_amp.ratio]%，至多 +[projectile_flight_amp.secondary_ratio]%；回程与反射也算距离；消耗 +[craft_cost.amount] 劲。",
+      "description_text": "飞得越远，撞得越疼：每飞 [projectile_flight_amp.distance] 厘米 +[projectile_flight_amp.ratio]%，至多 +[projectile_flight_amp.secondary_ratio]%；飞行物加命中伤害，被打飞的人撞到东西时按这个比例吃一次这个技能的伤害；回程与反弹也算距离；消耗 +[craft_cost.amount] 劲。",
       "icon_id": "icon_build_let_fly"
     },
     {

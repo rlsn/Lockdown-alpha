@@ -157,6 +157,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     if (!LDCombatMechanics::KnockbackDirection(From,FootOf(Target),Yaw,Direction))
     { Error=TEXT("A knockback has no finite direction."); return false; }
     FLDCombatHit Hit=InHit;
+    // projectile_return: the body comes back to where this push first found it.
+    if (Hit.bKnockbackReturn && Hit.KnockbackReturnCm.IsZero()) { Hit.KnockbackReturnCm=FootOf(Target); }
     if (Hit.bKnockbackPull)
     {
         // M20: toward the origin, stopping KnockbackStopCm short of it; the time shrinks with a clamped distance.

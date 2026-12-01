@@ -248,6 +248,28 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         else { Bag.SlideLeftCm-=Step; }
         Bag.CentreCm=To;
         if (Blocker) { Blocker->Shape(Bag.CentreCm,FVector2D(1,0),Bag.BodyRadiusCm,Bag.BodyRadiusCm,ALDCombatBagBlocker::HeightCm); }
+        // Rule 3: a bag its owner's own hit slid settles its release on each legal body it runs into, once per slide, pushed
+        // away from the bag as its blast would.
+        if (Bag.bSlideSettles)
+        {
+            TArray<FLDCombatBodyRef> Met;
+            if (!CollectAreaTargets(Bag.CentreCm,Bag.BodyRadiusCm+40.,FindBody(Bag.Payload.SourceBody),Bag.Payload.SourceEntity,Met,Error))
+            { return false; }
+            for (const FLDCombatBodyRef& Ref : Met)
+            {
+                if (Bag.SlidePushed.Contains(Ref.Victim.EntityId)) { continue; }
+                Bag.SlidePushed.Add(Ref.Victim.EntityId);
+                FLDCombatHit Settle=Bag.Payload;
+                Settle.HitId=FGuid::NewGuid();
+                Settle.Target=Ref;
+                if (Settle.KnockbackCm>0 && (!Settle.bKnockbackPull || Settle.bKnockbackFromAnchor))
+                { Settle.bKnockbackFromAnchor=true; Settle.KnockbackAnchorCm=Bag.CentreCm-Bag.SlideDir*Bag.BodyRadiusCm; }
+                PendingHits.Add(MoveTemp(Settle));
+                UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_SETTLE t=%lld owner=%s target=%s"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
+                    *LDLog::Id(Ref.Victim.EntityId));
+            }
+            continue;
+        }
         // Each body the bag runs into is pushed on along its slide, once per slide.
         if (Bag.SlidePushCm<=0) { continue; }
         for (auto& Pair : Bodies)
@@ -314,6 +336,11 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
         FLDCombatHit Hand=Push;
         Hand.HitId=FGuid::NewGuid();
         Hand.Target={ToBody.Victim,ToBody.Identity};
+        // Rule 1: a rebound keeps the body's flight going (its distance, its return home); a body run into starts its own.
+        const bool bSame=&ToBody==&Body;
+        Hand.KnockbackFlownCm=bSame ? Impact.PriorFlownCm+(Impact.PushCm-LeftCm) : 0.;
+        Hand.bKnockbackReturn=bSame && Push.bKnockbackReturn;
+        if (!bSame) { Hand.KnockbackReturnCm=FVector::ZeroVector; }
         Hand.KnockbackMs=FMath::Max<int64>(1,int64(double(Push.KnockbackMs)*Distance/FMath::Max(Push.KnockbackCm,1.)));
         Hand.KnockbackCm=Distance;
         Hand.KnockbackSlideCm=0;
@@ -376,6 +403,32 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
         return HandOn(Actor,Body,Out.IsNearlyZero() ? -Way : Out,Distance,Push.KnockbackRebounds-1);
     }
     return true;
+}
+
+bool ALDCombatDirector::ReturnPush(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatHit& Push, double FlownCm, int64 NowMs,
+    FString& Error)
+{
+    if (Body.bPendingDeath || Push.KnockbackReturnCm.IsZero()) { return true; }
+    const FVector Foot=FootOf(Actor);
+    const FVector Home(Push.KnockbackReturnCm.X-Foot.X,Push.KnockbackReturnCm.Y-Foot.Y,0.);
+    const double Distance=Home.Size2D();
+    if (Distance<=10.) { return true; }
+    // The flight home at the push's own speed, with every push answer of its skill; it comes back once.
+    FLDCombatHit Back=Push;
+    Back.HitId=FGuid::NewGuid();
+    Back.Target={Body.Victim,Body.Identity};
+    Back.KnockbackMs=FMath::Max<int64>(1,int64(double(Push.KnockbackMs)*Distance/FMath::Max(Push.KnockbackCm,1.)));
+    Back.KnockbackCm=Distance;
+    Back.KnockbackSlideCm=0;
+    Back.bKnockbackPull=false;
+    Back.FlingCm=0;
+    Back.bKnockbackFromAnchor=true;
+    Back.KnockbackAnchorCm=Foot-Home.GetSafeNormal2D()*100.;
+    Back.bKnockbackReturn=false;
+    Back.KnockbackFlownCm=FlownCm;
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_RETURN t=%lld body=%s cm=%.0f flown=%.0f"),NowMs,*LDLog::Id(Body.Victim.EntityId),Distance,FlownCm);
+    bool bApplied=false;
+    return ApplyKnockback(Actor,Body,Back,NowMs,bApplied,Error);
 }
 
 bool ALDCombatDirector::StartTether(const FLDCombatHit& Hit, int64 NowMs)

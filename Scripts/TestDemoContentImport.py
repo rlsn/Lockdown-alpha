@@ -970,6 +970,8 @@ class DemoContentImport(unittest.TestCase):
                 self.add_craft_rows(data)
                 row = next(row for row in data["cards"] if row["id"] == "build_blaze")
                 row["effects"] = deepcopy(effects)
+                if {effect["op"] for effect in effects} & {"projectile_return", "wall_bounce", "projectile_flight_amp"}:
+                    row["requires"] = ["flies"]
                 next(row for row in data["display"] if row["id"] == "build_blaze")["description_text"] = "TEST ONLY 合成说明"
             return change
 
@@ -994,7 +996,7 @@ class DemoContentImport(unittest.TestCase):
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
                          [1, 291])
         self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
-        # Flight shape, return and wall bounces ride a flight; resistance and reflection ride any face.
+        # Flight shape rides a flight (return and wall bounces also carry a knocked body); resistance and reflection ride any face.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
         self.edit(build([damage, {"op": "flight", "speed_ratio": r(0.35), "radius_ratio": r(2.2)}, {"op": "projectile_return"},
                          {"op": "wall_bounce", "count": 2}, {"op": "displace_resist", "ratio": r(0.4), "duration": sec(3)},
