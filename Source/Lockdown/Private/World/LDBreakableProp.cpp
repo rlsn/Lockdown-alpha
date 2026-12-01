@@ -191,7 +191,7 @@ ALDBreakableProp* ALDBreakableProp::FindAt(UWorld& World, const FVector& Point)
 }
 
 ALDBreakableProp* ALDBreakableProp::FirstOnSegment(UWorld& World, const FVector& Start, const FVector& End,
-    double Padding, double& Fraction, bool bTraceHeight, const TSet<TWeakObjectPtr<ALDBreakableProp>>* Ignore)
+    double Padding, double& Fraction, bool bTraceHeight, const TSet<TWeakObjectPtr<ALDBreakableProp>>* Ignore, bool bPlanar)
 {
     Fraction = 1.;
     ALDBreakableProp* Best = nullptr;
@@ -199,7 +199,12 @@ ALDBreakableProp* ALDBreakableProp::FirstOnSegment(UWorld& World, const FVector&
     {
         if (It->IsBroken() || (Ignore && Ignore->Contains(*It))) { continue; }
         FBox Box = It->Bounds().ExpandBy(Padding);
-        if (!bTraceHeight)
+        if (bPlanar && !bTraceHeight)
+        {
+            Box.Min.Z = -UE_BIG_NUMBER;
+            Box.Max.Z = UE_BIG_NUMBER;
+        }
+        else if (!bTraceHeight)
         {
             Box.Min.Z -= 45.;
             Box.Max.Z += 35.;
