@@ -229,7 +229,7 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
             for (const FLDDemoCardDefinition& Card : C.Get().Cards)
             {
                 if (Card.Form != ELDCardForm::Build || !LDSkillCraft::Fits(Row.Target.Mode, Card)) { continue; }
-                // Up to three copies of one AP card outweigh the blank's adaptive package.
+                // Up to three copies of one AP card: the face's own skill power follows the build's lean, so the cards must lean.
                 for (uint16 Copies = 1; Copies <= 3 && !bFound; ++Copies)
                 {
                     FLDOpponentSelf Try;
@@ -246,6 +246,8 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
                     if (!LDOpponentPolicy::EffectiveActive(Try, Try.Actives[0], C, Terms, Error)) { continue; }
                     int64 AP = 0, AD = 0;
                     for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { AP += Effect.APRatioBp; AD += Effect.ADRatioBp; }
+                    for (const FLDDemoEffectDefinition& Effect : Row.Values.Effects)
+                    { AP -= Effect.GetOp() == ELDDemoEffectOp::Damage ? Effect.APRatioBp : 0; }
                     if (AP > AD) { ApSelf = Try; bFound = true; }
                 }
                 if (bFound) { break; }

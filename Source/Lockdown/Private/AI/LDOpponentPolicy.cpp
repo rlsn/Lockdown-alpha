@@ -1825,7 +1825,8 @@ void ApplyGoalStat(const FLDBreakoutPreset* Preset, const FLDDemoContentSnapshot
 }
 
 // The own allocated points per stat (design order), whether AllocatePoints/WantsRespec treat each as build-relevant,
-// and the primary + secondary 18-point keystone targets. Accounts for the composed Q/W/E ratios and
+// and the primary + secondary 18-point keystone targets. Accounts for the composed Q/W/E ratios (a face's own skill power
+// follows the build's lean), and
 // basic-attack/attack-speed/crit/mobility card & skill vocabulary, without excluding StatAgility.
 bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, TArray<int64>& OutPoints,
     TArray<bool>& OutRelevant, int32& OutPrimaryKeystone, int32& OutSecondaryKeystone, FString& Error)
@@ -1841,6 +1842,7 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         return false;
     }
     const TArray<const FLDDemoStatDefinition*> StatOrder = Content.StatsInDesignOrder();
+    int64 ExistingStrength = 0, ExistingBrains = 0;
     for (int32 Index = 0; Index < StatOrder.Num(); ++Index)
     {
         const FLDDemoStatDefinition& Stat = *StatOrder[Index];
@@ -1852,6 +1854,8 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         }
         const int64 Pts = Self.StatPoints[Index].Points;
         OutPoints.Add(Pts);
+        if (Stat.GetNativeId() == ELDDemoStatId::StatStrength) { ExistingStrength = Pts; }
+        else if (Stat.GetNativeId() == ELDDemoStatId::StatBrains) { ExistingBrains = Pts; }
     }
 
     constexpr uint32 BasicSpeedCritVocab = (1u << uint32(ELDCardVocab::BasicHit))
@@ -1861,16 +1865,22 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     constexpr uint32 MobilityVocab = (1u << uint32(ELDCardVocab::Dash))
         | (1u << uint32(ELDCardVocab::DashContact))
         | (1u << uint32(ELDCardVocab::MoveSpeed));
+    constexpr uint32 CastElementVocab = (1u << uint32(ELDCardVocab::Reaction))
+        | (1u << uint32(ELDCardVocab::Element))
+        | (1u << uint32(ELDCardVocab::SkillCast));
     constexpr uint32 SurvivalHPVocab = (1u << uint32(ELDCardVocab::MaxHP))
         | (1u << uint32(ELDCardVocab::Heal))
         | (1u << uint32(ELDCardVocab::Shield));
 
     int64 ADWeight = 0;
     int64 APWeight = 0;
+    // The crafted faces' own skill power: every delivery has it, so it says nothing about the build's lean.
+    int64 FaceWeight = 0;
     int64 AgilityWeight = 0;
     int64 PhysiqueWeight = 2000;
     int64 SkinWeight = 1500;
     int32 BasicCardCount = 0;
+    int32 CastCardCount = 0;
 
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
@@ -1887,6 +1897,10 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         if ((Card->VocabMask & MobilityVocab) != 0)
         {
             AgilityWeight += 2500;
+        }
+        if ((Card->VocabMask & CastElementVocab) != 0)
+        {
+            ++CastCardCount;
         }
         if ((Card->VocabMask & SurvivalHPVocab) != 0)
         {
@@ -1908,10 +1922,20 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
             return false;
         }
         const uint32 ActiveVocab = Terms.VocabMask;
+        int64 FaceAP = 0, DamageAP = 0;
+        const FLDDemoAbilityDefinition* Face = nullptr;
+        if (Catalog.FindAbility(Active.DefinitionId, Face, Error) && Face)
+        {
+            for (const FLDDemoEffectDefinition& Effect : Face->Values.Effects)
+            {
+                FaceAP += Effect.GetOp() == ELDDemoEffectOp::Damage ? Effect.APRatioBp : 0;
+            }
+        }
         for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
         {
             ADWeight += Effect.ADRatioBp;
             APWeight += Effect.APRatioBp;
+            DamageAP += Effect.GetOp() == ELDDemoEffectOp::Damage ? Effect.APRatioBp : 0;
             PhysiqueWeight += Effect.MaxHPRatioBp;
             SkinWeight += Effect.ArmorRatioBp;
             const ELDDemoEffectOp Op = Effect.GetOp();
@@ -1926,6 +1950,17 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
             AgilityWeight += 3000;
             ADWeight += 1500;
         }
+        const int64 FaceShare = FMath::Min(FaceAP, DamageAP);
+        APWeight -= FaceShare;
+        FaceWeight += FaceShare;
+    }
+
+    if (FaceWeight > 0)
+    {
+        const bool bPreferAP = APWeight > ADWeight
+            || (APWeight == ADWeight && (ExistingBrains > ExistingStrength || (CastCardCount > BasicCardCount && ExistingStrength == 0)));
+        if (bPreferAP) { APWeight += FaceWeight; }
+        else { ADWeight += FaceWeight; }
     }
 
     const int64 EffectiveStrengthWeight = ADWeight > 0 ? ADWeight

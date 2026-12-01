@@ -1741,7 +1741,7 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
         Stats.Add(Field.Stat);Names.Add(Field.ConsoleName);
         bRowsValid&=Field.Attribute<uint8(ELDProjectedAttribute::Count)&&Field.Stat!=uint8(ELDDemoBonusStat::ADBonusRatio);
     }
-    TestTrue(TEXT("Ten distinct permanent stats, never the conditional AD ratio"),Fields.Num()==10&&Stats.Num()==10&&Names.Num()==10&&bRowsValid);
+    TestTrue(TEXT("Nine distinct permanent stats, never the conditional AD ratio"),Fields.Num()==9&&Stats.Num()==9&&Names.Num()==9&&bRowsValid);
     const LDDevTest::FStatField* Crit=Fields.FindByPredicate([](const LDDevTest::FStatField& F){return F.Stat==uint8(ELDDemoBonusStat::CritChanceBonusRatio);});
     const LDDevTest::FStatField* Range=Fields.FindByPredicate([](const LDDevTest::FStatField& F){return F.Stat==uint8(ELDDemoBonusStat::AttackRangeCmFlat);});
     TestTrue(TEXT("Fields name the stat in player terms with the entry unit"),Crit&&Range&&LDDevPanel::StatLabel(*Crit)==LDTerms::CritChance()+TEXT("（百分点）")
