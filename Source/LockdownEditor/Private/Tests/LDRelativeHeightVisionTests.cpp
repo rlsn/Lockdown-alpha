@@ -126,6 +126,10 @@ bool FLDRelativeHeightVision::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A wall on the platform binds"),Bind())) { return false; }
     TestEqual(TEXT("A low flight never passes under a wall on a platform"),
         Sight.TraceReach(FVector(400,0,0),FVector(1400,0,0)),ELDSightResult::Blocked);
+    TestEqual(TEXT("A short low flight step still meets the platform wall"),
+        Sight.TraceReach(FVector(800,0,0),FVector(900,0,0),nullptr,true),ELDSightResult::Blocked);
+    TestEqual(TEXT("The struck prop never blocks its own reach"),
+        Sight.TraceReach(FVector(400,0,0),FVector(1400,0,0),PlateauWall),ELDSightResult::Visible);
     PlateauWall->Destroy();
     Wall->SetActorEnableCollision(true);
     Wall->Tags.Add(TEXT("NoViewBlock"));

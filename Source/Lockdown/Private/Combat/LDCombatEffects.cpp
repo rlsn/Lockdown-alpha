@@ -44,7 +44,7 @@ namespace LDCombatEffectsDetail
     ESegmentSight TraceSegment(const ALDVisionDirector& Vision, const FLDWorldRevision& WorldRevision,
         const FVector& From, const FVector& To)
     {
-        switch (Vision.TraceReach(From,To,WorldRevision))
+        switch (Vision.TraceReach(From,To,WorldRevision,nullptr,true))
         {
         case ELDSightResult::Visible: return ESegmentSight::Clear;
         case ELDSightResult::Blocked:
