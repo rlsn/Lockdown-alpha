@@ -121,6 +121,30 @@
       "unit": "ratio",
       "value": 0.04
     },
+    "SKILL.NonAttackCostRatio": {
+      "unit": "ratio",
+      "value": 0.6
+    },
+    "SKILL.NonAttackUnitRangeRatio": {
+      "unit": "ratio",
+      "value": 0.3
+    },
+    "SKILL.NonAttackDirectionRangeRatio": {
+      "unit": "ratio",
+      "value": 0.25
+    },
+    "SKILL.NonAttackDirectionSpeedRatio": {
+      "unit": "ratio",
+      "value": 0.6
+    },
+    "SKILL.NonAttackGroundAreaRatio": {
+      "unit": "ratio",
+      "value": 0.35
+    },
+    "SKILL.NonAttackSelfGainRatio": {
+      "unit": "ratio",
+      "value": 0.35
+    },
     "SKILL.CooldownFloorSec": {
       "unit": "s",
       "value": 0.3
@@ -4871,28 +4895,6 @@
       "exclusive": "pay"
     },
     {
-      "id": "build_no_hit",
-      "form": "build",
-      "type": "modify",
-      "vocab": [
-        "skill_cast"
-      ],
-      "effects": [
-        {
-          "op": "no_damage",
-          "cost_ratio": {
-            "unit": "ratio",
-            "value": 0.6
-          },
-          "cooldown_cut": {
-            "unit": "s",
-            "value": 1.5
-          }
-        }
-      ],
-      "exclusive": "no_damage"
-    },
-    {
       "id": "card_fist_skill",
       "form": "body",
       "type": "modify",
@@ -8690,15 +8692,6 @@
       "description_key": "build_all_in.description",
       "description_text": "释放时付光劲条，效果按花掉的劲与原劲耗之比放大，至多 [all_in.multiplier]%；每个技能只能有一种支付方式。",
       "icon_id": "icon_build_all_in"
-    },
-    {
-      "id": "build_no_hit",
-      "namespace": "DemoContent",
-      "name_key": "build_no_hit.name",
-      "name_text": "不打人",
-      "description_key": "build_no_hit.description",
-      "description_text": "这个技能不再造成伤害，命中和附带效果照常；它付的劲或生命变为 [no_damage.ratio]%，冷却 -[no_damage.refund] 秒；每个技能只能装一张。",
-      "icon_id": "icon_build_no_hit"
     },
     {
       "id": "card_fist_skill",

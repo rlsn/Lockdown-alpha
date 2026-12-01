@@ -132,7 +132,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_double_stall", ELDDemoCardId, BuildDoubleStall),
     DEMO_ID("cards", "build_hit_back", ELDDemoCardId, BuildHitBack),
     DEMO_ID("cards", "build_all_in", ELDDemoCardId, BuildAllIn),
-    DEMO_ID("cards", "build_no_hit", ELDDemoCardId, BuildNoHit),
     DEMO_ID("cards", "card_fist_skill", ELDDemoCardId, CardFistSkill),
     DEMO_ID("cards", "card_tough_skin", ELDDemoCardId, CardToughSkin),
     DEMO_ID("cards", "build_ice", ELDDemoCardId, BuildIce),
@@ -321,7 +320,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "hp_damage", ELDDemoEffectOp, HpDamage),
     DEMO_ID("effect_ops", "hit_refund", ELDDemoEffectOp, HitRefund),
     DEMO_ID("effect_ops", "stat_scale", ELDDemoEffectOp, StatScale),
-    DEMO_ID("effect_ops", "no_damage", ELDDemoEffectOp, NoDamage),
     DEMO_ID("effect_ops", "flight", ELDDemoEffectOp, Flight),
     DEMO_ID("effect_ops", "projectile_return", ELDDemoEffectOp, ProjectileReturn),
     DEMO_ID("effect_ops", "wall_bounce", ELDDemoEffectOp, WallBounce),
@@ -412,8 +410,8 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredStatuses[] = {{7, 8}, {11, 11}, {15, 19}, {21, 24}, {28, 29}, {33, 33}};
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
         {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
-        {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {374, 374}};
-    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {306, 306}};
+        {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {368, 368}, {374, 374}};
+    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {306, 306}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
         {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("statuses"), RetiredStatuses},
@@ -833,6 +831,12 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("STAT.CooldownHaste.Base"), TEXT("points"), TEXT("p2"), &P.CooldownHasteBaseP2, 0, MAX_int64},
         {TEXT("STAT.CooldownHaste.Max"), TEXT("points"), TEXT("p2"), &P.CooldownHasteMaxP2, 0, MAX_int64},
         {TEXT("SKILL.GrowthPerLevel"), TEXT("ratio"), TEXT("bp"), &P.SkillGrowthPerLevelBp, 0, 10000},
+        {TEXT("SKILL.NonAttackCostRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.CostBp, 1, 10000},
+        {TEXT("SKILL.NonAttackUnitRangeRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.UnitRangeBp, 0, 10000},
+        {TEXT("SKILL.NonAttackDirectionRangeRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.DirectionRangeBp, 0, 10000},
+        {TEXT("SKILL.NonAttackDirectionSpeedRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.DirectionSpeedBp, 0, 10000},
+        {TEXT("SKILL.NonAttackGroundAreaRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.GroundAreaBp, 0, 10000},
+        {TEXT("SKILL.NonAttackSelfGainRatio"), TEXT("ratio"), TEXT("bp"), &P.NonAttack.SelfGainBp, 0, 10000},
         {TEXT("UNIT.BasicAttackWindupSec"), TEXT("ms"), TEXT("ms"), &P.BasicAttackWindupMs, 1, MAX_int64},
         {TEXT("CAPTURE.SpraySec"), TEXT("ms"), TEXT("ms"), &P.CaptureSprayMs, 1, MAX_int64},
         {TEXT("VISION.SightGraceSec"), TEXT("ms"), TEXT("ms"), &P.VisionSightGraceMs, 1, MAX_int64},
@@ -1441,7 +1445,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::ShortHpCost) |
     OpBit(ELDDemoEffectOp::ArmorToAd) |
     OpBit(ELDDemoEffectOp::HitRefund) |
-    OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::NoDamage) | OpBit(ELDDemoEffectOp::Flight) |
+    OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::Flight) |
     OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce) | OpBit(ELDDemoEffectOp::ReflectStance) |
     OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::ZoneSteady) |
     OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::ControlRebound) | OpBit(ELDDemoEffectOp::AllIn) |
@@ -1462,7 +1466,6 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::SkillGrowth) | OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::ReactionHaste)
     | OpBit(ELDDemoEffectOp::FuelTheFire) | OpBit(ELDDemoEffectOp::DeliveryAmp) | OpBit(ELDDemoEffectOp::EffectAmp)
     | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale)
-    | OpBit(ELDDemoEffectOp::NoDamage)
     // Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
     | OpBit(ELDDemoEffectOp::ElementDuration) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::ReactionFactor)
     | OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::DoubleStall)
@@ -1994,12 +1997,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         Out.ScaleTerm = uint8(TermIndex);
         break;
     }
-    case ELDDemoEffectOp::NoDamage:
-        // A support build card: its skill deals no damage; the momentum it pays is scaled by RatioBp and its cooldown cut by
-        // AmountMs.
-        if (!F.Fixed(TEXT("cost_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || !OptionalFixed(F, TEXT("cooldown_cut"), TEXT("ms"), TEXT("ms"), Out.AmountMs, 1)) { return false; }
-        break;
     case ELDDemoEffectOp::Bleed:
         // A damage over time on the struck body: base + AD share in total, over Count ticks every IntervalMs.
         if (!F.Fixed(TEXT("base"), TEXT("points"), TEXT("p2"), Out.BaseP2, 0)

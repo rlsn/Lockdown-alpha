@@ -82,9 +82,10 @@ public:
     void AllocationApplied(const FLDBuildReceipt& Receipt);
     // The pointer's parts. Host is a row (LDHUD::EStorageColumn) or a batch's place in the shown order; Index a card, option,
     // delivery, stat or shop item.
-    // Index of a Tab is its ETab; of a More (+N) its strip group; of a Page the step (-1, +1).
+    // Index of a Tab is its ETab; of a More (+N) its strip group; of a Page the step (-1, +1). Toggle: the detail's
+    // 攻击/非攻击 tile of its Q/W/E host.
     enum class EHit : uint8 { None, Batch, Option, Reroll, Stash, Tab, Hand, Row, Delivery, Installed, Stat, Respec, Shop,
-        ShopRefresh, Chip, Mark, Sell, Trade, More, Page };
+        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle };
     // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, show a
     // tab and fold a batch open or shut.
     void PinHover(EHit Kind,int32 Host,int32 Index);

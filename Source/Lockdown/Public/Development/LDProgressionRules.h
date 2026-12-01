@@ -12,12 +12,15 @@ struct FLDDemoContentDefinitions;
 
 // #198 persistent contender build owned by ALDDevelopmentDirector (PEE §3). Level is stored once here; points are
 // derived from the level and XP (LDProgression::EarnedPoints), only their allocation is stored.
-// The crafted delivery row a Q/W/E slot holds (LDProgression::CraftedSlot).
+// The crafted delivery row a Q/W/E slot holds (LDProgression::CraftedSlot) and the slot's 攻击/非攻击 toggle.
 struct FLDLearnedActive
 {
     FName Id;
     // 0 = Q, 1 = W, 2 = E.
     uint8 Slot = 0;
+    // 非攻击 (LDProgression::ApplySetNonAttack): the slot's skill deals no direct damage and takes its delivery's
+    // compensation (LDSkillCraft::ApplyNonAttack/AddNonAttack). It stays with the slot when the delivery changes.
+    bool bNonAttack = false;
 };
 
 // Spec §6.1: where an installed card sits (Kind None = in the library): one learned skill (by id), the D dash or the body
@@ -219,7 +222,7 @@ namespace LDProgression
     // the death wait (FieldBuild for a living contender). PhaseClosed or LifePhaseChanged otherwise.
     LOCKDOWN_API ELDGrowthReason LearnGate(const FBuildContext& Context);
     // The legality matrix of one command kind (GROWTH_TRANSACTIONS). AllocatePoints is open in Live, Rest and RestLocked,
-    // alive or dead; SetDelivery and the card commands follow LearnGate. The rest shop and Respec keep the rest window:
+    // alive or dead; SetDelivery, SetNonAttack and the card commands follow LearnGate. The rest shop and Respec keep the rest window:
     // NotRestWindow on the field, BuildLocked in RestLocked and Dead for a dead contender. Closed: PhaseClosed. The retired
     // kinds (the fixed actives' offers, blueprints and ranks) are CommandRetired.
     LOCKDOWN_API ELDGrowthReason CommandGate(ELDBuildCommandKind Kind, const FBuildContext& Context);
@@ -246,6 +249,14 @@ namespace LDProgression
     LOCKDOWN_API ELDGrowthReason ApplySetDelivery(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         uint8 Slot, FName Delivery, const FBuildContext& Context, FLDGrowthBuild& Out, FName& OutReplaced,
         TArray<uint16>& OutReclaimed);
+    // SetNonAttack: Slot's toggle to bNonAttack (the same gate as SetDelivery). To 非攻击, the cards on the slot's skill that
+    // require the damage term go back to the library, from the last one that followed (OutReclaimed); back to 攻击 nothing is
+    // reclaimed, and a skill whose cards would then cost more than a full bar is refused (InvalidOption). InvalidRequest for a
+    // slot outside 0..2, SlotLocked for a locked slot, InvalidOption when the slot already holds that toggle.
+    LOCKDOWN_API ELDGrowthReason ApplySetNonAttack(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+        uint8 Slot, bool bNonAttack, const FBuildContext& Context, FLDGrowthBuild& Out, TArray<uint16>& OutReclaimed);
+    // Whether the learned skill Active of Build sits in a 非攻击 slot.
+    LOCKDOWN_API bool IsNonAttack(const FLDGrowthBuild& Build, FName Active);
 
     // Unspent points allocated across the stats in one step: one count per stat (design order) summing to at least one and at
     // most the unspent points (NotEnoughPoints), gated by CommandGate.

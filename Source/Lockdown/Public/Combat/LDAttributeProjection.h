@@ -60,6 +60,8 @@ struct FLDAttributeBuildValues
     // projected resistance into the Cards term of max HP; every card is listed in FLDAttributeProjection::InstalledCards for
     // Combat's handlers.
     TArray<FLDInstalledCardValue> Cards;
+    // The learned Q/W/E skills set to 非攻击 (FLDLearnedActiveValue::bNonAttack), copied to the projection for Combat.
+    TArray<FName> NonAttackActives;
     // The match growth of grow cards (Y19 max HP, Y20 attack and power, Y21 resistance), owned by Combat like DevBonuses:
     // one nonnegative flat term per stat, added to the Cards term.
     TArray<FLDDemoStatBonus> CardGrowth;
@@ -156,6 +158,8 @@ struct FLDAttributeProjection
     FLDDemoRational AttackSpeedCap;
     // Every installed card, sorted by serial.
     TArray<FLDInstalledCardTerm> InstalledCards;
+    // The learned skills set to 非攻击 (LDSkillCraft::Compose applies ApplyNonAttack to them).
+    TArray<FName> NonAttackActives;
 };
 
 struct FLDAttributeProjectionResult

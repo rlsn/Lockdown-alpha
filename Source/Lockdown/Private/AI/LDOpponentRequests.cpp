@@ -208,6 +208,15 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
         Out.Slot = Intent.Slot;
         break;
     }
+    case ELDOpponentBuildKind::SetNonAttack:
+        if (Intent.Slot > 2 || !Progression.Actives.ContainsByPredicate([&Intent](const FLDActiveSlotView& Active) { return Active.Slot == Intent.Slot; }))
+        {
+            return Fail(Error, TEXT("The toggle names no held slot."));
+        }
+        Out.Kind = ELDBuildCommandKind::SetNonAttack;
+        Out.Slot = Intent.Slot;
+        Out.bNonAttack = Intent.bNonAttack;
+        break;
     case ELDOpponentBuildKind::AllocatePoints:
     {
         int64 Total = 0;

@@ -75,15 +75,9 @@ namespace LDSkillCraftDetail
     }
 }
 
-// no_damage (a support card): every damage component and health share of the skill is zeroed (its hits still land
-// with their other effects), its momentum is scaled and its cooldown cut.
-void LDSkillCraft::ApplySupport(FLDDemoAbilityValues& Values)
+void LDSkillCraft::ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDDemoAbilityValues& Values)
 {
-    const FLDDemoEffectDefinition* Support=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Row)
-    { return Row.GetOp()==ELDDemoEffectOp::NoDamage; });
-    if (!Support) { return; }
-    Values.MomentumCostP2=LDSkillCraftDetail::ScaleCost(Values.MomentumCostP2,Support->RatioBp);
-    Values.CooldownMs=FMath::Max<int64>(0,Values.CooldownMs-Support->AmountMs);
+    Values.MomentumCostP2=LDSkillCraftDetail::ScaleCost(Values.MomentumCostP2,Parameters.CostBp);
     for (FLDDemoEffectDefinition& Row : Values.Effects)
     {
         switch (Row.GetOp())
@@ -94,6 +88,24 @@ void LDSkillCraft::ApplySupport(FLDDemoAbilityValues& Values)
             break;
         default: break;
         }
+    }
+}
+
+void LDSkillCraft::AddNonAttack(const FLDDemoNonAttackParameters& Parameters, ELDDemoTargetMode Mode, FLDSkillPassiveTerms& Terms)
+{
+    switch (Mode)
+    {
+    case ELDDemoTargetMode::Unit: Terms.ReachBp+=Parameters.UnitRangeBp; break;
+    case ELDDemoTargetMode::DirectionProjectile:
+        Terms.ReachBp+=Parameters.DirectionRangeBp;
+        Terms.FlightBp+=Parameters.DirectionSpeedBp;
+        break;
+    case ELDDemoTargetMode::GroundPoint: Terms.AreaBp+=Parameters.GroundAreaBp; break;
+    case ELDDemoTargetMode::Self:
+        Terms.RestoreBp+=Parameters.SelfGainBp;
+        Terms.BuffBp+=Parameters.SelfGainBp;
+        break;
+    default: break;
     }
 }
 
@@ -264,27 +276,23 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
 }
 
 uint16 LDSkillCraft::Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
-    TConstArrayView<const FLDDemoCardDefinition*> Cards)
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack)
 {
     uint16 Out=Clauses(Mode,Blank.Effects);
-    bool bSupport=false;
     for (const FLDDemoCardDefinition* Card : Cards)
     {
-        if (!Card) { continue; }
-        Out|=Clauses(Mode,Card->Effects);
-        bSupport=bSupport || Card->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
-        { return Effect.GetOp()==ELDDemoEffectOp::NoDamage; });
+        if (Card) { Out|=Clauses(Mode,Card->Effects); }
     }
-    // A support skill (no_damage) deals no damage: a card requiring damage cannot share it.
-    if (bSupport) { Out&=~uint16(1u<<uint8(ELDSkillClause::Damage)); }
+    // A 非攻击 skill deals no direct damage: a card requiring damage cannot sit on it.
+    if (bNonAttack) { Out&=~uint16(1u<<uint8(ELDSkillClause::Damage)); }
     return Out;
 }
 
 bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
-    TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard)
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack)
 {
     OutCard=INDEX_NONE;
-    const uint16 Provided=LDSkillCraft::Provided(Mode,Blank,Cards);
+    const uint16 Provided=LDSkillCraft::Provided(Mode,Blank,Cards,bNonAttack);
     TSet<FName> Keys;
     for (int32 Index=0; Index<Cards.Num(); ++Index)
     {
@@ -363,6 +371,13 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
         case ELDDemoEffectOp::Shield: case ELDDemoEffectOp::Heal:
             for (int64* Amount : {&Effect.BaseP2,&Effect.ADRatioBp,&Effect.APRatioBp,&Effect.MaxHPRatioBp,&Effect.ResistRatioBp})
             { *Amount=Grow(*Amount,Terms.RestoreBp); }
+            break;
+        case ELDDemoEffectOp::SelfBuff:
+            for (FLDDemoStatBonus& Stat : Effect.Stats)
+            {
+                Stat.Amount=Grow(Stat.Amount,Terms.BuffBp);
+                GrowCm(Stat.Cm,Terms.BuffBp);
+            }
             break;
         default: break;
         }
@@ -460,7 +475,7 @@ const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemo
 }
 
 bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
-    int64 MaxMomentumP2, int64& OutCostP2)
+    int64 MaxMomentumP2, int64& OutCostP2, int64 CostShareBp)
 {
     using namespace LDSkillCraftDetail;
     OutCostP2=Blank.MomentumCostP2;
@@ -491,14 +506,8 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
             }
         }
     }
-    // no_damage: the cost share of the support card (the lowest when copies differ).
-    int64 SupportBp=10000;
-    for (const FLDDemoCardDefinition* Card : Cards)
-    {
-        for (const FLDDemoEffectDefinition& Effect : Card->Effects)
-        { if (Effect.GetOp()==ELDDemoEffectOp::NoDamage) { SupportBp=FMath::Min(SupportBp,Effect.RatioBp); } }
-    }
-    if (SupportBp<10000) { OutCostP2=ScaleCost(OutCostP2,SupportBp); }
+    // A 非攻击 slot pays its share of the bound cost (ApplyNonAttack).
+    if (CostShareBp!=10000) { OutCostP2=ScaleCost(OutCostP2,CostShareBp); }
     if (!CostDeltas.IsEmpty())
     {
         int64 CostBp=10000;
@@ -583,15 +592,6 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                     return false;
                 }
             }
-            continue;
-        }
-        if (Op==ELDDemoEffectOp::NoDamage)
-        {
-            // A support card (one per skill): the lowest cost share, the cuts add; Compose applies it after every card.
-            bool bSupport=false;
-            FLDDemoEffectDefinition& Support=FindOrAdd(Values,Op,bSupport);
-            Support.RatioBp=bSupport ? Effect.RatioBp : FMath::Min(Support.RatioBp,Effect.RatioBp);
-            if (!AddInto(Support.AmountMs,Effect.AmountMs)) { Error=TEXT("A support card's cooldown cut overflows."); return false; }
             continue;
         }
         // Workshop modifiers (reshape, cooldown_cost, hp_cost, skill_lifesteal ...) are read from the installed cards by
@@ -924,6 +924,6 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
             return false;
         }
     }
-    ApplySupport(Values);
+    if (Projection.NonAttackActives.Contains(Active)) { ApplyNonAttack(Content.Get().Parameters.NonAttack,Values); }
     return true;
 }

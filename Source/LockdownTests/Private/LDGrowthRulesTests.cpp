@@ -194,6 +194,8 @@ bool GrowthTestRunWire(FAutomationTestBase& Test)
         [](FLDBuildCommand& Mutated) { Mutated.Element = ELDDemoElement::Fire; });
     bGood &= GrowthTestTermsDiffer(Test, BuildFamily, TEXT("ReplacingSerial"), Build,
         [](FLDBuildCommand& Mutated) { Mutated.ReplacingSerial = 2; });
+    bGood &= GrowthTestTermsDiffer(Test, BuildFamily, TEXT("bNonAttack"), Build,
+        [](FLDBuildCommand& Mutated) { Mutated.bNonAttack = true; });
     // Client-sent enums are whitelisted, never mapped to a neighbour.
     for (const ELDBuildCommandKind Kind : {ELDBuildCommandKind::ActiveChoice, ELDBuildCommandKind::LearnBlueprint,
         ELDBuildCommandKind::AllocatePoints, ELDBuildCommandKind::ShopBuy, ELDBuildCommandKind::ShopRefresh,
@@ -202,7 +204,7 @@ bool GrowthTestRunWire(FAutomationTestBase& Test)
         ELDBuildCommandKind::FinalMod, ELDBuildCommandKind::RankUpSkill, ELDBuildCommandKind::PickCard, ELDBuildCommandKind::SkipCards,
         ELDBuildCommandKind::RerollCards, ELDBuildCommandKind::InstallCard, ELDBuildCommandKind::UninstallCard,
         ELDBuildCommandKind::SellBlueprint, ELDBuildCommandKind::SetDelivery, ELDBuildCommandKind::SellCard,
-        ELDBuildCommandKind::TradeCards})
+        ELDBuildCommandKind::TradeCards, ELDBuildCommandKind::SetNonAttack})
     {
         bGood &= Test.TestTrue(FString::Printf(TEXT("Build kind %u is known"), uint32(Kind)), LDGrowthWire::IsKnownBuildKind(Kind));
     }
@@ -214,8 +216,8 @@ bool GrowthTestRunWire(FAutomationTestBase& Test)
         bGood &= Test.TestTrue(FString::Printf(TEXT("Build kind %u is retired"), uint32(Kind)), LDGrowthWire::IsRetiredBuildKind(Kind));
     }
     bGood &= Test.TestFalse(TEXT("A live kind is not retired"), LDGrowthWire::IsRetiredBuildKind(ELDBuildCommandKind::SetDelivery));
-    // 10-13, 24 and 25 are the retired component commands, 20 the retired skill merchant; 36-39 are the shop's, 40 is SetDelivery, 41-42 sell and trade cards, 43 is unused.
-    for (const uint8 Unknown : {uint8(0), uint8(4), uint8(9), uint8(10), uint8(13), uint8(20), uint8(24), uint8(25), uint8(43), uint8(255)})
+    // 10-13, 24 and 25 are the retired component commands, 20 the retired skill merchant; 36-39 are the shop's, 40 is SetDelivery, 41-42 sell and trade cards, 43 SetNonAttack, 44 is unused.
+    for (const uint8 Unknown : {uint8(0), uint8(4), uint8(9), uint8(10), uint8(13), uint8(20), uint8(24), uint8(25), uint8(44), uint8(255)})
     {
         bGood &= Test.TestFalse(FString::Printf(TEXT("Build kind %u is refused"), uint32(Unknown)),
             LDGrowthWire::IsKnownBuildKind(static_cast<ELDBuildCommandKind>(Unknown)));
@@ -947,8 +949,8 @@ bool GrowthTestRunBuildRules(FAutomationTestBase& Test)
     {
         bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Learning, %s"), Row.What), LDProgression::LearnGate(*Row.Context), Row.Build);
         bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Installing, %s"), Row.What), LDProgression::InstallGate(*Row.Context), Row.Build);
-        for (const EKind Kind : {EKind::SetDelivery, EKind::PickCard, EKind::SkipCards, EKind::RerollCards, EKind::InstallCard,
-            EKind::UninstallCard})
+        for (const EKind Kind : {EKind::SetDelivery, EKind::SetNonAttack, EKind::PickCard, EKind::SkipCards, EKind::RerollCards,
+            EKind::InstallCard, EKind::UninstallCard})
         {
             bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Build kind %d, %s"), int32(Kind), Row.What),
                 LDProgression::CommandGate(Kind, *Row.Context), Row.Build);
@@ -2934,6 +2936,96 @@ bool FLDGrowthDeliveryDefaultTest::RunTest(const FString& Parameters)
     bGood &= GrowthTestReason(*this, TEXT("Opening the slots of R1"), LDProgression::OpenSlots(Content, Early), ELDGrowthReason::None);
     bGood &= TestTrue(TEXT("R1 opens Q and W, not E"),
         Early.Actives.Num() == 2 && Early.Actives[0].Id == QTargeted && Early.Actives[1].Id == WGround);
+    return bGood;
+}
+
+// 攻击/非攻击 (SetNonAttack): the same gate as SetDelivery; to 非攻击 the cards that need the damage term go back to the library
+// and no longer install on the slot, the others stay; back to 攻击 nothing goes back and they install again. The toggle stays
+// with the slot when its delivery changes, reaches Combat's build input, and a change of it touches a skill winding up.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthDeliveryNonAttackTest, "Lockdown.Rules.Growth.Delivery.NonAttack",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGrowthDeliveryNonAttackTest::RunTest(const FString& Parameters)
+{
+    using namespace GrowthDeliveryTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    const FName Brain(TEXT("build_quick_brain"));
+    FLDGrowthBuild Build = Holding(Content, 1, {{QTargeted, 0}});
+    FLDCardTarget OnQ;
+    OnQ.Kind = ELDCardTargetKind::Skill;
+    OnQ.Active = QTargeted;
+    bool bGood = true;
+    TArray<uint16> Serials;
+    for (const FName Card : {Blaze, Brain, Brain})
+    {
+        uint16 Serial = 0;
+        FLDGrowthBuild Installed;
+        bGood &= GrowthTestReason(*this, TEXT("A card goes into the library"), LDProgression::ReceiveCard(Content, Build, Card, 0, Serial),
+            ELDGrowthReason::None);
+        bGood &= GrowthTestReason(*this, TEXT("and installs on the attacking Q"),
+            LDProgression::ApplyInstallCard(Content, Build, Serial, OnQ, GrowthCardTests::Live(), Installed), ELDGrowthReason::None);
+        Build = Installed;
+        Serials.Add(Serial);
+    }
+    if (!bGood || Serials.Num() != 3) { return false; }
+
+    // The gate: a living contender on the field is refused, a rest or the death wait is open.
+    LDProgression::FBuildContext Field, Rest;
+    Field.Stage = LDProgression::EMatchStage::Live;
+    Field.LifePhase = ELDLifePhase::Alive;
+    Rest.Stage = LDProgression::EMatchStage::Rest;
+    Rest.LifePhase = ELDLifePhase::Alive;
+    FLDGrowthBuild Out;
+    TArray<uint16> Reclaimed;
+    bGood &= GrowthTestReason(*this, TEXT("A living contender on the field cannot switch"),
+        LDProgression::ApplySetNonAttack(Content, Build, 0, true, Field, Out, Reclaimed), ELDGrowthReason::FieldBuild);
+    bGood &= TestTrue(TEXT("and nothing changes"), !Out.Actives[0].bNonAttack && Reclaimed.IsEmpty() && Out.FindCard(Serials[1])->IsInstalled());
+    bGood &= GrowthTestReason(*this, TEXT("A slot outside Q/W/E is refused"),
+        LDProgression::ApplySetNonAttack(Content, Build, 3, true, Rest, Out, Reclaimed), ELDGrowthReason::InvalidRequest);
+    bGood &= GrowthTestReason(*this, TEXT("A locked slot is refused"),
+        LDProgression::ApplySetNonAttack(Content, Build, 1, true, Rest, Out, Reclaimed), ELDGrowthReason::SlotLocked);
+    bGood &= GrowthTestReason(*this, TEXT("The toggle it already holds is refused"),
+        LDProgression::ApplySetNonAttack(Content, Build, 0, false, Rest, Out, Reclaimed), ELDGrowthReason::InvalidOption);
+
+    // To 非攻击 in the death wait: the cards that need damage go back, the others stay.
+    bGood &= GrowthTestReason(*this, TEXT("Q turns 非攻击 in the death wait"),
+        LDProgression::ApplySetNonAttack(Content, Build, 0, true, GrowthCardTests::Live(), Out, Reclaimed), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("The slot holds 非攻击"), Out.Actives[0].bNonAttack && LDProgression::IsNonAttack(Out, QTargeted)
+        && LDProgression::ValidateBuild(Content, Out) == ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("Both damage-requiring cards go back, the burn card stays"),
+        Reclaimed == TArray<uint16>({Serials[1], Serials[2]}) && Out.FindCard(Serials[0])->IsInstalled()
+        && !Out.FindCard(Serials[1])->IsInstalled() && !Out.FindCard(Serials[2])->IsInstalled());
+    const LDProgression::FInstallCheck Refused = LDProgression::CheckInstall(Content, Out, Brain, OnQ, Serials[1]);
+    bGood &= TestTrue(TEXT("A damage-requiring card no longer installs there"), Refused.Fit == LDProgression::EInstallFit::MissingTerms
+        && (Refused.MissingTerms & uint16(1u << uint8(ELDSkillClause::Damage))) != 0);
+    bGood &= TestTrue(TEXT("Combat's build input carries the toggle"),
+        LDProgression::CombatProjectionInput(&Content, Out).Actives.ContainsByPredicate([](const FLDLearnedActiveValue& Active)
+        { return Active.Entry == ELDCombatEntry::Q && Active.bNonAttack; }));
+    bGood &= TestTrue(TEXT("Switching the toggle touches the skill winding up"),
+        LDCombatSourceRules::TouchesSkill(LDProgression::CombatProjectionInput(&Content, Build), [&]()
+        {
+            FLDGrowthBuild Toggled = Build;
+            Toggled.Actives[0].bNonAttack = true;
+            return LDProgression::CombatProjectionInput(&Content, Toggled);
+        }(), ELDCombatEntry::Q, QTargeted));
+
+    // The toggle stays with the slot when its delivery changes.
+    FLDGrowthBuild Moved;
+    FName Replaced;
+    TArray<uint16> MovedBack;
+    bGood &= GrowthTestReason(*this, TEXT("The 非攻击 Q changes its delivery"), Set(Content, Out, 0, QGround, Moved, Replaced, MovedBack),
+        ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("and stays 非攻击"), Moved.Actives[0].Id == QGround && Moved.Actives[0].bNonAttack);
+
+    // Back to 攻击: nothing goes back and the damage card installs again.
+    FLDGrowthBuild Back;
+    bGood &= GrowthTestReason(*this, TEXT("Q turns back to 攻击 in a rest"),
+        LDProgression::ApplySetNonAttack(Content, Out, 0, false, Rest, Back, Reclaimed), ELDGrowthReason::None);
+    bGood &= TestTrue(TEXT("Switching back reclaims nothing"), !Back.Actives[0].bNonAttack && Reclaimed.IsEmpty()
+        && Back.FindCard(Serials[0])->IsInstalled());
+    bGood &= TestTrue(TEXT("The damage-requiring card installs again"),
+        LDProgression::CheckInstall(Content, Back, Brain, OnQ, Serials[1]).Fit == LDProgression::EInstallFit::Fits);
     return bGood;
 }
 

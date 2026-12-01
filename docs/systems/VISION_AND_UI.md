@@ -24,6 +24,8 @@
 - **构筑页**（`ULDWorkshop`，读模型 `LDBuildRing::Build`，绘制 `LDRingPaint`）：铺满 HUD 并叠在操作条上，只在指针下有部件或手里拿着牌时接收指针，其余位置点击穿透到世界。
   推荐位置是 `LDProgression::DefaultCardTarget`；预览与装不上的原因取 `LDHUD::CraftPreview` / `InstallFitReason`，与服务器同一条 `CheckInstall`。
   暂存、折叠、分页与页签（`ShowTab`；自动切换只在 `Present` 里按上面的规则发生）只是本页显示，不发命令；领取与重抽经 `ULDChoicesPanel` 指名批次，投送切换在详情页经 `SetDelivery`。
+  详情页投送图块右侧是该槽的攻击/非攻击图块（「攻」，非攻击时划掉），点一下经 `SetNonAttack` 切换；悬停说明取 `LDHUD::NonAttackToggle`
+  （去掉直接伤害、劲耗比例、本卡面补偿与会退回的牌），技能行在非攻击时加「非攻击」标签，技能说明按 `CraftDescription` 的非攻击结果显示。
   布局由 `ComputeLayout` 按 1080 设计像素算出，`LayoutProblems()` 报告出屏、重叠与遮挡。面板材质与 `C` 菜单同一套烟色玻璃（`Glass::Panel` / `Pill`）。
   动效只移动绘制、不移动命中框：两翼打开时从各自边缘滑入、关闭时滑回（滑回期间部件不接收指针），页签内容短促滑入淡入；
   确认后的变化由 `TrackChanges` 比对上次模型得出（技能数字、构筑数、点数、新出现或多了一份的牌），预览与确认分开画。

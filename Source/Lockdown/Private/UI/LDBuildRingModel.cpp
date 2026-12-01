@@ -174,12 +174,14 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             Host.Mode=Crafted->Target.Mode;
             const LDHUD::FComposedIcon Composed=LDHUD::ComposedIcon(Content,Progression,Host.Active);
             if(!Composed.BaseIconId.IsEmpty()){Host.IconId=Composed.BaseIconId;}
-            const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held);
+            Host.bNonAttack=LDHUD::IsNonAttack(*Progression,Host.Active);
+            const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held,Host.bNonAttack);
             Host.CostP2=Craft.Numbers.MomentumCostP2;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
             TArray<const FLDDemoCardDefinition*> Cards;
             for(const FName Card:Held){if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card)){Cards.Add(Definition);}}
             int64 CostP2=0;
-            Host.bCastable=LDSkillCraft::Castable(Crafted->Values,Cards,Content->Parameters.Momentum.MaxP2,CostP2);
+            Host.bCastable=LDSkillCraft::Castable(Crafted->Values,Cards,Content->Parameters.Momentum.MaxP2,CostP2,
+                Host.bNonAttack?Content->Parameters.NonAttack.CostBp:10000);
         }
         if(!Column){continue;}
         for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,In.Stats,Entry.Card,Entry.Keys,Entry.Copies));}

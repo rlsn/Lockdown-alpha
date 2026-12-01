@@ -192,6 +192,9 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
     using namespace LDCombatCardsDetail;
     if (Source.Kind!=ELDCombatSourceKind::Learned && Source.Kind!=ELDCombatSourceKind::Innate) { return true; }
     FLDDemoAbilityValues& Values=Terms.Values;
+    // A 非攻击 slot (Compose zeroed its direct damage and scaled its cost): no term below brings damage back, and its
+    // delivery's compensation joins the passive terms.
+    const bool bNonAttack=Source.Kind==ELDCombatSourceKind::Learned && Projection.NonAttackActives.Contains(Source.DefinitionId);
     // Modular skill crafting: a crafted host first takes the payload and bound costs of its build cards (LDSkillCraft); their
     // workshop modifiers (reshape, cooldown_cost) then apply below like any other card on this skill.
     if (Source.Kind==ELDCombatSourceKind::Learned && Content)
@@ -293,7 +296,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             };
             switch (ELDSkillScaleTerm(Ref.Effect.ScaleTerm))
             {
-            case ELDSkillScaleTerm::Damage: AddTo(ELDDemoEffectOp::Damage,false); break;
+            case ELDSkillScaleTerm::Damage: if (!bNonAttack) { AddTo(ELDDemoEffectOp::Damage,false); } break;
             case ELDSkillScaleTerm::Shield: AddTo(ELDDemoEffectOp::Shield,false); break;
             case ELDSkillScaleTerm::CreationHP: AddTo(ELDDemoEffectOp::Bag,false); break;
             // The knockback's BaseP2 is the damage its pushed body takes when the push is stopped (WatchKnockbackImpact).
@@ -350,6 +353,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             Passives.ReachBp+=Ref.Effect.RatioBp;
             Passives.PushBp+=Ref.Effect.RatioBp;
         }
+        if (bNonAttack && Content) { LDSkillCraft::AddNonAttack(Content->Get().Parameters.NonAttack,Terms.Target.Mode,Passives); }
         AreaDeltaBp+=Passives.AreaBp;
         for (const FLDPassiveEffectRef& Ref : Shortfalls)
         {

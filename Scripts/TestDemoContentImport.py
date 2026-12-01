@@ -991,12 +991,6 @@ class DemoContentImport(unittest.TestCase):
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
                          [1, 291])
         self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
-        # A support card: no damage, a share of the momentum and a cooldown cut.
-        (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
-        self.edit(build([{"op": "knockback", "distance": cm(200), "duration": sec(0.2)},
-                         {"op": "no_damage", "cost_ratio": r(0.6), "cooldown_cut": sec(1.5)}]))
-        self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
-                         [40, 292])
         # Flight shape, return and wall bounces ride a flight; resistance and reflection ride any face.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
         self.edit(build([damage, {"op": "flight", "speed_ratio": r(0.35), "radius_ratio": r(2.2)}, {"op": "projectile_return"},
@@ -1057,7 +1051,6 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "dash", "distance": cm(300), "duration": sec(0.2), "ghost": sec(0.1)}], "ObjectShape"),
             ([{"op": "hp_damage", "limit": {"unit": "points", "value": 100}}], "IneffectiveEffect"),
             ([{"op": "hit_refund", "ratio": r(1)}], "NumericDomain"),
-            ([{"op": "no_damage", "cost_ratio": r(1)}], "NumericDomain"),
             ([{"op": "flight", "speed_ratio": r(1)}], "NumericDomain"),
             ([{"op": "zone_steady", "ratio": r(1)}], "NumericDomain"),
             ([{"op": "all_in", "max_ratio": r(1)}], "NumericDomain"),

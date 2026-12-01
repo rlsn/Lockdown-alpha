@@ -143,12 +143,12 @@ namespace LDSkillCraftInvariantDetail
         return Set.Cards.FilterByPredicate([&Blank](const FLDDemoCardDefinition* Card) { return LDSkillCraft::Fits(Blank.Target.Mode, *Card); });
     }
 
-    // A payment card rewrites the bound cost instead of adding to it (不打人 scales it down, 梭哈 pays the whole bar), so the
-    // cost sums and floors below leave it out.
+    // A payment card rewrites the bound cost instead of adding to it (梭哈 pays the whole bar), so the cost sums and floors
+    // below leave it out.
     bool RewritesCost(const FLDDemoCardDefinition& Card)
     {
         return Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
-            { return Effect.GetOp() == ELDDemoEffectOp::NoDamage || Effect.GetOp() == ELDDemoEffectOp::AllIn; });
+            { return Effect.GetOp() == ELDDemoEffectOp::AllIn; });
     }
 
     // No composed cost or time falls below the blank's, and none leaves the nonnegative int64 domain.

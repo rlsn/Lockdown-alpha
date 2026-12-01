@@ -2321,6 +2321,17 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     TestEqual(TEXT("Each copy's momentum adds"),Two.Numbers.MomentumCostP2,int64(2500));
     TestEqual(TEXT("Each copy's windup adds"),Two.Numbers.WindupMs,int64(600));
     TestTrue(TEXT("Copies stack into one entry with a count"),Two.Cards.Num()==1&&Two.Cards[0].EndsWith(TEXT(" ×2")));
+    // A 非攻击 slot: no damage, the burn stays, the cost pays its share, the ground area grows, the cooldown stays.
+    FLDDemoContentDefinitions Quiet=Content;
+    Quiet.Parameters.NonAttack.CostBp=6000;Quiet.Parameters.NonAttack.GroundAreaBp=3500;
+    const LDHUD::FCraftDescription Loud=LDHUD::CraftDescription(Quiet,Quiet.Abilities[0],Stats,{Fire});
+    const LDHUD::FCraftDescription Support=LDHUD::CraftDescription(Quiet,Quiet.Abilities[0],Stats,{Fire},true);
+    TestTrue(TEXT("非攻击 shows no damage"),Support.bKnown&&Loud.Numbers.DamageP2>0&&Support.Numbers.DamageP2==0);
+    TestEqual(TEXT("非攻击 keeps the burn"),Support.Numbers.Burn,Loud.Numbers.Burn);
+    TestEqual(TEXT("非攻击 pays its share of the cost"),Support.Numbers.MomentumCostP2,int64(1200));
+    TestEqual(TEXT("非攻击 keeps the cooldown"),Support.Numbers.CooldownMs,Loud.Numbers.CooldownMs);
+    TestTrue(TEXT("非攻击 grows the ground area"),FMath::IsNearlyEqual(Support.Numbers.RadiusCm,Loud.Numbers.RadiusCm*1.35,0.01));
+    TestTrue(TEXT("The target line names 非攻击"),Support.Delivery.Contains(TEXT("非攻击"))&&!Loud.Delivery.Contains(TEXT("非攻击")));
     // The name: the delivery, then the main build card (most copies, ties to the lowest native id).
     const FName Frost(TEXT("test_build_frost"));
     TestEqual(TEXT("No card names the delivery"),LDHUD::CraftedName(Content,Blank,{}),FString(TEXT("投掷")));

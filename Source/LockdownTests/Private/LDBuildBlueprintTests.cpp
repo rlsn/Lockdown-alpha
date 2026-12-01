@@ -107,7 +107,7 @@ bool FLDBuildBlueprintSerializeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A composed record serializes"),LDBuildBlueprint::Serialize(Record,Bytes,Error));
     const FString Text=BlueprintUtf8(Bytes);
     TestTrue(TEXT("The file names its schema and version"),Text.Contains(TEXT("\"schema\": \"lockdown.build-blueprint\""))
-        &&Text.Contains(TEXT("\"schema_version\": 7"))&&Text.Contains(TEXT("\"origin\": \"auto\"")));
+        &&Text.Contains(TEXT("\"schema_version\": 8"))&&Text.Contains(TEXT("\"origin\": \"auto\"")));
     const int32 Debt=Text.Find(FString(TEXT("\""))+LDBuildBlueprint::FactKey(ELDBlueprintFact::DamageReduced)+TEXT("\""),
         ESearchCase::CaseSensitive,ESearchDir::FromEnd);
     const FString DebtObject=Debt==INDEX_NONE?FString():Text.Mid(Debt,160);
@@ -166,9 +166,9 @@ bool FLDBuildBlueprintValidateTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Text that is no JSON is refused"),BlueprintParseText(TEXT("lockdown build"))==ELDBlueprintParseError::NotJson);
     TestTrue(TEXT("Another schema is refused"),BlueprintParseText(Text.Replace(TEXT("lockdown.build-blueprint"),TEXT("lockdown.other-record")))==ELDBlueprintParseError::WrongSchema);
     TestTrue(TEXT("An unknown schema version is refused, not guessed"),
-        BlueprintParseText(Text.Replace(TEXT("\"schema_version\": 7"),TEXT("\"schema_version\": 8")))==ELDBlueprintParseError::UnknownVersion);
+        BlueprintParseText(Text.Replace(TEXT("\"schema_version\": 8"),TEXT("\"schema_version\": 9")))==ELDBlueprintParseError::UnknownVersion);
     TestTrue(TEXT("The previous format (version 6) is refused as an unsupported version"),
-        BlueprintParseText(Text.Replace(TEXT("\"schema_version\": 7"),TEXT("\"schema_version\": 6")))==ELDBlueprintParseError::UnknownVersion);
+        BlueprintParseText(Text.Replace(TEXT("\"schema_version\": 8"),TEXT("\"schema_version\": 7")))==ELDBlueprintParseError::UnknownVersion);
     TestTrue(TEXT("The retired final mod field is refused"),
         BlueprintParseText(Text.Replace(TEXT("\"cards\":"),TEXT("\"final_mod\": null, \"cards\":")))==ELDBlueprintParseError::BadField);
     // Every match end reason round-trips under its own key; an unknown one is refused.
@@ -243,7 +243,7 @@ bool FLDBuildBlueprintPruneTest::RunTest(const FString& Parameters)
         if(!BlueprintSample(*this,FGuid::NewGuid(),Base-FTimespan::FromDays(29),Future)){return false;}
         LDBuildBlueprint::Serialize(Future,Bytes,Error);
         const FString Unknown=FPaths::Combine(Directory,LDBuildBlueprintStore::AutoFileName(Future.MatchId));
-        FFileHelper::SaveStringToFile(BlueprintUtf8(Bytes).Replace(TEXT("\"schema_version\": 7"),TEXT("\"schema_version\": 8")),*Unknown,
+        FFileHelper::SaveStringToFile(BlueprintUtf8(Bytes).Replace(TEXT("\"schema_version\": 8"),TEXT("\"schema_version\": 9")),*Unknown,
             FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
         Foreign.Add(Unknown);
         const FString Broken=FPaths::Combine(Directory,LDBuildBlueprintStore::AutoFileName(FGuid::NewGuid().ToString(EGuidFormats::Digits)));

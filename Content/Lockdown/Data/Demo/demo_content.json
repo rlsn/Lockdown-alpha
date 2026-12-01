@@ -5950,30 +5950,6 @@
     {
       "effects": [
         {
-          "cooldown_cut": {
-            "ms": 1500,
-            "unit": "ms"
-          },
-          "cost_ratio": {
-            "bp": 6000,
-            "unit": "ratio"
-          },
-          "op": "no_damage",
-          "opcode": 292
-        }
-      ],
-      "exclusive": "no_damage",
-      "form": "build",
-      "id": "build_no_hit",
-      "native_id": 368,
-      "type": "modify",
-      "vocab": [
-        "skill_cast"
-      ]
-    },
-    {
-      "effects": [
-        {
           "op": "combo_cast",
           "opcode": 245
         }
@@ -7681,15 +7657,6 @@
       "id": "build_nimble",
       "name_key": "build_nimble.name",
       "name_text": "手脚麻利",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "build_no_hit.description",
-      "description_text": "这个技能不再造成伤害，命中和附带效果照常；它付的劲或生命变为 [no_damage.ratio]%，冷却 -[no_damage.refund] 秒；每个技能只能装一张。",
-      "icon_id": "icon_build_no_hit",
-      "id": "build_no_hit",
-      "name_key": "build_no_hit.name",
-      "name_text": "不打人",
       "namespace": "DemoContent"
     },
     {
@@ -10277,6 +10244,30 @@
     },
     "SKILL.GrowthPerLevel": {
       "bp": 400,
+      "unit": "ratio"
+    },
+    "SKILL.NonAttackCostRatio": {
+      "bp": 6000,
+      "unit": "ratio"
+    },
+    "SKILL.NonAttackDirectionRangeRatio": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
+    "SKILL.NonAttackDirectionSpeedRatio": {
+      "bp": 6000,
+      "unit": "ratio"
+    },
+    "SKILL.NonAttackGroundAreaRatio": {
+      "bp": 3500,
+      "unit": "ratio"
+    },
+    "SKILL.NonAttackSelfGainRatio": {
+      "bp": 3500,
+      "unit": "ratio"
+    },
+    "SKILL.NonAttackUnitRangeRatio": {
+      "bp": 3000,
       "unit": "ratio"
     },
     "STAT.AD.Base": {

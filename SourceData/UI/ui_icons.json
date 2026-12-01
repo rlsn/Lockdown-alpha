@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "folder": "Icons",
-  "provenance": "Lockdown UI icon set: 155 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Nine re-routing build icons (shield_store, gift, unpack, errand, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
+  "provenance": "Lockdown UI icon set: 154 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Nine re-routing build icons (shield_store, gift, unpack, errand, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
   "icons": [
     {
       "id": "icon_active_bail_out",
@@ -1284,12 +1284,6 @@
     {
       "id": "icon_build_all_in",
       "sha256": "e8f376d0c05580ee24f2a505e030f7f0742e400b522786390020a0fd73ad87de",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_no_hit",
-      "sha256": "78865e9081eb3ed8a9f8ae6c868af5471fcbaaefcafa3aae1734f16bf4992ba6",
       "width": 128,
       "height": 128
     },

@@ -79,6 +79,8 @@ namespace LDBuildRing
         int64 CooldownMs=0;
         int64 WindupMs=0;
         bool bCastable=true;
+        // The slot is set to 非攻击 (SetNonAttack).
+        bool bNonAttack=false;
         TArray<FCard> Cards;
         ELDCardForm Form=ELDCardForm::Body;
     };

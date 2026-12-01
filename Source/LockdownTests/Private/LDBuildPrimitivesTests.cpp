@@ -4941,7 +4941,6 @@ int32 CopyGroup(const FLDDemoEffectDefinition& Effect)
     {
     // A craft_cost row merges into the host's one bound row only when it binds health or a self slow.
     case EOp::CraftCost: return Effect.RatioBp > 0 || Effect.SecondaryRatioBp > 0 || Effect.MultiplierBp > 0 ? 1 : -1;
-    case EOp::NoDamage: return 2;
     case EOp::Damage: return 3;
     case EOp::ZoneDamage: return 4;
     case EOp::Shield: return 5;

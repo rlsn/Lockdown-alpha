@@ -2155,6 +2155,11 @@ FString LDHUD::BuildReceiptText(const FLDBuildReceipt& Receipt,const FLDDemoCont
     case ELDBuildCommandKind::SetDelivery:
         if(Receipt.DefinitionId.IsNone()){return Missing;}
         return LDTerms::LearnedInto(ContentName(Content,Receipt.DefinitionId.ToString()),Keys.Of(Receipt.LearnedSlot));
+    case ELDBuildCommandKind::SetNonAttack:
+    {
+        const FString Line=FString::Printf(TEXT("%s 设为%s"),*Keys.Of(Receipt.LearnedSlot),Receipt.bNonAttack?LDTerms::NonAttack:LDTerms::Attack);
+        return Receipt.UninstalledCards.IsEmpty()?Line:FString::Printf(TEXT("%s，%d 张牌退回背包"),*Line,Receipt.UninstalledCards.Num());
+    }
     case ELDBuildCommandKind::AllocatePoints:
     {
         int64 Spent=0;for(const uint8 Count:Receipt.PointsSpent){Spent+=Count;}
@@ -2652,8 +2657,13 @@ TArray<FName> LDHUD::InstalledBuildCards(const FLDProgressionView& Progression,F
     }
     return Out;
 }
+bool LDHUD::IsNonAttack(const FLDProgressionView& Progression,FName Active)
+{
+    const FLDActiveSlotView* Row=Active.IsNone()?nullptr:Progression.Actives.FindByPredicate([Active](const FLDActiveSlotView& Each){return Each.DefinitionId==Active;});
+    return Row&&Row->bNonAttack;
+}
 LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
-    TConstArrayView<FName> Cards)
+    TConstArrayView<FName> Cards,bool bNonAttack)
 {
     FCraftTerms Out;
     Out.Target=Delivery.Target;Out.WindupMs=Delivery.WindupMs;
@@ -2686,7 +2696,16 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
         }
         if(!LDSkillCraft::AddCopy(Delivery.Target.Mode,Effects,Out.Values,Out.WindupMs,Out.Error,Definition->NativeId)){return Out;}
     }
-    LDSkillCraft::ApplySupport(Out.Values);
+    if(bNonAttack)
+    {
+        // The server's 非攻击 terms: no direct damage, the cost share, the delivery's compensation in the passive terms.
+        LDSkillCraft::ApplyNonAttack(Content.Parameters.NonAttack,Out.Values);
+        FLDSkillPassiveTerms Passives;
+        LDSkillCraft::AddNonAttack(Content.Parameters.NonAttack,Delivery.Target.Mode,Passives);
+        AreaDeltaBp+=Passives.AreaBp;
+        TOptional<FLDDemoEffectDefinition> NoPull;
+        LDSkillCraft::ApplyPassives(Passives,Out.Target,Out.Values,NoPull);
+    }
     Out.AreaBp=10000+AreaDeltaBp;
     Out.bValid=true;
     return Out;
@@ -2750,7 +2769,7 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(&Content,DefinitionId);
     if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
     const TArray<FName> Cards=InstalledBuildCards(Progression,DefinitionId,&Content);
-    const FCraftTerms Terms=CraftTerms(Content,*Crafted,Progression.Level,Cards);
+    const FCraftTerms Terms=CraftTerms(Content,*Crafted,Progression.Level,Cards,IsNonAttack(Progression,DefinitionId));
     if(!Terms.bValid){return FLDObservedCastView();}
     TArray<const FLDDemoCardDefinition*> Definitions;
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
@@ -2759,12 +2778,12 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions,Threat);
 }
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
-    const FCardStats& Stats,TConstArrayView<FName> Cards)
+    const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack)
 {
     FCraftDescription Out;
     Out.Name=CraftedName(Content,Delivery,Cards);
     Out.IconId=ContentIconId(&Content,Delivery.Id);
-    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards);
+    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack);
     if(!Terms.bValid||!Content.FindDisplay(Delivery.Id))
     {
         Out.Lines.Add(Terms.bValid?FString(TEXT("内容目录中找不到该技能")):FString(TEXT("这个技能的构筑数据无效")));
@@ -2773,6 +2792,7 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
     }
     const FCraftNumbers& N=Out.Numbers=HudCraftNumbers(Terms,Stats);
     Out.Delivery=TargetLine(Terms.Target);
+    if(bNonAttack){Out.Delivery+=TEXT(" · ")+FString(LDTerms::NonAttack);}
     // Three short lines at most: the hit and its area, what rides on it, the cost.
     TArray<FString> Hit;
     if(N.DamageP2>0)
@@ -2966,8 +2986,9 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         Row.Fit=CraftFitOf(Check);
         if(Row.Fit!=ECraftFit::Fits){Row.Reason=InstallFitReason(Check,*Content,Installed,Progression.CardCapacity);continue;}
         TArray<FName> With=Held;With.Add(Id);
-        const FCraftDescription Before=CraftDescription(*Content,*Host,Stats,Held);
-        const FCraftDescription After=CraftDescription(*Content,*Host,Stats,With);
+        const bool bNonAttack=IsNonAttack(Progression,Row.Active);
+        const FCraftDescription Before=CraftDescription(*Content,*Host,Stats,Held,bNonAttack);
+        const FCraftDescription After=CraftDescription(*Content,*Host,Stats,With,bNonAttack);
         if(!Before.bKnown||!After.bKnown){Row.Fit=ECraftFit::Refused;Row.Reason=CraftFitText(Row.Fit);continue;}
         Row.Changes=HudCraftChanges(Before.Numbers,After.Numbers);
         Row.After=FString::Printf(TEXT("装上后 %s %s · 冷却 %s · 前摇 %s"),LDTerms::Momentum,*HudPoints(After.Numbers.MomentumCostP2),
@@ -3052,6 +3073,50 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
             const FName Last=Option.Keep.Pop();
             if(const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Last)){CostP2-=LDSkillCraft::MomentumCostP2(*Definition);}
             Option.Back.Insert(Last,0);
+        }
+    }
+    return Out;
+}
+FString LDHUD::FNonAttackToggle::Line(const FLDDemoContentDefinitions* Content) const
+{
+    if(bNonAttack){return TEXT("恢复直接伤害与原劲耗");}
+    FString Out=TEXT("去掉直接伤害");
+    if(Content){Out+=FString::Printf(TEXT(" · 劲耗 ×%s"),*HudPercent(Content->Parameters.NonAttack.CostBp));}
+    if(!Gain.IsEmpty()){Out+=TEXT(" · ")+Gain;}
+    TArray<FString> Names;
+    for(const FName Card:Back){Names.Add(ContentName(Content,Card.ToString()));}
+    return Names.IsEmpty()?Out:Out+TEXT(" · 退回 ")+FString::Join(Names,TEXT("、"));
+}
+LDHUD::FNonAttackToggle LDHUD::NonAttackToggle(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,uint8 Slot)
+{
+    FNonAttackToggle Out;
+    const FName Active=ActiveInSlot(Progression,Slot);
+    const FLDDemoAbilityDefinition* Held=CraftedAbility(Content,Active);
+    if(!Content||!Progression.bValid||!Held){return Out;}
+    Out.bShown=true;
+    Out.bNonAttack=IsNonAttack(Progression,Active);
+    const FLDDemoNonAttackParameters& P=Content->Parameters.NonAttack;
+    switch(Held->Target.Mode)
+    {
+    case ELDDemoTargetMode::Unit: Out.Gain=FString::Printf(TEXT("射程 +%s"),*HudPercent(P.UnitRangeBp));break;
+    case ELDDemoTargetMode::DirectionProjectile:
+        Out.Gain=FString::Printf(TEXT("射程 +%s · 弹速 +%s"),*HudPercent(P.DirectionRangeBp),*HudPercent(P.DirectionSpeedBp));break;
+    case ELDDemoTargetMode::GroundPoint: Out.Gain=FString::Printf(TEXT("范围 +%s"),*HudPercent(P.GroundAreaBp));break;
+    case ELDDemoTargetMode::Self: Out.Gain=FString::Printf(TEXT("护盾、治疗、增益 +%s"),*HudPercent(P.SelfGainBp));break;
+    default: break;
+    }
+    if(Out.bNonAttack){return Out;}
+    // The server's rule on the own build: the cards that go back when the slot turns 非攻击.
+    LDProgression::FBuildContext Preview;
+    Preview.Stage=LDProgression::EMatchStage::Rest;Preview.LifePhase=ELDLifePhase::Alive;
+    FLDGrowthBuild After;TArray<uint16> Reclaimed;
+    if(LDProgression::ApplySetNonAttack(*Content,LDProgression::BuildFromView(*Content,Progression),Slot,true,Preview,After,Reclaimed)
+        ==ELDGrowthReason::None)
+    {
+        for(const uint16 Serial:Reclaimed)
+        {
+            if(const FLDCardInstanceView* Card=Progression.Cards.FindByPredicate([Serial](const FLDCardInstanceView& Each){return Each.Serial==Serial;}))
+            {Out.Back.Add(Card->DefinitionId);}
         }
     }
     return Out;
@@ -3543,7 +3608,7 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
         ?CardStatsOf(Build&&Build->Level>0?Build->Level:Context.Card.Level,OwnCombat->Attributes):Context.Card;
     CraftStats.DamageFactorBp=Input.DamageFactorBp;
     const FCraftDescription Craft=CraftDescription(*Content,*Ability,CraftStats,
-        Build?InstalledBuildCards(*Build,Input.DefinitionId,Content):TArray<FName>());
+        Build?InstalledBuildCards(*Build,Input.DefinitionId,Content):TArray<FName>(),Build&&IsNonAttack(*Build,Input.DefinitionId));
     const int64 CooldownMs=Input.NextCooldownMs>0?Input.NextCooldownMs:Craft.Numbers.CooldownMs;
     const int64 CostP2=Input.MomentumCostP2>0?Input.MomentumCostP2:Craft.Numbers.MomentumCostP2;
     FString Head=View.Key.IsEmpty()?FString::Printf(TEXT("%s · %s"),*View.Kind,*View.State)

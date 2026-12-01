@@ -50,6 +50,8 @@ struct FLDOpponentActive
     FString DefinitionId;
     // 0 = Q, 1 = W, 2 = E.
     uint8 Slot = 0;
+    // The slot is set to 非攻击 (SetNonAttack).
+    bool bNonAttack = false;
 };
 
 // A visible enemy warning (a ground point, trap, cone or camp telegraph) about to resolve: its footprint and remaining time.
@@ -340,17 +342,19 @@ struct FLDOpponentBodyIntent
 // delivery row Option into Slot (an empty unlocked slot, or a change of the held delivery).
 enum class ELDOpponentBuildKind : uint8
 {
-    None, AllocatePoints, ShopBuy, Respec, PickCard, InstallCard, SkipCards, UninstallCard, SetDelivery
+    None, AllocatePoints, ShopBuy, Respec, PickCard, InstallCard, SkipCards, UninstallCard, SetDelivery, SetNonAttack
 };
 
 struct FLDOpponentBuildIntent
 {
     ELDOpponentBuildKind Kind = ELDOpponentBuildKind::None;
-    // PickCard / SkipCards: the offer; PickCard: the option; SetDelivery: the delivery row and Slot 0..2.
+    // PickCard / SkipCards: the offer; PickCard: the option; SetDelivery: the delivery row and Slot 0..2; SetNonAttack: Slot
+    // and the toggle (bNonAttack).
     FGuid OfferId;
     uint64 OfferRevision = 0;
     FString Option;
     uint8 Slot = 0;
+    bool bNonAttack = false;
     // AllocatePoints: one count per stat, in the stats' design order.
     TArray<uint8> PointCounts;
     // PickCard: the offer (OfferId/OfferRevision) and the card (Option); InstallCard: the owned card. Both carry the target.

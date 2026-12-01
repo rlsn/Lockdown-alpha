@@ -35,8 +35,12 @@
   不会出现装上却不生效的牌。卸下或换卡面后缺条款或放不出的牌，从最后跟过去的起退回牌库。
 - **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠；所有 `damage` 的基值与系数加进卡面的一个伤害包。规则在 `LDSkillCraft::AddCopy`。
   每张牌的区域按牌的原生编号各成一层，同层合并、异层并存。
-- **编译顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` → `cooldown_cost`、`reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
+- **编译顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` → 非攻击 → `cooldown_cost`、`reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
   `craft_cost` 不随等级成长；重放与再放不付。
+- **非攻击**（槽的开关 `FLDLearnedActive::bNonAttack`，经 `FLDAttributeProjection::NonAttackActives` 进合成）：`LDSkillCraft::ApplyNonAttack`
+  把合成后 `damage`、`zone_damage`、`hp_damage`、`bleed` 的基值与系数清零，`stat_scale` 也不再加伤害，命中与其余载荷照常；劲耗乘 `SKILL.NonAttackCostRatio`（向上取整）。
+  补偿由 `AddNonAttack` 加进本次释放的通用放大项，与 `delivery_amp`、`effect_amp` 相加成一个倍率：锁定射程、方向射程与弹速、投掷范围、自身的护盾与治疗系数及 `self_buff` 属性值。
+  冷却不变。非攻击的技能不提供“伤害”词条（`Provided`），安装判定与 `Castable` 按该槽的状态计算。
 - **只作用于宿主**：构筑牌上的 `delivery_amp`、`effect_amp`、`element_duration`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall`
   只作用于宿主技能（`HostedOn`）；身体牌上的通用放大作用于全部 Q/W/E，且不认能力 id。放大各份相加，每份每项至多 +100%，不触发事件，没有循环。
 - **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲与脑力关键石返劲不计入。
@@ -67,7 +71,7 @@
 
 ## 局末构筑蓝图
 
-结果正常锁定时，每位真人收到本局 `FLDBuildBlueprint`（构筑结构变更的时间段、卡面、五维、已装牌、伤害统计），由 `LDBuildBlueprintStore` 原子写入
+结果正常锁定时，每位真人收到本局 `FLDBuildBlueprint`（构筑结构变更的时间段、卡面与攻击/非攻击开关、五维、已装牌、伤害统计），由 `LDBuildBlueprintStore` 原子写入
 `Saved/Blueprints/`，自动保留数量与总大小有上限；`ULDBlueprintPanel` 只读查看与导入导出，不能一键套用。
 
 ## 自动强化实验

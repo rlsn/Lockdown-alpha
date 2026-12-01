@@ -113,7 +113,6 @@ BUILD_FRAMES = {
     "build_double_stall": ("双摊位", "build", "modify"),
     "build_hit_back": ("打回去", "build", "modify"),
     "build_all_in": ("梭哈", "build", "modify"),
-    "build_no_hit": ("不打人", "build", "modify"),
     "build_ice": ("结冰", "build", "element"),
     "build_wave": ("一波接一波", "build", "element"),
     "build_burn_guard": ("烤火取暖", "build", "convert"),
@@ -311,6 +310,10 @@ class ApprovedDemoData(unittest.TestCase):
             ("STAT.CooldownHaste.Base", "points", "0"), ("STAT.CooldownHaste.Max", "points", "400"),
             # Momentum, combo and overdrive (issue #287 spec §3.3-§3.5, approved with every P1 number).
             ("SKILL.GrowthPerLevel", "ratio", ".04"), ("SKILL.CooldownFloorSec", "ms", ".3"),
+            # A non-attack slot: its momentum share and the compensation of each delivery.
+            ("SKILL.NonAttackCostRatio", "ratio", ".6"), ("SKILL.NonAttackUnitRangeRatio", "ratio", ".3"),
+            ("SKILL.NonAttackDirectionRangeRatio", "ratio", ".25"), ("SKILL.NonAttackDirectionSpeedRatio", "ratio", ".6"),
+            ("SKILL.NonAttackGroundAreaRatio", "ratio", ".35"), ("SKILL.NonAttackSelfGainRatio", "ratio", ".35"),
             ("MOMENTUM.Max", "momentum", "100"), ("MOMENTUM.Start", "momentum", "50"),
             ("MOMENTUM.CombatPerSec", "momentum/s", "5"), ("MOMENTUM.BasicPerRefInterval", "momentum", "10"),
             ("MOMENTUM.BasicRefIntervalSec", "ms", "1.334"), ("MOMENTUM.SkillHit", "momentum", "5"),

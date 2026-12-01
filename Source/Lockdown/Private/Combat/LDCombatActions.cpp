@@ -2162,9 +2162,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::ZoneWet:
         case ELDDemoEffectOp::GroundImpact:
         case ELDDemoEffectOp::ContactTrap:
-        // Folded into the composed terms (no_damage), the flight (DeliverReleasePayload), the bags (PlaceBag) and the zones
+        // Folded into the flight (DeliverReleasePayload), the bags (PlaceBag) and the zones
         // (ReleaseMechanics).
-        case ELDDemoEffectOp::NoDamage:
         case ELDDemoEffectOp::Bleed:
         case ELDDemoEffectOp::AllIn:
         case ELDDemoEffectOp::SlideOn:

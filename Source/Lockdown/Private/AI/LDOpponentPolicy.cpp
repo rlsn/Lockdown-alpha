@@ -2230,6 +2230,7 @@ bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Activ
         Term.Level = Self.Level;
     }
     Own.InstalledCards.StableSort([](const FLDInstalledCardTerm& A, const FLDInstalledCardTerm& B) { return A.Serial < B.Serial; });
+    if (Active.bNonAttack) { Own.NonAttackActives.Add(FName(*Active.DefinitionId)); }
     FLDCombatSourceRef Source;
     Source.Kind = ELDCombatSourceKind::Learned;
     Source.DefinitionId = FName(*Active.DefinitionId);
@@ -2393,7 +2394,7 @@ FLDGrowthBuild OpponentBuild(const FLDOpponentSelf& Self, const FLDDemoContentDe
     // Every open slot holds a delivery (the rests fill them), so the highest held slot gives the open count.
     for (const FLDOpponentActive& Active : Self.Actives)
     {
-        Build.Actives.Add({FName(*Active.DefinitionId), Active.Slot});
+        Build.Actives.Add({FName(*Active.DefinitionId), Active.Slot, Active.bNonAttack});
         Build.SlotCount = FMath::Max<uint8>(Build.SlotCount, uint8(FMath::Min<int32>(Active.Slot + 1, 3)));
     }
     // The owned cards too: the install rule (LDProgression::CheckInstall) reads the cards already on a skill.

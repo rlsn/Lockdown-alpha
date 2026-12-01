@@ -241,7 +241,7 @@ bool LDCombatSourceRules::TouchesSkill(const FLDBuildProjectionInput& Before, co
 {
     const FLDLearnedActiveValue* Was=LDCombatSourcesDetail::FindLearned(Before,Entry);
     const FLDLearnedActiveValue* Now=LDCombatSourcesDetail::FindLearned(After,Entry);
-    if (!Was || !Now || Was->AbilityId!=Now->AbilityId) { return true; }
+    if (!Was || !Now || Was->AbilityId!=Now->AbilityId || Was->bNonAttack!=Now->bNonAttack) { return true; }
     const auto OnSkill=[DefinitionId](const FLDBuildProjectionInput& Build)
     {
         return Build.Cards.FilterByPredicate([DefinitionId](const FLDInstalledCardValue& Card)
@@ -396,6 +396,10 @@ FLDAttributeProjectionResult LDCombatSourceRules::ProjectBuildInput(const FLDBui
 {
     FLDAttributeBuildValues Values(Build.Level,Build.StatPoints);
     Values.Cards=Build.Cards;
+    for (const FLDLearnedActiveValue& Active : Build.Actives)
+    {
+        if (Active.bNonAttack) { Values.NonAttackActives.Add(Active.AbilityId); }
+    }
     Values.DevBonuses=Build.DevBonuses;
     Values.CardGrowth=Build.CardGrowth;
     return LDAttributeProjection::Project(Values,Content);

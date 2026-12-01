@@ -812,10 +812,14 @@ namespace LDHUD
     LOCKDOWN_API const FLDDemoAbilityDefinition* CraftedAbility(const FLDDemoContentDefinitions* Content,FName Active);
     // The build cards installed on Active in the own view, one definition id per copy, in serial order.
     LOCKDOWN_API TArray<FName> InstalledBuildCards(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content);
+    // Whether Active sits in a slot of the own view set to 非攻击.
+    LOCKDOWN_API bool IsNonAttack(const FLDProgressionView& Progression,FName Active);
     // A crafted skill's release terms for an owner at Level: the blank grown like its card text (G(L), rank 1), each card's
     // level-grown payload and bound cost folded in by LDSkillCraft::AddCopy (the growth LDSkillCraft::Compose applies), and
-    // the cards' reshape area. Other card modifiers on the skill (cooldown_cost ...), haste and the cooldown floor stay with
-    // the server's entry view (FActionInput). bValid false with Error for an unknown card or one the delivery cannot carry.
+    // the cards' reshape area; on a 非攻击 slot (bNonAttack) its direct damage zeroed, its cost share and its delivery's
+    // compensation (LDSkillCraft::ApplyNonAttack/AddNonAttack). Other card modifiers on the skill (cooldown_cost ...), haste
+    // and the cooldown floor stay with the server's entry view (FActionInput). bValid false with Error for an unknown card or
+    // one the delivery cannot carry.
     struct FCraftTerms
     {
         bool bValid=false;
@@ -826,7 +830,7 @@ namespace LDHUD
         int64 AreaBp=10000;
     };
     LOCKDOWN_API FCraftTerms CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
-        TConstArrayView<FName> Cards);
+        TConstArrayView<FName> Cards,bool bNonAttack=false);
     // One release of a crafted skill against the owner's stats (zero where it has none).
     struct FCraftNumbers
     {
@@ -891,8 +895,9 @@ namespace LDHUD
         // The lines, then the installed cards (or that none is installed).
         LOCKDOWN_API FString Body() const;
     };
+    // bNonAttack: the slot is set to 非攻击 (CraftTerms); the target line says so and no damage line shows.
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
-        const FCardStats& Stats,TConstArrayView<FName> Cards);
+        const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false);
     // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
     // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
     // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.
@@ -997,6 +1002,20 @@ namespace LDHUD
     };
     LOCKDOWN_API FDeliveryPicker DeliveryPicker(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,uint8 Slot,
         const FSlotKeys& Keys);
+    // A Q/W/E slot's 攻击/非攻击 toggle (SetNonAttack): its state and what switching does. To 非攻击 the skill loses its direct
+    // damage, pays SKILL.NonAttackCostRatio of its cost and gains its delivery's compensation (Gain, "射程 +30%"); the cards
+    // that need damage go back to the library (Back, one id per copy, as ApplySetNonAttack decides). bShown false for an
+    // empty or locked slot.
+    struct FNonAttackToggle
+    {
+        bool bShown=false;
+        bool bNonAttack=false;
+        FString Gain;
+        TArray<FName> Back;
+        // "去掉直接伤害 · 劲耗 ×60% · 射程 +30% · 退回 烈焰" or "恢复直接伤害与原劲耗".
+        LOCKDOWN_API FString Line(const FLDDemoContentDefinitions* Content) const;
+    };
+    LOCKDOWN_API FNonAttackToggle NonAttackToggle(const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,uint8 Slot);
 
     // Field reward notices: the toast line of one field reward ("天降外卖：+200 流量，获得图纸「X」"), naming the event, its XP
     // and what its build part gave (a blueprint, a card offer or a held blueprint).

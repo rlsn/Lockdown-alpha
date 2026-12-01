@@ -35,7 +35,7 @@ enum class ELDDemoCardId : uint16
     BuildLucky=346, BuildNimble=347, BuildBrace=348, BuildCannonball=349, BuildRefresh=350, CardOverdraw=351,
     BuildLongSoak=352, BuildLouderBlast=353, BuildReactionRefund=354, BuildBleed=355, BuildSoftHard=356, BuildSkid=357,
     BuildTurf=358, BuildStance=359, BuildBoomerang=360, BuildBulldozer=361, BuildBouncy=362, BuildLetFly=363,
-    BuildDeflector=364, BuildDoubleStall=365, BuildHitBack=366, BuildAllIn=367, BuildNoHit=368, CardFistSkill=369,
+    BuildDeflector=364, BuildDoubleStall=365, BuildHitBack=366, BuildAllIn=367, CardFistSkill=369,
     CardToughSkin=370,
     BuildIce=371,
     BuildWave=372,
@@ -76,7 +76,7 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
 // (263..278), the build card cost (279), the build card heal (280), the generic passives (281..286) and the build card atoms (92, 153, 177, 287..291).
 // Dash (8) is the innate D dash's move. Retired operation identities must never be reused (native_ids.json retired_ranges): 3..6, 9..11, 13, 15..20, 23, 25..30,
 // 32..36, 38..39, 41..49, 51, 53, 55..69, 72..76, 78, 80, 82..89, 93, 95..96, 100, 102, 104, 120..129, 131..137,
-// 139..145, 147..152, 154..155, 159..163, 165..171, 174..175, 178..183, 185..195, 225, 235..237, 252, 254, 256..262, 269, 274..275, 306.
+// 139..145, 147..152, 154..155, 159..163, 165..171, 174..175, 178..183, 185..195, 225, 235..237, 252, 254, 256..262, 269, 274..275, 292, 306.
 enum class ELDDemoEffectOp : uint16
 {
     Damage=1, Shield=2, Lifesteal=7, Dash=8, Slow=12, SelfArea=14,
@@ -104,7 +104,7 @@ enum class ELDDemoEffectOp : uint16
     IronHedgehog=273, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
     CraftCost=279, Heal=280,
     DeliveryAmp=281, EffectAmp=282, BagBurst=283, CritHeal=284, ShortHpCost=285, ArmorToAd=286,
-    Swap=287, Cleanse=288, HpDamage=289, HitRefund=290, StatScale=291, NoDamage=292,
+    Swap=287, Cleanse=288, HpDamage=289, HitRefund=290, StatScale=291,
     Flight=293, ProjectileReturn=294, WallBounce=295, ReflectStance=296, BagReflect=297, DisplaceResist=298, ZoneSteady=299, Bleed=300,
     ControlGuard=301, ControlRebound=302, AllIn=303, SlideOn=304, LockBreak=305,
     ImpactMagic=307, TallyDouble=308, PushCrash=309, PushTransfer=310, PushRebound=311,

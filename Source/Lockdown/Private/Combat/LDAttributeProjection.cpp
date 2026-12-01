@@ -687,6 +687,7 @@ private:
             Term.Element = Installed.Element;
             Term.Level = Build.Level;
         }
+        Out.NonAttackActives = Build.NonAttackActives;
         return true;
     }
 

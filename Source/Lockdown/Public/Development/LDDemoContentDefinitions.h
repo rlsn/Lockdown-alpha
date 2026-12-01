@@ -420,6 +420,22 @@ struct FLDDemoEmpowerParameters
     UPROPERTY() int64 ChillRootMs = 0;
 };
 
+// SKILL.NonAttack*: a Q/W/E slot set to 非攻击 (LDSkillCraft::ApplyNonAttack/AddNonAttack). CostBp is the share of the
+// composed momentum cost it pays; the others are the additive deltas of its delivery: a Unit's cast range, a
+// DirectionProjectile's cast range and flight speed, a GroundPoint's area, a Self skill's shield, heal and self_buff stats.
+USTRUCT()
+struct FLDDemoNonAttackParameters
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int64 CostBp = 0;
+    UPROPERTY() int64 UnitRangeBp = 0;
+    UPROPERTY() int64 DirectionRangeBp = 0;
+    UPROPERTY() int64 DirectionSpeedBp = 0;
+    UPROPERTY() int64 GroundAreaBp = 0;
+    UPROPERTY() int64 SelfGainBp = 0;
+};
+
 USTRUCT()
 struct FLDDemoContentParameters
 {
@@ -437,6 +453,7 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CooldownHasteBaseP2 = 0;
     // G(L) = 1 + SkillGrowthPerLevelBp x (L - 1).
     UPROPERTY() int64 SkillGrowthPerLevelBp = 0;
+    UPROPERTY() FLDDemoNonAttackParameters NonAttack;
     UPROPERTY() FLDDemoSkillRankParameters SkillRanks;
     UPROPERTY() FLDDemoMomentumParameters Momentum;
     UPROPERTY() FLDDemoComboParameters Combo;

@@ -24,6 +24,9 @@ inline constexpr TCHAR MoveSpeed[]=TEXT("移速");
 inline constexpr TCHAR Crit[]=TEXT("暴击");
 inline constexpr TCHAR Haste[]=TEXT("技能急速");
 inline constexpr TCHAR Damage[]=TEXT("伤害");
+// A Q/W/E slot's toggle (SetNonAttack): 攻击 deals the skill's damage, 非攻击 removes its direct damage.
+inline constexpr TCHAR Attack[]=TEXT("攻击");
+inline constexpr TCHAR NonAttack[]=TEXT("非攻击");
 inline constexpr TCHAR Experience[]=TEXT("流量");
 inline FString MaxHealth(){return FString(Health)+TEXT("上限");}
 inline FString HealthRegen(){return FString(Health)+TEXT("回复");}

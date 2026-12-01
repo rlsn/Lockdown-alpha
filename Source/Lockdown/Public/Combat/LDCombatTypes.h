@@ -258,11 +258,13 @@ struct FLDCombatHostileContact
 
 // ---------------------------------------------------------------- build change (Growth compound commits -> Combat)
 
-// A slot's crafted delivery; its values grow with the owner's level (LDSkillGrowth).
+// A slot's crafted delivery; its values grow with the owner's level (LDSkillGrowth). bNonAttack: the slot is set to 非攻击
+// (LDSkillCraft::ApplyNonAttack).
 struct FLDLearnedActiveValue
 {
     FName AbilityId;
     ELDCombatEntry Entry=ELDCombatEntry::None;   // Q, W or E
+    bool bNonAttack=false;
 };
 
 // Complete post-change build. Empty arrays mean "none held"; nothing is merged with the previous build.

@@ -312,11 +312,6 @@ def card_terms(value, result):
                 result[dest] = scalar(value[source])
     elif op == "all_in":
         result["MultiplierBp"] = scalar(value["max_ratio"])
-    elif op == "no_damage":
-        result["RatioBp"] = scalar(value["cost_ratio"])
-        result["CostRatioBp"] = 0
-        if "cooldown_cut" in value:
-            result["AmountMs"] = scalar(value["cooldown_cut"])
     elif op == "control_rebound":
         result["DurationMs"] = scalar(value["window"])
         result["IntervalMs"] = scalar(value["cooldown"])
@@ -716,6 +711,9 @@ def parameter_projection(parameters):
     result["SkillRanks"] = {
         "CooldownFloorMs": scalar(parameters["SKILL.CooldownFloorSec"]),
     }
+    result["NonAttack"] = {dest: scalar(parameters["SKILL.NonAttack" + source]) for source, dest in (
+        ("CostRatio", "CostBp"), ("UnitRangeRatio", "UnitRangeBp"), ("DirectionRangeRatio", "DirectionRangeBp"),
+        ("DirectionSpeedRatio", "DirectionSpeedBp"), ("GroundAreaRatio", "GroundAreaBp"), ("SelfGainRatio", "SelfGainBp"))}
     return result
 
 

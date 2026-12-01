@@ -48,9 +48,9 @@ NATIVE_ENUMS = {
 # Inclusive native numbers that are never reused (#198 retires the passives, cower, attribute cards, their statuses and
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
-RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [374, 374]],
+RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [368, 368], [374, 374]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
-                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [306, 306]]}
+                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [306, 306]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
 CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
 # Every operation the importer accepts: the crafted deliveries' own operations, the build cards' payloads in their active
@@ -86,7 +86,7 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            # Modular skill crafting: the generic passives that read the composed skill terms.
                            "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad",
                            # Modular skill crafting: a build card's own cooldown refund on hit and its stat scaling.
-                           "hit_refund", "stat_scale", "no_damage", "flight", "projectile_return", "wall_bounce",
+                           "hit_refund", "stat_scale", "flight", "projectile_return", "wall_bounce",
                            "reflect_stance", "bag_reflect", "displace_resist", "zone_steady", "bleed",
                            "control_guard", "control_rebound", "all_in", "slide_on", "lock_break",
                            # The r2 card library atoms.
@@ -126,7 +126,7 @@ BUILD_PAYLOAD_OPS = frozenset(("damage", "burn", "breach", "wet", "electrify", "
 BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_cost", "skill_lifesteal", "hit_haste_other",
                                 "setup_mark", "control_amp", "auto_recast", "skill_damage_factor", "shield_spend", "skill_growth",
                                 "recent_cast_amp", "reaction_haste", "fuel_the_fire", "delivery_amp", "effect_amp",
-                                "takedown_reset", "hit_refund", "stat_scale", "no_damage",
+                                "takedown_reset", "hit_refund", "stat_scale",
                                 # Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
                                 "element_duration", "burn_cap", "reaction_factor", "reaction_momentum",
                                 "projectile_flight_amp", "double_stall",
@@ -848,8 +848,6 @@ def _validate_cards(data):
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a control guard keeps part of the control")
             if effect["op"] in ("displace_resist", "zone_steady"):
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a displacement resistance keeps part of the push")
-            if effect["op"] == "no_damage":
-                require(0 < quantity(effect["cost_ratio"]) < 1, "NumericDomain", identity, "a support card lowers the cost it scales")
             if effect["op"] == "hit_refund":
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a hit refund returns part of the cooldown")
             if effect["op"] == "empower_basic":
@@ -1263,6 +1261,8 @@ def validate_numbers(data):
             "XPThresholds", "progression", "thresholds do not match the explicit XP parameters")
     require(p("CARDS.VocabWeight") >= 1 and p("SHOP.VocabWeight") >= 1,
             "NumericDomain", "CARDS.VocabWeight", "vocabulary draw weights cannot down-weight matching cards")
+    require(0 < p("SKILL.NonAttackCostRatio") <= 1, "NumericDomain", "SKILL.NonAttackCostRatio",
+            "a non-attack slot pays a positive part of its momentum cost")
     data["progression"]["xp_to_next"] = [b - a for a, b in zip(thresholds, thresholds[1:])]
     checked_add(params["REWARD.PlayerXP.Base"], checked_mul(level_steps, params["REWARD.PlayerXP.PerLevel"], "REWARD.PlayerXP"),
                 "REWARD.PlayerXP")

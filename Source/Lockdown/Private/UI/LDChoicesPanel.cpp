@@ -128,6 +128,17 @@ bool ULDChoicesPanel::SetDelivery(uint8 SlotIndex,FName Row)
     LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
 }
+bool ULDChoicesPanel::SetNonAttack(uint8 SlotIndex,bool bNonAttack)
+{
+    if(!Usable()||SlotIndex>2||LDHUD::ActiveInSlot(Latest,SlotIndex).IsNone()){return false;}
+    if(PendingRequest){Tell(TEXT("上一个请求仍在处理中。"));return false;}
+    if(!Gate.bCanDeliver){Tell(TEXT("没有提交：")+Gate.DeliverBlocked);return false;}
+    if(LDHUD::IsNonAttack(Latest,LDHUD::ActiveInSlot(Latest,SlotIndex))==bNonAttack){return false;}
+    FLDBuildCommand Command;
+    Command.Kind=ELDBuildCommandKind::SetNonAttack;Command.Slot=SlotIndex;Command.bNonAttack=bNonAttack;
+    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+    return Send(Command);
+}
 bool ULDChoicesPanel::RerollCards(const FGuid& Offer)
 {
     FLDBuildCommand Command;

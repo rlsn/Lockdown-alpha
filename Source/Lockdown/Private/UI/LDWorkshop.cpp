@@ -1133,6 +1133,8 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                     {
                         Add(EHit::Delivery,DetailHost,Index,BoxAt(FVector2D(RX+Index*58.f*U,Y+22.f*U),FVector2D(48.f,48.f)*U));
                     }
+                    // The 攻击/非攻击 tile, set apart from the deliveries.
+                    Add(EHit::Toggle,DetailHost,INDEX_NONE,BoxAt(FVector2D(RX+Picker->Options.Num()*58.f*U+12.f*U,Y+22.f*U),FVector2D(48.f,48.f)*U));
                     Y+=(22.f+48.f+12.f)*U;
                 }
                 const FInfo Info=InfoOf(FHit{EHit::Row,DetailHost,INDEX_NONE});
@@ -1698,6 +1700,14 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         if(!Option.bCurrent){Tray->SetDelivery(Picker->Slot,Option.Row);}
         return;
     }
+    case EHit::Toggle:
+    {
+        // One click flips the slot between 攻击 and 非攻击.
+        const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);
+        if(!Tray||bRight||!Picker||!Ring.Hosts.IsValidIndex(Hit.Host)){return;}
+        Tray->SetNonAttack(Picker->Slot,!Ring.Hosts[Hit.Host].bNonAttack);
+        return;
+    }
     case EHit::Installed:
     {
         if(!Ring.Hosts.IsValidIndex(Hit.Host)||!Ring.Hosts[Hit.Host].Cards.IsValidIndex(Hit.Index)||!Cards){return;}
@@ -1877,7 +1887,8 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const FHost& Host=Ring.Hosts[Hit.Host];
             if(const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Host.Active))
             {
-                const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Latest.Stats,LDHUD::InstalledBuildCards(View0,Host.Active,Content));
+                const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Latest.Stats,LDHUD::InstalledBuildCards(View0,Host.Active,Content),
+                    Host.bNonAttack);
                 Out.Name=Craft.Name;Out.Kind=Host.Key;Out.Body=FString::Join(Craft.Lines,TEXT("\n"));
                 if(!Host.bCastable){Out.Costs.Add(FString::Printf(TEXT("劲耗超过劲条 %s，放不出来"),*Points(Content->Parameters.Momentum.MaxP2)));}
             }
@@ -2234,14 +2245,23 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
                 TArray<FVector2D> Shape=RoundRect(Chip,4.f*U);Shape.Pop();
                 P.Fill(Shape,Glass::Ember);P.Text(TEXT("新"),Chip.GetCenter(),Font,LDBroadcast::Ink,FVector2D(.5,.5));
             }
-            // The delivery, unless the name already says it.
+            // The delivery, unless the name already says it; then 非攻击 when the slot is set so.
             const FString Delivery=LDHUD::DeliveryName(Host.Mode);
+            float ChipX=NX;
             if(!Delivery.IsEmpty()&&!Host.Name.Contains(Delivery))
             {
                 const FSlateFontInfo Font=Face(EFace::Bold,15.f,F);
                 const FBox2D Chip(FVector2D(NX,Row.Min.Y+36.f*U),FVector2D(NX+WidthOf(Delivery,Font)+14.f*U,Row.Min.Y+56.f*U));
                 Glass::Rim(P,Chip,U,1.f,Glass::Ice.CopyWithNewOpacity(.24f),10.f);
                 P.Text(Delivery,Chip.GetCenter(),Font,Glass::Mist,FVector2D(.5,.5));
+                ChipX=float(Chip.Max.X)+6.f*U;
+            }
+            if(Host.bNonAttack)
+            {
+                const FSlateFontInfo Font=Face(EFace::Bold,15.f,F);
+                const FBox2D Chip(FVector2D(ChipX,Row.Min.Y+36.f*U),FVector2D(ChipX+WidthOf(LDTerms::NonAttack,Font)+14.f*U,Row.Min.Y+56.f*U));
+                Glass::Rim(P,Chip,U,1.f,Glass::Ember.CopyWithNewOpacity(.5f),10.f);
+                P.Text(LDTerms::NonAttack,Chip.GetCenter(),Font,Glass::Ember,FVector2D(.5,.5));
             }
             // The previewed card's other change (伤害 +12, 前摇 +0.15s), under the numbers.
             if(Change)
@@ -2680,6 +2700,7 @@ void ULDWorkshop::PaintDetail(FPainter& P) const
         P.Stroke({FVector2D(Head.Min.X,Head.Max.Y+3.f*U),FVector2D(Head.Max.X,Head.Max.Y+3.f*U)},1.f*U,Glass::Ice.CopyWithNewOpacity(.12f));
     }
     // The delivery choice: four tiles, the current one rimmed white; the hovered one says what moves over and what goes back.
+    // Then the 攻击/非攻击 tile: 攻 rimmed while attacking, struck through while 非攻击; hovered it says what switching does.
     if(const LDHUD::FDeliveryPicker* Picker=DetailHost!=0&&!bLocked?PickerOf(DetailHost):nullptr)
     {
         int32 HotIndex=INDEX_NONE;
@@ -2699,16 +2720,45 @@ void ULDWorkshop::PaintDetail(FPainter& P) const
             else{P.Text(Option.Name.Left(1),Each.Box.GetCenter(),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(.5,.5));}
             P.Opacity=Saved;
         }
+        bool bToggleHot=false;
+        for(const FBoxHit& Each:L.Boxes)
+        {
+            if(Each.Hit.Kind!=EHit::Toggle||Each.Hit.Host!=DetailHost){continue;}
+            bToggleHot=Shown0==Each.Hit;
+            Last=Each.Box;
+            const float Saved=P.Opacity;
+            if(Host.bNonAttack&&!bToggleHot){P.Opacity*=.6f;}
+            Glass::Panel(P,Each.Box,U,!Host.bNonAttack||bToggleHot?1.f:0.f,6.f);
+            P.Text(FString(LDTerms::Attack).Left(1),Each.Box.GetCenter(),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(.5,.5));
+            if(Host.bNonAttack)
+            {
+                const FBox2D Cross=Grow(Each.Box,-9.f*U);
+                P.Stroke({FVector2D(Cross.Min.X,Cross.Max.Y),FVector2D(Cross.Max.X,Cross.Min.Y)},3.f*U,LDBroadcast::LiveRed);
+            }
+            P.Opacity=Saved;
+        }
         if(Last.bIsValid)
         {
             const float X=Last.Max.X+16.f*U;
-            const LDHUD::FDeliveryOption* Shown1=Picker->Options.IsValidIndex(HotIndex)?&Picker->Options[HotIndex]
-                :Picker->Options.FindByPredicate([](const LDHUD::FDeliveryOption& Each){return Each.bCurrent;});
-            if(Shown1)
+            FString Head,Line;
+            bool bChange=true;
+            if(bToggleHot)
             {
-                P.Text(Shown1->bCurrent?Shown1->Name:FString::Printf(TEXT("→ %s"),*Shown1->Name),FVector2D(X,Last.Min.Y+12.f*U),Face(EFace::Bold,17.f,F),
-                    Shown1->bCurrent?Glass::Ice:Glass::Ember,FVector2D(0.,.5));
-                P.Text(OneLine(Shown1->Line(Latest.Content),Face(EFace::Regular,15.f,F),float(L.Right.Max.X)-X),FVector2D(X,Last.Min.Y+36.f*U),Face(EFace::Regular,15.f,F),Glass::Mist,FVector2D(0.,.5));
+                Head=FString::Printf(TEXT("→ %s"),Host.bNonAttack?LDTerms::Attack:LDTerms::NonAttack);
+                Line=LDHUD::NonAttackToggle(View0,Latest.Content,Picker->Slot).Line(Latest.Content);
+            }
+            else if(const LDHUD::FDeliveryOption* Shown1=Picker->Options.IsValidIndex(HotIndex)?&Picker->Options[HotIndex]
+                :Picker->Options.FindByPredicate([](const LDHUD::FDeliveryOption& Each){return Each.bCurrent;}))
+            {
+                bChange=!Shown1->bCurrent;
+                Head=bChange?FString::Printf(TEXT("→ %s"),*Shown1->Name):Shown1->Name;
+                if(!bChange&&Host.bNonAttack){Head+=TEXT(" · ")+FString(LDTerms::NonAttack);}
+                Line=Shown1->Line(Latest.Content);
+            }
+            if(!Head.IsEmpty())
+            {
+                P.Text(Head,FVector2D(X,Last.Min.Y+12.f*U),Face(EFace::Bold,17.f,F),bChange?Glass::Ember:Glass::Ice,FVector2D(0.,.5));
+                P.Text(OneLine(Line,Face(EFace::Regular,15.f,F),float(L.Right.Max.X)-X),FVector2D(X,Last.Min.Y+36.f*U),Face(EFace::Regular,15.f,F),Glass::Mist,FVector2D(0.,.5));
             }
         }
     }
