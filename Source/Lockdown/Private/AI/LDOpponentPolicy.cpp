@@ -1666,6 +1666,25 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
             }
         }
     }
+    // A slot of mainly support cards turns 非攻击 while another slot attacks, and back when that no longer holds.
+    {
+        uint8 Slot = 0;
+        bool bNonAttack = false;
+        if (LDOpponentPolicy::SelectNonAttack(Self, Catalog, Context, Slot, bNonAttack))
+        {
+            FLDOpponentRetryKey Key = BuildKey(ELDOpponentBuildKind::SetNonAttack);
+            Key.POI = FName(TEXT("non_attack"), int32(Slot) * 2 + (bNonAttack ? 1 : 0));
+            if (State.Failures.CanAttempt(Key, Print, Now))
+            {
+                Out = FLDOpponentBuildIntent();
+                Out.Kind = ELDOpponentBuildKind::SetNonAttack;
+                Out.Slot = Slot;
+                Out.bNonAttack = bNonAttack;
+                Out.Key = Key;
+                return true;
+            }
+        }
+    }
     // Spec §13: the card offer is always resolved by a pick (installed on its default place when a slot is free).
     // Spec §13: an offer sharing nothing with the build goes for vouchers now and then.
     if (Self.CardOffer.IsSet() && LDProgression::CommandGate(ELDBuildCommandKind::SkipCards, Context) == ELDGrowthReason::None
@@ -1738,6 +1757,28 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
                 Out = FLDOpponentBuildIntent();
                 Out.Kind = ELDOpponentBuildKind::UninstallCard;
                 Out.CardSerial = Serial;
+                Out.Key = Key;
+                return true;
+            }
+        }
+    }
+    // The idle library cards (IdleCards): a trade's worth goes for a build-card offer; fewer are sold in a rest window, where
+    // the points they pay are spent next.
+    if (LDProgression::CommandGate(ELDBuildCommandKind::TradeCards, Context) == ELDGrowthReason::None)
+    {
+        TArray<uint16> Idle = LDOpponentPolicy::IdleCards(Self, Catalog, State.BreakoutGoal);
+        const bool bTrade = Idle.Num() >= LDProgression::CardTradeCount;
+        if (bTrade || (!Idle.IsEmpty() && LDProgression::IsRestWindow(Context)))
+        {
+            if (bTrade) { Idle.SetNum(LDProgression::CardTradeCount); }
+            const ELDOpponentBuildKind Kind = bTrade ? ELDOpponentBuildKind::TradeCards : ELDOpponentBuildKind::SellCard;
+            FLDOpponentRetryKey Key = BuildKey(Kind);
+            Key.POI = FName(TEXT("idle"), int32(Idle[0]));
+            if (State.Failures.CanAttempt(Key, Print, Now))
+            {
+                Out = FLDOpponentBuildIntent();
+                Out.Kind = Kind;
+                Out.Serials = MoveTemp(Idle);
                 Out.Key = Key;
                 return true;
             }
@@ -2391,6 +2432,7 @@ FLDGrowthBuild OpponentBuild(const FLDOpponentSelf& Self, const FLDDemoContentDe
 {
     FLDGrowthBuild Build = LDProgression::StartBuild(Content);
     Build.Level = Self.Level;
+    Build.Actives.Reset();
     // Every open slot holds a delivery (the rests fill them), so the highest held slot gives the open count.
     for (const FLDOpponentActive& Active : Self.Actives)
     {
@@ -2517,7 +2559,26 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         const double CostShare = double(After.Values.MomentumCostP2 - Before.Values.MomentumCostP2) / double(MaxP2)
             + double((After.Values.CooldownMs - Before.Values.CooldownMs) + (After.WindupMs - Before.WindupMs))
                 / double(FMath::Max<int64>(After.Values.CooldownMs, 1));
-        const double Score = Unit * (double(Added + (bStronger ? 1 : 0)) - CostShare);
+        // Synergy with the host (the vocabulary its row and build cards share with the card, the delivery the card leans to)
+        // against piling on one host: every build card already there past two weighs the card down.
+        const FLDDemoAbilityDefinition* HostRow = Content.Abilities.FindByPredicate([Active](const FLDDemoAbilityDefinition& Row)
+            { return Row.Id == Active->DefinitionId; });
+        uint32 HostVocab = HostRow ? HostRow->VocabMask : 0u;
+        int32 OnHost = 0;
+        for (const FLDOpponentCard& Owned : Without.Cards)
+        {
+            if (Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Active->DefinitionId) { continue; }
+            const FLDDemoCardDefinition* Held = Content.Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; });
+            if (!Held || Held->Form != ELDCardForm::Build) { continue; }
+            ++OnHost;
+            HostVocab |= Held->VocabMask;
+        }
+        ELDDemoTargetMode Lean = ELDDemoTargetMode::Self;
+        const bool bLeans = HostRow && CardLean(*Definition, Lean) && Lean == HostRow->Target.Mode;
+        const double Synergy = .25 * double(FMath::Min(2, int32(FMath::CountBits64(uint64(HostVocab & Definition->VocabMask)))))
+            + (bLeans ? .5 : 0.);
+        const double Stack = .75 * double(FMath::Max(0, OnHost - 2));
+        const double Score = Unit * (double(Added + (bStronger ? 1 : 0)) - CostShare + Synergy - Stack);
         if (!bFound || Score > OutScore)
         {
             bFound = true;
@@ -2581,6 +2642,19 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
 {
     const FLDDemoContentDefinitions& Content = Catalog.Get();
     const FLDOpponentActive* Held = Self.Actives.FindByPredicate([Slot](const FLDOpponentActive& Active) { return Active.Slot == Slot; });
+    // The host terms Slot would provide on Mode: its row and the cards on it that Mode carries (a stored card that needs
+    // terms it would not provide stays stuck there too).
+    const FName ModeRow = LDProgression::CraftedRow(Content, Slot, Mode);
+    const FLDDemoAbilityDefinition* ModeAbility = Content.Abilities.FindByPredicate([&ModeRow](const FLDDemoAbilityDefinition& Row)
+        { return FName(*Row.Id) == ModeRow; });
+    TArray<const FLDDemoCardDefinition*> Moving;
+    for (const FLDOpponentCard& Owned : Self.Cards)
+    {
+        if (!Held || Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Held->DefinitionId) { continue; }
+        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([&Owned](const FLDDemoCardDefinition& Row) { return Row.Id == Owned.DefinitionId; });
+        if (Card && Card->Form == ELDCardForm::Build && LDSkillCraft::Fits(Mode, *Card)) { Moving.Add(Card); }
+    }
+    const uint16 ModeTerms = ModeAbility ? LDSkillCraft::Provided(Mode, ModeAbility->Values, Moving, Held && Held->bNonAttack) : 0;
     double Score = 0;
     for (const FLDOpponentCard& Owned : Self.Cards)
     {
@@ -2589,10 +2663,13 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
         const bool bFits = LDSkillCraft::Fits(Mode, *Card);
         if (Held && Owned.TargetKind == ELDCardTargetKind::Skill && Owned.TargetActive == Held->DefinitionId)
         {
-            // A card on this slot moves with a delivery that carries it and goes back to the library otherwise.
+            // A card on this slot moves with a delivery that carries it and goes back to the library otherwise; one that leans
+            // to Mode (CardLean) asks for it, so two of them outweigh the default's tie-break and the swap margin.
             Score += bFits ? 2. : -2.;
+            ELDDemoTargetMode Lean = ELDDemoTargetMode::Self;
+            if (bFits && LDOpponentPolicy::CardLean(*Card, Lean) && Lean == Mode) { Score += 1.; }
         }
-        else if (!Owned.IsInstalled() && bFits)
+        else if (!Owned.IsInstalled() && bFits && (Card->RequiresMask & ~ModeTerms) == 0)
         {
             // A stored card no learned skill can take now (BuildCardGain finds no host) is stuck: Mode would free it.
             FLDCardTarget Host;
@@ -2673,6 +2750,117 @@ bool SelectDelivery(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
             OutRow = Other.ToString();
             return true;
         }
+    }
+    return false;
+}
+
+bool CardLean(const FLDDemoCardDefinition& Card, ELDDemoTargetMode& OutMode)
+{
+    using EOp = ELDDemoEffectOp;
+    static const ELDDemoTargetMode Modes[] = {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile,
+        ELDDemoTargetMode::Self, ELDDemoTargetMode::Unit};
+    int32 Votes[UE_ARRAY_COUNT(Modes)] = {};
+    for (const FLDDemoEffectDefinition& Effect : Card.Effects)
+    {
+        switch (Effect.GetOp())
+        {
+        case EOp::Zone: case EOp::ZoneDamage: case EOp::ZoneSlow: case EOp::ZoneBurn: case EOp::ZoneWet: case EOp::ZonePush:
+        case EOp::Bag: case EOp::ContactTrap:
+            ++Votes[0]; break;
+        case EOp::Flight: case EOp::ProjectilePierce: case EOp::ProjectileReturn: case EOp::WallBounce: case EOp::ProjectileFan:
+            ++Votes[1]; break;
+        case EOp::Shield: case EOp::Heal: case EOp::SelfBuff: case EOp::Dash: case EOp::DispelSlow: case EOp::Cleanse:
+            ++Votes[2]; break;
+        case EOp::Stun: case EOp::Slow: case EOp::Swap: case EOp::ChainBounce: case EOp::Tether:
+            ++Votes[3]; break;
+        default: break;
+        }
+    }
+    int32 Best = INDEX_NONE;
+    bool bTie = false;
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Modes); ++Index)
+    {
+        if (Votes[Index] == 0) { continue; }
+        if (Best == INDEX_NONE || Votes[Index] > Votes[Best]) { Best = Index; bTie = false; }
+        else if (Votes[Index] == Votes[Best]) { bTie = true; }
+    }
+    if (Best == INDEX_NONE || bTie) { return false; }
+    OutMode = Modes[Best];
+    return true;
+}
+
+bool IsSupportCard(const FLDDemoCardDefinition& Card)
+{
+    using EOp = ELDDemoEffectOp;
+    if (Card.Form != ELDCardForm::Build) { return false; }
+    bool bHelps = false;
+    for (const FLDDemoEffectDefinition& Effect : Card.Effects)
+    {
+        switch (Effect.GetOp())
+        {
+        case EOp::Damage: case EOp::ZoneDamage: case EOp::HpDamage: case EOp::Bleed: case EOp::Burn: case EOp::ZoneBurn: case EOp::Rot:
+            return false;
+        case EOp::Shield: case EOp::Heal: case EOp::SelfBuff: case EOp::Dash: case EOp::DashBack: case EOp::DispelSlow:
+        case EOp::Cleanse: case EOp::Stun: case EOp::Slow: case EOp::Pull: case EOp::Knockback: case EOp::Swap: case EOp::Tether:
+        case EOp::Wet: case EOp::Chill: case EOp::Electrify: case EOp::Zone: case EOp::ZoneSlow: case EOp::ZoneWet: case EOp::ZonePush:
+        case EOp::Bag: case EOp::ContactTrap:
+            bHelps = true;
+            break;
+        default: break;
+        }
+    }
+    return bHelps;
+}
+
+bool SelectNonAttack(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const LDProgression::FBuildContext& Context,
+    uint8& OutSlot, bool& bOutNonAttack)
+{
+    OutSlot = 0;
+    bOutNonAttack = false;
+    if (LDProgression::CommandGate(ELDBuildCommandKind::SetNonAttack, Context) != ELDGrowthReason::None) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog.Get();
+    const uint16 DamageTerm = uint16(1u << uint8(ELDSkillClause::Damage));
+    // Per held slot: its build cards, the support ones among them, and whether one needs the damage term.
+    struct FSlotCards { int32 Cards = 0; int32 Support = 0; bool bNeedsDamage = false; };
+    TArray<FSlotCards> Held;
+    Held.SetNum(Self.Actives.Num());
+    for (int32 Index = 0; Index < Self.Actives.Num(); ++Index)
+    {
+        for (const FLDOpponentCard& Owned : Self.Cards)
+        {
+            if (Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Self.Actives[Index].DefinitionId) { continue; }
+            const FLDDemoCardDefinition* Card = FindCardRow(Content, Owned.DefinitionId);
+            if (!Card || Card->Form != ELDCardForm::Build) { continue; }
+            ++Held[Index].Cards;
+            Held[Index].Support += IsSupportCard(*Card) ? 1 : 0;
+            Held[Index].bNeedsDamage |= (Card->RequiresMask & DamageTerm) != 0;
+        }
+    }
+    const auto MainlySupport = [&Held](int32 Index)
+    { return Held[Index].Cards > 0 && !Held[Index].bNeedsDamage && Held[Index].Support * 3 >= Held[Index].Cards * 2; };
+    // A slot that keeps attacking: attacking now and not about to turn 非攻击.
+    const auto Attacks = [&](int32 Index) { return !Self.Actives[Index].bNonAttack && !MainlySupport(Index); };
+    TArray<int32> Order;
+    for (int32 Index = 0; Index < Self.Actives.Num(); ++Index) { Order.Add(Index); }
+    Order.StableSort([&Self](int32 A, int32 B) { return Self.Actives[A].Slot < Self.Actives[B].Slot; });
+    const FLDGrowthBuild Build = OpponentBuild(Self, Content);
+    for (const int32 Index : Order)
+    {
+        const FLDOpponentActive& Active = Self.Actives[Index];
+        bool bOtherAttacks = false;
+        for (int32 Other = 0; Other < Self.Actives.Num(); ++Other) { bOtherAttacks |= Other != Index && Attacks(Other); }
+        const bool bChange = Active.bNonAttack
+            ? Held[Index].Cards == 0 || Held[Index].Support * 2 < Held[Index].Cards || !bOtherAttacks
+            : MainlySupport(Index) && bOtherAttacks;
+        if (!bChange) { continue; }
+        FLDGrowthBuild After;
+        TArray<uint16> Reclaimed;
+        if (LDProgression::ApplySetNonAttack(Content, Build, Active.Slot, !Active.bNonAttack, Context, After, Reclaimed)
+            != ELDGrowthReason::None)
+        { continue; }
+        OutSlot = Active.Slot;
+        bOutNonAttack = !Active.bNonAttack;
+        return true;
     }
     return false;
 }
@@ -2985,6 +3173,20 @@ bool SelectCardSwap(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
         BestStored = FMath::Max(BestStored, OpponentCardFit(Self, Catalog, Goal, Owned.DefinitionId, OutSerial));
     }
     return BestStored >= 0. && BestStored > Lowest;
+}
+
+TArray<uint16> IdleCards(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal)
+{
+    TArray<uint16> Out;
+    const FLDDemoContentDefinitions& Content = Catalog.Get();
+    for (const FLDOpponentCard& Owned : Self.Cards)
+    {
+        if (Owned.IsInstalled() || OpponentCardFit(Self, Catalog, Goal, Owned.DefinitionId) >= 0.) { continue; }
+        if (IsBuildCard(Content, Owned.DefinitionId) && SwapHostGain(Self, Catalog, Owned.DefinitionId) >= 0.) { continue; }
+        Out.Add(Owned.Serial);
+    }
+    Out.Sort();
+    return Out;
 }
 
 bool IsCaptureDefenseUrgent(const FLDCaptureUrgencyInput& Input)

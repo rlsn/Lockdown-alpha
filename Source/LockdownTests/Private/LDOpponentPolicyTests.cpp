@@ -4023,4 +4023,187 @@ bool FLDDemoOpponentSwapSettlesTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// AI build depth: a slot's 卡面 follows the lean of the cards on it; a slot of mainly support cards turns 非攻击 while another
+// slot attacks (and back when that no longer holds); a new build card spreads to another slot past two on one; idle library
+// cards go three for a build-card offer or are sold in a rest; each step is the player's command under the same gates.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentBuildDepthTest, "Lockdown.Rules.DemoOpponentPolicy.BuildDepth",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EMode = ELDDemoTargetMode;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoContentDefinitions& Content = C.Get();
+    FString Error;
+    const auto Card = [&C, &Error](const TCHAR* Id)
+    {
+        const FLDDemoCardDefinition* Found = nullptr;
+        return C.FindCardByName(FName(Id), Found, Error) ? Found : nullptr;
+    };
+    const auto ModeOf = [&C](const FString& Id)
+    {
+        const FLDDemoAbilityDefinition* Found = nullptr;
+        FString Ignored;
+        return C.FindAbility(Id, Found, Ignored) && Found ? Found->Target.Mode : EMode::DirectionCone;
+    };
+    const FString QUnit = LDProgression::CraftedRow(Content, 0, EMode::Unit).ToString();
+    const FString WGround = LDProgression::CraftedRow(Content, 1, EMode::GroundPoint).ToString();
+    const FString EFlight = LDProgression::CraftedRow(Content, 2, EMode::DirectionProjectile).ToString();
+    const FLDDemoCardDefinition* Fire = Card(TEXT("build_ground_fire"));
+    const FLDDemoCardDefinition* Puddle = Card(TEXT("build_puddle"));
+    const FLDDemoCardDefinition* Guard = Card(TEXT("build_guard"));
+    const FLDDemoCardDefinition* Mend = Card(TEXT("build_mend"));
+    const FLDDemoCardDefinition* Blaze = Card(TEXT("build_blaze"));
+    const FLDDemoCardDefinition* Spark = Card(TEXT("build_spark"));
+    if (!TestTrue(TEXT("The approved catalog holds the deliveries and cards"), !QUnit.IsEmpty() && !WGround.IsEmpty() && !EFlight.IsEmpty()
+        && Fire && Puddle && Guard && Mend && Blaze && Spark)) { return false; }
+
+    // The leans and the support cards.
+    EMode Lean = EMode::DirectionCone;
+    bool bGood = TestTrue(TEXT("A zone card leans to 投掷"), LDOpponentPolicy::CardLean(*Fire, Lean) && Lean == EMode::GroundPoint);
+    bGood &= TestTrue(TEXT("A shield card leans to 自身"), LDOpponentPolicy::CardLean(*Guard, Lean) && Lean == EMode::Self);
+    bGood &= TestTrue(TEXT("Shield and heal cards are support, a damage card is not"),
+        LDOpponentPolicy::IsSupportCard(*Guard) && LDOpponentPolicy::IsSupportCard(*Mend) && !LDOpponentPolicy::IsSupportCard(*Blaze));
+
+    // 卡面 by lean: two zone cards on the 锁定 Q move it to 投掷; one is no clear gain.
+    FLDOpponentSelf Self;
+    Self.Level = 5;
+    Self.CardCapacity = 9;
+    Self.Actives = {Active(*QUnit, 0), Active(*WGround, 1), Active(*EFlight, 2)};
+    Self.Cards = {InstalledOn(1, Fire->Id, QUnit), InstalledOn(2, Puddle->Id, QUnit)};
+    uint8 Slot = 0xFF;
+    FString Row;
+    bGood &= TestTrue(TEXT("Two zone cards move Q to 投掷"), LDOpponentPolicy::SelectDelivery(Self, C, false, true, Slot, Row)
+        && Slot == 0 && ModeOf(Row) == EMode::GroundPoint);
+    Self.Cards = {InstalledOn(1, Fire->Id, QUnit)};
+    bGood &= TestFalse(TEXT("One zone card is no clear gain"), LDOpponentPolicy::SelectDelivery(Self, C, false, true, Slot, Row));
+    Self.Cards = {InstalledOn(1, Guard->Id, EFlight), InstalledOn(2, Mend->Id, EFlight)};
+    bGood &= TestTrue(TEXT("A shield and a heal move E to 自身"), LDOpponentPolicy::SelectDelivery(Self, C, false, true, Slot, Row)
+        && Slot == 2 && ModeOf(Row) == EMode::Self);
+
+    // 非攻击: the support E turns 非攻击 in a rest while Q attacks, never on the field.
+    LDProgression::FBuildContext Rest, Field;
+    Rest.Stage = LDProgression::EMatchStage::Rest;
+    Rest.LifePhase = ELDLifePhase::Alive;
+    Field.Stage = LDProgression::EMatchStage::Live;
+    Field.LifePhase = ELDLifePhase::Alive;
+    Self.Cards.Add(InstalledOn(3, Blaze->Id, QUnit));
+    bool bNonAttack = false;
+    bGood &= TestTrue(TEXT("A slot of support cards turns 非攻击 while another attacks"),
+        LDOpponentPolicy::SelectNonAttack(Self, C, Rest, Slot, bNonAttack) && Slot == 2 && bNonAttack);
+    bGood &= TestFalse(TEXT("A living contender on the field does not switch"), LDOpponentPolicy::SelectNonAttack(Self, C, Field, Slot, bNonAttack));
+    FLDOpponentSelf Alone = Self;
+    Alone.Actives = {Active(*EFlight, 2)};
+    Alone.Cards = {InstalledOn(1, Guard->Id, EFlight), InstalledOn(2, Mend->Id, EFlight)};
+    bGood &= TestFalse(TEXT("The only skill keeps attacking"), LDOpponentPolicy::SelectNonAttack(Alone, C, Rest, Slot, bNonAttack));
+    FLDOpponentSelf Quiet = Self;
+    Quiet.Actives[2].bNonAttack = true;
+    bGood &= TestFalse(TEXT("A 非攻击 support slot stays"), LDOpponentPolicy::SelectNonAttack(Quiet, C, Rest, Slot, bNonAttack));
+    Quiet.Cards = {InstalledOn(1, Guard->Id, EFlight), InstalledOn(2, Blaze->Id, EFlight), InstalledOn(3, Blaze->Id, EFlight),
+        InstalledOn(4, Blaze->Id, QUnit)};
+    bGood &= TestTrue(TEXT("A 非攻击 slot whose cards turned to damage attacks again"),
+        LDOpponentPolicy::SelectNonAttack(Quiet, C, Rest, Slot, bNonAttack) && Slot == 2 && !bNonAttack);
+    // The production step sends it once the delivery change is spent.
+    FLDOpponentDecisionFrame Frame;
+    if (!BaseFrame(*this, C, Frame)) { return false; }
+    Frame.Public.Phase = ELDMatchPhase::Rest;
+    Frame.Public.Timeline.Stage = ELDMatchStage::Rest;
+    Frame.Public.Timeline.Step = ELDRestStep::Build;
+    Frame.Public.Timeline.RestIndex = 1;
+    Frame.Self.Level = 5;
+    Frame.Self.CardCapacity = 9;
+    Frame.Self.UnspentPoints = 0;
+    Frame.Self.Actives = Self.Actives;
+    Frame.Self.Cards = Self.Cards;
+    FLDOpponentPolicyState State;
+    State.DeliverySwapRest = 2;
+    FLDOpponentBuildIntent Intent;
+    bGood &= TestTrue(TEXT("The build step sends SetNonAttack"), LDOpponentPolicy::DecideFollowUpBuild(Frame, C, State, Intent)
+        && Intent.Kind == ELDOpponentBuildKind::SetNonAttack && Intent.Slot == 2 && Intent.bNonAttack);
+
+    // Spread: past two cards on Q a new build card goes on another slot.
+    FLDOpponentSelf Spread;
+    Spread.Level = 5;
+    Spread.CardCapacity = 9;
+    Spread.Actives = {Active(*QUnit, 0), Active(*WGround, 1), Active(*EFlight, 2)};
+    for (uint16 Serial = 1; Serial <= 4; ++Serial) { Spread.Cards.Add(InstalledOn(Serial, Blaze->Id, QUnit)); }
+    FLDCardTarget Target;
+    bGood &= TestTrue(TEXT("A new build card goes on another slot than the crowded Q"),
+        LDOpponentPolicy::CardTarget(Spread, C, Spark->Id, Target) && Target.Kind == ELDCardTargetKind::Skill
+        && Target.Active != FName(*QUnit));
+
+    // Idle library cards: three that no skill takes (they need a bag) are traded; two are sold in a rest, kept in the death wait.
+    const TCHAR* NeedsBag[] = {TEXT("build_rogue_works"), TEXT("build_deflector"), TEXT("build_slide_bag")};
+    FLDOpponentSelf Idle;
+    Idle.Level = 5;
+    Idle.CardCapacity = 9;
+    Idle.Actives = {Active(*QUnit, 0)};
+    for (uint16 Serial = 1; Serial <= 3; ++Serial)
+    {
+        const FLDDemoCardDefinition* Stuck = Card(NeedsBag[Serial - 1]);
+        if (!TestNotNull(FString::Printf(TEXT("The catalog holds %s"), NeedsBag[Serial - 1]), Stuck)) { return false; }
+        Idle.Cards.Add(Stored(Serial, Stuck->Id));
+    }
+    bGood &= TestTrue(TEXT("Cards no skill or delivery change can take are idle"),
+        LDOpponentPolicy::IdleCards(Idle, C) == TArray<uint16>({1, 2, 3}));
+    FLDOpponentSelf Usable = Idle;
+    Usable.Cards.Add(Stored(4, Blaze->Id));
+    bGood &= TestFalse(TEXT("A card with a place is not idle"), LDOpponentPolicy::IdleCards(Usable, C).Contains(4));
+    Frame.Self.Actives = Idle.Actives;
+    Frame.Self.Cards = Idle.Cards;
+    State = FLDOpponentPolicyState();
+    bGood &= TestTrue(TEXT("Three idle cards are traded for a build-card offer"), LDOpponentPolicy::DecideFollowUpBuild(Frame, C, State, Intent)
+        && Intent.Kind == ELDOpponentBuildKind::TradeCards && Intent.Serials == TArray<uint16>({1, 2, 3}));
+    Frame.Self.Cards.SetNum(2);
+    State = FLDOpponentPolicyState();
+    bGood &= TestTrue(TEXT("Two idle cards are sold in a rest"), LDOpponentPolicy::DecideFollowUpBuild(Frame, C, State, Intent)
+        && Intent.Kind == ELDOpponentBuildKind::SellCard && Intent.Serials == TArray<uint16>({1, 2}));
+    FLDOpponentDecisionFrame Waiting = Frame;
+    Waiting.Public.Phase = ELDMatchPhase::Development;
+    Waiting.Public.Timeline.Stage = ELDMatchStage::Field;
+    Waiting.Self.Phase = ELDLifePhase::Dead;
+    State = FLDOpponentPolicyState();
+    const bool bWaitingStep = LDOpponentPolicy::DecideFollowUpBuild(Waiting, C, State, Intent);
+    bGood &= TestTrue(TEXT("and kept in the death wait"), !bWaitingStep
+        || (Intent.Kind != ELDOpponentBuildKind::SellCard && Intent.Kind != ELDOpponentBuildKind::TradeCards));
+
+    // The intents become the player's commands.
+    FLDProgressionView Progression;
+    Progression.bValid = true;
+    for (const FLDOpponentCard& Owned : Idle.Cards)
+    {
+        FLDCardInstanceView& View = Progression.Cards.AddDefaulted_GetRef();
+        View.Serial = Owned.Serial;
+        View.DefinitionId = FName(*Owned.DefinitionId);
+    }
+    FLDActiveSlotView& Held = Progression.Actives.AddDefaulted_GetRef();
+    Held.DefinitionId = FName(*QUnit);
+    Held.Slot = 0;
+    FLDOpponentBuildIntent Trade;
+    Trade.Kind = ELDOpponentBuildKind::TradeCards;
+    Trade.Serials = {1, 2, 3};
+    FLDBuildCommand Command;
+    bGood &= TestTrue(TEXT("TradeCards carries its three library cards"), LDOpponentRequests::BuildCommand(Trade, Progression, C, 9, Command, Error)
+        && Command.Kind == ELDBuildCommandKind::TradeCards && Command.Serials == Trade.Serials);
+    Trade.Serials = {1, 1, 2};
+    bGood &= TestFalse(TEXT("A repeated card is refused"), LDOpponentRequests::BuildCommand(Trade, Progression, C, 10, Command, Error));
+    FLDOpponentBuildIntent Sell;
+    Sell.Kind = ELDOpponentBuildKind::SellCard;
+    Sell.Serials = {2};
+    bGood &= TestTrue(TEXT("SellCard carries its library card"), LDOpponentRequests::BuildCommand(Sell, Progression, C, 11, Command, Error)
+        && Command.Kind == ELDBuildCommandKind::SellCard && Command.Serials == Sell.Serials);
+    FLDOpponentBuildIntent Toggle;
+    Toggle.Kind = ELDOpponentBuildKind::SetNonAttack;
+    Toggle.Slot = 0;
+    Toggle.bNonAttack = true;
+    bGood &= TestTrue(TEXT("SetNonAttack carries its slot and toggle"), LDOpponentRequests::BuildCommand(Toggle, Progression, C, 12, Command, Error)
+        && Command.Kind == ELDBuildCommandKind::SetNonAttack && Command.Slot == 0 && Command.bNonAttack);
+    Toggle.Slot = 1;
+    bGood &= TestFalse(TEXT("A slot the view does not hold is refused"), LDOpponentRequests::BuildCommand(Toggle, Progression, C, 13, Command, Error));
+    return bGood;
+}
+
 #endif
