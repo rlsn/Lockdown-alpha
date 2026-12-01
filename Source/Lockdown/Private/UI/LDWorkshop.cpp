@@ -62,6 +62,7 @@ constexpr float ShopGap=6.f;
 constexpr float DetailTile=48.f;
 constexpr float DetailPitch=54.f;
 constexpr float HoverWidth=290.f;
+constexpr int32 FullLines=12;          // detail and hover text wrap in full (no ellipsis) up to this many lines
 constexpr float GroupHead=24.f;        // a library or detail group's heading
 constexpr float RingHub=39.f;          // the field marking menu's centre hub
 constexpr float RingInner=68.f;        // generous negative-space moat outside the hub
@@ -989,8 +990,11 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     // The right wing: the tab bar and the tab's body.
     const float RX=float(L.Size.X)-(WingEdge+WingWidth)*U,RW=WingWidth*U;
     {
-        const float TW=(RW-3.f*TabGap*U)/4.f;
-        for(int32 Index=0;Index<4;++Index){Add(EHit::Tab,INDEX_NONE,Index,BoxAt(FVector2D(RX+Index*(TW+TabGap*U),HeadTop*U),FVector2D(TW,TabHeight*U)));}
+        // The batches tab shows only while a batch waits (an empty one would only bounce to the next).
+        TArray<int32> Tabs;
+        for(int32 Index=0;Index<4;++Index){if(Index!=int32(ETab::Offers)||!Ring.Batches.IsEmpty()){Tabs.Add(Index);}}
+        const float TW=(RW-(Tabs.Num()-1)*TabGap*U)/Tabs.Num();
+        for(int32 Place=0;Place<Tabs.Num();++Place){Add(EHit::Tab,INDEX_NONE,Tabs[Place],BoxAt(FVector2D(RX+Place*(TW+TabGap*U),HeadTop*U),FVector2D(TW,TabHeight*U)));}
         float Y=BodyTop*U;
         L.BodyTop=Y;
         if(Tab==ETab::Offers)
@@ -1135,7 +1139,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                 L.DetailTextTop=Y;
                 TArray<FString> Parts;
                 Info.Body.ParseIntoArrayLines(Parts);
-                for(const FString& Part:Parts){L.DetailText.Append(LDRingPaint::Wrap(Part,Face(EFace::Regular,16.f,F),RW,2));}
+                for(const FString& Part:Parts){L.DetailText.Append(LDRingPaint::Wrap(Part,Face(EFace::Regular,16.f,F),RW,FullLines));}
                 Y+=L.DetailText.Num()*22.f*F+(L.DetailText.IsEmpty()?0.f:10.f*U);
                 const auto Group=[&](ECardGroup Kind)
                 {
@@ -1159,6 +1163,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                     Y+=FMath::DivideAndRoundUp(Place,PerLine)*DetailPitch*U+6.f*U;
                 };
                 if(DetailHost==0){Group(ECardGroup::Body);}else{Group(ECardGroup::Element);Group(ECardGroup::Build);}
+                if(Host.Cards.IsEmpty()){Y+=28.f*U;}
             }
         }
         L.Right=FBox2D(FVector2D(RX,HeadTop*U),FVector2D(RX+RW,FMath::Max(Y,(HeadTop+TabHeight)*U)));
@@ -1221,12 +1226,12 @@ void ULDWorkshop::LayoutCard()
     const float W=HoverWidth*U,TextW=W-50.f*U;
     const FSlateFontInfo Body=Face(EFace::Regular,18.f,F);
     float H=16.f*U+30.f*F;
-    for(const FString& Line:Info.Gains){H+=LDRingPaint::Wrap(Line,Body,TextW,3).Num()*25.f*F;}
-    for(const FString& Line:Info.Costs){H+=LDRingPaint::Wrap(Line,Body,TextW,2).Num()*25.f*F;}
-    if(!Info.Body.IsEmpty()){H+=LDRingPaint::Wrap(Info.Body,Body,TextW+18.f*U,5).Num()*25.f*F;}
+    for(const FString& Line:Info.Gains){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
+    for(const FString& Line:Info.Costs){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
+    if(!Info.Body.IsEmpty()){H+=LDRingPaint::Wrap(Info.Body,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
     if(!Info.Target.IsEmpty()){H+=10.f*U+26.f*F;}
     if(!Info.Delta.IsEmpty()){H+=25.f*F;}
-    if(!Info.Extra.IsEmpty()){H+=25.f*F;}
+    if(!Info.Extra.IsEmpty()){H+=LDRingPaint::Wrap(Info.Extra,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
     H+=14.f*U;
     // Beside the hovered part, towards the centre: left of the right wing, right of the left wing.
     const bool bLeft=Over->Box.GetCenter().X<L.Size.X*.5;
@@ -2647,6 +2652,13 @@ void ULDWorkshop::PaintDetail(FPainter& P) const
     const FHit Shown0=Focus();
     const FHost& Host=Ring.Hosts[DetailHost];
     const bool bLocked=DetailHost!=0&&(Host.bLocked||Host.Active.IsNone());
+    // A dense glass sheet under the whole detail: it carries the most text, so it must read over any ground.
+    {
+        const FBox2D Sheet(L.DetailHead.Min-FVector2D(12.f,10.f)*U,FVector2D(L.Right.Max.X+12.f*U,L.Right.Max.Y+12.f*U));
+        TArray<FVector2D> Under=RoundRect(Sheet,10.f*U);Under.Pop();
+        P.Fill(Under,Glass::Deep.CopyWithNewOpacity(.72f));
+        Glass::Panel(P,Sheet,U,0.f,10.f);
+    }
     // The head: the key, the icon, the name and the delivery; the numbers on the right.
     {
         const FBox2D Head=L.DetailHead;
@@ -2705,7 +2717,7 @@ void ULDWorkshop::PaintDetail(FPainter& P) const
     for(const FLayout::FGroupHead& Head:L.Groups){PaintGroupHead(P,Head.Box,Head.Group,Head.Count,U,F);}
     if(!bLocked&&Host.Cards.IsEmpty())
     {
-        P.Text(DetailHost==0?TEXT("还没有被动牌"):TEXT("还没有装牌 · 从待领取或背包点击、拖入"),FVector2D(L.Right.Min.X,Y+14.f*U),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
+        P.Text(DetailHost==0?TEXT("还没有被动牌"):TEXT("还没有装牌 · 从待领取或背包点击、拖入"),FVector2D(L.Right.Min.X,Y+12.f*U),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
     }
 }
 
@@ -2734,7 +2746,7 @@ void ULDWorkshop::PaintCard(FPainter& P) const
     for(const FString& Gain:Info.Gains)
     {
         bool bFirst=true;
-        for(const FString& Line:LDRingPaint::Wrap(Gain,Body,TextW,3))
+        for(const FString& Line:LDRingPaint::Wrap(Gain,Body,TextW,FullLines))
         {
             if(bFirst){P.Text(TEXT("+"),FVector2D(X,Y),Face(EFace::Heavy,18.f,F),Glass::Ember);}
             P.Text(Line,FVector2D(X+18.f*U,Y),Body,Glass::Ice);Y+=25.f*F;bFirst=false;
@@ -2743,13 +2755,13 @@ void ULDWorkshop::PaintCard(FPainter& P) const
     for(const FString& Cost:Info.Costs)
     {
         bool bFirst=true;
-        for(const FString& Line:LDRingPaint::Wrap(Cost,Body,TextW,2))
+        for(const FString& Line:LDRingPaint::Wrap(Cost,Body,TextW,FullLines))
         {
             if(bFirst){P.Fill(RectOf(FBox2D(FVector2D(X+1.f*U,Y+12.f*F),FVector2D(X+12.f*U,Y+15.f*F))),LDBroadcast::LiveRed);}
             P.Text(Line,FVector2D(X+18.f*U,Y),Body,Glass::Mist);Y+=25.f*F;bFirst=false;
         }
     }
-    for(const FString& Line:LDRingPaint::Wrap(Info.Body,Body,TextW+18.f*U,5)){P.Text(Line,FVector2D(X,Y),Body,Glass::Ice.CopyWithNewOpacity(.88f));Y+=25.f*F;}
+    for(const FString& Line:LDRingPaint::Wrap(Info.Body,Body,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Body,Glass::Ice.CopyWithNewOpacity(.88f));Y+=25.f*F;}
     if(!Info.Target.IsEmpty())
     {
         Y+=10.f*U;
@@ -2772,7 +2784,7 @@ void ULDWorkshop::PaintCard(FPainter& P) const
         else{P.Text(Info.Delta,FVector2D(X,Y),Body,Glass::Ice);}
         Y+=25.f*F;
     }
-    if(!Info.Extra.IsEmpty()){P.Text(OneLine(Info.Extra,Body,TextW),FVector2D(X,Y),Body,Glass::Ember);}
+    for(const FString& Line:LDRingPaint::Wrap(Info.Extra,Body,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Body,Glass::Ember);Y+=25.f*F;}
 }
 
 void ULDWorkshop::PaintClosed(FPainter& P) const
