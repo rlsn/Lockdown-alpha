@@ -395,6 +395,7 @@ bool ALDCombatDirector::RelocateNewestGround(const FLDBodyCombatState& GroundOwn
         Placed->bRelocated=true;
         if (ALDCombatBagBlocker* Blocker=Cast<ALDCombatBagBlocker>(Placed->Blocker.Get()))
         { Blocker->Shape(Placed->CentreCm,FVector2D(1,0),Placed->BodyRadiusCm,Placed->BodyRadiusCm,ALDCombatBagBlocker::HeightCm); }
+        ReshapeBagWalls();
     }
     UE_LOG(LogLDCombat,Log,TEXT("LD_GROUND_RELOCATE t=%lld owner=%s what=%s to=%s"),NowMs,*LDLog::Id(GroundOwner.Victim.EntityId),What,
         *Foot.ToString());

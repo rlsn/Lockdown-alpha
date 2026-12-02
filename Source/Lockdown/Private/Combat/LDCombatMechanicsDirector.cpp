@@ -390,6 +390,10 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
                         || FVector::Dist2D(Bag.CentreCm,Zone.CentreCm)>Zone.RadiusCm+Bag.BodyRadiusCm) { continue; }
                     const FVector Way=FVector(Bag.CentreCm.X-Fan.X,Bag.CentreCm.Y-Fan.Y,0.).GetSafeNormal();
                     if (!Way.IsNearlyZero() && FVector::DotProduct(Way,Zone.Facing)<CosHalf) { continue; }
+                    // A wall between the zone and the bag stops the breeze, as it does for bodies.
+                    bool bSees=false;
+                    if (!AreaSees(Zone.CentreCm,Bag.CentreCm,bSees,Error)) { Error=TEXT("Zone push: ")+Error; return false; }
+                    if (!bSees) { continue; }
                     TouchOwnBag(Bag,Breeze,Way.IsNearlyZero() ? Bag.CentreCm-Zone.Facing*100. : Fan,NowMs);
                 }
             }

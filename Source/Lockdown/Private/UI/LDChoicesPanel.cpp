@@ -107,7 +107,7 @@ bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex,
     if(Active.IsNone()){Tell(TEXT("没有提交：这个技能槽还没有技能。"));return false;}
     if(LatestContent)
     {
-        const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,Latest,LatestContent,LDHUD::FCardStats(),SlotKeys);
+        const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,Latest,LatestContent,LDHUD::FCardStats(),SlotKeys,Element);
         const LDHUD::FCraftSlotPreview* Row=Preview.Slots.FindByPredicate([SlotIndex](const LDHUD::FCraftSlotPreview& Each){return Each.Slot==SlotIndex;});
         if(Preview.bBuild&&Row&&Row->Fit!=LDHUD::ECraftFit::Fits){Tell(TEXT("没有提交：")+Row->Reason);return false;}
     }

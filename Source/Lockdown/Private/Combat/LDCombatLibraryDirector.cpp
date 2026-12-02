@@ -369,6 +369,8 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             }
         }
     }
+    // A slid bag drags the wall to its partner with it.
+    ReshapeBagWalls();
     return AdvanceRoutes(NowMs,Error);
 }
 

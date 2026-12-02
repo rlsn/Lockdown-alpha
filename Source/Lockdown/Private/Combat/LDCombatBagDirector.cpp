@@ -275,6 +275,10 @@ bool ALDCombatDirector::TouchOwnTraps(const FVector& Centre, double RadiusCm, co
     {
         if (!Ground.bTrap || Ground.bTriggered || !IsOwnCreationHit(Payload, Ground.Payload.SourceEntity, Ground.Payload.EffectId)
             || FVector::Dist2D(Ground.CentreCm, Centre) > RadiusCm + Ground.InnerRadiusCm) { continue; }
+        // As for a bag, a wall between the area and the trap keeps it out of reach.
+        bool bSees = false;
+        if (!AreaSees(Centre, Ground.CentreCm, bSees, Error)) { return false; }
+        if (!bSees) { continue; }
         // A pull gathers the trap toward its centre (stopping short as a body would) and leaves it armed.
         if (Payload.KnockbackCm > 0 && Payload.bKnockbackPull)
         {
@@ -317,6 +321,7 @@ bool ALDCombatDirector::OwnBagRiders(FLDCombatBag& Bag, const FLDCombatHit& Hit,
     Bag.SlideLeftCm = 0;
     if (ALDCombatBagBlocker* Blocker = Cast<ALDCombatBagBlocker>(Bag.Blocker.Get()))
     { Blocker->Shape(Bag.CentreCm, FVector2D(1, 0), Bag.BodyRadiusCm, Bag.BodyRadiusCm, ALDCombatBagBlocker::HeightCm); }
+    ReshapeBagWalls();
     UE_LOG(LogLDCombat, Log, TEXT("LD_COMBAT_SWAP_BAG t=%lld src=%s"), NowMs, *LDLog::Id(Hit.SourceEntity));
     return true;
 }
@@ -341,10 +346,12 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
         // projectile_carry: the bag slides along with the flight for the reach it has left.
         if (Flight.bCarry)
         {
-            const double Left = Flight.RangeCm - Flight.TravelledCm - FVector2D::Distance(A, A + D * T);
+            // Measured from where this leg of the flight started (the segment may begin past a body it carried).
+            const double Left = Flight.RangeCm - FVector2D::Distance(FVector2D(Flight.OriginCm.X, Flight.OriginCm.Y), A + D * T);
             if (Left > 10.) { Touch.KnockbackCm = FMath::Max(Touch.KnockbackCm, Left); Touch.bKnockbackPull = false; }
         }
-        if (!OwnBagRiders(Bag, Touch, NowMs, Error)) { return false; }
+        // First-contact riders only while the flight has struck no body yet.
+        if (Flight.Struck.IsEmpty() && !OwnBagRiders(Bag, Touch, NowMs, Error)) { return false; }
         TouchOwnBag(Bag, Touch, Heading.IsNearlyZero() ? From : Bag.CentreCm - Heading * 100., NowMs);
     }
     return true;

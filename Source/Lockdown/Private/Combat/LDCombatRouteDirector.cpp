@@ -536,7 +536,12 @@ void ALDCombatDirector::FollowAttachedCreations()
         { Blocker->Shape(Bag.CentreCm,FVector2D(1,0),Bag.BodyRadiusCm,Bag.BodyRadiusCm,ALDCombatBagBlocker::HeightCm); }
         bMoved=true;
     }
-    if (!bMoved) { return; }
+    if (bMoved) { ReshapeBagWalls(); }
+}
+
+void ALDCombatDirector::ReshapeBagWalls()
+{
+    // Every wall between two bags stretches between where its bags stand now (after a slide, a swap, a relocation, a ride).
     for (const FLDCombatBag& Bag : Bags)
     {
         ALDCombatBagBlocker* Wall=Cast<ALDCombatBagBlocker>(Bag.WallBlocker.Get());

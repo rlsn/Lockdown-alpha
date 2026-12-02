@@ -1024,9 +1024,10 @@ namespace LDHUD
         // empty slots and the capacity are left out.
         LOCKDOWN_API TArray<FString> Lines() const;
     };
-    // Card: a definition id or a card key.
+    // Card: a definition id or a card key. Element: the element picked for a choose_element card; None checks the card's first
+    // legal element (the install rule refuses such a card without one).
     LOCKDOWN_API FCraftPreview CraftPreview(FName Card,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,
-        const FCardStats& Stats,const FSlotKeys& Keys);
+        const FCardStats& Stats,const FSlotKeys& Keys,ELDDemoElement Element=ELDDemoElement::None);
     // The element chip of a slot: the main element of its installed build cards (0 for none).
     LOCKDOWN_API uint8 SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // Delivery picker (SetDelivery): the four deliveries a Q/W/E slot may hold, in the order 投掷, 方向, 锁定, 自身.

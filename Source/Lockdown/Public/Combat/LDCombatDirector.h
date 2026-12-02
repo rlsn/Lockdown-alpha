@@ -1916,6 +1916,8 @@ private:
     // A release whose native hit reaches its owner's bag before any body gives the bag its first-contact riders: a tether
     // ties the bag, a swap trades the caster's place with it.
     bool OwnBagRiders(FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
+    // Reshapes every wall between two bags to where its bags stand now; called after any bag moves.
+    void ReshapeBagWalls();
     // Rule 2 for traps: another damaging or pushing release of the owner reaching its own armed trap sets it off.
     bool TouchOwnTraps(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error);
     // A flight passing its owner's bags on From -> To touches each once (TouchOwnBag, OwnBagRiders), without stopping.

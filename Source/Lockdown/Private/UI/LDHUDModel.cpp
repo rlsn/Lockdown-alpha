@@ -3151,7 +3151,7 @@ TArray<FString> LDHUD::FCraftPreview::Lines() const
     return Out;
 }
 LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,
-    const FCardStats& Stats,const FSlotKeys& Keys)
+    const FCardStats& Stats,const FSlotKeys& Keys,ELDDemoElement Element)
 {
     FCraftPreview Out;
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
@@ -3176,7 +3176,8 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         Row.Name=Host?CraftedName(*Content,*Host,Held,InstalledBuildElements(Progression,Row.Active,Content)):ContentName(Content,Row.Active.ToString());
         if(!Host){Row.Fit=ECraftFit::Fixed;Row.Reason=CraftFitText(Row.Fit);continue;}
         // The server's install rule (ApplyInstallCard), reason and all.
-        const FLDCardTarget Target=HudTarget(ELDCardTargetKind::Skill,Row.Active,ELDDemoElement::None);
+        const ELDDemoElement Picked=Element!=ELDDemoElement::None||Definition->ChooseElements.IsEmpty()?Element:Definition->ChooseElements[0];
+        const FLDCardTarget Target=HudTarget(ELDCardTargetKind::Skill,Row.Active,Picked);
         const LDProgression::FInstallCheck Check=LDProgression::CheckInstall(*Content,Build,Id,Target);
         Row.Fit=CraftFitOf(Check);
         if(Row.Fit!=ECraftFit::Fits){Row.Reason=InstallFitReason(Check,*Content,Installed,Progression.CardCapacity);continue;}

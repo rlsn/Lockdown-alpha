@@ -704,17 +704,27 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
                 const double Squared=FVector::DistSquared2D(Chain.LastFootCm,At);
                 return Squared<=FMath::Square(Chain.RadiusCm+Reach) && ((!Next && !NextBag && !NextTrap) || Squared<NextSquared);
             };
-            const FGuid BoltOwner=Chain.Payload.SourceEntity;
+            // Creations of another release of the owner (never the bolt's own release), in sight of the last struck point.
+            const auto Reaches=[&](const FGuid& MadeBy, const FGuid& MadeIn, const FVector& At, bool& bReach)
+            {
+                bReach=false;
+                if (!IsOwnCreationHit(Chain.Payload,MadeBy,MadeIn)) { return true; }
+                return AreaSees(Chain.LastFootCm,At,bReach,Error);
+            };
             for (FLDCombatBag& Bag : Bags)
             {
-                if (Bag.bEscort || Bag.HpP2<=0 || Bag.Payload.SourceEntity!=BoltOwner || Chain.Struck.Contains(Bag.ObservedKey)
-                    || !Nearer(Bag.CentreCm,Bag.BodyRadiusCm)) { continue; }
+                if (Bag.bEscort || Bag.HpP2<=0 || Chain.Struck.Contains(Bag.ObservedKey) || !Nearer(Bag.CentreCm,Bag.BodyRadiusCm)) { continue; }
+                bool bReach=false;
+                if (!Reaches(Bag.Payload.SourceEntity,Bag.Payload.EffectId,Bag.CentreCm,bReach)) { Error=TEXT("Chain: ")+Error; return false; }
+                if (!bReach) { continue; }
                 NextBag=&Bag; NextTrap=nullptr; NextSquared=FVector::DistSquared2D(Chain.LastFootCm,Bag.CentreCm);
             }
             for (FLDCombatGroundEffect& Ground : GroundEffects)
             {
-                if (!Ground.bTrap || Ground.bTriggered || Ground.Payload.SourceEntity!=BoltOwner || Chain.Struck.Contains(Ground.ObservedKey)
-                    || !Nearer(Ground.CentreCm,Ground.InnerRadiusCm)) { continue; }
+                if (!Ground.bTrap || Ground.bTriggered || Chain.Struck.Contains(Ground.ObservedKey) || !Nearer(Ground.CentreCm,Ground.InnerRadiusCm)) { continue; }
+                bool bReach=false;
+                if (!Reaches(Ground.Payload.SourceEntity,Ground.Payload.EffectId,Ground.CentreCm,bReach)) { Error=TEXT("Chain: ")+Error; return false; }
+                if (!bReach) { continue; }
                 NextTrap=&Ground; NextBag=nullptr; NextSquared=FVector::DistSquared2D(Chain.LastFootCm,Ground.CentreCm);
             }
             if (NextBag || NextTrap)
@@ -728,7 +738,7 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
                     if (!LDMatchLifecycle::AddDurationMs(NowMs,NextTrap->FuseMs,NextTrap->ReadyAtMs,Error)) { return false; }
                     Chain.LastFootCm=NextTrap->CentreCm;
                 }
-                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CHAIN_CREATION t=%lld owner=%s bag=%d"),NowMs,*LDLog::Id(BoltOwner),NextBag ? 1 : 0);
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CHAIN_CREATION t=%lld owner=%s bag=%d"),NowMs,*LDLog::Id(Chain.Payload.SourceEntity),NextBag ? 1 : 0);
                 Chain.Struck.Add(Key);
                 Chain.Last=FLDCombatBodyRef();
                 --Chain.Remaining;
