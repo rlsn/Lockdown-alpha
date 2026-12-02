@@ -2489,8 +2489,8 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
         Template.KnockbackImpactP2+=Push->BaseP2;
     }
     // Rule 1: a body this release knocks flies as its flights do; projectile_return pulls it (and an own bag it slides) back
-    // to the release point once its push ends.
-    Template.bKnockbackReturn=Template.KnockbackCm>0 && LDCA::FindEffect(Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
+    // to the release point once its push ends. Kept without a push of its own: a carrying flight (Carry) adds its push at contact.
+    Template.bKnockbackReturn=LDCA::FindEffect(Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
     if (Template.bKnockbackReturn) { Template.KnockbackReturnCm=ReleaseFoot; }
     if (Template.KnockbackCm>0 && Terms.PullTerms.IsSet())
     {

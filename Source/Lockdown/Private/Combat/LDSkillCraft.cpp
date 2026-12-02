@@ -258,8 +258,9 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
         case ELDDemoEffectOp::Rot: case ELDDemoEffectOp::ZoneWet:
             Out|=Bit(ELDSkillClause::Element); break;
         case ELDDemoEffectOp::Zone: Out|=Bit(ELDSkillClause::Zone)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
-        // A tape and a link_line stake are creations too (creation_burst when they end).
-        case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::LinkLine: Out|=Bit(ELDSkillClause::Creation); break;
+        // A tape and a link_line stake are creations too (creation_burst when they end); a stake is a bag to blink back to.
+        case ELDDemoEffectOp::Tape: Out|=Bit(ELDSkillClause::Creation); break;
+        case ELDDemoEffectOp::LinkLine: Out|=Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
         case ELDDemoEffectOp::Bag: Out|=Bit(ELDSkillClause::Bag)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
         case ELDDemoEffectOp::ContactTrap:
             Out|=Bit(ELDSkillClause::Trap)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;

@@ -5530,6 +5530,17 @@ bool FLDCombatLibraryBoomerangHomeTest::RunTest(const FString& Parameters)
         SourceOf(ELDCombatSourceKind::Learned, Host), Terms, F.Foot(Caster), Payload, Error))) { return false; }
     bool bGood = TestTrue(TEXT("A knocked body comes back to the release point"),
         Payload.bKnockbackReturn && Payload.KnockbackReturnCm.Equals(F.Foot(Caster)));
+    // A carrying flight has no push of its own until contact: the return still rides its payload.
+    {
+        FLDCombatActiveTerms Carried;
+        if (!ActiveTerms(*this, F, Host, Carried)) { return false; }
+        Carried.Values.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::ProjectileCarry);
+        Carried.Values.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::ProjectileReturn);
+        FLDCombatHit CarryPayload;
+        if (!TestTrue(TEXT("The carrying release builds: ") + Error, FAccess::BuildPayload(*F.Driver, F.Body(Caster),
+            SourceOf(ELDCombatSourceKind::Learned, Host), Carried, F.Foot(Caster), CarryPayload, Error))) { return false; }
+        bGood &= TestTrue(TEXT("A carried body comes back too"), CarryPayload.bKnockbackReturn && CarryPayload.KnockbackReturnCm.Equals(F.Foot(Caster)));
+    }
 
     FLDCombatBag& Bag = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
     Bag.Payload = FFixture::Hit(Caster, Target, 1000);

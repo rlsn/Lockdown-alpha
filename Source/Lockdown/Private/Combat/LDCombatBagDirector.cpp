@@ -332,14 +332,66 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
     const FVector2D D = B - A;
     const double Length2 = D.SizeSquared();
     const FVector Heading = FVector(D.X, D.Y, 0.).GetSafeNormal();
-    for (FLDCombatBag& Bag : Bags)
+    // The closest approach of the flight's centre line to a creation within this step; false when it passes clear.
+    const auto Approach = [&](const FVector& Centre, double Reach, double& OutT)
     {
+        const FVector2D C(Centre.X, Centre.Y);
+        OutT = Length2 > 0 ? FMath::Clamp(FVector2D::DotProduct(C - A, D) / Length2, 0., 1.) : 0.;
+        return FVector2D::Distance(A + D * OutT, C) <= Flight.RadiusCm + Reach;
+    };
+    // A pull gathers toward the caster; a push leaves from behind the creation along the flight.
+    FVector CasterFoot = From;
+    {
+        ALDCharacter* Caster = nullptr;
+        FindBody(Flight.SourceBody, &Caster);
+        if (Caster) { CasterFoot = FootOf(*Caster); }
+    }
+    // Own bags and armed traps the flight reaches, in the order it meets them.
+    struct FMet { double T = 0; int32 Bag = INDEX_NONE; int32 Trap = INDEX_NONE; };
+    TArray<FMet> Met;
+    for (int32 Index = 0; Index < Bags.Num(); ++Index)
+    {
+        const FLDCombatBag& Bag = Bags[Index];
+        double T = 0;
         if (Bag.HpP2 <= 0 || Bag.bEscort || Flight.OwnBagsTouched.Contains(Bag.ObservedKey)
-            || !IsOwnCreationHit(Flight.Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId)) { continue; }
-        // The closest approach of the flight's centre line to the bag within this step.
-        const FVector2D C(Bag.CentreCm.X, Bag.CentreCm.Y);
-        const double T = Length2 > 0 ? FMath::Clamp(FVector2D::DotProduct(C - A, D) / Length2, 0., 1.) : 0.;
-        if (FVector2D::Distance(A + D * T, C) > Flight.RadiusCm + Bag.BodyRadiusCm) { continue; }
+            || !IsOwnCreationHit(Flight.Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId)
+            || !Approach(Bag.CentreCm, Bag.BodyRadiusCm, T)) { continue; }
+        Met.Add({T, Index, INDEX_NONE});
+    }
+    for (int32 Index = 0; Index < GroundEffects.Num(); ++Index)
+    {
+        const FLDCombatGroundEffect& Ground = GroundEffects[Index];
+        double T = 0;
+        if (!Ground.bTrap || Ground.bTriggered || Flight.OwnBagsTouched.Contains(Ground.ObservedKey)
+            || !IsOwnCreationHit(Flight.Payload, Ground.Payload.SourceEntity, Ground.Payload.EffectId)
+            || !Approach(Ground.CentreCm, Ground.InnerRadiusCm, T)) { continue; }
+        Met.Add({T, INDEX_NONE, Index});
+    }
+    Met.StableSort([](const FMet& Left, const FMet& Right) { return Left.T < Right.T; });
+    for (const FMet& Each : Met)
+    {
+        const double T = Each.T;
+        if (Each.Trap != INDEX_NONE)
+        {
+            // Rule 2 for traps: a pull gathers the trap toward the caster, armed; a damaging or pushing flight sets it off.
+            FLDCombatGroundEffect& Ground = GroundEffects[Each.Trap];
+            Flight.OwnBagsTouched.Add(Ground.ObservedKey);
+            const FLDCombatHit& Pay = Flight.Payload;
+            if (Pay.KnockbackCm > 0 && Pay.bKnockbackPull)
+            {
+                const FVector Toward(CasterFoot.X - Ground.CentreCm.X, CasterFoot.Y - Ground.CentreCm.Y, 0.);
+                const double Distance = FMath::Min(Pay.KnockbackCm, FMath::Max(Toward.Size2D() - Pay.KnockbackStopCm, 0.));
+                if (Distance > 1.) { Ground.CentreCm += Toward.GetSafeNormal2D() * Distance; }
+                continue;
+            }
+            if (Pay.KnockbackCm <= 0 && RawBagDamageP2(Pay) <= 0) { continue; }
+            Ground.bTriggered = true;
+            if (!LDMatchLifecycle::AddDurationMs(NowMs, Ground.FuseMs, Ground.ReadyAtMs, Error)) { return false; }
+            UE_LOG(LogLDCombat, Log, TEXT("LD_COMBAT_TRAP_OWN_SETOFF t=%lld owner=%s via=%s blast_at=%lld"), NowMs,
+                *LDLog::Id(Ground.Payload.SourceEntity), *LDLog::Source(Pay.Source), Ground.ReadyAtMs);
+            continue;
+        }
+        FLDCombatBag& Bag = Bags[Each.Bag];
         Flight.OwnBagsTouched.Add(Bag.ObservedKey);
         FLDCombatHit Touch = Flight.Payload;
         Touch.FlightDistanceCm = Flight.PriorTravelCm + Flight.TravelledCm;
@@ -352,7 +404,8 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
         }
         // First-contact riders only while the flight has struck no body yet.
         if (Flight.Struck.IsEmpty() && !OwnBagRiders(Bag, Touch, NowMs, Error)) { return false; }
-        TouchOwnBag(Bag, Touch, Heading.IsNearlyZero() ? From : Bag.CentreCm - Heading * 100., NowMs);
+        const FVector PushFrom = Touch.bKnockbackPull ? CasterFoot : Heading.IsNearlyZero() ? From : Bag.CentreCm - Heading * 100.;
+        TouchOwnBag(Bag, Touch, PushFrom, NowMs);
     }
     return true;
 }
