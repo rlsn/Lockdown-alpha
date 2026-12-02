@@ -621,6 +621,7 @@ struct FLDCombatOwnerView
     // Auto-empower (LDAutoEmpower): whether the authority runs the experiment, the host the next empowered action takes and
     // its processor (ELDEmpowerProcessor), whether the owner chose it, the last host request judged, the bar it needs and
     // its price, and this life's empowered actions with the last one's instant (the owner's notice).
+    UPROPERTY() bool bUnlimitedSkills=false;
     UPROPERTY() bool bEmpowerEnabled=false;
     UPROPERTY() ELDCombatEntry EmpowerHost=ELDCombatEntry::None;
     UPROPERTY() uint8 EmpowerProcessor=0;

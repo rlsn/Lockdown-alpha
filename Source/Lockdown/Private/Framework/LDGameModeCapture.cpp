@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "Core/LDLog.h"
 #include "World/LDCampDirector.h"
@@ -204,8 +205,9 @@ ELDCommitReject ALDGameMode::PublishCaptureEligibility(const FLDGameplayWritePer
     {
     case ELDCaptureEligibilityChange::Joined:
         Kind = ELDCaptureEventKind::Joined;
-        // #198: a contender's first field life starts when the opening rest R0 returns to the field.
-        PhaseAllowed = Phase == ELDCommitPhase::RespawnsAndWorld && MatchPhase == ELDMatchPhase::Rest;
+        // The normal match joins after R0; a test field starts immediately with the first life.
+        PhaseAllowed = Phase == ELDCommitPhase::RespawnsAndWorld && (MatchPhase == ELDMatchPhase::Rest
+            || (IsVFXTestMode() && MatchPhase == ELDMatchPhase::Starting));
         break;
     case ELDCaptureEligibilityChange::Respawned:
         Kind = ELDCaptureEventKind::Respawned;
@@ -243,6 +245,11 @@ ELDCommitReject ALDGameMode::PublishCaptureEligibility(const FLDGameplayWritePer
     Fact.Time = Event.Time;
     Fact.Phase = Phase;
     Fact.ProtectedUntilMs = Event.ProtectedUntilMs;
+    if (Kind == ELDCaptureEventKind::Respawned)
+    {
+        const auto* Range = Cast<ALDVFXTestGameMode>(this);
+        Fact.bUnprotectedTestRespawn = Range && Range->IsDummy(Id);
+    }
     const bool bInitial = Kind == ELDCaptureEventKind::Joined || Kind == ELDCaptureEventKind::Respawned;
     if (bInitial)
     {
@@ -639,7 +646,7 @@ bool ALDGameMode::TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, i
             return false;
         }
     }
-    if (!LDCapture::ValidateResultView(View, Error)) { return false; }
+    if (!LDCapture::ValidateResultView(View, Error, IsVFXTestMode())) { return false; }
     if (GateRevision == MAX_uint64)
     {
         Error = TEXT("Write gate revision exhausted.");
@@ -696,7 +703,7 @@ void ALDGameMode::PublishMatchOutcome()
             if (const FLDContenderRecord* Record = FindContender(Id)) { Feed.Scores.Add({Id, Record->Kills, Record->Deaths, Record->Assists}); }
         }
         FString Error;
-        if (!LDCapture::ValidateKillFeed(Feed, Error)) { UE_LOG(LogLDMatch, Error, TEXT("LD_KILL_FEED_INVALID %s"), *Error); }
+        if (!LDCapture::ValidateKillFeed(Feed, Error, IsVFXTestMode())) { UE_LOG(LogLDMatch, Error, TEXT("LD_KILL_FEED_INVALID %s"), *Error); }
         else
         {
             Public->KillFeed = MoveTemp(Feed);

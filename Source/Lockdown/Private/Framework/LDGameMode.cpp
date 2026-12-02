@@ -39,14 +39,15 @@ void ALDGameMode::InitGame(const FString& MapName,const FString& Options,FString
     Super::InitGame(MapName,Options,ErrorMessage);
     if (!ErrorMessage.IsEmpty()) { EntryFailure=ErrorMessage; return; }
     const FString Package=UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
-    if (!LDDemoEntry::ValidateSelection(Package,Options,ErrorMessage) || GetClass()!=ALDGameMode::StaticClass())
+    if (!LDDemoEntry::ValidateSelection(Package,Options,ErrorMessage) || GetClass()!=LDDemoEntry::ExpectedGameMode(GetWorld()))
     {
         if (ErrorMessage.IsEmpty()) { ErrorMessage=TEXT("Retired GameMode override. Demo uses the native LDGameMode only."); }
         EntryFailure=ErrorMessage;
         UE_LOG(LogLDMatch,Error,TEXT("LD_DEMO_ENTRY_REJECTED %s"),*ErrorMessage);
         return;
     }
-    bDemoWorld=Package==LDDemoEntry::WorldMap;
+    bDemoWorld=LDDemoEntry::IsWorldMap(GetWorld());
+    if (IsVFXTestMode()) { PlayerControllerClass=ALDVFXPlayerController::StaticClass(); }
     if (!bDemoWorld)
     {
         bEntryAccepted=true;
@@ -72,8 +73,8 @@ void ALDGameMode::InitGame(const FString& MapName,const FString& Options,FString
     bEntryAccepted=true;
     HostTravelHandle=FCoreUObjectDelegates::PreLoadMapWithContext.AddUObject(this,&ALDGameMode::HostWorldUnloading);
     // The full roster never reallocates record storage that callers briefly hold.
-    Contenders.Reserve(LDMatchLifecycle::MaxContenders);
-    if (GameSession) { GameSession->MaxPlayers=LDMatchLifecycle::MaxContenders; }
+    Contenders.Reserve(LDMatchLifecycle::RosterLimit(IsVFXTestMode()));
+    if (GameSession) { GameSession->MaxPlayers=IsVFXTestMode() ? LDMatchLifecycle::VFXMaxPlayers : LDMatchLifecycle::MaxContenders; }
     UE_LOG(LogLDMatch,Display,TEXT("LD_DEMO_LOBBY generation=%u"),MatchContext.Generation);
 }
 
@@ -124,6 +125,10 @@ void ALDGameMode::PreLogin(const FString& Options,const FString& Address,const F
     { ErrorMessage=MakeJoinRefusal(JoinRefusal::ContentMismatch,TEXT("a DEV content hot reload room plays only the Host and AI.")); return; }
 #endif
     const bool bResume=UGameplayStatics::ParseOption(Options,TEXT("LDReconnect"))==TEXT("1");
+    if (bRoomTravelPending || (IsVFXTestMode() && !bResume))
+    { ErrorMessage=MakeJoinRefusal(JoinRefusal::MatchAlreadyStarted,TEXT("请在大厅加入并准备后一起进入测试场。")); return; }
+    if (!bResume && bPracticeRoomSelected && Contenders.Num() >= LDMatchLifecycle::VFXMaxPlayers)
+    { ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomFull,TEXT("特效测试最多容纳三名真人。")); return; }
     bool bHasResume=false;
     if(bResume)
     {
@@ -134,7 +139,9 @@ void ALDGameMode::PreLogin(const FString& Options,const FString& Address,const F
     { ErrorMessage=MakeJoinRefusal(JoinRefusal::MatchAlreadyStarted,TEXT("mid-match entry requires an existing disconnected participant.")); return; }
     if(bResume&&!bHasResume)
     {ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomNotReady,TEXT("no disconnected participant remains in this match."));return;}
-    if (!bResume&&Contenders.Num()+LobbyAISlots.Num()>=LDMatchLifecycle::MaxContenders)
+    if (!bResume && IsVFXTestMode() && Contenders.Num() >= LDMatchLifecycle::VFXMaxPlayers)
+    { ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomFull,TEXT("all three test player slots are occupied.")); return; }
+    if (!bResume && !IsVFXTestMode() && Contenders.Num()+LobbyAISlots.Num()>=LDMatchLifecycle::MaxContenders)
     { ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomFull,TEXT("all eight contender slots are occupied.")); return; }
     if (UGameplayStatics::ParseOption(Options,TEXT("LDWire"))!=LexToString(WireProtocol))
     { ErrorMessage=MakeJoinRefusal(JoinRefusal::ProtocolMismatch,TEXT("use the same Demo network build as the Host.")); return; }
@@ -204,8 +211,19 @@ void ALDGameMode::PostLogin(APlayerController* NewPlayer)
     PublishLobby();
 }
 
+void ALDGameMode::HandleSeamlessTravelPlayer(AController*& Controller)
+{
+    Super::HandleSeamlessTravelPlayer(Controller);
+    auto* Player=Cast<ALDPlayerController>(Controller);
+    if (!Player || !IsDemoRoom()) { return; }
+    FString Error;
+    if (!AdmitRoomMember(Player, Error, true)) { FaultAuthority(Error); return; }
+    if (LobbyHost.IsValid()) { PublishLobby(); }
+}
+
 void ALDGameMode::Logout(AController* Exiting)
 {
+    if (bRoomTravelPending) { Super::Logout(Exiting); return; }
     auto* Controller=Cast<ALDPlayerController>(Exiting);
     auto* Record=Contenders.Find(Controller);
     if(Controller&&CanParkDisconnectedMember(*Controller))
@@ -263,7 +281,7 @@ void ALDGameMode::Logout(AController* Exiting)
 
 void ALDGameMode::CloseRoomForHostDeparture(const ALDPlayerController* Host)
 {
-    if (!LobbyHost.IsValid()) { return; }
+    if (!LobbyHost.IsValid() || bRoomTravelPending) { return; }
     UE_LOG(LogLDMatch,Display,TEXT("LD_DEMO_ROOM_CLOSED_BY_HOST generation=%u"),MatchContext.Generation);
     MatchPhase=ELDMatchPhase::Closing;
     if (GateRevision!=MAX_uint64) { ++GateRevision; }

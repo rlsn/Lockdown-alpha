@@ -140,6 +140,7 @@ public:
     void SampleReadModel();
     // Always rebuilds (probes that change what the HUD shows and read it back at once).
     void RefreshReadModel();
+    bool ToggleArtPerformance();
 #if WITH_DEV_AUTOMATION_TESTS
     TConstArrayView<LDHUD::FEventLine> VisibleEventFeed() const;
 #endif
@@ -214,6 +215,9 @@ private:
     bool bNetSpikeShown=false, bNetSpikeLogged=false;
     UPROPERTY() TObjectPtr<UBorder> DiagnosticsPanel;
     UPROPERTY() TObjectPtr<UTextBlock> DiagnosticsText;
+    UPROPERTY() TObjectPtr<UBorder> ArtPerformancePanel;
+    UPROPERTY() TObjectPtr<UTextBlock> ArtPerformanceText;
+    double NextArtSampleAt=0.;
     LDHUD::FFrameDiagnostics FrameDiagnostics;
     double DiagnosticsTickAt=-1, DiagnosticsSampleAt=0;
     uint32 DiagnosticsCorrections=0;

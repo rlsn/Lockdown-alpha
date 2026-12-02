@@ -94,11 +94,13 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     }
     const TSet<FName> Lobby={TEXT("Generation"),TEXT("Phase"),TEXT("RosterRevision"),TEXT("PublicRevision"),TEXT("PreviousResultId"),TEXT("Members"),TEXT("AICount"),TEXT("CanStart"),TEXT("StartBlocker"),
         // Room facts: the Host runs a DEV test session / DEV content hot reload (#78); every member's screen marks it.
-        TEXT("DevTestSession"),TEXT("DevContentReload")};
+        TEXT("DevTestSession"),TEXT("DevContentReload"),
+        // Both room-wide practice switches are visible to every member.
+        TEXT("PracticeSelected"),TEXT("bVFXDummyInfiniteHealth")};
     int32 LobbyCount=0;
     for(TFieldIterator<FProperty> It(FLDLobbyView::StaticStruct());It;++It)
     {++LobbyCount;TestTrue(TEXT("Demo Lobby contains only public room facts"),Lobby.Contains(It->GetFName()));TestNull(TEXT("Lobby cannot expose canonical objects"),CastField<FObjectPropertyBase>(*It));}
-    TestEqual(TEXT("Demo Lobby schema complete"),LobbyCount,11);
+    TestEqual(TEXT("Demo Lobby schema complete"),LobbyCount,Lobby.Num());
     const TSet<FName> Member={TEXT("ContenderId"),TEXT("Name"),TEXT("Kind"),TEXT("Host"),TEXT("Ready"),TEXT("PreviousAIContender")};
     int32 MemberCount=0;
     for(TFieldIterator<FProperty> It(FLDLobbyMember::StaticStruct());It;++It)

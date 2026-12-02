@@ -1196,10 +1196,18 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     }
     GrowthTestReason(*this, TEXT("Peaceful mode rejects values outside the boolean domain"),
         LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::SetPeaceful, 2)), ELDGrowthReason::NumericDomain);
+    for (uint16 Raw = 0; Raw <= MAX_uint8; ++Raw)
+    {
+        const ELDDevTestOp Op = static_cast<ELDDevTestOp>(Raw);
+        const bool bExpected = Op == ELDDevTestOp::GrantTestPoints || Op == ELDDevTestOp::GrantCard
+            || Op == ELDDevTestOp::SetNoCooldown || Op == ELDDevTestOp::SetDummyInfiniteHealth;
+        TestEqual(FString::Printf(TEXT("Packaged practice permission for opcode %u"), uint32(Raw)), LDDevTest::IsPracticeOp(Op), bExpected);
+    }
+    TestTrue(TEXT("Only the room host can change practice dummy health"), LDDevTest::IsMatchWide(ELDDevTestOp::SetDummyInfiniteHealth));
     TestTrue(TEXT("Skipping preparation is host-only; teleport and peaceful mode are owner-only"),
         LDDevTest::IsMatchWide(ELDDevTestOp::SkipPreparation) && !LDDevTest::IsMatchWide(ELDDevTestOp::SetPeaceful)
         && !LDDevTest::IsMatchWide(ELDDevTestOp::TeleportToCamera));
-    for (const auto Op : {ELDDevTestOp::SetInvulnerable, ELDDevTestOp::SetCountdownPaused})
+    for (const auto Op : {ELDDevTestOp::SetInvulnerable, ELDDevTestOp::SetCountdownPaused, ELDDevTestOp::SetNoCooldown})
     {
         for (int64 Enabled : {int64(0), int64(1)})
         { GrowthTestReason(*this, TEXT("Run-map controls accept explicit on/off state"), LDDevTest::ValidateShape(Command(1, 1, 1, Op, Enabled)), ELDGrowthReason::None); }
@@ -1207,6 +1215,7 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("Countdown is host-only while health protection is owner-only"),
         LDDevTest::IsMatchWide(ELDDevTestOp::SetCountdownPaused) && !LDDevTest::IsMatchWide(ELDDevTestOp::SetInvulnerable));
+    TestFalse(TEXT("Unlimited skills affects only the requesting player"), LDDevTest::IsMatchWide(ELDDevTestOp::SetNoCooldown));
     auto CameraCommand = Command(1, 1, 1, ELDDevTestOp::TeleportToCamera, 0);
     CameraCommand.CameraPosition = FVector(100, 200, 300);
     GrowthTestReason(*this, TEXT("A bounded camera position is accepted"), LDDevTest::ValidateShape(CameraCommand), ELDGrowthReason::None);
@@ -1322,7 +1331,7 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     FLDCombatTrack& Ready = Tracks.AddDefaulted_GetRef();
     Ready.IssuedCooldownId = FGuid(0xD7, 0, 0, 2);
     Ready.ReadyAtMs = 500;
-    TestEqual(TEXT("Only the cooling track is reset"), ALDCombatDirector::DevResetTracks(Tracks, 1000), 1);
+    TestEqual(TEXT("Only the cooling track is reset"), ALDCombatDirector::ResetSkillTracks(Tracks, 1000), 1);
     TestTrue(TEXT("The reset track is ready now and keeps identity, kind and last duration"),
         Tracks[0].ReadyAtMs == 1000 && Tracks[0].IssuedCooldownId == FGuid(0xD7, 0, 0, 1)
         && Tracks[0].Kind == ELDCombatSourceKind::Learned && Tracks[0].LastDurationMs == 8000);

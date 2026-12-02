@@ -1,4 +1,5 @@
 #include "UI/LDHUD.h"
+#include "UI/LDArtPerformance.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Core/LDLog.h"
 #include "UI/LDHUDModel.h"
@@ -31,6 +32,7 @@
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDBuildBlueprintComponent.h"
 #include "Framework/LDGameState.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "Framework/LDDemoEntry.h"
 #include "World/LDShowdownRingMarker.h"
 #include "Character/LDCharacter.h"
@@ -433,6 +435,10 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         DiagnosticsText->SetJustification(ETextJustify::Right);
         DiagnosticsPanel=Panel(DiagnosticsText,false);
         DiagnosticsPanel->SetVisibility(ESlateVisibility::Collapsed);
+        ArtPerformanceText=LDWidgets::Text(WidgetTree,TEXT(""),LDHUDStyle::TypeSmall,TEXT("ArtPerformanceText"));
+        ArtPerformanceText->SetJustification(ETextJustify::Right);
+        ArtPerformancePanel=Panel(ArtPerformanceText,false);
+        ArtPerformancePanel->SetVisibility(ESlateVisibility::Collapsed);
         NetSpikeText=LDWidgets::Text(WidgetTree,TEXT(""),LDHUDStyle::TypeCaption,TEXT("HUDNetSpikeText"));
         NetSpikeText->SetAutoWrapText(false);
         NetSpikeText->SetJustification(ETextJustify::Right);
@@ -623,7 +629,9 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             ScorePlateSpot=Fixed(Painted(nullptr,[this,Whole](const LDUIPaint::FContext& P)
             {
                 const FBox2D Box=Whole(P);
-                const float H=float(Box.GetSize().Y)-6.f,W=HudBugPlateW;
+                const int32 Count=FMath::Max(1,ShownPlates.Num());
+                const float W=FMath::Min(HudBugPlateW,(float(Box.GetSize().X)-(Count-1)*HudBugPlateGap)/Count);
+                const float H=float(Box.GetSize().Y)-6.f;
                 for(int32 Index=0;Index<ShownPlates.Num();++Index)
                 {
                     const LDHUD::FSeatPlateView& Seat=ShownPlates[Index];
@@ -835,6 +843,8 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         EventFeedPanel=WidgetTree->ConstructWidget<UBorder>();EventFeedPanel->SetBrush(FSlateNoResource());EventFeedPanel->SetPadding(FMargin(0));
         EventFeedPanel->SetContent(EventFeedSpot);EventFeedPanel->SetVisibility(ESlateVisibility::Collapsed);
         auto* TopRight=WidgetTree->ConstructWidget<UVerticalBox>();TopRight->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        auto* ArtSlot=TopRight->AddChildToVerticalBox(ArtPerformancePanel);
+        ArtSlot->SetHorizontalAlignment(HAlign_Right);ArtSlot->SetPadding(FMargin(0,0,0,6));
         TopRight->AddChildToVerticalBox(EventFeedPanel)->SetHorizontalAlignment(HAlign_Right);
         TopRight->AddChildToVerticalBox(DevMarkerText)->SetHorizontalAlignment(HAlign_Right);
         TopRight->AddChildToVerticalBox(NetSpikePanel)->SetHorizontalAlignment(HAlign_Right);
@@ -1417,6 +1427,19 @@ void ULDHUD::FreezeForWorldTeardown()
     SetVisibility(ESlateVisibility::Collapsed);
 }
 
+bool ULDHUD::ToggleArtPerformance()
+{
+    if (!ArtPerformancePanel || bFrozenForTeardown) { return false; }
+    const bool bEnabled=!ArtPerformancePanel->IsVisible();
+    HudSetShown(ArtPerformancePanel,bEnabled,ESlateVisibility::HitTestInvisible);
+    if (bEnabled)
+    {
+        NextArtSampleAt=FPlatformTime::Seconds()+LDArtPerformance::SampleIntervalSeconds;
+        HudSetText(ArtPerformanceText,LDArtPerformance::ReadText(GetOwningLocalPlayer()));
+    }
+    return bEnabled;
+}
+
 void ULDHUD::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
 {
     Super::NativeTick(Geometry,DeltaSeconds);
@@ -1429,6 +1452,11 @@ void ULDHUD::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if (!PC || !DiagnosticsPanel) { return; }
     const double Now=FPlatformTime::Seconds();
+    if (ArtPerformancePanel && ArtPerformancePanel->IsVisible() && Now>=NextArtSampleAt)
+    {
+        NextArtSampleAt=Now+LDArtPerformance::SampleIntervalSeconds;
+        HudSetText(ArtPerformanceText,LDArtPerformance::ReadText(PC->GetLocalPlayer()));
+    }
     // #337 §3.3: automatic compact yellow network spike warning on remote clients (RTT >= 180 ms, Loss >= 5%, or Corrections >= 3/s for >= 2s; hides after 5s calm).
     if (NetSpikePanel)
     {
@@ -1675,7 +1703,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     const bool bDeathWait=bOwnMatch&&Death.bWaiting;
     const bool bRestPhase=bOwnMatch&&Public.Phase==ELDMatchPhase::Rest;
     const bool bAutoWorkshopPhase=LDWorkshop::FullScreen(bRestPhase,Public.Timeline.Step,bDeathWait);
-    bBuildPageOpenable=Playing;
+    LDProgression::EMatchStage BuildStage=bOwnMatch?LDProgression::StageForPublic(Public.Phase,Public.Timeline):LDProgression::EMatchStage::Closed;
+    if(BuildStage==LDProgression::EMatchStage::Live && ALDVFXTestGameMode::IsTestWorld(GetWorld()))
+    {
+        BuildStage=LDProgression::EMatchStage::VFXTestField;
+    }
+    bBuildPageOpenable=Playing||BuildStage==LDProgression::EMatchStage::VFXTestField;
     const bool bWorkshopOpen=bShow&&ChoicesPanel&&ChoicesPanel->IsTrayOpen();
     // The build ring grows around the character: the strip, the minimap and the score bug stay in play while it is open.
     HudSetShown(Band,bShow,ESlateVisibility::Visible);
@@ -1771,7 +1804,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         ShownBug=LDHUD::ScoreBug(Public,bClock,NowMs);
         HudSetText(ScoreLabelText,ShownBug.bKnown?ShownBug.Label:FString(TEXT("同步中")));
         HudSetText(ScoreClockText,ShownBug.Clock.IsEmpty()?FString(TEXT("—")):ShownBug.Clock);
-        ShownPlates=LDHUD::SeatPlates(Lobby,Public,GS->KillFeed,O.ContenderId,bClock,NowMs);
+        ShownPlates=LDHUD::SeatPlates(Lobby,Public,GS->KillFeed,O.ContenderId,bClock,NowMs,ALDVFXTestGameMode::IsTestWorld(GetWorld()));
         bReadModelLive|=ShownPlates.ContainsByPredicate([](const LDHUD::FSeatPlateView& Seat){return Seat.bRecentKO;});
         const FString StepLine=Public.Timeline.Stage==ELDMatchStage::Rest
             ?LDHUD::RestStepText(Public.Timeline.Step)+(Public.Timeline.bCountdownPaused?TEXT(" · 计时已暂停"):TEXT(""))
@@ -2014,7 +2047,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     // the EMPOWER.Threshold notch, glows gold while it holds it and its label names the host the empowered action takes.
     const bool bEmpower=OwnCombat&&OwnCombat->bEmpowerEnabled;
     const int64 ThresholdP2=bEmpower?OwnCombat->EmpowerThresholdP2:0;
-    const bool bFullBar=Momentum.bKnown&&bEmpower&&ThresholdP2>0&&OwnCombat->MomentumP2>=ThresholdP2;
+    const bool bFullBar=Momentum.bKnown&&bEmpower&&(OwnCombat->bUnlimitedSkills || OwnCombat->MomentumP2>=ThresholdP2);
     StripPaint.bMomentum=Momentum.bKnown;StripPaint.Momentum=Momentum.Fraction;StripPaint.bEmpowerReady=bFullBar;
     StripPaint.Notch=OwnCombat&&OwnCombat->MaxMomentumP2>0&&ThresholdP2>0
         ?float(FMath::Clamp(double(ThresholdP2)/double(OwnCombat->MaxMomentumP2),0.,1.)):-1.f;
@@ -2127,7 +2160,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     const FKey DetailsKey=PC->BindingKey(TEXT("Details"));
     const bool bDetailsHeld=bOwnMatch&&Playing&&DetailsKey.IsValid()&&PC->IsInputKeyDown(DetailsKey)&&!PC->IsWorldInputCaptured();
 
-    const LDProgression::EMatchStage BuildStage=bOwnMatch?LDProgression::StageForPublic(Public.Phase,Public.Timeline):LDProgression::EMatchStage::Closed;
     if(ChoicesPanel)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_ChoicesPresent);
@@ -2182,7 +2214,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         In.Attributes=OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>();
         In.RestIndex=bRestPhase?int32(Public.Timeline.RestIndex):INDEX_NONE;In.bDead=bDeathWait;
         // The field opens the page to look only (PO: B in the field is read-only); a rest and the death wait change the build.
-        In.bReadOnly=!bRestPhase&&!bDeathWait;
+        In.bReadOnly=!bRestPhase&&!bDeathWait&&BuildStage!=LDProgression::EMatchStage::VFXTestField;
         // Holding the ring key shows the stat ring; arriving points fly from the own character.
         In.bStatRing=bDetailsHeld;
         if(const APawn* Own=PC->GetPawn())
@@ -2284,7 +2316,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(!Lobby.DevTestSession&&DevTestPanel->IsPanelOpen()){DevTestPanel->ClosePanel();}
         if(Lobby.DevTestSession)
         {
-            DevTestPanel->Present(Progression,OwnCombat,Content,PC->IsLocalController()&&PC->HasAuthority());
+            DevTestPanel->Present(Progression,OwnCombat,Content,O.bLobbyHost);
         }
     }
     if(ULDCommandButton* Dev=Commands.FindRef(TEXT("DevTest"))){HudSetShown(Dev,Lobby.DevTestSession,ESlateVisibility::Visible);}
@@ -3149,7 +3181,8 @@ void ULDHUD::RefreshScoreboard(const ALDGameState& Public,const FLDOwnerState& O
     int64 NowMs=0;
     const bool bClock=PC->ReadDemoAuthorityTimeMs(NowMs);
     ScoreBoard=LDHUD::BuildTacticalScoreboard(Public.PublicMatch,Public.KillFeed,
-        Public.DemoLobby,Own.ContenderId,ScoreSightings,PC->ReadOwnProgression(),DisplayDefinitions(),bClock,NowMs);
+        Public.DemoLobby,Own.ContenderId,ScoreSightings,PC->ReadOwnProgression(),DisplayDefinitions(),bClock,NowMs,
+        ALDVFXTestGameMode::IsTestWorld(GetWorld()));
     bReadModelLive|=Public.PublicMatch.GraffitiOwner.IsValid()&&Public.PublicMatch.CircleState==ELDCircleState::Guarded;
     const float Scale=AppliedScale>0.f?AppliedScale:1.f;
     const float Height=HudScoreHeadH*Scale+float(FMath::Max(1,ScoreBoard.Num()))*(HudScoreRowH*Scale+HudScoreGap);

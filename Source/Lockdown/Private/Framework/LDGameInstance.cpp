@@ -146,7 +146,7 @@ AGameModeBase* ULDGameInstance::CreateGameModeForURL(FURL URL, UWorld* World)
         Error = TEXT("Demo 世界缺少有效的 WorldSettings，无法进入房间。");
     }
     else if (LDDemoEntry::ValidateSelection(World->GetOutermost()->GetName(), Options, Error)
-        && Settings->DefaultGameMode && Settings->DefaultGameMode != ALDGameMode::StaticClass())
+        && Settings->DefaultGameMode && Settings->DefaultGameMode != LDDemoEntry::ExpectedGameMode(World))
     {
         Error = TEXT("Demo 世界保存了已退役的 GameMode，必须使用 LDGameMode。");
     }
@@ -177,7 +177,7 @@ AGameModeBase* ULDGameInstance::CreateGameModeForURL(FURL URL, UWorld* World)
     FActorSpawnParameters Spawn;
     Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     Spawn.ObjectFlags |= RF_Transient;
-    return World->SpawnActor<ALDGameMode>(ALDGameMode::StaticClass(), Spawn);
+    return World->SpawnActor<ALDGameMode>(LDDemoEntry::ExpectedGameMode(World), Spawn);
 }
 
 bool ULDGameInstance::AllocateMatchGeneration(uint32& Generation, FString& Error)

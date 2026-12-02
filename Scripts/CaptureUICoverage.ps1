@@ -56,8 +56,9 @@ foreach($run in $runs){
     $process=$null;$client=$null
     try {
         $process=Start-Process -FilePath $launch.Binary -ArgumentList (Format-LDGameArguments -Launch $launch -Url $run.Url -Arguments $arguments) -WindowStyle Hidden -PassThru
-        # Results-only pages inject the result: the host plays alone with its AI, so no guest joins.
-        $solo=$Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Results*'}).Count -eq 0
+        # Results-only pages and the local art-performance check need no guest.
+        $solo=($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Results*'}).Count -eq 0) -or
+            ($Pages.Count -eq 1 -and $Pages[0] -eq 'Match_RestArtPerformance')
         if($run.Name -eq 'Match' -and -not $solo){
             # A real guest joins the host's room over localhost for the guest views and the host's not-ready / ready states.
             Start-Sleep -Seconds 25

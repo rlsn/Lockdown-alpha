@@ -86,6 +86,7 @@ int64 ALDCombatDirector::NextDueMs(int64 NowMs) const
     if (const auto* Mode=Core())
     {
         Consider(Mode->NextLifeDueMs());
+        if (Mode->IsVFXTestMode()) { return Due; }
         // #198: every rest step and field segment ends on an exact boundary.
         Consider(Mode->NextTimelineDueMs());
         Consider(Mode->NextShowdownDueMs());
@@ -187,6 +188,7 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
             { return RunDeaths(Permit,Error); },Error)
             && Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::RespawnsAndWorld,[&](const FLDGameplayWritePermit& Permit)
             {
+                if (Mode->IsVFXTestMode()) { return Mode->RespawnDueContenders(Permit,Error); }
                 if (!Mode->Camps) { Error=TEXT("Camp lifecycles require the camp owner of this match."); return false; }
                 // #198: the timeline first (rest entry/exit moves every contender), then field respawns; the world only
                 // advances while a field segment runs.
@@ -203,7 +205,7 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
             {
                 if (!Mode->Growth) { Error=TEXT("Transactions require the growth domain of this match."); return false; }
                 // #198: commands committed at a build deadline settle before the lock of the same boundary.
-                return (Mode->IsShowdown() || (Mode->ClaimAirdrop(Permit,Error) && Mode->ClaimRecoveryOrbs(Permit,Error) && Mode->PayTrendingPoints(Permit,Error)
+                return (Mode->IsVFXTestMode() || Mode->IsShowdown() || (Mode->ClaimAirdrop(Permit,Error) && Mode->ClaimRecoveryOrbs(Permit,Error) && Mode->PayTrendingPoints(Permit,Error)
                         && Mode->ClaimFieldPacing(Permit,Error)
                         && Mode->RetryFieldRewards(Permit,Error)))
                     && Mode->Growth->ProcessTransactions(Permit,Error)
@@ -283,9 +285,11 @@ bool ALDCombatDirector::RunActions(const FLDGameplayWritePermit& Permit, FString
     // K06: repeats due now release before this boundary's intents.
     if (!LD_TRACED(LDActions_AutoRecasts,RunAutoRecasts(Mode->GetAuthorityNowMs(),Error))) { return false; }
     // Camp members submit their basic attacks through the same entry first, so they are admitted below.
-    if (!Mode->Camps) { Error=TEXT("Camp intents require the camp owner of this match."); return false; }
-    // #406: in a mid rest the camps train with the rest lives (aggro, chase and attack); the frozen Boss and dealer wait.
-    if (!LD_TRACED(LDActions_CampIntents,Mode->Camps->ProcessAuthorityIntents(Permit,Error))) { return false; }
+    if (!Mode->IsVFXTestMode())
+    {
+        if (!Mode->Camps) { Error=TEXT("Camp intents require the camp owner of this match."); return false; }
+        if (!LD_TRACED(LDActions_CampIntents,Mode->Camps->ProcessAuthorityIntents(Permit,Error))) { return false; }
+    }
     // Direct intents first: an ability may interrupt a basic windup before Navigation starts the next one.
     TArray<FGuid> Entities;
     Records.GetKeys(Entities);
@@ -366,6 +370,7 @@ bool ALDCombatDirector::RunEffects(const FLDGameplayWritePermit& Permit, FString
     if (!LD_TRACED(LDEffects_Chains,AdvanceChains(Now,Error))) { return false; }
     // Slows and HP changes of this boundary reach the effective attributes before the next motion step.
     if (!LD_TRACED(LDEffects_Temporary,RefreshAllTemporary(Now,Error))) { return false; }
+    if (Mode->IsVFXTestMode()) { PendingContacts.Reset(); return true; }
     if (PendingContacts.IsEmpty()) { return true; }
     if (!Mode->Camps) { Error=TEXT("Camp contacts require the camp owner of this match."); return false; }
     const TArray<FLDCombatHostileContact> Contacts=MoveTemp(PendingContacts);

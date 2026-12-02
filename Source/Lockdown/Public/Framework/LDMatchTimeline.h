@@ -84,7 +84,7 @@ struct FLDTimelineEvent
 class LOCKDOWN_API FLDMatchTimeline
 {
 public:
-    bool Begin(const FLDTimelineParameters& InParameters, int64 StartMs, FString& Error);
+    bool Begin(const FLDTimelineParameters& InParameters, int64 StartMs, FString& Error, bool bOpenEndedField = false);
     void Reset() { *this = FLDMatchTimeline(); }
     bool IsActive() const { return Stage != ELDMatchStage::None; }
     bool IsCountdownPaused() const { return bCountdownPaused; }
@@ -151,6 +151,7 @@ private:
     int64 FieldBaseMs = 0;
     int64 FieldStartedAtMs = 0;
     bool bEntryHeld = false;
+    bool bOpenEnded = false;
     bool bCountdownPaused = false;
     int64 CountdownPausedAtMs = 0;
 };

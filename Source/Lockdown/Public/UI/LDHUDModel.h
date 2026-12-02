@@ -1374,7 +1374,7 @@ namespace LDHUD
         bool bRecentKO=false;
     };
     LOCKDOWN_API TArray<FSeatPlateView> SeatPlates(const FLDLobbyView& Lobby,const FLDPublicMatchView& Public,const FLDKillFeedView& Kills,
-        const FGuid& Self,bool bClock,int64 NowMs);
+        const FGuid& Self,bool bClock,int64 NowMs,bool bVFXTest=false);
 
 
     // #328 §3: live skill tooltip incorporating real-time AD/AP/MaxHP/Resist/CooldownHaste, installed build
@@ -1422,5 +1422,5 @@ namespace LDHUD
     };
     LOCKDOWN_API TArray<FTacticalScoreRow> BuildTacticalScoreboard(const FLDPublicMatchView& Public,const FLDKillFeedView& Feed,
         const FLDLobbyView& Lobby,const FGuid& Self,const TMap<FGuid,FTacticalSighting>& Sightings,
-        const FLDProgressionView* OwnProgression,const FLDDemoContentDefinitions* Content,bool bClock,int64 NowMs);
+        const FLDProgressionView* OwnProgression,const FLDDemoContentDefinitions* Content,bool bClock,int64 NowMs,bool bVFXTest=false);
 }

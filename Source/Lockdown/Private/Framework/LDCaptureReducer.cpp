@@ -205,12 +205,13 @@ bool FLDCaptureReducer::Transition(TMap<FGuid, FMember>& Members, const FLDCaptu
         return true;
     case ELDCaptureEventKind::Respawned:
         if (!Member || Member->Phase != ELDLifePhase::Dead || !Event.Body.IsValid()
-            || Event.Body.Victim.Life <= Member->Body.Victim.Life || Event.ProtectedUntilMs <= Event.Time.BucketMs)
+            || Event.Body.Victim.Life <= Member->Body.Victim.Life
+            || (Event.bUnprotectedTestRespawn ? Event.ProtectedUntilMs != 0 : Event.ProtectedUntilMs <= Event.Time.BucketMs))
         {
-            Error = TEXT("Respawn must follow a committed death with a newer life and a future protection end.");
+            Error = TEXT("Respawn must follow a committed death with a newer life and the required spawn protection.");
             return false;
         }
-        *Member = {Event.Body, ELDLifePhase::Alive, true, Event.ProtectedUntilMs, Event.bInside};
+        *Member = {Event.Body, ELDLifePhase::Alive, Event.ProtectedUntilMs != 0, Event.ProtectedUntilMs, Event.bInside};
         return true;
     case ELDCaptureEventKind::ProtectionEnded:
         if (!Member || Member->Phase != ELDLifePhase::Alive || Member->Body != Event.Body || !Member->bProtected

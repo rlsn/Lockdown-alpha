@@ -2,6 +2,12 @@
 #include "Framework/LDPacingTypes.h"
 #include "Development/LDBreakoutPresets.h"
 #include "Framework/LDPlayerController.h"
+#include "Framework/LDVFXTestGameMode.h"
+#include "Framework/LDGameState.h"
+#include "Development/LDProgressionRules.h"
+#include "UI/LDHUD.h"
+#include "UI/LDChoicesPanel.h"
+#include "Engine/World.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDTerms.h"
 #include "Combat/LDCombatTypes.h"
@@ -20,6 +26,8 @@
 #include "Components/VerticalBoxSlot.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Styling/CoreStyle.h"
+#include "Brushes/SlateColorBrush.h"
+#include "UI/LDBroadcastStyle.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDUIFonts.h"
 
@@ -102,7 +110,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         auto* Root=WidgetTree->ConstructWidget<UVerticalBox>();
         auto* Top=WidgetTree->ConstructWidget<UHorizontalBox>();Root->AddChildToVerticalBox(Top);
         Top->AddChildToHorizontalBox(MakeText(TEXT("测试模式"),LDHUDStyle::TypeHeading,DevPanelWarning,false))->SetVerticalAlignment(VAlign_Center);
-        UHorizontalBoxSlot* NoteSlot=Top->AddChildToHorizontalBox(MakeText(TEXT("只改自己；每项由服务器按真实规则提交"),LDHUDStyle::TypeCaption,DevPanelDim,false));
+        UHorizontalBoxSlot* NoteSlot=Top->AddChildToHorizontalBox(MakeText(TEXT("加点、技能和构筑仅对自己生效"),LDHUDStyle::TypeCaption,DevPanelDim,false));
         NoteSlot->SetPadding(FMargin(12,0,0,0));NoteSlot->SetVerticalAlignment(VAlign_Center);NoteSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         Top->AddChildToHorizontalBox(LDWidgets::Button(WidgetTree,TEXT("关闭"),[this](){ClosePanel();},false,TEXT("DevTestClose")));
         StatusText=MakeText(DevPanelSyncing,LDHUDStyle::TypeBody,DevPanelBright,true);
@@ -110,12 +118,109 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         FeedbackLine=MakeText(TEXT(""),LDHUDStyle::TypeSmall,DevPanelSecondary,true);
         Root->AddChildToVerticalBox(FeedbackLine)->SetPadding(FMargin(0,4,0,0));
 
-        auto* Body=WidgetTree->ConstructWidget<UVerticalBox>();
+        auto* Sections=WidgetTree->ConstructWidget<UVerticalBox>();
+        UVerticalBox* Body=Sections;
         auto Heading=[&](const FString& Title){Body->AddChildToVerticalBox(MakeText(Title,LDHUDStyle::TypeText,DevPanelHeading,false))->SetPadding(FMargin(0,10,0,4));};
         auto Row=[&](){auto* Line=WidgetTree->ConstructWidget<UHorizontalBox>();Body->AddChildToVerticalBox(Line)->SetPadding(FMargin(0,0,0,4));return Line;};
         auto AddButton=[&](UHorizontalBox* Line,const FString& Label,TFunction<void()> Callback,FName Name)
-        {Line->AddChildToHorizontalBox(LDWidgets::Button(WidgetTree,Label,MoveTemp(Callback),false,Name))->SetPadding(FMargin(6,0,0,0));};
+        {
+            auto* Button=LDWidgets::Button(WidgetTree,Label,MoveTemp(Callback),false,Name);
+            Line->AddChildToHorizontalBox(Button)->SetPadding(FMargin(6,0,0,0));
+            return Button;
+        };
 
+        auto MakeVFXPicker=[this](FName Name)
+        {
+            auto* Picker=WidgetTree->ConstructWidget<ULDDevTestPicker>(ULDDevTestPicker::StaticClass(),Name);
+            const FSlateColorBrush Base(LDBroadcast::Grey),Hover(LDBroadcast::White),Selected(LDBroadcast::Orange);
+            FComboBoxStyle Combo=Picker->GetWidgetStyle();
+            Combo.ComboButtonStyle.ButtonStyle.SetNormal(Base).SetHovered(Hover).SetPressed(Selected);
+            Combo.ComboButtonStyle.MenuBorderBrush=Base;
+            Picker->SetWidgetStyle(Combo);
+            FTableRowStyle Rows=Picker->GetItemStyle();
+            Rows.SetEvenRowBackgroundBrush(Base).SetOddRowBackgroundBrush(Base);
+            Rows.SetEvenRowBackgroundHoveredBrush(Hover).SetOddRowBackgroundHoveredBrush(Hover);
+            Rows.SetActiveBrush(Selected).SetInactiveBrush(Selected);
+            Rows.SetActiveHoveredBrush(Selected).SetInactiveHoveredBrush(Selected);
+            Rows.SetTextColor(LDBroadcast::Ink).SetSelectedTextColor(LDBroadcast::Ink);
+            Picker->SetItemStyle(Rows);
+            return Picker;
+        };
+        VFXSection=WidgetTree->ConstructWidget<UVerticalBox>();
+        Body->AddChildToVerticalBox(VFXSection);
+        VFXSection->SetVisibility(ESlateVisibility::Collapsed);
+        VFXSection->AddChildToVerticalBox(MakeText(TEXT("特效测试场"),LDHUDStyle::TypeText,DevPanelHeading,false));
+        auto TestRow=[this]()
+        {
+            UHorizontalBox* Line=WidgetTree->ConstructWidget<UHorizontalBox>();
+            VFXSection->AddChildToVerticalBox(Line)->SetPadding(FMargin(0,4,0,0));
+            return Line;
+        };
+        {
+            UHorizontalBox* Line=TestRow();
+            const auto Points=MakeBox(TEXT("点数"),TEXT("VFXTestPointAmount"));
+            Line->AddChildToHorizontalBox(Points.Value);
+            AddButton(Line,TEXT("给予属性点"),[this,Box=Points.Key]()
+            {
+                SendAmount(ELDDevTestOp::GrantTestPoints,Box->GetText().ToString());
+            },TEXT("VFXTestGrantPoints"));
+        }
+        {
+            UHorizontalBox* Line=TestRow();
+            SkillPicker=MakeVFXPicker(TEXT("VFXTestSkillPicker"));
+            Line->AddChildToHorizontalBox(SkillPicker)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+            AddButton(Line,TEXT("装备技能"),[this]()
+            {
+                const int32 Index=SkillPicker->GetSelectedIndex();
+                ALDPlayerController* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+                if(!SkillOptions.IsValidIndex(Index)||!PC||!PC->HUDUI||!PC->HUDUI->ChoicesPanel){return;}
+                const auto& Skill=SkillOptions[Index];
+                if(!PC->HUDUI->ChoicesPanel->SetDelivery(Skill.Key,Skill.Value))
+                {
+                    ShowFeedback(TEXT("技能未更换，请检查当前技能与请求状态。"));
+                }
+            },TEXT("VFXTestEquipSkill"));
+        }
+        {
+            UHorizontalBox* Line=TestRow();
+            CardPicker=MakeVFXPicker(TEXT("VFXTestCardPicker"));
+            Line->AddChildToHorizontalBox(CardPicker)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+            AddButton(Line,TEXT("给予一张"),[this]()
+            {
+                const int32 Index=CardPicker->GetSelectedIndex();
+                if(CardOptions.IsValidIndex(Index)){Send(ELDDevTestOp::GrantCard,1,CardOptions[Index]);}
+            },TEXT("VFXTestGrantCard"));
+            AddButton(Line,TEXT("打开构筑页"),[this]()
+            {
+                if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer()); PC&&PC->HUDUI){PC->HUDUI->ToggleWorkshop();}
+            },TEXT("VFXTestOpenBuild"));
+        }
+        {
+            UHorizontalBox* Line=TestRow();
+            DummyHealthState=MakeText(TEXT("假人生命"),LDHUDStyle::TypeBody,DevPanelBright,false);
+            Line->AddChildToHorizontalBox(DummyHealthState)->SetVerticalAlignment(VAlign_Center);
+            DummyHealthButton=AddButton(Line,TEXT("切换无限生命"),[this]()
+            {
+                const auto* State=GetWorld()->GetGameState<ALDGameState>();
+                if(State){Send(ELDDevTestOp::SetDummyInfiniteHealth,State->DemoLobby.bVFXDummyInfiniteHealth?0:1);}
+            },TEXT("VFXTestToggleDummyHealth"));
+        }
+
+        {
+            UHorizontalBox* Line=Row();
+            auto* Toggle=AddButton(Line,TEXT("无限技能：关"),[this]()
+            {
+                if(const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer())) {Send(ELDDevTestOp::SetNoCooldown,PC->CombatView.bUnlimitedSkills?0:1);}
+            },TEXT("DevTestNoCooldown"));
+            NoCooldownLabel=CastChecked<UTextBlock>(Toggle->GetContent());
+            ReturnFromPracticeButton=AddButton(Line,TEXT("全员返回大厅"),[this]()
+            {
+                if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer())){PC->ReturnFromPractice();}
+            },TEXT("VFXTestReturnToLobby"));
+        }
+        DeveloperSection=WidgetTree->ConstructWidget<UVerticalBox>();
+        Sections->AddChildToVerticalBox(DeveloperSection);
+        Body=DeveloperSection;
         Heading(TEXT("场景测试"));
         {
             UHorizontalBox* Line = Row();
@@ -274,7 +379,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         AddButton(ClockLine,TEXT("直接结算"),[this](){Send(ELDDevTestOp::DecideMatch,0);},TEXT("DevTestDecideMatch"));
         HostSection=Host;Body->AddChildToVerticalBox(Host);Host->SetVisibility(ESlateVisibility::Collapsed);
 
-        auto* Scroll=WidgetTree->ConstructWidget<UScrollBox>();Scroll->SetClipping(EWidgetClipping::ClipToBounds);Scroll->AddChild(Body);
+        auto* Scroll=WidgetTree->ConstructWidget<UScrollBox>();Scroll->SetClipping(EWidgetClipping::ClipToBounds);Scroll->AddChild(Sections);
         auto* HeightBox=WidgetTree->ConstructWidget<USizeBox>();HeightBox->SetMaxDesiredHeight(560);HeightBox->SetContent(Scroll);
         Root->AddChildToVerticalBox(HeightBox)->SetPadding(FMargin(0,8,0,0));
         Root->AddChildToVerticalBox(MakeText(TEXT("测试结果不算无作弊对局；数值只用于试验，不是批准的平衡值。"),LDHUDStyle::TypeCaption,DevPanelDim,true))->SetPadding(FMargin(0,8,0,0));
@@ -334,6 +439,32 @@ void ULDDevTestPanel::BuildCatalog(const FLDDemoContentDefinitions& Content)
     }
 }
 
+TSharedRef<SWidget> ULDDevTestPicker::RebuildWidget()
+{
+    InitFont(LDUIFonts::Font(LDUIFonts::ERole::Body,LDHUDStyle::TypeBody));
+    InitForegroundColor(LDBroadcast::Ink);
+    return Super::RebuildWidget();
+}
+
+void ULDDevTestPanel::BuildVFXCatalog(const FLDDemoContentDefinitions& Content)
+{
+    for(const FLDDemoAbilityDefinition& Ability:Content.Abilities)
+    {
+        const int32 SkillSlot=LDProgression::CraftedSlot(Ability);
+        if(SkillSlot==INDEX_NONE){continue;}
+        SkillPicker->AddOption(LDHUD::ContentName(&Content,Ability.Id));
+        SkillOptions.Emplace(uint8(SkillSlot),FName(*Ability.Id));
+    }
+    for(const FLDDemoCardDefinition& Card:Content.Cards)
+    {
+        const TCHAR* Kind=Card.Form==ELDCardForm::Build?TEXT("构筑"):TEXT("被动");
+        CardPicker->AddOption(FString::Printf(TEXT("%s · %s  (%s)"),Kind,*LDHUD::ContentName(&Content,Card.Id),*Card.Id));
+        CardOptions.Add(FName(*Card.Id));
+    }
+    if(!SkillOptions.IsEmpty()){SkillPicker->SetSelectedIndex(0);}
+    if(!CardOptions.IsEmpty()){CardPicker->SetSelectedIndex(0);}
+}
+
 void ULDDevTestPanel::PresentFeel()
 {
     for(int32 Index=0;Index<FeelValues.Num();++Index){DevPanelSetText(FeelValues[Index],LDHitFeel::Current(Index));}
@@ -345,7 +476,9 @@ void ULDDevTestPanel::Present(const FLDProgressionView* Progression,const FLDCom
     if(Content){BuildCatalog(*Content);}
     PresentFeel();
     const auto* PC = Cast<ALDPlayerController>(GetOwningPlayer());
-    DevPanelSetText(StatusText,LDDevPanel::StatusLine(Progression)
+    DevPanelSetText(NoCooldownLabel,PC && PC->CombatView.bUnlimitedSkills ? TEXT("无限技能：开") : TEXT("无限技能：关"));
+    const bool bTestMap=ALDVFXTestGameMode::IsTestWorld(GetWorld());
+    DevPanelSetText(StatusText,bTestMap?LDDevPanel::StatusLine(Progression):LDDevPanel::StatusLine(Progression)
         + (PC && PC->bDevPeaceful ? TEXT(" · 和平模式：开") : TEXT(" · 和平模式：关")));
     const TConstArrayView<LDDevTest::FStatField> Fields=LDDevTest::StatFields();
     for(int32 Index=0;Index<Fields.Num()&&Index<StatLines.Num();++Index)
@@ -358,6 +491,18 @@ void ULDDevTestPanel::Present(const FLDProgressionView* Progression,const FLDCom
     {
         DevPanelSetText(PointNames[Index],LDHUD::ContentName(Content,ShownStats[Index].ToString()));
         DevPanelSetText(PointHeld[Index],bProjected?FString::Printf(TEXT("%d 点"),LDHUD::StatPointsOf(*Progression,ShownStats[Index])):FString(DevPanelSyncing));
+    }
+    if(bTestMap&&Content&&SkillOptions.IsEmpty()){BuildVFXCatalog(*Content);}
+    DevPanelShow(VFXSection,bTestMap,ESlateVisibility::SelfHitTestInvisible);
+    DevPanelShow(DeveloperSection,!bTestMap,ESlateVisibility::SelfHitTestInvisible);
+    DevPanelShow(DummyHealthButton,bHost&&bTestMap,ESlateVisibility::Visible);
+    DevPanelShow(ReturnFromPracticeButton,bHost&&bTestMap,ESlateVisibility::Visible);
+    if(bTestMap)
+    {
+        if(const auto* State=GetWorld()->GetGameState<ALDGameState>())
+        {
+            DevPanelSetText(DummyHealthState,State->DemoLobby.bVFXDummyInfiniteHealth?TEXT("假人无限生命：开"):TEXT("假人无限生命：关"));
+        }
     }
     DevPanelShow(HostSection,bHost,ESlateVisibility::SelfHitTestInvisible);
 }

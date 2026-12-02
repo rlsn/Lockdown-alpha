@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "Core/LDLog.h"
 #include "Framework/LDDemoEntry.h"
 #include "Development/LDDevGrowthFixture.h"
@@ -78,7 +79,7 @@ bool ALDGameMode::AdvanceRoster(FString& Reason, bool bClearReady)
     return true;
 }
 
-bool ALDGameMode::AdmitRoomMember(ALDPlayerController* Controller, FString& Reason)
+bool ALDGameMode::AdmitRoomMember(ALDPlayerController* Controller, FString& Reason, bool bFromRoomTravel)
 {
     Reason.Reset();
     if (!Controller || !IsDemoRoom() || !MatchContext.IsValid())
@@ -93,12 +94,19 @@ bool ALDGameMode::AdmitRoomMember(ALDPlayerController* Controller, FString& Reas
         return false;
     }
     if (Contenders.Contains(Controller)) { return true; }
-    if (Contenders.Num() + LobbyAISlots.Num() >= LDMatchLifecycle::MaxContenders)
+    if (bRoomTravelPending || (bPracticeRoomSelected && Contenders.Num() >= LDMatchLifecycle::VFXMaxPlayers))
     {
-        Reason = LDDemoEntry::MakeJoinRefusal(LDDemoEntry::JoinRefusal::RoomFull, *RejectionText(ELDSessionReject::RoomFull));
+        Reason = LDDemoEntry::MakeJoinRefusal(LDDemoEntry::JoinRefusal::RoomFull, TEXT("测试房已满或正在切换地图。"));
         return false;
     }
-    if (!LobbyHost.IsValid() && !Controller->IsLocalController())
+    if (IsVFXTestMode() ? Contenders.Num() >= LDMatchLifecycle::VFXMaxPlayers
+        : Contenders.Num() + LobbyAISlots.Num() >= LDMatchLifecycle::MaxContenders)
+    {
+        Reason = LDDemoEntry::MakeJoinRefusal(LDDemoEntry::JoinRefusal::RoomFull,
+            IsVFXTestMode() ? TEXT("测试关卡的三个真人位置已满。") : *RejectionText(ELDSessionReject::RoomFull));
+        return false;
+    }
+    if (!bFromRoomTravel && !LobbyHost.IsValid() && !Controller->IsLocalController())
     {
         Reason = TEXT("The Listen Host has not joined the room yet.");
         return false;
@@ -114,7 +122,7 @@ bool ALDGameMode::AdmitRoomMember(ALDPlayerController* Controller, FString& Reas
         return false;
     }
     if (!AdvanceRoster(Reason)) { return false; }
-    if (!LobbyHost.IsValid()) { LobbyHost = Controller; }
+    if (!LobbyHost.IsValid() && Controller->IsLocalController()) { LobbyHost = Controller; }
     FLDContenderRecord Record;
 #if WITH_DEV_AUTOMATION_TESTS
     // A fresh GUID unless the process runs a build evaluation (-LDBuildEvaluation), where identities replay.
@@ -128,7 +136,8 @@ bool ALDGameMode::AdmitRoomMember(ALDPlayerController* Controller, FString& Reas
     Record.State.bActive = false;
     Record.State.bLobbyHost = LobbyHost == Controller;
     Record.State.Hp = Record.State.MaxHp = 0;
-    RosterOrder.Add(Record.Session);
+    if (Record.State.bLobbyHost) { RosterOrder.Insert(Record.Session, 0); }
+    else { RosterOrder.Add(Record.Session); }
     Lives.Add(Record.Session);
     Contenders.Add(Controller, MoveTemp(Record));
     FLDContenderRecord& Added=Contenders.FindChecked(Controller);
@@ -300,6 +309,25 @@ void ALDGameMode::LeaveRoomMember(ALDPlayerController& Controller)
     Controller.ClientDemoRoomClosed(MatchContext.Generation,FString());
 }
 
+bool ALDGameMode::BeginPracticeTravel(bool bEntering, FString& Detail)
+{
+    UWorld* World = GetWorld();
+    const FString Target = bEntering
+        ? FString::Printf(TEXT("%s?LDVFXPlayers=%d"), LDDemoEntry::VFXTestMap, Contenders.Num())
+        : FString(LDDemoEntry::WorldMap);
+    bUseSeamlessTravel = true;
+    bRoomTravelPending = true;
+    if (!World->ServerTravel(Target, true))
+    {
+        bRoomTravelPending = false;
+        bUseSeamlessTravel = false;
+        Detail = TEXT("无法切换地图，请重试。");
+        return false;
+    }
+    Detail = bEntering ? TEXT("正在进入测试场。") : TEXT("正在全员返回大厅。");
+    return true;
+}
+
 bool ALDGameMode::CheckDemoStartInputs(FString& Reason) const
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDStart_CheckInputs);
@@ -317,6 +345,7 @@ FLDLobbyView ALDGameMode::ReadLobby() const
     View.PublicRevision = LobbyPublicRevision;
     if (MatchPhase == ELDMatchPhase::Lobby) { View.PreviousResultId = PreviousLobbyResultId; }
     View.AICount = uint8(LobbyAISlots.Num());
+    View.PracticeSelected = bPracticeRoomSelected;
     bool AllReady = !Contenders.IsEmpty();
     for (const FGuid& Id : RosterOrder)
     {
@@ -340,7 +369,7 @@ FLDLobbyView ALDGameMode::ReadLobby() const
     {
         FLDLobbyMember Member;
         Member.ContenderId = LobbyAISlots[Index];
-        Member.Name = FString::Printf(TEXT("AI 对手 %d"), Index + 1);
+        Member.Name = FString::Printf(TEXT("%s %d"), IsVFXTestMode() ? TEXT("假人") : TEXT("AI 对手"), Index + 1);
         Member.Kind = ELDContenderKind::OpponentAI;
         if (MatchPhase == ELDMatchPhase::Lobby)
         {
@@ -354,8 +383,13 @@ FLDLobbyView ALDGameMode::ReadLobby() const
     else if (MatchPhase != ELDMatchPhase::Lobby) { View.StartBlocker = RejectionText(ELDSessionReject::WrongPhase); }
     else if (!AllReady) { View.StartBlocker = RejectionText(ELDSessionReject::NotAllReady); }
     View.CanStart = View.StartBlocker.IsEmpty() && LobbyHost.IsValid();
-#if WITH_DEV_AUTOMATION_TESTS
-    View.DevTestSession = LDDevGrowthFixture::IsSwitchPresent() || IsRuntimeDevTestEnabled();
+    if (const auto* Practice = Cast<ALDVFXTestGameMode>(this))
+    {
+        View.DevTestSession = true;
+        View.bVFXDummyInfiniteHealth = Practice->HasInfiniteDummyHealth();
+    }
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+    View.DevTestSession |= LDDevGrowthFixture::IsSwitchPresent() || IsRuntimeDevTestEnabled();
     View.DevContentReload = LDDemoEntry::IsDevContentReload();
 #endif
     return View;
@@ -407,8 +441,10 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
         bool Changed = false;
         bool PublishOutcome = false;
         const bool LobbyCommand = Request.Command == ELDSessionCommand::SetReady
-            || Request.Command == ELDSessionCommand::SetAICount || Request.Command == ELDSessionCommand::StartMatch;
-        if (!IsDemoRoom()) { Receipt.Reason = ELDSessionReject::WrongPhase; }
+            || Request.Command == ELDSessionCommand::SetAICount || Request.Command == ELDSessionCommand::StartMatch
+            || Request.Command == ELDSessionCommand::SetPracticeMode;
+        if (bRoomTravelPending) { Receipt.Reason = ELDSessionReject::RequestInFlight; }
+        else if (!IsDemoRoom()) { Receipt.Reason = ELDSessionReject::WrongPhase; }
         else if (Request.ExpectedRosterRevision != RosterRevision) { Receipt.Reason = ELDSessionReject::StaleRoster; }
         else if (LobbyPublicRevision == MAX_uint64)
         {
@@ -416,7 +452,7 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
             Receipt.Reason = ELDSessionReject::AuthorityFault;
         }
         else if (Request.Command != ELDSessionCommand::SetReady && LobbyHost != Controller) { Receipt.Reason = ELDSessionReject::NotHost; }
-        else if (LobbyCommand && MatchPhase != ELDMatchPhase::Lobby) { Receipt.Reason = ELDSessionReject::WrongPhase; }
+        else if (LobbyCommand && (MatchPhase != ELDMatchPhase::Lobby || IsVFXTestMode())) { Receipt.Reason = ELDSessionReject::WrongPhase; }
         else if (Request.Command == ELDSessionCommand::SetReady)
         {
             Changed = Record->State.bReady != Request.Ready || Record->ReadyRosterRevision != RosterRevision;
@@ -425,6 +461,28 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
             Receipt.Outcome = ELDSessionOutcome::Committed;
             Receipt.Reason = ELDSessionReject::None;
             Receipt.Detail = Request.Ready ? TEXT("已准备。") : TEXT("已取消准备。");
+        }
+        else if (Request.Command == ELDSessionCommand::SetPracticeMode)
+        {
+            if (Request.Ready && Contenders.Num() > LDMatchLifecycle::VFXMaxPlayers)
+            {
+                Receipt.Reason = ELDSessionReject::RoomFull;
+                Receipt.Detail = TEXT("特效测试最多容纳三名真人。");
+            }
+            else if ((Changed = bPracticeRoomSelected != Request.Ready) == false || AdvanceRoster(Receipt.Detail))
+            {
+                bPracticeRoomSelected = Request.Ready;
+                if (bPracticeRoomSelected) { LobbyAISlots.Reset(); PreviousLobbyAI.Reset(); }
+                Receipt.Outcome = ELDSessionOutcome::Committed;
+                Receipt.Reason = ELDSessionReject::None;
+                Receipt.Detail = bPracticeRoomSelected ? TEXT("已开启特效测试。") : TEXT("已关闭特效测试。");
+            }
+            else { Receipt.Reason = ELDSessionReject::AuthorityFault; }
+        }
+        else if (Request.Command == ELDSessionCommand::SetAICount && bPracticeRoomSelected)
+        {
+            Receipt.Reason = ELDSessionReject::WrongPhase;
+            Receipt.Detail = TEXT("特效测试仅限真人和六个训练假人。");
         }
         else if (Request.Command == ELDSessionCommand::SetAICount)
         {
@@ -455,11 +513,24 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
             }
             if (!AllReady) { Receipt.Reason = ELDSessionReject::NotAllReady; }
             else if (!CheckDemoStartInputs(Receipt.Detail)) { Receipt.Reason = ELDSessionReject::MissingDemoDefinition; }
+            else if (bPracticeRoomSelected)
+            {
+                if (BeginPracticeTravel(true, Receipt.Detail))
+                { Receipt.Outcome = ELDSessionOutcome::Committed; Receipt.Reason = ELDSessionReject::None; }
+                else { Receipt.Reason = ELDSessionReject::WrongPhase; }
+            }
             else if (StartDemoMatch(Receipt.Reason, Receipt.Detail))
             {
                 Receipt.Outcome = ELDSessionOutcome::Committed;
                 Receipt.Reason = ELDSessionReject::None;
             }
+        }
+        else if (Request.Command == ELDSessionCommand::ReturnFromPractice
+            || (Request.Command == ELDSessionCommand::EndMatch && IsVFXTestMode()))
+        {
+            if (IsVFXTestMode() && BeginPracticeTravel(false, Receipt.Detail))
+            { Receipt.Outcome = ELDSessionOutcome::Committed; Receipt.Reason = ELDSessionReject::None; }
+            else { Receipt.Reason = ELDSessionReject::WrongPhase; }
         }
         else if (Request.Command == ELDSessionCommand::EndMatch)
         {

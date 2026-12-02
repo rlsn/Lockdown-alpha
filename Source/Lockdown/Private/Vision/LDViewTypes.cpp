@@ -194,6 +194,7 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
     }
     if (Mask & LDObservation::Level) { Ar << Unit.Level << Unit.MilestoneTopMask; }
     if (Mask & LDObservation::Health) { Ar << Unit.Health.CurrentP2 << Unit.Health.MaxP2 << Unit.ShieldBar; }
+    if (Mask & LDObservation::DummyHitDamage) { Ar << Unit.DummyHitDamageP2; }
     if (Mask & LDObservation::Momentum) { Ar << Unit.MomentumBar << Unit.EmpowerReady; }
     if (Mask & LDObservation::Statuses)
     {
@@ -398,7 +399,10 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
     { return FailObservation(Error, TEXT("An observed body event needs a known kind and its recent age.")); }
     if (!Contender && Unit.Kind != ELDObservedUnitKind::CampMember) { return FailObservation(Error, TEXT("Unknown observed unit kind.")); }
     const uint32 Mask = Unit.AuthorizedFieldMask;
-    if (Contender ? Mask != ContenderFields : Mask != CampFields)
+    const bool bDummyHit = (Mask & DummyHitDamage) != 0;
+    if (Unit.DummyHitDamageP2 < 0 || bDummyHit != (Unit.DummyHitDamageP2 > 0) || (bDummyHit && !Unit.RecentHitId.IsValid()))
+    { return FailObservation(Error, TEXT("A dummy damage number requires a positive recent visible hit.")); }
+    if (Contender ? (Mask & ~uint32(DummyHitDamage)) != ContenderFields : Mask != CampFields)
     { return FailObservation(Error, TEXT("Observed field authorization is not the complete applicable set for this unit kind.")); }
     if (Contender
         ? Unit.Presentation >= MaxPresentations || !Unit.ContenderId.IsValid() || Unit.CreatureId != 0 || Unit.Level == 0

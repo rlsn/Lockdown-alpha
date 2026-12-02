@@ -139,7 +139,7 @@ ELDEmpowerProcessor ALDCombatDirector::AdmitEmpower(const FLDBodyCombatState& Bo
 {
     const FLDDemoEmpowerParameters* P=EmpowerTerms();
     if (!P || Body.Victim.Kind!=ELDVictimKind::Contender || Body.bPendingDeath
-        || EmpowerHostOf(Record)!=Entry || !LDAutoEmpower::Ready(*P,Body.Resources.MomentumP2))
+        || EmpowerHostOf(Record)!=Entry || (!Record.bUnlimitedSkills && !LDAutoEmpower::Ready(*P,Body.Resources.MomentumP2)))
     { return ELDEmpowerProcessor::None; }
     if (Entry==ELDCombatEntry::Basic)
     {
@@ -218,7 +218,8 @@ int32 ALDCombatDirector::PayEmpower(FLDBodyCombatState& Body, const FLDCombatAct
     int32 Serial=0;
     if (bApplied && P)
     {
-        if (!Action.bEmpowerPrepaid)
+        const FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId);
+        if (!Action.bEmpowerPrepaid && !(Record && Record->bUnlimitedSkills))
         {
             const int64 Paid=-GrantMomentum(Body,-P->CostP2,ELDMomentumBook::Spent);
             Body.EmpowerSpentP2+=Paid;
@@ -447,7 +448,7 @@ ELDEmpowerProcessor ALDCombatDirector::EmpowerReadyOf(const FLDBodyCombatState& 
     const FLDDemoEmpowerParameters* P=EmpowerTerms();
     const FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId);
     if (!P || !Record || Body.Victim.Kind!=ELDVictimKind::Contender || Body.bPendingDeath
-        || !LDAutoEmpower::Ready(*P,Body.Resources.MomentumP2))
+        || (!Record->bUnlimitedSkills && !LDAutoEmpower::Ready(*P,Body.Resources.MomentumP2)))
     { return ELDEmpowerProcessor::None; }
     const ELDCombatEntry Host=EmpowerHostOf(*Record);
     if (Host==ELDCombatEntry::Basic)
@@ -459,7 +460,7 @@ ELDEmpowerProcessor ALDCombatDirector::EmpowerReadyOf(const FLDBodyCombatState& 
     else
     {
         const FLDCombatTrack* Track=TrackFor(*Record,Host);
-        if (!Track || Track->ReadyAtMs>NowMs || IsCastBlocked(Body,Track->Kind)) { return ELDEmpowerProcessor::None; }
+        if (!Track || (!Record->bUnlimitedSkills && Track->ReadyAtMs>NowMs) || IsCastBlocked(Body,Track->Kind)) { return ELDEmpowerProcessor::None; }
     }
     return EmpowerProcessorOf(*Record,Host);
 }

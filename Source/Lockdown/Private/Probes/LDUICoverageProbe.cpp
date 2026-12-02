@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Blueprint/WidgetTree.h"
 #include "Components/EditableTextBox.h"
+#include "Components/TextBlock.h"
 #include "Containers/Ticker.h"
 #include "Development/LDDevTestProtocol.h"
 #include "Development/LDDemoContentDefinitions.h"
@@ -22,6 +23,9 @@
 #include "Combat/LDCombatElements.h"
 #include "Framework/LDPlayerController.h"
 #include "InputKeyEventArgs.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -55,6 +59,7 @@ public:
     int32 Width=0,Height=0;
     bool bCapturing=false,bFrontend=false,bClient=false,bAllSizes=false;
     TArray<FString> Missed;
+    TWeakObjectPtr<UNiagaraComponent> ArtTestSmoke;
     // -LDUICoveragePages=A,B: only pages whose name starts with one of these are shot. The pages before them still run
     // (they are how the match gets there) without their shots, and the run ends after the last wanted page.
     TArray<FString> Wanted;
@@ -264,6 +269,59 @@ public:
         }
         Pages=MoveTemp(Direct);DealerPages.Reset();
     }
+    void PlanArtPerformance()
+    {
+        Pages.RemoveAll([](const FPage& Planned)
+            {return Planned.Name!=TEXT("Lobby_Solo")&&Planned.Name!=TEXT("Match_RestOpening");});
+        Pages.Add({TEXT("Match_RestArtPerformance"),[this](ALDPlayerController& PC,double Now)
+        {
+            if (!PC.RootUI || !PC.HUDUI || !PC.GetPawn()) { return false; }
+            const auto* Text=PC.HUDUI->WidgetTree->FindWidget<UTextBlock>(TEXT("ArtPerformanceText"));
+            const UWidget* Panel=Text?Text->GetParent():nullptr;
+            if (!Panel) { return false; }
+            if (Once(Now,0))
+            {
+                Check(!Panel->IsVisible(),TEXT("Art performance is off by default"));
+                PC.RootUI->ToggleMenu();
+            }
+            if (Once(Now,1,.5))
+            {
+                Check(Click(PC.RootUI,TEXT("MatchArtPerformance"))&&Panel->IsVisible(),TEXT("Menu row opens art performance"));
+                PC.RootUI->ToggleMenu();
+                auto* System=LoadObject<UNiagaraSystem>(nullptr,
+                    TEXT("/Game/ThirdParty/CCBY/PotaVFX_Smoke/VFX/System/ColorSmoke/NS_SmokeGradient_Loop.NS_SmokeGradient_Loop"));
+                if (System)
+                {
+                    ArtTestSmoke=UNiagaraFunctionLibrary::SpawnSystemAtLocation(&PC,System,PC.GetPawn()->GetActorLocation(),
+                        FRotator::ZeroRotator,FVector(1.),false);
+                }
+                Check(ArtTestSmoke.IsValid(),TEXT("A real Niagara system is running in the visible test view"));
+            }
+            if (Once(Now,2,2.5))
+            {
+                const FString Value=Text->GetText().ToString();
+                TArray<FString> Rows;
+                Value.ParseIntoArrayLines(Rows);
+                const auto HasPositiveCount=[](const FString& Row)
+                {
+                    for (TCHAR Ch:Row) { if (Ch>=TEXT('1')&&Ch<=TEXT('9')) { return true; } }
+                    return false;
+                };
+                Check(Panel->IsVisible()&&!PC.RootUI->IsMenuOpen(),TEXT("Art performance remains visible while playing"));
+                Check(Rows.Num()==3&&HasPositiveCount(Rows[0])&&HasPositiveCount(Rows[1])&&HasPositiveCount(Rows[2]),
+                    TEXT("Rendered frame supplies DP, primitives and active Niagara particles"),Value);
+                PC.RootUI->ToggleMenu();
+            }
+            if (Once(Now,3,3.))
+            {
+                Check(Click(PC.RootUI,TEXT("MatchArtPerformance"))&&!Panel->IsVisible(),TEXT("Menu row hides art performance again"));
+                Click(PC.RootUI,TEXT("MatchArtPerformance"));
+                PC.RootUI->ToggleMenu();
+            }
+            return Settled(Now,3.5);
+        },15.,false});
+    }
+
     void PlanMatch()
     {
         Pages.Add({TEXT("Lobby_Solo"),[this](ALDPlayerController& PC,double Now){return PC.RootUI&&InPhase(PC,ELDMatchPhase::Lobby)&&Settled(Now,4.);}});
@@ -301,6 +359,11 @@ public:
                 if(InPhase(PC,ELDMatchPhase::Lobby)&&Once(Now,2,4.)){PC.StartDemoMatch();}
                 return InPhase(PC,ELDMatchPhase::Rest)&&Settled(Now,8.);
             },60.});
+        if (Wanted.Num()==1 && Wanted[0]==TEXT("Match_RestArtPerformance"))
+        {
+            PlanArtPerformance();
+            return;
+        }
         Pages.Add({TEXT("Match_RestRingClosed"),[this](ALDPlayerController& PC,double Now)
             {
                 ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;

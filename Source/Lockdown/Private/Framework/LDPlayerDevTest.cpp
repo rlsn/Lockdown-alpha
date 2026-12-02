@@ -5,6 +5,8 @@
 #include "Development/LDGrowthDirector.h"
 #include "Engine/World.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDVFXTestGameMode.h"
+#include "HAL/PlatformProperties.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDDemoEntry.h"
 #include "HAL/IConsoleManager.h"
@@ -15,6 +17,8 @@
 #include "Character/LDCameraSettings.h"
 #include "Region/LDMapRegistry.h"
 #include "UI/LDUIRoot.h"
+#include "UI/LDHUD.h"
+#include "UI/LDControlsPanel.h"
 
 uint64 ALDPlayerController::SubmitDevTest(ELDDevTestOp Op, int64 Amount, ELDGrowthReason& OutLocalReason, FName Definition,
     uint8 Slot, uint8 Stat, FVector CameraPosition)
@@ -51,7 +55,6 @@ uint64 ALDPlayerController::SubmitDevTest(ELDDevTestOp Op, int64 Amount, ELDGrow
 
 void ALDPlayerController::ServerDevTestCommand_Implementation(const FLDDevTestCommand& Command)
 {
-#if WITH_DEV_AUTOMATION_TESTS
     ALDGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ALDGameMode>() : nullptr;
     const FGuid Contender = Mode ? Mode->ContenderId(this) : FGuid();
     if (!Mode || !Mode->Growth || !Contender.IsValid())
@@ -60,13 +63,9 @@ void ALDPlayerController::ServerDevTestCommand_Implementation(const FLDDevTestCo
             TEXT("The authority has no growth domain or this connection is not a contender of the current match.")));
         return;
     }
-    // The command always acts on this connection's own contender; no field of it names another one. On the server only the
-    // Listen Host's own controller is local, which admits the match-wide ops.
-    ClientDevTestResult(Mode->Growth->QueueDevTest(Contender, Command, IsLocalController()));
-#else
-    ClientDevTestResult(LDDevTest::Refused(Command, ELDGrowthReason::NotAuthority,
-        TEXT("DEV test commands are compiled out of this build.")));
-#endif
+    // The server resolves both the owner and the host from the caller's authenticated connection.
+    const bool bRoomHost = Mode->IsVFXTestMode() ? OwnerState.bLobbyHost : IsLocalController();
+    ClientDevTestResult(Mode->Growth->QueueDevTest(Contender, Command, bRoomHost));
 }
 
 void ALDPlayerController::ClientDevTestResult_Implementation(const FLDDevTestResult& Result)
@@ -105,11 +104,14 @@ void ALDPlayerController::ClientDevTestResult_Implementation(const FLDDevTestRes
 
 void ALDPlayerController::ServerEnableDevTest_Implementation(uint32 Generation)
 {
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
     auto* Mode = GetWorld()->GetAuthGameMode<ALDGameMode>();
     if (!Mode || Generation != OwnerState.Match || !Mode->IsGameplayWriteOpen(Mode->GetMatchContext())) { return; }
     // Only the authority's local player can opt an ordinary room into testing. Remote players need an opted-in room.
-    if (IsLocalController()) { Mode->EnableRuntimeDevTest(); }
+    if (IsLocalController() && !FPlatformProperties::RequiresCookedData() && !Mode->IsVFXTestMode())
+    {
+        Mode->EnableRuntimeDevTest();
+    }
 #endif
 }
 
@@ -128,6 +130,9 @@ void ALDPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
     if (IsValid(DevFreeCamera)) { DevFreeCamera->Destroy(); }
     DevFreeCamera = nullptr;
+    if (RootUI) { RootUI->RemoveFromParent(); }
+    if (HUDUI) { HUDUI->RemoveFromParent(); }
+    if (ControlsUI) { ControlsUI->RemoveFromParent(); }
     Super::EndPlay(Reason);
 }
 
@@ -162,18 +167,19 @@ void ALDPlayerController::ToggleDevFreeCamera()
 
 void ALDPlayerController::TickDevTestInput(float Delta)
 {
-#if WITH_DEV_AUTOMATION_TESTS
     if (!GetLocalPlayer() || IsFrontend()) { return; }
     const bool Chord = IsInputKeyDown(EKeys::Enter) && (IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl));
-    const bool Teleport = IsInputKeyDown(EKeys::T);
-    const auto* State = GetWorld()->GetGameState<ALDGameState>();
     if (Chord && !bDevMenuChordDown) { ToggleDevTestMenu(); }
     bDevMenuChordDown = Chord;
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+    const auto* State = GetWorld()->GetGameState<ALDGameState>();
     if (bDevMenuPending && State && State->DemoLobby.DevTestSession && RootUI)
     {
         bDevMenuPending = false;
         RootUI->ToggleMainPanel(ELDUIMainPanel::DevTest);
     }
+    if (ALDVFXTestGameMode::IsTestWorld(GetWorld())) { return; }
+    const bool Teleport = IsInputKeyDown(EKeys::T);
     if (Teleport && !bDevTeleportKeyDown && !IsWorldInputCaptured() && !bControlsSuppressed) { ToggleDevFreeCamera(); }
     bDevTeleportKeyDown = Teleport;
     if (!IsValid(DevFreeCamera)) { return; }
@@ -216,17 +222,24 @@ void ALDPlayerController::TickDevTestInput(float Delta)
 
 bool ALDPlayerController::ToggleDevTestMenu()
 {
-#if WITH_DEV_AUTOMATION_TESTS
     if (IsFrontend() || !RootUI || !OwnerState.Match) { return false; }
-    bDevMenuChordDown = true;
     const auto* State = GetWorld()->GetGameState<ALDGameState>();
-    if (State && State->DemoLobby.DevTestSession) { RootUI->ToggleMainPanel(ELDUIMainPanel::DevTest); }
-    else if (HasAuthority()) { bDevMenuPending = true; ServerEnableDevTest(OwnerState.Match); }
-    else { PostIntentNotice(TEXT("请房主先按 Ctrl+回车开启测试模式")); }
-    return true;
-#else
-    return false;
+    if (State && State->DemoLobby.DevTestSession)
+    {
+        bDevMenuChordDown = true;
+        RootUI->ToggleMainPanel(ELDUIMainPanel::DevTest);
+        return true;
+    }
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+    if (!FPlatformProperties::RequiresCookedData())
+    {
+        bDevMenuChordDown = true;
+        if (HasAuthority()) { bDevMenuPending = true; ServerEnableDevTest(OwnerState.Match); }
+        else { PostIntentNotice(TEXT("请房主先按 Ctrl+回车开启测试模式")); }
+        return true;
+    }
 #endif
+    return false;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

@@ -22,6 +22,7 @@ struct FLDCaptureEvent
     FGuid Killer;
     int64 TakeoverBp = 0;
     uint64 Ordinal = 0;
+    bool bUnprotectedTestRespawn = false;
 };
 
 #if WITH_DEV_AUTOMATION_TESTS

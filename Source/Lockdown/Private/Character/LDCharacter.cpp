@@ -119,7 +119,7 @@ void ALDCharacter::BeginPlay()
     // Constructor attachments may not yet be registered; hide the complete body before its first frame.
     if (Body) { Body->SetVisibility(false,true); }
     FString Error;
-    if (UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap)
+    if (!LDDemoEntry::IsWorldMap(GetWorld()))
     {
         UE_LOG(LogLDNav,Error,TEXT("LD_DEMO_BODY_CONFIGURATION_REJECTED Body creation is outside the registered Demo world."));
         Destroy();

@@ -3,6 +3,7 @@
 #include "Core/LDLog.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDDemoEntry.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "Region/LDMapRegistry.h"
 #include "World/LDAirdrop.h"
 #include "Engine/World.h"
@@ -18,7 +19,7 @@ void ALDGameState::MulticastPlayerDeathFx_Implementation(FVector_NetQuantize Flo
 void ALDGameState::OnRep_DemoLobby()
 {
     FString Error;
-    const auto Result=LDMatchLifecycle::AcceptLobbyView(DemoLobby,LatestDemoLobby,Error);
+    const auto Result=LDMatchLifecycle::AcceptLobbyView(DemoLobby,LatestDemoLobby,Error,ALDVFXTestGameMode::IsTestWorld(GetWorld()));
     if (Result==ELDLobbyProjectionResult::Accepted) { return; }
     DemoLobby=LatestDemoLobby;
     if (Result==ELDLobbyProjectionResult::Malformed)
@@ -72,7 +73,7 @@ bool ALDGameState::ShowsWorldEvents() const
     const bool bActive=PublicMatch.Phase==ELDMatchPhase::Rest||PublicMatch.Phase==ELDMatchPhase::Development||PublicMatch.Phase==ELDMatchPhase::CaptureOpen
         ||PublicMatch.Phase==ELDMatchPhase::Results;
     return bActive&&World&&!World->bIsTearingDown&&GetNetMode()!=NM_DedicatedServer
-        &&LDDemoEntry::IsWorldMap(World);
+        &&LDDemoEntry::IsWorldMap(World)&&!ALDVFXTestGameMode::IsTestWorld(World);
 }
 
 void ALDGameState::SyncAirdropMarker()
@@ -119,11 +120,7 @@ void ALDGameState::SyncAirdropMarker()
 void ALDGameState::SyncCaptureMarker()
 {
     UWorld* World=GetWorld();
-    const bool bActive=PublicMatch.Phase==ELDMatchPhase::Rest||PublicMatch.Phase==ELDMatchPhase::Development||PublicMatch.Phase==ELDMatchPhase::CaptureOpen
-        ||PublicMatch.Phase==ELDMatchPhase::Results;
-    // The boundary belongs to the Demo world's presentation; fixture worlds without its registry show none.
-    const bool bShow=bActive&&World&&!World->bIsTearingDown&&GetNetMode()!=NM_DedicatedServer
-        &&LDDemoEntry::IsWorldMap(World);
+    const bool bShow=ShowsWorldEvents();
     ALDCaptureMarker* Marker=CaptureMarker.Get();
     // A new match generation, a return to the Lobby or a stopped room never keeps the previous ring.
     if (Marker&&(!bShow||Marker->GetGeneration()!=PublicMatch.Generation))
@@ -207,7 +204,7 @@ void ALDGameState::SyncCaptureMarker()
 void ALDGameState::OnRep_MatchResult()
 {
     FString Error;
-    const auto Result=LDCapture::AcceptResultView(MatchResult,LatestMatchResult,Error);
+    const auto Result=LDCapture::AcceptResultView(MatchResult,LatestMatchResult,Error,ALDVFXTestGameMode::IsTestWorld(GetWorld()));
     if (Result==ELDLobbyProjectionResult::Accepted) { return; }
     MatchResult=LatestMatchResult;
     if (Result==ELDLobbyProjectionResult::Malformed)
@@ -217,7 +214,7 @@ void ALDGameState::OnRep_MatchResult()
 void ALDGameState::OnRep_KillFeed()
 {
     FString Error;
-    const auto Result=LDCapture::AcceptKillFeed(KillFeed,LatestKillFeed,Error);
+    const auto Result=LDCapture::AcceptKillFeed(KillFeed,LatestKillFeed,Error,ALDVFXTestGameMode::IsTestWorld(GetWorld()));
     if (Result==ELDLobbyProjectionResult::Accepted) { return; }
     KillFeed=LatestKillFeed;
     if (Result==ELDLobbyProjectionResult::Malformed)
