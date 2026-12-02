@@ -143,7 +143,7 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
   新 worktree 的 `.env` 由 `.worktreeinclude`（Claude Code）与 `.github/github-app.yml` 的 `session.create`（Copilot 应用）带入。
   首次构建是冷构建（[成本](systems/VERIFICATION.md#verify-选择缓存与工作区成本)），串行任务在已构建的工作区切分支。
 - **只读角色**：`spec-reviewer` 审派单方存到 `Artifacts/` 并给出路径的 diff 文件，`log-summarizer` 读指定运行的日志，`code-locator` 定位符号（`.claude/agents`、`.github/agents`）；只有读与搜索权限。
-- **钩子**（`Scripts/AgentHooks.py`）：`PreToolUse` 拒绝能识别的强推，其余只提醒；`SubagentStop` 把交回提醒送给子代理本身，不判定通过。它不是 Git 端权限控制。
+- **钩子**（`Scripts/GitHooks.py`）：`install` 在共享 Git `hooks/pre-push` 安装链式钩子，拦截非快进强推与覆盖已有远端标签后再透传给 `git lfs pre-push`，日常工具调用零开销；`.github/github-app.yml` 的 `session.create` 调用它同步新 worktree 的 `.env` / `Config/Local/Environment.json`、拉取 LFS 并确保 `pre-push` 就位。
 - **可恢复**：长任务用独立会话与分支，定期提交；随父进程结束而中断的后台子代理只做短的只读检索。
 - **按任务选模型与推理强度**：架构、集成与疑难排查用高配；文档整理、机械改动与按明确失败修测试用中低配。
 - **交回**：一条消息写明分支、提交、验证结果（通过 / 失败 / 未运行）与阻塞项。
