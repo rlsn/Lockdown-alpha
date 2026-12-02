@@ -38,6 +38,11 @@ public:
     // The "+" of the stat at Index (design order): queues points (Shift=+5, Ctrl=to its next milestone tier when Count<=0) and coalesces
     // rapid bursts within 120ms. False with a toast when refused locally (no data, closed stage, no unspent point left).
     bool Allocate(int32 Index,int32 RequestedCount=0);
+    bool StageAllocation(int32 Index,int32 RequestedCount=0);
+    bool UndoStagedAllocation(int32 Index);
+    void FinishAllocationDraft(bool bCommit);
+    int32 StagedPoints(int32 Index) const {return Draft.IsValidIndex(Index)?Draft[Index]:0;}
+    int32 StagedTotal() const;
     // Whether Allocate(Index) would queue a point now; no notice (the held "+" asks before each repeat).
     bool CanAllocate(int32 Index) const;
     // Refunds points of the stat at Index back to unspent (Shift=-5 when Count<=0; rest build window only), coalesced smoothly.
@@ -109,13 +114,16 @@ private:
     // Per stat in design order: signed delta (+allocate / -refund) coalesced locally, and sent delta not yet in own view.
     TArray<int32> Queued;
     TArray<int32> InFlight;
+    // Positive deltas for the current radial-menu hold. Only release moves them to the submission queue.
+    TArray<int32> Draft;
     uint64 PendingRequest=0;
     uint32 Answers=0;
     // An applied allocation/respec waits for the own view to carry this build revision before the next batch goes out.
     uint64 AwaitRevision=0;
     double AwaitSince=0;
     double LastBatchSentAt=-1.;
-    int32 ResolveAllocateStep(int32 Index) const;
+    bool AddAllocation(int32 Index,int32 RequestedCount,bool bStage);
+    int32 ResolveAllocateStep(int32 Index,int32 Points,int64 Free) const;
     // The stat's milestone points at Allocated: those plus its installed cards' points.
     int32 MilestonePoints(int32 Index,int32 Allocated) const;
     int32 ResolveRefundStep(int32 Index) const;
