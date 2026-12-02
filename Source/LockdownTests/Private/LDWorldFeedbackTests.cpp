@@ -293,7 +293,13 @@ bool FLDWorldFeedbackVisibleUnitsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A new observation generation primes, whatever its revision"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
     Advance(2,14.1);Frame.Units[0].Health.CurrentP2=19000;
     TestTrue(TEXT("...and then reports"),WorldFeedbackTestIs(WorldFeedbackTestObserve(Tracker,Sample),{{EKind::UnitDamage,10}}));
-    Sample.LifePhase=ELDLifePhase::Dead;Advance(3,14.2);Frame.Units[0].Health.CurrentP2=18000;
+    Advance(3,14.2);
+    Frame.Units[0].AuthorizedFieldMask |= LDObservation::DummyHitDamage;
+    Frame.Units[0].RecentHitId=FGuid::NewGuid(); Frame.Units[0].DummyHitDamageP2=4200;
+    TestTrue(TEXT("A new dummy hit shows its damage at unchanged HP"),WorldFeedbackTestIs(WorldFeedbackTestObserve(Tracker,Sample),{{EKind::UnitDamage,42}}));
+    Advance(4,14.3);
+    TestTrue(TEXT("A repeated dummy hit cue cannot duplicate its number"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
+    Sample.LifePhase=ELDLifePhase::Dead;Advance(5,14.4);Frame.Units[0].Health.CurrentP2=18000;
     TestTrue(TEXT("A dead observer sees no unit numbers"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
 
     // A unit number shows with the relay's delayed pose of the frame that produced it.

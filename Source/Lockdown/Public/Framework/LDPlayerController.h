@@ -26,6 +26,8 @@ public:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void PawnLeavingGame() override;
+    // Only the host and live network owners travel. Dummy and parked controllers belong to their old world.
+    virtual bool ShouldParticipateInSeamlessTravel() const override { return Player != nullptr && !bParkedForReconnect; }
     virtual void SetupInputComponent() override;
     virtual void PlayerTick(float Delta) override;
     virtual void UpdateCameraManager(float DeltaSeconds) override;
@@ -40,6 +42,8 @@ public:
     void SetMenuOpen(bool bOpen);
     void SetDemoReady(bool Ready);
     void SetDemoAICount(uint8 Count);
+    void SetPracticeMode(bool bEnabled);
+    void ReturnFromPractice();
     void StartDemoMatch();
     // Host only: end the running match without a winner / take the room back to a new Lobby.
     void EndDemoMatch();
@@ -128,8 +132,8 @@ public:
     // ---- end rest ----
     // ---- DEV test commands (#78; LDDevTestProtocol.h, implementation and console commands in LDPlayerDevTest.cpp) ----
     // Fills Generation, Life and the RequestId from the accepted OwnerState like SubmitBuild; one command in flight.
-    // Returns the RequestId, or 0 with a local reason without sending. The authority admits the command only in a DEV
-    // test session (automation-test build, command-line or local Host opt-in); every result arrives as OnDevTestResult.
+    // Returns the request ID, or zero on local refusal. The server applies this room's test permissions and
+    // sends admission and committed results back to the owning player through OnDevTestResult.
     uint64 SubmitDevTest(ELDDevTestOp Op, int64 Amount, ELDGrowthReason& OutLocalReason, FName Definition = NAME_None,
         uint8 Slot = 0, uint8 Stat = 0, FVector CameraPosition = FVector::ZeroVector);
     void ToggleDevFreeCamera();
@@ -366,4 +370,11 @@ private:
     // Local controller only: this process's playtest log (LDPlaytestTrace.h); created on first use.
     TPimplPtr<FLDPlaytestTrace> PlaytestTrace;
     FLDPlaytestTrace& Trace();
+};
+
+// A map change replaces each controller so input, HUD and per-match test state start fresh.
+UCLASS()
+class LOCKDOWN_API ALDVFXPlayerController : public ALDPlayerController
+{
+    GENERATED_BODY()
 };

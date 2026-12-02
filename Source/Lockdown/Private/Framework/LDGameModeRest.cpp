@@ -40,7 +40,7 @@ bool ALDGameMode::InitializeTimeline(FString& Error)
 {
     FLDTimelineParameters Parameters;
     if (!DemoContent || !FLDTimelineParameters::FromContent(DemoContent->Get().Parameters, Parameters, Error)
-        || !Timeline.Begin(Parameters, AuthorityNowMs, Error))
+        || !Timeline.Begin(Parameters, AuthorityNowMs, Error, IsVFXTestMode()))
     {
         if (Error.IsEmpty()) { Error = TEXT("The timeline needs the approved content parameters."); }
         return false;

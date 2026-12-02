@@ -33,7 +33,7 @@ EBrowseReturnVal::Type ULDGameEngine::Browse(FWorldContext& Context, FURL URL, F
                 const UWorld* World = Package ? UWorld::FindWorldInPackage(Package) : nullptr;
                 const AWorldSettings* Settings = World ? World->GetWorldSettings() : nullptr;
                 if (!Settings) { Rejection = TEXT("无法加载请求的 Demo 入口世界。"); }
-                else if (Settings->DefaultGameMode && Settings->DefaultGameMode != ALDGameMode::StaticClass())
+                else if (Settings->DefaultGameMode && Settings->DefaultGameMode != LDDemoEntry::ExpectedGameMode(World))
                 { Rejection = TEXT("Demo 世界保存了已退役的 GameMode，必须使用 LDGameMode。"); }
             }
         }

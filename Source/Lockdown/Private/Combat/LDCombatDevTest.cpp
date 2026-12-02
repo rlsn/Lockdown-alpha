@@ -33,21 +33,6 @@ bool ALDCombatDirector::DevRefillPool(FLDBodyCombatState::FResources& Pool, int6
     return bChanged;
 }
 
-int32 ALDCombatDirector::DevResetTracks(TArray<FLDCombatTrack>& Tracks, int64 NowMs)
-{
-    int32 Reset = 0;
-    for (FLDCombatTrack& Track : Tracks)
-    {
-        if (Track.ReadyAtMs > NowMs)
-        {
-            // Only the end moves: identity and the last duration stay, so a held source keeps its track.
-            Track.ReadyAtMs = NowMs;
-            ++Reset;
-        }
-    }
-    return Reset;
-}
-
 bool ALDCombatDirector::DevSpawnGround(const FGuid& Contender, uint8 Kind, const FLDGameplayWritePermit& Permit, FString& Detail)
 {
     Detail.Reset();
@@ -159,7 +144,7 @@ bool ALDCombatDirector::DevResetCooldowns(const FGuid& Contender, const FLDGamep
         Detail = TEXT("The contender has no combat record.");
         return false;
     }
-    const int32 Reset = DevResetTracks(Record->Tracks, Permit.GetBoundary().AtMs);
+    const int32 Reset = ResetSkillTracks(Record->Tracks, Permit.GetBoundary().AtMs);
     if (Reset > 0)
     {
         MarkViewChanged(Contender);

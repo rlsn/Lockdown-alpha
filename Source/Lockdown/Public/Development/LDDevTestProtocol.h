@@ -5,10 +5,9 @@
 #include "Development/LDGrowthProtocol.h"
 #include "LDDevTestProtocol.generated.h"
 
-// DEV test commands (#78): one owner-only request family through which a DEV test session changes the caller's own
-// committed state. The wire types exist in every build so the RPCs keep one signature; only builds with automation
-// tests whose authority was started with -LDDevGrowthFixture or opted in by its local Host admit a command, every other
-// authority answers AdmissionRejected / NotAuthority. A command never targets another contender.
+// An owning connection sends test commands to the authority. In the VFX test field every build admits only
+// IsPracticeOp commands. Opted-in development rooms also support the full developer command set.
+// The server derives the contender and room host from the connection.
 //
 // Admission reuses the growth request stream (TLDGrowthRequestStream: monotonic RequestId, one pending request,
 // 64-receipt replay window). The pending command commits in the Transactions phase in server arrival order together
@@ -69,6 +68,10 @@ enum class ELDDevTestOp : uint8
     DecideMatch = 28,
     // Definition = a build or passive card id, Amount 1..20: that many copies into the caller's library (uninstalled).
     GrantCard = 29,
+    // VFX test map only. Points go to the owner; dummy health is a host setting.
+    GrantTestPoints = 30,
+    SetDummyInfiniteHealth = 31,
+    SetNoCooldown = 32,
 };
 
 USTRUCT()
@@ -143,6 +146,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FLDOnDevTestResult, const FLDDevTestResult&)
 namespace LDDevTest
 {
     LOCKDOWN_API bool IsKnownOp(ELDDevTestOp Op);
+    LOCKDOWN_API bool IsPracticeOp(ELDDevTestOp Op);
     // RefreshCamps, OpenCapture and SkipPreparation change the match; only the Listen Host may send them.
     LOCKDOWN_API bool IsMatchWide(ELDDevTestOp Op);
     // SetDailyPreset's Amount: 0 (the ordinary draw, Out empty) or two different daily modifier ids; false when malformed.

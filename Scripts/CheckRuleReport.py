@@ -204,6 +204,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoPathSteering.RestCrowd",
         "Lockdown.Rules.DemoCombatCues.CancelledRecovery",
         "Lockdown.Rules.DemoCombatCues.Selection",
+        "Lockdown.Rules.DemoCombatCues.VFXDummyHealth",
         "Lockdown.Rules.DemoControlFeel.HeldMove",
         "Lockdown.Rules.DemoControlFeel.PreInput",
         "Lockdown.Rules.DemoControlFeel.ModelPicking",

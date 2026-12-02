@@ -7,7 +7,7 @@
 .\Scripts\OpenPackaged.ps1 -PackageRoot '<本次 Archive 目录>'
 ```
 
-打包脚本先检查 Demo 源/载荷/contract，再验证 Bootstrap，仅选择前端和 Demo 两张图。
+打包脚本先检查 Demo 源/载荷/contract，再验证 Bootstrap，将前端、Demo 对局与特效测试关卡一起烹饪进 Win64 包。
 成功输出记录独立的 Demo entry contract、产品版本、源输入与包文件摘要。
 包内不带用不上的引擎附件：`Lockdown.uproject` 关闭默认启用的 `NNEDenoiser`（连带它拉进的 ONNX Runtime、
 DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放入、但 D3D12 包从不加载的 Vulkan 校验层。

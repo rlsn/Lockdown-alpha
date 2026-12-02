@@ -32,7 +32,8 @@ namespace LDObservation
     // 29 adds the public auto-empower ready mark (EmpowerReady) to the momentum group.
     // 30 adds a Cast cue's public composition (ActionCast) and the elements of each visible Q/W/E.
     // 32 adds the creation cues (a record's Cue, a CreationBurst look), a unit's EventCue and the Threaded hit flag.
-    constexpr uint32 Schema = 32;
+    // 33 optionally carries damage for a visible hit on an unlimited-health VFX test target.
+    constexpr uint32 Schema = 33;
     // A ground state's wire size (LDViewTypes.cpp SerializeObservedGround): SC-07 registers MaxGroundStates of them per frame.
     constexpr int32 GroundStateWireBytes = 16;
     // The public momentum bar of a visible contender: 0..MomentumBarFull (never the exact value).
@@ -86,7 +87,7 @@ namespace LDObservation
     constexpr uint8 MaxPresentations = 8;
     constexpr int32 MaxMapIdBytes = 63;
     // Bit 32 (the retired equipment slots, #144) is never reused.
-    enum EField : uint32 { Identity = 1, Level = 2, Health = 4, Momentum = 8, Statuses = 16, Actives = 64 };
+    enum EField : uint32 { Identity = 1, Level = 2, Health = 4, Momentum = 8, Statuses = 16, Actives = 64, DummyHitDamage = 128 };
     // FLDObservedUnitView::CueFlags. CommitWindup: the current cue is a windup with an approved committing start (C-09), shown
     // until its release. ProtoAgencyGuard: a contender in its C-10 prototype guard (only with -LDProtoAgency on the server).
     enum ECueFlags : uint8 { CommitWindup = 1, ProtoAgencyGuard = 2 };
@@ -210,6 +211,7 @@ struct FLDObservedUnitView
     // lower tiers stay private.
     UPROPERTY() uint8 MilestoneTopMask = 0;
     UPROPERTY() FLDObservedResource Health;
+    UPROPERTY() int64 DummyHitDamageP2 = 0;
     // The live shield as a share of the maximum HP, quantized to 0..LDObservation::ShieldBarFull (never the exact amount);
     // sent with the health field, so the head bar can show how thick it is.
     UPROPERTY() uint8 ShieldBar = 0;

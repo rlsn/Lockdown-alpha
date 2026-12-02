@@ -1408,6 +1408,14 @@ bool FLDNativeDemoNavHeightProbe::RunTest(const FString& Parameters)
                     : LDNativeGround::Trace(*Map.Editor,Between,Layer+FVector(0,0,1),Foot.SurfaceCm-FVector(0,0,Step),Query))
                     && !Between.bStartPenetrating;
                 if (bOtherFloor) { continue; }
+                // The upward trace can stay in open air between a lower street and a thin deck.
+                // A polygon supported by a different walkable component belongs to that lower floor.
+                FHitResult LowerSupport;
+                if (Gap < -Step && LDNativeGround::Trace(*Map.Editor,LowerSupport,Layer+FVector(0,0,Step),Layer-FVector(0,0,Step),Query)
+                    && !LowerSupport.bStartPenetrating && LowerSupport.GetComponent()!=Foot.Floor.Get()
+                    && GetDefault<ALDCharacter>()->GetCharacterMovement()->IsWalkable(LowerSupport)
+                    && Foot.SurfaceCm.Z-LowerSupport.ImpactPoint.Z>Step)
+                { continue; }
             }
             ++Covered;
             Worst=FMath::Max(Worst,FMath::Abs(Gap));

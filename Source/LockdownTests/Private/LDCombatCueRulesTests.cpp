@@ -9,6 +9,23 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDVFXDummyHitHealthTest, "Lockdown.Rules.DemoCombatCues.VFXDummyHealth",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDVFXDummyHitHealthTest::RunTest(const FString& Parameters)
+{
+    FLDBodyCombatState Target;
+    Target.Resources.HpP2=Target.Resources.MaxHpP2=10000;
+    TestEqual(TEXT("Ordinary lethal damage ends the target's HP"), Target.HealthAfterHit(0), int64(0));
+    Target.bInfiniteDummyHealth=true;
+    TestEqual(TEXT("A potentially lethal hit keeps the dummy alive for control, hit and DoT effects"), Target.HealthAfterHit(0), int64(10000));
+    TestEqual(TEXT("Repeated damage ticks also leave its bar full"), Target.HealthAfterHit(9000), int64(10000));
+    Target.bInfiniteDummyHealth=false;
+    TestEqual(TEXT("The next tick after disabling infinite health can damage or kill normally"), Target.HealthAfterHit(9000), int64(9000));
+    TestEqual(TEXT("A lethal tick kills again"), Target.HealthAfterHit(0), int64(0));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatCancelledRecoveryCueTest, "Lockdown.Rules.DemoCombatCues.CancelledRecovery",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

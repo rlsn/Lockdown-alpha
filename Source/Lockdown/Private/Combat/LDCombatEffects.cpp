@@ -310,7 +310,8 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Damage.RemainingShieldP2=ShieldBeforeP2-Damage.ShieldAbsorbedP2;
     }
     // A build card's bleed on a body that took the hit: the release's snapshot over its ticks, at most BleedMaxLayers.
-    if (Hit.BleedTicks>0 && Hit.BleedIntervalMs>0 && !bProtected && Damage.RemainingHPP2>0)
+    const bool bSurvivesHit=Body->HealthAfterHit(Damage.RemainingHPP2)>0;
+    if (Hit.BleedTicks>0 && Hit.BleedIntervalMs>0 && !bProtected && bSurvivesHit)
     {
         const int64 AD=FMath::Max<int64>(Hit.SourceADP2,0);
         const int64 TotalP2=Hit.BleedBaseP2+(AD>0 && Hit.BleedADRatioBp>MAX_int64/AD ? 0 : AD*Hit.BleedADRatioBp/10000);
@@ -330,7 +331,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         }
     }
     // Every fallible read of the hit is resolved before its first write.
-    const bool bControllable=!bProtected && Damage.RemainingHPP2>0;
+    const bool bControllable=!bProtected && bSurvivesHit;
     const int64 StunMs=Hit.StunDurationMs;
     // Spec §8: an effective hit lost HP or had its damage absorbed by a shield.
     const bool bEffective=Damage.HPLostP2>0 || Damage.ShieldAbsorbedP2>0;
@@ -400,7 +401,9 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     }
 
     const int64 HPBefore=Body->Resources.HpP2;
-    Body->Resources.HpP2=Damage.RemainingHPP2;
+    // A practice dummy still feeds the real hit into shields, procs, cues and damage accounting.
+    const int64 HPAfterP2=Body->HealthAfterHit(Damage.RemainingHPP2);
+    Body->Resources.HpP2=HPAfterP2;
     Body->Resources.ShieldP2=Damage.RemainingShieldP2;
     // The absorbed amount spends the layers, earliest deadline first; each layer it empties is a break of its own.
     TArray<FGuid> BrokenLayerIds;
@@ -510,6 +513,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         {
             Body->Cues.LastHitAtMs=NowMs;
             Body->Cues.LastHitId=Hit.HitId;
+            Body->LastDummyHitP2=Body->bInfiniteDummyHealth ? Damage.DamageP2-Damage.ShieldAbsorbedP2 : 0;
             Body->Cues.LastHitLook=uint8(LDCombatCues::ClassifyHit(Hit));
             Body->Cues.LastHitFlags=LDCombatCues::ClassifyImpact(bCritical,ShieldBeforeP2,Damage);
             if (Hit.bThreaded) { Body->Cues.LastHitFlags|=LDObservation::Threaded; }
@@ -562,9 +566,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             LedgerCardTriggered(*Source,Taken.Card);
         }
     }
-    // What this hit left, not what the body holds by now: an effect the hit set off (HP that grows on being hit) may have
-    // raised it since, and the record below states the hit's own change (hp_lost is exactly before minus after).
-    const int64 HPAfterP2=Damage.RemainingHPP2;
     // A one-time heal; the record below logs what the source actually regained.
     int64 VampHealedP2=0;
     if (Source && HealP2>0)

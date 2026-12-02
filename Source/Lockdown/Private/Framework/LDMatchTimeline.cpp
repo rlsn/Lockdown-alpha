@@ -43,7 +43,7 @@ int64 FLDTimelineParameters::SegmentEndT(uint8 Segment) const
     return End;
 }
 
-bool FLDMatchTimeline::Begin(const FLDTimelineParameters& InParameters, int64 StartMs, FString& Error)
+bool FLDMatchTimeline::Begin(const FLDTimelineParameters& InParameters, int64 StartMs, FString& Error, bool bOpenEndedField)
 {
     Reset();
     if (StartMs < 0 || !InParameters.Validate(Error))
@@ -54,6 +54,11 @@ bool FLDMatchTimeline::Begin(const FLDTimelineParameters& InParameters, int64 St
     Parameters = InParameters;
     Stage = ELDMatchStage::Rest;
     TArray<FLDTimelineEvent> Ignored;
+    if (bOpenEndedField)
+    {
+        bOpenEnded = true;
+        return EnterField(StartMs, Ignored, Error);
+    }
     if (!EnterRest(0, StartMs, Ignored, Error))
     {
         Reset();
@@ -67,7 +72,7 @@ int64 FLDMatchTimeline::FieldMsAt(int64 AtMs) const
     AtMs = CountdownNowMs(AtMs);
     if (!IsFieldRunning() || AtMs <= FieldStartedAtMs) { return FieldBaseMs; }
     const int64 Elapsed = AtMs - FieldStartedAtMs;
-    if (Stage == ELDMatchStage::Field)
+    if (Stage == ELDMatchStage::Field && !bOpenEnded)
     {
         const int64 EndT = Parameters.SegmentEndT(FieldSegment);
         return FMath::Min(EndT, FieldBaseMs + Elapsed);
@@ -78,14 +83,14 @@ int64 FLDMatchTimeline::FieldMsAt(int64 AtMs) const
 int64 FLDMatchTimeline::FieldDueAuthorityMs(int64 AtMs, int64 FieldAtMs) const
 {
     if (bCountdownPaused || !IsFieldRunning() || FieldAtMs <= FieldMsAt(AtMs)) { return MAX_int64; }
-    if (Stage == ELDMatchStage::Field && FieldAtMs > Parameters.SegmentEndT(FieldSegment)) { return MAX_int64; }
+    if (Stage == ELDMatchStage::Field && !bOpenEnded && FieldAtMs > Parameters.SegmentEndT(FieldSegment)) { return MAX_int64; }
     const int64 Offset = FieldAtMs - FieldBaseMs;
     return FieldStartedAtMs > MAX_int64 - Offset ? MAX_int64 : FieldStartedAtMs + Offset;
 }
 
 int64 FLDMatchTimeline::NextDueMs() const
 {
-    if (bCountdownPaused) { return MAX_int64; }
+    if (bCountdownPaused || bOpenEnded) { return MAX_int64; }
     switch (Stage)
     {
     case ELDMatchStage::Rest: return StepEndsAtMs;
@@ -313,7 +318,7 @@ FLDTimelineView FLDMatchTimeline::MakeView(uint32 Generation, uint64 Revision) c
     View.StepEndsAtMs = StepEndsAtMs;
     View.FieldBaseMs = FieldBaseMs;
     View.FieldStartedAtMs = FieldStartedAtMs;
-    View.FieldEndT = Stage == ELDMatchStage::FinalField ? -1 : Parameters.SegmentEndT(FieldSegment);
+    View.FieldEndT = bOpenEnded || Stage == ELDMatchStage::FinalField ? -1 : Parameters.SegmentEndT(FieldSegment);
     View.bCountdownPaused = bCountdownPaused;
     View.CountdownPausedAtMs = CountdownPausedAtMs;
     return View;

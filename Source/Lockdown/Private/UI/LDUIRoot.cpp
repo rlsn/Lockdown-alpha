@@ -565,6 +565,15 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         UHorizontalBoxSlot* CopySlot=RoomAddressRow->AddChildToHorizontalBox(CopyAddressButton);CopySlot->SetVerticalAlignment(VAlign_Center);CopySlot->SetPadding(FMargin(16,0,0,0));
         RoomAddressRow->SetVisibility(ESlateVisibility::Collapsed);
         AddressBlock->SetVisibility(ESlateVisibility::Collapsed);
+        PracticeSwitch=MakeButton(TEXT("特效测试  关"),TEXT("PracticeMode"),[this]()
+        {
+            auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+            const auto* State=GetWorld()->GetGameState<ALDGameState>();
+            if(PC && State){PC->SetPracticeMode(!State->DemoLobby.PracticeSelected);}
+        },16);
+        auto* PracticeSlot=Left->AddChildToVerticalBox(PracticeSwitch);
+        PracticeSlot->SetHorizontalAlignment(HAlign_Left);
+        PracticeSlot->SetPadding(FMargin(0,8,0,0));
         // AI opponents: eight square counters; the chosen count is the white block (RefreshLobby marks it through the tint).
         AIButtonRow=WidgetTree->ConstructWidget<UHorizontalBox>();
         Left->AddChildToVerticalBox(AIButtonRow)->SetPadding(FMargin(0,12,0,0));
@@ -680,6 +689,17 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         {UVerticalBoxSlot* RowSlot=Column->AddChildToVerticalBox(Button);RowSlot->SetHorizontalAlignment(HAlign_Left);RowSlot->SetPadding(FMargin(0,0,0,Below));};
         Stack(StyleRow(MakeButton(TEXT("继续"),TEXT("Resume"),[this](){Resume();}),true),10);
         Stack(StyleRow(MakeButton(TEXT("设置"),TEXT("MatchSettings"),[this](){ToggleMainPanel(ELDUIMainPanel::Settings);}),false),4);
+        ArtPerformanceButton=MakeButton(TEXT("美术性能检测：关"),TEXT("MatchArtPerformance"),[this]()
+        {
+            auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+            if (!PC || !PC->HUDUI) { return; }
+            const bool bEnabled=PC->HUDUI->ToggleArtPerformance();
+            SetLine(ArtPerformanceCaption,
+                bEnabled?TEXT("美术性能检测：开"):TEXT("美术性能检测：关"));
+        });
+        ArtPerformanceCaption=CastChecked<UTextBlock>(ArtPerformanceButton->GetContent());
+        ArtPerformanceButton->SetToolTipText(FText::FromString(TEXT("DP 和面数读取本机 RHI，每帧可包含阴影等多遍绘制，编辑器中为进程总量。面数是图元估算。粒子数按视野内近期渲染的 Niagara 系统统计，GPU 粒子读数有延迟。")));
+        Stack(StyleRow(ArtPerformanceButton,false),4);
         Stack(StyleRow(MakeButton(TEXT("离开房间"),TEXT("LeaveMatch"),[this](){OpenConfirm(ELDRootConfirm::LeaveRoom);}),false),0);
         MenuFeedback=Label(FString(),16,LDBroadcast::Grey);
         Column->AddChildToVerticalBox(MenuFeedback)->SetPadding(FMargin(0,18,0,0));
@@ -1027,6 +1047,7 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
     if(!bInLobby){CachedRoomEndpoint.Reset();CachedRoomGeneration=0;CachedRoomPort=-1;}
     if(bInLobby){RefreshLobby(PC,*Public);}
     if(!bMenuOpen){return;}
+    ArtPerformanceButton->SetIsEnabled(PC.HUDUI && !PC.HUDUI->IsFrozenForTeardown());
     SetLine(MenuPause,bPlaying?FString(TEXT("对局不会暂停")):FString());
     SetLine(MenuPhase,TEXT("对局阶段：")+MatchPhaseText(Match));
     FString Notes=PC.IntentFeedback;
@@ -1095,8 +1116,11 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
             CachedRoomEndpoint.Reset();CachedRoomGeneration=0;CachedRoomPort=-1;
         }
     }
-    AIButtonRow->SetVisibility(bHost?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
-    SetLine(AIReadOnly,bHost||!bCurrent?FString():FString::Printf(TEXT("AI 对手  %d"),int32(Lobby.AICount)));
+    PracticeSwitch->SetVisibility(bHost?ESlateVisibility::Visible:ESlateVisibility::Collapsed);
+    PracticeSwitch->SetIsEnabled(bCurrent && (Lobby.PracticeSelected || Lobby.Members.Num()-Lobby.AICount<=LDMatchLifecycle::VFXMaxPlayers));
+    if(auto* Caption=Cast<UTextBlock>(PracticeSwitch->GetContent())){SetLine(Caption,Lobby.PracticeSelected?TEXT("特效测试  开"):TEXT("特效测试  关"));}
+    AIButtonRow->SetVisibility(bHost&&!Lobby.PracticeSelected?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
+    SetLine(AIReadOnly,bHost||!bCurrent?FString():Lobby.PracticeSelected?FString(TEXT("特效测试 · 仅限真人")):FString::Printf(TEXT("AI 对手  %d"),int32(Lobby.AICount)));
     // A guest reads who hosts where the host's tools stand.
     {
         const FLDLobbyMember* HostMember=Lobby.Members.FindByPredicate([](const FLDLobbyMember& Member){return Member.Host;});
@@ -1111,6 +1135,7 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
     const bool bCanStart=bHost&&bCurrent&&Lobby.CanStart;
     if(UWidget* StartBox=StartMatchButton->GetParent()){StartBox->SetVisibility(bHost?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);}
     StartMatchButton->SetIsEnabled(bCanStart);
+    if(auto* Caption=Cast<UTextBlock>(StartMatchButton->GetContent())){SetLine(Caption,Lobby.PracticeSelected?TEXT("进入测试场"):TEXT("开始对局"));}
     const LDUIPaint::EButton StartLook=bCanStart?LDUIPaint::EButton::Primary:LDUIPaint::EButton::Normal;
     if(StartMatchButton->Look!=StartLook){LDWidgets::SetLook(StartMatchButton,StartLook);}
     if(UWidget* ReadyBox=ReadyButton->GetParent()){ReadyBox->SetVisibility(!bHost?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);}

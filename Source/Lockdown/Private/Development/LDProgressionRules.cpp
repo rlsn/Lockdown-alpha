@@ -353,9 +353,10 @@ ELDGrowthReason LDProgression::UnspentPoints(const FLDDemoContentDefinitions& Co
     return ELDGrowthReason::None;
 }
 
-FLDGrowthBuild LDProgression::StartBuild(const FLDDemoContentDefinitions& Content)
+FLDGrowthBuild LDProgression::StartBuild(const FLDDemoContentDefinitions& Content, uint8 InitialSlots)
 {
     FLDGrowthBuild Build;
+    Build.SlotCount = InitialSlots;
     Build.Level = 1;
     Build.StatPoints.Init(0, Content.Stats.Num());
     Build.Revision = 1;

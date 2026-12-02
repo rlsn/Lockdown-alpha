@@ -1,0 +1,58 @@
+[CmdletBinding()]
+param([string]$EngineRoot, [string]$PackageRoot, [ValidateRange(30,300)][int]$TimeoutSeconds=300, [switch]$CaptureHost)
+. (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'DemoEntry.ps1')
+$output = New-LDArtifactDirectory $(if ($PackageRoot) { 'PracticeRoom-Packaged' } else { 'PracticeRoom-Editor' })
+$launch = Get-LDGameLaunch -EngineRoot $EngineRoot -PackageRoot $PackageRoot -Output $output
+$harness = New-LDDemoHarness -Launch $launch -TimeoutSeconds $TimeoutSeconds -ExitError {
+    param($process) "Practice process $($process.Id) exited with $($process.ExitCode). Evidence $output"
+} -TimeoutError { "Practice room timed out. Evidence $output" }
+
+function Start-PracticeRole([string]$Role, [string]$Url) {
+    Start-LDDemoRole -Harness $harness -Role $Role -Url $Url -Arguments {
+        param($user, $log)
+        $render = if ($CaptureHost -and $Role -eq 'Host') { '-windowed -RenderOffscreen -ForceRes -d3d12 -ResX=1600 -ResY=900 -LDPracticeCapture' } else { '-nullrhi' }
+        $portOption = if ($Role -eq 'Host') { "-port=$($harness.Port)" } else { '' }
+        '-unattended -nop4 -nosound -NoSplash -multihome=127.0.0.1 -ExecCmds="t.MaxFPS 40" {0} {1} -UserDir="{2}" -LDPracticeRoomProbe -LDDemoWorldRoomRole={3} -LDDemoWorldRoomTimeout={4} -LDDemoWorldRoomOutput="{5}" -abslog="{6}"' -f $render,$portOption,$user,$Role,$TimeoutSeconds,$launch.ProbeOutput,$log
+    }
+}
+
+try {
+    Start-PracticeRole 'Host' '/Game/Lockdown/Generated/Maps/L_Demo?listen?LDName=Host'
+    Wait-LDDemoEvidence -Harness $harness -Names @('HostReady.json')
+    foreach ($role in @('Client1','Client2')) {
+        $url = '127.0.0.1:{0}?LDName={1}?LDWire={2}?LDProduct={3}?LDCatalog={4}' -f $harness.Port,$role,$harness.Wire,$harness.Version,$harness.Digest
+        Start-PracticeRole $role $url
+    }
+    Wait-LDDemoEvidence -Harness $harness -Names @('Host.json','Client1.json','Client2.json')
+    $reports = foreach ($role in @('Host','Client1','Client2')) {
+        $r = Read-LDDemoReport -Harness $harness -Name "$role.json"
+        if (!$r.passed -or $r.role -ne $role -or $r.field_ids.Count -ne 9 -or
+            ($launch.Packaged -and !$r.cooked_ordinary_menu_blocked)) { throw "Practice verification failed on $role. Evidence $output" }
+        $r
+    }
+    $baseline = $reports[0]
+    if (@($reports.owner | Select-Object -Unique).Count -ne 3) { throw "Owner identities overlapped. Evidence $output" }
+    foreach ($r in $reports) {
+        if ($r.lobby_generation -ne $baseline.lobby_generation -or $r.field_generation -ne $baseline.field_generation -or
+            $r.return_generation -ne $baseline.return_generation -or (Compare-Object $baseline.field_ids $r.field_ids)) {
+            throw "Room members disagree on roster or generation. Evidence $output"
+        }
+    }
+    if ($CaptureHost) {
+        $png = [IO.File]::ReadAllBytes((Join-Path $launch.ProbeOutput 'PracticeMenu.png'))
+        $width = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, 16))
+        $height = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, 20))
+        if ($width -ne 1600 -or $height -ne 900) { throw "Unexpected host menu capture size ${width}x${height}. Evidence $output" }
+    }
+    Stop-LDDemoHost -Harness $harness
+    foreach ($client in @($harness.Processes | Select-Object -Skip 1)) {
+        if (!$client.WaitForExit(30000) -or $client.ExitCode -ne 0) { throw "Client did not exit cleanly. Evidence $output" }
+    }
+    $errors = @(Get-LDDemoLogErrors -Harness $harness -Pattern 'Fatal error|Assertion failed|LD_DEMO_AUTHORITY_FAULT|LD_LOBBY_PROJECTION_REJECTED|LD_PUBLIC_MATCH_INVALID|LD_KILL_FEED_INVALID')
+    if ($errors.Count) { throw "Practice run logged $($errors[0].Line). Evidence $output" }
+    Write-Host "Three owners, six dummies, isolated skill costs and cooldowns, and round-trip travel verified. Evidence $output"
+}
+finally {
+    Close-LDDemoHarness -Harness $harness
+}

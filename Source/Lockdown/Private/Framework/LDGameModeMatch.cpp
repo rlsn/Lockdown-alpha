@@ -86,6 +86,7 @@ bool ALDGameMode::StartDemoMatch(ELDSessionReject& Reject, FString& Detail)
     }
     for (int32 Index = 0; Index < int32(ELDMatchProvider::Count); ++Index)
     {
+        if (IsVFXTestMode() && ELDMatchProvider(Index) == ELDMatchProvider::Camps) { continue; }
         const FLDMatchProviderHooks* Hooks = LDMatchProviders::Find(ELDMatchProvider(Index));
         TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("LDStart_Prepare_%s"), LDMatchProviders::Name(ELDMatchProvider(Index))));
         if (Hooks && Hooks->Prepare && !Hooks->Prepare(*this, Start, Error))
@@ -106,14 +107,14 @@ bool ALDGameMode::StartDemoMatch(ELDSessionReject& Reject, FString& Detail)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDStart_SpawnAndRest);
         if (!ExecuteAuthorityPhase(*Combat, ELDCommitPhase::RespawnsAndWorld,
-            [&](const FLDGameplayWritePermit& Permit) { return SpawnInitialContenders(Permit, Error) && EnterRestWorld(Permit, Error); }, Error))
+            [&](const FLDGameplayWritePermit& Permit) { return SpawnInitialContenders(Permit, Error) && (IsVFXTestMode() || EnterRestWorld(Permit, Error)); }, Error))
         {
             return Abort(ELDSessionReject::SpawnBlocked);
         }
     }
     for (const FGuid& Id : RosterOrder)
     {
-        if (IsMemberPresent(Id) && !RestLives.Contains(Id))
+        if (!IsVFXTestMode() && IsMemberPresent(Id) && !RestLives.Contains(Id))
         {
             Error = TEXT("A spawned contender has no rest life; the life provider is not wired.");
             return Abort(ELDSessionReject::MissingDemoDefinition);
@@ -121,7 +122,7 @@ bool ALDGameMode::StartDemoMatch(ELDSessionReject& Reject, FString& Detail)
     }
     // #198: everyone stands in the shared room of the opening rest R0 (build, training, NPC, sign-up); the world is
     // frozen until R0 returns to the field.
-    MatchPhase = ELDMatchPhase::Rest;
+    MatchPhase = IsVFXTestMode() ? ELDMatchPhase::Development : ELDMatchPhase::Rest;
     ++TimelineRevision;
     bPublicMatchDirty = true;
     bKillFeedDirty = true;
@@ -303,7 +304,7 @@ FLDAIRegistrationResult ALDGameMode::RegisterAIContender(AController& Controller
     FLDContenderRecord Record;
     Record.Session = Id;
     Record.Kind = ELDContenderKind::OpponentAI;
-    Record.Name = FString::Printf(TEXT("AI 对手 %d"), RosterSlot + 1);
+    Record.Name = FString::Printf(TEXT("%s %d"), IsVFXTestMode() ? TEXT("假人") : TEXT("AI 对手"), RosterSlot + 1);
     Record.State.Match = MatchContext.Generation;
     RosterOrder.Add(Id);
     Lives.Add(Id);

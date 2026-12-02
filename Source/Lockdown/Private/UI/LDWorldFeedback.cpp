@@ -38,7 +38,7 @@ static_assert(LDWorldFeedback::UnitHoldMaxSeconds>LDObservedPresentation::MaxDel
 namespace
 {
 // Whole points from hundredths, rounded half-up; the sign belongs to the event kind.
-int64 WorldFeedbackPoints(int64 AbsP2){return (AbsP2+50)/100;}
+int64 WorldFeedbackPoints(int64 AbsP2){return AbsP2/100+(AbsP2%100>=50 ? 1 : 0);}
 // Regeneration stays quiet: a gain reads as a heal only above 25 points per second of authority time (at least 0.1 s)
 // plus one point, clear of the fastest contender regeneration.
 double WorldFeedbackRegenToleranceP2(double Seconds){return 100.+2500.*FMath::Max(.1,Seconds);}
@@ -222,6 +222,7 @@ void LDWorldFeedback::FTracker::ObserveUnits(const FSample& Sample,TArray<FEvent
         FUnit Next;
         Next.Handle=Unit.Handle;Next.Epoch=Unit.ObservationEpoch;Next.bCamp=Unit.Kind==ELDObservedUnitKind::CampMember;
         Next.HPP2=Unit.Health.CurrentP2;Next.MaxP2=Unit.Health.MaxP2;Next.SampledAtSec=Frame->SampledAtServerSec;
+        Next.RecentHitId=Unit.RecentHitId;
         Next.Cue=uint8(Unit.ActionCue);Next.CueAgeMs=Unit.ActionCueAgeMs;Next.Ability=Unit.ActionAbility;
         Next.Reaction=Unit.RecentReaction;Next.ReactionAgePlusOneMs=Unit.RecentReactionAgePlusOneMs;Next.ReactionElement=Unit.RecentReactionElement;
         const FUnit* Last=bPrime?nullptr:Units.FindByPredicate([&Next](const FUnit& Known){return Known.Handle==Next.Handle&&Known.Epoch==Next.Epoch;});
@@ -246,7 +247,9 @@ void LDWorldFeedback::FTracker::ObserveUnits(const FSample& Sample,TArray<FEvent
         }
         if(Last&&Last->MaxP2==Next.MaxP2&&Last->bCamp==Next.bCamp)
         {
-            const int64 Delta=Next.HPP2-Last->HPP2;
+            // An unlimited-health target's cue carries its real damage while both HP snapshots stay full.
+            const bool bNewDummyHit=Unit.DummyHitDamageP2>0 && Next.RecentHitId.IsValid() && Last->RecentHitId!=Next.RecentHitId;
+            const int64 Delta=bNewDummyHit ? -Unit.DummyHitDamageP2 : Next.HPP2-Last->HPP2;
             const double Tolerance=Next.bCamp?double(WorldFeedbackCampToleranceP2):WorldFeedbackRegenToleranceP2(Next.SampledAtSec-Last->SampledAtSec);
             const int64 Points=WorldFeedbackPoints(FMath::Abs(Delta));
             if(Points>0&&(Delta<0||double(Delta)>Tolerance))

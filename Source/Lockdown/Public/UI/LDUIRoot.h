@@ -133,6 +133,7 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> LobbyDevMarker;
     UPROPERTY() TObjectPtr<ULDCommandButton> ReadyButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> StartMatchButton;
+    UPROPERTY() TObjectPtr<ULDCommandButton> PracticeSwitch;
     UPROPERTY() TObjectPtr<UTextBlock> LobbyBlocker;
     UPROPERTY() TObjectPtr<UTextBlock> LobbyFeedback;
     UPROPERTY() TObjectPtr<USizeBox> MenuPage;
@@ -154,6 +155,8 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> MenuPhase;
     UPROPERTY() TObjectPtr<UTextBlock> MenuPause;
     UPROPERTY() TObjectPtr<UTextBlock> MenuFeedback;
+    UPROPERTY() TObjectPtr<ULDCommandButton> ArtPerformanceButton;
+    UPROPERTY() TObjectPtr<UTextBlock> ArtPerformanceCaption;
     UPROPERTY() TObjectPtr<UBorder> ConfirmLayer;
     UPROPERTY() TObjectPtr<UTextBlock> ConfirmText;
     // Indexed by ELDRootConfirm: the button row of each confirmation and its safe (cancel) focus target.

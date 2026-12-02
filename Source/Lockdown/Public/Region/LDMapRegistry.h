@@ -32,7 +32,7 @@ public:
     virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void OnWorldBeginPlay(UWorld& World) override;
-    bool Enabled() const { return Definition.IsValid() && Geometry.IsValid() && WorldRevision.IsValid(); }
+    bool Enabled() const { return Definition != nullptr && Geometry.IsValid() && WorldRevision.IsValid(); }
     uint32 Generation=0;
     bool Rebuild(FString& Error);
     bool Ensure(FString& Error);
@@ -103,7 +103,7 @@ private:
     TSharedPtr<FSpawnState> SpawnState;
     struct FGroundState;
     TSharedPtr<FGroundState> GroundState;
-    TWeakObjectPtr<const ULDMapDefinition> Definition;
+    UPROPERTY(Transient) TObjectPtr<ULDMapDefinition> Definition;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     TSharedPtr<const FLDDemoWorldGeometry> Geometry;
     FLDWorldRevision WorldRevision;

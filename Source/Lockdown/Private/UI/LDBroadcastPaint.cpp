@@ -1,4 +1,5 @@
 #include "UI/LDBroadcastPaint.h"
+#include "Framework/LDMatchLifecycleTypes.h"
 #include "Core/LDLog.h"
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDUIBackgrounds.h"
@@ -85,7 +86,7 @@ FBox2D LDBroadcastPaint::Text(const LDUIPaint::FContext& P,int32 Layer,const FSt
 }
 void LDBroadcastPaint::SeatPlate(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,int32 Seat)
 {
-    const bool bKnown=Seat>=0&&Seat<8;
+    const bool bKnown=Seat>=0&&Seat<LDMatchLifecycle::VFXMaxContenders;
     const float Height=float(Box.Max.Y-Box.Min.Y);
     if(!bKnown)
     {
@@ -99,7 +100,11 @@ void LDBroadcastPaint::SeatPlate(const LDUIPaint::FContext& P,int32 Layer,const 
     const FBox2D Inner(Box.Min+FVector2D(Rim,Rim),Box.Max-FVector2D(Rim,Rim));
     if(Inner.Max.X<=Inner.Min.X||Inner.Max.Y<=Inner.Min.Y){return;}
     FillSlab(P,Layer+1,Inner,FLinearColor(Ink.R*.62f,Ink.G*.62f,Ink.B*.62f,1.f));
-    if(UTexture2D* Avatar=SeatAvatar(Seat))
+    if(Seat>=LDMatchLifecycle::MaxContenders)
+    {
+        Text(P,Layer+2,TEXT("AI"),FigureFont(Height*.64f),Box.GetCenter(),LDBroadcast::Ink,FVector2D(.5,.5));
+    }
+    else if(UTexture2D* Avatar=SeatAvatar(Seat))
     {
         // Cover the slanted slab's own bounds, so its leaning corners still sample inside the picture.
         const TArray<FVector2D> Clip=Slab(Inner);

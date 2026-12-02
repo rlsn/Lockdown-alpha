@@ -17,6 +17,16 @@ void ALDPlayerController::SetDemoAICount(uint8 Count)
     SendDemoSessionCommand(ELDSessionCommand::SetAICount, false, Count);
 }
 
+void ALDPlayerController::SetPracticeMode(bool bEnabled)
+{
+    SendDemoSessionCommand(ELDSessionCommand::SetPracticeMode, bEnabled);
+}
+
+void ALDPlayerController::ReturnFromPractice()
+{
+    SendDemoSessionCommand(ELDSessionCommand::ReturnFromPractice);
+}
+
 void ALDPlayerController::StartDemoMatch()
 {
     SendDemoSessionCommand(ELDSessionCommand::StartMatch);

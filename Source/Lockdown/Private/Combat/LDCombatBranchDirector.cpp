@@ -182,6 +182,7 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
             {
                 Target.Cues.LastHitAtMs=NowMs;
                 Target.Cues.LastHitId=Hit.HitId;
+                Target.LastDummyHitP2=0;
                 Target.Cues.LastHitLook=uint8(LDCombatCues::ClassifyHit(Hit));
                 Target.Cues.LastHitFlags=0;
             }

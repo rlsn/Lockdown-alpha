@@ -7,6 +7,11 @@ namespace LDMatchLifecycle
 {
     inline constexpr int32 MaxContenders = 8;
     inline constexpr int32 MaxOpponents = 7;
+    inline constexpr int32 VFXMaxPlayers = 3;
+    inline constexpr int32 VFXDummyCount = 6;
+    inline constexpr int32 VFXMaxContenders = VFXMaxPlayers + VFXDummyCount;
+
+    constexpr int32 RosterLimit(bool bVFXTest) { return bVFXTest ? VFXMaxContenders : MaxContenders; }
 }
 
 struct FLDMatchContext
@@ -153,7 +158,7 @@ private:
 };
 
 UENUM()
-enum class ELDSessionCommand : uint8 { SetReady, SetAICount, StartMatch, EndMatch, ReturnToLobby };
+enum class ELDSessionCommand : uint8 { SetReady, SetAICount, StartMatch, EndMatch, ReturnToLobby, SetPracticeMode, ReturnFromPractice };
 
 UENUM()
 enum class ELDSessionOutcome : uint8 { Pending, Committed, Rejected };
@@ -197,8 +202,10 @@ struct FLDSessionRequest
         if (!Key.Generation || !Key.RequestSequence || !ExpectedRosterRevision) { return false; }
         switch (Command)
         {
+        case ELDSessionCommand::SetPracticeMode:
         case ELDSessionCommand::SetReady: return AICount == 0 && !ExpectedResult.IsValid();
         case ELDSessionCommand::SetAICount: return !Ready && AICount <= LDMatchLifecycle::MaxOpponents && !ExpectedResult.IsValid();
+        case ELDSessionCommand::ReturnFromPractice:
         case ELDSessionCommand::StartMatch:
         case ELDSessionCommand::EndMatch: return !Ready && AICount == 0 && !ExpectedResult.IsValid();
         case ELDSessionCommand::ReturnToLobby: return !Ready && AICount == 0 && ExpectedResult.IsValid();
@@ -244,11 +251,12 @@ struct FLDLobbyView
     UPROPERTY() FGuid PreviousResultId;
     UPROPERTY() TArray<FLDLobbyMember> Members;
     UPROPERTY() uint8 AICount = 0;
+    UPROPERTY() bool PracticeSelected = false;
     UPROPERTY() bool CanStart = false;
     UPROPERTY() FString StartBlocker;
-    // The Host runs a DEV test session (-LDDevGrowthFixture) / DEV content hot reload (-LDDevContentReload). Only DEV
-    // builds ever set them; every member's HUD marks the room and offers the test panel from them.
+    // Practice is available to the whole room; ordinary rooms expose the developer panel only in an opted-in development build.
     UPROPERTY() bool DevTestSession = false;
+    UPROPERTY() bool bVFXDummyInfiniteHealth = false;
     UPROPERTY() bool DevContentReload = false;
 };
 
@@ -291,7 +299,7 @@ namespace LDMatchLifecycle
     LOCKDOWN_API bool DeadlineFromSeconds(double StartSeconds, int64 DurationMs, int64& Out, FString& Error);
     LOCKDOWN_API ELDClockProjectionResult AcceptClockView(const FLDDemoClockView& Candidate,
         FLDDemoClockView& Latest, FString& Error);
-    LOCKDOWN_API ELDLobbyProjectionResult AcceptLobbyView(const FLDLobbyView& Candidate, FLDLobbyView& Latest, FString& Error);
+    LOCKDOWN_API ELDLobbyProjectionResult AcceptLobbyView(const FLDLobbyView& Candidate, FLDLobbyView& Latest, FString& Error, bool bVFXTest = false);
     // The chosen display name travels as ?LDName= because the engine overwrites ?Name= with the online subsystem's
     // nickname. An absent name takes the explicit default; a present one must pass the shared local name rule.
     inline constexpr TCHAR DefaultContenderName[] = TEXT("玩家");

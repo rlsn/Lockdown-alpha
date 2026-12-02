@@ -63,12 +63,10 @@ public:
     // installation still uses build commands.
     uint64 DevGrantEvaluationReward(const FGuid& ContenderId, int64 XP, const TArray<FName>& LevelCards, FString& Error);
     ELDDevGrantStatus DevGrantStatus(uint64 Ticket, FString& Detail) const;
-    // DEV test command (LDDevTestProtocol.h) of ContenderId's own owning connection: refused unless the fixture admits
-    // this authority, then admitted into that contender's DEV request stream. The pending command commits in the
-    // Transactions phase in server arrival order (CommitPendingDevTest).
-    // bHostConnection: the command arrived through the Listen Host's own connection (match-wide ops need it).
-    FLDDevTestResult QueueDevTest(const FGuid& ContenderId, const FLDDevTestCommand& Command, bool bHostConnection);
 #endif
+    // The VFX field admits the practice command set. Opted-in development rooms admit the full command set.
+    // Commands commit in server arrival order in Transactions. Room-wide commands require the host connection.
+    FLDDevTestResult QueueDevTest(const FGuid& ContenderId, const FLDDevTestCommand& Command, bool bHostConnection);
 
     // ---- Module internals ----
     const FLDMatchContext& GetMatch() const { return Match; }
@@ -129,14 +127,17 @@ private:
     // Every DEV grant of this match in ticket order (ticket = index + 1).
     TArray<FDevGrant> DevGrants;
 
+#endif
     // QueueDevTest after the fixture admitted this authority: shape, match, contender and the request stream.
     FLDDevTestResult AdmitDevTest(const FGuid& ContenderId, const FLDDevTestCommand& Command, bool bHostConnection = false);
     // Commits or rejects this contender's pending DEV test command; false only on an authority fault. A retryable
     // reward refusal leaves the command pending for the next Transactions phase.
     bool CommitPendingDevTest(const FGuid& ContenderId, const FLDGameplayWritePermit& Permit, FString& Error);
+#if WITH_DEV_AUTOMATION_TESTS
     // ResetToMatchStart as one composite: Growth's DevPrepareReset and Combat's DevPrepareReset prepared against each
     // other, then both installed. Nothing changes on a refusal; AuthorityFault when the install lost its domain.
     ELDGrowthReason CommitDevReset(const FGuid& ContenderId, const FLDGameplayWritePermit& Permit, FString& Detail);
+#endif
     struct FDevTestRecord
     {
         TLDGrowthRequestStream<FLDDevTestCommand, FLDDevTestReceipt> Stream;
@@ -144,7 +145,6 @@ private:
     };
     // DEV test request streams of this match, per contender; a new match spawns a new director and starts empty.
     TMap<FGuid, FDevTestRecord> DevTests;
-#endif
 
     FLDMatchContext Match;
     TSharedPtr<const FLDDemoContentSnapshot> Content;

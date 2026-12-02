@@ -36,7 +36,7 @@ foreach ($entry in @(
     }
 }
 $maps = @(Get-LDDemoMaps)
-Assert-Case ($maps.Count -eq 2 -and $maps[0] -eq '/Game/Lockdown/Generated/Maps/L_Frontend' -and $maps[1] -eq '/Game/Lockdown/Generated/Maps/L_Demo') 'Only frontend and Demo packages are selected'
+Assert-Case ($maps.Count -eq 3 -and $maps[0] -eq '/Game/Lockdown/Generated/Maps/L_Frontend' -and $maps[1] -eq '/Game/Lockdown/Generated/Maps/L_Demo' -and $maps[2] -eq '/Game/测试关卡') 'Frontend, Demo and VFX practice maps are selected'
 
 $fixture = Join-Path $output 'PackageFixture'
 $packageRoot = Join-Path $fixture 'Archive\Windows'
@@ -100,7 +100,10 @@ try {
                 '-nullrhi -UserDir="{0}" -abslog="{1}"' -f $user, $log
             }
             $prefix = if ($packaged) { '' } else { '"C:\Project With Spaces\Lockdown.uproject" ' }
-            $editor = if ($packaged) { '' } else { '-game -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -DisablePython ' }
+            $editor = if ($packaged) { '' } else {
+                $cache = Join-Path (Split-Path $launch.Project -Parent) 'Intermediate'
+                '-game -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -DisablePython -AssetRegistryCacheRootFolder="{0}" ' -f $cache
+            }
             $expected = $prefix + '"127.0.0.1:1234?Name=Owner" ' + $editor +
                 ('-nullrhi -UserDir="{0}" -abslog="{1}"' -f (Join-Path $fixture "$role-User"), (Join-Path $fixture "$role.log"))
             Assert-Case ($launches[-1].Arguments -ceq $expected -and (Test-Path -LiteralPath (Join-Path $fixture "$role-User"))) "Harness preserves launch quoting and role paths (packaged=$packaged)"

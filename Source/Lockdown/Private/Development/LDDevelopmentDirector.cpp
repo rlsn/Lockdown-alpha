@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Evaluation/LDEvaluationSeeds.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDVFXTestGameMode.h"
 
 namespace
 {
@@ -599,6 +600,10 @@ bool ALDDevelopmentDirector::ReadBuildContext(const FGuid& ContenderId, LDProgre
     OutLife = LifeRead.Life;
     Out.LifePhase = LifeRead.Phase;
     Out.Stage = GameMode->ReadBuildStage(Match);
+    if (Out.Stage == LDProgression::EMatchStage::Live && GameMode->IsA<ALDVFXTestGameMode>())
+    {
+        Out.Stage = LDProgression::EMatchStage::VFXTestField;
+    }
     return true;
 }
 
@@ -1070,6 +1075,13 @@ bool ALDDevelopmentDirector::OpenRestSlots(uint8 RestIndex, const FLDGameplayWri
     {
         FRecord& Record = Pair.Value;
         if (Record.Build.SlotCount >= Wanted) { continue; }
+        // In the test field the player's first body can still be waiting for its spawn. The next boundary retries.
+        if (GameMode->IsA<ALDVFXTestGameMode>())
+        {
+            FLDContenderLifeRead Life;
+            if (!GameMode->ReadContenderLife(Match, Pair.Key, Life, Error)) { return false; }
+            if (Life.Phase == ELDLifePhase::Unspawned || Life.Phase == ELDLifePhase::Left) { continue; }
+        }
         FLDGrowthBuild NewBuild = Record.Build;
         NewBuild.SlotCount = Wanted;
         ELDGrowthReason Reason = LDProgression::OpenSlots(Content->Get(), NewBuild);
@@ -1735,6 +1747,8 @@ ELDGrowthReason ALDDevelopmentDirector::DevApplyBreakoutPreset(const FGuid& Cont
     return Reason;
 }
 
+#endif
+
 ELDGrowthReason ALDDevelopmentDirector::DevGrantCard(const FGuid& ContenderId, FName CardId, int64 Count,
     const FLDGameplayWritePermit& Permit, FString& Detail)
 {
@@ -1778,6 +1792,7 @@ ELDGrowthReason ALDDevelopmentDirector::DevGrantCard(const FGuid& ContenderId, F
     return Reason;
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
 FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareReset(const FGuid& ContenderId) const
 {
     const FRecord* Record = Records.Find(ContenderId);
@@ -1795,7 +1810,8 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareReset(const FGuid& Cont
     Prepared.ExpectedProgressionRevision = Record->Progression.Revision;
     Prepared.OldLevel = Record->Build.Level;
     // The BeginMatch state with every revision still rising; Apply draws the opening card offer.
-    Prepared.NewBuild = LDProgression::StartBuild(Content->Get());
+    Prepared.NewBuild = LDProgression::StartBuild(Content->Get(),
+        ALDVFXTestGameMode::IsTestWorld(GetWorld()) ? Content->Get().Progression.ActiveSlots : 1);
     Prepared.NewBuild.Revision = Record->Build.Revision + 1;
     Prepared.NewProgression = FLDProgressionState();
     Prepared.NewProgression.Revision = Record->Progression.Revision + 1;

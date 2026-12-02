@@ -37,6 +37,9 @@ bool LDDevTest::IsKnownOp(ELDDevTestOp Op)
     case ELDDevTestOp::AdvanceCountdown:
     case ELDDevTestOp::DecideMatch:
     case ELDDevTestOp::GrantCard:
+    case ELDDevTestOp::GrantTestPoints:
+    case ELDDevTestOp::SetDummyInfiniteHealth:
+    case ELDDevTestOp::SetNoCooldown:
         return true;
     default:
         return false;
@@ -68,14 +71,23 @@ const TCHAR* LDDevTest::OpName(ELDDevTestOp Op)
     case ELDDevTestOp::AdvanceCountdown: return TEXT("AdvanceCountdown");
     case ELDDevTestOp::DecideMatch: return TEXT("DecideMatch");
     case ELDDevTestOp::GrantCard: return TEXT("GrantCard");
+    case ELDDevTestOp::GrantTestPoints: return TEXT("GrantTestPoints");
+    case ELDDevTestOp::SetDummyInfiniteHealth: return TEXT("SetDummyInfiniteHealth");
+    case ELDDevTestOp::SetNoCooldown: return TEXT("SetNoCooldown");
     default: return TEXT("Unknown");
     }
+}
+
+bool LDDevTest::IsPracticeOp(ELDDevTestOp Op)
+{
+    return Op == ELDDevTestOp::GrantTestPoints || Op == ELDDevTestOp::GrantCard
+        || Op == ELDDevTestOp::SetNoCooldown || Op == ELDDevTestOp::SetDummyInfiniteHealth;
 }
 
 bool LDDevTest::IsMatchWide(ELDDevTestOp Op)
 {
     return Op == ELDDevTestOp::RefreshCamps || Op == ELDDevTestOp::OpenCapture || Op == ELDDevTestOp::SkipPreparation
-        || Op == ELDDevTestOp::SetDailyPreset
+        || Op == ELDDevTestOp::SetDailyPreset || Op == ELDDevTestOp::SetDummyInfiniteHealth
         || Op == ELDDevTestOp::SetCountdownPaused || Op == ELDDevTestOp::AdvanceCountdown || Op == ELDDevTestOp::DecideMatch;
 }
 
@@ -86,12 +98,13 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
         return ELDGrowthReason::InvalidRequest;
     }
     const bool bPositive = Command.Op == ELDDevTestOp::GrantExperience || Command.Op == ELDDevTestOp::AllocatePoints
-        || Command.Op == ELDDevTestOp::AdvanceCountdown || Command.Op == ELDDevTestOp::GrantCard;
+        || Command.Op == ELDDevTestOp::AdvanceCountdown || Command.Op == ELDDevTestOp::GrantCard || Command.Op == ELDDevTestOp::GrantTestPoints;
     const bool bSetAttribute = Command.Op == ELDDevTestOp::SetAttribute;
     // SetAttribute and SetMomentum take any amount from 0; the commit checks momentum against MOMENTUM.Max.
     const bool bFromZero = bSetAttribute || Command.Op == ELDDevTestOp::SetMomentum;
     if (bPositive ? Command.Amount <= 0 : (bFromZero ? Command.Amount < 0
-        : (Command.Op == ELDDevTestOp::SetPeaceful || Command.Op == ELDDevTestOp::SetInvulnerable || Command.Op == ELDDevTestOp::SetCountdownPaused) ? (Command.Amount < 0 || Command.Amount > 1)
+        : (Command.Op == ELDDevTestOp::SetPeaceful || Command.Op == ELDDevTestOp::SetInvulnerable || Command.Op == ELDDevTestOp::SetCountdownPaused
+            || Command.Op == ELDDevTestOp::SetDummyInfiniteHealth || Command.Op == ELDDevTestOp::SetNoCooldown) ? (Command.Amount < 0 || Command.Amount > 1)
         : Command.Op == ELDDevTestOp::SpawnGroundState ? (Command.Amount < 1 || Command.Amount > 5)
         : Command.Op == ELDDevTestOp::SetDailyPreset ? !LDDevTest::DecodeDailyPreset(Command.Amount, nullptr) : Command.Amount != 0))
     {
@@ -225,6 +238,9 @@ const TCHAR* LDDevTest::OpLabel(ELDDevTestOp Op)
     case ELDDevTestOp::AdvanceCountdown: return TEXT("阶段倒计时前进");
     case ELDDevTestOp::DecideMatch: return TEXT("直接结算");
     case ELDDevTestOp::GrantCard: return TEXT("发牌");
+    case ELDDevTestOp::GrantTestPoints: return TEXT("给予属性点");
+    case ELDDevTestOp::SetDummyInfiniteHealth: return TEXT("假人无限生命");
+    case ELDDevTestOp::SetNoCooldown: return TEXT("无限技能");
     default: return TEXT("未知操作");
     }
 }
