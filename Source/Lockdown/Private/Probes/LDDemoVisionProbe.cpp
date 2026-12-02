@@ -802,7 +802,18 @@ public:
                 || !SetterController->OwnerState.BodyRef.IsValid() || !TriggerController->OwnerState.BodyRef.IsValid()
                 || !Owner.OwnerState.BodyRef.IsValid())
             { return Fail(TEXT("#Reaction"), TEXT("The authority has no live bodies for the three test participants")); }
-            if (Mode->IsContenderProtected(Owner.OwnerState.ContenderId)) { return true; }
+            if (Mode->IsContenderProtected(HostId)) { return true; }
+            // Peaceful kept the three walks clear. The host must now accept the two clients' fixture hits.
+            if (Mode->IsDevPeaceful(HostId))
+            {
+                if (Now >= NextCommandAt)
+                {
+                    ELDGrowthReason Reason;
+                    Owner.SubmitDevTest(ELDDevTestOp::SetPeaceful, 0, Reason);
+                    NextCommandAt = Now + 1;
+                }
+                return true;
+            }
             RemoteContenders.Add(SetterId);
             RemoteContenders.Add(TriggerId);
             FLDDemoVisionReactionAccess::Queue(*Mode->Combat, SetterController->OwnerState.BodyRef,
