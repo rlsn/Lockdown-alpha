@@ -17,6 +17,7 @@
 #include "Combat/LDSkillCraft.h"
 #include "Combat/LDChainRules.h"
 #include "Combat/LDCombatElements.h"
+#include "Combat/LDCombatKeywords.h"
 #include "Internationalization/StringTableCore.h"
 #include "Internationalization/StringTableRegistry.h"
 
@@ -3034,6 +3035,88 @@ FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card
     if(!Gives.IsEmpty()){Parts.Add(TEXT("提供 ")+Gives);}
     if(!Needs.IsEmpty()){Parts.Add(TEXT("需要 ")+Needs);}
     return FString::Join(Parts,TEXT(" · "));
+}
+LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies)
+{
+    FCardFormula Out;
+    const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
+    if(!Definition){return Out;}
+    FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;
+    FLDDemoAbilityValues Grown;
+    if(!LDSkillGrowth::GrowValues(Values,Content->Parameters.SkillGrowthPerLevelBp,Stats.Level,Grown)){return Out;}
+    const int64 N=FMath::Max(1,Copies);
+    const auto Term=[](int64 RatioBp,int64 StatP2){return RatioBp>0&&StatP2>0?StatP2/10000*RatioBp+StatP2%10000*RatioBp/10000:int64(0);};
+    const auto Whole=[](int64 P2){return FString::Printf(TEXT("%lld"),(P2+50)/100);};
+    bool bAdds=false;
+    // A scaled amount: its live total, then base and each stat share with the stat's current value (copies add both).
+    const auto Scaled=[&](const FLDDemoEffectDefinition& Effect,const TCHAR* Label,const FString& Tail)
+    {
+        const int64 HP=HudWholeMaxHP(Effect)?Stats.MaxHPP2:Stats.BonusMaxHPP2;
+        const int64 Total=N*(Effect.BaseP2+Term(Effect.ADRatioBp,Stats.ADP2)+Term(Effect.APRatioBp,Stats.APP2)+Term(Effect.MaxHPRatioBp,HP)
+            +Term(Effect.ArmorRatioBp,Stats.ResistP2)+Term(Effect.ResistRatioBp,Stats.ResistP2));
+        TArray<FString> Parts;
+        if(Effect.BaseP2>0){Parts.Add(HudPoints(N*Effect.BaseP2));}
+        const auto Share=[&](int64 Bp,const FString& Name,int64 StatP2)
+        {
+            if(Bp>0){Parts.Add(FString::Printf(TEXT("%s %s (%s)"),*HudPercent(N*Bp),*Name,*Whole(StatP2)));}
+        };
+        Share(Effect.ADRatioBp,LDTerms::AttackDamage,Stats.ADP2);
+        Share(Effect.APRatioBp,LDTerms::AbilityPower,Stats.APP2);
+        Share(Effect.MaxHPRatioBp,(HudWholeMaxHP(Effect)?FString(TEXT("")):FString(TEXT("额外")))+LDTerms::MaxHealth(),HP);
+        Share(Effect.ArmorRatioBp,LDTerms::Resist,Stats.ResistP2);
+        Share(Effect.ResistRatioBp,LDTerms::Resist,Stats.ResistP2);
+        if(Parts.IsEmpty()){return;}
+        Out.Lines.Add(FString::Printf(TEXT("%s %s = %s%s"),Label,*Whole(Total),*FString::Join(Parts,TEXT(" + ")),*Tail));
+        bAdds=true;
+    };
+    const FLDKeywordTerms Burn=FLDKeywordTerms::From(Content->Parameters);
+    for(const FLDDemoEffectDefinition& Effect:Grown.Effects)
+    {
+        switch(Effect.GetOp())
+        {
+        case ELDDemoEffectOp::Damage: Scaled(Effect,TEXT("伤害"),FString());break;
+        case ELDDemoEffectOp::ZoneDamage: Scaled(Effect,TEXT("区域伤害"),FString());break;
+        case ELDDemoEffectOp::Shield: case ELDDemoEffectOp::TriggeredShield: Scaled(Effect,TEXT("护盾"),FString());break;
+        case ELDDemoEffectOp::Bleed:
+            Scaled(Effect,TEXT("流血总伤害"),FString::Printf(TEXT(" · 分 %d 跳，每 %s"),Effect.Count,*HudSeconds(Effect.IntervalMs)));
+            break;
+        case ELDDemoEffectOp::Burn:
+        {
+            // Each layer burns on its own: the applier's level-grown base plus an AP share, every second of its time.
+            if(Effect.Count<=0||Burn.BurnMs<=0){break;}
+            const int64 PerSecond=LDCombatKeywords::BurnLayerPerSecondP2(Stats.Level,Stats.APP2,Burn);
+            Out.Lines.Add(FString::Printf(TEXT("灼烧每层每秒 %s = %s + %s %s (%s) · %lld 层 · %s"),*HudPoints(PerSecond),
+                *HudPoints(PerSecond-Term(Burn.BurnAPRatioBp,Stats.APP2)),*HudPercent(Burn.BurnAPRatioBp),LDTerms::AbilityPower,
+                *Whole(Stats.APP2),N*Effect.Count,*HudSeconds(Burn.BurnMs)));
+            bAdds=true;
+            break;
+        }
+        case ELDDemoEffectOp::OverhealShield:
+            if(Effect.RatioBp>0)
+            {
+                // A skill's damage over time into shield: the share, and the live cap of the holder's max HP.
+                const int64 CapBp=N*Effect.SecondaryRatioBp;
+                Out.Lines.Add(FString::Printf(TEXT("转盾 持续伤害 × %s · 上限 %s = %s × 最大生命 (%s) · 每层 %s"),*HudPercent(N*Effect.RatioBp),
+                    *Whole(Term(CapBp,Stats.MaxHPP2)),*HudPercent(CapBp),*Whole(Stats.MaxHPP2),*HudSeconds(Effect.DurationMs)));
+                bAdds=true;
+            }
+            else if(Effect.MultiplierBp>0)
+            {
+                const int64 CapBp=N*Effect.MultiplierBp;
+                Out.Lines.Add(FString::Printf(TEXT("溢出治疗转盾 · 上限 %s = %s × 最大生命 (%s)"),*Whole(Term(CapBp,Stats.MaxHPP2)),
+                    *HudPercent(CapBp),*Whole(Stats.MaxHPP2)));
+                bAdds=true;
+            }
+            break;
+        default: break;
+        }
+    }
+    if(Copies>1)
+    {
+        Out.Stack=bAdds?FString::Printf(TEXT("叠加 ×%d：上面的数值已按 %d 份相加 · 生效中"),Copies,Copies)
+            :FString::Printf(TEXT("叠加 ×%d · 生效中"),Copies);
+    }
+    return Out;
 }
 FString LDHUD::CardNeeds(const FLDDemoContentDefinitions* Content,FName Card)
 {
