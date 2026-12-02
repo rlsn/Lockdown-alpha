@@ -15,6 +15,9 @@
 #include "Engine/Texture2D.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "TimerManager.h"
+#include "Engine/AssetManager.h"
+#include "Engine/PrimaryAssetLabel.h"
 #include "Framework/LDPlayerController.h"
 #include "UI/LDControlSettings.h"
 #include "GameFramework/Actor.h"
@@ -33,6 +36,16 @@
 namespace LDImpactFxDetail
 {
     constexpr float MaxWaitSeconds = .5f;
+    // Each runtime label owns all Niagara layers of one event and cooks their authored dependencies.
+    const TCHAR* const BodyEventNames[] = {
+        TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击")
+    };
+    static_assert(UE_ARRAY_COUNT(BodyEventNames) == int32(LDSliceVfx::EBodyEvent::Count));
+
+    FSoftObjectPath BodyEventLabelPath(const TCHAR* Name)
+    {
+        return FSoftObjectPath(FString::Printf(TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/%s.%s"), Name, Name));
+    }
     // The generated systems' user parameters, named once rather than on every call.
     const FName UserStart(TEXT("User.Start")), UserEnd(TEXT("User.End")), UserTint(TEXT("User.Tint")), UserWidth(TEXT("User.Width")),
         UserIntensity(TEXT("User.Intensity")), UserDuration(TEXT("User.Duration")), UserFocus(TEXT("User.Focus"));
@@ -63,6 +76,14 @@ void ULDImpactFxSubsystem::OnWorldBeginPlay(UWorld& World)
         for (int32 Mask = 0; Mask < int32(LDHitVfx::EMask::Count); ++Mask) { Paths.Add(ObjectOf(LDHitVfx::TexturePackage(LDHitVfx::MaskId(LDHitVfx::EMask(Mask))))); }
         for (int32 Mesh = 0; Mesh < int32(LDSliceVfx::EMesh::Count); ++Mesh) { Paths.Add(ObjectOf(LDSliceVfx::MeshPackage(LDSliceVfx::EMesh(Mesh)))); }
         for (int32 Tex = 0; Tex < int32(LDSliceVfx::ETex::Count); ++Tex) { Paths.Add(ObjectOf(LDSliceVfx::TexturePackage(LDSliceVfx::ETex(Tex)))); }
+        for (const TCHAR* Name : LDImpactFxDetail::BodyEventNames)
+        {
+            TArray<FSoftObjectPath> Bundle;
+            UAssetManager::Get().GetPrimaryAssetLoadList(Bundle, FPrimaryAssetId(TEXT("PrimaryAssetLabel"), FName(Name)),
+                {FName(TEXT("Explicit"))}, false);
+            Paths.Append(Bundle);
+            Paths.AddUnique(LDImpactFxDetail::BodyEventLabelPath(Name));
+        }
         for (int32 Pack = 0; Pack < int32(LDSliceVfx::EPack::Count); ++Pack) { Paths.Add(FSoftObjectPath(LDSliceVfx::EditablePackPath(LDSliceVfx::EPack(Pack)))); }
     }
     LoadHandle = Streamable.RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate::CreateWeakLambda(this, [this]() { FinishLoad(); }),
@@ -886,6 +907,21 @@ void ULDImpactFxSubsystem::WarmUp()
     if (Catalog) { Systems.Add(Catalog->SwingTrail.Get()); }
     // The shipped packs (a landing's dust) load and compile here too, not in the first landing's frame.
     for (int32 Pack = 0; Pack < int32(LDSliceVfx::EPack::Count); ++Pack) { Systems.Add(LoadPack(LDSliceVfx::EPack(Pack))); }
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(LDImpactFxDetail::BodyEventNames); ++Index)
+    {
+        UPrimaryAssetLabel* Label = Cast<UPrimaryAssetLabel>(LDImpactFxDetail::BodyEventLabelPath(LDImpactFxDetail::BodyEventNames[Index]).TryLoad());
+        BodyEventLabels[Index] = Label;
+        if (!Label || Label->ExplicitAssets.IsEmpty())
+        {
+            UE_LOG(LogLDContent, Error, TEXT("Empty combat effect binding: %s"), LDImpactFxDetail::BodyEventNames[Index]);
+            continue;
+        }
+        for (const TSoftObjectPtr<UObject>& Layer : Label->ExplicitAssets)
+        {
+            if (UNiagaraSystem* System = Cast<UNiagaraSystem>(Layer.LoadSynchronous())) { Systems.AddUnique(System); }
+            else { UE_LOG(LogLDContent, Error, TEXT("Invalid combat effect layer: %s"), *Layer.ToString()); }
+        }
+    }
     for (UNiagaraSystem* System : Systems)
     {
         if (!System) { continue; }
@@ -1556,6 +1592,32 @@ UNiagaraSystem* ULDImpactFxSubsystem::LoadPack(LDSliceVfx::EPack Pack)
         }
     }
     return PackSystems[Index];
+}
+
+void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At)
+{
+    const int32 Index = int32(Event);
+    if (!FApp::CanEverRender() || At.ContainsNaN() || Index >= UE_ARRAY_COUNT(BodyEventLabels)) { return; }
+    EnsureLoaded();
+    const UPrimaryAssetLabel* Label = BodyEventLabels[Index];
+    const float Strength = FMath::Clamp(LocalEffectScale(), 0.f, 1.f);
+    if (!Label || Strength <= 0.f) { return; }
+    // These bindings have continuously emitting layers. Stop after one authored loop and let the live particles drain.
+    const float LoopSeconds = Event == LDSliceVfx::EBodyEvent::Cleanse ? 1.f : Event == LDSliceVfx::EBodyEvent::Overload ? 5.f : 0.f;
+    for (const TSoftObjectPtr<UObject>& Layer : Label->ExplicitAssets)
+    {
+        if (UNiagaraSystem* System = Cast<UNiagaraSystem>(Layer.LoadSynchronous()))
+        {
+            // A timed component must not be recycled before its stop callback.
+            UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, FRotator::ZeroRotator,
+                FVector(.6f + .4f * Strength), true, true, LoopSeconds > 0.f ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease, false);
+            if (Effect && LoopSeconds > 0.f)
+            {
+                FTimerHandle StopEmission;
+                GetWorld()->GetTimerManager().SetTimer(StopEmission, Effect, &UNiagaraComponent::Deactivate, LoopSeconds, false);
+            }
+        }
+    }
 }
 
 UNiagaraComponent* ULDImpactFxSubsystem::PlayPack(LDSliceVfx::EPack Pack, const FVector& At, float Scale, const FRotator& Rotation)

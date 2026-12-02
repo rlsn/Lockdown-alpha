@@ -143,6 +143,7 @@ namespace LDObservedPresentation
         uint8 CueFlags = 0;  // LDObservation::ECueFlags
         uint8 EventCue = 0;  // LDObservation::EBodyEvent
         uint16 EventCueAgePlusOneMs = 0;
+        uint16 RecentCleanseAgePlusOneMs = 0;
         TArray<FLDObservedStatus> Statuses;
     };
     // Points ascend by At. Before the first point: the first; between two: linear, yaw along the shorter arc; at or after

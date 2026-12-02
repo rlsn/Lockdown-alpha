@@ -33,7 +33,8 @@ namespace LDObservation
     // 30 adds a Cast cue's public composition (ActionCast) and the elements of each visible Q/W/E.
     // 32 adds the creation cues (a record's Cue, a CreationBurst look), a unit's EventCue and the Threaded hit flag.
     // 33 optionally carries damage for a visible hit on an unlimited-health VFX test target.
-    constexpr uint32 Schema = 33;
+    // 34 carries a successful cleanse independently of other body events.
+    constexpr uint32 Schema = 34;
     // A ground state's wire size (LDViewTypes.cpp SerializeObservedGround): SC-07 registers MaxGroundStates of them per frame.
     constexpr int32 GroundStateWireBytes = 16;
     // The public momentum bar of a visible contender: 0..MomentumBarFull (never the exact value).
@@ -56,6 +57,8 @@ namespace LDObservation
     // release. Each shows for RecentHitWindowMs.
     enum EBodyEvent : uint8 { EventRebound = 1, EventAttached = 2 };
     constexpr uint8 MaxBodyEvent = EventAttached;
+    // Presented by SetBodyEvent with its own timestamp, so a rebound or attachment cannot hide a cleanse.
+    constexpr uint8 EventCleansed = 3;
     // Square display cells sampled over the native ground bounds with padding as needed. Low bit first.
     constexpr int32 CoverageWidth = 512;
     constexpr int32 CoverageHeight = 320;
@@ -232,6 +235,7 @@ struct FLDObservedUnitView
     // LDObservation::EBodyEvent and 1 + its age; 0 = none within the window.
     UPROPERTY() uint8 EventCue = 0;
     UPROPERTY() uint16 EventCueAgePlusOneMs = 0;
+    UPROPERTY() uint16 RecentCleanseAgePlusOneMs = 0;
     UPROPERTY() TArray<FLDObservedStatus> Statuses;
     UPROPERTY() FLDObservedActivesView Actives;
 };
@@ -427,6 +431,7 @@ struct FLDObservedPublicFacts
     // The last LDObservation::EBodyEvent within RecentHitWindowMs, and when.
     uint8 EventCue = 0;
     int64 EventCueAtMs = 0;
+    int64 LastCleanseAtMs = -1;
 };
 
 // Server-only public fact of one live ground state (ALDCombatDirector::ReadObservedGround). Never serialized.

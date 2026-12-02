@@ -53,6 +53,7 @@
 #include "Misc/Paths.h"
 #include "NavigationSystem.h"
 #include "NiagaraComponent.h"
+#include "UObject/UObjectIterator.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Region/LDMapDefinition.h"
@@ -922,6 +923,209 @@ namespace
             return Count;
         }
 
+        enum class EBodyProof : uint8 { LevelUp, Cleanse, Overload, ShieldBreak, Critical, CriticalShieldBreak };
+        struct FBodyProofCase
+        {
+            EBodyProof Event;
+            const TCHAR* Name;
+            const TCHAR* Primary;
+            const TCHAR* Secondary = nullptr;
+        };
+        TWeakObjectPtr<ALDObservedEntityProxy> BodyProofProxy;
+        struct FBodyEffectLifetime
+        {
+            TWeakObjectPtr<UNiagaraComponent> Effect;
+            TSharedPtr<FJsonObject> Evidence;
+            double StartedAt = 0.;
+        };
+        TArray<FBodyEffectLifetime> BodyEffectLifetimes;
+
+        void SampleBodyEffectLifetimes()
+        {
+            const double Now = World->GetTimeSeconds();
+            for (int32 Index = BodyEffectLifetimes.Num() - 1; Index >= 0; --Index)
+            {
+                const FBodyEffectLifetime& Life = BodyEffectLifetimes[Index];
+                const UNiagaraComponent* Effect = Life.Effect.Get();
+                const double Elapsed = Now - Life.StartedAt;
+                const bool bActive = Effect && Effect->IsRegistered() && Effect->IsActive();
+                const bool bComplete = Effect && Effect->IsComplete();
+                if (bActive && !bComplete && Elapsed < 12.) { continue; }
+                Life.Evidence->SetNumberField(TEXT("observed_lifetime_seconds"), Elapsed);
+                Life.Evidence->SetBoolField(TEXT("active_at_last_sample"), bActive);
+                Life.Evidence->SetBoolField(TEXT("complete_at_last_sample"), bComplete);
+                BodyEffectLifetimes.RemoveAtSwap(Index);
+            }
+        }
+
+        static TSet<UNiagaraComponent*> ActiveSystems(const UWorld& InWorld)
+        {
+            TSet<UNiagaraComponent*> Result;
+            for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+            {
+                if (It->GetWorld() == &InWorld && It->IsRegistered() && It->IsActive() && It->GetAsset())
+                { Result.Add(*It); }
+            }
+            return Result;
+        }
+
+        void CaptureBodyEvent(const FBodyProofCase& Test)
+        {
+            ULDHumanoidVisualComponent* Own = VfxAttacker.Get();
+            ALDObservedEntityProxy* Proxy = BodyProofProxy.Get();
+            if (!Check(Own && Own->IsOwnBody() && Proxy, TEXT("Own body and authorized observer proxy exist"))) { return; }
+            const float HalfHeight = GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+            const double At = 1000. + ChainJob;
+            const FGuid Hit = FGuid::NewGuid();
+            uint8 HitFlags = 0;
+            if (Test.Event == EBodyProof::Critical || Test.Event == EBodyProof::CriticalShieldBreak) { HitFlags |= LDObservation::Critical; }
+            if (Test.Event == EBodyProof::ShieldBreak || Test.Event == EBodyProof::CriticalShieldBreak) { HitFlags |= LDObservation::ShieldBroken; }
+            FLDObservedUnitView Unit;
+            Unit.Handle = FGuid::NewGuid();
+            Unit.ObservationEpoch = Unit.StateRevision = 1;
+            Unit.AuthorizedFieldMask = LDObservation::Identity | LDObservation::Level;
+            Unit.Level = 1;
+            Unit.Presentation = 1;
+            Unit.FeetCm = VfxVictim->GetComponentLocation() - FVector(0, 0, HalfHeight);
+            // The first observed level is a baseline. A later repeated snapshot keeps the original event time.
+            Own->SetLevel(1);
+            Own->Animate(FVector::ZeroVector, 0.f);
+            Proxy->Apply(Unit, HalfHeight, At - .125);
+            Proxy->Present(At - .125, 0.f);
+            const auto OwnEvent = [&]()
+            {
+                switch (Test.Event)
+                {
+                case EBodyProof::LevelUp: Own->SetLevel(2); break;
+                case EBodyProof::Cleanse: Own->SetBodyEvent(LDObservation::EventCleansed, 0.f, At); break;
+                case EBodyProof::Overload: Own->SetReaction(uint8(ELDCombatReaction::Overload), uint8(ELDCombatElement::Shock), 0.f, At); break;
+                case EBodyProof::CriticalShieldBreak:
+                case EBodyProof::ShieldBreak:
+                case EBodyProof::Critical: Own->SetHitReaction(0.f, ELDObservedHitLook::None, HitFlags, Hit, int64(At * 1000.)); break;
+                }
+                Own->Animate(FVector::ZeroVector, 0.f);
+            };
+            const auto ObservedEvent = [&](uint16 ElapsedMs)
+            {
+                const uint16 Age = ElapsedMs + 1;
+                switch (Test.Event)
+                {
+                case EBodyProof::LevelUp: Unit.Level = 2; break;
+                case EBodyProof::Cleanse: Unit.RecentCleanseAgePlusOneMs = Age; break;
+                case EBodyProof::Overload:
+                    Unit.RecentReaction = uint8(ELDCombatReaction::Overload);
+                    Unit.RecentReactionElement = uint8(ELDCombatElement::Shock);
+                    Unit.RecentReactionAgePlusOneMs = Age;
+                    break;
+                case EBodyProof::CriticalShieldBreak:
+                case EBodyProof::ShieldBreak:
+                case EBodyProof::Critical:
+                    Unit.RecentHitId = Hit;
+                    Unit.HitFlags = HitFlags;
+                    Unit.RecentHitAgePlusOneMs = Age;
+                    break;
+                }
+                const double SampleAt = At + double(ElapsedMs) / 1000.;
+                ++Unit.StateRevision;
+                Proxy->Apply(Unit, HalfHeight, SampleAt);
+                Proxy->Present(SampleAt, 0.f);
+            };
+            const auto Verify = [&](const TCHAR* Path, const FVector& Centre, TFunctionRef<void()> Emit, TFunctionRef<void()> Replay)
+            {
+                FVector Expected = Centre;
+                if (Test.Event == EBodyProof::LevelUp)
+                {
+                    const FVector Foot = Centre - FVector::UpVector * HalfHeight;
+                    FHitResult Floor;
+                    const bool bSupported = World->LineTraceSingleByObjectType(Floor, Foot + FVector::UpVector * 45.,
+                        Foot - FVector::UpVector * 120., FCollisionObjectQueryParams(ECC_WorldStatic));
+                    Expected.Z = bSupported ? Floor.ImpactPoint.Z : Foot.Z;
+                    Check(bSupported && Foot.Z - Expected.Z > 1., TEXT("The elevated level-up fixture has support below its capsule foot"));
+                }
+                const auto Before = ActiveSystems(*World.Get());
+                const uint64 Frame = GFrameCounter;
+                Emit();
+                const auto After = ActiveSystems(*World.Get());
+                TArray<TSharedPtr<FJsonValue>> Systems;
+                for (const TCHAR* Package : {Test.Primary, Test.Secondary})
+                {
+                    if (!Package) { continue; }
+                    int32 Count = 0;
+                    for (UNiagaraComponent* Effect : After)
+                    {
+                        if (Before.Contains(Effect) || Effect->GetAsset()->GetOutermost()->GetName() != Package) { continue; }
+                        ++Count;
+                        const FVector AtWorld = Effect->GetComponentLocation();
+                        const bool bAtAnchor = AtWorld.Equals(Expected, .5);
+                        auto Record = MakeShared<FJsonObject>();
+                        Record->SetStringField(TEXT("package"), Package);
+                        Record->SetNumberField(TEXT("frame"), double(Frame));
+                        Record->SetStringField(TEXT("world_cm"), AtWorld.ToString());
+                        Record->SetStringField(TEXT("expected_cm"), Expected.ToString());
+                        Systems.Add(MakeShared<FJsonValueObject>(Record));
+                        BodyEffectLifetimes.Add({Effect, Record, World->GetTimeSeconds()});
+                        Check(bAtAnchor, FString::Printf(TEXT("%s/%s %s anchor, actual %s expected %s"), Test.Name, Path,
+                            Package, *AtWorld.ToString(), *Expected.ToString()));
+                    }
+                    Check(Count == 1 && Frame == GFrameCounter, FString::Printf(TEXT("%s/%s %s spawned once on event frame (found %d)"),
+                        Test.Name, Path, Package, Count));
+                }
+                ChainCheck->SetArrayField(Path, Systems);
+                Replay();
+                const auto Replayed = ActiveSystems(*World.Get());
+                int32 DuplicateCount = 0;
+                for (UNiagaraComponent* Effect : Replayed)
+                {
+                    if (After.Contains(Effect)) { continue; }
+                    const FString Package = Effect->GetAsset()->GetOutermost()->GetName();
+                    if (Package == Test.Primary || (Test.Secondary && Package == Test.Secondary)) { ++DuplicateCount; }
+                }
+                Check(DuplicateCount == 0, FString::Printf(TEXT("%s/%s repeated receipt plays once"), Test.Name, Path));
+            };
+            Verify(TEXT("owner"), Own->GetComponentLocation(), OwnEvent, OwnEvent);
+            Verify(TEXT("observer"), Proxy->GetActorLocation(), [&] { ObservedEvent(0); }, [&] { ObservedEvent(25); });
+        }
+
+        void AddBodyEventProofs()
+        {
+            static const FBodyProofCase Events[] = {
+                {EBodyProof::LevelUp, TEXT("level-up"), TEXT("/Game/_LevelUpSpawn/NS/NS_LevelUp_Lift_root")},
+                {EBodyProof::Cleanse, TEXT("cleanse"), TEXT("/Game/Realistic_Starter_VFX_Pack_Niagara/Niagara/Flare/NS_Flare_03")},
+                {EBodyProof::Overload, TEXT("overload"), TEXT("/Game/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_005"),
+                    TEXT("/Game/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_009")},
+                {EBodyProof::ShieldBreak, TEXT("shield-break"), TEXT("/Game/GrenadeEMP_vfx/Niagara/EMP_Scifi/NS_EMP_Scifi1")},
+                {EBodyProof::Critical, TEXT("critical"), TEXT("/Game/StrikeVFX/FX/FX_RefractStrike1")},
+                {EBodyProof::CriticalShieldBreak, TEXT("critical-shield-break"), TEXT("/Game/StrikeVFX/FX/FX_RefractStrike1"),
+                    TEXT("/Game/GrenadeEMP_vfx/Niagara/EMP_Scifi/NS_EMP_Scifi1")}
+            };
+            for (const FBodyProofCase& Test : Events)
+            {
+                FChainJob Job;
+                Job.Category = TEXT("bodyevents");
+                Job.Scenario = Test.Name;
+                const FVector Lift = Test.Event == EBodyProof::LevelUp ? FVector::UpVector * 20. : FVector::ZeroVector;
+                Job.Setup = [this, Lift]()
+                {
+                    VfxAttacker->GetOwner()->AddActorWorldOffset(Lift);
+                    VfxVictim->GetOwner()->AddActorWorldOffset(Lift);
+                    VfxVictim->SetVisibility(false, true);
+                    BodyProofProxy = World->SpawnActor<ALDObservedEntityProxy>();
+                };
+                Job.Teardown = [this, Lift]()
+                {
+                    VfxAttacker->GetOwner()->AddActorWorldOffset(-Lift);
+                    VfxVictim->GetOwner()->AddActorWorldOffset(-Lift);
+                    if (BodyProofProxy.IsValid()) { BodyProofProxy->Destroy(); }
+                    VfxVictim->SetVisibility(true, true);
+                };
+                Job.Steps.Add({.1f, [this, Test] { CaptureBodyEvent(Test); }});
+                Job.ShowAt = .1f;
+                Job.From = .1f;
+                Job.Frames = 8;
+                ChainJobs.Add(MoveTemp(Job));
+            }
+        }
+
         // The judging scenarios of every requested category, then its frame-cost runs. Real casts, swings, hits and ground
         // states on the stage bodies: A (own) at the near diagonal, V1 across it, V2 and V3 on the checked ring, A2 and A3
         // the other casters.
@@ -944,6 +1148,7 @@ namespace
                     TEXT("feel"),
                     TEXT("grounds"),
                     TEXT("reel"),
+                    TEXT("bodyevents"),
                     TEXT("poses"),
                     TEXT("kill"),
                     TEXT("casts"),
@@ -1054,6 +1259,7 @@ namespace
             const uint8 OwnSeat = A.IsValid() ? A->PaletteSlot() : 255, OtherSeat = V2.IsValid() ? V2->PaletteSlot() : 255;
             for (const FString& Look : Wanted)
             {
+                if (Look == TEXT("bodyevents")) { AddBodyEventProofs(); continue; }
                 // The reel rides on the feel category (feel,reel replaces the feel sample with the reel).
                 if (Look == TEXT("reel")) { continue; }
                 if (Look == TEXT("hit") || Look == TEXT("swing"))
@@ -2456,6 +2662,7 @@ namespace
             const double Now = FPlatformTime::Seconds();
             if (Now - StartedAt > (ChainJobs.IsEmpty() ? 600. : 1800.)) { return Finish(TEXT("Art capture timed out")); }
             if (!World.IsValid()) { return Finish(TEXT("The Demo world ended before the art capture completed")); }
+            if (!BodyEffectLifetimes.IsEmpty()) { SampleBodyEffectLifetimes(); }
             // The stage bodies run on the world's own (dilated) frame time, which the keyframe sequences slow down, so a
             // slow frame moves the bodies, the effects and the sequence clock by the same step.
             const float SimDelta = World.IsValid() ? World->GetDeltaSeconds() : Delta;
@@ -2513,7 +2720,7 @@ namespace
                 NextAt = Now + 1.;
                 return true;
             }
-            if (Shot >= Shots.Num()) { return Finish(); }
+            if (Shot >= Shots.Num()) { return BodyEffectLifetimes.IsEmpty() ? Finish() : true; }
             auto* Controller = Cast<ALDPlayerController>(Target.GetFirstPlayerController());
             if (!Camera.IsValid() || !Controller || Controller != CaptureController.Get())
             { return Finish(TEXT("No capture camera or original local player controller")); }

@@ -118,6 +118,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     InOut.CueFlags=0;
     InOut.EventCue=0;
     InOut.EventCueAtMs=0;
+    InOut.LastCleanseAtMs=-1;
     const FLDBodyCombatState* State=StateFor(&Body);
     if (!State || State->bPendingDeath) { return true; }
     const LDCombatCues::FCue Cue=LDCombatCues::Select(CueFactsOf(*State),NowMs);
@@ -214,6 +215,9 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
         InOut.LastReactionAtMs=State->Cues.LastReactionAtMs;
         InOut.LastReactionElement=State->Cues.LastReactionElement;
     }
+    const int64 CleanseAtMs=State->Cues.LastCleanseAtMs;
+    if (CleanseAtMs>=0 && CleanseAtMs<=NowMs && NowMs-CleanseAtMs<LDObservation::RecentHitWindowMs)
+    { InOut.LastCleanseAtMs=CleanseAtMs; }
     if (State->Cues.LastEventCue!=0 && State->Cues.LastEventCueAtMs>0 && NowMs>=State->Cues.LastEventCueAtMs
         && NowMs-State->Cues.LastEventCueAtMs<LDObservation::RecentHitWindowMs)
     {
