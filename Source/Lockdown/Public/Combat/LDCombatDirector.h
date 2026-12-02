@@ -1607,7 +1607,7 @@ private:
     int64 BlinkUntilMs(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
     bool BlinkSpot(const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot, FVector& OutSpot, double& OutStandOff) const;
     // zone_attach: moves every attached zone under its rider before the zones settle this step.
-    void FollowAttachedCreations();
+    bool FollowAttachedCreations(FString& Error);
     void LinkSegments(TArray<FLDCombatLinkSegment>& Out) const;
     void DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs);
     // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.

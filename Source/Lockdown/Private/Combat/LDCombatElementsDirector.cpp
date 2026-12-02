@@ -418,9 +418,12 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
         if (LouderBp>0 && LouderCm>0)
         {
             const FLDCombatHit Blast=SettleHit(Applier,Primary,ReactionId,LDCombatElements::ScaledP2(Main.BaseP2,LouderBp));
+            // The creations it reaches see the triggering release, so that release's own creations stay out of reach.
+            FLDCombatHit OnCreations=Blast;
+            OnCreations.EffectId=Applier.EffectId;
             TArray<FLDCombatBodyRef> Around;
             if (!CollectAreaTargets(Foot,LouderCm,TriggerBody,Applier.SourceEntity,Around,Error)
-                || !HitBagsInCircle(Foot,LouderCm,Blast,NowMs,Error)) { return false; }
+                || !HitBagsInCircle(Foot,LouderCm,OnCreations,NowMs,Error)) { return false; }
             for (const FLDCombatBodyRef& Ref : Around)
             {
                 if (Ref==Primary) { continue; }
@@ -493,7 +496,10 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
         break;
     }
     case ELDCombatReaction::Methane:
-        if (!ApplyElement(Target,ELDCombatElement::Fire,Applier,Terms.MethaneBurnStacks,HitId,NowMs,Error)) { return false; }
+        // The reaction's own fire lands directly: a rot kept by element_keep would otherwise react again (and be dropped by
+        // the reaction lock just set).
+        if (!LDCombatKeywords::ApplyBurn(Target.Burn,Layer,Terms.MethaneBurnStacks,NowMs,Keywords))
+        { Error=TEXT("A methane burn could not be applied with the approved burn terms."); return false; }
         break;
     default: break;
     }

@@ -463,25 +463,34 @@ void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
     }
 }
 
-void ALDCombatDirector::FollowAttachedCreations()
+bool ALDCombatDirector::FollowAttachedCreations(FString& Error)
 {
     // zone_attach (before the zones settle): a release's zones, bags and traps stick to the first body that touches one of
     // them, its owner too (a body the release strikes touches them first, OnRouteHit), and ride it while it lives.
     const auto Attaching=[](const TSharedPtr<FLDCombatCastLedger>& Ledger)
     { return Ledger.IsValid() && Ledger->Route(ELDDemoEffectOp::ZoneAttach)!=nullptr; };
-    // The nearest live body whose capsule reaches within ReachCm of Centre claims an unclaimed release.
-    const auto Claim=[this](FLDCombatCastLedger& Ledger, const FVector& Centre, double ReachCm)
+    // The nearest live body in sight whose capsule reaches within ReachCm of the creation claims an unclaimed release.
+    // NearestOf gives the creation's point nearest a foot: the gap is measured to it and sight is checked from it.
+    const auto ClaimBy=[this,&Error](FLDCombatCastLedger& Ledger, double ReachCm, const auto& NearestOf)
     {
-        if (Ledger.AttachTo.Victim.EntityId.IsValid()) { return; }
+        if (Ledger.AttachTo.Victim.EntityId.IsValid()) { return true; }
         double Best=TNumericLimits<double>::Max();
         for (const auto& Pair : Bodies)
         {
             const ALDCharacter* Actor=Pair.Key.Get();
             if (!Actor || Pair.Value.bPendingDeath) { continue; }
-            const double Gap=FVector::Dist2D(FootOf(*Actor),Centre)-Actor->GetCapsuleComponent()->GetScaledCapsuleRadius();
-            if (Gap<=ReachCm && Gap<Best) { Best=Gap; Ledger.AttachTo={Pair.Value.Victim,Pair.Value.Identity}; }
+            const FVector Foot=FootOf(*Actor);
+            const FVector Near=NearestOf(Foot);
+            const double Gap=FVector::Dist2D(Foot,Near)-Actor->GetCapsuleComponent()->GetScaledCapsuleRadius();
+            if (Gap>ReachCm || Gap>=Best) { continue; }
+            bool bSees=false;
+            if (!AreaSees(Near,Foot,bSees,Error)) { Error=TEXT("Creation attach: ")+Error; return false; }
+            if (bSees) { Best=Gap; Ledger.AttachTo={Pair.Value.Victim,Pair.Value.Identity}; }
         }
+        return true;
     };
+    const auto Claim=[&ClaimBy](FLDCombatCastLedger& Ledger, const FVector& Centre, double ReachCm)
+    { return ClaimBy(Ledger,ReachCm,[&Centre](const FVector&){ return Centre; }); };
     const auto Rider=[this](const FLDCombatCastLedger& Ledger) -> ALDCharacter*
     {
         if (!Ledger.AttachTo.Victim.EntityId.IsValid()) { return nullptr; }
@@ -492,7 +501,7 @@ void ALDCombatDirector::FollowAttachedCreations()
     for (FLDCombatZone& Zone : Zones)
     {
         if (!Zone.bAttach || !Attaching(Zone.CastLedger)) { continue; }
-        Claim(*Zone.CastLedger,Zone.CentreCm,Zone.RadiusCm);
+        if (!Claim(*Zone.CastLedger,Zone.CentreCm,Zone.RadiusCm)) { return false; }
         const ALDCharacter* On=Rider(*Zone.CastLedger);
         if (!On) { continue; }
         Zone.CentreCm=FootOf(*On);
@@ -504,7 +513,7 @@ void ALDCombatDirector::FollowAttachedCreations()
     for (FLDCombatGroundEffect& Trap : GroundEffects)
     {
         if (!Trap.bTrap || !Attaching(Trap.Payload.CastLedger)) { continue; }
-        Claim(*Trap.Payload.CastLedger,Trap.CentreCm,Trap.InnerRadiusCm);
+        if (!Claim(*Trap.Payload.CastLedger,Trap.CentreCm,Trap.InnerRadiusCm)) { return false; }
         if (const ALDCharacter* On=Rider(*Trap.Payload.CastLedger)) { Trap.CentreCm=FootOf(*On); }
     }
     // A tape rides with its middle on its rider's feet.
@@ -512,7 +521,15 @@ void ALDCombatDirector::FollowAttachedCreations()
     {
         if (!Attaching(Line.CastLedger)) { continue; }
         const FVector Middle=(Line.A+Line.B)*.5;
-        Claim(*Line.CastLedger,Middle,0.);
+        // A body touching the line anywhere along its length claims it.
+        const FVector A=Line.A,B=Line.B;
+        const auto OnLine=[&A,&B](const FVector& Foot)
+        {
+            const FVector Plan=FMath::ClosestPointOnSegment(FVector(Foot.X,Foot.Y,0),FVector(A.X,A.Y,0),FVector(B.X,B.Y,0));
+            const double T=FVector::Dist2D(A,B)>UE_KINDA_SMALL_NUMBER ? FVector::Dist2D(A,Plan)/FVector::Dist2D(A,B) : 0.;
+            return FMath::Lerp(A,B,T);
+        };
+        if (!ClaimBy(*Line.CastLedger,0.,OnLine)) { return false; }
         if (const ALDCharacter* On=Rider(*Line.CastLedger))
         {
             const FVector Shift=FootOf(*On)-Middle;
@@ -525,7 +542,7 @@ void ALDCombatDirector::FollowAttachedCreations()
     for (FLDCombatBag& Bag : Bags)
     {
         if (Bag.bEscort || !Attaching(Bag.Payload.CastLedger)) { continue; }
-        Claim(*Bag.Payload.CastLedger,Bag.CentreCm,Bag.BodyRadiusCm);
+        if (!Claim(*Bag.Payload.CastLedger,Bag.CentreCm,Bag.BodyRadiusCm)) { return false; }
         const ALDCharacter* On=Rider(*Bag.Payload.CastLedger);
         if (!On) { continue; }
         const FVector Foot=FootOf(*On);
@@ -537,6 +554,7 @@ void ALDCombatDirector::FollowAttachedCreations()
         bMoved=true;
     }
     if (bMoved) { ReshapeBagWalls(); }
+    return true;
 }
 
 void ALDCombatDirector::ReshapeBagWalls()

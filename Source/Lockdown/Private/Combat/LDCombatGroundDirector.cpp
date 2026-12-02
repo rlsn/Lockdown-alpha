@@ -390,7 +390,7 @@ bool ALDCombatDirector::RelocateNewestGround(const FLDBodyCombatState& GroundOwn
     if (Trap) { Trap->CentreCm=Foot; Trap->bRelocated=true; }
     if (Placed)
     {
-        Placed->CentreCm=FVector(Foot.X,Foot.Y,Placed->CentreCm.Z);
+        Placed->CentreCm=Foot;
         Placed->SlideLeftCm=0;
         Placed->bRelocated=true;
         if (ALDCombatBagBlocker* Blocker=Cast<ALDCombatBagBlocker>(Placed->Blocker.Get()))
