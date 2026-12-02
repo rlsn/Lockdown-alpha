@@ -245,6 +245,16 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             FOption& Option=Batch.Options.AddDefaulted_GetRef();
             Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Form=Face.Form;
             RingTarget(*Content,Build,*Progression,In.Keys,Id,Option.Target,Option.TargetHost);
+            if(Face.Form!=ELDCardForm::Build){Option.bFits=Option.TargetHost!=INDEX_NONE;continue;}
+            Option.Needs=LDHUD::CardNeeds(Content,Id);
+            const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,In.Stats,In.Keys);
+            const int32 Host=Option.TargetHost;
+            const LDHUD::FCraftSlotPreview* Row=Preview.Slots.FindByPredicate([Host](const LDHUD::FCraftSlotPreview& Each){return int32(Each.Slot)+1==Host;});
+            if(!Row){Row=Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit!=LDHUD::ECraftFit::Empty;});}
+            if(!Row){continue;}
+            Option.bFits=Row->Fit==LDHUD::ECraftFit::Fits;
+            if(Option.bFits){Option.Changes=Row->Changes;}
+            else{Option.Miss=FString::Printf(TEXT("%s %s"),*Row->Key,Row->Reason.IsEmpty()?*LDHUD::CraftFitText(Row->Fit):*Row->Reason);}
         }
     };
     if(Progression->bHasCardOffer){AddBatch(Progression->CardOffer);}

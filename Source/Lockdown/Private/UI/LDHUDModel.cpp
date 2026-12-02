@@ -3015,6 +3015,11 @@ FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card
     if(!Needs.IsEmpty()){Parts.Add(TEXT("需要 ")+Needs);}
     return FString::Join(Parts,TEXT(" · "));
 }
+FString LDHUD::CardNeeds(const FLDDemoContentDefinitions* Content,FName Card)
+{
+    const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
+    return Definition&&Definition->Form==ELDCardForm::Build?HudClauseNames(Definition->RequiresMask):FString();
+}
 FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,int32 Installed,int32 Capacity)
 {
     switch(Check.Fit)

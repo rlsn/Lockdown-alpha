@@ -112,6 +112,12 @@ namespace LDBuildRing
         // The suggested place's tag (Q, W, E or 体) and that host's index (INDEX_NONE: none takes it now).
         FString Target;
         int32 TargetHost=INDEX_NONE;
+        // A build card: the host terms it requires ("飞的"); the suggested row's changes when that row takes it, or why it
+        // does not ("缺少飞的"), or why no row does.
+        FString Needs;
+        bool bFits=false;
+        TArray<FString> Changes;
+        FString Miss;
     };
     // One banked card batch (the head first, then the banked ones in queue order): its source (Lv6, 击杀 …), its kind (牌 or
     // 构筑牌) and its options. Each is taken, rerolled or stashed on its own.

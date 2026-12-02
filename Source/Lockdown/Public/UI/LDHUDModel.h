@@ -976,6 +976,8 @@ namespace LDHUD
     // A build card's clause line: the host terms its own effects provide and the ones it requires ("提供 伤害、区域 · 需要 元素");
     // empty for any other card or one with neither.
     LOCKDOWN_API FString CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card);
+    // The host terms a build card requires ("飞的"); empty for any other card or one that requires none.
+    LOCKDOWN_API FString CardNeeds(const FLDDemoContentDefinitions* Content,FName Card);
     struct FCraftSlotPreview
     {
         uint8 Slot=0;

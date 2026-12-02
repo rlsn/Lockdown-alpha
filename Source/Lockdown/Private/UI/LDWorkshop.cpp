@@ -2507,17 +2507,59 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                 const bool bHot=Shown0==Each.Hit||(bDragging&&DraggedOption==Each.Hit);
                 if(bOpen)
                 {
-                    // An open batch: the number key (the batch 1/2/3 take), the tile with its target, the name and the effect.
-                    Glass::Panel(P,Each.Box,U,bHot?1.f:0.f,8.f);
-                    if(bFirst){P.Text(FString::FromInt(Each.Hit.Index+1),Each.Box.Min+FVector2D(10.f,6.f)*U,Face(EFace::Figure,18.f,F),Glass::Dim);}
-                    const float CX=float(Each.Box.GetCenter().X);
-                    PaintTile(P,BoxAt(FVector2D(CX-28.f*U,Each.Box.Min.Y+12.f*U),FVector2D(56.f,56.f)*U),Option.IconId,Option.Name,Option.Form,Option.Id,ETile::Plain,Option.Target,true);
-                    const float TextW=float(Each.Box.GetSize().X)-18.f*U;
-                    P.Text(OneLine(Option.Name,Face(EFace::Heavy,18.f,F),TextW),FVector2D(CX,Each.Box.Min.Y+78.f*U),Face(EFace::Heavy,18.f,F),Glass::Ice,FVector2D(.5,0.));
-                    float Y=Each.Box.Min.Y+103.f*U;
-                    for(const FString& Line:LDRingPaint::Wrap(Option.Text,Face(EFace::Regular,15.f,F),TextW,2))
+                    // An open batch: the left rule; the icon, the name and the number key (the batch 1/2/3 take); the card's one
+                    // sentence in bold; the foot with where it goes (the row's key and what it hooks onto there, or why it does
+                    // not fit) and the cost it adds on that row.
+                    const FBox2D& Box=Each.Box;
+                    Glass::Panel(P,Box,U,bHot?1.f:0.f,8.f);
+                    P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Min.Y+8.f*U),FVector2D(Box.Min.X+3.f*U,Box.Max.Y-8.f*U))),Glass::Ice);
+                    const float X0=float(Box.Min.X)+16.f*U,X1=float(Box.Max.X)-12.f*U,Y0=float(Box.Min.Y);
+                    PaintTile(P,BoxAt(FVector2D(X0,Y0+10.f*U),FVector2D(40.f,40.f)*U),Option.IconId,Option.Name,Option.Form,Option.Id,ETile::Plain);
+                    float NameR=X1;
+                    if(bFirst)
                     {
-                        P.Text(Line,FVector2D(CX,Y),Face(EFace::Regular,15.f,F),Glass::Mist,FVector2D(.5,0.));Y+=19.f*F;
+                        NameR-=float(P.Text(FString::FromInt(Each.Hit.Index+1),FVector2D(X1,Y0+30.f*U),Face(EFace::Figure,22.f,F),
+                            Glass::Ice.CopyWithNewOpacity(.55f),FVector2D(1.,.5)).X)+8.f*U;
+                    }
+                    const float NameX=X0+50.f*U;
+                    P.Text(OneLine(Option.Name,Face(EFace::Heavy,20.f,F),NameR-NameX),FVector2D(NameX,Y0+30.f*U),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(0.,.5));
+                    float Y=Y0+58.f*U;
+                    for(const FString& Line:LDRingPaint::Wrap(Option.Text,Face(EFace::Bold,17.f,F),X1-X0,2))
+                    {
+                        P.Text(Line,FVector2D(X0,Y),Face(EFace::Bold,17.f,F),Glass::Ice);Y+=24.f*F;
+                    }
+                    const float FootY=float(Box.Max.Y)-34.f*U,FY=FootY+17.f*U;
+                    P.Stroke({FVector2D(X0,FootY),FVector2D(X1,FootY)},1.f*U,Glass::Ice.CopyWithNewOpacity(.22f));
+                    // The cost: its label dim, its step in figures, at the right.
+                    float Right=X1;
+                    for(const FString& Change:Option.Changes)
+                    {
+                        if(!IsCost(Change)){continue;}
+                        const FString Step=StepOf(Change);
+                        FString Label,Value;
+                        if(!Step.Split(TEXT(" "),&Label,&Value,ESearchCase::CaseSensitive,ESearchDir::FromEnd)){Label.Reset();Value=Step;}
+                        Right-=float(P.Text(Value,FVector2D(Right,FY),Face(EFace::Figure,20.f,F),Glass::Ice,FVector2D(1.,.5)).X)+6.f*U;
+                        if(!Label.IsEmpty()){Right-=float(P.Text(Label,FVector2D(Right,FY),Face(EFace::Regular,14.f,F),Glass::Ice.CopyWithNewOpacity(.55f),FVector2D(1.,.5)).X)+10.f*U;}
+                        break;
+                    }
+                    float X=X0;
+                    if(Option.bFits&&!Option.Target.IsEmpty())
+                    {
+                        const FSlateFontInfo KeyFont=Face(EFace::Figure,20.f,F);
+                        const float KW=FMath::Max(24.f*U,WidthOf(Option.Target,KeyFont)+12.f*U);
+                        P.Fill(RectOf(BoxAt(FVector2D(X,FY-12.f*U),FVector2D(KW,24.f*U))),Glass::Ice);
+                        P.Text(Option.Target,FVector2D(X+KW*.5f,FY),KeyFont,FLinearColor(FColor(0x0A,0x0B,0x0D)),FVector2D(.5,.5));
+                        X+=KW+8.f*U;
+                        if(!Option.Needs.IsEmpty())
+                        {
+                            const FSlateFontInfo NeedFont=Face(EFace::Bold,14.f,F);
+                            P.Text(OneLine(TEXT("接上 ")+Option.Needs,NeedFont,Right-X),FVector2D(X,FY),NeedFont,Glass::Mist,FVector2D(0.,.5));
+                        }
+                    }
+                    else if(!Option.Miss.IsEmpty())
+                    {
+                        const FSlateFontInfo MissFont=Face(EFace::Bold,15.f,F);
+                        P.Text(OneLine(Option.Miss,MissFont,Right-X),FVector2D(X,FY),MissFont,Glass::Ember,FVector2D(0.,.5));
                     }
                 }
                 else
