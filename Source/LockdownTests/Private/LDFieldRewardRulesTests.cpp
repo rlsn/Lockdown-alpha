@@ -144,9 +144,13 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
     {
         return !Options.ContainsByPredicate([&](FName Id)
         {
+            const FLDDemoCardDefinition* Definition = Content.Cards.FindByPredicate(
+                [Id](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
+            if (!Definition) { return true; }
             FLDCardTarget Target;
             Target.Kind = ELDCardTargetKind::Skill;
             Target.Active = Host;
+            Target.Element = Definition->ChooseElements.IsEmpty() ? ELDDemoElement::None : Definition->ChooseElements[0];
             return LDProgression::CardTargetReason(Content, On, Id, Target) != ELDGrowthReason::None;
         });
     };

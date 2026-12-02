@@ -5691,6 +5691,7 @@ bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
     }
 
     // chain_bounce: an own bag nearer than any enemy takes the jump and goes off.
+    F.Place(Caster, 0, 0);
     Bags.Reset();
     FAccess::Tethers(*F.Driver).Reset();
     AddBag(Start + FVector(0, 300, 0));
