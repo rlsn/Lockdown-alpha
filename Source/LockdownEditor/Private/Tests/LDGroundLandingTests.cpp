@@ -117,6 +117,29 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A narrow prop on the route produces a swept detour toward the original goal"),
             LDPathSteering::TryBlockerDetour(Route, Index, *Body) && Route.Num() > 2 && Route.Last() == Requested
             && !LDPathSteering::Steering(Route, Index, *Body).IsNearlyZero());
+
+        // A lane the thinner contact capsule fits through but the body does not: a thin post on the route, a wall closing its
+        // left side and a wall 1 cm inside the body's width on its right. No detour fits, so none is taken; 3 cm wider, it is.
+        Pole->SetActorEnableCollision(false);
+        const FVector Foot = Body->GetNavAgentLocation();
+        const FVector Forward = (Requested - Foot).GetSafeNormal2D();
+        const FVector Left(-Forward.Y, Forward.X, 0.);
+        const double Radius = Capsule.GetCapsuleRadius();
+        const FVector Along = Foot + Forward * (Radius * 2.5) + FVector(0, 0, 120);
+        const FRotator Lane(0, Forward.Rotation().Yaw, 0);
+        auto* Post = SpawnBlock(Foot + Forward * (Radius * 2.) + FVector(0, 0, 120), FVector(8, 8, 120))->GetOwner();
+        auto* Closed = SpawnBlock(Along + Left * (Radius + 5. + 10.), FVector(Radius * 5.5, 10, 120))->GetOwner();
+        auto* Narrow = SpawnBlock(Along - Left * (Radius * 2.5 - 1. + 10.), FVector(Radius * 5.5, 10, 120))->GetOwner();
+        Closed->SetActorRotation(Lane);
+        Narrow->SetActorRotation(Lane);
+        ON_SCOPE_EXIT { Post->Destroy(); Closed->Destroy(); Narrow->Destroy(); };
+        TArray<FVector> Gap{Foot, Requested};
+        int32 GapIndex = 1;
+        TestFalse(TEXT("A detour lane narrower than the body is not taken"), LDPathSteering::TryBlockerDetour(Gap, GapIndex, *Body));
+        Narrow->SetActorLocation(Narrow->GetActorLocation() - Left * 3.);
+        Gap = {Foot, Requested};
+        GapIndex = 1;
+        TestTrue(TEXT("A detour lane as wide as the body is taken"), LDPathSteering::TryBlockerDetour(Gap, GapIndex, *Body));
     }
     {
         // A dash's corner turn (PlanDashLanding): a post the capsule only grazes, its centre line clear, turns the dash away
@@ -144,7 +167,8 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("A wall the dash's centre line meets obliquely keeps the aim: ") + Error, bPlanned &&
                 (End.IsNearlyZero() || FVector::DotProduct(End.GetSafeNormal2D(), Direction) > .99999));
         }
-    }    {
+    }
+    {
         FLDLegalGround Start;
         ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
         if (!TestTrue(TEXT("The body detour starts on legal ground"),

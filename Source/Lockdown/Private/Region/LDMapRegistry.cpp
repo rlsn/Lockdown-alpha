@@ -1050,15 +1050,16 @@ bool ULDMapRegistry::QueryCompletePath(const FLDWorldRevision& Expected, const F
     Candidate.World = WorldRevision;
     const auto& NativePoints = Result.Path->GetPathPoints();
     for (const FNavPathPoint& Point : NativePoints) { Candidate.Points.Add(Point.Location); }
-    // Recast gives an intermediate corner its polygon's height, which beside a steep ramp can float a metre off the walking
-    // surface. Steering takes a ramp corner as reached only near its height, so each corner goes onto the terrain surface at
-    // its XY (within a body height); a corner without one keeps Recast's height.
+    // Recast gives an intermediate corner its polygon's height, which beside a steep ramp can float a metre above the walking
+    // surface. Steering takes a ramp corner as reached only near its height, so each corner goes down onto the terrain surface
+    // under it (within a body height; from a step above it, so a canopy or roof over the route never takes it); a corner
+    // without one keeps Recast's height.
     const double CornerReach = Capsule.GetCapsuleHalfHeight() * 2.;
     for (int32 I = 1; I + 1 < Candidate.Points.Num(); ++I)
     {
         FVector& Corner = Candidate.Points[I];
         FHitResult Surface;
-        if (TraceGround(Corner + FVector(0, 0, CornerReach), Corner - FVector(0, 0, CornerReach), Surface))
+        if (TraceGround(Corner + FVector(0, 0, StepHeight), Corner - FVector(0, 0, CornerReach), Surface))
         { Corner.Z = Surface.ImpactPoint.Z; }
     }
     Candidate.StartProjectionCm = Candidate.Points[0] - CurrentFrom.SurfaceCm;

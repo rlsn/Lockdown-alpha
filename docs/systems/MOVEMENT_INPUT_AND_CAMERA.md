@@ -17,11 +17,11 @@
 - 方向、直线、扇形技能先与施法者脚底平面求交（`AimPointAtElevation`），射线近平行时才退到地形命中点；地面落点技能取真实可行走地面。
 - 订单绑定 `(Generation, ContenderId, Life, Sequence)`；单位目标失视野超过宽限立即终止追击，不暴露隐藏坐标。
 - 坡道拐点（`LDPathSteering::ShouldAdvanceCorner`）：有高差或站在斜面时，必须水平与垂直误差都够小才推进下一拐点，防止坡顶切角卡在挡墙上；身体高于拐点时不限垂直误差。
-  路线的中间拐点由 `ULDMapRegistry::QueryCompletePath` 放到该处地形表面（一个身高内）：Recast 给的多边形高度在陡坡旁可偏离一米，拐点悬空时身体永远判不到达而绕回去找它。
+  路线的中间拐点由 `ULDMapRegistry::QueryCompletePath` 从高出一个台阶处向下放到该处地形表面（一个身高内，不会被抬上路线上方的雨棚或屋顶）：Recast 给的多边形高度在陡坡旁可偏离一米，拐点悬空时身体永远判不到达而绕回去找它。
 - 静态道具或身体堵路时可在碰撞与地面检查通过后短程绕行（`TryBlockerDetour`）；身体被原生移动压进另一个身体一点点是常态，
-  所以检测与绕行的扫掠用比身体薄 `DetourContactSkinCm` 的胶囊，被两侧夹住时先后退再绕。站在导航网格外时沿检查通过的短路线回到同层网格。
+  所以检测与离开接触的第一段扫掠用比身体薄 `DetourContactSkinCm` 的胶囊，之后各段经过道具时须容下身体全宽；被两侧夹住时先后退再绕。站在导航网格外时沿检查通过的短路线回到同层网格。
 - 野怪（`ALDCampDirector::AdvanceMemberMotion`）沿路线行走时绕开前方的其他野怪（`AvoidVisibleBodies`，只读野怪自己），
-  停滞时先试一次 `TryBlockerDetour` 再放弃；被推到道具、台阶等非地形支撑上时像玩家一样先找回地形（`FindTerrainExit`）再规划。
+  追击时目标点被别的身体占住、自己已贴到它们（`BlockedAtHeldGoal`）就停下，阻挡不变不重新规划；停滞时先试一次 `TryBlockerDetour` 再放弃；被推到道具、台阶等非地形支撑上时像玩家一样先找回地形（`FindTerrainExit`）再规划。
 - 地面行走到达半径为 `GoalAcceptanceCm`（12 cm），停在点击点上而不是差一个身位。
 
 ## 位移

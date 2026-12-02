@@ -149,10 +149,15 @@ namespace LDPathSteering
         const double Past = Other ? 2. * (Radius + Other->GetScaledCapsuleRadius()) + Radius : Radius * 4.;
         const double Advance = FMath::Min(Distance, Blocker.Distance + Past);
         const FVector Rejoin = Foot + Forward * Advance;
-        const auto Clear = [&](const FVector& Start, const FVector& End)
+        // The departure leg starts in contact and takes the thinner capsule. Past props, which never give way, every later leg
+        // must fit the body's whole width (keeping the same lift off the floor, which the floor traces below follow); other
+        // bodies are pressed against as on the departure leg.
+        const FCollisionShape Whole = FCollisionShape::MakeCapsule(float(Radius), Shape.GetCapsuleHalfHeight());
+        const auto Clear = [&](const FVector& Start, const FVector& End, bool bDeparture)
         {
             FHitResult Hit;
-            if (LDNativeGround::Sweep(*World, Hit, Start + Height, End + Height, Shape, Query) || BodySweep(Hit, Start, End)) { return false; }
+            if (LDNativeGround::Sweep(*World, Hit, Start + Height, End + Height, bDeparture ? Shape : Whole, Query)
+                || BodySweep(Hit, Start, End)) { return false; }
             const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(Start, End) / Radius));
             for (int32 Step = 1; Step <= Steps; ++Step)
             {
@@ -173,7 +178,7 @@ namespace LDPathSteering
                 const FVector Offset = Left * (Side * Radius * Width);
                 const FVector Entry = Foot + Offset - Forward * (Radius * Back);
                 const FVector Exit = Rejoin + Offset;
-                if (Clear(Foot, Entry) && Clear(Entry, Exit) && Clear(Exit, Rejoin))
+                if (Clear(Foot, Entry, true) && Clear(Entry, Exit, false) && Clear(Exit, Rejoin, false))
                 {
                     const FVector Detour[] = {Foot, Entry, Exit, Rejoin};
                     Path.Insert(Detour, UE_ARRAY_COUNT(Detour), Index);

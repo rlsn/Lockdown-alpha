@@ -818,6 +818,12 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
                     DeadEnd(TEXT("no_progress"));
                     break;
                 }
+                // A chase held up by the group at its goal stays stopped until the group or the goal moves (AdvanceMemberMotion).
+                if (!bReturn && Self.Body && LDPathSteering::BlockedAtHeldGoal(*Self.Body, Goal))
+                {
+                    StopMotion(Entity);
+                    break;
+                }
                 if (Track.bActive && FVector::DistSquared2D(Track.Goal, Goal) <= FMath::Square(CampReplanShiftCm)) { break; }
                 if (bReturn && !Watch->MayPlan(Now)) { break; }
                 FMotion Planned;
