@@ -4976,7 +4976,7 @@ bool FLDCraftDamagePackageTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// One reflection mechanism (reflect_stance, bag_reflect): the flight becomes the reflector's (kills, assists, recap), keeps
+// One reflection mechanism (reflect_stance, a board): the flight becomes the reflector's (kills, assists, recap), keeps
 // 70% of its payload per reflection, may strike its first caster, takes no refund ledger, and turns at most twice.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatReflectFlightTest, "Lockdown.Rules.Combat.Flight.Reflect",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -5535,7 +5535,7 @@ void ReleaseBranches(ELDDemoEffectOp Op, TArray<int32>& Out)
     case EOp::Leap: Out.AddUnique(102); break;
     case EOp::Swap: Out.AddUnique(103); break;
     case EOp::Bag: Out.AddUnique(104); Out.AddUnique(106); break;
-    case EOp::BagReflect: case EOp::EscortBag: Out.AddUnique(104); break;
+    case EOp::EscortBag: Out.AddUnique(104); break;
     case EOp::ContactTrap: Out.AddUnique(105); Out.AddUnique(106); break;
     case EOp::ImpactMagic: case EOp::Demolish: Out.AddUnique(106); break;
     case EOp::Flight: case EOp::ProjectilePierce: case EOp::ProjectileReturn: case EOp::WallBounce: case EOp::ProjectileFan:
@@ -6193,6 +6193,18 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
             }
         });
         bGood &= TestTrue(TEXT("zone_attach: the zone follows its struck body"), bRides);
+    }
+    // 反弹板 (escort_bag): the board behind the caster turns enemy flights back.
+    {
+        bool bBoard = false;
+        Cast(TEXT("craft_q_self"), {TEXT("build_escort")}, [&](int32 Step)
+        {
+            if (Step == -1)
+            {
+                bBoard = FAccess::Bags(*F.Driver).ContainsByPredicate([](const FLDCombatBag& Bag) { return Bag.bEscort && Bag.bReflect; });
+            }
+        });
+        bGood &= TestTrue(TEXT("escort_bag: the release leaves a reflecting board"), bBoard);
     }
     // zone_attach on a self zone: its caster stands in it first, so it rides the caster.
     {

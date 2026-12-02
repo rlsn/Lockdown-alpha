@@ -124,7 +124,7 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Swap: case ELDDemoEffectOp::Cleanse:
     case ELDDemoEffectOp::HpDamage:
     case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
-    case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::DisplaceResist:
+    case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::DisplaceResist:
     case ELDDemoEffectOp::ZoneSteady: case ELDDemoEffectOp::Bleed: case ELDDemoEffectOp::ControlGuard:
     case ELDDemoEffectOp::AllIn: case ELDDemoEffectOp::SlideOn: case ELDDemoEffectOp::LockBreak:
     case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
@@ -174,9 +174,6 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
         return Mode==ELDDemoTargetMode::DirectionProjectile;
     case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
         return true;
-    // A reflecting bag stands where a bag does.
-    case ELDDemoEffectOp::BagReflect:
-        return Mode!=ELDDemoTargetMode::Unit;
     // A tether ties the one body a unit or a flight strikes first; a fan splits a flight.
     case ELDDemoEffectOp::Tether:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;

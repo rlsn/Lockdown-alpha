@@ -73,7 +73,7 @@ uint16 LDCastLook::ModuleOf(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::Shield: return Shield;
     case ELDDemoEffectOp::Heal: return Heal;
     case ELDDemoEffectOp::Swap: return Swap;
-    case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::BagReflect: return Reflect;
+    case ELDDemoEffectOp::ReflectStance: return Reflect;
     case ELDDemoEffectOp::ChainBounce: case ELDDemoEffectOp::WallBounce: return Bounce;
     case ELDDemoEffectOp::ProjectileReturn: return Return;
     case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Flight: return Pierce;

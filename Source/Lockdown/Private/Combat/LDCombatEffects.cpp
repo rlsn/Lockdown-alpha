@@ -922,7 +922,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             Finished.Add(Index);
             continue;
         }
-        // bag_reflect: a reflecting enemy bag turns the flight back as its owner's.
+        // A reflecting enemy bag (a board) turns the flight back as its owner's.
         if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && Bags[BagStruck].bReflect)
         {
             const FLDBodyCombatState* BagOwner=FindBody(Bags[BagStruck].Payload.SourceBody);

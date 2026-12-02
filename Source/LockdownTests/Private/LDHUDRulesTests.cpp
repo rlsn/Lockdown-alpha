@@ -2449,7 +2449,7 @@ bool FLDHUDCastLookTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("No accent without a main element"),LDObservation::IsElementsByte(uint8(1<<4)));
     // Every effect operation with a world look adds exactly its module; the numbers-only ones add none.
     const struct {ELDDemoEffectOp Op;uint16 Module;} Modules[]={
-        {ELDDemoEffectOp::Swap,LDCastLook::Swap},{ELDDemoEffectOp::ReflectStance,LDCastLook::Reflect},{ELDDemoEffectOp::BagReflect,LDCastLook::Reflect},
+        {ELDDemoEffectOp::Swap,LDCastLook::Swap},{ELDDemoEffectOp::ReflectStance,LDCastLook::Reflect},
         {ELDDemoEffectOp::ChainBounce,LDCastLook::Bounce},{ELDDemoEffectOp::WallBounce,LDCastLook::Bounce},{ELDDemoEffectOp::ProjectileReturn,LDCastLook::Return},
         {ELDDemoEffectOp::ProjectilePierce,LDCastLook::Pierce},{ELDDemoEffectOp::Flight,LDCastLook::Pierce},{ELDDemoEffectOp::Dash,LDCastLook::Dash},
         {ELDDemoEffectOp::DashBack,LDCastLook::Dash},{ELDDemoEffectOp::SelfBuff,LDCastLook::Buff},{ELDDemoEffectOp::Cleanse,LDCastLook::Buff},

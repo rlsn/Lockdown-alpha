@@ -448,6 +448,19 @@ bool ULDCharacterMovementComponent::IsDashing() const
     return const_cast<ULDCharacterMovementComponent*>(this)->GetRootMotionSource(LDCharacterMovementDetail::DashSourceName).IsValid();
 }
 
+bool ULDCharacterMovementComponent::KnockbackLeft(FVector& OutVelocity, double& OutSeconds) const
+{
+    if (!bKnockbackMotion) { return false; }
+    const TSharedPtr<FRootMotionSource> Source=const_cast<ULDCharacterMovementComponent*>(this)->GetRootMotionSource(
+        LDCharacterMovementDetail::DashSourceName);
+    // A push is always a constant force (ApplyDashRootMotion).
+    const auto* Push=Source.IsValid() ? static_cast<const FRootMotionSource_ConstantForce*>(Source.Get()) : nullptr;
+    if (!Push) { return false; }
+    OutVelocity=FVector(Push->Force.X,Push->Force.Y,0);
+    OutSeconds=double(Push->GetDuration()-Push->GetTime());
+    return OutSeconds>0 && !OutVelocity.IsNearlyZero();
+}
+
 void ULDCharacterMovementComponent::StopDemoDash()
 {
     RemoveRootMotionSource(LDCharacterMovementDetail::DashSourceName);

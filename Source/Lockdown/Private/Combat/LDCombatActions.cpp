@@ -2220,7 +2220,6 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::Flight:
         case ELDDemoEffectOp::ProjectileReturn:
         case ELDDemoEffectOp::WallBounce:
-        case ELDDemoEffectOp::BagReflect:
         case ELDDemoEffectOp::ZoneSteady:
         // Re-routing atoms: read by the carriers they re-route (zones, creations, flights, shields, hits, the recast key).
         case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:

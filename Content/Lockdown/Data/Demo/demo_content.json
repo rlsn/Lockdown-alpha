@@ -5632,34 +5632,6 @@
     {
       "effects": [
         {
-          "op": "bag_reflect",
-          "opcode": 297
-        },
-        {
-          "cooldown": {
-            "ms": 1000,
-            "unit": "ms"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_deflector",
-      "native_id": 364,
-      "requires": [
-        "bag"
-      ],
-      "stat": "stat_thick_skin",
-      "type": "modify",
-      "vocab": [
-        "ground",
-        "shield"
-      ]
-    },
-    {
-      "effects": [
-        {
           "op": "double_stall",
           "opcode": 240
         },
@@ -6937,15 +6909,6 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "build_deflector.description",
-      "description_text": "这个技能的书包把飞来的东西弹回去。",
-      "icon_id": "icon_build_deflector",
-      "id": "build_deflector",
-      "name_key": "build_deflector.name",
-      "name_text": "反弹板",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "build_demolish.description",
       "description_text": "拆掉敌人的书包、陷阱和区域。",
       "icon_id": "icon_build_demolish",
@@ -6992,11 +6955,11 @@
     },
     {
       "description_key": "build_escort.description",
-      "description_text": "身后跟一块挡板，挡住飞来的东西。",
+      "description_text": "身后跟一块板，把撞上来的东西弹回去。",
       "icon_id": "icon_build_escort",
       "id": "build_escort",
       "name_key": "build_escort.name",
-      "name_text": "随身挡板",
+      "name_text": "反弹板",
       "namespace": "DemoContent"
     },
     {

@@ -889,7 +889,8 @@ struct FLDCombatBag
     TWeakObjectPtr<AActor> Blocker;
     FGuid WallTo, WallKey;
     TWeakObjectPtr<AActor> WallBlocker;
-    // bag_reflect: an enemy flight that strikes this bag turns back as its owner's (ReflectFlight).
+    // A board (escort_bag): an enemy flight that strikes it turns back as its owner's (ReflectFlight), and a knocked body
+    // that runs into it is turned back for the rest of its push.
     bool bReflect=false;
     // Rule 2: its owner's own push slides the bag along SlideDir (SlideLeftCm still to go) at BagSlideCmPerSec, stopped by
     // static geometry; rule 3: it settles its release on each body it runs into (SlidePushed: once per slide).

@@ -119,7 +119,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_bulldozer", ELDDemoCardId, BuildBulldozer),
     DEMO_ID("cards", "build_bouncy", ELDDemoCardId, BuildBouncy),
     DEMO_ID("cards", "build_let_fly", ELDDemoCardId, BuildLetFly),
-    DEMO_ID("cards", "build_deflector", ELDDemoCardId, BuildDeflector),
     DEMO_ID("cards", "build_double_stall", ELDDemoCardId, BuildDoubleStall),
     DEMO_ID("cards", "build_hit_back", ELDDemoCardId, BuildHitBack),
     DEMO_ID("cards", "build_all_in", ELDDemoCardId, BuildAllIn),
@@ -308,7 +307,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "projectile_return", ELDDemoEffectOp, ProjectileReturn),
     DEMO_ID("effect_ops", "wall_bounce", ELDDemoEffectOp, WallBounce),
     DEMO_ID("effect_ops", "reflect_stance", ELDDemoEffectOp, ReflectStance),
-    DEMO_ID("effect_ops", "bag_reflect", ELDDemoEffectOp, BagReflect),
     DEMO_ID("effect_ops", "displace_resist", ELDDemoEffectOp, DisplaceResist),
     DEMO_ID("effect_ops", "zone_steady", ELDDemoEffectOp, ZoneSteady),
     DEMO_ID("effect_ops", "bleed", ELDDemoEffectOp, Bleed),
@@ -391,8 +389,8 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
         {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
         {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {338, 339}, {341, 341}, {344, 349}, {356, 356},
-        {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 385}, {392, 392}, {398, 398}};
-    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {302, 302}, {306, 306}, {316, 317}, {328, 328}};
+        {364, 364}, {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 385}, {392, 392}, {398, 398}};
+    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {297, 297}, {302, 302}, {306, 306}, {316, 317}, {328, 328}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
         {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("statuses"), RetiredStatuses},
@@ -1449,7 +1447,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::HitRefund) |
     OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::Flight) |
     OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce) | OpBit(ELDDemoEffectOp::ReflectStance) |
-    OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::ZoneSteady) |
+    OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::ZoneSteady) |
     OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn) |
     OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak) |
     // r2 card library atoms.
@@ -1473,7 +1471,7 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::DoubleStall)
     // Flight shape, return and wall bounces; a reflecting stance and bag; displacement resistance (a window, a zone).
     | OpBit(ELDDemoEffectOp::Flight) | OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce)
-    | OpBit(ELDDemoEffectOp::ReflectStance) | OpBit(ELDDemoEffectOp::BagReflect) | OpBit(ELDDemoEffectOp::DisplaceResist)
+    | OpBit(ELDDemoEffectOp::ReflectStance) | OpBit(ELDDemoEffectOp::DisplaceResist)
     | OpBit(ELDDemoEffectOp::ZoneSteady)
     // A build card's bleed; a control guard, an all-in payment, a slide after displacement and a lock break.
     | OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn)
@@ -2177,8 +2175,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
                 TEXT("a flight shape changes at least one term"))) { return false; }
         break;
     case ELDDemoEffectOp::ProjectileReturn:
-    case ELDDemoEffectOp::BagReflect:
-        // A flight that flies back to its caster at the end of its reach; a skill's bags that reflect enemy flights.
+        // A flight that flies back to its caster at the end of its reach.
         break;
     case ELDDemoEffectOp::WallBounce:
         // A flight that bounces off blocking geometry Count times (copies add).

@@ -123,9 +123,6 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         {
             // PlaceBag appends the new bag (after dropping the oldest at the cap) or fails.
             if (!PlaceBag(Body, Payload, *Bag, Spot, NowMs, Error)) { return false; }
-            FLDCombatBag& Placed=Bags.Last();
-            // bag_reflect: the skill's bag turns enemy flights back.
-            if (Op(Values, ELDDemoEffectOp::BagReflect)) { Placed.bReflect = true; }
         }
         bHandled=!bSelf;
         // A crafted skill may carry a trap or an impact beside its bag.

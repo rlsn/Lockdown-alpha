@@ -708,7 +708,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_turf"), true, true, true, true}, {TEXT("build_stance"), true, true, true, true},
         {TEXT("build_boomerang"), true, true, true, true}, {TEXT("build_bulldozer"), false, true, false, false},
         {TEXT("build_bouncy"), true, true, true, true}, {TEXT("build_let_fly"), true, true, true, true},
-        {TEXT("build_deflector"), true, true, false, true}, {TEXT("build_double_stall"), true, true, true, true},
+        {TEXT("build_double_stall"), true, true, true, true},
         {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true}};
     for (const FRow& Row : Rows)
     {
@@ -1459,7 +1459,6 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
             && LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, Op) && LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, Op)
             && LDSkillCraft::Delivers(ELDDemoTargetMode::Self, Op));
     }
-    TestFalse(TEXT("A reflecting bag never stands on a locked body"), LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::BagReflect));
     TestTrue(TEXT("Resistance rides every face"), LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::DisplaceResist)
         && LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::ZoneSteady));
     FLDDemoEffectDefinition Dozer = Row(ELDDemoEffectOp::Flight);

@@ -4604,31 +4604,6 @@
       ]
     },
     {
-      "id": "build_deflector",
-      "form": "build",
-      "stat": "stat_thick_skin",
-      "type": "modify",
-      "vocab": [
-        "ground",
-        "shield"
-      ],
-      "effects": [
-        {
-          "op": "bag_reflect"
-        },
-        {
-          "op": "craft_cost",
-          "cooldown": {
-            "unit": "s",
-            "value": 1
-          }
-        }
-      ],
-      "requires": [
-        "bag"
-      ]
-    },
-    {
       "id": "build_double_stall",
       "form": "build",
       "stat": "stat_brains",
@@ -8239,15 +8214,6 @@
       "icon_id": "icon_build_let_fly"
     },
     {
-      "id": "build_deflector",
-      "namespace": "DemoContent",
-      "name_key": "build_deflector.name",
-      "name_text": "反弹板",
-      "description_key": "build_deflector.description",
-      "description_text": "这个技能的书包把飞来的东西弹回去。",
-      "icon_id": "icon_build_deflector"
-    },
-    {
       "id": "build_double_stall",
       "namespace": "DemoContent",
       "name_key": "build_double_stall.name",
@@ -8395,9 +8361,9 @@
       "id": "build_escort",
       "namespace": "DemoContent",
       "name_key": "build_escort.name",
-      "name_text": "随身挡板",
+      "name_text": "反弹板",
       "description_key": "build_escort.description",
-      "description_text": "身后跟一块挡板，挡住飞来的东西。",
+      "description_text": "身后跟一块板，把撞上来的东西弹回去。",
       "icon_id": "icon_build_escort"
     },
     {

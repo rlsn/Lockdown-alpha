@@ -4174,7 +4174,7 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
 
     // Idle library cards: three that no skill takes (they need a bag or creation) are traded; two are sold in a rest, kept in
     // the death wait.
-    const TCHAR* NeedsBag[] = {TEXT("build_gang"), TEXT("build_deflector"), TEXT("build_unpack")};
+    const TCHAR* NeedsBag[] = {TEXT("build_gang"), TEXT("build_on_my_way"), TEXT("build_unpack")};
     FLDOpponentSelf Idle;
     Idle.Level = 5;
     Idle.CardCapacity = 9;

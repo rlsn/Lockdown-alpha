@@ -212,6 +212,24 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             if (!KeeperBody || !Keeper || KeeperBody->bPendingDeath) { Bag.ExpiresAtMs=FMath::Min(Bag.ExpiresAtMs,NowMs); continue; }
             Bag.CentreCm=FootOf(*Keeper)-Keeper->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(Bag.FollowAngleDeg,FVector::UpVector)*Bag.FollowCm;
             if (Blocker) { Blocker->Shape(Bag.CentreCm,FVector2D(1,0),Bag.BodyRadiusCm,Bag.BodyRadiusCm,ALDCombatBagBlocker::HeightCm); }
+            // A board turns a knocked body that runs into it back off its face for the rest of its push.
+            for (auto& Pair : Bodies)
+            {
+                ALDCharacter* Knocked=Pair.Key.Get();
+                if (!Bag.bReflect || !Knocked || Knocked==Keeper || Pair.Value.bPendingDeath) { continue; }
+                auto* Move=Cast<ULDCharacterMovementComponent>(Knocked->GetCharacterMovement());
+                FVector Velocity;
+                double Seconds=0;
+                if (!Move || !Move->KnockbackLeft(Velocity,Seconds)) { continue; }
+                const FVector Face=FVector(FootOf(*Knocked)-Bag.CentreCm).GetSafeNormal2D();
+                const double Reach=Bag.BodyRadiusCm+Knocked->GetCapsuleComponent()->GetScaledCapsuleRadius();
+                if (Face.IsNearlyZero() || FVector::Dist2D(FootOf(*Knocked),Bag.CentreCm)>Reach || FVector::DotProduct(Velocity,Face)>=0) { continue; }
+                const FVector Out=(Velocity-2.*FVector::DotProduct(Velocity,Face)*Face).GetSafeNormal2D();
+                const double Speed=Velocity.Size2D();
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_BOARD_REBOUND t=%lld board=%s body=%s cm=%.0f"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
+                    *LDLog::Id(Pair.Value.Victim.EntityId),Speed*Seconds);
+                if (!Move->StartDemoDash(Out,Speed*Seconds,Seconds,Error,true)) { return false; }
+            }
             continue;
         }
         if (Bag.SlideLeftCm<=0 || !World) { continue; }
@@ -465,7 +483,8 @@ bool ALDCombatDirector::PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombat
         Placed.bEscort=true;
         Placed.FollowCm=Behind;
         Placed.FollowAngleDeg=Angle;
-        // It stops flights (AdvanceProjectiles reads the bag), not bodies: its owner walks through it.
+        // It turns flights back (AdvanceProjectiles reads the bag), not bodies: its owner walks through it.
+        Placed.bReflect=true;
         if (AActor* Wall=Placed.Blocker.Get()) { Wall->SetActorEnableCollision(false); }
     }
     return true;
