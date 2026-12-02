@@ -1017,7 +1017,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             for(int32 Stat=0;Stat<Count;++Stat){Add(EHit::Stat,INDEX_NONE,Stat,BoxAt(FVector2D(LX+Stat*(W+WorkshopStatGap*U),StatTop*U),FVector2D(W,StatHeight*U)));}
         }
         // A block's card strip: the element cards and the build cards (the body's passives as one group), each a label with its
-        // copies then one tile per face; past what fits the last place is a +N chip that opens the detail. The previewed card
+        // copies then one tile per face; past what fits the last place is a +N chip that pages through the rest. The previewed card
         // takes the end of its group.
         const auto LayStrip=[&](int32 HostIndex,float X0,float X1,float Top)
         {
@@ -1070,11 +1070,19 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                 const bool bMore=Kept.Num()>Room[G];
                 if(bMore)
                 {
+                    // A window of the group's cards from the strip's page; the +N chip turns the page.
                     const bool bPreview=Kept.Last()==INDEX_NONE;
-                    Kept.SetNum(FMath::Max(1,Room[G]-1));
-                    if(bPreview){Kept.Last()=INDEX_NONE;}
+                    if(bPreview){Kept.Pop();}
+                    const int32 Window=FMath::Max(1,Room[G]-1-(bPreview?1:0));
+                    int32& From=StripFrom.FindOrAdd(HostIndex*2+G);
+                    if(From>=Kept.Num()){From=0;}
+                    const int32 Total=Kept.Num();
+                    Kept=TArray<int32>(Kept.GetData()+From,FMath::Min(Window,Total-From));
+                    if(bPreview){Kept.Add(INDEX_NONE);}
+                    S.Window[G]=Window;
                     S.Hidden[G]=Faces[G].Num()-Kept.Num();
                 }
+                else{StripFrom.Remove(HostIndex*2+G);}
                 for(const int32 Index:Kept)
                 {
                     const FBox2D Tile=BoxAt(FVector2D(X,Top),FVector2D(StripTile,StripTile)*U);
@@ -1762,7 +1770,7 @@ FReply ULDWorkshop::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPoi
     const FHit Hit=HitAt(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()));
     const bool bRight=Event.GetEffectingButton()==EKeys::RightMouseButton;
     // A press off the open tree only closes it (nothing is sent); the delivery chip toggles its own tree.
-    if(Tree.Kind!=FTree::EKind::None&&Hit.Kind!=EHit::Choice&&Hit.Kind!=EHit::Deliveries)
+    if(Tree.Kind!=FTree::EKind::None&&!KeepsTreeOpen(Hit.Kind))
     {
         CloseTree();
         return Hit.IsNone()?FReply::Unhandled():FReply::Handled();
@@ -1876,7 +1884,13 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         if(Hit.Index>=0&&Hit.Index<=int32(ETab::Shop)){SetTab(ETab(Hit.Index),true);LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);}
         return;
     case EHit::More:
-        // The cards past a strip's room are named by its hover card; a click does nothing.
+        // The next page of the group's cards (back to the first after the last), so every card can be dragged or taken off.
+        if(Layout.Strips.IsValidIndex(Hit.Host)&&Hit.Index>=0&&Hit.Index<2)
+        {
+            int32& From=StripFrom.FindOrAdd(Hit.Host*2+Hit.Index);
+            From+=FMath::Max(1,Layout.Strips[Hit.Host].Window[Hit.Index]);
+            LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+        }
         return;
     case EHit::Page:
         BatchPage=FMath::Clamp(BatchPage+Hit.Index,0,FMath::Max(0,BatchPages.Num()-1));TabAt=UiNow();AnimUntil=FMath::Max(AnimUntil,TabAt+TabTime);
@@ -2220,7 +2234,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             // The cards the strip had no room for, by name (copies as ×N).
             const FLayout::FStrip& Strip=Layout.Strips[Hit.Host];
-            Out.Name=FString::Printf(TEXT("还有 %d 张"),Strip.Hidden[Hit.Index]);
+            Out.Name=FString::Printf(TEXT("还有 %d 张 · 点击翻页"),Strip.Hidden[Hit.Index]);
             TSet<int32> Shown1;
             for(const FBoxHit& Each:Layout.Boxes){if(Each.Hit.Kind==EHit::Installed&&Each.Hit.Host==Hit.Host){Shown1.Add(Each.Hit.Index);}}
             for(int32 Index=0;Index<Ring.Hosts[Hit.Host].Cards.Num();++Index)

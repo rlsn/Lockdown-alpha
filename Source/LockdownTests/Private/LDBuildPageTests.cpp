@@ -190,6 +190,9 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
             const TArray<FString> TreeFaults=Page->LayoutProblems();
             TestTrue(At+TEXT(": the open delivery tree has no faults ")+FString::Join(TreeFaults,TEXT("; ")),TreeFaults.IsEmpty());
             TestTrue(At+TEXT(": the delivery tree ends with the 攻击/非攻击 node"),L.Tree.bIsValid&&Count(ULDWorkshop::EHit::Toggle)==1);
+            TestTrue(At+TEXT(": a press on the tree's nodes, the toggle or its icon keeps the tree for the click"),
+                ULDWorkshop::KeepsTreeOpen(ULDWorkshop::EHit::Choice)&&ULDWorkshop::KeepsTreeOpen(ULDWorkshop::EHit::Toggle)
+                &&ULDWorkshop::KeepsTreeOpen(ULDWorkshop::EHit::Deliveries)&&!ULDWorkshop::KeepsTreeOpen(ULDWorkshop::EHit::Row));
             Page->CloseTree();
         }
     }

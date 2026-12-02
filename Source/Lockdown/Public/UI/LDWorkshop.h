@@ -168,6 +168,7 @@ private:
             float LabelX[2]={0.f,0.f};
             int32 Copies[2]={0,0};
             int32 Hidden[2]={0,0};
+            int32 Window[2]={0,0};
             FBox2D More[2]={FBox2D(ForceInit),FBox2D(ForceInit)};
             float RuleX=0.f;
             FBox2D Preview=FBox2D(ForceInit);
@@ -204,6 +205,10 @@ private:
     // The batches' pages (first shown index of each) when even folded they do not fit, and the page shown.
     TArray<int32> BatchPages;
     int32 BatchPage=0;
+    // Each strip group's first shown card (key Host*2+group) when its cards do not fit: the +N chip pages through them.
+    TMap<int32,int32> StripFrom;
+    // A press on this part keeps an open tree (its nodes and the icon that opened it); any other press only closes it.
+    static bool KeepsTreeOpen(EHit Kind){return Kind==EHit::Choice||Kind==EHit::Toggle||Kind==EHit::Deliveries;}
     // The batch the player opened by its head last (it keeps its room when the others fold), and the batch keys 1/2/3 take:
     // the first shown open on the current page (INDEX_NONE: none).
     FGuid OpenedOffer;
