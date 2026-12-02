@@ -32,6 +32,7 @@
 #include "Combat/LDTacticalRules.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
+#include "Development/LDSkillGrowth.h"
 #include "Internationalization/StringTableCore.h"
 #include "Internationalization/StringTableRegistry.h"
 #include "Misc/AutomationTest.h"
@@ -964,6 +965,96 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     Wheel(Bar,CentreOf(Bar->CellBox(0)),1.f);
     TestTrue(TEXT("Wheel up over a band cell allocates that cell's stat, not the pinned hover"),
         Sent.Num()==4&&Only(Sent.Last(),ELDBuildCommandKind::AllocatePoints,0));
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCardFormulaTest,"Lockdown.Rules.HUDCardFormula",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
+{
+    // The hover card's live formulas over the approved catalog: a bleed card's total (level-grown base + AD share) with its
+    // ticks, doubled by a second copy and grown by level; the damage-to-shield cap from max HP; the burn layers; and a
+    // 非攻击 place that zeroes the damage as the server does.
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    // Round stats: 100 AD, 100 AP and 1000 max HP make each ratio's share its basis points in P2.
+    LDHUD::FCardStats L1;L1.Level=1;L1.ADP2=10000;L1.APP2=10000;L1.MaxHPP2=100000;L1.BonusMaxHPP2=0;L1.ResistP2=0;
+    LDHUD::FCardStats L10=L1;L10.Level=10;
+    const auto Whole=[](int64 P2){return FString::Printf(TEXT("%lld"),(P2+50)/100);};
+    const auto Find=[&](TFunctionRef<bool(const FLDDemoEffectDefinition&)> Match,const FLDDemoCardDefinition*& Card)
+    {
+        for(const FLDDemoCardDefinition& Each:Content.Cards)
+        {
+            for(const FLDDemoEffectDefinition& Effect:Each.Effects){if(Match(Effect)){Card=&Each;return;}}
+        }
+    };
+    const auto Grown=[&](const FLDDemoCardDefinition& Card,uint8 Level,ELDDemoEffectOp Op)
+    {
+        FLDDemoAbilityValues Values;Values.Effects=Card.Effects;
+        FLDDemoAbilityValues Out;
+        LDSkillGrowth::GrowValues(Values,Content.Parameters.SkillGrowthPerLevelBp,Level,Out);
+        for(const FLDDemoEffectDefinition& Effect:Out.Effects){if(Effect.GetOp()==Op){return Effect;}}
+        return FLDDemoEffectDefinition();
+    };
+    const auto Line=[](const LDHUD::FCardFormula& Formula,const TCHAR* Prefix)
+    {
+        for(const FString& Each:Formula.Lines){if(Each.StartsWith(Prefix)){return Each;}}
+        return FString();
+    };
+    // Bleed: total = base + AD share; ticks named; two copies add; level 10 grows the base.
+    const FLDDemoCardDefinition* BleedCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::Bleed&&E.ADRatioBp>0&&E.APRatioBp==0&&E.MaxHPRatioBp==0
+        &&E.ArmorRatioBp==0&&E.ResistRatioBp==0;},BleedCard);
+    if(TestNotNull(TEXT("The catalog has a bleed card scaled by AD alone"),BleedCard))
+    {
+        const FName Id(*BleedCard->Id);
+        for(const LDHUD::FCardStats& Stats:{L1,L10})
+        {
+            const FLDDemoEffectDefinition Bleed=Grown(*BleedCard,Stats.Level,ELDDemoEffectOp::Bleed);
+            const int64 Total=Bleed.BaseP2+Bleed.ADRatioBp;
+            const FString At=FString::Printf(TEXT("%s L%d"),*BleedCard->Id,int32(Stats.Level));
+            const LDHUD::FCardFormula One=LDHUD::CardFormula(&Content,Id,Stats,1);
+            const FString OneLine=Line(One,TEXT("流血总伤害 "));
+            TestTrue(At+TEXT(": one copy totals base + AD share: ")+OneLine,OneLine.StartsWith(FString(TEXT("流血总伤害 "))+Whole(Total)+TEXT(" = ")));
+            TestTrue(At+TEXT(": the line names the ticks"),OneLine.Contains(FString::Printf(TEXT("分 %d 跳"),Bleed.Count)));
+            TestTrue(At+TEXT(": one copy has no stack line"),One.Stack.IsEmpty());
+            const LDHUD::FCardFormula Two=LDHUD::CardFormula(&Content,Id,Stats,2);
+            const FString TwoLine=Line(Two,TEXT("流血总伤害 "));
+            TestTrue(At+TEXT(": two copies add: ")+TwoLine,TwoLine.StartsWith(FString(TEXT("流血总伤害 "))+Whole(2*Total)+TEXT(" = ")));
+            TestTrue(At+TEXT(": two copies say ×2 in effect"),Two.Stack.Contains(TEXT("×2"))&&Two.Stack.Contains(TEXT("生效中")));
+            const LDHUD::FCardFormula Off=LDHUD::CardFormula(&Content,Id,Stats,2,true);
+            TestTrue(At+TEXT(": a 非攻击 place shows no bleed number"),Line(Off,TEXT("流血总伤害")).IsEmpty());
+            TestTrue(At+TEXT(": a 非攻击 place says the damage does not apply"),
+                Off.Lines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("伤害不生效"));})&&!Off.Stack.Contains(TEXT("生效中")));
+        }
+        if(Content.Parameters.SkillGrowthPerLevelBp>0&&Grown(*BleedCard,1,ELDDemoEffectOp::Bleed).BaseP2>0)
+        {
+            TestNotEqual(TEXT("Level 10 grows the bleed total"),Line(LDHUD::CardFormula(&Content,Id,L1,1),TEXT("流血总伤害 ")),
+                Line(LDHUD::CardFormula(&Content,Id,L10,1),TEXT("流血总伤害 ")));
+        }
+    }
+    // Damage to shield: the cap is its share of max HP, doubled by a second copy.
+    const FLDDemoCardDefinition* ShieldCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::OverhealShield&&E.RatioBp>0;},ShieldCard);
+    if(TestNotNull(TEXT("The catalog has a damage-to-shield card"),ShieldCard))
+    {
+        const FLDDemoEffectDefinition Shield=Grown(*ShieldCard,1,ELDDemoEffectOp::OverhealShield);
+        for(const int32 Copies:{1,2})
+        {
+            const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ShieldCard->Id),L1,Copies),TEXT("转盾 "));
+            const int64 CapP2=10*int64(Copies)*Shield.SecondaryRatioBp;
+            TestTrue(FString::Printf(TEXT("%d copies: the cap is the max-HP share: %s"),Copies,*Text),
+                Text.Contains(FString(TEXT("上限 "))+Whole(CapP2)+TEXT(" = "))&&Text.Contains(TEXT("(1000)")));
+        }
+    }
+    // Burn: the layers a cast lays, added by copies.
+    const FLDDemoCardDefinition* BurnCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::Burn&&E.Count>0;},BurnCard);
+    if(TestNotNull(TEXT("The catalog has a burn card"),BurnCard))
+    {
+        const FLDDemoEffectDefinition Burn=Grown(*BurnCard,1,ELDDemoEffectOp::Burn);
+        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*BurnCard->Id),L1,2),TEXT("灼烧每层每秒 "));
+        TestTrue(TEXT("Two burn copies lay twice the layers: ")+Text,Text.Contains(FString::Printf(TEXT("· %d 层"),2*Burn.Count)));
+    }
     return true;
 }
 

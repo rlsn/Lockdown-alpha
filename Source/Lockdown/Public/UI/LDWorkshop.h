@@ -209,6 +209,8 @@ private:
     TMap<int32,int32> StripFrom;
     // A press on this part keeps an open tree (its nodes and the icon that opened it); any other press only closes it.
     static bool KeepsTreeOpen(EHit Kind){return Kind==EHit::Choice||Kind==EHit::Toggle||Kind==EHit::Deliveries;}
+    // A drag released or held over this part lands on its host's row (the skill icon is part of the row).
+    static bool IsRowTarget(EHit Kind){return Kind==EHit::Row||Kind==EHit::Installed||Kind==EHit::Deliveries;}
     // The batch the player opened by its head last (it keeps its room when the others fold), and the batch keys 1/2/3 take:
     // the first shown open on the current page (INDEX_NONE: none).
     FGuid OpenedOffer;

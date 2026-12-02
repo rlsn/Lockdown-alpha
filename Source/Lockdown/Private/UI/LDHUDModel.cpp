@@ -3036,7 +3036,7 @@ FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card
     if(!Needs.IsEmpty()){Parts.Add(TEXT("需要 ")+Needs);}
     return FString::Join(Parts,TEXT(" · "));
 }
-LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies)
+LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,bool bNonAttack)
 {
     FCardFormula Out;
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
@@ -3044,6 +3044,17 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
     FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;
     FLDDemoAbilityValues Grown;
     if(!LDSkillGrowth::GrowValues(Values,Content->Parameters.SkillGrowthPerLevelBp,Stats.Level,Grown)){return Out;}
+    // On a 非攻击 skill the card's damage rows are zeroed as the server does (ApplyNonAttack), so they show no number.
+    bool bDamageOff=false;
+    if(bNonAttack)
+    {
+        for(const FLDDemoEffectDefinition& Effect:Grown.Effects)
+        {
+            const ELDDemoEffectOp Op=Effect.GetOp();
+            bDamageOff|=Op==ELDDemoEffectOp::Damage||Op==ELDDemoEffectOp::ZoneDamage||Op==ELDDemoEffectOp::HpDamage||Op==ELDDemoEffectOp::Bleed;
+        }
+        LDSkillCraft::ApplyNonAttack(Content->Parameters.NonAttack,Grown);
+    }
     const int64 N=FMath::Max(1,Copies);
     const auto Term=[](int64 RatioBp,int64 StatP2){return RatioBp>0&&StatP2>0?StatP2/10000*RatioBp+StatP2%10000*RatioBp/10000:int64(0);};
     const auto Whole=[](int64 P2){return FString::Printf(TEXT("%lld"),(P2+50)/100);};
@@ -3111,9 +3122,11 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         default: break;
         }
     }
+    if(bDamageOff){Out.Lines.Add(TEXT("非攻击技能上：这张牌的伤害不生效"));}
     if(Copies>1)
     {
         Out.Stack=bAdds?FString::Printf(TEXT("叠加 ×%d：上面的数值已按 %d 份相加 · 生效中"),Copies,Copies)
+            :bDamageOff?FString::Printf(TEXT("叠加 ×%d · 非攻击下伤害不生效"),Copies)
             :FString::Printf(TEXT("叠加 ×%d · 生效中"),Copies);
     }
     return Out;
