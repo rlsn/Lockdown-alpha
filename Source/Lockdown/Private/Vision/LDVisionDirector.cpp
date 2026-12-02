@@ -21,7 +21,12 @@
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CountersTrace.h"
 #include "Core/LDTrace.h"
+
+// Coverage columns are filled one by one inside scans; these running totals attribute that work without a scope per column.
+TRACE_DECLARE_INT_COUNTER(LDVisionCoverageFills, TEXT("LDVision/CoverageFills"));
+TRACE_DECLARE_FLOAT_COUNTER(LDVisionCoverageFillMs, TEXT("LDVision/CoverageFillMs"));
 
 THIRD_PARTY_INCLUDES_START
 #include <openssl/sha.h>
@@ -295,6 +300,7 @@ void FLDSightGeometry::CellRange(const FVector2D& Low, const FVector2D& High, in
 
 void FLDSightGeometry::BuildGrid(bool bLazyCoverage)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDVision_BuildGrid);
     GridWidth = FMath::Max(1, FMath::CeilToInt32((Max.X - Min.X) / GridCellCm));
     GridHeight = FMath::Max(1, FMath::CeilToInt32((Max.Y - Min.Y) / GridCellCm));
     CellPolygons.Empty(); CellPolygons.SetNum(GridWidth * GridHeight);
@@ -325,6 +331,7 @@ void FLDSightGeometry::BuildGrid(bool bLazyCoverage)
     CachedCoverageColumns.Init(false, CoverageGround.Num());
     if (!bLazyCoverage)
     {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDVision_CoverageFill);
         for (int32 Index = 0; Index < CoverageGround.Num(); ++Index)
         { CacheCoverageGround(Index, CellCentre(Index)); }
     }
@@ -874,7 +881,16 @@ bool FLDSightGeometry::ContinueCoverage(FCoverageScan& Scan, double DeadlineSeco
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionCoverage);
     const double ReachSquared = FMath::Square(MaximumRadius());
-    int32 Visited = 0;
+    int32 Visited = 0, Fills = 0;
+    uint64 FillCycles = 0;
+    ON_SCOPE_EXIT
+    {
+        if (Fills > 0)
+        {
+            TRACE_COUNTER_ADD(LDVisionCoverageFills, Fills);
+            TRACE_COUNTER_ADD(LDVisionCoverageFillMs, FPlatformTime::ToMilliseconds64(FillCycles));
+        }
+    };
     while (Scan.Next.Y < Scan.Region.Max.Y)
     {
         if (DeadlineSeconds > 0. && Visited > 0 && (Visited % 16) == 0
@@ -885,7 +901,13 @@ bool FLDSightGeometry::ContinueCoverage(FCoverageScan& Scan, double DeadlineSeco
         { Scan.Next.X = Scan.Region.Min.X; ++Scan.Next.Y; }
         const FVector2D Centre = CellCentre(Index);
         if (FVector2D::DistSquared(FVector2D(Scan.Ground), Centre) > ReachSquared) { continue; }
-        if (!CachedCoverageColumns[Index]) { CacheCoverageGround(Index, Centre); }
+        if (!CachedCoverageColumns[Index])
+        {
+            const uint64 FillStart = FPlatformTime::Cycles64();
+            CacheCoverageGround(Index, Centre);
+            FillCycles += FPlatformTime::Cycles64() - FillStart;
+            ++Fills;
+        }
         for (const auto& Target : CoverageGround[Index])
         {
             if (TracePrepared(Scan.Ground, Target.Foot, Scan.Support, Target.Support) == ELDSightResult::Visible)
@@ -1462,7 +1484,10 @@ void ALDVisionDirector::EndMatch()
     }
     Observers.Reset();
     Content.Reset();
-    Sight = FLDSightGeometry();
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDVision_SightRelease);
+        Sight = FLDSightGeometry();
+    }
     ActiveMatch = FLDMatchContext();
     bSampled = false;
     bActive = false;

@@ -11,6 +11,7 @@
 #include "Development/LDProgressionRules.h"
 #include "Development/LDBreakoutPresets.h"
 #include "Vision/LDVisionDirector.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 // Unity builds merge translation units: every file-scope helper lives in this module-unique namespace.
 namespace LDOpponentPolicy::Detail
@@ -1622,6 +1623,7 @@ FLDOpponentRetryKey BuildKey(ELDOpponentBuildKind Kind)
 bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog, FLDOpponentPolicyState& State,
     FLDOpponentBuildIntent& Out)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_DecideBuild);
     const FLDOpponentSelf& Self = Frame.Self;
     if (Frame.bBuildChangeInFlight) { return false; }
     const int64 Now = Frame.Public.NowMs;
@@ -2711,6 +2713,7 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
 bool SelectDelivery(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, bool bAllowFill, bool bAllowSwap, uint8& OutSlot,
     FString& OutRow)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_SelectDelivery);
     OutSlot = 0;
     OutRow.Reset();
     const FLDDemoContentDefinitions& Content = Catalog.Get();
@@ -3174,6 +3177,7 @@ bool SelectCardInstall(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot
 
 bool SelectCardSwap(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, uint16& OutSerial)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_SelectCardSwap);
     if (Self.CardCapacity <= 0 || InstalledCards(Self, Catalog) < Self.CardCapacity) { return false; }
     double Lowest = TNumericLimits<double>::Max();
     for (const FLDOpponentCard& Owned : Self.Cards)
@@ -3200,6 +3204,7 @@ bool SelectCardSwap(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
 
 TArray<uint16> IdleCards(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_IdleCards);
     TArray<uint16> Out;
     const FLDDemoContentDefinitions& Content = Catalog.Get();
     for (const FLDOpponentCard& Owned : Self.Cards)

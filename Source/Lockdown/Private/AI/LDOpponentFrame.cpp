@@ -11,6 +11,7 @@
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDViewTypes.h"
 #include "World/LDCampLifecycle.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace LDOpponentFrame
 {
@@ -332,7 +333,11 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
     Values.Cards = MoveTemp(Installed);
     Values.NonAttackActives = MoveTemp(NonAttack);
     Values.CardGrowth = CardGrowth;
-    const auto Projection = LDAttributeProjection::Project(Values, Catalog);
+    const auto Projection = [&]()
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_Project);
+        return LDAttributeProjection::Project(Values, Catalog);
+    }();
     if (!Projection.IsSuccess()) { return Fail(Error, Projection.Error.Message); }
     Out.Attributes = Projection.Value->Final;
     Out.BuildRevision = Progression.BuildRevision;

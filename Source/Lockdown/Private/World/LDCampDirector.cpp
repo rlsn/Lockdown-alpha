@@ -16,6 +16,7 @@
 #include "Framework/LDGameMode.h"
 #include "Framework/LDMatchProviders.h"
 #include "Misc/ScopeExit.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Navigation/LDPathSteering.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
@@ -612,7 +613,12 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
         if (!Mates.IsEmpty()) { Input = LDPathSteering::AvoidVisibleBodies(Foot, Track.Points[Track.Index], Input, Radius, Mates); }
     }
     auto* Movement = CastChecked<ULDCharacterMovementComponent>(Body->GetCharacterMovement());
-    if (!Movement->AdvanceAuthorityMovement(Step, Ref, Input, Permit, Error)) { return false; }
+    if (Input.IsZero())
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_IdleCampMember);
+        if (!Movement->AdvanceAuthorityMovement(Step, Ref, Input, Permit, Error)) { return false; }
+    }
+    else if (!Movement->AdvanceAuthorityMovement(Step, Ref, Input, Permit, Error)) { return false; }
     if (!Track.bActive) { return true; }
     if (LDPathSteering::AtGoal(*Body, Track.Goal, CampGoalToleranceCm) || (Track.bChase && LDPathSteering::BlockedAtHeldGoal(*Body, Track.Goal)))
     {
