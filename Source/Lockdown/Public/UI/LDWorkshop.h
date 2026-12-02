@@ -105,6 +105,7 @@ public:
     void PinRing(bool bHeld,FVector2D LocalOrigin=FVector2D(-1.,-1.)){bPinnedRing=bHeld;PinnedRingOrigin=bHeld?LocalOrigin:FVector2D(-1.,-1.);}
     // The stat ring is up (its key held, or pinned): the camera wheel leaves the view alone while it is.
     bool IsRingActive() const;
+    void FinishStatAllocation(bool bCommit);
     // Probes (WITH_DEV_AUTOMATION_TESTS; nothing otherwise): the click a pointer press on that part makes.
     void ProbeClick(EHit Kind,int32 Host,int32 Index,bool bRight=false);
     bool SelectHand(int32 Index);

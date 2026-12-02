@@ -878,8 +878,8 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDStatWheelTest,"Lockdown.Rules.HUDStatWheel",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
 {
-    // The wheel over a stat: up adds a point, down takes one back (rest only). It targets the stat row of the open build
-    // page's stats page or the band cell under the wheel event itself, and a closed page takes nothing.
+    // The wheel targets the stat under the event. The ring stages its own points until release, while the build page
+    // and band keep their direct allocation and rest refund behavior.
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
@@ -902,7 +902,9 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     FLDProgressionView View;View.bValid=true;View.Generation=1;View.Life=1;View.Level=4;View.BuildRevision=3;View.UnspentPoints=3;
     for(const FLDDemoStatDefinition* Stat:Content.StatsInDesignOrder()){View.StatPoints.Add({FName(*Stat->Id),2});}
     TArray<FLDBuildCommand> Sent;
-    Bar->SubmitBuild=[&Sent](const FLDBuildCommand& Command,ELDGrowthReason& Reason){Sent.Add(Command);Reason=ELDGrowthReason::InvalidRequest;return uint64(0);};
+    bool bAccept=false;
+    Bar->SubmitBuild=[&](const FLDBuildCommand& Command,ELDGrowthReason& Reason)
+    {Sent.Add(Command);Reason=bAccept?ELDGrowthReason::None:ELDGrowthReason::InvalidRequest;return uint64(bAccept?1:0);};
     Bar->PeekRequestId=[](){return uint64(1);};
     Workshop->StatBar=Bar;
     ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Open;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
@@ -912,7 +914,7 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     const FGeometry Geometry=FGeometry::MakeRoot(FVector2D(1920,1080),FSlateLayoutTransform(1.f,Origin));
     const auto Frame=[&]()
     {
-        Bar->Present(&View,1,1,LDProgression::EMatchStage::Rest,ELDLifePhase::Alive,&Content,{},true);
+        Bar->Present(&View,1,View.Life,Input.Stage,ELDLifePhase::Alive,&Content,{},true);
         Workshop->Present(Input);
         Slate->SlatePrepass(1.f);
         FHittestGrid HitTest;FSlateWindowElementList Draw{TSharedPtr<SWindow>()};
@@ -953,19 +955,59 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     for(int32 Tick=0;Tick<5;++Tick){Frame();}
     Wheel(Workshop,Row1,1.f);Wheel(Workshop,Row2,-1.f);
     TestEqual(TEXT("A closed page sends nothing"),Sent.Num(),2);
-    // While holding C on the field, wheel up on a wedge allocates +1 and wheel down sends no invalid field refund.
+    Input.Stage=LDProgression::EMatchStage::Live;
+    bAccept=true;
     Workshop->PinRing(true,FVector2D(720.,480.));
     Frame();
     const float Mid=(Workshop->Layout.RingInner+Workshop->Layout.RingOuter)*.5f;
     const FVector2D Wedge1=Workshop->GetCachedGeometry().LocalToAbsolute(LDRingPaint::Polar(Workshop->Layout.RingCentre,Mid,72.f));
+    const FVector2D Wedge2=Workshop->GetCachedGeometry().LocalToAbsolute(LDRingPaint::Polar(Workshop->Layout.RingCentre,Mid,144.f));
     Wheel(Workshop,Wedge1,1.f);
-    TestTrue(TEXT("Wheel up over a field marking-menu wedge allocates that stat"),
-        Sent.Num()==3&&Only(Sent.Last(),ELDBuildCommandKind::AllocatePoints,1));
+    Wheel(Workshop,Wedge1,1.f);
+    Workshop->ProbeClick(ULDWorkshop::EHit::Stat,INDEX_NONE,2,false);
+    Bar->FlushNow();
+    TestTrue(TEXT("Clicks and wheel-up preview points without sending a command"),Sent.Num()==2
+        &&Workshop->View().Unspent==0&&Workshop->View().Stats[1].Points==4&&Workshop->View().Stats[2].Points==3);
     Wheel(Workshop,Wedge1,-1.f);
-    TestEqual(TEXT("Wheel down over a field marking-menu wedge sends no field refund"),Sent.Num(),3);
+    Wheel(Workshop,Wedge2,-1.f);Wheel(Workshop,Wedge2,-1.f);
+    TestTrue(TEXT("Wheel down only returns the staged points of the hovered stat"),Sent.Num()==2
+        &&Workshop->View().Unspent==2&&Workshop->View().Stats[1].Points==3&&Workshop->View().Stats[2].Points==2);
     Workshop->PinRing(false);
     Frame();
+    TestTrue(TEXT("Release sends one allocation for the points left in the draft"),
+        Sent.Num()==3&&Only(Sent.Last(),ELDBuildCommandKind::AllocatePoints,1));
+
+    Workshop->PinRing(true,FVector2D(720.,480.));
+    Frame();
+    Wheel(Workshop,Wedge1,-1.f);
+    Wheel(Workshop,Wedge1,1.f);
+    Wheel(Workshop,Wedge1,-1.f);Wheel(Workshop,Wedge1,-1.f);
+    TestTrue(TEXT("A new hold cannot undo a point already submitted before the receipt"),
+        Workshop->View().Stats[1].Points==3&&Workshop->View().Unspent==2);
+    Workshop->PinRing(false);
+    Frame();
+    TestEqual(TEXT("Releasing a fully undone draft sends no command"),Sent.Num(),3);
+
+    FLDSubmitResult Ack;
+    Ack.Generation=1;Ack.Family=ELDGrowthFamily::Build;Ack.RequestId=1;
+    Ack.Status=ELDAdmissionStatus::Final;Ack.bHasBuildReceipt=true;
+    Ack.BuildReceipt.Header.Outcome=ELDReceiptOutcome::Applied;
+    Ack.BuildReceipt.Header.Revisions.bHasBuild=true;Ack.BuildReceipt.Header.Revisions.BuildRevision=4;
+    Bar->HandleSubmit(Ack);
+    View.BuildRevision=4;View.StatPoints[1].Points=3;View.UnspentPoints=2;
+    Input.Stage=LDProgression::EMatchStage::Rest;
+    Workshop->PinRing(true,FVector2D(720.,480.));
+    Frame();
+    Wheel(Workshop,Wedge1,-1.f);
+    TestTrue(TEXT("The ring cannot undo committed points even in rest"),Workshop->View().Stats[1].Points==3&&Workshop->View().Unspent==2);
+    Wheel(Workshop,Wedge1,1.f);
+    ++View.Life;
+    Frame();
+    Workshop->PinRing(false);
+    Frame();
+    TestEqual(TEXT("A draft from an old life never submits"),Sent.Num(),3);
     // The band uses the cell beneath the wheel event.
+    bAccept=false;
     Bar->PinHover(2);Frame();
     TestEqual(TEXT("The pinned cell is the band's current hover"),Bar->HoverIndex(),2);
     Wheel(Bar,CentreOf(Bar->CellBox(0)),1.f);
