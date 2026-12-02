@@ -387,3 +387,73 @@ bool FLDRelativeHeightMap::RunTest(const FString& Parameters)
     TestEqual(TEXT("The rendered coverage includes the recorded shoulder cells"),CoveredShoulders,3);
     return true;
 }
+
+// PERF-01: the match's sight samples each coverage column on the first scan that reaches it. Such a sight answers every
+// scan bit for bit like one that sampled every column while it was built: on and under a bridge deck and beside a wall,
+// from the very first scan and again once warm.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLazyCoverageParity, "Lockdown.Rules.StaticScene.LazyCoverageParity",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDLazyCoverageParity::RunTest(const FString& Parameters)
+{
+    const auto Compare = [this](const TCHAR* Label, const FLDSightGeometry& Eager, const FLDSightGeometry& Lazy, const TArray<FVector>& Feet)
+    {
+        bool bGood = true;
+        int32 Covered = 0;
+        for (int32 Pass = 0; Pass < 2; ++Pass)
+        {
+            for (const FVector& Foot : Feet)
+            {
+                TArray<uint8> LazyBits, EagerBits;
+                Lazy.Coverage(Foot, LazyBits);
+                Eager.Coverage(Foot, EagerBits);
+                for (const uint8 Byte : EagerBits) { Covered += FPlatformMath::CountBits(Byte); }
+                if (LazyBits != EagerBits)
+                {
+                    bGood = false;
+                    AddError(FString::Printf(TEXT("%s: the %s scan from %s differs"), Label, Pass == 0 ? TEXT("first") : TEXT("warm"), *Foot.ToString()));
+                }
+            }
+        }
+        return TestTrue(FString::Printf(TEXT("%s scans cover ground (%d cells)"), Label, Covered), Covered > 0) && bGood;
+    };
+
+    auto* World = UEditorLoadingAndSavingUtils::NewBlankMap(false);
+    auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    if (!TestNotNull(TEXT("Native cube collision fixture"), Cube)) { UEditorLoadingAndSavingUtils::NewBlankMap(false); return false; }
+    const auto Place = [&](FVector At, FVector Scale, bool bTerrain)
+    {
+        auto* Actor = World->SpawnActor<AStaticMeshActor>();
+        auto* Part = Actor->GetStaticMeshComponent();
+        Part->SetStaticMesh(Cube); Part->SetCollisionProfileName(TEXT("BlockAll"));
+        if (bTerrain)
+        {
+            Actor->Tags.Add(LDDemoWorld::TerrainTag);
+            Part->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Ignore);
+        }
+        else { Part->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Block); }
+        Actor->SetActorScale3D(Scale); Actor->SetActorLocation(At);
+    };
+    Place(FVector(0,0,-50), FVector(100,100,1), true);
+    Place(FVector(850,0,275), FVector(4,8,.5), true);
+    Place(FVector(-300,600,125), FVector(1,4,2.5), false);
+    FLDDemoWorldGeometry Geometry;
+    Geometry.LevelStepCm = {50,1}; Geometry.SightSampleHeightCm = {120,1};
+    auto& Surface = Geometry.Surfaces.AddDefaulted_GetRef(); Surface.Id = TEXT("test_floor");
+    Surface.MinCm.X = {-5000,1}; Surface.MinCm.Y = {-5000,1};
+    Surface.MaxCm.X = {5000,1}; Surface.MaxCm.Y = {5000,1};
+    FLDDemoVisionRangeParameters Range;
+    Range.NeutralHeightCm={35,1}; Range.FullHeightCm={120,1};
+    Range.UphillRadiusBp=7500; Range.DownhillRadiusBp=12500;
+    FString Error;
+    LDDemoWorld::FTerrain Terrain;
+    FLDSightGeometry Eager, Lazy;
+    bool bGood = TestTrue(TEXT("The bridge scene's terrain builds"), Terrain.Build(Geometry, Error));
+    Terrain.BindScene(*World,FBox(FVector(-5000,-5000,-100),FVector(5000,5000,1500)));
+    bGood = bGood && TestTrue(TEXT("The bridge scene binds eagerly and lazily: ") + Error,
+        Eager.Build(Geometry,{TEXT("lazy_sight"),1,1},{1400,1},Range,Error,World,&Terrain,false)
+        && Lazy.Build(Geometry,{TEXT("lazy_sight"),1,1},{1400,1},Range,Error,World,&Terrain,true));
+    bGood = bGood && Compare(TEXT("Bridge scene"), Eager, Lazy, {FVector(900,0,300), FVector(900,0,0), FVector(0,0,0),
+        FVector(-700,300,0), FVector(1500,-400,0)});
+    UEditorLoadingAndSavingUtils::NewBlankMap(false);
+    return bGood;
+}

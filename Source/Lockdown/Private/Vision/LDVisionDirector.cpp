@@ -1448,7 +1448,9 @@ bool ALDVisionDirector::BeginMatch(const FLDMatchContext& InMatch, FString& Erro
         SightRadius.Numerator *= 10000 - Loaded->Get().Parameters.Daily.BlackoutVisionCutBp;
         SightRadius.Denominator *= 10000;
     }
-    if (!Prepared.Build(*Registry->GetGeometry(), Registry->Revision(), SightRadius, Loaded->Get().Parameters.VisionRange, Error, GetWorld())) { return false; }
+    // Coverage columns are sampled on their first scan (CacheCoverageGround), not all at once while the match starts.
+    if (!Prepared.Build(*Registry->GetGeometry(), Registry->Revision(), SightRadius, Loaded->Get().Parameters.VisionRange, Error, GetWorld(),
+        nullptr, true)) { return false; }
     int64 CampMembers = 0;
     FLDCampRoster CampRoster;
     if (!Core->IsVFXTestMode() && !LDCamp::BuildRoster(Loaded->Get(), *Registry->GetGeometry(), CampRoster, Error)) { return false; }

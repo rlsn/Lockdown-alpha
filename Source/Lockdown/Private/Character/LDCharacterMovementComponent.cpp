@@ -694,20 +694,55 @@ bool ULDCharacterMovementComponent::AdvanceAuthorityMovement(const FLDAuthorityS
     if (!Input.IsNearlyZero()) { CharacterOwner->SetActorRotation(FRotator(0,Input.Rotation().Yaw,0)); }
     FGuid Stream;
     const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
+    TSharedPtr<const FLDNativeMotionBatch> Batch;
+    bool bStationary=false;
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Begin);
-        if (!Registry || !Mode->ReadBodyMotionStream(Step.Match,Body,Stream,Error)
-            || !BeginNativeMotionCapture(Step,Body,Stream,Registry->Revision(),Error))
-        { return false; }
+        if (!Registry || !Mode->ReadBodyMotionStream(Step.Match,Body,Stream,Error)) { return false; }
     }
+    // A camp member left standing on unchanged static support takes the same stationary step PerformMovement would, and
+    // commits its zero-record batch without the capture shell. A refused check runs the whole capture below.
+    if (bStationaryAuthorityInput && Body.Victim.Kind==ELDVictimKind::CampMember && StationaryWorld==Registry->Revision()
+        && StationaryBody==Body && !CharacterOwner->bPressedJump
+#if WITH_DEV_AUTOMATION_TESTS
+        && !bDisableLightStationaryCommit
+#endif
+        )
     {
-        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Move);
-        ControlledCharacterMove(Input,float(Delta));
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_StationaryCommit);
+        // ControlledCharacterMove's own preamble; without a pressed jump it only reads the jump count.
+        CharacterOwner->CheckJumpInput(float(Delta));
+        Acceleration=ScaleInputAcceleration(ConstrainInputAcceleration(Input));
+        AnalogInputModifier=ComputeAnalogInputModifier();
+        TGuardValue<bool> NativeScope(bNativeIntegrationActive,true);
+        if (TryAdvanceStationaryMovement(float(Delta)))
+        {
+            ++AuthorityStationarySteps;
+            ++AuthorityIntegrationCount;
+            AuthorityIntegratedSeconds+=float(Delta);
+            if (!MakeStationaryMotionBatch(Step,Body,Stream,Registry->Revision(),Batch,Error)) { return false; }
+            bStationary=true;
+#if WITH_DEV_AUTOMATION_TESTS
+            ++LightStationaryCommits;
+#endif
+        }
+        // The same check would refuse again inside PerformMovement; the full integration runs.
+        else { bStationaryAuthorityInput=false; }
     }
-    TSharedPtr<const FLDNativeMotionBatch> Batch;
+    if (!bStationary)
     {
-        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Finish);
-        if (!FinishNativeMotionCapture(Batch,Error)) { return false; }
+        {
+            TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Begin);
+            if (!BeginNativeMotionCapture(Step,Body,Stream,Registry->Revision(),Error)) { return false; }
+        }
+        {
+            TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Move);
+            ControlledCharacterMove(Input,float(Delta));
+        }
+        {
+            TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Finish);
+            if (!FinishNativeMotionCapture(Batch,Error)) { return false; }
+        }
     }
     TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_Commit);
     if (AuthorityIntegrationCount!=Before+1 || CharacterOwner->GetActorLocation().ContainsNaN()

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AI/LDOpponentFrame.h"
 #include "AI/LDOpponentPolicy.h"
 #include "AI/LDOpponentRequests.h"
 #include "Combat/LDCombatTypes.h"
@@ -58,6 +59,23 @@ struct FLDOpponentRequestTally
     uint32 BodyRequests() const { return Orders + Stops + Actions; }
 };
 
+// The decision cadence of one adapter. Its first scheduled decision falls Slot/SlotCount of an interval after Start, so a full
+// room's adapters never all decide on the same authority step; each later one comes IntervalMs after the previous scheduled one
+// (a long frame decides once, never replaying the missed ones). Urge adds one decision at the next tick (a life change) without
+// moving that phase, so lives that change together never line the adapters up again.
+struct LOCKDOWN_API FLDOpponentDecisionClock
+{
+    void Start(int64 NowMs, int32 Slot, int32 SlotCount, int64 InIntervalMs);
+    void Urge() { bUrged = true; }
+    // True when a decision is due at NowMs; it then counts as taken.
+    bool Take(int64 NowMs);
+    int64 NextAtMs() const { return NextScheduledMs; }
+private:
+    int64 NextScheduledMs = 0;
+    int64 IntervalMs = 0;
+    bool bUrged = false;
+};
+
 // Server-only opponent adapter (docs/systems/OPPONENT_AI.md §3). It has no local player, connection, input or
 // UI. Each decision interval it reads only what the core and the domains publish for this contender, runs
 // the pure policy once and submits at most one body and one build request through the same server entries
@@ -69,8 +87,9 @@ class LOCKDOWN_API ALDOpponentController : public ALDPlayerController
     GENERATED_BODY()
 public:
     ALDOpponentController();
-    // Called once by the OpponentAI provider after the core registered this controller for a frozen slot.
-    bool BindRegisteredSelf(const FLDAIContenderBinding& InBinding, FString& Error);
+    // Called once by the OpponentAI provider after the core registered this controller for frozen roster slot RosterSlot of
+    // RosterSlots; the slot sets the phase of its decision clock.
+    bool BindRegisteredSelf(const FLDAIContenderBinding& InBinding, int32 RosterSlot, int32 RosterSlots, FString& Error);
     virtual void Tick(float DeltaSeconds) override;
     void HandleLifeCommitted(const FLDLifeNotice& Notice);
     void HandleMatchClosed(const FLDMatchClosed& Closed);
@@ -190,7 +209,9 @@ private:
     uint64 DirectSequence = 0;
     // Build request ids from 1, consumed only when the domain reserved the sequence.
     uint64 BuildRequestId = 1;
-    int64 NextDecisionAtMs = 0;
+    FLDOpponentDecisionClock DecisionClock;
+    // The own projected attributes of the last frame, reused while their projection inputs are unchanged.
+    mutable LDOpponentFrame::FOwnProjectionCache OwnProjection;
     int64 NextBodyRouteAtMs = 0;
     // A detour waypoint whose leg completed and that routing round the same body picks again: that leg completes at once,
     // so the walk goes on to its goal instead of detouring there again every order query.

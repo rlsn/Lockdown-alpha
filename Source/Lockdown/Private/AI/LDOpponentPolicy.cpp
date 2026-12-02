@@ -2149,6 +2149,195 @@ void FLDOpponentRetryLedger::RecordSuccess(const FLDOpponentRetryKey& Key)
     Entries.RemoveAll([&Key](const FEntry& Entry) { return Entry.Key == Key; });
 }
 
+namespace
+{
+// One Decide reuses EffectiveActive, BuildCardGain and SwapHostGain results: the build cards a decision weighs are scored
+// against the same few builds many times. A result is keyed by every build input its function reads and compared exactly
+// on a hash hit; the cache lives only for that call.
+namespace ScoreMemo
+{
+enum class EKind : uint8 { Active, CardGain, SwapGain };
+
+// The build one scoring call reads: the level, the Q/W/E skills (the compiled one alone for an active), the owned cards
+// (only the installed ones for an active), the scored card and the copy left out.
+struct FView
+{
+    EKind Kind = EKind::Active;
+    const FLDDemoContentSnapshot* Catalog = nullptr;
+    uint8 Level = 0;
+    TConstArrayView<FLDOpponentActive> Actives;
+    TConstArrayView<FLDOpponentCard> Cards;
+    bool bInstalledOnly = false;
+    const FString* Subject = nullptr;
+    uint16 IgnoreSerial = 0;
+};
+
+struct FKey
+{
+    EKind Kind = EKind::Active;
+    const FLDDemoContentSnapshot* Catalog = nullptr;
+    uint8 Level = 0;
+    TArray<FLDOpponentActive> Actives;
+    TArray<FLDOpponentCard> Cards;
+    FString Subject;
+    uint16 IgnoreSerial = 0;
+};
+
+bool SameString(const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); }
+
+bool SameActive(const FLDOpponentActive& A, const FLDOpponentActive& B)
+{
+    return A.Slot == B.Slot && A.bNonAttack == B.bNonAttack && SameString(A.DefinitionId, B.DefinitionId);
+}
+
+bool SameCard(const FLDOpponentCard& A, const FLDOpponentCard& B)
+{
+    return A.Serial == B.Serial && A.TargetKind == B.TargetKind && A.Element == B.Element
+        && SameString(A.DefinitionId, B.DefinitionId) && SameString(A.TargetActive, B.TargetActive);
+}
+
+bool Counts(const FView& View, const FLDOpponentCard& Card) { return !View.bInstalledOnly || Card.IsInstalled(); }
+
+uint32 Hash(const FView& View)
+{
+    uint32 Out = HashCombineFast(uint32(View.Kind), PointerHash(View.Catalog));
+    Out = HashCombineFast(Out, uint32(View.Level) | (uint32(View.IgnoreSerial) << 8));
+    if (View.Subject) { Out = HashCombineFast(Out, FCrc::StrCrc32(**View.Subject)); }
+    for (const FLDOpponentActive& Active : View.Actives)
+    {
+        Out = HashCombineFast(Out, HashCombineFast(FCrc::StrCrc32(*Active.DefinitionId),
+            uint32(Active.Slot) | (uint32(Active.bNonAttack) << 8)));
+    }
+    for (const FLDOpponentCard& Card : View.Cards)
+    {
+        if (!Counts(View, Card)) { continue; }
+        Out = HashCombineFast(Out, uint32(Card.Serial) | (uint32(Card.TargetKind) << 16) | (uint32(Card.Element) << 24));
+        Out = HashCombineFast(Out, HashCombineFast(FCrc::StrCrc32(*Card.DefinitionId), FCrc::StrCrc32(*Card.TargetActive)));
+    }
+    return Out;
+}
+
+bool Matches(const FKey& Key, const FView& View)
+{
+    if (Key.Kind != View.Kind || Key.Catalog != View.Catalog || Key.Level != View.Level || Key.IgnoreSerial != View.IgnoreSerial
+        || Key.Actives.Num() != View.Actives.Num() || !SameString(Key.Subject, View.Subject ? *View.Subject : FString()))
+    { return false; }
+    for (int32 Index = 0; Index < Key.Actives.Num(); ++Index)
+    {
+        if (!SameActive(Key.Actives[Index], View.Actives[Index])) { return false; }
+    }
+    int32 Matched = 0;
+    for (const FLDOpponentCard& Card : View.Cards)
+    {
+        if (!Counts(View, Card)) { continue; }
+        if (Matched >= Key.Cards.Num() || !SameCard(Key.Cards[Matched], Card)) { return false; }
+        ++Matched;
+    }
+    return Matched == Key.Cards.Num();
+}
+
+FKey MakeKey(const FView& View)
+{
+    FKey Key;
+    Key.Kind = View.Kind;
+    Key.Catalog = View.Catalog;
+    Key.Level = View.Level;
+    Key.Actives = TArray<FLDOpponentActive>(View.Actives);
+    for (const FLDOpponentCard& Card : View.Cards) { if (Counts(View, Card)) { Key.Cards.Add(Card); } }
+    if (View.Subject) { Key.Subject = *View.Subject; }
+    Key.IgnoreSerial = View.IgnoreSerial;
+    return Key;
+}
+
+// EffectiveActive's whole result: its return, Out and Error exactly as the computation left them (Error untouched or written).
+struct FActiveResult
+{
+    bool bOk = false;
+    FLDOpponentActiveTerms Terms;
+    bool bErrorWritten = false;
+    FString Error;
+};
+
+struct FCardGainResult
+{
+    bool bOk = false;
+    FLDCardTarget Host;
+    double Score = 0;
+};
+
+template <typename TResult>
+struct TStore
+{
+    struct FEntry
+    {
+        FKey Key;
+        TResult Result;
+    };
+    TArray<FEntry> Entries;
+    TMultiMap<uint32, int32> ByHash;
+
+    const TResult* Find(uint32 KeyHash, const FView& View) const
+    {
+        for (auto It = ByHash.CreateConstKeyIterator(KeyHash); It; ++It)
+        {
+            if (Matches(Entries[It.Value()].Key, View)) { return &Entries[It.Value()].Result; }
+        }
+        return nullptr;
+    }
+    void Add(uint32 KeyHash, const FView& View, TResult Result) { ByHash.Add(KeyHash, Entries.Add({MakeKey(View), MoveTemp(Result)})); }
+};
+
+struct FMemo
+{
+    TStore<FActiveResult> Actives;
+    TStore<FCardGainResult> CardGains;
+    TStore<double> SwapGains;
+    uint64 Hits = 0;
+};
+
+thread_local FMemo* Current = nullptr;
+#if WITH_DEV_AUTOMATION_TESTS
+thread_local bool bDisabled = false;
+thread_local uint64 TotalHits = 0;
+#endif
+
+// The memo of one Decide (or follow-up build); a nested one shares the outer call's.
+class FScope
+{
+public:
+    FScope()
+    {
+#if WITH_DEV_AUTOMATION_TESTS
+        if (bDisabled) { return; }
+#endif
+        if (!Current)
+        {
+            Owned.Emplace();
+            Current = Owned.GetPtrOrNull();
+        }
+    }
+    ~FScope()
+    {
+        if (!Owned.IsSet()) { return; }
+#if WITH_DEV_AUTOMATION_TESTS
+        TotalHits += Owned->Hits;
+#endif
+        Current = nullptr;
+    }
+    FScope(const FScope&) = delete;
+    FScope& operator=(const FScope&) = delete;
+private:
+    TOptional<FMemo> Owned;
+};
+}
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+LDOpponentPolicy::FScopedScoreMemoOff::FScopedScoreMemoOff() : bWasDisabled(ScoreMemo::bDisabled) { ScoreMemo::bDisabled = true; }
+LDOpponentPolicy::FScopedScoreMemoOff::~FScopedScoreMemoOff() { ScoreMemo::bDisabled = bWasDisabled; }
+uint64 LDOpponentPolicy::ScoreMemoHits() { return ScoreMemo::TotalHits; }
+#endif
+
 namespace LDOpponentPolicy
 {
 int64 RetaliationHits(int64 RetaliateFromMs, int64 DeathMs, int64 IntervalMs, int64 WindupMs)
@@ -2251,7 +2440,7 @@ FLDOpponentUsage AbilityUsage(const FLDDemoAbilityDefinition& Ability)
     return Usage;
 }
 
-bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active, const FLDDemoContentSnapshot& Catalog,
+static bool ComputeEffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active, const FLDDemoContentSnapshot& Catalog,
     FLDOpponentActiveTerms& Out, FString& Error)
 {
     Out = FLDOpponentActiveTerms();
@@ -2316,6 +2505,39 @@ bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Activ
         }
     }
     return true;
+}
+
+bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active, const FLDDemoContentSnapshot& Catalog,
+    FLDOpponentActiveTerms& Out, FString& Error)
+{
+    ScoreMemo::FMemo* Memo = ScoreMemo::Current;
+    if (!Memo) { return ComputeEffectiveActive(Self, Active, Catalog, Out, Error); }
+    ScoreMemo::FView View;
+    View.Kind = ScoreMemo::EKind::Active;
+    View.Catalog = &Catalog;
+    View.Level = Self.Level;
+    View.Actives = MakeArrayView(&Active, 1);
+    View.Cards = Self.Cards;
+    View.bInstalledOnly = true;
+    const uint32 KeyHash = ScoreMemo::Hash(View);
+    if (const ScoreMemo::FActiveResult* Hit = Memo->Actives.Find(KeyHash, View))
+    {
+        ++Memo->Hits;
+        Out = Hit->Terms;
+        if (Hit->bErrorWritten) { Error = Hit->Error; }
+        return Hit->bOk;
+    }
+    // A sentinel tells an Error the computation never wrote from one it wrote, whatever the caller passed in.
+    static const FString Unwritten(TEXT("<ld-score-memo-unwritten>"));
+    ScoreMemo::FActiveResult Result;
+    Result.Error = Unwritten;
+    Result.bOk = ComputeEffectiveActive(Self, Active, Catalog, Result.Terms, Result.Error);
+    Result.bErrorWritten = !ScoreMemo::SameString(Result.Error, Unwritten);
+    Out = Result.Terms;
+    if (Result.bErrorWritten) { Error = Result.Error; }
+    const bool bOk = Result.bOk;
+    Memo->Actives.Add(KeyHash, View, MoveTemp(Result));
+    return bOk;
 }
 
 bool AllocatePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, TArray<uint8>& Out, FString& Error, FName Goal)
@@ -2523,8 +2745,8 @@ bool Strengthens(const FLDDemoEffectDefinition& Before, const FLDDemoEffectDefin
 }
 }
 
-bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card, FLDCardTarget& OutHost,
-    double& OutScore, uint16 IgnoreSerial)
+static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
+    FLDCardTarget& OutHost, double& OutScore, uint16 IgnoreSerial)
 {
     OutHost = FLDCardTarget();
     OutScore = 0;
@@ -2607,7 +2829,36 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     return bFound;
 }
 
-double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card)
+bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card, FLDCardTarget& OutHost,
+    double& OutScore, uint16 IgnoreSerial)
+{
+    ScoreMemo::FMemo* Memo = ScoreMemo::Current;
+    if (!Memo) { return ComputeBuildCardGain(Self, Catalog, Card, OutHost, OutScore, IgnoreSerial); }
+    ScoreMemo::FView View;
+    View.Kind = ScoreMemo::EKind::CardGain;
+    View.Catalog = &Catalog;
+    View.Level = Self.Level;
+    View.Actives = Self.Actives;
+    View.Cards = Self.Cards;
+    View.Subject = &Card;
+    View.IgnoreSerial = IgnoreSerial;
+    const uint32 KeyHash = ScoreMemo::Hash(View);
+    if (const ScoreMemo::FCardGainResult* Hit = Memo->CardGains.Find(KeyHash, View))
+    {
+        ++Memo->Hits;
+        OutHost = Hit->Host;
+        OutScore = Hit->Score;
+        return Hit->bOk;
+    }
+    ScoreMemo::FCardGainResult Result;
+    Result.bOk = ComputeBuildCardGain(Self, Catalog, Card, Result.Host, Result.Score, IgnoreSerial);
+    OutHost = Result.Host;
+    OutScore = Result.Score;
+    Memo->CardGains.Add(KeyHash, View, Result);
+    return Result.bOk;
+}
+
+static double ComputeSwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card)
 {
     const FLDDemoContentDefinitions& Content = Catalog.Get();
     const FLDDemoCardDefinition* Definition = Content.Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Row) { return Row.Id == Card; });
@@ -2647,6 +2898,28 @@ double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
         }
     }
     return Best;
+}
+
+double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card)
+{
+    ScoreMemo::FMemo* Memo = ScoreMemo::Current;
+    if (!Memo) { return ComputeSwapHostGain(Self, Catalog, Card); }
+    ScoreMemo::FView View;
+    View.Kind = ScoreMemo::EKind::SwapGain;
+    View.Catalog = &Catalog;
+    View.Level = Self.Level;
+    View.Actives = Self.Actives;
+    View.Cards = Self.Cards;
+    View.Subject = &Card;
+    const uint32 KeyHash = ScoreMemo::Hash(View);
+    if (const double* Hit = Memo->SwapGains.Find(KeyHash, View))
+    {
+        ++Memo->Hits;
+        return *Hit;
+    }
+    const double Gain = ComputeSwapHostGain(Self, Catalog, Card);
+    Memo->SwapGains.Add(KeyHash, View, Gain);
+    return Gain;
 }
 
 bool HasCraftedDeliveries(const FLDDemoContentSnapshot& Catalog)
@@ -3267,6 +3540,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     FLDOpponentPolicyState& State)
 {
     using namespace Detail;
+    const ScoreMemo::FScope Memo;
     const auto& Self = Frame.Self;
     if (State.Generation != Frame.Generation)
     {
@@ -3661,6 +3935,7 @@ void RecordWalkAdmission(FLDOpponentPolicyState& State, const FLDOpponentRetryKe
 bool DecideFollowUpBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,
     FLDOpponentPolicyState& State, FLDOpponentBuildIntent& Out)
 {
+    const ScoreMemo::FScope Memo;
     return Detail::DecideBuild(Frame, Catalog, State, Out);
 }
 

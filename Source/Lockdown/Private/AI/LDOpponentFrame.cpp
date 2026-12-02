@@ -23,6 +23,44 @@ bool Fail(FString& Error, const FString& Message)
     return false;
 }
 
+bool SameName(FName A, FName B) { return A.IsEqual(B, ENameCase::CaseSensitive); }
+
+bool SameBonuses(const TArray<FLDDemoStatBonus>& A, const TArray<FLDDemoStatBonus>& B)
+{
+    if (A.Num() != B.Num()) { return false; }
+    for (int32 Index = 0; Index < A.Num(); ++Index)
+    {
+        if (A[Index].Stat != B[Index].Stat || A[Index].Amount != B[Index].Amount || A[Index].Cm.Numerator != B[Index].Cm.Numerator
+            || A[Index].Cm.Denominator != B[Index].Cm.Denominator) { return false; }
+    }
+    return true;
+}
+
+// Every input LDAttributeProjection::Project reads, compared exactly.
+bool SameProjectionInputs(const FLDAttributeBuildValues& A, const FLDAttributeBuildValues& B)
+{
+    if (A.Level != B.Level || A.StatPoints.Num() != B.StatPoints.Num() || A.Cards.Num() != B.Cards.Num()
+        || A.NonAttackActives.Num() != B.NonAttackActives.Num() || !SameBonuses(A.CardGrowth, B.CardGrowth)
+        || !SameBonuses(A.DevBonuses, B.DevBonuses)) { return false; }
+    for (int32 Index = 0; Index < A.StatPoints.Num(); ++Index)
+    {
+        if (A.StatPoints[Index].Points != B.StatPoints[Index].Points
+            || !A.StatPoints[Index].StatId.Equals(B.StatPoints[Index].StatId, ESearchCase::CaseSensitive)) { return false; }
+    }
+    for (int32 Index = 0; Index < A.Cards.Num(); ++Index)
+    {
+        const FLDInstalledCardValue& X = A.Cards[Index];
+        const FLDInstalledCardValue& Y = B.Cards[Index];
+        if (X.Serial != Y.Serial || X.TargetKind != Y.TargetKind || X.Element != Y.Element || !SameName(X.CardId, Y.CardId)
+            || !SameName(X.Active, Y.Active)) { return false; }
+    }
+    for (int32 Index = 0; Index < A.NonAttackActives.Num(); ++Index)
+    {
+        if (!SameName(A.NonAttackActives[Index], B.NonAttackActives[Index])) { return false; }
+    }
+    return true;
+}
+
 bool SourceSlot(ELDCombatEntry Entry, ELDOpponentSourceSlot& Out)
 {
     switch (Entry)
@@ -276,7 +314,7 @@ bool ReadObservedUnits(const FLDWorldView& View, uint32 MatchGeneration, const F
 }
 
 bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoStatBonus>& CardGrowth,
-    const FLDDemoContentSnapshot& Catalog, FLDOpponentSelf& Out, FString& Error)
+    const FLDDemoContentSnapshot& Catalog, FLDOpponentSelf& Out, FString& Error, FOwnProjectionCache* Cache)
 {
     using namespace Detail;
     if (!Progression.bValid || Progression.Level == 0)
@@ -333,13 +371,26 @@ bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoSta
     Values.Cards = MoveTemp(Installed);
     Values.NonAttackActives = MoveTemp(NonAttack);
     Values.CardGrowth = CardGrowth;
-    const auto Projection = [&]()
+    if (Cache && Cache->Catalog == &Catalog && Cache->Values.IsSet() && Detail::SameProjectionInputs(*Cache->Values, Values))
     {
-        TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_Project);
-        return LDAttributeProjection::Project(Values, Catalog);
-    }();
-    if (!Projection.IsSuccess()) { return Fail(Error, Projection.Error.Message); }
-    Out.Attributes = Projection.Value->Final;
+        Out.Attributes = Cache->Final;
+    }
+    else
+    {
+        const auto Projection = [&]()
+        {
+            TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_Project);
+            return LDAttributeProjection::Project(Values, Catalog);
+        }();
+        if (!Projection.IsSuccess()) { return Fail(Error, Projection.Error.Message); }
+        Out.Attributes = Projection.Value->Final;
+        if (Cache)
+        {
+            Cache->Catalog = &Catalog;
+            Cache->Values = MoveTemp(Values);
+            Cache->Final = Out.Attributes;
+        }
+    }
     Out.BuildRevision = Progression.BuildRevision;
     Out.Level = Progression.Level;
     Out.UnspentPoints = Progression.UnspentPoints;

@@ -77,7 +77,7 @@ FLDMatchProviderHooks MakeOpponentHooks()
                 return false;
             }
             // A failed bind aborts the start; MatchReset then retires every adapter of this match.
-            if (!Opponent->BindRegisteredSelf(Result.Binding, Error)) { return false; }
+            if (!Opponent->BindRegisteredSelf(Result.Binding, Slot, Start.AISlots.Num(), Error)) { return false; }
         }
         return true;
     };
@@ -130,7 +130,24 @@ ALDOpponentController::ALDOpponentController()
     PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 }
 
-bool ALDOpponentController::BindRegisteredSelf(const FLDAIContenderBinding& InBinding, FString& Error)
+void FLDOpponentDecisionClock::Start(int64 NowMs, int32 Slot, int32 SlotCount, int64 InIntervalMs)
+{
+    IntervalMs = FMath::Max<int64>(InIntervalMs, 1);
+    const int64 Phase = SlotCount > 0 ? IntervalMs * FMath::Clamp(Slot, 0, SlotCount - 1) / SlotCount : 0;
+    NextScheduledMs = NowMs + Phase;
+    bUrged = false;
+}
+
+bool FLDOpponentDecisionClock::Take(int64 NowMs)
+{
+    const bool bScheduled = NowMs >= NextScheduledMs;
+    if (!bScheduled && !bUrged) { return false; }
+    bUrged = false;
+    if (bScheduled) { NextScheduledMs = NowMs + IntervalMs; }
+    return true;
+}
+
+bool ALDOpponentController::BindRegisteredSelf(const FLDAIContenderBinding& InBinding, int32 RosterSlot, int32 RosterSlots, FString& Error)
 {
     UWorld* World = GetWorld();
     ALDGameMode* Mode = World ? World->GetAuthGameMode<ALDGameMode>() : nullptr;
@@ -168,6 +185,7 @@ bool ALDOpponentController::BindRegisteredSelf(const FLDAIContenderBinding& InBi
     Binding = InBinding;
     Content = MoveTemp(Snapshot);
     POIs = MoveTemp(Places);
+    DecisionClock.Start(Mode->GetAuthorityNowMs(), RosterSlot, RosterSlots, Content->Get().Parameters.AI.DecisionIntervalMs);
 #if WITH_DEV_AUTOMATION_TESTS
     Evaluation = LDEvaluationProfiles::Find(Binding.GetContender());
     if (Evaluation)
@@ -208,7 +226,7 @@ void ALDOpponentController::HandleLifeCommitted(const FLDLifeNotice& Notice)
     }
     // Joining, death, respawn and leave end every body-scoped request; the next decision reads the new life.
     ForgetBodyWork();
-    NextDecisionAtMs = 0;
+    DecisionClock.Urge();
 }
 
 void ALDOpponentController::HandleMatchClosed(const FLDMatchClosed& Closed)
@@ -408,14 +426,13 @@ void ALDOpponentController::Tick(float DeltaSeconds)
     }
     const int64 NowMs = Mode->GetAuthorityNowMs();
 #if WITH_DEV_AUTOMATION_TESTS
-    if (NowMs < NextDecisionAtMs && Evaluation && Evaluation->Profile.WarningReactMs >= 0 && EvaluationWarningDue(*Mode, NowMs))
+    if (NowMs < DecisionClock.NextAtMs() && Evaluation && Evaluation->Profile.WarningReactMs >= 0 && EvaluationWarningDue(*Mode, NowMs))
     {
-        NextDecisionAtMs = NowMs;
+        DecisionClock.Urge();
     }
 #endif
-    if (NowMs < NextDecisionAtMs) { return; }
     // A long frame plans once on the latest publication; missed decisions are never replayed.
-    NextDecisionAtMs = NowMs + Content->Get().Parameters.AI.DecisionIntervalMs;
+    if (!DecisionClock.Take(NowMs)) { return; }
     FReads Reads;
     FLDOpponentDecisionFrame Frame;
     FString Problem;
@@ -624,7 +641,7 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     }
     const FLDGrowthOwnerView& Growth = Own.Growth;
     if (Growth.Generation != Generation || Reads.Combat.Generation != Generation
-        || !LD_TRACED(LDAI_FrameOwnBuild, LDOpponentFrame::ReadOwnBuild(Growth.Progression, Reads.Combat.CardGrowth, *Content, Me, Error)))
+        || !LD_TRACED(LDAI_FrameOwnBuild, LDOpponentFrame::ReadOwnBuild(Growth.Progression, Reads.Combat.CardGrowth, *Content, Me, Error, &OwnProjection)))
     {
         if (Error.IsEmpty()) { Error = TEXT("The own growth publication is not of this match."); }
         return false;

@@ -11,6 +11,9 @@
 
 ## 策略要点
 
+- **决策节奏**：每个 AI 每 `AI.DecisionIntervalMs` 决策一次。首个排定的决策按名册槽位推迟该间隔的“槽位 / 槽数”（`FLDOpponentDecisionClock`），
+  满房 7 个 AI 不在同一权威步决策；加入、死亡、复活与离开另外立即决策一次，不改各自的相位。
+  单次 `Decide` 内按构筑内容复用 `EffectiveActive`、`BuildCardGain`、`SwapHostGain` 的结果，结果与逐次计算逐位一致。
 - **构筑只在休息与阵亡等待**（与玩家同一闸门）。AI 从不按具体技能 id 判断：槽位条款由 `EffectiveActive` 给出，与战斗 `ActiveOf` 同起点，经 `CompileCardActive` 叠上本人全部牌。
 - **卡面**：`DeliveryScore` 只看本人构筑牌，槽上牌的倾向（`CardLean`：区域、书包、陷阱偏投掷，弹道形状偏方向，护盾、治疗、增益、位移偏自身，
   控制与单体偏锁定）也计分，两张同向的牌才足以换；牌库里的牌只在新卡面提供它要的词条时才算能救活；至少高出 1 分才换，每个休息窗与每个野外段至多一次（`DeliverySwapRest`），不会来回切。
