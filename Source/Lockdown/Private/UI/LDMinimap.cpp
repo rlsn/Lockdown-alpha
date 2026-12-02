@@ -1263,9 +1263,17 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         if((Own.Pacing.ZoneContestMask&(1u<<Turf.Index))!=0){Lines(6,Circle(Turf.CentreCm,Turf.RadiusCm,32),OwnZoneInk,1.5f);}
                         if(Turf.Owner.IsValid()){Disc(6,Spot(Turf.CentreCm),12.f,Ink);Disc(7,Spot(Turf.CentreCm),9.f,ULDHumanoidVisualComponent::ContenderTint(Turf.OwnerPresentation));}
                     }
+                    // Match point: someone one delivery from the win carries an emblem now, so every gate pulses gold.
+                    const bool bMatchPoint=LDHUD::MatchPointCarrier(Match).IsValid();
+                    const float GatePulse=float(FMath::Fmod(FPlatformTime::Seconds()*1.2,1.));
                     for(const FLDDeliveryGateView& Gate:Match.Gates)
                     {
                         FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),Circle(Gate.CentreCm,Gate.RadiusCm,24),ESlateDrawEffect::None,FLinearColor(.95f,.95f,.95f,.95f),2.f,4.f);
+                        if(bMatchPoint)
+                        {
+                            Lines(6,Circle(Gate.CentreCm,Gate.RadiusCm,24),FLinearColor(1.f,.80f,.20f,.95f),3.f);
+                            Lines(6,Circle(Gate.CentreCm,Gate.RadiusCm*(1.f+.9f*GatePulse),24),FLinearColor(1.f,.80f,.20f,.8f*(1.f-GatePulse)),2.f);
+                        }
                     }
                     const FLinearColor Gold(1.f,.80f,.20f);
                     for(const FLDEmblemView& Emblem:Match.Emblems)
@@ -1376,6 +1384,18 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 {
                     const FVector2f At=Spot(Own.Pacing.SpawnCandidateCm[Index]);
                     const bool bChosen=Index==Choice.Chosen;
+                    // The spawn button under the pointer: a widening white ring around its candidate.
+                    if(PC->HUDUI&&PC->HUDUI->HoveredSpawnCandidate()==Index)
+                    {
+                        const float Ring=float(LDMinimap::SpawnBadgeRadius)+4.f+12.f*HaloPhase;
+                        TArray<FVector2f> Hover;Hover.Reserve(25);
+                        for(int32 Step=0;Step<=24;++Step)
+                        {
+                            const float Angle=float(UE_DOUBLE_TWO_PI*Step/24.);
+                            Hover.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*Ring);
+                        }
+                        Lines(14,Hover,FLinearColor::White.CopyWithNewOpacity(1.f-.7f*HaloPhase),3.f);
+                    }
                     if(bChosen)
                     {
                         const float HaloRadius=float(LDMinimap::SpawnBadgeRadius)+10.f*HaloPhase;

@@ -328,8 +328,8 @@ inline FString EmblemMinted(const FString& Owner,TCHAR Turf){return FString::Pri
 inline FString EmblemPicked(const FString& Carrier){return Carrier+TEXT(" 捡起了徽章");}
 inline FString EmblemDropped(const FString& Carrier){return Carrier+TEXT(" 掉了徽章");}
 inline FString EmblemDelivered(const FString& Carrier,int32 Score,int32 Win){return FString::Printf(TEXT("%s 交付徽章 %d/%d"),*Carrier,Score,Win);}
-// One delivery from the win: everyone hears it once (the own line reads "你").
-inline FString MatchPoint(const FString& Who){return FString::Printf(TEXT("赛点！%s 再交 1 枚徽章就赢"),*Who);}
+// One delivery from the win with an emblem in hand: everyone hears it once per pickup (the own line reads "你").
+inline FString MatchPoint(const FString& Who){return FString::Printf(TEXT("赛点！%s 带着徽章去投递口"),*Who);}
 inline constexpr TCHAR GuardPaused[]=TEXT("有人进圈，守护冻结");
 inline constexpr TCHAR GuardAway[]=TEXT("守擂者不在圈内，守护暂停");
 inline FString Besiege(const FString& Owner){return FString(TEXT("下一步：去围攻 "))+Owner+TEXT("，或者去地盘改漆");}

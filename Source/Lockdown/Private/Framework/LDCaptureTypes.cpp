@@ -2,6 +2,7 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDGrowthProtocol.h"
 #include "Combat/LDAttributeProjection.h"
+#include "Combat/LDCombatElements.h"
 
 namespace
 {
@@ -334,6 +335,8 @@ bool LDCapture::ValidateKillFeed(const FLDKillFeedView& View, FString& Error, bo
             || (Notice.Cause == ELDKillCause::Contender) != Notice.Killer.IsValid() || Notice.Killer == Notice.Victim
             || (Notice.Cause != ELDKillCause::Contender && !Notice.Assisters.IsEmpty())
             || Notice.CreatureName.Len()>80
+            || (Notice.Cause != ELDKillCause::Contender && (Notice.Source.Kind != ELDCombatSourceKind::None || Notice.Reaction != 0))
+            || Notice.Reaction >= LDCombatReactionCount
             || Notice.Assisters.Num() > LDMatchLifecycle::RosterLimit(bVFXTest) - 2)
         { return FailCaptureView(Error, TEXT("Invalid kill notice.")); }
         for (int32 Index = 0; Index < Notice.Assisters.Num(); ++Index)

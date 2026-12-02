@@ -282,7 +282,8 @@ namespace LDHUD
     // Cause line of the own death banner: the newest public notice of this generation naming the player as the victim at or
     // after NotBeforeMs (when the life that died was first seen alive, so an older death is never shown). Killers come from
     // the public roster and camp tiers from approved display text; empty while no such notice is known.
-    LOCKDOWN_API FString DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FGuid& Self,int64 NotBeforeMs,const FLDLobbyView& Lobby,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName);
+    // A contender's kill also names the killer's fatal skill and the reaction it set off when the notice carries them.
+    LOCKDOWN_API FString DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FGuid& Self,int64 NotBeforeMs,const FLDLobbyView& Lobby,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const FLDDemoContentDefinitions* Content=nullptr);
     LOCKDOWN_API FString ResultHeadline(const FLDResultView& Result,const FString& WinnerName);
     struct FResultRowView
     {
@@ -299,6 +300,8 @@ namespace LDHUD
     // rounded up. A basic reads 普攻 and the innate dash 冲刺; abilities, components and final mods read their approved
     // display name.
     LOCKDOWN_API FString DamageSourceName(const FLDDemoContentDefinitions* Content,const FLDCombatSourceRef& Source);
+    // The source's icon id: its content display row's icon, the dash icon, or empty (a plain basic attack, other sources).
+    LOCKDOWN_API FString DamageSourceIcon(const FLDDemoContentDefinitions* Content,const FLDCombatSourceRef& Source);
     // One node of a death recap row drawn as an icon chain. Attacker and Setter show Glyph on a chip with Text beside it;
     // Source and State show the imported IconId (Glyph on a plain square when it has none); Reaction, Amount, Tag and Rest
     // are short text chips. Name is the node's full name for hover text. Link says what is drawn before the node: an arrow
@@ -419,7 +422,11 @@ namespace LDHUD
         float OwnProgress=-1.f;
         // The own progress is a channel a hard control breaks (a spray or the delivery; not a guard).
         bool bOwnChannel=false;
+        // Match point: the seat one delivery from the win that carries an emblem now (its plate glows gold); INDEX_NONE when none.
+        int32 MatchPointSeat=INDEX_NONE;
     };
+    // The contender one delivery from the win who carries an emblem now (public scores and carriers); invalid when none.
+    LOCKDOWN_API FGuid MatchPointCarrier(const FLDPublicMatchView& Public);
     LOCKDOWN_API FTurfBarView TurfBar(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<int32(const FGuid&)> SeatOf,bool bClock,int64 NowMs);
 
     // The band's four slots: the Q/W/E actives and the D dash.
@@ -732,9 +739,8 @@ namespace LDHUD
         TArray<FString> Keywords;
         // The popup's category line: "普攻 · 触发 · +1 体格".
         FString KindLine;
-        // The stat one installed copy adds a point to, and its icon.
+        // The stat one installed copy adds a point to (drawn with LDRingPaint::StatGlyph).
         FString StatId;
-        FString StatIconId;
         ELDCardForm Form=ELDCardForm::Body;
         ELDCardType Type=ELDCardType::Trigger;
         // Installing it asks for an element first (Y25).
@@ -743,9 +749,8 @@ namespace LDHUD
         bool bKnown=false;
     };
     LOCKDOWN_API FCardFaceView CardFace(FName DefinitionId,const FLDDemoContentDefinitions* Content,const FCardStats& Stats);
-    // The stat id ("stat_physique") one installed copy of a card adds a point to, and that stat's icon; empty when unknown.
+    // The stat id ("stat_physique") one installed copy of a card adds a point to; empty when unknown.
     LOCKDOWN_API FString CardStatId(const FLDDemoContentDefinitions* Content,FName KeyOrId);
-    LOCKDOWN_API FString CardStatIconId(const FLDDemoContentDefinitions* Content,FName KeyOrId);
 
     // The card storage (APP_SPEC §7): the owned cards not installed, and the equipped columns Q, W and E by server slot,
     // 冲刺(D) and 本体 (which carries the basic attack); each installed card sits in the column of its target. Copies of one
@@ -1192,8 +1197,9 @@ namespace LDHUD
     LOCKDOWN_API FString CombatReceiptNotice(const FLDCombatActionReceipt& Receipt);
     // The same execution failure for the pressed Q/W/D slot, which already names its entry: the reason only. Empty for
     // other entries and for anything CombatReceiptNotice would not report as a failure. A control refusal names the own
-    // controlling status when Statuses carries one ("沉默中，无法使用").
-    LOCKDOWN_API FString CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt,TConstArrayView<FLDCombatStatusView> Statuses={});
+    // status that blocks the slot's gates (ControlMask, ELDCombatControlBlock bits; 0: cast for Q/W/E, displacement for the
+    // dash) when Statuses carries one ("沉默中，无法使用").
+    LOCKDOWN_API FString CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt,TConstArrayView<FLDCombatStatusView> Statuses={},uint8 ControlMask=0);
     // The toast line for every own receipt that arrived since the last frame, oldest first: each distinct notice once, in
     // arrival order. Receipts of another match or life tell nothing; the lost protection is told once per life revision.
     LOCKDOWN_API FString CombatReceiptsNotice(const TArray<FLDCombatActionReceipt>& Arrived,uint32 Match,uint32 Life,uint64& ToldProtectionLifeRevision);
@@ -1266,7 +1272,7 @@ namespace LDHUD
         uint8 MarkerSegment=0;
         // A public death notice, drawn as the lower third killer plate · cause · victim plate: the seats (SeatOf, -1 for
         // none), the public roster names and, for a death no contender owned, the camp or creature that caused it
-        // (KillerLabel). The notice carries no skill, so the middle cell names the cause kind only.
+        // (KillerLabel).
         bool bKill=false;
         ELDKillCause Cause=ELDKillCause::Unowned;
         int32 KillerSeat=INDEX_NONE;
@@ -1274,6 +1280,11 @@ namespace LDHUD
         FString KillerName;
         FString VictimName;
         int32 Assists=0;
+        // A contender's kill: the icon and name of the killer's fatal skill (empty when it has none) and the reaction it set
+        // off (ELDCombatReaction, 0 none); the cause cell shows the icon and the reaction's name.
+        FString SourceIcon;
+        FString SourceName;
+        uint8 Reaction=0;
         int32 DepartureSeat=INDEX_NONE;
         // A Turf Rush emblem line, drawn as the actor's plate and name, then the event's glyphs: Minted the turf's letter
         // into the emblem, Picked and Dropped the emblem (struck through when dropped), Delivered the emblem and the score
@@ -1327,6 +1338,7 @@ namespace LDHUD
         // Turf Rush as last observed: each emblem's carrier (invalid on the ground) and every delivered score.
         TMap<uint64,FGuid> EmblemCarriers;
         TMap<FGuid,int32> TurfScores;
+        FGuid MatchPointWas;
         // The guard as last observed: frozen progress, or a running guard (GuardDueAtMs set).
         int64 GuardKeptMs=0;
         int64 GuardDueAtMs=0;

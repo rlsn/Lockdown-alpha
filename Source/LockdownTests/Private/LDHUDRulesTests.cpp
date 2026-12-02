@@ -574,10 +574,16 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
         {return Line.Emblem==LDHUD::FEventLine::EEmblem::Picked&&Line.EmblemSeat==1&&!Line.bSelf;}));
     FLDPublicMatchView Point=Picked;Point.Scores=Scores(2,2,0);
     In.Public=&Point;In.LocalSeconds=5.;Feed.Observe(In);
-    TestEqual(TEXT("Reaching one delivery from the win calls the match point once, for that contender only"),
+    const LDHUD::FEventLine* PointLine=Feed.Lines().FindByPredicate([](const LDHUD::FEventLine& Line){return Line.Text.StartsWith(TEXT("赛点"));});
+    TestEqual(TEXT("A rival one delivery from the win with an emblem in hand calls the match point once"),
         Feed.Lines().FilterByPredicate([](const LDHUD::FEventLine& Line){return Line.Text.StartsWith(TEXT("赛点"));}).Num(),1);
-    TestTrue(TEXT("The own match point reads as the own line"),Feed.Lines().ContainsByPredicate([](const LDHUD::FEventLine& Line)
-        {return Line.Text==LDTerms::MatchPoint(TEXT("你"))&&Line.bSelf;}));
+    TestEqual(TEXT("The match point names the carrier"),PointLine?PointLine->Text:FString(),LDTerms::MatchPoint(TEXT("某人 2")));
+    TestTrue(TEXT("The match point is not the own seat at the same score without an emblem"),PointLine&&!PointLine->bSelf);
+    const LDHUD::FTurfBarView PointBar=LDHUD::TurfBar(Point,Self,SeatOf,true,2000);
+    TestTrue(TEXT("The turf bar shows the match-point carrier beside the own score with its plate lit"),
+        PointBar.MatchPointSeat==1&&PointBar.LeaderSeat==1&&PointBar.LeaderScore==2);
+    FLDPublicMatchView Empty=Fallen;Empty.Scores=Scores(2,2,0);
+    TestFalse(TEXT("One delivery from the win without an emblem in hand is no match point"),LDHUD::MatchPointCarrier(Empty).IsValid());
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDPublicMatchTest,"Lockdown.Rules.HUDPublicMatch",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -785,18 +791,18 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
     Stat.Stat=ELDDemoBonusStat::AttackSpeedBonusRatio;Stat.Amount=1000;
     TestEqualSensitive(TEXT("Ratio stats are basis points"),LDHUD::StatLine(Stat),FString(LDTerms::AttackSpeed)+TEXT(" +10%"));
     Stat.Stat=ELDDemoBonusStat::AttackRangeCmFlat;Stat.Amount=0;Stat.Cm.Numerator=40;Stat.Cm.Denominator=1;
-    TestEqualSensitive(TEXT("Range bonuses are centimetres"),LDHUD::StatLine(Stat),FString(TEXT("攻击距离 +40 厘米")));
+    TestEqualSensitive(TEXT("Range bonuses read in metres"),LDHUD::StatLine(Stat),FString(TEXT("攻击距离 +0.4 米")));
     FLDDemoEffectDefinition Damage;Damage.Opcode=uint8(ELDDemoEffectOp::Damage);Damage.BaseP2=10000;Damage.ADRatioBp=8000;Damage.APRatioBp=6500;
     TestEqualSensitive(TEXT("Damage uses the approved term and its AD and AP scaling"),LDHUD::EffectLine(Damage),FString::Printf(TEXT("%s 100 + 80%%%s + 65%%%s"),LDTerms::Damage,LDTerms::AttackDamage,LDTerms::AbilityPower));
     FLDDemoEffectDefinition Daze;Daze.Opcode=uint8(ELDDemoEffectOp::Stun);Daze.DurationMs=1300;
     TestEqualSensitive(TEXT("Control duration is shown in seconds"),LDHUD::EffectLine(Daze),FString(LDTerms::Stun)+TEXT(" 1.3s"));
     FLDDemoEffectDefinition Unknown;Unknown.Opcode=200;
     TestTrue(TEXT("An op with no line of its own shows no id or placeholder"),LDHUD::EffectLine(Unknown).IsEmpty());
-    const TArray<LDHUD::FCardRun> Runs=LDHUD::CardRuns(TEXT("留下一片冰面，书包被打破时减速。"));
+    const TArray<LDHUD::FCardRun> Runs=LDHUD::CardRuns(TEXT("留下一片冰面，摆件被打破时减速。"));
     TestTrue(TEXT("A card sentence splits into plain runs and inked terms, the longest word first"),Runs.Num()==7
         &&Runs[0].Text==TEXT("留下一片")&&!Runs[0].bTerm
         &&Runs[1].Text==TEXT("冰面")&&Runs[1].Ink==LDHUD::ECardInk::Chill&&Runs[1].bKeyword
-        &&Runs[3].Text==TEXT("书包")&&Runs[3].Ink==LDHUD::ECardInk::Thing&&!Runs[3].bKeyword
+        &&Runs[3].Text==TEXT("摆件")&&Runs[3].Ink==LDHUD::ECardInk::Thing&&!Runs[3].bKeyword
         &&Runs[5].Text==TEXT("减速")&&Runs[5].Ink==LDHUD::ECardInk::Control&&Runs[5].bKeyword
         &&Runs[6].Text==TEXT("。"));
     const TArray<LDHUD::FCardRun> Scaled=LDHUD::CardRuns(TEXT("伤害随你的生命上限。"));
@@ -822,7 +828,7 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The card face is the sentence with this level's numbers and its keywords"),Card.bKnown
         &&Card.SentencePlain==TEXT("命中造成 100 伤害并减速。")&&Card.Sentence==TEXT("命中造成 100 伤害并<b>减速</>。")
         &&Card.Keywords.Num()==1&&Card.Keywords[0].StartsWith(TEXT("<b>减速</>：")));
-    TestTrue(TEXT("The card shows the target form and the cost"),Card.Target==TEXT("方向弹道 · 射程 650 厘米")&&Card.Cost==LDHUD::CostLine(Cost));
+    TestTrue(TEXT("The card shows the target form and the cost"),Card.Target==TEXT("方向弹道 · 射程 6.5 米")&&Card.Cost==LDHUD::CostLine(Cost));
     TestTrue(TEXT("An active card draws its display icon, with the name's first character only as the missing-icon stand-in"),
         Card.Glyph==Card.Name.Left(1)&&Card.IconId==TEXT("icon_hud_rules_fixture_bolt"));
     LDHUD::FCardStats L4;L4.Level=4;
@@ -2355,6 +2361,15 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
             Blocked.Entry=ELDCombatEntry::Dash;
             TestEqual(TEXT("A control refusal of the dash names the own status that blocks moving"),
                 LDHUD::CombatReceiptSlotNotice(Blocked,RootAndSil),FString(TEXT("定身中，无法使用")));
+            FLDCombatStatusView TauntSt;TauntSt.StatusId=uint8(ELDDemoStatusId::Taunt);TauntSt.ControlBlocks=uint8(ELDCombatControlBlock::Cast);
+            TestEqual(TEXT("A taunt stops the dash though its projection names cast only"),
+                LDHUD::CombatReceiptSlotNotice(Blocked,{TauntSt},uint8(ELDCombatControlBlock::Displacement)),FString(TEXT("嘲讽中，无法使用")));
+            TestEqual(TEXT("Silence alone never explains a refused dash"),
+                LDHUD::CombatReceiptSlotNotice(Blocked,{SilSt},uint8(ELDCombatControlBlock::Displacement)),LDHUD::CombatRejectText(ELDCombatReject::ControlBlocked));
+            Blocked.Entry=ELDCombatEntry::Q;
+            TestEqual(TEXT("A self-moving skill refused under a root names the root (the slot's gates include displacement)"),
+                LDHUD::CombatReceiptSlotNotice(Blocked,{RootSt},uint8(ELDCombatControlBlock::Cast)|uint8(ELDCombatControlBlock::Displacement)),FString(TEXT("定身中，无法使用")));
+            Blocked.Entry=ELDCombatEntry::Dash;
             TestEqual(TEXT("Without a known status the refusal stays generic"),
                 LDHUD::CombatReceiptSlotNotice(Blocked),LDHUD::CombatRejectText(ELDCombatReject::ControlBlocked));
             TestEqual(TEXT("Stun outranks Silence/Root with 眩晕 badge"),
@@ -2961,8 +2976,8 @@ bool FLDHUDCraftPayloadLinesTest::RunTest(const FString&)
     // Only the blank's lifesteal has no number of its own.
     TestTrue(TEXT("New payloads get their own lines"),N.Other.Num()==1&&N.Other[0]==LDHUD::EffectLine(Content.Abilities[0].Values.Effects[2]));
     const FString Body=Craft.Body();
-    TestTrue(TEXT("The pull replaces the knockback"),Body.Contains(TEXT("拉向中心 180 厘米"))&&!Body.Contains(LDTerms::WorkshopKnockback));
-    TestTrue(TEXT("The zone line"),Body.Contains(TEXT("区域 200 厘米 · 2s · 4 跳 · 每跳 8")));
+    TestTrue(TEXT("The pull replaces the knockback"),Body.Contains(TEXT("拉向中心 1.8 米"))&&!Body.Contains(LDTerms::WorkshopKnockback));
+    TestTrue(TEXT("The zone line"),Body.Contains(TEXT("区域 2 米 · 2s · 4 跳 · 每跳 8")));
     TestTrue(TEXT("The shield line"),Body.Contains(FString::Printf(TEXT("%s 70 · 3s"),LDTerms::Shield)));
     return true;
 }

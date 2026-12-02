@@ -204,7 +204,7 @@ bool GrowthTestRunWire(FAutomationTestBase& Test)
         ELDBuildCommandKind::FinalMod, ELDBuildCommandKind::RankUpSkill, ELDBuildCommandKind::PickCard, ELDBuildCommandKind::SkipCards,
         ELDBuildCommandKind::RerollCards, ELDBuildCommandKind::InstallCard, ELDBuildCommandKind::UninstallCard,
         ELDBuildCommandKind::SellBlueprint, ELDBuildCommandKind::SetDelivery, ELDBuildCommandKind::SellCard,
-        ELDBuildCommandKind::TradeCards, ELDBuildCommandKind::SetNonAttack})
+        ELDBuildCommandKind::TradeCards, ELDBuildCommandKind::SetNonAttack, ELDBuildCommandKind::Undo})
     {
         bGood &= Test.TestTrue(FString::Printf(TEXT("Build kind %u is known"), uint32(Kind)), LDGrowthWire::IsKnownBuildKind(Kind));
     }
@@ -216,8 +216,8 @@ bool GrowthTestRunWire(FAutomationTestBase& Test)
         bGood &= Test.TestTrue(FString::Printf(TEXT("Build kind %u is retired"), uint32(Kind)), LDGrowthWire::IsRetiredBuildKind(Kind));
     }
     bGood &= Test.TestFalse(TEXT("A live kind is not retired"), LDGrowthWire::IsRetiredBuildKind(ELDBuildCommandKind::SetDelivery));
-    // 10-13, 24 and 25 are the retired component commands, 20 the retired skill merchant; 36-39 are the shop's, 40 is SetDelivery, 41-42 sell and trade cards, 43 SetNonAttack, 44 is unused.
-    for (const uint8 Unknown : {uint8(0), uint8(4), uint8(9), uint8(10), uint8(13), uint8(20), uint8(24), uint8(25), uint8(44), uint8(255)})
+    // 10-13, 24 and 25 are the retired component commands, 20 the retired skill merchant; 36-39 are the shop's, 40 is SetDelivery, 41-42 sell and trade cards, 43 SetNonAttack, 44 Undo, 45 is unused.
+    for (const uint8 Unknown : {uint8(0), uint8(4), uint8(9), uint8(10), uint8(13), uint8(20), uint8(24), uint8(25), uint8(45), uint8(255)})
     {
         bGood &= Test.TestFalse(FString::Printf(TEXT("Build kind %u is refused"), uint32(Unknown)),
             LDGrowthWire::IsKnownBuildKind(static_cast<ELDBuildCommandKind>(Unknown)));
@@ -831,7 +831,7 @@ bool GrowthTestRunPrivacy(FAutomationTestBase& Test)
          TEXT("ProgressionRevision"), TEXT("BuildRevision"), TEXT("CombatInstalledRevision"), TEXT("UnspentPoints"), TEXT("ShopSpentPoints"),
          TEXT("StatPoints"), TEXT("Actives"), TEXT("Cards"), TEXT("CardCapacity"),
          TEXT("QueuedCardOffers"), TEXT("bHasCardOffer"), TEXT("CardOffer"), TEXT("BankedOffers"), TEXT("CardRerolls"), TEXT("CatalogDigest"),
-         TEXT("Shop"), TEXT("FieldRewards")});
+         TEXT("Shop"), TEXT("FieldRewards"), TEXT("UndoKind"), TEXT("UndoCards"), TEXT("UndoPoints")});
     bGood &= GrowthTestExactFields(Test, FLDShopView::StaticStruct(), {TEXT("bStocked"), TEXT("Revision"), TEXT("Slots"),
         TEXT("RefreshPrice"), TEXT("SkillPointPrice"), TEXT("SkillPointsBought"), TEXT("SkillPointsMax")});
     bGood &= GrowthTestExactFields(Test, FLDShopSlotView::StaticStruct(), {TEXT("Kind"), TEXT("DefinitionId"), TEXT("Price"), TEXT("bSold")});
@@ -2742,6 +2742,30 @@ bool FLDGrowthCardsSellTradeTest::RunTest(const FString& Parameters)
         LDProgression::ApplySellCard(Content, Installed, {2, 3}, Live(), Sold), ELDGrowthReason::None);
     bGood &= TestTrue(TEXT("They leave the build for one awarded point each"), !Sold.FindCard(2) && !Sold.FindCard(3)
         && Sold.AwardedPoints == Installed.AwardedPoints + 2 * LDProgression::CardSellPoints);
+    {
+        // Spec §3.13 undo: the sale the commit recorded brings the cards back and takes its points again.
+        FLDGrowthBuild Recorded = Sold;
+        Recorded.Undo.Kind = ELDBuildCommandKind::SellCard;
+        Recorded.Undo.Life = 1;
+        Recorded.Undo.Points = 2 * LDProgression::CardSellPoints;
+        Recorded.Undo.Sold = {*Installed.FindCard(2), *Installed.FindCard(3)};
+        const FLDProgressionState NoShop;
+        FLDGrowthBuild Back;
+        FLDProgressionState BackProgression;
+        bGood &= GrowthTestReason(*this, TEXT("Undoing the sale"),
+            LDProgression::ApplyUndo(Content, Recorded, NoShop, 1, Live(), Back, BackProgression), ELDGrowthReason::None);
+        bGood &= TestTrue(TEXT("The cards come back with their serials and the points leave"), Back.FindCard(2) && Back.FindCard(3)
+            && !Back.FindCard(2)->IsInstalled() && Back.Cards.Num() == Installed.Cards.Num() && Back.AwardedPoints == Installed.AwardedPoints
+            && Back.Undo.Kind == ELDBuildCommandKind::None);
+        bGood &= GrowthTestReason(*this, TEXT("Not by a living field contender"),
+            LDProgression::ApplyUndo(Content, Recorded, NoShop, 1, Alive, Back, BackProgression), ELDGrowthReason::FieldBuild);
+        FLDGrowthBuild Spent = Recorded;
+        int64 Free = 0;
+        LDProgression::UnspentPoints(Content, Recorded, 0, Free);
+        Spent.StatPoints[0] += int32(Free);
+        bGood &= GrowthTestReason(*this, TEXT("Not once the sale's points are spent"),
+            LDProgression::ApplyUndo(Content, Spent, NoShop, 1, Live(), Back, BackProgression), ELDGrowthReason::NotEnoughPoints);
+    }
 
     const FLDProgressionState Empty;
     FLDGrowthBuild Traded;

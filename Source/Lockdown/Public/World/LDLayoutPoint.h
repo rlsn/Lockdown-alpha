@@ -17,6 +17,10 @@ public:
     bool bUseAuthoredCampMembers = false;
     UPROPERTY(EditAnywhere, Category="Camp", meta=(ToolTip="Camp member: approved camp prototype providing this member's tier and AI; its species is drawn from that tier on each whole-group spawn. Empty inherits the parent centre's prototype. Layout Preview CharacterId is visual only."))
     FString CampMemberPrototypeId;
+    // An optional place name (地名) for the area around this point: a spawn candidate is called after the nearest named point.
+    // Presentation only; a point without an LDSceneAnchor/LDSceneMember tag carries no other meaning.
+    UPROPERTY(EditAnywhere, Category="Place", meta=(ToolTip="Place name shown for spawn candidates nearest to this point (e.g. 小港). Add, move or delete named points freely; empty = not a place marker."))
+    FString PlaceName;
 #if WITH_EDITOR
     virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
     virtual void PostEditImport() override;

@@ -9,6 +9,7 @@
 #include "Character/LDNativeMotionTypes.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatTypes.h"
+#include "Combat/LDCombatElements.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDevelopmentDirector.h"
 #include "Navigation/LDNavigationComponent.h"
@@ -439,6 +440,10 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     if (Died.KillCause == ELDKillCause::Contender)
     {
         Died.Assisters = Fact.Assisters;
+        const ELDCombatSourceKind Kind = Fact.ReleasedSource.Kind;
+        if (Kind == ELDCombatSourceKind::Basic || Kind == ELDCombatSourceKind::Learned || Kind == ELDCombatSourceKind::Innate)
+        { Died.KillSource = Fact.ReleasedSource; }
+        Died.KillReaction = Fact.FatalReaction < LDCombatReactionCount ? Fact.FatalReaction : 0;
         if (bTrendingDeath) { Died.CreatureName = TEXT("leader_bounty"); }
     }
     else if(Fact.SourceBodyAtRelease.Victim.Kind==ELDVictimKind::CampMember)

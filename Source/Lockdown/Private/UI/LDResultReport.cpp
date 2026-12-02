@@ -253,12 +253,13 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             const float Y0=460.f+Step*15.f;
             LDBroadcastPaint::Block(P,Layer+3,Box(72.f,Y0,542.f,Y0+15.f),LDBroadcast::Raised.CopyWithNewOpacity(float(Step+1)/12.f));
         }
-        // The standing is the match's own order: delivered emblems decide, the guard time only separates equal scores.
+        // The standing is the match's own order: delivered emblems decide, the guard time only separates equal scores; the
+        // authoritative winner is always first (a timeout tie goes to whoever reached the score first).
         const bool bChampion=Own->bWinner;
         int32 Place=1;
         for(const FSeat& Other:Seats)
         {
-            if(&Other==Own){continue;}
+            if(bChampion||&Other==Own){continue;}
             if(Other.bWinner||Other.TurfScore>Own->TurfScore||(Other.TurfScore==Own->TurfScore&&Other.GuardSeconds>Own->GuardSeconds)){++Place;}
         }
         const FString Standing=bChampion?FString(TEXT("冠军")):FString::Printf(TEXT("第 %d 名"),Place);

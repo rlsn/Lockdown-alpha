@@ -379,19 +379,20 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         Help->SetVisibility(ESlateVisibility::Visible);
         UVerticalBox* Body=nullptr;
         Cards->AddChildToHorizontalBox(Card(TEXT("我开房"),Help,Body))->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        Add(Body,Label(bListenPortValid?FString::Printf(TEXT("本机监听端口：%d"),ListenPort)
-            :FString(TEXT("本机监听端口未配置（[URL] Port 无效），无法创建房间。")),LDHUDStyle::TypeLead),2);
+        // The port is network detail: one small grey line under the button; only a broken configuration reads as a warning.
+        if(!bListenPortValid){Add(Body,Label(TEXT("本机监听端口未配置（[URL] Port 无效），无法创建房间。"),LDHUDStyle::TypeLead),2);}
         Push(Body);
         HostButton=MakeButton(TEXT("创建房间"),TEXT("Host"),[this](){Host();});
         LDWidgets::SetLook(HostButton,LDUIPaint::EButton::Primary);
         Add(Body,HostButton,6);
+        if(bListenPortValid){Add(Body,Label(FString::Printf(TEXT("默认 3 个 AI · 端口 %d"),ListenPort),LDHUDStyle::TypeText,LDBroadcast::Grey),4);}
         CardStatus(Body,HostRing,HostFeedback);
     }
     {
         UVerticalBox* Body=nullptr;
         UHorizontalBoxSlot* JoinSlot=Cards->AddChildToHorizontalBox(Card(TEXT("我加入"),nullptr,Body));
         JoinSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));JoinSlot->SetPadding(FMargin(16,0,0,0));
-        Add(Body,Label(TEXT("房主 IP 与端口"),LDHUDStyle::TypeText,LDBroadcast::Grey),2);
+        Add(Body,Label(TEXT("房主地址"),LDHUDStyle::TypeText,LDBroadcast::Grey),2);
         auto* EndpointRow=WidgetTree->ConstructWidget<UHorizontalBox>();
         Add(Body,EndpointRow,4);
         AddressBox=MakeTextBox(TEXT("房主 IP"),TEXT("JoinAddress"));
@@ -403,7 +404,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         PortBox=MakeTextBox(TEXT("端口"),TEXT("JoinPort"));
         PortBox->SetText(FText::FromString(Draft&&!Draft->Port.IsEmpty()?Draft->Port:bListenPortValid?FString::FromInt(ListenPort):FString()));
         auto* PortWidth=WidgetTree->ConstructWidget<USizeBox>();
-        PortWidth->SetWidthOverride(130);
+        PortWidth->SetWidthOverride(96);
         PortWidth->SetContent(PortBox);
         EndpointRow->AddChildToHorizontalBox(PortWidth)->SetPadding(FMargin(8,0,0,0));
         Push(Body);

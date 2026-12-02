@@ -477,83 +477,6 @@ void PaintIcon(FPainter& P,EIcon Icon,FVector2D Min,float Size,const FLinearColo
     }
 }
 
-void AppendCubic(TArray<FVector2D>& Out,FVector2D P0,FVector2D P1,FVector2D P2,FVector2D P3,int32 Steps=8)
-{
-    if(Out.IsEmpty()){Out.Add(P0);}
-    for(int32 Step=1;Step<=Steps;++Step)
-    {
-        const float T=float(Step)/float(Steps);
-        const float U=1.f-T;
-        Out.Add(P0*(U*U*U)+P1*(3.f*U*U*T)+P2*(3.f*U*T*T)+P3*(T*T*T));
-    }
-}
-
-// Unified monochrome vector glyphs for the five stats (centred at Centre, spanning Size x Size).
-void PaintStatGlyph(FPainter& P,FName StatId,int32 FallbackIndex,FVector2D Centre,float Size,const FLinearColor& Color)
-{
-    const float S=Size/24.f;
-    const float W=FMath::Max(1.5f,2.1f*S);
-    const auto At=[&](float X,float Y){return Centre+FVector2D(X*S,Y*S);};
-    const int32 Kind=StatId==TEXT("stat_physique")?0
-        :StatId==TEXT("stat_thick_skin")?1
-        :StatId==TEXT("stat_strength")?2
-        :StatId==TEXT("stat_brains")?3
-        :StatId==TEXT("stat_agility")?4:FMath::Clamp(FallbackIndex,0,4);
-    switch(Kind)
-    {
-    case 0: // 体格: crisp vitality heart
-    {
-        TArray<FVector2D> Heart;
-        AppendCubic(Heart,At(0.f,9.2f),At(-2.8f,6.8f),At(-10.6f,2.2f),At(-10.6f,-3.0f),7);
-        AppendCubic(Heart,At(-10.6f,-3.0f),At(-10.6f,-8.2f),At(-3.6f,-9.8f),At(0.f,-4.2f),7);
-        AppendCubic(Heart,At(0.f,-4.2f),At(3.6f,-9.8f),At(10.6f,-8.2f),At(10.6f,-3.0f),7);
-        AppendCubic(Heart,At(10.6f,-3.0f),At(10.6f,2.2f),At(2.8f,6.8f),At(0.f,9.2f),7);
-        Heart.Pop(EAllowShrinking::No);
-        P.Stroke(Heart,W,Color,true);
-        break;
-    }
-    case 1: // 脸皮: bastion shield with vertical spine
-    {
-        TArray<FVector2D> Shield;
-        Shield.Add(At(0.f,-10.4f));
-        Shield.Add(At(9.4f,-6.6f));
-        Shield.Add(At(9.4f,-.4f));
-        AppendCubic(Shield,At(9.4f,-.4f),At(9.4f,5.2f),At(4.8f,8.8f),At(0.f,10.8f),6);
-        AppendCubic(Shield,At(0.f,10.8f),At(-4.8f,8.8f),At(-9.4f,5.2f),At(-9.4f,-.4f),6);
-        Shield.Add(At(-9.4f,-6.6f));
-        P.Stroke(Shield,W,Color,true);
-        P.Stroke({At(0.f,-5.4f),At(0.f,5.6f)},W*.9f,Color,false);
-        break;
-    }
-    case 2: // 力道: diagonal strike blade
-    {
-        P.Stroke({At(-5.2f,2.0f),At(5.8f,-9.0f),At(10.2f,-10.2f),At(9.0f,-5.8f),At(-2.0f,5.2f)},W,Color,false);
-        P.Stroke({At(-7.6f,-.2f),At(.2f,7.6f)},W,Color,false);
-        P.Stroke({At(-3.6f,3.6f),At(-9.6f,9.6f)},W,Color,false);
-        break;
-    }
-    case 3: // 脑力: symmetric neural crest
-    {
-        TArray<FVector2D> Brain;
-        AppendCubic(Brain,At(0.f,-7.6f),At(-5.8f,-11.0f),At(-10.4f,-6.8f),At(-9.2f,-2.2f),6);
-        AppendCubic(Brain,At(-9.2f,-2.2f),At(-12.2f,1.2f),At(-10.2f,7.4f),At(-5.4f,8.6f),6);
-        AppendCubic(Brain,At(-5.4f,8.6f),At(-2.8f,9.8f),At(-1.0f,8.8f),At(0.f,7.4f),4);
-        AppendCubic(Brain,At(0.f,7.4f),At(1.0f,8.8f),At(2.8f,9.8f),At(5.4f,8.6f),4);
-        AppendCubic(Brain,At(5.4f,8.6f),At(10.2f,7.4f),At(12.2f,1.2f),At(9.2f,-2.2f),6);
-        AppendCubic(Brain,At(9.2f,-2.2f),At(10.4f,-6.8f),At(5.8f,-11.0f),At(0.f,-7.6f),6);
-        Brain.Pop(EAllowShrinking::No);
-        P.Stroke(Brain,W*.95f,Color,true);
-        P.Stroke({At(0.f,-7.4f),At(0.f,7.4f)},W*.85f,Color,false);
-        P.Stroke({At(-8.2f,-2.0f),At(-3.2f,.8f)},W*.85f,Color,false);
-        P.Stroke({At(8.2f,-2.0f),At(3.2f,.8f)},W*.85f,Color,false);
-        break;
-    }
-    default: // 身手: twin kinetic chevrons
-        P.Stroke({At(-9.4f,-7.2f),At(-1.4f,0.f),At(-9.4f,7.2f)},W,Color,false);
-        P.Stroke({At(-.2f,-7.2f),At(7.8f,0.f),At(-.2f,7.2f)},W,Color,false);
-        break;
-    }
-}
 }
 
 // ---- lifetime ------------------------------------------------------------------------------------------------------------
@@ -2581,13 +2504,14 @@ void ULDWorkshop::PaintTile(FPainter& P,const FBox2D& Box,const FString& IconId,
     // The stat an installed copy adds a point to: a small icon on the bottom-left corner of tiles large enough to read it.
     if(Box.GetSize().X>=34.f*U&&!Definition.IsNone())
     {
-        const FString StatIconId=LDHUD::CardStatIconId(Latest.Content,Definition);
-        if(UTexture2D* StatIcon=StatIconId.IsEmpty()?nullptr:LDUIIcons::Find(StatIconId))
+        // The same vector glyph as the stats panel and the nameplates.
+        const FString StatId=LDHUD::CardStatId(Latest.Content,Definition);
+        if(!StatId.IsEmpty())
         {
             const float Side=FMath::Min(15.f*U,float(Box.GetSize().X)*.3f);
             const FBox2D Badge(FVector2D(Box.Min.X+2.f*U,Box.Max.Y-Side-2.f*U),FVector2D(Box.Min.X+2.f*U+Side,Box.Max.Y-2.f*U));
             P.Fill(RectOf(Grow(Badge,1.f*U)),LDBroadcast::Ink);
-            P.Image(StatIcon,Badge);
+            LDRingPaint::StatGlyph(P,FName(*StatId),0,Badge.GetCenter(),Side*.86f,Glass::Ice);
         }
     }
     const bool bStrong=State==ETile::Hot||State==ETile::Ghost;
@@ -3081,7 +3005,7 @@ void ULDWorkshop::PaintStatCell(FPainter& P,const FBox2D& Cell,int32 Stat) const
         if(T>=0.f&&T<1.f){Glass::Rim(P,Grow(Cell,3.f*U*T),U,1.5f,Glass::Ember.CopyWithNewOpacity(1.f-T),6.f+3.f*T);}
     }
     const float Y=float(Cell.GetCenter().Y);
-    PaintStatGlyph(P,Each.Id,Stat,FVector2D(Cell.Min.X+16.f*U,Y),18.f*U,bHot?Glass::Ice:Glass::Mist);
+    LDRingPaint::StatGlyph(P,Each.Id,Stat,FVector2D(Cell.Min.X+16.f*U,Y),18.f*U,bHot?Glass::Ice:Glass::Mist);
     P.Text(OneLine(Each.Name,Face(EFace::Regular,15.f,F),float(Cell.GetSize().X)-70.f*U),FVector2D(Cell.Min.X+31.f*U,Y+1.f*U),Face(EFace::Regular,15.f,F),Glass::Mist,FVector2D(0.,.5));
     P.Text(FString::FromInt(Each.Points),FVector2D(Cell.Max.X-8.f*U,Y),Face(EFace::Figure,22.f,F),Each.Tier>0?LDBroadcast::Gold:Glass::Ice,FVector2D(1.,.5));
 }
@@ -3552,8 +3476,8 @@ void ULDWorkshop::PaintRing(FPainter& P) const
                 TextX=Left+GlyphSize+Gap;
                 DraftX=TextX+SubmittedWidth;
             }
-            PaintStatGlyph(P,Each.Id,Stat,GlyphAt+FVector2D(0.,1.3f*U),GlyphSize,FLinearColor(0.f,0.f,0.f,.55f));
-            PaintStatGlyph(P,Each.Id,Stat,GlyphAt,GlyphSize,GlyphInk);
+            LDRingPaint::StatGlyph(P,Each.Id,Stat,GlyphAt+FVector2D(0.,1.3f*U),GlyphSize,FLinearColor(0.f,0.f,0.f,.55f));
+            LDRingPaint::StatGlyph(P,Each.Id,Stat,GlyphAt,GlyphSize,GlyphInk);
 
             const FLinearColor PtsInk=bTopTier?Gold:bQuiet?LDRingPaint::Mix(Dim,Ice,H*.8f):Ice;
             Lit(SubmittedText,FVector2D(TextX,TopY),PtsFont,PtsInk,FVector2D(Draft>0?0.:.5,.5));

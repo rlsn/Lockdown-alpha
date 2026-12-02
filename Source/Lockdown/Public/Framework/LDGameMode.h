@@ -89,6 +89,7 @@ public:
     void LeaveRoomMember(ALDPlayerController& Controller);
     // A match is being played (rest, field or final field) with exactly one human still in the room: its menu may pause it.
     bool IsSoloPlay() const;
+    static bool SoloPlay(ELDMatchPhase Phase, TConstArrayView<FLDContenderRecord> Records);
     // ---- #198 rest phases and field clock (Framework/LDGameModeRest.cpp) ----
     // A rest of the current match is running (any step); the world (camps, Boss, airdrop, leader) is frozen.
     bool IsRestPhase(const FLDMatchContext& Context) const;

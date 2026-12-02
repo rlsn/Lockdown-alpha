@@ -473,6 +473,7 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::SetNonAttack:
     case ELDBuildCommandKind::SellCard:
     case ELDBuildCommandKind::TradeCards:
+    case ELDBuildCommandKind::Undo:
         break;
     default:
         return ELDGrowthReason::InvalidRequest;
@@ -506,6 +507,9 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::Respec:
         return Context.Stage == EMatchStage::RestLocked ? ELDGrowthReason::BuildLocked
             : !bRest ? ELDGrowthReason::NotRestWindow : bDead ? ELDGrowthReason::Dead : ELDGrowthReason::None;
+    // An undo keeps the gate of the command it reverts (ApplyUndo).
+    case ELDBuildCommandKind::Undo:
+        return ELDGrowthReason::None;
     default:
         return ELDGrowthReason::InvalidRequest;
     }
@@ -1601,6 +1605,58 @@ ELDGrowthReason LDProgression::ApplySellCard(const FLDDemoContentDefinitions& Co
         Out = Current;
         return Reason;
     }
+    return ELDGrowthReason::None;
+}
+
+ELDGrowthReason LDProgression::ApplyUndo(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+    const FLDProgressionState& Progression, uint32 Life, const FBuildContext& Context, FLDGrowthBuild& Out,
+    FLDProgressionState& OutProgression)
+{
+    Out = Current;
+    OutProgression = Progression;
+    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None) { return Reason; }
+    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::Undo, Context); Reason != ELDGrowthReason::None) { return Reason; }
+    const FLDBuildUndo& Undo = Current.Undo;
+    if ((Undo.Kind != ELDBuildCommandKind::ShopBuy && Undo.Kind != ELDBuildCommandKind::SellCard) || Undo.Life != Life
+        || Undo.ShopStocks != Progression.Shop.Stocks || Undo.Points <= 0)
+    {
+        return ELDGrowthReason::NothingToUndo;
+    }
+    if (const ELDGrowthReason Reason = CommandGate(Undo.Kind, Context); Reason != ELDGrowthReason::None) { return Reason; }
+    if (Undo.Kind == ELDBuildCommandKind::ShopBuy)
+    {
+        const FLDShopState& Shop = Progression.Shop;
+        if (!Shop.bStocked || Shop.Revision != Undo.ShopRevision || !Shop.Slots.IsValidIndex(Undo.ShopSlot) || !Shop.Slots[Undo.ShopSlot].bSold)
+        {
+            return ELDGrowthReason::NothingToUndo;
+        }
+        const FLDCardInstance* Card = Current.FindCard(Undo.BoughtSerial);
+        if (!Card) { return ELDGrowthReason::NotOwned; }
+        if (Card->IsInstalled()) { return ELDGrowthReason::AlreadyInstalled; }
+        if (Current.ShopSpentPoints < Undo.Points) { return ELDGrowthReason::DataInvalid; }
+        Out.Cards.RemoveAll([&Undo](const FLDCardInstance& Row) { return Row.Serial == Undo.BoughtSerial; });
+        Out.ShopSpentPoints -= Undo.Points;
+        OutProgression.Shop.Slots[Undo.ShopSlot].bSold = false;
+        ++OutProgression.Shop.Revision;
+    }
+    else
+    {
+        int64 Unspent = 0;
+        if (const ELDGrowthReason Reason = UnspentPoints(Content, Current, Progression.CumulativeXP, Unspent); Reason != ELDGrowthReason::None)
+        {
+            return Reason;
+        }
+        if (Unspent < Undo.Points) { return ELDGrowthReason::NotEnoughPoints; }
+        if (Current.AwardedPoints < Undo.Points || Undo.Sold.IsEmpty()) { return ELDGrowthReason::DataInvalid; }
+        for (const FLDCardInstance& Card : Undo.Sold)
+        {
+            if (Card.Serial == 0 || Card.IsInstalled() || Current.FindCard(Card.Serial)) { return ELDGrowthReason::DataInvalid; }
+            Out.Cards.Add(Card);
+        }
+        Out.Cards.Sort([](const FLDCardInstance& A, const FLDCardInstance& B) { return A.Serial < B.Serial; });
+        Out.AwardedPoints -= Undo.Points;
+    }
+    Out.Undo = FLDBuildUndo();
     return ELDGrowthReason::None;
 }
 

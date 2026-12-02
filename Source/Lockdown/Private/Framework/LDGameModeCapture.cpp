@@ -321,6 +321,8 @@ ELDCommitReject ALDGameMode::PublishCaptureEligibility(const FLDGameplayWritePer
         Notice.Assisters = Event.Assisters;
         Notice.Cause = Event.KillCause;
         Notice.CreatureName = Event.CreatureName;
+        Notice.Source = Event.KillSource;
+        Notice.Reaction = Event.KillReaction;
         Notice.OccurredAtMs = Event.Time.BucketMs;
         while (KillNotices.Num() > LDCapture::MaxKillNotices) { KillNotices.RemoveAt(0); }
         bKillFeedDirty = true;

@@ -226,7 +226,8 @@ struct FLDCommittedDeath
     FGuid VictimContender;                // invalid for camp members
     FGuid FatalEffectId;                  // fingerprint only
     FGuid CreditOwner;                    // actual contender owner of the fatal effect; invalid = NoOwner
-    FLDCombatSourceRef ReleasedSource;    // fingerprint only
+    FLDCombatSourceRef ReleasedSource;    // fingerprint; also the public kill notice's skill (LDGameModeLife)
+    uint8 FatalReaction=0;                // ELDCombatReaction of the fatal hit; 0 = not a reaction
     FLDCombatBodyRef SourceBodyAtRelease; // fingerprint only
     FLDRewardBasis RewardBasis;
     // Contender victims with an eligible killer only: the other contenders still in the match whose latest assist

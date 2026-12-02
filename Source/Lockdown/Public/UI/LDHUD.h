@@ -127,8 +127,12 @@ struct FLDHUDActionSlot
     uint32 CoolingLife=0;
     double FlashAt=-1;
     double RejectedAt=-1;
+    // The control gates this slot answers to (ELDCombatControlBlock bits), as last presented.
+    uint8 ControlMask=0;
     // The armed aim of this slot was cancelled without a cast: one short red flash.
     double CancelledAt=-1;
+    // A quick cast with no target near the pointer: the slot shakes.
+    double ShakeAt=-1;
 };
 
 UCLASS()
@@ -178,6 +182,8 @@ public:
     bool CancelStorage();
     // Selects spawn candidate Index (0-based) and pans the death camera there (#331).
     bool SelectSpawnCandidate(int32 Index);
+    // The spawn button under the pointer (its candidate pulses on the minimap); INDEX_NONE when none.
+    int32 HoveredSpawnCandidate() const {return HoveredSpawn;}
     // Contextual shortcuts routed from ALDPlayerController / ULDUIRoot (#331).
     bool HandleContextualKeyPress(const FKey& Key, bool bAlt, bool bCtrl, bool bShift);
     void SelectResultContender(const FGuid& ContenderId);
@@ -289,6 +295,9 @@ private:
     // toast.
     UPROPERTY() TObjectPtr<UBorder> RestActionsPanel;
     UPROPERTY() TObjectPtr<ULDCommandButton> RestReadyButton;
+    // Spec §3.13 undo: one button under the rest actions while the build page is open and a purchase or sale can be reverted.
+    UPROPERTY() TObjectPtr<UBorder> UndoPanel;
+    UPROPERTY() TObjectPtr<ULDCommandButton> UndoButton;
     // The ready button's caption (inside its painted block) and whether the own contender is ready (its block turns from
     // orange to a white-ruled panel).
     UPROPERTY() TObjectPtr<UTextBlock> RestReadyCaption;
@@ -309,6 +318,7 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> SpawnChoiceCountdown;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SpawnChoiceButtons;
     bool bSpawnChoiceInFlight=false;
+    int32 HoveredSpawn=INDEX_NONE;
     void SubmitSpawnChoice(int32 Index);
     void HandleSpawnChoice(ELDSpawnChoiceResult Result);
     // P6 spec §11.1: one glyph badge per daily modifier beside the match timer; the name and numbers are its tooltip.
@@ -547,6 +557,9 @@ private:
 
     // ALDPlayerController::GetArmedCancelSerial already shown as a slot flash.
     uint32 SeenArmedCancel=0;
+    uint32 SeenNoTarget=0;
+    // Set when a field death begins; spent when the build page opens by itself for a waiting card batch.
+    bool bDeathAutoOpenArmed=false;
     UPROPERTY() TObjectPtr<UBorder> ToastPanel;
     UPROPERTY() TObjectPtr<UTextBlock> Toast;
     UPROPERTY() TArray<TObjectPtr<UBorder>> HitPanels;
