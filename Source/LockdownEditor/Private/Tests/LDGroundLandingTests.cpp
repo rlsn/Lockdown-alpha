@@ -119,6 +119,32 @@ bool FLDGroundLandingTest::RunTest(const FString& Parameters)
             && !LDPathSteering::Steering(Route, Index, *Body).IsNearlyZero());
     }
     {
+        // A dash's corner turn (PlanDashLanding): a post the capsule only grazes, its centre line clear, turns the dash away
+        // from it; a wall met obliquely, which its centre line also meets, keeps the aim (the dash slides along it).
+        const FVector Foot = Caster;
+        const FVector Left(-Direction.Y, Direction.X, 0.);
+        const double Radius = Capsule.GetCapsuleRadius();
+        constexpr double DashCm = 300.;
+        const auto Plan = [&](FVector& End, double Cm)
+        { return ULDCharacterMovementComponent::PlanDashLanding(*Registry, Foot, Direction, Cm, Capsule, End, Error); };
+        {
+            auto* Post = SpawnBlock(Foot + Direction * 180. + Left * (Radius * .5 + 15.) + FVector(0, 0, 120), FVector(15, 15, 120))->GetOwner();
+            ON_SCOPE_EXIT { Post->Destroy(); };
+            FVector End;
+            TestTrue(TEXT("A post the capsule grazes, its centre line clear, turns the dash away from it: ") + Error,
+                Plan(End, DashCm) && FVector::DotProduct(End.GetSafeNormal2D(), Direction) < .99999 && FVector::DotProduct(End, Left) < 0.);
+        }
+        {
+            // 10 degrees off a 450 cm dash, crossing its centre line 250 cm out: a 12 degree turn would clear it, but this is no corner.
+            auto* Wall = SpawnBlock(Foot + Direction * 250. + FVector(0, 0, 120), FVector(10, 100, 120))->GetOwner();
+            Wall->SetActorRotation(FRotator(0, Direction.Rotation().Yaw - 80., 0));
+            ON_SCOPE_EXIT { Wall->Destroy(); };
+            FVector End;
+            const bool bPlanned = Plan(End, 450.);
+            TestTrue(TEXT("A wall the dash's centre line meets obliquely keeps the aim: ") + Error, bPlanned &&
+                (End.IsNearlyZero() || FVector::DotProduct(End.GetSafeNormal2D(), Direction) > .99999));
+        }
+    }    {
         FLDLegalGround Start;
         ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
         if (!TestTrue(TEXT("The body detour starts on legal ground"),

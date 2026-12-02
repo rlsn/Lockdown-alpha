@@ -122,7 +122,8 @@ public:
         double DistanceCm, const FCollisionShape& Capsule, double& OutCm, FString& Error, bool bPush = false,
         TWeakObjectPtr<AActor>* OutWall = nullptr);
     // Where a voluntary dash lands, as a planar offset from Foot: LandedDashDistance's landing along the aim. When a walking
-    // capsule along that line would meet static geometry its centre line passes (a corner the dash only grazes), the dash
+    // capsule along that line would meet static geometry its centre line (followed the same way) passes clear of (a corner the
+    // dash only grazes; a wall the centre line meets, head-on or oblique, is none), the dash
     // turns away from the corner by at most DashSlipDegrees, just enough for its capsule to pass the corner by up to a capsule
     // radius, keeping its length, provided that line is clear and lands on legal ground. Otherwise the aim stands and the
     // dash slides along what it meets. Zero when nothing lands. False only on a query error.

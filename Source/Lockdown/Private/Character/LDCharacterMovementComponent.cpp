@@ -460,7 +460,12 @@ bool ULDCharacterMovementComponent::PlanDashLanding(const ULDMapRegistry& Regist
     OutEnd=Aim*LandedCm;
     FHitResult Block;
     if (!FindDashBlock(Registry,Foot,Foot+OutEnd,Capsule,Block)) { return true; }
-    // Turn away from the side the contact lies on; a contact on the centre line is a wall met head-on, not a corner.
+    // Only a corner the capsule grazes turns the dash: a wall its centre line meets too (head-on or oblique) keeps the aim,
+    // and the dash slides along it. The centre line follows the ground and steps over the same low things as the capsule.
+    FHitResult CentreBlock;
+    const FCollisionShape CentreLine=FCollisionShape::MakeCapsule(1.f,Capsule.GetCapsuleHalfHeight());
+    if (Block.bStartPenetrating || FindDashBlock(Registry,Foot,Foot+OutEnd,CentreLine,CentreBlock)) { return true; }
+    // Turn away from the side the contact lies on.
     const FVector Contact=Block.ImpactPoint-Foot;
     const double Side=FVector::DotProduct(Contact,FVector(-Aim.Y,Aim.X,0));
     const double Along=FVector::DotProduct(Contact,Aim);
