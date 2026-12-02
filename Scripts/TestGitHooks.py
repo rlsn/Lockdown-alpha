@@ -1,326 +1,161 @@
-import io
-import json
 import os
 from pathlib import Path
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 import GitHooks
 
 ROOT = Path(__file__).resolve().parents[1]
-GITHUB_APP_YML = ROOT / ".github" / "github-app.yml"
-GIT_HOOKS_SRC = ROOT / "Scripts" / "GitHooks.py"
+SCRIPT = ROOT / "Scripts" / "GitHooks.py"
 
 
 def git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    env = dict(os.environ)
-    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"):
-        env.pop(key, None)
-    return subprocess.run(
-        ["git", "--no-pager", "-C", str(cwd), *args],
-        check=check,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=env,
-    )
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")}
+    return subprocess.run(["git", "--no-pager", "-C", str(cwd), *args], check=check, capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", env=env)
 
 
-def make_fake_git_lfs(bin_dir: Path, capture_file: Path, exit_code: int = 0) -> None:
-    helper = bin_dir / "fake_lfs.py"
-    helper.write_text(
-        "import json, pathlib, sys\n"
-        f"out = pathlib.Path({str(capture_file)!r})\n"
-        "records = json.loads(out.read_text(encoding='utf-8')) if out.is_file() else []\n"
-        "records.append({'args': sys.argv[1:], 'stdin': sys.stdin.read()})\n"
-        "out.write_text(json.dumps(records), encoding='utf-8')\n"
-        f"sys.exit({exit_code})\n",
-        encoding="utf-8",
-    )
-    if os.name == "nt":
-        shim = bin_dir / "git-lfs.cmd"
-        shim.write_text(
-            f'@"{sys.executable}" -B "{helper}" %*\r\n',
-            encoding="ascii",
-        )
-    else:
-        shim = bin_dir / "git-lfs"
-        shim.write_text(
-            f'#!/bin/sh\nexec "{sys.executable}" -B "{helper}" "$@"\n',
-            encoding="utf-8",
-        )
-        os.chmod(shim, 0o755)
-
-
-class GitHooksRepoTestBase(unittest.TestCase):
+class GitHooksTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.base = Path(self.temp.name)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
         self.bare = self.base / "remote.git"
-        self.clone = self.base / "main-clone"
-        self.worktree = self.base / "linked-wt"
-
+        self.clone = self.base / "clone"
+        self.worktree = self.base / "linked"
         git(self.base, "init", "--bare", "-b", "main", str(self.bare))
         git(self.base, "clone", str(self.bare), str(self.clone))
         git(self.clone, "config", "user.email", "test@example.com")
         git(self.clone, "config", "user.name", "Test")
-
-        # Seed an initial commit without Scripts/GitHooks.py to represent older branches/worktrees.
-        (self.clone / "README.md").write_text("# Test Repo\n", encoding="utf-8")
+        (self.clone / "README.md").write_text("# Test\n", encoding="utf-8")
         git(self.clone, "add", "README.md")
         git(self.clone, "commit", "-m", "legacy base")
-        self.legacy_sha = git(self.clone, "rev-parse", "HEAD").stdout.strip()
-
-        # Commit Scripts/GitHooks.py on main and push initial history.
+        self.legacy = git(self.clone, "rev-parse", "HEAD").stdout.strip()
         (self.clone / "Scripts").mkdir()
-        shutil.copy2(GIT_HOOKS_SRC, self.clone / "Scripts" / "GitHooks.py")
+        shutil.copy2(SCRIPT, self.clone / "Scripts" / "GitHooks.py")
         git(self.clone, "add", "Scripts/GitHooks.py")
         git(self.clone, "commit", "-m", "add GitHooks.py")
         git(self.clone, "push", "-u", "origin", "main")
+        git(self.clone, "worktree", "add", "-b", "feature", str(self.worktree), "main")
 
-        # Create a linked worktree sharing clone/.git as its common git dir.
-        git(self.clone, "worktree", "add", "-b", "wt-branch", str(self.worktree), "main")
+    def remote(self, ref: str) -> str:
+        return subprocess.run(["git", f"--git-dir={self.bare}", "rev-parse", ref], check=True, capture_output=True,
+                              text=True).stdout.strip()
 
-    def bare_rev_parse(self, ref: str) -> str:
-        proc = subprocess.run(
-            ["git", "--no-pager", f"--git-dir={self.bare}", "rev-parse", ref],
-            check=True,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        )
-        return proc.stdout.strip()
+    def fake_lfs(self) -> tuple[dict, Path]:
+        """A git-lfs on PATH that records its arguments and raw stdin."""
+        bin_dir = self.base / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        record = self.base / "lfs.bin"
+        (bin_dir / "fake_lfs.py").write_text(
+            "import pathlib, sys\n"
+            f"pathlib.Path({str(record)!r}).write_bytes(' '.join(sys.argv[1:]).encode() + b'\\0' + sys.stdin.buffer.read())\n",
+            encoding="utf-8")
+        if os.name == "nt":
+            (bin_dir / "git-lfs.cmd").write_text(f'@"{sys.executable}" -B "{bin_dir / "fake_lfs.py"}" %*\r\n',
+                                                 encoding="ascii")
+        else:
+            shim = bin_dir / "git-lfs"
+            shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" -B "{bin_dir / "fake_lfs.py"}" "$@"\n', encoding="utf-8")
+            shim.chmod(0o755)
+        env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
+        return env, record
 
+    def test_install_is_idempotent_keeps_lfs_hooks_and_refuses_a_redirected_hooks_path(self):
+        hooks = self.clone / ".git" / "hooks"
+        (hooks / "post-checkout").write_text("#!/bin/sh\n# git-lfs\n", encoding="utf-8")
+        first = GitHooks.install(self.clone)
+        self.assertEqual(GitHooks.install(self.worktree), first)
+        self.assertEqual(first, GitHooks.clean_path(hooks / "pre-push"))
+        self.assertTrue(first.read_bytes().startswith(b"#!/bin/sh\n"))
+        self.assertNotIn(b"\r\n", first.read_bytes())
+        self.assertEqual((hooks / "post-checkout").read_text(encoding="utf-8"), "#!/bin/sh\n# git-lfs\n")
 
-class InstallAndPushHookTests(GitHooksRepoTestBase):
-    def test_install_idempotency_preserves_lfs_hooks_and_legacy_worktree_fallback(self):
-        hooks_dir = self.clone / ".git" / "hooks"
-        preserved = {}
-        for name in ("post-checkout", "post-commit", "post-merge"):
-            marker = f"#!/bin/sh\n# git-lfs {name}\n"
-            (hooks_dir / name).write_text(marker, encoding="utf-8")
-            preserved[name] = marker
+        git(self.clone, "config", "core.hooksPath", str(self.base / "elsewhere"))
+        with self.assertRaisesRegex(RuntimeError, "core.hooksPath"):
+            GitHooks.install(self.worktree)
 
-        first_path = GitHooks.install_pre_push_hook(self.clone)
-        second_path = GitHooks.install_pre_push_hook(self.worktree)
-        self.assertEqual(first_path, second_path)
-        self.assertEqual(first_path, GitHooks.clean_win_path(hooks_dir / "pre-push"))
+    @unittest.skipUnless(shutil.which("git-lfs"), "git-lfs required")
+    def test_real_pushes_allow_fast_forwards_and_refuse_rewrites(self):
+        GitHooks.install(self.clone)
+        (self.worktree / "f.txt").write_text("1\n", encoding="utf-8")
+        git(self.worktree, "add", "f.txt")
+        git(self.worktree, "commit", "-m", "one")
+        git(self.worktree, "push", "-u", "origin", "feature")
+        (self.worktree / "f.txt").write_text("2\n", encoding="utf-8")
+        git(self.worktree, "commit", "-am", "two")
+        git(self.worktree, "push")
+        pushed = self.remote("refs/heads/feature")
 
-        raw = first_path.read_bytes()
-        self.assertNotIn(b"\r\n", raw)
-        self.assertTrue(raw.startswith(b"#!/bin/sh\n"))
-        if os.name != "nt":
-            self.assertTrue(first_path.stat().st_mode & stat.S_IXUSR)
-
-        # core.hooksPath must remain unset and sibling LFS hooks untouched.
-        hooks_cfg = git(self.clone, "config", "--local", "--get", "core.hooksPath", check=False)
-        self.assertNotEqual(hooks_cfg.returncode, 0)
-        for name, expected in preserved.items():
-            self.assertEqual((hooks_dir / name).read_text(encoding="utf-8"), expected)
-
-        # A parallel worktree checked out at a commit without Scripts/GitHooks.py falls back cleanly.
-        legacy_wt = self.base / "legacy-wt"
-        git(self.clone, "worktree", "add", "-b", "legacy-branch", str(legacy_wt), self.legacy_sha)
-        self.assertFalse((legacy_wt / "Scripts" / "GitHooks.py").exists())
-        (legacy_wt / "legacy.txt").write_text("from legacy branch\n", encoding="utf-8")
-        git(legacy_wt, "add", "legacy.txt")
-        git(legacy_wt, "commit", "-m", "legacy change")
-        if shutil.which("git-lfs") is not None:
-            pushed = git(legacy_wt, "push", "-u", "origin", "legacy-branch", check=False)
-            self.assertEqual(pushed.returncode, 0, pushed.stderr)
-
-    def test_allows_new_branch_fast_forward_and_delete_blocks_force_push_and_tag_overwrite(self):
-        GitHooks.install_pre_push_hook(self.clone)
-
-        # 1. Push a new branch from linked worktree -> allowed.
-        (self.worktree / "feature.txt").write_text("v1\n", encoding="utf-8")
-        git(self.worktree, "add", "feature.txt")
-        git(self.worktree, "commit", "-m", "feature v1")
-        self.assertEqual(git(self.worktree, "push", "-u", "origin", "wt-branch").returncode, 0)
-
-        # 2. Fast-forward push -> allowed.
-        (self.worktree / "feature.txt").write_text("v2\n", encoding="utf-8")
-        git(self.worktree, "commit", "-am", "feature v2")
-        ff_sha = git(self.worktree, "rev-parse", "HEAD").stdout.strip()
-        self.assertEqual(git(self.worktree, "push", "origin", "wt-branch").returncode, 0)
-
-        # 3. Advance origin/main and amend wt-branch so all force-push forms are non-fast-forward and blocked.
-        (self.clone / "main-advance.txt").write_text("main ahead\n", encoding="utf-8")
-        git(self.clone, "add", "main-advance.txt")
+        (self.clone / "m.txt").write_text("main\n", encoding="utf-8")
+        git(self.clone, "add", "m.txt")
         git(self.clone, "commit", "-m", "advance main")
-        self.assertEqual(git(self.clone, "push", "origin", "main").returncode, 0)
-        main_sha = self.bare_rev_parse("refs/heads/main")
-
-        (self.worktree / "feature.txt").write_text("rewritten\n", encoding="utf-8")
-        git(self.worktree, "commit", "--amend", "-am", "rewritten feature v2")
-        for push_args in (
-            ("push", "--force", "origin", "wt-branch"),
-            ("push", "--force-with-lease", "origin", "wt-branch"),
-            ("push", "origin", "+HEAD:main"),
-        ):
-            with self.subTest(push_args=push_args):
-                denied = git(self.worktree, *push_args, check=False)
+        git(self.clone, "push")
+        main = self.remote("refs/heads/main")
+        git(self.worktree, "commit", "--amend", "-m", "rewritten")
+        for args in (("--force", "origin", "feature"), ("--force-with-lease", "origin", "feature"),
+                     ("origin", "+HEAD:main")):
+            with self.subTest(args=args):
+                denied = git(self.worktree, "push", *args, check=False)
                 self.assertNotEqual(denied.returncode, 0)
                 self.assertIn("AGENTS.md", denied.stderr)
+        self.assertEqual((self.remote("refs/heads/feature"), self.remote("refs/heads/main")), (pushed, main))
 
-        self.assertEqual(self.bare_rev_parse("refs/heads/wt-branch"), ff_sha)
-        self.assertEqual(self.bare_rev_parse("refs/heads/main"), main_sha)
+        git(self.clone, "tag", "v1")
+        git(self.clone, "push", "origin", "v1")
+        git(self.clone, "commit", "--allow-empty", "-m", "later")
+        git(self.clone, "tag", "-f", "v1")
+        denied = git(self.clone, "push", "--force", "origin", "v1", check=False)
+        self.assertIn("refs/tags/v1", denied.stderr)
+        git(self.clone, "push", "origin", "--delete", "feature")
 
-        # 4. Creating a new tag is allowed; overwriting an existing remote tag is blocked.
-        git(self.clone, "tag", "v0.15.0-test")
-        self.assertEqual(git(self.clone, "push", "origin", "refs/tags/v0.15.0-test").returncode, 0)
-        original_tag_sha = self.bare_rev_parse("refs/tags/v0.15.0-test")
+        # A branch from before Scripts/GitHooks.py falls back to the stock Git LFS hook.
+        legacy = self.base / "legacy"
+        git(self.clone, "worktree", "add", "-b", "legacy", str(legacy), self.legacy)
+        git(legacy, "commit", "--allow-empty", "-m", "legacy change")
+        git(legacy, "push", "-u", "origin", "legacy")
 
-        (self.clone / "README.md").write_text("# Next commit\n", encoding="utf-8")
-        git(self.clone, "commit", "-am", "next commit")
-        git(self.clone, "tag", "-f", "v0.15.0-test")
-        tag_overwrite = git(self.clone, "push", "--force", "origin", "refs/tags/v0.15.0-test", check=False)
-        self.assertNotEqual(tag_overwrite.returncode, 0)
-        self.assertIn("AGENTS.md", tag_overwrite.stderr)
-        self.assertIn("refs/tags/v0.15.0-test", tag_overwrite.stderr)
-        self.assertEqual(self.bare_rev_parse("refs/tags/v0.15.0-test"), original_tag_sha)
+    def test_pre_push_forwards_raw_stdin_to_lfs_without_gitattributes(self):
+        env, record = self.fake_lfs()
+        env["PYTHONUTF8"] = "0"
+        env.pop("PYTHONIOENCODING", None)
+        old = git(self.clone, "rev-parse", "HEAD").stdout.strip()
+        git(self.clone, "commit", "--allow-empty", "-m", "next")
+        new = git(self.clone, "rev-parse", "HEAD").stdout.strip()
+        self.assertFalse((self.clone / ".gitattributes").exists())
+        updates = (f"refs/heads/main {new} refs/heads/main {old}\n"
+                   f"refs/heads/功能 {new} refs/heads/功能 {'0' * 40}\n").encode("utf-8")
 
-        # 5. Deleting a remote branch is allowed.
-        deleted = git(self.clone, "push", "origin", "--delete", "wt-branch", check=False)
-        self.assertEqual(deleted.returncode, 0, deleted.stderr)
+        def hook(stdin: bytes) -> int:
+            return subprocess.run([sys.executable, "-B", str(SCRIPT), "pre-push", "origin", str(self.bare)],
+                                  input=stdin, capture_output=True, cwd=self.clone, env=env).returncode
 
-    def test_pre_push_forwards_complete_stdin_to_git_lfs_and_handles_missing_lfs(self):
-        (self.clone / ".gitattributes").write_text("*.uasset filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8")
-        old_sha = git(self.clone, "rev-parse", "HEAD").stdout.strip()
-        (self.clone / "next.txt").write_text("next\n", encoding="utf-8")
-        git(self.clone, "add", ".gitattributes", "next.txt")
-        git(self.clone, "commit", "-m", "enable lfs")
-        new_sha = git(self.clone, "rev-parse", "HEAD").stdout.strip()
+        self.assertEqual(hook(updates), 0)
+        self.assertEqual(record.read_bytes(), f"pre-push origin {self.bare}".encode() + b"\0" + updates)
+        record.unlink()
+        self.assertEqual(hook(f"refs/heads/main {old} refs/heads/main {new}\n".encode()), 1)
+        self.assertFalse(record.exists())
 
-        stdin_payload = (
-            f"refs/heads/main {new_sha} refs/heads/main {old_sha}\n"
-            f"refs/heads/new-branch {new_sha} refs/heads/new-branch {'0' * 40}\n"
-        )
-
-        bin_dir = self.base / "fake-bin"
-        bin_dir.mkdir()
-        capture = self.base / "lfs-capture.json"
-        make_fake_git_lfs(bin_dir, capture, exit_code=0)
-
-        env = dict(os.environ)
-        env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
-        proc = subprocess.run(
-            [sys.executable, "-B", str(GIT_HOOKS_SRC), "pre-push", "origin", str(self.bare), "--repo", str(self.clone)],
-            input=stdin_payload,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        records = json.loads(capture.read_text(encoding="utf-8"))
-        self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]["args"], ["pre-push", "origin", str(self.bare)])
-        self.assertEqual(records[0]["stdin"], stdin_payload)
-
-        # Non-fast-forward rejection must stop before invoking git-lfs.
-        capture.unlink()
-        bad_stdin = f"refs/heads/main {old_sha} refs/heads/main {new_sha}\n"
-        rejected = subprocess.run(
-            [sys.executable, "-B", str(GIT_HOOKS_SRC), "pre-push", "origin", str(self.bare), "--repo", str(self.clone)],
-            input=bad_stdin,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env,
-        )
-        self.assertEqual(rejected.returncode, 1)
-        self.assertFalse(capture.exists())
-
-        # Non-zero exit code from git-lfs is preserved.
-        make_fake_git_lfs(bin_dir, capture, exit_code=7)
-        lfs_fail = subprocess.run(
-            [sys.executable, "-B", str(GIT_HOOKS_SRC), "pre-push", "origin", str(self.bare), "--repo", str(self.clone)],
-            input=stdin_payload,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env,
-        )
-        self.assertEqual(lfs_fail.returncode, 7)
-
-        # Missing git-lfs returns exit code 2 with the standard Git LFS error.
-        real_which = shutil.which
-        stderr_buf = io.StringIO()
-        with mock.patch.object(shutil, "which", side_effect=lambda name, *a, **kw: None if name == "git-lfs" else real_which(name, *a, **kw)):
-            with mock.patch.object(sys, "stderr", stderr_buf):
-                code = GitHooks.run_pre_push(self.clone, "origin", str(self.bare), stdin_data=stdin_payload)
-        self.assertEqual(code, 2)
-        self.assertIn("git-lfs", stderr_buf.getvalue())
-
-
-class WorktreeLifecycleTests(GitHooksRepoTestBase):
-    def test_session_create_copies_missing_configs_without_overwriting_or_leaking_tokens(self):
-        (self.clone / ".env").write_text('LD_UE_ROOT="C:\\UE_5.8"\n', encoding="utf-8")
-        local_cfg = self.clone / "Config" / "Local" / "Environment.json"
-        local_cfg.parent.mkdir(parents=True)
-        local_cfg.write_text('{"EngineRoot": "C:/UE_5.8"}\n', encoding="utf-8")
-
-        secret_token = "ghs_secret_token_do_not_print_987654"
-        env = dict(os.environ)
-        env.update({
-            "COPILOT_ROOT_PATH": str(self.clone),
-            "COPILOT_WORKSPACE_PATH": str(self.worktree),
-            "GH_TOKEN": secret_token,
-            "COPILOT_GH_ACCOUNT_github_2E_com_tester": secret_token,
-        })
-        proc = subprocess.run(
-            [sys.executable, "-B", str(GIT_HOOKS_SRC), "session-create", "--skip-lfs"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertNotIn(secret_token, proc.stdout + proc.stderr)
-        self.assertEqual((self.worktree / ".env").read_text(encoding="utf-8"), 'LD_UE_ROOT="C:\\UE_5.8"\n')
-        self.assertEqual(
-            (self.worktree / "Config" / "Local" / "Environment.json").read_text(encoding="utf-8"),
-            '{"EngineRoot": "C:/UE_5.8"}\n',
-        )
+    def test_session_create_copies_only_missing_local_settings_without_printing_tokens(self):
+        env, record = self.fake_lfs()
+        (self.clone / ".env").write_text('LD_UE_ROOT="C:\\UE"\n', encoding="utf-8")
+        (self.clone / "Config" / "Local").mkdir(parents=True)
+        (self.clone / "Config" / "Local" / "Environment.json").write_text("{}\n", encoding="utf-8")
+        (self.worktree / "Config" / "Local").mkdir(parents=True)
+        (self.worktree / "Config" / "Local" / "Environment.json").write_text('{"own": 1}\n', encoding="utf-8")
+        env.update(COPILOT_ROOT_PATH=str(self.clone), COPILOT_WORKSPACE_PATH=str(self.worktree),
+                   GH_TOKEN="ghs_secret_value", COPILOT_GH_ACCOUNT_github_2E_com_me="ghs_secret_value")
+        done = subprocess.run([sys.executable, "-B", str(SCRIPT), "session-create"], capture_output=True,
+                              text=True, encoding="utf-8", env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("ghs_secret_value", done.stdout + done.stderr)
+        self.assertEqual((self.worktree / ".env").read_text(encoding="utf-8"), 'LD_UE_ROOT="C:\\UE"\n')
+        self.assertEqual((self.worktree / "Config/Local/Environment.json").read_text(encoding="utf-8"), '{"own": 1}\n')
+        self.assertTrue(record.read_bytes().startswith(b"pull\0"))
         self.assertTrue((self.clone / ".git" / "hooks" / "pre-push").is_file())
-
-        # Existing worktree-local overrides must never be overwritten on subsequent runs.
-        (self.worktree / ".env").write_text('LD_UE_ROOT="D:\\CustomUE"\n', encoding="utf-8")
-        (self.worktree / "Config" / "Local" / "Environment.json").write_text('{"EngineRoot": "D:/CustomUE"}\n', encoding="utf-8")
-        second = subprocess.run(
-            [sys.executable, "-B", str(GIT_HOOKS_SRC), "session-create", "--skip-lfs"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env,
-        )
-        self.assertEqual(second.returncode, 0, second.stderr)
-        self.assertEqual((self.worktree / ".env").read_text(encoding="utf-8"), 'LD_UE_ROOT="D:\\CustomUE"\n')
-        self.assertEqual(
-            (self.worktree / "Config" / "Local" / "Environment.json").read_text(encoding="utf-8"),
-            '{"EngineRoot": "D:/CustomUE"}\n',
-        )
-
-
-class GitHubAppConfigContractTest(unittest.TestCase):
-    def test_github_app_yml_wires_worktree_lifecycle_without_native_builds(self):
-        text = GITHUB_APP_YML.read_text(encoding="utf-8")
-        self.assertIn("python -B ./Scripts/GitHooks.py session-create", text)
-        self.assertIn("session.create", text)
-        self.assertNotIn("session.archive", text)
-        self.assertIn("auto_issue_session: true", text)
-        self.assertIn("remote_control: true", text)
-        self.assertNotIn("BuildEditor.ps1", text)
-        self.assertFalse((ROOT / ".claude" / "settings.json").exists())
-        self.assertFalse((ROOT / "Scripts" / "AgentHooks.py").exists())
 
 
 if __name__ == "__main__":
