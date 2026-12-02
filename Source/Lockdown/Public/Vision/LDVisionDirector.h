@@ -230,6 +230,12 @@ namespace LDObservation
         const TArray<FLDObservedProjectileFact>& Facts,
         TFunctionRef<ELDObservedFlightAccess(const FLDObservedProjectileFact&)> Access,
         TArray<const FLDObservedProjectileFact*>& Out, FString& Error);
+    // The visible sight-access effects whose creation cue origin (CueFromCm) SourceFootCm cannot see: their cue shows from
+    // the creation itself. A changed world is a fault.
+    LOCKDOWN_API bool HiddenCueOrigins(const FLDSightGeometry& Sight, const FVector& SourceFootCm,
+        const TArray<const FLDObservedProjectileFact*>& Visible,
+        TFunctionRef<ELDObservedFlightAccess(const FLDObservedProjectileFact&)> Access,
+        TSet<const FLDObservedProjectileFact*>& Out, FString& Error);
 }
 
 // Per-observer authorization bookkeeping. It owns opaque handles, epochs, revisions, ObservedDeath

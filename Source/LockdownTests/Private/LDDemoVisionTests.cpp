@@ -1586,6 +1586,28 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         && Ledger.SampleProjectiles({}, Removed, Out, Error) && Removed.IsEmpty() && Out.IsEmpty());
     TestFalse(TEXT("A dead observer authorizes no flight"), Ledger.SampleProjectiles({&A}, Removed, Out, Error));
 
+    // A creation cue's origin is judged per observer: one behind the wall shows from the creation, one in sight keeps its point.
+    FLDObservedProjectileFact Moved = Fact(FVector(-650, 50, 2));
+    Moved.Cue = LDObservation::CueMoved;
+    Moved.CueAgePlusOneMs = 1;
+    Moved.CueFromCm = FVector(300, 0, 2);
+    const FVector East(250, 0, 2);
+    TSet<const FLDObservedProjectileFact*> HiddenWest, HiddenEast;
+    TestTrue(TEXT("A cue origin behind the wall is hidden from the west observer"),
+        LDObservation::HiddenCueOrigins(Sight, West, {&Moved}, BySight, HiddenWest, Error) && HiddenWest.Contains(&Moved));
+    TestTrue(TEXT("The same origin stays in sight for the east observer"),
+        LDObservation::HiddenCueOrigins(Sight, East, {&Moved}, BySight, HiddenEast, Error) && HiddenEast.IsEmpty());
+    FLDObserverLedger WestLedger, EastLedger;
+    TestTrue(TEXT("Both cue ledgers begin alive"), WestLedger.Begin(7, Error) && WestLedger.Bind(ELDLifePhase::Alive, 1, bReset, Error)
+        && EastLedger.Begin(7, Error) && EastLedger.Bind(ELDLifePhase::Alive, 1, bReset, Error));
+    TArray<FLDObservedProjectileView> WestOut, EastOut;
+    TestTrue(TEXT("A hidden cue origin is replaced by the creation's own position"),
+        WestLedger.SampleProjectiles({&Moved}, Removed, WestOut, Error, FGuid(), &HiddenWest) && WestOut.Num() == 1
+        && WestOut[0].Cue == LDObservation::CueMoved && FVector(WestOut[0].CueFromCm).Equals(Moved.PositionCm, 1.0));
+    TestTrue(TEXT("A visible cue origin keeps its point, independent of the other observer"),
+        EastLedger.SampleProjectiles({&Moved}, Removed, EastOut, Error, FGuid(), &HiddenEast) && EastOut.Num() == 1
+        && FVector(EastOut[0].CueFromCm).Equals(Moved.CueFromCm, 1.0));
+
     // The receiver drops a concealed flight at once and every flight on a receive timeout.
     FLDObservedFrameReceiver Receiver;
     TArray<FLDObservedClear> Cleared;
