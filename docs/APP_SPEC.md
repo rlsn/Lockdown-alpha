@@ -1,4 +1,4 @@
-# Lockdown v0.14.2 Demo 产品规格
+# Lockdown v0.15.0 Demo 产品规格
 
 本文件是 Demo 产品规则的唯一来源。数值只在 `SourceData/Demo/content.json`，本文写规则与结构，括号里的键名指向那里的值；
 数值的维护方式见[内容与数值](demo/CONTENT_AND_BALANCE.md)。
