@@ -239,8 +239,9 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     // of every layer that still had ticks to settle (filled from the settled shares below).
     TArray<FGuid> HeldSetters;
     if (Held!=ELDCombatElement::None && Held!=ELDCombatElement::Fire) { HeldSetters.Add(Target.ElementMark.Applier.CreditOwner); }
-    // A lapsed mark is gone before anything else reads it.
-    if (Held==ELDCombatElement::None || Held==ELDCombatElement::Fire) { ClearMark(Target); }
+    // A lapsed mark is gone before anything else reads it. A live mark under fire (one element_keep held through a methane)
+    // stays until it lapses.
+    if (Target.ElementMark.Kind!=ELDCombatElement::None && NowMs>=Target.ElementMark.ExpiresAtMs) { ClearMark(Target); }
     FLDCombatBurnLayer Layer;
     Layer.SourceEntity=Applier.SourceEntity;
     Layer.SourceBody=Applier.SourceBody;

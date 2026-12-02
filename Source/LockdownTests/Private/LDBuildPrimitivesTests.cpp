@@ -5824,7 +5824,7 @@ bool FLDCombatLibraryKeptElementTest::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     FFixture F;
-    if (!F.Init(*this)) { return false; }
+    if (!F.Init(*this, true)) { return false; }
     const FLDCombatBodyRef Caster = F.AddBody(), Kept = F.AddBody(), Spent = F.AddBody();
     F.Place(Caster, 0, 0);
     F.Place(Kept, 300, 0);
@@ -5846,6 +5846,16 @@ bool FLDCombatLibraryKeptElementTest::RunTest(const FString& Parameters)
         { return Hit.Target == Spent && Hit.ReactionKind == ELDCombatReaction::Freeze; }));
     bGood &= TestTrue(TEXT("The host's water stays through the reaction"), F.Body(Kept).ElementMark.Kind == ELDCombatElement::Water);
     bGood &= TestTrue(TEXT("Another skill's water is consumed"), F.Body(Spent).ElementMark.Kind == ELDCombatElement::None);
+    // A kept rot through a methane stays under the methane's fire, and a later fire hit leaves it until it lapses.
+    const FLDCombatBodyRef Rotted = F.AddBody();
+    F.Place(Rotted, -300, 0);
+    if (!TestTrue(TEXT("Rot, then fire, then fire again land: ") + Error, Apply(Rotted, ELDCombatElement::Rot, Soaked, 1000)
+        && Apply(Rotted, ELDCombatElement::Fire, Plain, 1100))) { return false; }
+    bGood &= TestTrue(TEXT("The rot reacts as methane"), Pending.ContainsByPredicate([&Rotted](const FLDCombatHit& Hit)
+        { return Hit.Target == Rotted && Hit.ReactionKind == ELDCombatReaction::Methane; }));
+    bGood &= TestTrue(TEXT("The kept rot stays through the methane"), F.Body(Rotted).ElementMark.Kind == ELDCombatElement::Rot);
+    if (!TestTrue(TEXT("A later fire lands: ") + Error, Apply(Rotted, ELDCombatElement::Fire, Plain, 1200))) { return false; }
+    bGood &= TestTrue(TEXT("A later fire leaves the live kept rot"), F.Body(Rotted).ElementMark.Kind == ELDCombatElement::Rot);
     return bGood;
 }
 
