@@ -4,7 +4,7 @@ param([string]$EngineRoot,[ValidateRange(0,16)][int]$MaxParallelActions=0,[switc
 $engine = Resolve-LDEngine $EngineRoot
 $output = New-LDArtifactDirectory 'BuildEditor'
 $project = Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'
-$buildArguments=@('LockdownEditor', 'Win64', 'Development', "-Project=$project", '-WaitMutex', '-NoHotReloadFromIDE', '-Unattended')
+$buildArguments=@('LockdownEditor', 'Win64', 'Development', "-Project=$project", '-WaitMutex', '-NoHotReloadFromIDE', '-Unattended', '-UBADisableRemote')
 if($Gather){$buildArguments+='-gather'}
 if($FullUnity){$buildArguments+='-DisableAdaptiveUnity'}
 if($MaxParallelActions){$buildArguments+="-MaxParallelActions=$MaxParallelActions"}
