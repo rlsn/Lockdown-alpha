@@ -153,19 +153,19 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     const auto Count=[Page](ULDWorkshop::EHit Kind){int32 N=0;for(const auto& Each:Page->Layout.Boxes){N+=Each.Hit.Kind==Kind&&(!Each.bBoard||Page->IsOpen());}return N;};
     for(const FCase& Case:{FCase{FVector2D(1920,1080),1.f},FCase{FVector2D(1920,1080),1.25f},FCase{FVector2D(1280,720),1.f},FCase{FVector2D(1280,720),1.25f}})
     // The build always on the left (the stats, a block per skill); one tab of the right workspace at a time.
-    for(const ULDWorkshop::ETab Shown:{ULDWorkshop::ETab::Offers,ULDWorkshop::ETab::Library,ULDWorkshop::ETab::Shop,ULDWorkshop::ETab::Detail})
+    for(const ULDWorkshop::ETab Shown:{ULDWorkshop::ETab::Offers,ULDWorkshop::ETab::Library,ULDWorkshop::ETab::Shop})
     {
         Page->ShowTab(Shown);
         Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
         Frame(Case);
-        const TCHAR* Name=Shown==ULDWorkshop::ETab::Offers?TEXT("offers"):Shown==ULDWorkshop::ETab::Library?TEXT("library"):Shown==ULDWorkshop::ETab::Shop?TEXT("shop"):TEXT("detail");
+        const TCHAR* Name=Shown==ULDWorkshop::ETab::Offers?TEXT("offers"):Shown==ULDWorkshop::ETab::Library?TEXT("library"):TEXT("shop");
         const FString At=FString::Printf(TEXT("%s %.0fx%.0f text %.2f"),Name,Case.Pixels.X,Case.Pixels.Y,Case.Text);
         const TArray<FString> Problems=Page->LayoutProblems();
         TestTrue(At+TEXT(": the layout has no faults ")+FString::Join(Problems,TEXT("; ")),Problems.IsEmpty());
         const auto& L=Page->Layout;
         TestTrue(At+TEXT(": the build has the Q, W, E and 本体 blocks"),L.Rows.Num()>=4&&L.Rows[0].bIsValid&&L.Rows[1].bIsValid&&L.Rows[2].bIsValid&&L.Rows[3].bIsValid);
         TestEqual(At+TEXT(": the five stats"),Count(ULDWorkshop::EHit::Stat),Page->View().Stats.Num());
-        TestEqual(At+TEXT(": the four tabs"),Count(ULDWorkshop::EHit::Tab),4);
+        TestEqual(At+TEXT(": the three tabs"),Count(ULDWorkshop::EHit::Tab),3);
         TestTrue(At+TEXT(": the smallest text (15 design px) keeps 10 physical px"),15.f*L.F*L.K>=9.9f);
         if(Shown==ULDWorkshop::ETab::Offers)
         {
@@ -179,13 +179,21 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
             TestTrue(At+TEXT(": the hover card stands left of the right wing"),L.Card.bIsValid&&L.Card.Max.X<=L.Right.Min.X);
         }
         else if(Shown==ULDWorkshop::ETab::Library){TestEqual(At+TEXT(": every library card shows"),Count(ULDWorkshop::EHit::Hand),Page->View().Hand.Num());}
-        else if(Shown==ULDWorkshop::ETab::Shop){TestEqual(At+TEXT(": the shelf and the build-card offer"),Count(ULDWorkshop::EHit::Shop),5);}
         else
         {
-            // The detail shows every copy of the skill's cards (the strip may end in +N).
-            int32 Copies=0;for(const LDBuildRing::FCard& Card:Page->View().Hosts[1].Cards){Copies+=Card.Copies;}
-            int32 Shown1=0;for(const auto& Each:L.Boxes){Shown1+=Each.Hit.Kind==ULDWorkshop::EHit::Installed&&Each.Hit.Host==1&&Each.Box.Min.X>L.Right.Min.X-1.f;}
-            TestEqual(At+TEXT(": the detail shows every copy of Q's cards"),Shown1,Copies);
+            TestEqual(At+TEXT(": the shelf and the build-card offer"),Count(ULDWorkshop::EHit::Shop),5);
+            // Q's icon opens its delivery tree, which ends with the 攻击/非攻击 node; the layout stays clean.
+            TestTrue(At+TEXT(": Q's icon takes the pointer for its delivery tree"),L.Boxes.ContainsByPredicate([](const auto& Each)
+                {return Each.Hit==ULDWorkshop::FHit{ULDWorkshop::EHit::Deliveries,1,INDEX_NONE};}));
+            Page->Click(ULDWorkshop::FHit{ULDWorkshop::EHit::Deliveries,1,INDEX_NONE},false);
+            Frame(Case);
+            const TArray<FString> TreeFaults=Page->LayoutProblems();
+            TestTrue(At+TEXT(": the open delivery tree has no faults ")+FString::Join(TreeFaults,TEXT("; ")),TreeFaults.IsEmpty());
+            TestTrue(At+TEXT(": the delivery tree ends with the 攻击/非攻击 node"),L.Tree.bIsValid&&Count(ULDWorkshop::EHit::Toggle)==1);
+            TestTrue(At+TEXT(": a press on the tree's nodes, the toggle or its icon keeps the tree for the click"),
+                ULDWorkshop::KeepsTreeOpen(ULDWorkshop::EHit::Choice)&&ULDWorkshop::KeepsTreeOpen(ULDWorkshop::EHit::Toggle)
+                &&ULDWorkshop::KeepsTreeOpen(ULDWorkshop::EHit::Deliveries)&&!ULDWorkshop::KeepsTreeOpen(ULDWorkshop::EHit::Row));
+            Page->CloseTree();
         }
     }
     // The model: the E row waits for R2, W is new in R1, the batches name their source and kind.

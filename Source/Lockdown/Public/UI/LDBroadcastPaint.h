@@ -45,7 +45,7 @@ namespace LDBroadcastPaint
         float Shield=0.f;
         FLinearColor Fill=FLinearColor::White;
         FLinearColor Track=FLinearColor(0.f,0.f,0.f,.6f);
-        FLinearColor ShieldInk=FLinearColor(FColor(0xA6,0xEC,0xFF));
+        FLinearColor ShieldInk=FLinearColor(FColor(0x00,0xC7,0xFF));
         float Segment=0.f;
         float Notch=-1.f;
         FLinearColor NotchInk=FLinearColor::White;

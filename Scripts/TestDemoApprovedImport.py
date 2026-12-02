@@ -466,7 +466,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("GROWTH.MilestoneTier1Points", 13), ("GROWTH.MilestoneTier2Points", 26), ("GROWTH.MilestoneTier3Points", 39),
             ("MILESTONE.PickpocketStacks", 3),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
-            ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 2), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
+            ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
             ("CARDS.RerollsPerRest", 1),
             ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.LeaderHuntMaxLevelGap", 2), ("AI.BreakoutCardScore", 5),
             # Spec §3.13, §6.5 and §13 (P5): offer skips, the rest shop (in stat points), chain ends and the AI's skip.

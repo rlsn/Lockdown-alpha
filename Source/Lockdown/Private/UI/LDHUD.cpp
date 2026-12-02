@@ -234,9 +234,6 @@ constexpr float HudResultGap=20.f;
 constexpr float HudResultBoardWidth=600.f;
 constexpr float HudMapSize=232.f;
 // The stat milestone corner over the minimap: icon side, gap between icons and the pip row's height.
-constexpr float HudCornerIcon=26.f;
-constexpr float HudCornerGap=8.f;
-constexpr float HudCornerPipH=4.f;
 constexpr float HudFeedWidth=520.f;
 constexpr float HudFeedRowH=34.f;
 constexpr float HudFeedGap=6.f;
@@ -1073,13 +1070,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             ToastPanel=WidgetTree->ConstructWidget<UBorder>();ToastPanel->SetBrush(FSlateNoResource());ToastPanel->SetPadding(FMargin(0));ToastPanel->SetContent(ToastSlab);
         }
         {
-            // The stat milestone corner (bottom left, over the minimap); never hit-tested.
-            auto* Corner=WidgetTree->ConstructWidget<ULDPaintLayer>();Corner->Painter=[this](const LDUIPaint::FContext& P){PaintMilestoneCorner(P);};
-            Corner->SetVisibility(ESlateVisibility::HitTestInvisible);
-            UCanvasPanelSlot* CornerSlot=Canvas->AddChildToCanvas(Corner);CornerSlot->SetAnchors(FAnchors(0,0,1,1));CornerSlot->SetOffsets(FMargin(0));
-            CornerSlot->SetZOrder(12);
-        }
-        {
             // The on-air moments over everything but the open panels; never hit-tested.
             auto* Moments=WidgetTree->ConstructWidget<ULDPaintLayer>();Moments->Painter=[this](const LDUIPaint::FContext& P){PaintMoments(P);};
             Moments->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -1301,15 +1291,6 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
     Add(DeathBanner);
     Add(EventFeedPanel);
     Add(ToastPanel);
-    // The stat milestone corner is painted on a full-screen layer, so its own box is reserved.
-    if(bCornerMilestones&&Band&&Band->IsVisible())
-    {
-        const FGeometry& Own=GetCachedGeometry();
-        const FBox2D Box=MilestoneCornerBox(FVector2D(Own.GetLocalSize()));
-        const FVector2D TopLeft=PaintGeometry.AbsoluteToLocal(Own.LocalToAbsolute(Box.Min));
-        const FVector2D BottomRight=PaintGeometry.AbsoluteToLocal(Own.LocalToAbsolute(Box.Max));
-        Areas.Add(FSlateRect(TopLeft.X,TopLeft.Y,BottomRight.X,BottomRight.Y));
-    }
     return Areas;
 }
 bool ULDHUD::IsUIAt(FVector2D P) const
@@ -1622,10 +1603,7 @@ LDHUD::FReadModelKey ULDHUD::ReadModelKey(ALDPlayerController& PC,const ALDGameS
     // the world is not an input.
     const bool bSlate=FSlateApplication::IsInitialized();
     const FVector2D At=bSlate?FSlateApplication::Get().GetCursorPos():FVector2D(-1,-1);
-    const FGeometry& Geometry=GetCachedGeometry();
-    const bool bMilestoneHover=bCornerMilestones&&MilestoneCornerBox(FVector2D(Geometry.GetLocalSize()))
-        .IsInsideOrOn(Geometry.AbsoluteToLocal(At));
-    if(bSlate&&(PointerOverUI()||bMilestoneHover||OwnStatusHitRects.ContainsByPredicate([&At](const FSlateRect& Mark){return Mark.ContainsPoint(At);})))
+    if(bSlate&&(PointerOverUI()||OwnStatusHitRects.ContainsByPredicate([&At](const FSlateRect& Mark){return Mark.ContainsPoint(At);})))
     {
         Key.Interaction=FSlateApplication::Get().GetLastUserInteractionTime();Key.Pointer=At;
     }
@@ -2141,7 +2119,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         StatBar->Present(Progression,O.Match,O.Life,BuildStage,O.LifePhase,Content,OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>(),
             bOwnMatch&&Progression!=nullptr,DisplayContent.Get(),OwnCombat);
     }
-    // Stat milestones: the corner's five stats with their tiers, and one line the first time a tier opens (never a popup).
+    // Stat milestones: one line the first time a tier opens (never a popup).
     if(bOwnMatch&&Progression&&Progression->bValid&&Content)
     {
         const FLDMilestoneTiers Tiers=LDMilestones::TiersOf(Content->Parameters.Milestone,LDHUD::OwnMilestonePoints(*Progression,*Content));
@@ -2151,18 +2129,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         }
         ToldMilestoneMatch=O.Match;
         ToldMilestones=Tiers;
-        CornerMilestones=Tiers;
-        bCornerMilestones=true;
-        if(CornerIconIds.Num()!=LDMilestones::StatCount)
-        {
-            CornerIconIds.Reset();
-            for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
-            {
-                CornerIconIds.Add(LDHUD::ContentIconId(Content,LDMilestones::StatIdOf(ELDMilestoneStat(Index))));
-            }
-        }
     }
-    else{bCornerMilestones=false;}
     // The milestones' one-line notices (游斗, 接盘, 掏兜): each new count of this match tells its line once.
     if(bOwnMatch)
     {
@@ -2344,12 +2311,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         // The widget's own centre in this frame's layout, so the point follows a resized window.
         Pointer=FVector2D(Over->GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2D(.5,.5)));
-        bReadModelLive=true;
-    }
-    else if(ProbeMilestoneIndex>=0&&ProbeMilestoneIndex<LDMilestones::StatCount)
-    {
-        const FGeometry& Area=GetCachedGeometry();
-        Pointer=Area.LocalToAbsolute(MilestoneCornerCell(FVector2D(Area.GetLocalSize()),ProbeMilestoneIndex).GetCenter());
         bReadModelLive=true;
     }
 #endif
@@ -2561,30 +2522,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             const int32 View=OwnStatusMarks[Index].ViewIndex;
             if(SelfIconViews.IsValidIndex(View)&&OwnStatusHitRects[Index].ContainsPoint(Pointer))
             {DetailMark=OwnStatusHitRects[Index];DetailView=LDHUD::SelfIconDetail(SelfIconViews[View],Content);break;}
-        }
-    }
-    if(!DetailOver&&!DetailMark&&bCornerMilestones&&Content)
-    {
-        const FGeometry& Area=GetCachedGeometry();
-        const FVector2D At=Area.AbsoluteToLocal(Pointer);
-        const FVector2D Size=Area.GetLocalSize();
-        if(MilestoneCornerBox(Size).IsInsideOrOn(At))
-        {
-            for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
-            {
-                const FBox2D Cell=MilestoneCornerCell(Size,Index);
-                if(!Cell.IsInsideOrOn(At)){continue;}
-                const FString Id=LDMilestones::StatIdOf(ELDMilestoneStat(Index));
-                const FLDDemoStatDefinition* Stat=Content->Stats.FindByPredicate([&Id](const FLDDemoStatDefinition& Row){return Row.Id==Id;});
-                if(!Stat){break;}
-                const LDHUD::FStatRowView Row=LDHUD::StatRow(*Stat,0,Content);
-                DetailView.Name=Row.Name;
-                DetailView.Summary=FString::Printf(TEXT("里程碑 %d/%d 档"),CornerMilestones.Tiers[Index],LDMilestones::TopTier);
-                DetailView.Body=Row.PerPoint;
-                const FVector2D TopLeft=Area.LocalToAbsolute(Cell.Min),BottomRight=Area.LocalToAbsolute(Cell.Max);
-                DetailMark=FSlateRect(TopLeft.X,TopLeft.Y,BottomRight.X,BottomRight.Y);
-                break;
-            }
         }
     }
     // The open workshop owns its own hover details.
@@ -3360,46 +3297,6 @@ void ULDHUD::PaintStrip(const LDUIPaint::FContext& P) const
         const FLinearColor TickInk=!bLit?LDBroadcast::White.CopyWithNewOpacity(.3f):Tick==2?LDBroadcast::Gold:LDBroadcast::White;
         const float X=Left+float(Tick)*(TickW+TickGap);
         LDBroadcastPaint::FillSlab(P,P.Layer+4,FBox2D(FVector2D(X,HudStripPanelBottom-16.f),FVector2D(X+TickW,HudStripPanelBottom-16.f+TickH)),TickInk);
-    }
-}
-FBox2D ULDHUD::MilestoneCornerBox(const FVector2D& Size) const
-{
-    // Above the minimap column (its frame, rule and the match time over it), aligned with its left edge: five icons with
-    // their pip row, ruled 2 px round.
-    const float Y=float(Size.Y)-HudSafeBottom-HudMapSize-2.f*LDBroadcast::RuleWidth-34.f-(HudCornerIcon+4.f+HudCornerPipH);
-    const float W=float(LDMilestones::StatCount)*(HudCornerIcon+HudCornerGap)-HudCornerGap;
-    return FBox2D(FVector2D(HudSafeSide-2.f,Y-2.f),FVector2D(HudSafeSide+W+2.f,Y+HudCornerIcon+4.f+HudCornerPipH+2.f));
-}
-FBox2D ULDHUD::MilestoneCornerCell(const FVector2D& Size,int32 Index) const
-{
-    const float X=HudSafeSide+float(Index)*(HudCornerIcon+HudCornerGap);
-    const double Y=MilestoneCornerBox(Size).Min.Y+2.;
-    return FBox2D(FVector2D(X-2.f,Y-2.),FVector2D(X+HudCornerIcon+2.f,Y+HudCornerIcon+4.f+HudCornerPipH+2.f));
-}
-void ULDHUD::PaintMilestoneCorner(const LDUIPaint::FContext& P) const
-{
-    if(!bCornerMilestones||CornerIconIds.Num()!=LDMilestones::StatCount){return;}
-    constexpr float Icon=HudCornerIcon,PipW=6.f,PipH=HudCornerPipH,PipGap=2.f;
-    const FVector2D Size=P.Geometry.GetLocalSize();
-    for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
-    {
-        const FVector2D Origin=MilestoneCornerCell(Size,Index).Min+FVector2D(2.,2.);
-        const float X=float(Origin.X),Y=float(Origin.Y);
-        const FBox2D Cell(FVector2D(X,Y),FVector2D(X+Icon,Y+Icon));
-        const int32 Tier=CornerMilestones.Tiers[Index];
-        LDBroadcastPaint::Block(P,P.Layer,LDUIPaint::Grow(Cell,2.f),LDBroadcast::Ink.CopyWithNewOpacity(.8f));
-        if(UTexture2D* Picture=CornerIconIds[Index].IsEmpty()?nullptr:LDUIIcons::Find(CornerIconIds[Index]))
-        {
-            LDUIPaint::Picture(P.Elements,P.Layer+1,P.Geometry,LDUIPaint::EShape::Rounded,Cell,0.f,Picture,
-                FLinearColor::White.CopyWithNewOpacity(P.Opacity*(Tier>0?1.f:.55f)));
-        }
-        const float PipLeft=X+(Icon-(3.f*PipW+2.f*PipGap))*.5f;
-        for(int32 Pip=0;Pip<LDMilestones::TopTier;++Pip)
-        {
-            const float PX=PipLeft+float(Pip)*(PipW+PipGap);
-            LDBroadcastPaint::FillSlab(P,P.Layer+2,FBox2D(FVector2D(PX,Y+Icon+4.f),FVector2D(PX+PipW,Y+Icon+4.f+PipH)),
-                Pip<Tier?LDBroadcast::Gold:LDBroadcast::White.CopyWithNewOpacity(.25f));
-        }
     }
 }
 void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const

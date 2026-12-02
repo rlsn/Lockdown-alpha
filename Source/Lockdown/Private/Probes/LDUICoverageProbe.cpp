@@ -307,18 +307,6 @@ public:
                 if(Ring&&Ring->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
                 return Settled(Now,1.);
             }});
-        FPage& Milestone=Pages.Add_GetRef({TEXT("Match_MilestoneHover"),[this](ALDPlayerController& PC,double Now)
-            {
-                if(!PC.HUDUI){return false;}
-                if(Once(Now,0)){PC.HUDUI->ProbeHoverMilestone(0);}
-                return Settled(Now,1.);
-            }});
-        Milestone.Only=0;
-        Pages.Add({TEXT("Match_MilestoneHoverEnd"),[this](ALDPlayerController& PC,double Now)
-            {
-                if(Once(Now,0)&&PC.HUDUI){PC.HUDUI->ProbeHoverMilestone(INDEX_NONE);}
-                return true;
-            },10.,false});
         // The Lobby's seat portraits (SourceData/UI/lobby_seat_N.png): eight UI-free shots of the host's own body in the
         // opening rest, each held at a different still of the basketball clips (ULDHumanoidVisualComponent::HoldPose)
         // and seen from a different side, from above so the plain floor is the whole backdrop, through the DEV art-capture

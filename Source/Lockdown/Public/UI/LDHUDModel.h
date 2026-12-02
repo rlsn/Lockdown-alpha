@@ -982,6 +982,18 @@ namespace LDHUD
     // A build card's clause line: the host terms its own effects provide and the ones it requires ("提供 伤害、区域 · 需要 元素");
     // empty for any other card or one with neither.
     LOCKDOWN_API FString CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card);
+    // A card's live formulas for its hover card: each scaled amount as its total = base + stat shares with the stats' current
+    // values ("流血总伤害 29 = 20 + 20% 攻击力 (44) · 分 4 跳，每 1s"), a burn's per-layer rate and a damage-to-shield share with
+    // its live cap; Copies (installed or after the install) add as the craft merge does. Stack: a line naming the copies
+    // when there are more than one; empty otherwise. NonAttack: the delivery target of a 非攻击 place (null: an attack place);
+    // its terms apply as in CraftTerms (damage zeroed with one line saying so, then the delivery's compensation).
+    struct FCardFormula
+    {
+        TArray<FString> Lines;
+        FString Stack;
+    };
+    LOCKDOWN_API FCardFormula CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
+        const FLDDemoTargetDefinition* NonAttack=nullptr);
     // The host terms a build card requires ("飞的"); empty for any other card or one that requires none.
     LOCKDOWN_API FString CardNeeds(const FLDDemoContentDefinitions* Content,FName Card);
     // A card sentence in runs for its face: an element's words in that element's ink and any element (元素, 反应) as Element,
