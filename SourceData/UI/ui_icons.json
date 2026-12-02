@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "folder": "Icons",
-  "provenance": "Lockdown UI icon set: 145 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
+  "provenance": "Lockdown UI icon set: 141 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
   "icons": [
     {
       "id": "icon_active_bail_out",
@@ -1128,30 +1128,6 @@
     {
       "id": "icon_build_pump",
       "sha256": "479fab3f6d820636699b368e9046b6a9e34e192b779019664d55cc9503092edb",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_arm_up",
-      "sha256": "4716aa579db18386b0ca2a0077800ae19d297e4803ba08d8d2959a2d3e205365",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_wise_up",
-      "sha256": "6f8a34104cb306bae4e5a2e1e5d1b3e1a530adf198f895b878e1ca75896d7902",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_lucky",
-      "sha256": "7a410620581e7ff418fa5624a3005a85b21e8b1b63edfa507d2053ca43db2e68",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_nimble",
-      "sha256": "65ca53b133ae054a6680496ad54b330fa6ff8b555c33f33d789fc797b038c1f6",
       "width": 128,
       "height": 128
     },

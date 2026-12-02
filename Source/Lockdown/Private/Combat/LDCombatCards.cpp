@@ -1895,7 +1895,7 @@ bool ALDCombatDirector::OverhealShield(FLDBodyCombatState& Body, int64 OverflowP
     {
         Body.Shield->ExpiresAtMs=FMath::Max(Body.Shield->ExpiresAtMs,NewExpires);
     }
-    const int64 EffectiveAddP2=RawAddP2>0 ? LDCombatElements::AfterRotP2(RawAddP2,Body.ElementMark,NowMs) : 0;
+    const int64 EffectiveAddP2=RawAddP2>0 ? Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(RawAddP2,Body.ElementMark,NowMs),NowMs) : 0;
     if (EffectiveAddP2>0)
     {
         PrimaryLayer->AmountP2+=EffectiveAddP2;

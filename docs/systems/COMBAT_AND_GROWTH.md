@@ -45,8 +45,10 @@
   `craft_cost` 不随等级成长；重放与再放不付。
 - **非攻击**（槽的开关 `FLDLearnedActive::bNonAttack`，经 `FLDAttributeProjection::NonAttackActives` 进合成）：`LDSkillCraft::ApplyNonAttack`
   把合成后 `damage`、`zone_damage`、`hp_damage`、`bleed` 的基值与系数清零，`stat_scale` 也不再加伤害，命中与其余载荷照常；劲耗乘 `SKILL.NonAttackCostRatio`（向上取整）。
-  补偿由 `AddNonAttack` 加进本次释放的通用放大项，与 `delivery_amp`、`effect_amp` 相加成一个倍率：锁定射程、方向射程与弹速、投掷范围、自身的护盾与治疗系数及 `self_buff` 属性值。
+  补偿由 `AddNonAttack` 加进本次释放的通用放大项，与 `delivery_amp`、`effect_amp` 相加成一个倍率：锁定射程、方向射程与弹速、投掷范围、自身的护盾与治疗系数及 `self_buff` 属性值（含 `by_stat` 各维的属性与受疗比例）。
   冷却不变。非攻击的技能不提供“伤害”词条（`Provided`），安装判定与 `Castable` 按该槽的状态计算。
+- `self_buff` 的 `by_stat`（上头）按五维顺序各带一包：释放时取持有者投影点数最高的一维（并列取靠前的），给出那一包的限时属性；
+  体格一包的 `receive` 让持续期内新得的治疗与护盾按比例增加（在馊的削减之后）。同一技能两张时各维逐项相加。
 - **只作用于宿主**：构筑牌上的 `delivery_amp`、`effect_amp`、`element_duration`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall`
   只作用于宿主技能（`HostedOn`）；身体牌上的通用放大作用于全部 Q/W/E，且不认能力 id。放大各份相加，每份每项至多 +100%，不触发事件，没有循环。
 - **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲不计入。

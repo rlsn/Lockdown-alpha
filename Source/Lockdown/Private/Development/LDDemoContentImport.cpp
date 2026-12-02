@@ -2,6 +2,7 @@
 #include "Development/LDDemoContentMath.h"
 #include "Development/LDDemoCardText.h"
 #include "Combat/LDSkillCraft.h"
+#include "Combat/LDMilestones.h"
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDViewTypes.h"
 #include "Framework/LDShowdownSettings.h"
@@ -106,10 +107,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_bolt", ELDDemoCardId, BuildBolt),
     DEMO_ID("cards", "build_shake", ELDDemoCardId, BuildShake),
     DEMO_ID("cards", "build_pump", ELDDemoCardId, BuildPump),
-    DEMO_ID("cards", "build_arm_up", ELDDemoCardId, BuildArmUp),
-    DEMO_ID("cards", "build_wise_up", ELDDemoCardId, BuildWiseUp),
-    DEMO_ID("cards", "build_lucky", ELDDemoCardId, BuildLucky),
-    DEMO_ID("cards", "build_nimble", ELDDemoCardId, BuildNimble),
     DEMO_ID("cards", "build_refresh", ELDDemoCardId, BuildRefresh),
     DEMO_ID("cards", "card_overdraw", ELDDemoCardId, CardOverdraw),
     DEMO_ID("cards", "build_long_soak", ELDDemoCardId, BuildLongSoak),
@@ -398,7 +395,7 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredStatuses[] = {{7, 8}, {11, 11}, {15, 19}, {21, 24}, {28, 29}, {33, 33}};
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
         {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
-        {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {338, 338}, {341, 341}, {348, 349}, {356, 356},
+        {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {338, 338}, {341, 341}, {344, 349}, {356, 356},
         {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 384}, {398, 398}};
     static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {302, 302}, {306, 306}, {316, 316}, {328, 328}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
@@ -1366,6 +1363,27 @@ bool OptionalFixed(FFields& F, const TCHAR* Key, const TCHAR* Unit, const TCHAR*
     return !F.Has(Key) || F.Fixed(Key, Unit, Storage, Out, Min, Max);
 }
 
+// self_buff by_stat: all five point-bought stats, in ELDMilestoneStat order, each with timed stats or a received-heal share.
+bool ByStat(const FValue& Value, TArray<FLDDemoStatPackage>& Out, FCheck& Check, const FString& Path)
+{
+    FFields F(Check, Value, Path);
+    if (!Check.Good) { return false; }
+    for (int32 Index = 0; Index < int32(ELDMilestoneStat::Count); ++Index)
+    {
+        const FString Stat = LDMilestones::StatIdOf(ELDMilestoneStat(Index));
+        const FString At = Path + TEXT(".") + Stat;
+        FFields Package(Check, F.Take(Stat), At);
+        if (!Check.Good) { return false; }
+        FLDDemoStatPackage& Row = Out.AddDefaulted_GetRef();
+        if ((Package.Has(TEXT("stats")) && (!Stats(Package.Take(TEXT("stats")), Row.Stats, Check, At + TEXT(".stats"))
+                || !Check.Require((StatMask(Row.Stats) & ~TemporaryStats) == 0, At, TEXT("timed bonuses cannot change resource maxima"))))
+            || !OptionalFixed(Package, TEXT("receive"), TEXT("ratio"), TEXT("bp"), Row.ReceiveBp, 1, 10000)
+            || !Check.Require(!Row.Stats.IsEmpty() || Row.ReceiveBp > 0, At, TEXT("an empty stat package"))
+            || !Package.Done()) { return false; }
+    }
+    return F.Done();
+}
+
 bool OptionalFlag(FFields& F, const TCHAR* Key, bool& Out)
 {
     return !F.Has(Key) || F.Flag(Key, Out);
@@ -1669,12 +1687,13 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)) { return false; }
         break;
     case ELDDemoEffectOp::SelfBuff:
-        // A timed self damage cut (RatioBp) and timed stats for DurationMs.
+        // A timed self damage cut (RatioBp), timed stats, or the package of the holder's top stat (ByStat) for DurationMs.
         if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
             || !OptionalFixed(F, TEXT("cut"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
             || (F.Has(TEXT("stats")) && (!Stats(F.Take(TEXT("stats")), Out.Stats, Check, Path + TEXT(".stats"))
                 || !Check.Require((StatMask(Out.Stats) & ~TemporaryStats) == 0, Path, TEXT("timed bonuses cannot change resource maxima"))))
-            || !Check.Require(Out.RatioBp > 0 || !Out.Stats.IsEmpty(), Path, TEXT("ineffective self buff"))) { return false; }
+            || (F.Has(TEXT("by_stat")) && !ByStat(F.Take(TEXT("by_stat")), Out.ByStat, Check, Path + TEXT(".by_stat")))
+            || !Check.Require(Out.RatioBp > 0 || !Out.Stats.IsEmpty() || !Out.ByStat.IsEmpty(), Path, TEXT("ineffective self buff"))) { return false; }
         break;
     case ELDDemoEffectOp::Slow:
         // A slow always leaves some move speed; the projection clamps the rest to STAT.MoveSpeed.Min.

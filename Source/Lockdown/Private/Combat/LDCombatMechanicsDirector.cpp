@@ -62,8 +62,12 @@ bool ALDCombatDirector::HealBody(FLDBodyCombatState& Body, int64 AmountP2, const
     if (OutApplied) { *OutApplied=0; }
     if (OutError) { OutError->Reset(); }
     if (Body.bPendingDeath || Body.Resources.HpP2<=0 || AmountP2<=0) { return false; }
-    // Spec §8.1: a live rot cuts every new heal once, before it lands.
-    if (const ILDLifeAuthority* Mode=Authority()) { AmountP2=LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,Mode->GetAuthorityNowMs()); }
+    // Spec §8.1: a live rot cuts every new heal once, before it lands; a live received share (上头) then grows it.
+    if (const ILDLifeAuthority* Mode=Authority())
+    {
+        const int64 At=Mode->GetAuthorityNowMs();
+        AmountP2=Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,At),At);
+    }
     if (AmountP2<=0) { return false; }
     auto& Pool=Body.Resources;
     const int64 Before=Pool.HpP2;
@@ -124,8 +128,9 @@ bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, 
     const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource)
 {
     if (Body.bPendingDeath) { return true; }
-    // Spec §8.1: a live rot cuts the new shield before it enters the stack; existing shields are untouched.
-    AmountP2=LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,NowMs);
+    // Spec §8.1: a live rot cuts the new shield before it enters the stack (a live received share then grows it); existing
+    // shields are untouched.
+    AmountP2=Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,NowMs),NowMs);
     // 千层: the holder's grant never expires and keeps the total under the layered cap.
     AmountP2=LayeredShieldGrant(Body,AmountP2,NowMs,DurationMs);
     if (AmountP2<=0) { return true; }

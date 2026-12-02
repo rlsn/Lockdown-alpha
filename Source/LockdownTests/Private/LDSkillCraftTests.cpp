@@ -700,9 +700,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_contagion"), false, true, true, false}, {TEXT("card_long_reach"), false, true, true, false},
         {TEXT("build_rogue_works"), true, true, true, true}, {TEXT("build_bolt"), true, true, true, true},
         {TEXT("build_shake"), true, true, true, true},
-        {TEXT("build_pump"), true, true, true, true}, {TEXT("build_arm_up"), true, true, true, true},
-        {TEXT("build_wise_up"), true, true, true, true}, {TEXT("build_lucky"), true, true, true, true},
-        {TEXT("build_nimble"), true, true, true, true},
+        {TEXT("build_pump"), true, true, true, true},
         {TEXT("build_refresh"), true, true, true, true},
         {TEXT("build_long_soak"), true, true, true, true}, {TEXT("build_louder_blast"), true, true, true, true},
         {TEXT("build_reaction_refund"), true, true, true, true}, {TEXT("build_bleed"), true, true, true, true},
@@ -1097,6 +1095,21 @@ bool FLDSkillCraftAtomsTest::RunTest(const FString& Parameters)
             && B->SecondaryRatioBp == 4000 && B->SecondaryDurationMs == 2000);
         TestEqual(TEXT("The bound momentum still joins the host's cost"), Values->MomentumCostP2, int64(500));
     }
+    // 上头 twice: every stat's package adds, the received share too.
+    FLDDemoEffectDefinition Top = Row(ELDDemoEffectOp::SelfBuff);
+    Top.DurationMs = 4000;
+    Top.ByStat.SetNum(5);
+    Top.ByStat[0].ReceiveBp = 3000;
+    FLDDemoStatBonus& Strength = Top.ByStat[2].Stats.AddDefaulted_GetRef();
+    Strength.Stat = ELDDemoBonusStat::ADBonusRatio;
+    Strength.Amount = 3000;
+    FLDDemoAbilityValues Twice;
+    int64 TwiceWindup = 0;
+    const FLDDemoEffectDefinition* T = nullptr;
+    TestTrue(TEXT("Two 上头 compose"), LDSkillCraft::AddCopy(Self, {Top}, Twice, TwiceWindup, Error)
+        && LDSkillCraft::AddCopy(Self, {Top}, Twice, TwiceWindup, Error) && (T = Find(Twice, ELDDemoEffectOp::SelfBuff)) != nullptr);
+    TestTrue(TEXT("Their packages add per stat"), T && T->ByStat.Num() == 5 && T->ByStat[0].ReceiveBp == 6000
+        && T->ByStat[2].Stats.Num() == 1 && T->ByStat[2].Stats[0].Amount == 6000 && T->DurationMs == 4000);
     FLDDemoAbilityValues Whole;
     int64 WholeWindup = 0;
     FLDDemoEffectDefinition Ruin = Bound;
@@ -1343,8 +1356,10 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
         && SupportShield->BaseP2 == AttackShield->BaseP2 / 10000 * (10000 + P.SelfGainBp) + AttackShield->BaseP2 % 10000 * (10000 + P.SelfGainBp) / 10000);
     const FLDDemoEffectDefinition* AttackBuff = Find(Attack.Values, ELDDemoEffectOp::SelfBuff);
     const FLDDemoEffectDefinition* SupportBuff = Find(Support.Values, ELDDemoEffectOp::SelfBuff);
-    TestTrue(TEXT("自身 buffs more"), AttackBuff && SupportBuff && !AttackBuff->Stats.IsEmpty() && AttackBuff->Stats.Num() == SupportBuff->Stats.Num()
-        && SupportBuff->Stats[0].Amount > AttackBuff->Stats[0].Amount && SupportBuff->DurationMs == AttackBuff->DurationMs);
+    TestTrue(TEXT("自身 buffs more, every stat's package"), AttackBuff && SupportBuff && AttackBuff->ByStat.Num() == 5
+        && SupportBuff->ByStat.Num() == 5 && SupportBuff->DurationMs == AttackBuff->DurationMs
+        && SupportBuff->ByStat[0].ReceiveBp > AttackBuff->ByStat[0].ReceiveBp
+        && SupportBuff->ByStat[4].Stats.Num() == 2 && SupportBuff->ByStat[4].Stats[0].Amount > AttackBuff->ByStat[4].Stats[0].Amount);
 
     // The install rules read the slot.
     FLDDemoCardDefinition OnDamage;

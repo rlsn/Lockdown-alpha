@@ -160,7 +160,15 @@ bool ALDCombatDirector::GrantYieldShare(const TSharedPtr<FLDCombatCastLedger>& L
             { return false; }
             ++Body->StateRevision;
         }
-        if (DurationMs>0 && !Buff.Stats.IsEmpty())
+        // 上头's package: its received share and its stats extend the same way.
+        const FLDDemoStatPackage* Package=SelfBuffPackage(*Body,Buff);
+        if (DurationMs>0 && Package && Package->ReceiveBp>0)
+        {
+            Body->Branch.ReceiveBp=Body->Branch.ReceiveUntilMs>NowMs ? FMath::Max(Body->Branch.ReceiveBp,Package->ReceiveBp) : Package->ReceiveBp;
+            if (!LDMatchLifecycle::AddDurationMs(FMath::Max(NowMs,Body->Branch.ReceiveUntilMs),DurationMs,Body->Branch.ReceiveUntilMs,Error))
+            { return false; }
+        }
+        if (DurationMs>0 && (!Buff.Stats.IsEmpty() || (Package && !Package->Stats.IsEmpty())))
         {
             int64 From=NowMs;
             for (const FLDCombatTimedBonus& Held : Body->TimedBonuses)
@@ -171,6 +179,7 @@ bool ALDCombatDirector::GrantYieldShare(const TSharedPtr<FLDCombatCastLedger>& L
             Bonus.EffectId=FGuid::NewGuid();
             Bonus.SourceDefinition=Ledger.Exit.DefinitionId;
             Bonus.Stats=Buff.Stats;
+            if (Package) { Bonus.Stats.Append(Package->Stats); }
             if (!LDMatchLifecycle::AddDurationMs(From,DurationMs,Bonus.ExpiresAtMs,Error)) { return false; }
             LDTactical::ApplyTimedBonus(Body->TimedBonuses,Bonus);
             bTimed=true;

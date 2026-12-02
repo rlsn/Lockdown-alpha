@@ -144,6 +144,8 @@ TRIGGERS = ("None", "BasicHit", "AbilityHit", "Damaged", "DashComplete", "Attack
 ELEMENTS = ("none", "fire", "water", "electric", "chill", "rot", "gust")
 CARD_FORMS = ("", "skill", "dash", "body", "medal", "build")
 CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
+# ELDMilestoneStat order: a self_buff's by_stat packages.
+MILESTONE_STATS = ("stat_physique", "stat_thick_skin", "stat_strength", "stat_brains", "stat_agility")
 
 
 def effect(value):
@@ -158,7 +160,12 @@ def effect(value):
         "LimitP2": 0, "Element": 0, "AngleDegrees": rational(), "CostRatioBp": 0,
         "ExtraDurationMs": 0, "ExtraDistanceCm": rational(),
         "bCenterOnly": False, "bReverse": False, "bAsDash": False, "bAlwaysCrit": False, "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
+        "ByStat": [],
     }
+    if "by_stat" in value:
+        result["ByStat"] = [{"Stats": stats(value["by_stat"][stat].get("stats", {})),
+                             "ReceiveBp": scalar(value["by_stat"][stat]["receive"]) if "receive" in value["by_stat"][stat] else 0}
+                            for stat in MILESTONE_STATS]
     for source, dest in (
         ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
         ("resist_ratio", "ResistRatioBp"), ("monster_multiplier", "CostRatioBp"),

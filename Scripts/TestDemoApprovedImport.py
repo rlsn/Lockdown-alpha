@@ -87,11 +87,7 @@ BUILD_FRAMES = {
     "build_rogue_works": ("违章工事", "build", "modify"),
     "build_bolt": ("开溜", "build", "modify"),
     "build_shake": ("抖一抖", "build", "modify"),
-    "build_pump": ("打鸡血", "build", "modify"),
-    "build_arm_up": ("抄家伙", "build", "modify"),
-    "build_wise_up": ("开窍", "build", "modify"),
-    "build_lucky": ("手气正旺", "build", "modify"),
-    "build_nimble": ("手脚麻利", "build", "modify"),
+    "build_pump": ("上头", "build", "modify"),
     "build_refresh": ("再给我来一下", "build", "trigger"),
     "build_long_soak": ("腌入味", "build", "element"),
     "build_louder_blast": ("炸得更响", "build", "element"),
@@ -155,7 +151,7 @@ RECIPE_NAMES = {
     "recipe_battering_ram": "撞城锤",
     "recipe_switcheroo": "调包",
     "recipe_live_skewer": "串串电",
-    "recipe_fired_up": "上头",
+    "recipe_fired_up": "杀红眼",
     "recipe_blood_bull": "放血枪"}
 # Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s); every slot holds the same four.
 CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 30, 6), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),

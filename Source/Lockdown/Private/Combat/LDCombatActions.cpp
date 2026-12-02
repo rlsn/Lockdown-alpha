@@ -74,6 +74,15 @@ namespace LDCA
     { if (!Direction.ContainsNaN() && !Direction.IsNearlyZero()) { Actor.SetFacing(Direction.Rotation().Yaw); } }
 }
 
+const FLDDemoStatPackage* SelfBuffPackage(const FLDBodyCombatState& Body, const FLDDemoEffectDefinition& Buff)
+{
+    if (Buff.ByStat.Num()!=int32(ELDMilestoneStat::Count)) { return nullptr; }
+    const LDMilestones::FStatPoints& Points=Body.AttributeProjection.StatPoints;
+    int32 Top=0;
+    for (int32 Index=1;Index<Buff.ByStat.Num();++Index) { if (Points.Points[Index]>Points.Points[Top]) { Top=Index; } }
+    return &Buff.ByStat[Top];
+}
+
 FLDCombatEntityRecord* ALDCombatDirector::FindRecord(const FGuid& Entity) { return Records.Find(Entity); }
 const FLDCombatEntityRecord* ALDCombatDirector::FindRecord(const FGuid& Entity) const { return Records.Find(Entity); }
 
@@ -2143,12 +2152,21 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 { return false; }
                 ++Body.StateRevision;
             }
-            if (!Effect.Stats.IsEmpty())
+            const FLDDemoStatPackage* Package=SelfBuffPackage(Body,Effect);
+            if (Package && Package->ReceiveBp>0)
+            {
+                const bool bLive=Body.Branch.ReceiveUntilMs>Now;
+                Body.Branch.ReceiveBp=bLive ? FMath::Max(Body.Branch.ReceiveBp,Package->ReceiveBp) : Package->ReceiveBp;
+                if (!LDMatchLifecycle::AddDurationMs(Now,Effect.DurationMs,Body.Branch.ReceiveUntilMs,Error)) { return false; }
+                ++Body.StateRevision;
+            }
+            if (!Effect.Stats.IsEmpty() || (Package && !Package->Stats.IsEmpty()))
             {
                 FLDCombatTimedBonus Bonus;
                 Bonus.EffectId=FGuid::NewGuid();
                 Bonus.SourceDefinition=Source.DefinitionId;
                 Bonus.Stats=Effect.Stats;
+                if (Package) { Bonus.Stats.Append(Package->Stats); }
                 if (!LDMatchLifecycle::AddDurationMs(Now,Effect.DurationMs,Bonus.ExpiresAtMs,Error)) { return false; }
                 LDTactical::ApplyTimedBonus(Body.TimedBonuses,Bonus);
                 bTimedBonus=true;

@@ -5146,22 +5146,56 @@
     {
       "effects": [
         {
+          "by_stat": {
+            "stat_agility": {
+              "stats": {
+                "AttackSpeedBonusRatio": {
+                  "bp": 4000,
+                  "unit": "ratio"
+                },
+                "MoveSpeedBonusRatio": {
+                  "bp": 1500,
+                  "unit": "ratio"
+                }
+              }
+            },
+            "stat_brains": {
+              "stats": {
+                "APBonusRatio": {
+                  "bp": 3000,
+                  "unit": "ratio"
+                }
+              }
+            },
+            "stat_physique": {
+              "receive": {
+                "bp": 3000,
+                "unit": "ratio"
+              }
+            },
+            "stat_strength": {
+              "stats": {
+                "ADBonusRatio": {
+                  "bp": 3000,
+                  "unit": "ratio"
+                }
+              }
+            },
+            "stat_thick_skin": {
+              "stats": {
+                "ResistFlat": {
+                  "p2": 3000,
+                  "unit": "points"
+                }
+              }
+            }
+          },
           "duration": {
             "ms": 4000,
             "unit": "ms"
           },
           "op": "self_buff",
-          "opcode": 177,
-          "stats": {
-            "AttackSpeedBonusRatio": {
-              "bp": 4000,
-              "unit": "ratio"
-            },
-            "MoveSpeedBonusRatio": {
-              "bp": 1500,
-              "unit": "ratio"
-            }
-          }
+          "opcode": 177
         },
         {
           "hp": {
@@ -5178,147 +5212,9 @@
       "stat": "stat_agility",
       "type": "modify",
       "vocab": [
+        "skill_cast",
         "attack_speed",
         "move_speed"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "duration": {
-            "ms": 4000,
-            "unit": "ms"
-          },
-          "op": "self_buff",
-          "opcode": 177,
-          "stats": {
-            "ADBonusRatio": {
-              "bp": 3000,
-              "unit": "ratio"
-            }
-          }
-        },
-        {
-          "cooldown": {
-            "ms": 1500,
-            "unit": "ms"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_arm_up",
-      "native_id": 344,
-      "stat": "stat_strength",
-      "type": "modify",
-      "vocab": [
-        "skill_cast",
-        "basic_hit"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "duration": {
-            "ms": 4000,
-            "unit": "ms"
-          },
-          "op": "self_buff",
-          "opcode": 177,
-          "stats": {
-            "APBonusRatio": {
-              "bp": 3000,
-              "unit": "ratio"
-            }
-          }
-        },
-        {
-          "op": "craft_cost",
-          "opcode": 279,
-          "windup": {
-            "ms": 200,
-            "unit": "ms"
-          }
-        }
-      ],
-      "form": "build",
-      "id": "build_wise_up",
-      "native_id": 345,
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "skill_cast",
-        "element"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "duration": {
-            "ms": 4000,
-            "unit": "ms"
-          },
-          "op": "self_buff",
-          "opcode": 177,
-          "stats": {
-            "CritChanceBonusRatio": {
-              "bp": 3000,
-              "unit": "ratio"
-            }
-          }
-        },
-        {
-          "momentum": {
-            "p2": 800,
-            "unit": "momentum"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_lucky",
-      "native_id": 346,
-      "stat": "stat_strength",
-      "type": "modify",
-      "vocab": [
-        "crit",
-        "skill_cast"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "duration": {
-            "ms": 4000,
-            "unit": "ms"
-          },
-          "op": "self_buff",
-          "opcode": 177,
-          "stats": {
-            "CooldownHasteFlat": {
-              "p2": 4000,
-              "unit": "points"
-            }
-          }
-        },
-        {
-          "hp": {
-            "bp": 400,
-            "unit": "ratio"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_nimble",
-      "native_id": 347,
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "skill_cast"
       ]
     },
     {
@@ -6996,15 +6892,6 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "build_arm_up.description",
-      "description_text": "释放后攻击力变高。",
-      "icon_id": "icon_build_arm_up",
-      "id": "build_arm_up",
-      "name_key": "build_arm_up.name",
-      "name_text": "抄家伙",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "build_ball_kick.description",
       "description_text": "被推的人撞到什么，都疼、都晕。",
       "icon_id": "icon_build_ball_kick",
@@ -7401,15 +7288,6 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "build_lucky.description",
-      "description_text": "释放后暴击率变高。",
-      "icon_id": "icon_build_lucky",
-      "id": "build_lucky",
-      "name_key": "build_lucky.name",
-      "name_text": "手气正旺",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "build_mend.description",
       "description_text": "释放时回血。",
       "icon_id": "icon_build_mend",
@@ -7425,15 +7303,6 @@
       "id": "build_mine",
       "name_key": "build_mine.name",
       "name_text": "地雷",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "build_nimble.description",
-      "description_text": "释放后技能急速变高。",
-      "icon_id": "icon_build_nimble",
-      "id": "build_nimble",
-      "name_key": "build_nimble.name",
-      "name_text": "手脚麻利",
       "namespace": "DemoContent"
     },
     {
@@ -7456,11 +7325,11 @@
     },
     {
       "description_key": "build_pump.description",
-      "description_text": "释放后攻速和移速变快。",
+      "description_text": "短时间内，你加点最多的那一维大涨。",
       "icon_id": "icon_build_pump",
       "id": "build_pump",
       "name_key": "build_pump.name",
-      "name_text": "打鸡血",
+      "name_text": "上头",
       "namespace": "DemoContent"
     },
     {
@@ -7704,15 +7573,6 @@
       "id": "build_wave",
       "name_key": "build_wave.name",
       "name_text": "一波接一波",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "build_wise_up.description",
-      "description_text": "释放后技能强度变高。",
-      "icon_id": "icon_build_wise_up",
-      "id": "build_wise_up",
-      "name_key": "build_wise_up.name",
-      "name_text": "开窍",
       "namespace": "DemoContent"
     },
     {
@@ -8411,11 +8271,11 @@
     },
     {
       "description_key": "recipe_fired_up.description",
-      "description_text": "打鸡血与抄家伙合成的技能。",
+      "description_text": "两张同名牌合成的技能。",
       "icon_id": "icon_recipe_fired_up",
       "id": "recipe_fired_up",
       "name_key": "recipe_fired_up.name",
-      "name_text": "上头",
+      "name_text": "杀红眼",
       "namespace": "DemoContent"
     },
     {
@@ -10648,11 +10508,7 @@
       "cards": [
         {
           "card": "build_pump",
-          "copies": 1
-        },
-        {
-          "card": "build_arm_up",
-          "copies": 1
+          "copies": 2
         }
       ],
       "delivery": "any",

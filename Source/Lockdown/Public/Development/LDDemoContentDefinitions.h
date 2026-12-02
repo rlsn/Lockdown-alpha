@@ -903,6 +903,16 @@ struct FLDDemoStatBonus
     UPROPERTY() FLDDemoRational Cm;
 };
 
+// One stat's package of a self_buff by_stat: timed stats and a share by which heals and shields received grow meanwhile.
+USTRUCT()
+struct FLDDemoStatPackage
+{
+    GENERATED_BODY()
+
+    UPROPERTY() TArray<FLDDemoStatBonus> Stats;
+    UPROPERTY() int64 ReceiveBp = 0;
+};
+
 USTRUCT()
 struct FLDDemoTargetDefinition
 {
@@ -985,6 +995,9 @@ struct FLDDemoEffectDefinition
     // stat_scale: ELDSkillScaleStat and ELDSkillScaleTerm; the ratio is RatioBp.
     UPROPERTY() uint8 ScaleStat = 0;
     UPROPERTY() uint8 ScaleTerm = 0;
+    // self_buff by_stat: one package per point-bought stat in ELDMilestoneStat order (empty, or all five); the release
+    // gives the package of the stat its holder has the most points in (the earlier stat on a tie).
+    UPROPERTY() TArray<FLDDemoStatPackage> ByStat;
     // #198 F workshop field use (content.json key -> field): damage_ratio MultiplierBp (a damage multiplier of the target's
     // package), ratio RatioBp (a geometry/time multiplier or a share), cooldown_ratio SecondaryRatioBp, cost_ratio CostRatioBp,
     // angle AngleDegrees, range_cap and radius RadiusCm, distance DistanceCm, stun_duration/root_duration SecondaryDurationMs,

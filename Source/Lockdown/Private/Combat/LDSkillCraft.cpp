@@ -380,6 +380,15 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
                 Stat.Amount=Grow(Stat.Amount,Terms.BuffBp);
                 GrowCm(Stat.Cm,Terms.BuffBp);
             }
+            for (FLDDemoStatPackage& Package : Effect.ByStat)
+            {
+                Package.ReceiveBp=Grow(Package.ReceiveBp,Terms.BuffBp);
+                for (FLDDemoStatBonus& Stat : Package.Stats)
+                {
+                    Stat.Amount=Grow(Stat.Amount,Terms.BuffBp);
+                    GrowCm(Stat.Cm,Terms.BuffBp);
+                }
+            }
             break;
         default: break;
         }
@@ -684,7 +693,23 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 if (!Held) { Into.Stats.Add(Stat); }
                 else if (!AddInto(Held->Amount,Stat.Amount) || (Stat.Cm.Denominator>0 && !AddCm(Held->Cm,Stat.Cm))) { bFits=false; }
             }
-            if (Effect.Stats.IsEmpty()) { bFits=bFits && AddInto(Into.SecondaryDurationMs,Effect.DurationMs); }
+            // Per-stat packages add per stat and per bonus (上头 twice is the same choice, twice as strong).
+            if (Into.ByStat.IsEmpty()) { Into.ByStat=Effect.ByStat; }
+            else if (!Effect.ByStat.IsEmpty())
+            {
+                for (int32 Index=0;Index<Into.ByStat.Num() && Index<Effect.ByStat.Num();++Index)
+                {
+                    FLDDemoStatPackage& Held=Into.ByStat[Index];
+                    bFits=bFits && AddInto(Held.ReceiveBp,Effect.ByStat[Index].ReceiveBp);
+                    for (const FLDDemoStatBonus& Stat : Effect.ByStat[Index].Stats)
+                    {
+                        FLDDemoStatBonus* Same=Held.Stats.FindByPredicate([&Stat](const FLDDemoStatBonus& Row) { return Row.Stat==Stat.Stat; });
+                        if (!Same) { Held.Stats.Add(Stat); }
+                        else if (!AddInto(Same->Amount,Stat.Amount) || (Stat.Cm.Denominator>0 && !AddCm(Same->Cm,Stat.Cm))) { bFits=false; }
+                    }
+                }
+            }
+            if (Effect.Stats.IsEmpty() && Effect.ByStat.IsEmpty()) { bFits=bFits && AddInto(Into.SecondaryDurationMs,Effect.DurationMs); }
             else { Into.ExtraDurationMs=FMath::Max(Into.ExtraDurationMs,Effect.DurationMs); }
             Into.DurationMs=FMath::Max(Into.SecondaryDurationMs,Into.ExtraDurationMs);
             break;

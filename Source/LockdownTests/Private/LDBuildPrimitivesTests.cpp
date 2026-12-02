@@ -5325,6 +5325,34 @@ bool FLDCombatLibraryOwnCreationsTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// 上头 (self_buff by_stat): the package of the holder's top stat, the earlier stat on a tie; the 体格 package grows new
+// heals and shields while it lasts.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryTopStatBuffTest, "Lockdown.Rules.Combat.Library.TopStatBuff",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryTopStatBuffTest::RunTest(const FString& Parameters)
+{
+    FLDDemoEffectDefinition Buff;
+    Buff.Opcode = uint16(ELDDemoEffectOp::SelfBuff);
+    Buff.DurationMs = 4000;
+    Buff.ByStat.SetNum(int32(ELDMilestoneStat::Count));
+    Buff.ByStat[int32(ELDMilestoneStat::Physique)].ReceiveBp = 3000;
+    FLDBodyCombatState Body;
+    LDMilestones::FStatPoints& Points = Body.AttributeProjection.StatPoints;
+    Points.Points[int32(ELDMilestoneStat::Strength)] = 6;
+    Points.Points[int32(ELDMilestoneStat::Agility)] = 9;
+    bool bGood = TestTrue(TEXT("The top stat's package"), SelfBuffPackage(Body, Buff) == &Buff.ByStat[int32(ELDMilestoneStat::Agility)]);
+    Points.Points[int32(ELDMilestoneStat::Physique)] = 9;
+    bGood &= TestTrue(TEXT("the earlier stat on a tie"), SelfBuffPackage(Body, Buff) == &Buff.ByStat[int32(ELDMilestoneStat::Physique)]);
+    FLDDemoEffectDefinition Plain = Buff;
+    Plain.ByStat.Reset();
+    bGood &= TestTrue(TEXT("A buff without packages has none"), SelfBuffPackage(Body, Plain) == nullptr);
+    Body.Branch.ReceiveBp = 3000;
+    Body.Branch.ReceiveUntilMs = 5000;
+    bGood &= TestEqual(TEXT("A live received share grows a new heal or shield"), Body.Branch.ReceivedP2(10000, 4000), int64(13000));
+    bGood &= TestEqual(TEXT("and ends with its time"), Body.Branch.ReceivedP2(10000, 5000), int64(10000));
+    return bGood;
+}
+
 // Rule 1: push_crash, impact_magic and the knockback's own impact add up (never replace each other); projectile_return makes
 // the push come home and the watch keeps the push's flight; projectile_flight_amp turns a knocked body's flight into a crash
 // of the skill's own damage package at the amp's share.

@@ -132,6 +132,14 @@ struct FLDCombatBranchState
     int64 GuardBp=0, GuardUntilMs=0;
     // A build card's bound self vulnerability: hits from other bodies deal ExposedBp more until ExposedUntilMs.
     int64 ExposedBp=0, ExposedUntilMs=0;
+    // A self_buff by_stat package's received share: new heals and shields grow by ReceiveBp until ReceiveUntilMs.
+    int64 ReceiveBp=0, ReceiveUntilMs=0;
+    // A new heal or shield of AmountP2 grown by a live received share (after any rot cut).
+    int64 ReceivedP2(int64 AmountP2, int64 NowMs) const
+    {
+        if (AmountP2<=0 || ReceiveBp<=0 || ReceiveUntilMs<=NowMs) { return AmountP2; }
+        return AmountP2+AmountP2/10000*ReceiveBp+AmountP2%10000*ReceiveBp/10000;
+    }
     // The burst terms of every standing empowered shield layer, keyed by the layer's effect: it bursts when it breaks (or
     // runs out) by its own terms; an entry ends with its layer.
     struct FShieldBranch
@@ -594,6 +602,10 @@ struct FLDBodyCombatState
     ELDEmpowerProcessor LastEmpowerProcessor=ELDEmpowerProcessor::None;
     int64 LastEmpowerAtMs=0;
 };
+
+// 上头: a self_buff by_stat's package for Body, the stat it has the most projected points in (the earlier stat in
+// ELDMilestoneStat order on a tie); null for a buff without packages.
+LOCKDOWN_API const FLDDemoStatPackage* SelfBuffPackage(const FLDBodyCombatState& Body, const FLDDemoEffectDefinition& Buff);
 
 // The match counts the grow cards read (spec §7.4), kept on the entity record across lives.
 struct FLDCardGrowth

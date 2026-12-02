@@ -550,6 +550,19 @@
       "type": "object", "additionalProperties": false, "required": ["unit", "value"], "x-quantity": "Rational",
       "properties": {"unit": {"const": "momentum/s"}, "value": {"type": "number", "minimum": 0}}
     },
+    "stat_package": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {"stats": {"$ref": "#/$defs/stat_bonus"}, "receive": {"$ref": "#/$defs/probability"}}
+    },
+    "by_stat": {
+      "type": "object", "additionalProperties": false,
+      "required": ["stat_physique", "stat_thick_skin", "stat_strength", "stat_brains", "stat_agility"],
+      "properties": {
+        "stat_physique": {"$ref": "#/$defs/stat_package"}, "stat_thick_skin": {"$ref": "#/$defs/stat_package"},
+        "stat_strength": {"$ref": "#/$defs/stat_package"}, "stat_brains": {"$ref": "#/$defs/stat_package"},
+        "stat_agility": {"$ref": "#/$defs/stat_package"}
+      }
+    },
     "stat_bonus": {
       "type": "object", "additionalProperties": false, "minProperties": 1,
       "properties": {
@@ -685,7 +698,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "distance", "duration"], "properties": {"op": {"const": "dash"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}, "ghost": {"$ref": "#/$defs/positive_sec"}, "backward": {"type": "boolean"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "count", "radius", "ratio", "interval"], "properties": {"op": {"const": "chain_bounce"}, "count": {"type": "integer", "minimum": 1, "maximum": 16}, "radius": {"$ref": "#/$defs/cm"}, "ratio": {"$ref": "#/$defs/probability"}, "interval": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "count", "damage_ratio"], "properties": {"op": {"const": "projectile_pierce"}, "count": {"type": "integer", "minimum": 1, "maximum": 24}, "damage_ratio": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration"], "properties": {"op": {"const": "self_buff"}, "duration": {"$ref": "#/$defs/positive_sec"}, "cut": {"$ref": "#/$defs/probability"}, "stats": {"$ref": "#/$defs/stat_bonus"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "duration"], "properties": {"op": {"const": "self_buff"}, "duration": {"$ref": "#/$defs/positive_sec"}, "cut": {"$ref": "#/$defs/probability"}, "stats": {"$ref": "#/$defs/stat_bonus"}, "by_stat": {"$ref": "#/$defs/by_stat"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "swap"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "cleanse"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "limit"], "properties": {"op": {"const": "hp_damage"}, "max_hp_ratio": {"$ref": "#/$defs/probability"}, "ratio": {"$ref": "#/$defs/probability"}, "limit": {"$ref": "#/$defs/points"}}},
