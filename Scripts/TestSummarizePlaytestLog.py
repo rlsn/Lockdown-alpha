@@ -202,8 +202,16 @@ class SummarizePlaytestLogTest(unittest.TestCase):
         (self.root / "Empty.log").write_text(line(0, "LogLDMatch", "Display", "LD_DEMO_LOBBY generation=1") + "\n", encoding="utf-8")
         text = summarize(collect([str(self.root / "Empty.log")]))
         self.assertIn("No match was found", text)
+        self.assertNotIn("## Logs", text, "a log without LD_LOG_HEADER lists no build")
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(main([str(self.root / "missing-dir")]), 2)
+
+    def test_log_header_names_the_build_of_each_log(self):
+        header = line(0, "LogLDMatch", "Display", f"LD_LOG_HEADER product=0.15.0 build=dev commit={'b' * 40} dirty=unknown "
+                      "channel=packaged shared_log=\"C:/Users/x/.FogPortLog/Lockdown-0.15.0-20261202T080509Z-1.log\" pruned=0")
+        (self.root / "Shared.log").write_text(header + "\n" + "\n".join(HOST_LOG) + "\n", encoding="utf-8")
+        text = summarize(collect([str(self.root / "Shared.log")]))
+        self.assertIn(f"## Logs\n- Shared: product 0.15.0 (dev), commit {'b' * 12}, dirty unknown, channel packaged", text)
 
 
     def test_metrics_from_pre_p2_lines_say_no_data_where_lines_are_missing(self):

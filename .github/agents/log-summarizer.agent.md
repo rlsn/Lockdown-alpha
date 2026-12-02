@@ -1,5 +1,5 @@
 ---
-description: Condenses verbose UE5 build, Verify.ps1, RunTests.ps1, and playtest logs in Artifacts/ or Saved/Logs into a short root-cause digest so raw logs stay out of the main context.
+description: Condenses verbose UE5 build, Verify.ps1, RunTests.ps1, and playtest logs in Artifacts/, Saved/Logs or ~/.FogPortLog into a short root-cause digest so raw logs stay out of the main context.
 tools: ['read', 'search']
 ---
 
