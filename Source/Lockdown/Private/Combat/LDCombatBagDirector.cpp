@@ -41,7 +41,7 @@ bool ALDCombatDirector::BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Sourc
 }
 
 bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
-    const FVector& Centre, int64 NowMs, FString& Error)
+    const FVector& Centre, int64 NowMs, FString& Error, bool bStake)
 {
     UWorld* World = GetWorld();
     if (!World) { Error = TEXT("A bag needs the authority world."); return false; }
@@ -54,6 +54,7 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     Bag.BlastRadiusCm = Cm(Effect.RadiusCm);
     Bag.WallHalfWidthCm = Cm(Effect.ExtraDistanceCm) * .5;
     Bag.CreatedSerial = ++NextAreaSerial;
+    Bag.bStake = bStake;
     // Life: base + per level above the first, at the caster's level now; a dynamite bag (B) keeps RatioBp of it.
     const int64 Level = FMath::Max(GrowthLevelOf(Body), 1);
     int64 HpP2 = Effect.BaseP2 + Effect.LimitP2 * (Level - 1);
@@ -83,7 +84,8 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     TArray<int32> Owned;
     for (int32 Index = 0; Index < Bags.Num(); ++Index)
     {
-        if (Bags[Index].Payload.SourceEntity == Body.Victim.EntityId && Bags[Index].Payload.Source == Payload.Source) { Owned.Add(Index); }
+        if (Bags[Index].Payload.SourceEntity == Body.Victim.EntityId && Bags[Index].Payload.Source == Payload.Source
+            && Bags[Index].bStake == bStake) { Owned.Add(Index); }
     }
     for (int32 Drop = Owned.Num() - Allowed; Drop >= 0; --Drop) { RemoveBag(Owned[Drop]); }
     FActorSpawnParameters Params;
@@ -252,6 +254,7 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
         Bag.SlidePushed.Reset();
         Bag.MovedAtMs = NowMs;
         Bag.bSlideSettles = true;
+        Bag.SlideHomeCm = Hit.bKnockbackReturn ? Hit.KnockbackReturnCm : FVector::ZeroVector;
         UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_OWN_SLIDE t=%lld owner=%s via=%s cm=%.0f pull=%d"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
             *LDLog::Source(Hit.Source), Distance, Hit.bKnockbackPull ? 1 : 0);
         return;
@@ -295,6 +298,12 @@ void ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
         Flight.OwnBagsTouched.Add(Bag.ObservedKey);
         FLDCombatHit Touch = Flight.Payload;
         Touch.FlightDistanceCm = Flight.PriorTravelCm + Flight.TravelledCm;
+        // projectile_carry: the bag slides along with the flight for the reach it has left.
+        if (Flight.bCarry)
+        {
+            const double Left = Flight.RangeCm - Flight.TravelledCm - FVector2D::Distance(A, A + D * T);
+            if (Left > 10.) { Touch.KnockbackCm = FMath::Max(Touch.KnockbackCm, Left); Touch.bKnockbackPull = false; }
+        }
         TouchOwnBag(Bag, Touch, Heading.IsNearlyZero() ? From : Bag.CentreCm - Heading * 100., NowMs);
     }
 }
@@ -356,8 +365,8 @@ bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
             for (const FLDPassiveEffectRef& Ref : Bursts) { BurstBp += Ref.Effect.RatioBp; }
             if (BurstBp > 0) { Blowing.Payload.Factors.Add({Bursts[0].Key, BurstBp}); }
         }
-        // An escort bag leaves without a blast.
-        if (!Blowing.bEscort && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
+        // An escort bag and a stake leave without a blast.
+        if (!Blowing.bEscort && !Blowing.bStake && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
         // creation_burst: the ended bag throws its release's shards.
         if (!Blowing.bEscort && !CreationEnded(Blowing.Payload, Blowing.CentreCm, Error)) { return false; }
     }

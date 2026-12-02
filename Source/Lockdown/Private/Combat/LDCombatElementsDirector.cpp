@@ -54,8 +54,6 @@ namespace LDCombatElementsDirectorDetail
         Extras.RotMs=Hit.RotMs;
         return Extras;
     }
-
-    int64 Longer(int64 Ms, int64 Bp) { return Ms/10000*Bp+Ms%10000*Bp/10000; }
 }
 
 bool ALDCombatDirector::ElementTerms(FLDElementTerms& Out, FString& Error) const
@@ -211,23 +209,11 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     FLDElementTerms Terms;
     FLDKeywordTerms Keywords;
     if (!ElementTerms(Terms,Error) || !KeywordTerms(Keywords,Error)) { return false; }
-    // The applier's element cards: Y26 lengthens what it applies (copies add), Y28 raises the layer cap of its fire (copies
-    // add their raise).
+    // The applier's element cards: Y28 raises the layer cap of its fire (copies add their raise).
     if (const FLDBodyCombatState* ApplierBody=FindBody(Applier.SourceBody); ApplierBody && !ApplierBody->bPendingDeath)
     {
-        TArray<FLDPassiveEffectRef> Soaks, Caps;
-        if (!HostedOn(ApplierBody->AttributeProjection,ELDDemoEffectOp::ElementDuration,Applier.Source,Soaks,Error)
-            || !HostedOn(ApplierBody->AttributeProjection,ELDDemoEffectOp::BurnCap,Applier.Source,Caps,Error)) { return false; }
-        int64 DurationBp=10000;
-        for (const FLDPassiveEffectRef& Ref : Soaks) { DurationBp+=Ref.Effect.MultiplierBp-10000; }
-        if (DurationBp!=10000)
-        {
-            Terms.WetMs=Longer(Terms.WetMs,DurationBp);
-            Terms.ShockMs=Longer(Terms.ShockMs,DurationBp);
-            Terms.ChillMs=Longer(Terms.ChillMs,DurationBp);
-            Terms.RotMs=Longer(Terms.RotMs,DurationBp);
-            Keywords.BurnMs=Longer(Keywords.BurnMs,DurationBp);
-        }
+        TArray<FLDPassiveEffectRef> Caps;
+        if (!HostedOn(ApplierBody->AttributeProjection,ELDDemoEffectOp::BurnCap,Applier.Source,Caps,Error)) { return false; }
         const int32 BaseCap=Keywords.BurnMaxStacks;
         for (const FLDPassiveEffectRef& Ref : Caps) { Keywords.BurnMaxStacks+=FMath::Max(Ref.Effect.Count-BaseCap,0); }
     }
@@ -347,13 +333,31 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     const FGuid ReactionId=FGuid::NewGuid();
     // Fog settles the fire at once: the held layers' remaining ticks, or the new layers' full budget, each attributed to its
     // own applier and source as fire damage. Any other reaction consuming fire ends it unsettled.
+    // element_keep (a build card on the applying skill): what that skill applied is not consumed by the reaction.
+    const auto Keeps=[this,&Error](const FLDCombatBodyRef& By, const FLDCombatSourceRef& Via, bool& bOut)
+    {
+        bOut=false;
+        const FLDBodyCombatState* Holder=FindBody(By);
+        if (!Holder || Holder->bPendingDeath) { return true; }
+        TArray<FLDPassiveEffectRef> Refs;
+        if (!HostedOn(Holder->AttributeProjection,ELDDemoEffectOp::ElementKeep,Via,Refs,Error)) { return false; }
+        bOut=!Refs.IsEmpty();
+        return true;
+    };
     TArray<FLDBurnTickShare> FireShares;
     if (Held==ELDCombatElement::Fire)
     {
-        if (Reaction==ELDCombatReaction::Fog) { LDCombatKeywords::BurnRemainingShares(Target.Burn,Keywords,FireShares); }
+        FLDCombatBurn Spent, Kept;
+        for (const FLDCombatBurnLayer& Burning : Target.Burn.Layers)
+        {
+            bool bKeep=false;
+            if (!Keeps(Burning.SourceBody,Burning.Source,bKeep)) { return false; }
+            (bKeep ? Kept : Spent).Layers.Add(Burning);
+        }
+        if (Reaction==ELDCombatReaction::Fog) { LDCombatKeywords::BurnRemainingShares(Spent,Keywords,FireShares); }
         for (const FLDBurnTickShare& Share : FireShares) { HeldSetters.AddUnique(Share.CreditOwner); }
         for (const FLDCombatBurnLayer& Burning : Target.Burn.Layers) { HeldSetters.AddUnique(Burning.CreditOwner); }
-        Target.Burn=FLDCombatBurn();
+        Target.Burn=MoveTemp(Kept);
     }
     else if (Kind==ELDCombatElement::Fire && Reaction==ELDCombatReaction::Fog)
     {
@@ -362,7 +366,12 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
         { Error=TEXT("A reacting fire could not be budgeted with the approved burn terms."); return false; }
         LDCombatKeywords::BurnRemainingShares(Budget,Keywords,FireShares);
     }
-    if (Held!=ELDCombatElement::Fire) { ClearMark(Target); }
+    if (Held!=ELDCombatElement::Fire)
+    {
+        bool bKeep=false;
+        if (!Keeps(Target.ElementMark.Applier.SourceBody,Target.ElementMark.Applier.Source,bKeep)) { return false; }
+        if (!bKeep) { ClearMark(Target); }
+    }
     for (const FLDBurnTickShare& Share : FireShares)
     {
         FLDElementApplier FireApplier;
@@ -393,6 +402,36 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     for (const FGuid& Setter : HeldSetters) { if (Setter.IsValid()) { Main.ReactionAssistSetters.AddUnique(Setter); } }
     PendingHits.Add(Main);
     int32 Struck=1;
+    // reaction_factor (a build card on the trigger's skill): the reaction splashes RatioBp of its primary damage over the
+    // bodies and creations within RadiusCm (copies add their share; the widest radius).
+    if (const FLDBodyCombatState* TriggerBody=FindBody(Applier.SourceBody); TriggerBody && !TriggerBody->bPendingDeath)
+    {
+        TArray<FLDPassiveEffectRef> Louder;
+        if (!HostedOn(TriggerBody->AttributeProjection,ELDDemoEffectOp::ReactionFactor,Applier.Source,Louder,Error)) { return false; }
+        int64 LouderBp=0;
+        double LouderCm=0;
+        for (const FLDPassiveEffectRef& Ref : Louder)
+        {
+            LouderBp+=Ref.Effect.RatioBp;
+            LouderCm=FMath::Max(LouderCm,double(Ref.Effect.RadiusCm.Numerator)/double(FMath::Max<int64>(Ref.Effect.RadiusCm.Denominator,1)));
+        }
+        if (LouderBp>0 && LouderCm>0)
+        {
+            const FLDCombatHit Blast=SettleHit(Applier,Primary,ReactionId,LDCombatElements::ScaledP2(Main.BaseP2,LouderBp));
+            TArray<FLDCombatBodyRef> Around;
+            if (!CollectAreaTargets(Foot,LouderCm,TriggerBody,Applier.SourceEntity,Around,Error)
+                || !HitBagsInCircle(Foot,LouderCm,Blast,NowMs,Error)) { return false; }
+            for (const FLDCombatBodyRef& Ref : Around)
+            {
+                if (Ref==Primary) { continue; }
+                FLDCombatHit Splash=Blast;
+                Splash.HitId=FGuid::NewGuid();
+                Splash.Target=Ref;
+                PendingHits.Add(MoveTemp(Splash));
+                ++Struck;
+            }
+        }
+    }
     // The splash: the other enemies of the trigger around the primary (conduct: the wet ones, each consuming its own wet).
     if (Rule.SplashRadiusCm>0 && Rule.SplashRatioBp>0)
     {
@@ -410,7 +449,9 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
             {
                 if (ElementOfBody(*Other,NowMs)!=ELDCombatElement::Water) { continue; }
                 const FGuid OtherSetter=Other->ElementMark.Applier.CreditOwner;
-                ClearMark(*Other);
+                bool bKeep=false;
+                if (!Keeps(Other->ElementMark.Applier.SourceBody,Other->ElementMark.Applier.Source,bKeep)) { return false; }
+                if (!bKeep) { ClearMark(*Other); }
                 Splash.ReactionConsumed=ELDCombatElement::Water;
                 Splash.ReactionSetter=OtherSetter;
                 if (OtherSetter.IsValid()) { Splash.ReactionAssistSetters.Add(OtherSetter); }

@@ -89,7 +89,7 @@ enum class ELDDemoEffectOp : uint16
     DashSplit=212, DashPhase=213, TakedownReset=215, LastStand=216, ReactionMomentum=217,
     ReactionElement=218, SkillCrit=219, LifestealSkills=220, ArmorToHp=221, OverhealShield=222, MissingHpAttackSpeed=223,
     HasteMomentum=224, KillGrowth=226, ControlGrowth=227, IdleCharge=228, ElementAura=229,
-    ElementDuration=230, ReactionFactor=231, BurnCap=232,
+    ElementKeep=230, ReactionFactor=231, BurnCap=232,
     Rot=233, Chill=234, DashIce=238, GroundRelocate=239, DoubleStall=240,
     GroundGrowth=241, Bag=242,
     BasicProjectile=243, ComboSweep=244, ComboCast=245, SpeedFactor=246, HitGrowth=247, ControlAmp=248, Reshape=249,
@@ -106,5 +106,5 @@ enum class ELDDemoEffectOp : uint16
     Tether=312, ProjectileFan=313, ZonePush=314, Tape=315,
     Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundMark=323, Charge=324,
     ShieldStore=325, ZoneAttach=326, CreationBurst=327, ShareYield=329, LinkLine=331,
-    Tab=332, BlinkBack=333, HomeTurf=334
+    Tab=332, BlinkBack=333, HomeTurf=334, ProjectileCarry=335
 };

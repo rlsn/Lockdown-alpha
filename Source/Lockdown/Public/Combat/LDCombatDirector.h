@@ -255,6 +255,8 @@ struct FLDCombatActiveTerms
     int64 DashMomentumCostP2=0;
     // K07: the multiplier the reshapes put into this release's areas (10000 without one).
     int64 AreaBp=10000;
+    // stat_scale crit: the release's native hits crit at this chance (bp; FLDCombatHit::SkillCritChanceBp).
+    int64 SkillCritChanceBp=0;
     // Auto-empower: the empowered release's behaviour switches (all off for an ordinary release).
     FLDEmpowerShape EmpowerShape;
 };
@@ -719,6 +721,8 @@ struct FLDCombatHit
     // TargetHPCapP2 on a body that is not a contender.
     int64 TargetMaxHPRatioBp=0, TargetHPRatioBp=0, TargetHPCapP2=0;
     bool bCritical=false;
+    // stat_scale crit on the release: each native direct hit samples a crit at this chance (bp).
+    int64 SkillCritChanceBp=0;
     int64 RootDurationMs=0;
     int64 SlowBp=0, SlowDurationMs=0;
     // A contender's primary basic: its combo step (1..3) and committed attack interval (momentum income per hit).
@@ -769,7 +773,7 @@ struct FLDCombatHit
     // Slingshot (a pull card on a skill that also pushes): after the pull the body is flung FlingCm along its caster's facing.
     double FlingCm=0;
     // A knocked body is a flight of its skill (the three-noun rule 1). projectile_return: once the push ends, the body flies back
-    // to KnockbackReturnCm (where the skill struck it). KnockbackFlownCm: what earlier legs of this push already flew.
+    // to KnockbackReturnCm (the caster's foot at the release). KnockbackFlownCm: what earlier legs of this push already flew.
     bool bKnockbackReturn=false;
     FVector KnockbackReturnCm=FVector::ZeroVector;
     double KnockbackFlownCm=0;
@@ -898,10 +902,14 @@ struct FLDCombatBag
     FVector SlideDir=FVector::ZeroVector;
     TArray<FGuid> SlidePushed;
     bool bSlideSettles=false;
+    // projectile_return: when the slide ends the bag slides once more to SlideHomeCm (the release point), settling again.
+    FVector SlideHomeCm=FVector::ZeroVector;
     int64 MovedAtMs=0;
     // escort_bag: the bag follows FollowCm from its owner, FollowAngleDeg round from straight behind (the second copy's bag
     // 180: in front); it stops flights, not bodies, and leaves without a blast.
     bool bEscort=false;
+    // link_line: a stake stands in place, leaves without a blast and ends every link line of its skill (LinkSegments).
+    bool bStake=false;
     double FollowCm=0;
     double FollowAngleDeg=0;
 };
@@ -983,6 +991,9 @@ struct FLDCombatProjectile
     bool bEmpowerPunch=false;
     // projectile_return: at the end of its reach the flight turns back toward its caster once and strikes again in full.
     bool bReturn=false, bReturned=false;
+    // projectile_carry: the flight goes on through every body it strikes (each takes the full package) and pushes it, and
+    // each own creation it touches, along to the end of its reach.
+    bool bCarry=false;
     // wall_bounce: blocking geometry turns the flight WallBounces more times (mirrored on the wall).
     int32 WallBounces=0;
     // The times a reflector turned this flight (ReflectFlight, at most MaxFlightReflections).
@@ -1533,7 +1544,10 @@ private:
     bool StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs, FString& Error);
     bool PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Escort,
         const FGuid& EffectId, int64 NowMs, FString& Error);
-    // projectile_return on a knocked body: it flies back to where its skill struck it (once).
+    // link_line: the release leaves its stake at Centre (one per skill; the newest replaces it).
+    bool PlaceStake(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Line,
+        const FVector& Centre, const FGuid& EffectId, const TSharedPtr<FLDCombatCastLedger>& CastLedger, int64 NowMs, FString& Error);
+    // projectile_return on a knocked body: it flies back to the caster's foot at the release (once).
     bool ReturnPush(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatHit& Push, double FlownCm, int64 NowMs, FString& Error);
     // projectile_flight_amp of Source's skill for a flight of FlownCm (0 without the card); OutKey names the card.
     bool FlightAmpBp(const FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, double FlownCm, int64& OutBp, FName& OutKey,
@@ -1849,8 +1863,9 @@ private:
     void FillMechanicsTemplate(const FLDDemoAbilityValues& Values, const FVector& OriginFoot, FLDCombatHit& Template) const;
     bool AdvanceSkillContent(int64 NowMs, FString& Error);
     // N4 bags (LDCombatBagDirector.cpp).
+    // bStake: a link_line stake (FLDCombatBag::bStake), kept apart from the skill's other bags.
     bool PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
-        const FVector& Centre, int64 NowMs, FString& Error);
+        const FVector& Centre, int64 NowMs, FString& Error, bool bStake=false);
     bool AdvanceBags(int64 NowMs, FString& Error);
     bool ExplodeBag(const FLDCombatBag& Bag, int64 NowMs, FString& Error);
     void RemoveBag(int32 Index);

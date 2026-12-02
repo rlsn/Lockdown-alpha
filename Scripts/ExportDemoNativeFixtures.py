@@ -237,8 +237,6 @@ def card_terms(value, result):
     elif op == "overcap_extra_hit":
         result["ExtraDistanceCm"] = rational(value["threshold"])
         result["StepRate"] = rational(value["step"])
-    elif op == "element_duration":
-        result["MultiplierBp"] = scalar(value["multiplier"])
     elif op == "delivery_amp":
         result["DeliveryMask"] = 255 if value["delivery"] == "any" else 1 << TARGETS.index(value["delivery"])
         for source, dest in (("area_ratio", "RatioBp"), ("range_ratio", "SecondaryRatioBp"), ("speed_ratio", "MultiplierBp"),
@@ -250,7 +248,8 @@ def card_terms(value, result):
             result[dest] = scalar(value[source]) if source in value else 0
     elif op == "stat_scale":
         result["ScaleStat"] = ["MaxHP", "Resist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"].index(value["stat"])
-        result["ScaleTerm"] = ["damage", "shield", "impact_damage", "momentum", "area", "control", "knockback"].index(value["term"])
+        result["ScaleTerm"] = ["damage", "shield", "impact_damage", "momentum", "area", "control", "knockback",
+                                "flight_speed", "knockback_distance", "crit"].index(value["term"])
     elif op == "craft_cost":
         result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
         result["RatioBp"] = scalar(value["hp"]) if "hp" in value else 0
@@ -346,6 +345,8 @@ def card_terms(value, result):
     elif op == "escort_bag":
         result["BaseP2"] = scalar(value["hp"])
         result["DistanceCm"] = rational(value["offset"])
+    elif op == "link_line":
+        result["BaseP2"] = scalar(value["hp"])
     elif op == "lock_break":
         result["DurationMs"] = scalar(value["unlockable"])
     elif op == "flop":

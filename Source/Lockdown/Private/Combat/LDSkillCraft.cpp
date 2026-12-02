@@ -124,7 +124,7 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Swap: case ELDDemoEffectOp::Cleanse:
     case ELDDemoEffectOp::HpDamage:
     case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
-    case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::DisplaceResist:
+    case ELDDemoEffectOp::ProjectileCarry: case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::DisplaceResist:
     case ELDDemoEffectOp::HomeTurf: case ELDDemoEffectOp::Bleed: case ELDDemoEffectOp::ControlGuard:
     case ELDDemoEffectOp::AllIn: case ELDDemoEffectOp::SlideOn: case ELDDemoEffectOp::LockBreak:
     case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
@@ -168,9 +168,9 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
     // to pass through.
     case ELDDemoEffectOp::ChainBounce:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
-    // A flight's shape and pierce need a flight. Its return and its wall bounces also carry a body the skill knocks (rule 1:
+    // A flight's shape, pierce and carry need a flight. Its return and its wall bounces also carry a body the skill knocks (rule 1:
     // the card requires the flies term, so the host has one or the other).
-    case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Flight:
+    case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileCarry:
         return Mode==ELDDemoTargetMode::DirectionProjectile;
     case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
         return true;

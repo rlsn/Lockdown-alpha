@@ -432,42 +432,33 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
 
 void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
 {
-    // Each owner's skill links its two newest creations (bags, armed traps) of a release that carries the line.
+    // Each live stake links to every other live creation of its owner (bags, armed traps, other stakes); the line settles the
+    // stake's release.
     Out.Reset();
-    struct FEnd { uint64 Serial=0; FVector At=FVector::ZeroVector; TSharedPtr<FLDCombatCastLedger> Ledger; FLDCombatBodyRef Owner;
-        FName Skill; };
+    struct FEnd { uint64 Serial=0; FVector At=FVector::ZeroVector; FGuid Owner; };
     TArray<FEnd> Ends;
     for (const FLDCombatBag& Bag : Bags)
     {
-        if (!Bag.bEscort && Bag.Payload.CastLedger && Bag.Payload.CastLedger->Route(ELDDemoEffectOp::LinkLine))
-        { Ends.Add({Bag.CreatedSerial,Bag.CentreCm,Bag.Payload.CastLedger,Bag.Payload.SourceBody,Bag.Payload.Source.DefinitionId}); }
+        if (!Bag.bEscort && Bag.HpP2>0) { Ends.Add({Bag.CreatedSerial,Bag.CentreCm,Bag.Payload.SourceEntity}); }
     }
     for (const FLDCombatGroundEffect& Ground : GroundEffects)
     {
-        if (Ground.bTrap && !Ground.bTriggered && Ground.Payload.CastLedger && Ground.Payload.CastLedger->Route(ELDDemoEffectOp::LinkLine))
-        {
-            Ends.Add({Ground.CreatedSerial,Ground.CentreCm,Ground.Payload.CastLedger,Ground.Payload.SourceBody,
-                Ground.Payload.Source.DefinitionId});
-        }
+        if (Ground.bTrap && !Ground.bTriggered) { Ends.Add({Ground.CreatedSerial,Ground.CentreCm,Ground.Payload.SourceEntity}); }
     }
-    if (Ends.Num()<2) { return; }
-    Ends.Sort([](const FEnd& A, const FEnd& B) { return A.Serial>B.Serial; });
-    TArray<TPair<FGuid,FName>> Linked;
-    for (int32 First=0; First<Ends.Num(); ++First)
+    for (const FLDCombatBag& Stake : Bags)
     {
-        const FEnd& A=Ends[First];
-        const TPair<FGuid,FName> Key(A.Owner.Victim.EntityId,A.Skill);
-        if (Linked.Contains(Key)) { continue; }
-        Linked.Add(Key);
-        const FEnd* B=nullptr;
-        for (int32 Next=First+1; Next<Ends.Num() && !B; ++Next)
+        if (!Stake.bStake || Stake.HpP2<=0 || !Stake.Payload.CastLedger || !Stake.Payload.CastLedger->Route(ELDDemoEffectOp::LinkLine)) { continue; }
+        for (const FEnd& End : Ends)
         {
-            if (Ends[Next].Owner.Victim.EntityId==Key.Key && Ends[Next].Skill==Key.Value) { B=&Ends[Next]; }
+            if (End.Owner!=Stake.Payload.SourceEntity || End.Serial==Stake.CreatedSerial || FVector::Dist2D(Stake.CentreCm,End.At)<1.) { continue; }
+            // Two stakes link once (the newer one draws the line).
+            if (End.Serial>Stake.CreatedSerial && Bags.ContainsByPredicate([&End](const FLDCombatBag& Other)
+                { return Other.CreatedSerial==End.Serial && Other.bStake && Other.Payload.CastLedger
+                    && Other.Payload.CastLedger->Route(ELDDemoEffectOp::LinkLine); })) { continue; }
+            // The two ends' area serials are unique for the match, so the pair keeps one identity while both stand.
+            const FGuid Pair(uint32(Stake.CreatedSerial),uint32(Stake.CreatedSerial>>32),uint32(End.Serial),uint32(End.Serial>>32));
+            Out.Add({FGuid::Combine(End.Owner,Pair),Stake.CentreCm,End.At,Stake.Payload.CastLedger,Stake.Payload.SourceBody});
         }
-        if (!B || FVector::Dist2D(A.At,B->At)<1.) { continue; }
-        // The two ends' area serials are unique for the match, so the pair keeps one identity while both stand.
-        const FGuid Pair(uint32(A.Serial),uint32(A.Serial>>32),uint32(B->Serial),uint32(B->Serial>>32));
-        Out.Add({FGuid::Combine(Key.Key,Pair),A.At,B->At,A.Ledger,A.Owner});
     }
 }
 

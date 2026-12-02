@@ -3699,13 +3699,22 @@
       "type": "convert",
       "vocab": [
         "move_speed",
-        "skill_hit"
+        "knockback"
       ],
       "effects": [
         {
           "op": "stat_scale",
           "stat": "MoveSpeed",
-          "term": "damage",
+          "term": "flight_speed",
+          "ratio": {
+            "unit": "ratio",
+            "value": 1
+          }
+        },
+        {
+          "op": "stat_scale",
+          "stat": "MoveSpeed",
+          "term": "knockback_distance",
           "ratio": {
             "unit": "ratio",
             "value": 0.15
@@ -3720,7 +3729,7 @@
         }
       ],
       "requires": [
-        "damage"
+        "flies"
       ]
     },
     {
@@ -3730,23 +3739,16 @@
       "type": "convert",
       "vocab": [
         "crit",
-        "area"
+        "skill_hit"
       ],
       "effects": [
         {
-          "op": "reshape",
-          "area": {
-            "unit": "ratio",
-            "value": 1.05
-          }
-        },
-        {
           "op": "stat_scale",
           "stat": "CritChance",
-          "term": "area",
+          "term": "crit",
           "ratio": {
             "unit": "ratio",
-            "value": 0.005
+            "value": 1
           }
         },
         {
@@ -4127,21 +4129,18 @@
       "stat": "stat_brains",
       "type": "element",
       "vocab": [
-        "element"
+        "element",
+        "reaction"
       ],
       "effects": [
         {
-          "op": "element_duration",
-          "multiplier": {
-            "unit": "ratio",
-            "value": 2
-          }
+          "op": "element_keep"
         },
         {
           "op": "craft_cost",
           "cooldown": {
             "unit": "s",
-            "value": 1
+            "value": 2
           }
         }
       ],
@@ -4164,6 +4163,10 @@
           "ratio": {
             "unit": "ratio",
             "value": 0.6
+          },
+          "radius": {
+            "unit": "cm",
+            "value": 200
           }
         },
         {
@@ -4379,7 +4382,7 @@
       "type": "modify",
       "vocab": [
         "area",
-        "range"
+        "knockback"
       ],
       "effects": [
         {
@@ -4396,6 +4399,9 @@
             "unit": "ratio",
             "value": 0.875
           }
+        },
+        {
+          "op": "projectile_carry"
         },
         {
           "op": "craft_cost",
@@ -5349,6 +5355,18 @@
           "ratio": {
             "unit": "ratio",
             "value": 0.6
+          },
+          "hp": {
+            "unit": "hp",
+            "value": 120
+          },
+          "radius": {
+            "unit": "cm",
+            "value": 60
+          },
+          "duration": {
+            "unit": "s",
+            "value": 5
           }
         },
         {
@@ -5358,9 +5376,6 @@
             "value": 1.5
           }
         }
-      ],
-      "requires": [
-        "creation"
       ]
     },
     {
@@ -7836,7 +7851,7 @@
       "name_key": "build_run_hit.name",
       "name_text": "助跑",
       "description_key": "build_run_hit.description",
-      "description_text": "伤害随你的移速。",
+      "description_text": "飞行速度和击飞距离随你的移速。",
       "icon_id": "icon_build_run_hit"
     },
     {
@@ -7845,7 +7860,7 @@
       "name_key": "build_hot_hand.name",
       "name_text": "手感火热",
       "description_key": "build_hot_hand.description",
-      "description_text": "范围随你的暴击率。",
+      "description_text": "这个技能可以暴击。",
       "icon_id": "icon_build_hot_hand"
     },
     {
@@ -7944,7 +7959,7 @@
       "name_key": "build_long_soak.name",
       "name_text": "腌入味",
       "description_key": "build_long_soak.description",
-      "description_text": "这个技能挂的元素持续更久。",
+      "description_text": "这个技能挂的元素不会被反应消耗。",
       "icon_id": "icon_build_long_soak"
     },
     {
@@ -7953,7 +7968,7 @@
       "name_key": "build_louder_blast.name",
       "name_text": "炸得更响",
       "description_key": "build_louder_blast.description",
-      "description_text": "这个技能触发的反应更疼。",
+      "description_text": "反应波及周围的人和摆件。",
       "icon_id": "icon_build_louder_blast"
     },
     {
@@ -8016,7 +8031,7 @@
       "name_key": "build_bulldozer.name",
       "name_text": "推土机",
       "description_key": "build_bulldozer.description",
-      "description_text": "飞行物又慢又大。",
+      "description_text": "又慢又大，推着路上的一切走。",
       "icon_id": "icon_build_bulldozer"
     },
     {
@@ -8286,7 +8301,7 @@
       "name_key": "build_gang.name",
       "name_text": "拉帮结派",
       "description_key": "build_gang.description",
-      "description_text": "这个技能的两个书包或陷阱之间连线，过线的人吃这个技能的效果。",
+      "description_text": "留下一根桩；你的桩和摆件之间连线，过线的人吃这个技能的效果。",
       "icon_id": "icon_build_gang"
     },
     {

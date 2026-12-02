@@ -2221,6 +2221,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::Charge:
         case ELDDemoEffectOp::Flight:
         case ELDDemoEffectOp::ProjectileReturn:
+        case ELDDemoEffectOp::ProjectileCarry:
         case ELDDemoEffectOp::WallBounce:
         case ELDDemoEffectOp::HomeTurf:
         // Re-routing atoms: read by the carriers they re-route (zones, creations, flights, shields, hits, the recast key).
@@ -2393,6 +2394,7 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
         Template.TetherBreakCm=LDCA::ToDouble(Tie->RadiusCm);
     }
     Template.bTallyDouble=LDCA::FindEffect(Values,ELDDemoEffectOp::TallyDouble)!=nullptr;
+    Template.SkillCritChanceBp=Terms.SkillCritChanceBp;
     if (const FLDDemoEffectDefinition* Bleed=LDCA::FindEffect(Values,ELDDemoEffectOp::Bleed); Bleed && (Bleed->BaseP2>0 || Bleed->ADRatioBp>0))
     {
         Template.BleedBaseP2=Bleed->BaseP2;
@@ -2443,8 +2445,10 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
         Template.KnockbackWallStunMs=FMath::Max(Template.KnockbackWallStunMs,Push->ExtraDurationMs);
         Template.KnockbackImpactP2+=Push->BaseP2;
     }
-    // Rule 1: a body this release knocks flies as its flights do; projectile_return brings it back.
+    // Rule 1: a body this release knocks flies as its flights do; projectile_return pulls it (and an own bag it slides) back
+    // to the release point once its push ends.
     Template.bKnockbackReturn=Template.KnockbackCm>0 && LDCA::FindEffect(Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
+    if (Template.bKnockbackReturn) { Template.KnockbackReturnCm=ReleaseFoot; }
     if (Template.KnockbackCm>0 && Terms.PullTerms.IsSet())
     {
         // M20: toward the caster's current foot (the release foot if the caster is gone), clamped short of it. A build card's
@@ -2522,6 +2526,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             Projectile.RangeCm*=double(Shape->SecondaryRatioBp)/10000.;
         }
         Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
+        Projectile.bCarry=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileCarry)!=nullptr;
         if (const FLDDemoEffectDefinition* Walls=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::WallBounce)) { Projectile.WallBounces=Walls->Count; }
         Projectile.Payload=Template;
         // A crafted flight leaves its zone, bag or trap where it stops, and bounces from its first struck body.

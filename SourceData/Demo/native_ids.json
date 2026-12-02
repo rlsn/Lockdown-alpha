@@ -211,7 +211,7 @@
     "control_growth": 227,
     "idle_charge": 228,
     "element_aura": 229,
-    "element_duration": 230,
+    "element_keep": 230,
     "reaction_factor": 231,
     "burn_cap": 232,
     "rot": 233,
@@ -291,6 +291,7 @@
     "link_line": 331,
     "tab": 332,
     "blink_back": 333,
-    "home_turf": 334
+    "home_turf": 334,
+    "projectile_carry": 335
   }
 }

@@ -49,7 +49,7 @@
   冷却不变。非攻击的技能不提供“伤害”词条（`Provided`），安装判定与 `Castable` 按该槽的状态计算。
 - `self_buff` 的 `by_stat`（上头）按五维顺序各带一包：释放时取持有者投影点数最高的一维（并列取靠前的），给出那一包的限时属性；
   体格一包的 `receive` 让持续期内新得的治疗与护盾按比例增加（在馊的削减之后）。同一技能两张时各维逐项相加。
-- **只作用于宿主**：构筑牌上的 `delivery_amp`、`effect_amp`、`element_duration`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall`
+- **只作用于宿主**：构筑牌上的 `delivery_amp`、`effect_amp`、`element_keep`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall`
   只作用于宿主技能（`HostedOn`）；身体牌上的通用放大作用于全部 Q/W/E，且不认能力 id。放大各份相加，每份每项至多 +100%，不触发事件，没有循环。
 - **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲不计入。
 - **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。
@@ -59,7 +59,11 @@
 - **锁定落空**：锁定卡面的目标在前摇结束时超出距离余量或断开视线，释放落空，只付一半劲耗并进入短冷却。
 - **书写约束**（`DemoContent._validate_build_card` 与原生 `BuildShape` 一致）：构筑牌的控制只有减速与眩晕；拉近必须带 `knockback`；区域与区域载荷同时出现，从生效起每跳直到结束；
   宿主可能没有的条款（护盾、书包、击退、伤害、控制）必须由同一张牌自带。“飞的”（`flies`：技能带弹道或位移）只能由宿主提供，
-  `projectile_return`、`wall_bounce`、`projectile_flight_amp` 的牌必须 `requires` 它。
+  `projectile_return`、`wall_bounce`、`projectile_flight_amp` 的牌必须 `requires` 它，`stat_scale` 的 `flight_speed`、`knockback_distance` 项也一样。
+- **按属性改宿主**（`stat_scale`，一张牌每项至多一行）：`flight_speed` 把属性×比例加到弹速上（在 `flight` 的倍率之前），`knockback_distance` 加到击退距离上（cm），
+  `crit` 让该技能的原生直接命中按属性×比例的暴击率暴击，倍率用现有暴击倍率（与 Y09 同时存在时取大，不叠加）。
+- **元素牌**：`reaction_factor` 让宿主触发的反应把主目标伤害的 `ratio` 波及 `radius` 内的其他身体与摆件（`HitBagsInCircle`）；
+  `element_keep` 让宿主挂上的元素（标记与火层）不被它参与的反应消耗。
 
 ## 自己的命中与自己的摆件
 
@@ -68,7 +72,9 @@
 
 - **被打飞的身体也是飞的**：推人技能上的 `projectile_flight_amp` 与 `projectile_return` 观察被推身体的飞行（`WatchKnockbackImpact`）。
   飞行距离含反弹、转交前各段（`FLDCombatKnockbackImpact::PriorFlownCm`）；撞墙或撞人时按距离加成撞击伤害，并按同一比例让技能自己的伤害包再结算一次
-  （`QueueFlightCrash`，附加伤害，不再被放大）。带 `projectile_return` 的推，飞完后从当时位置飞回第一次被推中的地方（`ReturnPush`，只回一次；撞墙后还有反弹次数时先反弹）。
+  （`QueueFlightCrash`，附加伤害，不再被放大）。带 `projectile_return` 的推，飞完后从当时位置飞回出手点（释放时施法者的脚下，`ReturnPush`，只回一次；撞墙后还有反弹次数时先反弹）；
+  被它推走的自己的书包滑完后也滑回出手点，回程再结算一次（`FLDCombatBag::SlideHomeCm`）。
+- **推着走**：带 `projectile_carry` 的弹道穿过沿途每个身体，各按满额载荷结算，并沿飞行方向把它推到射程尽头（剩余射程、弹速）；碰到的自己的书包同样滑到尽头。
 - **自己的命中作用于自己的摆件**：同一拥有者的另一次释放（`EffectId` 不同，`IsOwnCreationHit`）命中自己的书包时，带推的命中把书包推离命中来处、拉的拉近
   （`TouchOwnBag`），有伤害的命中把它引爆；命中自己的已布陷阱时触发它；弹道每次飞行对每个自己的书包只碰一次（`TouchOwnBagsOnSegment`）。
   造出摆件的那次释放永远碰不到它；护送书包不受影响。
@@ -89,6 +95,8 @@
   - 存盾随后作用于实际给出的每一层护盾。释放当场给盾时，载荷不再投送，只在破盾或到期时爆出。
   - 赊账只拦截原生命中的控制、元素和附带效果。伤害照常结算，挂在目标身上的账由同一施法者的下一次主普攻结清。
 - **支付**：改道牌只付自己的 `craft_cost`，派生结算不再收费。弹弓把拉近牌自带的距离当拉近，技能其余的推距在拉近结束后沿施法者朝向甩出，两段距离不相加。
+- **连线**：`link_line` 的释放留下一根桩（落点；其他投送在脚下；`hp`、`radius`、`duration`，每个技能一根，新的替换旧的，消失不爆炸、不挡人）。
+  桩与同一拥有者的每个其他摆件（书包、已布陷阱、别的桩）之间连线，身体的脚越过连线时结算桩所属那次释放的载荷（`LinkSegments`、`AdvanceRoutes`）。
 - **说到就到**：释放后的窗口内，技能冷却时再按同一个键，就向这次释放留下的最近书包、陷阱或区域快速冲刺；不增加按键，不付费。窗口内可用性视图把该键报为可按，本人投影带窗口截止时间（`BlinkUntilMs`），操作条显示可冲回。安装条件是技能在场上留下书包、陷阱或区域（`anchor` 条款）。
 
 ## 局末构筑蓝图

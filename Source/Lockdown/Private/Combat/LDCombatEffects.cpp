@@ -22,6 +22,20 @@
 
 namespace LDCombatEffectsDetail
 {
+    // projectile_carry: the contact pushes its body Left cm along the flight at the flight's speed (a longer push of the
+    // skill's own wins); the push's answers, return and amps stay the skill's.
+    void Carry(FLDCombatHit& Contact, const FVector& Along, const FVector& BodyFoot, double Left, double SpeedCmPerSec)
+    {
+        if (Contact.KnockbackCm>=Left && !Contact.bKnockbackPull) { return; }
+        Contact.KnockbackCm=Left;
+        Contact.KnockbackMs=FMath::Max<int64>(1,int64(Left/SpeedCmPerSec*1000.));
+        Contact.bKnockbackPull=false;
+        Contact.FlingCm=0;
+        Contact.bKnockbackFromAnchor=true;
+        Contact.KnockbackAnchorCm=BodyFoot-Along*100.;
+        if (Contact.KnockbackSource.DefinitionId.IsNone()) { Contact.KnockbackSource=Contact.Source; }
+    }
+
     // Bisection steps locating where a projectile segment first meets a wall or the world edge.
     constexpr int32 SightBisections=12;
 
@@ -206,15 +220,17 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
-    // A primary basic crits (its whole package), sampled once at its release; a skill hit crits only through Y09, which lets a
-    // native skill hit sample its own (once per HitId).
+    // A primary basic crits (its whole package), sampled once at its release; a skill hit crits only through Y09 or its own
+    // stat_scale crit card, which let a native skill hit sample its own (once per HitId).
     if (!Hit.bCritical && Source && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId)
     {
         TArray<FLDPassiveEffectRef> Crits;
         if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::SkillCrit,Crits,Error)) { return false; }
         int64 ChanceBp=!Crits.IsEmpty() ? Source->AttributeProjection.Final.CritChanceBp : 0;
         for (const FLDPassiveEffectRef& Ref : Crits) { ChanceBp+=Ref.Effect.RatioBp; }
-        Hit.bCritical=!Crits.IsEmpty() && ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
+        // Both read the same crit chance: the card never counts it twice.
+        ChanceBp=FMath::Max(ChanceBp,Hit.SkillCritChanceBp);
+        Hit.bCritical=ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
     }
     // hp_damage: a share of this body's own health joins the package (capped on a body that is not a contender).
     if (Hit.TargetMaxHPRatioBp>0 || Hit.TargetHPRatioBp>0)
@@ -863,7 +879,17 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             Contact.HitId=FGuid::NewGuid();
             Contact.Target=Targets[Struck].Body;
             Contact.FlightDistanceCm=Projectile.PriorTravelCm+Projectile.TravelledCm+FVector::Dist2D(From,HitAt);
-            if (!bFirstContact)
+            // projectile_carry: the struck body is pushed along the flight for the reach it has left.
+            if (Projectile.bCarry)
+            {
+                const FVector Along=FVector(Heading.X,Heading.Y,0.).GetSafeNormal();
+                const double Left=Projectile.RangeCm-Projectile.TravelledCm-FVector::Dist2D(From,HitAt);
+                if (Left>10. && !Along.IsNearlyZero() && Projectile.SpeedCmPerSec>0)
+                {
+                    LDCombatEffectsDetail::Carry(Contact,Along,Targets[Struck].FootCm,Left,Projectile.SpeedCmPerSec);
+                }
+            }
+            if (!bFirstContact && !Projectile.bCarry)
             {
                 const int64 Scale=Contact.DeliveryScaleBp, Bp=Projectile.PierceScaleBp;
                 Contact.DeliveryScaleBp=Scale/10000*Bp+Scale%10000*Bp/10000;
@@ -904,6 +930,11 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             Projectile.Struck.Add(Targets[Struck].Body.Victim.EntityId);
             const FVector At=FMath::Lerp(SegmentFrom,Stop,StruckAt);
             Projectile.LandingCm=At;
+            if (Projectile.bCarry)
+            {
+                SegmentFrom=At;
+                continue;
+            }
             if (Projectile.PierceRemaining>0)
             {
                 --Projectile.PierceRemaining;

@@ -694,7 +694,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_rot"), true, true, true, true}, {TEXT("build_gouge"), true, true, true, true},
         {TEXT("build_breach"), true, true, true, true}, {TEXT("build_tonnage"), true, true, true, true},
         {TEXT("build_bulk"), true, true, false, true}, {TEXT("build_iron_head"), true, true, true, true},
-        {TEXT("build_run_hit"), true, true, true, true}, {TEXT("build_hot_hand"), true, true, false, true},
+        {TEXT("build_run_hit"), true, true, true, true}, {TEXT("build_hot_hand"), true, true, true, true},
         {TEXT("build_quick_brain"), true, true, true, true}, {TEXT("build_rapid_fire"), true, true, true, true},
         {TEXT("build_swap"), false, true, true, false}, {TEXT("build_skewer"), false, true, false, false},
         {TEXT("build_contagion"), false, true, true, false}, {TEXT("card_long_reach"), false, true, true, false},
@@ -1397,7 +1397,7 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// A passive rule on a build card (element_duration, burn_cap, reaction_factor, reaction_momentum, projectile_flight_amp,
+// A passive rule on a build card (element_keep, burn_cap, reaction_factor, reaction_momentum, projectile_flight_amp,
 // double_stall) acts for its own skill only; the passive (body) copy acts for every source of its holder.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftHostedPassiveTest, "Lockdown.Rules.SkillCraft.HostedPassive",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -63,7 +63,7 @@ uint16 LDCastLook::ModuleOf(ELDDemoEffectOp Op)
 {
     switch (Op)
     {
-    case ELDDemoEffectOp::Knockback: return Knockback;
+    case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::ProjectileCarry: return Knockback;
     case ELDDemoEffectOp::Pull: return Pull;
     case ELDDemoEffectOp::Stun: return Stun;
     case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::ZoneSlow: return Slow;

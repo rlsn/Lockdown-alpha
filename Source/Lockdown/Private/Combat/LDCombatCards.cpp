@@ -357,6 +357,22 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
                 { Terms.PullTerms->DistanceCm=ScaleRational(Terms.PullTerms->DistanceCm,PushBp); }
                 break;
             }
+            // Flat cm (cm/s) of the stat: the flight's speed before its shape factors, and the push distance of a knocked body.
+            case ELDSkillScaleTerm::FlightSpeed:
+            {
+                FLDDemoRational& Speed=Terms.Target.ProjectileSpeedCmPerSec;
+                if (AmountP2>0 && Speed.Denominator>0) { Speed=Reduce(Speed.Numerator*100+AmountP2*Speed.Denominator,Speed.Denominator*100); }
+                break;
+            }
+            case ELDSkillScaleTerm::KnockbackDistance:
+                for (FLDDemoEffectDefinition& Effect : Values.Effects)
+                {
+                    if (Effect.GetOp()!=ELDDemoEffectOp::Knockback || Effect.DistanceCm.Numerator<=0 || AmountP2<=0) { continue; }
+                    Effect.DistanceCm=Reduce(Effect.DistanceCm.Numerator*100+AmountP2*Effect.DistanceCm.Denominator,Effect.DistanceCm.Denominator*100);
+                }
+                break;
+            // The release's native hits crit at this share of the caster's crit chance (bp), with the usual crit multiplier.
+            case ELDSkillScaleTerm::Crit: Terms.SkillCritChanceBp+=AmountP2; break;
             default: break;
             }
         }
@@ -578,13 +594,6 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
             Out.Add({Installed->Key,Installed->Effect.RatioBp});
             OutTaken.Add(Mark);
         }
-    }
-    // Y27: the reactions its holder triggers.
-    if (Hit.ReactionKind!=ELDCombatReaction::None)
-    {
-        TArray<FLDPassiveEffectRef> Louder;
-        if (!HostedOn(Source->AttributeProjection,ELDDemoEffectOp::ReactionFactor,Hit.Source,Louder,Error)) { return false; }
-        for (const FLDPassiveEffectRef& Ref : Louder) { Out.Add({Ref.Key,Ref.Effect.RatioBp}); }
     }
     // Y22: every full interval its holder dealt no damage charges the next damage (damage over time neither takes nor resets it).
     if (!Hit.bBurnTick && Source->IdleSinceMs>0)

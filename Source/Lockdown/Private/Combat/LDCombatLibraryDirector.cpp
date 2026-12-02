@@ -259,6 +259,18 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         }
         else { Bag.SlideLeftCm-=Step; }
         Bag.CentreCm=To;
+        // projectile_return: a finished slide turns home to the release point once, settling on the bodies it meets again.
+        if (Bag.SlideLeftCm<=0 && !Bag.SlideHomeCm.IsZero())
+        {
+            const FVector Home(Bag.SlideHomeCm.X-Bag.CentreCm.X,Bag.SlideHomeCm.Y-Bag.CentreCm.Y,0.);
+            Bag.SlideHomeCm=FVector::ZeroVector;
+            if (Home.Size2D()>1.)
+            {
+                Bag.SlideDir=Home.GetSafeNormal2D();
+                Bag.SlideLeftCm=Home.Size2D();
+                Bag.SlidePushed.Reset();
+            }
+        }
         if (Blocker) { Blocker->Shape(Bag.CentreCm,FVector2D(1,0),Bag.BodyRadiusCm,Bag.BodyRadiusCm,ALDCombatBagBlocker::HeightCm); }
         // Rule 3: a bag its owner's own hit slid settles its release on each legal body it runs into, once per slide, pushed
         // away from the bag as its blast would.
@@ -498,6 +510,30 @@ bool ALDCombatDirector::PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombat
         Placed.bReflect=true;
         if (AActor* Wall=Placed.Blocker.Get()) { Wall->SetActorEnableCollision(false); }
     }
+    return true;
+}
+
+bool ALDCombatDirector::PlaceStake(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Line,
+    const FVector& Centre, const FGuid& EffectId, const TSharedPtr<FLDCombatCastLedger>& CastLedger, int64 NowMs, FString& Error)
+{
+    // The stake carries the release's ledger, so every line it ends settles this release's payload (QueueDerived).
+    FLDCombatHit Payload;
+    Payload.EffectId=EffectId;
+    Payload.SourceBody={Body.Victim,Body.Identity};
+    Payload.SourceEntity=Body.Victim.EntityId;
+    Payload.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
+    Payload.Source=Source;
+    Payload.CastLedger=CastLedger;
+    FLDDemoEffectDefinition Shape;
+    Shape.Opcode=static_cast<uint16>(ELDDemoEffectOp::Bag);
+    Shape.DistanceCm=Line.RadiusCm;
+    Shape.RadiusCm=Line.RadiusCm;
+    Shape.DurationMs=Line.DurationMs;
+    Shape.BaseP2=Line.BaseP2;
+    Shape.Count=1;
+    if (!PlaceBag(Body,Payload,Shape,Centre,NowMs,Error,true)) { return false; }
+    // Bodies walk past it (it may stand on its caster's foot); enemy flights and blasts still wear it down.
+    if (AActor* Post=Bags.Last().Blocker.Get()) { Post->SetActorEnableCollision(false); }
     return true;
 }
 

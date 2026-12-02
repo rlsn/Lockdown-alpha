@@ -162,8 +162,6 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     if (!LDCombatMechanics::KnockbackDirection(From,FootOf(Target),Yaw,Direction))
     { Error=TEXT("A knockback has no finite direction."); return false; }
     FLDCombatHit Hit=InHit;
-    // projectile_return: the body comes back to where this push first found it.
-    if (Hit.bKnockbackReturn && Hit.KnockbackReturnCm.IsZero()) { Hit.KnockbackReturnCm=FootOf(Target); }
     if (Hit.bKnockbackPull)
     {
         // M20: toward the origin, stopping KnockbackStopCm short of it; the time shrinks with a clamped distance.
@@ -445,6 +443,12 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     const int64 Now=Mode->GetAuthorityNowMs();
     const FLDDemoAbilityValues& Values=Terms.Values;
     if (!bLandingDelivery && !ReleaseLibrary(Body,Source,Terms,OriginFoot,TargetPoint,ReleaseDirection,EffectId,Now,Error)) { return false; }
+    // link_line: the release's stake stands on its ground point, or at the caster's foot for every other delivery.
+    if (const FLDDemoEffectDefinition* Line=FindOp(Values,ELDDemoEffectOp::LinkLine); Line && !bLandingDelivery)
+    {
+        const FVector Spot=Terms.Target.Mode==ELDDemoTargetMode::GroundPoint ? FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z) : OriginFoot;
+        if (!PlaceStake(Body,Source,*Line,Spot,EffectId,CastLedger,Now,Error)) { return false; }
+    }
     // A flight's zone waits for its landing (LandProjectile).
     if (FindOp(Values,ELDDemoEffectOp::Zone) && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !bLandingDelivery) { return true; }
     TArray<FLDPassiveEffectRef> Stalls;

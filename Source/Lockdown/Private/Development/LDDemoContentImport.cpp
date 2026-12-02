@@ -253,7 +253,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "control_growth", ELDDemoEffectOp, ControlGrowth),
     DEMO_ID("effect_ops", "idle_charge", ELDDemoEffectOp, IdleCharge),
     DEMO_ID("effect_ops", "element_aura", ELDDemoEffectOp, ElementAura),
-    DEMO_ID("effect_ops", "element_duration", ELDDemoEffectOp, ElementDuration),
+    DEMO_ID("effect_ops", "element_keep", ELDDemoEffectOp, ElementKeep),
     DEMO_ID("effect_ops", "reaction_factor", ELDDemoEffectOp, ReactionFactor),
     DEMO_ID("effect_ops", "burn_cap", ELDDemoEffectOp, BurnCap),
     DEMO_ID("effect_ops", "rot", ELDDemoEffectOp, Rot),
@@ -334,6 +334,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "tab", ELDDemoEffectOp, Tab),
     DEMO_ID("effect_ops", "blink_back", ELDDemoEffectOp, BlinkBack),
     DEMO_ID("effect_ops", "home_turf", ELDDemoEffectOp, HomeTurf),
+    DEMO_ID("effect_ops", "projectile_carry", ELDDemoEffectOp, ProjectileCarry),
 };
 #undef DEMO_ID
 
@@ -1422,7 +1423,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::HasteMomentum) |
     OpBit(ELDDemoEffectOp::KillGrowth) | OpBit(ELDDemoEffectOp::ControlGrowth) |
     OpBit(ELDDemoEffectOp::IdleCharge) | OpBit(ELDDemoEffectOp::ElementAura) |
-    OpBit(ELDDemoEffectOp::ElementDuration) | OpBit(ELDDemoEffectOp::ReactionFactor) |
+    OpBit(ELDDemoEffectOp::ElementKeep) | OpBit(ELDDemoEffectOp::ReactionFactor) |
     OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::DashIce) | OpBit(ELDDemoEffectOp::GroundRelocate) |
     OpBit(ELDDemoEffectOp::DoubleStall) | OpBit(ELDDemoEffectOp::GroundGrowth) |
     OpBit(ELDDemoEffectOp::BasicProjectile) | OpBit(ELDDemoEffectOp::ComboSweep) | OpBit(ELDDemoEffectOp::ComboCast) |
@@ -1443,6 +1444,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::HitRefund) |
     OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::Flight) |
     OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce) | OpBit(ELDDemoEffectOp::ReflectStance) |
+    OpBit(ELDDemoEffectOp::ProjectileCarry) |
     OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::HomeTurf) |
     OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn) |
     OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak) |
@@ -1463,10 +1465,11 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::FuelTheFire) | OpBit(ELDDemoEffectOp::DeliveryAmp) | OpBit(ELDDemoEffectOp::EffectAmp)
     | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale)
     // Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
-    | OpBit(ELDDemoEffectOp::ElementDuration) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::ReactionFactor)
+    | OpBit(ELDDemoEffectOp::ElementKeep) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::ReactionFactor)
     | OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::DoubleStall)
     // Flight shape, return and wall bounces; a reflecting stance and bag; displacement resistance (a window, a zone).
     | OpBit(ELDDemoEffectOp::Flight) | OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce)
+    | OpBit(ELDDemoEffectOp::ProjectileCarry)
     | OpBit(ELDDemoEffectOp::ReflectStance) | OpBit(ELDDemoEffectOp::DisplaceResist)
     | OpBit(ELDDemoEffectOp::HomeTurf)
     // A build card's bleed; a control guard, an all-in payment, a slide after displacement and a lock break.
@@ -1499,7 +1502,7 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::MissingHpAttackSpeed) | OpBit(ELDDemoEffectOp::HasteMomentum) |
     OpBit(ELDDemoEffectOp::Lifesteal) | OpBit(ELDDemoEffectOp::KillGrowth) |
     OpBit(ELDDemoEffectOp::ControlGrowth) | OpBit(ELDDemoEffectOp::IdleCharge) |
-    OpBit(ELDDemoEffectOp::ElementAura) | OpBit(ELDDemoEffectOp::ElementDuration) |
+    OpBit(ELDDemoEffectOp::ElementAura) | OpBit(ELDDemoEffectOp::ElementKeep) |
     OpBit(ELDDemoEffectOp::ReactionFactor) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::DoubleStall) |
     OpBit(ELDDemoEffectOp::GroundGrowth) | OpBit(ELDDemoEffectOp::ShieldBurstBreak) |
     OpBit(ELDDemoEffectOp::SpeedFactor) | OpBit(ELDDemoEffectOp::Tally) |
@@ -1959,9 +1962,13 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::SkillLifesteal:
     case ELDDemoEffectOp::SkillDamageFactor:
     case ELDDemoEffectOp::SkillGrowth:
-    case ELDDemoEffectOp::ReactionFactor:
     case ELDDemoEffectOp::MissingHpAttackSpeed:
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::ReactionFactor:
+        // A reaction its host triggers splashes RatioBp of its primary damage over RadiusCm.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
+            || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)) { return false; }
         break;
     case ELDDemoEffectOp::HpCost:
     case ELDDemoEffectOp::ShortHpCost:
@@ -1978,7 +1985,8 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         static const TCHAR* const StatNames[] = {TEXT("MaxHP"), TEXT("Resist"), TEXT("MoveSpeed"), TEXT("AD"),
             TEXT("AP"), TEXT("CritChance"), TEXT("CooldownHaste"), TEXT("AttackSpeed")};
         static const TCHAR* const TermNames[] = {TEXT("damage"), TEXT("shield"), TEXT("impact_damage"),
-            TEXT("momentum"), TEXT("area"), TEXT("control"), TEXT("knockback")};
+            TEXT("momentum"), TEXT("area"), TEXT("control"), TEXT("knockback"), TEXT("flight_speed"), TEXT("knockback_distance"),
+            TEXT("crit")};
         static_assert(UE_ARRAY_COUNT(StatNames) == int32(ELDSkillScaleStat::Count) && UE_ARRAY_COUNT(TermNames) == int32(ELDSkillScaleTerm::Count));
         FString Stat, Term;
         if (!F.Text(TEXT("stat"), Stat) || !F.Text(TEXT("term"), Term)
@@ -2028,8 +2036,12 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !IntInto(F, TEXT("count"), Out.Count, 1, 8)) { return false; }
         break;
     case ELDDemoEffectOp::LinkLine:
-        // link_line: a body crossing the line between the skill's two newest creations takes RatioBp of the payload.
-        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        // link_line: the release leaves a stake (BaseP2 life, RadiusCm, DurationMs); a body crossing a line from it to another
+        // of its owner's creations takes RatioBp of the payload.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !F.Fixed(TEXT("hp"), TEXT("hp"), TEXT("p2"), Out.BaseP2, 1)
+            || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
+            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
         break;
     case ELDDemoEffectOp::Tab:
         // A hit deals its damage only; the rest of its payload waits DurationMs on the body for the caster's next basic hit,
@@ -2168,6 +2180,9 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         break;
     case ELDDemoEffectOp::ProjectileReturn:
         // A flight that flies back to its caster at the end of its reach.
+        break;
+    case ELDDemoEffectOp::ProjectileCarry:
+        // A flight that pushes the bodies and own creations it touches along with it to the end of its reach.
         break;
     case ELDDemoEffectOp::WallBounce:
         // A flight that bounces off blocking geometry Count times (copies add).
@@ -2318,8 +2333,8 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::ElementAura:
         if (!F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)) { return false; }
         break;
-    case ELDDemoEffectOp::ElementDuration:
-        if (!F.Fixed(TEXT("multiplier"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 10001)) { return false; }
+    case ELDDemoEffectOp::ElementKeep:
+        // The elements its host applies stay on their body through the reactions they take part in.
         break;
     case ELDDemoEffectOp::BurnCap:
         if (!IntInto(F, TEXT("count"), Out.Count, 1, 100)) { return false; }
@@ -2498,7 +2513,10 @@ bool Effects(const FValue& Value, TArray<FLDDemoEffectDefinition>& Out, bool bCa
             return false;
         }
         const FOpMask B = OpBit(Definition.GetOp());
-        if (!Check.Require(!(Mask & B).Any(), Path, TEXT("duplicate effect operation")))
+        // A card may scale several terms of its host (one stat_scale row per term); every other operation appears once.
+        const bool bOtherTerm = Definition.GetOp() == ELDDemoEffectOp::StatScale && !Out.ContainsByPredicate(
+            [&Definition](const FLDDemoEffectDefinition& Row) { return Row.GetOp() == ELDDemoEffectOp::StatScale && Row.ScaleTerm == Definition.ScaleTerm; });
+        if (!Check.Require(!(Mask & B).Any() || bOtherTerm, Path, TEXT("duplicate effect operation")))
         {
             return false;
         }
@@ -2708,6 +2726,10 @@ bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& 
                 bPlain = Has(ELDDemoEffectOp::Knockback) || (Card.RequiresMask & (1u << uint32(ELDSkillClause::Displace))) != 0;
                 break;
             case ELDSkillScaleTerm::Momentum: bPlain = Has(ELDDemoEffectOp::Damage); break;
+            // Rule 1: a flight's speed and a knocked body's distance belong to a host that flies.
+            case ELDSkillScaleTerm::FlightSpeed: case ELDSkillScaleTerm::KnockbackDistance:
+                bPlain = (Card.RequiresMask & (1u << uint32(ELDSkillClause::Flies))) != 0;
+                break;
             case ELDSkillScaleTerm::Control:
                 bPlain = Has(ELDDemoEffectOp::Stun) || Has(ELDDemoEffectOp::Slow) || Has(ELDDemoEffectOp::Knockback);
                 break;

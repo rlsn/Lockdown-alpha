@@ -4634,11 +4634,21 @@
           "op": "stat_scale",
           "opcode": 291,
           "ratio": {
+            "bp": 10000,
+            "unit": "ratio"
+          },
+          "stat": "MoveSpeed",
+          "term": "flight_speed"
+        },
+        {
+          "op": "stat_scale",
+          "opcode": 291,
+          "ratio": {
             "bp": 1500,
             "unit": "ratio"
           },
           "stat": "MoveSpeed",
-          "term": "damage"
+          "term": "knockback_distance"
         },
         {
           "momentum": {
@@ -4653,34 +4663,26 @@
       "id": "build_run_hit",
       "native_id": 331,
       "requires": [
-        "damage"
+        "flies"
       ],
       "stat": "stat_agility",
       "type": "convert",
       "vocab": [
         "move_speed",
-        "skill_hit"
+        "knockback"
       ]
     },
     {
       "effects": [
         {
-          "area": {
-            "bp": 10500,
-            "unit": "ratio"
-          },
-          "op": "reshape",
-          "opcode": 249
-        },
-        {
           "op": "stat_scale",
           "opcode": 291,
           "ratio": {
-            "bp": 50,
+            "bp": 10000,
             "unit": "ratio"
           },
           "stat": "CritChance",
-          "term": "area"
+          "term": "crit"
         },
         {
           "momentum": {
@@ -4698,7 +4700,7 @@
       "type": "convert",
       "vocab": [
         "crit",
-        "area"
+        "skill_hit"
       ]
     },
     {
@@ -5101,16 +5103,12 @@
     {
       "effects": [
         {
-          "multiplier": {
-            "bp": 20000,
-            "unit": "ratio"
-          },
-          "op": "element_duration",
+          "op": "element_keep",
           "opcode": 230
         },
         {
           "cooldown": {
-            "ms": 1000,
+            "ms": 2000,
             "unit": "ms"
           },
           "op": "craft_cost",
@@ -5126,7 +5124,8 @@
       "stat": "stat_brains",
       "type": "element",
       "vocab": [
-        "element"
+        "element",
+        "reaction"
       ]
     },
     {
@@ -5134,6 +5133,11 @@
         {
           "op": "reaction_factor",
           "opcode": 231,
+          "radius": {
+            "denominator": 1,
+            "numerator": 200,
+            "unit": "cm"
+          },
           "ratio": {
             "bp": 6000,
             "unit": "ratio"
@@ -5394,6 +5398,10 @@
           }
         },
         {
+          "op": "projectile_carry",
+          "opcode": 335
+        },
+        {
           "cooldown": {
             "ms": 2000,
             "unit": "ms"
@@ -5409,7 +5417,7 @@
       "type": "modify",
       "vocab": [
         "area",
-        "range"
+        "knockback"
       ]
     },
     {
@@ -6445,8 +6453,21 @@
     {
       "effects": [
         {
+          "duration": {
+            "ms": 5000,
+            "unit": "ms"
+          },
+          "hp": {
+            "p2": 12000,
+            "unit": "hp"
+          },
           "op": "link_line",
           "opcode": 331,
+          "radius": {
+            "denominator": 1,
+            "numerator": 60,
+            "unit": "cm"
+          },
           "ratio": {
             "bp": 6000,
             "unit": "ratio"
@@ -6464,9 +6485,6 @@
       "form": "build",
       "id": "build_gang",
       "native_id": 401,
-      "requires": [
-        "creation"
-      ],
       "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
@@ -6700,7 +6718,7 @@
     },
     {
       "description_key": "build_bulldozer.description",
-      "description_text": "飞行物又慢又大。",
+      "description_text": "又慢又大，推着路上的一切走。",
       "icon_id": "icon_build_bulldozer",
       "id": "build_bulldozer",
       "name_key": "build_bulldozer.name",
@@ -6817,7 +6835,7 @@
     },
     {
       "description_key": "build_gang.description",
-      "description_text": "这个技能的两个书包或陷阱之间连线，过线的人吃这个技能的效果。",
+      "description_text": "留下一根桩；你的桩和摆件之间连线，过线的人吃这个技能的效果。",
       "icon_id": "icon_build_gang",
       "id": "build_gang",
       "name_key": "build_gang.name",
@@ -6889,7 +6907,7 @@
     },
     {
       "description_key": "build_hot_hand.description",
-      "description_text": "范围随你的暴击率。",
+      "description_text": "这个技能可以暴击。",
       "icon_id": "icon_build_hot_hand",
       "id": "build_hot_hand",
       "name_key": "build_hot_hand.name",
@@ -6952,7 +6970,7 @@
     },
     {
       "description_key": "build_long_soak.description",
-      "description_text": "这个技能挂的元素持续更久。",
+      "description_text": "这个技能挂的元素不会被反应消耗。",
       "icon_id": "icon_build_long_soak",
       "id": "build_long_soak",
       "name_key": "build_long_soak.name",
@@ -6961,7 +6979,7 @@
     },
     {
       "description_key": "build_louder_blast.description",
-      "description_text": "这个技能触发的反应更疼。",
+      "description_text": "反应波及周围的人和摆件。",
       "icon_id": "icon_build_louder_blast",
       "id": "build_louder_blast",
       "name_key": "build_louder_blast.name",
@@ -7060,7 +7078,7 @@
     },
     {
       "description_key": "build_run_hit.description",
-      "description_text": "伤害随你的移速。",
+      "description_text": "飞行速度和击飞距离随你的移速。",
       "icon_id": "icon_build_run_hit",
       "id": "build_run_hit",
       "name_key": "build_run_hit.name",
