@@ -21,8 +21,10 @@ struct FLDDemoContentDefinitions;
 // as icon strips, +N past what fits; a locked slot names the rest that opens it) and 本体 (its passive cards). The right wing
 // is one workspace with four tabs: 待领取 (the banked batches, each with its own reroll and stash; paged when even folded
 // they do not fit), 背包 (the library as an icon grid by group, with sell and trade three), 商店 and 详情 (one skill in full:
-// its delivery switch, its description and every card). A click on an option picks it and installs it on its suggested skill
-// (the corner tag); a drag installs it elsewhere; a right click only collects it. A click on a skill opens its 详情.
+// its 攻击/非攻击 switch, its description and every card). A click on an option picks it and installs it on its suggested
+// skill (the corner tag); a drag installs it elsewhere; a right click only collects it. A click on a skill opens its 详情.
+// A choice a row needs hangs under it as a tree (the approved mock B · 树形): a card that offers elements asks for its element
+// when it goes onto a row (nothing is sent until one is picked), and a skill's delivery chip opens its delivery choice.
 // Closed (the field), it draws only the stat chip beside the HUD band (unspent points with the ring key, and the banked
 // batches' count), the "+N" that flies from the own character to the chip when points arrive and, while the ring key is
 // held, the cursor-centric five-stat marking menu (anchored where the cursor stood on open, clamped inside the viewport:
@@ -83,9 +85,12 @@ public:
     // The pointer's parts. Host is a row (LDHUD::EStorageColumn) or a batch's place in the shown order; Index a card, option,
     // delivery, stat or shop item.
     // Index of a Tab is its ETab; of a More (+N) its strip group; of a Page the step (-1, +1). Toggle: the detail's
-    // 攻击/非攻击 tile of its Q/W/E host.
-    enum class EHit : uint8 { None, Batch, Option, Reroll, Stash, Tab, Hand, Row, Delivery, Installed, Stat, Respec, Shop,
-        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle };
+    // 攻击/非攻击 tile of its Q/W/E host. Deliveries: a Q/W/E row's delivery chip (opens its tree). Choice: a node of the
+    // open tree (Host its row, Index the option).
+    enum class EHit : uint8 { None, Batch, Option, Reroll, Stash, Tab, Hand, Row, Deliveries, Installed, Stat, Respec, Shop,
+        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice };
+    // Back: closes the open tree (nothing is sent). False when none was open.
+    bool CloseTree();
     // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, show a
     // tab and fold a batch open or shut.
     void PinHover(EHit Kind,int32 Host,int32 Index);
@@ -185,6 +190,8 @@ private:
             int32 Count=0;
         };
         TArray<FGroupHead> Groups;
+        // The open tree's panel (empty: none).
+        FBox2D Tree=FBox2D(ForceInit);
         // The hover card (empty while nothing is hovered).
         FBox2D Card=FBox2D(ForceInit);
         FBox2D Band=FBox2D(ForceInit);
@@ -316,7 +323,24 @@ private:
     mutable FName FitMemoCard;
     mutable uint32 FitMemoModel=0;
     mutable uint8 FitMemoRows=0;
-    // The delivery choice of each Q/W/E skill (LDHUD::DeliveryPicker, memoized on ModelSerial), shown in its detail.
+    // The tree under a row: the element of a card going onto it (from a batch's option or a library copy), or its delivery.
+    struct FTree
+    {
+        enum class EKind : uint8 { None, Element, Delivery };
+        EKind Kind=EKind::None;
+        int32 Host=INDEX_NONE;
+        FName Card;
+        FGuid Offer;
+        int32 Option=INDEX_NONE;
+        FName Key;
+        TArray<ELDDemoElement> Elements;
+    };
+    FTree Tree;
+    // Opens the element tree on Host for the card Definition; true when the card offers elements (the tree is then open).
+    bool AskElement(int32 Host,FName Definition,const FGuid& Offer,int32 Option,FName Key);
+    void Choose(int32 Index);
+    void PaintTree(LDRingPaint::FPainter& P) const;
+    // The delivery choice of each Q/W/E skill (LDHUD::DeliveryPicker, memoized on ModelSerial), shown in its tree.
     const LDHUD::FDeliveryPicker* PickerOf(int32 HostIndex) const;
     mutable TArray<LDHUD::FDeliveryPicker> Pickers;
     mutable uint32 PickerMemo=0;

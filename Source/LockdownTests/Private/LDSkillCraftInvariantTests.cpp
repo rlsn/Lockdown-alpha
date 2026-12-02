@@ -196,6 +196,8 @@ bool FLDSkillCraftInvariantFitTest::RunTest(const FString& Parameters)
             FLDCardTarget Target;
             Target.Kind = ELDCardTargetKind::Skill;
             Target.Active = FName(*Blank->Id);
+            // A card that offers elements goes in with one of them.
+            Target.Element = Card->ChooseElements.IsEmpty() ? ELDDemoElement::None : Card->ChooseElements[0];
             const ELDGrowthReason Reason = LDProgression::CardTargetReason(Definitions, Build, FName(*Card->Id), Target);
             bGood &= TestTrue(Pair + TEXT(": the install rule agrees with Fits"), (Reason == ELDGrowthReason::None) == bFits);
             FComposed Composed;

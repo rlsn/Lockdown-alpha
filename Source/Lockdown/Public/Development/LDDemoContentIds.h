@@ -27,7 +27,7 @@ enum class ELDDemoCardId : uint16
     CardMoveTurf=254, CardTakedown=257, CardHangOn=258, CardThickHide=268, CardPunchHeal=272, CardKillStreak=275,
     CardLiveWire=280, CardSpellbladeEcho=291, CardHeavyMallet=292, CardSkateBlade=297, CardHulkingPresence=299,
     CardFuelTheFire=303, BuildBlaze=306, BuildFrost=307, BuildHeavy=308, BuildSoak=309, BuildSnare=310, BuildSpark=311,
-    BuildGravity=312, BuildWall=313, BuildGroundFire=314, BuildPuddle=315, BuildGuard=316, BuildMend=317, BuildLeech=318,
+    BuildGravity=312, BuildWall=313, BuildGuard=316, BuildMend=317, BuildLeech=318,
     BuildMine=319, BuildHook=320, BuildDrain=321, BuildBloodPact=323, BuildRecoil=324, BuildRot=325, BuildGouge=326,
     BuildBreach=327, BuildTonnage=328, BuildBulk=329, BuildIronHead=330, BuildRunHit=331, BuildHotHand=332,
     BuildQuickBrain=333, BuildRapidFire=334, BuildSwap=335, BuildSkewer=336, BuildContagion=337,
@@ -104,7 +104,7 @@ enum class ELDDemoEffectOp : uint16
     ControlGuard=301, AllIn=303, SlideOn=304, LockBreak=305,
     ImpactMagic=307, TallyDouble=308, PushCrash=309, PushTransfer=310, PushRebound=311,
     Tether=312, ProjectileFan=313, ZonePush=314, Tape=315,
-    Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundIce=323, Charge=324,
+    Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundMark=323, Charge=324,
     ShieldStore=325, ZoneAttach=326, CreationBurst=327, ShareYield=329, LinkLine=331,
     Tab=332, BlinkBack=333, HomeTurf=334
 };

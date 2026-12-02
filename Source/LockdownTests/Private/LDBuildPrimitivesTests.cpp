@@ -144,6 +144,9 @@ struct FLDBuildPrimitivesAccess
     static TArray<FLDCombatBag>& Bags(ALDCombatDirector& Driver) { return Driver.Bags; }
     // The r2 card library's runtime pieces.
     static TArray<FLDCombatTape>& Tapes(ALDCombatDirector& Driver) { return Driver.Tapes; }
+    static bool ReleaseLibrary(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
+        const FLDCombatActiveTerms& Terms, const FVector& Origin, const FVector& Point, FString& Error)
+    { return Driver.ReleaseLibrary(Body, Source, Terms, Origin, Point, (Point-Origin).GetSafeNormal2D(), FGuid::NewGuid(), 0, Error); }
     static TArray<FLDCombatTether>& Tethers(ALDCombatDirector& Driver) { return Driver.Tethers; }
     static bool AdvanceLibrary(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceLibrary(NowMs, Error); }
     static bool OwnerCardStacks(ALDCombatDirector& Driver, const FLDCombatEntityRecord& Record, const FLDBodyCombatState* Body,
@@ -5414,6 +5417,51 @@ bool FLDCombatLibraryAreaGrowsCreationsTest::RunTest(const FString& Parameters)
         && TestTrue(TEXT("and its blast"), Cm(Grown.RadiusCm) >= Cm(Plain.RadiusCm) * 1.05 - 1e-6);
 }
 
+// 留痕 (ground_mark): each copy lays the ground of the element it went in with, at that ground's own radius and life; copies
+// of one element add its life, and a skill's fire and water grounds both stay.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryGroundMarkTest, "Lockdown.Rules.Combat.Library.GroundMark",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryGroundMarkTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody();
+    F.Place(Caster, 0, 0);
+    const TCHAR* Host = TEXT("craft_q_ground");
+    const FName On(Host);
+    if (!InstallCards(*this, F, Caster, 6, {{TEXT("build_ice"), ELDCardTargetKind::Skill, On, ELDDemoElement::Fire},
+        {TEXT("build_ice"), ELDCardTargetKind::Skill, On, ELDDemoElement::Fire},
+        {TEXT("build_ice"), ELDCardTargetKind::Skill, On, ELDDemoElement::Water}})) { return false; }
+    FLDCombatActiveTerms Terms;
+    FString Error;
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    if (!ActiveTerms(*this, F, Host, Terms) || !TestTrue(TEXT("The host compiles: ") + Error,
+        FAccess::Compile(*F.Driver, F.Body(Caster).AttributeProjection, Source, Terms, Error))) { return false; }
+    const auto Mark = [&Terms](ELDDemoElement Element)
+    {
+        return Terms.Values.Effects.FindByPredicate([Element](const FLDDemoEffectDefinition& E)
+        { return E.GetOp() == ELDDemoEffectOp::GroundMark && E.Element == Element; });
+    };
+    const FLDDemoEffectDefinition* Fire = Mark(ELDDemoElement::Fire);
+    const FLDDemoEffectDefinition* Water = Mark(ELDDemoElement::Water);
+    bool bGood = TestTrue(TEXT("One row per chosen element: two fire copies, one water"), Fire && Fire->Count == 2 && Water && Water->Count == 1);
+    if (!bGood) { return false; }
+    if (!TestTrue(TEXT("The release lays its grounds: ") + Error, FAccess::ReleaseLibrary(*F.Driver, F.Body(Caster), Source, Terms,
+        F.Foot(Caster), F.Foot(Caster) + FVector(400, 0, 0), Error))) { return false; }
+    const FLDDemoGroundParameters& G = F.Catalog->Get().Parameters.Ground;
+    const auto Laid = [&F](ELDGroundStateKind Kind)
+    {
+        return FAccess::GroundStates(*F.Driver).FindByPredicate([Kind](const FLDGroundState& Each) { return Each.Kind == Kind; });
+    };
+    const FLDGroundState* FireGround = Laid(ELDGroundStateKind::Fire);
+    const FLDGroundState* Puddle = Laid(ELDGroundStateKind::Puddle);
+    bGood &= TestTrue(TEXT("Fire lays a fire ground for twice its life"), FireGround && FireGround->ExpiresAtMs - FireGround->StartMs == G.FireMs * 2);
+    bGood &= TestTrue(TEXT("Water lays a puddle for its own life, beside the fire"), Puddle && Puddle->ExpiresAtMs - Puddle->StartMs == G.PuddleMs);
+    bGood &= TestFalse(TEXT("No ice without a chill copy"), Laid(ELDGroundStateKind::Ice) != nullptr);
+    return bGood;
+}
+
 // Rule 1: push_crash, impact_magic and the knockback's own impact add up (never replace each other); projectile_return makes
 // the push come home and the watch keeps the push's flight; projectile_flight_amp turns a knocked body's flight into a crash
 // of the skill's own damage package at the amp's share.
@@ -5536,7 +5584,7 @@ int32 CopyGroup(const FLDDemoEffectDefinition& Effect)
     case EOp::ImpactMagic: case EOp::TallyDouble: case EOp::PushCrash:
     case EOp::PushTransfer: case EOp::PushRebound: case EOp::Tether: case EOp::ProjectileFan: case EOp::ZonePush: case EOp::Tape:
     case EOp::Demolish: case EOp::EscortBag: case EOp::Leap: case EOp::Flop: case EOp::LowHpAmp:
-    case EOp::GroundIce: case EOp::Charge:
+    case EOp::GroundMark: case EOp::Charge:
     case EOp::ShieldStore: case EOp::ZoneAttach: case EOp::CreationBurst: case EOp::ShareYield:
     case EOp::LinkLine: case EOp::Tab: case EOp::BlinkBack:
         return 31;
@@ -5630,6 +5678,8 @@ struct FRun
         FLDCardTarget On;
         On.Kind = ELDCardTargetKind::Skill;
         On.Active = FName(*Blank.Id);
+        // A card that offers elements goes in with its first one, as the AI's default place does.
+        On.Element = Card.ChooseElements.IsEmpty() ? ELDDemoElement::None : Card.ChooseElements[0];
         const LDProgression::FInstallCheck Check = LDProgression::CheckInstall(Defs, Build, Owned.Id, On, Owned.Serial);
         if (Check.Fit == LDProgression::EInstallFit::Fits) { Owned.Target = On; }
         else { Build.Cards.Pop(); --Build.NextCardSerial; }
@@ -5817,6 +5867,7 @@ struct FRun
             Installed.Serial = ++Serial;
             Installed.TargetKind = ELDCardTargetKind::Skill;
             Installed.Active = FName(*Blank.Id);
+            Installed.Element = Card->ChooseElements.IsEmpty() ? ELDDemoElement::None : Card->ChooseElements[0];
         }
         const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(Values, *F.Catalog);
         if (!Projected.IsSuccess())
@@ -6202,10 +6253,10 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("link_line: the line is published to observers"), bShown);
         bGood &= TestTrue(TEXT("creation_burst: the ended bags throw the release's shards"), bBurst);
     }
-    // zone_attach on a burning zone: it rides the first body the release struck.
+    // zone_attach on a zone: it rides the first body the release struck.
     {
         bool bRides = false;
-        Cast(TEXT("craft_q_ground"), {TEXT("build_ground_fire"), TEXT("build_gift")}, [&](int32 Step)
+        Cast(TEXT("craft_q_ground"), {TEXT("build_desk_fan"), TEXT("build_gift")}, [&](int32 Step)
         {
             if (Step == 2) { F.Place(Run.Target, 500, 300); }
             if (Step == 3)
@@ -6231,7 +6282,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
     // zone_attach on a self zone: its caster stands in it first, so it rides the caster.
     {
         bool bOnCaster = false;
-        Cast(TEXT("craft_q_self"), {TEXT("build_ground_fire"), TEXT("build_gift")}, [&](int32 Step)
+        Cast(TEXT("craft_q_self"), {TEXT("build_desk_fan"), TEXT("build_gift")}, [&](int32 Step)
         {
             if (Step == 2) { F.Place(Run.Caster, -400, 0); }
             if (Step == 3)

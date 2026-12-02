@@ -4019,141 +4019,6 @@
     {
       "effects": [
         {
-          "count": 6,
-          "delay": {
-            "ms": 0,
-            "unit": "ms"
-          },
-          "duration": {
-            "ms": 3000,
-            "unit": "ms"
-          },
-          "interval": {
-            "ms": 500,
-            "unit": "ms"
-          },
-          "op": "zone",
-          "opcode": 50,
-          "radius": {
-            "denominator": 1,
-            "numerator": 180,
-            "unit": "cm"
-          }
-        },
-        {
-          "ad_ratio": {
-            "bp": 0,
-            "unit": "ratio"
-          },
-          "ap_ratio": {
-            "bp": 400,
-            "unit": "ratio"
-          },
-          "base": {
-            "p2": 500,
-            "unit": "points"
-          },
-          "op": "zone_damage",
-          "opcode": 54
-        },
-        {
-          "interval": {
-            "ms": 500,
-            "unit": "ms"
-          },
-          "op": "zone_burn",
-          "opcode": 77,
-          "stacks": 1
-        },
-        {
-          "momentum": {
-            "p2": 1000,
-            "unit": "momentum"
-          },
-          "op": "craft_cost",
-          "opcode": 279,
-          "windup": {
-            "ms": 200,
-            "unit": "ms"
-          }
-        }
-      ],
-      "form": "build",
-      "id": "build_ground_fire",
-      "native_id": 314,
-      "stat": "stat_brains",
-      "type": "element",
-      "vocab": [
-        "area",
-        "element"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "count": 6,
-          "delay": {
-            "ms": 0,
-            "unit": "ms"
-          },
-          "duration": {
-            "ms": 3000,
-            "unit": "ms"
-          },
-          "interval": {
-            "ms": 500,
-            "unit": "ms"
-          },
-          "op": "zone",
-          "opcode": 50,
-          "radius": {
-            "denominator": 1,
-            "numerator": 220,
-            "unit": "cm"
-          }
-        },
-        {
-          "op": "zone_wet",
-          "opcode": 94
-        },
-        {
-          "duration": {
-            "ms": 600,
-            "unit": "ms"
-          },
-          "interval": {
-            "ms": 500,
-            "unit": "ms"
-          },
-          "op": "zone_slow",
-          "opcode": 52,
-          "ratio": {
-            "bp": 2000,
-            "unit": "ratio"
-          }
-        },
-        {
-          "cooldown": {
-            "ms": 1000,
-            "unit": "ms"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_puddle",
-      "native_id": 315,
-      "stat": "stat_brains",
-      "type": "element",
-      "vocab": [
-        "area",
-        "element"
-      ]
-    },
-    {
-      "effects": [
-        {
           "ap_ratio": {
             "bp": 2500,
             "unit": "ratio"
@@ -5718,19 +5583,17 @@
       ]
     },
     {
+      "choose_element": [
+        "fire",
+        "water",
+        "electric",
+        "chill",
+        "rot"
+      ],
       "effects": [
         {
-          "duration": {
-            "ms": 4000,
-            "unit": "ms"
-          },
-          "op": "ground_ice",
-          "opcode": 323,
-          "radius": {
-            "denominator": 1,
-            "numerator": 220,
-            "unit": "cm"
-          }
+          "op": "ground_mark",
+          "opcode": 323
         },
         {
           "cooldown": {
@@ -5748,7 +5611,7 @@
       "type": "element",
       "vocab": [
         "ground",
-        "knockback"
+        "element"
       ]
     },
     {
@@ -6989,15 +6852,6 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "build_ground_fire.description",
-      "description_text": "留下一片火场。",
-      "icon_id": "icon_build_ground_fire",
-      "id": "build_ground_fire",
-      "name_key": "build_ground_fire.name",
-      "name_text": "地火",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "build_guard.description",
       "description_text": "释放时给自己一层护盾。",
       "icon_id": "icon_build_guard",
@@ -7044,11 +6898,11 @@
     },
     {
       "description_key": "build_ice.description",
-      "description_text": "留下一片冰面。",
+      "description_text": "落点留下一片元素地面，装上时选元素。",
       "icon_id": "icon_build_ice",
       "id": "build_ice",
       "name_key": "build_ice.name",
-      "name_text": "结冰",
+      "name_text": "留痕",
       "namespace": "DemoContent"
     },
     {
@@ -7139,15 +6993,6 @@
       "id": "build_on_my_way",
       "name_key": "build_on_my_way.name",
       "name_text": "说到就到",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "build_puddle.description",
-      "description_text": "留下一片水洼，弄湿并减速。",
-      "icon_id": "icon_build_puddle",
-      "id": "build_puddle",
-      "name_key": "build_puddle.name",
-      "name_text": "水洼",
       "namespace": "DemoContent"
     },
     {
@@ -8026,7 +7871,7 @@
     },
     {
       "description_key": "recipe_black_hole.description",
-      "description_text": "引力与地火合成的技能。",
+      "description_text": "引力与火留痕合成的技能。",
       "icon_id": "icon_recipe_black_hole",
       "id": "recipe_black_hole",
       "name_key": "recipe_black_hole.name",
@@ -8062,7 +7907,7 @@
     },
     {
       "description_key": "recipe_event_horizon.description",
-      "description_text": "两份引力加地火合成的技能。",
+      "description_text": "两份引力与火留痕合成的技能。",
       "icon_id": "icon_recipe_event_horizon",
       "id": "recipe_event_horizon",
       "name_key": "recipe_event_horizon.name",
@@ -8071,7 +7916,7 @@
     },
     {
       "description_key": "recipe_fire_and_water.description",
-      "description_text": "地火、水洼与电弧合成的投掷技能。",
+      "description_text": "火留痕、水留痕与电弧合成的投掷技能。",
       "icon_id": "icon_recipe_fire_and_water",
       "id": "recipe_fire_and_water",
       "name_key": "recipe_fire_and_water.name",
@@ -8089,7 +7934,7 @@
     },
     {
       "description_key": "recipe_firewall.description",
-      "description_text": "筑墙与地火合成的投掷技能。",
+      "description_text": "筑墙与火留痕合成的投掷技能。",
       "icon_id": "icon_recipe_firewall",
       "id": "recipe_firewall",
       "name_key": "recipe_firewall.name",
@@ -8143,7 +7988,7 @@
     },
     {
       "description_key": "recipe_inferno.description",
-      "description_text": "两份烈焰加地火合成的技能。",
+      "description_text": "两份烈焰与火留痕合成的技能。",
       "icon_id": "icon_recipe_inferno",
       "id": "recipe_inferno",
       "name_key": "recipe_inferno.name",
@@ -8188,7 +8033,7 @@
     },
     {
       "description_key": "recipe_moat.description",
-      "description_text": "筑墙与水洼合成的投掷技能。",
+      "description_text": "筑墙与水留痕合成的投掷技能。",
       "icon_id": "icon_recipe_moat",
       "id": "recipe_moat",
       "name_key": "recipe_moat.name",
@@ -8224,7 +8069,7 @@
     },
     {
       "description_key": "recipe_spring.description",
-      "description_text": "回春与水洼合成的自身技能。",
+      "description_text": "回春与水留痕合成的自身技能。",
       "icon_id": "icon_recipe_spring",
       "id": "recipe_spring",
       "name_key": "recipe_spring.name",
@@ -8269,7 +8114,7 @@
     },
     {
       "description_key": "recipe_whirlpool.description",
-      "description_text": "引力与水洼合成的技能。",
+      "description_text": "引力与水留痕合成的技能。",
       "icon_id": "icon_recipe_whirlpool",
       "id": "recipe_whirlpool",
       "name_key": "recipe_whirlpool.name",
@@ -9954,8 +9799,9 @@
           "copies": 2
         },
         {
-          "card": "build_ground_fire",
-          "copies": 1
+          "card": "build_ice",
+          "copies": 1,
+          "element": "fire"
         }
       ],
       "delivery": "any",
@@ -9968,8 +9814,9 @@
           "copies": 2
         },
         {
-          "card": "build_ground_fire",
-          "copies": 1
+          "card": "build_ice",
+          "copies": 1,
+          "element": "fire"
         }
       ],
       "delivery": "any",
@@ -9982,8 +9829,9 @@
           "copies": 1
         },
         {
-          "card": "build_ground_fire",
-          "copies": 1
+          "card": "build_ice",
+          "copies": 1,
+          "element": "fire"
         }
       ],
       "delivery": "any",
@@ -9996,8 +9844,9 @@
           "copies": 1
         },
         {
-          "card": "build_puddle",
-          "copies": 1
+          "card": "build_ice",
+          "copies": 1,
+          "element": "water"
         }
       ],
       "delivery": "any",
@@ -10010,8 +9859,9 @@
           "copies": 1
         },
         {
-          "card": "build_ground_fire",
-          "copies": 1
+          "card": "build_ice",
+          "copies": 1,
+          "element": "fire"
         }
       ],
       "delivery": "GroundPoint",
@@ -10024,8 +9874,9 @@
           "copies": 1
         },
         {
-          "card": "build_puddle",
-          "copies": 1
+          "card": "build_ice",
+          "copies": 1,
+          "element": "water"
         }
       ],
       "delivery": "GroundPoint",
@@ -10124,8 +9975,9 @@
           "copies": 1
         },
         {
-          "card": "build_puddle",
-          "copies": 1
+          "card": "build_ice",
+          "copies": 1,
+          "element": "water"
         }
       ],
       "delivery": "Self",
@@ -10256,12 +10108,14 @@
     {
       "cards": [
         {
-          "card": "build_ground_fire",
-          "copies": 1
+          "card": "build_ice",
+          "copies": 1,
+          "element": "fire"
         },
         {
-          "card": "build_puddle",
-          "copies": 1
+          "card": "build_ice",
+          "copies": 1,
+          "element": "water"
         },
         {
           "card": "build_spark",

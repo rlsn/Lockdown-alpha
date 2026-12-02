@@ -2781,7 +2781,7 @@ bool CardLean(const FLDDemoCardDefinition& Card, ELDDemoTargetMode& OutMode)
         switch (Effect.GetOp())
         {
         case EOp::Zone: case EOp::ZoneDamage: case EOp::ZoneSlow: case EOp::ZoneBurn: case EOp::ZoneWet: case EOp::ZonePush:
-        case EOp::Bag: case EOp::ContactTrap:
+        case EOp::Bag: case EOp::ContactTrap: case EOp::GroundMark:
             ++Votes[0]; break;
         case EOp::Flight: case EOp::ProjectilePierce: case EOp::ProjectileReturn: case EOp::WallBounce: case EOp::ProjectileFan:
             ++Votes[1]; break;

@@ -2933,7 +2933,7 @@ void ULDHUD::HandleBuildReceipt(const FLDBuildReceiptQueryResult& Result)
     if(Storage){Storage->HandleReceipt(Result);}
     if(StatBar){StatBar->HandleReceipt(Result);}
 }
-bool ULDHUD::CancelStorage(){MarkReadModelDirty();return Storage&&Storage->CancelInteraction();}
+bool ULDHUD::CancelStorage(){MarkReadModelDirty();return Workshop&&Workshop->CloseTree();}
 void ULDHUD::SubmitRestReady()
 {
     MarkReadModelDirty();

@@ -2,6 +2,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Character/LDCastLook.h"
 #include "Combat/LDAttributeProjection.h"
+#include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatTypes.h"
 #include "Components/CanvasPanel.h"
 #include "Core/LDLog.h"
@@ -94,6 +95,12 @@ constexpr double PulseTime=.45;
 constexpr double DealTime=.16;
 constexpr double DealStagger=.03;
 constexpr float SlideBy=48.f;          // the wings' slide from (and back to) their edges
+// The tree under a row (the approved mock B · 树形): its width, padding, root line, node height and the branch's indent.
+constexpr float TreeWidth=340.f;
+constexpr float TreePad=10.f;
+constexpr float TreeHead=34.f;
+constexpr float TreeNode=40.f;
+constexpr float TreeIndent=26.f;
 
 FLinearColor ElementInk(ELDDemoElement Element)
 {
@@ -106,6 +113,16 @@ FLinearColor ElementInk(ELDDemoElement Element)
     case ELDDemoElement::Rot: return LDBroadcast::Rot;
     default: return LDBroadcast::Mute;
     }
+}
+// An element node's line for a card that lays the chosen element's ground: the ground and its life ("火场 · 4 秒").
+FString GroundChoiceLine(const FLDDemoContentDefinitions* Content,FName Definition,ELDDemoElement Element)
+{
+    const FLDDemoCardDefinition* Card=LDHUD::CardDefinitionOf(Content,Definition);
+    if(!Content||!Card||!Card->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Each){return Each.GetOp()==ELDDemoEffectOp::GroundMark;}))
+    {return FString();}
+    const ELDGroundStateKind Kind=LDCombatElements::GroundForElement(LDCombatElements::FromDemo(Element));
+    const int64 LifeMs=FLDGroundTerms::From(Content->Parameters).Of(Kind).LifeMs;
+    return FString::Printf(TEXT("%s · %s 秒"),LDTerms::GroundNames[int32(Kind)],*FString::SanitizeFloat(double(LifeMs)/1000.,0));
 }
 // The element a card carries (none for most): its strip colour.
 ELDDemoElement CardElement(const FLDDemoContentDefinitions* Content,FName Definition)
@@ -701,7 +718,7 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     }
     if(Previous==EMode::Open&&Mode!=EMode::Open)
     {
-        Selected=NAME_None;Marked.Reset();bDragging=false;bPressing=false;DraggedOption=FHit();
+        Selected=NAME_None;Marked.Reset();bDragging=false;bPressing=false;DraggedOption=FHit();CloseTree();
         ClosedAt=UiNow();
         LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopClose);
     }
@@ -715,6 +732,10 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
         for(int32& Bonus:RingAckBonus){Bonus=0;}
     }
     Rebuild();
+    // A tree whose option left its batch (taken, rerolled) or whose library copy is gone closes.
+    if(Tree.Kind==FTree::EKind::Element&&(Tree.Offer.IsValid()
+        ?!Ring.Batches.ContainsByPredicate([this](const FBatch& Each){return Each.Offer==Tree.Offer&&Each.Options.IsValidIndex(Tree.Option)&&Each.Options[Tree.Option].Id==Tree.Card;})
+        :!LDHUD::FindCard(View0,Tree.Key))){CloseTree();}
     // The tab: on opening the batches when one waits, else the library, else the detail; an emptied batches tab moves on to
     // the library (then the detail), an emptied library to the detail unless the player chose it. Nothing else takes focus.
     if(Ring.bValid&&IsOpen())
@@ -1081,6 +1102,18 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             const FBox2D Row(FVector2D(LX,Y),FVector2D(LX+LW,Y+H));
             L.Rows[HostIndex]=Row;
             Add(EHit::Row,HostIndex,INDEX_NONE,Row);
+            if(!bLocked&&HostIndex!=0)
+            {
+                // The delivery chip under the name, where the summary paints it; it takes the pointer when there is a choice.
+                const LDHUD::FDeliveryPicker* Picker=PickerOf(HostIndex);
+                const FString Delivery=LDHUD::DeliveryName(Host.Mode);
+                if(Picker&&Picker->bShown&&!Picker->bLocked&&Picker->Options.Num()>1&&!Delivery.IsEmpty())
+                {
+                    const float NX=LX+(ContentX+44.f+12.f)*U;
+                    const float CW=WidthOf(Delivery+TEXT(" ▾"),Face(EFace::Bold,15.f,F))+14.f*U;
+                    Add(EHit::Deliveries,HostIndex,INDEX_NONE,FBox2D(FVector2D(NX,Y+36.f*U),FVector2D(NX+CW,Y+56.f*U)));
+                }
+            }
             if(!bLocked)
             {
                 const float Top=HostIndex==0?float(Row.GetCenter().Y)-StripTile*.5f*U:Y+StripTop*U;
@@ -1232,12 +1265,8 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             {
                 if(const LDHUD::FDeliveryPicker* Picker=DetailHost!=0?PickerOf(DetailHost):nullptr;Picker&&Picker->bShown&&!Picker->bLocked)
                 {
-                    for(int32 Index=0;Index<Picker->Options.Num();++Index)
-                    {
-                        Add(EHit::Delivery,DetailHost,Index,BoxAt(FVector2D(RX+Index*58.f*U,Y+22.f*U),FVector2D(48.f,48.f)*U));
-                    }
-                    // The 攻击/非攻击 tile, set apart from the deliveries.
-                    Add(EHit::Toggle,DetailHost,INDEX_NONE,BoxAt(FVector2D(RX+Picker->Options.Num()*58.f*U+12.f*U,Y+22.f*U),FVector2D(48.f,48.f)*U));
+                    // The 攻击/非攻击 tile (the delivery is chosen on the row's own chip).
+                    Add(EHit::Toggle,DetailHost,INDEX_NONE,BoxAt(FVector2D(RX,Y+22.f*U),FVector2D(48.f,48.f)*U));
                     Y+=(22.f+48.f+12.f)*U;
                 }
                 const FInfo Info=InfoOf(FHit{EHit::Row,DetailHost,INDEX_NONE});
@@ -1272,6 +1301,34 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             }
         }
         L.Right=FBox2D(FVector2D(RX,HeadTop*U),FVector2D(RX+RW,FMath::Max(Y,(HeadTop+TabHeight)*U)));
+    }
+    // The open tree hangs under its row (a delivery tree under the row's chip), over the rows below, above the HUD band.
+    L.Tree=FBox2D(ForceInit);
+    if(Tree.Kind!=FTree::EKind::None&&L.Rows.IsValidIndex(Tree.Host)&&L.Rows[Tree.Host].bIsValid)
+    {
+        const FBox2D Row=L.Rows[Tree.Host];
+        float X0=Row.Min.X+(ContentX+18.f)*U,Y0=Row.Max.Y-6.f*U;
+        int32 Count=Tree.Elements.Num();
+        if(Tree.Kind==FTree::EKind::Delivery)
+        {
+            const LDHUD::FDeliveryPicker* Picker=PickerOf(Tree.Host);
+            Count=Picker?Picker->Options.Num():0;
+            if(const FBoxHit* Chip=L.Boxes.FindByPredicate([this](const FBoxHit& Each){return Each.Hit==FHit{EHit::Deliveries,Tree.Host,INDEX_NONE};}))
+            {X0=Chip->Box.Min.X;Y0=Chip->Box.Max.Y+4.f*U;}
+        }
+        if(Count>0)
+        {
+            const float TW=TreeWidth*U,TH=(TreePad*2.f+TreeHead+Count*TreeNode)*U;
+            Y0=FMath::Clamp(Y0,HeadTop*U,FMath::Max(HeadTop*U,Floor-TH));
+            L.Tree=FBox2D(FVector2D(X0,Y0),FVector2D(X0+TW,Y0+TH));
+            // The panel itself keeps the pointer; each node is a choice.
+            Add(EHit::Choice,Tree.Host,INDEX_NONE,L.Tree);
+            for(int32 Index=0;Index<Count;++Index)
+            {
+                const float NY=Y0+(TreePad+TreeHead+Index*TreeNode)*U;
+                Add(EHit::Choice,Tree.Host,Index,FBox2D(FVector2D(X0+(TreePad+TreeIndent)*U,NY),FVector2D(X0+TW-TreePad*U,NY+TreeNode*U)));
+            }
+        }
     }
     LayoutCard();
 }
@@ -1524,6 +1581,117 @@ const LDHUD::FDeliveryPicker* ULDWorkshop::PickerOf(int32 HostIndex) const
     }
     return &Pickers[HostIndex-1];
 }
+bool ULDWorkshop::CloseTree()
+{
+    const bool bWas=Tree.Kind!=FTree::EKind::None;
+    Tree=FTree();
+    return bWas;
+}
+bool ULDWorkshop::AskElement(int32 Host,FName Definition,const FGuid& Offer,int32 Option,FName Key)
+{
+    const FLDDemoCardDefinition* Card=LDHUD::CardDefinitionOf(Latest.Content,Definition);
+    if(!Card||Card->ChooseElements.Num()<2||!Ring.Hosts.IsValidIndex(Host)){return false;}
+    Tree=FTree();
+    Tree.Kind=FTree::EKind::Element;Tree.Host=Host;Tree.Card=Definition;Tree.Offer=Offer;Tree.Option=Option;Tree.Key=Key;
+    Tree.Elements=Card->ChooseElements;
+    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+    return true;
+}
+void ULDWorkshop::Choose(int32 Index)
+{
+    const FTree Picked=Tree;
+    CloseTree();
+    if(Picked.Kind==FTree::EKind::Delivery)
+    {
+        // The delivery: the held one does nothing.
+        const LDHUD::FDeliveryPicker* Picker=PickerOf(Picked.Host);
+        if(!Choices.IsValid()||!Picker||!Picker->Options.IsValidIndex(Index)){return;}
+        const LDHUD::FDeliveryOption& Option=Picker->Options[Index];
+        if(!Option.bCurrent){Choices->SetDelivery(Picker->Slot,Option.Row);}
+        return;
+    }
+    if(Picked.Kind!=FTree::EKind::Element||!Picked.Elements.IsValidIndex(Index)||!Ring.Hosts.IsValidIndex(Picked.Host)){return;}
+    const ELDDemoElement Element=Picked.Elements[Index];
+    // A batch's option is picked and installed on the row with it; a library copy goes onto the row with it.
+    if(Picked.Offer.IsValid())
+    {
+        if(!Choices.IsValid()){return;}
+        if(Picked.Host>=1&&Picked.Host<=3){Choices->PickCardOn(Picked.Offer,Picked.Option,uint8(Picked.Host-1),Element);}
+        else{Choices->PickCard(Picked.Offer,Picked.Option,true,Element);}
+        return;
+    }
+    if(Storage.IsValid()&&!Picked.Key.IsNone()){Storage->DropOn(Picked.Key,Ring.Hosts[Picked.Host].Column,NAME_None,Element);}
+}
+void ULDWorkshop::PaintTree(FPainter& P) const
+{
+    const FLayout& L=Layout;
+    if(!L.Tree.bIsValid||Tree.Kind==FTree::EKind::None){return;}
+    const float U=L.U,F=L.F;
+    const FHit Shown0=Focus();
+    const FLDDemoContentDefinitions* Content=Latest.Content;
+    const FBox2D Box=L.Tree;
+    P.Fill(RoundRect(Box,6.f*U),LDBroadcast::Ink.CopyWithNewOpacity(.94f));
+    Glass::Rim(P,Box,U,1.f,Glass::Ice.CopyWithNewOpacity(.25f),6.f);
+    // The root: the card going in (its tile rimmed dashed-ember like a place not yet taken) or the skill's key, then the ask.
+    const float RootY=float(Box.Min.Y)+(TreePad+TreeHead*.5f)*U;
+    float X=float(Box.Min.X)+TreePad*U;
+    if(Tree.Kind==FTree::EKind::Element)
+    {
+        const FBox2D Tile=BoxAt(FVector2D(X,RootY-13.f*U),FVector2D(26.f,26.f)*U);
+        PaintTile(P,Tile,LDHUD::ContentIconId(Content,Tree.Card.ToString()),LDHUD::ContentName(Content,Tree.Card.ToString()),ELDCardForm::Build,Tree.Card,ETile::Plain);
+        Glass::Rim(P,Grow(Tile,2.f*U),U,1.5f,Glass::Ember,4.f);
+        X=float(Tile.Max.X)+10.f*U;
+        X+=float(P.Text(LDHUD::ContentName(Content,Tree.Card.ToString()),FVector2D(X,RootY),Face(EFace::Heavy,18.f,F),Glass::Ice,FVector2D(0.,.5)).X)+10.f*U;
+        P.Text(TEXT("选元素"),FVector2D(X,RootY),Face(EFace::Regular,15.f,F),Glass::Ember,FVector2D(0.,.5));
+    }
+    else if(Ring.Hosts.IsValidIndex(Tree.Host))
+    {
+        X+=float(P.Text(Ring.Hosts[Tree.Host].Key,FVector2D(X,RootY),Face(EFace::Heavy,18.f,F),Glass::Ice,FVector2D(0.,.5)).X)+10.f*U;
+        P.Text(TEXT("选发射方式"),FVector2D(X,RootY),Face(EFace::Regular,15.f,F),Glass::Ember,FVector2D(0.,.5));
+    }
+    // The branches: a trunk down from the root and one twig into each node.
+    const float TrunkX=float(Box.Min.X)+(TreePad+12.f)*U;
+    const FLinearColor Branch=Glass::Ice.CopyWithNewOpacity(.3f);
+    const LDHUD::FDeliveryPicker* Picker=Tree.Kind==FTree::EKind::Delivery?PickerOf(Tree.Host):nullptr;
+    float LastY=RootY;
+    for(const FBoxHit& Each:L.Boxes)
+    {
+        if(Each.Hit.Kind!=EHit::Choice||Each.Hit.Index==INDEX_NONE){continue;}
+        const FBox2D Node=Each.Box;
+        const float MidY=float(Node.GetCenter().Y);
+        LastY=MidY;
+        P.Stroke({FVector2D(TrunkX,MidY),FVector2D(Node.Min.X-2.f*U,MidY)},2.f*U,Branch);
+        const bool bHot=Shown0==Each.Hit;
+        FLinearColor Accent=Glass::Ember;
+        float TX=float(Node.Min.X)+12.f*U;
+        if(Tree.Kind==FTree::EKind::Element&&Tree.Elements.IsValidIndex(Each.Hit.Index))
+        {
+            const ELDDemoElement Element=Tree.Elements[Each.Hit.Index];
+            Accent=ElementInk(Element);
+            if(bHot){P.Fill(RoundRect(Node,4.f*U),FLinearColor::White.CopyWithNewOpacity(.08f));}
+            P.Fill(RoundRect(BoxAt(FVector2D(TX,MidY-7.f*U),FVector2D(14.f,14.f)*U),7.f*U),Accent);
+            TX+=24.f*U;
+            TX+=float(P.Text(LDHUD::ElementName(Element),FVector2D(TX,MidY),Face(EFace::Heavy,17.f,F),Accent,FVector2D(0.,.5)).X)+12.f*U;
+            const FString Line=GroundChoiceLine(Content,Tree.Card,Element);
+            if(!Line.IsEmpty()){P.Text(Line,FVector2D(TX,MidY),Face(EFace::Regular,16.f,F),Glass::Ice,FVector2D(0.,.5));}
+        }
+        else if(Picker&&Picker->Options.IsValidIndex(Each.Hit.Index))
+        {
+            const LDHUD::FDeliveryOption& Option=Picker->Options[Each.Hit.Index];
+            if(bHot){P.Fill(RoundRect(Node,4.f*U),FLinearColor::White.CopyWithNewOpacity(.08f));}
+            const FBox2D Icon=BoxAt(FVector2D(TX,MidY-14.f*U),FVector2D(28.f,28.f)*U);
+            if(UTexture2D* Texture=LDUIIcons::Find(Option.IconId)){P.Image(Texture,Icon);}
+            else{Glass::Rim(P,Icon,U,1.f,Glass::Ice.CopyWithNewOpacity(.3f),3.f);P.Text(Option.Name.Left(1),Icon.GetCenter(),Face(EFace::Heavy,15.f,F),Glass::Ice,FVector2D(.5,.5));}
+            TX=float(Icon.Max.X)+10.f*U;
+            TX+=float(P.Text(Option.Name,FVector2D(TX,MidY),Face(EFace::Heavy,17.f,F),Glass::Ice,FVector2D(0.,.5)).X)+10.f*U;
+            const float Right=float(Node.Max.X)-(Option.bCurrent?28.f:8.f)*U;
+            P.Text(OneLine(Option.Line(Content),Face(EFace::Regular,14.f,F),FMath::Max(20.f*U,Right-TX)),FVector2D(TX,MidY),Face(EFace::Regular,14.f,F),Glass::Mist,FVector2D(0.,.5));
+            if(Option.bCurrent){P.Text(TEXT("✓"),FVector2D(Node.Max.X-10.f*U,MidY),Face(EFace::Heavy,17.f,F),Glass::Ember,FVector2D(1.,.5));}
+        }
+        if(bHot){P.Fill(RectOf(FBox2D(FVector2D(Node.Min.X,Node.Min.Y+6.f*U),FVector2D(Node.Min.X+3.f*U,Node.Max.Y-6.f*U))),Accent);}
+    }
+    P.Stroke({FVector2D(TrunkX,RootY+TreeHead*.5f*U-4.f*U),FVector2D(TrunkX,LastY)},2.f*U,Branch);
+}
 const LDHUD::FCraftSlotPreview* ULDWorkshop::PreviewOn(FName Card,int32 HostIndex) const
 {
     if(Card.IsNone()||HostIndex<1||HostIndex>3||!Latest.Content){return nullptr;}
@@ -1607,6 +1775,12 @@ FReply ULDWorkshop::NativeOnMouseButtonDown(const FGeometry& Geometry,const FPoi
 {
     const FHit Hit=HitAt(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()));
     const bool bRight=Event.GetEffectingButton()==EKeys::RightMouseButton;
+    // A press off the open tree only closes it (nothing is sent); the delivery chip toggles its own tree.
+    if(Tree.Kind!=FTree::EKind::None&&Hit.Kind!=EHit::Choice&&Hit.Kind!=EHit::Deliveries)
+    {
+        CloseTree();
+        return Hit.IsNone()?FReply::Unhandled():FReply::Handled();
+    }
     if(Hit.IsNone())
     {
         // A click on the world puts a selected card back; the click itself still reaches the world.
@@ -1666,6 +1840,8 @@ void ULDWorkshop::DropAt(const FHit& Target)
         const FHit Dragged=DraggedOption;DraggedOption=FHit();
         const FBatch* Batch=BatchOf(Dragged.Host);
         if(!bOnRow||!Batch||!Choices.IsValid()){return;}
+        const FOption* Moved=OptionOf(Dragged);
+        if(Moved&&(Target.Host==Moved->TargetHost||(Target.Host>=1&&Target.Host<=3))&&AskElement(Target.Host,Moved->Id,Batch->Offer,Dragged.Index,NAME_None)){return;}
         if(Target.Host>=1&&Target.Host<=3){Choices->PickCardOn(Batch->Offer,Dragged.Index,uint8(Target.Host-1));}
         else if(const FOption* Option=OptionOf(Dragged);Option&&Option->TargetHost==Target.Host){Choices->PickCard(Batch->Offer,Dragged.Index,true);}
         else if(Option){Tell(FString::Printf(TEXT("这张牌只能%s"),*FormPlace(Option->Form)));}
@@ -1750,6 +1926,8 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         // A click picks the option and installs it on its suggested place; a right click (Alt+1/2/3) only collects it.
         const FBatch* Batch=BatchOf(Hit.Host);
         if(!Batch||!Tray||!Batch->Options.IsValidIndex(Hit.Index)){return;}
+        const FOption& Picked=Batch->Options[Hit.Index];
+        if(!bRight&&Picked.TargetHost!=INDEX_NONE&&AskElement(Picked.TargetHost,Picked.Id,Batch->Offer,Hit.Index,NAME_None)){return;}
         Tray->PickCard(Batch->Offer,Hit.Index,!bRight);
         return;
     }
@@ -1792,18 +1970,23 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
             const LDHUD::FCraftSlotPreview* Row=PreviewOn(Held->Definition,Hit.Host);
             if(Row&&Row->Fit!=LDHUD::ECraftFit::Fits&&Row->Fit!=LDHUD::ECraftFit::Empty){Tell(Row->Reason);return;}
         }
+        if(AskElement(Hit.Host,Held->Definition,FGuid(),INDEX_NONE,Selected)){Selected=NAME_None;return;}
         Cards->DropOn(Selected,Host.Column,NAME_None);
         return;
     }
-    case EHit::Delivery:
+    case EHit::Deliveries:
     {
-        // One click picks the delivery; the held one does nothing.
-        const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);
-        if(!Tray||bRight||!Picker||!Picker->Options.IsValidIndex(Hit.Index)){return;}
-        const LDHUD::FDeliveryOption& Option=Picker->Options[Hit.Index];
-        if(!Option.bCurrent){Tray->SetDelivery(Picker->Slot,Option.Row);}
+        // The chip opens the skill's delivery tree, or closes it.
+        if(bRight){return;}
+        const bool bSame=Tree.Kind==FTree::EKind::Delivery&&Tree.Host==Hit.Host;
+        CloseTree();
+        if(!bSame){Tree.Kind=FTree::EKind::Delivery;Tree.Host=Hit.Host;}
+        LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
         return;
     }
+    case EHit::Choice:
+        if(!bRight&&Hit.Index!=INDEX_NONE){Choose(Hit.Index);}
+        return;
     case EHit::Toggle:
     {
         // One click flips the slot between 攻击 and 非攻击.
@@ -2024,7 +2207,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             if(const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Host.Active))
             {
                 const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Latest.Stats,LDHUD::InstalledBuildCards(View0,Host.Active,Content),
-                    Host.bNonAttack);
+                    Host.bNonAttack,LDHUD::InstalledBuildElements(View0,Host.Active,Content));
                 Out.Name=Craft.Name;Out.Kind=Host.Key;Out.Body=FString::Join(Craft.Lines,TEXT("\n"));
                 if(!Host.bCastable){Out.Costs.Add(FString::Printf(TEXT("劲耗超过劲条 %s，放不出来"),*Points(Content->Parameters.Momentum.MaxP2)));}
             }
@@ -2401,10 +2584,20 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
                 TArray<FVector2D> Shape=RoundRect(Chip,4.f*U);Shape.Pop();
                 P.Fill(Shape,Glass::Ember);P.Text(TEXT("新"),Chip.GetCenter(),Font,LDBroadcast::Ink,FVector2D(.5,.5));
             }
-            // The delivery, unless the name already says it; then 非攻击 when the slot is set so.
+            // The delivery: a chip that opens its tree when the slot has a choice (rimmed while hovered or open), else a label
+            // unless the name already says it; then 非攻击 when the slot is set so.
             const FString Delivery=LDHUD::DeliveryName(Host.Mode);
             float ChipX=NX;
-            if(!Delivery.IsEmpty()&&!Host.Name.Contains(Delivery))
+            const FBoxHit* Picks=L.Boxes.FindByPredicate([HostIndex](const FBoxHit& Each){return Each.Hit==FHit{EHit::Deliveries,HostIndex,INDEX_NONE};});
+            if(Picks)
+            {
+                const bool bOpen=Tree.Kind==FTree::EKind::Delivery&&Tree.Host==HostIndex;
+                const bool bOver=Shown0==Picks->Hit;
+                Glass::Rim(P,Picks->Box,U,bOpen||bOver?1.5f:1.f,(bOpen?Glass::Ember:Glass::Ice).CopyWithNewOpacity(bOpen||bOver?.9f:.4f),10.f);
+                P.Text(Delivery+TEXT(" ▾"),Picks->Box.GetCenter(),Face(EFace::Bold,15.f,F),bOpen?Glass::Ember:Glass::Ice,FVector2D(.5,.5));
+                ChipX=float(Picks->Box.Max.X)+6.f*U;
+            }
+            else if(!Delivery.IsEmpty()&&!Host.Name.Contains(Delivery))
             {
                 const FSlateFontInfo Font=Face(EFace::Bold,15.f,F);
                 const FBox2D Chip(FVector2D(NX,Row.Min.Y+36.f*U),FVector2D(NX+WidthOf(Delivery,Font)+14.f*U,Row.Min.Y+56.f*U));
@@ -2887,27 +3080,10 @@ void ULDWorkshop::PaintDetail(FPainter& P) const
         if(!Under.IsEmpty()){P.Text(Under,FVector2D(X,Head.Min.Y+44.f*U),Face(EFace::Bold,15.f,F),Glass::Mist,FVector2D(0.,.5));}
         P.Stroke({FVector2D(Head.Min.X,Head.Max.Y+3.f*U),FVector2D(Head.Max.X,Head.Max.Y+3.f*U)},1.f*U,Glass::Ice.CopyWithNewOpacity(.12f));
     }
-    // The delivery choice: four tiles, the current one rimmed white; the hovered one says what moves over and what goes back.
-    // Then the 攻击/非攻击 tile: 攻 rimmed while attacking, struck through while 非攻击; hovered it says what switching does.
+    // The 攻击/非攻击 tile: 攻 rimmed while attacking, struck through while 非攻击; hovered it says what switching does.
     if(const LDHUD::FDeliveryPicker* Picker=DetailHost!=0&&!bLocked?PickerOf(DetailHost):nullptr)
     {
-        int32 HotIndex=INDEX_NONE;
         FBox2D Last(ForceInit);
-        for(const FBoxHit& Each:L.Boxes)
-        {
-            if(Each.Hit.Kind!=EHit::Delivery||Each.Hit.Host!=DetailHost||!Picker->Options.IsValidIndex(Each.Hit.Index)){continue;}
-            const LDHUD::FDeliveryOption& Option=Picker->Options[Each.Hit.Index];
-            const bool bHot=Shown0==Each.Hit;
-            if(bHot){HotIndex=Each.Hit.Index;}
-            if(!Last.bIsValid){P.Text(TEXT("投送"),FVector2D(Each.Box.Min.X,Each.Box.Min.Y-12.f*U),Face(EFace::Bold,15.f,F),Glass::Mist,FVector2D(0.,.5));}
-            Last=Each.Box;
-            const float Saved=P.Opacity;
-            if(!Option.bCurrent&&!bHot){P.Opacity*=.6f;}
-            Glass::Panel(P,Each.Box,U,Option.bCurrent||bHot?1.f:0.f,6.f);
-            if(UTexture2D* Icon=LDUIIcons::Find(Option.IconId)){P.Image(Icon,Grow(Each.Box,-3.f*U));}
-            else{P.Text(Option.Name.Left(1),Each.Box.GetCenter(),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(.5,.5));}
-            P.Opacity=Saved;
-        }
         bool bToggleHot=false;
         for(const FBoxHit& Each:L.Boxes)
         {
@@ -2935,13 +3111,10 @@ void ULDWorkshop::PaintDetail(FPainter& P) const
                 Head=FString::Printf(TEXT("→ %s"),Host.bNonAttack?LDTerms::Attack:LDTerms::NonAttack);
                 Line=LDHUD::NonAttackToggle(View0,Latest.Content,Picker->Slot).Line(Latest.Content);
             }
-            else if(const LDHUD::FDeliveryOption* Shown1=Picker->Options.IsValidIndex(HotIndex)?&Picker->Options[HotIndex]
-                :Picker->Options.FindByPredicate([](const LDHUD::FDeliveryOption& Each){return Each.bCurrent;}))
+            else
             {
-                bChange=!Shown1->bCurrent;
-                Head=bChange?FString::Printf(TEXT("→ %s"),*Shown1->Name):Shown1->Name;
-                if(!bChange&&Host.bNonAttack){Head+=TEXT(" · ")+FString(LDTerms::NonAttack);}
-                Line=Shown1->Line(Latest.Content);
+                bChange=false;
+                Head=Host.bNonAttack?LDTerms::NonAttack:LDTerms::Attack;
             }
             if(!Head.IsEmpty())
             {
@@ -3575,23 +3748,7 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
                     Held?Held->Form:Option->Form,Held?Held->Definition:Option->Id,ETile::Ghost);
             }
         }
-        // The element chooser over the left wing's header.
-        if(Storage.IsValid()&&Storage->IsChoosing())
-        {
-            const TArray<ELDDemoElement> Elements2=Storage->ChooserElements();
-            const float F=Layout.F;
-            float X=Layout.Left.Min.X;
-            const float Y=(HeadTop-44.f)*U;
-            P.Text(TEXT("选一种元素"),FVector2D(X,Y+15.f*U),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(0.,.5));
-            X+=130.f*U;
-            for(int32 Index=0;Index<Elements2.Num();++Index)
-            {
-                const FBox2D Button(FVector2D(X,Y),FVector2D(X+60.f*U,Y+30.f*U));
-                P.Fill(Lean(Button,7.f*U,7.f*U),ElementInk(Elements2[Index]));
-                P.Text(LDHUD::ElementName(Elements2[Index]),Button.GetCenter(),Face(EFace::Heavy,20.f,F),LDBroadcast::Ink,FVector2D(.5,.5));
-                X+=68.f*U;
-            }
-        }
+        PaintTree(P);
         if(IsOpen()){PaintCard(P);}
         if(!IsOpen())
         {

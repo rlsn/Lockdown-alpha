@@ -259,6 +259,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Combat.Library.TopStatBuff",
         "Lockdown.Rules.Combat.Library.AreaGrowsCreations",
         "Lockdown.Rules.Combat.Library.HomeTurf",
+        "Lockdown.Rules.Combat.Library.GroundMark",
         "Lockdown.Rules.Combat.CraftDamagePackage",
         "Lockdown.Rules.DemoControl.TauntRestore",
         "Lockdown.Rules.DemoCombatEvaluation.Damage",

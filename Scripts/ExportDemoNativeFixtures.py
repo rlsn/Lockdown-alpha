@@ -775,7 +775,8 @@ def expected_projection(compilation):
         "Recipes": [{
             "Id": row["id"], "bAnyDelivery": row["delivery"] == "any",
             "Delivery": 0 if row["delivery"] == "any" else TARGETS.index(row["delivery"]),
-            "Cards": [{"Card": entry["card"], "Copies": entry["copies"]} for entry in row["cards"]],
+            "Cards": [{"Card": entry["card"], "Copies": entry["copies"],
+                       "Element": ELEMENTS.index(entry["element"]) if "element" in entry else 0} for entry in row["cards"]],
         } for row in data["recipes"]],
         "Monsters": [], "Camps": [{"AnchorId": row["anchor_id"], "MonsterId": row["monster_id"]} for row in data["camps"]["placements"]],
         "Progression": {dest: data["progression"][source] for source, dest in (

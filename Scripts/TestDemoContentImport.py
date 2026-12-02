@@ -1030,9 +1030,9 @@ class DemoContentImport(unittest.TestCase):
         self.edit(build([damage, {"op": "push_rebound", "ratio": r(0.6), "count": 1},
                          {"op": "demolish", "ratio": r(4)}, {"op": "flop", "duration": sec(1), "momentum": {"unit": "momentum", "value": 15},
                                                              "stun": sec(0.6), "reach": cm(600)},
-                         {"op": "low_hp_amp", "ratio": r(0.06)}, {"op": "ground_ice", "radius": cm(200), "duration": sec(4)}]))
+                         {"op": "low_hp_amp", "ratio": r(0.06)}]))
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
-                         [1, 311, 318, 321, 322, 323])
+                         [1, 311, 318, 321, 322])
         # A timed self buff may carry stats; host terms and an exclusive key on a build card.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
 

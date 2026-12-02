@@ -132,7 +132,7 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
     case ELDDemoEffectOp::Tape:
     case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
-    case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
+    case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundMark:
     case ELDDemoEffectOp::Charge:
     case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
     case ELDDemoEffectOp::ShareYield:
@@ -453,7 +453,7 @@ int64 LDSkillCraft::RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2)
 }
 
 const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
-    ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed)
+    ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements)
 {
     const FLDDemoRecipeDefinition* Best=nullptr;
     int32 BestCopies=0;
@@ -465,7 +465,11 @@ const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemo
         for (const FLDDemoRecipeCard& Card : Recipe.Cards)
         {
             int32 Held=0;
-            for (const FName& Id : Installed) { Held+=Id==Card.Card ? 1 : 0; }
+            for (int32 Index=0; Index<Installed.Num(); ++Index)
+            {
+                const ELDDemoElement Chosen=Elements.IsValidIndex(Index) ? Elements[Index] : ELDDemoElement::None;
+                Held+=Installed[Index]==Card.Card && (Card.Element==ELDDemoElement::None || Card.Element==Chosen) ? 1 : 0;
+            }
             bHeld&=Held>=Card.Copies;
             Copies+=Card.Copies;
         }
@@ -611,6 +615,25 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             {
                 Error=TEXT("A build card's damage overflows its host.");
                 return false;
+            }
+            continue;
+        }
+        if (Op==ELDDemoEffectOp::GroundMark)
+        {
+            // One row per chosen element: copies holding the same element add that ground's life once each (Count).
+            if (FLDDemoEffectDefinition* Same=Values.Effects.FindByPredicate([&Effect](const FLDDemoEffectDefinition& Row)
+                { return Row.GetOp()==ELDDemoEffectOp::GroundMark && Row.Element==Effect.Element; }))
+            {
+                if (!AddCount(Same->Count,1))
+                {
+                    Error=TEXT("A build card's ground overflows its host.");
+                    return false;
+                }
+            }
+            else
+            {
+                FLDDemoEffectDefinition& Row=Values.Effects.Add_GetRef(Effect);
+                Row.Count=1;
             }
             continue;
         }
@@ -795,7 +818,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         case ELDDemoEffectOp::PushRebound: case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan:
         case ELDDemoEffectOp::ZonePush: case ELDDemoEffectOp::Tape:
         case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
-        case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
+        case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp:
         case ELDDemoEffectOp::Charge:
         case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
         case ELDDemoEffectOp::ShareYield:
@@ -854,9 +877,6 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 break;
             case ELDDemoEffectOp::ImpactMagic:
                 bFits=AddInto(Into.APRatioBp,Effect.APRatioBp);
-                break;
-            case ELDDemoEffectOp::GroundIce:
-                bFits=AddInto(Into.DurationMs,Effect.DurationMs) && MaxCm(Into.RadiusCm,Effect.RadiusCm);
                 break;
             case ELDDemoEffectOp::Leap: case ELDDemoEffectOp::Tether:
                 Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
@@ -936,11 +956,14 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
         Grown.Reserve(Card->Effects.Num());
         for (const FLDDemoEffectDefinition& Authored : Card->Effects)
         {
-            if (Factor<=0 || !LDSkillGrowth::GrowEffect(Authored,Factor,Grown.AddDefaulted_GetRef()))
+            FLDDemoEffectDefinition& Each=Grown.AddDefaulted_GetRef();
+            if (Factor<=0 || !LDSkillGrowth::GrowEffect(Authored,Factor,Each))
             {
                 Error=FString::Printf(TEXT("Installed card %s does not grow for level %u."),*Term.CardId.ToString(),uint32(Term.Level));
                 return false;
             }
+            // ground_mark leaves the element this copy was installed with.
+            if (Each.GetOp()==ELDDemoEffectOp::GroundMark) { Each.Element=Term.Element; }
         }
         if (!AddCopy(Mode,Grown,Values,WindupMs,Error,Card->NativeId))
         {

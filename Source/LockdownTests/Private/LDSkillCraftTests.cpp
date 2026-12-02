@@ -686,7 +686,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_heavy"), true, true, true, true}, {TEXT("build_soak"), true, true, false, true},
         {TEXT("build_snare"), true, true, true, true}, {TEXT("build_spark"), true, true, true, true},
         {TEXT("build_gravity"), true, false, false, true}, {TEXT("build_wall"), true, true, false, true},
-        {TEXT("build_ground_fire"), true, true, true, true}, {TEXT("build_puddle"), true, true, true, true},
+        {TEXT("build_ice"), true, true, true, true},
         {TEXT("build_guard"), true, true, true, true}, {TEXT("build_mend"), true, true, true, true},
         {TEXT("build_leech"), true, true, true, true}, {TEXT("build_mine"), true, true, false, true},
         {TEXT("build_hook"), true, true, true, true}, {TEXT("build_drain"), true, true, true, true},
@@ -834,7 +834,7 @@ bool FLDSkillCraftRecipeTest::RunTest(const FString& Parameters)
         Out.Cards = MoveTemp(Cards);
         return Out;
     };
-    const FName Gravity(TEXT("build_gravity")), Fire(TEXT("build_ground_fire")), Wall(TEXT("build_wall"));
+    const FName Gravity(TEXT("build_gravity")), Fire(TEXT("build_blaze")), Wall(TEXT("build_wall"));
     const TArray<FLDDemoRecipeDefinition> Rows{
         Recipe(TEXT("recipe_black_hole"), true, ELDDemoTargetMode::Self, {{Gravity, 1}, {Fire, 1}}),
         Recipe(TEXT("recipe_hole_too"), true, ELDDemoTargetMode::Self, {{Gravity, 1}, {Fire, 1}}),
@@ -858,6 +858,25 @@ bool FLDSkillCraftRecipeTest::RunTest(const FString& Parameters)
         Name(ELDDemoTargetMode::GroundPoint, {Gravity, Fire, Gravity}), FString(TEXT("recipe_singularity")));
     TestEqual(TEXT("Extra cards do not stop a match"),
         Name(ELDDemoTargetMode::GroundPoint, {Wall, Fire, Gravity, Wall}), FString(TEXT("recipe_firewall")));
+    // A row naming an element counts only the copies installed with it (留痕: fire and water are two different cards here).
+    const FName Mark(TEXT("build_ice"));
+    const TArray<FLDDemoRecipeDefinition> Marks{
+        Recipe(TEXT("recipe_fire_and_water"), true, ELDDemoTargetMode::GroundPoint,
+            {{Mark, 1, ELDDemoElement::Fire}, {Mark, 1, ELDDemoElement::Water}}),
+        Recipe(TEXT("recipe_black_hole"), true, ELDDemoTargetMode::GroundPoint, {{Gravity, 1}, {Mark, 1, ELDDemoElement::Fire}}),
+    };
+    const auto Marked = [&Marks](TArray<FName> Installed, TArray<ELDDemoElement> Elements)
+    {
+        const FLDDemoRecipeDefinition* Match = LDSkillCraft::MatchRecipe(Marks, ELDDemoTargetMode::GroundPoint, Installed, Elements);
+        return Match ? Match->Id : FString();
+    };
+    TestEqual(TEXT("A fire copy completes the fire row"), Marked({Gravity, Mark}, {ELDDemoElement::None, ELDDemoElement::Fire}),
+        FString(TEXT("recipe_black_hole")));
+    TestEqual(TEXT("A water copy does not"), Marked({Gravity, Mark}, {ELDDemoElement::None, ELDDemoElement::Water}), FString());
+    TestEqual(TEXT("Two fire copies are not fire and water"), Marked({Mark, Mark}, {ELDDemoElement::Fire, ELDDemoElement::Fire}), FString());
+    TestEqual(TEXT("A fire and a water copy complete the two-element row"),
+        Marked({Mark, Mark}, {ELDDemoElement::Water, ELDDemoElement::Fire}), FString(TEXT("recipe_fire_and_water")));
+    TestEqual(TEXT("Without elements an element row never matches"), Marked({Gravity, Mark}, {}), FString());
     return true;
 }
 
@@ -1313,8 +1332,8 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     // 投掷 with every kind of direct damage and the damage over time that stays.
     const FName QGround(TEXT("craft_q_ground")), QDirectional(TEXT("craft_q_directional")), QTargeted(TEXT("craft_q_targeted")),
         QSelf(TEXT("craft_q_self"));
-    const std::initializer_list<FName> GroundCards = {FName(TEXT("build_blaze")), FName(TEXT("build_rot")), FName(TEXT("build_ground_fire")),
-        FName(TEXT("build_gouge")), FName(TEXT("build_bleed"))};
+    const std::initializer_list<FName> GroundCards = {FName(TEXT("build_blaze")), FName(TEXT("build_rot")), FName(TEXT("build_gouge")),
+        FName(TEXT("build_bleed"))};
     FLDCombatActiveTerms Attack, Support;
     if (!TestTrue(TEXT("The ground skill compiles both ways"), Compile(QGround, GroundCards, false, Attack)
         && Compile(QGround, GroundCards, true, Support))) { AddError(Error); return false; }
@@ -1322,7 +1341,6 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("非攻击 zeroes damage, zone damage, health-share damage and bleed"), NoDirectDamage(Support.Values));
     TestEqual(TEXT("The burn stays"), Count(Support.Values, ELDDemoEffectOp::Burn), Count(Attack.Values, ELDDemoEffectOp::Burn));
     TestNotNull(TEXT("The rot stays"), Find(Support.Values, ELDDemoEffectOp::Rot));
-    TestNotNull(TEXT("The zone's burn stays"), Find(Support.Values, ELDDemoEffectOp::ZoneBurn));
     TestNotNull(TEXT("The impact still lands"), Find(Support.Values, ELDDemoEffectOp::GroundImpact));
     TestEqual(TEXT("The cooldown never changes"), Support.Values.CooldownMs, Attack.Values.CooldownMs);
     TestEqual(TEXT("The windup never changes"), Support.WindupMs, Attack.WindupMs);

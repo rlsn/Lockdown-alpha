@@ -174,12 +174,13 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         {
             // A crafted skill: its name, its delivery's icon and the numbers it casts with now.
             const TArray<FName> Held=LDHUD::InstalledBuildCards(*Progression,Host.Active,Content);
-            Host.Name=LDHUD::CraftedName(*Content,*Crafted,Held);
+            const TArray<ELDDemoElement> HeldElements=LDHUD::InstalledBuildElements(*Progression,Host.Active,Content);
+            Host.Name=LDHUD::CraftedName(*Content,*Crafted,Held,HeldElements);
             Host.Mode=Crafted->Target.Mode;
             const LDHUD::FComposedIcon Composed=LDHUD::ComposedIcon(Content,Progression,Host.Active);
             if(!Composed.BaseIconId.IsEmpty()){Host.IconId=Composed.BaseIconId;}
             Host.bNonAttack=LDHUD::IsNonAttack(*Progression,Host.Active);
-            const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held,Host.bNonAttack);
+            const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held,Host.bNonAttack,HeldElements);
             Host.CostP2=Craft.Numbers.MomentumCostP2;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
             TArray<const FLDDemoCardDefinition*> Cards;
             for(const FName Card:Held){if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card)){Cards.Add(Definition);}}

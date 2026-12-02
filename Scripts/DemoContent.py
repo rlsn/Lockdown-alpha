@@ -48,7 +48,7 @@ NATIVE_ENUMS = {
 # Inclusive native numbers that are never reused (#198 retires the passives, cower, attribute cards, their statuses and
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
-RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [338, 339], [341, 341], [344, 349], [356, 356], [364, 364], [368, 368], [370, 370], [374, 374], [379, 379], [384, 385], [392, 392], [398, 398], [400, 400]],
+RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [314, 315], [322, 322], [338, 339], [341, 341], [344, 349], [356, 356], [364, 364], [368, 368], [370, 370], [374, 374], [379, 379], [384, 385], [392, 392], [398, 398], [400, 400]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
                   "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [297, 297], [299, 299], [302, 302], [306, 306], [316, 317], [328, 328], [330, 330]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
@@ -90,7 +90,7 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "reflect_stance", "displace_resist", "home_turf", "bleed",
                            "control_guard", "all_in", "slide_on", "lock_break",
                            # The r2 card library atoms.
-                           "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
+                           "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
                            "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
@@ -134,7 +134,7 @@ BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_co
                                 "flight", "projectile_return", "wall_bounce", "reflect_stance",
                                 "displace_resist", "home_turf", "bleed", "control_guard", "all_in", "slide_on",
                                 "lock_break", "reaction_element", "overheal_shield",
-                                "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
+                                "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
                            "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
@@ -154,6 +154,8 @@ CARD_VOCAB = ("basic_hit", "combo3", "skill_hit", "skill_cast", "reaction", "ele
 # Content element names (electric is the shock element); Y25's aura may name any.
 ELEMENTS = ("fire", "water", "electric", "chill", "rot")
 AURA_ELEMENTS = ("fire", "water", "electric", "chill", "rot")
+# The operations that act on the element the player chooses when the card goes in (choose_element).
+CHOSEN_ELEMENT_OPS = frozenset(("element_aura", "ground_mark"))
 # Effects delivered to each hit target; on Self they need self_area to name their targets.
 HOSTILE_OPS = frozenset(("damage", "slow"))
 # Elements an active attaches to the bodies it hits (#198 CONTENT_AND_BALANCE §4.4).
@@ -788,8 +790,8 @@ def _validate_cards(data):
             build_zone_interval = _validate_build_card(row, ops, build_zone_interval)
         require(("control_amp" in ops) <= (build or row["form"] == "body" or "host_control" in row), "CardHost", identity,
                 "a control card fits a host that controls")
-        require(("choose_element" in row) == ("element_aura" in ops), "CardElementChoice", identity,
-                "an element aura names its element choices and nothing else does")
+        require(("choose_element" in row) == bool(ops & CHOSEN_ELEMENT_OPS), "CardElementChoice", identity,
+                "an element aura or an element ground names its element choices and nothing else does")
         if "choose_element" in row:
             require(len(set(row["choose_element"])) == len(row["choose_element"]), "InvalidReference", identity,
                     "element choices are distinct")
@@ -948,7 +950,8 @@ def build_card_deliveries(card):
 
 def _validate_recipes(data):
     """Recipes name signature build-card combinations (LDSkillCraft::MatchRecipe): each row names its delivery (or any)
-    and the build cards a skill must hold, each at least its copies. Row order breaks specificity ties."""
+    and the build cards a skill must hold, each at least its copies (a card with element choices may name the chosen element
+    its copies must hold). Row order breaks specificity ties."""
     cards = {row["id"]: row for row in data["cards"]}
     seen = set()
     signatures = set()
@@ -958,7 +961,12 @@ def _validate_recipes(data):
                 "a recipe id starts with recipe_ and appears once")
         seen.add(identity)
         names = [entry["card"] for entry in row["cards"]]
-        require(len(set(names)) == len(names), "InvalidReference", identity, "a recipe names each card once")
+        keys = [(entry["card"], entry.get("element")) for entry in row["cards"]]
+        require(len(set(keys)) == len(keys), "InvalidReference", identity, "a recipe names each card (and element) once")
+        for entry in row["cards"]:
+            if "element" in entry:
+                require(entry["element"] in cards.get(entry["card"], {}).get("choose_element", ()), "InvalidReference",
+                        identity, f"{entry['card']} does not offer the element {entry['element']}")
         require(sum(entry["copies"] for entry in row["cards"]) >= 2, "NumericDomain", identity,
                 "a recipe names a combination of at least two copies")
         modes = set(CRAFT_MODES) if row["delivery"] == "any" else {row["delivery"]}
@@ -967,7 +975,7 @@ def _validate_recipes(data):
                     f"{name} is not a build card")
             modes &= build_card_deliveries(cards[name])
         require(bool(modes), "InvalidReference", identity, "no delivery fits every card of the recipe")
-        signature = (row["delivery"], frozenset((entry["card"], entry["copies"]) for entry in row["cards"]))
+        signature = (row["delivery"], frozenset((entry["card"], entry.get("element"), entry["copies"]) for entry in row["cards"]))
         require(signature not in signatures, "DuplicateId", identity, "an earlier recipe has the same delivery and cards")
         signatures.add(signature)
 

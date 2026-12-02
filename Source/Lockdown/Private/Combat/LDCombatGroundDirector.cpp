@@ -65,8 +65,8 @@ bool ALDCombatDirector::SpawnGround(ELDGroundStateKind Kind, const FLDElementApp
         if (Error.IsEmpty()) { Error=TEXT("A ground state needs a positive radius and life."); }
         return false;
     }
-    // A skill keeps one live instance of its own placed ground state (Y12: one more per copy); then the caps evict the
-    // oldest of the owner and of the map so this one fits.
+    // A skill keeps one live instance of each ground kind it places (Y12: one more per copy); then the caps evict the oldest
+    // of the owner and of the map so this one fits.
     if (GroundOwner.Source.Kind==ELDCombatSourceKind::Learned && GroundOwner.EffectId.IsValid())
     {
         int32 Allowed=1;
@@ -80,7 +80,8 @@ bool ALDCombatDirector::SpawnGround(ELDGroundStateKind Kind, const FLDElementApp
         for (int32 Index=0; Index<GroundStates.Num(); ++Index)
         {
             const FLDGroundState& Live=GroundStates[Index];
-            if (Live.Owner.SourceEntity==GroundOwner.SourceEntity && Live.Source==GroundOwner.Source && Live.Source.Kind==ELDCombatSourceKind::Learned)
+            if (Live.Owner.SourceEntity==GroundOwner.SourceEntity && Live.Source==GroundOwner.Source && Live.Kind==Kind
+                && Live.Source.Kind==ELDCombatSourceKind::Learned)
             { Same.Add(Index); }
         }
         Same.Sort([this](int32 Left, int32 Right) { return GroundStates[Left].CreatedSerial<GroundStates[Right].CreatedSerial; });

@@ -2773,6 +2773,18 @@ TArray<FName> LDHUD::InstalledBuildCards(const FLDProgressionView& Progression,F
     }
     return Out;
 }
+TArray<ELDDemoElement> LDHUD::InstalledBuildElements(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content)
+{
+    TArray<ELDDemoElement> Out;
+    if(!Progression.bValid||Active.IsNone()){return Out;}
+    for(const FLDCardInstanceView& Owned:Progression.Cards)
+    {
+        if(Owned.Target.Kind!=ELDCardTargetKind::Skill||Owned.Target.Active!=Active){continue;}
+        const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Owned.DefinitionId);
+        if(Definition&&Definition->Form==ELDCardForm::Build){Out.Add(Owned.Target.Element);}
+    }
+    return Out;
+}
 bool LDHUD::IsNonAttack(const FLDProgressionView& Progression,FName Active)
 {
     const FLDActiveSlotView* Row=Active.IsNone()?nullptr:Progression.Actives.FindByPredicate([Active](const FLDActiveSlotView& Each){return Each.DefinitionId==Active;});
@@ -2832,12 +2844,13 @@ FString LDHUD::FCraftDescription::Body() const
     if(bKnown){All.Add(Cards.IsEmpty()?FString(TEXT("构筑：未装牌")):FString(TEXT("构筑："))+FString::Join(Cards,TEXT(" · ")));}
     return FString::Join(All,TEXT("\n"));
 }
-FString LDHUD::CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,TConstArrayView<FName> Cards)
+FString LDHUD::CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,TConstArrayView<FName> Cards,
+    TConstArrayView<ELDDemoElement> Elements)
 {
     // A named recipe (LDSkillCraft::MatchRecipe) names the whole combination.
     if(!Cards.IsEmpty())
     {
-        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content.Recipes,Delivery.Target.Mode,Cards))
+        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content.Recipes,Delivery.Target.Mode,Cards,Elements))
         {return ContentName(&Content,Recipe->Id);}
     }
     const FString Base=DeliveryName(Delivery.Target.Mode);
@@ -2857,7 +2870,8 @@ LDHUD::FComposedIcon LDHUD::ComposedIcon(const FLDDemoContentDefinitions* Conten
     const TArray<FName> Cards=InstalledBuildCards(*Progression,DefinitionId,Content);
     if(!Cards.IsEmpty())
     {
-        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Cards))
+        if(const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::MatchRecipe(Content->Recipes,Crafted->Target.Mode,Cards,
+            InstalledBuildElements(*Progression,DefinitionId,Content)))
         {Out.BaseIconId=ContentIconId(Content,Recipe->Id);}
     }
     TArray<const FLDDemoCardDefinition*> Definitions;
@@ -2894,10 +2908,10 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions,Threat);
 }
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
-    const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack)
+    const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack,TConstArrayView<ELDDemoElement> Elements)
 {
     FCraftDescription Out;
-    Out.Name=CraftedName(Content,Delivery,Cards);
+    Out.Name=CraftedName(Content,Delivery,Cards,Elements);
     Out.IconId=ContentIconId(&Content,Delivery.Id);
     const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack);
     if(!Terms.bValid||!Content.FindDisplay(Delivery.Id))
@@ -3159,7 +3173,7 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         Row.bDefault=bDefault&&Default.Active==Row.Active;
         const FLDDemoAbilityDefinition* Host=CraftedAbility(Content,Row.Active);
         const TArray<FName> Held=InstalledBuildCards(Progression,Row.Active,Content);
-        Row.Name=Host?CraftedName(*Content,*Host,Held):ContentName(Content,Row.Active.ToString());
+        Row.Name=Host?CraftedName(*Content,*Host,Held,InstalledBuildElements(Progression,Row.Active,Content)):ContentName(Content,Row.Active.ToString());
         if(!Host){Row.Fit=ECraftFit::Fixed;Row.Reason=CraftFitText(Row.Fit);continue;}
         // The server's install rule (ApplyInstallCard), reason and all.
         const FLDCardTarget Target=HudTarget(ELDCardTargetKind::Skill,Row.Active,ELDDemoElement::None);

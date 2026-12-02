@@ -851,6 +851,9 @@ namespace LDHUD
     LOCKDOWN_API const FLDDemoAbilityDefinition* CraftedAbility(const FLDDemoContentDefinitions* Content,FName Active);
     // The build cards installed on Active in the own view, one definition id per copy, in serial order.
     LOCKDOWN_API TArray<FName> InstalledBuildCards(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content);
+    // The element each of InstalledBuildCards was installed with, in the same order (None for a card without a choice).
+    LOCKDOWN_API TArray<ELDDemoElement> InstalledBuildElements(const FLDProgressionView& Progression,FName Active,
+        const FLDDemoContentDefinitions* Content);
     // Whether Active sits in a slot of the own view set to 非攻击.
     LOCKDOWN_API bool IsNonAttack(const FLDProgressionView& Progression,FName Active);
     // A crafted skill's release terms for an owner at Level: the blank grown like its card text (G(L), rank 1), each card's
@@ -937,13 +940,14 @@ namespace LDHUD
     };
     // bNonAttack: the slot is set to 非攻击 (CraftTerms); the target line says so and no damage line shows.
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
-        const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false);
+        const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false,TConstArrayView<ELDDemoElement> Elements={});
     // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
     // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
     // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.
-    // A named recipe the cards complete (LDSkillCraft::MatchRecipe) names it instead. The one place a crafted skill is named.
+    // A named recipe the cards complete (LDSkillCraft::MatchRecipe, Elements: InstalledBuildElements) names it instead. The one
+    // place a crafted skill is named.
     LOCKDOWN_API FString CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
-        TConstArrayView<FName> Cards);
+        TConstArrayView<FName> Cards,TConstArrayView<ELDDemoElement> Elements={});
     // The own cast's public look (LDCastLook::Compose) from the own build, as Combat publishes it to observers; empty for a
     // skill that is no crafted skill or whose terms do not compose.
     // A Q/W/E skill's icon composed from existing icons: the base (a named recipe's, else the delivery's or a fixed skill's

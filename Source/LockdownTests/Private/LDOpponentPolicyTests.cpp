@@ -4089,8 +4089,8 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
     const FString QUnit = LDProgression::CraftedRow(Content, 0, EMode::Unit).ToString();
     const FString WGround = LDProgression::CraftedRow(Content, 1, EMode::GroundPoint).ToString();
     const FString EFlight = LDProgression::CraftedRow(Content, 2, EMode::DirectionProjectile).ToString();
-    const FLDDemoCardDefinition* Fire = Card(TEXT("build_ground_fire"));
-    const FLDDemoCardDefinition* Puddle = Card(TEXT("build_puddle"));
+    const FLDDemoCardDefinition* Fire = Card(TEXT("build_ice"));
+    const FLDDemoCardDefinition* Puddle = Card(TEXT("build_desk_fan"));
     const FLDDemoCardDefinition* Guard = Card(TEXT("build_guard"));
     const FLDDemoCardDefinition* Mend = Card(TEXT("build_mend"));
     const FLDDemoCardDefinition* Blaze = Card(TEXT("build_blaze"));

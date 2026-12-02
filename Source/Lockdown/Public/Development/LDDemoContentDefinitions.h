@@ -1159,10 +1159,13 @@ struct FLDDemoRecipeCard
     GENERATED_BODY()
 
     FLDDemoRecipeCard() = default;
-    FLDDemoRecipeCard(FName InCard, int32 InCopies) : Card(InCard), Copies(InCopies) {}
+    FLDDemoRecipeCard(FName InCard, int32 InCopies, ELDDemoElement InElement = ELDDemoElement::None)
+        : Card(InCard), Copies(InCopies), Element(InElement) {}
 
     UPROPERTY() FName Card;
     UPROPERTY() int32 Copies = 1;
+    // A card with element choices: the element its copies hold (None: any copy counts).
+    UPROPERTY() ELDDemoElement Element = ELDDemoElement::None;
 };
 
 // A recipe names a crafted skill that holds a signature combination of build cards (LDSkillCraft::MatchRecipe); its name

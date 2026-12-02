@@ -80,8 +80,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_spark", ELDDemoCardId, BuildSpark),
     DEMO_ID("cards", "build_gravity", ELDDemoCardId, BuildGravity),
     DEMO_ID("cards", "build_wall", ELDDemoCardId, BuildWall),
-    DEMO_ID("cards", "build_ground_fire", ELDDemoCardId, BuildGroundFire),
-    DEMO_ID("cards", "build_puddle", ELDDemoCardId, BuildPuddle),
     DEMO_ID("cards", "build_guard", ELDDemoCardId, BuildGuard),
     DEMO_ID("cards", "build_mend", ELDDemoCardId, BuildMend),
     DEMO_ID("cards", "build_leech", ELDDemoCardId, BuildLeech),
@@ -326,7 +324,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "leap", ELDDemoEffectOp, Leap),
     DEMO_ID("effect_ops", "flop", ELDDemoEffectOp, Flop),
     DEMO_ID("effect_ops", "low_hp_amp", ELDDemoEffectOp, LowHpAmp),
-    DEMO_ID("effect_ops", "ground_ice", ELDDemoEffectOp, GroundIce),
+    DEMO_ID("effect_ops", "ground_mark", ELDDemoEffectOp, GroundMark),
     DEMO_ID("effect_ops", "charge", ELDDemoEffectOp, Charge),
     DEMO_ID("effect_ops", "shield_store", ELDDemoEffectOp, ShieldStore),
     DEMO_ID("effect_ops", "zone_attach", ELDDemoEffectOp, ZoneAttach),
@@ -386,7 +384,7 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredStatuses[] = {{7, 8}, {11, 11}, {15, 19}, {21, 24}, {28, 29}, {33, 33}};
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
         {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
-        {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {338, 339}, {341, 341}, {344, 349}, {356, 356},
+        {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {314, 315}, {322, 322}, {338, 339}, {341, 341}, {344, 349}, {356, 356},
         {364, 364}, {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 385}, {392, 392}, {398, 398}, {400, 400}};
     static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {297, 297}, {299, 299}, {302, 302}, {306, 306}, {316, 317}, {328, 328}, {330, 330}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
@@ -1449,7 +1447,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn) |
     OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak) |
     // r2 card library atoms.
-    OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge) |
+    OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundMark) | OpBit(ELDDemoEffectOp::Charge) |
     // Re-routing atoms.
     OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack);
 // Y06 shares S13 A1's shield_burst_break.
@@ -1480,7 +1478,7 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan)
     | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape)
     | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop)
-    | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge)
+    | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundMark) | OpBit(ELDDemoEffectOp::Charge)
     // Re-routing atoms: derived carriers settle the source skill payload.
     | OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
@@ -2129,11 +2127,9 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         // The release's package and hard controls grow RatioBp for every tenth of the caster's missing health.
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
         break;
-    case ELDDemoEffectOp::GroundIce:
-        // Ice under the release (its landing, its caster, its target, along its flight) of RadiusCm for DurationMs.
-        if (!F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
-            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !Check.Require(Out.RadiusCm.Numerator > 0, Path, TEXT("ice needs a radius"))) { return false; }
+    case ELDDemoEffectOp::GroundMark:
+        // The ground state of the element chosen on install under the release (its landing, its caster, its target, along
+        // its flight), at that state's own GROUND.* radius and life; no authored terms.
         break;
     case ELDDemoEffectOp::ControlGuard:
         // The caster keeps RatioBp of the hard controls it takes for DurationMs after the release (the next Count of them,
@@ -2860,8 +2856,8 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
         }
     }
     return Check.Require(!(Mask & ~FormOps[FormIndex]).Any(), Path, TEXT("an operation outside the card's form"))
-        && Check.Require(Out.ChooseElements.IsEmpty() != (Mask & OpBit(ELDDemoEffectOp::ElementAura)).Any(), Path,
-            TEXT("an element aura names its element choices and nothing else does"))
+        && Check.Require(Out.ChooseElements.IsEmpty() != (Mask & (OpBit(ELDDemoEffectOp::ElementAura) | OpBit(ELDDemoEffectOp::GroundMark))).Any(),
+            Path, TEXT("an element aura or an element ground names its element choices and nothing else does"))
         && F.Done();
 }
 
@@ -2899,7 +2895,8 @@ bool Cards(const FValue& Value, TArray<FLDDemoCardDefinition>& Out, FCheck& Chec
 }
 
 // Recipes (LDSkillCraft::MatchRecipe), in author order: each names its delivery (or any) and the build cards a skill must
-// hold, each at least its copies; DemoContent._validate_recipes refuses the same rows.
+// hold, each at least its copies (a card with element choices may name the element its copies hold);
+// DemoContent._validate_recipes refuses the same rows.
 bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TArray<FLDDemoRecipeDefinition>& Out, FCheck& Check)
 {
     const TArray<FValue>* Rows;
@@ -2946,22 +2943,28 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
         for (int32 E = 0; E < Entries->Num(); ++E)
         {
             FFields Entry(Check, (*Entries)[E], FString::Printf(TEXT("%s.cards[%d]"), *Path, E));
-            FString Card;
+            FString Card, ElementName;
             int32 Count = 0;
-            if (!Entry.Identifier(TEXT("card"), Card) || !Entry.SmallInt(TEXT("copies"), Count, 1, 6) || !Entry.Done())
+            ELDDemoElement Element = ELDDemoElement::None;
+            if (!Entry.Identifier(TEXT("card"), Card) || !Entry.SmallInt(TEXT("copies"), Count, 1, 6)
+                || (Entry.Has(TEXT("element")) && (!Entry.Text(TEXT("element"), ElementName)
+                    || !Check.Require(ElementField(ElementName, Element), Entry.Path + TEXT(".element"), TEXT("unknown element"))))
+                || !Entry.Done())
             {
                 return false;
             }
             const FLDDemoCardDefinition* Definition = Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Item) { return Item.Id == Card; });
             const FName Name(*Card);
             if (!Check.Require(Definition && Definition->Form == ELDCardForm::Build, Entry.Path, TEXT("a recipe names build cards"))
-                || !Check.Require(!Row.Cards.ContainsByPredicate([&Name](const FLDDemoRecipeCard& Other) { return Other.Card == Name; }),
-                    Entry.Path, TEXT("a recipe names each card once")))
+                || !Check.Require(Element == ELDDemoElement::None || Definition->ChooseElements.Contains(Element), Entry.Path,
+                    TEXT("a recipe names only an element its card offers"))
+                || !Check.Require(!Row.Cards.ContainsByPredicate([&Name, Element](const FLDDemoRecipeCard& Other)
+                    { return Other.Card == Name && Other.Element == Element; }), Entry.Path, TEXT("a recipe names each card (and element) once")))
             {
                 return false;
             }
             Fitting.RemoveAll([Definition](ELDDemoTargetMode Mode) { return !LDSkillCraft::Fits(Mode, *Definition); });
-            Row.Cards.Add({Name, Count});
+            Row.Cards.Add({Name, Count, Element});
             Copies += Count;
         }
         const bool bSame = Out.ContainsByPredicate([&Row](const FLDDemoRecipeDefinition& Other)
@@ -2971,7 +2974,7 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
             for (const FLDDemoRecipeCard& Card : Row.Cards)
             {
                 if (!Other.Cards.ContainsByPredicate([&Card](const FLDDemoRecipeCard& Item)
-                    { return Item.Card == Card.Card && Item.Copies == Card.Copies; })) { return false; }
+                    { return Item.Card == Card.Card && Item.Element == Card.Element && Item.Copies == Card.Copies; })) { return false; }
             }
             return true;
         });

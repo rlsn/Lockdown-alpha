@@ -50,9 +50,20 @@ bool ALDCombatDirector::ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombat
     { return Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==Op; }); };
     const FVector Aim=FVector(Direction.X,Direction.Y,0.).GetSafeNormal();
     const FGuid Credit=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
-    // ground_ice: ice where the release lands (along a flight's whole reach).
-    if (const FLDDemoEffectDefinition* Ice=Find(ELDDemoEffectOp::GroundIce))
+    // ground_mark: each chosen element's ground where the release lands (along a flight's whole reach), at that ground's
+    // GROUND.* radius grown by the release's area and its life once per copy holding that element.
+    for (const FLDDemoEffectDefinition& Mark : Values.Effects)
     {
+        if (Mark.GetOp()!=ELDDemoEffectOp::GroundMark) { continue; }
+        const ELDGroundStateKind Kind=LDCombatElements::GroundForElement(LDCombatElements::FromDemo(Mark.Element));
+        if (Kind==ELDGroundStateKind::None)
+        {
+            Error=TEXT("A ground_mark row holds no chosen element.");
+            return false;
+        }
+        FLDGroundTerms Grounds;
+        if (!GroundTerms(Grounds,Error)) { return false; }
+        const FLDGroundKindTerms& Own=Grounds.Of(Kind);
         FLDElementApplier Applier;
         Applier.SourceEntity=Body.Victim.EntityId;
         Applier.SourceBody={Body.Victim,Body.Identity};
@@ -61,18 +72,18 @@ bool ALDCombatDirector::ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombat
         Applier.Level=GrowthLevelOf(Body);
         Applier.SourceAPP2=FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0);
         Applier.EffectId=EffectId;
-        const double Radius=Cm(Ice->RadiusCm);
+        const double Radius=Own.RadiusCm*double(FMath::Max<int64>(Terms.AreaBp,1))/10000.;
+        const int64 Life=Own.LifeMs*FMath::Max(Mark.Count,1);
         if (Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !Aim.IsNearlyZero())
         {
             double Reach=0;
             if (!CastRangeCm(Body,Terms.Target,Reach,Error)) { return false; }
-            if (!SpawnGround(ELDGroundStateKind::Ice,Applier,OriginFoot+Aim*Reach*.5,NowMs,Error,Radius,Ice->DurationMs,
-                FVector2D(Aim.X,Aim.Y),Reach*.5)) { return false; }
+            if (!SpawnGround(Kind,Applier,OriginFoot+Aim*Reach*.5,NowMs,Error,Radius,Life,FVector2D(Aim.X,Aim.Y),Reach*.5)) { return false; }
         }
         else
         {
             const FVector Centre=Terms.Target.Mode==ELDDemoTargetMode::Self ? OriginFoot : FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
-            if (!SpawnGround(ELDGroundStateKind::Ice,Applier,Centre,NowMs,Error,Radius,Ice->DurationMs)) { return false; }
+            if (!SpawnGround(Kind,Applier,Centre,NowMs,Error,Radius,Life)) { return false; }
         }
     }
     // tape: a line across the landing point, square to the throw.
