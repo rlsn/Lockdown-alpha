@@ -144,13 +144,12 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
     {
         return !Options.ContainsByPredicate([&](FName Id)
         {
-            const FLDDemoCardDefinition* Definition = Content.Cards.FindByPredicate(
-                [Id](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
-            if (!Definition) { return true; }
             FLDCardTarget Target;
             Target.Kind = ELDCardTargetKind::Skill;
             Target.Active = Host;
-            Target.Element = Definition->ChooseElements.IsEmpty() ? ELDDemoElement::None : Definition->ChooseElements[0];
+            // A card that picks its element installs with one of its own (the first, as the workshop offers it).
+            const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
+            if (Card && !Card->ChooseElements.IsEmpty()) { Target.Element = Card->ChooseElements[0]; }
             return LDProgression::CardTargetReason(Content, On, Id, Target) != ELDGrowthReason::None;
         });
     };
@@ -161,7 +160,9 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
         bGood &= FieldTestReason(Test, TEXT("A build-card offer draws"), LDProgression::DrawCardOfferForSource(Content, Crafted,
             ESource::BuildCard, Seed, Options), ELDGrowthReason::None);
         LDProgression::DrawCardOfferForSource(Content, Crafted, ESource::BuildCard, Seed, Again);
-        bGood &= Test.TestTrue(TEXT("With a crafted host it shows CARDS.OfferSize distinct build cards, fixed by its seed"),
+        bGood &= Test.TestTrue(FString::Printf(TEXT("With a crafted host it shows CARDS.OfferSize distinct build cards, fixed by its seed (seed %llu: %d of %d, distinct %d, build %d, same %d, fits %d: %s)"),
+            Seed, Options.Num(), Size, TSet<FName>(Options).Num(), FieldTestAllBuild(Content, Options) ? 1 : 0, Options == Again ? 1 : 0,
+            FitsHost(Crafted, Ground, Options) ? 1 : 0, *FString::JoinBy(Options, TEXT(","), [](FName Id) { return Id.ToString(); })),
             Options.Num() == Size && TSet<FName>(Options).Num() == Size && FieldTestAllBuild(Content, Options) && Options == Again
             && FitsHost(Crafted, Ground, Options));
         LDProgression::DrawCardOfferForSource(Content, SelfOnly, ESource::BuildCard, Seed, SelfOptions);
