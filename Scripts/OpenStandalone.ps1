@@ -6,7 +6,6 @@ if ($HostRoom) { Assert-LDDemoInputs }
 $engine = Resolve-LDEngine $EngineRoot
 Assert-LDEditorModules
 Set-LDPlatformValidation Validate
-$output = New-LDArtifactDirectory 'Standalone'
 $world=if($HostRoom){(Get-LDDemoMaps)[1]+'?listen'}else{(Get-LDDemoMaps)[0]}
 # The game always runs borderless at the desktop resolution. -Windowed is only for several clients on one machine;
 # a window cannot edge-pan once the pointer leaves it.
@@ -17,8 +16,9 @@ $dev = if ($DevTest) { '-LDDevGrowthFixture' } else { '' }
 # -DevContentReload: each new match plays the demo_content.json last written by SyncDemoContentData.py, without
 # rebuilding C++ (-LDDevContentReload). Only those numbers reload; the room plays only the Host and AI.
 if ($DevContentReload) { $dev += ' -LDDevContentReload' }
-$arguments = '"{0}" {1} -game {3} {4} -nosplash -DisablePlugins=AllToolsets,ModelContextProtocol -abslog="{2}"' -f (Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'), $world, (Join-Path $output 'Standalone.log'), $window, $dev
+$arguments = '"{0}" {1} -game {2} {3} -nosplash -DisablePlugins=AllToolsets,ModelContextProtocol' -f (Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'), $world, $window, $dev
 # This command requests a visible interactive game. Editor Python toolsets cannot
-# initialize in a -game world; the normal editor retains its MCP plugins.
+# initialize in a -game world; the normal editor retains its MCP plugins. No -abslog: the game writes the shared log in
+# ~/.FogPortLog (docs/DEVELOPMENT.md, playtest troubleshooting).
 Start-Process -FilePath (Join-Path $engine 'Engine/Binaries/Win64/UnrealEditor.exe') -ArgumentList $arguments -WindowStyle Normal
-Write-Host ("Standalone opened {0}{1}. Evidence: $output" -f $(if ($Windowed) { "in a 1280x720 window" } else { "borderless" }), ($(if ($DevTest) { " as a DEV test session" } else { "" }) + $(if ($DevContentReload) { " with content hot reload" } else { "" })))
+Write-Host ("Standalone opened {0}{1}. Log: $(Join-Path $HOME '.FogPortLog')" -f $(if ($Windowed) { "in a 1280x720 window" } else { "borderless" }), ($(if ($DevTest) { " as a DEV test session" } else { "" }) + $(if ($DevContentReload) { " with content hot reload" } else { "" })))

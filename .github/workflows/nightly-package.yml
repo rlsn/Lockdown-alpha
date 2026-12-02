@@ -142,7 +142,7 @@ jobs:
             '   房主另可用 ld.Dev.RefreshCamps 刷新已清空营地、ld.Dev.OpenCapture 在发育期提前开圈。测试模式的结果不算无作弊对局。'
             ''
             '试玩日志'
-            '- 日志在 Archive\Windows\Lockdown\Saved\Logs\Lockdown.log（本次运行；旧的改名为 Lockdown-backup-*.log），时间为 UTC。'
+            '- 日志在 %USERPROFILE%\.FogPortLog\Lockdown-<版本>-<启动时间>-<进程号>.log（每次启动一份，开头记录版本；超过 30 天的自动清理），时间为 UTC。'
             '- 对局中遇到问题立刻按 F9 标记（设置里可改键），HUD 会提示“已标记 #N”。'
             '- 反馈问题时附上自己的日志和标记序号；需要查原因时，房主也附上同一局的日志。'
             ''

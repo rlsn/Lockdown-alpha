@@ -1,6 +1,7 @@
 """Turn Lockdown playtest logs into a per-match timeline (docs/DEVELOPMENT.md, playtest troubleshooting).
 
-Give it the Host log, one or more client logs, or both (``Saved/Logs/Lockdown.log`` of each player, or the Host.log and
+Give it the Host log, one or more client logs, or both (the ``~/.FogPortLog/Lockdown-<version>-...log`` of each player's
+run, or the Host.log and
 ClientN.log files of a scenario run). Lines are merged by their UTC timestamps, split by match generation and every
 contender id is replaced by its roster name. For each match the report lists the header and roster, the result, every
 death with the hits (Host) or own damage (client) before it, the growth timeline, the events around each player mark,
@@ -1192,6 +1193,17 @@ def aggregate_lines(all_metrics, baseline_source):
     return lines + pick_lines(host)
 
 
+def header_lines(logs):
+    """The build each log came from, by its LD_LOG_HEADER (written once at process start); none for older logs."""
+    rows = []
+    for source, events in logs:
+        header = next((event for event in events if event.tag == "LD_LOG_HEADER"), None)
+        if header:
+            rows.append(f"- {source}: product {header.get('product', '?')} ({header.get('build', '?')}), commit "
+                        f"{header.get('commit', '?')[:12]}, dirty {header.get('dirty', '?')}, channel {header.get('channel', '?')}")
+    return ["## Logs", *rows, ""] if rows else []
+
+
 def summarize(logs, death_window=10.0, mark_before=30.0, mark_after=10.0, mark_all=False, baseline=None, metrics_only=False,
               baseline_source=None):
     events, names = [], Names()
@@ -1205,6 +1217,9 @@ def summarize(logs, death_window=10.0, mark_before=30.0, mark_after=10.0, mark_a
     report = Report(events, names, death_window, mark_before, mark_after, mark_all, baseline, source, metrics_only)
     report.out("# Lockdown playtest summary")
     report.out()
+    if not metrics_only:
+        for text in header_lines(logs):
+            report.out(text)
     # A generation is unique only inside one Host process. When several Host logs reuse one, each Host log's match stays
     # apart and the client logs of that generation, which cannot be tied to one of them, are listed on their own.
     hosts = defaultdict(set)
