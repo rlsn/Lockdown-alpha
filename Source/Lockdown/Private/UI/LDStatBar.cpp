@@ -5,6 +5,7 @@
 #include "UI/LDUIIcons.h"
 #include "UI/LDWidgets.h"
 #include "Development/LDDemoContentDefinitions.h"
+#include "Framework/LDPlayerController.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
@@ -128,6 +129,8 @@ void ULDStatBar::BuildCells()
 double ULDStatBar::UiNow() const{const UWorld* World=GetWorld();return World?World->GetRealTimeSeconds():0.;}
 bool ULDStatBar::Usable() const
 {
+    const auto* PC=GetOwningPlayer<ALDPlayerController>();
+    if(PC&&(PC->OwnerState.Match!=LatestMatch||PC->OwnerState.Life!=LatestLife||PC->OwnerState.LifePhase!=LatestLifePhase)){return false;}
     return Latest.bValid&&LatestMatch!=0&&Latest.Generation==LatestMatch&&Latest.Life==LatestLife&&LatestContent
         &&!Cells.IsEmpty()&&Latest.StatPoints.Num()==Cells.Num();
 }
@@ -143,6 +146,7 @@ int32 ULDStatBar::EffectivePoints(int32 Index) const
     return FMath::Max(0,Base+Pending);
 }
 int32 ULDStatBar::Waiting() const{return StatAbsSum(Queued)+StatAbsSum(InFlight);}
+int32 ULDStatBar::StagedTotal() const{return StatSum(Draft);}
 ULDCommandButton* ULDStatBar::PlusButton(int32 Index) const{return Cells.IsValidIndex(Index)?Cells[Index].Plus:nullptr;}
 
 void ULDStatBar::Present(const FLDProgressionView* View,uint32 Match,uint32 Life,LDProgression::EMatchStage Stage,ELDLifePhase LifePhase,
@@ -156,6 +160,7 @@ void ULDStatBar::Present(const FLDProgressionView* View,uint32 Match,uint32 Life
         &&(!View||LDHUD::SameProgression(Latest,*View))&&LDHUD::SameAttributes(LatestAttributes,Attributes);
     if(bSame&&PendingRequest==0&&AwaitRevision==0&&StatAbsSum(Queued)==0){return;}
     if(Match!=LatestMatch){PendingRequest=0;AwaitRevision=0;LastBatchSentAt=-1.;Queued.Reset();InFlight.Reset();}
+    if(Match!=LatestMatch||Life!=LatestLife||LifePhase!=LatestLifePhase){Draft.Reset();Queued.Reset();}
     LatestMatch=Match;LatestLife=Life;
     if(!bSame)
     {
@@ -167,6 +172,7 @@ void ULDStatBar::Present(const FLDProgressionView* View,uint32 Match,uint32 Life
     BuildCells();
     Queued.SetNumZeroed(Cells.Num());InFlight.SetNumZeroed(Cells.Num());
     Gate=Usable()?LDHUD::BuildGate(Stage,LifePhase):LDHUD::FBuildGateView();
+    if(!bShown||!Gate.bCanAllocate){Draft.Reset();}
     bShownNow=bShown;
     // The last applied allocation is in the view (or never arrived): its points stop counting as waiting.
     bool bJustAcknowledged=false;
@@ -235,7 +241,7 @@ const UWidget* ULDStatBar::Hovered(LDHUD::FActionDetailView& Out) const
     const FCell& Cell=Cells[HoveredIndex];
     const int32 CurrentPts=EffectivePoints(HoveredIndex);
     const LDHUD::FStatRowView View=LDHUD::StatRow(*StatOrder[HoveredIndex],CurrentPts,LatestContent);
-    const int32 AddStep=FMath::Max(1,ResolveAllocateStep(HoveredIndex));
+    const int32 AddStep=ResolveAllocateStep(HoveredIndex,CurrentPts,Available());
     const int32 RefundStep=FMath::Max(1,ResolveRefundStep(HoveredIndex));
     FLDProgressionView EffectiveProg=Latest;
     EffectiveProg.StatPoints.Reset();
@@ -273,17 +279,16 @@ int32 ULDStatBar::MilestonePoints(int32 Index,int32 Allocated) const
     return Allocated+Cards;
 }
 
-int32 ULDStatBar::ResolveAllocateStep(int32 Index) const
+int32 ULDStatBar::ResolveAllocateStep(int32 Index,int32 Points,int64 Free) const
 {
     if(!Cells.IsValidIndex(Index)||!LatestContent){return 1;}
-    const int64 Free=Available();
     if(Free<=0){return 1;}
     const FModifierKeysState Mods=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetModifierKeys():FModifierKeysState();
     if(Mods.IsControlDown())
     {
         // Up to the stat's next milestone tier (installed cards' points count).
         const FLDDemoMilestoneParameters& M=LatestContent->Parameters.Milestone;
-        const int32 Total=MilestonePoints(Index,EffectivePoints(Index));
+        const int32 Total=MilestonePoints(Index,Points);
         const int64 Next=LDMilestones::Threshold(M,FMath::Min(LDMilestones::TierFor(M,Total)+1,LDMilestones::TopTier));
         const int64 Needed=Next>Total?Next-Total:1;
         return int32(FMath::Min<int64>(Free,Needed));
@@ -312,18 +317,59 @@ bool ULDStatBar::CanAllocate(int32 Index) const
 }
 bool ULDStatBar::Allocate(int32 Index,int32 RequestedCount)
 {
+    return AddAllocation(Index,RequestedCount,false);
+}
+bool ULDStatBar::StageAllocation(int32 Index,int32 RequestedCount)
+{
+    return AddAllocation(Index,RequestedCount,true);
+}
+bool ULDStatBar::AddAllocation(int32 Index,int32 RequestedCount,bool bStage)
+{
     const auto Refuse=[this](const FString& Why){if(Notify){Notify(FString(TEXT("加点："))+Why);}return false;};
     if(!Usable()){return Refuse(TEXT("属性数据同步中。"));}
     if(!Cells.IsValidIndex(Index)){return false;}
     if(!Gate.bCanAllocate){return Refuse(Gate.AllocateBlocked);}
-    if(Available()<=0){return Refuse(TEXT("没有未分配点数了。"));}
-    const int32 Room=MAX_uint8-EffectivePoints(Index);
+    const int64 Free=Available()-(bStage?StagedTotal():0);
+    if(Free<=0){return Refuse(TEXT("没有未分配点数了。"));}
+    const int32 Points=EffectivePoints(Index)+(bStage?StagedPoints(Index):0);
+    const int32 Room=MAX_uint8-Points;
     if(Room<=0){return Refuse(TEXT("这一项加不下了。"));}
-    const int32 Step=FMath::Clamp(RequestedCount>0?RequestedCount:ResolveAllocateStep(Index),1,int32(FMath::Min<int64>(Available(),Room)));
+    const int32 Step=FMath::Clamp(RequestedCount>0?RequestedCount:ResolveAllocateStep(Index,Points,Free),1,int32(FMath::Min<int64>(Free,Room)));
+    if(bStage)
+    {
+        Draft.SetNumZeroed(Cells.Num());
+        Draft[Index]+=Step;
+        return true;
+    }
     Queued[Index]+=Step;
     Flush();
     Refresh();
     return true;
+}
+bool ULDStatBar::UndoStagedAllocation(int32 Index)
+{
+    if(!Usable()||StagedPoints(Index)<=0){return false;}
+    --Draft[Index];
+    return true;
+}
+void ULDStatBar::FinishAllocationDraft(bool bCommit)
+{
+    const TArray<int32> Points=MoveTemp(Draft);
+    const int32 Total=StatSum(Points);
+    if(!bCommit||Total==0||!Usable()||!Gate.bCanAllocate){return;}
+    bool bFits=Total<=Available();
+    for(int32 Index=0;bFits&&Index<Points.Num();++Index)
+    {
+        bFits=Points[Index]==0||EffectivePoints(Index)+Points[Index]<=MAX_uint8;
+    }
+    if(!bFits)
+    {
+        if(Notify){Notify(TEXT("加点：属性点已变化，本次没有提交。"));}
+        return;
+    }
+    for(int32 Index=0;Index<Points.Num();++Index){Queued[Index]+=Points[Index];}
+    FlushNow();
+    Refresh();
 }
 bool ULDStatBar::Refund(int32 Index,int32 RequestedCount)
 {

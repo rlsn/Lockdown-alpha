@@ -580,9 +580,17 @@ bool ULDWorkshop::IsRingActive() const
     if(const ALDPlayerController* PC=GetOwningPlayer<ALDPlayerController>())
     {
         const FKey Key=PC->BindingKey(TEXT("Details"));
-        return Key.IsValid()&&PC->IsInputKeyDown(Key)&&!PC->IsWorldInputCaptured();
+        return Key.IsValid()&&PC->IsInputKeyDown(Key)&&!PC->IsWorldInputSuppressed();
     }
     return Latest.bStatRing;
+}
+void ULDWorkshop::FinishStatAllocation(bool bCommit)
+{
+    if(StatBar.IsValid()&&StatBar->StagedTotal()>0)
+    {
+        StatBar->FinishAllocationDraft(bCommit);
+        Rebuild();
+    }
 }
 bool ULDWorkshop::IsRingAnimating() const
 {
@@ -726,6 +734,9 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     Latest.bStatRing|=bPinnedRing;
     if(Input.Progression){if(!LDHUD::SameProgression(View0,*Input.Progression)){View0=*Input.Progression;}}
     else if(View0.bValid){View0=FLDProgressionView();}
+    const auto* PC=GetOwningPlayer<ALDPlayerController>();
+    if(!Input.bShown||IsOpen()||!View0.bValid||(PC&&PC->IsWorldInputSuppressed())){FinishStatAllocation(false);}
+    else if(!IsRingActive()){FinishStatAllocation(true);}
     if(RingAckRevision!=0&&View0.bValid&&View0.BuildRevision>=RingAckRevision)
     {
         RingAckRevision=0;
@@ -794,7 +805,8 @@ void ULDWorkshop::Rebuild()
     if(StatBar.IsValid()&&Latest.Content)
     {
         const int32 Count=Latest.Content->StatsInDesignOrder().Num();
-        for(int32 Index=0;Index<Count;++Index){In.Points.Add(StatBar->EffectivePoints(Index));}
+        In.Unspent=FMath::Max<int64>(0,In.Unspent-StatBar->StagedTotal());
+        for(int32 Index=0;Index<Count;++Index){In.Points.Add(StatBar->EffectivePoints(Index)+StatBar->StagedPoints(Index));}
     }
     // The model is a pure function of these inputs: an unchanged sample keeps the last one. The library's own model follows
     // the view, the catalog and its unseen marks, so the marks stand in for it.
@@ -1861,11 +1873,17 @@ FReply ULDWorkshop::NativeOnMouseWheel(const FGeometry& Geometry,const FPointerE
     const FHit Hit=HitAt(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()));
     if(Hit.Kind==EHit::Stat&&StatBar.IsValid()&&Event.GetWheelDelta()!=0.f)
     {
-        if(Event.GetWheelDelta()>0.f)
+        const bool bUp=Event.GetWheelDelta()>0.f;
+        if(!IsOpen())
         {
-            if(StatBar->Allocate(Hit.Index,1)&&!IsOpen()){LDWidgets::PlayCue(this,ELDAudioCue::UIClick);}
+            const bool bChanged=bUp?StatBar->StageAllocation(Hit.Index,1):StatBar->UndoStagedAllocation(Hit.Index);
+            if(bChanged){Rebuild();LDWidgets::PlayCue(this,ELDAudioCue::UIClick);}
         }
-        else if(IsOpen())
+        else if(bUp)
+        {
+            StatBar->Allocate(Hit.Index,1);
+        }
+        else
         {
             StatBar->Refund(Hit.Index);
         }
@@ -2013,11 +2031,11 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     }
     case EHit::Stat:
         if(!StatBar.IsValid()){return;}
-        // The field's marking menu: left click uses modifier step (+1 / Shift +5 / Ctrl -> 18), right click adds a burst;
-        // the board's stat cells refund on right click.
+        // The marking menu previews the modifier step or a right-click burst until release.
         if(!IsOpen())
         {
-            if(StatBar->Allocate(Hit.Index,bRight?RingBurst:0)){LDWidgets::PlayCue(this,ELDAudioCue::UIClick);}
+            if(IsRingActive()&&StatBar->StageAllocation(Hit.Index,bRight?RingBurst:0))
+            {Rebuild();LDWidgets::PlayCue(this,ELDAudioCue::UIClick);}
         }
         else if(bRight)
         {
@@ -2100,7 +2118,8 @@ ULDWorkshop::FRingCallout ULDWorkshop::BuildRingCallout(int32 Stat) const
         Effective.StatPoints.Reset();
         for(const FStat& Each:Ring.Stats){if(Each.Points>0){Effective.StatPoints.Add({Each.Id,Each.Points});}}
     }
-    const LDHUD::FStatHoverPreview Preview=LDHUD::StatHoverPreview(*StatDefs[Stat],Pts,Step,1,false,Latest.Attributes,
+    const bool bCanUndo=StatBar.IsValid()&&StatBar->StagedPoints(Stat)>0;
+    const LDHUD::FStatHoverPreview Preview=LDHUD::StatHoverPreview(*StatDefs[Stat],Pts,Step,1,bCanUndo,Latest.Attributes,
         *Latest.Content,StatBar.IsValid()?StatBar->ContentSnapshot():nullptr,View0.bValid?&Effective:nullptr,Latest.Combat);
     if(Ring.Unspent>0)
     {
@@ -2135,6 +2154,7 @@ ULDWorkshop::FRingCallout ULDWorkshop::BuildRingCallout(int32 Stat) const
     Out.MilestoneHead=Preview.MilestoneProgress;
     // 将解锁 leads while points wait; otherwise the next (or top) tier's rule.
     Out.MilestoneRule=Ring.Unspent>0&&!Preview.UnlockNotice.IsEmpty()?Preview.UnlockNotice+TEXT(" · ")+Preview.MilestoneRule:Preview.MilestoneRule;
+    if(Preview.bMilestoneLossWarning){Out.MilestoneRule=Preview.RefundWarning+TEXT(" · ")+Out.MilestoneRule;}
     return Out;
 }
 
@@ -3319,8 +3339,8 @@ void ULDWorkshop::PaintRing(FPainter& P) const
         const int32 Confirmed=ConfirmedStatPoints(Stat);
         const int32 Tier=ConfirmedTier(Stat);
         const bool bTopTier=Tier>=LDMilestones::TopTier;
-        const bool bInFlight=Each.Points>Confirmed;
-        const int32 DisplayPts=bInFlight?Each.Points:Confirmed;
+        const bool bPending=Each.Points>Confirmed;
+        const int32 DisplayPts=bPending?Each.Points:Confirmed;
         const bool bQuiet=DisplayPts==0&&Tier==0;
         const float ConfirmAge=(RingConfirmAt.IsValidIndex(Stat)&&RingConfirmAt[Stat]>=0.)?float((Now-RingConfirmAt[Stat])/RingConfirmTime):-1.f;
         const float ConfirmPulse=(ConfirmAge>=0.f&&ConfirmAge<1.f)?FMath::Sin(ConfirmAge*PI)*(1.f-ConfirmAge*.35f):0.f;
@@ -3419,7 +3439,7 @@ void ULDWorkshop::PaintRing(FPainter& P) const
             float TipDeg=FillEnd;
             if(PreviewFrac>FillFrac+.008f)
             {
-                const float Alpha=FMath::Max(bInFlight?.95f:0.f,.92f*H);
+                const float Alpha=FMath::Max(bPending?.95f:0.f,.92f*H);
                 if(Alpha>.02f)
                 {
                     TipDeg=ArcA0+ArcSpan*PreviewFrac;
@@ -3445,7 +3465,7 @@ void ULDWorkshop::PaintRing(FPainter& P) const
                 if(Need<=0){continue;}
                 const float MarkDeg=ArcA0+ArcSpan*FMath::Clamp(float(Need)/float(Threshold),0.f,1.f);
                 const bool bReached=Tier>=Mark;
-                const bool bWillReach=!bReached&&Each.Points+Each.CardPoints+PreviewExtra>=Need&&PreviewExtra>0;
+                const bool bWillReach=!bReached&&Each.Points+Each.CardPoints+PreviewExtra>=Need&&(bPending||PreviewExtra>0);
                 const FLinearColor MarkInk=bReached?Gold:bWillReach?Ember:Dim.CopyWithNewOpacity(.8f);
                 const FVector2D Inner=LDRingPaint::Polar(C,RArc-4.5f*U,MarkDeg),Outer=LDRingPaint::Polar(C,RArc+4.5f*U,MarkDeg);
                 P.Stroke({Inner,Outer},(bReached||bWillReach?2.4f:1.6f)*U,MarkInk,false);
@@ -3469,15 +3489,38 @@ void ULDWorkshop::PaintRing(FPainter& P) const
             const FVector2D Node=LDRingPaint::Polar(C,(R0+R1)*.5f,CentreDeg);
             const float Pop=1.f+.06f*H;
             const float TopY=float(Node.Y)-8.f*U*SectorScale;
+            const int32 Draft=StatBar.IsValid()?StatBar->StagedPoints(Stat):0;
+            const FString SubmittedText=FString::FromInt(FMath::Max(Confirmed,Each.Points-Draft));
+            const FString DraftText=Draft>0?FString::Printf(TEXT("+%d"),Draft):FString();
+            FSlateFontInfo PtsFont=Face(EFace::Figure,28.f*Pop*(1.f+.20f*ConfirmPulse),F);
             const FLinearColor GlyphInk=Tier>0?Gold:(bQuiet?LDRingPaint::Mix(Dim,Ice,H*.8f):Ice);
-            const FVector2D GlyphAt(float(Node.X)-15.f*U*SectorScale,TopY);
             const float GlyphSize=22.f*U*SectorScale*Pop;
+            FVector2D GlyphAt(float(Node.X)-15.f*U*SectorScale,TopY);
+            float TextX=float(Node.X)+14.f*U*SectorScale;
+            float DraftX=TextX;
+            if(Draft>0)
+            {
+                float SubmittedWidth=float(LDRingPaint::Measure(SubmittedText,PtsFont).X);
+                float DraftWidth=float(LDRingPaint::Measure(DraftText,PtsFont).X);
+                const float MaxTextWidth=78.f*U*SectorScale;
+                if(SubmittedWidth+DraftWidth>MaxTextWidth)
+                {
+                    PtsFont.Size*=MaxTextWidth/(SubmittedWidth+DraftWidth);
+                    SubmittedWidth=float(LDRingPaint::Measure(SubmittedText,PtsFont).X);
+                    DraftWidth=float(LDRingPaint::Measure(DraftText,PtsFont).X);
+                }
+                const float Gap=6.f*U*SectorScale;
+                const float Left=float(Node.X)-(GlyphSize+Gap+SubmittedWidth+DraftWidth)*.5f;
+                GlyphAt.X=Left+GlyphSize*.5f;
+                TextX=Left+GlyphSize+Gap;
+                DraftX=TextX+SubmittedWidth;
+            }
             PaintStatGlyph(P,Each.Id,Stat,GlyphAt+FVector2D(0.,1.3f*U),GlyphSize,FLinearColor(0.f,0.f,0.f,.55f));
             PaintStatGlyph(P,Each.Id,Stat,GlyphAt,GlyphSize,GlyphInk);
 
-            const FSlateFontInfo PtsFont=Face(EFace::Figure,28.f*Pop*(1.f+.20f*ConfirmPulse),F);
-            const FLinearColor PtsInk=bInFlight?Ember:bTopTier?Gold:bQuiet?LDRingPaint::Mix(Dim,Ice,H*.8f):Ice;
-            Lit(FString::FromInt(DisplayPts),FVector2D(float(Node.X)+14.f*U*SectorScale,TopY),PtsFont,PtsInk,FVector2D(.5,.5));
+            const FLinearColor PtsInk=bTopTier?Gold:bQuiet?LDRingPaint::Mix(Dim,Ice,H*.8f):Ice;
+            Lit(SubmittedText,FVector2D(TextX,TopY),PtsFont,PtsInk,FVector2D(Draft>0?0.:.5,.5));
+            if(Draft>0){Lit(DraftText,FVector2D(DraftX,TopY),PtsFont,Ember,FVector2D(0.,.5));}
             Lit(Each.Name,FVector2D(float(Node.X),float(Node.Y)+17.f*U*SectorScale),Face(EFace::Regular,13.5f,F),
                 LDRingPaint::Mix(Mist,Ice,H).CopyWithNewOpacity(FMath::Lerp(.82f,1.f,H)),FVector2D(.5,.5));
         }

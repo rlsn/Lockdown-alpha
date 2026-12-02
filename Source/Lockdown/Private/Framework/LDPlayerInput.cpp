@@ -107,6 +107,7 @@ bool ALDPlayerController::CanCameraCommand() const
 
 void ALDPlayerController::ReleaseLocalInput()
 {
+    if(HUDUI&&HUDUI->Workshop){HUDUI->Workshop->FinishStatAllocation(false);}
     StaleKeys.Reset();
     for (const FKey& Mouse : {EKeys::LeftMouseButton,EKeys::RightMouseButton})
     { if (LDPlayerInputDetail::PhysicalDown(this,Mouse)) { StaleKeys.Add(Mouse); } }
@@ -338,6 +339,11 @@ void ALDPlayerController::V05Zoom(const FInputActionValue& Value)
 
 bool ALDPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+    if(Params.Event==IE_Released&&HUDUI&&HUDUI->Workshop&&Params.Key==BindingKey(TEXT("Details")))
+    {
+        ULDWorkshop* Workshop=HUDUI->Workshop;
+        Workshop->FinishStatAllocation(!IsWorldInputSuppressed()&&!Workshop->IsOpen());
+    }
     if (Params.Event == IE_Pressed && !IsFrontend() && !bControlsSuppressed && !IsWorldInputCaptured())
     {
         const bool bAlt = IsInputKeyDown(EKeys::LeftAlt) || IsInputKeyDown(EKeys::RightAlt);

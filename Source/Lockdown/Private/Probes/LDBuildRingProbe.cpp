@@ -213,12 +213,22 @@ public:
                 FShot& Field=Plan.AddDefaulted_GetRef();Field.Name=TEXT("Page_Field_1920x1080.png");
                 Field.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.PinRing(false);};
                 FShot& Rows=Plan.AddDefaulted_GetRef();Rows.Name=TEXT("Page_Field_Stats_1920x1080.png");
-                // The held ring key, with a wedge hovered.
-                Rows.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.PinRing(true);Page.PinHover(ULDWorkshop::EHit::Stat,INDEX_NONE,2);};
+                // Show a staged point alongside the points already submitted on the hovered wedge.
+                Rows.Setup=[this](ALDPlayerController& Owner,ULDWorkshop& Page)
+                {
+                    Page.PinRing(true);Page.PinHover(ULDWorkshop::EHit::Stat,INDEX_NONE,2);
+                    Check(Owner.HUDUI&&Owner.HUDUI->StatBar&&Owner.HUDUI->StatBar->StageAllocation(2,1),
+                        TEXT("The radial menu has one drafted point alongside its submitted points"));
+                };
                 FShot& Rows720=Plan.AddDefaulted_GetRef();Rows720.Name=TEXT("Page_Field_Stats_1280x720.png");Rows720.Width=1280;Rows720.Height=720;
                 FShot& Closed=Plan.AddDefaulted_GetRef();Closed.Name=TEXT("Page_Field_NoOpen_1920x1080.png");
                 // The Workshop key on the field opens nothing (a toast says why).
-                Closed.Setup=[](ALDPlayerController& Owner,ULDWorkshop& Page){Page.PinRing(false);Page.PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);if(Owner.HUDUI){Owner.HUDUI->ToggleWorkshop();}};
+                Closed.Setup=[](ALDPlayerController& Owner,ULDWorkshop& Page)
+                {
+                    Page.FinishStatAllocation(false);
+                    Page.PinRing(false);Page.PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
+                    if(Owner.HUDUI){Owner.HUDUI->ToggleWorkshop();}
+                };
             }
             return true;
         }
