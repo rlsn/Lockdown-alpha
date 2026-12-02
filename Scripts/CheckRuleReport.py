@@ -424,6 +424,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.HUDContentParameters",
         "Lockdown.Rules.HUDCardText",
         "Lockdown.Rules.HUDCardFaces",
+        "Lockdown.Rules.HUDCardFormula",
         "Lockdown.Rules.HUDStatWheel",
         "Lockdown.Rules.HUDPaintOpacity",
         "Lockdown.Rules.HUDBuildGate",

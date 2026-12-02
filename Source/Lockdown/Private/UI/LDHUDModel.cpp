@@ -3036,7 +3036,7 @@ FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card
     if(!Needs.IsEmpty()){Parts.Add(TEXT("需要 ")+Needs);}
     return FString::Join(Parts,TEXT(" · "));
 }
-LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,bool bNonAttack)
+LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,const FLDDemoTargetDefinition* NonAttack)
 {
     FCardFormula Out;
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
@@ -3044,9 +3044,10 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
     FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;
     FLDDemoAbilityValues Grown;
     if(!LDSkillGrowth::GrowValues(Values,Content->Parameters.SkillGrowthPerLevelBp,Stats.Level,Grown)){return Out;}
-    // On a 非攻击 skill the card's damage rows are zeroed as the server does (ApplyNonAttack), so they show no number.
+    // On a 非攻击 skill the server's terms as CraftTerms applies them: the damage rows zeroed (no number shown), then the
+    // delivery's compensation (a Self skill's shield and heal gain ...).
     bool bDamageOff=false;
-    if(bNonAttack)
+    if(NonAttack)
     {
         for(const FLDDemoEffectDefinition& Effect:Grown.Effects)
         {
@@ -3054,6 +3055,11 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             bDamageOff|=Op==ELDDemoEffectOp::Damage||Op==ELDDemoEffectOp::ZoneDamage||Op==ELDDemoEffectOp::HpDamage||Op==ELDDemoEffectOp::Bleed;
         }
         LDSkillCraft::ApplyNonAttack(Content->Parameters.NonAttack,Grown);
+        FLDSkillPassiveTerms Passives;
+        LDSkillCraft::AddNonAttack(Content->Parameters.NonAttack,NonAttack->Mode,Passives);
+        FLDDemoTargetDefinition Target=*NonAttack;
+        TOptional<FLDDemoEffectDefinition> NoPull;
+        LDSkillCraft::ApplyPassives(Passives,Target,Grown,NoPull);
     }
     const int64 N=FMath::Max(1,Copies);
     const auto Term=[](int64 RatioBp,int64 StatP2){return RatioBp>0&&StatP2>0?StatP2/10000*RatioBp+StatP2%10000*RatioBp/10000:int64(0);};

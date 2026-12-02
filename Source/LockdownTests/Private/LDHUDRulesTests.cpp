@@ -980,6 +980,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     LDHUD::FCardStats L1;L1.Level=1;L1.ADP2=10000;L1.APP2=10000;L1.MaxHPP2=100000;L1.BonusMaxHPP2=0;L1.ResistP2=0;
     LDHUD::FCardStats L10=L1;L10.Level=10;
     const auto Whole=[](int64 P2){return FString::Printf(TEXT("%lld"),(P2+50)/100);};
+    FLDDemoTargetDefinition SelfTarget;SelfTarget.Mode=ELDDemoTargetMode::Self;
     const auto Find=[&](TFunctionRef<bool(const FLDDemoEffectDefinition&)> Match,const FLDDemoCardDefinition*& Card)
     {
         for(const FLDDemoCardDefinition& Each:Content.Cards)
@@ -1021,7 +1022,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             const FString TwoLine=Line(Two,TEXT("流血总伤害 "));
             TestTrue(At+TEXT(": two copies add: ")+TwoLine,TwoLine.StartsWith(FString(TEXT("流血总伤害 "))+Whole(2*Total)+TEXT(" = ")));
             TestTrue(At+TEXT(": two copies say ×2 in effect"),Two.Stack.Contains(TEXT("×2"))&&Two.Stack.Contains(TEXT("生效中")));
-            const LDHUD::FCardFormula Off=LDHUD::CardFormula(&Content,Id,Stats,2,true);
+            const LDHUD::FCardFormula Off=LDHUD::CardFormula(&Content,Id,Stats,2,&SelfTarget);
             TestTrue(At+TEXT(": a 非攻击 place shows no bleed number"),Line(Off,TEXT("流血总伤害")).IsEmpty());
             TestTrue(At+TEXT(": a 非攻击 place says the damage does not apply"),
                 Off.Lines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("伤害不生效"));})&&!Off.Stack.Contains(TEXT("生效中")));
@@ -1045,6 +1046,16 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             TestTrue(FString::Printf(TEXT("%d copies: the cap is the max-HP share: %s"),Copies,*Text),
                 Text.Contains(FString(TEXT("上限 "))+Whole(CapP2)+TEXT(" = "))&&Text.Contains(TEXT("(1000)")));
         }
+    }
+    // A 非攻击 Self skill's compensation reaches a shield card's number, as CraftTerms applies it.
+    const FLDDemoCardDefinition* GuardCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::Shield&&(E.BaseP2>0||E.APRatioBp>0);},GuardCard);
+    if(GuardCard&&Content.Parameters.NonAttack.SelfGainBp>0)
+    {
+        const FName Id(*GuardCard->Id);
+        const FString Attack=Line(LDHUD::CardFormula(&Content,Id,L1,1),TEXT("护盾 "));
+        const FString Quiet=Line(LDHUD::CardFormula(&Content,Id,L1,1,&SelfTarget),TEXT("护盾 "));
+        TestTrue(TEXT("A 非攻击 Self place raises the shield number: ")+Attack+TEXT(" / ")+Quiet,!Quiet.IsEmpty()&&Quiet!=Attack);
     }
     // Burn: the layers a cast lays, added by copies.
     const FLDDemoCardDefinition* BurnCard=nullptr;

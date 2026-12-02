@@ -2139,6 +2139,13 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
 {
     FInfo Out;
     const FLDDemoContentDefinitions* Content=Latest.Content;
+    // The delivery target of a 非攻击 row (null on an attack row or no skill), for the card formulas' 非攻击 terms.
+    const auto NonAttackOf=[&](int32 HostIndex)->const FLDDemoTargetDefinition*
+    {
+        if(!Content||!Ring.Hosts.IsValidIndex(HostIndex)||!Ring.Hosts[HostIndex].bNonAttack){return nullptr;}
+        const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Ring.Hosts[HostIndex].Active);
+        return Crafted?&Crafted->Target:nullptr;
+    };
     // A card: its sentence's parts as gain lines, the costs it adds on its suggested row, the row and the changed numbers.
     const auto CardInfo=[&](FName Definition,int32 TargetHost,const FString& Target)
     {
@@ -2158,8 +2165,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             for(const FCard& Held:Ring.Hosts[TargetHost].Cards){Copies+=Held.Definition==Definition?Held.Copies:0;}
         }
-        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,
-            Ring.Hosts.IsValidIndex(TargetHost)&&Ring.Hosts[TargetHost].bNonAttack);
+        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(TargetHost));
         Out.Formula=Formula.Lines;
         if(Copies>1){Out.Stack=FString::Printf(TEXT("装上后叠加 ×%d"),Copies)+(Formula.Lines.IsEmpty()?FString():FString(TEXT("：上面的数值已按份数相加")));}
         const LDHUD::FCraftSlotPreview* Row=PreviewOn(Definition,TargetHost);
@@ -2205,7 +2211,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             Out.Body=Face0.SentencePlain;
             int32 Badge=INDEX_NONE;FString Line;
             if(LiveOf(Card,Badge,Line)){Out.Extra=Line;}
-            const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Card.Definition,Latest.Stats,Card.Copies,Ring.Hosts[Hit.Host].bNonAttack);
+            const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Card.Definition,Latest.Stats,Card.Copies,NonAttackOf(Hit.Host));
             Out.Formula=Formula.Lines;Out.Stack=Formula.Stack;
         }
         break;
