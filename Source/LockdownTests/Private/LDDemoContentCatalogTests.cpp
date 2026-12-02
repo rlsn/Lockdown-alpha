@@ -1430,8 +1430,8 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         && Forms[int32(ELDCardForm::Body)] == 24 && Forms[int32(ELDCardForm::Medal)] == 0 && Forms[int32(ELDCardForm::Build)] == 81);
     TestTrue(TEXT("Every card type has cards"), Algo::AllOf(Types, [](int32 Count) { return Count > 0; }));
     const FLDDemoCardParameters& Cards = Definitions.Parameters.Cards;
-    TestTrue(TEXT("Capacity 6 plus one per three levels, three-card offers, three free rerolls plus one per rest"),
-        Cards.CapacityBase == 6 && Cards.LevelsPerSlot == 2 && Cards.OfferSize == 3 && Cards.FreeRerolls == 3
+    TestTrue(TEXT("Capacity 6 plus one per level, three-card offers, three free rerolls plus one per rest"),
+        Cards.CapacityBase == 6 && Cards.LevelsPerSlot == 1 &&Cards.OfferSize == 3 && Cards.FreeRerolls == 3
         && Cards.RerollsPerRest == 1 && Cards.VocabWeightBp == 12000);
     TestTrue(TEXT("The chain guard is read"), Definitions.Parameters.ChainMaxDepth > 0 && Definitions.Parameters.ChainMaxEffectsPerStep > 0);
     const FLDDemoCardDefinition* Missing = nullptr;

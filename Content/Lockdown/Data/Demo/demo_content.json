@@ -8547,7 +8547,7 @@
       "ms": 5000,
       "unit": "ms"
     },
-    "CARDS.LevelsPerSlot": 2,
+    "CARDS.LevelsPerSlot": 1,
     "CARDS.OfferEveryLevels": 2,
     "CARDS.OfferSize": 3,
     "CARDS.RerollsPerRest": 1,

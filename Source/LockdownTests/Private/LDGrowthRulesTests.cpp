@@ -2656,11 +2656,11 @@ bool FLDGrowthCardsCapacityTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
-    // 6 slots at levels 1-2, then one more every two levels: 13 at level 16.
-    bool bGood = TestTrue(TEXT("Capacity 6 / 6 / 7 / 9 / 12 / 13 at levels 1 / 2 / 3 / 7 / 13 / 16"),
-        LDProgression::CardCapacity(Content.Parameters, 1) == 6 && LDProgression::CardCapacity(Content.Parameters, 2) == 6
-        && LDProgression::CardCapacity(Content.Parameters, 3) == 7 && LDProgression::CardCapacity(Content.Parameters, 7) == 9
-        && LDProgression::CardCapacity(Content.Parameters, 13) == 12 && LDProgression::CardCapacity(Content.Parameters, 16) == 13);
+    // 6 slots at level 1, then one more every level: 21 at level 16.
+    bool bGood = TestTrue(TEXT("Capacity 6 / 7 / 8 / 12 / 18 / 21 at levels 1 / 2 / 3 / 7 / 13 / 16"),
+        LDProgression::CardCapacity(Content.Parameters, 1) == 6 && LDProgression::CardCapacity(Content.Parameters, 2) == 7
+        && LDProgression::CardCapacity(Content.Parameters, 3) == 8 && LDProgression::CardCapacity(Content.Parameters, 7) == 12
+        && LDProgression::CardCapacity(Content.Parameters, 13) == 18 && LDProgression::CardCapacity(Content.Parameters, 16) == 21);
     FLDGrowthBuild Build = Learned(Content, 1);
     FLDCardTarget OnBody;
     OnBody.Kind = ELDCardTargetKind::Body;
@@ -2692,8 +2692,8 @@ bool FLDGrowthCardsCapacityTest::RunTest(const FString& Parameters)
     Over.FindCard(7)->Target = OnBody;
     bGood &= GrowthTestReason(*this, TEXT("A stored build past its capacity is invalid"), LDProgression::ValidateBuild(Content, Over),
         ELDGrowthReason::DataInvalid);
-    Over.Level = 4;
-    bGood &= GrowthTestReason(*this, TEXT("Level 4 holds seven"), LDProgression::ValidateBuild(Content, Over), ELDGrowthReason::None);
+    Over.Level = 2;
+    bGood &= GrowthTestReason(*this, TEXT("Level 2 holds seven"), LDProgression::ValidateBuild(Content, Over), ELDGrowthReason::None);
     return bGood;
 }
 
