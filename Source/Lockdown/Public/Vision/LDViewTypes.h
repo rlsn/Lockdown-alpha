@@ -31,7 +31,8 @@ namespace LDObservation
     // 28 adds a unit's cue flags (C-09 commit tell, the C-10 prototype guard) and the observer's own prototype flags.
     // 29 adds the public auto-empower ready mark (EmpowerReady) to the momentum group.
     // 30 adds a Cast cue's public composition (ActionCast) and the elements of each visible Q/W/E.
-    constexpr uint32 Schema = 31;
+    // 32 adds the creation cues (a record's Cue, a CreationBurst look), a unit's EventCue and the Threaded hit flag.
+    constexpr uint32 Schema = 32;
     // A ground state's wire size (LDViewTypes.cpp SerializeObservedGround): SC-07 registers MaxGroundStates of them per frame.
     constexpr int32 GroundStateWireBytes = 16;
     // The public momentum bar of a visible contender: 0..MomentumBarFull (never the exact value).
@@ -41,9 +42,19 @@ namespace LDObservation
     constexpr uint16 RecentHitWindowMs = 300;
     // A visible reaction's name floats over its target while its cue is this young (spec §12).
     constexpr uint16 RecentReactionWindowMs = 1000;
-    // Swapped: the hit traded the struck body's place with its caster's (a swap module).
-    enum EHitFlags : uint8 { Critical = 1, ShieldAbsorbed = 2, ShieldBroken = 4, Parried = 64, Swapped = 128 };
-    constexpr uint8 HitFlagsMask = Critical | ShieldAbsorbed | ShieldBroken | Parried | Swapped;
+    // Swapped: the hit traded the struck body's place with its caster's (a swap module). Threaded: the hit came from the body
+    // crossing a tape or a link line. 8 is the owner receipt's LDCombatCues::DealtLethal; 32 is a hole.
+    enum EHitFlags : uint8 { Critical = 1, ShieldAbsorbed = 2, ShieldBroken = 4, Threaded = 16, Parried = 64, Swapped = 128 };
+    constexpr uint8 HitFlagsMask = Critical | ShieldAbsorbed | ShieldBroken | Threaded | Parried | Swapped;
+    // FLDObservedProjectileView::Cue, what just happened to an own creation (a bag, a trap, a tape, a zone): moved by a pull, a
+    // swap, a tether, a relocation or a fan (CueFromCm where it was); turned back by a reflect stance; stuck to a body; struck by
+    // a chain bounce (CueFromCm the bounce's previous point). Each shows for RecentHitWindowMs.
+    enum ECreationCue : uint8 { CueMoved = 1, CueRebound = 2, CueAttached = 3, CueZapped = 4 };
+    constexpr uint8 MaxCreationCue = CueZapped;
+    // FLDObservedUnitView::EventCue, a body event without a hit: turned back by a reflect stance; claimed by an attaching
+    // release. Each shows for RecentHitWindowMs.
+    enum EBodyEvent : uint8 { EventRebound = 1, EventAttached = 2 };
+    constexpr uint8 MaxBodyEvent = EventAttached;
     // Square display cells sampled over the native ground bounds with padding as needed. Low bit first.
     constexpr int32 CoverageWidth = 512;
     constexpr int32 CoverageHeight = 320;
@@ -108,7 +119,9 @@ UENUM() enum class ELDObservedProjectileLook : uint8
     // #345: piercing fist-wind wave, collectible slipper drop, elastic cordon tape and shield shard burst (23 is retired).
     FistWind = 20, SlipperDrop = 21, CordonTape = 22, ShardBurst = 24,
     // A release area of a chilling or rotting hit.
-    AreaChill = 25, AreaRot = 26
+    AreaChill = 25, AreaRot = 26,
+    // A bag or a trap going off, for a moment at its point (RadiusCm = its blast, Elements = its release's).
+    CreationBurst = 27
 };
 // Spec §8.3 ground-state footprints: a circle, D10's band (ExtentCm = half length) or N1's sector (ExtentCm = angle).
 UENUM() enum class ELDObservedGroundShape : uint8 { Circle = 0, Band = 1, Sector = 2 };
@@ -214,6 +227,9 @@ struct FLDObservedUnitView
     UPROPERTY() uint8 RecentReactionElement = 0;
     // LDObservation::ECueFlags.
     UPROPERTY() uint8 CueFlags = 0;
+    // LDObservation::EBodyEvent and 1 + its age; 0 = none within the window.
+    UPROPERTY() uint8 EventCue = 0;
+    UPROPERTY() uint16 EventCueAgePlusOneMs = 0;
     UPROPERTY() TArray<FLDObservedStatus> Statuses;
     UPROPERTY() FLDObservedActivesView Actives;
 };
@@ -263,6 +279,10 @@ struct FLDObservedProjectileView
     UPROPERTY() uint32 WarningRemainingMs = 0; // time to the authoritative landing/first pulse; 0 when no warning is pending
     // A crafted flight's elements (LDObservation::MainElementOf packing); 0 for every other look.
     UPROPERTY() uint8 Elements = 0;
+    // LDObservation::ECreationCue and 1 + its age; 0 = none within the window. CueFromCm: where a move or a bounce came from.
+    UPROPERTY() uint8 Cue = 0;
+    UPROPERTY() uint16 CueAgePlusOneMs = 0;
+    UPROPERTY() FVector_NetQuantize10 CueFromCm = FVector::ZeroVector;
 };
 
 // Spec §8.3/§14: one public ground state in sight: its kind (ELDGroundStateKind 1..6), footprint, owner's seat and remaining
@@ -402,6 +422,9 @@ struct FLDObservedPublicFacts
     uint8 LastReactionElement = 0;
     // LDObservation::ECueFlags of this body now.
     uint8 CueFlags = 0;
+    // The last LDObservation::EBodyEvent within RecentHitWindowMs, and when.
+    uint8 EventCue = 0;
+    int64 EventCueAtMs = 0;
 };
 
 // Server-only public fact of one live ground state (ALDCombatDirector::ReadObservedGround). Never serialized.
@@ -434,6 +457,10 @@ struct FLDObservedProjectileFact
     float LengthCm = 0;
     uint32 WarningRemainingMs = 0;
     uint8 Elements = 0;
+    // LDObservation::ECreationCue within RecentHitWindowMs, 1 + its age and where it came from (0 = none).
+    uint8 Cue = 0;
+    uint16 CueAgePlusOneMs = 0;
+    FVector CueFromCm = FVector::ZeroVector;
 };
 
 USTRUCT()

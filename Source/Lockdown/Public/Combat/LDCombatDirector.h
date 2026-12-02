@@ -123,6 +123,8 @@ struct FLDCombatCastLedger
     }
     // zone_attach: the first body that touched one of the release's creations, its owner too (they ride it).
     FLDCombatBodyRef AttachTo;
+    // When the creations were first seen riding it (their public Attached cue); -1 before.
+    int64 AttachCuedAtMs=-1;
     // shield_store: the release's hit payload went into the shield it granted instead of its delivery.
     bool bStored=false;
 };
@@ -844,6 +846,8 @@ struct FLDCombatHit
     // A settle derived from the release's payload by a carrier it left (a fan, tether, link line, stored shield, tab, creation
     // burst): never a native direct hit, so it starts no derived settle, rider, refund or momentum of its own.
     bool bDerived=false;
+    // The body took it crossing a tape or a link line (its public LDObservation::Threaded hit flag).
+    bool bThreaded=false;
     bool CarriesElement(ELDCombatElement Element) const
     {
         return (NativeElements & LDCombatElements::Bit(Element))!=0
@@ -1607,7 +1611,7 @@ private:
     int64 BlinkUntilMs(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
     bool BlinkSpot(const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot, FVector& OutSpot, double& OutStandOff) const;
     // zone_attach: moves every attached zone under its rider before the zones settle this step.
-    bool FollowAttachedCreations(FString& Error);
+    bool FollowAttachedCreations(int64 NowMs, FString& Error);
     void LinkSegments(TArray<FLDCombatLinkSegment>& Out) const;
     void DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs);
     // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.
@@ -2113,8 +2117,20 @@ private:
         FVector FootCm=FVector::ZeroVector;
         double RadiusCm=260;
         int64 ExpiresAtMs=0;
+        // A bag or a trap going off (the CreationBurst look), with its release's elements.
+        bool bCreation=false;
+        uint8 Elements=0;
     };
     TArray<FLDCombatShardBurst> ShardBursts;
+    // What just happened to an own creation (LDObservation::ECreationCue), by the observed key of its record, shown for
+    // LDObservation::RecentHitWindowMs; FromCm where a move or a chain bounce came from.
+    struct FLDCombatCreationCue { uint8 Cue=0; int64 AtMs=0; FVector FromCm=FVector::ZeroVector; };
+    TMap<FGuid,FLDCombatCreationCue> CreationCues;
+    void CueCreation(const FGuid& Key, uint8 Cue, const FVector& FromCm, int64 NowMs);
+    // A body event without a hit (LDObservation::EBodyEvent) on the body's public cue.
+    void CueBody(FLDBodyCombatState& Body, uint8 Event, int64 NowMs);
+    // A bag's or a trap's blast, shown for a moment at its point; a cue its record just had (a chain bounce) carries on to it.
+    void BurstCreation(const FGuid& CreationKey, const FLDCombatHit& Payload, const FVector& At, double RadiusCm, int64 NowMs);
     TArray<FLDMonsterStrike> MonsterStrikes;
     // Creation order of zones and traps.
     uint64 NextAreaSerial=0;

@@ -386,10 +386,19 @@ bool ALDCombatDirector::RelocateNewestGround(const FLDBodyCombatState& GroundOwn
     const TCHAR* What=Ground ? TEXT("ground") : Zone ? TEXT("zone") : Trap ? TEXT("trap") : Placed ? TEXT("bag") : nullptr;
     if (!What) { return true; }
     if (Ground) { Ground->CentreCm=Foot; Ground->bRelocated=true; ++Ground->Version; }
-    if (Zone) { Zone->CentreCm=Foot; Zone->bRelocated=true; }
-    if (Trap) { Trap->CentreCm=Foot; Trap->bRelocated=true; }
+    if (Zone)
+    {
+        CueCreation(Zone->ObservedKey.IsValid() ? Zone->ObservedKey : Zone->EffectId,LDObservation::CueMoved,Zone->CentreCm,NowMs);
+        Zone->CentreCm=Foot; Zone->bRelocated=true;
+    }
+    if (Trap)
+    {
+        CueCreation(Trap->ObservedKey.IsValid() ? Trap->ObservedKey : Trap->Payload.EffectId,LDObservation::CueMoved,Trap->CentreCm,NowMs);
+        Trap->CentreCm=Foot; Trap->bRelocated=true;
+    }
     if (Placed)
     {
+        CueCreation(Placed->ObservedKey,LDObservation::CueMoved,Placed->CentreCm,NowMs);
         Placed->CentreCm=Foot;
         Placed->SlideLeftCm=0;
         Placed->bRelocated=true;

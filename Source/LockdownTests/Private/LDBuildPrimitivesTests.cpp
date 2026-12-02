@@ -362,7 +362,7 @@ struct FLDBuildPrimitivesAccess
         }
         Driver.PendingHits.Reset(); Driver.Projectiles.Reset(); Driver.Zones.Reset(); Driver.ContactMotion.Reset();
         Driver.Bags.Reset(); Driver.Tapes.Reset(); Driver.Tethers.Reset(); Driver.Leaps.Reset(); Driver.GroundEffects.Reset();
-        Driver.ShardBursts.Reset(); Driver.AutoRecasts.Reset(); Driver.Fogs.Reset(); Driver.Chains.Reset();
+        Driver.ShardBursts.Reset(); Driver.CreationCues.Reset(); Driver.AutoRecasts.Reset(); Driver.Fogs.Reset(); Driver.Chains.Reset();
         Driver.GroundStates.Reset(); Driver.ReactionFacts.Reset(); Driver.PendingDeaths.Reset(); Driver.PendingContacts.Reset();
         Driver.MonsterStrikes.Reset();
     }
@@ -370,8 +370,15 @@ struct FLDBuildPrimitivesAccess
     static int32 Placed(const ALDCombatDirector& Driver)
     {
         return Driver.Projectiles.Num() + Driver.Zones.Num() + Driver.Bags.Num() + Driver.Tapes.Num() + Driver.Tethers.Num()
-            + Driver.Leaps.Num() + Driver.GroundEffects.Num() + Driver.GroundStates.Num() + Driver.Fogs.Num() + Driver.ShardBursts.Num();
+            + Driver.Leaps.Num() + Driver.GroundEffects.Num() + Driver.GroundStates.Num() + Driver.Fogs.Num()
+            + Driver.ShardBursts.FilterByPredicate([](const ALDCombatDirector::FLDCombatShardBurst& Burst) { return !Burst.bCreation; }).Num();
     }
+    // The public cues of creations (LDObservation::ECreationCue) and the blasts shown for bags and traps.
+    static auto& CreationCues(ALDCombatDirector& Driver) { return Driver.CreationCues; }
+    static int32 CreationBursts(const ALDCombatDirector& Driver)
+    { return Driver.ShardBursts.FilterByPredicate([](const ALDCombatDirector::FLDCombatShardBurst& Burst) { return Burst.bCreation; }).Num(); }
+    static bool ObservedProjectiles(const ALDCombatDirector& Driver, TArray<FLDObservedProjectileFact>& Out, FString& Error)
+    { return Driver.ReadObservedProjectiles(Out, Error); }
     static void ObservedStatuses(const ALDCombatDirector& Driver, const ALDCharacter& Actor, const FLDBodyCombatState& Body, int64 NowMs,
         TArray<FLDObservedStatus>& Out)
     {
@@ -5247,6 +5254,7 @@ bool FLDCombatLibraryTapeTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The crossing settles: ") + Error, Step(1100))) { return false; }
     bGood &= TestFalse(TEXT("Crossing the tape stuns"), F.Body(Walker).Stuns.IsEmpty());
     bGood &= TestFalse(TEXT("and slows"), F.Body(Walker).Slows.IsEmpty());
+    bGood &= TestTrue(TEXT("The trip shows as a threaded hit"), (F.Body(Walker).Cues.LastHitFlags & LDObservation::Threaded) != 0);
     F.Body(Walker).Stuns.Reset();
     F.Place(Walker, 0, 0);
     if (!TestTrue(TEXT("The return settles: ") + Error, Step(1200))) { return false; }
@@ -5671,6 +5679,16 @@ bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
         && FVector::Dist2D(Bags[0].CentreCm, Start) < 1. && Ledger->bSwapped);
     bGood &= TestTrue(TEXT("tether: the release ties the bag"), Ledger->bTethered && FAccess::Tethers(*F.Driver).Num() == 1
         && FAccess::Tethers(*F.Driver)[0].BagKey == Bags[0].ObservedKey);
+    {
+        const auto* Moved = FAccess::CreationCues(*F.Driver).Find(Bags[0].ObservedKey);
+        bGood &= TestTrue(TEXT("cue: the swapped bag's record shows a move from where it stood"), Moved
+            && Moved->Cue == LDObservation::CueMoved && FVector::Dist2D(Moved->FromCm, Start + FVector(400, 0, 0)) < 1.);
+        TArray<FLDObservedProjectileFact> Facts;
+        FAccess::SetNow(*F.Mode, 1050);
+        bGood &= TestTrue(TEXT("cue: the bag's public record carries it: ") + Error, FAccess::ObservedProjectiles(*F.Driver, Facts, Error)
+            && Facts.ContainsByPredicate([&Bags](const FLDObservedProjectileFact& Fact)
+            { return Fact.Key == Bags[0].ObservedKey && Fact.Cue == LDObservation::CueMoved && Fact.CueAgePlusOneMs >= 1; }));
+    }
 
     // chain_bounce: an own bag nearer than any enemy takes the jump and goes off.
     Bags.Reset();
@@ -5688,6 +5706,20 @@ bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
         && FAccess::AdvanceElements(*F.Driver, 1100, Error))) { return false; }
     bGood &= TestTrue(TEXT("chain_bounce: the bolt jumps to the own bag and sets it off"), Bags[0].HpP2 == 0
         && !FAccess::PendingHits(*F.Driver).ContainsByPredicate([&Enemy](const FLDCombatHit& Row) { return Row.Target == Enemy; }));
+    {
+        const FGuid BagKey = Bags[0].ObservedKey;
+        const auto* Zapped = FAccess::CreationCues(*F.Driver).Find(BagKey);
+        bGood &= TestTrue(FString::Printf(TEXT("cue: the bag's record shows the bounce from the bolt's last point (cue %d from %s, start %s)"),
+            Zapped ? int32(Zapped->Cue) : -1, Zapped ? *Zapped->FromCm.ToCompactString() : TEXT("-"), *Start.ToCompactString()),
+            Zapped && Zapped->Cue == LDObservation::CueZapped && FVector::Dist2D(Zapped->FromCm, Start) < 1.);
+        if (!TestTrue(TEXT("The bag blows: ") + Error, FAccess::AdvanceBags(*F.Driver, 1100, Error))) { return false; }
+        TArray<FLDObservedProjectileFact> Facts;
+        FAccess::SetNow(*F.Mode, 1150);
+        bGood &= TestTrue(TEXT("cue: the blast is a public CreationBurst carrying the bounce: ") + Error,
+            FAccess::CreationBursts(*F.Driver) == 1 && FAccess::ObservedProjectiles(*F.Driver, Facts, Error)
+            && Facts.ContainsByPredicate([](const FLDObservedProjectileFact& Fact)
+            { return Fact.Look == ELDObservedProjectileLook::CreationBurst && Fact.Cue == LDObservation::CueZapped; }));
+    }
 
     // demolish and pull on own traps.
     TArray<FLDCombatGroundEffect>& Ground = FAccess::Ground(*F.Driver);

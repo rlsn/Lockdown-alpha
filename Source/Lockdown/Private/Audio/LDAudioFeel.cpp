@@ -152,3 +152,54 @@ void LDAudioFeel::Confirm(const UObject& Context, uint8 HitFlags, float Volume)
     default: Audio->Play(ELDAudioCue::SelfDealtAccent, Volume); break;
     }
 }
+
+void LDAudioFeel::CreationBurst(const UObject& Context, bool bOwn, uint8 Elements, const FVector& At)
+{
+    ULDAudioSubsystem* Audio = AudioOf(Context);
+    if (!Audio) { return; }
+    // A creation stands somewhere in the world, so even the own one sounds where it is. The blast is the low, long finisher;
+    // its element's hit names what went off (chill and rot have no hit of their own and take the magic one).
+    const float Gain = bOwn ? 1.f : OtherDangerGain;
+    Audio->PlayAt(ELDAudioCue::HitFinisher, At, Gain);
+    const ELDAudioCue Layer = [Elements]
+    {
+        switch (static_cast<ELDCombatElement>(LDObservation::MainElementOf(Elements)))
+        {
+        case ELDCombatElement::Fire: return ELDAudioCue::HitFire;
+        case ELDCombatElement::Water: return ELDAudioCue::HitWater;
+        case ELDCombatElement::Shock: return ELDAudioCue::HitElectric;
+        case ELDCombatElement::Chill:
+        case ELDCombatElement::Rot: return ELDAudioCue::HitMagic;
+        default: return ELDAudioCue::None;
+        }
+    }();
+    if (Layer != ELDAudioCue::None) { Audio->PlayAt(Layer, At, Gain * .7f); }
+}
+
+void LDAudioFeel::CreationCue(const UObject& Context, bool bOwn, uint8 Cue, const FVector& At)
+{
+    ULDAudioSubsystem* Audio = AudioOf(Context);
+    if (!Audio) { return; }
+    const float Gain = bOwn ? 1.f : OtherGain;
+    switch (Cue)
+    {
+    case LDObservation::CueMoved: Audio->PlayAt(ELDAudioCue::SwingLight, At, Gain * .8f, .9f); break;
+    case LDObservation::CueRebound: Audio->PlayAt(ELDAudioCue::HitBasic, At, Gain); break;
+    case LDObservation::CueAttached: Audio->PlayAt(ELDAudioCue::HitMagic, At, Gain * .6f); break;
+    case LDObservation::CueZapped: Audio->PlayAt(ELDAudioCue::HitElectric, At, Gain); break;
+    default: break;
+    }
+}
+
+void LDAudioFeel::BodyEvent(const UObject& BodyContext, bool bOwnBody, uint8 Event, const FVector& At)
+{
+    ULDAudioSubsystem* Audio = AudioOf(BodyContext);
+    if (!Audio) { return; }
+    switch (Event)
+    {
+    // Turned back by a stance: the parry's ring for the own body, a plain blow for another.
+    case LDObservation::EventRebound: Body(*Audio, bOwnBody ? ELDAudioCue::SelfParry : ELDAudioCue::HitBasic, bOwnBody, At); break;
+    case LDObservation::EventAttached: Body(*Audio, ELDAudioCue::HitMagic, bOwnBody, At, .6f); break;
+    default: break;
+    }
+}

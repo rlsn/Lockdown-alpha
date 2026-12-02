@@ -151,9 +151,10 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
                 Trip.StunDurationMs=Line.StunMs;
                 Trip.SlowBp=Line.SlowBp;
                 Trip.SlowDurationMs=Line.SlowMs;
+                Trip.bThreaded=true;
                 PendingHits.Add(MoveTemp(Trip));
                 // The body that crossed takes the release's payload too (source inheritance, once per body).
-                if (Line.CastLedger) { QueueDerived(Line.CastLedger,ELDDemoEffectOp::Tape,Ref,10000,Foot); }
+                if (Line.CastLedger && QueueDerived(Line.CastLedger,ELDDemoEffectOp::Tape,Ref,10000,Foot)) { PendingHits.Last().bThreaded=true; }
                 UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAPE_TRIP t=%lld owner=%s victim=%s"),NowMs,*LDLog::Id(Line.SourceEntity),
                     *LDLog::Id(Ref.Victim.EntityId));
             }
@@ -275,6 +276,7 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_STANCE_REBOUND t=%lld holder=%s body=%s"),NowMs,*LDLog::Id(Stance.Value.Victim.EntityId),
                 *LDLog::Id(Pair.Value.Victim.EntityId));
             if (!Move->StartDemoDash(Out,Velocity.Size2D()*Seconds,Seconds,Error,true)) { return false; }
+            if (FLDBodyCombatState* Turned=FindBody({Pair.Value.Victim,Pair.Value.Identity})) { CueBody(*Turned,LDObservation::EventRebound,NowMs); }
         }
         for (FLDCombatBag& Slid : Bags)
         {
@@ -283,6 +285,7 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
                 || FVector::DotProduct(Slid.SlideDir,Face)>=0) { continue; }
             Slid.SlideDir=(Slid.SlideDir-2.*FVector::DotProduct(Slid.SlideDir,Face)*Face).GetSafeNormal2D();
             Slid.SlidePushed.Reset();
+            CueCreation(Slid.ObservedKey,LDObservation::CueRebound,Slid.CentreCm,NowMs);
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_STANCE_REBOUND t=%lld holder=%s bag=1"),NowMs,*LDLog::Id(Stance.Value.Victim.EntityId));
         }
     }

@@ -254,6 +254,11 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
         if (!HitBagsInCircle(Ground.CentreCm, Ground.RadiusCm, Ground.Payload, NowMs, Error)) { return false; }
         LDPropHits::Circle(*GetWorld(), Ground.CentreCm, Ground.RadiusCm, Ground.Payload,
             Ground.InnerRadiusCm, Ground.bTrap || Ground.OuterRatioBp>0);
+        if (Ground.bTrap)
+        {
+            BurstCreation(Ground.ObservedKey.IsValid() ? Ground.ObservedKey : Ground.Payload.EffectId, Ground.Payload, Ground.CentreCm,
+                Ground.RadiusCm, NowMs);
+        }
         if (Ground.bTrap && !CreationEnded(Ground.Payload, Ground.CentreCm, Error)) { return false; }
         GroundEffects.RemoveAt(Index);
     }

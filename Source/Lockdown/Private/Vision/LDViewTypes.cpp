@@ -171,7 +171,8 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
     Unit.FeetCm.NetSerialize(Ar, Map, bFeet);
     Ar << Unit.Facing << Cue << Unit.ActionCueAgeMs << Unit.ActionCueImpactDelayMs << HitLook
         << Unit.RecentHitAgePlusOneMs << Unit.RecentHitId << Unit.HitFlags << Unit.ActionAbility << Unit.ActionComboStep
-        << Unit.RecentReaction << Unit.RecentReactionAgePlusOneMs << Unit.RecentReactionElement << Unit.CueFlags;
+        << Unit.RecentReaction << Unit.RecentReactionAgePlusOneMs << Unit.RecentReactionElement << Unit.CueFlags << Unit.EventCue;
+    if (Unit.EventCue != 0) { Ar << Unit.EventCueAgePlusOneMs; }
     if (Unit.ActionAbility != 0)
     {
         Ar << Unit.ActionCast.Delivery << Unit.ActionCast.Elements << Unit.ActionCast.Ops << Unit.ActionCast.Threat << Unit.ActionCast.Tier
@@ -234,9 +235,15 @@ bool SerializeObservedProjectile(FArchive& Ar, UPackageMap* Map, FLDObservedProj
     Ar.SerializeBits(&Own,1);
     if(Ar.IsLoading()){Projectile.bOwn=Own!=0;}
     Ar << Projectile.Heading << Look << Projectile.RadiusCm << Projectile.InnerRadiusCm << Projectile.AngleDegrees << Projectile.LengthCm
-        << Projectile.WarningRemainingMs << Projectile.Elements;
+        << Projectile.WarningRemainingMs << Projectile.Elements << Projectile.Cue;
+    bool bFrom = true;
+    if (Projectile.Cue != 0)
+    {
+        Ar << Projectile.CueAgePlusOneMs;
+        Projectile.CueFromCm.NetSerialize(Ar, Map, bFrom);
+    }
     if (Ar.IsLoading()) { Projectile.Look = static_cast<ELDObservedProjectileLook>(Look); }
-    return bPosition && !Ar.IsError();
+    return bPosition && bFrom && !Ar.IsError();
 }
 
 // 16 bytes (LDObservation::GroundStateWireBytes): id, kind | shape << 3, seat, X and Y as signed 24-bit centimetres, Z as
@@ -386,6 +393,9 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
     if ((Unit.CueFlags & ~CueFlagsMask) != 0 || ((Unit.CueFlags & CommitWindup) != 0 && Unit.ActionCue == ELDObservedActionCue::None)
         || ((Unit.CueFlags & ProtoAgencyGuard) != 0 && !Contender))
     { return FailObservation(Error, TEXT("A commit tell needs a cue and a prototype guard a contender.")); }
+    if (Unit.EventCue > MaxBodyEvent || (Unit.EventCue != 0) != (Unit.EventCueAgePlusOneMs != 0)
+        || Unit.EventCueAgePlusOneMs > RecentHitWindowMs)
+    { return FailObservation(Error, TEXT("An observed body event needs a known kind and its recent age.")); }
     if (!Contender && Unit.Kind != ELDObservedUnitKind::CampMember) { return FailObservation(Error, TEXT("Unknown observed unit kind.")); }
     const uint32 Mask = Unit.AuthorizedFieldMask;
     if (Contender ? Mask != ContenderFields : Mask != CampFields)
@@ -488,6 +498,10 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
         || Projectile.InnerRadiusCm < 0 || Projectile.InnerRadiusCm > Projectile.RadiusCm
         || Projectile.AngleDegrees < 0 || Projectile.AngleDegrees > 180)
     { return FailObservation(Error, TEXT("Observed skill geometry is outside its finite public domain.")); }
+    if (Projectile.Cue > MaxCreationCue || (Projectile.Cue != 0) != (Projectile.CueAgePlusOneMs != 0)
+        || Projectile.CueAgePlusOneMs > RecentHitWindowMs || (Projectile.Cue == 0 && !FVector(Projectile.CueFromCm).IsZero())
+        || !IsFiniteObservedPoint(Projectile.CueFromCm))
+    { return FailObservation(Error, TEXT("An observed creation cue needs a known kind, its recent age and a finite origin.")); }
     switch (Projectile.Look)
     {
     case ELDObservedProjectileLook::LineWarning:
@@ -534,6 +548,7 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
     case ELDObservedProjectileLook::AreaRot:
     case ELDObservedProjectileLook::SlipperDrop:
     case ELDObservedProjectileLook::ShardBurst:
+    case ELDObservedProjectileLook::CreationBurst:
         if (Projectile.RadiusCm <= 0 || Projectile.InnerRadiusCm < 0 || Projectile.AngleDegrees != 0)
         { return FailObservation(Error, TEXT("An observed area needs its public radius and no cone angle.")); }
         break;

@@ -251,6 +251,7 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
             Away = -Away;
         }
         if (Distance <= 1.) { return; }
+        CueCreation(Bag.ObservedKey, LDObservation::CueMoved, Bag.CentreCm, NowMs);
         Bag.SlideDir = Away.GetSafeNormal2D();
         Bag.SlideLeftCm = Distance;
         Bag.SlidePushed.Reset();
@@ -284,7 +285,11 @@ bool ALDCombatDirector::TouchOwnTraps(const FVector& Centre, double RadiusCm, co
         {
             const FVector Toward(Centre.X - Ground.CentreCm.X, Centre.Y - Ground.CentreCm.Y, 0.);
             const double Distance = FMath::Min(Payload.KnockbackCm, FMath::Max(Toward.Size2D() - Payload.KnockbackStopCm, 0.));
-            if (Distance > 1.) { Ground.CentreCm += Toward.GetSafeNormal2D() * Distance; }
+            if (Distance > 1.)
+            {
+                CueCreation(Ground.ObservedKey.IsValid() ? Ground.ObservedKey : Ground.Payload.EffectId, LDObservation::CueMoved, Ground.CentreCm, NowMs);
+                Ground.CentreCm += Toward.GetSafeNormal2D() * Distance;
+            }
             UE_LOG(LogLDCombat, Log, TEXT("LD_COMBAT_TRAP_OWN_PULL t=%lld owner=%s cm=%.0f"), NowMs, *LDLog::Id(Ground.Payload.SourceEntity), Distance);
             continue;
         }
@@ -317,6 +322,7 @@ bool ALDCombatDirector::OwnBagRiders(FLDCombatBag& Bag, const FLDCombatHit& Hit,
     const FVector To(Bag.CentreCm.X, Bag.CentreCm.Y, Foot.Z);
     Caster->SetActorLocation(To + (Caster->GetActorLocation() - Foot), false, nullptr, ETeleportType::TeleportPhysics);
     if (ALDGameMode* Mode = Core(); Mode && !Mode->RebaseBodyMotion(Hit.SourceBody, NowMs, ELDCommitPhase::Effects, Error)) { return false; }
+    CueCreation(Bag.ObservedKey, LDObservation::CueMoved, Bag.CentreCm, NowMs);
     Bag.CentreCm = FVector(Foot.X, Foot.Y, Bag.CentreCm.Z);
     Bag.SlideLeftCm = 0;
     if (ALDCombatBagBlocker* Blocker = Cast<ALDCombatBagBlocker>(Bag.Blocker.Get()))
@@ -381,7 +387,12 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
             {
                 const FVector Toward(CasterFoot.X - Ground.CentreCm.X, CasterFoot.Y - Ground.CentreCm.Y, 0.);
                 const double Distance = FMath::Min(Pay.KnockbackCm, FMath::Max(Toward.Size2D() - Pay.KnockbackStopCm, 0.));
-                if (Distance > 1.) { Ground.CentreCm += Toward.GetSafeNormal2D() * Distance; }
+                if (Distance > 1.)
+                {
+                    CueCreation(Ground.ObservedKey.IsValid() ? Ground.ObservedKey : Ground.Payload.EffectId, LDObservation::CueMoved,
+                        Ground.CentreCm, NowMs);
+                    Ground.CentreCm += Toward.GetSafeNormal2D() * Distance;
+                }
                 continue;
             }
             if (Pay.KnockbackCm <= 0 && RawBagDamageP2(Pay) <= 0) { continue; }
@@ -492,6 +503,7 @@ bool ALDCombatDirector::ExplodeBag(const FLDCombatBag& Bag, int64 NowMs, FString
     }
     if (!HitBagsInCircle(Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload, NowMs, Error)) { return false; }
     LDPropHits::Circle(*GetWorld(), Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload);
+    BurstCreation(Bag.ObservedKey, Bag.Payload, Bag.CentreCm, Bag.BlastRadiusCm, NowMs);
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_BLAST t=%lld owner=%s via=%s centre=%s knocked_out=%d targets=%d"), NowMs,
         *LDLog::Id(Bag.Payload.SourceEntity), *LDLog::Source(Bag.Payload.Source), *Bag.CentreCm.ToCompactString(), Bag.HpP2 <= 0 ? 1 : 0,
         Targets.Num());

@@ -420,7 +420,8 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
             if (!FindBody(Ref,&WalkerActor) || !WalkerActor) { continue; }
             const FVector* Before=LinkFeet.Find(Ref.Victim.EntityId);
             const FVector Foot=FootOf(*WalkerActor);
-            if (Before && Crosses(*Before,Foot,Link.A,Link.B)) { QueueDerived(Link.Ledger,ELDDemoEffectOp::LinkLine,Ref,Line->RatioBp,Foot); }
+            if (Before && Crosses(*Before,Foot,Link.A,Link.B) && QueueDerived(Link.Ledger,ELDDemoEffectOp::LinkLine,Ref,Line->RatioBp,Foot))
+            { PendingHits.Last().bThreaded=true; }
         }
     }
     LinkFeet.Reset();
@@ -463,7 +464,7 @@ void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
     }
 }
 
-bool ALDCombatDirector::FollowAttachedCreations(FString& Error)
+bool ALDCombatDirector::FollowAttachedCreations(int64 NowMs, FString& Error)
 {
     // zone_attach (before the zones settle): a release's zones, bags and traps stick to the first body that touches one of
     // them, its owner too (a body the release strikes touches them first, OnRouteHit), and ride it while it lives.
@@ -498,12 +499,24 @@ bool ALDCombatDirector::FollowAttachedCreations(FString& Error)
         const FLDBodyCombatState* Body=FindBody(Ledger.AttachTo,&Actor);
         return Body && !Body->bPendingDeath ? Actor : nullptr;
     };
+    // The step a release first rides its body: the body and each of its creations show it once.
+    const auto Stuck=[this,NowMs](FLDCombatCastLedger& Ledger, const FGuid& Key, const FVector& From)
+    {
+        if (Ledger.AttachCuedAtMs>=0 && Ledger.AttachCuedAtMs!=NowMs) { return; }
+        if (Ledger.AttachCuedAtMs<0)
+        {
+            Ledger.AttachCuedAtMs=NowMs;
+            if (FLDBodyCombatState* Host=FindBody(Ledger.AttachTo)) { CueBody(*Host,LDObservation::EventAttached,NowMs); }
+        }
+        CueCreation(Key,LDObservation::CueAttached,From,NowMs);
+    };
     for (FLDCombatZone& Zone : Zones)
     {
         if (!Zone.bAttach || !Attaching(Zone.CastLedger)) { continue; }
         if (!Claim(*Zone.CastLedger,Zone.CentreCm,Zone.RadiusCm)) { return false; }
         const ALDCharacter* On=Rider(*Zone.CastLedger);
         if (!On) { continue; }
+        Stuck(*Zone.CastLedger,Zone.ObservedKey.IsValid() ? Zone.ObservedKey : Zone.EffectId,Zone.CentreCm);
         Zone.CentreCm=FootOf(*On);
         // A fan on a body blows where that body faces.
         const FVector Forward=On->GetActorForwardVector().GetSafeNormal2D();
@@ -514,7 +527,11 @@ bool ALDCombatDirector::FollowAttachedCreations(FString& Error)
     {
         if (!Trap.bTrap || !Attaching(Trap.Payload.CastLedger)) { continue; }
         if (!Claim(*Trap.Payload.CastLedger,Trap.CentreCm,Trap.InnerRadiusCm)) { return false; }
-        if (const ALDCharacter* On=Rider(*Trap.Payload.CastLedger)) { Trap.CentreCm=FootOf(*On); }
+        if (const ALDCharacter* On=Rider(*Trap.Payload.CastLedger))
+        {
+            Stuck(*Trap.Payload.CastLedger,Trap.ObservedKey.IsValid() ? Trap.ObservedKey : Trap.Payload.EffectId,Trap.CentreCm);
+            Trap.CentreCm=FootOf(*On);
+        }
     }
     // A tape rides with its middle on its rider's feet.
     for (FLDCombatTape& Line : Tapes)
@@ -532,6 +549,7 @@ bool ALDCombatDirector::FollowAttachedCreations(FString& Error)
         if (!ClaimBy(*Line.CastLedger,0.,OnLine)) { return false; }
         if (const ALDCharacter* On=Rider(*Line.CastLedger))
         {
+            Stuck(*Line.CastLedger,Line.EffectId,Middle);
             const FVector Shift=FootOf(*On)-Middle;
             Line.A+=Shift;
             Line.B+=Shift;
@@ -545,6 +563,7 @@ bool ALDCombatDirector::FollowAttachedCreations(FString& Error)
         if (!Claim(*Bag.Payload.CastLedger,Bag.CentreCm,Bag.BodyRadiusCm)) { return false; }
         const ALDCharacter* On=Rider(*Bag.Payload.CastLedger);
         if (!On) { continue; }
+        Stuck(*Bag.Payload.CastLedger,Bag.ObservedKey,Bag.CentreCm);
         const FVector Foot=FootOf(*On);
         FVector Side=FVector(Bag.CentreCm.X-Foot.X,Bag.CentreCm.Y-Foot.Y,0).GetSafeNormal();
         if (Side.IsNearlyZero()) { Side=-On->GetActorForwardVector().GetSafeNormal2D(); }

@@ -737,6 +737,9 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
             if (NextBag || NextTrap)
             {
                 const FGuid Key=NextBag ? NextBag->ObservedKey : NextTrap->ObservedKey;
+                // The bolt is seen jumping from its last point to the creation's record (a bag's carries on to its blast).
+                CueCreation(NextBag ? NextBag->ObservedKey : NextTrap->ObservedKey.IsValid() ? NextTrap->ObservedKey : NextTrap->Payload.EffectId,
+                    LDObservation::CueZapped,Chain.LastFootCm,NowMs);
                 Chain.ScaleBp=Chain.ScaleBp*Chain.RatioBp/10000;
                 if (NextBag) { NextBag->HpP2=0; Chain.LastFootCm=NextBag->CentreCm; }
                 else
