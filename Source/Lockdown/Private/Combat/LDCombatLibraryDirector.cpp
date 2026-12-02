@@ -243,12 +243,14 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         const double Half=JumperActor->GetCapsuleComponent() ? JumperActor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.;
         const FVector Foot=FMath::Lerp(Arc.From,Arc.To,Phase)+FVector(0,0,4.*LeapApexCm*Phase*(1.-Phase));
         JumperActor->SetActorLocation(Foot+FVector(0,0,Half),false,nullptr,ETeleportType::TeleportPhysics);
+        const bool bLanded=Phase>=1.;
+        // Walking updates the native floor and may adjust the capsule. Rebase from that final pose and support.
+        if (bLanded) { Move->SetMovementMode(MOVE_Walking); }
         // A teleport outside native motion (as a swap): the life's motion stream continues from the arc's foot.
         if (ALDGameMode* Mode=Core(); Mode && !Mode->RebaseBodyMotion(Arc.Body,NowMs,ELDCommitPhase::Effects,Error))
         { Error=TEXT("Leap: ")+Error; return false; }
-        if (Phase>=1.)
+        if (bLanded)
         {
-            Move->SetMovementMode(MOVE_Walking);
             Leaps.RemoveAt(Index);
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LEAP_LAND t=%lld body=%s at=%s"),NowMs,*LDLog::Id(Arc.Body.Victim.EntityId),
                 *Arc.To.ToCompactString());
