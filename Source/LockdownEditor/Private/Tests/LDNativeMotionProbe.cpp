@@ -1366,8 +1366,9 @@ bool FLDNativeDemoNavHeightProbe::RunTest(const FString& Parameters)
     const auto* Recast=Nav?Cast<ARecastNavMesh>(Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate)):nullptr;
     if (!TestNotNull(TEXT("Saved Demo navigation"),Recast)) { return false; }
     const double Step=GetDefault<ALDCharacter>()->GetCharacterMovement()->MaxStepHeight;
-    // Another walkable layer over the same XY is at least a standing body above the foot's own.
-    const double Window=Capsule.GetCapsuleHalfHeight()*2.-Step;
+    // Search well past any plausible drift so a badly floating or sunken layer is measured, not taken as no navigation.
+    // A layer belongs to this foot only when no other walkable floor lies between them.
+    const double Reach=Capsule.GetCapsuleHalfHeight()*8.;
     const FName Surface(*Map.Registry->GetGeometry()->Surfaces[0].Id);
     int32 Feet=0,Covered=0,Off=0;
     double Worst=0.;
@@ -1383,7 +1384,7 @@ bool FLDNativeDemoNavHeightProbe::RunTest(const FString& Parameters)
                 || !Map.Registry->QueryGround(Map.Registry->Revision(),Ground,Capsule,Surface,Foot,Failure,Ignored)) { continue; }
             ++Feet;
             TArray<FNavLocation> Layers;
-            if (!Recast->ProjectPointMulti(Foot.SurfaceCm,Layers,FVector(.01,.01,Window),Foot.SurfaceCm.Z-Window,Foot.SurfaceCm.Z+Window))
+            if (!Recast->ProjectPointMulti(Foot.SurfaceCm,Layers,FVector(.01,.01,Reach),Foot.SurfaceCm.Z-Reach,Foot.SurfaceCm.Z+Reach))
             { continue; }
             const FNavLocation* Nearest=nullptr;
             for (const FNavLocation& Layer : Layers)
@@ -1393,8 +1394,17 @@ bool FLDNativeDemoNavHeightProbe::RunTest(const FString& Parameters)
                 { Nearest=&Layer; }
             }
             if (!Nearest) { continue; }
+            const FVector Layer=Nearest->Location;
+            const double Gap=Layer.Z-Foot.SurfaceCm.Z;
+            if (FMath::Abs(Gap)>Step)
+            {
+                FHitResult Between;
+                const bool bOtherFloor=Gap>0
+                    ? Map.Registry->TraceGround(Layer+FVector(0,0,1),Foot.SurfaceCm+FVector(0,0,Step),Between)
+                    : Map.Registry->TraceGround(Foot.SurfaceCm-FVector(0,0,Step),Layer-FVector(0,0,1),Between);
+                if (bOtherFloor) { continue; }
+            }
             ++Covered;
-            const double Gap=Nearest->Location.Z-Foot.SurfaceCm.Z;
             Worst=FMath::Max(Worst,FMath::Abs(Gap));
             if (FMath::Abs(Gap)>Step && ++Off<=12)
             { AddError(FString::Printf(TEXT("Navigation %.1f cm off the foot %s"),Gap,*Foot.SurfaceCm.ToCompactString())); }
