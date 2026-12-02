@@ -130,7 +130,7 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
     case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
     case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
-    case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::ZoneFollow:
+    case ELDDemoEffectOp::Tape:
     case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
     case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
     case ELDDemoEffectOp::Charge:
@@ -182,13 +182,11 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
     case ELDDemoEffectOp::ProjectileFan:
         return Mode==ELDDemoTargetMode::DirectionProjectile;
-    // A fan blows from a placed or carried zone; a tape and a leap need the ground point; a following zone needs its caster.
+    // A fan blows from a placed or carried zone; a tape and a leap need the ground point.
     case ELDDemoEffectOp::ZonePush:
         return Mode==ELDDemoTargetMode::GroundPoint || Mode==ELDDemoTargetMode::Self;
     case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::Leap:
         return Mode==ELDDemoTargetMode::GroundPoint;
-    case ELDDemoEffectOp::ZoneFollow:
-        return Mode==ELDDemoTargetMode::Self;
     // A creation's burst and link stand where creations do.
     case ELDDemoEffectOp::CreationBurst: case ELDDemoEffectOp::LinkLine:
         return Mode!=ELDDemoTargetMode::Unit;
@@ -795,7 +793,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         case ELDDemoEffectOp::LockBreak:
             Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             break;
-        case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::ZoneFollow:
+        case ELDDemoEffectOp::ImpactMagic:
         case ELDDemoEffectOp::TallyDouble: case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer:
         case ELDDemoEffectOp::PushRebound: case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan:
         case ELDDemoEffectOp::ZonePush: case ELDDemoEffectOp::Tape:
@@ -880,7 +878,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 bFits=AddInto(Into.DurationMs,Effect.DurationMs);
                 break;
             default:
-                // dual_damage, zone_follow, zone_attach, charge (its exclusive key keeps it to one copy): present once.
+                // dual_damage, zone_attach, charge (its exclusive key keeps it to one copy): present once.
                 break;
             }
             break;

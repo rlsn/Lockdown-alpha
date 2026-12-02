@@ -6177,34 +6177,6 @@
     {
       "effects": [
         {
-          "op": "zone_follow",
-          "opcode": 317
-        },
-        {
-          "momentum": {
-            "p2": 1000,
-            "unit": "momentum"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "exclusive": "zone_anchor",
-      "form": "build",
-      "id": "build_follow",
-      "native_id": 385,
-      "requires": [
-        "zone"
-      ],
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "ground"
-      ]
-    },
-    {
-      "effects": [
-        {
           "op": "demolish",
           "opcode": 318,
           "ratio": {
@@ -6549,12 +6521,11 @@
           "opcode": 279
         }
       ],
-      "exclusive": "zone_anchor",
       "form": "build",
       "id": "build_gift",
       "native_id": 396,
       "requires": [
-        "zone"
+        "anchor"
       ],
       "stat": "stat_brains",
       "type": "modify",
@@ -7047,15 +7018,6 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "build_follow.description",
-      "description_text": "这个技能的区域跟着你走。",
-      "icon_id": "icon_build_follow",
-      "id": "build_follow",
-      "name_key": "build_follow.name",
-      "name_text": "跟屁虫",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "build_frost.description",
       "description_text": "命中挂寒冷并减速。",
       "icon_id": "icon_build_frost",
@@ -7075,7 +7037,7 @@
     },
     {
       "description_key": "build_gift.description",
-      "description_text": "这个技能的区域粘在第一个碰到的敌人脚下。",
+      "description_text": "摆件粘在第一个碰到它的人身上，包括你。",
       "icon_id": "icon_build_gift",
       "id": "build_gift",
       "name_key": "build_gift.name",

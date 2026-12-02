@@ -48,9 +48,9 @@ NATIVE_ENUMS = {
 # Inclusive native numbers that are never reused (#198 retires the passives, cower, attribute cards, their statuses and
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
-RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [338, 339], [341, 341], [344, 349], [356, 356], [368, 368], [370, 370], [374, 374], [379, 379], [384, 384], [392, 392], [398, 398]],
+RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [338, 339], [341, 341], [344, 349], [356, 356], [368, 368], [370, 370], [374, 374], [379, 379], [384, 385], [392, 392], [398, 398]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
-                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [302, 302], [306, 306], [316, 316], [328, 328]]}
+                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [302, 302], [306, 306], [316, 317], [328, 328]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
 CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
 # Every operation the importer accepts: the crafted deliveries' own operations, the build cards' payloads in their active
@@ -90,7 +90,7 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "reflect_stance", "bag_reflect", "displace_resist", "zone_steady", "bleed",
                            "control_guard", "all_in", "slide_on", "lock_break",
                            # The r2 card library atoms.
-                           "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
+                           "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
                            "shield_store", "zone_attach", "creation_burst", "share_yield", "home_yield", "link_line", "tab", "blink_back"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
@@ -134,7 +134,7 @@ BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_co
                                 "flight", "projectile_return", "wall_bounce", "reflect_stance", "bag_reflect",
                                 "displace_resist", "zone_steady", "bleed", "control_guard", "all_in", "slide_on",
                                 "lock_break", "reaction_element", "overheal_shield",
-                                "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
+                                "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
                            "shield_store", "zone_attach", "creation_burst", "share_yield", "home_yield", "link_line", "tab", "blink_back"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
@@ -941,8 +941,6 @@ def build_card_deliveries(card):
             modes &= {"GroundPoint", "Self"}
         elif op in ("tape", "leap"):
             modes &= {"GroundPoint"}
-        elif op == "zone_follow":
-            modes &= {"Self"}
         elif op in ("creation_burst", "link_line"):
             modes &= {"GroundPoint", "Self", "DirectionProjectile"}
         elif op == "delivery_amp" and effect["delivery"] != "any":

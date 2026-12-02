@@ -114,7 +114,6 @@ BUILD_FRAMES = {
     "build_fan_shot": ("天女散花", "build", "modify"),
     "build_desk_fan": ("电风扇", "build", "modify"),
     "build_tape": ("警戒封条", "build", "modify"),
-    "build_follow": ("跟屁虫", "build", "modify"),
     "build_demolish": ("拆迁队", "build", "modify"),
     "build_escort": ("随身挡板", "build", "modify"),
     "build_leap": ("空降", "build", "modify"),

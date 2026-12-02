@@ -315,7 +315,7 @@ int64 ALDCombatDirector::NextMechanicsDueMs(int64 NowMs) const
 
 bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
 {
-    FollowAttachedZones();
+    FollowAttachedCreations();
     // Ground zones: damage pulses, slow checks and burn checks.
     for (int32 Index=Zones.Num()-1; Index>=0; --Index)
     {
@@ -355,8 +355,9 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
                 if (!Inside(Blown,Error)) { Error=TEXT("Zone push: ")+Error; return false; }
                 const double CosHalf=FMath::Cos(FMath::DegreesToRadians(Zone.PushAngleDeg*.5));
                 // The fan stands on the back rim of the zone facing the cast, so the body on the centre (a locked target,
-                // the landing point) is in front of it; a following self zone keeps the fan on its owner.
-                const FVector Fan=Zone.bFollow ? Zone.CentreCm : Zone.CentreCm-Zone.Facing*Zone.RadiusCm;
+                // the landing point) is in front of it; a zone riding a body keeps the fan on that body.
+                const bool bRiding=Zone.bAttach && Zone.CastLedger && Zone.CastLedger->AttachTo.Victim.EntityId.IsValid();
+                const FVector Fan=bRiding ? Zone.CentreCm : Zone.CentreCm-Zone.Facing*Zone.RadiusCm;
                 for (const FLDCombatBodyRef& Ref : Blown)
                 {
                     ALDCharacter* BlownActor=nullptr;
@@ -531,8 +532,7 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         }
         // zone_steady (any card of the skill): its owner resists displacement inside every zone of the release.
         if (const FLDDemoEffectDefinition* Steady=FindOp(Values,ELDDemoEffectOp::ZoneSteady)) { Zone.SteadyKeepBp=Steady->RatioBp; }
-        // zone_follow: a self zone stands on its owner; zone_push (its own layer): every pulse blows the cone of the cast.
-        Zone.bFollow=Terms.Target.Mode==ELDDemoTargetMode::Self && FindOp(Values,ELDDemoEffectOp::ZoneFollow)!=nullptr;
+        // zone_push (its own layer): every pulse blows the cone of the cast.
         if (const FLDDemoEffectDefinition* Push=InLayer(ELDDemoEffectOp::ZonePush))
         {
             Zone.PushCm=Cm(Push->DistanceCm);
@@ -540,15 +540,18 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             const FVector Aim(ReleaseDirection.X,ReleaseDirection.Y,0.);
             Zone.Facing=Aim.IsNearlyZero() ? FVector::ForwardVector : Aim.GetSafeNormal();
         }
-        // zone_attach: the zone rides the first body the release strikes; home_yield pays while its owner stands inside.
+        // zone_attach: the zone rides the first body that touches it; a self zone is born on its owner, who touches it first.
+        // home_yield pays while its owner stands inside.
         Zone.bAttach=CastLedger && CastLedger->Route(ELDDemoEffectOp::ZoneAttach)!=nullptr;
+        if (Zone.bAttach && Terms.Target.Mode==ELDDemoTargetMode::Self && !CastLedger->AttachTo.Victim.EntityId.IsValid())
+        { CastLedger->AttachTo=Zone.SourceBody; }
         if (CastLedger && CastLedger->Route(ELDDemoEffectOp::HomeYield)) { Zone.NextHomeAtMs=Now; }
         // shield_store: a release whose payload waits in its shield leaves no hostile zone; the burst delivers the payload.
         if (CastLedger && CastLedger->bStored
             && (Zone.bDamage || Zone.bSlow || Zone.bWet || Zone.BurnStacks>0 || Zone.PulseBurnStacks>0 || Zone.PushCm>0)) { continue; }
         Zone.CreatedSerial=++NextAreaSerial;
-        // double_stall: the zone also stands at its caster's foot (a following or attached zone is already one of a kind).
-        if (bStall && !Zone.bFollow && !Zone.bAttach && CasterActor && FVector::Dist2D(Zone.CentreCm,FootOf(*CasterActor))>Zone.RadiusCm*.5)
+        // double_stall: the zone also stands at its caster's foot (an attached zone is already one of a kind).
+        if (bStall && !Zone.bAttach && CasterActor && FVector::Dist2D(Zone.CentreCm,FootOf(*CasterActor))>Zone.RadiusCm*.5)
         {
             FLDCombatZone AtFoot=Zone;
             AtFoot.ObservedKey=FGuid::NewGuid();

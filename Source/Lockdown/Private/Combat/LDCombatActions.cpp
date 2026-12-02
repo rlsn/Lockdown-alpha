@@ -2214,7 +2214,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
         case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
         case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
-        case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::ZoneFollow:
+        case ELDDemoEffectOp::Tape:
         case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
         case ELDDemoEffectOp::Charge:
         case ELDDemoEffectOp::Flight:

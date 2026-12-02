@@ -135,7 +135,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_fan_shot", ELDDemoCardId, BuildFanShot),
     DEMO_ID("cards", "build_desk_fan", ELDDemoCardId, BuildDeskFan),
     DEMO_ID("cards", "build_tape", ELDDemoCardId, BuildTape),
-    DEMO_ID("cards", "build_follow", ELDDemoCardId, BuildFollow),
     DEMO_ID("cards", "build_demolish", ELDDemoCardId, BuildDemolish),
     DEMO_ID("cards", "build_escort", ELDDemoCardId, BuildEscort),
     DEMO_ID("cards", "build_leap", ELDDemoCardId, BuildLeap),
@@ -326,7 +325,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "projectile_fan", ELDDemoEffectOp, ProjectileFan),
     DEMO_ID("effect_ops", "zone_push", ELDDemoEffectOp, ZonePush),
     DEMO_ID("effect_ops", "tape", ELDDemoEffectOp, Tape),
-    DEMO_ID("effect_ops", "zone_follow", ELDDemoEffectOp, ZoneFollow),
     DEMO_ID("effect_ops", "demolish", ELDDemoEffectOp, Demolish),
     DEMO_ID("effect_ops", "escort_bag", ELDDemoEffectOp, EscortBag),
     DEMO_ID("effect_ops", "leap", ELDDemoEffectOp, Leap),
@@ -393,8 +391,8 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
         {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
         {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {338, 339}, {341, 341}, {344, 349}, {356, 356},
-        {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 384}, {392, 392}, {398, 398}};
-    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {302, 302}, {306, 306}, {316, 316}, {328, 328}};
+        {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 385}, {392, 392}, {398, 398}};
+    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {302, 302}, {306, 306}, {316, 317}, {328, 328}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
         {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("statuses"), RetiredStatuses},
@@ -1455,7 +1453,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn) |
     OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak) |
     // r2 card library atoms.
-    OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::ZoneFollow) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge) |
+    OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge) |
     // Re-routing atoms.
     OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::HomeYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack);
 // Y06 shares S13 A1's shield_burst_break.
@@ -1484,7 +1482,7 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::ReactionElement) | OpBit(ELDDemoEffectOp::OverhealShield)
     | OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash)
     | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan)
-    | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::ZoneFollow)
+    | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape)
     | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop)
     | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge)
     // Re-routing atoms: derived carriers settle the source skill payload.
@@ -2010,7 +2008,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
             || !Check.Require(Out.BaseP2 > 0 || Out.ADRatioBp > 0, Path, TEXT("a bleed deals some damage"))) { return false; }
         break;
-    case ELDDemoEffectOp::ZoneFollow:
     case ELDDemoEffectOp::ZoneAttach:
         break;
     case ELDDemoEffectOp::ShieldStore:

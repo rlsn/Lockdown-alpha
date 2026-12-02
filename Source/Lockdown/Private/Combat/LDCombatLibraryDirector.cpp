@@ -102,23 +102,6 @@ bool ALDCombatDirector::ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombat
 bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
 {
     using namespace LDCombatLibraryDetail;
-    // zone_follow: a following zone stands on its owner's foot.
-    for (FLDCombatZone& Zone : Zones)
-    {
-        if (!Zone.bFollow) { continue; }
-        ALDCharacter* HolderActor=nullptr;
-        const FLDBodyCombatState* Holder=FindBody(Zone.SourceBody,&HolderActor);
-        if (Holder && HolderActor && !Holder->bPendingDeath)
-        {
-            Zone.CentreCm=FootOf(*HolderActor);
-            // A following fan blows where its holder faces.
-            if (Zone.PushCm>0)
-            {
-                const FVector Forward=HolderActor->GetActorForwardVector().GetSafeNormal2D();
-                if (!Forward.IsNearlyZero()) { Zone.Facing=Forward; }
-            }
-        }
-    }
     // Tapes: an enemy whose foot crossed the line since the last step trips it once.
     for (int32 Index=Tapes.Num()-1; Index>=0; --Index)
     {

@@ -1,7 +1,9 @@
 #include "Combat/LDCombatDirector.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
+#include "Combat/LDCombatBagBlocker.h"
 #include "Combat/LDTacticalRules.h"
+#include "Components/CapsuleComponent.h"
 #include "Core/LDLog.h"
 #include "Framework/LDLifeAuthority.h"
 #include "Framework/LDMatchLifecycleTypes.h"
@@ -343,7 +345,7 @@ bool ALDCombatDirector::OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& 
     if (!bNativeDirect || !Hit.CastLedger || Hit.CastLedger->Routes.IsEmpty()) { return true; }
     FLDCombatCastLedger& Ledger=*Hit.CastLedger;
     const FGuid Struck=Target.Victim.EntityId;
-    // zone_attach: the release's zones ride the first body it struck.
+    // zone_attach: a body the release strikes touches its creations (they ride the first one).
     if (Ledger.Route(ELDDemoEffectOp::ZoneAttach) && !Ledger.AttachTo.Victim.EntityId.IsValid())
     {
         Ledger.AttachTo={Target.Victim,Target.Identity};
@@ -486,15 +488,74 @@ void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
     }
 }
 
-void ALDCombatDirector::FollowAttachedZones()
+void ALDCombatDirector::FollowAttachedCreations()
 {
-    // zone_attach: the zone stands under the body its release first struck while that body lives (before the zones settle).
+    // zone_attach (before the zones settle): a release's zones, bags and traps stick to the first body that touches one of
+    // them, its owner too (a body the release strikes touches them first, OnRouteHit), and ride it while it lives.
+    const auto Attaching=[](const TSharedPtr<FLDCombatCastLedger>& Ledger)
+    { return Ledger.IsValid() && Ledger->Route(ELDDemoEffectOp::ZoneAttach)!=nullptr; };
+    // The nearest live body whose capsule reaches within ReachCm of Centre claims an unclaimed release.
+    const auto Claim=[this](FLDCombatCastLedger& Ledger, const FVector& Centre, double ReachCm)
+    {
+        if (Ledger.AttachTo.Victim.EntityId.IsValid()) { return; }
+        double Best=TNumericLimits<double>::Max();
+        for (const auto& Pair : Bodies)
+        {
+            const ALDCharacter* Actor=Pair.Key.Get();
+            if (!Actor || Pair.Value.bPendingDeath) { continue; }
+            const double Gap=FVector::Dist2D(FootOf(*Actor),Centre)-Actor->GetCapsuleComponent()->GetScaledCapsuleRadius();
+            if (Gap<=ReachCm && Gap<Best) { Best=Gap; Ledger.AttachTo={Pair.Value.Victim,Pair.Value.Identity}; }
+        }
+    };
+    const auto Rider=[this](const FLDCombatCastLedger& Ledger) -> ALDCharacter*
+    {
+        if (!Ledger.AttachTo.Victim.EntityId.IsValid()) { return nullptr; }
+        ALDCharacter* Actor=nullptr;
+        const FLDBodyCombatState* Body=FindBody(Ledger.AttachTo,&Actor);
+        return Body && !Body->bPendingDeath ? Actor : nullptr;
+    };
     for (FLDCombatZone& Zone : Zones)
     {
-        if (!Zone.bAttach || !Zone.CastLedger || !Zone.CastLedger->AttachTo.Victim.EntityId.IsValid()) { continue; }
-        ALDCharacter* RiderActor=nullptr;
-        const FLDBodyCombatState* Rider=FindBody(Zone.CastLedger->AttachTo,&RiderActor);
-        if (Rider && RiderActor && !Rider->bPendingDeath) { Zone.CentreCm=FootOf(*RiderActor); }
+        if (!Zone.bAttach || !Attaching(Zone.CastLedger)) { continue; }
+        Claim(*Zone.CastLedger,Zone.CentreCm,Zone.RadiusCm);
+        const ALDCharacter* On=Rider(*Zone.CastLedger);
+        if (!On) { continue; }
+        Zone.CentreCm=FootOf(*On);
+        // A fan on a body blows where that body faces.
+        const FVector Forward=On->GetActorForwardVector().GetSafeNormal2D();
+        if (Zone.PushCm>0 && !Forward.IsNearlyZero()) { Zone.Facing=Forward; }
+    }
+    // A trap rides under its rider's feet until it goes off.
+    for (FLDCombatGroundEffect& Trap : GroundEffects)
+    {
+        if (!Trap.bTrap || !Attaching(Trap.Payload.CastLedger)) { continue; }
+        Claim(*Trap.Payload.CastLedger,Trap.CentreCm,Trap.InnerRadiusCm);
+        if (const ALDCharacter* On=Rider(*Trap.Payload.CastLedger)) { Trap.CentreCm=FootOf(*On); }
+    }
+    // A bag rides beside its rider, touching it on the side it stood; a wall between two bags stretches with them.
+    bool bMoved=false;
+    for (FLDCombatBag& Bag : Bags)
+    {
+        if (Bag.bEscort || !Attaching(Bag.Payload.CastLedger)) { continue; }
+        Claim(*Bag.Payload.CastLedger,Bag.CentreCm,Bag.BodyRadiusCm);
+        const ALDCharacter* On=Rider(*Bag.Payload.CastLedger);
+        if (!On) { continue; }
+        const FVector Foot=FootOf(*On);
+        FVector Side=FVector(Bag.CentreCm.X-Foot.X,Bag.CentreCm.Y-Foot.Y,0).GetSafeNormal();
+        if (Side.IsNearlyZero()) { Side=-On->GetActorForwardVector().GetSafeNormal2D(); }
+        Bag.CentreCm=Foot+Side*(Bag.BodyRadiusCm+On->GetCapsuleComponent()->GetScaledCapsuleRadius());
+        if (ALDCombatBagBlocker* Blocker=Cast<ALDCombatBagBlocker>(Bag.Blocker.Get()))
+        { Blocker->Shape(Bag.CentreCm,FVector2D(1,0),Bag.BodyRadiusCm,Bag.BodyRadiusCm,ALDCombatBagBlocker::HeightCm); }
+        bMoved=true;
+    }
+    if (!bMoved) { return; }
+    for (const FLDCombatBag& Bag : Bags)
+    {
+        ALDCombatBagBlocker* Wall=Cast<ALDCombatBagBlocker>(Bag.WallBlocker.Get());
+        const FLDCombatBag* Partner=Wall ? Bags.FindByPredicate([&Bag](const FLDCombatBag& Other) { return Other.ObservedKey==Bag.WallTo; }) : nullptr;
+        if (!Partner) { continue; }
+        const FVector Span=Bag.CentreCm-Partner->CentreCm;
+        Wall->Shape((Partner->CentreCm+Bag.CentreCm)*.5,FVector2D(Span.X,Span.Y),Span.Size2D()*.5,Bag.WallHalfWidthCm,ALDCombatBagBlocker::HeightCm);
     }
 }
 

@@ -5510,7 +5510,7 @@ int32 CopyGroup(const FLDDemoEffectDefinition& Effect)
     case EOp::AllIn: return 28;
     case EOp::SlideOn: return 29;
     case EOp::LockBreak: return 30;
-    case EOp::ImpactMagic: case EOp::ZoneFollow: case EOp::TallyDouble: case EOp::PushCrash:
+    case EOp::ImpactMagic: case EOp::TallyDouble: case EOp::PushCrash:
     case EOp::PushTransfer: case EOp::PushRebound: case EOp::Tether: case EOp::ProjectileFan: case EOp::ZonePush: case EOp::Tape:
     case EOp::Demolish: case EOp::EscortBag: case EOp::Leap: case EOp::Flop: case EOp::LowHpAmp:
     case EOp::GroundIce: case EOp::Charge:
@@ -6193,6 +6193,49 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
             }
         });
         bGood &= TestTrue(TEXT("zone_attach: the zone follows its struck body"), bRides);
+    }
+    // zone_attach on a self zone: its caster stands in it first, so it rides the caster.
+    {
+        bool bOnCaster = false;
+        Cast(TEXT("craft_q_self"), {TEXT("build_ground_fire"), TEXT("build_gift")}, [&](int32 Step)
+        {
+            if (Step == 2) { F.Place(Run.Caster, -400, 0); }
+            if (Step == 3)
+            {
+                bOnCaster = FAccess::Zones(*F.Driver).ContainsByPredicate([&](const FLDCombatZone& Zone)
+                { return Zone.bAttach && FVector::Dist2D(Zone.CentreCm, F.Foot(Run.Caster)) < 1.; });
+            }
+        });
+        bGood &= TestTrue(TEXT("zone_attach: a self zone rides its caster"), bOnCaster);
+    }
+    // zone_attach on a bag no hit claimed: the first body that walks up to it carries it beside itself.
+    {
+        bool bCarried = false;
+        FString Seen;
+        Cast(TEXT("craft_q_ground"), {TEXT("build_wall"), TEXT("build_gift")}, [&](int32 Step)
+        {
+            if (Step == -1)
+            {
+                for (FLDCombatBag& Bag : FAccess::Bags(*F.Driver))
+                { if (Bag.Payload.CastLedger.IsValid()) { Bag.Payload.CastLedger->AttachTo = FLDCombatBodyRef(); } }
+            }
+            if (Step == 0 && FAccess::Bags(*F.Driver).Num() > 0)
+            {
+                // Place is relative to the caster's start (placed at 0, 0).
+                const FLDCombatBag& Bag = FAccess::Bags(*F.Driver)[0];
+                const FVector At = Bag.CentreCm - F.Foot(Run.Caster);
+                F.Place(Run.Target, At.X + Bag.BodyRadiusCm, At.Y);
+            }
+            if (Step == 1) { F.Place(Run.Target, 900, 900); }
+            if (Step == 2)
+            {
+                const TArray<FLDCombatBag>& Live = FAccess::Bags(*F.Driver);
+                bCarried = Live.Num() > 0 && FVector::Dist2D(Live[0].CentreCm, F.Foot(Run.Target)) < Live[0].BodyRadiusCm + 100.;
+                Seen = Live.Num() == 0 ? FString(TEXT("no bag")) : FString::Printf(TEXT("bag at %s, target at %s"),
+                    *Live[0].CentreCm.ToCompactString(), *F.Foot(Run.Target).ToCompactString());
+            }
+        });
+        bGood &= TestTrue(TEXT("zone_attach: a bag rides beside the first body that touches it: ") + Seen, bCarried);
     }
     // Slingshot: a pull card on a pushing skill pulls by its own distance, then flings by the push.
     {

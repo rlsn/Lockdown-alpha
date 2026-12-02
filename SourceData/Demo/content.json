@@ -5093,31 +5093,6 @@
       ]
     },
     {
-      "id": "build_follow",
-      "form": "build",
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "ground"
-      ],
-      "effects": [
-        {
-          "op": "zone_follow"
-        },
-        {
-          "op": "craft_cost",
-          "momentum": {
-            "unit": "momentum",
-            "value": 10
-          }
-        }
-      ],
-      "requires": [
-        "zone"
-      ],
-      "exclusive": "zone_anchor"
-    },
-    {
       "id": "build_demolish",
       "form": "build",
       "stat": "stat_brains",
@@ -5439,9 +5414,8 @@
         }
       ],
       "requires": [
-        "zone"
-      ],
-      "exclusive": "zone_anchor"
+        "anchor"
+      ]
     },
     {
       "id": "build_unpack",
@@ -8409,15 +8383,6 @@
       "icon_id": "icon_build_tape"
     },
     {
-      "id": "build_follow",
-      "namespace": "DemoContent",
-      "name_key": "build_follow.name",
-      "name_text": "跟屁虫",
-      "description_key": "build_follow.description",
-      "description_text": "这个技能的区域跟着你走。",
-      "icon_id": "icon_build_follow"
-    },
-    {
       "id": "build_demolish",
       "namespace": "DemoContent",
       "name_key": "build_demolish.name",
@@ -8504,7 +8469,7 @@
       "name_key": "build_gift.name",
       "name_text": "送你个礼物",
       "description_key": "build_gift.description",
-      "description_text": "这个技能的区域粘在第一个碰到的敌人脚下。",
+      "description_text": "摆件粘在第一个碰到它的人身上，包括你。",
       "icon_id": "icon_build_gift"
     },
     {

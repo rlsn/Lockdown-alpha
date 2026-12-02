@@ -119,7 +119,7 @@ struct FLDCombatCastLedger
             return Op==ELDDemoEffectOp::ShareYield || Op==ELDDemoEffectOp::HomeYield;
         });
     }
-    // zone_attach: the first enemy body the release struck (its zones ride it).
+    // zone_attach: the first body that touched one of the release's creations, its owner too (they ride it).
     FLDCombatBodyRef AttachTo;
     // shield_store: the release's hit payload went into the shield it granted instead of its delivery.
     bool bStored=false;
@@ -1032,14 +1032,11 @@ struct FLDCombatZone
     uint64 CreatedSerial=0;
     // zone_steady: its owner keeps SteadyKeepBp of the forced displacement it takes while inside.
     int64 SteadyKeepBp=10000;
-    // zone_follow: the zone stands on its owner's foot. zone_push: every pulse blows the enemies inside the PushAngleDeg cone
-    // around Facing PushCm outward.
-    bool bFollow=false;
+    // zone_push: every pulse blows the enemies inside the PushAngleDeg cone around Facing PushCm outward.
     double PushCm=0, PushAngleDeg=0;
     FVector Facing=FVector::ForwardVector;
-    // zone_attach: the zone rides the first enemy body the release struck (its centre follows that body while it lives).
+    // zone_attach: the zone rides the release's rider (CastLedger->AttachTo; its centre follows that body while it lives).
     bool bAttach=false;
-    FLDCombatBodyRef AttachedTo;
     // home_yield: while the owner stands inside, every HomeIntervalMs from NextHomeAtMs grants it a share of the release's
     // deferred self yields (AdvanceRoutes).
     int64 NextHomeAtMs=0;
@@ -1582,7 +1579,7 @@ private:
     int64 BlinkUntilMs(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
     bool BlinkSpot(const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot, FVector& OutSpot, double& OutStandOff) const;
     // zone_attach: moves every attached zone under its rider before the zones settle this step.
-    void FollowAttachedZones();
+    void FollowAttachedCreations();
     void LinkSegments(TArray<FLDCombatLinkSegment>& Out) const;
     void DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs);
     // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.

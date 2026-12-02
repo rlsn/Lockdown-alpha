@@ -47,7 +47,6 @@ enum class ELDDemoCardId : uint16
     BuildFanShot=381,
     BuildDeskFan=382,
     BuildTape=383,
-    BuildFollow=385,
     BuildDemolish=386,
     BuildEscort=387,
     BuildLeap=388,
@@ -104,7 +103,7 @@ enum class ELDDemoEffectOp : uint16
     Flight=293, ProjectileReturn=294, WallBounce=295, ReflectStance=296, BagReflect=297, DisplaceResist=298, ZoneSteady=299, Bleed=300,
     ControlGuard=301, AllIn=303, SlideOn=304, LockBreak=305,
     ImpactMagic=307, TallyDouble=308, PushCrash=309, PushTransfer=310, PushRebound=311,
-    Tether=312, ProjectileFan=313, ZonePush=314, Tape=315, ZoneFollow=317,
+    Tether=312, ProjectileFan=313, ZonePush=314, Tape=315,
     Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundIce=323, Charge=324,
     ShieldStore=325, ZoneAttach=326, CreationBurst=327, ShareYield=329, HomeYield=330, LinkLine=331,
     Tab=332, BlinkBack=333

@@ -1550,8 +1550,6 @@ bool FLDSkillCraftLibraryTermsTest::RunTest(const FString& Parameters)
         && !LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::Tape));
     bGood &= TestTrue(TEXT("A fan splits a flight only"), LDSkillCraft::Delivers(Flight, ELDDemoEffectOp::ProjectileFan)
         && !LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::ProjectileFan));
-    bGood &= TestTrue(TEXT("A following zone needs its caster"), LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::ZoneFollow)
-        && !LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::ZoneFollow));
     FLDDemoEffectDefinition Fan = Row(ELDDemoEffectOp::ProjectileFan);
     Fan.Count = 3;
     Fan.BasicCount = 2;
