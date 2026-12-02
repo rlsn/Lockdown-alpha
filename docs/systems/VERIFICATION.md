@@ -105,6 +105,7 @@ AI 多局遥测（诊断用，非门禁）：`.\Scripts\RunDemoOpponentCheck.ps1
 | 帧率测量（`RunPerfBudget.ps1`） | 独占：期间没有其他渲染运行、构建、cook 或着色器编译 | 只在集成分支上做；环境不干净时测得的数字作废 |
 | 无头编辑器进程（规则测试、无画面场景） | `<= 3` 个 | — |
 
+`BuildEditor.ps1`、`BuildGame.ps1` 与 `PackageWin64.ps1` 传入 `-UBADisableRemote`，不使用远程构建代理，也不开启本地 `UbaServer` 监听端口。
 `RunTests.ps1` 与编辑器版 `RunDemo*Check.ps1` 通过 `UE_SKIP_UBT_SDK_SETUP=1` 跳过启动期 SDK 校验，不被他人的构建阻塞。
 编辑器开着且启用 Live Coding 时，同一工作区的构建会被拒绝，先关编辑器。
 需要编译和截图的会话同机最多两个；第三个并行任务选不占引擎的工作（文档、数据、Python、资产制作），否则它的时间主要花在排队上。
