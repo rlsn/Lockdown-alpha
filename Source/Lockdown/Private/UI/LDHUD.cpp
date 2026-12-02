@@ -620,7 +620,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 }
             }),HudBugWidth,HudBugBeatH);
             CircleBox->AddChildToVerticalBox(ScoreBeatSpot)->SetPadding(FMargin(4,6,0,0));
-            // The seats: a plate each in the seat ink with its number; the own seat underlined orange, the graffiti owner
+            // The seats: a plate each with the seat's avatar in its ink; the own seat underlined orange, the graffiti owner
             // crowned gold, the 上热搜 leader marked live red, a fresh public KO struck through.
             ScorePlateSpot=Fixed(Painted(nullptr,[this,Whole](const LDUIPaint::FContext& P)
             {
@@ -3184,7 +3184,7 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& P) const
         LDBroadcastPaint::FillSlab(P,P.Layer,Line,LDBroadcast::Ink.CopyWithNewOpacity(R.bSelf?.94f:.84f));
         if(R.bSelf){LDBroadcastPaint::FillSlab(P,P.Layer+1,FBox2D(Line.Min,FVector2D(7.f,Line.Max.Y)),LDBroadcast::Orange,true,false);}
         const float PlateH=RowH-12.f*Scale,PlateW=PlateH*1.1f;
-        LDBroadcastPaint::SeatPlate(P,P.Layer+1,FBox2D(FVector2D(18.f,Mid-PlateH*.5f),FVector2D(18.f+PlateW,Mid+PlateH*.5f)),R.Presentation,1.f,PlateH*.82f);
+        LDBroadcastPaint::SeatPlate(P,P.Layer+1,FBox2D(FVector2D(18.f,Mid-PlateH*.5f),FVector2D(18.f+PlateW,Mid+PlateH*.5f)),R.Presentation);
         // The name, then the leader's gold chip after it.
         const FVector2D NameSize=LDBroadcastPaint::Measure(R.Name,NameFont);
         const float NameRoom=At(XLevel)-At(XName)-16.f;
@@ -3312,25 +3312,21 @@ void ULDHUD::AnimateResult()
 }
 void ULDHUD::PaintStrip(const LDUIPaint::FContext& P) const
 {
-    // The dark strip behind the columns and slots, then the seat block leaning over its left end with the own jersey number
-    // and the basic attack's combo ticks under it (the current step white, the third gold).
+    // The dark strip behind the columns and slots, then the seat block leaning over its left end with the own avatar
+    // and the basic attack's combo ticks over its foot (the current step white, the third gold).
     const FVector2D Size(P.Geometry.GetLocalSize());
     LDBroadcastPaint::FillSlab(P,P.Layer,FBox2D(FVector2D(HudSeatW-30.f,HudStripPanelTop),FVector2D(Size.X,HudStripPanelBottom)),LDBroadcast::Ink.CopyWithNewOpacity(.9f));
-    const FBox2D Seat(FVector2D(0.f,0.f),FVector2D(HudSeatW,HudStripPanelBottom));
-    const bool bSeat=StripPaint.Seat>=0&&StripPaint.Seat<=255;
-    const FLinearColor Ink=bSeat?LDBroadcast::SeatInk(uint8(StripPaint.Seat)):LDBroadcast::Raised;
-    const FLinearColor Figure=bSeat?LDBroadcast::SeatFigure(uint8(StripPaint.Seat)):LDBroadcast::White;
-    LDBroadcastPaint::FillSlab(P,P.Layer+1,Seat,Ink);
-    LDBroadcastPaint::Text(P,P.Layer+2,bSeat?FString::FromInt(StripPaint.Seat+1):FString(TEXT("?")),LDBroadcastPaint::FigureFont(66.f),
-        FVector2D(HudSeatW*.5f,HudStripPanelBottom*.46f),Figure,FVector2D(.5,.5));
+    LDBroadcastPaint::SeatPlate(P,P.Layer+1,FBox2D(FVector2D(0.f,0.f),FVector2D(HudSeatW,HudStripPanelBottom)),StripPaint.Seat);
     constexpr float TickW=13.f,TickH=6.f,TickGap=4.f;
     const float Left=HudSeatW*.5f-(3.f*TickW+2.f*TickGap)*.5f;
+    LDBroadcastPaint::FillSlab(P,P.Layer+3,FBox2D(FVector2D(Left-8.f,HudStripPanelBottom-22.f),FVector2D(Left+3.f*TickW+2.f*TickGap+8.f,HudStripPanelBottom-6.f)),
+        LDBroadcast::Ink.CopyWithNewOpacity(.6f));
     for(int32 Tick=0;Tick<3;++Tick)
     {
         const bool bLit=StripPaint.Combo==Tick+1;
-        const FLinearColor TickInk=!bLit?Figure.CopyWithNewOpacity(.3f):Tick==2?LDBroadcast::Gold:Figure;
+        const FLinearColor TickInk=!bLit?LDBroadcast::White.CopyWithNewOpacity(.3f):Tick==2?LDBroadcast::Gold:LDBroadcast::White;
         const float X=Left+float(Tick)*(TickW+TickGap);
-        LDBroadcastPaint::FillSlab(P,P.Layer+2,FBox2D(FVector2D(X,HudStripPanelBottom-16.f),FVector2D(X+TickW,HudStripPanelBottom-16.f+TickH)),TickInk);
+        LDBroadcastPaint::FillSlab(P,P.Layer+4,FBox2D(FVector2D(X,HudStripPanelBottom-16.f),FVector2D(X+TickW,HudStripPanelBottom-16.f+TickH)),TickInk);
     }
 }
 FBox2D ULDHUD::MilestoneCornerBox(const FVector2D& Size) const
@@ -3411,7 +3407,7 @@ void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const
             {
                 if(bContender)
                 {
-                    LDBroadcastPaint::SeatPlate(R,R.Layer+1,FBox2D(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f)),Line.KillerSeat,1.f,PlateH*.86f);
+                    LDBroadcastPaint::SeatPlate(R,R.Layer+1,FBox2D(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f)),Line.KillerSeat);
                     X+=PlateW+6.f;
                 }
                 LDBroadcastPaint::Text(R,R.Layer+2,KillerName,NameFont,FVector2D(X,Mid),LDBroadcast::White,FVector2D(0.,.5));
@@ -3424,7 +3420,7 @@ void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const
             R.Polygon(R.Layer+2,{C+FVector2D(-A*.7f,-A),C+FVector2D(A*.9f,0.),C+FVector2D(-A*.7f,A)},LDUIPaint::FFill::Solid(bContender?LDBroadcast::Ink:LDBroadcast::White));
             X+=CauseW+Pad*.5f;
             const LDUIPaint::FContext Victim=R.WithOpacity(.85f);
-            LDBroadcastPaint::SeatPlate(Victim,R.Layer+1,FBox2D(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f)),Line.VictimSeat,1.f,PlateH*.86f);
+            LDBroadcastPaint::SeatPlate(Victim,R.Layer+1,FBox2D(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f)),Line.VictimSeat);
             LDBroadcastPaint::Rule(R,R.Layer+4,FVector2D(X+3.f,Mid+PlateH*.5f-3.f),FVector2D(X+PlateW-3.f,Mid-PlateH*.5f+3.f),LDBroadcast::LiveRed,3.f);
             X+=PlateW+6.f;
             LDBroadcastPaint::Text(R,R.Layer+2,Line.VictimName,NameFont,FVector2D(X,Mid),LDBroadcast::Grey,FVector2D(0.,.5));
@@ -3454,7 +3450,7 @@ void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const
             X+=Pad;
             if(bPlate)
             {
-                LDBroadcastPaint::SeatPlate(R,R.Layer+1,FBox2D(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f)),Line.EmblemSeat,1.f,PlateH*.86f);
+                LDBroadcastPaint::SeatPlate(R,R.Layer+1,FBox2D(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f)),Line.EmblemSeat);
                 X+=PlateW+6.f;
             }
             LDBroadcastPaint::Text(R,R.Layer+2,Line.EmblemName,NameFont,FVector2D(X,Mid),LDBroadcast::White,FVector2D(0.,.5));
@@ -3501,7 +3497,7 @@ void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const
         const float TextX=Left+Pad+(Line.bSelf?8.f:0.f);
         if(SeatW>0.f)
         {
-            LDBroadcastPaint::SeatPlate(R,R.Layer+1,FBox2D(FVector2D(TextX,Mid-PlateH*.5f),FVector2D(TextX+PlateW,Mid+PlateH*.5f)),Line.DepartureSeat,1.f,PlateH*.86f);
+            LDBroadcastPaint::SeatPlate(R,R.Layer+1,FBox2D(FVector2D(TextX,Mid-PlateH*.5f),FVector2D(TextX+PlateW,Mid+PlateH*.5f)),Line.DepartureSeat);
         }
         LDBroadcastPaint::Text(R,R.Layer+2,Line.Text,Font,FVector2D(TextX+SeatW,Mid),LDBroadcast::White,FVector2D(0.,.5));
     }
@@ -3658,7 +3654,7 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
         float X=X0+Pad;
         const auto Score=[&](int32 Seat,int32 Points,const FLinearColor& Ink)
         {
-            LDBroadcastPaint::SeatPlate(P,P.Layer+7,FBox2D(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f)),Seat,1.f,30.f);
+            LDBroadcastPaint::SeatPlate(P,P.Layer+7,FBox2D(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f)),Seat);
             X+=PlateW+8.f;
             for(int32 Index=0;Index<FMath::Max(V.WinScore,1);++Index)
             {
