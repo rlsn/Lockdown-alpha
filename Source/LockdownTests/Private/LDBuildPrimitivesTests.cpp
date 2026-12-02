@@ -80,8 +80,8 @@ struct FLDBuildPrimitivesAccess
     static TArray<FLDCombatZone>& Zones(ALDCombatDirector& Driver) { return Driver.Zones; }
     static bool Reflect(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FLDBodyCombatState& By, const FVector& At, int64 NowMs)
     { return Driver.ReflectFlight(Flight, By, At, NowMs); }
-    static int64 DisplacementKeep(ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs)
-    { return Driver.DisplacementKeepBp(Body, Foot, NowMs); }
+    static int64 DisplacementKeep(ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64 NowMs)
+    { return Driver.DisplacementKeepBp(Body, NowMs); }
     static bool Takedown(ALDCombatDirector& Driver, const FGuid& Entity, bool bKill, const FLDBodyCombatState& Victim, int64 WindowMs,
         int64 NowMs, FString& Error)
     { return Driver.OnCardTakedown(Entity, bKill, Victim, WindowMs, NowMs, Error); }
@@ -5012,8 +5012,8 @@ bool FLDCombatReflectFlightTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// Displacement resistance: size, a resisting window and the caster's own steadying zones multiply what another body's push
-// or pull keeps, never below a quarter (never immunity).
+// Displacement resistance: size and a resisting window multiply what another body's push or pull keeps, never below a
+// quarter (never immunity).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatDisplacementResistTest, "Lockdown.Rules.Combat.Control.DisplacementResist",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCombatDisplacementResistTest::RunTest(const FString& Parameters)
@@ -5023,23 +5023,11 @@ bool FLDCombatDisplacementResistTest::RunTest(const FString& Parameters)
     if (!F.Init(*this)) { return false; }
     const FLDCombatBodyRef Holder = F.AddBody();
     FLDBodyCombatState& Body = F.Body(Holder);
-    const FVector Foot(0, 0, 0);
-    bool bGood = TestEqual(TEXT("No resistance keeps the whole push"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(10000));
+    bool bGood = TestEqual(TEXT("No resistance keeps the whole push"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), int64(10000));
     Body.ResistKeepBp = 4000;
     Body.ResistUntilMs = 4000;
-    bGood &= TestEqual(TEXT("A resisting window keeps its share"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(4000));
-    bGood &= TestEqual(TEXT("until it ends"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 4000), int64(10000));
-    FLDCombatZone& Zone = FAccess::Zones(*F.Driver).AddDefaulted_GetRef();
-    Zone.SourceEntity = Holder.Victim.EntityId;
-    Zone.CentreCm = FVector(100, 0, 0);
-    Zone.RadiusCm = 200;
-    Zone.StartMs = 0;
-    Zone.EndMs = 5000;
-    Zone.SteadyKeepBp = 5000;
-    bGood &= TestEqual(TEXT("Its own steadying zone halves it"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 4500), int64(5000));
-    bGood &= TestEqual(TEXT("not outside the zone"), FAccess::DisplacementKeep(*F.Driver, Body, FVector(500, 0, 0), 4500), int64(10000));
-    bGood &= TestEqual(TEXT("Together they never keep less than a quarter"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(2500));
-    FAccess::Zones(*F.Driver).Reset();
+    bGood &= TestEqual(TEXT("A resisting window keeps its share"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), int64(4000));
+    bGood &= TestEqual(TEXT("until it ends"), FAccess::DisplacementKeep(*F.Driver, Body, 4000), int64(10000));
     return bGood;
 }
 
@@ -5359,6 +5347,41 @@ bool FLDCombatLibraryTopStatBuffTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// 地头蛇 (home_turf): released from inside its caster's own creation, the skill pushes further, controls longer and grows its
+// area; elsewhere it is unchanged.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryHomeTurfTest, "Lockdown.Rules.Combat.Library.HomeTurf",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryHomeTurfTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FLDCombatActiveTerms Terms;
+    Terms.Target.Mode = ELDDemoTargetMode::GroundPoint;
+    const auto Add = [&Terms](ELDDemoEffectOp Op) -> FLDDemoEffectDefinition&
+    {
+        FLDDemoEffectDefinition& Effect = Terms.Values.Effects.AddDefaulted_GetRef();
+        Effect.Opcode = uint16(Op);
+        return Effect;
+    };
+    Add(ELDDemoEffectOp::Knockback).DistanceCm = {300, 1};
+    Add(ELDDemoEffectOp::Stun).DurationMs = 1000;
+    Add(ELDDemoEffectOp::GroundImpact).RadiusCm = {200, 1};
+    Add(ELDDemoEffectOp::HomeTurf).RatioBp = 5000;
+    LDCombatSourceRules::ApplyHomeTurf(Terms);
+    const FLDDemoEffectDefinition* Push = FindEffect(Terms.Values, ELDDemoEffectOp::Knockback);
+    const FLDDemoEffectDefinition* Stun = FindEffect(Terms.Values, ELDDemoEffectOp::Stun);
+    const FLDDemoEffectDefinition* Impact = FindEffect(Terms.Values, ELDDemoEffectOp::GroundImpact);
+    const auto Cm = [](const FLDDemoRational& V) { return double(V.Numerator) / double(FMath::Max<int64>(V.Denominator, 1)); };
+    bool bGood = TestTrue(TEXT("The push goes half as far again"), Push && FMath::IsNearlyEqual(Cm(Push->DistanceCm), 450.));
+    bGood &= TestTrue(TEXT("the control lasts half as long again"), Stun && Stun->DurationMs == 1500);
+    bGood &= TestTrue(TEXT("the area grows by half"), Impact && FMath::IsNearlyEqual(Cm(Impact->RadiusCm), 300.) && Terms.AreaBp == 15000);
+    FLDCombatActiveTerms Plain;
+    Plain.Values.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::Stun);
+    Plain.Values.Effects[0].DurationMs = 1000;
+    LDCombatSourceRules::ApplyHomeTurf(Plain);
+    bGood &= TestEqual(TEXT("A skill without the card is unchanged"), Plain.Values.Effects[0].DurationMs, int64(1000));
+    return bGood;
+}
+
 // 膀大腰圆: a skill's area grows its creations too (the bag's body and blast).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryAreaGrowsCreationsTest, "Lockdown.Rules.Combat.Library.AreaGrowsCreations",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -5515,12 +5538,12 @@ int32 CopyGroup(const FLDDemoEffectDefinition& Effect)
     case EOp::Demolish: case EOp::EscortBag: case EOp::Leap: case EOp::Flop: case EOp::LowHpAmp:
     case EOp::GroundIce: case EOp::Charge:
     case EOp::ShieldStore: case EOp::ZoneAttach: case EOp::CreationBurst: case EOp::ShareYield:
-    case EOp::HomeYield: case EOp::LinkLine: case EOp::Tab: case EOp::BlinkBack:
+    case EOp::LinkLine: case EOp::Tab: case EOp::BlinkBack:
         return 31;
     case EOp::Bleed: return 32;
     case EOp::ReflectStance: return 33;
     case EOp::DisplaceResist: return 34;
-    case EOp::ZoneSteady: return 35;
+    case EOp::HomeTurf: return 35;
     default: return LDSkillCraft::IsPayloadOp(Effect.GetOp()) ? 36 : -1;
     }
 }
@@ -6139,8 +6162,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
     // The self yields: deferred at release, paid by their own rule (a hit on a body, standing in the zone).
     struct FYieldCase { const TCHAR* Key; TArray<const TCHAR*> Value; };
     const FYieldCase YieldCases[] = {
-        {TEXT("craft_q_ground"), {TEXT("build_guard"), TEXT("build_share")}},
-        {TEXT("craft_q_self"), {TEXT("build_ground_fire"), TEXT("build_guard"), TEXT("build_home")}}};
+        {TEXT("craft_q_ground"), {TEXT("build_guard"), TEXT("build_share")}}};
     for (const FYieldCase& Yield : YieldCases)
     {
         bool bDeferred = false;

@@ -55,7 +55,7 @@ enum class ELDDemoCardId : uint16
     BuildDesperado=391,
     CardPinAmp=393,
     BuildCharge=394, BuildShieldStore=395, BuildGift=396, BuildUnpack=397, BuildShare=399,
-    BuildHome=400, BuildGang=401, BuildTab=402, BuildOnMyWay=403
+    BuildGang=401, BuildTab=402, BuildOnMyWay=403
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
@@ -100,11 +100,11 @@ enum class ELDDemoEffectOp : uint16
     CraftCost=279, Heal=280,
     DeliveryAmp=281, EffectAmp=282, BagBurst=283, CritHeal=284, ShortHpCost=285, ArmorToAd=286,
     Swap=287, Cleanse=288, HpDamage=289, HitRefund=290, StatScale=291,
-    Flight=293, ProjectileReturn=294, WallBounce=295, ReflectStance=296, DisplaceResist=298, ZoneSteady=299, Bleed=300,
+    Flight=293, ProjectileReturn=294, WallBounce=295, ReflectStance=296, DisplaceResist=298, Bleed=300,
     ControlGuard=301, AllIn=303, SlideOn=304, LockBreak=305,
     ImpactMagic=307, TallyDouble=308, PushCrash=309, PushTransfer=310, PushRebound=311,
     Tether=312, ProjectileFan=313, ZonePush=314, Tape=315,
     Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundIce=323, Charge=324,
-    ShieldStore=325, ZoneAttach=326, CreationBurst=327, ShareYield=329, HomeYield=330, LinkLine=331,
-    Tab=332, BlinkBack=333
+    ShieldStore=325, ZoneAttach=326, CreationBurst=327, ShareYield=329, LinkLine=331,
+    Tab=332, BlinkBack=333, HomeTurf=334
 };

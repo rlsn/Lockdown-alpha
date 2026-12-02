@@ -4404,7 +4404,7 @@
       ],
       "effects": [
         {
-          "op": "zone_steady",
+          "op": "home_turf",
           "ratio": {
             "unit": "ratio",
             "value": 0.5
@@ -4417,9 +4417,6 @@
             "value": 2
           }
         }
-      ],
-      "requires": [
-        "zone"
       ]
     },
     {
@@ -5457,37 +5454,6 @@
         }
       ],
       "requires": [
-        "self_gain"
-      ],
-      "exclusive": "self_yield"
-    },
-    {
-      "id": "build_home",
-      "form": "build",
-      "stat": "stat_brains",
-      "type": "convert",
-      "vocab": [
-        "ground",
-        "shield"
-      ],
-      "effects": [
-        {
-          "op": "home_yield",
-          "ratio": {
-            "unit": "ratio",
-            "value": 0.25
-          }
-        },
-        {
-          "op": "craft_cost",
-          "cooldown": {
-            "unit": "s",
-            "value": 1.5
-          }
-        }
-      ],
-      "requires": [
-        "zone",
         "self_gain"
       ],
       "exclusive": "self_yield"
@@ -8165,7 +8131,7 @@
       "name_key": "build_turf.name",
       "name_text": "地头蛇",
       "description_key": "build_turf.description",
-      "description_text": "站在这个技能的区域里，更难被推动。",
+      "description_text": "站在自己的摆件里时，这个技能全都更大。",
       "icon_id": "icon_build_turf"
     },
     {
@@ -8455,15 +8421,6 @@
       "description_key": "build_share.description",
       "description_text": "护盾、回血、增益改成每命中一个给一份。",
       "icon_id": "icon_build_share"
-    },
-    {
-      "id": "build_home",
-      "namespace": "DemoContent",
-      "name_key": "build_home.name",
-      "name_text": "主场",
-      "description_key": "build_home.description",
-      "description_text": "站在这个技能的区域里，护盾、回血、增益一跳一跳给。",
-      "icon_id": "icon_build_home"
     },
     {
       "id": "build_gang",

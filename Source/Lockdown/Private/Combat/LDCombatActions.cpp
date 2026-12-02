@@ -1581,6 +1581,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const bool bEmpowerAsked=Action.bEmpowered && !Action.bAutoRecast;
     const bool bEmpowered=bEmpowerAsked && EmpowerP && LDAutoEmpower::CanPay(*EmpowerP,Body.Resources.MomentumP2);
     if (bEmpowered && !ApplyEmpowerTerms(Body,*Record,Ability,Action.EmpowerProcessor,Terms,Error)) { return false; }
+    // home_turf: released from inside one of the caster's own creations, the skill grows.
+    if (StandsInOwnCreation(Body,FootOf(Actor),Now)) { LDCombatSourceRules::ApplyHomeTurf(Terms); }
     // A08: a combo cast releases its whole effect at its share (damage and shields by ShareBp = 0.45, hard-control durations
     // by 0.50 per #330 §5.2.6); K06: a repeat releases at its share of the damage.
     if (Action.bAutoRecast && Action.bWholeEffectShare)
@@ -1954,7 +1956,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         switch (Effect.GetOp())
         {
         case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-        case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::ShareYield:
         case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
             CastLedger->Routes.Add(Effect);
             break;
@@ -2220,10 +2222,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::Flight:
         case ELDDemoEffectOp::ProjectileReturn:
         case ELDDemoEffectOp::WallBounce:
-        case ELDDemoEffectOp::ZoneSteady:
+        case ELDDemoEffectOp::HomeTurf:
         // Re-routing atoms: read by the carriers they re-route (zones, creations, flights, shields, hits, the recast key).
         case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-        case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::ShareYield:
         case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
             break;
         case ELDDemoEffectOp::ReflectStance:

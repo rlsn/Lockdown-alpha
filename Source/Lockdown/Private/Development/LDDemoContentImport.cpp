@@ -146,7 +146,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_gift", ELDDemoCardId, BuildGift),
     DEMO_ID("cards", "build_unpack", ELDDemoCardId, BuildUnpack),
     DEMO_ID("cards", "build_share", ELDDemoCardId, BuildShare),
-    DEMO_ID("cards", "build_home", ELDDemoCardId, BuildHome),
     DEMO_ID("cards", "build_gang", ELDDemoCardId, BuildGang),
     DEMO_ID("cards", "build_tab", ELDDemoCardId, BuildTab),
     DEMO_ID("cards", "build_on_my_way", ELDDemoCardId, BuildOnMyWay),
@@ -308,7 +307,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "wall_bounce", ELDDemoEffectOp, WallBounce),
     DEMO_ID("effect_ops", "reflect_stance", ELDDemoEffectOp, ReflectStance),
     DEMO_ID("effect_ops", "displace_resist", ELDDemoEffectOp, DisplaceResist),
-    DEMO_ID("effect_ops", "zone_steady", ELDDemoEffectOp, ZoneSteady),
     DEMO_ID("effect_ops", "bleed", ELDDemoEffectOp, Bleed),
     DEMO_ID("effect_ops", "control_guard", ELDDemoEffectOp, ControlGuard),
     DEMO_ID("effect_ops", "all_in", ELDDemoEffectOp, AllIn),
@@ -334,10 +332,10 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "zone_attach", ELDDemoEffectOp, ZoneAttach),
     DEMO_ID("effect_ops", "creation_burst", ELDDemoEffectOp, CreationBurst),
     DEMO_ID("effect_ops", "share_yield", ELDDemoEffectOp, ShareYield),
-    DEMO_ID("effect_ops", "home_yield", ELDDemoEffectOp, HomeYield),
     DEMO_ID("effect_ops", "link_line", ELDDemoEffectOp, LinkLine),
     DEMO_ID("effect_ops", "tab", ELDDemoEffectOp, Tab),
     DEMO_ID("effect_ops", "blink_back", ELDDemoEffectOp, BlinkBack),
+    DEMO_ID("effect_ops", "home_turf", ELDDemoEffectOp, HomeTurf),
 };
 #undef DEMO_ID
 
@@ -389,8 +387,8 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
         {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
         {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {338, 339}, {341, 341}, {344, 349}, {356, 356},
-        {364, 364}, {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 385}, {392, 392}, {398, 398}};
-    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {297, 297}, {302, 302}, {306, 306}, {316, 317}, {328, 328}};
+        {364, 364}, {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 385}, {392, 392}, {398, 398}, {400, 400}};
+    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {297, 297}, {299, 299}, {302, 302}, {306, 306}, {316, 317}, {328, 328}, {330, 330}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
         {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("statuses"), RetiredStatuses},
@@ -1447,13 +1445,13 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::HitRefund) |
     OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::Flight) |
     OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce) | OpBit(ELDDemoEffectOp::ReflectStance) |
-    OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::ZoneSteady) |
+    OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::HomeTurf) |
     OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn) |
     OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak) |
     // r2 card library atoms.
     OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge) |
     // Re-routing atoms.
-    OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::HomeYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack);
+    OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1472,7 +1470,7 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     // Flight shape, return and wall bounces; a reflecting stance and bag; displacement resistance (a window, a zone).
     | OpBit(ELDDemoEffectOp::Flight) | OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce)
     | OpBit(ELDDemoEffectOp::ReflectStance) | OpBit(ELDDemoEffectOp::DisplaceResist)
-    | OpBit(ELDDemoEffectOp::ZoneSteady)
+    | OpBit(ELDDemoEffectOp::HomeTurf)
     // A build card's bleed; a control guard, an all-in payment, a slide after displacement and a lock break.
     | OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn)
     | OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak)
@@ -1484,7 +1482,7 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop)
     | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundIce) | OpBit(ELDDemoEffectOp::Charge)
     // Re-routing atoms: derived carriers settle the source skill payload.
-    | OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::HomeYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack);
+    | OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
 // medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
@@ -2031,10 +2029,8 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("pulse_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
             || !IntInto(F, TEXT("count"), Out.Count, 1, 8)) { return false; }
         break;
-    case ELDDemoEffectOp::HomeYield:
     case ELDDemoEffectOp::LinkLine:
-        // home_yield: every pulse of the skill's zone grants its owner standing inside RatioBp of the release's shield, heal
-        // and self buff. link_line: a body crossing the line between the skill's two newest creations takes RatioBp of the payload.
+        // link_line: a body crossing the line between the skill's two newest creations takes RatioBp of the payload.
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
         break;
     case ELDDemoEffectOp::Tab:
@@ -2190,9 +2186,10 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
         break;
-    case ELDDemoEffectOp::ZoneSteady:
-        // The caster keeps RatioBp of the forced displacement it takes while it stands in this skill's zone.
-        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)) { return false; }
+    case ELDDemoEffectOp::HomeTurf:
+        // Released while its caster stands in one of its own creations, the skill's knockback, control, area and creation
+        // lives grow by RatioBp.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
         break;
     case ELDDemoEffectOp::HitRefund:
         // The share of its own remaining cooldown a build card's release returns on its first native hit.

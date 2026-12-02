@@ -1057,7 +1057,6 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "hp_damage", "limit": {"unit": "points", "value": 100}}], "IneffectiveEffect"),
             ([{"op": "hit_refund", "ratio": r(1)}], "NumericDomain"),
             ([{"op": "flight", "speed_ratio": r(1)}], "NumericDomain"),
-            ([{"op": "zone_steady", "ratio": r(1)}], "NumericDomain"),
             ([{"op": "all_in", "max_ratio": r(1)}], "NumericDomain"),
             ([{"op": "demolish", "ratio": r(1)}], "NumericDomain"),
             ([{"op": "push_transfer", "ratio": r(1.5)}], "SchemaVariant"),

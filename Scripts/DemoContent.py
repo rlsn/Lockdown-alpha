@@ -48,9 +48,9 @@ NATIVE_ENUMS = {
 # Inclusive native numbers that are never reused (#198 retires the passives, cower, attribute cards, their statuses and
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
-RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [338, 339], [341, 341], [344, 349], [356, 356], [364, 364], [368, 368], [370, 370], [374, 374], [379, 379], [384, 385], [392, 392], [398, 398]],
+RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [338, 339], [341, 341], [344, 349], [356, 356], [364, 364], [368, 368], [370, 370], [374, 374], [379, 379], [384, 385], [392, 392], [398, 398], [400, 400]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
-                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [297, 297], [302, 302], [306, 306], [316, 317], [328, 328]]}
+                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [297, 297], [299, 299], [302, 302], [306, 306], [316, 317], [328, 328], [330, 330]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
 CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
 # Every operation the importer accepts: the crafted deliveries' own operations, the build cards' payloads in their active
@@ -87,12 +87,12 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad",
                            # Modular skill crafting: a build card's own cooldown refund on hit and its stat scaling.
                            "hit_refund", "stat_scale", "flight", "projectile_return", "wall_bounce",
-                           "reflect_stance", "displace_resist", "zone_steady", "bleed",
+                           "reflect_stance", "displace_resist", "home_turf", "bleed",
                            "control_guard", "all_in", "slide_on", "lock_break",
                            # The r2 card library atoms.
                            "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
-                           "shield_store", "zone_attach", "creation_burst", "share_yield", "home_yield", "link_line", "tab", "blink_back"))
+                           "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash
 # (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
@@ -132,11 +132,11 @@ BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_co
                                 "projectile_flight_amp", "double_stall",
                                 # Flight shape and paths, reflection, displacement resistance.
                                 "flight", "projectile_return", "wall_bounce", "reflect_stance",
-                                "displace_resist", "zone_steady", "bleed", "control_guard", "all_in", "slide_on",
+                                "displace_resist", "home_turf", "bleed", "control_guard", "all_in", "slide_on",
                                 "lock_break", "reaction_element", "overheal_shield",
                                 "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
-                           "shield_store", "zone_attach", "creation_burst", "share_yield", "home_yield", "link_line", "tab", "blink_back"))
+                           "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
 # A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
 BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal", "swap"))
@@ -700,7 +700,7 @@ _CARD_MAGNITUDES = {
     "martial_scholar": ("ad_threshold", "momentum_steal", "skill_bonus"),
     "bag_burst": ("ratio",), "crit_heal": ("ratio",), "short_hp_cost": ("ratio",), "armor_to_ad": ("ratio",),
     "shield_store": ("ratio", "cap", "radius"), "creation_burst": ("ratio", "radius"),
-    "share_yield": ("ratio",), "home_yield": ("ratio",), "link_line": ("ratio",), "tab": ("duration",),
+    "share_yield": ("ratio",), "link_line": ("ratio",), "tab": ("duration",),
     "blink_back": ("window",),
 }
 def _validate_build_card(row, ops, zone_interval):
@@ -850,7 +850,7 @@ def _validate_cards(data):
                         "a tape has a length and slows by part")
             if effect["op"] == "control_guard":
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a control guard keeps part of the control")
-            if effect["op"] in ("displace_resist", "zone_steady"):
+            if effect["op"] == "displace_resist":
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a displacement resistance keeps part of the push")
             if effect["op"] == "hit_refund":
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a hit refund returns part of the cooldown")

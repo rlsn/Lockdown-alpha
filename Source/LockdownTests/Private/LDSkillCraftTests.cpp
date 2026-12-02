@@ -1460,7 +1460,7 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
             && LDSkillCraft::Delivers(ELDDemoTargetMode::Self, Op));
     }
     TestTrue(TEXT("Resistance rides every face"), LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::DisplaceResist)
-        && LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::ZoneSteady));
+        && LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::HomeTurf));
     FLDDemoEffectDefinition Dozer = Row(ELDDemoEffectOp::Flight);
     Dozer.MultiplierBp = 3500;
     Dozer.RatioBp = 22000;
@@ -1472,7 +1472,7 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Resist = Row(ELDDemoEffectOp::DisplaceResist);
     Resist.RatioBp = 4000;
     Resist.DurationMs = 3000;
-    FLDDemoEffectDefinition Steady = Row(ELDDemoEffectOp::ZoneSteady);
+    FLDDemoEffectDefinition Steady = Row(ELDDemoEffectOp::HomeTurf);
     Steady.RatioBp = 5000;
     FLDDemoAbilityValues Values;
     int64 WindupMs = 0;
@@ -1488,8 +1488,8 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Wall bounces add"), Bounces && Bounces->Count == 4);
     const FLDDemoEffectDefinition* Window = Find(Values, ELDDemoEffectOp::DisplaceResist);
     TestTrue(TEXT("Resisting windows add, the share stays"), Window && Window->RatioBp == 4000 && Window->DurationMs == 6000);
-    const FLDDemoEffectDefinition* Zone = Find(Values, ELDDemoEffectOp::ZoneSteady);
-    TestTrue(TEXT("Steadying copies multiply"), Zone && Zone->RatioBp == 2500);
+    const FLDDemoEffectDefinition* Turf = Find(Values, ELDDemoEffectOp::HomeTurf);
+    TestTrue(TEXT("Home-turf copies add their growth"), Turf && Turf->RatioBp == 10000);
     return true;
 }
 

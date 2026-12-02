@@ -125,7 +125,7 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::HpDamage:
     case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
     case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::DisplaceResist:
-    case ELDDemoEffectOp::ZoneSteady: case ELDDemoEffectOp::Bleed: case ELDDemoEffectOp::ControlGuard:
+    case ELDDemoEffectOp::HomeTurf: case ELDDemoEffectOp::Bleed: case ELDDemoEffectOp::ControlGuard:
     case ELDDemoEffectOp::AllIn: case ELDDemoEffectOp::SlideOn: case ELDDemoEffectOp::LockBreak:
     case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
     case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
@@ -135,7 +135,7 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
     case ELDDemoEffectOp::Charge:
     case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-    case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+    case ELDDemoEffectOp::ShareYield:
     case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
         return true;
     default:
@@ -798,7 +798,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
         case ELDDemoEffectOp::Charge:
         case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-        case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::ShareYield:
         case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
             // The first copy is the card's own row; further copies merge by the op's stacking rule.
             if (bAdded)
@@ -866,7 +866,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 bFits=AddCount(Into.Count,Effect.Count);
                 break;
             case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ShareYield:
-            case ELDDemoEffectOp::HomeYield: case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab:
+            case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab:
                 // Copies add their share (the cap of a stored burst too).
                 bFits=AddInto(Into.RatioBp,Effect.RatioBp) && AddInto(Into.MultiplierBp,Effect.MultiplierBp)
                     && AddInto(Into.SecondaryRatioBp,Effect.SecondaryRatioBp);
@@ -892,9 +892,9 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             Into.RatioBp=bAdded ? Effect.RatioBp : FMath::Min(Into.RatioBp,Effect.RatioBp);
             bFits=AddInto(Into.DurationMs,Effect.DurationMs);
             break;
-        case ELDDemoEffectOp::ZoneSteady:
-            // Copies multiply what is kept (the release floors the product, ALDCombatDirector::DisplacementKeepBp).
-            Into.RatioBp=bAdded ? Effect.RatioBp : FMath::Max<int64>(1,Into.RatioBp*Effect.RatioBp/10000);
+        case ELDDemoEffectOp::HomeTurf:
+            // Copies add their growth.
+            bFits=AddInto(Into.RatioBp,Effect.RatioBp);
             break;
         default:
             // wet, electrify, chill, zone_wet, dispel_slow, cleanse, swap: present once.

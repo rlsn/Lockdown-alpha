@@ -93,7 +93,7 @@ struct FLDCombatCastLedger
         DerivedSettled.Add(Key);
         return true;
     }
-    // Self yields deferred or shared by a re-routing card (share_yield, home_yield): the release's shield, heal and self
+    // Self yields deferred or shared by a re-routing card (share_yield): the release's shield, heal and self
     // buff amounts, granted later by their own rule instead of at release.
     int64 YieldShieldP2=0, YieldShieldMs=0, YieldHealP2=0;
     TOptional<FLDDemoEffectDefinition> YieldBuff;
@@ -105,7 +105,7 @@ struct FLDCombatCastLedger
     // The caster and exit of the release: deferred yields go back to it.
     FLDCombatBodyRef Caster;
     FLDCombatSourceRef Exit;
-    // Re-routing atoms of the release (shield_store, zone_attach, creation_burst, share/home_yield, link_line, tab,
+    // Re-routing atoms of the release (shield_store, zone_attach, creation_burst, share_yield, link_line, tab,
     // blink_back), read by the carriers they re-route.
     TArray<FLDDemoEffectDefinition> Routes;
     const FLDDemoEffectDefinition* Route(ELDDemoEffectOp Op) const
@@ -116,7 +116,7 @@ struct FLDCombatCastLedger
         return Routes.FindByPredicate([](const FLDDemoEffectDefinition& Row)
         {
             const ELDDemoEffectOp Op=Row.GetOp();
-            return Op==ELDDemoEffectOp::ShareYield || Op==ELDDemoEffectOp::HomeYield;
+            return Op==ELDDemoEffectOp::ShareYield;
         });
     }
     // zone_attach: the first body that touched one of the release's creations, its owner too (they ride it).
@@ -1031,17 +1031,11 @@ struct FLDCombatZone
     // C17: moved once already (never again); CreatedSerial orders the owner's zones and traps by creation.
     bool bRelocated=false;
     uint64 CreatedSerial=0;
-    // zone_steady: its owner keeps SteadyKeepBp of the forced displacement it takes while inside.
-    int64 SteadyKeepBp=10000;
     // zone_push: every pulse blows the enemies inside the PushAngleDeg cone around Facing PushCm outward.
     double PushCm=0, PushAngleDeg=0;
     FVector Facing=FVector::ForwardVector;
     // zone_attach: the zone rides the release's rider (CastLedger->AttachTo; its centre follows that body while it lives).
     bool bAttach=false;
-    // home_yield: while the owner stands inside, every HomeIntervalMs from NextHomeAtMs grants it a share of the release's
-    // deferred self yields (AdvanceRoutes).
-    int64 NextHomeAtMs=0;
-    static constexpr int64 HomeIntervalMs=1000;
 };
 
 // tape: a segment A-B until EndMs; an enemy whose foot crosses it is stunned StunMs and slowed SlowBp for SlowMs, once.
@@ -1522,8 +1516,10 @@ private:
     // False when the flight was already reflected MaxFlightReflections times.
     bool ReflectFlight(FLDCombatProjectile& Flight, const FLDBodyCombatState& Reflector, const FVector& At, int64 NowMs);
     // The share of another body's forced displacement Body keeps now: its size (hulking_presence), its resistance window
-    // (displace_resist) and the zone_steady zones it stands in multiply, never below DisplacementKeepFloorBp.
-    int64 DisplacementKeepBp(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const;
+    // (displace_resist) multiply, never below DisplacementKeepFloorBp.
+    int64 DisplacementKeepBp(const FLDBodyCombatState& Body, int64 NowMs) const;
+    // Whether Foot stands in one of Body's own live creations: a zone, a trap's ring or a bag's blast (a board is none).
+    bool StandsInOwnCreation(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const;
     // The r2 card library (LDCombatLibraryDirector.cpp): tapes, tethers, leaps, sliding and escort bags, following zones and
     // fans every step; the release's ice and tape; flop; a stopped push's crash, transfer and rebound.
     bool AdvanceLibrary(int64 NowMs, FString& Error);
@@ -1555,7 +1551,7 @@ private:
     // damage, wall stun) answer its block.
     bool ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Push, const FVector& Way, bool bKept,
         int64 NowMs, FString& Error);
-    // The release's deferred self yields, ShareBp of each, to its caster (return/share/home_yield).
+    // The release's deferred self yields, ShareBp of each, to its caster (return/share_yield).
     bool GrantYieldShare(const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 ShareBp, int64 NowMs, FString& Error);
     // A push of a carrier the release left, with the release's push riders (RoutePush leaves the distance to the caller).
     FLDCombatHit RoutePush(const FLDCombatCastLedger* Ledger, const FGuid& EffectId, const FLDCombatBodyRef& Target,
@@ -1570,7 +1566,7 @@ private:
     void WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs);
     void SettleTabs(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs);
     bool OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& Target, bool bNativeDirect, int64 NowMs, FString& Error);
-    // home_yield and zone_attach every step; link_line crossings.
+    // zone_attach every step; link_line crossings.
     bool AdvanceRoutes(int64 NowMs, FString& Error);
     // blink_back: Body's press of Source while it cools down; bBlinked when a window of it was open with a creation to reach.
     bool TryBlinkBack(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source, int64 NowMs, bool& bBlinked,

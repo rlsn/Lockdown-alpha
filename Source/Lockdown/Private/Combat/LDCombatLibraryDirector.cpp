@@ -152,7 +152,7 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         if (Apart<=Tie.LengthCm || NowMs<Tie.NextPullMs) { continue; }
         Tie.NextPullMs=NowMs+TetherPullMs;
         const FVector CasterFoot=FootOf(*CasterActor), TargetFoot=FootOf(*TargetActor);
-        const double CasterKeep=double(DisplacementKeepBp(*Caster,CasterFoot,NowMs)), TargetKeep=double(DisplacementKeepBp(*Tied,TargetFoot,NowMs));
+        const double CasterKeep=double(DisplacementKeepBp(*Caster,NowMs)), TargetKeep=double(DisplacementKeepBp(*Tied,NowMs));
         const double Excess=Apart-Tie.LengthCm;
         const FVector Toward=FVector(TargetFoot.X-CasterFoot.X,TargetFoot.Y-CasterFoot.Y,0.).GetSafeNormal();
         const auto Drag=[&](ALDCharacter& Who, const FVector& Way, double Distance)

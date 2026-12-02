@@ -242,7 +242,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     }
     if (Hit.SourceEntity!=Body.Victim.EntityId)
     {
-        const int64 KeepBp=DisplacementKeepBp(Body,FootOf(Target),NowMs);
+        const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
         if (KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
     }
     if (Body.bOnEnemyIce)
@@ -266,16 +266,22 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     return true;
 }
 
-int64 ALDCombatDirector::DisplacementKeepBp(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const
+bool ALDCombatDirector::StandsInOwnCreation(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const
+{
+    const FGuid Maker=Body.Victim.EntityId;
+    const auto Within=[&Foot](const FVector& Centre, double RadiusCm) { return FVector::DistSquared2D(Foot,Centre)<=RadiusCm*RadiusCm; };
+    return Zones.ContainsByPredicate([&](const FLDCombatZone& Zone)
+            { return Zone.SourceEntity==Maker && NowMs>=Zone.StartMs && Zone.EndMs>NowMs && Within(Zone.CentreCm,Zone.RadiusCm); })
+        || GroundEffects.ContainsByPredicate([&](const FLDCombatGroundEffect& Trap)
+            { return Trap.bTrap && Trap.Payload.SourceEntity==Maker && Trap.ExpiresAtMs>NowMs && Within(Trap.CentreCm,Trap.RadiusCm); })
+        || Bags.ContainsByPredicate([&](const FLDCombatBag& Bag)
+            { return !Bag.bEscort && Bag.HpP2>0 && Bag.Payload.SourceEntity==Maker && Bag.ExpiresAtMs>NowMs && Within(Bag.CentreCm,Bag.BlastRadiusCm); });
+}
+
+int64 ALDCombatDirector::DisplacementKeepBp(const FLDBodyCombatState& Body, int64 NowMs) const
 {
     int64 KeepBp=FMath::Clamp<int64>(HulkingKnockbackKeepBp(Body),0,10000);
     if (Body.ResistUntilMs>NowMs) { KeepBp=KeepBp*FMath::Clamp<int64>(Body.ResistKeepBp,0,10000)/10000; }
-    for (const FLDCombatZone& Zone : Zones)
-    {
-        if (Zone.SourceEntity==Body.Victim.EntityId && Zone.SteadyKeepBp<10000 && Zone.EndMs>NowMs && NowMs>=Zone.StartMs
-            && FVector::DistSquared2D(Foot,Zone.CentreCm)<=Zone.RadiusCm*Zone.RadiusCm)
-        { KeepBp=KeepBp*FMath::Max<int64>(Zone.SteadyKeepBp,0)/10000; }
-    }
     return FMath::Max(KeepBp,DisplacementKeepFloorBp);
 }
 
@@ -304,7 +310,6 @@ int64 ALDCombatDirector::NextMechanicsDueMs(int64 NowMs) const
         if (Zone.Pulsed<Zone.Count) { Consider(Zone.StartMs+Zone.DelayMs+Zone.IntervalMs*Zone.Pulsed); }
         if (Zone.bSlow) { Consider(Zone.NextSlowAtMs); }
         if (Zone.BurnStacks>0 && Zone.NextBurnAtMs<Zone.EndMs) { Consider(Zone.NextBurnAtMs); }
-        if (Zone.NextHomeAtMs>0 && Zone.NextHomeAtMs<Zone.EndMs) { Consider(Zone.NextHomeAtMs); }
         Consider(Zone.EndMs);
     }
     for (const FLDCombatFling& Fling : Flings) { Consider(Fling.AtMs); }
@@ -530,8 +535,6 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             Zone.ADRatioBp=Damage->ADRatioBp;
             Zone.APRatioBp=Damage->APRatioBp;
         }
-        // zone_steady (any card of the skill): its owner resists displacement inside every zone of the release.
-        if (const FLDDemoEffectDefinition* Steady=FindOp(Values,ELDDemoEffectOp::ZoneSteady)) { Zone.SteadyKeepBp=Steady->RatioBp; }
         // zone_push (its own layer): every pulse blows the cone of the cast.
         if (const FLDDemoEffectDefinition* Push=InLayer(ELDDemoEffectOp::ZonePush))
         {
@@ -541,11 +544,9 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             Zone.Facing=Aim.IsNearlyZero() ? FVector::ForwardVector : Aim.GetSafeNormal();
         }
         // zone_attach: the zone rides the first body that touches it; a self zone is born on its owner, who touches it first.
-        // home_yield pays while its owner stands inside.
         Zone.bAttach=CastLedger && CastLedger->Route(ELDDemoEffectOp::ZoneAttach)!=nullptr;
         if (Zone.bAttach && Terms.Target.Mode==ELDDemoTargetMode::Self && !CastLedger->AttachTo.Victim.EntityId.IsValid())
         { CastLedger->AttachTo=Zone.SourceBody; }
-        if (CastLedger && CastLedger->Route(ELDDemoEffectOp::HomeYield)) { Zone.NextHomeAtMs=Now; }
         // shield_store: a release whose payload waits in its shield leaves no hostile zone; the burst delivers the payload.
         if (CastLedger && CastLedger->bStored
             && (Zone.bDamage || Zone.bSlow || Zone.bWet || Zone.BurnStacks>0 || Zone.PulseBurnStacks>0 || Zone.PushCm>0)) { continue; }

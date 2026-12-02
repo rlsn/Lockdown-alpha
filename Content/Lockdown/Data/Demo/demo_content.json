@@ -5401,8 +5401,8 @@
     {
       "effects": [
         {
-          "op": "zone_steady",
-          "opcode": 299,
+          "op": "home_turf",
+          "opcode": 334,
           "ratio": {
             "bp": 5000,
             "unit": "ratio"
@@ -5420,9 +5420,6 @@
       "form": "build",
       "id": "build_turf",
       "native_id": 358,
-      "requires": [
-        "zone"
-      ],
       "stat": "stat_brains",
       "type": "modify",
       "vocab": [
@@ -6585,40 +6582,6 @@
     {
       "effects": [
         {
-          "op": "home_yield",
-          "opcode": 330,
-          "ratio": {
-            "bp": 2500,
-            "unit": "ratio"
-          }
-        },
-        {
-          "cooldown": {
-            "ms": 1500,
-            "unit": "ms"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "exclusive": "self_yield",
-      "form": "build",
-      "id": "build_home",
-      "native_id": 400,
-      "requires": [
-        "zone",
-        "self_gain"
-      ],
-      "stat": "stat_brains",
-      "type": "convert",
-      "vocab": [
-        "ground",
-        "shield"
-      ]
-    },
-    {
-      "effects": [
-        {
           "op": "link_line",
           "opcode": 331,
           "ratio": {
@@ -7062,15 +7025,6 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "build_home.description",
-      "description_text": "站在这个技能的区域里，护盾、回血、增益一跳一跳给。",
-      "icon_id": "icon_build_home",
-      "id": "build_home",
-      "name_key": "build_home.name",
-      "name_text": "主场",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "build_hook.description",
       "description_text": "命中把人拉过来。",
       "icon_id": "icon_build_hook",
@@ -7396,7 +7350,7 @@
     },
     {
       "description_key": "build_turf.description",
-      "description_text": "站在这个技能的区域里，更难被推动。",
+      "description_text": "站在自己的摆件里时，这个技能全都更大。",
       "icon_id": "icon_build_turf",
       "id": "build_turf",
       "name_key": "build_turf.name",

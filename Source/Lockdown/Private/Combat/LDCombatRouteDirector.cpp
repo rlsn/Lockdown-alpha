@@ -108,7 +108,7 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
         bool bVoided=false;
         if (!TryFlop(Body,Push,NowMs,bVoided,Error)) { return false; }
         if (bVoided) { return true; }
-        if (!bKept) { PushCm*=double(DisplacementKeepBp(Body,FootOf(Target),NowMs))/10000.; }
+        if (!bKept) { PushCm*=double(DisplacementKeepBp(Body,NowMs))/10000.; }
     }
     if (Body.bOnEnemyIce)
     {
@@ -401,23 +401,6 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SLINGSHOT t=%lld victim=%s cm=%.0f"),NowMs,*LDLog::Id(Fling.Body.Victim.EntityId),Pulled.FlingCm);
         if (!ForcedPush(*FlungActor,*Flung,Push,CasterActor->GetActorForwardVector(),false,NowMs,Error))
         { Error=TEXT("Slingshot: ")+Error; return false; }
-    }
-    for (FLDCombatZone& Zone : Zones)
-    {
-        if (!Zone.CastLedger) { continue; }
-        // home_yield: every pulse of the zone its owner stands inside pays the share.
-        const FLDDemoEffectDefinition* Home=Zone.CastLedger->Route(ELDDemoEffectOp::HomeYield);
-        if (!Home || Zone.NextHomeAtMs<=0) { continue; }
-        const int64 Every=Zone.IntervalMs>0 ? Zone.IntervalMs : FLDCombatZone::HomeIntervalMs;
-        while (Zone.NextHomeAtMs<=NowMs && Zone.NextHomeAtMs<Zone.EndMs)
-        {
-            Zone.NextHomeAtMs+=Every;
-            ALDCharacter* HolderActor=nullptr;
-            const FLDBodyCombatState* Holder=FindBody(Zone.SourceBody,&HolderActor);
-            if (!Holder || !HolderActor || Holder->bPendingDeath
-                || FVector::DistSquared2D(FootOf(*HolderActor),Zone.CentreCm)>Zone.RadiusCm*Zone.RadiusCm) { continue; }
-            if (!GrantYieldShare(Zone.CastLedger,Home->RatioBp,NowMs,Error)) { return false; }
-        }
     }
     // link_line: a body whose foot crossed a live segment since the last step pays the release's payload.
     TArray<FLDCombatLinkSegment> Links;

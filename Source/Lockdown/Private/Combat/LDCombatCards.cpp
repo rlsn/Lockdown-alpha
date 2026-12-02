@@ -186,6 +186,46 @@ bool ALDCombatDirector::CompileActive(const FLDAttributeProjection& Projection, 
     return LDCombatSourceRules::CompileCardActive(Projection,Source,Catalog(),Terms,Error);
 }
 
+void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 AreaBp)
+{
+    using namespace LDCombatCardsDetail;
+    Terms.AreaBp=Terms.AreaBp/10000*AreaBp+Terms.AreaBp%10000*AreaBp/10000;
+    FLDDemoTargetDefinition& Target=Terms.Target;
+    if (Target.ProjectileRadiusCm.Numerator>0) { Target.ProjectileRadiusCm=ScaleRational(Target.ProjectileRadiusCm,AreaBp); }
+    if (Target.LineHalfWidthCm.Numerator>0) { Target.LineHalfWidthCm=ScaleRational(Target.LineHalfWidthCm,AreaBp); }
+    // A cone's area is its reach.
+    if (Target.Mode==ELDDemoTargetMode::DirectionCone) { Target.RangeCm=ScaleRational(Target.RangeCm,AreaBp); }
+    for (FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+    {
+        const ELDDemoEffectOp Op=Effect.GetOp();
+        const bool bArea=Op==ELDDemoEffectOp::SelfArea || Op==ELDDemoEffectOp::Zone || Op==ELDDemoEffectOp::GroundImpact
+            || Op==ELDDemoEffectOp::ContactTrap || Op==ELDDemoEffectOp::Bag;
+        if (!bArea) { continue; }
+        if (Effect.RadiusCm.Numerator>0) { Effect.RadiusCm=ScaleRational(Effect.RadiusCm,AreaBp); }
+        // An impact's inner ring and a trap's trigger ring grow with it.
+        if ((Op==ELDDemoEffectOp::GroundImpact || Op==ELDDemoEffectOp::ContactTrap) && Effect.DistanceCm.Numerator>0)
+        { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
+        // A creation grows with its area: the bag's body and the wall between two bags.
+        if (Op==ELDDemoEffectOp::Bag)
+        {
+            if (Effect.DistanceCm.Numerator>0) { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
+            if (Effect.ExtraDistanceCm.Numerator>0) { Effect.ExtraDistanceCm=ScaleRational(Effect.ExtraDistanceCm,AreaBp); }
+        }
+    }
+}
+
+void LDCombatSourceRules::ApplyHomeTurf(FLDCombatActiveTerms& Terms)
+{
+    const FLDDemoEffectDefinition* Turf=Terms.Values.Effects.FindByPredicate(
+        [](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==ELDDemoEffectOp::HomeTurf; });
+    if (!Turf || Turf->RatioBp<=0) { return; }
+    // Knockback and pull distance, control time and creation lives through the passive terms; area through the reshape.
+    FLDSkillPassiveTerms Grow;
+    Grow.PushBp=Grow.HoldBp=Grow.LifeBp=Turf->RatioBp;
+    LDSkillCraft::ApplyPassives(Grow,Terms.Target,Terms.Values,Terms.PullTerms);
+    ScaleReleaseArea(Terms,10000+Turf->RatioBp);
+}
+
 bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
     const FLDDemoContentSnapshot* Content, FLDCombatActiveTerms& Terms, FString& Error)
 {
@@ -359,33 +399,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             if (Ref.TargetKind==ELDCardTargetKind::Body) { Terms.ShortHPCostBpPerMomentum+=Ref.Effect.RatioBp; }
         }
     }
-    if (AreaDeltaBp>0)
-    {
-        const int64 AreaBp=10000+AreaDeltaBp;
-        Terms.AreaBp=AreaBp;
-        FLDDemoTargetDefinition& Target=Terms.Target;
-        if (Target.ProjectileRadiusCm.Numerator>0) { Target.ProjectileRadiusCm=ScaleRational(Target.ProjectileRadiusCm,AreaBp); }
-        if (Target.LineHalfWidthCm.Numerator>0) { Target.LineHalfWidthCm=ScaleRational(Target.LineHalfWidthCm,AreaBp); }
-        // A cone's area is its reach.
-        if (Target.Mode==ELDDemoTargetMode::DirectionCone) { Target.RangeCm=ScaleRational(Target.RangeCm,AreaBp); }
-        for (FLDDemoEffectDefinition& Effect : Values.Effects)
-        {
-            const ELDDemoEffectOp Op=Effect.GetOp();
-            const bool bArea=Op==ELDDemoEffectOp::SelfArea || Op==ELDDemoEffectOp::Zone || Op==ELDDemoEffectOp::GroundImpact
-                || Op==ELDDemoEffectOp::ContactTrap || Op==ELDDemoEffectOp::Bag;
-            if (!bArea) { continue; }
-            if (Effect.RadiusCm.Numerator>0) { Effect.RadiusCm=ScaleRational(Effect.RadiusCm,AreaBp); }
-            // An impact's inner ring and a trap's trigger ring grow with it.
-            if ((Op==ELDDemoEffectOp::GroundImpact || Op==ELDDemoEffectOp::ContactTrap) && Effect.DistanceCm.Numerator>0)
-            { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
-            // A creation grows with its area: the bag's body and the wall between two bags.
-            if (Op==ELDDemoEffectOp::Bag)
-            {
-                if (Effect.DistanceCm.Numerator>0) { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
-                if (Effect.ExtraDistanceCm.Numerator>0) { Effect.ExtraDistanceCm=ScaleRational(Effect.ExtraDistanceCm,AreaBp); }
-            }
-        }
-    }
+    if (AreaDeltaBp>0) { ScaleReleaseArea(Terms,10000+AreaDeltaBp); }
     if (RangeBp>0 && (Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile))
     {
         Terms.Target.RangeCm=ScaleRational(Terms.Target.RangeCm,10000+RangeBp);
