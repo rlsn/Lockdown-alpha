@@ -3294,14 +3294,14 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         // A rest is combat-free on the city map: the body builds in the open window (after the own drawn moment) and then
         // walks toward the camp it would farm first, where its next field life stands. Nothing is ever engaged here.
         const bool bBuildWindow = Frame.Public.BuildStage() == LDProgression::EMatchStage::Rest;
-        const bool bBuildsNow = bBuildWindow && Frame.Public.NowMs >= Self.OpeningPickAtMs;
-        if (bBuildsNow && DecideBuild(Frame, Catalog, State, Out.Build))
+        const bool bRestPickDue = Frame.Public.NowMs >= Self.OpeningPickAtMs;
+        if (bBuildWindow && bRestPickDue && DecideBuild(Frame, Catalog, State, Out.Build))
         {
             ForgetBody(State);
             return Finish(EMode::Choose, EReason::ChooseOffer);
         }
         const bool bActionLive = Self.bChanneling || (Frame.Order.IsLive() && Frame.Order.Kind == ELDOpponentOrderKind::Action);
-        if (bBuildsNow && !Frame.bBuildChangeInFlight && Self.Phase == ELDLifePhase::Alive && !bActionLive)
+        if (bRestPickDue && !Frame.bBuildChangeInFlight && Self.Phase == ELDLifePhase::Alive && !bActionLive)
         {
             FContext C(Frame, Catalog, State);
             if (!C.Initialize())
@@ -3317,11 +3317,6 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
             }
         }
         ForgetBody(State);
-        // Once the build window closes, a walk still running stops; an accepted action finishes first.
-        if (!bBuildWindow && Frame.Order.IsLive() && Frame.Order.Kind != ELDOpponentOrderKind::Action)
-        {
-            Out.Body.Kind = EBody::Stop;
-        }
         return Finish(EMode::Stopped, EReason::Stopped);
     }
     FContext C(Frame, Catalog, State);

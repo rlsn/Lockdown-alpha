@@ -175,12 +175,16 @@ bool ALDCampDirector::ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplay
         bReady = !HasPendingInitialCamps();
         return true;
     }
-    if (PreparedFieldSegment != SegmentIndex) { BeginFieldReset(SegmentIndex); }
-    // Whatever the return countdown did not reset ahead: every old body leaves before any new group stands.
-    while (RetiredForFieldReset < State.NumCamps())
+    if (PreparedFieldSegment != SegmentIndex)
     {
-        if (!RetireCampForReset(RetiredForFieldReset, Permit, Error)) { return false; }
-        ++RetiredForFieldReset;
+        CampAffixes.Reset();
+        BlockedRefresh.Reset();
+        // Training bodies remain in place until field entry, then all retire before the new groups stand.
+        for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
+        {
+            if (!RetireCampForReset(Camp, Permit, Error)) { return false; }
+        }
+        PreparedFieldSegment = SegmentIndex;
     }
     bReady = true;
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
@@ -192,45 +196,6 @@ bool ALDCampDirector::ResetForFieldSegment(uint8 SegmentIndex, const FLDGameplay
     }
     Error.Reset();
     return true;
-}
-
-bool ALDCampDirector::PrepareFieldSegmentAhead(uint8 SegmentIndex, const FLDGameplayWritePermit& Permit, FString& Error)
-{
-    if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
-    if (SegmentIndex == 0)
-    {
-        Error = TEXT("The first field segment stands its camps up through the initial batches.");
-        return false;
-    }
-    if (FieldResetFrame == GFrameCounter) { Error.Reset(); return true; }
-    if (PreparedFieldSegment != SegmentIndex) { BeginFieldReset(SegmentIndex); }
-    int32 Budget = FieldResetGroupsPerFrame;
-    while (Budget > 0 && RetiredForFieldReset < State.NumCamps())
-    {
-        if (!RetireCampForReset(RetiredForFieldReset, Permit, Error)) { return false; }
-        ++RetiredForFieldReset;
-        --Budget;
-        FieldResetFrame = GFrameCounter;
-    }
-    // A blocked group is skipped here and keeps its pending draw; the entry retries it and holds until it stands.
-    for (int32 Camp = 0; Budget > 0 && RetiredForFieldReset == State.NumCamps() && Camp < State.NumCamps(); ++Camp)
-    {
-        if (!State.FindCamp(Camp)->bRespawnPending || BlockedRefresh.Contains(Camp)) { continue; }
-        bool bBlocked = false;
-        if (!StandResetGroup(Camp, Permit, bBlocked, Error)) { return false; }
-        --Budget;
-        FieldResetFrame = GFrameCounter;
-    }
-    Error.Reset();
-    return true;
-}
-
-void ALDCampDirector::BeginFieldReset(uint8 SegmentIndex)
-{
-    CampAffixes.Reset();
-    BlockedRefresh.Reset();
-    PreparedFieldSegment = SegmentIndex;
-    RetiredForFieldReset = 0;
 }
 
 bool ALDCampDirector::RetireCampForReset(int32 Camp, const FLDGameplayWritePermit& Permit, FString& Error)
@@ -717,13 +682,8 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
             if (!Member.bAlive) { continue; }
             const FLDCombatBodyRef Ref = Member.Body;
             const FGuid Entity = Ref.Victim.EntityId;
-            // #406: in a rest only the training members decide (a frozen one or a group the return stood up waits), and
-            // they hold through the return countdown, which locks the players' inputs.
-            if (bRestFrozen && (!RestTrainees.Contains(Entity) || Mode->GetTimeline().GetStep() == ELDRestStep::Return))
-            {
-                if (RestTrainees.Contains(Entity)) { StopMotion(Entity); }
-                continue;
-            }
+            // During rest, only the training members can act.
+            if (bRestFrozen && !RestTrainees.Contains(Entity)) { continue; }
             // Spec §11.2 fridge affix: the member keeps one ice of its own under its feet.
             if (MemberAffixes.FindRef(Entity) == ELDCampAffix::Fridge
                 && !Mode->Combat->EnsureAffixIce(Ref, Mode->GetAuthorityNowMs(), Error))
@@ -1607,8 +1567,6 @@ void ALDCampDirector::EndMatch()
     bRestFrozen = false;
     InitialBatchFrame = MAX_uint64;
     PreparedFieldSegment = 0;
-    RetiredForFieldReset = 0;
-    FieldResetFrame = MAX_uint64;
     State.End();
     Content.Reset();
 }
