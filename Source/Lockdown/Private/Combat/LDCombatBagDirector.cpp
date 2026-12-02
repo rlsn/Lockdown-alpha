@@ -153,7 +153,6 @@ void ALDCombatDirector::DamageBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, in
     // demolish: the hit tears bags DemolishBp as hard.
     int64 Raw = RawBagDamageP2(Hit);
     if (Hit.DemolishBp > 10000) { Raw = Raw / 10000 * Hit.DemolishBp + Raw % 10000 * Hit.DemolishBp / 10000; }
-    SlideBag(Bag, Hit);
     Bag.HpP2 -= FMath::Min(Raw, Bag.HpP2);
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_HIT t=%lld owner=%s by=%s via=%s damage=%lld hp=%lld"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
         *LDLog::Id(Hit.SourceEntity), *LDLog::Source(Hit.Source), Raw, Bag.HpP2);

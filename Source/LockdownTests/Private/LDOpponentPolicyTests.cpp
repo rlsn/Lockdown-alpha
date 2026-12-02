@@ -4172,8 +4172,9 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
         LDOpponentPolicy::CardTarget(Spread, C, Spark->Id, Target) && Target.Kind == ELDCardTargetKind::Skill
         && Target.Active != FName(*QUnit));
 
-    // Idle library cards: three that no skill takes (they need a bag) are traded; two are sold in a rest, kept in the death wait.
-    const TCHAR* NeedsBag[] = {TEXT("build_rogue_works"), TEXT("build_deflector"), TEXT("build_slide_bag")};
+    // Idle library cards: three that no skill takes (they need a bag or creation) are traded; two are sold in a rest, kept in
+    // the death wait.
+    const TCHAR* NeedsBag[] = {TEXT("build_rogue_works"), TEXT("build_deflector"), TEXT("build_unpack")};
     FLDOpponentSelf Idle;
     Idle.Level = 5;
     Idle.CardCapacity = 9;

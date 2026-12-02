@@ -1945,7 +1945,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         switch (Effect.GetOp())
         {
         case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-        case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
         case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
             CastLedger->Routes.Add(Effect);
             break;
@@ -2197,7 +2197,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
         case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
         case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
-        case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide: case ELDDemoEffectOp::ZoneFollow:
+        case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::ZoneFollow:
         case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
         case ELDDemoEffectOp::Charge:
         case ELDDemoEffectOp::Flight:
@@ -2207,7 +2207,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::ZoneSteady:
         // Re-routing atoms: read by the carriers they re-route (zones, creations, flights, shields, hits, the recast key).
         case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-        case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
         case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
             break;
         case ELDDemoEffectOp::ReflectStance:
@@ -2503,9 +2503,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             Projectile.RadiusCm*=double(Shape->RatioBp)/10000.;
             Projectile.RangeCm*=double(Shape->SecondaryRatioBp)/10000.;
         }
-        // return_yield flies back to bring its yields home.
-        Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr
-            || LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ReturnYield)!=nullptr;
+        Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
         if (const FLDDemoEffectDefinition* Walls=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::WallBounce)) { Projectile.WallBounces=Walls->Count; }
         Projectile.Payload=Template;
         // A crafted flight leaves its zone, bag or trap where it stops, and bounces from its first struck body.

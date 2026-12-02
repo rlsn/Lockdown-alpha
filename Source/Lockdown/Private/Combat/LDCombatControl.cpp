@@ -111,7 +111,7 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
     int64 DurationMs=bHard ? LDCombatControl::DiminishHardControl(Chain,NowMs,BaseDurationMs) : BaseDurationMs;
     // The rolling hard-control budget (another body's controls): past it the control is cut and the body turns immune.
     FLDHardControlBudget Budget=Victim.ControlBudget;
-    // control_guard / control_rebound: a guarded body keeps a share of another body's hard control.
+    // control_guard: a guarded body keeps a share of another body's hard control.
     const bool bGuardedControl=bHard && App.SourceEntity!=Victim.Victim.EntityId && NowMs>=Victim.GuardFromMs && NowMs<Victim.GuardUntilMs
         && Victim.GuardLeft!=0;
     if (bGuardedControl) { DurationMs=FMath::Max<int64>(1,DurationMs*Victim.GuardKeepBp/10000); }
@@ -202,22 +202,6 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
     { Victim.Agency.Losses.Add({NowMs,ExpiresAtMs,WeightBp}); }
     if (bHard) { Victim.HardControl=Chain; Victim.ControlBudget=Budget; }
     if (bGuardedControl && Victim.GuardLeft>0 && --Victim.GuardLeft==0) { Victim.GuardUntilMs=NowMs; }
-    // control_rebound: another body's hard control arms the guard for the window after it ends (once per cooldown).
-    if (bHard && App.SourceEntity!=Victim.Victim.EntityId && NowMs>=Victim.ReboundReadyAtMs)
-    {
-        TArray<FLDPassiveEffectRef> Rebounds;
-        if (!CollectPassiveEffects(Victim.AttributeProjection,ELDDemoEffectOp::ControlRebound,Rebounds,Error)) { return false; }
-        if (!Rebounds.IsEmpty())
-        {
-            const FLDDemoEffectDefinition& Rebound=Rebounds[0].Effect;
-            Victim.GuardKeepBp=Rebound.RatioBp;
-            Victim.GuardFromMs=ExpiresAtMs;
-            Victim.GuardUntilMs=ExpiresAtMs+Rebound.DurationMs;
-            Victim.GuardLeft=1;
-            Victim.ReboundReadyAtMs=NowMs+Rebound.IntervalMs;
-            LedgerCardTriggered(Victim,Rebounds[0].Key);
-        }
-    }
     // #198 build safe window: a hard control or a knockback received is a combat action of its victim; a slow is not.
     if (bHard || App.Kind==ELDControlKind::Knockback) { MarkBuildUnsafe(Victim.Victim.EntityId,NowMs); }
     ++Victim.StateRevision;

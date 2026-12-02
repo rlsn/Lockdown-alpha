@@ -5446,9 +5446,9 @@ int32 CopyGroup(const FLDDemoEffectDefinition& Effect)
     case EOp::LockBreak: return 30;
     case EOp::ImpactMagic: case EOp::ZoneFollow: case EOp::TallyDouble: case EOp::PushCrash:
     case EOp::PushTransfer: case EOp::PushRebound: case EOp::Tether: case EOp::ProjectileFan: case EOp::ZonePush: case EOp::Tape:
-    case EOp::BagSlide: case EOp::Demolish: case EOp::EscortBag: case EOp::Leap: case EOp::Flop: case EOp::LowHpAmp:
+    case EOp::Demolish: case EOp::EscortBag: case EOp::Leap: case EOp::Flop: case EOp::LowHpAmp:
     case EOp::GroundIce: case EOp::Charge:
-    case EOp::ShieldStore: case EOp::ZoneAttach: case EOp::CreationBurst: case EOp::ReturnYield: case EOp::ShareYield:
+    case EOp::ShieldStore: case EOp::ZoneAttach: case EOp::CreationBurst: case EOp::ShareYield:
     case EOp::HomeYield: case EOp::LinkLine: case EOp::Tab: case EOp::BlinkBack:
         return 31;
     case EOp::Bleed: return 32;
@@ -5469,7 +5469,7 @@ void ReleaseBranches(ELDDemoEffectOp Op, TArray<int32>& Out)
     case EOp::Leap: Out.AddUnique(102); break;
     case EOp::Swap: Out.AddUnique(103); break;
     case EOp::Bag: Out.AddUnique(104); Out.AddUnique(106); break;
-    case EOp::BagReflect: case EOp::BagSlide: case EOp::EscortBag: Out.AddUnique(104); break;
+    case EOp::BagReflect: case EOp::EscortBag: Out.AddUnique(104); break;
     case EOp::ContactTrap: Out.AddUnique(105); Out.AddUnique(106); break;
     case EOp::ImpactMagic: case EOp::Demolish: Out.AddUnique(106); break;
     case EOp::Flight: case EOp::ProjectilePierce: case EOp::ProjectileReturn: case EOp::WallBounce: case EOp::ProjectileFan:
@@ -6070,11 +6070,10 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("shield_store: which is not delivered at release"), bHeld);
         bGood &= TestTrue(TEXT("shield_store: a broken shield bursts it on the target"), bBurst);
     }
-    // The self yields: deferred at release, paid by their own rule (a hit on a body, a flight's end, standing in the zone).
+    // The self yields: deferred at release, paid by their own rule (a hit on a body, standing in the zone).
     struct FYieldCase { const TCHAR* Key; TArray<const TCHAR*> Value; };
     const FYieldCase YieldCases[] = {
         {TEXT("craft_q_ground"), {TEXT("build_guard"), TEXT("build_share")}},
-        {TEXT("craft_q_directional"), {TEXT("build_guard"), TEXT("build_errand")}},
         {TEXT("craft_q_self"), {TEXT("build_ground_fire"), TEXT("build_guard"), TEXT("build_home")}}};
     for (const FYieldCase& Yield : YieldCases)
     {

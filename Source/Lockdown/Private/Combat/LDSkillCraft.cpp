@@ -130,12 +130,12 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
     case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
     case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
-    case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide: case ELDDemoEffectOp::ZoneFollow:
+    case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::ZoneFollow:
     case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
     case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
     case ELDDemoEffectOp::Charge:
     case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-    case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+    case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
     case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
         return true;
     default:
@@ -174,8 +174,8 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
         return Mode==ELDDemoTargetMode::DirectionProjectile;
     case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
         return true;
-    // A reflecting or sliding bag stands where a bag does.
-    case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::BagSlide:
+    // A reflecting bag stands where a bag does.
+    case ELDDemoEffectOp::BagReflect:
         return Mode!=ELDDemoTargetMode::Unit;
     // A tether ties the one body a unit or a flight strikes first; a fan splits a flight.
     case ELDDemoEffectOp::Tether:
@@ -189,9 +189,7 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
         return Mode==ELDDemoTargetMode::GroundPoint;
     case ELDDemoEffectOp::ZoneFollow:
         return Mode==ELDDemoTargetMode::Self;
-    // A returning flight's yields need a flight; a creation's burst and link stand where creations do.
-    case ELDDemoEffectOp::ReturnYield:
-        return Mode==ELDDemoTargetMode::DirectionProjectile;
+    // A creation's burst and link stand where creations do.
     case ELDDemoEffectOp::CreationBurst: case ELDDemoEffectOp::LinkLine:
         return Mode!=ELDDemoTargetMode::Unit;
     // A swap trades places with the one body a unit or a flight strikes first; an area has no single body.
@@ -775,12 +773,12 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::ZoneFollow:
         case ELDDemoEffectOp::TallyDouble: case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer:
         case ELDDemoEffectOp::PushRebound: case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan:
-        case ELDDemoEffectOp::ZonePush: case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide:
+        case ELDDemoEffectOp::ZonePush: case ELDDemoEffectOp::Tape:
         case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
         case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
         case ELDDemoEffectOp::Charge:
         case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-        case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
         case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
             // The first copy is the card's own row; further copies merge by the op's stacking rule.
             if (bAdded)
@@ -819,9 +817,6 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 // Copies lengthen the tape.
                 bFits=AddCm(Into.DistanceCm,Effect.DistanceCm);
                 break;
-            case ELDDemoEffectOp::BagSlide:
-                bFits=AddCm(Into.DistanceCm,Effect.DistanceCm) && MaxCm(Into.ExtraDistanceCm,Effect.ExtraDistanceCm);
-                break;
             case ELDDemoEffectOp::Demolish:
                 // Copies add their extra multiplier.
                 bFits=AddInto(Into.MultiplierBp,Effect.MultiplierBp-10000);
@@ -850,7 +845,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 // Copies add their shards.
                 bFits=AddCount(Into.Count,Effect.Count);
                 break;
-            case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield:
+            case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ShareYield:
             case ELDDemoEffectOp::HomeYield: case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab:
                 // Copies add their share (the cap of a stored burst too).
                 bFits=AddInto(Into.RatioBp,Effect.RatioBp) && AddInto(Into.MultiplierBp,Effect.MultiplierBp)

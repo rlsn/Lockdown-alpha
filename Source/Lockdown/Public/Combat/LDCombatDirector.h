@@ -93,21 +93,19 @@ struct FLDCombatCastLedger
         DerivedSettled.Add(Key);
         return true;
     }
-    // Self yields deferred or shared by a re-routing card (return_yield, share_yield, home_yield): the release's shield,
-    // heal and self buff amounts, granted later by their own rule instead of at release.
+    // Self yields deferred or shared by a re-routing card (share_yield, home_yield): the release's shield, heal and self
+    // buff amounts, granted later by their own rule instead of at release.
     int64 YieldShieldP2=0, YieldShieldMs=0, YieldHealP2=0;
     TOptional<FLDDemoEffectDefinition> YieldBuff;
-    // return_yield: the bodies the release's flights struck (at most its count) and how many of them were already paid.
-    int32 YieldHits=0, YieldPaid=0;
-    // return_yield: a flight of the release ended; a body counted after it (its hit applies later) is paid at once.
-    bool bFlightEnded=false;
+    // share_yield: the bodies the release struck so far (at most its count).
+    int32 YieldHits=0;
     // share_yield: the deferred share periodic hits (zone pulses) granted so far, at most YieldPulseCapBp.
     int64 YieldPulseBp=0;
     static constexpr int64 YieldPulseCapBp=5000;
     // The caster and exit of the release: deferred yields go back to it.
     FLDCombatBodyRef Caster;
     FLDCombatSourceRef Exit;
-    // Re-routing atoms of the release (shield_store, zone_attach, creation_burst, return/share/home_yield, link_line, tab,
+    // Re-routing atoms of the release (shield_store, zone_attach, creation_burst, share/home_yield, link_line, tab,
     // blink_back), read by the carriers they re-route.
     TArray<FLDDemoEffectDefinition> Routes;
     const FLDDemoEffectDefinition* Route(ELDDemoEffectOp Op) const
@@ -118,7 +116,7 @@ struct FLDCombatCastLedger
         return Routes.FindByPredicate([](const FLDDemoEffectDefinition& Row)
         {
             const ELDDemoEffectOp Op=Row.GetOp();
-            return Op==ELDDemoEffectOp::ReturnYield || Op==ELDDemoEffectOp::ShareYield || Op==ELDDemoEffectOp::HomeYield;
+            return Op==ELDDemoEffectOp::ShareYield || Op==ELDDemoEffectOp::HomeYield;
         });
     }
     // zone_attach: the first enemy body the release struck (its zones ride it).
@@ -421,10 +419,9 @@ struct FLDBodyCombatState
     int64 ReflectUntilMs=0;
     // displace_resist: until ResistUntilMs this body keeps ResistKeepBp of the forced displacement it takes.
     int64 ResistKeepBp=10000, ResistUntilMs=0;
-    // control_guard / control_rebound: from GuardFromMs until GuardUntilMs this body keeps GuardKeepBp of the hard controls
-    // other bodies land on it (the next GuardLeft of them; every one while GuardLeft is negative). ReboundReadyAtMs: when
-    // control_rebound may arm again.
-    int64 GuardKeepBp=10000, GuardFromMs=0, GuardUntilMs=0, ReboundReadyAtMs=0;
+    // control_guard: from GuardFromMs until GuardUntilMs this body keeps GuardKeepBp of the hard controls other bodies land
+    // on it (the next GuardLeft of them; every one while GuardLeft is negative).
+    int64 GuardKeepBp=10000, GuardFromMs=0, GuardUntilMs=0;
     int32 GuardLeft=0;
     // lock_break: the locks other bodies started on this body before LockBrokenAtMs miss; no new lock until UnlockableUntilMs.
     int64 LockBrokenAtMs=0, UnlockableUntilMs=0;
@@ -882,12 +879,11 @@ struct FLDCombatBag
     TWeakObjectPtr<AActor> WallBlocker;
     // bag_reflect: an enemy flight that strikes this bag turns back as its owner's (ReflectFlight).
     bool bReflect=false;
-    // bag_slide: a knockback hit slides the bag SlideDistanceCm along SlideDir (SlideLeftCm still to go) at BagSlideCmPerSec,
-    // stopped by static geometry; each body it runs into (SlidePushed) is pushed SlidePushCm.
-    double SlideDistanceCm=0, SlidePushCm=0, SlideLeftCm=0;
+    // Rule 2: its owner's own push slides the bag along SlideDir (SlideLeftCm still to go) at BagSlideCmPerSec, stopped by
+    // static geometry; rule 3: it settles its release on each body it runs into (SlidePushed: once per slide).
+    double SlideLeftCm=0;
     FVector SlideDir=FVector::ZeroVector;
     TArray<FGuid> SlidePushed;
-    // Rule 3: a bag its owner's own hit slid settles its release on each body it runs into (instead of SlidePushCm).
     bool bSlideSettles=false;
     int64 MovedAtMs=0;
     // escort_bag: the bag follows FollowCm from its owner, FollowAngleDeg round from straight behind (the second copy's bag
@@ -1531,7 +1527,6 @@ private:
     bool StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs, FString& Error);
     bool PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Escort,
         const FGuid& EffectId, int64 NowMs, FString& Error);
-    void SlideBag(FLDCombatBag& Bag, const FLDCombatHit& Hit);
     // projectile_return on a knocked body: it flies back to where its skill struck it (once).
     bool ReturnPush(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatHit& Push, double FlownCm, int64 NowMs, FString& Error);
     // projectile_flight_amp of Source's skill for a flight of FlownCm (0 without the card); OutKey names the card.

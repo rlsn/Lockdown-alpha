@@ -2022,11 +2022,6 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
         const int64 AP=Grown(ELDDemoBonusStat::APFlat)/100;
         Badge=int32(AP/6);Line=FString::Printf(TEXT("本局已 +%lld 攻击力、+%lld 技能强度"),AP*4/6,AP);
     }
-    else if(Id==TEXT("card_tough_skin"))
-    {
-        const int64 Resist=Grown(ELDDemoBonusStat::ResistFlat)/100;
-        Badge=int32(Resist/3);Line=FString::Printf(TEXT("本局已 +%lld 抗性"),Resist);
-    }
     else if(Id==TEXT("card_muscle_memory"))
     {
         const int64 Bp=Grown(ELDDemoBonusStat::AttackSpeedBonusRatio);

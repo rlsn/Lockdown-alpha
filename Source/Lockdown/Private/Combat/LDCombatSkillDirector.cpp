@@ -127,17 +127,6 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             FLDCombatBag& Placed=Bags.Last();
             // bag_reflect: the skill's bag turns enemy flights back.
             if (Op(Values, ELDDemoEffectOp::BagReflect)) { Placed.bReflect = true; }
-            // bag_slide: the bag slides out away from its caster as it lands, and again when a knockback hit strikes it (SlideBag).
-            if (const auto* Slide = Op(Values, ELDDemoEffectOp::BagSlide))
-            {
-                Placed.SlideDistanceCm = double(Slide->DistanceCm.Numerator) / FMath::Max<int64>(Slide->DistanceCm.Denominator, 1);
-                Placed.SlidePushCm = double(Slide->ExtraDistanceCm.Numerator) / FMath::Max<int64>(Slide->ExtraDistanceCm.Denominator, 1);
-                const FVector Away=FVector(Spot.X-SelfFoot.X, Spot.Y-SelfFoot.Y, 0.).GetSafeNormal();
-                Placed.SlideDir=Away.IsNearlyZero() ? Aim : Away;
-                Placed.SlideLeftCm=Placed.SlideDistanceCm;
-                Placed.SlidePushed.Reset();
-                Placed.MovedAtMs=NowMs;
-            }
         }
         bHandled=!bSelf;
         // A crafted skill may carry a trap or an impact beside its bag.

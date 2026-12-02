@@ -312,10 +312,6 @@ def card_terms(value, result):
                 result[dest] = scalar(value[source])
     elif op == "all_in":
         result["MultiplierBp"] = scalar(value["max_ratio"])
-    elif op == "control_rebound":
-        result["DurationMs"] = scalar(value["window"])
-        result["IntervalMs"] = scalar(value["cooldown"])
-        result["AmountMs"] = 0
     elif op == "push_crash":
         result["DurationMs"] = scalar(value["body_stun"])
         result["SecondaryDurationMs"] = scalar(value["wall_stun"])
@@ -331,8 +327,6 @@ def card_terms(value, result):
         result["RatioBp"] = scalar(value["slow"])
         result["SecondaryRatioBp"] = 0
         result["ExtraDurationMs"] = scalar(value["slow_duration"])
-    elif op == "bag_slide":
-        result["ExtraDistanceCm"] = rational(value["push"])
     elif op == "shield_store":
         result["MultiplierBp"] = scalar(value["cap"])
     elif op == "share_yield":

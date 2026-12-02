@@ -84,24 +84,19 @@ BUILD_FRAMES = {
     "build_swap": ("乾坤大挪移", "build", "modify"),
     "build_skewer": ("糖葫芦", "build", "modify"),
     "build_contagion": ("传染", "build", "modify"),
-    "build_express": ("快递加急", "build", "modify"),
     "build_rogue_works": ("违章工事", "build", "modify"),
     "build_bolt": ("开溜", "build", "modify"),
-    "build_curl": ("缩成一团", "build", "modify"),
     "build_shake": ("抖一抖", "build", "modify"),
     "build_pump": ("打鸡血", "build", "modify"),
     "build_arm_up": ("抄家伙", "build", "modify"),
     "build_wise_up": ("开窍", "build", "modify"),
     "build_lucky": ("手气正旺", "build", "modify"),
     "build_nimble": ("手脚麻利", "build", "modify"),
-    "build_brace": ("绷紧了", "build", "modify"),
-    "build_cannonball": ("人肉炮弹", "build", "modify"),
     "build_refresh": ("再给我来一下", "build", "trigger"),
     "build_long_soak": ("腌入味", "build", "element"),
     "build_louder_blast": ("炸得更响", "build", "element"),
     "build_reaction_refund": ("炸了回本", "build", "trigger"),
     "build_bleed": ("慢慢疼", "build", "modify"),
-    "build_soft_hard": ("以柔克刚", "build", "convert"),
     "build_skid": ("刹不住车", "build", "modify"),
     "build_turf": ("地头蛇", "build", "modify"),
     "build_stance": ("扎马步", "build", "modify"),
@@ -120,12 +115,10 @@ BUILD_FRAMES = {
     "build_tally": ("揍一下记一笔", "build", "grow"),
     "build_ball_kick": ("拿你当球踢", "build", "trigger"),
     "build_bowling": ("人肉保龄球", "build", "trigger"),
-    "build_pinball": ("弹球台", "build", "trigger"),
     "build_leash": ("拴狗绳", "build", "modify"),
     "build_fan_shot": ("天女散花", "build", "modify"),
     "build_desk_fan": ("电风扇", "build", "modify"),
     "build_tape": ("警戒封条", "build", "modify"),
-    "build_slide_bag": ("弹开书包", "build", "modify"),
     "build_follow": ("跟屁虫", "build", "modify"),
     "build_demolish": ("拆迁队", "build", "modify"),
     "build_escort": ("随身挡板", "build", "modify"),
@@ -225,14 +218,12 @@ CARD_FRAMES = {
     "card_fuel_the_fire": ("火上浇油", "build", "trigger"),
     "card_overdraw": ("透支", "body", "convert"),
     "card_fist_skill": ("拳里带招", "body", "modify"),
-    "card_tough_skin": ("越挨越硬", "body", "trigger"),
     "card_smear": ("蹭一身", "body", "element"),
     "card_pin_amp": ("按住了就放大", "body", "trigger"),
     "build_charge": ("蓄力", "build", "modify"),
     "build_shield_store": ("存着别浪费", "build", "convert"),
     "build_gift": ("送你个礼物", "build", "modify"),
     "build_unpack": ("拆开还有", "build", "trigger"),
-    "build_errand": ("出门带点东西回来", "build", "convert"),
     "build_share": ("见者有份", "build", "convert"),
     "build_home": ("主场", "build", "convert"),
     "build_gang": ("拉帮结派", "build", "trigger"),
@@ -657,7 +648,7 @@ class ApprovedDemoData(unittest.TestCase):
                 self.assertEqual((row["form"], row["type"]), (form, kind))
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
-        self.assertEqual(len(CARD_FRAMES), 45)
+        self.assertEqual(len(CARD_FRAMES), 43)
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")

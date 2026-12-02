@@ -268,24 +268,6 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
                 UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_SETTLE t=%lld owner=%s target=%s"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
                     *LDLog::Id(Ref.Victim.EntityId));
             }
-            continue;
-        }
-        // Each body the bag runs into is pushed on along its slide, once per slide.
-        if (Bag.SlidePushCm<=0) { continue; }
-        for (auto& Pair : Bodies)
-        {
-            ALDCharacter* Met=Pair.Key.Get();
-            FLDBodyCombatState& MetBody=Pair.Value;
-            if (!Met || MetBody.bPendingDeath || MetBody.Victim.EntityId==Bag.Payload.SourceEntity
-                || Bag.SlidePushed.Contains(MetBody.Victim.EntityId) || IsIsolated(Bag.Payload.SourceEntity,MetBody)) { continue; }
-            const double Reach=Bag.BodyRadiusCm+(Met->GetCapsuleComponent() ? Met->GetCapsuleComponent()->GetScaledCapsuleRadius() : 40.);
-            if (FVector::Dist2D(FootOf(*Met),Bag.CentreCm)>Reach) { continue; }
-            Bag.SlidePushed.Add(MetBody.Victim.EntityId);
-            // The shove carries the bag's skill's push answers (crash, transfer, rebound, slide, impact damage).
-            const FLDCombatHit Shove=RoutePush(Bag.Payload.CastLedger.Get(),Bag.Payload.EffectId,{MetBody.Victim,MetBody.Identity},
-                Bag.Payload.SourceBody,Bag.Payload.CreditOwner,Bag.Payload.Source,Bag.SlidePushCm,
-                FMath::Max<int64>(1,int64(Bag.SlidePushCm/BagSlideCmPerSec*1000.)));
-            if (!ForcedPush(*Met,MetBody,Shove,Bag.SlideDir,false,NowMs,Error)) { Error=TEXT("Bag slide push: ")+Error; return false; }
         }
     }
     return AdvanceRoutes(NowMs,Error);
@@ -504,23 +486,6 @@ bool ALDCombatDirector::PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombat
         if (AActor* Wall=Placed.Blocker.Get()) { Wall->SetActorEnableCollision(false); }
     }
     return true;
-}
-
-void ALDCombatDirector::SlideBag(FLDCombatBag& Bag, const FLDCombatHit& Hit)
-{
-    if (Bag.SlideDistanceCm<=0 || Hit.KnockbackCm<=0 || Bag.bEscort) { return; }
-    ALDCharacter* Pusher=nullptr;
-    FindBody(Hit.SourceBody,&Pusher);
-    const FVector From=Hit.bKnockbackFromAnchor || !Pusher ? Hit.KnockbackAnchorCm : FootOf(*Pusher);
-    const FVector Away=FVector(Bag.CentreCm.X-From.X,Bag.CentreCm.Y-From.Y,0.).GetSafeNormal();
-    if (Away.IsNearlyZero()) { return; }
-    const ILDLifeAuthority* Mode=Authority();
-    Bag.SlideDir=Away;
-    Bag.SlideLeftCm=Bag.SlideDistanceCm;
-    Bag.SlidePushed.Reset();
-    Bag.MovedAtMs=Mode ? Mode->GetAuthorityNowMs() : 0;
-    UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE owner=%s by=%s cm=%.0f"),*LDLog::Id(Bag.Payload.SourceEntity),*LDLog::Id(Hit.SourceEntity),
-        Bag.SlideDistanceCm);
 }
 
 void ALDCombatDirector::DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs)

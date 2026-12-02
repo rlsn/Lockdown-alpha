@@ -26,11 +26,11 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
             {TEXT("card_hulking_presence"), ET::Body}, {TEXT("card_thick_hide"), ET::Body}},
         TEXT("stat_physique"), 26});
     Out.Last().Allocation = {{TEXT("stat_thick_skin"), 13}, {TEXT("stat_strength"), 6}, {TEXT("stat_agility"), 3}};
-    // 拳师 L9: Q targeted 抄家伙, 打鸡血, 拆甲; W self 扎马步 and 抖一抖; E directional 快递加急; passives 千斤重锤 and 揍人续命.
+    // 拳师 L9: Q targeted 抄家伙, 打鸡血, 拆甲; W self 扎马步 and 抖一抖; E directional 站远点照样抽你; passives 千斤重锤 and 揍人续命.
     Out.Add({TEXT("breakout_boxer"), TEXT("拳师"),
         {{TEXT("craft_q_targeted")}, {TEXT("craft_w_self")}, {TEXT("craft_e_directional")}},
         {{TEXT("build_arm_up"), ET::Skill, 0}, {TEXT("build_pump"), ET::Skill, 0}, {TEXT("build_breach"), ET::Skill, 0},
-            {TEXT("build_stance"), ET::Skill, 1}, {TEXT("build_shake"), ET::Skill, 1}, {TEXT("build_express"), ET::Skill, 2},
+            {TEXT("build_stance"), ET::Skill, 1}, {TEXT("build_shake"), ET::Skill, 1}, {TEXT("card_long_reach"), ET::Skill, 2},
             {TEXT("card_heavy_mallet"), ET::Body}, {TEXT("card_punch_heal"), ET::Body}},
         TEXT("stat_strength"), 26});
     Out.Last().Allocation = {{TEXT("stat_agility"), 13}, {TEXT("stat_physique"), 6}, {TEXT("stat_thick_skin"), 3}};

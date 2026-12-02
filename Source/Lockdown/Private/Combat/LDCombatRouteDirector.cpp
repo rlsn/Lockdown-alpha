@@ -366,18 +366,6 @@ bool ALDCombatDirector::OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& 
             if (!GrantYieldShare(Hit.CastLedger,Bp,NowMs,Error)) { return false; }
         }
     }
-    // return_yield: the flight counts each body it struck once, paid when the flight ends (AdvanceProjectiles); a hit that
-    // applies after its flight ended is paid at once.
-    if (const FLDDemoEffectDefinition* Errand=Ledger.Route(ELDDemoEffectOp::ReturnYield);
-        Errand && Ledger.YieldHits<FMath::Max(Errand->Count,1) && Ledger.TakeDerived(uint16(ELDDemoEffectOp::ReturnYield),Struck))
-    {
-        ++Ledger.YieldHits;
-        if (Ledger.bFlightEnded)
-        {
-            Ledger.YieldPaid=Ledger.YieldHits;
-            if (!GrantYieldShare(Hit.CastLedger,Errand->RatioBp,NowMs,Error)) { return false; }
-        }
-    }
     return true;
 }
 

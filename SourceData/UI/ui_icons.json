@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "folder": "Icons",
-  "provenance": "Lockdown UI icon set: 154 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Nine re-routing build icons (shield_store, gift, unpack, errand, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
+  "provenance": "Lockdown UI icon set: 145 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
   "icons": [
     {
       "id": "icon_active_bail_out",
@@ -616,12 +616,6 @@
       "height": 128
     },
     {
-      "id": "icon_card_tough_skin",
-      "sha256": "6f12412bc5cba074b223e03f81c216f20e8e8ec86ace4b3d51be92f2c1445f96",
-      "width": 128,
-      "height": 128
-    },
-    {
       "id": "icon_medal_chill",
       "sha256": "3695182b105dd8538dcbd36e6c96264138191cfc12fe868198c0c6b89ba67ff0",
       "width": 128,
@@ -1114,12 +1108,6 @@
       "height": 128
     },
     {
-      "id": "icon_build_express",
-      "sha256": "811bb3a8a83a9ae5aff259b13bd2214e1cb6afe64628122702b01b3362647e18",
-      "width": 128,
-      "height": 128
-    },
-    {
       "id": "icon_build_rogue_works",
       "sha256": "1cc56c81b1fe6b4322eda8226d741f74b01537b272eb56c10ef71e18fdeec6c1",
       "width": 128,
@@ -1128,12 +1116,6 @@
     {
       "id": "icon_build_bolt",
       "sha256": "3e54d53bea6238d2a852bb35dc2bb7f33d6c44168c24c95b9956b131cab12dad",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_curl",
-      "sha256": "cd19ceac4b2a410167aac9c785f44fbb622a6d07742c285bd9a1d9a47c5aaee3",
       "width": 128,
       "height": 128
     },
@@ -1174,18 +1156,6 @@
       "height": 128
     },
     {
-      "id": "icon_build_brace",
-      "sha256": "d716ed821be04518cfac7f743443c1b21d69a4c97b00943aac94bdb6ece2c5dd",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_cannonball",
-      "sha256": "f8f77b819e77cc3443218d7752278985a07b9d8a76e6de968b353ee992fcd16b",
-      "width": 128,
-      "height": 128
-    },
-    {
       "id": "icon_build_refresh",
       "sha256": "126d15f5ffe4aa2a8853d84899a0acb70ac9f65b5a393bcc930f829255124cc5",
       "width": 128,
@@ -1212,12 +1182,6 @@
     {
       "id": "icon_build_bleed",
       "sha256": "45252a7ea2fa55485e101739c23817e732f72e9d1bccb3b8aba299666ba9155d",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_soft_hard",
-      "sha256": "d37a6acd407750dd100f619de6e1495daa7992bc8f2dcaa199a28aac36a9eac1",
       "width": 128,
       "height": 128
     },
@@ -1330,12 +1294,6 @@
       "height": 128
     },
     {
-      "id": "icon_build_pinball",
-      "sha256": "6b02caa69eb4432e783374156d71add673539bf92f2cf79cddbae20310ead1fd",
-      "width": 128,
-      "height": 128
-    },
-    {
       "id": "icon_build_leash",
       "sha256": "1d98ad9c8742fd917bfae0de33708bdf82b36ba36763f8608e09d14922c5807f",
       "width": 128,
@@ -1356,12 +1314,6 @@
     {
       "id": "icon_build_tape",
       "sha256": "20ad022b71043cd35ba4c8b33150f5491e3ac91c0efc9fe061af9ae48bdb6372",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_slide_bag",
-      "sha256": "961fce90457f8d0528d75c4e24d9003d9493c59bb7d14ae806cb3b94d6742bb5",
       "width": 128,
       "height": 128
     },
@@ -1608,12 +1560,6 @@
     {
       "id": "icon_build_unpack",
       "sha256": "10d57018d1cd573cb9b3b2eaec26e8f3f3f830ab64282aca659042eeb2a6e28e",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_errand",
-      "sha256": "0cb4ec21341479d74dd911ed21a7a08b922c5d25133cae90093b1bfc5c093486",
       "width": 128,
       "height": 128
     },

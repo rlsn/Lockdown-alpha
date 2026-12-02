@@ -606,7 +606,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             && !ApplyBranchRiders(Hit,*Source,*Body,NowMs,Error)) { return false; }
     }
     if (!bProtected && !OnBranchHitTaken(Hit,*Body,Damage.DamageP2,BrokenLayerIds,NowMs,Error)) { return false; }
-    // The re-routing cards on this committed hit (zone_attach, share_yield, return_yield).
+    // The re-routing cards on this committed hit (zone_attach, share_yield).
     if (!bProtected && !OnRouteHit(Hit,*Body,bNativeDirect,NowMs,Error)) { return false; }
     // Spec §6.5: the hit's damage joins its chain and its owner's strongest hit.
     if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId) { ChainDamage(Hit,*Body,Damage.DamageP2); }
@@ -776,27 +776,6 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
     Targets.Sort([](const LDCombatEffectsDetail::FProjectileTarget& Left, const LDCombatEffectsDetail::FProjectileTarget& Right)
     { return Left.Body.Victim.EntityId<Right.Body.Victim.EntityId; });
     TArray<int32> Finished;
-    // return_yield: what stops the flight on its way out (a body, prop, bag or wall) turns it home; once it has turned, or
-    // could not (it stands at its thrower), it counts as returned and its yields are paid when it finishes.
-    const auto TurnHome=[this,NowMs](FLDCombatProjectile& Flight, const FVector& FromAt, const FVector& EndAt)
-    {
-        const TSharedPtr<FLDCombatCastLedger>& Errand=Flight.Payload.CastLedger;
-        if (Flight.bReturned || !Errand || !Errand->Route(ELDDemoEffectOp::ReturnYield)) { return false; }
-        Flight.bReturned=true;
-        ALDCharacter* Thrower=nullptr;
-        const FLDBodyCombatState* ThrowerState=FindBody(Flight.SourceBody,&Thrower);
-        const FVector Home=ThrowerState && Thrower && !ThrowerState->bPendingDeath ? FootOf(*Thrower) : EndAt;
-        const FVector Back(Home.X-EndAt.X,Home.Y-EndAt.Y,0.);
-        if (Back.Size2D()<=1.) { return false; }
-        const double Z=Flight.OriginCm.Z;
-        Flight.PriorTravelCm+=Flight.TravelledCm+FVector::Dist2D(FromAt,EndAt);
-        Flight.OriginCm=FVector(EndAt.X,EndAt.Y,Z);
-        Flight.Direction=Back.GetSafeNormal2D();
-        Flight.TravelledCm=0;
-        Flight.RangeCm=Back.Size2D();
-        Flight.AdvancedThroughMs=NowMs;
-        return true;
-    };
     const int32 InitialCount=Projectiles.Num();
     for (int32 Index=0; Index<InitialCount; ++Index)
     {
@@ -940,7 +919,6 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         if (bTurned) { Projectile.AdvancedThroughMs=NowMs; continue; }
         if (bEnded)
         {
-            if (TurnHome(Projectile,From,EndAt)) { continue; }
             Finished.Add(Index);
             continue;
         }
@@ -1001,11 +979,9 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         {
             const FLDCombatProjectile FinishedCopy=Projectiles[Index];
             if (Bags.IsValidIndex(BagStruck)) { DamageBag(Bags[BagStruck],FinishedCopy.Payload,NowMs); }
-            if (TurnHome(Projectile,From,Stop)) { continue; }
             Finished.Add(Index);
             continue;
         }
-        if (ClearFraction<1 && TurnHome(Projectile,From,Stop)) { continue; }
         if (ClearFraction<1 || bReachesRange)
         {
             Finished.Add(Index);
@@ -1016,18 +992,6 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
     }
     TArray<FLDCombatProjectile> Landed;
     for (const int32 Position : Finished) { if (Projectiles[Position].Landing) { Landed.Add(Projectiles[Position]); } }
-    // return_yield: a flight that came home brings the yields of the bodies its release struck (each paid once).
-    for (const int32 Position : Finished)
-    {
-        const TSharedPtr<FLDCombatCastLedger> Ledger=Projectiles[Position].Payload.CastLedger;
-        const FLDDemoEffectDefinition* Errand=Ledger ? Ledger->Route(ELDDemoEffectOp::ReturnYield) : nullptr;
-        if (!Errand || !Projectiles[Position].bReturned) { continue; }
-        Ledger->bFlightEnded=true;
-        if (Ledger->YieldHits<=Ledger->YieldPaid) { continue; }
-        const int32 Owed=Ledger->YieldHits-Ledger->YieldPaid;
-        Ledger->YieldPaid=Ledger->YieldHits;
-        if (!GrantYieldShare(Ledger,Errand->RatioBp*Owed,NowMs,Error)) { return false; }
-    }
     for (int32 Position=Finished.Num()-1; Position>=0; --Position) { Projectiles.RemoveAt(Finished[Position]); }
     for (const FLDCombatProjectile& Flight : Landed) { if (!LandProjectile(Flight,NowMs,Error)) { return false; } }
     return true;
